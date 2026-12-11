@@ -2,7 +2,7 @@
 
 ## Stato
 
-Accettata. Provata in Chromium con WebGPU e con WebGL 2: sfondi dritti, colori giusti, nessun errore in console.
+Accettata. Provata in Chromium con WebGPU e con WebGL 2: sfondi dritti, colori giusti, nessun errore in console. Supera in parte l'ADR 0007 per il browser.
 
 ## Contesto
 
