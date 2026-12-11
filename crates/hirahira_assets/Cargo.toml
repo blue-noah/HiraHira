@@ -1,0 +1,19 @@
+[package]
+name = "hirahira_assets"
+description = "Prepara gli asset di HiraHira: toglie lo sfondo blu, ritaglia gli sprite e li riunisce in un atlante"
+version.workspace = true
+edition.workspace = true
+license-file.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "hirahira-assets"
+path = "src/main.rs"
+
+# Strumento di build: può usare librerie, il gioco no (ADR 0006).
+[dependencies]
+image = { version = "0.25.10", default-features = false, features = ["jpeg", "qoi"] }
+
+[lints]
+workspace = true
