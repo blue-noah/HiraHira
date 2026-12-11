@@ -1,0 +1,330 @@
+use super::*;
+use crate::board::tests::board;
+use crate::geometry::{ROWS, at};
+use crate::pair::Orientation;
+use crate::rules::{AutoRepeat, Frost, Seasons, Speed, Timing, Varieties};
+
+const SAKURA_PAIR: PairKinds = PairKinds { pivot: Blossom::Sakura, satellite: Blossom::Sakura };
+const SAKURA_JADE: PairKinds = PairKinds { pivot: Blossom::Sakura, satellite: Blossom::Jade };
+
+fn rules() -> Rules {
+    Rules {
+        group_size: 4,
+        varieties: Varieties { initial: 4, max: 5, add_one_every_seasons: 1 },
+        speed: Speed {
+            start_ticks_per_row: 4,
+            fastest_ticks_per_row: 1,
+            faster_by_ticks: 0,
+            every_pieces: 0,
+        },
+        timing: Timing {
+            soft_drop_ticks_per_row: 1,
+            lock_delay_ticks: 2,
+            max_lock_resets: 2,
+            settle_ticks_per_row: 1,
+            clear_ticks: 2,
+            sweep_ticks: 3,
+        },
+        auto_repeat: AutoRepeat { delay_ticks: 2, interval_ticks: 1 },
+        seasons: Seasons { chains_per_season: 0 },
+        frost: Frost { enabled: false, every_pieces: 1, count: 2 },
+        scoring: Rules::default().scoring,
+    }
+}
+
+fn game_with(rules: Rules) -> Game {
+    Game::new(rules, 7).unwrap()
+}
+
+fn game() -> Game {
+    game_with(rules())
+}
+
+fn step(game: &mut Game, buttons: Buttons) -> Vec<Event> {
+    game.step(buttons).iter().collect()
+}
+
+fn idle(game: &mut Game, ticks: usize) -> Vec<Event> {
+    (0..ticks).flat_map(|_| step(game, Buttons::NONE)).collect()
+}
+
+fn playing(game: &Game) -> Pair {
+    match game.phase() {
+        Phase::Playing(pair) => pair,
+        other => panic!("la partita non è in gioco: {other:?}"),
+    }
+}
+
+/// Mette in gioco una coppia con il fiore fisso in questa cella e l'altro sopra.
+fn put(game: &mut Game, kinds: PairKinds, column: u8, row: u8) {
+    let spawn = Pair::spawn_position();
+    let columns = i8::try_from(column).unwrap() - i8::try_from(spawn.column.index()).unwrap();
+    let rows = i8::try_from(row).unwrap() - i8::try_from(spawn.row.index()).unwrap();
+    let pair = Pair::spawn(kinds).unwrap().shifted(columns, rows, &game.board).unwrap();
+    game.enter(Phase::Playing(pair));
+}
+
+#[test]
+fn incoherent_rules_are_refused() {
+    let mut rules = rules();
+    rules.group_size = 1;
+    assert_eq!(Game::new(rules, 1).err(), Some(RulesError::GroupTooSmall));
+}
+
+#[test]
+fn a_new_game_is_empty_in_spring() {
+    let game = game();
+    assert!(game.board().is_empty());
+    assert_eq!(game.phase(), Phase::Spawning);
+    assert_eq!(game.score(), 0);
+    assert_eq!(game.season(), Season::Spring);
+    assert_eq!(game.chain(), 0);
+    assert_eq!(game.pieces(), 0);
+    assert_eq!(game.varieties(), 4);
+    assert_eq!(game.rules(), &rules());
+    assert_eq!(game.next_pairs().len(), 3);
+}
+
+#[test]
+fn the_first_tick_spawns_the_first_waiting_pair() {
+    let mut game = game();
+    let waiting = game.next_pairs().to_vec();
+    assert_eq!(step(&mut game, Buttons::NONE), [Event::PairSpawned]);
+    let pair = playing(&game);
+    assert_eq!(pair.kinds(), waiting[0]);
+    assert_eq!(pair.pivot(), Pair::spawn_position());
+    assert_eq!(game.next_pairs()[..2], waiting[1..]);
+}
+
+#[test]
+fn pairs_use_only_the_active_varieties() {
+    let mut game = game();
+    for _ in 0..200 {
+        game.spawn();
+        for kinds in game.next_pairs() {
+            assert!(kinds.pivot.index() < 4 && kinds.satellite.index() < 4);
+        }
+    }
+}
+
+#[test]
+fn the_pair_falls_one_row_every_so_many_ticks() {
+    let mut game = game();
+    step(&mut game, Buttons::NONE);
+    let start = playing(&game).pivot();
+    idle(&mut game, 3);
+    assert_eq!(playing(&game).pivot(), start);
+    assert_eq!(game.progress(), Progress { elapsed: 3, total: 4 });
+    idle(&mut game, 1);
+    assert_eq!(playing(&game).pivot(), start.offset(0, -1).unwrap());
+    assert_eq!(game.progress(), Progress { elapsed: 0, total: 4 });
+}
+
+#[test]
+fn soft_drop_falls_faster() {
+    let mut game = game();
+    step(&mut game, Buttons::NONE);
+    let start = playing(&game).pivot();
+    step(&mut game, Buttons::SOFT_DROP);
+    assert_eq!(playing(&game).pivot(), start.offset(0, -1).unwrap());
+    assert_eq!(game.progress().total, 1);
+}
+
+#[test]
+fn the_pair_shifts_until_a_wall() {
+    let mut game = game();
+    step(&mut game, Buttons::NONE);
+    assert_eq!(step(&mut game, Buttons::LEFT), [Event::PairShifted]);
+    idle(&mut game, 1);
+    assert_eq!(step(&mut game, Buttons::LEFT), [Event::PairShifted]);
+    idle(&mut game, 1);
+    assert_eq!(playing(&game).pivot().column.index(), 0);
+    assert_eq!(step(&mut game, Buttons::LEFT), []);
+    assert_eq!(step(&mut game, Buttons::RIGHT), [Event::PairShifted]);
+    assert_eq!(playing(&game).pivot().column.index(), 1);
+}
+
+#[test]
+fn the_pair_rotates_unless_blocked() {
+    let mut game = game();
+    step(&mut game, Buttons::NONE);
+    assert_eq!(step(&mut game, Buttons::ROTATE_CLOCKWISE), [Event::PairRotated]);
+    assert_eq!(playing(&game).orientation(), Orientation::Right);
+    game.board = board(&[".s.s..", ".s.s.."]);
+    put(&mut game, SAKURA_PAIR, 2, 0);
+    assert_eq!(step(&mut game, Buttons::ROTATE_COUNTER_CLOCKWISE), []);
+    assert_eq!(playing(&game).orientation(), Orientation::Up);
+}
+
+#[test]
+fn a_resting_pair_locks_after_the_delay() {
+    let mut game = game();
+    put(&mut game, SAKURA_JADE, 2, 0);
+    assert_eq!(idle(&mut game, 2), []);
+    assert_eq!(step(&mut game, Buttons::NONE), [Event::PairLocked]);
+    assert_eq!(game.board().cell(at(2, 0)), Cell::Blossom(Blossom::Sakura));
+    assert_eq!(game.board().cell(at(2, 1)), Cell::Blossom(Blossom::Jade));
+    assert_eq!(game.pieces(), 1);
+    assert_eq!(game.phase(), Phase::Settling);
+}
+
+#[test]
+fn moving_a_resting_pair_delays_the_lock_a_limited_number_of_times() {
+    let mut game = game();
+    put(&mut game, SAKURA_JADE, 2, 0);
+    assert_eq!(step(&mut game, Buttons::NONE), []);
+    assert_eq!(step(&mut game, Buttons::LEFT), [Event::PairShifted]);
+    assert_eq!(step(&mut game, Buttons::RIGHT), [Event::PairShifted]);
+    assert_eq!(step(&mut game, Buttons::LEFT), [Event::PairShifted]);
+    assert_eq!(step(&mut game, Buttons::NONE), [Event::PairLocked]);
+}
+
+#[test]
+fn soft_drop_on_a_resting_pair_locks_at_once() {
+    let mut game = game();
+    put(&mut game, SAKURA_JADE, 2, 0);
+    assert_eq!(step(&mut game, Buttons::SOFT_DROP), [Event::PairLocked]);
+}
+
+#[test]
+fn a_split_pair_settles_and_the_next_pair_spawns() {
+    let mut game = game();
+    game.board = board(&["s....."]);
+    let pair =
+        Pair::spawn(SAKURA_JADE).unwrap().rotated(crate::pair::Rotation::Clockwise, &game.board).unwrap();
+    let pair = pair.shifted(-2, -10, &game.board).unwrap();
+    game.enter(Phase::Playing(pair));
+    assert_eq!(pair.pivot(), at(0, 1));
+    idle(&mut game, 3);
+    assert_eq!(game.phase(), Phase::Settling);
+    assert!(game.board().is_floating(at(1, 1)));
+    assert_eq!(game.progress(), Progress { elapsed: 0, total: 1 });
+    idle(&mut game, 1);
+    assert_eq!(game.board().cell(at(1, 0)), Cell::Blossom(Blossom::Jade));
+    assert_eq!(idle(&mut game, 2), [Event::PairSpawned]);
+}
+
+#[test]
+fn four_blossoms_are_blown_away() {
+    let mut game = game();
+    game.board = board(&["s.....", "s....."]);
+    put(&mut game, SAKURA_PAIR, 0, 2);
+    idle(&mut game, 3);
+    let cleared = Event::Cleared { chain: 1, blossoms: 4, frost: 0, points: 40 };
+    assert_eq!(step(&mut game, Buttons::NONE), [cleared]);
+    assert_eq!(game.chain(), 1);
+    assert_eq!(game.score(), 40);
+    let Phase::Clearing(mask) = game.phase() else { panic!("nessuna raffica") };
+    assert_eq!(mask.len(), 4);
+    assert_eq!(game.progress(), Progress { elapsed: 0, total: 2 });
+    assert_eq!(idle(&mut game, 2), []);
+    assert!(game.board().is_empty());
+    assert_eq!(step(&mut game, Buttons::NONE), [Event::ChainEnded { length: 1 }]);
+    assert_eq!(game.chain(), 0);
+    assert_eq!(step(&mut game, Buttons::NONE), [Event::PairSpawned]);
+}
+
+#[test]
+fn falling_blossoms_make_a_chain() {
+    let mut game = game();
+    game.board = board(&[".c....", "jc....", "jc....", "csss.."]);
+    put(&mut game, SAKURA_JADE, 4, 0);
+    let events = idle(&mut game, 20);
+    let first = Event::Cleared { chain: 1, blossoms: 4, frost: 0, points: 40 };
+    let second = Event::Cleared { chain: 2, blossoms: 4, frost: 0, points: 240 };
+    assert_eq!(
+        events,
+        [Event::PairLocked, first, second, Event::ChainEnded { length: 2 }, Event::PairSpawned]
+    );
+    assert_eq!(game.score(), 280);
+    assert_eq!(game.board().cell(at(4, 0)), Cell::Blossom(Blossom::Jade));
+}
+
+#[test]
+fn enough_chains_change_the_season_and_add_a_variety() {
+    let mut rules = rules();
+    rules.seasons.chains_per_season = 1;
+    let mut game = game_with(rules);
+    game.board = board(&["s.....", "s....."]);
+    put(&mut game, SAKURA_PAIR, 0, 2);
+    let events = idle(&mut game, 10);
+    assert!(events.contains(&Event::SeasonChanged { season: Season::Summer }));
+    assert_eq!(game.season(), Season::Summer);
+    assert_eq!(game.varieties(), 5);
+}
+
+#[test]
+fn a_full_board_ends_the_season_and_sweeps_the_garden() {
+    let mut game = game();
+    game.board.set(Pair::spawn_position(), Cell::Frost);
+    assert_eq!(step(&mut game, Buttons::NONE), [Event::SeasonOver]);
+    assert_eq!(game.phase(), Phase::Sweeping);
+    assert_eq!(game.progress(), Progress { elapsed: 0, total: 3 });
+    assert_eq!(idle(&mut game, 2), []);
+    assert_eq!(step(&mut game, Buttons::NONE), [Event::SeasonChanged { season: Season::Summer }]);
+    assert!(game.board().is_empty());
+    assert_eq!(game.phase(), Phase::Spawning);
+    assert_eq!(game.progress(), Progress { elapsed: 0, total: 1 });
+    assert_eq!(step(&mut game, Buttons::NONE), [Event::PairSpawned]);
+}
+
+#[test]
+fn frost_falls_after_the_due_pair() {
+    let mut rules = rules();
+    rules.frost.enabled = true;
+    let mut game = game_with(rules);
+    put(&mut game, SAKURA_JADE, 0, 0);
+    idle(&mut game, 3);
+    assert_eq!(step(&mut game, Buttons::NONE), [Event::FrostDropped { count: 2 }]);
+    assert_eq!(game.phase(), Phase::Settling);
+    let events = idle(&mut game, usize::from(ROWS) + 1);
+    assert_eq!(events, [Event::PairSpawned]);
+    let frost: Vec<_> =
+        Position::all().filter(|position| game.board().cell(*position) == Cell::Frost).collect();
+    assert_eq!(frost.len(), 2);
+    assert!(frost.iter().all(|position| position.row.index() == 0));
+}
+
+#[test]
+fn frost_with_no_free_column_falls_nowhere() {
+    let mut rules = rules();
+    rules.frost.enabled = true;
+    let mut game = game_with(rules);
+    for position in Position::all() {
+        game.board.set(position, Cell::Frost);
+    }
+    game.frost_pending = true;
+    game.enter(Phase::Settling);
+    assert_eq!(step(&mut game, Buttons::NONE), []);
+    assert_eq!(game.phase(), Phase::Spawning);
+    assert_eq!(step(&mut game, Buttons::NONE), [Event::SeasonOver]);
+}
+
+#[test]
+fn the_fall_speeds_up_after_enough_pairs() {
+    let mut rules = rules();
+    rules.speed.faster_by_ticks = 1;
+    rules.speed.every_pieces = 1;
+    let mut game = game_with(rules);
+    put(&mut game, SAKURA_JADE, 2, 0);
+    idle(&mut game, 2);
+    assert_eq!(step(&mut game, Buttons::NONE), [Event::PairLocked, Event::SpeedIncreased]);
+}
+
+#[test]
+fn the_same_seed_and_buttons_replay_the_same_game() {
+    let replay = || {
+        let mut game = Game::new(Rules::default(), 2026).unwrap();
+        let mut buttons = Random::new(11);
+        let mut log = Vec::new();
+        for _ in 0..20_000 {
+            let pressed = Buttons::from_bits(u8::try_from(buttons.next_u32() & 0xFF).unwrap());
+            log.extend(game.step(pressed).iter());
+        }
+        (game.score(), game.pieces(), game.season(), game.board().clone(), log)
+    };
+    let first = replay();
+    assert_eq!(first, replay());
+    // Partita di riferimento: se cambia, è cambiata una regola e va spiegato nella PR.
+    assert_eq!((first.0, first.1, first.2), (1660, 538, Season::Summer));
+}

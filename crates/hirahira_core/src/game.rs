@@ -1,0 +1,387 @@
+//! La partita: una macchina a stati che avanza di un tick alla volta.
+
+use crate::blossom::{Blossom, Cell};
+use crate::board::{Board, CellMask};
+use crate::events::{Event, Events};
+use crate::geometry::{COLUMNS, Column, Position, Row};
+use crate::input::{Buttons, Commands, InputTracker};
+use crate::pair::{Pair, PairKinds};
+use crate::random::Random;
+use crate::rules::{Rules, RulesError};
+use crate::season::Season;
+
+/// La fase della partita.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Phase {
+    /// Al prossimo tick entra una nuova coppia.
+    Spawning,
+    /// Il giocatore controlla la coppia.
+    Playing(Pair),
+    /// I fiori sospesi stanno cadendo.
+    Settling,
+    /// Una raffica sta portando via queste celle.
+    Clearing(CellMask),
+    /// Il campo è pieno: una raffica lo spazza e la stagione finisce.
+    Sweeping,
+}
+
+/// L'avanzamento del passo in corso, per animare tra un tick e l'altro.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Progress {
+    /// Tick trascorsi.
+    pub elapsed: u16,
+    /// Tick totali del passo.
+    pub total: u16,
+}
+
+/// Le coppie in attesa: la prossima e quelle visibili in anteprima.
+const QUEUE_LEN: usize = 3;
+
+/// Una partita senza fine in singolo.
+#[derive(Clone, Debug)]
+pub struct Game {
+    rules: Rules,
+    board: Board,
+    random: Random,
+    input: InputTracker,
+    phase: Phase,
+    queue: [PairKinds; QUEUE_LEN],
+    timer: u16,
+    lock_timer: u16,
+    lock_resets: u8,
+    chain: u8,
+    score: u32,
+    season: Season,
+    seasons_passed: u16,
+    chains_this_season: u16,
+    pieces: u32,
+    frost_pending: bool,
+    events: Events,
+}
+
+impl Game {
+    /// Una nuova partita con queste regole; il seme decide la sequenza dei fiori.
+    ///
+    /// # Errors
+    ///
+    /// [`RulesError`] se le regole sono incoerenti.
+    pub fn new(rules: Rules, seed: u32) -> Result<Self, RulesError> {
+        rules.validate()?;
+        let mut random = Random::new(seed);
+        let varieties = rules.varieties.active(0);
+        let queue = [(); QUEUE_LEN].map(|()| random_kinds(&mut random, varieties));
+        Ok(Self {
+            rules,
+            board: Board::empty(),
+            random,
+            input: InputTracker::default(),
+            phase: Phase::Spawning,
+            queue,
+            timer: 0,
+            lock_timer: 0,
+            lock_resets: 0,
+            chain: 0,
+            score: 0,
+            season: Season::Spring,
+            seasons_passed: 0,
+            chains_this_season: 0,
+            pieces: 0,
+            frost_pending: false,
+            events: Events::default(),
+        })
+    }
+
+    /// Avanza di un tick con questi pulsanti premuti e restituisce ciò che è successo.
+    pub fn step(&mut self, buttons: Buttons) -> &Events {
+        self.events.clear();
+        let commands = self.input.commands(buttons, self.rules.auto_repeat);
+        match self.phase {
+            Phase::Spawning => self.spawn(),
+            Phase::Playing(pair) => self.play(pair, commands),
+            Phase::Settling => self.settle(),
+            Phase::Clearing(mask) => self.clear(&mask),
+            Phase::Sweeping => self.sweep(),
+        }
+        &self.events
+    }
+
+    /// Le regole della partita.
+    #[must_use]
+    pub const fn rules(&self) -> &Rules {
+        &self.rules
+    }
+
+    /// Il campo.
+    #[must_use]
+    pub const fn board(&self) -> &Board {
+        &self.board
+    }
+
+    /// La fase in corso.
+    #[must_use]
+    pub const fn phase(&self) -> Phase {
+        self.phase
+    }
+
+    /// Le prossime coppie, la prima è quella che entrerà.
+    #[must_use]
+    pub const fn next_pairs(&self) -> &[PairKinds] {
+        &self.queue
+    }
+
+    /// Il punteggio.
+    #[must_use]
+    pub const fn score(&self) -> u32 {
+        self.score
+    }
+
+    /// La stagione in corso.
+    #[must_use]
+    pub const fn season(&self) -> Season {
+        self.season
+    }
+
+    /// L'anello della catena in corso, zero se non c'è catena.
+    #[must_use]
+    pub const fn chain(&self) -> u8 {
+        self.chain
+    }
+
+    /// Le coppie bloccate dall'inizio della partita.
+    #[must_use]
+    pub const fn pieces(&self) -> u32 {
+        self.pieces
+    }
+
+    /// Quanti tipi di fiore sono in gioco ora.
+    #[must_use]
+    pub fn varieties(&self) -> u8 {
+        self.rules.varieties.active(self.seasons_passed)
+    }
+
+    /// L'avanzamento del passo in corso: la discesa della coppia di una riga, la caduta dei fiori
+    /// di una riga, la raffica.
+    #[must_use]
+    pub fn progress(&self) -> Progress {
+        let timing = self.rules.timing;
+        let total = match self.phase {
+            Phase::Spawning => 1,
+            Phase::Playing(_) => self.fall_ticks_per_row(self.input_soft_drop()),
+            Phase::Settling => timing.settle_ticks_per_row,
+            Phase::Clearing(_) => timing.clear_ticks,
+            Phase::Sweeping => timing.sweep_ticks,
+        };
+        Progress { elapsed: self.timer.min(total), total }
+    }
+
+    fn spawn(&mut self) {
+        let kinds = self.queue[0];
+        self.queue.rotate_left(1);
+        let varieties = self.varieties();
+        self.queue[QUEUE_LEN - 1] = random_kinds(&mut self.random, varieties);
+        if let Some(pair) = Pair::spawn(kinds).filter(|pair| pair.fits(&self.board)) {
+            self.enter(Phase::Playing(pair));
+            self.lock_timer = 0;
+            self.lock_resets = 0;
+            self.events.push(Event::PairSpawned);
+        } else {
+            self.enter(Phase::Sweeping);
+            self.events.push(Event::SeasonOver);
+        }
+    }
+
+    fn play(&mut self, mut pair: Pair, commands: Commands) {
+        let mut touched = false;
+        if commands.shift != 0
+            && let Some(shifted) = pair.shifted(commands.shift, 0, &self.board)
+        {
+            pair = shifted;
+            touched = true;
+            self.events.push(Event::PairShifted);
+        }
+        if let Some(rotation) = commands.rotation
+            && let Some(rotated) = pair.rotated(rotation, &self.board)
+        {
+            pair = rotated;
+            touched = true;
+            self.events.push(Event::PairRotated);
+        }
+        match pair.shifted(0, -1, &self.board) {
+            Some(lower) => self.fall(pair, lower, commands.soft_drop),
+            None => self.rest(pair, touched, commands.soft_drop),
+        }
+    }
+
+    fn fall(&mut self, pair: Pair, lower: Pair, soft_drop: bool) {
+        self.lock_timer = 0;
+        self.timer += 1;
+        if self.timer >= self.fall_ticks_per_row(soft_drop) {
+            self.timer = 0;
+            self.phase = Phase::Playing(lower);
+        } else {
+            self.phase = Phase::Playing(pair);
+        }
+    }
+
+    fn rest(&mut self, pair: Pair, touched: bool, soft_drop: bool) {
+        self.timer = 0;
+        if touched && self.lock_resets < self.rules.timing.max_lock_resets {
+            self.lock_resets += 1;
+            self.lock_timer = 0;
+        }
+        self.lock_timer += 1;
+        if soft_drop || self.lock_timer > self.rules.timing.lock_delay_ticks {
+            self.lock(pair);
+        } else {
+            self.phase = Phase::Playing(pair);
+        }
+    }
+
+    fn lock(&mut self, pair: Pair) {
+        pair.place(&mut self.board);
+        let speed_before = self.rules.speed.ticks_per_row(self.pieces);
+        self.pieces += 1;
+        self.events.push(Event::PairLocked);
+        if self.rules.speed.ticks_per_row(self.pieces) < speed_before {
+            self.events.push(Event::SpeedIncreased);
+        }
+        self.frost_pending = self.rules.frost.is_due(self.pieces);
+        self.chain = 0;
+        self.enter(Phase::Settling);
+    }
+
+    fn settle(&mut self) {
+        self.timer += 1;
+        if self.timer < self.rules.timing.settle_ticks_per_row {
+            return;
+        }
+        self.timer = 0;
+        if !self.board.drop_one_row() {
+            self.resolve();
+        }
+    }
+
+    fn resolve(&mut self) {
+        let clears = self.board.find_clears(self.rules.group_size);
+        if !clears.mask.is_empty() {
+            self.chain = self.chain.saturating_add(1);
+            let points = self.rules.scoring.points(&clears, self.chain, self.rules.group_size);
+            self.score = self.score.saturating_add(points);
+            self.events.push(Event::Cleared {
+                chain: self.chain,
+                blossoms: clears.blossoms,
+                frost: clears.frost,
+                points,
+            });
+            self.enter(Phase::Clearing(clears.mask));
+            return;
+        }
+        if self.chain > 0 {
+            self.end_chain();
+        }
+        if self.frost_pending {
+            self.frost_pending = false;
+            if self.drop_frost() > 0 {
+                return;
+            }
+        }
+        self.enter(Phase::Spawning);
+    }
+
+    fn end_chain(&mut self) {
+        self.events.push(Event::ChainEnded { length: self.chain });
+        self.chain = 0;
+        self.chains_this_season += 1;
+        if self.chains_this_season == self.rules.seasons.chains_per_season {
+            self.advance_season();
+        }
+    }
+
+    /// Mette i boccioli con la brina nella riga nascosta, in colonne libere a caso.
+    fn drop_frost(&mut self) -> u8 {
+        let mut dropped = 0;
+        for _ in 0..self.rules.frost.count {
+            let free = free_hidden_columns(&self.board);
+            let Some(column) = nth_column(&free, self.random.below(count(&free))) else {
+                break;
+            };
+            self.board.set(hidden(column), Cell::Frost);
+            dropped += 1;
+        }
+        if dropped > 0 {
+            self.events.push(Event::FrostDropped { count: dropped });
+        }
+        dropped
+    }
+
+    fn clear(&mut self, mask: &CellMask) {
+        self.timer += 1;
+        if self.timer >= self.rules.timing.clear_ticks {
+            self.board.remove(mask);
+            self.enter(Phase::Settling);
+        }
+    }
+
+    fn sweep(&mut self) {
+        self.timer += 1;
+        if self.timer >= self.rules.timing.sweep_ticks {
+            self.board.clear();
+            self.frost_pending = false;
+            self.advance_season();
+            self.enter(Phase::Spawning);
+        }
+    }
+
+    fn advance_season(&mut self) {
+        self.season = self.season.next();
+        self.seasons_passed = self.seasons_passed.saturating_add(1);
+        self.chains_this_season = 0;
+        self.events.push(Event::SeasonChanged { season: self.season });
+    }
+
+    const fn enter(&mut self, phase: Phase) {
+        self.phase = phase;
+        self.timer = 0;
+    }
+
+    fn fall_ticks_per_row(&self, soft_drop: bool) -> u16 {
+        let normal = self.rules.speed.ticks_per_row(self.pieces);
+        if soft_drop { normal.min(self.rules.timing.soft_drop_ticks_per_row) } else { normal }
+    }
+
+    const fn input_soft_drop(&self) -> bool {
+        self.input.is_held(Buttons::SOFT_DROP)
+    }
+}
+
+fn random_kinds(random: &mut Random, varieties: u8) -> PairKinds {
+    let pivot = Blossom::from_index(random.below(varieties)).unwrap_or(Blossom::Sakura);
+    let satellite = Blossom::from_index(random.below(varieties)).unwrap_or(Blossom::Sakura);
+    PairKinds { pivot, satellite }
+}
+
+const COLUMN_SLOTS: usize = COLUMNS as usize;
+
+fn free_hidden_columns(board: &Board) -> [Option<Column>; COLUMN_SLOTS] {
+    let mut free = [None; COLUMN_SLOTS];
+    for (slot, index) in free.iter_mut().zip(0..COLUMNS) {
+        *slot = Column::new(index).filter(|column| board.is_free(hidden(*column)));
+    }
+    free
+}
+
+#[allow(clippy::cast_possible_truncation, reason = "le colonne sono sei")]
+fn count(columns: &[Option<Column>]) -> u8 {
+    columns.iter().flatten().count() as u8
+}
+
+fn nth_column(columns: &[Option<Column>], index: u8) -> Option<Column> {
+    columns.iter().flatten().nth(usize::from(index)).copied()
+}
+
+const fn hidden(column: Column) -> Position {
+    Position::new(column, Row::HIDDEN)
+}
+
+#[cfg(test)]
+mod tests;
