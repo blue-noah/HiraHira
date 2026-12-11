@@ -2,7 +2,7 @@ use super::*;
 use crate::motion::tests::close;
 use crate::session::{Session, TICK};
 use hirahira_core::{
-    AutoRepeat, Blossom, Buttons, Frost, Orientation, Rules, Seasons, Speed, Timing, Varieties,
+    AutoRepeat, Buttons, Frost, Orientation, Rules, Seasons, Speed, Timing, Varieties, Variety,
 };
 
 fn rules() -> Rules {
@@ -134,7 +134,7 @@ fn the_pair_falls_smoothly_above_its_ghost() {
     let (satellite, pivot) = pair_sprites(&session.scene());
     assert!(close(pivot.x, 2.5) && close(pivot.y, 11.5 - fall));
     assert!(close(satellite.x, 2.5) && close(satellite.y, 12.5 - fall));
-    assert_eq!(pivot.image, Image::Blossom(Blossom::Sakura, Pose::Idle));
+    assert_eq!(pivot.image, Image::Blossom(Variety::First, Pose::Idle));
 
     session.advance(TICK / 2, Buttons::NONE);
     let (_, halfway) = pair_sprites(&session.scene());
@@ -148,7 +148,7 @@ fn the_pair_falls_smoothly_above_its_ghost() {
         .collect();
     assert_eq!(ghosts.len(), 2);
     assert!(close(ghosts[0].y, 0.5) && close(ghosts[1].y, 1.5));
-    assert!(ghosts.iter().all(|ghost| close(ghost.x, 2.5) && ghost.image == Image::Ghost(Blossom::Sakura)));
+    assert!(ghosts.iter().all(|ghost| close(ghost.x, 2.5) && ghost.image == Image::Ghost(Variety::First)));
 }
 
 #[test]
@@ -211,7 +211,7 @@ fn a_landed_pair_squashes_bounces_and_grows_a_stem() {
     drop_at(&mut session, 2, 0);
     session.advance(TICK / 2, Buttons::NONE);
     let landed = resting_at(&session.scene(), 2.5, 0.5);
-    assert_eq!(landed.image, Image::Blossom(Blossom::Sakura, Pose::Idle));
+    assert_eq!(landed.image, Image::Blossom(Variety::First, Pose::Idle));
     assert!(landed.scale_y < landed.scale_x, "schiacciato: {landed:?}");
     assert!(landed.y < 0.5, "la base resta ferma");
     let stem = session.scene().sprites.into_iter().find(|sprite| sprite.image == Image::Bridge).unwrap();
@@ -356,7 +356,7 @@ fn a_split_pair_drops_its_loose_blossom_which_bounces_on_landing() {
     drop_at(&mut session, 2, 1);
     assert_eq!(session.game().phase(), Phase::Settling);
     let loose = blossom_at(&session.scene(), 3.5, 2.5 - expected_fall(&session, 0.0)).unwrap();
-    assert_eq!(loose.image, Image::Blossom(Blossom::Sakura, Pose::Idle));
+    assert_eq!(loose.image, Image::Blossom(Variety::First, Pose::Idle));
     session.advance(TICK / 2, Buttons::NONE);
     let landed = resting_at(&session.scene(), 2.5, 2.5);
     assert!(landed.scale_y < landed.scale_x);
@@ -379,7 +379,7 @@ fn blown_blossoms_lean_into_the_wind_and_turn_into_petals() {
     let charging: Vec<_> = scene.sprites.iter().filter(|sprite| sprite.light > 0.2).collect();
     assert_eq!(charging.len(), 4, "prima si caricano di luce");
     assert!(charging.iter().all(|sprite| close(sprite.x, 0.5) && sprite.scale_x > 1.0));
-    assert!(charging.iter().all(|sprite| sprite.image == Image::Blossom(Blossom::Sakura, Pose::Idle)));
+    assert!(charging.iter().all(|sprite| sprite.image == Image::Blossom(Variety::First, Pose::Idle)));
     assert_eq!(count(&scene, |image| image == Image::Bridge), 0);
 
     tick(&mut session, Buttons::NONE);
@@ -403,11 +403,11 @@ fn blown_blossoms_lean_into_the_wind_and_turn_into_petals() {
 
 #[test]
 fn every_link_of_a_chain_charges_brighter() {
-    let first = blown(Blossom::Sakura, 0.5, 0.5, CHARGE * 0.99, 1);
-    let third = blown(Blossom::Sakura, 0.5, 0.5, CHARGE * 0.99, 3);
+    let first = blown(Variety::First, 0.5, 0.5, CHARGE * 0.99, 1);
+    let third = blown(Variety::First, 0.5, 0.5, CHARGE * 0.99, 3);
     assert!(third.light > first.light * 1.4, "{} → {}", first.light, third.light);
-    assert!(blown(Blossom::Sakura, 0.5, 0.5, CHARGE * 0.99, 9).light <= 1.0);
-    assert!(close(blown(Blossom::Sakura, 0.5, 0.5, 1.0, 3).light, 0.0));
+    assert!(blown(Variety::First, 0.5, 0.5, CHARGE * 0.99, 9).light <= 1.0);
+    assert!(close(blown(Variety::First, 0.5, 0.5, 1.0, 3).light, 0.0));
 }
 
 #[test]
@@ -444,7 +444,7 @@ fn a_full_garden_is_swept_away_into_the_next_season() {
     until(&mut session, Buttons::SOFT_DROP, |session| session.game().phase() == Phase::Sweeping);
     tick(&mut session, Buttons::NONE);
     let scene = session.scene();
-    assert_eq!(count(&scene, |image| image == Image::Blossom(Blossom::Sakura, Pose::Idle)), 12, "la carica");
+    assert_eq!(count(&scene, |image| image == Image::Blossom(Variety::First, Pose::Idle)), 12, "la carica");
     tick(&mut session, Buttons::NONE);
     let scene = session.scene();
     assert_eq!(count(&scene, |image| matches!(image, Image::Blossom(_, Pose::Wind(_)))), 12);

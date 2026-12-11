@@ -151,7 +151,7 @@ impl Particles {
 mod tests {
     use super::*;
     use crate::motion::tests::close;
-    use hirahira_core::Blossom;
+    use hirahira_core::Variety;
 
     fn burst(cell: Cell) -> Particles {
         let mut particles = Particles::default();
@@ -161,15 +161,13 @@ mod tests {
 
     #[test]
     fn a_blossom_bursts_into_a_sparkle_and_petals_of_its_colour() {
-        let particles = burst(Cell::Blossom(Blossom::Wisteria));
+        let particles = burst(Cell::Blossom(Variety::Third));
         let sprites: Vec<_> = particles.sprites().collect();
         assert_eq!(sprites.len(), 1 + usize::from(PETALS_PER_CELL));
         assert_eq!(sprites[0].image, Image::Sparkle);
         assert!(close(sprites[0].x, 2.5) && close(sprites[0].y, 3.5));
         for petal in &sprites[1..] {
-            assert!(
-                matches!(petal.image, Image::Petal(shape, Tint::Blossom(Blossom::Wisteria)) if shape < 3)
-            );
+            assert!(matches!(petal.image, Image::Petal(shape, Tint::Blossom(Variety::Third)) if shape < 3));
             assert!((petal.x - 2.5).abs() <= 0.3 && (petal.y - 3.5).abs() <= 0.3);
             assert!((0.35..=0.55).contains(&petal.scale_x) && close(petal.scale_y, petal.scale_x));
             assert!(close(petal.opacity, 1.0));
@@ -189,7 +187,7 @@ mod tests {
 
     #[test]
     fn petals_drift_with_the_wind_and_fade_away() {
-        let mut particles = burst(Cell::Blossom(Blossom::Sakura));
+        let mut particles = burst(Cell::Blossom(Variety::First));
         let start: Vec<_> = particles.sprites().collect();
         particles.tick();
         let after: Vec<_> = particles.sprites().collect();
@@ -223,7 +221,7 @@ mod tests {
 
     #[test]
     fn petals_vary_from_one_another() {
-        let particles = burst(Cell::Blossom(Blossom::Jade));
+        let particles = burst(Cell::Blossom(Variety::Fifth));
         let petals: Vec<_> = particles.sprites().skip(1).collect();
         assert!(!close(petals[0].x, petals[1].x));
         assert!(!close(petals[1].rotation, petals[2].rotation));

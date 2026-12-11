@@ -1,6 +1,5 @@
 //! La partita: una macchina a stati che avanza di un tick alla volta.
 
-use crate::blossom::{Blossom, Cell};
 use crate::board::{Board, CellMask};
 use crate::events::{Event, Events};
 use crate::geometry::{COLUMNS, Column, Position, Row};
@@ -9,6 +8,7 @@ use crate::pair::{Pair, PairKinds};
 use crate::random::Random;
 use crate::rules::{Rules, RulesError};
 use crate::season::Season;
+use crate::variety::{Cell, Variety};
 
 /// La fase della partita.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -355,8 +355,8 @@ impl Game {
 }
 
 fn random_kinds(random: &mut Random, varieties: u8) -> PairKinds {
-    let pivot = Blossom::from_index(random.below(varieties)).unwrap_or(Blossom::Sakura);
-    let satellite = Blossom::from_index(random.below(varieties)).unwrap_or(Blossom::Sakura);
+    let pivot = Variety::from_index(random.below(varieties)).unwrap_or(Variety::First);
+    let satellite = Variety::from_index(random.below(varieties)).unwrap_or(Variety::First);
     PairKinds { pivot, satellite }
 }
 

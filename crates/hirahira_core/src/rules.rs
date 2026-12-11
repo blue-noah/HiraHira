@@ -1,8 +1,8 @@
 //! Le regole parametriche della partita. Le durate sono in tick: il gioco ne esegue 60 al secondo.
 
-use crate::blossom::Blossom;
 use crate::board::Clears;
 use crate::geometry::COLUMNS;
+use crate::variety::Variety;
 
 /// Tutte le regole di una partita. [`Rules::default`] è la partita rilassata dell'MVP.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -30,7 +30,7 @@ pub struct Rules {
 pub struct Varieties {
     /// I tipi all'inizio della partita.
     pub initial: u8,
-    /// I tipi al massimo, fino a [`Blossom::COUNT`].
+    /// I tipi al massimo, fino a [`Variety::COUNT`].
     pub max: u8,
     /// Ogni quante stagioni entra un tipo in più; zero: mai.
     pub add_one_every_seasons: u16,
@@ -113,7 +113,7 @@ pub struct Scoring {
 pub enum RulesError {
     /// Un gruppo deve avere almeno due fiori.
     GroupTooSmall,
-    /// I tipi iniziali vanno da 1 al massimo, che non supera [`Blossom::COUNT`].
+    /// I tipi iniziali vanno da 1 al massimo, che non supera [`Variety::COUNT`].
     VarietiesOutOfRange,
     /// La velocità massima deve essere almeno un tick e non più lenta di quella iniziale.
     SpeedOutOfRange,
@@ -180,7 +180,7 @@ impl Rules {
             return Err(RulesError::GroupTooSmall);
         }
         let varieties = self.varieties;
-        if varieties.initial == 0 || varieties.initial > varieties.max || varieties.max > Blossom::COUNT {
+        if varieties.initial == 0 || varieties.initial > varieties.max || varieties.max > Variety::COUNT {
             return Err(RulesError::VarietiesOutOfRange);
         }
         let speed = self.speed;
@@ -292,10 +292,13 @@ mod tests {
     }
 
     #[test]
-    fn varieties_stay_between_one_and_five() {
+    fn varieties_stay_between_one_and_six() {
         assert_eq!(invalid(|rules| rules.varieties.initial = 0), Err(RulesError::VarietiesOutOfRange));
         assert_eq!(invalid(|rules| rules.varieties.initial = 6), Err(RulesError::VarietiesOutOfRange));
-        assert_eq!(invalid(|rules| rules.varieties.max = 6), Err(RulesError::VarietiesOutOfRange));
+        assert_eq!(invalid(|rules| rules.varieties.max = 7), Err(RulesError::VarietiesOutOfRange));
+        let six =
+            |rules: &mut Rules| rules.varieties = Varieties { initial: 6, max: 6, add_one_every_seasons: 0 };
+        assert_eq!(invalid(six), Ok(()));
         assert_eq!(invalid(|rules| rules.varieties.initial = 5), Ok(()));
         assert_eq!(invalid(|rules| rules.varieties.initial = 1), Ok(()));
     }
@@ -382,13 +385,13 @@ mod tests {
 
     #[test]
     fn a_plain_group_scores_its_blossoms_with_multiplier_one() {
-        let clears = board(&["ssss"]).find_clears(4);
+        let clears = board(&["aaaa"]).find_clears(4);
         assert_eq!(scoring().points(&clears, 1, 4), 40);
     }
 
     #[test]
     fn chain_group_and_variety_bonuses_add_up() {
-        let clears = board(&["sssss", "ccccj"]).find_clears(4);
+        let clears = board(&["aaaaa", "bbbbe"]).find_clears(4);
         // 9 fiori × 10 × (catena 16 + gruppi 2 + 0 + varietà 3)
         assert_eq!(scoring().points(&clears, 3, 4), 9 * 10 * 21);
     }
@@ -396,7 +399,7 @@ mod tests {
     #[test]
     fn beyond_a_table_the_last_value_applies() {
         let clears = board(&[
-            "s.....", "s.....", "s.....", "s.....", "s.....", "s.....", "s.....", "s.....", "sss...",
+            "a.....", "a.....", "a.....", "a.....", "a.....", "a.....", "a.....", "a.....", "aaa...",
         ])
         .find_clears(4);
         // 11 fiori: gruppo oltre la tabella (5), catena oltre la tabella (32)
