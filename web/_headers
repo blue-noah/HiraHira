@@ -1,0 +1,15 @@
+# Intestazioni di Cloudflare Pages (ADR 0015).
+# hirahira.js e hirahira_bg.wasm vanno sempre in coppia: i nomi che il JS chiama nel wasm cambiano a
+# ogni build. Per questo stanno in /v/<impronta>/, un indirizzo nuovo a ogni build, e il browser
+# li tiene in cache per un anno. Solo le pagine, che indicano la versione, si ricontrollano a ogni
+# visita: se non è cambiata costa una risposta 304.
+/
+  Cache-Control: no-cache
+/index.html
+  Cache-Control: no-cache
+/play
+  Cache-Control: no-cache
+/play.html
+  Cache-Control: no-cache
+/v/*
+  Cache-Control: public, max-age=31536000, immutable

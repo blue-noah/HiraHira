@@ -31,4 +31,13 @@ fi
 
 # Il sito: la pagina di presentazione (index.html), il gioco (play.html) e le immagini.
 cp -R $root/web/site/. $out/
-print "pronto in $out ($(( $(wc -c < $wasm) / 1024 )) KiB di wasm): servilo con  python3 -m http.server -d $out 8080"
+cp $root/web/_headers $out/
+# JS e wasm vanno in coppia: finiscono in una cartella con l'impronta della build, che il browser
+# può tenere in cache per sempre. Solo le pagine, che li indicano, si ricontrollano a ogni visita.
+version=$(cat $out/hirahira.js $wasm | shasum -a 256 | cut -c1-12)
+mkdir -p $out/v/$version
+mv $out/hirahira.js $wasm $out/v/$version/
+sed -i.bak "s|\./hirahira\.js|/v/$version/hirahira.js|" $out/play.html
+rm -f $out/play.html.bak
+grep -q "/v/$version/hirahira.js" $out/play.html || { print -u2 "errore: play.html non importa ./hirahira.js"; exit 1 }
+print "pronto in $out, versione $version ($(( $(wc -c < $out/v/$version/hirahira_bg.wasm) / 1024 )) KiB di wasm): servilo con  python3 -m http.server -d $out 8080"
