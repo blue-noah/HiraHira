@@ -1,0 +1,284 @@
+//! La coppia di fiori che cade: spostamenti e rotazioni.
+
+use crate::blossom::{Blossom, Cell};
+use crate::board::Board;
+use crate::geometry::{Column, Position, Row};
+
+/// Dove sta il fiore che ruota rispetto a quello fisso.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Orientation {
+    /// Sopra.
+    Up,
+    /// A destra.
+    Right,
+    /// Sotto.
+    Down,
+    /// A sinistra.
+    Left,
+}
+
+impl Orientation {
+    const fn clockwise(self) -> Self {
+        match self {
+            Self::Up => Self::Right,
+            Self::Right => Self::Down,
+            Self::Down => Self::Left,
+            Self::Left => Self::Up,
+        }
+    }
+
+    const fn counter_clockwise(self) -> Self {
+        match self {
+            Self::Up => Self::Left,
+            Self::Left => Self::Down,
+            Self::Down => Self::Right,
+            Self::Right => Self::Up,
+        }
+    }
+
+    /// Spostamento del fiore che ruota rispetto a quello fisso: colonne a destra, righe in alto.
+    const fn offset(self) -> (i8, i8) {
+        match self {
+            Self::Up => (0, 1),
+            Self::Right => (1, 0),
+            Self::Down => (0, -1),
+            Self::Left => (-1, 0),
+        }
+    }
+
+    /// Se la rotazione è bloccata, la coppia prova a spostarsi di una cella in questa direzione.
+    const fn kick(self) -> Option<(i8, i8)> {
+        match self {
+            Self::Up => None,
+            Self::Right => Some((-1, 0)),
+            Self::Down => Some((0, 1)),
+            Self::Left => Some((1, 0)),
+        }
+    }
+}
+
+/// Il verso di una rotazione.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Rotation {
+    Clockwise,
+    CounterClockwise,
+}
+
+/// I due fiori di una coppia.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct PairKinds {
+    /// Il fiore fisso, attorno a cui ruota l'altro.
+    pub pivot: Blossom,
+    /// Il fiore che ruota.
+    pub satellite: Blossom,
+}
+
+/// La coppia di fiori controllata dal giocatore.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Pair {
+    kinds: PairKinds,
+    pivot: Position,
+    satellite: Position,
+    orientation: Orientation,
+}
+
+/// La cella da cui entra il fiore fisso: terza colonna, riga visibile più alta.
+const SPAWN: Position = match Column::new(2) {
+    Some(column) => Position::new(column, Row::TOP_VISIBLE),
+    None => panic!("il campo ha almeno tre colonne"),
+};
+
+impl Pair {
+    /// I due fiori della coppia.
+    #[must_use]
+    pub const fn kinds(&self) -> PairKinds {
+        self.kinds
+    }
+
+    /// La cella del fiore fisso.
+    #[must_use]
+    pub const fn pivot(&self) -> Position {
+        self.pivot
+    }
+
+    /// La cella del fiore che ruota.
+    #[must_use]
+    pub const fn satellite(&self) -> Position {
+        self.satellite
+    }
+
+    /// Dove sta il fiore che ruota rispetto a quello fisso.
+    #[must_use]
+    pub const fn orientation(&self) -> Orientation {
+        self.orientation
+    }
+
+    /// La cella in cui la coppia entra nel campo: se è occupata, la stagione finisce.
+    #[must_use]
+    pub const fn spawn_position() -> Position {
+        SPAWN
+    }
+
+    pub(crate) fn spawn(kinds: PairKinds) -> Option<Self> {
+        Self::turned(kinds, Self::spawn_position(), Orientation::Up)
+    }
+
+    pub(crate) fn fits(self, board: &Board) -> bool {
+        board.is_free(self.pivot) && board.is_free(self.satellite)
+    }
+
+    pub(crate) fn shifted(self, columns: i8, rows: i8, board: &Board) -> Option<Self> {
+        let moved = Self {
+            pivot: self.pivot.offset(columns, rows)?,
+            satellite: self.satellite.offset(columns, rows)?,
+            ..self
+        };
+        moved.fits(board).then_some(moved)
+    }
+
+    pub(crate) fn rotated(self, rotation: Rotation, board: &Board) -> Option<Self> {
+        let orientation = match rotation {
+            Rotation::Clockwise => self.orientation.clockwise(),
+            Rotation::CounterClockwise => self.orientation.counter_clockwise(),
+        };
+        let fitting = |pivot| Self::turned(self.kinds, pivot, orientation).filter(|pair| pair.fits(board));
+        fitting(self.pivot).or_else(|| {
+            let (columns, rows) = orientation.kick()?;
+            fitting(self.pivot.offset(columns, rows)?)
+        })
+    }
+
+    pub(crate) fn place(self, board: &mut Board) {
+        board.set(self.pivot, Cell::Blossom(self.kinds.pivot));
+        board.set(self.satellite, Cell::Blossom(self.kinds.satellite));
+    }
+
+    fn turned(kinds: PairKinds, pivot: Position, orientation: Orientation) -> Option<Self> {
+        let (columns, rows) = orientation.offset();
+        let satellite = pivot.offset(columns, rows)?;
+        Some(Self { kinds, pivot, satellite, orientation })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::board::tests::board;
+    use crate::geometry::{COLUMNS, ROWS, VISIBLE_ROWS, at};
+
+    const KINDS: PairKinds = PairKinds { pivot: Blossom::Sakura, satellite: Blossom::Jade };
+
+    fn pair(column: u8, row: u8, orientation: Orientation) -> Pair {
+        Pair::turned(KINDS, at(column, row), orientation).unwrap()
+    }
+
+    fn empty() -> Board {
+        Board::empty()
+    }
+
+    #[test]
+    fn a_pair_spawns_upright_in_the_third_column_of_the_top_visible_row() {
+        let spawned = Pair::spawn(KINDS).unwrap();
+        assert_eq!(spawned.pivot(), at(2, VISIBLE_ROWS - 1));
+        assert_eq!(spawned.satellite(), at(2, VISIBLE_ROWS));
+        assert_eq!(spawned.orientation(), Orientation::Up);
+        assert_eq!(spawned.kinds(), KINDS);
+        assert_eq!(Pair::spawn_position(), at(2, VISIBLE_ROWS - 1));
+    }
+
+    #[test]
+    fn the_satellite_follows_the_orientation() {
+        assert_eq!(pair(2, 2, Orientation::Up).satellite(), at(2, 3));
+        assert_eq!(pair(2, 2, Orientation::Right).satellite(), at(3, 2));
+        assert_eq!(pair(2, 2, Orientation::Down).satellite(), at(2, 1));
+        assert_eq!(pair(2, 2, Orientation::Left).satellite(), at(1, 2));
+    }
+
+    #[test]
+    fn a_pair_shifts_while_both_cells_stay_free() {
+        let start = pair(2, 2, Orientation::Right);
+        assert_eq!(start.shifted(-1, 0, &empty()), Some(pair(1, 2, Orientation::Right)));
+        assert_eq!(start.shifted(0, -1, &empty()), Some(pair(2, 1, Orientation::Right)));
+        assert_eq!(pair(4, 2, Orientation::Right).shifted(1, 0, &empty()), None);
+        assert_eq!(pair(0, 0, Orientation::Up).shifted(0, -1, &empty()), None);
+        let blocked = board(&["...s..", "......", "......"]);
+        assert_eq!(start.shifted(0, 0, &blocked), None);
+        assert_eq!(
+            pair(2, 1, Orientation::Right).shifted(0, -1, &blocked),
+            Some(pair(2, 0, Orientation::Right))
+        );
+    }
+
+    #[test]
+    fn a_free_pair_rotates_both_ways() {
+        let start = pair(2, 2, Orientation::Up);
+        assert_eq!(start.rotated(Rotation::Clockwise, &empty()), Some(pair(2, 2, Orientation::Right)));
+        assert_eq!(start.rotated(Rotation::CounterClockwise, &empty()), Some(pair(2, 2, Orientation::Left)));
+        let right = pair(2, 2, Orientation::Right);
+        assert_eq!(right.rotated(Rotation::Clockwise, &empty()), Some(pair(2, 2, Orientation::Down)));
+        assert_eq!(right.rotated(Rotation::CounterClockwise, &empty()), Some(pair(2, 2, Orientation::Up)));
+        let down = pair(2, 2, Orientation::Down);
+        assert_eq!(down.rotated(Rotation::Clockwise, &empty()), Some(pair(2, 2, Orientation::Left)));
+        assert_eq!(down.rotated(Rotation::CounterClockwise, &empty()), Some(pair(2, 2, Orientation::Right)));
+        let left = pair(2, 2, Orientation::Left);
+        assert_eq!(left.rotated(Rotation::Clockwise, &empty()), Some(pair(2, 2, Orientation::Up)));
+        assert_eq!(left.rotated(Rotation::CounterClockwise, &empty()), Some(pair(2, 2, Orientation::Down)));
+    }
+
+    #[test]
+    fn a_wall_kicks_the_pair_away() {
+        let at_right_wall = pair(COLUMNS - 1, 2, Orientation::Up);
+        assert_eq!(
+            at_right_wall.rotated(Rotation::Clockwise, &empty()),
+            Some(pair(COLUMNS - 2, 2, Orientation::Right))
+        );
+        let at_left_wall = pair(0, 2, Orientation::Up);
+        assert_eq!(
+            at_left_wall.rotated(Rotation::CounterClockwise, &empty()),
+            Some(pair(1, 2, Orientation::Left))
+        );
+    }
+
+    #[test]
+    fn the_floor_kicks_the_pair_up() {
+        let on_floor = pair(2, 0, Orientation::Right);
+        assert_eq!(on_floor.rotated(Rotation::Clockwise, &empty()), Some(pair(2, 1, Orientation::Down)));
+    }
+
+    #[test]
+    fn a_rotation_blocked_on_both_sides_fails() {
+        let well = board(&[".s.s..", ".s.s..", ".s.s.."]);
+        let inside = pair(2, 1, Orientation::Up);
+        assert_eq!(inside.rotated(Rotation::Clockwise, &well), None);
+        assert_eq!(inside.rotated(Rotation::CounterClockwise, &well), None);
+    }
+
+    #[test]
+    fn rotating_up_at_the_ceiling_fails() {
+        let at_ceiling = pair(2, ROWS - 1, Orientation::Right);
+        assert_eq!(at_ceiling.rotated(Rotation::CounterClockwise, &empty()), None);
+    }
+
+    #[test]
+    fn a_kick_out_of_the_board_fails() {
+        let mut squeezed = Board::empty();
+        squeezed.set(at(1, ROWS - 2), Cell::Frost);
+        let inside = pair(1, ROWS - 1, Orientation::Left);
+        assert_eq!(inside.rotated(Rotation::CounterClockwise, &squeezed), None);
+    }
+
+    #[test]
+    fn placing_writes_both_blossoms() {
+        let mut target = Board::empty();
+        pair(2, 2, Orientation::Right).place(&mut target);
+        assert_eq!(target.cell(at(2, 2)), Cell::Blossom(Blossom::Sakura));
+        assert_eq!(target.cell(at(3, 2)), Cell::Blossom(Blossom::Jade));
+    }
+
+    #[test]
+    fn a_pair_fits_only_on_free_cells() {
+        let occupied = board(&["s.", ".."]);
+        assert!(!pair(0, 0, Orientation::Up).fits(&occupied));
+        assert!(pair(1, 0, Orientation::Up).fits(&occupied));
+    }
+}
