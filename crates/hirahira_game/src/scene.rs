@@ -33,6 +33,8 @@ pub struct Background {
     pub previous: Season,
     /// Quanto è visibile la stagione in corso, da 0 a 1.
     pub mix: f32,
+    /// La luce della stagione, per cui moltiplicare il colore di fiori, petali e anteprime.
+    pub tint: [f32; 3],
 }
 
 /// Un'immagine del gioco in una posizione.
@@ -102,10 +104,8 @@ pub enum Image {
 /// La posa di un fiore.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Pose {
-    /// Fermo.
+    /// Fermo, o schiacciato da un atterraggio con la scala.
     Idle,
-    /// Appena atterrato: frame da 0 a 2.
-    Landing(u8),
     /// Portato via dal vento: frame da 0 a 4.
     Wind(u8),
 }

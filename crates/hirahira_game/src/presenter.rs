@@ -1,22 +1,72 @@
 //! Traduce lo stato della partita in una scena, tenendo la memoria che serve alle animazioni:
-//! spostamenti morbidi della coppia, rimbalzi all'atterraggio, petali, cambio di stagione.
+//! nascita e movimenti a molla della coppia, atterraggi con l'onda, steli che crescono, carica del
+//! vento, petali, cambio di stagione (ADR 0010).
 
-use core::f32::consts::FRAC_PI_2;
+use core::f32::consts::{FRAC_PI_2, TAU};
 
-use hirahira_core::{Board, COLUMNS, Cell, Event, Game, Pair, Phase, Position, ROWS, Season};
+use hirahira_core::{Blossom, Board, COLUMNS, Cell, Event, Game, Pair, Phase, Position, ROWS, Season};
 
-use crate::motion::{angle, frame, settle_towards_zero, shortest_turn, sway};
+use crate::motion::{
+    Spring, angle, back_out, between, breath, frame, impulse, settle_towards_zero, shortest_turn, smoothstep,
+    sway,
+};
 use crate::particles::Particles;
 use crate::scene::{Background, FrostPose, Image, Pose, Scene, Sprite};
 
 const CELLS: usize = COLUMNS as usize * ROWS as usize;
-/// Quanto dura il rimbalzo di un fiore appena atterrato.
-const LANDING_TICKS: u8 = 15;
+const TICKS_PER_SECOND: f32 = 60.0;
 /// Quanto dura il passaggio da una stagione all'altra.
 const SEASON_FADE_TICKS: u16 = 120;
 /// Quanto il vento sposta a destra un fiore che porta via.
 const WIND_DRIFT: f32 = 0.35;
-const TICKS_PER_SECOND: f32 = 60.0;
+
+/// La coppia nasce da un bocciolo: quanto è grande all'inizio e in quanti tick si apre.
+const BUD_SCALE: f32 = 0.55;
+const BIRTH_TICKS: f32 = 27.0;
+/// In quanti tick la coppia appena nata diventa opaca.
+const FADE_IN_TICKS: f32 = 12.0;
+/// Il lampo di luce della nascita, che si spegne mentre la coppia si apre.
+const BIRTH_FLASH: f32 = 0.3;
+/// La coppia in gioco ha una luce che respira tra questi due valori.
+const ACTIVE_LIGHT: (f32, f32) = (0.07, 0.13);
+const ACTIVE_LIGHT_HZ: f32 = 1.1;
+/// In discesa ogni fiore dondola come una foglia, in controfase con l'altro.
+const FALL_SWING: f32 = 0.11;
+const FALL_SWING_HZ: f32 = 0.8;
+const SATELLITE_PHASE: f32 = 1.9;
+/// La coppia si inclina verso dove si sposta: radianti per ogni cella al secondo, e il massimo.
+const LEAN: f32 = 0.04;
+const MAX_LEAN: f32 = 0.35;
+/// Quanto cresce la coppia mentre ruota di un quarto di giro.
+const TURN_GROWTH: f32 = 0.06;
+/// Nella discesa veloce i fiori si stirano e lasciano una scia di copie sempre più trasparenti.
+const DROP_STRETCH: (f32, f32) = (0.93, 1.12);
+const TRAIL: [f32; 3] = [0.35, 0.2, 0.1];
+const TRAIL_GAP: f32 = 0.35;
+/// La sagoma di atterraggio respira tra queste opacità, rispetto alla sua opacità piena.
+const GHOST_BREATH: (f32, f32) = (0.67, 1.0);
+const GHOST_BREATH_HZ: f32 = 0.9;
+
+/// Un fiore che atterra si schiaccia e rimbalza; il colpo scende ai fiori sotto, più debole.
+const LANDING: f32 = 0.2;
+const BOUNCE_TICKS: i16 = 36;
+const RIPPLE_DELAY_TICKS: i16 = 4;
+const RIPPLE_ROWS: i16 = 2;
+/// Quanto si allarga un fiore per ogni parte di altezza che perde.
+const SQUASH_WIDENING: f32 = 0.7;
+/// Metà dell'altezza di un fiore, in celle: chi si schiaccia tiene ferma la base.
+const HALF_HEIGHT: f32 = 0.35;
+/// In quanti tick cresce lo stelo tra due fiori uguali vicini.
+const STEM_TICKS: f32 = 21.0;
+
+/// La parte della raffica in cui i fiori si caricano di luce prima di volare via: 10 tick su 36.
+const CHARGE: f32 = 10.0 / 36.0;
+const CHARGE_LIGHT: f32 = 0.42;
+const CHARGE_GROWTH: f32 = 0.12;
+/// Ogni anello della catena dopo il primo accende la carica di un quarto in più.
+const CHAIN_LIGHT: f32 = 0.25;
+/// La luce si spegne mentre il fiore vola via: è spenta a questa parte della raffica.
+const CHARGE_FADE: f32 = 0.4;
 
 /// Dove si vede la coppia: il centro del fiore fisso e l'angolo dell'altro.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -26,13 +76,38 @@ struct PairPose {
     angle: f32,
 }
 
+/// Il rimbalzo di un fiore: i tick dall'urto, negativi se il colpo deve ancora arrivare.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct Bounce {
+    ticks: i16,
+    amplitude: f32,
+}
+
+impl Bounce {
+    fn tick(self) -> Self {
+        if self.ticks >= BOUNCE_TICKS { Self::default() } else { Self { ticks: self.ticks + 1, ..self } }
+    }
+
+    /// Quanto è schiacciato il fiore, a `alpha` del tempo verso il prossimo tick.
+    fn squash(self, alpha: f32) -> f32 {
+        impulse((f32::from(self.ticks) + alpha) / TICKS_PER_SECOND, self.amplitude)
+    }
+}
+
 /// La memoria delle animazioni, aggiornata a ogni tick.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Presenter {
     ticks: u32,
-    shown_pair: Option<PairPose>,
-    offset: PairPose,
-    landings: [u8; CELLS],
+    /// Dove stava la coppia alla fine dell'ultimo tick, senza gli scostamenti.
+    pair: Option<PairPose>,
+    /// Da quanti tick è in gioco la coppia: 1 nel tick in cui nasce.
+    pair_ticks: u16,
+    shift: Spring,
+    turn: Spring,
+    drop: f32,
+    bounces: [Bounce; CELLS],
+    /// Da quanti tick c'è lo stelo verso destra (indici pari) o verso l'alto (dispari) di ogni cella.
+    stems: [u16; 2 * CELLS],
     particles: Particles,
     season: Season,
     previous_season: Season,
@@ -43,9 +118,13 @@ impl Presenter {
     pub(crate) fn new(game: &Game) -> Self {
         Self {
             ticks: 0,
-            shown_pair: None,
-            offset: PairPose::default(),
-            landings: [0; CELLS],
+            pair: None,
+            pair_ticks: 0,
+            shift: Spring::default(),
+            turn: Spring::default(),
+            drop: 0.0,
+            bounces: [Bounce::default(); CELLS],
+            stems: [0; 2 * CELLS],
             particles: Particles::default(),
             season: game.season(),
             previous_season: game.season(),
@@ -59,7 +138,8 @@ impl Presenter {
         self.season_ticks = self.season_ticks.saturating_add(1).min(SEASON_FADE_TICKS);
         self.particles.tick();
         self.follow_pair(game);
-        self.track_landings(before, phase, game, events);
+        self.track_bounces(before, phase, game, events);
+        self.grow_stems(game);
         self.blow_away(before, phase, game.phase());
         for event in events {
             if let Event::SeasonChanged { season } = *event {
@@ -74,31 +154,30 @@ impl Presenter {
     pub(crate) fn scene(&self, game: &Game, alpha: f32) -> Scene {
         let progress = game.progress();
         let step = ((f32::from(progress.elapsed) + alpha) / f32::from(progress.total)).clamp(0.0, 1.0);
-        let mut sprites = Vec::new();
-        let phase = game.phase();
-        if phase != Phase::Sweeping {
-            bridges(game.board(), phase, &mut sprites);
-        }
-        if let Phase::Playing(pair) = phase {
-            ghosts(game.board(), pair, &mut sprites);
-        }
         let time = (f32::from(u16::try_from(self.ticks % 3600).unwrap_or(0)) + alpha) / TICKS_PER_SECOND;
+        let mut sprites = Vec::new();
+        self.stem_sprites(game, alpha, &mut sprites);
+        if let Phase::Playing(pair) = game.phase() {
+            ghosts(game.board(), pair, time, &mut sprites);
+        }
         for position in Position::all() {
-            let cell = game.board().cell(position);
-            if let Some(sprite) = self.cell_sprite(game.board(), phase, position, cell, step, time) {
+            if let Some(sprite) = self.cell_sprite(game, position, step, time, alpha) {
                 sprites.push(sprite);
             }
         }
-        if let Phase::Playing(pair) = phase {
-            self.pair_sprites(game.board(), pair, step, &mut sprites);
+        if let Phase::Playing(pair) = game.phase() {
+            self.pair_sprites(game, pair, step, time, alpha, &mut sprites);
         }
         sprites.extend(self.particles.sprites());
         let next = game.next_pairs();
+        let mix = f32::from(self.season_ticks) / f32::from(SEASON_FADE_TICKS);
+        let (from, to) = (season_tint(self.previous_season), season_tint(self.season));
         Scene {
             background: Background {
                 season: self.season,
                 previous: self.previous_season,
-                mix: f32::from(self.season_ticks) / f32::from(SEASON_FADE_TICKS),
+                mix,
+                tint: [0, 1, 2].map(|channel| between((from[channel], to[channel]), mix)),
             },
             sprites,
             preview: [next[0], next[1]],
@@ -107,43 +186,44 @@ impl Presenter {
         }
     }
 
-    /// Spostamenti e rotazioni della coppia non scattano: il disegno la raggiunge in qualche tick.
+    /// Spostamenti e rotazioni della coppia non scattano: il disegno la raggiunge con una molla.
     fn follow_pair(&mut self, game: &Game) {
         let Phase::Playing(pair) = game.phase() else {
-            self.shown_pair = None;
-            self.offset = PairPose::default();
+            self.pair = None;
+            self.pair_ticks = 0;
+            self.shift = Spring::default();
+            self.turn = Spring::default();
+            self.drop = 0.0;
             return;
         };
         let progress = game.progress();
         let start = pose(game.board(), pair, f32::from(progress.elapsed) / f32::from(progress.total));
-        if let Some(shown) = self.shown_pair {
-            self.offset = PairPose {
-                x: settle_towards_zero(shown.x - start.x),
-                y: settle_towards_zero(shown.y - start.y),
-                angle: settle_towards_zero(shortest_turn(start.angle, shown.angle)),
-            };
+        if let Some(last) = self.pair {
+            self.shift.value += last.x - start.x;
+            self.turn.value += shortest_turn(start.angle, last.angle);
+            self.drop += last.y - start.y;
         }
-        let end = pose(game.board(), pair, f32::from(progress.elapsed + 1) / f32::from(progress.total));
-        self.shown_pair = Some(PairPose {
-            x: end.x + self.offset.x,
-            y: end.y + self.offset.y,
-            angle: end.angle + self.offset.angle,
-        });
+        self.shift = self.shift.tick();
+        self.turn = self.turn.tick();
+        self.drop = settle_towards_zero(self.drop);
+        self.pair =
+            Some(pose(game.board(), pair, f32::from(progress.elapsed + 1) / f32::from(progress.total)));
+        self.pair_ticks = self.pair_ticks.saturating_add(1);
     }
 
     /// Un fiore rimbalza quando atterra: dalla coppia o dopo una caduta.
-    fn track_landings(&mut self, before: &Board, phase: Phase, game: &Game, events: &[Event]) {
+    fn track_bounces(&mut self, before: &Board, phase: Phase, game: &Game, events: &[Event]) {
         let board = game.board();
         for position in Position::all() {
-            let landing = &mut self.landings[index(position)];
-            *landing = if board.cell(position).is_empty() { 0 } else { landing.saturating_sub(1) };
+            let bounce = &mut self.bounces[index(position)];
+            *bounce = if board.cell(position).is_empty() { Bounce::default() } else { bounce.tick() };
         }
         if let Phase::Playing(pair) = phase
             && events.contains(&Event::PairLocked)
         {
             for position in [pair.pivot(), pair.satellite()] {
                 if !board.is_floating(position) {
-                    self.landings[index(position)] = LANDING_TICKS;
+                    self.land(board, position);
                 }
             }
         }
@@ -156,8 +236,36 @@ impl Presenter {
                 && board.cell(below) == cell
                 && !board.is_floating(below)
             {
-                self.landings[index(below)] = LANDING_TICKS;
+                self.land(board, below);
             }
+        }
+    }
+
+    /// Il fiore in `position` atterra: rimbalza, e il colpo scende ai fiori sotto, in ritardo e
+    /// più debole, senza coprire un rimbalzo più forte già in corso.
+    fn land(&mut self, board: &Board, position: Position) {
+        self.bounces[index(position)] = Bounce { ticks: 0, amplitude: LANDING };
+        let mut below = position;
+        let mut amplitude = LANDING;
+        for rows in 1..=RIPPLE_ROWS {
+            match below.offset(0, -1) {
+                Some(next) if matches!(board.cell(next), Cell::Blossom(_)) => below = next,
+                _ => return,
+            }
+            amplitude /= 2.0;
+            let bounce = &mut self.bounces[index(below)];
+            if bounce.amplitude < amplitude {
+                *bounce = Bounce { ticks: -RIPPLE_DELAY_TICKS * rows, amplitude };
+            }
+        }
+    }
+
+    /// Ogni stelo ricorda da quanti tick c'è, per crescere quando nasce.
+    fn grow_stems(&mut self, game: &Game) {
+        let mut present = [false; 2 * CELLS];
+        each_stem(game.board(), game.phase(), |position, upward| present[stem(position, upward)] = true);
+        for (age, here) in self.stems.iter_mut().zip(present) {
+            *age = if here { age.saturating_add(1) } else { 0 };
         }
     }
 
@@ -174,18 +282,28 @@ impl Presenter {
         }
     }
 
+    /// Gli steli tra fiori uguali vicini crescono dal centro quando i due si toccano.
+    fn stem_sprites(&self, game: &Game, alpha: f32, sprites: &mut Vec<Sprite>) {
+        each_stem(game.board(), game.phase(), |position, upward| {
+            let (x, y) = centre(position);
+            let age = f32::from(self.stems[stem(position, upward)].saturating_sub(1)) + alpha;
+            let (x, y, rotation) = if upward { (x, y + 0.5, FRAC_PI_2) } else { (x + 0.5, y, 0.0) };
+            let sprite = Sprite::new(Image::Bridge, x, y);
+            sprites.push(Sprite { rotation, scale_x: back_out(age / STEM_TICKS), ..sprite });
+        });
+    }
+
     fn cell_sprite(
         &self,
-        board: &Board,
-        phase: Phase,
+        game: &Game,
         position: Position,
-        cell: Cell,
         step: f32,
         time: f32,
+        alpha: f32,
     ) -> Option<Sprite> {
-        let (mut x, mut y) = centre(position);
-        let floating = board.is_floating(position);
-        if floating && phase == Phase::Settling {
+        let (board, phase) = (game.board(), game.phase());
+        let (x, mut y) = centre(position);
+        if phase == Phase::Settling && board.is_floating(position) {
             y -= step;
         }
         let blowing = match phase {
@@ -193,36 +311,98 @@ impl Presenter {
             Phase::Sweeping => true,
             _ => false,
         };
-        let mut rotation = 0.0;
-        let image = match cell {
+        let blossom = match board.cell(position) {
             Cell::Empty => return None,
-            Cell::Frost if blowing => Image::Frost(FrostPose::Melting(frame(step, 3))),
-            Cell::Frost => Image::Frost(FrostPose::Idle),
-            Cell::Blossom(blossom) if blowing => {
-                x += WIND_DRIFT * step;
-                Image::Blossom(blossom, Pose::Wind(frame(step, 5)))
+            Cell::Frost if blowing => {
+                return Some(Sprite::new(Image::Frost(FrostPose::Melting(frame(step, 3))), x, y));
             }
-            Cell::Blossom(blossom) if !floating && self.landings[index(position)] > 0 => {
-                let done = 1.0 - f32::from(self.landings[index(position)]) / f32::from(LANDING_TICKS);
-                Image::Blossom(blossom, Pose::Landing(frame(done, 3)))
-            }
-            Cell::Blossom(blossom) => {
-                rotation = sway(time, position);
-                Image::Blossom(blossom, Pose::Idle)
-            }
+            Cell::Frost => return Some(Sprite::new(Image::Frost(FrostPose::Idle), x, y)),
+            Cell::Blossom(blossom) => blossom,
         };
-        Some(Sprite { rotation, ..Sprite::new(image, x, y) })
+        if blowing {
+            return Some(blown(blossom, x, y, step, game.chain()));
+        }
+        let size = breath(time, position);
+        let squash = self.bounces[index(position)].squash(alpha);
+        let (scale_x, scale_y) = (size * (1.0 + SQUASH_WIDENING * squash), size * (1.0 - squash));
+        let sprite = Sprite::new(Image::Blossom(blossom, Pose::Idle), x, y - size * squash * HALF_HEIGHT);
+        Some(Sprite { scale_x, scale_y, rotation: sway(time, position), ..sprite })
     }
 
-    fn pair_sprites(&self, board: &Board, pair: Pair, step: f32, sprites: &mut Vec<Sprite>) {
-        let target = pose(board, pair, step);
-        let x = target.x + self.offset.x;
-        let y = target.y + self.offset.y;
-        let turn = target.angle + self.offset.angle;
+    fn pair_sprites(
+        &self,
+        game: &Game,
+        pair: Pair,
+        step: f32,
+        time: f32,
+        alpha: f32,
+        sprites: &mut Vec<Sprite>,
+    ) {
+        let target = pose(game.board(), pair, step);
+        let (x, y) = (target.x + self.shift.value, target.y + self.drop);
+        let turn = target.angle + self.turn.value;
+        let age = f32::from(self.pair_ticks.saturating_sub(1)) + alpha;
+        let turning = 1.0 + TURN_GROWTH * (self.turn.value.abs() / FRAC_PI_2).min(1.0);
+        let size = between((BUD_SCALE, 1.0), back_out(age / BIRTH_TICKS)) * turning;
+        let flash = BIRTH_FLASH * (1.0 - age / BIRTH_TICKS).max(0.0);
+        let glow = between(ACTIVE_LIGHT, 0.5 + 0.5 * (TAU * ACTIVE_LIGHT_HZ * time).sin());
+        let lean = (-self.shift.velocity * LEAN).clamp(-MAX_LEAN, MAX_LEAN);
+        let dropping = is_dropping(game, pair);
+        let (stretch_x, stretch_y) = if dropping { DROP_STRETCH } else { (1.0, 1.0) };
         let kinds = pair.kinds();
-        let blossom = |blossom, x, y| Sprite::new(Image::Blossom(blossom, Pose::Idle), x, y);
-        sprites.push(blossom(kinds.satellite, x + turn.cos(), y + turn.sin()));
-        sprites.push(blossom(kinds.pivot, x, y));
+        let flowers =
+            [(kinds.satellite, x + turn.cos(), y + turn.sin(), SATELLITE_PHASE), (kinds.pivot, x, y, 0.0)];
+        let look = |blossom, x, y, phase: f32| Sprite {
+            scale_x: size * stretch_x,
+            scale_y: size * stretch_y,
+            rotation: lean + FALL_SWING * (TAU * FALL_SWING_HZ * time + phase).sin(),
+            opacity: (age / FADE_IN_TICKS).min(1.0),
+            light: glow + flash,
+            ..Sprite::new(Image::Blossom(blossom, Pose::Idle), x, y)
+        };
+        if dropping {
+            for (copy, opacity) in TRAIL.iter().enumerate().rev() {
+                let above = TRAIL_GAP * f32::from(u8::try_from(copy + 1).unwrap_or(1));
+                for (blossom, x, y, phase) in flowers {
+                    let sprite = look(blossom, x, y + above, phase);
+                    sprites.push(Sprite { opacity: sprite.opacity * opacity, light: 0.0, ..sprite });
+                }
+            }
+        }
+        sprites.extend(flowers.map(|(blossom, x, y, phase)| look(blossom, x, y, phase)));
+    }
+}
+
+/// Un fiore che il vento porta via: prima si carica di luce e si gonfia, poi vola, mentre la luce
+/// si spegne. Ogni anello della catena accende la carica di più.
+fn blown(blossom: Blossom, x: f32, y: f32, step: f32, chain: u8) -> Sprite {
+    let glow = CHARGE_LIGHT * (1.0 + CHAIN_LIGHT * f32::from(chain.saturating_sub(1)));
+    let charge = step / CHARGE;
+    if charge < 1.0 {
+        let sprite = Sprite::new(Image::Blossom(blossom, Pose::Idle), x, y)
+            .scaled(1.0 + CHARGE_GROWTH * back_out(charge));
+        return Sprite { light: (glow * smoothstep(charge)).min(1.0), ..sprite };
+    }
+    let gust = (step - CHARGE) / (1.0 - CHARGE);
+    let image = Image::Blossom(blossom, Pose::Wind(frame(gust, 5)));
+    let sprite = Sprite::new(image, x + WIND_DRIFT * gust, y).scaled(1.0 + CHARGE_GROWTH);
+    Sprite { light: (glow * (1.0 - gust / CHARGE_FADE).max(0.0)).min(1.0), ..sprite }
+}
+
+/// La coppia scende veloce: il giocatore tiene premuto e c'è spazio sotto.
+fn is_dropping(game: &Game, pair: Pair) -> bool {
+    let falling = can_fall(game.board(), pair.pivot(), pair.satellite())
+        && can_fall(game.board(), pair.satellite(), pair.pivot());
+    falling && game.progress().total == game.rules().timing.soft_drop_ticks_per_row
+}
+
+/// La luce di ogni stagione: rosata in primavera, dorata d'estate, ambra d'autunno, fredda d'inverno.
+const fn season_tint(season: Season) -> [f32; 3] {
+    match season {
+        Season::Spring => [1.0, 0.97, 0.98],
+        Season::Summer => [1.0, 0.99, 0.92],
+        Season::Autumn => [1.0, 0.9, 0.78],
+        Season::Winter => [0.88, 0.94, 1.0],
     }
 }
 
@@ -238,33 +418,36 @@ fn can_fall(board: &Board, position: Position, partner: Position) -> bool {
     position.offset(0, -1).is_some_and(|below| below == partner || board.is_free(below))
 }
 
-/// Gli steli tra fiori uguali vicini, fermi e visibili.
-fn bridges(board: &Board, phase: Phase, sprites: &mut Vec<Sprite>) {
+/// Chiama `found` per ogni stelo tra fiori uguali vicini, fermi e visibili: verso destra o verso
+/// l'alto. Durante la raffica di fine stagione non ce ne sono.
+fn each_stem(board: &Board, phase: Phase, mut found: impl FnMut(Position, bool)) {
+    if phase == Phase::Sweeping {
+        return;
+    }
     let still = |position: Position| {
         let blown = matches!(phase, Phase::Clearing(mask) if mask.contains(position));
         position.row.is_visible() && !board.is_floating(position) && !blown
     };
     for position in Position::all().filter(|position| still(*position)) {
         let Cell::Blossom(blossom) = board.cell(position) else { continue };
-        let (x, y) = centre(position);
-        for (columns, rows, rotation) in [(1, 0, 0.0), (0, 1, FRAC_PI_2)] {
+        for (columns, rows, upward) in [(1, 0, false), (0, 1, true)] {
             if let Some(next) = position.offset(columns, rows)
                 && still(next)
                 && board.cell(next) == Cell::Blossom(blossom)
             {
-                let (dx, dy) = (f32::from(columns) * 0.5, f32::from(rows) * 0.5);
-                sprites.push(Sprite { rotation, ..Sprite::new(Image::Bridge, x + dx, y + dy) });
+                found(position, upward);
             }
         }
     }
 }
 
-/// Le sagome di dove atterrerà la coppia.
-fn ghosts(board: &Board, pair: Pair, sprites: &mut Vec<Sprite>) {
+/// Le sagome di dove atterrerà la coppia: respirano piano.
+fn ghosts(board: &Board, pair: Pair, time: f32, sprites: &mut Vec<Sprite>) {
+    let opacity = between(GHOST_BREATH, 0.5 + 0.5 * (TAU * GHOST_BREATH_HZ * time).sin());
     for landing in pair.landing(board) {
         if landing.position.row.is_visible() {
             let (x, y) = centre(landing.position);
-            sprites.push(Sprite::new(Image::Ghost(landing.blossom), x, y));
+            sprites.push(Sprite { opacity, ..Sprite::new(Image::Ghost(landing.blossom), x, y) });
         }
     }
 }
@@ -275,6 +458,10 @@ fn centre(position: Position) -> (f32, f32) {
 
 fn index(position: Position) -> usize {
     usize::from(position.row.index()) * usize::from(COLUMNS) + usize::from(position.column.index())
+}
+
+fn stem(position: Position, upward: bool) -> usize {
+    2 * index(position) + usize::from(upward)
 }
 
 #[cfg(test)]
