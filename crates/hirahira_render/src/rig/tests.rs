@@ -28,15 +28,15 @@ fn end(segment: Segment) -> [f32; 2] {
 
 #[test]
 fn every_blossom_has_from_four_to_seventeen_petals_around_its_centre() {
-    let counts: Vec<usize> = Blossom::ALL.iter().map(|blossom| petal_count(rig(*blossom))).collect();
-    assert_eq!(counts, [5, 15, 17, 4, 17]);
-    assert!(Blossom::ALL.iter().all(|blossom| (4..=17).contains(&petal_count(rig(*blossom)))));
-    assert!(Blossom::ALL.iter().all(|blossom| element_count(rig(*blossom)) <= MAX_ELEMENTS));
+    let counts: Vec<usize> = Variety::ALL.iter().map(|blossom| petal_count(rig(*blossom))).collect();
+    assert_eq!(counts, [5, 15, 17, 4, 17, 15]);
+    assert!(Variety::ALL.iter().all(|blossom| (4..=17).contains(&petal_count(rig(*blossom)))));
+    assert!(Variety::ALL.iter().all(|blossom| element_count(rig(*blossom)) <= MAX_ELEMENTS));
 }
 
 #[test]
 fn every_blossom_has_its_own_colours() {
-    let palettes: Vec<Palette> = Blossom::ALL.iter().map(|blossom| rig(*blossom).palette).collect();
+    let palettes: Vec<Palette> = Variety::ALL.iter().map(|blossom| rig(*blossom).palette).collect();
     for (index, palette) in palettes.iter().enumerate() {
         assert!(palettes[index + 1..].iter().all(|other| other != palette));
         let brightness = |rgb: Rgb| rgb.iter().map(|value| u32::from(*value)).sum::<u32>();
@@ -47,7 +47,7 @@ fn every_blossom_has_its_own_colours() {
 
 #[test]
 fn petals_come_before_the_parts_of_the_centre() {
-    for blossom in Blossom::ALL {
+    for blossom in Variety::ALL {
         let fills: Vec<Fill> = rig(blossom).whorls.iter().map(|whorl| whorl.fill).collect();
         let first_plain = fills.iter().position(|fill| *fill != Fill::Petal).unwrap_or(fills.len());
         assert!(fills[first_plain..].iter().all(|fill| *fill != Fill::Petal), "{blossom:?}");
@@ -87,8 +87,8 @@ fn affine_transformations_compose_inner_first() {
 
 #[test]
 fn at_rest_the_first_petal_points_up_and_the_others_follow_clockwise() {
-    let petals: Vec<Placed> = rig(Blossom::Sakura).petals(Bloom::default()).collect();
-    assert_eq!(petals.len(), element_count(rig(Blossom::Sakura)));
+    let petals: Vec<Placed> = rig(Variety::First).petals(Bloom::default()).collect();
+    assert_eq!(petals.len(), element_count(rig(Variety::First)));
     assert!(petals.iter().all(|petal| petal.opacity == 1.0));
     assert_eq!(petals[0].shape, Shape::Notched);
     assert!(close_point(petals[0].transform.apply([0.0, 1.0]), [0.0, 1.0]));
@@ -101,7 +101,7 @@ fn at_rest_the_first_petal_points_up_and_the_others_follow_clockwise() {
 
 #[test]
 fn whorls_sit_at_their_distance_from_the_centre() {
-    let petals: Vec<Placed> = rig(Blossom::Wisteria).petals(Bloom::default()).collect();
+    let petals: Vec<Placed> = rig(Variety::Third).petals(Bloom::default()).collect();
     assert!(close_point(petals[0].transform.origin, [0.0, 0.66]));
     assert!(close_point(petals[16].transform.origin, [0.0, 0.0]));
     assert!(close(petals[0].transform.y_axis[1], 0.52));
@@ -109,7 +109,7 @@ fn whorls_sit_at_their_distance_from_the_centre() {
 
 #[test]
 fn the_wind_takes_the_rightmost_petals_first_and_fades_the_centre() {
-    let petals = |peel| rig(Blossom::Sakura).petals(Bloom { peel }).collect::<Vec<_>>();
+    let petals = |peel| rig(Variety::First).petals(Bloom { peel }).collect::<Vec<_>>();
     let rest = petals(0.0);
     let early = petals(0.3);
     // Il secondo petalo è il più a destra: parte per primo; il quinto, a sinistra, aspetta.

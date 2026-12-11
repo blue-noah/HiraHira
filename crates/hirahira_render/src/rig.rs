@@ -9,7 +9,7 @@
 
 use core::f32::consts::{PI, TAU};
 
-use hirahira_core::Blossom;
+use hirahira_core::Variety;
 
 use crate::tessellate::{Outline, Segment};
 
@@ -111,13 +111,14 @@ pub struct Rig {
 
 /// Il rig di un fiore.
 #[must_use]
-pub const fn rig(blossom: Blossom) -> &'static Rig {
+pub const fn rig(blossom: Variety) -> &'static Rig {
     match blossom {
-        Blossom::Sakura => &SAKURA,
-        Blossom::Camellia => &CAMELLIA,
-        Blossom::Wisteria => &WISTERIA,
-        Blossom::Forsythia => &FORSYTHIA,
-        Blossom::Jade => &JADE,
+        Variety::First => &SAKURA,
+        Variety::Second => &CAMELLIA,
+        Variety::Third => &WISTERIA,
+        Variety::Fourth => &FORSYTHIA,
+        Variety::Fifth => &JADE,
+        Variety::Sixth => &WHITE_CAMELLIA,
     }
 }
 
@@ -362,15 +363,22 @@ const SAKURA: Rig = Rig {
 const CAMELLIA_POLLEN: Palette = plain([242, 193, 78], [250, 214, 120]);
 const CAMELLIA: Rig = Rig {
     palette: Palette { base: [126, 15, 30], middle: [200, 32, 58], tip: [240, 100, 120] },
-    whorls: &[
-        whorl(Shape::Round, 7, 0.0, 1.0, 0.95),
-        whorl(Shape::Round, 5, 0.3, 0.72, 0.82),
-        whorl(Shape::Round, 3, 0.5, 0.46, 0.72),
-        centre(Shape::Dot, 1, 0.0, 0.2, 1.0, plain([200, 138, 26], [214, 156, 40])),
-        centre(Shape::Dot, 8, 0.12, 0.055, 1.0, CAMELLIA_POLLEN),
-        centre(Shape::Dot, 1, 0.0, 0.055, 1.0, CAMELLIA_POLLEN),
-    ],
+    whorls: CAMELLIA_WHORLS,
 };
+/// Il sesto posto, finché il catalogo dei fiori di stagione non gli dà un fiore: una camelia
+/// bianca, che si distingue da tutti gli altri per colore.
+const WHITE_CAMELLIA: Rig = Rig {
+    palette: Palette { base: [176, 172, 186], middle: [232, 230, 236], tip: [255, 255, 255] },
+    whorls: CAMELLIA_WHORLS,
+};
+const CAMELLIA_WHORLS: &[Whorl] = &[
+    whorl(Shape::Round, 7, 0.0, 1.0, 0.95),
+    whorl(Shape::Round, 5, 0.3, 0.72, 0.82),
+    whorl(Shape::Round, 3, 0.5, 0.46, 0.72),
+    centre(Shape::Dot, 1, 0.0, 0.2, 1.0, plain([200, 138, 26], [214, 156, 40])),
+    centre(Shape::Dot, 8, 0.12, 0.055, 1.0, CAMELLIA_POLLEN),
+    centre(Shape::Dot, 1, 0.0, 0.055, 1.0, CAMELLIA_POLLEN),
+];
 
 const WISTERIA: Rig = Rig {
     palette: Palette { base: [91, 58, 156], middle: [154, 114, 217], tip: [216, 200, 246] },

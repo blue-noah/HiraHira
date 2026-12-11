@@ -7,7 +7,7 @@
 //! [`COLUMNS`]: hirahira_core::COLUMNS
 //! [`ROWS`]: hirahira_core::ROWS
 
-use hirahira_core::{Blossom, PairKinds, Season};
+use hirahira_core::{PairKinds, Season, Variety};
 
 /// Tutto ciò che serve per disegnare un frame.
 #[derive(Clone, Debug, PartialEq)]
@@ -88,9 +88,9 @@ impl Sprite {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Image {
     /// Un fiore in una posa.
-    Blossom(Blossom, Pose),
+    Blossom(Variety, Pose),
     /// La sagoma di dove atterrerà un fiore della coppia.
-    Ghost(Blossom),
+    Ghost(Variety),
     /// Lo stelo che collega due fiori uguali vicini: orizzontale, centrato tra i due.
     Bridge,
     /// Un bocciolo con la brina.
@@ -123,7 +123,7 @@ pub enum FrostPose {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Tint {
     /// Il colore di un fiore.
-    Blossom(Blossom),
+    Blossom(Variety),
     /// Il bianco della brina.
     Frost,
 }

@@ -1,7 +1,7 @@
 //! Il campo: le celle, la gravità e la ricerca dei gruppi.
 
-use crate::blossom::{Blossom, Cell};
 use crate::geometry::{CELLS, Position};
+use crate::variety::{Cell, Variety};
 
 /// Il campo di gioco, [`COLUMNS`](crate::COLUMNS) × [`ROWS`](crate::ROWS) celle.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -95,7 +95,7 @@ impl Board {
         }
     }
 
-    fn group_from(&self, start: Position, blossom: Blossom, visited: &mut CellMask) -> CellMask {
+    fn group_from(&self, start: Position, blossom: Variety, visited: &mut CellMask) -> CellMask {
         let mut group = CellMask::default();
         let mut pending = Stack::default();
         visited.insert(start);
@@ -191,7 +191,7 @@ impl Clears {
         self.kinds.count_ones() as u8
     }
 
-    fn add_group(&mut self, blossom: Blossom, group: &CellMask) {
+    fn add_group(&mut self, blossom: Variety, group: &CellMask) {
         self.mask.merge(group);
         self.blossoms += group.len();
         self.groups.push(group.len());
@@ -259,8 +259,8 @@ pub(crate) mod tests {
     use super::*;
     use crate::geometry::{COLUMNS, ROWS, at};
 
-    /// Un campo descritto riga per riga dall'alto, come si vede: `.` vuoto, `#` brina,
-    /// `s` `c` `w` `f` `j` i fiori.
+    /// Un campo descritto riga per riga dall'alto, come si vede: `.` vuoto, `#` brina, da `a` a
+    /// `f` i sei posti dei fiori.
     pub(crate) fn board(rows: &[&str]) -> Board {
         let mut board = Board::empty();
         for (from_top, line) in rows.iter().enumerate() {
@@ -269,11 +269,10 @@ pub(crate) mod tests {
                 let cell = match symbol {
                     '.' => Cell::Empty,
                     '#' => Cell::Frost,
-                    's' => Cell::Blossom(Blossom::Sakura),
-                    'c' => Cell::Blossom(Blossom::Camellia),
-                    'w' => Cell::Blossom(Blossom::Wisteria),
-                    'f' => Cell::Blossom(Blossom::Forsythia),
-                    'j' => Cell::Blossom(Blossom::Jade),
+                    'a'..='f' => {
+                        let index = u8::try_from(u32::from(symbol) - u32::from('a')).unwrap();
+                        Cell::Blossom(Variety::from_index(index).unwrap())
+                    }
                     other => panic!("simbolo sconosciuto {other}"),
                 };
                 board.set(at(u8::try_from(column).unwrap(), row), cell);
@@ -284,11 +283,10 @@ pub(crate) mod tests {
 
     #[test]
     fn the_board_helper_reads_every_symbol() {
-        let all = board(&["scwfj#"]);
-        let cells: Vec<_> = (0..COLUMNS).map(|column| all.cell(at(column, 0))).collect();
-        let blossoms = Blossom::ALL.map(Cell::Blossom);
-        assert_eq!(cells[..5], blossoms);
-        assert_eq!(cells[5], Cell::Frost);
+        let all = board(&["abcdef", "#....."]);
+        let cells: Vec<_> = (0..COLUMNS).map(|column| all.cell(at(column, 1))).collect();
+        assert_eq!(cells[..], Variety::ALL.map(Cell::Blossom));
+        assert_eq!(all.cell(at(0, 0)), Cell::Frost);
     }
 
     #[test]
@@ -322,7 +320,7 @@ pub(crate) mod tests {
 
     #[test]
     fn a_cell_floats_only_with_an_empty_cell_below() {
-        let board = board(&["s.", ".c", "jc"]);
+        let board = board(&["a.", ".b", "eb"]);
         assert!(board.is_floating(at(0, 2)));
         assert!(!board.is_floating(at(1, 1)));
         assert!(!board.is_floating(at(0, 0)));
@@ -331,51 +329,51 @@ pub(crate) mod tests {
 
     #[test]
     fn dropping_moves_every_floating_cell_down_one_row() {
-        let mut floating = board(&["s.", "c.", "..", "..", "j#"]);
+        let mut floating = board(&["a.", "b.", "..", "..", "e#"]);
         assert!(floating.drop_one_row());
-        assert_eq!(floating, board(&["s.", "c.", "..", "j#"]));
+        assert_eq!(floating, board(&["a.", "b.", "..", "e#"]));
     }
 
     #[test]
     fn dropping_a_settled_board_moves_nothing() {
-        let mut settled = board(&["s.", "c#"]);
+        let mut settled = board(&["a.", "b#"]);
         assert!(!settled.drop_one_row());
-        assert_eq!(settled, board(&["s.", "c#"]));
+        assert_eq!(settled, board(&["a.", "b#"]));
     }
 
     #[test]
     fn four_connected_blossoms_of_a_kind_are_cleared() {
-        assert_eq!(cleared(&["s..", "ss.", "sc."]), [at(0, 0), at(0, 1), at(1, 1), at(0, 2)]);
+        assert_eq!(cleared(&["a..", "aa.", "ab."]), [at(0, 0), at(0, 1), at(1, 1), at(0, 2)]);
     }
 
     #[test]
     fn three_blossoms_or_diagonal_ones_are_not_cleared() {
-        assert!(cleared(&["sss", "c.."]).is_empty());
-        assert!(cleared(&["s.s", ".s.", "s.."]).is_empty());
+        assert!(cleared(&["aaa", "b.."]).is_empty());
+        assert!(cleared(&["a.a", ".a.", "a.."]).is_empty());
     }
 
     #[test]
     fn blossoms_of_different_kinds_do_not_join() {
-        assert!(cleared(&["sscc", "ccss"]).is_empty());
+        assert!(cleared(&["aabb", "bbaa"]).is_empty());
     }
 
     #[test]
     fn the_hidden_row_does_not_join_a_group() {
         let mut rows = vec!["......"; usize::from(ROWS)];
-        rows[..4].fill("s.....");
+        rows[..4].fill("a.....");
         assert!(cleared(&rows).is_empty());
     }
 
     #[test]
     fn a_group_in_the_top_visible_row_is_cleared() {
         let mut rows = vec!["......"; usize::from(ROWS)];
-        rows[1] = "ssss..";
+        rows[1] = "aaaa..";
         assert_eq!(cleared(&rows).len(), 4);
     }
 
     #[test]
     fn frost_touching_a_cleared_group_melts() {
-        let clears = board(&["#.#", "ss.", "ss#"]).find_clears(4);
+        let clears = board(&["#.#", "aa.", "aa#"]).find_clears(4);
         assert!(clears.mask.contains(at(0, 2)));
         assert!(clears.mask.contains(at(2, 0)));
         assert!(!clears.mask.contains(at(2, 2)));
@@ -392,7 +390,7 @@ pub(crate) mod tests {
 
     #[test]
     fn the_report_counts_groups_and_kinds() {
-        let clears = board(&["ccccc", "sssss", "cssss"]).find_clears(4);
+        let clears = board(&["bbbbb", "aaaaa", "baaaa"]).find_clears(4);
         assert_eq!(clears.blossoms, 14);
         assert_eq!(clears.groups.iter().collect::<Vec<_>>(), [9, 5]);
         assert_eq!(clears.kinds(), 2);
@@ -400,18 +398,18 @@ pub(crate) mod tests {
 
     #[test]
     fn a_smaller_group_size_clears_pairs() {
-        let clears = board(&["ss", "cj"]).find_clears(2);
+        let clears = board(&["aa", "be"]).find_clears(2);
         assert_eq!(clears.blossoms, 2);
     }
 
     #[test]
     fn removing_empties_exactly_the_masked_cells() {
-        let mut full = board(&["sc", "jw"]);
+        let mut full = board(&["ab", "ec"]);
         let mut mask = CellMask::default();
         mask.insert(at(0, 0));
         mask.insert(at(1, 1));
         full.remove(&mask);
-        assert_eq!(full, board(&["s.", ".w"]));
+        assert_eq!(full, board(&["a.", ".c"]));
     }
 
     #[test]

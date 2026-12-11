@@ -4,7 +4,7 @@
 
 use core::f32::consts::{FRAC_PI_2, TAU};
 
-use hirahira_core::{Blossom, Board, COLUMNS, Cell, Event, Game, Pair, Phase, Position, ROWS, Season};
+use hirahira_core::{Board, COLUMNS, Cell, Event, Game, Pair, Phase, Position, ROWS, Season, Variety};
 
 use crate::motion::{
     Spring, angle, back_out, between, breath, frame, impulse, settle_towards_zero, shortest_turn, smoothstep,
@@ -375,7 +375,7 @@ impl Presenter {
 
 /// Un fiore che il vento porta via: prima si carica di luce e si gonfia, poi vola, mentre la luce
 /// si spegne. Ogni anello della catena accende la carica di più.
-fn blown(blossom: Blossom, x: f32, y: f32, step: f32, chain: u8) -> Sprite {
+fn blown(blossom: Variety, x: f32, y: f32, step: f32, chain: u8) -> Sprite {
     let glow = CHARGE_LIGHT * (1.0 + CHAIN_LIGHT * f32::from(chain.saturating_sub(1)));
     let charge = step / CHARGE;
     if charge < 1.0 {
