@@ -1,0 +1,94 @@
+//! Dai tasti premuti ai pulsanti della partita.
+
+use hirahira_core::Buttons;
+use winit::keyboard::KeyCode;
+
+/// I tasti tenuti premuti adesso.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Keyboard {
+    held: Vec<KeyCode>,
+}
+
+impl Keyboard {
+    /// Un tasto è stato premuto o rilasciato.
+    pub(crate) fn set(&mut self, key: KeyCode, pressed: bool) {
+        self.held.retain(|held| *held != key);
+        if pressed {
+            self.held.push(key);
+        }
+    }
+
+    /// Dimentica tutti i tasti, quando la finestra perde il fuoco.
+    pub(crate) fn release_all(&mut self) {
+        self.held.clear();
+    }
+
+    /// I pulsanti corrispondenti ai tasti tenuti premuti.
+    pub(crate) fn buttons(&self) -> Buttons {
+        self.held.iter().filter_map(|key| button(*key)).fold(Buttons::NONE, Buttons::with)
+    }
+}
+
+/// Frecce o WASD per muovere; su, X o W per girare in senso orario, Z o Q in senso antiorario.
+const fn button(key: KeyCode) -> Option<Buttons> {
+    match key {
+        KeyCode::ArrowLeft | KeyCode::KeyA => Some(Buttons::LEFT),
+        KeyCode::ArrowRight | KeyCode::KeyD => Some(Buttons::RIGHT),
+        KeyCode::ArrowDown | KeyCode::KeyS => Some(Buttons::SOFT_DROP),
+        KeyCode::ArrowUp | KeyCode::KeyX | KeyCode::KeyW => Some(Buttons::ROTATE_CLOCKWISE),
+        KeyCode::KeyZ | KeyCode::KeyQ => Some(Buttons::ROTATE_COUNTER_CLOCKWISE),
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn held_keys_become_buttons() {
+        let mut keyboard = Keyboard::default();
+        assert_eq!(keyboard.buttons(), Buttons::NONE);
+        keyboard.set(KeyCode::ArrowLeft, true);
+        keyboard.set(KeyCode::KeyX, true);
+        keyboard.set(KeyCode::Space, true);
+        assert_eq!(keyboard.buttons(), Buttons::LEFT.with(Buttons::ROTATE_CLOCKWISE));
+        keyboard.set(KeyCode::ArrowLeft, false);
+        assert_eq!(keyboard.buttons(), Buttons::ROTATE_CLOCKWISE);
+    }
+
+    #[test]
+    fn a_repeated_press_counts_once() {
+        let mut keyboard = Keyboard::default();
+        keyboard.set(KeyCode::KeyA, true);
+        keyboard.set(KeyCode::KeyA, true);
+        keyboard.set(KeyCode::KeyA, false);
+        assert_eq!(keyboard.buttons(), Buttons::NONE);
+    }
+
+    #[test]
+    fn losing_focus_releases_everything() {
+        let mut keyboard = Keyboard::default();
+        keyboard.set(KeyCode::ArrowDown, true);
+        keyboard.release_all();
+        assert_eq!(keyboard, Keyboard::default());
+    }
+
+    #[test]
+    fn every_action_has_its_keys() {
+        let pairs = [
+            (KeyCode::KeyA, Buttons::LEFT),
+            (KeyCode::ArrowRight, Buttons::RIGHT),
+            (KeyCode::KeyD, Buttons::RIGHT),
+            (KeyCode::ArrowDown, Buttons::SOFT_DROP),
+            (KeyCode::KeyS, Buttons::SOFT_DROP),
+            (KeyCode::ArrowUp, Buttons::ROTATE_CLOCKWISE),
+            (KeyCode::KeyW, Buttons::ROTATE_CLOCKWISE),
+            (KeyCode::KeyZ, Buttons::ROTATE_COUNTER_CLOCKWISE),
+            (KeyCode::KeyQ, Buttons::ROTATE_COUNTER_CLOCKWISE),
+        ];
+        for (key, expected) in pairs {
+            assert_eq!(button(key), Some(expected), "{key:?}");
+        }
+    }
+}

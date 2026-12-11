@@ -1,0 +1,17 @@
+[package]
+name = "hirahira"
+description = "HiraHira: an arcade falling-block puzzle game with matching blossoms and chain combos"
+version.workspace = true
+edition.workspace = true
+license-file.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+hirahira_core.workspace = true
+hirahira_game.workspace = true
+hirahira_render.workspace = true
+winit = { version = "0.30", default-features = false, features = ["rwh_06"] }
+
+[lints]
+workspace = true
