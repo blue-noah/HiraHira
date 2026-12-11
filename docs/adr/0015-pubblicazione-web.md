@@ -18,6 +18,8 @@ La versione per il browser deve essere raggiungibile da subito e da chiunque, al
   - `www` resta il vecchio sito;
   - la posta resta su register.it.
 
+- `web/_headers` chiede al browser di ricontrollare a ogni visita pagina, `hirahira.js` e `hirahira_bg.wasm`. I due file vanno sempre in coppia, perché i nomi che il JS chiama nel wasm cambiano a ogni build. Con la cache di 4 ore che Cloudflare dà ai `.js`, un browser poteva unire il JS vecchio al wasm nuovo e fermarsi con un `TypeError`.
+
 ## Conseguenze
 
 - Ogni unione in `main` arriva online in pochi minuti, anche se è a metà di un lavoro: `main` deve restare sempre giocabile.

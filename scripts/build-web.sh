@@ -29,5 +29,5 @@ else
   print -u2 "attenzione: wasm-opt non trovato, il wasm resta più pesante (brew install binaryen)"
 fi
 
-cp $root/web/index.html $out/
+cp $root/web/index.html $root/web/_headers $out/
 print "pronto in $out ($(( $(wc -c < $wasm) / 1024 )) KiB di wasm): servilo con  python3 -m http.server -d $out 8080"

@@ -1,0 +1,12 @@
+# Intestazioni di Cloudflare Pages (ADR 0015).
+# hirahira.js e hirahira_bg.wasm vanno sempre in coppia: i nomi che il JS chiama nel wasm cambiano a
+# ogni build. Il browser li ricontrolla quindi a ogni visita (una risposta 304 se non sono
+# cambiati), così non può mai unire il JS di una versione al wasm di un'altra.
+/
+  Cache-Control: no-cache
+/index.html
+  Cache-Control: no-cache
+/hirahira.js
+  Cache-Control: no-cache
+/hirahira_bg.wasm
+  Cache-Control: no-cache
