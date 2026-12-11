@@ -35,6 +35,7 @@ impl std::error::Error for Error {}
 enum Command {
     Cue(Cue),
     Volume(f32),
+    Ambience(bool),
 }
 
 /// Suona la musica e gli effetti del gioco.
@@ -73,6 +74,7 @@ impl Speaker {
                         match command {
                             Command::Cue(cue) => synth.cue(cue),
                             Command::Volume(volume) => synth.set_volume(volume),
+                            Command::Ambience(on) => synth.set_ambience(on),
                         }
                     }
                     synth.render(out, channels);
@@ -94,5 +96,10 @@ impl Speaker {
     /// Il volume generale, da 0 a 1.
     pub fn set_volume(&self, volume: f32) {
         let _ = self.commands.send(Command::Volume(volume));
+    }
+
+    /// Accende o spegne i suoni d'ambiente della stagione.
+    pub fn set_ambience(&self, on: bool) {
+        let _ = self.commands.send(Command::Ambience(on));
     }
 }

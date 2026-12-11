@@ -264,6 +264,7 @@ Il gioco non disegna ancora testo, quindi il menu parla per immagini e si usa co
 | Fiori | la fila dei 6 fiori della stagione; quelli in gioco sono aperti e illuminati, gli altri chiusi a bocciolo | frecce sinistra e destra, da 2 a 6 |
 | Velocità | un petalo che cade lungo una colonna, più o meno in fretta, e da 1 a 5 foglie | frecce sinistra e destra |
 | Arena | l'atlante a punti, quando ci saranno più arene | frecce, invio |
+| Suoni d'ambiente | un uccellino sul ramo, che si addormenta quando sono spenti (ADR 0014); oggi c'è il tasto N | frecce sinistra e destra |
 | Gioca | una coppia di fiori che scende | invio |
 
 Le scelte si salvano subito e tornano alla partita successiva.
