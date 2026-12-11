@@ -57,6 +57,12 @@ impl Session {
         &self.game
     }
 
+    /// La memoria delle animazioni, per i test del presenter.
+    #[cfg(test)]
+    pub(crate) const fn presenter(&self) -> &Presenter {
+        &self.presenter
+    }
+
     /// Cosa disegnare adesso, a metà strada tra l'ultimo tick e il prossimo.
     #[must_use]
     pub fn scene(&self) -> Scene {

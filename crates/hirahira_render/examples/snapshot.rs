@@ -3,10 +3,13 @@
 //!
 //! `cargo run --release -p hirahira_render --example snapshot -- <cartella> [larghezza altezza]`
 
+mod autoplay;
+
 use std::path::PathBuf;
 use std::time::Duration;
 
-use hirahira_core::{Buttons, Phase, Rules};
+use autoplay::{phase_name, player};
+use hirahira_core::{Buttons, Rules};
 use hirahira_game::{Session, TICK};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -37,34 +40,4 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         last_phase = phase;
     }
     Ok(())
-}
-
-/// Sposta ogni coppia verso una colonna che cambia, la gira ogni tanto e la lascia cadere.
-fn player(session: &Session, tick: u32) -> Buttons {
-    let Phase::Playing(pair) = session.game().phase() else { return Buttons::NONE };
-    if !tick.is_multiple_of(4) {
-        return Buttons::NONE;
-    }
-    let pieces = session.game().pieces();
-    let target = u8::try_from((pieces * 7 + 3) % 6).unwrap_or(0);
-    let column = pair.pivot().column.index();
-    if pieces % 3 == 1 && pair.orientation() == hirahira_core::Orientation::Up {
-        return Buttons::ROTATE_CLOCKWISE;
-    }
-    match column.cmp(&target) {
-        std::cmp::Ordering::Less => Buttons::RIGHT,
-        std::cmp::Ordering::Greater => Buttons::LEFT,
-        std::cmp::Ordering::Equal => Buttons::SOFT_DROP,
-    }
-}
-
-fn phase_name(phase: Phase) -> String {
-    match phase {
-        Phase::Spawning => "spawning",
-        Phase::Playing(_) => "playing",
-        Phase::Settling => "settling",
-        Phase::Clearing(_) => "clearing",
-        Phase::Sweeping => "sweeping",
-    }
-    .into()
 }

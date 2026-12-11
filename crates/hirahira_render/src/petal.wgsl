@@ -22,6 +22,8 @@ struct Petal {
     @location(9) tip: vec4<f32>,
     @location(10) light: vec3<f32>,
     @location(11) brush: vec2<f32>,
+    // Il centro della banda del riflesso lungo la diagonale del fiore.
+    @location(12) shine: f32,
 };
 
 struct Varying {
@@ -34,6 +36,7 @@ struct Varying {
     @location(4) middle: vec4<f32>,
     @location(5) tip: vec4<f32>,
     @location(6) light: vec3<f32>,
+    @location(7) shine: f32,
 };
 
 // Le pennellate coprono un quadrato di questo lato, in unità del petalo, poi si ripetono: abbastanza
@@ -51,6 +54,11 @@ const RIM_WIDTH: f32 = 0.08;
 const RIM: f32 = 0.28;
 const LINE_WIDTH: f32 = 0.035;
 const LINE: f32 = 0.65;
+// Il riflesso: una banda che scorre lungo la diagonale da in alto a sinistra, lunga il doppio di
+// questa misura in unità del fiore; quanto è larga, in parti della diagonale, e quanto schiarisce.
+const SHINE_SPAN: f32 = 2.6;
+const SHINE_WIDTH: f32 = 0.14;
+const SHINE: f32 = 0.55;
 
 @vertex
 fn vertex_main(vertex: Vertex, petal: Petal) -> Varying {
@@ -64,6 +72,7 @@ fn vertex_main(vertex: Vertex, petal: Petal) -> Varying {
     out.middle = petal.middle;
     out.tip = petal.tip;
     out.light = petal.light;
+    out.shine = petal.shine;
     return out;
 }
 
@@ -92,5 +101,7 @@ fn fragment_main(in: Varying) -> @location(0) vec4<f32> {
     let alpha = in.base.a * coverage;
     let toward = dot(in.flower, vec2<f32>(-0.70710677, 0.70710677));
     let highlight = HIGHLIGHT * clamp((toward + 0.99) / 2.4, 0.0, 1.0);
-    return vec4<f32>((colour + highlight) * alpha + in.light * coverage, alpha);
+    let diagonal = (in.flower.x - in.flower.y + SHINE_SPAN) / (2.0 * SHINE_SPAN);
+    let glint = SHINE * max(0.0, 1.0 - abs(diagonal - in.shine) / SHINE_WIDTH);
+    return vec4<f32>((colour + highlight + glint) * alpha + in.light * coverage, alpha);
 }

@@ -58,10 +58,13 @@ pub struct Sprite {
     pub light: f32,
     /// Il colore per cui moltiplicare l'immagine: il bianco la lascia com'è.
     pub tint: [f32; 3],
+    /// Lo stato dei petali, se l'immagine è un fiore.
+    pub bloom: Bloom,
 }
 
 impl Sprite {
-    /// L'immagine con il centro in (x, y): grande una cella, dritta, opaca, senza luce né tinta.
+    /// L'immagine con il centro in (x, y): grande una cella, dritta, opaca, senza luce né tinta;
+    /// se è un fiore, aperto e fermo.
     #[must_use]
     pub const fn new(image: Image, x: f32, y: f32) -> Self {
         Self {
@@ -74,6 +77,7 @@ impl Sprite {
             opacity: 1.0,
             light: 0.0,
             tint: [1.0; 3],
+            bloom: Bloom::OPEN,
         }
     }
 
@@ -84,11 +88,35 @@ impl Sprite {
     }
 }
 
+/// Lo stato dei petali di un fiore (ADR 0010): il presenter lo decide, il renderer lo applica
+/// petalo per petalo.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Bloom {
+    /// Quanto sono aperti i petali: da 0, un bocciolo chiuso a coppa, a 1, aperti del tutto.
+    pub open: f32,
+    /// Quanto il vento ha sfogliato il fiore: da 0, intatto, a 1, tutti i petali volati via. I petali
+    /// si staccano uno dopo l'altro, da destra, finché la sfoglia arriva a [`Bloom::DETACHED`]; poi
+    /// finiscono il volo.
+    pub peel: f32,
+    /// La fase del fremito dei petali, in secondi: `None` se i petali stanno fermi.
+    pub flutter: Option<f32>,
+    /// Il riflesso di luce che attraversa il fiore: da 0, quando entra in alto a sinistra, a 1,
+    /// quando esce in basso a destra. `None` se non c'è.
+    pub shine: Option<f32>,
+}
+
+impl Bloom {
+    /// Il fiore aperto, intatto, fermo e senza riflesso.
+    pub const OPEN: Self = Self { open: 1.0, peel: 0.0, flutter: None, shine: None };
+    /// A questa sfoglia anche l'ultimo petalo si è staccato.
+    pub const DETACHED: f32 = 0.45;
+}
+
 /// Le immagini del gioco.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Image {
-    /// Un fiore in una posa.
-    Blossom(Variety, Pose),
+    /// Un fiore: i petali hanno lo stato di [`Sprite::bloom`].
+    Blossom(Variety),
     /// La sagoma di dove atterrerà un fiore della coppia.
     Ghost(Variety),
     /// Lo stelo che collega due fiori uguali vicini: orizzontale, centrato tra i due.
@@ -99,15 +127,6 @@ pub enum Image {
     Petal(u8, Tint),
     /// Un piccolo scoppio di stelline.
     Sparkle,
-}
-
-/// La posa di un fiore.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum Pose {
-    /// Fermo, o schiacciato da un atterraggio con la scala.
-    Idle,
-    /// Portato via dal vento: frame da 0 a 4.
-    Wind(u8),
 }
 
 /// La posa di un bocciolo con la brina.
