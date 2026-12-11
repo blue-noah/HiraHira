@@ -18,6 +18,9 @@ La versione per il browser deve essere raggiungibile da subito e da chiunque, al
   - `www` resta il vecchio sito;
   - la posta resta su register.it.
 
+- **Versione della build.** `hirahira.js` e `hirahira_bg.wasm` vanno sempre in coppia, perché i nomi che il JS chiama nel wasm cambiano a ogni build. `scripts/build-web.sh` li mette in `/v/<impronta>/`, dove l'impronta sono i primi 12 caratteri dello SHA-256 dei due file, e scrive quell'indirizzo in `index.html`.
+- **Cache.** `web/_headers` lascia in cache per un anno i file in `/v/` e chiede di ricontrollare solo la pagina. Prima un browser poteva tenere per 4 ore il JS vecchio, unirlo al wasm nuovo e fermarsi con un `TypeError`.
+
 ## Conseguenze
 
 - Ogni unione in `main` arriva online in pochi minuti, anche se è a metà di un lavoro: `main` deve restare sempre giocabile.

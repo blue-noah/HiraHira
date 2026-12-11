@@ -29,5 +29,12 @@ else
   print -u2 "attenzione: wasm-opt non trovato, il wasm resta più pesante (brew install binaryen)"
 fi
 
-cp $root/web/index.html $out/
-print "pronto in $out ($(( $(wc -c < $wasm) / 1024 )) KiB di wasm): servilo con  python3 -m http.server -d $out 8080"
+# JS e wasm vanno in coppia: finiscono in una cartella con l'impronta della build, che il browser
+# può tenere in cache per sempre. Solo index.html, che li indica, si ricontrolla a ogni visita.
+version=$(cat $out/hirahira.js $wasm | shasum -a 256 | cut -c1-12)
+mkdir -p $out/v/$version
+mv $out/hirahira.js $wasm $out/v/$version/
+sed "s|\./hirahira\.js|./v/$version/hirahira.js|" $root/web/index.html > $out/index.html
+grep -q "v/$version/hirahira.js" $out/index.html || { print -u2 "errore: index.html non importa ./hirahira.js"; exit 1 }
+cp $root/web/_headers $out/
+print "pronto in $out, versione $version ($(( $(wc -c < $out/v/$version/hirahira_bg.wasm) / 1024 )) KiB di wasm): servilo con  python3 -m http.server -d $out 8080"
