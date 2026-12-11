@@ -2,7 +2,7 @@
 
 use crate::blossom::{Blossom, Cell};
 use crate::board::Board;
-use crate::geometry::{Column, Position, Row};
+use crate::geometry::{Column, Position, ROWS, Row};
 
 /// Dove sta il fiore che ruota rispetto a quello fisso.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -71,6 +71,29 @@ pub struct PairKinds {
     pub pivot: Blossom,
     /// Il fiore che ruota.
     pub satellite: Blossom,
+}
+
+/// Un fiore e la cella in cui atterra.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Landing {
+    /// La cella.
+    pub position: Position,
+    /// Il fiore.
+    pub blossom: Blossom,
+}
+
+impl Landing {
+    /// Scende finché sotto c'è una cella libera e non occupata da `taken`.
+    fn dropped(self, board: &Board, taken: Option<Position>) -> Self {
+        let mut position = self.position;
+        for _ in 0..ROWS {
+            match position.offset(0, -1) {
+                Some(below) if board.is_free(below) && Some(below) != taken => position = below,
+                _ => break,
+            }
+        }
+        Self { position, ..self }
+    }
 }
 
 /// La coppia di fiori controllata dal giocatore.
@@ -146,6 +169,18 @@ impl Pair {
             let (columns, rows) = orientation.kick()?;
             fitting(self.pivot.offset(columns, rows)?)
         })
+    }
+
+    /// Dove atterrerebbero i due fiori se la coppia cadesse ora: prima quello più in basso.
+    #[must_use]
+    pub fn landing(self, board: &Board) -> [Landing; 2] {
+        let pivot = Landing { position: self.pivot, blossom: self.kinds.pivot };
+        let satellite = Landing { position: self.satellite, blossom: self.kinds.satellite };
+        let [lower, upper] =
+            if self.satellite.row < self.pivot.row { [satellite, pivot] } else { [pivot, satellite] };
+        let lower = lower.dropped(board, None);
+        let upper = upper.dropped(board, Some(lower.position));
+        [lower, upper]
     }
 
     pub(crate) fn place(self, board: &mut Board) {
@@ -265,6 +300,32 @@ mod tests {
         squeezed.set(at(1, ROWS - 2), Cell::Frost);
         let inside = pair(1, ROWS - 1, Orientation::Left);
         assert_eq!(inside.rotated(Rotation::CounterClockwise, &squeezed), None);
+    }
+
+    #[test]
+    fn an_upright_pair_lands_stacked_on_the_column() {
+        let floor = board(&["..s...", "..c..."]);
+        let [lower, upper] = pair(2, 6, Orientation::Up).landing(&floor);
+        assert_eq!(lower, Landing { position: at(2, 2), blossom: Blossom::Sakura });
+        assert_eq!(upper, Landing { position: at(2, 3), blossom: Blossom::Jade });
+        let [lower, upper] = pair(2, 6, Orientation::Down).landing(&floor);
+        assert_eq!(lower, Landing { position: at(2, 2), blossom: Blossom::Jade });
+        assert_eq!(upper, Landing { position: at(2, 3), blossom: Blossom::Sakura });
+    }
+
+    #[test]
+    fn a_lying_pair_splits_on_uneven_ground() {
+        let floor = board(&["...s..", "...c.."]);
+        let [first, second] = pair(2, 6, Orientation::Right).landing(&floor);
+        assert_eq!(first.position, at(2, 0));
+        assert_eq!(second.position, at(3, 2));
+    }
+
+    #[test]
+    fn a_resting_pair_lands_where_it_is() {
+        let [lower, upper] = pair(1, 0, Orientation::Up).landing(&empty());
+        assert_eq!(lower.position, at(1, 0));
+        assert_eq!(upper.position, at(1, 1));
     }
 
     #[test]
