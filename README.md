@@ -19,7 +19,7 @@ Il design è nel documento di design; le decisioni architetturali in [`docs/adr`
 | `assets/build` | sfondi pronti per il gioco, generati da `hirahira-assets` |
 | `docs/adr` | decisioni architetturali |
 
-Si gioca nel browser su <https://hirahira.keepcalm.fun>, aggiornato da solo a ogni unione in `main` (ADR 0015).
+Si gioca nel browser su <https://hirahira.keepcalm.fun/play>; la home page <https://hirahira.keepcalm.fun> presenta il gioco in inglese. Il sito si aggiorna da solo a ogni unione in `main` (ADR 0015).
 
 ## Comandi
 
