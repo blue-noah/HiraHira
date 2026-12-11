@@ -1,7 +1,9 @@
-//! HiraHira per macOS: la composition root collega sessione, finestra e disegno (ADR 0002).
+//! HiraHira per macOS e browser: la composition root collega sessione, finestra, disegno e
+//! audio (ADR 0002).
 
 mod app;
 mod keyboard;
+mod platform;
 
 use std::process::ExitCode;
 

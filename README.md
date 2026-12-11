@@ -12,7 +12,7 @@ Il design è nel documento di design; le decisioni architetturali in [`docs/adr`
 | `crates/hirahira_game` | l'applicazione: sessione a 60 tick al secondo, scena e animazioni |
 | `crates/hirahira_render` | il disegno con wgpu: disposizione, atlante, quadrilateri, decodifica QOI |
 | `crates/hirahira_audio` | l'audio: musica generativa ed effetti sintetizzati, uscita con cpal |
-| `crates/hirahira` | l'app per macOS con winit: composition root e tastiera |
+| `crates/hirahira` | l'app per macOS e browser con winit: composition root, tastiera, piattaforme |
 | `crates/hirahira_assets` | lo strumento che prepara atlante e sfondi |
 | `assets/art` | sprite e sfondi sorgente, con il brief per rigenerarli |
 | `assets/build` | atlante e sfondi pronti per il gioco, generati da `hirahira-assets` |
@@ -21,7 +21,8 @@ Il design è nel documento di design; le decisioni architetturali in [`docs/adr`
 ## Comandi
 
 ```sh
-cargo run --release -p hirahira              # gioca
+cargo run --release -p hirahira              # gioca su macOS
+./scripts/build-web.sh && python3 -m http.server -d web/dist 8080   # gioca nel browser
 cargo run --release -p hirahira_render --example snapshot -- /tmp/frames   # frame in PNG
 cargo test                                   # test
 cargo llvm-cov --workspace --exclude hirahira --ignore-filename-regex '(gpu\.rs|speaker\.rs|/examples/)'   # copertura (100%)

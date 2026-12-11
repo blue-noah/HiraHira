@@ -88,6 +88,32 @@ jobs:
       - name: Release build
         run: cargo build --package hirahira --release --locked
 
+  # La versione per browser: lint per wasm e pacchetto pronto da servire (ADR 0009).
+  web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Rust cache
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Install wasm-bindgen
+        uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
+        with:
+          tool: wasm-bindgen@0.2.130
+      - name: Install zsh
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq zsh
+      - name: Clippy
+        run: cargo clippy --package hirahira --target wasm32-unknown-unknown --all-targets --locked -- -D warnings
+      - name: Build
+        run: ./scripts/build-web.sh
+      - name: Upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: hirahira-web
+          path: web/dist
+          retention-days: 7
+
   # Licenze permissive, avvisi di sicurezza, provenienza delle dipendenze (ADR 0006).
   deny:
     runs-on: ubuntu-latest

@@ -12,7 +12,7 @@ HiraHira deve arrivare su browser, App Store (iOS, iPadOS, macOS) e Steam, e in 
 
 - Linguaggio Rust, toolchain fissata in `rust-toolchain.toml`.
 - Disegno con `wgpu`, finestra e input con `winit`, uscita audio con `cpal`.
-- L'MVP è solo un'app nativa per macOS. Le altre piattaforme arrivano dopo aver consolidato il gioco su Mac.
+- L'MVP è un'app nativa per macOS; subito dopo il browser (ADR 0009). Le altre piattaforme arrivano dopo aver consolidato il gioco.
 
 ## Conseguenze
 

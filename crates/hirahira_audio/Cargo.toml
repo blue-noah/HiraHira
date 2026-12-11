@@ -11,5 +11,9 @@ rust-version.workspace = true
 hirahira_core.workspace = true
 cpal = { version = "0.18.2", default-features = false }
 
+# Sul web l'audio passa da Web Audio.
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+cpal = { version = "0.18.2", default-features = false, features = ["wasm-bindgen"] }
+
 [lints]
 workspace = true

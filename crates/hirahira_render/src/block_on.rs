@@ -14,8 +14,9 @@ impl Wake for Unpark {
     }
 }
 
-/// Il risultato di `future`, aspettandolo su questo thread.
-pub(crate) fn block_on<F: Future>(future: F) -> F::Output {
+/// Il risultato di `future`, aspettandolo su questo thread. Non usarlo nel browser, dove il
+/// thread principale non può fermarsi.
+pub fn block_on<F: Future>(future: F) -> F::Output {
     let waker = Waker::from(Arc::new(Unpark(thread::current())));
     let mut context = Context::from_waker(&waker);
     let mut future = pin!(future);

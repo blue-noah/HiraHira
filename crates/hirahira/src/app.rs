@@ -1,134 +1,160 @@
-//! La finestra macOS con winit: inoltra i tasti alla sessione e disegna a ogni frame.
+//! L'app con winit, la stessa su macOS e nel browser: inoltra i tasti alla sessione, suona gli
+//! eventi e disegna a ogni frame. Le differenze tra piattaforme stanno in [`crate::platform`].
 
 use std::sync::Arc;
-use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use hirahira_audio::{Cue, Speaker};
 use hirahira_core::Rules;
 use hirahira_game::Session;
 use hirahira_render::Renderer;
 use winit::application::ApplicationHandler;
-use winit::dpi::LogicalSize;
 use winit::event::WindowEvent;
-use winit::event_loop::{ActiveEventLoop, EventLoop};
+use winit::event_loop::{ActiveEventLoop, EventLoop, EventLoopProxy};
 use winit::keyboard::{KeyCode, PhysicalKey};
 use winit::window::{Window, WindowId};
 
 use crate::keyboard::Keyboard;
+use crate::platform::{self, Instant};
+
+/// Il disegno è pronto, o non si può fare.
+pub(crate) type Ready = Result<Renderer, hirahira_render::Error>;
 
 /// Apre la finestra e gioca finché non viene chiusa.
 pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
-    let seed = seed();
+    let seed = platform::seed();
     let session = Session::new(Rules::default(), seed)?;
-    // Senza audio si gioca lo stesso.
-    let speaker = Speaker::start(seed).inspect_err(|error| eprintln!("HiraHira: {error}")).ok();
-    let event_loop = EventLoop::new()?;
-    let mut app = App {
+    let event_loop = EventLoop::<Ready>::with_user_event().build()?;
+    let app = App {
         session,
+        seed,
         keyboard: Keyboard::default(),
-        speaker,
+        speaker: None,
         muted: false,
-        view: None,
+        window: None,
+        renderer: None,
+        proxy: event_loop.create_proxy(),
         last: None,
         focused: true,
         error: None,
     };
-    event_loop.run_app(&mut app)?;
-    app.error.map_or(Ok(()), Err)
+    platform::run(event_loop, app)
 }
 
-struct View {
-    window: Arc<Window>,
-    renderer: Renderer,
-}
-
-struct App {
+pub(crate) struct App {
     session: Session,
+    seed: u32,
     keyboard: Keyboard,
     speaker: Option<Speaker>,
     muted: bool,
-    view: Option<View>,
+    window: Option<Arc<Window>>,
+    renderer: Option<Renderer>,
+    proxy: EventLoopProxy<Ready>,
     last: Option<Instant>,
     focused: bool,
-    error: Option<Box<dyn std::error::Error>>,
+    pub(crate) error: Option<Box<dyn std::error::Error>>,
 }
 
-impl ApplicationHandler for App {
+impl App {
+    /// L'audio parte al primo tasto: i browser lo permettono solo dopo un gesto del giocatore.
+    fn start_audio(&mut self) {
+        if self.speaker.is_none() {
+            // Senza audio si gioca lo stesso.
+            self.speaker = Speaker::start(self.seed).inspect_err(|error| platform::report(error)).ok();
+        }
+    }
+
+    fn fail(&mut self, event_loop: &ActiveEventLoop, error: Box<dyn std::error::Error>) {
+        platform::report(error.as_ref());
+        self.error = Some(error);
+        event_loop.exit();
+    }
+
+    fn frame(&mut self) {
+        let now = Instant::now();
+        let elapsed = self.last.map_or_else(Default::default, |last| now - last);
+        self.last = Some(now);
+        // Fuori fuoco la partita si ferma: è un gioco rilassante.
+        if self.focused {
+            self.session.advance(elapsed, self.keyboard.buttons());
+            if let Some(speaker) = &self.speaker {
+                self.session
+                    .events()
+                    .iter()
+                    .filter_map(|event| Cue::from_event(*event))
+                    .for_each(|cue| speaker.cue(cue));
+            }
+        }
+        if let (Some(window), Some(renderer)) = (&self.window, &mut self.renderer) {
+            window.pre_present_notify();
+            renderer.render(&self.session.scene());
+            window.request_redraw();
+        }
+    }
+}
+
+impl ApplicationHandler<Ready> for App {
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
-        if self.view.is_some() {
+        if self.window.is_some() {
             return;
         }
-        let attributes = Window::default_attributes()
-            .with_title("HiraHira")
-            .with_inner_size(LogicalSize::new(1200.0, 800.0))
-            .with_min_inner_size(LogicalSize::new(480.0, 400.0));
-        let result = event_loop.create_window(attributes).map_err(Into::into).and_then(|window| {
-            let window = Arc::new(window);
-            let size = window.inner_size();
-            let renderer = Renderer::new(window.clone(), size.width, size.height)?;
-            Ok::<_, Box<dyn std::error::Error>>(View { window, renderer })
-        });
-        match result {
-            Ok(view) => {
-                view.window.request_redraw();
-                self.view = Some(view);
+        match event_loop.create_window(platform::window_attributes()) {
+            Ok(window) => {
+                let window = Arc::new(window);
+                platform::prepare_renderer(window.clone(), &self.proxy);
+                self.window = Some(window);
+                if !platform::AUDIO_NEEDS_GESTURE {
+                    self.start_audio();
+                }
             }
-            Err(error) => {
-                self.error = Some(error);
-                event_loop.exit();
+            Err(error) => self.fail(event_loop, error.into()),
+        }
+    }
+
+    fn user_event(&mut self, event_loop: &ActiveEventLoop, ready: Ready) {
+        match ready {
+            Ok(mut renderer) => {
+                if let Some(window) = &self.window {
+                    let size = window.inner_size();
+                    renderer.resize(size.width, size.height);
+                    window.request_redraw();
+                }
+                self.renderer = Some(renderer);
             }
+            Err(error) => self.fail(event_loop, error.into()),
         }
     }
 
     fn window_event(&mut self, event_loop: &ActiveEventLoop, _: WindowId, event: WindowEvent) {
-        let Some(view) = &mut self.view else { return };
         match event {
             WindowEvent::CloseRequested => event_loop.exit(),
-            WindowEvent::Resized(size) => view.renderer.resize(size.width, size.height),
+            WindowEvent::Resized(size) => {
+                if let Some(renderer) = &mut self.renderer {
+                    renderer.resize(size.width, size.height);
+                }
+            }
             WindowEvent::Focused(focused) => {
                 self.focused = focused;
                 self.keyboard.release_all();
             }
             WindowEvent::KeyboardInput { event, .. } => {
-                if let PhysicalKey::Code(key) = event.physical_key
-                    && !event.repeat
-                {
-                    let pressed = event.state.is_pressed();
-                    self.keyboard.set(key, pressed);
-                    if key == KeyCode::KeyM && pressed {
-                        self.muted = !self.muted;
-                        if let Some(speaker) = &self.speaker {
-                            speaker.set_volume(if self.muted { 0.0 } else { 1.0 });
-                        }
-                    }
+                let PhysicalKey::Code(key) = event.physical_key else { return };
+                if event.repeat {
+                    return;
                 }
-            }
-            WindowEvent::RedrawRequested => {
-                let now = Instant::now();
-                let elapsed = self.last.map_or_else(Default::default, |last| now - last);
-                self.last = Some(now);
-                // Fuori fuoco la partita si ferma: è un gioco rilassante.
-                if self.focused {
-                    self.session.advance(elapsed, self.keyboard.buttons());
+                let pressed = event.state.is_pressed();
+                if pressed {
+                    self.start_audio();
+                }
+                self.keyboard.set(key, pressed);
+                if key == KeyCode::KeyM && pressed {
+                    self.muted = !self.muted;
                     if let Some(speaker) = &self.speaker {
-                        self.session
-                            .events()
-                            .iter()
-                            .filter_map(|event| Cue::from_event(*event))
-                            .for_each(|cue| speaker.cue(cue));
+                        speaker.set_volume(if self.muted { 0.0 } else { 1.0 });
                     }
                 }
-                view.window.pre_present_notify();
-                view.renderer.render(&self.session.scene());
-                view.window.request_redraw();
             }
+            WindowEvent::RedrawRequested => self.frame(),
             _ => {}
         }
     }
-}
-
-/// Un seme diverso a ogni partita.
-fn seed() -> u32 {
-    let nanos = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |time| time.subsec_nanos());
-    nanos ^ std::process::id().rotate_left(16)
 }

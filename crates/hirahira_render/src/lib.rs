@@ -13,6 +13,7 @@ mod gpu;
 mod layout;
 mod qoi;
 
+pub use block_on::block_on;
 pub use frame::{Batch, Frame, Instance, Texture};
 pub use gpu::{Error, Renderer, snapshot};
 pub use layout::{Layout, Rect};
