@@ -1,0 +1,25 @@
+# 15. Pubblicazione web su Cloudflare Pages
+
+## Stato
+
+Accettata.
+
+## Contesto
+
+La versione per il browser deve essere raggiungibile da subito e da chiunque, all'indirizzo `hirahira.keepcalm.fun`. Il dominio `keepcalm.fun` è dell'autore e ha già il DNS su Cloudflare. Il repository è privato, quindi GitHub Pages richiederebbe un piano a pagamento.
+
+## Decisione
+
+- La versione per il browser si pubblica su **Cloudflare Pages**, nel progetto `hirahira`, con il dominio personalizzato `hirahira.keepcalm.fun`.
+- Pubblica il workflow `deploy`, che parte dopo ogni CI verde di un push su `main`. Non ricompila niente: prende il pacchetto `hirahira-web` prodotto e verificato dal job `web` della CI, cioè proprio quello che la CI ha controllato.
+- Le credenziali sono due segreti del repository, `CLOUDFLARE_API_TOKEN` (con il solo permesso Cloudflare Pages: Edit) e `CLOUDFLARE_ACCOUNT_ID`. Finché mancano, il workflow avvisa e non pubblica.
+- Il resto del dominio non si tocca:
+  - `keepcalm.fun` resta libero per altri giochi o per una pagina di presentazione;
+  - `www` resta il vecchio sito;
+  - la posta resta su register.it.
+
+## Conseguenze
+
+- Ogni unione in `main` arriva online in pochi minuti, anche se è a metà di un lavoro: `main` deve restare sempre giocabile.
+- Il gioco è pubblico fin da ora.
+- Cambiare hosting vuol dire cambiare solo il passo di pubblicazione: il pacchetto resta lo stesso.
