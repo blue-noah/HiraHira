@@ -49,6 +49,7 @@ use hirahira_game::{Background, Bloom, Tint};
 
 use crate::rig::Shape;
 
+/// In primavera: la forsizia sotto e il sakura sopra.
 const SAKURA_PAIR: PairKinds = PairKinds { pivot: Variety::First, satellite: Variety::Fifth };
 
 fn close(left: f32, right: f32) -> bool {
@@ -61,7 +62,7 @@ fn sprite(image: Image, x: f32, y: f32) -> Sprite {
 
 fn scene(sprites: Vec<Sprite>) -> Scene {
     Scene {
-        background: Background { season: Season::Summer, previous: Season::Spring, mix: 1.0, tint: [1.0; 3] },
+        background: Background { season: Season::Spring, previous: Season::Winter, mix: 1.0, tint: [1.0; 3] },
         sprites,
         preview: [SAKURA_PAIR, SAKURA_PAIR],
         score: 8,
@@ -96,12 +97,13 @@ fn elements(blossom: Variety) -> usize {
     rig_elements(image_rig(Image::Blossom(blossom)))
 }
 
-fn rig_elements(rig: &rig::Rig) -> usize {
-    rig.whorls.iter().map(|whorl| usize::from(whorl.count)).sum()
+fn rig_elements(rig: &Rig) -> usize {
+    rig.elements()
 }
 
-fn image_rig(image: Image) -> &'static rig::Rig {
-    match rig::look(image) {
+/// Il rig dell'immagine in primavera, la stagione delle scene di questi test.
+fn image_rig(image: Image) -> &'static Rig {
+    match rig::look(image, Season::Spring) {
         Look::Rig(rig, _) => rig,
         Look::Silhouette(_) => panic!("una sagoma non ha rig"),
     }
@@ -128,11 +130,11 @@ fn a_settled_season_draws_one_background_then_panels_board_and_overlay() {
     assert_eq!(
         draws(&frame)[..5],
         [
-            (Draw::Sprites(Texture::Background(Season::Summer)), false),
+            (Draw::Sprites(Texture::Background(Season::Spring)), false),
             (Draw::Sprites(Texture::White), false),
             (petal(Shape::Filament), true),
             (petal(Shape::Leaf), true),
-            (petal(Shape::Notched), false),
+            (petal(Shape::Ribbon), false),
         ]
     );
     assert_eq!(frame.batches[2].clip, Some(layout().board));
@@ -155,8 +157,8 @@ fn a_changing_season_fades_the_new_garden_over_the_old() {
     let mut changing = scene(Vec::new());
     changing.background.mix = 0.25;
     let frame = Frame::new(&changing, &layout());
-    assert_eq!(frame.batches[0].draw, Draw::Sprites(Texture::Background(Season::Spring)));
-    assert_eq!(frame.batches[1].draw, Draw::Sprites(Texture::Background(Season::Summer)));
+    assert_eq!(frame.batches[0].draw, Draw::Sprites(Texture::Background(Season::Winter)));
+    assert_eq!(frame.batches[1].draw, Draw::Sprites(Texture::Background(Season::Spring)));
     assert_eq!(frame.instances[0].colour, [1.0; 4]);
     assert_eq!(frame.instances[1].colour, [0.25; 4]);
     assert!(draws(&frame).iter().all(|(_, clipped)| !clipped), "nessuno sprite, nessun gruppo del campo");
@@ -207,7 +209,8 @@ fn a_ghost_is_one_faint_silhouette_as_large_as_its_blossom() {
     let ghost = Sprite { opacity: 0.5, ..sprite(Image::Ghost(Variety::Second), 2.5, 0.5) };
     let frame = Frame::new(&scene(vec![ghost, blossom(Variety::Second, 3.5, 0.5)]), &layout);
     let board = frame.batches.iter().find(|batch| batch.clip.is_some()).unwrap();
-    assert_eq!((board.draw, board.instances.len()), (Draw::Petals(Form::Silhouette(Variety::Second)), 1));
+    let nemophila = Blossom::new(Season::Spring, Variety::Second);
+    assert_eq!((board.draw, board.instances.len()), (Draw::Petals(Form::Silhouette(nemophila)), 1));
     let silhouette = frame.petals[board.instances.start as usize];
     let flower = board_petals(&frame)[1];
     assert_eq!(silhouette.radius, flower.radius, "grande quanto il fiore");
@@ -215,7 +218,7 @@ fn a_ghost_is_one_faint_silhouette_as_large_as_its_blossom() {
         (silhouette.x_axis, silhouette.y_axis, silhouette.origin),
         ([1.0, 0.0], [0.0, 1.0], [0.0, 0.0])
     );
-    let palette = rig::rig(Variety::Second).palette;
+    let palette = image_rig(Image::Blossom(Variety::Second)).palette;
     assert_eq!(
         silhouette.base,
         [rgb(palette.base)[0], rgb(palette.base)[1], rgb(palette.base)[2], GHOST_OPACITY * 0.5]
@@ -241,7 +244,7 @@ fn flying_petals_take_the_colours_of_their_blossom_outside_the_board_clip() {
         "le forme oltre l'ultima tengono l'ultima"
     );
     let [blossom, frost] = [0, 1].map(|batch| frame.petals[overlay[batch].instances.start as usize]);
-    let palette = rig::rig(Variety::Third).palette;
+    let palette = image_rig(Image::Blossom(Variety::Third)).palette;
     assert_eq!(blossom.base, [rgb(palette.base)[0], rgb(palette.base)[1], rgb(palette.base)[2], 0.5]);
     assert_eq!(blossom.tip[..3], rgb(palette.tip));
     assert_eq!(frost.middle[..3], rgb(image_rig(Image::Frost).palette.middle));
@@ -285,8 +288,8 @@ fn the_score_is_written_in_the_panel() {
 #[test]
 fn the_preview_shows_the_next_pair_larger_than_the_one_after() {
     let frame = Frame::new(&scene(Vec::new()), &layout());
-    let sakura = elements(Variety::First);
-    let flower = sakura + elements(Variety::Fifth);
+    let forsythia = elements(Variety::First);
+    let flower = forsythia + elements(Variety::Fifth);
     let petals = &frame.petals;
     let size = |petal: &Petal| petal.x_axis[0];
     assert_eq!(petals.len(), 2 * flower);
@@ -294,13 +297,13 @@ fn the_preview_shows_the_next_pair_larger_than_the_one_after() {
     assert!(close(size(&petals[0]) * 0.7 / 0.9, size(&petals[flower])), "la coppia dopo è più piccola");
     assert_eq!(
         petals[0].base[..3],
-        rig::rig(Variety::First).palette.base.map(|value| f32::from(value) / 255.0)
+        image_rig(Image::Blossom(Variety::First)).palette.base.map(|value| f32::from(value) / 255.0)
     );
     assert_eq!(
-        petals[sakura].base[..3],
-        rig::rig(Variety::Fifth).palette.base.map(|value| f32::from(value) / 255.0)
+        petals[forsythia].base[..3],
+        image_rig(Image::Blossom(Variety::Fifth)).palette.base.map(|value| f32::from(value) / 255.0)
     );
-    assert!(petals[sakura].centre[1] > petals[0].centre[1], "il secondo fiore sta sopra");
+    assert!(petals[forsythia].centre[1] > petals[0].centre[1], "il secondo fiore sta sopra");
 }
 
 #[test]
@@ -332,14 +335,14 @@ fn a_tint_multiplies_the_colour_of_the_image() {
     let flying = Sprite { tint: warm, ..sprite(Image::Petal(0, Tint::Blossom(Variety::Fifth)), 1.0, 1.0) };
     let frame = Frame::new(&scene(vec![flying]), &layout());
     let drawn = frame.petals[frame.batches.last().unwrap().instances.start as usize];
-    let [red, green, blue] = rgb(rig::rig(Variety::Fifth).palette.middle);
+    let [red, green, blue] = rgb(image_rig(Image::Blossom(Variety::Fifth)).palette.middle);
     assert_eq!(drawn.middle[..3], [red, green * 0.8, blue * 0.5]);
 }
 
 #[test]
 fn a_blossom_becomes_the_petals_of_its_rig_in_order_inside_the_board() {
     let layout = layout();
-    let frame = Frame::new(&scene(vec![blossom(Variety::First, 0.5, 0.5)]), &layout);
+    let frame = Frame::new(&scene(vec![blossom(Variety::Fifth, 0.5, 0.5)]), &layout);
     let board: Vec<(Draw, usize)> = frame
         .batches
         .iter()
@@ -365,11 +368,20 @@ fn a_blossom_becomes_the_petals_of_its_rig_in_order_inside_the_board() {
 
 #[test]
 fn petals_get_the_brush_and_the_rim_while_the_centre_stays_smooth() {
-    let petals = board_petals(&Frame::new(&scene(vec![blossom(Variety::Fourth, 1.0, 1.0)]), &layout()));
+    let petals = board_petals(&Frame::new(&scene(vec![blossom(Variety::First, 1.0, 1.0)]), &layout()));
     assert_eq!((petals[0].middle[3], petals[0].tip[3]), (BRUSH_STRENGTH, EDGE_STRENGTH));
     let centre = petals.last().unwrap();
     assert_eq!((centre.middle[3], centre.tip[3]), (0.0, 0.0));
-    assert_eq!(centre.tip[..3], [1.0, 179.0 / 255.0, 71.0 / 255.0]);
+    assert_eq!(centre.tip[..3], [1.0, 186.0 / 255.0, 80.0 / 255.0]);
+}
+
+#[test]
+fn painted_leaves_get_the_brush_and_the_rim_in_their_own_colours() {
+    // L'asebi ha le foglie dipinte, verdi, sopra alle campanelle bianche.
+    let petals = board_petals(&Frame::new(&scene(vec![blossom(Variety::Fourth, 1.0, 1.0)]), &layout()));
+    let Fill::Painted(leaf) = image_rig(Image::Blossom(Variety::Fourth)).whorls[0].fill else { panic!() };
+    assert_eq!(petals[0].middle[..3], rgb(leaf.middle));
+    assert_eq!((petals[0].middle[3], petals[0].tip[3]), (BRUSH_STRENGTH, EDGE_STRENGTH));
 }
 
 #[test]
@@ -387,7 +399,8 @@ fn a_blossom_turns_stretches_and_takes_the_tint_of_its_sprite_and_season() {
     let petals = board_petals(&Frame::new(&autumn, &layout()));
     // Schiacciato a metà altezza, poi girato di un quarto: la punta del primo petalo va a sinistra.
     assert!(close(petals[0].y_axis[0], -0.5) && close(petals[0].y_axis[1], 0.0));
-    let [red, green, blue] = rig::rig(Variety::Second).palette.tip.map(|value| f32::from(value) / 255.0);
+    let [red, green, blue] =
+        image_rig(Image::Blossom(Variety::Second)).palette.tip.map(|value| f32::from(value) / 255.0);
     assert_eq!(petals[0].tip[..3], [red * 0.5, green * 0.8, blue * 0.5]);
 }
 
@@ -419,7 +432,7 @@ fn a_blossom_the_wind_peels_flies_over_everything_outside_the_board() {
 #[test]
 fn a_shine_crosses_only_the_petals_of_its_blossom() {
     let shine = |shine| {
-        let shining = Sprite { bloom: Bloom { shine, ..Bloom::OPEN }, ..blossom(Variety::First, 1.0, 1.0) };
+        let shining = Sprite { bloom: Bloom { shine, ..Bloom::OPEN }, ..blossom(Variety::Fifth, 1.0, 1.0) };
         board_petals(&Frame::new(&scene(vec![shining]), &layout()))
     };
     assert!(shine(None).iter().all(|petal| petal.shine == NO_SHINE));
@@ -432,13 +445,17 @@ fn a_shine_crosses_only_the_petals_of_its_blossom() {
 
 #[test]
 fn neighbouring_blossoms_of_the_same_shape_share_one_draw() {
-    let sprites = vec![blossom(Variety::Third, 0.5, 0.5), blossom(Variety::Third, 1.5, 0.5)];
-    let frame = Frame::new(&scene(sprites), &layout());
+    // Il crisantemo d'autunno è fatto solo di squame.
+    let sprites = vec![blossom(Variety::First, 0.5, 0.5), blossom(Variety::First, 1.5, 0.5)];
+    let mut autumn = scene(sprites);
+    autumn.background.season = Season::Autumn;
+    let frame = Frame::new(&autumn, &layout());
     let board: Vec<(Draw, usize)> = frame
         .batches
         .iter()
         .filter(|batch| batch.clip.is_some())
         .map(|batch| (batch.draw, batch.instances.len()))
         .collect();
-    assert_eq!(board, [(petal(Shape::Floret), 2 * elements(Variety::Third))]);
+    let kiku = Blossom::new(Season::Autumn, Variety::First).flower().rig.elements();
+    assert_eq!(board, [(petal(Shape::Scale), 2 * kiku)]);
 }

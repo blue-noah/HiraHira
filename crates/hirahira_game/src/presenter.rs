@@ -5,6 +5,7 @@
 use core::f32::consts::{FRAC_PI_2, TAU};
 
 use hirahira_core::{Board, COLUMNS, Cell, Event, Game, Pair, Phase, Position, ROWS, Season, Variety};
+use hirahira_garden::JAPANESE_GARDEN;
 
 use crate::motion::{
     Spring, angle, back_out, between, breath, cup, ease_out, flutter, impulse, scatter, settle_towards_zero,
@@ -485,14 +486,10 @@ fn is_dropping(game: &Game, pair: Pair) -> bool {
     falling && game.progress().total == game.rules().timing.soft_drop_ticks_per_row
 }
 
-/// La luce di ogni stagione: rosata in primavera, dorata d'estate, ambra d'autunno, fredda d'inverno.
+/// La luce della stagione, dal catalogo: rosata in primavera, dorata d'estate, ambra d'autunno,
+/// fredda d'inverno.
 const fn season_tint(season: Season) -> [f32; 3] {
-    match season {
-        Season::Spring => [1.0, 0.97, 0.98],
-        Season::Summer => [1.0, 0.99, 0.92],
-        Season::Autumn => [1.0, 0.9, 0.78],
-        Season::Winter => [0.88, 0.94, 1.0],
-    }
+    JAPANESE_GARDEN.season(season).light
 }
 
 /// Dove si vede la coppia a questo avanzamento della discesa di una riga.
