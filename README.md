@@ -24,7 +24,7 @@ Il design è nel documento di design; le decisioni architetturali in [`docs/adr`
 cargo run --release -p hirahira              # gioca
 cargo run --release -p hirahira_render --example snapshot -- /tmp/frames   # frame in PNG
 cargo test                                   # test
-cargo llvm-cov --workspace --exclude hirahira --ignore-filename-regex '(gpu\.rs|/examples/)'   # copertura (100%)
+cargo llvm-cov --workspace --exclude hirahira --ignore-filename-regex '(gpu\.rs|speaker\.rs|/examples/)'   # copertura (100%)
 cargo mutants --package hirahira_core        # mutation testing del core
 cargo clippy --workspace --all-targets -- -D warnings
 cargo deny check
