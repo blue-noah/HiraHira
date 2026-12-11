@@ -36,6 +36,16 @@ cargo deny check
 cargo run --release -p hirahira_assets -- assets/art assets/build   # rigenera gli sfondi
 ```
 
+## Nel browser
+
+`./scripts/build-web.sh` prepara in `web/dist` il gioco per il browser (ADR 0009). Servono:
+
+- il target `wasm32-unknown-unknown` (`rustup target add wasm32-unknown-unknown`);
+- `wasm-bindgen-cli` 0.2.130, la stessa versione di `Cargo.lock` (`cargo install wasm-bindgen-cli --version 0.2.130`);
+- facoltativo, `wasm-opt` di binaryen (`brew install binaryen`), che toglie circa 1,3 MB al wasm. Se manca, lo script avvisa e il pacchetto funziona lo stesso, solo più pesante. Con `HIRAHIRA_WASM_OPT=required`, come in CI, la sua mancanza è un errore.
+
+Il profilo `web` ottimizza per il peso (`opt-level = "z"`). Il wasm pesa circa 9 MB, 6,3 MB con brotli: quasi tutto sono gli sfondi inclusi nel binario.
+
 ## Comandi di gioco
 
 | Azione | Tasti |
