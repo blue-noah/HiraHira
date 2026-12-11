@@ -2,7 +2,7 @@
 //! sono i petali.
 
 use hirahira_core::Variety;
-use hirahira_game::{FrostPose, Image, Pose, Tint};
+use hirahira_game::{FrostPose, Image, Tint};
 
 /// Colonne di tessere dell'atlante.
 pub const COLUMNS: u8 = 5;
@@ -17,14 +17,7 @@ const SHARED_ROW: u8 = 10;
 #[must_use]
 pub fn tile(image: Image) -> (u8, u8) {
     match image {
-        Image::Blossom(blossom, pose) => {
-            let row = 2 * sheet(blossom);
-            match pose {
-                Pose::Idle => (0, row),
-                Pose::Wind(frame) => (frame.min(4), row + 1),
-            }
-        }
-        Image::Ghost(blossom) => (0, 2 * sheet(blossom)),
+        Image::Blossom(blossom) | Image::Ghost(blossom) => (0, 2 * sheet(blossom)),
         Image::Bridge => (4, 0),
         Image::Frost(FrostPose::Idle) => (0, SHARED_ROW),
         Image::Frost(FrostPose::Melting(frame)) => (1 + frame.min(2), SHARED_ROW),
@@ -81,18 +74,15 @@ mod tests {
     use super::*;
 
     #[test]
-    fn every_blossom_has_two_rows_of_poses() {
-        assert_eq!(tile(Image::Blossom(Variety::First, Pose::Idle)), (0, 0));
-        assert_eq!(tile(Image::Blossom(Variety::Third, Pose::Idle)), (0, 4));
-        assert_eq!(tile(Image::Blossom(Variety::Fourth, Pose::Wind(0))), (0, 7));
-        assert_eq!(tile(Image::Blossom(Variety::Fifth, Pose::Wind(4))), (4, 9));
+    fn every_blossom_and_its_ghost_share_the_first_tile_of_its_sheet() {
+        assert_eq!(tile(Image::Blossom(Variety::First)), (0, 0));
+        assert_eq!(tile(Image::Blossom(Variety::Third)), (0, 4));
         assert_eq!(tile(Image::Ghost(Variety::Fifth)), (0, 8));
         assert_eq!(tile(Image::Bridge), (4, 0));
     }
 
     #[test]
     fn frames_past_the_last_hold_the_last() {
-        assert_eq!(tile(Image::Blossom(Variety::First, Pose::Wind(9))), (4, 1));
         assert_eq!(tile(Image::Frost(FrostPose::Melting(9))), (3, 10));
         assert_eq!(tile(Image::Petal(9, Tint::Frost)), (4, 11));
     }
@@ -107,17 +97,14 @@ mod tests {
 
     #[test]
     fn texture_coordinates_cover_one_tile() {
-        let (min, max) = uv(Image::Blossom(Variety::Second, Pose::Wind(2)));
-        assert_eq!(min, [0.4, 3.0 / 12.0]);
-        assert_eq!(max, [0.6, 4.0 / 12.0]);
+        let (min, max) = uv(Image::Frost(FrostPose::Melting(1)));
+        assert_eq!(min, [0.4, 10.0 / 12.0]);
+        assert_eq!(max, [0.6, 11.0 / 12.0]);
     }
 
     #[test]
     fn the_sixth_variety_borrows_the_camellia_sheet_and_sheds_white_petals() {
-        assert_eq!(
-            tile(Image::Blossom(Variety::Sixth, Pose::Wind(3))),
-            tile(Image::Blossom(Variety::Second, Pose::Wind(3)))
-        );
+        assert_eq!(tile(Image::Blossom(Variety::Sixth)), tile(Image::Blossom(Variety::Second)));
         assert_eq!(tile(Image::Ghost(Variety::Sixth)), tile(Image::Ghost(Variety::Second)));
         let [red, green, blue] = tint(Image::Petal(0, Tint::Blossom(Variety::Sixth)));
         assert!(red > 0.9 && green > 0.9 && blue > 0.9, "petali bianchi");

@@ -10,6 +10,7 @@
 use core::f32::consts::{PI, TAU};
 
 use hirahira_core::Variety;
+use hirahira_game::Bloom;
 
 use crate::tessellate::{Outline, Segment};
 
@@ -178,14 +179,6 @@ impl Affine {
     }
 }
 
-/// Lo stato dei petali di un fiore. Per ora solo quanto il vento lo ha sfogliato; apertura,
-/// fremito e riflesso arriveranno con le animazioni per petalo.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct Bloom {
-    /// Da 0, intatto, a 1, tutti i petali volati via.
-    pub peel: f32,
-}
-
 /// Lo scostamento di un petalo dalla sua posizione di riposo, in unità del fiore.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PetalPose {
@@ -193,6 +186,8 @@ pub struct PetalPose {
     pub offset: [f32; 2],
     /// La rotazione attorno al centro del fiore, in radianti in senso orario.
     pub turn: f32,
+    /// In che parte della sua distanza dal centro sta la base del petalo.
+    pub reach: f32,
     /// L'allargamento del petalo nelle sue unità: una larghezza negativa lo ribalta.
     pub scale: [f32; 2],
     /// L'opacità, da 0 a 1.
@@ -201,13 +196,44 @@ pub struct PetalPose {
 
 impl PetalPose {
     /// Il petalo a riposo.
-    pub const REST: Self = Self { offset: [0.0, 0.0], turn: 0.0, scale: [1.0, 1.0], opacity: 1.0 };
+    pub const REST: Self =
+        Self { offset: [0.0, 0.0], turn: 0.0, reach: 1.0, scale: [1.0, 1.0], opacity: 1.0 };
+
+    /// Il petalo `seed` del fiore, che il vento stacca al turno `rank`: aperto, fremente e
+    /// sfogliato come dice `bloom`.
+    #[must_use]
+    pub fn of(bloom: Bloom, rank: f32, seed: u16) -> Self {
+        let open = bloom.open.clamp(0.0, 1.0);
+        let index = f32::from(seed);
+        let (quiver, stretch) = bloom.flutter.map_or((0.0, 1.0), |phase| {
+            (
+                QUIVER * (phase * 3.1 + index * 1.93).sin(),
+                1.0 + QUIVER_STRETCH * (phase * 2.3 + index * 2.7).sin(),
+            )
+        });
+        let flight = Self::peeled(bloom.peel, rank, seed);
+        Self {
+            turn: flight.turn + quiver,
+            reach: between(CUP_REACH, open),
+            scale: [flight.scale[0] * between(CUP_WIDTH, open), between(CUP_LENGTH, open) * stretch],
+            ..flight
+        }
+    }
+
+    /// Una parte del centro: si stringe con i petali quando il fiore si chiude e svanisce mentre il
+    /// vento lo sfoglia.
+    #[must_use]
+    pub fn centre(bloom: Bloom) -> Self {
+        let size = between(CUP_CENTRE, bloom.open.clamp(0.0, 1.0));
+        let opacity = (1.0 - bloom.peel / CENTRE_FADE).clamp(0.0, 1.0);
+        Self { reach: size, scale: [size, size], opacity, ..Self::REST }
+    }
 
     /// Il petalo che il vento porta via: si stacca quando `peel` supera il suo turno (`rank`, da 0
     /// per il più a destra a 1), poi vola a destra a spirale, si ribalta e svanisce.
     #[must_use]
     pub fn peeled(peel: f32, rank: f32, seed: u16) -> Self {
-        let flight = ((peel - PEEL_STAGGER * rank) / (1.0 - PEEL_STAGGER)).clamp(0.0, 1.0);
+        let flight = ((peel - Bloom::DETACHED * rank) / (1.0 - Bloom::DETACHED)).clamp(0.0, 1.0);
         if flight <= 0.0 {
             return Self::REST;
         }
@@ -218,16 +244,29 @@ impl PetalPose {
                 (flight * PI).sin() * (0.3 + 0.6 * random) - 0.5 * flight * flight,
             ],
             turn: flight * (160.0 + 260.0 * random).to_radians(),
+            reach: 1.0,
             scale: [(flight * (5.0 + 5.0 * random)).cos(), 1.0],
             opacity: 1.0 - flight * flight,
         }
     }
 }
 
-/// Quanto aspetta il petalo più a sinistra rispetto a quello più a destra, in parti della sfoglia.
-const PEEL_STAGGER: f32 = 0.45;
+/// Un valore tra `low` e `high`: `t` va da 0 a 1.
+fn between((low, high): (f32, f32), t: f32) -> f32 {
+    low + (high - low) * t
+}
+
 /// Il centro sparisce quando la sfoglia arriva a questa parte.
 const CENTRE_FADE: f32 = 1.0 / 1.8;
+/// Da chiuso ad aperto, come nella proposta approvata: la distanza dei petali dal centro, la loro
+/// larghezza e lunghezza, la grandezza del centro.
+const CUP_REACH: (f32, f32) = (0.7, 1.0);
+const CUP_WIDTH: (f32, f32) = (0.75, 1.0);
+const CUP_LENGTH: (f32, f32) = (0.45, 1.0);
+const CUP_CENTRE: (f32, f32) = (0.6, 1.0);
+/// Il fremito: quanto gira ogni petalo, in radianti, e quanto si allunga.
+const QUIVER: f32 = 0.045;
+const QUIVER_STRETCH: f32 = 0.03;
 
 /// Un petalo pronto da disegnare.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -245,34 +284,31 @@ pub struct Placed {
 }
 
 impl Rig {
-    /// I petali del fiore, nell'ordine in cui disegnarli.
+    /// I petali del fiore, nell'ordine in cui disegnarli, ciascuno nella posa che `bloom` gli dà.
     pub fn petals(&'static self, bloom: Bloom) -> impl Iterator<Item = Placed> {
         let ranks = self.ranks();
-        let centre = (1.0 - bloom.peel / CENTRE_FADE).clamp(0.0, 1.0);
-        self.elements().enumerate().map(move |(seed, (whorl, rest))| {
+        self.elements().enumerate().map(move |(seed, (whorl, angle))| {
             let seed = u16::try_from(seed).unwrap_or(u16::MAX);
             let pose = match whorl.fill {
-                Fill::Petal => PetalPose::peeled(bloom.peel, ranks.rank(seed), seed),
-                Fill::Plain(_) => PetalPose { opacity: centre, ..PetalPose::REST },
+                Fill::Petal => PetalPose::of(bloom, ranks.rank(seed), seed),
+                Fill::Plain(_) => PetalPose::centre(bloom),
             };
             let transform = Affine::translation(pose.offset[0], pose.offset[1])
-                .then(Affine::rotation(-pose.turn))
-                .then(rest)
-                .then(Affine::scale(pose.scale[0], pose.scale[1]));
+                .then(Affine::rotation(-(angle + pose.turn)))
+                .then(Affine::translation(0.0, whorl.distance * pose.reach))
+                .then(Affine::scale(
+                    whorl.width * whorl.length * pose.scale[0],
+                    whorl.length * pose.scale[1],
+                ));
             Placed { shape: whorl.shape, transform, fill: whorl.fill, opacity: pose.opacity, seed }
         })
     }
 
-    /// Ogni elemento del fiore con la sua corona e la sua posizione di riposo.
-    fn elements(&'static self) -> impl Iterator<Item = (&'static Whorl, Affine)> + Clone {
+    /// Ogni elemento del fiore con la sua corona e il suo angolo, in senso orario da mezzogiorno.
+    fn elements(&'static self) -> impl Iterator<Item = (&'static Whorl, f32)> + Clone {
         self.whorls.iter().flat_map(|whorl| {
-            (0..whorl.count).map(move |index| {
-                let angle = (f32::from(index) + whorl.offset) / f32::from(whorl.count) * TAU;
-                let rest = Affine::rotation(-angle)
-                    .then(Affine::translation(0.0, whorl.distance))
-                    .then(Affine::scale(whorl.width * whorl.length, whorl.length));
-                (whorl, rest)
-            })
+            (0..whorl.count)
+                .map(move |index| (whorl, (f32::from(index) + whorl.offset) / f32::from(whorl.count) * TAU))
         })
     }
 
@@ -280,23 +316,16 @@ impl Rig {
     fn ranks(&'static self) -> Ranks {
         let mut keys = [f32::MIN; MAX_ELEMENTS];
         let mut petals = 0;
-        for (key, (whorl, rest)) in keys.iter_mut().zip(self.elements()) {
+        for (key, (whorl, angle)) in keys.iter_mut().zip(self.elements()) {
             if whorl.fill == Fill::Petal {
                 // Una corona attaccata al centro conta come se arrivasse al bordo.
                 let reach = if whorl.distance > 0.0 { whorl.distance } else { 1.0 };
-                *key = direction(rest) * reach;
+                *key = angle.sin() * reach;
                 petals += 1;
             }
         }
         Ranks { keys, petals }
     }
-}
-
-/// Quanto la direzione del petalo punta a destra, da -1 a 1.
-fn direction(rest: Affine) -> f32 {
-    let [x, y] = rest.y_axis;
-    let length = x.hypot(y);
-    if length > 0.0 { x / length } else { 0.0 }
 }
 
 /// Gli elementi più numerosi che un fiore può avere.

@@ -1,5 +1,5 @@
-//! Piccole funzioni di movimento: angoli, frame delle animazioni, ondeggiamento, respiro, molle,
-//! colpi smorzati e curve di ingresso.
+//! Piccole funzioni di movimento: angoli, frame delle animazioni, ondeggiamento, respiro, fremito,
+//! molle, colpi smorzati, curve di ingresso e apertura dei petali.
 
 use core::f32::consts::{FRAC_PI_2, PI, TAU};
 
@@ -43,6 +43,12 @@ pub(crate) fn breath(time: f32, position: Position) -> f32 {
     1.0 + BREATH_AMPLITUDE * (TAU * BREATH_HZ * time + phase(position)).sin()
 }
 
+/// La fase del fremito dei petali di un fiore fermo in questa cella, in secondi: lo stesso tempo e
+/// la stessa fase del respiro e dell'ondeggiamento, così il fiore si muove tutto insieme.
+pub(crate) fn flutter(time: f32, position: Position) -> f32 {
+    time + phase(position)
+}
+
 /// La fase di una cella: celle vicine non si muovono all'unisono.
 fn phase(position: Position) -> f32 {
     f32::from(position.column.index()) * 1.7 + f32::from(position.row.index()) * 0.9
@@ -71,6 +77,28 @@ pub(crate) fn back_out(t: f32) -> f32 {
 }
 
 const BACK: f32 = 1.7;
+
+/// Da 0 a 1, veloce all'inizio e morbido all'arrivo.
+pub(crate) fn ease_out(t: f32) -> f32 {
+    let u = 1.0 - t.clamp(0.0, 1.0);
+    1.0 - u * u * u
+}
+
+/// Quanto restano aperti i petali di un fiore schiacciato di `squash`: si chiudono a coppa mentre il
+/// fiore si abbassa e si riaprono quando torna su, senza chiudersi mai più di metà.
+pub(crate) fn cup(squash: f32) -> f32 {
+    (1.0 - CUP * squash.max(0.0)).clamp(0.5, 1.0)
+}
+
+const CUP: f32 = 1.5;
+
+/// Un numero che sembra a caso, sempre lo stesso per lo stesso seme: per le scelte solo estetiche.
+pub(crate) const fn scatter(seed: u32) -> u32 {
+    let mut value = seed.wrapping_mul(0x9E37_79B9) ^ 0x85EB_CA6B;
+    value ^= value >> 15;
+    value = value.wrapping_mul(0x2C1B_3C6D);
+    value ^ (value >> 12)
+}
 
 /// Un colpo smorzato, `t` secondi dopo l'urto: sale subito, oscilla e si spegne. Zero prima.
 pub(crate) fn impulse(t: f32, amplitude: f32) -> f32 {
@@ -197,6 +225,36 @@ pub(crate) mod tests {
             .map(|step| back_out(f32::from(u8::try_from(step).unwrap()) / 100.0))
             .fold(0.0, f32::max);
         assert!(peak > 1.05 && peak < 1.15, "picco {peak}");
+    }
+
+    #[test]
+    fn ease_out_starts_fast_and_lands_softly_on_one() {
+        assert!(close(ease_out(-1.0), 0.0) && close(ease_out(1.0), 1.0) && close(ease_out(2.0), 1.0));
+        assert!(close(ease_out(0.5), 0.875));
+        assert!(ease_out(0.1) > 0.25, "parte veloce");
+    }
+
+    #[test]
+    fn a_squashed_blossom_cups_its_petals_but_never_more_than_half() {
+        assert!(close(cup(0.0), 1.0));
+        assert!(close(cup(0.1), 0.85));
+        assert!(close(cup(-0.1), 1.0), "quando rimbalza in alto i petali restano aperti");
+        assert!(close(cup(0.9), 0.5));
+    }
+
+    #[test]
+    fn petals_flutter_in_step_with_the_breath_of_their_cell() {
+        assert!(close(flutter(2.0, at(0, 0)), 2.0));
+        assert!(close(flutter(2.0, at(1, 2)), 2.0 + phase(at(1, 2))));
+        assert!(!close(flutter(1.0, at(0, 0)), flutter(1.0, at(1, 0))));
+    }
+
+    #[test]
+    fn scattered_seeds_look_random_but_repeat() {
+        assert_eq!(scatter(5), scatter(5));
+        assert_ne!(scatter(5), scatter(6));
+        let picks: Vec<u32> = (0..12).map(|seed| scatter(seed) % 4).collect();
+        assert!((0..4).all(|pick| picks.contains(&pick)), "{picks:?}");
     }
 
     #[test]

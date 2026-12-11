@@ -1,28 +1,31 @@
 //! Traduce lo stato della partita in una scena, tenendo la memoria che serve alle animazioni:
-//! nascita e movimenti a molla della coppia, atterraggi con l'onda, steli che crescono, carica del
-//! vento, petali, cambio di stagione (ADR 0010).
+//! nascita e movimenti a molla della coppia, atterraggi con l'onda, steli che crescono, riflessi,
+//! carica del vento, fiori sfogliati, petali, cambio di stagione (ADR 0010).
 
 use core::f32::consts::{FRAC_PI_2, TAU};
 
-use hirahira_core::{Board, COLUMNS, Cell, Event, Game, Pair, Phase, Position, ROWS, Season, Variety};
+use hirahira_core::{Board, COLUMNS, Cell, Event, Game, Pair, Phase, Position, ROWS, Season};
 
 use crate::motion::{
-    Spring, angle, back_out, between, breath, frame, impulse, settle_towards_zero, shortest_turn, smoothstep,
-    sway,
+    Spring, angle, back_out, between, breath, cup, ease_out, flutter, frame, impulse, scatter,
+    settle_towards_zero, shortest_turn, smoothstep, sway,
 };
 use crate::particles::Particles;
-use crate::scene::{Background, FrostPose, Image, Pose, Scene, Sprite};
+use crate::scene::{Background, Bloom, FrostPose, Image, Scene, Sprite};
 
 const CELLS: usize = COLUMNS as usize * ROWS as usize;
 const TICKS_PER_SECOND: f32 = 60.0;
 /// Quanto dura il passaggio da una stagione all'altra.
 const SEASON_FADE_TICKS: u16 = 120;
-/// Quanto il vento sposta a destra un fiore che porta via.
+/// Quanto il vento sposta a destra la brina che porta via.
 const WIND_DRIFT: f32 = 0.35;
 
 /// La coppia nasce da un bocciolo: quanto è grande all'inizio e in quanti tick si apre.
 const BUD_SCALE: f32 = 0.55;
 const BIRTH_TICKS: f32 = 27.0;
+/// In quanti tick i petali della coppia si aprono dal bocciolo: come nella proposta approvata, un
+/// poco più della crescita, e quasi tutta l'apertura nei primi tick.
+const OPEN_TICKS: f32 = 36.0;
 /// In quanti tick la coppia appena nata diventa opaca.
 const FADE_IN_TICKS: f32 = 12.0;
 /// Il lampo di luce della nascita, che si spegne mentre la coppia si apre.
@@ -63,6 +66,10 @@ const STEM_TICKS: f32 = 21.0;
 const CHARGE: f32 = 10.0 / 36.0;
 const CHARGE_LIGHT: f32 = 0.42;
 const CHARGE_GROWTH: f32 = 0.12;
+/// Ogni tanto un riflesso di luce attraversa un fiore fermo scelto a caso: ogni quanti tick, e in
+/// quanti tick lo attraversa.
+const SHINE_EVERY_TICKS: u32 = 150;
+const SHINE_TICKS: u16 = 54;
 /// Ogni anello della catena dopo il primo accende la carica di un quarto in più.
 const CHAIN_LIGHT: f32 = 0.25;
 /// La luce si spegne mentre il fiore vola via: è spenta a questa parte della raffica.
@@ -94,6 +101,13 @@ impl Bounce {
     }
 }
 
+/// Il riflesso in corso: la cella del fiore che attraversa e da quanti tick.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Shine {
+    cell: usize,
+    ticks: u16,
+}
+
 /// La memoria delle animazioni, aggiornata a ogni tick.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Presenter {
@@ -108,6 +122,7 @@ pub(crate) struct Presenter {
     bounces: [Bounce; CELLS],
     /// Da quanti tick c'è lo stelo verso destra (indici pari) o verso l'alto (dispari) di ogni cella.
     stems: [u16; 2 * CELLS],
+    shine: Option<Shine>,
     particles: Particles,
     season: Season,
     previous_season: Season,
@@ -125,6 +140,7 @@ impl Presenter {
             drop: 0.0,
             bounces: [Bounce::default(); CELLS],
             stems: [0; 2 * CELLS],
+            shine: None,
             particles: Particles::default(),
             season: game.season(),
             previous_season: game.season(),
@@ -140,7 +156,8 @@ impl Presenter {
         self.follow_pair(game);
         self.track_bounces(before, phase, game, events);
         self.grow_stems(game);
-        self.blow_away(before, phase, game.phase());
+        self.pass_shine(game);
+        self.blow_away(before, phase, game);
         for event in events {
             if let Event::SeasonChanged { season } = *event {
                 self.previous_season = self.season;
@@ -168,7 +185,7 @@ impl Presenter {
         if let Phase::Playing(pair) = game.phase() {
             self.pair_sprites(game, pair, step, time, alpha, &mut sprites);
         }
-        sprites.extend(self.particles.sprites());
+        sprites.extend(self.particles.sprites(time, alpha));
         let next = game.next_pairs();
         let mix = f32::from(self.season_ticks) / f32::from(SEASON_FADE_TICKS);
         let (from, to) = (season_tint(self.previous_season), season_tint(self.season));
@@ -269,16 +286,53 @@ impl Presenter {
         }
     }
 
-    /// Quando una raffica finisce, i fiori che ha portato via diventano petali.
-    fn blow_away(&mut self, before: &Board, phase: Phase, now: Phase) {
-        let blown: &dyn Fn(Position) -> bool = match (phase, now) {
-            (Phase::Clearing(mask), Phase::Settling) => &move |position| mask.contains(position),
-            (Phase::Sweeping, Phase::Spawning) => &|_| true,
+    /// Ogni tanto un riflesso attraversa un fiore fermo e visibile, scelto a caso.
+    fn pass_shine(&mut self, game: &Game) {
+        self.shine = self
+            .shine
+            .map(|shine| Shine { ticks: shine.ticks + 1, ..shine })
+            .filter(|shine| shine.ticks < SHINE_TICKS);
+        if !self.ticks.is_multiple_of(SHINE_EVERY_TICKS) {
+            return;
+        }
+        let (board, phase) = (game.board(), game.phase());
+        let resting = || {
+            Position::all().filter(move |position| {
+                position.row.is_visible()
+                    && matches!(board.cell(*position), Cell::Blossom(_))
+                    && !board.is_floating(*position)
+                    && !is_blowing(phase, *position)
+            })
+        };
+        let count = resting().count();
+        if count > 0 {
+            let pick = usize::try_from(scatter(self.ticks / SHINE_EVERY_TICKS)).unwrap_or(0) % count;
+            self.shine = resting().nth(pick).map(|position| Shine { cell: index(position), ticks: 0 });
+        }
+    }
+
+    /// Quando una raffica finisce, i fiori che ha portato via continuano a sfogliarsi fuori dal
+    /// campo, allo stesso ritmo; la brina diventa petali.
+    fn blow_away(&mut self, before: &Board, phase: Phase, game: &Game) {
+        let timing = game.rules().timing;
+        let (blown, ticks): (&dyn Fn(Position) -> bool, u16) = match (phase, game.phase()) {
+            (Phase::Clearing(mask), Phase::Settling) => {
+                (&move |position| mask.contains(position), timing.clear_ticks)
+            }
+            (Phase::Sweeping, Phase::Spawning) => (&|_| true, timing.sweep_ticks),
             _ => return,
         };
+        // La raffica stacca i petali fino a `Bloom::DETACHED`: il volo finisce la sfoglia.
+        let gust = f32::from(ticks) * (1.0 - CHARGE);
+        let life = gust * (1.0 - Bloom::DETACHED) / Bloom::DETACHED;
         for position in Position::all().filter(|position| position.row.is_visible() && blown(*position)) {
             let (x, y) = centre(position);
-            self.particles.burst(before.cell(position), x + WIND_DRIFT, y);
+            match before.cell(position) {
+                Cell::Blossom(blossom) => {
+                    self.particles.blow(blossom, position, (x, y), 1.0 + CHARGE_GROWTH, life);
+                }
+                cell => self.particles.burst(cell, x + WIND_DRIFT, y),
+            }
         }
     }
 
@@ -306,11 +360,7 @@ impl Presenter {
         if phase == Phase::Settling && board.is_floating(position) {
             y -= step;
         }
-        let blowing = match phase {
-            Phase::Clearing(mask) => mask.contains(position),
-            Phase::Sweeping => true,
-            _ => false,
-        };
+        let blowing = is_blowing(phase, position);
         let blossom = match board.cell(position) {
             Cell::Empty => return None,
             Cell::Frost if blowing => {
@@ -319,14 +369,25 @@ impl Presenter {
             Cell::Frost => return Some(Sprite::new(Image::Frost(FrostPose::Idle), x, y)),
             Cell::Blossom(blossom) => blossom,
         };
-        if blowing {
-            return Some(blown(blossom, x, y, step, game.chain()));
-        }
         let size = breath(time, position);
         let squash = self.bounces[index(position)].squash(alpha);
         let (scale_x, scale_y) = (size * (1.0 + SQUASH_WIDENING * squash), size * (1.0 - squash));
-        let sprite = Sprite::new(Image::Blossom(blossom, Pose::Idle), x, y - size * squash * HALF_HEIGHT);
-        Some(Sprite { scale_x, scale_y, rotation: sway(time, position), ..sprite })
+        let shine = self.shine.filter(|shine| shine.cell == index(position));
+        let bloom = Bloom {
+            open: cup(squash),
+            flutter: Some(flutter(time, position)),
+            shine: shine.map(|shine| (f32::from(shine.ticks) + alpha) / f32::from(SHINE_TICKS)),
+            ..Bloom::OPEN
+        };
+        let sprite = Sprite::new(Image::Blossom(blossom), x, y - size * squash * HALF_HEIGHT);
+        let sprite = Sprite { scale_x, scale_y, rotation: sway(time, position), bloom, ..sprite };
+        if blowing {
+            let sprite = blown(sprite, step, game.chain());
+            // Nella riga nascosta i petali non volano: si vedrebbero sopra il campo.
+            let visible = position.row.is_visible();
+            return Some(if visible { sprite } else { Sprite { bloom: Bloom::OPEN, ..sprite } });
+        }
+        Some(sprite)
     }
 
     fn pair_sprites(
@@ -345,6 +406,7 @@ impl Presenter {
         let turning = 1.0 + TURN_GROWTH * (self.turn.value.abs() / FRAC_PI_2).min(1.0);
         let size = between((BUD_SCALE, 1.0), back_out(age / BIRTH_TICKS)) * turning;
         let flash = BIRTH_FLASH * (1.0 - age / BIRTH_TICKS).max(0.0);
+        let open = ease_out(age / OPEN_TICKS);
         let glow = between(ACTIVE_LIGHT, 0.5 + 0.5 * (TAU * ACTIVE_LIGHT_HZ * time).sin());
         let lean = (-self.shift.velocity * LEAN).clamp(-MAX_LEAN, MAX_LEAN);
         let dropping = is_dropping(game, pair);
@@ -358,7 +420,8 @@ impl Presenter {
             rotation: lean + FALL_SWING * (TAU * FALL_SWING_HZ * time + phase).sin(),
             opacity: (age / FADE_IN_TICKS).min(1.0),
             light: glow + flash,
-            ..Sprite::new(Image::Blossom(blossom, Pose::Idle), x, y)
+            bloom: Bloom { open, flutter: Some(time + phase), ..Bloom::OPEN },
+            ..Sprite::new(Image::Blossom(blossom), x, y)
         };
         if dropping {
             for (copy, opacity) in TRAIL.iter().enumerate().rev() {
@@ -373,20 +436,34 @@ impl Presenter {
     }
 }
 
-/// Un fiore che il vento porta via: prima si carica di luce e si gonfia, poi vola, mentre la luce
-/// si spegne. Ogni anello della catena accende la carica di più.
-fn blown(blossom: Variety, x: f32, y: f32, step: f32, chain: u8) -> Sprite {
+/// Il fiore fermo `sprite` che il vento porta via: prima si carica di luce e si gonfia, poi i
+/// petali si staccano uno dopo l'altro, mentre la luce si spegne. Ogni anello della catena accende
+/// la carica di più. Respiro, ondeggiamento e fremito continuano.
+fn blown(sprite: Sprite, step: f32, chain: u8) -> Sprite {
     let glow = CHARGE_LIGHT * (1.0 + CHAIN_LIGHT * f32::from(chain.saturating_sub(1)));
     let charge = step / CHARGE;
-    if charge < 1.0 {
-        let sprite = Sprite::new(Image::Blossom(blossom, Pose::Idle), x, y)
-            .scaled(1.0 + CHARGE_GROWTH * back_out(charge));
-        return Sprite { light: (glow * smoothstep(charge)).min(1.0), ..sprite };
+    let gust = ((step - CHARGE) / (1.0 - CHARGE)).max(0.0);
+    let (growth, light) = if charge < 1.0 {
+        (CHARGE_GROWTH * back_out(charge), glow * smoothstep(charge))
+    } else {
+        (CHARGE_GROWTH, glow * (1.0 - gust / CHARGE_FADE).max(0.0))
+    };
+    Sprite {
+        scale_x: sprite.scale_x * (1.0 + growth),
+        scale_y: sprite.scale_y * (1.0 + growth),
+        light: light.min(1.0),
+        bloom: Bloom { peel: Bloom::DETACHED * gust, shine: None, ..sprite.bloom },
+        ..sprite
     }
-    let gust = (step - CHARGE) / (1.0 - CHARGE);
-    let image = Image::Blossom(blossom, Pose::Wind(frame(gust, 5)));
-    let sprite = Sprite::new(image, x + WIND_DRIFT * gust, y).scaled(1.0 + CHARGE_GROWTH);
-    Sprite { light: (glow * (1.0 - gust / CHARGE_FADE).max(0.0)).min(1.0), ..sprite }
+}
+
+/// Il vento sta portando via la cella.
+fn is_blowing(phase: Phase, position: Position) -> bool {
+    match phase {
+        Phase::Clearing(mask) => mask.contains(position),
+        Phase::Sweeping => true,
+        _ => false,
+    }
 }
 
 /// La coppia scende veloce: il giocatore tiene premuto e c'è spazio sotto.

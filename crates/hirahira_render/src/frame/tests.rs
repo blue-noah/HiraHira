@@ -34,18 +34,19 @@ fn a_petal_fills_exactly_its_slot_in_the_gpu_buffer() {
         tip: [19.0, 20.0, 21.0, 22.0],
         light: [23.0, 24.0, 25.0],
         brush: [26.0, 27.0],
+        shine: 28.0,
     };
     let mut bytes = Vec::new();
     petal.write(&mut bytes);
     assert_eq!(bytes.len(), Petal::SIZE);
     let floats: Vec<f32> =
         bytes.chunks(4).map(|chunk| f32::from_le_bytes(chunk.try_into().unwrap())).collect();
-    assert_eq!(floats, (1..=27).map(|value| f32::from(u8::try_from(value).unwrap())).collect::<Vec<_>>());
+    assert_eq!(floats, (1..=28).map(|value| f32::from(u8::try_from(value).unwrap())).collect::<Vec<_>>());
 }
 
 use core::f32::consts::FRAC_PI_2;
 use hirahira_core::Variety;
-use hirahira_game::{Background, FrostPose, Tint};
+use hirahira_game::{Background, Bloom, FrostPose, Tint};
 
 const SAKURA_PAIR: PairKinds = PairKinds { pivot: Variety::First, satellite: Variety::Fifth };
 
@@ -91,7 +92,7 @@ fn board_petals(frame: &Frame) -> Vec<Petal> {
 }
 
 fn blossom(blossom: Variety, x: f32, y: f32) -> Sprite {
-    sprite(Image::Blossom(blossom, Pose::Idle), x, y)
+    sprite(Image::Blossom(blossom), x, y)
 }
 
 fn elements(blossom: Variety) -> usize {
@@ -339,16 +340,42 @@ fn a_blossom_turns_stretches_and_takes_the_tint_of_its_sprite_and_season() {
 }
 
 #[test]
-fn the_wind_takes_petals_away_frame_by_frame() {
-    let count = |pose| {
-        let blown = sprite(Image::Blossom(Variety::Fifth, pose), 1.0, 1.0);
-        board_petals(&Frame::new(&scene(vec![blown]), &layout())).len()
-    };
+fn a_blossom_the_wind_peels_flies_over_everything_outside_the_board() {
+    let layout = layout();
+    let peeled = |peel| Sprite { bloom: Bloom { peel, ..Bloom::OPEN }, ..blossom(Variety::Fifth, 5.5, 1.0) };
+    let frame = Frame::new(&scene(vec![peeled(0.0), peeled(0.3), peeled(1.0)]), &layout);
     let whole = elements(Variety::Fifth);
-    assert_eq!(count(Pose::Idle), whole);
-    assert_eq!(count(Pose::Wind(0)), whole, "al primo frame i petali si staccano soltanto");
-    assert!(count(Pose::Wind(3)) < whole);
-    assert_eq!(count(Pose::Wind(9)), 0, "dopo l'ultimo frame non resta niente");
+    assert_eq!(board_petals(&frame).len(), whole, "il fiore intatto resta nel campo");
+    let loose: Vec<Petal> = frame
+        .batches
+        .iter()
+        .filter(|batch| matches!(batch.draw, Draw::Petals(_)) && batch.clip.is_none())
+        .flat_map(|batch| petals_of(&frame, batch))
+        .collect();
+    let preview = 2 * elements(Variety::First) + 2 * elements(Variety::Fifth);
+    assert_eq!(
+        loose.len(),
+        preview + whole,
+        "l'anteprima, il fiore che si sfoglia e niente del fiore volato via"
+    );
+    assert!(loose.iter().all(|petal| petal.base[3] > 0.0), "i petali svaniti non si disegnano");
+    let right_edge = (layout.board.x + layout.board.width) / layout.window.width * 2.0 - 1.0;
+    let beyond = |petal: &Petal| petal.centre[0] + petal.origin[0] * petal.radius[0] > right_edge;
+    assert!(loose.iter().any(beyond), "i petali in volo escono dal campo senza essere tagliati");
+}
+
+#[test]
+fn a_shine_crosses_only_the_petals_of_its_blossom() {
+    let shine = |shine| {
+        let shining = Sprite { bloom: Bloom { shine, ..Bloom::OPEN }, ..blossom(Variety::First, 1.0, 1.0) };
+        board_petals(&Frame::new(&scene(vec![shining]), &layout()))
+    };
+    assert!(shine(None).iter().all(|petal| petal.shine == NO_SHINE));
+    let start = shine(Some(0.0));
+    assert!(start[..5].iter().all(|petal| close(petal.shine, SHINE_PATH.0)));
+    assert!(start[5..].iter().all(|petal| petal.shine == NO_SHINE), "il centro resta in ombra");
+    assert!(shine(Some(1.0))[..5].iter().all(|petal| close(petal.shine, SHINE_PATH.1)));
+    assert!(shine(Some(0.5))[..5].iter().all(|petal| close(petal.shine, 0.5)));
 }
 
 #[test]

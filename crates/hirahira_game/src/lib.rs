@@ -7,5 +7,5 @@ mod presenter;
 mod scene;
 mod session;
 
-pub use scene::{Background, FrostPose, Image, Pose, Scene, Sprite, Tint};
+pub use scene::{Background, Bloom, FrostPose, Image, Scene, Sprite, Tint};
 pub use session::{Session, TICK, TICKS_PER_SECOND};

@@ -87,7 +87,7 @@ fn affine_transformations_compose_inner_first() {
 
 #[test]
 fn at_rest_the_first_petal_points_up_and_the_others_follow_clockwise() {
-    let petals: Vec<Placed> = rig(Variety::First).petals(Bloom::default()).collect();
+    let petals: Vec<Placed> = rig(Variety::First).petals(Bloom::OPEN).collect();
     assert_eq!(petals.len(), element_count(rig(Variety::First)));
     assert!(petals.iter().all(|petal| petal.opacity == 1.0));
     assert_eq!(petals[0].shape, Shape::Notched);
@@ -101,7 +101,7 @@ fn at_rest_the_first_petal_points_up_and_the_others_follow_clockwise() {
 
 #[test]
 fn whorls_sit_at_their_distance_from_the_centre() {
-    let petals: Vec<Placed> = rig(Variety::Third).petals(Bloom::default()).collect();
+    let petals: Vec<Placed> = rig(Variety::Third).petals(Bloom::OPEN).collect();
     assert!(close_point(petals[0].transform.origin, [0.0, 0.66]));
     assert!(close_point(petals[16].transform.origin, [0.0, 0.0]));
     assert!(close(petals[0].transform.y_axis[1], 0.52));
@@ -109,7 +109,7 @@ fn whorls_sit_at_their_distance_from_the_centre() {
 
 #[test]
 fn the_wind_takes_the_rightmost_petals_first_and_fades_the_centre() {
-    let petals = |peel| rig(Variety::First).petals(Bloom { peel }).collect::<Vec<_>>();
+    let petals = |peel| rig(Variety::First).petals(Bloom { peel, ..Bloom::OPEN }).collect::<Vec<_>>();
     let rest = petals(0.0);
     let early = petals(0.3);
     // Il secondo petalo è il più a destra: parte per primo; il quinto, a sinistra, aspetta.
@@ -132,6 +132,54 @@ fn a_petal_waits_for_its_turn_then_flies_right_turning_and_fading() {
 }
 
 #[test]
+fn a_closed_bud_draws_its_petals_short_narrow_and_close_to_a_smaller_centre() {
+    let bud = Bloom { open: 0.0, ..Bloom::OPEN };
+    let closed: Vec<Placed> = rig(Variety::Third).petals(bud).collect();
+    let open: Vec<Placed> = rig(Variety::Third).petals(Bloom::OPEN).collect();
+    // Il fiorellino esterno: lungo il 45%, largo il 75%, al 70% della distanza.
+    assert!(close(closed[0].transform.y_axis[1], 0.45 * open[0].transform.y_axis[1]));
+    assert!(close(closed[0].transform.x_axis[0], 0.75 * open[0].transform.x_axis[0]));
+    assert!(close_point(closed[0].transform.origin, [0.0, 0.7 * 0.66]));
+    let half: Vec<Placed> = rig(Variety::Third).petals(Bloom { open: 0.5, ..Bloom::OPEN }).collect();
+    assert!(close(half[0].transform.y_axis[1], 0.725 * 0.52));
+    let past = rig(Variety::Third).petals(Bloom { open: 3.0, ..Bloom::OPEN }).next();
+    assert_eq!(past, Some(open[0]), "più che aperto non si apre");
+
+    let centre = |bloom| rig(Variety::First).petals(bloom).last().unwrap();
+    let (small, whole) = (centre(bud), centre(Bloom::OPEN));
+    assert!(close(small.transform.x_axis[0], 0.6 * whole.transform.x_axis[0]));
+    assert!(close(small.opacity, 1.0));
+    let stamens: Vec<Placed> =
+        rig(Variety::First).petals(bud).filter(|petal| petal.shape == Shape::Dot).collect();
+    let [x, y] = stamens[0].transform.origin;
+    assert!(close(x.hypot(y), 0.6 * 0.32), "le antere si avvicinano al centro");
+}
+
+#[test]
+fn quivering_petals_turn_and_stretch_each_on_its_own() {
+    let still: Vec<Placed> = rig(Variety::First).petals(Bloom::OPEN).collect();
+    let quivering: Vec<Placed> =
+        rig(Variety::First).petals(Bloom { flutter: Some(1.3), ..Bloom::OPEN }).collect();
+    let turn = |petal: &Placed| petal.transform.y_axis[0].atan2(petal.transform.y_axis[1]);
+    let length = |petal: &Placed| petal.transform.y_axis[0].hypot(petal.transform.y_axis[1]);
+    let turns: Vec<f32> = still.iter().zip(&quivering).take(5).map(|(a, b)| turn(b) - turn(a)).collect();
+    assert!(turns.iter().all(|turn| turn.abs() <= QUIVER + 1e-5), "un fremito leggero: {turns:?}");
+    assert!(turns.iter().any(|turn| turn.abs() > 0.01));
+    assert!(turns.windows(2).all(|pair| !close(pair[0], pair[1])), "ogni petalo ha la sua fase");
+    let stretch = length(&quivering[0]) / length(&still[0]);
+    assert!((stretch - 1.0).abs() <= QUIVER_STRETCH + 1e-5 && !close(stretch, 1.0));
+    assert_eq!(quivering[5..], still[5..], "il centro non freme");
+}
+
+#[test]
+fn a_centre_fades_while_the_wind_peels_the_blossom() {
+    let peeled = |peel| PetalPose::centre(Bloom { peel, ..Bloom::OPEN });
+    assert_eq!(peeled(0.0), PetalPose::REST);
+    assert!(close(peeled(0.3).opacity, 1.0 - 0.3 * 1.8));
+    assert_eq!(peeled(Bloom::DETACHED + 0.2).opacity, 0.0);
+}
+
+#[test]
 fn ranks_follow_how_far_right_a_petal_points() {
     static CROSS: Rig = Rig {
         palette: Palette { base: [0; 3], middle: [1; 3], tip: [2; 3] },
@@ -140,7 +188,6 @@ fn ranks_follow_how_far_right_a_petal_points() {
     let ranks = CROSS.ranks();
     // Su, destra, giù, sinistra: prima destra, poi su e giù nell'ordine, infine sinistra.
     assert_eq!([0, 1, 2, 3].map(|seed| ranks.rank(seed)), [1.0 / 3.0, 0.0, 2.0 / 3.0, 1.0]);
-    assert_eq!(direction(Affine::scale(0.0, 0.0)), 0.0);
 }
 
 #[test]

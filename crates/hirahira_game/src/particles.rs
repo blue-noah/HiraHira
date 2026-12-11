@@ -1,8 +1,9 @@
 //! Petali e stelline: decorazioni che vivono qualche secondo e non toccano la partita.
 
-use hirahira_core::Cell;
+use hirahira_core::{Cell, Position, Variety};
 
-use crate::scene::{Image, Sprite, Tint};
+use crate::motion::{between, breath, flutter, sway};
+use crate::scene::{Bloom, Image, Sprite, Tint};
 
 /// Una decorazione in volo.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -52,6 +53,38 @@ impl Particle {
     }
 }
 
+/// Un fiore che il vento ha portato via dal campo: i suoi petali finiscono il volo. È il seguito
+/// del fiore della raffica, con la stessa grandezza e lo stesso movimento, così il passaggio non si
+/// vede.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Flight {
+    blossom: Variety,
+    /// La cella da cui è partito: dà la fase del respiro, dell'ondeggiamento e del fremito.
+    position: Position,
+    x: f32,
+    y: f32,
+    scale: f32,
+    age: u16,
+    /// In quanti tick la sfoglia va da [`Bloom::DETACHED`] a 1.
+    life: f32,
+}
+
+impl Flight {
+    fn is_alive(&self) -> bool {
+        f32::from(self.age) < self.life
+    }
+
+    fn sprite(&self, time: f32, alpha: f32) -> Sprite {
+        let peel = between((Bloom::DETACHED, 1.0), ((f32::from(self.age) + alpha) / self.life).min(1.0));
+        let size = self.scale * breath(time, self.position);
+        Sprite {
+            rotation: sway(time, self.position),
+            bloom: Bloom { peel, flutter: Some(flutter(time, self.position)), ..Bloom::OPEN },
+            ..Sprite::new(Image::Blossom(self.blossom), self.x, self.y).scaled(size)
+        }
+    }
+}
+
 /// Quanto il vento spinge i petali verso destra, a ogni tick.
 const WIND: f32 = 0.000_8;
 /// Quanto i petali scendono, a ogni tick.
@@ -65,12 +98,13 @@ const SPARKLE_LIFE: u16 = 24;
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Particles {
     items: Vec<Particle>,
+    flights: Vec<Flight>,
     random: u32,
 }
 
 impl Default for Particles {
     fn default() -> Self {
-        Self { items: Vec::new(), random: 0x2545_F491 }
+        Self { items: Vec::new(), flights: Vec::new(), random: 0x2545_F491 }
     }
 }
 
@@ -114,17 +148,36 @@ impl Particles {
         }
     }
 
+    /// Il vento ha portato via il fiore della cella `position`, al centro (x, y) e grande `scale`:
+    /// i suoi petali finiscono di staccarsi e volano via in `life` tick.
+    pub(crate) fn blow(
+        &mut self,
+        blossom: Variety,
+        position: Position,
+        (x, y): (f32, f32),
+        scale: f32,
+        life: f32,
+    ) {
+        self.flights.push(Flight { blossom, position, x, y, scale, age: 0, life });
+    }
+
     /// Avanza di un tick e dimentica le decorazioni finite.
     pub(crate) fn tick(&mut self) {
         for particle in &mut self.items {
             particle.tick();
         }
         self.items.retain(Particle::is_alive);
+        for flight in &mut self.flights {
+            flight.age += 1;
+        }
+        self.flights.retain(Flight::is_alive);
     }
 
-    /// Le decorazioni da disegnare.
-    pub(crate) fn sprites(&self) -> impl Iterator<Item = Sprite> + '_ {
-        self.items.iter().map(Particle::sprite)
+    /// Le decorazioni da disegnare: prima i fiori che volano via, a `time` secondi e `alpha` del
+    /// tempo verso il prossimo tick, poi petali e stelline.
+    pub(crate) fn sprites(&self, time: f32, alpha: f32) -> impl Iterator<Item = Sprite> + '_ {
+        let flights = self.flights.iter().map(move |flight| flight.sprite(time, alpha));
+        flights.chain(self.items.iter().map(Particle::sprite))
     }
 
     /// Quante decorazioni sono in volo.
@@ -150,8 +203,7 @@ impl Particles {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::motion::tests::close;
-    use hirahira_core::Variety;
+    use crate::motion::tests::{at, close};
 
     fn burst(cell: Cell) -> Particles {
         let mut particles = Particles::default();
@@ -162,7 +214,7 @@ mod tests {
     #[test]
     fn a_blossom_bursts_into_a_sparkle_and_petals_of_its_colour() {
         let particles = burst(Cell::Blossom(Variety::Third));
-        let sprites: Vec<_> = particles.sprites().collect();
+        let sprites: Vec<_> = particles.sprites(0.0, 0.0).collect();
         assert_eq!(sprites.len(), 1 + usize::from(PETALS_PER_CELL));
         assert_eq!(sprites[0].image, Image::Sparkle);
         assert!(close(sprites[0].x, 2.5) && close(sprites[0].y, 3.5));
@@ -178,7 +230,7 @@ mod tests {
     fn frost_bursts_into_white_petals_and_empty_cells_into_nothing() {
         assert!(
             burst(Cell::Frost)
-                .sprites()
+                .sprites(0.0, 0.0)
                 .skip(1)
                 .all(|petal| matches!(petal.image, Image::Petal(_, Tint::Frost)))
         );
@@ -188,9 +240,9 @@ mod tests {
     #[test]
     fn petals_drift_with_the_wind_and_fade_away() {
         let mut particles = burst(Cell::Blossom(Variety::First));
-        let start: Vec<_> = particles.sprites().collect();
+        let start: Vec<_> = particles.sprites(0.0, 0.0).collect();
         particles.tick();
-        let after: Vec<_> = particles.sprites().collect();
+        let after: Vec<_> = particles.sprites(0.0, 0.0).collect();
         let (petal, moved) = (start[1], after[1]);
         assert!(moved.x > petal.x);
         assert!(close(moved.rotation - petal.rotation, particles.items[1].spin));
@@ -201,7 +253,7 @@ mod tests {
             particles.tick();
         }
         assert_eq!(particles.len(), usize::from(PETALS_PER_CELL));
-        assert!(particles.sprites().all(|petal| petal.opacity < 0.05));
+        assert!(particles.sprites(0.0, 0.0).all(|petal| petal.opacity < 0.05));
         particles.tick();
         assert_eq!(particles.len(), 0);
     }
@@ -209,7 +261,7 @@ mod tests {
     #[test]
     fn sparkles_fade_in_their_last_third() {
         let mut particles = burst(Cell::Frost);
-        let sparkle = |particles: &Particles| particles.sprites().next().unwrap().opacity;
+        let sparkle = |particles: &Particles| particles.sprites(0.0, 0.0).next().unwrap().opacity;
         for _ in 0..SPARKLE_LIFE / 3 * 2 {
             particles.tick();
         }
@@ -220,9 +272,33 @@ mod tests {
     }
 
     #[test]
+    fn a_blown_blossom_keeps_flying_from_where_the_gust_left_it_until_it_is_gone() {
+        let mut particles = Particles::default();
+        particles.blow(Variety::Second, at(2, 3), (2.5, 3.5), 1.12, 4.0);
+        let start = particles.sprites(1.0, 0.0).next().unwrap();
+        assert_eq!(start.image, Image::Blossom(Variety::Second));
+        assert!(close(start.x, 2.5) && close(start.y, 3.5));
+        assert!(close(start.bloom.peel, Bloom::DETACHED), "riparte da dove la raffica l'ha lasciato");
+        assert!(close(start.scale_x, 1.12 * breath(1.0, at(2, 3))) && close(start.scale_y, start.scale_x));
+        assert!(close(start.rotation, sway(1.0, at(2, 3))));
+        assert_eq!(start.bloom.flutter, Some(flutter(1.0, at(2, 3))));
+        assert!(close(start.light, 0.0) && close(start.bloom.open, 1.0));
+
+        let halfway = particles.sprites(1.0, 0.5).next().unwrap();
+        assert!(close(halfway.bloom.peel, Bloom::DETACHED + (1.0 - Bloom::DETACHED) * 0.5 / 4.0));
+        for _ in 0..3 {
+            particles.tick();
+        }
+        let last = particles.sprites(1.0, 1.0).next().unwrap();
+        assert!(close(last.bloom.peel, 1.0), "all'ultimo tick tutti i petali sono volati via");
+        particles.tick();
+        assert_eq!(particles.sprites(1.0, 0.0).count(), 0);
+    }
+
+    #[test]
     fn petals_vary_from_one_another() {
         let particles = burst(Cell::Blossom(Variety::Fifth));
-        let petals: Vec<_> = particles.sprites().skip(1).collect();
+        let petals: Vec<_> = particles.sprites(0.0, 0.0).skip(1).collect();
         assert!(!close(petals[0].x, petals[1].x));
         assert!(!close(petals[1].rotation, petals[2].rotation));
     }

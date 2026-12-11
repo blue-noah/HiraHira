@@ -433,7 +433,8 @@ impl Petals {
         let vertex_attributes = wgpu::vertex_attr_array![0 => Float32x2, 1 => Float32x2];
         let petal_attributes = wgpu::vertex_attr_array![
             2 => Float32x2, 3 => Float32x2, 4 => Float32x2, 5 => Float32x2, 6 => Float32x2,
-            7 => Float32x4, 8 => Float32x4, 9 => Float32x4, 10 => Float32x3, 11 => Float32x2
+            7 => Float32x4, 8 => Float32x4, 9 => Float32x4, 10 => Float32x3, 11 => Float32x2,
+            12 => Float32
         ];
         let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("petali"),

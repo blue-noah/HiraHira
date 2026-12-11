@@ -4,12 +4,12 @@
 use core::ops::Range;
 
 use hirahira_core::{PairKinds, Season};
-use hirahira_game::{Image, Pose, Scene, Sprite};
+use hirahira_game::{Image, Scene, Sprite};
 
 use crate::atlas::{self, TILE_SPAN};
 use crate::digits;
 use crate::layout::{Layout, Rect};
-use crate::rig::{self, Affine, Bloom, Fill, Palette, Rgb, Shape};
+use crate::rig::{self, Affine, Fill, Palette, Rgb, Shape};
 
 /// Un quadrilatero, in coordinate normalizzate del dispositivo (da -1 a 1, y verso l'alto).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -81,11 +81,14 @@ pub struct Petal {
     pub light: [f32; 3],
     /// Lo scostamento delle pennellate, perché ogni petalo abbia le sue.
     pub brush: [f32; 2],
+    /// Dove passa il riflesso di luce: il centro della banda lungo la diagonale del fiore, da 0 in
+    /// alto a sinistra a 1 in basso a destra. Lontano dal fiore se non c'è.
+    pub shine: f32,
 }
 
 impl Petal {
     /// La dimensione di un petalo nel buffer della GPU.
-    pub const SIZE: usize = 27 * 4;
+    pub const SIZE: usize = 28 * 4;
 
     /// I byte da copiare nel buffer della GPU, nell'ordine dello shader.
     pub fn write(&self, out: &mut Vec<u8>) {
@@ -96,7 +99,8 @@ impl Petal {
             .chain(self.middle)
             .chain(self.tip)
             .chain(self.light)
-            .chain(self.brush);
+            .chain(self.brush)
+            .chain([self.shine]);
         for value in floats {
             out.extend_from_slice(&value.to_le_bytes());
         }
@@ -160,8 +164,10 @@ const FLOWER_RADIUS: f32 = 0.47;
 const BRUSH_STRENGTH: f32 = 0.75;
 /// Quanto è scuro il bordo da acquerello dei petali, da 0 a 1.
 const EDGE_STRENGTH: f32 = 1.0;
-/// Il vento porta via un fiore in tanti frame.
-const WIND_FRAMES: f32 = 5.0;
+/// La banda del riflesso entra prima del fiore ed esce dopo: dove sta all'inizio e alla fine.
+const SHINE_PATH: (f32, f32) = (-0.2, 1.2);
+/// Dove sta la banda quando non c'è riflesso: lontana da ogni petalo.
+const NO_SHINE: f32 = -10.0;
 
 impl Frame {
     /// Il frame della scena con questa disposizione.
@@ -187,11 +193,11 @@ impl Frame {
 
         let season = background.tint;
         let lit = |sprite: &Sprite| Sprite { tint: multiply(sprite.tint, season), ..*sprite };
-        for sprite in scene.sprites.iter().filter(|sprite| !is_particle(sprite.image)) {
+        for sprite in scene.sprites.iter().filter(|sprite| !is_loose(sprite)) {
             frame.sprite(layout, &lit(sprite), Some(layout.board));
         }
         frame.preview(layout, scene.preview, season);
-        for sprite in scene.sprites.iter().filter(|sprite| is_particle(sprite.image)) {
+        for sprite in scene.sprites.iter().filter(|sprite| is_loose(sprite)) {
             frame.sprite(layout, &lit(sprite), None);
         }
         frame
@@ -251,12 +257,8 @@ impl Frame {
         opacity: f32,
         clip: Option<Rect>,
     ) {
-        if let Image::Blossom(blossom, pose) = sprite.image {
-            let peel = match pose {
-                Pose::Idle => 0.0,
-                Pose::Wind(frame) => ((f32::from(frame) + 0.5) / WIND_FRAMES).min(1.0),
-            };
-            self.blossom(layout, centre, sprite, rig::rig(blossom), Bloom { peel }, clip);
+        if let Image::Blossom(blossom) = sprite.image {
+            self.blossom(layout, centre, sprite, rig::rig(blossom), clip);
             return;
         }
         let half = TILE_SPAN * layout.cell / 2.0;
@@ -270,15 +272,14 @@ impl Frame {
         self.quad(layout, centre, (half * sprite.scale_x, half * sprite.scale_y), sprite.rotation, paint);
     }
 
-    /// Un fiore vettoriale: i petali del suo rig, con la scala, la rotazione, l'opacità, la luce e
-    /// la tinta dello sprite.
+    /// Un fiore vettoriale: i petali del suo rig nelle pose dello stato dei petali, con la scala, la
+    /// rotazione, l'opacità, la luce e la tinta dello sprite.
     fn blossom(
         &mut self,
         layout: &Layout,
         (x, y): (f32, f32),
         sprite: &Sprite,
         rig: &'static rig::Rig,
-        bloom: Bloom,
         clip: Option<Rect>,
     ) {
         let window = layout.window;
@@ -287,14 +288,15 @@ impl Frame {
         let centre = [x * 2.0 / window.width - 1.0, 1.0 - y * 2.0 / window.height];
         let radius = [radius * 2.0 / window.width, radius * 2.0 / window.height];
         let light = LIGHT.map(|value| value * sprite.light * sprite.opacity);
-        for placed in rig.petals(bloom) {
+        let shine = sprite.bloom.shine.map_or(NO_SHINE, |shine| between(SHINE_PATH, shine));
+        for placed in rig.petals(sprite.bloom) {
             let opacity = sprite.opacity * placed.opacity;
             if opacity <= 0.0 {
                 continue;
             }
-            let (palette, brush, edge) = match placed.fill {
-                Fill::Petal => (rig.palette, BRUSH_STRENGTH, EDGE_STRENGTH),
-                Fill::Plain(palette) => (palette, 0.0, 0.0),
+            let (palette, brush, edge, shine) = match placed.fill {
+                Fill::Petal => (rig.palette, BRUSH_STRENGTH, EDGE_STRENGTH, shine),
+                Fill::Plain(palette) => (palette, 0.0, 0.0, NO_SHINE),
             };
             let colour = |rgb: Rgb, extra: f32| {
                 let [red, green, blue] = multiply(rgb.map(|value| f32::from(value) / 255.0), sprite.tint);
@@ -314,6 +316,7 @@ impl Frame {
                 tip: colour(tip, edge),
                 light: light.map(|value| value * placed.opacity),
                 brush: [rig::hash(seed), rig::hash(seed + 1)],
+                shine,
             });
             self.extend(Draw::Petals(placed.shape), clip);
         }
@@ -328,10 +331,7 @@ impl Frame {
             let bottom = panel.y + 3.4 * cell - (1.0 - scale) * cell;
             let step = cell * scale;
             for (blossom, y) in [(pair.pivot, bottom - step / 2.0), (pair.satellite, bottom - 1.5 * step)] {
-                let sprite = Sprite {
-                    tint,
-                    ..Sprite::new(Image::Blossom(blossom, Pose::Idle), 0.0, 0.0).scaled(scale)
-                };
+                let sprite = Sprite { tint, ..Sprite::new(Image::Blossom(blossom), 0.0, 0.0).scaled(scale) };
                 self.image(layout, (x, y), &sprite, 1.0, None);
             }
         }
@@ -367,8 +367,14 @@ fn multiply(left: [f32; 3], right: [f32; 3]) -> [f32; 3] {
     [left[0] * right[0], left[1] * right[1], left[2] * right[2]]
 }
 
-const fn is_particle(image: Image) -> bool {
-    matches!(image, Image::Petal(..) | Image::Sparkle)
+/// Le decorazioni e i fiori che il vento sfoglia volano sopra tutto, anche fuori dal campo.
+fn is_loose(sprite: &Sprite) -> bool {
+    matches!(sprite.image, Image::Petal(..) | Image::Sparkle) || sprite.bloom.peel > 0.0
+}
+
+/// Un valore tra `low` e `high`: `t` va da 0 a 1.
+fn between((low, high): (f32, f32), t: f32) -> f32 {
+    low + (high - low) * t
 }
 
 fn grow(rect: Rect, by: f32) -> Rect {
