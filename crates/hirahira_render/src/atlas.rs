@@ -21,7 +21,6 @@ pub fn tile(image: Image) -> (u8, u8) {
             let row = 2 * blossom.index();
             match pose {
                 Pose::Idle => (0, row),
-                Pose::Landing(frame) => (1 + frame.min(2), row),
                 Pose::Wind(frame) => (frame.min(4), row + 1),
             }
         }
@@ -73,8 +72,7 @@ mod tests {
     #[test]
     fn every_blossom_has_two_rows_of_poses() {
         assert_eq!(tile(Image::Blossom(Blossom::Sakura, Pose::Idle)), (0, 0));
-        assert_eq!(tile(Image::Blossom(Blossom::Camellia, Pose::Landing(0))), (1, 2));
-        assert_eq!(tile(Image::Blossom(Blossom::Wisteria, Pose::Landing(2))), (3, 4));
+        assert_eq!(tile(Image::Blossom(Blossom::Wisteria, Pose::Idle)), (0, 4));
         assert_eq!(tile(Image::Blossom(Blossom::Forsythia, Pose::Wind(0))), (0, 7));
         assert_eq!(tile(Image::Blossom(Blossom::Jade, Pose::Wind(4))), (4, 9));
         assert_eq!(tile(Image::Ghost(Blossom::Jade)), (0, 8));
@@ -83,7 +81,6 @@ mod tests {
 
     #[test]
     fn frames_past_the_last_hold_the_last() {
-        assert_eq!(tile(Image::Blossom(Blossom::Sakura, Pose::Landing(9))), (3, 0));
         assert_eq!(tile(Image::Blossom(Blossom::Sakura, Pose::Wind(9))), (4, 1));
         assert_eq!(tile(Image::Frost(FrostPose::Melting(9))), (3, 10));
         assert_eq!(tile(Image::Petal(9, Tint::Frost)), (4, 11));
@@ -99,9 +96,9 @@ mod tests {
 
     #[test]
     fn texture_coordinates_cover_one_tile() {
-        let (min, max) = uv(Image::Blossom(Blossom::Camellia, Pose::Landing(1)));
-        assert_eq!(min, [0.4, 2.0 / 12.0]);
-        assert_eq!(max, [0.6, 3.0 / 12.0]);
+        let (min, max) = uv(Image::Blossom(Blossom::Camellia, Pose::Wind(2)));
+        assert_eq!(min, [0.4, 3.0 / 12.0]);
+        assert_eq!(max, [0.6, 4.0 / 12.0]);
     }
 
     #[test]

@@ -118,16 +118,18 @@ impl Frame {
         }
         frame.close(Texture::White, None, start);
 
+        let season = background.tint;
+        let lit = |sprite: &Sprite| Sprite { tint: multiply(sprite.tint, season), ..*sprite };
         let start = frame.start();
         for sprite in scene.sprites.iter().filter(|sprite| !is_particle(sprite.image)) {
-            frame.sprite(layout, sprite);
+            frame.sprite(layout, &lit(sprite));
         }
         frame.close(Texture::Atlas, Some(layout.board), start);
 
         let start = frame.start();
-        frame.preview(layout, scene.preview);
+        frame.preview(layout, scene.preview, season);
         for sprite in scene.sprites.iter().filter(|sprite| is_particle(sprite.image)) {
-            frame.sprite(layout, sprite);
+            frame.sprite(layout, &lit(sprite));
         }
         frame.close(Texture::Atlas, None, start);
         frame
@@ -187,7 +189,7 @@ impl Frame {
     }
 
     /// Le prossime due coppie nel pannello, in verticale come entreranno.
-    fn preview(&mut self, layout: &Layout, pairs: [PairKinds; 2]) {
+    fn preview(&mut self, layout: &Layout, pairs: [PairKinds; 2], tint: [f32; 3]) {
         let panel = layout.panel;
         let cell = layout.cell;
         for ((pair, scale), column) in pairs.into_iter().zip(PREVIEW_SCALE).zip([1.0, 2.3]) {
@@ -195,7 +197,10 @@ impl Frame {
             let bottom = panel.y + 3.4 * cell - (1.0 - scale) * cell;
             let step = cell * scale;
             for (blossom, y) in [(pair.pivot, bottom - step / 2.0), (pair.satellite, bottom - 1.5 * step)] {
-                let sprite = Sprite::new(Image::Blossom(blossom, Pose::Idle), 0.0, 0.0).scaled(scale);
+                let sprite = Sprite {
+                    tint,
+                    ..Sprite::new(Image::Blossom(blossom, Pose::Idle), 0.0, 0.0).scaled(scale)
+                };
                 self.image(layout, (x, y), &sprite, 1.0);
             }
         }
@@ -224,6 +229,10 @@ impl Frame {
             light: paint.light,
         });
     }
+}
+
+fn multiply(left: [f32; 3], right: [f32; 3]) -> [f32; 3] {
+    [left[0] * right[0], left[1] * right[1], left[2] * right[2]]
 }
 
 const fn is_particle(image: Image) -> bool {

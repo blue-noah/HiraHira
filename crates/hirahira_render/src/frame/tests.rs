@@ -41,7 +41,7 @@ fn board_instance(frame: &Frame) -> Instance {
 
 fn scene(sprites: Vec<Sprite>) -> Scene {
     Scene {
-        background: Background { season: Season::Summer, previous: Season::Spring, mix: 1.0 },
+        background: Background { season: Season::Summer, previous: Season::Spring, mix: 1.0, tint: [1.0; 3] },
         sprites,
         preview: [SAKURA_PAIR, SAKURA_PAIR],
         score: 8,
