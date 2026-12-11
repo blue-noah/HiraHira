@@ -11,3 +11,4 @@
 | [0007](0007-asset-pipeline.md) | Asset preparati in anticipo, in QOI |
 | [0008](0008-audio-sintetizzato.md) | Audio sintetizzato nel codice |
 | [0009](0009-versione-browser.md) | Versione per browser in WebAssembly |
+| [0010](0010-fiori-vettoriali.md) | Fiori vettoriali animati, con pennellate nello shader |

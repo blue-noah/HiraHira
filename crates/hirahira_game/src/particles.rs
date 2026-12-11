@@ -45,12 +45,9 @@ impl Particle {
 
     fn sprite(&self) -> Sprite {
         Sprite {
-            image: self.image,
-            x: self.x,
-            y: self.y,
-            scale: self.scale,
             rotation: self.rotation,
             opacity: self.opacity(),
+            ..Sprite::new(self.image, self.x, self.y).scaled(self.scale)
         }
     }
 }
@@ -174,7 +171,7 @@ mod tests {
                 matches!(petal.image, Image::Petal(shape, Tint::Blossom(Blossom::Wisteria)) if shape < 3)
             );
             assert!((petal.x - 2.5).abs() <= 0.3 && (petal.y - 3.5).abs() <= 0.3);
-            assert!((0.35..=0.55).contains(&petal.scale));
+            assert!((0.35..=0.55).contains(&petal.scale_x) && close(petal.scale_y, petal.scale_x));
             assert!(close(petal.opacity, 1.0));
         }
     }
@@ -200,7 +197,7 @@ mod tests {
         assert!(moved.x > petal.x);
         assert!(close(moved.rotation - petal.rotation, particles.items[1].spin));
         assert!(particles.items[1].speed_x > 0.01);
-        assert!(close(after[0].scale - start[0].scale, 0.025));
+        assert!(close(after[0].scale_x - start[0].scale_x, 0.025));
         assert!(close(after[0].x, start[0].x) && close(after[0].y, start[0].y));
         for _ in 1..PETAL_LIFE - 1 {
             particles.tick();

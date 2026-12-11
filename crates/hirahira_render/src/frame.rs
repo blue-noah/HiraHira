@@ -24,18 +24,21 @@ pub struct Instance {
     pub uv_max: [f32; 2],
     /// Il colore per cui moltiplicare la texture, premoltiplicato.
     pub colour: [f32; 4],
+    /// La luce da sommare dove la texture è opaca, già moltiplicata per l'opacità.
+    pub light: [f32; 3],
 }
 
 impl Instance {
     /// La dimensione di un'istanza nel buffer della GPU.
-    pub const SIZE: usize = 14 * 4;
+    pub const SIZE: usize = 17 * 4;
 
     /// I byte da copiare nel buffer della GPU, nell'ordine dello shader.
     pub fn write(&self, out: &mut Vec<u8>) {
         let floats = [self.centre, self.axis_x, self.axis_y, self.uv_min, self.uv_max]
             .into_iter()
             .flatten()
-            .chain(self.colour);
+            .chain(self.colour)
+            .chain(self.light);
         for value in floats {
             out.extend_from_slice(&value.to_le_bytes());
         }
@@ -73,6 +76,16 @@ pub struct Frame {
     pub batches: Vec<Batch>,
 }
 
+/// Come dipingere un quadrilatero: la porzione di texture, il colore e la luce.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Paint {
+    uv: ([f32; 2], [f32; 2]),
+    colour: [f32; 4],
+    light: [f32; 3],
+}
+
+/// La luce che si somma agli sprite: un bianco caldo.
+const LIGHT: [f32; 3] = [1.0, 0.94, 0.89];
 /// La sagoma di atterraggio è appena accennata.
 const GHOST_OPACITY: f32 = 0.3;
 /// I pannelli scuriscono appena il giardino.
@@ -142,49 +155,35 @@ impl Frame {
             (0.5 * aspect / BACKGROUND_ASPECT, 0.5)
         };
         let centre = (window.width / 2.0, window.height / 2.0);
-        self.quad(
-            layout,
-            centre,
-            (window.width / 2.0, window.height / 2.0),
-            0.0,
-            ([0.5 - half_u, 0.5 - half_v], [0.5 + half_u, 0.5 + half_v]),
-            [opacity; 4],
-        );
+        let uv = ([0.5 - half_u, 0.5 - half_v], [0.5 + half_u, 0.5 + half_v]);
+        let paint = Paint { uv, colour: [opacity; 4], light: [0.0; 3] };
+        self.quad(layout, centre, (window.width / 2.0, window.height / 2.0), 0.0, paint);
         self.close(Texture::Background(season), None, start);
     }
 
     fn rect(&mut self, layout: &Layout, rect: Rect, colour: [f32; 4]) {
         let centre = (rect.x + rect.width / 2.0, rect.y + rect.height / 2.0);
-        self.quad(
-            layout,
-            centre,
-            (rect.width / 2.0, rect.height / 2.0),
-            0.0,
-            ([0.0, 0.0], [1.0, 1.0]),
-            colour,
-        );
+        let paint = Paint { uv: ([0.0, 0.0], [1.0, 1.0]), colour, light: [0.0; 3] };
+        self.quad(layout, centre, (rect.width / 2.0, rect.height / 2.0), 0.0, paint);
     }
 
     fn sprite(&mut self, layout: &Layout, sprite: &Sprite) {
         let centre = layout.on_board(sprite.x, sprite.y);
         let opacity =
             if matches!(sprite.image, Image::Ghost(_)) { GHOST_OPACITY } else { 1.0 } * sprite.opacity;
-        self.image(layout, sprite.image, centre, sprite.scale, sprite.rotation, opacity);
+        self.image(layout, centre, sprite, opacity);
     }
 
-    fn image(
-        &mut self,
-        layout: &Layout,
-        image: Image,
-        centre: (f32, f32),
-        scale: f32,
-        rotation: f32,
-        opacity: f32,
-    ) {
-        let half = TILE_SPAN * layout.cell * scale / 2.0;
-        let [red, green, blue] = atlas::tint(image);
-        let colour = [red * opacity, green * opacity, blue * opacity, opacity];
-        self.quad(layout, centre, (half, half), rotation, atlas::uv(image), colour);
+    /// Lo sprite con il centro in pixel: la sua posizione sul campo non conta.
+    fn image(&mut self, layout: &Layout, centre: (f32, f32), sprite: &Sprite, opacity: f32) {
+        let half = TILE_SPAN * layout.cell / 2.0;
+        let [red, green, blue] = atlas::tint(sprite.image);
+        let [tint_red, tint_green, tint_blue] = sprite.tint;
+        let colour =
+            [red * tint_red * opacity, green * tint_green * opacity, blue * tint_blue * opacity, opacity];
+        let glow = sprite.light * opacity;
+        let paint = Paint { uv: atlas::uv(sprite.image), colour, light: LIGHT.map(|value| value * glow) };
+        self.quad(layout, centre, (half * sprite.scale_x, half * sprite.scale_y), sprite.rotation, paint);
     }
 
     /// Le prossime due coppie nel pannello, in verticale come entreranno.
@@ -196,7 +195,8 @@ impl Frame {
             let bottom = panel.y + 3.4 * cell - (1.0 - scale) * cell;
             let step = cell * scale;
             for (blossom, y) in [(pair.pivot, bottom - step / 2.0), (pair.satellite, bottom - 1.5 * step)] {
-                self.image(layout, Image::Blossom(blossom, Pose::Idle), (x, y), scale, 0.0, 1.0);
+                let sprite = Sprite::new(Image::Blossom(blossom, Pose::Idle), 0.0, 0.0).scaled(scale);
+                self.image(layout, (x, y), &sprite, 1.0);
             }
         }
     }
@@ -208,9 +208,9 @@ impl Frame {
         (x, y): (f32, f32),
         (half_width, half_height): (f32, f32),
         rotation: f32,
-        (uv_min, uv_max): ([f32; 2], [f32; 2]),
-        colour: [f32; 4],
+        paint: Paint,
     ) {
+        let (uv_min, uv_max) = paint.uv;
         let (sin, cos) = rotation.sin_cos();
         let window = layout.window;
         let (scale_x, scale_y) = (2.0 / window.width, 2.0 / window.height);
@@ -220,7 +220,8 @@ impl Frame {
             axis_y: [-sin * half_height * scale_x, cos * half_height * scale_y],
             uv_min,
             uv_max,
-            colour,
+            colour: paint.colour,
+            light: paint.light,
         });
     }
 }

@@ -211,7 +211,7 @@ impl Presenter {
                 Image::Blossom(blossom, Pose::Idle)
             }
         };
-        Some(Sprite { image, x, y, scale: 1.0, rotation, opacity: 1.0 })
+        Some(Sprite { rotation, ..Sprite::new(image, x, y) })
     }
 
     fn pair_sprites(&self, board: &Board, pair: Pair, step: f32, sprites: &mut Vec<Sprite>) {
@@ -220,14 +220,7 @@ impl Presenter {
         let y = target.y + self.offset.y;
         let turn = target.angle + self.offset.angle;
         let kinds = pair.kinds();
-        let blossom = |blossom, x, y| Sprite {
-            image: Image::Blossom(blossom, Pose::Idle),
-            x,
-            y,
-            scale: 1.0,
-            rotation: 0.0,
-            opacity: 1.0,
-        };
+        let blossom = |blossom, x, y| Sprite::new(Image::Blossom(blossom, Pose::Idle), x, y);
         sprites.push(blossom(kinds.satellite, x + turn.cos(), y + turn.sin()));
         sprites.push(blossom(kinds.pivot, x, y));
     }
@@ -260,14 +253,7 @@ fn bridges(board: &Board, phase: Phase, sprites: &mut Vec<Sprite>) {
                 && board.cell(next) == Cell::Blossom(blossom)
             {
                 let (dx, dy) = (f32::from(columns) * 0.5, f32::from(rows) * 0.5);
-                sprites.push(Sprite {
-                    image: Image::Bridge,
-                    x: x + dx,
-                    y: y + dy,
-                    scale: 1.0,
-                    rotation,
-                    opacity: 1.0,
-                });
+                sprites.push(Sprite { rotation, ..Sprite::new(Image::Bridge, x + dx, y + dy) });
             }
         }
     }
@@ -278,14 +264,7 @@ fn ghosts(board: &Board, pair: Pair, sprites: &mut Vec<Sprite>) {
     for landing in pair.landing(board) {
         if landing.position.row.is_visible() {
             let (x, y) = centre(landing.position);
-            sprites.push(Sprite {
-                image: Image::Ghost(landing.blossom),
-                x,
-                y,
-                scale: 1.0,
-                rotation: 0.0,
-                opacity: 1.0,
-            });
+            sprites.push(Sprite::new(Image::Ghost(landing.blossom), x, y));
         }
     }
 }
