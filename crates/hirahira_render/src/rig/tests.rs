@@ -207,4 +207,102 @@ fn the_shorthands_of_the_catalogue_build_whorls_and_palettes() {
     assert_eq!(pollen, Palette { base: [1, 2, 3], middle: [1, 2, 3], tip: [4, 5, 6] });
     let dots = centre(Shape::Dot, 8, 0.12, 0.055, 1.0, pollen);
     assert_eq!((dots.offset, dots.distance, dots.fill), (0.0, 0.12, Fill::Plain(pollen)));
+    assert_eq!((petals.at, dots.at), ([0.0, 0.0], [0.0, 0.0]), "le corone stanno al centro del fiore");
+    let leaf = single(Shape::Leaf, [0.3, -0.1], 0.25, 0.5, 0.6, Fill::Petal);
+    assert_eq!((leaf.at, leaf.count, leaf.offset, leaf.distance), ([0.3, -0.1], 1, 0.25, 0.0));
+}
+
+#[test]
+fn a_whorl_can_sit_away_from_the_centre_and_be_taken_by_the_wind_from_there() {
+    static TWO: Rig = Rig {
+        palette: Palette { base: [0; 3], middle: [1; 3], tip: [2; 3] },
+        whorls: &[
+            single(Shape::Leaf, [-0.5, 0.0], 0.25, 1.0, 1.0, Fill::Petal),
+            single(Shape::Leaf, [0.2, 0.1], 0.75, 1.0, 1.0, Fill::Petal),
+        ],
+    };
+    let placed: Vec<Placed> = TWO.petals(Bloom::OPEN).collect();
+    assert!(close_point(placed[0].transform.origin, [-0.5, 0.0]));
+    assert!(close_point(placed[0].transform.apply([0.0, 1.0]), [0.5, 0.0]), "girata di un quarto, a destra");
+    let closed: Vec<Placed> = TWO.petals(Bloom { open: 0.0, ..Bloom::OPEN }).collect();
+    assert!(close_point(closed[1].transform.origin, [0.2 * 0.7, 0.1 * 0.7]), "si stringe con il fiore");
+    // La prima punta più a destra, ma la sua corona sta più a sinistra: 0,5 contro -0,8.
+    let ranks = TWO.ranks();
+    assert_eq!([ranks.rank(0), ranks.rank(1)], [0.0, 1.0]);
+}
+
+#[test]
+fn every_image_of_the_scene_has_a_look() {
+    for blossom in Variety::ALL {
+        assert_eq!(look(Image::Blossom(blossom)), Look::Rig(rig(blossom), rig(blossom).palette));
+        assert_eq!(look(Image::Ghost(blossom)), Look::Silhouette(blossom));
+        let Look::Rig(petal, palette) = look(Image::Petal(0, Tint::Blossom(blossom))) else { panic!() };
+        assert_eq!(
+            (petal.whorls.len(), palette),
+            (1, rig(blossom).palette),
+            "il petalo ha i colori del fiore"
+        );
+    }
+    for (image, rig) in [(Image::Bridge, &BRIDGE), (Image::Frost, &FROST), (Image::Sparkle, &SPARKLE)] {
+        assert_eq!(look(image), Look::Rig(rig, rig.palette));
+    }
+    assert_eq!(look(Image::Petal(2, Tint::Frost)), Look::Rig(&PETALS[2], FROST.palette));
+    assert_eq!(look(Image::Petal(7, Tint::Frost)), look(Image::Petal(2, Tint::Frost)));
+}
+
+#[test]
+fn flying_petals_are_centred_on_their_sprite() {
+    for petal in &PETALS {
+        let placed = petal.petals(Bloom::OPEN).next().unwrap();
+        assert!(close_point(placed.transform.apply([0.0, 0.5]), [0.0, 0.0]), "{petal:?}");
+    }
+}
+
+#[test]
+fn forms_list_the_shapes_then_one_silhouette_for_every_variety() {
+    let forms: Vec<Form> = Form::all().collect();
+    assert_eq!(forms.len(), Shape::ALL.len() + Variety::ALL.len());
+    assert!(forms.iter().enumerate().all(|(index, form)| form.index() == index));
+    assert_eq!(forms[Shape::ALL.len()], Form::Silhouette(Variety::First));
+    assert_eq!(Form::Shape(Shape::Star).polygon(), STAR.polygon());
+    assert_eq!(Form::Silhouette(Variety::Fourth).polygon(), silhouette(rig(Variety::Fourth)));
+}
+
+#[test]
+fn a_silhouette_follows_the_outermost_edge_of_its_blossom_in_every_direction() {
+    let sakura = silhouette(rig(Variety::First));
+    assert_eq!(sakura.points.len(), usize::from(RAYS));
+    assert_eq!((sakura.kernel, sakura.gradient), ([0.0, 0.0], FLAT));
+    let reach = |point: &Point| point[0].hypot(point[1]);
+    // In alto c'è la tacca del primo petalo: la punta sta a 0,86, i lobi accanto quasi a 1.
+    assert!(close(reach(&sakura.points[0]), 0.86));
+    assert!(sakura.points.iter().all(|point| reach(point) <= 1.0 + 1e-3));
+    assert!(sakura.points.iter().map(reach).fold(0.0, f32::max) > 0.95);
+    // Tra due petali la sagoma rientra verso il centro.
+    let between = usize::from(RAYS) / 10;
+    assert!(reach(&sakura.points[between]) < 0.7, "{}", reach(&sakura.points[between]));
+    let forsythia = silhouette(rig(Variety::Fourth));
+    let reaches: Vec<f32> = forsythia.points.iter().map(reach).collect();
+    assert!(reaches.iter().fold(0.0, |most: f32, value| most.max(*value)) > 1.1, "i nastri lunghi");
+    assert!(reaches.iter().all(|value| *value >= SILHOUETTE_CORE));
+}
+
+#[test]
+fn a_ray_crosses_a_segment_only_ahead_of_the_centre_and_within_its_ends() {
+    assert_eq!(crossing([1.0, 0.0], [2.0, -1.0], [2.0, 1.0]), Some(2.0));
+    assert_eq!(crossing([-1.0, 0.0], [2.0, -1.0], [2.0, 1.0]), None, "dietro al centro");
+    assert_eq!(crossing([1.0, 0.0], [2.0, 1.0], [2.0, 3.0]), None, "oltre la fine");
+    assert_eq!(crossing([1.0, 0.0], [2.0, 0.0], [3.0, 0.0]), None, "parallelo");
+}
+
+#[test]
+fn an_empty_direction_keeps_the_silhouette_around_the_centre() {
+    static PETAL: Rig = Rig {
+        palette: Palette { base: [0; 3], middle: [1; 3], tip: [2; 3] },
+        whorls: &[Whorl { distance: 0.5, ..whorl(Shape::Leaf, 1, 0.0, 0.5, 1.0) }],
+    };
+    let lonely = silhouette(&PETAL);
+    let half = usize::from(RAYS) / 2;
+    assert!(close(lonely.points[half][0].hypot(lonely.points[half][1]), SILHOUETTE_CORE));
+    assert!(close(lonely.points[0][1], 1.0));
 }

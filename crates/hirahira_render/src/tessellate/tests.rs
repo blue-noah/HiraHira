@@ -115,7 +115,7 @@ fn a_vertex_fills_exactly_its_slot_in_the_gpu_buffer() {
 
 #[test]
 fn the_library_counts_the_vertices_of_the_shapes_before() {
-    let library = Library::new([&SQUARE, &LENS]);
+    let library = Library::new([SQUARE.tessellate(), LENS.tessellate()]);
     let square = SQUARE.tessellate();
     let lens = LENS.tessellate();
     assert_eq!(library.vertices.len(), square.vertices.len() + lens.vertices.len());

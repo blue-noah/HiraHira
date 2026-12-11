@@ -156,10 +156,11 @@ mod tests {
     }
 
     #[test]
-    fn the_game_atlas_decodes() {
-        let image = decode(include_bytes!("../../../assets/build/atlas.qoi")).unwrap();
-        assert_eq!(image.pixels.len(), 4 * image.width as usize * image.height as usize);
-        assert_eq!(&image.pixels[..4], &[0, 0, 0, 0]);
+    fn the_backgrounds_of_the_game_decode() {
+        let image = decode(include_bytes!("../../../assets/build/garden-winter.qoi")).unwrap();
+        assert_eq!((image.width, image.height), (1280, 720));
+        assert_eq!(image.pixels.len(), 4 * 1280 * 720);
+        assert!(image.pixels.chunks(4).all(|pixel| pixel[3] == 255), "uno sfondo è tutto opaco");
     }
 
     #[test]

@@ -59,7 +59,7 @@ Tempi in tick a 60 Hz. "Continua" vuol dire un'oscillazione che non finisce.
 | Vento che sfoglia | per petalo: posizione, rotazione, ribaltamento, opacità | 26 + volo | i petali si staccano da destra verso sinistra, a spirale; il petalo che vola è la particella |
 | Catena | luce, anelli, alone | 40 | luce 0,25 × anello; un anello d'onda in più per ogni anello della catena |
 | Ricaduta con gravità | posizione, scala | caduta + 24 | accelerazione costante e rimbalzo all'arrivo (sezione 5) |
-| Brina | luce, opacità, rotazione | 36 | cristalli che scintillano; poi crepe, tre pezzi che scivolano via, gocce |
+| Brina | luce, opacità, rotazione | 36 | il bocciolo di ghiaccio si carica di luce come un fiore, poi il vento lo sfoglia: i petali di ghiaccio volano via a spirale, con stelline e gocce |
 | Luce di stagione | tinta | 120 | tinta di fiori e particelle che segue la dissolvenza dello sfondo |
 
 ## 3. Architettura
@@ -91,6 +91,13 @@ Ogni passo è una PR che passa il quality gate dell'ADR 0005.
 | 4 | Animazioni per petalo | `bloom` nella scena: apertura a coppa, vento che sfoglia con i petali come particelle, fremito, riflesso | test delle pose dei petali; snapshot approvato |
 | 5 | Tutto vettoriale | steli, sagome, brina, scintille in vettoriale; atlante e tavole degli sprite rimossi; `hirahira_assets` solo per gli sfondi | binario più leggero di almeno 1,3 MB; snapshot approvato |
 | 6 | Ricaduta con gravità | curva di gravità sulla caduta dopo il vento (sezione 5) | test del presenter; partita di riferimento aggiornata se cambiano i tempi |
+
+**Stato.** I passi 1 e 2 sono in #10, il 3 in #11, il 4 in #14, il 5 nella PR "Tutto vettoriale". Nel passo 5:
+
+- la sagoma di atterraggio è il contorno del rig del suo fiore, calcolato all'avvio raggio per raggio, e ha la grandezza del fiore: prima era 1,6 volte più grande;
+- lo stelo, il bocciolo con la brina, le stelline e i tre petali in volo sono rig, disegnati dalla pipeline dei petali; i petali in volo prendono i colori del fiore da cui vengono;
+- la brina non ha più tre frame: il vento la sfoglia come un fiore, in modo continuo;
+- i quadrilateri restano solo per sfondi, pannelli e cifre, e non hanno più luce.
 
 Dopo il passo 5 il piano "fiori dal mondo" si rivede: un giardino diventa dati del rig, non tavole da generare.
 

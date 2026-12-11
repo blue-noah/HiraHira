@@ -1,25 +1,22 @@
-# 7. Asset preparati in anticipo, in QOI
+# 7. Sfondi preparati in anticipo, in QOI
 
 ## Stato
 
-Accettata
+Accettata. Superata in parte dall'ADR 0010: dal passo 5 del piano `animazioni-vettoriali.md` fiori, sagome, steli, brina, stelline e petali in volo sono vettoriali, e l'atlante degli sprite non esiste più. Questa decisione resta per gli sfondi.
 
 ## Contesto
 
-Gli sprite arrivano come tavole JPEG su sfondo blu, generate con il brief in `assets/art/nano-banana-brief.md`. Il gioco non dipende da librerie di immagini (ADR 0006) e deve partire subito.
+Gli sfondi arrivano come dipinti JPEG, generati con il brief in `assets/art/nano-banana-brief.md`. Il gioco non dipende da librerie di immagini (ADR 0006) e deve partire subito.
 
 ## Decisione
 
-- Lo strumento `hirahira-assets` (crate `hirahira_assets`) legge le tavole e gli sfondi da `assets/art` e scrive i file pronti in `assets/build`:
-  - `atlas.qoi`: tessere quadrate di 192 pixel, 5 colonne, due righe per tavola nell'ordine di `SHEETS`, alfa premoltiplicato;
-  - uno sfondo per stagione, 1280 × 720.
-- Lo sfondo blu si toglie dall'eccesso di blu di ogni pixel; nei pixel di bordo si sottrae il blu dello sfondo, così non restano aloni.
-- Ogni tessera è il quadrato centrato nella cella della tavola, largo 1,6 volte lo sprite di base: il gioco la disegna larga 1,6 celle, così tutti i fotogrammi restano allineati.
-- I file generati si versionano; si rigenerano a mano quando cambiano le tavole:
+- Lo strumento `hirahira-assets` (crate `hirahira_assets`) legge gli sfondi da `assets/art/backgrounds` e scrive in `assets/build` uno sfondo per stagione, 1280 × 720, in QOI.
+- I file generati si versionano; si rigenerano a mano quando cambiano i dipinti:
   `cargo run --release -p hirahira_assets -- assets/art assets/build`.
 - Il gioco decodifica il QOI da sé: il formato sta in poche decine di righe.
 
 ## Conseguenze
 
 - Compilare il gioco non richiede lo strumento né le sue dipendenze.
-- Atlante e sfondi finiscono nel binario: circa 8 MB. Con gli SVG della fase 2 il peso scenderà.
+- Gli sfondi finiscono nel binario: circa 6,9 MB.
+- Fino al passo 5 lo strumento preparava anche l'atlante degli sprite (1,3 MB), ritagliato da tavole dipinte su sfondo blu. Tavole, atlante e il codice che toglieva lo sfondo blu sono stati rimossi; restano nella storia del repository.

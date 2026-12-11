@@ -95,10 +95,35 @@ impl Outline {
         points
     }
 
-    /// I triangoli della forma: anelli di vertici dal contorno verso il nucleo, poi un ventaglio.
+    /// Il contorno come poligono, pronto da tassellare.
+    #[must_use]
+    pub fn polygon(&self) -> Polygon {
+        Polygon { points: self.flatten(), kernel: self.kernel, gradient: self.gradient }
+    }
+
+    /// I triangoli della forma.
     #[must_use]
     pub fn tessellate(&self) -> Mesh {
-        let outline = self.flatten();
+        self.polygon().tessellate()
+    }
+}
+
+/// Un contorno già spezzato in tratti dritti: quello di una forma, o una sagoma calcolata.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Polygon {
+    /// I punti in ordine, senza ripetere il primo.
+    pub points: Vec<Point>,
+    /// Il nucleo: un punto interno da cui si vede tutto il contorno.
+    pub kernel: Point,
+    /// L'altezza del colore della base e quella del colore della punta.
+    pub gradient: (f32, f32),
+}
+
+impl Polygon {
+    /// I triangoli del poligono: anelli di vertici dal contorno verso il nucleo, poi un ventaglio.
+    #[must_use]
+    pub fn tessellate(&self) -> Mesh {
+        let outline = &self.points;
         let count = outline.len();
         let mut vertices = Vec::with_capacity(RINGS.len() * count + 1);
         for share in RINGS {
@@ -110,7 +135,7 @@ impl Outline {
             .into_iter()
             .map(|position| Vertex {
                 position,
-                edge: distance_to(&outline, position),
+                edge: distance_to(outline, position),
                 along: ((position[1] - base) / (tip - base)).clamp(0.0, 1.0),
             })
             .collect();
@@ -129,7 +154,7 @@ impl Outline {
     }
 }
 
-/// Le forme di tutti i fiori in un solo buffer: gli indici di ogni forma contano già i vertici
+/// Le forme di tutti i fiori e di tutte le sagome in un solo buffer: gli indici di ogni forma contano già i vertici
 /// delle forme prima, perché WebGL 2 non sa spostare l'inizio dei vertici.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Library {
@@ -142,12 +167,11 @@ pub struct Library {
 }
 
 impl Library {
-    /// Tassella le forme, una dopo l'altra.
+    /// Mette le forme già tassellate una dopo l'altra.
     #[must_use]
-    pub fn new<'a>(outlines: impl IntoIterator<Item = &'a Outline>) -> Self {
+    pub fn new(meshes: impl IntoIterator<Item = Mesh>) -> Self {
         let mut library = Self::default();
-        for outline in outlines {
-            let mesh = outline.tessellate();
+        for mesh in meshes {
             let offset = index(library.vertices.len());
             let start = count(library.indices.len());
             library.indices.extend(mesh.indices.iter().map(|index| index + offset));

@@ -1,6 +1,6 @@
 //! Petali e stelline: decorazioni che vivono qualche secondo e non toccano la partita.
 
-use hirahira_core::{Cell, Position, Variety};
+use hirahira_core::{Cell, Position};
 
 use crate::motion::{between, breath, flutter, sway};
 use crate::scene::{Bloom, Image, Sprite, Tint};
@@ -53,12 +53,12 @@ impl Particle {
     }
 }
 
-/// Un fiore che il vento ha portato via dal campo: i suoi petali finiscono il volo. È il seguito
-/// del fiore della raffica, con la stessa grandezza e lo stesso movimento, così il passaggio non si
-/// vede.
+/// Un fiore, o un bocciolo con la brina, che il vento ha portato via dal campo: i suoi petali
+/// finiscono il volo. È il seguito del fiore della raffica, con la stessa grandezza e lo stesso
+/// movimento, così il passaggio non si vede.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Flight {
-    blossom: Variety,
+    image: Image,
     /// La cella da cui è partito: dà la fase del respiro, dell'ondeggiamento e del fremito.
     position: Position,
     x: f32,
@@ -76,11 +76,15 @@ impl Flight {
 
     fn sprite(&self, time: f32, alpha: f32) -> Sprite {
         let peel = between((Bloom::DETACHED, 1.0), ((f32::from(self.age) + alpha) / self.life).min(1.0));
-        let size = self.scale * breath(time, self.position);
+        let sprite = Sprite::new(self.image, self.x, self.y).scaled(self.scale);
+        // La brina resta ferma come nel campo; i fiori continuano a respirare, ondeggiare e fremere.
+        if self.image == Image::Frost {
+            return Sprite { bloom: Bloom { peel, ..Bloom::OPEN }, ..sprite };
+        }
         Sprite {
             rotation: sway(time, self.position),
             bloom: Bloom { peel, flutter: Some(flutter(time, self.position)), ..Bloom::OPEN },
-            ..Sprite::new(Image::Blossom(self.blossom), self.x, self.y).scaled(size)
+            ..sprite.scaled(self.scale * breath(time, self.position))
         }
     }
 }
@@ -148,17 +152,17 @@ impl Particles {
         }
     }
 
-    /// Il vento ha portato via il fiore della cella `position`, al centro (x, y) e grande `scale`:
-    /// i suoi petali finiscono di staccarsi e volano via in `life` tick.
+    /// Il vento ha portato via il fiore o la brina `image` della cella `position`, al centro (x, y)
+    /// e grande `scale`: i suoi petali finiscono di staccarsi e volano via in `life` tick.
     pub(crate) fn blow(
         &mut self,
-        blossom: Variety,
+        image: Image,
         position: Position,
         (x, y): (f32, f32),
         scale: f32,
         life: f32,
     ) {
-        self.flights.push(Flight { blossom, position, x, y, scale, age: 0, life });
+        self.flights.push(Flight { image, position, x, y, scale, age: 0, life });
     }
 
     /// Avanza di un tick e dimentica le decorazioni finite.
@@ -204,6 +208,7 @@ impl Particles {
 mod tests {
     use super::*;
     use crate::motion::tests::{at, close};
+    use hirahira_core::Variety;
 
     fn burst(cell: Cell) -> Particles {
         let mut particles = Particles::default();
@@ -274,7 +279,7 @@ mod tests {
     #[test]
     fn a_blown_blossom_keeps_flying_from_where_the_gust_left_it_until_it_is_gone() {
         let mut particles = Particles::default();
-        particles.blow(Variety::Second, at(2, 3), (2.5, 3.5), 1.12, 4.0);
+        particles.blow(Image::Blossom(Variety::Second), at(2, 3), (2.5, 3.5), 1.12, 4.0);
         let start = particles.sprites(1.0, 0.0).next().unwrap();
         assert_eq!(start.image, Image::Blossom(Variety::Second));
         assert!(close(start.x, 2.5) && close(start.y, 3.5));
@@ -293,6 +298,17 @@ mod tests {
         assert!(close(last.bloom.peel, 1.0), "all'ultimo tick tutti i petali sono volati via");
         particles.tick();
         assert_eq!(particles.sprites(1.0, 0.0).count(), 0);
+    }
+
+    #[test]
+    fn blown_frost_keeps_still_while_its_scales_fly_away() {
+        let mut particles = Particles::default();
+        particles.blow(Image::Frost, at(2, 3), (2.5, 3.5), 1.12, 4.0);
+        let start = particles.sprites(1.0, 0.0).next().unwrap();
+        assert_eq!(start.image, Image::Frost);
+        assert!(close(start.scale_x, 1.12) && close(start.scale_y, 1.12) && close(start.rotation, 0.0));
+        assert_eq!(start.bloom.flutter, None, "il ghiaccio non freme");
+        assert!(close(start.bloom.peel, Bloom::DETACHED));
     }
 
     #[test]

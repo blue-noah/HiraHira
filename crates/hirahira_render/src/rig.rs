@@ -1,4 +1,6 @@
-//! I fiori come dati: ogni fiore è un rig, cioè corone di petali attorno a un centro (ADR 0010).
+//! Le immagini come dati: ogni fiore è un rig, cioè corone di petali attorno a un centro (ADR 0010).
+//! Anche steli, boccioli con la brina, stelline e petali in volo sono rig; la sagoma di
+//! atterraggio è il contorno del rig del suo fiore.
 //!
 //! Un rig non contiene codice: forme, numero e disposizione dei petali, colori. Il renderer lo
 //! espande nei petali da disegnare, ciascuno con la sua posa. Il catalogo dei fiori di stagione
@@ -10,9 +12,9 @@
 use core::f32::consts::{PI, TAU};
 
 use hirahira_core::Variety;
-use hirahira_game::Bloom;
+use hirahira_game::{Bloom, Image, Tint};
 
-use crate::tessellate::{Outline, Segment};
+use crate::tessellate::{Outline, Point, Polygon, Segment};
 
 /// Un colore in sRGB a 8 bit per canale.
 pub type Rgb = [u8; 3];
@@ -54,12 +56,25 @@ pub enum Shape {
     Dot,
     /// Un filo dalla base alla punta, largo 1.
     Filament,
+    /// Una foglia: appuntita alla base e in punta, larga a metà.
+    Leaf,
+    /// Una stellina a quattro punte, centrata, di raggio 1.
+    Star,
 }
 
 impl Shape {
     /// Tutte le forme, nell'ordine dei loro triangoli nel buffer della GPU.
-    pub const ALL: [Self; 7] =
-        [Self::Notched, Self::Round, Self::Ribbon, Self::Scale, Self::Floret, Self::Dot, Self::Filament];
+    pub const ALL: [Self; 9] = [
+        Self::Notched,
+        Self::Round,
+        Self::Ribbon,
+        Self::Scale,
+        Self::Floret,
+        Self::Dot,
+        Self::Filament,
+        Self::Leaf,
+        Self::Star,
+    ];
 
     /// La posizione della forma in [`Shape::ALL`].
     #[must_use]
@@ -78,15 +93,20 @@ impl Shape {
             Self::Floret => &FLORET,
             Self::Dot => &DOT,
             Self::Filament => &FILAMENT,
+            Self::Leaf => &LEAF,
+            Self::Star => &STAR,
         }
     }
 }
 
-/// Una corona: petali uguali, alla stessa distanza dal centro, distribuiti su un giro.
+/// Una corona: petali uguali, alla stessa distanza dal suo centro, distribuiti su un giro.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Whorl {
     /// La forma dei petali.
     pub shape: Shape,
+    /// Il centro della corona, dal centro del fiore: quasi sempre il centro stesso; altrove per le
+    /// foglie di uno stelo o le stelline di uno scoppio.
+    pub at: Point,
     /// Quanti petali.
     pub count: u8,
     /// Di quanto la corona è girata, in parti del passo tra due petali.
@@ -108,6 +128,117 @@ pub struct Rig {
     pub palette: Palette,
     /// Le corone, nell'ordine in cui si disegnano.
     pub whorls: &'static [Whorl],
+}
+
+/// Come si disegna un'immagine della scena.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Look {
+    /// I petali di un rig, con questi colori al posto dei suoi: i petali in volo prendono quelli
+    /// del fiore da cui vengono.
+    Rig(&'static Rig, Palette),
+    /// La sagoma piatta del fiore di un posto.
+    Silhouette(Variety),
+}
+
+/// Come si disegna l'immagine.
+#[must_use]
+pub fn look(image: Image) -> Look {
+    let plain = |rig: &'static Rig| Look::Rig(rig, rig.palette);
+    match image {
+        Image::Blossom(blossom) => plain(rig(blossom)),
+        Image::Ghost(blossom) => Look::Silhouette(blossom),
+        Image::Bridge => plain(&BRIDGE),
+        Image::Frost => plain(&FROST),
+        Image::Sparkle => plain(&SPARKLE),
+        Image::Petal(shape, tint) => {
+            let palette = match tint {
+                Tint::Blossom(blossom) => rig(blossom).palette,
+                Tint::Frost => FROST.palette,
+            };
+            Look::Rig(&PETALS[usize::from(shape).min(PETALS.len() - 1)], palette)
+        }
+    }
+}
+
+/// Una forma tassellata nel buffer della GPU: quella di un petalo o la sagoma di un fiore.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Form {
+    /// La forma di un petalo.
+    Shape(Shape),
+    /// La sagoma del fiore di un posto.
+    Silhouette(Variety),
+}
+
+impl Form {
+    /// Tutte le forme, nell'ordine dei loro triangoli nel buffer: prima i petali, poi le sagome.
+    pub fn all() -> impl Iterator<Item = Self> {
+        Shape::ALL.into_iter().map(Self::Shape).chain(Variety::ALL.into_iter().map(Self::Silhouette))
+    }
+
+    /// La posizione della forma in [`Form::all`].
+    #[must_use]
+    pub const fn index(self) -> usize {
+        match self {
+            Self::Shape(shape) => shape.index(),
+            Self::Silhouette(blossom) => Shape::ALL.len() + blossom.index() as usize,
+        }
+    }
+
+    /// Il contorno della forma, pronto da tassellare.
+    #[must_use]
+    pub fn polygon(self) -> Polygon {
+        match self {
+            Self::Shape(shape) => shape.outline().polygon(),
+            Self::Silhouette(blossom) => silhouette(rig(blossom)),
+        }
+    }
+}
+
+/// In quante direzioni si misura la sagoma di un fiore.
+const RAYS: u16 = 120;
+/// Dove nessun elemento copre una direzione, la sagoma resta comunque attorno al centro.
+const SILHOUETTE_CORE: f32 = 0.05;
+/// La sagoma ha un colore solo: la sfumatura comincia e finisce sotto di lei.
+const FLAT: (f32, f32) = (-3.0, -2.0);
+
+/// La sagoma del fiore aperto e fermo: in ogni direzione dal centro, il punto più lontano che un
+/// suo elemento copre. È stellata rispetto al centro, quindi si tassella come un petalo.
+#[must_use]
+pub fn silhouette(rig: &'static Rig) -> Polygon {
+    let outlines: Vec<Vec<Point>> = rig
+        .petals(Bloom::OPEN)
+        .map(|placed| {
+            let points = placed.shape.outline().flatten();
+            points.into_iter().map(|point| placed.transform.apply(point)).collect()
+        })
+        .collect();
+    let points = (0..RAYS)
+        .map(|ray| {
+            let angle = f32::from(ray) / f32::from(RAYS) * TAU;
+            let direction = [angle.sin(), angle.cos()];
+            let reach = outlines
+                .iter()
+                .flat_map(|outline| outline.iter().zip(outline.iter().cycle().skip(1)))
+                .filter_map(|(from, to)| crossing(direction, *from, *to))
+                .fold(SILHOUETTE_CORE, f32::max);
+            [direction[0] * reach, direction[1] * reach]
+        })
+        .collect();
+    Polygon { points, kernel: [0.0, 0.0], gradient: FLAT }
+}
+
+/// Dove il raggio dal centro nella direzione `direction` attraversa il segmento: la distanza dal
+/// centro, se lo attraversa.
+fn crossing(direction: Point, from: Point, to: Point) -> Option<f32> {
+    let cross = |a: Point, b: Point| a[0] * b[1] - a[1] * b[0];
+    let side = [to[0] - from[0], to[1] - from[1]];
+    let turn = cross(direction, side);
+    if turn.abs() < f32::EPSILON {
+        return None;
+    }
+    let distance = cross(from, side) / turn;
+    let along = cross(from, direction) / turn;
+    (distance >= 0.0 && (0.0..=1.0).contains(&along)).then_some(distance)
 }
 
 /// Il rig di un fiore.
@@ -294,6 +425,7 @@ impl Rig {
                 Fill::Plain(_) => PetalPose::centre(bloom),
             };
             let transform = Affine::translation(pose.offset[0], pose.offset[1])
+                .then(Affine::translation(whorl.at[0] * pose.reach, whorl.at[1] * pose.reach))
                 .then(Affine::rotation(-(angle + pose.turn)))
                 .then(Affine::translation(0.0, whorl.distance * pose.reach))
                 .then(Affine::scale(
@@ -320,7 +452,7 @@ impl Rig {
             if whorl.fill == Fill::Petal {
                 // Una corona attaccata al centro conta come se arrivasse al bordo.
                 let reach = if whorl.distance > 0.0 { whorl.distance } else { 1.0 };
-                *key = angle.sin() * reach;
+                *key = whorl.at[0] + angle.sin() * reach;
                 petals += 1;
             }
         }
@@ -365,11 +497,16 @@ pub fn hash(seed: u16) -> f32 {
 }
 
 const fn whorl(shape: Shape, count: u8, offset: f32, length: f32, width: f32) -> Whorl {
-    Whorl { shape, count, offset, distance: 0.0, length, width, fill: Fill::Petal }
+    Whorl { shape, at: [0.0, 0.0], count, offset, distance: 0.0, length, width, fill: Fill::Petal }
 }
 
 const fn centre(shape: Shape, count: u8, distance: f32, length: f32, width: f32, palette: Palette) -> Whorl {
-    Whorl { shape, count, offset: 0.0, distance, length, width, fill: Fill::Plain(palette) }
+    Whorl { shape, at: [0.0, 0.0], count, offset: 0.0, distance, length, width, fill: Fill::Plain(palette) }
+}
+
+/// Un elemento solo, con il centro in `at`, girato di `turn` giri in senso orario da mezzogiorno.
+const fn single(shape: Shape, at: Point, turn: f32, length: f32, width: f32, fill: Fill) -> Whorl {
+    Whorl { shape, at, count: 1, offset: turn, distance: 0.0, length, width, fill }
 }
 
 const fn plain(colour: Rgb, lighter: Rgb) -> Palette {
@@ -445,6 +582,68 @@ const JADE: Rig = Rig {
 };
 
 const JADE_BUD: Palette = Palette { base: [40, 160, 120], middle: [79, 207, 163], tip: [140, 230, 200] };
+
+/// Lo stelo tra due fiori uguali vicini: un filo verde da un centro all'altro, sotto i fiori, con
+/// due foglie che spuntano nel mezzo, una verso l'alto e una verso il basso.
+const BRIDGE: Rig = Rig {
+    palette: Palette { base: [46, 106, 40], middle: [92, 164, 68], tip: [164, 212, 116] },
+    whorls: &[
+        Whorl {
+            offset: 0.5,
+            ..centre(Shape::Filament, 2, 0.0, 1.15, 0.17, plain([70, 128, 52], [88, 148, 62]))
+        },
+        single(Shape::Leaf, [-0.12, 0.06], 0.1, 0.78, 0.9, Fill::Petal),
+        single(Shape::Leaf, [0.12, -0.06], 0.4, 0.72, 0.9, Fill::Petal),
+    ],
+};
+
+/// Un bocciolo chiuso coperto di brina, visto di fianco: una palla di ghiaccio grigia alla base e
+/// bianca di brina in cima, con i petali chiusi davanti e qualche cristallo. Il vento lo sfoglia
+/// come un fiore.
+const FROST: Rig = Rig {
+    palette: Palette { base: [78, 98, 114], middle: [140, 162, 178], tip: [232, 240, 247] },
+    whorls: &[
+        single(Shape::Dot, [0.0, 0.0], 0.0, 0.86, 1.0, Fill::Petal),
+        single(Shape::Scale, [-0.2, -0.78], -0.09, 1.2, 0.72, Fill::Petal),
+        single(Shape::Scale, [0.2, -0.78], 0.09, 1.2, 0.72, Fill::Petal),
+        single(Shape::Scale, [0.0, -0.84], 0.0, 1.36, 0.7, Fill::Petal),
+        single(Shape::Star, [-0.4, 0.4], 0.0, 0.17, 1.0, Fill::Plain(CRYSTAL)),
+        single(Shape::Star, [0.36, 0.12], 0.0, 0.12, 1.0, Fill::Plain(CRYSTAL)),
+        single(Shape::Star, [0.06, 0.62], 0.0, 0.1, 1.0, Fill::Plain(CRYSTAL)),
+        single(Shape::Star, [-0.14, -0.28], 0.0, 0.08, 1.0, Fill::Plain(CRYSTAL)),
+    ],
+};
+
+const CRYSTAL: Palette = plain([246, 250, 255], [255, 255, 255]);
+
+/// Uno scoppio di stelline di grandezze diverse e qualche puntino.
+const SPARKLE: Rig = Rig {
+    palette: CRYSTAL,
+    whorls: &[
+        single(Shape::Star, [-0.55, 0.6], 0.0, 0.42, 1.0, Fill::Plain(CRYSTAL)),
+        single(Shape::Star, [0.6, 0.75], 0.0, 0.3, 1.0, Fill::Plain(CRYSTAL)),
+        single(Shape::Star, [0.7, -0.3], 0.0, 0.5, 1.0, Fill::Plain(CRYSTAL)),
+        single(Shape::Star, [-0.65, -0.45], 0.0, 0.3, 1.0, Fill::Plain(CRYSTAL)),
+        single(Shape::Star, [0.05, -0.85], 0.0, 0.26, 1.0, Fill::Plain(CRYSTAL)),
+        single(Shape::Star, [1.0, 0.3], 0.0, 0.2, 1.0, Fill::Plain(CRYSTAL)),
+        single(Shape::Star, [-0.1, 0.1], 0.0, 0.22, 1.0, Fill::Plain(CRYSTAL)),
+        Whorl { offset: 0.08, ..centre(Shape::Dot, 6, 0.9, 0.035, 1.0, CRYSTAL) },
+    ],
+};
+
+/// I petali che volano: un petalo solo, centrato, con la tacca, a punta o tondo. I colori arrivano
+/// dal fiore da cui viene.
+const PETALS: [Rig; 3] = [
+    Rig {
+        palette: FROST.palette,
+        whorls: &[single(Shape::Notched, [0.0, -0.9], 0.0, 1.8, 0.74, Fill::Petal)],
+    },
+    Rig { palette: FROST.palette, whorls: &[single(Shape::Leaf, [0.0, -1.0], 0.0, 2.0, 0.62, Fill::Petal)] },
+    Rig {
+        palette: FROST.palette,
+        whorls: &[single(Shape::Round, [0.0, -0.85], 0.0, 1.7, 0.72, Fill::Petal)],
+    },
+];
 
 /// Le forme, ricalcate dalla proposta approvata: base in (0, 0), punta in (0, 1).
 const NOTCHED: Outline = Outline {
@@ -533,6 +732,31 @@ const FILAMENT: Outline = Outline {
     kernel: [0.0, 0.5],
     gradient: (0.0, 1.0),
     steps: 1,
+};
+
+const LEAF: Outline = Outline {
+    start: [0.0, 0.0],
+    segments: &[
+        Segment::Cubic([-0.3, 0.15], [-0.42, 0.55], [0.0, 1.0]),
+        Segment::Cubic([0.42, 0.55], [0.3, 0.15], [0.0, 0.0]),
+    ],
+    kernel: [0.0, 0.5],
+    gradient: (0.0, 1.0),
+    steps: 7,
+};
+
+/// La stellina: quattro punte unite da curve che passano vicino al centro.
+const STAR: Outline = Outline {
+    start: [0.0, 1.0],
+    segments: &[
+        Segment::Cubic([0.08, 0.2], [0.2, 0.08], [1.0, 0.0]),
+        Segment::Cubic([0.2, -0.08], [0.08, -0.2], [0.0, -1.0]),
+        Segment::Cubic([-0.08, -0.2], [-0.2, -0.08], [-1.0, 0.0]),
+        Segment::Cubic([-0.2, 0.08], [-0.08, 0.2], [0.0, 1.0]),
+    ],
+    kernel: [0.0, 0.0],
+    gradient: (-1.0, 1.0),
+    steps: 6,
 };
 
 #[cfg(test)]

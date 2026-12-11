@@ -1,4 +1,4 @@
-//! `hirahira-assets <cartella art> <cartella di uscita>`: rigenera atlante e sfondi.
+//! `hirahira-assets <cartella art> <cartella di uscita>`: rigenera gli sfondi.
 
 use std::path::Path;
 use std::process::ExitCode;

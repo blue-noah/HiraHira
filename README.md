@@ -10,12 +10,12 @@ Il design è nel documento di design; le decisioni architetturali in [`docs/adr`
 | --- | --- |
 | `crates/hirahira_core` | le regole: deterministiche, `no_std`, senza dipendenze né allocazioni |
 | `crates/hirahira_game` | l'applicazione: sessione a 60 tick al secondo, scena e animazioni |
-| `crates/hirahira_render` | il disegno con wgpu: disposizione, atlante, quadrilateri, decodifica QOI |
+| `crates/hirahira_render` | il disegno con wgpu: disposizione, rig vettoriali e loro sagome, tassellatore, pennellate, decodifica QOI degli sfondi |
 | `crates/hirahira_audio` | l'audio: musica generativa ed effetti sintetizzati, uscita con cpal |
 | `crates/hirahira` | l'app per macOS e browser con winit: composition root, tastiera, piattaforme |
-| `crates/hirahira_assets` | lo strumento che prepara atlante e sfondi |
-| `assets/art` | sprite e sfondi sorgente, con il brief per rigenerarli |
-| `assets/build` | atlante e sfondi pronti per il gioco, generati da `hirahira-assets` |
+| `crates/hirahira_assets` | lo strumento che prepara gli sfondi |
+| `assets/art` | sfondi sorgente e tavola di concept, con il brief per rigenerarli |
+| `assets/build` | sfondi pronti per il gioco, generati da `hirahira-assets` |
 | `docs/adr` | decisioni architetturali |
 
 ## Comandi
@@ -24,13 +24,14 @@ Il design è nel documento di design; le decisioni architetturali in [`docs/adr`
 cargo run --release -p hirahira              # gioca su macOS
 ./scripts/build-web.sh && python3 -m http.server -d web/dist 8080   # gioca nel browser
 cargo run --release -p hirahira_render --example snapshot -- /tmp/frames   # frame in PNG
+cargo run --release -p hirahira_render --example gallery -- /tmp/tavola.png   # tutte le immagini vettoriali, grandi
 cargo run --release -p hirahira_audio --example listen -- /tmp/suoni       # 45 s per stagione in WAV
 cargo test                                   # test
 cargo llvm-cov --workspace --exclude hirahira --ignore-filename-regex '(gpu\.rs|speaker\.rs|/examples/)'   # copertura (100%)
 cargo mutants --package hirahira_core        # mutation testing del core
 cargo clippy --workspace --all-targets -- -D warnings
 cargo deny check
-cargo run --release -p hirahira_assets -- assets/art assets/build   # rigenera gli asset
+cargo run --release -p hirahira_assets -- assets/art assets/build   # rigenera gli sfondi
 ```
 
 ## Comandi di gioco

@@ -556,6 +556,11 @@ fn frost_bursts_into_petals_and_a_sparkle_when_the_gust_ends() {
     let scene = session.scene();
     assert_eq!(count(&scene, |image| image == Image::Sparkle), 2);
     assert_eq!(count(&scene, |image| matches!(image, Image::Petal(_, Tint::Frost))), 6);
+    let flying =
+        scene.sprites.iter().filter(|sprite| sprite.image == Image::Frost && sprite.bloom.peel > 0.0);
+    let flying: Vec<_> = flying.collect();
+    assert_eq!(flying.len(), 2, "le squame di ghiaccio finiscono il volo");
+    assert!(flying.iter().all(|sprite| close(sprite.bloom.peel, Bloom::DETACHED)));
 }
 
 #[test]
@@ -578,12 +583,19 @@ fn frost_next_to_a_blown_group_melts() {
     let mut session = session_with(Rules { group_size: 3, frost, ..rules() });
     drop_at(&mut session, 0, 0);
     until(&mut session, Buttons::NONE, playing);
-    assert_eq!(count(&session.scene(), |image| image == Image::Frost(FrostPose::Idle)), 6);
+    let frost = |session: &Session| -> Vec<Sprite> {
+        session.scene().sprites.into_iter().filter(|sprite| sprite.image == Image::Frost).collect()
+    };
+    assert_eq!(frost(&session).len(), 6);
+    assert!(frost(&session).iter().all(|sprite| *sprite == Sprite::new(Image::Frost, sprite.x, sprite.y)));
     drop_at(&mut session, 1, 0);
     until(&mut session, Buttons::NONE, |session| matches!(session.game().phase(), Phase::Clearing(_)));
-    let scene = session.scene();
-    assert_eq!(count(&scene, |image| matches!(image, Image::Frost(FrostPose::Melting(_)))), 2);
-    assert_eq!(count(&scene, |image| image == Image::Frost(FrostPose::Idle)), 4);
+    tick(&mut session, Buttons::NONE);
+    assert!(frost(&session).iter().filter(|sprite| sprite.light > 0.0).count() == 2, "si carica di luce");
+    until(&mut session, Buttons::NONE, |session| frost(session).iter().any(|sprite| sprite.bloom.peel > 0.0));
+    let melting = frost(&session);
+    assert_eq!(melting.iter().filter(|sprite| sprite.bloom.peel > 0.0).count(), 2);
+    assert_eq!(melting.iter().filter(|sprite| sprite.bloom == Bloom::OPEN).count(), 4);
 }
 
 #[test]

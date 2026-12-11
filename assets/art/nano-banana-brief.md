@@ -1,5 +1,7 @@
 # HiraHira — Sprite and Background Generation Brief
 
+> Nota: dal passo 5 del piano `docs/plans/animazioni-vettoriali.md` gli sprite sono vettoriali e disegnati dal codice (ADR 0010); le tavole 01–06 sono state rimosse. Il brief serve ancora per gli sfondi (immagini 07–10).
+
 You are generating the production art for **HiraHira**, a relaxing, casual puzzle game where
 blossoms fall into a board and are blown away by the wind when matched. This document is the
 complete and only specification. Follow it literally. Do not add, remove or reinterpret anything.

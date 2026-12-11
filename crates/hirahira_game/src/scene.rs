@@ -58,7 +58,7 @@ pub struct Sprite {
     pub light: f32,
     /// Il colore per cui moltiplicare l'immagine: il bianco la lascia com'è.
     pub tint: [f32; 3],
-    /// Lo stato dei petali, se l'immagine è un fiore.
+    /// Lo stato dei petali, se l'immagine è un fiore o un bocciolo con la brina.
     pub bloom: Bloom,
 }
 
@@ -121,21 +121,12 @@ pub enum Image {
     Ghost(Variety),
     /// Lo stelo che collega due fiori uguali vicini: orizzontale, centrato tra i due.
     Bridge,
-    /// Un bocciolo con la brina.
-    Frost(FrostPose),
+    /// Un bocciolo con la brina: il vento lo sfoglia come un fiore, secondo [`Sprite::bloom`].
+    Frost,
     /// Un petalo che vola, con una delle tre forme.
     Petal(u8, Tint),
     /// Un piccolo scoppio di stelline.
     Sparkle,
-}
-
-/// La posa di un bocciolo con la brina.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum FrostPose {
-    /// Intatto.
-    Idle,
-    /// Si scioglie: frame da 0 a 2.
-    Melting(u8),
 }
 
 /// Il colore di un petalo.
