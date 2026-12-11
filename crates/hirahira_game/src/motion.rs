@@ -1,4 +1,5 @@
-//! Piccole funzioni di movimento: angoli, frame delle animazioni, ondeggiamento, smorzamento.
+//! Piccole funzioni di movimento: angoli, frame delle animazioni, ondeggiamento, respiro, molle,
+//! colpi smorzati e curve di ingresso.
 
 use core::f32::consts::{FRAC_PI_2, PI, TAU};
 
@@ -34,12 +35,81 @@ pub(crate) fn frame(progress: f32, frames: u8) -> u8 {
 
 /// Quanto ondeggia un fiore fermo in questa cella, in radianti: ogni cella ha la sua fase.
 pub(crate) fn sway(time: f32, position: Position) -> f32 {
-    let phase = f32::from(position.column.index()) * 1.7 + f32::from(position.row.index()) * 0.9;
-    SWAY_AMPLITUDE * (time * SWAY_SPEED + phase).sin()
+    SWAY_AMPLITUDE * (time * SWAY_SPEED + phase(position)).sin()
+}
+
+/// La grandezza di un fiore che respira in questa cella, attorno a 1.
+pub(crate) fn breath(time: f32, position: Position) -> f32 {
+    1.0 + BREATH_AMPLITUDE * (TAU * BREATH_HZ * time + phase(position)).sin()
+}
+
+/// La fase di una cella: celle vicine non si muovono all'unisono.
+fn phase(position: Position) -> f32 {
+    f32::from(position.column.index()) * 1.7 + f32::from(position.row.index()) * 0.9
 }
 
 const SWAY_AMPLITUDE: f32 = 0.06;
 const SWAY_SPEED: f32 = 1.6;
+const BREATH_AMPLITUDE: f32 = 0.025;
+const BREATH_HZ: f32 = 0.35;
+
+/// Un valore tra `low` e `high`: `t` va da 0 a 1.
+pub(crate) fn between((low, high): (f32, f32), t: f32) -> f32 {
+    low + (high - low) * t
+}
+
+/// Da 0 a 1 con partenza e arrivo morbidi; fuori dall'intervallo resta a 0 o a 1.
+pub(crate) fn smoothstep(t: f32) -> f32 {
+    let t = t.clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+/// Da 0 a 1 superando di poco la meta prima di tornarci, come un piccolo rimbalzo.
+pub(crate) fn back_out(t: f32) -> f32 {
+    let u = t.clamp(0.0, 1.0) - 1.0;
+    1.0 + (BACK + 1.0) * u * u * u + BACK * u * u
+}
+
+const BACK: f32 = 1.7;
+
+/// Un colpo smorzato, `t` secondi dopo l'urto: sale subito, oscilla e si spegne. Zero prima.
+pub(crate) fn impulse(t: f32, amplitude: f32) -> f32 {
+    if t < 0.0 {
+        return 0.0;
+    }
+    amplitude * (-IMPULSE_DECAY * t).exp() * (IMPULSE_FREQUENCY * t).sin()
+}
+
+const IMPULSE_FREQUENCY: f32 = 20.0;
+const IMPULSE_DECAY: f32 = 6.5;
+
+/// Una molla smorzata che riporta un valore a zero, superandolo di circa un decimo.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) struct Spring {
+    /// Quanto manca a zero.
+    pub(crate) value: f32,
+    /// Quanto cambia il valore in un secondo.
+    pub(crate) velocity: f32,
+}
+
+impl Spring {
+    /// La molla dopo un tick. A riposo si ferma esattamente a zero.
+    pub(crate) fn tick(self) -> Self {
+        let velocity = self.velocity - (STIFFNESS * self.value + DAMPING * self.velocity) / TICKS_PER_SECOND;
+        let value = self.value + velocity / TICKS_PER_SECOND;
+        if value.abs() < SNAP && velocity.abs() < SNAP_SPEED {
+            Self::default()
+        } else {
+            Self { value, velocity }
+        }
+    }
+}
+
+/// Pulsazione di 22 radianti al secondo e smorzamento 0,6 del critico: si assesta in circa 18 tick.
+const STIFFNESS: f32 = 484.0;
+const DAMPING: f32 = 26.4;
+const SNAP_SPEED: f32 = 0.01;
+const TICKS_PER_SECOND: f32 = 60.0;
 
 /// Riduce un valore verso zero a ogni tick, per spostamenti e rotazioni morbidi.
 pub(crate) fn settle_towards_zero(value: f32) -> f32 {
@@ -101,6 +171,58 @@ pub(crate) mod tests {
         assert!(!close(left, above));
         assert!(close(left, SWAY_AMPLITUDE * SWAY_SPEED.sin()));
         assert!((0_u16..100).all(|tick| sway(f32::from(tick) * 0.1, at(2, 3)).abs() <= SWAY_AMPLITUDE));
+    }
+
+    #[test]
+    fn neighbouring_blossoms_breathe_out_of_step_and_gently() {
+        assert!(!close(breath(1.0, at(0, 0)), breath(1.0, at(1, 0))));
+        assert!(close(breath(0.0, at(0, 0)), 1.0));
+        assert!(
+            (0_u16..200).all(|tick| (breath(f32::from(tick) * 0.05, at(3, 2)) - 1.0).abs() <= 0.025 + 1e-6)
+        );
+        assert!(close(breath(1.0 / (4.0 * 0.35), at(0, 0)), 1.025));
+    }
+
+    #[test]
+    fn between_and_smoothstep_go_from_start_to_end() {
+        assert!(close(between((2.0, 4.0), 0.0), 2.0) && close(between((2.0, 4.0), 0.25), 2.5));
+        assert!(close(smoothstep(-1.0), 0.0) && close(smoothstep(0.5), 0.5) && close(smoothstep(2.0), 1.0));
+        assert!(smoothstep(0.1) < 0.1 && smoothstep(0.9) > 0.9);
+    }
+
+    #[test]
+    fn back_out_overshoots_a_little_and_lands_on_one() {
+        assert!(close(back_out(0.0), 0.0) && close(back_out(1.0), 1.0) && close(back_out(3.0), 1.0));
+        let peak = (0..=100)
+            .map(|step| back_out(f32::from(u8::try_from(step).unwrap()) / 100.0))
+            .fold(0.0, f32::max);
+        assert!(peak > 1.05 && peak < 1.15, "picco {peak}");
+    }
+
+    #[test]
+    fn an_impulse_starts_at_once_rings_and_dies_away() {
+        assert!(close(impulse(-0.1, 1.0), 0.0) && close(impulse(0.0, 1.0), 0.0));
+        let peak = impulse(core::f32::consts::FRAC_PI_2 / 20.0, 0.2);
+        assert!(peak > 0.1 && peak < 0.2, "picco {peak}");
+        assert!(impulse(0.2, 0.2) < 0.0, "rimbalza oltre il riposo");
+        assert!(impulse(0.6, 0.2).abs() < 0.01);
+        assert!(close(impulse(0.1, 0.4), 2.0 * impulse(0.1, 0.2)));
+    }
+
+    #[test]
+    fn a_spring_overshoots_by_about_a_tenth_and_comes_to_rest() {
+        let mut spring = Spring { value: 1.0, velocity: 0.0 };
+        let mut lowest = 1.0_f32;
+        for _ in 0..120 {
+            spring = spring.tick();
+            lowest = lowest.min(spring.value);
+        }
+        assert!(lowest < -0.05 && lowest > -0.15, "sovraelongazione {lowest}");
+        assert_eq!(spring, Spring::default());
+        let first = Spring { value: 1.0, velocity: 0.0 }.tick();
+        assert!(first.value < 1.0 && first.velocity < 0.0);
+        let moving = Spring { value: 0.0, velocity: 1.0 }.tick();
+        assert!(moving.value > 0.0, "una molla veloce non si ferma sullo zero");
     }
 
     #[test]

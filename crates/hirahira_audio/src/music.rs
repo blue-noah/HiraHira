@@ -1,24 +1,20 @@
-//! La musica: un tappeto di accordi lenti e una melodia pizzicata che vaga nella scala della
-//! stagione. È generativa, sempre diversa ma sempre tranquilla.
+//! La musica: un tappeto di accordi lenti e una melodia che vaga nella scala della stagione, con
+//! il tempo e il timbro della stagione. È generativa, sempre diversa ma sempre tranquilla.
 
 use hirahira_core::Season;
 
-use crate::notes::{Key, frequency};
+use crate::notes::frequency;
+use crate::season::SeasonSound;
 use crate::voice::{Envelope, Note, Timbre};
 
-/// Battiti al minuto.
-const TEMPO: f32 = 66.0;
 /// Battiti per accordo.
 const BEATS_PER_CHORD: u32 = 8;
-/// Probabilità su 256 che un battito abbia una nota della melodia.
-const MELODY_CHANCE: u32 = 150;
 const PAD_VOLUME: f32 = 0.07;
-const MELODY_VOLUME: f32 = 0.11;
 
 /// Il compositore: a ogni battito decide che note suonare.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Music {
-    key: Key,
+    sound: SeasonSound,
     beat: u32,
     until_beat: f32,
     degree: i32,
@@ -27,19 +23,21 @@ pub(crate) struct Music {
 
 impl Music {
     pub(crate) fn new(season: Season, seed: u32) -> Self {
-        Self { key: Key::of(season), beat: 0, until_beat: 0.0, degree: 5, random: seed | 1 }
+        let sound = SeasonSound::of(season);
+        Self { sound, beat: 0, until_beat: 0.0, degree: middle(sound), random: seed | 1 }
     }
 
-    /// Cambia tonalità: il prossimo accordo è già nella nuova stagione.
+    /// Cambia stagione: il prossimo accordo è già nella nuova tonalità, con il nuovo tempo.
     pub(crate) fn set_season(&mut self, season: Season) {
-        self.key = Key::of(season);
+        self.sound = SeasonSound::of(season);
+        self.degree = middle(self.sound);
         self.beat = 0;
         self.until_beat = 0.0;
     }
 
-    /// La tonalità in corso.
-    pub(crate) const fn key(&self) -> Key {
-        self.key
+    /// Il suono della stagione in corso.
+    pub(crate) const fn sound(&self) -> SeasonSound {
+        self.sound
     }
 
     /// Avanza di `step` secondi: le note da cominciare, al massimo un accordo e una melodia.
@@ -49,12 +47,12 @@ impl Music {
         if self.until_beat > 0.0 {
             return notes;
         }
-        self.until_beat += 60.0 / TEMPO;
+        self.until_beat += 60.0 / self.sound.tempo;
         if self.beat.is_multiple_of(BEATS_PER_CHORD) {
             let [first, second, third] = self.chord();
             notes[..3].copy_from_slice(&[Some(first), Some(second), Some(third)]);
         }
-        if self.next() % 256 < MELODY_CHANCE {
+        if self.next() % 256 < self.sound.melody_chance {
             notes[3] = Some(self.melody());
         }
         self.beat = self.beat.wrapping_add(1);
@@ -63,9 +61,9 @@ impl Music {
 
     fn chord(&self) -> [Note; 3] {
         let bar = usize::try_from(self.beat / BEATS_PER_CHORD).unwrap_or(0);
-        let length = 60.0 / TEMPO * f32::from(u16::try_from(BEATS_PER_CHORD).unwrap_or(1));
+        let length = 60.0 / self.sound.tempo * f32::from(u16::try_from(BEATS_PER_CHORD).unwrap_or(1));
         let mut pans = [-0.4, 0.4, 0.0].into_iter();
-        self.key.chord(bar).map(|note| Note {
+        self.sound.key.chord(bar).map(|note| Note {
             timbre: Timbre::Pad,
             frequency: frequency(note),
             volume: PAD_VOLUME,
@@ -78,14 +76,16 @@ impl Music {
     /// Un passo di una passeggiata casuale tra i gradi della scala, senza salti grandi.
     fn melody(&mut self) -> Note {
         let step = i32::try_from(self.next() % 5).unwrap_or(2) - 2;
-        self.degree = (self.degree + step).clamp(3, 11);
+        let (low, high) = self.sound.melody_range;
+        self.degree = (self.degree + step).clamp(low, high);
         let pan = f32::from(u8::try_from(self.next() % 9).unwrap_or(4)) / 4.0 - 1.0;
+        let melody = self.sound.melody;
         Note {
-            timbre: Timbre::Pluck,
-            frequency: frequency(self.key.degree(self.degree)),
-            volume: MELODY_VOLUME,
+            timbre: melody.timbre,
+            frequency: frequency(self.sound.key.degree(self.degree)),
+            volume: melody.volume,
             pan: pan * 0.5,
-            envelope: Envelope { attack: 0.004, hold: 0.0, decay: 0.7 },
+            envelope: melody.envelope,
             delay: 0.0,
         }
     }
@@ -98,9 +98,16 @@ impl Music {
     }
 }
 
+/// Il grado a metà dell'estensione della melodia: da lì comincia a vagare.
+const fn middle(sound: SeasonSound) -> i32 {
+    let (low, high) = sound.melody_range;
+    i32::midpoint(low, high)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::notes::Key;
 
     /// Le note suonate in `seconds` secondi.
     fn listen(music: &mut Music, seconds: f32) -> Vec<Note> {
@@ -130,11 +137,13 @@ mod tests {
         let heard = listen(&mut music, 60.0);
         let chords = heard.iter().filter(|note| note.timbre == Timbre::Pad).count() / 3;
         assert_eq!(chords, 9, "66 battiti in un minuto, un accordo ogni 8");
-        let melody: Vec<_> = heard.iter().filter(|note| note.timbre == Timbre::Pluck).collect();
-        assert!((25..=50).contains(&melody.len()));
+        let melody: Vec<_> = heard.iter().filter(|note| note.timbre != Timbre::Pad).collect();
+        let count = melody.len();
+        assert!((20..=45).contains(&count), "{count}");
+        assert!(melody.iter().all(|note| note.timbre == Timbre::Flute));
         let key = Key::of(Season::Summer);
         let lowest = frequency(key.degree(3)) - 1e-3;
-        let highest = frequency(key.degree(11)) + 1e-3;
+        let highest = frequency(key.degree(10)) + 1e-3;
         assert!(melody.iter().all(|note| (lowest..=highest).contains(&note.frequency)));
         assert!(melody.iter().all(|note| note.pan.abs() <= 0.5));
         let distinct =
@@ -147,10 +156,35 @@ mod tests {
         let mut music = Music::new(Season::Spring, 5);
         listen(&mut music, 3.0);
         music.set_season(Season::Autumn);
-        assert_eq!(music.key(), Key::of(Season::Autumn));
+        assert_eq!(music.sound().key, Key::of(Season::Autumn));
         let heard = listen(&mut music, 0.005);
         let pad = heard.iter().find(|note| note.timbre == Timbre::Pad).unwrap();
         assert!((pad.frequency - frequency(Key::of(Season::Autumn).chord(0)[0])).abs() < 1e-3);
+    }
+
+    #[test]
+    fn every_season_keeps_its_own_tempo_and_melody() {
+        for season in crate::season::tests::SEASONS {
+            let sound = SeasonSound::of(season);
+            let mut music = Music::new(season, 4);
+            let heard = listen(&mut music, 120.0);
+            let chords = heard.iter().filter(|note| note.timbre == Timbre::Pad).count() / 3;
+            let expected = (sound.tempo * 2.0 / 8.0).ceil();
+            assert!(
+                (f32::from(u8::try_from(chords).unwrap()) - expected).abs() <= 1.0,
+                "{season:?}: {chords}"
+            );
+            assert!(
+                heard
+                    .iter()
+                    .filter(|note| note.timbre != Timbre::Pad)
+                    .all(|note| note.timbre == sound.melody.timbre)
+            );
+            assert_eq!(music.sound(), sound);
+        }
+        let mut music = Music::new(Season::Spring, 4);
+        music.set_season(Season::Winter);
+        assert_eq!(music.sound(), SeasonSound::of(Season::Winter));
     }
 
     #[test]

@@ -6,9 +6,12 @@ use hirahira_core::Season;
 use hirahira_game::Scene;
 
 use crate::block_on::block_on;
-use crate::frame::{Frame, Instance, Texture};
+use crate::brush;
+use crate::frame::{Draw, Frame, Instance, Petal, Texture};
 use crate::layout::Layout;
 use crate::qoi;
+use crate::rig::Shape;
+use crate::tessellate::{Library, Vertex};
 
 const ATLAS: &[u8] = include_bytes!("../../../assets/build/atlas.qoi");
 const BACKGROUNDS: [&[u8]; 4] = [
@@ -19,6 +22,8 @@ const BACKGROUNDS: [&[u8]; 4] = [
 ];
 /// Le istanze che il buffer contiene all'inizio; cresce se serve.
 const INITIAL_INSTANCES: usize = 1024;
+/// I petali che il buffer contiene all'inizio; cresce se serve.
+const INITIAL_PETALS: usize = 4096;
 
 /// Non si riesce a preparare il disegno.
 #[derive(Debug)]
@@ -69,6 +74,21 @@ struct Painter {
     atlas: wgpu::BindGroup,
     white: wgpu::BindGroup,
     backgrounds: Vec<wgpu::BindGroup>,
+    instances: wgpu::Buffer,
+    bytes: Vec<u8>,
+    petals: Petals,
+}
+
+/// Tutto ciò che serve per disegnare i fiori vettoriali: le forme tassellate, le pennellate, la
+/// pipeline e il buffer dei petali.
+#[derive(Debug)]
+struct Petals {
+    pipeline: wgpu::RenderPipeline,
+    brush: wgpu::BindGroup,
+    vertices: wgpu::Buffer,
+    indices: wgpu::Buffer,
+    /// Gli indici di ogni forma, nell'ordine di [`Shape::ALL`].
+    shapes: Vec<core::ops::Range<u32>>,
     instances: wgpu::Buffer,
     bytes: Vec<u8>,
 }
@@ -256,7 +276,8 @@ impl Painter {
             immediate_size: 0,
         });
         let attributes = wgpu::vertex_attr_array![
-            0 => Float32x2, 1 => Float32x2, 2 => Float32x2, 3 => Float32x2, 4 => Float32x2, 5 => Float32x4
+            0 => Float32x2, 1 => Float32x2, 2 => Float32x2, 3 => Float32x2, 4 => Float32x2, 5 => Float32x4,
+            6 => Float32x3
         ];
         let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("sprite"),
@@ -290,8 +311,9 @@ impl Painter {
             multiview_mask: None,
             cache: None,
         });
-        let instances = instance_buffer(&device, INITIAL_INSTANCES);
-        Ok(Self { device, queue, pipeline, atlas, white, backgrounds, instances, bytes: Vec::new() })
+        let instances = instance_buffer(&device, INITIAL_INSTANCES, Instance::SIZE);
+        let petals = Petals::new(&device, &queue, &layout, format);
+        Ok(Self { device, queue, pipeline, atlas, white, backgrounds, instances, bytes: Vec::new(), petals })
     }
 
     fn paint(&mut self, scene: &Scene, view: &wgpu::TextureView, width: u32, height: u32) {
@@ -316,15 +338,7 @@ impl Painter {
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
-            pass.set_pipeline(&self.pipeline);
-            pass.set_vertex_buffer(0, self.instances.slice(..));
             for batch in &frame.batches {
-                let group = match batch.texture {
-                    Texture::Atlas => &self.atlas,
-                    Texture::White => &self.white,
-                    Texture::Background(season) => &self.backgrounds[season_index(season)],
-                };
-                pass.set_bind_group(0, group, &[]);
                 match batch.clip {
                     Some(clip) => {
                         let (x, y) = (clamp(clip.x, width), clamp(clip.y, height));
@@ -339,7 +353,28 @@ impl Painter {
                     }
                     None => pass.set_scissor_rect(0, 0, width, height),
                 }
-                pass.draw(0..4, batch.instances.clone());
+                match batch.draw {
+                    Draw::Sprites(texture) => {
+                        let group = match texture {
+                            Texture::Atlas => &self.atlas,
+                            Texture::White => &self.white,
+                            Texture::Background(season) => &self.backgrounds[season_index(season)],
+                        };
+                        pass.set_pipeline(&self.pipeline);
+                        pass.set_vertex_buffer(0, self.instances.slice(..));
+                        pass.set_bind_group(0, group, &[]);
+                        pass.draw(0..4, batch.instances.clone());
+                    }
+                    Draw::Petals(shape) => {
+                        let petals = &self.petals;
+                        pass.set_pipeline(&petals.pipeline);
+                        pass.set_vertex_buffer(0, petals.vertices.slice(..));
+                        pass.set_vertex_buffer(1, petals.instances.slice(..));
+                        pass.set_index_buffer(petals.indices.slice(..), wgpu::IndexFormat::Uint16);
+                        pass.set_bind_group(0, &petals.brush, &[]);
+                        pass.draw_indexed(petals.shapes[shape.index()].clone(), 0, batch.instances.clone());
+                    }
+                }
             }
         }
         self.queue.submit([encoder.finish()]);
@@ -352,10 +387,170 @@ impl Painter {
         }
         let needed = frame.instances.len();
         if (needed * Instance::SIZE) as u64 > self.instances.size() {
-            self.instances = instance_buffer(&self.device, needed.next_power_of_two());
+            self.instances = instance_buffer(&self.device, needed.next_power_of_two(), Instance::SIZE);
         }
         self.queue.write_buffer(&self.instances, 0, &self.bytes);
+
+        let petals = &mut self.petals;
+        petals.bytes.clear();
+        for petal in &frame.petals {
+            petal.write(&mut petals.bytes);
+        }
+        let needed = frame.petals.len();
+        if (needed * Petal::SIZE) as u64 > petals.instances.size() {
+            petals.instances = instance_buffer(&self.device, needed.next_power_of_two(), Petal::SIZE);
+        }
+        self.queue.write_buffer(&petals.instances, 0, &petals.bytes);
     }
+}
+
+impl Petals {
+    fn new(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        layout: &wgpu::BindGroupLayout,
+        format: wgpu::TextureFormat,
+    ) -> Self {
+        let library = Library::new(Shape::ALL.iter().map(|shape| shape.outline()));
+        let mut bytes = Vec::with_capacity(library.vertices.len() * Vertex::SIZE);
+        for vertex in &library.vertices {
+            vertex.write(&mut bytes);
+        }
+        let vertices = filled_buffer(device, queue, "forme", &bytes, wgpu::BufferUsages::VERTEX);
+        let mut indices: Vec<u8> = library.indices.iter().flat_map(|index| index.to_le_bytes()).collect();
+        // Le copie nei buffer vanno a multipli di 4 byte.
+        indices.resize(indices.len().next_multiple_of(4), 0);
+        let indices = filled_buffer(device, queue, "indici delle forme", &indices, wgpu::BufferUsages::INDEX);
+
+        let brush = brush_group(device, queue, layout);
+
+        let shader = device.create_shader_module(wgpu::include_wgsl!("petal.wgsl"));
+        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("petali"),
+            bind_group_layouts: &[Some(layout)],
+            immediate_size: 0,
+        });
+        let vertex_attributes = wgpu::vertex_attr_array![0 => Float32x2, 1 => Float32x2];
+        let petal_attributes = wgpu::vertex_attr_array![
+            2 => Float32x2, 3 => Float32x2, 4 => Float32x2, 5 => Float32x2, 6 => Float32x2,
+            7 => Float32x4, 8 => Float32x4, 9 => Float32x4, 10 => Float32x3, 11 => Float32x2
+        ];
+        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("petali"),
+            layout: Some(&pipeline_layout),
+            vertex: wgpu::VertexState {
+                module: &shader,
+                entry_point: Some("vertex_main"),
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+                buffers: &[
+                    Some(wgpu::VertexBufferLayout {
+                        array_stride: Vertex::SIZE as u64,
+                        step_mode: wgpu::VertexStepMode::Vertex,
+                        attributes: &vertex_attributes,
+                    }),
+                    Some(wgpu::VertexBufferLayout {
+                        array_stride: Petal::SIZE as u64,
+                        step_mode: wgpu::VertexStepMode::Instance,
+                        attributes: &petal_attributes,
+                    }),
+                ],
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &shader,
+                entry_point: Some("fragment_main"),
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format,
+                    blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+            }),
+            primitive: wgpu::PrimitiveState::default(),
+            depth_stencil: None,
+            multisample: wgpu::MultisampleState::default(),
+            multiview_mask: None,
+            cache: None,
+        });
+        Self {
+            pipeline,
+            brush,
+            vertices,
+            indices,
+            shapes: library.ranges,
+            instances: instance_buffer(device, INITIAL_PETALS, Petal::SIZE),
+            bytes: Vec::new(),
+        }
+    }
+}
+
+/// La texture a pennellate, con tutte le sue versioni rimpicciolite, ripetuta all'infinito.
+fn brush_group(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    layout: &wgpu::BindGroupLayout,
+) -> wgpu::BindGroup {
+    let levels = brush::texture();
+    let side = u32::try_from(brush::SIZE).unwrap_or(1);
+    let texture = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("pennellate"),
+        size: wgpu::Extent3d { width: side, height: side, depth_or_array_layers: 1 },
+        mip_level_count: u32::try_from(levels.len()).unwrap_or(1),
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::R8Unorm,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        view_formats: &[],
+        texture_binding_view_dimension: None,
+    });
+    for (level, pixels) in (0_u32..).zip(&levels) {
+        let side = (side >> level).max(1);
+        queue.write_texture(
+            wgpu::TexelCopyTextureInfo {
+                texture: &texture,
+                mip_level: level,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            pixels,
+            wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(side), rows_per_image: None },
+            wgpu::Extent3d { width: side, height: side, depth_or_array_layers: 1 },
+        );
+    }
+    let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+    let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+        label: Some("pennellate"),
+        address_mode_u: wgpu::AddressMode::Repeat,
+        address_mode_v: wgpu::AddressMode::Repeat,
+        mag_filter: wgpu::FilterMode::Linear,
+        min_filter: wgpu::FilterMode::Linear,
+        mipmap_filter: wgpu::MipmapFilterMode::Linear,
+        ..Default::default()
+    });
+    device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("pennellate"),
+        layout,
+        entries: &[
+            wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&view) },
+            wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&sampler) },
+        ],
+    })
+}
+
+fn filled_buffer(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    label: &str,
+    bytes: &[u8],
+    usage: wgpu::BufferUsages,
+) -> wgpu::Buffer {
+    let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some(label),
+        size: bytes.len() as u64,
+        usage: usage | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    });
+    queue.write_buffer(&buffer, 0, bytes);
+    buffer
 }
 
 /// Il gioco chiede poco: bastano i limiti di WebGL 2, alzati alla risoluzione che la GPU permette.
@@ -366,10 +561,10 @@ fn device_descriptor(adapter: &wgpu::Adapter) -> wgpu::DeviceDescriptor<'static>
     }
 }
 
-fn instance_buffer(device: &wgpu::Device, count: usize) -> wgpu::Buffer {
+fn instance_buffer(device: &wgpu::Device, count: usize, size: usize) -> wgpu::Buffer {
     device.create_buffer(&wgpu::BufferDescriptor {
         label: Some("istanze"),
-        size: (count * Instance::SIZE) as u64,
+        size: (count * size) as u64,
         usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
         mapped_at_creation: false,
     })
