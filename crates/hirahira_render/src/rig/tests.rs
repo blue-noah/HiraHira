@@ -30,6 +30,7 @@ fn end(segment: Segment) -> [f32; 2] {
 fn every_blossom_has_from_four_to_seventeen_petals_around_its_centre() {
     let counts: Vec<usize> = Blossom::ALL.iter().map(|blossom| petal_count(rig(*blossom))).collect();
     assert_eq!(counts, [5, 15, 17, 4, 17]);
+    assert!(Blossom::ALL.iter().all(|blossom| (4..=17).contains(&petal_count(rig(*blossom)))));
     assert!(Blossom::ALL.iter().all(|blossom| element_count(rig(*blossom)) <= MAX_ELEMENTS));
 }
 
@@ -93,7 +94,7 @@ fn at_rest_the_first_petal_points_up_and_the_others_follow_clockwise() {
     assert!(close_point(petals[0].transform.apply([0.0, 1.0]), [0.0, 1.0]));
     let second = petals[1].transform.apply([0.0, 1.0]);
     assert!(second[0] > 0.9 && second[1] > 0.3, "il secondo petalo sta a destra, girato di 72°");
-    assert!(close(petals[0].transform.x_axis[0], 0.92), "la larghezza in parti della lunghezza");
+    assert!(close(petals[0].transform.x_axis[0], 0.74), "la larghezza in parti della lunghezza");
     let seeds: Vec<u16> = petals.iter().map(|petal| petal.seed).collect();
     assert_eq!(seeds, (0..24).collect::<Vec<_>>());
 }
@@ -101,9 +102,9 @@ fn at_rest_the_first_petal_points_up_and_the_others_follow_clockwise() {
 #[test]
 fn whorls_sit_at_their_distance_from_the_centre() {
     let petals: Vec<Placed> = rig(Blossom::Wisteria).petals(Bloom::default()).collect();
-    assert!(close_point(petals[0].transform.origin, [0.0, 0.72]));
+    assert!(close_point(petals[0].transform.origin, [0.0, 0.66]));
     assert!(close_point(petals[16].transform.origin, [0.0, 0.0]));
-    assert!(close(petals[0].transform.y_axis[1], 0.42));
+    assert!(close(petals[0].transform.y_axis[1], 0.52));
 }
 
 #[test]
@@ -132,7 +133,11 @@ fn a_petal_waits_for_its_turn_then_flies_right_turning_and_fading() {
 
 #[test]
 fn ranks_follow_how_far_right_a_petal_points() {
-    let ranks = rig(Blossom::Forsythia).ranks();
+    static CROSS: Rig = Rig {
+        palette: Palette { base: [0; 3], middle: [1; 3], tip: [2; 3] },
+        whorls: &[whorl(Shape::Ribbon, 4, 0.0, 1.0, 1.0)],
+    };
+    let ranks = CROSS.ranks();
     // Su, destra, giù, sinistra: prima destra, poi su e giù nell'ordine, infine sinistra.
     assert_eq!([0, 1, 2, 3].map(|seed| ranks.rank(seed)), [1.0 / 3.0, 0.0, 2.0 / 3.0, 1.0]);
     assert_eq!(direction(Affine::scale(0.0, 0.0)), 0.0);

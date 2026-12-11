@@ -36,8 +36,11 @@ struct Varying {
     @location(6) light: vec3<f32>,
 };
 
-// Le pennellate coprono un quadrato di questo lato, in unità del petalo, poi si ripetono.
-const BRUSH_SPAN: f32 = 1.15;
+// Le pennellate coprono un quadrato di questo lato, in unità del petalo, poi si ripetono: abbastanza
+// grandi da leggersi su un fiore di 50 pixel.
+const BRUSH_SPAN: f32 = 2.6;
+// Quanto si allontanano dal grigio neutro i tratti della texture.
+const BRUSH_CONTRAST: f32 = 1.4;
 // Dove la sfumatura passa dal colore della base a quello del corpo.
 const MIDDLE: f32 = 0.45;
 // La luce da in alto a sinistra: quanto schiarisce il bordo più illuminato del fiore; si spegne
@@ -46,8 +49,8 @@ const HIGHLIGHT: f32 = 0.16;
 // Il bordo da acquerello: una fascia larga e tenue, poi una riga sottile e più scura.
 const RIM_WIDTH: f32 = 0.08;
 const RIM: f32 = 0.28;
-const LINE_WIDTH: f32 = 0.03;
-const LINE: f32 = 0.55;
+const LINE_WIDTH: f32 = 0.035;
+const LINE: f32 = 0.65;
 
 @vertex
 fn vertex_main(vertex: Vertex, petal: Petal) -> Varying {
@@ -75,7 +78,7 @@ fn fragment_main(in: Varying) -> @location(0) vec4<f32> {
     colour = mix(colour, in.tip.rgb, clamp((along - MIDDLE) / (1.0 - MIDDLE), 0.0, 1.0));
 
     // Le pennellate in sovrapposizione: il grigio neutro lascia il colore com'è.
-    let stroke = textureSample(brush_texture, brush_sampler, in.brush).r;
+    let stroke = clamp(0.5 + (textureSample(brush_texture, brush_sampler, in.brush).r - 0.5) * BRUSH_CONTRAST, 0.0, 1.0);
     let low = 2.0 * colour * stroke;
     let high = 1.0 - 2.0 * (1.0 - colour) * (1.0 - stroke);
     colour = mix(colour, select(low, high, colour > vec3<f32>(0.5)), in.middle.a);

@@ -43,10 +43,10 @@ pub enum Shape {
     Notched,
     /// Un petalo tondo, largo a metà.
     Round,
-    /// Un petalo stretto e appuntito.
-    Narrow,
-    /// Un petalo carnoso, largo fino in punta.
-    Broad,
+    /// Un petalo a nastro, lungo e largo quasi uguale fino alla punta tonda.
+    Ribbon,
+    /// Un petalo corto e carnoso, tondo con una punta appena accennata: le squame di una rosetta.
+    Scale,
     /// Un fiorellino di un grappolo, quasi un uovo, centrato.
     Floret,
     /// Un cerchio di raggio 1, centrato.
@@ -58,7 +58,7 @@ pub enum Shape {
 impl Shape {
     /// Tutte le forme, nell'ordine dei loro triangoli nel buffer della GPU.
     pub const ALL: [Self; 7] =
-        [Self::Notched, Self::Round, Self::Narrow, Self::Broad, Self::Floret, Self::Dot, Self::Filament];
+        [Self::Notched, Self::Round, Self::Ribbon, Self::Scale, Self::Floret, Self::Dot, Self::Filament];
 
     /// La posizione della forma in [`Shape::ALL`].
     #[must_use]
@@ -72,8 +72,8 @@ impl Shape {
         match self {
             Self::Notched => &NOTCHED,
             Self::Round => &ROUND,
-            Self::Narrow => &NARROW,
-            Self::Broad => &BROAD,
+            Self::Ribbon => &RIBBON,
+            Self::Scale => &SCALE,
             Self::Floret => &FLORET,
             Self::Dot => &DOT,
             Self::Filament => &FILAMENT,
@@ -350,7 +350,7 @@ const SAKURA_STAMEN: Palette = plain([206, 92, 132], [226, 118, 156]);
 const SAKURA: Rig = Rig {
     palette: Palette { base: [217, 102, 143], middle: [244, 166, 192], tip: [251, 211, 224] },
     whorls: &[
-        whorl(Shape::Notched, 5, 0.0, 1.0, 0.92),
+        whorl(Shape::Notched, 5, 0.0, 1.0, 0.74),
         Whorl { offset: 0.16, ..centre(Shape::Filament, 5, 0.0, 0.32, 0.11, SAKURA_STAMEN) },
         Whorl { offset: 0.66, ..centre(Shape::Filament, 4, 0.0, 0.25, 0.14, SAKURA_STAMEN) },
         Whorl { offset: 0.16, ..centre(Shape::Dot, 5, 0.32, 0.045, 1.0, SAKURA_STAMEN) },
@@ -375,16 +375,16 @@ const CAMELLIA: Rig = Rig {
 const WISTERIA: Rig = Rig {
     palette: Palette { base: [91, 58, 156], middle: [154, 114, 217], tip: [216, 200, 246] },
     whorls: &[
-        Whorl { distance: 0.72, ..whorl(Shape::Floret, 10, 0.0, 0.42, 1.0) },
-        Whorl { distance: 0.38, ..whorl(Shape::Floret, 6, 0.29, 0.42, 1.0) },
-        whorl(Shape::Floret, 1, 0.0, 0.42, 1.0),
+        Whorl { distance: 0.66, ..whorl(Shape::Floret, 10, 0.0, 0.52, 1.0) },
+        Whorl { distance: 0.32, ..whorl(Shape::Floret, 6, 0.29, 0.52, 1.0) },
+        whorl(Shape::Floret, 1, 0.0, 0.52, 1.0),
     ],
 };
 
 const FORSYTHIA: Rig = Rig {
     palette: Palette { base: [217, 138, 16], middle: [255, 197, 46], tip: [255, 231, 160] },
     whorls: &[
-        whorl(Shape::Narrow, 4, 0.0, 1.0, 1.3),
+        whorl(Shape::Ribbon, 4, 0.44, 1.15, 0.6),
         centre(
             Shape::Dot,
             1,
@@ -397,36 +397,31 @@ const FORSYTHIA: Rig = Rig {
 };
 
 const JADE: Rig = Rig {
-    palette: Palette { base: [30, 143, 110], middle: [79, 207, 163], tip: [168, 242, 216] },
+    palette: Palette { base: [22, 118, 92], middle: [79, 207, 163], tip: [168, 242, 216] },
     whorls: &[
-        whorl(Shape::Broad, 6, 0.0, 1.0, 0.85),
-        whorl(Shape::Broad, 6, 0.5, 0.72, 0.8),
-        whorl(Shape::Broad, 5, 0.2, 0.46, 0.75),
-        centre(
-            Shape::Dot,
-            1,
-            0.0,
-            0.14,
-            1.0,
-            Palette { base: [20, 110, 84], middle: [40, 140, 107], tip: [60, 170, 130] },
-        ),
+        // Una rosetta: giri di squame sempre più corte verso il centro, che resta chiuso.
+        Whorl { distance: 0.3, ..whorl(Shape::Scale, 8, 0.0, 0.66, 1.15) },
+        Whorl { distance: 0.16, ..whorl(Shape::Scale, 6, 0.5, 0.52, 1.15) },
+        Whorl { distance: 0.02, ..whorl(Shape::Scale, 3, 0.25, 0.4, 1.15) },
+        centre(Shape::Dot, 1, 0.0, 0.2, 1.0, JADE_BUD),
     ],
 };
+
+const JADE_BUD: Palette = Palette { base: [40, 160, 120], middle: [79, 207, 163], tip: [140, 230, 200] };
 
 /// Le forme, ricalcate dalla proposta approvata: base in (0, 0), punta in (0, 1).
 const NOTCHED: Outline = Outline {
     start: [0.0, 0.0],
     segments: &[
-        Segment::Cubic([-0.5, 0.2], [-0.62, 0.86], [-0.24, 0.99]),
-        Segment::Cubic([-0.13, 1.03], [-0.04, 0.92], [0.0, 0.8]),
-        Segment::Cubic([0.04, 0.92], [0.13, 1.03], [0.24, 0.99]),
-        Segment::Cubic([0.62, 0.86], [0.5, 0.2], [0.0, 0.0]),
+        Segment::Cubic([-0.22, 0.1], [-0.6, 0.5], [-0.52, 0.8]),
+        Segment::Cubic([-0.46, 1.0], [-0.16, 1.04], [0.0, 0.86]),
+        Segment::Cubic([0.16, 1.04], [0.46, 1.0], [0.52, 0.8]),
+        Segment::Cubic([0.6, 0.5], [0.22, 0.1], [0.0, 0.0]),
     ],
     kernel: [0.0, 0.5],
     gradient: (0.0, 1.0),
-    steps: 10,
+    steps: 8,
 };
-
 const ROUND: Outline = Outline {
     start: [0.0, 0.0],
     segments: &[
@@ -438,28 +433,31 @@ const ROUND: Outline = Outline {
     steps: 10,
 };
 
-const NARROW: Outline = Outline {
+const RIBBON: Outline = Outline {
     start: [0.0, 0.0],
     segments: &[
-        Segment::Cubic([-0.34, 0.3], [-0.2, 0.82], [0.0, 1.0]),
-        Segment::Cubic([0.2, 0.82], [0.34, 0.3], [0.0, 0.0]),
-    ],
-    kernel: [0.0, 0.45],
-    gradient: (0.0, 1.0),
-    steps: 10,
-};
-
-const BROAD: Outline = Outline {
-    start: [0.0, 0.0],
-    segments: &[
-        Segment::Cubic([-0.52, 0.12], [-0.5, 1.0], [0.0, 1.0]),
-        Segment::Cubic([0.5, 1.0], [0.52, 0.12], [0.0, 0.0]),
+        Segment::Cubic([-0.36, 0.02], [-0.56, 0.3], [-0.5, 0.52]),
+        Segment::Cubic([-0.44, 0.76], [-0.16, 0.92], [0.0, 1.0]),
+        Segment::Cubic([0.16, 0.92], [0.44, 0.76], [0.5, 0.52]),
+        Segment::Cubic([0.56, 0.3], [0.36, 0.02], [0.0, 0.0]),
     ],
     kernel: [0.0, 0.5],
     gradient: (0.0, 1.0),
-    steps: 10,
+    steps: 7,
 };
 
+const SCALE: Outline = Outline {
+    start: [0.0, 0.0],
+    segments: &[
+        Segment::Cubic([-0.42, 0.04], [-0.6, 0.5], [-0.42, 0.78]),
+        Segment::Cubic([-0.3, 0.96], [-0.1, 0.98], [0.0, 1.05]),
+        Segment::Cubic([0.1, 0.98], [0.3, 0.96], [0.42, 0.78]),
+        Segment::Cubic([0.6, 0.5], [0.42, 0.04], [0.0, 0.0]),
+    ],
+    kernel: [0.0, 0.5],
+    gradient: (0.0, 1.05),
+    steps: 6,
+};
 const FLORET: Outline = Outline {
     start: [0.0, -0.45],
     segments: &[
