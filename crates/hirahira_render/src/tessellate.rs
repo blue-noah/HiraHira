@@ -7,32 +7,7 @@
 
 use core::ops::Range;
 
-/// Un punto, in unità del petalo: la base in (0, 0), la punta verso (0, 1), y verso l'alto.
-pub type Point = [f32; 2];
-
-/// Un tratto del contorno, dal punto in cui finisce il precedente.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Segment {
-    /// Un segmento dritto fino al punto.
-    Line(Point),
-    /// Una curva di Bézier cubica: due punti di controllo e la fine.
-    Cubic(Point, Point, Point),
-}
-
-/// Il contorno chiuso di una forma: torna al punto di partenza.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Outline {
-    /// Il punto di partenza.
-    pub start: Point,
-    /// I tratti, nell'ordine.
-    pub segments: &'static [Segment],
-    /// Il nucleo: un punto interno da cui si vede tutto il contorno.
-    pub kernel: Point,
-    /// L'altezza del colore della base e quella del colore della punta.
-    pub gradient: (f32, f32),
-    /// In quanti tratti dritti si spezza ogni curva.
-    pub steps: u8,
-}
+pub use hirahira_garden::{Outline, Point, Segment};
 
 /// Un vertice di una forma, come lo legge lo shader dei petali.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -71,41 +46,33 @@ const RINGS: [f32; 4] = [1.0, 0.9, 0.75, 0.5];
 /// In quanti tratti si spezza un segmento dritto.
 const LINE_STEPS: u8 = 2;
 
-impl Outline {
-    /// Il contorno spezzato in tratti dritti: i punti in ordine, senza ripetere il primo.
-    #[must_use]
-    pub fn flatten(&self) -> Vec<Point> {
-        let mut points = vec![self.start];
-        let mut pen = self.start;
-        for segment in self.segments {
-            let (steps, end) = match *segment {
-                Segment::Line(end) => (LINE_STEPS, end),
-                Segment::Cubic(_, _, end) => (self.steps, end),
-            };
-            for step in 1..=steps {
-                let t = f32::from(step) / f32::from(steps);
-                points.push(match *segment {
-                    Segment::Line(end) => lerp(pen, end, t),
-                    Segment::Cubic(first, second, end) => cubic(pen, first, second, end, t),
-                });
-            }
-            pen = end;
+/// Il contorno spezzato in tratti dritti: i punti in ordine, senza ripetere il primo.
+#[must_use]
+pub fn flatten(outline: &Outline) -> Vec<Point> {
+    let mut points = vec![outline.start];
+    let mut pen = outline.start;
+    for segment in outline.segments {
+        let steps = match *segment {
+            Segment::Line(_) => LINE_STEPS,
+            Segment::Cubic(..) => outline.steps,
+        };
+        for step in 1..=steps {
+            let t = f32::from(step) / f32::from(steps);
+            points.push(match *segment {
+                Segment::Line(end) => lerp(pen, end, t),
+                Segment::Cubic(first, second, end) => cubic(pen, first, second, end, t),
+            });
         }
-        points.pop();
-        points
+        pen = segment.end();
     }
+    points.pop();
+    points
+}
 
-    /// Il contorno come poligono, pronto da tassellare.
-    #[must_use]
-    pub fn polygon(&self) -> Polygon {
-        Polygon { points: self.flatten(), kernel: self.kernel, gradient: self.gradient }
-    }
-
-    /// I triangoli della forma.
-    #[must_use]
-    pub fn tessellate(&self) -> Mesh {
-        self.polygon().tessellate()
-    }
+/// Il contorno come poligono, pronto da tassellare.
+#[must_use]
+pub fn polygon(outline: &Outline) -> Polygon {
+    Polygon { points: flatten(outline), kernel: outline.kernel, gradient: outline.gradient }
 }
 
 /// Un contorno già spezzato in tratti dritti: quello di una forma, o una sagoma calcolata.

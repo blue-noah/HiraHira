@@ -602,6 +602,14 @@ name = "hirahira_game"
 version = "0.1.0"
 dependencies = [
  "hirahira_core",
+ "hirahira_garden",
+]
+
+[[package]]
+name = "hirahira_garden"
+version = "0.1.0"
+dependencies = [
+ "hirahira_core",
 ]
 
 [[package]]
@@ -610,6 +618,7 @@ version = "0.1.0"
 dependencies = [
  "hirahira_core",
  "hirahira_game",
+ "hirahira_garden",
  "image",
  "wgpu",
 ]

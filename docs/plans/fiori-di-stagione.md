@@ -283,6 +283,13 @@ Ogni passo è una PR che passa il quality gate dell'ADR 0005. I passi si intrecc
 | 6 | Arene | 3 | `Season` fuori dal core, arena nel catalogo, stagione iniziale reale, atlante | test della stagione iniziale per emisfero; partita di riferimento identica |
 | poi | Un'arena per PR | 6 | 6 fiori per stagione, sfondi, tinte, particelle, musica, fonti | regole di leggibilità passate; revisione culturale; snapshot approvato |
 
+**Stato.** Il passo 1 è in #13, il 4 in #15, il 2 nella PR "Catalogo". Nel passo 2:
+
+- `hirahira_garden` contiene il giardino giapponese della sezione 3, con un rig disegnato per ognuno dei 24 fiori, e i dati del rig spostati dal renderer (ADR 0012);
+- le soglie delle regole di leggibilità sono: almeno 14 in Oklab × 100 a colori normali, almeno 7 nelle tre simulazioni di Machado e almeno 6 di luminosità, per ogni coppia di posti di ogni prefisso;
+- il renderer disegna già il fiore della stagione mostrata, ma al cambio di stagione i fiori cambiano di colpo: l'onda di trasformazione resta al passo 3;
+- la luce della stagione e il colore dei petali in volo vengono dal catalogo; gli sfondi restano nel renderer finché l'arena è una sola.
+
 ## 8. Rischi e punti aperti
 
 | Tema | Nota |
