@@ -8,7 +8,9 @@ use hirahira_game::Scene;
 use crate::block_on::block_on;
 use crate::brush;
 use crate::frame::{Draw, Frame, Instance, Petal, Texture};
+use crate::ink::Stroke;
 use crate::layout::Layout;
+use crate::mount::Ornament;
 use crate::qoi;
 use crate::rig::Form;
 use crate::tessellate::{Library, Vertex};
@@ -23,6 +25,8 @@ const BACKGROUNDS: [&[u8]; 4] = [
 const INITIAL_INSTANCES: usize = 1024;
 /// I petali che il buffer contiene all'inizio; cresce se serve.
 const INITIAL_PETALS: usize = 4096;
+/// Gli ornamenti che il buffer contiene all'inizio; cresce se serve.
+const INITIAL_ORNAMENTS: usize = 16;
 
 /// Non si riesce a preparare il disegno.
 #[derive(Debug)]
@@ -70,11 +74,19 @@ struct Painter {
     device: wgpu::Device,
     queue: wgpu::Queue,
     pipeline: wgpu::RenderPipeline,
-    white: wgpu::BindGroup,
     backgrounds: Vec<wgpu::BindGroup>,
     instances: wgpu::Buffer,
     bytes: Vec<u8>,
     petals: Petals,
+    ornaments: Ornaments,
+}
+
+/// La pipeline del rotolo e della tavoletta, con il suo buffer: usa la texture delle pennellate.
+#[derive(Debug)]
+struct Ornaments {
+    pipeline: wgpu::RenderPipeline,
+    instances: wgpu::Buffer,
+    bytes: Vec<u8>,
 }
 
 /// Tutto ciò che serve per disegnare le immagini vettoriali: le forme tassellate, le pennellate, la
@@ -85,8 +97,10 @@ struct Petals {
     brush: wgpu::BindGroup,
     vertices: wgpu::Buffer,
     indices: wgpu::Buffer,
-    /// Gli indici di ogni forma, nell'ordine di [`Form::all`].
+    /// Gli indici di ogni forma, nell'ordine di [`Form::all`] e poi di [`Stroke::ALL`].
     shapes: Vec<core::ops::Range<u32>>,
+    /// Dove cominciano i tratti a mano in `shapes`.
+    strokes: usize,
     instances: wgpu::Buffer,
     bytes: Vec<u8>,
 }
@@ -259,7 +273,6 @@ impl Painter {
                 ],
             })
         };
-        let white = bind(&qoi::Image { width: 1, height: 1, pixels: vec![255; 4] }, "bianco");
         let backgrounds = BACKGROUNDS
             .iter()
             .map(|bytes| qoi::decode(bytes).map(|image| bind(&image, "sfondo")))
@@ -310,7 +323,8 @@ impl Painter {
         });
         let instances = instance_buffer(&device, INITIAL_INSTANCES, Instance::SIZE);
         let petals = Petals::new(&device, &queue, &layout, format);
-        Ok(Self { device, queue, pipeline, white, backgrounds, instances, bytes: Vec::new(), petals })
+        let ornaments = Ornaments::new(&device, &layout, format);
+        Ok(Self { device, queue, pipeline, backgrounds, instances, bytes: Vec::new(), petals, ornaments })
     }
 
     fn paint(&mut self, scene: &Scene, view: &wgpu::TextureView, width: u32, height: u32) {
@@ -352,23 +366,23 @@ impl Painter {
                 }
                 match batch.draw {
                     Draw::Sprites(texture) => {
-                        let group = match texture {
-                            Texture::White => &self.white,
-                            Texture::Background(season) => &self.backgrounds[season_index(season)],
-                        };
+                        let Texture::Background(season) = texture;
+                        let group = &self.backgrounds[season_index(season)];
                         pass.set_pipeline(&self.pipeline);
                         pass.set_vertex_buffer(0, self.instances.slice(..));
                         pass.set_bind_group(0, group, &[]);
                         pass.draw(0..4, batch.instances.clone());
                     }
-                    Draw::Petals(form) => {
-                        let petals = &self.petals;
-                        pass.set_pipeline(&petals.pipeline);
-                        pass.set_vertex_buffer(0, petals.vertices.slice(..));
-                        pass.set_vertex_buffer(1, petals.instances.slice(..));
-                        pass.set_index_buffer(petals.indices.slice(..), wgpu::IndexFormat::Uint16);
-                        pass.set_bind_group(0, &petals.brush, &[]);
-                        pass.draw_indexed(petals.shapes[form.index()].clone(), 0, batch.instances.clone());
+                    Draw::Petals(form) => self.petals.draw(&mut pass, form.index(), batch.instances.clone()),
+                    Draw::Ink(stroke) => {
+                        let shape = self.petals.strokes + stroke.index();
+                        self.petals.draw(&mut pass, shape, batch.instances.clone());
+                    }
+                    Draw::Ornaments => {
+                        pass.set_pipeline(&self.ornaments.pipeline);
+                        pass.set_vertex_buffer(0, self.ornaments.instances.slice(..));
+                        pass.set_bind_group(0, &self.petals.brush, &[]);
+                        pass.draw(0..4, batch.instances.clone());
                     }
                 }
             }
@@ -397,17 +411,92 @@ impl Painter {
             petals.instances = instance_buffer(&self.device, needed.next_power_of_two(), Petal::SIZE);
         }
         self.queue.write_buffer(&petals.instances, 0, &petals.bytes);
+
+        let ornaments = &mut self.ornaments;
+        ornaments.bytes.clear();
+        for ornament in &frame.ornaments {
+            ornament.write(&mut ornaments.bytes);
+        }
+        let needed = frame.ornaments.len();
+        if (needed * Ornament::SIZE) as u64 > ornaments.instances.size() {
+            ornaments.instances = instance_buffer(&self.device, needed.next_power_of_two(), Ornament::SIZE);
+        }
+        self.queue.write_buffer(&ornaments.instances, 0, &ornaments.bytes);
+    }
+}
+
+impl Ornaments {
+    fn new(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, format: wgpu::TextureFormat) -> Self {
+        let shader = device.create_shader_module(wgpu::include_wgsl!("mount.wgsl"));
+        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("ornamenti"),
+            bind_group_layouts: &[Some(layout)],
+            immediate_size: 0,
+        });
+        let attributes = wgpu::vertex_attr_array![
+            0 => Float32x2, 1 => Float32x2, 2 => Float32x2, 3 => Float32x2,
+            4 => Float32x4, 5 => Float32x4, 6 => Float32x4, 7 => Float32x4, 8 => Float32
+        ];
+        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("ornamenti"),
+            layout: Some(&pipeline_layout),
+            vertex: wgpu::VertexState {
+                module: &shader,
+                entry_point: Some("vertex_main"),
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+                buffers: &[Some(wgpu::VertexBufferLayout {
+                    array_stride: Ornament::SIZE as u64,
+                    step_mode: wgpu::VertexStepMode::Instance,
+                    attributes: &attributes,
+                })],
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &shader,
+                entry_point: Some("fragment_main"),
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format,
+                    blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+            }),
+            primitive: wgpu::PrimitiveState {
+                topology: wgpu::PrimitiveTopology::TriangleStrip,
+                ..Default::default()
+            },
+            depth_stencil: None,
+            multisample: wgpu::MultisampleState::default(),
+            multiview_mask: None,
+            cache: None,
+        });
+        Self {
+            pipeline,
+            instances: instance_buffer(device, INITIAL_ORNAMENTS, Ornament::SIZE),
+            bytes: Vec::new(),
+        }
     }
 }
 
 impl Petals {
+    /// Disegna le istanze `instances` con la forma numero `shape` del buffer.
+    fn draw(&self, pass: &mut wgpu::RenderPass<'_>, shape: usize, instances: core::ops::Range<u32>) {
+        pass.set_pipeline(&self.pipeline);
+        pass.set_vertex_buffer(0, self.vertices.slice(..));
+        pass.set_vertex_buffer(1, self.instances.slice(..));
+        pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint16);
+        pass.set_bind_group(0, &self.brush, &[]);
+        pass.draw_indexed(self.shapes[shape].clone(), 0, instances);
+    }
+
     fn new(
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         layout: &wgpu::BindGroupLayout,
         format: wgpu::TextureFormat,
     ) -> Self {
-        let library = Library::new(Form::all().map(|form| form.polygon().tessellate()));
+        let strokes = Form::all().count();
+        let polygons = Form::all().map(Form::polygon).chain(Stroke::ALL.map(Stroke::polygon));
+        let library = Library::new(polygons.map(|polygon| polygon.tessellate()));
         let mut bytes = Vec::with_capacity(library.vertices.len() * Vertex::SIZE);
         for vertex in &library.vertices {
             vertex.write(&mut bytes);
@@ -474,6 +563,7 @@ impl Petals {
             vertices,
             indices,
             shapes: library.ranges,
+            strokes,
             instances: instance_buffer(device, INITIAL_PETALS, Petal::SIZE),
             bytes: Vec::new(),
         }
