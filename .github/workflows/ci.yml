@@ -27,9 +27,11 @@ jobs:
       - name: Format
         run: cargo fmt --all --check
       - name: Clippy
-        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+        # Il binario usa winit, che su Linux non compila senza X11 o Wayland: lo verifica il job macos.
+        run: cargo clippy --workspace --exclude hirahira --all-targets --locked -- -D warnings
 
-  # Copertura al 100% di righe, regioni e funzioni (ADR 0005).
+  # Copertura al 100% di righe, regioni e funzioni (ADR 0005). Il codice che parla con GPU e
+  # finestra si verifica con l'esempio snapshot e giocando.
   test:
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -44,7 +46,8 @@ jobs:
           tool: cargo-llvm-cov
       - name: Tests with coverage gate
         run: >-
-          cargo llvm-cov --workspace --locked
+          cargo llvm-cov --workspace --exclude hirahira --locked
+          --ignore-filename-regex '(hirahira_render/src/gpu\.rs|/examples/)'
           --fail-under-lines 100 --fail-under-regions 100 --fail-under-functions 100
 
   # Nessun mutante sopravvissuto né in timeout nel core (ADR 0005).
@@ -62,6 +65,22 @@ jobs:
           tool: cargo-mutants
       - name: Mutation testing
         run: cargo mutants --package hirahira_core --no-shuffle
+
+  # L'app per macOS: lint, test e build di release del binario (ADR 0001).
+  macos:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Rust cache
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Clippy
+        run: cargo clippy --package hirahira --all-targets --locked -- -D warnings
+      - name: Tests
+        run: cargo test --package hirahira --locked
+      - name: Release build
+        run: cargo build --package hirahira --release --locked
 
   # Licenze permissive, avvisi di sicurezza, provenienza delle dipendenze (ADR 0006).
   deny:

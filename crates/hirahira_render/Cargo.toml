@@ -1,0 +1,19 @@
+[package]
+name = "hirahira_render"
+description = "Il disegno di HiraHira con wgpu"
+version.workspace = true
+edition.workspace = true
+license-file.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+hirahira_core.workspace = true
+hirahira_game.workspace = true
+wgpu = { version = "31.0.1", default-features = false, features = ["metal", "wgsl", "std"] }
+
+[dev-dependencies]
+image = { version = "0.25.10", default-features = false, features = ["qoi", "png"] }
+
+[lints]
+workspace = true

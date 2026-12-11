@@ -12,6 +12,7 @@ rust-version = "1.97.1"
 [workspace.dependencies]
 hirahira_core = { path = "crates/hirahira_core" }
 hirahira_game = { path = "crates/hirahira_game" }
+hirahira_render = { path = "crates/hirahira_render" }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

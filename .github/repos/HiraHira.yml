@@ -41,3 +41,5 @@ rulesets:
               integration_id: 15368
             - context: deny
               integration_id: 15368
+            - context: macos
+              integration_id: 15368
