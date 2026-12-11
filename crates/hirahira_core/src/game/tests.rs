@@ -4,8 +4,8 @@ use crate::geometry::{ROWS, at};
 use crate::pair::Orientation;
 use crate::rules::{AutoRepeat, Frost, Seasons, Speed, Timing, Varieties};
 
-const SAKURA_PAIR: PairKinds = PairKinds { pivot: Blossom::Sakura, satellite: Blossom::Sakura };
-const SAKURA_JADE: PairKinds = PairKinds { pivot: Blossom::Sakura, satellite: Blossom::Jade };
+const SAKURA_PAIR: PairKinds = PairKinds { pivot: Variety::First, satellite: Variety::First };
+const SAKURA_JADE: PairKinds = PairKinds { pivot: Variety::First, satellite: Variety::Fifth };
 
 fn rules() -> Rules {
     Rules {
@@ -150,7 +150,7 @@ fn the_pair_rotates_unless_blocked() {
     step(&mut game, Buttons::NONE);
     assert_eq!(step(&mut game, Buttons::ROTATE_CLOCKWISE), [Event::PairRotated]);
     assert_eq!(playing(&game).orientation(), Orientation::Right);
-    game.board = board(&[".s.s..", ".s.s.."]);
+    game.board = board(&[".a.a..", ".a.a.."]);
     put(&mut game, SAKURA_PAIR, 2, 0);
     assert_eq!(step(&mut game, Buttons::ROTATE_COUNTER_CLOCKWISE), []);
     assert_eq!(playing(&game).orientation(), Orientation::Up);
@@ -162,8 +162,8 @@ fn a_resting_pair_locks_after_the_delay() {
     put(&mut game, SAKURA_JADE, 2, 0);
     assert_eq!(idle(&mut game, 2), []);
     assert_eq!(step(&mut game, Buttons::NONE), [Event::PairLocked]);
-    assert_eq!(game.board().cell(at(2, 0)), Cell::Blossom(Blossom::Sakura));
-    assert_eq!(game.board().cell(at(2, 1)), Cell::Blossom(Blossom::Jade));
+    assert_eq!(game.board().cell(at(2, 0)), Cell::Blossom(Variety::First));
+    assert_eq!(game.board().cell(at(2, 1)), Cell::Blossom(Variety::Fifth));
     assert_eq!(game.pieces(), 1);
     assert_eq!(game.phase(), Phase::Settling);
 }
@@ -189,7 +189,7 @@ fn soft_drop_on_a_resting_pair_locks_at_once() {
 #[test]
 fn a_split_pair_settles_and_the_next_pair_spawns() {
     let mut game = game();
-    game.board = board(&["s....."]);
+    game.board = board(&["a....."]);
     let pair =
         Pair::spawn(SAKURA_JADE).unwrap().rotated(crate::pair::Rotation::Clockwise, &game.board).unwrap();
     let pair = pair.shifted(-2, -10, &game.board).unwrap();
@@ -200,14 +200,14 @@ fn a_split_pair_settles_and_the_next_pair_spawns() {
     assert!(game.board().is_floating(at(1, 1)));
     assert_eq!(game.progress(), Progress { elapsed: 0, total: 1 });
     idle(&mut game, 1);
-    assert_eq!(game.board().cell(at(1, 0)), Cell::Blossom(Blossom::Jade));
+    assert_eq!(game.board().cell(at(1, 0)), Cell::Blossom(Variety::Fifth));
     assert_eq!(idle(&mut game, 2), [Event::PairSpawned]);
 }
 
 #[test]
 fn four_blossoms_are_blown_away() {
     let mut game = game();
-    game.board = board(&["s.....", "s....."]);
+    game.board = board(&["a.....", "a....."]);
     put(&mut game, SAKURA_PAIR, 0, 2);
     idle(&mut game, 3);
     let cleared = Event::Cleared { chain: 1, blossoms: 4, frost: 0, points: 40 };
@@ -227,7 +227,7 @@ fn four_blossoms_are_blown_away() {
 #[test]
 fn falling_blossoms_make_a_chain() {
     let mut game = game();
-    game.board = board(&[".c....", "jc....", "jc....", "csss.."]);
+    game.board = board(&[".b....", "eb....", "eb....", "baaa.."]);
     put(&mut game, SAKURA_JADE, 4, 0);
     let events = idle(&mut game, 20);
     let first = Event::Cleared { chain: 1, blossoms: 4, frost: 0, points: 40 };
@@ -237,7 +237,7 @@ fn falling_blossoms_make_a_chain() {
         [Event::PairLocked, first, second, Event::ChainEnded { length: 2 }, Event::PairSpawned]
     );
     assert_eq!(game.score(), 280);
-    assert_eq!(game.board().cell(at(4, 0)), Cell::Blossom(Blossom::Jade));
+    assert_eq!(game.board().cell(at(4, 0)), Cell::Blossom(Variety::Fifth));
 }
 
 #[test]
@@ -245,7 +245,7 @@ fn enough_chains_change_the_season_and_add_a_variety() {
     let mut rules = rules();
     rules.seasons.chains_per_season = 1;
     let mut game = game_with(rules);
-    game.board = board(&["s.....", "s....."]);
+    game.board = board(&["a.....", "a....."]);
     put(&mut game, SAKURA_PAIR, 0, 2);
     let events = idle(&mut game, 10);
     assert!(events.contains(&Event::SeasonChanged { season: Season::Summer }));

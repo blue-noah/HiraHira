@@ -1,8 +1,8 @@
 //! La coppia di fiori che cade: spostamenti e rotazioni.
 
-use crate::blossom::{Blossom, Cell};
 use crate::board::Board;
 use crate::geometry::{Column, Position, ROWS, Row};
+use crate::variety::{Cell, Variety};
 
 /// Dove sta il fiore che ruota rispetto a quello fisso.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -68,9 +68,9 @@ pub(crate) enum Rotation {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct PairKinds {
     /// Il fiore fisso, attorno a cui ruota l'altro.
-    pub pivot: Blossom,
+    pub pivot: Variety,
     /// Il fiore che ruota.
-    pub satellite: Blossom,
+    pub satellite: Variety,
 }
 
 /// Un fiore e la cella in cui atterra.
@@ -79,7 +79,7 @@ pub struct Landing {
     /// La cella.
     pub position: Position,
     /// Il fiore.
-    pub blossom: Blossom,
+    pub blossom: Variety,
 }
 
 impl Landing {
@@ -201,7 +201,7 @@ mod tests {
     use crate::board::tests::board;
     use crate::geometry::{COLUMNS, ROWS, VISIBLE_ROWS, at};
 
-    const KINDS: PairKinds = PairKinds { pivot: Blossom::Sakura, satellite: Blossom::Jade };
+    const KINDS: PairKinds = PairKinds { pivot: Variety::First, satellite: Variety::Fifth };
 
     fn pair(column: u8, row: u8, orientation: Orientation) -> Pair {
         Pair::turned(KINDS, at(column, row), orientation).unwrap()
@@ -236,7 +236,7 @@ mod tests {
         assert_eq!(start.shifted(0, -1, &empty()), Some(pair(2, 1, Orientation::Right)));
         assert_eq!(pair(4, 2, Orientation::Right).shifted(1, 0, &empty()), None);
         assert_eq!(pair(0, 0, Orientation::Up).shifted(0, -1, &empty()), None);
-        let blocked = board(&["...s..", "......", "......"]);
+        let blocked = board(&["...a..", "......", "......"]);
         assert_eq!(start.shifted(0, 0, &blocked), None);
         assert_eq!(
             pair(2, 1, Orientation::Right).shifted(0, -1, &blocked),
@@ -282,7 +282,7 @@ mod tests {
 
     #[test]
     fn a_rotation_blocked_on_both_sides_fails() {
-        let well = board(&[".s.s..", ".s.s..", ".s.s.."]);
+        let well = board(&[".a.a..", ".a.a..", ".a.a.."]);
         let inside = pair(2, 1, Orientation::Up);
         assert_eq!(inside.rotated(Rotation::Clockwise, &well), None);
         assert_eq!(inside.rotated(Rotation::CounterClockwise, &well), None);
@@ -304,18 +304,18 @@ mod tests {
 
     #[test]
     fn an_upright_pair_lands_stacked_on_the_column() {
-        let floor = board(&["..s...", "..c..."]);
+        let floor = board(&["..a...", "..b..."]);
         let [lower, upper] = pair(2, 6, Orientation::Up).landing(&floor);
-        assert_eq!(lower, Landing { position: at(2, 2), blossom: Blossom::Sakura });
-        assert_eq!(upper, Landing { position: at(2, 3), blossom: Blossom::Jade });
+        assert_eq!(lower, Landing { position: at(2, 2), blossom: Variety::First });
+        assert_eq!(upper, Landing { position: at(2, 3), blossom: Variety::Fifth });
         let [lower, upper] = pair(2, 6, Orientation::Down).landing(&floor);
-        assert_eq!(lower, Landing { position: at(2, 2), blossom: Blossom::Jade });
-        assert_eq!(upper, Landing { position: at(2, 3), blossom: Blossom::Sakura });
+        assert_eq!(lower, Landing { position: at(2, 2), blossom: Variety::Fifth });
+        assert_eq!(upper, Landing { position: at(2, 3), blossom: Variety::First });
     }
 
     #[test]
     fn a_lying_pair_splits_on_uneven_ground() {
-        let floor = board(&["...s..", "...c.."]);
+        let floor = board(&["...a..", "...b.."]);
         let [first, second] = pair(2, 6, Orientation::Right).landing(&floor);
         assert_eq!(first.position, at(2, 0));
         assert_eq!(second.position, at(3, 2));
@@ -332,13 +332,13 @@ mod tests {
     fn placing_writes_both_blossoms() {
         let mut target = Board::empty();
         pair(2, 2, Orientation::Right).place(&mut target);
-        assert_eq!(target.cell(at(2, 2)), Cell::Blossom(Blossom::Sakura));
-        assert_eq!(target.cell(at(3, 2)), Cell::Blossom(Blossom::Jade));
+        assert_eq!(target.cell(at(2, 2)), Cell::Blossom(Variety::First));
+        assert_eq!(target.cell(at(3, 2)), Cell::Blossom(Variety::Fifth));
     }
 
     #[test]
     fn a_pair_fits_only_on_free_cells() {
-        let occupied = board(&["s.", ".."]);
+        let occupied = board(&["a.", ".."]);
         assert!(!pair(0, 0, Orientation::Up).fits(&occupied));
         assert!(pair(1, 0, Orientation::Up).fits(&occupied));
     }

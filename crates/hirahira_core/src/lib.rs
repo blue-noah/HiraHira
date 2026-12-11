@@ -6,7 +6,6 @@
 
 #![cfg_attr(not(test), no_std)]
 
-mod blossom;
 mod board;
 mod events;
 mod game;
@@ -16,8 +15,8 @@ mod pair;
 mod random;
 mod rules;
 mod season;
+mod variety;
 
-pub use blossom::{Blossom, Cell};
 pub use board::{Board, CellMask};
 pub use events::{Event, Events};
 pub use game::{Game, Phase, Progress};
@@ -26,3 +25,4 @@ pub use input::Buttons;
 pub use pair::{Landing, Orientation, Pair, PairKinds};
 pub use rules::{AutoRepeat, Frost, Rules, RulesError, Scoring, Seasons, Speed, Timing, Varieties};
 pub use season::Season;
+pub use variety::{Cell, Variety};
