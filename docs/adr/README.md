@@ -1,0 +1,10 @@
+# Decisioni architetturali
+
+| # | Decisione |
+| --- | --- |
+| [0001](0001-rust-wgpu-winit-macos.md) | Rust, wgpu e winit; MVP solo su macOS |
+| [0002](0002-clean-architecture.md) | Clean architecture a strati |
+| [0003](0003-core-deterministico.md) | Core deterministico, senza std e senza allocazioni |
+| [0004](0004-regole-parametriche.md) | Regole parametriche |
+| [0005](0005-test-e-quality-gate.md) | Test e quality gate |
+| [0006](0006-licenza-e-dipendenze.md) | Licenza proprietaria e dipendenze |
