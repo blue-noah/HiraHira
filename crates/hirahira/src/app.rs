@@ -4,8 +4,9 @@
 use std::sync::Arc;
 
 use hirahira_audio::{Cue, Speaker};
+use hirahira_core::Season;
 use hirahira_game::{Session, Settings, SettingsStore};
-use hirahira_render::Renderer;
+use hirahira_render::{Painting, Renderer};
 use winit::application::ApplicationHandler;
 use winit::event::WindowEvent;
 use winit::event_loop::{ActiveEventLoop, EventLoop, EventLoopProxy};
@@ -18,8 +19,18 @@ use crate::platform::{self, Instant, Store};
 /// Il volume della musica in pausa: si sente, lontana, senza silenzio di colpo.
 const PAUSED_VOLUME: f32 = 0.25;
 
-/// Il disegno è pronto, o non si può fare.
-pub(crate) type Ready = Result<Renderer, hirahira_render::Error>;
+/// Ciò che arriva al ciclo degli eventi quando è pronto.
+pub(crate) enum Ready {
+    /// Il disegno è pronto, o non si può fare. In una scatola, perché è molto più grande di un
+    /// dipinto.
+    Renderer(Result<Box<Renderer>, hirahira_render::Error>),
+    /// È arrivato il dipinto dello sfondo di una stagione (ADR 0017).
+    #[cfg_attr(
+        not(target_arch = "wasm32"),
+        expect(dead_code, reason = "su macOS gli sfondi sono già appesi quando arriva il disegno")
+    )]
+    Background(Season, Painting),
+}
 
 /// Apre la finestra e gioca finché non viene chiusa.
 pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
@@ -139,7 +150,7 @@ impl App {
         }
         if let (Some(window), Some(renderer)) = (&self.window, &mut self.renderer) {
             window.pre_present_notify();
-            renderer.render(&self.session.scene());
+            renderer.render(&self.session.scene(), elapsed);
             window.request_redraw();
         }
     }
@@ -153,7 +164,8 @@ impl ApplicationHandler<Ready> for App {
         match event_loop.create_window(platform::window_attributes()) {
             Ok(window) => {
                 let window = Arc::new(window);
-                platform::prepare_renderer(window.clone(), &self.proxy);
+                let first = self.session.scene().background.season;
+                platform::prepare_renderer(window.clone(), &self.proxy, first);
                 self.window = Some(window);
                 if !platform::AUDIO_NEEDS_GESTURE {
                     self.start_audio();
@@ -165,15 +177,21 @@ impl ApplicationHandler<Ready> for App {
 
     fn user_event(&mut self, event_loop: &ActiveEventLoop, ready: Ready) {
         match ready {
-            Ok(mut renderer) => {
+            Ready::Renderer(Ok(mut renderer)) => {
                 if let Some(window) = &self.window {
                     let size = window.inner_size();
                     renderer.resize(size.width, size.height);
                     window.request_redraw();
                 }
-                self.renderer = Some(renderer);
+                self.renderer = Some(*renderer);
             }
-            Err(error) => self.fail(event_loop, error.into()),
+            Ready::Renderer(Err(error)) => self.fail(event_loop, error.into()),
+            Ready::Background(season, painting) => {
+                // Gli sfondi si scaricano dopo che il disegno è pronto: il disegno c'è già.
+                if let Some(renderer) = &mut self.renderer {
+                    renderer.hang(season, painting);
+                }
+            }
         }
     }
 

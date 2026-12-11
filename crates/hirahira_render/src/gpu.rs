@@ -1,26 +1,23 @@
 //! La parte che parla con la GPU: superficie, texture, pipeline, disegno dei gruppi.
 
 use core::fmt;
+use core::time::Duration;
 
 use hirahira_core::Season;
 use hirahira_game::Scene;
 
-use crate::block_on::block_on;
+use crate::backdrop::Backdrops;
 use crate::brush;
 use crate::frame::{Draw, Frame, Instance, Petal, Texture};
 use crate::ink::Stroke;
 use crate::layout::Layout;
 use crate::mount::Ornament;
+use crate::painting::{Image, Painting, season_index};
+#[cfg(not(target_arch = "wasm32"))]
 use crate::qoi;
 use crate::rig::Form;
 use crate::tessellate::{Library, Vertex};
 
-const BACKGROUNDS: [&[u8]; 4] = [
-    include_bytes!("../../../assets/build/garden-spring.qoi"),
-    include_bytes!("../../../assets/build/garden-summer.qoi"),
-    include_bytes!("../../../assets/build/garden-autumn.qoi"),
-    include_bytes!("../../../assets/build/garden-winter.qoi"),
-];
 /// Le istanze che il buffer contiene all'inizio; cresce se serve.
 const INITIAL_INSTANCES: usize = 1024;
 /// I petali che il buffer contiene all'inizio; cresce se serve.
@@ -38,6 +35,7 @@ pub enum Error {
     /// La GPU rifiuta il dispositivo.
     Device(wgpu::RequestDeviceError),
     /// Un asset incluso è rovinato.
+    #[cfg(not(target_arch = "wasm32"))]
     Asset(qoi::Error),
     /// La superficie non è compatibile con la GPU.
     Unsupported,
@@ -51,6 +49,7 @@ impl fmt::Display for Error {
             Self::Surface(error) => write!(formatter, "superficie: {error}"),
             Self::Adapter(error) => write!(formatter, "GPU: {error}"),
             Self::Device(error) => write!(formatter, "dispositivo: {error}"),
+            #[cfg(not(target_arch = "wasm32"))]
             Self::Asset(error) => write!(formatter, "asset: {error}"),
             Self::Unsupported => formatter.write_str("superficie non compatibile con la GPU"),
             Self::Readback => formatter.write_str("immagine disegnata non leggibile"),
@@ -74,7 +73,14 @@ struct Painter {
     device: wgpu::Device,
     queue: wgpu::Queue,
     pipeline: wgpu::RenderPipeline,
-    backgrounds: Vec<wgpu::BindGroup>,
+    /// Il layout dei gruppi con un'immagine e il suo campionatore, per appendere i dipinti.
+    images: wgpu::BindGroupLayout,
+    sampler: wgpu::Sampler,
+    /// Un pixel bianco, per il colore degli sfondi che non sono ancora arrivati.
+    tone: wgpu::BindGroup,
+    /// I dipinti degli sfondi arrivati, dalla primavera all'inverno.
+    backgrounds: [Option<wgpu::BindGroup>; 4],
+    backdrops: Backdrops,
     instances: wgpu::Buffer,
     bytes: Vec<u8>,
     petals: Petals,
@@ -108,6 +114,7 @@ struct Petals {
 impl Renderer {
     /// Prepara il disegno nella finestra `target`, grande `width` × `height` pixel. È asincrono
     /// perché nel browser la GPU risponde più tardi; altrove basta [`block_on`](crate::block_on).
+    /// Gli sfondi non ci sono ancora: si appendono con [`Renderer::hang`] (ADR 0017).
     ///
     /// # Errors
     ///
@@ -145,8 +152,14 @@ impl Renderer {
         config.present_mode = wgpu::PresentMode::AutoVsync;
         config.desired_maximum_frame_latency = 2;
         surface.configure(&device, &config);
-        let painter = Painter::new(device, queue, config.format)?;
+        let painter = Painter::new(device, queue, config.format);
         Ok(Self { surface, config, painter })
+    }
+
+    /// Appende il dipinto dello sfondo di `season`. Se il suo colore si è già visto, il dipinto
+    /// sfuma sopra il colore; altrimenti compare subito.
+    pub fn hang(&mut self, season: Season, painting: Painting) {
+        self.painter.hang(season, painting);
     }
 
     /// La finestra ha cambiato dimensione.
@@ -158,8 +171,11 @@ impl Renderer {
         }
     }
 
-    /// Disegna la scena e la presenta.
-    pub fn render(&mut self, scene: &Scene) {
+    /// Disegna la scena e la presenta. `elapsed` è il tempo dal frame precedente, per le
+    /// sfumature degli sfondi che arrivano.
+    pub fn render(&mut self, scene: &Scene, elapsed: Duration) {
+        self.painter.backdrops.advance(elapsed);
+        self.painter.backdrops.look(&scene.background);
         let texture = match self.surface.get_current_texture() {
             wgpu::CurrentSurfaceTexture::Success(texture) => texture,
             wgpu::CurrentSurfaceTexture::Suboptimal(texture) => {
@@ -179,20 +195,33 @@ impl Renderer {
     }
 }
 
-/// Disegna la scena in un'immagine RGBA di `width` × `height` pixel, senza finestra: per
-/// controllare il disegno da uno strumento o da un test.
+/// Disegna la scena in un'immagine RGBA di `width` × `height` pixel, senza finestra, con gli
+/// sfondi inclusi nel programma: per controllare il disegno da uno strumento o da un test.
 ///
 /// # Errors
 ///
 /// Vedi [`Error`].
+#[cfg(not(target_arch = "wasm32"))]
 pub fn snapshot(scene: &Scene, width: u32, height: u32) -> Result<Vec<u8>, Error> {
+    use crate::block_on::block_on;
+    use crate::bundled::Bundled;
+    use crate::painting::hang_in_order;
+
     let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
     let adapter = block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default()))
         .map_err(Error::Adapter)?;
     let (device, queue) =
         block_on(adapter.request_device(&device_descriptor(&adapter))).map_err(Error::Device)?;
     let format = wgpu::TextureFormat::Rgba8Unorm;
-    let mut painter = Painter::new(device, queue, format)?;
+    let mut painter = Painter::new(device, queue, format);
+    let mut broken = None;
+    block_on(hang_in_order(&Bundled, Season::Spring, |season, painting| match painting {
+        Ok(painting) => painter.hang(season, painting),
+        Err(error) => broken = Some(error),
+    }));
+    if let Some(error) = broken {
+        return Err(error);
+    }
     let size = wgpu::Extent3d { width, height, depth_or_array_layers: 1 };
     let target = painter.device.create_texture(&wgpu::TextureDescriptor {
         label: Some("istantanea"),
@@ -234,7 +263,7 @@ pub fn snapshot(scene: &Scene, width: u32, height: u32) -> Result<Vec<u8>, Error
 }
 
 impl Painter {
-    fn new(device: wgpu::Device, queue: wgpu::Queue, format: wgpu::TextureFormat) -> Result<Self, Error> {
+    fn new(device: wgpu::Device, queue: wgpu::Queue, format: wgpu::TextureFormat) -> Self {
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("immagine"),
             entries: &[
@@ -262,22 +291,8 @@ impl Painter {
             min_filter: wgpu::FilterMode::Linear,
             ..Default::default()
         });
-        let bind = |image: &qoi::Image, label: &str| {
-            let view = upload(&device, &queue, image, label);
-            device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some(label),
-                layout: &layout,
-                entries: &[
-                    wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&view) },
-                    wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&sampler) },
-                ],
-            })
-        };
-        let backgrounds = BACKGROUNDS
-            .iter()
-            .map(|bytes| qoi::decode(bytes).map(|image| bind(&image, "sfondo")))
-            .collect::<Result<Vec<_>, _>>()
-            .map_err(Error::Asset)?;
+        let white = upload(&device, &queue, &Image { width: 1, height: 1, pixels: vec![255; 4] }, "colore");
+        let tone = image_group(&device, &layout, &sampler, &white, "colore");
 
         let shader = device.create_shader_module(wgpu::include_wgsl!("shader.wgsl"));
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -324,12 +339,36 @@ impl Painter {
         let instances = instance_buffer(&device, INITIAL_INSTANCES, Instance::SIZE);
         let petals = Petals::new(&device, &queue, &layout, format);
         let ornaments = Ornaments::new(&device, &layout, format);
-        Ok(Self { device, queue, pipeline, backgrounds, instances, bytes: Vec::new(), petals, ornaments })
+        Self {
+            device,
+            queue,
+            pipeline,
+            images: layout,
+            sampler,
+            tone,
+            backgrounds: [const { None }; 4],
+            backdrops: Backdrops::default(),
+            instances,
+            bytes: Vec::new(),
+            petals,
+            ornaments,
+        }
+    }
+
+    fn hang(&mut self, season: Season, painting: Painting) {
+        let view = match painting {
+            Painting::Pixels(image) => upload(&self.device, &self.queue, &image, "sfondo"),
+            #[cfg(target_arch = "wasm32")]
+            Painting::Bitmap(bitmap) => upload_bitmap(&self.device, &self.queue, bitmap, "sfondo"),
+        };
+        let group = image_group(&self.device, &self.images, &self.sampler, &view, "sfondo");
+        self.backgrounds[season_index(season)] = Some(group);
+        self.backdrops.hang(season);
     }
 
     fn paint(&mut self, scene: &Scene, view: &wgpu::TextureView, width: u32, height: u32) {
         let layout = Layout::new(width, height);
-        let frame = Frame::new(scene, &layout);
+        let frame = Frame::with_backdrops(scene, &layout, &self.backdrops);
         self.upload_instances(&frame);
         let mut encoder = self.device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
         {
@@ -366,8 +405,14 @@ impl Painter {
                 }
                 match batch.draw {
                     Draw::Sprites(texture) => {
-                        let Texture::Background(season) = texture;
-                        let group = &self.backgrounds[season_index(season)];
+                        let group = match texture {
+                            Texture::Tone => &self.tone,
+                            // Il frame chiede un dipinto solo se è arrivato.
+                            Texture::Background(season) => match &self.backgrounds[season_index(season)] {
+                                Some(group) => group,
+                                None => continue,
+                            },
+                        };
                         pass.set_pipeline(&self.pipeline);
                         pass.set_vertex_buffer(0, self.instances.slice(..));
                         pass.set_bind_group(0, group, &[]);
@@ -657,7 +702,24 @@ fn instance_buffer(device: &wgpu::Device, count: usize, size: usize) -> wgpu::Bu
     })
 }
 
-fn upload(device: &wgpu::Device, queue: &wgpu::Queue, image: &qoi::Image, label: &str) -> wgpu::TextureView {
+fn image_group(
+    device: &wgpu::Device,
+    layout: &wgpu::BindGroupLayout,
+    sampler: &wgpu::Sampler,
+    view: &wgpu::TextureView,
+    label: &str,
+) -> wgpu::BindGroup {
+    device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some(label),
+        layout,
+        entries: &[
+            wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(view) },
+            wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(sampler) },
+        ],
+    })
+}
+
+fn upload(device: &wgpu::Device, queue: &wgpu::Queue, image: &Image, label: &str) -> wgpu::TextureView {
     let size = wgpu::Extent3d { width: image.width, height: image.height, depth_or_array_layers: 1 };
     let texture = device.create_texture(&wgpu::TextureDescriptor {
         label: Some(label),
@@ -679,13 +741,48 @@ fn upload(device: &wgpu::Device, queue: &wgpu::Queue, image: &qoi::Image, label:
     texture.create_view(&wgpu::TextureViewDescriptor::default())
 }
 
-const fn season_index(season: Season) -> usize {
-    match season {
-        Season::Spring => 0,
-        Season::Summer => 1,
-        Season::Autumn => 2,
-        Season::Winter => 3,
-    }
+/// Un'immagine decodificata dal browser va sulla GPU senza passare dal wasm: con WebGPU la copia
+/// la fa il browser, con WebGL 2 `texSubImage2D`. WebGL 2 accetta da un `ImageBitmap` solo copie
+/// dall'origine, senza capovolgere e senza premoltiplicare: così si chiede. La texture deve poter
+/// essere anche destinazione di disegno, come vuole WebGPU per queste copie.
+#[cfg(target_arch = "wasm32")]
+fn upload_bitmap(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    bitmap: web_sys::ImageBitmap,
+    label: &str,
+) -> wgpu::TextureView {
+    let size = wgpu::Extent3d { width: bitmap.width(), height: bitmap.height(), depth_or_array_layers: 1 };
+    let texture = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some(label),
+        size,
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::Rgba8Unorm,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING
+            | wgpu::TextureUsages::COPY_DST
+            | wgpu::TextureUsages::RENDER_ATTACHMENT,
+        view_formats: &[],
+        texture_binding_view_dimension: None,
+    });
+    queue.copy_external_image_to_texture(
+        &wgpu::CopyExternalImageSourceInfo {
+            source: wgpu::ExternalImageSource::ImageBitmap(bitmap),
+            origin: wgpu::Origin2d::ZERO,
+            flip_y: false,
+        },
+        wgpu::CopyExternalImageDestInfo {
+            texture: &texture,
+            mip_level: 0,
+            origin: wgpu::Origin3d::ZERO,
+            aspect: wgpu::TextureAspect::All,
+            color_space: wgpu::PredefinedColorSpace::Srgb,
+            premultiplied_alpha: false,
+        },
+        size,
+    );
+    texture.create_view(&wgpu::TextureViewDescriptor::default())
 }
 
 #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "limitato alla finestra")]

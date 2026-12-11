@@ -8,6 +8,7 @@ use hirahira_core::{PairKinds, Season};
 use hirahira_game::{Image, Scene, Sprite};
 use hirahira_garden::{Blossom, Fill, Palette, Rgb, Rig};
 
+use crate::backdrop::{Backdrops, Layer};
 use crate::ink::{Mark, Stroke};
 use crate::layout::{Layout, Rect};
 use crate::mount::{self, Ornament};
@@ -55,6 +56,9 @@ impl Instance {
 pub enum Texture {
     /// Lo sfondo di una stagione.
     Background(Season),
+    /// Un pixel bianco, tinto dal colore dell'istanza: il colore medio di uno sfondo che non è
+    /// ancora arrivato (ADR 0017).
+    Tone,
 }
 
 /// Un petalo di un'immagine vettoriale, con la sua forma già nel buffer dei vertici.
@@ -170,15 +174,22 @@ const SHINE_PATH: (f32, f32) = (-0.2, 1.2);
 const NO_SHINE: f32 = -10.0;
 
 impl Frame {
-    /// Il frame della scena con questa disposizione.
+    /// Il frame della scena con questa disposizione, con tutti i dipinti degli sfondi appesi.
     #[must_use]
     pub fn new(scene: &Scene, layout: &Layout) -> Self {
+        Self::with_backdrops(scene, layout, &Backdrops::HUNG)
+    }
+
+    /// Il frame della scena con questa disposizione, mentre i dipinti degli sfondi arrivano
+    /// (ADR 0017).
+    #[must_use]
+    pub fn with_backdrops(scene: &Scene, layout: &Layout, backdrops: &Backdrops) -> Self {
         let mut frame = Self::default();
         let background = scene.background;
         if background.mix < 1.0 {
-            frame.background(layout, background.previous, 1.0);
+            frame.background(layout, backdrops.layer(background.previous, 1.0), background.previous);
         }
-        frame.background(layout, background.season, background.mix);
+        frame.background(layout, backdrops.layer(background.season, background.mix), background.season);
 
         for ornament in mount::behind(layout, &background) {
             frame.ornament(ornament);
@@ -240,16 +251,22 @@ impl Frame {
         }
     }
 
-    /// Lo sfondo copre tutta la finestra, tagliando ciò che avanza.
-    fn background(&mut self, layout: &Layout, season: Season, opacity: f32) {
+    /// Lo sfondo copre tutta la finestra, tagliando ciò che avanza: il colore medio della stagione
+    /// finché il dipinto non c'è, poi il dipinto.
+    fn background(&mut self, layout: &Layout, layer: Layer, season: Season) {
         let window = layout.window;
+        let centre = (window.width / 2.0, window.height / 2.0);
+        if let Some(colour) = layer.tone {
+            let uv = ([0.0, 0.0], [1.0, 1.0]);
+            self.quad(layout, centre, centre, Paint { texture: Texture::Tone, uv, colour });
+        }
+        let Some(opacity) = layer.painting else { return };
         let aspect = window.width / window.height;
         let (half_u, half_v) = if aspect > BACKGROUND_ASPECT {
             (0.5, 0.5 * BACKGROUND_ASPECT / aspect)
         } else {
             (0.5 * aspect / BACKGROUND_ASPECT, 0.5)
         };
-        let centre = (window.width / 2.0, window.height / 2.0);
         let uv = ([0.5 - half_u, 0.5 - half_v], [0.5 + half_u, 0.5 + half_v]);
         let texture = Texture::Background(season);
         self.quad(
