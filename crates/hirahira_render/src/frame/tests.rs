@@ -11,13 +11,14 @@ fn an_instance_fills_exactly_its_slot_in_the_gpu_buffer() {
         uv_min: [7.0, 8.0],
         uv_max: [9.0, 10.0],
         colour: [11.0, 12.0, 13.0, 14.0],
+        light: [15.0, 16.0, 17.0],
     };
     let mut bytes = Vec::new();
     instance.write(&mut bytes);
     assert_eq!(bytes.len(), Instance::SIZE);
     let floats: Vec<f32> =
         bytes.chunks(4).map(|chunk| f32::from_le_bytes(chunk.try_into().unwrap())).collect();
-    assert_eq!(floats, (1..=14).map(|value| f32::from(u8::try_from(value).unwrap())).collect::<Vec<_>>());
+    assert_eq!(floats, (1..=17).map(|value| f32::from(u8::try_from(value).unwrap())).collect::<Vec<_>>());
 }
 
 use core::f32::consts::FRAC_PI_2;
@@ -31,7 +32,11 @@ fn close(left: f32, right: f32) -> bool {
 }
 
 fn sprite(image: Image, x: f32, y: f32) -> Sprite {
-    Sprite { image, x, y, scale: 1.0, rotation: 0.0, opacity: 1.0 }
+    Sprite::new(image, x, y)
+}
+
+fn board_instance(frame: &Frame) -> Instance {
+    frame.instances[frame.batches[2].instances.start as usize]
 }
 
 fn scene(sprites: Vec<Sprite>) -> Scene {
@@ -158,4 +163,46 @@ fn the_preview_shows_the_next_pair_larger_than_the_one_after() {
     );
     assert_eq!((preview[1].uv_min, preview[1].uv_max), atlas::uv(Image::Blossom(Blossom::Jade, Pose::Idle)));
     assert!(preview[1].centre[1] > preview[0].centre[1], "il secondo fiore sta sopra");
+}
+
+#[test]
+fn a_squashed_sprite_is_wider_than_it_is_tall() {
+    let layout = layout();
+    let squashed = Sprite { scale_x: 1.2, scale_y: 0.8, ..sprite(Image::Bridge, 1.0, 1.0) };
+    let drawn = board_instance(&Frame::new(&scene(vec![squashed]), &layout));
+    let half = TILE_SPAN * layout.cell / 2.0;
+    assert!(close(drawn.axis_x[0], half * 1.2 * 2.0 / 1600.0) && close(drawn.axis_x[1], 0.0));
+    assert!(close(drawn.axis_y[0], 0.0) && close(drawn.axis_y[1], half * 0.8 * 2.0 / 900.0));
+}
+
+#[test]
+fn light_is_a_warm_glow_that_fades_with_the_sprite() {
+    let glowing =
+        Sprite { light: 0.5, opacity: 0.5, ..sprite(Image::Blossom(Blossom::Sakura, Pose::Idle), 1.0, 1.0) };
+    let frame = Frame::new(&scene(vec![glowing]), &layout());
+    assert_eq!(board_instance(&frame).light, LIGHT.map(|value| value * 0.25));
+    assert!(close(board_instance(&frame).light[0], 0.25) && board_instance(&frame).light[2] < 0.25);
+    let unlit = frame.batches.iter().filter(|batch| batch.texture != Texture::Atlas || batch.clip.is_none());
+    for batch in unlit {
+        let range = batch.instances.start as usize..batch.instances.end as usize;
+        assert!(frame.instances[range].iter().all(|instance| instance.light == [0.0; 3]));
+    }
+}
+
+#[test]
+fn a_tint_multiplies_the_colour_of_the_image() {
+    let warm = [1.0, 0.8, 0.5];
+    let sprites = vec![
+        Sprite { tint: warm, ..sprite(Image::Bridge, 1.0, 1.0) },
+        Sprite {
+            tint: warm,
+            opacity: 0.5,
+            ..sprite(Image::Petal(0, Tint::Blossom(Blossom::Jade)), 1.0, 1.0)
+        },
+    ];
+    let frame = Frame::new(&scene(sprites), &layout());
+    assert_eq!(board_instance(&frame).colour, [1.0, 0.8, 0.5, 1.0]);
+    let petal = frame.instances[frame.batches[3].instances.end as usize - 1];
+    let [red, green, blue] = atlas::tint(Image::Petal(0, Tint::Blossom(Blossom::Jade)));
+    assert_eq!(petal.colour, [red * 0.5, green * 0.8 * 0.5, blue * 0.5 * 0.5, 0.5]);
 }
