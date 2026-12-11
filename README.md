@@ -11,6 +11,7 @@ Il design è nel documento di design; le decisioni architetturali in [`docs/adr`
 | `crates/hirahira_core` | le regole: deterministiche, `no_std`, senza dipendenze né allocazioni |
 | `crates/hirahira_game` | l'applicazione: sessione a 60 tick al secondo, scena e animazioni |
 | `crates/hirahira_render` | il disegno con wgpu: disposizione, atlante, quadrilateri, decodifica QOI |
+| `crates/hirahira_audio` | l'audio: musica generativa ed effetti sintetizzati, uscita con cpal |
 | `crates/hirahira` | l'app per macOS con winit: composition root e tastiera |
 | `crates/hirahira_assets` | lo strumento che prepara atlante e sfondi |
 | `assets/art` | sprite e sfondi sorgente, con il brief per rigenerarli |
@@ -38,6 +39,7 @@ cargo run --release -p hirahira_assets -- assets/art assets/build   # rigenera g
 | Girare in senso orario | ↑, X oppure W |
 | Girare in senso antiorario | Z oppure Q |
 | Scendere più veloce | ↓ oppure S |
+| Togliere o rimettere l'audio | M |
 
 ## License
 

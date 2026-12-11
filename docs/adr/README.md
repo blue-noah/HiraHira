@@ -9,3 +9,4 @@
 | [0005](0005-test-e-quality-gate.md) | Test e quality gate |
 | [0006](0006-licenza-e-dipendenze.md) | Licenza proprietaria e dipendenze |
 | [0007](0007-asset-pipeline.md) | Asset preparati in anticipo, in QOI |
+| [0008](0008-audio-sintetizzato.md) | Audio sintetizzato nel codice |
