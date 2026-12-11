@@ -37,6 +37,7 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
         proxy: event_loop.create_proxy(),
         last: None,
         focused: true,
+        paused: false,
         error: None,
     };
     platform::run(event_loop, app)
@@ -55,6 +56,8 @@ pub(crate) struct App {
     proxy: EventLoopProxy<Ready>,
     last: Option<Instant>,
     focused: bool,
+    /// Messa in pausa con P: la partita resta ferma finché non si preme di nuovo.
+    paused: bool,
     pub(crate) error: Option<Box<dyn std::error::Error>>,
 }
 
@@ -117,8 +120,8 @@ impl App {
         let now = Instant::now();
         let elapsed = self.last.map_or_else(Default::default, |last| now - last);
         self.last = Some(now);
-        // Fuori fuoco la partita si ferma: è un gioco rilassante.
-        if self.focused {
+        // In pausa o fuori fuoco la partita si ferma: è un gioco rilassante.
+        if self.focused && !self.paused {
             self.session.advance(elapsed, self.keyboard.buttons());
             if let Some(speaker) = &self.speaker {
                 self.session
@@ -188,6 +191,20 @@ impl ApplicationHandler<Ready> for App {
                 let pressed = event.state.is_pressed();
                 if pressed {
                     self.start_audio();
+                }
+                if key == KeyCode::KeyP {
+                    if pressed {
+                        // I tasti tenuti non devono ripartire da soli alla ripresa.
+                        self.paused = !self.paused;
+                        self.keyboard.release_all();
+                    }
+                    return;
+                }
+                if self.paused {
+                    if pressed {
+                        self.settings_key(key);
+                    }
+                    return;
                 }
                 self.keyboard.set(key, pressed);
                 if pressed {

@@ -48,6 +48,7 @@ cargo run --release -p hirahira_assets -- assets/art assets/build   # rigenera g
 | Scendere più veloce | ↓ oppure S |
 | Togliere o rimettere l'audio | M |
 | Spegnere o riaccendere i suoni d'ambiente | N |
+| Mettere in pausa o riprendere | P |
 | Fiori in gioco, da 2 a 6 (nuova partita) | 2 3 4 5 6 |
 | Velocità successiva, dalla brezza alla tempesta (nuova partita) | V |
 
