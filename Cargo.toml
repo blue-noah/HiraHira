@@ -29,7 +29,16 @@ codegen-units = 1
 panic = "abort"
 strip = true
 
-# Il browser: come release, ma senza togliere le sezioni che wasm-bindgen legge.
+# Il browser: si ottimizza per il peso, che si scarica a ogni visita (ADR 0009). Le voci comuni
+# a release sono ripetute perché un cambio per macOS non cambi il pacchetto web senza volerlo.
 [profile.web]
 inherits = "release"
+# "z" toglie al codice quasi metà del peso rispetto a 3; la decodifica degli sfondi, il
+# lavoro più pesante, non rallenta.
+opt-level = "z"
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+debug = false
+# Senza strip: toglierebbe le sezioni che wasm-bindgen legge. I nomi li toglie wasm-opt.
 strip = false
