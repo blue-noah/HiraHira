@@ -3,12 +3,13 @@
 
 use core::ops::Range;
 
-use hirahira_core::{PairKinds, Season, Variety};
+use hirahira_core::{PairKinds, Season};
 use hirahira_game::{Image, Scene, Sprite};
+use hirahira_garden::{Blossom, Fill, Palette, Rgb, Rig};
 
 use crate::digits;
 use crate::layout::{Layout, Rect};
-use crate::rig::{self, Affine, Fill, Form, Look, Palette, Rgb};
+use crate::rig::{self, Affine, Form, Look};
 
 /// Un quadrilatero di sfondo o di pannello, in coordinate normalizzate del dispositivo (da -1 a 1,
 /// y verso l'alto).
@@ -184,14 +185,16 @@ impl Frame {
             frame.rect(layout, segment, [0.95, 0.95, 0.92, 0.95]);
         }
 
+        // I fiori sono quelli della stagione mostrata: al cambio di stagione cambiano di colpo.
+        let shown = background.season;
         let season = background.tint;
         let lit = |sprite: &Sprite| Sprite { tint: multiply(sprite.tint, season), ..*sprite };
         for sprite in scene.sprites.iter().filter(|sprite| !is_loose(sprite)) {
-            frame.sprite(layout, &lit(sprite), Some(layout.board));
+            frame.sprite(layout, shown, &lit(sprite), Some(layout.board));
         }
-        frame.preview(layout, scene.preview, season);
+        frame.preview(layout, shown, scene.preview, season);
         for sprite in scene.sprites.iter().filter(|sprite| is_loose(sprite)) {
-            frame.sprite(layout, &lit(sprite), None);
+            frame.sprite(layout, shown, &lit(sprite), None);
         }
         frame
     }
@@ -237,13 +240,20 @@ impl Frame {
         self.quad(layout, centre, (rect.width / 2.0, rect.height / 2.0), paint);
     }
 
-    fn sprite(&mut self, layout: &Layout, sprite: &Sprite, clip: Option<Rect>) {
-        self.image(layout, layout.on_board(sprite.x, sprite.y), sprite, clip);
+    fn sprite(&mut self, layout: &Layout, season: Season, sprite: &Sprite, clip: Option<Rect>) {
+        self.image(layout, season, layout.on_board(sprite.x, sprite.y), sprite, clip);
     }
 
     /// Lo sprite con il centro in pixel: la sua posizione sul campo non conta. Ogni immagine è
     /// vettoriale: i petali del suo rig o la sagoma di un fiore.
-    fn image(&mut self, layout: &Layout, (x, y): (f32, f32), sprite: &Sprite, clip: Option<Rect>) {
+    fn image(
+        &mut self,
+        layout: &Layout,
+        season: Season,
+        (x, y): (f32, f32),
+        sprite: &Sprite,
+        clip: Option<Rect>,
+    ) {
         let window = layout.window;
         let radius = FLOWER_RADIUS * layout.cell;
         let place = Place {
@@ -253,7 +263,7 @@ impl Frame {
             light: LIGHT.map(|value| value * sprite.light * sprite.opacity),
             clip,
         };
-        match rig::look(sprite.image) {
+        match rig::look(sprite.image, season) {
             Look::Rig(rig, palette) => self.rig(&place, sprite, rig, palette),
             Look::Silhouette(blossom) => self.silhouette(&place, sprite, blossom),
         }
@@ -261,15 +271,16 @@ impl Frame {
 
     /// I petali di un rig nelle pose dello stato dei petali, con la scala, la rotazione,
     /// l'opacità, la luce e la tinta dello sprite.
-    fn rig(&mut self, place: &Place, sprite: &Sprite, rig: &'static rig::Rig, petals: Palette) {
+    fn rig(&mut self, place: &Place, sprite: &Sprite, rig: &'static Rig, petals: Palette) {
         let shine = sprite.bloom.shine.map_or(NO_SHINE, |shine| between(SHINE_PATH, shine));
-        for placed in rig.petals(sprite.bloom) {
+        for placed in rig::petals(rig, sprite.bloom) {
             let opacity = sprite.opacity * placed.opacity;
             if opacity <= 0.0 {
                 continue;
             }
             let (palette, brush, edge, shine) = match placed.fill {
                 Fill::Petal => (petals, BRUSH_STRENGTH, EDGE_STRENGTH, shine),
+                Fill::Painted(palette) => (palette, BRUSH_STRENGTH, EDGE_STRENGTH, shine),
                 Fill::Plain(palette) => (palette, 0.0, 0.0, NO_SHINE),
             };
             let colour = |rgb: Rgb, extra: f32| tinted(rgb, sprite.tint, extra);
@@ -295,8 +306,8 @@ impl Frame {
 
     /// La sagoma di un fiore: una forma sola, del colore del corpo dei suoi petali, con il bordo
     /// della base, appena accennata.
-    fn silhouette(&mut self, place: &Place, sprite: &Sprite, blossom: Variety) {
-        let Palette { base, middle, .. } = rig::rig(blossom).palette;
+    fn silhouette(&mut self, place: &Place, sprite: &Sprite, blossom: Blossom) {
+        let Palette { base, middle, .. } = blossom.flower().rig.palette;
         let opacity = GHOST_OPACITY * sprite.opacity;
         self.petals.push(Petal {
             x_axis: place.flower.x_axis,
@@ -315,7 +326,7 @@ impl Frame {
     }
 
     /// Le prossime due coppie nel pannello, in verticale come entreranno.
-    fn preview(&mut self, layout: &Layout, pairs: [PairKinds; 2], tint: [f32; 3]) {
+    fn preview(&mut self, layout: &Layout, season: Season, pairs: [PairKinds; 2], tint: [f32; 3]) {
         let panel = layout.panel;
         let cell = layout.cell;
         for ((pair, scale), column) in pairs.into_iter().zip(PREVIEW_SCALE).zip([1.0, 2.3]) {
@@ -324,7 +335,7 @@ impl Frame {
             let step = cell * scale;
             for (blossom, y) in [(pair.pivot, bottom - step / 2.0), (pair.satellite, bottom - 1.5 * step)] {
                 let sprite = Sprite { tint, ..Sprite::new(Image::Blossom(blossom), 0.0, 0.0).scaled(scale) };
-                self.image(layout, (x, y), &sprite, None);
+                self.image(layout, season, (x, y), &sprite, None);
             }
         }
     }
