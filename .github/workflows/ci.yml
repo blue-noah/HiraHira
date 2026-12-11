@@ -24,6 +24,9 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Rust cache
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Audio headers
+        # cpal usa ALSA su Linux.
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq libasound2-dev
       - name: Format
         run: cargo fmt --all --check
       - name: Clippy
@@ -40,6 +43,9 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Rust cache
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Audio headers
+        # cpal usa ALSA su Linux.
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq libasound2-dev
       - name: Install cargo-llvm-cov
         uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
         with:
@@ -47,7 +53,7 @@ jobs:
       - name: Tests with coverage gate
         run: >-
           cargo llvm-cov --workspace --exclude hirahira --locked
-          --ignore-filename-regex '(hirahira_render/src/gpu\.rs|/examples/)'
+          --ignore-filename-regex '(hirahira_render/src/gpu\.rs|hirahira_audio/src/speaker\.rs|/examples/)'
           --fail-under-lines 100 --fail-under-regions 100 --fail-under-functions 100
 
   # Nessun mutante sopravvissuto né in timeout nel core (ADR 0005).

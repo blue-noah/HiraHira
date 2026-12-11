@@ -13,6 +13,7 @@ rust-version = "1.97.1"
 hirahira_core = { path = "crates/hirahira_core" }
 hirahira_game = { path = "crates/hirahira_game" }
 hirahira_render = { path = "crates/hirahira_render" }
+hirahira_audio = { path = "crates/hirahira_audio" }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
