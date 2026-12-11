@@ -18,7 +18,8 @@ La versione per il browser deve essere raggiungibile da subito e da chiunque, al
   - `www` resta il vecchio sito;
   - la posta resta su register.it.
 
-- `web/_headers` chiede al browser di ricontrollare a ogni visita pagina, `hirahira.js` e `hirahira_bg.wasm`. I due file vanno sempre in coppia, perché i nomi che il JS chiama nel wasm cambiano a ogni build. Con la cache di 4 ore che Cloudflare dà ai `.js`, un browser poteva unire il JS vecchio al wasm nuovo e fermarsi con un `TypeError`.
+- **Versione della build.** `hirahira.js` e `hirahira_bg.wasm` vanno sempre in coppia, perché i nomi che il JS chiama nel wasm cambiano a ogni build. `scripts/build-web.sh` li mette in `/v/<impronta>/`, dove l'impronta sono i primi 12 caratteri dello SHA-256 dei due file, e scrive quell'indirizzo in `index.html`.
+- **Cache.** `web/_headers` lascia in cache per un anno i file in `/v/` e chiede di ricontrollare solo la pagina. Prima un browser poteva tenere per 4 ore il JS vecchio, unirlo al wasm nuovo e fermarsi con un `TypeError`.
 
 ## Conseguenze
 
