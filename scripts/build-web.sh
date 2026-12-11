@@ -1,16 +1,34 @@
 #!/usr/bin/env zsh
 # Compila HiraHira per il browser in web/dist.
 # Richiede il target wasm32-unknown-unknown e wasm-bindgen-cli della stessa versione del crate
-# wasm-bindgen in Cargo.lock.
+# wasm-bindgen in Cargo.lock. Se c'è wasm-opt (binaryen), riduce il wasm con -Oz; senza, il
+# pacchetto funziona ma pesa di più. Con HIRAHIRA_WASM_OPT=required la sua mancanza è un errore,
+# come in CI.
 set -euo pipefail
 
 root=${0:A:h:h}
 out=$root/web/dist
+target=${CARGO_TARGET_DIR:-$root/target}
+
+if (( ! $+commands[wasm-opt] )) && [[ ${HIRAHIRA_WASM_OPT:-} == required ]]; then
+  print -u2 "errore: wasm-opt non trovato, ma HIRAHIRA_WASM_OPT=required"
+  exit 1
+fi
 
 cargo build --profile web --locked --package hirahira --target wasm32-unknown-unknown --manifest-path $root/Cargo.toml
 rm -rf $out
 wasm-bindgen --target web --no-typescript --out-dir $out \
-  $root/target/wasm32-unknown-unknown/web/hirahira.wasm
+  $target/wasm32-unknown-unknown/web/hirahira.wasm
+
+wasm=$out/hirahira_bg.wasm
+if (( $+commands[wasm-opt] )); then
+  # -Oz toglie anche la sezione dei nomi: gli errori in console mostrano indici, non funzioni.
+  wasm-opt -Oz $wasm -o $wasm.opt
+  mv $wasm.opt $wasm
+else
+  print -u2 "attenzione: wasm-opt non trovato, il wasm resta più pesante (brew install binaryen)"
+fi
+
 # Il sito: la pagina di presentazione (index.html), il gioco (play.html) e le immagini.
 cp -R $root/web/site/. $out/
-print "pronto in $out: servilo con  python3 -m http.server -d $out 8080"
+print "pronto in $out ($(( $(wc -c < $wasm) / 1024 )) KiB di wasm): servilo con  python3 -m http.server -d $out 8080"

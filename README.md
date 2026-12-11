@@ -9,8 +9,9 @@ Il design è nel documento di design; le decisioni architetturali in [`docs/adr`
 | Percorso | Contenuto |
 | --- | --- |
 | `crates/hirahira_core` | le regole: deterministiche, `no_std`, senza dipendenze né allocazioni |
+| `crates/hirahira_garden` | il catalogo dei fiori: arene, stagioni, fiori e i loro rig, con le regole di leggibilità come test; `no_std` |
 | `crates/hirahira_game` | l'applicazione: sessione a 60 tick al secondo, scena e animazioni |
-| `crates/hirahira_render` | il disegno con wgpu: disposizione, rig vettoriali e loro sagome, tassellatore, pennellate, decodifica QOI degli sfondi |
+| `crates/hirahira_render` | il disegno con wgpu: disposizione, pose dei petali e sagome dei rig, tassellatore, pennellate, decodifica QOI degli sfondi |
 | `crates/hirahira_audio` | l'audio: musica generativa ed effetti sintetizzati, uscita con cpal |
 | `crates/hirahira` | l'app per macOS e browser con winit: composition root, tastiera, piattaforme |
 | `crates/hirahira_assets` | lo strumento che prepara gli sfondi |
@@ -27,6 +28,7 @@ cargo run --release -p hirahira              # gioca su macOS
 ./scripts/build-web.sh && python3 -m http.server -d web/dist 8080   # gioca nel browser, in locale
 cargo run --release -p hirahira_render --example snapshot -- /tmp/frames   # frame in PNG
 cargo run --release -p hirahira_render --example gallery -- /tmp/tavola.png   # tutte le immagini vettoriali, grandi
+cargo run --release -p hirahira_render --example catalogue -- /tmp/catalogo  # i fiori di ogni stagione, in campo e ingranditi
 cargo run --release -p hirahira_audio --example listen -- /tmp/suoni       # 45 s per stagione in WAV
 cargo test                                   # test
 cargo llvm-cov --workspace --exclude hirahira --ignore-filename-regex '(gpu\.rs|speaker\.rs|/examples/)'   # copertura (100%)
@@ -35,6 +37,16 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo deny check
 cargo run --release -p hirahira_assets -- assets/art assets/build   # rigenera gli sfondi
 ```
+
+## Nel browser
+
+`./scripts/build-web.sh` prepara in `web/dist` il gioco per il browser (ADR 0009). Servono:
+
+- il target `wasm32-unknown-unknown` (`rustup target add wasm32-unknown-unknown`);
+- `wasm-bindgen-cli` 0.2.130, la stessa versione di `Cargo.lock` (`cargo install wasm-bindgen-cli --version 0.2.130`);
+- facoltativo, `wasm-opt` di binaryen (`brew install binaryen`), che toglie circa 1,3 MB al wasm. Se manca, lo script avvisa e il pacchetto funziona lo stesso, solo più pesante. Con `HIRAHIRA_WASM_OPT=required`, come in CI, la sua mancanza è un errore.
+
+Il profilo `web` ottimizza per il peso (`opt-level = "z"`). Il wasm pesa circa 9 MB, 6,3 MB con brotli: quasi tutto sono gli sfondi inclusi nel binario.
 
 ## Comandi di gioco
 

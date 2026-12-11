@@ -13,6 +13,7 @@
 | [0009](0009-versione-browser.md) | Versione per browser in WebAssembly |
 | [0010](0010-fiori-vettoriali.md) | Fiori vettoriali animati, con pennellate nello shader |
 | [0011](0011-posti-astratti.md) | Il core conosce posti, non fiori |
+| [0012](0012-catalogo-in-codice.md) | Il catalogo dei fiori è codice |
 | [0013](0013-impostazioni.md) | Impostazioni e salvataggio |
 | [0014](0014-suoni-di-stagione.md) | Ogni stagione ha i suoi suoni |
 | [0015](0015-pubblicazione-web.md) | Pubblicazione web su Cloudflare Pages |
