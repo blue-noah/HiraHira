@@ -12,6 +12,11 @@ La versione per il browser deve essere raggiungibile da subito e da chiunque, al
 
 - La versione per il browser si pubblica su **Cloudflare Pages**, nel progetto `hirahira`, con il dominio personalizzato `hirahira.keepcalm.fun`.
 - Pubblica il workflow `deploy`, che parte dopo ogni CI verde di un push su `main`. Non ricompila niente: prende il pacchetto `hirahira-web` prodotto e verificato dal job `web` della CI, cioè proprio quello che la CI ha controllato.
+- Il sito ha due pagine, entrambe in `web/site` e copiate in `web/dist` da `scripts/build-web.sh`:
+  - `/` è la presentazione in inglese, indicizzabile, con il manuale e i 24 fiori;
+  - `/play` è il gioco, escluso dall'indice con `noindex`.
+
+  Completano il sito `robots.txt`, `sitemap.xml` e i dati strutturati schema.org (`VideoGame`).
 - Le credenziali sono due segreti del repository, `CLOUDFLARE_API_TOKEN` (con il solo permesso Cloudflare Pages: Edit) e `CLOUDFLARE_ACCOUNT_ID`. Finché mancano, il workflow avvisa e non pubblica.
 - Il resto del dominio non si tocca:
   - `keepcalm.fun` resta libero per altri giochi o per una pagina di presentazione;

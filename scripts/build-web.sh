@@ -11,5 +11,6 @@ cargo build --profile web --locked --package hirahira --target wasm32-unknown-un
 rm -rf $out
 wasm-bindgen --target web --no-typescript --out-dir $out \
   $root/target/wasm32-unknown-unknown/web/hirahira.wasm
-cp $root/web/index.html $out/
+# Il sito: la pagina di presentazione (index.html), il gioco (play.html) e le immagini.
+cp -R $root/web/site/. $out/
 print "pronto in $out: servilo con  python3 -m http.server -d $out 8080"
