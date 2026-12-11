@@ -35,14 +35,17 @@ else
   print -u2 "attenzione: wasm-opt non trovato, il wasm resta più pesante (brew install binaryen)"
 fi
 
+# Il sito: la pagina di presentazione (index.html), il gioco (play.html) e le immagini.
+cp -R $root/web/site/. $out/
+cp $root/web/_headers $out/
 # JS e wasm vanno in coppia: finiscono in una cartella con l'impronta della build, che il browser
-# può tenere in cache per sempre. Solo index.html, che li indica, si ricontrolla a ogni visita.
+# può tenere in cache per sempre. Solo le pagine, che li indicano, si ricontrollano a ogni visita.
 version=$(cat $out/hirahira.js $wasm | shasum -a 256 | cut -c1-12)
 mkdir -p $out/v/$version
 mv $out/hirahira.js $wasm $out/v/$version/
-sed "s|\./hirahira\.js|./v/$version/hirahira.js|" $root/web/index.html > $out/index.html
-grep -q "v/$version/hirahira.js" $out/index.html || { print -u2 "errore: index.html non importa ./hirahira.js"; exit 1 }
-cp $root/web/_headers $out/
+sed -i.bak "s|\./hirahira\.js|/v/$version/hirahira.js|" $out/play.html
+rm -f $out/play.html.bak
+grep -q "/v/$version/hirahira.js" $out/play.html || { print -u2 "errore: play.html non importa ./hirahira.js"; exit 1 }
 mkdir -p $out/backgrounds
 cp $backgrounds $out/backgrounds/
 print "pronto in $out, versione $version, sfondi $HIRAHIRA_BACKGROUNDS_VERSION ($(( $(wc -c < $out/v/$version/hirahira_bg.wasm) / 1024 )) KiB di wasm): servilo con  python3 -m http.server -d $out 8080"

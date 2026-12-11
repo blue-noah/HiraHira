@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Play HiraHira</title>
+  <meta name="description" content="Play HiraHira, a calm falling-blossom puzzle game, right in your browser.">
+  <meta name="robots" content="noindex, follow">
+  <link rel="canonical" href="https://hirahira.keepcalm.fun/">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <style>
+    html, body { margin: 0; height: 100%; background: #1d2a22; overflow: hidden; }
+    canvas { display: block; width: 100vw; height: 100vh; outline: none; }
+    #hint {
+      position: fixed; left: 50%; bottom: 1.2rem; transform: translateX(-50%);
+      font: 15px/1.4 system-ui, sans-serif; color: #f4efe6; background: rgb(0 0 0 / 0.35);
+      padding: 0.4rem 0.9rem; border-radius: 999px; pointer-events: none; white-space: nowrap;
+      transition: opacity 1s;
+    }
+    #home {
+      position: fixed; left: 1rem; top: 1rem; font: 14px/1 system-ui, sans-serif; color: #f4efe6;
+      background: rgb(0 0 0 / 0.3); padding: 0.45rem 0.8rem; border-radius: 999px; text-decoration: none;
+      opacity: 0.55; transition: opacity 0.3s;
+    }
+    #home:hover, #home:focus-visible { opacity: 1; }
+  </style>
+</head>
+<body>
+  <a id="home" href="/">← HiraHira</a>
+  <div id="hint">← → move · ↑ X rotate · Z rotate back · ↓ drop faster · P pause · M sound · N ambience · 2–6 blossoms · V pace</div>
+  <script type="module">
+    import init from "./hirahira.js";
+    await init();
+    // Il canvas creato dal gioco riceve subito i tasti.
+    document.querySelector("canvas")?.focus();
+    setTimeout(() => document.getElementById("hint").style.opacity = 0, 9000);
+  </script>
+</body>
+</html>

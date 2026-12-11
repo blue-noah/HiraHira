@@ -2,7 +2,7 @@
 
 ## Stato
 
-Proposta. Diventa accettata quando il gioco è stato provato online, con WebGPU e con WebGL 2. Supera in parte l'ADR 0007 per il browser.
+Accettata. Provata in Chromium con WebGPU e con WebGL 2: sfondi dritti, colori giusti, nessun errore in console.
 
 ## Contesto
 
