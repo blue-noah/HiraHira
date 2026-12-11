@@ -18,11 +18,13 @@ Il design è nel documento di design; le decisioni architetturali in [`docs/adr`
 | `assets/build` | sfondi pronti per il gioco, generati da `hirahira-assets` |
 | `docs/adr` | decisioni architetturali |
 
+Si gioca nel browser su <https://hirahira.keepcalm.fun>, aggiornato da solo a ogni unione in `main` (ADR 0015).
+
 ## Comandi
 
 ```sh
 cargo run --release -p hirahira              # gioca su macOS
-./scripts/build-web.sh && python3 -m http.server -d web/dist 8080   # gioca nel browser
+./scripts/build-web.sh && python3 -m http.server -d web/dist 8080   # gioca nel browser, in locale
 cargo run --release -p hirahira_render --example snapshot -- /tmp/frames   # frame in PNG
 cargo run --release -p hirahira_render --example gallery -- /tmp/tavola.png   # tutte le immagini vettoriali, grandi
 cargo run --release -p hirahira_audio --example listen -- /tmp/suoni       # 45 s per stagione in WAV
