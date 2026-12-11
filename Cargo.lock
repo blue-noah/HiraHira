@@ -573,6 +573,7 @@ dependencies = [
  "hirahira_render",
  "wasm-bindgen",
  "wasm-bindgen-futures",
+ "web-sys",
  "web-time",
  "winit",
 ]

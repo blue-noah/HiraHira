@@ -6,6 +6,7 @@ mod native {
     use std::sync::Arc;
     use std::time::{SystemTime, UNIX_EPOCH};
 
+    use hirahira_game::{Settings, SettingsStore};
     use hirahira_render::{Renderer, block_on};
     use winit::dpi::LogicalSize;
     use winit::event_loop::{EventLoop, EventLoopProxy};
@@ -47,12 +48,68 @@ mod native {
     pub(crate) fn report(error: &dyn std::error::Error) {
         eprintln!("HiraHira: {error}");
     }
+
+    /// Le impostazioni in `~/Library/Application Support/HiraHira/settings.toml`.
+    pub(crate) struct Store {
+        path: Option<std::path::PathBuf>,
+    }
+
+    impl Store {
+        pub(crate) fn open() -> Self {
+            let path = std::env::var_os("HOME").map(|home| {
+                std::path::PathBuf::from(home).join("Library/Application Support/HiraHira/settings.toml")
+            });
+            Self { path }
+        }
+    }
+
+    impl SettingsStore for Store {
+        fn load(&mut self) -> Settings {
+            let text = self.path.as_ref().and_then(|path| std::fs::read_to_string(path).ok());
+            text.map_or_else(Settings::default, |text| Settings::from_toml(&text))
+        }
+
+        fn save(&mut self, settings: Settings) {
+            let Some(path) = &self.path else { return };
+            let written = path
+                .parent()
+                .map_or(Ok(()), std::fs::create_dir_all)
+                .and_then(|()| std::fs::write(path, settings.to_toml()));
+            if let Err(error) = written {
+                report(&error);
+            }
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use hirahira_game::Pace;
+
+        use super::*;
+
+        #[test]
+        fn settings_survive_a_restart_in_a_file() {
+            let folder = std::env::temp_dir().join(format!("hirahira-settings-{}", std::process::id()));
+            let path = folder.join("nuova/settings.toml");
+            let mut store = Store { path: Some(path.clone()) };
+            assert_eq!(store.load(), Settings::default(), "senza file valgono quelle predefinite");
+            let chosen =
+                Settings { pace: Pace::Breeze, sound: false, ..Settings::default().with_blossoms(3) };
+            store.save(chosen);
+            assert_eq!(Store { path: Some(path) }.load(), chosen, "un archivio nuovo rilegge il file");
+            let _ = std::fs::remove_dir_all(folder);
+            let mut nowhere = Store { path: None };
+            nowhere.save(chosen);
+            assert_eq!(nowhere.load(), Settings::default());
+        }
+    }
 }
 
 #[cfg(target_arch = "wasm32")]
 mod web {
     use std::sync::Arc;
 
+    use hirahira_game::{Settings, SettingsStore};
     use hirahira_render::Renderer;
     use wasm_bindgen::JsValue;
     use winit::event_loop::{EventLoop, EventLoopProxy};
@@ -100,6 +157,35 @@ mod web {
 
     pub(crate) fn report(error: &dyn std::error::Error) {
         console_error(&JsValue::from_str(&format!("HiraHira: {error}")));
+    }
+
+    /// La chiave delle impostazioni nello spazio della pagina.
+    const KEY: &str = "hirahira-settings";
+
+    /// Le impostazioni nel `localStorage` della pagina.
+    pub(crate) struct Store {
+        storage: Option<web_sys::Storage>,
+    }
+
+    impl Store {
+        pub(crate) fn open() -> Self {
+            Self { storage: web_sys::window().and_then(|window| window.local_storage().ok().flatten()) }
+        }
+    }
+
+    impl SettingsStore for Store {
+        fn load(&mut self) -> Settings {
+            let text = self.storage.as_ref().and_then(|storage| storage.get_item(KEY).ok().flatten());
+            text.map_or_else(Settings::default, |text| Settings::from_toml(&text))
+        }
+
+        fn save(&mut self, settings: Settings) {
+            if let Some(storage) = &self.storage
+                && storage.set_item(KEY, &settings.to_toml()).is_err()
+            {
+                console_error(&JsValue::from_str("HiraHira: impostazioni non salvate"));
+            }
+        }
     }
 
     #[wasm_bindgen::prelude::wasm_bindgen]

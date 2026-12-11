@@ -12,6 +12,7 @@ Il gioco ha una licenza proprietaria, almeno per ora, e punta a un binario picco
 
 - Licenza proprietaria, "all rights reserved" (`LICENSE`); i crate del workspace non si pubblicano.
 - Il gioco dipende solo da `wgpu`, `winit` e `cpal`. Il core non ha dipendenze.
+- Nel browser servono anche i ponti verso JavaScript, già dipendenze di wgpu e winit: `wasm-bindgen`, `wasm-bindgen-futures`, `web-time` e `web-sys`, quest'ultimo per ricordare le impostazioni (ADR 0013).
 - Strumenti di build e test possono usare altre librerie.
 - Sono ammesse solo dipendenze con licenze permissive, controllate da `cargo deny` (`deny.toml`).
 

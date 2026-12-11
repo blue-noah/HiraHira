@@ -4,8 +4,7 @@
 use std::sync::Arc;
 
 use hirahira_audio::{Cue, Speaker};
-use hirahira_core::Rules;
-use hirahira_game::Session;
+use hirahira_game::{Session, Settings, SettingsStore};
 use hirahira_render::Renderer;
 use winit::application::ApplicationHandler;
 use winit::event::WindowEvent;
@@ -14,7 +13,7 @@ use winit::keyboard::{KeyCode, PhysicalKey};
 use winit::window::{Window, WindowId};
 
 use crate::keyboard::Keyboard;
-use crate::platform::{self, Instant};
+use crate::platform::{self, Instant, Store};
 
 /// Il disegno è pronto, o non si può fare.
 pub(crate) type Ready = Result<Renderer, hirahira_render::Error>;
@@ -22,15 +21,17 @@ pub(crate) type Ready = Result<Renderer, hirahira_render::Error>;
 /// Apre la finestra e gioca finché non viene chiusa.
 pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
     let seed = platform::seed();
-    let session = Session::new(Rules::default(), seed)?;
+    let mut store = Store::open();
+    let settings = store.load();
+    let session = Session::new(settings.rules(), seed)?;
     let event_loop = EventLoop::<Ready>::with_user_event().build()?;
     let app = App {
         session,
         seed,
         keyboard: Keyboard::default(),
         speaker: None,
-        muted: false,
-        ambience: true,
+        settings,
+        store,
         window: None,
         renderer: None,
         proxy: event_loop.create_proxy(),
@@ -46,9 +47,9 @@ pub(crate) struct App {
     seed: u32,
     keyboard: Keyboard,
     speaker: Option<Speaker>,
-    muted: bool,
-    /// I suoni d'ambiente: si spengono con N, finché non ci sarà il menu.
-    ambience: bool,
+    /// Le scelte del giocatore. Finché non c'è il menu si cambiano con i tasti (ADR 0013).
+    settings: Settings,
+    store: Store,
     window: Option<Arc<Window>>,
     renderer: Option<Renderer>,
     proxy: EventLoopProxy<Ready>,
@@ -63,11 +64,47 @@ impl App {
         if self.speaker.is_none() {
             // Senza audio si gioca lo stesso.
             self.speaker = Speaker::start(self.seed).inspect_err(|error| platform::report(error)).ok();
-            if let Some(speaker) = &self.speaker {
-                speaker.set_volume(if self.muted { 0.0 } else { 1.0 });
-                speaker.set_ambience(self.ambience);
+            self.apply_audio();
+        }
+    }
+
+    fn apply_audio(&self) {
+        if let Some(speaker) = &self.speaker {
+            speaker.set_volume(if self.settings.sound { 1.0 } else { 0.0 });
+            speaker.set_ambience(self.settings.ambience);
+        }
+    }
+
+    /// Cambia le impostazioni e le ricorda. Se cambiano le regole comincia una partita nuova.
+    fn change(&mut self, settings: Settings) {
+        let restart = settings.rules() != self.settings.rules();
+        self.settings = settings;
+        self.store.save(settings);
+        self.apply_audio();
+        if restart {
+            match Session::new(settings.rules(), platform::seed()) {
+                Ok(session) => self.session = session,
+                Err(error) => platform::report(&error),
             }
         }
+    }
+
+    /// I tasti delle impostazioni, finché non c'è il menu: M suono, N ambiente, da 2 a 6 i fiori,
+    /// V la velocità.
+    fn settings_key(&mut self, key: KeyCode) {
+        let settings = self.settings;
+        let changed = match key {
+            KeyCode::KeyM => Settings { sound: !settings.sound, ..settings },
+            KeyCode::KeyN => Settings { ambience: !settings.ambience, ..settings },
+            KeyCode::KeyV => Settings { pace: settings.pace.next(), ..settings },
+            KeyCode::Digit2 => settings.with_blossoms(2),
+            KeyCode::Digit3 => settings.with_blossoms(3),
+            KeyCode::Digit4 => settings.with_blossoms(4),
+            KeyCode::Digit5 => settings.with_blossoms(5),
+            KeyCode::Digit6 => settings.with_blossoms(6),
+            _ => return,
+        };
+        self.change(changed);
     }
 
     fn fail(&mut self, event_loop: &ActiveEventLoop, error: Box<dyn std::error::Error>) {
@@ -153,17 +190,8 @@ impl ApplicationHandler<Ready> for App {
                     self.start_audio();
                 }
                 self.keyboard.set(key, pressed);
-                if key == KeyCode::KeyM && pressed {
-                    self.muted = !self.muted;
-                    if let Some(speaker) = &self.speaker {
-                        speaker.set_volume(if self.muted { 0.0 } else { 1.0 });
-                    }
-                }
-                if key == KeyCode::KeyN && pressed {
-                    self.ambience = !self.ambience;
-                    if let Some(speaker) = &self.speaker {
-                        speaker.set_ambience(self.ambience);
-                    }
+                if pressed {
+                    self.settings_key(key);
                 }
             }
             WindowEvent::RedrawRequested => self.frame(),
