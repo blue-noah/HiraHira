@@ -22,6 +22,8 @@ pub struct Scene {
     pub score: u32,
     /// L'anello della catena in corso, zero se non c'è catena.
     pub chain: u8,
+    /// Quanto il colore si è spento verso i grigi, da 0 a 1: il segno della pausa.
+    pub grey: f32,
 }
 
 /// Lo sfondo: durante un cambio di stagione la nuova si sovrappone alla precedente.

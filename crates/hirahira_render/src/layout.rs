@@ -31,6 +31,8 @@ pub struct Layout {
 /// Larghezza del gruppo campo + spazio + pannello, in celle.
 const GROUP_COLUMNS: f32 = 6.0 + 0.8 + PANEL_COLUMNS;
 const PANEL_COLUMNS: f32 = 3.2;
+/// L'altezza del pannello, in celle: la tavoletta con le due sedi e il punteggio (ADR 0016).
+const PANEL_ROWS: f32 = 4.6;
 /// Margine verticale complessivo, in celle.
 const MARGIN_ROWS: f32 = 1.6;
 const MARGIN_COLUMNS: f32 = 1.0;
@@ -51,7 +53,7 @@ impl Layout {
             x: left + (GROUP_COLUMNS - PANEL_COLUMNS) * cell,
             y: top,
             width: PANEL_COLUMNS * cell,
-            height: 6.0 * cell,
+            height: PANEL_ROWS * cell,
         };
         Self { window: Rect { x: 0.0, y: 0.0, width, height }, cell, board, panel }
     }
@@ -85,7 +87,7 @@ mod tests {
         let group_centre = (layout.board.x + layout.panel.x + layout.panel.width) / 2.0;
         assert!(close(group_centre, 960.0));
         assert!(close(layout.panel.x - layout.board.x - layout.board.width, 0.8 * layout.cell));
-        assert!(close(layout.panel.height, 6.0 * layout.cell));
+        assert!(close(layout.panel.height, 4.6 * layout.cell));
         assert_eq!(layout.window, Rect { x: 0.0, y: 0.0, width: 1920.0, height: 1080.0 });
     }
 

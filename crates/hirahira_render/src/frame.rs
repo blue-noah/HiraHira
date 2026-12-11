@@ -1,5 +1,6 @@
-//! Traduce una scena in istanze pronte per la GPU: quadrilateri per sfondi e pannelli, petali per
-//! tutto il resto (ADR 0010), raggruppati per disegno e ritaglio nell'ordine della scena.
+//! Traduce una scena in istanze pronte per la GPU: quadrilateri per gli sfondi, ornamenti per il
+//! rotolo e la tavoletta (ADR 0016), petali per fiori e segni a mano (ADR 0010), raggruppati per
+//! disegno e ritaglio nell'ordine della scena.
 
 use core::ops::Range;
 
@@ -7,11 +8,12 @@ use hirahira_core::{PairKinds, Season};
 use hirahira_game::{Image, Scene, Sprite};
 use hirahira_garden::{Blossom, Fill, Palette, Rgb, Rig};
 
-use crate::digits;
+use crate::ink::{Mark, Stroke};
 use crate::layout::{Layout, Rect};
+use crate::mount::{self, Ornament};
 use crate::rig::{self, Affine, Form, Look};
 
-/// Un quadrilatero di sfondo o di pannello, in coordinate normalizzate del dispositivo (da -1 a 1,
+/// Un quadrilatero di sfondo, in coordinate normalizzate del dispositivo (da -1 a 1,
 /// y verso l'alto).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Instance {
@@ -27,18 +29,21 @@ pub struct Instance {
     pub uv_max: [f32; 2],
     /// Il colore per cui moltiplicare la texture, premoltiplicato.
     pub colour: [f32; 4],
+    /// Quanto spegnere il colore verso i grigi, da 0 a 1.
+    pub grey: f32,
 }
 
 impl Instance {
     /// La dimensione di un'istanza nel buffer della GPU.
-    pub const SIZE: usize = 14 * 4;
+    pub const SIZE: usize = 15 * 4;
 
     /// I byte da copiare nel buffer della GPU, nell'ordine dello shader.
     pub fn write(&self, out: &mut Vec<u8>) {
         let floats = [self.centre, self.axis_x, self.axis_y, self.uv_min, self.uv_max]
             .into_iter()
             .flatten()
-            .chain(self.colour);
+            .chain(self.colour)
+            .chain([self.grey]);
         for value in floats {
             out.extend_from_slice(&value.to_le_bytes());
         }
@@ -50,8 +55,6 @@ impl Instance {
 pub enum Texture {
     /// Lo sfondo di una stagione.
     Background(Season),
-    /// Un pixel bianco, per i pannelli e le cifre.
-    White,
 }
 
 /// Un petalo di un'immagine vettoriale, con la sua forma già nel buffer dei vertici.
@@ -110,6 +113,10 @@ pub enum Draw {
     Sprites(Texture),
     /// Petali con una forma, da [`Frame::petals`].
     Petals(Form),
+    /// Le parti del rotolo e della tavoletta, da [`Frame::ornaments`].
+    Ornaments,
+    /// Tratti a mano con una forma, da [`Frame::petals`].
+    Ink(Stroke),
 }
 
 /// Un gruppo di istanze disegnate allo stesso modo e con lo stesso ritaglio.
@@ -128,8 +135,10 @@ pub struct Batch {
 pub struct Frame {
     /// I quadrilateri di tutti i gruppi.
     pub instances: Vec<Instance>,
-    /// I petali di tutti i gruppi.
+    /// I petali e i tratti a mano di tutti i gruppi.
     pub petals: Vec<Petal>,
+    /// Le parti del rotolo e della tavoletta di tutti i gruppi.
+    pub ornaments: Vec<Ornament>,
     /// I gruppi, nell'ordine in cui disegnarli.
     pub batches: Vec<Batch>,
 }
@@ -147,11 +156,8 @@ const LIGHT: [f32; 3] = [1.0, 0.94, 0.89];
 /// La sagoma di atterraggio è appena accennata, con pennellate leggere.
 const GHOST_OPACITY: f32 = 0.3;
 const GHOST_BRUSH: f32 = 0.35;
-/// I pannelli scuriscono appena il giardino.
-const PANEL_SHADE: f32 = 0.3;
 /// Il rapporto larghezza / altezza degli sfondi.
 const BACKGROUND_ASPECT: f32 = 16.0 / 9.0;
-const PREVIEW_SCALE: [f32; 2] = [0.9, 0.7];
 /// Il raggio di un'immagine vettoriale, in celle: un petalo lungo 1 arriva fin qui.
 const FLOWER_RADIUS: f32 = 0.47;
 /// Quanto si vedono le pennellate sui petali, da 0 a 1.
@@ -174,15 +180,11 @@ impl Frame {
         }
         frame.background(layout, background.season, background.mix);
 
-        let shade = [0.0, 0.0, 0.0, PANEL_SHADE];
-        let pad = 0.15 * layout.cell;
-        for area in [layout.board, layout.panel] {
-            frame.rect(layout, grow(area, pad), shade);
+        for ornament in mount::behind(layout, &background) {
+            frame.ornament(ornament);
         }
-        let digit_height = 0.7 * layout.cell;
-        let score_origin = (layout.panel.x + 0.35 * layout.cell, layout.panel.y + 4.6 * layout.cell);
-        for segment in digits::segments(scene.score, score_origin, digit_height) {
-            frame.rect(layout, segment, [0.95, 0.95, 0.92, 0.95]);
+        for mark in mount::marks(layout, &background, scene.score) {
+            frame.mark(layout, &mark);
         }
 
         // I fiori sono quelli della stagione mostrata: al cambio di stagione cambiano di colpo.
@@ -192,11 +194,35 @@ impl Frame {
         for sprite in scene.sprites.iter().filter(|sprite| !is_loose(sprite)) {
             frame.sprite(layout, shown, &lit(sprite), Some(layout.board));
         }
+        frame.ornament(mount::mist(layout, &background));
         frame.preview(layout, shown, scene.preview, season);
         for sprite in scene.sprites.iter().filter(|sprite| is_loose(sprite)) {
             frame.sprite(layout, shown, &lit(sprite), None);
         }
+        frame.fade_to_grey(scene.grey);
         frame
+    }
+
+    /// Spegne il colore di tutto verso i grigi: lo sfondo e il rotolo negli shader, i petali e i
+    /// tratti a mano qui.
+    fn fade_to_grey(&mut self, amount: f32) {
+        if amount <= 0.0 {
+            return;
+        }
+        for instance in &mut self.instances {
+            instance.grey = amount;
+            instance.colour = greyed(instance.colour, amount);
+        }
+        for ornament in &mut self.ornaments {
+            ornament.grey = amount;
+        }
+        for petal in &mut self.petals {
+            petal.base = greyed(petal.base, amount);
+            petal.middle = greyed(petal.middle, amount);
+            petal.tip = greyed(petal.tip, amount);
+            let [red, green, blue, _] = greyed([petal.light[0], petal.light[1], petal.light[2], 0.0], amount);
+            petal.light = [red, green, blue];
+        }
     }
 
     /// L'ultima istanza aggiunta entra nel gruppo in corso, se si disegna allo stesso modo, o ne
@@ -204,7 +230,8 @@ impl Frame {
     fn extend(&mut self, draw: Draw, clip: Option<Rect>) {
         let count = match draw {
             Draw::Sprites(_) => self.instances.len(),
-            Draw::Petals(_) => self.petals.len(),
+            Draw::Petals(_) | Draw::Ink(_) => self.petals.len(),
+            Draw::Ornaments => self.ornaments.len(),
         };
         let end = u32::try_from(count).unwrap_or(u32::MAX);
         match self.batches.last_mut() {
@@ -233,11 +260,14 @@ impl Frame {
         );
     }
 
-    fn rect(&mut self, layout: &Layout, rect: Rect, colour: [f32; 4]) {
-        let centre = (rect.x + rect.width / 2.0, rect.y + rect.height / 2.0);
-        let uv = ([0.0, 0.0], [1.0, 1.0]);
-        let paint = Paint { texture: Texture::White, uv, colour };
-        self.quad(layout, centre, (rect.width / 2.0, rect.height / 2.0), paint);
+    fn ornament(&mut self, ornament: Ornament) {
+        self.ornaments.push(ornament);
+        self.extend(Draw::Ornaments, None);
+    }
+
+    fn mark(&mut self, layout: &Layout, mark: &Mark) {
+        self.petals.push(mark.petal(layout));
+        self.extend(Draw::Ink(mark.stroke), None);
     }
 
     fn sprite(&mut self, layout: &Layout, season: Season, sprite: &Sprite, clip: Option<Rect>) {
@@ -325,17 +355,13 @@ impl Frame {
         self.extend(Draw::Petals(Form::Silhouette(blossom)), place.clip);
     }
 
-    /// Le prossime due coppie nel pannello, in verticale come entreranno.
+    /// Le prossime due coppie nelle loro sedi della tavoletta, in verticale come entreranno.
     fn preview(&mut self, layout: &Layout, season: Season, pairs: [PairKinds; 2], tint: [f32; 3]) {
-        let panel = layout.panel;
-        let cell = layout.cell;
-        for ((pair, scale), column) in pairs.into_iter().zip(PREVIEW_SCALE).zip([1.0, 2.3]) {
-            let x = panel.x + column * cell;
-            let bottom = panel.y + 3.4 * cell - (1.0 - scale) * cell;
-            let step = cell * scale;
-            for (blossom, y) in [(pair.pivot, bottom - step / 2.0), (pair.satellite, bottom - 1.5 * step)] {
-                let sprite = Sprite { tint, ..Sprite::new(Image::Blossom(blossom), 0.0, 0.0).scaled(scale) };
-                self.image(layout, season, (x, y), &sprite, None);
+        for (pair, slot) in pairs.into_iter().zip(mount::slots(layout)) {
+            for (blossom, y) in [(pair.pivot, slot.pivot), (pair.satellite, slot.satellite)] {
+                let sprite =
+                    Sprite { tint, ..Sprite::new(Image::Blossom(blossom), 0.0, 0.0).scaled(slot.scale) };
+                self.image(layout, season, (slot.x, y), &sprite, None);
             }
         }
     }
@@ -358,6 +384,7 @@ impl Frame {
             uv_min,
             uv_max,
             colour: paint.colour,
+            grey: 0.0,
         });
         self.extend(Draw::Sprites(paint.texture), None);
     }
@@ -374,6 +401,16 @@ struct Place {
     light: [f32; 3],
     clip: Option<Rect>,
 }
+
+/// Il colore con i primi tre valori spenti di `amount` verso il loro grigio, il quarto com'è.
+fn greyed([red, green, blue, extra]: [f32; 4], amount: f32) -> [f32; 4] {
+    let grey = LUMA[0] * red + LUMA[1] * green + LUMA[2] * blue;
+    let towards = |value: f32| value + (grey - value) * amount;
+    [towards(red), towards(green), towards(blue), extra]
+}
+
+/// Il peso di rosso, verde e blu nella luminosità (Rec. 709), lo stesso di `shader.wgsl`.
+const LUMA: [f32; 3] = [0.2126, 0.7152, 0.0722];
 
 /// Il colore sRGB moltiplicato per la tinta, con il quarto valore `extra`.
 fn tinted(rgb: Rgb, tint: [f32; 3], extra: f32) -> [f32; 4] {
@@ -393,10 +430,6 @@ fn is_loose(sprite: &Sprite) -> bool {
 /// Un valore tra `low` e `high`: `t` va da 0 a 1.
 fn between((low, high): (f32, f32), t: f32) -> f32 {
     low + (high - low) * t
-}
-
-fn grow(rect: Rect, by: f32) -> Rect {
-    Rect { x: rect.x - by, y: rect.y - by, width: rect.width + 2.0 * by, height: rect.height + 2.0 * by }
 }
 
 #[cfg(test)]

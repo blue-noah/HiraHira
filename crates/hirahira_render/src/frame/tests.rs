@@ -11,13 +11,14 @@ fn an_instance_fills_exactly_its_slot_in_the_gpu_buffer() {
         uv_min: [7.0, 8.0],
         uv_max: [9.0, 10.0],
         colour: [11.0, 12.0, 13.0, 14.0],
+        grey: 15.0,
     };
     let mut bytes = Vec::new();
     instance.write(&mut bytes);
     assert_eq!(bytes.len(), Instance::SIZE);
     let floats: Vec<f32> =
         bytes.chunks(4).map(|chunk| f32::from_le_bytes(chunk.try_into().unwrap())).collect();
-    assert_eq!(floats, (1..=14).map(|value| f32::from(u8::try_from(value).unwrap())).collect::<Vec<_>>());
+    assert_eq!(floats, (1..=15).map(|value| f32::from(u8::try_from(value).unwrap())).collect::<Vec<_>>());
 }
 
 #[test]
@@ -67,6 +68,7 @@ fn scene(sprites: Vec<Sprite>) -> Scene {
         preview: [SAKURA_PAIR, SAKURA_PAIR],
         score: 8,
         chain: 0,
+        grey: 0.0,
     }
 }
 
@@ -125,31 +127,38 @@ fn rgb(colour: Rgb) -> [f32; 3] {
 }
 
 #[test]
-fn a_settled_season_draws_one_background_then_panels_board_and_overlay() {
+fn a_settled_season_draws_the_garden_the_scroll_its_ink_the_board_the_mist_and_the_overlay() {
     let frame = Frame::new(&scene(vec![sprite(Image::Bridge, 1.0, 0.5)]), &layout());
     assert_eq!(
-        draws(&frame)[..5],
+        draws(&frame)[..8],
         [
             (Draw::Sprites(Texture::Background(Season::Spring)), false),
-            (Draw::Sprites(Texture::White), false),
+            (Draw::Ornaments, false),
+            (Draw::Ink(Stroke::Cord), false),
+            (Draw::Ink(Stroke::Brush), false),
             (petal(Shape::Filament), true),
             (petal(Shape::Leaf), true),
+            (Draw::Ornaments, false),
             (petal(Shape::Ribbon), false),
         ]
     );
-    assert_eq!(frame.batches[2].clip, Some(layout().board));
-    let total = |petals: bool| -> usize {
-        let chosen = frame.batches.iter().filter(|batch| matches!(batch.draw, Draw::Petals(_)) == petals);
+    assert_eq!(frame.batches[4].clip, Some(layout().board));
+    let total = |kind: fn(&Draw) -> bool| -> usize {
+        let chosen = frame.batches.iter().filter(|batch| kind(&batch.draw));
         chosen.map(|batch| batch.instances.len()).sum()
     };
-    assert_eq!(total(false), frame.instances.len());
-    assert_eq!(total(true), frame.petals.len());
-    // Due pannelli e i sette segmenti dell'otto.
-    assert_eq!(frame.batches[1].instances.len(), 2 + 7);
-    // Lo stelo e le anteprime, due sakura e due giade vettoriali.
+    assert_eq!(total(|draw| matches!(draw, Draw::Sprites(_))), frame.instances.len());
+    assert_eq!(total(|draw| matches!(draw, Draw::Petals(_) | Draw::Ink(_))), frame.petals.len());
+    assert_eq!(total(|draw| matches!(draw, Draw::Ornaments)), frame.ornaments.len());
+    // Il rotolo e la tavoletta sotto i fiori, la foschia sopra.
+    let background = scene(Vec::new()).background;
+    assert_eq!(frame.ornaments.len(), mount::behind(&layout(), &background).len() + 1);
+    assert_eq!(frame.ornaments.last(), Some(&mount::mist(&layout(), &background)));
+    // I segni a mano, lo stelo e le anteprime: due forsizie e due sakura vettoriali.
+    let marks = mount::marks(&layout(), &background, 8).len();
     let preview = 2 * elements(Variety::First) + 2 * elements(Variety::Fifth);
-    assert_eq!(frame.petals.len(), rig_elements(image_rig(Image::Bridge)) + preview);
-    assert!(frame.batches[4..].iter().all(|batch| batch.clip.is_none()));
+    assert_eq!(frame.petals.len(), marks + rig_elements(image_rig(Image::Bridge)) + preview);
+    assert!(frame.batches[6..].iter().all(|batch| batch.clip.is_none()));
 }
 
 #[test]
@@ -278,11 +287,14 @@ fn the_wind_peels_frost_like_a_blossom() {
 }
 
 #[test]
-fn the_score_is_written_in_the_panel() {
-    let mut scored = scene(Vec::new());
-    scored.score = 1111;
-    let frame = Frame::new(&scored, &layout());
-    assert_eq!(frame.batches[1].instances.len(), 2 + 4 * 2);
+fn the_score_is_written_in_the_panel_one_brush_stroke_per_segment() {
+    let brushes = |score: u32| {
+        let frame = Frame::new(&Scene { score, ..scene(Vec::new()) }, &layout());
+        let ink = frame.batches.iter().filter(|batch| batch.draw == Draw::Ink(Stroke::Brush));
+        ink.map(|batch| batch.instances.len()).sum::<usize>()
+    };
+    assert_eq!(brushes(1111), brushes(8) - 7 + 4 * 2);
+    assert_eq!(brushes(88), brushes(8) + 7);
 }
 
 #[test]
@@ -290,7 +302,7 @@ fn the_preview_shows_the_next_pair_larger_than_the_one_after() {
     let frame = Frame::new(&scene(Vec::new()), &layout());
     let forsythia = elements(Variety::First);
     let flower = forsythia + elements(Variety::Fifth);
-    let petals = &frame.petals;
+    let petals = &loose_petals(&frame);
     let size = |petal: &Petal| petal.x_axis[0];
     assert_eq!(petals.len(), 2 * flower);
     assert!(size(&petals[flower]) > 0.0);
@@ -458,4 +470,34 @@ fn neighbouring_blossoms_of_the_same_shape_share_one_draw() {
         .collect();
     let kiku = Blossom::new(Season::Autumn, Variety::First).flower().rig.elements();
     assert_eq!(board, [(petal(Shape::Scale), 2 * kiku)]);
+}
+
+#[test]
+fn a_paused_scene_fades_every_colour_towards_its_grey() {
+    let layout = Layout::new(1200, 800);
+    let sprites = vec![Sprite::new(Image::Blossom(Variety::Second), 2.5, 3.5)];
+    let coloured = Frame::new(&scene(sprites.clone()), &layout);
+    let grey = Frame::new(&Scene { grey: 1.0, ..scene(sprites.clone()) }, &layout);
+    let half = Frame::new(&Scene { grey: 0.5, ..scene(sprites) }, &layout);
+    assert!(coloured.instances.iter().all(|instance| instance.grey == 0.0));
+    assert!(grey.instances.iter().all(|instance| instance.grey == 1.0), "lo sfondo si spegne nello shader");
+    assert!(coloured.ornaments.iter().all(|ornament| ornament.grey == 0.0));
+    assert!(grey.ornaments.iter().all(|ornament| ornament.grey == 1.0), "anche il rotolo, nel suo shader");
+    let spread = |colour: [f32; 4]| {
+        let [red, green, blue, _] = colour;
+        red.max(green).max(blue) - red.min(green).min(blue)
+    };
+    let colourful = coloured.petals.iter().map(|petal| spread(petal.middle)).fold(0.0, f32::max);
+    assert!(colourful > 0.2, "il fiore ha colore");
+    for petal in &grey.petals {
+        for colour in
+            [petal.base, petal.middle, petal.tip, [petal.light[0], petal.light[1], petal.light[2], 0.0]]
+        {
+            assert!(spread(colour) < 1e-5, "in pausa è tutto grigio");
+        }
+    }
+    let halfway = half.petals.iter().map(|petal| spread(petal.middle)).fold(0.0, f32::max);
+    assert!((halfway - colourful / 2.0).abs() < 1e-4, "a metà il colore è dimezzato");
+    let alpha = |frame: &Frame| frame.petals.iter().map(|petal| petal.base[3]).collect::<Vec<_>>();
+    assert_eq!(alpha(&coloured), alpha(&grey), "l'opacità non cambia");
 }
