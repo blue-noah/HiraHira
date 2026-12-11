@@ -1,12 +1,11 @@
 //! Il disegno di HiraHira con wgpu: un adapter che trasforma una [`Scene`] in pixel (ADR 0002).
 //!
-//! La parte pura (disposizione, atlante, quadrilateri, cifre, QOI, rig dei fiori, tassellatore,
+//! La parte pura (disposizione, quadrilateri, cifre, QOI, rig delle immagini, sagome, tassellatore,
 //! pennellate) è testata; la parte che parla con la GPU sta in [`gpu`] ed è verificata giocando e
 //! con l'esempio `snapshot`.
 //!
 //! [`Scene`]: hirahira_game::Scene
 
-mod atlas;
 mod block_on;
 mod brush;
 mod digits;
@@ -21,4 +20,4 @@ pub use block_on::block_on;
 pub use frame::{Batch, Draw, Frame, Instance, Petal, Texture};
 pub use gpu::{Error, Renderer, snapshot};
 pub use layout::{Layout, Rect};
-pub use rig::Shape;
+pub use rig::{Form, Shape};

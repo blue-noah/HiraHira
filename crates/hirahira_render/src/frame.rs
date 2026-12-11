@@ -1,17 +1,17 @@
-//! Traduce una scena in istanze pronte per la GPU: quadrilateri dell'atlante e petali dei fiori
-//! vettoriali (ADR 0010), raggruppati per disegno e ritaglio nell'ordine della scena.
+//! Traduce una scena in istanze pronte per la GPU: quadrilateri per sfondi e pannelli, petali per
+//! tutto il resto (ADR 0010), raggruppati per disegno e ritaglio nell'ordine della scena.
 
 use core::ops::Range;
 
-use hirahira_core::{PairKinds, Season};
+use hirahira_core::{PairKinds, Season, Variety};
 use hirahira_game::{Image, Scene, Sprite};
 
-use crate::atlas::{self, TILE_SPAN};
 use crate::digits;
 use crate::layout::{Layout, Rect};
-use crate::rig::{self, Affine, Fill, Palette, Rgb, Shape};
+use crate::rig::{self, Affine, Fill, Form, Look, Palette, Rgb};
 
-/// Un quadrilatero, in coordinate normalizzate del dispositivo (da -1 a 1, y verso l'alto).
+/// Un quadrilatero di sfondo o di pannello, in coordinate normalizzate del dispositivo (da -1 a 1,
+/// y verso l'alto).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Instance {
     /// Il centro.
@@ -26,21 +26,18 @@ pub struct Instance {
     pub uv_max: [f32; 2],
     /// Il colore per cui moltiplicare la texture, premoltiplicato.
     pub colour: [f32; 4],
-    /// La luce da sommare dove la texture è opaca, già moltiplicata per l'opacità.
-    pub light: [f32; 3],
 }
 
 impl Instance {
     /// La dimensione di un'istanza nel buffer della GPU.
-    pub const SIZE: usize = 17 * 4;
+    pub const SIZE: usize = 14 * 4;
 
     /// I byte da copiare nel buffer della GPU, nell'ordine dello shader.
     pub fn write(&self, out: &mut Vec<u8>) {
         let floats = [self.centre, self.axis_x, self.axis_y, self.uv_min, self.uv_max]
             .into_iter()
             .flatten()
-            .chain(self.colour)
-            .chain(self.light);
+            .chain(self.colour);
         for value in floats {
             out.extend_from_slice(&value.to_le_bytes());
         }
@@ -52,13 +49,11 @@ impl Instance {
 pub enum Texture {
     /// Lo sfondo di una stagione.
     Background(Season),
-    /// L'atlante degli sprite.
-    Atlas,
     /// Un pixel bianco, per i pannelli e le cifre.
     White,
 }
 
-/// Un petalo di un fiore vettoriale, con la sua forma già nel buffer dei vertici.
+/// Un petalo di un'immagine vettoriale, con la sua forma già nel buffer dei vertici.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Petal {
     /// Dove va il vettore (1, 0) del petalo, in unità del fiore allineate allo schermo.
@@ -113,7 +108,7 @@ pub enum Draw {
     /// Quadrilateri con una texture, da [`Frame::instances`].
     Sprites(Texture),
     /// Petali con una forma, da [`Frame::petals`].
-    Petals(Shape),
+    Petals(Form),
 }
 
 /// Un gruppo di istanze disegnate allo stesso modo e con lo stesso ritaglio.
@@ -138,27 +133,25 @@ pub struct Frame {
     pub batches: Vec<Batch>,
 }
 
-/// Come dipingere un quadrilatero: la texture, il ritaglio, la porzione di texture, il colore e la
-/// luce.
+/// Come dipingere un quadrilatero: la texture, la porzione di texture e il colore.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Paint {
     texture: Texture,
-    clip: Option<Rect>,
     uv: ([f32; 2], [f32; 2]),
     colour: [f32; 4],
-    light: [f32; 3],
 }
 
-/// La luce che si somma agli sprite: un bianco caldo.
+/// La luce che si somma alle immagini: un bianco caldo.
 const LIGHT: [f32; 3] = [1.0, 0.94, 0.89];
-/// La sagoma di atterraggio è appena accennata.
+/// La sagoma di atterraggio è appena accennata, con pennellate leggere.
 const GHOST_OPACITY: f32 = 0.3;
+const GHOST_BRUSH: f32 = 0.35;
 /// I pannelli scuriscono appena il giardino.
 const PANEL_SHADE: f32 = 0.3;
 /// Il rapporto larghezza / altezza degli sfondi.
 const BACKGROUND_ASPECT: f32 = 16.0 / 9.0;
 const PREVIEW_SCALE: [f32; 2] = [0.9, 0.7];
-/// Il raggio di un fiore vettoriale, in celle: un petalo lungo 1 arriva fin qui.
+/// Il raggio di un'immagine vettoriale, in celle: un petalo lungo 1 arriva fin qui.
 const FLOWER_RADIUS: f32 = 0.47;
 /// Quanto si vedono le pennellate sui petali, da 0 a 1.
 const BRUSH_STRENGTH: f32 = 0.75;
@@ -229,65 +222,46 @@ impl Frame {
         let centre = (window.width / 2.0, window.height / 2.0);
         let uv = ([0.5 - half_u, 0.5 - half_v], [0.5 + half_u, 0.5 + half_v]);
         let texture = Texture::Background(season);
-        let paint = Paint { texture, clip: None, uv, colour: [opacity; 4], light: [0.0; 3] };
-        self.quad(layout, centre, (window.width / 2.0, window.height / 2.0), 0.0, paint);
+        self.quad(
+            layout,
+            centre,
+            (window.width / 2.0, window.height / 2.0),
+            Paint { texture, uv, colour: [opacity; 4] },
+        );
     }
 
     fn rect(&mut self, layout: &Layout, rect: Rect, colour: [f32; 4]) {
         let centre = (rect.x + rect.width / 2.0, rect.y + rect.height / 2.0);
         let uv = ([0.0, 0.0], [1.0, 1.0]);
-        let paint = Paint { texture: Texture::White, clip: None, uv, colour, light: [0.0; 3] };
-        self.quad(layout, centre, (rect.width / 2.0, rect.height / 2.0), 0.0, paint);
+        let paint = Paint { texture: Texture::White, uv, colour };
+        self.quad(layout, centre, (rect.width / 2.0, rect.height / 2.0), paint);
     }
 
     fn sprite(&mut self, layout: &Layout, sprite: &Sprite, clip: Option<Rect>) {
-        let centre = layout.on_board(sprite.x, sprite.y);
-        let opacity =
-            if matches!(sprite.image, Image::Ghost(_)) { GHOST_OPACITY } else { 1.0 } * sprite.opacity;
-        self.image(layout, centre, sprite, opacity, clip);
+        self.image(layout, layout.on_board(sprite.x, sprite.y), sprite, clip);
     }
 
-    /// Lo sprite con il centro in pixel: la sua posizione sul campo non conta. I fiori sono
-    /// vettoriali; il resto viene dall'atlante.
-    fn image(
-        &mut self,
-        layout: &Layout,
-        centre: (f32, f32),
-        sprite: &Sprite,
-        opacity: f32,
-        clip: Option<Rect>,
-    ) {
-        if let Image::Blossom(blossom) = sprite.image {
-            self.blossom(layout, centre, sprite, rig::rig(blossom), clip);
-            return;
-        }
-        let half = TILE_SPAN * layout.cell / 2.0;
-        let [red, green, blue] = atlas::tint(sprite.image);
-        let [tint_red, tint_green, tint_blue] = sprite.tint;
-        let colour =
-            [red * tint_red * opacity, green * tint_green * opacity, blue * tint_blue * opacity, opacity];
-        let glow = sprite.light * opacity;
-        let light = LIGHT.map(|value| value * glow);
-        let paint = Paint { texture: Texture::Atlas, clip, uv: atlas::uv(sprite.image), colour, light };
-        self.quad(layout, centre, (half * sprite.scale_x, half * sprite.scale_y), sprite.rotation, paint);
-    }
-
-    /// Un fiore vettoriale: i petali del suo rig nelle pose dello stato dei petali, con la scala, la
-    /// rotazione, l'opacità, la luce e la tinta dello sprite.
-    fn blossom(
-        &mut self,
-        layout: &Layout,
-        (x, y): (f32, f32),
-        sprite: &Sprite,
-        rig: &'static rig::Rig,
-        clip: Option<Rect>,
-    ) {
+    /// Lo sprite con il centro in pixel: la sua posizione sul campo non conta. Ogni immagine è
+    /// vettoriale: i petali del suo rig o la sagoma di un fiore.
+    fn image(&mut self, layout: &Layout, (x, y): (f32, f32), sprite: &Sprite, clip: Option<Rect>) {
         let window = layout.window;
         let radius = FLOWER_RADIUS * layout.cell;
-        let flower = Affine::rotation(sprite.rotation).then(Affine::scale(sprite.scale_x, sprite.scale_y));
-        let centre = [x * 2.0 / window.width - 1.0, 1.0 - y * 2.0 / window.height];
-        let radius = [radius * 2.0 / window.width, radius * 2.0 / window.height];
-        let light = LIGHT.map(|value| value * sprite.light * sprite.opacity);
+        let place = Place {
+            flower: Affine::rotation(sprite.rotation).then(Affine::scale(sprite.scale_x, sprite.scale_y)),
+            centre: [x * 2.0 / window.width - 1.0, 1.0 - y * 2.0 / window.height],
+            radius: [radius * 2.0 / window.width, radius * 2.0 / window.height],
+            light: LIGHT.map(|value| value * sprite.light * sprite.opacity),
+            clip,
+        };
+        match rig::look(sprite.image) {
+            Look::Rig(rig, palette) => self.rig(&place, sprite, rig, palette),
+            Look::Silhouette(blossom) => self.silhouette(&place, sprite, blossom),
+        }
+    }
+
+    /// I petali di un rig nelle pose dello stato dei petali, con la scala, la rotazione,
+    /// l'opacità, la luce e la tinta dello sprite.
+    fn rig(&mut self, place: &Place, sprite: &Sprite, rig: &'static rig::Rig, petals: Palette) {
         let shine = sprite.bloom.shine.map_or(NO_SHINE, |shine| between(SHINE_PATH, shine));
         for placed in rig.petals(sprite.bloom) {
             let opacity = sprite.opacity * placed.opacity;
@@ -295,31 +269,49 @@ impl Frame {
                 continue;
             }
             let (palette, brush, edge, shine) = match placed.fill {
-                Fill::Petal => (rig.palette, BRUSH_STRENGTH, EDGE_STRENGTH, shine),
+                Fill::Petal => (petals, BRUSH_STRENGTH, EDGE_STRENGTH, shine),
                 Fill::Plain(palette) => (palette, 0.0, 0.0, NO_SHINE),
             };
-            let colour = |rgb: Rgb, extra: f32| {
-                let [red, green, blue] = multiply(rgb.map(|value| f32::from(value) / 255.0), sprite.tint);
-                [red, green, blue, extra]
-            };
+            let colour = |rgb: Rgb, extra: f32| tinted(rgb, sprite.tint, extra);
             let Palette { base, middle, tip } = palette;
-            let transform = flower.then(placed.transform);
+            let transform = place.flower.then(placed.transform);
             let seed = 2 * placed.seed;
             self.petals.push(Petal {
                 x_axis: transform.x_axis,
                 y_axis: transform.y_axis,
                 origin: transform.origin,
-                centre,
-                radius,
+                centre: place.centre,
+                radius: place.radius,
                 base: colour(base, opacity),
                 middle: colour(middle, brush),
                 tip: colour(tip, edge),
-                light: light.map(|value| value * placed.opacity),
+                light: place.light.map(|value| value * placed.opacity),
                 brush: [rig::hash(seed), rig::hash(seed + 1)],
                 shine,
             });
-            self.extend(Draw::Petals(placed.shape), clip);
+            self.extend(Draw::Petals(Form::Shape(placed.shape)), place.clip);
         }
+    }
+
+    /// La sagoma di un fiore: una forma sola, del colore del corpo dei suoi petali, con il bordo
+    /// della base, appena accennata.
+    fn silhouette(&mut self, place: &Place, sprite: &Sprite, blossom: Variety) {
+        let Palette { base, middle, .. } = rig::rig(blossom).palette;
+        let opacity = GHOST_OPACITY * sprite.opacity;
+        self.petals.push(Petal {
+            x_axis: place.flower.x_axis,
+            y_axis: place.flower.y_axis,
+            origin: place.flower.origin,
+            centre: place.centre,
+            radius: place.radius,
+            base: tinted(base, sprite.tint, opacity),
+            middle: tinted(middle, sprite.tint, GHOST_BRUSH),
+            tip: tinted(middle, sprite.tint, EDGE_STRENGTH),
+            light: place.light,
+            brush: [0.0, 0.0],
+            shine: NO_SHINE,
+        });
+        self.extend(Draw::Petals(Form::Silhouette(blossom)), place.clip);
     }
 
     /// Le prossime due coppie nel pannello, in verticale come entreranno.
@@ -332,35 +324,50 @@ impl Frame {
             let step = cell * scale;
             for (blossom, y) in [(pair.pivot, bottom - step / 2.0), (pair.satellite, bottom - 1.5 * step)] {
                 let sprite = Sprite { tint, ..Sprite::new(Image::Blossom(blossom), 0.0, 0.0).scaled(scale) };
-                self.image(layout, (x, y), &sprite, 1.0, None);
+                self.image(layout, (x, y), &sprite, None);
             }
         }
     }
 
-    /// Un quadrilatero dato in pixel, ruotato di `rotation` radianti in senso antiorario.
+    /// Un quadrilatero dritto, dato in pixel con il centro e metà dei lati.
     fn quad(
         &mut self,
         layout: &Layout,
         (x, y): (f32, f32),
         (half_width, half_height): (f32, f32),
-        rotation: f32,
         paint: Paint,
     ) {
         let (uv_min, uv_max) = paint.uv;
-        let (sin, cos) = rotation.sin_cos();
         let window = layout.window;
         let (scale_x, scale_y) = (2.0 / window.width, 2.0 / window.height);
         self.instances.push(Instance {
             centre: [x * scale_x - 1.0, 1.0 - y * scale_y],
-            axis_x: [cos * half_width * scale_x, sin * half_width * scale_y],
-            axis_y: [-sin * half_height * scale_x, cos * half_height * scale_y],
+            axis_x: [half_width * scale_x, 0.0],
+            axis_y: [0.0, half_height * scale_y],
             uv_min,
             uv_max,
             colour: paint.colour,
-            light: paint.light,
         });
-        self.extend(Draw::Sprites(paint.texture), paint.clip);
+        self.extend(Draw::Sprites(paint.texture), None);
     }
+}
+
+/// Dove e come si disegna un'immagine: la trasformazione del fiore allineata allo schermo, il
+/// centro e il raggio in coordinate normalizzate, la luce già moltiplicata per l'opacità, il
+/// ritaglio.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Place {
+    flower: Affine,
+    centre: [f32; 2],
+    radius: [f32; 2],
+    light: [f32; 3],
+    clip: Option<Rect>,
+}
+
+/// Il colore sRGB moltiplicato per la tinta, con il quarto valore `extra`.
+fn tinted(rgb: Rgb, tint: [f32; 3], extra: f32) -> [f32; 4] {
+    let [red, green, blue] = multiply(rgb.map(|value| f32::from(value) / 255.0), tint);
+    [red, green, blue, extra]
 }
 
 fn multiply(left: [f32; 3], right: [f32; 3]) -> [f32; 3] {

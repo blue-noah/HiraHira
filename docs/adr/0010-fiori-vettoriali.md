@@ -38,7 +38,7 @@ La B tiene lo stile pittorico, ma la luce dipinta ruota con il petalo e ogni fio
 ## Conseguenze
 
 - **Aspetto.** Fiori nitidi a ogni risoluzione, anche su Retina e nel browser. Lo stile è più grafico delle tavole dipinte; le pennellate lo avvicinano.
-- **Atlante.** Quando steli, brina, scintille e petali in volo saranno vettoriali anche loro, l'atlante degli sprite sparirà (1,3 MB). Questo supera in parte l'ADR 0007, che resterà per gli sfondi.
+- **Atlante.** Steli, brina, scintille e petali in volo sono diventati vettoriali anche loro, e la sagoma di atterraggio è il contorno del rig del suo fiore: l'atlante degli sprite (1,3 MB) è sparito. Questo supera in parte l'ADR 0007, che resta per gli sfondi.
 - **Nuovi fiori.** Un fiore nuovo, e un giardino del piano "fiori dal mondo", diventa dati: forme dei petali, numero, disposizione, colori. Non servono più tavole generate.
 - **Lavoro e test.** Il renderer guadagna un tassellatore, una seconda pipeline per i petali e la texture delle pennellate. La parte pura (curve, rig, tassellatore, texture) è coperta dai test; la parte GPU si controlla con l'esempio `snapshot` (ADR 0005).
 - **Percorso.** Il piano è in `docs/plans/animazioni-vettoriali.md`.

@@ -1,6 +1,6 @@
 [package]
 name = "hirahira_assets"
-description = "Prepara gli asset di HiraHira: toglie lo sfondo blu, ritaglia gli sprite e li riunisce in un atlante"
+description = "Prepara gli sfondi di HiraHira: li riduce alla misura del gioco e li salva in QOI"
 version.workspace = true
 edition.workspace = true
 license-file.workspace = true

@@ -1,5 +1,5 @@
-//! Piccole funzioni di movimento: angoli, frame delle animazioni, ondeggiamento, respiro, fremito,
-//! molle, colpi smorzati, curve di ingresso e apertura dei petali.
+//! Piccole funzioni di movimento: angoli, ondeggiamento, respiro, fremito, molle, colpi smorzati,
+//! curve di ingresso e apertura dei petali.
 
 use core::f32::consts::{FRAC_PI_2, PI, TAU};
 
@@ -19,18 +19,6 @@ pub(crate) const fn angle(orientation: Orientation) -> f32 {
 pub(crate) fn shortest_turn(from: f32, to: f32) -> f32 {
     let turn = (to - from).rem_euclid(TAU);
     if turn > PI { turn - TAU } else { turn }
-}
-
-/// Il frame di un'animazione di `frames` immagini, a questo avanzamento da 0 a 1.
-#[allow(
-    clippy::cast_possible_truncation,
-    clippy::cast_sign_loss,
-    clippy::cast_precision_loss,
-    reason = "l'avanzamento è tra 0 e 1 e i frame sono pochi"
-)]
-pub(crate) fn frame(progress: f32, frames: u8) -> u8 {
-    let last = frames.saturating_sub(1);
-    ((progress.clamp(0.0, 1.0) * f32::from(frames)) as u8).min(last)
 }
 
 /// Quanto ondeggia un fiore fermo in questa cella, in radianti: ogni cella ha la sua fase.
@@ -176,18 +164,6 @@ pub(crate) mod tests {
         assert!(close(shortest_turn(PI, -FRAC_PI_2), FRAC_PI_2));
         assert!(close(shortest_turn(-FRAC_PI_2, PI), -FRAC_PI_2));
         assert!(close(shortest_turn(0.0, PI), PI));
-    }
-
-    #[test]
-    fn frames_split_the_progress_evenly() {
-        assert_eq!(frame(0.0, 5), 0);
-        assert_eq!(frame(0.19, 5), 0);
-        assert_eq!(frame(0.2, 5), 1);
-        assert_eq!(frame(0.99, 5), 4);
-        assert_eq!(frame(1.0, 5), 4);
-        assert_eq!(frame(7.0, 5), 4);
-        assert_eq!(frame(-1.0, 5), 0);
-        assert_eq!(frame(0.5, 0), 0);
     }
 
     #[test]

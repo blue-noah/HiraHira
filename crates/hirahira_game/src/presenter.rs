@@ -4,14 +4,14 @@
 
 use core::f32::consts::{FRAC_PI_2, TAU};
 
-use hirahira_core::{Board, COLUMNS, Cell, Event, Game, Pair, Phase, Position, ROWS, Season};
+use hirahira_core::{Board, COLUMNS, Cell, Event, Game, Pair, Phase, Position, ROWS, Season, Variety};
 
 use crate::motion::{
-    Spring, angle, back_out, between, breath, cup, ease_out, flutter, frame, impulse, scatter,
-    settle_towards_zero, shortest_turn, smoothstep, sway,
+    Spring, angle, back_out, between, breath, cup, ease_out, flutter, impulse, scatter, settle_towards_zero,
+    shortest_turn, smoothstep, sway,
 };
 use crate::particles::Particles;
-use crate::scene::{Background, Bloom, FrostPose, Image, Scene, Sprite};
+use crate::scene::{Background, Bloom, Image, Scene, Sprite};
 
 const CELLS: usize = COLUMNS as usize * ROWS as usize;
 const TICKS_PER_SECOND: f32 = 60.0;
@@ -311,8 +311,8 @@ impl Presenter {
         }
     }
 
-    /// Quando una raffica finisce, i fiori che ha portato via continuano a sfogliarsi fuori dal
-    /// campo, allo stesso ritmo; la brina diventa petali.
+    /// Quando una raffica finisce, i fiori e la brina che ha portato via continuano a sfogliarsi
+    /// fuori dal campo, allo stesso ritmo; la brina lascia anche stelline e gocce.
     fn blow_away(&mut self, before: &Board, phase: Phase, game: &Game) {
         let timing = game.rules().timing;
         let (blown, ticks): (&dyn Fn(Position) -> bool, u16) = match (phase, game.phase()) {
@@ -327,12 +327,15 @@ impl Presenter {
         let life = gust * (1.0 - Bloom::DETACHED) / Bloom::DETACHED;
         for position in Position::all().filter(|position| position.row.is_visible() && blown(*position)) {
             let (x, y) = centre(position);
-            match before.cell(position) {
-                Cell::Blossom(blossom) => {
-                    self.particles.blow(blossom, position, (x, y), 1.0 + CHARGE_GROWTH, life);
+            let image = match before.cell(position) {
+                Cell::Empty => continue,
+                Cell::Blossom(blossom) => Image::Blossom(blossom),
+                Cell::Frost => {
+                    self.particles.burst(Cell::Frost, x + WIND_DRIFT, y);
+                    Image::Frost
                 }
-                cell => self.particles.burst(cell, x + WIND_DRIFT, y),
-            }
+            };
+            self.particles.blow(image, position, (x, y), 1.0 + CHARGE_GROWTH, life);
         }
     }
 
@@ -360,15 +363,31 @@ impl Presenter {
         if phase == Phase::Settling && board.is_floating(position) {
             y -= step;
         }
-        let blowing = is_blowing(phase, position);
-        let blossom = match board.cell(position) {
+        let sprite = match board.cell(position) {
             Cell::Empty => return None,
-            Cell::Frost if blowing => {
-                return Some(Sprite::new(Image::Frost(FrostPose::Melting(frame(step, 3))), x, y));
-            }
-            Cell::Frost => return Some(Sprite::new(Image::Frost(FrostPose::Idle), x, y)),
-            Cell::Blossom(blossom) => blossom,
+            // La brina sta ferma finché il vento non la sfoglia.
+            Cell::Frost => Sprite::new(Image::Frost, x, y),
+            Cell::Blossom(blossom) => self.resting(blossom, position, (x, y), time, alpha),
         };
+        if is_blowing(phase, position) {
+            let sprite = blown(sprite, step, game.chain());
+            // Nella riga nascosta i petali non volano: si vedrebbero sopra il campo.
+            let visible = position.row.is_visible();
+            return Some(if visible { sprite } else { Sprite { bloom: Bloom::OPEN, ..sprite } });
+        }
+        Some(sprite)
+    }
+
+    /// Un fiore posato con centro in (x, y): respira, ondeggia, freme, rimbalza quando atterra e ogni
+    /// tanto lo attraversa un riflesso.
+    fn resting(
+        &self,
+        blossom: Variety,
+        position: Position,
+        (x, y): (f32, f32),
+        time: f32,
+        alpha: f32,
+    ) -> Sprite {
         let size = breath(time, position);
         let squash = self.bounces[index(position)].squash(alpha);
         let (scale_x, scale_y) = (size * (1.0 + SQUASH_WIDENING * squash), size * (1.0 - squash));
@@ -380,14 +399,7 @@ impl Presenter {
             ..Bloom::OPEN
         };
         let sprite = Sprite::new(Image::Blossom(blossom), x, y - size * squash * HALF_HEIGHT);
-        let sprite = Sprite { scale_x, scale_y, rotation: sway(time, position), bloom, ..sprite };
-        if blowing {
-            let sprite = blown(sprite, step, game.chain());
-            // Nella riga nascosta i petali non volano: si vedrebbero sopra il campo.
-            let visible = position.row.is_visible();
-            return Some(if visible { sprite } else { Sprite { bloom: Bloom::OPEN, ..sprite } });
-        }
-        Some(sprite)
+        Sprite { scale_x, scale_y, rotation: sway(time, position), bloom, ..sprite }
     }
 
     fn pair_sprites(

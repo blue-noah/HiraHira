@@ -10,10 +10,9 @@ use crate::brush;
 use crate::frame::{Draw, Frame, Instance, Petal, Texture};
 use crate::layout::Layout;
 use crate::qoi;
-use crate::rig::Shape;
+use crate::rig::Form;
 use crate::tessellate::{Library, Vertex};
 
-const ATLAS: &[u8] = include_bytes!("../../../assets/build/atlas.qoi");
 const BACKGROUNDS: [&[u8]; 4] = [
     include_bytes!("../../../assets/build/garden-spring.qoi"),
     include_bytes!("../../../assets/build/garden-summer.qoi"),
@@ -71,7 +70,6 @@ struct Painter {
     device: wgpu::Device,
     queue: wgpu::Queue,
     pipeline: wgpu::RenderPipeline,
-    atlas: wgpu::BindGroup,
     white: wgpu::BindGroup,
     backgrounds: Vec<wgpu::BindGroup>,
     instances: wgpu::Buffer,
@@ -79,7 +77,7 @@ struct Painter {
     petals: Petals,
 }
 
-/// Tutto ciò che serve per disegnare i fiori vettoriali: le forme tassellate, le pennellate, la
+/// Tutto ciò che serve per disegnare le immagini vettoriali: le forme tassellate, le pennellate, la
 /// pipeline e il buffer dei petali.
 #[derive(Debug)]
 struct Petals {
@@ -87,7 +85,7 @@ struct Petals {
     brush: wgpu::BindGroup,
     vertices: wgpu::Buffer,
     indices: wgpu::Buffer,
-    /// Gli indici di ogni forma, nell'ordine di [`Shape::ALL`].
+    /// Gli indici di ogni forma, nell'ordine di [`Form::all`].
     shapes: Vec<core::ops::Range<u32>>,
     instances: wgpu::Buffer,
     bytes: Vec<u8>,
@@ -261,7 +259,6 @@ impl Painter {
                 ],
             })
         };
-        let atlas = bind(&qoi::decode(ATLAS).map_err(Error::Asset)?, "atlante");
         let white = bind(&qoi::Image { width: 1, height: 1, pixels: vec![255; 4] }, "bianco");
         let backgrounds = BACKGROUNDS
             .iter()
@@ -276,8 +273,7 @@ impl Painter {
             immediate_size: 0,
         });
         let attributes = wgpu::vertex_attr_array![
-            0 => Float32x2, 1 => Float32x2, 2 => Float32x2, 3 => Float32x2, 4 => Float32x2, 5 => Float32x4,
-            6 => Float32x3
+            0 => Float32x2, 1 => Float32x2, 2 => Float32x2, 3 => Float32x2, 4 => Float32x2, 5 => Float32x4
         ];
         let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("sprite"),
@@ -313,7 +309,7 @@ impl Painter {
         });
         let instances = instance_buffer(&device, INITIAL_INSTANCES, Instance::SIZE);
         let petals = Petals::new(&device, &queue, &layout, format);
-        Ok(Self { device, queue, pipeline, atlas, white, backgrounds, instances, bytes: Vec::new(), petals })
+        Ok(Self { device, queue, pipeline, white, backgrounds, instances, bytes: Vec::new(), petals })
     }
 
     fn paint(&mut self, scene: &Scene, view: &wgpu::TextureView, width: u32, height: u32) {
@@ -356,7 +352,6 @@ impl Painter {
                 match batch.draw {
                     Draw::Sprites(texture) => {
                         let group = match texture {
-                            Texture::Atlas => &self.atlas,
                             Texture::White => &self.white,
                             Texture::Background(season) => &self.backgrounds[season_index(season)],
                         };
@@ -365,14 +360,14 @@ impl Painter {
                         pass.set_bind_group(0, group, &[]);
                         pass.draw(0..4, batch.instances.clone());
                     }
-                    Draw::Petals(shape) => {
+                    Draw::Petals(form) => {
                         let petals = &self.petals;
                         pass.set_pipeline(&petals.pipeline);
                         pass.set_vertex_buffer(0, petals.vertices.slice(..));
                         pass.set_vertex_buffer(1, petals.instances.slice(..));
                         pass.set_index_buffer(petals.indices.slice(..), wgpu::IndexFormat::Uint16);
                         pass.set_bind_group(0, &petals.brush, &[]);
-                        pass.draw_indexed(petals.shapes[shape.index()].clone(), 0, batch.instances.clone());
+                        pass.draw_indexed(petals.shapes[form.index()].clone(), 0, batch.instances.clone());
                     }
                 }
             }
@@ -411,7 +406,7 @@ impl Petals {
         layout: &wgpu::BindGroupLayout,
         format: wgpu::TextureFormat,
     ) -> Self {
-        let library = Library::new(Shape::ALL.iter().map(|shape| shape.outline()));
+        let library = Library::new(Form::all().map(|form| form.polygon().tessellate()));
         let mut bytes = Vec::with_capacity(library.vertices.len() * Vertex::SIZE);
         for vertex in &library.vertices {
             vertex.write(&mut bytes);
