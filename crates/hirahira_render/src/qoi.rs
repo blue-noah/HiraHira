@@ -1,17 +1,9 @@
-//! Decodifica del formato QOI (<https://qoiformat.org>), in cui sono salvati atlante e sfondi.
+//! Decodifica del formato QOI (<https://qoiformat.org>), in cui sono salvati gli sfondi inclusi
+//! nel programma per macOS.
 
 use core::fmt;
 
-/// Un'immagine RGBA a 8 bit per canale, riga per riga dall'alto.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Image {
-    /// Larghezza in pixel.
-    pub width: u32,
-    /// Altezza in pixel.
-    pub height: u32,
-    /// I pixel, quattro byte ciascuno.
-    pub pixels: Vec<u8>,
-}
+use crate::painting::Image;
 
 /// Il file non è un QOI valido.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -153,14 +145,6 @@ mod tests {
         pixels.extend_from_slice(&[0, 0, 0, 255].repeat(100));
         let image = decode(&encode(30, 10, &pixels)).unwrap();
         assert_eq!(image.pixels, pixels);
-    }
-
-    #[test]
-    fn the_backgrounds_of_the_game_decode() {
-        let image = decode(include_bytes!("../../../assets/build/garden-winter.qoi")).unwrap();
-        assert_eq!((image.width, image.height), (1280, 720));
-        assert_eq!(image.pixels.len(), 4 * 1280 * 720);
-        assert!(image.pixels.chunks(4).all(|pixel| pixel[3] == 255), "uno sfondo è tutto opaco");
     }
 
     #[test]

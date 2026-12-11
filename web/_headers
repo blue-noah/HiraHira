@@ -13,3 +13,8 @@
   Cache-Control: no-cache
 /v/*
   Cache-Control: public, max-age=31536000, immutable
+# Gli sfondi (ADR 0017) hanno nell'indirizzo una versione ricavata dal loro contenuto (?v=…): un
+# dipinto nuovo ha un indirizzo nuovo, e quelli che non cambiano restano in cache tra una build e
+# l'altra.
+/backgrounds/*
+  Cache-Control: public, max-age=31536000, immutable

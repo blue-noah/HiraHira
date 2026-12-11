@@ -11,12 +11,12 @@ Il design è nel documento di design; le decisioni architetturali in [`docs/adr`
 | `crates/hirahira_core` | le regole: deterministiche, `no_std`, senza dipendenze né allocazioni |
 | `crates/hirahira_garden` | il catalogo dei fiori: arene, stagioni, fiori e i loro rig, con le regole di leggibilità come test; `no_std` |
 | `crates/hirahira_game` | l'applicazione: sessione a 60 tick al secondo, scena e animazioni |
-| `crates/hirahira_render` | il disegno con wgpu: disposizione, pose dei petali e sagome dei rig, tassellatore, pennellate, decodifica QOI degli sfondi |
+| `crates/hirahira_render` | il disegno con wgpu: disposizione, pose dei petali e sagome dei rig, tassellatore, pennellate, sfondi che arrivano e decodifica QOI per macOS |
 | `crates/hirahira_audio` | l'audio: musica generativa ed effetti sintetizzati, uscita con cpal |
 | `crates/hirahira` | l'app per macOS e browser con winit: composition root, tastiera, piattaforme |
 | `crates/hirahira_assets` | lo strumento che prepara gli sfondi |
 | `assets/art` | sfondi sorgente e tavola di concept, con il brief per rigenerarli |
-| `assets/build` | sfondi pronti per il gioco, generati da `hirahira-assets` |
+| `assets/build` | sfondi pronti per il gioco: QOI per macOS, generati da `hirahira-assets`, e WebP per il browser in `web/` |
 | `docs/adr` | decisioni architetturali |
 
 Si gioca nel browser su <https://hirahira.keepcalm.fun/play>; la home page <https://hirahira.keepcalm.fun> presenta il gioco in inglese. Il sito si aggiorna da solo a ogni unione in `main` (ADR 0015).
@@ -35,7 +35,8 @@ cargo llvm-cov --workspace --exclude hirahira --ignore-filename-regex '(gpu\.rs|
 cargo mutants --package hirahira_core        # mutation testing del core
 cargo clippy --workspace --all-targets -- -D warnings
 cargo deny check
-cargo run --release -p hirahira_assets -- assets/art assets/build   # rigenera gli sfondi
+cargo run --release -p hirahira_assets -- assets/art assets/build   # rigenera gli sfondi per macOS
+./scripts/build-web-backgrounds.sh            # rigenera gli sfondi per il browser (serve magick)
 ```
 
 ## Nel browser
@@ -46,7 +47,7 @@ cargo run --release -p hirahira_assets -- assets/art assets/build   # rigenera g
 - `wasm-bindgen-cli` 0.2.130, la stessa versione di `Cargo.lock` (`cargo install wasm-bindgen-cli --version 0.2.130`);
 - facoltativo, `wasm-opt` di binaryen (`brew install binaryen`), che toglie circa 1,3 MB al wasm. Se manca, lo script avvisa e il pacchetto funziona lo stesso, solo più pesante. Con `HIRAHIRA_WASM_OPT=required`, come in CI, la sua mancanza è un errore.
 
-Il profilo `web` ottimizza per il peso (`opt-level = "z"`). Il wasm pesa circa 9 MB, 6,3 MB con brotli: quasi tutto sono gli sfondi inclusi nel binario.
+Il profilo `web` ottimizza per il peso (`opt-level = "z"`). Il wasm pesa circa 2,1 MB, 0,67 MB con brotli. Gli sfondi non sono nel wasm: sono WebP in `web/dist/backgrounds`, e il gioco li scarica dopo essere partito, prima quello della stagione iniziale (ADR 0017).
 
 ## Comandi di gioco
 

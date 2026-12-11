@@ -1,13 +1,14 @@
 //! Ciò che cambia tra macOS e browser: orologio, seme, finestra, avvio del disegno e del ciclo
-//! degli eventi.
+//! degli eventi, impostazioni e galleria degli sfondi (ADR 0017).
 
 #[cfg(not(target_arch = "wasm32"))]
 mod native {
     use std::sync::Arc;
     use std::time::{SystemTime, UNIX_EPOCH};
 
+    use hirahira_core::Season;
     use hirahira_game::{Settings, SettingsStore};
-    use hirahira_render::{Renderer, block_on};
+    use hirahira_render::{Bundled, Renderer, block_on, hang_in_order};
     use winit::dpi::LogicalSize;
     use winit::event_loop::{EventLoop, EventLoopProxy};
     use winit::window::{Window, WindowAttributes};
@@ -32,12 +33,22 @@ mod native {
             .with_min_inner_size(LogicalSize::new(480.0, 400.0))
     }
 
-    /// Prepara il disegno subito e lo consegna al ciclo degli eventi.
-    pub(crate) fn prepare_renderer(window: Arc<Window>, proxy: &EventLoopProxy<Ready>) {
+    /// Prepara il disegno subito, con gli sfondi inclusi nel programma già appesi, e lo consegna
+    /// al ciclo degli eventi: il primo frame mostra già il giardino.
+    pub(crate) fn prepare_renderer(window: Arc<Window>, proxy: &EventLoopProxy<Ready>, first: Season) {
         let size = window.inner_size();
-        let ready = block_on(Renderer::new(window, size.width, size.height));
+        let ready = block_on(async {
+            let mut renderer = Renderer::new(window, size.width, size.height).await?;
+            let mut broken = Ok(());
+            hang_in_order(&Bundled, first, |season, painting| match painting {
+                Ok(painting) => renderer.hang(season, painting),
+                Err(error) => broken = Err(error),
+            })
+            .await;
+            broken.map(|()| Box::new(renderer))
+        });
         // Se il ciclo è già chiuso non c'è più niente da disegnare.
-        let _ = proxy.send_event(ready);
+        let _ = proxy.send_event(Ready::Renderer(ready));
     }
 
     pub(crate) fn run(event_loop: EventLoop<Ready>, mut app: App) -> Result<(), Box<dyn std::error::Error>> {
@@ -109,9 +120,11 @@ mod native {
 mod web {
     use std::sync::Arc;
 
+    use hirahira_core::Season;
     use hirahira_game::{Settings, SettingsStore};
-    use hirahira_render::Renderer;
-    use wasm_bindgen::JsValue;
+    use hirahira_render::{Gallery, Painting, Renderer, file_name, hang_in_order};
+    use wasm_bindgen::{JsCast, JsValue};
+    use wasm_bindgen_futures::JsFuture;
     use winit::event_loop::{EventLoop, EventLoopProxy};
     use winit::platform::web::{EventLoopExtWebSys, WindowAttributesExtWebSys};
     use winit::window::{Window, WindowAttributes};
@@ -138,14 +151,55 @@ mod web {
             .with_prevent_default(true)
     }
 
-    /// Nel browser la GPU risponde in modo asincrono: il disegno arriva al ciclo quando è pronto.
-    pub(crate) fn prepare_renderer(window: Arc<Window>, proxy: &EventLoopProxy<Ready>) {
+    /// Nel browser la GPU risponde in modo asincrono: il disegno arriva al ciclo quando è pronto,
+    /// senza sfondi. Poi si scaricano i dipinti, prima quello della stagione `first`, e ognuno
+    /// arriva al ciclo appena il browser l'ha decodificato (ADR 0017).
+    pub(crate) fn prepare_renderer(window: Arc<Window>, proxy: &EventLoopProxy<Ready>, first: Season) {
         let size = window.inner_size();
         let proxy = proxy.clone();
         wasm_bindgen_futures::spawn_local(async move {
-            let ready = Renderer::new(window, size.width, size.height).await;
-            let _ = proxy.send_event(ready);
+            let ready = Renderer::new(window, size.width, size.height).await.map(Box::new);
+            let drawing = ready.is_ok();
+            let _ = proxy.send_event(Ready::Renderer(ready));
+            if !drawing {
+                return;
+            }
+            hang_in_order(&Downloads, first, |season, painting| match painting {
+                Ok(painting) => {
+                    let _ = proxy.send_event(Ready::Background(season, painting));
+                }
+                // Senza il dipinto resta il colore della stagione: si gioca lo stesso.
+                Err(error) => console_error(&error),
+            })
+            .await;
         });
+    }
+
+    /// La versione degli sfondi, che `scripts/build-web.sh` ricava dal loro contenuto: cambia
+    /// l'indirizzo quando cambiano i dipinti, e il browser può tenerli in cache a lungo.
+    const BACKGROUNDS_VERSION: &str = match option_env!("HIRAHIRA_BACKGROUNDS_VERSION") {
+        Some(version) => version,
+        None => "dev",
+    };
+
+    /// I dipinti pubblicati accanto al gioco in `backgrounds/`, decodificati dal browser.
+    struct Downloads;
+
+    impl Gallery for Downloads {
+        type Error = JsValue;
+
+        async fn painting(&self, season: Season) -> Result<Painting, JsValue> {
+            let window = web_sys::window().ok_or_else(|| JsValue::from_str("HiraHira: niente finestra"))?;
+            let address = format!("backgrounds/{}?v={BACKGROUNDS_VERSION}", file_name(season));
+            let response: web_sys::Response =
+                JsFuture::from(window.fetch_with_str(&address)).await?.dyn_into()?;
+            if !response.ok() {
+                return Err(JsValue::from_str(&format!("HiraHira: {address}: {}", response.status())));
+            }
+            let blob: web_sys::Blob = JsFuture::from(response.blob()?).await?.dyn_into()?;
+            let bitmap = JsFuture::from(window.create_image_bitmap_with_blob(&blob)?).await?.dyn_into()?;
+            Ok(Painting::Bitmap(bitmap))
+        }
     }
 
     /// Nel browser il ciclo degli eventi continua dopo il ritorno: gli errori arrivano in console.

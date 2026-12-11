@@ -19,8 +19,9 @@ winit = { version = "0.30", default-features = false, features = ["rwh_06"] }
 wasm-bindgen = "0.2.130"
 wasm-bindgen-futures = "0.4"
 web-time = "1"
-# Le impostazioni si ricordano nel localStorage della pagina (ADR 0013).
-web-sys = { version = "0.3.107", features = ["Storage", "Window"] }
+# Le impostazioni si ricordano nel localStorage della pagina (ADR 0013); gli sfondi si scaricano
+# con fetch e li decodifica il browser con createImageBitmap (ADR 0017).
+web-sys = { version = "0.3.107", features = ["Blob", "ImageBitmap", "Response", "Storage", "Window"] }
 
 [lints]
 workspace = true

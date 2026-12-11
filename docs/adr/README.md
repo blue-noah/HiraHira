@@ -18,3 +18,4 @@
 | [0014](0014-suoni-di-stagione.md) | Ogni stagione ha i suoi suoni |
 | [0015](0015-pubblicazione-web.md) | Pubblicazione web su Cloudflare Pages |
 | [0016](0016-kakejiku-ed-ema.md) | Campo e pannello come kakejiku ed ema |
+| [0017](0017-sfondi-scaricati-a-parte.md) | Nel browser gli sfondi si scaricano a parte |
