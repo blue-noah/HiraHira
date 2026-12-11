@@ -27,18 +27,21 @@ pub struct Instance {
     pub uv_max: [f32; 2],
     /// Il colore per cui moltiplicare la texture, premoltiplicato.
     pub colour: [f32; 4],
+    /// Quanto spegnere il colore verso i grigi, da 0 a 1.
+    pub grey: f32,
 }
 
 impl Instance {
     /// La dimensione di un'istanza nel buffer della GPU.
-    pub const SIZE: usize = 14 * 4;
+    pub const SIZE: usize = 15 * 4;
 
     /// I byte da copiare nel buffer della GPU, nell'ordine dello shader.
     pub fn write(&self, out: &mut Vec<u8>) {
         let floats = [self.centre, self.axis_x, self.axis_y, self.uv_min, self.uv_max]
             .into_iter()
             .flatten()
-            .chain(self.colour);
+            .chain(self.colour)
+            .chain([self.grey]);
         for value in floats {
             out.extend_from_slice(&value.to_le_bytes());
         }
@@ -196,7 +199,26 @@ impl Frame {
         for sprite in scene.sprites.iter().filter(|sprite| is_loose(sprite)) {
             frame.sprite(layout, shown, &lit(sprite), None);
         }
+        frame.fade_to_grey(scene.grey);
         frame
+    }
+
+    /// Spegne il colore di tutto verso i grigi: lo sfondo nello shader, petali e pannelli qui.
+    fn fade_to_grey(&mut self, amount: f32) {
+        if amount <= 0.0 {
+            return;
+        }
+        for instance in &mut self.instances {
+            instance.grey = amount;
+            instance.colour = greyed(instance.colour, amount);
+        }
+        for petal in &mut self.petals {
+            petal.base = greyed(petal.base, amount);
+            petal.middle = greyed(petal.middle, amount);
+            petal.tip = greyed(petal.tip, amount);
+            let [red, green, blue, _] = greyed([petal.light[0], petal.light[1], petal.light[2], 0.0], amount);
+            petal.light = [red, green, blue];
+        }
     }
 
     /// L'ultima istanza aggiunta entra nel gruppo in corso, se si disegna allo stesso modo, o ne
@@ -358,6 +380,7 @@ impl Frame {
             uv_min,
             uv_max,
             colour: paint.colour,
+            grey: 0.0,
         });
         self.extend(Draw::Sprites(paint.texture), None);
     }
@@ -374,6 +397,16 @@ struct Place {
     light: [f32; 3],
     clip: Option<Rect>,
 }
+
+/// Il colore con i primi tre valori spenti di `amount` verso il loro grigio, il quarto com'è.
+fn greyed([red, green, blue, extra]: [f32; 4], amount: f32) -> [f32; 4] {
+    let grey = LUMA[0] * red + LUMA[1] * green + LUMA[2] * blue;
+    let towards = |value: f32| value + (grey - value) * amount;
+    [towards(red), towards(green), towards(blue), extra]
+}
+
+/// Il peso di rosso, verde e blu nella luminosità (Rec. 709), lo stesso di `shader.wgsl`.
+const LUMA: [f32; 3] = [0.2126, 0.7152, 0.0722];
 
 /// Il colore sRGB moltiplicato per la tinta, con il quarto valore `extra`.
 fn tinted(rgb: Rgb, tint: [f32; 3], extra: f32) -> [f32; 4] {

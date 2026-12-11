@@ -15,6 +15,9 @@ use winit::window::{Window, WindowId};
 use crate::keyboard::Keyboard;
 use crate::platform::{self, Instant, Store};
 
+/// Il volume della musica in pausa: si sente, lontana, senza silenzio di colpo.
+const PAUSED_VOLUME: f32 = 0.25;
+
 /// Il disegno è pronto, o non si può fare.
 pub(crate) type Ready = Result<Renderer, hirahira_render::Error>;
 
@@ -70,7 +73,13 @@ impl App {
 
     fn apply_audio(&self) {
         if let Some(speaker) = &self.speaker {
-            speaker.set_volume(if self.settings.sound { 1.0 } else { 0.0 });
+            let volume = match (self.settings.sound, self.session.is_paused()) {
+                (false, _) => 0.0,
+                // In pausa la musica resta, lontana.
+                (true, true) => PAUSED_VOLUME,
+                (true, false) => 1.0,
+            };
+            speaker.set_volume(volume);
             speaker.set_ambience(self.settings.ambience);
         }
     }
@@ -117,7 +126,7 @@ impl App {
         let now = Instant::now();
         let elapsed = self.last.map_or_else(Default::default, |last| now - last);
         self.last = Some(now);
-        // Fuori fuoco la partita si ferma: è un gioco rilassante.
+        // Fuori fuoco la partita si ferma: è un gioco rilassante. In pausa la ferma la sessione.
         if self.focused {
             self.session.advance(elapsed, self.keyboard.buttons());
             if let Some(speaker) = &self.speaker {
@@ -188,6 +197,21 @@ impl ApplicationHandler<Ready> for App {
                 let pressed = event.state.is_pressed();
                 if pressed {
                     self.start_audio();
+                }
+                if key == KeyCode::KeyP {
+                    if pressed {
+                        // I tasti tenuti non devono ripartire da soli alla ripresa.
+                        self.session.set_paused(!self.session.is_paused());
+                        self.keyboard.release_all();
+                        self.apply_audio();
+                    }
+                    return;
+                }
+                if self.session.is_paused() {
+                    if pressed {
+                        self.settings_key(key);
+                    }
+                    return;
                 }
                 self.keyboard.set(key, pressed);
                 if pressed {

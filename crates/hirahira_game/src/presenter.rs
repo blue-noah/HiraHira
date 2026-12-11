@@ -169,10 +169,12 @@ impl Presenter {
     }
 
     /// La scena a `alpha` (da 0 a 1) del tempo tra questo tick e il prossimo.
-    pub(crate) fn scene(&self, game: &Game, alpha: f32) -> Scene {
+    /// `rest` sono i secondi passati in pausa, che fanno continuare piano respiro e ondeggiamento.
+    pub(crate) fn scene(&self, game: &Game, alpha: f32, rest: f32) -> Scene {
         let progress = game.progress();
         let step = ((f32::from(progress.elapsed) + alpha) / f32::from(progress.total)).clamp(0.0, 1.0);
-        let time = (f32::from(u16::try_from(self.ticks % 3600).unwrap_or(0)) + alpha) / TICKS_PER_SECOND;
+        let time =
+            (f32::from(u16::try_from(self.ticks % 3600).unwrap_or(0)) + alpha) / TICKS_PER_SECOND + rest;
         let mut sprites = Vec::new();
         self.stem_sprites(game, alpha, &mut sprites);
         if let Phase::Playing(pair) = game.phase() {
@@ -201,6 +203,7 @@ impl Presenter {
             preview: [next[0], next[1]],
             score: game.score(),
             chain: game.chain(),
+            grey: 0.0,
         }
     }
 
