@@ -1,14 +1,26 @@
-//! Il sintetizzatore: mescola musica ed effetti, aggiunge un'eco leggera e limita il volume.
+//! Il sintetizzatore: mescola musica, effetti e suoni d'ambiente della stagione, aggiunge un'eco
+//! leggera e limita il volume.
 
 use hirahira_core::Season;
 
+use crate::ambience::Nature;
 use crate::cue::Cue;
 use crate::music::Music;
 use crate::notes::frequency;
+use crate::season::{SeasonSound, Voicing};
 use crate::voice::{Envelope, Note, Timbre, Voice};
 
-/// Le voci che suonano insieme, al massimo.
+/// Le voci che suonano insieme, al massimo, per musica ed effetti.
 const VOICES: usize = 32;
+/// Le voci dell'ambiente: a parte, così l'ambiente non ruba mai una voce alla musica.
+const AMBIENT_VOICES: usize = 8;
+/// In quanti secondi sfumano tappeto e ambiente della stagione che finisce: quanto lo sfondo.
+const SEASON_FADE: f32 = 2.0;
+/// In quanti secondi tace l'ambiente quando lo si spegne.
+const AMBIENCE_FADE: f32 = 0.5;
+/// I sonagli: quanti rintocchi in una scossa e su che frequenze, in hertz.
+const JINGLES: usize = 6;
+const JINGLE_PITCHES: [f32; 6] = [2_350.0, 2_780.0, 3_310.0, 3_920.0, 4_650.0, 5_400.0];
 /// Il ritardo dell'eco, in secondi.
 const ECHO_DELAY: f32 = 0.37;
 const ECHO_FEEDBACK: f32 = 0.35;
@@ -22,6 +34,9 @@ pub struct Synth {
     step: f32,
     music: Music,
     voices: Vec<Option<Voice>>,
+    nature: Nature,
+    ambient: Vec<Option<Voice>>,
+    ambience: bool,
     echo: Vec<(f32, f32)>,
     echo_at: usize,
     volume: f32,
@@ -44,6 +59,9 @@ impl Synth {
             step: 1.0 / rate,
             music: Music::new(Season::Spring, seed),
             voices: vec![None; VOICES],
+            nature: Nature::new(SeasonSound::of(Season::Spring).ambience, seed.rotate_left(16)),
+            ambient: vec![None; AMBIENT_VOICES],
+            ambience: true,
             echo,
             echo_at: 0,
             volume: 1.0,
@@ -56,17 +74,25 @@ impl Synth {
         self.volume = volume.clamp(0.0, 1.0);
     }
 
-    /// Suona il segnale.
+    /// Accende o spegne i suoni d'ambiente. Spenti, quelli che suonano sfumano in fretta.
+    pub fn set_ambience(&mut self, on: bool) {
+        self.ambience = on;
+        if !on {
+            self.ambient.iter_mut().flatten().for_each(|voice| voice.release(AMBIENCE_FADE));
+        }
+    }
+
+    /// Suona il segnale, con i timbri della stagione in corso.
     pub fn cue(&mut self, cue: Cue) {
-        let key = self.music.key();
-        let percussive = |decay| Envelope { attack: 0.003, hold: 0.0, decay };
+        let sound = self.music.sound();
+        let key = sound.key;
         match cue {
             Cue::Shift => self.play(Note {
                 timbre: Timbre::Pluck,
                 frequency: frequency(key.degree(10)),
                 volume: 0.05,
                 pan: 0.0,
-                envelope: percussive(0.04),
+                envelope: Envelope::struck(0.04),
                 delay: 0.0,
             }),
             Cue::Turn => self.play(Note {
@@ -74,30 +100,23 @@ impl Synth {
                 frequency: frequency(key.degree(12)),
                 volume: 0.05,
                 pan: 0.0,
-                envelope: percussive(0.12),
+                envelope: Envelope::struck(0.12),
                 delay: 0.0,
             }),
-            Cue::Land => self.play(Note {
-                timbre: Timbre::Thump,
-                frequency: 90.0,
-                volume: 0.25,
-                pan: 0.0,
-                envelope: percussive(0.09),
-                delay: 0.0,
-            }),
+            Cue::Land => {
+                let (voicing, pitch) = sound.landing;
+                self.play(voiced(voicing, pitch, 0.0, 0.0));
+            }
             Cue::Bloom(chain) => {
                 // Ogni anello della catena sale di un po'.
                 let start = 5 + 2 * i32::from(chain.clamp(1, 8) - 1);
                 for (index, pan) in [-0.3, 0.0, 0.3].into_iter().enumerate() {
                     let offset = i32::try_from(index).unwrap_or(0);
-                    self.play(Note {
-                        timbre: Timbre::Bell,
-                        frequency: frequency(key.degree(start + offset)),
-                        volume: 0.16,
-                        pan,
-                        envelope: percussive(0.9),
-                        delay: 0.09 * f32::from(u8::try_from(index).unwrap_or(0)),
-                    });
+                    let delay = 0.09 * f32::from(u8::try_from(index).unwrap_or(0));
+                    self.play(voiced(sound.bloom, frequency(key.degree(start + offset)), pan, delay));
+                }
+                if sound.jingles {
+                    self.jingle(0.03, -0.4, 0.4);
                 }
             }
             Cue::Frost => {
@@ -107,33 +126,63 @@ impl Synth {
                         frequency: frequency(key.degree(degree)),
                         volume: 0.06,
                         pan: 0.2,
-                        envelope: percussive(0.35),
+                        envelope: Envelope::struck(0.35),
                         delay: 0.04 * f32::from(u8::try_from(index).unwrap_or(0)),
                     });
                 }
             }
-            Cue::Gust => self.play(Note {
-                timbre: Timbre::Wind,
-                frequency: 0.0,
-                volume: 0.35,
-                pan: 0.0,
-                envelope: Envelope { attack: 0.6, hold: 0.6, decay: 0.6 },
-                delay: 0.0,
-            }),
-            Cue::Season(season) => {
-                self.music.set_season(season);
-                let key = self.music.key();
-                for degree in [0, 2, 4] {
-                    self.play(Note {
-                        timbre: Timbre::Bell,
-                        frequency: frequency(key.degree(degree)),
-                        volume: 0.1,
-                        pan: 0.0,
-                        envelope: percussive(2.0),
-                        delay: 0.0,
-                    });
+            Cue::Gust => {
+                self.play(Note {
+                    timbre: Timbre::Wind,
+                    frequency: 0.0,
+                    volume: 0.35,
+                    pan: 0.0,
+                    envelope: Envelope { attack: 0.6, hold: 0.6, decay: 0.6 },
+                    delay: 0.0,
+                });
+                if sound.jingles {
+                    self.jingle(0.035, -0.8, 0.8);
                 }
             }
+            Cue::Season(season) => self.change_season(season),
+        }
+    }
+
+    /// La stagione cambia: tappeto e ambiente di prima sfumano mentre entra l'accordo nuovo.
+    fn change_season(&mut self, season: Season) {
+        for voice in self.voices.iter_mut().flatten().filter(|voice| voice.timbre() == Timbre::Pad) {
+            voice.release(SEASON_FADE);
+        }
+        self.ambient.iter_mut().flatten().for_each(|voice| voice.release(SEASON_FADE));
+        self.music.set_season(season);
+        let sound = self.music.sound();
+        self.nature.set(sound.ambience);
+        for degree in [0, 2, 4] {
+            self.play(voiced(sound.chord, frequency(sound.key.degree(degree)), 0.0, 0.0));
+        }
+        if sound.jingles {
+            self.jingle(0.035, -0.8, 0.8);
+        }
+    }
+
+    /// Una scossa di sonagli: rintocchi acuti a pochi centesimi di secondo l'uno dall'altro, che
+    /// attraversano lo stereo da `from` a `to`.
+    fn jingle(&mut self, volume: f32, from: f32, to: f32) {
+        let mut delay = 0.0;
+        for index in 0..JINGLES {
+            let pitch = JINGLE_PITCHES[usize::try_from(self.random() % 6).unwrap_or(0)];
+            let along = f32::from(u8::try_from(index).unwrap_or(0))
+                / f32::from(u8::try_from(JINGLES - 1).unwrap_or(1));
+            let ring = 0.12 + 0.08 * f32::from(u8::try_from(self.random() % 8).unwrap_or(0)) / 7.0;
+            self.play(Note {
+                timbre: Timbre::Jingle,
+                frequency: pitch,
+                volume,
+                pan: from + (to - from) * along,
+                envelope: Envelope::struck(ring),
+                delay,
+            });
+            delay += 0.01 + 0.015 * f32::from(u8::try_from(self.random() % 16).unwrap_or(0)) / 15.0;
         }
     }
 
@@ -158,8 +207,14 @@ impl Synth {
         for note in self.music.advance(step).into_iter().flatten() {
             self.play(note);
         }
+        let ambient = self.nature.advance(step);
+        if self.ambience {
+            for note in ambient.into_iter().flatten() {
+                self.play_ambient(note);
+            }
+        }
         let (mut left, mut right) = (0.0, 0.0);
-        for slot in &mut self.voices {
+        for slot in self.voices.iter_mut().chain(self.ambient.iter_mut()) {
             if let Some(voice) = slot {
                 let (l, r) = voice.next(step);
                 left += l;
@@ -179,27 +234,44 @@ impl Synth {
 
     /// Mette la nota in una voce libera, o al posto della più vecchia.
     fn play(&mut self, note: Note) {
-        self.seed = self.seed.wrapping_mul(747_796_405).wrapping_add(2_891_336_453);
-        let voice = Voice::new(note, self.seed);
-        let slot = self.voices.iter().position(Option::is_none).unwrap_or(self.oldest());
+        let voice = Voice::new(note, self.random());
+        let slot = self.voices.iter().position(Option::is_none).unwrap_or(oldest(&self.voices));
         self.voices[slot] = Some(voice);
     }
 
-    fn oldest(&self) -> usize {
-        self.voices
-            .iter()
-            .enumerate()
-            .max_by(|(_, first), (_, second)| {
-                let age = |voice: &Option<Voice>| voice.map_or(0.0, |voice| voice.age());
-                age(first).total_cmp(&age(second))
-            })
-            .map_or(0, |(index, _)| index)
+    /// Come [`Synth::play`], tra le voci dell'ambiente.
+    fn play_ambient(&mut self, note: Note) {
+        let voice = Voice::new(note, self.random());
+        let slot = self.ambient.iter().position(Option::is_none).unwrap_or(oldest(&self.ambient));
+        self.ambient[slot] = Some(voice);
+    }
+
+    fn random(&mut self) -> u32 {
+        self.seed = self.seed.wrapping_mul(747_796_405).wrapping_add(2_891_336_453);
+        self.seed >> 8
     }
 
     #[cfg(test)]
     fn sounding(&self) -> usize {
         self.voices.iter().flatten().count()
     }
+}
+
+/// La voce che suona da più tempo.
+fn oldest(voices: &[Option<Voice>]) -> usize {
+    voices
+        .iter()
+        .enumerate()
+        .max_by(|(_, first), (_, second)| {
+            let age = |voice: &Option<Voice>| voice.map_or(0.0, |voice| voice.age());
+            age(first).total_cmp(&age(second))
+        })
+        .map_or(0, |(index, _)| index)
+}
+
+/// Una nota suonata in questo modo.
+const fn voiced(voicing: Voicing, frequency: f32, pan: f32, delay: f32) -> Note {
+    Note { timbre: voicing.timbre, frequency, volume: voicing.volume, pan, envelope: voicing.envelope, delay }
 }
 
 /// Satura dolcemente invece di tagliare: resta tra -1 e 1.
@@ -211,6 +283,7 @@ fn soft_clip(sample: f32) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::season::tests::SEASONS;
 
     const RATE: u32 = 48_000;
 
@@ -276,7 +349,169 @@ mod tests {
     fn a_season_changes_the_key_of_the_music() {
         let mut synth = quiet();
         synth.cue(Cue::Season(Season::Autumn));
-        assert_eq!(synth.music.key(), crate::notes::Key::of(Season::Autumn));
+        assert_eq!(synth.music.sound().key, crate::notes::Key::of(Season::Autumn));
+    }
+
+    /// Un sintetizzatore quieto, già nella stagione indicata.
+    fn quiet_in(season: Season) -> Synth {
+        let mut synth = quiet();
+        synth.cue(Cue::Season(season));
+        synth.voices.fill(None);
+        synth
+    }
+
+    fn jingles(synth: &Synth) -> usize {
+        synth.voices.iter().flatten().filter(|voice| voice.timbre() == Timbre::Jingle).count()
+    }
+
+    #[test]
+    fn only_winter_rewards_with_sleigh_bells() {
+        for season in SEASONS {
+            for cue in [Cue::Bloom(2), Cue::Gust, Cue::Season(season), Cue::Land, Cue::Shift] {
+                let mut synth = quiet_in(season);
+                synth.cue(cue);
+                let shaken = season == Season::Winter && !matches!(cue, Cue::Land | Cue::Shift);
+                assert_eq!(jingles(&synth), if shaken { JINGLES } else { 0 }, "{season:?} {cue:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn sleigh_bells_cross_the_stereo_a_few_hundredths_apart() {
+        let mut synth = quiet_in(Season::Winter);
+        synth.cue(Cue::Gust);
+        listen(&mut synth, 0.2);
+        let (_, energy) = listen(&mut synth, 0.3);
+        assert!(energy > 0.0);
+        let mut synth = quiet_in(Season::Winter);
+        synth.jingle(0.03, -0.8, 0.8);
+        let bells: Vec<Voice> = synth.voices.iter().flatten().copied().collect();
+        assert_eq!(bells.len(), JINGLES);
+        let ages: Vec<f32> = bells.iter().map(Voice::age).collect();
+        assert!(
+            ages.windows(2).all(|pair| pair[1] < pair[0] - 0.009 && pair[1] > pair[0] - 0.026),
+            "{ages:?}"
+        );
+        assert!(bells.iter().all(|bell| JINGLE_PITCHES.contains(&bell.frequency())));
+    }
+
+    #[test]
+    fn every_season_lands_and_blows_with_its_own_timbre() {
+        let mut timbres = Vec::new();
+        for season in SEASONS {
+            let mut synth = quiet_in(season);
+            synth.cue(Cue::Bloom(1));
+            let bloom = synth
+                .voices
+                .iter()
+                .flatten()
+                .find(|voice| voice.timbre() != Timbre::Jingle)
+                .unwrap()
+                .timbre();
+            assert_eq!(bloom, SeasonSound::of(season).bloom.timbre);
+            timbres.push(bloom);
+            let mut synth = quiet_in(season);
+            synth.cue(Cue::Land);
+            assert_eq!(
+                synth.voices.iter().flatten().next().unwrap().timbre(),
+                SeasonSound::of(season).landing.0.timbre
+            );
+        }
+        assert_eq!(timbres, [Timbre::Bell, Timbre::Glass, Timbre::Wood, Timbre::Celesta]);
+    }
+
+    #[test]
+    fn the_old_season_fades_out_while_the_new_one_comes_in() {
+        let mut synth = Synth::new(RATE, 3);
+        listen(&mut synth, 1.0);
+        let pads = |synth: &Synth| {
+            synth.voices.iter().flatten().filter(|voice| voice.timbre() == Timbre::Pad).count()
+        };
+        assert_eq!(pads(&synth), 3);
+        synth.cue(Cue::Season(Season::Winter));
+        listen(&mut synth, 0.01);
+        assert_eq!(pads(&synth), 6, "per un poco suonano insieme");
+        listen(&mut synth, SEASON_FADE);
+        assert_eq!(pads(&synth), 3, "poi resta solo l'inverno");
+        let chord = crate::notes::Key::of(Season::Winter).chord(0).map(frequency);
+        let sounding: Vec<f32> = synth
+            .voices
+            .iter()
+            .flatten()
+            .filter(|voice| voice.timbre() == Timbre::Pad)
+            .map(Voice::frequency)
+            .collect();
+        assert!(sounding.iter().all(|pitch| chord.iter().any(|note| (note - pitch).abs() < 1e-3)));
+    }
+
+    /// Quante voci d'ambiente sono comparse in `seconds` secondi, guardando ogni decimo.
+    fn ambient_heard(synth: &mut Synth, seconds: u16) -> usize {
+        let mut most = 0;
+        for _ in 0..seconds * 10 {
+            listen(synth, 0.1);
+            most = most.max(synth.ambient.iter().flatten().count());
+        }
+        most
+    }
+
+    #[test]
+    fn ambient_sounds_play_until_switched_off() {
+        let mut synth = Synth::new(8_000, 3);
+        assert!(ambient_heard(&mut synth, 30) > 0, "gli uccellini della primavera");
+        assert!(
+            synth
+                .ambient
+                .iter()
+                .flatten()
+                .chain(synth.voices.iter().flatten())
+                .all(|voice| voice.timbre() != Timbre::Cicada)
+        );
+        let held = Envelope { attack: 0.01, hold: 60.0, decay: 1.0 };
+        synth.play_ambient(Note { envelope: held, ..crate::voice::tests::note(Timbre::Chirp) });
+        synth.cue(Cue::Season(Season::Summer));
+        listen(&mut synth, SEASON_FADE + 0.1);
+        assert_eq!(synth.ambient.iter().flatten().count(), 0, "gli uccellini sfumano con la primavera");
+        let mut cicadas = 0;
+        while cicadas == 0 {
+            listen(&mut synth, 0.5);
+            cicadas = synth.ambient.iter().flatten().filter(|voice| voice.timbre() == Timbre::Cicada).count();
+        }
+        assert_eq!(synth.ambient.iter().flatten().count(), cicadas, "d'estate solo cicale");
+        synth.set_ambience(false);
+        listen(&mut synth, AMBIENCE_FADE + 0.01);
+        assert_eq!(synth.ambient.iter().flatten().count(), 0, "spento, tace in fretta");
+        assert_eq!(ambient_heard(&mut synth, 60), 0, "e non torna");
+        synth.set_ambience(true);
+        assert!(ambient_heard(&mut synth, 60) > 0, "riacceso, torna");
+    }
+
+    #[test]
+    fn ambient_sounds_never_steal_a_voice_from_the_music() {
+        let mut synth = quiet();
+        for _ in 0..AMBIENT_VOICES + 2 {
+            synth.play_ambient(Note { delay: 0.0, ..crate::voice::tests::note(Timbre::Cricket) });
+        }
+        assert_eq!(synth.ambient.iter().flatten().count(), AMBIENT_VOICES);
+        assert_eq!(synth.sounding(), 0);
+    }
+
+    /// Il volume medio della musica di una stagione, in decibel, senza ambiente.
+    fn loudness(season: Season) -> f32 {
+        let mut synth = Synth::new(8_000, 21);
+        synth.set_ambience(false);
+        synth.cue(Cue::Season(season));
+        synth.voices.fill(None);
+        let mut out = vec![0.0; 8_000 * 2 * 90];
+        synth.render(&mut out, 2);
+        let samples = f32::from(u16::try_from(out.len() / 1_000).unwrap()) * 1_000.0;
+        10.0 * (out.iter().map(|sample| sample * sample).sum::<f32>() / samples).log10()
+    }
+
+    #[test]
+    fn every_season_plays_about_as_loud_as_the_others() {
+        let levels = SEASONS.map(loudness);
+        let mean = levels.iter().sum::<f32>() / 4.0;
+        assert!(levels.iter().all(|level| (level - mean).abs() <= 1.0), "{levels:?}");
     }
 
     #[test]

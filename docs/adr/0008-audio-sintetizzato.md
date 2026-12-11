@@ -2,7 +2,7 @@
 
 ## Stato
 
-Accettata
+Accettata. L'ADR 0014 la estende con un profilo sonoro per stagione e i suoni d'ambiente.
 
 ## Contesto
 

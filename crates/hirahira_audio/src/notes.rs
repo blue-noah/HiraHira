@@ -41,6 +41,12 @@ impl Key {
         self.root + 12 * octave + self.scale[degree.rem_euclid(5) as usize]
     }
 
+    /// La tonalità è minore.
+    #[cfg(test)]
+    pub(crate) const fn is_minor(self) -> bool {
+        self.third == 3
+    }
+
     /// Le tre note dell'accordo `bar` del giro, nell'ottava bassa.
     pub(crate) const fn chord(self, bar: usize) -> [i32; 3] {
         let root = self.root - 12 + self.progression[bar % 4];
