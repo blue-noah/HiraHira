@@ -123,6 +123,20 @@ pub enum RulesError {
     FrostOutOfRange,
 }
 
+impl core::fmt::Display for RulesError {
+    fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        formatter.write_str(match self {
+            Self::GroupTooSmall => "un gruppo deve avere almeno due fiori",
+            Self::VarietiesOutOfRange => "tipi di fiore fuori dai limiti",
+            Self::SpeedOutOfRange => "velocità fuori dai limiti",
+            Self::ZeroDuration => "una durata è zero",
+            Self::FrostOutOfRange => "brina fuori dai limiti",
+        })
+    }
+}
+
+impl core::error::Error for RulesError {}
+
 impl Default for Rules {
     fn default() -> Self {
         Self {
@@ -243,6 +257,22 @@ fn bonus(table: &[u16], index: usize) -> u32 {
 mod tests {
     use super::*;
     use crate::board::tests::board;
+    extern crate std;
+    use std::string::ToString;
+
+    #[test]
+    fn errors_explain_themselves() {
+        let messages = [
+            (RulesError::GroupTooSmall, "un gruppo deve avere almeno due fiori"),
+            (RulesError::VarietiesOutOfRange, "tipi di fiore fuori dai limiti"),
+            (RulesError::SpeedOutOfRange, "velocità fuori dai limiti"),
+            (RulesError::ZeroDuration, "una durata è zero"),
+            (RulesError::FrostOutOfRange, "brina fuori dai limiti"),
+        ];
+        for (error, message) in messages {
+            assert_eq!(error.to_string(), message);
+        }
+    }
 
     #[test]
     fn the_default_rules_are_valid() {
