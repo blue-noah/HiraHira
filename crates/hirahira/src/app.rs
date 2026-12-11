@@ -30,6 +30,7 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
         keyboard: Keyboard::default(),
         speaker: None,
         muted: false,
+        ambience: true,
         window: None,
         renderer: None,
         proxy: event_loop.create_proxy(),
@@ -46,6 +47,8 @@ pub(crate) struct App {
     keyboard: Keyboard,
     speaker: Option<Speaker>,
     muted: bool,
+    /// I suoni d'ambiente: si spengono con N, finché non ci sarà il menu.
+    ambience: bool,
     window: Option<Arc<Window>>,
     renderer: Option<Renderer>,
     proxy: EventLoopProxy<Ready>,
@@ -60,6 +63,10 @@ impl App {
         if self.speaker.is_none() {
             // Senza audio si gioca lo stesso.
             self.speaker = Speaker::start(self.seed).inspect_err(|error| platform::report(error)).ok();
+            if let Some(speaker) = &self.speaker {
+                speaker.set_volume(if self.muted { 0.0 } else { 1.0 });
+                speaker.set_ambience(self.ambience);
+            }
         }
     }
 
@@ -150,6 +157,12 @@ impl ApplicationHandler<Ready> for App {
                     self.muted = !self.muted;
                     if let Some(speaker) = &self.speaker {
                         speaker.set_volume(if self.muted { 0.0 } else { 1.0 });
+                    }
+                }
+                if key == KeyCode::KeyN && pressed {
+                    self.ambience = !self.ambience;
+                    if let Some(speaker) = &self.speaker {
+                        speaker.set_ambience(self.ambience);
                     }
                 }
             }

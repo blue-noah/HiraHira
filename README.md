@@ -24,6 +24,7 @@ Il design è nel documento di design; le decisioni architetturali in [`docs/adr`
 cargo run --release -p hirahira              # gioca su macOS
 ./scripts/build-web.sh && python3 -m http.server -d web/dist 8080   # gioca nel browser
 cargo run --release -p hirahira_render --example snapshot -- /tmp/frames   # frame in PNG
+cargo run --release -p hirahira_audio --example listen -- /tmp/suoni       # 45 s per stagione in WAV
 cargo test                                   # test
 cargo llvm-cov --workspace --exclude hirahira --ignore-filename-regex '(gpu\.rs|speaker\.rs|/examples/)'   # copertura (100%)
 cargo mutants --package hirahira_core        # mutation testing del core
@@ -41,6 +42,7 @@ cargo run --release -p hirahira_assets -- assets/art assets/build   # rigenera g
 | Girare in senso antiorario | Z oppure Q |
 | Scendere più veloce | ↓ oppure S |
 | Togliere o rimettere l'audio | M |
+| Spegnere o riaccendere i suoni d'ambiente | N |
 
 ## License
 
