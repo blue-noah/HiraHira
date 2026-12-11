@@ -74,30 +74,41 @@ struct Painter {
 }
 
 impl Renderer {
-    /// Prepara il disegno nella finestra `target`, grande `width` × `height` pixel.
+    /// Prepara il disegno nella finestra `target`, grande `width` × `height` pixel. È asincrono
+    /// perché nel browser la GPU risponde più tardi; altrove basta [`block_on`](crate::block_on).
     ///
     /// # Errors
     ///
     /// Vedi [`Error`].
-    pub fn new(
+    pub async fn new(
         target: impl Into<wgpu::SurfaceTarget<'static>>,
         width: u32,
         height: u32,
     ) -> Result<Self, Error> {
-        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
+        // Nel browser si usa WebGPU solo se offre davvero una GPU, altrimenti WebGL 2.
+        let instance = wgpu::util::new_instance_with_webgpu_detection(
+            wgpu::InstanceDescriptor::new_without_display_handle(),
+        )
+        .await;
         let surface = instance.create_surface(target).map_err(Error::Surface)?;
-        let adapter = block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
-            power_preference: wgpu::PowerPreference::LowPower,
-            compatible_surface: Some(&surface),
-            ..Default::default()
-        }))
-        .map_err(Error::Adapter)?;
+        let adapter = instance
+            .request_adapter(&wgpu::RequestAdapterOptions {
+                power_preference: wgpu::PowerPreference::LowPower,
+                compatible_surface: Some(&surface),
+                ..Default::default()
+            })
+            .await
+            .map_err(Error::Adapter)?;
         let (device, queue) =
-            block_on(adapter.request_device(&wgpu::DeviceDescriptor::default())).map_err(Error::Device)?;
+            adapter.request_device(&device_descriptor(&adapter)).await.map_err(Error::Device)?;
         let mut config =
             surface.get_default_config(&adapter, width.max(1), height.max(1)).ok_or(Error::Unsupported)?;
-        // Colori e fusione restano nello spazio sRGB, come le tavole su cui è premoltiplicato l'alfa.
-        config.format = config.format.remove_srgb_suffix();
+        // Colori e fusione restano nello spazio sRGB, come le tavole su cui è premoltiplicato l'alfa:
+        // si sceglie un formato non sRGB, se la superficie ne offre uno.
+        let formats = surface.get_capabilities(&adapter).formats;
+        if let Some(plain) = formats.iter().find(|format| format.remove_srgb_suffix() == **format) {
+            config.format = *plain;
+        }
         config.view_formats = vec![config.format];
         config.present_mode = wgpu::PresentMode::AutoVsync;
         config.desired_maximum_frame_latency = 2;
@@ -147,7 +158,7 @@ pub fn snapshot(scene: &Scene, width: u32, height: u32) -> Result<Vec<u8>, Error
     let adapter = block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default()))
         .map_err(Error::Adapter)?;
     let (device, queue) =
-        block_on(adapter.request_device(&wgpu::DeviceDescriptor::default())).map_err(Error::Device)?;
+        block_on(adapter.request_device(&device_descriptor(&adapter))).map_err(Error::Device)?;
     let format = wgpu::TextureFormat::Rgba8Unorm;
     let mut painter = Painter::new(device, queue, format)?;
     let size = wgpu::Extent3d { width, height, depth_or_array_layers: 1 };
@@ -344,6 +355,14 @@ impl Painter {
             self.instances = instance_buffer(&self.device, needed.next_power_of_two());
         }
         self.queue.write_buffer(&self.instances, 0, &self.bytes);
+    }
+}
+
+/// Il gioco chiede poco: bastano i limiti di WebGL 2, alzati alla risoluzione che la GPU permette.
+fn device_descriptor(adapter: &wgpu::Adapter) -> wgpu::DeviceDescriptor<'static> {
+    wgpu::DeviceDescriptor {
+        required_limits: wgpu::Limits::downlevel_webgl2_defaults().using_resolution(adapter.limits()),
+        ..Default::default()
     }
 }
 

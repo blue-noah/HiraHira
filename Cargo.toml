@@ -27,3 +27,8 @@ lto = "fat"
 codegen-units = 1
 panic = "abort"
 strip = true
+
+# Il browser: come release, ma senza togliere le sezioni che wasm-bindgen legge.
+[profile.web]
+inherits = "release"
+strip = false
