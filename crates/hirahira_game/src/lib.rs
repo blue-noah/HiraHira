@@ -1,0 +1,11 @@
+//! L'applicazione di HiraHira: fa avanzare la partita a tick fissi e la traduce in una scena da
+//! disegnare, con le animazioni. Non sa niente di finestre, GPU o audio (ADR 0002).
+
+mod motion;
+mod particles;
+mod presenter;
+mod scene;
+mod session;
+
+pub use scene::{Background, FrostPose, Image, Pose, Scene, Sprite, Tint};
+pub use session::{Session, TICK, TICKS_PER_SECOND};

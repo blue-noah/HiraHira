@@ -9,6 +9,7 @@ Il design è nel documento di design; le decisioni architetturali in [`docs/adr`
 | Percorso | Contenuto |
 | --- | --- |
 | `crates/hirahira_core` | le regole: deterministiche, `no_std`, senza dipendenze né allocazioni |
+| `crates/hirahira_game` | l'applicazione: sessione a 60 tick al secondo, scena e animazioni |
 | `assets/art` | sprite e sfondi sorgente, con il brief per rigenerarli |
 | `docs/adr` | decisioni architetturali |
 
