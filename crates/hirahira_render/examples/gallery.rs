@@ -27,6 +27,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         preview: [PairKinds { pivot: Variety::First, satellite: Variety::Second }; 2],
         score: 0,
         chain: 0,
+        grey: 0.0,
     };
     let pixels = hirahira_render::snapshot(&scene, WIDTH, HEIGHT)?;
     // Solo il campo, dove sta la tavola.

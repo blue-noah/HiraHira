@@ -71,6 +71,7 @@ fn scene(season: Season, sprites: Vec<Sprite>) -> Scene {
         ],
         score: 0,
         chain: 0,
+        grey: 0.0,
     }
 }
 

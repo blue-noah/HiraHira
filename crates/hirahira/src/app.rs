@@ -15,6 +15,9 @@ use winit::window::{Window, WindowId};
 use crate::keyboard::Keyboard;
 use crate::platform::{self, Instant, Store};
 
+/// Il volume della musica in pausa: si sente, lontana, senza silenzio di colpo.
+const PAUSED_VOLUME: f32 = 0.25;
+
 /// Il disegno è pronto, o non si può fare.
 pub(crate) type Ready = Result<Renderer, hirahira_render::Error>;
 
@@ -37,7 +40,6 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
         proxy: event_loop.create_proxy(),
         last: None,
         focused: true,
-        paused: false,
         error: None,
     };
     platform::run(event_loop, app)
@@ -56,8 +58,6 @@ pub(crate) struct App {
     proxy: EventLoopProxy<Ready>,
     last: Option<Instant>,
     focused: bool,
-    /// Messa in pausa con P: la partita resta ferma finché non si preme di nuovo.
-    paused: bool,
     pub(crate) error: Option<Box<dyn std::error::Error>>,
 }
 
@@ -73,7 +73,13 @@ impl App {
 
     fn apply_audio(&self) {
         if let Some(speaker) = &self.speaker {
-            speaker.set_volume(if self.settings.sound { 1.0 } else { 0.0 });
+            let volume = match (self.settings.sound, self.session.is_paused()) {
+                (false, _) => 0.0,
+                // In pausa la musica resta, lontana.
+                (true, true) => PAUSED_VOLUME,
+                (true, false) => 1.0,
+            };
+            speaker.set_volume(volume);
             speaker.set_ambience(self.settings.ambience);
         }
     }
@@ -120,8 +126,8 @@ impl App {
         let now = Instant::now();
         let elapsed = self.last.map_or_else(Default::default, |last| now - last);
         self.last = Some(now);
-        // In pausa o fuori fuoco la partita si ferma: è un gioco rilassante.
-        if self.focused && !self.paused {
+        // Fuori fuoco la partita si ferma: è un gioco rilassante. In pausa la ferma la sessione.
+        if self.focused {
             self.session.advance(elapsed, self.keyboard.buttons());
             if let Some(speaker) = &self.speaker {
                 self.session
@@ -195,12 +201,13 @@ impl ApplicationHandler<Ready> for App {
                 if key == KeyCode::KeyP {
                     if pressed {
                         // I tasti tenuti non devono ripartire da soli alla ripresa.
-                        self.paused = !self.paused;
+                        self.session.set_paused(!self.session.is_paused());
                         self.keyboard.release_all();
+                        self.apply_audio();
                     }
                     return;
                 }
-                if self.paused {
+                if self.session.is_paused() {
                     if pressed {
                         self.settings_key(key);
                     }
