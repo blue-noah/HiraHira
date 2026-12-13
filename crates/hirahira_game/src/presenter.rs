@@ -1,6 +1,9 @@
 //! Traduce lo stato della partita in una scena, tenendo la memoria che serve alle animazioni:
 //! nascita e movimenti a molla della coppia, atterraggi con l'onda, steli che crescono, riflessi,
-//! carica del vento, fiori sfogliati, petali, cambio di stagione (ADR 0010, 0018).
+//! carica del vento, fiori sfogliati, petali, cambio di stagione, ricaduta con gravità
+//! (ADR 0010, 0018).
+
+mod fall;
 
 use core::f32::consts::{FRAC_PI_2, TAU};
 
@@ -13,6 +16,7 @@ use crate::motion::{
 };
 use crate::particles::Particles;
 use crate::scene::{Background, Bloom, Image, Scene, Sprite};
+use fall::{Fall, is_falling};
 use wave::Wave;
 
 mod wave;
@@ -132,6 +136,7 @@ pub(crate) struct Presenter {
     previous_season: Season,
     season_ticks: u16,
     wave: Wave,
+    fall: Fall,
 }
 
 impl Presenter {
@@ -151,6 +156,7 @@ impl Presenter {
             previous_season: game.season(),
             season_ticks: SEASON_FADE_TICKS,
             wave: Wave::default(),
+            fall: Fall::default(),
         }
     }
 
@@ -165,6 +171,7 @@ impl Presenter {
         self.grow_stems(game);
         self.pass_shine(game);
         self.blow_away(before, phase, game);
+        self.fall.observe(before, phase, game, events);
         for event in events {
             if let Event::SeasonChanged { season } = *event {
                 self.previous_season = self.season;
@@ -375,10 +382,8 @@ impl Presenter {
         alpha: f32,
     ) -> Option<Sprite> {
         let (board, phase) = (game.board(), game.phase());
-        let (x, mut y) = centre(position);
-        if phase == Phase::Settling && board.is_floating(position) {
-            y -= step;
-        }
+        let (x, _) = centre(position);
+        let y = self.fall.centre_y(game, position, alpha);
         let sprite = match board.cell(position) {
             Cell::Empty => return None,
             // La brina sta ferma finché il vento non la sfoglia.
@@ -527,7 +532,7 @@ fn each_stem(board: &Board, phase: Phase, mut found: impl FnMut(Position, bool))
     }
     let still = |position: Position| {
         let blown = matches!(phase, Phase::Clearing(mask) if mask.contains(position));
-        position.row.is_visible() && !board.is_floating(position) && !blown
+        position.row.is_visible() && !is_falling(board, position) && !blown
     };
     for position in Position::all().filter(|position| still(*position)) {
         let Cell::Blossom(blossom) = board.cell(position) else { continue };

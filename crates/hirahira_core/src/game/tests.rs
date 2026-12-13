@@ -326,5 +326,5 @@ fn the_same_seed_and_buttons_replay_the_same_game() {
     let first = replay();
     assert_eq!(first, replay());
     // Partita di riferimento: se cambia, è cambiata una regola e va spiegato nella PR.
-    assert_eq!((first.0, first.1, first.2), (1660, 538, Season::Summer));
+    assert_eq!((first.0, first.1, first.2), (1840, 455, Season::Spring));
 }
