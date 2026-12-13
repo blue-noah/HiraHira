@@ -70,6 +70,13 @@ fn dragging_up_does_nothing_there_is_no_hard_drop() {
 }
 
 #[test]
+fn holding_a_finger_presses_nothing_it_is_for_the_menu() {
+    let mut pad = TouchPad::default();
+    pad.gesture(Gesture::Hold);
+    assert_eq!(frames(&mut pad, 2), [NONE, NONE]);
+}
+
+#[test]
 fn releasing_everything_forgets_held_and_waiting_presses() {
     let mut pad = TouchPad::default();
     pad.gesture(Gesture::Drag(Direction::Down));

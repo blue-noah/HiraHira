@@ -364,3 +364,115 @@ fn the_images_stay_on_the_paper_right_of_the_marker() {
         assert!(inside(column.x, column.y, column.half_width.max(column.half_height)));
     }
 }
+
+#[test]
+fn an_area_contains_the_points_up_to_its_edges() {
+    let area = Area { x: 1.0, y: -1.0, half_width: 0.5, half_height: 0.25 };
+    assert!(area.contains(1.0, -1.0));
+    assert!(area.contains(1.5, -0.75), "il bordo è dentro");
+    assert!(!area.contains(1.6, -1.0));
+    assert!(!area.contains(1.0, -0.7));
+}
+
+#[test]
+fn tapping_a_flower_makes_it_the_last_in_play_but_never_fewer_than_two() {
+    let mut menu = menu(Settings::default().with_blossoms(6));
+    let flower = |menu: &Menu, index: usize| view(menu).flowers[index];
+    let third = flower(&menu, 2);
+    assert_eq!(
+        menu.tap(third.x + 0.2, third.y - 0.3),
+        Outcome::Changed(Settings::default().with_blossoms(3))
+    );
+    assert_eq!(menu.row(), Row::Blossoms, "il tocco sceglie anche la riga");
+    let sixth = flower(&menu, 5);
+    assert_eq!(menu.tap(sixth.x, sixth.y), Outcome::Changed(Settings::default().with_blossoms(6)));
+    let first = flower(&menu, 0);
+    assert_eq!(menu.tap(first.x, first.y), Outcome::Changed(Settings::default().with_blossoms(2)));
+    assert_eq!(menu.tap(first.x, first.y), Outcome::Nothing, "già due: non cambia niente");
+    let second = flower(&menu, 1);
+    assert_eq!(menu.tap(second.x, second.y), Outcome::Nothing, "il secondo dà due fiori, come il primo");
+    assert_eq!(menu.settings().blossoms, 2);
+}
+
+#[test]
+fn tapping_a_leaf_gives_its_pace_from_breeze_to_storm() {
+    let mut menu = menu(Settings::default());
+    for (level, leaf) in (1..=5).zip(view(&menu).leaves).rev() {
+        // A metà della foglia, dove la tocca un dito.
+        let (x, y) = (leaf.x + 0.2, leaf.y + 0.1 * leaf.angle.signum());
+        let outcome = menu.tap(x, y);
+        let Outcome::Changed(settings) = outcome else {
+            panic!("ogni foglia cambia la velocità: {outcome:?}")
+        };
+        assert_eq!(settings.pace.level(), level);
+        assert_eq!(menu.row(), Row::Pace);
+    }
+    assert_eq!(menu.settings().pace, Pace::from_level(1).unwrap(), "l'ultima toccata è la prima foglia");
+    let leaves = view(&menu).leaves;
+    let fourth = leaves[3];
+    let Outcome::Changed(settings) = menu.tap(fourth.x + 0.2, fourth.y) else { panic!("la quarta foglia") };
+    assert_eq!(settings.pace.level(), 4);
+}
+
+#[test]
+fn tapping_the_column_of_the_petal_or_beyond_the_leaves_only_chooses_the_row() {
+    let mut menu = menu(Settings::default());
+    let column = MenuView::PACE_COLUMN;
+    assert_eq!(menu.tap(column.x, column.y), Outcome::Nothing);
+    assert_eq!(menu.row(), Row::Pace);
+    let last = view(&menu).leaves[4];
+    assert_eq!(menu.tap(last.x + 0.2 + LEAVES_STEP, last.y), Outcome::Nothing);
+    assert_eq!(menu.settings(), Settings::default());
+}
+
+#[test]
+fn tapping_the_bird_wakes_it_or_puts_it_to_sleep() {
+    let mut menu = menu(Settings::default());
+    let bird = view(&menu).bird;
+    let asleep = Settings { ambience: false, ..Settings::default() };
+    assert_eq!(menu.tap(bird.x, bird.y + 0.3), Outcome::Changed(asleep));
+    assert_eq!(menu.row(), Row::Ambience);
+    assert_eq!(menu.tap(bird.x + 0.5, bird.y), Outcome::Changed(Settings::default()));
+    assert_eq!(
+        menu.tap(MenuView::PAPER.half_width - 0.1, bird.y),
+        Outcome::Nothing,
+        "lontano dall'uccellino"
+    );
+}
+
+#[test]
+fn tapping_the_pair_of_play_closes_the_menu_and_the_rest_of_its_row_does_not() {
+    let mut menu = menu(Settings::default());
+    menu.press(Press::Up);
+    let column = MenuView::PLAY_COLUMN;
+    assert_eq!(menu.tap(column.x + 1.5, column.y), Outcome::Nothing, "accanto alla coppia");
+    assert_eq!(menu.row(), Row::Play);
+    assert!(menu.is_open());
+    assert_eq!(menu.tap(column.x, column.y), Outcome::Close(Exit::Resume));
+    assert!(!menu.is_open());
+}
+
+#[test]
+fn a_new_game_begins_when_taps_change_the_rules() {
+    let mut menu = menu(Settings::default());
+    let third = view(&menu).flowers[2];
+    menu.tap(third.x, third.y);
+    let column = MenuView::PLAY_COLUMN;
+    assert_eq!(menu.tap(column.x, column.y), Outcome::Close(Exit::NewGame));
+}
+
+#[test]
+fn taps_off_the_paper_or_with_the_menu_closed_do_nothing() {
+    let mut menu = menu(Settings::default());
+    let paper = MenuView::PAPER;
+    assert_eq!(menu.tap(paper.half_width + 0.1, 0.0), Outcome::Nothing);
+    assert_eq!(menu.tap(0.0, paper.half_height + 0.1), Outcome::Nothing);
+    assert_eq!(menu.row(), Row::Play, "fuori dalla carta non si sceglie niente");
+    // Tra il bordo della carta e la prima riga non c'è nessuna riga.
+    assert_eq!(menu.tap(0.0, Row::Blossoms.y() + ROW_SPACING / 2.0 + 0.05), Outcome::Nothing);
+    assert_eq!(menu.row(), Row::Play);
+    menu.press(Press::Back);
+    let first = view(&menu).flowers[0];
+    assert_eq!(menu.tap(first.x, first.y), Outcome::Nothing);
+    assert_eq!(menu.settings(), Settings::default());
+}

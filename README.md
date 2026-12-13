@@ -93,8 +93,11 @@ Su uno schermo touch, come un iPhone, si gioca con gesti relativi su tutto lo sc
 | Girare in senso antiorario | toccare con due dita |
 | Scendere più veloce | trascinare in basso e tenere, finché il dito non si alza |
 | Pausa | automatica quando la pagina va in background; un tocco la toglie |
+| Aprire il menu, mettendo in pausa | tenere un dito fermo per un attimo |
 
-Con il telefono in verticale la tavoletta sta sopra il campo, e il rotolo pende da lei. Le impostazioni, per ora, si cambiano solo da tastiera.
+Nel menu si tocca direttamente la scelta: un fiore diventa l'ultimo in gioco, una foglia dà la sua velocità, l'uccellino si sveglia o si addormenta, la coppia di "gioca" avvia (ADR 0020).
+
+Con il telefono in verticale la tavoletta sta sopra il campo, e il rotolo pende da lei.
 
 ## License
 

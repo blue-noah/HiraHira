@@ -1,7 +1,7 @@
 //! Dai tocchi sullo schermo ai gesti (ADR 0019). Il riconoscitore è una macchina a stati pura:
 //! riceve le dita che si posano, si muovono e si alzano, con il loro tempo, e restituisce gesti
-//! che non sanno niente della partita. [`TouchPad`](crate::TouchPad) li traduce in pulsanti; un
-//! menu potrà tradurli in frecce, Invio ed Esc.
+//! che non sanno niente della partita. [`TouchPad`](crate::TouchPad) li traduce in pulsanti; con il
+//! menu aperto i tocchi vanno al menu, e un dito tenuto fermo a lungo lo apre (ADR 0020).
 //!
 //! I gesti sono relativi e valgono su tutto lo schermo: conta quanto si muove il dito, non dove si
 //! posa. Le misure sono in punti, i pixel CSS del browser.
@@ -12,6 +12,8 @@ use core::time::Duration;
 pub const TAP_SLOP: f32 = 10.0;
 /// Un dito fermo che si alza entro questo tempo è un tocco; più tardi non è niente.
 pub const TAP_TIME: Duration = Duration::from_millis(200);
+/// Un dito solo che resta fermo almeno questo tempo è tenuto: [`Gesture::Hold`].
+pub const HOLD_TIME: Duration = Duration::from_millis(600);
 
 /// Che cosa fa un dito.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -68,6 +70,9 @@ pub enum Gesture {
     Step(Direction),
     /// Il dito che trascinava si è alzato.
     Lift,
+    /// Un dito solo è rimasto fermo per [`HOLD_TIME`]: arriva mentre è ancora giù, e quando si
+    /// alza non ne viene altro.
+    Hold,
 }
 
 /// L'asse di un trascinamento.
@@ -151,6 +156,18 @@ impl Gestures {
             Finger::Up | Finger::Cancelled => self.lifted(touch, &mut gestures),
         }
         gestures
+    }
+
+    /// Il tempo è arrivato a `time` senza che le dita si muovessero: se un dito solo è fermo da
+    /// almeno [`HOLD_TIME`], è tenuto. Va chiesto spesso, per esempio a ogni frame.
+    pub fn wait(&mut self, time: Duration) -> Option<Gesture> {
+        let State::Pending { landings, .. } = &self.state else { return None };
+        let [landing] = landings.as_slice() else { return None };
+        if self.down.len() > 1 || time.saturating_sub(landing.time) < HOLD_TIME {
+            return None;
+        }
+        self.state = State::Spent;
+        Some(Gesture::Hold)
     }
 
     /// Dimentica tutte le dita, quando la finestra perde il fuoco: quelle ancora sullo schermo non

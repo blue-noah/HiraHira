@@ -52,6 +52,12 @@ impl TouchScreen {
         self.gestures.touch(touch, cell)
     }
 
+    /// Vero se un dito è appena rimasto fermo abbastanza a lungo da essere tenuto: va chiesto a
+    /// ogni frame, perché un dito fermo non manda eventi.
+    pub(crate) fn hold(&mut self) -> bool {
+        self.gestures.wait(self.origin.elapsed()) == Some(Gesture::Hold)
+    }
+
     /// Un gesto per la partita.
     pub(crate) fn play(&mut self, gesture: Gesture) {
         self.pad.gesture(gesture);

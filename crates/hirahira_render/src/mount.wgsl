@@ -13,7 +13,8 @@ struct Ornament {
     @location(6) colour: vec4<f32>,
     @location(7) accent: vec4<f32>,
     // Quanto spegnere il colore verso i grigi: in pausa.
-    @location(8) grey: f32,
+    // Quanto spegnere il colore verso i grigi, in pausa, e quanto si vede tutto.
+    @location(8) grey_opacity: vec2<f32>,
 };
 
 struct Varying {
@@ -25,7 +26,7 @@ struct Varying {
     @location(3) @interpolate(flat) extra: vec4<f32>,
     @location(4) @interpolate(flat) colour: vec4<f32>,
     @location(5) @interpolate(flat) accent: vec4<f32>,
-    @location(6) @interpolate(flat) grey: f32,
+    @location(6) @interpolate(flat) grey: vec2<f32>,
 };
 
 @vertex
@@ -40,7 +41,7 @@ fn vertex_main(@builtin(vertex_index) index: u32, ornament: Ornament) -> Varying
     out.extra = ornament.extra;
     out.colour = ornament.colour;
     out.accent = ornament.accent;
-    out.grey = ornament.grey;
+    out.grey = ornament.grey_opacity;
     return out;
 }
 
@@ -91,7 +92,7 @@ fn fragment_main(in: Varying) -> @location(0) vec4<f32> {
     // In pausa tutto si spegne verso i grigi, come lo sfondo e i fiori; il colore è premoltiplicato,
     // quindi anche il suo grigio lo è.
     let grey = dot(out.rgb, vec3<f32>(0.2126, 0.7152, 0.0722));
-    return vec4<f32>(mix(out.rgb, vec3<f32>(grey), in.grey), out.a);
+    return vec4<f32>(mix(out.rgb, vec3<f32>(grey), in.grey.x), out.a) * in.grey.y;
 }
 
 // --- Strumenti -------------------------------------------------------------------------------

@@ -10,6 +10,10 @@
 //!
 //! Il rotolo si srotola dall'alto: chi disegna taglia la seta, la carta e ciò che c'è sopra
 //! all'altezza del rullo, che scende.
+//!
+//! Le celle del menu sono quelle del campo; su un telefono in verticale, dove il campo ha celle
+//! piccole, crescono finché il rotolo prende quasi tutta la larghezza. [`paper_point`] fa il
+//! cammino inverso, per i tocchi.
 
 use core::f32::consts::{PI, TAU};
 
@@ -50,7 +54,6 @@ const SHADE: [f32; 3] = [0.7, 0.64, 0.55];
 const SHADE_OPACITY: f32 = 0.42;
 const COLUMN_RADIUS: f32 = 0.16;
 /// Le foglie: lunghe e larghe, in celle; verdi da accese, appena accennate da spente.
-const LEAF_LENGTH: f32 = 0.62;
 const LEAF_WIDTH: f32 = 0.15;
 /// Le foglie hanno meno pennellate dell'inchiostro: non sembrino rigate.
 const LEAF_GRAIN: f32 = 0.25;
@@ -67,6 +70,9 @@ const WING: [f32; 3] = [0.43, 0.48, 0.2];
 const BELLY: [f32; 3] = [0.93, 0.89, 0.75];
 const BELLY_DARK: [f32; 3] = [0.74, 0.69, 0.53];
 const EYE_RING: [f32; 3] = [0.98, 0.97, 0.93];
+/// Addormentato il mejiro si fa più grigio, come una palla di piume nella sera.
+const SLEEP_GREY: [f32; 3] = [0.52, 0.53, 0.5];
+const SLEEP_GREYING: f32 = 0.55;
 /// Il canto: quanto è scuro nel punto più forte.
 const SONG_OPACITY: f32 = 0.55;
 /// Quanto è grande l'uccellino rispetto alle misure del disegno.
@@ -82,9 +88,37 @@ const ARC_PIECES: u16 = 10;
 /// Il fiorellino che segna la riga scelta, più grande di quello del divisore.
 const MARKER_SIZE: f32 = 1.35;
 
+/// Quanto è largo il rotolo del menu, in celle, con il rullo e i pomoli; e quanto è alto, con il
+/// bastone e il cordino.
+const SCROLL_COLUMNS: f32 = 6.4;
+const SCROLL_ROWS: f32 = 7.6;
+/// Su un telefono in verticale il rotolo prende fino a questa parte della finestra.
+const NARROW_SHARE: f32 = 0.9;
+
+/// La disposizione con le celle del menu: quelle del campo, o più grandi quando la tavoletta sta
+/// sopra il campo e il rotolo, con le celle del campo, lascerebbe molto vuoto ai lati.
+pub(crate) fn menu_layout(layout: &Layout) -> Layout {
+    if !layout.is_stacked() {
+        return *layout;
+    }
+    let window = layout.window;
+    let fits = (window.width * NARROW_SHARE / SCROLL_COLUMNS).min(window.height * NARROW_SHARE / SCROLL_ROWS);
+    Layout { cell: layout.cell.max(fits), ..*layout }
+}
+
+/// Il punto della carta del menu, in celle dal suo centro con y verso l'alto, che sta nel pixel
+/// (x, y) della finestra di `layout`: dove il menu riceve un tocco.
+#[must_use]
+pub fn paper_point(layout: &Layout, x: f32, y: f32) -> (f32, f32) {
+    let layout = menu_layout(layout);
+    let [centre_x, centre_y] = Sheet::centre(&layout);
+    ((x - centre_x) / layout.cell, (centre_y - y) / layout.cell)
+}
+
 /// Che cosa disegna il menu `view` nella finestra di `layout`, con i colori della stagione.
 #[must_use]
 pub fn draw(layout: &Layout, background: &Background, view: &MenuView) -> Drawing {
+    let layout = &menu_layout(layout);
     let sheet = Sheet::new(layout, view);
     let colours = Colours::of(background);
     let cell = layout.cell;
@@ -152,7 +186,7 @@ impl Sheet {
     fn new(layout: &Layout, view: &MenuView) -> Self {
         let window = layout.window;
         let cell = layout.cell;
-        let centre = [window.width / 2.0, window.height / 2.0];
+        let centre = Self::centre(layout);
         let paper = MenuView::PAPER;
         let bottom = centre[1] + paper.half_height * cell + ROLLER_TOP * cell;
         let top = mount::around(rect_at(centre, cell, paper), cell).y;
@@ -160,6 +194,11 @@ impl Sheet {
         let reveal =
             Rect { x: 0.0, y: 0.0, width: window.width, height: roller + ROLLER_HEIGHT * cell / 2.0 };
         Self { centre, cell, roller, reveal }
+    }
+
+    /// Il centro della carta: il centro della finestra.
+    fn centre(layout: &Layout) -> [f32; 2] {
+        [layout.window.width / 2.0, layout.window.height / 2.0]
     }
 
     /// Il punto della finestra, in pixel, che corrisponde a (x, y) della carta.
@@ -194,7 +233,10 @@ impl Sheet {
         )];
         marks.extend(leaves.iter().map(|leaf| {
             let lit = leaf.lit.clamp(0.0, 1.0);
-            let tip = [leaf.x + LEAF_LENGTH * leaf.angle.cos(), leaf.y + LEAF_LENGTH * leaf.angle.sin()];
+            let tip = [
+                leaf.x + MenuView::LEAF_LENGTH * leaf.angle.cos(),
+                leaf.y + MenuView::LEAF_LENGTH * leaf.angle.sin(),
+            ];
             let body = mix(SHADE, LEAF_GREEN, lit);
             let dark = mix(SHADE, LEAF_DARK, lit);
             let opacity = LEAF_OPACITY.0 + (LEAF_OPACITY.1 - LEAF_OPACITY.0) * lit;
@@ -209,8 +251,8 @@ impl Sheet {
         let (x, y) = (bird.x, bird.y);
         let bark = (BARK, BARK_DARK, 0.85);
         let twigs =
-            [([x + 1.25, y + 0.04], [x + 1.85, y + 0.36]), ([x - 1.35, y - 0.04], [x - 1.8, y - 0.3])];
-        let mut marks = vec![self.stroke(brush, [x - 2.6, y - 0.07], [x + 2.35, y + 0.06], 0.09, bark)];
+            [([x + 1.1, y + 0.04], [x + 1.6, y + 0.34]), ([x - 1.15, y - 0.04], [x - 1.55, y - 0.28])];
+        let mut marks = vec![self.stroke(brush, [x - 2.15, y - 0.07], [x + 2.0, y + 0.06], 0.09, bark)];
         for (from, to) in twigs {
             marks.push(self.stroke(brush, from, to, 0.05, bark));
         }
@@ -226,41 +268,59 @@ impl Sheet {
         marks
     }
 
-    /// L'uccellino, rivolto a sinistra: zampe, coda, corpo, petto, ala, testa, becco e occhio. Da
-    /// sveglio tiene la testa alta, ha l'occhio aperto e ogni tanto canta; addormentato ha la testa
-    /// tra le piume, l'occhio chiuso, e sopra di lui sorge una falce di luna.
+    /// L'uccellino, rivolto a sinistra: zampe, coda, corpo, petto, testa, ala, becco e occhio. Da
+    /// sveglio tiene la testa alta, ha l'occhio aperto e ogni tanto canta. Addormentato si fa una
+    /// palla di piume più grigia, con la testa girata sotto l'ala e la coda bassa, e sopra di lui
+    /// sorge una falce di luna.
     fn bird(&self, brush: &mut Brush, bird: Bird, moon: [f32; 3]) -> Vec<Mark> {
         let (x, y) = (bird.x, bird.y);
         let size = BIRD_SCALE;
         let at = |dx: f32, dy: f32| [x + dx * size, y + dy * size];
         let awake = bird.awake.clamp(0.0, 1.0);
-        let puff = bird.breath * (1.0 + 0.08 * (1.0 - awake));
+        let asleep = 1.0 - awake;
+        let puff = bird.breath;
+        let ink = (INK, INK, 0.9);
+        // Le parti di chi è sveglio si vedono quanto è sveglio, quelle di chi dorme il resto: il
+        // passaggio è una dissolvenza lenta tra le due sagome.
+        let fade = |(body, dark, opacity): Ink, amount: f32| (body, dark, opacity * amount);
         let olive = (OLIVE, OLIVE_DARK, 0.95);
         let wing = (WING, OLIVE_DARK, 0.95);
-        let ink = (INK, INK, 0.9);
+        let belly = (BELLY, BELLY_DARK, 0.95);
+        // Chi dorme perde un po' del suo verde.
+        let grey = |(body, dark, opacity): Ink| {
+            (mix(body, SLEEP_GREY, SLEEP_GREYING), mix(dark, SLEEP_GREY, SLEEP_GREYING), opacity * asleep)
+        };
         let mut line = |from: [f32; 2], to: [f32; 2], width: f32, colours: Ink| {
             self.stroke(brush, from, to, width * size, colours)
         };
+        let (hx, hy) = (-0.2, 0.45);
         let mut marks = vec![
             line(at(-0.03, 0.1), at(-0.05, -0.02), 0.028, ink),
             line(at(0.07, 0.1), at(0.06, -0.02), 0.028, ink),
-            line(at(0.27, 0.24), at(0.62, 0.15), 0.11, wing),
-            line(at(-0.17, 0.27), at(0.43, 0.2), 0.36 * puff, olive),
-            line(at(-0.13, 0.2), at(0.22, 0.13), 0.2 * puff, (BELLY, BELLY_DARK, 0.95)),
-            line(at(-0.01, 0.33), at(0.39, 0.24), 0.17, wing),
+            // Sveglio: affusolato, la testa alta davanti.
+            line(at(0.27, 0.24), at(0.62, 0.15), 0.11, fade(wing, awake)),
+            line(at(-0.17, 0.27), at(0.43, 0.2), 0.36 * puff, fade(olive, awake)),
+            line(at(-0.13, 0.2), at(0.22, 0.13), 0.2 * puff, fade(belly, awake)),
+            line(at(hx + 0.09, hy + 0.01), at(hx - 0.15, hy - 0.02), 0.25, fade(olive, awake)),
+            line(at(-0.01, 0.33), at(0.39, 0.24), 0.17, fade(wing, awake)),
+            // Addormentato: la coda bassa, e una palla di piume con la testa girata sul dorso,
+            // nascosta sotto l'ala.
+            line(at(0.3, 0.17), at(0.6, 0.04), 0.1, grey(wing)),
         ];
-        let (hx, hy) = (-0.06 - 0.14 * awake, 0.3 + 0.15 * awake);
-        marks.push(line(at(hx + 0.09, hy + 0.01), at(hx - 0.15, hy - 0.02), 0.25, olive));
-        // Chi dorme tiene il becco tra le piume.
-        let beak = (INK, INK, 0.9 * (0.3 + 0.7 * awake));
+        let (body, dark, opacity) = grey(olive);
+        marks.extend(self.disk(at(0.19, 0.56), 0.14 * size, (mix(body, dark, 0.3), opacity)));
+        marks.extend(self.disk(at(0.13, 0.33), 0.26 * size * puff, (body, opacity)));
+        let (light, _, _) = grey(belly);
+        marks.extend(self.disk(at(0.0, 0.25), 0.14 * size * puff, (light, opacity)));
+        marks.push(line(at(-0.04, 0.5), at(0.42, 0.33), 0.2, grey(wing)));
+        // Il becco infilato tra le piume del dorso: ne spunta la punta, verso la coda.
+        marks.push(line(at(0.22, 0.6), at(0.33, 0.56), 0.04, (dark, dark, 0.9 * asleep)));
+        // Il becco e l'occhio si vedono solo da sveglio.
+        let beak = (INK, INK, 0.9 * awake);
         marks.push(line(at(hx - 0.12, hy - 0.01), at(hx - 0.23, hy - 0.03), 0.045, beak));
-
-        // L'occhio: l'anello bianco, la pupilla da sveglio, la palpebra chiusa da addormentato.
         let [ex, ey] = at(hx - 0.04, hy + 0.02);
-        marks.extend(self.arc([ex, ey], 0.045 * size, (0.0, TAU), 0.022 * size, (EYE_RING, 1.0)));
+        marks.extend(self.arc([ex, ey], 0.045 * size, (0.0, TAU), 0.022 * size, (EYE_RING, awake)));
         marks.push(line([ex + 0.013, ey], [ex - 0.013, ey], 0.05, (INK, INK, awake)));
-        let closed = (INK, 1.0 - awake);
-        marks.extend(self.arc([ex, ey], 0.028 * size, (0.15 * PI, 0.85 * PI), 0.014 * size, closed));
 
         // Il canto: tre trattini davanti al becco, che vanno e vengono.
         let beak = at(hx - 0.23, hy - 0.03);
@@ -281,6 +341,24 @@ impl Sheet {
             marks.extend(self.arc([mx, my], 0.15, angles, width, (moon, glow)));
         }
         marks
+    }
+
+    /// Un tondo pieno con centro in (x, y) della carta e raggio in celle. Un pezzo di cordino lungo
+    /// quanto è largo è un quadrato dagli angoli molto tondi: due, uno girato di un ottavo di giro
+    /// sull'altro, fanno un tondo appena mosso, come le piume.
+    fn disk(&self, centre: [f32; 2], radius: f32, (colour, opacity): ([f32; 3], f32)) -> Vec<Mark> {
+        let [cx, cy] = self.at(centre[0], centre[1]);
+        let radius = radius * self.cell;
+        [0.0, PI / 4.0]
+            .into_iter()
+            .flat_map(|turn: f32| {
+                // Un pezzo di cordino è lungo il doppio del passo tra i suoi due punti.
+                let (dy, dx) = turn.sin_cos();
+                let along = |t: f32| [cx + radius * (t - 0.5) * dx, cy + radius * (t - 0.5) * dy];
+                ink::cord(along, 1, 2.0 * radius, colour)
+            })
+            .map(|mark| Mark { opacity, ..mark })
+            .collect()
     }
 
     /// Un filo lungo un arco di cerchio con centro in (x, y) della carta: raggio e spessore in

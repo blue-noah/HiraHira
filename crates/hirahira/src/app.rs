@@ -7,7 +7,7 @@ use std::sync::Arc;
 use hirahira_audio::{Cue, Speaker};
 use hirahira_core::Season;
 use hirahira_game::{Exit, Gesture, Menu, Outcome, Session, SettingsStore};
-use hirahira_render::{Painting, Renderer};
+use hirahira_render::{Layout, Painting, Renderer};
 use winit::application::ApplicationHandler;
 use winit::event::{Touch, TouchPhase, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, EventLoop, EventLoopProxy};
@@ -119,7 +119,13 @@ impl App {
             return;
         }
         let Some(press) = keyboard::menu_press(key) else { return };
-        match self.menu.press(press) {
+        let outcome = self.menu.press(press);
+        self.menu_outcome(outcome);
+    }
+
+    /// Che cosa fare dopo un tasto o un tocco nel menu.
+    fn menu_outcome(&mut self, outcome: Outcome) {
+        match outcome {
             Outcome::Nothing => {}
             Outcome::Changed(settings) => {
                 self.store.save(settings);
@@ -150,21 +156,40 @@ impl App {
         self.apply_audio();
     }
 
-    /// Un dito sullo schermo (ADR 0019). In pausa un tocco fa riprendere; se no i gesti premono i
-    /// pulsanti della partita.
+    /// Un dito sullo schermo (ADR 0019, ADR 0020). Con il menu aperto i tocchi vanno al menu, nel
+    /// punto dove si è alzato il dito. Se no, in pausa un tocco fa riprendere, e in partita i gesti
+    /// premono i pulsanti.
     fn touch(&mut self, touch: &Touch) {
         let Some(window) = &self.window else { return };
-        let gestures = self.touch.recognise(touch, window.inner_size(), window.scale_factor());
+        let size = window.inner_size();
+        let gestures = self.touch.recognise(touch, size, window.scale_factor());
         // L'audio parte quando il dito si alza: per i browser è quello il gesto che lo permette.
         if touch.phase == TouchPhase::Ended {
             self.start_audio();
         }
         for gesture in gestures {
-            if !self.session.is_paused() {
+            if self.menu.is_open() {
+                if gesture == Gesture::Tap {
+                    #[allow(clippy::cast_possible_truncation, reason = "le finestre stanno comode in un f32")]
+                    let (x, y) = (touch.location.x as f32, touch.location.y as f32);
+                    let (x, y) = hirahira_render::paper_point(&Layout::new(size.width, size.height), x, y);
+                    let outcome = self.menu.tap(x, y);
+                    self.menu_outcome(outcome);
+                }
+            } else if !self.session.is_paused() {
                 self.touch.play(gesture);
             } else if matches!(gesture, Gesture::Tap | Gesture::TwoFingerTap) {
                 self.set_paused(false);
             }
+        }
+    }
+
+    /// Un dito tenuto fermo a lungo apre il menu, come Esc: in partita il tocco con due dita
+    /// gira all'indietro, quindi per il menu serve un gesto che la partita non usa (ADR 0020).
+    fn hold(&mut self) {
+        if self.touch.hold() && !self.menu.is_open() {
+            self.open_menu();
+            self.touch.release();
         }
     }
 
@@ -188,6 +213,7 @@ impl App {
         self.last = Some(now);
         // Fuori fuoco la partita si ferma: è un gioco rilassante. In pausa la ferma la sessione.
         self.menu.advance(elapsed);
+        self.hold();
         if self.focused {
             // In pausa, da qualunque parte venga, i gesti non tengono niente per la ripresa.
             if self.session.is_paused() {

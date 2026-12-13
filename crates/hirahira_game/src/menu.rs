@@ -1,5 +1,5 @@
 //! Il menu senza testo (piano `fiori-di-stagione.md`, sezione 6): il gioco non disegna parole,
-//! quindi ogni scelta si mostra con un'immagine e si cambia con la tastiera.
+//! quindi ogni scelta si mostra con un'immagine e si cambia con la tastiera o toccandola.
 //!
 //! Le righe, dall'alto:
 //!
@@ -11,7 +11,9 @@
 //!
 //! Qui stanno le scelte, la riga scelta e le transizioni; il menu dice cosa disegnare in
 //! [`MenuView`], in celle dal centro della carta con y verso l'alto. Dove e come lo dice il
-//! renderer, che non sa niente di tasti; l'app collega i tasti e salva le scelte (ADR 0013).
+//! renderer, che non sa niente di tasti; l'app collega i tasti e i tocchi e salva le scelte
+//! (ADR 0013, ADR 0020). Un tocco arriva già in celle della carta: quale riga e quale immagine
+//! tocca si decide qui, con le stesse misure con cui il menu dice dove disegnarle.
 
 use core::f32::consts::TAU;
 use core::time::Duration;
@@ -116,6 +118,14 @@ pub struct Area {
     pub half_height: f32,
 }
 
+impl Area {
+    /// Vero se il punto (x, y) sta nell'area, bordo compreso.
+    #[must_use]
+    pub fn contains(self, x: f32, y: f32) -> bool {
+        (x - self.x).abs() <= self.half_width && (y - self.y).abs() <= self.half_height
+    }
+}
+
 /// Una foglia della velocità: un tratto di pennello dalla base verso la punta.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Leaf {
@@ -171,12 +181,15 @@ pub struct MenuView {
 
 impl MenuView {
     /// La carta del menu.
-    pub const PAPER: Area = Area { x: 0.0, y: 0.0, half_width: 3.3, half_height: 2.7 };
+    /// La carta del menu: si stringe attorno alle immagini.
+    pub const PAPER: Area = Area { x: 0.0, y: 0.0, half_width: 2.6, half_height: 2.7 };
     /// Il segno della riga scelta, in orizzontale.
-    pub const MARKER_X: f32 = -2.82;
+    pub const MARKER_X: f32 = -2.22;
     /// La colonna lungo cui cade il petalo della velocità.
     pub const PACE_COLUMN: Area =
-        Area { x: -1.78, y: FIRST_ROW_Y - ROW_SPACING, half_width: 0.27, half_height: 0.56 };
+        Area { x: -1.5, y: FIRST_ROW_Y - ROW_SPACING, half_width: 0.25, half_height: 0.56 };
+    /// La lunghezza di una foglia della velocità.
+    pub const LEAF_LENGTH: f32 = 0.55;
     /// La colonna dove scende la coppia di "gioca".
     pub const PLAY_COLUMN: Area =
         Area { x: CONTENT_X, y: FIRST_ROW_Y - 3.0 * ROW_SPACING, half_width: 0.34, half_height: 0.58 };
@@ -186,11 +199,11 @@ impl MenuView {
 const FIRST_ROW_Y: f32 = 1.95;
 const ROW_SPACING: f32 = 1.3;
 /// Il centro delle immagini, in orizzontale: a destra del segno della riga scelta.
-const CONTENT_X: f32 = 0.33;
+const CONTENT_X: f32 = 0.3;
 /// I sei fiori: il primo, la distanza tra due e la scala.
-const FLOWERS_X: f32 = -1.82;
-const FLOWERS_STEP: f32 = 0.86;
-const FLOWER_SCALE: f32 = 0.8;
+const FLOWERS_X: f32 = -1.58;
+const FLOWERS_STEP: f32 = 0.76;
+const FLOWER_SCALE: f32 = 0.74;
 /// Un bocciolo è più piccolo e più spento di un fiore in gioco.
 const BUD_SCALE: f32 = 0.9;
 const BUD_OPACITY: f32 = 0.62;
@@ -203,8 +216,8 @@ const BREATH: f32 = 0.025;
 const BREATH_HZ: f32 = 0.35;
 /// Le foglie della velocità: la prima, la distanza tra due e l'inclinazione, alternata sopra e
 /// sotto il rametto.
-const LEAVES_X: f32 = -0.72;
-const LEAVES_STEP: f32 = 0.8;
+const LEAVES_X: f32 = -0.85;
+const LEAVES_STEP: f32 = 0.66;
 const LEAF_ANGLE: f32 = 0.75;
 /// Le foglie della riga scelta ondeggiano appena.
 const LEAF_SWAY: f32 = 0.08;
@@ -216,7 +229,7 @@ const PETAL_SWING: f32 = 0.09;
 /// Il petalo ha il colore del quinto posto: il rosa.
 const PETAL_TINT: Variety = Variety::Fifth;
 /// L'uccellino: dove poggia sul ramo.
-const BIRD_X: f32 = 0.45;
+const BIRD_X: f32 = CONTENT_X;
 const BIRD_Y: f32 = FIRST_ROW_Y - 2.0 * ROW_SPACING - 0.12;
 /// Il canto: quante volte al secondo torna.
 const SONG_HZ: f32 = 0.6;
@@ -234,6 +247,12 @@ const BLOOM_RATE: f32 = 7.0;
 const LEAF_RATE: f32 = 9.0;
 /// L'uccellino si addormenta piano e si sveglia un po' più in fretta.
 const SLEEP_RATE: f32 = 2.5;
+/// Dove si tocca l'uccellino, con il suo ramo vicino, e la coppia di "gioca": un po' più larghi
+/// delle immagini, perché un dito è grosso.
+const BIRD_AREA: Area =
+    Area { x: BIRD_X + 0.15, y: FIRST_ROW_Y - 2.0 * ROW_SPACING, half_width: 0.9, half_height: 0.65 };
+const PLAY_AREA: Area =
+    Area { x: CONTENT_X, y: FIRST_ROW_Y - 3.0 * ROW_SPACING, half_width: 0.8, half_height: 0.65 };
 /// Il tempo delle animazioni ricomincia dopo un minuto, come quello della partita.
 const TIME_WRAP: f32 = 60.0;
 
@@ -342,6 +361,42 @@ impl Menu {
                 Settings { ambience: !settings.ambience, ..settings }
             }
             (Press::Left | Press::Right | Press::Confirm, _) => settings,
+        };
+        if changed == settings {
+            return Outcome::Nothing;
+        }
+        self.settings = changed;
+        Outcome::Changed(changed)
+    }
+
+    /// Un tocco nella carta, in celle dal suo centro con y verso l'alto. Sceglie la riga toccata e,
+    /// se tocca un'immagine, fa ciò che vuol dire: un fiore diventa l'ultimo in gioco (almeno due),
+    /// una foglia dà la sua velocità, l'uccellino si sveglia o si addormenta, la coppia avvia la
+    /// partita. Fuori dalla carta, o a menu chiuso, non fa niente.
+    pub fn tap(&mut self, x: f32, y: f32) -> Outcome {
+        if !self.open || !MenuView::PAPER.contains(x, y) {
+            return Outcome::Nothing;
+        }
+        let Some(row) = Row::ALL.into_iter().find(|row| (y - row.y()).abs() <= ROW_SPACING / 2.0) else {
+            return Outcome::Nothing;
+        };
+        self.row = row;
+        let settings = self.settings;
+        let changed = match row {
+            Row::Blossoms => nearest(x, FLOWERS_X, FLOWERS_STEP, 6)
+                .map_or(settings, |index| settings.with_blossoms(index + 1)),
+            Row::Pace => {
+                // Una foglia si tocca a metà, non alla base.
+                let middle = LEAVES_X + MenuView::LEAF_LENGTH / 2.0 * LEAF_ANGLE.cos();
+                nearest(x, middle, LEAVES_STEP, 5)
+                    .and_then(|index| Pace::from_level(index + 1))
+                    .map_or(settings, |pace| Settings { pace, ..settings })
+            }
+            Row::Ambience if BIRD_AREA.contains(x, y) => {
+                Settings { ambience: !settings.ambience, ..settings }
+            }
+            Row::Play if PLAY_AREA.contains(x, y) => return self.close(),
+            Row::Ambience | Row::Play => settings,
         };
         if changed == settings {
             return Outcome::Nothing;
@@ -529,6 +584,14 @@ impl Targets {
 /// [`FALL_ROWS`] righe, all'inizio della partita.
 fn fall_seconds(pace: Pace) -> f32 {
     f32::from(pace.speed().start_ticks_per_row) * FALL_ROWS * TICK.as_secs_f32()
+}
+
+/// Quale di `count` immagini in fila, la prima in `first` e le altre ogni `step`, è la più vicina a
+/// `x`: nessuna se `x` è oltre metà passo dalle due estreme.
+fn nearest(x: f32, first: f32, step: f32, count: u8) -> Option<u8> {
+    let index = ((x - first) / step).round();
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "controllato prima")]
+    (0.0..f32::from(count)).contains(&index).then_some(index as u8)
 }
 
 /// Il livello più lento di questo, fermo alla brezza.

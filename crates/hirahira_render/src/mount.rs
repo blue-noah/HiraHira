@@ -40,6 +40,8 @@ pub struct Ornament {
     pub accent: [f32; 4],
     /// Quanto spegnere il colore verso i grigi, da 0 a 1: in pausa.
     pub grey: f32,
+    /// Quanto si vede, da 0 a 1: la tavoletta quasi svanisce mentre il menu è aperto.
+    pub opacity: f32,
 }
 
 /// Che cosa disegna un [`Ornament`]. Il numero è quello che legge lo shader.
@@ -70,7 +72,7 @@ pub enum Kind {
 
 impl Ornament {
     /// La dimensione di un ornamento nel buffer della GPU.
-    pub const SIZE: usize = 25 * 4;
+    pub const SIZE: usize = 26 * 4;
 
     /// I byte da copiare nel buffer della GPU, nell'ordine dello shader.
     pub fn write(&self, out: &mut Vec<u8>) {
@@ -81,7 +83,7 @@ impl Ornament {
             .chain(self.extra)
             .chain(self.colour)
             .chain(self.accent)
-            .chain([self.grey]);
+            .chain([self.grey, self.opacity]);
         for value in floats {
             out.extend_from_slice(&value.to_le_bytes());
         }
@@ -104,6 +106,7 @@ impl Ornament {
             colour: [0.0; 4],
             accent: [0.0; 4],
             grey: 0.0,
+            opacity: 1.0,
         }
     }
 }
@@ -387,21 +390,25 @@ pub fn slots(layout: &Layout) -> [Slot; 2] {
     })
 }
 
-/// I segni a mano: il cordino del rotolo, il cordino e il nodo della tavoletta, il divisore con il
-/// fiorellino della stagione e il punteggio. Prima tutti i cordini, poi tutti i tratti di pennello,
-/// perché si disegnino in due gruppi.
+/// Il cordino del rotolo: a un chiodo sopra la finestra. Quando la tavoletta sta sopra il campo,
+/// il rotolo pende dal fondo della tavoletta.
 #[must_use]
-pub fn marks(layout: &Layout, background: &Background, score: u32) -> Vec<Mark> {
-    let colours = Colours::of(background);
+pub fn scroll_marks(layout: &Layout, background: &Background) -> Vec<Mark> {
     let cell = layout.cell;
-    let mut marks = Vec::new();
-
-    // Il cordino del rotolo: a un chiodo sopra la finestra. Quando la tavoletta sta sopra il
-    // campo, il rotolo pende dal fondo della tavoletta.
     let tablet = ema(layout);
     let hook =
         if layout.is_stacked() { tablet.y + tablet.height - HOOK_DEPTH * cell } else { -CORD_TOP * cell };
-    marks.extend(hanging_cord(layout, around(layout.board, cell), hook, colours.cord));
+    hanging_cord(layout, around(layout.board, cell), hook, Colours::of(background).cord)
+}
+
+/// I segni a mano della tavoletta: il cordino e il nodo, il divisore con il fiorellino della
+/// stagione e il punteggio. Prima i cordini, poi i tratti di pennello.
+#[must_use]
+pub fn tablet_marks(layout: &Layout, background: &Background, score: u32) -> Vec<Mark> {
+    let colours = Colours::of(background);
+    let cell = layout.cell;
+    let mut marks = Vec::new();
+    let tablet = ema(layout);
 
     // Il cordino della tavoletta, dal foro allo stesso modo.
     let hole = [tablet.x + tablet.width / 2.0, tablet.y + EMA_HOLE * cell];

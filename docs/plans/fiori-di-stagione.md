@@ -276,10 +276,12 @@ Le scelte si salvano subito e tornano alla partita successiva.
 - La riga scelta ha una velatura appena tinta del colore del cordino e, a sinistra, il fiorellino della stagione del divisore, che scivola da una riga all'altra. I fiori della riga scelta fremono e prendono un filo di luce; le foglie ondeggiano.
 - I fiori in gioco si aprono e quelli fuori si chiudono a bocciolo piano, con il rig dei fiori.
 - Il petalo cade lungo la sua colonna come cadrebbe una coppia di quel livello per due righe e mezza: alla velocità di sempre in 2 secondi.
-- L'uccellino è un mejiro. Si addormenta in un paio di secondi: testa tra le piume, occhio chiuso, niente canto, e dietro di lui sorge una falce di luna.
+- L'uccellino è un mejiro. Si addormenta in un paio di secondi: si fa una palla di piume più grigia, con la testa girata sotto l'ala, niente canto, e dietro di lui sorge una falce di luna.
+- La carta si stringe attorno alle immagini; mentre il menu è aperto la tavoletta svanisce quasi del tutto. Su un telefono in verticale il rotolo cresce fino a quasi tutta la larghezza.
 - La coppia di "gioca" entra dall'alto della sua colonna e si posa; ogni volta sono due fiori diversi tra quelli in gioco.
 - Il menu compare all'avvio, sulla riga "gioca": basta un invio per giocare. Esc lo apre durante la partita, sempre sulla riga "gioca", e lo richiude.
-- Lo stato sta in `hirahira_game::Menu`, puro e testato; il disegno nel modulo `menu` del renderer.
+- Al tocco si tocca direttamente la scelta, e un tocco lungo apre il menu durante la partita (ADR 0020).
+- Lo stato sta in `hirahira_game::Menu`, puro e testato, con il tocco; il disegno nel modulo `menu` del renderer.
 
 ## 7. Roadmap
 

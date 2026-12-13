@@ -5,7 +5,8 @@
 //! - `menu-summer.png`: la velocità, alla tempesta;
 //! - `menu-autumn.png`: gioca;
 //! - `menu-winter.png`: i suoni d'ambiente, spenti: l'uccellino dorme;
-//! - `menu-unrolling.png`: il rotolo a metà.
+//! - `menu-unrolling.png`: il rotolo a metà, con la tavoletta che sta svanendo;
+//! - `menu-portrait.png`: su un telefono in verticale, 390 × 844 punti a 3 pixel per punto.
 //!
 //! `cargo run --release -p hirahira_render --example menu -- <cartella> [larghezza altezza]`
 
@@ -38,14 +39,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let spring = [Press::Up, Press::Up, Press::Up, Press::Left];
     let summer = [Press::Up, Press::Up, Press::Right, Press::Right];
     let winter = [Press::Up, Press::Left];
-    let shots: [(Season, &str, &[Press], f32); 5] = [
-        (Season::Spring, "spring", &spring, 3.4),
-        (Season::Summer, "summer", &summer, 3.4),
-        (Season::Autumn, "autumn", &[], 1.9),
-        (Season::Winter, "winter", &winter, 3.4),
-        (Season::Spring, "unrolling", &[], 0.3),
+    let wide = (width, height);
+    let portrait = (390 * 3, 844 * 3);
+    let shots: [Shot; 6] = [
+        (Season::Spring, "spring", &spring, 3.4, wide),
+        (Season::Summer, "summer", &summer, 3.4, wide),
+        (Season::Autumn, "autumn", &[], 1.9, wide),
+        (Season::Winter, "winter", &winter, 3.4, wide),
+        (Season::Spring, "unrolling", &[], 0.275, wide),
+        (Season::Summer, "portrait", &spring, 3.4, portrait),
     ];
-    for (season, name, presses, seconds) in shots {
+    for (season, name, presses, seconds, (width, height)) in shots {
         let mut menu = Menu::new(Settings { pace: Pace::Steady, ..Settings::default() });
         menu.advance(Duration::from_secs(1));
         for press in presses {
@@ -67,6 +71,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     Ok(())
 }
+
+/// Una foto: la stagione, il nome, i tasti premuti, i secondi lasciati passare e la finestra.
+type Shot<'a> = (Season, &'a str, &'a [Press], f32, (u32, u32));
 
 fn save(path: &Path, pixels: &[u8], width: u32, height: u32) -> Result<(), Box<dyn std::error::Error>> {
     image::save_buffer(path, pixels, width, height, image::ExtendedColorType::Rgba8)?;

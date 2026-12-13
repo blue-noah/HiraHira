@@ -37,7 +37,7 @@ pub use gpu::{Error, Renderer};
 pub use gpu::{snapshot, snapshot_with};
 pub use ink::Stroke;
 pub use layout::{Layout, Rect};
-pub use menu::Drawing;
+pub use menu::{Drawing, paper_point};
 pub use mount::{Kind, Ornament};
 pub use painting::{Gallery, Image, Painting, file_name, hang_in_order, loading_order};
 pub use rig::{Form, Shape};

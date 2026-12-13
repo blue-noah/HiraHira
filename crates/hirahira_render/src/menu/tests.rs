@@ -166,7 +166,7 @@ fn as_many_leaves_as_the_pace_are_green_the_others_barely_there() {
     for leaf in leaves {
         assert_eq!(leaf.grain, LEAF_GRAIN);
         let length = (leaf.to[0] - leaf.from[0]).hypot(leaf.to[1] - leaf.from[1]);
-        assert!(close(length, LEAF_LENGTH * layout.cell));
+        assert!(close(length, MenuView::LEAF_LENGTH * layout.cell));
     }
 }
 
@@ -186,7 +186,7 @@ fn the_branch_has_two_twigs_with_buds_in_the_colour_of_the_season() {
 }
 
 #[test]
-fn an_awake_bird_opens_its_eye_and_sings_while_a_sleeping_one_closes_it_under_the_moon() {
+fn an_awake_bird_opens_its_eye_and_sings_while_a_sleeping_one_hides_its_head_under_the_moon() {
     let layout = layout();
     let awake = view(&[]);
     let asleep = view(&[Press::Up, Press::Left]);
@@ -200,19 +200,25 @@ fn an_awake_bird_opens_its_eye_and_sings_while_a_sleeping_one_closes_it_under_th
     let ring = |marks: &[Mark]| marks.iter().filter(|mark| mark.body == EYE_RING).count();
     assert_eq!(ring(open), ARC_PIECES as usize, "l'anello bianco del mejiro");
     assert_eq!(ring(closed), ARC_PIECES as usize);
-    let ink = |marks: &[Mark], stroke: Stroke| -> f32 {
-        let inked = marks.iter().filter(|mark| mark.body == INK && mark.stroke == stroke);
-        inked.map(|mark| mark.opacity).sum()
-    };
     assert!(
-        ink(open, Stroke::Brush) > ink(closed, Stroke::Brush),
-        "occhio, becco e canto si spengono nel sonno"
+        opacity(open, EYE_RING) > 1.0 && opacity(closed, EYE_RING) < 0.05,
+        "nel sonno l'occhio è nascosto"
     );
-    assert!(ink(closed, Stroke::Cord) > ink(open, Stroke::Cord), "e la palpebra si chiude");
-    let olive = |marks: &[Mark]| {
-        marks.iter().find(|mark| mark.body == OLIVE && mark.width > 0.3 * layout.cell).map(|mark| mark.width)
-    };
-    assert!(olive(closed) > olive(open), "dormendo si gonfia");
+    assert!(opacity(open, INK) > opacity(closed, INK), "occhio, becco e canto si spengono nel sonno");
+    // Sveglio è verde oliva; addormentato le stesse piume sono più grigie, in una palla.
+    assert!(opacity(open, OLIVE) > 1.0 && opacity(closed, OLIVE) < 0.05);
+    let olive_grey = mix(OLIVE, SLEEP_GREY, SLEEP_GREYING);
+    assert!(opacity(closed, olive_grey) > 1.0 && opacity(open, olive_grey) < 0.05, "dormendo si fa grigio");
+    let ball: Vec<&Mark> = closed
+        .iter()
+        .filter(|mark| mark.body == olive_grey && mark.stroke == Stroke::Cord && mark.opacity > 0.5)
+        .collect();
+    let widest = ball.iter().map(|mark| mark.width).fold(0.0, f32::max);
+    assert!(widest > 0.5 * BIRD_SCALE * layout.cell, "una palla di piume larga mezza cella");
+    for mark in ball.iter().filter(|mark| mark.width == widest) {
+        let length = (mark.to[0] - mark.from[0]).hypot(mark.to[1] - mark.from[1]);
+        assert!((length - mark.width).abs() < 1e-3, "tonda: lunga quanto è larga");
+    }
     let moon: Vec<&Mark> = closed.iter().filter(|mark| mark.body == MOON).collect();
     assert_eq!(moon.len(), usize::from(MOON_PIECES) * ARC_PIECES as usize);
     let widest = moon.iter().map(|mark| mark.width).fold(0.0, f32::max);
@@ -246,4 +252,58 @@ fn every_stroke_on_the_paper_stays_on_the_paper() {
             );
         }
     }
+}
+
+#[test]
+fn on_a_wide_window_the_menu_has_the_cells_of_the_board() {
+    let layout = layout();
+    assert_eq!(menu_layout(&layout), layout);
+}
+
+#[test]
+fn on_a_phone_held_upright_the_menu_grows_to_fill_most_of_the_width_and_stays_centred() {
+    // Un iPhone in verticale: 390 × 844 punti, 3 pixel per punto.
+    let layout = Layout::new(390 * 3, 844 * 3);
+    assert!(layout.is_stacked());
+    let grown = menu_layout(&layout);
+    assert!(grown.cell > 1.2 * layout.cell, "più grande delle celle del campo");
+    let drawing = draw(&layout, &settled(Season::Spring), &view(&[]));
+    let window = layout.window;
+    let paper = shape(&layout, &drawing.behind[1]);
+    let centre = [paper.x + paper.width / 2.0, paper.y + paper.height / 2.0];
+    assert!(close(centre[0], window.width / 2.0) && close(centre[1], window.height / 2.0), "al centro");
+    let outer = shape(&layout, &drawing.behind[0]);
+    assert!(outer.width < NARROW_SHARE * window.width, "ci sta, con un margine ai lati");
+    assert!(outer.width > 0.75 * window.width, "e prende quasi tutta la larghezza");
+    assert!(outer.y > 0.0 && outer.y + outer.height < window.height);
+}
+
+#[test]
+fn a_touch_lands_on_the_paper_where_its_image_is_drawn() {
+    for layout in [layout(), Layout::new(390 * 3, 844 * 3)] {
+        let drawing = draw(&layout, &settled(Season::Spring), &view(&[]));
+        for ([x, y], sprite, _) in &drawing.sprites {
+            let (paper_x, paper_y) = paper_point(&layout, *x, *y);
+            assert!(close(paper_x, sprite.x) && close(paper_y, sprite.y), "{sprite:?}");
+        }
+    }
+}
+
+#[test]
+fn a_disk_is_two_round_squares_turned_by_an_eighth() {
+    let layout = layout();
+    let sheet = Sheet::new(&layout, &view(&[]));
+    let marks = sheet.disk([0.0, 0.0], 0.5, (MOON, 0.7));
+    assert_eq!(marks.len(), 2);
+    let centre = sheet.at(0.0, 0.0);
+    for mark in &marks {
+        assert_eq!((mark.stroke, mark.body, mark.opacity), (Stroke::Cord, MOON, 0.7));
+        assert!(close(mark.width, layout.cell), "largo quanto il diametro");
+        let middle = [f32::midpoint(mark.from[0], mark.to[0]), f32::midpoint(mark.from[1], mark.to[1])];
+        assert!(close(middle[0], centre[0]) && close(middle[1], centre[1]));
+        let length = (mark.to[0] - mark.from[0]).hypot(mark.to[1] - mark.from[1]);
+        assert!(close(length, layout.cell), "lungo quanto è largo");
+    }
+    let turn = |mark: &Mark| (mark.to[1] - mark.from[1]).atan2(mark.to[0] - mark.from[0]);
+    assert!(close(turn(&marks[1]) - turn(&marks[0]), PI / 4.0));
 }

@@ -23,10 +23,11 @@ Il giocatore deve poter scegliere la difficoltà, e le sue scelte devono restare
 - Nel browser `web-sys` diventa una dipendenza diretta, con le sole funzioni `Storage` e `Window`. Era già tra le dipendenze di wgpu e winit.
 - Le impostazioni si cambiano nel menu senza testo (piano `fiori-di-stagione.md`, sezione 6), che compare all'avvio e si apre con Esc durante la partita, mettendola in pausa:
   - le righe sono fiori, velocità, suoni d'ambiente e "gioca"; su e giù scelgono la riga, sinistra e destra cambiano il valore, invio o spazio su "gioca" avviano, Esc torna alla partita;
+  - su uno schermo touch si tocca direttamente l'immagine della scelta, e un tocco lungo apre il menu durante la partita (ADR 0020);
   - ogni scelta si salva subito con `SettingsStore`;
   - all'uscita, se le scelte hanno cambiato le regole comincia una partita nuova, altrimenti la partita riprende.
 - Restano due scorciatoie: M accende e spegne il suono, anche nel menu; P mette in pausa. I tasti provvisori di prima (da 2 a 6, V, N) non ci sono più.
-- Lo stato del menu (riga scelta, valori, transizioni) è il modulo `menu` di `hirahira_game`: è puro, coperto dai test, e dice cosa disegnare (`MenuView`). L'app lo collega alla tastiera e al salvataggio; il renderer lo appende come un secondo rotolo davanti alla partita (ADR 0016).
+- Lo stato del menu (riga scelta, valori, transizioni) è il modulo `menu` di `hirahira_game`: è puro, coperto dai test, e dice cosa disegnare (`MenuView`). L'app lo collega alla tastiera, ai tocchi e al salvataggio; il renderer lo appende come un secondo rotolo davanti alla partita (ADR 0016).
 
 ## Conseguenze
 

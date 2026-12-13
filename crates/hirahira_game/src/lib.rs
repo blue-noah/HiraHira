@@ -12,7 +12,7 @@ mod session;
 mod settings;
 mod touch_pad;
 
-pub use gestures::{Direction, Finger, Gesture, Gestures, TAP_SLOP, TAP_TIME, Touch};
+pub use gestures::{Direction, Finger, Gesture, Gestures, HOLD_TIME, TAP_SLOP, TAP_TIME, Touch};
 pub use menu::{Area, Bird, Exit, Leaf, Menu, MenuView, Outcome, Press, Row};
 pub use scene::{Background, Bloom, Image, Morph, Scene, Sprite, Tint};
 pub use session::{Session, TICK, TICKS_PER_SECOND};
