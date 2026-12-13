@@ -8,6 +8,6 @@ mod scene;
 mod session;
 mod settings;
 
-pub use scene::{Background, Bloom, Image, Scene, Sprite, Tint};
+pub use scene::{Background, Bloom, Image, Morph, Scene, Sprite, Tint};
 pub use session::{Session, TICK, TICKS_PER_SECOND};
 pub use settings::{Pace, Settings, SettingsStore};

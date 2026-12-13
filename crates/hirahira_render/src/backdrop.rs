@@ -133,7 +133,7 @@ fn smoothstep(t: f32) -> f32 {
 #[allow(clippy::float_cmp, reason = "i valori attesi sono calcolati con le stesse operazioni")]
 mod tests {
     use hirahira_core::{PairKinds, Variety};
-    use hirahira_game::Scene;
+    use hirahira_game::{Morph, Scene};
 
     use super::*;
     use crate::frame::{Draw, Frame, Texture};
@@ -270,6 +270,7 @@ mod tests {
             background: shown(season, previous, mix),
             sprites: Vec::new(),
             preview: [pair, pair],
+            preview_morph: [Morph::DONE; 2],
             score: 0,
             chain: 0,
             grey: 0.0,

@@ -1,6 +1,6 @@
 //! Traduce lo stato della partita in una scena, tenendo la memoria che serve alle animazioni:
 //! nascita e movimenti a molla della coppia, atterraggi con l'onda, steli che crescono, riflessi,
-//! carica del vento, fiori sfogliati, petali, cambio di stagione (ADR 0010).
+//! carica del vento, fiori sfogliati, petali, cambio di stagione (ADR 0010, 0018).
 
 use core::f32::consts::{FRAC_PI_2, TAU};
 
@@ -13,6 +13,9 @@ use crate::motion::{
 };
 use crate::particles::Particles;
 use crate::scene::{Background, Bloom, Image, Scene, Sprite};
+use wave::Wave;
+
+mod wave;
 
 const CELLS: usize = COLUMNS as usize * ROWS as usize;
 const TICKS_PER_SECOND: f32 = 60.0;
@@ -128,6 +131,7 @@ pub(crate) struct Presenter {
     season: Season,
     previous_season: Season,
     season_ticks: u16,
+    wave: Wave,
 }
 
 impl Presenter {
@@ -146,6 +150,7 @@ impl Presenter {
             season: game.season(),
             previous_season: game.season(),
             season_ticks: SEASON_FADE_TICKS,
+            wave: Wave::default(),
         }
     }
 
@@ -153,6 +158,7 @@ impl Presenter {
     pub(crate) fn observe(&mut self, before: &Board, phase: Phase, game: &Game, events: &[Event]) {
         self.ticks = self.ticks.wrapping_add(1);
         self.season_ticks = self.season_ticks.saturating_add(1).min(SEASON_FADE_TICKS);
+        self.wave.tick();
         self.particles.tick();
         self.follow_pair(game);
         self.track_bounces(before, phase, game, events);
@@ -164,8 +170,11 @@ impl Presenter {
                 self.previous_season = self.season;
                 self.season = season;
                 self.season_ticks = 0;
+                self.particles.retire();
+                self.wave = Wave::start();
             }
         }
+        self.wave.follow(before, phase, game, self.pair_ticks == 1, &mut self.particles);
     }
 
     /// La scena a `alpha` (da 0 a 1) del tempo tra questo tick e il prossimo.
@@ -182,12 +191,14 @@ impl Presenter {
         }
         for position in Position::all() {
             if let Some(sprite) = self.cell_sprite(game, position, step, time, alpha) {
-                sprites.push(sprite);
+                sprites.push(self.wave.cell(sprite, position, alpha));
             }
         }
+        let pair_from = sprites.len();
         if let Phase::Playing(pair) = game.phase() {
             self.pair_sprites(game, pair, step, time, alpha, &mut sprites);
         }
+        self.wave.pass_over(&mut sprites, pair_from, alpha);
         sprites.extend(self.particles.sprites(time, alpha));
         let next = game.next_pairs();
         let mix = f32::from(self.season_ticks) / f32::from(SEASON_FADE_TICKS);
@@ -201,6 +212,7 @@ impl Presenter {
             },
             sprites,
             preview: [next[0], next[1]],
+            preview_morph: self.wave.preview(alpha),
             score: game.score(),
             chain: game.chain(),
             grey: 0.0,
