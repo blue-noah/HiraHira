@@ -45,3 +45,4 @@ La quarta è la più ricca, e quindi la più rischiosa: seta e tavoletta possono
 - **Stagioni.** Una stagione nuova, o un'arena, porta i suoi colori e il suo motivo; un motivo nuovo è una funzione di distanza in più nello shader.
 - **Test.** La parte pura (posizioni, colori, sfumature tra stagioni, tratti, cifre) è coperta dai test. Lo shader si controlla con l'esempio `snapshot`, come le altre pipeline (ADR 0005).
 - **Spazio.** Il rotolo occupa il margine attorno al campo: i pomoli stanno nella mezza cella che la disposizione lascia ai lati, anche quando la finestra è stretta.
+- **In verticale.** Su uno schermo alto e stretto la tavoletta sta sopra il campo, e il rotolo pende dal fondo della tavoletta invece che da un chiodo sopra la finestra (ADR 0018).

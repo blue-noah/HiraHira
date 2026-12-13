@@ -47,7 +47,7 @@
         "genre": ["Puzzle", "Casual", "Falling-block puzzle"],
         "gamePlatform": "Web browser",
         "applicationCategory": "GameApplication",
-        "operatingSystem": "Any (desktop browser with WebGPU or WebGL 2)",
+        "operatingSystem": "Any (browser with WebGPU or WebGL 2, keyboard or touch screen)",
         "playMode": "SinglePlayer",
         "numberOfPlayers": { "@type": "QuantitativeValue", "value": 1 },
         "inLanguage": "en",
@@ -205,7 +205,7 @@
         <p><a class="button" href="/play">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M8 5.5v13l10.5-6.5z"/></svg>
           Play free in your browser</a></p>
-        <p class="meta">No download, no sign-up. Desktop browser with a keyboard · WebGPU or WebGL 2.</p>
+        <p class="meta">No download, no sign-up. Keyboard or touch screen · WebGPU or WebGL 2.</p>
       </div>
       <figure>
         <img src="/img/spring.webp" width="960" height="640" alt="The HiraHira board in spring: forsythia, nemophila, peonies, Japanese andromeda, cherry blossoms and wisteria filling the board, in front of a painted garden with a stone lantern and a cherry tree." fetchpriority="high">
@@ -231,7 +231,7 @@
       <h2>How to play</h2>
       <p class="lead">The goal is simple: clear blossoms, build chains and score as many points as you can while the garden moves through the year.</p>
       <ol class="steps">
-        <li><strong>A pair of blossoms falls</strong> into a field six columns wide and twelve rows tall. The panel on the right shows the next two pairs, so you can plan ahead.</li>
+        <li><strong>A pair of blossoms falls</strong> into a field six columns wide and twelve rows tall. The wooden tablet beside it (above it on a phone held upright) shows the next two pairs, so you can plan ahead.</li>
         <li><strong>Move and rotate the pair</strong> before it lands. Soft drop it when you know where it belongs.</li>
         <li><strong>Connect four or more blossoms of the same kind</strong>, side by side or stacked, and they scatter in the wind.</li>
         <li><strong>Blossoms above fall</strong> into the gaps. If they form a new group, that is a <em>chain</em>, and every link scores more than the last.</li>
@@ -243,15 +243,15 @@
         <div>
           <h3>Controls</h3>
           <table>
-            <thead><tr><th>Action</th><th>Keys</th></tr></thead>
+            <thead><tr><th>Action</th><th>Keys</th><th>Touch</th></tr></thead>
             <tbody>
-              <tr><td>Move left / right</td><td><kbd>←</kbd> <kbd>→</kbd> or <kbd>A</kbd> <kbd>D</kbd></td></tr>
-              <tr><td>Rotate clockwise</td><td><kbd>↑</kbd>, <kbd>X</kbd> or <kbd>W</kbd></td></tr>
-              <tr><td>Rotate anticlockwise</td><td><kbd>Z</kbd> or <kbd>Q</kbd></td></tr>
-              <tr><td>Drop faster</td><td><kbd>↓</kbd> or <kbd>S</kbd></td></tr>
-              <tr><td>Sound on / off</td><td><kbd>M</kbd></td></tr>
-              <tr><td>Ambience on / off</td><td><kbd>N</kbd></td></tr>
-              <tr><td>Pause and resume: the garden fades to grey and keeps breathing</td><td><kbd>P</kbd></td></tr>
+              <tr><td>Move left / right</td><td><kbd>←</kbd> <kbd>→</kbd> or <kbd>A</kbd> <kbd>D</kbd></td><td>Drag sideways: one column for each cell your finger travels</td></tr>
+              <tr><td>Rotate clockwise</td><td><kbd>↑</kbd>, <kbd>X</kbd> or <kbd>W</kbd></td><td>Tap anywhere</td></tr>
+              <tr><td>Rotate anticlockwise</td><td><kbd>Z</kbd> or <kbd>Q</kbd></td><td>Tap with two fingers</td></tr>
+              <tr><td>Drop faster</td><td><kbd>↓</kbd> or <kbd>S</kbd></td><td>Drag down and hold</td></tr>
+              <tr><td>Sound on / off</td><td><kbd>M</kbd></td><td></td></tr>
+              <tr><td>Ambience on / off</td><td><kbd>N</kbd></td><td></td></tr>
+              <tr><td>Pause and resume: the garden fades to grey and keeps breathing</td><td><kbd>P</kbd></td><td>Pauses by itself when you leave the page; tap to resume</td></tr>
             </tbody>
           </table>
         </div>
@@ -572,11 +572,11 @@
         <dt>Is HiraHira free?</dt>
         <dd>Yes. It runs in your browser, with no download, no account and no ads.</dd>
         <dt>Which browsers does it work in?</dt>
-        <dd>Recent desktop versions of Chrome, Edge, Firefox and Safari, using WebGPU or WebGL 2. It needs a keyboard, so it is not yet playable on phones and tablets.</dd>
+        <dd>Recent versions of Chrome, Edge, Firefox and Safari, using WebGPU or WebGL 2. On phones and tablets you play with gestures; the difficulty and sound settings still need a keyboard for now.</dd>
         <dt>Can I lose?</dt>
         <dd>Not really. When the board fills to the top, the wind sweeps it clean and the next season begins. Your score keeps growing; only the garden starts again.</dd>
         <dt>Why do I hear no sound?</dt>
-        <dd>Browsers only allow sound after you interact with the page: press any key once the game has loaded. <kbd>M</kbd> turns all sound on and off, <kbd>N</kbd> only the ambience.</dd>
+        <dd>Browsers only allow sound after you interact with the page: press any key or tap the screen once the game has loaded. <kbd>M</kbd> turns all sound on and off, <kbd>N</kbd> only the ambience.</dd>
         <dt>What does “hira hira” mean?</dt>
         <dd>It is a Japanese mimetic word for something light and thin fluttering in the air, like falling petals, a butterfly or a waved handkerchief.</dd>
       </dl>

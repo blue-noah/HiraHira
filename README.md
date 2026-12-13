@@ -10,10 +10,10 @@ Il design è nel documento di design; le decisioni architetturali in [`docs/adr`
 | --- | --- |
 | `crates/hirahira_core` | le regole: deterministiche, `no_std`, senza dipendenze né allocazioni |
 | `crates/hirahira_garden` | il catalogo dei fiori: arene, stagioni, fiori e i loro rig, con le regole di leggibilità come test; `no_std` |
-| `crates/hirahira_game` | l'applicazione: sessione a 60 tick al secondo, scena e animazioni |
+| `crates/hirahira_game` | l'applicazione: sessione a 60 tick al secondo, scena, animazioni e riconoscimento dei gesti touch |
 | `crates/hirahira_render` | il disegno con wgpu: disposizione, pose dei petali e sagome dei rig, tassellatore, pennellate, sfondi che arrivano e decodifica QOI per macOS |
 | `crates/hirahira_audio` | l'audio: musica generativa ed effetti sintetizzati, uscita con cpal |
-| `crates/hirahira` | l'app per macOS e browser con winit: composition root, tastiera, piattaforme |
+| `crates/hirahira` | l'app per macOS e browser con winit: composition root, tastiera, tocchi, piattaforme |
 | `crates/hirahira_assets` | lo strumento che prepara gli sfondi |
 | `assets/art` | sfondi sorgente e tavola di concept, con il brief per rigenerarli |
 | `assets/build` | sfondi pronti per il gioco: QOI per macOS, generati da `hirahira-assets`, e WebP per il browser in `web/` |
@@ -64,6 +64,18 @@ Il profilo `web` ottimizza per il peso (`opt-level = "z"`). Il wasm pesa circa 2
 | Velocità successiva, dalla brezza alla tempesta (nuova partita) | V |
 
 Le scelte si ricordano tra una partita e l'altra (ADR 0013). I tasti delle impostazioni sono provvisori, finché non ci sarà il menu.
+
+Su uno schermo touch, come un iPhone, si gioca con gesti relativi su tutto lo schermo, senza pulsanti disegnati (ADR 0018):
+
+| Azione | Gesto |
+| --- | --- |
+| Spostare | trascinare in orizzontale: una colonna per ogni cella percorsa dal dito |
+| Girare in senso orario | toccare in qualunque punto |
+| Girare in senso antiorario | toccare con due dita |
+| Scendere più veloce | trascinare in basso e tenere, finché il dito non si alza |
+| Pausa | automatica quando la pagina va in background; un tocco la toglie |
+
+Con il telefono in verticale la tavoletta sta sopra il campo, e il rotolo pende da lei. Le impostazioni, per ora, si cambiano solo da tastiera.
 
 ## License
 
