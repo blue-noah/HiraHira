@@ -101,9 +101,24 @@ Ogni passo è una PR che passa il quality gate dell'ADR 0005.
 
 Dopo il passo 5 il piano "fiori dal mondo" si rivede: un giardino diventa dati del rig, non tavole da generare.
 
+Il passo 6 è nella PR "Ricaduta con gravità" (sezione 5):
+
+- la curva sta in `presenter/fall.rs`, con `gravity` e `rebound` in `motion.rs`;
+- anche i fiori impilati sopra un fiore sospeso cadono a schermo insieme a lui, e gli steli aspettano l'arrivo: prima restavano fermi finché il core non li spostava.
+
 ## 5. Ricaduta con gravità: tempi del core
 
-Oggi le celle sospese scendono di una riga ogni 3 tick (`settle_ticks_per_row`). Una caduta di 2 righe dura 6 tick, troppo poco per vedere l'accelerazione.
+Il core fa scendere le celle sospese di una riga ogni `settle_ticks_per_row` tick. Con una discesa lineare in ogni riga una caduta lunga sembra una scala a velocità costante, e con 3 tick una caduta di 2 righe dura 6 tick, troppo poco per vedere l'accelerazione.
+
+**Come funziona.**
+
+- Ogni fiore sospeso arriva sopra le celle piene della sua colonna: il presenter conta quante sono e ne ricava le righe che mancano.
+- Nella ricaduta tutti i fiori che cadono scendono di una riga a ogni passo del core. Il presenter conta i tick dall'inizio della caduta, e per ogni fiore ricava la riga di partenza e la durata `T` della sua caduta nel core.
+- La posizione a schermo è `partenza − rows × (t / T)²`: accelera per tutto il tragitto, non riga per riga.
+- Al tick in cui il core lo mette nella riga d'arrivo, la curva è finita: la catena parte sempre dopo.
+- All'arrivo il colpo smorzato di `motion.rs` lo schiaccia e poi lo fa saltare di circa un dodicesimo di cella; in 24 tick è di nuovo fermo.
+- La caduta comincia di nuovo quando cade la brina. In pausa si ferma con il resto: il presenter si muove solo con i tick e la frazione di tick.
+- In colonne diverse i fiori partono insieme e arrivano ognuno quando arriva nel core: chi cade meno righe accelera un poco di più. Un fiore più in alto non raggiunge mai quello sotto, perché cade almeno altrettante righe.
 
 Proposta: il presenter conosce la riga di arrivo di ogni cella e rimappa l'avanzamento con una curva a gravità, `drop = rows × (t / T)²`. La curva finisce insieme alla caduta del core, così una catena non parte mai prima che il fiore sia arrivato. Per renderla visibile `settle_ticks_per_row` passa da 3 a 5: una caduta di 2 righe dura 10 tick, poi segue il rimbalzo. È un parametro delle regole (ADR 0004), non una modifica del core, ma cambia i tempi della partita di riferimento: va confermato nella PR 6.
 
