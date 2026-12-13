@@ -268,6 +268,8 @@ const SCORE_HEIGHT: f32 = 0.62;
 const CORD_WIDTH: f32 = 0.028;
 const KNOT_WIDTH: f32 = 0.034;
 const CORD_TOP: f32 = 0.2;
+/// Quanto sopra il fondo della tavoletta si lega il cordino del rotolo, quando ne pende.
+const HOOK_DEPTH: f32 = 0.05;
 
 /// Le parti del rotolo e della tavoletta sotto i fiori, nell'ordine in cui disegnarle.
 #[must_use]
@@ -381,10 +383,14 @@ pub fn marks(layout: &Layout, background: &Background, score: u32) -> Vec<Mark> 
     let cell = layout.cell;
     let mut marks = Vec::new();
 
-    // Il cordino del rotolo: due capi dal bastone a un chiodo sopra la finestra.
+    // Il cordino del rotolo: due capi dal bastone a un chiodo sopra la finestra. Quando la
+    // tavoletta sta sopra il campo, il rotolo pende dal fondo della tavoletta.
     let outer = mount(layout);
     let rod_top = outer.y - ROD_HEIGHT * cell;
-    let nail = [outer.x + outer.width / 2.0, -CORD_TOP * cell];
+    let tablet = ema(layout);
+    let hook =
+        if layout.is_stacked() { tablet.y + tablet.height - HOOK_DEPTH * cell } else { -CORD_TOP * cell };
+    let nail = [outer.x + outer.width / 2.0, hook];
     for share in [0.22, 0.78] {
         let start = [outer.x + outer.width * share, rod_top];
         let control = [start[0] + (nail[0] - start[0]) * 0.55, rod_top + (nail[1] - rod_top) * 0.35];
@@ -393,7 +399,6 @@ pub fn marks(layout: &Layout, background: &Background, score: u32) -> Vec<Mark> 
     }
 
     // Il cordino della tavoletta, dal foro allo stesso modo.
-    let tablet = ema(layout);
     let hole = [tablet.x + tablet.width / 2.0, tablet.y + EMA_HOLE * cell];
     for side in [-1.0, 1.0] {
         let start = [hole[0] + side * 0.03 * cell, hole[1]];

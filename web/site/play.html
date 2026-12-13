@@ -2,23 +2,40 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Play HiraHira</title>
   <meta name="description" content="Play HiraHira, a calm falling-blossom puzzle game, right in your browser.">
   <meta name="robots" content="noindex, follow">
   <link rel="canonical" href="https://hirahira.keepcalm.fun/">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <style>
-    html, body { margin: 0; height: 100%; background: #1d2a22; overflow: hidden; }
-    canvas { display: block; width: 100vw; height: 100vh; outline: none; }
-    #hint {
-      position: fixed; left: 50%; bottom: 1.2rem; transform: translateX(-50%);
+    html { height: 100%; background: #1d2a22; overflow: hidden; overscroll-behavior: none; }
+    /* La tela riempie lo schermo tranne la tacca e la barra della home (safe area). */
+    body {
+      position: fixed; inset: 0; margin: 0; box-sizing: border-box; overflow: hidden;
+      padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+      -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
+      -webkit-tap-highlight-color: transparent;
+    }
+    /* I gesti sono del gioco: niente scorrimento, zoom o menu del tocco lungo sulla tela. */
+    canvas { display: block; width: 100%; height: 100%; outline: none; touch-action: none; }
+    .hint {
+      position: fixed; left: 50%; bottom: calc(env(safe-area-inset-bottom) + 1.2rem); transform: translateX(-50%);
       font: 15px/1.4 system-ui, sans-serif; color: #f4efe6; background: rgb(0 0 0 / 0.35);
       padding: 0.4rem 0.9rem; border-radius: 999px; pointer-events: none; white-space: nowrap;
       transition: opacity 1s;
     }
+    /* Sugli schermi touch i tasti non servono: un aiuto ai gesti, piccolo e tenue. */
+    #gestures { display: none; gap: 0.9rem; font-size: 12px; opacity: 0.7; background: rgb(0 0 0 / 0.25); }
+    #gestures span { display: inline-flex; align-items: center; gap: 0.3rem; }
+    #gestures svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+    @media (hover: none) and (pointer: coarse) {
+      #hint { display: none; }
+      #gestures { display: flex; }
+    }
     #home {
-      position: fixed; left: 1rem; top: 1rem; font: 14px/1 system-ui, sans-serif; color: #f4efe6;
+      position: fixed; left: calc(env(safe-area-inset-left) + 1rem); top: calc(env(safe-area-inset-top) + 1rem);
+      font: 14px/1 system-ui, sans-serif; color: #f4efe6;
       background: rgb(0 0 0 / 0.3); padding: 0.45rem 0.8rem; border-radius: 999px; text-decoration: none;
       opacity: 0.55; transition: opacity 0.3s;
     }
@@ -27,13 +44,19 @@
 </head>
 <body>
   <a id="home" href="/">← HiraHira</a>
-  <div id="hint">← → move · ↑ X rotate · Z rotate back · ↓ drop faster · P pause · M sound · N ambience · 2–6 blossoms · V pace</div>
+  <div id="hint" class="hint">← → move · ↑ X rotate · Z rotate back · ↓ drop faster · P pause · M sound · N ambience · 2–6 blossoms · V pace</div>
+  <div id="gestures" class="hint" aria-label="Drag sideways to move, tap to rotate, tap with two fingers to rotate back, drag down and hold to drop faster">
+    <span><svg viewBox="0 0 16 16"><path d="M2 8h12M5 5 2 8l3 3M11 5l3 3-3 3"/></svg>move</span>
+    <span><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="3"/></svg>rotate</span>
+    <span><svg viewBox="0 0 16 16"><circle cx="5" cy="8" r="2.4"/><circle cx="11" cy="8" r="2.4"/></svg>back</span>
+    <span><svg viewBox="0 0 16 16"><path d="M8 2v12M5 11l3 3 3-3"/></svg>faster</span>
+  </div>
   <script type="module">
     import init from "./hirahira.js";
     await init();
     // Il canvas creato dal gioco riceve subito i tasti.
     document.querySelector("canvas")?.focus();
-    setTimeout(() => document.getElementById("hint").style.opacity = 0, 9000);
+    setTimeout(() => document.querySelectorAll(".hint").forEach(hint => hint.style.opacity = 0), 9000);
   </script>
 </body>
 </html>
