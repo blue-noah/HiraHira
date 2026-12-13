@@ -36,26 +36,73 @@ const PANEL_ROWS: f32 = 4.6;
 /// Margine verticale complessivo, in celle.
 const MARGIN_ROWS: f32 = 1.6;
 const MARGIN_COLUMNS: f32 = 1.0;
+/// In colonna, tra il fondo della tavoletta e il campo, in celle: la seta sopra il campo, il bastone
+/// e il cordino del rotolo, appeso alla tavoletta.
+const STACK_GAP: f32 = 1.3;
 
 impl Layout {
     /// La disposizione per una finestra di `width` × `height` pixel: il gruppo è centrato e le
     /// celle sono le più grandi che ci stanno.
+    ///
+    /// Di solito il pannello sta a destra del campo. In una finestra stretta e alta, come un
+    /// telefono in verticale, sta sopra il campo, se così le celle vengono più grandi: il rotolo
+    /// pende dalla tavoletta (ADR 0019).
     #[must_use]
     pub fn new(width: u32, height: u32) -> Self {
         let (width, height) = (pixels(width), pixels(height));
-        let columns = f32::from(COLUMNS);
         let rows = f32::from(VISIBLE_ROWS);
-        let cell = (height / (rows + MARGIN_ROWS)).min(width / (GROUP_COLUMNS + MARGIN_COLUMNS)).max(1.0);
-        let left = (width - GROUP_COLUMNS * cell) / 2.0;
-        let top = (height - rows * cell) / 2.0;
-        let board = Rect { x: left, y: top, width: columns * cell, height: rows * cell };
+        let beside = (height / (rows + MARGIN_ROWS)).min(width / (GROUP_COLUMNS + MARGIN_COLUMNS));
+        let stacked_rows = PANEL_ROWS + STACK_GAP + rows;
+        let above =
+            (height / (stacked_rows + MARGIN_ROWS)).min(width / (f32::from(COLUMNS) + MARGIN_COLUMNS));
+        let window = Rect { x: 0.0, y: 0.0, width, height };
+        if above > beside {
+            Self::stacked(window, above.max(1.0))
+        } else {
+            Self::side_by_side(window, beside.max(1.0))
+        }
+    }
+
+    /// Il pannello a destra del campo.
+    fn side_by_side(window: Rect, cell: f32) -> Self {
+        let rows = f32::from(VISIBLE_ROWS);
+        let left = (window.width - GROUP_COLUMNS * cell) / 2.0;
+        let top = (window.height - rows * cell) / 2.0;
+        let board = Rect { x: left, y: top, width: f32::from(COLUMNS) * cell, height: rows * cell };
         let panel = Rect {
             x: left + (GROUP_COLUMNS - PANEL_COLUMNS) * cell,
             y: top,
             width: PANEL_COLUMNS * cell,
             height: PANEL_ROWS * cell,
         };
-        Self { window: Rect { x: 0.0, y: 0.0, width, height }, cell, board, panel }
+        Self { window, cell, board, panel }
+    }
+
+    /// Il pannello sopra il campo, centrati sullo stesso asse.
+    fn stacked(window: Rect, cell: f32) -> Self {
+        let rows = f32::from(VISIBLE_ROWS);
+        let top = (window.height - (PANEL_ROWS + STACK_GAP + rows) * cell) / 2.0;
+        let centre = window.width / 2.0;
+        let panel = Rect {
+            x: centre - PANEL_COLUMNS * cell / 2.0,
+            y: top,
+            width: PANEL_COLUMNS * cell,
+            height: PANEL_ROWS * cell,
+        };
+        let board_width = f32::from(COLUMNS) * cell;
+        let board = Rect {
+            x: centre - board_width / 2.0,
+            y: top + (PANEL_ROWS + STACK_GAP) * cell,
+            width: board_width,
+            height: rows * cell,
+        };
+        Self { window, cell, board, panel }
+    }
+
+    /// Vero se il pannello sta sopra il campo invece che accanto.
+    #[must_use]
+    pub fn is_stacked(&self) -> bool {
+        self.panel.y + self.panel.height <= self.board.y
     }
 
     /// Il punto della finestra che corrisponde a (x, y) del campo, in celle dal basso a sinistra.
@@ -93,9 +140,50 @@ mod tests {
 
     #[test]
     fn a_narrow_window_fits_the_group_to_its_width() {
-        let layout = Layout::new(600, 1200);
+        let layout = Layout::new(600, 900);
         assert!(close(layout.cell, 600.0 / 11.0));
         assert!(close(layout.board.x, 0.5 * layout.cell));
+        assert!(!layout.is_stacked());
+    }
+
+    #[test]
+    fn a_phone_held_upright_puts_the_panel_above_the_board() {
+        let layout = Layout::new(390, 844);
+        assert!(layout.is_stacked());
+        assert!(close(layout.cell, 844.0 / 19.5));
+        // Il campo è più grande che con il pannello accanto.
+        assert!(layout.cell > 390.0 / 11.0);
+        // Tavoletta e campo stanno sullo stesso asse, al centro.
+        assert!(close(layout.board.x + layout.board.width / 2.0, 195.0));
+        assert!(close(layout.panel.x + layout.panel.width / 2.0, 195.0));
+        assert!(close(layout.panel.height, 4.6 * layout.cell));
+        assert!(close(layout.board.y - layout.panel.y - layout.panel.height, 1.3 * layout.cell));
+        // Il gruppo è centrato in verticale.
+        let bottom = layout.window.height - layout.board.y - layout.board.height;
+        assert!(close(layout.panel.y, bottom));
+    }
+
+    #[test]
+    fn a_very_thin_window_fits_the_column_to_its_width() {
+        let layout = Layout::new(300, 1200);
+        assert!(layout.is_stacked());
+        assert!(close(layout.cell, 300.0 / 7.0));
+        assert!(close(layout.board.x, 0.5 * layout.cell));
+    }
+
+    #[test]
+    fn a_window_barely_taller_than_wide_keeps_the_panel_beside_when_cells_are_larger() {
+        // Su un tablet in verticale il pannello accanto lascia le celle più grandi.
+        let layout = Layout::new(768, 1024);
+        assert!(!layout.is_stacked());
+        assert!(close(layout.cell, 768.0 / 11.0));
+    }
+
+    #[test]
+    fn a_wide_window_never_stacks() {
+        for (width, height) in [(844, 390), (1200, 800), (1920, 1080), (800, 800)] {
+            assert!(!Layout::new(width, height).is_stacked(), "{width}x{height}");
+        }
     }
 
     #[test]

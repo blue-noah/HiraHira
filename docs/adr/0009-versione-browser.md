@@ -18,7 +18,7 @@ Dopo macOS il gioco deve girare nel browser, senza installare niente.
   - impostazioni (ADR 0013) e sfondi: inclusi su macOS, scaricati a parte nel browser (ADR 0017).
 - Il disegno è asincrono (`Renderer::new` è `async`): nel browser la GPU risponde più tardi e il disegno arriva al ciclo degli eventi come evento utente; su macOS si aspetta con `block_on`.
 - wgpu usa WebGPU quando il browser offre davvero una GPU, altrimenti WebGL 2.
-- L'audio passa da Web Audio (cpal) e parte al primo tasto premuto, come richiedono i browser.
+- L'audio passa da Web Audio (cpal) e parte al primo tasto premuto, o quando il primo dito si alza (ADR 0019), come richiedono i browser.
 - Sul web servono `wasm-bindgen`, `wasm-bindgen-futures` e `web-time`. winit, wgpu e cpal li usano già.
 - `scripts/build-web.sh` compila con il profilo `web` e prepara `web/dist` con `index.html`, `_headers` e gli sfondi in `backgrounds/`. Il pacchetto si scarica a ogni visita, quindi si ottimizza per il peso:
   - il profilo `web` usa `opt-level = "z"`, con LTO completa, una sola unità di compilazione e `panic = "abort"`, ma senza strip, che toglierebbe le sezioni lette da wasm-bindgen;

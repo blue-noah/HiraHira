@@ -6,16 +6,17 @@ use std::sync::Arc;
 
 use hirahira_audio::{Cue, Speaker};
 use hirahira_core::Season;
-use hirahira_game::{Exit, Menu, Outcome, Session, SettingsStore};
+use hirahira_game::{Exit, Gesture, Menu, Outcome, Session, SettingsStore};
 use hirahira_render::{Painting, Renderer};
 use winit::application::ApplicationHandler;
-use winit::event::WindowEvent;
+use winit::event::{Touch, TouchPhase, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, EventLoop, EventLoopProxy};
 use winit::keyboard::{KeyCode, PhysicalKey};
 use winit::window::{Window, WindowId};
 
 use crate::keyboard::{self, Keyboard};
 use crate::platform::{self, Instant, Store};
+use crate::touch::TouchScreen;
 
 /// Il volume della musica in pausa: si sente, lontana, senza silenzio di colpo.
 const PAUSED_VOLUME: f32 = 0.25;
@@ -47,6 +48,7 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
         session,
         seed,
         keyboard: Keyboard::default(),
+        touch: TouchScreen::default(),
         speaker: None,
         menu: Menu::new(settings),
         store,
@@ -64,6 +66,7 @@ pub(crate) struct App {
     session: Session,
     seed: u32,
     keyboard: Keyboard,
+    touch: TouchScreen,
     speaker: Option<Speaker>,
     /// Il menu senza testo, con le scelte del giocatore (ADR 0013).
     menu: Menu,
@@ -147,6 +150,32 @@ impl App {
         self.apply_audio();
     }
 
+    /// Un dito sullo schermo (ADR 0019). In pausa un tocco fa riprendere; se no i gesti premono i
+    /// pulsanti della partita.
+    fn touch(&mut self, touch: &Touch) {
+        let Some(window) = &self.window else { return };
+        let gestures = self.touch.recognise(touch, window.inner_size(), window.scale_factor());
+        // L'audio parte quando il dito si alza: per i browser è quello il gesto che lo permette.
+        if touch.phase == TouchPhase::Ended {
+            self.start_audio();
+        }
+        for gesture in gestures {
+            if !self.session.is_paused() {
+                self.touch.play(gesture);
+            } else if matches!(gesture, Gesture::Tap | Gesture::TwoFingerTap) {
+                self.set_paused(false);
+            }
+        }
+    }
+
+    /// Mette in pausa o fa riprendere, lasciando i tasti e i gesti tenuti.
+    fn set_paused(&mut self, paused: bool) {
+        self.session.set_paused(paused);
+        self.keyboard.release_all();
+        self.touch.release();
+        self.apply_audio();
+    }
+
     fn fail(&mut self, event_loop: &ActiveEventLoop, error: Box<dyn std::error::Error>) {
         platform::report(error.as_ref());
         self.error = Some(error);
@@ -160,7 +189,13 @@ impl App {
         // Fuori fuoco la partita si ferma: è un gioco rilassante. In pausa la ferma la sessione.
         self.menu.advance(elapsed);
         if self.focused {
-            self.session.advance(elapsed, self.keyboard.buttons());
+            // In pausa, da qualunque parte venga, i gesti non tengono niente per la ripresa.
+            if self.session.is_paused() {
+                self.touch.release();
+            }
+            // I gesti premono per un tick alla volta: si chiedono a ogni tick (ADR 0019).
+            let (keyboard, touch) = (self.keyboard.buttons(), &mut self.touch);
+            self.session.advance_with(elapsed, || keyboard.with(touch.tick()));
             if let Some(speaker) = &self.speaker {
                 self.session
                     .events()
@@ -227,7 +262,11 @@ impl ApplicationHandler<Ready> for App {
             WindowEvent::Focused(focused) => {
                 self.focused = focused;
                 self.keyboard.release_all();
+                self.touch.forget();
             }
+            // Quando la pagina va in background, o la finestra è nascosta, la partita si ferma.
+            WindowEvent::Occluded(true) => self.set_paused(true),
+            WindowEvent::Touch(touch) => self.touch(&touch),
             WindowEvent::KeyboardInput { event, .. } => {
                 let PhysicalKey::Code(key) = event.physical_key else { return };
                 if event.repeat {

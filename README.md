@@ -10,10 +10,10 @@ Il design è nel documento di design; le decisioni architetturali in [`docs/adr`
 | --- | --- |
 | `crates/hirahira_core` | le regole: deterministiche, `no_std`, senza dipendenze né allocazioni |
 | `crates/hirahira_garden` | il catalogo dei fiori: arene, stagioni, fiori e i loro rig, con le regole di leggibilità come test; `no_std` |
-| `crates/hirahira_game` | l'applicazione: sessione a 60 tick al secondo, scena e animazioni |
+| `crates/hirahira_game` | l'applicazione: sessione a 60 tick al secondo, scena, animazioni e riconoscimento dei gesti touch |
 | `crates/hirahira_render` | il disegno con wgpu: disposizione, pose dei petali e sagome dei rig, tassellatore, pennellate, sfondi che arrivano e decodifica QOI per macOS |
 | `crates/hirahira_audio` | l'audio: musica generativa ed effetti sintetizzati, uscita con cpal |
-| `crates/hirahira` | l'app per macOS e browser con winit: composition root, tastiera, piattaforme |
+| `crates/hirahira` | l'app per macOS e browser con winit: composition root, tastiera, tocchi, piattaforme |
 | `crates/hirahira_assets` | lo strumento che prepara gli sfondi |
 | `assets/art` | sfondi sorgente e tavola di concept, con il brief per rigenerarli |
 | `assets/build` | sfondi pronti per il gioco: QOI per macOS, generati da `hirahira-assets`, e WebP per il browser in `web/` |
@@ -30,6 +30,7 @@ cargo run --release -p hirahira_render --example snapshot -- /tmp/frames   # fra
 cargo run --release -p hirahira_render --example gallery -- /tmp/tavola.png   # tutte le immagini vettoriali, grandi
 cargo run --release -p hirahira_render --example catalogue -- /tmp/catalogo  # i fiori di ogni stagione, in campo e ingranditi
 cargo run --release -p hirahira_render --example menu -- /tmp/menu       # il menu in ogni stagione, con una riga scelta diversa
+cargo run --release -p hirahira_render --example season -- /tmp/stagioni    # l'onda dei cambi di stagione, otto frame per cambio
 cargo run --release -p hirahira_audio --example listen -- /tmp/suoni       # 45 s per stagione in WAV
 cargo test                                   # test
 cargo llvm-cov --workspace --exclude hirahira --ignore-filename-regex '(gpu\.rs|speaker\.rs|/examples/)'   # copertura (100%)
@@ -82,6 +83,18 @@ Il gioco si apre sul menu, un rotolo appeso senza testo: ogni riga è un'immagin
 | Togliere o rimettere l'audio | M |
 
 Le scelte si ricordano subito e tornano alla partita successiva (ADR 0013). Se cambiano i fiori o la velocità, all'uscita dal menu comincia una partita nuova; altrimenti la partita riprende.
+
+Su uno schermo touch, come un iPhone, si gioca con gesti relativi su tutto lo schermo, senza pulsanti disegnati (ADR 0019):
+
+| Azione | Gesto |
+| --- | --- |
+| Spostare | trascinare in orizzontale: una colonna per ogni cella percorsa dal dito |
+| Girare in senso orario | toccare in qualunque punto |
+| Girare in senso antiorario | toccare con due dita |
+| Scendere più veloce | trascinare in basso e tenere, finché il dito non si alza |
+| Pausa | automatica quando la pagina va in background; un tocco la toglie |
+
+Con il telefono in verticale la tavoletta sta sopra il campo, e il rotolo pende da lei. Le impostazioni, per ora, si cambiano solo da tastiera.
 
 ## License
 

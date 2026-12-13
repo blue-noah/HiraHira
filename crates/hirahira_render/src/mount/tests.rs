@@ -271,6 +271,23 @@ fn both_cords_hang_from_a_nail_above_the_window_in_the_colour_of_the_season() {
 }
 
 #[test]
+fn on_an_upright_phone_the_scroll_hangs_from_the_bottom_of_the_tablet() {
+    let layout = Layout::new(390, 844);
+    assert!(layout.is_stacked());
+    let marks = marks(&layout, &settled(Season::Spring), 0);
+    let tablet = ema(&layout);
+    let hook = [tablet.x + tablet.width / 2.0, tablet.y + tablet.height - HOOK_DEPTH * layout.cell];
+    let cords = marks.iter().filter(|mark| mark.stroke == Stroke::Cord);
+    // Un pezzo di cordino sporge di mezzo passo oltre i suoi punti: il punto d'arrivo è a tre quarti.
+    let end = |mark: &Mark, axis: usize| (3.0 * mark.to[axis] + mark.from[axis]) / 4.0;
+    let hanging = cords.filter(|mark| close(end(mark, 0), hook[0]) && close(end(mark, 1), hook[1]));
+    assert_eq!(hanging.count(), 2, "i due capi del cordino del rotolo arrivano al fondo della tavoletta");
+    // Il cordino della tavoletta va ancora sopra la finestra.
+    let above = marks.iter().filter(|mark| mark.stroke == Stroke::Cord && mark.to[1] < 0.0);
+    assert!(above.count() > 0);
+}
+
+#[test]
 fn the_score_is_written_in_ink_inside_the_tablet_under_the_divider() {
     let layout = layout();
     let count = |score| marks(&layout, &settled(Season::Spring), score).len();

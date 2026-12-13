@@ -271,7 +271,9 @@ const SCORE_HEIGHT: f32 = 0.62;
 /// I cordini: spessore, e quanto sopra la finestra si annodano.
 const CORD_WIDTH: f32 = 0.028;
 const KNOT_WIDTH: f32 = 0.034;
-const CORD_TOP: f32 = 0.2;
+pub(crate) const CORD_TOP: f32 = 0.2;
+/// Quanto sopra il fondo della tavoletta si lega il cordino del rotolo, quando ne pende.
+const HOOK_DEPTH: f32 = 0.05;
 
 /// Le parti del rotolo e della tavoletta sotto i fiori, nell'ordine in cui disegnarle.
 #[must_use]
@@ -394,11 +396,14 @@ pub fn marks(layout: &Layout, background: &Background, score: u32) -> Vec<Mark> 
     let cell = layout.cell;
     let mut marks = Vec::new();
 
-    // Il cordino del rotolo.
-    marks.extend(hanging_cord(layout, around(layout.board, cell), colours.cord));
+    // Il cordino del rotolo: a un chiodo sopra la finestra. Quando la tavoletta sta sopra il
+    // campo, il rotolo pende dal fondo della tavoletta.
+    let tablet = ema(layout);
+    let hook =
+        if layout.is_stacked() { tablet.y + tablet.height - HOOK_DEPTH * cell } else { -CORD_TOP * cell };
+    marks.extend(hanging_cord(layout, around(layout.board, cell), hook, colours.cord));
 
     // Il cordino della tavoletta, dal foro allo stesso modo.
-    let tablet = ema(layout);
     let hole = [tablet.x + tablet.width / 2.0, tablet.y + EMA_HOLE * cell];
     for side in [-1.0, 1.0] {
         let start = [hole[0] + side * 0.03 * cell, hole[1]];
@@ -497,12 +502,12 @@ pub(crate) fn little_flower(brush: &mut Brush, [x, y]: [f32; 2], cell: f32, colo
     marks
 }
 
-/// Il cordino di un rotolo che ha la seta in `outer`: due capi dal bastone a un chiodo sopra la
-/// finestra.
-pub(crate) fn hanging_cord(layout: &Layout, outer: Rect, colour: [f32; 3]) -> Vec<Mark> {
+/// Il cordino di un rotolo che ha la seta in `outer`: due capi dal bastone a un chiodo all'altezza
+/// `hook`, in pixel.
+pub(crate) fn hanging_cord(layout: &Layout, outer: Rect, hook: f32, colour: [f32; 3]) -> Vec<Mark> {
     let cell = layout.cell;
     let rod_top = outer.y - ROD_HEIGHT * cell;
-    let nail = [outer.x + outer.width / 2.0, -CORD_TOP * cell];
+    let nail = [outer.x + outer.width / 2.0, hook];
     [0.22, 0.78]
         .into_iter()
         .flat_map(|share| {

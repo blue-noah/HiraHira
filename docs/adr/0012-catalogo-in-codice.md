@@ -35,6 +35,6 @@ Fino a oggi i rig dei fiori vivevano nel renderer (ADR 0010), insieme al codice 
 
 - Un fiore nuovo, una stagione nuova o un'arena nuova sono dati: se rompono una regola di leggibilità, la CI lo dice.
 - Il core e la partita di riferimento non cambiano: il catalogo è solo presentazione.
-- Al cambio di stagione i fiori cambiano di colpo; il passaggio animato è il passo 3 del piano.
+- Al cambio di stagione i fiori cambiavano di colpo; il passaggio animato è l'onda di vento dell'ADR 0018.
 - Il catalogo è codice compilato, non un file da caricare: cambiare un fiore richiede una build, ma non servono formati, parser né controlli a runtime.
 - Per ora l'arena è una sola e fissa; quando ce ne saranno altre, la sessione sceglierà l'arena e la passerà al renderer insieme alla stagione.

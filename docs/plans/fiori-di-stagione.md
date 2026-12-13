@@ -53,7 +53,7 @@ Se i fiori posati restassero quelli della stagione vecchia, nel campo convivrebb
 - **Il colore del posto non cambia**, quindi i gruppi già quasi completi restano riconoscibili durante tutta l'onda.
 - **Le anteprime e la coppia in discesa** cambiano con la stessa onda.
 
-La trasformazione usa l'apertura dei petali e la luce del piano `animazioni-vettoriali.md`. Non servono nuove proprietà nella scena: serve sapere quale fiore disegnare per un posto in una stagione.
+La trasformazione usa l'apertura dei petali e la scala del piano `animazioni-vettoriali.md`. Alla scena serve solo sapere, per ogni fiore e per le anteprime, se disegnare la stagione nuova o la precedente (ADR 0018).
 
 ### La difficoltà
 
@@ -299,8 +299,15 @@ Ogni passo è una PR che passa il quality gate dell'ADR 0005. I passi si intrecc
 
 - `hirahira_garden` contiene il giardino giapponese della sezione 3, con un rig disegnato per ognuno dei 24 fiori, e i dati del rig spostati dal renderer (ADR 0012);
 - le soglie delle regole di leggibilità sono: almeno 14 in Oklab × 100 a colori normali, almeno 7 nelle tre simulazioni di Machado e almeno 6 di luminosità, per ogni coppia di posti di ogni prefisso;
-- il renderer disegna già il fiore della stagione mostrata, ma al cambio di stagione i fiori cambiano di colpo: l'onda di trasformazione resta al passo 3;
+- il renderer disegna il fiore della stagione mostrata;
 - la luce della stagione e il colore dei petali in volo vengono dal catalogo; gli sfondi restano nel renderer finché l'arena è una sola.
+
+Il passo 3 è nella PR "Cambio di stagione" (ADR 0018):
+
+- l'onda parte con la sfumatura di sfondo e musica e attraversa il campo in 40 tick, poi la tavoletta;
+- ogni fiore si chiude a bocciolo in 14 tick, cambia forma e si riapre in 24, e non torna mai alla stagione vecchia, nemmeno se la coppia corre più veloce del vento o un fiore cade;
+- circa un fiore su tre lascia un petalo della stagione che finisce; ciò che vola al cambio resta della stagione vecchia;
+- in pausa l'onda si ferma; l'esempio `season` salva i frame di ogni cambio.
 
 ## 8. Rischi e punti aperti
 

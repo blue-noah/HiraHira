@@ -1,6 +1,6 @@
 //! Petali e stelline: decorazioni che vivono qualche secondo e non toccano la partita.
 
-use hirahira_core::{Cell, Position};
+use hirahira_core::{Cell, Position, Variety};
 
 use crate::motion::{between, breath, flutter, sway};
 use crate::scene::{Bloom, Image, Sprite, Tint};
@@ -19,6 +19,8 @@ struct Particle {
     growth: f32,
     age: u16,
     life: u16,
+    /// Viene dalla stagione precedente (ADR 0018).
+    previous: bool,
 }
 
 impl Particle {
@@ -48,6 +50,7 @@ impl Particle {
         Sprite {
             rotation: self.rotation,
             opacity: self.opacity(),
+            previous: self.previous,
             ..Sprite::new(self.image, self.x, self.y).scaled(self.scale)
         }
     }
@@ -67,6 +70,8 @@ struct Flight {
     age: u16,
     /// In quanti tick la sfoglia va da [`Bloom::DETACHED`] a 1.
     life: f32,
+    /// È un fiore della stagione precedente (ADR 0018).
+    previous: bool,
 }
 
 impl Flight {
@@ -76,7 +81,8 @@ impl Flight {
 
     fn sprite(&self, time: f32, alpha: f32) -> Sprite {
         let peel = between((Bloom::DETACHED, 1.0), ((f32::from(self.age) + alpha) / self.life).min(1.0));
-        let sprite = Sprite::new(self.image, self.x, self.y).scaled(self.scale);
+        let sprite =
+            Sprite { previous: self.previous, ..Sprite::new(self.image, self.x, self.y).scaled(self.scale) };
         // La brina resta ferma come nel campo; i fiori continuano a respirare, ondeggiare e fremere.
         if self.image == Image::Frost {
             return Sprite { bloom: Bloom { peel, ..Bloom::OPEN }, ..sprite };
@@ -132,6 +138,7 @@ impl Particles {
             growth: 0.025,
             age: 0,
             life: SPARKLE_LIFE,
+            previous: false,
         });
         for _ in 0..PETALS_PER_CELL {
             let shape = u8::try_from(self.next() % PETAL_SHAPES).unwrap_or(0);
@@ -147,6 +154,7 @@ impl Particles {
                 growth: 0.0,
                 age: 0,
                 life: PETAL_LIFE,
+                previous: false,
             };
             self.items.push(petal);
         }
@@ -162,7 +170,38 @@ impl Particles {
         scale: f32,
         life: f32,
     ) {
-        self.flights.push(Flight { image, position, x, y, scale, age: 0, life });
+        self.flights.push(Flight { image, position, x, y, scale, age: 0, life, previous: false });
+    }
+
+    /// Un fiore della stagione che finisce, al centro (x, y), lascia andare un petalo nel vento
+    /// che lo trasforma: più piccolo e più lento di quelli della raffica.
+    pub(crate) fn shed(&mut self, blossom: Variety, x: f32, y: f32) {
+        let shape = u8::try_from(self.next() % PETAL_SHAPES).unwrap_or(0);
+        let petal = Particle {
+            image: Image::Petal(shape, Tint::Blossom(blossom)),
+            x: x + self.between(-0.2, 0.2),
+            y: y + self.between(-0.2, 0.2),
+            speed_x: self.between(0.015, 0.035),
+            speed_y: self.between(0.0, 0.015),
+            rotation: self.between(0.0, core::f32::consts::TAU),
+            spin: self.between(-0.05, 0.05),
+            scale: self.between(0.3, 0.42),
+            growth: 0.0,
+            age: 0,
+            life: PETAL_LIFE,
+            previous: true,
+        };
+        self.items.push(petal);
+    }
+
+    /// La stagione è cambiata: i fiori e i petali ancora in volo restano della stagione che finisce.
+    pub(crate) fn retire(&mut self) {
+        for particle in &mut self.items {
+            particle.previous = true;
+        }
+        for flight in &mut self.flights {
+            flight.previous = true;
+        }
     }
 
     /// Avanza di un tick e dimentica le decorazioni finite.
@@ -208,7 +247,6 @@ impl Particles {
 mod tests {
     use super::*;
     use crate::motion::tests::{at, close};
-    use hirahira_core::Variety;
 
     fn burst(cell: Cell) -> Particles {
         let mut particles = Particles::default();
@@ -309,6 +347,35 @@ mod tests {
         assert!(close(start.scale_x, 1.12) && close(start.scale_y, 1.12) && close(start.rotation, 0.0));
         assert_eq!(start.bloom.flutter, None, "il ghiaccio non freme");
         assert!(close(start.bloom.peel, Bloom::DETACHED));
+    }
+
+    #[test]
+    fn a_blossom_of_the_old_season_sheds_one_small_slow_petal_of_its_colour() {
+        let mut particles = Particles::default();
+        particles.shed(Variety::Second, 2.5, 3.5);
+        let sprites: Vec<_> = particles.sprites(0.0, 0.0).collect();
+        assert_eq!(sprites.len(), 1);
+        let petal = sprites[0];
+        assert!(matches!(petal.image, Image::Petal(shape, Tint::Blossom(Variety::Second)) if shape < 3));
+        assert!(petal.previous, "è un petalo della stagione che finisce");
+        assert!((petal.x - 2.5).abs() <= 0.2 && (petal.y - 3.5).abs() <= 0.2);
+        assert!((0.3..=0.42).contains(&petal.scale_x));
+        assert!((0.015..=0.035).contains(&particles.items[0].speed_x));
+    }
+
+    #[test]
+    fn what_is_still_flying_when_the_season_changes_stays_of_the_old_season() {
+        let mut particles = burst(Cell::Blossom(Variety::First));
+        particles.blow(Image::Blossom(Variety::Second), at(2, 3), (2.5, 3.5), 1.12, 4.0);
+        assert!(particles.sprites(0.0, 0.0).all(|sprite| !sprite.previous));
+        particles.retire();
+        assert!(particles.sprites(0.0, 0.0).all(|sprite| sprite.previous));
+        particles.burst(Cell::Frost, 1.5, 1.5);
+        assert_eq!(
+            particles.sprites(0.0, 0.0).filter(|sprite| !sprite.previous).count(),
+            4,
+            "il resto è nuovo"
+        );
     }
 
     #[test]

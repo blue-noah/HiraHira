@@ -152,7 +152,7 @@ impl Default for Rules {
                 soft_drop_ticks_per_row: 2,
                 lock_delay_ticks: 30,
                 max_lock_resets: 8,
-                settle_ticks_per_row: 3,
+                settle_ticks_per_row: 5,
                 clear_ticks: 36,
                 sweep_ticks: 90,
             },

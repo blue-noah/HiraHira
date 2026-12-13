@@ -131,7 +131,7 @@ pub fn draw(layout: &Layout, background: &Background, view: &MenuView) -> Drawin
         painted,
         sprites,
         front: vec![rod, roller, left, right],
-        cords: mount::hanging_cord(layout, outer, colours.cord),
+        cords: mount::hanging_cord(layout, outer, -mount::CORD_TOP * cell, colours.cord),
     }
 }
 

@@ -68,6 +68,12 @@ impl Session {
     /// Fa passare `elapsed` di tempo reale con questi pulsanti premuti: esegue i tick dovuti. In
     /// pausa la partita resta ferma, il colore si spegne in grigio e i fiori respirano piano.
     pub fn advance(&mut self, elapsed: Duration, buttons: Buttons) {
+        self.advance_with(elapsed, || buttons);
+    }
+
+    /// Come [`Session::advance`], ma chiede i pulsanti a ogni tick: così una pressione breve, come
+    /// quella di un gesto, dura esattamente un tick anche quando un frame ne contiene molti.
+    pub fn advance_with(&mut self, elapsed: Duration, mut buttons: impl FnMut() -> Buttons) {
         self.events.clear();
         let seconds = elapsed.as_secs_f32();
         let towards = if self.paused { 1.0 } else { 0.0 };
@@ -81,7 +87,7 @@ impl Session {
         self.lag = (self.lag + elapsed).min(MAX_LAG);
         while self.lag >= TICK {
             self.lag -= TICK;
-            self.tick(buttons);
+            self.tick(buttons());
         }
     }
 
