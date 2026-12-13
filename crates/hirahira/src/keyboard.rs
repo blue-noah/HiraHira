@@ -1,6 +1,7 @@
-//! Dai tasti premuti ai pulsanti della partita.
+//! Dai tasti premuti ai pulsanti della partita e ai tasti del menu.
 
 use hirahira_core::Buttons;
+use hirahira_game::Press;
 use winit::keyboard::KeyCode;
 
 /// I tasti tenuti premuti adesso.
@@ -37,6 +38,20 @@ const fn button(key: KeyCode) -> Option<Buttons> {
         KeyCode::ArrowDown | KeyCode::KeyS => Some(Buttons::SOFT_DROP),
         KeyCode::ArrowUp | KeyCode::KeyX | KeyCode::KeyW => Some(Buttons::ROTATE_CLOCKWISE),
         KeyCode::KeyZ | KeyCode::KeyQ => Some(Buttons::ROTATE_COUNTER_CLOCKWISE),
+        _ => None,
+    }
+}
+
+/// Il tasto del menu: frecce o WASD per scegliere, invio o spazio per confermare, Esc per tornare
+/// alla partita.
+pub(crate) const fn menu_press(key: KeyCode) -> Option<Press> {
+    match key {
+        KeyCode::ArrowUp | KeyCode::KeyW => Some(Press::Up),
+        KeyCode::ArrowDown | KeyCode::KeyS => Some(Press::Down),
+        KeyCode::ArrowLeft | KeyCode::KeyA => Some(Press::Left),
+        KeyCode::ArrowRight | KeyCode::KeyD => Some(Press::Right),
+        KeyCode::Enter | KeyCode::NumpadEnter | KeyCode::Space => Some(Press::Confirm),
+        KeyCode::Escape => Some(Press::Back),
         _ => None,
     }
 }
@@ -90,5 +105,27 @@ mod tests {
         for (key, expected) in pairs {
             assert_eq!(button(key), Some(expected), "{key:?}");
         }
+    }
+
+    #[test]
+    fn the_menu_answers_to_the_arrows_wasd_enter_space_and_escape() {
+        let pairs = [
+            (KeyCode::ArrowUp, Press::Up),
+            (KeyCode::KeyW, Press::Up),
+            (KeyCode::ArrowDown, Press::Down),
+            (KeyCode::KeyS, Press::Down),
+            (KeyCode::ArrowLeft, Press::Left),
+            (KeyCode::KeyA, Press::Left),
+            (KeyCode::ArrowRight, Press::Right),
+            (KeyCode::KeyD, Press::Right),
+            (KeyCode::Enter, Press::Confirm),
+            (KeyCode::NumpadEnter, Press::Confirm),
+            (KeyCode::Space, Press::Confirm),
+            (KeyCode::Escape, Press::Back),
+        ];
+        for (key, expected) in pairs {
+            assert_eq!(menu_press(key), Some(expected), "{key:?}");
+        }
+        assert_eq!(menu_press(KeyCode::KeyP), None, "la pausa non è un tasto del menu");
     }
 }

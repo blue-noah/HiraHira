@@ -1,4 +1,4 @@
-// La montatura del campo e la tavoletta del pannello (ADR 0016): un quadrilatero per parte,
+// La montatura del campo e la tavoletta del pannello (ADR 0016), e la carta del menu: un quadrilatero per parte,
 // riempito da campi di distanza in pixel. Tutto è tenue: dentro il campo e attorno ai fiori nulla
 // deve essere più contrastato dei fiori.
 
@@ -85,7 +85,8 @@ fn fragment_main(in: Varying) -> @location(0) vec4<f32> {
         case 3u: { out = knob(in, p, cell); }
         case 4u: { out = ema(in, p, cell, grain); }
         case 5u: { out = niche(in, p, cell, grain); }
-        default: { out = mist(in, p, weave); }
+        case 6u: { out = mist(in, p, weave); }
+        default: { out = paper(in, p, cell, weave, grain); }
     }
     // In pausa tutto si spegne verso i grigi, come lo sfondo e i fiori; il colore è premoltiplicato,
     // quindi anche il suo grigio lo è.
@@ -371,4 +372,19 @@ fn mist(in: Varying, p: vec2<f32>, weave: f32) -> vec4<f32> {
     let fade = 1.0 - smoothstep(0.0, 1.0, t);
     let alpha = in.colour.a * fade * fade * (1.0 + 0.2 * weave) * fill(sd_box(p, half));
     return vec4<f32>(in.colour.rgb * alpha, alpha);
+}
+
+// La carta del menu (washi): avorio con le fibre, appena più scura verso l'orlo. Una velatura del
+// colore della stagione segna la riga scelta: una banda morbida, con l'orlo mosso dalle pennellate
+// come un acquerello, che svanisce verso i lati.
+fn paper(in: Varying, p: vec2<f32>, cell: f32, weave: f32, grain: f32) -> vec4<f32> {
+    let half = in.shape.xy;
+    let d = sd_box(p, half);
+    let edge = 1.0 - smoothstep(0.0, 0.45 * cell, -d);
+    let colour = in.colour.rgb * (1.0 + 0.05 * weave + 0.03 * grain) * (1.0 - 0.07 * edge);
+    var out = over(vec4<f32>(0.0), colour, in.colour.a * fill(d));
+    let band = abs(p.y - in.extra.x) - in.extra.y + 0.18 * cell * weave;
+    let across = 1.0 - smoothstep(half.x - 1.0 * cell, half.x - 0.1 * cell, abs(p.x - in.extra.z));
+    let wash = in.accent.a * (1.0 - smoothstep(-0.2 * cell, 0.1 * cell, band)) * across;
+    return over(out, in.accent.rgb, wash * fill(d));
 }

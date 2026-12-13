@@ -29,6 +29,7 @@ cargo run --release -p hirahira              # gioca su macOS
 cargo run --release -p hirahira_render --example snapshot -- /tmp/frames   # frame in PNG
 cargo run --release -p hirahira_render --example gallery -- /tmp/tavola.png   # tutte le immagini vettoriali, grandi
 cargo run --release -p hirahira_render --example catalogue -- /tmp/catalogo  # i fiori di ogni stagione, in campo e ingranditi
+cargo run --release -p hirahira_render --example menu -- /tmp/menu       # il menu in ogni stagione, con una riga scelta diversa
 cargo run --release -p hirahira_audio --example listen -- /tmp/suoni       # 45 s per stagione in WAV
 cargo test                                   # test
 cargo llvm-cov --workspace --exclude hirahira --ignore-filename-regex '(gpu\.rs|speaker\.rs|/examples/)'   # copertura (100%)
@@ -57,13 +58,30 @@ Il profilo `web` ottimizza per il peso (`opt-level = "z"`). Il wasm pesa circa 2
 | Girare in senso orario | ↑, X oppure W |
 | Girare in senso antiorario | Z oppure Q |
 | Scendere più veloce | ↓ oppure S |
+| Aprire il menu, mettendo in pausa | Esc |
 | Togliere o rimettere l'audio | M |
-| Spegnere o riaccendere i suoni d'ambiente | N |
 | Mettere in pausa o riprendere | P |
-| Fiori in gioco, da 2 a 6 (nuova partita) | 2 3 4 5 6 |
-| Velocità successiva, dalla brezza alla tempesta (nuova partita) | V |
 
-Le scelte si ricordano tra una partita e l'altra (ADR 0013). I tasti delle impostazioni sono provvisori, finché non ci sarà il menu.
+## Il menu
+
+Il gioco si apre sul menu, un rotolo appeso senza testo: ogni riga è un'immagine.
+
+| Riga | Che cosa mostra |
+| --- | --- |
+| Fiori in gioco, da 2 a 6 | i sei fiori della stagione: aperti quelli in gioco, chiusi a bocciolo gli altri |
+| Velocità, dalla brezza alla tempesta | un petalo che cade lungo una colonna, più o meno in fretta, e da 1 a 5 foglie |
+| Suoni d'ambiente | un uccellino sul ramo, che si addormenta quando sono spenti |
+| Gioca | una coppia di fiori che scende |
+
+| Nel menu | Tasti |
+| --- | --- |
+| Scegliere la riga | ↑ ↓ oppure W S |
+| Cambiare la scelta | ← → oppure A D |
+| Giocare, dalla riga della coppia | Invio oppure spazio |
+| Tornare alla partita | Esc |
+| Togliere o rimettere l'audio | M |
+
+Le scelte si ricordano subito e tornano alla partita successiva (ADR 0013). Se cambiano i fiori o la velocità, all'uscita dal menu comincia una partita nuova; altrimenti la partita riprende.
 
 ## License
 

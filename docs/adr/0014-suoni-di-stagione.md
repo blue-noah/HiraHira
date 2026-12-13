@@ -22,7 +22,7 @@ Con l'ADR 0008 tra una stagione e l'altra cambiava solo la tonalità: tempo, tim
 
 - I sonagli suonano solo nella stagione invernale del gioco, non nel dicembre reale, e solo sugli eventi di premio: raffica, campo pieno, cambio di stagione. Nessuna melodia riconoscibile: il Natale si evoca con il timbro.
 - Le cicale suonano solo d'estate.
-- I suoni d'ambiente sono rari e quieti, hanno 8 voci tutte loro, così non tolgono mai una voce alla musica, e si possono spegnere. Finché non c'è il menu senza testo si spengono con il tasto N; poi l'interruttore passerà nel menu e verrà ricordato da `SettingsStore`.
+- I suoni d'ambiente sono rari e quieti, hanno 8 voci tutte loro, così non tolgono mai una voce alla musica, e si possono spegnere. L'interruttore è la riga dell'uccellino nel menu senza testo, che si addormenta quando sono spenti, ed è ricordato da `SettingsStore` (ADR 0013).
 - Al cambio di stagione il tappeto e l'ambiente della stagione che finisce sfumano in 2 secondi, quanto lo sfondo, mentre entra l'accordo della nuova.
 - I timbri nuovi (celesta, fūrin, legno, flauto, cinguettio, sonaglio, grillo, cicala) sono sintetizzati come gli altri: niente campioni, niente allocazioni nel thread dell'audio.
 

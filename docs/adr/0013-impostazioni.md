@@ -21,13 +21,12 @@ Il giocatore deve poter scegliere la difficoltà, e le sue scelte devono restare
   - nel browser il `localStorage` della pagina.
 - Il formato è TOML. Senza dipendenze (ADR 0006) scriviamo e leggiamo solo il sottoinsieme che serve: un commento, `version = 1`, chiavi semplici con numeri e `true`/`false`. Una chiave sconosciuta o un valore fuori dai limiti lascia il valore predefinito, un'altra versione si ignora: un file rovinato non impedisce mai di giocare.
 - Nel browser `web-sys` diventa una dipendenza diretta, con le sole funzioni `Storage` e `Window`. Era già tra le dipendenze di wgpu e winit.
-- Finché non c'è il menu senza testo, le impostazioni si cambiano con tasti provvisori:
-  - da 2 a 6 per i fiori;
-  - V per la velocità;
-  - M per il suono;
-  - N per l'ambiente.
-
-  Se cambiano le regole comincia una partita nuova.
+- Le impostazioni si cambiano nel menu senza testo (piano `fiori-di-stagione.md`, sezione 6), che compare all'avvio e si apre con Esc durante la partita, mettendola in pausa:
+  - le righe sono fiori, velocità, suoni d'ambiente e "gioca"; su e giù scelgono la riga, sinistra e destra cambiano il valore, invio o spazio su "gioca" avviano, Esc torna alla partita;
+  - ogni scelta si salva subito con `SettingsStore`;
+  - all'uscita, se le scelte hanno cambiato le regole comincia una partita nuova, altrimenti la partita riprende.
+- Restano due scorciatoie: M accende e spegne il suono, anche nel menu; P mette in pausa. I tasti provvisori di prima (da 2 a 6, V, N) non ci sono più.
+- Lo stato del menu (riga scelta, valori, transizioni) è il modulo `menu` di `hirahira_game`: è puro, coperto dai test, e dice cosa disegnare (`MenuView`). L'app lo collega alla tastiera e al salvataggio; il renderer lo appende come un secondo rotolo davanti alla partita (ADR 0016).
 
 ## Conseguenze
 

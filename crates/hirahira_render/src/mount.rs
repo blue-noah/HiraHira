@@ -62,6 +62,10 @@ pub enum Kind {
     Niche = 5,
     /// La foschia che sfuma la riga nascosta, sopra i fiori.
     Mist = 6,
+    /// La carta del menu (washi), con una velatura del colore della stagione sulla riga scelta.
+    /// `extra.xy`: il centro della velatura dal centro della carta, verso il basso, e metà della sua
+    /// altezza.
+    Paper = 7,
 }
 
 impl Ornament {
@@ -84,7 +88,7 @@ impl Ornament {
     }
 
     /// Un ornamento di genere `kind` per la forma `rect`, con un margine `pad` per ombre e sbavature.
-    fn new(layout: &Layout, kind: Kind, rect: Rect, pad: f32) -> Self {
+    pub(crate) fn new(layout: &Layout, kind: Kind, rect: Rect, pad: f32) -> Self {
         let window = layout.window;
         let (half_width, half_height) = (rect.width / 2.0, rect.height / 2.0);
         let size = [half_width + pad, half_height + pad];
@@ -167,19 +171,19 @@ const fn dress(season: Season) -> Dress {
 
 /// I colori della scena: quelli della stagione, sfumati da quella prima durante il cambio.
 #[derive(Clone, Copy, Debug, PartialEq)]
-struct Colours {
-    silk: [f32; 3],
-    glow: [f32; 3],
-    cord: [f32; 3],
-    veil: [f32; 3],
+pub(crate) struct Colours {
+    pub(crate) silk: [f32; 3],
+    pub(crate) glow: [f32; 3],
+    pub(crate) cord: [f32; 3],
+    pub(crate) veil: [f32; 3],
     /// Il motivo di prima, quello nuovo e quanto si vede il nuovo.
-    motifs: [f32; 3],
+    pub(crate) motifs: [f32; 3],
     /// La luce della stagione, che scalda o raffredda il legno come i fiori.
-    tint: [f32; 3],
+    pub(crate) tint: [f32; 3],
 }
 
 impl Colours {
-    fn of(background: &Background) -> Self {
+    pub(crate) fn of(background: &Background) -> Self {
         let (before, after, mix) = (dress(background.previous), dress(background.season), background.mix);
         let blend = |from: Rgb, to: Rgb| {
             core::array::from_fn(|channel| {
@@ -215,11 +219,11 @@ const ROOF: [f32; 3] = [0.45, 0.32, 0.25];
 const NICHE: [f32; 3] = [0.46, 0.37, 0.3];
 const NICHE_OPACITY: f32 = 0.55;
 /// L'inchiostro sumi delle cifre e del divisore: un nero caldo, più denso all'attacco.
-const INK: [f32; 3] = [0.15, 0.11, 0.09];
-const INK_DARK: [f32; 3] = [0.07, 0.05, 0.04];
+pub(crate) const INK: [f32; 3] = [0.15, 0.11, 0.09];
+pub(crate) const INK_DARK: [f32; 3] = [0.07, 0.05, 0.04];
 const INK_OPACITY: f32 = 0.88;
-const INK_GRAIN: f32 = 0.55;
-const INK_RIM: f32 = 0.5;
+pub(crate) const INK_GRAIN: f32 = 0.55;
+pub(crate) const INK_RIM: f32 = 0.5;
 /// L'oro opaco del bottone del fiorellino.
 const GOLD: [f32; 3] = [0.82, 0.71, 0.45];
 
@@ -231,16 +235,16 @@ const MOUNT_BOTTOM: f32 = 0.3;
 const SILK_PAD: f32 = 0.3;
 /// Il bastone in alto: quanto sporge dalla seta, quanto è alto e dove sta sopra la seta.
 const ROD_OVERHANG: f32 = 0.06;
-const ROD_HEIGHT: f32 = 0.11;
+pub(crate) const ROD_HEIGHT: f32 = 0.11;
 /// Il rullo in basso: dove sta sotto il campo, quanto è alto e quanto sporge.
-const ROLLER_TOP: f32 = 0.25;
-const ROLLER_HEIGHT: f32 = 0.15;
+pub(crate) const ROLLER_TOP: f32 = 0.25;
+pub(crate) const ROLLER_HEIGHT: f32 = 0.15;
 const ROLLER_OVERHANG: f32 = 0.02;
 /// I pomoli alle estremità del rullo.
 const KNOB_WIDTH: f32 = 0.19;
 const KNOB_HEIGHT: f32 = 0.26;
 /// Il margine dei quadrilateri piccoli, per l'ombra.
-const SMALL_PAD: f32 = 0.08;
+pub(crate) const SMALL_PAD: f32 = 0.08;
 /// La foschia scende per questa altezza dentro il campo.
 const MIST_DEPTH: f32 = 0.3;
 
@@ -275,47 +279,16 @@ pub fn behind(layout: &Layout, background: &Background) -> Vec<Ornament> {
     let colours = Colours::of(background);
     let cell = layout.cell;
     let board = layout.board;
-    let outer = mount(layout);
-
-    let mut silk = Ornament::new(layout, Kind::Silk, outer, SILK_PAD * cell);
-    let hole_offset = (board.y + board.height / 2.0) - (outer.y + outer.height / 2.0);
-    silk.shape[2..].copy_from_slice(&[board.width / 2.0, board.height / 2.0]);
-    silk.extra = [hole_offset, colours.motifs[0], colours.motifs[1], colours.motifs[2]];
-    silk.colour = with(colours.silk, SILK_OPACITY);
-    silk.accent = with(colours.glow, GLOW_OPACITY);
 
     let mut veil = Ornament::new(layout, Kind::Veil, board, 0.0);
     veil.extra[0] = f32::from(hirahira_core::COLUMNS);
     veil.colour = with(colours.veil, VEIL_OPACITY);
     veil.accent = with(colours.glow, 1.0);
 
-    let rod = Rect {
-        x: outer.x - ROD_OVERHANG * cell,
-        y: outer.y - ROD_HEIGHT * cell,
-        width: outer.width + 2.0 * ROD_OVERHANG * cell,
-        height: ROD_HEIGHT * cell,
-    };
-    let roller = Rect {
-        x: outer.x - ROLLER_OVERHANG * cell,
-        y: board.y + board.height + ROLLER_TOP * cell,
-        width: outer.width + 2.0 * ROLLER_OVERHANG * cell,
-        height: ROLLER_HEIGHT * cell,
-    };
-    let knob = |x: f32| Rect {
-        x,
-        y: roller.y + (roller.height - KNOB_HEIGHT * cell) / 2.0,
-        width: KNOB_WIDTH * cell,
-        height: KNOB_HEIGHT * cell,
-    };
+    let roller_top = board.y + board.height + ROLLER_TOP * cell;
+    let [silk, rod, roller, left, right] = scroll(layout, &colours, board, roller_top);
     let small = SMALL_PAD * cell;
-    let mut ornaments = vec![
-        silk,
-        veil,
-        Ornament::new(layout, Kind::Rod, rod, small),
-        Ornament::new(layout, Kind::Rod, roller, small),
-        Ornament::new(layout, Kind::Knob, knob(roller.x - KNOB_WIDTH * cell), small),
-        Ornament::new(layout, Kind::Knob, knob(roller.x + roller.width), small),
-    ];
+    let mut ornaments = vec![silk, veil, rod, roller, left, right];
 
     let tint = colours.tint;
     let mut ema = Ornament::new(layout, Kind::Ema, ema(layout), EMA_PAD * cell);
@@ -333,6 +306,46 @@ pub fn behind(layout: &Layout, background: &Background) -> Vec<Ornament> {
         ornaments.push(niche);
     }
     ornaments
+}
+
+/// Un rotolo appeso attorno a `hole`: la seta con il motivo, il cielo e le strisce dorate, il
+/// bastone in alto, il rullo con il bordo superiore a `roller_top` e i suoi due pomoli.
+pub(crate) fn scroll(layout: &Layout, colours: &Colours, hole: Rect, roller_top: f32) -> [Ornament; 5] {
+    let cell = layout.cell;
+    let outer = around(hole, cell);
+    let mut silk = Ornament::new(layout, Kind::Silk, outer, SILK_PAD * cell);
+    let hole_offset = (hole.y + hole.height / 2.0) - (outer.y + outer.height / 2.0);
+    silk.shape[2..].copy_from_slice(&[hole.width / 2.0, hole.height / 2.0]);
+    silk.extra = [hole_offset, colours.motifs[0], colours.motifs[1], colours.motifs[2]];
+    silk.colour = with(colours.silk, SILK_OPACITY);
+    silk.accent = with(colours.glow, GLOW_OPACITY);
+
+    let rod = Rect {
+        x: outer.x - ROD_OVERHANG * cell,
+        y: outer.y - ROD_HEIGHT * cell,
+        width: outer.width + 2.0 * ROD_OVERHANG * cell,
+        height: ROD_HEIGHT * cell,
+    };
+    let roller = Rect {
+        x: outer.x - ROLLER_OVERHANG * cell,
+        y: roller_top,
+        width: outer.width + 2.0 * ROLLER_OVERHANG * cell,
+        height: ROLLER_HEIGHT * cell,
+    };
+    let knob = |x: f32| Rect {
+        x,
+        y: roller.y + (roller.height - KNOB_HEIGHT * cell) / 2.0,
+        width: KNOB_WIDTH * cell,
+        height: KNOB_HEIGHT * cell,
+    };
+    let small = SMALL_PAD * cell;
+    [
+        silk,
+        Ornament::new(layout, Kind::Rod, rod, small),
+        Ornament::new(layout, Kind::Rod, roller, small),
+        Ornament::new(layout, Kind::Knob, knob(roller.x - KNOB_WIDTH * cell), small),
+        Ornament::new(layout, Kind::Knob, knob(roller.x + roller.width), small),
+    ]
 }
 
 /// La foschia che sfuma la riga nascosta: i fiori che entrano emergono dalla seta invece di
@@ -381,16 +394,8 @@ pub fn marks(layout: &Layout, background: &Background, score: u32) -> Vec<Mark> 
     let cell = layout.cell;
     let mut marks = Vec::new();
 
-    // Il cordino del rotolo: due capi dal bastone a un chiodo sopra la finestra.
-    let outer = mount(layout);
-    let rod_top = outer.y - ROD_HEIGHT * cell;
-    let nail = [outer.x + outer.width / 2.0, -CORD_TOP * cell];
-    for share in [0.22, 0.78] {
-        let start = [outer.x + outer.width * share, rod_top];
-        let control = [start[0] + (nail[0] - start[0]) * 0.55, rod_top + (nail[1] - rod_top) * 0.35];
-        let curve = |t| ink::quadratic(start, control, nail, t);
-        marks.extend(ink::cord(curve, 24, CORD_WIDTH * cell, colours.cord));
-    }
+    // Il cordino del rotolo.
+    marks.extend(hanging_cord(layout, around(layout.board, cell), colours.cord));
 
     // Il cordino della tavoletta, dal foro allo stesso modo.
     let tablet = ema(layout);
@@ -428,10 +433,38 @@ pub fn marks(layout: &Layout, background: &Background, score: u32) -> Vec<Mark> 
 
     // Il divisore: due pennellate che si allontanano da un fiorellino della stagione.
     let panel = layout.panel;
-    let centre = [panel.x + panel.width / 2.0, panel.y + DIVIDER * cell];
-    let mut seed = 0.0_f32;
-    let mut brush = |from: [f32; 2], to: [f32; 2], width: f32, colour: [f32; 3], opacity: f32| {
-        seed = (seed + 0.618_034).fract();
+    let (x, y) = (panel.x + panel.width / 2.0, panel.y + DIVIDER * cell);
+    let mut brush = Brush::default();
+    marks.push(brush.stroke([x - 0.95 * cell, y + 0.02 * cell], [x - 0.27 * cell, y], 0.05 * cell, INK, 0.7));
+    marks.push(brush.stroke([x + 0.27 * cell, y], [x + 0.95 * cell, y - 0.02 * cell], 0.05 * cell, INK, 0.7));
+    marks.extend(little_flower(&mut brush, [x, y], cell, colours.cord));
+
+    // Il punteggio, a pennello.
+    let height = SCORE_HEIGHT * cell;
+    for line in digits::lines(score, (x, panel.y + SCORE_TOP * cell), height) {
+        let width = if line.across { 0.15 } else { 0.2 } * height;
+        marks.push(brush.stroke(line.from, line.to, width, INK, INK_OPACITY));
+    }
+    marks
+}
+
+/// Il pennello dei segni a inchiostro: ogni tratto ha le sue pennellate.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) struct Brush {
+    seed: f32,
+}
+
+impl Brush {
+    /// Un tratto da `from` a `to`, largo `width` pixel, con l'attacco d'inchiostro scuro.
+    pub(crate) fn stroke(
+        &mut self,
+        from: [f32; 2],
+        to: [f32; 2],
+        width: f32,
+        colour: [f32; 3],
+        opacity: f32,
+    ) -> Mark {
+        self.seed = (self.seed + 0.618_034).fract();
         Mark {
             stroke: Stroke::Brush,
             from,
@@ -442,39 +475,51 @@ pub fn marks(layout: &Layout, background: &Background, score: u32) -> Vec<Mark> 
             opacity,
             grain: INK_GRAIN,
             rim: INK_RIM,
-            seed,
+            seed: self.seed,
         }
-    };
-    let (x, y) = (centre[0], centre[1]);
-    marks.push(brush([x - 0.95 * cell, y + 0.02 * cell], [x - 0.27 * cell, y], 0.05 * cell, INK, 0.7));
-    marks.push(brush([x + 0.27 * cell, y], [x + 0.95 * cell, y - 0.02 * cell], 0.05 * cell, INK, 0.7));
-    for petal in 0..5_u8 {
-        let angle = f32::from(petal) * core::f32::consts::TAU / 5.0;
-        let (dx, dy) = (angle.sin(), -angle.cos());
-        let tip = [x + dx * 0.14 * cell, y + dy * 0.14 * cell];
-        let heart = [x + dx * 0.035 * cell, y + dy * 0.035 * cell];
-        marks.push(Mark { dark: colours.cord, ..brush(tip, heart, 0.11 * cell, colours.cord, 0.85) });
     }
-    let button = brush([x, y - 0.02 * cell], [x, y + 0.02 * cell], 0.04 * cell, GOLD, 0.95);
-    marks.push(Mark { dark: GOLD, ..button });
+}
 
-    // Il punteggio, a pennello.
-    let height = SCORE_HEIGHT * cell;
-    for line in digits::lines(score, (x, panel.y + SCORE_TOP * cell), height) {
-        let width = if line.across { 0.15 } else { 0.2 } * height;
-        marks.push(brush(line.from, line.to, width, INK, INK_OPACITY));
-    }
+/// Un fiorellino a cinque petali del colore `colour`, con il bottone d'oro, centrato in `centre`:
+/// ogni petalo è un tratto che parte dalla punta.
+pub(crate) fn little_flower(brush: &mut Brush, [x, y]: [f32; 2], cell: f32, colour: [f32; 3]) -> Vec<Mark> {
+    let mut marks: Vec<Mark> = (0..5_u8)
+        .map(|petal| {
+            let angle = f32::from(petal) * core::f32::consts::TAU / 5.0;
+            let (dx, dy) = (angle.sin(), -angle.cos());
+            let tip = [x + dx * 0.14 * cell, y + dy * 0.14 * cell];
+            let heart = [x + dx * 0.035 * cell, y + dy * 0.035 * cell];
+            Mark { dark: colour, ..brush.stroke(tip, heart, 0.11 * cell, colour, 0.85) }
+        })
+        .collect();
+    let button = brush.stroke([x, y - 0.02 * cell], [x, y + 0.02 * cell], 0.04 * cell, GOLD, 0.95);
+    marks.push(Mark { dark: GOLD, ..button });
     marks
 }
 
-/// La seta attorno al campo, senza l'ombra.
-fn mount(layout: &Layout) -> Rect {
-    let (board, cell) = (layout.board, layout.cell);
+/// Il cordino di un rotolo che ha la seta in `outer`: due capi dal bastone a un chiodo sopra la
+/// finestra.
+pub(crate) fn hanging_cord(layout: &Layout, outer: Rect, colour: [f32; 3]) -> Vec<Mark> {
+    let cell = layout.cell;
+    let rod_top = outer.y - ROD_HEIGHT * cell;
+    let nail = [outer.x + outer.width / 2.0, -CORD_TOP * cell];
+    [0.22, 0.78]
+        .into_iter()
+        .flat_map(|share| {
+            let start = [outer.x + outer.width * share, rod_top];
+            let control = [start[0] + (nail[0] - start[0]) * 0.55, rod_top + (nail[1] - rod_top) * 0.35];
+            ink::cord(|t| ink::quadratic(start, control, nail, t), 24, CORD_WIDTH * cell, colour)
+        })
+        .collect()
+}
+
+/// La seta attorno a `hole`, senza l'ombra: più alta sopra, dove fa da cielo.
+pub(crate) fn around(hole: Rect, cell: f32) -> Rect {
     Rect {
-        x: board.x - MOUNT_SIDE * cell,
-        y: board.y - MOUNT_TOP * cell,
-        width: board.width + 2.0 * MOUNT_SIDE * cell,
-        height: board.height + (MOUNT_TOP + MOUNT_BOTTOM) * cell,
+        x: hole.x - MOUNT_SIDE * cell,
+        y: hole.y - MOUNT_TOP * cell,
+        width: hole.width + 2.0 * MOUNT_SIDE * cell,
+        height: hole.height + (MOUNT_TOP + MOUNT_BOTTOM) * cell,
     }
 }
 
@@ -490,11 +535,11 @@ fn slots_origin(layout: &Layout) -> (f32, f32) {
     (layout.panel.x, layout.panel.y + SLOTS_TOP * layout.cell)
 }
 
-fn with([red, green, blue]: [f32; 3], alpha: f32) -> [f32; 4] {
+pub(crate) fn with([red, green, blue]: [f32; 3], alpha: f32) -> [f32; 4] {
     [red, green, blue, alpha]
 }
 
-fn multiply(left: [f32; 3], right: [f32; 3]) -> [f32; 3] {
+pub(crate) fn multiply(left: [f32; 3], right: [f32; 3]) -> [f32; 3] {
     [left[0] * right[0], left[1] * right[1], left[2] * right[2]]
 }
 

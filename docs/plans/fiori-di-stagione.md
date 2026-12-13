@@ -264,10 +264,22 @@ Il gioco non disegna ancora testo, quindi il menu parla per immagini e si usa co
 | Fiori | la fila dei 6 fiori della stagione; quelli in gioco sono aperti e illuminati, gli altri chiusi a bocciolo | frecce sinistra e destra, da 2 a 6 |
 | Velocità | un petalo che cade lungo una colonna, più o meno in fretta, e da 1 a 5 foglie | frecce sinistra e destra |
 | Arena | l'atlante a punti, quando ci saranno più arene | frecce, invio |
-| Suoni d'ambiente | un uccellino sul ramo, che si addormenta quando sono spenti (ADR 0014); oggi c'è il tasto N | frecce sinistra e destra |
+| Suoni d'ambiente | un uccellino sul ramo, che si addormenta quando sono spenti (ADR 0014) | frecce sinistra e destra, o invio |
 | Gioca | una coppia di fiori che scende | invio |
 
 Le scelte si salvano subito e tornano alla partita successiva.
+
+**Com'è fatto (passo 5).**
+
+- Il menu è un secondo rotolo appeso davanti alla partita in pausa, nello stile dell'ADR 0016: seta, bastone, rullo e cordino del campo, e al posto del campo una carta washi. Si srotola dall'alto quando si apre e si arrotola quando si chiude.
+- Le righe, dall'alto: fiori, velocità, suoni d'ambiente, gioca. La riga dell'arena aspetta la seconda arena.
+- La riga scelta ha una velatura appena tinta del colore del cordino e, a sinistra, il fiorellino della stagione del divisore, che scivola da una riga all'altra. I fiori della riga scelta fremono e prendono un filo di luce; le foglie ondeggiano.
+- I fiori in gioco si aprono e quelli fuori si chiudono a bocciolo piano, con il rig dei fiori.
+- Il petalo cade lungo la sua colonna come cadrebbe una coppia di quel livello per due righe e mezza: alla velocità di sempre in 2 secondi.
+- L'uccellino è un mejiro. Si addormenta in un paio di secondi: testa tra le piume, occhio chiuso, niente canto, e dietro di lui sorge una falce di luna.
+- La coppia di "gioca" entra dall'alto della sua colonna e si posa; ogni volta sono due fiori diversi tra quelli in gioco.
+- Il menu compare all'avvio, sulla riga "gioca": basta un invio per giocare. Esc lo apre durante la partita, sempre sulla riga "gioca", e lo richiude.
+- Lo stato sta in `hirahira_game::Menu`, puro e testato; il disegno nel modulo `menu` del renderer.
 
 ## 7. Roadmap
 
@@ -283,7 +295,7 @@ Ogni passo è una PR che passa il quality gate dell'ADR 0005. I passi si intrecc
 | 6 | Arene | 3 | `Season` fuori dal core, arena nel catalogo, stagione iniziale reale, atlante | test della stagione iniziale per emisfero; partita di riferimento identica |
 | poi | Un'arena per PR | 6 | 6 fiori per stagione, sfondi, tinte, particelle, musica, fonti | regole di leggibilità passate; revisione culturale; snapshot approvato |
 
-**Stato.** Il passo 1 è in #13, il 4 in #15, il 2 nella PR "Catalogo". Nel passo 2:
+**Stato.** Il passo 1 è in #13, il 4 in #15, il 2 nella PR "Catalogo", il 5 nella PR "Menu". Nel passo 2:
 
 - `hirahira_garden` contiene il giardino giapponese della sezione 3, con un rig disegnato per ognuno dei 24 fiori, e i dati del rig spostati dal renderer (ADR 0012);
 - le soglie delle regole di leggibilità sono: almeno 14 in Oklab × 100 a colori normali, almeno 7 nelle tre simulazioni di Machado e almeno 6 di luminosità, per ogni coppia di posti di ogni prefisso;

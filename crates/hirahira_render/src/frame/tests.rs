@@ -501,3 +501,70 @@ fn a_paused_scene_fades_every_colour_towards_its_grey() {
     let alpha = |frame: &Frame| frame.petals.iter().map(|petal| petal.base[3]).collect::<Vec<_>>();
     assert_eq!(alpha(&coloured), alpha(&grey), "l'opacità non cambia");
 }
+
+/// Il menu dell'avvio, srotolato del tutto.
+fn menu_view() -> hirahira_game::MenuView {
+    let mut menu = hirahira_game::Menu::new(hirahira_game::Settings::default());
+    menu.advance(core::time::Duration::from_secs(1));
+    menu.view().expect("il menu si vede")
+}
+
+#[test]
+fn without_a_menu_the_frame_is_just_the_scene() {
+    let scene = scene(vec![blossom(Variety::First, 0.5, 0.5)]);
+    let layout = layout();
+    let backdrops = Backdrops::HUNG;
+    assert_eq!(
+        Frame::with_menu(&scene, &layout, &backdrops, None),
+        Frame::with_backdrops(&scene, &layout, &backdrops)
+    );
+}
+
+#[test]
+fn the_menu_hangs_in_front_of_the_paused_scene_in_full_colour() {
+    let layout = layout();
+    let paused = Scene { grey: 1.0, ..scene(vec![blossom(Variety::First, 0.5, 0.5)]) };
+    let view = menu_view();
+    let alone = Frame::new(&paused, &layout);
+    let frame = Frame::with_menu(&paused, &layout, &Backdrops::HUNG, Some(&view));
+    assert_eq!(frame.batches[..alone.batches.len()], alone.batches[..], "prima la scena, com'era");
+    let drawing = menu::draw(&layout, &paused.background, &view);
+    let menu_batches = &frame.batches[alone.batches.len()..];
+    let start = u32::try_from(alone.ornaments.len()).unwrap();
+    let behind = u32::try_from(drawing.behind.len()).unwrap();
+    let expected =
+        Batch { draw: Draw::Ornaments, clip: Some(drawing.reveal), instances: start..start + behind };
+    assert_eq!(menu_batches[0], expected, "seta, carta e colonne, tagliate dal rullo");
+    let ornaments = &frame.ornaments[alone.ornaments.len()..];
+    assert_eq!(ornaments.len(), drawing.behind.len() + drawing.front.len());
+    assert!(ornaments.iter().all(|ornament| ornament.grey == 0.0), "il menu non è in pausa");
+    let last = menu_batches.last().unwrap();
+    assert_eq!((last.draw, last.clip), (Draw::Ink(Stroke::Cord), None), "per ultimo il cordino, intero");
+    let front = menu_batches.iter().rev().find(|batch| batch.draw == Draw::Ornaments).unwrap();
+    assert_eq!(front.clip, None, "bastone e rullo non si tagliano");
+    let flowers: Vec<&Batch> =
+        menu_batches.iter().filter(|batch| matches!(batch.draw, Draw::Petals(_))).collect();
+    assert!(flowers.iter().all(|batch| batch.clip.is_some()), "fiori, petalo e coppia si tagliano");
+    let menu_petals = &frame.petals[alone.petals.len()..];
+    let tinted = menu_petals.iter().filter(|petal| petal.base[0] != petal.base[1]).count();
+    assert!(tinted > 0, "a colori");
+}
+
+#[test]
+fn the_flowers_of_the_menu_take_the_light_of_the_season() {
+    let layout = layout();
+    let view = menu_view();
+    let plain = scene(Vec::new());
+    let warm =
+        Scene { background: Background { tint: [1.0, 0.5, 0.25], ..plain.background }, ..plain.clone() };
+    let [white, tinted] =
+        [&plain, &warm].map(|scene| Frame::with_menu(scene, &layout, &Backdrops::HUNG, Some(&view)));
+    let first = |frame: &Frame| {
+        let batch = frame.batches.iter().rev().find(|batch| matches!(batch.draw, Draw::Petals(_))).unwrap();
+        petals_of(frame, batch)[0]
+    };
+    let (white, tinted) = (first(&white), first(&tinted));
+    assert!(
+        close(tinted.middle[1], white.middle[1] * 0.5) && close(tinted.middle[2], white.middle[2] * 0.25)
+    );
+}

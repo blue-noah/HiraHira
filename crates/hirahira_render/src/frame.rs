@@ -5,12 +5,13 @@
 use core::ops::Range;
 
 use hirahira_core::{PairKinds, Season};
-use hirahira_game::{Image, Scene, Sprite};
+use hirahira_game::{Background, Image, MenuView, Scene, Sprite};
 use hirahira_garden::{Blossom, Fill, Palette, Rgb, Rig};
 
 use crate::backdrop::{Backdrops, Layer};
 use crate::ink::{Mark, Stroke};
 use crate::layout::{Layout, Rect};
+use crate::menu;
 use crate::mount::{self, Ornament};
 use crate::rig::{self, Affine, Form, Look};
 
@@ -192,10 +193,10 @@ impl Frame {
         frame.background(layout, backdrops.layer(background.season, background.mix), background.season);
 
         for ornament in mount::behind(layout, &background) {
-            frame.ornament(ornament);
+            frame.ornament(ornament, None);
         }
         for mark in mount::marks(layout, &background, scene.score) {
-            frame.mark(layout, &mark);
+            frame.mark(layout, &mark, None);
         }
 
         // I fiori sono quelli della stagione mostrata: al cambio di stagione cambiano di colpo.
@@ -205,13 +206,48 @@ impl Frame {
         for sprite in scene.sprites.iter().filter(|sprite| !is_loose(sprite)) {
             frame.sprite(layout, shown, &lit(sprite), Some(layout.board));
         }
-        frame.ornament(mount::mist(layout, &background));
+        frame.ornament(mount::mist(layout, &background), None);
         frame.preview(layout, shown, scene.preview, season);
         for sprite in scene.sprites.iter().filter(|sprite| is_loose(sprite)) {
             frame.sprite(layout, shown, &lit(sprite), None);
         }
         frame.fade_to_grey(scene.grey);
         frame
+    }
+
+    /// Il frame della scena con il menu appeso davanti, se c'è. Il menu non si spegne in grigio:
+    /// è la partita dietro di lui a essere in pausa.
+    #[must_use]
+    pub fn with_menu(scene: &Scene, layout: &Layout, backdrops: &Backdrops, menu: Option<&MenuView>) -> Self {
+        let mut frame = Self::with_backdrops(scene, layout, backdrops);
+        if let Some(view) = menu {
+            frame.menu(layout, &scene.background, view);
+        }
+        frame
+    }
+
+    /// Il rotolo del menu: la seta, la carta e ciò che vi è dipinto, tagliati dove arriva il rullo;
+    /// poi bastone, rullo e cordino.
+    fn menu(&mut self, layout: &Layout, background: &Background, view: &MenuView) {
+        let drawing = menu::draw(layout, background, view);
+        let reveal = Some(drawing.reveal);
+        for ornament in drawing.behind {
+            self.ornament(ornament, reveal);
+        }
+        for mark in &drawing.painted {
+            self.mark(layout, mark, reveal);
+        }
+        let season = background.season;
+        for ([x, y], sprite, clip) in drawing.sprites {
+            let sprite = Sprite { tint: multiply(sprite.tint, background.tint), ..sprite };
+            self.image(layout, season, (x, y), &sprite, Some(clip));
+        }
+        for ornament in drawing.front {
+            self.ornament(ornament, None);
+        }
+        for mark in &drawing.cords {
+            self.mark(layout, mark, None);
+        }
     }
 
     /// Spegne il colore di tutto verso i grigi: lo sfondo e il rotolo negli shader, i petali e i
@@ -277,14 +313,14 @@ impl Frame {
         );
     }
 
-    fn ornament(&mut self, ornament: Ornament) {
+    fn ornament(&mut self, ornament: Ornament, clip: Option<Rect>) {
         self.ornaments.push(ornament);
-        self.extend(Draw::Ornaments, None);
+        self.extend(Draw::Ornaments, clip);
     }
 
-    fn mark(&mut self, layout: &Layout, mark: &Mark) {
+    fn mark(&mut self, layout: &Layout, mark: &Mark, clip: Option<Rect>) {
         self.petals.push(mark.petal(layout));
-        self.extend(Draw::Ink(mark.stroke), None);
+        self.extend(Draw::Ink(mark.stroke), clip);
     }
 
     fn sprite(&mut self, layout: &Layout, season: Season, sprite: &Sprite, clip: Option<Rect>) {
