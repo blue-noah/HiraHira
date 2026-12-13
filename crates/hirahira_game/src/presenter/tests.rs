@@ -7,7 +7,7 @@ use hirahira_core::{
     AutoRepeat, Buttons, Frost, Orientation, Rules, Seasons, Speed, Timing, Varieties, Variety,
 };
 
-fn rules() -> Rules {
+pub(super) fn rules() -> Rules {
     Rules {
         group_size: 4,
         varieties: Varieties { initial: 1, max: 1, add_one_every_seasons: 0 },
@@ -37,16 +37,16 @@ fn slow_rules() -> Rules {
     Rules { speed: Speed { start_ticks_per_row: 30, ..rules().speed }, ..rules() }
 }
 
-fn session_with(rules: Rules) -> Session {
+pub(super) fn session_with(rules: Rules) -> Session {
     Session::new(rules, 7).unwrap()
 }
 
-fn tick(session: &mut Session, buttons: Buttons) {
+pub(super) fn tick(session: &mut Session, buttons: Buttons) {
     session.advance(TICK, buttons);
 }
 
 /// Tiene premuti `buttons` finché `done` non è vera.
-fn until(session: &mut Session, buttons: Buttons, done: impl Fn(&Session) -> bool) {
+pub(super) fn until(session: &mut Session, buttons: Buttons, done: impl Fn(&Session) -> bool) {
     for _ in 0..2_000 {
         if done(session) {
             return;
@@ -68,7 +68,7 @@ fn playing(session: &Session) -> bool {
 }
 
 /// Porta la prossima coppia nella colonna, girata `turns` volte, e la lascia cadere.
-fn drop_at(session: &mut Session, column: u8, turns: u8) {
+pub(super) fn drop_at(session: &mut Session, column: u8, turns: u8) {
     until(session, Buttons::NONE, playing);
     for _ in 0..turns {
         tick(session, Buttons::ROTATE_CLOCKWISE);
@@ -371,12 +371,13 @@ fn a_split_pair_drops_its_loose_blossom_which_bounces_on_landing() {
     drop_at(&mut session, 2, 0);
     drop_at(&mut session, 2, 1);
     assert_eq!(session.game().phase(), Phase::Settling);
-    let loose = blossom_at(&session.scene(), 3.5, 2.5 - expected_fall(&session, 0.0)).unwrap();
+    // Due righe in 2 × 2 tick, con la gravità: la ricaduta è provata a fondo in `fall`.
+    let loose = blossom_at(&session.scene(), 3.5, 2.5).unwrap();
     assert_eq!(loose.image, Image::Blossom(Variety::First));
     session.advance(TICK / 2, Buttons::NONE);
     let landed = resting_at(&session.scene(), 2.5, 2.5);
     assert!(landed.scale_y < landed.scale_x);
-    assert!(blossom_at(&session.scene(), 3.5, 2.5 - expected_fall(&session, 0.5)).is_some());
+    assert!(blossom_at(&session.scene(), 3.5, 2.5 - crate::motion::gravity(2.0, 0.5 / 4.0)).is_some());
 
     until(&mut session, Buttons::NONE, |session| session.game().phase() != Phase::Settling);
     session.advance(TICK / 2, Buttons::NONE);
