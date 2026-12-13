@@ -45,8 +45,8 @@ fn a_petal_fills_exactly_its_slot_in_the_gpu_buffer() {
 }
 
 use core::f32::consts::FRAC_PI_2;
-use hirahira_core::Variety;
-use hirahira_game::{Background, Bloom, Tint};
+use hirahira_core::{PairKinds, Variety};
+use hirahira_game::{Background, Bloom, Morph, Tint};
 
 use crate::rig::Shape;
 
@@ -66,6 +66,7 @@ fn scene(sprites: Vec<Sprite>) -> Scene {
         background: Background { season: Season::Spring, previous: Season::Winter, mix: 1.0, tint: [1.0; 3] },
         sprites,
         preview: [SAKURA_PAIR, SAKURA_PAIR],
+        preview_morph: [Morph::DONE; 2],
         score: 8,
         chain: 0,
         grey: 0.0,
@@ -500,4 +501,69 @@ fn a_paused_scene_fades_every_colour_towards_its_grey() {
     assert!((halfway - colourful / 2.0).abs() < 1e-4, "a metà il colore è dimezzato");
     let alpha = |frame: &Frame| frame.petals.iter().map(|petal| petal.base[3]).collect::<Vec<_>>();
     assert_eq!(alpha(&coloured), alpha(&grey), "l'opacità non cambia");
+}
+
+/// Il rig di un fiore in una stagione.
+fn rig_in(blossom: Variety, season: Season) -> &'static Rig {
+    match rig::look(Image::Blossom(blossom), season) {
+        Look::Rig(rig, _) => rig,
+        Look::Silhouette(_) => panic!("un fiore ha un rig"),
+    }
+}
+
+/// Una scena a metà del cambio dall'inverno alla primavera.
+fn changing(sprites: Vec<Sprite>) -> Scene {
+    let background = Background { mix: 0.3, ..scene(Vec::new()).background };
+    Scene { background, ..scene(sprites) }
+}
+
+#[test]
+fn during_the_wave_what_the_wind_has_not_reached_is_drawn_in_the_previous_season() {
+    let old = Sprite { previous: true, ..blossom(Variety::Second, 1.5, 0.5) };
+    let frame = Frame::new(&changing(vec![old]), &layout());
+    let petals = board_petals(&frame);
+    let winter = rig_in(Variety::Second, Season::Winter);
+    assert_ne!(winter.elements(), rig_in(Variety::Second, Season::Spring).elements());
+    assert_eq!(petals.len(), winter.elements());
+    assert!(petals.iter().any(|petal| petal.middle[..3] == rgb(winter.palette.middle)));
+
+    let new = blossom(Variety::Second, 1.5, 0.5);
+    let petals = board_petals(&Frame::new(&changing(vec![new]), &layout()));
+    assert_eq!(petals.len(), rig_in(Variety::Second, Season::Spring).elements());
+}
+
+#[test]
+fn ghosts_and_petals_of_the_previous_season_keep_its_shape_and_colours() {
+    let ghost = Sprite { previous: true, ..sprite(Image::Ghost(Variety::Third), 2.5, 0.5) };
+    let petal = Sprite { previous: true, ..sprite(Image::Petal(0, Tint::Blossom(Variety::Third)), 7.0, 3.0) };
+    let frame = Frame::new(&changing(vec![ghost, petal]), &layout());
+    let winter = Blossom::new(Season::Winter, Variety::Third);
+    assert!(frame.batches.iter().any(|batch| batch.draw == Draw::Petals(Form::Silhouette(winter))));
+    let flying = frame.petals[frame.batches.last().unwrap().instances.start as usize];
+    assert_eq!(flying.middle[..3], rgb(winter.flower().rig.palette.middle));
+}
+
+#[test]
+fn the_ema_closes_and_changes_its_flowers_with_the_wave() {
+    let closing = Morph { previous: true, open: 0.0, scale: 0.6 };
+    let frame =
+        Frame::new(&Scene { preview_morph: [closing, Morph::DONE], ..changing(Vec::new()) }, &layout());
+    let petals = loose_petals(&frame);
+    let old =
+        rig_in(Variety::First, Season::Winter).elements() + rig_in(Variety::Fifth, Season::Winter).elements();
+    let new = elements(Variety::First) + elements(Variety::Fifth);
+    assert_eq!(petals.len(), old + new, "la prima sede è ancora d'inverno, la seconda già di primavera");
+    let still = loose_petals(&Frame::new(&scene(Vec::new()), &layout()));
+    let centre = |petal: &Petal| petal.centre;
+    assert_eq!(centre(&petals[0]), centre(&still[0]), "il bocciolo resta nella sua sede");
+    let ema = |morph: Morph| {
+        loose_petals(&Frame::new(
+            &Scene { preview_morph: [morph, Morph::DONE], ..scene(Vec::new()) },
+            &layout(),
+        ))
+    };
+    let small = ema(Morph { scale: 0.6, ..Morph::DONE });
+    assert!(close(small[0].x_axis[0], 0.6 * still[0].x_axis[0]), "più piccolo");
+    assert!(close(small[0].y_axis[1], 0.6 * still[0].y_axis[1]));
+    assert_ne!(ema(Morph { open: 0.0, ..Morph::DONE }), still, "chiuso a bocciolo");
 }

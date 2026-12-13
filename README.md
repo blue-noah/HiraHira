@@ -29,6 +29,7 @@ cargo run --release -p hirahira              # gioca su macOS
 cargo run --release -p hirahira_render --example snapshot -- /tmp/frames   # frame in PNG
 cargo run --release -p hirahira_render --example gallery -- /tmp/tavola.png   # tutte le immagini vettoriali, grandi
 cargo run --release -p hirahira_render --example catalogue -- /tmp/catalogo  # i fiori di ogni stagione, in campo e ingranditi
+cargo run --release -p hirahira_render --example season -- /tmp/stagioni    # l'onda dei cambi di stagione, otto frame per cambio
 cargo run --release -p hirahira_audio --example listen -- /tmp/suoni       # 45 s per stagione in WAV
 cargo test                                   # test
 cargo llvm-cov --workspace --exclude hirahira --ignore-filename-regex '(gpu\.rs|speaker\.rs|/examples/)'   # copertura (100%)
@@ -65,7 +66,7 @@ Il profilo `web` ottimizza per il peso (`opt-level = "z"`). Il wasm pesa circa 2
 
 Le scelte si ricordano tra una partita e l'altra (ADR 0013). I tasti delle impostazioni sono provvisori, finché non ci sarà il menu.
 
-Su uno schermo touch, come un iPhone, si gioca con gesti relativi su tutto lo schermo, senza pulsanti disegnati (ADR 0018):
+Su uno schermo touch, come un iPhone, si gioca con gesti relativi su tutto lo schermo, senza pulsanti disegnati (ADR 0019):
 
 | Azione | Gesto |
 | --- | --- |

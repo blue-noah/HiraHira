@@ -1,4 +1,4 @@
-//! Dai gesti ai pulsanti della partita (ADR 0018): un tocco ruota, due dita ruotano indietro, ogni
+//! Dai gesti ai pulsanti della partita (ADR 0019): un tocco ruota, due dita ruotano indietro, ogni
 //! cella trascinata in orizzontale sposta di una colonna e il dito trascinato in basso fa scendere
 //! più in fretta finché non si alza.
 //!

@@ -6,7 +6,7 @@
 //! La stagione (`spring`, `summer`, `autumn`, `winter`) sceglie lo sfondo e la sua luce.
 
 use hirahira_core::{PairKinds, Season, Variety};
-use hirahira_game::{Background, Bloom, Image, Scene, Sprite, Tint};
+use hirahira_game::{Background, Bloom, Image, Morph, Scene, Sprite, Tint};
 use hirahira_render::Layout;
 
 const WIDTH: u32 = 1200;
@@ -25,6 +25,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         background: Background { season, previous: season, mix: 1.0, tint: [1.0; 3] },
         sprites: sprites(),
         preview: [PairKinds { pivot: Variety::First, satellite: Variety::Second }; 2],
+        preview_morph: [Morph::DONE; 2],
         score: 0,
         chain: 0,
         grey: 0.0,

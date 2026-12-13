@@ -18,6 +18,9 @@ pub struct Scene {
     pub sprites: Vec<Sprite>,
     /// Le prossime due coppie.
     pub preview: [PairKinds; 2],
+    /// Come si vedono le prossime due coppie mentre l'onda del cambio di stagione attraversa la
+    /// tavoletta: [`Morph::DONE`] fuori dall'onda.
+    pub preview_morph: [Morph; 2],
     /// Il punteggio.
     pub score: u32,
     /// L'anello della catena in corso, zero se non c'è catena.
@@ -62,6 +65,10 @@ pub struct Sprite {
     pub tint: [f32; 3],
     /// Lo stato dei petali, se l'immagine è un fiore o un bocciolo con la brina.
     pub bloom: Bloom,
+    /// Il fiore, la sagoma o il petalo è quello della stagione precedente ([`Background::previous`])
+    /// invece che di quella in corso: durante l'onda del cambio di stagione, finché il vento non lo
+    /// ha trasformato.
+    pub previous: bool,
 }
 
 impl Sprite {
@@ -80,6 +87,7 @@ impl Sprite {
             light: 0.0,
             tint: [1.0; 3],
             bloom: Bloom::OPEN,
+            previous: false,
         }
     }
 
@@ -112,6 +120,23 @@ impl Bloom {
     pub const OPEN: Self = Self { open: 1.0, peel: 0.0, flutter: None, shine: None };
     /// A questa sfoglia anche l'ultimo petalo si è staccato.
     pub const DETACHED: f32 = 0.45;
+}
+
+/// Un fiore al passaggio dell'onda del cambio di stagione: si chiude a bocciolo, cambia forma e si
+/// riapre come il fiore dello stesso posto nella stagione nuova. Il colore del posto non cambia.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Morph {
+    /// Si vede ancora il fiore della stagione precedente ([`Background::previous`]).
+    pub previous: bool,
+    /// Quanto sono aperti i petali, da 0 a 1, rispetto all'apertura che il fiore avrebbe.
+    pub open: f32,
+    /// La grandezza, rispetto a quella che il fiore avrebbe.
+    pub scale: f32,
+}
+
+impl Morph {
+    /// Il fiore della stagione in corso, aperto e grande come sempre: l'onda è passata.
+    pub const DONE: Self = Self { previous: false, open: 1.0, scale: 1.0 };
 }
 
 /// Le immagini del gioco.

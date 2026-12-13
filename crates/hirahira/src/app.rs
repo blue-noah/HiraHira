@@ -130,7 +130,7 @@ impl App {
         self.change(changed);
     }
 
-    /// Un dito sullo schermo (ADR 0018). In pausa un tocco fa riprendere; se no i gesti premono i
+    /// Un dito sullo schermo (ADR 0019). In pausa un tocco fa riprendere; se no i gesti premono i
     /// pulsanti della partita.
     fn touch(&mut self, touch: &Touch) {
         let Some(window) = &self.window else { return };
@@ -172,7 +172,7 @@ impl App {
             if self.session.is_paused() {
                 self.touch.release();
             }
-            // I gesti premono per un tick alla volta: si chiedono a ogni tick (ADR 0018).
+            // I gesti premono per un tick alla volta: si chiedono a ogni tick (ADR 0019).
             let (keyboard, touch) = (self.keyboard.buttons(), &mut self.touch);
             self.session.advance_with(elapsed, || keyboard.with(touch.tick()));
             if let Some(speaker) = &self.speaker {

@@ -1,4 +1,4 @@
-# 18. Gesti touch e disposizione in verticale
+# 19. Gesti touch e disposizione in verticale
 
 ## Stato
 

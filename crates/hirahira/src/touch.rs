@@ -1,4 +1,4 @@
-//! Dai tocchi di winit ai gesti e ai pulsanti della partita (ADR 0018). Il riconoscimento sta in
+//! Dai tocchi di winit ai gesti e ai pulsanti della partita (ADR 0019). Il riconoscimento sta in
 //! `hirahira_game`; qui si convertono i pixel in punti e si dà il tempo a ogni dito.
 
 use hirahira_core::Buttons;

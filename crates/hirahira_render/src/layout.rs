@@ -46,7 +46,7 @@ impl Layout {
     ///
     /// Di solito il pannello sta a destra del campo. In una finestra stretta e alta, come un
     /// telefono in verticale, sta sopra il campo, se così le celle vengono più grandi: il rotolo
-    /// pende dalla tavoletta (ADR 0018).
+    /// pende dalla tavoletta (ADR 0019).
     #[must_use]
     pub fn new(width: u32, height: u32) -> Self {
         let (width, height) = (pixels(width), pixels(height));

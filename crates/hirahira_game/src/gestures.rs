@@ -1,4 +1,4 @@
-//! Dai tocchi sullo schermo ai gesti (ADR 0018). Il riconoscitore è una macchina a stati pura:
+//! Dai tocchi sullo schermo ai gesti (ADR 0019). Il riconoscitore è una macchina a stati pura:
 //! riceve le dita che si posano, si muovono e si alzano, con il loro tempo, e restituisce gesti
 //! che non sanno niente della partita. [`TouchPad`](crate::TouchPad) li traduce in pulsanti; un
 //! menu potrà tradurli in frecce, Invio ed Esc.
