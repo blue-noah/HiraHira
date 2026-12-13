@@ -1,5 +1,5 @@
 //! Piccole funzioni di movimento: angoli, ondeggiamento, respiro, fremito, molle, colpi smorzati,
-//! curve di ingresso e apertura dei petali.
+//! curve di ingresso, apertura dei petali, caduta con gravità e rimbalzo.
 
 use core::f32::consts::{FRAC_PI_2, PI, TAU};
 
@@ -98,6 +98,21 @@ pub(crate) fn impulse(t: f32, amplitude: f32) -> f32 {
 
 const IMPULSE_FREQUENCY: f32 = 20.0;
 const IMPULSE_DECAY: f32 = 6.5;
+
+/// Quante righe ha percorso un fiore che cade di `rows` righe con accelerazione costante, a `t`
+/// (da 0 a 1) del tempo della caduta: `rows × t²`. Parte fermo e arriva alla velocità più alta;
+/// fuori dall'intervallo resta alla partenza o all'arrivo.
+pub(crate) fn gravity(rows: f32, t: f32) -> f32 {
+    let t = t.clamp(0.0, 1.0);
+    rows * t * t
+}
+
+/// Quanto si solleva un fiore arrivato da una caduta, `t` secondi dopo l'arrivo: il colpo smorzato
+/// di [`impulse`] prima lo schiaccia, poi lo fa saltare un poco e si spegne. Non scende mai sotto
+/// il punto d'arrivo; il salto più alto è circa 0,23 × `height`.
+pub(crate) fn rebound(t: f32, height: f32) -> f32 {
+    (-impulse(t, height)).max(0.0)
+}
 
 /// Una molla smorzata che riporta un valore a zero, superandolo di circa un decimo.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -241,6 +256,31 @@ pub(crate) mod tests {
         assert!(impulse(0.2, 0.2) < 0.0, "rimbalza oltre il riposo");
         assert!(impulse(0.6, 0.2).abs() < 0.01);
         assert!(close(impulse(0.1, 0.4), 2.0 * impulse(0.1, 0.2)));
+    }
+
+    #[test]
+    fn gravity_starts_still_speeds_up_all_the_way_and_lands_on_the_last_row() {
+        assert!(close(gravity(4.0, 0.0), 0.0) && close(gravity(4.0, 1.0), 4.0));
+        assert!(close(gravity(4.0, -1.0), 0.0) && close(gravity(4.0, 2.0), 4.0));
+        assert!(close(gravity(2.0, 0.5), 0.5), "a metà tempo un quarto della strada");
+        let steps: Vec<f32> = (0_u8..=20).map(|step| gravity(3.0, f32::from(step) / 20.0)).collect();
+        let gaps: Vec<f32> = steps.windows(2).map(|pair| pair[1] - pair[0]).collect();
+        assert!(gaps.iter().all(|gap| *gap > 0.0), "scende sempre: {steps:?}");
+        assert!(gaps.windows(2).all(|pair| pair[1] > pair[0]), "sempre più veloce: {gaps:?}");
+    }
+
+    #[test]
+    fn a_rebound_squashes_first_then_hops_a_little_and_dies_away() {
+        assert!(close(rebound(-0.1, 1.0), 0.0) && close(rebound(0.0, 1.0), 0.0));
+        assert!(close(rebound(0.1, 1.0), 0.0), "prima si schiaccia, non salta");
+        let samples: Vec<f32> = (0_u8..=60).map(|tick| rebound(f32::from(tick) / 60.0, 1.0)).collect();
+        assert!(samples.iter().all(|lift| *lift >= 0.0), "mai sotto l'arrivo");
+        let peak = samples.iter().copied().fold(0.0, f32::max);
+        assert!(peak > 0.2 && peak < 0.25, "picco {peak}");
+        assert!(close(rebound(0.4, 1.0), 0.0), "dopo 24 tick è di nuovo giù");
+        let later = (27_u8..=120).map(|tick| rebound(f32::from(tick) / 60.0, 1.0)).fold(0.0, f32::max);
+        assert!(later < 0.04, "i salti dopo il primo si spengono: {later}");
+        assert!(close(rebound(0.22, 0.5), 0.5 * rebound(0.22, 1.0)));
     }
 
     #[test]
