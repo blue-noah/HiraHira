@@ -56,7 +56,7 @@ impl Screen {
 }
 
 use Direction::{Down, Left, Right, Up};
-use Gesture::{Drag, Lift, Step, Tap, TwoFingerTap};
+use Gesture::{Drag, Hold, Lift, Step, Tap, TwoFingerTap};
 
 #[test]
 fn a_short_still_tap_rotates() {
@@ -321,4 +321,52 @@ fn a_cell_too_small_or_broken_still_takes_bounded_steps() {
     assert_eq!(gestures.touch(at(Finger::Moved, 12.0), 0.0).len(), 1 + 12);
     // Con una cella che non è un numero lo stesso.
     assert_eq!(gestures.touch(at(Finger::Moved, 14.0), f32::NAN).len(), 2);
+}
+
+#[test]
+fn a_finger_held_still_for_a_while_is_a_hold_while_it_is_still_down() {
+    // Dato un dito che si posa e trema appena, sotto la soglia del movimento
+    let mut screen = Screen::new();
+    screen.down(1, 200.0, 400.0);
+    assert!(screen.wait(300).moved(1, 200.0 + TAP_SLOP * 0.8, 400.0).is_empty());
+    let hold = |screen: &mut Screen, millis| {
+        let now = screen.wait(millis).now;
+        screen.gestures.wait(now)
+    };
+    // Quando il tempo arriva poco prima della soglia, non è ancora tenuto
+    assert_eq!(hold(&mut screen, 299), None);
+    // Quando arriva alla soglia è tenuto, una volta sola
+    assert_eq!(hold(&mut screen, 1), Some(Hold));
+    assert_eq!(hold(&mut screen, 500), None, "una volta sola");
+    // E quando si alza non ruota niente
+    assert!(screen.up(1, 200.0, 400.0).is_empty());
+    assert_eq!(screen.down(2, 200.0, 400.0), [], "poi si ricomincia");
+    assert_eq!(screen.wait(100).up(2, 200.0, 400.0), [Tap]);
+}
+
+#[test]
+fn a_finger_that_moves_or_lifts_or_comes_with_another_is_never_held() {
+    let mut screen = Screen::new();
+    let hold = |screen: &mut Screen, millis| {
+        let now = screen.wait(millis).now;
+        screen.gestures.wait(now)
+    };
+    // Senza dita non c'è niente da tenere
+    assert_eq!(hold(&mut screen, HOLD_TIME.as_millis().try_into().unwrap()), None);
+    // Un dito che trascina non è tenuto
+    screen.drag(1, (100.0, 400.0), (100.0 + CELL, 400.0), 4);
+    assert_eq!(hold(&mut screen, 1000), None);
+    screen.up(1, 100.0 + CELL, 400.0);
+    // Due dita ferme non sono tenute
+    screen.down(2, 100.0, 400.0);
+    screen.down(3, 200.0, 400.0);
+    assert_eq!(hold(&mut screen, 1000), None);
+    // Nemmeno quella che resta quando l'altra si alza
+    screen.up(2, 100.0, 400.0);
+    assert_eq!(hold(&mut screen, 1000), None);
+    screen.up(3, 200.0, 400.0);
+    // Un dito che si è già alzato non è tenuto
+    screen.down(4, 100.0, 400.0);
+    screen.wait(100).up(4, 100.0, 400.0);
+    assert_eq!(hold(&mut screen, 1000), None);
 }

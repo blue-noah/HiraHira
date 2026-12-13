@@ -57,6 +57,7 @@ fn an_ornament_fills_exactly_its_slot_in_the_gpu_buffer() {
         colour: [17.0, 18.0, 19.0, 20.0],
         accent: [21.0, 22.0, 23.0, 24.0],
         grey: 25.0,
+        opacity: 26.0,
     };
     let mut bytes = Vec::new();
     ornament.write(&mut bytes);
@@ -64,7 +65,7 @@ fn an_ornament_fills_exactly_its_slot_in_the_gpu_buffer() {
     let floats: Vec<f32> =
         bytes.chunks(4).map(|chunk| f32::from_le_bytes(chunk.try_into().unwrap())).collect();
     // Il genere arriva allo shader come il suo numero: la foschia è il 6.
-    let mut expected: Vec<f32> = (1..=25_u8).map(f32::from).collect();
+    let mut expected: Vec<f32> = (1..=26_u8).map(f32::from).collect();
     expected[6] = 6.0;
     assert_eq!(floats, expected);
 }
@@ -80,6 +81,7 @@ fn an_ornament_covers_its_shape_and_a_margin_for_the_shadow() {
     assert!(close(ornament.half[0], 160.0 / 600.0) && close(ornament.half[1], 60.0 / 400.0));
     assert_eq!(ornament.cell, layout.cell);
     assert_eq!(ornament.grey, 0.0, "a colori finché non c'è la pausa");
+    assert_eq!(ornament.opacity, 1.0, "e si vede tutto");
     assert!(same(shape(&layout, &ornament), rect));
 }
 
@@ -325,4 +327,12 @@ fn the_divider_carries_a_small_flower_in_the_colour_of_the_season() {
         assert!(reach(petal.from) > reach(petal.to), "il pennello parte dalla punta del petalo");
     }
     assert!(marks.iter().any(|mark| mark.body == GOLD), "con il bottone d'oro");
+}
+
+/// Tutti i segni a mano, come li disegna il frame: prima il cordino del rotolo, poi quelli della
+/// tavoletta.
+fn marks(layout: &Layout, background: &Background, score: u32) -> Vec<Mark> {
+    let mut marks = scroll_marks(layout, background);
+    marks.extend(tablet_marks(layout, background, score));
+    marks
 }

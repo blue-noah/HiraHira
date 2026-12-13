@@ -4,7 +4,7 @@ use core::fmt;
 use core::time::Duration;
 
 use hirahira_core::Season;
-use hirahira_game::Scene;
+use hirahira_game::{MenuView, Scene};
 
 use crate::backdrop::Backdrops;
 use crate::brush;
@@ -174,6 +174,11 @@ impl Renderer {
     /// Disegna la scena e la presenta. `elapsed` è il tempo dal frame precedente, per le
     /// sfumature degli sfondi che arrivano.
     pub fn render(&mut self, scene: &Scene, elapsed: Duration) {
+        self.render_with(scene, None, elapsed);
+    }
+
+    /// Disegna la scena con il menu appeso davanti, se c'è, e la presenta.
+    pub fn render_with(&mut self, scene: &Scene, menu: Option<&MenuView>, elapsed: Duration) {
         self.painter.backdrops.advance(elapsed);
         self.painter.backdrops.look(&scene.background);
         let texture = match self.surface.get_current_texture() {
@@ -190,7 +195,7 @@ impl Renderer {
             _ => return,
         };
         let view = texture.texture.create_view(&wgpu::TextureViewDescriptor::default());
-        self.painter.paint(scene, &view, self.config.width, self.config.height);
+        self.painter.paint(scene, menu, &view, self.config.width, self.config.height);
         self.painter.queue.present(texture);
     }
 }
@@ -203,6 +208,21 @@ impl Renderer {
 /// Vedi [`Error`].
 #[cfg(not(target_arch = "wasm32"))]
 pub fn snapshot(scene: &Scene, width: u32, height: u32) -> Result<Vec<u8>, Error> {
+    snapshot_with(scene, None, width, height)
+}
+
+/// Come [`snapshot`], con il menu appeso davanti alla scena, se c'è.
+///
+/// # Errors
+///
+/// Vedi [`Error`].
+#[cfg(not(target_arch = "wasm32"))]
+pub fn snapshot_with(
+    scene: &Scene,
+    menu: Option<&MenuView>,
+    width: u32,
+    height: u32,
+) -> Result<Vec<u8>, Error> {
     use crate::block_on::block_on;
     use crate::bundled::Bundled;
     use crate::painting::hang_in_order;
@@ -234,7 +254,7 @@ pub fn snapshot(scene: &Scene, width: u32, height: u32) -> Result<Vec<u8>, Error
         view_formats: &[],
         texture_binding_view_dimension: None,
     });
-    painter.paint(scene, &target.create_view(&wgpu::TextureViewDescriptor::default()), width, height);
+    painter.paint(scene, menu, &target.create_view(&wgpu::TextureViewDescriptor::default()), width, height);
     let row = (4 * width).next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
     let readback = painter.device.create_buffer(&wgpu::BufferDescriptor {
         label: Some("lettura"),
@@ -366,9 +386,16 @@ impl Painter {
         self.backdrops.hang(season);
     }
 
-    fn paint(&mut self, scene: &Scene, view: &wgpu::TextureView, width: u32, height: u32) {
+    fn paint(
+        &mut self,
+        scene: &Scene,
+        menu: Option<&MenuView>,
+        view: &wgpu::TextureView,
+        width: u32,
+        height: u32,
+    ) {
         let layout = Layout::new(width, height);
-        let frame = Frame::with_backdrops(scene, &layout, &self.backdrops);
+        let frame = Frame::with_menu(scene, &layout, &self.backdrops, menu);
         self.upload_instances(&frame);
         let mut encoder = self.device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
         {
@@ -480,7 +507,7 @@ impl Ornaments {
         });
         let attributes = wgpu::vertex_attr_array![
             0 => Float32x2, 1 => Float32x2, 2 => Float32x2, 3 => Float32x2,
-            4 => Float32x4, 5 => Float32x4, 6 => Float32x4, 7 => Float32x4, 8 => Float32
+            4 => Float32x4, 5 => Float32x4, 6 => Float32x4, 7 => Float32x4, 8 => Float32x2
         ];
         let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("ornamenti"),

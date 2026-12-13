@@ -1,19 +1,20 @@
-//! L'app con winit, la stessa su macOS e nel browser: inoltra i tasti alla sessione, suona gli
-//! eventi e disegna a ogni frame. Le differenze tra piattaforme stanno in [`crate::platform`].
+//! L'app con winit, la stessa su macOS e nel browser: inoltra i tasti al menu o alla sessione,
+//! salva le scelte, suona gli eventi e disegna a ogni frame. Le differenze tra piattaforme stanno
+//! in [`crate::platform`].
 
 use std::sync::Arc;
 
 use hirahira_audio::{Cue, Speaker};
 use hirahira_core::Season;
-use hirahira_game::{Gesture, Session, Settings, SettingsStore};
-use hirahira_render::{Painting, Renderer};
+use hirahira_game::{Exit, Gesture, Menu, Outcome, Session, SettingsStore};
+use hirahira_render::{Layout, Painting, Renderer};
 use winit::application::ApplicationHandler;
 use winit::event::{Touch, TouchPhase, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, EventLoop, EventLoopProxy};
 use winit::keyboard::{KeyCode, PhysicalKey};
 use winit::window::{Window, WindowId};
 
-use crate::keyboard::Keyboard;
+use crate::keyboard::{self, Keyboard};
 use crate::platform::{self, Instant, Store};
 use crate::touch::TouchScreen;
 
@@ -38,7 +39,10 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
     let seed = platform::seed();
     let mut store = Store::open();
     let settings = store.load();
-    let session = Session::new(settings.rules(), seed)?;
+    // All'avvio c'è il menu: la partita aspetta in pausa, e il giardino si spegne mentre il menu si
+    // srotola.
+    let mut session = Session::new(settings.rules(), seed)?;
+    session.set_paused(true);
     let event_loop = EventLoop::<Ready>::with_user_event().build()?;
     let app = App {
         session,
@@ -46,7 +50,7 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
         keyboard: Keyboard::default(),
         touch: TouchScreen::default(),
         speaker: None,
-        settings,
+        menu: Menu::new(settings),
         store,
         window: None,
         renderer: None,
@@ -64,8 +68,8 @@ pub(crate) struct App {
     keyboard: Keyboard,
     touch: TouchScreen,
     speaker: Option<Speaker>,
-    /// Le scelte del giocatore. Finché non c'è il menu si cambiano con i tasti (ADR 0013).
-    settings: Settings,
+    /// Il menu senza testo, con le scelte del giocatore (ADR 0013).
+    menu: Menu,
     store: Store,
     window: Option<Arc<Window>>,
     renderer: Option<Renderer>,
@@ -87,64 +91,105 @@ impl App {
 
     fn apply_audio(&self) {
         if let Some(speaker) = &self.speaker {
-            let volume = match (self.settings.sound, self.session.is_paused()) {
+            let settings = self.menu.settings();
+            let volume = match (settings.sound, self.session.is_paused()) {
                 (false, _) => 0.0,
                 // In pausa la musica resta, lontana.
                 (true, true) => PAUSED_VOLUME,
                 (true, false) => 1.0,
             };
             speaker.set_volume(volume);
-            speaker.set_ambience(self.settings.ambience);
+            speaker.set_ambience(settings.ambience);
         }
     }
 
-    /// Cambia le impostazioni e le ricorda. Se cambiano le regole comincia una partita nuova.
-    fn change(&mut self, settings: Settings) {
-        let restart = settings.rules() != self.settings.rules();
-        self.settings = settings;
-        self.store.save(settings);
+    /// Apre il menu: la partita va in pausa.
+    fn open_menu(&mut self) {
+        self.menu.open();
+        self.session.set_paused(true);
+        self.keyboard.release_all();
         self.apply_audio();
-        if restart {
-            match Session::new(settings.rules(), platform::seed()) {
+    }
+
+    /// Un tasto premuto con il menu aperto: le scelte cambiate si ricordano subito. M accende o
+    /// spegne il suono anche qui.
+    fn menu_key(&mut self, key: KeyCode) {
+        if key == KeyCode::KeyM {
+            self.toggle_sound();
+            return;
+        }
+        let Some(press) = keyboard::menu_press(key) else { return };
+        let outcome = self.menu.press(press);
+        self.menu_outcome(outcome);
+    }
+
+    /// Che cosa fare dopo un tasto o un tocco nel menu.
+    fn menu_outcome(&mut self, outcome: Outcome) {
+        match outcome {
+            Outcome::Nothing => {}
+            Outcome::Changed(settings) => {
+                self.store.save(settings);
+                self.apply_audio();
+            }
+            Outcome::Close(exit) => self.leave_menu(exit),
+        }
+    }
+
+    /// Il menu si è chiuso: comincia una partita nuova se le scelte hanno cambiato le regole,
+    /// altrimenti riprende quella di prima.
+    fn leave_menu(&mut self, exit: Exit) {
+        if exit == Exit::NewGame {
+            match Session::new(self.menu.settings().rules(), platform::seed()) {
                 Ok(session) => self.session = session,
                 Err(error) => platform::report(&error),
             }
         }
+        self.session.set_paused(false);
+        self.keyboard.release_all();
+        self.apply_audio();
     }
 
-    /// I tasti delle impostazioni, finché non c'è il menu: M suono, N ambiente, da 2 a 6 i fiori,
-    /// V la velocità.
-    fn settings_key(&mut self, key: KeyCode) {
-        let settings = self.settings;
-        let changed = match key {
-            KeyCode::KeyM => Settings { sound: !settings.sound, ..settings },
-            KeyCode::KeyN => Settings { ambience: !settings.ambience, ..settings },
-            KeyCode::KeyV => Settings { pace: settings.pace.next(), ..settings },
-            KeyCode::Digit2 => settings.with_blossoms(2),
-            KeyCode::Digit3 => settings.with_blossoms(3),
-            KeyCode::Digit4 => settings.with_blossoms(4),
-            KeyCode::Digit5 => settings.with_blossoms(5),
-            KeyCode::Digit6 => settings.with_blossoms(6),
-            _ => return,
-        };
-        self.change(changed);
+    /// La scorciatoia M: il suono si accende o si spegne, e si ricorda.
+    fn toggle_sound(&mut self) {
+        let settings = self.menu.toggle_sound();
+        self.store.save(settings);
+        self.apply_audio();
     }
 
-    /// Un dito sullo schermo (ADR 0019). In pausa un tocco fa riprendere; se no i gesti premono i
-    /// pulsanti della partita.
+    /// Un dito sullo schermo (ADR 0019, ADR 0020). Con il menu aperto i tocchi vanno al menu, nel
+    /// punto dove si è alzato il dito. Se no, in pausa un tocco fa riprendere, e in partita i gesti
+    /// premono i pulsanti.
     fn touch(&mut self, touch: &Touch) {
         let Some(window) = &self.window else { return };
-        let gestures = self.touch.recognise(touch, window.inner_size(), window.scale_factor());
+        let size = window.inner_size();
+        let gestures = self.touch.recognise(touch, size, window.scale_factor());
         // L'audio parte quando il dito si alza: per i browser è quello il gesto che lo permette.
         if touch.phase == TouchPhase::Ended {
             self.start_audio();
         }
         for gesture in gestures {
-            if !self.session.is_paused() {
+            if self.menu.is_open() {
+                if gesture == Gesture::Tap {
+                    #[allow(clippy::cast_possible_truncation, reason = "le finestre stanno comode in un f32")]
+                    let (x, y) = (touch.location.x as f32, touch.location.y as f32);
+                    let (x, y) = hirahira_render::paper_point(&Layout::new(size.width, size.height), x, y);
+                    let outcome = self.menu.tap(x, y);
+                    self.menu_outcome(outcome);
+                }
+            } else if !self.session.is_paused() {
                 self.touch.play(gesture);
             } else if matches!(gesture, Gesture::Tap | Gesture::TwoFingerTap) {
                 self.set_paused(false);
             }
+        }
+    }
+
+    /// Un dito tenuto fermo a lungo apre il menu, come Esc: in partita il tocco con due dita
+    /// gira all'indietro, quindi per il menu serve un gesto che la partita non usa (ADR 0020).
+    fn hold(&mut self) {
+        if self.touch.hold() && !self.menu.is_open() {
+            self.open_menu();
+            self.touch.release();
         }
     }
 
@@ -167,6 +212,8 @@ impl App {
         let elapsed = self.last.map_or_else(Default::default, |last| now - last);
         self.last = Some(now);
         // Fuori fuoco la partita si ferma: è un gioco rilassante. In pausa la ferma la sessione.
+        self.menu.advance(elapsed);
+        self.hold();
         if self.focused {
             // In pausa, da qualunque parte venga, i gesti non tengono niente per la ripresa.
             if self.session.is_paused() {
@@ -185,7 +232,7 @@ impl App {
         }
         if let (Some(window), Some(renderer)) = (&self.window, &mut self.renderer) {
             window.pre_present_notify();
-            renderer.render(&self.session.scene(), elapsed);
+            renderer.render_with(&self.session.scene(), self.menu.view().as_ref(), elapsed);
             window.request_redraw();
         }
     }
@@ -255,24 +302,27 @@ impl ApplicationHandler<Ready> for App {
                 if pressed {
                     self.start_audio();
                 }
-                if key == KeyCode::KeyP {
+                if self.menu.is_open() {
                     if pressed {
-                        // I tasti tenuti non devono ripartire da soli alla ripresa.
-                        self.session.set_paused(!self.session.is_paused());
-                        self.keyboard.release_all();
-                        self.apply_audio();
+                        self.menu_key(key);
                     }
                     return;
                 }
-                if self.session.is_paused() {
-                    if pressed {
-                        self.settings_key(key);
-                    }
-                    return;
-                }
-                self.keyboard.set(key, pressed);
                 if pressed {
-                    self.settings_key(key);
+                    match key {
+                        KeyCode::Escape => return self.open_menu(),
+                        KeyCode::KeyM => return self.toggle_sound(),
+                        KeyCode::KeyP => {
+                            // I tasti tenuti non devono ripartire da soli alla ripresa.
+                            self.session.set_paused(!self.session.is_paused());
+                            self.keyboard.release_all();
+                            return self.apply_audio();
+                        }
+                        _ => {}
+                    }
+                }
+                if !self.session.is_paused() {
+                    self.keyboard.set(key, pressed);
                 }
             }
             WindowEvent::RedrawRequested => self.frame(),

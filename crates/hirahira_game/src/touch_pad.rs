@@ -36,7 +36,8 @@ impl TouchPad {
             Gesture::Drag(Direction::Down) => self.held = Buttons::SOFT_DROP,
             Gesture::Lift => self.held = Buttons::NONE,
             // Non c'è la caduta istantanea: in alto non succede niente, e scendere è già tenuto.
-            Gesture::Drag(_) | Gesture::Step(Direction::Up | Direction::Down) => {}
+            // Tenere fermo un dito apre il menu: non è un pulsante della partita.
+            Gesture::Drag(_) | Gesture::Step(Direction::Up | Direction::Down) | Gesture::Hold => {}
         }
     }
 

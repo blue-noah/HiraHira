@@ -156,7 +156,8 @@ fn a_settled_season_draws_the_garden_the_scroll_its_ink_the_board_the_mist_and_t
     assert_eq!(frame.ornaments.len(), mount::behind(&layout(), &background).len() + 1);
     assert_eq!(frame.ornaments.last(), Some(&mount::mist(&layout(), &background)));
     // I segni a mano, lo stelo e le anteprime: due forsizie e due sakura vettoriali.
-    let marks = mount::marks(&layout(), &background, 8).len();
+    let marks = mount::scroll_marks(&layout(), &background).len()
+        + mount::tablet_marks(&layout(), &background, 8).len();
     let preview = 2 * elements(Variety::First) + 2 * elements(Variety::Fifth);
     assert_eq!(frame.petals.len(), marks + rig_elements(image_rig(Image::Bridge)) + preview);
     assert!(frame.batches[6..].iter().all(|batch| batch.clip.is_none()));
@@ -503,6 +504,73 @@ fn a_paused_scene_fades_every_colour_towards_its_grey() {
     assert_eq!(alpha(&coloured), alpha(&grey), "l'opacità non cambia");
 }
 
+/// Il menu dell'avvio, srotolato del tutto.
+fn menu_view() -> hirahira_game::MenuView {
+    let mut menu = hirahira_game::Menu::new(hirahira_game::Settings::default());
+    menu.advance(core::time::Duration::from_secs(1));
+    menu.view().expect("il menu si vede")
+}
+
+#[test]
+fn without_a_menu_the_frame_is_just_the_scene() {
+    let scene = scene(vec![blossom(Variety::First, 0.5, 0.5)]);
+    let layout = layout();
+    let backdrops = Backdrops::HUNG;
+    assert_eq!(
+        Frame::with_menu(&scene, &layout, &backdrops, None),
+        Frame::with_backdrops(&scene, &layout, &backdrops)
+    );
+}
+
+#[test]
+fn the_menu_hangs_in_front_of_the_paused_scene_in_full_colour() {
+    let layout = layout();
+    let paused = Scene { grey: 1.0, ..scene(vec![blossom(Variety::First, 0.5, 0.5)]) };
+    let view = menu_view();
+    let alone = Frame::new(&paused, &layout);
+    let frame = Frame::with_menu(&paused, &layout, &Backdrops::HUNG, Some(&view));
+    assert_eq!(frame.batches[..alone.batches.len()], alone.batches[..], "prima la scena, com'era");
+    let drawing = menu::draw(&layout, &paused.background, &view);
+    let menu_batches = &frame.batches[alone.batches.len()..];
+    let start = u32::try_from(alone.ornaments.len()).unwrap();
+    let behind = u32::try_from(drawing.behind.len()).unwrap();
+    let expected =
+        Batch { draw: Draw::Ornaments, clip: Some(drawing.reveal), instances: start..start + behind };
+    assert_eq!(menu_batches[0], expected, "seta, carta e colonne, tagliate dal rullo");
+    let ornaments = &frame.ornaments[alone.ornaments.len()..];
+    assert_eq!(ornaments.len(), drawing.behind.len() + drawing.front.len());
+    assert!(ornaments.iter().all(|ornament| ornament.grey == 0.0), "il menu non è in pausa");
+    let last = menu_batches.last().unwrap();
+    assert_eq!((last.draw, last.clip), (Draw::Ink(Stroke::Cord), None), "per ultimo il cordino, intero");
+    let front = menu_batches.iter().rev().find(|batch| batch.draw == Draw::Ornaments).unwrap();
+    assert_eq!(front.clip, None, "bastone e rullo non si tagliano");
+    let flowers: Vec<&Batch> =
+        menu_batches.iter().filter(|batch| matches!(batch.draw, Draw::Petals(_))).collect();
+    assert!(flowers.iter().all(|batch| batch.clip.is_some()), "fiori, petalo e coppia si tagliano");
+    let menu_petals = &frame.petals[alone.petals.len()..];
+    let tinted = menu_petals.iter().filter(|petal| petal.base[0] != petal.base[1]).count();
+    assert!(tinted > 0, "a colori");
+}
+
+#[test]
+fn the_flowers_of_the_menu_take_the_light_of_the_season() {
+    let layout = layout();
+    let view = menu_view();
+    let plain = scene(Vec::new());
+    let warm =
+        Scene { background: Background { tint: [1.0, 0.5, 0.25], ..plain.background }, ..plain.clone() };
+    let [white, tinted] =
+        [&plain, &warm].map(|scene| Frame::with_menu(scene, &layout, &Backdrops::HUNG, Some(&view)));
+    let first = |frame: &Frame| {
+        let batch = frame.batches.iter().rev().find(|batch| matches!(batch.draw, Draw::Petals(_))).unwrap();
+        petals_of(frame, batch)[0]
+    };
+    let (white, tinted) = (first(&white), first(&tinted));
+    assert!(
+        close(tinted.middle[1], white.middle[1] * 0.5) && close(tinted.middle[2], white.middle[2] * 0.25)
+    );
+}
+
 /// Il rig di un fiore in una stagione.
 fn rig_in(blossom: Variety, season: Season) -> &'static Rig {
     match rig::look(Image::Blossom(blossom), season) {
@@ -566,4 +634,56 @@ fn the_ema_closes_and_changes_its_flowers_with_the_wave() {
     assert!(close(small[0].x_axis[0], 0.6 * still[0].x_axis[0]), "più piccolo");
     assert!(close(small[0].y_axis[1], 0.6 * still[0].y_axis[1]));
     assert_ne!(ema(Morph { open: 0.0, ..Morph::DONE }), still, "chiuso a bocciolo");
+}
+
+#[test]
+fn the_tablet_almost_vanishes_while_the_menu_unrolls_and_comes_back_as_it_rolls_up() {
+    let layout = layout();
+    let scene = scene(Vec::new());
+    let backdrops = Backdrops::HUNG;
+    let open = menu_view();
+    let half = hirahira_game::MenuView { unrolled: 0.5, ..open.clone() };
+    let frames =
+        [None, Some(&half), Some(&open)].map(|view| Frame::with_menu(&scene, &layout, &backdrops, view));
+    // Gli ornamenti della tavoletta: il legno e le due sedi, prima di quelli del menu.
+    let tablet = |frame: &Frame| -> Vec<f32> {
+        frame
+            .ornaments
+            .iter()
+            .take(mount::behind(&layout, &scene.background).len())
+            .filter(|ornament| matches!(ornament.kind, Kind::Ema | Kind::Niche))
+            .map(|ornament| ornament.opacity)
+            .collect()
+    };
+    let [whole, halfway, gone] = frames.each_ref().map(tablet);
+    assert!(whole.iter().all(|opacity| *opacity == 1.0), "senza menu la tavoletta si vede tutta");
+    assert!(halfway.iter().all(|opacity| close(*opacity, 1.0 - (1.0 - TABLET_UNDER_MENU) / 2.0)));
+    assert!(gone.iter().all(|opacity| close(*opacity, TABLET_UNDER_MENU)), "quasi svanita");
+    let silk =
+        |frame: &Frame| frame.ornaments.iter().find(|ornament| ornament.kind == Kind::Silk).unwrap().opacity;
+    assert_eq!(silk(&frames[2]), 1.0, "il rotolo del campo resta");
+    // Le anteprime e il punteggio svaniscono con lei; il cordino del rotolo no.
+    let petals = |frame: &Frame, draw: Draw| -> Vec<f32> {
+        let batch = frame.batches.iter().find(|batch| batch.draw == draw).unwrap();
+        petals_of(frame, batch).iter().map(|petal| petal.base[3]).collect()
+    };
+    let (cords, brush) =
+        (petals(&frames[0], Draw::Ink(Stroke::Cord)), petals(&frames[2], Draw::Ink(Stroke::Cord)));
+    let scroll = mount::scroll_marks(&layout, &scene.background).len();
+    assert_eq!(cords[..scroll], brush[..scroll], "il cordino del rotolo non svanisce");
+    assert!(
+        brush[scroll..]
+            .iter()
+            .zip(&cords[scroll..])
+            .all(|(faded, whole)| close(*faded, whole * TABLET_UNDER_MENU))
+    );
+    let preview = |frame: &Frame| -> f32 {
+        let batch = frame.batches.iter().rev().find(|batch| matches!(batch.draw, Draw::Petals(_))).unwrap();
+        petals_of(frame, batch).iter().map(|petal| petal.base[3]).sum()
+    };
+    let alone = Frame::with_backdrops(&scene, &layout, &backdrops);
+    assert!(close(preview(&alone) * TABLET_UNDER_MENU, {
+        let only_scene = Frame::scene(&scene, &layout, &backdrops, TABLET_UNDER_MENU);
+        preview(&only_scene)
+    }));
 }

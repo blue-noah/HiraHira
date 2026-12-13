@@ -1,7 +1,7 @@
 //! Il disegno di HiraHira con wgpu: un adapter che trasforma una [`Scene`] in pixel (ADR 0002).
 //!
 //! La parte pura (disposizione, quadrilateri, cifre, QOI, rig delle immagini, sagome, tassellatore,
-//! pennellate, rotolo e tavoletta, ordine di arrivo e sfumatura degli sfondi) è testata; la parte
+//! pennellate, rotolo e tavoletta, menu, ordine di arrivo e sfumatura degli sfondi) è testata; la parte
 //! che parla con la GPU sta in [`gpu`] ed è verificata giocando e con l'esempio `snapshot`.
 //!
 //! Gli sfondi arrivano dalla porta [`Gallery`] (ADR 0017): su macOS sono inclusi nel programma
@@ -19,6 +19,7 @@ mod frame;
 mod gpu;
 mod ink;
 mod layout;
+mod menu;
 mod mount;
 mod painting;
 #[cfg(not(target_arch = "wasm32"))]
@@ -31,11 +32,12 @@ pub use block_on::block_on;
 #[cfg(not(target_arch = "wasm32"))]
 pub use bundled::Bundled;
 pub use frame::{Batch, Draw, Frame, Instance, Petal, Texture};
-#[cfg(not(target_arch = "wasm32"))]
-pub use gpu::snapshot;
 pub use gpu::{Error, Renderer};
+#[cfg(not(target_arch = "wasm32"))]
+pub use gpu::{snapshot, snapshot_with};
 pub use ink::Stroke;
 pub use layout::{Layout, Rect};
+pub use menu::{Drawing, paper_point};
 pub use mount::{Kind, Ornament};
 pub use painting::{Gallery, Image, Painting, file_name, hang_in_order, loading_order};
 pub use rig::{Form, Shape};

@@ -46,8 +46,8 @@ Pulsanti disegnati sullo schermo coprirebbero il giardino e costringerebbero a g
 
 ## Conseguenze
 
-- **Telefoni e tablet.** Si gioca senza tastiera. Le impostazioni (fiori, velocità, suoni) per ora si cambiano solo con i tasti, finché non c'è il menu.
-- **Il menu.** Potrà usare gli stessi gesti tradotti in altro modo: `Step(Up/Down)` per le righe, `Step(Left/Right)` per i valori, `Tap` per Invio e `TwoFingerTap` per Esc. Mentre è aperto, i gesti vanno al menu invece che al `TouchPad`.
+- **Telefoni e tablet.** Si gioca senza tastiera.
+- **Il menu.** Mentre è aperto, i gesti vanno al menu invece che al `TouchPad`: si toccano direttamente le immagini, e un tocco lungo lo apre durante la partita (ADR 0020).
 - **Le pressioni.** Un trascinamento veloce di molte colonne arriva con un piccolo ritardo, due tick per colonna: 6 colonne in 0,2 s.
 - **Da provare su un iPhone vero:**
   - WebGPU o WebGL 2 su Safari iOS;

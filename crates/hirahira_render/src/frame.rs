@@ -5,13 +5,14 @@
 use core::ops::Range;
 
 use hirahira_core::Season;
-use hirahira_game::{Background, Bloom, Image, Scene, Sprite};
+use hirahira_game::{Background, Bloom, Image, MenuView, Scene, Sprite};
 use hirahira_garden::{Blossom, Fill, Palette, Rgb, Rig};
 
 use crate::backdrop::{Backdrops, Layer};
 use crate::ink::{Mark, Stroke};
 use crate::layout::{Layout, Rect};
-use crate::mount::{self, Ornament};
+use crate::menu;
+use crate::mount::{self, Kind, Ornament};
 use crate::rig::{self, Affine, Form, Look};
 
 /// Un quadrilatero di sfondo, in coordinate normalizzate del dispositivo (da -1 a 1,
@@ -157,6 +158,8 @@ struct Paint {
 
 /// La luce che si somma alle immagini: un bianco caldo.
 const LIGHT: [f32; 3] = [1.0, 0.94, 0.89];
+/// Quanto si vede la tavoletta dietro il menu srotolato del tutto: quasi niente.
+const TABLET_UNDER_MENU: f32 = 0.06;
 /// La sagoma di atterraggio è appena accennata, con pennellate leggere.
 const GHOST_OPACITY: f32 = 0.3;
 const GHOST_BRUSH: f32 = 0.35;
@@ -184,6 +187,11 @@ impl Frame {
     /// (ADR 0017).
     #[must_use]
     pub fn with_backdrops(scene: &Scene, layout: &Layout, backdrops: &Backdrops) -> Self {
+        Self::scene(scene, layout, backdrops, 1.0)
+    }
+
+    /// Il frame della scena, con la tavoletta che si vede quanto dice `tablet`, da 0 a 1.
+    fn scene(scene: &Scene, layout: &Layout, backdrops: &Backdrops, tablet: f32) -> Self {
         let mut frame = Self::default();
         let background = scene.background;
         if background.mix < 1.0 {
@@ -192,10 +200,14 @@ impl Frame {
         frame.background(layout, backdrops.layer(background.season, background.mix), background.season);
 
         for ornament in mount::behind(layout, &background) {
-            frame.ornament(ornament);
+            let opacity = if matches!(ornament.kind, Kind::Ema | Kind::Niche) { tablet } else { 1.0 };
+            frame.ornament(Ornament { opacity, ..ornament }, None);
         }
-        for mark in mount::marks(layout, &background, scene.score) {
-            frame.mark(layout, &mark);
+        for mark in mount::scroll_marks(layout, &background) {
+            frame.mark(layout, &mark, None);
+        }
+        for mark in mount::tablet_marks(layout, &background, scene.score) {
+            frame.mark(layout, &Mark { opacity: mark.opacity * tablet, ..mark }, None);
         }
 
         // I fiori sono quelli della stagione mostrata; durante l'onda del cambio di stagione quelli
@@ -205,13 +217,52 @@ impl Frame {
         for sprite in scene.sprites.iter().filter(|sprite| !is_loose(sprite)) {
             frame.sprite(layout, shown(&background, sprite.previous), &lit(sprite), Some(layout.board));
         }
-        frame.ornament(mount::mist(layout, &background));
-        frame.preview(layout, scene, season);
+        frame.ornament(mount::mist(layout, &background), None);
+        frame.preview(layout, scene, season, tablet);
         for sprite in scene.sprites.iter().filter(|sprite| is_loose(sprite)) {
             frame.sprite(layout, shown(&background, sprite.previous), &lit(sprite), None);
         }
         frame.fade_to_grey(scene.grey);
         frame
+    }
+
+    /// Il frame della scena con il menu appeso davanti, se c'è. Il menu non si spegne in grigio:
+    /// è la partita dietro di lui a essere in pausa. Mentre il menu si srotola la tavoletta svanisce
+    /// quasi del tutto, perché il rotolo non la tagli a metà; torna mentre si arrotola.
+    #[must_use]
+    pub fn with_menu(scene: &Scene, layout: &Layout, backdrops: &Backdrops, menu: Option<&MenuView>) -> Self {
+        let tablet = menu.map_or(1.0, |view| 1.0 - (1.0 - TABLET_UNDER_MENU) * view.unrolled.clamp(0.0, 1.0));
+        let mut frame = Self::scene(scene, layout, backdrops, tablet);
+        if let Some(view) = menu {
+            frame.menu(layout, &scene.background, view);
+        }
+        frame
+    }
+
+    /// Il rotolo del menu: la seta, la carta e ciò che vi è dipinto, tagliati dove arriva il rullo;
+    /// poi bastone, rullo e cordino.
+    fn menu(&mut self, layout: &Layout, background: &Background, view: &MenuView) {
+        let drawing = menu::draw(layout, background, view);
+        // I fiori del menu hanno le sue celle, che su un telefono sono più grandi di quelle del campo.
+        let layout = &menu::menu_layout(layout);
+        let reveal = Some(drawing.reveal);
+        for ornament in drawing.behind {
+            self.ornament(ornament, reveal);
+        }
+        for mark in &drawing.painted {
+            self.mark(layout, mark, reveal);
+        }
+        let season = background.season;
+        for ([x, y], sprite, clip) in drawing.sprites {
+            let sprite = Sprite { tint: multiply(sprite.tint, background.tint), ..sprite };
+            self.image(layout, season, (x, y), &sprite, Some(clip));
+        }
+        for ornament in drawing.front {
+            self.ornament(ornament, None);
+        }
+        for mark in &drawing.cords {
+            self.mark(layout, mark, None);
+        }
     }
 
     /// Spegne il colore di tutto verso i grigi: lo sfondo e il rotolo negli shader, i petali e i
@@ -277,14 +328,14 @@ impl Frame {
         );
     }
 
-    fn ornament(&mut self, ornament: Ornament) {
+    fn ornament(&mut self, ornament: Ornament, clip: Option<Rect>) {
         self.ornaments.push(ornament);
-        self.extend(Draw::Ornaments, None);
+        self.extend(Draw::Ornaments, clip);
     }
 
-    fn mark(&mut self, layout: &Layout, mark: &Mark) {
+    fn mark(&mut self, layout: &Layout, mark: &Mark, clip: Option<Rect>) {
         self.petals.push(mark.petal(layout));
-        self.extend(Draw::Ink(mark.stroke), None);
+        self.extend(Draw::Ink(mark.stroke), clip);
     }
 
     fn sprite(&mut self, layout: &Layout, season: Season, sprite: &Sprite, clip: Option<Rect>) {
@@ -374,14 +425,14 @@ impl Frame {
 
     /// Le prossime due coppie nelle loro sedi della tavoletta, in verticale come entreranno, nella
     /// fase dell'onda del cambio di stagione che la scena dice per ogni sede.
-    fn preview(&mut self, layout: &Layout, scene: &Scene, tint: [f32; 3]) {
+    fn preview(&mut self, layout: &Layout, scene: &Scene, tint: [f32; 3], opacity: f32) {
         let slots = scene.preview.into_iter().zip(scene.preview_morph).zip(mount::slots(layout));
         for ((pair, morph), slot) in slots {
             let season = shown(&scene.background, morph.previous);
             for (blossom, y) in [(pair.pivot, slot.pivot), (pair.satellite, slot.satellite)] {
                 let sprite = Sprite::new(Image::Blossom(blossom), 0.0, 0.0).scaled(slot.scale * morph.scale);
                 let bloom = Bloom { open: morph.open, ..sprite.bloom };
-                self.image(layout, season, (slot.x, y), &Sprite { tint, bloom, ..sprite }, None);
+                self.image(layout, season, (slot.x, y), &Sprite { tint, bloom, opacity, ..sprite }, None);
             }
         }
     }
