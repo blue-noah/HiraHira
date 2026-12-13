@@ -4,8 +4,8 @@
 
 use core::ops::Range;
 
-use hirahira_core::{PairKinds, Season};
-use hirahira_game::{Image, Scene, Sprite};
+use hirahira_core::Season;
+use hirahira_game::{Background, Bloom, Image, Scene, Sprite};
 use hirahira_garden::{Blossom, Fill, Palette, Rgb, Rig};
 
 use crate::backdrop::{Backdrops, Layer};
@@ -198,17 +198,17 @@ impl Frame {
             frame.mark(layout, &mark);
         }
 
-        // I fiori sono quelli della stagione mostrata: al cambio di stagione cambiano di colpo.
-        let shown = background.season;
+        // I fiori sono quelli della stagione mostrata; durante l'onda del cambio di stagione quelli
+        // che il vento non ha ancora trasformato sono della stagione precedente (ADR 0018).
         let season = background.tint;
         let lit = |sprite: &Sprite| Sprite { tint: multiply(sprite.tint, season), ..*sprite };
         for sprite in scene.sprites.iter().filter(|sprite| !is_loose(sprite)) {
-            frame.sprite(layout, shown, &lit(sprite), Some(layout.board));
+            frame.sprite(layout, shown(&background, sprite.previous), &lit(sprite), Some(layout.board));
         }
         frame.ornament(mount::mist(layout, &background));
-        frame.preview(layout, shown, scene.preview, season);
+        frame.preview(layout, scene, season);
         for sprite in scene.sprites.iter().filter(|sprite| is_loose(sprite)) {
-            frame.sprite(layout, shown, &lit(sprite), None);
+            frame.sprite(layout, shown(&background, sprite.previous), &lit(sprite), None);
         }
         frame.fade_to_grey(scene.grey);
         frame
@@ -372,13 +372,16 @@ impl Frame {
         self.extend(Draw::Petals(Form::Silhouette(blossom)), place.clip);
     }
 
-    /// Le prossime due coppie nelle loro sedi della tavoletta, in verticale come entreranno.
-    fn preview(&mut self, layout: &Layout, season: Season, pairs: [PairKinds; 2], tint: [f32; 3]) {
-        for (pair, slot) in pairs.into_iter().zip(mount::slots(layout)) {
+    /// Le prossime due coppie nelle loro sedi della tavoletta, in verticale come entreranno, nella
+    /// fase dell'onda del cambio di stagione che la scena dice per ogni sede.
+    fn preview(&mut self, layout: &Layout, scene: &Scene, tint: [f32; 3]) {
+        let slots = scene.preview.into_iter().zip(scene.preview_morph).zip(mount::slots(layout));
+        for ((pair, morph), slot) in slots {
+            let season = shown(&scene.background, morph.previous);
             for (blossom, y) in [(pair.pivot, slot.pivot), (pair.satellite, slot.satellite)] {
-                let sprite =
-                    Sprite { tint, ..Sprite::new(Image::Blossom(blossom), 0.0, 0.0).scaled(slot.scale) };
-                self.image(layout, season, (slot.x, y), &sprite, None);
+                let sprite = Sprite::new(Image::Blossom(blossom), 0.0, 0.0).scaled(slot.scale * morph.scale);
+                let bloom = Bloom { open: morph.open, ..sprite.bloom };
+                self.image(layout, season, (slot.x, y), &Sprite { tint, bloom, ..sprite }, None);
             }
         }
     }
@@ -437,6 +440,12 @@ fn tinted(rgb: Rgb, tint: [f32; 3], extra: f32) -> [f32; 4] {
 
 fn multiply(left: [f32; 3], right: [f32; 3]) -> [f32; 3] {
     [left[0] * right[0], left[1] * right[1], left[2] * right[2]]
+}
+
+/// La stagione di cui disegnare un'immagine: quella precedente se l'onda del cambio di stagione
+/// non l'ha ancora trasformata.
+const fn shown(background: &Background, previous: bool) -> Season {
+    if previous { background.previous } else { background.season }
 }
 
 /// Le decorazioni e i fiori che il vento sfoglia volano sopra tutto, anche fuori dal campo.

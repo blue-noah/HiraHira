@@ -5,6 +5,8 @@ use core::f32::consts::{FRAC_PI_2, PI, TAU};
 
 use hirahira_core::{Orientation, Position};
 
+use crate::scene::Morph;
+
 /// L'angolo del fiore che ruota attorno a quello fisso, in radianti in senso antiorario da destra.
 pub(crate) const fn angle(orientation: Orientation) -> f32 {
     match orientation {
@@ -79,6 +81,33 @@ pub(crate) fn cup(squash: f32) -> f32 {
 }
 
 const CUP: f32 = 1.5;
+
+/// Un fiore che cambia stagione, `t` tick dopo che il vento lo ha raggiunto. Prima resta il fiore
+/// della stagione vecchia, aperto; poi si chiude a bocciolo e rimpicciolisce; chiuso, cambia
+/// forma; infine si riapre come fiore della stagione nuova, con un piccolo rimbalzo.
+pub(crate) fn morph(t: f32) -> Morph {
+    if t < 0.0 {
+        return Morph { previous: true, ..Morph::DONE };
+    }
+    if t < MORPH_CLOSE_TICKS {
+        let closed = smoothstep(t / MORPH_CLOSE_TICKS);
+        return Morph { previous: true, open: 1.0 - closed, scale: between((1.0, MORPH_BUD), closed) };
+    }
+    let reopened = (t - MORPH_CLOSE_TICKS) / MORPH_OPEN_TICKS;
+    if reopened >= 1.0 {
+        return Morph::DONE;
+    }
+    Morph { previous: false, open: ease_out(reopened), scale: between((MORPH_BUD, 1.0), back_out(reopened)) }
+}
+
+/// Quanto dura il cambio di forma di un fiore, dall'arrivo del vento alla fine del rimbalzo.
+pub(crate) const MORPH_TICKS: f32 = MORPH_CLOSE_TICKS + MORPH_OPEN_TICKS;
+/// In quanti tick il fiore si chiude, e in quanti si riapre: si chiude più in fretta, come al
+/// passaggio di una folata, e si riapre piano.
+const MORPH_CLOSE_TICKS: f32 = 14.0;
+const MORPH_OPEN_TICKS: f32 = 24.0;
+/// Quanto è grande il bocciolo, rispetto al fiore: abbastanza da mostrare sempre il colore del posto.
+const MORPH_BUD: f32 = 0.7;
 
 /// Un numero che sembra a caso, sempre lo stesso per lo stesso seme: per le scelte solo estetiche.
 pub(crate) const fn scatter(seed: u32) -> u32 {
@@ -231,6 +260,42 @@ pub(crate) mod tests {
         assert!(close(cup(0.1), 0.85));
         assert!(close(cup(-0.1), 1.0), "quando rimbalza in alto i petali restano aperti");
         assert!(close(cup(0.9), 0.5));
+    }
+
+    #[test]
+    fn before_the_wind_arrives_a_blossom_is_still_the_open_blossom_of_the_old_season() {
+        assert_eq!(morph(-5.0), Morph { previous: true, open: 1.0, scale: 1.0 });
+        assert_eq!(morph(0.0), Morph { previous: true, open: 1.0, scale: 1.0 });
+    }
+
+    #[test]
+    fn the_wind_closes_a_blossom_into_a_bud_then_it_changes_and_reopens_with_a_little_bounce() {
+        let closing = morph(MORPH_CLOSE_TICKS / 2.0);
+        assert!(closing.previous);
+        assert!(close(closing.open, 0.5) && close(closing.scale, between((1.0, MORPH_BUD), 0.5)));
+        let bud = morph(MORPH_CLOSE_TICKS - 0.001);
+        assert!(bud.previous && bud.open < 0.01 && (bud.scale - MORPH_BUD).abs() < 0.01);
+        let changed = morph(MORPH_CLOSE_TICKS);
+        assert_eq!(changed, Morph { previous: false, open: 0.0, scale: MORPH_BUD });
+        let reopening = morph(MORPH_CLOSE_TICKS + MORPH_OPEN_TICKS / 2.0);
+        assert!(!reopening.previous && close(reopening.open, 0.875));
+        let peak = (0..=100)
+            .map(|step| {
+                morph(MORPH_CLOSE_TICKS + MORPH_OPEN_TICKS * f32::from(u8::try_from(step).unwrap()) / 100.0)
+            })
+            .map(|morph| morph.scale)
+            .fold(0.0, f32::max);
+        assert!(peak > 1.02 && peak < 1.06, "rimbalzo {peak}");
+        assert_eq!(morph(MORPH_TICKS), Morph::DONE);
+        assert_eq!(morph(MORPH_TICKS + 100.0), Morph::DONE);
+    }
+
+    #[test]
+    fn a_changing_blossom_never_shrinks_below_its_bud_and_keeps_some_colour() {
+        for step in 0..=400_u16 {
+            let morph = morph(f32::from(step) / 10.0);
+            assert!(morph.scale >= MORPH_BUD - 1e-4 && (0.0..=1.0).contains(&morph.open));
+        }
     }
 
     #[test]

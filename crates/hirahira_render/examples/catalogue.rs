@@ -9,7 +9,7 @@
 use std::path::{Path, PathBuf};
 
 use hirahira_core::{PairKinds, Season, Variety};
-use hirahira_game::{Background, Image, Scene, Sprite};
+use hirahira_game::{Background, Image, Morph, Scene, Sprite};
 use hirahira_garden::JAPANESE_GARDEN;
 use hirahira_render::Layout;
 
@@ -69,6 +69,7 @@ fn scene(season: Season, sprites: Vec<Sprite>) -> Scene {
             PairKinds { pivot: Variety::First, satellite: Variety::Second },
             PairKinds { pivot: Variety::Fifth, satellite: Variety::Sixth },
         ],
+        preview_morph: [Morph::DONE; 2],
         score: 0,
         chain: 0,
         grey: 0.0,
