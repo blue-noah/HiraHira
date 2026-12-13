@@ -107,6 +107,22 @@ Oggi le celle sospese scendono di una riga ogni 3 tick (`settle_ticks_per_row`).
 
 Proposta: il presenter conosce la riga di arrivo di ogni cella e rimappa l'avanzamento con una curva a gravità, `drop = rows × (t / T)²`. La curva finisce insieme alla caduta del core, così una catena non parte mai prima che il fiore sia arrivato. Per renderla visibile `settle_ticks_per_row` passa da 3 a 5: una caduta di 2 righe dura 10 tick, poi segue il rimbalzo. È un parametro delle regole (ADR 0004), non una modifica del core, ma cambia i tempi della partita di riferimento: va confermato nella PR 6.
 
+### Tempi: da 3 a 5 tick per riga
+
+Nella PR 6, in un commit a parte che si toglie da solo, `settle_ticks_per_row` passa da 3 a 5 nelle regole predefinite. Aspetta la conferma dell'utente.
+
+| | 3 tick per riga | 5 tick per riga |
+| --- | --- | --- |
+| caduta di 1 riga | 3 tick, 50 ms | 5 tick, 83 ms |
+| caduta di 2 righe | 6 tick, 100 ms | 10 tick, 167 ms |
+| caduta di 4 righe | 12 tick, 200 ms | 20 tick, 333 ms |
+| attesa dopo l'arrivo, prima della catena | 3 tick | 5 tick |
+| un anello di catena con 2 righe di caduta (raffica di 36 tick, caduta, attesa) | 45 tick, 750 ms | 51 tick, 850 ms |
+| partita di riferimento (seme 2026, 20 000 tick): punti, coppie, stagione | 1660, 538, estate | 1840, 455, primavera |
+| tick di ricaduta nella partita di riferimento | 5513 (28%) | 7965 (40%) |
+
+I preset di velocità delle impostazioni toccano solo la discesa della coppia: restano validi con tutti e due i valori.
+
 ## 6. Rischi
 
 | Rischio | Mitigazione |
