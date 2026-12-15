@@ -30,6 +30,7 @@ use image::RgbImage;
 use image::imageops::{self, FilterType};
 
 #[path = "../../../amiga/hirahira-amiga/src/unpack.rs"]
+#[allow(dead_code, reason = "qui basta unpack: unpack_rows serve al gioco e si prova in pack.rs")]
 mod unpack;
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;

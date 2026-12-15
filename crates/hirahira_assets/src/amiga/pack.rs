@@ -341,7 +341,7 @@ pub(crate) mod unpack;
 
 #[cfg(test)]
 mod tests {
-    use super::unpack::unpack;
+    use super::unpack::{unpack, unpack_rows};
     use super::*;
 
     /// Codifica, decodifica e controlla che torni uguale; dice quanti byte pesa.
@@ -350,7 +350,39 @@ mod tests {
         let mut out = vec![0xAA; data.len()];
         assert_eq!(unpack(&packed, &mut out), Some(data.len()));
         assert_eq!(out, data);
+        assert_eq!(by_rows(&packed, 64, 64 * 1025), Some(data.to_vec()), "riga per riga");
         packed.len()
+    }
+
+    /// Decodifica riga per riga con un anello di `ring` byte e righe di `row`: le righe in
+    /// ordine, attaccate, o nulla.
+    fn by_rows(packed: &[u8], row: usize, ring: usize) -> Option<Vec<u8>> {
+        let mut ring = vec![0x55; ring];
+        let mut out = Vec::new();
+        let mut next = 0;
+        let written = unpack_rows(packed, &mut ring, row, |index, bytes| {
+            assert_eq!(index, next, "le righe arrivano in ordine");
+            next += 1;
+            out.extend_from_slice(bytes);
+        })?;
+        assert_eq!(written, out.len());
+        Some(out)
+    }
+
+    #[test]
+    fn rows_need_a_ring_of_whole_rows_longer_than_every_distance() {
+        let data = [noise(300, 256, 1), noise(300, 256, 1)].concat();
+        let packed = pack(&data);
+        assert_eq!(by_rows(&packed, 0, 4), None, "righe vuote");
+        assert_eq!(by_rows(&packed, 16, 0), None, "anello vuoto");
+        assert_eq!(
+            by_rows(&packed, 7, 7 * 99).map(|out| out == data),
+            Some(true),
+            "righe dispari, anello lungo"
+        );
+        assert_eq!(by_rows(&packed, 16, 30), None, "non un numero intero di righe");
+        assert_eq!(by_rows(&packed, 16, 16 * 8), None, "la copia viene da più indietro dell'anello");
+        assert_eq!(by_rows(&packed[..packed.len() - 1], 64, 64 * 1025), None, "il flusso finisce prima");
     }
 
     /// Byte pseudocasuali da `0` a `range - 1`, sempre gli stessi.
@@ -454,18 +486,22 @@ mod tests {
         let mut out = vec![0; data.len()];
         for cut in 0..packed.len() {
             assert_eq!(unpack(&packed[..cut], &mut out), None, "tagliato a {cut}");
+            assert_eq!(by_rows(&packed[..cut], 8, 8 * 64), None, "riga per riga, tagliato a {cut}");
         }
         assert_eq!(unpack(&packed, &mut out[..data.len() - 1]), None, "non ci sta");
         assert_eq!(unpack(&pack(b"abc"), &mut [0; 2]), None, "i letterali non ci stanno");
         // Una copia prima dell'inizio: niente letterali, copia di 2 a distanza 1.
         assert_eq!(unpack(&[0b0000_0000, 0x00], &mut [0; 4]), None);
+        assert_eq!(by_rows(&[0b0000_0000, 0x00], 4, 16), None);
         // Una distanza ripetuta prima di ogni copia.
         assert_eq!(unpack(&[0b1110_1000, b'a', 0x00], &mut [0; 4]), None);
+        assert_eq!(by_rows(&[0b1110_1000, b'a', 0x00], 4, 16), None);
         // Il flusso finisce dove serve la distanza, di ogni tipo.
         for stream in
             [&[0b0000_0000][..], &[0b0100_0000], &[0b1000_0000], &[0b1000_0000, 0], &[0b1100_0000, 0]]
         {
             assert_eq!(unpack(stream, &mut [0; 4]), None, "{stream:?}");
+            assert_eq!(by_rows(stream, 4, 16), None, "riga per riga, {stream:?}");
         }
     }
 

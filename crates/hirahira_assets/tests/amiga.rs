@@ -11,6 +11,7 @@ use hirahira_assets::amiga::seasons;
 use image::{GrayImage, Rgb, RgbImage, Rgba, RgbaImage};
 
 #[path = "../../../amiga/hirahira-amiga/src/unpack.rs"]
+#[allow(dead_code, reason = "qui basta unpack: unpack_rows serve al gioco e si prova in pack.rs")]
 mod unpack;
 
 fn workspace(name: &str) -> PathBuf {

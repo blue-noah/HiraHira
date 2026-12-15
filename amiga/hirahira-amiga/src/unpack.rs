@@ -137,3 +137,131 @@ pub fn unpack(packed: &[u8], out: &mut [u8]) -> Option<usize> {
         written = end;
     }
 }
+
+/// L'uscita di [`unpack_rows`]: un anello di righe intere, e chi le riceve. Le posizioni si
+/// contano man mano, senza divisioni, che sul 68020 costano decine di cicli.
+struct Ring<'a, F> {
+    bytes: &'a mut [u8],
+    row: usize,
+    /// Dove si scrive il prossimo byte, e quanti ne ha già la riga.
+    at: usize,
+    in_row: usize,
+    rows: usize,
+    written: usize,
+    emit: F,
+}
+
+impl<F: FnMut(usize, &[u8])> Ring<'_, F> {
+    /// Quanti byte si possono scrivere di fila da qui: fino alla fine della riga, che non va mai
+    /// oltre la fine dell'anello.
+    const fn room(&self) -> usize {
+        self.row - self.in_row
+    }
+
+    /// Dopo `count` byte scritti: se la riga è finita, la passa a `emit`.
+    fn advance(&mut self, count: usize) {
+        self.at += count;
+        self.in_row += count;
+        self.written += count;
+        if self.in_row == self.row {
+            (self.emit)(self.rows, &self.bytes[self.at - self.row..self.at]);
+            self.rows += 1;
+            self.in_row = 0;
+            if self.at == self.bytes.len() {
+                self.at = 0;
+            }
+        }
+    }
+
+    fn literals(&mut self, mut data: &[u8]) {
+        while !data.is_empty() {
+            let count = data.len().min(self.room());
+            self.bytes[self.at..self.at + count].copy_from_slice(&data[..count]);
+            data = &data[count..];
+            self.advance(count);
+        }
+    }
+
+    /// La copia di `length` byte da `distance` indietro; nulla se esce dall'anello o dall'inizio.
+    fn copy(&mut self, distance: usize, mut length: usize) -> Option<()> {
+        let size = self.bytes.len();
+        if distance > self.written || distance >= size {
+            return None;
+        }
+        while length > 0 {
+            let at = self.at;
+            let from = if at >= distance { at - distance } else { at + size - distance };
+            let count = length.min(self.room()).min(size - from);
+            if distance >= count {
+                // Non si sovrappone a ciò che scrive in questo pezzo; se si tocca nell'anello,
+                // `copy_within` legge prima di scrivere, come serve.
+                self.bytes.copy_within(from..from + count, at);
+            } else {
+                // Qui `from` viene prima di `at` nell'anello: la copia in avanti ripete.
+                let window = &mut self.bytes[from..at + count];
+                for index in distance..window.len() {
+                    window[index] = window[index - distance];
+                }
+            }
+            length -= count;
+            self.advance(count);
+        }
+        Some(())
+    }
+
+    /// L'ultima riga, se è a metà.
+    fn finish(&mut self) -> usize {
+        if self.in_row > 0 {
+            (self.emit)(self.rows, &self.bytes[self.at - self.in_row..self.at]);
+        }
+        self.written
+    }
+}
+
+/// Decodifica `packed` come [`unpack`], ma senza tenere tutta l'uscita: la scrive in `ring`, un
+/// anello lungo un numero intero di righe di `row` byte e più della distanza più lunga del
+/// flusso, e passa a `emit` ogni riga appena finita, con il suo numero; alla fine anche l'ultima
+/// riga a metà, se c'è. Così un dipinto di 320 KB passa da 64 KB. Dice quanti byte ha scritto;
+/// nulla se il flusso è rotto o l'anello è sbagliato.
+pub fn unpack_rows(
+    packed: &[u8],
+    ring: &mut [u8],
+    row: usize,
+    emit: impl FnMut(usize, &[u8]),
+) -> Option<usize> {
+    if row == 0 || ring.is_empty() || !ring.len().is_multiple_of(row) {
+        return None;
+    }
+    let mut output = Ring { bytes: ring, row, at: 0, in_row: 0, rows: 0, written: 0, emit };
+    let mut input = Input { bytes: packed, at: 0, held: None };
+    let mut distance = 0_usize;
+    loop {
+        let token = input.byte()?;
+        let mut literals = usize::from(token >> 3 & 3);
+        if literals == 3 {
+            literals = input.extended(3)?;
+        }
+        output.literals(input.take(literals)?);
+        let mut length = usize::from(token & 7) + 2;
+        if length == 9 {
+            length = input.extended(9)?;
+            if length == 0 {
+                return Some(output.finish());
+            }
+            if length == 1 {
+                continue;
+            }
+        }
+        let kind = token >> 5;
+        let z = usize::from(kind & 1);
+        distance = match kind >> 1 {
+            0 => (usize::from(input.nibble()?) << 1 | z) + 1,
+            1 => (z << 8 | usize::from(input.byte()?)) + 1,
+            2 => (usize::from(input.nibble()?) << 9 | z << 8 | usize::from(input.byte()?)) + 513,
+            _ if kind == 6 => input.word()? + 1,
+            _ if distance == 0 => return None,
+            _ => distance,
+        };
+        output.copy(distance, length)?;
+    }
+}
