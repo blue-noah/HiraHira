@@ -332,4 +332,46 @@ mod tests {
         assert_eq!(follow, Follow::default());
         assert_eq!(follow.place(&game, 3), None);
     }
+
+    /// La coppia nasce nella sua colonna e, lasciata stare, torna sulla griglia: girata o
+    /// spostata, le molle si fermano. Sull'Amiga non era così per un errore del backend m68k
+    /// (`amiga/llvm-patches`, patch 0007): l'angolo letto dalla coppia di prima valeva 256 << 16.
+    #[test]
+    fn a_pair_left_alone_rests_on_the_grid_after_turns_and_shifts() {
+        let mut game = Game::new(Rules::default(), 2026).unwrap();
+        let mut follow = Follow::default();
+        let mut state = 11_u32;
+        let (mut quiet, mut was_playing) = (0, false);
+        let on_grid = |x: i16| (x - FIELD.x).rem_euclid(CELL) == 0;
+        for _ in 0..20_000 {
+            state ^= state << 13;
+            state ^= state >> 17;
+            state ^= state << 5;
+            let buttons = match state % 23 {
+                0 => Buttons::LEFT,
+                1 => Buttons::RIGHT,
+                2 => Buttons::ROTATE_CLOCKWISE,
+                3 => Buttons::ROTATE_COUNTER_CLOCKWISE,
+                _ => Buttons::NONE,
+            };
+            quiet = if buttons == Buttons::NONE { quiet + 1 } else { 0 };
+            game.step(buttons);
+            follow.observe(&game);
+            let playing = matches!(game.phase(), Phase::Playing(_));
+            if let Some(place) = follow.place(&game, 0) {
+                if !was_playing {
+                    let column = FIELD.x + 2 * CELL;
+                    assert_eq!(
+                        (place.pivot.0, place.satellite.0),
+                        (column, column),
+                        "nasce nella sua colonna"
+                    );
+                }
+                if quiet > 45 {
+                    assert!(on_grid(place.pivot.0) && on_grid(place.satellite.0), "{place:?}");
+                }
+            }
+            was_playing = playing;
+        }
+    }
 }

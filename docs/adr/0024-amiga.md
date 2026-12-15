@@ -21,7 +21,7 @@ Il gioco Rust usa wgpu, winit e cpal, che non esistono per AmigaOS. Il core inve
 
 **Dal 15 dicembre 2026, Rust.** Il gioco è un crate `no_std` fuori dal workspace, `amiga/hirahira-amiga`, che usa `hirahira_core` e `hirahira_garden` così come sono, per `m68k-unknown-none-elf`:
 
-- rustc nightly con `-C save-temps` lascia il bitcode dopo la LTO; lo compila il nostro llc, l'LLVM del nightly con sei patch al backend m68k (`amiga/llvm-patches/`), con il modello di codice "large"; ld di GNU binutils e vlink fanno l'eseguibile Hunk;
+- rustc nightly con `-C save-temps` lascia il bitcode dopo la LTO; lo compila il nostro llc, l'LLVM del nightly con sette patch al backend m68k (`amiga/llvm-patches/`), con il modello di codice "large"; ld di GNU binutils e vlink fanno l'eseguibile Hunk;
 - le librerie di AmigaOS si chiamano con binding scritti a mano, base della libreria più LVO, attraverso una funzione in assembler GNU (`src/call.s`). Niente libnix: `_start` è nostro;
 - gli asset entrano nell'eseguibile: un solo file, niente codice per leggere dal disco, e il cambio di stagione non aspetta il floppy (piano, sezione 5);
 - il cancello è l'impronta della partita di riferimento in Copperline, `8007f19c`, dalla prova (`make rust-probe-patched`) e dal gioco (`make game-demo`);
