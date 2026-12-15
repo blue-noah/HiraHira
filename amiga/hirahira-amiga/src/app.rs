@@ -2,6 +2,7 @@
 //! legge i comandi, fa avanzare il core e disegna nel buffer di dietro.
 
 use core::hash::Hash;
+use core::ops::Range;
 
 use hirahira_amiga_core::{
     BUTTONS_SEED, Fingerprint, REFERENCE_FINGERPRINT, SEED, TICKS, reference_buttons, seal,
@@ -9,18 +10,19 @@ use hirahira_amiga_core::{
 use hirahira_core::{Buttons, Event, Game, Rules};
 use hirahira_garden::{Date, Season};
 
+use crate::arguments::Arguments;
 use crate::assets;
 use crate::controls::{Controls, Frames, Joystick, Pace};
-use crate::display::{self, Display, Palette, RastPort};
-use crate::field::{self, Art, COLUMNS, Source, Stack, Tile};
+use crate::display::{self, Display, Palette};
+use crate::field::{self, Art, COLUMNS, Field, Image, SIDE, Source, Span, Stack, Tile};
 use crate::formats::{Ilbm, Metrics, Sheet};
-use crate::look::{self, EMA_CHANGING, FIELD, Frame, Look, Placed, SCORE_PEN, Sprite};
+use crate::look::{self, DIGIT_HEIGHT, EMA_CHANGING, FIELD, Frame, LABEL, Look, Placed, SCORE, Sprite};
 use crate::sys::dos::Dos;
 use crate::sys::graphics::{self, Graphics};
 use crate::sys::intuition::Intuition;
 use crate::sys::lowlevel::LowLevel;
 use crate::sys::timer::{self, Timer};
-use crate::sys::{Ptr, debug, exec, offsets, peek16, peek32, poke32};
+use crate::sys::{Ptr, debug, exec, offsets, peek16, peek32};
 
 /// I codici di uscita di AmigaDOS.
 const RETURN_OK: i32 = 0;
@@ -35,6 +37,9 @@ const FADE_FRAMES: u32 = 16;
 
 /// Il primo colore del dipinto: prima ci sono i 64 fissi.
 const PAINTING_FIRST: usize = 64;
+/// I colori della stagione, seta e cordino, tra i fissi: vengono dal dipinto e al cambio di
+/// stagione si fondono da quelli di prima a quelli nuovi (`hirahira_assets`, `palette.rs`).
+const SEASON_COLOURS: Range<usize> = 20..24;
 
 /// Il punto d'ingresso, chiamato da `_start` con gli argomenti della riga di comando.
 ///
@@ -56,12 +61,13 @@ pub unsafe extern "C" fn hirahira_main(arguments: *const u8, length: u32) -> i32
         }
     };
     // `HiraHira DEMO` gioca da solo la partita di riferimento.
-    let demo = startup.is_null() && {
+    let arguments = if startup.is_null() {
         // SAFETY: AmigaDOS dà gli argomenti e la loro lunghezza.
-        let words = unsafe { core::slice::from_raw_parts(arguments, length as usize) };
-        words.windows(4).any(|word| word.eq_ignore_ascii_case(b"DEMO"))
+        Arguments::parse(unsafe { core::slice::from_raw_parts(arguments, length as usize) })
+    } else {
+        Arguments::default()
     };
-    let result = run(task, demo);
+    let result = run(task, arguments);
     if !startup.is_null() {
         exec::forbid();
         // SAFETY: il messaggio del Workbench, restituito all'uscita come vuole il sistema.
@@ -126,111 +132,25 @@ impl Drop for TimerDevice {
     }
 }
 
-/// Una tavola di `.planes` copiata in Chip RAM, con la sua BitMap e la maschera.
-struct ChipSheet {
-    memory: Ptr,
-    size: u32,
-    bit_map: [u32; offsets::BIT_MAP_SIZE / 4],
-    mask: Ptr,
-}
-
-impl ChipSheet {
-    const fn empty() -> Self {
-        Self {
-            memory: core::ptr::null_mut(),
-            size: 0,
-            bit_map: [0; offsets::BIT_MAP_SIZE / 4],
-            mask: core::ptr::null_mut(),
-        }
-    }
-
-    /// Copia la tavola in Chip RAM: falso se manca la memoria o la tavola non va.
-    fn load(&mut self, gfx: Graphics, sheet: &Sheet, data: Option<&[u8]>) -> bool {
-        let bytes = data.unwrap_or(sheet.data);
-        let Ok(size) = u32::try_from(sheet.plane_size() * (usize::from(sheet.depth) + 1)) else {
-            return false;
-        };
-        self.memory = exec::alloc_mem(size, exec::MEMF_CHIP);
-        if self.memory.is_null() || bytes.len() < size as usize {
-            return false;
-        }
-        self.size = size;
-        let bit_map = self.bit_map.as_mut_ptr().cast::<u8>();
-        // SAFETY: la memoria è nostra e grande `size`; la BitMap è di 40 byte; i piani puntano
-        // dentro la memoria copiata.
-        unsafe {
-            exec::copy_mem(bytes.as_ptr(), self.memory, size);
-            gfx.init_bit_map(
-                bit_map,
-                u32::from(sheet.depth),
-                u32::from(sheet.width),
-                u32::from(sheet.height),
-            );
-            for plane in 0..usize::from(sheet.depth) {
-                let address = self.memory.add(sheet.plane_offset(plane));
-                poke32(bit_map, offsets::BIT_MAP_PLANES + 4 * plane, address as u32);
-            }
-            self.mask = self.memory.add(sheet.plane_offset(usize::from(sheet.depth)));
-        }
-        true
-    }
-
-    fn bit_map(&mut self) -> Ptr {
-        self.bit_map.as_mut_ptr().cast()
-    }
-}
-
-impl Drop for ChipSheet {
-    fn drop(&mut self) {
-        if !self.memory.is_null() {
-            // SAFETY: allocata da `load`, con questa misura; le blittate sono finite.
-            unsafe { exec::free_mem(self.memory, self.size.max(1)) };
-        }
-    }
-}
-
-/// Una tavola di una cella, 8 piani e la maschera.
-type Cell = [u8; 9 * 32];
-
-/// Il bocciolo con la brina: il bocciolo bianco, in grigi. Una tavola di una cella.
-fn frost_sheet(blossoms: &Sheet, cell: &mut Cell) -> Sheet<'static> {
-    // I toni della famiglia bianca, dal più scuro, diventano i grigi 24–27.
+/// Il bocciolo con la brina: il bocciolo bianco, con i toni della famiglia bianca, dal più scuro,
+/// nei grigi 24–27.
+fn frost(bud: &Tile) -> Tile {
     const GREYS: [u8; 5] = [24, 25, 26, 26, 27];
     const WHITE: u8 = 28 + 3 * 5;
-    let (bud_x, bud_y) = (3 * 16, 3 * 16);
-    let row_bytes = usize::from(blossoms.bytes_per_row);
-    for y in 0..16 {
-        for x in 0..16 {
-            let byte = (bud_y + y) * row_bytes + (bud_x + x) / 8;
-            let bit = 7 - (bud_x + x) % 8;
-            let mut colour = 0_u8;
-            for plane in 0..8 {
-                let source = blossoms.data[blossoms.plane_offset(plane) + byte];
-                colour |= ((source >> bit) & 1) << plane;
-            }
-            let mask = (blossoms.data[blossoms.plane_offset(8) + byte] >> bit) & 1;
-            if (WHITE..WHITE + 5).contains(&colour) {
-                colour = GREYS[usize::from(colour - WHITE)];
-            }
-            let (target, target_bit) = (y * 2 + x / 8, 7 - x % 8);
-            for plane in 0..8 {
-                cell[plane * 32 + target] |= ((colour >> plane) & 1) << target_bit;
-            }
-            cell[8 * 32 + target] |= mask << target_bit;
-        }
-    }
-    Sheet { width: 16, height: 16, bytes_per_row: 2, depth: 8, cell: (16, 16), data: &[] }
+    bud.recoloured(|colour| {
+        if (WHITE..WHITE + 5).contains(&colour) { GREYS[usize::from(colour - WHITE)] } else { colour }
+    })
 }
 
-/// Il dipinto della stagione, con il kakejiku e l'ema: lo sfondo da cui si ridisegna.
+/// Il dipinto della stagione, con il kakejiku e l'ema già dipinti: lo sfondo da cui si
+/// ridisegna.
 struct Backdrop {
     bit_map: Ptr,
-    rast_port: RastPort,
 }
 
 impl Backdrop {
-    /// Decomprime il dipinto nella BitMap e ci disegna sopra kakejiku ed ema.
-    fn paint(&mut self, gfx: Graphics, painting: &Ilbm, season: u8) {
+    /// Decomprime il dipinto nella BitMap.
+    fn paint(&mut self, gfx: Graphics, painting: &Ilbm) {
         // SAFETY: la BitMap è allocata, 320 × 256 a 8 piani; le righe del dipinto sono di 40 byte.
         unsafe {
             let bytes_per_row = crate::sys::peek16(self.bit_map, offsets::BIT_MAP_BYTES_PER_ROW) as usize;
@@ -247,18 +167,6 @@ impl Backdrop {
                 }
             });
         }
-        let rast_port = self.rast_port.as_ptr();
-        look::decorations(season, |rect, colour| {
-            let (x, y) = (u32::try_from(rect.x).unwrap_or(0), u32::try_from(rect.y).unwrap_or(0));
-            let (width, height) =
-                (u32::try_from(rect.width).unwrap_or(1), u32::try_from(rect.height).unwrap_or(1));
-            // SAFETY: la RastPort disegna sulla BitMap dello sfondo; i rettangoli stanno nello
-            // schermo (prova `the_decorations_stay_on_the_screen...` in look).
-            unsafe {
-                gfx.set_a_pen(rast_port, u32::from(colour));
-                gfx.rect_fill(rast_port, x, y, x + width - 1, y + height - 1);
-            }
-        });
         gfx.wait_blit();
     }
 }
@@ -285,40 +193,61 @@ impl Planes {
         }
     }
 
-    /// La prima parola della cella `index` del campo nel piano `plane`.
-    fn cell(&self, plane: usize, index: usize) -> *mut u16 {
-        let (row, column) = (index / COLUMNS, index % COLUMNS);
-        let x = usize::try_from(FIELD.x).unwrap_or(0) / 8 + column * 2;
-        let y = usize::try_from(FIELD.y).unwrap_or(0) + row * 16;
+    /// La prima parola della riga `line` di un rettangolo con l'angolo in `corner`, nel piano
+    /// `plane`.
+    fn row(&self, plane: usize, corner: (i16, i16), line: usize) -> *mut u16 {
+        let x = usize::try_from(corner.0).unwrap_or(0) / 8;
+        let y = usize::try_from(corner.1).unwrap_or(0) + line;
         self.planes[plane].wrapping_add(y * self.bytes_per_row + x).cast()
     }
 
-    /// Legge una cella del campo.
-    fn read(&self, index: usize) -> field::Words {
-        let mut cell = [[0; 16]; field::PLANES];
-        for (plane, words) in cell.iter_mut().enumerate() {
-            let mut at = self.cell(plane, index);
-            for word in words {
-                // SAFETY: la cella sta nel campo, dentro la BitMap; le righe sono pari.
-                unsafe {
-                    *word = at.read();
-                    at = at.byte_add(self.bytes_per_row);
+    /// Legge un rettangolo con l'angolo in `corner`, su una parola.
+    fn read<const W: usize, const H: usize>(&self, corner: (i16, i16), image: &mut Image<W, H>) {
+        for (y, planes) in image.rows.iter_mut().enumerate() {
+            for (plane, words) in planes.iter_mut().enumerate() {
+                let at = self.row(plane, corner, y);
+                for (offset, word) in words.iter_mut().enumerate() {
+                    // SAFETY: il rettangolo sta dentro la BitMap e comincia su una parola
+                    // (prove di look e del layout).
+                    *word = unsafe { at.add(offset).read() };
                 }
             }
         }
-        cell
     }
 
-    /// Scrive una cella del campo.
-    fn write(&self, index: usize, cell: &field::Words) {
-        for (plane, words) in cell.iter().enumerate() {
-            let mut at = self.cell(plane, index);
-            for word in words {
+    /// Scrive la cella `index` del campo dal campo composto: per ogni riga e ogni piano la parola
+    /// lunga che la contiene, che comincia su una parola. Sul 68k una parola lunga può stare su
+    /// una parola.
+    fn write_cell(&self, index: usize, image: &Field) {
+        let (row, word) = (index / COLUMNS, Span::of(index % COLUMNS).word);
+        let corner = (FIELD.x, FIELD.y);
+        let mut rows: [*mut u32; field::PLANES] =
+            core::array::from_fn(|plane| self.row(plane, corner, row * SIDE).wrapping_add(word).cast());
+        for planes in &image.rows[row * SIDE..(row + 1) * SIDE] {
+            for (words, at) in planes.iter().zip(&mut rows) {
                 // SAFETY: come in `read`; il buffer non è mostrato.
-                unsafe {
-                    at.write(*word);
-                    at = at.byte_add(self.bytes_per_row);
+                unsafe { at.write(field::long(words, word)) };
+                *at = at.wrapping_byte_add(self.bytes_per_row);
+            }
+        }
+    }
+
+    /// Scrive le righe `lines` di un rettangolo con l'angolo in `corner`, su 32 bit, intere.
+    fn write<const W: usize, const H: usize>(
+        &self,
+        corner: (i16, i16),
+        lines: Range<usize>,
+        image: &Image<W, H>,
+    ) {
+        let mut rows: [*mut u32; field::PLANES] =
+            core::array::from_fn(|plane| self.row(plane, corner, lines.start).cast());
+        for planes in &image.rows[lines] {
+            for (words, at) in planes.iter().zip(&mut rows) {
+                for long in 0..W / 2 {
+                    // SAFETY: come in `read`; il buffer non è mostrato.
+                    unsafe { at.add(long).write(field::long(words, 2 * long)) };
                 }
+                *at = at.wrapping_byte_add(self.bytes_per_row);
             }
         }
     }
@@ -332,24 +261,53 @@ const FRAMES: usize = 7;
 struct Tiles {
     blossoms: [Tile; PLACES * FRAMES],
     frost: Tile,
+    digits: [Tile; 10],
+}
+
+/// Il fiore del posto `place` nel fotogramma `frame` di una tavola.
+fn cut(sheet: &Sheet, place: usize, frame: usize) -> Tile {
+    let row_stride = usize::from(sheet.bytes_per_row);
+    let x = place * SIDE;
+    Tile::cut(&Source {
+        data: sheet.data,
+        plane_stride: sheet.plane_size(),
+        row_stride,
+        start: frame * SIDE * row_stride + x / 8,
+        bit: u32::try_from(x % 8).unwrap_or(0),
+        mask: sheet.plane_offset(usize::from(sheet.depth)),
+        size: (field::SIDE_BITS, SIDE),
+    })
 }
 
 impl Tiles {
-    /// Ritaglia i fiori della tavola e il bocciolo con la brina.
-    fn cut(&mut self, sheet: &Sheet, frost: &Cell) {
-        let row_stride = usize::from(sheet.bytes_per_row);
+    /// Ritaglia i fiori della tavola, il bocciolo con la brina, sempre da quello della primavera,
+    /// e le cifre del punteggio.
+    fn cut(&mut self, sheet: &Sheet, spring: &Sheet) {
         for (index, tile) in self.blossoms.iter_mut().enumerate() {
-            let (frame, place) = (index / PLACES, index % PLACES);
+            *tile = cut(sheet, index % PLACES, index / PLACES);
+        }
+        self.frost = frost(&cut(spring, 3, frame_row(Frame::Bud) as usize));
+        let (Some(sheet), Some(metrics)) =
+            (Sheet::parse(assets::digits()), Metrics::parse(assets::metrics()))
+        else {
+            return;
+        };
+        let row_stride = usize::from(sheet.bytes_per_row);
+        for (digit, tile) in (b'0'..).zip(&mut self.digits) {
+            let Some(((x, y), _)) = metrics.glyph(digit) else {
+                continue;
+            };
+            let (x, y) = (usize::from(x), usize::from(y));
             *tile = Tile::cut(&Source {
                 data: sheet.data,
                 plane_stride: sheet.plane_size(),
                 row_stride,
-                start: frame * 16 * row_stride + place * 2,
+                start: y * row_stride + x / 8,
+                bit: u32::try_from(x % 8).unwrap_or(0),
                 mask: sheet.plane_offset(usize::from(sheet.depth)),
+                size: (u32::from(metrics.cell.0), usize::from(metrics.cell.1)),
             });
         }
-        self.frost =
-            Tile::cut(&Source { data: frost, plane_stride: 32, row_stride: 2, start: 0, mask: 8 * 32 });
     }
 }
 
@@ -382,21 +340,33 @@ impl Ema {
     }
 }
 
-/// Il campo in memoria nostra: il dipinto sotto ogni cella, e che cosa c'è in ogni cella di
-/// ciascun buffer, per ridisegnare solo le celle cambiate.
+/// Il campo in memoria nostra: il dipinto sotto il campo, il campo composto adesso e che cosa c'è
+/// in ogni sua cella, e che cosa c'è in ogni cella di ciascun buffer, per comporre e scrivere solo
+/// le celle cambiate.
 struct Canvas {
-    background: [field::Words; field::CELLS],
-    cell: field::Words,
+    background: Field,
+    image: Field,
+    ema_background: Panel,
+    ema_image: Panel,
+    ema_composed: Option<Ema>,
+    composed: [Option<Stack>; field::CELLS],
     tiles: Tiles,
     drawn: [[Option<Stack>; field::CELLS]; 2],
     ema: [Option<Ema>; 2],
 }
 
-/// Un Canvas in memoria allocata: sono 31 KB, troppi per la pila.
+/// Le parti dell'ema che cambiano, a piani.
+type Panel = Image<EMA_WORDS, EMA_ROWS>;
+#[allow(clippy::cast_sign_loss, reason = "misure positive (prove del layout)")]
+const EMA_WORDS: usize = EMA_CHANGING.width as usize / 16;
+#[allow(clippy::cast_sign_loss, reason = "misure positive (prove del layout)")]
+const EMA_ROWS: usize = EMA_CHANGING.height as usize;
+
+/// Un Canvas in memoria allocata: circa 110 KB, troppi per la pila.
 struct CanvasMemory(*mut Canvas);
 
 impl CanvasMemory {
-    #[allow(clippy::cast_possible_truncation, reason = "sono 31 KB")]
+    #[allow(clippy::cast_possible_truncation, reason = "circa 110 KB")]
     const SIZE: u32 = core::mem::size_of::<Canvas>() as u32;
 
     #[allow(clippy::cast_ptr_alignment, reason = "AllocMem allinea a 8 byte")]
@@ -407,8 +377,10 @@ impl CanvasMemory {
         }
         // SAFETY: memoria nostra, azzerata: il fondo a zero va bene, il resto si scrive qui.
         unsafe {
+            core::ptr::addr_of_mut!((*memory).composed).write([None; field::CELLS]);
             core::ptr::addr_of_mut!((*memory).drawn).write([[None; field::CELLS]; 2]);
             core::ptr::addr_of_mut!((*memory).ema).write([None; 2]);
+            core::ptr::addr_of_mut!((*memory).ema_composed).write(None);
         }
         Some(Self(memory))
     }
@@ -461,13 +433,10 @@ struct World {
     start: Season,
     shown: usize,
     target: usize,
+    previous: usize,
     fade: Fade,
     redraw: [bool; 2],
     palette: Palette,
-    blossoms: [ChipSheet; 4],
-    frost: ChipSheet,
-    frost_cell: Cell,
-    font: ChipSheet,
     backdrop: Backdrop,
     canvas: CanvasMemory,
     stats: Stats,
@@ -482,7 +451,8 @@ struct Demo {
 }
 
 #[allow(clippy::cast_ptr_alignment, reason = "AllocMem allinea a 8 byte")]
-fn run(task: Ptr, demo: bool) -> i32 {
+fn run(task: Ptr, arguments: Arguments) -> i32 {
+    let demo = arguments.demo;
     let libraries = Libraries::open();
     let dos = (!libraries.dos.is_null()).then_some(Dos(libraries.dos));
     let say = |text: &[u8]| {
@@ -513,8 +483,9 @@ fn run(task: Ptr, demo: bool) -> i32 {
         say(b"HiraHira is out of memory.\n\0");
         return RETURN_FAIL;
     }
-    // La dimostrazione comincia sempre in primavera, per avere ogni volta le stesse immagini.
-    let start = if demo { Season::on(0, Date { year: 2026, month: 4, day: 1 }) } else { today(dos) };
+    // La dimostrazione comincia sempre nella stessa stagione, per avere ogni volta le stesse
+    // immagini: la primavera, o quella chiesta.
+    let start = if demo { Season::on(0, arguments.start()) } else { today(dos) };
     let seed = if demo { SEED } else { seed(dos, timer) };
     let canvas = CanvasMemory::new();
     let result = match (Game::new(Rules::default(), seed), canvas) {
@@ -530,15 +501,12 @@ fn run(task: Ptr, demo: bool) -> i32 {
                 start,
                 shown,
                 target: shown,
+                previous: shown,
                 fade: Fade::Still,
                 redraw: [true; 2],
                 palette: Palette::new(),
-                blossoms: [ChipSheet::empty(), ChipSheet::empty(), ChipSheet::empty(), ChipSheet::empty()],
-                frost: ChipSheet::empty(),
-                frost_cell: [0; 9 * 32],
-                font: ChipSheet::empty(),
                 canvas,
-                backdrop: Backdrop { bit_map: core::ptr::null_mut(), rast_port: RastPort::new() },
+                backdrop: Backdrop { bit_map: core::ptr::null_mut() },
                 stats: Stats::default(),
                 demo: demo.then(|| Demo { buttons: BUTTONS_SEED, ticks: 0, fingerprint: Fingerprint::new() }),
             };
@@ -586,10 +554,6 @@ impl World {
         timer: Option<Timer>,
         say: &dyn Fn(&[u8]),
     ) -> i32 {
-        if !self.prepare() {
-            say(b"HiraHira is out of chip memory.\n\0");
-            return RETURN_FAIL;
-        }
         let painting = Ilbm::parse(assets::painting(self.shown));
         let Some(painting) = painting else {
             return RETURN_FAIL;
@@ -617,8 +581,7 @@ impl World {
             say(b"HiraHira is out of chip memory.\n\0");
             return RETURN_FAIL;
         }
-        self.backdrop.rast_port.init(self.gfx, self.backdrop.bit_map);
-        self.backdrop.paint(self.gfx, &painting, u8::try_from(self.shown).unwrap_or(0));
+        self.backdrop.paint(self.gfx, &painting);
         self.capture();
         // Il primo fotogramma pronto in tutti e due i buffer prima di mostrare lo schermo. La
         // palette si carica dopo ogni cambio: con la ROM AROS il secondo buffer nasce con la
@@ -641,26 +604,6 @@ impl World {
         // SAFETY: lo sfondo non serve più a nessuna blittata.
         unsafe { self.gfx.free_bit_map(self.backdrop.bit_map) };
         result
-    }
-
-    /// Le tavole in Chip RAM: i fiori delle quattro stagioni, la brina e il font.
-    fn prepare(&mut self) -> bool {
-        for season in 0..4 {
-            let Some(sheet) = Sheet::parse(assets::blossoms(season)) else {
-                return false;
-            };
-            if !self.blossoms[season].load(self.gfx, &sheet, None) {
-                return false;
-            }
-        }
-        let Some(spring) = Sheet::parse(assets::blossoms(0)) else {
-            return false;
-        };
-        let frost = frost_sheet(&spring, &mut self.frost_cell);
-        let Some(font) = Sheet::parse(assets::font()) else {
-            return false;
-        };
-        self.frost.load(self.gfx, &frost, Some(&self.frost_cell)) && self.font.load(self.gfx, &font, None)
     }
 
     fn run_frames(&mut self, display: &mut Display, joystick: Option<LowLevel>, timer: Option<Timer>) -> i32 {
@@ -728,22 +671,27 @@ impl World {
     /// Un passo del cambio di stagione. Il colore pieno e il nero si caricano due volte, in due
     /// fotogrammi: con la ROM AROS `LoadRGB32` cambia solo la lista del copper del buffer
     /// mostrato, e l'altro buffer resterebbe con il passo prima.
+    /// Mentre il dipinto si spegne e si riaccende, i colori della stagione si fondono da quelli di
+    /// prima a quelli nuovi, a metà quando il dipinto è spento.
     fn fade_step(&mut self, display: &Display) {
         let painting = |season: usize| Ilbm::parse(assets::painting(season));
         self.fade = match self.fade {
             Fade::Still => Fade::Still,
             Fade::Out(frame) if frame <= FADE_FRAMES => {
-                if let Some(painting) = painting(self.shown) {
+                if let (Some(old), Some(new)) = (painting(self.shown), painting(self.target)) {
                     let level = 16 - ((frame + 1) * 16 / FADE_FRAMES).min(16);
-                    self.palette.fill(painting.colours, PAINTING_FIRST, level);
+                    self.palette.fill(old.colours, PAINTING_FIRST, level);
+                    let share = ((frame + 1) * 8 / FADE_FRAMES).min(8);
+                    self.palette.blend(old.colours, new.colours, SEASON_COLOURS, share);
                     display.load(&self.palette);
                 }
                 Fade::Out(frame + 1)
             }
             Fade::Out(_) => {
+                self.previous = self.shown;
                 self.shown = self.target;
                 if let Some(painting) = painting(self.shown) {
-                    self.backdrop.paint(self.gfx, &painting, u8::try_from(self.shown).unwrap_or(0));
+                    self.backdrop.paint(self.gfx, &painting);
                     self.capture();
                 }
                 self.redraw = [true; 2];
@@ -752,12 +700,10 @@ impl World {
             Fade::Dark(frame) if frame < 2 => Fade::Dark(frame + 1),
             Fade::Dark(_) => Fade::In(0),
             Fade::In(frame) if frame <= FADE_FRAMES => {
-                if let Some(painting) = painting(self.shown) {
-                    self.palette.fill(
-                        painting.colours,
-                        PAINTING_FIRST,
-                        ((frame + 1) * 16 / FADE_FRAMES).min(16),
-                    );
+                if let (Some(old), Some(new)) = (painting(self.previous), painting(self.shown)) {
+                    self.palette.fill(new.colours, PAINTING_FIRST, ((frame + 1) * 16 / FADE_FRAMES).min(16));
+                    let share = 8 + ((frame + 1) * 8 / FADE_FRAMES).min(8);
+                    self.palette.blend(old.colours, new.colours, SEASON_COLOURS, share);
                     display.load(&self.palette);
                 }
                 Fade::In(frame + 1)
@@ -772,18 +718,21 @@ impl World {
         };
     }
 
-    /// Copia in memoria nostra le celle del campo dal dipinto appena disegnato, e ritaglia i
-    /// fiori della stagione.
+    /// Copia in memoria nostra il campo dal dipinto appena disegnato, che è anche il campo
+    /// composto senza fiori, e ritaglia i fiori della stagione.
     fn capture(&mut self) {
         // SAFETY: lo sfondo è una BitMap a 8 piani, finita di disegnare.
         let planes = unsafe { Planes::of(self.backdrop.bit_map) };
-        // SAFETY: il Canvas è un'allocazione a parte, non tocca `frost_cell`.
-        let canvas = unsafe { &mut *self.canvas.0 };
-        for (index, cell) in canvas.background.iter_mut().enumerate() {
-            *cell = planes.read(index);
-        }
-        if let Some(sheet) = Sheet::parse(assets::blossoms(self.shown)) {
-            canvas.tiles.cut(&sheet, &self.frost_cell);
+        let canvas = self.canvas.get();
+        planes.read((FIELD.x, FIELD.y), &mut canvas.background);
+        planes.read((EMA_CHANGING.x, EMA_CHANGING.y), &mut canvas.ema_background);
+        canvas.image = canvas.background;
+        canvas.composed = [Some(Stack::EMPTY); field::CELLS];
+        canvas.ema_composed = None;
+        if let (Some(sheet), Some(spring)) =
+            (Sheet::parse(assets::blossoms(self.shown)), Sheet::parse(assets::blossoms(0)))
+        {
+            canvas.tiles.cut(&sheet, &spring);
         }
     }
 
@@ -812,89 +761,41 @@ impl World {
             canvas.ema[back] = None;
         }
         let sprites = self.look.sprites(&self.game);
-        // L'ema prima: il blitter lavora mentre la CPU compone il campo.
-        let ema = Ema::of(sprites.as_slice(), self.game.score());
-        let rast_port = display.back_rast_port();
-        if self.canvas.get().ema[back] != Some(ema) {
-            let corner = (EMA_CHANGING.x as u32, EMA_CHANGING.y as u32);
-            let size = (EMA_CHANGING.width as u32, EMA_CHANGING.height as u32);
-            // SAFETY: come sopra; il rettangolo sta nello schermo.
-            unsafe {
-                gfx.blt_bit_map(self.backdrop.bit_map, corner, bit_map, corner, size, graphics::MINTERM_COPY);
-            };
-            for placed in ema.previews.iter().flatten() {
-                self.blit(*placed, self.shown, rast_port);
-            }
-            self.write_score(rast_port);
-            self.canvas.get().ema[back] = Some(ema);
-        }
-        let stacks = field::stacks(sprites.as_slice());
         // SAFETY: il buffer è una BitMap a 8 piani.
         let planes = unsafe { Planes::of(bit_map) };
+        // L'ema: ricomposto dalla CPU quando cambiano anteprime o punteggio, come il campo.
+        let ema = Ema::of(sprites.as_slice(), self.game.score());
         let canvas = self.canvas.get();
-        for (index, stack) in stacks.iter().enumerate() {
-            if canvas.drawn[back][index] == Some(*stack) {
-                continue;
+        if canvas.ema[back] != Some(ema) {
+            if canvas.ema_composed != Some(ema) {
+                compose_ema(canvas, &ema);
+                canvas.ema_composed = Some(ema);
             }
-            field::compose(stack, &canvas.background[index], &canvas.tiles, &mut canvas.cell);
-            planes.write(index, &canvas.cell);
-            canvas.drawn[back][index] = Some(*stack);
+            // Solo le righe delle nicchie se è cambiato solo quello che c'è dentro, solo la carta
+            // se è cambiato solo il punteggio.
+            let label = usize::from((LABEL.y - EMA_CHANGING.y).cast_unsigned());
+            let lines = match canvas.ema[back] {
+                Some(drawn) if drawn.previews == ema.previews => label..EMA_ROWS,
+                Some(drawn) if drawn.score == ema.score => 0..label,
+                _ => 0..EMA_ROWS,
+            };
+            planes.write((EMA_CHANGING.x, EMA_CHANGING.y), lines, &canvas.ema_image);
+            canvas.ema[back] = Some(ema);
+        }
+        let stacks = field::stacks(sprites.as_slice());
+        for (index, stack) in stacks.iter().enumerate() {
+            if canvas.composed[index] != Some(*stack) {
+                canvas.image.compose(index, stack, &canvas.background, &canvas.tiles);
+                canvas.composed[index] = Some(*stack);
+            }
+        }
+        for (index, stack) in stacks.iter().enumerate() {
+            if canvas.drawn[back][index] != Some(*stack) {
+                planes.write_cell(index, &canvas.image);
+                canvas.drawn[back][index] = Some(*stack);
+            }
         }
         gfx.wait_blit();
-    }
-
-    fn blit(&mut self, placed: Placed, season: usize, rast_port: Ptr) {
-        let (sheet, column, row) = match placed.sprite {
-            Sprite::Blossom { place, frame } => {
-                (&mut self.blossoms[season], u32::from(place), frame_row(frame))
-            }
-            Sprite::Frost => (&mut self.frost, 0, 0),
-        };
-        let skip = u32::try_from(placed.skip).unwrap_or(0);
-        let mask = sheet.mask;
-        let bit_map = sheet.bit_map();
-        // SAFETY: la tavola è in Chip RAM con la sua maschera; la cella sta nella tavola e lo
-        // sprite nello schermo (prove di look).
-        unsafe {
-            self.gfx.blt_mask_bit_map_rast_port(
-                bit_map,
-                (column * 16, row * 16 + skip),
-                rast_port,
-                (u32::try_from(placed.x).unwrap_or(0), u32::try_from(placed.y).unwrap_or(0)),
-                (16, 16 - skip),
-                mask,
-            );
-        }
-    }
-
-    fn write_score(&mut self, rast_port: Ptr) {
-        let Some(metrics) = Metrics::parse(assets::metrics()) else {
-            return;
-        };
-        let mut buffer = [0; 10];
-        let text = look::digits(self.game.score(), &mut buffer);
-        let mut pen = u32::try_from(SCORE_PEN.0).unwrap_or(0) * 16;
-        let top = u32::try_from(SCORE_PEN.1).unwrap_or(0) - u32::from(metrics.baseline);
-        let mask = self.font.mask;
-        let bit_map = self.font.bit_map();
-        for &character in text {
-            let Some((corner, advance)) = metrics.glyph(character) else {
-                continue;
-            };
-            let x = (pen + 8) / 16 - u32::from(metrics.origin);
-            // SAFETY: il font è in Chip RAM con la sua maschera; la cella sta nella tavola.
-            unsafe {
-                self.gfx.blt_mask_bit_map_rast_port(
-                    bit_map,
-                    (u32::from(corner.0), u32::from(corner.1)),
-                    rast_port,
-                    (x, top),
-                    (u32::from(metrics.cell.0), u32::from(metrics.cell.1)),
-                    mask,
-                );
-            }
-            pen += u32::from(advance);
-        }
     }
 
     /// Il tempo di lavoro del fotogramma e la distanza dal precedente, in tick dell'EClock.
@@ -929,6 +830,41 @@ impl World {
             &[stats.work_total / stats.frames.max(1), stats.work_max],
         );
         debug::print(b"busiest clear %ld us\n\0", &[stats.busy_max]);
+    }
+}
+
+/// Ricompone le parti dell'ema che cambiano: sopra il dipinto, le anteprime nelle nicchie e il
+/// punteggio a pennello, centrato sulla carta.
+fn compose_ema(canvas: &mut Canvas, ema: &Ema) {
+    let origin = |x: i16, y: i16| {
+        (usize::try_from(x - EMA_CHANGING.x).unwrap_or(0), usize::try_from(y - EMA_CHANGING.y).unwrap_or(0))
+    };
+    canvas.ema_image = canvas.ema_background;
+    for placed in ema.previews.iter().flatten() {
+        if let Some(tile) = canvas.tiles.tile(placed.sprite) {
+            let (x, y) = origin(placed.x, placed.y);
+            canvas.ema_image.place(tile, x, y);
+        }
+    }
+    let Some(metrics) = Metrics::parse(assets::metrics()) else {
+        return;
+    };
+    let mut buffer = [0; 10];
+    let text = look::digits(ema.score, &mut buffer);
+    let centre = u32::from(SCORE.0.cast_unsigned()) * 16;
+    let mut pen = centre.saturating_sub(metrics.width(text) / 2);
+    // La cima delle cifre sta `baseline - DIGIT_HEIGHT` righe sotto la cima della cella.
+    let lift = metrics.baseline.saturating_sub(DIGIT_HEIGHT.cast_unsigned());
+    for &character in text {
+        let (Some((_, advance)), Some(tile)) =
+            (metrics.glyph(character), canvas.tiles.digits.get(usize::from(character.wrapping_sub(b'0'))))
+        else {
+            continue;
+        };
+        let x = i16::try_from((pen + 8) / 16).unwrap_or(0) - metrics.origin.cast_signed();
+        let (x, y) = origin(x, SCORE.1 - lift.cast_signed());
+        canvas.ema_image.place(tile, x, y);
+        pen += u32::from(advance);
     }
 }
 

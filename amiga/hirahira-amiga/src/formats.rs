@@ -234,6 +234,24 @@ impl<'a> Metrics<'a> {
             .map(|(_, advance)| u32::from(advance))
             .sum()
     }
+
+    /// La larghezza dell'inchiostro del carattere dal bordo sinistro della cella, in pixel.
+    #[must_use]
+    pub fn ink(&self, character: u8) -> Option<u16> {
+        let index = character.checked_sub(self.first).filter(|index| *index < self.count)?;
+        word(self.glyphs, usize::from(index) * 4 + 2)
+    }
+
+    /// Quanto è larga una riga dall'inchiostro della prima lettera a quello dell'ultima, in
+    /// sedicesimi di pixel: gli avanzamenti, ma dell'ultima lettera solo l'inchiostro.
+    #[must_use]
+    pub fn width(&self, text: &[u8]) -> u32 {
+        let Some((&last, rest)) = text.split_last() else {
+            return 0;
+        };
+        let ink = u32::from(self.ink(last).unwrap_or(0).saturating_sub(self.origin));
+        self.advance(rest) + ink * 16
+    }
 }
 
 #[cfg(test)]
@@ -244,6 +262,8 @@ mod tests {
     const BLOSSOMS: &[u8] = include_bytes!("../../../assets/build/amiga/blossoms-spring.planes");
     const FONT: &[u8] = include_bytes!("../../../assets/build/amiga/font-12.planes");
     const METRICS: &[u8] = include_bytes!("../../../assets/build/amiga/font-12.metrics");
+    const DIGITS: &[u8] = include_bytes!("../../../assets/build/amiga/digits.planes");
+    const DIGIT_METRICS: &[u8] = include_bytes!("../../../assets/build/amiga/digits.metrics");
 
     #[test]
     fn a_painting_is_a_full_screen_with_256_colours() {
@@ -259,17 +279,17 @@ mod tests {
     fn a_painting_decodes_every_row_of_every_plane() {
         let painting = Ilbm::parse(PAINTING).unwrap();
         let mut rows = 0;
-        let mut band = true;
+        let mut painted = false;
         assert!(painting.decode(|plane, y, bytes| {
             rows += 1;
             assert!(plane < 8 && y < 256 && bytes.len() == 40);
-            // Le bande nere sono il colore 0: tutti i piani vuoti nelle prime 32 righe.
-            if y < 32 {
-                band &= bytes.iter().all(|&byte| byte == 0);
+            // Niente bande: il dipinto, dal colore 64, ha il bit 6 o il 7 acceso anche in cima.
+            if y == 0 && plane >= 6 {
+                painted |= bytes[..4].iter().any(|&byte| byte != 0);
             }
         }));
         assert_eq!(rows, 256 * 8);
-        assert!(band);
+        assert!(painted);
     }
 
     #[test]
@@ -317,16 +337,15 @@ mod tests {
     }
 
     #[test]
-    fn the_blossom_sheet_has_six_places_and_seven_frames_of_16_pixels() {
+    fn the_blossom_sheet_has_six_places_and_seven_frames_of_20_pixels() {
         let sheet = Sheet::parse(BLOSSOMS).unwrap();
-        assert_eq!((sheet.width, sheet.height, sheet.bytes_per_row, sheet.depth), (96, 112, 12, 8));
-        assert_eq!(sheet.cell, (16, 16));
-        assert_eq!(sheet.plane_offset(8), 8 * 12 * 112);
-        // La maschera copre almeno un pixel di ogni fiore aperto.
+        assert_eq!((sheet.width, sheet.height, sheet.bytes_per_row, sheet.depth), (120, 140, 16, 8));
+        assert_eq!(sheet.cell, (20, 20));
+        assert_eq!(sheet.plane_offset(8), 8 * 16 * 140);
+        // La maschera copre almeno un pixel del centro di ogni fiore aperto.
         let mask = &sheet.data[sheet.plane_offset(8)..];
-        assert!(
-            (0..6).all(|place| (0..16).any(|y| mask[y * 12 + place * 2] | mask[y * 12 + place * 2 + 1] != 0))
-        );
+        let shown = |x: usize, y: usize| mask[y * 16 + x / 8] >> (7 - x % 8) & 1 == 1;
+        assert!((0..6).all(|place| shown(place * 20 + 10, 10)));
     }
 
     #[test]
@@ -348,6 +367,25 @@ mod tests {
         assert_eq!(metrics.glyph(b'\n'), None);
         assert_eq!(metrics.glyph(0x7F), None);
         assert_eq!(metrics.advance(b"11"), 2 * u32::from(advance));
+    }
+
+    #[test]
+    fn the_digits_are_ten_brushed_cells_from_zero() {
+        let sheet = Sheet::parse(DIGITS).unwrap();
+        let metrics = Metrics::parse(DIGIT_METRICS).unwrap();
+        assert_eq!((metrics.first, metrics.count, metrics.columns), (b'0', 10, 10));
+        assert_eq!(metrics.cell, sheet.cell);
+        assert_eq!(sheet.width, 10 * sheet.cell.0);
+        assert_eq!(metrics.baseline, metrics.origin + 14);
+        let (corner, advance) = metrics.glyph(b'7').unwrap();
+        assert_eq!(corner, (7 * metrics.cell.0, 0));
+        assert_eq!(advance, 176);
+        let ink = metrics.ink(b'8').unwrap();
+        assert!(ink > metrics.origin + 6 && ink < metrics.cell.0);
+        assert_eq!(metrics.ink(b'a'), None);
+        assert_eq!(metrics.width(b""), 0);
+        assert_eq!(metrics.width(b"8"), u32::from(ink - metrics.origin) * 16);
+        assert_eq!(metrics.width(b"88"), 176 + u32::from(ink - metrics.origin) * 16);
     }
 
     #[test]

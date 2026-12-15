@@ -55,45 +55,28 @@ impl Palette {
         self.table[1 + count * 3] = 0;
     }
 
+    /// I colori `range` fusi da quelli di `from` a quelli di `to`, byte RGB, per `share`
+    /// sedicesimi.
+    pub fn blend(&mut self, from: &[u8], to: &[u8], range: core::ops::Range<usize>, share: u32) {
+        let share = share.min(16);
+        for index in range.filter(|index| *index < COLOURS) {
+            for channel in 0..3 {
+                let at = index * 3 + channel;
+                let (Some(&from), Some(&to)) = (from.get(at), to.get(at)) else {
+                    continue;
+                };
+                let value = (u32::from(from) * (16 - share) + u32::from(to) * share) / 16;
+                self.table[1 + at] = value * 0x0101_0101;
+            }
+        }
+    }
+
     fn as_ptr(&self) -> *const u32 {
         self.table.as_ptr()
     }
 }
 
 impl Default for Palette {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-/// Una RastPort: 100 byte, allineati.
-#[derive(Debug)]
-#[repr(C, align(4))]
-pub struct RastPort([u8; offsets::RAST_PORT_SIZE]);
-
-impl RastPort {
-    /// Una RastPort da inizializzare.
-    #[must_use]
-    pub const fn new() -> Self {
-        Self([0; offsets::RAST_PORT_SIZE])
-    }
-
-    /// Il puntatore per le funzioni di graphics.library.
-    pub fn as_ptr(&mut self) -> Ptr {
-        self.0.as_mut_ptr()
-    }
-
-    /// Inizializza la RastPort per disegnare su `bit_map`.
-    pub fn init(&mut self, gfx: Graphics, bit_map: Ptr) {
-        // SAFETY: 100 byte nostri, la misura di una RastPort; la BitMap è valida.
-        unsafe {
-            gfx.init_rast_port(self.as_ptr());
-            poke32(self.as_ptr(), offsets::RAST_PORT_BIT_MAP, bit_map as u32);
-        }
-    }
-}
-
-impl Default for RastPort {
     fn default() -> Self {
         Self::new()
     }
@@ -114,7 +97,6 @@ pub struct Display {
     back: usize,
     safe_to_write: bool,
     safe_to_change: bool,
-    rast_ports: [RastPort; 2],
 }
 
 /// Il puntatore vuoto: controllo, una riga trasparente e fine, in Chip RAM.
@@ -143,7 +125,6 @@ impl Display {
             back: 1,
             safe_to_write: true,
             safe_to_change: true,
-            rast_ports: [RastPort::new(), RastPort::new()],
         };
         if display.open_all(palette) { Ok(display) } else { Err(Problem::NoScreen) }
     }
@@ -242,8 +223,6 @@ impl Display {
                 poke32(info, offsets::DBUF_SAFE_REPLY_PORT, self.safe_port as u32);
                 poke32(info, offsets::DBUF_DISP_REPLY_PORT, self.shown_port as u32);
             }
-            let bit_map = self.bit_map(index);
-            self.rast_ports[index].init(self.gfx, bit_map);
         }
         true
     }
@@ -265,11 +244,6 @@ impl Display {
     #[must_use]
     pub const fn back(&self) -> usize {
         self.back
-    }
-
-    /// La RastPort del buffer su cui si disegna.
-    pub fn back_rast_port(&mut self) -> Ptr {
-        self.rast_ports[self.back].as_ptr()
     }
 
     /// La RastPort dello schermo, per la BitMap amica.

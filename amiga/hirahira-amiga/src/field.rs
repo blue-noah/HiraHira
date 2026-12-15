@@ -1,11 +1,20 @@
-//! Il campo cella per cella: che cosa c'è in ogni cella, e la cella composta in memoria nostra.
+//! Il campo cella per cella: che cosa c'è in ogni cella, e il campo composto in memoria nostra.
 //!
 //! Disegnare i fiori con `BltMaskBitMapRastPort` costava più di un millisecondo a fiore sul 68030
 //! della macchina di riferimento: con 8 bitplane il chipset lascia poco spazio sul bus della Chip
-//! RAM, e la funzione fa più passate per piano. Le celle del campo invece sono allineate a 16
-//! pixel, cioè a una parola per piano: la CPU compone ogni cella in Fast RAM, dal dipinto e dalle
-//! tavole che stanno lì, e scrive in Chip RAM solo il risultato, 8 piani per 16 righe. E solo le
-//! celle cambiate dall'ultima volta che si è disegnato in quel buffer.
+//! RAM, e la funzione fa più passate per piano. Così la CPU compone il campo in Fast RAM, dal
+//! dipinto e dalle tavole che stanno lì, e scrive in Chip RAM solo le celle cambiate dall'ultima
+//! volta che si è disegnato in quel buffer.
+//!
+//! Le celle sono di 20 pixel, quindi non stanno su una parola: la riga di una cella in un piano
+//! sta sempre in una parola lunga che comincia su una parola, spostata di 0, 4, 8 o 12 bit
+//! ([`Span`]). Il campo intero si tiene composto in una [`Image`], larga 8 parole: per scrivere
+//! una cella si copiano le sue due parole per riga e per piano. I bit delle celle vicine che
+//! finiscono nelle stesse parole sono quelli di adesso: se la vicina è cambiata si riscrive anche
+//! lei, se no in quel buffer c'è già la stessa cosa.
+//!
+//! Che cosa disegnare in una cella resta astratto ([`Stack`], [`Art`]): se un giorno i fiori che
+//! si muovono andranno sugli sprite dell'hardware, qui resteranno solo quelli posati.
 
 use crate::look::{CELL, FIELD, Placed, Sprite};
 
@@ -17,15 +26,19 @@ pub const ROWS: usize = 12;
 pub const CELLS: usize = COLUMNS * ROWS;
 /// I piani.
 pub const PLANES: usize = 8;
-/// Una cella composta: 16 righe di una parola per piano.
-pub type Words = [[u16; 16]; PLANES];
+/// Il lato di una cella, in pixel.
+pub const SIDE: usize = CELL as usize;
+/// Le righe del campo.
+pub const HEIGHT: usize = ROWS * SIDE;
+/// Le parole di una riga del campo in un piano: 120 pixel stanno in 8 parole.
+pub const WORDS: usize = (COLUMNS * SIDE).div_ceil(16);
 
 /// Uno sprite in una cella: `dy` righe più in basso della cima della cella, anche negative.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Layer {
     /// Che cosa.
     pub sprite: Sprite,
-    /// Dove, rispetto alla cima della cella: da −15 a 15.
+    /// Dove, rispetto alla cima della cella: da −19 a 19.
     pub dy: i8,
 }
 
@@ -79,6 +92,38 @@ pub fn stacks(sprites: &[Placed]) -> [Stack; CELLS] {
     stacks
 }
 
+/// Dove sta la riga di una cella nelle parole del campo: la prima parola e di quanti bit è
+/// spostata la cella nella parola lunga che comincia lì.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Span {
+    /// La prima parola, da sinistra.
+    pub word: usize,
+    /// I bit a sinistra della cella nella parola lunga.
+    pub shift: u32,
+}
+
+impl Span {
+    /// La colonna `column` del campo.
+    #[must_use]
+    pub const fn of(column: usize) -> Self {
+        let x = column * SIDE;
+        #[allow(clippy::cast_possible_truncation, reason = "meno di 16")]
+        let shift = (x % 16) as u32;
+        Self { word: x / 16, shift }
+    }
+
+    /// I bit della cella nella parola lunga.
+    #[must_use]
+    pub const fn mask(self) -> u32 {
+        CELL_BITS >> self.shift
+    }
+}
+
+/// I bit di una riga di cella, allineati a sinistra in una parola lunga.
+const CELL_BITS: u32 = !(u32::MAX >> SIDE);
+/// Il lato di una cella, in bit di una parola lunga.
+pub const SIDE_BITS: u32 = CELL.cast_unsigned() as u32;
+
 /// Dove stanno in Fast RAM le righe di uno sprite: piani grezzi a parole big-endian, come nei
 /// file `.planes`, con la maschera.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -89,40 +134,67 @@ pub struct Source<'a> {
     pub plane_stride: usize,
     /// Da una riga alla successiva.
     pub row_stride: usize,
-    /// La prima parola dello sprite dentro un piano.
+    /// Il primo byte della prima riga dello sprite dentro un piano.
     pub start: usize,
+    /// Il primo bit dello sprite in quel byte, da sinistra.
+    pub bit: u32,
     /// Dove comincia la maschera, come se fosse un piano in più.
     pub mask: usize,
+    /// La larghezza e l'altezza dello sprite, al massimo una cella.
+    pub size: (u32, usize),
 }
 
 impl Source<'_> {
-    fn word(&self, at: usize) -> u16 {
-        self.data.get(at..at + 2).map_or(0, |pair| u16::from_be_bytes([pair[0], pair[1]]))
+    /// I bit di una riga a partire da `at`, allineati a sinistra; zero oltre la tavola.
+    fn bits(&self, at: usize) -> u32 {
+        let byte = |offset: usize| self.data.get(at + offset).copied().map_or(0, u32::from);
+        let long = byte(0) << 24 | byte(1) << 16 | byte(2) << 8 | byte(3);
+        (long << self.bit) & !(u32::MAX >> self.size.0.min(SIDE_BITS))
     }
 }
 
-/// Uno sprite pronto da comporre: la maschera e gli 8 piani, già tagliati dalla maschera, una
-/// parola per riga. Le righe di un piano stanno vicine come quelle della cella.
+/// Uno sprite pronto da comporre: per ogni riga la maschera e gli 8 piani, già tagliati dalla
+/// maschera, una parola lunga ciascuno allineata a sinistra.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Tile {
-    masks: [u16; 16],
-    planes: Words,
+    masks: [u32; SIDE],
+    rows: [[u32; PLANES]; SIDE],
 }
 
 impl Tile {
     /// Uno sprite vuoto.
-    pub const EMPTY: Self = Self { masks: [0; 16], planes: [[0; 16]; PLANES] };
+    pub const EMPTY: Self = Self { masks: [0; SIDE], rows: [[0; PLANES]; SIDE] };
 
     /// Ritaglia lo sprite dalla sua tavola.
     #[must_use]
     pub fn cut(source: &Source) -> Self {
         let mut tile = Self::EMPTY;
-        for row in 0..16 {
+        let rows = tile.masks.iter_mut().zip(&mut tile.rows).take(source.size.1);
+        for (row, (mask, planes)) in rows.enumerate() {
             let offset = source.start + row * source.row_stride;
-            let mask = source.word(source.mask + offset);
-            tile.masks[row] = mask;
-            for (plane, words) in tile.planes.iter_mut().enumerate() {
-                words[row] = source.word(plane * source.plane_stride + offset) & mask;
+            *mask = source.bits(source.mask + offset);
+            for (plane, bits) in planes.iter_mut().enumerate() {
+                *bits = source.bits(plane * source.plane_stride + offset) & *mask;
+            }
+        }
+        tile
+    }
+
+    /// Lo stesso sprite con i colori cambiati da `recolour`, pixel per pixel.
+    #[must_use]
+    pub fn recoloured(&self, recolour: impl Fn(u8) -> u8) -> Self {
+        let mut tile = Self { masks: self.masks, rows: [[0; PLANES]; SIDE] };
+        for (row, planes) in tile.rows.iter_mut().enumerate() {
+            for bit in (0..SIDE).map(|x| 1_u32 << (31 - x)).filter(|bit| self.masks[row] & bit != 0) {
+                let colour = (0..PLANES)
+                    .filter(|&plane| self.rows[row][plane] & bit != 0)
+                    .fold(0_u8, |colour, plane| colour | 1 << plane);
+                let colour = recolour(colour);
+                for (plane, bits) in planes.iter_mut().enumerate() {
+                    if colour >> plane & 1 == 1 {
+                        *bits |= bit;
+                    }
+                }
             }
         }
         tile
@@ -135,21 +207,87 @@ pub trait Art {
     fn tile(&self, sprite: Sprite) -> Option<&Tile>;
 }
 
-/// Compone una cella in `cell`: sopra lo sfondo, gli sprite della pila.
-pub fn compose(stack: &Stack, background: &Words, art: &impl Art, cell: &mut Words) {
-    *cell = *background;
-    for layer in stack.layers() {
-        let Some(tile) = art.tile(layer.sprite) else {
-            continue;
-        };
-        // Le righe della cella toccate, e quelle dello sprite che ci cadono.
-        let shift = usize::from(layer.dy.unsigned_abs()).min(16);
-        let (cells, tiles) =
-            if layer.dy >= 0 { (shift..16, 0..16 - shift) } else { (0..16 - shift, shift..16) };
-        let masks = &tile.masks[tiles.clone()];
-        for (words, bits) in cell.iter_mut().zip(&tile.planes) {
-            for ((word, bits), mask) in words[cells.clone()].iter_mut().zip(&bits[tiles.clone()]).zip(masks) {
-                *word = (*word & !mask) | bits;
+/// Un rettangolo dello schermo a piani, largo `W` parole e alto `H` righe: riga per riga, gli 8
+/// piani uno dopo l'altro. Le righe dei piani di una stessa riga stanno vicine: chi compone le
+/// legge di fila.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Image<const W: usize, const H: usize> {
+    /// Le parole, riga per riga e piano per piano.
+    pub rows: [[[u16; W]; PLANES]; H],
+}
+
+/// Il campo: 8 parole per 240 righe.
+pub type Field = Image<WORDS, HEIGHT>;
+
+/// Due parole vicine come una parola lunga.
+#[must_use]
+pub fn long<const W: usize>(words: &[u16; W], word: usize) -> u32 {
+    u32::from(words[word]) << 16 | u32::from(words[word + 1])
+}
+
+/// Scrive una parola lunga in due parole vicine.
+#[allow(clippy::cast_possible_truncation, reason = "le due metà della parola lunga")]
+fn set_long<const W: usize>(words: &mut [u16; W], word: usize, value: u32) {
+    words[word] = (value >> 16) as u16;
+    words[word + 1] = value as u16;
+}
+
+impl<const W: usize, const H: usize> Image<W, H> {
+    /// La parola lunga che comincia alla parola `word` della riga `y` del piano `plane`.
+    #[must_use]
+    pub fn long(&self, plane: usize, y: usize, word: usize) -> u32 {
+        long(&self.rows[y][plane], word)
+    }
+
+    /// Mette lo sprite con l'angolo in (`x`, `y`). La riga dello sprite deve stare in una parola
+    /// lunga: `x % 16` più la sua larghezza al massimo 32. Le righe sotto l'immagine si perdono.
+    pub fn place(&mut self, tile: &Tile, x: usize, y: usize) {
+        let (word, shift) = (x / 16, u32::try_from(x % 16).unwrap_or(0));
+        let rows = self.rows.iter_mut().skip(y).zip(tile.masks.iter().zip(&tile.rows));
+        for (planes, (mask, bits)) in rows {
+            let over = mask >> shift;
+            for (words, bits) in planes.iter_mut().zip(bits) {
+                set_long(words, word, (long(words, word) & !over) | (bits >> shift));
+            }
+        }
+    }
+}
+
+impl Field {
+    /// Compone la cella `index`: sopra il dipinto `background`, gli sprite della pila. Tocca solo
+    /// i bit della cella.
+    pub fn compose(&mut self, index: usize, stack: &Stack, background: &Self, art: &impl Art) {
+        let (row, column) = (index / COLUMNS, index % COLUMNS);
+        let Span { word, shift } = Span::of(column);
+        let cell = Span::of(column).mask();
+        // Prima gli sprite fusi in uno, già spostati sui bit della cella.
+        let mut masks = [0_u32; SIDE];
+        let mut sprites = [[0_u32; PLANES]; SIDE];
+        for layer in stack.layers() {
+            let Some(tile) = art.tile(layer.sprite) else {
+                continue;
+            };
+            let skip = usize::try_from(-i32::from(layer.dy)).unwrap_or(0);
+            let start = usize::try_from(layer.dy).unwrap_or(0);
+            let lines = masks[start..].iter_mut().zip(&mut sprites[start..]);
+            for ((mask, bits), (source, planes)) in
+                lines.zip(tile.masks[skip..].iter().zip(&tile.rows[skip..]))
+            {
+                let over = source >> shift;
+                *mask |= over;
+                for (bits, plane) in bits.iter_mut().zip(planes) {
+                    *bits = (*bits & !over) | (plane >> shift);
+                }
+            }
+        }
+        // Poi riga per riga: fuori dalla cella quello che c'era, dentro il dipinto dove gli sprite
+        // non coprono, e gli sprite.
+        let lines = row * SIDE..(row + 1) * SIDE;
+        let rows = self.rows[lines.clone()].iter_mut().zip(&background.rows[lines]);
+        for ((planes, under), (mask, bits)) in rows.zip(masks.iter().zip(&sprites)) {
+            let shown = cell & !mask;
+            for ((words, under), bits) in planes.iter_mut().zip(under).zip(bits) {
+                set_long(words, word, (long(words, word) & !cell) | (long(under, word) & shown) | bits);
             }
         }
     }
@@ -177,20 +315,20 @@ mod tests {
     fn a_falling_blossom_touches_two_cells() {
         let stacks = stacks(&[at(0, FIELD.y + 5 * CELL + 6, 0)]);
         assert_eq!(stacks[5 * COLUMNS].layers().next(), Some(Layer { sprite: OPEN, dy: 6 }));
-        assert_eq!(stacks[6 * COLUMNS].layers().next(), Some(Layer { sprite: OPEN, dy: -10 }));
+        assert_eq!(stacks[6 * COLUMNS].layers().next(), Some(Layer { sprite: OPEN, dy: -14 }));
     }
 
     #[test]
     fn a_blossom_cut_above_the_field_keeps_its_true_top() {
-        // Dieci righe sopra il campo: se ne vedono sei nella prima cella.
-        let stacks = stacks(&[at(4, FIELD.y, 10)]);
-        assert_eq!(stacks[4].layers().next(), Some(Layer { sprite: OPEN, dy: -10 }));
+        // Dodici righe sopra il campo: se ne vedono otto nella prima cella.
+        let stacks = stacks(&[at(4, FIELD.y, 12)]);
+        assert_eq!(stacks[4].layers().next(), Some(Layer { sprite: OPEN, dy: -12 }));
         assert_eq!(stacks.iter().filter(|stack| **stack != Stack::EMPTY).count(), 1);
     }
 
     #[test]
     fn sprites_outside_the_field_do_not_count() {
-        let ema = Placed { sprite: OPEN, x: 195, y: 26, skip: 0 };
+        let ema = Placed { sprite: OPEN, x: 205, y: 26, skip: 0 };
         let between = Placed { sprite: OPEN, x: FIELD.x + 3, y: FIELD.y, skip: 0 };
         let below = at(0, FIELD.y + FIELD.height, 0);
         assert!(stacks(&[ema, between, below]).iter().all(|stack| *stack == Stack::EMPTY));
@@ -205,28 +343,48 @@ mod tests {
         assert_eq!(stack.layers().count(), 3);
     }
 
-    /// Un fiore di prova, una tavola di una cella: pieno nella metà sinistra dalla quarta
-    /// riga, con i pixel accesi nei piani pari.
-    fn half_blossom() -> [u8; 9 * 32] {
-        let mut data = [0; 9 * 32];
-        for row in 4..16 {
-            for plane in (0..8).step_by(2) {
-                data[plane * 32 + row * 2] = 0xFF;
-                data[plane * 32 + row * 2 + 1] = 0xFF;
+    #[test]
+    fn every_cell_row_fits_in_a_long_word_starting_on_a_word() {
+        assert_eq!(WORDS, 8);
+        let spans: Vec<(usize, u32)> =
+            (0..COLUMNS).map(|column| (Span::of(column).word, Span::of(column).shift)).collect();
+        assert_eq!(spans, [(0, 0), (1, 4), (2, 8), (3, 12), (5, 0), (6, 4)]);
+        assert_eq!(Span::of(0).mask(), 0xFFFF_F000);
+        assert_eq!(Span::of(3).mask(), 0x000F_FFFF);
+        assert!(spans.iter().all(|(word, _)| word + 1 < WORDS));
+    }
+
+    /// Una tavola di prova di due celle, larga 40 pixel: nella seconda cella un fiore pieno nella
+    /// metà sinistra dalla quarta riga, con i pixel accesi nei piani pari.
+    const STRIDE: usize = 6;
+    const PLANE: usize = STRIDE * SIDE;
+
+    fn half_blossom() -> [u8; 9 * PLANE] {
+        let mut data = [0; 9 * PLANE];
+        for row in 4..SIDE {
+            // I pixel da 20 a 29: dal quarto bit del byte 2 al byte 3 intero.
+            for plane in (0..8).step_by(2).chain([8]) {
+                data[plane * PLANE + row * STRIDE + 2] = 0x0F;
+                data[plane * PLANE + row * STRIDE + 3] = 0xFC;
             }
-            data[8 * 32 + row * 2] = 0xFF;
         }
         data
     }
 
-    struct HalfBlossom(Tile);
-
-    impl HalfBlossom {
-        fn new() -> Self {
-            let data = half_blossom();
-            Self(Tile::cut(&Source { data: &data, plane_stride: 32, row_stride: 2, start: 0, mask: 8 * 32 }))
-        }
+    fn tile() -> Tile {
+        let data = half_blossom();
+        Tile::cut(&Source {
+            data: &data,
+            plane_stride: PLANE,
+            row_stride: STRIDE,
+            start: 2,
+            bit: 4,
+            mask: 8 * PLANE,
+            size: (20, SIDE),
+        })
     }
+
+    struct HalfBlossom(Tile);
 
     impl Art for HalfBlossom {
         fn tile(&self, sprite: Sprite) -> Option<&Tile> {
@@ -235,42 +393,99 @@ mod tests {
     }
 
     #[test]
-    fn a_tile_keeps_only_the_pixels_under_its_mask() {
-        let tile = HalfBlossom::new().0;
-        assert_eq!((tile.masks[3], tile.planes[0][3]), (0, 0));
-        assert_eq!(tile.masks[4], 0xFF00);
-        assert_eq!(tile.planes.map(|plane| plane[4]), [0xFF00, 0, 0xFF00, 0, 0xFF00, 0, 0xFF00, 0]);
+    fn a_tile_keeps_only_the_pixels_under_its_mask_aligned_left() {
+        let tile = tile();
+        assert_eq!((tile.masks[3], tile.rows[3][0]), (0, 0));
+        assert_eq!(tile.masks[4], 0xFFC0_0000);
+        assert_eq!(tile.rows[4], [0xFFC0_0000, 0, 0xFFC0_0000, 0, 0xFFC0_0000, 0, 0xFFC0_0000, 0]);
         // Oltre la tavola si legge zero, cioè niente.
         let short = [0xFF_u8; 40];
-        let tile =
-            Tile::cut(&Source { data: &short, plane_stride: 32, row_stride: 2, start: 0, mask: 8 * 32 });
+        let tile = Tile::cut(&Source {
+            data: &short,
+            plane_stride: PLANE,
+            row_stride: STRIDE,
+            start: 0,
+            bit: 0,
+            mask: 8 * PLANE,
+            size: (20, SIDE),
+        });
         assert_eq!(tile, Tile::EMPTY);
     }
 
-    fn composed(stack: &Stack, background: &Words) -> Words {
-        let mut cell = [[0; 16]; PLANES];
-        compose(stack, background, &HalfBlossom::new(), &mut cell);
-        cell
+    #[test]
+    fn a_smaller_sprite_keeps_only_its_width_and_its_rows() {
+        let data = half_blossom();
+        let small = Tile::cut(&Source {
+            data: &data,
+            plane_stride: PLANE,
+            row_stride: STRIDE,
+            start: 2,
+            bit: 4,
+            mask: 8 * PLANE,
+            size: (6, 5),
+        });
+        assert_eq!(small.masks[4], 0xFC00_0000);
+        assert_eq!(small.rows[4][0], 0xFC00_0000);
+        assert_eq!((small.masks[5], small.rows[5][0]), (0, 0), "solo cinque righe");
     }
 
     #[test]
-    fn composing_cuts_the_sprite_into_the_background_through_its_mask() {
-        let background = [[0x0F0F_u16; 16]; PLANES];
-        assert_eq!(composed(&Stack::EMPTY, &background), background);
+    fn a_placed_sprite_covers_only_its_mask() {
+        let mut image = Image::<3, 30> { rows: [[[0x5555; 3]; PLANES]; 30] };
+        // Dal pixel 22: parola 1, spostato di 6 bit; dieci pixel pieni. Le righe dello sprite dalla
+        // quarta.
+        image.place(&tile(), 22, 20);
+        assert_eq!(image.long(0, 23, 1), 0x5555_5555, "sopra la maschera niente");
+        assert_eq!(image.long(0, 24, 1), 0x57FF_5555);
+        assert_eq!(image.long(1, 24, 1), 0x5400_5555);
+        assert_eq!(image.rows[24][0][0], 0x5555, "la parola prima resta");
+        // Le righe oltre l'immagine si perdono.
+        assert_eq!(image.long(0, 29, 1), 0x57FF_5555);
+    }
+
+    #[test]
+    fn a_tile_changes_colour_pixel_by_pixel() {
+        let grey = tile().recoloured(|colour| if colour == 0b0101_0101 { 0b1000_0011 } else { colour });
+        assert_eq!(grey.masks, tile().masks);
+        assert_eq!(grey.rows[4][0], 0xFFC0_0000);
+        assert_eq!(grey.rows[4][1], 0xFFC0_0000);
+        assert_eq!(grey.rows[4][2], 0);
+        assert_eq!(grey.rows[4][7], 0xFFC0_0000);
+        assert_eq!(grey.rows[3][7], 0, "fuori dalla maschera niente");
+    }
+
+    #[allow(clippy::large_stack_arrays, reason = "30 KB, sul Mac")]
+    fn painted(value: u16) -> Field {
+        Field { rows: [[[value; WORDS]; PLANES]; HEIGHT] }
+    }
+
+    #[test]
+    fn composing_cuts_the_sprite_into_its_cell_and_leaves_the_neighbours_alone() {
+        let background = painted(0x0F0F);
+        let mut image = painted(0x5555);
+        let art = HalfBlossom(tile());
+        // La colonna 1: dal bit 4 della parola 1. Prima il dipinto, senza sprite.
+        image.compose(1, &Stack::EMPTY, &background, &art);
+        assert_eq!(image.long(0, 0, 1), 0x5F0F_0F55, "solo i 20 bit della cella");
+        assert_eq!(image.rows[0][0][0], 0x5555, "la parola prima resta");
         let mut stack = Stack::EMPTY;
         stack.push(Layer { sprite: OPEN, dy: 2 });
-        let cell = composed(&stack, &background);
+        image.compose(COLUMNS + 1, &stack, &background, &art);
+        let y = SIDE;
         // Lo sprite comincia due righe più in basso e ha la maschera dalla sua quarta riga.
-        assert_eq!(cell[0][5], 0x0F0F);
-        assert_eq!(cell[0][6], 0xFF0F);
-        assert_eq!(cell[1][6], 0x000F);
+        assert_eq!(image.long(0, y + 5, 1), 0x5F0F_0F55);
+        assert_eq!(image.long(0, y + 6, 1), 0x5FFF_0F55, "dieci pixel dal bit 4");
+        assert_eq!(image.long(1, y + 6, 1), 0x5003_0F55, "nei piani dispari lo sprite è vuoto");
         let mut above = Stack::EMPTY;
-        above.push(Layer { sprite: OPEN, dy: -12 });
-        let cell = composed(&above, &background);
-        assert_eq!(cell[0][0..4], [0xFF0F; 4]);
-        assert_eq!(cell[0][4], 0x0F0F);
+        above.push(Layer { sprite: OPEN, dy: -16 });
+        image.compose(2 * COLUMNS + 3, &above, &background, &art);
+        // La colonna 3: dal bit 12 della parola 3. Restano quattro righe dello sprite.
+        let y = 2 * SIDE;
+        assert_eq!(image.long(0, y, 3), 0x555F_FF0F);
+        assert_eq!(image.long(0, y + 4, 3), 0x555F_0F0F);
         let mut missing = Stack::EMPTY;
         missing.push(Layer { sprite: Sprite::Frost, dy: 0 });
-        assert_eq!(composed(&missing, &background), background);
+        image.compose(0, &missing, &background, &art);
+        assert_eq!(image.long(0, 0, 0), 0x0F0F_0F0F, "solo il dipinto");
     }
 }

@@ -1,13 +1,17 @@
-//! Che cosa si vede: la disposizione dello schermo, il kakejiku e l'ema, e i fiori di ogni
-//! fotogramma con le loro animazioni semplici. Non sa come si disegna: dà rettangoli e sprite,
-//! che la piattaforma blitta.
+//! Che cosa si vede: i fiori di ogni fotogramma con le loro animazioni semplici, nel campo e
+//! nelle nicchie dell'ema. Non sa come si disegna: dà sprite che la piattaforma compone o blitta.
 //!
-//! La disposizione è quella delle anteprime della PR #35 (`amiga_preview` di `hirahira_assets`):
-//! il campo di 6 × 12 celle da 16 pixel, alto quanto il dipinto tra le bande, la seta e i bastoni
-//! del kakejiku attorno, l'ema appeso alla banda di sopra a destra.
+//! La disposizione dello schermo sta in [`layout`], lo stesso file con cui `hirahira_assets`
+//! dipinge kakejiku ed ema nei dipinti: il campo di 6 × 12 celle da 20 pixel, a tutta altezza
+//! con 8 righe sopra e sotto, e l'ema accanto.
 
 use hirahira_core::{Cell, Event, Game, Phase, Position, VISIBLE_ROWS};
 use hirahira_garden::Season;
+
+#[path = "../../../crates/hirahira_assets/src/amiga/layout.rs"]
+pub mod layout;
+
+pub use layout::{CELL, DIGIT_HEIGHT, EMA_CHANGING, FIELD, LABEL, PREVIEWS, Rect, SCORE};
 
 /// I dipinti dell'Amiga, nell'ordine degli asset: le stagioni del giardino giapponese.
 const PAINTINGS: [&str; 4] = ["garden-spring", "garden-summer", "garden-autumn", "garden-winter"];
@@ -18,100 +22,6 @@ const PAINTINGS: [&str; 4] = ["garden-spring", "garden-summer", "garden-autumn",
 pub fn painting(season: Season) -> usize {
     let file = season.set().backdrop.file;
     PAINTINGS.iter().position(|painting| *painting == file).unwrap_or(0)
-}
-
-/// Il lato di una cella.
-pub const CELL: i16 = 16;
-/// Il campo: x, y, larghezza e altezza in pixel.
-pub const FIELD: Rect = Rect { x: 80, y: 32, width: 6 * CELL, height: 12 * CELL };
-/// L'ema: la x e la y del tetto, la larghezza.
-const EMA_LEFT: i16 = FIELD.x + FIELD.width + 13;
-const EMA_TOP: i16 = 12;
-const EMA_WIDTH: i16 = 3 * CELL + CELL / 5;
-/// Il corpo dell'ema, sotto il tetto.
-const BODY_TOP: i16 = EMA_TOP + CELL / 2;
-/// La carta del punteggio.
-const LABEL_TOP: i16 = BODY_TOP + 2 * CELL + 10;
-/// Le parti dell'ema che cambiano: nicchie e carta, da ridisegnare a ogni fotogramma.
-pub const EMA_CHANGING: Rect = Rect { x: EMA_LEFT + 4, y: BODY_TOP + 4, width: EMA_WIDTH - 8, height: 54 };
-/// Dove comincia la penna del punteggio, e la sua linea di base.
-pub const SCORE_PEN: (i16, i16) = (EMA_LEFT + 8, LABEL_TOP + CELL / 2 + 5);
-
-/// I colori fissi della palette (README di `assets/build/amiga`).
-mod pen {
-    /// La carta washi.
-    pub const PAPER: u8 = 5;
-    /// Il legno scuro dell'ema e dei bastoni.
-    pub const WOOD_DARK: u8 = 7;
-    /// Il tetto dell'ema e le punte dei bastoni.
-    pub const ROOF: u8 = 8;
-    /// Le nicchie dell'ema.
-    pub const NICHE: u8 = 9;
-    /// Il legno dell'ema.
-    pub const WOOD: u8 = 10;
-    /// L'oro del gancio.
-    pub const GOLD: u8 = 11;
-    /// La seta del kakejiku, per stagione.
-    pub const SILK: u8 = 12;
-    /// Il cordino del kakejiku, per stagione.
-    pub const CORD: u8 = 20;
-}
-
-/// Un rettangolo in pixel dello schermo.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Rect {
-    /// La x a sinistra.
-    pub x: i16,
-    /// La y in alto.
-    pub y: i16,
-    /// Larghezza.
-    pub width: i16,
-    /// Altezza.
-    pub height: i16,
-}
-
-/// Il kakejiku e l'ema senza i fiori, come rettangoli colorati sopra il dipinto, per la
-/// stagione `season` dell'anno, da 0 a 3: cambia il colore di seta e cordino.
-pub fn decorations(season: u8, mut paint: impl FnMut(Rect, u8)) {
-    let season = season % 4;
-    let silk = pen::SILK + season;
-    let cord = pen::CORD + season;
-    let mut fill = |x: i16, y: i16, width: i16, height: i16, colour: u8| {
-        paint(Rect { x, y, width, height }, colour);
-    };
-    // La seta attorno al campo, che sopra e sotto entra nelle bande.
-    let margin = 6;
-    let (left, top, width, height) = (FIELD.x - margin, FIELD.y, FIELD.width + 2 * margin, FIELD.height);
-    fill(left, top - 5, width, 5, silk);
-    fill(left, top + height, width, 5, silk);
-    fill(left, top, margin, height, silk);
-    fill(FIELD.x + FIELD.width, top, margin, height, silk);
-    // Il cordino che lo appende in cima allo schermo, e il gancio.
-    let centre = FIELD.x + FIELD.width / 2;
-    let reach = width / 2 - 8;
-    for step in 0..=reach {
-        let y = 4 + step * 15 / reach;
-        fill(centre - step - 1, y, 1, 1, cord);
-        fill(centre + step, y, 1, 1, cord);
-    }
-    fill(centre - 1, 2, 2, 2, pen::GOLD);
-    // I bastoni, con le punte.
-    fill(left - 1, top - 9, width + 2, 4, pen::WOOD_DARK);
-    fill(left - 4, top - 9, 3, 4, pen::ROOF);
-    fill(left + width + 1, top - 9, 3, 4, pen::ROOF);
-    fill(left - 1, top + height + 5, width + 2, 5, pen::WOOD_DARK);
-    fill(left - 5, top + height + 5, 4, 5, pen::ROOF);
-    fill(left + width + 1, top + height + 5, 4, 5, pen::ROOF);
-    // L'ema: il cordino, il tetto, il legno, due nicchie e la carta.
-    fill(EMA_LEFT + EMA_WIDTH / 2 - 1, 0, 2, EMA_TOP + 2, cord);
-    for row in 0..CELL / 2 {
-        let inset = CELL / 2 - row;
-        fill(EMA_LEFT + inset, EMA_TOP + row, EMA_WIDTH - 2 * inset, 1, pen::ROOF);
-    }
-    fill(EMA_LEFT, BODY_TOP, EMA_WIDTH, 3 * CELL + CELL / 2, pen::WOOD);
-    fill(EMA_LEFT + 4, BODY_TOP + 4, CELL + 4, 2 * CELL + 4, pen::NICHE);
-    fill(EMA_LEFT + CELL + 12, BODY_TOP + 8, CELL, 2 * CELL, pen::NICHE);
-    fill(EMA_LEFT + 4, LABEL_TOP, EMA_WIDTH - 8, CELL, pen::PAPER);
 }
 
 /// Un fotogramma della tavola dei fiori: la riga.
@@ -147,8 +57,7 @@ pub enum Sprite {
     Frost,
 }
 
-/// Uno sprite di 16 × 16 pixel sullo schermo. `skip` righe in alto restano fuori, sopra il
-/// campo.
+/// Uno sprite di una cella sullo schermo. `skip` righe in alto restano fuori, sopra il campo.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Placed {
     /// Che cosa.
@@ -292,8 +201,11 @@ impl Look {
                 }
             }
             // La coppia scende con continuità tra una riga e l'altra.
-            let drop = i16::try_from(u32::from(progress.elapsed) * 16 / u32::from(progress.total.max(1)))
-                .unwrap_or(0);
+            let drop = i16::try_from(
+                u32::from(progress.elapsed) * u32::from(CELL.cast_unsigned())
+                    / u32::from(progress.total.max(1)),
+            )
+            .unwrap_or(0);
             let frame = self.pair_frame();
             let kinds = pair.kinds();
             sprites.cell(Sprite::Blossom { place: kinds.pivot.index(), frame }, pair.pivot(), drop);
@@ -301,11 +213,8 @@ impl Look {
         }
         // Le anteprime nell'ema: la prossima coppia aperta, quella dopo in bocciolo.
         let next = game.next_pairs();
-        let previews = [
-            (0, Frame::Open, EMA_LEFT + 6, BODY_TOP + 6),
-            (1, Frame::Bud, EMA_LEFT + CELL + 12, BODY_TOP + 8),
-        ];
-        for (index, frame, x, y) in previews {
+        let previews = [(0, Frame::Open, PREVIEWS[0]), (1, Frame::Bud, PREVIEWS[1])];
+        for (index, frame, (x, y)) in previews {
             if let Some(kinds) = next.get(index) {
                 sprites.push(Placed {
                     sprite: Sprite::Blossom { place: kinds.satellite.index(), frame },
@@ -384,29 +293,11 @@ mod tests {
     }
 
     #[test]
-    fn the_field_fills_the_painting_between_the_bands() {
-        assert_eq!((FIELD.x, FIELD.y, FIELD.width, FIELD.height), (80, 32, 96, 192));
-        assert_eq!(FIELD.y + FIELD.height, 224);
-        assert_eq!(EMA_CHANGING.x + EMA_CHANGING.width, EMA_LEFT + EMA_WIDTH - 4);
-        const { assert!(EMA_CHANGING.y + EMA_CHANGING.height <= LABEL_TOP + CELL) };
-    }
-
-    #[test]
-    fn the_decorations_stay_on_the_screen_and_change_colour_with_the_season() {
-        let mut spring = Vec::new();
-        decorations(0, |rect, colour| spring.push((rect, colour)));
-        let mut winter = Vec::new();
-        decorations(3, |rect, colour| winter.push((rect, colour)));
-        assert_eq!(spring.len(), winter.len());
-        assert!(spring.iter().all(|(rect, _)| {
-            rect.x >= 0 && rect.y >= 0 && rect.x + rect.width <= 320 && rect.y + rect.height <= 256
-        }));
-        assert!(spring.iter().any(|(_, colour)| *colour == pen::SILK));
-        assert!(winter.iter().any(|(_, colour)| *colour == pen::SILK + 3));
-        assert!(!spring.iter().any(|(rect, _)| rect.x < FIELD.x + FIELD.width
-            && rect.x + rect.width > FIELD.x
-            && rect.y < FIELD.y + FIELD.height
-            && rect.y + rect.height > FIELD.y));
+    fn the_field_fills_the_screen_but_eight_rows_above_and_below() {
+        assert_eq!((FIELD.x, FIELD.y, FIELD.width, FIELD.height), (64, 8, 120, 240));
+        assert_eq!(FIELD.bottom(), 248);
+        assert_eq!(CELL, 20);
+        assert!(EMA_CHANGING.x > FIELD.right());
     }
 
     #[test]
@@ -500,6 +391,7 @@ mod tests {
             let sprites = look.sprites(&game);
             for placed in sprites.as_slice() {
                 assert!(placed.y >= 0 && placed.y + CELL - placed.skip <= 256);
+                assert!(placed.x >= 0 && placed.x + CELL <= 320);
                 assert!(placed.skip >= 0 && placed.skip < CELL);
             }
             let frames = |wanted: Frame| {

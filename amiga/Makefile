@@ -9,7 +9,8 @@
 #                 riferimento in Copperline; esce con 0 solo se l'impronta è quella del Mac
 #   make rust-probe-patched  la stessa prova, con il nostro llc corretto (llvm-patches/)
 #   make game     compila il gioco, build/game/HiraHira, tutto in Rust con il nostro llc
-#   make game-run lo avvia in Copperline; GAME_ARGS=DEMO lo fa giocare da solo
+#   make game-run lo avvia in Copperline; GAME_ARGS=DEMO lo fa giocare da solo, e con
+#                 GAME_ARGS="DEMO WINTER" comincia in inverno (o SPRING, SUMMER, AUTUMN)
 #   make game-demo  senza finestra: la dimostrazione gioca la partita di riferimento e il gioco
 #                 esce con 0 solo se l'impronta è quella del Mac
 #   make adf      il disco avviabile build/hirahira.adf, con il gioco nella Startup-Sequence

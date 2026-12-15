@@ -88,12 +88,6 @@ pub mod offsets {
     pub const WINDOW_USER_PORT: usize = 86;
     /// `struct Screen`: il ViewPort.
     pub const SCREEN_VIEW_PORT: usize = 44;
-    /// `struct Screen`: la RastPort.
-    pub const SCREEN_RAST_PORT: usize = 84;
-    /// `struct RastPort`: la BitMap.
-    pub const RAST_PORT_BIT_MAP: usize = 4;
-    /// `struct RastPort`: quanto è grande.
-    pub const RAST_PORT_SIZE: usize = 100;
     /// `struct GfxBase`: i bit del chipset acceso.
     pub const GFX_CHIP_REV_BITS: usize = 236;
     /// `struct IntuiMessage`: la classe e il codice.
@@ -114,8 +108,6 @@ pub mod offsets {
     pub const BIT_MAP_BYTES_PER_ROW: usize = 0;
     /// `struct BitMap`: i piani.
     pub const BIT_MAP_PLANES: usize = 8;
-    /// `struct BitMap`: quanto è grande.
-    pub const BIT_MAP_SIZE: usize = 40;
     /// `struct Task`: i limiti della pila.
     pub const TASK_SP_LOWER: usize = 58;
     /// `struct Task`: il limite alto della pila.
@@ -319,8 +311,6 @@ pub mod graphics {
     pub const BMF_CLEAR: u32 = 1;
     /// La copia semplice, `ABC|ABNC`.
     pub const MINTERM_COPY: u32 = 0xC0;
-    /// Il ritaglio con la maschera, `ABC|ABNC|ANBC`.
-    pub const MINTERM_COOKIE: u32 = 0xE0;
 
     /// graphics.library, aperta.
     #[derive(Clone, Copy, Debug)]
@@ -373,31 +363,6 @@ pub mod graphics {
             self.call(-924, &mut regs);
         }
 
-        /// `InitBitMap(bit_map, depth, width, height)`.
-        ///
-        /// # Safety
-        ///
-        /// `bit_map` punta a 40 byte scrivibili.
-        pub unsafe fn init_bit_map(self, bit_map: Ptr, depth: u32, width: u32, height: u32) {
-            let mut regs = Regs::default();
-            regs.a[0] = reg(bit_map);
-            regs.d[0] = depth;
-            regs.d[1] = width;
-            regs.d[2] = height;
-            self.call(-390, &mut regs);
-        }
-
-        /// `InitRastPort(rast_port)`.
-        ///
-        /// # Safety
-        ///
-        /// `rast_port` punta a 100 byte scrivibili.
-        pub unsafe fn init_rast_port(self, rast_port: Ptr) {
-            let mut regs = Regs::default();
-            regs.a[1] = reg(rast_port);
-            self.call(-198, &mut regs);
-        }
-
         /// `BltBitMap(source, sx, sy, destination, dx, dy, width, height, minterm, 0xFF, NULL)`.
         ///
         /// # Safety
@@ -424,63 +389,6 @@ pub mod graphics {
             regs.d[6] = minterm;
             regs.d[7] = 0xFF;
             self.call(-30, &mut regs);
-        }
-
-        /// `BltMaskBitMapRastPort(source, sx, sy, rast_port, dx, dy, width, height, minterm,
-        /// mask)`.
-        ///
-        /// # Safety
-        ///
-        /// La BitMap, la RastPort e la maschera sono valide, la maschera ha le misure dei piani
-        /// della sorgente, e i rettangoli ci stanno dentro.
-        pub unsafe fn blt_mask_bit_map_rast_port(
-            self,
-            source: Ptr,
-            from: (u32, u32),
-            rast_port: Ptr,
-            to: (u32, u32),
-            size: (u32, u32),
-            mask: Ptr,
-        ) {
-            let mut regs = Regs::default();
-            regs.a[0] = reg(source);
-            regs.d[0] = from.0;
-            regs.d[1] = from.1;
-            regs.a[1] = reg(rast_port);
-            regs.d[2] = to.0;
-            regs.d[3] = to.1;
-            regs.d[4] = size.0;
-            regs.d[5] = size.1;
-            regs.d[6] = MINTERM_COOKIE;
-            regs.a[2] = reg(mask);
-            self.call(-636, &mut regs);
-        }
-
-        /// `SetAPen(rast_port, pen)`.
-        ///
-        /// # Safety
-        ///
-        /// `rast_port` è valida.
-        pub unsafe fn set_a_pen(self, rast_port: Ptr, pen: u32) {
-            let mut regs = Regs::default();
-            regs.a[1] = reg(rast_port);
-            regs.d[0] = pen;
-            self.call(-342, &mut regs);
-        }
-
-        /// `RectFill(rast_port, x0, y0, x1, y1)`, estremi compresi.
-        ///
-        /// # Safety
-        ///
-        /// `rast_port` è valida e il rettangolo sta nella sua BitMap.
-        pub unsafe fn rect_fill(self, rast_port: Ptr, x0: u32, y0: u32, x1: u32, y1: u32) {
-            let mut regs = Regs::default();
-            regs.a[1] = reg(rast_port);
-            regs.d[0] = x0;
-            regs.d[1] = y0;
-            regs.d[2] = x1;
-            regs.d[3] = y1;
-            self.call(-306, &mut regs);
         }
 
         /// `LoadRGB32(view_port, table)`.
