@@ -472,6 +472,9 @@ fn line_planes<const WORDS: usize>(line: &mut [[u16; WORDS]; 4], pixels: &[u8]) 
     }
 }
 
+/// Il bit di `SPRxCTL` della posizione orizzontale a 35 ns, solo AGA.
+const SH0: u16 = 0x0008;
+
 /// Dove sta lo schermo per il DMA degli sprite: la posizione orizzontale del pixel 0 e la riga
 /// del semiquadro della riga 0.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -524,6 +527,15 @@ pub struct Placement {
 }
 
 impl Placement {
+    /// Lo stesso pezzo, mezzo pixel hires più a destra se `half`: il bit dei 35 ns di `SPRxCTL`.
+    #[must_use]
+    pub const fn shifted(mut self, half: bool) -> Self {
+        if half {
+            self.control.1 |= SH0;
+        }
+        self
+    }
+
     /// Il pezzo con le righe `lines` della striscia e la prima allo schermo in `(x, top)`, nel
     /// semiquadro `parity`; nulla se il semiquadro non ne ha righe.
     #[must_use]
@@ -1019,6 +1031,18 @@ mod tests {
         // Una riga più in basso, le varianti si scambiano.
         assert_eq!(Placement::of(Origin::PAL, (0, 32), 0..5, 0, false).unwrap().variant, 0);
         assert_eq!(Placement::of(Origin::PAL, (0, 26), 0..1, 1, false), None, "nessuna riga dispari");
+    }
+
+    #[test]
+    fn half_a_pixel_more_sets_the_35_ns_bit_only() {
+        let piece = Placement::of(Origin::PAL, (129, 30), 0..40, 0, false).unwrap();
+        let shifted = piece.shifted(true);
+        assert_eq!(shifted.control, (piece.control.0, piece.control.1 | 0x0008));
+        assert_eq!(piece.shifted(false), piece);
+        assert_eq!(
+            Shown::NEW.plan(Some(&shifted), Content { image: 1, lines: (0, 40) }).target(),
+            Some(Target::Variant(0))
+        );
     }
 
     #[test]

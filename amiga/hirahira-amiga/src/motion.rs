@@ -124,7 +124,9 @@ pub struct Follow {
 }
 
 /// La coppia da disegnare in un fotogramma: i due fiori, con l'angolo in alto a sinistra in
-/// pixel sullo schermo, e i loro posti.
+/// pixel sullo schermo, e i loro posti. In orizzontale c'è anche il mezzo pixel: gli sprite AGA si
+/// spostano di 35 ns, un quarto di pixel lowres; in verticale le righe sono già mezze righe del
+/// semiquadro, con l'interlacciato.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PairPlace {
     /// Il posti dei due fiori.
@@ -133,6 +135,8 @@ pub struct PairPlace {
     pub pivot: (i16, i16),
     /// Il fiore che gli gira attorno.
     pub satellite: (i16, i16),
+    /// Mezzo pixel in più a destra, per il perno e il satellite.
+    pub halves: (bool, bool),
 }
 
 impl Follow {
@@ -182,14 +186,19 @@ impl Follow {
         let reach = i32::from(CELL) * PIXEL;
         let turn = turn / ANGLE;
         let around = (x + reach * cosine(turn) / 16_384, y - reach * sine(turn) / 16_384);
-        Some(PairPlace { kinds: pair.kinds(), pivot: pixels(x, y), satellite: pixels(around.0, around.1) })
+        let (pivot, pivot_half) = pixels(x, y);
+        let (satellite, satellite_half) = pixels(around.0, around.1);
+        Some(PairPlace { kinds: pair.kinds(), pivot, satellite, halves: (pivot_half, satellite_half) })
     }
 }
 
-/// Un punto in 1/256 di pixel, arrotondato al pixel.
-fn pixels(x: i32, y: i32) -> (i16, i16) {
-    let round = |value: i32| i16::try_from((value + PIXEL / 2).div_euclid(PIXEL)).unwrap_or(0);
-    (round(x), round(y))
+/// Un punto in 1/256 di pixel, arrotondato al pixel in verticale e al mezzo pixel in orizzontale:
+/// il pixel e se c'è il mezzo in più.
+fn pixels(x: i32, y: i32) -> ((i16, i16), bool) {
+    let round = |value: i32, unit: i32| (value + unit / 2).div_euclid(unit);
+    let halves = round(x, PIXEL / 2);
+    let x = i16::try_from(halves.div_euclid(2)).unwrap_or(0);
+    ((x, i16::try_from(round(y, PIXEL)).unwrap_or(0)), halves.rem_euclid(2) == 1)
 }
 
 /// La posa della coppia a `step` su `total` del tempo della riga: scende solo se può cadere.
@@ -325,6 +334,34 @@ mod tests {
         }
         assert!(angles.iter().any(|(x, y)| *x > 5 && *y < -5), "passa in diagonale: {angles:?}");
         assert_eq!(*angles.last().unwrap(), (CELL, 0), "arriva a destra");
+    }
+
+    #[test]
+    fn a_point_rounds_to_the_half_pixel_across_and_the_line_down() {
+        assert_eq!(pixels(10 * PIXEL, 7 * PIXEL), ((10, 7), false));
+        assert_eq!(pixels(10 * PIXEL + 100, 7 * PIXEL + 100), ((10, 7), true));
+        assert_eq!(pixels(10 * PIXEL + 200, 7 * PIXEL + 200), ((11, 8), false));
+        assert_eq!(pixels(-PIXEL / 2, 0), ((-1, 0), true));
+    }
+
+    #[test]
+    fn a_sliding_pair_steps_half_a_pixel_at_a_time() {
+        let mut game = game();
+        let mut follow = Follow::default();
+        while !matches!(game.phase(), Phase::Playing(_)) {
+            game.step(Buttons::NONE);
+            follow.observe(&game);
+        }
+        game.step(Buttons::RIGHT);
+        follow.observe(&game);
+        let mut halves = false;
+        for _ in 0..30 {
+            game.step(Buttons::NONE);
+            follow.observe(&game);
+            halves |= follow.place(&game, 0).unwrap().halves.0;
+        }
+        assert!(halves, "a metà strada passa da mezzi pixel");
+        assert_eq!(follow.place(&game, 0).unwrap().halves, (false, false), "ferma, sulla griglia");
     }
 
     #[test]

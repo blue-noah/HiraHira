@@ -1711,10 +1711,13 @@ impl World {
         let origin = Origin::PAL;
         // La coppia: il perno negli sprite 2 e 3, davanti, il satellite nei 4 e 5.
         for flower in 0..2 {
+            let mut half = false;
             let placed = pair.filter(|_| !hidden).and_then(|(place, frame)| {
                 let (corner, kind) = if flower == 0 {
+                    half = place.halves.0;
                     (place.pivot, place.kinds.pivot)
                 } else {
+                    half = place.halves.1;
                     (place.satellite, place.kinds.satellite)
                 };
                 canvas.flower_image(flower, Flower { place: kind.index(), frame });
@@ -1722,9 +1725,10 @@ impl World {
             });
             for odd in [false, true] {
                 let channel = PAIR + 2 * flower + usize::from(odd);
-                let placement = placed
-                    .as_ref()
-                    .and_then(|(corner, lines)| Placement::of(origin, *corner, lines.clone(), parity, odd));
+                let placement = placed.as_ref().and_then(|(corner, lines)| {
+                    Placement::of(origin, *corner, lines.clone(), parity, odd)
+                        .map(|piece| piece.shifted(half))
+                });
                 let lines = placed.as_ref().map_or((0, 0), |(_, lines)| span(lines));
                 let content = Content { image: canvas.flower_images[flower], lines };
                 let write = canvas.shown[channel].plan(placement.as_ref(), content);
