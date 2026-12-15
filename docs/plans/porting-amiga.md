@@ -67,7 +67,7 @@ Scelta dell'utente del 15 dicembre 2026, sul ramo `feat/amiga-hires`, nato da `f
 - **Il convertitore** (`crates/hirahira_assets/src/amiga/copper.rs`) sceglie gli insiemi con un k-means a gruppi, ciascuno per le due fasce in cui vive, e retina con Floyd e Steinberg a metà forza in Oklab, tra i colori validi riga per riga. Kakejiku, ema e velo non si retinano.
 - **Il programma del copper** sono 723 istruzioni: una `WAIT` e i puntatori e la riga finta dei 7 canali degli sprite; `BPLCON4`; i primi due insiemi, i colori dello sboccio e quelli degli sprite; poi, per 15 fasce, una `WAIT` e i 16 colori del gruppo da ricaricare, in due passate. Con la ROM AROS la `UCopList` non lo può contenere: AROS la ricopia nella coda della lista del copper della BitMap, che ha posto per meno di 570 istruzioni contando quelle dei bitplane, e la sfonda (in Copperline la memoria si corrompeva). La `UCopList` contiene quindi solo un salto, `COP2LC` e `COPJMP2`, verso una delle due liste del copper del gioco, in Chip RAM, che finiscono con la fine del quadro. Il sistema riscrive `COP2LC` a ogni vertical blank, quindi il salto riparte a ogni quadro.
 - **Due liste, per i colori senza strappi.** Quando i colori cambiano, per una dissolvenza o lo sboccio, il gioco scrive la lista che non si vede e cambia il valore del salto nella `UCopList`; il sistema la rilegge a ogni `ChangeScreenBuffer`, e i colori nuovi arrivano tutti insieme con il buffer nuovo. Così la dissolvenza agisce su tutti i 64 colori e su tutte le fasce, e nessuna fascia resta a metà. All'avvio il gioco confronta la lista con il programma, parola per parola: 0 differenze.
-- **I dipinti sono chunky**, un byte per pixel, compressi con un LZ nostro (sezione 5); al cambio di stagione si decomprimono in Fast RAM e si convertono a piani nello sfondo con un c2p a fusioni (`planar.rs`), a schermo spento.
+- **I dipinti sono chunky**, un byte per pixel, compressi con un LZ nostro (sezione 5); al cambio di stagione si decomprimono riga per riga in un anello di 64 KB, ogni riga si converte a piani nel buffer nascosto con un c2p a fusioni (`planar.rs`), e il blitter copia lo schermo nell'altro buffer, a schermo spento.
 
 ## 3. Il tempo
 
@@ -214,7 +214,7 @@ La memoria oggi: in Chip RAM i due buffer dello schermo, il dipinto con kakejiku
 - **la brina** è ridisegnata dal rig `FROST` del desktop, ridotta da 160 a 40 pixel, nei tre toni del ghiaccio, 21–23, uguali in ogni stagione, con il contorno nell'ombra;
 - l'eseguibile pesa 678 KB e il disco ADF ne usa 675 KiB su 880: restano 204 KiB.
 
-Al cambio di stagione il gioco decomprime il dipinto in Fast RAM (320 KB) e lo converte a piani nello sfondo, in Chip RAM; le tavole si decomprimono anch'esse in Fast RAM. In Chip RAM: due buffer da 640×512 a 6 piani e lo sfondo, 720 KB, più le catene degli sprite e le due liste del copper.
+Al cambio di stagione il gioco decomprime il dipinto riga per riga in un anello di 103 righe, dentro il campo composto, e converte ogni riga a piani nel buffer nascosto; il blitter copia poi lo schermo nell'altro buffer. In chunky restano solo le parti del dipinto sotto il campo, l'ema che cambia e il pannello di debug, circa 141 KB; non c'è più uno sfondo a piani. In Chip RAM: due buffer da 640×512 a 6 piani, 480 KB, più le catene degli sprite, due per canale, e le due liste del copper. Sull'A1200 di serie tutto sta in Chip RAM, eseguibile compreso: dopo lo schermo restano circa 20 KB (correzione del 15 dicembre 2026: prima lo sfondo a piani e il dipinto intero in chunky, 566 KB, e lì lo schermo non si apriva).
 
 ## 6. Audio
 
@@ -485,12 +485,77 @@ Trovati e corretti durante il lavoro:
 - **la `UCopList` troppo lunga** per la ROM AROS (sezione 2): ora salta alle liste del gioco;
 - **il decodificatore**: le copie corte, quasi tutte, byte per byte invece di chiamare `memmove`.
 
+**Stato, 15 dicembre 2026: spingere l'A1200.** Sullo stesso ramo, dopo che l'utente ha provato l'hires. L'obiettivo: i momenti di calma a 50 semiquadri al secondo, e il 68020 dell'A1200 di serie come macchina su cui si decide se un'ottimizzazione vale.
+
+- **Il livello di debug, F10.** Un tasto fa il giro: spento, numeri, numeri e barra dei colori. D era la prima scelta dell'utente, ma in `controls.rs` è già la freccia a destra (WASD), quindi resta F10. I numeri stanno in un pannello di 160×64 sotto l'ema, da (400, 216), con la carta e l'inchiostro fissi (colori 1 e 2), e si rifanno due volte al secondo: aggiornamenti e semiquadri al secondo, ms per semiquadro, medio e peggiore, semiquadri saltati, sprite in ritardo, pila, momento (calma, sboccio, petali, cambio) e il costo di ogni parte (core, disegno, sprite, colori). Sotto l'ema il pannello copre solo dipinto: non tocca il campo né le parti dell'ema che cambiano, e la sua riscrittura, 160×64 pixel due volte al secondo, si somma al disegno solo quando cambia. La barra scrive `COLOR00` all'inizio di ogni parte, ma aspetta che finiscano le righe in cui il copper carica colori in un altro banco (`Program::banked_lines`), così non cambia mai un colore del dipinto; il sistema rimette il colore 0 a ogni quadro. Spento, il livello costa un confronto a semiquadro. Il rapporto sulla console, all'uscita, divide ogni misura per momento.
+- **Il 68020.** Il gioco si compila per il 68020 (`target-cpu=M68020`, `GAME_CPU` nel `Makefile`), e gira uguale sul 68030. `amiga/a1200-stock.toml` è il profilo di Copperline dell'A1200 di serie: 68EC020 a 14 MHz e 2 MB di Chip RAM, senza Fast RAM. `make game-run MACHINE=a1200-stock.toml` e `make game-demo MACHINE=…` scelgono la macchina.
+- **La Chip RAM dell'A1200 di serie.** Prima il gioco non apriva lo schermo: dopo il caricamento restano 1,1 MB di Chip RAM, e il gioco ne voleva 1,4. Ora:
+  - il dipinto non si tiene più intero in chunky (320 KB) né in un terzo bitmap (246 KB): si decomprime riga per riga in un anello di 103 righe (64,4 KB, più della finestra di 64 KB del formato), dentro il campo composto che si ricompone comunque; ogni riga si converte a piani nel buffer nascosto, e il blitter copia lo schermo nell'altro buffer, a schermo spento. In chunky restano solo le parti sotto il campo, sotto l'ema che cambia e sotto il pannello di debug (circa 141 KB);
+  - sull'A1200 di serie: 1,13 MB liberi all'avvio, 0,61 MB prima dello schermo, circa 20 KB con lo schermo aperto. L'eseguibile è di 685 KB: 118 di codice e 567 di asset, di cui 526 i quattro dipinti del giardino;
+  - il cambio di dipinto costa di più: decomprimere a righe con il c2p di ogni riga, 2,1–2,3 s sul 68030 (erano 1,5 + 0,2), circa 6 s sull'A1200 di serie, a schermo spento;
+  - con la ROM AROS e poca memoria, `OpenScreen` e `AllocScreenBuffer` hanno liberato due volte lo stesso blocco ("Memory freed twice", `FreeMem` chiamata dalla ROM) e poi la macchina si è fermata: succedeva solo prima di questo lavoro, quando la memoria non bastava, ed è della ROM AROS.
+- **Gli sprite: due varianti per canale.** Ogni canale ha due catene in Chip RAM, una per riga pari e una per dispari del semiquadro interlacciato. Se un pezzo si sposta senza un'immagine nuova si scrivono solo le due parole di controllo, e il puntatore del canale nelle due liste del copper quando cambia la variante: 4 byte invece della catena intera (`sprites::Shown`, `Write`, `Display::commit`). I quadrati di atterraggio rifanno l'immagine quando cambia il fiore, non quando si spostano.
+- **La coppia: un fiore per coppia di sprite.** Prima la coppia era un'immagine di 128 pixel sugli sprite 2–5, rifatta a ogni passo di una rotazione o di una scivolata: 13 ms sul 68030 e 64 ms sul 68020. Ora il perno sta sugli sprite 2 e 3, davanti, e il satellite sui 4 e 5, ognuno con la sua posizione: girare e scivolare scrivono solo le parole di controllo.
+- **I colori del copper da soli.** Lo sboccio, il banco della coppia e i colori dei petali toccano solo colori che carica il copper; non rileggono più il dipinto né ricaricano due volte i 256 colori della palette di sistema.
+- **La cache dei dati del 68030** si accende con `CacheControl` per la durata del gioco e si rimette com'era all'uscita. Copperline non ne modella i tempi: le misure non cambiano, il guadagno si vedrà su una scheda vera.
+- **`FMODE`**: il gioco cerca nelle liste del copper della View (`LOFCprList` e `SHFCprList`) il valore che il sistema scrive, e lo stampa nel rapporto. Con la ROM AROS non c'è: il suo driver video scrive il registro altrove, e Copperline non mostra i registri del chipset dalla riga di comando. Con 6 piani hires deve essere almeno a 32 bit, se no lo schermo non si vedrebbe; se sia a 64 bit resta da misurare, con una Kickstart vera o in WinUAE.
+
+Le misure, in Copperline 1.4.0 con la ROM AROS, 60 s sul 68030 e 90 s sull'A1200 di serie dall'avvio della dimostrazione. Lavoro, disegno, colori e sprite in ms per semiquadro mostrato, medio, e il peggiore del lavoro; "prima" è il ramo all'inizio del lavoro, compilato per il 68030 (sull'A1200 di serie: il primo gioco che apriva lo schermo, con lo stesso dipinto a righe):
+
+| Macchina, momento | Semiquadri mostrati | Saltati | Sprite in ritardo | Lavoro medio / peggiore | Disegno | Colori | Sprite |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 68030, calma, prima | 826 | 428 | 198 | 17,4 / 74,0 | 10,9 | 4,3 | 8,8 |
+| 68030, calma, dopo | 1015 | 250 | 27 | 11,9 / 63,7 | 9,5 | 3,8 | 4,0 |
+| 68030, sboccio, prima | 291 | 178 | 100 | 18,0 / 64,1 | 14,6 | 11,2 | 4,4 |
+| 68030, sboccio, dopo | 308 | 176 | 95 | 18,9 / 69,6 | 14,3 | 8,5 | 4,4 |
+| 68030, petali, prima | 254 | 222 | 100 | 25,5 / 84,6 | 12,7 | 4,3 | 15,8 |
+| 68030, petali, dopo | 295 | 183 | 142 | 22,1 / 74,6 | 10,9 | 3,8 | 10,2 |
+| A1200 di serie, calma, prima | 237 | 378 | 148 | 111,6 / 319,5 | 62,7 | 22,4 | 56,5 |
+| A1200 di serie, calma, dopo | 248 | 373 | 116 | 72,8 / 276,4 | 56,5 | 15,7 | 27,2 |
+| A1200 di serie, sboccio, prima | 125 | 199 | 58 | 104,3 / 355,4 | 77,6 | 54,4 | 23,4 |
+| A1200 di serie, sboccio, dopo | 151 | 239 | 64 | 96,8 / 392,1 | 84,7 | 31,1 | 22,9 |
+| A1200 di serie, petali, prima | 103 | 206 | 84 | 187,2 / 398,1 | 65,9 | 21,6 | 107,6 |
+| A1200 di serie, petali, dopo | 100 | 200 | 83 | 134,0 / 343,0 | 64,5 | 15,4 | 65,7 |
+
+La partita di riferimento intera sul 68030 dà ancora `8007f19c`, prima e dopo; "prima" qui è già compilato per il 68020, con il livello di debug:
+
+| Momento | Semiquadri mostrati | Saltati | Sprite in ritardo | Lavoro medio / peggiore |
+| --- | --- | --- | --- | --- |
+| calma, prima | 6577 | 3327 | 1455 | 18,2 / 78,1 |
+| calma, dopo | 8359 | 1968 | 180 | 11,7 / 70,2 |
+| sboccio, prima | 1488 | 1094 | 448 | 23,8 / 83,6 |
+| sboccio, dopo | 1571 | 1012 | 508 | 20,8 / 77,1 |
+| petali, prima | 869 | 685 | 335 | 26,9 / 94,8 |
+| petali, dopo | 983 | 576 | 406 | 22,0 / 81,7 |
+| cambio di stagione, prima | 1155 | 1471 | 439 | — |
+| cambio di stagione, dopo | 1158 | 1039 | 251 | — |
+
+Sull'A1200 di serie la partita intera non finisce in 900 s emulati: il core recupera al più tre semiquadri a giro, e con giri da 75–140 ms il gioco lì va più piano del tempo vero.
+
+Nella calma sul 68030 gli sprite in ritardo sono passati da 198 a 27 in un minuto e il lavoro medio da 17,4 a 11,9 ms, sotto il budget di 20; i semiquadri saltati restano, perché il disegno del campo, 9,5 ms in media, si somma a sprite e colori e nei semiquadri in cui cambiano celle supera i 20 ms. Sull'A1200 di serie il lavoro medio della calma è sceso di un terzo, ma resta quasi quattro volte il budget: il disegno pesa più di tutto il resto insieme. Le sonde di misura, tolte prima dei commit, dicevano dove: sul 68020 un'ema ricomposta costa 25 ms, comporre le celle cambiate 10 ms e scriverle 15 ms, a ogni semiquadro le pile delle celle 3,6 ms, la lista delle celle cambiate 3,7 ms e gli sprite del campo 4,7 ms.
+
+**Le proposte**, per cambi grandi che l'utente deve decidere; niente è fatto.
+
+- **Il blitter per le celle.** Oggi ogni cella cambiata si compone in Fast RAM, o in Chip RAM sull'A1200 di serie, e si scrive con il c2p in tutti e due i buffer: due c2p per cella. Il blitter può copiare la cella dal buffer appena mostrato a quello nascosto (6 piani, 40×40: circa 6 × 40 × 3 parole), in parallelo con la CPU, che intanto prepara gli sprite; un `QBlit` o un'attesa del blitter prima del cambio di buffer. Sull'A1200 di serie toglie metà del costo della scrittura delle celle; con `BLTPRI` acceso il blitter ruba alla CPU tutti i cicli liberi della Chip RAM, e lì la CPU legge il codice dalla Chip RAM: va misurato, con e senza. Lo stesso vale per il ripristino del dipinto sotto il pannello di debug e per le cifre dell'ema.
+- **Il blitter con la maschera (cookie-cut)** per i fiori: servono i fiori a piani con la loro maschera, in Chip RAM (circa 42 fiori × 7 fotogrammi × 1,2 KB a piano), e la Chip RAM dell'A1200 di serie non ne ha. Con i dipinti letti dal disco (sotto) sì.
+- **I bitplane interleaved per tutto lo schermo.** Le righe dei 6 piani una dopo l'altra (modulo = 5 righe): un blit con la maschera copre i 6 piani in una sola operazione invece di sei, e la CPU scrive una cella con un solo puntatore che avanza. Costi: l'esportatore scrive i dipinti già a piani interleaved, o il c2p di riga scrive nell'ordine nuovo (`planar.rs`, il c2p in assembler, `Planes::write`); con `AllocBitMap` e `BMF_INTERLEAVED` lo schermo resta del sistema; il copper non cambia, i puntatori dei piani li scrive il sistema. È il prerequisito delle due proposte sopra.
+- **Il doppio playfield.** AGA hires interlacciato con 2 × 4 piani: dietro il dipinto e il velo, davanti il campo, la coppia nel campo, l'ema e i numeri.
+  - I colori: il playfield 2 sceglie il suo banco con `PF2OF` in `BPLCON3` (per esempio 16 colori da 16 a 31), il playfield 1 usa 0–15, con lo 0 trasparente; gli sprite restano su 224–255 con `BPLCON4`. Il copper ricarica a fasce i 16 colori del dipinto, come oggi, ma ogni fascia ne vede 16 invece di 32, più i fissi; davanti 15 colori e il trasparente, per i fiori di una stagione, la carta e l'inchiostro: oggi i fiori ne hanno 18 più i 3 della brina, quindi servirebbe una famiglia di colore in meno, o i colori che cambiano a fasce anche davanti.
+  - Il guadagno: il dipinto non si ripristina più sotto le celle né sotto l'ema, e il velo non si ridisegna; una cella che si svuota è una cella di zeri nei piani davanti. Il campo e l'ema si possono spostare sopra il dipinto (parallasse) cambiando solo i puntatori o lo scorrimento di un playfield.
+  - Il costo in DMA: hires a 640 pixel sono 160 cicli di colore per riga. Con `FMODE` = 3 (64 bit) un piano costa 10 cicli per riga: 6 piani 60 cicli, 8 piani 80; restano alla CPU e al blitter 100 cicli invece di 80, il 20 % in meno nelle righe dello schermo. Con `FMODE` a 32 bit un piano costa 20 cicli: 6 piani 120, 8 piani tutti i 160, che non si può. Il doppio playfield a 8 piani chiede quindi `FMODE` = 3, e sull'A1200 di serie, dove la CPU legge anche il codice dalla Chip RAM, rallenta tutto il resto; a 4 + 3 piani (7) i cicli sono 70, e davanti restano 7 colori.
+  - Il velo: oggi è nel dipinto, nei colori della fascia. Dietro un doppio playfield lo si tiene nel dipinto (costa solo colori della fascia, come ora), o lo si fa davanti con un retino di un colore semitrasparente simulato, che con 15 colori costa uno di quelli.
+  - La qualità: un'anteprima statica della primavera, fatta con l'esportatore vero, 16 colori per fascia di 32 righe e lo stesso retino di oggi, accanto al dipinto di adesso, è in `doppio/confronto-intero.png` e `doppio/confronto-zoom.png` tra i file consegnati. I rosa dell'albero e il velo sono un poco più piatti, il resto quasi uguale. La simulazione è ottimista: non toglie le 4 righe di ricarica di ogni fascia.
+  - Le varianti miste: il doppio playfield solo nelle fasce del campo, cambiando `BPLCON0` dal copper (il campo occupa quasi tutta l'altezza, quindi serve a poco); o il dipinto a 6 piani com'è e il campo su un terzo piano di sprite riusati, che l'AGA non ha.
+- **I dipinti dal disco.** I quattro dipinti del giardino sono 526 KB dei 685 dell'eseguibile, in Chip RAM sull'A1200 di serie. Leggerli dal disco al cambio di stagione libera circa 390 KB di Chip RAM, quanto serve per i fiori a piani con la maschera; costa qualche secondo di floppy a schermo spento, o meno da disco fisso.
+- **`FMODE` e `BLTPRI`**: `FMODE` si legge con una Kickstart vera (sopra); `BLTPRI` si misura con le celle copiate dal blitter. Se il sistema lascia `FMODE` a 32 bit, i 6 piani prendono 120 dei 160 cicli di ogni riga, e scriverlo a 64 bit dal nostro copper ne libererebbe 60 per la CPU dell'A1200 di serie, che lì legge anche il codice: è la prima misura da fare su una macchina vera.
+
 **Cosa resta**, oltre ai passi 5–8:
 
 - il passo 1 corretto: llc in CI e i due cancelli dell'impronta;
 - il caso peggiore sotto i 20 ms sul 68030: comporre le celle con meno lavoro per riga (il backend m68k salva molti registri sulla pila), o spostare sugli sprite liberi anche i fiori che cadono dopo uno sboccio; misurare con la cache dati accesa come la lascia SetPatch su una Kickstart vera; poi la conferma in WinUAE;
-- **sullo schermo hires**, i 50 semiquadri al secondo: rifare in assembler anche la composizione delle celle e le catene degli sprite, preparare le catene una volta per parità quando la coppia e i quadrati non si muovono, ridisegnare dell'ema solo le righe che cambiano; misurare con la cache dei dati accesa;
-- il cambio di dipinto senza la pausa di 0,44 s (1,7 s sullo schermo hires): decomprimere il dipinto nuovo un poco per fotogramma mentre il vecchio si spegne;
+- **sullo schermo hires**, i 50 semiquadri al secondo: rifare in assembler anche la composizione delle celle, copiare le celle con il blitter dal buffer mostrato a quello nascosto, ridisegnare dell'ema solo le righe che cambiano; misurare la cache dei dati su una scheda vera. Le catene degli sprite per parità e la coppia che si sposta con le sole parole di controllo ci sono ("Spingere l'A1200", sopra);
+- sull'A1200 di serie, `FMODE` e `BLTPRI` misurati su una macchina vera, e le proposte di "Spingere l'A1200" decise dall'utente;
+- il cambio di dipinto senza la pausa di 0,44 s (2,1–2,3 s sullo schermo hires, circa 6 s sull'A1200 di serie): ora il dipinto si decomprime a righe, e le righe si possono spargere sui semiquadri mentre il vecchio si spegne;
 - le animazioni del passo 5: i fiori che cadono dopo uno sboccio, sugli sprite riusati in verticale o nel campo se sono troppi (i petali e lo sboccio con la palette ci sono, sul ramo `feat/amiga-bloom`); alla fine dell'onda i dischi nel tono del velo restano qualche decimo di secondo, finché le celle si ricompongono 4 alla volta;
 - il banco della coppia preparato sempre in anticipo, per togliere i 20 ms del caso in cui si converte tutto insieme;
 - gli sprite con una Kickstart vera: `VideoControl` per il banco, `HSTART` e `VSTART`, e se lì `ChangeExtSpriteA` funziona, per scrivere meno a mano;
@@ -500,13 +565,13 @@ Trovati e corretti durante il lavoro:
 
 | Tema | Nota |
 | --- | --- |
-| Espansione minima | misurato al passo 4: un A1200 di serie gioca, a circa 12 fotogrammi al secondo con le celle di 20 pixel, 11 con gli sprite, e con il tempo del gioco giusto (sezione 10). La macchina di riferimento resta quella con il 68030 |
+| Espansione minima | misurato al passo 4: un A1200 di serie gioca, a circa 12 fotogrammi al secondo con le celle di 20 pixel, 11 con gli sprite, e con il tempo del gioco giusto (sezione 10). Sullo schermo hires il gioco si compila per il 68020 e sull'A1200 di serie apre lo schermo con circa 20 KB di Chip RAM liberi; il lavoro della calma è di circa 73 ms a semiquadro, e lì il gioco va più piano del tempo vero ("Spingere l'A1200"). Le ottimizzazioni si decidono sul 68020 |
 | Costo del disegno | sullo schermo hires il gioco va a circa 25 giri al secondo invece di 50, con il campo a 12,5 (sezione 10): il codice del backend m68k è lento con la cache dei dati spenta; il c2p è già in assembler. Prima, misurato al passo 4: con 8 bitplane il blitter non bastava, e il campo lo compone la CPU (sezione 4). Restano sopra i 20 ms gli sbocci grandi e l'onda di fine stagione, fino a 40 ms con le celle di 20 pixel |
 | Dipinti a 160 colori | da approvare: le anteprime delle quattro stagioni sono state generate con il convertitore del passo 2. Sullo schermo hires i dipinti hanno 32 colori per fascia con il copper: la primavera in Copperline è uguale, pixel per pixel, al dipinto convertito, e quasi uguale all'anteprima dello studio |
 | Musica a 4 canali | va riarrangiata: 3 canali per la musica e 1 per gli effetti |
 | Una seconda base di codice | non c'è più: con la scelta di Rust il core è lo stesso delle altre piattaforme |
 | Rust su m68k | il backend di LLVM del nightly sbaglia; con le nostre sette patch la prova e il gioco passano (sezione 8). Il gioco ne ha trovati tre nuovi: ne verranno altri, e l'impronta in Copperline è il cancello. Le patch vanno riapplicate a ogni nightly |
-| La ROM AROS | due comportamenti visti con la ROM AROS, da verificare con una Kickstart vera, e aggirati nel gioco: il secondo buffer dello schermo nasce con la lista del copper nera, e `LoadRGB32` cambia solo la lista del buffer mostrato. La palette si carica quindi dopo ogni cambio di buffer all'avvio, e i passi pieni delle fusioni due volte. Per gli sprite, altri quattro: `ChangeExtSpriteA` blocca la macchina, `AllocSpriteDataA` non dà dati né sprite uniti, `VideoControl` non applica il banco degli sprite, e `DxOffset` e `DyOffset` sono zero; gli sprite si fanno quindi con una `UCopList` e catene scritte dal gioco (sezione 4) |
+| La ROM AROS | due comportamenti visti con la ROM AROS, da verificare con una Kickstart vera, e aggirati nel gioco: il secondo buffer dello schermo nasce con la lista del copper nera, e `LoadRGB32` cambia solo la lista del buffer mostrato. La palette si carica quindi dopo ogni cambio di buffer all'avvio, e i passi pieni delle fusioni due volte. Per gli sprite, altri quattro: `ChangeExtSpriteA` blocca la macchina, `AllocSpriteDataA` non dà dati né sprite uniti, `VideoControl` non applica il banco degli sprite, e `DxOffset` e `DyOffset` sono zero; gli sprite si fanno quindi con una `UCopList` e catene scritte dal gioco (sezione 4). Con poca Chip RAM `OpenScreen` e `AllocScreenBuffer` liberano due volte lo stesso blocco e la macchina si ferma; il gioco ora lascia memoria a sufficienza. `FMODE` non sta nelle liste della View |
 | Copperline è giovane | nato a giugno 2026: le misure importanti si confermano in WinUAE |
 | La ROM | per giocare con una Kickstart vera serve una ROM comprata, per esempio con Amiga Forever di Cloanto; non va nel repository |
 
