@@ -101,7 +101,7 @@ Il gioco usa il sistema operativo invece di programmare direttamente il chipset:
 
 - **Lo schermo:** schermo Intuition 320×256 a 256 colori, aperto con `OpenScreenTags`.
 - **Il doppio buffer:** `AllocScreenBuffer` e `ChangeScreenBuffer`, con `WaitTOF`.
-- **I disegni:** `BltBitMap` per ridisegnare lo schermo intero dal dipinto dopo il cambio di stagione. Le celle del campo e le parti dell'ema che cambiano le compone la CPU: correzione del passo 4, sotto.
+- **I disegni:** `BltBitMap` per ridisegnare lo schermo intero dal dipinto dopo il cambio di stagione. Le celle del campo e le parti dell'ema che cambiano le componeva la CPU (correzione del passo 4, sotto); sullo schermo hires a 6 piani interleaved le fa di nuovo il blitter, con una coda di `QBlit` in parallelo con la CPU (sezione 10, "Il blitter").
 - **La palette:** fusioni di stagione e grigio della pausa con `LoadRGB32` e `SetRGB32`.
 - **Le sfumature del copper**, se serviranno, solo con una `UCopList` di sistema (`CWAIT`, `CMOVE`), senza toccare i registri.
 - **Gli sprite dell'hardware:** `GetSprite`, il puntatore di `pointerclass` largo 64 e una `UCopList`; le catene di dati le scrive il gioco in Chip RAM, perché `ChangeExtSpriteA` con la ROM AROS non regge (sotto, "Gli sprite dell'hardware").
@@ -534,7 +534,7 @@ Sull'A1200 di serie la partita intera dà anch'essa `8007f19c`, ma non finisce i
 
 Nella calma sul 68030 gli sprite in ritardo sono passati da 198 a 27 in un minuto e il lavoro medio da 17,4 a 11,9 ms, sotto il budget di 20; i semiquadri saltati restano, perché il disegno del campo, 9,5 ms in media, si somma a sprite e colori e nei semiquadri in cui cambiano celle supera i 20 ms. Sull'A1200 di serie il lavoro medio della calma è sceso di un terzo, ma resta quasi quattro volte il budget: il disegno pesa più di tutto il resto insieme. Le sonde di misura, tolte prima dei commit, dicevano dove: sul 68020 un'ema ricomposta costa 25 ms, comporre le celle cambiate 10 ms e scriverle 15 ms, a ogni semiquadro le pile delle celle 3,6 ms, la lista delle celle cambiate 3,7 ms e gli sprite del campo 4,7 ms.
 
-**Le proposte**, per cambi grandi che l'utente deve decidere; niente è fatto.
+**Le proposte**, per cambi grandi che l'utente deve decidere. Le prime tre, il blitter per le celle, il blitter con la maschera e i bitplane interleaved, sono state approvate e fatte ("Il blitter", sotto); le altre restano proposte.
 
 - **Il blitter per le celle.** Oggi ogni cella cambiata si compone in Fast RAM, o in Chip RAM sull'A1200 di serie, e si scrive con il c2p in tutti e due i buffer: due c2p per cella. Il blitter può copiare la cella dal buffer appena mostrato a quello nascosto (6 piani, 40×40: circa 6 × 40 × 3 parole), in parallelo con la CPU, che intanto prepara gli sprite; un `QBlit` o un'attesa del blitter prima del cambio di buffer. Sull'A1200 di serie toglie metà del costo della scrittura delle celle; con `BLTPRI` acceso il blitter ruba alla CPU tutti i cicli liberi della Chip RAM, e lì la CPU legge il codice dalla Chip RAM: va misurato, con e senza. Lo stesso vale per il ripristino del dipinto sotto il pannello di debug e per le cifre dell'ema.
 - **Il blitter con la maschera (cookie-cut)** per i fiori: servono i fiori a piani con la loro maschera, in Chip RAM (circa 42 fiori × 7 fotogrammi × 1,2 KB a piano), e la Chip RAM dell'A1200 di serie non ne ha. Con i dipinti letti dal disco (sotto) sì.
@@ -549,12 +549,59 @@ Nella calma sul 68030 gli sprite in ritardo sono passati da 198 a 27 in un minut
 - **I dipinti dal disco.** I quattro dipinti del giardino sono 526 KB dei 685 dell'eseguibile, in Chip RAM sull'A1200 di serie. Leggerli dal disco al cambio di stagione libera circa 390 KB di Chip RAM, quanto serve per i fiori a piani con la maschera; costa qualche secondo di floppy a schermo spento, o meno da disco fisso.
 - **`FMODE` e `BLTPRI`**: `FMODE` si legge con una Kickstart vera (sopra); `BLTPRI` si misura con le celle copiate dal blitter. Se il sistema lascia `FMODE` a 32 bit, i 6 piani prendono 120 dei 160 cicli di ogni riga, e scriverlo a 64 bit dal nostro copper ne libererebbe 60 per la CPU dell'A1200 di serie, che lì legge anche il codice: è la prima misura da fare su una macchina vera.
 
+**Stato, 15 dicembre 2026: il blitter.** Sullo stesso ramo, dopo che l'utente ha approvato le prime tre proposte qui sopra. Le altre, il doppio playfield e i dipinti dal disco, restano proposte.
+
+- **Il livello di debug con D.** A e D non spostano più la coppia, restano le frecce; D fa il giro del livello di debug. W gira, S scende e Q gira all'indietro, come prima: restano senza le loro compagne di WASD.
+- **I bitplane interleaved.** Lo schermo si apre con `SA_Interleaved`: in una riga i 6 piani stanno uno dopo l'altro, 480 byte per riga. Non è servito toccare altro: il sistema scrive da sé il modulo nella lista del copper, il c2p scrive attraverso `BytesPerRow` e i puntatori dei piani della BitMap, e l'esportatore e la decompressione lavorano su righe chunky, che non vedono la disposizione dei piani. Il gioco controlla all'apertura che i due buffer siano davvero interleaved. Le catture del campo e dell'ema sono uguali pixel per pixel a prima.
+- **Il campo con il blitter.** Una cella cambiata si copia dal buffer mostrato, se lì c'è già com'è, o si rifà: il dipinto sotto il campo, a piani in Chip RAM, poi un blit con la maschera (cookie-cut, D = A·B + ¬A·C) per ogni fiore della pila, su tutti i 6 piani insieme. Le copie di parole intere leggono solo A (due cicli per parola invece di quattro): una cella sono due parole intere e mezza, 8 cicli per riga di un piano invece di 12. L'ema è divisa in due parti, le nicchie con le anteprime e la carta con il punteggio, che si rifanno una alla volta; le cifre sono immagini con la maschera, con una parola in più per lo spostamento. Il modello del blitter in `blitter.rs` fa gli stessi blit sul Mac, e le prove li confrontano con il campo composto in chunky di prima.
+- **CPU e blitter insieme.** I blit di un fotogramma vanno in una coda (`blits.rs`) e al sistema con un solo `QBlit`: la routine del nodo (`call.s`) fa partire il blit dopo nell'interrupt del blitter, e la pulizia manda un segnale al task. La CPU intanto scrive i colori e prepara gli sprite del semiquadro dopo, e aspetta il segnale con `Wait` solo prima del cambio di buffer: nessuna attesa attiva.
+- **La Chip RAM.** Il dipinto chunky sotto il campo e sotto l'ema, il campo composto e l'immagine dell'ema non ci sono più; al loro posto il dipinto a piani sotto il campo (86 KB) e sotto l'ema, e le immagini con la maschera dei fiori aperti e in bocciolo, della brina e dei fiori portati via (25 immagini da 2,8 KB) e delle cifre. Gli altri fotogrammi, nascita e rotazione, sono solo della coppia, sugli sprite. L'anello della decompressione sta nel buffer mostrato, nero mentre si dipinge. Sull'A1200 di serie, con lo schermo aperto, restano 103 KB di Chip RAM invece di 26.
+- **Gli sprite più leggeri.** Nella calma i semiquadri lenti erano quelli in cui la coppia o i quadrati di atterraggio avevano un'immagine nuova: fino a 10 e 14 ms sul 68030. Il fiore ora va dai pixel indicizzati ai piani con una chiamata del c2p per riga, senza l'immagine chunky, e il quadrato di atterraggio è una maschera di bit fissa messa nei piani del suo colore. Il giro dei petali usa lo stesso c2p per riga.
+- **Lo sboccio un passo per fotogramma**: i colori, poi le immagini dei fiori portati via, solo dei tipi della raffica, una per fotogramma: l'inizio di uno sboccio costava fino a 80 ms sul 68030. Le righe in cui il copper carica un altro banco si ricontano solo quando cambia il programma, non quando cambiano solo i valori dei colori: i colori dello sboccio costano la metà.
+- **La coppia al mezzo pixel.** La coppia che scivola o gira si sposta di mezzo pixel hires, 35 ns, il passo più fine degli sprite AGA (il bit `SH0` di `SPRxCTL`), cioè un quarto di pixel lowres. In verticale le righe sono già le mezze righe del semiquadro interlacciato. Più fotogrammi di rotazione non li ho fatti: ognuno chiede una riga in più alla tavola dei fiori di ogni stagione (11 KB in chunky, nella Chip RAM sull'A1200 di serie) e una conversione in più per fiore a ogni rotazione, proprio dove gli sprite costavano di più.
+- **`BLTPRI`** si accende con l'argomento `NASTY` per la durata della coda, e si spegne alla fine.
+
+Le misure nella partita di riferimento intera, in Copperline con la ROM AROS; "prima" è il ramo prima di questo lavoro (le stesse partite di "Spingere l'A1200"). Lavoro, disegno, colori, sprite e attesa dei blit in ms, medi; il disegno, i colori e l'attesa nei giri che disegnano, uno su due:
+
+| Macchina, momento | Semiquadri mostrati | Saltati | Sprite in ritardo | Lavoro medio / peggiore | Disegno | Colori | Sprite | Attesa dei blit |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 68030, calma, prima | 8359 | 1968 | 180 | 11,7 / 70,2 | 9,6 | 3,8 | 3,9 | — |
+| 68030, calma, dopo | 10 404 | 122 | 34 | 7,1 / 30,4 | 3,8 | 0,3 | 2,1 | 4,1 |
+| 68030, sboccio, prima | 1571 | 1012 | 508 | 20,8 / 77,1 | 15,9 | 8,8 | 4,9 | — |
+| 68030, sboccio, dopo | 2058 | 435 | 198 | 11,8 / 36,6 | 6,9 | 2,3 | 3,4 | 4,5 |
+| 68030, petali, prima | 983 | 576 | 406 | 22,0 / 81,7 | 13,1 | 3,9 | 9,3 | — |
+| 68030, petali, dopo | 1442 | 254 | 245 | 12,6 / 40,5 | 4,1 | 0,3 | 6,3 | 3,5 |
+| A1200 di serie, calma, prima | 3844 | 5532 | 1634 | 72,2 / 297,0 | 61,2 | 15,7 | 24,8 | — |
+| A1200 di serie, calma, dopo | 4048 | 5313 | 1740 | 40,4 / 112,5 | 19,6 | 2,8 | 15,0 | 11,6 |
+| A1200 di serie, sboccio, prima | 1101 | 1692 | 427 | 104,6 / 454,5 | 97,6 | 33,1 | 23,9 | — |
+| A1200 di serie, sboccio, dopo | 1173 | 1542 | 338 | 53,3 / 178,4 | 43,5 | 8,8 | 11,2 | 11,7 |
+| A1200 di serie, petali, prima | 464 | 904 | 320 | 126,3 / 423,2 | 73,2 | 16,0 | 54,7 | — |
+| A1200 di serie, petali, dopo | 517 | 952 | 355 | 78,4 / 186,5 | 21,3 | 3,1 | 36,3 | 11,9 |
+
+La partita dà `8007f19c` su tutte e due le macchine.
+
+"Colori", prima, comprendeva il cambio di buffer; dopo, il cambio è nell'attesa dei blit. Sul 68030, nella calma, i semiquadri saltati sono passati da 1968 a 122 (l'1,2 % di quelli della calma) e gli sprite in ritardo da 180 a 34; in un minuto dall'avvio della dimostrazione 5 saltati su 1289. Non è ancora "senza salti": i giri peggiori, fino a 30 ms, sono quelli in cui una coppia atterra e nello stesso giro cambiano l'ema, il banco e le immagini degli sprite. Nello sboccio e nei petali gli sprite in ritardo restano, 198 e 245: arrivano tardi quando il giro prima ha superato il semiquadro, e la coppia con loro. Per tenerla sempre puntuale bisognerebbe scrivere la coppia prima di tutto il resto anche quando le catene si rifanno di corsa, o dare ai petali un tetto di lavoro per semiquadro.
+
+Dove va il tempo sull'A1200 di serie, nella calma, in un giro che disegna (ms): tick del core 8,2; il disegno, cioè le pile delle celle, le celle cambiate e la scelta dei blit, 19,6; i colori 2,8; gli sprite 15,0; l'attesa dei blit 11,6. Il blitter lavora mentre la CPU fa colori e sprite, ma lì la CPU legge il codice dalla Chip RAM e i due si dividono gli stessi cicli, già pochi con 6 piani hires: l'attesa resta, anche dopo 18 ms di colori e sprite. Il lavoro medio della calma è sceso da 72,2 a 40,4 ms, il doppio del budget di 20.
+
+`BLTPRI` sull'A1200 di serie, nella stessa partita, acceso (`NASTY`) e spento:
+
+| Momento | Lavoro medio / peggiore, spento | acceso | Disegno, spento / acceso | Attesa dei blit, spento / acceso |
+| --- | --- | --- | --- | --- |
+| calma | 40,4 / 112,5 | 41,3 / 129,0 | 19,6 / 22,2 | 11,6 / 11,5 |
+| sboccio | 53,3 / 178,4 | 53,8 / 164,8 | 43,5 / 44,9 | 11,7 / 11,5 |
+| petali | 78,4 / 186,5 | 79,2 / 189,3 | 21,3 / 24,6 | 11,9 / 11,8 |
+
+Acceso, il blitter non finisce prima in modo che conti, e la CPU, che lavora in Chip RAM, rallenta: resta spento.
+
+Trovato durante il lavoro: l'errore 10 del backend (sezione 8) torna con una scrittura in un elemento di un array `static mut`; le sonde di misura, tolte prima dei commit, lo hanno aggirato con un puntatore passato da `core::hint::black_box`. Non è un errore nuovo.
+
 **Cosa resta**, oltre ai passi 5–8:
 
 - il passo 1 corretto: llc in CI e i due cancelli dell'impronta;
 - il caso peggiore sotto i 20 ms sul 68030: comporre le celle con meno lavoro per riga (il backend m68k salva molti registri sulla pila), o spostare sugli sprite liberi anche i fiori che cadono dopo uno sboccio; misurare con la cache dati accesa come la lascia SetPatch su una Kickstart vera; poi la conferma in WinUAE;
-- **sullo schermo hires**, i 50 semiquadri al secondo: rifare in assembler anche la composizione delle celle, copiare le celle con il blitter dal buffer mostrato a quello nascosto, ridisegnare dell'ema solo le righe che cambiano; misurare la cache dei dati su una scheda vera. Le catene degli sprite per parità e la coppia che si sposta con le sole parole di controllo ci sono ("Spingere l'A1200", sopra);
-- sull'A1200 di serie, `FMODE` e `BLTPRI` misurati su una macchina vera, e le proposte di "Spingere l'A1200" decise dall'utente;
+- **sullo schermo hires**, la calma senza salti sul 68030: i giri in cui una coppia atterra e cambiano insieme ema, banco e immagini degli sprite; la coppia sempre puntuale anche con sboccio e petali; misurare la cache dei dati su una scheda vera. Il blitter, le catene degli sprite per parità e la coppia che si sposta con le sole parole di controllo ci sono ("Il blitter", sopra);
+- sull'A1200 di serie, `FMODE` e `BLTPRI` misurati su una macchina vera (in Copperline `BLTPRI` non aiuta), e il disegno della CPU, la scelta dei blit, che lì costa 20 ms; il doppio playfield e i dipinti dal disco, se l'utente li sceglie;
 - il cambio di dipinto senza la pausa di 0,44 s (2,1–2,3 s sullo schermo hires, circa 6 s sull'A1200 di serie): ora il dipinto si decomprime a righe, e le righe si possono spargere sui semiquadri mentre il vecchio si spegne;
 - le animazioni del passo 5: i fiori che cadono dopo uno sboccio, sugli sprite riusati in verticale o nel campo se sono troppi (i petali e lo sboccio con la palette ci sono, sul ramo `feat/amiga-bloom`); alla fine dell'onda i dischi nel tono del velo restano qualche decimo di secondo, finché le celle si ricompongono 4 alla volta;
 - il banco della coppia preparato sempre in anticipo, per togliere i 20 ms del caso in cui si converte tutto insieme;
@@ -565,8 +612,8 @@ Nella calma sul 68030 gli sprite in ritardo sono passati da 198 a 27 in un minut
 
 | Tema | Nota |
 | --- | --- |
-| Espansione minima | misurato al passo 4: un A1200 di serie gioca, a circa 12 fotogrammi al secondo con le celle di 20 pixel, 11 con gli sprite, e con il tempo del gioco giusto (sezione 10). Sullo schermo hires il gioco si compila per il 68020 e sull'A1200 di serie apre lo schermo con circa 20 KB di Chip RAM liberi; il lavoro della calma è di circa 73 ms a semiquadro, e lì il gioco va più piano del tempo vero ("Spingere l'A1200"). Le ottimizzazioni si decidono sul 68020 |
-| Costo del disegno | sullo schermo hires il gioco va a circa 25 giri al secondo invece di 50, con il campo a 12,5 (sezione 10): il codice del backend m68k è lento con la cache dei dati spenta; il c2p è già in assembler. Prima, misurato al passo 4: con 8 bitplane il blitter non bastava, e il campo lo compone la CPU (sezione 4). Restano sopra i 20 ms gli sbocci grandi e l'onda di fine stagione, fino a 40 ms con le celle di 20 pixel |
+| Espansione minima | misurato al passo 4: un A1200 di serie gioca, a circa 12 fotogrammi al secondo con le celle di 20 pixel, 11 con gli sprite, e con il tempo del gioco giusto (sezione 10). Sullo schermo hires il gioco si compila per il 68020 e sull'A1200 di serie apre lo schermo con circa 100 KB di Chip RAM liberi; con il blitter il lavoro della calma è di circa 40 ms a semiquadro, il doppio del budget, e lì il gioco va più piano del tempo vero ("Il blitter"). Le ottimizzazioni si decidono sul 68020 |
+| Costo del disegno | sullo schermo hires il gioco va a circa 25 giri al secondo invece di 50, con il campo a 12,5 (sezione 10): il codice del backend m68k è lento con la cache dei dati spenta; il c2p è già in assembler. Prima, misurato al passo 4: con 8 bitplane il blitter non bastava, e il campo lo componeva la CPU (sezione 4); sullo schermo hires a 6 piani interleaved le celle e l'ema le fa il blitter, in parallelo con la CPU (sezione 10, "Il blitter"). Restano sopra i 20 ms gli sbocci grandi e l'onda di fine stagione, fino a 40 ms con le celle di 20 pixel |
 | Dipinti a 160 colori | da approvare: le anteprime delle quattro stagioni sono state generate con il convertitore del passo 2. Sullo schermo hires i dipinti hanno 32 colori per fascia con il copper: la primavera in Copperline è uguale, pixel per pixel, al dipinto convertito, e quasi uguale all'anteprima dello studio |
 | Musica a 4 canali | va riarrangiata: 3 canali per la musica e 1 per gli effetti |
 | Una seconda base di codice | non c'è più: con la scelta di Rust il core è lo stesso delle altre piattaforme |

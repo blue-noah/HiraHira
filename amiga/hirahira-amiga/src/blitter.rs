@@ -1,6 +1,6 @@
 //! Il blitter sui piani interleaved: le descrizioni dei blit, le immagini con la maschera e i blit
 //! di una cella del campo. Qui non si tocca l'hardware, e tutto si prova sul Mac, anche con un
-//! modello del blitter nelle prove; la coda che li manda al chip è in `display.rs`.
+//! modello del blitter nelle prove; la coda che li manda al chip è in `blits.rs`.
 //!
 //! **Interleaved:** in una riga dello schermo i 6 piani stanno uno dopo l'altro, 80 byte l'uno
 //! ([`Surface`]). Un blit di `rows` righe ne fa `rows × 6`, una per piano, e passa da un piano
