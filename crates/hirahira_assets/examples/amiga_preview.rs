@@ -253,7 +253,7 @@ fn dithering(original: &RgbImage, name: &str, out: &Path) -> Result<()> {
     let mut grid =
         RgbImage::from_pixel(detail_width * 3 + 8, detail_height * 4 + 12, image::Rgb([255, 255, 255]));
     for (at, dither) in (0_u32..).zip(variants) {
-        let indexed = backdrop::index(&linear, 320, &[], 192, dither);
+        let indexed = backdrop::index(&linear, 320, &[], palette::PAINTING, dither);
         let image = RgbImage::from_fn(320, 256, |x, y| {
             image::Rgb(indexed.colours[usize::from(indexed.pixels[(y * 320 + x) as usize])])
         });

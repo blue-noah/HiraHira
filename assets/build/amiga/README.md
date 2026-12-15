@@ -23,13 +23,13 @@ garden-spring -0.4
 
 ## Schermo e colori
 
-- **Dipinti**: a tutto schermo, senza bande. Un pixel PAL lowres è largo `(4/3) / (320/256) = 16/15` della sua altezza, quindi 320 × 256 riempiono un monitor 4:3: del 16:9 si tiene la parte centrale in 4:3, tutta l'altezza, e si tagliano i lati (o si sposta il taglio, sopra). Ridotto in luce lineare con Lanczos, 192 colori suoi con median cut e 12 giri di k-means in Oklab, Floyd–Steinberg a metà forza.
-- **Il velo** sotto il campo è dipinto nel dipinto, prima della riduzione a 192 colori: la stessa formula del gioco su desktop (`mount.wgsl`), il colore `veil` della stagione al 38 % circa, un poco più denso agli angoli e lungo i bordi, sommato in sRGB. Anche l'ombra di kakejiku ed ema sul dipinto è nel dipinto.
+- **Dipinti**: a tutto schermo, senza bande. Un pixel PAL lowres è largo `(4/3) / (320/256) = 16/15` della sua altezza, quindi 320 × 256 riempiono un monitor 4:3: del 16:9 si tiene la parte centrale in 4:3, tutta l'altezza, e si tagliano i lati (o si sposta il taglio, sopra). Ridotto in luce lineare con Lanczos, 176 colori suoi con median cut e 12 giri di k-means in Oklab, Floyd–Steinberg a metà forza.
+- **Il velo** sotto il campo è dipinto nel dipinto, prima della riduzione a 176 colori: la stessa formula del gioco su desktop (`mount.wgsl`), il colore `veil` della stagione al 38 % circa, un poco più denso agli angoli e lungo i bordi, sommato in sRGB. Anche l'ombra di kakejiku ed ema sul dipinto è nel dipinto.
 - **La disposizione** sta in `crates/hirahira_assets/src/amiga/layout.rs`, lo stesso file che il gioco include: il campo è di 6 × 12 celle da 20 pixel, 120 × 240, da x = 64 (su una parola) e dalla riga 8 alla 247, con 8 righe sopra e sotto. Attorno il kakejiku, seta a spina di pesce nei tre toni della stagione con un filetto d'oro, il bastone in cima e il rullo in fondo laccati con i pomoli; a destra l'ema di legno venato, con il tetto, le due nicchie incise per le prossime coppie e la carta washi del punteggio, appeso con il cordino della stagione. Sono disegnati da `mount.rs` nei colori fissi e stanno nel dipinto: al gioco non costano nulla.
 - **Fiori e cifre** sono stretti di 15/16 in orizzontale, così sullo schermo tornano tondi: un fiore aperto è largo circa 17 pixel e alto 18, contorno compreso.
 - **I fiori** hanno un contorno di un pixel nel tono più scuro della loro famiglia, dentro la cella, che li stacca dai dipinti dello stesso colore. Il contorno è solo a destra e sotto, come un'ombra (`Outline::CHOSEN` in `blossoms.rs`: si può scegliere anche tutto attorno o nessuno). I fiori con forme fini hanno modelli semplificati: lo dice l'esempio `amiga` di `hirahira_render`.
 - **Il punteggio** è in cifre a sette tratti di pennello, come sul desktop, alte 14 pixel, in inchiostro (`digits.rs`).
-- **Tavolozza**: gli indici 0–63 sono fissi, 64–255 sono del dipinto, in ordine di luminosità dal più scuro. Dei fissi solo 20–23 cambiano con la stagione: ogni dipinto porta i suoi nella `CMAP`. Il gioco carica i 192 del dipinto con `LoadRGB32` da 64, e li spegne in grigio o li fonde; al cambio di stagione fonde anche 20–23 da una stagione all'altra.
+- **Tavolozza**: gli indici 0–63 sono fissi, 64–239 sono del dipinto, in ordine di luminosità dal più scuro, 240–255 sono il banco degli sprite. Dei fissi solo 20–23 cambiano con la stagione: ogni dipinto porta i suoi nella `CMAP`. Il gioco carica i 176 del dipinto con `LoadRGB32` da 64, e li spegne in grigio o li fonde; al cambio di stagione fonde anche 20–23 da una stagione all'altra. Nella `CMAP` il banco degli sprite è nero: a ogni coppia nuova il gioco ci carica i 15 colori della coppia che cade, che si muove sugli sprite dell'hardware (piano `porting-amiga.md`, sezione 4).
 
 | Indici | Colori fissi |
 |--------|--------------|
@@ -43,6 +43,7 @@ garden-spring -0.4
 | 24–27 | quattro grigi neutri: la brina |
 | 28–57 | fiori: cinque toni per famiglia, dal più scuro, nell'ordine dei posti (giallo, blu, cremisi, bianco, rosa, viola) |
 | 58–63 | foglie, stami e steli |
+| 240–255 | il banco degli sprite: neri nei dipinti, li carica il gioco |
 
 I colori dei fiori partono dalle tinte del catalogo `hirahira_garden` e si rifiniscono con il k-means sui pixel dei fiori disegnati.
 

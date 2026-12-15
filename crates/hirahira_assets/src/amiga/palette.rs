@@ -1,11 +1,14 @@
-//! La tavolozza dello schermo dell'Amiga: 256 colori, 64 fissi e 192 del dipinto.
+//! La tavolozza dello schermo dell'Amiga: 256 colori, 64 fissi, 176 del dipinto e 16 degli
+//! sprite.
 //!
 //! I 64 colori fissi stanno negli indici 0–63. Fiori, testo, legno e lacca sono uguali in tutte
 //! le stagioni: non cambiano colore quando cambia il dipinto. Solo i quattro colori della stagione,
 //! la seta in tre toni e il cordino, vengono dal [`Dress`] del dipinto: ogni dipinto porta i suoi
-//! nella `CMAP`, e il gioco li fonde da una stagione all'altra quando cambia il dipinto. I 192 del
+//! nella `CMAP`, e il gioco li fonde da una stagione all'altra quando cambia il dipinto. I 176 del
 //! dipinto, da [`PAINTING_START`], il gioco li carica con `LoadRGB32` e li spegne in grigio o li
-//! fonde senza toccare i fissi.
+//! fonde senza toccare i fissi. Gli ultimi 16, da [`SPRITE_BANK`], sono il banco di colori degli
+//! sprite dell'hardware: il gioco ci carica i 15 colori della coppia che cade, e nella `CMAP`
+//! restano neri.
 //!
 //! | indici | colori |
 //! |--------|--------|
@@ -18,6 +21,8 @@
 //! | 20–23  | la stagione: seta chiara, seta, seta in ombra, cordino |
 //! | 24–27  | quattro grigi neutri: la brina |
 //! | 28–63  | i fiori: cinque toni per famiglia di colore nell'ordine dei posti (giallo, blu, cremisi, bianco, rosa, viola), dal più scuro, poi sei colori di foglie, stami e steli |
+//! | 64–239 | il dipinto |
+//! | 240–255 | gli sprite: il trasparente e i 15 colori della coppia che cade, dal gioco |
 //!
 //! Le tavole dei fiori e delle lettere usano solo i colori che non cambiano ([`drawable`]): il
 //! nero, il puntatore e la stagione restano fuori.
@@ -29,8 +34,10 @@ use super::quantize::{by_lightness, median_cut};
 
 /// I colori fissi.
 pub const FIXED: usize = 64;
-/// I colori del dipinto.
-pub const PAINTING: usize = 192;
+/// I colori del dipinto: 176, da [`PAINTING_START`] a 239.
+pub const PAINTING: usize = 176;
+/// Il primo colore del banco degli sprite: gli ultimi 16, allineati a 16 come vuole `BPLCON4`.
+pub const SPRITE_BANK: u8 = 240;
 /// Il primo indice del dipinto.
 pub const PAINTING_START: u8 = 64;
 /// Il nero caldo del bordo dello schermo; nelle tavole, il trasparente.
@@ -244,7 +251,9 @@ mod tests {
     fn the_fixed_palette_is_the_interface_and_the_flowers() {
         let fixed = fixed(&flower_seeds(), &dress());
         assert_eq!(fixed.len(), FIXED);
-        assert_eq!(PAINTING + FIXED, 256);
+        assert_eq!(FIXED + PAINTING, usize::from(SPRITE_BANK));
+        assert_eq!(usize::from(SPRITE_BANK) + 16, 256);
+        assert_eq!(SPRITE_BANK % 16, 0, "BPLCON4 sceglie i banchi a 16 colori");
         assert_eq!(usize::from(PAINTING_START), FIXED);
     }
 
@@ -271,6 +280,7 @@ mod tests {
         assert!(POINTER.clone().all(|index| !drawable(index)));
         assert!(SEASON.clone().all(|index| !drawable(index)));
         assert!(!drawable(PAINTING_START));
+        assert!(!drawable(SPRITE_BANK));
         assert!(drawable(PAPER) && drawable(GREYS) && drawable(63));
     }
 }

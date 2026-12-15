@@ -15,7 +15,7 @@
 //!   colori, così i fiori si staccano;
 //! - **l'ombra portata** di kakejiku ed ema ([`Mount::shadow`]).
 //!
-//! I 192 colori del dipinto si scelgono solo sui pixel che si vedono, fuori dalla montatura, e
+//! I 176 colori del dipinto si scelgono solo sui pixel che si vedono, fuori dalla montatura, e
 //! comprendono quelli velati. Infine la montatura si dipinge sopra con i colori fissi.
 
 use image::imageops::{self, FilterType};
@@ -159,6 +159,8 @@ pub fn screen(fixed: &[Rgb], painting: &Indexed, mount: &Mount) -> Picture {
     colours.resize(usize::from(PAINTING_START), [0; 3]);
     colours.extend(&painting.colours);
     colours.resize(usize::from(PAINTING_START) + PAINTING, [0; 3]);
+    // Il banco degli sprite resta nero: lo riempie il gioco.
+    colours.resize(256, [0; 3]);
     let pixels = painting
         .pixels
         .iter()
@@ -212,7 +214,7 @@ mod tests {
     use crate::amiga::colour::{lab, rgb};
     use crate::amiga::ilbm::{decode, encode};
     use crate::amiga::layout::{EMA, SILK};
-    use crate::amiga::palette::GOLD;
+    use crate::amiga::palette::{GOLD, SPRITE_BANK};
 
     #[test]
     fn a_wide_painting_loses_its_sides_and_a_tall_one_its_top_and_bottom() {
@@ -271,6 +273,8 @@ mod tests {
         assert_eq!((picture.width, picture.height, picture.depth), (320, 256, 8));
         assert_eq!(picture.colours.len(), 256);
         assert_eq!(picture.colours[0], [1, 2, 3]);
+        assert!(picture.colours[usize::from(SPRITE_BANK)..].iter().all(|colour| *colour == [0; 3]));
+        assert!(picture.pixels.iter().all(|&pixel| pixel < SPRITE_BANK), "il banco degli sprite è del gioco");
         let pixel = |x: usize, y: usize| picture.pixels[y * 320 + x];
         assert!(pixel(0, 0) >= PAINTING_START && pixel(319, 255) >= PAINTING_START, "niente bande");
         assert_eq!(pixel(usize::try_from(FIELD.x - 1).unwrap(), 100), GOLD);

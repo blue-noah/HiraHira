@@ -4,7 +4,7 @@
 //! [`layout`]. Lo strumento scrive in `<uscita>`:
 //!
 //! - `<dipinto>.iff`: ogni dipinto di `<art>/backgrounds`, a tutto schermo, con il velo sotto il
-//!   campo, a 192 colori suoi più i 64 fissi, e sopra il kakejiku e l'ema ([`backdrop`],
+//!   campo, a 176 colori suoi più i 64 fissi e i 16 neri del banco degli sprite, e sopra il kakejiku e l'ema ([`backdrop`],
 //!   [`mount`]). Se in `<art>/amiga` c'è `<dipinto>.png` o `<dipinto>.jpeg`, per esempio una
 //!   versione già in 4:3, si usa quella; `<art>/amiga/crop.txt` sposta il taglio di un dipinto
 //!   ([`backdrop::shifts`]);
