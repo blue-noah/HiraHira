@@ -479,7 +479,9 @@ impl Display {
     /// Scrive `program` nella nostra lista del copper che non si vede, e fa saltare lì la
     /// `UCopList`: con la ROM AROS la lista si ricopia nelle liste del sistema a ogni
     /// `ChangeScreenBuffer`, e i colori nuovi arrivano tutti insieme con il buffer nuovo.
-    pub fn recolour(&mut self, program: &Program) {
+    /// Con `values_only` sono cambiati solo i valori dei colori, non le istruzioni: le righe con un
+    /// altro banco restano quelle, e non si ricontano.
+    pub fn recolour(&mut self, program: &Program, values_only: bool) {
         let Some(sprites) = &mut self.sprites else {
             return;
         };
@@ -493,7 +495,9 @@ impl Display {
             unsafe { copins.write_volatile(u16::try_from(value).unwrap_or(0)) };
         }
         sprites.current = back;
-        self.banked = program.banked_lines(MOVES_PER_LINE);
+        if !values_only {
+            self.banked = program.banked_lines(MOVES_PER_LINE);
+        }
     }
 
     /// La barra di debug: scrive `rgb`, `0RGB` a 12 bit, in `COLOR00`, appena il copper non sta

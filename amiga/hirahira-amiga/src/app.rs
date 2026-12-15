@@ -1305,13 +1305,13 @@ impl World {
     fn flush_colours(&mut self, display: &mut Display) {
         if self.colours.dirty {
             self.load_colours();
-            display.recolour(&self.colours.program);
+            display.recolour(&self.colours.program, false);
             self.colours.dirty = false;
             self.colours.copper = false;
             self.colours.loads = 2;
         } else if self.colours.copper {
             self.colours.copper_colours();
-            display.recolour(&self.colours.program);
+            display.recolour(&self.colours.program, true);
             self.colours.copper = false;
         }
         if self.colours.loads > 0 {
