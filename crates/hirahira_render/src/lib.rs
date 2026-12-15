@@ -40,7 +40,7 @@ pub use bundled::Bundled;
 pub use frame::{Batch, Draw, Frame, Instance, Petal, Print, Texture};
 pub use gpu::{Error, Renderer};
 #[cfg(not(target_arch = "wasm32"))]
-pub use gpu::{snapshot, snapshot_with};
+pub use gpu::{snapshot, snapshot_in, snapshot_with};
 pub use ink::Stroke;
 pub use layout::{Layout, Rect};
 pub use menu::{Drawing, paper_point};
