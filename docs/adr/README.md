@@ -25,3 +25,4 @@
 | [0021](0021-testo-nel-gioco.md) | Il testo nel gioco: lettere vettoriali di EB Garamond |
 | [0022](0022-arene-e-stagione-reale.md) | Le arene, e la stagione con cui comincia la partita |
 | [0023](0023-solo-webgpu.md) | Nel browser solo WebGPU |
+| [0024](0024-amiga.md) | Amiga 1200: C con le chiamate di sistema, 320×256 a 256 colori, Copperline |
