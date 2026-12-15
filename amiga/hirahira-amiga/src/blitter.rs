@@ -28,6 +28,8 @@ use crate::planar::convert;
 pub const DEPTH: usize = 6;
 /// Il minterm D = A·B + ¬A·C.
 pub const COOKIE: u16 = 0xCA;
+/// Il minterm D = A.
+const COPY: u16 = 0xF0;
 const USE_A: u16 = 1 << 11;
 const USE_B: u16 = 1 << 10;
 const USE_C: u16 = 1 << 9;
@@ -184,10 +186,31 @@ impl Cookie {
 
 impl Blit {
     /// Copia `rows` righe di `words` parole da `from` a `to`, tutti i piani: della prima e
-    /// dell'ultima parola solo i bit di `masks`.
+    /// dell'ultima parola solo i bit di `masks`. Con le parole intere legge solo A.
     #[must_use]
     #[allow(clippy::cast_possible_truncation, reason = "righe e parole di uno schermo")]
     pub const fn copy(from: Spot, to: Spot, words: usize, rows: usize, masks: (u16, u16)) -> Self {
+        if masks.0 == 0xFFFF && masks.1 == 0xFFFF {
+            // Parole intere: basta A in D, due cicli per parola invece di quattro.
+            return Self {
+                con0: USE_A | USE_D | COPY,
+                con1: 0,
+                fwm: 0xFFFF,
+                lwm: 0xFFFF,
+                c: 0,
+                b: 0,
+                a: from.address(),
+                d: to.address(),
+                cmod: 0,
+                bmod: 0,
+                amod: from.surface.modulo(words),
+                dmod: to.surface.modulo(words),
+                adat: 0,
+                bdat: 0,
+                lines: (rows * DEPTH) as u16,
+                words: words as u16,
+            };
+        }
         Self {
             con0: USE_B | USE_C | USE_D | COOKIE,
             con1: 0,
@@ -263,6 +286,18 @@ pub const fn cell_shift(column: usize) -> u16 {
     if column % 2 == 0 { 0 } else { 8 }
 }
 
+/// Copia una cella della colonna `column` da `from` a `to`: le due parole intere con A soltanto,
+/// la mezza parola con la maschera. Costa 8 cicli del blitter per riga di un piano invece di 12.
+fn copy_cell(from: Spot, to: Spot, column: usize, push: &mut impl FnMut(Blit)) {
+    let whole = (0xFFFF, 0xFFFF);
+    let (half, full) = if column % 2 == 0 { (2, 0) } else { (0, 1) };
+    let mask = cell_masks(column);
+    let mask = mask.0 & mask.1;
+    let shift = |spot: Spot, by: usize| Spot { word: spot.word + by, ..spot };
+    push(Blit::copy(shift(from, full), shift(to, full), CELL_WORDS - 1, SIDE, whole));
+    push(Blit::copy(shift(from, half), shift(to, half), 1, SIDE, (mask, mask)));
+}
+
 /// Da dove prendere una cella.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Source {
@@ -288,12 +323,11 @@ impl Field {
         let at =
             |surface: Surface, (x, y): (usize, usize)| Spot { surface, word: x + word, y: y + row * SIDE };
         let target = at(self.back, self.corner);
-        let masks = cell_masks(column);
         if source == Source::Front {
-            push(Blit::copy(at(self.front, self.corner), target, CELL_WORDS, SIDE, masks));
+            copy_cell(at(self.front, self.corner), target, column, &mut push);
             return;
         }
-        push(Blit::copy(at(self.under, (0, 0)), target, CELL_WORDS, SIDE, masks));
+        copy_cell(at(self.under, (0, 0)), target, column, &mut push);
         for layer in stack.layers() {
             let Some(image) = cookie(layer.sprite) else {
                 continue;
@@ -494,6 +528,33 @@ mod tests {
         }
     }
 
+    #[test]
+    fn a_copy_of_whole_words_reads_only_a_and_moves_the_rectangle() {
+        let mut memory = memory();
+        for y in 0..60 {
+            for x in 0..96 {
+                put(&mut memory, OTHER, (x, y), painting(x, y));
+                put(&mut memory, SCREEN, (x, y), 63 - painting(x, y));
+            }
+        }
+        let blit = Blit::copy(
+            Spot { surface: OTHER, word: 1, y: 0 },
+            Spot { surface: SCREEN, word: 2, y: 5 },
+            3,
+            20,
+            (0xFFFF, 0xFFFF),
+        );
+        assert_eq!(blit.con0 & (USE_B | USE_C), 0, "né B né C");
+        run(&blit, &mut memory);
+        for y in 0..60 {
+            for x in 0..96 {
+                let inside = (32..80).contains(&x) && (5..25).contains(&y);
+                let want = if inside { painting(x - 16, y - 5) } else { 63 - painting(x, y) };
+                assert_eq!(pixel(&memory, SCREEN, x, y), want, "({x}, {y})");
+            }
+        }
+    }
+
     /// Il campo com'era composto in chunky prima del blitter: il dipinto, poi i fiori.
     fn reference(stacks: &[Stack; field::CELLS], images: &[Vec<u8>]) -> Vec<u8> {
         let background: Vec<u8> = (0..field::WIDTH * field::HEIGHT)
@@ -599,6 +660,7 @@ mod tests {
         let stack = field::stacks(&[Placed { sprite: Sprite::Frost, x: FIELD.x, y: FIELD.y, skip: 0 }]);
         let mut blits = Vec::new();
         field.cell(0, &stack[0], Source::Under, |_| None, |blit| blits.push(blit));
-        assert_eq!(blits.len(), 1, "solo il dipinto");
+        assert_eq!(blits.len(), 2, "solo il dipinto, parole intere e mezza parola");
+        assert!(blits.iter().all(|blit| blit.con0 & 0xFF == COPY || blit.a == 0));
     }
 }
