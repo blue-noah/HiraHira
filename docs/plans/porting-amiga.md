@@ -530,7 +530,7 @@ La partita di riferimento intera sul 68030 dà ancora `8007f19c`, prima e dopo; 
 | cambio di stagione, prima | 1155 | 1471 | 439 | — |
 | cambio di stagione, dopo | 1158 | 1039 | 251 | — |
 
-Sull'A1200 di serie la partita intera non finisce in 900 s emulati: il core recupera al più tre semiquadri a giro, e con giri da 75–140 ms il gioco lì va più piano del tempo vero.
+Sull'A1200 di serie la partita intera dà anch'essa `8007f19c`, ma non finisce in 900 s emulati: il core recupera al più tre semiquadri a giro, e con giri da 75–140 ms il gioco lì va più piano del tempo vero. Dopo il lavoro, in tutta la partita: nella calma 3844 semiquadri mostrati e 5532 saltati, 1634 sprite in ritardo, lavoro medio 72,2 ms e peggiore 297; nello sboccio 104,6 ms, nei petali 126,3.
 
 Nella calma sul 68030 gli sprite in ritardo sono passati da 198 a 27 in un minuto e il lavoro medio da 17,4 a 11,9 ms, sotto il budget di 20; i semiquadri saltati restano, perché il disegno del campo, 9,5 ms in media, si somma a sprite e colori e nei semiquadri in cui cambiano celle supera i 20 ms. Sull'A1200 di serie il lavoro medio della calma è sceso di un terzo, ma resta quasi quattro volte il budget: il disegno pesa più di tutto il resto insieme. Le sonde di misura, tolte prima dei commit, dicevano dove: sul 68020 un'ema ricomposta costa 25 ms, comporre le celle cambiate 10 ms e scriverle 15 ms, a ogni semiquadro le pile delle celle 3,6 ms, la lista delle celle cambiate 3,7 ms e gli sprite del campo 4,7 ms.
 
