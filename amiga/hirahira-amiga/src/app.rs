@@ -13,10 +13,13 @@ use hirahira_garden::{Date, Season};
 use crate::arguments::Arguments;
 use crate::assets;
 use crate::controls::{Controls, Frames, Joystick, Pace};
-use crate::display::{self, Display, Palette};
+use crate::display::{self, CHANNELS, Chains, Display, Palette};
 use crate::field::{self, Art, COLUMNS, Field, Image, SIDE, Source, Span, Stack, Tile};
 use crate::formats::{Ilbm, Metrics, Sheet};
-use crate::look::{self, DIGIT_HEIGHT, EMA_CHANGING, FIELD, Frame, LABEL, Look, Placed, SCORE, Sprite};
+use crate::look::{
+    self, CELL, DIGIT_HEIGHT, EMA_CHANGING, FIELD, Frame, Ghost, LABEL, Look, Placed, SCORE, Sprite,
+};
+use crate::sprites::{BANK, Bank, Chain, Indexed, Origin, Shape, Strip, visible};
 use crate::sys::dos::Dos;
 use crate::sys::graphics::{self, Graphics};
 use crate::sys::intuition::Intuition;
@@ -340,9 +343,39 @@ impl Ema {
     }
 }
 
+/// La coppia com'è disegnata nell'immagine degli sprite: dove sono i due fiori dall'angolo
+/// dell'immagine, e il fotogramma.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct PairShape {
+    pivot: (i16, i16),
+    satellite: (i16, i16),
+    frame: Frame,
+}
+
+/// Un banco in preparazione: i posti della coppia, i colori scelti e quanti fiori sono già nei
+/// posti del banco.
+#[derive(Clone, Copy)]
+struct Preparing {
+    places: (u8, u8),
+    bank: Bank,
+    done: usize,
+}
+
+/// I fiori convertiti per il banco a ogni fotogramma: tutti insieme costavano 80 ms sul 68020.
+const SHAPES_PER_FRAME: usize = 2;
+
+/// Un pezzo delle sagome: l'angolo sullo schermo e le righe della loro immagine, da e fino a.
+type Piece = ((i16, i16), usize, usize);
+
+/// Le righe dell'immagine della coppia: due celle in verticale.
+const PAIR_LINES: usize = 2 * SIDE;
+/// Le righe dell'immagine delle sagome: due pezzi da due celle al più.
+const GHOST_LINES: usize = 4 * SIDE;
+
 /// Il campo in memoria nostra: il dipinto sotto il campo, il campo composto adesso e che cosa c'è
 /// in ogni sua cella, e che cosa c'è in ogni cella di ciascun buffer, per comporre e scrivere solo
-/// le celle cambiate.
+/// le celle cambiate. Poi gli sprite dell'hardware: i fiori della stagione colore per colore, il
+/// banco della coppia, le immagini e le catene dei canali.
 struct Canvas {
     background: Field,
     image: Field,
@@ -353,6 +386,23 @@ struct Canvas {
     tiles: Tiles,
     drawn: [[Option<Stack>; field::CELLS]; 2],
     ema: [Option<Ema>; 2],
+    indexed: [Indexed; PLACES * FRAMES],
+    usage: [[u32; 64]; PLACES],
+    /// I colori fissi della stagione, da byte RGB.
+    rgb: [[u8; 3]; 64],
+    /// I posti della coppia del banco caricato.
+    bank_for: Option<(u8, u8)>,
+    /// Il banco della coppia che viene dopo, preparato un poco a ogni fotogramma.
+    preparing: Option<Preparing>,
+    /// I fiori di due coppie nei posti del loro banco: quella in gioco in `shapes[shown_bank]`,
+    /// la prossima nell'altra. In ciascuna il fisso nei primi sette, poi l'altro.
+    shapes: [[Shape; 2 * FRAMES]; 2],
+    shown_bank: usize,
+    pair_strip: Strip<PAIR_LINES>,
+    pair_shape: Option<PairShape>,
+    ghost_strip: Strip<GHOST_LINES>,
+    ghosts_drawn: Option<[Option<Ghost>; 2]>,
+    chains: Chains,
 }
 
 /// Le parti dell'ema che cambiano, a piani.
@@ -381,6 +431,13 @@ impl CanvasMemory {
             core::ptr::addr_of_mut!((*memory).drawn).write([[None; field::CELLS]; 2]);
             core::ptr::addr_of_mut!((*memory).ema).write([None; 2]);
             core::ptr::addr_of_mut!((*memory).ema_composed).write(None);
+            core::ptr::addr_of_mut!((*memory).bank_for).write(None);
+            core::ptr::addr_of_mut!((*memory).preparing).write(None);
+            core::ptr::addr_of_mut!((*memory).pair_shape).write(None);
+            core::ptr::addr_of_mut!((*memory).ghosts_drawn).write(None);
+            for index in 0..CHANNELS {
+                Chain::init(core::ptr::addr_of_mut!((*memory).chains[index]));
+            }
         }
         Some(Self(memory))
     }
@@ -420,6 +477,8 @@ struct Stats {
     work_max: u32,
     busy_max: u32,
     previous: u32,
+    /// Le volte che gli sprite hanno aspettato un vertical blank per non strappare.
+    sprite_waits: u32,
 }
 
 /// Tutto il gioco, in memoria nostra: la pila del CLI resta piccola.
@@ -437,6 +496,9 @@ struct World {
     fade: Fade,
     redraw: [bool; 2],
     palette: Palette,
+    /// Quante volte caricare ancora i colori del banco degli sprite: due, perché con la ROM AROS
+    /// `LoadRGB32` cambia solo la lista del copper del buffer sullo schermo.
+    palette_loads: u8,
     backdrop: Backdrop,
     canvas: CanvasMemory,
     stats: Stats,
@@ -505,6 +567,7 @@ fn run(task: Ptr, arguments: Arguments) -> i32 {
                 fade: Fade::Still,
                 redraw: [true; 2],
                 palette: Palette::new(),
+                palette_loads: 0,
                 canvas,
                 backdrop: Backdrop { bit_map: core::ptr::null_mut() },
                 stats: Stats::default(),
@@ -618,6 +681,14 @@ impl World {
                 .map_or_else(read_registers, |joystick| Joystick::from_port(joystick.read_joy_port(1)));
             let buttons = self.controls.buttons(stick);
             display.wait_safe();
+            // Gli sprite del fotogramma appena mostrato, e i colori della coppia nuova.
+            if display.commit(&mut self.canvas.get().chains) {
+                self.stats.sprite_waits += 1;
+            }
+            if self.palette_loads > 0 {
+                display.load_sprite_bank(&self.palette);
+                self.palette_loads -= 1;
+            }
             let clock = timer.map(Timer::read_e_clock);
             let frames = clock.map_or(1, |(now, frequency)| self.frames.passed(now, frequency / 50));
             for _ in 0..frames {
@@ -643,7 +714,7 @@ impl World {
             Some(demo) => reference_buttons(&mut demo.buttons),
             None => buttons,
         };
-        let events = self.game.step(buttons);
+        let events = *self.game.step(buttons);
         let mut season_changed = false;
         for event in events.iter() {
             season_changed |= event == Event::SeasonChanged;
@@ -651,7 +722,7 @@ impl World {
                 event.hash(&mut demo.fingerprint);
             }
         }
-        self.look.observe(events.iter());
+        self.look.observe(events.iter(), &self.game);
         if season_changed {
             self.target = look::painting(self.start.after(self.game.seasons_passed()));
             if self.fade == Fade::Still && self.target != self.shown {
@@ -734,6 +805,185 @@ impl World {
         {
             canvas.tiles.cut(&sheet, &spring);
         }
+        // Per gli sprite: i fiori colore per colore, e quanti pixel usa ogni colore per posto.
+        canvas.usage = [[0; 64]; PLACES];
+        for (index, (indexed, tile)) in canvas.indexed.iter_mut().zip(&canvas.tiles.blossoms).enumerate() {
+            *indexed = Indexed::of(tile);
+            indexed.count(&mut canvas.usage[index % PLACES]);
+        }
+        if let Some(painting) = Ilbm::parse(assets::painting(self.shown)) {
+            canvas.rgb = core::array::from_fn(|index| {
+                let at = index * 3;
+                painting.colours.get(at..at + 3).map_or([0; 3], |bytes| [bytes[0], bytes[1], bytes[2]])
+            });
+        }
+        canvas.bank_for = None;
+        canvas.preparing = None;
+    }
+
+    /// Il banco della coppia dei posti `places`, ancora senza fiori: i suoi colori.
+    fn start_bank(canvas: &Canvas, places: (u8, u8)) -> Preparing {
+        let (pivot, satellite) = (usize::from(places.0) % PLACES, usize::from(places.1) % PLACES);
+        let mut usage = canvas.usage[pivot];
+        for (count, more) in usage.iter_mut().zip(&canvas.usage[satellite]) {
+            *count += more;
+        }
+        Preparing { places, bank: Bank::choose(&usage, &canvas.rgb), done: 0 }
+    }
+
+    /// Mette nei posti del banco in preparazione al più `budget` fiori ancora da fare, nelle
+    /// forme che non si vedono. Vero se li ha fatti tutti.
+    fn convert(canvas: &mut Canvas, preparing: &mut Preparing, budget: usize) -> bool {
+        let (pivot, satellite) =
+            (usize::from(preparing.places.0) % PLACES, usize::from(preparing.places.1) % PLACES);
+        let back = 1 - canvas.shown_bank;
+        let until = (preparing.done + budget).min(2 * FRAMES);
+        for index in preparing.done..until {
+            let (frame, place) = if index < FRAMES { (index, pivot) } else { (index - FRAMES, satellite) };
+            canvas.shapes[back][index] = Shape::of(&canvas.indexed[frame * PLACES + place], &preparing.bank);
+        }
+        preparing.done = until;
+        until == 2 * FRAMES
+    }
+
+    /// Mostra il banco preparato: i suoi colori nella palette, che si carica nei prossimi due
+    /// fotogrammi, e i suoi fiori per gli sprite.
+    fn show_bank(&mut self, preparing: &Preparing) {
+        let canvas = self.canvas.get();
+        for (slot, &colour) in preparing.bank.colours.iter().enumerate() {
+            self.palette.set(BANK + 1 + slot, canvas.rgb[usize::from(colour) % 64]);
+        }
+        canvas.shown_bank = 1 - canvas.shown_bank;
+        canvas.bank_for = Some(preparing.places);
+        canvas.preparing = None;
+        canvas.pair_shape = None;
+        canvas.ghosts_drawn = None;
+        self.palette_loads = 2;
+    }
+
+    /// Il banco giusto per la coppia che si vede, `now`, e un pezzo di quello della prossima.
+    /// Quando non c'è una coppia, il banco della prossima si mostra appena è pronto: i suoi colori
+    /// arrivano sullo schermo prima di lei.
+    fn update_bank(&mut self, now: Option<(u8, u8)>) {
+        let next = self.game.next_pairs().first().map(|kinds| (kinds.pivot.index(), kinds.satellite.index()));
+        let canvas = self.canvas.get();
+        if let Some(now) = now
+            && canvas.bank_for != Some(now)
+        {
+            // Una coppia senza banco pronto, come all'inizio della stagione: tutto subito.
+            let mut preparing = match canvas.preparing {
+                Some(preparing) if preparing.places == now => preparing,
+                _ => Self::start_bank(canvas, now),
+            };
+            Self::convert(canvas, &mut preparing, 2 * FRAMES);
+            self.show_bank(&preparing);
+            return;
+        }
+        let canvas = self.canvas.get();
+        if let Some(next) = next
+            && canvas.bank_for != Some(next)
+        {
+            let preparing = match canvas.preparing {
+                Some(mut preparing) if preparing.places == next => {
+                    if Self::convert(canvas, &mut preparing, SHAPES_PER_FRAME) && now.is_none() {
+                        self.show_bank(&preparing);
+                        return;
+                    }
+                    preparing
+                }
+                // Scegliere i colori basta per questo fotogramma.
+                _ => Self::start_bank(canvas, next),
+            };
+            canvas.preparing = Some(preparing);
+        }
+    }
+
+    /// Prepara le catene degli sprite per questo fotogramma: la coppia che cade, al pixel, e le
+    /// sagome. Si copiano in Chip RAM quando il fotogramma va sullo schermo.
+    fn prepare_sprites(&mut self) {
+        let pair = self.look.pair(&self.game, self.pace.fifths());
+        self.update_bank(pair.map(|(place, _)| (place.kinds.pivot.index(), place.kinds.satellite.index())));
+        let canvas = self.canvas.get();
+        let [pivot_chain, satellite_chain, ghost_even, ghost_odd] = &mut canvas.chains;
+        pivot_chain.begin();
+        satellite_chain.begin();
+        if let Some((place, frame)) = pair {
+            let (pivot, satellite) = (place.pivot, place.satellite);
+            let corner = (pivot.0.min(satellite.0), pivot.1.min(satellite.1));
+            let height = usize::try_from(pivot.1.max(satellite.1) + CELL - corner.1).unwrap_or(0);
+            let shape = PairShape {
+                pivot: (pivot.0 - corner.0, pivot.1 - corner.1),
+                satellite: (satellite.0 - corner.0, satellite.1 - corner.1),
+                frame,
+            };
+            if canvas.pair_shape != Some(shape) {
+                let row = frame_row(frame) as usize;
+                canvas.pair_strip.clear(height);
+                for (offset, index) in [(shape.satellite, FRAMES + row), (shape.pivot, row)] {
+                    let x = usize::try_from(offset.0).unwrap_or(0);
+                    canvas.pair_strip.place(&canvas.shapes[canvas.shown_bank][index], x, i32::from(offset.1));
+                }
+                canvas.pair_shape = Some(shape);
+            }
+            if let Some((corner, lines)) = visible(corner, height) {
+                pivot_chain.segment(Origin::PAL, corner, &canvas.pair_strip, lines.clone(), false);
+                satellite_chain.segment(Origin::PAL, corner, &canvas.pair_strip, lines, true);
+            }
+        } else {
+            canvas.pair_shape = None;
+        }
+        pivot_chain.end();
+        satellite_chain.end();
+        let ghosts = Look::ghosts(&self.game);
+        if canvas.ghosts_drawn == Some(ghosts) {
+            return;
+        }
+        canvas.ghosts_drawn = Some(ghosts);
+        let pivot_place = canvas.bank_for.map_or(0, |places| places.0);
+        let ghost_row = frame_row(Frame::Ghost) as usize;
+        let shape_of =
+            |ghost: &Ghost| if ghost.place == pivot_place { ghost_row } else { FRAMES + ghost_row };
+        // Dall'alto: vicine, un pezzo solo; lontane, due pezzi, con almeno una riga vuota tra loro.
+        let mut cells = ghosts;
+        cells.sort_unstable_by_key(|ghost| ghost.map_or(i16::MAX, |ghost| ghost.corner.1));
+        let mut pieces: [Option<Piece>; 2] = [None; 2];
+        match cells {
+            [Some(top), Some(bottom)] if bottom.corner.1 - top.corner.1 <= CELL => {
+                let corner = (top.corner.0.min(bottom.corner.0), top.corner.1);
+                let height = usize::try_from(bottom.corner.1 + CELL - top.corner.1).unwrap_or(0);
+                canvas.ghost_strip.clear(height);
+                for ghost in [top, bottom] {
+                    let x = usize::try_from(ghost.corner.0 - corner.0).unwrap_or(0);
+                    let y = i32::from(ghost.corner.1 - corner.1);
+                    canvas.ghost_strip.place(&canvas.shapes[canvas.shown_bank][shape_of(&ghost)], x, y);
+                }
+                pieces[0] = Some((corner, 0, height));
+            }
+            _ => {
+                canvas.ghost_strip.clear(GHOST_LINES);
+                for (piece, ghost) in pieces.iter_mut().zip(cells.iter().flatten()) {
+                    let first =
+                        if ghost.corner.1 == cells[0].map_or(0, |top| top.corner.1) { 0 } else { 2 * SIDE };
+                    canvas.ghost_strip.place(
+                        &canvas.shapes[canvas.shown_bank][shape_of(ghost)],
+                        0,
+                        i32::try_from(first).unwrap_or(0),
+                    );
+                    *piece = Some((ghost.corner, first, first + SIDE));
+                }
+            }
+        }
+        ghost_even.begin();
+        ghost_odd.begin();
+        for (corner, from, to) in pieces.into_iter().flatten() {
+            if let Some((corner, lines)) = visible(corner, to - from) {
+                let lines = from + lines.start..from + lines.end;
+                ghost_even.segment(Origin::PAL, corner, &canvas.ghost_strip, lines.clone(), false);
+                ghost_odd.segment(Origin::PAL, corner, &canvas.ghost_strip, lines, true);
+            }
+        }
+        ghost_even.end();
+        ghost_odd.end();
     }
 
     /// Disegna il fotogramma nel buffer di dietro: le celle del campo cambiate dall'ultima volta
@@ -760,7 +1010,8 @@ impl World {
             canvas.drawn[back] = [None; field::CELLS];
             canvas.ema[back] = None;
         }
-        let sprites = self.look.sprites(&self.game);
+        let on_sprites = display.has_sprites();
+        let sprites = self.look.sprites(&self.game, !on_sprites);
         // SAFETY: il buffer è una BitMap a 8 piani.
         let planes = unsafe { Planes::of(bit_map) };
         // L'ema: ricomposto dalla CPU quando cambiano anteprime o punteggio, come il campo.
@@ -796,6 +1047,9 @@ impl World {
             }
         }
         gfx.wait_blit();
+        if on_sprites {
+            self.prepare_sprites();
+        }
     }
 
     /// Il tempo di lavoro del fotogramma e la distanza dal precedente, in tick dell'EClock.
@@ -830,6 +1084,7 @@ impl World {
             &[stats.work_total / stats.frames.max(1), stats.work_max],
         );
         debug::print(b"busiest clear %ld us\n\0", &[stats.busy_max]);
+        debug::print(b"sprite waits %ld\n\0", &[stats.sprite_waits]);
     }
 }
 

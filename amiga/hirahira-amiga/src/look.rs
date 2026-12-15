@@ -1,5 +1,7 @@
 //! Che cosa si vede: i fiori di ogni fotogramma con le loro animazioni semplici, nel campo e
 //! nelle nicchie dell'ema. Non sa come si disegna: dà sprite che la piattaforma compone o blitta.
+//! La coppia che cade e le sagome di dove atterrerà vanno a parte ([`Look::pair`],
+//! [`Look::ghosts`]): sugli sprite dell'hardware, o nel campo se gli sprite non ci sono.
 //!
 //! La disposizione dello schermo sta in [`layout`], lo stesso file con cui `hirahira_assets`
 //! dipinge kakejiku ed ema nei dipinti: il campo di 6 × 12 celle da 20 pixel, a tutta altezza
@@ -7,6 +9,8 @@
 
 use hirahira_core::{Cell, Event, Game, Phase, Position, VISIBLE_ROWS};
 use hirahira_garden::Season;
+
+use crate::motion::{Follow, PairPlace};
 
 #[path = "../../../crates/hirahira_assets/src/amiga/layout.rs"]
 pub mod layout;
@@ -130,22 +134,34 @@ const SWEEP_ROW_DELAY: u16 = 3;
 const SWEEP_SPIN_TICKS: u16 = 30;
 const SWEEP_CLOSE_TICKS: u16 = 18;
 
-/// La memoria delle animazioni semplici: da quanti tick è nata la coppia e da quanti ha girato.
+/// La memoria delle animazioni: da quanti tick è nata la coppia e da quanti ha girato, e come
+/// la segue il disegno.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Look {
     born: u16,
     turned: u16,
+    follow: Follow,
+}
+
+/// Una sagoma di atterraggio: l'angolo della cella sullo schermo e il posto del fiore.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Ghost {
+    /// L'angolo in alto a sinistra.
+    pub corner: (i16, i16),
+    /// Il posto del fiore.
+    pub place: u8,
 }
 
 impl Look {
     /// Una memoria che non anima niente.
     #[must_use]
     pub const fn new() -> Self {
-        Self { born: BIRTH_TICKS, turned: TURN_TICKS }
+        Self { born: BIRTH_TICKS, turned: TURN_TICKS, follow: Follow::NEW }
     }
 
-    /// Un tick passato, con i suoi eventi.
-    pub fn observe(&mut self, events: impl Iterator<Item = Event>) {
+    /// Un tick passato, con i suoi eventi e la partita dopo il tick.
+    pub fn observe(&mut self, events: impl Iterator<Item = Event>, game: &Game) {
+        self.follow.observe(game);
         self.born = self.born.saturating_add(1);
         self.turned = self.turned.saturating_add(1);
         for event in events {
@@ -174,9 +190,34 @@ impl Look {
         }
     }
 
-    /// Gli sprite del campo e delle anteprime per la partita com'è ora.
+    /// La coppia che cade in questo fotogramma, `fifths` quinti di tick dopo l'ultimo tick, al
+    /// pixel, e il suo fotogramma: nulla se non c'è.
     #[must_use]
-    pub fn sprites(&self, game: &Game) -> Sprites {
+    pub fn pair(&self, game: &Game, fifths: u8) -> Option<(PairPlace, Frame)> {
+        Some((self.follow.place(game, fifths)?, self.pair_frame()))
+    }
+
+    /// Le sagome di dove atterrerà la coppia, nelle celle visibili dove non c'è già.
+    #[must_use]
+    pub fn ghosts(game: &Game) -> [Option<Ghost>; 2] {
+        let mut ghosts = [None; 2];
+        if let Phase::Playing(pair) = game.phase() {
+            for (slot, landing) in ghosts.iter_mut().zip(pair.landing(game.board())) {
+                let position = landing.position;
+                if position != pair.pivot() && position != pair.satellite() && position.row.is_visible() {
+                    let row = i16::from(VISIBLE_ROWS) - 1 - i16::from(position.row.index());
+                    let corner = (FIELD.x + i16::from(position.column.index()) * CELL, FIELD.y + row * CELL);
+                    *slot = Some(Ghost { corner, place: landing.blossom.index() });
+                }
+            }
+        }
+        ghosts
+    }
+
+    /// Gli sprite del campo e delle anteprime per la partita com'è ora. Con `pair_too` anche la
+    /// coppia e le sagome, nel campo, quando mancano gli sprite dell'hardware.
+    #[must_use]
+    pub fn sprites(&self, game: &Game, pair_too: bool) -> Sprites {
         let mut sprites = Sprites::new();
         let progress = game.progress();
         let phase = game.phase();
@@ -193,7 +234,9 @@ impl Look {
                 Cell::Frost => sprites.cell(Sprite::Frost, position, 0),
             }
         }
-        if let Phase::Playing(pair) = phase {
+        if let Phase::Playing(pair) = phase
+            && pair_too
+        {
             for landing in pair.landing(board) {
                 if landing.position != pair.pivot() && landing.position != pair.satellite() {
                     let ghost = Sprite::Blossom { place: landing.blossom.index(), frame: Frame::Ghost };
@@ -303,24 +346,24 @@ mod tests {
     #[test]
     fn a_new_pair_opens_from_a_bud_and_turns_when_rotated() {
         let mut look = Look::new();
-        look.observe([Event::PairSpawned].into_iter());
+        look.observe([Event::PairSpawned].into_iter(), &game());
         assert_eq!(look.pair_frame(), Frame::Bud);
         let frames: Vec<Frame> = (0..12)
             .map(|_| {
-                look.observe(core::iter::empty());
+                look.observe(core::iter::empty(), &game());
                 look.pair_frame()
             })
             .collect();
         assert_eq!(frames[2], Frame::OneThird);
         assert_eq!(frames[11], Frame::Open);
-        look.observe([Event::PairRotated].into_iter());
+        look.observe([Event::PairRotated].into_iter(), &game());
         assert_eq!(look.pair_frame(), Frame::Turned30);
         for _ in 0..4 {
-            look.observe(core::iter::empty());
+            look.observe(core::iter::empty(), &game());
         }
         assert_eq!(look.pair_frame(), Frame::Turned60);
         for _ in 0..4 {
-            look.observe(core::iter::empty());
+            look.observe(core::iter::empty(), &game());
         }
         assert_eq!(look.pair_frame(), Frame::Open);
     }
@@ -328,7 +371,7 @@ mod tests {
     #[test]
     fn the_first_frame_shows_the_next_pairs_in_the_ema() {
         let game = game();
-        let sprites = Look::new().sprites(&game);
+        let sprites = Look::new().sprites(&game, false);
         assert_eq!(sprites.as_slice().len(), 4);
         assert!(sprites.as_slice().iter().all(|placed| placed.x > FIELD.x + FIELD.width));
     }
@@ -337,7 +380,8 @@ mod tests {
     fn the_falling_pair_slides_down_and_is_cut_above_the_field() {
         let mut game = game();
         let mut look = Look::new();
-        look.observe(game.step(Buttons::NONE).iter());
+        let events = *game.step(Buttons::NONE);
+        look.observe(events.iter(), &game);
         let in_field = |sprites: &Sprites| -> Vec<Placed> {
             sprites
                 .as_slice()
@@ -347,14 +391,15 @@ mod tests {
                 .copied()
                 .collect()
         };
-        let pair = in_field(&look.sprites(&game));
+        let pair = in_field(&look.sprites(&game, true));
         // Il fiore nella riga nascosta resta fuori: si vede solo quello nella prima riga.
         assert_eq!(pair.len(), 1);
         assert_eq!(pair[0].y, FIELD.y);
         for _ in 0..24 {
-            look.observe(game.step(Buttons::NONE).iter());
+            let events = *game.step(Buttons::NONE);
+            look.observe(events.iter(), &game);
         }
-        let moved = in_field(&look.sprites(&game));
+        let moved = in_field(&look.sprites(&game, true));
         assert_eq!(moved.len(), 2);
         assert!(moved.iter().any(|placed| placed.skip > 0 && placed.y == FIELD.y));
         assert!(moved.iter().any(|placed| placed.y > FIELD.y));
@@ -365,10 +410,17 @@ mod tests {
         let mut game = game();
         let mut look = Look::new();
         for _ in 0..30 {
-            look.observe(game.step(Buttons::NONE).iter());
+            let events = *game.step(Buttons::NONE);
+            look.observe(events.iter(), &game);
         }
+        assert_eq!(Look::ghosts(&game).iter().flatten().count(), 2);
+        assert!(look.pair(&game, 0).is_some());
+        assert!(
+            look.sprites(&game, false).as_slice().iter().all(|placed| placed.x > FIELD.right()),
+            "solo l'ema"
+        );
         let ghosts = look
-            .sprites(&game)
+            .sprites(&game, true)
             .as_slice()
             .iter()
             .filter(|placed| matches!(placed.sprite, Sprite::Blossom { frame: Frame::Ghost, .. }))
@@ -387,8 +439,9 @@ mod tests {
             buttons ^= buttons << 13;
             buttons ^= buttons >> 17;
             buttons ^= buttons << 5;
-            look.observe(game.step(Buttons::from_bits(buttons.to_le_bytes()[0])).iter());
-            let sprites = look.sprites(&game);
+            let events = *game.step(Buttons::from_bits(buttons.to_le_bytes()[0]));
+            look.observe(events.iter(), &game);
+            let sprites = look.sprites(&game, true);
             for placed in sprites.as_slice() {
                 assert!(placed.y >= 0 && placed.y + CELL - placed.skip <= 256);
                 assert!(placed.x >= 0 && placed.x + CELL <= 320);

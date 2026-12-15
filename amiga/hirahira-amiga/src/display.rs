@@ -1,7 +1,9 @@
 //! Lo schermo: Intuition PAL lowres 320 × 256 a 8 bitplane, con il doppio buffer di
 //! `AllocScreenBuffer` e `ChangeScreenBuffer`, una finestra backdrop senza bordi per i tasti e il
-//! puntatore nascosto. Solo chiamate di sistema (ADR 0024).
+//! puntatore nascosto, e gli sprite dell'hardware per ciò che si muove. Chiamate di sistema
+//! (ADR 0024), con quello che si è dovuto fare a mano per gli sprite descritto in [`Sprites`].
 
+use crate::sprites::{BANK, Chain, DUMMY_LINE, Origin};
 use crate::sys::exec;
 use crate::sys::graphics::{self, Graphics};
 use crate::sys::intuition::{self, Intuition};
@@ -38,21 +40,35 @@ impl Palette {
         Self { table: [0; 1 + COLOURS * 3 + 1] }
     }
 
-    /// Tutti i colori, da byte RGB: quelli da `dim_from` in poi più scuri, a `level` sedicesimi
-    /// (16: pieni). Si carica sempre la palette intera: con la ROM AROS, `LoadRGB32` da un
+    /// Tutti i colori fino al banco degli sprite, da byte RGB: quelli da `dim_from` in poi più
+    /// scuri, a `level` sedicesimi (16: pieni). Il banco degli sprite resta com'è: lo cambia
+    /// [`Palette::set`]. Si carica sempre la palette intera: con la ROM AROS, `LoadRGB32` da un
     /// colore oltre lo zero lasciava neri i primi 64 nella lista del copper dell'altro buffer.
     pub fn fill(&mut self, rgb: &[u8], dim_from: usize, level: u32) {
-        let count = (rgb.len() / 3).min(COLOURS);
-        self.table[0] = u32::try_from(count).unwrap_or(0) << 16;
-        for (index, (slots, bytes)) in
-            self.table[1..].as_chunks_mut::<3>().0.iter_mut().zip(rgb.as_chunks::<3>().0).enumerate()
+        self.table[0] = u32::try_from(COLOURS).unwrap_or(0) << 16;
+        for (index, (slots, bytes)) in self.table[1..]
+            .as_chunks_mut::<3>()
+            .0
+            .iter_mut()
+            .zip(rgb.as_chunks::<3>().0)
+            .enumerate()
+            .take(BANK)
         {
             let level = if index < dim_from { 16 } else { level.min(16) };
             for (slot, &byte) in slots.iter_mut().zip(bytes) {
                 *slot = (u32::from(byte) * level / 16) * 0x0101_0101;
             }
         }
-        self.table[1 + count * 3] = 0;
+        self.table[1 + COLOURS * 3] = 0;
+    }
+
+    /// Il colore `index`, da byte RGB.
+    pub fn set(&mut self, index: usize, rgb: [u8; 3]) {
+        for (channel, value) in rgb.into_iter().enumerate() {
+            if let Some(slot) = self.table.get_mut(1 + index * 3 + channel).filter(|_| index < COLOURS) {
+                *slot = u32::from(value) * 0x0101_0101;
+            }
+        }
     }
 
     /// I colori `range` fusi da quelli di `from` a quelli di `to`, byte RGB, per `share`
@@ -74,6 +90,15 @@ impl Palette {
     fn as_ptr(&self) -> *const u32 {
         self.table.as_ptr()
     }
+
+    /// Solo i colori del banco degli sprite, nel formato di `LoadRGB32`.
+    fn sprite_bank(&self) -> [u32; 1 + 16 * 3 + 1] {
+        let mut table = [0; 1 + 16 * 3 + 1];
+        table[0] = 16 << 16 | u32::try_from(BANK).unwrap_or(0);
+        let first = 1 + BANK * 3;
+        table[1..=48].copy_from_slice(&self.table[first..first + 48]);
+        table
+    }
 }
 
 impl Default for Palette {
@@ -89,7 +114,9 @@ pub struct Display {
     intuition: Intuition,
     screen: Ptr,
     window: Ptr,
-    pointer: Ptr,
+    /// Il puntatore vuoto: largo 64 se c'è `pointerclass`, se no quello di prima.
+    pointer: Pointer,
+    sprites: Option<Sprites>,
     buffers: [Ptr; 2],
     safe_port: Ptr,
     shown_port: Ptr,
@@ -99,8 +126,71 @@ pub struct Display {
     safe_to_change: bool,
 }
 
-/// Il puntatore vuoto: controllo, una riga trasparente e fine, in Chip RAM.
+/// Il puntatore vuoto di prima di `pointerclass`: controllo, una riga trasparente e fine, in
+/// Chip RAM.
 const POINTER_BYTES: u32 = 12;
+
+/// Il puntatore vuoto.
+#[derive(Debug)]
+enum Pointer {
+    /// Nessuno ancora.
+    None,
+    /// Un oggetto di `pointerclass` largo 64 pixel, con la sua BitMap vuota. Così il sistema
+    /// mette gli sprite larghi 64 in `FMODE` per tutto lo schermo.
+    Wide { object: Ptr, bit_map: Ptr },
+    /// I dati di `SetPointer`, largo 16: allora gli sprite dell'hardware non si usano.
+    Narrow(Ptr),
+}
+
+/// I canali degli sprite del gioco: 2 e 3 uniti per la coppia, 4 e 5 uniti per le sagome.
+pub const CHANNELS: usize = 4;
+/// Il primo canale del gioco: lo 0 è del puntatore, l'1 resta libero.
+const FIRST_CHANNEL: u32 = 2;
+/// Le parole di una catena di un canale in Chip RAM.
+pub const CHAIN_WORDS: usize = 2048;
+/// Le catene dei canali, in memoria nostra.
+pub type Chains = [Chain<CHAIN_WORDS>; CHANNELS];
+/// I registri del chipset per la `UCopList`, come indirizzi.
+const BPLCON4: u32 = 0x00DF_F10C;
+const SPR0PTH: u32 = 0x00DF_F120;
+const SPR0POS: u32 = 0x00DF_F140;
+
+/// Gli sprite dell'hardware del gioco, con le chiamate di sistema dove funzionano e a mano dove
+/// no. Provato in Copperline con la ROM AROS:
+///
+/// - **I canali** si prenotano con `GetSprite`, come chiede il sistema, così nessun altro li usa.
+/// - **La larghezza** di 64 pixel la mette il sistema: il puntatore vuoto è un oggetto di
+///   `pointerclass` largo 64 (`POINTERA_WordWidth` 4), e da lì il sistema scrive i bit degli
+///   sprite in `FMODE` per tutto lo schermo, senza toccare quelli dei bitplane.
+/// - **I dati** no: con la ROM AROS `AllocSpriteDataA` dà un `ExtSprite` senza dati e rifiuta
+///   `SPRITEA_Attached`, `ChangeExtSpriteA` con quello sprite blocca la macchina qualche
+///   fotogramma dopo, e `MoveSprite` scrive le posizioni nei registri invece che nei dati. Così
+///   le catene di dati degli sprite, con le parole di controllo, le scrive il gioco nella sua
+///   Chip RAM ([`crate::sprites::Chain`]).
+/// - **Il banco dei colori**: `VideoControl` con `VTAG_SPODD_BASE_SET` e `VTAG_SPEVEN_BASE_SET`
+///   si chiama, ma la ROM AROS lo registra senza applicarlo; lo mette anche la `UCopList` con
+///   `CMOVE` di `BPLCON4`.
+/// - **I puntatori dei canali**: una `UCopList` sul ViewPort dello schermo, all'inizio dello
+///   schermo, punta ogni canale alla sua catena con `CMOVE` di `SPRxPT`, e scrive `SPRxPOS` e
+///   `SPRxCTL` di una riga finta ([`DUMMY_LINE`]): il copper del sistema arriva al ViewPort
+///   dopo che il DMA ha già letto le parole di controllo del fotogramma, e solo così ne legge di
+///   nuove. Dopo la riga finta il DMA legge tutto dalla catena, che cambia senza ricostruire le
+///   liste del copper.
+/// - **Quando scrivere**: le catene si copiano in Chip RAM subito dopo il cambio di buffer, mentre
+///   il fascio è sopra la riga finta o sotto il campo ([`Display::commit`]), con `VBeamPos`.
+#[derive(Debug)]
+struct Sprites {
+    /// In Chip RAM: le `SimpleSprite` dei canali prenotati, poi le catene, allineate a 8 byte per
+    /// il DMA a 64 bit.
+    memory: Ptr,
+    taken: [bool; CHANNELS],
+    origin: Origin,
+}
+
+/// La Chip RAM degli sprite: le `SimpleSprite` in 64 byte, poi le catene.
+const SPRITES_HEAD: usize = 64;
+#[allow(clippy::cast_possible_truncation, reason = "circa 16 KB")]
+const SPRITES_BYTES: u32 = (SPRITES_HEAD + CHANNELS * CHAIN_WORDS * 2) as u32;
 
 impl Display {
     /// Accende AGA se serve, apre lo schermo dietro gli altri con questa palette, la finestra e
@@ -118,7 +208,8 @@ impl Display {
             intuition,
             screen: core::ptr::null_mut(),
             window: core::ptr::null_mut(),
-            pointer: core::ptr::null_mut(),
+            pointer: Pointer::None,
+            sprites: None,
             buffers: [core::ptr::null_mut(); 2],
             safe_port: core::ptr::null_mut(),
             shown_port: core::ptr::null_mut(),
@@ -198,18 +289,15 @@ impl Display {
         ];
         // SAFETY: le tag finiscono con TAG_DONE e lo schermo è aperto.
         self.window = unsafe { self.intuition.open_window(&window_tags) };
-        self.pointer = exec::alloc_mem(POINTER_BYTES, exec::MEMF_CHIP | exec::MEMF_CLEAR);
         self.safe_port = exec::create_msg_port();
         self.shown_port = exec::create_msg_port();
-        if self.window.is_null()
-            || self.pointer.is_null()
-            || self.safe_port.is_null()
-            || self.shown_port.is_null()
-        {
+        if self.window.is_null() || self.safe_port.is_null() || self.shown_port.is_null() {
             return false;
         }
-        // SAFETY: la finestra è aperta e il puntatore sta in Chip RAM finché la finestra vive.
-        unsafe { self.intuition.set_pointer(self.window, self.pointer, 1, 16) };
+        self.pointer = self.hide_pointer();
+        if matches!(self.pointer, Pointer::None) {
+            return false;
+        }
         for (index, flags) in [(0, intuition::SB_SCREEN_BITMAP), (1, 0)] {
             // SAFETY: lo schermo è aperto.
             let buffer = unsafe { self.intuition.alloc_screen_buffer(self.screen, flags) };
@@ -224,7 +312,143 @@ impl Display {
                 poke32(info, offsets::DBUF_DISP_REPLY_PORT, self.shown_port as u32);
             }
         }
+        if matches!(self.pointer, Pointer::Wide { .. }) {
+            self.sprites = self.take_sprites();
+        }
         true
+    }
+
+    /// Nasconde il puntatore con uno vuoto largo 64, se c'è `pointerclass`, o largo 16.
+    fn hide_pointer(&self) -> Pointer {
+        use intuition::{
+            POINTERA_BIT_MAP, POINTERA_WORD_WIDTH, POINTERA_X_RESOLUTION, POINTERXRESN_LORES, TAG_DONE,
+            WA_POINTER,
+        };
+        let bit_map = self.gfx.alloc_bit_map((64, 1), 2, graphics::BMF_CLEAR, core::ptr::null_mut());
+        if !bit_map.is_null() {
+            let tags = [
+                POINTERA_BIT_MAP,
+                bit_map as u32,
+                POINTERA_WORD_WIDTH,
+                4,
+                POINTERA_X_RESOLUTION,
+                POINTERXRESN_LORES,
+                TAG_DONE,
+            ];
+            // SAFETY: le tag finiscono con TAG_DONE e la BitMap vive quanto l'oggetto.
+            let object = unsafe { self.intuition.new_object(b"pointerclass\0", &tags) };
+            if !object.is_null() {
+                // SAFETY: la finestra è aperta; l'oggetto vive finché la finestra lo usa.
+                unsafe {
+                    self.intuition.set_window_pointer(self.window, &[WA_POINTER, object as u32, TAG_DONE]);
+                };
+                return Pointer::Wide { object, bit_map };
+            }
+            // SAFETY: non la usa nessuno.
+            unsafe { self.gfx.free_bit_map(bit_map) };
+        }
+        let data = exec::alloc_mem(POINTER_BYTES, exec::MEMF_CHIP | exec::MEMF_CLEAR);
+        if data.is_null() {
+            return Pointer::None;
+        }
+        // SAFETY: la finestra è aperta e il puntatore sta in Chip RAM finché la finestra vive.
+        unsafe { self.intuition.set_pointer(self.window, data, 1, 16) };
+        Pointer::Narrow(data)
+    }
+
+    /// Prenota i canali 2–5, prepara la loro Chip RAM e la `UCopList` che li punta alle catene;
+    /// nulla se un canale è già di altri o manca la memoria, e allora la coppia va nel campo.
+    fn take_sprites(&self) -> Option<Sprites> {
+        let memory = exec::alloc_mem(SPRITES_BYTES, exec::MEMF_CHIP | exec::MEMF_CLEAR);
+        if memory.is_null() {
+            return None;
+        }
+        let mut sprites = Sprites { memory, taken: [false; CHANNELS], origin: Origin::PAL };
+        for (index, taken) in sprites.taken.iter_mut().enumerate() {
+            let number = FIRST_CHANNEL + u32::try_from(index).unwrap_or(0);
+            // SAFETY: la SimpleSprite sta nella nostra Chip RAM finché il canale è nostro.
+            let got = unsafe { self.gfx.get_sprite(memory.add(index * offsets::SIMPLE_SPRITE_SIZE), number) };
+            *taken = got == number.cast_signed();
+        }
+        let list = exec::alloc_mem(offsets::U_COP_LIST_SIZE, exec::MEMF_PUBLIC | exec::MEMF_CLEAR);
+        if !sprites.taken.iter().all(|taken| *taken) || list.is_null() {
+            if !list.is_null() {
+                // SAFETY: appena allocata, non la usa nessuno.
+                unsafe { exec::free_mem(list, offsets::U_COP_LIST_SIZE) };
+            }
+            sprites.release(self.gfx);
+            return None;
+        }
+        let gfx = self.gfx;
+        let bank = u32::try_from(BANK).unwrap_or(0);
+        // SAFETY: lo schermo è aperto; la UCopList è nostra finché non la si dà al ViewPort, che
+        // poi la libera con lo schermo.
+        unsafe {
+            let view_port = self.screen.add(offsets::SCREEN_VIEW_PORT);
+            let color_map = peek32(view_port, offsets::VIEW_PORT_COLOR_MAP) as Ptr;
+            let tags = [graphics::VTAG_SPODD_BASE_SET, bank, graphics::VTAG_SPEVEN_BASE_SET, bank, 0];
+            let _ = gfx.video_control(color_map, &tags);
+            let _ = gfx.u_copper_list_init(list, u32::try_from(2 + 4 * CHANNELS + 1).unwrap_or(0));
+            gfx.c_wait(list, 0, 0);
+            // Il banco degli sprite pari e dispari: i quattro bit alti del primo colore.
+            gfx.c_move(list, BPLCON4, (bank >> 4) << 4 | bank >> 4);
+            for index in 0..CHANNELS {
+                let number = FIRST_CHANNEL + u32::try_from(index).unwrap_or(0);
+                let chain = sprites.chain(index) as u32;
+                gfx.c_move(list, SPR0PTH + 4 * number, chain >> 16);
+                gfx.c_move(list, SPR0PTH + 4 * number + 2, chain & 0xFFFF);
+                let (pos, ctl) = sprites.origin.control((0, DUMMY_LINE), 1, false);
+                gfx.c_move(list, SPR0POS + 8 * number, u32::from(pos));
+                gfx.c_move(list, SPR0POS + 8 * number + 2, u32::from(ctl));
+            }
+            gfx.c_wait(list, 10_000, 255);
+            exec::forbid();
+            poke32(view_port, offsets::VIEW_PORT_U_COP_INS, list as u32);
+            exec::permit();
+            self.intuition.make_screen(self.screen);
+            self.intuition.rethink_display();
+        }
+        Some(sprites)
+    }
+
+    /// Vero se la coppia e le sagome vanno sugli sprite dell'hardware.
+    #[must_use]
+    pub const fn has_sprites(&self) -> bool {
+        self.sprites.is_some()
+    }
+
+    /// Copia in Chip RAM le parole cambiate delle catene, subito dopo il cambio di buffer: se il
+    /// fascio è già dove il DMA legge le catene, aspetta il prossimo vertical blank, e gli sprite
+    /// arrivano un fotogramma dopo il campo. Vero se ha aspettato.
+    pub fn commit(&self, chains: &mut Chains) -> bool {
+        let Some(sprites) = &self.sprites else {
+            return false;
+        };
+        let mut changed = chains.iter_mut().map(Chain::take_changed);
+        let ranges: [Option<core::ops::Range<usize>>; CHANNELS] =
+            core::array::from_fn(|_| changed.next().flatten());
+        if ranges.iter().all(Option::is_none) {
+            return false;
+        }
+        let beam = self.gfx.v_beam_pos() & 0x1FF;
+        let busy = u32::from(sprites.origin.v) + u32::try_from(DUMMY_LINE).unwrap_or(0)
+            ..=u32::from(sprites.origin.v) + u32::from(crate::look::FIELD.bottom().cast_unsigned());
+        let waited = busy.contains(&beam);
+        if waited {
+            self.gfx.wait_tof();
+        }
+        for (index, (chain, range)) in chains.iter().zip(ranges).enumerate() {
+            let Some(range) = range else {
+                continue;
+            };
+            #[allow(clippy::cast_ptr_alignment, reason = "AllocMem allinea a 8 byte, le catene a 8")]
+            let target = sprites.chain(index).cast::<u16>();
+            for (at, word) in chain.words()[range.clone()].iter().enumerate() {
+                // SAFETY: la catena sta nella nostra Chip RAM, lunga CHAIN_WORDS parole.
+                unsafe { target.add(range.start + at).write_volatile(*word) };
+            }
+        }
+        waited
     }
 
     /// Porta lo schermo davanti a tutti.
@@ -256,6 +480,13 @@ impl Display {
     pub fn load(&self, palette: &Palette) {
         // SAFETY: lo schermo è aperto e la palette finisce con uno zero.
         unsafe { self.gfx.load_rgb32(self.screen.add(offsets::SCREEN_VIEW_PORT), palette.as_ptr()) };
+    }
+
+    /// Carica solo i colori del banco degli sprite.
+    pub fn load_sprite_bank(&self, palette: &Palette) {
+        let table = palette.sprite_bank();
+        // SAFETY: lo schermo è aperto e la tabella finisce con uno zero.
+        unsafe { self.gfx.load_rgb32(self.screen.add(offsets::SCREEN_VIEW_PORT), table.as_ptr()) };
     }
 
     /// Aspetta che il buffer di dietro non sia più sullo schermo.
@@ -323,7 +554,13 @@ impl Drop for Display {
                 }
             }
             if !self.window.is_null() {
-                self.intuition.clear_pointer(self.window);
+                match self.pointer {
+                    Pointer::Wide { .. } => {
+                        self.intuition.set_window_pointer(self.window, &[intuition::WA_POINTER, 0, 0]);
+                    }
+                    Pointer::Narrow(_) => self.intuition.clear_pointer(self.window),
+                    Pointer::None => {}
+                }
                 // Le risposte ai messaggi rimasti.
                 while self.next_key().is_some() {}
                 self.intuition.close_window(self.window);
@@ -333,12 +570,46 @@ impl Drop for Display {
                     exec::delete_msg_port(port);
                 }
             }
-            if !self.pointer.is_null() {
-                exec::free_mem(self.pointer, POINTER_BYTES);
+            match self.pointer {
+                Pointer::Wide { object, bit_map } => {
+                    self.intuition.dispose_object(object);
+                    self.gfx.free_bit_map(bit_map);
+                }
+                Pointer::Narrow(data) => exec::free_mem(data, POINTER_BYTES),
+                Pointer::None => {}
             }
             if !self.screen.is_null() {
+                // Chiudendo lo schermo il sistema libera anche la UCopList.
                 self.intuition.close_screen(self.screen);
             }
+        }
+        if let Some(sprites) = &mut self.sprites {
+            // Le liste del copper degli altri schermi puntano di nuovo i canali dal prossimo
+            // fotogramma: poi la Chip RAM delle catene si può liberare.
+            self.gfx.wait_tof();
+            self.gfx.wait_tof();
+            sprites.release(self.gfx);
+        }
+    }
+}
+
+impl Sprites {
+    /// La catena del canale `index`, in Chip RAM.
+    fn chain(&self, index: usize) -> Ptr {
+        self.memory.wrapping_add(SPRITES_HEAD + index * CHAIN_WORDS * 2)
+    }
+
+    /// Restituisce i canali presi e la Chip RAM.
+    fn release(&mut self, gfx: Graphics) {
+        for (index, taken) in self.taken.iter_mut().enumerate() {
+            if core::mem::take(taken) {
+                gfx.free_sprite(FIRST_CHANNEL + u32::try_from(index).unwrap_or(0));
+            }
+        }
+        if !self.memory.is_null() {
+            // SAFETY: allocata da `take_sprites` con questa misura; il DMA non la legge più.
+            unsafe { exec::free_mem(self.memory, SPRITES_BYTES) };
+            self.memory = core::ptr::null_mut();
         }
     }
 }

@@ -86,6 +86,14 @@ pub unsafe fn poke32(base: Ptr, offset: usize, value: u32) {
 pub mod offsets {
     /// `struct Window`: la porta dei messaggi IDCMP.
     pub const WINDOW_USER_PORT: usize = 86;
+    /// `struct ViewPort`: la ColorMap.
+    pub const VIEW_PORT_COLOR_MAP: usize = 4;
+    /// `struct ViewPort`: la lista del copper nostra, `UCopIns`.
+    pub const VIEW_PORT_U_COP_INS: usize = 20;
+    /// `struct UCopList`: quanto è grande.
+    pub const U_COP_LIST_SIZE: u32 = 12;
+    /// `struct SimpleSprite`: quanto è grande.
+    pub const SIMPLE_SPRITE_SIZE: usize = 12;
     /// `struct Screen`: il ViewPort.
     pub const SCREEN_VIEW_PORT: usize = 44;
     /// `struct GfxBase`: i bit del chipset acceso.
@@ -238,6 +246,11 @@ pub mod exec {
         exec(-132, &mut Regs::default());
     }
 
+    /// `Permit()`: di nuovo i cambi di task, dopo [`forbid`].
+    pub fn permit() {
+        exec(-138, &mut Regs::default());
+    }
+
     /// `CreateMsgPort()`: nulla se manca la memoria o un segnale.
     #[must_use]
     pub fn create_msg_port() -> Ptr {
@@ -307,6 +320,10 @@ pub mod graphics {
     pub const AA_ALICE: u8 = 4;
     /// `BMF_DISPLAYABLE`.
     pub const BMF_DISPLAYABLE: u32 = 1 << 1;
+    /// `VTAG_SPEVEN_BASE_SET`: il primo colore degli sprite pari.
+    pub const VTAG_SPEVEN_BASE_SET: u32 = 0x8000_002C;
+    /// `VTAG_SPODD_BASE_SET`: il primo colore degli sprite dispari e di quelli uniti.
+    pub const VTAG_SPODD_BASE_SET: u32 = 0x8000_002D;
     /// `BMF_CLEAR`.
     pub const BMF_CLEAR: u32 = 1;
     /// La copia semplice, `ABC|ABNC`.
@@ -403,6 +420,86 @@ pub mod graphics {
             self.call(-882, &mut regs);
         }
 
+        /// `UCopperListInit(list, instructions)`: prepara una lista del copper nostra.
+        ///
+        /// # Safety
+        ///
+        /// `list` è una `UCopList` azzerata.
+        pub unsafe fn u_copper_list_init(self, list: Ptr, instructions: u32) -> Ptr {
+            let mut regs = Regs::default();
+            regs.a[0] = reg(list);
+            regs.d[0] = instructions;
+            self.call(-594, &mut regs) as Ptr
+        }
+
+        /// `CWait(list, v, h)` e `CBump(list)`: aspetta la riga `v` del ViewPort.
+        ///
+        /// # Safety
+        ///
+        /// `list` viene da [`Graphics::u_copper_list_init`] e ha posto.
+        pub unsafe fn c_wait(self, list: Ptr, v: u32, h: u32) {
+            let mut regs = Regs::default();
+            regs.a[1] = reg(list);
+            regs.d[0] = v;
+            regs.d[1] = h;
+            self.call(-378, &mut regs);
+            let mut regs = Regs::default();
+            regs.a[1] = reg(list);
+            self.call(-366, &mut regs);
+        }
+
+        /// `CMove(list, register, value)` e `CBump(list)`: scrive un registro del chipset.
+        ///
+        /// # Safety
+        ///
+        /// `list` viene da [`Graphics::u_copper_list_init`] e ha posto.
+        pub unsafe fn c_move(self, list: Ptr, register: u32, value: u32) {
+            let mut regs = Regs::default();
+            regs.a[1] = reg(list);
+            regs.d[0] = register;
+            regs.d[1] = value;
+            self.call(-372, &mut regs);
+            let mut regs = Regs::default();
+            regs.a[1] = reg(list);
+            self.call(-366, &mut regs);
+        }
+
+        /// `GetSprite(sprite, number)`: il numero preso, o −1 se è già di altri.
+        ///
+        /// # Safety
+        ///
+        /// `sprite` è una `SimpleSprite` nostra, che vive finché lo sprite è preso.
+        pub unsafe fn get_sprite(self, sprite: Ptr, number: u32) -> i32 {
+            let mut regs = Regs::default();
+            regs.a[0] = reg(sprite);
+            regs.d[0] = number;
+            self.call(-408, &mut regs).cast_signed()
+        }
+
+        /// `FreeSprite(number)`.
+        pub fn free_sprite(self, number: u32) {
+            let mut regs = Regs::default();
+            regs.d[0] = number;
+            self.call(-414, &mut regs);
+        }
+
+        /// `VideoControl(color_map, tags)`: zero se è andata.
+        ///
+        /// # Safety
+        ///
+        /// `color_map` è quella di un ViewPort e `tags` finisce con zero.
+        pub unsafe fn video_control(self, color_map: Ptr, tags: &[u32]) -> u32 {
+            let mut regs = Regs::default();
+            regs.a[0] = reg(color_map);
+            regs.a[1] = reg(tags.as_ptr());
+            self.call(-708, &mut regs)
+        }
+
+        /// `VBeamPos()`: la riga del fascio, adesso.
+        #[must_use]
+        pub fn v_beam_pos(self) -> u32 {
+            self.call(-384, &mut Regs::default())
+        }
         /// `FindDisplayInfo(mode)`: nulla se il modo non c'è.
         #[must_use]
         pub fn find_display_info(self, mode: u32) -> Ptr {
@@ -486,6 +583,17 @@ pub mod intuition {
     pub const WA_RMB_TRAP: u32 = WA + 0x27;
     /// `WA_SimpleRefresh`.
     pub const WA_SIMPLE_REFRESH: u32 = WA + 0x29;
+    /// `WA_Pointer`.
+    pub const WA_POINTER: u32 = WA + 0x34;
+    const POINTERA: u32 = 0x8000_0000 + 0x39000;
+    /// `POINTERA_BitMap`.
+    pub const POINTERA_BIT_MAP: u32 = POINTERA + 0x01;
+    /// `POINTERA_WordWidth`.
+    pub const POINTERA_WORD_WIDTH: u32 = POINTERA + 0x04;
+    /// `POINTERA_XResolution`.
+    pub const POINTERA_X_RESOLUTION: u32 = POINTERA + 0x05;
+    /// `POINTERXRESN_LORES`.
+    pub const POINTERXRESN_LORES: u32 = 5;
     /// `IDCMP_RAWKEY`.
     pub const IDCMP_RAWKEY: u32 = 0x0400;
     /// `SB_SCREEN_BITMAP`: il buffer con la BitMap dello schermo.
@@ -584,6 +692,57 @@ pub mod intuition {
             self.call(-60, &mut regs);
         }
 
+        /// `RethinkDisplay()`: ricostruisce le liste del copper di tutti gli schermi.
+        pub fn rethink_display(self) {
+            self.call(-390, &mut Regs::default());
+        }
+
+        /// `MakeScreen(screen)`: ricostruisce la lista del copper dello schermo.
+        ///
+        /// # Safety
+        ///
+        /// `screen` è aperto.
+        pub unsafe fn make_screen(self, screen: Ptr) {
+            let mut regs = Regs::default();
+            regs.a[0] = reg(screen);
+            self.call(-378, &mut regs);
+        }
+
+        /// `NewObjectA(NULL, class, tags)`: un oggetto BOOPSI di una classe pubblica, nulla se non
+        /// si crea.
+        ///
+        /// # Safety
+        ///
+        /// `class` finisce con uno zero, `tags` con [`TAG_DONE`] e i suoi puntatori sono validi.
+        #[must_use]
+        pub unsafe fn new_object(self, class: &[u8], tags: &[u32]) -> Ptr {
+            let mut regs = Regs::default();
+            regs.a[1] = reg(class.as_ptr());
+            regs.a[2] = reg(tags.as_ptr());
+            self.call(-636, &mut regs) as Ptr
+        }
+
+        /// `DisposeObject(object)`.
+        ///
+        /// # Safety
+        ///
+        /// `object` viene da [`Intuition::new_object`] e non si usa più.
+        pub unsafe fn dispose_object(self, object: Ptr) {
+            let mut regs = Regs::default();
+            regs.a[0] = reg(object);
+            self.call(-642, &mut regs);
+        }
+        /// `SetWindowPointerA(window, tags)`.
+        ///
+        /// # Safety
+        ///
+        /// `window` è aperta e `tags` finisce con [`TAG_DONE`].
+        pub unsafe fn set_window_pointer(self, window: Ptr, tags: &[u32]) {
+            let mut regs = Regs::default();
+            regs.a[0] = reg(window);
+            regs.a[1] = reg(tags.as_ptr());
+            self.call(-816, &mut regs);
+        }
         /// `AllocScreenBuffer(screen, NULL, flags)`: nulla se non c'è memoria.
         ///
         /// # Safety
