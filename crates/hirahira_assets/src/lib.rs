@@ -1,6 +1,11 @@
 //! Prepara gli sfondi del gioco dai dipinti (ADR 0007): li riduce a [`BACKGROUND_WIDTH`] ×
 //! [`BACKGROUND_HEIGHT`] e li salva in QOI, che il gioco decodifica da sé. Tutto il resto è
 //! vettoriale e disegnato dal codice (ADR 0010).
+//!
+//! Prepara anche gli asset dell'Amiga 1200 AGA: dipinti, fiori e font a colori indicizzati, in
+//! IFF ILBM e in piani grezzi ([`amiga`]).
+
+pub mod amiga;
 
 use std::fmt;
 use std::path::{Path, PathBuf};
