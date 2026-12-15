@@ -3,7 +3,7 @@
 //! puntatore nascosto, e gli sprite dell'hardware per ciò che si muove. Chiamate di sistema
 //! (ADR 0024), con quello che si è dovuto fare a mano per gli sprite descritto in [`Sprites`].
 
-use crate::sprites::{BANK, Chain, DUMMY_LINE, Origin};
+use crate::sprites::{BANK, Chain, DUMMY_LINE, Origin, SPARE};
 use crate::sys::exec;
 use crate::sys::graphics::{self, Graphics};
 use crate::sys::intuition::{self, Intuition};
@@ -40,9 +40,9 @@ impl Palette {
         Self { table: [0; 1 + COLOURS * 3 + 1] }
     }
 
-    /// Tutti i colori fino al banco degli sprite, da byte RGB: quelli da `dim_from` in poi più
-    /// scuri, a `level` sedicesimi (16: pieni). Il banco degli sprite resta com'è: lo cambia
-    /// [`Palette::set`]. Si carica sempre la palette intera: con la ROM AROS, `LoadRGB32` da un
+    /// Tutti i colori fino a quelli del gioco, da byte RGB: quelli da `dim_from` in poi più scuri,
+    /// a `level` sedicesimi (16: pieni). I colori del gioco e il banco degli sprite restano come
+    /// sono: li cambia [`Palette::set`]. Si carica sempre la palette intera: con la ROM AROS, `LoadRGB32` da un
     /// colore oltre lo zero lasciava neri i primi 64 nella lista del copper dell'altro buffer.
     pub fn fill(&mut self, rgb: &[u8], dim_from: usize, level: u32) {
         self.table[0] = u32::try_from(COLOURS).unwrap_or(0) << 16;
@@ -52,7 +52,7 @@ impl Palette {
             .iter_mut()
             .zip(rgb.as_chunks::<3>().0)
             .enumerate()
-            .take(BANK)
+            .take(SPARE)
         {
             let level = if index < dim_from { 16 } else { level.min(16) };
             for (slot, &byte) in slots.iter_mut().zip(bytes) {
@@ -91,12 +91,12 @@ impl Palette {
         self.table.as_ptr()
     }
 
-    /// Solo i colori del banco degli sprite, nel formato di `LoadRGB32`.
-    fn sprite_bank(&self) -> [u32; 1 + 16 * 3 + 1] {
+    /// Solo i 16 colori da `first`, nel formato di `LoadRGB32`.
+    fn bank(&self, first: usize) -> [u32; 1 + 16 * 3 + 1] {
         let mut table = [0; 1 + 16 * 3 + 1];
-        table[0] = 16 << 16 | u32::try_from(BANK).unwrap_or(0);
-        let first = 1 + BANK * 3;
-        table[1..=48].copy_from_slice(&self.table[first..first + 48]);
+        table[0] = 16 << 16 | u32::try_from(first).unwrap_or(0);
+        let at = 1 + first.min(COLOURS - 16) * 3;
+        table[1..=48].copy_from_slice(&self.table[at..at + 48]);
         table
     }
 }
@@ -142,10 +142,24 @@ enum Pointer {
     Narrow(Ptr),
 }
 
-/// I canali degli sprite del gioco: 2 e 3 uniti per la coppia, 4 e 5 uniti per le sagome.
-pub const CHANNELS: usize = 4;
-/// Il primo canale del gioco: lo 0 è del puntatore, l'1 resta libero.
-const FIRST_CHANNEL: u32 = 2;
+/// I canali degli sprite del gioco, nell'ordine delle catene: 2 e 3 uniti per la coppia, 5 da solo
+/// per i quadrati di atterraggio, 4 e 6 per i petali. Lo 0 è del puntatore; 1 e 7 restano liberi:
+/// da soli leggerebbero i colori della coppia.
+pub const NUMBERS: [u32; CHANNELS] = [2, 3, 5, 4, 6];
+/// Quanti canali usa il gioco.
+pub const CHANNELS: usize = 5;
+const _: () = assert!(
+    NUMBERS[PETALS] as usize == crate::petals::CHANNELS[0]
+        && NUMBERS[PETALS + 1] as usize == crate::petals::CHANNELS[1]
+);
+/// Le catene, per nome.
+pub const PAIR_EVEN: usize = 0;
+/// La metà dispari della coppia.
+pub const PAIR_ODD: usize = 1;
+/// I quadrati di atterraggio.
+pub const LANDING: usize = 2;
+/// La prima delle due catene dei petali.
+pub const PETALS: usize = 3;
 /// Le parole di una catena di un canale in Chip RAM.
 pub const CHAIN_WORDS: usize = 2048;
 /// Le catene dei canali, in memoria nostra.
@@ -167,9 +181,9 @@ const SPR0POS: u32 = 0x00DF_F140;
 ///   fotogramma dopo, e `MoveSprite` scrive le posizioni nei registri invece che nei dati. Così
 ///   le catene di dati degli sprite, con le parole di controllo, le scrive il gioco nella sua
 ///   Chip RAM ([`crate::sprites::Chain`]).
-/// - **Il banco dei colori**: `VideoControl` con `VTAG_SPODD_BASE_SET` e `VTAG_SPEVEN_BASE_SET`
-///   si chiama, ma la ROM AROS lo registra senza applicarlo; lo mette anche la `UCopList` con
-///   `CMOVE` di `BPLCON4`.
+/// - **I banchi dei colori**: 240 per gli sprite dispari e per quelli uniti, 224 per i pari da
+///   soli. `VideoControl` con `VTAG_SPODD_BASE_SET` e `VTAG_SPEVEN_BASE_SET` si chiama, ma la ROM
+///   AROS lo registra senza applicarlo; lo mette anche la `UCopList` con `CMOVE` di `BPLCON4`.
 /// - **I puntatori dei canali**: una `UCopList` sul ViewPort dello schermo, all'inizio dello
 ///   schermo, punta ogni canale alla sua catena con `CMOVE` di `SPRxPT`, e scrive `SPRxPOS` e
 ///   `SPRxCTL` di una riga finta ([`DUMMY_LINE`]): il copper del sistema arriva al ViewPort
@@ -189,6 +203,7 @@ struct Sprites {
 
 /// La Chip RAM degli sprite: le `SimpleSprite` in 64 byte, poi le catene.
 const SPRITES_HEAD: usize = 64;
+const _: () = assert!(CHANNELS * offsets::SIMPLE_SPRITE_SIZE <= SPRITES_HEAD);
 #[allow(clippy::cast_possible_truncation, reason = "circa 16 KB")]
 const SPRITES_BYTES: u32 = (SPRITES_HEAD + CHANNELS * CHAIN_WORDS * 2) as u32;
 
@@ -356,16 +371,16 @@ impl Display {
         Pointer::Narrow(data)
     }
 
-    /// Prenota i canali 2–5, prepara la loro Chip RAM e la `UCopList` che li punta alle catene;
-    /// nulla se un canale è già di altri o manca la memoria, e allora la coppia va nel campo.
+    /// Prenota i canali del gioco, prepara la loro Chip RAM e la `UCopList` che li punta alle
+    /// catene; nulla se un canale è già di altri o manca la memoria, e allora la coppia va nel
+    /// campo, e i petali non ci sono.
     fn take_sprites(&self) -> Option<Sprites> {
         let memory = exec::alloc_mem(SPRITES_BYTES, exec::MEMF_CHIP | exec::MEMF_CLEAR);
         if memory.is_null() {
             return None;
         }
         let mut sprites = Sprites { memory, taken: [false; CHANNELS], origin: Origin::PAL };
-        for (index, taken) in sprites.taken.iter_mut().enumerate() {
-            let number = FIRST_CHANNEL + u32::try_from(index).unwrap_or(0);
+        for (index, (taken, number)) in sprites.taken.iter_mut().zip(NUMBERS).enumerate() {
             // SAFETY: la SimpleSprite sta nella nostra Chip RAM finché il canale è nostro.
             let got = unsafe { self.gfx.get_sprite(memory.add(index * offsets::SIMPLE_SPRITE_SIZE), number) };
             *taken = got == number.cast_signed();
@@ -381,19 +396,20 @@ impl Display {
         }
         let gfx = self.gfx;
         let bank = u32::try_from(BANK).unwrap_or(0);
+        let spare = u32::try_from(SPARE).unwrap_or(0);
         // SAFETY: lo schermo è aperto; la UCopList è nostra finché non la si dà al ViewPort, che
         // poi la libera con lo schermo.
         unsafe {
             let view_port = self.screen.add(offsets::SCREEN_VIEW_PORT);
             let color_map = peek32(view_port, offsets::VIEW_PORT_COLOR_MAP) as Ptr;
-            let tags = [graphics::VTAG_SPODD_BASE_SET, bank, graphics::VTAG_SPEVEN_BASE_SET, bank, 0];
+            let tags = [graphics::VTAG_SPODD_BASE_SET, bank, graphics::VTAG_SPEVEN_BASE_SET, spare, 0];
             let _ = gfx.video_control(color_map, &tags);
             let _ = gfx.u_copper_list_init(list, u32::try_from(2 + 4 * CHANNELS + 1).unwrap_or(0));
             gfx.c_wait(list, 0, 0);
-            // Il banco degli sprite pari e dispari: i quattro bit alti del primo colore.
-            gfx.c_move(list, BPLCON4, (bank >> 4) << 4 | bank >> 4);
-            for index in 0..CHANNELS {
-                let number = FIRST_CHANNEL + u32::try_from(index).unwrap_or(0);
+            // Il banco degli sprite pari, poi quello dei dispari: i quattro bit alti del primo
+            // colore. Gli sprite uniti leggono quello dei dispari.
+            gfx.c_move(list, BPLCON4, (spare >> 4) << 4 | bank >> 4);
+            for (index, number) in NUMBERS.into_iter().enumerate() {
                 let chain = sprites.chain(index) as u32;
                 gfx.c_move(list, SPR0PTH + 4 * number, chain >> 16);
                 gfx.c_move(list, SPR0PTH + 4 * number + 2, chain & 0xFFFF);
@@ -431,8 +447,9 @@ impl Display {
             return false;
         }
         let beam = self.gfx.v_beam_pos() & 0x1FF;
+        // I petali arrivano fino in fondo allo schermo.
         let busy = u32::from(sprites.origin.v) + u32::try_from(DUMMY_LINE).unwrap_or(0)
-            ..=u32::from(sprites.origin.v) + u32::from(crate::look::FIELD.bottom().cast_unsigned());
+            ..=u32::from(sprites.origin.v) + HEIGHT;
         let waited = busy.contains(&beam);
         if waited {
             self.gfx.wait_tof();
@@ -482,9 +499,9 @@ impl Display {
         unsafe { self.gfx.load_rgb32(self.screen.add(offsets::SCREEN_VIEW_PORT), palette.as_ptr()) };
     }
 
-    /// Carica solo i colori del banco degli sprite.
-    pub fn load_sprite_bank(&self, palette: &Palette) {
-        let table = palette.sprite_bank();
+    /// Carica solo i 16 colori da `first`: un banco degli sprite.
+    pub fn load_bank(&self, palette: &Palette, first: usize) {
+        let table = palette.bank(first);
         // SAFETY: lo schermo è aperto e la tabella finisce con uno zero.
         unsafe { self.gfx.load_rgb32(self.screen.add(offsets::SCREEN_VIEW_PORT), table.as_ptr()) };
     }
@@ -601,9 +618,9 @@ impl Sprites {
 
     /// Restituisce i canali presi e la Chip RAM.
     fn release(&mut self, gfx: Graphics) {
-        for (index, taken) in self.taken.iter_mut().enumerate() {
+        for (taken, number) in self.taken.iter_mut().zip(NUMBERS) {
             if core::mem::take(taken) {
-                gfx.free_sprite(FIRST_CHANNEL + u32::try_from(index).unwrap_or(0));
+                gfx.free_sprite(number);
             }
         }
         if !self.memory.is_null() {

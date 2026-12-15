@@ -7,19 +7,28 @@ use core::ops::Range;
 use hirahira_amiga_core::{
     BUTTONS_SEED, Fingerprint, REFERENCE_FINGERPRINT, SEED, TICKS, reference_buttons, seal,
 };
-use hirahira_core::{Buttons, Event, Game, Rules};
+use hirahira_core::{Buttons, Cell, Event, Game, Phase, Position, Rules, VISIBLE_ROWS};
 use hirahira_garden::{Date, Season};
 
 use crate::arguments::Arguments;
 use crate::assets;
+use crate::bloom::{self, Colours, Rgb};
 use crate::controls::{Controls, Frames, Joystick, Pace};
-use crate::display::{self, CHANNELS, Chains, Display, Palette};
+use crate::display::{
+    self, CHANNELS, Chains, Display, LANDING, NUMBERS, PAIR_EVEN, PAIR_ODD, PETALS, Palette,
+};
+
+// La coppia sta sulle prime due catene.
+const _: () = assert!(PAIR_EVEN == 0 && PAIR_ODD == 1);
 use crate::field::{self, Art, COLUMNS, Field, Image, SIDE, Source, Span, Stack, Tile};
 use crate::formats::{Ilbm, Metrics, Sheet};
 use crate::look::{
     self, CELL, DIGIT_HEIGHT, EMA_CHANGING, FIELD, Frame, Ghost, LABEL, Look, Placed, SCORE, Sprite,
 };
-use crate::sprites::{BANK, Bank, Chain, Indexed, Origin, Shape, Strip, visible};
+use crate::petals::{self, Kind, Petals};
+use crate::sprites::{
+    BANK, Bank, Chain, Distances, Indexed, Origin, SPARE, Shape, Strip, single_colours, visible,
+};
 use crate::sys::dos::Dos;
 use crate::sys::graphics::{self, Graphics};
 use crate::sys::intuition::Intuition;
@@ -260,12 +269,19 @@ impl Planes {
 const PLACES: usize = 6;
 const FRAMES: usize = 7;
 
-/// Gli sprite della stagione mostrata, pronti da comporre.
+/// Gli sprite della stagione mostrata, pronti da comporre: i fiori, la brina, le cifre, i fiori
+/// aperti e la brina nei colori dello sboccio, e i quadrati di atterraggio per quando mancano gli
+/// sprite dell'hardware.
 struct Tiles {
     blossoms: [Tile; PLACES * FRAMES],
     frost: Tile,
     digits: [Tile; 10],
+    blown: [Tile; KINDS],
+    outlines: [Tile; PLACES],
 }
+
+/// I tipi di fiore che il vento porta via: i sei posti e la brina, l'ultima.
+const KINDS: usize = PLACES + 1;
 
 /// Il fiore del posto `place` nel fotogramma `frame` di una tavola.
 fn cut(sheet: &Sheet, place: usize, frame: usize) -> Tile {
@@ -321,6 +337,10 @@ impl Art for Tiles {
                 self.blossoms.get(frame_row(frame) as usize * PLACES + usize::from(place))
             }
             Sprite::Frost => Some(&self.frost),
+            Sprite::Blown { place } => {
+                self.blown.get(place.map_or(PLACES, |place| usize::from(place) % PLACES))
+            }
+            Sprite::Outline { place } => self.outlines.get(usize::from(place) % PLACES),
         }
     }
 }
@@ -369,7 +389,7 @@ type Piece = ((i16, i16), usize, usize);
 
 /// Le righe dell'immagine della coppia: due celle in verticale.
 const PAIR_LINES: usize = 2 * SIDE;
-/// Le righe dell'immagine delle sagome: due pezzi da due celle al più.
+/// Le righe dell'immagine dei quadrati: due pezzi da due celle al più.
 const GHOST_LINES: usize = 4 * SIDE;
 
 /// Il campo in memoria nostra: il dipinto sotto il campo, il campo composto adesso e che cosa c'è
@@ -402,6 +422,20 @@ struct Canvas {
     pair_shape: Option<PairShape>,
     ghost_strip: Strip<GHOST_LINES>,
     ghosts_drawn: Option<[Option<Ghost>; 2]>,
+    /// I quadrati di atterraggio negli sprite: nel primo colore e nel secondo dello sprite 5.
+    outline_shapes: [Shape; 2],
+    /// Il quadrato del fiore che non è quello fisso: 0 se il suo tono chiaro è lo stesso.
+    second_outline: usize,
+    /// Quanti pixel usa ogni colore fisso nei fiori aperti e nella brina, per lo sboccio.
+    open_usage: [[u32; 64]; KINDS],
+    /// Le distanze tra i colori fissi, per sceglierli in fretta.
+    distances: Distances,
+    /// La luce del lampo e il tono medio del velo sotto il campo.
+    light: Rgb,
+    veil: Rgb,
+    petal_shapes: [Shape; petals::FRAMES],
+    petal_strips: [Strip<{ petals::STRIP_LINES }>; 2],
+    petals_shown: [bool; 2],
     chains: Chains,
 }
 
@@ -435,6 +469,8 @@ impl CanvasMemory {
             core::ptr::addr_of_mut!((*memory).preparing).write(None);
             core::ptr::addr_of_mut!((*memory).pair_shape).write(None);
             core::ptr::addr_of_mut!((*memory).ghosts_drawn).write(None);
+            core::ptr::addr_of_mut!((*memory).outline_shapes).write([Shape::outline(1), Shape::outline(2)]);
+            core::ptr::addr_of_mut!((*memory).petal_shapes).write(petals::shapes());
             for index in 0..CHANNELS {
                 Chain::init(core::ptr::addr_of_mut!((*memory).chains[index]));
             }
@@ -476,6 +512,14 @@ struct Stats {
     work_total: u32,
     work_max: u32,
     busy_max: u32,
+    /// Il lavoro massimo fuori dal cambio di dipinto, che si fa a schermo spento.
+    still_max: u32,
+    /// I fotogrammi con più di 20 ms di lavoro, e quelli in ritardo durante sbocci e onda.
+    over_budget: u32,
+    busy_late: u32,
+    /// Il tempo passato dal primo fotogramma misurato, in microsecondi, per i fotogrammi al
+    /// secondo.
+    elapsed: u32,
     previous: u32,
     /// Le volte che gli sprite hanno aspettato un vertical blank per non strappare.
     sprite_waits: u32,
@@ -503,7 +547,89 @@ struct World {
     canvas: CanvasMemory,
     stats: Stats,
     demo: Option<Demo>,
+    /// Cresce a ogni raffica e a ogni onda che comincia nel core.
+    gusts: u32,
+    /// Lo sboccio che ha i colori riservati, se c'è.
+    bloom: Option<BloomRun>,
+    /// I colori riservati com'erano all'ultimo fotogramma.
+    bloom_shown: [Rgb; bloom::COUNT],
+    /// Quanto è acceso il dipinto, in sedicesimi: lo sboccio si spegne con lui.
+    painting_level: u32,
+    /// Quante volte caricare ancora i colori del gioco, 224–239, come `palette_loads`.
+    spare_loads: u8,
+    petals: Petals,
+    /// Per canale dei petali, i caricamenti dei colori del gioco prima di mostrarli quando il
+    /// canale ha cambiato colori.
+    petal_warmup: [u8; 2],
+    on_sprites: bool,
 }
+
+/// Uno sboccio: a quale raffica o onda del core appartiene, da quanti tick è cominciata e quanti
+/// ne dura, da quale tick ha i suoi colori, l'anello della catena, i colori da cui parte, il tipo
+/// di ogni cella che il vento porta via (0 se nessuno, se no il tipo più uno) e quante celle ha
+/// ogni tipo.
+#[derive(Clone, Copy)]
+struct BloomRun {
+    gust: u32,
+    ticks: u16,
+    total: u16,
+    ready_at: u16,
+    chain: u8,
+    colours: Option<Colours>,
+    start: [Rgb; bloom::COUNT],
+    kinds: [u8; field::CELLS],
+    counts: [u8; KINDS],
+    scanned: bool,
+    /// Il prossimo tipo da rifare nei colori riservati; [`KINDS`] quando sono pronti tutti.
+    next_kind: usize,
+    petals_done: bool,
+    /// I caricamenti dei colori riservati prima che le celle li usino: due, uno per buffer, come
+    /// `palette_loads`. Se no il primo fotogramma dello sboccio mostra i colori di prima.
+    warmup: u8,
+}
+
+/// I tipi di fiore rifatti nei colori dello sboccio in un fotogramma: circa 1,7 ms l'uno sul
+/// 68030.
+const BLOOM_KINDS_PER_FRAME: usize = 3;
+
+impl BloomRun {
+    /// Lo sboccio della raffica `gust`, che dura `total` tick, all'anello `chain`: ancora da
+    /// preparare.
+    const fn new(gust: u32, total: u16, chain: u8) -> Self {
+        Self {
+            gust,
+            ticks: 0,
+            total,
+            ready_at: 0,
+            chain,
+            colours: None,
+            start: [[0; 3]; bloom::COUNT],
+            kinds: [0; field::CELLS],
+            counts: [0; KINDS],
+            scanned: false,
+            next_kind: 0,
+            petals_done: false,
+            warmup: 2,
+        }
+    }
+
+    /// I colori e i fiori dello sboccio sono pronti.
+    const fn is_ready(&self) -> bool {
+        self.next_kind >= KINDS
+    }
+
+    /// Il tempo dello sboccio da quando è pronto, e quanto dura da lì: il lampo e la dissolvenza
+    /// si stringono nel tempo che resta.
+    fn timeline(&self) -> (u16, u16) {
+        (self.ticks.saturating_sub(self.ready_at), self.total.saturating_sub(self.ready_at).max(1))
+    }
+}
+
+/// Le celle ricomposte al più in un fotogramma, oltre al ridisegno intero del cambio di dipinto.
+/// Comporre una cella costa circa 0,9 ms sul 68030, e scriverla circa 0,5 ms per buffer: con 4
+/// celle il fotogramma più pieno resta sotto i 20 ms. Il core non aspetta: si ritarda solo il
+/// disegno, e una cella non resta mai indietro di più di uno stato.
+const CELLS_PER_FRAME: usize = 4;
 
 /// La dimostrazione: la partita di riferimento, con i suoi pulsanti tick per tick.
 struct Demo {
@@ -572,6 +698,14 @@ fn run(task: Ptr, arguments: Arguments) -> i32 {
                 backdrop: Backdrop { bit_map: core::ptr::null_mut() },
                 stats: Stats::default(),
                 demo: demo.then(|| Demo { buttons: BUTTONS_SEED, ticks: 0, fingerprint: Fingerprint::new() }),
+                gusts: 0,
+                bloom: None,
+                bloom_shown: [[0; 3]; bloom::COUNT],
+                painting_level: 16,
+                spare_loads: 0,
+                petals: Petals::NEW,
+                petal_warmup: [0; 2],
+                on_sprites: false,
             };
             // SAFETY: memoria nostra, grande quanto un World.
             unsafe { memory.write(world) };
@@ -644,6 +778,7 @@ impl World {
             say(b"HiraHira is out of chip memory.\n\0");
             return RETURN_FAIL;
         }
+        self.on_sprites = display.has_sprites();
         self.backdrop.paint(self.gfx, &painting);
         self.capture();
         // Il primo fotogramma pronto in tutti e due i buffer prima di mostrare lo schermo. La
@@ -686,8 +821,16 @@ impl World {
                 self.stats.sprite_waits += 1;
             }
             if self.palette_loads > 0 {
-                display.load_sprite_bank(&self.palette);
+                display.load_bank(&self.palette, BANK);
                 self.palette_loads -= 1;
+            }
+            if self.spare_loads > 0 {
+                display.load_bank(&self.palette, SPARE);
+                self.spare_loads -= 1;
+                if let Some(run) = &mut self.bloom {
+                    run.warmup = run.warmup.saturating_sub(1);
+                }
+                self.petal_warmup = self.petal_warmup.map(|loads| loads.saturating_sub(1));
             }
             let clock = timer.map(Timer::read_e_clock);
             let frames = clock.map_or(1, |(now, frequency)| self.frames.passed(now, frequency / 50));
@@ -714,7 +857,14 @@ impl World {
             Some(demo) => reference_buttons(&mut demo.buttons),
             None => buttons,
         };
+        let before = self.game.phase();
         let events = *self.game.step(buttons);
+        let after = self.game.phase();
+        if matches!(after, Phase::Clearing(_) | Phase::Sweeping) && after != before {
+            self.gusts = self.gusts.wrapping_add(1);
+        }
+        self.bloom_tick();
+        self.petals.tick();
         let mut season_changed = false;
         for event in events.iter() {
             season_changed |= event == Event::SeasonChanged;
@@ -752,6 +902,7 @@ impl World {
                 if let (Some(old), Some(new)) = (painting(self.shown), painting(self.target)) {
                     let level = 16 - ((frame + 1) * 16 / FADE_FRAMES).min(16);
                     self.palette.fill(old.colours, PAINTING_FIRST, level);
+                    self.painting_level = level;
                     let share = ((frame + 1) * 8 / FADE_FRAMES).min(8);
                     self.palette.blend(old.colours, new.colours, SEASON_COLOURS, share);
                     display.load(&self.palette);
@@ -772,7 +923,9 @@ impl World {
             Fade::Dark(_) => Fade::In(0),
             Fade::In(frame) if frame <= FADE_FRAMES => {
                 if let (Some(old), Some(new)) = (painting(self.previous), painting(self.shown)) {
-                    self.palette.fill(new.colours, PAINTING_FIRST, ((frame + 1) * 16 / FADE_FRAMES).min(16));
+                    let level = ((frame + 1) * 16 / FADE_FRAMES).min(16);
+                    self.palette.fill(new.colours, PAINTING_FIRST, level);
+                    self.painting_level = level;
                     let share = 8 + ((frame + 1) * 8 / FADE_FRAMES).min(8);
                     self.palette.blend(old.colours, new.colours, SEASON_COLOURS, share);
                     display.load(&self.palette);
@@ -817,8 +970,222 @@ impl World {
                 painting.colours.get(at..at + 3).map_or([0; 3], |bytes| [bytes[0], bytes[1], bytes[2]])
             });
         }
+        canvas.distances.fill(&canvas.rgb);
+        // Per lo sboccio: i colori dei fiori aperti e della brina, la luce e il velo.
+        canvas.open_usage = [[0; 64]; KINDS];
+        for (usage, indexed) in canvas.open_usage.iter_mut().zip(&canvas.indexed[..PLACES]) {
+            indexed.count(usage);
+        }
+        Indexed::of(&canvas.tiles.frost).count(&mut canvas.open_usage[PLACES]);
+        for (place, outline) in canvas.tiles.outlines.iter_mut().enumerate() {
+            *outline =
+                Tile::outline(light_tone(Kind::Blossom(u8::try_from(place).unwrap_or(0)), &canvas.rgb));
+        }
+        canvas.light =
+            bloom::mix(canvas.rgb[usize::from(WARM_WHITE)], canvas.rgb[usize::from(SEASON_LIGHT)], 64);
+        if let Some(painting) = Ilbm::parse(assets::painting(self.shown)) {
+            let mut counts = [0; 256];
+            canvas.background.histogram(2, usize::try_from(FIELD.width).unwrap_or(0), &mut counts);
+            canvas.veil = bloom::average(&counts, painting.colours);
+        }
         canvas.bank_for = None;
         canvas.preparing = None;
+        // I fiori sono ritagliati di nuovo: anche quelli dello sboccio.
+        self.bloom = None;
+    }
+
+    /// Un tick dello sboccio: il suo tempo, e i petali quando finisce la carica.
+    fn bloom_tick(&mut self) {
+        let gust = self.gust();
+        let Some(run) = &mut self.bloom else {
+            return;
+        };
+        run.ticks = run.ticks.saturating_add(1).min(run.total);
+        let (ticks, total) = run.timeline();
+        let charged = run.is_ready() && ticks >= total * 10 / 36;
+        if !charged || run.petals_done || Some(run.gust) != gust {
+            return;
+        }
+        run.petals_done = true;
+        let run = *run;
+        if self.on_sprites {
+            self.blow_petals(&run);
+        }
+    }
+
+    /// La raffica o l'onda in corso nel core, se c'è.
+    fn gust(&self) -> Option<u32> {
+        matches!(self.game.phase(), Phase::Clearing(_) | Phase::Sweeping).then_some(self.gusts)
+    }
+
+    /// I petali di uno sboccio: dei due tipi con più celle, qualcuno per cella, con i loro colori
+    /// sugli sprite 4 e 6.
+    fn blow_petals(&mut self, run: &BloomRun) {
+        let mut counts = [0_usize; KINDS];
+        for &kind in run.kinds.iter().filter(|kind| **kind > 0) {
+            counts[usize::from(kind - 1) % KINDS] += 1;
+        }
+        let canvas = self.canvas.get();
+        for _ in 0..2 {
+            let Some(most) = (0..KINDS).filter(|&kind| counts[kind] > 0).max_by_key(|&kind| counts[kind])
+            else {
+                break;
+            };
+            let cells = counts[most];
+            counts[most] = 0;
+            let kind =
+                if most == PLACES { Kind::Frost } else { Kind::Blossom(u8::try_from(most).unwrap_or(0)) };
+            let (channel, recoloured) = self.petals.claim(kind);
+            if recoloured {
+                let first = SPARE + single_colours(petals::CHANNELS[channel]);
+                for (offset, rgb) in tones(kind, &canvas.rgb).into_iter().enumerate() {
+                    self.palette.set(first + offset, rgb);
+                }
+                self.spare_loads = 2;
+                self.petal_warmup[channel] = 2;
+            }
+            // Due petali per cella, uno se le celle sono tante: al più metà dei petali per tipo.
+            let each = if cells * 2 <= petals::MAX / 2 { 2 } else { 1 };
+            let stride = (cells * each).div_ceil(petals::MAX / 2).max(1);
+            let wanted = u8::try_from(most + 1).unwrap_or(0);
+            let cells =
+                run.kinds.iter().enumerate().filter(|(_, kind)| **kind == wanted).map(|(index, _)| index);
+            for index in cells.step_by(stride) {
+                let (row, column) = (index / COLUMNS, index % COLUMNS);
+                let centre = (
+                    FIELD.x + i16::try_from(column).unwrap_or(0) * CELL + CELL / 2,
+                    FIELD.y + i16::try_from(row).unwrap_or(0) * CELL + CELL / 2,
+                );
+                for _ in 0..each {
+                    self.petals.spawn(channel, centre);
+                }
+            }
+        }
+    }
+
+    /// Lo sboccio di questo fotogramma: finisce quello di prima quando nessuna cella ha più i suoi
+    /// colori, ne comincia uno se il core ha una raffica e i colori sono liberi, lo prepara un
+    /// pezzo per fotogramma, e i colori riservati vanno al punto giusto del lampo o della
+    /// dissolvenza.
+    fn update_bloom(&mut self) {
+        let gust = self.gust();
+        if let Some(run) = self.bloom
+            && Some(run.gust) != gust
+        {
+            let canvas = self.canvas.get();
+            let blown_left = (canvas.composed.iter().chain(&canvas.drawn[0]).chain(&canvas.drawn[1]))
+                .flatten()
+                .any(Stack::is_blown);
+            if !blown_left {
+                self.bloom = None;
+            }
+        }
+        match (self.bloom, gust) {
+            (None, Some(gust)) => {
+                self.bloom = Some(BloomRun::new(gust, self.game.progress().total, self.game.chain()));
+                return;
+            }
+            (Some(mut run), _) if !run.is_ready() => {
+                if Some(run.gust) == gust {
+                    self.prepare_bloom(&mut run);
+                    self.bloom = Some(run);
+                } else {
+                    self.bloom = None;
+                }
+                return;
+            }
+            _ => {}
+        }
+        let Some(run) = self.bloom else {
+            return;
+        };
+        let canvas = self.canvas.get();
+        let level = self.painting_level;
+        let shades = run.start.map(|start| {
+            let shade = bloom::shade(start, canvas.light, canvas.veil, run.timeline(), run.chain);
+            shade.map(|value| u8::try_from(u32::from(value) * level / 16).unwrap_or(u8::MAX))
+        });
+        if shades != self.bloom_shown || run.warmup > 0 {
+            for (&slot, &rgb) in bloom::SLOTS.iter().zip(&shades) {
+                self.palette.set(slot, rgb);
+            }
+            self.bloom_shown = shades;
+            self.spare_loads = 2;
+        }
+    }
+
+    /// Quali fiori il vento porta via nello sboccio `run`. Si guarda il fotogramma dopo quello in
+    /// cui comincia la raffica, che ha già il tick più caro del core: costa circa 5 ms sul 68030.
+    fn scan_bloom(&self, run: &mut BloomRun) {
+        let phase = self.game.phase();
+        let board = self.game.board();
+        let mut kinds = [0_u8; field::CELLS];
+        let mut counts = [0_u8; KINDS];
+        for position in Position::all().filter(|position| position.row.is_visible()) {
+            let blown = match phase {
+                Phase::Clearing(mask) => mask.contains(position),
+                _ => true,
+            };
+            let kind = match board.cell(position) {
+                Cell::Blossom(variety) if blown => usize::from(variety.index()) % PLACES,
+                Cell::Frost if blown => PLACES,
+                _ => continue,
+            };
+            let row = usize::from(VISIBLE_ROWS - 1 - position.row.index());
+            kinds[row * COLUMNS + usize::from(position.column.index())] = u8::try_from(kind + 1).unwrap_or(0);
+            counts[kind] += 1;
+        }
+        run.kinds = kinds;
+        run.counts = counts;
+        run.scanned = true;
+    }
+
+    /// Un pezzo della preparazione dello sboccio, uno per fotogramma: quali fiori, poi i colori
+    /// riservati, poi al più [`BLOOM_KINDS_PER_FRAME`] tipi di fiore nei colori riservati. Sul
+    /// 68030 tutto insieme costava 27 ms.
+    fn prepare_bloom(&mut self, run: &mut BloomRun) {
+        if !run.scanned {
+            self.scan_bloom(run);
+            return;
+        }
+        let canvas = self.canvas.get();
+        let Some(colours) = run.colours else {
+            let mut usage = [0_u32; 64];
+            for (&count, kind_usage) in run.counts.iter().zip(&canvas.open_usage) {
+                for (total, pixels) in usage.iter_mut().zip(kind_usage) {
+                    *total += u32::from(count) * pixels;
+                }
+            }
+            let colours = Colours::choose(&usage, &canvas.distances);
+            run.start = colours.start.map(|colour| canvas.rgb[usize::from(colour) % 64]);
+            run.colours = Some(colours);
+            return;
+        };
+        let mut done = 0;
+        while run.next_kind < KINDS && done < BLOOM_KINDS_PER_FRAME {
+            let kind = run.next_kind;
+            run.next_kind += 1;
+            if run.counts[kind] == 0 {
+                continue;
+            }
+            // Solo le coppie dei colori che il fiore usa: con tutte costava il quadruplo.
+            let open = if kind == PLACES { &canvas.tiles.frost } else { &canvas.tiles.blossoms[kind] };
+            let mut pairs = [(0, 0); 64];
+            let mut len = 0;
+            let used = colours
+                .pairs()
+                .iter()
+                .filter(|(fixed, _)| canvas.open_usage[kind][usize::from(*fixed) % 64] > 0);
+            for &pair in used {
+                pairs[len] = pair;
+                len += 1;
+            }
+            canvas.tiles.blown[kind] = open.mapped(&pairs[..len]);
+            done += 1;
+        }
+        if run.is_ready() {
+            run.ready_at = run.ticks;
+        }
     }
 
     /// Il banco della coppia dei posti `places`, ancora senza fiori: i suoi colori.
@@ -828,7 +1195,18 @@ impl World {
         for (count, more) in usage.iter_mut().zip(&canvas.usage[satellite]) {
             *count += more;
         }
-        Preparing { places, bank: Bank::choose(&usage, &canvas.rgb), done: 0 }
+        // Lo sprite 5, da solo, legge i posti 9 e 10 del banco: i toni chiari dei due fiori, per i
+        // quadrati di atterraggio.
+        let mut bank = Bank::choose(&usage, &canvas.distances);
+        let (first, second) = (
+            light_tone(Kind::Blossom(places.0), &canvas.rgb),
+            light_tone(Kind::Blossom(places.1), &canvas.rgb),
+        );
+        bank.pin(first, OUTLINE_SLOTS[0], &canvas.rgb);
+        if bank.slot_of(second, &canvas.rgb) != OUTLINE_SLOTS[0] {
+            bank.pin(second, OUTLINE_SLOTS[1], &canvas.rgb);
+        }
+        Preparing { places, bank, done: 0 }
     }
 
     /// Mette nei posti del banco in preparazione al più `budget` fiori ancora da fare, nelle
@@ -855,6 +1233,8 @@ impl World {
         }
         canvas.shown_bank = 1 - canvas.shown_bank;
         canvas.bank_for = Some(preparing.places);
+        let second = light_tone(Kind::Blossom(preparing.places.1), &canvas.rgb);
+        canvas.second_outline = usize::from(preparing.bank.slot_of(second, &canvas.rgb) != OUTLINE_SLOTS[0]);
         canvas.preparing = None;
         canvas.pair_shape = None;
         canvas.ghosts_drawn = None;
@@ -904,7 +1284,7 @@ impl World {
         let pair = self.look.pair(&self.game, self.pace.fifths());
         self.update_bank(pair.map(|(place, _)| (place.kinds.pivot.index(), place.kinds.satellite.index())));
         let canvas = self.canvas.get();
-        let [pivot_chain, satellite_chain, ghost_even, ghost_odd] = &mut canvas.chains;
+        let [pivot_chain, satellite_chain, ..] = &mut canvas.chains;
         pivot_chain.begin();
         satellite_chain.begin();
         if let Some((place, frame)) = pair {
@@ -934,16 +1314,35 @@ impl World {
         }
         pivot_chain.end();
         satellite_chain.end();
+        // I petali, sugli sprite 4 e 6.
+        for (channel, chain) in canvas.chains[PETALS..].iter_mut().enumerate() {
+            let hidden = self.petal_warmup[channel] > 0;
+            if (self.petals.is_empty() || hidden) && !canvas.petals_shown[channel] {
+                continue;
+            }
+            let mut segments = [const { None }; petals::SEGMENTS];
+            let strip = &mut canvas.petal_strips[channel];
+            let count = if hidden {
+                0
+            } else {
+                self.petals.layout(channel, &canvas.petal_shapes, strip, &mut segments)
+            };
+            chain.begin();
+            for (corner, lines) in segments.into_iter().flatten() {
+                chain.segment(Origin::PAL, corner, strip, lines, false);
+            }
+            chain.end();
+            canvas.petals_shown[channel] = count > 0;
+        }
         let ghosts = Look::ghosts(&self.game);
         if canvas.ghosts_drawn == Some(ghosts) {
             return;
         }
         canvas.ghosts_drawn = Some(ghosts);
         let pivot_place = canvas.bank_for.map_or(0, |places| places.0);
-        let ghost_row = frame_row(Frame::Ghost) as usize;
-        let shape_of =
-            |ghost: &Ghost| if ghost.place == pivot_place { ghost_row } else { FRAMES + ghost_row };
-        // Dall'alto: vicine, un pezzo solo; lontane, due pezzi, con almeno una riga vuota tra loro.
+        let second = canvas.second_outline;
+        let shape_of = |ghost: &Ghost| if ghost.place == pivot_place { 0 } else { second };
+        // Dall'alto: vicini, un pezzo solo; lontani, due pezzi, con almeno una riga vuota tra loro.
         let mut cells = ghosts;
         cells.sort_unstable_by_key(|ghost| ghost.map_or(i16::MAX, |ghost| ghost.corner.1));
         let mut pieces: [Option<Piece>; 2] = [None; 2];
@@ -955,7 +1354,7 @@ impl World {
                 for ghost in [top, bottom] {
                     let x = usize::try_from(ghost.corner.0 - corner.0).unwrap_or(0);
                     let y = i32::from(ghost.corner.1 - corner.1);
-                    canvas.ghost_strip.place(&canvas.shapes[canvas.shown_bank][shape_of(&ghost)], x, y);
+                    canvas.ghost_strip.place(&canvas.outline_shapes[shape_of(&ghost)], x, y);
                 }
                 pieces[0] = Some((corner, 0, height));
             }
@@ -965,7 +1364,7 @@ impl World {
                     let first =
                         if ghost.corner.1 == cells[0].map_or(0, |top| top.corner.1) { 0 } else { 2 * SIDE };
                     canvas.ghost_strip.place(
-                        &canvas.shapes[canvas.shown_bank][shape_of(ghost)],
+                        &canvas.outline_shapes[shape_of(ghost)],
                         0,
                         i32::try_from(first).unwrap_or(0),
                     );
@@ -973,17 +1372,15 @@ impl World {
                 }
             }
         }
-        ghost_even.begin();
-        ghost_odd.begin();
+        let chain = &mut canvas.chains[LANDING];
+        chain.begin();
         for (corner, from, to) in pieces.into_iter().flatten() {
             if let Some((corner, lines)) = visible(corner, to - from) {
                 let lines = from + lines.start..from + lines.end;
-                ghost_even.segment(Origin::PAL, corner, &canvas.ghost_strip, lines.clone(), false);
-                ghost_odd.segment(Origin::PAL, corner, &canvas.ghost_strip, lines, true);
+                chain.segment(Origin::PAL, corner, &canvas.ghost_strip, lines, false);
             }
         }
-        ghost_even.end();
-        ghost_odd.end();
+        chain.end();
     }
 
     /// Disegna il fotogramma nel buffer di dietro: le celle del campo cambiate dall'ultima volta
@@ -992,7 +1389,8 @@ impl World {
         let back = display.back();
         let bit_map = display.bit_map(back);
         let gfx = self.gfx;
-        if self.redraw[back] {
+        let whole = self.redraw[back];
+        if whole {
             // SAFETY: sfondo e buffer sono BitMap di 320 × 256 a 8 piani.
             unsafe {
                 gfx.blt_bit_map(
@@ -1033,17 +1431,49 @@ impl World {
             planes.write((EMA_CHANGING.x, EMA_CHANGING.y), lines, &canvas.ema_image);
             canvas.ema[back] = Some(ema);
         }
-        let stacks = field::stacks(sprites.as_slice());
-        for (index, stack) in stacks.iter().enumerate() {
-            if canvas.composed[index] != Some(*stack) {
-                canvas.image.compose(index, stack, &canvas.background, &canvas.tiles);
-                canvas.composed[index] = Some(*stack);
+        let mut stacks = field::stacks(sprites.as_slice());
+        self.update_bloom();
+        let gust = self.gust();
+        let canvas = self.canvas.get();
+        // Finché lo sboccio non ha i colori, i fiori che il vento porta via restano come sono.
+        if gust.is_some()
+            && self.bloom.is_none_or(|run| Some(run.gust) != gust || !run.is_ready() || run.warmup > 0)
+        {
+            for stack in &mut stacks {
+                *stack = stack.unblown();
             }
         }
-        for (index, stack) in stacks.iter().enumerate() {
-            if canvas.drawn[back][index] != Some(*stack) {
+        // Al più CELLS_PER_FRAME celle: prima quelle che cambiano per il gioco, dal basso, poi
+        // quelle che tornano al dipinto dopo lo sboccio, poi quelle che vanno nei colori dello
+        // sboccio, dall'alto, come un'onda. Un solo confronto per cella: con il nostro backend
+        // m68k confrontare le pile costa, e tre giri su tutte costavano 7 ms sul 68030.
+        let mut changed = [(0_u8, 0_u8); field::CELLS];
+        let mut count = 0;
+        for (index, (want, have)) in stacks.iter().zip(&canvas.composed).enumerate() {
+            if have.as_ref() != Some(want) {
+                let class =
+                    if want.is_blown() { 2 } else { u8::from(have.is_some_and(|have| have.is_blown())) };
+                changed[count] = (u8::try_from(index).unwrap_or(0), class);
+                count += 1;
+            }
+        }
+        let changed = &changed[..count];
+        let budget = if whole { field::CELLS } else { CELLS_PER_FRAME };
+        let order = changed.iter().rev().filter(|(_, class)| *class == 0).chain(
+            changed
+                .iter()
+                .filter(|(_, class)| *class == 1)
+                .chain(changed.iter().filter(|(_, class)| *class == 2)),
+        );
+        for &(index, _) in order.take(budget) {
+            let index = usize::from(index);
+            canvas.image.compose(index, &stacks[index], &canvas.background, &canvas.tiles);
+            canvas.composed[index] = Some(stacks[index]);
+        }
+        for index in 0..field::CELLS {
+            if canvas.drawn[back][index] != canvas.composed[index] {
                 planes.write_cell(index, &canvas.image);
-                canvas.drawn[back][index] = Some(*stack);
+                canvas.drawn[back][index] = canvas.composed[index];
             }
         }
         gfx.wait_blit();
@@ -1061,12 +1491,23 @@ impl World {
         stats.frames += 1;
         stats.work_total = stats.work_total.saturating_add(work);
         stats.work_max = stats.work_max.max(work);
-        if matches!(self.game.phase(), hirahira_core::Phase::Clearing(_) | hirahira_core::Phase::Sweeping) {
+        let busy =
+            matches!(self.game.phase(), hirahira_core::Phase::Clearing(_) | hirahira_core::Phase::Sweeping);
+        if busy {
             stats.busy_max = stats.busy_max.max(work);
         }
+        if self.fade == Fade::Still {
+            stats.still_max = stats.still_max.max(work);
+        }
+        stats.over_budget += u32::from(work > 20_000);
         // Un fotogramma è in ritardo se dal precedente è passato più di un fotogramma e mezzo.
-        if stats.previous != 0 && micros(begin.wrapping_sub(stats.previous)) > 30_000 {
-            stats.late += 1;
+        if stats.previous != 0 {
+            let gap = micros(begin.wrapping_sub(stats.previous));
+            stats.elapsed = stats.elapsed.saturating_add(gap);
+            if gap > 30_000 {
+                stats.late += 1;
+                stats.busy_late += u32::from(busy);
+            }
         }
         stats.previous = begin;
     }
@@ -1084,6 +1525,12 @@ impl World {
             &[stats.work_total / stats.frames.max(1), stats.work_max],
         );
         debug::print(b"busiest clear %ld us\n\0", &[stats.busy_max]);
+        debug::print(
+            b"max without season change %ld us, over 20 ms %ld, late while clearing %ld\n\0",
+            &[stats.still_max, stats.over_budget, stats.busy_late],
+        );
+        let tenths = stats.frames.saturating_mul(10_000) / (stats.elapsed / 1000).max(1);
+        debug::print(b"frames per second x10 %ld\n\0", &[tenths]);
         debug::print(b"sprite waits %ld\n\0", &[stats.sprite_waits]);
     }
 }
@@ -1121,6 +1568,52 @@ fn compose_ema(canvas: &mut Canvas, ema: &Ema) {
         canvas.ema_image.place(tile, x, y);
         pen += u32::from(advance);
     }
+}
+
+/// Il bianco caldo del lampo, la fibra chiara della carta washi, e la seta chiara della stagione
+/// che lo tinge (`hirahira_assets`, `palette.rs`).
+const WARM_WHITE: u8 = 7;
+const SEASON_LIGHT: u8 = 20;
+/// I posti del banco della coppia che lo sprite 5, da solo, legge come colori 1 e 2.
+#[allow(clippy::cast_possible_truncation, reason = "posti da 1 a 15")]
+const OUTLINE_SLOTS: [u8; 2] =
+    [single_colours(NUMBERS[LANDING] as usize) as u8, single_colours(NUMBERS[LANDING] as usize) as u8 + 1];
+/// Il primo colore dei fiori tra i fissi, e i toni di ogni famiglia, dal posto 0.
+const FLOWERS_START: usize = 28;
+const TONES: usize = 5;
+/// I grigi della brina: dal più scuro.
+const GREYS: usize = 24;
+
+/// La luminosità di un colore, come la vede l'occhio, per ordinare i toni.
+fn luma(rgb: Rgb) -> u32 {
+    2 * u32::from(rgb[0]) + 5 * u32::from(rgb[1]) + u32::from(rgb[2])
+}
+
+/// I colori fissi dei toni di un tipo, dal più scuro: i cinque della famiglia di un fiore, o i
+/// grigi della brina.
+fn family(kind: Kind, rgb: &[Rgb; 64]) -> [u8; TONES] {
+    let first = match kind {
+        Kind::Blossom(place) => FLOWERS_START + TONES * (usize::from(place) % PLACES),
+        Kind::Frost => GREYS,
+    };
+    let mut tones: [u8; TONES] =
+        core::array::from_fn(|tone| u8::try_from((first + tone).min(63)).unwrap_or(0));
+    if kind == Kind::Frost {
+        tones[TONES - 1] = tones[TONES - 2];
+    }
+    tones.sort_unstable_by_key(|&tone| luma(rgb[usize::from(tone)]));
+    tones
+}
+
+/// Il tono chiaro di un tipo: dei quadrati di atterraggio.
+fn light_tone(kind: Kind, rgb: &[Rgb; 64]) -> u8 {
+    family(kind, rgb)[TONES - 1]
+}
+
+/// I tre colori dei petali di un tipo: il corpo, la luce e l'ombra.
+fn tones(kind: Kind, rgb: &[Rgb; 64]) -> [Rgb; 3] {
+    let tones = family(kind, rgb).map(|tone| rgb[usize::from(tone)]);
+    [tones[2], tones[TONES - 1], tones[0]]
 }
 
 /// La riga della tavola dei fiori per un fotogramma.

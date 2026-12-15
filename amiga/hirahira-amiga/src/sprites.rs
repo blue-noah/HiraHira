@@ -1,16 +1,19 @@
 //! Gli sprite dell'hardware per ciò che si muove: la coppia che cade sugli sprite 2 e 3 uniti,
-//! la sagoma di dove atterrerà sugli sprite 4 e 5 uniti. I fiori fermi restano nel campo
-//! composto ([`crate::field`]). Qui c'è la parte che non tocca il sistema e si prova sul Mac:
-//! i colori, le immagini a quattro piani larghe 64 pixel e le catene di dati che il DMA degli
-//! sprite legge riga per riga.
+//! il quadrato di dove atterrerà sullo sprite 5, i petali di uno sboccio sugli sprite 4 e 6. I
+//! fiori fermi restano nel campo composto ([`crate::field`]). Qui c'è la parte che non tocca il
+//! sistema e si prova sul Mac: i colori, le immagini larghe 64 pixel e le catene di dati che il
+//! DMA degli sprite legge riga per riga.
 //!
-//! **I colori.** Due sprite uniti hanno 15 colori più il trasparente, da un banco di 16 colori
-//! che `BPLCON4` mette su un multiplo di 16: il gioco usa 240–255 ([`BANK`]), che i dipinti
-//! lasciano liberi. A ogni coppia nuova [`Bank::choose`] sceglie i 15 colori tra quelli fissi
-//! dei suoi due fiori, in tutti i fotogrammi e nella sagoma: i toni delle due famiglie, il
-//! contorno, le foglie e gli stami. Se sono più di 15, il colore usato da meno pixel si fonde con
-//! il più vicino tra gli altri, finché ne restano 15: vanno via per primi i toni rari, come le
-//! punte di un pixel, e restano le famiglie e il contorno.
+//! **I colori.** `BPLCON4` dà agli sprite dispari, e ai pari uniti a un dispari, un banco di 16
+//! colori, e ai pari un altro. Il gioco usa 240–255 ([`BANK`]) per i dispari e 224–239
+//! ([`SPARE`]) per i pari: i dipinti li lasciano liberi. Due sprite uniti hanno 15 colori più il
+//! trasparente, dal banco dei dispari; uno sprite solo ne ha 3, i posti 4 × (n / 2) + 1–3 del
+//! suo banco. A ogni coppia nuova [`Bank::choose`] sceglie i 15 colori tra quelli fissi dei suoi
+//! due fiori, in tutti i fotogrammi: i toni delle due famiglie, il contorno, le foglie e gli
+//! stami. Se sono più di 15, il colore usato da meno pixel si fonde con il più vicino tra gli
+//! altri, finché ne restano 15: vanno via per primi i toni rari, come le punte di un pixel, e
+//! restano le famiglie e il contorno. Lo sprite 5, da solo, legge i posti 9–11 del banco della
+//! coppia: [`Bank::pin`] ci mette il tono chiaro di ciascuno dei due fiori, per i quadrati.
 //!
 //! **Le catene.** Il DMA di uno sprite legge le parole di controllo, posizione e altezza, poi le
 //! righe dell'immagine, poi di nuovo le parole di controllo: lo stesso sprite si riusa più in
@@ -21,8 +24,16 @@
 use crate::field::{SIDE, Tile};
 use crate::look::FIELD;
 
-/// Il primo colore del banco degli sprite: `SPRITE_BANK` di `hirahira_assets`, `palette.rs`.
+/// Il primo colore del banco degli sprite dispari e uniti: `SPRITE_BANK` di `hirahira_assets`,
+/// `palette.rs`.
 pub const BANK: usize = 240;
+/// Il primo colore del banco degli sprite pari: `SPARE_BANK` di `hirahira_assets`.
+pub const SPARE: usize = 224;
+/// I tre colori di uno sprite solo, nel suo banco: dal posto 4 × (n / 2) + 1.
+#[must_use]
+pub const fn single_colours(channel: usize) -> usize {
+    4 * (channel / 2) + 1
+}
 /// I colori di due sprite uniti, oltre al trasparente.
 pub const SLOTS: usize = 15;
 /// La larghezza degli sprite, in pixel: 64, con `FMODE` che il sistema mette per il puntatore.
@@ -74,7 +85,14 @@ impl Bank {
     /// Sceglie al più 15 colori tra quelli usati da `usage` pixel, fondendo i meno usati con il
     /// più vicino in `rgb`, i colori fissi.
     #[must_use]
-    pub fn choose(usage: &[u32; 64], rgb: &[[u8; 3]]) -> Self {
+    pub fn choose<N: Near + ?Sized>(usage: &[u32; 64], rgb: &N) -> Self {
+        Self::choose_few(usage, rgb, SLOTS)
+    }
+
+    /// Come [`Bank::choose`], ma al più `slots` colori, da 1 a 15.
+    #[must_use]
+    pub fn choose_few<N: Near + ?Sized>(usage: &[u32; 64], rgb: &N, slots: usize) -> Self {
+        let slots = slots.clamp(1, SLOTS);
         let mut usage = *usage;
         usage[0] = 0;
         // Dove va ogni colore: a se stesso finché non si fonde.
@@ -86,7 +104,7 @@ impl Bank {
             alive[count] = index;
             count += 1;
         }
-        while count > SLOTS {
+        while count > slots {
             // Il meno usato, e tra quelli il più alto.
             let Some(at) = (0..count).min_by_key(|&at| (usage[alive[at]], 64 - alive[at])) else {
                 break;
@@ -95,7 +113,7 @@ impl Bank {
             alive[at] = alive[count - 1];
             count -= 1;
             let Some(near) =
-                alive[..count].iter().copied().min_by_key(|&index| (distance(rgb, rare, index), index))
+                alive[..count].iter().copied().min_by_key(|&index| (rgb.distance(rare, index), index))
             else {
                 break;
             };
@@ -111,7 +129,7 @@ impl Bank {
         let mut bank = Self { colours: [0; SLOTS], slot: [0; 64] };
         let mut next = 0;
         for index in (1..64).filter(|&index| usage[index] > 0) {
-            if let Some(colour) = bank.colours.get_mut(next) {
+            if let Some(colour) = bank.colours[..slots].get_mut(next) {
                 *colour = u8::try_from(index).unwrap_or(0);
                 next += 1;
             }
@@ -122,6 +140,87 @@ impl Bank {
             }
         }
         bank
+    }
+
+    /// Il posto, da 1 a 15, del colore fisso `colour`, o di quello del banco che lo sostituisce;
+    /// se `colour` non è nel banco, del colore del banco più vicino. 0 se il banco è vuoto.
+    #[must_use]
+    pub fn slot_of(&self, colour: u8, rgb: &[[u8; 3]]) -> u8 {
+        let colour = usize::from(colour) % 64;
+        match self.slot[colour] {
+            0 => {
+                let used = self.colours.iter().filter(|fixed| **fixed != 0).copied();
+                used.min_by_key(|&fixed| distance(rgb, colour, usize::from(fixed)))
+                    .map_or(0, |near| self.slot[usize::from(near)])
+            }
+            slot => slot,
+        }
+    }
+
+    /// Mette nel posto `slot`, da 1 a 15, il colore di [`Bank::slot_of`] per `colour`,
+    /// scambiandolo con quello che c'era: le immagini fatte dopo seguono i posti nuovi.
+    pub fn pin(&mut self, colour: u8, slot: u8, rgb: &[[u8; 3]]) {
+        let from = self.slot_of(colour, rgb);
+        let (Some(a), Some(b)) = (usize::from(from).checked_sub(1), usize::from(slot).checked_sub(1)) else {
+            return;
+        };
+        if a == b || b >= SLOTS {
+            return;
+        }
+        self.colours.swap(a, b);
+        for goes in &mut self.slot {
+            if *goes == from {
+                *goes = slot;
+            } else if *goes == slot {
+                *goes = from;
+            }
+        }
+    }
+}
+
+/// Le distanze tra i colori fissi: calcolate a ogni scelta dai colori, o lette da una tavola.
+pub trait Near {
+    /// La distanza tra i colori fissi `left` e `right`.
+    fn distance(&self, left: usize, right: usize) -> u32;
+}
+
+impl Near for [[u8; 3]] {
+    fn distance(&self, left: usize, right: usize) -> u32 {
+        distance(self, left, right)
+    }
+}
+
+impl<const N: usize> Near for [[u8; 3]; N] {
+    fn distance(&self, left: usize, right: usize) -> u32 {
+        distance(self, left, right)
+    }
+}
+
+/// Le distanze tra tutti i 64 colori fissi, calcolate una volta per dipinto: sul 68030 sceglie i
+/// colori in un quinto del tempo.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Distances(pub [[u32; 64]; 64]);
+
+impl Distances {
+    /// Le distanze tra i colori fissi `rgb`.
+    #[must_use]
+    pub fn of(rgb: &[[u8; 3]]) -> Self {
+        Self(core::array::from_fn(|left| core::array::from_fn(|right| distance(rgb, left, right))))
+    }
+
+    /// Le riempie in posto, senza una tavola di 16 KiB sulla pila.
+    pub fn fill(&mut self, rgb: &[[u8; 3]]) {
+        for (left, row) in self.0.iter_mut().enumerate() {
+            for (right, value) in row.iter_mut().enumerate() {
+                *value = distance(rgb, left, right);
+            }
+        }
+    }
+}
+
+impl Near for Distances {
+    fn distance(&self, left: usize, right: usize) -> u32 {
+        self.0.get(left).and_then(|row| row.get(right)).copied().unwrap_or(u32::MAX)
     }
 }
 
@@ -148,6 +247,40 @@ pub struct Shape {
 impl Shape {
     /// Un fiore vuoto.
     pub const EMPTY: Self = Self { masks: [0; SIDE], planes: [[0; 4]; SIDE] };
+
+    /// Il quadrato vuoto di dove atterrerà un fiore ([`crate::look::OUTLINE`]), nei piani del
+    /// colore `value`, da 1 a 3, di uno sprite solo.
+    #[must_use]
+    pub fn outline(value: u32) -> Self {
+        let mut shape = Self::EMPTY;
+        for ((mask, planes), row) in shape.masks.iter_mut().zip(&mut shape.planes).zip(crate::look::OUTLINE) {
+            *mask = row;
+            for (plane, bits) in planes.iter_mut().enumerate().take(2) {
+                if value >> plane & 1 == 1 {
+                    *bits = row;
+                }
+            }
+        }
+        shape
+    }
+
+    /// Un disegno piccolo, riga per riga: `.` trasparente, `1`–`3` i colori di uno sprite solo.
+    #[must_use]
+    pub fn art(rows: &[&str]) -> Self {
+        let mut shape = Self::EMPTY;
+        for ((mask, planes), row) in shape.masks.iter_mut().zip(&mut shape.planes).zip(rows) {
+            for (x, pixel) in row.bytes().enumerate().take(SIDE) {
+                let value = u32::from(pixel.wrapping_sub(b'0'));
+                if (1..=3).contains(&value) {
+                    let bit = 1 << (31 - x);
+                    *mask |= bit;
+                    planes[0] |= if value & 1 == 1 { bit } else { 0 };
+                    planes[1] |= if value & 2 == 2 { bit } else { 0 };
+                }
+            }
+        }
+        shape
+    }
 
     /// Il fiore `indexed` nei posti di `bank`.
     #[must_use]
@@ -198,10 +331,10 @@ impl<const H: usize> Strip<H> {
         }
     }
 
-    /// Mette un fiore con l'angolo in (`x`, `y`), sopra quello che c'è: `x` da 0 a 44, le righe
-    /// fuori dall'immagine si perdono.
+    /// Mette un fiore con l'angolo in (`x`, `y`), sopra quello che c'è: `x` da 0 a 63; i pixel
+    /// oltre i 64 e le righe fuori dall'immagine si perdono.
     pub fn place(&mut self, shape: &Shape, x: usize, y: i32) {
-        let x = u32::try_from(x).unwrap_or(0).min(u32::try_from(WIDTH).unwrap_or(64) - 20);
+        let x = u32::try_from(x).unwrap_or(0).min(u32::try_from(WIDTH).unwrap_or(64) - 1);
         for (row, (mask, planes)) in shape.masks.iter().zip(&shape.planes).enumerate() {
             let Ok(at) = usize::try_from(y + i32::try_from(row).unwrap_or(0)) else {
                 continue;
@@ -425,7 +558,7 @@ mod tests {
         usage[5] = 3;
         usage[0] = 99;
         let rgb: Vec<[u8; 3]> = (0..64).map(grey).collect();
-        let bank = Bank::choose(&usage, &rgb);
+        let bank = Bank::choose(&usage, rgb.as_slice());
         assert_eq!(bank.colours[..3], [5, 30, 0]);
         assert_eq!((bank.slot[5], bank.slot[30], bank.slot[0], bank.slot[7]), (1, 2, 0, 0));
     }
@@ -441,7 +574,7 @@ mod tests {
         usage[10] = 2;
         usage[17] = 3;
         let rgb: Vec<[u8; 3]> = (0..64).map(|index| grey(index * 4)).collect();
-        let bank = Bank::choose(&usage, &rgb);
+        let bank = Bank::choose(&usage, rgb.as_slice());
         assert_eq!(bank.colours.iter().filter(|colour| **colour != 0).count(), SLOTS);
         assert!(!bank.colours.contains(&4) && !bank.colours.contains(&10) && !bank.colours.contains(&17));
         assert!(bank.slot[4] == bank.slot[3] || bank.slot[4] == bank.slot[5]);
@@ -459,9 +592,63 @@ mod tests {
         usage[2] = 2;
         // 1 si fonde nel 2, poi il 2 (ora 3 pixel) nel 3.
         let rgb: Vec<[u8; 3]> = (0..64).map(|index| grey(index * 4)).collect();
-        let bank = Bank::choose(&usage, &rgb);
+        let bank = Bank::choose(&usage, rgb.as_slice());
         assert_eq!(bank.slot[1], bank.slot[3]);
         assert_eq!(bank.slot[2], bank.slot[3]);
+    }
+
+    #[test]
+    fn a_pinned_colour_moves_to_its_slot_and_the_images_follow() {
+        let mut usage = [0; 64];
+        for (index, count) in usage.iter_mut().enumerate().skip(1).take(12) {
+            *count = u32::try_from(index).unwrap();
+        }
+        let rgb: Vec<[u8; 3]> = (0..64).map(|index| grey(index * 4)).collect();
+        let mut bank = Bank::choose(&usage, rgb.as_slice());
+        assert_eq!(bank.slot_of(5, &rgb), 5);
+        bank.pin(5, 9, &rgb);
+        assert_eq!((bank.slot[5], bank.colours[8]), (9, 5));
+        assert_eq!((bank.slot[9], bank.colours[4]), (5, 9), "quello che c'era va al posto del 5");
+        // Un colore che non c'è: il più vicino, il 12.
+        assert_eq!(bank.slot_of(14, &rgb), bank.slot[12]);
+        bank.pin(14, 10, &rgb);
+        assert_eq!(bank.colours[9], 12);
+        let before = bank;
+        bank.pin(5, 9, &rgb);
+        bank.pin(5, 16, &rgb);
+        assert_eq!(bank, before, "già lì, o un posto che non c'è");
+        let empty = Bank { colours: [0; SLOTS], slot: [0; 64] };
+        assert_eq!(empty.slot_of(5, &rgb), 0);
+        let mut still = empty;
+        still.pin(5, 9, &rgb);
+        assert_eq!(still, empty);
+    }
+
+    #[test]
+    fn a_few_colours_are_enough_for_a_bloom() {
+        let mut usage = [0; 64];
+        for count in usage.iter_mut().skip(1).take(12) {
+            *count = 5;
+        }
+        let rgb: Vec<[u8; 3]> = (0..64).map(|index| grey(index * 4)).collect();
+        let bank = Bank::choose_few(&usage, rgb.as_slice(), 7);
+        assert_eq!(bank.colours.iter().filter(|colour| **colour != 0).count(), 7);
+        assert!((1..=12).all(|index| (1..=7).contains(&bank.slot[index])));
+    }
+
+    #[test]
+    fn the_landing_outline_and_the_petals_are_single_sprites_of_three_colours() {
+        let second = Shape::outline(2);
+        assert_eq!(second.masks[1], crate::look::OUTLINE[1]);
+        assert_eq!(second.planes[1], [0, crate::look::OUTLINE[1], 0, 0]);
+        let both = Shape::outline(3);
+        assert_eq!(both.planes[9][..2], [crate::look::OUTLINE[9]; 2]);
+        let petal = Shape::art(&[".12", "3x."]);
+        assert_eq!(petal.masks[..2], [0x6000_0000, 0x8000_0000]);
+        assert_eq!(petal.planes[0][..2], [0x4000_0000, 0x2000_0000]);
+        assert_eq!(petal.planes[1][..2], [0x8000_0000, 0x8000_0000]);
+        assert_eq!(single_colours(5), 9, "lo sprite 5 legge i posti 9–11 del banco dei dispari");
+        assert_eq!((single_colours(4), single_colours(6)), (9, 13));
     }
 
     #[test]
@@ -611,5 +798,20 @@ mod tests {
         assert_eq!(visible((64, FIELD.y - 40), 40), None);
         assert_eq!(visible((64, FIELD.bottom() - 10), 40), Some(((64, FIELD.bottom() - 10), 0..10)));
         const { assert!(FIELD.y >= FIRST_LINE) };
+    }
+
+    #[test]
+    fn the_table_of_distances_chooses_the_same_colours_as_the_colours_themselves() {
+        let rgb: [[u8; 3]; 64] = core::array::from_fn(|index| {
+            let index = u8::try_from(index).unwrap();
+            [index.wrapping_mul(37), index.wrapping_mul(91), index.wrapping_mul(13)]
+        });
+        let usage: [u32; 64] = core::array::from_fn(|index| u32::try_from(index * 7 % 11).unwrap());
+        let table = Distances::of(&rgb);
+        let mut filled = Distances([[0; 64]; 64]);
+        filled.fill(&rgb);
+        assert_eq!(filled, table);
+        assert_eq!(Bank::choose(&usage, &table), Bank::choose(&usage, rgb.as_slice()));
+        assert_eq!(Bank::choose_few(&usage, &table, 7), Bank::choose_few(&usage, &rgb, 7));
     }
 }

@@ -1,7 +1,9 @@
 //! Che cosa si vede: i fiori di ogni fotogramma con le loro animazioni semplici, nel campo e
 //! nelle nicchie dell'ema. Non sa come si disegna: dà sprite che la piattaforma compone o blitta.
-//! La coppia che cade e le sagome di dove atterrerà vanno a parte ([`Look::pair`],
-//! [`Look::ghosts`]): sugli sprite dell'hardware, o nel campo se gli sprite non ci sono.
+//! La coppia che cade e i quadrati di dove atterrerà vanno a parte ([`Look::pair`],
+//! [`Look::ghosts`]): sugli sprite dell'hardware, o nel campo se gli sprite non ci sono. I fiori
+//! che il vento porta via sono [`Sprite::Blown`]: si ridisegnano una volta sola nei colori dello
+//! sboccio, e il resto lo fa la palette ([`crate::bloom`]).
 //!
 //! La disposizione dello schermo sta in [`layout`], lo stesso file con cui `hirahira_assets`
 //! dipinge kakejiku ed ema nei dipinti: il campo di 6 × 12 celle da 20 pixel, a tutta altezza
@@ -15,7 +17,9 @@ use crate::motion::{Follow, PairPlace};
 #[path = "../../../crates/hirahira_assets/src/amiga/layout.rs"]
 pub mod layout;
 
-pub use layout::{CELL, DIGIT_HEIGHT, EMA_CHANGING, FIELD, LABEL, PREVIEWS, Rect, SCORE};
+pub use layout::{
+    CELL, DIGIT_HEIGHT, EMA_CHANGING, FIELD, LABEL, PREVIEWS, Rect, SCORE, SCREEN_HEIGHT, SCREEN_WIDTH,
+};
 
 /// I dipinti dell'Amiga, nell'ordine degli asset: le stagioni del giardino giapponese.
 const PAINTINGS: [&str; 4] = ["garden-spring", "garden-summer", "garden-autumn", "garden-winter"];
@@ -59,7 +63,48 @@ pub enum Sprite {
     },
     /// Un bocciolo con la brina.
     Frost,
+    /// Il fiore del posto `place`, o la brina se `None`, che il vento porta via: aperto, nei
+    /// colori dello sboccio.
+    Blown {
+        /// Il posto, o `None` per la brina.
+        place: Option<u8>,
+    },
+    /// Il quadrato vuoto di dove atterrerà il fiore del posto `place`, nel suo tono chiaro.
+    Outline {
+        /// Il posto.
+        place: u8,
+    },
 }
+
+/// Il quadrato di dove atterrerà un fiore, riga per riga in una cella, allineato a sinistra in
+/// una parola lunga: un contorno di un pixel senza i pixel d'angolo, alto 9/10 della cella come un
+/// fiore aperto, e largo 15/16 dell'altezza, al centro. Un pixel PAL, lowres 320 × 256 come hires
+/// interlacciato 640 × 512, è largo 16/15 della sua altezza: così sullo schermo è un quadrato. Con
+/// le celle di 20 pixel è largo 17 e alto 18, dalla colonna 2 e dalla riga 1.
+pub const OUTLINE: [u32; CELL as usize] = {
+    const SIDE: u32 = CELL.cast_unsigned() as u32;
+    const HEIGHT: u32 = SIDE * 9 / 10;
+    const WIDTH: u32 = (HEIGHT * 15 + 8) / 16;
+    const TOP: usize = ((SIDE - HEIGHT) / 2) as usize;
+    const BOTTOM: usize = TOP + HEIGHT as usize - 1;
+    const LEFT: u32 = (SIDE - WIDTH).div_ceil(2);
+    const RIGHT: u32 = LEFT + WIDTH - 1;
+    let mut rows = [0; CELL as usize];
+    let mut y = TOP;
+    while y <= BOTTOM {
+        let mut x = LEFT;
+        while x <= RIGHT {
+            let edge = y == TOP || y == BOTTOM || x == LEFT || x == RIGHT;
+            let corner = (y == TOP || y == BOTTOM) && (x == LEFT || x == RIGHT);
+            if edge && !corner {
+                rows[y] |= 1 << (31 - x);
+            }
+            x += 1;
+        }
+        y += 1;
+    }
+    rows
+};
 
 /// Uno sprite di una cella sullo schermo. `skip` righe in alto restano fuori, sopra il campo.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -127,12 +172,6 @@ impl Default for Sprites {
 const BIRTH_TICKS: u16 = 12;
 /// I tick del giro, quando la coppia ruota.
 const TURN_TICKS: u16 = 8;
-/// La parte della raffica in cui i fiori girano, prima di chiudersi.
-const SPIN_TICKS: u16 = 18;
-/// Nello spazzare il campo, il ritardo di ogni riga dall'alto e quanto dura ogni fiore.
-const SWEEP_ROW_DELAY: u16 = 3;
-const SWEEP_SPIN_TICKS: u16 = 30;
-const SWEEP_CLOSE_TICKS: u16 = 18;
 
 /// La memoria delle animazioni: da quanti tick è nata la coppia e da quanti ha girato, e come
 /// la segue il disegno.
@@ -143,7 +182,7 @@ pub struct Look {
     follow: Follow,
 }
 
-/// Una sagoma di atterraggio: l'angolo della cella sullo schermo e il posto del fiore.
+/// Un quadrato di atterraggio: l'angolo della cella sullo schermo e il posto del fiore.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Ghost {
     /// L'angolo in alto a sinistra.
@@ -197,7 +236,7 @@ impl Look {
         Some((self.follow.place(game, fifths)?, self.pair_frame()))
     }
 
-    /// Le sagome di dove atterrerà la coppia, nelle celle visibili dove non c'è già.
+    /// I quadrati di dove atterrerà la coppia, nelle celle visibili dove non c'è già.
     #[must_use]
     pub fn ghosts(game: &Game) -> [Option<Ghost>; 2] {
         let mut ghosts = [None; 2];
@@ -215,7 +254,7 @@ impl Look {
     }
 
     /// Gli sprite del campo e delle anteprime per la partita com'è ora. Con `pair_too` anche la
-    /// coppia e le sagome, nel campo, quando mancano gli sprite dell'hardware.
+    /// coppia e i quadrati, nel campo, quando mancano gli sprite dell'hardware.
     #[must_use]
     pub fn sprites(&self, game: &Game, pair_too: bool) -> Sprites {
         let mut sprites = Sprites::new();
@@ -223,15 +262,8 @@ impl Look {
         let phase = game.phase();
         let board = game.board();
         for position in Position::all() {
-            let Some(frame) = settled_frame(&phase, position, progress.elapsed) else {
-                continue;
-            };
-            match board.cell(position) {
-                Cell::Empty => {}
-                Cell::Blossom(variety) => {
-                    sprites.cell(Sprite::Blossom { place: variety.index(), frame }, position, 0);
-                }
-                Cell::Frost => sprites.cell(Sprite::Frost, position, 0),
+            if let Some(sprite) = settled(&phase, position, board.cell(position)) {
+                sprites.cell(sprite, position, 0);
             }
         }
         if let Phase::Playing(pair) = phase
@@ -239,8 +271,7 @@ impl Look {
         {
             for landing in pair.landing(board) {
                 if landing.position != pair.pivot() && landing.position != pair.satellite() {
-                    let ghost = Sprite::Blossom { place: landing.blossom.index(), frame: Frame::Ghost };
-                    sprites.cell(ghost, landing.position, 0);
+                    sprites.cell(Sprite::Outline { place: landing.blossom.index() }, landing.position, 0);
                 }
             }
             // La coppia scende con continuità tra una riga e l'altra.
@@ -278,28 +309,20 @@ impl Look {
     }
 }
 
-/// Il fotogramma di un fiore posato, `None` se in questo momento non si vede: nella raffica i
-/// fiori del gruppo girano e si chiudono; quando il campo è pieno, tutti, un'onda dall'alto.
-fn settled_frame(phase: &Phase, position: Position, elapsed: u16) -> Option<Frame> {
-    const SPIN: [Frame; 3] = [Frame::Turned30, Frame::Turned60, Frame::Open];
-    const CLOSE: [Frame; 3] = [Frame::TwoThirds, Frame::OneThird, Frame::Bud];
-    let (local, spin, close) = match phase {
-        Phase::Clearing(mask) if mask.contains(position) => (elapsed, SPIN_TICKS, SPIN_TICKS),
-        Phase::Sweeping => {
-            let from_top = u16::from(VISIBLE_ROWS.saturating_sub(position.row.index()));
-            let Some(local) = elapsed.checked_sub(from_top * SWEEP_ROW_DELAY) else {
-                return Some(Frame::Open);
-            };
-            (local, SWEEP_SPIN_TICKS, SWEEP_CLOSE_TICKS)
-        }
-        _ => return Some(Frame::Open),
+/// Il fiore posato in una cella, `None` se è vuota: aperto, o portato via dal vento nella raffica
+/// e, quando il campo è pieno, nell'onda che lo spazza.
+fn settled(phase: &Phase, position: Position, cell: Cell) -> Option<Sprite> {
+    let blown = match phase {
+        Phase::Clearing(mask) => mask.contains(position),
+        Phase::Sweeping => true,
+        _ => false,
     };
-    if local < spin {
-        Some(SPIN[usize::from(local / 3) % SPIN.len()])
-    } else if local < spin + close {
-        Some(CLOSE[usize::from((local - spin) * 3 / close)])
-    } else {
-        None
+    match cell {
+        Cell::Empty => None,
+        Cell::Blossom(variety) if blown => Some(Sprite::Blown { place: Some(variety.index()) }),
+        Cell::Blossom(variety) => Some(Sprite::Blossom { place: variety.index(), frame: Frame::Open }),
+        Cell::Frost if blown => Some(Sprite::Blown { place: None }),
+        Cell::Frost => Some(Sprite::Frost),
     }
 }
 
@@ -387,7 +410,7 @@ mod tests {
                 .as_slice()
                 .iter()
                 .filter(|placed| placed.x < FIELD.x + FIELD.width)
-                .filter(|placed| !matches!(placed.sprite, Sprite::Blossom { frame: Frame::Ghost, .. }))
+                .filter(|placed| !matches!(placed.sprite, Sprite::Outline { .. }))
                 .copied()
                 .collect()
         };
@@ -419,13 +442,13 @@ mod tests {
             look.sprites(&game, false).as_slice().iter().all(|placed| placed.x > FIELD.right()),
             "solo l'ema"
         );
-        let ghosts = look
+        let outlines = look
             .sprites(&game, true)
             .as_slice()
             .iter()
-            .filter(|placed| matches!(placed.sprite, Sprite::Blossom { frame: Frame::Ghost, .. }))
+            .filter(|placed| matches!(placed.sprite, Sprite::Outline { .. }))
             .count();
-        assert_eq!(ghosts, 2);
+        assert_eq!(outlines, 2, "quadrati, non più sagome a scacchi");
     }
 
     #[test]
@@ -443,20 +466,15 @@ mod tests {
             look.observe(events.iter(), &game);
             let sprites = look.sprites(&game, true);
             for placed in sprites.as_slice() {
-                assert!(placed.y >= 0 && placed.y + CELL - placed.skip <= 256);
-                assert!(placed.x >= 0 && placed.x + CELL <= 320);
+                assert!(placed.y >= 0 && placed.y + CELL - placed.skip <= SCREEN_HEIGHT);
+                assert!(placed.x >= 0 && placed.x + CELL <= SCREEN_WIDTH);
                 assert!(placed.skip >= 0 && placed.skip < CELL);
             }
-            let frames = |wanted: Frame| {
-                sprites
-                    .as_slice()
-                    .iter()
-                    .any(|placed| matches!(placed.sprite, Sprite::Blossom { frame, .. } if frame == wanted))
-            };
+            let blown = sprites.as_slice().iter().any(|placed| matches!(placed.sprite, Sprite::Blown { .. }));
             match game.phase() {
-                Phase::Clearing(_) => seen[0] |= frames(Frame::Turned30) || frames(Frame::Bud),
-                Phase::Sweeping => seen[1] |= frames(Frame::OneThird),
-                _ => {}
+                Phase::Clearing(_) => seen[0] |= blown,
+                Phase::Sweeping => seen[1] |= blown,
+                _ => assert!(!blown, "solo nella raffica e nell'onda"),
             }
             seen[2] |= sprites.as_slice().iter().any(|placed| placed.sprite == Sprite::Frost);
             seen[3] |= game.progress().elapsed > 0 && matches!(game.phase(), Phase::Sweeping);
@@ -465,14 +483,57 @@ mod tests {
     }
 
     #[test]
-    fn a_swept_blossom_waits_for_the_wave_then_spins_closes_and_disappears() {
-        // La riga più bassa: l'onda dall'alto ci arriva dopo 12 righe da 3 tick.
+    fn a_blown_blossom_is_drawn_once_open_and_the_palette_does_the_rest() {
         let position = Position::new(Column::new(0).unwrap(), Row::new(0).unwrap());
-        assert_eq!(settled_frame(&Phase::Spawning, position, 0), Some(Frame::Open));
-        assert_eq!(settled_frame(&Phase::Sweeping, position, 0), Some(Frame::Open));
-        assert_eq!(settled_frame(&Phase::Sweeping, position, 36), Some(Frame::Turned30));
-        assert_eq!(settled_frame(&Phase::Sweeping, position, 36 + 30), Some(Frame::TwoThirds));
-        assert_eq!(settled_frame(&Phase::Sweeping, position, 36 + 48), None);
+        let violet = Cell::Blossom(hirahira_core::Variety::from_index(5).unwrap());
+        let open = Some(Sprite::Blossom { place: 5, frame: Frame::Open });
+        assert_eq!(settled(&Phase::Spawning, position, violet), open);
+        assert_eq!(settled(&Phase::Sweeping, position, violet), Some(Sprite::Blown { place: Some(5) }));
+        assert_eq!(settled(&Phase::Sweeping, position, Cell::Frost), Some(Sprite::Blown { place: None }));
+        assert_eq!(settled(&Phase::Clearing(hirahira_core::CellMask::default()), position, violet), open);
+        assert_eq!(settled(&Phase::Settling, position, Cell::Frost), Some(Sprite::Frost));
+        assert_eq!(settled(&Phase::Sweeping, position, Cell::Empty), None);
+    }
+
+    #[test]
+    fn the_grey_bells_of_the_spring_screenshot_are_frost_not_a_wrong_frame() {
+        // Le celle a sinistra nella riga 10 e a destra nella riga 11 dello schermo della
+        // primavera: la brina, il bocciolo del mughetto in grigio, non un fiore viola sbagliato.
+        // Nella prima stagione i tipi in gioco sono cinque: il viola non c'è ancora.
+        let mut game = game();
+        let mut look = Look::new();
+        let mut buttons = 11_u32;
+        for _ in 0..2300 {
+            buttons ^= buttons << 13;
+            buttons ^= buttons >> 17;
+            buttons ^= buttons << 5;
+            let events = *game.step(Buttons::from_bits(buttons.to_le_bytes()[0]));
+            look.observe(events.iter(), &game);
+        }
+        assert_eq!(game.varieties(), 5);
+        let at = |column: i16, row: i16| {
+            let (x, y) = (FIELD.x + column * CELL, FIELD.y + row * CELL);
+            look.sprites(&game, false)
+                .as_slice()
+                .iter()
+                .find(|placed| (placed.x, placed.y) == (x, y))
+                .map(|placed| placed.sprite)
+        };
+        assert_eq!(at(0, 10), Some(Sprite::Frost));
+        assert_eq!(at(5, 11), Some(Sprite::Frost));
+        assert_eq!(at(1, 11), Some(Sprite::Blossom { place: 0, frame: Frame::Open }));
+    }
+
+    #[test]
+    fn the_landing_outline_is_a_rounded_square_as_big_as_an_open_blossom() {
+        let bits = |row: u32| (row.count_ones(), row.leading_zeros(), 31 - row.trailing_zeros());
+        assert_eq!(OUTLINE[0], 0);
+        assert_eq!(bits(OUTLINE[1]), (15, 3, 17), "il lato in alto, senza angoli");
+        assert_eq!(bits(OUTLINE[9]), (2, 2, 18));
+        assert_eq!(bits(OUTLINE[18]), (15, 3, 17));
+        assert_eq!(OUTLINE[19], 0);
+        // 17 pixel lowres PAL sono larghi 17 × 16/15 ≈ 18 righe: un quadrato.
+        assert_eq!((18 - 2 + 1) * 16 / 15, 18 - 1 + 1);
     }
 
     #[test]

@@ -13,10 +13,11 @@
 //! finiscono nelle stesse parole sono quelli di adesso: se la vicina è cambiata si riscrive anche
 //! lei, se no in quel buffer c'è già la stessa cosa.
 //!
-//! Che cosa disegnare in una cella resta astratto ([`Stack`], [`Art`]): se un giorno i fiori che
-//! si muovono andranno sugli sprite dell'hardware, qui resteranno solo quelli posati.
+//! Che cosa disegnare in una cella resta astratto ([`Stack`], [`Art`]): con gli sprite
+//! dell'hardware qui restano solo i fiori posati, e quelli che il vento porta via, nei colori
+//! dello sboccio.
 
-use crate::look::{CELL, FIELD, Placed, Sprite};
+use crate::look::{CELL, FIELD, Frame, OUTLINE, Placed, Sprite};
 
 /// Le colonne e le righe visibili del campo.
 pub const COLUMNS: usize = 6;
@@ -62,6 +63,26 @@ impl Stack {
     /// Gli sprite, nell'ordine in cui si disegnano.
     pub fn layers(&self) -> impl Iterator<Item = Layer> + '_ {
         self.layers.iter().flatten().copied()
+    }
+
+    /// Vero se nella cella c'è un fiore portato via dal vento, nei colori dello sboccio.
+    #[must_use]
+    pub fn is_blown(&self) -> bool {
+        self.layers().any(|layer| matches!(layer.sprite, Sprite::Blown { .. }))
+    }
+
+    /// La stessa cella con i fiori portati via ancora fermi e nei loro colori: finché i colori
+    /// dello sboccio non sono pronti.
+    #[must_use]
+    pub fn unblown(mut self) -> Self {
+        for layer in self.layers.iter_mut().flatten() {
+            layer.sprite = match layer.sprite {
+                Sprite::Blown { place: Some(place) } => Sprite::Blossom { place, frame: Frame::Open },
+                Sprite::Blown { place: None } => Sprite::Frost,
+                sprite => sprite,
+            };
+        }
+        self
     }
 }
 
@@ -218,6 +239,49 @@ impl Tile {
         colours
     }
 
+    /// Il quadrato di dove atterrerà un fiore ([`OUTLINE`]), nel colore `colour`.
+    #[must_use]
+    pub fn outline(colour: u8) -> Self {
+        let mut tile = Self { masks: OUTLINE, rows: [[0; PLANES]; SIDE] };
+        for (planes, row) in tile.rows.iter_mut().zip(OUTLINE) {
+            for (plane, bits) in planes.iter_mut().enumerate() {
+                if colour >> plane & 1 == 1 {
+                    *bits = row;
+                }
+            }
+        }
+        tile
+    }
+
+    /// Lo stesso sprite con i colori cambiati, da e a, per tutti i pixel di un colore insieme,
+    /// piano per piano: i colori che non ci sono diventano 0. Pixel per pixel, come
+    /// [`Tile::recoloured`], costava qualche millisecondo a fiore sul 68030, e lo sboccio lo fa nel
+    /// fotogramma in cui comincia.
+    #[must_use]
+    pub fn mapped(&self, pairs: &[(u8, u8)]) -> Self {
+        let mut tile = Self { masks: self.masks, rows: [[0; PLANES]; SIDE] };
+        for ((planes, &mask), source) in tile.rows.iter_mut().zip(&self.masks).zip(&self.rows) {
+            if mask == 0 {
+                continue;
+            }
+            for &(from, to) in pairs {
+                let mut hit = mask;
+                for (plane, &bits) in source.iter().enumerate() {
+                    hit &= if from >> plane & 1 == 1 { bits } else { !bits };
+                }
+                if hit == 0 {
+                    continue;
+                }
+                for (plane, bits) in planes.iter_mut().enumerate() {
+                    if to >> plane & 1 == 1 {
+                        *bits |= hit;
+                    }
+                }
+            }
+        }
+        tile
+    }
+
     /// Lo stesso sprite con i colori cambiati da `recolour`, pixel per pixel.
     #[must_use]
     pub fn recoloured(&self, recolour: impl Fn(u8) -> u8) -> Self {
@@ -277,6 +341,20 @@ impl<const W: usize, const H: usize> Image<W, H> {
         long(&self.rows[y][plane], word)
     }
 
+    /// Conta i pixel di ogni colore nei primi `width` pixel di una riga ogni `step`, sommandoli a
+    /// `counts`.
+    pub fn histogram(&self, step: usize, width: usize, counts: &mut [u32; 256]) {
+        for planes in self.rows.iter().step_by(step.max(1)) {
+            for x in 0..width.min(W * 16) {
+                let (word, shift) = (x / 16, 15 - x % 16);
+                let colour = planes.iter().enumerate().fold(0, |colour, (plane, words)| {
+                    colour | usize::from(words[word] >> shift & 1) << plane
+                });
+                counts[colour] += 1;
+            }
+        }
+    }
+
     /// Mette lo sprite con l'angolo in (`x`, `y`). La riga dello sprite deve stare in una parola
     /// lunga: `x % 16` più la sua larghezza al massimo 32. Le righe sotto l'immagine si perdono.
     pub fn place(&mut self, tile: &Tile, x: usize, y: usize) {
@@ -334,7 +412,6 @@ impl Field {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::look::Frame;
 
     const OPEN: Sprite = Sprite::Blossom { place: 1, frame: Frame::Open };
 
@@ -496,6 +573,55 @@ mod tests {
         let colours = grey.colours();
         assert_eq!(colours[4][..10], [0b1000_0011; 10], "tutta la riga, a gruppi di quattro");
         assert_eq!(colours[4][10..], [0; 10]);
+    }
+
+    #[test]
+    fn a_tile_changes_colour_all_pixels_of_a_colour_at_once() {
+        let mapped = tile().mapped(&[(0b0101_0101, 230), (7, 9)]);
+        assert_eq!(mapped.masks, tile().masks);
+        assert_eq!(mapped.colours()[4][..10], [230; 10]);
+        assert_eq!(mapped.colours()[4][10..], [0; 10]);
+        let fast = tile().mapped(&[(0b0101_0101, 0b1000_0011)]);
+        let slow = tile().recoloured(|colour| if colour == 0b0101_0101 { 0b1000_0011 } else { colour });
+        assert_eq!(fast, slow, "come pixel per pixel");
+        assert_eq!(tile().mapped(&[]).colours()[4][0], 0, "un colore senza posto diventa 0");
+    }
+
+    #[test]
+    fn the_colours_of_an_image_are_counted_row_by_row() {
+        let mut image = Image::<1, 4> { rows: [[[0; 1]; PLANES]; 4] };
+        image.rows[0][0][0] = 0x8000;
+        image.rows[0][7][0] = 0x8001;
+        image.rows[1][1][0] = 0xFFFF;
+        let mut counts = [0; 256];
+        image.histogram(2, 15, &mut counts);
+        assert_eq!((counts[129], counts[0], counts[128]), (1, 29, 0), "il pixel 15 è fuori");
+        let mut all = [0; 256];
+        image.histogram(1, 16, &mut all);
+        assert_eq!((all[2], all[129], all[128], all[0]), (16, 1, 1, 46));
+    }
+
+    #[test]
+    fn the_landing_outline_is_a_tile_of_one_colour() {
+        let outline = Tile::outline(13);
+        let colours = outline.colours();
+        assert_eq!(colours[1][3], 13);
+        assert_eq!(colours[1][2], 0, "senza angoli");
+        assert_eq!(colours[9][2], 13);
+        assert_eq!(colours[9][10], 0, "vuoto dentro");
+    }
+
+    #[test]
+    fn a_blown_cell_waits_open_in_its_colours_until_the_bloom_is_ready() {
+        let mut stack = Stack::EMPTY;
+        stack.push(Layer { sprite: Sprite::Blown { place: Some(2) }, dy: 0 });
+        stack.push(Layer { sprite: Sprite::Blown { place: None }, dy: 0 });
+        assert!(stack.is_blown());
+        let unblown = stack.unblown();
+        assert!(!unblown.is_blown());
+        let sprites: Vec<Sprite> = unblown.layers().map(|layer| layer.sprite).collect();
+        assert_eq!(sprites, [Sprite::Blossom { place: 2, frame: Frame::Open }, Sprite::Frost]);
+        assert!(!Stack::EMPTY.is_blown());
     }
 
     #[allow(clippy::large_stack_arrays, reason = "30 KB, sul Mac")]
