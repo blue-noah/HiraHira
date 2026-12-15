@@ -138,15 +138,21 @@ GAME_RELEASE := $(GAME)/target/$(RUST_TARGET)/release/build
 # La pila: 16 KB, come chiede il gioco (hirahira-amiga/src/app.rs).
 GAME_STACK := 16384
 GAME_ARGS ?=
+# La macchina di game-run e game-demo: l'A1200 con il 68030, o quella di serie con
+# MACHINE=a1200-stock.toml.
+MACHINE ?= a1200.toml
+# Il processore: il 68020 dell'A1200 di serie. Lo stesso codice gira sul 68030 delle
+# acceleratrici (a1200.toml), mentre quello per il 68030 non è garantito sul 68020.
+GAME_CPU := M68020
 # Il modello di codice "large": indirizzi assoluti a 32 bit per i dati (hirahira-amiga/game.ld).
-GAME_LLC_FLAGS := $(LLC_FLAGS) -code-model=large
+GAME_LLC_FLAGS := $(filter-out -mcpu=%,$(LLC_FLAGS)) -mcpu=$(GAME_CPU) -code-model=large
 
 game:
 	@test -x "$(LLC)" || { echo "manca il nostro llc in $(LLC): llvm-patches/README.md"; exit 1; }
 	mkdir -p $(GAME)/obj
 	cd hirahira-amiga && CARGO_TARGET_DIR="$(CURDIR)/$(GAME)/target" \
 		CARGO_PROFILE_RELEASE_OPT_LEVEL=$(RUST_OPT_LEVEL) \
-		RUSTFLAGS="-C target-cpu=M68030 -C save-temps" \
+		RUSTFLAGS="-C target-cpu=$(GAME_CPU) -C save-temps" \
 		cargo build --release --target $(RUST_TARGET) -Z build-std=core,compiler_builtins \
 			-Z build-std-features=compiler-builtins-mem
 	"$(LLC)" $(GAME_LLC_FLAGS) -o $(GAME)/obj/game.o \
@@ -155,7 +161,7 @@ game:
 		$$(ls -t $(GAME_RELEASE)/compiler_builtins/*/out/*.rcgu.bc | grep -v no-opt | head -1)
 	$(CONTAINER) build -q -t $(RUST_IMAGE) rust-probe
 	$(CONTAINER) run --rm $(CONTAINER_USER) -v "$(CURDIR):/work" -w /work $(RUST_IMAGE) sh -c '\
-		m68k-linux-gnu-as -m68030 -o $(GAME)/obj/call.o hirahira-amiga/src/call.s && \
+		m68k-linux-gnu-as -m68020 -o $(GAME)/obj/call.o hirahira-amiga/src/call.s && \
 		m68k-linux-gnu-ld -r -T hirahira-amiga/game.ld --gc-sections -e _start \
 			-o $(GAME)/game.elf $(GAME)/obj/call.o $(GAME)/obj/game.o $(GAME)/obj/builtins.o'
 	$(CONTAINER) run --rm --platform linux/amd64 $(CONTAINER_USER) -v "$(CURDIR):/work" -w /work \
@@ -163,11 +169,11 @@ game:
 	@ls -l $(GAME)/HiraHira
 
 game-run: game
-	"$(COPPERLINE)" --config a1200.toml --run-stack $(GAME_STACK) --run $(GAME)/HiraHira \
+	"$(COPPERLINE)" --config $(MACHINE) --run-stack $(GAME_STACK) --run $(GAME)/HiraHira \
 		$(if $(GAME_ARGS),--run-args "$(GAME_ARGS)")
 
 game-demo: game
-	"$(COPPERLINE)" --config a1200.toml --noaudio --run-stack $(GAME_STACK) --run $(GAME)/HiraHira \
+	"$(COPPERLINE)" --config $(MACHINE) --noaudio --run-stack $(GAME_STACK) --run $(GAME)/HiraHira \
 		--run-args DEMO --screenshot-after 420 $(GAME)/demo-timeout.png --exit-on-return
 
 # Il disco: FFS, avviabile, con la Startup-Sequence che dà la pila e lancia il gioco. Gli
