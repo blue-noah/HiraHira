@@ -7,6 +7,7 @@
 #                 programma esca con 0. Se non esce, alla fine c'è build/timeout.png
 #   make rust-probe  la prova di Rust: il core compilato per il 68030 gioca la partita di
 #                 riferimento in Copperline; esce con 0 solo se l'impronta è quella del Mac
+#   make rust-probe-patched  la stessa prova, con il nostro llc corretto (llvm-patches/)
 #   make clean    toglie build/
 #
 # Fuori dal container `make amiga` lancia docker o podman con l'immagine fissata per digest e,
@@ -32,7 +33,7 @@ CONTAINER ?= $(shell command -v docker 2>/dev/null || command -v podman 2>/dev/n
 CONTAINER_USER := $(if $(findstring docker,$(notdir $(CONTAINER))),--user $(shell id -u):$(shell id -g))
 COPPERLINE ?= $(shell command -v copperline 2>/dev/null || echo /Applications/Copperline.app/Contents/MacOS/copperline)
 
-.PHONY: amiga run check rust-probe clean
+.PHONY: amiga run check rust-probe rust-probe-patched clean
 
 ifneq ($(shell command -v $(CC) 2>/dev/null),)
 
@@ -87,6 +88,42 @@ rust-probe:
 		$(IMAGE) vlink -bamigahunk -Bstatic -s -o $(BUILD)/rust-probe $(BUILD)/rust-probe.elf
 	"$(COPPERLINE)" --config a1200.toml --noaudio --run $(BUILD)/rust-probe \
 		--screenshot-after 120 $(BUILD)/rust-timeout.png --exit-on-return
+
+# La stessa prova con il backend m68k corretto da noi (llvm-patches/README.md). rustc, nativo
+# sull'host dove si è costruito llc, compila con -C save-temps: ne restano il bitcode del modulo
+# dopo la LTO e quello di compiler_builtins, che dalla LTO resta fuori. Li compila il nostro llc,
+# con le opzioni che rustc dà al suo LLVM; poi ld e vlink nei container, come sopra.
+# RUST_OPT_LEVEL sceglie l'opt-level del profilo release: 2 come Cargo.toml, oppure s, z, 1, 3.
+LLVM_M68K ?= $(HOME)/.cache/hirahira/llvm-m68k
+LLC ?= $(LLVM_M68K)/build/bin/llc
+RUST_OPT_LEVEL ?= 2
+# rustc: 0 -> None, 1 -> Less, 2, s e z -> Default, 3 -> Aggressive
+LLC_OPT := -O$(or $(filter 0 1 3,$(RUST_OPT_LEVEL)),2)
+LLC_FLAGS := $(LLC_OPT) -mcpu=M68030 -filetype=obj -relocation-model=static -function-sections \
+	-data-sections -trap-unreachable -no-trap-after-noreturn
+PATCHED := $(BUILD)/rust-patched
+
+rust-probe-patched:
+	@test -x "$(LLC)" || { echo "manca il nostro llc in $(LLC): llvm-patches/README.md"; exit 1; }
+	rm -rf $(PATCHED) && mkdir -p $(PATCHED)
+	cd rust-probe && CARGO_TARGET_DIR="$(CURDIR)/$(PATCHED)/target" \
+		CARGO_PROFILE_RELEASE_OPT_LEVEL=$(RUST_OPT_LEVEL) \
+		RUSTFLAGS="-C target-cpu=M68030 -C save-temps" \
+		cargo build --release --target $(RUST_TARGET) -Z build-std=core,compiler_builtins \
+			-Z build-std-features=compiler-builtins-mem
+	"$(LLC)" $(LLC_FLAGS) -o $(PATCHED)/probe.o \
+		$(PATCHED)/target/$(RUST_TARGET)/release/build/hirahira_amiga_probe/*/out/*.rcgu.o.rcgu.bc
+	"$(LLC)" $(LLC_FLAGS) -o $(PATCHED)/builtins.o \
+		$$(ls $(PATCHED)/target/$(RUST_TARGET)/release/build/compiler_builtins/*/out/*.rcgu.bc \
+			| grep -v no-opt)
+	$(CONTAINER) build -q -t $(RUST_IMAGE) rust-probe
+	$(CONTAINER) run --rm $(CONTAINER_USER) -v "$(CURDIR):/work" -w /work $(RUST_IMAGE) \
+		m68k-linux-gnu-ld -r -T rust-probe/one-hunk.ld --gc-sections -e _start \
+			-o $(PATCHED)/rust-probe.elf $(PATCHED)/probe.o $(PATCHED)/builtins.o
+	$(CONTAINER) run --rm --platform linux/amd64 $(CONTAINER_USER) -v "$(CURDIR):/work" -w /work \
+		$(IMAGE) vlink -bamigahunk -Bstatic -s -o $(PATCHED)/rust-probe $(PATCHED)/rust-probe.elf
+	"$(COPPERLINE)" --config a1200.toml --noaudio --run $(PATCHED)/rust-probe \
+		--screenshot-after 120 $(PATCHED)/timeout.png --exit-on-return
 
 clean:
 	rm -rf $(BUILD)

@@ -9,7 +9,7 @@ Obiettivo dell'utente: portare HiraHira su un Amiga 1200 espanso, con le stesse 
 - **Lo schermo:** 320×256 PAL lowres, 50 Hz, 256 colori AGA. Il dipinto 16:9 sta intero in 320×192, tra due bande nere. Il campo è di 96×192 pixel, con celle di 16×16, alto quanto il dipinto, e il pannello sta a destra.
 - **Le partite:** il core gira a 60 tick al secondo e lo schermo a 50 fotogrammi: si avanzano 6 tick ogni 5 fotogrammi.
 - **Le prove:** Copperline, sul Mac e in CI, con la ROM AROS; WinUAE come secondo riferimento; un A1200 vero alla fine.
-- **Rust:** la prova del passo 2 ha compilato il core per il 68030, ma il backend m68k di LLVM sbaglia il codice. Per ora il core si riscrive in C.
+- **Rust:** la prova del passo 2 ha compilato il core per il 68030, ma il backend m68k di LLVM sbagliava il codice. Con quattro correzioni nostre al backend, il core gioca la stessa partita del Mac: la raccomandazione è passare a tutto in Rust (sezione 8), e la decisione spetta all'utente. Finché non c'è, il piano resta quello del core in C.
 
 ## 1. Decisioni prese
 
@@ -23,7 +23,7 @@ Tutte del 15 dicembre 2026.
 | Schermo | 320×256 PAL lowres, 50 Hz, 8 bitplane, doppio buffer; il dipinto in 320×192 tra due bande nere; celle di 16×16 pixel, campo di 96×192 (corretto lo stesso giorno: prima celle di 20×20 e campo di 120×240) |
 | Palette | 64 colori fissi per fiori e interfaccia negli indici 0–63, 192 per il dipinto della stagione in 64–255 |
 | Emulatori | Copperline per ogni giorno e per la CI, WinUAE come secondo riferimento, poi un A1200 vero |
-| Rust | prova fatta al passo 2, fallita per il backend m68k di LLVM (sezione 8); il core si riscrive in C |
+| Rust | prova fatta al passo 2, fallita per il backend m68k di LLVM; riuscita con il nostro llc corretto (sezione 8). Per ora il core si riscrive in C; la raccomandazione, da decidere, è tutto in Rust |
 | Esclusi | la disposizione in verticale e il tocco |
 
 ## 2. La macchina e lo schermo
@@ -187,13 +187,13 @@ Il core di HiraHira è già `no_std`, senza allocazioni e senza dipendenze. Se c
   - vlink, dall'immagine amiga-gcc, ne fa un eseguibile Hunk.
 - `make rust-probe` fa tutto e lancia l'eseguibile in Copperline.
 
-### Il risultato
+### Il risultato con l'LLVM del nightly
 
 - **Compila e si collega:** un eseguibile Hunk di 10 KB, contro gli 87 KB di "hello AGA", che sono quasi tutti il dipinto.
-- **È veloce:** la partita di 20 000 tick, cioè 5 minuti e mezzo di gioco, dura circa 0,9 secondi emulati sul 68030 a 50 MHz. Meno di un millesimo del tempo che rappresenta. Il dato è indicativo, perché il codice è sbagliato.
+- **È veloce:** la partita di 20 000 tick, cioè 5 minuti e mezzo di gioco, dura circa 0,9 secondi emulati sul 68030 a 50 MHz. Meno di un millesimo del tempo che rappresenta. Il dato è indicativo: è stato misurato con il codice sbagliato, e non è stato rifatto con quello giusto.
 - **Ma gioca un'altra partita:** l'impronta è `367c0065` invece di `8007f19c`. Con `opt-level` diversi cambia, sul core di prima delle arene: `s` dava un'altra impronta sbagliata, 1 non finiva, `z` andava in panico, 0 non si collegava perché il codice supera i salti a 16 bit.
 
-### Perché: due errori del backend m68k di LLVM
+### Perché: errori del backend m68k di LLVM
 
 Bisecando si arriva alla geometria del campo: `Position::offset` usa `u8::checked_add_signed`, e in certi cicli la somma è sbagliata. Il caso minimo, in `rust-probe/src/lib.rs`:
 
@@ -206,7 +206,7 @@ for index in 0..=2u8 {
 }
 ```
 
-Il codice generato mostra due errori:
+Il codice generato mostra i primi due errori:
 
 ```text
 addb  %sp@(14),%d6     ; la somma
@@ -218,22 +218,56 @@ movel %a0,%d3          ; ...ma questa copia li cambia: MOVE verso un registro da
 bnes  ...              ; e il salto legge i flag della copia
 ```
 
-1. **I flag.** Il backend inserisce una copia tra registri, `move.l %a0,%d3`, tra l'istruzione che imposta i flag e il salto condizionato. Sul 68000 una `move` verso un registro dati scrive i flag N e Z, quindi il salto decide sulla copia e non sul confronto. Probabilmente la copia viene dall'eliminazione dei PHI, e il backend non la considera una scrittura del registro dei flag.
+1. **I flag.** Il backend inserisce una copia tra registri, `move.l %a0,%d3`, tra l'istruzione che imposta i flag e il salto condizionato. Sul 68000 una `move` verso un registro dati scrive i flag N e Z, quindi il salto decide sulla copia e non sul confronto. Il backend non considera la copia una scrittura del registro dei flag, quindi ogni passo dopo l'allocazione dei registri può metterla lì.
 2. **La costante.** `0xFFFF` va in un registro indirizzi con `movea.w #-1`, che la estende con il segno: diventa `0xFFFFFFFF`.
 
-Non si aggira nel nostro codice: il primo errore può capitare in qualunque `select` lowered come salto. Come deciso con l'utente, per ora non si aprono segnalazioni né PR verso LLVM o Rust.
+Corretti questi due, le 9 somme tornano giuste ma l'impronta resta sbagliata. Altri due errori, trovati bisecando la partita tick per tick:
+
+3. **La divisione.** `divu.l` e `divs.l` a 32 bit si codificano come `divul` e `divsl`, con due registri: il quoziente e il resto. Se sono diversi, la CPU scrive il resto nel secondo. Il backend lo lascia a zero, quindi una divisione con il quoziente fuori da d0 cancella d0. Il testo assembler è giusto: l'errore si vede solo nell'oggetto, e GNU objdump lo mostra (`divull %d7,%d0,%d6`).
+4. **L'indice perso.** L'indirizzo di un oggetto sulla pila più un registro diventa l'indirizzo dell'oggetto: il registro si perde nella scelta del modo di indirizzamento. Colpiva `memcpy` di compiler-builtins con sorgenti non allineate, che scriveva due byte di zeri: lo stato del generatore casuale perdeva i 16 bit alti alla prima copia della partita.
+
+Un quinto, visto e non corretto: `and.l #65535, %aN`, un'istruzione che non esiste, che l'encoder trasforma in silenzio in un AND sul registro dati con lo stesso numero. Compare solo in funzioni di compiler-builtins per `f16` e numeri complessi, che non entrano nella prova.
+
+Nessuno si aggira nel nostro codice: il primo capita in qualunque `select` lowered come salto, il quarto in qualunque indirizzo sulla pila più un registro. Come deciso con l'utente, non si aprono segnalazioni né PR verso LLVM o Rust.
+
+### La prova con il nostro llc
+
+Le quattro correzioni sono patch nostre, in `amiga/llvm-patches/`, con le prove nello stile di LLVM: ognuna fallisce con l'LLVM del nightly e passa con le patch, e passano tutte le 175 prove del backend m68k. Il README spiega base, applicazione e costruzione.
+
+- **Senza ricompilare rustc.** rustc compila con `-C save-temps`, che lascia il bitcode; lo compila il nostro llc, con le opzioni che rustc dà al suo LLVM; poi ld e vlink come prima. Con l'llc originale questa catena dà lo stesso codice di rustc, funzione per funzione. `make rust-probe-patched` fa tutto.
+- **llc** è l'LLVM 23.1.7 del nightly, con il solo target M68k, Release con le asserzioni. Sul Mac con M4: 6 minuti e 53 secondi la prima volta, circa 5 secondi dopo una modifica al backend; 2,8 GB di sorgenti e 771 MB di build, fuori dal repository, in `~/.cache/hirahira/llvm-m68k`.
+- **Il risultato:** la partita di riferimento dà `8007f19c`, la stessa impronta del Mac, e le 9 somme sono giuste. Vale per tutti gli `opt-level` provati, con un eseguibile di 13 KB:
+
+| `opt-level` | Impronta | Somme sbagliate |
+| --- | --- | --- |
+| 2, quello di `Cargo.toml` | `8007f19c` | 0 su 9 |
+| 3 | `8007f19c` | 0 su 9 |
+| `s` | `8007f19c` | 0 su 9 |
+| `z` | `8007f19c` | 0 su 9 |
+| 1 | `8007f19c` | 0 su 9 |
+
+Il criterio della prova è quindi soddisfatto. Resta un rischio: cinque errori in un core piccolo dicono che il backend ne ha altri, e il codice della piattaforma (grafica, chiamate di sistema, assembler inline) toccherà parti che la prova non ha toccato. Per questo l'impronta in Copperline va tenuta come cancello in CI.
+
+**In CI**, llc non c'è ancora. Due modi, con costi stimati: un'immagine con llc già compilato, ricostruita solo quando cambiano le patch, oppure la cache di Actions con la chiave fatta dal commit e dalle patch. Su un runner standard da 2 core la compilazione dura probabilmente da 1 a 2 ore, una volta per ogni cambio delle patch; llc pesa 83 MB. Il repository è privato, quindi quei minuti si contano nella quota di Actions.
 
 ### Le opzioni
 
 | Opzione | Cosa | Stato |
 | --- | --- | --- |
-| (a) tutto in C | il core riscritto in C, con la prova delle tracce; piattaforma, grafica e audio in C con le chiamate di sistema | **raccomandata ora** |
-| (b) core in Rust | il crate del core come libreria statica, con piattaforma, grafica e audio in C | bloccata dall'errore del backend. Anche il collegamento misto non è risolto: ld di bebbo va in crash sull'archivio ELF di rustc (un'asserzione in `bfd/amigaos.c` e un segmentation fault), e vlink rifiuta alcuni oggetti Hunk di libnix e libgcc dell'immagine (`Misplaced HUNK_END`, `Misplaced HUNK_ABSRELOC32`) |
-| (c) tutto in Rust | binding scritti a mano alle librerie di AmigaOS: base della libreria e offset LVO, chiamate in assembler inline o con piccoli stub vasm | bloccata dall'errore del backend. Il resto è provato: `_start` senza libnix, eseguibile Hunk di 10 KB |
+| (a) tutto in C | il core riscritto in C, con la prova delle tracce; piattaforma, grafica e audio in C con le chiamate di sistema | possibile, ma non serve più per il compilatore: costa una seconda base di codice da tenere uguale |
+| (b) core in Rust | il crate del core come libreria statica, con piattaforma, grafica e audio in C | il core compila giusto con il nostro llc. Resta aperto il collegamento misto: ld di bebbo va in crash sull'archivio ELF di rustc (un'asserzione in `bfd/amigaos.c` e un segmentation fault), e vlink rifiuta alcuni oggetti Hunk di libnix e libgcc dell'immagine (`Misplaced HUNK_END`, `Misplaced HUNK_ABSRELOC32`) |
+| (c) tutto in Rust | binding scritti a mano alle librerie di AmigaOS: base della libreria e offset LVO, chiamate in assembler inline o con piccoli stub vasm | **raccomandata**. Il core compila giusto con il nostro llc; il resto della catena è provato: `_start` senza libnix, eseguibile Hunk di 13 KB, ld e vlink |
 
-**Raccomandazione:** (a), finché il backend m68k sbaglia. La prova resta nel repository: `make rust-probe` va ripetuto con ogni nuovo nightly, e quando esce con 0 si passa a (b) per il core. L'obiettivo dichiarato dall'utente resta (c), tutto in Rust.
+**Raccomandazione:** (c), tutto in Rust, che è anche l'obiettivo dichiarato dall'utente. Evita il collegamento misto, che in (b) resta da risolvere, ed evita la seconda base di codice di (a). Le condizioni:
 
-**Il linker nostro.** L'utente ha proposto di sostituire vlink con un linker scritto da noi in Rust, da ELF m68k a Hunk, per avere un'immagine solo Rust, nativa su arm64 e amd64. È sensato: i sorgenti di vlink non si scaricano più dal sito degli autori e l'immagine che lo contiene esiste solo per amd64. Ma il collegamento non è il problema: lo fa già la catena ld e vlink. Il linker si scrive quando `make rust-probe` passa, come primo lavoro di (b) o (c). Dovrà gestire `HUNK_HEADER`, `HUNK_CODE`, `HUNK_DATA`, `HUNK_BSS`, `HUNK_RELOC32` e `HUNK_END`, le rilocazioni `R_68K_32`, `R_68K_PC16` e `R_68K_PC32`, codice e costanti nello stesso hunk e la raccolta delle sezioni irraggiungibili.
+- llc con le nostre patch entra nella CI, con un'immagine o con la cache, e `make rust-probe-patched` diventa un controllo del job `amiga`;
+- ogni errore nuovo del backend si corregge con una patch e una prova in `amiga/llvm-patches/`, come questi quattro;
+- a ogni nuovo nightly le patch si riapplicano sul suo LLVM;
+- se il backend sbagliasse troppo spesso nel codice della piattaforma, si torna ad (a): il C resta la via di uscita.
+
+Se l'utente la accetta, il passo 1 della roadmap cambia: non più il core in C, ma llc in CI e il cancello dell'impronta; poi i binding di AmigaOS in Rust. La decisione spetta all'utente; finché non c'è, la roadmap e la decisione dell'ADR 0024 restano come sono.
+
+**Il linker nostro.** L'utente ha proposto di sostituire vlink con un linker scritto da noi in Rust, da ELF m68k a Hunk, per avere un'immagine solo Rust, nativa su arm64 e amd64. È sensato: i sorgenti di vlink non si scaricano più dal sito degli autori e l'immagine che lo contiene esiste solo per amd64. Ma il collegamento non è il problema: lo fa già la catena ld e vlink. Il linker si scrive quando si sceglie (b) o (c), come primo lavoro. Dovrà gestire `HUNK_HEADER`, `HUNK_CODE`, `HUNK_DATA`, `HUNK_BSS`, `HUNK_RELOC32` e `HUNK_END`, le rilocazioni `R_68K_32`, `R_68K_PC16` e `R_68K_PC32`, codice e costanti nello stesso hunk e la raccolta delle sezioni irraggiungibili.
 
 ## 9. Toolchain
 
@@ -277,7 +311,7 @@ Il passo 8 non prevede più WHDLoad: con le sole chiamate di sistema non serve.
 | Dipinti a 192 colori | da approvare: le anteprime delle quattro stagioni sono state generate con il convertitore del passo 2 |
 | Musica a 4 canali | va riarrangiata: 3 canali per la musica e 1 per gli effetti |
 | Una seconda base di codice | il core in C va tenuto uguale al Rust: la prova delle tracce in CI lo garantisce, ma ogni cambio delle regole va fatto due volte |
-| Rust su m68k | bloccato dal backend di LLVM (sezione 8); `make rust-probe` è il cancello per tornarci |
+| Rust su m68k | il backend di LLVM del nightly sbaglia; con le nostre patch la prova passa (sezione 8). Vanno riapplicate a ogni nightly, e il backend avrà altri errori: l'impronta in Copperline è il cancello |
 | Copperline è giovane | nato a giugno 2026: le misure importanti si confermano in WinUAE |
 | La ROM | per giocare con una Kickstart vera serve una ROM comprata, per esempio con Amiga Forever di Cloanto; non va nel repository |
 
@@ -288,7 +322,7 @@ Verificato sul web il 15 dicembre 2026:
 | Affermazione | Esito |
 | --- | --- |
 | `m68k-amigaos-gcc` di bebbo | giusta. Il repository è passato da GitHub a Codeberg e a `franke.ms/git`; l'immagine usata contiene la build di AmigaPorts con GCC 16.2 |
-| Rust: niente target AmigaOS, backend m68k sperimentale, formato Hunk | giusta: c'è solo `m68k-unknown-none-elf`, tier 3, e la prova ha trovato due errori del backend |
+| Rust: niente target AmigaOS, backend m68k sperimentale, formato Hunk | giusta: c'è solo `m68k-unknown-none-elf`, tier 3, e la prova ha trovato cinque errori del backend, quattro corretti da noi |
 | ptplayer di Frank Wille, pubblico dominio | giusta: versione 6.4 del 26 giugno 2024 su Aminet, "released into the public domain", con un header C |
 | vasm e vlink con licenza non commerciale | **corretta**: la licenza di novembre 2026 permette l'uso libero, vieta le versioni modificate e l'addestramento di modelli; i sorgenti non si scaricano più dal sito degli autori |
 | vAmiga: solo A500, senza AGA | **corretta in parte**: emula A500, A1000 e A2000, con OCS ed ECS; niente AGA |
