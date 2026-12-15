@@ -187,6 +187,8 @@ Il piano precedente aveva già ricercato, con le fonti, un fiore emblematico per
 
 Ogni arena si completa in una PR sua, con ricerca e fonti, e passa una revisione da parte di qualcuno della regione prima dell'uscita.
 
+Per il Mediterraneo c'è già il brief dei quattro dipinti, con le fonti: `assets/art/mediterraneo-brief.md`. È un uliveto a terrazze sul mare. La ricerca ha corretto un'idea di partenza: il ciclamino selvatico più diffuso, *Cyclamen hederifolium*, fiorisce da fine estate all'autunno, non d'inverno.
+
 ### Fiori da maneggiare con cura nelle altre arene
 
 La decisione sul lutto riguarda il giardino giapponese. Per le altre arene restano le cautele già ricercate:
