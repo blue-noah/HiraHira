@@ -1,5 +1,5 @@
 //! Il livello di debug: un pannello con le misure del ciclo, aggiornato due volte al secondo, e
-//! la barra a colori del bordo. F10 li accende e li spegne a turno: spento, numeri, numeri e
+//! la barra a colori del bordo. D li accende e li spegne a turno: spento, numeri, numeri e
 //! barra, di nuovo spento. Qui ci sono le misure, il testo e il pannello in chunky, senza chiamate, e si
 //! provano sul Mac; il gioco li scrive sullo schermo e cambia `COLOR00`.
 //!
@@ -8,8 +8,8 @@
 //! quando cambia il testo, due volte al secondo, e costa poco più dell'ema; gli sprite sarebbero
 //! stati gratis per la CPU, ma sono tutti occupati e larghi al più 64 pixel.
 
-/// Il codice raw di F10, che nessun comando del gioco usa.
-pub const KEY: u16 = 0x59;
+/// Il codice raw di D, che non sposta più la coppia (`controls.rs`).
+pub const KEY: u16 = 0x22;
 
 /// Il pannello: larghezza e altezza in pixel hires, e l'angolo sullo schermo.
 pub const WIDTH: usize = 160;
@@ -45,7 +45,7 @@ pub enum Mode {
 }
 
 impl Mode {
-    /// Il modo dopo una pressione di F10.
+    /// Il modo dopo una pressione di D.
     #[must_use]
     pub const fn next(self) -> Self {
         match self {

@@ -1638,7 +1638,7 @@ impl World {
         }
     }
 
-    /// F10: il livello di debug passa al modo dopo. Spento, il pannello torna dipinto.
+    /// D: il livello di debug passa al modo dopo. Spento, il pannello torna dipinto.
     fn toggle_debug(&mut self) {
         self.debug.mode = self.debug.mode.next();
         let canvas = self.canvas.get();

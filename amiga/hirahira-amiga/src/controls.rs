@@ -67,8 +67,9 @@ enum Key {
 /// Il tasto di un codice raw, senza il bit del rilascio.
 const fn key(code: u8) -> Option<Key> {
     match code {
-        0x4F | 0x20 => Some(Key::Left),             // ← e A
-        0x4E | 0x22 => Some(Key::Right),            // → e D
+        // A e D no: D è del livello di debug. W, S e Q restano, senza le loro compagne.
+        0x4F => Some(Key::Left),                    // ←
+        0x4E => Some(Key::Right),                   // →
         0x4C | 0x32 | 0x11 => Some(Key::Clockwise), // ↑, X e W
         0x31 | 0x10 => Some(Key::CounterClockwise), // Z e Q
         0x4D | 0x21 => Some(Key::Drop),             // ↓ e S
@@ -212,10 +213,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn f10_is_left_to_the_debug_layer() {
+    fn d_is_left_to_the_debug_layer_and_a_moves_nothing() {
         let mut controls = Controls::default();
-        controls.key(0x59);
+        controls.key(0x22);
+        controls.key(0x20);
         assert_eq!(controls, Controls::default());
+        assert_eq!(controls.buttons(Joystick::NONE), Buttons::NONE);
     }
 
     #[test]
@@ -254,7 +257,7 @@ mod tests {
         controls.key(0x31 | 0x80);
         controls.key(0x32);
         controls.key(0x21);
-        controls.key(0x22);
+        controls.key(0x4E);
         assert_eq!(
             controls.buttons(Joystick::NONE),
             Buttons::RIGHT.with(Buttons::ROTATE_CLOCKWISE).with(Buttons::SOFT_DROP)
@@ -266,12 +269,12 @@ mod tests {
     #[test]
     fn two_keys_for_the_same_button_release_together() {
         let mut controls = Controls::default();
-        controls.key(0x4F);
-        controls.key(0x20);
-        controls.key(0x4F | 0x80);
-        assert_eq!(controls.buttons(Joystick::NONE), Buttons::LEFT);
-        controls.key(0x20 | 0x80);
-        controls.key(0x20 | 0x80);
+        controls.key(0x4D);
+        controls.key(0x21);
+        controls.key(0x4D | 0x80);
+        assert_eq!(controls.buttons(Joystick::NONE), Buttons::SOFT_DROP);
+        controls.key(0x21 | 0x80);
+        controls.key(0x21 | 0x80);
         assert_eq!(controls.buttons(Joystick::NONE), Buttons::NONE);
     }
 
