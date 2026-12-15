@@ -5,14 +5,15 @@
 //! cifra che pende appena a destra e gli orizzontali che salgono. Qui ogni tratto è una
 //! pennellata che si assottiglia verso la fine, campionata 8 × 8 volte per pixel e stretta di
 //! 15/16 in orizzontale come il font. La copertura diventa i toni dell'inchiostro sulla carta, con
-//! l'attacco di ogni tratto nell'inchiostro scuro.
+//! l'attacco di ogni tratto nell'inchiostro scuro, ognuno sul colore più vicino tra i tre fissi
+//! dello schermo ([`TEXT_INKS`]).
 //!
-//! Le cifre si scrivono come il font ([`font`](super::font)): una tavola `.planes` di 10 celle in
-//! una riga, dalla `0` alla `9`, e un `.metrics` con il primo carattere `0` e 10 caratteri. La
-//! linea di base è il fondo delle cifre.
+//! Le cifre si scrivono in una tavola `.hhs` di 10 celle in una riga, dalla `0` alla `9`, e in un
+//! `.metrics` come quello del font ([`font`](super::font)), con il primo carattere `0` e 10
+//! caratteri. La linea di base è il fondo delle cifre.
 
 use super::font::LEVELS;
-use super::palette::{INK, INK_DARK};
+use super::palette::TEXT_INKS;
 use super::planar::Sheet;
 
 /// I segmenti accesi per ogni cifra: a (alto), b, c (destra), d (basso), e, f (sinistra), g (centro).
@@ -47,7 +48,7 @@ const STROKES: [f32; 2] = [0.12, 0.16];
 const TAPER: f32 = 0.55;
 /// La parte del tratto, dall'inizio, dove l'inchiostro è scuro.
 const ATTACK: f32 = 0.3;
-/// I pixel PAL lowres sono larghi: le cifre si stringono di 15/16.
+/// I pixel PAL sono larghi: le cifre si stringono di 15/16.
 const SQUEEZE: f32 = 15.0 / 16.0;
 /// Il margine attorno alla cifra nella cella.
 const PAD: u16 = 2;
@@ -145,7 +146,7 @@ pub fn sheet(height: u16) -> Sheet {
                     continue;
                 };
                 let at = usize::from(y) * row + left + usize::from(x);
-                sheet.pixels[at] = if level == 0 && attack * 2 > inside { INK_DARK } else { INK[level] };
+                sheet.pixels[at] = TEXT_INKS[if level == 0 && attack * 2 > inside { 0 } else { level + 1 }];
                 sheet.mask[at] = true;
             }
         }
@@ -219,7 +220,7 @@ mod tests {
                 .collect()
         };
         let eight = tones(8);
-        for tone in [INK_DARK, INK[0], INK[1], INK[2]] {
+        for tone in [0, 1, 2] {
             assert!(eight.contains(&tone), "{tone} in {eight:?}");
         }
         assert!(tones(1).len() < tones(8).len());

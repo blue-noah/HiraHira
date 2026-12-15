@@ -19,9 +19,23 @@
 //! Un piano è grande quanto una `BitMap` di `InitBitMap` con quella larghezza: il gioco carica il
 //! file in chip RAM e punta `Planes[0..8]` ai piani e la maschera di `BltMaskBitMapRastPort`
 //! all'ultimo.
+//!
+//! Il file `.hhs`, una tavola in chunky compressa ([`pack`]), i numeri big-endian:
+//!
+//! | byte | contenuto |
+//! |------|-----------|
+//! | 0    | `HHSH` |
+//! | 4    | u16: versione, 1 |
+//! | 6    | u16: larghezza e altezza di una cella, in pixel |
+//! | 10   | u16: colonne e righe di celle |
+//! | 14   | u16: zero |
+//! | 16   | u32: i byte del flusso LZ |
+//! | 20   | il flusso LZ degli indici, un byte per pixel, riga per riga della tavola intera; 0xFF dove non si disegna |
 
-use super::colour::Rgb;
-use super::ilbm::{PAL_LORES, Picture};
+use super::pack::pack;
+
+/// L'indice dei pixel trasparenti nel file `.hhs`.
+pub const TRANSPARENT: u8 = 0xFF;
 
 /// I byte di una riga di un piano largo `width` pixel: un numero pari, a parole di 16 bit.
 #[must_use]
@@ -93,25 +107,23 @@ impl Sheet {
         self.cell.1 * self.grid.1
     }
 
-    /// La tavola come ILBM a 8 piani sui colori `colours`, con lo 0 trasparente: i pixel fuori
-    /// dalla maschera sono 0.
+    /// Il file `.hhs` della tavola: gli indici, e [`TRANSPARENT`] fuori dalla maschera.
     #[must_use]
-    pub fn picture(&self, colours: &[Rgb]) -> Picture {
-        let pixels = self
+    pub fn chunky(&self) -> Vec<u8> {
+        let pixels: Vec<u8> = self
             .pixels
             .iter()
             .zip(&self.mask)
-            .map(|(&pixel, &shown)| if shown { pixel } else { 0 })
+            .map(|(&pixel, &shown)| if shown { pixel } else { TRANSPARENT })
             .collect();
-        Picture {
-            width: self.width(),
-            height: self.height(),
-            depth: 8,
-            colours: colours.to_vec(),
-            pixels,
-            transparent: Some(0),
-            mode: PAL_LORES,
+        let stream = pack(&pixels);
+        let mut file = b"HHSH".to_vec();
+        for value in [1, self.cell.0, self.cell.1, self.grid.0, self.grid.1, 0] {
+            file.extend_from_slice(&value.to_be_bytes());
         }
+        file.extend(u32::try_from(stream.len()).unwrap_or(u32::MAX).to_be_bytes());
+        file.extend(stream);
+        file
     }
 
     /// Il file `.planes` della tavola, a 8 piani.
@@ -178,9 +190,23 @@ mod tests {
         let mask = &file[24 + 8 * plane..];
         assert_eq!(mask[0], 0x80);
         assert_eq!(mask[4], 0x01, "l'ultimo pixel della prima riga");
+    }
+
+    #[test]
+    fn the_chunky_file_has_its_header_and_the_packed_indices_with_the_transparent_ones() {
+        let mut sheet = Sheet::new((3, 2), (2, 1));
+        sheet.pixels[0] = 5;
+        sheet.mask[0] = true;
         sheet.pixels[1] = 7;
-        let picture = sheet.picture(&[[1, 2, 3]]);
-        assert_eq!((picture.width, picture.height, picture.depth, picture.transparent), (40, 20, 8, Some(0)));
-        assert_eq!(&picture.pixels[0..2], &[0xFF, 0], "fuori dalla maschera è trasparente");
+        let file = sheet.chunky();
+        let words: Vec<u16> =
+            file[4..16].chunks(2).map(|pair| u16::from_be_bytes([pair[0], pair[1]])).collect();
+        assert_eq!(&file[0..4], b"HHSH");
+        assert_eq!(words, [1, 3, 2, 2, 1, 0]);
+        let length = u32::from_be_bytes([file[16], file[17], file[18], file[19]]);
+        assert_eq!(file.len(), 20 + usize::try_from(length).unwrap());
+        let mut pixels = [0; 12];
+        assert_eq!(crate::amiga::pack::unpack::unpack(&file[20..], &mut pixels), Some(12));
+        assert_eq!(pixels[..3], [5, TRANSPARENT, TRANSPARENT], "fuori dalla maschera è trasparente");
     }
 }

@@ -1,25 +1,15 @@
-//! Le anteprime degli asset dell'Amiga, ingrandite senza sfumare (vicino più prossimo):
+//! Le anteprime degli asset dell'Amiga, rilette dai file scritti (`.hhp`, `.hhs`, `.metrics`) e
+//! decodificate con il decodificatore del gioco, come le vedrebbe lo schermo:
 //!
-//! - `<dipinto>-confronto.png`: sopra il dipinto originale, sotto lo schermo a 256 colori, 3×;
-//! - `<dipinto>-4x3.png`: lo schermo come appare su un monitor PAL 4:3, con i pixel larghi 16/15;
-//! - `retinatura-<dipinto>.png`: un dettaglio 4×, senza retinatura, Floyd–Steinberg a 0,5, 0,75 e
-//!   1, Bayer a 0,5 e 1, da sinistra a destra e dall'alto;
-//! - `composizione-<dipinto>.png`, 3×, e `composizione-<dipinto>-4x3.png`, corretta per il monitor:
-//!   lo schermo di gioco con il campo pieno per metà, le anteprime nelle nicchie dell'ema e il
-//!   punteggio. Il mediterraneo, che non ha ancora fiori suoi, ha quelli della primavera
-//!   giapponese;
-//! - `contorni-<dipinto>.png` e `-4x3.png`: la stessa composizione con il contorno pieno, solo sul
-//!   lato in ombra e senza, da sinistra; `contorni-<dipinto>-dettaglio.png`: il campo, 4×;
-//! - `contorno-<tipo>/blossoms-<stagione>.planes` e `.iff`: le tavole con ogni contorno, da mettere
-//!   al posto di quelle di `assets/build/amiga` per provarle nel gioco;
-//! - `fiori-<stagione>.png`: le tavole dei fiori sulla carta e sul dipinto, 4×;
-//! - `fiori-<stagione>-prima-dopo.png`, se si danno gli asset di prima: a sinistra le tavole di
-//!   prima, a destra quelle di adesso, sopra sulla carta e sotto sul dipinto, 4×;
-//! - `font-<misura>.png`, `cifre.png` e `testo.png`: le tavole del font e delle cifre e qualche
-//!   riga del menu, 3×.
+//! - `<dipinto>.png`: lo schermo hires 640 × 512, con i colori del copper riga per riga, il campo
+//!   pieno per metà (la scena di `board.json`), una brina, le anteprime nelle nicchie e il
+//!   punteggio 640. Il mediterraneo ha i fiori della primavera;
+//! - `<dipinto>-4x3.png`: lo stesso come su un monitor PAL 4:3, con i pixel larghi 16/15;
+//! - `brina-<stagione>.png`: sul velo del campo, i sei fiori aperti, la brina di prima (il bocciolo
+//!   bianco della primavera in grigi neutri) e quella di adesso, 6×.
 //!
-//! `cargo run --release -p hirahira_assets --example amiga_preview -- <art> <asset amiga> <uscita>
-//! [asset di prima]`
+//! `cargo run --release -p hirahira_assets --example amiga_preview -- <art> <asset amiga>
+//! <board.json> <uscita>`
 
 #![allow(
     clippy::cast_possible_truncation,
@@ -31,329 +21,286 @@
 
 use std::path::{Path, PathBuf};
 
-use hirahira_assets::amiga::blossoms::Outline;
-use hirahira_assets::amiga::colour::Rgb;
-use hirahira_assets::amiga::dither::Dither;
-use hirahira_assets::amiga::ilbm::{self, Picture};
+use hirahira_assets::amiga::blossoms::{BUD, COLUMNS, SHOWN};
+use hirahira_assets::amiga::colour::{Lab, Rgb, lab, oklab};
+use hirahira_assets::amiga::copper::row;
 use hirahira_assets::amiga::layout::{CELL, FIELD, PREVIEWS, SCORE};
-use hirahira_assets::amiga::palette::{self, PAPER};
-use hirahira_assets::amiga::{backdrop, font, seasons};
+use hirahira_assets::amiga::{BLOSSOM_CELL, blossom_masters, seasons};
 use image::RgbImage;
 use image::imageops::{self, FilterType};
 
+#[path = "../../../amiga/hirahira-amiga/src/unpack.rs"]
+mod unpack;
+
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
-fn main() -> Result<()> {
-    let arguments: Vec<PathBuf> = std::env::args().skip(1).map(PathBuf::from).collect();
-    let (art, assets, out, before) = match arguments.as_slice() {
-        [art, assets, out] => (art, assets, out, None),
-        [art, assets, out, before] => (art, assets, out, Some(before)),
-        _ => return Err("uso: amiga_preview <art> <asset amiga> <uscita> [asset di prima]".into()),
-    };
-    std::fs::create_dir_all(out)?;
-    let paintings = hirahira_assets::amiga::paintings(art)?;
-    for path in &paintings {
-        let name = path.file_stem().unwrap_or_default().to_string_lossy().to_string();
-        let original = image::open(path)?.into_rgb8();
-        let screen = read(&assets.join(format!("{name}.iff")))?;
-        let small = imageops::resize(&original, 960, 540, FilterType::Lanczos3);
-        let shown = nearest(&rgb(&screen), 3);
-        let mut both = RgbImage::from_pixel(960, 540 + 768 + 8, image::Rgb([255, 255, 255]));
-        imageops::replace(&mut both, &small, 0, 0);
-        imageops::replace(&mut both, &shown, 0, 548);
-        save(&both, &out.join(format!("{name}-confronto.png")))?;
-        save(&aspect(&rgb(&screen)), &out.join(format!("{name}-4x3.png")))?;
-        dithering(&original, &name, out)?;
-    }
-    let digits = read(&assets.join("digits.iff"))?;
-    let masters = hirahira_assets::amiga::blossom_masters(art)?;
-    let fixed = palette::fixed(&hirahira_assets::amiga::flower_colours(&masters), &palette::first_dress());
-    for outline in Outline::ALL {
-        let folder = out.join(format!("contorno-{}", outline.name()));
-        std::fs::create_dir_all(&folder)?;
-        for (season, cells) in &masters {
-            let sheet = cells.sheet(&fixed, outline);
-            std::fs::write(folder.join(format!("blossoms-{season}.planes")), sheet.encode())?;
-            std::fs::write(
-                folder.join(format!("blossoms-{season}.iff")),
-                ilbm::encode(&sheet.picture(&fixed)),
-            )?;
+const WIDTH: usize = 640;
+const HEIGHT: usize = 512;
+
+fn word(bytes: &[u8], at: usize) -> usize {
+    usize::from(u16::from_be_bytes([bytes[at], bytes[at + 1]]))
+}
+
+fn long(bytes: &[u8], at: usize) -> usize {
+    u32::from_be_bytes([bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]]) as usize
+}
+
+/// Un dipinto riletto: i colori 0–23, gli insiemi e gli indici.
+struct Painting {
+    statics: Vec<Rgb>,
+    sets: Vec<Vec<Rgb>>,
+    pixels: Vec<u8>,
+}
+
+impl Painting {
+    fn read(path: &Path) -> Result<Self> {
+        let file = std::fs::read(path)?;
+        if &file[..4] != b"HHPN" || word(&file, 4) != 1 {
+            return Err(format!("{}: non è un HHPN 1", path.display()).into());
         }
-    }
-    for path in &paintings {
-        let name = path.file_stem().unwrap_or_default().to_string_lossy().to_string();
-        let season = seasons().iter().position(|season| name.ends_with(season.as_str())).unwrap_or(0);
-        let screen = read(&assets.join(format!("{name}.iff")))?;
-        let blossoms = read(&assets.join(format!("blossoms-{}.iff", seasons()[season])))?;
-        let picture = compose(&screen, &blossoms, &digits);
-        save(&nearest(&rgb(&picture), 3), &out.join(format!("composizione-{name}.png")))?;
-        save(&aspect(&rgb(&picture)), &out.join(format!("composizione-{name}-4x3.png")))?;
-        let variants: Vec<RgbImage> = Outline::ALL
-            .iter()
-            .map(|outline| {
-                let folder = out.join(format!("contorno-{}", outline.name()));
-                let blossoms = read(&folder.join(format!("blossoms-{}.iff", seasons()[season])))?;
-                Ok(rgb(&compose(&screen, &blossoms, &digits)))
-            })
-            .collect::<Result<_>>()?;
-        save(&nearest(&side_by_side(&variants, 8), 2), &out.join(format!("contorni-{name}.png")))?;
-        let tall: Vec<RgbImage> = variants.iter().map(aspect).collect();
-        save(&side_by_side(&tall, 16), &out.join(format!("contorni-{name}-4x3.png")))?;
-        let fields: Vec<RgbImage> = variants
-            .iter()
-            .map(|variant| {
-                let (x, y) = (FIELD.x as u32 - 8, FIELD.y as u32 + 100);
-                imageops::crop_imm(variant, x, y, FIELD.width as u32 + 16, 140).to_image()
-            })
+        let colour = |at: usize| [file[at], file[at + 1], file[at + 2]];
+        let statics = (0..24).map(|index| colour(24 + 3 * index)).collect();
+        let sets = (0..word(&file, 14))
+            .map(|set| (0..16).map(|index| colour(96 + 3 * (16 * set + index))).collect())
             .collect();
-        save(&nearest(&side_by_side(&fields, 4), 4), &out.join(format!("contorni-{name}-dettaglio.png")))?;
-    }
-    for season in seasons() {
-        let screen = read(&assets.join(format!("garden-{season}.iff")))?;
-        let after = read(&assets.join(format!("blossoms-{season}.iff")))?;
-        save(&nearest(&sheets(&[&after], &screen), 4), &out.join(format!("fiori-{season}.png")))?;
-        if let Some(before) = before {
-            let earlier = read(&before.join(format!("blossoms-{season}.iff")))?;
-            let both = sheets(&[&earlier, &after], &screen);
-            save(&nearest(&both, 4), &out.join(format!("fiori-{season}-prima-dopo.png")))?;
+        let mut pixels = vec![0; WIDTH * HEIGHT];
+        let length = long(&file, 20);
+        if unpack::unpack(&file[912..912 + length], &mut pixels) != Some(pixels.len()) {
+            return Err(format!("{}: il flusso non si decodifica", path.display()).into());
         }
+        Ok(Self { statics, sets, pixels })
     }
-    save(&nearest(&flatten(&digits, digits.colours[usize::from(PAPER)]), 4), &out.join("cifre.png"))?;
-    let mut lines = RgbImage::from_pixel(320, 120, image::Rgb([0, 0, 0]));
-    for size in hirahira_assets::amiga::FONT_SIZES {
-        let sheet = read(&assets.join(format!("font-{size}.iff")))?;
-        let paper = sheet.colours[usize::from(PAPER)];
-        save(&nearest(&flatten(&sheet, paper), 3), &out.join(format!("font-{size}.png")))?;
-        let metrics = font::metrics(&std::fs::read_to_string(art.join(format!("amiga/font-{size}.txt")))?)?;
-        let top = if size == 12 { 4 } else { 50 };
-        for (row, text) in
-            ["Play  Blossoms  Pace  Ambience", "Spring 2026 - Japan: 12,480"].iter().enumerate()
-        {
-            let row = i64::try_from(row)?;
-            fill(&mut lines, (0, top + row * i64::from(size + 4)), (320, i64::from(size + 4)), paper);
-            write(&mut lines, &sheet, &metrics, text, (4, top + row * i64::from(size + 4)));
+
+    /// I 64 colori della riga `y`.
+    fn colours(&self, y: usize) -> Vec<Rgb> {
+        let mut colours = self.statics.clone();
+        colours.resize(32, [0; 3]);
+        for set in row(y).0 {
+            colours.extend(&self.sets[set]);
         }
+        colours
     }
-    save(&nearest(&lines, 3), &out.join("testo.png"))?;
-    Ok(())
 }
 
-fn read(path: &Path) -> Result<Picture> {
-    Ok(ilbm::decode(&std::fs::read(path).map_err(|error| format!("{}: {error}", path.display()))?)?)
+/// Una tavola riletta: la cella, le colonne e gli indici (0xFF trasparente).
+struct Sheet {
+    cell: (usize, usize),
+    columns: usize,
+    pixels: Vec<u8>,
 }
 
-/// I colori dei pixel di un'immagine indicizzata.
-fn rgb(picture: &Picture) -> RgbImage {
-    let (width, height) = (u32::from(picture.width), u32::from(picture.height));
-    RgbImage::from_fn(width, height, |x, y| {
-        image::Rgb(picture.colours[usize::from(picture.pixels[(y * width + x) as usize])])
+impl Sheet {
+    fn read(path: &Path) -> Result<Self> {
+        let file = std::fs::read(path)?;
+        if &file[..4] != b"HHSH" || word(&file, 4) != 1 {
+            return Err(format!("{}: non è un HHSH 1", path.display()).into());
+        }
+        let (cell, columns, rows) = ((word(&file, 6), word(&file, 8)), word(&file, 10), word(&file, 12));
+        let mut pixels = vec![0; cell.0 * columns * cell.1 * rows];
+        if unpack::unpack(&file[20..20 + long(&file, 16)], &mut pixels) != Some(pixels.len()) {
+            return Err(format!("{}: il flusso non si decodifica", path.display()).into());
+        }
+        Ok(Self { cell, columns, pixels })
+    }
+
+    /// Incolla la cella (`column`, `row`) con l'angolo in (`x`, `y`) negli indici `screen`.
+    fn paste(&self, screen: &mut [Option<u8>], column: usize, row: usize, x: usize, y: usize) {
+        let width = self.cell.0 * self.columns;
+        for dy in 0..self.cell.1 {
+            for dx in 0..self.cell.0 {
+                let pixel = self.pixels[(row * self.cell.1 + dy) * width + column * self.cell.0 + dx];
+                if pixel != 0xFF {
+                    screen[(y + dy) * WIDTH + x + dx] = Some(pixel);
+                }
+            }
+        }
+    }
+}
+
+/// La scena della primavera di `board.json`: le celle (posto, fotogramma) dall'alto e le
+/// anteprime. Due celle senza fotogramma prendono il viola aperto, le sagome si tolgono.
+/// Le celle del campo, riga per riga, con il posto e il fotogramma.
+type Board = Vec<Vec<Option<(usize, usize)>>>;
+/// Le due anteprime, ognuna con il fiore di sopra e quello di sotto.
+type Previews = Vec<[(usize, usize); 2]>;
+
+fn scene(path: &Path) -> Result<(Board, Previews)> {
+    let text = std::fs::read_to_string(path)?;
+    let spring = &text[text.find("\"spring\"").ok_or("manca spring")?..];
+    let numbers = |from: &str| -> Result<Vec<Option<usize>>> {
+        let start = spring.find(from).ok_or("manca una chiave")? + from.len();
+        let mut values = Vec::new();
+        let mut token = String::new();
+        for character in spring[start..].chars() {
+            if character.is_ascii_alphanumeric() {
+                token.push(character);
+            } else if !token.is_empty() {
+                values.push(token.parse().ok());
+                token.clear();
+            }
+            if character == '}' {
+                break;
+            }
+        }
+        Ok(values)
+    };
+    let board_values = numbers("\"board\"")?;
+    let mut board: Vec<Vec<Option<(usize, usize)>>> = board_values[..12 * 6 * 3]
+        .chunks(3)
+        .map(|entry| match (entry[0], entry[1]) {
+            (Some(slot), Some(frame)) if frame < 6 => Some((slot, frame)),
+            _ => None,
+        })
+        .collect::<Vec<_>>()
+        .chunks(6)
+        .map(<[_]>::to_vec)
+        .collect();
+    board[10][0] = Some((5, 0));
+    board[11][5] = Some((5, 0));
+    let preview_values = numbers("\"previews\"")?;
+    let previews = preview_values
+        .chunks(6)
+        .take(2)
+        .map(|pair| {
+            [(pair[0].unwrap_or(0), pair[1].unwrap_or(0)), (pair[3].unwrap_or(0), pair[4].unwrap_or(0))]
+        })
+        .collect();
+    Ok((board, previews))
+}
+
+/// Lo schermo composto: dipinto, fiori, una brina, anteprime e punteggio.
+fn compose(
+    painting: &Painting,
+    blossoms: &Sheet,
+    digits: &Sheet,
+    metrics: &[u8],
+    board: &[Vec<Option<(usize, usize)>>],
+    previews: &[[(usize, usize); 2]],
+) -> RgbImage {
+    let mut screen: Vec<Option<u8>> = vec![None; WIDTH * HEIGHT];
+    let (left, top, cell) = (FIELD.x as usize, FIELD.y as usize, CELL as usize);
+    for (y, line) in board.iter().enumerate() {
+        for (x, entry) in line.iter().enumerate() {
+            if let Some((slot, frame)) = entry {
+                blossoms.paste(&mut screen, *slot, *frame, left + x * cell, top + y * cell);
+            }
+        }
+    }
+    // Una brina in una cella vuota.
+    blossoms.paste(&mut screen, usize::from(COLUMNS) - 1, usize::from(BUD), left + 5 * cell, top + 3 * cell);
+    for ((x, y), pair) in PREVIEWS.iter().zip(previews) {
+        for (at, (slot, frame)) in pair.iter().enumerate() {
+            blossoms.paste(&mut screen, *slot, *frame, *x as usize, *y as usize + at * cell);
+        }
+    }
+    let (pad, advance) = (word(metrics, 16), word(metrics, 20) as f32 / 16.0);
+    let text = "640";
+    let width = advance * (text.len() - 1) as f32 + (digits.cell.0 - 2 * pad) as f32;
+    let mut pen = f32::from(SCORE.0) - width / 2.0;
+    for digit in text.bytes().map(|byte| usize::from(byte - b'0')) {
+        let x = pen.round() as usize - pad;
+        digits.paste(&mut screen, digit, 0, x, SCORE.1 as usize - pad);
+        pen += advance;
+    }
+    RgbImage::from_fn(WIDTH as u32, HEIGHT as u32, |x, y| {
+        let at = y as usize * WIDTH + x as usize;
+        let index = screen[at].unwrap_or(painting.pixels[at]);
+        image::Rgb(painting.colours(y as usize)[usize::from(index)])
     })
 }
 
-/// Una tavola sopra un colore pieno.
-fn flatten(picture: &Picture, under: Rgb) -> RgbImage {
-    let mut image =
-        RgbImage::from_pixel(u32::from(picture.width), u32::from(picture.height), image::Rgb(under));
-    overlay(&mut image, picture, 0, 0);
-    image
+/// Lo schermo come su un monitor 4:3: ingrandito a pixel pieni, poi ridotto a 1280 × 960.
+fn four_by_three(screen: &RgbImage) -> RgbImage {
+    let big = imageops::resize(screen, screen.width() * 4, screen.height() * 4, FilterType::Nearest);
+    imageops::resize(&big, 1280, 960, FilterType::Triangle)
 }
 
-/// Copia i pixel non trasparenti di una tavola.
-fn overlay(image: &mut RgbImage, picture: &Picture, left: i64, top: i64) {
-    blit(image, picture, (0, 0), (picture.width.into(), picture.height.into()), (left, top));
+/// La brina di prima: il bocciolo bianco del posto 3 della primavera in grigi neutri, sui colori
+/// della stagione, con il contorno, tolto da una tavola fatta apposta.
+fn old_frost(art: &Path, colours: &[Lab]) -> Result<Vec<Option<u8>>> {
+    let masters = blossom_masters(art)?;
+    let spring = &masters[0].1;
+    let cell = usize::from(BLOSSOM_CELL);
+    let width = 6 * cell;
+    let grey: Vec<Option<Lab>> = (0..cell * cell)
+        .map(|at| {
+            let pixel = spring.pixels[(3 * cell + at / cell) * width + 3 * cell + at % cell];
+            (pixel[3] >= SHOWN).then(|| {
+                let colour = oklab([0, 1, 2].map(|channel| (pixel[channel] / pixel[3]).clamp(0.0, 1.0)));
+                [colour[0], 0.0, 0.0]
+            })
+        })
+        .collect();
+    let sheet = spring.sheet(&grey, colours);
+    let sheet_width = usize::from(sheet.width());
+    Ok((0..cell * cell)
+        .map(|at| {
+            let target = (3 * cell + at / cell) * sheet_width + 6 * cell + at % cell;
+            sheet.mask[target].then_some(sheet.pixels[target])
+        })
+        .collect())
 }
 
-/// Copia un rettangolo di una tavola, saltando i pixel trasparenti.
-fn blit(
-    image: &mut RgbImage,
-    picture: &Picture,
-    (sx, sy): (u32, u32),
-    (width, height): (u32, u32),
-    (left, top): (i64, i64),
-) {
-    for y in 0..height {
-        for x in 0..width {
-            let pixel = picture.pixels[((sy + y) * u32::from(picture.width) + sx + x) as usize];
-            let (tx, ty) = (left + i64::from(x), top + i64::from(y));
-            if pixel != 0
-                && tx >= 0
-                && ty >= 0
-                && tx < i64::from(image.width())
-                && ty < i64::from(image.height())
-            {
-                image.put_pixel(tx as u32, ty as u32, image::Rgb(picture.colours[usize::from(pixel)]));
+/// Sul velo: i sei fiori aperti, la brina di prima e quella di adesso, ingranditi `scale` volte.
+fn frost_strip(painting: &Painting, blossoms: &Sheet, old: &[Option<u8>], scale: u32) -> RgbImage {
+    let cell = CELL as usize;
+    let (left, top) = (FIELD.x as usize + 2, FIELD.y as usize + 6 * cell);
+    let width = 8 * cell + 7 * 4;
+    let strip = RgbImage::from_fn(width as u32, cell as u32, |x, y| {
+        let (x, y) = (x as usize, y as usize);
+        let (tile, dx) = (x / (cell + 4), x % (cell + 4));
+        // Il dipinto velato dietro, preso dal campo, a pezzi larghi quanto il campo.
+        let (sx, sy) = (left + (x % (FIELD.width as usize - 4)), top + y);
+        let colours = painting.colours(sy);
+        let under = colours[usize::from(painting.pixels[sy * WIDTH + sx])];
+        if dx >= cell {
+            return image::Rgb(under);
+        }
+        let index = match tile {
+            0..6 => {
+                let pixel = blossoms.pixels[y * blossoms.cell.0 * blossoms.columns + tile * cell + dx];
+                (pixel != 0xFF).then_some(pixel)
             }
-        }
-    }
-}
-
-fn fill(image: &mut RgbImage, (left, top): (i64, i64), (width, height): (i64, i64), colour: Rgb) {
-    for y in top.max(0)..(top + height).min(i64::from(image.height())) {
-        for x in left.max(0)..(left + width).min(i64::from(image.width())) {
-            image.put_pixel(x as u32, y as u32, image::Rgb(colour));
-        }
-    }
-}
-
-/// Scrive una riga con la tavola del font: `at` è la penna in alto a sinistra della riga.
-fn write(
-    image: &mut RgbImage,
-    sheet: &Picture,
-    metrics: &font::Metrics,
-    text: &str,
-    (left, top): (i64, i64),
-) {
-    let (cell_width, cell_height) = (u32::from(sheet.width) / 16, u32::from(sheet.height) / 6);
-    let mut pen = left as f32;
-    for character in text.bytes() {
-        let index = u32::from(character - 0x20);
-        let corner = ((index % 16) * cell_width, (index / 16) * cell_height);
-        let x = pen.round() as i64 - i64::from(metrics.origin);
-        blit(image, sheet, corner, (cell_width, cell_height), (x, top));
-        pen += metrics.advances[index as usize];
-    }
-}
-
-/// Ingrandisce di `factor` volte, ogni pixel un quadrato.
-fn nearest(image: &RgbImage, factor: u32) -> RgbImage {
-    imageops::resize(image, image.width() * factor, image.height() * factor, FilterType::Nearest)
-}
-
-/// Lo schermo come lo mostra un monitor PAL 4:3: 3× in altezza, 3,2× in larghezza.
-fn aspect(image: &RgbImage) -> RgbImage {
-    let tall = nearest(image, 3);
-    imageops::resize(&tall, image.width() * 16 / 5, image.height() * 3, FilterType::Triangle)
-}
-
-/// Le immagini una accanto all'altra, separate da `gap` pixel bianchi.
-fn side_by_side(images: &[RgbImage], gap: u32) -> RgbImage {
-    let width = images.iter().map(RgbImage::width).sum::<u32>() + gap * (images.len() as u32 - 1);
-    let height = images.iter().map(RgbImage::height).max().unwrap_or(1);
-    let mut all = RgbImage::from_pixel(width, height, image::Rgb([255, 255, 255]));
-    let mut left = 0;
-    for image in images {
-        imageops::replace(&mut all, image, i64::from(left), 0);
-        left += image.width() + gap;
-    }
-    all
-}
-
-/// Un dettaglio del dipinto con ogni retinatura, 4×.
-fn dithering(original: &RgbImage, name: &str, out: &Path) -> Result<()> {
-    let linear = backdrop::reduce(original, 0.0);
-    let variants = [
-        Dither::None,
-        Dither::Diffusion(0.5),
-        Dither::Diffusion(0.75),
-        Dither::Diffusion(1.0),
-        Dither::Ordered(0.5),
-        Dither::Ordered(1.0),
-    ];
-    let (detail_width, detail_height) = (120, 80);
-    let mut grid =
-        RgbImage::from_pixel(detail_width * 3 + 8, detail_height * 4 + 12, image::Rgb([255, 255, 255]));
-    for (at, dither) in (0_u32..).zip(variants) {
-        let indexed = backdrop::index(&linear, 320, &[], palette::PAINTING, dither);
-        let image = RgbImage::from_fn(320, 256, |x, y| {
-            image::Rgb(indexed.colours[usize::from(indexed.pixels[(y * 320 + x) as usize])])
-        });
-        for (part, (left, top)) in [(20, 80), (130, 20)].into_iter().enumerate() {
-            let detail = imageops::crop_imm(&image, left, top, detail_width, detail_height).to_image();
-            let row = at / 3 + 2 * u32::try_from(part)?;
-            imageops::replace(
-                &mut grid,
-                &detail,
-                i64::from((at % 3) * (detail_width + 4)),
-                i64::from(row * (detail_height + 4)),
-            );
-        }
-    }
-    save(&nearest(&grid, 4), &out.join(format!("retinatura-{name}.png")))
-}
-
-/// Le tavole dei fiori una accanto all'altra, sopra sulla carta e sotto su un pezzo del dipinto.
-fn sheets(tables: &[&Picture], screen: &Picture) -> RgbImage {
-    let (width, height) = (u32::from(tables[0].width), u32::from(tables[0].height));
-    let count = u32::try_from(tables.len()).unwrap_or(1);
-    let gap = 4;
-    let mut image =
-        RgbImage::from_pixel(count * (width + gap) - gap, 2 * height + gap, image::Rgb([0, 0, 0]));
-    let painting = imageops::crop_imm(&rgb(screen), FIELD.x as u32, 60, width, height).to_image();
-    for (column, table) in (0_u32..).zip(tables) {
-        let left = i64::from(column * (width + gap));
-        imageops::replace(&mut image, &flatten(table, table.colours[usize::from(PAPER)]), left, 0);
-        let mut on_painting = painting.clone();
-        overlay(&mut on_painting, table, 0, 0);
-        imageops::replace(&mut image, &on_painting, left, i64::from(height + gap));
-    }
-    image
-}
-
-/// Lo schermo di gioco simulato: il dipinto con kakejiku ed ema, qualche fiore nel campo, le
-/// anteprime nelle nicchie e il punteggio sulla carta.
-fn compose(screen: &Picture, blossoms: &Picture, digits: &Picture) -> Picture {
-    let mut picture = screen.clone();
-    let width = usize::from(picture.width);
-    let cell = usize::try_from(CELL).unwrap_or(20);
-    let mut sprite = |slot: usize, frame: usize, x: usize, y: usize| {
-        for dy in 0..cell {
-            for dx in 0..cell {
-                let source =
-                    blossoms.pixels[(frame * cell + dy) * usize::from(blossoms.width) + slot * cell + dx];
-                if source != 0 {
-                    picture.pixels[(y + dy) * width + x + dx] = source;
-                }
+            6 => old[y * cell + dx],
+            _ => {
+                let row = usize::from(BUD) * cell + y;
+                let pixel = blossoms.pixels[row * blossoms.cell.0 * blossoms.columns + 6 * cell + dx];
+                (pixel != 0xFF).then_some(pixel)
             }
-        }
+        };
+        image::Rgb(index.map_or(under, |index| colours[usize::from(index)]))
+    });
+    imageops::resize(&strip, strip.width() * scale, strip.height() * scale, FilterType::Nearest)
+}
+
+fn main() -> Result<()> {
+    let arguments: Vec<PathBuf> = std::env::args().skip(1).map(PathBuf::from).collect();
+    let [art, assets, board, out] = arguments.as_slice() else {
+        return Err("uso: amiga_preview <art> <asset amiga> <board.json> <uscita>".into());
     };
-    // Le prossime coppie nelle nicchie: una aperta, una in bocciolo.
-    let [(first_x, first_y), (second_x, second_y)] = PREVIEWS.map(|(x, y)| (x as usize, y as usize));
-    sprite(1, 0, first_x, first_y);
-    sprite(0, 0, first_x, first_y + cell);
-    sprite(5, 3, second_x, second_y);
-    sprite(4, 3, second_x, second_y + cell);
-    // Il campo pieno per metà, con tutti i posti, una coppia che cade girando e due sagome.
-    let (left, top) = (FIELD.x as usize, FIELD.y as usize);
-    let bottom = FIELD.bottom() as usize;
-    let heights = [5, 3, 4, 2, 4, 5];
-    let mut state = 2026_u32;
-    for (column, height) in heights.iter().enumerate() {
-        for row in 0..*height {
-            state = state.wrapping_mul(1_103_515_245).wrapping_add(12_345);
-            let slot = (state >> 16) as usize % 6;
-            sprite(slot, 0, left + column * cell, bottom - (row + 1) * cell);
+    std::fs::create_dir_all(out)?;
+    let (board, previews) = scene(board)?;
+    let digits = Sheet::read(&assets.join("digits.hhs"))?;
+    let metrics = std::fs::read(assets.join("digits.metrics"))?;
+    let names = seasons();
+    let mut paintings: Vec<String> = std::fs::read_dir(assets)?
+        .filter_map(std::result::Result::ok)
+        .filter_map(|entry| entry.file_name().to_string_lossy().strip_suffix(".hhp").map(str::to_owned))
+        .collect();
+    paintings.sort();
+    for name in paintings {
+        let season = &names[hirahira_assets::amiga::season_of(&name)];
+        let painting = Painting::read(&assets.join(format!("{name}.hhp")))?;
+        let blossoms = Sheet::read(&assets.join(format!("blossoms-{season}.hhs")))?;
+        let screen = compose(&painting, &blossoms, &digits, &metrics, &board, &previews);
+        screen.save(out.join(format!("{name}.png")))?;
+        four_by_three(&screen).save(out.join(format!("{name}-4x3.png")))?;
+        if name == format!("garden-{season}") {
+            let colours: Vec<Lab> = painting.statics.iter().map(|colour| lab(*colour)).collect();
+            let old = old_frost(art, &colours)?;
+            frost_strip(&painting, &blossoms, &old, 6).save(out.join(format!("brina-{season}.png")))?;
         }
+        println!("{name}");
     }
-    sprite(4, 4, left + 2 * cell, top + 2 * cell);
-    sprite(2, 5, left + 3 * cell, top + 2 * cell);
-    sprite(3, 6, left + 3 * cell, bottom - 3 * cell);
-    sprite(5, 6, left + 3 * cell, bottom - 4 * cell);
-    // Il punteggio a pennello, centrato sulla carta.
-    let digit = usize::from(digits.width) / 10;
-    let advance =
-        hirahira_assets::amiga::digits::advance(hirahira_assets::amiga::layout::DIGIT_HEIGHT as u16);
-    let text = b"12480";
-    let total = advance * (text.len() - 1) as f32 + 8.5;
-    let mut pen = f32::from(SCORE.0) - total / 2.0;
-    for character in text {
-        let index = usize::from(character - b'0');
-        let x0 = pen.round() as usize - 2;
-        let y0 = SCORE.1 as usize - 2;
-        for dy in 0..usize::from(digits.height) {
-            for dx in 0..digit {
-                let source = digits.pixels[dy * usize::from(digits.width) + index * digit + dx];
-                if source != 0 {
-                    picture.pixels[(y0 + dy) * width + x0 + dx] = source;
-                }
-            }
-        }
-        pen += advance;
-    }
-    picture
-}
-
-fn save(image: &RgbImage, path: &Path) -> Result<()> {
-    image.save(path)?;
-    println!("{}", path.display());
     Ok(())
 }

@@ -1,9 +1,10 @@
 //! Il kakejiku e l'ema, disegnati una volta per tutte nel dipinto con i colori fissi.
 //!
 //! Come la montatura del gioco desktop (`mount.rs` e `mount.wgsl` del renderer), ma a pixel: sono
-//! immagini fisse, che costano solo i colori della tavolozza fissa e nessun lavoro durante il
-//! gioco. La forma è la stessa per tutti i dipinti; i colori della stagione (seta e cordino)
-//! vengono dalla `CMAP` di ogni dipinto ([`palette`](super::palette)).
+//! immagini fisse dentro il dipinto, che non costano nessun lavoro durante il gioco. La forma è la
+//! stessa per tutti i dipinti, sullo schermo hires con filetti e orli di [`LINE`] pixel; i colori
+//! sono quelli della montatura con la seta e il cordino della stagione del dipinto
+//! ([`palette`](super::palette)), e si quantizzano con il dipinto.
 //!
 //! - **Il kakejiku**: la seta attorno al campo, con una trama a spina di pesce in tre toni della
 //!   stagione e l'orlo in ombra; il filetto d'oro attorno al campo; il bastone in alto e il rullo in
@@ -15,8 +16,8 @@
 //! Sotto le due cose il dipinto riceve un'ombra portata, in basso a destra ([`Mount::shadow`]).
 
 use super::layout::{
-    EMA, EMA_HOLE, EMA_ROOF, FIELD, HAIRLINE, KNOBS, LABEL, NICHES, ROD, ROLLER, Rect, SCREEN_HEIGHT,
-    SCREEN_WIDTH, SILK,
+    EMA, EMA_HOLE, EMA_ROOF, FIELD, HAIRLINE, KNOBS, LABEL, LINE, NICHES, ROD, ROLLER, Rect, SCREEN_HEIGHT,
+    SCREEN_WIDTH, SILK, grow,
 };
 use super::palette::{
     CORD, GOLD, INK, LACQUER, NICHE, PAPER, PAPER_LIGHT, PAPER_SHADE, ROOF, SILK as SILK_TONES, WOOD,
@@ -95,26 +96,32 @@ pub fn mount() -> Mount {
     mount
 }
 
+/// Vero se `(column, row)` sta nell'angolo smussato di un rettangolo `width` × `height`: a meno
+/// di [`LINE`] passi dall'angolo, contando in orizzontale e in verticale.
+const fn corner(column: i16, row: i16, width: i16, height: i16) -> bool {
+    let across = if column < width - column - 1 { column } else { width - column - 1 };
+    let down = if row < height - row - 1 { row } else { height - row - 1 };
+    across + down < LINE
+}
+
 /// La seta, il filetto, il bastone, il rullo e i pomoli.
 fn scroll(mount: &mut Mount) {
     mount.fill(SILK, |x, y| (!HAIRLINE.contains(x, y)).then(|| silk(x, y)));
     mount.fill(HAIRLINE, |x, y| (!FIELD.contains(x, y)).then_some(GOLD));
     for bar in [ROD, ROLLER] {
         mount.fill(bar, |x, y| {
-            let row = y - bar.y;
-            let end = x == bar.x || x == bar.right() - 1;
-            // Gli angoli arrotondati.
-            if end && (row == 0 || row == bar.height - 1) {
+            let (column, row) = (x - bar.x, y - bar.y);
+            if corner(column, row, bar.width, bar.height) {
                 return None;
             }
+            let end = column < LINE || column >= bar.width - LINE;
             Some(lacquer(row, bar.height, end))
         });
     }
     for knob in KNOBS {
         mount.fill(knob, |x, y| {
             let (column, row) = (x - knob.x, y - knob.y);
-            let edge = |at: i16, size: i16| at == 0 || at == size - 1;
-            if edge(column, knob.width) && edge(row, knob.height) {
+            if corner(column, row, knob.width, knob.height) {
                 return None;
             }
             Some(match row * 4 / knob.height {
@@ -126,19 +133,18 @@ fn scroll(mount: &mut Mount) {
     }
 }
 
-/// La seta in `(x, y)`: una spina di pesce di fili chiari e pieni, in ombra lungo l'orlo esterno
-/// e sotto il bastone.
+/// La seta in `(x, y)`: una spina di pesce di fili chiari e pieni che cambia verso ogni 6 righe,
+/// con un filo chiaro ogni 4 pixel; in ombra l'orlo esterno, largo [`LINE`], e sotto il bastone.
 fn silk(x: i16, y: i16) -> u8 {
     let [light, full, shade] = SILK_TONES;
-    let outer = x == SILK.x || x == SILK.right() - 1 || y == SILK.bottom() - 1;
-    if outer || y == SILK.y {
+    let outer = x < SILK.x + LINE - 1 || x > SILK.right() - LINE || y >= SILK.bottom() - LINE;
+    if outer || y < SILK.y + LINE {
         return shade;
     }
-    // La spina di pesce: diagonali che cambiano verso ogni 4 righe, un filo chiaro ogni 3 pixel.
-    let turn = if (y / 4) % 2 == 0 { x + y } else { x - y };
-    if turn.rem_euclid(3) == 0 && grain(x, y, 1) < 0.8 {
+    let turn = if (y / 6) % 2 == 0 { x + y } else { x - y };
+    if turn.rem_euclid(4) == 0 && grain(x, y, 1) < 0.8 {
         light
-    } else if grain(x, y, 2) < 0.08 {
+    } else if grain(x, y, 2) < 0.06 {
         shade
     } else {
         full
@@ -155,14 +161,14 @@ fn lacquer(row: i16, height: i16, end: bool) -> u8 {
 }
 
 /// Vero se il pixel sta nella sagoma dell'ema: un rettangolo sotto un tetto a due falde, con gli
-/// angoli in basso arrotondati.
+/// angoli in basso smussati.
 fn in_ema(x: i16, y: i16) -> bool {
     if !EMA.contains(x, y) {
         return false;
     }
-    let depth = roof_depth(x, y);
-    let corner = y == EMA.bottom() - 1 && (x == EMA.x || x == EMA.right() - 1);
-    depth >= 0.0 && !corner
+    let (column, row) = (x - EMA.x, y - EMA.y);
+    let rounded = row >= EMA.height / 2 && corner(column, row, EMA.width, EMA.height);
+    roof_depth(x, y) >= 0.0 && !rounded
 }
 
 /// Quanto il pixel sta sotto la falda del tetto, in pixel: negativo sopra il tetto.
@@ -174,39 +180,42 @@ fn roof_depth(x: i16, y: i16) -> f32 {
 
 /// L'ema: legno venato, orlo scuro, tetto, nicchie, carta e cordino.
 fn ema(mount: &mut Mount) {
-    let wide = super::layout::grow(EMA, 1, 0);
-    mount.fill(wide, |x, y| {
+    let line = f32::from(LINE);
+    mount.fill(grow(EMA, LINE, 0), |x, y| {
         let depth = roof_depth(x, y);
-        let lip = !EMA.contains(x, y) && y < EMA.y + EMA_ROOF + 1 && (-1.0..2.0).contains(&depth);
+        let lip = !EMA.contains(x, y) && y < EMA.y + EMA_ROOF + LINE && (-line..2.0 * line).contains(&depth);
         if lip {
             return Some(ROOF);
         }
         if !in_ema(x, y) {
             return None;
         }
-        if depth < 2.5 {
+        if depth < 2.5 * line {
             return Some(ROOF);
         }
-        if depth < 3.5 {
+        if depth < 3.5 * line {
             return Some(WOOD_LIGHT);
         }
-        let edge = !in_ema(x - 1, y) || !in_ema(x + 1, y) || !in_ema(x, y + 1);
+        let edge = (1..=LINE).any(|d| !in_ema(x - d, y) || !in_ema(x + d, y) || !in_ema(x, y + d));
         Some(if edge { WOOD_DARK } else { wood(x, y) })
     });
     for niche in NICHES {
         engrave(mount, niche);
     }
     // L'ombra della carta sul legno, sotto e a destra, poi la carta.
-    mount.fill(Rect { x: LABEL.x + 1, y: LABEL.bottom(), width: LABEL.width, height: 1 }, |_, _| Some(NICHE));
-    mount.fill(Rect { x: LABEL.right(), y: LABEL.y + 1, width: 1, height: LABEL.height }, |_, _| Some(NICHE));
+    let below = Rect { x: LABEL.x + LINE, y: LABEL.bottom(), width: LABEL.width, height: LINE };
+    let beside = Rect { x: LABEL.right(), y: LABEL.y + LINE, width: LINE, height: LABEL.height };
+    mount.fill(below, |_, _| Some(NICHE));
+    mount.fill(beside, |_, _| Some(NICHE));
     mount.fill(LABEL, washi);
     cord(mount);
 }
 
-/// Il legno in `(x, y)`: venature quasi orizzontali che ondeggiano, chiare e scure.
+/// Il legno in `(x, y)`: venature quasi orizzontali che ondeggiano, chiare e scure, con l'onda
+/// 1,45 volte più lunga in pixel della lores e le pagliuzze pixel per pixel.
 fn wood(x: i16, y: i16) -> u8 {
     let fleck = grain(x, y, 3);
-    let (x, y) = (f32::from(x), f32::from(y));
+    let (x, y) = (f32::from(x) / 1.45, f32::from(y) / 1.45);
     let wave = ((y + 1.6 * (x / 9.0).sin() + 0.8 * (x / 3.7).sin()) * core::f32::consts::TAU / 5.5).sin();
     if wave > 0.9 && fleck < 0.7 {
         WOOD_LIGHT
@@ -218,22 +227,22 @@ fn wood(x: i16, y: i16) -> u8 {
 }
 
 /// Una nicchia incisa nel legno: il fondo in ombra, l'orlo scuro in alto e a sinistra dove la luce
-/// non arriva, un filo di luce in basso e a destra dove l'incavo risale. Gli angoli sono smussati.
+/// non arriva, un filo di luce in basso e a destra dove l'incavo risale, larghi [`LINE`]. Gli
+/// angoli sono smussati.
 fn engrave(mount: &mut Mount, niche: Rect) {
     mount.fill(niche, |x, y| {
         let (column, row) = (x - niche.x, y - niche.y);
         let (last_column, last_row) = (niche.width - 1, niche.height - 1);
-        let near = |at: i16, last: i16| at.min(last - at);
-        if near(column, last_column) + near(row, last_row) < 1 {
+        if corner(column, row, niche.width, niche.height) {
             return None;
         }
-        Some(if row == 0 || column == 0 {
+        Some(if row < LINE || column < LINE {
             WOOD_DARK
-        } else if row == last_row || column == last_column {
+        } else if row > last_row - LINE || column > last_column - LINE {
             WOOD_LIGHT
-        } else if row == 1 && (column + row) % 2 == 0 {
+        } else if row < 2 * LINE && (column + row) % 2 == 0 {
             WOOD_DARK
-        } else if grain(x, y, 4) < 0.06 {
+        } else if grain(x, y, 4) < 0.05 {
             WOOD
         } else {
             NICHE
@@ -241,21 +250,24 @@ fn engrave(mount: &mut Mount, niche: Rect) {
     });
 }
 
-/// La carta washi in `(x, y)`: fibre corte in ombra e chiare, qualche fibra della stagione, l'orlo
-/// sfrangiato.
+/// La carta washi in `(x, y)`: fibre lunghe in ombra e chiare, qualche fibra della stagione,
+/// l'orlo sfrangiato.
 fn washi(x: i16, y: i16) -> Option<u8> {
-    let edge = x == LABEL.x || x == LABEL.right() - 1 || y == LABEL.y || y == LABEL.bottom() - 1;
-    if edge && grain(x, y, 5) < 0.18 {
+    let edge =
+        x < LABEL.x + LINE || x >= LABEL.right() - LINE || y < LABEL.y + LINE || y >= LABEL.bottom() - LINE;
+    let rim = x == LABEL.x || x == LABEL.right() - 1 || y == LABEL.y || y == LABEL.bottom() - 1;
+    if rim && grain(x, y, 5) < 0.3 {
         return None;
     }
-    // Le fibre vanno in orizzontale: un pixel prende la fibra se la prende quello a sinistra.
-    let fibre = |x: i16| grain(x / 3, y, 6);
-    let strand = fibre(x).max(fibre(x + 1));
-    Some(if strand > 0.985 {
+    // Le fibre vanno in orizzontale: tratti di 5 pixel, e un pixel prende la fibra anche da quello
+    // due più in là.
+    let fibre = |x: i16| grain(x.div_euclid(5), y, 6);
+    let strand = fibre(x).max(fibre(x + 2));
+    Some(if strand > 0.988 {
         SILK_TONES[0]
-    } else if strand > 0.93 {
+    } else if strand > 0.94 {
         PAPER_SHADE
-    } else if grain(x, y, 7) > 0.9 {
+    } else if grain(x, y, 7) > 0.92 {
         PAPER_LIGHT
     } else if edge && grain(x, y, 8) < 0.5 {
         PAPER_SHADE
@@ -264,49 +276,53 @@ fn washi(x: i16, y: i16) -> Option<u8> {
     })
 }
 
-/// Il cordino dell'ema, dal foro alla cima dello schermo, e il nodo a fiocco sul foro.
+/// Il cordino dell'ema: due capi larghi [`LINE`] dalla cima dello schermo al foro, che si
+/// allargano verso l'alto, e il fiocco sul foro, due anelli ellittici e due code.
+#[allow(clippy::cast_possible_truncation, reason = "pochi pixel")]
 fn cord(mount: &mut Mount) {
     let (x, y) = EMA_HOLE;
+    let line = f32::from(LINE);
     for row in 0..y {
-        // I due capi si allargano appena verso l'alto.
-        let spread = i16::from(row < y / 2);
-        mount.set(x - 1 - spread, row, CORD);
-        mount.set(x + spread, row, CORD);
+        let spread = (f32::from(y - row) / f32::from(y) * 1.5 * line).round() as i16;
+        for dx in 0..LINE {
+            mount.set(x - LINE - spread + dx, row, CORD);
+            mount.set(x + spread + dx, row, CORD);
+        }
     }
-    let bow: [(i16, i16); 14] = [
-        (-1, 0),
-        (0, 0),
-        (-2, -1),
-        (-3, -1),
-        (-4, 0),
-        (-3, 1),
-        (-2, 1),
-        (1, -1),
-        (2, -1),
-        (3, 0),
-        (2, 1),
-        (1, 1),
-        (-2, 2),
-        (1, 2),
-    ];
-    for (dx, dy) in bow {
-        mount.set(x + dx, y + dy, CORD);
+    // Il fiocco, in unità di LINE pixel, centrato sul foro.
+    let (centre_x, centre_y) = (f32::from(x), f32::from(y) + 0.5 * line);
+    for py in (y - 3 * LINE)..(y + 5 * LINE) {
+        for px in (x - 6 * LINE)..(x + 6 * LINE) {
+            let (u, v) = ((f32::from(px) + 0.5 - centre_x) / line, (f32::from(py) + 0.5 - centre_y) / line);
+            let ring = |centre: f32| (((u - centre) / 1.9).powi(2) + (v / 1.35).powi(2)).sqrt();
+            let on_ring = |centre: f32| (0.55..=1.05).contains(&ring(centre));
+            let knot = u.abs() < 0.9 && v.abs() < 0.8;
+            // Una coda dal nodo in giù, da `from` verso `to`.
+            let tail = |from: f32, to: f32| {
+                (0.5..3.6).contains(&v) && (u - (from + (to - from) * (v - 0.5) / 3.0)).abs() < 0.55
+            };
+            if on_ring(-2.2) || on_ring(2.2) || knot || tail(-0.6, -2.4) || tail(0.6, 2.2) {
+                mount.set(px, py, CORD);
+            }
+        }
     }
-    mount.set(x - 3, y + 3, CORD);
-    mount.set(x + 2, y + 3, CORD);
 }
 
-/// L'ombra portata: dove la montatura copre, il dipinto un pixel a destra e due sotto è in ombra,
-/// e un poco anche un pixel più in là.
+/// L'ombra portata: dove la montatura copre, il dipinto [`LINE`] pixel a destra e due volte tanto
+/// sotto è in ombra, e un poco anche un altro passo più in là. L'ombra copre tutto lo spostamento.
 fn cast_shadow(mount: &mut Mount) {
-    for (strength, (dx, dy)) in SHADOW.into_iter().zip([(1, 2), (2, 3)]) {
+    for (strength, (dx, dy)) in SHADOW.into_iter().zip([(LINE, 2 * LINE), (2 * LINE, 3 * LINE)]) {
         for y in 0..SCREEN_HEIGHT {
             for x in 0..SCREEN_WIDTH {
                 if mount.at(x, y).is_none() || mount.at(x + dx, y + dy).is_some() {
                     continue;
                 }
-                if let Some(at) = index(x + dx, y + dy) {
-                    mount.shadow[at] = mount.shadow[at].max(strength);
+                for (ox, oy) in [(dx, dy), (dx - 1, dy - 1)] {
+                    if mount.at(x + ox, y + oy).is_none()
+                        && let Some(at) = index(x + ox, y + oy)
+                    {
+                        mount.shadow[at] = mount.shadow[at].max(strength);
+                    }
                 }
             }
         }
@@ -360,32 +376,34 @@ mod tests {
         assert_eq!(mount.at(middle, ROD.bottom() - 1), Some(INK[0]));
         assert_eq!(mount.at(middle, ROLLER.y), Some(LACQUER[0]));
         assert_eq!(mount.at(ROD.x, 0), None, "l'angolo è arrotondato");
-        assert_eq!(mount.at(ROD.x, 1), Some(LACQUER[1]), "l'estremità è più scura");
-        assert_eq!(mount.at(KNOBS[0].x + 1, KNOBS[0].y), Some(GOLD));
-        assert_eq!(mount.at(KNOBS[0].x, KNOBS[0].y), None);
-        assert_eq!(mount.at(KNOBS[1].x + 1, KNOBS[1].bottom() - 1), Some(WOOD_DARK));
+        assert_eq!(mount.at(ROD.x, 1), None, "smussato di due pixel");
+        assert_eq!(mount.at(ROD.x, 2), Some(LACQUER[1]), "l'estremità è più scura");
+        assert_eq!(mount.at(KNOBS[0].x + 2, KNOBS[0].y), Some(GOLD));
+        assert_eq!(mount.at(KNOBS[0].x + 1, KNOBS[0].y), None);
+        assert_eq!(mount.at(KNOBS[1].x + 3, KNOBS[1].bottom() - 1), Some(WOOD_DARK));
         assert_eq!(lacquer(0, 0, false), LACQUER[0], "un bastone vuoto non divide per zero");
     }
 
     #[test]
     fn pixels_outside_the_screen_are_not_painted() {
-        let mut mount = Mount { pixels: vec![None; 320 * 256], shadow: vec![0.0; 320 * 256] };
+        let mut mount = Mount { pixels: vec![None; 640 * 512], shadow: vec![0.0; 640 * 512] };
         mount.set(-1, 0, GOLD);
-        mount.set(0, 256, GOLD);
+        mount.set(0, 512, GOLD);
         assert!(mount.pixels.iter().all(Option::is_none));
-        assert_eq!(mount.at(320, 0), None);
+        assert_eq!(mount.at(640, 0), None);
     }
 
     #[test]
     fn the_ema_has_a_roof_a_grained_body_and_a_dark_edge() {
         let mount = mount();
         let centre = EMA.x + EMA.width / 2;
-        assert_eq!(mount.at(centre, EMA.y), Some(CORD), "il cordino passa sulla punta");
-        assert_eq!(mount.at(centre + 1, EMA.y), Some(ROOF), "la punta del tetto");
+        assert_eq!(mount.at(centre + 1, EMA.y), Some(CORD), "il cordino passa accanto alla punta");
+        assert_eq!(mount.at(centre, EMA.y), Some(ROOF), "la punta del tetto");
         assert_eq!(mount.at(EMA.x, EMA.y), None, "sopra la falda si vede il dipinto");
         assert_eq!(mount.at(EMA.x - 1, EMA.y + EMA_ROOF), Some(ROOF), "la gronda sporge");
         assert_eq!(mount.at(EMA.x, EMA.bottom() - 1), None, "l'angolo in basso è arrotondato");
-        assert_eq!(mount.at(EMA.x, EMA.bottom() - 2), Some(WOOD_DARK));
+        assert_eq!(mount.at(EMA.x, EMA.bottom() - 2), None, "smussato di due pixel");
+        assert_eq!(mount.at(EMA.x + 1, EMA.bottom() - 3), Some(WOOD_DARK));
         let body = Rect { x: EMA.x + 1, y: LABEL.bottom() + 2, width: EMA.width - 2, height: 5 };
         let mut tones = std::collections::BTreeSet::new();
         mount.fill_test(body, &mut tones);
@@ -424,10 +442,12 @@ mod tests {
     fn the_cord_hangs_from_the_top_of_the_screen_to_a_bow() {
         let mount = mount();
         let (x, y) = EMA_HOLE;
-        assert_eq!(mount.at(x - 2, 0), Some(CORD));
-        assert_eq!(mount.at(x + 1, 0), Some(CORD));
-        assert_eq!(mount.at(x - 1, y - 1), Some(CORD));
-        assert_eq!(mount.at(x - 4, y), Some(CORD), "il fiocco");
+        assert_eq!(mount.at(x - 5, 0), Some(CORD), "in cima i capi sono più larghi");
+        assert_eq!(mount.at(x + 4, 0), Some(CORD));
+        assert_eq!(mount.at(x, 0), None);
+        assert_eq!(mount.at(x - 2, y - 1), Some(CORD));
+        assert_eq!(mount.at(x - 8, y + 1), Some(CORD), "un anello del fiocco");
+        assert_ne!(mount.at(x - 4, y + 1), Some(CORD), "il buco dell'anello");
     }
 
     #[test]
@@ -435,7 +455,8 @@ mod tests {
         let mount = mount();
         let at = |x: i16, y: i16| mount.shadow[index(x, y).unwrap()];
         assert!((at(SILK.right(), 100) - SHADOW[0]).abs() < f32::EPSILON);
-        assert!((at(SILK.right() + 1, 100) - SHADOW[1]).abs() < f32::EPSILON);
+        assert!((at(SILK.right() + 1, 100) - SHADOW[0]).abs() < f32::EPSILON, "larga due pixel");
+        assert!((at(SILK.right() + 2, 100) - SHADOW[1]).abs() < f32::EPSILON);
         assert!((at(EMA.x + 10, EMA.bottom() + 1) - SHADOW[0]).abs() < f32::EPSILON);
         assert!(at(SILK.x - 2, 100).abs() < f32::EPSILON, "a sinistra niente");
         assert!(at(FIELD.x + 1, FIELD.y + 1).abs() < f32::EPSILON);

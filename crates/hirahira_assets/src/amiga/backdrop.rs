@@ -1,11 +1,11 @@
 //! I dipinti sullo schermo dell'Amiga: a tutta altezza, con il velo sotto il campo e la montatura
 //! del campo e dell'ema già dipinti sopra.
 //!
-//! Lo schermo PAL lowres è 320 × 256 e riempie un 4:3: un pixel è largo 16/15 della sua altezza.
-//! Un dipinto si taglia al 4:3 dello schermo ([`crop`]): un 16:9 perde un ottavo per lato, uno già
-//! in 4:3 resta intero. Il taglio sta al centro, o spostato verso un lato per i dipinti che lo
-//! chiedono. Poi si riduce a 320 × 256 in luce lineare con Lanczos: lo stiramento in orizzontale
-//! tiene già conto dei pixel larghi.
+//! Lo schermo PAL hires interlacciato è 640 × 512 e riempie un 4:3: un pixel è largo 16/15 della
+//! sua altezza. Un dipinto si taglia al 4:3 dello schermo ([`crop`]): un 16:9 perde un ottavo per
+//! lato, uno già in 4:3 resta intero. Il taglio sta al centro, o spostato verso un lato per i
+//! dipinti che lo chiedono. Poi si riduce a 640 × 512 in luce lineare con Lanczos: lo stiramento
+//! in orizzontale tiene già conto dei pixel larghi.
 //!
 //! Prima di ridurre i colori, il dipinto riceve ciò che il gioco desktop gli mette sopra e che qui
 //! non costa niente se è già nei pixel:
@@ -15,30 +15,26 @@
 //!   colori, così i fiori si staccano;
 //! - **l'ombra portata** di kakejiku ed ema ([`Mount::shadow`]).
 //!
-//! I 160 colori del dipinto si scelgono solo sui pixel che si vedono, fuori dalla montatura, e
-//! comprendono quelli velati. Infine la montatura si dipinge sopra con i colori fissi.
+//! Poi la montatura si mette sopra ([`targets`]), e dipinto e montatura si quantizzano insieme con
+//! il copper ([`copper`](super::copper)): inchiostro e carta restano i colori fissi 0–2, il resto
+//! della montatura (seta, oro, legno, lacca) prende i colori del dipinto della sua riga.
 
+use hirahira_garden::Dress;
 use image::imageops::{self, FilterType};
 use image::{Rgb32FImage, RgbImage};
 
-use super::colour::{Lab, Rgb, from_linear, oklab, rgb_of, to_linear};
-use super::dither::{Dither, remap};
-use super::ilbm::{PAL_LORES, Picture};
+use super::colour::{Rgb, from_linear, lab, oklab, to_linear};
+use super::copper::{Painting, Target, quantize};
 use super::layout::{CELL, FIELD, SCREEN_HEIGHT as HEIGHT, SCREEN_WIDTH as WIDTH};
 use super::mount::{Mount, mount};
-use super::palette::{PAINTING, PAINTING_START};
-use super::quantize::palette;
+use super::palette::{interface, on_screen};
 
 /// La larghezza dello schermo.
 pub const SCREEN_WIDTH: u16 = WIDTH.cast_unsigned();
 /// L'altezza dello schermo PAL.
 pub const SCREEN_HEIGHT: u16 = HEIGHT.cast_unsigned();
-/// Quanto è largo un pixel PAL lowres rispetto alla sua altezza: (4/3) / (320/256).
+/// Quanto è largo un pixel PAL hires interlacciato rispetto alla sua altezza: (4/3) / (640/512).
 pub const PIXEL_ASPECT: f32 = 16.0 / 15.0;
-/// I giri di k-means dopo il median cut.
-pub const ROUNDS: usize = 12;
-/// La retinatura dei dipinti: Floyd–Steinberg a metà forza.
-pub const DITHER: Dither = Dither::Diffusion(0.5);
 /// L'opacità del velo, come `VEIL_OPACITY` del renderer.
 pub const VEIL_OPACITY: f32 = 0.38;
 
@@ -125,67 +121,29 @@ pub fn shade(linear: &[[f32; 3]], mount: &Mount, tint: Rgb) -> Vec<[f32; 3]> {
         .collect()
 }
 
-/// Un dipinto ridotto a colori indicizzati: i colori in ordine di luminosità e gli indici dei
-/// pixel, da 0.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Indexed {
-    /// I colori, al più [`PAINTING`].
-    pub colours: Vec<Rgb>,
-    /// L'indice di ogni pixel nei colori.
-    pub pixels: Vec<u8>,
-}
-
-/// Il dipinto `linear`, largo `width`, in al più `count` colori scelti sui pixel `shown`, con la
-/// retinatura `dither`.
+/// Che cosa vuole ogni pixel dello schermo: il dipinto `linear` dove si vede, la montatura dove
+/// copre, con i suoi colori `colours` ([`interface`]); inchiostro e carta sui colori fissi.
 #[must_use]
-pub fn index(linear: &[[f32; 3]], width: usize, shown: &[bool], count: usize, dither: Dither) -> Indexed {
-    let colours: Vec<Lab> = linear.iter().map(|pixel| oklab(*pixel)).collect();
-    let seen: Vec<Lab> = colours
-        .iter()
-        .zip(shown.iter().chain(core::iter::repeat(&true)))
-        .filter(|(_, shown)| **shown)
-        .map(|(colour, _)| *colour)
-        .collect();
-    let chosen = palette(&seen, count, ROUNDS);
-    let pixels = remap(&colours, width, &chosen, dither);
-    Indexed { colours: chosen.iter().map(|colour| rgb_of(*colour)).collect(), pixels }
-}
-
-/// Lo schermo del dipinto: i colori `fixed` e quelli del dipinto da [`PAINTING_START`], il
-/// dipinto e sopra la montatura.
-#[must_use]
-pub fn screen(fixed: &[Rgb], painting: &Indexed, mount: &Mount) -> Picture {
-    let mut colours = fixed.to_vec();
-    colours.resize(usize::from(PAINTING_START), [0; 3]);
-    colours.extend(&painting.colours);
-    colours.resize(usize::from(PAINTING_START) + PAINTING, [0; 3]);
-    // I colori del gioco e il banco degli sprite restano neri: li riempie il gioco.
-    colours.resize(256, [0; 3]);
-    let pixels = painting
-        .pixels
+pub fn targets(linear: &[[f32; 3]], mount: &Mount, colours: &[Rgb]) -> Vec<Target> {
+    linear
         .iter()
         .zip(&mount.pixels)
-        .map(|(&pixel, &covered)| covered.unwrap_or(PAINTING_START + pixel))
-        .collect();
-    Picture {
-        width: SCREEN_WIDTH,
-        height: SCREEN_HEIGHT,
-        depth: 8,
-        colours,
-        pixels,
-        transparent: None,
-        mode: PAL_LORES,
-    }
+        .map(|(pixel, covered)| match covered {
+            None => Target::Painted(oklab(*pixel)),
+            Some(index) => on_screen(*index)
+                .map_or_else(|| Target::Mount(lab(colours[usize::from(*index)])), Target::Fixed),
+        })
+        .collect()
 }
 
 /// Il dipinto pronto per lo schermo: tagliato con lo spostamento `shift`, ridotto, velato con il
-/// colore `tint`, a [`PAINTING`] colori, con la montatura.
+/// colore del vestito `dress`, con la montatura nei colori della sua stagione, e quantizzato con il
+/// copper ([`quantize`]) accanto ai colori fissi `statics`.
 #[must_use]
-pub fn backdrop(image: &RgbImage, shift: f32, fixed: &[Rgb], tint: Rgb, dither: Dither) -> Picture {
+pub fn backdrop(image: &RgbImage, shift: f32, dress: &Dress, statics: Vec<Rgb>) -> Painting {
     let mount = mount();
-    let linear = shade(&reduce(image, shift), &mount, tint);
-    let shown: Vec<bool> = mount.pixels.iter().map(Option::is_none).collect();
-    screen(fixed, &index(&linear, usize::from(SCREEN_WIDTH), &shown, PAINTING, dither), &mount)
+    let linear = shade(&reduce(image, shift), &mount, dress.veil);
+    quantize(&targets(&linear, &mount, &interface(dress)), statics)
 }
 
 /// Gli spostamenti del taglio, da un testo con una riga `<dipinto> <spostamento>` per dipinto; le
@@ -211,10 +169,9 @@ pub fn shifts(text: &str) -> Result<Vec<(String, f32)>, &'static str> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::amiga::colour::{lab, rgb};
-    use crate::amiga::ilbm::{decode, encode};
-    use crate::amiga::layout::{EMA, SILK};
-    use crate::amiga::palette::{GOLD, SPARE_BANK};
+    use crate::amiga::colour::{Lab, rgb};
+    use crate::amiga::layout::{EMA, LABEL, SILK};
+    use crate::amiga::palette::{PAINTING_START, STATIC, first_dress, screen_inks};
 
     #[test]
     fn a_wide_painting_loses_its_sides_and_a_tall_one_its_top_and_bottom() {
@@ -232,7 +189,7 @@ mod tests {
     fn the_reduction_fills_the_screen_and_keeps_a_flat_colour() {
         let image = RgbImage::from_pixel(64, 36, image::Rgb([200, 120, 40]));
         let reduced = reduce(&image, 0.0);
-        assert_eq!(reduced.len(), 320 * 256);
+        assert_eq!(reduced.len(), 640 * 512);
         assert!(reduced.iter().all(|pixel| rgb(*pixel) == [200, 120, 40]));
     }
 
@@ -251,66 +208,42 @@ mod tests {
     fn the_veil_darkens_and_dulls_the_field_and_the_shadow_darkens_beside_the_mount() {
         let red = [0.6, 0.05, 0.05];
         let mount = mount();
-        let shaded = shade(&vec![red; 320 * 256], &mount, [38, 25, 25]);
+        let shaded = shade(&vec![red; 640 * 512], &mount, [38, 25, 25]);
         let at =
-            |x: i16, y: i16| oklab(shaded[usize::try_from(y).unwrap() * 320 + usize::try_from(x).unwrap()]);
+            |x: i16, y: i16| oklab(shaded[usize::try_from(y).unwrap() * 640 + usize::try_from(x).unwrap()]);
         let (open, veiled) = (oklab(red), at(FIELD.x + 60, FIELD.y + 120));
         assert!(veiled[0] < open[0] - 0.08, "più scuro: {veiled:?}");
         let chroma = |colour: Lab| colour[1].hypot(colour[2]);
         assert!(chroma(veiled) < chroma(open) * 0.8, "più spento");
         assert!(at(SILK.right(), 100)[0] < open[0] - 0.05, "l'ombra della seta");
-        let far = at(10, 100);
+        let far = at(20, 100);
         assert!((0..3).all(|axis| (far[axis] - open[axis]).abs() < 1e-4), "lontano, niente");
     }
 
     #[test]
-    fn a_painting_fills_the_screen_under_its_mount_with_its_colours_after_the_fixed_ones() {
+    fn a_painting_fills_the_screen_under_its_mount_with_the_copper_colours() {
         let image = RgbImage::from_fn(160, 90, |x, _| {
             if x < 80 { image::Rgb([30, 60, 90]) } else { image::Rgb([220, 200, 160]) }
         });
-        let fixed = vec![[1, 2, 3]; 64];
-        let picture = backdrop(&image, 0.0, &fixed, [40, 30, 30], DITHER);
-        assert_eq!((picture.width, picture.height, picture.depth), (320, 256, 8));
-        assert_eq!(picture.colours.len(), 256);
-        assert_eq!(picture.colours[0], [1, 2, 3]);
-        assert!(picture.colours[usize::from(SPARE_BANK)..].iter().all(|colour| *colour == [0; 3]));
-        assert!(
-            picture.pixels.iter().all(|&pixel| pixel < SPARE_BANK),
-            "gli ultimi 32 colori sono del gioco"
-        );
-        let pixel = |x: usize, y: usize| picture.pixels[y * 320 + x];
-        assert!(pixel(0, 0) >= PAINTING_START && pixel(319, 255) >= PAINTING_START, "niente bande");
-        assert_eq!(pixel(usize::try_from(FIELD.x - 1).unwrap(), 100), GOLD);
-        let ema = pixel(usize::try_from(EMA.x + 30).unwrap(), usize::try_from(EMA.y + 60).unwrap());
-        assert!(ema < PAINTING_START, "l'ema è dei colori fissi");
-        let dark = usize::from(pixel(10, 120));
-        let light = usize::from(pixel(300, 120));
-        assert_eq!(picture.colours[dark], [30, 60, 90]);
-        assert_eq!(picture.colours[light], [220, 200, 160]);
-        assert!(dark < light, "i colori del dipinto vanno dal più scuro");
-        let veiled = usize::from(pixel(usize::try_from(FIELD.x + 60).unwrap(), 120));
-        assert!(lab(picture.colours[veiled])[0] < lab([220, 200, 160])[0], "il velo ha i suoi colori");
-        assert_eq!(decode(&encode(&picture)), Ok(picture));
-    }
-
-    #[test]
-    fn the_colours_are_chosen_only_where_the_painting_shows() {
-        let linear = vec![[0.0, 0.0, 0.0], [1.0, 1.0, 1.0], [0.2, 0.2, 0.2]];
-        let indexed = index(&linear, 3, &[true, false, true], 4, Dither::None);
-        assert_eq!(indexed.colours.len(), 2, "il bianco coperto non conta");
-        assert_eq!(indexed.pixels, [0, 1, 1]);
-        let short = index(&linear, 3, &[], 4, Dither::None);
-        assert_eq!(short.colours.len(), 3, "senza maschera si vedono tutti");
-    }
-
-    #[test]
-    fn fewer_fixed_or_painting_colours_are_padded_with_black() {
-        let painting = Indexed { colours: vec![[9, 9, 9]], pixels: vec![0; 320 * 256] };
-        let picture = screen(&[[1, 1, 1]], &painting, &mount());
-        assert_eq!(picture.colours.len(), 256);
-        assert_eq!(picture.colours[1], [0, 0, 0]);
-        assert_eq!(picture.colours[64], [9, 9, 9]);
-        assert_eq!(picture.colours[255], [0, 0, 0]);
+        let statics: Vec<Rgb> = screen_inks().into_iter().chain([[1, 2, 3]; STATIC - 3]).collect();
+        let painting = backdrop(&image, 0.0, &first_dress(), statics);
+        assert_eq!(painting.pixels.len(), 640 * 512);
+        let pixel =
+            |x: i16, y: i16| painting.pixels[usize::try_from(y).unwrap() * 640 + usize::try_from(x).unwrap()];
+        let colour = |x: i16, y: i16| painting.colours(usize::try_from(y).unwrap())[usize::from(pixel(x, y))];
+        assert!(pixel(0, 0) >= PAINTING_START && pixel(639, 511) >= PAINTING_START, "niente bande");
+        assert!(pixel(FIELD.x - 1, 100) >= PAINTING_START, "l'oro è un colore del dipinto");
+        assert!(pixel(EMA.x + 30, EMA.y + 60) >= PAINTING_START, "anche il legno");
+        let paper = (LABEL.y + 4..LABEL.bottom() - 4)
+            .flat_map(|y| (LABEL.x + 4..LABEL.right() - 4).map(move |x| (x, y)))
+            .filter(|&(x, y)| pixel(x, y) == 2)
+            .count();
+        assert!(paper > 1000, "la carta è il colore 2: {paper}");
+        let dark = colour(20, 240);
+        let light = colour(620, 240);
+        assert!(dark[2] < 130 && light[0] > 180, "{dark:?} {light:?}");
+        let veiled = colour(FIELD.x + 120, 240);
+        assert!(lab(veiled)[0] < lab([220, 200, 160])[0] - 0.05, "il velo scurisce: {veiled:?}");
     }
 
     #[test]

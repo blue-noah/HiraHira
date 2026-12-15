@@ -102,6 +102,61 @@ pub fn refine(colours: &[Lab], mut centres: Vec<Lab>, rounds: usize) -> Vec<Lab>
     centres
 }
 
+/// Un gruppo di colori per [`refine_groups`]: i colori, quanto pesa ognuno e quali centri può
+/// prendere.
+#[derive(Clone, Copy, Debug)]
+pub struct Group<'a> {
+    /// I colori.
+    pub colours: &'a [Lab],
+    /// Il peso di ogni colore.
+    pub weight: f32,
+    /// Vero per i centri che i colori del gruppo possono prendere.
+    pub allowed: &'a [bool],
+}
+
+/// L'indice del centro più vicino a `colour` tra quelli `allowed`; il primo, a parità. Zero se
+/// nessuno è ammesso.
+#[must_use]
+pub fn nearest_allowed(centres: &[Lab], allowed: &[bool], colour: Lab) -> usize {
+    let (mut best, mut closest) = (0, f32::INFINITY);
+    for index in 0..centres.len().min(allowed.len()) {
+        let gap = distance(centres[index], colour);
+        if allowed[index] && gap < closest {
+            (best, closest) = (index, gap);
+        }
+    }
+    best
+}
+
+/// I centri `centres` dopo `rounds` giri di k-means a gruppi: ogni colore va al centro più vicino
+/// tra quelli che il suo gruppo può prendere, con il peso del gruppo; si muovono solo i centri
+/// `free` che hanno ricevuto qualche colore.
+#[must_use]
+pub fn refine_groups(groups: &[Group<'_>], mut centres: Vec<Lab>, free: &[bool], rounds: usize) -> Vec<Lab> {
+    for _ in 0..rounds {
+        let mut sums = vec![[0.0_f64; 3]; centres.len()];
+        let mut weights = vec![0.0_f64; centres.len()];
+        for group in groups {
+            let weight = f64::from(group.weight);
+            for colour in group.colours {
+                let index = nearest_allowed(&centres, group.allowed, *colour);
+                for axis in 0..3 {
+                    sums[index][axis] += f64::from(colour[axis]) * weight;
+                }
+                weights[index] += weight;
+            }
+        }
+        for (((centre, sum), weight), free) in centres.iter_mut().zip(sums).zip(weights).zip(free) {
+            if *free && weight > 0.0 {
+                #[allow(clippy::cast_possible_truncation, reason = "torna a f32")]
+                let moved = sum.map(|value| (value / weight) as f32);
+                *centre = moved;
+            }
+        }
+    }
+    centres
+}
+
 /// La tavolozza di al più `count` colori per `colours`: median cut e `rounds` giri di k-means,
 /// in ordine di luminosità, dal più scuro.
 #[must_use]
@@ -167,6 +222,24 @@ mod tests {
         let colours = [[0.2, 0.0, 0.0], [0.4, 0.0, 0.0]];
         let centres = refine(&colours, vec![[0.0, 0.0, 0.0]], 1);
         assert!((centres[0][0] - 0.3).abs() < 1e-6);
+    }
+
+    #[test]
+    fn grouped_k_means_moves_only_free_centres_and_respects_what_each_group_may_take() {
+        let (dark, light) = ([0.2, 0.0, 0.0], [0.8, 0.0, 0.0]);
+        let centres = vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.5, 0.0, 0.0]];
+        let near = [dark, dark];
+        let far = [light];
+        let groups = [
+            Group { colours: &near, weight: 1.0, allowed: &[true, true, false] },
+            Group { colours: &far, weight: 0.5, allowed: &[false, false, true] },
+        ];
+        let moved = refine_groups(&groups, centres, &[false, true, true], 3);
+        assert!(distance(moved[0], [0.0, 0.0, 0.0]) < 1e-12, "fermo");
+        assert!(distance(moved[1], [1.0, 0.0, 0.0]) < 1e-12, "libero ma senza colori");
+        assert!((moved[2][0] - 0.8).abs() < 1e-6, "il chiaro può prendere solo il terzo");
+        assert_eq!(nearest_allowed(&[dark, light], &[false, false], dark), 0, "nessuno ammesso");
+        assert_eq!(nearest_allowed(&[dark, light], &[false, true], dark), 1);
     }
 
     #[test]

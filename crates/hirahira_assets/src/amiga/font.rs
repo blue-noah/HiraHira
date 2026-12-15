@@ -1,9 +1,10 @@
-//! Il font del menu dell'Amiga: EB Garamond, solo l'ASCII stampabile, sulla tavolozza fissa.
+//! Il font del menu dell'Amiga: EB Garamond, solo l'ASCII stampabile, sui colori fissi 0–2.
 //!
 //! Il modello lo scrive l'esempio `amiga` di `hirahira_render`: una griglia di 16 × 6 celle, dallo
 //! spazio alla tilde, con la copertura di ogni pixel da 0 a 255, e un testo con l'origine della
 //! penna nella cella e l'avanzamento di ogni lettera. Qui la copertura diventa tre toni di
-//! inchiostro, pensati per la carta washi, e la maschera.
+//! inchiostro, pensati per la carta washi, ognuno sul colore più vicino tra i tre fissi dello
+//! schermo ([`TEXT_INKS`]: il tono a 1/3 cade sulla carta), e la maschera.
 //!
 //! Il file `.metrics`, tutti i numeri a 16 bit big-endian:
 //!
@@ -21,7 +22,7 @@
 
 use image::GrayImage;
 
-use super::palette::INK;
+use super::palette::TEXT_INKS;
 use super::planar::Sheet;
 
 /// Il primo carattere: lo spazio.
@@ -91,7 +92,7 @@ pub fn sheet(master: &GrayImage) -> Result<Sheet, &'static str> {
     let mut sheet = Sheet::new(cell, (COLUMNS, ROWS));
     for (at, pixel) in master.pixels().enumerate() {
         if let Some(level) = LEVELS.iter().position(|&level| pixel.0[0] >= level) {
-            sheet.pixels[at] = INK[level];
+            sheet.pixels[at] = TEXT_INKS[level + 1];
             sheet.mask[at] = true;
         }
     }
@@ -174,7 +175,7 @@ mod tests {
         let master = GrayImage::from_fn(32, 12, |x, _| image::Luma([[255, 150, 80, 20][(x % 4) as usize]]));
         let sheet = sheet(&master).unwrap();
         assert_eq!((sheet.cell, sheet.grid), ((2, 2), (16, 6)));
-        assert_eq!(&sheet.pixels[0..4], &[INK[0], INK[1], INK[2], 0]);
+        assert_eq!(&sheet.pixels[0..4], &[0, 1, 2, 0], "il tono a 1/3 cade sulla carta");
         assert_eq!(&sheet.mask[0..4], &[true, true, true, false]);
     }
 

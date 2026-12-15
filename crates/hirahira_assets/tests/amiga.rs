@@ -1,14 +1,17 @@
-//! `hirahira-assets amiga`, su dipinti e modelli sintetici: rilegge gli ILBM e i piani scritti.
+//! `hirahira-assets amiga`, su dipinti e modelli sintetici: rilegge i dipinti `.hhp`, le tavole
+//! `.hhs` e i piani scritti, con il decodificatore del gioco.
 
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
-use hirahira_assets::amiga::ilbm::{PAL_LORES, Picture, decode};
-use hirahira_assets::amiga::layout::{EMA, FIELD};
-use hirahira_assets::amiga::palette::PAINTING_START;
+use hirahira_assets::amiga::copper::row;
+use hirahira_assets::amiga::layout::{EMA, FIELD, LABEL};
 use hirahira_assets::amiga::seasons;
 use image::{GrayImage, Rgb, RgbImage, Rgba, RgbaImage};
+
+#[path = "../../../amiga/hirahira-amiga/src/unpack.rs"]
+mod unpack;
 
 fn workspace(name: &str) -> PathBuf {
     let root = std::env::temp_dir().join(format!("hirahira-amiga-{name}-{}", std::process::id()));
@@ -65,17 +68,62 @@ fn stderr(output: &Output) -> String {
     String::from_utf8_lossy(&output.stderr).into_owned()
 }
 
-fn picture(build: &Path, name: &str) -> Picture {
-    decode(&std::fs::read(build.join(format!("{name}.iff"))).unwrap()).unwrap()
+fn word(file: &[u8], at: usize) -> usize {
+    usize::from(u16::from_be_bytes([file[at], file[at + 1]]))
 }
 
-/// Il colore del pixel (`x`, `y`) di un dipinto.
-fn colour(picture: &Picture, x: usize, y: usize) -> [u8; 3] {
-    picture.colours[usize::from(picture.pixels[y * usize::from(picture.width) + x])]
+fn long(file: &[u8], at: usize) -> usize {
+    usize::try_from(u32::from_be_bytes([file[at], file[at + 1], file[at + 2], file[at + 3]])).unwrap()
+}
+
+/// Un dipinto riletto: il file e gli indici decodificati.
+struct Painting {
+    file: Vec<u8>,
+    pixels: Vec<u8>,
+}
+
+impl Painting {
+    fn read(build: &Path, name: &str) -> Self {
+        let file = std::fs::read(build.join(format!("{name}.hhp"))).unwrap();
+        assert_eq!(&file[..4], b"HHPN");
+        let header: Vec<usize> = (0..8).map(|at| word(&file, 4 + 2 * at)).collect();
+        assert_eq!(header, [1, 640, 512, 32, 4, 17, 32, 16]);
+        assert_eq!(file.len(), 912 + long(&file, 20));
+        let mut pixels = vec![0; 640 * 512];
+        assert_eq!(unpack::unpack(&file[912..], &mut pixels), Some(pixels.len()));
+        Self { file, pixels }
+    }
+
+    fn index(&self, x: i16, y: i16) -> u8 {
+        self.pixels[usize::try_from(y).unwrap() * 640 + usize::try_from(x).unwrap()]
+    }
+
+    /// Il colore del pixel (`x`, `y`), dai colori fissi o dall'insieme della sua riga.
+    fn colour(&self, x: i16, y: i16) -> [u8; 3] {
+        let index = usize::from(self.index(x, y));
+        let at = if index < 24 {
+            24 + 3 * index
+        } else {
+            let set = row(usize::try_from(y).unwrap()).0[(index - 32) / 16];
+            96 + 3 * (16 * set + index % 16)
+        };
+        [self.file[at], self.file[at + 1], self.file[at + 2]]
+    }
+}
+
+/// Una tavola riletta: cella, colonne, righe e indici.
+fn sheet(build: &Path, name: &str) -> ((usize, usize), (usize, usize), Vec<u8>) {
+    let file = std::fs::read(build.join(format!("{name}.hhs"))).unwrap();
+    assert_eq!((&file[..4], word(&file, 4), word(&file, 14)), (&b"HHSH"[..], 1, 0));
+    let (cell, grid) = ((word(&file, 6), word(&file, 8)), (word(&file, 10), word(&file, 12)));
+    assert_eq!(file.len(), 20 + long(&file, 16));
+    let mut pixels = vec![0; cell.0 * grid.0 * cell.1 * grid.1];
+    assert_eq!(unpack::unpack(&file[20..], &mut pixels), Some(pixels.len()));
+    (cell, grid, pixels)
 }
 
 /// Un punto del dipinto tra il kakejiku e l'ema, sotto l'ema: a destra del centro del 16:9.
-const BETWEEN: (usize, usize) = (193, 150);
+const BETWEEN: (i16, i16) = (386, 300);
 
 #[test]
 fn the_amiga_command_writes_paintings_blossoms_digits_and_fonts_that_read_back() {
@@ -89,69 +137,71 @@ fn the_amiga_command_writes_paintings_blossoms_digits_and_fonts_that_read_back()
         .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
         .collect();
     written.sort();
-    assert_eq!(written.len(), 2 + 4 * 2 + 3 + 2 * 3, "{written:?}");
+    assert_eq!(written.len(), 2 + 4 + 2 + 2 * 2, "{written:?}");
 
     for name in ["garden-winter", "sea"] {
-        let picture = picture(&build, name);
-        assert_eq!((picture.width, picture.height, picture.depth, picture.mode), (320, 256, 8, PAL_LORES));
-        assert_eq!(picture.colours.len(), 256);
-        let at =
-            |x: i16, y: i16| picture.pixels[usize::try_from(y).unwrap() * 320 + usize::try_from(x).unwrap()];
+        let painting = Painting::read(&build, name);
         // Niente bande: il dipinto va dalla prima all'ultima riga, ai lati del kakejiku.
         assert!(
-            at(10, 0) >= PAINTING_START && at(10, 255) >= PAINTING_START && at(310, 128) >= PAINTING_START
+            painting.index(10, 0) >= 32 && painting.index(10, 511) >= 32 && painting.index(630, 256) >= 32
         );
-        // Il campo è dipinto, velato; kakejiku ed ema sono nei colori fissi.
-        assert!(at(FIELD.x + 30, FIELD.y + 100) >= PAINTING_START);
-        assert!(at(FIELD.x - 4, FIELD.y + 100) < PAINTING_START, "la seta");
-        assert!(at(EMA.x + EMA.width / 2, EMA.y + EMA.height - 6) < PAINTING_START, "l'ema");
+        assert!(
+            painting.pixels.iter().all(|pixel| !(3..32).contains(pixel)),
+            "solo carta e inchiostro sotto 32"
+        );
+        // Il campo è dipinto, velato; la carta dell'ema è il colore 2.
+        assert!(painting.index(FIELD.x + 60, FIELD.y + 200) >= 32);
+        let paper = (LABEL.y + 4..LABEL.bottom() - 4)
+            .flat_map(|y| (LABEL.x + 4..LABEL.right() - 4).map(move |x| (x, y)))
+            .filter(|&(x, y)| painting.index(x, y) == 2)
+            .count();
+        assert!(paper > 1000, "{paper}");
+        assert!(painting.index(EMA.x + EMA.width / 2, EMA.y + EMA.height - 6) >= 32, "il legno");
         // A destra del centro il dipinto è chiaro.
-        assert!(colour(&picture, BETWEEN.0, BETWEEN.1)[0] > 150);
+        assert!(
+            painting.colour(BETWEEN.0, BETWEEN.1)[0] > 150,
+            "{:?}",
+            painting.colour(BETWEEN.0, BETWEEN.1)
+        );
     }
-    // I colori della stagione vengono dal catalogo per il giardino, dal primo vestito per gli
-    // altri; quelli dell'ema e della carta sono gli stessi.
-    let (winter, sea) = (picture(&build, "garden-winter"), picture(&build, "sea"));
-    assert_ne!(winter.colours[20..24], sea.colours[20..24]);
-    assert_eq!(winter.colours[..16], sea.colours[..16]);
+    // Inchiostro, carta e ghiaccio sono uguali in tutti i dipinti.
+    let (winter, sea) = (Painting::read(&build, "garden-winter"), Painting::read(&build, "sea"));
+    assert_eq!(winter.file[24..33], sea.file[24..33]);
+    assert_eq!(winter.file[24 + 63..96], sea.file[24 + 63..96]);
 
     for season in seasons() {
-        let (width, height) = (120_u16, 140_u16);
-        let name = format!("blossoms-{season}");
-        let picture = picture(&build, &name);
-        assert_eq!((picture.width, picture.height, picture.transparent), (width, height, Some(0)));
-        assert_eq!(picture.colours.len(), 64, "solo i colori fissi");
-        let row = usize::from(width);
-        assert_ne!(picture.pixels[10 * row + 10], 0, "il centro della prima cella è pieno");
-        assert_eq!(picture.pixels[0], 0, "l'angolo è trasparente");
-        // Il quadrato del modello va da 5 a 14 nella cella: il contorno gli sta a destra e sotto.
-        let edge = picture.pixels[10 * row + 15];
-        assert!((28..33).contains(&edge), "il contorno è un tono della famiglia gialla: {edge}");
-        assert_eq!(picture.pixels[10 * row + 4], 0, "non a sinistra");
-        let planes = std::fs::read(build.join(format!("{name}.planes"))).unwrap();
-        let stride = usize::from(width).div_ceil(16) * 2;
-        assert_eq!(&planes[0..4], b"HHPL");
-        assert_eq!(planes.len(), 24 + 9 * stride * usize::from(height));
-        // La maschera, dopo gli 8 piani: il contorno si disegna, l'angolo no.
-        let mask = &planes[24 + 8 * stride * usize::from(height)..];
-        assert_eq!(mask[10 * stride + 1] & 0x10, 0x10, "il pixel 15 della riga 10");
-        assert_eq!(mask[0] & 0x80, 0, "il pixel 0 della riga 0");
+        let (cell, grid, pixels) = sheet(&build, &format!("blossoms-{season}"));
+        assert_eq!((cell, grid), ((40, 40), (7, 6)));
+        let row = 280;
+        assert!(pixels[20 * row + 20] < 24, "il centro della prima cella è pieno, sui colori 0–23");
+        assert_eq!(pixels[0], 0xFF, "l'angolo è trasparente");
+        // Il quadrato del modello va da 10 a 29 nella cella: il contorno gli sta a destra e sotto.
+        assert!(pixels[20 * row + 30] < 24 && pixels[20 * row + 31] < 24, "due pixel di contorno");
+        assert_eq!(pixels[20 * row + 32], 0xFF);
+        assert_eq!(pixels[20 * row + 9], 0xFF, "non a sinistra");
+        let frost = pixels[(3 * 40 + 20) * row + 6 * 40 + 20];
+        assert!((21..24).contains(&frost), "la brina è di ghiaccio: {frost}");
+        assert_eq!(pixels[20 * row + 6 * 40 + 20], 0xFF, "la colonna della brina ha solo il bocciolo");
     }
 
-    let digits = picture(&build, "digits");
-    assert_eq!(digits.width % 10, 0, "dieci celle in fila");
-    assert!(digits.pixels.iter().any(|&pixel| (1..5).contains(&pixel)), "le cifre sono d'inchiostro");
+    let (cell, grid, digits) = sheet(&build, "digits");
+    assert_eq!(grid, (10, 1));
+    assert_eq!(cell.1, 32);
+    assert!(digits.contains(&0), "le cifre sono d'inchiostro");
+    assert!(digits.iter().all(|&pixel| pixel < 3 || pixel == 0xFF));
     let metrics = std::fs::read(build.join("digits.metrics")).unwrap();
     assert_eq!((&metrics[0..4], metrics.len()), (&b"HHFM"[..], 4 + 16 + 4 * 10));
-    assert!(build.join("digits.planes").exists());
 
     for size in [12, 18] {
-        let picture = decode(&std::fs::read(build.join(format!("font-{size}.iff"))).unwrap()).unwrap();
-        assert_eq!((picture.width, picture.height), (64, 36));
-        assert_eq!(picture.pixels[1], 2, "la sbarra è d'inchiostro pieno");
+        let planes = std::fs::read(build.join(format!("font-{size}.planes"))).unwrap();
+        assert_eq!(&planes[0..4], b"HHPL");
+        let plane = word(&planes, 10) * 36;
+        assert_eq!(planes.len(), 24 + 9 * plane);
+        assert_eq!(planes[24] & 0x40, 0, "la sbarra è d'inchiostro pieno, il colore 0");
+        assert_eq!(planes[24 + 8 * plane] & 0x40, 0x40, "e si disegna");
         let metrics = std::fs::read(build.join(format!("font-{size}.metrics"))).unwrap();
         assert_eq!(&metrics[0..4], b"HHFM");
         assert_eq!(metrics.len(), 4 + 16 + 4 * 95);
-        assert!(build.join(format!("font-{size}.planes")).exists());
     }
 
     // Gli stessi file in ingresso danno gli stessi byte.
@@ -205,9 +255,9 @@ fn a_painting_of_its_own_and_a_shifted_crop_change_what_the_amiga_shows() {
     let output = run(&root, "build");
     assert!(output.status.success(), "{}", stderr(&output));
     let build = root.join("build");
-    let sea = colour(&picture(&build, "sea"), BETWEEN.0, BETWEEN.1);
+    let sea = Painting::read(&build, "sea").colour(BETWEEN.0, BETWEEN.1);
     assert!(sea[0] > 100 && sea[1] < 60, "rosso: {sea:?}");
-    let garden = colour(&picture(&build, "garden-winter"), BETWEEN.0, BETWEEN.1);
+    let garden = Painting::read(&build, "garden-winter").colour(BETWEEN.0, BETWEEN.1);
     assert!(garden[0] < 100, "verde: {garden:?}");
     std::fs::remove_dir_all(root).unwrap();
 }
@@ -268,16 +318,16 @@ fn a_broken_font_master_or_metrics_is_reported() {
 #[test]
 fn an_output_that_cannot_be_written_is_reported() {
     broken("unwritable", |root| std::fs::write(root.join("build"), b"un file").unwrap(), &["build"]);
-    broken("file", |root| std::fs::create_dir_all(root.join("build/sea.iff")).unwrap(), &["sea.iff"]);
+    broken("file", |root| std::fs::create_dir_all(root.join("build/sea.hhp")).unwrap(), &["sea.hhp"]);
     broken(
-        "planes",
-        |root| std::fs::create_dir_all(root.join("build/blossoms-spring.planes")).unwrap(),
-        &["blossoms-spring.planes"],
+        "blossoms",
+        |root| std::fs::create_dir_all(root.join("build/blossoms-spring.hhs")).unwrap(),
+        &["blossoms-spring.hhs"],
     );
     broken(
-        "digits-iff",
-        |root| std::fs::create_dir_all(root.join("build/digits.iff")).unwrap(),
-        &["digits.iff"],
+        "digits-sheet",
+        |root| std::fs::create_dir_all(root.join("build/digits.hhs")).unwrap(),
+        &["digits.hhs"],
     );
     broken(
         "digits-out",
@@ -290,9 +340,9 @@ fn an_output_that_cannot_be_written_is_reported() {
         &["font-12.metrics"],
     );
     broken(
-        "font-iff",
-        |root| std::fs::create_dir_all(root.join("build/font-12.iff")).unwrap(),
-        &["font-12.iff"],
+        "font-planes",
+        |root| std::fs::create_dir_all(root.join("build/font-12.planes")).unwrap(),
+        &["font-12.planes"],
     );
 }
 

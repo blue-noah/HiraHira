@@ -2,11 +2,12 @@
 //!
 //! - `blossoms-<stagione>.png`: i sei fiori di ogni stagione del giardino giapponese, una colonna
 //!   per posto e una riga per fotogramma (aperto, aperto per due terzi e per un terzo, bocciolo,
-//!   girato di 30° e di 60°, sagoma di atterraggio), in tessere di [`TILE`] pixel, quattro volte la
-//!   cella da 20 dell'Amiga, con l'alfa. I fiori sono stretti di 15/16 in orizzontale: i pixel PAL
-//!   sono più larghi che alti, e sullo schermo tornano tondi. Lasciano un pixel per lato al
-//!   contorno, che aggiunge `hirahira-assets`: alti 18 pixel, larghi circa 17, 19 con il contorno.
-//!   Le forme fini che a 20 pixel si perdono sono semplificate in rig fatti per le celle piccole
+//!   girato di 30° e di 60°), in tessere di [`TILE`] pixel, quattro volte la cella da 40 dello
+//!   schermo hires dell'Amiga, con l'alfa. L'ultima riga ha solo la prima tessera: il bocciolo con
+//!   la brina (`Image::Frost`), uguale in tutte le stagioni. I fiori sono stretti di 15/16 in
+//!   orizzontale: i pixel PAL sono più larghi che alti, e sullo schermo tornano tondi. Lasciano due
+//!   pixel per lato al contorno, che aggiunge `hirahira-assets`: alti 36 pixel, 38 con il contorno.
+//!   Le forme fini che nelle celle piccole si perdono sono semplificate in rig fatti apposta
 //!   ([`small`]): il gioco non li usa.
 //! - `font-<misura>.png` e `font-<misura>.txt`: le lettere dell'ASCII stampabile di EB Garamond,
 //!   con l'em alto `<misura>` pixel e stretto anch'esso di 15/16, come copertura da 0 a 255 in una
@@ -30,19 +31,23 @@ use hirahira_game::{Background, Bloom, Image, Morph, Scene, Sprite};
 use hirahira_garden::{Blossom, Fill, Palette, Rig, Season, Shape, Whorl};
 use hirahira_render::{Error, Gallery, Layout, Letters, Line, Painting, Rigs};
 
-/// Il lato di una cella dell'Amiga.
-const CELL: u32 = 20;
+/// Il lato di una cella dell'Amiga, sullo schermo hires.
+const CELL: u32 = 40;
+/// I pixel del contorno che aggiunge `hirahira-assets`, a destra e sotto.
+const OUTLINE: u32 = 2;
 /// Il lato di una tessera del modello: quattro volte la cella dell'Amiga.
 const TILE: u32 = 4 * CELL;
-/// Quanto è grande un fiore nella tessera: un fiore pieno occupa 15/16 della cella, qui 18 pixel
-/// su 20 invece di 18,75, così il contorno di un pixel per lato ci sta.
+/// Quanto è grande un fiore nella tessera: un fiore pieno occupa 15/16 della cella, qui 36 pixel
+/// su 40 invece di 37,5, così il contorno di due pixel ci sta.
 #[allow(clippy::cast_precision_loss, reason = "numeri piccoli")]
-const ROOM: f32 = (CELL - 2) as f32 / (CELL as f32 * 15.0 / 16.0);
-/// Il rapporto tra altezza e larghezza di un pixel PAL lowres su uno schermo 4:3: 320 × 256
-/// pixel riempiono un 4:3, quindi un pixel è largo (4/3) / (320/256) = 16/15 della sua altezza.
+const ROOM: f32 = (CELL - 2 * OUTLINE) as f32 / (CELL as f32 * 15.0 / 16.0);
+/// Il rapporto tra altezza e larghezza di un pixel PAL hires interlacciato su uno schermo 4:3:
+/// 640 × 512 pixel riempiono un 4:3, quindi un pixel è largo (4/3) / (640/512) = 16/15 della sua
+/// altezza.
 const PAL_SQUEEZE: f32 = 15.0 / 16.0;
-/// La finestra: celle da 120 pixel, con il campo che comincia su un pixel intero.
-const WINDOW: (u32, u32) = (1320, 1632);
+/// La finestra: celle abbastanza grandi per le tessere da 160 pixel, con il campo che comincia su
+/// un pixel intero.
+const WINDOW: (u32, u32) = (2200, 2720);
 /// Le misure del font, in pixel per em.
 const FONT_SIZES: [u32; 2] = [12, 18];
 /// Lati dei campioni per pixel delle lettere.
@@ -60,22 +65,22 @@ impl Gallery for Plain {
     }
 }
 
-/// Un fotogramma: come si apre il fiore, quanto è girato e se è la sagoma.
+/// Un fotogramma: come si apre il fiore, quanto è girato e se è la riga della brina.
 #[derive(Clone, Copy)]
 struct Frame {
     open: f32,
     turn: f32,
-    ghost: bool,
+    frost: bool,
 }
 
 const FRAMES: [Frame; 7] = [
-    Frame { open: 1.0, turn: 0.0, ghost: false },
-    Frame { open: 2.0 / 3.0, turn: 0.0, ghost: false },
-    Frame { open: 1.0 / 3.0, turn: 0.0, ghost: false },
-    Frame { open: 0.0, turn: 0.0, ghost: false },
-    Frame { open: 1.0, turn: 30.0, ghost: false },
-    Frame { open: 1.0, turn: 60.0, ghost: false },
-    Frame { open: 1.0, turn: 0.0, ghost: true },
+    Frame { open: 1.0, turn: 0.0, frost: false },
+    Frame { open: 2.0 / 3.0, turn: 0.0, frost: false },
+    Frame { open: 1.0 / 3.0, turn: 0.0, frost: false },
+    Frame { open: 0.0, turn: 0.0, frost: false },
+    Frame { open: 1.0, turn: 30.0, frost: false },
+    Frame { open: 1.0, turn: 60.0, frost: false },
+    Frame { open: 1.0, turn: 0.0, frost: true },
 ];
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -189,7 +194,11 @@ fn sprites(layout: &Layout) -> Vec<Sprite> {
         for (column, variety) in Variety::ALL.into_iter().enumerate() {
             let x = column as f32 + 0.5;
             let y = row as f32 + 0.5;
-            let image = if frame.ghost { Image::Ghost(variety) } else { Image::Blossom(variety) };
+            let image = match (frame.frost, column) {
+                (false, _) => Image::Blossom(variety),
+                (true, 0) => Image::Frost,
+                (true, _) => continue,
+            };
             let sprite = Sprite::new(image, x, y);
             sprites.push(Sprite {
                 scale_x: scale * PAL_SQUEEZE,
