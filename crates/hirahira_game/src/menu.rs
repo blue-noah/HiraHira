@@ -1,19 +1,24 @@
-//! Il menu senza testo (piano `fiori-di-stagione.md`, sezione 6): il gioco non disegna parole,
-//! quindi ogni scelta si mostra con un'immagine e si cambia con la tastiera o toccandola.
+//! Il menu (piano `fiori-di-stagione.md`, sezione 6): ogni riga ha il suo nome e il suo valore
+//! scritti in inglese, e sotto un'immagine che lo illustra (ADR 0021). Si usa con la tastiera, con
+//! il mouse o toccandolo.
 //!
-//! Le righe, dall'alto:
+//! In alto il titolo; poi le righe, dall'alto:
 //!
-//! - **fiori**: i sei fiori della stagione, aperti quelli in gioco e chiusi a bocciolo gli altri;
-//! - **velocità**: un petalo che cade lungo una colonna, più o meno in fretta, e da una a cinque
-//!   foglie;
-//! - **suoni d'ambiente**: un uccellino sul ramo, che si addormenta quando sono spenti (ADR 0014);
-//! - **gioca**: una coppia di fiori che scende.
+//! - **Blossoms**: quanti fiori sono in gioco; sotto, i sei fiori della stagione, aperti quelli in
+//!   gioco e chiusi a bocciolo gli altri;
+//! - **Pace**: il nome della velocità; sotto, un petalo che cade lungo una colonna, più o meno in
+//!   fretta, e da una a cinque foglie;
+//! - **Ambience**: i suoni d'ambiente accesi o spenti; sotto, un uccellino sul ramo, che si
+//!   addormenta quando sono spenti (ADR 0014);
+//! - **Sound**: il suono acceso o spento;
+//! - **Play**: comincia o riprende la partita; accanto, una coppia di fiori che scende.
 //!
 //! Qui stanno le scelte, la riga scelta e le transizioni; il menu dice cosa disegnare in
 //! [`MenuView`], in celle dal centro della carta con y verso l'alto. Dove e come lo dice il
-//! renderer, che non sa niente di tasti; l'app collega i tasti e i tocchi e salva le scelte
-//! (ADR 0013, ADR 0020). Un tocco arriva già in celle della carta: quale riga e quale immagine
-//! tocca si decide qui, con le stesse misure con cui il menu dice dove disegnarle.
+//! renderer, che non sa niente di tasti; l'app collega i tasti, il mouse e i tocchi e salva le
+//! scelte (ADR 0013, ADR 0020). Un tocco, o un clic, arriva già in celle della carta: quale riga e
+//! quale parola o immagine tocca si decide qui, con le stesse misure con cui il menu dice dove
+//! disegnarle.
 
 use core::f32::consts::TAU;
 use core::time::Duration;
@@ -32,11 +37,11 @@ pub enum Press {
     Up,
     /// La riga sotto.
     Down,
-    /// Meno: meno fiori, più piano, l'ambiente acceso o spento.
+    /// Meno: meno fiori, più piano, l'ambiente o il suono acceso o spento.
     Left,
-    /// Di più: più fiori, più in fretta, l'ambiente acceso o spento.
+    /// Di più: più fiori, più in fretta, l'ambiente o il suono acceso o spento.
     Right,
-    /// Invio o spazio: sulla riga "gioca" avvia, sull'ambiente lo accende o lo spegne.
+    /// Invio o spazio: sulla riga "Play" avvia, sull'ambiente o sul suono lo accende o lo spegne.
     Confirm,
     /// Esc: torna alla partita.
     Back,
@@ -51,13 +56,15 @@ pub enum Row {
     Pace,
     /// I suoni d'ambiente.
     Ambience,
+    /// Il suono.
+    Sound,
     /// Comincia o riprende la partita.
     Play,
 }
 
 impl Row {
     /// Tutte le righe, dall'alto.
-    pub const ALL: [Self; 4] = [Self::Blossoms, Self::Pace, Self::Ambience, Self::Play];
+    pub const ALL: [Self; 5] = [Self::Blossoms, Self::Pace, Self::Ambience, Self::Sound, Self::Play];
 
     /// La posizione della riga in [`Row::ALL`].
     #[must_use]
@@ -65,10 +72,36 @@ impl Row {
         self as usize
     }
 
-    /// Il centro della riga, in celle dal centro della carta.
+    /// Il nome della riga, scritto a sinistra.
     #[must_use]
-    pub fn y(self) -> f32 {
-        position_y(f32::from(self as u8))
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Blossoms => "Blossoms",
+            Self::Pace => "Pace",
+            Self::Ambience => "Ambience",
+            Self::Sound => "Sound",
+            Self::Play => "Play",
+        }
+    }
+
+    /// Il centro della riga di testo, in celle dal centro della carta.
+    #[must_use]
+    pub const fn y(self) -> f32 {
+        PLACES[self.index()].0
+    }
+
+    /// Tutta la riga, con la sua immagine: dove la sceglie il mouse o un tocco. Le righe si
+    /// toccano una con l'altra e vanno da un bordo all'altro della carta.
+    #[must_use]
+    pub const fn band(self) -> Area {
+        let (_, top, bottom) = PLACES[self.index()];
+        let paper = MenuView::PAPER;
+        Area {
+            x: paper.x,
+            y: f32::midpoint(top, bottom),
+            half_width: paper.half_width,
+            half_height: (top - bottom) / 2.0,
+        }
     }
 
     fn above(self) -> Self {
@@ -80,9 +113,14 @@ impl Row {
     }
 }
 
-/// Il centro di una riga, anche a metà strada tra due: `index` 0 è la prima in alto.
-fn position_y(index: f32) -> f32 {
-    FIRST_ROW_Y - index * ROW_SPACING
+/// Un valore di una riga, anche a metà strada tra due: `index` 0 è la prima in alto.
+fn between_rows(index: f32, value: impl Fn(Row) -> f32) -> f32 {
+    let last = Row::ALL.len() - 1;
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "tra 0 e l'ultima riga")]
+    let low = (index.max(0.0).floor() as usize).min(last);
+    let high = (low + 1).min(last);
+    let t = (index - f32::from(u8::try_from(low).unwrap_or(0))).clamp(0.0, 1.0);
+    between((value(Row::ALL[low]), value(Row::ALL[high])), t)
 }
 
 /// Che cosa chiede il menu dopo un tasto.
@@ -154,16 +192,34 @@ pub struct Bird {
     pub song: f32,
 }
 
+/// Il testo di una riga.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Line {
+    /// Il nome della riga, scritto a sinistra da [`MenuView::LABEL_X`].
+    pub label: &'static str,
+    /// Il valore, centrato su [`MenuView::VALUE_X`]; "Play" non ne ha.
+    pub value: Option<&'static str>,
+    /// Il valore può scendere: a sinistra c'è il segno ‹.
+    pub less: bool,
+    /// Il valore può salire: a destra c'è il segno ›.
+    pub more: bool,
+}
+
 /// Che cosa disegnare del menu in un frame. Le misure sono celle del campo dal centro della carta,
 /// con y verso l'alto.
 #[derive(Clone, Debug, PartialEq)]
 pub struct MenuView {
     /// Quanto è srotolato, da 0, arrotolato sotto il bastone, a 1, aperto.
     pub unrolled: f32,
-    /// Dove sta il segno della riga scelta, in verticale: scorre da una riga all'altra.
+    /// Dove sta il segno della riga scelta, in verticale: scorre da una riga di testo all'altra.
     pub chosen: f32,
-    /// Quanto ogni riga è quella scelta, da 0 a 1, nell'ordine di [`Row::ALL`].
-    pub focus: [f32; 4],
+    /// La velatura della riga scelta: scorre e si allarga da una riga all'altra.
+    pub wash: Area,
+    /// Quanto ogni riga è quella scelta, da 0 a 1, nell'ordine di [`Row::ALL`]: il suo testo è
+    /// pieno, quello delle altre sbiadito, e i segni ‹ › si vedono solo lì.
+    pub focus: [f32; 5],
+    /// Il testo di ogni riga, nell'ordine di [`Row::ALL`].
+    pub lines: [Line; 5],
     /// I sei fiori della stagione, nell'ordine dei posti.
     pub flowers: [Sprite; 6],
     /// Il petalo che cade lungo la colonna della velocità.
@@ -180,28 +236,52 @@ pub struct MenuView {
 }
 
 impl MenuView {
-    /// La carta del menu.
-    /// La carta del menu: si stringe attorno alle immagini.
-    pub const PAPER: Area = Area { x: 0.0, y: 0.0, half_width: 2.6, half_height: 2.7 };
+    /// La carta del menu: un rotolo alto, con il titolo e le righe una sotto l'altra.
+    pub const PAPER: Area = Area { x: 0.0, y: 0.0, half_width: 2.8, half_height: 4.1 };
+    /// Il titolo, in alto al centro.
+    pub const TITLE: &'static str = "HiraHira";
+    /// Il centro della riga del titolo, in verticale.
+    pub const TITLE_Y: f32 = 3.5;
     /// Il segno della riga scelta, in orizzontale.
-    pub const MARKER_X: f32 = -2.22;
+    pub const MARKER_X: f32 = -2.42;
+    /// Dove comincia il nome di ogni riga.
+    pub const LABEL_X: f32 = -2.08;
+    /// Il centro del valore di ogni riga.
+    pub const VALUE_X: f32 = 1.45;
+    /// Il centro del segno ‹, a sinistra del valore.
+    pub const LESS_X: f32 = 0.5;
+    /// Il centro del segno ›, a destra del valore.
+    pub const MORE_X: f32 = 2.4;
     /// La colonna lungo cui cade il petalo della velocità.
-    pub const PACE_COLUMN: Area =
-        Area { x: -1.5, y: FIRST_ROW_Y - ROW_SPACING, half_width: 0.25, half_height: 0.56 };
+    pub const PACE_COLUMN: Area = Area { x: -1.62, y: PACE_Y, half_width: 0.25, half_height: 0.48 };
     /// La lunghezza di una foglia della velocità.
     pub const LEAF_LENGTH: f32 = 0.55;
-    /// La colonna dove scende la coppia di "gioca".
+    /// La colonna dove scende la coppia di "Play", al posto del valore.
     pub const PLAY_COLUMN: Area =
-        Area { x: CONTENT_X, y: FIRST_ROW_Y - 3.0 * ROW_SPACING, half_width: 0.34, half_height: 0.58 };
+        Area { x: MenuView::VALUE_X, y: PLACES[4].0, half_width: 0.34, half_height: 0.5 };
 }
 
-/// Il centro della prima riga e la distanza tra due righe, in celle.
-const FIRST_ROW_Y: f32 = 1.95;
-const ROW_SPACING: f32 = 1.3;
-/// Il centro delle immagini, in orizzontale: a destra del segno della riga scelta.
+/// Per ogni riga, nell'ordine di [`Row::ALL`]: il centro della riga di testo, e dove comincia e
+/// finisce tutta la riga, con l'immagine sotto il testo. In celle dal centro della carta.
+const PLACES: [(f32, f32, f32); 5] =
+    [(2.6, 3.0, 1.35), (1.05, 1.35, -0.2), (-0.5, -0.2, -1.95), (-2.25, -1.95, -2.7), (-3.15, -2.7, -3.9)];
+/// Le immagini sotto il testo: i fiori, la velocità e i piedi dell'uccellino.
+const FLOWERS_Y: f32 = 1.88;
+const PACE_Y: f32 = 0.32;
+const BIRD_Y: f32 = -1.55;
+/// Quanto è alta, dal suo centro, la parte di una riga dove stanno le parole.
+const WORDS_HALF: f32 = 0.32;
+/// Le aree dei segni ‹ ›, del valore tra i due e del nome: metà della larghezza.
+const ARROW_HALF: f32 = 0.3;
+const VALUE_HALF: f32 = 0.65;
+/// Il centro delle immagini dell'uccellino, in orizzontale.
 const CONTENT_X: f32 = 0.3;
+/// I valori scritti: quanti fiori, e acceso o spento.
+const COUNTS: [&str; 7] = ["0", "1", "2", "3", "4", "5", "6"];
+const ON: &str = "On";
+const OFF: &str = "Off";
 /// I sei fiori: il primo, la distanza tra due e la scala.
-const FLOWERS_X: f32 = -1.58;
+const FLOWERS_X: f32 = -1.9;
 const FLOWERS_STEP: f32 = 0.76;
 const FLOWER_SCALE: f32 = 0.74;
 /// Un bocciolo è più piccolo e più spento di un fiore in gioco.
@@ -216,8 +296,8 @@ const BREATH: f32 = 0.025;
 const BREATH_HZ: f32 = 0.35;
 /// Le foglie della velocità: la prima, la distanza tra due e l'inclinazione, alternata sopra e
 /// sotto il rametto.
-const LEAVES_X: f32 = -0.85;
-const LEAVES_STEP: f32 = 0.66;
+const LEAVES_X: f32 = -0.95;
+const LEAVES_STEP: f32 = 0.62;
 const LEAF_ANGLE: f32 = 0.75;
 /// Le foglie della riga scelta ondeggiano appena.
 const LEAF_SWAY: f32 = 0.08;
@@ -230,7 +310,6 @@ const PETAL_SWING: f32 = 0.09;
 const PETAL_TINT: Variety = Variety::Fifth;
 /// L'uccellino: dove poggia sul ramo.
 const BIRD_X: f32 = CONTENT_X;
-const BIRD_Y: f32 = FIRST_ROW_Y - 2.0 * ROW_SPACING - 0.12;
 /// Il canto: quante volte al secondo torna.
 const SONG_HZ: f32 = 0.6;
 /// La coppia di "gioca": quanto ci mette a scendere e a posarsi, quanto resta posata, la scala.
@@ -242,17 +321,16 @@ const UNROLL_SECONDS: f32 = 0.55;
 /// Quanto in fretta le transizioni raggiungono la meta: la frazione per secondo, come una molla
 /// smorzata senza rimbalzo.
 const MARKER_RATE: f32 = 14.0;
+const WASH_RATE: f32 = 14.0;
 const FOCUS_RATE: f32 = 10.0;
 const BLOOM_RATE: f32 = 7.0;
 const LEAF_RATE: f32 = 9.0;
 /// L'uccellino si addormenta piano e si sveglia un po' più in fretta.
 const SLEEP_RATE: f32 = 2.5;
-/// Dove si tocca l'uccellino, con il suo ramo vicino, e la coppia di "gioca": un po' più larghi
+/// Dove si tocca l'uccellino, con il suo ramo vicino, e la coppia di "Play": un po' più larghi
 /// delle immagini, perché un dito è grosso.
-const BIRD_AREA: Area =
-    Area { x: BIRD_X + 0.15, y: FIRST_ROW_Y - 2.0 * ROW_SPACING, half_width: 0.9, half_height: 0.65 };
-const PLAY_AREA: Area =
-    Area { x: CONTENT_X, y: FIRST_ROW_Y - 3.0 * ROW_SPACING, half_width: 0.8, half_height: 0.65 };
+const BIRD_AREA: Area = Area { x: BIRD_X + 0.15, y: BIRD_Y + 0.35, half_width: 0.9, half_height: 0.65 };
+const PLAY_AREA: Area = Area { x: MenuView::VALUE_X, y: PLACES[4].0, half_width: 0.8, half_height: 0.65 };
 /// Il tempo delle animazioni ricomincia dopo un minuto, come quello della partita.
 const TIME_WRAP: f32 = 60.0;
 
@@ -268,7 +346,9 @@ pub struct Menu {
     shown: f32,
     /// La riga del segno, contata dall'alto, anche a metà strada.
     marker: f32,
-    focus: [f32; 4],
+    /// La riga della velatura, contata dall'alto, anche a metà strada.
+    wash: f32,
+    focus: [f32; 5],
     blossoms: [f32; 6],
     leaves: [f32; 5],
     awake: f32,
@@ -291,7 +371,8 @@ impl Menu {
             open: true,
             shown: 0.0,
             marker: 0.0,
-            focus: [0.0; 4],
+            wash: 0.0,
+            focus: [0.0; 5],
             blossoms: [0.0; 6],
             leaves: [0.0; 5],
             awake: 0.0,
@@ -360,6 +441,9 @@ impl Menu {
             (Press::Left | Press::Right | Press::Confirm, Row::Ambience) => {
                 Settings { ambience: !settings.ambience, ..settings }
             }
+            (Press::Left | Press::Right | Press::Confirm, Row::Sound) => {
+                Settings { sound: !settings.sound, ..settings }
+            }
             (Press::Left | Press::Right | Press::Confirm, _) => settings,
         };
         if changed == settings {
@@ -369,18 +453,21 @@ impl Menu {
         Outcome::Changed(changed)
     }
 
-    /// Un tocco nella carta, in celle dal suo centro con y verso l'alto. Sceglie la riga toccata e,
-    /// se tocca un'immagine, fa ciò che vuol dire: un fiore diventa l'ultimo in gioco (almeno due),
-    /// una foglia dà la sua velocità, l'uccellino si sveglia o si addormenta, la coppia avvia la
-    /// partita. Fuori dalla carta, o a menu chiuso, non fa niente.
+    /// Un tocco o un clic nella carta, in celle dal suo centro con y verso l'alto. Sceglie la riga
+    /// toccata e, se tocca una parola o un'immagine, fa ciò che vuol dire:
+    ///
+    /// - i segni ‹ › fanno scendere o salire il valore, come le frecce;
+    /// - il valore accende o spegne l'ambiente o il suono; il nome o la coppia di "Play" avviano;
+    /// - un fiore diventa l'ultimo in gioco (almeno due), una foglia dà la sua velocità,
+    ///   l'uccellino si sveglia o si addormenta.
+    ///
+    /// Fuori dalle righe, o a menu chiuso, non fa niente.
     pub fn tap(&mut self, x: f32, y: f32) -> Outcome {
-        if !self.open || !MenuView::PAPER.contains(x, y) {
-            return Outcome::Nothing;
-        }
-        let Some(row) = Row::ALL.into_iter().find(|row| (y - row.y()).abs() <= ROW_SPACING / 2.0) else {
-            return Outcome::Nothing;
-        };
+        let Some(row) = self.row_at(x, y) else { return Outcome::Nothing };
         self.row = row;
+        if (y - row.y()).abs() <= WORDS_HALF {
+            return words(row, x).map_or(Outcome::Nothing, |press| self.press(press));
+        }
         let settings = self.settings;
         let changed = match row {
             Row::Blossoms => nearest(x, FLOWERS_X, FLOWERS_STEP, 6)
@@ -396,13 +483,29 @@ impl Menu {
                 Settings { ambience: !settings.ambience, ..settings }
             }
             Row::Play if PLAY_AREA.contains(x, y) => return self.close(),
-            Row::Ambience | Row::Play => settings,
+            Row::Ambience | Row::Sound | Row::Play => settings,
         };
         if changed == settings {
             return Outcome::Nothing;
         }
         self.settings = changed;
         Outcome::Changed(changed)
+    }
+
+    /// Il mouse passa sopra la carta, in celle dal suo centro: la riga sotto il puntatore diventa
+    /// quella scelta. Fuori dalle righe, o a menu chiuso, non cambia niente.
+    pub fn hover(&mut self, x: f32, y: f32) {
+        if let Some(row) = self.row_at(x, y) {
+            self.row = row;
+        }
+    }
+
+    /// La riga nel punto (x, y) della carta, se il menu è aperto.
+    fn row_at(&self, x: f32, y: f32) -> Option<Row> {
+        if !self.open || !MenuView::PAPER.contains(x, y) {
+            return None;
+        }
+        Row::ALL.into_iter().find(|row| row.band().contains(x, y))
     }
 
     /// Fa passare `elapsed` di tempo reale: il menu si srotola o si arrotola, il segno scorre, i
@@ -417,6 +520,7 @@ impl Menu {
             *value += (target - *value) * (1.0 - (-rate * seconds).exp());
         };
         approach(&mut self.marker, targets.marker, MARKER_RATE);
+        approach(&mut self.wash, targets.marker, WASH_RATE);
         for (focus, target) in self.focus.iter_mut().zip(targets.focus) {
             approach(focus, target, FOCUS_RATE);
         }
@@ -442,10 +546,18 @@ impl Menu {
         if self.shown <= 0.0 {
             return None;
         }
+        let band = |row: Row| row.band();
+        let paper = MenuView::PAPER;
         Some(MenuView {
             unrolled: smoothstep(self.shown),
-            chosen: position_y(self.marker),
+            chosen: between_rows(self.marker, Row::y),
+            wash: Area {
+                y: between_rows(self.wash, |row| band(row).y),
+                half_height: between_rows(self.wash, |row| band(row).half_height),
+                ..paper
+            },
             focus: self.focus,
+            lines: Row::ALL.map(|row| self.line(row)),
             flowers: self.flowers(),
             petal: self.petal(),
             pair: self.pair(),
@@ -468,16 +580,38 @@ impl Menu {
     fn settle(&mut self) {
         let targets = Targets::of(self.settings, self.row);
         self.marker = targets.marker;
+        self.wash = targets.marker;
         self.focus = targets.focus;
         self.blossoms = targets.blossoms;
         self.leaves = targets.leaves;
         self.awake = targets.awake;
     }
 
+    /// Il testo di una riga: il nome, il valore scritto e i segni ‹ › dove il valore può
+    /// cambiare.
+    fn line(&self, row: Row) -> Line {
+        let settings = self.settings;
+        let switch = |on: bool| Some(if on { ON } else { OFF });
+        let (value, less, more) = match row {
+            Row::Blossoms => {
+                let count = settings.blossoms.clamp(Settings::FEWEST, Settings::MOST);
+                (Some(COUNTS[usize::from(count)]), count > Settings::FEWEST, count < Settings::MOST)
+            }
+            Row::Pace => {
+                let level = settings.pace.level();
+                (Some(settings.pace.name()), level > 1, usize::from(level) < Pace::ALL.len())
+            }
+            Row::Ambience => (switch(settings.ambience), true, true),
+            Row::Sound => (switch(settings.sound), true, true),
+            Row::Play => (None, false, false),
+        };
+        Line { label: row.label(), value, less, more }
+    }
+
     /// I sei fiori della stagione in fila: aperti quelli in gioco, chiusi a bocciolo gli altri.
     fn flowers(&self) -> [Sprite; 6] {
         let focus = self.focus[Row::Blossoms.index()];
-        let y = Row::Blossoms.y();
+        let y = FLOWERS_Y;
         Variety::ALL.map(|variety| {
             let index = variety.index();
             let open = self.blossoms[usize::from(index)];
@@ -511,7 +645,7 @@ impl Menu {
         }
     }
 
-    /// La coppia di "gioca": entra dall'alto della sua colonna, scende, si posa e svanisce; la volta
+    /// La coppia di "Play": entra dall'alto della sua colonna, scende, si posa e svanisce; la volta
     /// dopo sono altri due fiori tra quelli in gioco.
     fn pair(&self) -> [Sprite; 2] {
         let column = MenuView::PLAY_COLUMN;
@@ -535,7 +669,7 @@ impl Menu {
     /// Le cinque foglie lungo il ramo, alternate sopra e sotto: accese quante il livello.
     fn leaf_row(&self) -> [Leaf; 5] {
         let focus = self.focus[Row::Pace.index()];
-        let y = Row::Pace.y();
+        let y = PACE_Y;
         core::array::from_fn(|index| {
             let step = f32::from(u8::try_from(index).unwrap_or(0));
             let side = if index % 2 == 0 { 1.0 } else { -1.0 };
@@ -560,7 +694,7 @@ impl Menu {
 /// Dove vanno le transizioni con queste scelte e questa riga.
 struct Targets {
     marker: f32,
-    focus: [f32; 4],
+    focus: [f32; 5],
     blossoms: [f32; 6],
     leaves: [f32; 5],
     awake: f32,
@@ -592,6 +726,22 @@ fn nearest(x: f32, first: f32, step: f32, count: u8) -> Option<u8> {
     let index = ((x - first) / step).round();
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "controllato prima")]
     (0.0..f32::from(count)).contains(&index).then_some(index as u8)
+}
+
+/// Che cosa vuol dire un tocco sulle parole di una riga, nel punto `x`: i segni ‹ › scendono e
+/// salgono, il valore conferma (accende o spegne); tutta la riga di "Play" avvia. Il nome delle
+/// altre righe la sceglie soltanto.
+fn words(row: Row, x: f32) -> Option<Press> {
+    let near = |centre: f32, half: f32| (x - centre).abs() <= half;
+    if row == Row::Play || near(MenuView::VALUE_X, VALUE_HALF) {
+        Some(Press::Confirm)
+    } else if near(MenuView::LESS_X, ARROW_HALF) {
+        Some(Press::Left)
+    } else if near(MenuView::MORE_X, ARROW_HALF) {
+        Some(Press::Right)
+    } else {
+        None
+    }
 }
 
 /// Il livello più lento di questo, fermo alla brezza.

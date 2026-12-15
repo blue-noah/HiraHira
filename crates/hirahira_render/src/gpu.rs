@@ -8,7 +8,7 @@ use hirahira_game::{MenuView, Scene};
 
 use crate::backdrop::Backdrops;
 use crate::brush;
-use crate::frame::{Draw, Frame, Instance, Petal, Texture};
+use crate::frame::{Draw, Frame, Instance, Petal, Print, Texture};
 use crate::ink::Stroke;
 use crate::layout::Layout;
 use crate::mount::Ornament;
@@ -17,6 +17,7 @@ use crate::painting::{Image, Painting, season_index};
 use crate::qoi;
 use crate::rig::Form;
 use crate::tessellate::{Library, Vertex};
+use crate::text::{GlyphVertex, Letters};
 
 /// Le istanze che il buffer contiene all'inizio; cresce se serve.
 const INITIAL_INSTANCES: usize = 1024;
@@ -24,6 +25,8 @@ const INITIAL_INSTANCES: usize = 1024;
 const INITIAL_PETALS: usize = 4096;
 /// Gli ornamenti che il buffer contiene all'inizio; cresce se serve.
 const INITIAL_ORNAMENTS: usize = 16;
+/// Le lettere che il buffer contiene all'inizio; cresce se serve.
+const INITIAL_PRINTS: usize = 128;
 
 /// Non si riesce a preparare il disegno.
 #[derive(Debug)]
@@ -85,6 +88,20 @@ struct Painter {
     bytes: Vec<u8>,
     petals: Petals,
     ornaments: Ornaments,
+    prints: Prints,
+}
+
+/// Le lettere del testo (ADR 0021): le forme tassellate di tutto il font, la pipeline e il buffer
+/// delle lettere. Usa la texture delle pennellate per la trama della carta.
+#[derive(Debug)]
+struct Prints {
+    pipeline: wgpu::RenderPipeline,
+    vertices: wgpu::Buffer,
+    indices: wgpu::Buffer,
+    /// Gli indici di ogni glifo, nell'ordine del font.
+    ranges: Vec<core::ops::Range<u32>>,
+    instances: wgpu::Buffer,
+    bytes: Vec<u8>,
 }
 
 /// La pipeline del rotolo e della tavoletta, con il suo buffer: usa la texture delle pennellate.
@@ -359,6 +376,7 @@ impl Painter {
         let instances = instance_buffer(&device, INITIAL_INSTANCES, Instance::SIZE);
         let petals = Petals::new(&device, &queue, &layout, format);
         let ornaments = Ornaments::new(&device, &layout, format);
+        let prints = Prints::new(&device, &queue, &layout, format);
         Self {
             device,
             queue,
@@ -372,6 +390,7 @@ impl Painter {
             bytes: Vec::new(),
             petals,
             ornaments,
+            prints,
         }
     }
 
@@ -456,6 +475,15 @@ impl Painter {
                         pass.set_bind_group(0, &self.petals.brush, &[]);
                         pass.draw(0..4, batch.instances.clone());
                     }
+                    Draw::Letter(glyph) => {
+                        let prints = &self.prints;
+                        pass.set_pipeline(&prints.pipeline);
+                        pass.set_vertex_buffer(0, prints.vertices.slice(..));
+                        pass.set_vertex_buffer(1, prints.instances.slice(..));
+                        pass.set_index_buffer(prints.indices.slice(..), wgpu::IndexFormat::Uint32);
+                        pass.set_bind_group(0, &self.petals.brush, &[]);
+                        pass.draw_indexed(prints.ranges[glyph].clone(), 0, batch.instances.clone());
+                    }
                 }
             }
         }
@@ -494,6 +522,91 @@ impl Painter {
             ornaments.instances = instance_buffer(&self.device, needed.next_power_of_two(), Ornament::SIZE);
         }
         self.queue.write_buffer(&ornaments.instances, 0, &ornaments.bytes);
+
+        let prints = &mut self.prints;
+        prints.bytes.clear();
+        for print in &frame.prints {
+            print.write(&mut prints.bytes);
+        }
+        let needed = frame.prints.len();
+        if (needed * Print::SIZE) as u64 > prints.instances.size() {
+            prints.instances = instance_buffer(&self.device, needed.next_power_of_two(), Print::SIZE);
+        }
+        self.queue.write_buffer(&prints.instances, 0, &prints.bytes);
+    }
+}
+
+impl Prints {
+    fn new(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        layout: &wgpu::BindGroupLayout,
+        format: wgpu::TextureFormat,
+    ) -> Self {
+        let letters = Letters::new();
+        let mut bytes = Vec::with_capacity(letters.vertices.len() * GlyphVertex::SIZE);
+        for vertex in &letters.vertices {
+            vertex.write(&mut bytes);
+        }
+        let vertices = filled_buffer(device, queue, "lettere", &bytes, wgpu::BufferUsages::VERTEX);
+        let indices: Vec<u8> = letters.indices.iter().flat_map(|index| index.to_le_bytes()).collect();
+        let indices =
+            filled_buffer(device, queue, "indici delle lettere", &indices, wgpu::BufferUsages::INDEX);
+
+        let shader = device.create_shader_module(wgpu::include_wgsl!("glyph.wgsl"));
+        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("lettere"),
+            bind_group_layouts: &[Some(layout)],
+            immediate_size: 0,
+        });
+        let vertex_attributes = wgpu::vertex_attr_array![0 => Float32x2, 1 => Float32x2, 2 => Float32];
+        let print_attributes = wgpu::vertex_attr_array![
+            3 => Float32x2, 4 => Float32x2, 5 => Float32x2, 6 => Float32x4, 7 => Float32x3
+        ];
+        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("lettere"),
+            layout: Some(&pipeline_layout),
+            vertex: wgpu::VertexState {
+                module: &shader,
+                entry_point: Some("vertex_main"),
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+                buffers: &[
+                    Some(wgpu::VertexBufferLayout {
+                        array_stride: GlyphVertex::SIZE as u64,
+                        step_mode: wgpu::VertexStepMode::Vertex,
+                        attributes: &vertex_attributes,
+                    }),
+                    Some(wgpu::VertexBufferLayout {
+                        array_stride: Print::SIZE as u64,
+                        step_mode: wgpu::VertexStepMode::Instance,
+                        attributes: &print_attributes,
+                    }),
+                ],
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &shader,
+                entry_point: Some("fragment_main"),
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format,
+                    blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+            }),
+            primitive: wgpu::PrimitiveState::default(),
+            depth_stencil: None,
+            multisample: wgpu::MultisampleState::default(),
+            multiview_mask: None,
+            cache: None,
+        });
+        Self {
+            pipeline,
+            vertices,
+            indices,
+            ranges: letters.ranges,
+            instances: instance_buffer(device, INITIAL_PRINTS, Print::SIZE),
+            bytes: Vec::new(),
+        }
     }
 }
 

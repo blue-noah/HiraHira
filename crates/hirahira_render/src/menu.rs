@@ -1,12 +1,14 @@
 //! Il menu appeso davanti al gioco (piano `fiori-di-stagione.md`, sezione 6): un secondo rotolo
 //! con la seta, il bastone, il rullo e il cordino del campo (ADR 0016), e al posto del campo una
-//! carta washi dipinta a pennello.
+//! carta washi scritta a inchiostro e dipinta a pennello.
 //!
 //! Il menu dice che cosa mostrare ([`MenuView`], in celle dal centro della carta con y verso
-//! l'alto); qui si decide dove sta nella finestra e come si dipinge: fiori e petali con i loro
-//! rig, foglie, ramo e uccellino con i tratti del pennello, il segno della riga scelta con il
-//! fiorellino della stagione del divisore. La riga scelta ha anche una velatura appena tinta
-//! nella carta, disegnata dallo shader.
+//! l'alto); qui si decide dove sta nella finestra e come si dipinge: il titolo, i nomi e i valori
+//! con le lettere di EB Garamond (ADR 0021), fiori e petali con i loro rig, foglie, ramo e
+//! uccellino con i tratti del pennello, il segno della riga scelta con il fiorellino della
+//! stagione del divisore. Il testo della riga scelta è pieno, quello delle altre sbiadito, e solo
+//! lì il valore ha ai lati i segni ‹ ›. La riga scelta ha anche una velatura appena tinta nella
+//! carta, disegnata dallo shader.
 //!
 //! Il rotolo si srotola dall'alto: chi disegna taglia la seta, la carta e ciò che c'è sopra
 //! all'altezza del rullo, che scende.
@@ -17,13 +19,15 @@
 
 use core::f32::consts::{PI, TAU};
 
-use hirahira_game::{Area, Background, Bird, Leaf, MenuView, Sprite};
+use hirahira_game::{Area, Background, Bird, Leaf, MenuView, Row, Sprite};
 
+use crate::font::{CAP_HEIGHT, UNITS_PER_EM};
 use crate::ink::{self, Mark};
 use crate::layout::{Layout, Rect};
 use crate::mount::{
     self, Brush, Colours, INK, Kind, Ornament, ROLLER_HEIGHT, ROLLER_TOP, SMALL_PAD, multiply, with,
 };
+use crate::text::{self, Align, Ink as Lettering, Letter};
 
 /// Tutto ciò che il menu disegna in un frame, nell'ordine.
 #[derive(Clone, Debug, PartialEq)]
@@ -34,6 +38,8 @@ pub struct Drawing {
     pub behind: Vec<Ornament>,
     /// Il ramo, le foglie, l'uccellino e il segno della riga scelta, da tagliare con `reveal`.
     pub painted: Vec<Mark>,
+    /// Il titolo, i nomi, i valori e i segni ‹ ›, da tagliare con `reveal`.
+    pub letters: Vec<Letter>,
     /// I fiori, il petalo e la coppia: dove sta il centro in pixel, lo sprite e dove tagliarlo.
     pub sprites: Vec<([f32; 2], Sprite, Rect)>,
     /// Il bastone, il rullo e i pomoli, sopra tutto il resto.
@@ -45,10 +51,24 @@ pub struct Drawing {
 /// La carta: avorio caldo, quasi opaca. Prende la luce della stagione come il legno.
 const PAPER: [f32; 3] = [0.95, 0.92, 0.85];
 const PAPER_OPACITY: f32 = 0.97;
-/// La velatura della riga scelta: il colore del cordino, appena accennato, alta poco meno di una
+/// La velatura della riga scelta: il colore del cordino, appena accennato, alta poco meno della
 /// riga.
 const WASH_OPACITY: f32 = 0.13;
-const WASH_HALF: f32 = 0.5;
+const WASH_SHARE: f32 = 0.8;
+/// Il testo: quanto è alto un em, in celle; quanto è pieno l'inchiostro nella riga scelta e nelle
+/// altre.
+const TEXT_SIZE: f32 = 0.46;
+const TEXT_FULL: f32 = 0.92;
+const TEXT_FADED: f32 = 0.4;
+/// I segni ‹ › della riga scelta, un po' più grandi del testo: pieni dove il valore può ancora
+/// cambiare, appena accennati alla fine della scala.
+const SIGN_SIZE: f32 = 0.54;
+const SIGN_OPEN: f32 = 0.85;
+const SIGN_SHUT: f32 = 0.18;
+/// Il titolo: più grande, con le lettere un po' distanziate, tenue.
+const TITLE_SIZE: f32 = 0.64;
+const TITLE_TRACKING: f32 = 0.06;
+const TITLE_OPACITY: f32 = 0.5;
 /// Le colonne incavate nella carta: la carta in ombra.
 const SHADE: [f32; 3] = [0.7, 0.64, 0.55];
 const SHADE_OPACITY: f32 = 0.42;
@@ -90,8 +110,8 @@ const MARKER_SIZE: f32 = 1.35;
 
 /// Quanto è largo il rotolo del menu, in celle, con il rullo e i pomoli; e quanto è alto, con il
 /// bastone e il cordino.
-const SCROLL_COLUMNS: f32 = 6.4;
-const SCROLL_ROWS: f32 = 7.6;
+const SCROLL_COLUMNS: f32 = 6.8;
+const SCROLL_ROWS: f32 = 10.4;
 /// Su un telefono in verticale il rotolo prende fino a questa parte della finestra.
 const NARROW_SHARE: f32 = 0.9;
 
@@ -129,7 +149,8 @@ pub fn draw(layout: &Layout, background: &Background, view: &MenuView) -> Drawin
     let mut paper = Ornament::new(layout, Kind::Paper, paper_rect, 0.0);
     paper.colour = with(multiply(PAPER, colours.tint), PAPER_OPACITY);
     paper.accent = with(colours.cord, WASH_OPACITY);
-    paper.extra = [(MenuView::PAPER.y - view.chosen) * cell, WASH_HALF * cell, 0.0, 0.0];
+    paper.extra =
+        [(MenuView::PAPER.y - view.wash.y) * cell, WASH_SHARE * view.wash.half_height * cell, 0.0, 0.0];
     let mut behind = vec![silk, paper];
     for column in [MenuView::PACE_COLUMN, MenuView::PLAY_COLUMN] {
         let mut niche = Ornament::new(layout, Kind::Niche, sheet.rect(column), SMALL_PAD * cell);
@@ -163,6 +184,7 @@ pub fn draw(layout: &Layout, background: &Background, view: &MenuView) -> Drawin
         reveal: sheet.reveal,
         behind,
         painted,
+        letters: sheet.words(view),
         sprites,
         front: vec![rod, roller, left, right],
         cords: mount::hanging_cord(layout, outer, -mount::CORD_TOP * cell, colours.cord),
@@ -218,6 +240,50 @@ impl Sheet {
         let mark =
             brush.stroke(self.at(from[0], from[1]), self.at(to[0], to[1]), width * self.cell, body, opacity);
         Mark { dark, ..mark }
+    }
+
+    /// La linea di base di una riga di testo alto `size` celle per em, centrata in altezza su (x, y)
+    /// della carta: a metà delle maiuscole.
+    fn baseline(&self, x: f32, y: f32, size: f32) -> [f32; 2] {
+        let [x, y] = self.at(x, y);
+        [x, y + CAP_HEIGHT / UNITS_PER_EM / 2.0 * size * self.cell]
+    }
+
+    /// Il testo: il titolo in alto, tenue; per ogni riga il nome e il valore, pieni nella riga
+    /// scelta e sbiaditi nelle altre; attorno al valore della riga scelta i segni ‹ ›, accennati
+    /// appena dove il valore è alla fine della scala.
+    fn words(&self, view: &MenuView) -> Vec<Letter> {
+        let ink = |size: f32, opacity: f32| Lettering {
+            size: size * self.cell,
+            tracking: 0.0,
+            colour: INK,
+            opacity,
+        };
+        let title = Lettering { tracking: TITLE_TRACKING, ..ink(TITLE_SIZE, TITLE_OPACITY) };
+        let mut letters = text::write(
+            MenuView::TITLE,
+            self.baseline(0.0, MenuView::TITLE_Y, TITLE_SIZE),
+            Align::Centre,
+            title,
+        );
+        for ((row, line), focus) in Row::ALL.into_iter().zip(view.lines).zip(view.focus) {
+            let focus = focus.clamp(0.0, 1.0);
+            let words = ink(TEXT_SIZE, between((TEXT_FADED, TEXT_FULL), focus));
+            let at = |x: f32| self.baseline(x, row.y(), TEXT_SIZE);
+            letters.extend(text::write(line.label, at(MenuView::LABEL_X), Align::Start, words));
+            let Some(value) = line.value else { continue };
+            letters.extend(text::write(value, at(MenuView::VALUE_X), Align::Centre, words));
+            for (sign, x, open) in
+                [("\u{2039}", MenuView::LESS_X, line.less), ("\u{203a}", MenuView::MORE_X, line.more)]
+            {
+                let opacity = focus * if open { SIGN_OPEN } else { SIGN_SHUT };
+                if opacity > 0.0 {
+                    let place = self.baseline(x, row.y(), SIGN_SIZE);
+                    letters.extend(text::write(sign, place, Align::Centre, ink(SIGN_SIZE, opacity)));
+                }
+            }
+        }
+        letters
     }
 
     /// Le foglie della velocità lungo il loro rametto.

@@ -1,12 +1,15 @@
-//! Disegna il menu senza testo appeso davanti a una partita in pausa, in ogni stagione e con una
-//! riga scelta diversa, e il rotolo a metà mentre si srotola:
+//! Disegna il menu appeso davanti a una partita in pausa, in ogni stagione e con una riga scelta
+//! diversa, e il rotolo a metà mentre si srotola:
 //!
-//! - `menu-spring.png`: i fiori, con tre in gioco;
-//! - `menu-summer.png`: la velocità, alla tempesta;
-//! - `menu-autumn.png`: gioca;
-//! - `menu-winter.png`: i suoni d'ambiente, spenti: l'uccellino dorme;
+//! - `menu-spring.png`: Blossoms, con tre in gioco;
+//! - `menu-spring-pace.png`: Pace, alla tempesta: il segno › è appena accennato;
+//! - `menu-summer.png`: Pace, alla brezza;
+//! - `menu-autumn.png`: Play;
+//! - `menu-winter.png`: Ambience, spenti: l'uccellino dorme;
+//! - `menu-winter-sound.png`: Sound, spento;
 //! - `menu-unrolling.png`: il rotolo a metà, con la tavoletta che sta svanendo;
-//! - `menu-portrait.png`: su un telefono in verticale, 390 × 844 punti a 3 pixel per punto.
+//! - `menu-portrait.png` e `menu-portrait-winter.png`: su un telefono in verticale, 390 × 844
+//!   punti a 3 pixel per punto.
 //!
 //! `cargo run --release -p hirahira_render --example menu -- <cartella> [larghezza altezza]`
 
@@ -36,18 +39,23 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     session.set_paused(true);
     session.advance(Duration::from_secs(1), hirahira_core::Buttons::NONE);
 
-    let spring = [Press::Up, Press::Up, Press::Up, Press::Left];
-    let summer = [Press::Up, Press::Up, Press::Right, Press::Right];
-    let winter = [Press::Up, Press::Left];
+    let spring = [Press::Up, Press::Up, Press::Up, Press::Up, Press::Left];
+    let storm = [Press::Up, Press::Up, Press::Up, Press::Right, Press::Right];
+    let breeze = [Press::Up, Press::Up, Press::Up, Press::Left, Press::Left];
+    let winter = [Press::Up, Press::Up, Press::Left];
+    let silent = [Press::Up, Press::Left];
     let wide = (width, height);
     let portrait = (390 * 3, 844 * 3);
-    let shots: [Shot; 6] = [
+    let shots: [Shot; 9] = [
         (Season::Spring, "spring", &spring, 3.4, wide),
-        (Season::Summer, "summer", &summer, 3.4, wide),
+        (Season::Spring, "spring-pace", &storm, 3.4, wide),
+        (Season::Summer, "summer", &breeze, 3.4, wide),
         (Season::Autumn, "autumn", &[], 1.9, wide),
         (Season::Winter, "winter", &winter, 3.4, wide),
+        (Season::Winter, "winter-sound", &silent, 3.4, wide),
         (Season::Spring, "unrolling", &[], 0.275, wide),
-        (Season::Summer, "portrait", &spring, 3.4, portrait),
+        (Season::Spring, "portrait", &spring, 3.4, portrait),
+        (Season::Winter, "portrait-winter", &silent, 3.4, portrait),
     ];
     for (season, name, presses, seconds, (width, height)) in shots {
         let mut menu = Menu::new(Settings { pace: Pace::Steady, ..Settings::default() });

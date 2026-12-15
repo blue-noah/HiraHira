@@ -257,17 +257,18 @@
         </div>
         <div>
           <h3>The menu</h3>
-          <p>The game opens on a hanging scroll without words. Each row is a picture:</p>
+          <p>The game opens on a hanging scroll, written in ink. Each row has its name, its value and a picture beneath:</p>
           <table>
             <thead><tr><th>Row</th><th>What it shows</th><th>Touch</th></tr></thead>
             <tbody>
-              <tr><td>Blossoms in play, from 2 (gentle) to 6 (demanding)</td><td>the six flowers of the season, open if in play, closed buds if not</td><td>Tap a flower: it becomes the last in play</td></tr>
-              <tr><td>Falling pace, five levels from <em>breeze</em> to <em>storm</em></td><td>a petal falling down a column, and one to five leaves</td><td>Tap a leaf</td></tr>
-              <tr><td>Ambience on / off</td><td>a little bird on a branch, asleep when the ambience is off</td><td>Tap the bird</td></tr>
-              <tr><td>Play</td><td>a pair of blossoms dropping</td><td>Tap the pair</td></tr>
+              <tr><td><strong>Blossoms</strong> in play, from 2 (gentle) to 6 (demanding)</td><td>the six flowers of the season, open if in play, closed buds if not</td><td>Tap a flower: it becomes the last in play</td></tr>
+              <tr><td><strong>Pace</strong>, five levels from <em>Breeze</em> to <em>Storm</em></td><td>a petal falling down a column, and one to five leaves</td><td>Tap a leaf</td></tr>
+              <tr><td><strong>Ambience</strong> on / off</td><td>a little bird on a branch, asleep when the ambience is off</td><td>Tap the bird or the value</td></tr>
+              <tr><td><strong>Sound</strong> on / off, like <kbd>M</kbd></td><td></td><td>Tap the value</td></tr>
+              <tr><td><strong>Play</strong></td><td>a pair of blossoms dropping</td><td>Tap the word or the pair</td></tr>
             </tbody>
           </table>
-          <p class="note"><kbd>↑</kbd> <kbd>↓</kbd> choose a row, <kbd>←</kbd> <kbd>→</kbd> change it, <kbd>Enter</kbd> or <kbd>Space</kbd> on the pair plays, <kbd>Esc</kbd> goes back to the game. On a touch screen, tap what you want; touch and hold still for a moment during a game to open the menu. Changing the blossoms or the pace starts a new game. Your choices are remembered the next time you play.</p>
+          <p class="note"><kbd>↑</kbd> <kbd>↓</kbd> choose a row, <kbd>←</kbd> <kbd>→</kbd> change it, <kbd>Enter</kbd> or <kbd>Space</kbd> on Play plays, <kbd>Esc</kbd> goes back to the game. With a mouse, point at a row to choose it and click what you want. On a touch screen, tap what you want, or the ‹ › beside a value; touch and hold still for a moment during a game to open the menu. Changing the blossoms or the pace starts a new game. Your choices are remembered the next time you play.</p>
         </div>
       </div>
 
@@ -575,11 +576,11 @@
         <dt>Is HiraHira free?</dt>
         <dd>Yes. It runs in your browser, with no download, no account and no ads.</dd>
         <dt>Which browsers does it work in?</dt>
-        <dd>Recent versions of Chrome, Edge, Firefox and Safari, using WebGPU or WebGL 2. On phones and tablets you play with gestures; the difficulty and sound settings still need a keyboard for now.</dd>
+        <dd>Recent versions of Chrome, Edge, Firefox and Safari, using WebGPU or WebGL 2. On phones and tablets you play with gestures and tap the menu to change the settings.</dd>
         <dt>Can I lose?</dt>
         <dd>Not really. When the board fills to the top, the wind sweeps it clean and the next season begins. Your score keeps growing; only the garden starts again.</dd>
         <dt>Why do I hear no sound?</dt>
-        <dd>Browsers only allow sound after you interact with the page: press any key or tap the screen once the game has loaded. <kbd>M</kbd> turns all sound on and off; the sleeping bird in the menu turns off only the ambience.</dd>
+        <dd>Browsers only allow sound after you interact with the page: press any key or tap the screen once the game has loaded. <kbd>M</kbd>, or the Sound row of the menu, turns all sound on and off; the Ambience row, with its sleeping bird, turns off only the ambience.</dd>
         <dt>What does “hira hira” mean?</dt>
         <dd>It is a Japanese mimetic word for something light and thin fluttering in the air, like falling petals, a butterfly or a waved handkerchief.</dd>
       </dl>
@@ -602,6 +603,7 @@
   <div class="wrap">
     <span>© 2026 HiraHira · keepcalm.fun</span>
     <span>Made with Rust and WebGPU · All rights reserved</span>
+    <span>The menu is set in EB Garamond, by Georg Duffner and Octavio Pardo, under the <a href="/licenses/EBGaramond-OFL.txt">SIL Open Font License</a></span>
   </div>
 </footer>
 

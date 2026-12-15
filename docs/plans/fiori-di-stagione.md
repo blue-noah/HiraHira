@@ -255,9 +255,9 @@ Arena e stagione mostrata non entrano mai nel core: le partite restano "regole +
 | 0012 Catalogo in codice | `hirahira_garden` è l'unica fonte di verità per fiori, stagioni e arene, con le regole di leggibilità come test |
 | 0013 Impostazioni e salvataggio | difficoltà in due impostazioni; porta `SettingsStore` con un adapter per piattaforma |
 
-## 6. Il menu senza testo
+## 6. Il menu
 
-Il gioco non disegna ancora testo, quindi il menu parla per immagini e si usa con la tastiera, come la partita.
+All'inizio il gioco non disegnava testo, quindi il menu parlava solo per immagini. Ora ogni riga ha il nome e il valore scritti in inglese, con le lettere di EB Garamond (ADR 0021), e le immagini restano sotto, come illustrazione. Si usa con la tastiera, con il mouse o al tocco.
 
 | Riga | Cosa mostra | Come si sceglie |
 | --- | --- | --- |
@@ -265,6 +265,7 @@ Il gioco non disegna ancora testo, quindi il menu parla per immagini e si usa co
 | Velocità | un petalo che cade lungo una colonna, più o meno in fretta, e da 1 a 5 foglie | frecce sinistra e destra |
 | Arena | l'atlante a punti, quando ci saranno più arene | frecce, invio |
 | Suoni d'ambiente | un uccellino sul ramo, che si addormenta quando sono spenti (ADR 0014) | frecce sinistra e destra, o invio |
+| Suono | solo il valore, On o Off: come M | frecce sinistra e destra, o invio |
 | Gioca | una coppia di fiori che scende | invio |
 
 Le scelte si salvano subito e tornano alla partita successiva.
@@ -272,15 +273,15 @@ Le scelte si salvano subito e tornano alla partita successiva.
 **Com'è fatto (passo 5).**
 
 - Il menu è un secondo rotolo appeso davanti alla partita in pausa, nello stile dell'ADR 0016: seta, bastone, rullo e cordino del campo, e al posto del campo una carta washi. Si srotola dall'alto quando si apre e si arrotola quando si chiude.
-- Le righe, dall'alto: fiori, velocità, suoni d'ambiente, gioca. La riga dell'arena aspetta la seconda arena.
-- La riga scelta ha una velatura appena tinta del colore del cordino e, a sinistra, il fiorellino della stagione del divisore, che scivola da una riga all'altra. I fiori della riga scelta fremono e prendono un filo di luce; le foglie ondeggiano.
+- In alto il titolo, HiraHira, tenue. Le righe, dall'alto: Blossoms, Pace, Ambience, Sound, Play. La riga dell'arena aspetta la seconda arena.
+- La riga scelta ha le parole piene, mentre quelle delle altre righe sono sbiadite, i segni ‹ › attorno al valore, una velatura appena tinta del colore del cordino e, a sinistra, il fiorellino della stagione del divisore, che scivola da una riga all'altra. I fiori della riga scelta fremono e prendono un filo di luce; le foglie ondeggiano.
 - I fiori in gioco si aprono e quelli fuori si chiudono a bocciolo piano, con il rig dei fiori.
 - Il petalo cade lungo la sua colonna come cadrebbe una coppia di quel livello per due righe e mezza: alla velocità di sempre in 2 secondi.
 - L'uccellino è un mejiro. Si addormenta in un paio di secondi: si fa una palla di piume più grigia, con la testa girata sotto l'ala, niente canto, e dietro di lui sorge una falce di luna.
 - La carta si stringe attorno alle immagini; mentre il menu è aperto la tavoletta svanisce quasi del tutto. Su un telefono in verticale il rotolo cresce fino a quasi tutta la larghezza.
 - La coppia di "gioca" entra dall'alto della sua colonna e si posa; ogni volta sono due fiori diversi tra quelli in gioco.
 - Il menu compare all'avvio, sulla riga "gioca": basta un invio per giocare. Esc lo apre durante la partita, sempre sulla riga "gioca", e lo richiude.
-- Al tocco si tocca direttamente la scelta, e un tocco lungo apre il menu durante la partita (ADR 0020).
+- Al tocco si tocca direttamente la scelta, un segno ‹ › o un valore, e un tocco lungo apre il menu durante la partita. Con il mouse il passaggio sceglie la riga e il clic fa ciò che fa un tocco (ADR 0020).
 - Lo stato sta in `hirahira_game::Menu`, puro e testato, con il tocco; il disegno nel modulo `menu` del renderer.
 
 ## 7. Roadmap

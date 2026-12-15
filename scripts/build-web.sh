@@ -38,6 +38,9 @@ fi
 # Il sito: la pagina di presentazione (index.html), il gioco (play.html) e le immagini.
 cp -R $root/web/site/. $out/
 cp $root/web/_headers $out/
+# Le lettere del menu vengono da EB Garamond: la sua licenza accompagna il gioco (ADR 0021).
+mkdir -p $out/licenses
+cp $root/assets/fonts/OFL.txt $out/licenses/EBGaramond-OFL.txt
 # JS e wasm vanno in coppia: finiscono in una cartella con l'impronta della build, che il browser
 # può tenere in cache per sempre. Solo le pagine, che li indicano, si ricontrollano a ogni visita.
 version=$(cat $out/hirahira.js $wasm | shasum -a 256 | cut -c1-12)

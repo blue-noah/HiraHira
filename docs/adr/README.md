@@ -21,4 +21,5 @@
 | [0017](0017-sfondi-scaricati-a-parte.md) | Nel browser gli sfondi si scaricano a parte |
 | [0018](0018-onda-del-cambio-di-stagione.md) | Il cambio di stagione è un'onda di vento |
 | [0019](0019-gesti-touch.md) | Gesti touch e disposizione in verticale |
-| [0020](0020-menu-al-tocco.md) | Il menu senza testo al tocco |
+| [0020](0020-menu-al-tocco.md) | Il menu al tocco e con il mouse |
+| [0021](0021-testo-nel-gioco.md) | Il testo nel gioco: lettere vettoriali di EB Garamond |

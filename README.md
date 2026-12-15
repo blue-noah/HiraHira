@@ -13,7 +13,7 @@ Il design è nel documento di design; le decisioni architetturali in [`docs/adr`
 | `crates/hirahira_game` | l'applicazione: sessione a 60 tick al secondo, scena, animazioni e riconoscimento dei gesti touch |
 | `crates/hirahira_render` | il disegno con wgpu: disposizione, pose dei petali e sagome dei rig, tassellatore, pennellate, sfondi che arrivano e decodifica QOI per macOS |
 | `crates/hirahira_audio` | l'audio: musica generativa ed effetti sintetizzati, uscita con cpal |
-| `crates/hirahira` | l'app per macOS e browser con winit: composition root, tastiera, tocchi, piattaforme |
+| `crates/hirahira` | l'app per macOS e browser con winit: composition root, tastiera, mouse, tocchi, piattaforme |
 | `crates/hirahira_assets` | lo strumento che prepara gli sfondi |
 | `assets/art` | sfondi sorgente e tavola di concept, con il brief per rigenerarli |
 | `assets/build` | sfondi pronti per il gioco: QOI per macOS, generati da `hirahira-assets`, e WebP per il browser in `web/` |
@@ -39,6 +39,7 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo deny check
 cargo run --release -p hirahira_assets -- assets/art assets/build   # rigenera gli sfondi per macOS
 ./scripts/build-web-backgrounds.sh            # rigenera gli sfondi per il browser (serve magick)
+uv run scripts/glyphs.py                      # rigenera le lettere del menu da EB Garamond (ADR 0021)
 ```
 
 ## Nel browser
@@ -49,7 +50,7 @@ cargo run --release -p hirahira_assets -- assets/art assets/build   # rigenera g
 - `wasm-bindgen-cli` 0.2.130, la stessa versione di `Cargo.lock` (`cargo install wasm-bindgen-cli --version 0.2.130`);
 - facoltativo, `wasm-opt` di binaryen (`brew install binaryen`), che toglie circa 1,3 MB al wasm. Se manca, lo script avvisa e il pacchetto funziona lo stesso, solo più pesante. Con `HIRAHIRA_WASM_OPT=required`, come in CI, la sua mancanza è un errore.
 
-Il profilo `web` ottimizza per il peso (`opt-level = "z"`). Il wasm pesa circa 2,1 MB, 0,67 MB con brotli. Gli sfondi non sono nel wasm: sono WebP in `web/dist/backgrounds`, e il gioco li scarica dopo essere partito, prima quello della stagione iniziale (ADR 0017).
+Il profilo `web` ottimizza per il peso (`opt-level = "z"`). Il wasm pesa circa 2,2 MB, 0,7 MB con brotli. Il menu è scritto con EB Garamond, sotto la SIL Open Font License: la licenza sta in `assets/fonts/OFL.txt` e il pacchetto la pubblica in `licenses/EBGaramond-OFL.txt` (ADR 0021). Gli sfondi non sono nel wasm: sono WebP in `web/dist/backgrounds`, e il gioco li scarica dopo essere partito, prima quello della stagione iniziale (ADR 0017).
 
 ## Comandi di gioco
 
@@ -65,22 +66,26 @@ Il profilo `web` ottimizza per il peso (`opt-level = "z"`). Il wasm pesa circa 2
 
 ## Il menu
 
-Il gioco si apre sul menu, un rotolo appeso senza testo: ogni riga è un'immagine.
+Il gioco si apre sul menu, un rotolo appeso. Ogni riga ha il nome e il valore scritti in inglese, e sotto un'immagine. La riga scelta ha le parole piene, il fiorellino sul margine e i segni ‹ › attorno al valore; le altre sono sbiadite.
 
-| Riga | Che cosa mostra |
-| --- | --- |
-| Fiori in gioco, da 2 a 6 | i sei fiori della stagione: aperti quelli in gioco, chiusi a bocciolo gli altri |
-| Velocità, dalla brezza alla tempesta | un petalo che cade lungo una colonna, più o meno in fretta, e da 1 a 5 foglie |
-| Suoni d'ambiente | un uccellino sul ramo, che si addormenta quando sono spenti |
-| Gioca | una coppia di fiori che scende |
+| Riga | Valori | Che cosa mostra |
+| --- | --- | --- |
+| Blossoms: i fiori in gioco | da 2 a 6 | i sei fiori della stagione: aperti quelli in gioco, chiusi a bocciolo gli altri |
+| Pace: la velocità | Breeze, Gentle, Steady, Brisk, Storm | un petalo che cade lungo una colonna, più o meno in fretta, e da 1 a 5 foglie |
+| Ambience: i suoni d'ambiente | On, Off | un uccellino sul ramo, che si addormenta quando sono spenti |
+| Sound: tutto l'audio, come M | On, Off | |
+| Play | | una coppia di fiori che scende |
 
 | Nel menu | Tasti |
 | --- | --- |
 | Scegliere la riga | ↑ ↓ oppure W S |
 | Cambiare la scelta | ← → oppure A D |
-| Giocare, dalla riga della coppia | Invio oppure spazio |
+| Giocare, dalla riga Play | Invio oppure spazio |
+| Accendere o spegnere, sulle righe Ambience e Sound | Invio oppure spazio |
 | Tornare alla partita | Esc |
 | Togliere o rimettere l'audio | M |
+
+Con il mouse, su macOS e nel browser, il passaggio su una riga la sceglie e il clic fa ciò che fa un tocco nello stesso punto, come qui sotto. In partita il mouse non fa niente.
 
 Le scelte si ricordano subito e tornano alla partita successiva (ADR 0013). Se cambiano i fiori o la velocità, all'uscita dal menu comincia una partita nuova; altrimenti la partita riprende.
 
@@ -95,7 +100,7 @@ Su uno schermo touch, come un iPhone, si gioca con gesti relativi su tutto lo sc
 | Pausa | automatica quando la pagina va in background; un tocco la toglie |
 | Aprire il menu, mettendo in pausa | tenere un dito fermo per un attimo |
 
-Nel menu si tocca direttamente la scelta: un fiore diventa l'ultimo in gioco, una foglia dà la sua velocità, l'uccellino si sveglia o si addormenta, la coppia di "gioca" avvia (ADR 0020).
+Nel menu si tocca direttamente la scelta (ADR 0020): i segni ‹ › cambiano il valore, il valore di Ambience o Sound li accende o li spegne, un fiore diventa l'ultimo in gioco, una foglia dà la sua velocità, l'uccellino si sveglia o si addormenta, Play o la sua coppia avviano.
 
 Con il telefono in verticale la tavoletta sta sopra il campo, e il rotolo pende da lei.
 
