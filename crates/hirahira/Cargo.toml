@@ -21,8 +21,19 @@ wasm-bindgen = "0.2.130"
 wasm-bindgen-futures = "0.4"
 web-time = "1"
 # Le impostazioni si ricordano nel localStorage della pagina (ADR 0013); gli sfondi si scaricano
-# con fetch e li decodifica il browser con createImageBitmap (ADR 0017).
-web-sys = { version = "0.3.107", features = ["Blob", "ImageBitmap", "Response", "Storage", "Window"] }
+# con fetch e li decodifica il browser con createImageBitmap (ADR 0017); se il gioco si ferma, un
+# evento lo dice alla pagina (ADR 0023).
+web-sys = { version = "0.3.107", features = [
+  "Blob",
+  "CustomEvent",
+  "CustomEventInit",
+  "Event",
+  "EventTarget",
+  "ImageBitmap",
+  "Response",
+  "Storage",
+  "Window",
+] }
 
 [lints]
 workspace = true

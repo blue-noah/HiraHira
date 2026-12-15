@@ -2,7 +2,7 @@
 
 ## Stato
 
-Accettata. Provata su macOS con l'esempio `menu` e nel browser, con WebGPU e con WebGL 2, anche in emulazione di un iPhone. Estende gli ADR 0006, 0010, 0013, 0016 e 0020.
+Accettata. Provata su macOS con l'esempio `menu` e nel browser, con WebGPU e, finché c'era, con WebGL 2 (ADR 0023), anche in emulazione di un iPhone. Estende gli ADR 0006, 0010, 0013, 0016 e 0020.
 
 ## Contesto
 
@@ -12,7 +12,7 @@ Il gioco non disegnava lettere: le cifre del punteggio sono sette segmenti fatti
 
 - stare nello stile del rotolo (ADR 0016): inchiostro su carta washi, elegante, niente aspetto da interfaccia standard;
 - essere nitido a ogni misura e su schermi Retina, perché il menu cresce con la finestra e su un telefono in verticale ha celle più grandi di quelle del campo;
-- funzionare con WebGPU e con WebGL 2.
+- funzionare nel browser, allora con WebGPU e con WebGL 2; dal 15 dicembre 2026 solo con WebGPU (ADR 0023).
 
 ## Decisione
 
@@ -28,7 +28,7 @@ Il gioco non disegnava lettere: le cifre del punteggio sono sette segmenti fatti
   2. il riempimento si taglia a orecchie (`fill.rs`). La profondità dei contorni dice quali sono pieni e quali buchi, ogni buco si unisce al suo contorno con un ponte, e poi si staccano i triangoli. Il tassellatore dei petali (ADR 0010) vale solo per forme stellate, e una "o" o una "s" non lo sono;
   3. attorno a ogni contorno c'è una frangia larga un pixel. Lo shader `glyph.wgsl` sposta di mezzo pixel verso il pieno i vertici interni e di mezzo pixel verso fuori quelli esterni, lungo la bisettrice dell'angolo, e la copertura sfuma da 1 a 0. L'orlo è morbido e preciso a ogni misura, senza campionamento multiplo e senza texture di glifi. Un test verifica che i triangoli di ogni glifo coprano esattamente l'area dei suoi contorni.
 
-  Ogni lettera è un'istanza (`Print`): origine, misura dell'em e di un pixel, inchiostro. I vertici di tutte le lettere stanno in un solo buffer con indici a 32 bit, che WebGL 2 accetta.
+  Ogni lettera è un'istanza (`Print`): origine, misura dell'em e di un pixel, inchiostro. I vertici di tutte le lettere stanno in un solo buffer con indici a 32 bit.
 - **L'aspetto.** L'inchiostro è quello dei segni del rotolo (`INK`) e lascia trasparire un poco la trama della carta: la texture delle pennellate (ADR 0010) lo schiarisce di un quarto al massimo. La riga di testo (`Line`) segue gli avanzamenti e la crenatura del font, con uno spazio in più tra le lettere se serve, come nel titolo; si allinea all'inizio o al centro.
 - **Il menu.** Ogni riga ha il nome a sinistra e il valore a destra, in inglese; le immagini restano sotto il testo, come illustrazione del valore (ADR 0013, ADR 0020).
 

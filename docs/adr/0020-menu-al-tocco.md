@@ -2,7 +2,7 @@
 
 ## Stato
 
-Accettata. Provata in Chromium con l'emulazione di un iPhone (390 × 844, eventi touch via CDP, fattore di scala 1 come nell'ADR 0019). Non ancora provata su un iPhone vero. Il testo, il mouse e i tocchi sulle parole sono venuti dopo, con l'ADR 0021, e sono provati anche in Chromium con il mouse, con WebGPU e con WebGL 2. Estende gli ADR 0013, 0016 e 0019.
+Accettata. Provata in Chromium con l'emulazione di un iPhone (390 × 844, eventi touch via CDP, fattore di scala 1 come nell'ADR 0019). Non ancora provata su un iPhone vero. Il testo, il mouse e i tocchi sulle parole sono venuti dopo, con l'ADR 0021, e sono provati anche in Chromium con il mouse, con WebGPU e, finché c'era, con WebGL 2 (ADR 0023). Estende gli ADR 0013, 0016 e 0019.
 
 ## Contesto
 

@@ -122,7 +122,7 @@ impl Polygon {
 }
 
 /// Le forme di tutti i fiori e di tutte le sagome in un solo buffer: gli indici di ogni forma contano già i vertici
-/// delle forme prima, perché WebGL 2 non sa spostare l'inizio dei vertici.
+/// delle forme prima, così ogni forma si disegna dallo stesso buffer senza spostare l'inizio dei vertici.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Library {
     /// I vertici di tutte le forme.
