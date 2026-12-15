@@ -674,8 +674,20 @@ struct BloomRun {
     start: [Rgb; bloom::COUNT],
     kinds: [u8; field::CELLS],
     counts: [u8; KINDS],
-    scanned: bool,
+    /// A che punto è la preparazione, un passo per fotogramma.
+    step: Step,
     petals_done: bool,
+}
+
+/// I passi della preparazione dello sboccio.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Step {
+    /// Si contano i fiori portati via, per tipo.
+    Scan,
+    /// Si scelgono i colori e la mappa dello sboccio.
+    Map,
+    /// Le immagini dei fiori portati via, dal tipo dato in poi.
+    Images(u8),
 }
 
 impl BloomRun {
@@ -690,7 +702,7 @@ impl BloomRun {
             start: [[0; 3]; bloom::COUNT],
             kinds: [0; field::CELLS],
             counts: [0; KINDS],
-            scanned: false,
+            step: Step::Scan,
             petals_done: false,
         }
     }
@@ -1603,7 +1615,7 @@ impl World {
     /// Quali fiori il vento porta via, poi i colori riservati e la tavola dei colori: due pezzi,
     /// in due quadri.
     fn prepare_bloom(&mut self, run: &mut BloomRun) {
-        if !run.scanned {
+        if run.step == Step::Scan {
             let phase = self.game.phase();
             let board = self.game.board();
             for position in Position::all().filter(|position| position.row.is_visible()) {
@@ -1621,26 +1633,40 @@ impl World {
                     u8::try_from(kind + 1).unwrap_or(0);
                 run.counts[kind] += 1;
             }
-            run.scanned = true;
+            run.step = Step::Map;
             return;
         }
         let canvas = self.canvas.get();
-        let mut usage = [0_u32; 64];
-        for (&count, kind_usage) in run.counts.iter().zip(&canvas.open_usage) {
-            for (total, pixels) in usage.iter_mut().zip(kind_usage) {
-                *total += u32::from(count) * pixels;
+        if run.step == Step::Map {
+            let mut usage = [0_u32; 64];
+            for (&count, kind_usage) in run.counts.iter().zip(&canvas.open_usage) {
+                for (total, pixels) in usage.iter_mut().zip(kind_usage) {
+                    *total += u32::from(count) * pixels;
+                }
+            }
+            let colours = bloom::Colours::choose(&usage, &canvas.distances);
+            run.start = colours.start.map(|colour| canvas.shifted[usize::from(colour) % 64]);
+            canvas.bloom_map = core::array::from_fn(|index| u8::try_from(index).unwrap_or(0));
+            for &(shifted, reserved) in colours.pairs() {
+                if let Some(fixed) = shifted.checked_sub(1) {
+                    canvas.bloom_map[usize::from(fixed)] = reserved;
+                }
+            }
+            run.step = Step::Images(0);
+            return;
+        }
+        // I fiori portati via, nei colori nuovi: solo i tipi della raffica, uno per fotogramma.
+        // La coda dei blit è ferma: si disegna dopo.
+        while let Step::Images(next) = run.step
+            && usize::from(next) < KINDS
+        {
+            let kind = usize::from(next);
+            run.step = Step::Images(next + 1);
+            if run.counts[kind] > 0 {
+                self.build_cookies(BLOSSOMS + 1 + kind..BLOSSOMS + 2 + kind);
+                return;
             }
         }
-        let colours = bloom::Colours::choose(&usage, &canvas.distances);
-        run.start = colours.start.map(|colour| canvas.shifted[usize::from(colour) % 64]);
-        canvas.bloom_map = core::array::from_fn(|index| u8::try_from(index).unwrap_or(0));
-        for &(shifted, reserved) in colours.pairs() {
-            if let Some(fixed) = shifted.checked_sub(1) {
-                canvas.bloom_map[usize::from(fixed)] = reserved;
-            }
-        }
-        // I fiori portati via, nei colori nuovi. La coda dei blit è ferma: si disegna dopo.
-        self.build_cookies(BLOSSOMS + 1..COOKIES);
         // Il primo quadro dello sboccio è il fiore com'era.
         for (&slot, &rgb) in bloom::SLOTS.iter().zip(&run.start) {
             self.colours.screen[slot] = rgb;
