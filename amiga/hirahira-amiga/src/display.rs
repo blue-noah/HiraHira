@@ -4,7 +4,7 @@
 //! puntatore nascosto, e gli sprite dell'hardware per ciò che si muove. Chiamate di sistema
 //! (ADR 0024), con quello che si è dovuto fare a mano per gli sprite descritto in [`Sprites`].
 
-use crate::copper::{Channel, Instruction, Program};
+use crate::copper::{self, Channel, Instruction, Program};
 use crate::sprites::{Chain, DUMMY_LINE, Origin};
 use crate::sys::exec;
 use crate::sys::graphics::{self, Graphics};
@@ -83,7 +83,16 @@ pub struct Display {
     back: usize,
     safe_to_write: bool,
     safe_to_change: bool,
+    /// Le righe di semiquadro, dalla prima del ViewPort, in cui il copper carica colori in un
+    /// altro banco: la barra di debug lì non scrive `COLOR00`.
+    banked: [u32; copper::BANKED_LINES / 32],
 }
+
+/// Le righe prima del ViewPort in cui la lista di sistema carica i colori.
+const SYSTEM_LOADS: u16 = 16;
+/// Le istruzioni del copper per riga, al più, con 6 piani hires: una stima per difetto, così le
+/// righe dei caricamenti sono di più.
+const MOVES_PER_LINE: u16 = 12;
 
 /// Il puntatore vuoto di prima di `pointerclass`: controllo, una riga trasparente e fine, in
 /// Chip RAM.
@@ -201,6 +210,7 @@ impl Display {
             back: 1,
             safe_to_write: true,
             safe_to_change: true,
+            banked: [u32::MAX; copper::BANKED_LINES / 32],
         };
         if display.open_all(palette, program) { Ok(display) } else { Err(Problem::NoScreen) }
     }
@@ -444,6 +454,39 @@ impl Display {
             unsafe { copins.write_volatile(u16::try_from(value).unwrap_or(0)) };
         }
         sprites.current = back;
+        self.banked = program.banked_lines(MOVES_PER_LINE);
+    }
+
+    /// La barra di debug: scrive `rgb`, `0RGB` a 12 bit, in `COLOR00`, appena il copper non sta
+    /// caricando colori in un altro banco, che cambierebbe un altro colore. La lista di sistema
+    /// rimette il colore vero in cima a ogni semiquadro.
+    pub fn bar(&self, rgb: u16) {
+        // Senza sprite non c'è la nostra lista, né la tavola delle righe.
+        let Some(sprites) = &self.sprites else {
+            return;
+        };
+        let top = sprites.origin.v;
+        loop {
+            // SAFETY: VPOSR e VHPOSR si leggono su ogni Amiga, senza effetti.
+            let (high, low) = unsafe {
+                (
+                    core::ptr::read_volatile((CUSTOM + 4) as *const u16),
+                    core::ptr::read_volatile((CUSTOM + 6) as *const u16),
+                )
+            };
+            let line = (high & 1) << 8 | low >> 8;
+            let banked = match line.checked_sub(top) {
+                None => line + SYSTEM_LOADS >= top,
+                Some(line) => {
+                    self.banked.get(usize::from(line) / 32).is_none_or(|word| word >> (line % 32) & 1 == 1)
+                }
+            };
+            if !banked {
+                break;
+            }
+        }
+        // SAFETY: COLOR00, con il banco 0 e LOCT spento in questa riga.
+        unsafe { core::ptr::write_volatile((CUSTOM + 0x180) as *mut u16, rgb) };
     }
 
     /// Vero se la coppia e i quadrati vanno sugli sprite dell'hardware.

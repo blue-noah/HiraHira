@@ -23,6 +23,7 @@ use crate::assets;
 use crate::bloom::{self, Rgb};
 use crate::controls::{Controls, Frames, Joystick, Pace};
 use crate::copper::{self, Colour, Program};
+use crate::debug::{self as overlay, Mode, Overlay, Sample, State};
 use crate::display::{self, CHANNELS, Chains, Display, LANDING, NUMBERS, PAIR, PETALS, Palette};
 use crate::field::{self, COLUMNS, Field, SIDE, Span, Stack, Tile};
 use crate::formats::{CLEAR, FIXED, Metrics, Painting, Sheet};
@@ -268,6 +269,9 @@ const EMA_ROWS: usize = EMA_CHANGING.height as usize;
 /// sprite dell'hardware: i fiori della stagione colore per colore, le immagini e le catene.
 struct Canvas {
     field: Field,
+    /// Il pannello di debug in chunky, e i buffer che non lo mostrano ancora com'è.
+    debug_pixels: [u8; overlay::WIDTH * overlay::HEIGHT],
+    debug_stale: [bool; 2],
     ema_image: [u8; EMA_WIDTH * EMA_ROWS],
     ema_composed: Option<Ema>,
     composed: [Option<Stack>; field::CELLS],
@@ -380,31 +384,57 @@ struct Colours {
 /// I numeri dei semiquadri, per la misura della velocità.
 #[derive(Default)]
 struct Stats {
-    fields: u32,
-    /// I semiquadri saltati: dal precedente ne è passato più di uno e mezzo.
-    skipped: u32,
-    /// I semiquadri in cui gli sprite sono arrivati in Chip RAM dopo la riga finta.
-    late: u32,
-    /// Le catene preparate per il semiquadro sbagliato, rifatte di corsa.
-    reprepared: u32,
-    work_total: u32,
-    work_max: u32,
-    draw_total: u32,
-    draw_max: u32,
-    draws: u32,
-    busy_max: u32,
-    /// Il lavoro massimo fuori dal cambio di dipinto, che si fa a schermo spento.
-    still_max: u32,
-    over_budget: u32,
-    elapsed: u32,
-    previous: u32,
     /// Il caricamento dell'ultimo dipinto: decompressione e conversione a piani, in µs.
     unpack: u32,
     c2p: u32,
     /// Le istruzioni della UCopList diverse dal programma.
     copper_wrong: u32,
-    /// Le parti del lavoro, in µs: l'attesa del buffer, il disegno, i colori, gli sprite.
-    parts: [Part; 4],
+    /// Le misure per momento della partita: calma, sboccio, petali, cambio di stagione.
+    moments: [Moment; 4],
+}
+
+/// Le misure di un momento della partita, giro per giro del ciclo.
+#[derive(Clone, Copy, Default)]
+struct Moment {
+    /// I giri del ciclo: uno per semiquadro, se nessuno si salta.
+    fields: u32,
+    /// I semiquadri passati senza un giro.
+    skipped: u32,
+    /// I semiquadri in cui gli sprite sono arrivati in Chip RAM dopo la riga finta.
+    late: u32,
+    /// Le catene preparate per la parità sbagliata, rifatte di corsa.
+    reprepared: u32,
+    /// Il lavoro di un giro, dopo il vertical blank; poi le sue parti, in µs.
+    work: Part,
+    ticks: Part,
+    draw: Part,
+    colours: Part,
+    sprites: Part,
+}
+
+/// I momenti della partita, per le misure.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Moments {
+    /// La coppia cade: nessuno sboccio, nessun petalo, il dipinto fermo.
+    Calm = 0,
+    /// Un gruppo sboccia, o i fiori cadono dopo.
+    Bloom = 1,
+    /// Volano i petali.
+    Petals = 2,
+    /// Il dipinto si spegne, cambia o si accende.
+    Change = 3,
+}
+
+impl Moments {
+    /// Il nome per il pannello di debug.
+    const fn name(self) -> &'static [u8] {
+        match self {
+            Self::Calm => b"CALM",
+            Self::Bloom => b"BLOOM",
+            Self::Petals => b"PETALS",
+            Self::Change => b"CHANGE",
+        }
+    }
 }
 
 /// Il tempo di una parte del lavoro, in µs.
@@ -413,6 +443,12 @@ struct Part {
     total: u32,
     max: u32,
     count: u32,
+}
+
+impl Part {
+    fn average(&self) -> u32 {
+        self.total / self.count.max(1)
+    }
 }
 
 impl Part {
@@ -457,6 +493,9 @@ struct World {
     /// Il semiquadro per cui sono pronte le catene.
     prepared: Option<u8>,
     field_count: u32,
+    /// Il livello di debug, e l'inizio del giro prima, in tick dell'EClock.
+    debug: Overlay,
+    previous_begin: u32,
 }
 
 /// Uno sboccio: a quale raffica o onda del core appartiene, da quanti tick è cominciata e quanti
@@ -556,6 +595,10 @@ fn run(task: Ptr, arguments: Arguments) -> i32 {
         Block::new(64 * 1024 + 4096, exec::MEMF_PUBLIC),
         Block::new(16 * 1024, exec::MEMF_PUBLIC),
     );
+    // La cache dei dati: AROS la lascia spenta, e senza ogni variabile sulla pila costa un
+    // accesso alla Fast RAM. All'uscita torna com'era.
+    let data_cache = exec::CACRF_ENABLE_D | exec::CACRF_DBE;
+    let cache = exec::cache_control(data_cache, data_cache);
     let result = match (Game::new(Rules::default(), seed), canvas, blocks) {
         (Ok(game), Some(canvas), (Some(painting), Some(sheet), Some(digits))) => {
             let shown = look::painting(start);
@@ -596,6 +639,8 @@ fn run(task: Ptr, arguments: Arguments) -> i32 {
                 petal_wait: 0,
                 prepared: None,
                 field_count: 0,
+                debug: Overlay::NEW,
+                previous_begin: 0,
             };
             // SAFETY: memoria nostra, grande quanto un World.
             unsafe { memory.write(world) };
@@ -612,6 +657,7 @@ fn run(task: Ptr, arguments: Arguments) -> i32 {
             RETURN_FAIL
         }
     };
+    let _ = exec::cache_control(cache, data_cache);
     // SAFETY: allocata qui sopra con questa misura.
     unsafe { exec::free_mem(memory.cast(), size) };
     drop(timer_device);
@@ -955,9 +1001,14 @@ impl World {
     }
 
     fn run_fields(&mut self, display: &mut Display, joystick: Option<LowLevel>) -> i32 {
+        let frequency = self.timer.map_or(709_379, |timer| timer.read_e_clock().1);
         loop {
             while let Some(code) = display.next_key() {
-                self.controls.key(code);
+                if code == overlay::KEY {
+                    self.toggle_debug();
+                } else {
+                    self.controls.key(code);
+                }
             }
             if self.controls.quit() {
                 return RETURN_OK;
@@ -966,14 +1017,16 @@ impl World {
                 .map_or_else(read_registers, |joystick| Joystick::from_port(joystick.read_joy_port(1)));
             let buttons = self.controls.buttons(stick);
             display.wait_field();
-            let parity = Display::parity();
-            if self.prepared != Some(parity) {
-                self.prepare_sprites(parity);
-                self.stats.reprepared += 1;
-            }
-            self.stats.late += u32::from(display.commit(&self.canvas.get().chains));
-            self.prepared = None;
             let begin = self.eclock();
+            self.bar(display, overlay::bar::COMMIT);
+            let parity = Display::parity();
+            let reprepared = self.prepared != Some(parity);
+            if reprepared {
+                self.prepare_sprites(parity);
+            }
+            let late = display.commit(&self.canvas.get().chains);
+            self.prepared = None;
+            self.bar(display, overlay::bar::CORE);
             let fields = self.timer.map_or(1, |timer| {
                 let (now, frequency) = timer.read_e_clock();
                 self.frames.passed(now, frequency / 50)
@@ -985,30 +1038,60 @@ impl World {
                     }
                 }
             }
+            let ticked = self.eclock();
             self.field_count = self.field_count.wrapping_add(1);
-            let mut drew = None;
+            let (mut drawn, mut coloured) = (ticked, ticked);
             if self.field_count % 2 == 0 {
-                let start = self.eclock();
+                self.bar(display, overlay::bar::DRAW);
                 display.wait_safe();
-                let safe = self.eclock();
                 self.fade_step();
                 self.draw(display);
-                let drawn = self.eclock();
+                drawn = self.eclock();
+                self.bar(display, overlay::bar::COLOURS);
                 self.flush_colours(display);
-                let coloured = self.eclock();
                 display.swap();
-                drew = Some(self.eclock().wrapping_sub(start));
-                self.stats.parts[0].add(self.micros(safe.wrapping_sub(start)));
-                self.stats.parts[1].add(self.micros(drawn.wrapping_sub(safe)));
-                self.stats.parts[2].add(self.micros(coloured.wrapping_sub(drawn)));
+                coloured = self.eclock();
             }
             self.pair_wait = self.pair_wait.saturating_sub(1);
             self.petal_wait = self.petal_wait.saturating_sub(1);
-            let sprites = self.eclock();
+            self.bar(display, overlay::bar::SPRITES);
             self.prepare_sprites(parity ^ 1);
             self.prepared = Some(parity ^ 1);
-            self.stats.parts[3].add(self.micros(self.eclock().wrapping_sub(sprites)));
-            self.measure(begin, drew);
+            let end = self.eclock();
+            self.bar(display, self.paper_bar());
+            let moment = &mut self.stats.moments[self.moment() as usize];
+            moment.fields += 1;
+            moment.skipped += fields.saturating_sub(1);
+            moment.late += u32::from(late);
+            moment.reprepared += u32::from(reprepared);
+            let micros = |ticks: u32| ticks.saturating_mul(1000) / (frequency / 1000).max(1);
+            moment.work.add(micros(end.wrapping_sub(begin)));
+            moment.ticks.add(micros(ticked.wrapping_sub(begin)));
+            if drawn != ticked {
+                moment.draw.add(micros(drawn.wrapping_sub(ticked)));
+                moment.colours.add(micros(coloured.wrapping_sub(drawn)));
+            }
+            moment.sprites.add(micros(end.wrapping_sub(coloured)));
+            if self.debug.mode != Mode::Off {
+                let sample = Sample {
+                    work: micros(end.wrapping_sub(begin)),
+                    ticks: micros(ticked.wrapping_sub(begin)),
+                    draw: (drawn != ticked).then(|| micros(drawn.wrapping_sub(ticked))),
+                    colours: micros(coloured.wrapping_sub(drawn)),
+                    sprites: micros(end.wrapping_sub(coloured)),
+                    skipped: fields.saturating_sub(1),
+                    late,
+                };
+                if self.debug.field(&sample, begin.wrapping_sub(self.previous_begin), frequency) {
+                    // SAFETY: il nostro task, con la pila segnata all'inizio.
+                    let used = unsafe { stack::used(exec::this_task()) };
+                    let state = State { stack: (used, STACK), moment: self.moment().name() };
+                    self.debug.finish(&state, frequency);
+                    self.debug.render(&mut self.canvas.get().debug_pixels);
+                    self.canvas.get().debug_stale = [true; 2];
+                }
+            }
+            self.previous_begin = begin;
         }
     }
 
@@ -1382,6 +1465,7 @@ impl World {
             let canvas = self.canvas.get();
             canvas.drawn[back] = [None; field::CELLS];
             canvas.ema[back] = None;
+            canvas.debug_stale[back] = self.debug.mode != Mode::Off;
         }
         let sprites = self.look.sprites(&self.game, false);
         // SAFETY: il buffer è una BitMap a 6 piani.
@@ -1455,40 +1539,63 @@ impl World {
                 canvas.drawn[back][index] = canvas.composed[index];
             }
         }
+        // Il pannello di debug, o il dipinto che torna al suo posto.
+        if canvas.debug_stale[back] {
+            planes.write(
+                &canvas.debug_pixels,
+                overlay::WIDTH,
+                overlay::CORNER,
+                overlay::WIDTH / 16,
+                overlay::HEIGHT,
+            );
+            canvas.debug_stale[back] = false;
+        }
     }
 
-    /// Il tempo di lavoro del semiquadro, e la distanza dal precedente, in tick dell'EClock.
-    fn measure(&mut self, begin: u32, drew: Option<u32>) {
-        if self.timer.is_none() {
-            return;
+    /// F10: il livello di debug passa al modo dopo. Spento, il pannello torna dipinto.
+    fn toggle_debug(&mut self) {
+        self.debug.mode = self.debug.mode.next();
+        let canvas = self.canvas.get();
+        if self.debug.mode == Mode::Off {
+            let painting = self.painting.read();
+            let (left, top) = overlay::CORNER;
+            for (y, row) in canvas.debug_pixels.as_chunks_mut::<{ overlay::WIDTH }>().0.iter_mut().enumerate()
+            {
+                if let Some(source) =
+                    painting.get((top + y) * SCREEN + left..(top + y) * SCREEN + left + overlay::WIDTH)
+                {
+                    row.copy_from_slice(source);
+                }
+            }
+        } else {
+            self.debug.render(&mut canvas.debug_pixels);
         }
-        let now = self.eclock();
-        let work = self.micros(now.wrapping_sub(begin));
-        let gap = (self.stats.previous != 0).then(|| self.micros(begin.wrapping_sub(self.stats.previous)));
-        let drew = drew.map(|ticks| self.micros(ticks));
-        let busy = matches!(self.game.phase(), Phase::Clearing(_) | Phase::Sweeping);
-        let still = self.fade == Fade::Still;
-        let stats = &mut self.stats;
-        stats.fields += 1;
-        stats.work_total = stats.work_total.saturating_add(work);
-        stats.work_max = stats.work_max.max(work);
-        if busy {
-            stats.busy_max = stats.busy_max.max(work);
+        canvas.debug_stale = [true; 2];
+    }
+
+    /// La barra di debug: `COLOR00` prende il colore della fase, se è accesa.
+    fn bar(&self, display: &Display, rgb: u16) {
+        if self.debug.mode == Mode::Bar {
+            display.bar(rgb);
         }
-        if still {
-            stats.still_max = stats.still_max.max(work);
+    }
+
+    /// Il colore 0 vero, a 12 bit, per il tempo in cui il ciclo aspetta.
+    fn paper_bar(&self) -> u16 {
+        copper::split(self.colours.screen[0]).0
+    }
+
+    /// Il momento della partita, per le misure.
+    fn moment(&self) -> Moments {
+        if self.fade != Fade::Still {
+            Moments::Change
+        } else if self.bloom.is_some() || matches!(self.game.phase(), Phase::Clearing(_) | Phase::Sweeping) {
+            Moments::Bloom
+        } else if !self.petals.is_empty() {
+            Moments::Petals
+        } else {
+            Moments::Calm
         }
-        stats.over_budget += u32::from(work > 20_000);
-        if let Some(drew) = drew {
-            stats.draws += 1;
-            stats.draw_total = stats.draw_total.saturating_add(drew);
-            stats.draw_max = stats.draw_max.max(drew);
-        }
-        if let Some(gap) = gap {
-            stats.elapsed = stats.elapsed.saturating_add(gap);
-            stats.skipped += u32::from(gap > 30_000);
-        }
-        stats.previous = begin;
     }
 
     /// Le misure della velocità, sulla console dell'emulatore.
@@ -1500,31 +1607,31 @@ impl World {
         // SAFETY: il nostro task, con la pila segnata all'inizio.
         let used = unsafe { stack::used(exec::this_task()) };
         debug::print(b"stack used %ld of %ld\n\0", &[used, STACK]);
-        debug::print(
-            b"fields %ld, skipped %ld, sprites late %ld\n\0",
-            &[stats.fields, stats.skipped, stats.late],
-        );
-        debug::print(
-            b"work avg %ld us, max %ld us, over 20 ms %ld\n\0",
-            &[stats.work_total / stats.fields.max(1), stats.work_max, stats.over_budget],
-        );
-        debug::print(
-            b"draw avg %ld us, max %ld us, busiest clear %ld us\n\0",
-            &[stats.draw_total / stats.draws.max(1), stats.draw_max, stats.busy_max],
-        );
-        debug::print(
-            b"max without season change %ld us, reprepared %ld\n\0",
-            &[stats.still_max, stats.reprepared],
-        );
-        let tenths = stats.fields.saturating_mul(10_000) / (stats.elapsed / 1000).max(1);
-        debug::print(b"fields per second x10 %ld\n\0", &[tenths]);
         debug::print(b"copper mismatches %ld\n\0", &[stats.copper_wrong]);
-        let [wait, draw, colours, sprites] =
-            stats.parts.map(|part| [part.total / part.count.max(1), part.max]);
-        debug::print(b"wait for buffer avg %ld us, max %ld us\n\0", &wait);
-        debug::print(b"draw avg %ld us, max %ld us\n\0", &draw);
-        debug::print(b"colours avg %ld us, max %ld us\n\0", &colours);
-        debug::print(b"sprites avg %ld us, max %ld us\n\0", &sprites);
+        for (index, moment) in stats.moments.iter().enumerate() {
+            let name: &[u8] = match index {
+                0 => b"calm   %ld fields, skipped %ld, late %ld, reprepared %ld\n\0",
+                1 => b"bloom  %ld fields, skipped %ld, late %ld, reprepared %ld\n\0",
+                2 => b"petals %ld fields, skipped %ld, late %ld, reprepared %ld\n\0",
+                _ => b"change %ld fields, skipped %ld, late %ld, reprepared %ld\n\0",
+            };
+            debug::print(name, &[moment.fields, moment.skipped, moment.late, moment.reprepared]);
+            debug::print(
+                b"  work avg %ld max %ld; ticks %ld %ld\n\0",
+                &[moment.work.average(), moment.work.max, moment.ticks.average(), moment.ticks.max],
+            );
+            debug::print(
+                b"  draw %ld %ld; colours %ld %ld; sprites %ld %ld\n\0",
+                &[
+                    moment.draw.average(),
+                    moment.draw.max,
+                    moment.colours.average(),
+                    moment.colours.max,
+                    moment.sprites.average(),
+                    moment.sprites.max,
+                ],
+            );
+        }
     }
 }
 

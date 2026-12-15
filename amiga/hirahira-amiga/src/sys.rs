@@ -251,6 +251,23 @@ pub mod exec {
         exec(-138, &mut Regs::default());
     }
 
+    /// La cache dei dati del 68030, nei bit di `CacheControl`.
+    pub const CACRF_ENABLE_D: u32 = 1 << 8;
+    /// Il riempimento a raffica della cache dei dati.
+    pub const CACRF_DBE: u32 = 1 << 12;
+
+    /// `CacheControl(bits, mask)`: cambia i bit della cache in `mask` e dà quelli di prima.
+    ///
+    /// Sulle acceleratrici del 1200 la scheda dice al 68030 di non tenere in cache la Chip RAM e
+    /// i registri dei chip, con il segnale CIIN: la cache dei dati vale solo per la Fast RAM.
+    #[must_use]
+    pub fn cache_control(bits: u32, mask: u32) -> u32 {
+        let mut regs = Regs::default();
+        regs.d[0] = bits;
+        regs.d[1] = mask;
+        exec(-648, &mut regs)
+    }
+
     /// `CreateMsgPort()`: nulla se manca la memoria o un segnale.
     #[must_use]
     pub fn create_msg_port() -> Ptr {

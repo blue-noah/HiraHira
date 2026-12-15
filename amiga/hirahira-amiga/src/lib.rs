@@ -12,6 +12,7 @@ pub mod arguments;
 pub mod bloom;
 pub mod controls;
 pub mod copper;
+pub mod debug;
 pub mod field;
 pub mod formats;
 pub mod look;

@@ -212,6 +212,13 @@ mod tests {
     use super::*;
 
     #[test]
+    fn f10_is_left_to_the_debug_layer() {
+        let mut controls = Controls::default();
+        controls.key(0x59);
+        assert_eq!(controls, Controls::default());
+    }
+
+    #[test]
     fn frames_follow_the_clock() {
         let mut frames = Frames::default();
         assert_eq!(frames.passed(1000, 100), 1);
