@@ -17,7 +17,7 @@ Il design è nel documento di design; le decisioni architetturali in [`docs/adr`
 | `crates/hirahira_assets` | lo strumento che prepara gli sfondi |
 | `assets/art` | sfondi sorgente e tavola di concept, con il brief per rigenerarli |
 | `assets/build` | sfondi pronti per il gioco: QOI per macOS, generati da `hirahira-assets`, e WebP per il browser in `web/` |
-| `amiga` | la versione per Amiga 1200 AGA, in C: toolchain, "hello AGA" e la prova di Rust su m68k (ADR 0024) |
+| `amiga` | la versione per Amiga 1200 AGA, in Rust: il gioco su disco ADF, le correzioni del backend m68k di LLVM, la prova di Rust e "hello AGA" (ADR 0024) |
 | `docs/adr` | decisioni architetturali |
 
 Si gioca nel browser su <https://hirahira.keepcalm.fun/play>, con WebGPU: Chrome o Edge, Safari 26 o successivi, Firefox dove WebGPU è attivo. Senza WebGPU la pagina lo spiega invece di aprire il gioco (ADR 0023). La home page <https://hirahira.keepcalm.fun> presenta il gioco in inglese. Il sito si aggiorna da solo a ogni unione in `main` (ADR 0015).
@@ -55,9 +55,11 @@ Il profilo `web` ottimizza per il peso (`opt-level = "z"`). Il wasm pesa circa 0
 
 ## Amiga
 
-La versione per Amiga 1200 AGA con 030 è in `amiga/` (ADR 0024, piano `docs/plans/porting-amiga.md`). Per ora c'è il passo 2: un programma che apre uno schermo a 256 colori con un dipinto del giardino e torna al Workbench con un tasto, un clic o il fuoco. Servono:
+La versione per Amiga 1200 AGA con 030 è in `amiga/` (ADR 0024, piano `docs/plans/porting-amiga.md`), tutta in Rust. C'è la prima versione giocabile, `amiga/hirahira-amiga`, su disco ADF: il campo sul dipinto della stagione, con kakejiku ed ema, punteggio e prossime coppie, e il cambio di stagione; senza suono e senza menu. Si gioca con la tastiera, come sotto, o con il joystick, dove il fuoco ruota; Esc esce. C'è ancora "hello AGA" del passo 2, in C. Servono:
 
-- docker o podman: il compilatore, amiga-gcc di bebbo, è in un'immagine per amd64 fissata per digest;
+- docker o podman: ld di GNU binutils per m68k è in un'immagine nostra, vlink e amiga-gcc di bebbo in un'immagine per amd64 fissata per digest;
+- il nostro llc, con le correzioni del backend m68k di LLVM: `amiga/llvm-patches/build-llc.sh`, circa 7 minuti la prima volta (`amiga/llvm-patches/README.md`);
+- Rust nightly, quello di `amiga/hirahira-amiga/rust-toolchain.toml`, con `rust-src`; uv per gli amitools del disco;
 - [Copperline](https://github.com/CopperlineHQ/Copperline) per provarlo: `brew tap copperlinehq/copperline https://github.com/CopperlineHQ/Copperline`, `brew trust copperlinehq/copperline` e `brew install copperline`, oppure il `.dmg` della release. Parte con la ROM AROS inclusa; per una Kickstart vera, `rom` in `amiga/a1200.toml`.
 
 ```sh
@@ -66,6 +68,11 @@ make -C amiga run          # lo avvia in Copperline, sull'A1200 con 030 a 50 MHz
 make -C amiga check        # senza finestra: schermo uguale al dipinto, pixel per pixel, e uscita con 0
 make -C amiga rust-probe   # la prova di Rust su m68k: oggi fallisce, per il backend di LLVM
 make -C amiga rust-probe-patched  # la stessa prova con il nostro llc (amiga/llvm-patches): passa
+make -C amiga game         # il gioco, amiga/build/game/HiraHira
+make -C amiga game-run     # lo avvia in Copperline; GAME_ARGS=DEMO lo fa giocare da solo
+make -C amiga game-demo    # senza finestra: il gioco gioca la partita di riferimento, esce con 0 se l'impronta torna
+make -C amiga adf          # il disco avviabile amiga/build/hirahira.adf
+copperline --config amiga/a1200.toml --floppy-speed 0 amiga/build/hirahira.adf   # lo avvia dal disco
 uv run amiga/tools/background.py assets/art/backgrounds/garden-spring.jpeg \
     amiga/hello/garden-spring.bin amiga/hello/garden-spring.png   # rigenera il dipinto a 192 colori
 ```

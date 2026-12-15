@@ -1,8 +1,8 @@
-# 24. Amiga 1200: C con le chiamate di sistema, 320×256 a 256 colori, Copperline
+# 24. Amiga 1200: Rust con le chiamate di sistema, 320×256 a 256 colori, Copperline
 
 ## Stato
 
-Accettata il 15 dicembre 2026 per il passo 2 del piano `porting-amiga.md`: toolchain e "hello AGA", provati in Copperline con la ROM AROS. La prova di Rust su m68k è fallita per errori del backend m68k di LLVM; ripetuta con quattro correzioni nostre al backend, è riuscita (piano, sezione 8), e la scelta tra C e Rust va rivista con l'utente prima del passo 1. Estende gli ADR 0002, 0003 e 0006.
+Accettata il 15 dicembre 2026 per il passo 2 del piano `porting-amiga.md`: toolchain e "hello AGA", provati in Copperline con la ROM AROS. La prova di Rust su m68k è fallita per errori del backend m68k di LLVM; ripetuta con quattro correzioni nostre al backend, è riuscita (piano, sezione 8). Rivista lo stesso giorno: l'utente ha scelto tutto in Rust, l'opzione (c) del piano, e la prima versione giocabile è in `amiga/hirahira-amiga`. Il C resta la via d'uscita. Estende gli ADR 0002, 0003 e 0006.
 
 ## Contesto
 
@@ -19,6 +19,16 @@ Il gioco Rust usa wgpu, winit e cpal, che non esistono per AmigaOS. Il core inve
 
 ### Linguaggio e compilatore
 
+**Dal 15 dicembre 2026, Rust.** Il gioco è un crate `no_std` fuori dal workspace, `amiga/hirahira-amiga`, che usa `hirahira_core` e `hirahira_garden` così come sono, per `m68k-unknown-none-elf`:
+
+- rustc nightly con `-C save-temps` lascia il bitcode dopo la LTO; lo compila il nostro llc, l'LLVM del nightly con sei patch al backend m68k (`amiga/llvm-patches/`), con il modello di codice "large"; ld di GNU binutils e vlink fanno l'eseguibile Hunk;
+- le librerie di AmigaOS si chiamano con binding scritti a mano, base della libreria più LVO, attraverso una funzione in assembler GNU (`src/call.s`). Niente libnix: `_start` è nostro;
+- gli asset entrano nell'eseguibile: un solo file, niente codice per leggere dal disco, e il cambio di stagione non aspetta il floppy (piano, sezione 5);
+- il cancello è l'impronta della partita di riferimento in Copperline, `8007f19c`, dalla prova (`make rust-probe-patched`) e dal gioco (`make game-demo`);
+- se il backend sbagliasse in un modo che non si può aggirare né correggere, si torna al C descritto qui sotto.
+
+Fino al 15 dicembre 2026, e come via d'uscita:
+
 - **C99** con le estensioni GNU che servono agli header dell'NDK (`-std=gnu99`), compilato da **amiga-gcc di bebbo** (Stefan Franke). Si usa la build di AmigaPorts con GCC 16.2, impacchettata da Stefan Reinauer nell'immagine `docker.io/stefanreinauer/amiga-gcc:gcc-v16.2-20261201`, **fissata per digest** nel `Makefile`. L'immagine contiene anche:
   - vasm e vlink di Volker Barthelmann e Frank Wille;
   - l'NDK 3.2 e libnix;
@@ -26,7 +36,7 @@ Il gioco Rust usa wgpu, winit e cpal, che non esistono per AmigaOS. Il core inve
 - L'immagine esiste **solo per amd64**. Sul Mac gira emulata da podman o docker, e per compilare C basta.
 - `make amiga`, nella cartella `amiga/`, lancia il container con docker o podman. In CI compila nello stesso container.
 - Si compila per il 68020, come l'A1200 di serie, e si ottimizza per il 68030 (`-m68020 -mtune=68030`). Si usa libnix, senza ixemul.
-- **Rust no, per ora.** La prova di fattibilità del passo 2 ha compilato `hirahira_core` così com'è per `m68k-unknown-none-elf`, con il nightly del 13 dicembre 2026 e LLVM 23.1.7. Ne è uscito un eseguibile Hunk di 10 KB che parte e finisce, ma gioca una partita diversa: l'impronta è `367c0065` invece di `8007f19c`. Il backend m68k produce codice sbagliato in due punti, descritti nel piano, sezione 8: una `move.l` che cambia i flag tra un confronto e il salto, e una costante `0xFFFF` caricata con `movea.w`, che la estende con il segno. Non si aggira nel nostro codice: capita in qualunque `select`. `make rust-probe` ripete la prova, ed è il cancello per tornare a Rust.
+- **Rust no, per ora** (superato: sopra). La prova di fattibilità del passo 2 ha compilato `hirahira_core` così com'è per `m68k-unknown-none-elf`, con il nightly del 13 dicembre 2026 e LLVM 23.1.7. Ne è uscito un eseguibile Hunk di 10 KB che parte e finisce, ma gioca una partita diversa: l'impronta è `367c0065` invece di `8007f19c`. Il backend m68k produce codice sbagliato in due punti, descritti nel piano, sezione 8: una `move.l` che cambia i flag tra un confronto e il salto, e una costante `0xFFFF` caricata con `movea.w`, che la estende con il segno. Non si aggira nel nostro codice: capita in qualunque `select`. `make rust-probe` ripete la prova, ed è il cancello per tornare a Rust.
 - **La prova con il nostro llc.** Bisecando ancora sono usciti altri due errori: `divu.l` e `divs.l` codificati male, e l'indice perso negli indirizzi sulla pila. Corretti tutti e quattro con patch locali in `amiga/llvm-patches/`, che non si propongono a LLVM, l'llc del nightly con il solo target M68k compila il bitcode di rustc, e la partita dà `8007f19c` con ogni `opt-level` provato (`make rust-probe-patched`). La raccomandazione del piano è passare a tutto in Rust, con llc in CI; finché l'utente non decide, vale quanto sopra.
 
 ### Il sistema operativo
@@ -84,7 +94,9 @@ La base di codice Amiga è separata dal gioco Rust, ma vale lo stesso principio 
 
 ## Conseguenze
 
-- Il core va riscritto in C, solo interi, e una prova di identità con le tracce del core Rust lo tiene uguale (passo 1). La prova gira anche dentro Copperline, quindi controlla pure il compilatore m68k.
+- Con Rust il core non si riscrive: è lo stesso delle altre piattaforme, e l'impronta in Copperline controlla il compilatore m68k. Il nostro llc va in CI (passo 1 corretto), e le patch si riapplicano a ogni nuovo nightly.
+- Con 8 bitplane il blitter non basta a ridisegnare il campo a ogni fotogramma: il gioco compone le celle con la CPU, sempre senza prendere il sistema (piano, sezione 4).
+- Prima della scelta di Rust: il core andava riscritto in C, solo interi, e una prova di identità con le tracce del core Rust lo teneva uguale.
 - La CI ha un job `amiga`: compila nell'immagine fissata e prova l'eseguibile in Copperline con la ROM AROS.
 - Per giocare con la Kickstart vera serve una ROM comprata, per esempio con Amiga Forever di Cloanto. Il file non va nel repository.
 - Se il backend m68k di LLVM viene corretto, `make rust-probe` lo dirà, e il passo 1 può tornare al core Rust come libreria.
