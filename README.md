@@ -17,6 +17,7 @@ Il design è nel documento di design; le decisioni architetturali in [`docs/adr`
 | `crates/hirahira_assets` | lo strumento che prepara gli sfondi |
 | `assets/art` | sfondi sorgente e tavola di concept, con il brief per rigenerarli |
 | `assets/build` | sfondi pronti per il gioco: QOI per macOS, generati da `hirahira-assets`, e WebP per il browser in `web/` |
+| `amiga` | la versione per Amiga 1200 AGA, in C: toolchain, "hello AGA" e la prova di Rust su m68k (ADR 0024) |
 | `docs/adr` | decisioni architetturali |
 
 Si gioca nel browser su <https://hirahira.keepcalm.fun/play>, con WebGPU: Chrome o Edge, Safari 26 o successivi, Firefox dove WebGPU è attivo. Senza WebGPU la pagina lo spiega invece di aprire il gioco (ADR 0023). La home page <https://hirahira.keepcalm.fun> presenta il gioco in inglese. Il sito si aggiorna da solo a ogni unione in `main` (ADR 0015).
@@ -51,6 +52,22 @@ uv run scripts/glyphs.py                      # rigenera le lettere del menu da 
 - facoltativo, `wasm-opt` di binaryen (`brew install binaryen`), che toglie circa 0,45 MB al wasm. Se manca, lo script avvisa e il pacchetto funziona lo stesso, solo più pesante. Con `HIRAHIRA_WASM_OPT=required`, come in CI, la sua mancanza è un errore.
 
 Il profilo `web` ottimizza per il peso (`opt-level = "z"`). Il wasm pesa circa 0,55 MB, 0,21 MB con brotli: nel browser c'è solo WebGPU, senza il ripiego su WebGL 2 (ADR 0023). Il menu è scritto con EB Garamond, sotto la SIL Open Font License: la licenza sta in `assets/fonts/OFL.txt` e il pacchetto la pubblica in `licenses/EBGaramond-OFL.txt` (ADR 0021). Gli sfondi non sono nel wasm: sono WebP in `web/dist/backgrounds`, e il gioco li scarica dopo essere partito, prima quello della stagione iniziale (ADR 0017).
+
+## Amiga
+
+La versione per Amiga 1200 AGA con 030 è in `amiga/` (ADR 0024, piano `docs/plans/porting-amiga.md`). Per ora c'è il passo 2: un programma che apre uno schermo a 256 colori con un dipinto del giardino e torna al Workbench con un tasto, un clic o il fuoco. Servono:
+
+- docker o podman: il compilatore, amiga-gcc di bebbo, è in un'immagine per amd64 fissata per digest;
+- [Copperline](https://github.com/CopperlineHQ/Copperline) per provarlo: `brew tap copperlinehq/copperline https://github.com/CopperlineHQ/Copperline`, `brew trust copperlinehq/copperline` e `brew install copperline`, oppure il `.dmg` della release. Parte con la ROM AROS inclusa; per una Kickstart vera, `rom` in `amiga/a1200.toml`.
+
+```sh
+make -C amiga amiga        # compila amiga/build/hello, un eseguibile Hunk
+make -C amiga run          # lo avvia in Copperline, sull'A1200 con 030 a 50 MHz
+make -C amiga check        # senza finestra: schermo uguale al dipinto, pixel per pixel, e uscita con 0
+make -C amiga rust-probe   # la prova di Rust su m68k: oggi fallisce, per il backend di LLVM
+uv run amiga/tools/background.py assets/art/backgrounds/garden-spring.jpeg \
+    amiga/hello/garden-spring.bin amiga/hello/garden-spring.png   # rigenera il dipinto a 192 colori
+```
 
 ## Comandi di gioco
 

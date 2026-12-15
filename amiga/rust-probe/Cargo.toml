@@ -1,0 +1,25 @@
+# La prova di fattibilità di Rust sull'Amiga (piano docs/plans/porting-amiga.md, ADR 0024): un
+# eseguibile tutto in Rust, senza libnix, che gioca la partita di riferimento con il core e dice
+# se l'impronta è quella del Mac. Si lancia con `make rust-probe` dalla cartella amiga/.
+[package]
+name = "hirahira_amiga_probe"
+description = "La partita di riferimento del core, tutta in Rust, su un Amiga emulato"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license-file = "../../LICENSE"
+
+[lib]
+crate-type = ["staticlib"]
+
+[dependencies]
+hirahira_amiga_core = { path = "../rust-core" }
+
+[profile.release]
+opt-level = 2
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+debug = false
+
+[workspace]

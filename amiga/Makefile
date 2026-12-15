@@ -1,0 +1,92 @@
+# HiraHira per Amiga 1200 AGA (ADR 0024, piano docs/plans/porting-amiga.md).
+#
+#   make amiga    compila build/hello, un eseguibile Hunk, nel container del compilatore
+#   make run      lo avvia in Copperline, sull'A1200 con 030 di a1200.toml
+#   make check    lo avvia in Copperline senza finestra, con la ROM AROS: confronta lo schermo
+#                 pixel per pixel con hello/garden-spring.png, preme spazio e controlla che il
+#                 programma esca con 0. Se non esce, alla fine c'è build/timeout.png
+#   make rust-probe  la prova di Rust: il core compilato per il 68030 gioca la partita di
+#                 riferimento in Copperline; esce con 0 solo se l'impronta è quella del Mac
+#   make clean    toglie build/
+#
+# Fuori dal container `make amiga` lancia docker o podman con l'immagine fissata per digest e,
+# dentro, rilancia se stesso. In CI il job gira già nell'immagine, e compila direttamente.
+
+# amiga-gcc di bebbo (Stefan Franke), GCC 16.2, nella build di AmigaPorts impacchettata da
+# Stefan Reinauer: con vasm, vlink, l'NDK 3.2 e gli amitools. Solo linux/amd64.
+IMAGE := docker.io/stefanreinauer/amiga-gcc:gcc-v16.2-20261201@sha256:865f6c777afee2047d99f5b590034ff36c350c54bf4db1318add1aad452344b6
+
+BUILD := build
+CC := m68k-amigaos-gcc
+VASM := vasmm68k_mot
+
+# C99 con le estensioni GNU che servono agli header dell'NDK; 68020 come l'A1200 di serie,
+# ottimizzato per il 68030 della macchina di riferimento. libnix, senza ixemul.
+CFLAGS := -std=gnu99 -Os -m68020 -mtune=68030 -Wall -Wextra -Werror -noixemul
+LDFLAGS := -noixemul
+VASMFLAGS := -quiet -Fhunk -m68020 -I hello
+
+CONTAINER ?= $(shell command -v docker 2>/dev/null || command -v podman 2>/dev/null)
+# Con docker i file scritti nel volume sarebbero di root: si entra con l'utente di chi compila.
+# podman senza root lo fa già da sé.
+CONTAINER_USER := $(if $(findstring docker,$(notdir $(CONTAINER))),--user $(shell id -u):$(shell id -g))
+COPPERLINE ?= $(shell command -v copperline 2>/dev/null || echo /Applications/Copperline.app/Contents/MacOS/copperline)
+
+.PHONY: amiga run check rust-probe clean
+
+ifneq ($(shell command -v $(CC) 2>/dev/null),)
+
+amiga: $(BUILD)/hello
+
+$(BUILD)/hello: $(BUILD)/hello.o $(BUILD)/garden.o
+	$(CC) $(LDFLAGS) -o $@ $^
+
+$(BUILD)/hello.o: hello/hello.c | $(BUILD)
+	$(CC) $(CFLAGS) -c -o $@ $<
+
+$(BUILD)/garden.o: hello/garden.s hello/garden-spring.bin | $(BUILD)
+	$(VASM) $(VASMFLAGS) -o $@ $<
+
+$(BUILD):
+	mkdir -p $@
+
+else
+
+amiga:
+	@test -n "$(CONTAINER)" || { echo "serve docker o podman (README, sezione Amiga)"; exit 1; }
+	$(CONTAINER) run --rm --platform linux/amd64 $(CONTAINER_USER) -v "$(CURDIR):/work" -w /work \
+		$(IMAGE) make amiga
+
+endif
+
+run: amiga
+	"$(COPPERLINE)" --config a1200.toml --run $(BUILD)/hello
+
+check: amiga
+	"$(COPPERLINE)" --config a1200.toml --noaudio --native-screenshots --run $(BUILD)/hello \
+		--expect-screenshot 25 hello/garden-spring.png --press-after 26 space \
+		--screenshot-after 60 $(BUILD)/timeout.png --exit-on-return
+
+# La prova di Rust (passo 2 del piano). rustc gira nativo in un'immagine nostra, arm64 o amd64:
+# l'immagine amiga-gcc esiste solo per amd64, e sul Mac rustc emulato da qemu va in crash.
+# ld di binutils raccoglie gli oggetti ELF in uno solo, con codice e costanti nella stessa
+# sezione (rust-probe/one-hunk.ld); vlink, dall'immagine amiga-gcc, ne fa un eseguibile Hunk.
+RUST_IMAGE := hirahira-amiga-rust
+RUST_TARGET := m68k-unknown-none-elf
+RUST_LIB := $(BUILD)/rust-target/$(RUST_TARGET)/release/libhirahira_amiga_probe.a
+
+rust-probe:
+	$(CONTAINER) build -q -t $(RUST_IMAGE) rust-probe
+	$(CONTAINER) run --rm $(CONTAINER_USER) -v "$(CURDIR)/..:/repo" -w /repo/amiga/rust-probe \
+		-e CARGO_TARGET_DIR=/repo/amiga/$(BUILD)/rust-target $(RUST_IMAGE) sh -c '\
+		cargo build --release --target $(RUST_TARGET) -Z build-std=core,compiler_builtins \
+			-Z build-std-features=compiler-builtins-mem && \
+		m68k-linux-gnu-ld -r -T one-hunk.ld --gc-sections -e _start \
+			-o /repo/amiga/$(BUILD)/rust-probe.elf /repo/amiga/$(RUST_LIB)'
+	$(CONTAINER) run --rm --platform linux/amd64 $(CONTAINER_USER) -v "$(CURDIR):/work" -w /work \
+		$(IMAGE) vlink -bamigahunk -Bstatic -s -o $(BUILD)/rust-probe $(BUILD)/rust-probe.elf
+	"$(COPPERLINE)" --config a1200.toml --noaudio --run $(BUILD)/rust-probe \
+		--screenshot-after 120 $(BUILD)/rust-timeout.png --exit-on-return
+
+clean:
+	rm -rf $(BUILD)

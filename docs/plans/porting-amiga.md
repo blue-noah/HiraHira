@@ -1,0 +1,300 @@
+# Piano: HiraHira su Amiga 1200 espanso
+
+Obiettivo dell'utente: portare HiraHira su un Amiga 1200 espanso, con le stesse partite delle altre piattaforme. Il piano è stato approvato il 15 dicembre 2026 e poi corretto in tre punti, decisi con l'utente lo stesso giorno: Copperline come emulatore principale, solo chiamate del sistema operativo, e una prova di Rust su m68k. Le scelte tecniche sono nell'ADR 0024.
+
+**In sintesi.**
+
+- **La macchina:** A1200 PAL AGA, Kickstart 3.1 o 3.2, 2 MB di Chip RAM, acceleratrice 68030 a 50 MHz con 16 MB di Fast RAM, senza FPU.
+- **Il codice:** C99 compilato da amiga-gcc di bebbo, in un container. Usa solo le chiamate di AmigaOS, Intuition e graphics.library, senza prendere il sistema.
+- **Lo schermo:** 320×256 PAL lowres, 50 Hz, 256 colori AGA. Il campo è di 120×240 pixel, con celle di 20×20, e il pannello sta a destra.
+- **Le partite:** il core gira a 60 tick al secondo e lo schermo a 50 fotogrammi: si avanzano 6 tick ogni 5 fotogrammi.
+- **Le prove:** Copperline, sul Mac e in CI, con la ROM AROS; WinUAE come secondo riferimento; un A1200 vero alla fine.
+- **Rust:** la prova del passo 2 ha compilato il core per il 68030, ma il backend m68k di LLVM sbaglia il codice. Per ora il core si riscrive in C.
+
+## 1. Decisioni prese
+
+Tutte del 15 dicembre 2026.
+
+| Tema | Decisione |
+| --- | --- |
+| Macchina di riferimento | A1200 PAL AGA, Kickstart 3.1 o 3.2, 2 MB di Chip RAM, 68030 a 50 MHz con 16 MB di Fast RAM, FPU non richiesta |
+| Linguaggio | C99 con le estensioni GNU degli header dell'NDK, compilato da `m68k-amigaos-gcc` di bebbo (GCC 16.2) in un'immagine fissata per digest; vasm per l'eventuale assembler |
+| Sistema | solo chiamate di sistema (sezione 4); niente presa del sistema e niente WHDLoad |
+| Schermo | 320×256 PAL lowres, 50 Hz, 8 bitplane, doppio buffer; celle di 20×20 pixel |
+| Palette | 192 colori per il dipinto della stagione, 64 fissi per fiori e interfaccia |
+| Emulatori | Copperline per ogni giorno e per la CI, WinUAE come secondo riferimento, poi un A1200 vero |
+| Rust | prova fatta al passo 2, fallita per il backend m68k di LLVM (sezione 8); il core si riscrive in C |
+| Esclusi | la disposizione in verticale e il tocco |
+
+## 2. La macchina e lo schermo
+
+### La macchina
+
+- **A1200 PAL con chipset AGA.** Lo schermo PAL va a 50 Hz.
+- **Kickstart 3.1 o 3.2.** Per le prove c'è anche la ROM AROS inclusa in Copperline: con quella "hello AGA" funziona già.
+- **2 MB di Chip RAM**, quella che vedono il chipset e Paula.
+- **Un'acceleratrice 68030 a 50 MHz con 16 MB di Fast RAM**, come una Blizzard 1230. Il 68030 serve al gioco, non al core: il core in Rust, anche se compilato male, gioca 20 000 tick in meno di un secondo emulato (sezione 8). La FPU non serve: si lavora solo con interi e virgola fissa.
+
+### Lo schermo
+
+- **320×256 PAL lowres a 8 bitplane**, cioè 256 colori da una palette a 24 bit.
+- **Le celle sono di 20×20 pixel:** il campo di 6×12 celle visibili misura 120×240 pixel. A destra, nei 200 pixel restanti, c'è il pannello: anteprime, punteggio, stagione.
+- **Doppio buffer** con `AllocScreenBuffer` e `ChangeScreenBuffer`, che ci sono da AmigaOS 3.0. Si aspetta il vertical blank con `WaitTOF`.
+- **La palette:**
+  - i primi 192 colori sono del dipinto della stagione mostrata;
+  - gli altri 64 sono fissi: le famiglie di colore dei 6 posti (rosa, cremisi, viola, giallo, blu, bianco) con le loro sfumature, più inchiostro, carta e interfaccia.
+- **I dipinti** si riducono a 320×256 e si portano a 192 colori con la diffusione dell'errore. Le anteprime delle quattro stagioni del giardino sono da approvare (sezione 11).
+
+## 3. Il tempo
+
+- Il core avanza a **60 tick al secondo**, lo schermo a **50 fotogrammi al secondo**. Per tenere le partite identiche alle altre piattaforme si avanzano **6 tick ogni 5 fotogrammi**: uno per fotogramma e due nel quinto. Fa 60 tick in 50 fotogrammi.
+- I pulsanti si leggono una volta per fotogramma e valgono per tutti i tick di quel fotogramma, come sulle altre piattaforme quando un fotogramma porta più tick.
+- Le animazioni del presenter seguono i fotogrammi, non i tick, con molle e gravità in virgola fissa 16.16.
+
+## 4. Architettura
+
+Clean architecture come nel gioco Rust (ADR 0002), in una cartella `amiga/` del repository:
+
+| Cartella | Cosa fa | Cosa non sa |
+| --- | --- | --- |
+| `core/` | le regole in C, solo interi, con lo xorshift a 32 bit del core Rust | lo schermo, l'audio, il sistema |
+| `game/` | la sessione, il presenter semplificato (molle e gravità in 16.16), il menu con il testo in inglese, le impostazioni | come si disegna, come si suona |
+| `gfx/` | lo schermo e i disegni, con le chiamate di sistema | le regole |
+| `audio/` | i 4 canali di Paula: 3 di musica e 1 di effetti | le regole |
+| `platform/` | tastiera, joystick e pad CD32, file, avvio e uscita | le regole |
+| `tools/` | strumenti di build provvisori, come il convertitore del passo 2 | — |
+
+### Solo chiamate di sistema
+
+Il gioco usa il sistema operativo invece di programmare direttamente il chipset:
+
+- **Lo schermo:** schermo Intuition 320×256 a 256 colori, aperto con `OpenScreenTags`.
+- **Il doppio buffer:** `AllocScreenBuffer` e `ChangeScreenBuffer`, con `WaitTOF`.
+- **I disegni:** `BltBitMap` per lo sfondo, `BltMaskBitMapRastPort` per i fiori di 20×20 pixel con la loro maschera.
+- **La palette:** fusioni di stagione e grigio della pausa con `LoadRGB32` e `SetRGB32`.
+- **Le sfumature del copper**, se serviranno, solo con una `UCopList` di sistema (`CWAIT`, `CMOVE`), senza toccare i registri.
+- **L'input:** tastiera e mouse da IDCMP, joystick e pad CD32 con `ReadJoyPort` di lowlevel.library. La libreria sta sul disco del Workbench 3.1, non nella ROM: se manca, il fuoco si legge dal CIA-A, senza scrivere.
+- **Il chipset AGA:** se non è acceso si chiama `SetChipRev(SETCHIPREV_BEST)`, come fa C:SetPatch all'avvio. Con la ROM AROS senza disco di sistema serve: senza, uno schermo da 6 a 8 bitplane appare nero.
+
+**Vantaggi.**
+
+- Gira anche su A4000, su AmigaOS 3.2, negli emulatori con la ROM AROS e con gli acceleratori moderni.
+- Un giorno potrà aprire uno schermo su una scheda grafica RTG, con Picasso96 o CyberGraphX, con i dipinti a più colori. Non ora, ma `gfx/` lo deve permettere: chiede il modo video al database dei modi, invece di dare per scontato il chipset.
+- Il multitasking resta attivo, l'uscita è pulita per costruzione e non serve WHDLoad.
+- Molto meno assembler, forse nessuno.
+
+**Rischi.**
+
+- Le chiamate di sistema costano più dell'accesso diretto. Si misura al passo 4, sul profilo 030 a 50 MHz, con il caso peggiore: una raffica con molti fiori e particelle.
+- Se lì non reggono i 50 fotogrammi al secondo, si passa all'accesso diretto solo nei punti caldi, sempre in modo pulito: per esempio le blittate con `OwnBlitter` e `QBlit`.
+
+### Le impostazioni
+
+Le impostazioni si scrivono nello stesso formato TOML, versione 1, del gioco Rust (ADR 0013). Correzione al piano approvato: come fanno i programmi di sistema, si leggono da `ENV:HiraHira.prefs`, la copia in RAM che AmigaDOS fa all'avvio, e si salvano in `ENV:` e in `ENVARC:HiraHira.prefs`, che resta dopo il riavvio.
+
+## 5. Asset e memoria
+
+Gli asset si generano dal Rust esistente, con un nuovo binario in `hirahira_assets` (passo 3):
+
+- **I fiori:** 6 posti per ogni stagione, circa 16 fotogrammi ciascuno di 20×20 pixel, in 8 bitplane con la maschera.
+- **Gli sfondi:** ridotti a 320×256 e portati a 192 colori con la diffusione dell'errore, più i 64 colori fissi.
+- **Il font:** EB Garamond come bitmap. Con la SIL Open Font License, la licenza accompagna il disco (ADR 0021).
+- **L'audio:** campioni a 8 bit, a circa 16 kHz; la musica riarrangiata per 4 canali.
+
+Il convertitore provvisorio del passo 2, `amiga/tools/background.py`, fa già gli sfondi: 768 byte di palette e 8 bitplane da 40×256 byte, 82 688 byte in tutto.
+
+**La memoria.** In Chip RAM ci sono solo i dati che il chipset deve leggere:
+
+| Cosa | Quanto |
+| --- | --- |
+| due schermi da 320×256 a 8 bitplane | 160 KB |
+| il dipinto della stagione mostrata, per ridisegnare lo sfondo sotto i fiori | 80 KB |
+| i fiori della stagione mostrata: 6 × 16 fotogrammi, 4 byte × 20 righe × 8 bitplane più la maschera | circa 70 KB |
+| durante l'onda del cambio di stagione, anche i fiori della stagione che arriva | circa 70 KB |
+| i campioni audio, che Paula legge dalla Chip RAM | da stabilire al passo 6 |
+
+Tutto il resto sta in Fast RAM: il codice, gli altri dipinti e i fiori delle altre stagioni, compressi o no. Si copiano in Chip RAM al cambio di stagione.
+
+## 6. Audio
+
+Paula ha 4 canali a 8 bit: 3 per la musica e 1 per gli effetti. Le opzioni, in ordine di preferenza:
+
+| Opzione | Cosa fa | Costi |
+| --- | --- | --- |
+| `audio.device` | il device di sistema: si allocano i 4 canali e si mandano i campioni con `CMD_WRITE` | quasi niente CPU, perché suona Paula da sola con il DMA. La musica va sequenziata da noi, nota per nota, con richieste di I/O e un timer: più codice e una precisione di circa un fotogramma |
+| AHI | il sistema audio che funziona anche con le schede sonore | mixa sulla CPU: sul 68030 costa una parte del tempo che serve al disegno. La licenza va verificata prima di usarlo |
+| ptplayer di Frank Wille | un player ProTracker in assembler, con gli effetti su un canale scelto | pubblico dominio. Scrive i registri di Paula, quindi si usa solo dopo aver allocato i 4 canali con `audio.device`, il modo pulito di prenderli. Solo se `audio.device` non basta |
+
+La musica si riarrangia per 4 canali, uno dei rischi della sezione 11.
+
+## 7. Emulatori e prove
+
+### Copperline, l'emulatore principale
+
+[Copperline](https://github.com/CopperlineHQ/Copperline) è un emulatore Amiga scritto in Rust, con licenza GPL-3.0-or-later. Verificato il 15 dicembre 2026 sul repository ufficiale:
+
+- **La versione:** 1.4.0, del 12 dicembre 2026. Il progetto è nato a giugno 2026 e ha una release ogni settimana o due.
+- **L'accuratezza:** emula OCS, ECS e AGA al colour clock. Ha i profili dall'A1000 all'A4000, e per l'A1200 si sceglie 68030, frequenza e RAM dell'acceleratrice. `amiga/a1200.toml` descrive la macchina di riferimento; la frequenza diventa 49,66 MHz, il multiplo del colour clock più vicino.
+- **La ROM:** parte con la ROM AROS inclusa, senza file da procurarsi.
+- **L'installazione sul Mac:**
+  - con Homebrew, `brew tap copperlinehq/copperline https://github.com/CopperlineHQ/Copperline`, `brew trust copperlinehq/copperline`, `brew install copperline`. La formula compila dai sorgenti, con Rust;
+  - oppure il disco `.dmg` universale della release. Non è firmato da Apple, quindi Gatekeeper lo rifiuta se arriva da un browser. Su questo Mac è installata la 1.4.0 in `/Applications`, presa con `gh` e verificata con le somme SHA-256 della release.
+- **La riga di comando:** `--run` avvia un eseguibile dalla cartella della build. `--exit-on-return` finisce quando il programma esce e restituisce il suo codice di uscita. `--expect-screenshot` con `--native-screenshots` confronta lo schermo a 320×256, pixel per pixel. Tutto funziona senza finestra, quindi in CI. Il risultato non dipende dalla macchina: lo schermo di "hello AGA" catturato sul Mac e in Linux è identico.
+
+**Prove automatiche.** Copperline è deterministico: le stesse azioni danno la stessa esecuzione. Ci sono due strade:
+
+- **Le tracce.** Una build di prova del gioco scrive, per ogni tick, l'impronta di stato ed eventi sulla porta di debug di WinUAE, a `$BFFF00`. Copperline la stampa sulla console dell'host, e la CI la confronta con la traccia del core Rust. Così la prova di identità del passo 1 gira anche sul 68030 emulato, e controlla pure il compilatore. Su un Amiga vero quegli indirizzi sono registri del CIA-B: si scrive solo se c'è la trappola uaelib a `$F0FF60`, che esiste solo negli emulatori.
+- **Gli input.** Gli script di input (`--script`, `--joy-after`, `--press-after`) e la registrazione (`--record-input`) premono tasti e joystick in istanti emulati precisi. Con `--expect-screenshot` controllano partite intere, menu compreso. Servono dal passo 4 in poi.
+
+**Il sito.** Copperline ha un "publishing kit" che fa un'unica pagina HTML con l'emulatore in WebAssembly, la ROM AROS e il disco del gioco. La versione Amiga potrebbe quindi girare sul sito. Tre condizioni:
+
+- il gioco deve funzionare con la ROM AROS: le Kickstart vere non si possono ridistribuire. Con le sole chiamate di sistema è già così per "hello AGA";
+- la pagina deve portare la licenza GPL di Copperline e il link ai sorgenti, e la licenza APL della ROM AROS. Il gioco resta un programma separato, caricato come disco;
+- il peso della pagina e la velocità nei browser dei telefoni vanno misurati.
+
+Da decidere dopo il passo 8.
+
+### WinUAE, il secondo riferimento
+
+WinUAE è il riferimento storico per l'accuratezza, con debugger e profilazione. Dalla 6.1.0 dell'8 dicembre 2026 c'è anche un'applicazione nativa per macOS su Apple Silicon, nella release di `reinauer/WinUAE` su GitHub. Serve a confermare su un secondo emulatore ciò che si vede in Copperline, che è giovane: le temporizzazioni del passo 4 e l'audio del passo 6.
+
+### L'hardware vero
+
+La prova finale, al passo 8, su un A1200 con 030.
+
+### Scartati
+
+| Emulatore | Perché |
+| --- | --- |
+| Amiberry | la prima scelta del piano; gira su macOS ed è installato su questo Mac (8.3.0), ma Copperline dà in più la prova senza finestra |
+| FS-UAE | attivo (3.2.35 stabile, 5.0 in prova a dicembre 2026), ma non aggiunge niente a Copperline e WinUAE |
+| vAmiga | emula A500, A1000 e A2000, con OCS ed ECS: niente AGA |
+
+## 8. La prova di Rust
+
+Il core di HiraHira è già `no_std`, senza allocazioni e senza dipendenze. Se compilasse bene per il 68030, non andrebbe riscritto in C e il determinismo sarebbe garantito per costruzione. La prova del passo 2 lo verifica.
+
+### Com'è fatta
+
+- **`amiga/rust-core`:** un crate fuori dal workspace che usa `hirahira_core` così com'è. Gioca la partita di riferimento del test `the_same_seed_and_buttons_replay_the_same_game`, con seme 2026, 20 000 tick e i pulsanti da uno xorshift con seme 11. Ne calcola un'impronta FNV-1a di eventi, campo, punteggio e coppie, uguale su ogni macchina: ogni intero entra come 8 byte little-endian. Sul Mac l'impronta è `8007f19c`, e un test lo verifica.
+- **`amiga/rust-probe`:** un eseguibile tutto in Rust, senza libnix, che gioca la partita e dice se l'impronta è quella del Mac.
+- **La toolchain:**
+  - Rust nightly del 13 dicembre 2026, con LLVM 23.1.7, target `m68k-unknown-none-elf` (tier 3), `-C target-cpu=M68030`, `-Z build-std=core,compiler_builtins` e `compiler-builtins-mem`;
+  - rustc gira nativo in un'immagine nostra, `amiga/rust-probe/Containerfile`, arm64 sul Mac e amd64 in CI. L'immagine amiga-gcc esiste solo per amd64, e sul Mac rustc emulato da qemu va in crash;
+  - ld di GNU binutils per m68k raccoglie gli oggetti in un solo ELF rilocabile, con codice e costanti nella stessa sezione e senza le sezioni irraggiungibili (`rust-probe/one-hunk.ld`, `--gc-sections`). Serve perché il backend indirizza `.rodata` con offset relativi al PC a 16 bit, che nel formato Hunk non passano da un hunk all'altro;
+  - vlink, dall'immagine amiga-gcc, ne fa un eseguibile Hunk.
+- `make rust-probe` fa tutto e lancia l'eseguibile in Copperline.
+
+### Il risultato
+
+- **Compila e si collega:** un eseguibile Hunk di 10 KB, contro gli 87 KB di "hello AGA", che sono quasi tutti il dipinto.
+- **È veloce:** la partita di 20 000 tick, cioè 5 minuti e mezzo di gioco, dura circa 0,9 secondi emulati sul 68030 a 50 MHz. Meno di un millesimo del tempo che rappresenta. Il dato è indicativo, perché il codice è sbagliato.
+- **Ma gioca un'altra partita:** l'impronta è `367c0065` invece di `8007f19c`. Con `opt-level` diversi cambia, sul core di prima delle arene: `s` dava un'altra impronta sbagliata, 1 non finiva, `z` andava in panico, 0 non si collegava perché il codice supera i salti a 16 bit.
+
+### Perché: due errori del backend m68k di LLVM
+
+Bisecando si arriva alla geometria del campo: `Position::offset` usa `u8::checked_add_signed`, e in certi cicli la somma è sbagliata. Il caso minimo, in `rust-probe/src/lib.rs`:
+
+```rust
+for index in 0..=2u8 {
+    for by in -1..=1i8 {
+        let sum = black_box(index).checked_add_signed(black_box(by)).map_or(0xFFFF, u32::from);
+        // sum vale 0xFFFFFFFF per 0 - 1 e l'indice stesso per 1 - 1 e 2 - 1: 3 somme su 9 sbagliate
+    }
+}
+```
+
+Il codice generato mostra due errori:
+
+```text
+addb  %sp@(14),%d6     ; la somma
+scs   %d4              ; il riporto
+cmpib #0,%d3
+smi   %d3
+eorb  %d4,%d3          ; i flag dicono se la somma è valida...
+movel %a0,%d3          ; ...ma questa copia li cambia: MOVE verso un registro dati scrive N e Z
+bnes  ...              ; e il salto legge i flag della copia
+```
+
+1. **I flag.** Il backend inserisce una copia tra registri, `move.l %a0,%d3`, tra l'istruzione che imposta i flag e il salto condizionato. Sul 68000 una `move` verso un registro dati scrive i flag N e Z, quindi il salto decide sulla copia e non sul confronto. Probabilmente la copia viene dall'eliminazione dei PHI, e il backend non la considera una scrittura del registro dei flag.
+2. **La costante.** `0xFFFF` va in un registro indirizzi con `movea.w #-1`, che la estende con il segno: diventa `0xFFFFFFFF`.
+
+Non si aggira nel nostro codice: il primo errore può capitare in qualunque `select` lowered come salto. Come deciso con l'utente, per ora non si aprono segnalazioni né PR verso LLVM o Rust.
+
+### Le opzioni
+
+| Opzione | Cosa | Stato |
+| --- | --- | --- |
+| (a) tutto in C | il core riscritto in C, con la prova delle tracce; piattaforma, grafica e audio in C con le chiamate di sistema | **raccomandata ora** |
+| (b) core in Rust | il crate del core come libreria statica, con piattaforma, grafica e audio in C | bloccata dall'errore del backend. Anche il collegamento misto non è risolto: ld di bebbo va in crash sull'archivio ELF di rustc (un'asserzione in `bfd/amigaos.c` e un segmentation fault), e vlink rifiuta alcuni oggetti Hunk di libnix e libgcc dell'immagine (`Misplaced HUNK_END`, `Misplaced HUNK_ABSRELOC32`) |
+| (c) tutto in Rust | binding scritti a mano alle librerie di AmigaOS: base della libreria e offset LVO, chiamate in assembler inline o con piccoli stub vasm | bloccata dall'errore del backend. Il resto è provato: `_start` senza libnix, eseguibile Hunk di 10 KB |
+
+**Raccomandazione:** (a), finché il backend m68k sbaglia. La prova resta nel repository: `make rust-probe` va ripetuto con ogni nuovo nightly, e quando esce con 0 si passa a (b) per il core. L'obiettivo dichiarato dall'utente resta (c), tutto in Rust.
+
+**Il linker nostro.** L'utente ha proposto di sostituire vlink con un linker scritto da noi in Rust, da ELF m68k a Hunk, per avere un'immagine solo Rust, nativa su arm64 e amd64. È sensato: i sorgenti di vlink non si scaricano più dal sito degli autori e l'immagine che lo contiene esiste solo per amd64. Ma il collegamento non è il problema: lo fa già la catena ld e vlink. Il linker si scrive quando `make rust-probe` passa, come primo lavoro di (b) o (c). Dovrà gestire `HUNK_HEADER`, `HUNK_CODE`, `HUNK_DATA`, `HUNK_BSS`, `HUNK_RELOC32` e `HUNK_END`, le rilocazioni `R_68K_32`, `R_68K_PC16` e `R_68K_PC32`, codice e costanti nello stesso hunk e la raccolta delle sezioni irraggiungibili.
+
+## 9. Toolchain
+
+- **L'immagine del C:** `docker.io/stefanreinauer/amiga-gcc:gcc-v16.2-20261201`, fissata per digest. Contiene amiga-gcc di bebbo con GCC 16.2, nella build di AmigaPorts, vasm, vlink, l'NDK 3.2 e gli amitools. Pesa circa 1 GB ed esiste solo per amd64: sul Mac gira emulata, e per compilare C basta.
+- **Le licenze** sono nell'ADR 0024. Due correzioni:
+  - vasm e vlink, nella licenza di novembre 2026, non sono più limitati all'uso non commerciale: l'uso è libero, ma è vietato distribuirne versioni modificate e usarli per addestrare modelli di apprendimento automatico;
+  - i loro sorgenti non si scaricano più dal sito degli autori: i link danno 404 e li si prende solo dall'immagine.
+- **Il repository di bebbo:** è passato da GitHub, dove non c'è più, a Codeberg e a `franke.ms/git`.
+- **L'immagine della prova di Rust:** circa 950 MB, nativa.
+
+## 10. Roadmap
+
+Ogni passo è una PR.
+
+| # | PR | Contenuto | Criteri di accettazione |
+| --- | --- | --- | --- |
+| 1 | Core in C e prova di identità | Il Rust scrive una traccia (seme, pulsanti per tick, eventi, impronta del campo a ogni tick); il C compilato sul Mac la riproduce identica sulla partita di riferimento (seme 2026, 20 000 tick). Lo stesso C, compilato per il 68030, la riproduce in Copperline | i due controlli in CI. Le arene, che tolgono `Season` dal core, sono già unite: la partita di riferimento è quella di adesso |
+| 2 | Toolchain e "hello AGA" | immagine fissata, `make amiga`, schermo 320×256 a 256 colori con un dipinto, attesa di un tasto o del fuoco, uscita pulita; job di CI; prova di Rust | eseguibile Hunk; in CI lo schermo uguale pixel per pixel e l'uscita con 0 in Copperline con la ROM AROS |
+| 3 | Esportatore degli asset | nuovo binario in `hirahira_assets`: fiori, sfondi, font, audio | asset rigenerabili e identici |
+| 4 | Campo giocabile | sessione, 6 tick ogni 5 fotogrammi, disegno del campo con il doppio buffer | 50 fotogrammi al secondo sul profilo 030 nel caso peggiore, misurati in Copperline e in WinUAE |
+| 5 | Animazioni | presenter in virgola fissa, onda del cambio di stagione, fusioni di palette | prove con gli script di input e gli schermi attesi |
+| 6 | Audio | `audio.device`, musica a 3 canali ed effetti su 1 | ascolto approvato dall'utente |
+| 7 | Menu e impostazioni | il menu in inglese, `ENV:` ed `ENVARC:` | impostazioni che restano dopo il riavvio dell'emulatore |
+| 8 | Distribuzione | archivio LHA e disco HDF; la prova su un A1200 vero | partita completa sull'hardware |
+
+**Stato.** Il passo 2 è nella PR "Toolchain e hello AGA":
+
+- `amiga/Makefile` con `make amiga`, `make run`, `make check` e `make rust-probe`;
+- `amiga/hello/hello.c` apre lo schermo, mostra il dipinto della primavera a 192 colori e torna al Workbench o alla shell con un tasto, un clic o il fuoco del joystick. Provato in Copperline con la ROM AROS: lo schermo è identico pixel per pixel all'immagine del convertitore, e l'uscita è pulita;
+- il job `amiga` della CI compila nell'immagine e fa la stessa prova in Copperline;
+- la prova di Rust è nella sezione 8.
+
+Il passo 8 non prevede più WHDLoad: con le sole chiamate di sistema non serve.
+
+## 11. Rischi e punti aperti
+
+| Tema | Nota |
+| --- | --- |
+| Espansione minima | un A1200 senza acceleratrice difficilmente regge 256 colori a 50 fotogrammi al secondo: 8 bitplane rallentano molto l'accesso della CPU alla Chip RAM, e senza Fast RAM la CPU lavora tutta lì. Da misurare al passo 4; per ora la macchina minima è quella di riferimento |
+| Costo delle chiamate di sistema | da misurare al passo 4; se servisse, accesso diretto solo nei punti caldi (sezione 4) |
+| Dipinti a 192 colori | da approvare: le anteprime delle quattro stagioni sono state generate con il convertitore del passo 2 |
+| Musica a 4 canali | va riarrangiata: 3 canali per la musica e 1 per gli effetti |
+| Una seconda base di codice | il core in C va tenuto uguale al Rust: la prova delle tracce in CI lo garantisce, ma ogni cambio delle regole va fatto due volte |
+| Rust su m68k | bloccato dal backend di LLVM (sezione 8); `make rust-probe` è il cancello per tornarci |
+| Copperline è giovane | nato a giugno 2026: le misure importanti si confermano in WinUAE |
+| La ROM | per giocare con una Kickstart vera serve una ROM comprata, per esempio con Amiga Forever di Cloanto; non va nel repository |
+
+## 12. Verifiche e correzioni rispetto al piano approvato
+
+Verificato sul web il 15 dicembre 2026:
+
+| Affermazione | Esito |
+| --- | --- |
+| `m68k-amigaos-gcc` di bebbo | giusta. Il repository è passato da GitHub a Codeberg e a `franke.ms/git`; l'immagine usata contiene la build di AmigaPorts con GCC 16.2 |
+| Rust: niente target AmigaOS, backend m68k sperimentale, formato Hunk | giusta: c'è solo `m68k-unknown-none-elf`, tier 3, e la prova ha trovato due errori del backend |
+| ptplayer di Frank Wille, pubblico dominio | giusta: versione 6.4 del 26 giugno 2024 su Aminet, "released into the public domain", con un header C |
+| vasm e vlink con licenza non commerciale | **corretta**: la licenza di novembre 2026 permette l'uso libero, vieta le versioni modificate e l'addestramento di modelli; i sorgenti non si scaricano più dal sito degli autori |
+| vAmiga: solo A500, senza AGA | **corretta in parte**: emula A500, A1000 e A2000, con OCS ed ECS; niente AGA |
+| FS-UAE: poco sviluppato | **corretta**: è attivo, con la 3.2.35 stabile e la 5.0 in prova a dicembre 2026 |
+| WinUAE per accuratezza, debugger e profilazione | giusta; in più dalla 6.1.0 gira nativo su macOS per Apple Silicon |
+| Amiberry per ogni giorno | sostituito da Copperline su proposta dell'utente; Amiberry c'è anche con Homebrew (`brew install --cask amiberry`, 8.5.0) |
+| impostazioni in `ENVARC:HiraHira.prefs` | **corretta**: si legge da `ENV:` e si salva in `ENV:` e in `ENVARC:` |
+| 6 tick ogni 5 fotogrammi | giusta: 50 × 6 / 5 = 60 |
+| partita di riferimento con seme 2026 e 20 000 tick | giusta: è il test `the_same_seed_and_buttons_replay_the_same_game` del core, con i pulsanti dallo xorshift con seme 11 |
+| campo di 120×240 pixel con celle di 20×20 | giusta: 6 colonne × 12 righe visibili |
+| WHDLoad al passo 8 | tolto: con le sole chiamate di sistema non serve |

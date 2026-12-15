@@ -1,0 +1,19 @@
+# La toolchain della prova di Rust (piano docs/plans/porting-amiga.md): nativa, arm64 sul Mac e
+# amd64 in CI. Rust nightly fissato con rust-src, perché m68k-unknown-none-elf è tier 3 e serve
+# -Z build-std; ld di GNU binutils per m68k, per raccogliere gli oggetti ELF in uno solo.
+# Il passo da ELF a Hunk lo fa vlink, nell'immagine amiga-gcc del Makefile.
+FROM docker.io/library/debian:trixie-slim
+
+ARG RUST_TOOLCHAIN=nightly-2026-12-14
+ENV RUSTUP_HOME=/opt/rustup CARGO_HOME=/opt/cargo PATH=/opt/cargo/bin:$PATH
+
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends ca-certificates curl gcc libc6-dev make \
+      binutils-m68k-linux-gnu \
+ && rm -rf /var/lib/apt/lists/*
+
+RUN curl -sSf https://sh.rustup.rs | sh -s -- -y --no-modify-path --profile minimal \
+      --default-toolchain "$RUST_TOOLCHAIN" --component rust-src \
+ && chmod -R a+rwX /opt/rustup /opt/cargo
+
+WORKDIR /work
