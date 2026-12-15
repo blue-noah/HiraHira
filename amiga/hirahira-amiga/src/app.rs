@@ -915,6 +915,8 @@ impl World {
             return RETURN_FAIL;
         }
         memory_report(b"chip free with the screen %ld, largest %ld\n\0");
+        let fmode = display.fmode().map_or(u32::MAX, u32::from);
+        debug::print(b"fmode %lx (ffffffff: never written)\n\0", &[fmode]);
         // `Display::open` ha rifatto il programma del copper con i colori neri.
         self.load_colours();
         self.colours.dirty = true;

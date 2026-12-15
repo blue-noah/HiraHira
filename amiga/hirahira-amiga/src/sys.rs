@@ -98,6 +98,14 @@ pub mod offsets {
     pub const SCREEN_VIEW_PORT: usize = 44;
     /// `struct GfxBase`: i bit del chipset acceso.
     pub const GFX_CHIP_REV_BITS: usize = 236;
+    /// `struct GfxBase`: la View sullo schermo.
+    pub const GFX_ACTI_VIEW: usize = 34;
+    /// `struct View`: le liste del copper dei semiquadri lunghi e corti.
+    pub const VIEW_LOF_CPR_LIST: usize = 4;
+    pub const VIEW_SHF_CPR_LIST: usize = 8;
+    /// `struct cprlist`: le istruzioni e quante sono.
+    pub const CPR_LIST_START: usize = 4;
+    pub const CPR_LIST_MAX_COUNT: usize = 8;
     /// `struct IntuiMessage`: la classe e il codice.
     pub const MESSAGE_CLASS: usize = 20;
     /// `struct IntuiMessage`: il codice del tasto.

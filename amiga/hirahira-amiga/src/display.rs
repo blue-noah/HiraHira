@@ -496,6 +496,39 @@ impl Display {
         unsafe { core::ptr::write_volatile((CUSTOM + 0x180) as *mut u16, rgb) };
     }
 
+    /// Il valore di `FMODE` (`$1FC`) che il sistema scrive nelle sue liste del copper, se lo
+    /// scrive: quante parole il chipset legge per ogni accesso ai bitplane e agli sprite.
+    #[must_use]
+    pub fn fmode(&self) -> Option<u16> {
+        const FMODE: u16 = 0x1FC;
+        // SAFETY: GfxBase è aperta; la View sullo schermo e le sue liste sono del sistema, e le
+        // leggiamo soltanto, una parola alla volta, fino a dove dicono di arrivare.
+        unsafe {
+            let view = peek32(self.gfx.0, offsets::GFX_ACTI_VIEW) as Ptr;
+            if view.is_null() {
+                return None;
+            }
+            [offsets::VIEW_LOF_CPR_LIST, offsets::VIEW_SHF_CPR_LIST].into_iter().find_map(|at| {
+                let list = peek32(view, at) as Ptr;
+                if list.is_null() {
+                    return None;
+                }
+                let start = peek32(list, offsets::CPR_LIST_START) as Ptr;
+                let count = usize::from(peek16(list, offsets::CPR_LIST_MAX_COUNT));
+                for index in 0..count {
+                    let (first, second) = (peek16(start, index * 4), peek16(start, index * 4 + 2));
+                    if first == 0xFFFF && second == 0xFFFE {
+                        break;
+                    }
+                    if first & 1 == 0 && first & 0x1FE == FMODE {
+                        return Some(second);
+                    }
+                }
+                None
+            })
+        }
+    }
+
     /// Vero se la coppia e i quadrati vanno sugli sprite dell'hardware.
     #[must_use]
     pub const fn has_sprites(&self) -> bool {
