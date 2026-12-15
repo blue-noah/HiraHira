@@ -283,7 +283,7 @@ mod tests {
             .iter()
             .filter_map(|batch| match batch.draw {
                 Draw::Sprites(texture) => Some(texture),
-                Draw::Petals(_) | Draw::Ink(_) | Draw::Ornaments => None,
+                Draw::Petals(_) | Draw::Ink(_) | Draw::Ornaments | Draw::Letter(_) => None,
             })
             .collect()
     }

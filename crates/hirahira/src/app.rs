@@ -1,5 +1,5 @@
-//! L'app con winit, la stessa su macOS e nel browser: inoltra i tasti al menu o alla sessione,
-//! salva le scelte, suona gli eventi e disegna a ogni frame. Le differenze tra piattaforme stanno
+//! L'app con winit, la stessa su macOS e nel browser: inoltra i tasti al menu o alla sessione, il
+//! mouse e i tocchi al menu, salva le scelte, suona gli eventi e disegna a ogni frame. Le differenze tra piattaforme stanno
 //! in [`crate::platform`].
 
 use std::sync::Arc;
@@ -9,7 +9,8 @@ use hirahira_core::Season;
 use hirahira_game::{Exit, Gesture, Menu, Outcome, Session, SettingsStore};
 use hirahira_render::{Layout, Painting, Renderer};
 use winit::application::ApplicationHandler;
-use winit::event::{Touch, TouchPhase, WindowEvent};
+use winit::dpi::PhysicalPosition;
+use winit::event::{ElementState, MouseButton, Touch, TouchPhase, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, EventLoop, EventLoopProxy};
 use winit::keyboard::{KeyCode, PhysicalKey};
 use winit::window::{Window, WindowId};
@@ -51,6 +52,7 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
         touch: TouchScreen::default(),
         speaker: None,
         menu: Menu::new(settings),
+        cursor: None,
         store,
         window: None,
         renderer: None,
@@ -68,8 +70,10 @@ pub(crate) struct App {
     keyboard: Keyboard,
     touch: TouchScreen,
     speaker: Option<Speaker>,
-    /// Il menu senza testo, con le scelte del giocatore (ADR 0013).
+    /// Il menu, con le scelte del giocatore (ADR 0013).
     menu: Menu,
+    /// Dove sta il puntatore del mouse nella finestra, in pixel, se è sopra.
+    cursor: Option<PhysicalPosition<f64>>,
     store: Store,
     window: Option<Arc<Window>>,
     renderer: Option<Renderer>,
@@ -156,6 +160,38 @@ impl App {
         self.apply_audio();
     }
 
+    /// Il punto della carta del menu sotto il pixel `position` della finestra, in celle dal suo
+    /// centro.
+    fn paper_point(&self, position: PhysicalPosition<f64>) -> Option<(f32, f32)> {
+        let size = self.window.as_ref()?.inner_size();
+        #[allow(clippy::cast_possible_truncation, reason = "le finestre stanno comode in un f32")]
+        let (x, y) = (position.x as f32, position.y as f32);
+        Some(hirahira_render::paper_point(&Layout::new(size.width, size.height), x, y))
+    }
+
+    /// Il mouse si è mosso: con il menu aperto la riga sotto il puntatore diventa quella scelta.
+    /// In partita il mouse non fa niente.
+    fn cursor_moved(&mut self, position: PhysicalPosition<f64>) {
+        self.cursor = Some(position);
+        if self.menu.is_open()
+            && let Some((x, y)) = self.paper_point(position)
+        {
+            self.menu.hover(x, y);
+        }
+    }
+
+    /// Un clic con il tasto sinistro: nel menu fa ciò che fa un tocco nello stesso punto. È anche
+    /// il gesto che permette al browser di far partire l'audio.
+    fn click(&mut self) {
+        self.start_audio();
+        if self.menu.is_open()
+            && let Some((x, y)) = self.cursor.and_then(|position| self.paper_point(position))
+        {
+            let outcome = self.menu.tap(x, y);
+            self.menu_outcome(outcome);
+        }
+    }
+
     /// Un dito sullo schermo (ADR 0019, ADR 0020). Con il menu aperto i tocchi vanno al menu, nel
     /// punto dove si è alzato il dito. Se no, in pausa un tocco fa riprendere, e in partita i gesti
     /// premono i pulsanti.
@@ -169,10 +205,9 @@ impl App {
         }
         for gesture in gestures {
             if self.menu.is_open() {
-                if gesture == Gesture::Tap {
-                    #[allow(clippy::cast_possible_truncation, reason = "le finestre stanno comode in un f32")]
-                    let (x, y) = (touch.location.x as f32, touch.location.y as f32);
-                    let (x, y) = hirahira_render::paper_point(&Layout::new(size.width, size.height), x, y);
+                if gesture == Gesture::Tap
+                    && let Some((x, y)) = self.paper_point(touch.location)
+                {
                     let outcome = self.menu.tap(x, y);
                     self.menu_outcome(outcome);
                 }
@@ -293,6 +328,11 @@ impl ApplicationHandler<Ready> for App {
             // Quando la pagina va in background, o la finestra è nascosta, la partita si ferma.
             WindowEvent::Occluded(true) => self.set_paused(true),
             WindowEvent::Touch(touch) => self.touch(&touch),
+            WindowEvent::CursorMoved { position, .. } => self.cursor_moved(position),
+            WindowEvent::CursorLeft { .. } => self.cursor = None,
+            WindowEvent::MouseInput { state: ElementState::Pressed, button: MouseButton::Left, .. } => {
+                self.click();
+            }
             WindowEvent::KeyboardInput { event, .. } => {
                 let PhysicalKey::Code(key) = event.physical_key else { return };
                 if event.repeat {

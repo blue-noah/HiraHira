@@ -21,13 +21,13 @@ Il giocatore deve poter scegliere la difficoltà, e le sue scelte devono restare
   - nel browser il `localStorage` della pagina.
 - Il formato è TOML. Senza dipendenze (ADR 0006) scriviamo e leggiamo solo il sottoinsieme che serve: un commento, `version = 1`, chiavi semplici con numeri e `true`/`false`. Una chiave sconosciuta o un valore fuori dai limiti lascia il valore predefinito, un'altra versione si ignora: un file rovinato non impedisce mai di giocare.
 - Nel browser `web-sys` diventa una dipendenza diretta, con le sole funzioni `Storage` e `Window`. Era già tra le dipendenze di wgpu e winit.
-- Le impostazioni si cambiano nel menu senza testo (piano `fiori-di-stagione.md`, sezione 6), che compare all'avvio e si apre con Esc durante la partita, mettendola in pausa:
-  - le righe sono fiori, velocità, suoni d'ambiente e "gioca"; su e giù scelgono la riga, sinistra e destra cambiano il valore, invio o spazio su "gioca" avviano, Esc torna alla partita;
-  - su uno schermo touch si tocca direttamente l'immagine della scelta, e un tocco lungo apre il menu durante la partita (ADR 0020);
+- Le impostazioni si cambiano nel menu (piano `fiori-di-stagione.md`, sezione 6), che compare all'avvio e si apre con Esc durante la partita, mettendola in pausa:
+  - le righe sono Blossoms, Pace, Ambience, Sound e Play, ognuna con il nome e il valore scritti in inglese e un'immagine sotto (ADR 0021); su e giù scelgono la riga, sinistra e destra cambiano il valore, invio o spazio su Play avviano e sull'ambiente o sul suono li accendono o li spengono, Esc torna alla partita;
+  - con il mouse il passaggio sceglie la riga e il clic fa ciò che fa un tocco; su uno schermo touch si toccano i segni ‹ ›, il valore o l'immagine della scelta, e un tocco lungo apre il menu durante la partita (ADR 0020);
   - ogni scelta si salva subito con `SettingsStore`;
   - all'uscita, se le scelte hanno cambiato le regole comincia una partita nuova, altrimenti la partita riprende.
-- Restano due scorciatoie: M accende e spegne il suono, anche nel menu; P mette in pausa. I tasti provvisori di prima (da 2 a 6, V, N) non ci sono più.
-- Lo stato del menu (riga scelta, valori, transizioni) è il modulo `menu` di `hirahira_game`: è puro, coperto dai test, e dice cosa disegnare (`MenuView`). L'app lo collega alla tastiera, ai tocchi e al salvataggio; il renderer lo appende come un secondo rotolo davanti alla partita (ADR 0016).
+- Restano due scorciatoie: M accende e spegne il suono, anche nel menu, dove cambia anche la riga Sound; P mette in pausa. I tasti provvisori di prima (da 2 a 6, V, N) non ci sono più.
+- Lo stato del menu (riga scelta, valori, transizioni) è il modulo `menu` di `hirahira_game`: è puro, coperto dai test, e dice cosa disegnare (`MenuView`). L'app lo collega alla tastiera, al mouse, ai tocchi e al salvataggio; il renderer lo appende come un secondo rotolo davanti alla partita (ADR 0016).
 
 ## Conseguenze
 

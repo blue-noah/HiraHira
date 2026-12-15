@@ -44,6 +44,23 @@ fn a_petal_fills_exactly_its_slot_in_the_gpu_buffer() {
     assert_eq!(floats, (1..=28).map(|value| f32::from(u8::try_from(value).unwrap())).collect::<Vec<_>>());
 }
 
+#[test]
+fn a_print_fills_exactly_its_slot_in_the_gpu_buffer() {
+    let print = Print {
+        origin: [1.0, 2.0],
+        em: [3.0, 4.0],
+        pixel: [5.0, 6.0],
+        ink: [7.0, 8.0, 9.0, 10.0],
+        grain: [11.0, 12.0, 13.0],
+    };
+    let mut bytes = Vec::new();
+    print.write(&mut bytes);
+    assert_eq!(bytes.len(), Print::SIZE);
+    let floats: Vec<f32> =
+        bytes.chunks(4).map(|chunk| f32::from_le_bytes(chunk.try_into().unwrap())).collect();
+    assert_eq!(floats, (1..=13).map(|value| f32::from(u8::try_from(value).unwrap())).collect::<Vec<_>>());
+}
+
 use core::f32::consts::FRAC_PI_2;
 use hirahira_core::{PairKinds, Variety};
 use hirahira_game::{Background, Bloom, Morph, Tint};
@@ -686,4 +703,36 @@ fn the_tablet_almost_vanishes_while_the_menu_unrolls_and_comes_back_as_it_rolls_
         let only_scene = Frame::scene(&scene, &layout, &backdrops, TABLET_UNDER_MENU);
         preview(&only_scene)
     }));
+}
+
+#[test]
+fn the_words_of_the_menu_are_letters_in_ink_cut_by_the_roller() {
+    let layout = layout();
+    let view = menu_view();
+    let scene = scene(Vec::new());
+    let frame = Frame::with_menu(&scene, &layout, &Backdrops::HUNG, Some(&view));
+    let drawing = menu::draw(&layout, &scene.background, &view);
+    assert_eq!(frame.prints.len(), drawing.letters.len());
+    let letters: Vec<&Batch> =
+        frame.batches.iter().filter(|batch| matches!(batch.draw, Draw::Letter(_))).collect();
+    assert_eq!(letters.iter().map(|batch| batch.instances.len()).sum::<usize>(), frame.prints.len());
+    assert!(letters.iter().all(|batch| batch.clip == Some(drawing.reveal)), "tagliate dal rullo");
+    assert_eq!(letters[0].draw, Draw::Letter(drawing.letters[0].glyph), "ogni lettera con il suo glifo");
+    let window = layout.window;
+    let (x, y) = (2.0 / window.width, 2.0 / window.height);
+    for (print, letter) in frame.prints.iter().zip(&drawing.letters) {
+        assert!(close(print.origin[0], letter.origin[0] * x - 1.0));
+        assert!(close(print.origin[1], 1.0 - letter.origin[1] * y));
+        assert!(close(print.em[0], letter.size * x) && close(print.em[1], letter.size * y));
+        assert_eq!(print.pixel, [x, y], "la frangia è larga un pixel");
+        let [red, green, blue] = letter.colour;
+        assert_eq!(print.ink, [red, green, blue, letter.opacity]);
+        assert_eq!(print.grain[0], LETTER_GRAIN);
+    }
+    let seeds: Vec<[f32; 2]> = frame.prints.iter().map(|print| [print.grain[1], print.grain[2]]).collect();
+    assert_ne!(seeds[0], seeds[1], "ogni lettera ha la sua trama");
+    // Le lettere stanno sulla carta e sotto i fiori del menu.
+    let first_letter = frame.batches.iter().position(|batch| matches!(batch.draw, Draw::Letter(_))).unwrap();
+    let first_flower = frame.batches.iter().rposition(|batch| matches!(batch.draw, Draw::Petals(_))).unwrap();
+    assert!(first_letter < first_flower);
 }

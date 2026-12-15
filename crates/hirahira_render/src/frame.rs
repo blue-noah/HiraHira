@@ -1,6 +1,6 @@
 //! Traduce una scena in istanze pronte per la GPU: quadrilateri per gli sfondi, ornamenti per il
-//! rotolo e la tavoletta (ADR 0016), petali per fiori e segni a mano (ADR 0010), raggruppati per
-//! disegno e ritaglio nell'ordine della scena.
+//! rotolo e la tavoletta (ADR 0016), petali per fiori e segni a mano (ADR 0010), lettere per il
+//! testo del menu (ADR 0021), raggruppati per disegno e ritaglio nell'ordine della scena.
 
 use core::ops::Range;
 
@@ -14,6 +14,7 @@ use crate::layout::{Layout, Rect};
 use crate::menu;
 use crate::mount::{self, Kind, Ornament};
 use crate::rig::{self, Affine, Form, Look};
+use crate::text::Letter;
 
 /// Un quadrilatero di sfondo, in coordinate normalizzate del dispositivo (da -1 a 1,
 /// y verso l'alto).
@@ -111,6 +112,35 @@ impl Petal {
     }
 }
 
+/// Una lettera del testo, con la sua forma già nel buffer dei vertici.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Print {
+    /// L'origine della lettera sulla linea di base, in coordinate normalizzate del dispositivo.
+    pub origin: [f32; 2],
+    /// Un em in coordinate normalizzate, in orizzontale e in verticale.
+    pub em: [f32; 2],
+    /// Un pixel in coordinate normalizzate: la frangia dell'orlo è larga un pixel.
+    pub pixel: [f32; 2],
+    /// Il colore dell'inchiostro e l'opacità.
+    pub ink: [f32; 4],
+    /// Quanto si vede la carta attraverso l'inchiostro, e lo scostamento della trama.
+    pub grain: [f32; 3],
+}
+
+impl Print {
+    /// La dimensione di una lettera nel buffer della GPU.
+    pub const SIZE: usize = 13 * 4;
+
+    /// I byte da copiare nel buffer della GPU, nell'ordine dello shader.
+    pub fn write(&self, out: &mut Vec<u8>) {
+        let floats =
+            [self.origin, self.em, self.pixel].into_iter().flatten().chain(self.ink).chain(self.grain);
+        for value in floats {
+            out.extend_from_slice(&value.to_le_bytes());
+        }
+    }
+}
+
 /// Come si disegna un gruppo.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Draw {
@@ -122,6 +152,8 @@ pub enum Draw {
     Ornaments,
     /// Tratti a mano con una forma, da [`Frame::petals`].
     Ink(Stroke),
+    /// Lettere con un glifo del font, da [`Frame::prints`].
+    Letter(usize),
 }
 
 /// Un gruppo di istanze disegnate allo stesso modo e con lo stesso ritaglio.
@@ -144,6 +176,8 @@ pub struct Frame {
     pub petals: Vec<Petal>,
     /// Le parti del rotolo e della tavoletta di tutti i gruppi.
     pub ornaments: Vec<Ornament>,
+    /// Le lettere di tutti i gruppi.
+    pub prints: Vec<Print>,
     /// I gruppi, nell'ordine in cui disegnarli.
     pub batches: Vec<Batch>,
 }
@@ -175,6 +209,8 @@ const EDGE_STRENGTH: f32 = 1.0;
 const SHINE_PATH: (f32, f32) = (-0.2, 1.2);
 /// Dove sta la banda quando non c'è riflesso: lontana da ogni petalo.
 const NO_SHINE: f32 = -10.0;
+/// Quanto si vede la carta attraverso l'inchiostro delle lettere, da 0 a 1.
+const LETTER_GRAIN: f32 = 0.25;
 
 impl Frame {
     /// Il frame della scena con questa disposizione, con tutti i dipinti degli sfondi appesi.
@@ -252,6 +288,9 @@ impl Frame {
         for mark in &drawing.painted {
             self.mark(layout, mark, reveal);
         }
+        for letter in &drawing.letters {
+            self.letter(layout, letter, reveal);
+        }
         let season = background.season;
         for ([x, y], sprite, clip) in drawing.sprites {
             let sprite = Sprite { tint: multiply(sprite.tint, background.tint), ..sprite };
@@ -294,6 +333,7 @@ impl Frame {
             Draw::Sprites(_) => self.instances.len(),
             Draw::Petals(_) | Draw::Ink(_) => self.petals.len(),
             Draw::Ornaments => self.ornaments.len(),
+            Draw::Letter(_) => self.prints.len(),
         };
         let end = u32::try_from(count).unwrap_or(u32::MAX);
         match self.batches.last_mut() {
@@ -336,6 +376,22 @@ impl Frame {
     fn mark(&mut self, layout: &Layout, mark: &Mark, clip: Option<Rect>) {
         self.petals.push(mark.petal(layout));
         self.extend(Draw::Ink(mark.stroke), clip);
+    }
+
+    /// Una lettera, con la trama della carta che cambia da una lettera all'altra.
+    fn letter(&mut self, layout: &Layout, letter: &Letter, clip: Option<Rect>) {
+        let window = layout.window;
+        let (scale_x, scale_y) = (2.0 / window.width, 2.0 / window.height);
+        let [x, y] = letter.origin;
+        let [red, green, blue] = letter.colour;
+        self.prints.push(Print {
+            origin: [x * scale_x - 1.0, 1.0 - y * scale_y],
+            em: [letter.size * scale_x, letter.size * scale_y],
+            pixel: [scale_x, scale_y],
+            ink: [red, green, blue, letter.opacity],
+            grain: [LETTER_GRAIN, (x / letter.size.max(1.0)).fract(), (y / letter.size.max(1.0)).fract()],
+        });
+        self.extend(Draw::Letter(letter.glyph), clip);
     }
 
     fn sprite(&mut self, layout: &Layout, season: Season, sprite: &Sprite, clip: Option<Rect>) {

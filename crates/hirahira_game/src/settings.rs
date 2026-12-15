@@ -36,6 +36,18 @@ impl Pace {
         Self::ALL.get(usize::from(level.checked_sub(1)?)).copied()
     }
 
+    /// Il nome inglese del livello, come lo scrive il menu.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Breeze => "Breeze",
+            Self::Gentle => "Gentle",
+            Self::Steady => "Steady",
+            Self::Brisk => "Brisk",
+            Self::Storm => "Storm",
+        }
+    }
+
     /// Il livello dopo questo; dopo la tempesta si torna alla brezza.
     #[must_use]
     pub fn next(self) -> Self {
@@ -203,6 +215,11 @@ mod tests {
         assert!(speeds.windows(2).all(|pair| pair[1].start_ticks_per_row < pair[0].start_ticks_per_row));
         assert!(speeds.windows(2).all(|pair| pair[1].fastest_ticks_per_row < pair[0].fastest_ticks_per_row));
         assert!(speeds.windows(2).all(|pair| pair[1].every_pieces < pair[0].every_pieces));
+    }
+
+    #[test]
+    fn each_pace_has_its_english_name_for_the_menu() {
+        assert_eq!(Pace::ALL.map(Pace::name), ["Breeze", "Gentle", "Steady", "Brisk", "Storm"]);
     }
 
     #[test]
