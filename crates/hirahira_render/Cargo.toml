@@ -13,9 +13,9 @@ hirahira_game.workspace = true
 hirahira_garden.workspace = true
 wgpu = { version = "31.0.1", default-features = false, features = ["metal", "wgsl", "std"] }
 
-# Sul web: WebGPU dove c'è, WebGL 2 altrimenti.
+# Sul web solo WebGPU (ADR 0023): niente WebGL 2, e quindi niente wgpu-core né naga nel wasm.
 [target.'cfg(target_arch = "wasm32")'.dependencies]
-wgpu = { version = "31.0.1", default-features = false, features = ["webgpu", "webgl", "wgsl", "std"] }
+wgpu = { version = "31.0.1", default-features = false, features = ["webgpu", "wgsl", "std"] }
 # Gli sfondi decodificati dal browser arrivano come ImageBitmap (ADR 0017).
 web-sys = { version = "0.3.107", features = ["ImageBitmap"] }
 

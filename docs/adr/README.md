@@ -24,3 +24,4 @@
 | [0020](0020-menu-al-tocco.md) | Il menu al tocco e con il mouse |
 | [0021](0021-testo-nel-gioco.md) | Il testo nel gioco: lettere vettoriali di EB Garamond |
 | [0022](0022-arene-e-stagione-reale.md) | Le arene, e la stagione con cui comincia la partita |
+| [0023](0023-solo-webgpu.md) | Nel browser solo WebGPU |

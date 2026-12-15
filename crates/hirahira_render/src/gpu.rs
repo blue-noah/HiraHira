@@ -146,11 +146,8 @@ impl Renderer {
         width: u32,
         height: u32,
     ) -> Result<Self, Error> {
-        // Nel browser si usa WebGPU solo se offre davvero una GPU, altrimenti WebGL 2.
-        let instance = wgpu::util::new_instance_with_webgpu_detection(
-            wgpu::InstanceDescriptor::new_without_display_handle(),
-        )
-        .await;
+        // Nel browser c'è solo WebGPU (ADR 0023): senza, la superficie o l'adattatore non arrivano.
+        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
         let surface = instance.create_surface(target).map_err(Error::Surface)?;
         let adapter = instance
             .request_adapter(&wgpu::RequestAdapterOptions {
@@ -831,10 +828,11 @@ fn filled_buffer(
     buffer
 }
 
-/// Il gioco chiede poco: bastano i limiti di WebGL 2, alzati alla risoluzione che la GPU permette.
+/// Il gioco chiede poco: bastano i limiti che ogni GPU WebGPU garantisce, alzati alla risoluzione
+/// che la GPU permette.
 fn device_descriptor(adapter: &wgpu::Adapter) -> wgpu::DeviceDescriptor<'static> {
     wgpu::DeviceDescriptor {
-        required_limits: wgpu::Limits::downlevel_webgl2_defaults().using_resolution(adapter.limits()),
+        required_limits: wgpu::Limits::default().using_resolution(adapter.limits()),
         ..Default::default()
     }
 }
@@ -887,10 +885,9 @@ fn upload(device: &wgpu::Device, queue: &wgpu::Queue, image: &Image, label: &str
     texture.create_view(&wgpu::TextureViewDescriptor::default())
 }
 
-/// Un'immagine decodificata dal browser va sulla GPU senza passare dal wasm: con WebGPU la copia
-/// la fa il browser, con WebGL 2 `texSubImage2D`. WebGL 2 accetta da un `ImageBitmap` solo copie
-/// dall'origine, senza capovolgere e senza premoltiplicare: così si chiede. La texture deve poter
-/// essere anche destinazione di disegno, come vuole WebGPU per queste copie.
+/// Un'immagine decodificata dal browser va sulla GPU senza passare dal wasm: la copia la fa il
+/// browser, tutta, dritta e con l'alfa com'è. La texture deve poter essere anche destinazione di
+/// disegno, come vuole WebGPU per queste copie.
 #[cfg(target_arch = "wasm32")]
 fn upload_bitmap(
     device: &wgpu::Device,

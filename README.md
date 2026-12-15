@@ -19,7 +19,7 @@ Il design è nel documento di design; le decisioni architetturali in [`docs/adr`
 | `assets/build` | sfondi pronti per il gioco: QOI per macOS, generati da `hirahira-assets`, e WebP per il browser in `web/` |
 | `docs/adr` | decisioni architetturali |
 
-Si gioca nel browser su <https://hirahira.keepcalm.fun/play>; la home page <https://hirahira.keepcalm.fun> presenta il gioco in inglese. Il sito si aggiorna da solo a ogni unione in `main` (ADR 0015).
+Si gioca nel browser su <https://hirahira.keepcalm.fun/play>, con WebGPU: Chrome o Edge, Safari 26 o successivi, Firefox dove WebGPU è attivo. Senza WebGPU la pagina lo spiega invece di aprire il gioco (ADR 0023). La home page <https://hirahira.keepcalm.fun> presenta il gioco in inglese. Il sito si aggiorna da solo a ogni unione in `main` (ADR 0015).
 
 ## Comandi
 
@@ -48,9 +48,9 @@ uv run scripts/glyphs.py                      # rigenera le lettere del menu da 
 
 - il target `wasm32-unknown-unknown` (`rustup target add wasm32-unknown-unknown`);
 - `wasm-bindgen-cli` 0.2.130, la stessa versione di `Cargo.lock` (`cargo install wasm-bindgen-cli --version 0.2.130`);
-- facoltativo, `wasm-opt` di binaryen (`brew install binaryen`), che toglie circa 1,3 MB al wasm. Se manca, lo script avvisa e il pacchetto funziona lo stesso, solo più pesante. Con `HIRAHIRA_WASM_OPT=required`, come in CI, la sua mancanza è un errore.
+- facoltativo, `wasm-opt` di binaryen (`brew install binaryen`), che toglie circa 0,45 MB al wasm. Se manca, lo script avvisa e il pacchetto funziona lo stesso, solo più pesante. Con `HIRAHIRA_WASM_OPT=required`, come in CI, la sua mancanza è un errore.
 
-Il profilo `web` ottimizza per il peso (`opt-level = "z"`). Il wasm pesa circa 2,2 MB, 0,7 MB con brotli. Il menu è scritto con EB Garamond, sotto la SIL Open Font License: la licenza sta in `assets/fonts/OFL.txt` e il pacchetto la pubblica in `licenses/EBGaramond-OFL.txt` (ADR 0021). Gli sfondi non sono nel wasm: sono WebP in `web/dist/backgrounds`, e il gioco li scarica dopo essere partito, prima quello della stagione iniziale (ADR 0017).
+Il profilo `web` ottimizza per il peso (`opt-level = "z"`). Il wasm pesa circa 0,55 MB, 0,21 MB con brotli: nel browser c'è solo WebGPU, senza il ripiego su WebGL 2 (ADR 0023). Il menu è scritto con EB Garamond, sotto la SIL Open Font License: la licenza sta in `assets/fonts/OFL.txt` e il pacchetto la pubblica in `licenses/EBGaramond-OFL.txt` (ADR 0021). Gli sfondi non sono nel wasm: sono WebP in `web/dist/backgrounds`, e il gioco li scarica dopo essere partito, prima quello della stagione iniziale (ADR 0017).
 
 ## Comandi di gioco
 

@@ -50,7 +50,7 @@ Pulsanti disegnati sullo schermo coprirebbero il giardino e costringerebbero a g
 - **Il menu.** Mentre è aperto, i gesti vanno al menu invece che al `TouchPad`: si toccano direttamente le immagini, e un tocco lungo lo apre durante la partita (ADR 0020).
 - **Le pressioni.** Un trascinamento veloce di molte colonne arriva con un piccolo ritardo, due tick per colonna: 6 colonne in 0,2 s.
 - **Da provare su un iPhone vero:**
-  - WebGPU o WebGL 2 su Safari iOS;
+  - WebGPU su Safari iOS 26 (ADR 0023);
   - la fluidità con la tela a 3× e lo shader della montatura;
   - lo sblocco dell'audio e l'interruttore del silenzioso, che su iOS spegne Web Audio;
   - la safe area in orizzontale.

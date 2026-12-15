@@ -256,7 +256,7 @@ impl App {
     }
 
     fn fail(&mut self, event_loop: &ActiveEventLoop, error: Box<dyn std::error::Error>) {
-        platform::report(error.as_ref());
+        platform::halt(error.as_ref());
         self.error = Some(error);
         event_loop.exit();
     }

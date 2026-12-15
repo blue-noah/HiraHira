@@ -145,5 +145,5 @@ I preset di velocità delle impostazioni toccano solo la discesa della coppia: r
 | Troppo movimento: il campo non è più rilassante | ampiezze piccole e fasi diverse per cella; il riflesso tocca un fiore alla volta; tutto si regola con costanti nominate |
 | Le oscillazioni confondono la posizione della coppia | la rotazione resta sotto 0,35 rad e la posizione logica non cambia; la sagoma di atterraggio resta |
 | Lo stile vettoriale perde il calore delle tavole | pennellate, bordo da acquerello e luce calcolata; confronto con le tavole nello snapshot del passo 3 |
-| WebGL 2 nel browser | istanze, texture e fusione usate sono già nei limiti di WebGL 2 |
+| La GPU nel browser | istanze, texture e fusione usate sono nei limiti di WebGL 2, e quindi di WebGPU, l'unico usato dal 15 dicembre 2026 (ADR 0023) |
 | Prestazioni sul Raspberry Pi | istanze per petalo, tassellazione una sola volta all'avvio; misura con lo snapshot quando arriverà il dispositivo |

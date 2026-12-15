@@ -81,7 +81,7 @@ impl GlyphVertex {
 }
 
 /// I triangoli di tutte le lettere in un solo buffer: gli indici di ogni lettera contano già i
-/// vertici di quelle prima, perché WebGL 2 non sa spostare l'inizio dei vertici.
+/// vertici di quelle prima, così ogni lettera si disegna senza spostare l'inizio dei vertici.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Letters {
     /// I vertici di tutte le lettere.

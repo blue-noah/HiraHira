@@ -70,6 +70,11 @@ mod native {
         eprintln!("HiraHira: {error}");
     }
 
+    /// Su macOS un errore che ferma il gioco esce dal programma: basta scriverlo.
+    pub(crate) fn halt(error: &dyn std::error::Error) {
+        report(error);
+    }
+
     /// Le impostazioni in `~/Library/Application Support/HiraHira/settings.toml`.
     pub(crate) struct Store {
         path: Option<std::path::PathBuf>,
@@ -241,6 +246,20 @@ mod web {
 
     pub(crate) fn report(error: &dyn std::error::Error) {
         console_error(&JsValue::from_str(&format!("HiraHira: {error}")));
+    }
+
+    /// Un errore che ferma il gioco, come una GPU WebGPU che non risponde, arriva anche alla
+    /// pagina come evento `hirahira-halt`: la pagina spiega al giocatore che cosa manca invece di
+    /// restare vuota (ADR 0023).
+    pub(crate) fn halt(error: &dyn std::error::Error) {
+        report(error);
+        let init = web_sys::CustomEventInit::new();
+        init.set_detail(&JsValue::from_str(&error.to_string()));
+        if let Some(window) = web_sys::window()
+            && let Ok(event) = web_sys::CustomEvent::new_with_event_init_dict("hirahira-halt", &init)
+        {
+            let _ = window.dispatch_event(&event);
+        }
     }
 
     /// La chiave delle impostazioni nello spazio della pagina.
