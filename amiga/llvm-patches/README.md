@@ -43,7 +43,7 @@ define void @bump(i32 %x) {
 }
 ```
 
-`llc -mtriple=m68k -mcpu=M68030 -relocation-model=static -code-model=small` si ferma; con `-code-model=large` dà `move.l #total,%a0` e `add.l`/`move.l` con `(4,%a0)`. Il gioco non ha statici che si sommano così; nelle sonde di misura si aggira passando l'indirizzo per `core::hint::black_box`. Una patch dovrebbe vietare la forma relativa al PC come destinazione nei pattern che leggono e scrivono la memoria; servirebbe anche a rustc, che queste patch non toccano.
+`llc -mtriple=m68k -mcpu=M68030 -relocation-model=static -code-model=small` si ferma; con `-code-model=large` dà `move.l #total,%a0` e `add.l`/`move.l` con `(4,%a0)`. Il gioco non ha statici che si sommano così; nelle sonde di misura si aggira passando l'indirizzo per `core::hint::black_box`. Visto ancora il 15 dicembre 2026, compilando per il 68020: basta una scrittura semplice, `x[8] = y`, cioè `store i32 %y, ptr getelementptr inbounds (i8, ptr @x, i32 32)`. Il caricamento dallo stesso indirizzo diventa `move.l (x+32,%pc)`, la scrittura non trova un pattern; all'indirizzo `x` senza scostamento il backend passa da un registro indirizzi e funziona. Il 68000 e il 68020 si comportano allo stesso modo. Una patch dovrebbe vietare la forma relativa al PC come destinazione nei pattern che leggono e scrivono la memoria; servirebbe anche a rustc, che queste patch non toccano.
 
 ## Come si costruisce llc
 

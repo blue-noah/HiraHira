@@ -33,7 +33,7 @@ Con le sette patch passano tutte le 177 prove del backend (`CodeGen/M68k`, `MC/M
 | --- | --- | --- | --- |
 | 8 | `and.l #imm, %aN`: ANDI non esiste sui registri indirizzi, e l'encoder lo trasforma in silenzio in un AND su `%dN` | funzioni `f16` e numeri complessi di compiler-builtins | escludere i registri indirizzi dai pattern logici con immediato, o passare da un registro dati |
 | 9 | `ext.l %a0`: EXT esiste solo sui registri dati, e diventa `ext.l %d0` | un i16 esteso con il segno finito in un registro indirizzi, solo in codice di debug | stessa famiglia della 8: classi di registro troppo larghe nei pattern |
-| 10 | `Cannot select: store` per una somma in memoria a un indirizzo relativo al PC (`x[1] += y`, con `x` statico), con il modello di codice piccolo di rustc | sonde di misura; si aggira con `black_box` | vietare la forma relativa al PC come destinazione nei pattern che leggono e scrivono la memoria |
+| 10 | `Cannot select: store` per una somma in memoria a un indirizzo relativo al PC (`x[1] += y`, con `x` statico), con il modello di codice piccolo di rustc; basta anche una scrittura semplice, `x[8] = y` (15 dicembre 2026, 68020) | sonde di misura; si aggira con `black_box` | vietare la forma relativa al PC come destinazione nei pattern che leggono e scrivono la memoria |
 
 Gli errori 8 e 9 sono istruzioni che non esistono e che l'encoder accetta comunque. Conviene proporre anche un controllo nell'encoder che rifiuti un registro indirizzi dove l'istruzione vuole un registro dati: avrebbe trovato tutti e due subito.
 
