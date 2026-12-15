@@ -15,6 +15,15 @@ impl Pace {
         self.frame = (self.frame + 1) % 5;
         if self.frame == 0 { 2 } else { 1 }
     }
+
+    /// Di quanti quinti di tick il tempo vero del fotogramma è avanti rispetto ai tick fatti,
+    /// dopo [`Pace::ticks`]: 1, 2, 3, 4 e 0 nei cinque fotogrammi. I tick fatti sono 1, 2, 3, 4 e
+    /// 6, il tempo vero 1,2, 2,4, 3,6, 4,8 e 6: con i quinti la coppia scende di un tratto uguale a
+    /// ogni fotogramma.
+    #[must_use]
+    pub const fn fifths(&self) -> u8 {
+        self.frame
+    }
 }
 
 /// Quanti fotogrammi del video sono passati da un giro all'altro, dall'EClock: se il disegno
