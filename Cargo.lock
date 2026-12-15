@@ -570,6 +570,7 @@ dependencies = [
  "hirahira_audio",
  "hirahira_core",
  "hirahira_game",
+ "hirahira_garden",
  "hirahira_render",
  "wasm-bindgen",
  "wasm-bindgen-futures",
@@ -582,6 +583,7 @@ dependencies = [
 name = "hirahira_assets"
 version = "0.1.0"
 dependencies = [
+ "hirahira_garden",
  "image",
 ]
 
@@ -591,6 +593,7 @@ version = "0.1.0"
 dependencies = [
  "cpal",
  "hirahira_core",
+ "hirahira_garden",
 ]
 
 [[package]]

@@ -7,7 +7,6 @@ use crate::input::{Buttons, Commands, InputTracker};
 use crate::pair::{Pair, PairKinds};
 use crate::random::Random;
 use crate::rules::{Rules, RulesError};
-use crate::season::Season;
 use crate::variety::{Cell, Variety};
 
 /// La fase della partita.
@@ -51,7 +50,6 @@ pub struct Game {
     lock_resets: u8,
     chain: u8,
     score: u32,
-    season: Season,
     seasons_passed: u16,
     chains_this_season: u16,
     pieces: u32,
@@ -82,7 +80,6 @@ impl Game {
             lock_resets: 0,
             chain: 0,
             score: 0,
-            season: Season::Spring,
             seasons_passed: 0,
             chains_this_season: 0,
             pieces: 0,
@@ -135,10 +132,11 @@ impl Game {
         self.score
     }
 
-    /// La stagione in corso.
+    /// Quante stagioni sono passate dall'inizio della partita. Il core non sa quale stagione si
+    /// vede: la sceglie la presentazione, dall'arena e da questo conto (ADR 0022).
     #[must_use]
-    pub const fn season(&self) -> Season {
-        self.season
+    pub const fn seasons_passed(&self) -> u16 {
+        self.seasons_passed
     }
 
     /// L'anello della catena in corso, zero se non c'è catena.
@@ -333,10 +331,9 @@ impl Game {
     }
 
     fn advance_season(&mut self) {
-        self.season = self.season.next();
         self.seasons_passed = self.seasons_passed.saturating_add(1);
         self.chains_this_season = 0;
-        self.events.push(Event::SeasonChanged { season: self.season });
+        self.events.push(Event::SeasonChanged);
     }
 
     const fn enter(&mut self, phase: Phase) {

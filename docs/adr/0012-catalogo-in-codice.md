@@ -14,13 +14,14 @@ Fino a oggi i rig dei fiori vivevano nel renderer (ADR 0010), insieme al codice 
 
 ## Decisione
 
-- Un crate nuovo, `hirahira_garden`, è l'unica fonte di verità per arene, stagioni e fiori. Come il core è `no_std` e senza allocazioni: solo dati `const`. Dipende solo da `hirahira_core`, per `Season` e `Variety`.
+- Un crate nuovo, `hirahira_garden`, è l'unica fonte di verità per arene, stagioni e fiori. Come il core è `no_std` e senza allocazioni: solo dati `const`. Dipende solo da `hirahira_core`, per `Variety`. Con le arene anche `Season` sta nel catalogo (ADR 0022).
 - I tipi:
-  - `Arena`: un luogo con le sue 4 stagioni. Per ora c'è solo `JAPANESE_GARDEN`;
-  - `SeasonSet`: i 6 fiori nell'ordine dei posti e la luce della stagione;
+  - `Arena`: un luogo con le sue stagioni, da 2 a 6, e il suo punto sull'atlante. Per ora c'è solo `JAPANESE_GARDEN`, con 4 (ADR 0022);
+  - `SeasonSet`: i 6 fiori nell'ordine dei posti, la luce, il mese in cui comincia, il dipinto, i colori del rotolo e i suoni della stagione;
   - `Flower`: nome giapponese e italiano, specie, sagoma, rig e fonte;
   - `Silhouette`: la tassonomia fissa delle sagome;
   - `Family`: la famiglia di colore di ogni posto, uguale in tutte le stagioni (giallo, blu, cremisi, bianco, rosa, viola);
+  - `Season`: una stagione di un'arena, quella che la presentazione mostra;
   - `Blossom`: un fiore del catalogo per nome, cioè stagione + posto.
 - I dati del rig (`Rig`, `Whorl`, `Fill`, `Palette`, `Shape` e i contorni di Bézier) si spostano dal renderer al catalogo. Il renderer dipende dal catalogo, non il contrario: tiene il tassellatore, le pose dei petali, la sagoma calcolata, lo shader e i rig che non sono fiori (steli, brina, stelline, petali in volo).
 - Una corona può avere colori suoi e comportarsi da petalo (`Fill::Painted`): foglie, sepali, la corona del narciso. Il vento le porta via con i petali.
@@ -37,4 +38,4 @@ Fino a oggi i rig dei fiori vivevano nel renderer (ADR 0010), insieme al codice 
 - Il core e la partita di riferimento non cambiano: il catalogo è solo presentazione.
 - Al cambio di stagione i fiori cambiavano di colpo; il passaggio animato è l'onda di vento dell'ADR 0018.
 - Il catalogo è codice compilato, non un file da caricare: cambiare un fiore richiede una build, ma non servono formati, parser né controlli a runtime.
-- Per ora l'arena è una sola e fissa; quando ce ne saranno altre, la sessione sceglierà l'arena e la passerà al renderer insieme alla stagione.
+- L'arena la sceglie il giocatore nel menu, e la stagione mostrata la porta con sé: il renderer la riceve in `Background.season` (ADR 0022).

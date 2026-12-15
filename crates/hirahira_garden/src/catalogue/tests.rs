@@ -4,9 +4,6 @@
 use super::*;
 use crate::rig::{Fill, Rgb, Rig};
 
-/// Tutte le arene del catalogo.
-const ARENAS: [Arena; 1] = [JAPANESE_GARDEN];
-
 /// La distanza minima tra due posti, in Oklab × 100, a colori normali.
 const NORMAL: f32 = 14.0;
 /// La distanza minima tra due posti, in Oklab × 100, nelle simulazioni di daltonismo.
@@ -16,8 +13,7 @@ const GREY: f32 = 6.0;
 
 /// Ogni stagione di ogni arena.
 fn seasons() -> impl Iterator<Item = &'static SeasonSet> {
-    const ALL: &[Arena] = &ARENAS;
-    ALL.iter().flat_map(|arena| arena.seasons.iter())
+    ARENAS.iter().flat_map(|arena| arena.seasons.iter())
 }
 
 /// Ogni prefisso dei posti, da 2 a 6, con i suoi fiori.
@@ -101,12 +97,12 @@ fn every_season_shows_six_different_silhouettes_in_every_prefix() {
                 assert_ne!(
                     first.silhouette, second.silhouette,
                     "{} e {} in {:?}",
-                    first.name, second.name, set.season
+                    first.name, second.name, set.name
                 );
             }
         }
         let unique = set.flowers.iter().filter(|flower| flower.silhouette == Silhouette::Unique).count();
-        assert!(unique <= 1, "al massimo una forma unica in {:?}", set.season);
+        assert!(unique <= 1, "al massimo una forma unica in {}", set.name);
     }
 }
 
@@ -188,28 +184,74 @@ fn every_rig_fits_the_renderer_and_has_petals_for_the_wind() {
 }
 
 #[test]
-fn an_arena_lists_its_seasons_in_order_with_a_light_each() {
+fn every_arena_has_from_two_to_six_seasons_that_begin_in_turn_through_the_year() {
     for arena in ARENAS {
-        assert!(!arena.name.is_empty());
-        for season in [Season::Spring, Season::Summer, Season::Autumn, Season::Winter] {
-            let set = arena.season(season);
-            assert_eq!(set.season, season);
+        assert!((2..=6).contains(&arena.seasons.len()), "{}", arena.name);
+        let months: Vec<i16> = arena.seasons.iter().map(|set| i16::from(set.begins)).collect();
+        assert!(months.iter().all(|month| (1..=12).contains(month)), "{}: {months:?}", arena.name);
+        // Ogni stagione comincia dopo la precedente: fatto il giro, i passi fanno un anno.
+        let steps: i16 = months
+            .iter()
+            .zip(months.iter().cycle().skip(1))
+            .map(|(from, to)| (to - from).rem_euclid(12))
+            .sum();
+        assert_eq!(steps, 12, "{}: {months:?}", arena.name);
+        assert!(!months.windows(2).any(|pair| pair[0] == pair[1]), "{}", arena.name);
+    }
+}
+
+#[test]
+fn every_arena_has_a_lasting_key_a_short_name_and_a_point_on_the_atlas() {
+    for (index, arena) in ARENAS.iter().enumerate() {
+        assert!(
+            !arena.key.is_empty() && arena.key.bytes().all(|byte| byte.is_ascii_lowercase() || byte == b'-')
+        );
+        assert!(ARENAS[..index].iter().all(|other| other.key != arena.key), "{} due volte", arena.key);
+        assert!((1..=9).contains(&arena.name.len()), "{} sta tra i segni del menu", arena.name);
+        assert!((-180.0..=180.0).contains(&arena.place.longitude));
+        assert!((-60.0..=75.0).contains(&arena.place.latitude), "dentro l'atlante");
+    }
+    assert_eq!(ARENAS[0], JAPANESE_GARDEN, "il giardino giapponese è l'arena predefinita");
+}
+
+#[test]
+fn every_season_has_its_light_its_painting_its_dress_and_its_sound() {
+    for arena in ARENAS {
+        for (index, set) in arena.seasons.iter().enumerate() {
+            assert!(!set.name.is_empty());
             assert!(set.light.iter().all(|channel| (0.5..=1.0).contains(channel)));
+            assert!(!set.backdrop.file.is_empty() && !set.backdrop.file.contains('.'), "senza estensione");
+            assert!(set.backdrop.tone.iter().all(|channel| (0.0..=1.0).contains(channel)));
+            let sum = |colour: Rgb| colour.iter().map(|&channel| u16::from(channel)).sum::<u16>();
+            assert!(sum(set.dress.silk) < sum(set.dress.glow), "la luce del cielo è più chiara della seta");
+            assert!(sum(set.dress.veil) < 120, "il velo è un'ombra");
+            for other in &arena.seasons[index + 1..] {
+                assert_ne!(set.dress.silk, other.dress.silk);
+                assert_ne!(set.dress.cord, other.dress.cord);
+                assert_ne!(set.backdrop.file, other.backdrop.file);
+            }
         }
     }
 }
 
 #[test]
-fn a_blossom_names_the_flower_of_its_slot_in_its_season() {
-    let all: Vec<Blossom> = Blossom::all().collect();
-    assert_eq!(all.len(), Blossom::COUNT);
-    for (index, blossom) in all.iter().enumerate() {
-        assert_eq!(blossom.index(), index);
-        assert_eq!(*blossom, Blossom::new(blossom.season, blossom.variety));
-        assert_eq!(blossom.flower(), JAPANESE_GARDEN.season(blossom.season).flower(blossom.variety));
-    }
-    assert_eq!(Blossom::new(Season::Spring, Variety::Fifth).flower().name, "sakura");
-    assert_eq!(Blossom::new(Season::Winter, Variety::Second).flower().silhouette, Silhouette::SeasonPiece);
+fn the_japanese_garden_turns_through_four_temperate_seasons() {
+    let names: Vec<_> = JAPANESE_GARDEN.seasons.iter().map(|set| set.name).collect();
+    assert_eq!(names, ["Spring", "Summer", "Autumn", "Winter"]);
+    let months: Vec<_> = JAPANESE_GARDEN.seasons.iter().map(|set| set.begins).collect();
+    assert_eq!(months, [3, 6, 9, 12], "le stagioni meteorologiche dell'emisfero boreale");
+    let motifs: Vec<_> = JAPANESE_GARDEN.seasons.iter().map(|set| set.dress.motif).collect();
+    assert_eq!(motifs, [Motif::Asanoha, Motif::Seigaiha, Motif::Shippo, Motif::Kikko]);
+    let sounds: Vec<_> = JAPANESE_GARDEN.seasons.iter().map(|set| set.sound).collect();
+    assert_eq!(sounds, [Sound::Spring, Sound::Summer, Sound::Autumn, Sound::Winter]);
+    const { assert!(JAPANESE_GARDEN.place.latitude > 0.0, "nell'emisfero boreale") };
+}
+
+#[test]
+fn a_slot_names_its_flower_in_every_season() {
+    let spring = &JAPANESE_GARDEN.seasons[0];
+    assert_eq!(spring.flower(Variety::Fifth).name, "sakura");
+    assert_eq!(JAPANESE_GARDEN.seasons[3].flower(Variety::Second).silhouette, Silhouette::SeasonPiece);
 }
 
 #[test]

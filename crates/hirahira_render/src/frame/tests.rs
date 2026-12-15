@@ -67,6 +67,16 @@ use hirahira_game::{Background, Bloom, Morph, Tint};
 
 use crate::rig::Shape;
 
+/// Le stagioni del giardino giapponese.
+const SPRING: Season = japan(0);
+const AUTUMN: Season = japan(2);
+const WINTER: Season = japan(3);
+
+/// La stagione `index` del giardino giapponese.
+const fn japan(index: usize) -> Season {
+    Season::new(0, index).unwrap()
+}
+
 /// In primavera: la forsizia sotto e il sakura sopra.
 const SAKURA_PAIR: PairKinds = PairKinds { pivot: Variety::First, satellite: Variety::Fifth };
 
@@ -80,7 +90,7 @@ fn sprite(image: Image, x: f32, y: f32) -> Sprite {
 
 fn scene(sprites: Vec<Sprite>) -> Scene {
     Scene {
-        background: Background { season: Season::Spring, previous: Season::Winter, mix: 1.0, tint: [1.0; 3] },
+        background: Background { season: SPRING, previous: WINTER, mix: 1.0, tint: [1.0; 3] },
         sprites,
         preview: [SAKURA_PAIR, SAKURA_PAIR],
         preview_morph: [Morph::DONE; 2],
@@ -123,7 +133,7 @@ fn rig_elements(rig: &Rig) -> usize {
 
 /// Il rig dell'immagine in primavera, la stagione delle scene di questi test.
 fn image_rig(image: Image) -> &'static Rig {
-    match rig::look(image, Season::Spring) {
+    match rig::look(image, SPRING) {
         Look::Rig(rig, _) => rig,
         Look::Silhouette(_) => panic!("una sagoma non ha rig"),
     }
@@ -150,7 +160,7 @@ fn a_settled_season_draws_the_garden_the_scroll_its_ink_the_board_the_mist_and_t
     assert_eq!(
         draws(&frame)[..8],
         [
-            (Draw::Sprites(Texture::Background(Season::Spring)), false),
+            (Draw::Sprites(Texture::Background(SPRING)), false),
             (Draw::Ornaments, false),
             (Draw::Ink(Stroke::Cord), false),
             (Draw::Ink(Stroke::Brush), false),
@@ -185,8 +195,8 @@ fn a_changing_season_fades_the_new_garden_over_the_old() {
     let mut changing = scene(Vec::new());
     changing.background.mix = 0.25;
     let frame = Frame::new(&changing, &layout());
-    assert_eq!(frame.batches[0].draw, Draw::Sprites(Texture::Background(Season::Winter)));
-    assert_eq!(frame.batches[1].draw, Draw::Sprites(Texture::Background(Season::Spring)));
+    assert_eq!(frame.batches[0].draw, Draw::Sprites(Texture::Background(WINTER)));
+    assert_eq!(frame.batches[1].draw, Draw::Sprites(Texture::Background(SPRING)));
     assert_eq!(frame.instances[0].colour, [1.0; 4]);
     assert_eq!(frame.instances[1].colour, [0.25; 4]);
     assert!(draws(&frame).iter().all(|(_, clipped)| !clipped), "nessuno sprite, nessun gruppo del campo");
@@ -237,7 +247,7 @@ fn a_ghost_is_one_faint_silhouette_as_large_as_its_blossom() {
     let ghost = Sprite { opacity: 0.5, ..sprite(Image::Ghost(Variety::Second), 2.5, 0.5) };
     let frame = Frame::new(&scene(vec![ghost, blossom(Variety::Second, 3.5, 0.5)]), &layout);
     let board = frame.batches.iter().find(|batch| batch.clip.is_some()).unwrap();
-    let nemophila = Blossom::new(Season::Spring, Variety::Second);
+    let nemophila = Blossom::new(SPRING, Variety::Second);
     assert_eq!((board.draw, board.instances.len()), (Draw::Petals(Form::Silhouette(nemophila)), 1));
     let silhouette = frame.petals[board.instances.start as usize];
     let flower = board_petals(&frame)[1];
@@ -479,7 +489,7 @@ fn neighbouring_blossoms_of_the_same_shape_share_one_draw() {
     // Il crisantemo d'autunno è fatto solo di squame.
     let sprites = vec![blossom(Variety::First, 0.5, 0.5), blossom(Variety::First, 1.5, 0.5)];
     let mut autumn = scene(sprites);
-    autumn.background.season = Season::Autumn;
+    autumn.background.season = AUTUMN;
     let frame = Frame::new(&autumn, &layout());
     let board: Vec<(Draw, usize)> = frame
         .batches
@@ -487,7 +497,7 @@ fn neighbouring_blossoms_of_the_same_shape_share_one_draw() {
         .filter(|batch| batch.clip.is_some())
         .map(|batch| (batch.draw, batch.instances.len()))
         .collect();
-    let kiku = Blossom::new(Season::Autumn, Variety::First).flower().rig.elements();
+    let kiku = Blossom::new(AUTUMN, Variety::First).flower().rig.elements();
     assert_eq!(board, [(petal(Shape::Scale), 2 * kiku)]);
 }
 
@@ -607,14 +617,14 @@ fn during_the_wave_what_the_wind_has_not_reached_is_drawn_in_the_previous_season
     let old = Sprite { previous: true, ..blossom(Variety::Second, 1.5, 0.5) };
     let frame = Frame::new(&changing(vec![old]), &layout());
     let petals = board_petals(&frame);
-    let winter = rig_in(Variety::Second, Season::Winter);
-    assert_ne!(winter.elements(), rig_in(Variety::Second, Season::Spring).elements());
+    let winter = rig_in(Variety::Second, WINTER);
+    assert_ne!(winter.elements(), rig_in(Variety::Second, SPRING).elements());
     assert_eq!(petals.len(), winter.elements());
     assert!(petals.iter().any(|petal| petal.middle[..3] == rgb(winter.palette.middle)));
 
     let new = blossom(Variety::Second, 1.5, 0.5);
     let petals = board_petals(&Frame::new(&changing(vec![new]), &layout()));
-    assert_eq!(petals.len(), rig_in(Variety::Second, Season::Spring).elements());
+    assert_eq!(petals.len(), rig_in(Variety::Second, SPRING).elements());
 }
 
 #[test]
@@ -622,7 +632,7 @@ fn ghosts_and_petals_of_the_previous_season_keep_its_shape_and_colours() {
     let ghost = Sprite { previous: true, ..sprite(Image::Ghost(Variety::Third), 2.5, 0.5) };
     let petal = Sprite { previous: true, ..sprite(Image::Petal(0, Tint::Blossom(Variety::Third)), 7.0, 3.0) };
     let frame = Frame::new(&changing(vec![ghost, petal]), &layout());
-    let winter = Blossom::new(Season::Winter, Variety::Third);
+    let winter = Blossom::new(WINTER, Variety::Third);
     assert!(frame.batches.iter().any(|batch| batch.draw == Draw::Petals(Form::Silhouette(winter))));
     let flying = frame.petals[frame.batches.last().unwrap().instances.start as usize];
     assert_eq!(flying.middle[..3], rgb(winter.flower().rig.palette.middle));
@@ -634,8 +644,7 @@ fn the_ema_closes_and_changes_its_flowers_with_the_wave() {
     let frame =
         Frame::new(&Scene { preview_morph: [closing, Morph::DONE], ..changing(Vec::new()) }, &layout());
     let petals = loose_petals(&frame);
-    let old =
-        rig_in(Variety::First, Season::Winter).elements() + rig_in(Variety::Fifth, Season::Winter).elements();
+    let old = rig_in(Variety::First, WINTER).elements() + rig_in(Variety::Fifth, WINTER).elements();
     let new = elements(Variety::First) + elements(Variety::Fifth);
     assert_eq!(petals.len(), old + new, "la prima sede è ancora d'inverno, la seconda già di primavera");
     let still = loose_petals(&Frame::new(&scene(Vec::new()), &layout()));

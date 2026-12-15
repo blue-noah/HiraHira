@@ -28,7 +28,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let layout = Layout::new(width, height);
     println!("campo {:?}, cella {}", layout.board, layout.cell);
 
-    let mut session = Session::new(Rules::default(), 2026)?;
+    let spring = hirahira_garden::Season::new(0, 0).ok_or("manca il giardino giapponese")?;
+    let mut session = Session::new(Rules::default(), 2026, spring)?;
     let part = TICK / steps;
     let mut shots = 0_u32;
     for tick in 1..=to {

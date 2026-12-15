@@ -45,6 +45,6 @@ pub use ink::Stroke;
 pub use layout::{Layout, Rect};
 pub use menu::{Drawing, paper_point};
 pub use mount::{Kind, Ornament};
-pub use painting::{Gallery, Image, Painting, file_name, hang_in_order, loading_order};
+pub use painting::{Gallery, Image, Painting, hang_everything, hang_in_order, loading_order};
 pub use rig::{Form, Shape};
 pub use text::{Align, GlyphVertex, Ink, Letter, Letters, Line};

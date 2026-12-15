@@ -28,6 +28,6 @@ Con l'ADR 0008 tra una stagione e l'altra cambiava solo la tonalità: tempo, tim
 
 ## Conseguenze
 
-- Le arene potranno avere profili propri senza cambiare la struttura.
+- Le arene potranno avere profili propri senza cambiare la struttura. Per ora ogni stagione del catalogo sceglie uno dei quattro profili (`Sound`), e la partita comincia nella stagione vera di oggi (ADR 0022): a dicembre, nel giardino giapponese, i sonagli si sentono anche nel dicembre reale.
 - Un test tiene il volume medio delle quattro stagioni entro 1 dB dalla media.
 - L'esempio `listen` registra 45 secondi per stagione in WAV, per ascoltare senza giocare.

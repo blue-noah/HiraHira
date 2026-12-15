@@ -37,8 +37,18 @@ fn slow_rules() -> Rules {
     Rules { speed: Speed { start_ticks_per_row: 30, ..rules().speed }, ..rules() }
 }
 
+/// La stagione `index` del giardino giapponese: 0 è la primavera, 3 l'inverno.
+pub(super) fn japan(index: usize) -> Season {
+    Season::new(0, index).unwrap()
+}
+
+/// La luce della stagione, dal catalogo.
+fn season_tint(season: Season) -> [f32; 3] {
+    season.set().light
+}
+
 pub(super) fn session_with(rules: Rules) -> Session {
-    Session::new(rules, 7).unwrap()
+    Session::new(rules, 7, japan(0)).unwrap()
 }
 
 pub(super) fn tick(session: &mut Session, buttons: Buttons) {
@@ -109,18 +119,32 @@ fn expected_fall(session: &Session, alpha: f32) -> f32 {
 }
 
 #[test]
+fn the_garden_shows_the_season_the_game_started_in_moved_on_by_the_seasons_passed() {
+    // Comincia d'inverno, come il giardino giapponese a dicembre: al primo cambio torna la
+    // primavera, perché l'anno dell'arena ricomincia.
+    let mut session = Session::new(Rules { group_size: 99, ..rules() }, 7, japan(3)).unwrap();
+    assert_eq!(session.season(), japan(3));
+    assert_eq!(session.scene().background.season, japan(3));
+    assert!(same(session.scene().background.tint, season_tint(japan(3))));
+    for passed in 1..=5 {
+        until(&mut session, Buttons::SOFT_DROP, |session| session.game().phase() == Phase::Sweeping);
+        until(&mut session, Buttons::NONE, |session| session.events().contains(&Event::SeasonChanged));
+        assert_eq!(session.game().seasons_passed(), passed);
+        let shown = japan((3 + usize::from(passed)) % 4);
+        assert_eq!(session.season(), shown, "dopo {passed} stagioni");
+        assert_eq!(session.scene().background.season, shown);
+        assert_eq!(session.scene().background.previous, japan((2 + usize::from(passed)) % 4));
+    }
+}
+
+#[test]
 fn a_new_session_shows_an_empty_spring_garden_and_the_next_pairs() {
     let session = session_with(rules());
     let scene = session.scene();
     let next = session.game().next_pairs();
     assert_eq!(
         scene.background,
-        Background {
-            season: Season::Spring,
-            previous: Season::Spring,
-            mix: 1.0,
-            tint: season_tint(Season::Spring)
-        }
+        Background { season: japan(0), previous: japan(0), mix: 1.0, tint: season_tint(japan(0)) }
     );
     assert!(scene.sprites.is_empty());
     assert_eq!(scene.preview, [next[0], next[1]]);
@@ -566,15 +590,12 @@ fn frost_bursts_into_petals_and_a_sparkle_when_the_gust_ends() {
 
 #[test]
 fn every_season_has_its_own_light() {
-    let tints: Vec<_> = [Season::Spring, Season::Summer, Season::Autumn, Season::Winter]
-        .map(season_tint)
-        .into_iter()
-        .collect();
+    let tints: Vec<_> = (0..4).map(japan).map(season_tint).collect();
     assert!(
         tints.iter().enumerate().all(|(i, tint)| tints[i + 1..].iter().all(|other| !same(*other, *tint)))
     );
     assert!(tints.iter().flatten().all(|channel| *channel > 0.75 && *channel <= 1.0));
-    let winter = season_tint(Season::Winter);
+    let winter = season_tint(japan(3));
     assert!(winter[2] > winter[0], "l'inverno è freddo");
 }
 
@@ -611,14 +632,12 @@ fn a_full_garden_is_swept_away_into_the_next_season() {
     assert_eq!(blossoms(&scene).iter().filter(|sprite| sprite.bloom.peel > 0.0).count(), 12);
     assert_eq!(count(&scene, |image| image == Image::Bridge), 0);
 
-    until(&mut session, Buttons::NONE, |session| {
-        session.events().iter().any(|event| matches!(event, Event::SeasonChanged { .. }))
-    });
+    until(&mut session, Buttons::NONE, |session| session.events().contains(&Event::SeasonChanged));
     let scene = session.scene();
-    assert_eq!(scene.background.season, Season::Summer);
-    assert_eq!(scene.background.previous, Season::Spring);
+    assert_eq!(scene.background.season, japan(1));
+    assert_eq!(scene.background.previous, japan(0));
     assert!(close(scene.background.mix, 0.0));
-    assert!(same(scene.background.tint, season_tint(Season::Spring)));
+    assert!(same(scene.background.tint, season_tint(japan(0))));
     let flying = blossoms(&scene);
     assert_eq!(flying.len(), 12, "i fiori della raffica finiscono di sfogliarsi");
     assert!(flying.iter().all(|sprite| close(sprite.bloom.peel, Bloom::DETACHED)));
@@ -632,5 +651,5 @@ fn a_full_garden_is_swept_away_into_the_next_season() {
         tick(&mut session, Buttons::NONE);
     }
     assert!(close(session.scene().background.mix, 1.0));
-    assert!(same(session.scene().background.tint, season_tint(Season::Summer)));
+    assert!(same(session.scene().background.tint, season_tint(japan(1))));
 }

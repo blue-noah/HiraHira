@@ -98,7 +98,7 @@ fn pivot_column(session: &Session) -> Option<u8> {
 
 /// Una partita con la coppia appena entrata, e la colonna del suo perno.
 fn playing() -> (Session, u8) {
-    let mut session = Session::new(Rules::default(), 7).unwrap();
+    let mut session = Session::new(Rules::default(), 7, hirahira_garden::Season::new(0, 0).unwrap()).unwrap();
     while pivot_column(&session).is_none() {
         session.advance(TICK, NONE);
     }

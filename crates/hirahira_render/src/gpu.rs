@@ -3,8 +3,8 @@
 use core::fmt;
 use core::time::Duration;
 
-use hirahira_core::Season;
 use hirahira_game::{MenuView, Scene};
+use hirahira_garden::Season;
 
 use crate::backdrop::Backdrops;
 use crate::brush;
@@ -12,7 +12,7 @@ use crate::frame::{Draw, Frame, Instance, Petal, Print, Texture};
 use crate::ink::Stroke;
 use crate::layout::Layout;
 use crate::mount::Ornament;
-use crate::painting::{Image, Painting, season_index};
+use crate::painting::{Image, Painting};
 #[cfg(not(target_arch = "wasm32"))]
 use crate::qoi;
 use crate::rig::Form;
@@ -40,6 +40,9 @@ pub enum Error {
     /// Un asset incluso è rovinato.
     #[cfg(not(target_arch = "wasm32"))]
     Asset(qoi::Error),
+    /// Il catalogo nomina un dipinto che il programma non ha.
+    #[cfg(not(target_arch = "wasm32"))]
+    Missing(&'static str),
     /// La superficie non è compatibile con la GPU.
     Unsupported,
     /// L'immagine disegnata non si rilegge.
@@ -54,6 +57,8 @@ impl fmt::Display for Error {
             Self::Device(error) => write!(formatter, "dispositivo: {error}"),
             #[cfg(not(target_arch = "wasm32"))]
             Self::Asset(error) => write!(formatter, "asset: {error}"),
+            #[cfg(not(target_arch = "wasm32"))]
+            Self::Missing(file) => write!(formatter, "manca il dipinto {file}"),
             Self::Unsupported => formatter.write_str("superficie non compatibile con la GPU"),
             Self::Readback => formatter.write_str("immagine disegnata non leggibile"),
         }
@@ -81,8 +86,8 @@ struct Painter {
     sampler: wgpu::Sampler,
     /// Un pixel bianco, per il colore degli sfondi che non sono ancora arrivati.
     tone: wgpu::BindGroup,
-    /// I dipinti degli sfondi arrivati, dalla primavera all'inverno.
-    backgrounds: [Option<wgpu::BindGroup>; 4],
+    /// Il dipinto di ogni stagione del catalogo, nell'ordine di [`Season::all`], se è arrivato.
+    backgrounds: Vec<Option<wgpu::BindGroup>>,
     backdrops: Backdrops,
     instances: wgpu::Buffer,
     bytes: Vec<u8>,
@@ -242,7 +247,7 @@ pub fn snapshot_with(
 ) -> Result<Vec<u8>, Error> {
     use crate::block_on::block_on;
     use crate::bundled::Bundled;
-    use crate::painting::hang_in_order;
+    use crate::painting::hang_everything;
 
     let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
     let adapter = block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default()))
@@ -252,7 +257,8 @@ pub fn snapshot_with(
     let format = wgpu::TextureFormat::Rgba8Unorm;
     let mut painter = Painter::new(device, queue, format);
     let mut broken = None;
-    block_on(hang_in_order(&Bundled, Season::Spring, |season, painting| match painting {
+    let first = Season::new(0, 0).ok_or(Error::Unsupported)?;
+    block_on(hang_everything(&Bundled, first, |season, painting| match painting {
         Ok(painting) => painter.hang(season, painting),
         Err(error) => broken = Some(error),
     }));
@@ -384,7 +390,7 @@ impl Painter {
             images: layout,
             sampler,
             tone,
-            backgrounds: [const { None }; 4],
+            backgrounds: vec![None; Season::COUNT],
             backdrops: Backdrops::default(),
             instances,
             bytes: Vec::new(),
@@ -401,7 +407,7 @@ impl Painter {
             Painting::Bitmap(bitmap) => upload_bitmap(&self.device, &self.queue, bitmap, "sfondo"),
         };
         let group = image_group(&self.device, &self.images, &self.sampler, &view, "sfondo");
-        self.backgrounds[season_index(season)] = Some(group);
+        self.backgrounds[season.slot()] = Some(group);
         self.backdrops.hang(season);
     }
 
@@ -454,7 +460,7 @@ impl Painter {
                         let group = match texture {
                             Texture::Tone => &self.tone,
                             // Il frame chiede un dipinto solo se è arrivato.
-                            Texture::Background(season) => match &self.backgrounds[season_index(season)] {
+                            Texture::Background(season) => match &self.backgrounds[season.slot()] {
                                 Some(group) => group,
                                 None => continue,
                             },

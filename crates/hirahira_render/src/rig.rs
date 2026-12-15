@@ -9,10 +9,9 @@
 
 use core::f32::consts::{PI, TAU};
 
-use hirahira_core::Season;
 use hirahira_game::{Bloom, Image, Tint};
 pub use hirahira_garden::Shape;
-use hirahira_garden::{Blossom, Fill, Palette, Point, Rig, Whorl};
+use hirahira_garden::{Blossom, Fill, Palette, Point, Rig, Season, Whorl};
 
 use crate::tessellate::{Polygon, flatten, polygon};
 

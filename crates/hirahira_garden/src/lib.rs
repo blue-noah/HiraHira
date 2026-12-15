@@ -11,11 +11,18 @@
 
 #![cfg_attr(not(test), no_std)]
 
+mod calendar;
 mod catalogue;
 mod japan;
 mod rig;
+mod season;
 mod shape;
 
-pub use catalogue::{Arena, Blossom, Family, Flower, JAPANESE_GARDEN, SeasonSet, Silhouette};
+pub use calendar::Date;
+pub use catalogue::{
+    ARENAS, Arena, Backdrop, Dress, Family, Flower, JAPANESE_GARDEN, Motif, Place, SeasonSet, Silhouette,
+    Sound,
+};
 pub use rig::{Fill, Palette, Rgb, Rig, Whorl};
+pub use season::{Blossom, Season};
 pub use shape::{Outline, Point, Segment, Shape};

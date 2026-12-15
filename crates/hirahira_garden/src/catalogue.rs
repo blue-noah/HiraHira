@@ -1,10 +1,10 @@
 //! Il catalogo: arene, stagioni e fiori, con le regole di leggibilità del piano
 //! `fiori-di-stagione.md` verificate nei test (ADR 0012).
 
-use hirahira_core::{Season, Variety};
+use hirahira_core::Variety;
 
 use crate::japan;
-use crate::rig::Rig;
+use crate::rig::{Rgb, Rig};
 
 /// Le sagome della tassonomia fissa: in ogni stagione i sei fiori ne hanno sei diverse.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -84,15 +84,81 @@ pub struct Flower {
     pub source: &'static str,
 }
 
-/// Una stagione di un'arena: i sei fiori nell'ordine dei posti e la luce.
+/// Lo sfondo dipinto di una stagione (ADR 0017, ADR 0022): il nome del file, senza estensione,
+/// e il colore medio del dipinto, che si vede mentre il dipinto arriva. Su macOS il file è un
+/// QOI in `assets/build`, incluso nel programma; nel browser un WebP in `assets/build/web`,
+/// scaricato a parte.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Backdrop {
+    /// Il nome del file, senza estensione: per esempio `garden-spring`.
+    pub file: &'static str,
+    /// Il colore medio del dipinto, in sRGB da 0 a 1. Un test controlla che resti quello dei
+    /// pixel.
+    pub tone: [f32; 3],
+}
+
+/// Il motivo tessuto nella seta del rotolo (ADR 0016). Il numero è quello che legge lo shader.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Motif {
+    /// Foglie di canapa: triangoli divisi dai raggi verso il centro.
+    Asanoha = 0,
+    /// Onde del mare azzurro: archi concentrici a scaglie.
+    Seigaiha = 1,
+    /// I sette tesori: cerchi che si intrecciano.
+    Shippo = 2,
+    /// Il guscio della tartaruga: esagoni con un esagono dentro.
+    Kikko = 3,
+}
+
+/// I colori e il motivo del rotolo in una stagione (ADR 0016).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Dress {
+    /// La seta della montatura.
+    pub silk: Rgb,
+    /// La luce del cielo del rotolo e della foschia.
+    pub glow: Rgb,
+    /// Il cordino, il nodo e il fiorellino del divisore.
+    pub cord: Rgb,
+    /// Il velo dentro il campo: un'ombra appena tinta.
+    pub veil: Rgb,
+    /// Il motivo della seta.
+    pub motif: Motif,
+}
+
+/// Come suona una stagione (ADR 0008, ADR 0014): tonalità, timbri e suoni d'ambiente. Per ora
+/// i suoni sono i quattro delle stagioni temperate; un'arena con stagioni diverse, come quella
+/// dei monsoni, ne aggiungerà di suoi.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Sound {
+    /// Koto e uccellini, in maggiore.
+    Spring,
+    /// Flauto, fūrin e cicale, in maggiore.
+    Summer,
+    /// Legni e grilli, in minore.
+    Autumn,
+    /// Celesta, sonagli e neve, in minore.
+    Winter,
+}
+
+/// Una stagione di un'arena: il mese in cui comincia, i sei fiori nell'ordine dei posti, la luce,
+/// lo sfondo, il rotolo e il suono. I petali che volano sono quelli dei suoi fiori.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SeasonSet {
-    /// La stagione.
-    pub season: Season,
+    /// Il nome della stagione, in inglese.
+    pub name: &'static str,
+    /// Il mese in cui comincia nel luogo dell'arena, da 1, gennaio, a 12, dicembre: finisce
+    /// quando comincia la stagione dopo (ADR 0022).
+    pub begins: u8,
     /// I fiori, uno per posto, nell'ordine di [`Variety::ALL`].
     pub flowers: [Flower; 6],
     /// La luce della stagione, per cui moltiplicare il colore di fiori, petali e anteprime.
     pub light: [f32; 3],
+    /// Lo sfondo dipinto.
+    pub backdrop: Backdrop,
+    /// I colori e il motivo del rotolo.
+    pub dress: Dress,
+    /// La musica e i suoni d'ambiente.
+    pub sound: Sound,
 }
 
 impl SeasonSet {
@@ -103,79 +169,39 @@ impl SeasonSet {
     }
 }
 
+/// Un punto sull'atlante, in gradi: dove sta l'arena, all'incirca.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Place {
+    /// La longitudine, da -180 a ovest a 180 a est.
+    pub longitude: f32,
+    /// La latitudine, da -90 al polo sud a 90 al polo nord: sotto zero è l'emisfero australe.
+    pub latitude: f32,
+}
+
 /// Un luogo del mondo con le sue stagioni e i suoi fiori.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Arena {
-    /// Il nome.
+    /// Il nome con cui si salva nelle impostazioni: non cambia mai.
+    pub key: &'static str,
+    /// Il nome scritto nel menu, in inglese e breve.
     pub name: &'static str,
-    /// Le stagioni, nell'ordine in cui si susseguono a partire dalla primavera.
-    pub seasons: [SeasonSet; 4],
+    /// Dove sta sull'atlante del menu.
+    pub place: Place,
+    /// Le stagioni, da 2 a 6, nell'ordine in cui si susseguono nell'anno.
+    pub seasons: &'static [SeasonSet],
 }
 
-impl Arena {
-    /// Le stagioni dell'arena.
-    #[must_use]
-    pub const fn season(&self, season: Season) -> &SeasonSet {
-        &self.seasons[match season {
-            Season::Spring => 0,
-            Season::Summer => 1,
-            Season::Autumn => 2,
-            Season::Winter => 3,
-        }]
-    }
-}
-
-/// La prima arena: il giardino giapponese, con il clima di Kyoto e Tokyo.
+/// La prima arena: il giardino giapponese, con il clima di Kyoto e Tokyo. Le stagioni sono quelle
+/// meteorologiche dell'emisfero boreale: la primavera comincia a marzo, l'inverno a dicembre.
 pub const JAPANESE_GARDEN: Arena = Arena {
-    name: "giardino giapponese",
-    seasons: [japan::SPRING, japan::SUMMER, japan::AUTUMN, japan::WINTER],
+    key: "japanese-garden",
+    name: "Japan",
+    place: Place { longitude: 135.8, latitude: 35.0 },
+    seasons: &[japan::SPRING, japan::SUMMER, japan::AUTUMN, japan::WINTER],
 };
 
-/// Un fiore del catalogo, per nome: il posto che occupa in una stagione. È quello che la scena
-/// chiede di disegnare.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct Blossom {
-    /// La stagione mostrata.
-    pub season: Season,
-    /// Il posto.
-    pub variety: Variety,
-}
-
-impl Blossom {
-    /// Quanti fiori ha il catalogo.
-    pub const COUNT: usize = 4 * Variety::ALL.len();
-
-    /// Il fiore del posto nella stagione.
-    #[must_use]
-    pub const fn new(season: Season, variety: Variety) -> Self {
-        Self { season, variety }
-    }
-
-    /// Tutti i fiori del catalogo, stagione per stagione, nell'ordine dei posti.
-    pub fn all() -> impl Iterator<Item = Self> {
-        [Season::Spring, Season::Summer, Season::Autumn, Season::Winter]
-            .into_iter()
-            .flat_map(|season| Variety::ALL.into_iter().map(move |variety| Self { season, variety }))
-    }
-
-    /// La posizione del fiore in [`Blossom::all`].
-    #[must_use]
-    pub const fn index(self) -> usize {
-        let season = match self.season {
-            Season::Spring => 0,
-            Season::Summer => 1,
-            Season::Autumn => 2,
-            Season::Winter => 3,
-        };
-        season * Variety::ALL.len() + self.variety.index() as usize
-    }
-
-    /// I dati del fiore.
-    #[must_use]
-    pub const fn flower(self) -> &'static Flower {
-        JAPANESE_GARDEN.season(self.season).flower(self.variety)
-    }
-}
+/// Tutte le arene del catalogo; la prima è quella predefinita.
+pub const ARENAS: &[Arena] = &[JAPANESE_GARDEN];
 
 #[cfg(test)]
 mod tests;

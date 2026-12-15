@@ -8,8 +8,11 @@ use std::path::{Path, PathBuf};
 use image::imageops::{self, FilterType};
 use image::{ImageError, RgbImage, RgbaImage};
 
-/// Gli sfondi, uno per stagione.
-pub const BACKGROUNDS: [&str; 4] = ["garden-spring", "garden-summer", "garden-autumn", "garden-winter"];
+/// Gli sfondi, uno per stagione di ogni arena del catalogo, con il nome che dà loro il catalogo
+/// (ADR 0022): un'arena nuova porta i suoi senza cambiare lo strumento.
+pub fn backgrounds() -> impl Iterator<Item = &'static str> {
+    hirahira_garden::Season::all().map(|season| season.set().backdrop.file)
+}
 /// La larghezza degli sfondi, in pixel.
 pub const BACKGROUND_WIDTH: u32 = 1280;
 /// L'altezza degli sfondi, in pixel.
@@ -37,7 +40,7 @@ impl std::error::Error for Error {}
 /// Un file manca, non si decodifica o non si scrive.
 pub fn build(art: &Path, out: &Path) -> Result<(), Error> {
     std::fs::create_dir_all(out).map_err(|source| Error { path: out.into(), source: source.into() })?;
-    for name in BACKGROUNDS {
+    for name in backgrounds() {
         let background = read(&art.join("backgrounds").join(format!("{name}.jpeg")))?;
         write(&self::background(&background), &out.join(format!("{name}.qoi")))?;
     }

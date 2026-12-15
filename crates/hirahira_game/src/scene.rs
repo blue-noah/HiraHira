@@ -7,7 +7,8 @@
 //! [`COLUMNS`]: hirahira_core::COLUMNS
 //! [`ROWS`]: hirahira_core::ROWS
 
-use hirahira_core::{PairKinds, Season, Variety};
+use hirahira_core::{PairKinds, Variety};
+use hirahira_garden::Season;
 
 /// Tutto ciò che serve per disegnare un frame.
 #[derive(Clone, Debug, PartialEq)]
@@ -32,7 +33,8 @@ pub struct Scene {
 /// Lo sfondo: durante un cambio di stagione la nuova si sovrappone alla precedente.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Background {
-    /// La stagione in corso.
+    /// La stagione in corso, nell'arena della partita: quella da cui la partita è partita, dopo
+    /// tante stagioni quante ne sono passate (ADR 0022).
     pub season: Season,
     /// La stagione precedente, ancora visibile durante il cambio.
     pub previous: Season,

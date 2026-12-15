@@ -20,4 +20,4 @@ I fiori che cadono devono essere di stagione e, più avanti, dipendere dall'aren
 
 - Il catalogo `hirahira_garden` (ADR 0012) potrà dare a ogni posto il suo fiore in ogni stagione e arena senza toccare il core.
 - Le impostazioni potranno scegliere da 2 a 6 fiori (ADR 0013).
-- Più avanti anche `Season` uscirà dal core: il core conterà le stagioni passate e la presentazione sceglierà quale mostrare.
+- Anche `Season` è uscita dal core (ADR 0022): il core conta le stagioni passate, e la presentazione sceglie quale mostrare, dall'arena e dalla stagione iniziale.

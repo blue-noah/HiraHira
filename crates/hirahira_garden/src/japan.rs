@@ -2,9 +2,7 @@
 //! bianco, rosa, viola). Fiori, sagome e fonti vengono dal piano `fiori-di-stagione.md`; i disegni
 //! sono stilizzati, ma stagione, colore e forma dei petali sono quelli veri.
 
-use hirahira_core::Season;
-
-use crate::catalogue::{Flower, SeasonSet, Silhouette};
+use crate::catalogue::{Backdrop, Dress, Flower, Motif, SeasonSet, Silhouette, Sound};
 use crate::rig::{Fill, Palette, Rig, Whorl};
 use crate::shape::Shape;
 
@@ -202,9 +200,19 @@ const FUJI: Flower = Flower {
 
 /// La primavera: forsizia, nemofila, peonia arborea, asebi, sakura, glicine.
 pub const SPRING: SeasonSet = SeasonSet {
-    season: Season::Spring,
+    name: "Spring",
+    begins: 3,
     flowers: [RENGYO, NEMOPHILA, BOTAN, ASEBI, SAKURA, FUJI],
     light: [1.0, 0.97, 0.98],
+    backdrop: Backdrop { file: "garden-spring", tone: [0.740, 0.662, 0.578] },
+    dress: Dress {
+        silk: [224, 189, 192],
+        glow: [255, 223, 224],
+        cord: [211, 109, 134],
+        veil: [38, 25, 25],
+        motif: Motif::Asanoha,
+    },
+    sound: Sound::Spring,
 };
 
 // --- Estate --------------------------------------------------------------------------------
@@ -356,9 +364,19 @@ const HANASHOBU: Flower = Flower {
 
 /// L'estate: girasole, ortensia, lagerstroemia, gardenia, loto, iris giapponese.
 pub const SUMMER: SeasonSet = SeasonSet {
-    season: Season::Summer,
+    name: "Summer",
+    begins: 6,
     flowers: [HIMAWARI, AJISAI, SARUSUBERI, KUCHINASHI, HASU, HANASHOBU],
     light: [1.0, 0.99, 0.92],
+    backdrop: Backdrop { file: "garden-summer", tone: [0.461, 0.522, 0.362] },
+    dress: Dress {
+        silk: [145, 184, 172],
+        glow: [214, 240, 214],
+        cord: [42, 127, 136],
+        veil: [22, 32, 24],
+        motif: Motif::Seigaiha,
+    },
+    sound: Sound::Summer,
 };
 
 // --- Autunno -------------------------------------------------------------------------------
@@ -503,9 +521,19 @@ const HAGI: Flower = Flower {
 
 /// L'autunno: crisantemo, genziana, higanbana, anemone giapponese, cosmo, lespedeza.
 pub const AUTUMN: SeasonSet = SeasonSet {
-    season: Season::Autumn,
+    name: "Autumn",
+    begins: 9,
     flowers: [KIKU, RINDO, HIGANBANA, SHUMEIGIKU, KOSUMOSU, HAGI],
     light: [1.0, 0.9, 0.78],
+    backdrop: Backdrop { file: "garden-autumn", tone: [0.593, 0.438, 0.304] },
+    dress: Dress {
+        silk: [200, 157, 129],
+        glow: [251, 220, 182],
+        cord: [195, 82, 57],
+        veil: [36, 27, 19],
+        motif: Motif::Shippo,
+    },
+    sound: Sound::Autumn,
 };
 
 // --- Inverno -------------------------------------------------------------------------------
@@ -664,9 +692,19 @@ const HABOTAN: Flower = Flower {
 /// L'inverno: adonide, bacche di ofiopogon, camelia d'inverno, narciso, susino, cavolo
 /// ornamentale.
 pub const WINTER: SeasonSet = SeasonSet {
-    season: Season::Winter,
+    name: "Winter",
+    begins: 12,
     flowers: [FUKUJUSO, RYU_NO_TAMA, KANTSUBAKI, SUISEN, UME, HABOTAN],
     light: [0.88, 0.94, 1.0],
+    backdrop: Backdrop { file: "garden-winter", tone: [0.654, 0.702, 0.751] },
+    dress: Dress {
+        silk: [191, 204, 216],
+        glow: [219, 243, 255],
+        cord: [174, 59, 75],
+        veil: [21, 30, 38],
+        motif: Motif::Kikko,
+    },
+    sound: Sound::Winter,
 };
 
 #[cfg(test)]

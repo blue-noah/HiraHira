@@ -4,9 +4,8 @@
 
 use core::ops::Range;
 
-use hirahira_core::Season;
 use hirahira_game::{Background, Bloom, Image, MenuView, Scene, Sprite};
-use hirahira_garden::{Blossom, Fill, Palette, Rgb, Rig};
+use hirahira_garden::{Blossom, Fill, Palette, Rgb, Rig, Season};
 
 use crate::backdrop::{Backdrops, Layer};
 use crate::ink::{Mark, Stroke};
@@ -280,7 +279,7 @@ impl Frame {
     fn menu(&mut self, layout: &Layout, background: &Background, view: &MenuView) {
         let drawing = menu::draw(layout, background, view);
         // I fiori del menu hanno le sue celle, che su un telefono sono più grandi di quelle del campo.
-        let layout = &menu::menu_layout(layout);
+        let layout = &menu::menu_layout(layout, view.sheet);
         let reveal = Some(drawing.reveal);
         for ornament in drawing.behind {
             self.ornament(ornament, reveal);

@@ -72,12 +72,12 @@ fn incoherent_rules_are_refused() {
 }
 
 #[test]
-fn a_new_game_is_empty_in_spring() {
+fn a_new_game_is_empty_and_no_season_has_passed() {
     let game = game();
     assert!(game.board().is_empty());
     assert_eq!(game.phase(), Phase::Spawning);
     assert_eq!(game.score(), 0);
-    assert_eq!(game.season(), Season::Spring);
+    assert_eq!(game.seasons_passed(), 0);
     assert_eq!(game.chain(), 0);
     assert_eq!(game.pieces(), 0);
     assert_eq!(game.varieties(), 4);
@@ -248,8 +248,8 @@ fn enough_chains_change_the_season_and_add_a_variety() {
     game.board = board(&["a.....", "a....."]);
     put(&mut game, SAKURA_PAIR, 0, 2);
     let events = idle(&mut game, 10);
-    assert!(events.contains(&Event::SeasonChanged { season: Season::Summer }));
-    assert_eq!(game.season(), Season::Summer);
+    assert!(events.contains(&Event::SeasonChanged));
+    assert_eq!(game.seasons_passed(), 1);
     assert_eq!(game.varieties(), 5);
 }
 
@@ -261,7 +261,8 @@ fn a_full_board_ends_the_season_and_sweeps_the_garden() {
     assert_eq!(game.phase(), Phase::Sweeping);
     assert_eq!(game.progress(), Progress { elapsed: 0, total: 3 });
     assert_eq!(idle(&mut game, 2), []);
-    assert_eq!(step(&mut game, Buttons::NONE), [Event::SeasonChanged { season: Season::Summer }]);
+    assert_eq!(step(&mut game, Buttons::NONE), [Event::SeasonChanged]);
+    assert_eq!(game.seasons_passed(), 1);
     assert!(game.board().is_empty());
     assert_eq!(game.phase(), Phase::Spawning);
     assert_eq!(game.progress(), Progress { elapsed: 0, total: 1 });
@@ -321,10 +322,11 @@ fn the_same_seed_and_buttons_replay_the_same_game() {
             let pressed = Buttons::from_bits(u8::try_from(buttons.next_u32() & 0xFF).unwrap());
             log.extend(game.step(pressed).iter());
         }
-        (game.score(), game.pieces(), game.season(), game.board().clone(), log)
+        (game.score(), game.pieces(), game.seasons_passed(), game.board().clone(), log)
     };
     let first = replay();
     assert_eq!(first, replay());
-    // Partita di riferimento: se cambia, è cambiata una regola e va spiegato nella PR.
-    assert_eq!((first.0, first.1, first.2), (1840, 455, Season::Spring));
+    // Partita di riferimento: se cambia, è cambiata una regola e va spiegato nella PR. Venti
+    // stagioni passate: prima che la stagione uscisse dal core (ADR 0022) era di nuovo primavera.
+    assert_eq!((first.0, first.1, first.2), (1840, 455, 20));
 }

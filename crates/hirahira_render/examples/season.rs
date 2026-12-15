@@ -25,20 +25,21 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     std::fs::create_dir_all(&out)?;
 
     let rules = Rules { seasons: Seasons { chains_per_season: 1 }, ..Rules::default() };
-    let mut session = Session::new(rules, 2026)?;
+    let spring = hirahira_garden::Season::new(0, 0).ok_or("manca il giardino giapponese")?;
+    let mut session = Session::new(rules, 2026, spring)?;
     // Mezzo tick di anticipo: i frame cadono a metà tra due tick, come in una finestra vera.
     session.advance(TICK / 2, Buttons::NONE);
     let mut current: Option<(u32, String)> = None;
     let mut seen = 0_u32;
     for tick in 1..60 * 600 {
-        let previous = format!("{:?}", session.game().season()).to_lowercase();
+        let previous = session.season().set().name.to_lowercase();
         session.advance(TICK, player(&session, tick));
-        if session.events().iter().any(|event| matches!(event, Event::SeasonChanged { .. })) {
+        if session.events().contains(&Event::SeasonChanged) {
             if seen == changes {
                 break;
             }
             seen += 1;
-            let season = format!("{:?}", session.game().season()).to_lowercase();
+            let season = session.season().set().name.to_lowercase();
             let blossoms = Position::all()
                 .filter(|position| matches!(session.game().board().cell(*position), Cell::Blossom(_)))
                 .count();

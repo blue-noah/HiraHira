@@ -5,8 +5,9 @@
 //!
 //! La stagione (`spring`, `summer`, `autumn`, `winter`) sceglie lo sfondo e la sua luce.
 
-use hirahira_core::{PairKinds, Season, Variety};
+use hirahira_core::{PairKinds, Variety};
 use hirahira_game::{Background, Bloom, Image, Morph, Scene, Sprite, Tint};
+use hirahira_garden::{JAPANESE_GARDEN, Season};
 use hirahira_render::Layout;
 
 const WIDTH: u32 = 1200;
@@ -15,12 +16,11 @@ const HEIGHT: u32 = 1700;
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let arguments: Vec<String> = std::env::args().skip(1).collect();
     let out = arguments.first().ok_or("manca il file")?;
-    let season = match arguments.get(1).map(String::as_str) {
-        Some("summer") => Season::Summer,
-        Some("autumn") => Season::Autumn,
-        Some("winter") => Season::Winter,
-        _ => Season::Spring,
-    };
+    // Una stagione del giardino giapponese, per nome; la primavera se non c'è.
+    let index = arguments
+        .get(1)
+        .and_then(|name| JAPANESE_GARDEN.seasons.iter().position(|set| set.name.eq_ignore_ascii_case(name)));
+    let season = Season::new(0, index.unwrap_or(0)).ok_or("manca il giardino giapponese")?;
     let scene = Scene {
         background: Background { season, previous: season, mix: 1.0, tint: [1.0; 3] },
         sprites: sprites(),

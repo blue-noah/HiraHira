@@ -5,8 +5,8 @@
 use std::sync::Arc;
 
 use hirahira_audio::{Cue, Speaker};
-use hirahira_core::Season;
 use hirahira_game::{Exit, Gesture, Menu, Outcome, Session, SettingsStore};
+use hirahira_garden::Season;
 use hirahira_render::{Layout, Painting, Renderer};
 use winit::application::ApplicationHandler;
 use winit::dpi::PhysicalPosition;
@@ -41,8 +41,8 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
     let mut store = Store::open();
     let settings = store.load();
     // All'avvio c'è il menu: la partita aspetta in pausa, e il giardino si spegne mentre il menu si
-    // srotola.
-    let mut session = Session::new(settings.rules(), seed)?;
+    // srotola. Comincia nella stagione vera di oggi nell'arena scelta (ADR 0022).
+    let mut session = Session::new(settings.rules(), seed, Season::on(settings.arena, platform::today()))?;
     session.set_paused(true);
     let event_loop = EventLoop::<Ready>::with_user_event().build()?;
     let app = App {
@@ -52,6 +52,7 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
         touch: TouchScreen::default(),
         speaker: None,
         menu: Menu::new(settings),
+        requested: vec![settings.arena],
         cursor: None,
         store,
         window: None,
@@ -72,6 +73,8 @@ pub(crate) struct App {
     speaker: Option<Speaker>,
     /// Il menu, con le scelte del giocatore (ADR 0013).
     menu: Menu,
+    /// Le arene di cui si sono già chiesti i dipinti.
+    requested: Vec<usize>,
     /// Dove sta il puntatore del mouse nella finestra, in pixel, se è sopra.
     cursor: Option<PhysicalPosition<f64>>,
     store: Store,
@@ -88,7 +91,8 @@ impl App {
     fn start_audio(&mut self) {
         if self.speaker.is_none() {
             // Senza audio si gioca lo stesso.
-            self.speaker = Speaker::start(self.seed).inspect_err(|error| platform::report(error)).ok();
+            let sound = self.session.season().set().sound;
+            self.speaker = Speaker::start(self.seed, sound).inspect_err(|error| platform::report(error)).ok();
             self.apply_audio();
         }
     }
@@ -139,13 +143,28 @@ impl App {
         }
     }
 
-    /// Il menu si è chiuso: comincia una partita nuova se le scelte hanno cambiato le regole,
-    /// altrimenti riprende quella di prima.
+    /// Il menu si è chiuso: comincia una partita nuova se le scelte hanno cambiato le regole o
+    /// l'arena, altrimenti riprende quella di prima. La partita nuova comincia nella stagione vera
+    /// di oggi; se l'arena è nuova se ne chiedono i dipinti, e la musica passa alla sua stagione.
     fn leave_menu(&mut self, exit: Exit) {
         if exit == Exit::NewGame {
-            match Session::new(self.menu.settings().rules(), platform::seed()) {
-                Ok(session) => self.session = session,
+            let settings = self.menu.settings();
+            let start = Season::on(settings.arena, platform::today());
+            match Session::new(settings.rules(), platform::seed(), start) {
+                Ok(session) => {
+                    let sound = session.season().set().sound;
+                    if let Some(speaker) = &self.speaker
+                        && sound != self.session.season().set().sound
+                    {
+                        speaker.cue(Cue::Season(sound));
+                    }
+                    self.session = session;
+                }
                 Err(error) => platform::report(&error),
+            }
+            if !self.requested.contains(&settings.arena) {
+                self.requested.push(settings.arena);
+                platform::request_paintings(&self.proxy, start);
             }
         }
         self.session.set_paused(false);
@@ -166,7 +185,7 @@ impl App {
         let size = self.window.as_ref()?.inner_size();
         #[allow(clippy::cast_possible_truncation, reason = "le finestre stanno comode in un f32")]
         let (x, y) = (position.x as f32, position.y as f32);
-        Some(hirahira_render::paper_point(&Layout::new(size.width, size.height), x, y))
+        Some(hirahira_render::paper_point(&Layout::new(size.width, size.height), self.menu.sheet(), x, y))
     }
 
     /// Il mouse si è mosso: con il menu aperto la riga sotto il puntatore diventa quella scelta.
@@ -258,10 +277,12 @@ impl App {
             let (keyboard, touch) = (self.keyboard.buttons(), &mut self.touch);
             self.session.advance_with(elapsed, || keyboard.with(touch.tick()));
             if let Some(speaker) = &self.speaker {
+                // Dopo un cambio di stagione la sessione mostra già quella nuova.
+                let sound = self.session.season().set().sound;
                 self.session
                     .events()
                     .iter()
-                    .filter_map(|event| Cue::from_event(*event))
+                    .filter_map(|event| Cue::from_event(*event, sound))
                     .for_each(|cue| speaker.cue(cue));
             }
         }

@@ -8,9 +8,9 @@
 
 use std::path::{Path, PathBuf};
 
-use hirahira_core::{PairKinds, Season, Variety};
+use hirahira_core::{PairKinds, Variety};
 use hirahira_game::{Background, Image, Morph, Scene, Sprite};
-use hirahira_garden::JAPANESE_GARDEN;
+use hirahira_garden::Season;
 use hirahira_render::Layout;
 
 /// La finestra della tavola dei fiori ingranditi: il campo viene largo 1200 pixel.
@@ -22,12 +22,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let width = arguments.get(1).map_or(Ok(1200), |value| value.parse())?;
     let height = arguments.get(2).map_or(Ok(800), |value| value.parse())?;
     std::fs::create_dir_all(&out)?;
-    for (season, name) in [
-        (Season::Spring, "spring"),
-        (Season::Summer, "summer"),
-        (Season::Autumn, "autumn"),
-        (Season::Winter, "winter"),
-    ] {
+    for season in Season::all().filter(|season| season.arena_index() == 0) {
+        let name = season.set().name.to_lowercase();
         let field = scene(season, field());
         let pixels = hirahira_render::snapshot(&field, width, height)?;
         save(&out.join(format!("campo-{name}.png")), &pixels, width, height)?;
@@ -58,12 +54,7 @@ fn save(path: &Path, pixels: &[u8], width: u32, height: u32) -> Result<(), Box<d
 /// La scena con la luce della stagione.
 fn scene(season: Season, sprites: Vec<Sprite>) -> Scene {
     Scene {
-        background: Background {
-            season,
-            previous: season,
-            mix: 1.0,
-            tint: JAPANESE_GARDEN.season(season).light,
-        },
+        background: Background { season, previous: season, mix: 1.0, tint: season.set().light },
         sprites,
         preview: [
             PairKinds { pivot: Variety::First, satellite: Variety::Second },

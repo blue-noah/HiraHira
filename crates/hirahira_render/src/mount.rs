@@ -9,7 +9,6 @@
 //! Tutto è tenue di proposito: i fiori restano la cosa più contrastata dello schermo. Le misure
 //! sono in celle del campo.
 
-use hirahira_core::Season;
 use hirahira_game::Background;
 
 use crate::digits;
@@ -111,67 +110,6 @@ impl Ornament {
     }
 }
 
-/// Il motivo tessuto nella seta. Il numero è quello che legge lo shader.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Motif {
-    /// Foglie di canapa: triangoli divisi dai raggi verso il centro. Primavera.
-    Asanoha = 0,
-    /// Onde del mare azzurro: archi concentrici a scaglie. Estate.
-    Seigaiha = 1,
-    /// I sette tesori: cerchi che si intrecciano. Autunno.
-    Shippo = 2,
-    /// Il guscio della tartaruga: esagoni con un esagono dentro. Inverno.
-    Kikko = 3,
-}
-
-/// I colori e il motivo di una stagione.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct Dress {
-    /// La seta della montatura.
-    silk: Rgb,
-    /// La luce del cielo del rotolo e della foschia.
-    glow: Rgb,
-    /// Il cordino, il nodo e il fiorellino del divisore.
-    cord: Rgb,
-    /// Il velo dentro il campo: un'ombra appena tinta.
-    veil: Rgb,
-    motif: Motif,
-}
-
-/// Primavera rosa, estate verde acqua, autunno kaki, inverno argento.
-const fn dress(season: Season) -> Dress {
-    match season {
-        Season::Spring => Dress {
-            silk: [224, 189, 192],
-            glow: [255, 223, 224],
-            cord: [211, 109, 134],
-            veil: [38, 25, 25],
-            motif: Motif::Asanoha,
-        },
-        Season::Summer => Dress {
-            silk: [145, 184, 172],
-            glow: [214, 240, 214],
-            cord: [42, 127, 136],
-            veil: [22, 32, 24],
-            motif: Motif::Seigaiha,
-        },
-        Season::Autumn => Dress {
-            silk: [200, 157, 129],
-            glow: [251, 220, 182],
-            cord: [195, 82, 57],
-            veil: [36, 27, 19],
-            motif: Motif::Shippo,
-        },
-        Season::Winter => Dress {
-            silk: [191, 204, 216],
-            glow: [219, 243, 255],
-            cord: [174, 59, 75],
-            veil: [21, 30, 38],
-            motif: Motif::Kikko,
-        },
-    }
-}
-
 /// I colori della scena: quelli della stagione, sfumati da quella prima durante il cambio.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Colours {
@@ -187,7 +125,9 @@ pub(crate) struct Colours {
 
 impl Colours {
     pub(crate) fn of(background: &Background) -> Self {
-        let (before, after, mix) = (dress(background.previous), dress(background.season), background.mix);
+        // I colori e il motivo del rotolo vengono dal catalogo, stagione per stagione (ADR 0022).
+        let (before, after, mix) =
+            (background.previous.set().dress, background.season.set().dress, background.mix);
         let blend = |from: Rgb, to: Rgb| {
             core::array::from_fn(|channel| {
                 let (from, to) = (f32::from(from[channel]), f32::from(to[channel]));

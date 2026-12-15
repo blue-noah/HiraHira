@@ -6,20 +6,14 @@
 
 use core::time::Duration;
 
-use hirahira_core::Season;
 use hirahira_game::Background;
+use hirahira_garden::Season;
 
-use crate::painting::season_index;
-
-/// Il colore medio di ogni dipinto, in sRGB, dalla primavera all'inverno: la media dei pixel
-/// degli sfondi in `assets/build`. Un test controlla che resti quella dei dipinti.
-const TONES: [[f32; 3]; 4] =
-    [[0.740, 0.662, 0.578], [0.461, 0.522, 0.362], [0.593, 0.438, 0.304], [0.654, 0.702, 0.751]];
-
-/// Il colore medio del dipinto di `season`, in sRGB.
+/// Il colore medio del dipinto di `season`, in sRGB: lo dice il catalogo, e un test controlla che
+/// resti la media dei pixel del dipinto.
 #[must_use]
 pub const fn tone(season: Season) -> [f32; 3] {
-    TONES[season_index(season)]
+    season.set().backdrop.tone
 }
 
 /// A che punto è il dipinto di una stagione.
@@ -43,16 +37,16 @@ pub struct Layer {
     pub painting: Option<f32>,
 }
 
-/// I dipinti delle quattro stagioni: quali sono arrivati e quanto si vedono.
+/// I dipinti di tutte le stagioni del catalogo: quali sono arrivati e quanto si vedono.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Backdrops {
-    arrivals: [Arrival; 4],
+    arrivals: [Arrival; Season::COUNT],
 }
 
 impl Default for Backdrops {
     /// Nessun dipinto è ancora arrivato.
     fn default() -> Self {
-        Self { arrivals: [Arrival::Awaited { seen: false }; 4] }
+        Self { arrivals: [Arrival::Awaited { seen: false }; Season::COUNT] }
     }
 }
 
@@ -60,7 +54,7 @@ impl Backdrops {
     /// Quanto dura la sfumatura dal colore al dipinto appena arrivato.
     pub const FADE: Duration = Duration::from_millis(800);
     /// Tutti i dipinti sono appesi.
-    pub const HUNG: Self = Self { arrivals: [Arrival::Hung; 4] };
+    pub const HUNG: Self = Self { arrivals: [Arrival::Hung; Season::COUNT] };
 
     /// Il frame sta per mostrare `background`: i colori delle stagioni che si vedono sono visti, e
     /// i loro dipinti, se arrivano dopo, sfumeranno.
@@ -72,7 +66,7 @@ impl Backdrops {
     }
 
     fn see(&mut self, season: Season) {
-        if let Arrival::Awaited { seen } = &mut self.arrivals[season_index(season)] {
+        if let Arrival::Awaited { seen } = &mut self.arrivals[season.slot()] {
             *seen = true;
         }
     }
@@ -80,7 +74,7 @@ impl Backdrops {
     /// È arrivato il dipinto di `season`: sfuma se il suo colore si è già visto, altrimenti si
     /// appende subito. Un dipinto che arriva di nuovo non ricomincia la sfumatura.
     pub fn hang(&mut self, season: Season) {
-        let arrival = &mut self.arrivals[season_index(season)];
+        let arrival = &mut self.arrivals[season.slot()];
         if let Arrival::Awaited { seen } = *arrival {
             *arrival = if seen { Arrival::Fading(0.0) } else { Arrival::Hung };
         }
@@ -100,7 +94,7 @@ impl Backdrops {
     /// Quanto si vede il dipinto di `season` sopra il suo colore, da 0, non arrivato, a 1, appeso.
     #[must_use]
     pub fn presence(&self, season: Season) -> f32 {
-        match self.arrivals[season_index(season)] {
+        match self.arrivals[season.slot()] {
             Arrival::Awaited { .. } => 0.0,
             Arrival::Fading(seconds) => smoothstep(seconds / Self::FADE.as_secs_f32()),
             Arrival::Hung => 1.0,
@@ -136,6 +130,16 @@ mod tests {
     use hirahira_game::{Morph, Scene};
 
     use super::*;
+
+    /// Le stagioni del giardino giapponese.
+    const SPRING: Season = japan(0);
+    const SUMMER: Season = japan(1);
+    const AUTUMN: Season = japan(2);
+    const WINTER: Season = japan(3);
+
+    const fn japan(index: usize) -> Season {
+        Season::new(0, index).unwrap()
+    }
     use crate::frame::{Draw, Frame, Texture};
     use crate::layout::Layout;
 
@@ -162,7 +166,7 @@ mod tests {
     #[test]
     fn before_any_painting_arrives_every_season_is_its_average_colour() {
         let backdrops = Backdrops::default();
-        for season in [Season::Spring, Season::Summer, Season::Autumn, Season::Winter] {
+        for season in (0..4).map(japan) {
             assert!(close(backdrops.presence(season), 0.0));
             let [red, green, blue] = tone(season);
             assert_eq!(
@@ -175,66 +179,66 @@ mod tests {
     #[test]
     fn a_painting_that_arrives_before_its_season_is_seen_hangs_at_once() {
         let mut backdrops = Backdrops::default();
-        backdrops.hang(Season::Spring);
-        assert!(close(backdrops.presence(Season::Spring), 1.0));
-        assert_eq!(backdrops.layer(Season::Spring, 0.5), Layer { tone: None, painting: Some(0.5) });
+        backdrops.hang(SPRING);
+        assert!(close(backdrops.presence(SPRING), 1.0));
+        assert_eq!(backdrops.layer(SPRING, 0.5), Layer { tone: None, painting: Some(0.5) });
     }
 
     #[test]
     fn a_painting_that_arrives_while_its_colour_shows_fades_in() {
         let mut backdrops = Backdrops::default();
-        backdrops.look(&shown(Season::Spring, Season::Spring, 1.0));
-        backdrops.hang(Season::Spring);
-        assert!(close(backdrops.presence(Season::Spring), 0.0), "appena arrivato non si vede ancora");
+        backdrops.look(&shown(SPRING, SPRING, 1.0));
+        backdrops.hang(SPRING);
+        assert!(close(backdrops.presence(SPRING), 0.0), "appena arrivato non si vede ancora");
         backdrops.advance(Backdrops::FADE / 2);
-        assert!(close(backdrops.presence(Season::Spring), 0.5), "a metà sfumatura si vede a metà");
-        let layer = backdrops.layer(Season::Spring, 1.0);
+        assert!(close(backdrops.presence(SPRING), 0.5), "a metà sfumatura si vede a metà");
+        let layer = backdrops.layer(SPRING, 1.0);
         assert!(layer.tone.is_some() && layer.painting.is_some(), "colore e dipinto insieme");
         backdrops.advance(Backdrops::FADE);
-        assert!(close(backdrops.presence(Season::Spring), 1.0), "a fine sfumatura è appeso");
-        assert_eq!(backdrops.layer(Season::Spring, 1.0), Layer { tone: None, painting: Some(1.0) });
+        assert!(close(backdrops.presence(SPRING), 1.0), "a fine sfumatura è appeso");
+        assert_eq!(backdrops.layer(SPRING, 1.0), Layer { tone: None, painting: Some(1.0) });
         backdrops.advance(Backdrops::FADE);
-        assert!(close(backdrops.presence(Season::Summer), 0.0), "l'estate aspetta ancora");
+        assert!(close(backdrops.presence(SUMMER), 0.0), "l'estate aspetta ancora");
     }
 
     #[test]
     fn the_fade_starts_slowly_and_ends_gently() {
         let mut backdrops = Backdrops::default();
-        backdrops.look(&shown(Season::Winter, Season::Winter, 1.0));
-        backdrops.hang(Season::Winter);
+        backdrops.look(&shown(WINTER, WINTER, 1.0));
+        backdrops.hang(WINTER);
         backdrops.advance(Backdrops::FADE / 10);
-        let early = backdrops.presence(Season::Winter);
+        let early = backdrops.presence(WINTER);
         assert!(early > 0.0 && early < 0.1);
         backdrops.advance(Backdrops::FADE * 8 / 10);
-        let late = backdrops.presence(Season::Winter);
+        let late = backdrops.presence(WINTER);
         assert!(late > 0.9 && late < 1.0);
     }
 
     #[test]
     fn a_painting_that_arrives_again_does_not_start_over() {
         let mut backdrops = Backdrops::default();
-        backdrops.look(&shown(Season::Summer, Season::Summer, 1.0));
-        backdrops.hang(Season::Summer);
+        backdrops.look(&shown(SUMMER, SUMMER, 1.0));
+        backdrops.hang(SUMMER);
         backdrops.advance(Backdrops::FADE / 2);
-        backdrops.hang(Season::Summer);
-        assert!(close(backdrops.presence(Season::Summer), 0.5));
+        backdrops.hang(SUMMER);
+        assert!(close(backdrops.presence(SUMMER), 0.5));
         let mut hung = Backdrops::HUNG;
-        hung.hang(Season::Summer);
-        hung.look(&shown(Season::Summer, Season::Autumn, 0.0));
+        hung.hang(SUMMER);
+        hung.look(&shown(SUMMER, AUTUMN, 0.0));
         assert_eq!(hung, Backdrops::HUNG, "guardare un dipinto appeso non cambia niente");
     }
 
     #[test]
     fn during_a_change_of_season_both_seasons_are_seen() {
         let mut backdrops = Backdrops::default();
-        backdrops.look(&shown(Season::Summer, Season::Spring, 0.3));
-        backdrops.look(&shown(Season::Autumn, Season::Autumn, 1.0));
-        for season in [Season::Spring, Season::Summer, Season::Autumn] {
+        backdrops.look(&shown(SUMMER, SPRING, 0.3));
+        backdrops.look(&shown(AUTUMN, AUTUMN, 1.0));
+        for season in [SPRING, SUMMER, AUTUMN] {
             backdrops.hang(season);
             assert!(close(backdrops.presence(season), 0.0), "{season:?} sfuma");
         }
-        backdrops.hang(Season::Winter);
-        assert!(close(backdrops.presence(Season::Winter), 1.0), "l'inverno non si è visto");
+        backdrops.hang(WINTER);
+        assert!(close(backdrops.presence(WINTER), 1.0), "l'inverno non si è visto");
     }
 
     #[test]
@@ -242,18 +246,17 @@ mod tests {
         let painting = [0.9, 0.1, 0.4];
         let below = [0.2, 0.3, 0.8];
         let mut backdrops = Backdrops::default();
-        backdrops.look(&shown(Season::Autumn, Season::Autumn, 1.0));
-        backdrops.hang(Season::Autumn);
+        backdrops.look(&shown(AUTUMN, AUTUMN, 1.0));
+        backdrops.hang(AUTUMN);
         for step in 0..=4 {
             backdrops.advance(if step == 0 { Duration::ZERO } else { Backdrops::FADE / 4 });
-            let presence = backdrops.presence(Season::Autumn);
+            let presence = backdrops.presence(AUTUMN);
             for opacity in [0.0, 0.25, 0.6, 1.0] {
                 let expected = [0, 1, 2].map(|channel| {
-                    let layer =
-                        tone(Season::Autumn)[channel] * (1.0 - presence) + painting[channel] * presence;
+                    let layer = tone(AUTUMN)[channel] * (1.0 - presence) + painting[channel] * presence;
                     layer * opacity + below[channel] * (1.0 - opacity)
                 });
-                let got = composite(backdrops.layer(Season::Autumn, opacity), painting, below);
+                let got = composite(backdrops.layer(AUTUMN, opacity), painting, below);
                 for channel in 0..3 {
                     assert!(
                         (got[channel] - expected[channel]).abs() < 1e-4,
@@ -291,13 +294,13 @@ mod tests {
     #[test]
     fn while_the_painting_is_awaited_the_frame_lays_the_season_colour_over_the_whole_window() {
         let layout = Layout::new(1600, 900);
-        let scene = garden(Season::Summer, Season::Summer, 1.0);
+        let scene = garden(SUMMER, SUMMER, 1.0);
         let frame = Frame::with_backdrops(&scene, &layout, &Backdrops::default());
         let painted = Frame::new(&scene, &layout);
         assert_eq!(textures(&frame)[0], Texture::Tone, "il colore, non il dipinto che non c'è");
-        assert!(!textures(&frame).contains(&Texture::Background(Season::Summer)));
+        assert!(!textures(&frame).contains(&Texture::Background(SUMMER)));
         let veil = frame.instances[0];
-        let [red, green, blue] = tone(Season::Summer);
+        let [red, green, blue] = tone(SUMMER);
         assert_eq!(veil.colour, [red, green, blue, 1.0]);
         assert_eq!(veil.centre, painted.instances[0].centre, "copre la finestra come il dipinto");
         assert_eq!(frame.instances.len(), painted.instances.len(), "un colore al posto del dipinto");
@@ -307,12 +310,12 @@ mod tests {
     fn while_the_painting_fades_in_the_frame_draws_the_colour_then_the_painting() {
         let layout = Layout::new(1600, 900);
         let mut backdrops = Backdrops::default();
-        let scene = garden(Season::Spring, Season::Spring, 1.0);
+        let scene = garden(SPRING, SPRING, 1.0);
         backdrops.look(&scene.background);
-        backdrops.hang(Season::Spring);
+        backdrops.hang(SPRING);
         backdrops.advance(Backdrops::FADE / 2);
         let frame = Frame::with_backdrops(&scene, &layout, &backdrops);
-        assert_eq!(textures(&frame)[..2], [Texture::Tone, Texture::Background(Season::Spring)]);
+        assert_eq!(textures(&frame)[..2], [Texture::Tone, Texture::Background(SPRING)]);
         assert_eq!(frame.instances[1].colour, [0.5; 4], "il dipinto a metà");
         backdrops.advance(Backdrops::FADE);
         assert_eq!(
@@ -326,12 +329,12 @@ mod tests {
     fn during_a_change_of_season_each_season_shows_its_colour_or_its_painting() {
         let layout = Layout::new(1600, 900);
         let mut backdrops = Backdrops::default();
-        backdrops.hang(Season::Spring);
-        let scene = garden(Season::Summer, Season::Spring, 0.25);
+        backdrops.hang(SPRING);
+        let scene = garden(SUMMER, SPRING, 0.25);
         let frame = Frame::with_backdrops(&scene, &layout, &backdrops);
         // La primavera è arrivata e si vede il dipinto; dell'estate, che manca, il colore.
-        assert_eq!(textures(&frame), [Texture::Background(Season::Spring), Texture::Tone]);
-        let [red, green, blue] = tone(Season::Summer);
+        assert_eq!(textures(&frame), [Texture::Background(SPRING), Texture::Tone]);
+        let [red, green, blue] = tone(SUMMER);
         assert_eq!(frame.instances[1].colour, [red * 0.25, green * 0.25, blue * 0.25, 0.25]);
     }
 }
