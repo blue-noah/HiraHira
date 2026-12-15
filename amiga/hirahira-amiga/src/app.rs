@@ -365,7 +365,6 @@ struct Canvas {
     /// I due fiori della coppia, il perno e il satellite, ognuno in due sprite uniti larghi 64
     /// e con la sua posizione: girare e scivolare cambiano solo le parole di controllo.
     flowers: [Option<Flower>; 2],
-    flower_chunky: Chunky<64, SIDE>,
     flower_strips: [Strip<4, SIDE>; 2],
     /// I fiori dei quadrati di atterraggio disegnati nelle loro immagini.
     ghosts_drawn: Option<[Option<u8>; 2]>,
@@ -376,7 +375,6 @@ struct Canvas {
     landing_image: [u32; 2],
     shown: [Shown; CHANNELS],
     writes: [Write; CHANNELS],
-    landing_chunky: [Chunky<64, SIDE>; 2],
     landing_strip: [Strip<4, SIDE>; 2],
     petal_chunky: Chunky<64, { petals::STRIP_LINES }>,
     petal_strip: Strip<4, { petals::STRIP_LINES }>,
@@ -400,9 +398,7 @@ impl Canvas {
             return;
         }
         let indexed = &self.indexed[frame_row(flower.frame) * PLACES + usize::from(flower.place) % PLACES];
-        self.flower_chunky.clear(SIDE);
-        self.flower_chunky.place(indexed, &self.bank, 0, 0);
-        self.flower_strips[index].convert(&self.flower_chunky);
+        self.flower_strips[index].flower(indexed, &self.bank);
         self.flowers[index] = Some(flower);
         self.images = self.images.wrapping_add(1);
         self.flower_images[index] = self.images;
@@ -417,14 +413,12 @@ impl Canvas {
         }
         self.ghosts_drawn = Some(places);
         for (index, place) in places.iter().enumerate() {
-            let chunky = &mut self.landing_chunky[index];
-            chunky.clear(SIDE);
-            if let Some(place) = place {
+            let value = place.map_or(0, |place| {
                 let first = single_colours(NUMBERS[LANDING[index]] as usize);
-                let light = self.tones[usize::from(*place) % PLACES][0] + 1;
-                chunky.outline(0, 0, self.bank.outline_colour(first, light));
-            }
-            self.landing_strip[index].convert(chunky);
+                let light = self.tones[usize::from(place) % PLACES][0] + 1;
+                self.bank.outline_colour(first, light)
+            });
+            self.landing_strip[index].outline(value);
             self.images = self.images.wrapping_add(1);
             self.landing_image[index] = self.images;
         }

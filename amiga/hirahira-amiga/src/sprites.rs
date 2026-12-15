@@ -370,6 +370,23 @@ impl<const W: usize, const H: usize> Chunky<W, H> {
     }
 }
 
+/// I bit del quadrato di atterraggio, riga per riga, nelle prime tre parole.
+const OUTLINE: [[u16; 3]; SIDE] = {
+    let mut rows = [[0; 3]; SIDE];
+    let mut y = 0;
+    while y < SIDE {
+        let mut x = 0;
+        while x < SIDE {
+            if crate::look::outline(x, y) {
+                rows[y][x / 16] |= 0x8000 >> (x % 16);
+            }
+            x += 1;
+        }
+        y += 1;
+    }
+    rows
+};
+
 /// I piani di un'immagine per gli sprite: per ogni riga i quattro piani, `WORDS` parole ciascuno.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Strip<const WORDS: usize, const H: usize> {
@@ -383,18 +400,75 @@ impl<const WORDS: usize, const H: usize> Strip<WORDS, H> {
     /// Un'immagine vuota, alta zero.
     pub const EMPTY: Self = Self { lines: [[[0; WORDS]; 4]; H], height: 0 };
 
+    /// Il fiore `indexed` nei posti di `bank`, con l'angolo in alto a sinistra: come
+    /// [`Chunky::place`] in un'immagine vuota e poi [`Self::convert`], ma senza il chunky, e solo
+    /// le parole che il fiore copre. Sul 68030 costava circa 5 ms a fiore, e la coppia ne rifà due
+    /// a ogni fotogramma della nascita o della rotazione.
+    pub fn flower(&mut self, indexed: &Indexed, bank: &Bank) {
+        const WIDE: usize = SIDE.div_ceil(16) * 16;
+        self.height = SIDE.min(H);
+        for (line, pixels) in self.lines.iter_mut().zip(&indexed.pixels) {
+            let mut slots = [0_u8; WIDE];
+            for (slot, &pixel) in slots.iter_mut().zip(pixels) {
+                *slot = bank.slot[usize::from(pixel & 63)];
+            }
+            for words in line.iter_mut() {
+                for word in words.iter_mut().skip(WIDE / 16) {
+                    *word = 0;
+                }
+            }
+            line_planes(line, &slots);
+        }
+    }
+
+    /// Il quadrato di dove atterrerà un fiore ([`crate::look::outline`]), con l'angolo in alto a
+    /// sinistra, nel colore `value` di uno sprite solo: i bit del quadrato sono fissi, e il colore
+    /// sceglie in quali piani vanno.
+    pub fn outline(&mut self, value: u8) {
+        self.height = SIDE.min(H);
+        for (line, bits) in self.lines.iter_mut().zip(&OUTLINE) {
+            for (plane, words) in line.iter_mut().enumerate() {
+                let on = value >> plane & 1 == 1;
+                for (word, target) in words.iter_mut().enumerate() {
+                    *target = if on { bits.get(word).copied().unwrap_or(0) } else { 0 };
+                }
+            }
+        }
+    }
+
     /// I piani dell'immagine chunky `chunky`, larga `16 × WORDS`.
     pub fn convert<const W: usize>(&mut self, chunky: &Chunky<W, H>) {
         self.height = chunky.height;
         for (line, pixels) in self.lines.iter_mut().zip(&chunky.lines).take(chunky.height) {
-            let (groups, _) = pixels.as_chunks::<16>();
-            for (word, group) in groups.iter().enumerate().take(WORDS) {
-                let planes = planar::convert(group);
-                for (plane, words) in line.iter_mut().enumerate() {
-                    words[word] = planes[plane];
-                }
-            }
+            line_planes(line, pixels);
         }
+    }
+}
+
+/// I 4 piani di una riga di sprite dai pixel `pixels`, al più `WORDS` parole. Sull'Amiga con il
+/// c2p di riga in assembler, una chiamata per riga: i piani 4 e 5, che gli sprite non hanno,
+/// vanno in una parola di scarto. Una chiamata per gruppo di 16 pixel costava il doppio.
+fn line_planes<const WORDS: usize>(line: &mut [[u16; WORDS]; 4], pixels: &[u8]) {
+    let pixels = &pixels[..pixels.len().min(WORDS * 16) / 16 * 16];
+    #[cfg(target_arch = "m68k")]
+    {
+        let mut spare = [0_u16; WORDS];
+        let [a, b, c, d] = line;
+        let planes = [
+            a.as_mut_ptr(),
+            b.as_mut_ptr(),
+            c.as_mut_ptr(),
+            d.as_mut_ptr(),
+            spare.as_mut_ptr(),
+            spare.as_mut_ptr(),
+        ];
+        // SAFETY: ogni piano ha WORDS parole, e i gruppi sono al più WORDS.
+        unsafe { planar::row6(pixels, &planes) };
+    }
+    #[cfg(not(target_arch = "m68k"))]
+    {
+        let [a, b, c, d] = line;
+        planar::row(pixels, &mut [a.as_mut_slice(), b.as_mut_slice(), c.as_mut_slice(), d.as_mut_slice()]);
     }
 }
 
@@ -852,6 +926,34 @@ mod tests {
         assert_eq!(chunky.lines[1][..6], [0, 0, 1, 1, 2, 2]);
         chunky.outline(0, 0, 3);
         assert_eq!(chunky.lines[0][..6], [0, 0, 1, 1, 2, 2], "il quadrato comincia dalla riga 2");
+    }
+
+    #[test]
+    #[allow(clippy::cast_possible_truncation, reason = "colori sotto 64")]
+    fn a_flower_and_an_outline_go_straight_to_planes_as_through_the_chunky() {
+        let sheet: Vec<u8> =
+            (0..SIDE * SIDE).map(|at| if at % 7 == 0 { CLEAR } else { (at % 50) as u8 }).collect();
+        let indexed = Indexed::of(&sheet, SIDE);
+        let mut bank = Bank { colours: [0; SLOTS], slot: [0; 64] };
+        for (index, slot) in bank.slot.iter_mut().enumerate() {
+            *slot = (index % 16) as u8;
+        }
+        let mut chunky = Chunky::<64, SIDE>::EMPTY;
+        let mut through = Strip::<4, SIDE>::EMPTY;
+        let mut straight = Strip::<4, SIDE>::EMPTY;
+        straight.lines = [[[0xFFFF; 4]; 4]; SIDE];
+        chunky.clear(SIDE);
+        chunky.place(&indexed, &bank, 0, 0);
+        through.convert(&chunky);
+        straight.flower(&indexed, &bank);
+        assert_eq!(straight, through);
+        for value in 1..=3 {
+            chunky.clear(SIDE);
+            chunky.outline(0, 0, value);
+            through.convert(&chunky);
+            straight.outline(value);
+            assert_eq!(straight, through, "colore {value}");
+        }
     }
 
     #[test]
