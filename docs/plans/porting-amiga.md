@@ -22,8 +22,8 @@ Tutte del 15 dicembre 2026.
 | Linguaggio | Rust, `no_std`, per `m68k-unknown-none-elf` con il nostro llc: l'opzione (c) della sezione 8, scelta dall'utente dopo la prova. Il C, con `m68k-amigaos-gcc` di bebbo, resta la via d'uscita se il backend sbagliasse in modo che non si possa aggirare |
 | Sistema | solo chiamate di sistema (sezione 4); niente presa del sistema e niente WHDLoad |
 | Schermo | 320×256 PAL lowres, 50 Hz, 8 bitplane, doppio buffer; il dipinto a tutto schermo, tagliato in 4:3; celle di 20×20 pixel, campo di 120×240 con 8 righe sopra e sotto (corretto due volte lo stesso giorno: per qualche ora celle di 16×16 con il dipinto 16:9 intero tra due bande nere, poi di nuovo 20×20 a tutto schermo, scelta dell'utente) |
-| Palette | 64 colori fissi per fiori e interfaccia negli indici 0–63, 176 per il dipinto della stagione in 64–239, 16 per gli sprite dell'hardware in 240–255 (corretto con gli sprite: prima il dipinto ne aveva 192) |
-| Ciò che si muove | la coppia che cade e le sagome di dove atterrerà sono sugli sprite dell'hardware, larghi 64 pixel; i fiori posati restano nel campo composto (sezione 4, "Gli sprite dell'hardware") |
+| Palette | 64 colori fissi per fiori e interfaccia negli indici 0–63, 160 per il dipinto della stagione in 64–223, 16 per il gioco in 224–239 (lo sboccio, i petali, il puntatore) e 16 per la coppia sugli sprite in 240–255 (corretto due volte: il dipinto ne aveva 192, poi 176 con gli sprite, 160 con lo sboccio) |
+| Ciò che si muove | la coppia che cade, i quadrati di dove atterrerà e i petali dello sboccio sono sugli sprite dell'hardware, larghi 64 pixel; i fiori posati restano nel campo composto, e lo sboccio lo fa la palette (sezione 4, "Gli sprite dell'hardware" e "Lo sboccio") |
 | Emulatori | Copperline per ogni giorno e per la CI, WinUAE come secondo riferimento, poi un A1200 vero |
 | Rust | prova fatta al passo 2, fallita per il backend m68k di LLVM; riuscita con il nostro llc corretto (sezione 8). Scelto tutto in Rust: il core non si riscrive |
 | Esclusi | la disposizione in verticale e il tocco |
@@ -42,14 +42,15 @@ Tutte del 15 dicembre 2026.
 - **320×256 PAL lowres a 8 bitplane**, cioè 256 colori da una palette a 24 bit.
 - **Il dipinto riempie lo schermo.** Un pixel PAL lowres è largo `(4/3) / (320/256) = 16/15` della sua altezza: 320×256 pixel riempiono un monitor 4:3. Del dipinto 16:9 si tiene la parte centrale in 4:3, tutta l'altezza; il taglio si può spostare dipinto per dipinto, o si può dare un dipinto già in 4:3 (`assets/build/amiga/README.md`). Correzione del 15 dicembre 2026: prima il 16:9 stava intero in 320×192, tra due bande nere di 32 righe.
 - **Le celle sono di 20×20 pixel:** il campo di 6×12 celle visibili misura 120×240 pixel, da x = 64, su una parola, e dalla riga 8 alla 247. Attorno c'è il kakejiku, a destra l'ema con le nicchie delle prossime coppie e il punteggio. La disposizione sta in un solo file, `crates/hirahira_assets/src/amiga/layout.rs`, che lo strumento degli asset e il gioco condividono.
-- **Kakejiku, ema e velo sono nel dipinto.** Li dipinge `hirahira-assets` nei colori fissi: la seta a spina di pesce nei tre toni della stagione con il filetto d'oro, i bastoni laccati con i pomoli, l'ema di legno venato con il tetto, le nicchie incise e la carta washi; sotto il campo il velo del desktop, scurito e smorzato con la stessa formula, prima della riduzione del dipinto a 176 colori. Al gioco non costano nulla: solo i quattro colori della stagione, seta e cordino, vengono dal dipinto, e il gioco li fonde al cambio di stagione.
+- **Kakejiku, ema e velo sono nel dipinto.** Li dipinge `hirahira-assets` nei colori fissi: la seta a spina di pesce nei tre toni della stagione con il filetto d'oro, i bastoni laccati con i pomoli, l'ema di legno venato con il tetto, le nicchie incise e la carta washi; sotto il campo il velo del desktop, scurito e smorzato con la stessa formula, prima della riduzione del dipinto a 160 colori. Al gioco non costano nulla: solo i quattro colori della stagione, seta e cordino, vengono dal dipinto, e il gioco li fonde al cambio di stagione.
 - **I fiori** hanno un contorno di un pixel nel tono più scuro della loro famiglia di colore, preso dalla palette fissa, solo a destra e sotto, come un'ombra: con il velo sotto il campo basta quello, e il fiore resta più leggero. Le tre varianti, tutto attorno, a destra e sotto, nessuno, sono confrontate nelle immagini del 15 dicembre; si cambia con `Outline::CHOSEN`. I fiori con forme fini hanno modelli semplificati solo per l'Amiga.
 - **Doppio buffer** con `AllocScreenBuffer` e `ChangeScreenBuffer`, che ci sono da AmigaOS 3.0. Si aspetta il vertical blank con `WaitTOF`.
 - **La palette:**
   - i primi 64, da 0 a 63, sono fissi: le famiglie di colore dei 6 posti (giallo, blu, cremisi, bianco, rosa, viola) con le loro sfumature, più nero, inchiostro, carta, legno, lacca e oro; solo i quattro della stagione, seta e cordino, cambiano con il dipinto;
-  - i 176 da 64 a 239 sono del dipinto della stagione mostrata;
-  - gli ultimi 16, da 240 a 255, sono il banco degli sprite: il colore 240 è il trasparente, gli altri 15 sono i colori della coppia che cade, scelti tra i fissi a ogni coppia nuova. Il dipinto li lascia neri. Gli indici sono in `assets/build/amiga/README.md`.
-- **I dipinti** si tagliano in 4:3, si riducono a 320×256 e si portano a 176 colori con la diffusione dell'errore. Correzione con gli sprite: prima erano 192, fino al 255. Le anteprime delle quattro stagioni del giardino sono da approvare (sezione 11).
+  - i 160 da 64 a 223 sono del dipinto della stagione mostrata;
+  - i 16 da 224 a 239 sono del gioco, il banco degli sprite pari: i sette colori riservati dello sboccio, i tre del puntatore e i tre di ognuno dei due canali dei petali;
+  - gli ultimi 16, da 240 a 255, sono il banco degli sprite dispari: il colore 240 è il trasparente, gli altri 15 sono i colori della coppia che cade, scelti tra i fissi a ogni coppia nuova. Il dipinto lascia neri tutti e 32. Gli indici sono in `assets/build/amiga/README.md`.
+- **I dipinti** si tagliano in 4:3, si riducono a 320×256 e si portano a 160 colori con la diffusione dell'errore. Correzioni: prima erano 192, fino al 255, poi 176 con gli sprite; i 16 tolti per lo sboccio costano poco, perché i dipinti hanno grandi zone di colore simile e la diffusione dell'errore li ricompone. Le anteprime delle quattro stagioni del giardino sono da approvare (sezione 11).
 
 ## 3. Il tempo
 
@@ -107,23 +108,31 @@ Il gioco usa il sistema operativo invece di programmare direttamente il chipset:
 
 ### Gli sprite dell'hardware
 
-Dal 15 dicembre 2026 la coppia che cade e le sagome di dove atterrerà non passano più dal campo composto: sono sugli sprite dell'AGA, larghi 64 pixel, a 15 colori con due canali uniti. Così la coppia scende morbida, un pixel alla volta, scivola di lato e ruota come sul desktop, senza ricomporre celle.
+Dal 15 dicembre 2026 la coppia che cade e i quadrati di dove atterrerà non passano più dal campo composto: sono sugli sprite dell'AGA, larghi 64 pixel. Così la coppia scende morbida, un pixel alla volta, scivola di lato e ruota come sul desktop, senza ricomporre celle. Con lo sboccio anche i petali sono sugli sprite.
 
-| Canale | Cosa |
-| --- | --- |
-| 0 | il puntatore di Intuition, vuoto |
-| 1 | libero |
-| 2 e 3, uniti | la coppia che cade: un'immagine di 64 × 40 righe con i due fiori, il fisso sopra l'altro |
-| 4 e 5, uniti | le sagome di atterraggio, a scacchi come sul desktop: un pezzo se sono vicine, due se no, riusando il canale più in basso |
-| 6 e 7 | liberi: per i fiori che cadono dopo uno sboccio e per i petali, non ancora |
+| Canale | Banco | Cosa |
+| --- | --- | --- |
+| 0 | pari, 225–227 | il puntatore di Intuition, vuoto |
+| 1 | dispari | libero: da solo leggerebbe tre colori della coppia |
+| 2 e 3, uniti | dispari, 241–255 | la coppia che cade: un'immagine di 64 × 40 righe con i due fiori, il fisso sopra l'altro |
+| 4 | pari, 233–235 | i petali del tipo di fiore con più celle nello sboccio |
+| 5 | dispari, 249–251 | i quadrati di atterraggio: un pezzo se sono vicini, due se no, riusando il canale più in basso |
+| 6 | pari, 237–239 | i petali del secondo tipo |
+| 7 | dispari | libero, come l'1 |
 
-**I colori.** I canali uniti leggono il banco dei colori dispari, da 240 a 255; il 240 è il trasparente. A ogni coppia nuova si scelgono 15 colori tra i 64 fissi: tutti quelli dei sette fotogrammi dei due posti, sagoma compresa, e se sono più di 15 si fonde il meno usato con il più vicino, pesando il verde di più, finché ne restano 15. I due fiori della coppia vengono quindi sempre dalle loro famiglie di colore, con il contorno e le foglie. Il banco della coppia che viene dopo si prepara due fiori a fotogramma mentre l'altra cade, e si mostra appena non c'è una coppia: sul 68020 tutti insieme costavano 80 ms. Si caricano solo i 16 colori del banco, con `LoadRGB32` da 240, due volte, una per buffer.
+**I colori.** `BPLCON4` dà a ogni metà degli sprite il suo banco: i canali pari leggono quello da 224, i dispari e quelli uniti quello da 240. Uno sprite da solo usa tre colori del suo banco, il canale *n* i colori 4 × (*n* / 2) + 1, + 2 e + 3. Nel banco della coppia il 240 è il trasparente. A ogni coppia nuova si scelgono 15 colori tra i 64 fissi: tutti quelli dei sette fotogrammi dei due posti, e se sono più di 15 si fonde il meno usato con il più vicino, pesando il verde di più, finché ne restano 15. Le distanze tra i 64 colori fissi si calcolano una volta per dipinto: scegliere costa un quinto. I due fiori della coppia vengono quindi sempre dalle loro famiglie di colore, con il contorno e le foglie. Il tono chiaro di ognuno dei due fiori si mette poi nei posti 9 e 10 del banco, quelli che il canale 5 legge da solo: così i quadrati di atterraggio prendono il colore del loro fiore senza un banco in più, e la coppia non cambia, perché i suoi pixel seguono il posto. Il banco della coppia che viene dopo si prepara due fiori a fotogramma mentre l'altra cade, e si mostra appena non c'è una coppia: sul 68020 tutti insieme costavano 80 ms. Si caricano solo i 16 colori del banco, con `LoadRGB32`, due volte, una per buffer; così anche il banco del gioco, da 224, quando cambiano i colori dello sboccio o dei petali.
+
+**I quadrati di atterraggio** sono un contorno di un pixel con gli angoli tolti, grande come un fiore aperto, nel tono chiaro della famiglia del fiore che atterra: sul velo si leggono bene. Hanno preso il posto delle sagome a scacchi, che l'utente non voleva. Senza sprite li disegna il campo composto, nello stesso tono.
+
+**Lo sboccio.** Le celle di un gruppo che sboccia si ridisegnano una volta, nei sette colori riservati del banco del gioco (224, 228–232, 236: quelli che nessuno sprite pari legge); poi l'animazione è solo palette. Si scelgono i sette colori come per la coppia, tra quelli dei fiori aperti del gruppo; i sette vanno prima verso la luce, il bianco caldo della carta tinto di un quarto con la seta chiara della stagione, per 10/36 della raffica, più forte a ogni anello della catena, e poi verso il tono medio del velo sotto il campo, fino a 35/36. Quando il core toglie i fiori, ogni cella si ricompone una volta con il dipinto. Un solo gruppo alla volta ha i colori: se ne arriva un altro mentre le celle di quello di prima non sono ancora tornate al dipinto, aspetta, e le sue celle restano fiori aperti. Prepararlo costa circa 27 ms sul 68030: si fa in tre o quattro fotogrammi, e il lampo si stringe nel tempo che resta. Le celle cambiate si ricompongono al più 4 per fotogramma, prima quelle del gioco, dal basso, poi quelle che tornano al dipinto, poi quelle che entrano nello sboccio, dall'alto, come un'onda: il core non aspetta, si ritarda solo il disegno.
+
+**I petali.** Quando la carica dello sboccio finisce, i due tipi di fiore con più celle prendono un canale ciascuno, 4 e 6, con i loro tre toni, corpo, luce e ombra, nei colori del gioco; la brina usa i grigi. Partono uno o due petali per cella, al più 16 in tutto, di 7 × 5 pixel in cinque disegni che girano. Vanno col vento verso destra, ondeggiano e cadono piano, come sul desktop, per poco più di 2 s. Ogni canale si riusa in verticale: i petali ordinati per riga diventano pezzi della catena, e un petalo che non entra nel pezzo, largo al più 64 pixel, salta quel fotogramma.
 
 **Che cosa fa il sistema e che cosa no.** Provato in Copperline con la ROM AROS:
 
-- `GetSprite` prenota i canali 2–5, come chiede il sistema, e `FreeSprite` li restituisce all'uscita;
+- `GetSprite` prenota i canali 2–6, come chiede il sistema, e `FreeSprite` li restituisce all'uscita;
 - la larghezza di 64 pixel la mette il sistema: il puntatore vuoto è un oggetto di `pointerclass` largo 64 (`POINTERA_WordWidth` 4), e da lì Intuition scrive i bit degli sprite in `FMODE` per tutto lo schermo. Senza `pointerclass` si torna al puntatore di `SetPointer`, e la coppia al campo composto;
-- `VideoControl` con `VTAG_SPODD_BASE_SET` e `VTAG_SPEVEN_BASE_SET` a 240 si chiama, per le Kickstart vere; la ROM AROS lo registra ma non lo applica, e il banco lo mette anche la `UCopList` con un `CMOVE` di `BPLCON4`;
+- `VideoControl` con `VTAG_SPEVEN_BASE_SET` a 224 e `VTAG_SPODD_BASE_SET` a 240 si chiama, per le Kickstart vere; la ROM AROS lo registra ma non lo applica, e il banco lo mette anche la `UCopList` con un `CMOVE` di `BPLCON4`;
 - i dati degli sprite no: con la ROM AROS `AllocSpriteDataA` dà un `ExtSprite` senza dati e non accetta `SPRITEA_Attached`, e `ChangeExtSpriteA` con quello sprite blocca la macchina qualche fotogramma dopo. Le catene di dati, con le parole di controllo, le scrive il gioco nella sua Chip RAM, 4 KB per canale;
 - i puntatori dei canali li mette una `UCopList` sul ViewPort dello schermo, che il sistema fonde nelle liste del copper di tutti e due i buffer: all'inizio dello schermo `CMOVE` di `SPRxPT` verso la catena e di `SPRxPOS` e `SPRxCTL` per una riga finta, la riga 2. Serve la riga finta: il DMA legge le parole di controllo nel vertical blank, prima che il copper arrivi al ViewPort, e solo così ne legge di nuove. Dopo, il DMA segue la catena da solo;
 - le catene si preparano in Fast RAM con il fotogramma, e si copiano in Chip RAM, solo le parole cambiate, subito dopo il cambio di buffer, insieme al campo che va sullo schermo. Se il fascio, letto con `VBeamPos`, è già dentro il campo, si aspetta il vertical blank dopo. Sul 68030 non succede mai; sull'A1200 di serie una volta ogni 12 fotogrammi circa.
@@ -139,7 +148,7 @@ Le impostazioni si scrivono nello stesso formato TOML, versione 1, del gioco Rus
 Gli asset si generano dal Rust esistente, con un nuovo binario in `hirahira_assets` (passo 3):
 
 - **I fiori:** 6 posti per ogni stagione, 7 fotogrammi ciascuno di 20×20 pixel, con il contorno, in 8 bitplane con la maschera.
-- **Gli sfondi:** tagliati in 4:3, ridotti a 320×256, con kakejiku, ema e velo dipinti sopra, e portati a 176 colori con la diffusione dell'errore, dopo i 64 colori fissi; gli ultimi 16 restano agli sprite.
+- **Gli sfondi:** tagliati in 4:3, ridotti a 320×256, con kakejiku, ema e velo dipinti sopra, e portati a 160 colori con la diffusione dell'errore, dopo i 64 colori fissi; gli ultimi 32 restano al gioco e agli sprite.
 - **Le cifre del punteggio:** a sette tratti di pennello come sul desktop, alte 14 pixel.
 - **Il font:** EB Garamond come bitmap. Con la SIL Open Font License, la licenza accompagna il disco (ADR 0021).
 - **L'audio:** campioni a 8 bit, a circa 16 kHz; la musica riarrangiata per 4 canali.
@@ -164,7 +173,7 @@ Tutto il resto sta in Fast RAM: il codice, gli altri dipinti e i fiori delle alt
 - **contro:** i dipinti di tutte le stagioni stanno in memoria anche se se ne vede uno. Sono 296 KB: poca cosa sui 16 MB di Fast RAM, un ottavo dei 2 MB di un A1200 di serie;
 - **quando cambiare:** con le altre arene, o con dipinti per la RTG, i dipinti andranno su disco e si leggeranno al cambio di stagione, mentre lo schermo è spento.
 
-La memoria oggi: in Chip RAM i due buffer dello schermo, il dipinto con kakejiku ed ema e le catene dei quattro canali degli sprite, 256 KB. In Fast RAM, oltre all'eseguibile, circa 160 KB: il dipinto sotto il campo e sotto le parti dell'ema che cambiano, il campo e l'ema composti, i fiori della stagione mostrata e le cifre, ritagliati riga per riga, e per gli sprite gli stessi fiori colore per colore, quelli di due coppie nei posti del loro banco e le catene da copiare.
+La memoria oggi: in Chip RAM i due buffer dello schermo, il dipinto con kakejiku ed ema e le catene dei cinque canali degli sprite, circa 260 KB. In Fast RAM, oltre all'eseguibile, circa 195 KB (stima: erano 160 prima dello sboccio): il dipinto sotto il campo e sotto le parti dell'ema che cambiano, il campo e l'ema composti, i fiori della stagione mostrata e le cifre, ritagliati riga per riga, i fiori aperti nei colori dello sboccio, i quadrati, la tavola delle distanze tra i 64 colori fissi (16 KB), e per gli sprite gli stessi fiori colore per colore, quelli di due coppie nei posti del loro banco, i petali e le catene da copiare.
 
 ## 6. Audio
 
@@ -397,12 +406,28 @@ Sul 68030 i 50 fotogrammi al secondo reggono quasi sempre: il budget è di 20 ms
 
 Gli sbocci costano meno, perché la coppia non sporca più le celle del campo. Costano di più la coppia sugli sprite a ogni fotogramma, 5–6 ms sull'A1200 di serie e meno di 1 ms sul 68030, e il caricamento dei 16 colori del banco a ogni coppia, due volte: sono loro i fotogrammi in ritardo in più sul 68030. Al cambio di stagione si convertono i 42 fiori della stagione colore per colore, meno di 80 ms sul 68030, a schermo spento: pixel per pixel erano 200. Sull'A1200 di serie le catene si copiano in Chip RAM mentre il fascio è già nel campo una volta ogni 12 fotogrammi circa, e allora si aspetta un fotogramma.
 
+**Stato, 15 dicembre 2026: lo sboccio con la palette.** Sul ramo locale `feat/amiga-bloom` lo sboccio non ricompone più le celle a ogni passo dell'animazione: le ridisegna una volta nei sette colori riservati, e il lampo e la dissolvenza nel velo sono solo palette; le celle cambiate si ricompongono al più 4 per fotogramma; i petali volano sugli sprite 4 e 6, e i quadrati di atterraggio sul 5 (sezione 4). La partita di riferimento dà ancora `8007f19c`. Le misure, prima e dopo, e con lo sboccio spento del tutto (i fiori restano aperti fino a sparire) come riferimento:
+
+| Macchina | Lavoro medio | Peggiore mentre sbocciano | Peggiore senza cambio di dipinto | Oltre 20 ms | In ritardo, di cui mentre sbocciano | Fotogrammi al secondo |
+| --- | --- | --- | --- | --- | --- | --- |
+| 68030, partita intera, prima | 7,6 ms | 38,4 ms | 38,4 ms | 296 | 749, 315 | 46,0 |
+| 68030, partita intera, senza sboccio | 6,8 ms | 22,3 ms | 28,5 ms | 118 | 460, 22 | 46,8 |
+| 68030, partita intera, dopo | 8,0 ms | 27,3 ms | 28,4 ms | 296 | 693, 94 | 45,8 |
+| 68030, 120 s, prima | 7,1 ms | 34,2 ms | 34,2 ms | 73 | 203, 88 | 46,9 |
+| 68030, 120 s, dopo | 7,7 ms | 24,1 ms | 28,0 ms | 68 | 184, 27 | 46,8 |
+| A1200 di serie, 120 s, prima | 56,7 ms | 157 ms | 176 ms | tutti | tutti | 11,5 |
+| A1200 di serie, 120 s, senza sboccio | 48,3 ms | 97 ms | 190 ms | tutti | tutti | 12,8 |
+| A1200 di serie, 120 s, dopo | 63,3 ms | 124 ms | 190 ms | tutti | tutti | 10,3 |
+
+Sul 68030 i fotogrammi in ritardo mentre i fiori sbocciano sono un terzo di prima, e il peggiore senza cambio di dipinto, 28 ms, è quello che c'è anche senza sboccio: un fotogramma che recupera più tick del core insieme, o il banco della coppia convertito tutto in una volta quando non è pronto (circa 20 ms). Lo sboccio da solo ora costa al più 7–8 ms in un fotogramma. Il lavoro medio sale di circa 0,5 ms: i petali, le cinque catene degli sprite e lo sboccio guardato a ogni fotogramma. Sull'A1200 di serie gli sbocci costano meno, ma il lavoro medio sale del 12 %: i petali e le catene in più si pagano a ogni fotogramma, e lì un fotogramma è già tre volte il budget.
+
 **Cosa resta**, oltre ai passi 5–8:
 
 - il passo 1 corretto: llc in CI e i due cancelli dell'impronta;
 - il caso peggiore sotto i 20 ms sul 68030: comporre le celle con meno lavoro per riga (il backend m68k salva molti registri sulla pila), o spostare sugli sprite liberi anche i fiori che cadono dopo uno sboccio; misurare con la cache dati accesa come la lascia SetPatch su una Kickstart vera; poi la conferma in WinUAE;
 - il cambio di dipinto senza la pausa di 0,44 s: decomprimere il dipinto nuovo un poco per fotogramma mentre il vecchio si spegne;
-- le animazioni del passo 5: i fiori che cadono dopo uno sboccio, sugli sprite riusati in verticale o nel campo se sono troppi, i petali sui canali 1, 6 e 7, l'onda come sulle altre piattaforme;
+- le animazioni del passo 5: i fiori che cadono dopo uno sboccio, sugli sprite riusati in verticale o nel campo se sono troppi (i petali e lo sboccio con la palette ci sono, sul ramo `feat/amiga-bloom`); alla fine dell'onda i dischi nel tono del velo restano qualche decimo di secondo, finché le celle si ricompongono 4 alla volta;
+- il banco della coppia preparato sempre in anticipo, per togliere i 20 ms del caso in cui si converte tutto insieme;
 - gli sprite con una Kickstart vera: `VideoControl` per il banco, `HSTART` e `VSTART`, e se lì `ChangeExtSpriteA` funziona, per scrivere meno a mano;
 - audio, menu, pausa e impostazioni (passi 6 e 7).
 

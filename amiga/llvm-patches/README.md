@@ -26,6 +26,22 @@ Ogni prova nuova fallisce con l'LLVM del nightly e passa con le patch. Con le pa
 
 Un errore visto e non corretto: `and.l #65535, %aN`, che non esiste (ANDI non va sui registri indirizzi) e l'encoder trasforma in silenzio in un AND sul registro dati con lo stesso numero. Compare solo in funzioni di compiler-builtins per `f16` e numeri complessi, che non entrano nella prova.
 
+Un altro, visto il 15 dicembre 2026 nel gioco e non corretto: con il modello di codice piccolo, quello di rustc, la selezione delle istruzioni si ferma con `Cannot select: store` su una somma in memoria a un indirizzo relativo al PC, `x[1] += y` con `x` statico. Il 68000 non scrive mai a un indirizzo relativo al PC, e il backend prova a unire il caricamento, la somma e la scrittura in un `add.l` verso la memoria. Si ferma rustc, non `llc`, che usa il modello grande e passa dal registro indirizzi. Il caso minimo:
+
+```llvm
+@total = internal global [4 x i32] zeroinitializer, align 2
+
+define void @bump(i32 %x) {
+  %p = getelementptr inbounds i8, ptr @total, i32 4
+  %v = load i32, ptr %p, align 2
+  %s = add i32 %v, %x
+  store i32 %s, ptr %p, align 2
+  ret void
+}
+```
+
+`llc -mtriple=m68k -mcpu=M68030 -relocation-model=static -code-model=small` si ferma; con `-code-model=large` dà `move.l #total,%a0` e `add.l`/`move.l` con `(4,%a0)`. Il gioco non ha statici che si sommano così; nelle sonde di misura si aggira passando l'indirizzo per `core::hint::black_box`. Una patch dovrebbe vietare la forma relativa al PC come destinazione nei pattern che leggono e scrivono la memoria; servirebbe anche a rustc, che queste patch non toccano.
+
 ## Come si costruisce llc
 
 ```sh
