@@ -4,6 +4,8 @@
 //! puntatore nascosto, e gli sprite dell'hardware per ciò che si muove. Chiamate di sistema
 //! (ADR 0024), con quello che si è dovuto fare a mano per gli sprite descritto in [`Sprites`].
 
+use crate::blits::Queue;
+use crate::blitter::Surface;
 use crate::copper::{self, Channel, Instruction, Program};
 use crate::sprites::{Chain, DUMMY_LINE, Origin, Target, Write};
 use crate::sys::exec;
@@ -29,6 +31,8 @@ pub enum Problem {
     NoAga,
     /// Lo schermo, la finestra o i buffer non si aprono.
     NoScreen,
+    /// I buffer non sono interleaved, o manca la memoria della coda dei blit.
+    Blitter,
 }
 
 /// La palette per `LoadRGB32`: quanti colori e da quale, tre long per colore, uno zero.
@@ -86,6 +90,8 @@ pub struct Display {
     /// Le righe di semiquadro, dalla prima del ViewPort, in cui il copper carica colori in un
     /// altro banco: la barra di debug lì non scrive `COLOR00`.
     banked: [u32; copper::BANKED_LINES / 32],
+    /// La coda dei blit del fotogramma: [`Display::swap`] la aspetta.
+    queue: Option<Queue>,
 }
 
 /// Le righe prima del ViewPort in cui la lista di sistema carica i colori.
@@ -202,6 +208,7 @@ impl Display {
         intuition: Intuition,
         palette: &Palette,
         program: &mut Program,
+        nasty: bool,
     ) -> Result<Self, Problem> {
         if !aga(gfx) {
             return Err(Problem::NoAga);
@@ -220,8 +227,28 @@ impl Display {
             safe_to_write: true,
             safe_to_change: true,
             banked: [u32::MAX; copper::BANKED_LINES / 32],
+            queue: None,
         };
-        if display.open_all(palette, program) { Ok(display) } else { Err(Problem::NoScreen) }
+        if !display.open_all(palette, program) {
+            return Err(Problem::NoScreen);
+        }
+        let interleaved = (0..2).all(|index| {
+            // SAFETY: le BitMap dei buffer, aperti.
+            let (row, first, second) = unsafe {
+                let bit_map = display.bit_map(index);
+                (
+                    peek16(bit_map, offsets::BIT_MAP_BYTES_PER_ROW),
+                    peek32(bit_map, offsets::BIT_MAP_PLANES),
+                    peek32(bit_map, offsets::BIT_MAP_PLANES + 4),
+                )
+            };
+            u32::from(row) == WIDTH / 8 * DEPTH && second.wrapping_sub(first) == WIDTH / 8
+        });
+        display.queue = Queue::new(gfx, nasty);
+        if !interleaved || display.queue.is_none() {
+            return Err(Problem::Blitter);
+        }
+        Ok(display)
     }
 
     fn open_all(&mut self, palette: &Palette, program: &mut Program) -> bool {
@@ -613,6 +640,21 @@ impl Display {
         unsafe { peek32(self.buffers[index], offsets::BUFFER_BIT_MAP) as Ptr }
     }
 
+    /// Il buffer `index` come memoria a piani interleaved, per il blitter.
+    #[must_use]
+    pub fn surface(&self, index: usize) -> Surface {
+        // SAFETY: la BitMap del buffer, interleaved come controllato in `open`.
+        let base = unsafe { peek32(self.bit_map(index), offsets::BIT_MAP_PLANES) };
+        #[allow(clippy::cast_possible_truncation, reason = "80 byte")]
+        Surface { base, row_bytes: (WIDTH / 8) as u16 }
+    }
+
+    /// La coda dei blit.
+    pub fn queue(&mut self) -> &mut Queue {
+        // SAFETY: `open` non restituisce un Display senza coda.
+        unsafe { self.queue.as_mut().unwrap_unchecked() }
+    }
+
     /// Il buffer su cui si disegna ora.
     #[must_use]
     pub const fn back(&self) -> usize {
@@ -635,6 +677,9 @@ impl Display {
 
     /// Mostra il buffer di dietro al prossimo vertical blank, e passa all'altro.
     pub fn swap(&mut self) {
+        if let Some(queue) = self.queue.as_mut() {
+            queue.wait();
+        }
         if !self.safe_to_change {
             wait_message(self.shown_port);
             self.safe_to_change = true;
@@ -674,6 +719,8 @@ impl Display {
 
 impl Drop for Display {
     fn drop(&mut self) {
+        // I blit in coda finiscono prima di tutto il resto.
+        self.queue = None;
         // Prima di liberare i buffer, il sistema deve aver finito con tutti e due.
         if !self.safe_to_change && !self.shown_port.is_null() {
             wait_message(self.shown_port);

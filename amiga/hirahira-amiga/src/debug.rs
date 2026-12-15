@@ -68,6 +68,8 @@ pub mod bar {
     pub const SPRITES: u16 = 0x0FF0;
     /// La copia delle catene in Chip RAM, dopo il vertical blank.
     pub const COMMIT: u16 = 0x0F0F;
+    /// L'attesa dei blit del fotogramma, prima del cambio di buffer.
+    pub const BLITS: u16 = 0x0FFF;
 }
 
 /// Un giro del ciclo, in µs.
@@ -83,6 +85,8 @@ pub struct Sample {
     pub colours: u32,
     /// Gli sprite.
     pub sprites: u32,
+    /// L'attesa dei blit, nei giri che disegnano.
+    pub blits: Option<u32>,
     /// I semiquadri passati senza un giro.
     pub skipped: u32,
     /// Gli sprite arrivati tardi in Chip RAM.
@@ -100,6 +104,7 @@ struct Window {
     draw: u32,
     colours: u32,
     sprites: u32,
+    blits: u32,
     skipped: u32,
     late: u32,
 }
@@ -146,6 +151,7 @@ impl Overlay {
             draw: 0,
             colours: 0,
             sprites: 0,
+            blits: 0,
             skipped: 0,
             late: 0,
         },
@@ -167,6 +173,7 @@ impl Overlay {
             window.updates += 1;
             window.draw += draw;
             window.colours += sample.colours;
+            window.blits += sample.blits.unwrap_or(0);
         }
         window.sprites += sample.sprites;
         window.skipped += sample.skipped;
@@ -257,10 +264,12 @@ impl Overlay {
         put(
             6,
             &[
-                Part::Word(b"SPRITES "),
+                Part::Word(b"SPR "),
                 Part::Tenths(average(window.sprites, window.fields)),
-                Part::Word(b" COLOURS "),
+                Part::Word(b" COL "),
                 Part::Tenths(average(window.colours, window.updates)),
+                Part::Word(b" BLT "),
+                Part::Tenths(average(window.blits, window.updates)),
             ],
         );
         self.lines = lines;
@@ -389,7 +398,7 @@ mod tests {
     }
 
     #[test]
-    fn f10_turns_on_the_numbers_then_the_bar_then_nothing() {
+    fn d_turns_on_the_numbers_then_the_bar_then_nothing() {
         assert_eq!(Mode::default(), Mode::Off);
         assert_eq!(Mode::Off.next(), Mode::Panel);
         assert_eq!(Mode::Panel.next(), Mode::Bar);
@@ -409,6 +418,7 @@ mod tests {
             draw: Some(8_000),
             colours: 1_000,
             sprites: 2_000,
+            blits: Some(3_000),
             skipped: 0,
             late: false,
         };
@@ -418,6 +428,7 @@ mod tests {
             draw: None,
             colours: 0,
             sprites: 3_000,
+            blits: None,
             skipped: 1,
             late: true,
         };
@@ -435,7 +446,7 @@ mod tests {
         assert_eq!(lines[3], "STACK 8252 OF 16384");
         assert_eq!(lines[4], "NOW CALM");
         assert_eq!(lines[5], "CORE 0.9 DRAW 8.0");
-        assert_eq!(lines[6], "SPRITES 2.4 COLOURS 1.0");
+        assert_eq!(lines[6], "SPR 2.4 COL 1.0 BLT 3.0");
         // La finestra dopo ricomincia, i totali no.
         for _ in 0..25 {
             overlay.field(&plain, field, frequency);

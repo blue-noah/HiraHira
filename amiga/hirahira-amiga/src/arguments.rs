@@ -1,6 +1,7 @@
 //! La riga di comando: `HiraHira DEMO` gioca da solo la partita di riferimento, e con
 //! `SPRING`, `SUMMER`, `AUTUMN` o `WINTER` la dimostrazione comincia in quella stagione del
 //! giardino. La stagione cambia solo il dipinto: la partita e la sua impronta restano le stesse.
+//! `NASTY` accende `BLTPRI` per il blitter, per misurarne l'effetto.
 
 use hirahira_garden::Date;
 
@@ -11,6 +12,8 @@ pub struct Arguments {
     pub demo: bool,
     /// La stagione di partenza della dimostrazione, da 0, primavera, a 3, inverno.
     pub season: u8,
+    /// `NASTY`: il blitter con `BLTPRI` acceso, per misurarlo.
+    pub nasty: bool,
 }
 
 /// Le parole delle stagioni, nell'ordine del giardino.
@@ -23,6 +26,7 @@ impl Arguments {
         let mut arguments = Self::default();
         for word in line.split(u8::is_ascii_whitespace).filter(|word| !word.is_empty()) {
             arguments.demo |= word.eq_ignore_ascii_case(b"DEMO");
+            arguments.nasty |= word.eq_ignore_ascii_case(b"NASTY");
             if let Some(season) = SEASONS.iter().position(|season| word.eq_ignore_ascii_case(season)) {
                 arguments.season = u8::try_from(season).unwrap_or(0);
             }
@@ -51,7 +55,7 @@ mod tests {
     #[test]
     fn demo_alone_starts_in_spring() {
         let arguments = Arguments::parse(b"DEMO\n");
-        assert_eq!(arguments, Arguments { demo: true, season: 0 });
+        assert_eq!(arguments, Arguments { demo: true, season: 0, nasty: false });
         assert_eq!(Season::on(0, arguments.start()).set().name, "Spring");
     }
 
@@ -64,6 +68,11 @@ mod tests {
             assert!(arguments.demo);
             assert_eq!(Season::on(0, arguments.start()).set().name, name);
         }
+    }
+
+    #[test]
+    fn nasty_turns_on_the_blitter_priority() {
+        assert_eq!(Arguments::parse(b"DEMO NASTY"), Arguments { demo: true, season: 0, nasty: true });
     }
 
     #[test]
