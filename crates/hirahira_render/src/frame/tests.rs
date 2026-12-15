@@ -133,7 +133,7 @@ fn rig_elements(rig: &Rig) -> usize {
 
 /// Il rig dell'immagine in primavera, la stagione delle scene di questi test.
 fn image_rig(image: Image) -> &'static Rig {
-    match rig::look(image, SPRING) {
+    match rig::look(image, SPRING, rig::catalogue) {
         Look::Rig(rig, _) => rig,
         Look::Silhouette(_) => panic!("una sagoma non ha rig"),
     }
@@ -600,7 +600,7 @@ fn the_flowers_of_the_menu_take_the_light_of_the_season() {
 
 /// Il rig di un fiore in una stagione.
 fn rig_in(blossom: Variety, season: Season) -> &'static Rig {
-    match rig::look(Image::Blossom(blossom), season) {
+    match rig::look(Image::Blossom(blossom), season, rig::catalogue) {
         Look::Rig(rig, _) => rig,
         Look::Silhouette(_) => panic!("un fiore ha un rig"),
     }
@@ -709,7 +709,7 @@ fn the_tablet_almost_vanishes_while_the_menu_unrolls_and_comes_back_as_it_rolls_
     };
     let alone = Frame::with_backdrops(&scene, &layout, &backdrops);
     assert!(close(preview(&alone) * TABLET_UNDER_MENU, {
-        let only_scene = Frame::scene(&scene, &layout, &backdrops, TABLET_UNDER_MENU);
+        let only_scene = Frame::scene(&scene, &layout, &backdrops, TABLET_UNDER_MENU, rig::catalogue);
         preview(&only_scene)
     }));
 }
@@ -744,4 +744,28 @@ fn the_words_of_the_menu_are_letters_in_ink_cut_by_the_roller() {
     let first_letter = frame.batches.iter().position(|batch| matches!(batch.draw, Draw::Letter(_))).unwrap();
     let first_flower = frame.batches.iter().rposition(|batch| matches!(batch.draw, Draw::Petals(_))).unwrap();
     assert!(first_letter < first_flower);
+}
+
+/// Tutti i fiori con il rig della forsizia, che ha quattro nastri lunghi e un puntino.
+fn only_forsythia(_: Blossom) -> &'static Rig {
+    &Blossom::new(SPRING, Variety::First).flower().rig
+}
+
+#[test]
+fn a_tool_draws_the_board_the_tablet_and_the_ghosts_with_the_rigs_it_gives() {
+    let sakura = blossom(Variety::Fifth, 1.5, 0.5);
+    let ghost = sprite(Image::Ghost(Variety::Second), 2.5, 0.5);
+    let scene = scene(vec![sakura, ghost]);
+    let drawn = Frame::with_rigs(&scene, &layout(), &Backdrops::HUNG, None, only_forsythia);
+    let forsythia = rig_elements(only_forsythia(Blossom::new(SPRING, Variety::Fifth)));
+    // Sul campo un fiore e una sagoma.
+    assert_eq!(board_petals(&drawn).len(), forsythia + 1);
+    let usual = Frame::with_menu(&scene, &layout(), &Backdrops::HUNG, None);
+    assert_eq!(board_petals(&usual).len(), elements(Variety::Fifth) + 1);
+    // Nella tavoletta le due coppie di forsizia e sakura diventano quattro forsizie.
+    let tablet = |frame: &Frame| frame.petals.len() - board_petals(frame).len();
+    assert_eq!(tablet(&drawn) + 2 * elements(Variety::Fifth), tablet(&usual) + 2 * forsythia);
+    let yellow = rgb(only_forsythia(Blossom::new(SPRING, Variety::Second)).palette.middle);
+    let shadow = board_petals(&drawn).into_iter().last().unwrap();
+    assert_eq!(&shadow.tip[..3], &yellow[..], "la sagoma prende i colori del rig dato");
 }

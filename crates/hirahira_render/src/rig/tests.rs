@@ -202,21 +202,32 @@ fn every_image_of_the_scene_has_a_look_in_the_season_shown() {
         for variety in Variety::ALL {
             let blossom = Blossom::new(season, variety);
             let flower = &blossom.flower().rig;
-            assert_eq!(look(Image::Blossom(variety), season), Look::Rig(flower, flower.palette));
-            assert_eq!(look(Image::Ghost(variety), season), Look::Silhouette(blossom));
-            let Look::Rig(petal, palette) = look(Image::Petal(0, Tint::Blossom(variety)), season) else {
+            assert_eq!(look(Image::Blossom(variety), season, catalogue), Look::Rig(flower, flower.palette));
+            assert_eq!(look(Image::Ghost(variety), season, catalogue), Look::Silhouette(blossom));
+            let Look::Rig(petal, palette) = look(Image::Petal(0, Tint::Blossom(variety)), season, catalogue)
+            else {
                 panic!()
             };
             assert_eq!((petal.whorls.len(), palette), (1, flower.palette), "il petalo ha i colori del fiore");
         }
         for (image, rig) in [(Image::Bridge, &BRIDGE), (Image::Frost, &FROST), (Image::Sparkle, &SPARKLE)] {
-            assert_eq!(look(image, season), Look::Rig(rig, rig.palette));
+            assert_eq!(look(image, season, catalogue), Look::Rig(rig, rig.palette));
         }
-        assert_eq!(look(Image::Petal(2, Tint::Frost), season), Look::Rig(&PETALS[2], FROST.palette));
-        assert_eq!(look(Image::Petal(7, Tint::Frost), season), look(Image::Petal(2, Tint::Frost), season));
+        assert_eq!(
+            look(Image::Petal(2, Tint::Frost), season, catalogue),
+            Look::Rig(&PETALS[2], FROST.palette)
+        );
+        assert_eq!(
+            look(Image::Petal(7, Tint::Frost), season, catalogue),
+            look(Image::Petal(2, Tint::Frost), season, catalogue)
+        );
     }
-    let summer = look(Image::Blossom(Variety::Fifth), SUMMER);
-    assert_ne!(look(Image::Blossom(Variety::Fifth), SPRING), summer, "un posto cambia fiore con la stagione");
+    let summer = look(Image::Blossom(Variety::Fifth), SUMMER, catalogue);
+    assert_ne!(
+        look(Image::Blossom(Variety::Fifth), SPRING, catalogue),
+        summer,
+        "un posto cambia fiore con la stagione"
+    );
 }
 
 #[test]
@@ -234,8 +245,8 @@ fn forms_list_the_shapes_then_one_silhouette_for_every_flower_of_the_catalogue()
     assert!(forms.iter().enumerate().all(|(index, form)| form.index() == index));
     let first = Blossom::new(SPRING, Variety::First);
     assert_eq!(forms[Shape::ALL.len()], Form::Silhouette(first));
-    assert_eq!(Form::Shape(Shape::Star).polygon(), polygon(Shape::Star.outline()));
-    assert_eq!(Form::Silhouette(first).polygon(), silhouette(forsythia()));
+    assert_eq!(Form::Shape(Shape::Star).polygon(catalogue), polygon(Shape::Star.outline()));
+    assert_eq!(Form::Silhouette(first).polygon(catalogue), silhouette(forsythia()));
 }
 
 #[test]
@@ -283,4 +294,23 @@ fn a_painted_leaf_flies_away_like_a_petal_while_a_plain_centre_fades() {
     assert!(peeled[0].transform.origin[0] > 0.5, "la foglia vola via");
     assert_eq!(peeled[1].opacity, 0.0, "il centro è già svanito");
     assert_eq!(ranks(&PAINTED).petals, 1);
+}
+
+/// Tutti i fiori con un rig solo: la forsizia.
+fn only_forsythia(_: Blossom) -> &'static Rig {
+    forsythia()
+}
+
+#[test]
+fn a_tool_can_draw_every_flower_with_a_rig_of_its_own() {
+    let sakura = Blossom::new(SPRING, Variety::Fifth);
+    assert_eq!(catalogue(sakura), &sakura.flower().rig);
+    let rig = forsythia();
+    assert_eq!(look(Image::Blossom(Variety::Fifth), SPRING, only_forsythia), Look::Rig(rig, rig.palette));
+    let Look::Rig(_, palette) = look(Image::Petal(0, Tint::Blossom(Variety::Fifth)), SPRING, only_forsythia)
+    else {
+        panic!("un petalo in volo ha un rig")
+    };
+    assert_eq!(palette, rig.palette, "il petalo in volo ha i colori del rig dato");
+    assert_eq!(Form::Silhouette(sakura).polygon(only_forsythia), silhouette(rig), "e la sagoma è la sua");
 }

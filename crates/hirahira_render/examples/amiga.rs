@@ -3,14 +3,18 @@
 //! - `blossoms-<stagione>.png`: i sei fiori di ogni stagione del giardino giapponese, una colonna
 //!   per posto e una riga per fotogramma (aperto, aperto per due terzi e per un terzo, bocciolo,
 //!   girato di 30° e di 60°, sagoma di atterraggio), in tessere di [`TILE`] pixel, quattro volte la
-//!   cella dell'Amiga, con l'alfa. I fiori sono stretti di 15/16 in orizzontale: i pixel PAL sono
-//!   più larghi che alti, e sullo schermo tornano tondi.
+//!   cella da 16 dell'Amiga, con l'alfa. I fiori sono stretti di 15/16 in orizzontale: i pixel PAL
+//!   sono più larghi che alti, e sullo schermo tornano tondi. Lasciano un pixel per lato al
+//!   contorno, che aggiunge `hirahira-assets`. Le forme fini che a 16 pixel si perdono sono
+//!   semplificate in rig fatti per le celle piccole ([`small`]): il gioco non li usa.
 //! - `font-<misura>.png` e `font-<misura>.txt`: le lettere dell'ASCII stampabile di EB Garamond,
 //!   con l'em alto `<misura>` pixel e stretto anch'esso di 15/16, come copertura da 0 a 255 in una
 //!   griglia di 16 × 6 celle; nel testo, l'origine della penna nella cella e la linea di base, poi
 //!   una riga per lettera, il codice e l'avanzamento in pixel.
 //!
-//! `cargo run --release -p hirahira_render --example amiga -- assets/art/amiga`
+//! `cargo run --release -p hirahira_render --example amiga -- assets/art/amiga [--catalogue]`
+//!
+//! Con `--catalogue` i fiori si disegnano con i rig del catalogo, per confrontarli.
 //!
 //! I fiori si disegnano due volte, su un dipinto nero e su uno bianco: dalla differenza esce l'alfa,
 //! esatta anche ai bordi sfumati. Le lettere si riempiono qui, senza GPU, con 8 × 8 campioni per
@@ -22,11 +26,13 @@ use std::path::{Path, PathBuf};
 
 use hirahira_core::{PairKinds, Variety};
 use hirahira_game::{Background, Bloom, Image, Morph, Scene, Sprite};
-use hirahira_garden::Season;
-use hirahira_render::{Error, Gallery, Layout, Letters, Line, Painting};
+use hirahira_garden::{Blossom, Fill, Palette, Rig, Season, Shape, Whorl};
+use hirahira_render::{Error, Gallery, Layout, Letters, Line, Painting, Rigs};
 
-/// Il lato di una tessera del modello: quattro volte la cella da 20 pixel dell'Amiga.
-const TILE: u32 = 80;
+/// Il lato di una tessera del modello: quattro volte la cella da 16 pixel dell'Amiga.
+const TILE: u32 = 64;
+/// Quanto è grande un fiore nella tessera: 14 pixel su 16 invece di 15, così il contorno ci sta.
+const ROOM: f32 = 14.0 / 15.0;
 /// Il rapporto tra altezza e larghezza di un pixel PAL lowres su uno schermo 4:3: 320 × 256
 /// pixel riempiono un 4:3, quindi un pixel è largo (4/3) / (320/256) = 16/15 della sua altezza.
 const PAL_SQUEEZE: f32 = 15.0 / 16.0;
@@ -70,10 +76,15 @@ const FRAMES: [Frame; 7] = [
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let arguments: Vec<String> = std::env::args().skip(1).collect();
     let out = PathBuf::from(arguments.first().ok_or("manca la cartella")?);
+    let rigs: Rigs = if arguments.iter().any(|argument| argument == "--catalogue") {
+        hirahira_render::catalogue
+    } else {
+        small
+    };
     std::fs::create_dir_all(&out)?;
     for season in Season::all().filter(|season| season.arena_index() == 0) {
         let name = season.set().name.to_lowercase();
-        let pixels = blossoms(season)?;
+        let pixels = blossoms(season, rigs)?;
         let (width, height) = (TILE * 6, TILE * 7);
         save(
             &out.join(format!("blossoms-{name}.png")),
@@ -90,13 +101,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 
 /// I fiori di una stagione, staccati dallo sfondo, in sRGB con l'alfa non premoltiplicata.
-fn blossoms(season: Season) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
+fn blossoms(season: Season, rigs: Rigs) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
     let (width, height) = WINDOW;
     let layout = Layout::new(width, height);
     let empty = Vec::new();
     let sprites = sprites(&layout);
     let shot = |sprites: &Vec<Sprite>, shade: u8| {
-        hirahira_render::snapshot_in(&Plain(shade), &scene(season, sprites.clone()), None, width, height)
+        hirahira_render::snapshot_in(
+            (&Plain(shade), rigs),
+            &scene(season, sprites.clone()),
+            None,
+            width,
+            height,
+        )
     };
     let (black, white) = (shot(&sprites, 0)?, shot(&sprites, 255)?);
     let (under_black, under_white) = (shot(&empty, 0)?, shot(&empty, 255)?);
@@ -161,7 +178,7 @@ fn tile_origin(layout: &Layout, column: usize, row: usize) -> (u32, u32) {
 /// Un fiore per tessera, grande quanto la tessera.
 #[allow(clippy::cast_precision_loss, reason = "numeri piccoli")]
 fn sprites(layout: &Layout) -> Vec<Sprite> {
-    let scale = TILE as f32 / layout.cell;
+    let scale = TILE as f32 / layout.cell * ROOM;
     let mut sprites = Vec::new();
     for (row, frame) in FRAMES.iter().enumerate() {
         for (column, variety) in Variety::ALL.into_iter().enumerate() {
@@ -283,3 +300,152 @@ fn save(
     println!("{}", path.display());
     Ok(())
 }
+
+/// I rig dei fiori per le celle da 16 pixel: quelli del catalogo, tranne i fiori con forme fini
+/// che a quella misura si perdono, semplificati con gli stessi colori.
+fn small(blossom: Blossom) -> &'static Rig {
+    match blossom.flower().name {
+        "asebi" => &ASEBI,
+        "fuji" => &FUJI,
+        "higanbana" => &HIGANBANA,
+        "hagi" => &HAGI,
+        "ryū no tama" => &RYU_NO_TAMA,
+        _ => &blossom.flower().rig,
+    }
+}
+
+/// Il fiore del catalogo nella stagione e nel posto dati.
+const fn flower(season: usize, slot: usize) -> &'static Rig {
+    &hirahira_garden::JAPANESE_GARDEN.seasons[season].flowers[slot].rig
+}
+
+/// I colori dell'elemento `index` di un rig del catalogo, se non sono quelli dei petali.
+const fn colours(rig: &Rig, index: usize) -> Palette {
+    match rig.whorls[index].fill {
+        Fill::Painted(palette) | Fill::Plain(palette) => palette,
+        Fill::Petal => panic!("l'elemento ha i colori dei petali"),
+    }
+}
+
+const fn one(shape: Shape, at: [f32; 2], turn: f32, length: f32, width: f32) -> Whorl {
+    Whorl::single(shape, at, turn, length, width, Fill::Petal)
+}
+
+const fn painted(shape: Shape, at: [f32; 2], turn: f32, length: f32, width: f32, palette: Palette) -> Whorl {
+    Whorl::single(shape, at, turn, length, width, Fill::Painted(palette))
+}
+
+const fn plain(shape: Shape, at: [f32; 2], turn: f32, length: f32, width: f32, palette: Palette) -> Whorl {
+    Whorl::single(shape, at, turn, length, width, Fill::Plain(palette))
+}
+
+const fn dot(at: [f32; 2], radius: f32, palette: Palette) -> Whorl {
+    plain(Shape::Dot, at, 0.0, radius, 1.0, palette)
+}
+
+const ASEBI_CATALOGUE: &Rig = flower(0, 3);
+const ASEBI_LEAF: Palette = colours(ASEBI_CATALOGUE, 0);
+const ASEBI_STEM: Palette = colours(ASEBI_CATALOGUE, 3);
+
+/// L'asebi: tre campanelle grandi in fila invece di sette, appese a un ramo spesso sotto due
+/// foglie.
+static ASEBI: Rig = Rig {
+    palette: ASEBI_CATALOGUE.palette,
+    whorls: &[
+        painted(Shape::Leaf, [0.0, 0.46], -0.18, 0.56, 0.7, ASEBI_LEAF),
+        painted(Shape::Leaf, [0.0, 0.46], 0.18, 0.56, 0.7, ASEBI_LEAF),
+        plain(Shape::Filament, [-0.88, 0.4], 0.25, 1.76, 0.1, ASEBI_STEM),
+        one(Shape::Urn, [-0.64, 0.4], 0.5, 1.04, 0.48),
+        one(Shape::Urn, [0.64, 0.4], 0.5, 1.04, 0.48),
+        one(Shape::Urn, [0.0, 0.3], 0.5, 1.1, 0.48),
+        dot([-0.64, 0.4], 0.13, ASEBI_STEM),
+        dot([0.64, 0.4], 0.13, ASEBI_STEM),
+        dot([0.0, 0.3], 0.13, ASEBI_STEM),
+    ],
+};
+
+const FUJI_CATALOGUE: &Rig = flower(0, 5);
+const FUJI_STEM: Palette = colours(FUJI_CATALOGUE, 0);
+
+/// Il glicine: un grappolo corto e largo, con cinque nodi di fiorellini grandi invece di otto.
+static FUJI: Rig = Rig {
+    palette: FUJI_CATALOGUE.palette,
+    whorls: &[
+        plain(Shape::Filament, [0.0, 1.0], 0.5, 0.3, 0.2, FUJI_STEM),
+        one(Shape::Fan, [0.0, -0.58], 0.5, 0.3, 0.95),
+        one(Shape::Fan, [-0.16, -0.32], 0.56, 0.36, 0.95),
+        one(Shape::Fan, [0.16, -0.32], 0.44, 0.36, 0.95),
+        one(Shape::Fan, [0.0, -0.36], 0.5, 0.36, 0.95),
+        one(Shape::Fan, [-0.24, 0.0], 0.56, 0.42, 0.95),
+        one(Shape::Fan, [0.24, 0.0], 0.44, 0.42, 0.95),
+        one(Shape::Fan, [0.0, -0.04], 0.5, 0.42, 0.95),
+        one(Shape::Fan, [-0.3, 0.32], 0.56, 0.48, 0.95),
+        one(Shape::Fan, [0.3, 0.32], 0.44, 0.48, 0.95),
+        one(Shape::Fan, [0.0, 0.28], 0.5, 0.48, 0.95),
+        one(Shape::Fan, [-0.34, 0.66], 0.56, 0.52, 0.95),
+        one(Shape::Fan, [0.34, 0.66], 0.44, 0.52, 0.95),
+        one(Shape::Fan, [0.0, 0.7], 0.5, 0.56, 0.95),
+    ],
+};
+
+const HIGANBANA_CATALOGUE: &Rig = flower(2, 2);
+const HIGANBANA_STAMEN: Palette = colours(HIGANBANA_CATALOGUE, 2);
+const HIGANBANA_ANTHER: Palette = colours(HIGANBANA_CATALOGUE, 4);
+
+/// L'higanbana: petali più corti e sei stami spessi che escono ben oltre la corona.
+static HIGANBANA: Rig = Rig {
+    palette: HIGANBANA_CATALOGUE.palette,
+    whorls: &[
+        Whorl::petals(Shape::Ribbon, 6, 0.5, 0.6, 0.3),
+        Whorl::petals(Shape::Ribbon, 6, 0.0, 0.68, 0.3),
+        Whorl { offset: 0.25, ..Whorl::centre(Shape::Filament, 6, 0.0, 1.0, 0.14, HIGANBANA_STAMEN) },
+        Whorl { offset: 0.25, ..Whorl::centre(Shape::Dot, 6, 1.0, 0.1, 1.0, HIGANBANA_ANTHER) },
+    ],
+};
+
+const HAGI_CATALOGUE: &Rig = flower(2, 5);
+const HAGI_STEM: Palette = colours(HAGI_CATALOGUE, 0);
+const HAGI_LEAF: Palette = colours(HAGI_CATALOGUE, 5);
+
+/// Il hagi: un ramo corto con due foglie e, in cima, un grappolo fitto di fiorellini grandi.
+static HAGI: Rig = Rig {
+    palette: HAGI_CATALOGUE.palette,
+    whorls: &[
+        plain(Shape::Filament, [-0.7, -0.9], 0.08, 0.8, 0.12, HAGI_STEM),
+        plain(Shape::Filament, [-0.58, -0.12], 0.16, 0.5, 0.18, HAGI_STEM),
+        painted(Shape::Round, [-0.66, -0.55], 0.3, 0.56, 0.75, HAGI_LEAF),
+        painted(Shape::Round, [-0.56, -0.3], -0.15, 0.52, 0.75, HAGI_LEAF),
+        one(Shape::Pointed, [-0.44, 0.24], -0.05, 0.5, 0.7),
+        one(Shape::Pointed, [-0.44, 0.24], 0.25, 0.5, 0.7),
+        one(Shape::Pointed, [-0.2, 0.36], 0.0, 0.52, 0.7),
+        one(Shape::Pointed, [-0.2, 0.36], 0.3, 0.52, 0.7),
+        one(Shape::Pointed, [0.06, 0.4], 0.08, 0.5, 0.7),
+        one(Shape::Pointed, [0.06, 0.4], 0.38, 0.5, 0.7),
+        one(Shape::Pointed, [0.32, 0.36], 0.18, 0.46, 0.7),
+        one(Shape::Pointed, [0.32, 0.36], 0.46, 0.46, 0.7),
+        one(Shape::Pointed, [0.56, 0.26], 0.26, 0.42, 0.7),
+        one(Shape::Pointed, [0.56, 0.26], 0.52, 0.42, 0.7),
+        one(Shape::Pointed, [-0.2, 0.2], 0.62, 0.42, 0.7),
+        one(Shape::Pointed, [0.1, 0.22], 0.58, 0.4, 0.7),
+    ],
+};
+
+const RYU_CATALOGUE: &Rig = flower(3, 1);
+const RYU_LEAF: Palette = colours(RYU_CATALOGUE, 0);
+const RYU_GLINT: Palette = colours(RYU_CATALOGUE, 10);
+
+/// Le bacche di ofiopogon: tre fili d'erba larghi e tre bacche grandi invece di cinque.
+static RYU_NO_TAMA: Rig = Rig {
+    palette: RYU_CATALOGUE.palette,
+    whorls: &[
+        painted(Shape::Leaf, [0.0, -0.95], -0.12, 1.6, 0.24, RYU_LEAF),
+        painted(Shape::Leaf, [0.0, -0.95], 0.0, 1.85, 0.24, RYU_LEAF),
+        painted(Shape::Leaf, [0.0, -0.95], 0.12, 1.6, 0.24, RYU_LEAF),
+        one(Shape::Dot, [-0.3, 0.26], 0.0, 0.36, 1.0),
+        one(Shape::Dot, [0.32, 0.1], 0.0, 0.38, 1.0),
+        one(Shape::Dot, [-0.02, -0.32], 0.0, 0.38, 1.0),
+        dot([-0.42, 0.38], 0.1, RYU_GLINT),
+        dot([0.2, 0.22], 0.1, RYU_GLINT),
+        dot([-0.14, -0.2], 0.1, RYU_GLINT),
+    ],
+};

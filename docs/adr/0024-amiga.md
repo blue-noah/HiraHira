@@ -37,8 +37,10 @@ Il gioco Rust usa wgpu, winit e cpal, che non esistono per AmigaOS. Il core inve
 
 ### Lo schermo
 
-- **320×256 PAL lowres, 8 bitplane, 50 Hz.** Le celle sono di 20×20 pixel, quindi il campo di 6×12 celle visibili è di 120×240 pixel, e il pannello sta a destra.
-- **Palette di 256 colori a 24 bit:** 192 sono del dipinto della stagione e 64 sono fissi, per fiori e interfaccia. Il dipinto si riduce e si porta a 192 colori con la diffusione dell'errore di Floyd e Steinberg. Il convertitore provvisorio è `amiga/tools/background.py`; l'esportatore vero sarà in `hirahira_assets`, al passo 3.
+- **320×256 PAL lowres, 8 bitplane, 50 Hz.** Il dipinto 16:9 sta intero in 320×192, dalla riga 32 alla 223, tra due bande nere: un pixel PAL lowres è largo 16/15 della sua altezza, quindi un 16:9 largo 320 pixel è alto `320 × 9/16 × 16/15 = 192` righe.
+- **Le celle sono di 16×16 pixel**, quindi il campo di 6×12 celle visibili è di 96×192 pixel, alto quanto il dipinto, e il pannello sta a destra. I bastoni del kakejiku stanno nelle bande e l'ema pende dalla banda di sopra. Correzione del 15 dicembre 2026: prima le celle erano di 20×20 e il campo di 120×240, più alto del dipinto.
+- **I fiori** hanno un contorno di un pixel nel tono più scuro della loro famiglia di colore, dalla palette fissa, che li stacca dai dipinti dello stesso colore. Dove le forme del catalogo sono troppo fini per 16 pixel, i modelli dell'Amiga usano rig semplificati: il gioco su macOS e nel browser non cambia.
+- **Palette di 256 colori a 24 bit:** i 64 fissi, per fiori e interfaccia, negli indici 0–63; i 192 del dipinto della stagione in 64–255. Il dipinto si riduce e si porta a 192 colori con la diffusione dell'errore di Floyd e Steinberg. Il convertitore provvisorio del passo 2 è `amiga/tools/background.py`; dal passo 3 l'esportatore è `hirahira-assets amiga`, e gli indici sono in `assets/build/amiga/README.md`.
 
 ### Emulatori
 

@@ -6,7 +6,7 @@ Obiettivo dell'utente: portare HiraHira su un Amiga 1200 espanso, con le stesse 
 
 - **La macchina:** A1200 PAL AGA, Kickstart 3.1 o 3.2, 2 MB di Chip RAM, acceleratrice 68030 a 50 MHz con 16 MB di Fast RAM, senza FPU.
 - **Il codice:** C99 compilato da amiga-gcc di bebbo, in un container. Usa solo le chiamate di AmigaOS, Intuition e graphics.library, senza prendere il sistema.
-- **Lo schermo:** 320×256 PAL lowres, 50 Hz, 256 colori AGA. Il campo è di 120×240 pixel, con celle di 20×20, e il pannello sta a destra.
+- **Lo schermo:** 320×256 PAL lowres, 50 Hz, 256 colori AGA. Il dipinto 16:9 sta intero in 320×192, tra due bande nere. Il campo è di 96×192 pixel, con celle di 16×16, alto quanto il dipinto, e il pannello sta a destra.
 - **Le partite:** il core gira a 60 tick al secondo e lo schermo a 50 fotogrammi: si avanzano 6 tick ogni 5 fotogrammi.
 - **Le prove:** Copperline, sul Mac e in CI, con la ROM AROS; WinUAE come secondo riferimento; un A1200 vero alla fine.
 - **Rust:** la prova del passo 2 ha compilato il core per il 68030, ma il backend m68k di LLVM sbaglia il codice. Per ora il core si riscrive in C.
@@ -20,8 +20,8 @@ Tutte del 15 dicembre 2026.
 | Macchina di riferimento | A1200 PAL AGA, Kickstart 3.1 o 3.2, 2 MB di Chip RAM, 68030 a 50 MHz con 16 MB di Fast RAM, FPU non richiesta |
 | Linguaggio | C99 con le estensioni GNU degli header dell'NDK, compilato da `m68k-amigaos-gcc` di bebbo (GCC 16.2) in un'immagine fissata per digest; vasm per l'eventuale assembler |
 | Sistema | solo chiamate di sistema (sezione 4); niente presa del sistema e niente WHDLoad |
-| Schermo | 320×256 PAL lowres, 50 Hz, 8 bitplane, doppio buffer; celle di 20×20 pixel |
-| Palette | 192 colori per il dipinto della stagione, 64 fissi per fiori e interfaccia |
+| Schermo | 320×256 PAL lowres, 50 Hz, 8 bitplane, doppio buffer; il dipinto in 320×192 tra due bande nere; celle di 16×16 pixel, campo di 96×192 (corretto lo stesso giorno: prima celle di 20×20 e campo di 120×240) |
+| Palette | 64 colori fissi per fiori e interfaccia negli indici 0–63, 192 per il dipinto della stagione in 64–255 |
 | Emulatori | Copperline per ogni giorno e per la CI, WinUAE come secondo riferimento, poi un A1200 vero |
 | Rust | prova fatta al passo 2, fallita per il backend m68k di LLVM (sezione 8); il core si riscrive in C |
 | Esclusi | la disposizione in verticale e il tocco |
@@ -38,12 +38,14 @@ Tutte del 15 dicembre 2026.
 ### Lo schermo
 
 - **320×256 PAL lowres a 8 bitplane**, cioè 256 colori da una palette a 24 bit.
-- **Le celle sono di 20×20 pixel:** il campo di 6×12 celle visibili misura 120×240 pixel. A destra, nei 200 pixel restanti, c'è il pannello: anteprime, punteggio, stagione.
+- **Il dipinto sta intero, in 16:9, tra due bande nere.** Un pixel PAL lowres è largo `(4/3) / (320/256) = 16/15` della sua altezza: 320×256 pixel riempiono un monitor 4:3. Un 16:9 largo 320 pixel è quindi alto `320 × 9/16 × 16/15 = 192` righe. Il dipinto va dalla riga 32 alla 223, e le bande sopra e sotto sono di 32 righe.
+- **Le celle sono di 16×16 pixel:** il campo di 6×12 celle visibili misura 96×192 pixel, alto esattamente quanto il dipinto. È centrato con il pannello come nel gioco: 10 celle in tutto, con il campo da x = 80. I bastoni del kakejiku stanno nelle bande; l'ema, con anteprime, punteggio e stagione, pende dalla banda di sopra, a destra del campo.
+- **I fiori** hanno un contorno di un pixel nel tono più scuro della loro famiglia di colore, preso dalla palette fissa: li stacca dai dipinti dello stesso colore, come il sakura sui ciliegi. I fiori con forme fini, che a 16 pixel si perdono, hanno modelli semplificati solo per l'Amiga.
 - **Doppio buffer** con `AllocScreenBuffer` e `ChangeScreenBuffer`, che ci sono da AmigaOS 3.0. Si aspetta il vertical blank con `WaitTOF`.
 - **La palette:**
-  - i primi 192 colori sono del dipinto della stagione mostrata;
-  - gli altri 64 sono fissi: le famiglie di colore dei 6 posti (rosa, cremisi, viola, giallo, blu, bianco) con le loro sfumature, più inchiostro, carta e interfaccia.
-- **I dipinti** si riducono a 320×256 e si portano a 192 colori con la diffusione dell'errore. Le anteprime delle quattro stagioni del giardino sono da approvare (sezione 11).
+  - i primi 64, da 0 a 63, sono fissi e uguali in tutte le stagioni: le famiglie di colore dei 6 posti (giallo, blu, cremisi, bianco, rosa, viola) con le loro sfumature, più nero delle bande, inchiostro, carta e interfaccia;
+  - gli altri 192, da 64 a 255, sono del dipinto della stagione mostrata: il gioco li cambia con `LoadRGB32` da 64 senza toccare i fissi. Gli indici sono in `assets/build/amiga/README.md`.
+- **I dipinti** si riducono a 320×192, tra le bande, e si portano a 192 colori con la diffusione dell'errore. Le anteprime delle quattro stagioni del giardino sono da approvare (sezione 11).
 
 ## 3. Il tempo
 
@@ -70,7 +72,7 @@ Il gioco usa il sistema operativo invece di programmare direttamente il chipset:
 
 - **Lo schermo:** schermo Intuition 320×256 a 256 colori, aperto con `OpenScreenTags`.
 - **Il doppio buffer:** `AllocScreenBuffer` e `ChangeScreenBuffer`, con `WaitTOF`.
-- **I disegni:** `BltBitMap` per lo sfondo, `BltMaskBitMapRastPort` per i fiori di 20×20 pixel con la loro maschera.
+- **I disegni:** `BltBitMap` per lo sfondo, `BltMaskBitMapRastPort` per i fiori di 16×16 pixel con la loro maschera.
 - **La palette:** fusioni di stagione e grigio della pausa con `LoadRGB32` e `SetRGB32`.
 - **Le sfumature del copper**, se serviranno, solo con una `UCopList` di sistema (`CWAIT`, `CMOVE`), senza toccare i registri.
 - **L'input:** tastiera e mouse da IDCMP, joystick e pad CD32 con `ReadJoyPort` di lowlevel.library. La libreria sta sul disco del Workbench 3.1, non nella ROM: se manca, il fuoco si legge dal CIA-A, senza scrivere.
@@ -96,8 +98,8 @@ Le impostazioni si scrivono nello stesso formato TOML, versione 1, del gioco Rus
 
 Gli asset si generano dal Rust esistente, con un nuovo binario in `hirahira_assets` (passo 3):
 
-- **I fiori:** 6 posti per ogni stagione, circa 16 fotogrammi ciascuno di 20×20 pixel, in 8 bitplane con la maschera.
-- **Gli sfondi:** ridotti a 320×256 e portati a 192 colori con la diffusione dell'errore, più i 64 colori fissi.
+- **I fiori:** 6 posti per ogni stagione, circa 16 fotogrammi ciascuno di 16×16 pixel, con il contorno, in 8 bitplane con la maschera.
+- **Gli sfondi:** ridotti a 320×192 tra le bande e portati a 192 colori con la diffusione dell'errore, dopo i 64 colori fissi.
 - **Il font:** EB Garamond come bitmap. Con la SIL Open Font License, la licenza accompagna il disco (ADR 0021).
 - **L'audio:** campioni a 8 bit, a circa 16 kHz; la musica riarrangiata per 4 canali.
 
@@ -108,9 +110,9 @@ Il convertitore provvisorio del passo 2, `amiga/tools/background.py`, fa già gl
 | Cosa | Quanto |
 | --- | --- |
 | due schermi da 320×256 a 8 bitplane | 160 KB |
-| il dipinto della stagione mostrata, per ridisegnare lo sfondo sotto i fiori | 80 KB |
-| i fiori della stagione mostrata: 6 × 16 fotogrammi, 4 byte × 20 righe × 8 bitplane più la maschera | circa 70 KB |
-| durante l'onda del cambio di stagione, anche i fiori della stagione che arriva | circa 70 KB |
+| il dipinto della stagione mostrata, per ridisegnare lo sfondo sotto i fiori: le sue 192 righe | 60 KB |
+| i fiori della stagione mostrata: 6 × 16 fotogrammi, 2 byte × 16 righe × 8 bitplane più la maschera | circa 27 KB |
+| durante l'onda del cambio di stagione, anche i fiori della stagione che arriva | circa 27 KB |
 | i campioni audio, che Paula legge dalla Chip RAM | da stabilire al passo 6 |
 
 Tutto il resto sta in Fast RAM: il codice, gli altri dipinti e i fiori delle altre stagioni, compressi o no. Si copiano in Chip RAM al cambio di stagione.
@@ -296,5 +298,5 @@ Verificato sul web il 15 dicembre 2026:
 | impostazioni in `ENVARC:HiraHira.prefs` | **corretta**: si legge da `ENV:` e si salva in `ENV:` e in `ENVARC:` |
 | 6 tick ogni 5 fotogrammi | giusta: 50 × 6 / 5 = 60 |
 | partita di riferimento con seme 2026 e 20 000 tick | giusta: è il test `the_same_seed_and_buttons_replay_the_same_game` del core, con i pulsanti dallo xorshift con seme 11 |
-| campo di 120×240 pixel con celle di 20×20 | giusta: 6 colonne × 12 righe visibili |
+| campo di 120×240 pixel con celle di 20×20 | **corretta**: con il dipinto 16:9 intero tra le bande, le celle sono di 16×16 e il campo di 96×192, alto quanto il dipinto; 6 colonne × 12 righe visibili |
 | WHDLoad al passo 8 | tolto: con le sole chiamate di sistema non serve |

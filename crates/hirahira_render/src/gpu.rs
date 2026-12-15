@@ -15,7 +15,7 @@ use crate::mount::Ornament;
 use crate::painting::{Image, Painting};
 #[cfg(not(target_arch = "wasm32"))]
 use crate::qoi;
-use crate::rig::Form;
+use crate::rig::{Form, Rigs};
 use crate::tessellate::{Library, Vertex};
 use crate::text::{GlyphVertex, Letters};
 
@@ -94,6 +94,8 @@ struct Painter {
     petals: Petals,
     ornaments: Ornaments,
     prints: Prints,
+    /// I rig dei fiori: quelli del catalogo, tranne che negli strumenti.
+    rigs: Rigs,
 }
 
 /// Le lettere del testo (ADR 0021): le forme tassellate di tutto il font, la pipeline e il buffer
@@ -171,7 +173,7 @@ impl Renderer {
         config.present_mode = wgpu::PresentMode::AutoVsync;
         config.desired_maximum_frame_latency = 2;
         surface.configure(&device, &config);
-        let painter = Painter::new(device, queue, config.format);
+        let painter = Painter::new(device, queue, config.format, crate::rig::catalogue);
         Ok(Self { surface, config, painter })
     }
 
@@ -242,18 +244,20 @@ pub fn snapshot_with(
     width: u32,
     height: u32,
 ) -> Result<Vec<u8>, Error> {
-    snapshot_in(&crate::bundled::Bundled, scene, menu, width, height)
+    snapshot_in((&crate::bundled::Bundled, crate::rig::catalogue), scene, menu, width, height)
 }
 
-/// Come [`snapshot_with`], con i dipinti di `gallery` invece di quelli inclusi nel programma: per
-/// esempio un colore pieno, per staccare i fiori dallo sfondo (l'esempio `amiga`).
+/// Come [`snapshot_with`], con i dipinti di `gallery` invece di quelli inclusi nel programma e i
+/// fiori disegnati con i rig di `rigs` invece di quelli del catalogo: per esempio su un colore
+/// pieno, per staccare i fiori dallo sfondo, e semplificati per le celle piccole dell'Amiga
+/// (l'esempio `amiga`).
 ///
 /// # Errors
 ///
 /// Vedi [`Error`].
 #[cfg(not(target_arch = "wasm32"))]
 pub fn snapshot_in<G: crate::painting::Gallery<Error = Error>>(
-    gallery: &G,
+    (gallery, rigs): (&G, Rigs),
     scene: &Scene,
     menu: Option<&MenuView>,
     width: u32,
@@ -268,7 +272,7 @@ pub fn snapshot_in<G: crate::painting::Gallery<Error = Error>>(
     let (device, queue) =
         block_on(adapter.request_device(&device_descriptor(&adapter))).map_err(Error::Device)?;
     let format = wgpu::TextureFormat::Rgba8Unorm;
-    let mut painter = Painter::new(device, queue, format);
+    let mut painter = Painter::new(device, queue, format, rigs);
     let mut broken = None;
     let first = Season::new(0, 0).ok_or(Error::Unsupported)?;
     block_on(hang_everything(gallery, first, |season, painting| match painting {
@@ -319,7 +323,7 @@ pub fn snapshot_in<G: crate::painting::Gallery<Error = Error>>(
 }
 
 impl Painter {
-    fn new(device: wgpu::Device, queue: wgpu::Queue, format: wgpu::TextureFormat) -> Self {
+    fn new(device: wgpu::Device, queue: wgpu::Queue, format: wgpu::TextureFormat, rigs: Rigs) -> Self {
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("immagine"),
             entries: &[
@@ -393,7 +397,7 @@ impl Painter {
             cache: None,
         });
         let instances = instance_buffer(&device, INITIAL_INSTANCES, Instance::SIZE);
-        let petals = Petals::new(&device, &queue, &layout, format);
+        let petals = Petals::new(&device, &queue, &layout, (format, rigs));
         let ornaments = Ornaments::new(&device, &layout, format);
         let prints = Prints::new(&device, &queue, &layout, format);
         Self {
@@ -410,6 +414,7 @@ impl Painter {
             petals,
             ornaments,
             prints,
+            rigs,
         }
     }
 
@@ -433,7 +438,7 @@ impl Painter {
         height: u32,
     ) {
         let layout = Layout::new(width, height);
-        let frame = Frame::with_menu(scene, &layout, &self.backdrops, menu);
+        let frame = Frame::with_rigs(scene, &layout, &self.backdrops, menu, self.rigs);
         self.upload_instances(&frame);
         let mut encoder = self.device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
         {
@@ -696,10 +701,10 @@ impl Petals {
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         layout: &wgpu::BindGroupLayout,
-        format: wgpu::TextureFormat,
+        (format, rigs): (wgpu::TextureFormat, Rigs),
     ) -> Self {
         let strokes = Form::all().count();
-        let polygons = Form::all().map(Form::polygon).chain(Stroke::ALL.map(Stroke::polygon));
+        let polygons = Form::all().map(|form| form.polygon(rigs)).chain(Stroke::ALL.map(Stroke::polygon));
         let library = Library::new(polygons.map(|polygon| polygon.tessellate()));
         let mut bytes = Vec::with_capacity(library.vertices.len() * Vertex::SIZE);
         for vertex in &library.vertices {

@@ -122,6 +122,17 @@ pub fn fixed(flowers: &[Lab]) -> Vec<Rgb> {
     colours
 }
 
+/// Il colore del contorno dei fiori del posto `slot`, da 0 a 5: il tono più scuro della sua
+/// famiglia tra i colori fissi `fixed`.
+#[must_use]
+pub fn outline(fixed: &[Rgb], slot: usize) -> u8 {
+    let first = usize::from(FLOWERS_START) + slot * TONES;
+    let lightness = |index: usize| lab(fixed[index])[0];
+    let darkest = (first..first + TONES)
+        .fold(first, |darkest, index| if lightness(index) < lightness(darkest) { index } else { darkest });
+    u8::try_from(darkest).unwrap_or(FLOWERS_START)
+}
+
 /// Vero se l'arte può usare l'indice: tutti i fissi tranne il nero delle bande e il puntatore.
 #[must_use]
 pub fn drawable(index: u8) -> bool {
@@ -175,6 +186,17 @@ mod tests {
     #[should_panic(expected = "i colori dei fiori sono 36")]
     fn the_wrong_number_of_flower_colours_is_refused() {
         let _ = fixed(&[]);
+    }
+
+    #[test]
+    fn the_outline_of_a_slot_is_the_darkest_tone_of_its_family() {
+        let mut fixed = fixed(&flower_seeds());
+        let blue = usize::from(FLOWERS_START) + TONES;
+        assert_eq!(outline(&fixed, 1), u8::try_from(blue).unwrap(), "la base è il tono più scuro");
+        fixed.swap(blue, blue + 3);
+        assert_eq!(outline(&fixed, 1), u8::try_from(blue + 3).unwrap(), "anche se non è il primo");
+        let violet = outline(&fixed, 5);
+        assert!((FLOWERS_START + 25..FLOWERS_START + 30).contains(&violet));
     }
 
     #[test]

@@ -12,7 +12,7 @@ use crate::ink::{Mark, Stroke};
 use crate::layout::{Layout, Rect};
 use crate::menu;
 use crate::mount::{self, Kind, Ornament};
-use crate::rig::{self, Affine, Form, Look};
+use crate::rig::{self, Affine, Form, Look, Rigs};
 use crate::text::Letter;
 
 /// Un quadrilatero di sfondo, in coordinate normalizzate del dispositivo (da -1 a 1,
@@ -222,11 +222,12 @@ impl Frame {
     /// (ADR 0017).
     #[must_use]
     pub fn with_backdrops(scene: &Scene, layout: &Layout, backdrops: &Backdrops) -> Self {
-        Self::scene(scene, layout, backdrops, 1.0)
+        Self::scene(scene, layout, backdrops, 1.0, rig::catalogue)
     }
 
-    /// Il frame della scena, con la tavoletta che si vede quanto dice `tablet`, da 0 a 1.
-    fn scene(scene: &Scene, layout: &Layout, backdrops: &Backdrops, tablet: f32) -> Self {
+    /// Il frame della scena, con la tavoletta che si vede quanto dice `tablet`, da 0 a 1, e i
+    /// fiori disegnati con i rig di `rigs`.
+    fn scene(scene: &Scene, layout: &Layout, backdrops: &Backdrops, tablet: f32, rigs: Rigs) -> Self {
         let mut frame = Self::default();
         let background = scene.background;
         if background.mix < 1.0 {
@@ -250,12 +251,17 @@ impl Frame {
         let season = background.tint;
         let lit = |sprite: &Sprite| Sprite { tint: multiply(sprite.tint, season), ..*sprite };
         for sprite in scene.sprites.iter().filter(|sprite| !is_loose(sprite)) {
-            frame.sprite(layout, shown(&background, sprite.previous), &lit(sprite), Some(layout.board));
+            frame.sprite(
+                layout,
+                (shown(&background, sprite.previous), rigs),
+                &lit(sprite),
+                Some(layout.board),
+            );
         }
         frame.ornament(mount::mist(layout, &background), None);
-        frame.preview(layout, scene, season, tablet);
+        frame.preview(layout, scene, (season, tablet), rigs);
         for sprite in scene.sprites.iter().filter(|sprite| is_loose(sprite)) {
-            frame.sprite(layout, shown(&background, sprite.previous), &lit(sprite), None);
+            frame.sprite(layout, (shown(&background, sprite.previous), rigs), &lit(sprite), None);
         }
         frame.fade_to_grey(scene.grey);
         frame
@@ -266,17 +272,30 @@ impl Frame {
     /// quasi del tutto, perché il rotolo non la tagli a metà; torna mentre si arrotola.
     #[must_use]
     pub fn with_menu(scene: &Scene, layout: &Layout, backdrops: &Backdrops, menu: Option<&MenuView>) -> Self {
+        Self::with_rigs(scene, layout, backdrops, menu, rig::catalogue)
+    }
+
+    /// Come [`Frame::with_menu`], con i fiori disegnati con i rig di `rigs` invece di quelli del
+    /// catalogo: il gioco non lo usa, gli strumenti sì.
+    #[must_use]
+    pub fn with_rigs(
+        scene: &Scene,
+        layout: &Layout,
+        backdrops: &Backdrops,
+        menu: Option<&MenuView>,
+        rigs: Rigs,
+    ) -> Self {
         let tablet = menu.map_or(1.0, |view| 1.0 - (1.0 - TABLET_UNDER_MENU) * view.unrolled.clamp(0.0, 1.0));
-        let mut frame = Self::scene(scene, layout, backdrops, tablet);
+        let mut frame = Self::scene(scene, layout, backdrops, tablet, rigs);
         if let Some(view) = menu {
-            frame.menu(layout, &scene.background, view);
+            frame.menu(layout, &scene.background, view, rigs);
         }
         frame
     }
 
     /// Il rotolo del menu: la seta, la carta e ciò che vi è dipinto, tagliati dove arriva il rullo;
     /// poi bastone, rullo e cordino.
-    fn menu(&mut self, layout: &Layout, background: &Background, view: &MenuView) {
+    fn menu(&mut self, layout: &Layout, background: &Background, view: &MenuView, rigs: Rigs) {
         let drawing = menu::draw(layout, background, view);
         // I fiori del menu hanno le sue celle, che su un telefono sono più grandi di quelle del campo.
         let layout = &menu::menu_layout(layout, view.sheet);
@@ -293,7 +312,7 @@ impl Frame {
         let season = background.season;
         for ([x, y], sprite, clip) in drawing.sprites {
             let sprite = Sprite { tint: multiply(sprite.tint, background.tint), ..sprite };
-            self.image(layout, season, (x, y), &sprite, Some(clip));
+            self.image(layout, (season, rigs), (x, y), &sprite, Some(clip));
         }
         for ornament in drawing.front {
             self.ornament(ornament, None);
@@ -393,16 +412,16 @@ impl Frame {
         self.extend(Draw::Letter(letter.glyph), clip);
     }
 
-    fn sprite(&mut self, layout: &Layout, season: Season, sprite: &Sprite, clip: Option<Rect>) {
-        self.image(layout, season, layout.on_board(sprite.x, sprite.y), sprite, clip);
+    fn sprite(&mut self, layout: &Layout, drawn: (Season, Rigs), sprite: &Sprite, clip: Option<Rect>) {
+        self.image(layout, drawn, layout.on_board(sprite.x, sprite.y), sprite, clip);
     }
 
     /// Lo sprite con il centro in pixel: la sua posizione sul campo non conta. Ogni immagine è
-    /// vettoriale: i petali del suo rig o la sagoma di un fiore.
+    /// vettoriale: i petali del suo rig o la sagoma di un fiore, nella stagione e con i rig dati.
     fn image(
         &mut self,
         layout: &Layout,
-        season: Season,
+        (season, rigs): (Season, Rigs),
         (x, y): (f32, f32),
         sprite: &Sprite,
         clip: Option<Rect>,
@@ -416,9 +435,9 @@ impl Frame {
             light: LIGHT.map(|value| value * sprite.light * sprite.opacity),
             clip,
         };
-        match rig::look(sprite.image, season) {
+        match rig::look(sprite.image, season, rigs) {
             Look::Rig(rig, palette) => self.rig(&place, sprite, rig, palette),
-            Look::Silhouette(blossom) => self.silhouette(&place, sprite, blossom),
+            Look::Silhouette(blossom) => self.silhouette(&place, sprite, rigs(blossom).palette, blossom),
         }
     }
 
@@ -459,8 +478,8 @@ impl Frame {
 
     /// La sagoma di un fiore: una forma sola, del colore del corpo dei suoi petali, con il bordo
     /// della base, appena accennata.
-    fn silhouette(&mut self, place: &Place, sprite: &Sprite, blossom: Blossom) {
-        let Palette { base, middle, .. } = blossom.flower().rig.palette;
+    fn silhouette(&mut self, place: &Place, sprite: &Sprite, palette: Palette, blossom: Blossom) {
+        let Palette { base, middle, .. } = palette;
         let opacity = GHOST_OPACITY * sprite.opacity;
         self.petals.push(Petal {
             x_axis: place.flower.x_axis,
@@ -480,14 +499,15 @@ impl Frame {
 
     /// Le prossime due coppie nelle loro sedi della tavoletta, in verticale come entreranno, nella
     /// fase dell'onda del cambio di stagione che la scena dice per ogni sede.
-    fn preview(&mut self, layout: &Layout, scene: &Scene, tint: [f32; 3], opacity: f32) {
+    fn preview(&mut self, layout: &Layout, scene: &Scene, (tint, opacity): ([f32; 3], f32), rigs: Rigs) {
         let slots = scene.preview.into_iter().zip(scene.preview_morph).zip(mount::slots(layout));
         for ((pair, morph), slot) in slots {
             let season = shown(&scene.background, morph.previous);
             for (blossom, y) in [(pair.pivot, slot.pivot), (pair.satellite, slot.satellite)] {
                 let sprite = Sprite::new(Image::Blossom(blossom), 0.0, 0.0).scaled(slot.scale * morph.scale);
                 let bloom = Bloom { open: morph.open, ..sprite.bloom };
-                self.image(layout, season, (slot.x, y), &Sprite { tint, bloom, opacity, ..sprite }, None);
+                let sprite = Sprite { tint, bloom, opacity, ..sprite };
+                self.image(layout, (season, rigs), (slot.x, y), &sprite, None);
             }
         }
     }

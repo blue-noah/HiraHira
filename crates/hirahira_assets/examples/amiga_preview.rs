@@ -4,16 +4,17 @@
 //! - `<dipinto>-4x3.png`: lo schermo come appare su un monitor PAL 4:3, con i pixel larghi 16/15;
 //! - `retinatura-<dipinto>.png`: un dettaglio 4×, senza retinatura, Floyd–Steinberg a 0,5, 0,75 e
 //!   1, Bayer a 0,5 e 1, da sinistra a destra e dall'alto;
-//! - `composizione-a-<stagione>.png` (e `-4x3`): il kakejiku su tutta l'altezza, celle da 20,
-//!   l'ema a cavallo della banda di sopra;
-//! - `composizione-b-<stagione>.png` (e `-4x3`): celle da 16, il campo alto quanto il dipinto;
-//! - `fiori-<lato>-<stagione>.png`: le tavole dei fiori sulla carta e sul dipinto, 4×;
+//! - `composizione-<dipinto>.png`, 3×, e `composizione-<dipinto>-4x3.png`, corretta per il monitor:
+//!   lo schermo di gioco con il campo di 96 × 192 alto quanto il dipinto, i bastoni del kakejiku
+//!   nelle bande e l'ema appeso alla banda di sopra. Il mediterraneo, che non ha ancora fiori suoi,
+//!   ha quelli della primavera giapponese;
+//! - `fiori-<stagione>.png`: le tavole dei fiori sulla carta e sul dipinto, 4×;
+//! - `fiori-<stagione>-prima-dopo.png`, se si danno gli asset di prima: a sinistra le tavole di
+//!   prima, a destra quelle di adesso, sopra sulla carta e sotto sul dipinto, 4×;
 //! - `font-<misura>.png` e `testo.png`: le tavole del font e qualche riga del menu, 3×.
 //!
-//! - `composizione-a-<stagione>-contorno.png`: la proposta per leggere meglio i fiori piccoli, un
-//!   contorno di un pixel nel tono più scuro della famiglia; non è negli asset.
-//!
-//! `cargo run --release -p hirahira_assets --example amiga_preview -- <art> <asset amiga> <uscita>`
+//! `cargo run --release -p hirahira_assets --example amiga_preview -- <art> <asset amiga> <uscita>
+//! [asset di prima]`
 
 #![allow(
     clippy::cast_possible_truncation,
@@ -30,7 +31,7 @@ use hirahira_assets::amiga::colour::Rgb;
 use hirahira_assets::amiga::dither::Dither;
 use hirahira_assets::amiga::font;
 use hirahira_assets::amiga::ilbm::{self, Picture};
-use hirahira_assets::amiga::palette::{CORD, FLOWERS_START, PAPER, SILK, TONES, WOOD};
+use hirahira_assets::amiga::palette::{CORD, PAPER, SILK, WOOD};
 use hirahira_assets::amiga::seasons;
 use image::RgbImage;
 use image::imageops::{self, FilterType};
@@ -39,8 +40,10 @@ type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
 fn main() -> Result<()> {
     let arguments: Vec<PathBuf> = std::env::args().skip(1).map(PathBuf::from).collect();
-    let [art, assets, out] = arguments.as_slice() else {
-        return Err("uso: amiga_preview <art> <asset amiga> <uscita>".into());
+    let (art, assets, out, before) = match arguments.as_slice() {
+        [art, assets, out] => (art, assets, out, None),
+        [art, assets, out, before] => (art, assets, out, Some(before)),
+        _ => return Err("uso: amiga_preview <art> <asset amiga> <uscita> [asset di prima]".into()),
     };
     std::fs::create_dir_all(out)?;
     let paintings = hirahira_assets::amiga::paintings(art)?;
@@ -57,41 +60,25 @@ fn main() -> Result<()> {
         save(&aspect(&rgb(&screen)), &out.join(format!("{name}-4x3.png")))?;
         dithering(&original, &name, out)?;
     }
-    for season in seasons() {
-        let painting = paintings
-            .iter()
-            .find(|path| {
-                path.file_stem().is_some_and(|stem| stem.to_string_lossy() == format!("garden-{season}"))
-            })
-            .ok_or("manca il dipinto della stagione")?;
-        let name = painting.file_stem().unwrap_or_default().to_string_lossy().to_string();
+    let digits = read(&assets.join("font-12.iff"))?;
+    let metrics = font::metrics(&std::fs::read_to_string(art.join("amiga/font-12.txt"))?)?;
+    for path in &paintings {
+        let name = path.file_stem().unwrap_or_default().to_string_lossy().to_string();
+        let season = seasons().iter().position(|season| name.ends_with(season.as_str())).unwrap_or(0);
         let screen = read(&assets.join(format!("{name}.iff")))?;
-        for (variant, size) in [("a", 20_u16), ("b", 16)] {
-            let blossoms = read(&assets.join(format!("blossoms-{size}-{season}.iff")))?;
-            let digit_size = if size == 20 { 18 } else { 12 };
-            let digits = read(&assets.join(format!("font-{digit_size}.iff")))?;
-            let metrics =
-                font::metrics(&std::fs::read_to_string(art.join(format!("amiga/font-{digit_size}.txt")))?)?;
-            let index = seasons().iter().position(|other| *other == season).unwrap_or(0);
-            let picture = compose(&screen, &blossoms, &digits, &metrics, size, index);
-            save(&nearest(&rgb(&picture), 3), &out.join(format!("composizione-{variant}-{season}.png")))?;
-            save(&aspect(&rgb(&picture)), &out.join(format!("composizione-{variant}-{season}-4x3.png")))?;
-            if size == 20 {
-                let outlined = compose(&screen, &outline(&blossoms, size), &digits, &metrics, size, index);
-                save(&aspect(&rgb(&outlined)), &out.join(format!("composizione-a-{season}-contorno.png")))?;
-            }
-        }
-        for size in [20, 16] {
-            let blossoms = read(&assets.join(format!("blossoms-{size}-{season}.iff")))?;
-            let (width, height) = (u32::from(blossoms.width), u32::from(blossoms.height));
-            let mut sheet = RgbImage::new(width * 2 + 4, height);
-            let on_paper = flatten(&blossoms, blossoms.colours[usize::from(PAPER)]);
-            imageops::replace(&mut sheet, &on_paper, 0, 0);
-            let mut on_painting = rgb(&screen);
-            on_painting = imageops::crop_imm(&on_painting, 100, 60, width, height).to_image();
-            overlay(&mut on_painting, &blossoms, 0, 0);
-            imageops::replace(&mut sheet, &on_painting, i64::from(width) + 4, 0);
-            save(&nearest(&sheet, 4), &out.join(format!("fiori-{size}-{season}.png")))?;
+        let blossoms = read(&assets.join(format!("blossoms-{}.iff", seasons()[season])))?;
+        let picture = compose(&screen, &blossoms, (&digits, &metrics), season);
+        save(&nearest(&rgb(&picture), 3), &out.join(format!("composizione-{name}.png")))?;
+        save(&aspect(&rgb(&picture)), &out.join(format!("composizione-{name}-4x3.png")))?;
+    }
+    for season in seasons() {
+        let screen = read(&assets.join(format!("garden-{season}.iff")))?;
+        let after = read(&assets.join(format!("blossoms-{season}.iff")))?;
+        save(&nearest(&sheets(&[&after], &screen), 4), &out.join(format!("fiori-{season}.png")))?;
+        if let Some(before) = before {
+            let earlier = read(&before.join(format!("blossoms-{season}.iff")))?;
+            let both = sheets(&[&earlier, &after], &screen);
+            save(&nearest(&both, 4), &out.join(format!("fiori-{season}-prima-dopo.png")))?;
         }
     }
     let mut lines = RgbImage::from_pixel(320, 120, image::Rgb([0, 0, 0]));
@@ -234,22 +221,40 @@ fn dithering(original: &RgbImage, name: &str, out: &Path) -> Result<()> {
     save(&nearest(&grid, 4), &out.join(format!("retinatura-{name}.png")))
 }
 
+/// Le tavole dei fiori una accanto all'altra, sopra sulla carta e sotto su un pezzo del dipinto.
+fn sheets(tables: &[&Picture], screen: &Picture) -> RgbImage {
+    let (width, height) = (u32::from(tables[0].width), u32::from(tables[0].height));
+    let count = u32::try_from(tables.len()).unwrap_or(1);
+    let gap = 4;
+    let mut image =
+        RgbImage::from_pixel(count * (width + gap) - gap, 2 * height + gap, image::Rgb([0, 0, 0]));
+    let painting = imageops::crop_imm(&rgb(screen), 100, 60, width, height).to_image();
+    for (column, table) in (0_u32..).zip(tables) {
+        let left = i64::from(column * (width + gap));
+        imageops::replace(&mut image, &flatten(table, table.colours[usize::from(PAPER)]), left, 0);
+        let mut on_painting = painting.clone();
+        overlay(&mut on_painting, table, 0, 0);
+        imageops::replace(&mut image, &on_painting, left, i64::from(height + gap));
+    }
+    image
+}
+
+/// Il lato di una cella del campo.
+const CELL: usize = 16;
+/// Il campo: 6 × 12 celle da 16, alto quanto il dipinto tra le bande, dalla riga 32 alla 223. È
+/// centrato con il pannello come nel gioco: 10 celle in tutto, con 0,8 di spazio.
+const BOARD: (usize, usize, usize, usize) = (80, 32, 6 * CELL, 12 * CELL);
+
 /// Lo schermo di gioco simulato: il dipinto, il kakejiku con il campo e qualche fiore, l'ema.
-/// Con celle da 20 il rotolo pende su tutta l'altezza e l'ema sta a cavallo della banda di sopra;
-/// con celle da 16 il campo è alto quanto il dipinto.
 fn compose(
     screen: &Picture,
     blossoms: &Picture,
-    digits: &Picture,
-    metrics: &font::Metrics,
-    cell: u16,
+    (digits, metrics): (&Picture, &font::Metrics),
     season: usize,
 ) -> Picture {
     let mut picture = screen.clone();
-    let cell = usize::from(cell);
     let width = usize::from(SCREEN_WIDTH);
-    let (board_left, board_top) = if cell == 20 { (60, 8) } else { (80, 32) };
-    let (board_width, board_height) = (6 * cell, 12 * cell);
+    let (left, top, board_width, board_height) = BOARD;
     let silk = SILK + u8::try_from(season).unwrap_or(0);
     let cord = CORD + u8::try_from(season).unwrap_or(0);
     let mut paint = |x0: usize, y0: usize, w: usize, h: usize, colour: u8| {
@@ -259,122 +264,92 @@ fn compose(
             }
         }
     };
-    // La seta attorno al campo, i bastoni sopra e sotto.
+    // Il kakejiku: la seta attorno al campo, che sopra e sotto entra nelle bande, dove stanno i
+    // bastoni con le loro punte; il cordino lo appende in cima allo schermo.
     let margin = 6;
-    let (top, bottom) = if cell == 20 { (0, 256) } else { (board_top - 8, board_top + board_height + 8) };
-    paint(board_left - margin, top, board_width + 2 * margin, bottom - top, silk);
-    paint(board_left - margin - 2, top, board_width + 2 * margin + 4, 3, 7);
-    paint(board_left - margin - 2, bottom - 3, board_width + 2 * margin + 4, 3, 7);
-    // Il campo: il dipinto si vede dentro; sopra e sotto il dipinto, la seta più chiara.
-    for y in board_top..board_top + board_height {
-        for x in board_left..board_left + board_width {
-            let at = y * width + x;
-            picture.pixels[at] = if (32..224).contains(&y) { screen.pixels[at] } else { PAPER + 1 };
-        }
+    let (silk_left, silk_width) = (left - margin, board_width + 2 * margin);
+    paint(silk_left, top - 5, silk_width, 5, silk);
+    paint(silk_left, top + board_height, silk_width, 5, silk);
+    paint(silk_left, top, margin, board_height, silk);
+    paint(left + board_width, top, margin, board_height, silk);
+    let centre = left + board_width / 2;
+    let reach = silk_width / 2 - 8;
+    for step in 0..=reach {
+        let (dx, y) = (step, 4 + step * 15 / reach);
+        paint(centre - dx - 1, y, 1, 1, cord);
+        paint(centre + dx, y, 1, 1, cord);
     }
-    // L'ema: tetto, legno, due nicchie e la carta del punteggio.
-    let (ema_left, ema_top) = if cell == 20 { (198, 2) } else { (190, 24) };
-    let ema_width = 3 * cell + cell / 5;
-    let mut paint = |x0: usize, y0: usize, w: usize, h: usize, colour: u8| {
-        for y in y0..(y0 + h).min(usize::from(SCREEN_HEIGHT)) {
-            for x in x0..(x0 + w).min(width) {
-                picture.pixels[y * width + x] = colour;
-            }
-        }
-    };
+    paint(centre - 1, 2, 2, 2, 11);
+    paint(silk_left - 1, top - 9, silk_width + 2, 4, 7);
+    paint(silk_left - 4, top - 9, 3, 4, 8);
+    paint(silk_left + silk_width + 1, top - 9, 3, 4, 8);
+    paint(silk_left - 1, top + board_height + 5, silk_width + 2, 5, 7);
+    paint(silk_left - 5, top + board_height + 5, 4, 5, 8);
+    paint(silk_left + silk_width + 1, top + board_height + 5, 4, 5, 8);
+    // L'ema: appeso con il cordino alla banda di sopra; tetto, legno, due nicchie, la carta del
+    // punteggio.
+    let (ema_left, ema_top) = (left + board_width + 13, 12);
+    let ema_width = 3 * CELL + CELL / 5;
     paint(ema_left + ema_width / 2 - 1, 0, 2, ema_top + 2, cord);
-    for row in 0..cell / 2 {
-        let inset = cell / 2 - row;
+    for row in 0..CELL / 2 {
+        let inset = CELL / 2 - row;
         paint(ema_left + inset, ema_top + row, ema_width - 2 * inset, 1, 8);
     }
-    let body_top = ema_top + cell / 2;
-    let body_height = 2 * cell + cell + cell / 2;
-    paint(ema_left, body_top, ema_width, body_height, WOOD);
-    paint(ema_left + 4, body_top + 4, cell + 4, 2 * cell + 4, 9);
-    paint(ema_left + cell + 12, body_top + 8, cell, 2 * cell, 9);
-    let label_top = body_top + 2 * cell + 10;
-    paint(ema_left + 4, label_top, ema_width - 8, cell, PAPER);
+    let body_top = ema_top + CELL / 2;
+    paint(ema_left, body_top, ema_width, 3 * CELL + CELL / 2, WOOD);
+    paint(ema_left + 4, body_top + 4, CELL + 4, 2 * CELL + 4, 9);
+    paint(ema_left + CELL + 12, body_top + 8, CELL, 2 * CELL, 9);
+    let label_top = body_top + 2 * CELL + 10;
+    paint(ema_left + 4, label_top, ema_width - 8, CELL, PAPER);
     let mut sprite = |slot: usize, frame: usize, x: usize, y: usize| {
-        for dy in 0..cell {
-            for dx in 0..cell {
+        for dy in 0..CELL {
+            for dx in 0..CELL {
                 let source =
-                    blossoms.pixels[(frame * cell + dy) * usize::from(blossoms.width) + slot * cell + dx];
-                if source != 0 && y + dy < usize::from(SCREEN_HEIGHT) {
+                    blossoms.pixels[(frame * CELL + dy) * usize::from(blossoms.width) + slot * CELL + dx];
+                if source != 0 {
                     picture.pixels[(y + dy) * width + x + dx] = source;
                 }
             }
         }
     };
-    // Le prossime coppie nelle nicchie.
+    // Le prossime coppie nelle nicchie: una aperta, una in bocciolo.
     sprite(1, 0, ema_left + 6, body_top + 6);
-    sprite(0, 0, ema_left + 6, body_top + 6 + cell);
-    sprite(5, 3, ema_left + cell + 12, body_top + 8);
-    sprite(4, 3, ema_left + cell + 12, body_top + 8 + cell);
-    // Il campo pieno per metà, una coppia che cade girando e una sagoma.
+    sprite(0, 0, ema_left + 6, body_top + 6 + CELL);
+    sprite(5, 3, ema_left + CELL + 12, body_top + 8);
+    sprite(4, 3, ema_left + CELL + 12, body_top + 8 + CELL);
+    // Il campo pieno per metà, con tutti i posti, una coppia che cade girando e due sagome.
     let heights = [5, 3, 4, 2, 4, 5];
     let mut state = 2026_u32;
     for (column, height) in heights.iter().enumerate() {
         for row in 0..*height {
             state = state.wrapping_mul(1_103_515_245).wrapping_add(12_345);
             let slot = (state >> 16) as usize % 6;
-            sprite(slot, 0, board_left + column * cell, board_top + board_height - (row + 1) * cell);
+            sprite(slot, 0, left + column * CELL, top + board_height - (row + 1) * CELL);
         }
     }
-    sprite(4, 4, board_left + 2 * cell, board_top + 2 * cell);
-    sprite(2, 5, board_left + 3 * cell, board_top + 2 * cell);
-    sprite(4, 6, board_left + 3 * cell, board_top + board_height - 3 * cell);
-    sprite(2, 6, board_left + 3 * cell, board_top + board_height - 4 * cell);
+    sprite(4, 4, left + 2 * CELL, top + 2 * CELL);
+    sprite(2, 5, left + 3 * CELL, top + 2 * CELL);
+    sprite(3, 6, left + 3 * CELL, top + board_height - 3 * CELL);
+    sprite(5, 6, left + 3 * CELL, top + board_height - 4 * CELL);
     // Il punteggio sulla carta dell'ema.
-    let mut text = picture.pixels.clone();
     let (cell_width, cell_height) = (usize::from(digits.width) / 16, usize::from(digits.height) / 6);
-    let mut pen = (ema_left + 10) as f32;
+    let mut pen = (ema_left + 8) as f32;
     for character in "12480".bytes() {
         let index = usize::from(character - 0x20);
         let (sx, sy) = ((index % 16) * cell_width, (index / 16) * cell_height);
         let x0 = pen.round() as usize - usize::from(metrics.origin);
-        let y0 = label_top + cell / 2 + 6 - usize::from(metrics.baseline);
+        let y0 = label_top + CELL / 2 + 5 - usize::from(metrics.baseline);
         for dy in 0..cell_height {
             for dx in 0..cell_width {
                 let source = digits.pixels[(sy + dy) * usize::from(digits.width) + sx + dx];
                 if source != 0 {
-                    text[(y0 + dy) * width + x0 + dx] = source;
+                    picture.pixels[(y0 + dy) * width + x0 + dx] = source;
                 }
             }
         }
         pen += metrics.advances[index];
     }
-    picture.pixels = text;
     picture
-}
-
-/// La proposta per i fiori piccoli: un contorno di un pixel, nel tono più scuro della famiglia del
-/// posto, attorno a ogni fiore e dentro la sua cella.
-fn outline(blossoms: &Picture, cell: u16) -> Picture {
-    let mut outlined = blossoms.clone();
-    let (width, height) = (usize::from(blossoms.width), usize::from(blossoms.height));
-    let cell = usize::from(cell);
-    for y in 0..height {
-        for x in 0..width {
-            if blossoms.pixels[y * width + x] != 0 {
-                continue;
-            }
-            let (left, top) = (x / cell * cell, y / cell * cell);
-            let filled = |nx: usize, ny: usize| {
-                (left..left + cell).contains(&nx)
-                    && (top..top + cell).contains(&ny)
-                    && blossoms.pixels[ny * width + nx] != 0
-            };
-            let near = filled(x + 1, y)
-                || filled(x, y + 1)
-                || (x > 0 && filled(x - 1, y))
-                || (y > 0 && filled(x, y - 1));
-            if near {
-                let slot = x / cell;
-                outlined.pixels[y * width + x] = FLOWERS_START + u8::try_from(slot * TONES).unwrap_or(0);
-            }
-        }
-    }
-    outlined
 }
 
 fn save(image: &RgbImage, path: &Path) -> Result<()> {

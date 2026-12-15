@@ -5,8 +5,8 @@
 //!
 //! - `<dipinto>.iff`: ogni dipinto di `<art>/backgrounds`, intero in 16:9 tra due bande, a 192
 //!   colori suoi più i 64 fissi ([`backdrop`]);
-//! - `blossoms-<lato>-<stagione>.iff` e `.planes`: i fiori del giardino giapponese, dai modelli di
-//!   `<art>/amiga`, in celle di 20 e di 16 pixel, sui colori fissi e con la maschera
+//! - `blossoms-<stagione>.iff` e `.planes`: i fiori del giardino giapponese, dai modelli di
+//!   `<art>/amiga`, in celle di 16 pixel, sui colori fissi, con il contorno e con la maschera
 //!   ([`blossoms`], [`planar`]);
 //! - `font-<misura>.iff`, `.planes` e `.metrics`: EB Garamond in due misure ([`font`]).
 //!
@@ -33,9 +33,9 @@ use self::blossoms::{Shrunk, shrink};
 use self::colour::Rgb;
 use self::planar::Sheet;
 
-/// I lati delle celle dei fiori: 20 pixel, quelli del campo; 16, per un campo alto quanto il
-/// dipinto.
-pub const BLOSSOM_SIZES: [u16; 2] = [20, 16];
+/// Il lato delle celle dei fiori: 16 pixel, così il campo di 6 × 12 celle è di 96 × 192, alto
+/// quanto il dipinto tra le bande.
+pub const BLOSSOM_CELL: u16 = 16;
 /// Le misure del font, in pixel per em.
 pub const FONT_SIZES: [u16; 2] = [12, 18];
 
@@ -68,32 +68,26 @@ pub fn seasons() -> Vec<String> {
     JAPANESE_GARDEN.seasons.iter().map(|season| season.name.to_lowercase()).collect()
 }
 
-/// I modelli dei fiori di tutte le stagioni, ridotti a ogni lato di [`BLOSSOM_SIZES`].
+/// I modelli dei fiori di tutte le stagioni, ridotti a celle di [`BLOSSOM_CELL`] pixel.
 ///
 /// # Errors
 ///
 /// Un modello manca o non è come deve essere.
-pub fn blossom_masters(art: &Path) -> Result<Vec<(String, u16, Shrunk)>, Error> {
+pub fn blossom_masters(art: &Path) -> Result<Vec<(String, Shrunk)>, Error> {
     let mut shrunk = Vec::new();
     for season in seasons() {
         let path = art.join("amiga").join(format!("blossoms-{season}.png"));
         let master = image::open(&path).map_err(|source| Error::Image(path.clone(), source))?.into_rgba8();
-        for size in BLOSSOM_SIZES {
-            let cells = shrink(&master, size).map_err(|problem| Error::Data(path.clone(), problem))?;
-            shrunk.push((season.clone(), size, cells));
-        }
+        let cells = shrink(&master, BLOSSOM_CELL).map_err(|problem| Error::Data(path.clone(), problem))?;
+        shrunk.push((season, cells));
     }
     Ok(shrunk)
 }
 
-/// I 64 colori fissi, con i colori dei fiori rifiniti sui pixel dei modelli a 20 pixel.
+/// I 64 colori fissi, con i colori dei fiori rifiniti sui pixel dei modelli ridotti.
 #[must_use]
-pub fn fixed_palette(masters: &[(String, u16, Shrunk)]) -> Vec<Rgb> {
-    let samples: Vec<_> = masters
-        .iter()
-        .filter(|(_, size, _)| *size == BLOSSOM_SIZES[0])
-        .flat_map(|(_, _, cells)| cells.samples())
-        .collect();
+pub fn fixed_palette(masters: &[(String, Shrunk)]) -> Vec<Rgb> {
+    let samples: Vec<_> = masters.iter().flat_map(|(_, cells)| cells.samples()).collect();
     palette::fixed(&quantize::refine(&samples, palette::flower_seeds(), backdrop::ROUNDS))
 }
 
@@ -129,8 +123,8 @@ pub fn build(art: &Path, out: &Path) -> Result<(), Error> {
         let name = path.file_stem().unwrap_or_default().to_string_lossy();
         write(&out.join(format!("{name}.iff")), &ilbm::encode(&picture))?;
     }
-    for (season, size, cells) in &masters {
-        sheet(out, &format!("blossoms-{size}-{season}"), &cells.sheet(&fixed), &fixed)?;
+    for (season, cells) in &masters {
+        sheet(out, &format!("blossoms-{season}"), &cells.sheet(&fixed), &fixed)?;
     }
     for size in FONT_SIZES {
         let master = art.join("amiga").join(format!("font-{size}.png"));

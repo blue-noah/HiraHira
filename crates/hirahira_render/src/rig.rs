@@ -25,20 +25,31 @@ pub enum Look {
     Silhouette(Blossom),
 }
 
-/// Come si disegna l'immagine nella stagione mostrata: un posto diventa il suo fiore di stagione.
+/// Il rig con cui si disegna un fiore del catalogo. Il gioco usa sempre [`catalogue`]; uno strumento
+/// può darne di suoi, come l'esempio `amiga` per i fiori piccoli dell'Amiga.
+pub type Rigs = fn(Blossom) -> &'static Rig;
+
+/// Il rig del fiore nel catalogo.
 #[must_use]
-pub fn look(image: Image, season: Season) -> Look {
+pub const fn catalogue(blossom: Blossom) -> &'static Rig {
+    &blossom.flower().rig
+}
+
+/// Come si disegna l'immagine nella stagione mostrata: un posto diventa il suo fiore di stagione,
+/// con il rig che gli danno `rigs`.
+#[must_use]
+pub fn look(image: Image, season: Season, rigs: Rigs) -> Look {
     let plain = |rig: &'static Rig| Look::Rig(rig, rig.palette);
     let flower = |variety| Blossom::new(season, variety);
     match image {
-        Image::Blossom(variety) => plain(&flower(variety).flower().rig),
+        Image::Blossom(variety) => plain(rigs(flower(variety))),
         Image::Ghost(variety) => Look::Silhouette(flower(variety)),
         Image::Bridge => plain(&BRIDGE),
         Image::Frost => plain(&FROST),
         Image::Sparkle => plain(&SPARKLE),
         Image::Petal(shape, tint) => {
             let palette = match tint {
-                Tint::Blossom(variety) => flower(variety).flower().rig.palette,
+                Tint::Blossom(variety) => rigs(flower(variety)).palette,
                 Tint::Frost => FROST.palette,
             };
             Look::Rig(&PETALS[usize::from(shape).min(PETALS.len() - 1)], palette)
@@ -70,12 +81,13 @@ impl Form {
         }
     }
 
-    /// Il contorno della forma, pronto da tassellare.
+    /// Il contorno della forma, pronto da tassellare: la sagoma di un fiore è quella del rig che
+    /// gli danno `rigs`.
     #[must_use]
-    pub fn polygon(self) -> Polygon {
+    pub fn polygon(self, rigs: Rigs) -> Polygon {
         match self {
             Self::Shape(shape) => polygon(shape.outline()),
-            Self::Silhouette(blossom) => silhouette(&blossom.flower().rig),
+            Self::Silhouette(blossom) => silhouette(rigs(blossom)),
         }
     }
 }

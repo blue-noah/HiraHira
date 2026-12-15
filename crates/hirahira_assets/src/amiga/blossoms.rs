@@ -5,11 +5,15 @@
 //! quadrate. Ogni tessera si riduce alla cella facendo la media dei pixel in luce lineare con
 //! l'alfa premoltiplicata; un pixel si disegna se è coperto almeno a metà. La sagoma di
 //! atterraggio è velata: si disegna a scacchi, un pixel sì e uno no, dove si vede appena.
+//!
+//! Attorno a ogni fiore, dentro la sua cella, c'è un contorno di un pixel nel tono più scuro della
+//! sua famiglia di colore: stacca il fiore dal dipinto anche dove il dipinto ha lo stesso colore,
+//! come il sakura sui ciliegi. La sagoma non ha contorno.
 
 use image::RgbaImage;
 
 use super::colour::{Lab, Rgb, from_linear, lab, nearest, oklab, to_linear};
-use super::palette::drawable;
+use super::palette::{drawable, outline};
 use super::planar::Sheet;
 
 /// Le colonne di un modello: i sei posti.
@@ -102,7 +106,7 @@ impl Shrunk {
     }
 
     /// La tavola sulla tavolozza `fixed`: ogni pixel che si disegna prende il colore più vicino
-    /// tra quelli che l'arte può usare.
+    /// tra quelli che l'arte può usare; poi i fiori, sagome escluse, prendono il contorno.
     #[must_use]
     pub fn sheet(&self, fixed: &[Rgb]) -> Sheet {
         let usable: Vec<(u8, Lab)> = (0_u8..=255)
@@ -118,7 +122,31 @@ impl Shrunk {
                 sheet.mask[at] = true;
             }
         }
+        self.outline(&mut sheet, fixed);
         sheet
+    }
+
+    /// Il contorno: ogni pixel vuoto accanto a un pixel del fiore, in orizzontale o in verticale e
+    /// nella stessa cella, prende il tono più scuro della famiglia del posto.
+    fn outline(&self, sheet: &mut Sheet, fixed: &[Rgb]) {
+        let (width, cell) = (self.width(), usize::from(self.cell));
+        let colours: Vec<u8> = (0..usize::from(SLOTS)).map(|slot| outline(fixed, slot)).collect();
+        let filled = sheet.mask.clone();
+        let flowers = usize::from(GHOST) * cell * width;
+        for at in (0..flowers).filter(|&at| !filled[at]) {
+            let (x, y) = (at % width, at / width);
+            let (left, top) = (x / cell * cell, y / cell * cell);
+            let inside = |(nx, ny): (usize, usize)| {
+                (left..left + cell).contains(&nx) && (top..top + cell).contains(&ny)
+            };
+            let near = [(x + 1, y), (x.wrapping_sub(1), y), (x, y + 1), (x, y.wrapping_sub(1))]
+                .into_iter()
+                .any(|(nx, ny)| inside((nx, ny)) && filled[ny * width + nx]);
+            if near {
+                sheet.pixels[at] = colours[x / cell];
+                sheet.mask[at] = true;
+            }
+        }
     }
 }
 
@@ -177,6 +205,26 @@ mod tests {
         assert!(!sheet.mask[0] && !sheet.mask[3]);
         assert_eq!(sheet.pixels[width + 1], PAPER);
         assert_eq!(sheet.pixels[0], BAND);
+    }
+
+    #[test]
+    fn every_flower_but_the_silhouette_is_outlined_inside_its_cell_in_the_darkest_tone_of_its_family() {
+        let fixed = fixed(&flower_seeds());
+        // Un quadrato pieno che arriva al bordo destro e a quello di sotto della cella.
+        let master = RgbaImage::from_fn(48, 56, |x, y| {
+            if x % 8 >= 4 && y % 8 >= 4 { image::Rgba([242, 235, 217, 255]) } else { image::Rgba([0; 4]) }
+        });
+        let sheet = shrink(&master, 4).unwrap().sheet(&fixed);
+        let width = 24;
+        let blue = outline(&fixed, 1);
+        // La seconda cella della prima riga: il fiore è il quadrato in basso a destra.
+        assert_eq!((sheet.pixels[width + 6], sheet.mask[width + 6]), (blue, true), "sopra il fiore");
+        assert_eq!((sheet.pixels[2 * width + 5], sheet.mask[2 * width + 5]), (blue, true), "a sinistra");
+        assert!(!sheet.mask[width + 5], "in diagonale no");
+        assert_eq!(sheet.pixels[2 * width + 6], PAPER, "il fiore resta com'è");
+        assert!(!sheet.mask[3 * width + 8], "il fiore della cella accanto non dà contorno a questa");
+        let ghost = 6 * 4 * width;
+        assert!(!sheet.mask[ghost + width + 6] && !sheet.mask[ghost + 2 * width + 5], "la sagoma no");
     }
 
     #[test]

@@ -1,6 +1,6 @@
 # Asset per Amiga 1200 AGA
 
-Generati da `hirahira-assets amiga`: non modificarli a mano. Lo schermo è un Intuition PAL lowres, 320 × 256 a 256 colori; gli ILBM si leggono con `datatypes.library`. Sono circa 600 KB.
+Generati da `hirahira-assets amiga`: non modificarli a mano. Lo schermo è un Intuition PAL lowres, 320 × 256 a 256 colori; gli ILBM si leggono con `datatypes.library`. Sono circa 490 KB.
 
 Per rigenerarli, dalla radice del repository:
 
@@ -9,7 +9,7 @@ Per rigenerarli, dalla radice del repository:
 cargo run --release -p hirahira_render --example amiga -- assets/art/amiga
 cargo run --release -p hirahira_assets -- amiga assets/art assets/build/amiga
 # Anteprime ingrandite, fuori dal repository.
-cargo run --release -p hirahira_assets --example amiga_preview -- assets/art assets/build/amiga <cartella>
+cargo run --release -p hirahira_assets --example amiga_preview -- assets/art assets/build/amiga <cartella> [asset di prima]
 ```
 
 Gli stessi file in ingresso danno gli stessi byte. Ogni `.jpeg` di `assets/art/backgrounds` diventa uno sfondo.
@@ -17,7 +17,9 @@ Gli stessi file in ingresso danno gli stessi byte. Ogni `.jpeg` di `assets/art/b
 ## Schermo e colori
 
 - **Dipinti**: interi, in 16:9, con due bande sopra e sotto. Un pixel PAL lowres è largo `(4/3) / (320/256) = 16/15` della sua altezza, quindi un 16:9 largo 320 pixel è alto `320 × 9/16 × 16/15 = 192` righe: il dipinto va dalla riga 32 alla 223, le bande sono di 32 righe. Ridotto in luce lineare con Lanczos, 192 colori suoi con median cut e 12 giri di k-means in Oklab, Floyd–Steinberg a metà forza.
+- **Il campo** è di 6 × 12 celle da 16 pixel, 96 × 192: alto quanto il dipinto, dalla riga 32 alla 223. I bastoni del kakejiku stanno nelle bande e l'ema pende dalla banda di sopra.
 - **Fiori e font** sono stretti di 15/16 in orizzontale, così sullo schermo tornano tondi.
+- **I fiori** hanno un contorno di un pixel nel tono più scuro della loro famiglia, dentro la cella, che li stacca dai dipinti dello stesso colore. Il fiore pieno sta in 14 pixel, il contorno nei due che restano. I fiori con forme fini, che a 16 pixel si perdono, hanno modelli semplificati: lo dice l'esempio `amiga` di `hirahira_render`.
 - **Tavolozza**: gli indici 0–63 sono fissi e uguali in tutte le stagioni, 64–255 sono del dipinto, in ordine di luminosità dal più scuro. Il gioco carica i 192 del dipinto con `LoadRGB32` da 64, e li spegne in grigio o li fonde senza toccare i fissi.
 
 | Indici | Colori fissi |
@@ -38,8 +40,8 @@ I colori dei fiori partono dalle tinte del catalogo `hirahira_garden` e si rifin
 ## File
 
 - `<dipinto>.iff`: 320 × 256, 8 piani, `CMAP` di 256 colori, `CAMG` PAL lowres (`0x00021000`), `BODY` in ByteRun1.
-- `blossoms-<lato>-<stagione>.iff`: i sei fiori della stagione, una colonna per posto, in celle di 20 pixel (il campo da 120 × 240) e di 16 (l'alternativa con il campo alto quanto il dipinto). Una riga per fotogramma: aperto, aperto per 2/3, per 1/3, bocciolo, girato di 30° e di 60° in senso orario, sagoma di atterraggio, che è velata a scacchi. 8 piani, `CMAP` dei 64 colori fissi, colore 0 trasparente.
-- `blossoms-<lato>-<stagione>.planes`: la stessa tavola in piani grezzi con la maschera, per `BltMaskBitMapRastPort`. Numeri a 16 bit big-endian:
+- `blossoms-<stagione>.iff`: i sei fiori della stagione, una colonna per posto, in celle di 16 pixel: 96 × 112. Una riga per fotogramma: aperto, aperto per 2/3, per 1/3, bocciolo, girato di 30° e di 60° in senso orario, sagoma di atterraggio, che è velata a scacchi e senza contorno. 8 piani, `CMAP` dei 64 colori fissi, colore 0 trasparente.
+- `blossoms-<stagione>.planes`: la stessa tavola in piani grezzi con la maschera, per `BltMaskBitMapRastPort`. Numeri a 16 bit big-endian:
 
   | Byte | Contenuto |
   |------|-----------|

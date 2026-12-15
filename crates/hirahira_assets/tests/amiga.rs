@@ -75,7 +75,7 @@ fn the_amiga_command_writes_paintings_blossoms_and_fonts_that_read_back() {
         .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
         .collect();
     written.sort();
-    assert_eq!(written.len(), 2 + 4 * 2 * 2 + 2 * 3, "{written:?}");
+    assert_eq!(written.len(), 2 + 4 * 2 + 2 * 3, "{written:?}");
 
     for name in ["garden", "sea"] {
         let picture = decode(&std::fs::read(build.join(format!("{name}.iff"))).unwrap()).unwrap();
@@ -87,19 +87,26 @@ fn the_amiga_command_writes_paintings_blossoms_and_fonts_that_read_back() {
     }
 
     for season in seasons() {
-        for (size, width, height) in [(20_u16, 120_u16, 140_u16), (16, 96, 112)] {
-            let name = format!("blossoms-{size}-{season}");
-            let picture = decode(&std::fs::read(build.join(format!("{name}.iff"))).unwrap()).unwrap();
-            assert_eq!((picture.width, picture.height, picture.transparent), (width, height, Some(0)));
-            assert_eq!(picture.colours.len(), 64, "solo i colori fissi");
-            let centre = usize::from(size / 2) * usize::from(width) + usize::from(size / 2);
-            assert_ne!(picture.pixels[centre], 0, "il centro della prima cella è pieno");
-            assert_eq!(picture.pixels[0], 0, "l'angolo è trasparente");
-            let planes = std::fs::read(build.join(format!("{name}.planes"))).unwrap();
-            let stride = usize::from(width).div_ceil(16) * 2;
-            assert_eq!(&planes[0..4], b"HHPL");
-            assert_eq!(planes.len(), 24 + 9 * stride * usize::from(height));
-        }
+        let (width, height) = (96_u16, 112_u16);
+        let name = format!("blossoms-{season}");
+        let picture = decode(&std::fs::read(build.join(format!("{name}.iff"))).unwrap()).unwrap();
+        assert_eq!((picture.width, picture.height, picture.transparent), (width, height, Some(0)));
+        assert_eq!(picture.colours.len(), 64, "solo i colori fissi");
+        let row = usize::from(width);
+        assert_ne!(picture.pixels[8 * row + 8], 0, "il centro della prima cella è pieno");
+        assert_eq!(picture.pixels[0], 0, "l'angolo è trasparente");
+        // Il quadrato del modello va da 4 a 11 nella cella: il contorno gli sta attorno.
+        let edge = picture.pixels[3 * row + 8];
+        assert!((28..33).contains(&edge), "il contorno è un tono della famiglia gialla: {edge}");
+        assert_eq!(picture.pixels[3 * row + 3], 0, "non in diagonale");
+        let planes = std::fs::read(build.join(format!("{name}.planes"))).unwrap();
+        let stride = usize::from(width).div_ceil(16) * 2;
+        assert_eq!(&planes[0..4], b"HHPL");
+        assert_eq!(planes.len(), 24 + 9 * stride * usize::from(height));
+        // La maschera, dopo gli 8 piani: il contorno si disegna, l'angolo no.
+        let mask = &planes[24 + 8 * stride * usize::from(height)..];
+        assert_eq!(mask[3 * stride + 1] & 0x80, 0x80, "il pixel 8 della riga 3");
+        assert_eq!(mask[0] & 0x80, 0, "il pixel 0 della riga 0");
     }
 
     for size in [12, 18] {
@@ -193,8 +200,8 @@ fn an_output_that_cannot_be_written_is_reported() {
     broken("file", |root| std::fs::create_dir_all(root.join("build/sea.iff")).unwrap(), &["sea.iff"]);
     broken(
         "planes",
-        |root| std::fs::create_dir_all(root.join("build/blossoms-20-spring.planes")).unwrap(),
-        &["blossoms-20-spring.planes"],
+        |root| std::fs::create_dir_all(root.join("build/blossoms-spring.planes")).unwrap(),
+        &["blossoms-spring.planes"],
     );
     broken(
         "metrics-out",
