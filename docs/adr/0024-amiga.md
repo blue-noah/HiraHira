@@ -2,7 +2,7 @@
 
 ## Stato
 
-Accettata il 15 dicembre 2026 per il passo 2 del piano `porting-amiga.md`: toolchain e "hello AGA", provati in Copperline con la ROM AROS. La prova di Rust su m68k è fallita per due errori del backend m68k di LLVM: va ripetuta prima del passo 1. Estende gli ADR 0002, 0003 e 0006.
+Accettata il 15 dicembre 2026 per il passo 2 del piano `porting-amiga.md`: toolchain e "hello AGA", provati in Copperline con la ROM AROS. La prova di Rust su m68k è fallita per errori del backend m68k di LLVM; ripetuta con quattro correzioni nostre al backend, è riuscita (piano, sezione 8), e la scelta tra C e Rust va rivista con l'utente prima del passo 1. Estende gli ADR 0002, 0003 e 0006.
 
 ## Contesto
 
@@ -27,6 +27,7 @@ Il gioco Rust usa wgpu, winit e cpal, che non esistono per AmigaOS. Il core inve
 - `make amiga`, nella cartella `amiga/`, lancia il container con docker o podman. In CI compila nello stesso container.
 - Si compila per il 68020, come l'A1200 di serie, e si ottimizza per il 68030 (`-m68020 -mtune=68030`). Si usa libnix, senza ixemul.
 - **Rust no, per ora.** La prova di fattibilità del passo 2 ha compilato `hirahira_core` così com'è per `m68k-unknown-none-elf`, con il nightly del 13 dicembre 2026 e LLVM 23.1.7. Ne è uscito un eseguibile Hunk di 10 KB che parte e finisce, ma gioca una partita diversa: l'impronta è `367c0065` invece di `8007f19c`. Il backend m68k produce codice sbagliato in due punti, descritti nel piano, sezione 8: una `move.l` che cambia i flag tra un confronto e il salto, e una costante `0xFFFF` caricata con `movea.w`, che la estende con il segno. Non si aggira nel nostro codice: capita in qualunque `select`. `make rust-probe` ripete la prova, ed è il cancello per tornare a Rust.
+- **La prova con il nostro llc.** Bisecando ancora sono usciti altri due errori: `divu.l` e `divs.l` codificati male, e l'indice perso negli indirizzi sulla pila. Corretti tutti e quattro con patch locali in `amiga/llvm-patches/`, che non si propongono a LLVM, l'llc del nightly con il solo target M68k compila il bitcode di rustc, e la partita dà `8007f19c` con ogni `opt-level` provato (`make rust-probe-patched`). La raccomandazione del piano è passare a tutto in Rust, con llc in CI; finché l'utente non decide, vale quanto sopra.
 
 ### Il sistema operativo
 
@@ -85,3 +86,4 @@ La base di codice Amiga è separata dal gioco Rust, ma vale lo stesso principio 
 - La CI ha un job `amiga`: compila nell'immagine fissata e prova l'eseguibile in Copperline con la ROM AROS.
 - Per giocare con la Kickstart vera serve una ROM comprata, per esempio con Amiga Forever di Cloanto. Il file non va nel repository.
 - Se il backend m68k di LLVM viene corretto, `make rust-probe` lo dirà, e il passo 1 può tornare al core Rust come libreria.
+- Con le nostre patch il backend è già corretto per il core: se l'utente sceglie Rust, il nostro llc entra nella CI e le patch vanno riapplicate a ogni nuovo nightly.

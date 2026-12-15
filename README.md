@@ -65,6 +65,7 @@ make -C amiga amiga        # compila amiga/build/hello, un eseguibile Hunk
 make -C amiga run          # lo avvia in Copperline, sull'A1200 con 030 a 50 MHz
 make -C amiga check        # senza finestra: schermo uguale al dipinto, pixel per pixel, e uscita con 0
 make -C amiga rust-probe   # la prova di Rust su m68k: oggi fallisce, per il backend di LLVM
+make -C amiga rust-probe-patched  # la stessa prova con il nostro llc (amiga/llvm-patches): passa
 uv run amiga/tools/background.py assets/art/backgrounds/garden-spring.jpeg \
     amiga/hello/garden-spring.bin amiga/hello/garden-spring.png   # rigenera il dipinto a 192 colori
 ```
