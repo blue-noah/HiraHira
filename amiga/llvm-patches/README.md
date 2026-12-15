@@ -1,6 +1,6 @@
 # Le correzioni del backend m68k di LLVM
 
-Quattro correzioni locali al backend m68k di LLVM, trovate con la prova di Rust del piano `docs/plans/porting-amiga.md`, sezione 8. Con queste, il core compilato per il 68030 gioca in Copperline la stessa partita del Mac. Come deciso dall'utente, non vanno proposte a LLVM né a Rust: restano qui.
+Cinque correzioni locali al backend m68k di LLVM. Le prime quattro sono state trovate con la prova di Rust del piano `docs/plans/porting-amiga.md`, sezione 8: con queste il core compilato per il 68030 gioca in Copperline la stessa partita del Mac. La quinta è venuta fuori nel gioco, `amiga/hirahira-amiga`. Come deciso dall'utente, non vanno proposte a LLVM né a Rust: restano qui.
 
 ## La base
 
@@ -17,10 +17,11 @@ Quando si aggiorna il nightly, si cerca il commit nuovo (`rustc +nightly-... -vV
 | `0002` | `0xFFFF` caricato in un registro indirizzi con `movea.w`, che estende il segno | `Data/load-imm.ll` |
 | `0003` | `divu.l` e `divs.l` codificati con Dr = 0: con il quoziente fuori da d0, la CPU scrive il resto in d0. Il testo assembler è giusto, l'oggetto no | `MC/M68k/Arith/Classes/MxDiMu.s` |
 | `0004` | L'indirizzo di un oggetto sulla pila più un registro diventa l'indirizzo dell'oggetto: l'indice si perde. Colpiva `memcpy` di compiler-builtins con sorgenti non allineate | `Data/frame-index-plus-register.ll` |
+| `0005` | `(select (x == 0), y, -1)` diventa un OR con una maschera presa dal riporto di `cmp x, 1`, e la maschera era fatta con `subx d,d`. SUBX legge X, ma CMP e TST non lo scrivono: la maschera veniva dal riporto lasciato da un'addizione di prima. Colpiva `u32::try_from(u64).unwrap_or(u32::MAX)` nel gioco. Ora è `scs` più `ext`, che leggono C | `Control/setcc-carry-after-cmp.ll` |
 
 La 0001 salva CCR sulla pila intorno alla copia, con `move.w %ccr,-(%sp)` e `move.w (%sp)+,%ccr`, solo se CCR è vivo dopo la copia e la destinazione è un registro dati. È la correzione più semplice che sia giusta in ogni caso: far dichiarare a COPY la scrittura di CCR toccherebbe tutto il codegen, e spostare la copia non è sempre possibile. Costa 2 istruzioni dove serve, cioè di rado.
 
-Ogni prova nuova fallisce con l'LLVM del nightly e passa con le patch. Con le patch passano tutte le 175 prove del backend (`CodeGen/M68k`, `MC/M68k`, `MC/Disassembler/M68k`), le nuove comprese.
+Ogni prova nuova fallisce con l'LLVM del nightly e passa con le patch. Con le patch passano tutte le 176 prove del backend (`CodeGen/M68k`, `MC/M68k`, `MC/Disassembler/M68k`), le nuove comprese.
 
 Un errore visto e non corretto: `and.l #65535, %aN`, che non esiste (ANDI non va sui registri indirizzi) e l'encoder trasforma in silenzio in un AND sul registro dati con lo stesso numero. Compare solo in funzioni di compiler-builtins per `f16` e numeri complessi, che non entrano nella prova.
 
