@@ -28,7 +28,6 @@ use crate::display::{self, CHANNELS, Chains, Display, LANDING, NUMBERS, PAIR, PE
 use crate::field::{self, COLUMNS, Field, SIDE, Span, Stack, Tile};
 use crate::formats::{CLEAR, FIXED, Metrics, Painting, Sheet};
 use crate::look::{self, CELL, DIGIT_HEIGHT, EMA_CHANGING, FIELD, Frame, Ghost, Look, Placed, SCORE, Sprite};
-use crate::motion::PairPlace;
 use crate::petals::{self, Kind, Petals};
 use crate::planar;
 use crate::sprites::{
@@ -263,20 +262,12 @@ impl Ema {
     }
 }
 
-/// La coppia com'è disegnata nell'immagine degli sprite: dove sono i due fiori dall'angolo
-/// dell'immagine, il fotogramma e i posti.
+/// Un fiore della coppia com'è disegnato nella sua immagine: il posto e il fotogramma.
 #[derive(Clone, Copy, PartialEq, Eq)]
-struct PairShape {
-    pivot: (i16, i16),
-    satellite: (i16, i16),
+struct Flower {
+    place: u8,
     frame: Frame,
-    places: (u8, u8),
 }
-
-/// Le righe dell'immagine della coppia: due celle.
-const PAIR_LINES: usize = 2 * SIDE;
-/// Le parole della coppia: due sprite larghi 64.
-const PAIR_WORDS: usize = 8;
 
 /// Le parti dell'ema che cambiano, in chunky.
 #[allow(clippy::cast_sign_loss, reason = "misure positive (prove del layout)")]
@@ -310,15 +301,17 @@ struct Canvas {
     /// Il banco della coppia, e per quali posti.
     bank: Bank,
     bank_for: Option<(u8, u8)>,
-    pair_shape: Option<PairShape>,
-    pair_chunky: Chunky<128, PAIR_LINES>,
-    pair_strip: Strip<PAIR_WORDS, PAIR_LINES>,
+    /// I due fiori della coppia, il perno e il satellite, ognuno in due sprite uniti larghi 64
+    /// e con la sua posizione: girare e scivolare cambiano solo le parole di controllo.
+    flowers: [Option<Flower>; 2],
+    flower_chunky: Chunky<64, SIDE>,
+    flower_strips: [Strip<4, SIDE>; 2],
     /// I fiori dei quadrati di atterraggio disegnati nelle loro immagini.
     ghosts_drawn: Option<[Option<u8>; 2]>,
     /// Le immagini degli sprite: un numero nuovo per ogni immagine nuova, quello della coppia e
     /// quelli dei quadrati. Che cosa c'è in Chip RAM per ogni canale, e che cosa scriverci.
     images: u32,
-    pair_image: u32,
+    flower_images: [u32; 2],
     landing_image: [u32; 2],
     shown: [Shown; CHANNELS],
     writes: [Write; CHANNELS],
@@ -339,35 +332,19 @@ struct Canvas {
 struct CanvasMemory(*mut Canvas);
 
 impl Canvas {
-    /// L'immagine della coppia in `place` con il fotogramma `frame`, rifatta solo se cambia la
-    /// forma; dove va e le sue righe visibili, se ce ne sono.
-    fn pair_image(
-        &mut self,
-        place: PairPlace,
-        frame: Frame,
-    ) -> Option<((i16, i16), core::ops::Range<usize>)> {
-        let (pivot, satellite) = (place.pivot, place.satellite);
-        let corner = (pivot.0.min(satellite.0), pivot.1.min(satellite.1));
-        let height = usize::try_from(pivot.1.max(satellite.1) + CELL - corner.1).unwrap_or(0);
-        let shape = PairShape {
-            pivot: (pivot.0 - corner.0, pivot.1 - corner.1),
-            satellite: (satellite.0 - corner.0, satellite.1 - corner.1),
-            frame,
-            places: (place.kinds.pivot.index(), place.kinds.satellite.index()),
-        };
-        if self.pair_shape != Some(shape) {
-            let row = frame_row(frame);
-            self.pair_chunky.clear(height);
-            for (offset, place) in [(shape.satellite, shape.places.1), (shape.pivot, shape.places.0)] {
-                let indexed = &self.indexed[row * PLACES + usize::from(place) % PLACES];
-                self.pair_chunky.place(indexed, &self.bank, i32::from(offset.0), i32::from(offset.1));
-            }
-            self.pair_strip.convert(&self.pair_chunky);
-            self.pair_shape = Some(shape);
-            self.images = self.images.wrapping_add(1);
-            self.pair_image = self.images;
+    /// L'immagine del fiore `index` della coppia, il perno o il satellite, rifatta solo quando
+    /// cambiano il posto o il fotogramma.
+    fn flower_image(&mut self, index: usize, flower: Flower) {
+        if self.flowers[index] == Some(flower) {
+            return;
         }
-        visible(corner, height)
+        let indexed = &self.indexed[frame_row(flower.frame) * PLACES + usize::from(flower.place) % PLACES];
+        self.flower_chunky.clear(SIDE);
+        self.flower_chunky.place(indexed, &self.bank, 0, 0);
+        self.flower_strips[index].convert(&self.flower_chunky);
+        self.flowers[index] = Some(flower);
+        self.images = self.images.wrapping_add(1);
+        self.flower_images[index] = self.images;
     }
 
     /// Le immagini dei quadrati di atterraggio: cambiano con il fiore, non quando il quadrato si
@@ -410,7 +387,7 @@ impl CanvasMemory {
             core::ptr::addr_of_mut!((*memory).ema).write([None; 2]);
             core::ptr::addr_of_mut!((*memory).ema_composed).write(None);
             core::ptr::addr_of_mut!((*memory).bank_for).write(None);
-            core::ptr::addr_of_mut!((*memory).pair_shape).write(None);
+            core::ptr::addr_of_mut!((*memory).flowers).write([None; 2]);
             core::ptr::addr_of_mut!((*memory).ghosts_drawn).write(None);
             core::ptr::addr_of_mut!((*memory).shown).write([Shown::NEW; CHANNELS]);
             core::ptr::addr_of_mut!((*memory).writes).write([Write::Keep; CHANNELS]);
@@ -1062,7 +1039,7 @@ impl World {
         }
         canvas.veil = sums.map(|sum| u8::try_from(sum / count.max(1)).unwrap_or(u8::MAX));
         canvas.bank_for = None;
-        canvas.pair_shape = None;
+        canvas.flowers = [None; 2];
         canvas.ghosts_drawn = None;
         self.bloom = None;
         // I colori: i fissi, e gli insiemi delle fasce nel copper.
@@ -1459,7 +1436,7 @@ impl World {
                 canvas.shifted[usize::from(colour) % 64];
         }
         canvas.bank_for = Some(places);
-        canvas.pair_shape = None;
+        canvas.flowers = [None; 2];
         canvas.ghosts_drawn = None;
         self.colours.dirty = true;
         // I colori arrivano con il prossimo cambio di buffer: fino ad allora la coppia aspetta.
@@ -1481,25 +1458,34 @@ impl World {
         }
         let hidden = self.pair_wait > 0;
         let canvas = self.canvas.get();
-        let placed = pair.filter(|_| !hidden).and_then(|(place, frame)| canvas.pair_image(place, frame));
         let origin = Origin::PAL;
-        // La coppia: due sprite uniti larghi 64, uno accanto all'altro.
-        for index in 0..4 {
-            let (channel, half, odd) = (PAIR + index, index / 2, index % 2 == 1);
-            let placement = placed.as_ref().and_then(|((x, top), lines)| {
-                let x = x + i16::try_from(64 * half).unwrap_or(0);
-                Placement::of(origin, (x, *top), lines.clone(), parity, odd)
+        // La coppia: il perno negli sprite 2 e 3, davanti, il satellite nei 4 e 5.
+        for flower in 0..2 {
+            let placed = pair.filter(|_| !hidden).and_then(|(place, frame)| {
+                let (corner, kind) = if flower == 0 {
+                    (place.pivot, place.kinds.pivot)
+                } else {
+                    (place.satellite, place.kinds.satellite)
+                };
+                canvas.flower_image(flower, Flower { place: kind.index(), frame });
+                visible(corner, SIDE)
             });
-            let lines = placed.as_ref().map_or((0, 0), |(_, lines)| span(lines));
-            let content = Content { image: canvas.pair_image, lines };
-            let write = canvas.shown[channel].plan(placement.as_ref(), content);
-            if let (Write::Full { .. }, Some(placement)) = (write, &placement) {
-                let chain = &mut canvas.chains[channel];
-                chain.begin();
-                chain.put(placement, &canvas.pair_strip, half, odd);
-                chain.end();
+            for odd in [false, true] {
+                let channel = PAIR + 2 * flower + usize::from(odd);
+                let placement = placed
+                    .as_ref()
+                    .and_then(|(corner, lines)| Placement::of(origin, *corner, lines.clone(), parity, odd));
+                let lines = placed.as_ref().map_or((0, 0), |(_, lines)| span(lines));
+                let content = Content { image: canvas.flower_images[flower], lines };
+                let write = canvas.shown[channel].plan(placement.as_ref(), content);
+                if let (Write::Full { .. }, Some(placement)) = (write, &placement) {
+                    let chain = &mut canvas.chains[channel];
+                    chain.begin();
+                    chain.put(placement, &canvas.flower_strips[flower], 0, odd);
+                    chain.end();
+                }
+                canvas.writes[channel] = write;
             }
-            canvas.writes[channel] = write;
         }
         let ghosts = Look::ghosts(&self.game);
         canvas.landing_images(&ghosts);
