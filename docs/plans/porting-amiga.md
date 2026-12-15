@@ -6,7 +6,7 @@ Obiettivo dell'utente: portare HiraHira su un Amiga 1200 espanso, con le stesse 
 
 - **La macchina:** A1200 PAL AGA, Kickstart 3.1 o 3.2, 2 MB di Chip RAM, acceleratrice 68030 a 50 MHz con 16 MB di Fast RAM, senza FPU.
 - **Il codice:** tutto in Rust, `no_std`, per `m68k-unknown-none-elf`, compilato dal nostro llc con le correzioni del backend m68k. Usa solo le chiamate di AmigaOS, Intuition e graphics.library, senza prendere il sistema, con binding scritti a mano.
-- **Lo schermo:** 320×256 PAL lowres, 50 Hz, 256 colori AGA. Il dipinto 16:9 sta intero in 320×192, tra due bande nere. Il campo è di 96×192 pixel, con celle di 16×16, alto quanto il dipinto, e il pannello sta a destra.
+- **Lo schermo:** 320×256 PAL lowres, 50 Hz, 256 colori AGA. Il dipinto riempie lo schermo: del 16:9 si tiene il centro in 4:3. Il campo è di 120×240 pixel, con celle di 20×20 e 8 righe sopra e sotto, dentro il kakejiku; l'ema sta a destra. Kakejiku, ema e velo sotto il campo sono dipinti nel dipinto.
 - **Le partite:** il core gira a 60 tick al secondo e lo schermo a 50 fotogrammi: si avanzano 6 tick ogni 5 fotogrammi.
 - **Le prove:** Copperline, sul Mac e in CI, con la ROM AROS; WinUAE come secondo riferimento; un A1200 vero alla fine.
 - **Rust:** la prova del passo 2 ha compilato il core per il 68030, ma il backend m68k di LLVM sbagliava il codice. Con quattro correzioni nostre al backend il core gioca la stessa partita del Mac, e l'utente ha scelto tutto in Rust. Il gioco ne ha trovate altre due (sezione 8).
@@ -21,7 +21,7 @@ Tutte del 15 dicembre 2026.
 | Macchina di riferimento | A1200 PAL AGA, Kickstart 3.1 o 3.2, 2 MB di Chip RAM, 68030 a 50 MHz con 16 MB di Fast RAM, FPU non richiesta |
 | Linguaggio | Rust, `no_std`, per `m68k-unknown-none-elf` con il nostro llc: l'opzione (c) della sezione 8, scelta dall'utente dopo la prova. Il C, con `m68k-amigaos-gcc` di bebbo, resta la via d'uscita se il backend sbagliasse in modo che non si possa aggirare |
 | Sistema | solo chiamate di sistema (sezione 4); niente presa del sistema e niente WHDLoad |
-| Schermo | 320×256 PAL lowres, 50 Hz, 8 bitplane, doppio buffer; il dipinto in 320×192 tra due bande nere; celle di 16×16 pixel, campo di 96×192 (corretto lo stesso giorno: prima celle di 20×20 e campo di 120×240) |
+| Schermo | 320×256 PAL lowres, 50 Hz, 8 bitplane, doppio buffer; il dipinto a tutto schermo, tagliato in 4:3; celle di 20×20 pixel, campo di 120×240 con 8 righe sopra e sotto (corretto due volte lo stesso giorno: per qualche ora celle di 16×16 con il dipinto 16:9 intero tra due bande nere, poi di nuovo 20×20 a tutto schermo, scelta dell'utente) |
 | Palette | 64 colori fissi per fiori e interfaccia negli indici 0–63, 192 per il dipinto della stagione in 64–255 |
 | Emulatori | Copperline per ogni giorno e per la CI, WinUAE come secondo riferimento, poi un A1200 vero |
 | Rust | prova fatta al passo 2, fallita per il backend m68k di LLVM; riuscita con il nostro llc corretto (sezione 8). Scelto tutto in Rust: il core non si riscrive |
@@ -39,14 +39,15 @@ Tutte del 15 dicembre 2026.
 ### Lo schermo
 
 - **320×256 PAL lowres a 8 bitplane**, cioè 256 colori da una palette a 24 bit.
-- **Il dipinto sta intero, in 16:9, tra due bande nere.** Un pixel PAL lowres è largo `(4/3) / (320/256) = 16/15` della sua altezza: 320×256 pixel riempiono un monitor 4:3. Un 16:9 largo 320 pixel è quindi alto `320 × 9/16 × 16/15 = 192` righe. Il dipinto va dalla riga 32 alla 223, e le bande sopra e sotto sono di 32 righe.
-- **Le celle sono di 16×16 pixel:** il campo di 6×12 celle visibili misura 96×192 pixel, alto esattamente quanto il dipinto. È centrato con il pannello come nel gioco: 10 celle in tutto, con il campo da x = 80. I bastoni del kakejiku stanno nelle bande; l'ema, con anteprime, punteggio e stagione, pende dalla banda di sopra, a destra del campo.
-- **I fiori** hanno un contorno di un pixel nel tono più scuro della loro famiglia di colore, preso dalla palette fissa: li stacca dai dipinti dello stesso colore, come il sakura sui ciliegi. I fiori con forme fini, che a 16 pixel si perdono, hanno modelli semplificati solo per l'Amiga.
+- **Il dipinto riempie lo schermo.** Un pixel PAL lowres è largo `(4/3) / (320/256) = 16/15` della sua altezza: 320×256 pixel riempiono un monitor 4:3. Del dipinto 16:9 si tiene la parte centrale in 4:3, tutta l'altezza; il taglio si può spostare dipinto per dipinto, o si può dare un dipinto già in 4:3 (`assets/build/amiga/README.md`). Correzione del 15 dicembre 2026: prima il 16:9 stava intero in 320×192, tra due bande nere di 32 righe.
+- **Le celle sono di 20×20 pixel:** il campo di 6×12 celle visibili misura 120×240 pixel, da x = 64, su una parola, e dalla riga 8 alla 247. Attorno c'è il kakejiku, a destra l'ema con le nicchie delle prossime coppie e il punteggio. La disposizione sta in un solo file, `crates/hirahira_assets/src/amiga/layout.rs`, che lo strumento degli asset e il gioco condividono.
+- **Kakejiku, ema e velo sono nel dipinto.** Li dipinge `hirahira-assets` nei colori fissi: la seta a spina di pesce nei tre toni della stagione con il filetto d'oro, i bastoni laccati con i pomoli, l'ema di legno venato con il tetto, le nicchie incise e la carta washi; sotto il campo il velo del desktop, scurito e smorzato con la stessa formula, prima della riduzione del dipinto a 192 colori. Al gioco non costano nulla: solo i quattro colori della stagione, seta e cordino, vengono dal dipinto, e il gioco li fonde al cambio di stagione.
+- **I fiori** hanno un contorno di un pixel nel tono più scuro della loro famiglia di colore, preso dalla palette fissa, solo a destra e sotto, come un'ombra: con il velo sotto il campo basta quello, e il fiore resta più leggero. Le tre varianti, tutto attorno, a destra e sotto, nessuno, sono confrontate nelle immagini del 15 dicembre; si cambia con `Outline::CHOSEN`. I fiori con forme fini hanno modelli semplificati solo per l'Amiga.
 - **Doppio buffer** con `AllocScreenBuffer` e `ChangeScreenBuffer`, che ci sono da AmigaOS 3.0. Si aspetta il vertical blank con `WaitTOF`.
 - **La palette:**
-  - i primi 64, da 0 a 63, sono fissi e uguali in tutte le stagioni: le famiglie di colore dei 6 posti (giallo, blu, cremisi, bianco, rosa, viola) con le loro sfumature, più nero delle bande, inchiostro, carta e interfaccia;
+  - i primi 64, da 0 a 63, sono fissi: le famiglie di colore dei 6 posti (giallo, blu, cremisi, bianco, rosa, viola) con le loro sfumature, più nero, inchiostro, carta, legno, lacca e oro; solo i quattro della stagione, seta e cordino, cambiano con il dipinto;
   - gli altri 192, da 64 a 255, sono del dipinto della stagione mostrata: il gioco li cambia con `LoadRGB32` da 64 senza toccare i fissi. Gli indici sono in `assets/build/amiga/README.md`.
-- **I dipinti** si riducono a 320×192, tra le bande, e si portano a 192 colori con la diffusione dell'errore. Le anteprime delle quattro stagioni del giardino sono da approvare (sezione 11).
+- **I dipinti** si tagliano in 4:3, si riducono a 320×256 e si portano a 192 colori con la diffusione dell'errore. Le anteprime delle quattro stagioni del giardino sono da approvare (sezione 11).
 
 ## 3. Il tempo
 
@@ -75,7 +76,7 @@ Il gioco usa il sistema operativo invece di programmare direttamente il chipset:
 
 - **Lo schermo:** schermo Intuition 320×256 a 256 colori, aperto con `OpenScreenTags`.
 - **Il doppio buffer:** `AllocScreenBuffer` e `ChangeScreenBuffer`, con `WaitTOF`.
-- **I disegni:** `BltBitMap` per lo sfondo, `BltMaskBitMapRastPort` per le anteprime e il punteggio dell'ema. Le celle del campo invece le compone la CPU: correzione del passo 4, sotto.
+- **I disegni:** `BltBitMap` per ridisegnare lo schermo intero dal dipinto dopo il cambio di stagione. Le celle del campo e le parti dell'ema che cambiano le compone la CPU: correzione del passo 4, sotto.
 - **La palette:** fusioni di stagione e grigio della pausa con `LoadRGB32` e `SetRGB32`.
 - **Le sfumature del copper**, se serviranno, solo con una `UCopList` di sistema (`CWAIT`, `CMOVE`), senza toccare i registri.
 - **L'input:** tastiera e mouse da IDCMP, joystick e pad CD32 con `ReadJoyPort` di lowlevel.library. La libreria sta sul disco del Workbench 3.1, non nella ROM: se manca, il fuoco si legge dal CIA-A, senza scrivere.
@@ -96,7 +97,8 @@ Il gioco usa il sistema operativo invece di programmare direttamente il chipset:
 **Misurato al passo 4.** Con 8 bitplane in lowres il chipset lascia poco del bus della Chip RAM a blitter e CPU. In Copperline, sul 68030 a 50 MHz con la ROM AROS:
 
 - ripristinare ogni fotogramma il campo e l'ema dal dipinto con `BltBitMap` costava 16 ms, e 16 fiori con `BltMaskBitMapRastPort` altri 24 ms: 48 ms a fotogramma, contro i 20 del budget;
-- ora la CPU compone le celle di 16×16 del campo in Fast RAM, dal dipinto e dai fiori ritagliati lì, e scrive in Chip RAM solo le celle cambiate dall'ultima volta che si è disegnato in quel buffer: 8 piani per 16 righe, una parola per riga, perché il campo è allineato a 16 pixel. L'ema si ridisegna con il blitter solo quando cambiano le anteprime o il punteggio. Niente accesso diretto al chipset.
+- ora la CPU tiene in Fast RAM il campo composto, a piani, e ci compone solo le celle cambiate, dal dipinto e dai fiori ritagliati lì; poi scrive in Chip RAM le celle cambiate dall'ultima volta che si è disegnato in quel buffer. Le celle sono di 20 pixel: la riga di una cella sta sempre in una parola lunga che comincia su una parola, spostata di 0, 4, 8 o 12 bit, e si scrive con una sola scrittura a 32 bit per riga e piano. Allo stesso modo si ricompongono le nicchie e la carta dell'ema quando cambiano anteprime o punteggio, e si scrivono solo le righe cambiate: `BltMaskBitMapRastPort` non si usa più. Niente accesso diretto al chipset.
+- che cosa c'è in una cella resta astratto, una pila di sprite (`field.rs`): se i fiori che si muovono andranno sugli sprite dell'hardware, nel campo composto resteranno solo quelli posati.
 
 ### Le impostazioni
 
@@ -106,8 +108,9 @@ Le impostazioni si scrivono nello stesso formato TOML, versione 1, del gioco Rus
 
 Gli asset si generano dal Rust esistente, con un nuovo binario in `hirahira_assets` (passo 3):
 
-- **I fiori:** 6 posti per ogni stagione, circa 16 fotogrammi ciascuno di 16×16 pixel, con il contorno, in 8 bitplane con la maschera.
-- **Gli sfondi:** ridotti a 320×192 tra le bande e portati a 192 colori con la diffusione dell'errore, dopo i 64 colori fissi.
+- **I fiori:** 6 posti per ogni stagione, 7 fotogrammi ciascuno di 20×20 pixel, con il contorno, in 8 bitplane con la maschera.
+- **Gli sfondi:** tagliati in 4:3, ridotti a 320×256, con kakejiku, ema e velo dipinti sopra, e portati a 192 colori con la diffusione dell'errore, dopo i 64 colori fissi.
+- **Le cifre del punteggio:** a sette tratti di pennello come sul desktop, alte 14 pixel.
 - **Il font:** EB Garamond come bitmap. Con la SIL Open Font License, la licenza accompagna il disco (ADR 0021).
 - **L'audio:** campioni a 8 bit, a circa 16 kHz; la musica riarrangiata per 4 canali.
 
@@ -118,20 +121,20 @@ Il convertitore provvisorio del passo 2, `amiga/tools/background.py`, fa già gl
 | Cosa | Quanto |
 | --- | --- |
 | due schermi da 320×256 a 8 bitplane | 160 KB |
-| il dipinto della stagione mostrata, per ridisegnare lo sfondo sotto i fiori: le sue 192 righe | 60 KB |
+| il dipinto della stagione mostrata, per ridisegnare lo sfondo dopo il cambio di stagione | 80 KB |
 | i fiori della stagione mostrata: 6 × 16 fotogrammi, 2 byte × 16 righe × 8 bitplane più la maschera | circa 27 KB |
 | durante l'onda del cambio di stagione, anche i fiori della stagione che arriva | circa 27 KB |
 | i campioni audio, che Paula legge dalla Chip RAM | da stabilire al passo 6 |
 
 Tutto il resto sta in Fast RAM: il codice, gli altri dipinti e i fiori delle altre stagioni, compressi o no. Si copiano in Chip RAM al cambio di stagione.
 
-**Nel gioco, dentro l'eseguibile.** Gli asset di `assets/build/amiga` entrano nell'eseguibile con `include_bytes!`, in una sezione loro: i quattro dipinti del giardino in ILBM compresso, le quattro tavole dei fiori, il font da 12 pixel e le sue misure. Sono 313 KB, e l'eseguibile ne pesa 364. La scelta, contro il caricarli dal disco:
+**Nel gioco, dentro l'eseguibile.** Gli asset di `assets/build/amiga` entrano nell'eseguibile con `include_bytes!`, in una sezione loro: i quattro dipinti del giardino in ILBM compresso, con kakejiku ed ema già dipinti, le quattro tavole dei fiori e le cifre del punteggio con le loro misure. Sono 377 KB, e l'eseguibile ne pesa 435. La scelta, contro il caricarli dal disco:
 
 - **pro:** un solo file, che parte uguale dal CLI, dal Workbench e dal disco ADF, senza percorsi né assign; niente codice di dos.library per leggere e controllare file; AmigaOS lo carica tutto all'avvio, in Fast RAM se c'è; il cambio di stagione non aspetta il floppy, che legge circa 20 KB al secondo;
-- **contro:** i dipinti di tutte le stagioni stanno in memoria anche se se ne vede uno. Sono 240 KB: poca cosa sui 16 MB di Fast RAM, un ottavo dei 2 MB di un A1200 di serie;
+- **contro:** i dipinti di tutte le stagioni stanno in memoria anche se se ne vede uno. Sono 296 KB: poca cosa sui 16 MB di Fast RAM, un ottavo dei 2 MB di un A1200 di serie;
 - **quando cambiare:** con le altre arene, o con dipinti per la RTG, i dipinti andranno su disco e si leggeranno al cambio di stagione, mentre lo schermo è spento.
 
-La memoria oggi: in Chip RAM i due buffer dello schermo e il dipinto con kakejiku ed ema, 240 KB, più le tavole dei fiori delle quattro stagioni, il bocciolo con la brina e il font, per le blittate dell'ema, circa 82 KB. In Fast RAM, oltre all'eseguibile, 31 KB: il dipinto sotto ogni cella del campo e i fiori della stagione mostrata, ritagliati cella per cella.
+La memoria oggi: in Chip RAM solo i due buffer dello schermo e il dipinto con kakejiku ed ema, 240 KB. In Fast RAM, oltre all'eseguibile, circa 110 KB: il dipinto sotto il campo e sotto le parti dell'ema che cambiano, il campo e l'ema composti, e i fiori della stagione mostrata e le cifre, ritagliati riga per riga.
 
 ## 6. Audio
 
@@ -290,7 +293,7 @@ La prima versione giocabile è il crate `amiga/hirahira-amiga` (sezione 4), comp
 - **Il modello di codice "large".** Il codice del gioco supera i 32 KB, e con il modello "small" il backend indirizza ogni dato con `lea (sym,%pc)` a 16 bit: vlink rifiuta i riferimenti fuori portata (`Error 25: 16bit R_PC reference out of range`). Con `-code-model=large` i dati si indirizzano con `move.l #sym`, una rilocazione assoluta a 32 bit che il formato Hunk sa spostare: codice, dati e asset possono stare in hunk separati (`hirahira-amiga/game.ld`).
 - **`call.s`.** Una funzione in assembler GNU, assemblata da `m68k-linux-gnu-as`, chiama le librerie: carica d0–d7 e a0–a5 da una struttura, mette la base in a6 e salta all'LVO. `_start` è lì.
 
-La dimostrazione (`HiraHira DEMO`, `make game-demo`) gioca la partita di riferimento con il gioco intero, schermo e disegno compresi, e dà `8007f19c`: lo stesso core, nello stesso eseguibile del gioco.
+La dimostrazione (`HiraHira DEMO`, `make game-demo`) gioca la partita di riferimento con il gioco intero, schermo e disegno compresi, e dà `8007f19c`: lo stesso core, nello stesso eseguibile del gioco. Con `HiraHira DEMO SUMMER` (o `SPRING`, `AUTUMN`, `WINTER`; `make game-run GAME_ARGS="DEMO WINTER"`) la dimostrazione comincia in quella stagione del giardino, per le schermate: cambia solo il dipinto, la partita e l'impronta restano le stesse.
 
 **Due errori nuovi del backend**, il sesto e il settimo, trovati dal gioco e corretti come i primi quattro, con una patch e una prova in `amiga/llvm-patches/`:
 
@@ -346,16 +349,18 @@ Il passo 8 non prevede più WHDLoad: con le sole chiamate di sistema non serve.
 
 | Macchina | Lavoro medio a fotogramma | Peggiore mentre i fiori sbocciano | Fotogrammi in ritardo | Cambio di dipinto |
 | --- | --- | --- | --- | --- |
-| A1200 con 68030 a 50 MHz e Fast RAM, partita di riferimento intera (344 s) | 5,8 ms | 30,8 ms | 6,8 % | 0,44 s, a schermo spento |
-| lo stesso, i primi 120 s | 5,4 ms | 27,9 ms | 5,1 % | 0,44 s |
-| A1200 di serie, 68EC020 a 14 MHz, solo Chip RAM, 120 s | 33,6 ms | 112 ms | tutti: circa 19 fotogrammi al secondo | 1,85 s |
+| A1200 con 68030 a 50 MHz e Fast RAM, partita di riferimento intera (344 s) | 7,5 ms | 39,9 ms | 4,4 % | 0,42 s, a schermo spento |
+| lo stesso, i primi 120 s | 6,9 ms | 35,3 ms | 2,9 % | 0,42 s |
+| A1200 di serie, 68EC020 a 14 MHz, solo Chip RAM, 120 s | 50,2 ms | 172 ms | tutti: circa 12 fotogrammi al secondo | 1,83 s |
 
-Sul 68030 i 50 fotogrammi al secondo reggono quasi sempre: il budget è di 20 ms, e il lavoro medio ne usa un quarto. Sforano i fotogrammi in cui cambiano molte celle insieme, cioè gli sbocci grandi, le cadute dopo uno sboccio e l'onda di fine stagione: fino a 40 celle in un fotogramma, a circa 0,4 ms l'una. Sull'A1200 di serie il gioco va a circa 19 fotogrammi al secondo; il tempo del gioco resta giusto, perché a ogni giro il core fa i tick dei fotogrammi passati davvero, misurati con l'EClock, fino a tre.
+Misure del 15 dicembre 2026, con le celle di 20 pixel, il dipinto a tutto schermo e l'ema composto dalla CPU. Con le celle di 16 pixel erano, nello stesso ordine: 5,8 ms, 30,8 ms e 6,8 %; 5,4 ms, 27,9 ms e 5,1 %; sull'A1200 di serie 33,6 ms, 112 ms e circa 19 fotogrammi al secondo. Le celle più grandi costano: ogni cella ha 400 pixel invece di 256, e la sua riga sta in una parola lunga invece che in una parola. I fotogrammi in ritardo sono meno di prima perché l'ema non usa più `BltMaskBitMapRastPort`, che costava più di un millisecondo a fiore o cifra.
+
+Sul 68030 i 50 fotogrammi al secondo reggono quasi sempre: il budget è di 20 ms, e il lavoro medio ne usa poco più di un terzo. Sforano i fotogrammi in cui cambiano molte celle insieme, cioè gli sbocci grandi, le cadute dopo uno sboccio e l'onda di fine stagione: comporre una cella costa circa 0,9 ms e scriverla in un buffer circa 0,5 ms. Sull'A1200 di serie il gioco va a circa 12 fotogrammi al secondo; il tempo del gioco resta giusto, perché a ogni giro il core fa i tick dei fotogrammi passati davvero, misurati con l'EClock, fino a tre.
 
 **Cosa resta**, oltre ai passi 5–8:
 
 - il passo 1 corretto: llc in CI e i due cancelli dell'impronta;
-- il caso peggiore sotto i 20 ms sul 68030: comporre le celle con meno accessi alla memoria, scrivere in Chip RAM a long dove due celle vicine cambiano insieme, e misurare con la cache dati accesa come la lascia SetPatch su una Kickstart vera; poi la conferma in WinUAE;
+- il caso peggiore sotto i 20 ms sul 68030: comporre le celle con meno lavoro per riga (il backend m68k salva molti registri sulla pila), o spostare i fiori che si muovono sugli sprite dell'hardware; misurare con la cache dati accesa come la lascia SetPatch su una Kickstart vera; poi la conferma in WinUAE;
 - il cambio di dipinto senza la pausa di 0,44 s: decomprimere il dipinto nuovo un poco per fotogramma mentre il vecchio si spegne;
 - le animazioni del passo 5: la caduta morbida, i petali, l'onda come sulle altre piattaforme;
 - audio, menu, pausa e impostazioni (passi 6 e 7).
@@ -365,7 +370,7 @@ Sul 68030 i 50 fotogrammi al secondo reggono quasi sempre: il budget è di 20 ms
 | Tema | Nota |
 | --- | --- |
 | Espansione minima | misurato al passo 4: un A1200 di serie gioca, a circa 19 fotogrammi al secondo e con il tempo del gioco giusto (sezione 10). La macchina di riferimento resta quella con il 68030 |
-| Costo del disegno | misurato al passo 4: con 8 bitplane il blitter non bastava, e il campo lo compone la CPU (sezione 4). Restano sopra i 20 ms gli sbocci grandi e l'onda di fine stagione, fino a 31 ms |
+| Costo del disegno | misurato al passo 4: con 8 bitplane il blitter non bastava, e il campo lo compone la CPU (sezione 4). Restano sopra i 20 ms gli sbocci grandi e l'onda di fine stagione, fino a 40 ms con le celle di 20 pixel |
 | Dipinti a 192 colori | da approvare: le anteprime delle quattro stagioni sono state generate con il convertitore del passo 2 |
 | Musica a 4 canali | va riarrangiata: 3 canali per la musica e 1 per gli effetti |
 | Una seconda base di codice | non c'è più: con la scelta di Rust il core è lo stesso delle altre piattaforme |
@@ -391,5 +396,5 @@ Verificato sul web il 15 dicembre 2026:
 | impostazioni in `ENVARC:HiraHira.prefs` | **corretta**: si legge da `ENV:` e si salva in `ENV:` e in `ENVARC:` |
 | 6 tick ogni 5 fotogrammi | giusta: 50 × 6 / 5 = 60 |
 | partita di riferimento con seme 2026 e 20 000 tick | giusta: è il test `the_same_seed_and_buttons_replay_the_same_game` del core, con i pulsanti dallo xorshift con seme 11 |
-| campo di 120×240 pixel con celle di 20×20 | **corretta**: con il dipinto 16:9 intero tra le bande, le celle sono di 16×16 e il campo di 96×192, alto quanto il dipinto; 6 colonne × 12 righe visibili |
+| campo di 120×240 pixel con celle di 20×20 | giusta: 6 colonne × 12 righe visibili, con il dipinto a tutto schermo tagliato in 4:3. Per qualche ora, con il dipinto 16:9 intero tra le bande, le celle sono state di 16×16 e il campo di 96×192 |
 | WHDLoad al passo 8 | tolto: con le sole chiamate di sistema non serve |
