@@ -54,6 +54,7 @@ Misurati su un Mac con Apple M4, 10 core, 15 dicembre 2026:
 | `git fetch --depth 1` del commit | circa 1 minuto e mezzo | 2,8 GB di sorgenti |
 | cmake | 18 secondi | |
 | llc e gli strumenti delle prove | 6 minuti e 53 secondi, circa 57 minuti di CPU | 771 MB di build; llc pesa 83 MB |
+| `build-llc.sh check` da zero, download compreso | 11 minuti e 50 secondi, circa 78 minuti di CPU | 2,8 GB di sorgenti e 693 MB di build |
 | llc dopo una modifica al backend | circa 5 secondi | |
 | le 175 prove del backend | meno di 1 secondo | |
 | `make rust-probe-patched` | circa 10 secondi | |
