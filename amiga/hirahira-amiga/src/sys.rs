@@ -227,6 +227,30 @@ pub mod exec {
         exec(-318, &mut regs)
     }
 
+    /// `AllocSignal(-1)`: un segnale libero del task, o −1 se non ce ne sono.
+    #[must_use]
+    pub fn alloc_signal() -> i32 {
+        let mut regs = Regs::default();
+        regs.d[0] = u32::MAX;
+        exec(-330, &mut regs).cast_signed()
+    }
+
+    /// `FreeSignal(signal)`.
+    pub fn free_signal(signal: i32) {
+        let mut regs = Regs::default();
+        regs.d[0] = signal.cast_unsigned();
+        exec(-336, &mut regs);
+    }
+
+    /// `SetSignal(new, mask)`: cambia i segnali in `mask` e dà quelli di prima.
+    #[allow(clippy::must_use_candidate, reason = "si chiama anche solo per cambiare i segnali")]
+    pub fn set_signal(new: u32, mask: u32) -> u32 {
+        let mut regs = Regs::default();
+        regs.d[0] = new;
+        regs.d[1] = mask;
+        exec(-306, &mut regs)
+    }
+
     /// `GetMsg(port)`: il prossimo messaggio, nulla se non ce ne sono.
     ///
     /// # Safety
@@ -531,6 +555,18 @@ pub mod graphics {
             regs.a[0] = reg(color_map);
             regs.a[1] = reg(tags.as_ptr());
             self.call(-708, &mut regs)
+        }
+
+        /// `QBlit(node)`: mette in coda un nodo di blit, che il sistema fa quando il blitter è
+        /// libero.
+        ///
+        /// # Safety
+        ///
+        /// `node` è una `bltnode` valida, che vive finché il sistema chiama la sua pulizia.
+        pub unsafe fn q_blit(self, node: Ptr) {
+            let mut regs = Regs::default();
+            regs.a[1] = reg(node);
+            self.call(-276, &mut regs);
         }
 
         /// `VBeamPos()`: la riga del fascio, adesso.

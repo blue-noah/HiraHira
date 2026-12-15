@@ -28,6 +28,8 @@ mod app;
 #[cfg(target_arch = "m68k")]
 mod assets;
 #[cfg(target_arch = "m68k")]
+mod blits;
+#[cfg(target_arch = "m68k")]
 mod display;
 #[cfg(target_arch = "m68k")]
 pub mod sys;

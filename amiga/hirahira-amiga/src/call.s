@@ -140,3 +140,50 @@ hirahira_c2p_row:
 2:	addq.l	#4,%sp
 	movem.l	(%sp)+,%d2-%d7/%a2-%a6
 	rts
+
+| La coda dei blit, per QBlit di graphics.library. Il nodo è una struct bltnode (18 byte) seguita
+| da quattro parole lunghe nostre: il prossimo blit, la fine dei blit, il task e i suoi segnali
+| (blits.rs). Il sistema chiama la funzione con a0 = $DFF000 e a1 = il nodo,
+| quando il blitter è libero, e di nuovo alla fine di ogni blit finché torna diversa da zero;
+| poi chiama la pulizia. Tutte e due girano nell'interrupt del blitter: possono cambiare solo
+| d0, d1, a0 e a1.
+
+| Scrive i registri del prossimo blit, nell'ordine di blitter::Blit, e lo fa partire con
+| BLTSIZH. Torna diversa da zero se dopo questo ce ne sono altri.
+	.section .text.hirahira_blit_next,"ax",@progbits
+	.globl	hirahira_blit_next
+hirahira_blit_next:
+	move.l	%a2,-(%sp)
+	move.l	18(%a1),%a2		| il prossimo blit
+	move.l	(%a2)+,0x40(%a0)	| BLTCON0, BLTCON1
+	move.l	(%a2)+,0x44(%a0)	| BLTAFWM, BLTALWM
+	move.l	(%a2)+,0x48(%a0)	| BLTCPT
+	move.l	(%a2)+,0x4C(%a0)	| BLTBPT
+	move.l	(%a2)+,0x50(%a0)	| BLTAPT
+	move.l	(%a2)+,0x54(%a0)	| BLTDPT
+	move.l	(%a2)+,0x60(%a0)	| BLTCMOD, BLTBMOD
+	move.l	(%a2)+,0x64(%a0)	| BLTAMOD, BLTDMOD
+	move.w	(%a2)+,0x74(%a0)	| BLTADAT
+	move.w	(%a2)+,0x72(%a0)	| BLTBDAT
+	move.w	(%a2)+,0x5C(%a0)	| BLTSIZV
+	move.w	(%a2)+,0x5E(%a0)	| BLTSIZH: parte
+	move.l	%a2,18(%a1)
+	moveq	#0,%d0
+	cmp.l	22(%a1),%a2
+	beq.s	1f
+	moveq	#1,%d0
+1:	move.l	(%sp)+,%a2
+	tst.l	%d0
+	rts
+
+| Alla fine dell'ultimo blit: Signal(task, segnali) al task che aspetta.
+	.section .text.hirahira_blit_done,"ax",@progbits
+	.globl	hirahira_blit_done
+hirahira_blit_done:
+	move.l	%a6,-(%sp)
+	move.l	30(%a1),%d0		| i segnali
+	move.l	26(%a1),%a1		| il task
+	move.l	4.w,%a6
+	jsr	-324(%a6)		| Signal
+	move.l	(%sp)+,%a6
+	rts
