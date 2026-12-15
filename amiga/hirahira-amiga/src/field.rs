@@ -153,6 +153,23 @@ impl Source<'_> {
     }
 }
 
+/// Quattro bit, il primo a sinistra, sparsi in quattro byte: il bit più basso di ciascuno.
+const SPREAD: [u32; 16] = {
+    let mut table = [0; 16];
+    let mut nibble = 0;
+    while nibble < 16 {
+        let mut bit = 0;
+        while bit < 4 {
+            if nibble >> (3 - bit) & 1 == 1 {
+                table[nibble] |= 1 << (8 * (3 - bit));
+            }
+            bit += 1;
+        }
+        nibble += 1;
+    }
+    table
+};
+
 /// Uno sprite pronto da comporre: per ogni riga la maschera e gli 8 piani, già tagliati dalla
 /// maschera, una parola lunga ciascuno allineata a sinistra.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -178,6 +195,27 @@ impl Tile {
             }
         }
         tile
+    }
+
+    /// I colori dei pixel, riga per riga; 0 dove non si vede. Quattro pixel alla volta, piano
+    /// per piano, con [`SPREAD`]: pixel per pixel costava 200 ms sul 68030 a ogni stagione.
+    #[must_use]
+    pub fn colours(&self) -> [[u8; SIDE]; SIDE] {
+        let mut colours = [[0; SIDE]; SIDE];
+        for ((pixels, &mask), planes) in colours.iter_mut().zip(&self.masks).zip(&self.rows) {
+            let mut quads = [0_u32; SIDE / 4];
+            for (plane, &bits) in planes.iter().enumerate() {
+                let mut bits = bits & mask;
+                for quad in &mut quads {
+                    bits = bits.rotate_left(4);
+                    *quad |= SPREAD[(bits & 15) as usize] << plane;
+                }
+            }
+            for (four, quad) in pixels.as_chunks_mut::<4>().0.iter_mut().zip(quads) {
+                *four = quad.to_be_bytes();
+            }
+        }
+        colours
     }
 
     /// Lo stesso sprite con i colori cambiati da `recolour`, pixel per pixel.
@@ -452,6 +490,12 @@ mod tests {
         assert_eq!(grey.rows[4][2], 0);
         assert_eq!(grey.rows[4][7], 0xFFC0_0000);
         assert_eq!(grey.rows[3][7], 0, "fuori dalla maschera niente");
+        assert_eq!(grey.colours()[4][0], 0b1000_0011);
+        assert_eq!(tile().colours()[4][0], 0b0101_0101);
+        assert_eq!(tile().colours()[3][0], 0, "dove non si vede");
+        let colours = grey.colours();
+        assert_eq!(colours[4][..10], [0b1000_0011; 10], "tutta la riga, a gruppi di quattro");
+        assert_eq!(colours[4][10..], [0; 10]);
     }
 
     #[allow(clippy::large_stack_arrays, reason = "30 KB, sul Mac")]

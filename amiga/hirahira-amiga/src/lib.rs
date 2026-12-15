@@ -13,6 +13,7 @@ pub mod field;
 pub mod formats;
 pub mod look;
 pub mod motion;
+pub mod sprites;
 
 #[cfg(target_arch = "m68k")]
 mod app;
