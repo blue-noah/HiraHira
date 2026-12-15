@@ -438,9 +438,24 @@ struct Colours {
     palette: Palette,
     /// Da riscrivere nella `UCopList` e nella palette prima del prossimo cambio di buffer.
     dirty: bool,
+    /// Cambiati solo i colori che carica il copper, lo sboccio e gli sprite: basta riscrivere
+    /// quelli nel programma e la lista, senza ricalcolare il resto né ricaricare la palette.
+    copper: bool,
     /// Quante volte caricare ancora la palette di sistema: due, perché con la ROM AROS
     /// `LoadRGB32` cambia solo la lista del copper del buffer sullo schermo.
     loads: u8,
+}
+
+impl Colours {
+    /// Nel programma i colori che carica solo il copper: lo sboccio e i banchi degli sprite.
+    fn copper_colours(&mut self) {
+        for index in copper::BLOOM_FIRST..copper::BLOOM_FIRST + copper::BLOOM_COUNT {
+            self.program.set(Colour::Screen(index), dim(self.screen[index], self.level));
+        }
+        for (offset, rgb) in self.sprites.iter().enumerate() {
+            self.program.set(Colour::Screen(copper::SPRITE_FIRST + offset), dim(*rgb, self.level));
+        }
+    }
 }
 
 /// I numeri dei semiquadri, per la misura della velocità.
@@ -700,6 +715,7 @@ fn run(task: Ptr, arguments: Arguments) -> i32 {
                     program: Program::EMPTY,
                     palette: Palette::new(),
                     dirty: true,
+                    copper: false,
                     loads: 2,
                 },
                 under,
@@ -1072,12 +1088,7 @@ impl World {
                 colours.program.set(Colour::Painting { set, index }, dim(painting.colour(set, index), level));
             }
         }
-        for index in copper::BLOOM_FIRST..copper::BLOOM_FIRST + copper::BLOOM_COUNT {
-            colours.program.set(Colour::Screen(index), dim(colours.screen[index], level));
-        }
-        for (offset, rgb) in colours.sprites.iter().enumerate() {
-            colours.program.set(Colour::Screen(copper::SPRITE_FIRST + offset), dim(*rgb, level));
-        }
+        colours.copper_colours();
     }
 
     /// Se i colori sono cambiati, li porta nella `UCopList` e nella palette di sistema: arrivano
@@ -1087,7 +1098,12 @@ impl World {
             self.load_colours();
             display.recolour(&self.colours.program);
             self.colours.dirty = false;
+            self.colours.copper = false;
             self.colours.loads = 2;
+        } else if self.colours.copper {
+            self.colours.copper_colours();
+            display.recolour(&self.colours.program);
+            self.colours.copper = false;
         }
         if self.colours.loads > 0 {
             display.load(&self.colours.palette);
@@ -1305,7 +1321,7 @@ impl World {
             for (offset, tone) in [body, light, shadow].into_iter().enumerate() {
                 self.colours.sprites[first + offset] = canvas.shifted[usize::from(tone) + 1];
             }
-            self.colours.dirty = true;
+            self.colours.copper = true;
             self.petal_wait = 4;
         }
         // Due petali per cella, uno se le celle sono tante.
@@ -1368,7 +1384,7 @@ impl World {
                 self.colours.screen[slot] = rgb;
             }
             self.bloom_shown = shades;
-            self.colours.dirty = true;
+            self.colours.copper = true;
         }
     }
 
@@ -1416,7 +1432,7 @@ impl World {
             self.colours.screen[slot] = rgb;
         }
         self.bloom_shown = run.start;
-        self.colours.dirty = true;
+        self.colours.copper = true;
         run.ready = true;
         run.ready_at = run.ticks;
     }
@@ -1438,7 +1454,7 @@ impl World {
         canvas.bank_for = Some(places);
         canvas.flowers = [None; 2];
         canvas.ghosts_drawn = None;
-        self.colours.dirty = true;
+        self.colours.copper = true;
         // I colori arrivano con il prossimo cambio di buffer: fino ad allora la coppia aspetta.
         self.pair_wait = 3;
     }
