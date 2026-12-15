@@ -1,23 +1,28 @@
 //! La tavolozza dello schermo dell'Amiga: 256 colori, 64 fissi e 192 del dipinto.
 //!
-//! I 64 colori fissi sono uguali in tutte le stagioni: interfaccia, testo e fiori non cambiano
-//! colore quando cambia il dipinto. Il gioco carica i 192 del dipinto con `LoadRGB32` a partire
-//! da [`PAINTING_START`], e può spegnerli in grigio o fonderli con quelli di un'altra stagione
-//! senza toccare i fissi. Gli indici fissi:
+//! I 64 colori fissi stanno negli indici 0–63. Fiori, testo, legno e lacca sono uguali in tutte
+//! le stagioni: non cambiano colore quando cambia il dipinto. Solo i quattro colori della stagione,
+//! la seta in tre toni e il cordino, vengono dal [`Dress`] del dipinto: ogni dipinto porta i suoi
+//! nella `CMAP`, e il gioco li fonde da una stagione all'altra quando cambia il dipinto. I 192 del
+//! dipinto, da [`PAINTING_START`], il gioco li carica con `LoadRGB32` e li spegne in grigio o li
+//! fonde senza toccare i fissi.
 //!
 //! | indici | colori |
 //! |--------|--------|
-//! | 0      | il nero caldo delle bande e del bordo |
-//! | 1–4    | l'inchiostro: scuro, pieno, 2/3 e 1/3 sulla carta (l'orlo delle lettere) |
-//! | 5–6    | la carta washi e la sua ombra |
-//! | 7–11   | il legno dell'ema: scuro, tetto, nicchia, legno, oro |
-//! | 12–15  | la seta del kakejiku: primavera, estate, autunno, inverno |
+//! | 0      | il nero caldo del bordo dello schermo; trasparente nelle tavole |
+//! | 1–4    | l'inchiostro: scuro, pieno, 2/3 e 1/3 sulla carta (l'orlo delle lettere e delle cifre) |
+//! | 5–7    | la carta washi: carta, fibra in ombra, fibra chiara |
+//! | 8–13   | il legno: scuro (orli e venature), tetto, nicchia, legno, legno chiaro, oro |
+//! | 14–15  | la lacca dei bastoni: chiara e media; la scura è l'inchiostro pieno |
 //! | 16–19  | riservati al puntatore (sprite 0): Intuition li riscrive, l'arte non li usa |
-//! | 20–23  | il cordino del kakejiku: primavera, estate, autunno, inverno |
-//! | 24–27  | quattro grigi neutri |
+//! | 20–23  | la stagione: seta chiara, seta, seta in ombra, cordino |
+//! | 24–27  | quattro grigi neutri: la brina |
 //! | 28–63  | i fiori: cinque toni per famiglia di colore nell'ordine dei posti (giallo, blu, cremisi, bianco, rosa, viola), dal più scuro, poi sei colori di foglie, stami e steli |
+//!
+//! Le tavole dei fiori e delle lettere usano solo i colori che non cambiano ([`drawable`]): il
+//! nero, il puntatore e la stagione restano fuori.
 
-use hirahira_garden::{Fill, JAPANESE_GARDEN, Palette};
+use hirahira_garden::{Dress, Fill, JAPANESE_GARDEN, Palette};
 
 use super::colour::{Lab, Rgb, lab, mix, rgb_of};
 use super::quantize::{by_lightness, median_cut};
@@ -28,20 +33,42 @@ pub const FIXED: usize = 64;
 pub const PAINTING: usize = 192;
 /// Il primo indice del dipinto.
 pub const PAINTING_START: u8 = 64;
-/// Il nero caldo delle bande sopra e sotto il dipinto, e del bordo.
-pub const BAND: u8 = 0;
+/// Il nero caldo del bordo dello schermo; nelle tavole, il trasparente.
+pub const BLACK: u8 = 0;
+/// L'inchiostro scuro, pieno, 2/3 e 1/3 sulla carta.
+pub const INK_DARK: u8 = 1;
 /// L'inchiostro pieno, 2/3 e 1/3 sulla carta: le lettere.
 pub const INK: [u8; 3] = [2, 3, 4];
 /// La carta washi.
 pub const PAPER: u8 = 5;
+/// Le fibre della carta: in ombra e chiare.
+pub const PAPER_SHADE: u8 = 6;
+/// Le fibre chiare della carta.
+pub const PAPER_LIGHT: u8 = 7;
+/// Il legno scuro: orli, venature, ombra in cima alle nicchie.
+pub const WOOD_DARK: u8 = 8;
+/// Il tetto dell'ema e la parte in ombra dei pomoli.
+pub const ROOF: u8 = 9;
+/// Il fondo delle nicchie, incise nel legno.
+pub const NICHE: u8 = 10;
 /// Il legno dell'ema.
-pub const WOOD: u8 = 10;
-/// La seta del kakejiku della prima stagione; le altre seguono.
-pub const SILK: u8 = 12;
-/// Il cordino del kakejiku della prima stagione; le altre seguono.
-pub const CORD: u8 = 20;
+pub const WOOD: u8 = 11;
+/// Il legno chiaro: venature e luce sull'orlo basso delle nicchie.
+pub const WOOD_LIGHT: u8 = 12;
+/// L'oro opaco: il filetto attorno al campo e la luce dei pomoli.
+pub const GOLD: u8 = 13;
+/// La lacca dei bastoni, chiara e media.
+pub const LACQUER: [u8; 2] = [14, 15];
 /// I colori riservati al puntatore.
 pub const POINTER: core::ops::RangeInclusive<u8> = 16..=19;
+/// La seta della stagione: chiara, piena, in ombra.
+pub const SILK: [u8; 3] = [20, 21, 22];
+/// Il cordino della stagione.
+pub const CORD: u8 = 23;
+/// I colori della stagione, che vengono dal dipinto.
+pub const SEASON: core::ops::RangeInclusive<u8> = 20..=23;
+/// I quattro grigi neutri.
+pub const GREYS: u8 = 24;
 /// Il primo colore dei fiori.
 pub const FLOWERS_START: u8 = 28;
 /// I toni di ogni famiglia di colore.
@@ -51,25 +78,42 @@ pub const EXTRAS: usize = 6;
 /// I colori dei fiori.
 pub const FLOWERS: usize = 6 * TONES + EXTRAS;
 
-const BLACK: Rgb = [24, 19, 16];
-const INK_DARK: Rgb = [18, 13, 10];
+const BLACK_RGB: Rgb = [24, 19, 16];
+const INK_DARK_RGB: Rgb = [18, 13, 10];
 const INK_FULL: Rgb = [38, 28, 23];
 const PAPER_RGB: Rgb = [242, 235, 217];
-const PAPER_SHADE: Rgb = [179, 163, 140];
-const WOODS: [Rgb; 5] = [[84, 61, 46], [115, 82, 64], [117, 94, 77], [179, 158, 133], [209, 181, 115]];
+const PAPER_FIBRES: [Rgb; 2] = [[221, 209, 186], [251, 248, 238]];
+/// Il legno come sul desktop (`mount.rs` del renderer): scuro, tetto, nicchia (il legno in ombra
+/// velato sul legno), legno, legno chiaro, oro.
+const WOODS: [Rgb; 6] =
+    [[84, 61, 46], [115, 82, 64], [146, 123, 102], [179, 158, 133], [206, 188, 163], [209, 181, 115]];
+/// La lacca del bastone e del rullo, in alto e a metà.
+const LACQUERS: [Rgb; 2] = [[120, 92, 79], [77, 56, 46]];
+/// L'ombra della seta: un marrone quasi nero, come l'ombra portata del desktop.
+const SHADOW: Rgb = [20, 15, 13];
 
-/// I colori fissi dal nero al cordino e ai grigi, da 0 a 27: tutto tranne i fiori.
+/// I colori fissi dal nero ai grigi, da 0 a 27: tutto tranne i fiori, con i colori della stagione
+/// di `dress`.
 #[must_use]
-pub fn interface() -> Vec<Rgb> {
+pub fn interface(dress: &Dress) -> Vec<Rgb> {
     let ink = |share: f32| rgb_of(mix(lab(PAPER_RGB), lab(INK_FULL), share));
-    let mut colours = vec![BLACK, INK_DARK, INK_FULL, ink(2.0 / 3.0), ink(1.0 / 3.0), PAPER_RGB, PAPER_SHADE];
+    let mut colours = vec![BLACK_RGB, INK_DARK_RGB, INK_FULL, ink(2.0 / 3.0), ink(1.0 / 3.0), PAPER_RGB];
+    colours.extend(PAPER_FIBRES);
     colours.extend(WOODS);
-    colours.extend(JAPANESE_GARDEN.seasons.iter().map(|season| season.dress.silk));
+    colours.extend(LACQUERS);
     // Il puntatore: trasparente, poi inchiostro, cordino e carta, se Intuition non li cambia.
-    colours.extend([BLACK, INK_FULL, JAPANESE_GARDEN.seasons[0].dress.cord, PAPER_RGB]);
-    colours.extend(JAPANESE_GARDEN.seasons.iter().map(|season| season.dress.cord));
+    colours.extend([BLACK_RGB, INK_FULL, dress.cord, PAPER_RGB]);
+    colours.extend(season(dress));
     colours.extend([0.35, 0.5, 0.65, 0.8].map(|lightness| rgb_of([lightness, 0.0, 0.0])));
     colours
+}
+
+/// I quattro colori della stagione: la seta schiarita verso la luce del cielo, la seta, la seta in
+/// ombra e il cordino.
+#[must_use]
+pub fn season(dress: &Dress) -> [Rgb; 4] {
+    let silk = lab(dress.silk);
+    [rgb_of(mix(silk, lab(dress.glow), 0.45)), dress.silk, rgb_of(mix(silk, lab(SHADOW), 0.2)), dress.cord]
 }
 
 /// I colori dei fiori da cui si parte, dalle tinte del catalogo: per ogni posto, la media nelle
@@ -109,15 +153,15 @@ fn ramp(palette: Palette) -> [Lab; TONES] {
     [base, mix(base, middle, 0.5), middle, mix(middle, tip, 0.5), tip]
 }
 
-/// I 64 colori fissi, con i colori `flowers` dei fiori.
+/// I 64 colori fissi, con i colori `flowers` dei fiori e quelli della stagione di `dress`.
 ///
 /// # Panics
 ///
 /// Se i colori dei fiori non sono [`FLOWERS`].
 #[must_use]
-pub fn fixed(flowers: &[Lab]) -> Vec<Rgb> {
+pub fn fixed(flowers: &[Lab], dress: &Dress) -> Vec<Rgb> {
     assert_eq!(flowers.len(), FLOWERS, "i colori dei fiori sono {FLOWERS}");
-    let mut colours = interface();
+    let mut colours = interface(dress);
     colours.extend(flowers.iter().map(|colour| rgb_of(*colour)));
     colours
 }
@@ -133,30 +177,52 @@ pub fn outline(fixed: &[Rgb], slot: usize) -> u8 {
     u8::try_from(darkest).unwrap_or(FLOWERS_START)
 }
 
-/// Vero se l'arte può usare l'indice: tutti i fissi tranne il nero delle bande e il puntatore.
+/// Vero se le tavole di fiori e lettere possono usare l'indice: tutti i fissi tranne il nero, il
+/// puntatore e i colori della stagione, che cambiano con il dipinto.
 #[must_use]
 pub fn drawable(index: u8) -> bool {
-    index != BAND && !POINTER.contains(&index) && usize::from(index) < FIXED
+    index != BLACK && !POINTER.contains(&index) && !SEASON.contains(&index) && usize::from(index) < FIXED
+}
+
+/// Il vestito della prima stagione del giardino: per le tavole, che non dipendono dalla stagione.
+#[must_use]
+pub fn first_dress() -> Dress {
+    JAPANESE_GARDEN.seasons[0].dress
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    fn dress() -> Dress {
+        JAPANESE_GARDEN.seasons[2].dress
+    }
+
     #[test]
     fn the_interface_fills_the_indices_before_the_flowers() {
-        let interface = interface();
+        let interface = interface(&dress());
         assert_eq!(interface.len(), usize::from(FLOWERS_START));
         assert_eq!(interface[usize::from(PAPER)], PAPER_RGB);
         assert_eq!(interface[usize::from(INK[0])], INK_FULL);
+        assert_eq!(interface[usize::from(INK_DARK)], INK_DARK_RGB);
         assert_eq!(interface[usize::from(WOOD)], WOODS[3]);
-        assert_eq!(interface[usize::from(SILK) + 3], JAPANESE_GARDEN.seasons[3].dress.silk);
-        assert_eq!(interface[usize::from(CORD) + 2], JAPANESE_GARDEN.seasons[2].dress.cord);
+        assert_eq!(interface[usize::from(GOLD)], WOODS[5]);
+        assert_eq!(interface[usize::from(LACQUER[1])], LACQUERS[1]);
+        assert_eq!(interface[usize::from(SILK[1])], dress().silk);
+        assert_eq!(interface[usize::from(CORD)], dress().cord);
+        assert_eq!(usize::from(GREYS) + 4, usize::from(FLOWERS_START));
+    }
+
+    #[test]
+    fn the_silk_has_a_light_and_a_shaded_tone_of_the_season() {
+        let [light, silk, shade, _] = season(&dress()).map(|colour| lab(colour)[0]);
+        assert!(light > silk && silk > shade);
+        assert_ne!(season(&first_dress()), season(&dress()));
     }
 
     #[test]
     fn the_ink_on_paper_lightens_step_by_step() {
-        let interface = interface();
+        let interface = interface(&dress());
         let lightness = INK.map(|index| lab(interface[usize::from(index)])[0]);
         assert!(lightness[0] < lightness[1] && lightness[1] < lightness[2]);
         assert!(lightness[2] < lab(PAPER_RGB)[0]);
@@ -176,7 +242,7 @@ mod tests {
 
     #[test]
     fn the_fixed_palette_is_the_interface_and_the_flowers() {
-        let fixed = fixed(&flower_seeds());
+        let fixed = fixed(&flower_seeds(), &dress());
         assert_eq!(fixed.len(), FIXED);
         assert_eq!(PAINTING + FIXED, 256);
         assert_eq!(usize::from(PAINTING_START), FIXED);
@@ -185,12 +251,12 @@ mod tests {
     #[test]
     #[should_panic(expected = "i colori dei fiori sono 36")]
     fn the_wrong_number_of_flower_colours_is_refused() {
-        let _ = fixed(&[]);
+        let _ = fixed(&[], &dress());
     }
 
     #[test]
     fn the_outline_of_a_slot_is_the_darkest_tone_of_its_family() {
-        let mut fixed = fixed(&flower_seeds());
+        let mut fixed = fixed(&flower_seeds(), &dress());
         let blue = usize::from(FLOWERS_START) + TONES;
         assert_eq!(outline(&fixed, 1), u8::try_from(blue).unwrap(), "la base è il tono più scuro");
         fixed.swap(blue, blue + 3);
@@ -200,10 +266,11 @@ mod tests {
     }
 
     #[test]
-    fn the_art_never_uses_the_band_the_pointer_or_the_painting() {
-        assert!(!drawable(BAND));
+    fn the_sheets_never_use_the_black_the_pointer_the_season_or_the_painting() {
+        assert!(!drawable(BLACK));
         assert!(POINTER.clone().all(|index| !drawable(index)));
+        assert!(SEASON.clone().all(|index| !drawable(index)));
         assert!(!drawable(PAINTING_START));
-        assert!(drawable(PAPER) && drawable(63));
+        assert!(drawable(PAPER) && drawable(GREYS) && drawable(63));
     }
 }

@@ -1,13 +1,17 @@
 //! Gli asset dell'Amiga 1200 AGA: `hirahira-assets amiga <art> <uscita>`.
 //!
-//! Lo schermo è un Intuition PAL lowres, 320 × 256 a 256 colori ([`palette`]). Lo strumento
-//! scrive in `<uscita>`:
+//! Lo schermo è un Intuition PAL lowres, 320 × 256 a 256 colori ([`palette`]), disposto come dice
+//! [`layout`]. Lo strumento scrive in `<uscita>`:
 //!
-//! - `<dipinto>.iff`: ogni dipinto di `<art>/backgrounds`, intero in 16:9 tra due bande, a 192
-//!   colori suoi più i 64 fissi ([`backdrop`]);
+//! - `<dipinto>.iff`: ogni dipinto di `<art>/backgrounds`, a tutto schermo, con il velo sotto il
+//!   campo, a 192 colori suoi più i 64 fissi, e sopra il kakejiku e l'ema ([`backdrop`],
+//!   [`mount`]). Se in `<art>/amiga` c'è `<dipinto>.png` o `<dipinto>.jpeg`, per esempio una
+//!   versione già in 4:3, si usa quella; `<art>/amiga/crop.txt` sposta il taglio di un dipinto
+//!   ([`backdrop::shifts`]);
 //! - `blossoms-<stagione>.iff` e `.planes`: i fiori del giardino giapponese, dai modelli di
-//!   `<art>/amiga`, in celle di 16 pixel, sui colori fissi, con il contorno e con la maschera
-//!   ([`blossoms`], [`planar`]);
+//!   `<art>/amiga`, in celle di 20 pixel, sui colori fissi, con il contorno scelto e con la
+//!   maschera ([`blossoms`], [`planar`]);
+//! - `digits.iff`, `.planes` e `.metrics`: le cifre del punteggio, a pennello ([`digits`]);
 //! - `font-<misura>.iff`, `.planes` e `.metrics`: EB Garamond in due misure ([`font`]).
 //!
 //! Gli ILBM ([`ilbm`]) si leggono con `datatypes.library`. Tutto è deterministico: gli stessi
@@ -16,9 +20,12 @@
 pub mod backdrop;
 pub mod blossoms;
 pub mod colour;
+pub mod digits;
 pub mod dither;
 pub mod font;
 pub mod ilbm;
+pub mod layout;
+pub mod mount;
 pub mod palette;
 pub mod planar;
 pub mod quantize;
@@ -26,16 +33,15 @@ pub mod quantize;
 use std::fmt;
 use std::path::{Path, PathBuf};
 
-use hirahira_garden::JAPANESE_GARDEN;
-use image::ImageError;
+use hirahira_garden::{Dress, JAPANESE_GARDEN, Season};
+use image::{ImageError, RgbImage};
 
-use self::blossoms::{Shrunk, shrink};
-use self::colour::Rgb;
+use self::blossoms::{Outline, Shrunk, shrink};
+use self::colour::{Lab, Rgb};
 use self::planar::Sheet;
 
-/// Il lato delle celle dei fiori: 16 pixel, così il campo di 6 × 12 celle è di 96 × 192, alto
-/// quanto il dipinto tra le bande.
-pub const BLOSSOM_CELL: u16 = 16;
+/// Il lato delle celle dei fiori: 20 pixel, come le celle del campo ([`layout::CELL`]).
+pub const BLOSSOM_CELL: u16 = layout::CELL.cast_unsigned();
 /// Le misure del font, in pixel per em.
 pub const FONT_SIZES: [u16; 2] = [12, 18];
 
@@ -46,7 +52,7 @@ pub enum Error {
     Io(PathBuf, std::io::Error),
     /// Un'immagine non si decodifica.
     Image(PathBuf, ImageError),
-    /// Un modello non è come deve essere.
+    /// Un modello o un testo non è come deve essere.
     Data(PathBuf, &'static str),
 }
 
@@ -84,11 +90,46 @@ pub fn blossom_masters(art: &Path) -> Result<Vec<(String, Shrunk)>, Error> {
     Ok(shrunk)
 }
 
-/// I 64 colori fissi, con i colori dei fiori rifiniti sui pixel dei modelli ridotti.
+/// I colori dei fiori della tavolozza fissa, rifiniti sui pixel dei modelli ridotti.
 #[must_use]
-pub fn fixed_palette(masters: &[(String, Shrunk)]) -> Vec<Rgb> {
+pub fn flower_colours(masters: &[(String, Shrunk)]) -> Vec<Lab> {
     let samples: Vec<_> = masters.iter().flat_map(|(_, cells)| cells.samples()).collect();
-    palette::fixed(&quantize::refine(&samples, palette::flower_seeds(), backdrop::ROUNDS))
+    quantize::refine(&samples, palette::flower_seeds(), backdrop::ROUNDS)
+}
+
+/// Il vestito della stagione del catalogo che ha il dipinto `name`; quello della prima stagione
+/// del giardino se il dipinto non è nel catalogo.
+#[must_use]
+pub fn dress(name: &str) -> Dress {
+    Season::all()
+        .find(|season| season.set().backdrop.file == name)
+        .map_or_else(palette::first_dress, |season| season.set().dress)
+}
+
+/// Il dipinto `name` da usare sull'Amiga: la versione di `<art>/amiga` se c'è, in PNG o JPEG,
+/// altrimenti `path`.
+///
+/// # Errors
+///
+/// Il dipinto non si legge.
+pub fn painting(art: &Path, name: &str, path: &Path) -> Result<RgbImage, Error> {
+    let own = ["png", "jpeg"].map(|extension| art.join("amiga").join(format!("{name}.{extension}")));
+    let chosen = own.iter().find(|candidate| candidate.exists()).map_or(path, PathBuf::as_path);
+    Ok(image::open(chosen).map_err(|source| Error::Image(chosen.into(), source))?.into_rgb8())
+}
+
+/// Gli spostamenti del taglio da `<art>/amiga/crop.txt`, se c'è.
+///
+/// # Errors
+///
+/// Il file c'è ma non si legge.
+pub fn shifts(art: &Path) -> Result<Vec<(String, f32)>, Error> {
+    let path = art.join("amiga").join("crop.txt");
+    if !path.exists() {
+        return Ok(Vec::new());
+    }
+    let text = std::fs::read_to_string(&path).map_err(|source| Error::Io(path.clone(), source))?;
+    backdrop::shifts(&text).map_err(|problem| Error::Data(path, problem))
 }
 
 /// I dipinti di `<art>/backgrounds`, in ordine di nome.
@@ -116,16 +157,24 @@ pub fn paintings(art: &Path) -> Result<Vec<PathBuf>, Error> {
 pub fn build(art: &Path, out: &Path) -> Result<(), Error> {
     std::fs::create_dir_all(out).map_err(|source| Error::Io(out.into(), source))?;
     let masters = blossom_masters(art)?;
-    let fixed = fixed_palette(&masters);
+    let flowers = flower_colours(&masters);
+    let shifts = shifts(art)?;
     for path in paintings(art)? {
-        let painting = image::open(&path).map_err(|source| Error::Image(path.clone(), source))?.into_rgb8();
-        let picture = backdrop::backdrop(&painting, &fixed, backdrop::DITHER);
-        let name = path.file_stem().unwrap_or_default().to_string_lossy();
+        let name = path.file_stem().unwrap_or_default().to_string_lossy().into_owned();
+        let image = painting(art, &name, &path)?;
+        let dress = dress(&name);
+        let shift = shifts.iter().find(|(painting, _)| *painting == name).map_or(0.0, |(_, shift)| *shift);
+        let fixed = palette::fixed(&flowers, &dress);
+        let picture = backdrop::backdrop(&image, shift, &fixed, dress.veil, backdrop::DITHER);
         write(&out.join(format!("{name}.iff")), &ilbm::encode(&picture))?;
     }
+    let fixed = palette::fixed(&flowers, &palette::first_dress());
     for (season, cells) in &masters {
-        sheet(out, &format!("blossoms-{season}"), &cells.sheet(&fixed), &fixed)?;
+        sheet(out, &format!("blossoms-{season}"), &cells.sheet(&fixed, Outline::CHOSEN), &fixed)?;
     }
+    let numbers = digits::sheet(layout::DIGIT_HEIGHT.cast_unsigned());
+    sheet(out, "digits", &numbers, &fixed)?;
+    write(&out.join("digits.metrics"), &digits::encode(&numbers, layout::DIGIT_HEIGHT.cast_unsigned()))?;
     for size in FONT_SIZES {
         let master = art.join("amiga").join(format!("font-{size}.png"));
         let coverage =

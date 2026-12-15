@@ -4,8 +4,9 @@ use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
-use hirahira_assets::amiga::ilbm::{PAL_LORES, decode};
-use hirahira_assets::amiga::palette::{BAND, PAINTING_START};
+use hirahira_assets::amiga::ilbm::{PAL_LORES, Picture, decode};
+use hirahira_assets::amiga::layout::{EMA, FIELD};
+use hirahira_assets::amiga::palette::PAINTING_START;
 use hirahira_assets::amiga::seasons;
 use image::{GrayImage, Rgb, RgbImage, Rgba, RgbaImage};
 
@@ -17,10 +18,11 @@ fn workspace(name: &str) -> PathBuf {
     root
 }
 
-/// Due dipinti 16:9 a due colori, i modelli dei fiori con un quadrato per tessera e i modelli del
-/// font con una sbarra per lettera.
+/// Due dipinti 16:9, verdi o azzurri a sinistra e chiari a destra (uno è dell'inverno del
+/// giardino, l'altro non è nel catalogo), i modelli dei fiori con un quadrato per tessera e i
+/// modelli del font con una sbarra per lettera.
 fn art(root: &Path) {
-    for (name, colour) in [("garden", [40, 90, 60]), ("sea", [90, 140, 200])] {
+    for (name, colour) in [("garden-winter", [40, 90, 60]), ("sea", [90, 140, 200])] {
         RgbImage::from_fn(64, 36, |x, _| if x < 32 { Rgb(colour) } else { Rgb([230, 220, 200]) })
             .save(root.join(format!("art/backgrounds/{name}.jpeg")))
             .unwrap();
@@ -63,8 +65,20 @@ fn stderr(output: &Output) -> String {
     String::from_utf8_lossy(&output.stderr).into_owned()
 }
 
+fn picture(build: &Path, name: &str) -> Picture {
+    decode(&std::fs::read(build.join(format!("{name}.iff"))).unwrap()).unwrap()
+}
+
+/// Il colore del pixel (`x`, `y`) di un dipinto.
+fn colour(picture: &Picture, x: usize, y: usize) -> [u8; 3] {
+    picture.colours[usize::from(picture.pixels[y * usize::from(picture.width) + x])]
+}
+
+/// Un punto del dipinto tra il kakejiku e l'ema, sotto l'ema: a destra del centro del 16:9.
+const BETWEEN: (usize, usize) = (193, 150);
+
 #[test]
-fn the_amiga_command_writes_paintings_blossoms_and_fonts_that_read_back() {
+fn the_amiga_command_writes_paintings_blossoms_digits_and_fonts_that_read_back() {
     let root = workspace("ok");
     art(&root);
     let output = run(&root, "build");
@@ -75,39 +89,60 @@ fn the_amiga_command_writes_paintings_blossoms_and_fonts_that_read_back() {
         .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
         .collect();
     written.sort();
-    assert_eq!(written.len(), 2 + 4 * 2 + 2 * 3, "{written:?}");
+    assert_eq!(written.len(), 2 + 4 * 2 + 3 + 2 * 3, "{written:?}");
 
-    for name in ["garden", "sea"] {
-        let picture = decode(&std::fs::read(build.join(format!("{name}.iff"))).unwrap()).unwrap();
+    for name in ["garden-winter", "sea"] {
+        let picture = picture(&build, name);
         assert_eq!((picture.width, picture.height, picture.depth, picture.mode), (320, 256, 8, PAL_LORES));
         assert_eq!(picture.colours.len(), 256);
-        assert!(picture.pixels[..320 * 32].iter().all(|&pixel| pixel == BAND), "la banda di sopra");
-        assert!(picture.pixels[320 * 224..].iter().all(|&pixel| pixel == BAND), "la banda di sotto");
-        assert!(picture.pixels[320 * 32..320 * 224].iter().all(|&pixel| pixel >= PAINTING_START));
+        let at =
+            |x: i16, y: i16| picture.pixels[usize::try_from(y).unwrap() * 320 + usize::try_from(x).unwrap()];
+        // Niente bande: il dipinto va dalla prima all'ultima riga, ai lati del kakejiku.
+        assert!(
+            at(10, 0) >= PAINTING_START && at(10, 255) >= PAINTING_START && at(310, 128) >= PAINTING_START
+        );
+        // Il campo è dipinto, velato; kakejiku ed ema sono nei colori fissi.
+        assert!(at(FIELD.x + 30, FIELD.y + 100) >= PAINTING_START);
+        assert!(at(FIELD.x - 4, FIELD.y + 100) < PAINTING_START, "la seta");
+        assert!(at(EMA.x + EMA.width / 2, EMA.y + EMA.height - 6) < PAINTING_START, "l'ema");
+        // A destra del centro il dipinto è chiaro.
+        assert!(colour(&picture, BETWEEN.0, BETWEEN.1)[0] > 150);
     }
+    // I colori della stagione vengono dal catalogo per il giardino, dal primo vestito per gli
+    // altri; quelli dell'ema e della carta sono gli stessi.
+    let (winter, sea) = (picture(&build, "garden-winter"), picture(&build, "sea"));
+    assert_ne!(winter.colours[20..24], sea.colours[20..24]);
+    assert_eq!(winter.colours[..16], sea.colours[..16]);
 
     for season in seasons() {
-        let (width, height) = (96_u16, 112_u16);
+        let (width, height) = (120_u16, 140_u16);
         let name = format!("blossoms-{season}");
-        let picture = decode(&std::fs::read(build.join(format!("{name}.iff"))).unwrap()).unwrap();
+        let picture = picture(&build, &name);
         assert_eq!((picture.width, picture.height, picture.transparent), (width, height, Some(0)));
         assert_eq!(picture.colours.len(), 64, "solo i colori fissi");
         let row = usize::from(width);
-        assert_ne!(picture.pixels[8 * row + 8], 0, "il centro della prima cella è pieno");
+        assert_ne!(picture.pixels[10 * row + 10], 0, "il centro della prima cella è pieno");
         assert_eq!(picture.pixels[0], 0, "l'angolo è trasparente");
-        // Il quadrato del modello va da 4 a 11 nella cella: il contorno gli sta attorno.
-        let edge = picture.pixels[3 * row + 8];
+        // Il quadrato del modello va da 5 a 14 nella cella: il contorno gli sta a destra e sotto.
+        let edge = picture.pixels[10 * row + 15];
         assert!((28..33).contains(&edge), "il contorno è un tono della famiglia gialla: {edge}");
-        assert_eq!(picture.pixels[3 * row + 3], 0, "non in diagonale");
+        assert_eq!(picture.pixels[10 * row + 4], 0, "non a sinistra");
         let planes = std::fs::read(build.join(format!("{name}.planes"))).unwrap();
         let stride = usize::from(width).div_ceil(16) * 2;
         assert_eq!(&planes[0..4], b"HHPL");
         assert_eq!(planes.len(), 24 + 9 * stride * usize::from(height));
         // La maschera, dopo gli 8 piani: il contorno si disegna, l'angolo no.
         let mask = &planes[24 + 8 * stride * usize::from(height)..];
-        assert_eq!(mask[3 * stride + 1] & 0x80, 0x80, "il pixel 8 della riga 3");
+        assert_eq!(mask[10 * stride + 1] & 0x10, 0x10, "il pixel 15 della riga 10");
         assert_eq!(mask[0] & 0x80, 0, "il pixel 0 della riga 0");
     }
+
+    let digits = picture(&build, "digits");
+    assert_eq!(digits.width % 10, 0, "dieci celle in fila");
+    assert!(digits.pixels.iter().any(|&pixel| (1..5).contains(&pixel)), "le cifre sono d'inchiostro");
+    let metrics = std::fs::read(build.join("digits.metrics")).unwrap();
+    assert_eq!((&metrics[0..4], metrics.len()), (&b"HHFM"[..], 4 + 16 + 4 * 10));
+    assert!(build.join("digits.planes").exists());
 
     for size in [12, 18] {
         let picture = decode(&std::fs::read(build.join(format!("font-{size}.iff"))).unwrap()).unwrap();
@@ -161,6 +196,42 @@ fn a_missing_or_misshapen_blossom_master_is_reported() {
 }
 
 #[test]
+fn a_painting_of_its_own_and_a_shifted_crop_change_what_the_amiga_shows() {
+    let root = workspace("own");
+    art(&root);
+    // Un dipinto già in 4:3 tutto rosso al posto del mare, e il giardino tagliato più a sinistra.
+    RgbImage::from_pixel(40, 30, Rgb([200, 30, 30])).save(root.join("art/amiga/sea.png")).unwrap();
+    std::fs::write(root.join("art/amiga/crop.txt"), "# spostamenti\n\ngarden-winter -1\n").unwrap();
+    let output = run(&root, "build");
+    assert!(output.status.success(), "{}", stderr(&output));
+    let build = root.join("build");
+    let sea = colour(&picture(&build, "sea"), BETWEEN.0, BETWEEN.1);
+    assert!(sea[0] > 100 && sea[1] < 60, "rosso: {sea:?}");
+    let garden = colour(&picture(&build, "garden-winter"), BETWEEN.0, BETWEEN.1);
+    assert!(garden[0] < 100, "verde: {garden:?}");
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn a_broken_crop_list_or_painting_of_its_own_is_reported() {
+    broken(
+        "crop",
+        |root| std::fs::write(root.join("art/amiga/crop.txt"), "garden-winter\n").unwrap(),
+        &["crop.txt", "riga non valida"],
+    );
+    broken(
+        "crop-folder",
+        |root| std::fs::create_dir_all(root.join("art/amiga/crop.txt")).unwrap(),
+        &["crop.txt"],
+    );
+    broken(
+        "own-broken",
+        |root| std::fs::write(root.join("art/amiga/sea.jpeg"), b"no").unwrap(),
+        &["amiga/sea.jpeg"],
+    );
+}
+
+#[test]
 fn a_broken_painting_or_paintings_folder_is_reported() {
     broken(
         "painting",
@@ -202,6 +273,16 @@ fn an_output_that_cannot_be_written_is_reported() {
         "planes",
         |root| std::fs::create_dir_all(root.join("build/blossoms-spring.planes")).unwrap(),
         &["blossoms-spring.planes"],
+    );
+    broken(
+        "digits-iff",
+        |root| std::fs::create_dir_all(root.join("build/digits.iff")).unwrap(),
+        &["digits.iff"],
+    );
+    broken(
+        "digits-out",
+        |root| std::fs::create_dir_all(root.join("build/digits.metrics")).unwrap(),
+        &["digits.metrics"],
     );
     broken(
         "metrics-out",

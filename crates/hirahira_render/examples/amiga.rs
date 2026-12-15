@@ -3,10 +3,11 @@
 //! - `blossoms-<stagione>.png`: i sei fiori di ogni stagione del giardino giapponese, una colonna
 //!   per posto e una riga per fotogramma (aperto, aperto per due terzi e per un terzo, bocciolo,
 //!   girato di 30° e di 60°, sagoma di atterraggio), in tessere di [`TILE`] pixel, quattro volte la
-//!   cella da 16 dell'Amiga, con l'alfa. I fiori sono stretti di 15/16 in orizzontale: i pixel PAL
+//!   cella da 20 dell'Amiga, con l'alfa. I fiori sono stretti di 15/16 in orizzontale: i pixel PAL
 //!   sono più larghi che alti, e sullo schermo tornano tondi. Lasciano un pixel per lato al
-//!   contorno, che aggiunge `hirahira-assets`. Le forme fini che a 16 pixel si perdono sono
-//!   semplificate in rig fatti per le celle piccole ([`small`]): il gioco non li usa.
+//!   contorno, che aggiunge `hirahira-assets`: alti 18 pixel, larghi circa 17, 19 con il contorno.
+//!   Le forme fini che a 20 pixel si perdono sono semplificate in rig fatti per le celle piccole
+//!   ([`small`]): il gioco non li usa.
 //! - `font-<misura>.png` e `font-<misura>.txt`: le lettere dell'ASCII stampabile di EB Garamond,
 //!   con l'em alto `<misura>` pixel e stretto anch'esso di 15/16, come copertura da 0 a 255 in una
 //!   griglia di 16 × 6 celle; nel testo, l'origine della penna nella cella e la linea di base, poi
@@ -29,10 +30,14 @@ use hirahira_game::{Background, Bloom, Image, Morph, Scene, Sprite};
 use hirahira_garden::{Blossom, Fill, Palette, Rig, Season, Shape, Whorl};
 use hirahira_render::{Error, Gallery, Layout, Letters, Line, Painting, Rigs};
 
-/// Il lato di una tessera del modello: quattro volte la cella da 16 pixel dell'Amiga.
-const TILE: u32 = 64;
-/// Quanto è grande un fiore nella tessera: 14 pixel su 16 invece di 15, così il contorno ci sta.
-const ROOM: f32 = 14.0 / 15.0;
+/// Il lato di una cella dell'Amiga.
+const CELL: u32 = 20;
+/// Il lato di una tessera del modello: quattro volte la cella dell'Amiga.
+const TILE: u32 = 4 * CELL;
+/// Quanto è grande un fiore nella tessera: un fiore pieno occupa 15/16 della cella, qui 18 pixel
+/// su 20 invece di 18,75, così il contorno di un pixel per lato ci sta.
+#[allow(clippy::cast_precision_loss, reason = "numeri piccoli")]
+const ROOM: f32 = (CELL - 2) as f32 / (CELL as f32 * 15.0 / 16.0);
 /// Il rapporto tra altezza e larghezza di un pixel PAL lowres su uno schermo 4:3: 320 × 256
 /// pixel riempiono un 4:3, quindi un pixel è largo (4/3) / (320/256) = 16/15 della sua altezza.
 const PAL_SQUEEZE: f32 = 15.0 / 16.0;
@@ -301,7 +306,7 @@ fn save(
     Ok(())
 }
 
-/// I rig dei fiori per le celle da 16 pixel: quelli del catalogo, tranne i fiori con forme fini
+/// I rig dei fiori per le celle piccole dell'Amiga: quelli del catalogo, tranne i fiori con forme fini
 /// che a quella misura si perdono, semplificati con gli stessi colori.
 fn small(blossom: Blossom) -> &'static Rig {
     match blossom.flower().name {

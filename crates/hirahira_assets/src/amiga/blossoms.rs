@@ -6,9 +6,10 @@
 //! l'alfa premoltiplicata; un pixel si disegna se è coperto almeno a metà. La sagoma di
 //! atterraggio è velata: si disegna a scacchi, un pixel sì e uno no, dove si vede appena.
 //!
-//! Attorno a ogni fiore, dentro la sua cella, c'è un contorno di un pixel nel tono più scuro della
-//! sua famiglia di colore: stacca il fiore dal dipinto anche dove il dipinto ha lo stesso colore,
-//! come il sakura sui ciliegi. La sagoma non ha contorno.
+//! Attorno a ogni fiore, dentro la sua cella, può esserci un contorno di un pixel nel tono più
+//! scuro della sua famiglia di colore ([`Outline`]): stacca il fiore dal dipinto anche dove il
+//! dipinto ha lo stesso colore, come il sakura sui ciliegi. Con il velo sotto il campo basta il
+//! contorno sul lato in ombra, a destra e sotto, come un'ombra portata. La sagoma non ha contorno.
 
 use image::RgbaImage;
 
@@ -27,6 +28,34 @@ pub const GHOST: u16 = 6;
 pub const SHOWN: f32 = 0.5;
 /// La copertura da cui un pixel della sagoma si disegna, a scacchi.
 pub const GHOST_SHOWN: f32 = 0.1;
+
+/// Il contorno dei fiori.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Outline {
+    /// Tutto attorno.
+    Full,
+    /// Solo sul lato in ombra: a destra e sotto, con la luce dall'alto a sinistra.
+    Shaded,
+    /// Nessuno.
+    None,
+}
+
+impl Outline {
+    /// Il contorno degli asset del gioco.
+    pub const CHOSEN: Self = Self::Shaded;
+    /// Tutti, per i confronti.
+    pub const ALL: [Self; 3] = [Self::Full, Self::Shaded, Self::None];
+
+    /// Il nome nei file dei confronti.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Full => "full",
+            Self::Shaded => "shaded",
+            Self::None => "none",
+        }
+    }
+}
 
 /// Un modello ridotto: luce lineare con l'alfa premoltiplicata.
 #[derive(Clone, Debug, PartialEq)]
@@ -106,9 +135,9 @@ impl Shrunk {
     }
 
     /// La tavola sulla tavolozza `fixed`: ogni pixel che si disegna prende il colore più vicino
-    /// tra quelli che l'arte può usare; poi i fiori, sagome escluse, prendono il contorno.
+    /// tra quelli che l'arte può usare; poi i fiori, sagome escluse, prendono il contorno `outline`.
     #[must_use]
-    pub fn sheet(&self, fixed: &[Rgb]) -> Sheet {
+    pub fn sheet(&self, fixed: &[Rgb], outline: Outline) -> Sheet {
         let usable: Vec<(u8, Lab)> = (0_u8..=255)
             .zip(fixed)
             .filter(|(index, _)| drawable(*index))
@@ -122,13 +151,19 @@ impl Shrunk {
                 sheet.mask[at] = true;
             }
         }
-        self.outline(&mut sheet, fixed);
+        self.outline(&mut sheet, fixed, outline);
         sheet
     }
 
     /// Il contorno: ogni pixel vuoto accanto a un pixel del fiore, in orizzontale o in verticale e
-    /// nella stessa cella, prende il tono più scuro della famiglia del posto.
-    fn outline(&self, sheet: &mut Sheet, fixed: &[Rgb]) {
+    /// nella stessa cella, prende il tono più scuro della famiglia del posto. Sul lato in ombra,
+    /// solo se il fiore gli sta a sinistra o sopra.
+    fn outline(&self, sheet: &mut Sheet, fixed: &[Rgb], kind: Outline) {
+        let sides: &[(isize, isize)] = match kind {
+            Outline::Full => &[(1, 0), (-1, 0), (0, 1), (0, -1)],
+            Outline::Shaded => &[(-1, 0), (0, -1)],
+            Outline::None => &[],
+        };
         let (width, cell) = (self.width(), usize::from(self.cell));
         let colours: Vec<u8> = (0..usize::from(SLOTS)).map(|slot| outline(fixed, slot)).collect();
         let filled = sheet.mask.clone();
@@ -139,8 +174,9 @@ impl Shrunk {
             let inside = |(nx, ny): (usize, usize)| {
                 (left..left + cell).contains(&nx) && (top..top + cell).contains(&ny)
             };
-            let near = [(x + 1, y), (x.wrapping_sub(1), y), (x, y + 1), (x, y.wrapping_sub(1))]
-                .into_iter()
+            let near = sides
+                .iter()
+                .map(|&(dx, dy)| (x.wrapping_add_signed(dx), y.wrapping_add_signed(dy)))
                 .any(|(nx, ny)| inside((nx, ny)) && filled[ny * width + nx]);
             if near {
                 sheet.pixels[at] = colours[x / cell];
@@ -161,7 +197,11 @@ pub fn over([r, g, b, alpha]: [f32; 4], under: Rgb) -> Rgb {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::amiga::palette::{BAND, PAPER, fixed, flower_seeds};
+    use crate::amiga::palette::{BLACK, PAPER, first_dress, flower_seeds};
+
+    fn fixed(flowers: &[Lab]) -> Vec<Rgb> {
+        crate::amiga::palette::fixed(flowers, &first_dress())
+    }
 
     /// Un modello con tessere di `tile` pixel: in ogni tessera, un quadrato pieno al centro di
     /// metà lato, del colore dato, e il resto trasparente.
@@ -197,14 +237,14 @@ mod tests {
     fn covered_pixels_take_the_nearest_fixed_colour_and_the_rest_stay_transparent() {
         let fixed = fixed(&flower_seeds());
         let shrunk = shrink(&master(8, [242, 235, 217]), 4).unwrap();
-        let sheet = shrunk.sheet(&fixed);
+        let sheet = shrunk.sheet(&fixed, Outline::Full);
         assert_eq!((sheet.cell, sheet.grid), ((4, 4), (6, 7)));
         let width = 24;
         // La prima cella: pieno al centro, vuoto ai bordi.
         assert!(sheet.mask[width + 1] && sheet.mask[2 * width + 2]);
         assert!(!sheet.mask[0] && !sheet.mask[3]);
         assert_eq!(sheet.pixels[width + 1], PAPER);
-        assert_eq!(sheet.pixels[0], BAND);
+        assert_eq!(sheet.pixels[0], BLACK);
     }
 
     #[test]
@@ -214,7 +254,7 @@ mod tests {
         let master = RgbaImage::from_fn(48, 56, |x, y| {
             if x % 8 >= 4 && y % 8 >= 4 { image::Rgba([242, 235, 217, 255]) } else { image::Rgba([0; 4]) }
         });
-        let sheet = shrink(&master, 4).unwrap().sheet(&fixed);
+        let sheet = shrink(&master, 4).unwrap().sheet(&fixed, Outline::Full);
         let width = 24;
         let blue = outline(&fixed, 1);
         // La seconda cella della prima riga: il fiore è il quadrato in basso a destra.
@@ -228,10 +268,26 @@ mod tests {
     }
 
     #[test]
+    fn the_shaded_outline_falls_right_and_below_and_none_leaves_the_flower_bare() {
+        let fixed = fixed(&flower_seeds());
+        // Un quadrato pieno di 2 × 2 al centro di ogni cella da 4.
+        let shrunk = shrink(&master(8, [242, 235, 217]), 4).unwrap();
+        let width = 24;
+        let shaded = shrunk.sheet(&fixed, Outline::Shaded);
+        assert!(shaded.mask[width + 3] && shaded.mask[3 * width + 1], "a destra e sotto");
+        assert!(!shaded.mask[width] && !shaded.mask[1], "non a sinistra né sopra");
+        let bare = shrunk.sheet(&fixed, Outline::None);
+        assert!(!bare.mask[width + 3] && !bare.mask[width]);
+        assert!(bare.mask[width + 1]);
+        assert_eq!(Outline::ALL.map(Outline::name), ["full", "shaded", "none"]);
+        assert_eq!(Outline::CHOSEN, Outline::Shaded);
+    }
+
+    #[test]
     fn the_landing_silhouette_is_drawn_as_a_checkerboard() {
         let fixed = fixed(&flower_seeds());
         let shrunk = shrink(&master(8, [242, 235, 217]), 4).unwrap();
-        let sheet = shrunk.sheet(&fixed);
+        let sheet = shrunk.sheet(&fixed, Outline::Full);
         let width = 24;
         let ghost = 6 * 4 * width;
         assert!(sheet.mask[ghost + width + 1], "(1, 25): la somma è pari");
