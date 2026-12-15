@@ -1,6 +1,6 @@
 //! Gli asset incorporati nell'eseguibile, da `assets/build/amiga`: i quattro dipinti del
-//! giardino, con kakejiku ed ema già dipinti, le tavole dei fiori e le cifre del punteggio, circa
-//! 380 KB.
+//! giardino, con kakejiku ed ema già dipinti, le tavole dei fiori e le cifre del punteggio, tutti
+//! in chunky compressi ([`crate::unpack`]).
 //!
 //! Stanno in una sezione loro, `.assets`, che diventa un hunk di dati separato da quello del
 //! codice (`game.ld`): AmigaDOS li carica dove c'è memoria, di solito in Fast RAM, e il gioco
@@ -15,15 +15,15 @@ macro_rules! asset {
     };
 }
 
-asset!(GARDEN_SPRING, "garden-spring.iff");
-asset!(GARDEN_SUMMER, "garden-summer.iff");
-asset!(GARDEN_AUTUMN, "garden-autumn.iff");
-asset!(GARDEN_WINTER, "garden-winter.iff");
-asset!(BLOSSOMS_SPRING, "blossoms-spring.planes");
-asset!(BLOSSOMS_SUMMER, "blossoms-summer.planes");
-asset!(BLOSSOMS_AUTUMN, "blossoms-autumn.planes");
-asset!(BLOSSOMS_WINTER, "blossoms-winter.planes");
-asset!(DIGITS, "digits.planes");
+asset!(GARDEN_SPRING, "garden-spring.hhp");
+asset!(GARDEN_SUMMER, "garden-summer.hhp");
+asset!(GARDEN_AUTUMN, "garden-autumn.hhp");
+asset!(GARDEN_WINTER, "garden-winter.hhp");
+asset!(BLOSSOMS_SPRING, "blossoms-spring.hhs");
+asset!(BLOSSOMS_SUMMER, "blossoms-summer.hhs");
+asset!(BLOSSOMS_AUTUMN, "blossoms-autumn.hhs");
+asset!(BLOSSOMS_WINTER, "blossoms-winter.hhs");
+asset!(DIGITS, "digits.hhs");
 asset!(METRICS, "digits.metrics");
 
 /// Il dipinto della stagione `season` del giardino, da 0, primavera, a 3, inverno.

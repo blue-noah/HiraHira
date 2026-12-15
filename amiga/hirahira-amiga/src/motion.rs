@@ -315,7 +315,10 @@ mod tests {
             let place = follow.place(&game, 0).unwrap();
             let offset = (place.satellite.0 - place.pivot.0, place.satellite.1 - place.pivot.1);
             let reach = offset.0 * offset.0 + offset.1 * offset.1;
-            assert!((361..=441).contains(&reach), "sempre a una cella: {offset:?}");
+            assert!(
+                ((CELL - 1) * (CELL - 1)..=(CELL + 1) * (CELL + 1)).contains(&reach),
+                "sempre a una cella: {offset:?}"
+            );
             angles.push(offset);
             game.step(Buttons::NONE);
             follow.observe(&game);

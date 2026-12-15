@@ -314,6 +314,8 @@ pub mod graphics {
 
     /// Il modo PAL lowres.
     pub const PAL_LORES: u32 = 0x0002_1000;
+    /// `PAL_MONITOR_ID | HIRESLACE_KEY`: hires interlacciato, 640 × 512.
+    pub const PAL_HIRES_LACE: u32 = 0x0002_9004;
     /// `SETCHIPREV_BEST`: il chipset migliore che c'è.
     pub const CHIP_REV_BEST: u32 = 0xFFFF_FFFF;
     /// `GFXF_AA_ALICE`: AGA acceso.

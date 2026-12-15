@@ -1,14 +1,14 @@
-//! I petali che il vento porta via quando un gruppo sboccia, sugli sprite pari 4 e 6: piccoli, a
-//! tre colori, riusati in verticale con la catena del DMA ([`crate::sprites::Chain`]). Il moto è
+//! I petali che il vento porta via quando un gruppo sboccia, sullo sprite pari 6: piccoli, a
+//! tre colori, con i pixel grandi due volte come nella lowres, riusati in verticale con la catena del DMA ([`crate::sprites::Chain`]). Il moto è
 //! quello del desktop (`hirahira_game`, `particles.rs`), in virgola fissa e misurato in celle:
 //! partono con una spinta verso destra e un poco verso l'alto, il vento li porta a destra e la
 //! gravità li fa scendere piano; in più ondeggiano di lato e girano su se stessi, con quattro
 //! disegni, e alla fine della vita si fanno piccoli.
 //!
 //! **I colori.** Uno sprite solo ha tre colori, i posti 4 × (n / 2) + 1–3 del banco dei pari
-//! (224–239, [`crate::sprites::SPARE`]): ogni canale ha i petali di un tipo di fiore, o della
-//! brina, nei suoi toni (`app.rs`). Se un gruppo nuovo è di un tipo che non ha un canale, prende
-//! quello con meno petali in volo, e quei petali finiscono.
+//! (224–239, [`crate::sprites::SPARE`]): il canale ha i petali di un tipo di fiore, o della
+//! brina, nei suoi toni (`app.rs`). Con lo schermo hires gli altri canali servono alla coppia e ai
+//! quadrati: se un gruppo nuovo è di un altro tipo, i petali di prima finiscono.
 //!
 //! **Le catene.** I petali di un canale si ordinano dall'alto e si uniscono in pezzi: due petali
 //! vicini in verticale stanno nello stesso pezzo se insieme sono larghi al più 64 pixel, se no il
@@ -19,11 +19,11 @@ use core::ops::Range;
 
 use crate::look::{CELL, SCREEN_HEIGHT, SCREEN_WIDTH};
 use crate::motion::{PIXEL, TURN, sine};
-use crate::sprites::{FIRST_LINE, Shape, Strip, WIDTH};
+use crate::sprites::{Chunky, FIRST_ROW, WIDTH};
 
-/// I canali dei petali: due sprite pari, con i colori del banco dei pari.
-pub const CHANNELS: [usize; 2] = [4, 6];
-/// I petali in volo al più, in tutti e due i canali.
+/// Il canale dei petali: uno sprite pari, con i colori del banco dei pari.
+pub const CHANNELS: [usize; 1] = [6];
+/// I petali in volo al più.
 pub const MAX: usize = 16;
 /// Le righe dell'immagine dei petali di un canale: tutti i petali uno sotto l'altro.
 pub const STRIP_LINES: usize = MAX * LINES;
@@ -31,8 +31,8 @@ pub const STRIP_LINES: usize = MAX * LINES;
 pub const SEGMENTS: usize = MAX;
 
 /// I disegni di un petale che gira, e quello piccolo della fine: `1` il corpo, `2` la luce, `3`
-/// l'ombra. Con le celle di 20 pixel, circa un terzo di cella come sul desktop; larghi al più
-/// [`WIDE`] e alti al più [`TALL`].
+/// l'ombra. Con i pixel grandi [`SCALE`] volte, circa un terzo di cella come sul desktop; larghi
+/// al più [`WIDE`] e alti al più [`TALL`] pixel dello schermo.
 pub const ART: [&[&str]; FRAMES] = [
     &[".1122..", "111122.", "1111113", ".13333."],
     &["..122", ".1122", "11113", "1113.", ".33.."],
@@ -45,10 +45,13 @@ type Piece = ((i16, i16), i16, u32);
 
 /// I disegni.
 pub const FRAMES: usize = 5;
+/// Quanto è grande un pixel dei disegni, in pixel dello schermo.
+pub const SCALE: usize = 2;
 /// La larghezza e l'altezza di un petale, al più.
-pub const WIDE: i16 = 7;
+pub const WIDE: i16 = 7 * 2;
 /// L'altezza.
-pub const TALL: i16 = 5;
+pub const TALL: i16 = 5 * 2;
+const _: () = assert!(WIDE as usize == 7 * SCALE && TALL as usize == 5 * SCALE);
 #[allow(clippy::cast_sign_loss, reason = "positiva")]
 const LINES: usize = TALL as usize;
 
@@ -111,36 +114,29 @@ pub type Segment = ((i16, i16), Range<usize>);
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Petals {
     items: [Option<Petal>; MAX],
-    kinds: [Option<Kind>; 2],
+    kinds: [Option<Kind>; CHANNELS.len()],
     random: u32,
 }
 
 impl Petals {
     /// Nessun petale.
-    pub const NEW: Self = Self { items: [None; MAX], kinds: [None; 2], random: 0x2545_F491 };
+    pub const NEW: Self = Self { items: [None; MAX], kinds: [None; CHANNELS.len()], random: 0x2545_F491 };
 
-    /// Il tipo dei petali del canale `channel`, da 0 a 1.
+    /// Il tipo dei petali del canale `channel`.
     #[must_use]
     pub fn kind(&self, channel: usize) -> Option<Kind> {
         self.kinds.get(channel).copied().flatten()
     }
 
-    /// Il canale per i petali di `kind`: quello che li ha già, o quello con meno petali in volo,
-    /// i cui petali finiscono. Vero in più se i colori del canale cambiano.
+    /// Il canale per i petali di `kind`: se ha petali di un altro tipo, quelli finiscono. Vero in
+    /// più se i colori del canale cambiano.
     pub fn claim(&mut self, kind: Kind) -> (usize, bool) {
-        if let Some(channel) = self.kinds.iter().position(|had| *had == Some(kind)) {
-            return (channel, false);
+        if self.kinds[0] == Some(kind) {
+            return (0, false);
         }
-        let flying =
-            |channel: usize| self.items.iter().flatten().filter(|petal| petal.channel == channel).count();
-        let channel = usize::from(flying(1) < flying(0));
-        for slot in &mut self.items {
-            if slot.is_some_and(|petal| petal.channel == channel) {
-                *slot = None;
-            }
-        }
-        self.kinds[channel] = Some(kind);
-        (channel, true)
+        self.items = [None; MAX];
+        self.kinds[0] = Some(kind);
+        (0, true)
     }
 
     /// Un petale nuovo sul canale `channel`, attorno al centro `(x, y)` di una cella, in pixel:
@@ -158,7 +154,7 @@ impl Petals {
             age: 0,
             phase: self.between(0, TURN),
             spin: u16::try_from(self.between(8, 24)).unwrap_or(16),
-            channel: channel.min(1),
+            channel: channel.min(CHANNELS.len() - 1),
         };
         self.items[slot] = Some(petal);
     }
@@ -189,12 +185,11 @@ impl Petals {
     }
 
     /// I petali del canale `channel` in questo momento: li mette uno sotto l'altro in `strip`, con
-    /// i disegni `shapes`, e scrive in `segments` i pezzi della catena, dall'alto. Dà quanti pezzi.
+    /// i loro disegni, e scrive in `segments` i pezzi della catena, dall'alto. Dà quanti pezzi.
     pub fn layout<const H: usize>(
         &self,
         channel: usize,
-        shapes: &[Shape; FRAMES],
-        strip: &mut Strip<H>,
+        strip: &mut Chunky<64, H>,
         segments: &mut [Option<Segment>; SEGMENTS],
     ) -> usize {
         // I petali visibili del canale, dall'alto.
@@ -202,7 +197,7 @@ impl Petals {
         let mut count = 0;
         for petal in self.items.iter().flatten().filter(|petal| petal.channel == channel) {
             let ((x, y), frame) = petal.look();
-            if x >= 0 && y >= FIRST_LINE && y + TALL <= SCREEN_HEIGHT {
+            if x >= 0 && y >= FIRST_ROW && y + TALL <= SCREEN_HEIGHT {
                 shown[count] = Some(((x, y), frame));
                 count += 1;
             }
@@ -215,8 +210,9 @@ impl Petals {
         for (index, &((x, y), _)) in shown.iter().flatten().enumerate() {
             let bit = 1 << index;
             match used.checked_sub(1).and_then(|last| pieces[last].as_mut()) {
-                // Abbastanza sotto il pezzo di prima: uno nuovo, dopo una riga vuota.
-                Some((_, bottom, _)) if y > *bottom => {}
+                // Abbastanza sotto il pezzo di prima: uno nuovo, dopo una riga vuota in tutti e
+                // due i semiquadri.
+                Some((_, bottom, _)) if y >= *bottom + 4 => {}
                 Some(((left, _), bottom, members)) => {
                     let right = shown.iter().flatten().enumerate().filter(|(at, _)| *members >> at & 1 == 1);
                     let right = right.map(|(_, ((x, _), _))| *x + WIDE).max().unwrap_or(*left).max(x + WIDE);
@@ -248,7 +244,7 @@ impl Petals {
             {
                 let column = usize::try_from(x - left).unwrap_or(0);
                 let line = i32::try_from(start).unwrap_or(0) + i32::from(y - top);
-                strip.place(&shapes[frame], column, line);
+                strip.art(ART[frame], column, usize::try_from(line).unwrap_or(0), SCALE);
             }
             let height = usize::try_from(bottom - top).unwrap_or(0);
             *segment = Some(((*left, *top), start..start + height));
@@ -272,12 +268,6 @@ impl Default for Petals {
     fn default() -> Self {
         Self::NEW
     }
-}
-
-/// I disegni dei petali, pronti per gli sprite.
-#[must_use]
-pub fn shapes() -> [Shape; FRAMES] {
-    ART.map(Shape::art)
 }
 
 #[cfg(test)]
@@ -346,26 +336,21 @@ mod tests {
     }
 
     #[test]
-    fn a_kind_keeps_its_channel_and_a_new_one_takes_the_emptier() {
+    fn a_kind_keeps_the_channel_and_a_new_one_ends_the_petals_of_the_old() {
         let mut petals = Petals::NEW;
         assert_eq!(petals.claim(Kind::Blossom(2)), (0, true));
         assert_eq!(petals.claim(Kind::Blossom(2)), (0, false));
         petals.spawn(0, centre());
-        assert_eq!(petals.claim(Kind::Frost), (1, true));
-        petals.spawn(1, centre());
-        petals.spawn(1, centre());
-        assert_eq!(petals.kind(1), Some(Kind::Frost));
-        // Il terzo tipo prende il canale con meno petali, e quelli finiscono.
-        assert_eq!(petals.claim(Kind::Blossom(4)), (0, true));
-        assert_eq!(petals.items.iter().flatten().filter(|petal| petal.channel == 0).count(), 0);
-        assert_eq!(petals.items.iter().flatten().filter(|petal| petal.channel == 1).count(), 2);
-        assert_eq!(petals.kind(0), Some(Kind::Blossom(4)));
+        petals.spawn(3, centre());
+        assert_eq!(petals.items.iter().flatten().filter(|petal| petal.channel == 0).count(), 2);
+        assert_eq!(petals.claim(Kind::Frost), (0, true));
+        assert!(petals.is_empty());
+        assert_eq!(petals.kind(0), Some(Kind::Frost));
         assert_eq!(petals.kind(7), None);
     }
 
     #[test]
     fn petals_close_together_share_a_piece_and_far_ones_get_their_own_after_a_blank_line() {
-        let shapes = shapes();
         let mut petals = Petals::NEW;
         let place = |petals: &mut Petals, slot: usize, x: i16, y: i16| {
             // Fase zero: il seno è zero e non ondeggia.
@@ -381,23 +366,23 @@ mod tests {
             };
             petals.items[slot] = Some(petal);
         };
-        place(&mut petals, 0, 100, 50);
-        place(&mut petals, 1, 130, 52);
-        place(&mut petals, 2, 100, 50 + TALL);
-        place(&mut petals, 3, 300, 54);
-        place(&mut petals, 4, 100, 200);
-        let mut strip = Strip::<STRIP_LINES>::EMPTY;
+        place(&mut petals, 0, 200, 100);
+        place(&mut petals, 1, 240, 104);
+        place(&mut petals, 2, 200, 100 + TALL);
+        place(&mut petals, 3, 600, 108);
+        place(&mut petals, 4, 200, 400);
+        let mut strip = Chunky::<64, STRIP_LINES>::EMPTY;
         let mut segments = [const { None }; SEGMENTS];
-        assert_eq!(petals.layout(0, &shapes, &mut strip, &mut segments), 2);
+        assert_eq!(petals.layout(0, &mut strip, &mut segments), 2);
         // I primi due nello stesso pezzo; il terzo tocca il pezzo ma ci sta; il quarto è troppo a
         // destra e per ora non si vede; il quinto ha il suo pezzo.
         let (corner, lines) = segments[0].clone().unwrap();
-        assert_eq!(corner, (100, 50));
+        assert_eq!(corner, (200, 100));
         assert_eq!(lines, 0..usize::try_from(2 * TALL).unwrap());
         let (corner, lines) = segments[1].clone().unwrap();
-        assert_eq!((corner, lines.len()), ((100, 200), LINES));
+        assert_eq!((corner, lines.len()), ((200, 400), LINES));
         assert_eq!(strip.height, lines.end);
-        assert_ne!(strip.lines[0], [0; 8], "il disegno del primo petale");
-        assert!(petals.layout(1, &shapes, &mut strip, &mut segments) == 0 && segments[0].is_none());
+        assert!(strip.lines[0].iter().any(|pixel| *pixel != 0), "il disegno del primo petale");
+        assert!(petals.layout(1, &mut strip, &mut segments) == 0 && segments[0].is_none());
     }
 }

@@ -11,12 +11,15 @@
 pub mod arguments;
 pub mod bloom;
 pub mod controls;
+pub mod copper;
 pub mod field;
 pub mod formats;
 pub mod look;
 pub mod motion;
 pub mod petals;
+pub mod planar;
 pub mod sprites;
+pub mod unpack;
 
 #[cfg(target_arch = "m68k")]
 mod app;

@@ -47,8 +47,6 @@ pub enum Frame {
     Turned30,
     /// Girato di 60°.
     Turned60,
-    /// La sagoma di atterraggio, velata a scacchi.
-    Ghost,
 }
 
 /// Che cosa disegnare in una cella.
@@ -76,35 +74,28 @@ pub enum Sprite {
     },
 }
 
-/// Il quadrato di dove atterrerà un fiore, riga per riga in una cella, allineato a sinistra in
-/// una parola lunga: un contorno di un pixel senza i pixel d'angolo, alto 9/10 della cella come un
-/// fiore aperto, e largo 15/16 dell'altezza, al centro. Un pixel PAL, lowres 320 × 256 come hires
-/// interlacciato 640 × 512, è largo 16/15 della sua altezza: così sullo schermo è un quadrato. Con
-/// le celle di 20 pixel è largo 17 e alto 18, dalla colonna 2 e dalla riga 1.
-pub const OUTLINE: [u32; CELL as usize] = {
-    const SIDE: u32 = CELL.cast_unsigned() as u32;
-    const HEIGHT: u32 = SIDE * 9 / 10;
-    const WIDTH: u32 = (HEIGHT * 15 + 8) / 16;
-    const TOP: usize = ((SIDE - HEIGHT) / 2) as usize;
-    const BOTTOM: usize = TOP + HEIGHT as usize - 1;
-    const LEFT: u32 = (SIDE - WIDTH).div_ceil(2);
-    const RIGHT: u32 = LEFT + WIDTH - 1;
-    let mut rows = [0; CELL as usize];
-    let mut y = TOP;
-    while y <= BOTTOM {
-        let mut x = LEFT;
-        while x <= RIGHT {
-            let edge = y == TOP || y == BOTTOM || x == LEFT || x == RIGHT;
-            let corner = (y == TOP || y == BOTTOM) && (x == LEFT || x == RIGHT);
-            if edge && !corner {
-                rows[y] |= 1 << (31 - x);
-            }
-            x += 1;
-        }
-        y += 1;
+/// Il quadrato di dove atterrerà un fiore: vero se il pixel (`x`, `y`) della cella è sul suo
+/// contorno, di due pixel e senza gli angoli, alto 9/10 della cella come un fiore aperto e largo
+/// 15/16 dell'altezza, al centro. Un pixel PAL hires interlacciato è largo 16/15 della sua
+/// altezza: così sullo schermo è un quadrato. Con le celle di 40 pixel è alto 36 dalla riga 2, e
+/// largo 34 dalla colonna 3.
+#[must_use]
+pub const fn outline(x: usize, y: usize) -> bool {
+    const SIDE: usize = CELL.cast_unsigned() as usize;
+    const HEIGHT: usize = SIDE * 9 / 10;
+    const WIDTH: usize = (HEIGHT * 15 + 8) / 16;
+    const TOP: usize = (SIDE - HEIGHT) / 2;
+    const BOTTOM: usize = TOP + HEIGHT - 1;
+    const LEFT: usize = (SIDE - WIDTH).div_ceil(2);
+    const RIGHT: usize = LEFT + WIDTH - 1;
+    const THICK: usize = layout::LINE.cast_unsigned() as usize;
+    if x < LEFT || x > RIGHT || y < TOP || y > BOTTOM {
+        return false;
     }
-    rows
-};
+    let side = x < LEFT + THICK || x + THICK > RIGHT;
+    let end = y < TOP + THICK || y + THICK > BOTTOM;
+    (side || end) && !(side && end)
+}
 
 /// Uno sprite di una cella sullo schermo. `skip` righe in alto restano fuori, sopra il campo.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -359,10 +350,10 @@ mod tests {
     }
 
     #[test]
-    fn the_field_fills_the_screen_but_eight_rows_above_and_below() {
-        assert_eq!((FIELD.x, FIELD.y, FIELD.width, FIELD.height), (64, 8, 120, 240));
-        assert_eq!(FIELD.bottom(), 248);
-        assert_eq!(CELL, 20);
+    fn the_field_fills_the_screen_but_sixteen_rows_above_and_below() {
+        assert_eq!((FIELD.x, FIELD.y, FIELD.width, FIELD.height), (128, 16, 240, 480));
+        assert_eq!(FIELD.bottom(), 496);
+        assert_eq!(CELL, 40);
         assert!(EMA_CHANGING.x > FIELD.right());
     }
 
@@ -525,15 +516,15 @@ mod tests {
     }
 
     #[test]
-    fn the_landing_outline_is_a_rounded_square_as_big_as_an_open_blossom() {
-        let bits = |row: u32| (row.count_ones(), row.leading_zeros(), 31 - row.trailing_zeros());
-        assert_eq!(OUTLINE[0], 0);
-        assert_eq!(bits(OUTLINE[1]), (15, 3, 17), "il lato in alto, senza angoli");
-        assert_eq!(bits(OUTLINE[9]), (2, 2, 18));
-        assert_eq!(bits(OUTLINE[18]), (15, 3, 17));
-        assert_eq!(OUTLINE[19], 0);
-        // 17 pixel lowres PAL sono larghi 17 × 16/15 ≈ 18 righe: un quadrato.
-        assert_eq!((18 - 2 + 1) * 16 / 15, 18 - 1 + 1);
+    fn the_landing_outline_is_a_square_as_big_as_an_open_blossom_without_corners() {
+        let row = |y: usize| (0..40).filter(|&x| outline(x, y)).collect::<Vec<_>>();
+        assert!(row(0).is_empty() && row(1).is_empty() && row(38).is_empty());
+        assert_eq!((row(2).len(), row(2)[0], *row(2).last().unwrap()), (30, 5, 34), "il lato in alto");
+        assert_eq!(row(20), [3, 4, 35, 36]);
+        assert_eq!(row(37).len(), 30);
+        assert!(!outline(3, 2) && !outline(40, 20));
+        // 34 pixel hires interlacciati sono larghi 34 × 16/15 ≈ 36 righe: un quadrato.
+        assert_eq!(34 * 16 / 15, 36);
     }
 
     #[test]

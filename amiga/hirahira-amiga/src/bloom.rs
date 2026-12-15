@@ -5,12 +5,11 @@
 //! ricompongono una volta con il dipinto. Così uno sboccio costa due ricomposizioni per cella
 //! invece di una ogni tre tick, e funziona uguale in qualunque risoluzione.
 //!
-//! **I colori riservati.** Sono quelli del banco degli sprite pari, 224–239 ([`SPARE`]), che non
-//! servono agli sprite pari: il trasparente di ogni coppia di canali, i tre colori del canale 2,
-//! che è unito al 3 e legge il banco dei dispari, e nessuno di quelli del puntatore e dei petali.
-//! Sono sette. I colori dei fiori del gruppo, tutti i fotogrammi aperti delle varietà che ci sono,
-//! si riducono a sette come quelli della coppia ([`Bank::choose_few`]): il primo fotogramma
-//! dello sboccio è il fiore com'era, con pochi toni fusi, e da lì parte il lampo.
+//! **I colori riservati.** Sono gli 8 colori 24–31 dello schermo, che i dipinti lasciano liberi
+//! (`hirahira_assets`): il copper li carica in cima allo schermo ([`crate::copper`]). I colori dei
+//! fiori del gruppo, tutti i fotogrammi aperti delle varietà che ci sono, si riducono a otto come
+//! quelli della coppia ([`Bank::choose_few`]): il primo fotogramma dello sboccio è il fiore
+//! com'era, con pochi toni fusi, e da lì parte il lampo.
 //!
 //! **Il tempo.** Il lampo e la dissolvenza seguono i tick del core da quando i colori sono pronti:
 //! la carica per 10/36 della raffica, come sul desktop, e la dissolvenza fino a 35/36: arriva al
@@ -18,35 +17,20 @@
 //! ogni anello della catena. Un solo gruppo alla volta: se il precedente ha ancora celle nei colori
 //! riservati, quello dopo resta fermo nei suoi colori finché si liberano (`app.rs`).
 
-use crate::sprites::{Bank, Near, SPARE, single_colours};
-
-/// I canali degli sprite pari che usano il banco dei pari con colori loro: il puntatore e i
-/// petali ([`crate::petals::CHANNELS`]).
-const EVEN_CHANNELS: [usize; 3] = [0, crate::petals::CHANNELS[0], crate::petals::CHANNELS[1]];
+use crate::copper::{BLOOM_COUNT, BLOOM_FIRST};
+use crate::sprites::{Bank, Near};
 
 /// Quanti colori riservati ha lo sboccio.
-pub const COUNT: usize = 7;
+pub const COUNT: usize = BLOOM_COUNT;
 
-/// I colori riservati, nel banco degli sprite pari: quelli che nessuno sprite pari legge.
+/// I colori riservati.
 pub const SLOTS: [usize; COUNT] = {
     let mut slots = [0; COUNT];
-    let mut next = 0;
     let mut index = 0;
-    while index < 16 {
-        let mut taken = false;
-        let mut channel = 0;
-        while channel < EVEN_CHANNELS.len() {
-            let first = single_colours(EVEN_CHANNELS[channel]);
-            taken |= index >= first && index < first + 3;
-            channel += 1;
-        }
-        if !taken {
-            slots[next] = SPARE + index;
-            next += 1;
-        }
+    while index < COUNT {
+        slots[index] = BLOOM_FIRST + index;
         index += 1;
     }
-    assert!(next == COUNT, "sette colori liberi nel banco dei pari");
     slots
 };
 
@@ -57,7 +41,7 @@ pub type Rgb = [u8; 3];
 /// e da quale colore parte ogni colore riservato.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Colours {
-    /// Da colore fisso a colore riservato, per [`crate::field::Tile::mapped`].
+    /// Da colore fisso a colore riservato, per la tavola dei colori di [`crate::field::Tile`].
     pairs: [(u8, u8); 64],
     len: usize,
     /// Il colore fisso da cui parte ogni colore riservato; 0 se non si usa.
@@ -146,12 +130,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_reserved_colours_are_the_seven_no_even_sprite_reads() {
-        assert_eq!(SLOTS, [224, 228, 229, 230, 231, 232, 236]);
-        for channel in EVEN_CHANNELS {
-            let first = SPARE + single_colours(channel);
-            assert!(SLOTS.iter().all(|slot| !(first..first + 3).contains(slot)), "canale {channel}");
-        }
+    fn the_reserved_colours_are_the_eight_the_paintings_leave_free() {
+        assert_eq!(SLOTS, [24, 25, 26, 27, 28, 29, 30, 31]);
     }
 
     #[test]
@@ -173,19 +153,19 @@ mod tests {
     }
 
     #[test]
-    fn the_colours_of_a_group_melt_into_seven_reserved_ones() {
+    fn the_colours_of_a_group_melt_into_eight_reserved_ones() {
         let rgb: Vec<Rgb> = (0..64).map(|index| [index * 4; 3]).collect();
         let mut usage = [0; 64];
-        for (index, count) in usage.iter_mut().enumerate().skip(28).take(10) {
+        for (index, count) in usage.iter_mut().enumerate().skip(28).take(11) {
             *count = u32::try_from(index).unwrap();
         }
         usage[0] = 300;
         let colours = Colours::choose(&usage, rgb.as_slice());
-        assert_eq!(colours.pairs().len(), 10, "ogni colore usato ha un posto");
+        assert_eq!(colours.pairs().len(), 11, "ogni colore usato ha un posto");
         assert!(colours.pairs().iter().all(|(fixed, reserved)| {
-            (28..38).contains(fixed) && SLOTS.contains(&usize::from(*reserved))
+            (28..39).contains(fixed) && SLOTS.contains(&usize::from(*reserved))
         }));
-        assert!(colours.start.iter().all(|start| (28..38).contains(start)));
+        assert!(colours.start.iter().all(|start| (28..39).contains(start)));
         let few = Colours::choose(&[0; 64], rgb.as_slice());
         assert_eq!((few.pairs().len(), few.start), (0, [0; COUNT]));
     }
