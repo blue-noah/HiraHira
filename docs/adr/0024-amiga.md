@@ -2,7 +2,7 @@
 
 ## Stato
 
-Accettata il 15 dicembre 2026 per il passo 2 del piano `porting-amiga.md`: toolchain e "hello AGA", provati in Copperline con la ROM AROS. La prova di Rust su m68k è fallita per errori del backend m68k di LLVM; ripetuta con quattro correzioni nostre al backend, è riuscita (piano, sezione 8). Rivista lo stesso giorno: l'utente ha scelto tutto in Rust, l'opzione (c) del piano, e la prima versione giocabile è in `amiga/hirahira-amiga`. Il C resta la via d'uscita. Estende gli ADR 0002, 0003 e 0006.
+Accettata il 15 dicembre 2026 per il passo 2 del piano `porting-amiga.md`: toolchain e "hello AGA", provati in Copperline con la ROM AROS. La prova di Rust su m68k è fallita per errori del backend m68k di LLVM; ripetuta con quattro correzioni nostre al backend, è riuscita (piano, sezione 8). Rivista lo stesso giorno: l'utente ha scelto tutto in Rust, l'opzione (c) del piano, e la prima versione giocabile è in `amiga/hirahira-amiga`. Il C resta la via d'uscita. Rivista ancora lo stesso giorno per gli sprite dell'hardware e la palette con il loro banco. Estende gli ADR 0002, 0003 e 0006.
 
 ## Contesto
 
@@ -50,9 +50,20 @@ Fino al 15 dicembre 2026, e come via d'uscita:
 
 - **320×256 PAL lowres, 8 bitplane, 50 Hz.** Il dipinto riempie lo schermo: un pixel PAL lowres è largo 16/15 della sua altezza, quindi 320×256 è un 4:3, e del dipinto 16:9 si tiene la parte centrale in 4:3, tutta l'altezza. Si può spostare il taglio o dare un dipinto già in 4:3 (`assets/build/amiga/README.md`). Correzione del 15 dicembre 2026: prima il 16:9 stava intero in 320×192, tra due bande nere.
 - **Le celle sono di 20×20 pixel**, quindi il campo di 6×12 celle visibili è di 120×240 pixel, con 8 righe sopra e sotto, e il pannello sta a destra. Correzione del 15 dicembre 2026, scelta dell'utente insieme al dipinto a tutto schermo: per qualche ora le celle sono state di 16×16, con il campo alto quanto il 16:9 tra le bande.
-- **Il kakejiku, l'ema e il velo sotto il campo sono nel dipinto**: li dipinge `hirahira-assets` nei colori fissi, prima della riduzione del dipinto a 192 colori, e al gioco non costano nulla. Solo i quattro colori della stagione, la seta e il cordino, cambiano con il dipinto: il gioco li fonde al cambio di stagione.
+- **Il kakejiku, l'ema e il velo sotto il campo sono nel dipinto**: li dipinge `hirahira-assets` nei colori fissi, prima della riduzione del dipinto a 176 colori, e al gioco non costano nulla. Solo i quattro colori della stagione, la seta e il cordino, cambiano con il dipinto: il gioco li fonde al cambio di stagione.
 - **I fiori** hanno un contorno di un pixel nel tono più scuro della loro famiglia di colore, dalla palette fissa, solo a destra e sotto come un'ombra, che li stacca dai dipinti dello stesso colore. Dove le forme del catalogo sono troppo fini, i modelli dell'Amiga usano rig semplificati: il gioco su macOS e nel browser non cambia.
-- **Palette di 256 colori a 24 bit:** i 64 fissi, per fiori e interfaccia, negli indici 0–63; i 192 del dipinto della stagione in 64–255. Il dipinto si riduce e si porta a 192 colori con la diffusione dell'errore di Floyd e Steinberg. Il convertitore provvisorio del passo 2 è `amiga/tools/background.py`; dal passo 3 l'esportatore è `hirahira-assets amiga`, e gli indici sono in `assets/build/amiga/README.md`.
+- **Palette di 256 colori a 24 bit:** i 64 fissi, per fiori e interfaccia, negli indici 0–63; i 176 del dipinto della stagione in 64–239; i 16 del banco degli sprite in 240–255, con i colori della coppia che cade. Correzione del 15 dicembre 2026, con gli sprite: prima il dipinto ne aveva 192, fino al 255. Il dipinto si riduce e si porta a 176 colori con la diffusione dell'errore di Floyd e Steinberg. Il convertitore provvisorio del passo 2 è `amiga/tools/background.py`; dal passo 3 l'esportatore è `hirahira-assets amiga`, e gli indici sono in `assets/build/amiga/README.md`.
+
+### Gli sprite dell'hardware
+
+Dal 15 dicembre 2026 ciò che si muove sopra il campo va sugli sprite dell'AGA, larghi 64 pixel: la coppia che cade sui canali 2 e 3 uniti, a 15 colori, e le sagome di atterraggio sui canali 4 e 5. Il canale 0 resta al puntatore di Intuition, vuoto; 1, 6 e 7 sono liberi per i fiori che cadono dopo uno sboccio e per i petali. I fiori posati restano nel campo composto dalla CPU.
+
+- **Con il sistema:** `GetSprite` e `FreeSprite` per i canali; la larghezza di 64 la mette Intuition, perché il puntatore vuoto è un oggetto di `pointerclass` largo 64; `VideoControl` per il banco dei colori; una `UCopList` sul ViewPort per puntare i canali alle catene.
+- **A mano, perché con la ROM AROS le funzioni non reggono:** le catene di dati degli sprite, con le parole di controllo, le scrive il gioco nella sua Chip RAM, invece di `AllocSpriteDataA` e `ChangeExtSpriteA`; il banco dei colori lo mette anche un `CMOVE` di `BPLCON4` nella `UCopList`; la posizione dello schermo per gli sprite è misurata. Niente presa del chipset: si scrive solo nella Chip RAM nostra e nella `UCopList`, che il sistema fonde nelle sue liste del copper.
+- **I colori:** a ogni coppia nuova si scelgono 15 colori tra i 64 fissi, quelli dei due fiori, fondendo i meno usati nei più vicini, e si caricano con `LoadRGB32` da 240.
+- **Se manca qualcosa,** `pointerclass` o un canale, la coppia e le sagome tornano nel campo composto.
+
+Il piano, sezione 4, descrive il perché di ogni passo e le misure.
 
 ### Emulatori
 
