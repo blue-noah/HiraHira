@@ -8,8 +8,8 @@
 //! - `menu-winter.png`: Ambience, spenti: l'uccellino dorme;
 //! - `menu-winter-sound.png`: Sound, spento;
 //! - `menu-unrolling.png`: il rotolo a metà, con la tavoletta che sta svanendo;
-//! - `menu-portrait.png` e `menu-portrait-winter.png`: su un telefono in verticale, 390 × 844
-//!   punti a 3 pixel per punto.
+//! - `menu-portrait.png` (Blossoms) e `menu-portrait-winter.png` (Ambience, spenti): su un
+//!   telefono in verticale, 390 × 844 punti a 3 pixel per punto.
 //!
 //! `cargo run --release -p hirahira_render --example menu -- <cartella> [larghezza altezza]`
 
@@ -55,7 +55,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         (Season::Winter, "winter-sound", &silent, 3.4, wide),
         (Season::Spring, "unrolling", &[], 0.275, wide),
         (Season::Spring, "portrait", &spring, 3.4, portrait),
-        (Season::Winter, "portrait-winter", &silent, 3.4, portrait),
+        (Season::Winter, "portrait-winter", &winter, 3.4, portrait),
     ];
     for (season, name, presses, seconds, (width, height)) in shots {
         let mut menu = Menu::new(Settings { pace: Pace::Steady, ..Settings::default() });

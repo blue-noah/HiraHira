@@ -170,14 +170,17 @@ pub fn draw(layout: &Layout, background: &Background, view: &MenuView) -> Drawin
         colours.cord,
     ));
 
-    let column = sheet.rect(MenuView::PLAY_COLUMN);
-    let column = Rect { height: (sheet.reveal.height - column.y).clamp(0.0, column.height), ..column };
-    let mut sprites: Vec<([f32; 2], Sprite, Rect)> = view
-        .flowers
-        .iter()
-        .chain([&view.petal])
-        .map(|sprite| (sheet.at(sprite.x, sprite.y), *sprite, sheet.reveal))
-        .collect();
+    // Il petalo e la coppia si vedono solo dentro la loro colonna, e solo dove il rotolo è aperto.
+    let hollow = |area| {
+        let column = sheet.rect(area);
+        Rect { height: (sheet.reveal.height - column.y).clamp(0.0, column.height), ..column }
+    };
+    // Il petalo oscilla un poco: la colonna lo taglia sopra e sotto, non ai lati.
+    let fall = Rect { x: sheet.reveal.x, width: sheet.reveal.width, ..hollow(MenuView::PACE_COLUMN) };
+    let mut sprites: Vec<([f32; 2], Sprite, Rect)> =
+        view.flowers.iter().map(|sprite| (sheet.at(sprite.x, sprite.y), *sprite, sheet.reveal)).collect();
+    sprites.push((sheet.at(view.petal.x, view.petal.y), view.petal, fall));
+    let column = hollow(MenuView::PLAY_COLUMN);
     sprites.extend(view.pair.iter().map(|sprite| (sheet.at(sprite.x, sprite.y), *sprite, column)));
 
     Drawing {
@@ -374,13 +377,14 @@ impl Sheet {
             line(at(0.3, 0.17), at(0.6, 0.04), 0.1, grey(wing)),
         ];
         let (body, dark, opacity) = grey(olive);
-        marks.extend(self.disk(at(0.19, 0.56), 0.14 * size, (mix(body, dark, 0.3), opacity)));
+        // La testa resta sotto il colmo della palla, perché la palla non salga fino alle parole.
+        marks.extend(self.disk(at(0.19, 0.46), 0.14 * size, (mix(body, dark, 0.3), opacity)));
         marks.extend(self.disk(at(0.13, 0.33), 0.26 * size * puff, (body, opacity)));
         let (light, _, _) = grey(belly);
         marks.extend(self.disk(at(0.0, 0.25), 0.14 * size * puff, (light, opacity)));
-        marks.push(line(at(-0.04, 0.5), at(0.42, 0.33), 0.2, grey(wing)));
+        marks.push(line(at(-0.04, 0.42), at(0.42, 0.27), 0.2, grey(wing)));
         // Il becco infilato tra le piume del dorso: ne spunta la punta, verso la coda.
-        marks.push(line(at(0.22, 0.6), at(0.33, 0.56), 0.04, (dark, dark, 0.9 * asleep)));
+        marks.push(line(at(0.22, 0.52), at(0.33, 0.48), 0.04, (dark, dark, 0.9 * asleep)));
         // Il becco e l'occhio si vedono solo da sveglio.
         let beak = (INK, INK, 0.9 * awake);
         marks.push(line(at(hx - 0.12, hy - 0.01), at(hx - 0.23, hy - 0.03), 0.045, beak));

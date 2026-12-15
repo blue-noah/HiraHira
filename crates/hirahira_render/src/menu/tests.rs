@@ -133,19 +133,23 @@ fn the_scroll_unrolls_from_under_its_rod_and_everything_is_cut_where_the_roller_
 }
 
 #[test]
-fn flowers_and_the_petal_are_cut_by_the_roller_and_the_pair_by_its_column_too() {
+fn flowers_are_cut_by_the_roller_and_the_petal_and_the_pair_by_their_columns_too() {
     let layout = layout();
     let open = view(&[]);
     let drawing = draw(&layout, &settled(Season::Spring), &open);
     assert_eq!(drawing.sprites.len(), 9);
     let at = |x: f32, y: f32| [600.0 + x * layout.cell, 400.0 - y * layout.cell];
-    for ((position, sprite, clip), expected) in
-        drawing.sprites.iter().zip(open.flowers.iter().chain([&open.petal]))
-    {
+    for ((position, sprite, clip), expected) in drawing.sprites.iter().zip(open.flowers.iter()) {
         assert_eq!(sprite, expected);
         assert_eq!(*position, at(expected.x, expected.y));
         assert_eq!(*clip, drawing.reveal);
     }
+    let (position, petal, clip) = drawing.sprites[6];
+    assert_eq!(petal, open.petal);
+    assert_eq!(position, at(open.petal.x, open.petal.y));
+    let fall = shape(&layout, &drawing.behind[2]);
+    assert!(close(clip.y, fall.y) && close(clip.height, fall.height), "sopra e sotto, la sua colonna");
+    assert!(clip.x == drawing.reveal.x && clip.width == drawing.reveal.width, "ai lati, niente");
     let column = shape(&layout, &drawing.behind[3]);
     for ((position, sprite, clip), expected) in drawing.sprites[7..].iter().zip(open.pair) {
         assert_eq!(*sprite, expected);
@@ -419,4 +423,125 @@ fn every_letter_stays_on_the_paper_and_is_cut_by_the_roller() {
             assert!(y - letter.size > paper.y && y < paper.y + paper.height, "{letter:?}");
         }
     }
+}
+
+/// La distanza in pixel tra un punto e un riquadro: zero se ci sta dentro.
+fn distance([x, y]: [f32; 2], rect: Rect) -> f32 {
+    let dx = (rect.x - x).max(x - rect.x - rect.width).max(0.0);
+    let dy = (rect.y - y).max(y - rect.y - rect.height).max(0.0);
+    dx.hypot(dy)
+}
+
+/// Quanto l'inchiostro di un tratto resta lontano da un riquadro, in pixel: la sua forma va da
+/// `from` a `to` lungo il tratto e per `width` di traverso. Conta il contorno e la linea di mezzo,
+/// perché anche un riquadro tutto dentro la forma la tocca.
+fn gap(mark: &Mark, rect: Rect) -> f32 {
+    let along = [mark.to[0] - mark.from[0], mark.to[1] - mark.from[1]];
+    let length = along[0].hypot(along[1]).max(1e-6);
+    let across = [-along[1] / length * mark.width, along[0] / length * mark.width];
+    let place = |[x, y]: [f32; 2]| [0, 1].map(|axis| mark.from[axis] + y * along[axis] + x * across[axis]);
+    let middle = (0..=16_u8).map(|step| [0.0, f32::from(step) / 16.0]);
+    mark.stroke
+        .polygon()
+        .points
+        .into_iter()
+        .chain(middle)
+        .map(|point| distance(place(point), rect))
+        .fold(f32::MAX, f32::min)
+}
+
+/// Il riquadro in pixel dell'inchiostro di una lettera, dai punti del suo contorno.
+fn letter_box(letter: &Letter) -> Option<Rect> {
+    let points = GLYPHS[letter.glyph].contours.iter().flat_map(|contour| contour.iter());
+    let points: Vec<[f32; 2]> = points
+        .map(|node| match *node {
+            crate::text::Node::On(x, y) | crate::text::Node::Off(x, y) => [f32::from(x), f32::from(y)],
+        })
+        .collect();
+    let scale = letter.size / UNITS_PER_EM;
+    let low = |axis: usize| points.iter().map(|point| point[axis]).fold(f32::MAX, f32::min);
+    let high = |axis: usize| points.iter().map(|point| point[axis]).fold(f32::MIN, f32::max);
+    (!points.is_empty()).then(|| {
+        let [x, y] = letter.origin;
+        Rect {
+            x: x + low(0) * scale,
+            y: y - high(1) * scale,
+            width: (high(0) - low(0)) * scale,
+            height: (high(1) - low(1)) * scale,
+        }
+    })
+}
+
+fn overlap(left: Rect, right: Rect, air: f32) -> bool {
+    left.x < right.x + right.width + air
+        && right.x < left.x + left.width + air
+        && left.y < right.y + right.height + air
+        && right.y < left.y + left.height + air
+}
+
+#[test]
+fn no_picture_touches_the_words_or_the_signs_awake_or_asleep_wide_or_upright() {
+    let up = Press::Up;
+    let cases: [&[Press]; 9] = [
+        &[],
+        &[up],
+        &[up, Press::Left],
+        &[up, up],
+        &[up, up, Press::Left],
+        &[up, up, up],
+        &[up, up, up, Press::Right, Press::Right],
+        &[up, up, up, up],
+        &[up, up, up, up, Press::Right, Press::Right],
+    ];
+    let mut touching = Vec::new();
+    for layout in [layout(), Layout::new(390 * 3, 844 * 3)] {
+        let cell = menu_layout(&layout).cell;
+        // Un po' d'aria tra l'inchiostro delle parole e quello delle immagini.
+        let air = 0.06 * cell;
+        // In più momenti: le foglie ondeggiano, l'uccellino respira, il petalo e la coppia cadono.
+        for (presses, moment) in
+            cases.iter().flat_map(|presses| (0..12_u64).map(move |moment| (presses, moment)))
+        {
+            let mut menu = Menu::new(Settings::default());
+            menu.advance(Duration::from_secs(1));
+            for press in *presses {
+                menu.press(*press);
+            }
+            menu.advance(Duration::from_secs(3));
+            for _ in 0..moment {
+                menu.advance(Duration::from_millis(230));
+            }
+            let drawing = draw(&layout, &settled(Season::Winter), &menu.view().expect("il menu si vede"));
+            let words: Vec<Rect> = drawing.letters.iter().filter_map(letter_box).collect();
+            for mark in drawing.painted.iter().filter(|mark| mark.opacity > 0.02) {
+                for word in &words {
+                    if gap(mark, *word) <= air {
+                        touching.push(format!("{presses:?}: {mark:?} tocca {word:?}"));
+                    }
+                }
+            }
+            let mut pictures: Vec<Rect> = drawing
+                .sprites
+                .iter()
+                .map(|([x, y], sprite, clip)| {
+                    // Lo sprite, tagliato dove lo taglia il disegno.
+                    let half = sprite.scale_x.max(sprite.scale_y) * cell / 2.0;
+                    let (left, top) = ((x - half).max(clip.x), (y - half).max(clip.y));
+                    let right = (x + half).min(clip.x + clip.width);
+                    let bottom = (y + half).min(clip.y + clip.height);
+                    Rect { x: left, y: top, width: right - left, height: bottom - top }
+                })
+                .filter(|rect| rect.width > 0.0 && rect.height > 0.0)
+                .collect();
+            pictures.extend(drawing.behind[2..].iter().map(|niche| shape(&layout, niche)));
+            for picture in &pictures {
+                for word in &words {
+                    if overlap(*picture, *word, air) {
+                        touching.push(format!("{presses:?}: {picture:?} tocca {word:?}"));
+                    }
+                }
+            }
+        }
+    }
+    assert!(touching.is_empty(), "{}", touching.join("\n"));
 }

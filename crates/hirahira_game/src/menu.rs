@@ -264,11 +264,11 @@ impl MenuView {
 /// Per ogni riga, nell'ordine di [`Row::ALL`]: il centro della riga di testo, e dove comincia e
 /// finisce tutta la riga, con l'immagine sotto il testo. In celle dal centro della carta.
 const PLACES: [(f32, f32, f32); 5] =
-    [(2.6, 3.0, 1.35), (1.05, 1.35, -0.2), (-0.5, -0.2, -1.95), (-2.25, -1.95, -2.7), (-3.15, -2.7, -3.9)];
+    [(2.6, 3.0, 1.35), (1.05, 1.35, -0.27), (-0.5, -0.27, -1.95), (-2.25, -1.95, -2.7), (-3.15, -2.7, -3.9)];
 /// Le immagini sotto il testo: i fiori, la velocità e i piedi dell'uccellino.
 const FLOWERS_Y: f32 = 1.88;
-const PACE_Y: f32 = 0.32;
-const BIRD_Y: f32 = -1.55;
+const PACE_Y: f32 = 0.22;
+const BIRD_Y: f32 = -1.62;
 /// Quanto è alta, dal suo centro, la parte di una riga dove stanno le parole.
 const WORDS_HALF: f32 = 0.32;
 /// Le aree dei segni ‹ ›, del valore tra i due e del nome: metà della larghezza.
