@@ -1,14 +1,15 @@
-//! La tavolozza dello schermo dell'Amiga: 256 colori, 64 fissi, 176 del dipinto e 16 degli
-//! sprite.
+//! La tavolozza dello schermo dell'Amiga: 256 colori, 64 fissi, 160 del dipinto, 16 del gioco e
+//! 16 degli sprite.
 //!
 //! I 64 colori fissi stanno negli indici 0–63. Fiori, testo, legno e lacca sono uguali in tutte
 //! le stagioni: non cambiano colore quando cambia il dipinto. Solo i quattro colori della stagione,
 //! la seta in tre toni e il cordino, vengono dal [`Dress`] del dipinto: ogni dipinto porta i suoi
-//! nella `CMAP`, e il gioco li fonde da una stagione all'altra quando cambia il dipinto. I 176 del
+//! nella `CMAP`, e il gioco li fonde da una stagione all'altra quando cambia il dipinto. I 160 del
 //! dipinto, da [`PAINTING_START`], il gioco li carica con `LoadRGB32` e li spegne in grigio o li
-//! fonde senza toccare i fissi. Gli ultimi 16, da [`SPRITE_BANK`], sono il banco di colori degli
-//! sprite dell'hardware: il gioco ci carica i 15 colori della coppia che cade, e nella `CMAP`
-//! restano neri.
+//! fonde senza toccare i fissi. I 16 da [`SPARE_BANK`] sono del gioco: il banco degli sprite pari,
+//! con i colori dei petali, e i colori dello sboccio, che cambiano a ogni fotogramma. Gli ultimi
+//! 16, da [`SPRITE_BANK`], sono il banco degli sprite dispari e uniti: il gioco ci carica i 15
+//! colori della coppia che cade. Nella `CMAP` gli ultimi 32 restano neri.
 //!
 //! | indici | colori |
 //! |--------|--------|
@@ -17,12 +18,13 @@
 //! | 5–7    | la carta washi: carta, fibra in ombra, fibra chiara |
 //! | 8–13   | il legno: scuro (orli e venature), tetto, nicchia, legno, legno chiaro, oro |
 //! | 14–15  | la lacca dei bastoni: chiara e media; la scura è l'inchiostro pieno |
-//! | 16–19  | riservati al puntatore (sprite 0): Intuition li riscrive, l'arte non li usa |
+//! | 16–19  | riservati al puntatore: Intuition li riscrive, l'arte non li usa |
 //! | 20–23  | la stagione: seta chiara, seta, seta in ombra, cordino |
 //! | 24–27  | quattro grigi neutri: la brina |
 //! | 28–63  | i fiori: cinque toni per famiglia di colore nell'ordine dei posti (giallo, blu, cremisi, bianco, rosa, viola), dal più scuro, poi sei colori di foglie, stami e steli |
-//! | 64–239 | il dipinto |
-//! | 240–255 | gli sprite: il trasparente e i 15 colori della coppia che cade, dal gioco |
+//! | 64–223 | il dipinto |
+//! | 224–239 | del gioco: i petali sugli sprite pari e i colori dello sboccio |
+//! | 240–255 | gli sprite dispari e uniti: il trasparente e i 15 colori della coppia che cade, dal gioco |
 //!
 //! Le tavole dei fiori e delle lettere usano solo i colori che non cambiano ([`drawable`]): il
 //! nero, il puntatore e la stagione restano fuori.
@@ -34,9 +36,12 @@ use super::quantize::{by_lightness, median_cut};
 
 /// I colori fissi.
 pub const FIXED: usize = 64;
-/// I colori del dipinto: 176, da [`PAINTING_START`] a 239.
-pub const PAINTING: usize = 176;
-/// Il primo colore del banco degli sprite: gli ultimi 16, allineati a 16 come vuole `BPLCON4`.
+/// I colori del dipinto: 160, da [`PAINTING_START`] a 223.
+pub const PAINTING: usize = 160;
+/// Il primo dei 16 colori del gioco, dopo il dipinto: il banco degli sprite pari, allineato a 16
+/// come vuole `BPLCON4`, con i petali, e i colori dello sboccio.
+pub const SPARE_BANK: u8 = 224;
+/// Il primo colore del banco degli sprite dispari e uniti: gli ultimi 16.
 pub const SPRITE_BANK: u8 = 240;
 /// Il primo indice del dipinto.
 pub const PAINTING_START: u8 = 64;
@@ -251,9 +256,11 @@ mod tests {
     fn the_fixed_palette_is_the_interface_and_the_flowers() {
         let fixed = fixed(&flower_seeds(), &dress());
         assert_eq!(fixed.len(), FIXED);
-        assert_eq!(FIXED + PAINTING, usize::from(SPRITE_BANK));
+        assert_eq!(FIXED + PAINTING, usize::from(SPARE_BANK));
+        assert_eq!(usize::from(SPARE_BANK) + 16, usize::from(SPRITE_BANK));
         assert_eq!(usize::from(SPRITE_BANK) + 16, 256);
         assert_eq!(SPRITE_BANK % 16, 0, "BPLCON4 sceglie i banchi a 16 colori");
+        assert_eq!(SPARE_BANK % 16, 0);
         assert_eq!(usize::from(PAINTING_START), FIXED);
     }
 
@@ -280,7 +287,7 @@ mod tests {
         assert!(POINTER.clone().all(|index| !drawable(index)));
         assert!(SEASON.clone().all(|index| !drawable(index)));
         assert!(!drawable(PAINTING_START));
-        assert!(!drawable(SPRITE_BANK));
+        assert!(!drawable(SPARE_BANK) && !drawable(SPRITE_BANK));
         assert!(drawable(PAPER) && drawable(GREYS) && drawable(63));
     }
 }
