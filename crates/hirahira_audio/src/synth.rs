@@ -1,7 +1,7 @@
 //! Il sintetizzatore: mescola musica, effetti e suoni d'ambiente della stagione, aggiunge un'eco
 //! leggera e limita il volume.
 
-use hirahira_core::Season;
+use hirahira_garden::Sound;
 
 use crate::ambience::Nature;
 use crate::cue::Cue;
@@ -44,9 +44,10 @@ pub struct Synth {
 }
 
 impl Synth {
-    /// Un sintetizzatore a `sample_rate` campioni al secondo, con la musica della primavera.
+    /// Un sintetizzatore a `sample_rate` campioni al secondo, con la musica e l'ambiente della
+    /// stagione `season`: quella con cui comincia la partita.
     #[must_use]
-    pub fn new(sample_rate: u32, seed: u32) -> Self {
+    pub fn new(sample_rate: u32, seed: u32, season: Sound) -> Self {
         let rate = f32::from(u16::try_from(sample_rate.clamp(8_000, 65_535)).unwrap_or(48_000));
         let echo = (rate * ECHO_DELAY).round();
         #[allow(
@@ -57,9 +58,9 @@ impl Synth {
         let echo = vec![(0.0, 0.0); echo as usize];
         Self {
             step: 1.0 / rate,
-            music: Music::new(Season::Spring, seed),
+            music: Music::new(season, seed),
             voices: vec![None; VOICES],
-            nature: Nature::new(SeasonSound::of(Season::Spring).ambience, seed.rotate_left(16)),
+            nature: Nature::new(SeasonSound::of(season).ambience, seed.rotate_left(16)),
             ambient: vec![None; AMBIENT_VOICES],
             ambience: true,
             echo,
@@ -149,7 +150,7 @@ impl Synth {
     }
 
     /// La stagione cambia: tappeto e ambiente di prima sfumano mentre entra l'accordo nuovo.
-    fn change_season(&mut self, season: Season) {
+    fn change_season(&mut self, season: Sound) {
         for voice in self.voices.iter_mut().flatten().filter(|voice| voice.timbre() == Timbre::Pad) {
             voice.release(SEASON_FADE);
         }
@@ -298,7 +299,7 @@ mod tests {
     }
 
     fn quiet() -> Synth {
-        let mut synth = Synth::new(RATE, 3);
+        let mut synth = Synth::new(RATE, 3, Sound::Spring);
         // Prima un accordo d'avvio: lo si lascia finire.
         listen(&mut synth, 0.01);
         synth.voices.fill(None);
@@ -307,7 +308,7 @@ mod tests {
 
     #[test]
     fn the_music_starts_by_itself_and_stays_within_range() {
-        let mut synth = Synth::new(RATE, 3);
+        let mut synth = Synth::new(RATE, 3, Sound::Spring);
         let (peak, energy) = listen(&mut synth, 6.0);
         assert!(peak > 0.01 && peak < 1.0, "picco {peak}");
         assert!(energy > 1.0);
@@ -323,7 +324,7 @@ mod tests {
             Cue::Bloom(9),
             Cue::Frost,
             Cue::Gust,
-            Cue::Season(Season::Winter),
+            Cue::Season(Sound::Winter),
         ];
         for cue in cues {
             let mut synth = quiet();
@@ -348,12 +349,20 @@ mod tests {
     #[test]
     fn a_season_changes_the_key_of_the_music() {
         let mut synth = quiet();
-        synth.cue(Cue::Season(Season::Autumn));
-        assert_eq!(synth.music.sound().key, crate::notes::Key::of(Season::Autumn));
+        synth.cue(Cue::Season(Sound::Autumn));
+        assert_eq!(synth.music.sound().key, crate::notes::Key::of(Sound::Autumn));
+    }
+
+    #[test]
+    fn a_new_synth_plays_the_season_the_game_starts_in_without_a_chord() {
+        let synth = Synth::new(RATE, 3, Sound::Winter);
+        assert_eq!(synth.music.sound(), SeasonSound::of(Sound::Winter));
+        assert_eq!(synth.nature, Nature::new(SeasonSound::of(Sound::Winter).ambience, 3_u32.rotate_left(16)));
+        assert!(synth.voices.iter().all(Option::is_none), "nessun accordo: la stagione non è cambiata");
     }
 
     /// Un sintetizzatore quieto, già nella stagione indicata.
-    fn quiet_in(season: Season) -> Synth {
+    fn quiet_in(season: Sound) -> Synth {
         let mut synth = quiet();
         synth.cue(Cue::Season(season));
         synth.voices.fill(None);
@@ -370,7 +379,7 @@ mod tests {
             for cue in [Cue::Bloom(2), Cue::Gust, Cue::Season(season), Cue::Land, Cue::Shift] {
                 let mut synth = quiet_in(season);
                 synth.cue(cue);
-                let shaken = season == Season::Winter && !matches!(cue, Cue::Land | Cue::Shift);
+                let shaken = season == Sound::Winter && !matches!(cue, Cue::Land | Cue::Shift);
                 assert_eq!(jingles(&synth), if shaken { JINGLES } else { 0 }, "{season:?} {cue:?}");
             }
         }
@@ -378,12 +387,12 @@ mod tests {
 
     #[test]
     fn sleigh_bells_cross_the_stereo_a_few_hundredths_apart() {
-        let mut synth = quiet_in(Season::Winter);
+        let mut synth = quiet_in(Sound::Winter);
         synth.cue(Cue::Gust);
         listen(&mut synth, 0.2);
         let (_, energy) = listen(&mut synth, 0.3);
         assert!(energy > 0.0);
-        let mut synth = quiet_in(Season::Winter);
+        let mut synth = quiet_in(Sound::Winter);
         synth.jingle(0.03, -0.8, 0.8);
         let bells: Vec<Voice> = synth.voices.iter().flatten().copied().collect();
         assert_eq!(bells.len(), JINGLES);
@@ -422,18 +431,18 @@ mod tests {
 
     #[test]
     fn the_old_season_fades_out_while_the_new_one_comes_in() {
-        let mut synth = Synth::new(RATE, 3);
+        let mut synth = Synth::new(RATE, 3, Sound::Spring);
         listen(&mut synth, 1.0);
         let pads = |synth: &Synth| {
             synth.voices.iter().flatten().filter(|voice| voice.timbre() == Timbre::Pad).count()
         };
         assert_eq!(pads(&synth), 3);
-        synth.cue(Cue::Season(Season::Winter));
+        synth.cue(Cue::Season(Sound::Winter));
         listen(&mut synth, 0.01);
         assert_eq!(pads(&synth), 6, "per un poco suonano insieme");
         listen(&mut synth, SEASON_FADE);
         assert_eq!(pads(&synth), 3, "poi resta solo l'inverno");
-        let chord = crate::notes::Key::of(Season::Winter).chord(0).map(frequency);
+        let chord = crate::notes::Key::of(Sound::Winter).chord(0).map(frequency);
         let sounding: Vec<f32> = synth
             .voices
             .iter()
@@ -456,7 +465,7 @@ mod tests {
 
     #[test]
     fn ambient_sounds_play_until_switched_off() {
-        let mut synth = Synth::new(8_000, 3);
+        let mut synth = Synth::new(8_000, 3, Sound::Spring);
         assert!(ambient_heard(&mut synth, 30) > 0, "gli uccellini della primavera");
         assert!(
             synth
@@ -468,7 +477,7 @@ mod tests {
         );
         let held = Envelope { attack: 0.01, hold: 60.0, decay: 1.0 };
         synth.play_ambient(Note { envelope: held, ..crate::voice::tests::note(Timbre::Chirp) });
-        synth.cue(Cue::Season(Season::Summer));
+        synth.cue(Cue::Season(Sound::Summer));
         listen(&mut synth, SEASON_FADE + 0.1);
         assert_eq!(synth.ambient.iter().flatten().count(), 0, "gli uccellini sfumano con la primavera");
         let mut cicadas = 0;
@@ -496,8 +505,8 @@ mod tests {
     }
 
     /// Il volume medio della musica di una stagione, in decibel, senza ambiente.
-    fn loudness(season: Season) -> f32 {
-        let mut synth = Synth::new(8_000, 21);
+    fn loudness(season: Sound) -> f32 {
+        let mut synth = Synth::new(8_000, 21, Sound::Spring);
         synth.set_ambience(false);
         synth.cue(Cue::Season(season));
         synth.voices.fill(None);
@@ -516,7 +525,7 @@ mod tests {
 
     #[test]
     fn muting_silences_everything() {
-        let mut synth = Synth::new(RATE, 3);
+        let mut synth = Synth::new(RATE, 3, Sound::Spring);
         synth.set_volume(0.0);
         synth.cue(Cue::Bloom(3));
         assert_eq!(listen(&mut synth, 1.0), (0.0, 0.0));
@@ -559,7 +568,7 @@ mod tests {
 
     #[test]
     fn channels_are_filled_for_any_layout() {
-        let mut synth = Synth::new(RATE, 3);
+        let mut synth = Synth::new(RATE, 3, Sound::Spring);
         let mut mono = vec![0.0; 4_800];
         synth.render(&mut mono, 1);
         assert!(mono.iter().any(|sample| *sample != 0.0));
@@ -582,7 +591,7 @@ mod tests {
 
     #[test]
     fn odd_sample_rates_are_clamped() {
-        assert!((Synth::new(1, 1).step - 1.0 / 8_000.0).abs() < 1e-9);
-        assert!((Synth::new(1_000_000, 1).step - 1.0 / 65_535.0).abs() < 1e-9);
+        assert!((Synth::new(1, 1, Sound::Spring).step - 1.0 / 8_000.0).abs() < 1e-9);
+        assert!((Synth::new(1_000_000, 1, Sound::Spring).step - 1.0 / 65_535.0).abs() < 1e-9);
     }
 }

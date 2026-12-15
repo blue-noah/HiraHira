@@ -8,7 +8,7 @@ use std::io::{BufWriter, Write};
 use std::path::PathBuf;
 
 use hirahira_audio::{Cue, Synth};
-use hirahira_core::Season;
+use hirahira_garden::Sound;
 
 const RATE: u32 = 48_000;
 const SECONDS: u32 = 45;
@@ -33,9 +33,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let out = PathBuf::from(std::env::args().nth(1).ok_or("manca la cartella")?);
     std::fs::create_dir_all(&out)?;
     for (index, season) in
-        [Season::Spring, Season::Summer, Season::Autumn, Season::Winter].into_iter().enumerate()
+        [Sound::Spring, Sound::Summer, Sound::Autumn, Sound::Winter].into_iter().enumerate()
     {
-        let mut synth = Synth::new(RATE, 2026);
+        let mut synth = Synth::new(RATE, 2026, Sound::Spring);
         synth.cue(Cue::Season(season));
         let mut samples = Vec::new();
         let mut block = vec![0.0_f32; 2 * RATE as usize / 10];

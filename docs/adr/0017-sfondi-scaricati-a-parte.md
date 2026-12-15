@@ -33,7 +33,7 @@ Il gioco non deve avere un decoder di immagini (ADR 0006), ma il browser ne ha g
   - `Bundled` decodifica i QOI inclusi, e nel wasm non viene compilato;
   - `Downloads` scarica e decodifica nel browser, in `platform.rs` dell'app.
 
-  L'ordine è uguale per tutti ed è testato, in `hang_in_order`: prima la stagione con cui comincia la partita, poi le seguenti, nell'ordine in cui il giocatore le incontra. I dipinti si scaricano uno alla volta. Un dipinto che non arriva va in console e non ferma gli altri.
+  L'ordine è uguale per tutti ed è testato, in `hang_in_order`: prima la stagione con cui comincia la partita, poi le seguenti dell'arena, nell'ordine in cui il giocatore le incontra. Su macOS, con `hang_everything`, seguono i dipinti delle altre arene; nel browser quelli di un'arena si scaricano quando la si sceglie (ADR 0022). I dipinti si scaricano uno alla volta. Un dipinto che non arriva va in console e non ferma gli altri.
 - **Il gioco parte subito.** Nel browser il disegno è pronto senza sfondi e il ciclo degli eventi parte; i dipinti arrivano dopo, come eventi utente, e il renderer li appende (`Renderer::hang`).
 - **Mentre un dipinto manca**, al suo posto c'è il colore medio della stagione: la media dei pixel del dipinto. Un test controlla che corrisponda ai QOI.
   - Un dipinto che arriva mentre il suo colore si vede sfuma sopra il colore in 0,8 secondi, con una curva morbida.
@@ -42,7 +42,7 @@ Il gioco non deve avere un decoder di immagini (ADR 0006), ma il browser ne ha g
   - Il colore è un quadrilatero della pipeline degli sfondi su un pixel bianco (`Texture::Tone`), quindi in pausa diventa grigio come il dipinto.
 
   Lo stato di ogni dipinto (`Backdrops`) è puro e testato; il frame lo riceve con `Frame::with_backdrops`.
-- **La cache usa la versione nell'indirizzo.** `scripts/build-web.sh` calcola la versione degli sfondi dal loro contenuto: i primi 12 caratteri dello SHA-256. La passa al gioco in `HIRAHIRA_BACKGROUNDS_VERSION`, e il gioco chiede `backgrounds/garden-spring.webp?v=<versione>`. In `web/_headers`, sotto le regole di JS e wasm (ADR 0015), una regola dice a Cloudflare Pages di servire `/backgrounds/*` con `Cache-Control: public, max-age=31536000, immutable`.
+- **La cache usa la versione nell'indirizzo.** `scripts/build-web.sh` calcola la versione degli sfondi dal loro contenuto: i primi 12 caratteri dello SHA-256. La passa al gioco in `HIRAHIRA_BACKGROUNDS_VERSION`, e il gioco chiede `backgrounds/garden-spring.webp?v=<versione>`, con il nome del dipinto che dà il catalogo (ADR 0022). In `web/_headers`, sotto le regole di JS e wasm (ADR 0015), una regola dice a Cloudflare Pages di servire `/backgrounds/*` con `Cache-Control: public, max-age=31536000, immutable`.
   - Un dipinto nuovo ha un indirizzo nuovo, quindi la cache lunga non mostra mai un dipinto vecchio, e i nomi dei file restano stabili.
   - JS e wasm cambiano a ogni build e stanno in `/v/<impronta>/` (ADR 0015). Gli sfondi hanno una versione loro e restano in cache tra una build e l'altra finché i dipinti non cambiano.
   - I nomi con l'hash avrebbero chiesto di comunicare al wasm quattro nomi; così basta una variabile d'ambiente.

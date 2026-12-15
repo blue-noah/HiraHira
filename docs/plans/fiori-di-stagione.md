@@ -228,7 +228,7 @@ Arena e stagione mostrata non entrano mai nel core: le partite restano "regole +
 - `Blossom` diventa `Variety`, con 6 valori ordinali; `Cell::Blossom(Variety)` resta. `Rules::validate` accetta fino a 6 tipi.
 - Il linguaggio dei test del campo passa da `s c w f j` a lettere neutre.
 - Con le regole di oggi la partita di riferimento resta identica.
-- Più avanti, con le arene, `Season` esce dal core: il core conta le stagioni passate (`seasons_passed` esiste già), e la presentazione mostra `arena.seasons[(iniziale + passate) % numero]`.
+- Con le arene `Season` è uscita dal core (passo 6, ADR 0022): il core conta le stagioni passate, e la presentazione mostra `arena.seasons[(iniziale + passate) % numero]`.
 
 **`hirahira_garden` (nuovo crate)**
 
@@ -265,7 +265,7 @@ All'inizio il gioco non disegnava testo, quindi il menu parlava solo per immagin
 | --- | --- | --- |
 | Fiori | la fila dei 6 fiori della stagione; quelli in gioco sono aperti e illuminati, gli altri chiusi a bocciolo | frecce sinistra e destra, da 2 a 6 |
 | Velocità | un petalo che cade lungo una colonna, più o meno in fretta, e da 1 a 5 foglie | frecce sinistra e destra |
-| Arena | l'atlante a punti, quando ci saranno più arene | frecce, invio |
+| Arena (Garden) | l'atlante a punti, solo con più di un'arena | frecce sinistra e destra, o un punto dell'atlante |
 | Suoni d'ambiente | un uccellino sul ramo, che si addormenta quando sono spenti (ADR 0014) | frecce sinistra e destra, o invio |
 | Suono | solo il valore, On o Off: come M | frecce sinistra e destra, o invio |
 | Gioca | una coppia di fiori che scende | invio |
@@ -275,7 +275,7 @@ Le scelte si salvano subito e tornano alla partita successiva.
 **Com'è fatto (passo 5).**
 
 - Il menu è un secondo rotolo appeso davanti alla partita in pausa, nello stile dell'ADR 0016: seta, bastone, rullo e cordino del campo, e al posto del campo una carta washi. Si srotola dall'alto quando si apre e si arrotola quando si chiude.
-- In alto il titolo, HiraHira, tenue. Le righe, dall'alto: Blossoms, Pace, Ambience, Sound, Play. La riga dell'arena aspetta la seconda arena.
+- In alto il titolo, HiraHira, tenue. Le righe, dall'alto: Blossoms, Pace, Ambience, Sound, Play. Con più di un'arena c'è anche Garden, tra Pace e Ambience (passo 6).
 - La riga scelta ha le parole piene, mentre quelle delle altre righe sono sbiadite, i segni ‹ › attorno al valore, una velatura appena tinta del colore del cordino e, a sinistra, il fiorellino della stagione del divisore, che scivola da una riga all'altra. I fiori della riga scelta fremono e prendono un filo di luce; le foglie ondeggiano.
 - I fiori in gioco si aprono e quelli fuori si chiudono a bocciolo piano, con il rig dei fiori.
 - Il petalo cade lungo la sua colonna come cadrebbe una coppia di quel livello per due righe e mezza: alla velocità di sempre in 2 secondi.
@@ -313,6 +313,15 @@ Il passo 3 è nella PR "Cambio di stagione" (ADR 0018):
 - ogni fiore si chiude a bocciolo in 14 tick, cambia forma e si riapre in 24, e non torna mai alla stagione vecchia, nemmeno se la coppia corre più veloce del vento o un fiore cade;
 - circa un fiore su tre lascia un petalo della stagione che finisce; ciò che vola al cambio resta della stagione vecchia;
 - in pausa l'onda si ferma; l'esempio `season` salva i frame di ogni cambio.
+
+Il passo 6 è nella PR "Arene" (ADR 0022):
+
+- `Season` è uscita dal core, che conta solo le stagioni passate: la partita di riferimento è identica, con 20 stagioni passate;
+- `hirahira_garden::Season` è un'arena e una delle sue stagioni. Ogni stagione del catalogo porta il mese in cui comincia, il dipinto con il suo colore medio, i colori del rotolo e il profilo sonoro: renderer e audio non hanno più tabelle per stagione;
+- la partita comincia nella stagione vera di oggi: ogni stagione dichiara il suo mese d'inizio, invece di una regola per emisfero, così valgono anche 2, 3 o 6 stagioni lunghe diversamente. La data è in UTC, dall'orologio della piattaforma;
+- i dipinti si trovano con il nome del catalogo: su macOS uno script di build include ogni QOI di `assets/build`, nel browser si pubblicano tutti i WebP e si scaricano quelli dell'arena scelta;
+- il menu ha la riga Garden con l'atlante a punti solo con più di un'arena: con una il menu è identico a prima. L'arena si salva con la sua chiave, e una chiave sconosciuta riporta al giardino giapponese;
+- le particelle sono ancora i petali dei fiori della stagione; i profili sonori restano i quattro dell'ADR 0014.
 
 ## 8. Rischi e punti aperti
 

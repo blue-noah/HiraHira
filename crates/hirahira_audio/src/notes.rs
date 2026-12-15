@@ -1,6 +1,6 @@
 //! Scale e accordi: ogni stagione ha la sua tonalità pentatonica.
 
-use hirahira_core::Season;
+use hirahira_garden::Sound;
 
 /// La frequenza in hertz di una nota MIDI (69 = la a 440 Hz).
 pub(crate) fn frequency(note: i32) -> f32 {
@@ -26,12 +26,12 @@ const MINOR: [i32; 5] = [0, 3, 5, 7, 10];
 
 impl Key {
     /// Primavera in re, estate in sol, autunno in la minore, inverno in mi minore.
-    pub(crate) const fn of(season: Season) -> Self {
+    pub(crate) const fn of(season: Sound) -> Self {
         match season {
-            Season::Spring => Self { root: 62, scale: MAJOR, progression: [0, 9, 5, 7], third: 4 },
-            Season::Summer => Self { root: 67, scale: MAJOR, progression: [0, 5, 9, 7], third: 4 },
-            Season::Autumn => Self { root: 57, scale: MINOR, progression: [0, 8, 3, 10], third: 3 },
-            Season::Winter => Self { root: 64, scale: MINOR, progression: [0, 5, 8, 7], third: 3 },
+            Sound::Spring => Self { root: 62, scale: MAJOR, progression: [0, 9, 5, 7], third: 4 },
+            Sound::Summer => Self { root: 67, scale: MAJOR, progression: [0, 5, 9, 7], third: 4 },
+            Sound::Autumn => Self { root: 57, scale: MINOR, progression: [0, 8, 3, 10], third: 3 },
+            Sound::Winter => Self { root: 64, scale: MINOR, progression: [0, 5, 8, 7], third: 3 },
         }
     }
 
@@ -67,26 +67,26 @@ mod tests {
 
     #[test]
     fn each_season_has_its_key() {
-        assert_eq!(Key::of(Season::Spring).degree(0), 62);
-        assert_eq!(Key::of(Season::Summer).degree(0), 67);
-        assert_eq!(Key::of(Season::Autumn).degree(1), 60);
-        assert_eq!(Key::of(Season::Winter).degree(2), 69);
+        assert_eq!(Key::of(Sound::Spring).degree(0), 62);
+        assert_eq!(Key::of(Sound::Summer).degree(0), 67);
+        assert_eq!(Key::of(Sound::Autumn).degree(1), 60);
+        assert_eq!(Key::of(Sound::Winter).degree(2), 69);
     }
 
     #[test]
     fn degrees_climb_through_octaves() {
-        let spring = Key::of(Season::Spring);
+        let spring = Key::of(Sound::Spring);
         assert_eq!([4, 5, 6, -1].map(|degree| spring.degree(degree)), [71, 74, 76, 59]);
     }
 
     #[test]
     fn chords_cycle_through_the_progression() {
-        let spring = Key::of(Season::Spring);
+        let spring = Key::of(Sound::Spring);
         assert_eq!(spring.chord(0), [50, 57, 66]);
         assert_eq!(spring.chord(1), [59, 66, 75]);
         assert_eq!(spring.chord(4), spring.chord(0));
-        assert_eq!(Key::of(Season::Autumn).chord(2), [48, 55, 63]);
-        assert_eq!(Key::of(Season::Summer).chord(3), [62, 69, 78]);
-        assert_eq!(Key::of(Season::Winter).chord(1), [57, 64, 72]);
+        assert_eq!(Key::of(Sound::Autumn).chord(2), [48, 55, 63]);
+        assert_eq!(Key::of(Sound::Summer).chord(3), [62, 69, 78]);
+        assert_eq!(Key::of(Sound::Winter).chord(1), [57, 64, 72]);
     }
 }

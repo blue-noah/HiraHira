@@ -14,7 +14,6 @@ mod input;
 mod pair;
 mod random;
 mod rules;
-mod season;
 mod variety;
 
 pub use board::{Board, CellMask};
@@ -24,5 +23,4 @@ pub use geometry::{COLUMNS, Column, Position, ROWS, Row, VISIBLE_ROWS};
 pub use input::Buttons;
 pub use pair::{Landing, Orientation, Pair, PairKinds};
 pub use rules::{AutoRepeat, Frost, Rules, RulesError, Scoring, Seasons, Speed, Timing, Varieties};
-pub use season::Season;
 pub use variety::{Cell, Variety};

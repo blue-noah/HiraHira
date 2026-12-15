@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use hirahira_assets::{BACKGROUND_HEIGHT, BACKGROUND_WIDTH, BACKGROUNDS};
+use hirahira_assets::{BACKGROUND_HEIGHT, BACKGROUND_WIDTH, backgrounds};
 use image::{Rgb, RgbImage};
 
 fn workspace(name: &str) -> PathBuf {
@@ -14,7 +14,7 @@ fn workspace(name: &str) -> PathBuf {
 }
 
 fn art(root: &Path) {
-    for name in BACKGROUNDS {
+    for name in backgrounds() {
         RgbImage::from_pixel(32, 18, Rgb([80, 160, 90]))
             .save(root.join(format!("art/backgrounds/{name}.jpeg")))
             .unwrap();
@@ -33,8 +33,8 @@ fn the_tool_writes_only_the_backgrounds() {
     assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
 
     let written = std::fs::read_dir(root.join("build")).unwrap().count();
-    assert_eq!(written, BACKGROUNDS.len(), "niente atlante: il resto è vettoriale");
-    for name in BACKGROUNDS {
+    assert_eq!(written, backgrounds().count(), "niente atlante: il resto è vettoriale");
+    for name in backgrounds() {
         let background = image::open(root.join(format!("build/{name}.qoi"))).unwrap();
         assert_eq!((background.width(), background.height()), (BACKGROUND_WIDTH, BACKGROUND_HEIGHT));
     }

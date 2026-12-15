@@ -16,10 +16,14 @@
 //! Le celle del menu sono quelle del campo; su un telefono in verticale, dove il campo ha celle
 //! piccole, crescono finché il rotolo prende quasi tutta la larghezza. [`paper_point`] fa il
 //! cammino inverso, per i tocchi.
+//!
+//! Con più arene la carta ha anche l'atlante (ADR 0022): i continenti sono una trama di puntini
+//! d'inchiostro tenue, senza bandiere né confini, e ogni arena è un punto; quella scelta è un
+//! fiorellino del colore del cordino, come il segno della riga scelta.
 
 use core::f32::consts::{PI, TAU};
 
-use hirahira_game::{Area, Background, Bird, Leaf, MenuView, Row, Sprite};
+use hirahira_game::{Area, Atlas, Background, Bird, Leaf, MenuView, Sheet as Plan, Sprite};
 
 use crate::font::{CAP_HEIGHT, UNITS_PER_EM};
 use crate::ink::{self, Mark};
@@ -109,28 +113,71 @@ const ARC_PIECES: u16 = 10;
 const MARKER_SIZE: f32 = 1.35;
 
 /// Quanto è largo il rotolo del menu, in celle, con il rullo e i pomoli; e quanto è alto, con il
-/// bastone e il cordino.
+/// bastone e il cordino, quando la carta non ha l'atlante.
 const SCROLL_COLUMNS: f32 = 6.8;
 const SCROLL_ROWS: f32 = 10.4;
+/// L'atlante: i puntini della terra, tenui; il punto di un'arena, d'inchiostro; il fiorellino
+/// dell'arena scelta.
+const LAND_DOT: f32 = 0.017;
+const LAND_OPACITY: f32 = 0.4;
+const ARENA_DOT: f32 = 0.055;
+const ARENA_OPACITY: f32 = 0.75;
+const ARENA_FLOWER: f32 = 1.05;
+/// La terra dell'atlante, in celle di 5 gradi: da 180° ovest a 180° est, da 75° nord a 60° sud.
+/// Disegnata a mano dalle coste, stilizzata: si riconoscono i continenti, non i paesi.
+const LAND: [&str; 27] = [
+    "....####...###########..########...............#.##.#######.###..####.##",
+    "########################.#########....##################################",
+    "##.##############...###...##...###...###################################",
+    "...##############...####..........##.###########################...##...",
+    "..........###############.........###############################..##...",
+    "...........###############.........##############################.......",
+    "...........############...........########.####################.#.......",
+    "...........##########.............############.#################........",
+    "............########..............###########################.##........",
+    ".............####..#.............############################...........",
+    "..............###..##...........################.###########............",
+    "...............####..##.........###############...###..###..#...........",
+    ".................###.###........##############.....#...###..#...........",
+    "...................#######.......#############......#..###..#...........",
+    "....................######............#######..........##.###...........",
+    "....................#########.........######............#####.####......",
+    "....................#########.........######.............##.....##......",
+    "....................#########.........######.#................###.......",
+    ".....................#######..........######.#..............######......",
+    "......................######..........#####.##.............########.....",
+    "......................#####............####...............#########.....",
+    ".....................#####.............###.................##..####.....",
+    ".....................####.......................................##....##",
+    ".....................###.........................................#...##.",
+    ".....................##..............................................#..",
+    ".....................####...............................................",
+    "........................................................................",
+];
+/// Il lato di una cella della terra, in gradi.
+const LAND_STEP: f32 = 5.0;
 /// Su un telefono in verticale il rotolo prende fino a questa parte della finestra.
 const NARROW_SHARE: f32 = 0.9;
 
 /// La disposizione con le celle del menu: quelle del campo, o più grandi quando la tavoletta sta
-/// sopra il campo e il rotolo, con le celle del campo, lascerebbe molto vuoto ai lati.
-pub(crate) fn menu_layout(layout: &Layout) -> Layout {
+/// sopra il campo e il rotolo, con le celle del campo, lascerebbe molto vuoto ai lati. La carta
+/// `plan` è più alta se ha l'atlante.
+pub(crate) fn menu_layout(layout: &Layout, plan: Plan) -> Layout {
     if !layout.is_stacked() {
         return *layout;
     }
     let window = layout.window;
-    let fits = (window.width * NARROW_SHARE / SCROLL_COLUMNS).min(window.height * NARROW_SHARE / SCROLL_ROWS);
+    // L'atlante allunga la carta, e il rotolo, sopra e sotto.
+    let rows = SCROLL_ROWS + 2.0 * (plan.paper().half_height - Plan::PLAIN.paper().half_height);
+    let fits = (window.width * NARROW_SHARE / SCROLL_COLUMNS).min(window.height * NARROW_SHARE / rows);
     Layout { cell: layout.cell.max(fits), ..*layout }
 }
 
-/// Il punto della carta del menu, in celle dal suo centro con y verso l'alto, che sta nel pixel
-/// (x, y) della finestra di `layout`: dove il menu riceve un tocco.
+/// Il punto della carta `plan` del menu, in celle dal suo centro con y verso l'alto, che sta nel
+/// pixel (x, y) della finestra di `layout`: dove il menu riceve un tocco.
 #[must_use]
-pub fn paper_point(layout: &Layout, x: f32, y: f32) -> (f32, f32) {
-    let layout = menu_layout(layout);
+pub fn paper_point(layout: &Layout, plan: Plan, x: f32, y: f32) -> (f32, f32) {
+    let layout = menu_layout(layout, plan);
     let [centre_x, centre_y] = Sheet::centre(&layout);
     ((x - centre_x) / layout.cell, (centre_y - y) / layout.cell)
 }
@@ -138,11 +185,12 @@ pub fn paper_point(layout: &Layout, x: f32, y: f32) -> (f32, f32) {
 /// Che cosa disegna il menu `view` nella finestra di `layout`, con i colori della stagione.
 #[must_use]
 pub fn draw(layout: &Layout, background: &Background, view: &MenuView) -> Drawing {
-    let layout = &menu_layout(layout);
+    let layout = &menu_layout(layout, view.sheet);
     let sheet = Sheet::new(layout, view);
     let colours = Colours::of(background);
     let cell = layout.cell;
-    let paper_rect = sheet.rect(MenuView::PAPER);
+    let plan = view.sheet;
+    let paper_rect = sheet.rect(plan.paper());
     let outer = mount::around(paper_rect, cell);
     let [silk, rod, roller, left, right] = mount::scroll(layout, &colours, paper_rect, sheet.roller);
 
@@ -150,9 +198,9 @@ pub fn draw(layout: &Layout, background: &Background, view: &MenuView) -> Drawin
     paper.colour = with(multiply(PAPER, colours.tint), PAPER_OPACITY);
     paper.accent = with(colours.cord, WASH_OPACITY);
     paper.extra =
-        [(MenuView::PAPER.y - view.wash.y) * cell, WASH_SHARE * view.wash.half_height * cell, 0.0, 0.0];
+        [(plan.paper().y - view.wash.y) * cell, WASH_SHARE * view.wash.half_height * cell, 0.0, 0.0];
     let mut behind = vec![silk, paper];
-    for column in [MenuView::PACE_COLUMN, MenuView::PLAY_COLUMN] {
+    for column in [plan.pace_column(), plan.play_column()] {
         let mut niche = Ornament::new(layout, Kind::Niche, sheet.rect(column), SMALL_PAD * cell);
         niche.shape[2] = COLUMN_RADIUS * cell;
         niche.colour = with(multiply(SHADE, colours.tint), SHADE_OPACITY);
@@ -163,6 +211,9 @@ pub fn draw(layout: &Layout, background: &Background, view: &MenuView) -> Drawin
     let mut painted = sheet.leaves(&mut brush, &view.leaves);
     painted.extend(sheet.branch(&mut brush, view.bird, colours.cord));
     painted.extend(sheet.bird(&mut brush, view.bird, MOON));
+    if let Some(atlas) = &view.atlas {
+        painted.extend(sheet.atlas(&mut brush, atlas, colours.cord));
+    }
     painted.extend(mount::little_flower(
         &mut brush,
         sheet.at(MenuView::MARKER_X, view.chosen),
@@ -176,11 +227,11 @@ pub fn draw(layout: &Layout, background: &Background, view: &MenuView) -> Drawin
         Rect { height: (sheet.reveal.height - column.y).clamp(0.0, column.height), ..column }
     };
     // Il petalo oscilla un poco: la colonna lo taglia sopra e sotto, non ai lati.
-    let fall = Rect { x: sheet.reveal.x, width: sheet.reveal.width, ..hollow(MenuView::PACE_COLUMN) };
+    let fall = Rect { x: sheet.reveal.x, width: sheet.reveal.width, ..hollow(plan.pace_column()) };
     let mut sprites: Vec<([f32; 2], Sprite, Rect)> =
         view.flowers.iter().map(|sprite| (sheet.at(sprite.x, sprite.y), *sprite, sheet.reveal)).collect();
     sprites.push((sheet.at(view.petal.x, view.petal.y), view.petal, fall));
-    let column = hollow(MenuView::PLAY_COLUMN);
+    let column = hollow(plan.play_column());
     sprites.extend(view.pair.iter().map(|sprite| (sheet.at(sprite.x, sprite.y), *sprite, column)));
 
     Drawing {
@@ -212,7 +263,7 @@ impl Sheet {
         let window = layout.window;
         let cell = layout.cell;
         let centre = Self::centre(layout);
-        let paper = MenuView::PAPER;
+        let paper = view.sheet.paper();
         let bottom = centre[1] + paper.half_height * cell + ROLLER_TOP * cell;
         let top = mount::around(rect_at(centre, cell, paper), cell).y;
         let roller = top + (bottom - top) * view.unrolled.clamp(0.0, 1.0);
@@ -265,14 +316,15 @@ impl Sheet {
         let title = Lettering { tracking: TITLE_TRACKING, ..ink(TITLE_SIZE, TITLE_OPACITY) };
         let mut letters = text::write(
             MenuView::TITLE,
-            self.baseline(0.0, MenuView::TITLE_Y, TITLE_SIZE),
+            self.baseline(0.0, view.sheet.title_y(), TITLE_SIZE),
             Align::Centre,
             title,
         );
-        for ((row, line), focus) in Row::ALL.into_iter().zip(view.lines).zip(view.focus) {
-            let focus = focus.clamp(0.0, 1.0);
+        for &row in view.sheet.rows() {
+            let (line, focus) = (view.lines[row.index()], view.focus[row.index()].clamp(0.0, 1.0));
+            let y = view.sheet.y(row);
             let words = ink(TEXT_SIZE, between((TEXT_FADED, TEXT_FULL), focus));
-            let at = |x: f32| self.baseline(x, row.y(), TEXT_SIZE);
+            let at = |x: f32| self.baseline(x, y, TEXT_SIZE);
             letters.extend(text::write(line.label, at(MenuView::LABEL_X), Align::Start, words));
             let Some(value) = line.value else { continue };
             letters.extend(text::write(value, at(MenuView::VALUE_X), Align::Centre, words));
@@ -281,7 +333,7 @@ impl Sheet {
             {
                 let opacity = focus * if open { SIGN_OPEN } else { SIGN_SHUT };
                 if opacity > 0.0 {
-                    let place = self.baseline(x, row.y(), SIGN_SIZE);
+                    let place = self.baseline(x, y, SIGN_SIZE);
                     letters.extend(text::write(sign, place, Align::Centre, ink(SIGN_SIZE, opacity)));
                 }
             }
@@ -409,6 +461,33 @@ impl Sheet {
             let angles = (between(MOON_ARC, t(piece)), between(MOON_ARC, t(piece + 1)));
             let width = 0.07 * (PI * (t(piece) + t(piece + 1)) / 2.0).sin();
             marks.extend(self.arc([mx, my], 0.15, angles, width, (moon, glow)));
+        }
+        marks
+    }
+
+    /// L'atlante: la terra a puntini tenui, poi un punto d'inchiostro per ogni arena, che si fa
+    /// fiorellino del colore del cordino quanto più è l'arena scelta.
+    fn atlas(&self, brush: &mut Brush, atlas: &Atlas, cord: [f32; 3]) -> Vec<Mark> {
+        let mut marks: Vec<Mark> = LAND
+            .iter()
+            .zip(0_u8..)
+            .flat_map(|(row, index)| {
+                let latitude = Atlas::NORTH - (f32::from(index) + 0.5) * LAND_STEP;
+                row.bytes().zip(0_u8..).filter(|(cell, _)| *cell == b'#').map(move |(_, column)| {
+                    let longitude = Atlas::WEST + (f32::from(column) + 0.5) * LAND_STEP;
+                    (longitude, latitude)
+                })
+            })
+            .flat_map(|(longitude, latitude)| {
+                let (x, y) = Atlas::at(atlas.area, longitude, latitude);
+                self.disk([x, y], LAND_DOT, (SHADE, LAND_OPACITY))
+            })
+            .collect();
+        for dot in &atlas.dots {
+            let lit = dot.lit.clamp(0.0, 1.0);
+            marks.extend(self.disk([dot.x, dot.y], ARENA_DOT, (INK, ARENA_OPACITY * (1.0 - lit))));
+            let flower = mount::little_flower(brush, self.at(dot.x, dot.y), ARENA_FLOWER * self.cell, cord);
+            marks.extend(flower.into_iter().map(|mark| Mark { opacity: mark.opacity * lit, ..mark }));
         }
         marks
     }

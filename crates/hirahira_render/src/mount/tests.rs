@@ -1,8 +1,24 @@
 #![allow(clippy::float_cmp, reason = "i valori attesi sono calcolati con le stesse operazioni")]
 
+use hirahira_garden::{Dress, Motif, Season};
+
 use super::*;
 
-const SEASONS: [Season; 4] = [Season::Spring, Season::Summer, Season::Autumn, Season::Winter];
+const SPRING: Season = japan(0);
+const SUMMER: Season = japan(1);
+const AUTUMN: Season = japan(2);
+const WINTER: Season = japan(3);
+const SEASONS: [Season; 4] = [SPRING, SUMMER, AUTUMN, WINTER];
+
+/// La stagione `index` del giardino giapponese.
+const fn japan(index: usize) -> Season {
+    Season::new(0, index).unwrap()
+}
+
+/// I colori e il motivo del rotolo nella stagione, dal catalogo.
+const fn dress(season: Season) -> Dress {
+    season.set().dress
+}
 
 fn close(left: f32, right: f32) -> bool {
     (left - right).abs() < 1e-3
@@ -104,9 +120,9 @@ fn every_season_dresses_the_scroll_in_its_own_silk_motif_and_cord() {
 
 #[test]
 fn a_changing_season_blends_the_silk_and_its_motif_from_the_old_to_the_new() {
-    let changing = Background { season: Season::Summer, previous: Season::Spring, mix: 0.25, tint: [0.5; 3] };
+    let changing = Background { season: SUMMER, previous: SPRING, mix: 0.25, tint: [0.5; 3] };
     let colours = Colours::of(&changing);
-    let (spring, summer) = (dress(Season::Spring), dress(Season::Summer));
+    let (spring, summer) = (dress(SPRING), dress(SUMMER));
     let expected = |from: u8, to: u8| (f32::from(from) * 0.75 + f32::from(to) * 0.25) / 255.0;
     assert!(close(colours.silk[0], expected(spring.silk[0], summer.silk[0])));
     assert!(close(colours.glow[1], expected(spring.glow[1], summer.glow[1])));
@@ -118,7 +134,7 @@ fn a_changing_season_blends_the_silk_and_its_motif_from_the_old_to_the_new() {
 
 #[test]
 fn the_scroll_and_the_tablet_are_drawn_from_the_back_to_the_front() {
-    let ornaments = behind(&layout(), &settled(Season::Spring));
+    let ornaments = behind(&layout(), &settled(SPRING));
     assert_eq!(
         kinds(&ornaments),
         [
@@ -138,7 +154,7 @@ fn the_scroll_and_the_tablet_are_drawn_from_the_back_to_the_front() {
 #[test]
 fn the_silk_frames_the_board_with_a_sky_above_and_a_hem_below() {
     let layout = layout();
-    let ornaments = behind(&layout, &settled(Season::Autumn));
+    let ornaments = behind(&layout, &settled(AUTUMN));
     let silk = ornaments[0];
     let (board, cell) = (layout.board, layout.cell);
     let outer = shape(&layout, &silk);
@@ -151,23 +167,23 @@ fn the_silk_frames_the_board_with_a_sky_above_and_a_hem_below() {
     assert_eq!(silk.extra[1..], [2.0, 2.0, 1.0]);
     assert!(silk.size[0] > silk.shape[0], "c'è posto per l'ombra");
     assert_eq!(silk.colour[3], SILK_OPACITY);
-    assert_eq!(silk.colour[..3], dress(Season::Autumn).silk.map(|value| f32::from(value) / 255.0));
+    assert_eq!(silk.colour[..3], dress(AUTUMN).silk.map(|value| f32::from(value) / 255.0));
 }
 
 #[test]
 fn the_veil_covers_the_board_and_knows_its_columns() {
     let layout = layout();
-    let veil = behind(&layout, &settled(Season::Winter))[1];
+    let veil = behind(&layout, &settled(WINTER))[1];
     assert!(same(shape(&layout, &veil), layout.board));
     assert_eq!(veil.extra[0], 6.0);
     assert_eq!(veil.colour[3], VEIL_OPACITY);
-    assert_eq!(veil.accent[..3], dress(Season::Winter).glow.map(|value| f32::from(value) / 255.0));
+    assert_eq!(veil.accent[..3], dress(WINTER).glow.map(|value| f32::from(value) / 255.0));
 }
 
 #[test]
 fn the_rod_hangs_above_the_silk_and_the_roller_with_its_knobs_weighs_below() {
     let layout = layout();
-    let ornaments = behind(&layout, &settled(Season::Spring));
+    let ornaments = behind(&layout, &settled(SPRING));
     let [silk, rod, roller, left, right] = [0, 2, 3, 4, 5].map(|index| shape(&layout, &ornaments[index]));
     assert!(close(rod.y + rod.height, silk.y), "il bastone tiene la seta in alto");
     assert!(rod.x < silk.x && rod.x + rod.width > silk.x + silk.width);
@@ -177,7 +193,7 @@ fn the_rod_hangs_above_the_silk_and_the_roller_with_its_knobs_weighs_below() {
     assert!(close(left.y + left.height / 2.0, roller.y + roller.height / 2.0));
     // Tutto il rotolo sta nella finestra, anche quando la finestra è stretta.
     for layout in [Layout::new(1200, 800), Layout::new(600, 1200), Layout::new(600, 400)] {
-        let ornaments = behind(&layout, &settled(Season::Spring));
+        let ornaments = behind(&layout, &settled(SPRING));
         let knobs = [4, 5].map(|index| shape(&layout, &ornaments[index]));
         assert!(knobs[0].x >= 0.0 && knobs[1].x + knobs[1].width <= layout.window.width, "{layout:?}");
         assert!(shape(&layout, &ornaments[2]).y >= 0.0);
@@ -187,7 +203,7 @@ fn the_rod_hangs_above_the_silk_and_the_roller_with_its_knobs_weighs_below() {
 #[test]
 fn the_tablet_hangs_where_the_panel_is_with_two_niches_inside() {
     let layout = layout();
-    let ornaments = behind(&layout, &settled(Season::Summer));
+    let ornaments = behind(&layout, &settled(SUMMER));
     let ema = ornaments[6];
     let tablet = shape(&layout, &ema);
     let panel = layout.panel;
@@ -207,7 +223,7 @@ fn the_tablet_hangs_where_the_panel_is_with_two_niches_inside() {
 
 #[test]
 fn the_wood_takes_the_light_of_the_season() {
-    let warm = Background { tint: [1.0, 0.9, 0.78], ..settled(Season::Autumn) };
+    let warm = Background { tint: [1.0, 0.9, 0.78], ..settled(AUTUMN) };
     let ornaments = behind(&layout(), &warm);
     assert_eq!(ornaments[6].colour, [WOOD[0], WOOD[1] * 0.9, WOOD[2] * 0.78, WOOD_OPACITY]);
     assert_eq!(ornaments[7].colour, [NICHE[0], NICHE[1] * 0.9, NICHE[2] * 0.78, NICHE_OPACITY]);
@@ -216,7 +232,7 @@ fn the_wood_takes_the_light_of_the_season() {
 #[test]
 fn each_pair_sits_in_its_niche_and_the_next_one_is_larger() {
     let layout = layout();
-    let ornaments = behind(&layout, &settled(Season::Spring));
+    let ornaments = behind(&layout, &settled(SPRING));
     let slots = slots(&layout);
     assert!(slots[0].scale > slots[1].scale);
     for (slot, niche) in slots.iter().zip([7, 8].map(|index| shape(&layout, &ornaments[index]))) {
@@ -237,20 +253,20 @@ fn each_pair_sits_in_its_niche_and_the_next_one_is_larger() {
 #[test]
 fn the_mist_lies_on_the_top_of_the_board_in_the_light_of_the_season() {
     let layout = layout();
-    let mist = mist(&layout, &settled(Season::Winter));
+    let mist = mist(&layout, &settled(WINTER));
     assert_eq!(mist.kind, Kind::Mist);
     let area = shape(&layout, &mist);
     let board = layout.board;
     assert!(close(area.x, board.x) && close(area.y, board.y) && close(area.width, board.width));
     assert!(close(area.height, MIST_DEPTH * layout.cell));
     assert!(area.height < 0.5 * layout.cell, "non arriva al centro dei fiori della riga in alto");
-    assert_eq!(mist.colour[..3], dress(Season::Winter).glow.map(|value| f32::from(value) / 255.0));
+    assert_eq!(mist.colour[..3], dress(WINTER).glow.map(|value| f32::from(value) / 255.0));
     assert_eq!(mist.colour[3], MIST_OPACITY);
 }
 
 #[test]
 fn the_cords_come_first_then_the_brush_strokes() {
-    let marks = marks(&layout(), &settled(Season::Spring), 120);
+    let marks = marks(&layout(), &settled(SPRING), 120);
     let first_brush = marks.iter().position(|mark| mark.stroke == Stroke::Brush).unwrap();
     assert!(first_brush > 0);
     assert!(marks[first_brush..].iter().all(|mark| mark.stroke == Stroke::Brush));
@@ -259,8 +275,8 @@ fn the_cords_come_first_then_the_brush_strokes() {
 #[test]
 fn both_cords_hang_from_a_nail_above_the_window_in_the_colour_of_the_season() {
     let layout = layout();
-    let marks = marks(&layout, &settled(Season::Autumn), 0);
-    let cord = dress(Season::Autumn).cord.map(|value| f32::from(value) / 255.0);
+    let marks = marks(&layout, &settled(AUTUMN), 0);
+    let cord = dress(AUTUMN).cord.map(|value| f32::from(value) / 255.0);
     let cords: Vec<&Mark> = marks.iter().filter(|mark| mark.stroke == Stroke::Cord).collect();
     assert!(cords.iter().all(|mark| mark.body == cord));
     let nails = |left: f32, right: f32| {
@@ -276,7 +292,7 @@ fn both_cords_hang_from_a_nail_above_the_window_in_the_colour_of_the_season() {
 fn on_an_upright_phone_the_scroll_hangs_from_the_bottom_of_the_tablet() {
     let layout = Layout::new(390, 844);
     assert!(layout.is_stacked());
-    let marks = marks(&layout, &settled(Season::Spring), 0);
+    let marks = marks(&layout, &settled(SPRING), 0);
     let tablet = ema(&layout);
     let hook = [tablet.x + tablet.width / 2.0, tablet.y + tablet.height - HOOK_DEPTH * layout.cell];
     let cords = marks.iter().filter(|mark| mark.stroke == Stroke::Cord);
@@ -292,9 +308,9 @@ fn on_an_upright_phone_the_scroll_hangs_from_the_bottom_of_the_tablet() {
 #[test]
 fn the_score_is_written_in_ink_inside_the_tablet_under_the_divider() {
     let layout = layout();
-    let count = |score| marks(&layout, &settled(Season::Spring), score).len();
+    let count = |score| marks(&layout, &settled(SPRING), score).len();
     assert_eq!(count(88) - count(8), 7);
-    let marks = marks(&layout, &settled(Season::Spring), 2026);
+    let marks = marks(&layout, &settled(SPRING), 2026);
     // Due, zero, due, sei: 5 + 6 + 5 + 6 tratti, gli ultimi.
     let digits = &marks[marks.len() - 22..];
     let tablet = ema(&layout);
@@ -316,8 +332,8 @@ fn the_score_is_written_in_ink_inside_the_tablet_under_the_divider() {
 #[test]
 fn the_divider_carries_a_small_flower_in_the_colour_of_the_season() {
     let layout = layout();
-    let marks = marks(&layout, &settled(Season::Summer), 0);
-    let cord = dress(Season::Summer).cord.map(|value| f32::from(value) / 255.0);
+    let marks = marks(&layout, &settled(SUMMER), 0);
+    let cord = dress(SUMMER).cord.map(|value| f32::from(value) / 255.0);
     let petals: Vec<&Mark> =
         marks.iter().filter(|mark| mark.stroke == Stroke::Brush && mark.body == cord).collect();
     assert_eq!(petals.len(), 5);

@@ -13,6 +13,7 @@ path = "src/main.rs"
 
 # Strumento di build: può usare librerie, il gioco no (ADR 0006).
 [dependencies]
+hirahira_garden.workspace = true
 image = { version = "0.25.10", default-features = false, features = ["jpeg", "qoi"] }
 
 [lints]

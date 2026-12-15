@@ -2,7 +2,7 @@
 //! effetti e suoni d'ambiente. Primavera di koto, estate di flauto e fūrin, autunno di legni,
 //! inverno di celesta e sonagli.
 
-use hirahira_core::Season;
+use hirahira_garden::Sound;
 
 use crate::ambience::Ambience;
 use crate::notes::Key;
@@ -45,9 +45,9 @@ pub(crate) struct SeasonSound {
 }
 
 impl SeasonSound {
-    pub(crate) const fn of(season: Season) -> Self {
+    pub(crate) const fn of(season: Sound) -> Self {
         match season {
-            Season::Spring => Self {
+            Sound::Spring => Self {
                 key: Key::of(season),
                 tempo: 72.0,
                 melody: Voicing::struck(Timbre::Pluck, 0.11, 0.7),
@@ -59,7 +59,7 @@ impl SeasonSound {
                 jingles: false,
                 ambience: Ambience::Birds,
             },
-            Season::Summer => Self {
+            Sound::Summer => Self {
                 key: Key::of(season),
                 tempo: 66.0,
                 melody: Voicing {
@@ -75,7 +75,7 @@ impl SeasonSound {
                 jingles: false,
                 ambience: Ambience::Cicadas,
             },
-            Season::Autumn => Self {
+            Sound::Autumn => Self {
                 key: Key::of(season),
                 tempo: 60.0,
                 melody: Voicing::struck(Timbre::Pluck, 0.12, 0.9),
@@ -87,7 +87,7 @@ impl SeasonSound {
                 jingles: false,
                 ambience: Ambience::Crickets,
             },
-            Season::Winter => Self {
+            Sound::Winter => Self {
                 key: Key::of(season),
                 tempo: 63.0,
                 melody: Voicing::struck(Timbre::Celesta, 0.09, 0.8),
@@ -107,7 +107,7 @@ impl SeasonSound {
 pub(crate) mod tests {
     use super::*;
 
-    pub(crate) const SEASONS: [Season; 4] = [Season::Spring, Season::Summer, Season::Autumn, Season::Winter];
+    pub(crate) const SEASONS: [Sound; 4] = [Sound::Spring, Sound::Summer, Sound::Autumn, Sound::Winter];
 
     #[test]
     fn every_season_has_its_own_gust_chord_and_ambience() {
@@ -134,7 +134,7 @@ pub(crate) mod tests {
 
     #[test]
     fn winter_is_minor_and_rings_a_celesta() {
-        let winter = SeasonSound::of(Season::Winter);
+        let winter = SeasonSound::of(Sound::Winter);
         assert!(winter.key.is_minor());
         assert_eq!(winter.melody.timbre, Timbre::Celesta);
     }

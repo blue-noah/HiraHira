@@ -1,7 +1,7 @@
 //! La musica: un tappeto di accordi lenti e una melodia che vaga nella scala della stagione, con
 //! il tempo e il timbro della stagione. È generativa, sempre diversa ma sempre tranquilla.
 
-use hirahira_core::Season;
+use hirahira_garden::Sound;
 
 use crate::notes::frequency;
 use crate::season::SeasonSound;
@@ -22,13 +22,13 @@ pub(crate) struct Music {
 }
 
 impl Music {
-    pub(crate) fn new(season: Season, seed: u32) -> Self {
+    pub(crate) fn new(season: Sound, seed: u32) -> Self {
         let sound = SeasonSound::of(season);
         Self { sound, beat: 0, until_beat: 0.0, degree: middle(sound), random: seed | 1 }
     }
 
     /// Cambia stagione: il prossimo accordo è già nella nuova tonalità, con il nuovo tempo.
-    pub(crate) fn set_season(&mut self, season: Season) {
+    pub(crate) fn set_season(&mut self, season: Sound) {
         self.sound = SeasonSound::of(season);
         self.degree = middle(self.sound);
         self.beat = 0;
@@ -123,7 +123,7 @@ mod tests {
 
     #[test]
     fn the_first_beat_lays_a_chord() {
-        let mut music = Music::new(Season::Spring, 3);
+        let mut music = Music::new(Sound::Spring, 3);
         let heard = listen(&mut music, 0.005);
         let pads: Vec<_> = heard.iter().filter(|note| note.timbre == Timbre::Pad).collect();
         assert_eq!(pads.len(), 3);
@@ -133,7 +133,7 @@ mod tests {
 
     #[test]
     fn chords_change_every_few_beats_and_a_melody_wanders_between() {
-        let mut music = Music::new(Season::Summer, 9);
+        let mut music = Music::new(Sound::Summer, 9);
         let heard = listen(&mut music, 60.0);
         let chords = heard.iter().filter(|note| note.timbre == Timbre::Pad).count() / 3;
         assert_eq!(chords, 9, "66 battiti in un minuto, un accordo ogni 8");
@@ -141,7 +141,7 @@ mod tests {
         let count = melody.len();
         assert!((20..=45).contains(&count), "{count}");
         assert!(melody.iter().all(|note| note.timbre == Timbre::Flute));
-        let key = Key::of(Season::Summer);
+        let key = Key::of(Sound::Summer);
         let lowest = frequency(key.degree(3)) - 1e-3;
         let highest = frequency(key.degree(10)) + 1e-3;
         assert!(melody.iter().all(|note| (lowest..=highest).contains(&note.frequency)));
@@ -153,13 +153,13 @@ mod tests {
 
     #[test]
     fn a_new_season_changes_key_at_once() {
-        let mut music = Music::new(Season::Spring, 5);
+        let mut music = Music::new(Sound::Spring, 5);
         listen(&mut music, 3.0);
-        music.set_season(Season::Autumn);
-        assert_eq!(music.sound().key, Key::of(Season::Autumn));
+        music.set_season(Sound::Autumn);
+        assert_eq!(music.sound().key, Key::of(Sound::Autumn));
         let heard = listen(&mut music, 0.005);
         let pad = heard.iter().find(|note| note.timbre == Timbre::Pad).unwrap();
-        assert!((pad.frequency - frequency(Key::of(Season::Autumn).chord(0)[0])).abs() < 1e-3);
+        assert!((pad.frequency - frequency(Key::of(Sound::Autumn).chord(0)[0])).abs() < 1e-3);
     }
 
     #[test]
@@ -182,16 +182,16 @@ mod tests {
             );
             assert_eq!(music.sound(), sound);
         }
-        let mut music = Music::new(Season::Spring, 4);
-        music.set_season(Season::Winter);
-        assert_eq!(music.sound(), SeasonSound::of(Season::Winter));
+        let mut music = Music::new(Sound::Spring, 4);
+        music.set_season(Sound::Winter);
+        assert_eq!(music.sound(), SeasonSound::of(Sound::Winter));
     }
 
     #[test]
     fn the_same_seed_composes_the_same_music() {
-        let first = listen(&mut Music::new(Season::Winter, 11), 20.0);
-        let second = listen(&mut Music::new(Season::Winter, 11), 20.0);
+        let first = listen(&mut Music::new(Sound::Winter, 11), 20.0);
+        let second = listen(&mut Music::new(Sound::Winter, 11), 20.0);
         assert_eq!(first, second);
-        assert_ne!(first, listen(&mut Music::new(Season::Winter, 12), 20.0));
+        assert_ne!(first, listen(&mut Music::new(Sound::Winter, 12), 20.0));
     }
 }

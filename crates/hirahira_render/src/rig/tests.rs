@@ -6,6 +6,17 @@ use hirahira_core::Variety;
 
 use super::*;
 
+/// Le stagioni del giardino giapponese.
+const SPRING: Season = japan(0);
+const SUMMER: Season = japan(1);
+const AUTUMN: Season = japan(2);
+const WINTER: Season = japan(3);
+
+/// La stagione `index` del giardino giapponese.
+const fn japan(index: usize) -> Season {
+    Season::new(0, index).unwrap()
+}
+
 fn close(left: f32, right: f32) -> bool {
     (left - right).abs() < 1e-5
 }
@@ -16,12 +27,12 @@ fn close_point(left: [f32; 2], right: [f32; 2]) -> bool {
 
 /// Il sakura del catalogo: cinque petali con la tacca e gli stami, 24 elementi.
 fn sakura() -> &'static Rig {
-    &Blossom::new(Season::Spring, Variety::Fifth).flower().rig
+    &Blossom::new(SPRING, Variety::Fifth).flower().rig
 }
 
 /// La forsizia del catalogo: quattro nastri lunghi.
 fn forsythia() -> &'static Rig {
-    &Blossom::new(Season::Spring, Variety::First).flower().rig
+    &Blossom::new(SPRING, Variety::First).flower().rig
 }
 
 /// Un glicine visto dall'alto: due giri di fiorellini lontani dal centro e uno al centro.
@@ -187,7 +198,7 @@ fn a_whorl_can_sit_away_from_the_centre_and_be_taken_by_the_wind_from_there() {
 
 #[test]
 fn every_image_of_the_scene_has_a_look_in_the_season_shown() {
-    for season in [Season::Spring, Season::Summer, Season::Autumn, Season::Winter] {
+    for season in [SPRING, SUMMER, AUTUMN, WINTER] {
         for variety in Variety::ALL {
             let blossom = Blossom::new(season, variety);
             let flower = &blossom.flower().rig;
@@ -204,12 +215,8 @@ fn every_image_of_the_scene_has_a_look_in_the_season_shown() {
         assert_eq!(look(Image::Petal(2, Tint::Frost), season), Look::Rig(&PETALS[2], FROST.palette));
         assert_eq!(look(Image::Petal(7, Tint::Frost), season), look(Image::Petal(2, Tint::Frost), season));
     }
-    let summer = look(Image::Blossom(Variety::Fifth), Season::Summer);
-    assert_ne!(
-        look(Image::Blossom(Variety::Fifth), Season::Spring),
-        summer,
-        "un posto cambia fiore con la stagione"
-    );
+    let summer = look(Image::Blossom(Variety::Fifth), SUMMER);
+    assert_ne!(look(Image::Blossom(Variety::Fifth), SPRING), summer, "un posto cambia fiore con la stagione");
 }
 
 #[test]
@@ -225,7 +232,7 @@ fn forms_list_the_shapes_then_one_silhouette_for_every_flower_of_the_catalogue()
     let forms: Vec<Form> = Form::all().collect();
     assert_eq!(forms.len(), Shape::ALL.len() + Blossom::COUNT);
     assert!(forms.iter().enumerate().all(|(index, form)| form.index() == index));
-    let first = Blossom::new(Season::Spring, Variety::First);
+    let first = Blossom::new(SPRING, Variety::First);
     assert_eq!(forms[Shape::ALL.len()], Form::Silhouette(first));
     assert_eq!(Form::Shape(Shape::Star).polygon(), polygon(Shape::Star.outline()));
     assert_eq!(Form::Silhouette(first).polygon(), silhouette(forsythia()));

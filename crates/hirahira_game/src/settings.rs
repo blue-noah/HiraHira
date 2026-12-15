@@ -1,8 +1,9 @@
 //! Le impostazioni del giocatore (ADR 0013): quanti fiori sono in gioco, quanto in fretta
-//! scendono e l'audio. Producono le regole della partita e si ricordano tra una partita e l'altra
-//! attraverso la porta [`SettingsStore`].
+//! scendono, in quale arena si gioca e l'audio. Producono le regole della partita e si ricordano
+//! tra una partita e l'altra attraverso la porta [`SettingsStore`].
 
 use hirahira_core::{Rules, Speed, Varieties, Variety};
+use hirahira_garden::ARENAS;
 
 /// Quanto in fretta scendono le coppie: cinque livelli, dalla brezza alla tempesta.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -85,11 +86,14 @@ pub struct Settings {
     pub sound: bool,
     /// I suoni d'ambiente della stagione sono accesi.
     pub ambience: bool,
+    /// L'arena, come posizione nel catalogo [`ARENAS`]: la prima è il giardino giapponese. Non
+    /// entra nelle regole: decide che cosa si vede e si sente (ADR 0022).
+    pub arena: usize,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { blossoms: 4, pace: Pace::Steady, sound: true, ambience: true }
+        Self { blossoms: 4, pace: Pace::Steady, sound: true, ambience: true, arena: 0 }
     }
 }
 
@@ -114,11 +118,14 @@ impl Settings {
     }
 
     /// Le impostazioni in TOML, da salvare. Senza dipendenze (ADR 0006): scriviamo e leggiamo
-    /// solo il sottoinsieme che serve, chiavi semplici con numeri e valori veri o falsi.
+    /// solo il sottoinsieme che serve, chiavi semplici con numeri, valori veri o falsi e il nome
+    /// dell'arena tra virgolette. L'arena si salva con il suo nome nel catalogo, che non cambia
+    /// anche se le arene cambiano ordine.
     #[must_use]
     pub fn to_toml(self) -> String {
+        let arena = ARENAS.get(self.arena).unwrap_or(&ARENAS[0]).key;
         format!(
-            "{HEADER}\nversion = {VERSION}\nblossoms = {}\npace = {}\nsound = {}\nambience = {}\n",
+            "{HEADER}\nversion = {VERSION}\nblossoms = {}\npace = {}\nsound = {}\nambience = {}\narena = \"{arena}\"\n",
             self.blossoms,
             self.pace.level(),
             self.sound,
@@ -128,7 +135,8 @@ impl Settings {
 
     /// Le impostazioni scritte da [`Settings::to_toml`]. Una chiave sconosciuta o un valore
     /// fuori dai limiti lascia il valore predefinito: un file rovinato non impedisce di giocare.
-    /// Un file di un'altra versione si ignora.
+    /// Un'arena che il catalogo non ha torna al giardino giapponese. Un file di un'altra versione
+    /// si ignora.
     #[must_use]
     pub fn from_toml(text: &str) -> Self {
         let mut settings = Self::default();
@@ -147,11 +155,18 @@ impl Settings {
                 ("pace", Ok(number), _) => settings.pace = Pace::from_level(number).unwrap_or(settings.pace),
                 ("sound", _, Ok(on)) => settings.sound = on,
                 ("ambience", _, Ok(on)) => settings.ambience = on,
+                ("arena", _, _) => settings.arena = arena(value).unwrap_or(settings.arena),
                 _ => {}
             }
         }
         if version == Some(VERSION) { settings } else { Self::default() }
     }
+}
+
+/// La posizione nel catalogo dell'arena scritta tra virgolette, se il catalogo la conosce.
+fn arena(value: &str) -> Option<usize> {
+    let key = value.strip_prefix('"')?.strip_suffix('"')?;
+    ARENAS.iter().position(|arena| arena.key == key)
 }
 
 /// Il commento in cima al file delle impostazioni.
@@ -256,8 +271,32 @@ mod tests {
         assert_eq!(store.load(), chosen);
         assert_eq!(
             chosen.to_toml(),
-            "# Le impostazioni di HiraHira.\nversion = 1\nblossoms = 6\npace = 5\nsound = false\nambience = false\n"
+            "# Le impostazioni di HiraHira.\nversion = 1\nblossoms = 6\npace = 5\nsound = false\nambience = false\narena = \"japanese-garden\"\n"
         );
+    }
+
+    #[test]
+    fn the_arena_is_saved_by_its_lasting_name() {
+        assert_eq!(Settings::default().arena, 0, "si comincia nel giardino giapponese");
+        let text = Settings::default().to_toml();
+        assert!(text.contains("arena = \"japanese-garden\""), "{text}");
+        assert_eq!(Settings::from_toml(&text).arena, 0);
+        let lost = Settings { arena: ARENAS.len(), ..Settings::default() };
+        assert!(
+            lost.to_toml().contains("arena = \"japanese-garden\""),
+            "un'arena che non c'è si salva come la prima"
+        );
+    }
+
+    #[test]
+    fn an_unknown_arena_goes_back_to_the_japanese_garden() {
+        for value in ["\"atlantis\"", "atlantis", "\"japanese-garden", "3", "\"\"", ""] {
+            let settings = Settings::from_toml(&format!("version = 1\nblossoms = 3\narena = {value}\n"));
+            assert_eq!(settings, Settings::default().with_blossoms(3), "arena = {value}");
+        }
+        let without = Settings::from_toml("version = 1\nblossoms = 5\n");
+        assert_eq!(without.arena, 0, "un file di prima delle arene resta valido");
+        assert_eq!(without.blossoms, 5);
     }
 
     #[test]

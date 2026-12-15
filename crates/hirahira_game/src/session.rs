@@ -3,6 +3,7 @@
 use core::time::Duration;
 
 use hirahira_core::{Buttons, Event, Game, Rules, RulesError};
+use hirahira_garden::Season;
 
 use crate::presenter::Presenter;
 use crate::scene::Scene;
@@ -35,14 +36,16 @@ pub struct Session {
 }
 
 impl Session {
-    /// Una nuova partita.
+    /// Una nuova partita nell'arena di `start`, che comincia nella stagione `start`: di solito
+    /// quella vera dell'arena nel giorno in cui si gioca ([`Season::on`]). Arena e stagione non
+    /// entrano nel core: decidono solo che cosa si vede e si sente (ADR 0022).
     ///
     /// # Errors
     ///
     /// Restituisce l'errore di [`Rules::validate`] se le regole sono incoerenti.
-    pub fn new(rules: Rules, seed: u32) -> Result<Self, RulesError> {
+    pub fn new(rules: Rules, seed: u32, start: Season) -> Result<Self, RulesError> {
         let game = Game::new(rules, seed)?;
-        let presenter = Presenter::new(&game);
+        let presenter = Presenter::new(&game, start);
         Ok(Self {
             game,
             presenter,
@@ -103,6 +106,12 @@ impl Session {
         &self.game
     }
 
+    /// La stagione che si vede ora: dà la luce, lo sfondo, i fiori e la musica.
+    #[must_use]
+    pub const fn season(&self) -> Season {
+        self.presenter.season()
+    }
+
     /// La memoria delle animazioni, per i test del presenter.
     #[cfg(test)]
     pub(crate) const fn presenter(&self) -> &Presenter {
@@ -129,14 +138,18 @@ impl Session {
 mod tests {
     use super::*;
 
+    fn spring() -> Season {
+        Season::new(0, 0).unwrap()
+    }
+
     fn session() -> Session {
-        Session::new(Rules::default(), 7).unwrap()
+        Session::new(Rules::default(), 7, spring()).unwrap()
     }
 
     #[test]
     fn incoherent_rules_are_refused() {
         let rules = Rules { group_size: 1, ..Rules::default() };
-        assert_eq!(Session::new(rules, 7).unwrap_err(), RulesError::GroupTooSmall);
+        assert_eq!(Session::new(rules, 7, spring()).unwrap_err(), RulesError::GroupTooSmall);
     }
 
     #[test]

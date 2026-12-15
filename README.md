@@ -29,7 +29,7 @@ cargo run --release -p hirahira              # gioca su macOS
 cargo run --release -p hirahira_render --example snapshot -- /tmp/frames   # frame in PNG
 cargo run --release -p hirahira_render --example gallery -- /tmp/tavola.png   # tutte le immagini vettoriali, grandi
 cargo run --release -p hirahira_render --example catalogue -- /tmp/catalogo  # i fiori di ogni stagione, in campo e ingranditi
-cargo run --release -p hirahira_render --example menu -- /tmp/menu       # il menu in ogni stagione, con una riga scelta diversa
+cargo run --release -p hirahira_render --example menu -- /tmp/menu       # il menu in ogni stagione, e con due arene di prova
 cargo run --release -p hirahira_render --example season -- /tmp/stagioni    # l'onda dei cambi di stagione, otto frame per cambio
 cargo run --release -p hirahira_audio --example listen -- /tmp/suoni       # 45 s per stagione in WAV
 cargo test                                   # test
@@ -66,12 +66,13 @@ Il profilo `web` ottimizza per il peso (`opt-level = "z"`). Il wasm pesa circa 2
 
 ## Il menu
 
-Il gioco si apre sul menu, un rotolo appeso. Ogni riga ha il nome e il valore scritti in inglese, e sotto un'immagine. La riga scelta ha le parole piene, il fiorellino sul margine e i segni ‹ › attorno al valore; le altre sono sbiadite.
+Il gioco si apre sul menu, un rotolo appeso. La partita comincia nella stagione vera di oggi nel luogo dell'arena: a dicembre il giardino giapponese è in inverno (ADR 0022). Ogni riga ha il nome e il valore scritti in inglese, e sotto un'immagine. La riga scelta ha le parole piene, il fiorellino sul margine e i segni ‹ › attorno al valore; le altre sono sbiadite.
 
 | Riga | Valori | Che cosa mostra |
 | --- | --- | --- |
 | Blossoms: i fiori in gioco | da 2 a 6 | i sei fiori della stagione: aperti quelli in gioco, chiusi a bocciolo gli altri |
 | Pace: la velocità | Breeze, Gentle, Steady, Brisk, Storm | un petalo che cade lungo una colonna, più o meno in fretta, e da 1 a 5 foglie |
+| Garden: l'arena, solo quando ce n'è più di una | il nome del luogo | un atlante a punti: i continenti a puntini, un punto per arena, un fiorellino su quella scelta |
 | Ambience: i suoni d'ambiente | On, Off | un uccellino sul ramo, che si addormenta quando sono spenti |
 | Sound: tutto l'audio, come M | On, Off | |
 | Play | | una coppia di fiori che scende |
@@ -79,7 +80,7 @@ Il gioco si apre sul menu, un rotolo appeso. Ogni riga ha il nome e il valore sc
 | Nel menu | Tasti |
 | --- | --- |
 | Scegliere la riga | ↑ ↓ oppure W S |
-| Cambiare la scelta | ← → oppure A D |
+| Cambiare la scelta | ← → oppure A D; su Garden, l'arena più vicina a ovest o a est |
 | Giocare, dalla riga Play | Invio oppure spazio |
 | Accendere o spegnere, sulle righe Ambience e Sound | Invio oppure spazio |
 | Tornare alla partita | Esc |
@@ -87,7 +88,7 @@ Il gioco si apre sul menu, un rotolo appeso. Ogni riga ha il nome e il valore sc
 
 Con il mouse, su macOS e nel browser, il passaggio su una riga la sceglie e il clic fa ciò che fa un tocco nello stesso punto, come qui sotto. In partita il mouse non fa niente.
 
-Le scelte si ricordano subito e tornano alla partita successiva (ADR 0013). Se cambiano i fiori o la velocità, all'uscita dal menu comincia una partita nuova; altrimenti la partita riprende.
+Le scelte si ricordano subito e tornano alla partita successiva (ADR 0013). Se cambiano i fiori, la velocità o l'arena, all'uscita dal menu comincia una partita nuova; altrimenti la partita riprende.
 
 Su uno schermo touch, come un iPhone, si gioca con gesti relativi su tutto lo schermo, senza pulsanti disegnati (ADR 0019):
 
@@ -100,7 +101,7 @@ Su uno schermo touch, come un iPhone, si gioca con gesti relativi su tutto lo sc
 | Pausa | automatica quando la pagina va in background; un tocco la toglie |
 | Aprire il menu, mettendo in pausa | tenere un dito fermo per un attimo |
 
-Nel menu si tocca direttamente la scelta (ADR 0020): i segni ‹ › cambiano il valore, il valore di Ambience o Sound li accende o li spegne, un fiore diventa l'ultimo in gioco, una foglia dà la sua velocità, l'uccellino si sveglia o si addormenta, Play o la sua coppia avviano.
+Nel menu si tocca direttamente la scelta (ADR 0020): i segni ‹ › cambiano il valore, il valore di Ambience o Sound li accende o li spegne, un fiore diventa l'ultimo in gioco, una foglia dà la sua velocità, l'uccellino si sveglia o si addormenta, un punto dell'atlante sceglie la sua arena, Play o la sua coppia avviano.
 
 Con il telefono in verticale la tavoletta sta sopra il campo, e il rotolo pende da lei.
 

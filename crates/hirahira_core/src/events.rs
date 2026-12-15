@@ -1,7 +1,5 @@
 //! Gli eventi di un tick: ciò che è successo, per suoni ed effetti fuori dal core.
 
-use crate::season::Season;
-
 /// Qualcosa che è successo durante un tick.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Event {
@@ -38,11 +36,9 @@ pub enum Event {
     },
     /// Il campo si è riempito: una raffica lo spazza e la stagione finisce.
     SeasonOver,
-    /// È cominciata una nuova stagione.
-    SeasonChanged {
-        /// La nuova stagione.
-        season: Season,
-    },
+    /// È cominciata una nuova stagione. Quale si vede lo decide la presentazione, dall'arena e da
+    /// quante stagioni sono passate (ADR 0022).
+    SeasonChanged,
 }
 
 /// Gli eventi di un tick, in ordine. Capacità fissa, per non allocare.

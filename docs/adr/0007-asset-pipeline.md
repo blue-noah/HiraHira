@@ -10,7 +10,7 @@ Gli sfondi arrivano come dipinti JPEG, generati con il brief in `assets/art/nano
 
 ## Decisione
 
-- Lo strumento `hirahira-assets` (crate `hirahira_assets`) legge gli sfondi da `assets/art/backgrounds` e scrive in `assets/build` uno sfondo per stagione, 1280 × 720, in QOI.
+- Lo strumento `hirahira-assets` (crate `hirahira_assets`) legge gli sfondi da `assets/art/backgrounds` e scrive in `assets/build` uno sfondo per ogni stagione di ogni arena del catalogo, 1280 × 720, in QOI. Il renderer include tutti i QOI di `assets/build` con uno script di build, e li cerca con il nome che dà loro il catalogo (ADR 0022).
 - I file generati si versionano; si rigenerano a mano quando cambiano i dipinti:
   `cargo run --release -p hirahira_assets -- assets/art assets/build`.
 - Il gioco decodifica il QOI da sé: il formato sta in poche decine di righe.

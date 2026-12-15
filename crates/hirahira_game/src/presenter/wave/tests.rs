@@ -1,11 +1,10 @@
 use super::*;
 use crate::motion::tests::close;
+use crate::presenter::tests::japan;
 use crate::scene::{Scene, Tint};
 use crate::session::{Session, TICK};
 use core::time::Duration;
-use hirahira_core::{
-    AutoRepeat, Buttons, Event, Frost, Rules, Season, Seasons, Speed, Timing, Varieties, Variety,
-};
+use hirahira_core::{AutoRepeat, Buttons, Event, Frost, Rules, Seasons, Speed, Timing, Varieties, Variety};
 
 /// Un fiore solo, tempi brevi, e la stagione che cambia alla prima catena.
 fn rules() -> Rules {
@@ -51,7 +50,7 @@ fn playing(session: &Session) -> bool {
 }
 
 fn season_changed(session: &Session) -> bool {
-    session.events().iter().any(|event| matches!(event, Event::SeasonChanged { .. }))
+    session.events().contains(&Event::SeasonChanged)
 }
 
 fn pivot_column(session: &Session) -> u8 {
@@ -81,7 +80,7 @@ fn changing() -> Session {
 /// Come [`changing`], con altre regole: nella colonna 2 cadono abbastanza coppie per un gruppo.
 fn changing_with(rules: Rules) -> Session {
     let pairs = rules.group_size.div_ceil(2);
-    let mut session = Session::new(rules, 7).unwrap();
+    let mut session = Session::new(rules, 7, japan(0)).unwrap();
     drop_at(&mut session, 0);
     drop_at(&mut session, 5);
     for _ in 0..pairs {
@@ -124,8 +123,8 @@ fn old_petals(scene: &Scene) -> usize {
 #[test]
 fn the_wave_starts_with_the_fade_of_the_background_and_the_music() {
     let session = changing();
-    assert_eq!(session.game().season(), Season::Summer);
-    assert!(session.events().contains(&Event::SeasonChanged { season: Season::Summer }));
+    assert_eq!(session.season(), japan(1));
+    assert!(session.events().contains(&Event::SeasonChanged));
     let scene = session.scene();
     assert!(close(scene.background.mix, 0.0), "lo sfondo comincia a sfumare adesso");
     let flowers = resting(&session);
@@ -312,7 +311,7 @@ fn the_wind_takes_a_few_petals_of_the_old_season_with_it() {
 
 #[test]
 fn blossoms_still_flying_away_when_the_season_changes_stay_of_the_old_season() {
-    let mut session = Session::new(Rules { group_size: 99, ..rules() }, 7).unwrap();
+    let mut session = Session::new(Rules { group_size: 99, ..rules() }, 7, japan(0)).unwrap();
     until(&mut session, Buttons::SOFT_DROP, |session| session.game().phase() == Phase::Sweeping);
     until(&mut session, Buttons::NONE, season_changed);
     let scene = session.scene();
@@ -322,7 +321,7 @@ fn blossoms_still_flying_away_when_the_season_changes_stay_of_the_old_season() {
 
 #[test]
 fn without_a_season_change_there_is_no_wave() {
-    let mut session = Session::new(rules(), 7).unwrap();
+    let mut session = Session::new(rules(), 7, japan(0)).unwrap();
     drop_at(&mut session, 0);
     let scene = session.scene();
     assert!(scene.sprites.iter().all(|sprite| !sprite.previous));

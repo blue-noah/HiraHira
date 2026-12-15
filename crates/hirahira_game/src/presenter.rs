@@ -7,8 +7,8 @@ mod fall;
 
 use core::f32::consts::{FRAC_PI_2, TAU};
 
-use hirahira_core::{Board, COLUMNS, Cell, Event, Game, Pair, Phase, Position, ROWS, Season, Variety};
-use hirahira_garden::JAPANESE_GARDEN;
+use hirahira_core::{Board, COLUMNS, Cell, Event, Game, Pair, Phase, Position, ROWS, Variety};
+use hirahira_garden::Season;
 
 use crate::motion::{
     Spring, angle, back_out, between, breath, cup, ease_out, flutter, impulse, scatter, settle_towards_zero,
@@ -132,6 +132,9 @@ pub(crate) struct Presenter {
     stems: [u16; 2 * CELLS],
     shine: Option<Shine>,
     particles: Particles,
+    /// La stagione con cui è cominciata la partita: quella vera dell'arena, il giorno in cui si
+    /// gioca.
+    start: Season,
     season: Season,
     previous_season: Season,
     season_ticks: u16,
@@ -140,7 +143,9 @@ pub(crate) struct Presenter {
 }
 
 impl Presenter {
-    pub(crate) fn new(game: &Game) -> Self {
+    /// La memoria di una partita che, nell'arena di `start`, è cominciata nella stagione `start`.
+    pub(crate) fn new(game: &Game, start: Season) -> Self {
+        let season = start.after(game.seasons_passed());
         Self {
             ticks: 0,
             pair: None,
@@ -152,8 +157,9 @@ impl Presenter {
             stems: [0; 2 * CELLS],
             shine: None,
             particles: Particles::default(),
-            season: game.season(),
-            previous_season: game.season(),
+            start,
+            season,
+            previous_season: season,
             season_ticks: SEASON_FADE_TICKS,
             wave: Wave::default(),
             fall: Fall::default(),
@@ -173,15 +179,20 @@ impl Presenter {
         self.blow_away(before, phase, game);
         self.fall.observe(before, phase, game, events);
         for event in events {
-            if let Event::SeasonChanged { season } = *event {
+            if *event == Event::SeasonChanged {
                 self.previous_season = self.season;
-                self.season = season;
+                self.season = self.start.after(game.seasons_passed());
                 self.season_ticks = 0;
                 self.particles.retire();
                 self.wave = Wave::start();
             }
         }
         self.wave.follow(before, phase, game, self.pair_ticks == 1, &mut self.particles);
+    }
+
+    /// La stagione che si vede.
+    pub(crate) const fn season(&self) -> Season {
+        self.season
     }
 
     /// La scena a `alpha` (da 0 a 1) del tempo tra questo tick e il prossimo.
@@ -209,7 +220,7 @@ impl Presenter {
         sprites.extend(self.particles.sprites(time, alpha));
         let next = game.next_pairs();
         let mix = f32::from(self.season_ticks) / f32::from(SEASON_FADE_TICKS);
-        let (from, to) = (season_tint(self.previous_season), season_tint(self.season));
+        let (from, to) = (self.previous_season.set().light, self.season.set().light);
         Scene {
             background: Background {
                 season: self.season,
@@ -504,12 +515,6 @@ fn is_dropping(game: &Game, pair: Pair) -> bool {
     let falling = can_fall(game.board(), pair.pivot(), pair.satellite())
         && can_fall(game.board(), pair.satellite(), pair.pivot());
     falling && game.progress().total == game.rules().timing.soft_drop_ticks_per_row
-}
-
-/// La luce della stagione, dal catalogo: rosata in primavera, dorata d'estate, ambra d'autunno,
-/// fredda d'inverno.
-const fn season_tint(season: Season) -> [f32; 3] {
-    JAPANESE_GARDEN.season(season).light
 }
 
 /// Dove si vede la coppia a questo avanzamento della discesa di una riga.

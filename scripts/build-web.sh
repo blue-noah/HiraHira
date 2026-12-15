@@ -4,13 +4,14 @@
 # wasm-bindgen in Cargo.lock. Se c'è wasm-opt (binaryen), riduce il wasm con -Oz; senza, il
 # pacchetto funziona ma pesa di più. Con HIRAHIRA_WASM_OPT=required la sua mancanza è un errore,
 # come in CI. Gli sfondi non sono nel wasm: si copiano accanto al gioco in web/dist/backgrounds,
-# e il loro contenuto dà la versione nel loro indirizzo (ADR 0017).
+# tutti quelli in assets/build/web, uno per stagione di ogni arena, e il loro contenuto dà la
+# versione nel loro indirizzo (ADR 0017 e 0022).
 set -euo pipefail
 
 root=${0:A:h:h}
 out=$root/web/dist
 target=${CARGO_TARGET_DIR:-$root/target}
-backgrounds=($root/assets/build/web/garden-{spring,summer,autumn,winter}.webp)
+backgrounds=($root/assets/build/web/*.webp)
 
 if (( ! $+commands[wasm-opt] )) && [[ ${HIRAHIRA_WASM_OPT:-} == required ]]; then
   print -u2 "errore: wasm-opt non trovato, ma HIRAHIRA_WASM_OPT=required"

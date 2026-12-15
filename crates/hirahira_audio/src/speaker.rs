@@ -5,6 +5,7 @@ use core::fmt;
 use std::sync::mpsc::{Receiver, Sender, channel};
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
+use hirahira_garden::Sound;
 
 use crate::cue::Cue;
 use crate::synth::Synth;
@@ -51,12 +52,12 @@ impl fmt::Debug for Speaker {
 }
 
 impl Speaker {
-    /// Apre l'uscita audio predefinita e comincia a suonare.
+    /// Apre l'uscita audio predefinita e comincia a suonare la musica della stagione `season`.
     ///
     /// # Errors
     ///
     /// Vedi [`Error`].
-    pub fn start(seed: u32) -> Result<Self, Error> {
+    pub fn start(seed: u32, season: Sound) -> Result<Self, Error> {
         let device = cpal::default_host().default_output_device().ok_or(Error::NoDevice)?;
         let supported = device.default_output_config().map_err(Error::Backend)?;
         if supported.sample_format() != cpal::SampleFormat::F32 {
@@ -64,7 +65,7 @@ impl Speaker {
         }
         let config = supported.config();
         let channels = usize::from(config.channels);
-        let mut synth = Synth::new(config.sample_rate, seed);
+        let mut synth = Synth::new(config.sample_rate, seed, season);
         let (commands, received): (Sender<Command>, Receiver<Command>) = channel();
         let stream = device
             .build_output_stream(

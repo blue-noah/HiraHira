@@ -4,40 +4,59 @@
 
 use core::future::{Future, ready};
 
-use hirahira_core::Season;
+use hirahira_garden::Season;
 
 use crate::gpu::Error;
-use crate::painting::{Gallery, Painting, season_index};
+use crate::painting::{Gallery, Painting};
 use crate::qoi;
 
-const BACKGROUNDS: [&[u8]; 4] = [
-    include_bytes!("../../../assets/build/garden-spring.qoi"),
-    include_bytes!("../../../assets/build/garden-summer.qoi"),
-    include_bytes!("../../../assets/build/garden-autumn.qoi"),
-    include_bytes!("../../../assets/build/garden-winter.qoi"),
-];
+/// Ogni QOI di `assets/build`, dal nome del file, senza estensione, ai suoi byte: la tabella la
+/// scrive `build.rs`, e un dipinto nuovo ci entra da sé.
+const PAINTINGS: &[(&str, &[u8])] = include!(concat!(env!("OUT_DIR"), "/paintings.rs"));
 
 /// La galleria degli sfondi inclusi nel programma: ogni dipinto è subito pronto.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Bundled;
 
+impl Bundled {
+    /// I byte del QOI che si chiama `file`, se è nel programma.
+    fn find(file: &str) -> Option<&'static [u8]> {
+        PAINTINGS.iter().find(|(name, _)| *name == file).map(|(_, bytes)| *bytes)
+    }
+}
+
 impl Gallery for Bundled {
     type Error = Error;
 
     fn painting(&self, season: Season) -> impl Future<Output = Result<Painting, Error>> {
-        ready(qoi::decode(BACKGROUNDS[season_index(season)]).map(Painting::Pixels).map_err(Error::Asset))
+        let file = season.set().backdrop.file;
+        let decoded = Self::find(file)
+            .ok_or(Error::Missing(file))
+            .and_then(|bytes| qoi::decode(bytes).map(Painting::Pixels).map_err(Error::Asset));
+        ready(decoded)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::backdrop::tone;
     use crate::block_on;
 
     #[test]
+    fn every_season_of_every_arena_finds_its_painting_in_the_program_and_in_the_browser() {
+        let web = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/build/web");
+        for season in Season::all() {
+            let file = season.set().backdrop.file;
+            assert!(Bundled::find(file).is_some(), "{file}.qoi è nel programma");
+            assert!(web.join(format!("{file}.webp")).is_file(), "{file}.webp si scarica nel browser");
+        }
+        assert_eq!(Bundled::find("atlantis"), None);
+        assert_eq!(Error::Missing("atlantis").to_string(), "manca il dipinto atlantis");
+    }
+
+    #[test]
     fn every_bundled_painting_is_an_opaque_picture_of_the_game_size() {
-        for season in [Season::Spring, Season::Summer, Season::Autumn, Season::Winter] {
+        for season in Season::all() {
             let Painting::Pixels(image) = block_on(Bundled.painting(season)).unwrap();
             assert_eq!((image.width, image.height), (1280, 720));
             assert_eq!(image.pixels.len(), 4 * 1280 * 720);
@@ -47,14 +66,14 @@ mod tests {
 
     #[test]
     fn the_colour_shown_while_a_painting_arrives_is_its_average() {
-        for season in [Season::Spring, Season::Summer, Season::Autumn, Season::Winter] {
+        for season in Season::all() {
             let Painting::Pixels(image) = block_on(Bundled.painting(season)).unwrap();
             let count = f64::from(image.width * image.height);
             let average = [0, 1, 2].map(|channel| {
                 let sum: f64 = image.pixels.chunks(4).map(|pixel| f64::from(pixel[channel])).sum();
                 sum / count / 255.0
             });
-            for (expected, got) in tone(season).into_iter().zip(average) {
+            for (expected, got) in season.set().backdrop.tone.into_iter().zip(average) {
                 assert!((f64::from(expected) - got).abs() < 0.002, "{season:?}: {average:?}");
             }
         }
