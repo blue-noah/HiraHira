@@ -74,29 +74,44 @@ const RELEASE: u16 = 0x80;
 /// I tasti tenuti premuti, dagli eventi `IDCMP_RAWKEY`, e il joystick letto a ogni fotogramma.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Controls {
-    /// Quante volte è premuto ogni tasto: due tasti per la stessa azione si contano insieme.
-    held: [u8; 6],
+    /// Un bit per codice raw: il tasto è giù. Un bit e non un contatore, perché la ripetizione
+    /// automatica della tastiera manda più pressioni per un solo rilascio.
+    down: u128,
     quit: bool,
+}
+
+/// I codici raw di un'azione, come bit di [`Controls::down`].
+const fn codes(wanted: Key) -> u128 {
+    let mut mask = 0;
+    let mut code = 0;
+    while code < 128 {
+        if let Some(found) = key(code)
+            && found as u8 == wanted as u8
+        {
+            mask |= 1 << code;
+        }
+        code += 1;
+    }
+    mask
 }
 
 impl Controls {
     /// Un evento della tastiera: il codice raw, con il bit del rilascio.
     pub fn key(&mut self, code: u16) {
-        let Some(key) = u8::try_from(code & !RELEASE).ok().and_then(key) else {
+        let Some(raw) = u8::try_from(code & !RELEASE).ok().filter(|raw| key(*raw).is_some()) else {
             return;
         };
-        let held = &mut self.held[key as usize];
         if code & RELEASE == 0 {
-            *held = held.saturating_add(1).min(2);
-            self.quit |= key == Key::Quit;
+            self.down |= 1 << raw;
+            self.quit |= key(raw) == Some(Key::Quit);
         } else {
-            *held = held.saturating_sub(1);
+            self.down &= !(1 << raw);
         }
     }
 
     /// Dimentica i tasti tenuti, per esempio quando la finestra perde la tastiera.
     pub const fn release_all(&mut self) {
-        self.held = [0; 6];
+        self.down = 0;
     }
 
     /// Vero dopo Esc.
@@ -108,7 +123,7 @@ impl Controls {
     /// I pulsanti del core, con i bit del joystick di `ReadJoyPort` (zero se non c'è).
     #[must_use]
     pub fn buttons(&self, joystick: Joystick) -> Buttons {
-        let pressed = |key: Key| self.held[key as usize] > 0;
+        let pressed = |key: Key| self.down & codes(key) != 0;
         let mut buttons = Buttons::NONE;
         if pressed(Key::Left) || joystick.left {
             buttons = buttons.with(Buttons::LEFT);
@@ -172,9 +187,9 @@ impl Joystick {
         let right = joy1dat & 1 << 1 != 0;
         let left = joy1dat & 1 << 9 != 0;
         let x1 = joy1dat & 1 << 1 != 0;
-        let y1 = joy1dat & 1 << 8 != 0;
+        let y1 = joy1dat & 1 << 9 != 0;
         let x0 = joy1dat & 1 != 0;
-        let y0 = joy1dat & 1 << 9 != 0;
+        let y0 = joy1dat & 1 << 8 != 0;
         Self { left, right, up: y1 ^ y0, down: x1 ^ x0, fire: ciaa_pra & 1 << 7 == 0, blue: false }
     }
 
@@ -241,6 +256,18 @@ mod tests {
         assert_eq!(controls.buttons(Joystick::NONE), Buttons::LEFT);
         controls.key(0x20 | 0x80);
         controls.key(0x20 | 0x80);
+        assert_eq!(controls.buttons(Joystick::NONE), Buttons::NONE);
+    }
+
+    #[test]
+    fn a_key_held_until_it_repeats_is_released_by_one_release() {
+        let mut controls = Controls::default();
+        // ↓ tenuto: la ripetizione automatica manda altre pressioni, poi un solo rilascio.
+        for _ in 0..5 {
+            controls.key(0x4D);
+        }
+        assert_eq!(controls.buttons(Joystick::NONE), Buttons::SOFT_DROP);
+        controls.key(0x4D | 0x80);
         assert_eq!(controls.buttons(Joystick::NONE), Buttons::NONE);
     }
 
