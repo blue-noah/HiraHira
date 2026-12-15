@@ -110,14 +110,14 @@ enum Pointer {
     Narrow(Ptr),
 }
 
-/// I canali degli sprite del gioco, nell'ordine delle catene: 2+3 e 4+5 uniti per la coppia,
-/// larga 128 pixel; 7 e 1 da soli per i due quadrati di atterraggio; 6 per i petali. Lo 0 è del
+/// I canali degli sprite del gioco, nell'ordine delle catene: 2+3 uniti per il perno della coppia,
+/// 4+5 per il satellite, ognuno largo 64 pixel; 7 e 1 da soli per i due quadrati di atterraggio; 6 per i petali. Lo 0 è del
 /// puntatore.
 pub const NUMBERS: [u32; CHANNELS] = [2, 3, 4, 5, 7, 1, 6];
 /// Quanti canali usa il gioco.
 pub const CHANNELS: usize = 7;
 const _: () = assert!(NUMBERS[PETALS] as usize == crate::petals::CHANNELS[0]);
-/// La prima catena della coppia: la metà sinistra, pari e dispari, poi la destra.
+/// La prima catena della coppia: il perno, pari e dispari, poi il satellite.
 pub const PAIR: usize = 0;
 /// Le catene dei due quadrati di atterraggio.
 pub const LANDING: [usize; 2] = [4, 5];
@@ -151,8 +151,11 @@ const CUSTOM: u32 = 0x00DF_F000;
 ///   Con la ROM AROS la lista si copia uguale nelle liste dei due semiquadri, e si ricopia a ogni
 ///   `ChangeScreenBuffer`: per cambiare i colori basta riscriverne i valori ([`Display::recolour`])
 ///   prima di cambiare buffer, e arrivano tutti insieme nel buffer nuovo.
-/// - **Quando scrivere**: le catene hanno righe diverse in ogni semiquadro; si copiano in Chip RAM
-///   a ogni semiquadro, subito dopo il vertical blank ([`Display::commit`]).
+/// - **Quando scrivere**: un pezzo prende una riga su due, e quali dipende dal semiquadro e dalla
+///   sua riga in alto; ogni canale ha quindi due catene in Chip RAM, una per variante. Subito dopo
+///   il vertical blank ([`Display::commit`]) si scrive per ogni canale la catena intera se cambia
+///   l'immagine, solo le due parole di controllo se il pezzo si sposta, e il puntatore del canale
+///   nelle due liste del copper se cambia la variante.
 #[derive(Debug)]
 struct Sprites {
     /// In Chip RAM: le `SimpleSprite` dei canali prenotati, poi le catene, allineate a 8 byte per
