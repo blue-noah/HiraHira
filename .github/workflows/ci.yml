@@ -127,6 +127,42 @@ jobs:
           path: web/dist
           retention-days: 7
 
+  # La versione per Amiga 1200 (ADR 0024): l'eseguibile Hunk si compila nell'immagine di
+  # amiga-gcc fissata per digest, poi si prova in Copperline senza finestra, con la ROM AROS: lo
+  # schermo deve mostrare il dipinto pixel per pixel e il programma deve uscire con 0 dopo un tasto.
+  amiga:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Build
+        run: make -C amiga amiga
+      - name: Install Copperline
+        # La release ufficiale, verificata. Senza finestra non serve Vulkan, solo ALSA.
+        env:
+          COPPERLINE: "1.4.0"
+          SHA256: 5d648760ece5f9e3a1c2e8ce584e2446f730555477d663785d7135e505fd7e01
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq libasound2t64
+          curl -sSfL -o "$RUNNER_TEMP/copperline.AppImage" \
+            "https://github.com/CopperlineHQ/Copperline/releases/download/v$COPPERLINE/Copperline-$COPPERLINE-x86_64.AppImage"
+          echo "$SHA256  $RUNNER_TEMP/copperline.AppImage" | sha256sum --check
+          chmod +x "$RUNNER_TEMP/copperline.AppImage"
+          cd "$RUNNER_TEMP" && ./copperline.AppImage --appimage-extract > /dev/null
+      - name: Run in Copperline
+        run: make -C amiga check COPPERLINE="$RUNNER_TEMP/squashfs-root/AppRun"
+      - name: Screenshots
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: hirahira-amiga-screens
+          path: |
+            amiga/build/*.png
+            amiga/hello/*.actual.png
+            amiga/hello/*.diff.png
+          retention-days: 7
+
   # Licenze permissive, avvisi di sicurezza, provenienza delle dipendenze (ADR 0006).
   deny:
     runs-on: ubuntu-latest
