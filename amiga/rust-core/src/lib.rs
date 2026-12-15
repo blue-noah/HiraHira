@@ -17,7 +17,7 @@ pub const TICKS: u32 = 20_000;
 /// L'impronta della partita di riferimento giocata dal core sul Mac: l'Amiga deve ritrovarla.
 pub const REFERENCE_FINGERPRINT: u32 = 0x8007_F19C;
 /// Il seme dei pulsanti premuti a caso.
-const BUTTONS_SEED: u32 = 11;
+pub const BUTTONS_SEED: u32 = 11;
 
 /// FNV-1a a 32 bit, uguale su ogni macchina: ogni intero entra come 8 byte little-endian, anche
 /// `usize` e `isize`, che sul 68030 sono a 32 bit e sul Mac a 64.
@@ -94,6 +94,12 @@ const fn next(state: &mut u32) -> u32 {
     x
 }
 
+/// I pulsanti del prossimo tick della partita di riferimento: `state` comincia da
+/// [`BUTTONS_SEED`]. Li usa anche la dimostrazione del gioco sull'Amiga.
+pub const fn reference_buttons(state: &mut u32) -> Buttons {
+    Buttons::from_bits(next(state).to_le_bytes()[0])
+}
+
 /// Gioca la partita di riferimento e ne restituisce l'impronta.
 ///
 /// # Panics
@@ -105,11 +111,21 @@ pub fn reference_game() -> u32 {
     let mut buttons = BUTTONS_SEED;
     let mut fingerprint = Fingerprint::new();
     for _ in 0..TICKS {
-        let pressed = Buttons::from_bits(next(&mut buttons).to_le_bytes()[0]);
-        for event in game.step(pressed).iter() {
+        for event in game.step(reference_buttons(&mut buttons)).iter() {
             event.hash(&mut fingerprint);
         }
     }
+    seal(&game, fingerprint)
+}
+
+/// Chiude l'impronta di una partita con il campo, il punteggio e le coppie: dopo gli eventi di
+/// tutti i tick, come fa [`reference_game`].
+///
+/// # Panics
+///
+/// Mai: colonne e righe sono quelle del campo.
+#[must_use]
+pub fn seal(game: &Game, mut fingerprint: Fingerprint) -> u32 {
     for column in 0..COLUMNS {
         for row in 0..ROWS {
             let position = Position::new(Column::new(column).unwrap(), Row::new(row).unwrap());

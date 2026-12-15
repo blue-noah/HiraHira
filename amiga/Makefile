@@ -8,6 +8,11 @@
 #   make rust-probe  la prova di Rust: il core compilato per il 68030 gioca la partita di
 #                 riferimento in Copperline; esce con 0 solo se l'impronta è quella del Mac
 #   make rust-probe-patched  la stessa prova, con il nostro llc corretto (llvm-patches/)
+#   make game     compila il gioco, build/game/HiraHira, tutto in Rust con il nostro llc
+#   make game-run lo avvia in Copperline; GAME_ARGS=DEMO lo fa giocare da solo
+#   make game-demo  senza finestra: la dimostrazione gioca la partita di riferimento e il gioco
+#                 esce con 0 solo se l'impronta è quella del Mac
+#   make adf      il disco avviabile build/hirahira.adf, con il gioco nella Startup-Sequence
 #   make clean    toglie build/
 #
 # Fuori dal container `make amiga` lancia docker o podman con l'immagine fissata per digest e,
@@ -33,7 +38,7 @@ CONTAINER ?= $(shell command -v docker 2>/dev/null || command -v podman 2>/dev/n
 CONTAINER_USER := $(if $(findstring docker,$(notdir $(CONTAINER))),--user $(shell id -u):$(shell id -g))
 COPPERLINE ?= $(shell command -v copperline 2>/dev/null || echo /Applications/Copperline.app/Contents/MacOS/copperline)
 
-.PHONY: amiga run check rust-probe rust-probe-patched clean
+.PHONY: amiga run check rust-probe rust-probe-patched game game-run game-demo adf clean
 
 ifneq ($(shell command -v $(CC) 2>/dev/null),)
 
@@ -124,6 +129,54 @@ rust-probe-patched:
 		$(IMAGE) vlink -bamigahunk -Bstatic -s -o $(PATCHED)/rust-probe $(PATCHED)/rust-probe.elf
 	"$(COPPERLINE)" --config a1200.toml --noaudio --run $(PATCHED)/rust-probe \
 		--screenshot-after 120 $(PATCHED)/timeout.png --exit-on-return
+
+# Il gioco (passi 1 e 2 della roadmap con la decisione (c)): la stessa catena della prova, con
+# in più call.s, assemblato da GNU as, e gli asset in un hunk di dati loro (hirahira-amiga/game.ld).
+GAME := $(BUILD)/game
+GAME_RELEASE := $(GAME)/target/$(RUST_TARGET)/release/build
+# La pila: 16 KB, come chiede il gioco (hirahira-amiga/src/app.rs).
+GAME_STACK := 16384
+GAME_ARGS ?=
+# Il modello di codice "large": indirizzi assoluti a 32 bit per i dati (hirahira-amiga/game.ld).
+GAME_LLC_FLAGS := $(LLC_FLAGS) -code-model=large
+
+game:
+	@test -x "$(LLC)" || { echo "manca il nostro llc in $(LLC): llvm-patches/README.md"; exit 1; }
+	mkdir -p $(GAME)/obj
+	cd hirahira-amiga && CARGO_TARGET_DIR="$(CURDIR)/$(GAME)/target" \
+		CARGO_PROFILE_RELEASE_OPT_LEVEL=$(RUST_OPT_LEVEL) \
+		RUSTFLAGS="-C target-cpu=M68030 -C save-temps" \
+		cargo build --release --target $(RUST_TARGET) -Z build-std=core,compiler_builtins \
+			-Z build-std-features=compiler-builtins-mem
+	"$(LLC)" $(GAME_LLC_FLAGS) -o $(GAME)/obj/game.o \
+		$$(ls -t $(GAME_RELEASE)/hirahira_amiga/*/out/*.rcgu.o.rcgu.bc | head -1)
+	"$(LLC)" $(GAME_LLC_FLAGS) -o $(GAME)/obj/builtins.o \
+		$$(ls -t $(GAME_RELEASE)/compiler_builtins/*/out/*.rcgu.bc | grep -v no-opt | head -1)
+	$(CONTAINER) build -q -t $(RUST_IMAGE) rust-probe
+	$(CONTAINER) run --rm $(CONTAINER_USER) -v "$(CURDIR):/work" -w /work $(RUST_IMAGE) sh -c '\
+		m68k-linux-gnu-as -m68030 -o $(GAME)/obj/call.o hirahira-amiga/src/call.s && \
+		m68k-linux-gnu-ld -r -T hirahira-amiga/game.ld --gc-sections -e _start \
+			-o $(GAME)/game.elf $(GAME)/obj/call.o $(GAME)/obj/game.o $(GAME)/obj/builtins.o'
+	$(CONTAINER) run --rm --platform linux/amd64 $(CONTAINER_USER) -v "$(CURDIR):/work" -w /work \
+		$(IMAGE) vlink -bamigahunk -Bstatic -s -o $(GAME)/HiraHira $(GAME)/game.elf
+	@ls -l $(GAME)/HiraHira
+
+game-run: game
+	"$(COPPERLINE)" --config a1200.toml --run-stack $(GAME_STACK) --run $(GAME)/HiraHira \
+		$(if $(GAME_ARGS),--run-args "$(GAME_ARGS)")
+
+game-demo: game
+	"$(COPPERLINE)" --config a1200.toml --noaudio --run-stack $(GAME_STACK) --run $(GAME)/HiraHira \
+		--run-args DEMO --screenshot-after 420 $(GAME)/demo-timeout.png --exit-on-return
+
+# Il disco: FFS, avviabile, con la Startup-Sequence che dà la pila e lancia il gioco. Gli
+# amitools (xdftool) arrivano con uvx.
+adf: game
+	printf 'Stack $(GAME_STACK)\nHiraHira\n' > $(GAME)/startup-sequence
+	rm -f $(BUILD)/hirahira.adf
+	uvx --from amitools xdftool $(BUILD)/hirahira.adf create + format HiraHira ffs + boot install \
+		+ makedir S + write $(GAME)/startup-sequence S/Startup-Sequence + write $(GAME)/HiraHira HiraHira
+	@ls -l $(BUILD)/hirahira.adf
 
 clean:
 	rm -rf $(BUILD)
