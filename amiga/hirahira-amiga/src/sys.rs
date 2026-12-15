@@ -594,6 +594,8 @@ pub mod intuition {
     pub const SA_EXCLUSIVE: u32 = SA + 0x1F;
     /// `SA_Colors32`.
     pub const SA_COLORS32: u32 = SA + 0x23;
+    /// `SA_Interleaved`: le righe dei piani una dopo l'altra, in una sola BitMap.
+    pub const SA_INTERLEAVED: u32 = SA + 0x22;
     /// `CUSTOMSCREEN`.
     pub const CUSTOM_SCREEN: u32 = 0x000F;
     const WA: u32 = 0x8000_0000 + 99;

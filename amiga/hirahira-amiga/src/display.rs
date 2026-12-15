@@ -227,9 +227,9 @@ impl Display {
     fn open_all(&mut self, palette: &Palette, program: &mut Program) -> bool {
         use intuition::{
             CUSTOM_SCREEN, IDCMP_RAWKEY, SA_BEHIND, SA_COLORS32, SA_DEPTH, SA_DISPLAY_ID, SA_DRAGGABLE,
-            SA_EXCLUSIVE, SA_HEIGHT, SA_QUIET, SA_SHOW_TITLE, SA_TITLE, SA_TYPE, SA_WIDTH, TAG_DONE,
-            WA_ACTIVATE, WA_BACKDROP, WA_BORDERLESS, WA_CUSTOM_SCREEN, WA_HEIGHT, WA_IDCMP, WA_LEFT,
-            WA_NO_CARE_REFRESH, WA_RMB_TRAP, WA_SIMPLE_REFRESH, WA_TOP, WA_WIDTH,
+            SA_EXCLUSIVE, SA_HEIGHT, SA_INTERLEAVED, SA_QUIET, SA_SHOW_TITLE, SA_TITLE, SA_TYPE, SA_WIDTH,
+            TAG_DONE, WA_ACTIVATE, WA_BACKDROP, WA_BORDERLESS, WA_CUSTOM_SCREEN, WA_HEIGHT, WA_IDCMP,
+            WA_LEFT, WA_NO_CARE_REFRESH, WA_RMB_TRAP, WA_SIMPLE_REFRESH, WA_TOP, WA_WIDTH,
         };
         let title = b"HiraHira\0";
         let screen_tags = [
@@ -243,6 +243,8 @@ impl Display {
             DEPTH,
             SA_COLORS32,
             palette.as_ptr() as u32,
+            SA_INTERLEAVED,
+            1,
             SA_TYPE,
             CUSTOM_SCREEN,
             SA_QUIET,
