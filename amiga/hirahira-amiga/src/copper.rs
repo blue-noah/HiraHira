@@ -370,6 +370,21 @@ impl Program {
         lines
     }
 
+    /// Punta il canale `channel`, nell'ordine di [`Self::rebuild`], alla catena in `address`: le due
+    /// istruzioni cambiate e i loro valori nuovi, da riscrivere nelle liste vere.
+    pub fn point(&mut self, channel: usize, address: u32) -> [(u16, u16); 2] {
+        #[allow(clippy::cast_possible_truncation, reason = "le due metà dell'indirizzo")]
+        let halves = [(address >> 16) as u16, address as u16];
+        let first = 2 + 4 * channel;
+        core::array::from_fn(|half| {
+            let at = u16::try_from(first + half).unwrap_or(u16::MAX);
+            if let Some(Instruction::Move { value, .. }) = self.instructions.get_mut(first + half) {
+                *value = halves[half];
+            }
+            (at, halves[half])
+        })
+    }
+
     /// Il valore dell'istruzione `at`, per riscriverlo nella lista vera.
     #[must_use]
     pub fn value(&self, at: u16) -> u16 {
@@ -411,6 +426,23 @@ mod tests {
                 > lines.iter().map(|word| word.count_ones()).sum()
         );
         assert_eq!(Program::new(&[]).banked_lines(0).len(), BANKED_LINES / 32);
+    }
+
+    #[test]
+    fn a_channel_points_to_another_chain_with_its_two_moves() {
+        let mut program = Program::new(&channels());
+        let changed = program.point(1, 0x0004_5678);
+        assert_eq!(changed, [(6, 0x0004), (7, 0x5678)]);
+        assert_eq!(
+            program.instructions()[6..8],
+            [
+                Instruction::Move { register: registers::SPR0PTH + 4 * 7, value: 0x0004 },
+                Instruction::Move { register: registers::SPR0PTH + 4 * 7 + 2, value: 0x5678 },
+            ]
+        );
+        assert_eq!(program.value(2), 0x0012, "l'altro canale non cambia");
+        let mut empty = Program::EMPTY;
+        assert_eq!(empty.point(0, 1), [(2, 0), (3, 1)], "senza istruzioni, solo i valori");
     }
 
     #[test]

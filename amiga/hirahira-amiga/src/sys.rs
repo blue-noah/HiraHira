@@ -182,6 +182,17 @@ pub mod exec {
         exec(-198, &mut regs) as Ptr
     }
 
+    /// Il blocco libero più grande, per [`avail_mem`].
+    pub const MEMF_LARGEST: u32 = 1 << 17;
+
+    /// `AvailMem(flags)`: la memoria libera di quel tipo, o il blocco più grande.
+    #[must_use]
+    pub fn avail_mem(flags: u32) -> u32 {
+        let mut regs = Regs::default();
+        regs.d[1] = flags;
+        exec(-216, &mut regs)
+    }
+
     /// `FreeMem(memory, size)`.
     ///
     /// # Safety

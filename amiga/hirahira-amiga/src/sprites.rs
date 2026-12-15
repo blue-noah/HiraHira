@@ -432,6 +432,161 @@ impl Origin {
     }
 }
 
+/// Dove va un pezzo in un semiquadro: quale delle due righe su due, le parole di controllo, la
+/// prima riga di semiquadro e quante, e la prima riga della striscia.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Placement {
+    /// 0 se il semiquadro prende le righe `lines.start`, `+ 2`…, 1 se parte da `lines.start + 1`:
+    /// anche la variante della catena in Chip RAM.
+    pub variant: u8,
+    /// `SPRxPOS` e `SPRxCTL`.
+    pub control: (u16, u16),
+    /// La prima riga di semiquadro.
+    pub line: i16,
+    /// Le righe del semiquadro.
+    pub count: usize,
+    /// La prima riga della striscia.
+    pub from: usize,
+}
+
+impl Placement {
+    /// Il pezzo con le righe `lines` della striscia e la prima allo schermo in `(x, top)`, nel
+    /// semiquadro `parity`; nulla se il semiquadro non ne ha righe.
+    #[must_use]
+    pub fn of(
+        origin: Origin,
+        (x, top): (i16, i16),
+        lines: core::ops::Range<usize>,
+        parity: u8,
+        odd: bool,
+    ) -> Option<Self> {
+        let parity = i16::from(parity & 1);
+        // La prima riga dello schermo del semiquadro, e quante.
+        let skip = (parity - top).rem_euclid(2);
+        let first = top + skip;
+        let available = i16::try_from(lines.len()).unwrap_or(0) - skip;
+        let count = (available + 1) / 2;
+        if count <= 0 {
+            return None;
+        }
+        let line = first.div_euclid(2);
+        Some(Self {
+            variant: u8::try_from(skip).unwrap_or(0),
+            control: origin.control(x, line, u16::try_from(count).unwrap_or(0), odd),
+            line,
+            count: usize::try_from(count).unwrap_or(0),
+            from: lines.start + usize::try_from(skip).unwrap_or(0),
+        })
+    }
+}
+
+/// Che cosa contiene una variante di una catena in Chip RAM, a parte le parole di controllo:
+/// l'immagine, con un numero che cambia a ogni immagine nuova, e le sue righe.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Content {
+    /// Il numero dell'immagine.
+    pub image: u32,
+    /// Le righe della striscia, `lines` di [`Placement::of`].
+    pub lines: (u16, u16),
+}
+
+/// Dove punta un canale.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Target {
+    /// Una catena vuota, che finisce subito.
+    Empty,
+    /// Una delle due varianti della sua catena.
+    Variant(u8),
+}
+
+/// Che cosa scrivere in Chip RAM per un canale, dopo il vertical blank.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Write {
+    /// Niente: la Chip RAM è già giusta.
+    Keep,
+    /// Il canale punta alla catena vuota.
+    Empty,
+    /// Solo le parole di controllo della variante, che ha già le righe giuste.
+    Control {
+        /// La variante.
+        variant: u8,
+        /// `SPRxPOS` e `SPRxCTL`.
+        control: (u16, u16),
+    },
+    /// La catena intera, preparata in memoria nostra, nella variante.
+    Full {
+        /// La variante.
+        variant: u8,
+        /// Che cosa contiene: nulla se è fatta di più pezzi, che non si riusano.
+        content: Option<Content>,
+        /// `SPRxPOS` e `SPRxCTL` del primo pezzo.
+        control: (u16, u16),
+    },
+}
+
+impl Write {
+    /// Dove punta il canale dopo la scrittura; nulla se non cambia.
+    #[must_use]
+    pub const fn target(&self) -> Option<Target> {
+        match *self {
+            Self::Keep => None,
+            Self::Empty => Some(Target::Empty),
+            Self::Control { variant, .. } | Self::Full { variant, .. } => Some(Target::Variant(variant)),
+        }
+    }
+}
+
+/// Che cosa c'è in Chip RAM per un canale con un pezzo solo: le due varianti della catena, una
+/// per ciascuna delle due righe su due, e dove punta. Quando il pezzo si sposta senza cambiare
+/// immagine né righe, basta riscriverne le parole di controllo: quattro byte invece della catena.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Shown {
+    contents: [Option<Content>; 2],
+    controls: [(u16, u16); 2],
+    target: Target,
+}
+
+impl Shown {
+    /// All'inizio: varianti vuote e il canale sulla prima, azzerata come la catena vuota.
+    pub const NEW: Self = Self { contents: [None; 2], controls: [(0, 0); 2], target: Target::Variant(0) };
+
+    /// Che cosa scrivere per mostrare `content` in `placement`, o niente con `None`.
+    #[must_use]
+    pub fn plan(&self, placement: Option<&Placement>, content: Content) -> Write {
+        let Some(placement) = placement else {
+            return if self.target == Target::Empty { Write::Keep } else { Write::Empty };
+        };
+        let variant = placement.variant;
+        let index = usize::from(variant & 1);
+        if self.contents[index] != Some(content) {
+            return Write::Full { variant, content: Some(content), control: placement.control };
+        }
+        if self.controls[index] == placement.control && self.target == Target::Variant(variant) {
+            Write::Keep
+        } else {
+            Write::Control { variant, control: placement.control }
+        }
+    }
+
+    /// Ricorda la scrittura appena fatta.
+    pub fn apply(&mut self, write: &Write) {
+        match *write {
+            Write::Keep => {}
+            Write::Empty => self.target = Target::Empty,
+            Write::Control { variant, control } => {
+                self.controls[usize::from(variant & 1)] = control;
+                self.target = Target::Variant(variant);
+            }
+            Write::Full { variant, content, control } => {
+                let index = usize::from(variant & 1);
+                self.contents[index] = content;
+                self.controls[index] = control;
+                self.target = Target::Variant(variant);
+            }
+        }
+    }
+}
+
 /// Le parole di una riga di uno sprite largo 64: due piani da quattro parole.
 const LINE_WORDS: usize = 8;
 
@@ -482,41 +637,42 @@ impl<const N: usize> Chain<N> {
         }
     }
 
-    /// Aggiunge un pezzo per il semiquadro `parity` (0 le righe pari dello schermo, 1 le
-    /// dispari): le righe `lines` di `strip`, la prima alla riga `top` dello schermo, i 64 pixel
-    /// della metà `half` dell'immagine dal pixel `x`; i piani 0 e 1 per uno sprite pari, 2 e 3 per
-    /// il dispari unito al pari se `odd`. Se il pezzo comincia prima di una riga vuota dopo il
-    /// precedente, o non c'è posto per lui e la fine, non lo aggiunge.
+    /// Aggiunge un pezzo di `strip`, le righe `lines` con la prima allo schermo in `corner`: solo
+    /// quelle del semiquadro `parity`. `half` sceglie la metà larga 64 di una striscia da 128, `odd`
+    /// i piani 2 e 3 di uno sprite unito.
     #[allow(clippy::too_many_arguments, reason = "le coordinate di un pezzo")]
     pub fn segment<const WORDS: usize, const H: usize>(
         &mut self,
         origin: Origin,
-        (x, top): (i16, i16),
+        corner: (i16, i16),
         strip: &Strip<WORDS, H>,
         lines: core::ops::Range<usize>,
         parity: u8,
         half: usize,
         odd: bool,
     ) {
-        let parity = i16::from(parity & 1);
-        // La prima riga dello schermo del semiquadro, e quante.
-        let skip = (parity - top).rem_euclid(2);
-        let first = top + skip;
-        let available = i16::try_from(lines.len()).unwrap_or(0) - skip;
-        let count = (available + 1) / 2;
-        let line = first.div_euclid(2);
-        if count <= 0 || line <= self.below {
+        if let Some(placement) = Placement::of(origin, corner, lines, parity, odd) {
+            self.put(&placement, strip, half, odd);
+        }
+    }
+
+    /// Aggiunge il pezzo `placement` di `strip`: le parole di controllo, poi le sue righe. Niente
+    /// se tocca il pezzo di sopra o se non c'è posto per lui e per la fine.
+    pub fn put<const WORDS: usize, const H: usize>(
+        &mut self,
+        placement: &Placement,
+        strip: &Strip<WORDS, H>,
+        half: usize,
+        odd: bool,
+    ) {
+        let count = i16::try_from(placement.count).unwrap_or(i16::MAX);
+        if placement.line <= self.below || self.cursor + LINE_WORDS * (placement.count + 2) > N {
             return;
         }
-        let count_usize = usize::try_from(count).unwrap_or(0);
-        if self.cursor + LINE_WORDS * (count_usize + 2) > N {
-            return;
-        }
-        self.control(origin.control(x, line, u16::try_from(count).unwrap_or(0), odd));
-        self.below = line + count;
+        self.control(placement.control);
+        self.below = placement.line + count;
         let planes = if odd { 2 } else { 0 };
-        let from = lines.start + usize::try_from(skip).unwrap_or(0);
-        for row in strip.lines[..strip.height].iter().skip(from).step_by(2).take(count_usize) {
+        for row in strip.lines[..strip.height].iter().skip(placement.from).step_by(2).take(placement.count) {
             for plane in [planes, planes + 1] {
                 for word in 0..4 {
                     self.push(row[plane].get(4 * half + word).copied().unwrap_or(0));
@@ -525,7 +681,6 @@ impl<const N: usize> Chain<N> {
         }
     }
 
-    /// Chiude la catena: parole di controllo a zero, lo sprite non riparte più.
     pub fn end(&mut self) {
         self.control((0, 0));
     }
@@ -750,6 +905,63 @@ mod tests {
         chain.segment(Origin::PAL, (0, 26), &strip, 0..0, 0, 0, false);
         chain.segment(Origin::PAL, (0, 27), &strip, 0..1, 0, 0, false);
         assert_eq!(chain.words().len(), 8, "niente righe in questo semiquadro, niente pezzo");
+    }
+
+    #[test]
+    fn a_piece_takes_every_other_row_starting_from_its_field() {
+        let even = Placement::of(Origin::PAL, (0, 31), 0..5, 0, false).unwrap();
+        assert_eq!((even.variant, even.line, even.count, even.from), (1, 16, 2, 1), "32 e 34");
+        let odd = Placement::of(Origin::PAL, (0, 31), 0..5, 1, true).unwrap();
+        assert_eq!((odd.variant, odd.line, odd.count, odd.from), (0, 15, 3, 0), "31, 33 e 35");
+        assert_eq!(odd.control, Origin::PAL.control(0, 15, 3, true));
+        // Una riga più in basso, le varianti si scambiano.
+        assert_eq!(Placement::of(Origin::PAL, (0, 32), 0..5, 0, false).unwrap().variant, 0);
+        assert_eq!(Placement::of(Origin::PAL, (0, 26), 0..1, 1, false), None, "nessuna riga dispari");
+    }
+
+    #[test]
+    fn a_piece_that_only_moves_rewrites_its_control_words() {
+        let content = Content { image: 1, lines: (0, 40) };
+        let at = |top| Placement::of(Origin::PAL, (64, top), 0..40, 0, false).unwrap();
+        let mut shown = Shown::NEW;
+        let first = shown.plan(Some(&at(40)), content);
+        assert_eq!(first, Write::Full { variant: 0, content: Some(content), control: at(40).control });
+        shown.apply(&first);
+        assert_eq!(shown.plan(Some(&at(40)), content), Write::Keep, "fermo");
+        assert_eq!(
+            shown.plan(Some(&at(42)), content),
+            Write::Control { variant: 0, control: at(42).control },
+            "due righe più giù: la stessa variante"
+        );
+        // Una riga più giù serve l'altra variante, ancora vuota; poi basta spostarla.
+        let other = shown.plan(Some(&at(41)), content);
+        assert!(matches!(other, Write::Full { variant: 1, .. }));
+        shown.apply(&other);
+        shown.apply(&Write::Keep);
+        assert_eq!(shown.plan(Some(&at(41)), content), Write::Keep);
+        assert_eq!(
+            shown.plan(Some(&at(43)), content),
+            Write::Control { variant: 1, control: at(43).control }
+        );
+        assert_eq!(
+            shown.plan(Some(&at(40)), content),
+            Write::Control { variant: 0, control: at(40).control }
+        );
+        // Un'immagine nuova si riscrive tutta.
+        assert!(matches!(shown.plan(Some(&at(43)), Content { image: 2, ..content }), Write::Full { .. }));
+        // Niente da mostrare: la catena vuota, una volta sola.
+        assert_eq!(shown.plan(None, content), Write::Empty);
+        shown.apply(&Write::Empty);
+        assert_eq!(shown.plan(None, content), Write::Keep);
+        assert_eq!(
+            shown.plan(Some(&at(41)), content),
+            Write::Control { variant: 1, control: at(41).control }
+        );
+        assert_eq!(
+            [Write::Keep, Write::Empty, Write::Control { variant: 1, control: (0, 0) }]
+                .map(|write| write.target()),
+            [None, Some(Target::Empty), Some(Target::Variant(1))]
+        );
     }
 
     #[test]

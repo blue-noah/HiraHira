@@ -5,7 +5,7 @@
 //! (ADR 0024), con quello che si è dovuto fare a mano per gli sprite descritto in [`Sprites`].
 
 use crate::copper::{self, Channel, Instruction, Program};
-use crate::sprites::{Chain, DUMMY_LINE, Origin};
+use crate::sprites::{Chain, DUMMY_LINE, Origin, Target, Write};
 use crate::sys::exec;
 use crate::sys::graphics::{self, Graphics};
 use crate::sys::intuition::{self, Intuition};
@@ -164,15 +164,21 @@ struct Sprites {
     instructions: Ptr,
     /// Quale delle nostre due liste del copper è quella della `UCopList`.
     current: usize,
+    /// Dove punta ogni canale: la catena vuota o una delle sue due varianti.
+    pointed: [Target; CHANNELS],
 }
 
-/// La Chip RAM degli sprite: le `SimpleSprite` in 96 byte, poi le catene.
+/// La Chip RAM degli sprite: le `SimpleSprite` in 96 byte, poi le catene, due per canale, una per
+/// ciascuna delle due righe su due ([`crate::sprites::Shown`]), poi la catena vuota e le liste.
 const SPRITES_HEAD: usize = 96;
 /// Una `CopIns`: il codice, poi due parole.
 const COPINS_SIZE: usize = 6;
 const _: () = assert!(CHANNELS * offsets::SIMPLE_SPRITE_SIZE <= SPRITES_HEAD);
 #[allow(clippy::cast_possible_truncation, reason = "circa 14 KB")]
-const SPRITES_BYTES: u32 = (SPRITES_HEAD + CHANNELS * CHAIN_WORDS * 2 + 2 * LIST_WORDS * 2) as u32;
+const SPRITES_BYTES: u32 = (EMPTY_AT + EMPTY_WORDS * 2 + 2 * LIST_WORDS * 2) as u32;
+/// La catena vuota: la riga finta e la fine, tutte a zero.
+const EMPTY_WORDS: usize = 16;
+const EMPTY_AT: usize = SPRITES_HEAD + CHANNELS * 2 * CHAIN_WORDS * 2;
 /// Le parole di una delle nostre liste del copper: due per istruzione, più l'attesa della riga
 /// 256 e la fine.
 const LIST_WORDS: usize = 2 * (crate::copper::MAX_INSTRUCTIONS + 2);
@@ -365,6 +371,7 @@ impl Display {
             origin: Origin::PAL,
             instructions: core::ptr::null_mut(),
             current: 0,
+            pointed: [Target::Variant(0); CHANNELS],
         };
         for (index, (taken, number)) in sprites.taken.iter_mut().zip(NUMBERS).enumerate() {
             // SAFETY: la SimpleSprite sta nella nostra Chip RAM finché il canale è nostro.
@@ -383,7 +390,7 @@ impl Display {
         let dummy = sprites.origin.control(0, DUMMY_LINE, 1, false);
         let channels: [Channel; CHANNELS] = core::array::from_fn(|index| Channel {
             number: u16::try_from(NUMBERS[index]).unwrap_or(0),
-            chain: sprites.chain(index) as u32,
+            chain: sprites.chain(index, Target::Variant(0)) as u32,
             control: dummy,
         });
         // I colori tornano neri: li rimette il gioco, che li ricarica dopo aver aperto lo schermo.
@@ -495,19 +502,46 @@ impl Display {
         self.sprites.is_some()
     }
 
-    /// Copia in Chip RAM le catene di questo semiquadro, subito dopo il vertical blank. Vero se il
-    /// fascio era già oltre la riga finta: allora per questo semiquadro gli sprite possono essere
-    /// sbagliati.
-    pub fn commit(&self, chains: &Chains) -> bool {
-        let Some(sprites) = &self.sprites else {
+    /// Le scritture degli sprite di questo semiquadro, subito dopo il vertical blank: per ogni
+    /// canale la catena intera, preparata in `chains`, o solo le sue parole di controllo, o niente;
+    /// poi i puntatori dei canali che cambiano catena, in `program` e in tutte e due le liste.
+    /// Vero se si è finito dopo la riga finta: allora gli sprite arrivano un semiquadro dopo.
+    pub fn commit(&mut self, writes: &[Write; CHANNELS], chains: &Chains, program: &mut Program) -> bool {
+        let Some(sprites) = &mut self.sprites else {
             return false;
         };
-        for (index, chain) in chains.iter().enumerate() {
+        for (index, (write, chain)) in writes.iter().zip(chains).enumerate() {
+            let Some(target) = write.target() else {
+                continue;
+            };
             #[allow(clippy::cast_ptr_alignment, reason = "AllocMem allinea a 8 byte, le catene a 8")]
-            let target = sprites.chain(index).cast::<u16>();
-            for (at, word) in chain.words().iter().enumerate() {
-                // SAFETY: la catena sta nella nostra Chip RAM, lunga CHAIN_WORDS parole.
-                unsafe { target.add(at).write_volatile(*word) };
+            let words = sprites.chain(index, target).cast::<u16>();
+            match *write {
+                Write::Control { control: (pos, ctl), .. } => {
+                    // SAFETY: le parole di controllo del primo pezzo, dopo la riga finta.
+                    unsafe {
+                        words.add(8).write_volatile(pos);
+                        words.add(12).write_volatile(ctl);
+                    }
+                }
+                Write::Full { .. } => {
+                    for (at, word) in chain.words().iter().enumerate() {
+                        // SAFETY: la variante sta nella nostra Chip RAM, lunga CHAIN_WORDS parole.
+                        unsafe { words.add(at).write_volatile(*word) };
+                    }
+                }
+                Write::Keep | Write::Empty => {}
+            }
+            if sprites.pointed[index] != target {
+                sprites.pointed[index] = target;
+                for (at, value) in program.point(index, words as u32) {
+                    for list in 0..2 {
+                        #[allow(clippy::cast_ptr_alignment, reason = "AllocMem allinea a 8 byte")]
+                        let list = sprites.list(list).cast::<u16>();
+                        // SAFETY: il valore del MOVE `at`, tra le istruzioni in cima della lista.
+                        unsafe { list.add(2 * usize::from(at) + 1).write_volatile(value) };
+                    }
+                }
             }
         }
         let beam = self.gfx.v_beam_pos() & 0x1FF;
@@ -545,12 +579,6 @@ impl Display {
     #[must_use]
     pub const fn back(&self) -> usize {
         self.back
-    }
-
-    /// La RastPort dello schermo, per la BitMap amica.
-    #[must_use]
-    pub fn screen_bit_map(&self) -> Ptr {
-        self.bit_map(0)
     }
 
     /// Carica una palette nel ViewPort dello schermo.
@@ -664,14 +692,19 @@ impl Drop for Display {
 }
 
 impl Sprites {
-    /// La catena del canale `index`, in Chip RAM.
-    fn chain(&self, index: usize) -> Ptr {
-        self.memory.wrapping_add(SPRITES_HEAD + index * CHAIN_WORDS * 2)
+    /// La catena `target` del canale `index`, in Chip RAM.
+    fn chain(&self, index: usize, target: Target) -> Ptr {
+        self.memory.wrapping_add(match target {
+            Target::Empty => EMPTY_AT,
+            Target::Variant(variant) => {
+                SPRITES_HEAD + (index * 2 + usize::from(variant & 1)) * CHAIN_WORDS * 2
+            }
+        })
     }
 
     /// La nostra lista del copper `index`, in Chip RAM, dopo le catene.
     fn list(&self, index: usize) -> Ptr {
-        self.memory.wrapping_add(SPRITES_HEAD + CHANNELS * CHAIN_WORDS * 2 + index * LIST_WORDS * 2)
+        self.memory.wrapping_add(EMPTY_AT + EMPTY_WORDS * 2 + index * LIST_WORDS * 2)
     }
 
     /// Scrive `program` nella lista `index`.
