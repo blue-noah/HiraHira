@@ -1,6 +1,6 @@
 # Le correzioni del backend m68k di LLVM
 
-Cinque correzioni locali al backend m68k di LLVM. Le prime quattro sono state trovate con la prova di Rust del piano `docs/plans/porting-amiga.md`, sezione 8: con queste il core compilato per il 68030 gioca in Copperline la stessa partita del Mac. La quinta è venuta fuori nel gioco, `amiga/hirahira-amiga`. Come deciso dall'utente, non vanno proposte a LLVM né a Rust: restano qui.
+Sei correzioni locali al backend m68k di LLVM. Le prime quattro sono state trovate con la prova di Rust del piano `docs/plans/porting-amiga.md`, sezione 8: con queste il core compilato per il 68030 gioca in Copperline la stessa partita del Mac. La quinta e la sesta sono venute fuori nel gioco, `amiga/hirahira-amiga`. Come deciso dall'utente, non vanno proposte a LLVM né a Rust: restano qui.
 
 ## La base
 
@@ -18,6 +18,7 @@ Quando si aggiorna il nightly, si cerca il commit nuovo (`rustc +nightly-... -vV
 | `0003` | `divu.l` e `divs.l` codificati con Dr = 0: con il quoziente fuori da d0, la CPU scrive il resto in d0. Il testo assembler è giusto, l'oggetto no | `MC/M68k/Arith/Classes/MxDiMu.s` |
 | `0004` | L'indirizzo di un oggetto sulla pila più un registro diventa l'indirizzo dell'oggetto: l'indice si perde. Colpiva `memcpy` di compiler-builtins con sorgenti non allineate | `Data/frame-index-plus-register.ll` |
 | `0005` | `(select (x == 0), y, -1)` diventa un OR con una maschera presa dal riporto di `cmp x, 1`, e la maschera era fatta con `subx d,d`. SUBX legge X, ma CMP e TST non lo scrivono: la maschera veniva dal riporto lasciato da un'addizione di prima. Colpiva `u32::try_from(u64).unwrap_or(u32::MAX)` nel gioco. Ora è `scs` più `ext`, che leggono C | `Control/setcc-carry-after-cmp.ll` |
+| `0006` | Il passo che unisce le MOVEM sulla pila metteva un registro nello slot sotto la catena se era più basso del più alto della catena, non di tutti: con d2 a 4(sp) e d6 a 8(sp), d5 a 0(sp) diventava `movem.l %d2/%d5-%d6,(0,%sp)`, che scrive d2 a 0 e d5 a 4. Nel gioco la base di intuition.library si ricaricava dallo slot di un altro valore | due casi nuovi in `CollapseMOVEM.mir` |
 
 La 0001 salva CCR sulla pila intorno alla copia, con `move.w %ccr,-(%sp)` e `move.w (%sp)+,%ccr`, solo se CCR è vivo dopo la copia e la destinazione è un registro dati. È la correzione più semplice che sia giusta in ogni caso: far dichiarare a COPY la scrittura di CCR toccherebbe tutto il codegen, e spostare la copia non è sempre possibile. Costa 2 istruzioni dove serve, cioè di rado.
 
