@@ -1,8 +1,8 @@
-# 24. Amiga 1200: Rust con le chiamate di sistema, 320×256 a 256 colori, Copperline
+# 24. Amiga 1200: Rust con le chiamate di sistema, 640×512 interlacciato a 64 colori con il copper, Copperline
 
 ## Stato
 
-Accettata il 15 dicembre 2026 per il passo 2 del piano `porting-amiga.md`: toolchain e "hello AGA", provati in Copperline con la ROM AROS. La prova di Rust su m68k è fallita per errori del backend m68k di LLVM; ripetuta con quattro correzioni nostre al backend, è riuscita (piano, sezione 8). Rivista lo stesso giorno: l'utente ha scelto tutto in Rust, l'opzione (c) del piano, e la prima versione giocabile è in `amiga/hirahira-amiga`. Il C resta la via d'uscita. Rivista ancora lo stesso giorno per gli sprite dell'hardware e la palette con il loro banco, e poi per lo sboccio con la palette e i petali. Estende gli ADR 0002, 0003 e 0006.
+Accettata il 15 dicembre 2026 per il passo 2 del piano `porting-amiga.md`: toolchain e "hello AGA", provati in Copperline con la ROM AROS. La prova di Rust su m68k è fallita per errori del backend m68k di LLVM; ripetuta con quattro correzioni nostre al backend, è riuscita (piano, sezione 8). Rivista lo stesso giorno: l'utente ha scelto tutto in Rust, l'opzione (c) del piano, e la prima versione giocabile è in `amiga/hirahira-amiga`. Il C resta la via d'uscita. Rivista ancora lo stesso giorno per gli sprite dell'hardware e la palette con il loro banco, e poi per lo sboccio con la palette e i petali. Rivista ancora, sul ramo `feat/amiga-hires`, per la scelta dell'utente dello schermo 640×512 PAL hires interlacciato a 64 colori, con il copper che ricarica a bande i colori del dipinto, i dipinti chunky compressi e gli sprite hires interlacciati: il lowres a 256 colori non è più un obiettivo e resta sul ramo `feat/amiga-bloom`. Estende gli ADR 0002, 0003 e 0006.
 
 ## Contesto
 
@@ -48,22 +48,28 @@ Fino al 15 dicembre 2026, e come via d'uscita:
 
 ### Lo schermo
 
-- **320×256 PAL lowres, 8 bitplane, 50 Hz.** Il dipinto riempie lo schermo: un pixel PAL lowres è largo 16/15 della sua altezza, quindi 320×256 è un 4:3, e del dipinto 16:9 si tiene la parte centrale in 4:3, tutta l'altezza. Si può spostare il taglio o dare un dipinto già in 4:3 (`assets/build/amiga/README.md`). Correzione del 15 dicembre 2026: prima il 16:9 stava intero in 320×192, tra due bande nere.
-- **Le celle sono di 20×20 pixel**, quindi il campo di 6×12 celle visibili è di 120×240 pixel, con 8 righe sopra e sotto, e il pannello sta a destra. Correzione del 15 dicembre 2026, scelta dell'utente insieme al dipinto a tutto schermo: per qualche ora le celle sono state di 16×16, con il campo alto quanto il 16:9 tra le bande.
-- **Il kakejiku, l'ema e il velo sotto il campo sono nel dipinto**: li dipinge `hirahira-assets` nei colori fissi, prima della riduzione del dipinto a 160 colori, e al gioco non costano nulla. Solo i quattro colori della stagione, la seta e il cordino, cambiano con il dipinto: il gioco li fonde al cambio di stagione.
-- **I fiori** hanno un contorno di un pixel nel tono più scuro della loro famiglia di colore, dalla palette fissa, solo a destra e sotto come un'ombra, che li stacca dai dipinti dello stesso colore. Dove le forme del catalogo sono troppo fini, i modelli dell'Amiga usano rig semplificati: il gioco su macOS e nel browser non cambia.
-- **Palette di 256 colori a 24 bit:** i 64 fissi, per fiori e interfaccia, negli indici 0–63; i 160 del dipinto della stagione in 64–223; i 16 del gioco in 224–239, il banco degli sprite pari, con i sette colori riservati dello sboccio, il puntatore e i petali; i 16 del banco della coppia in 240–255, degli sprite dispari e uniti. Correzioni del 15 dicembre 2026: prima il dipinto ne aveva 192, fino al 255, poi 176 con gli sprite. Il dipinto si riduce e si porta a 160 colori con la diffusione dell'errore di Floyd e Steinberg. Il convertitore provvisorio del passo 2 è `amiga/tools/background.py`; dal passo 3 l'esportatore è `hirahira-assets amiga`, e gli indici sono in `assets/build/amiga/README.md`.
+Scelta dell'utente del 15 dicembre 2026, che sostituisce il 320×256 lowres a 256 colori (rimasto sul ramo `feat/amiga-bloom`, non più un obiettivo):
+
+- **640×512 PAL hires interlacciato, 6 bitplane, 50 semiquadri al secondo.** Il pixel è largo 16/15 della sua altezza come nel lowres, e il dipinto riempie lo schermo tagliato in 4:3. Correzioni precedenti: 320×192 tra due bande nere, poi 320×256.
+- **Le celle sono di 40×40 pixel:** il campo di 6×12 celle è di 240×480, da (128, 16); l'ema è di 140×188 da x = 394. La disposizione è in `crates/hirahira_assets/src/amiga/layout.rs`, condiviso da strumento e gioco.
+- **Il kakejiku, l'ema e il velo sotto il campo sono nel dipinto,** come prima.
+- **I fiori** hanno un contorno di 2 pixel, il lato in ombra, a destra e sotto.
+- **64 colori a 24 bit, e il copper:** 0–2 inchiostro e carta; 3–23 i 21 colori dei fiori della stagione; 24–31 lo sboccio; 32–47 il gruppo A e 48–63 il gruppo B del dipinto. Lo schermo è diviso in 16 bande di 32 righe; il dipinto ha 17 serie di 16 colori, e una `UCopList` ricarica un gruppo mentre si mostra l'altro: alla banda *k* si carica la serie *k* + 1 nel gruppo che la banda dopo userà, in 4 righe. I colori a 24 bit passano da `BPLCON3`: prima il banco e le metà alte, poi `LOCT` e le metà basse. Il convertitore sceglie ogni serie per le due bande in cui vive, con un k-means a gruppi, e retina con Floyd e Steinberg a metà forza in Oklab, tra i colori validi riga per riga; nelle 4 righe di ricarica il gruppo che cambia non si usa (`crates/hirahira_assets/src/amiga/copper.rs`).
+- **Il copper con la ROM AROS:** la `UCopList` contiene solo un salto (`COP2LC` e `COPJMP2`) verso una di due liste del copper nostre, in Chip RAM. AROS ricopia la `UCopList` nella coda della lista del copper della BitMap, che ha posto per circa 570 istruzioni: le 723 del programma la sfondavano e corrompevano la memoria. Le liste sono due perché i colori cambiano senza strappi: si scrive quella che non si vede e la `UCopList` salta lì al buffer dopo, a ogni `ChangeScreenBuffer`. Così una dissolvenza agisce su tutti i 64 colori e su tutte le bande insieme, e nessuna banda resta a metà.
+- **I dipinti** sono chunky, un byte per pixel, compressi con un LZ nostro a byte e nibble (`crates/hirahira_assets/src/amiga/pack.rs`, decodificatore `no_std` in `amiga/hirahira-amiga/src/unpack.rs`): al cambio di stagione si decomprimono in Fast RAM e si convertono a piani con un c2p a fusioni (`planar.rs`). Anche le tavole dei fiori e le cifre sono chunky compresse. Tutto sta in un ADF da 880 KB.
 
 ### Gli sprite dell'hardware
 
-Dal 15 dicembre 2026 ciò che si muove sopra il campo va sugli sprite dell'AGA, larghi 64 pixel: la coppia che cade sui canali 2 e 3 uniti, a 15 colori; i quadrati di atterraggio sul canale 5, da solo, nei posti 9 e 10 del banco della coppia, dove si mettono i toni chiari dei due fiori; i petali dello sboccio sui canali 4 e 6, da soli, con tre colori ciascuno nel banco del gioco. Il canale 0 resta al puntatore di Intuition, vuoto; 1 e 7 restano liberi, perché da soli leggerebbero i colori della coppia. I fiori posati restano nel campo composto dalla CPU. Lo sboccio non usa sprite: le celle del gruppo si ridisegnano una volta in sette colori riservati, e l'animazione, il lampo e la dissolvenza nel velo, è solo palette.
+Gli sprite sono hires (`SPRES`), larghi 64 pixel, e lo schermo è interlacciato: ogni catena di dati si prepara per il semiquadro che viene, con le righe pari o dispari dell'immagine, e il gioco legge la parità da `VPOSR`. Il core resta a 60 tick al secondo, 6 tick ogni 5 semiquadri; il campo composto cambia a 25 Hz, una volta ogni due semiquadri, gli sprite a ogni semiquadro.
 
-- **Con il sistema:** `GetSprite` e `FreeSprite` per i canali; la larghezza di 64 la mette Intuition, perché il puntatore vuoto è un oggetto di `pointerclass` largo 64; `VideoControl` per il banco dei colori; una `UCopList` sul ViewPort per puntare i canali alle catene.
-- **A mano, perché con la ROM AROS le funzioni non reggono:** le catene di dati degli sprite, con le parole di controllo, le scrive il gioco nella sua Chip RAM, invece di `AllocSpriteDataA` e `ChangeExtSpriteA`; il banco dei colori lo mette anche un `CMOVE` di `BPLCON4` nella `UCopList`; la posizione dello schermo per gli sprite è misurata. Niente presa del chipset: si scrive solo nella Chip RAM nostra e nella `UCopList`, che il sistema fonde nelle sue liste del copper.
-- **I colori:** `BPLCON4` dà ai canali pari il banco da 224 e ai dispari quello da 240. A ogni coppia nuova si scelgono 15 colori tra i 64 fissi, quelli dei due fiori, fondendo i meno usati nei più vicini, e si caricano con `LoadRGB32` da 240; i colori dello sboccio e dei petali si caricano da 224 quando cambiano.
-- **Se manca qualcosa,** `pointerclass` o un canale, la coppia e le sagome tornano nel campo composto.
+| Canale | Banco | Cosa |
+| --- | --- | --- |
+| 0 | pari, 225–227 | il puntatore di Intuition, vuoto |
+| 2 e 3, 4 e 5, uniti | dispari, 241–255 | la coppia che cade, larga 80 pixel: due strisce unite di 64, 128 pixel in tutto |
+| 1 e 7 | dispari, 241–243 e 253–255 | i due quadrati di atterraggio, nel tono chiaro del loro fiore |
+| 6 | pari, 237–239 | i petali dello sboccio |
 
-Il piano, sezione 4, descrive il perché di ogni passo e le misure.
+Il banco della coppia ha 13 colori scelti per coppia nei posti 3–15; i due toni chiari stanno nei posti 13 e 14, che legge il canale 7, e in copia nei posti 1 e 2, che legge il canale 1. `BPLCON4` vale `0x00EF` nella lista del copper. Con il sistema: `GetSprite`, `pointerclass` largo 64; a mano, come prima, le catene in Chip RAM e i puntatori dei canali nella lista del copper.
 
 ### Emulatori
 
@@ -102,11 +108,15 @@ La base di codice Amiga è separata dal gioco Rust, ma vale lo stesso principio 
 - **Rust per tutto il codice Amiga.** Non c'è un target AmigaOS. `m68k-unknown-none-elf` è tier 3, chiede il nightly e `-Z build-std`, e oggi sbaglia il codice (sopra). Il formato Hunk va prodotto a mano: vlink converte da ELF, ma il backend indirizza `.rodata` con offset relativi al PC a 16 bit, quindi codice e costanti devono stare nello stesso hunk.
 - **Core Rust collegato al C come libreria statica.** È l'opzione più attraente, perché il determinismo verrebbe per costruzione. Ma oltre all'errore del backend il collegamento misto non è risolto: ld di bebbo va in crash con l'archivio ELF di rustc, e vlink rifiuta alcuni oggetti Hunk di libnix e libgcc dell'immagine.
 - **Programmare direttamente il chipset**, con presa del sistema, copperlist e blitter nostri. Sarebbe più veloce, ma serve più assembler, l'uscita va scritta a mano e il gioco non girerebbe su AROS, sulle schede RTG o con WHDLoad assente. Resta la via di fuga per i punti caldi, al passo 4, se le chiamate di sistema non reggono i 50 fotogrammi al secondo.
-- **640×512 interlacciato, o HAM8.** L'interlacciato tremola; HAM8 non si combina con il disegno a celle e la palette fissa dei fiori.
+- **320×256 lowres a 256 colori,** la scelta di prima, sul ramo `feat/amiga-bloom`: il dipinto aveva 160 colori senza il copper, ma il pixel è grosso e i fiori di 20 pixel perdono i dettagli. L'utente ha scelto il 640×512 interlacciato, che tremola un poco sulle linee orizzontali sottili.
+- **HAM8.** Non si combina con il disegno a celle e la palette fissa dei fiori.
+- **La `UCopList` con tutto il programma del copper.** È la via pulita, ma con la ROM AROS sfonda la lista della BitMap (sopra).
 
 ## Conseguenze
 
 - Con Rust il core non si riscrive: è lo stesso delle altre piattaforme, e l'impronta in Copperline controlla il compilatore m68k. Il nostro llc va in CI (passo 1 corretto), e le patch si riapplicano a ogni nuovo nightly.
+- Con lo schermo hires i pixel sono quattro volte quelli del lowres: il dipinto si carica in circa 1,7 s, a schermo spento, e il campo si ridisegna a 25 Hz invece che a 50. Sul 68030 con la ROM AROS il gioco oggi fa circa 25 giri al secondo invece di 50: il c2p è in assembler, il resto del codice caldo andrà nella stessa direzione (piano, sezione 10).
+- La partita di riferimento dà ancora `8007f19c`.
 - Con 8 bitplane il blitter non basta a ridisegnare il campo a ogni fotogramma: il gioco compone le celle con la CPU, sempre senza prendere il sistema (piano, sezione 4).
 - Prima della scelta di Rust: il core andava riscritto in C, solo interi, e una prova di identità con le tracce del core Rust lo teneva uguale.
 - La CI ha un job `amiga`: compila nell'immagine fissata e prova l'eseguibile in Copperline con la ROM AROS.

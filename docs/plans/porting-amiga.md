@@ -6,7 +6,7 @@ Obiettivo dell'utente: portare HiraHira su un Amiga 1200 espanso, con le stesse 
 
 - **La macchina:** A1200 PAL AGA, Kickstart 3.1 o 3.2, 2 MB di Chip RAM, acceleratrice 68030 a 50 MHz con 16 MB di Fast RAM, senza FPU.
 - **Il codice:** tutto in Rust, `no_std`, per `m68k-unknown-none-elf`, compilato dal nostro llc con le correzioni del backend m68k. Usa solo le chiamate di AmigaOS, Intuition e graphics.library, senza prendere il sistema, con binding scritti a mano.
-- **Lo schermo:** 320×256 PAL lowres, 50 Hz, 256 colori AGA. Il dipinto riempie lo schermo: del 16:9 si tiene il centro in 4:3. Il campo è di 120×240 pixel, con celle di 20×20 e 8 righe sopra e sotto, dentro il kakejiku; l'ema sta a destra. Kakejiku, ema e velo sotto il campo sono dipinti nel dipinto.
+- **Lo schermo:** 640×512 PAL hires interlacciato, 50 semiquadri al secondo, 64 colori AGA con il copper che ricarica a bande i colori del dipinto. Il dipinto riempie lo schermo: del 16:9 si tiene il centro in 4:3. Il campo è di 240×480 pixel, con celle di 40×40, dentro il kakejiku; l'ema sta a destra. Kakejiku, ema e velo sotto il campo sono dipinti nel dipinto. Il 320×256 a 256 colori di prima resta sul ramo `feat/amiga-bloom` e non è più un obiettivo (sezione 2).
 - **Le partite:** il core gira a 60 tick al secondo e lo schermo a 50 fotogrammi: si avanzano 6 tick ogni 5 fotogrammi.
 - **Le prove:** Copperline, sul Mac e in CI, con la ROM AROS; WinUAE come secondo riferimento; un A1200 vero alla fine.
 - **Rust:** la prova del passo 2 ha compilato il core per il 68030, ma il backend m68k di LLVM sbagliava il codice. Con quattro correzioni nostre al backend il core gioca la stessa partita del Mac, e l'utente ha scelto tutto in Rust. Il gioco ne ha trovate altre due (sezione 8).
@@ -21,8 +21,8 @@ Tutte del 15 dicembre 2026.
 | Macchina di riferimento | A1200 PAL AGA, Kickstart 3.1 o 3.2, 2 MB di Chip RAM, 68030 a 50 MHz con 16 MB di Fast RAM, FPU non richiesta |
 | Linguaggio | Rust, `no_std`, per `m68k-unknown-none-elf` con il nostro llc: l'opzione (c) della sezione 8, scelta dall'utente dopo la prova. Il C, con `m68k-amigaos-gcc` di bebbo, resta la via d'uscita se il backend sbagliasse in modo che non si possa aggirare |
 | Sistema | solo chiamate di sistema (sezione 4); niente presa del sistema e niente WHDLoad |
-| Schermo | 320×256 PAL lowres, 50 Hz, 8 bitplane, doppio buffer; il dipinto a tutto schermo, tagliato in 4:3; celle di 20×20 pixel, campo di 120×240 con 8 righe sopra e sotto (corretto due volte lo stesso giorno: per qualche ora celle di 16×16 con il dipinto 16:9 intero tra due bande nere, poi di nuovo 20×20 a tutto schermo, scelta dell'utente) |
-| Palette | 64 colori fissi per fiori e interfaccia negli indici 0–63, 160 per il dipinto della stagione in 64–223, 16 per il gioco in 224–239 (lo sboccio, i petali, il puntatore) e 16 per la coppia sugli sprite in 240–255 (corretto due volte: il dipinto ne aveva 192, poi 176 con gli sprite, 160 con lo sboccio) |
+| Schermo | **640×512 PAL hires interlacciato, 6 bitplane, 64 colori con il copper; celle di 40×40, campo di 240×480 da (128, 16)**, scelta dell'utente sul ramo `feat/amiga-hires` (sezione 2, "Lo schermo hires"). Prima: 320×256 PAL lowres, 50 Hz, 8 bitplane, doppio buffer; il dipinto a tutto schermo, tagliato in 4:3; celle di 20×20 pixel, campo di 120×240 con 8 righe sopra e sotto (corretto due volte lo stesso giorno: per qualche ora celle di 16×16 con il dipinto 16:9 intero tra due bande nere, poi di nuovo 20×20 a tutto schermo, scelta dell'utente) |
+| Palette | **64 colori: 0–2 inchiostro e carta, 3–23 i fiori della stagione, 24–31 lo sboccio, 32–63 due gruppi del dipinto ricaricati dal copper ogni 32 righe; gli sprite in 224–255** (sezione 2). Prima: 64 colori fissi per fiori e interfaccia negli indici 0–63, 160 per il dipinto della stagione in 64–223, 16 per il gioco in 224–239 (lo sboccio, i petali, il puntatore) e 16 per la coppia sugli sprite in 240–255 (corretto due volte: il dipinto ne aveva 192, poi 176 con gli sprite, 160 con lo sboccio) |
 | Ciò che si muove | la coppia che cade, i quadrati di dove atterrerà e i petali dello sboccio sono sugli sprite dell'hardware, larghi 64 pixel; i fiori posati restano nel campo composto, e lo sboccio lo fa la palette (sezione 4, "Gli sprite dell'hardware" e "Lo sboccio") |
 | Emulatori | Copperline per ogni giorno e per la CI, WinUAE come secondo riferimento, poi un A1200 vero |
 | Rust | prova fatta al passo 2, fallita per il backend m68k di LLVM; riuscita con il nostro llc corretto (sezione 8). Scelto tutto in Rust: il core non si riscrive |
@@ -52,6 +52,23 @@ Tutte del 15 dicembre 2026.
   - gli ultimi 16, da 240 a 255, sono il banco degli sprite dispari: il colore 240 è il trasparente, gli altri 15 sono i colori della coppia che cade, scelti tra i fissi a ogni coppia nuova. Il dipinto lascia neri tutti e 32. Gli indici sono in `assets/build/amiga/README.md`.
 - **I dipinti** si tagliano in 4:3, si riducono a 320×256 e si portano a 160 colori con la diffusione dell'errore. Correzioni: prima erano 192, fino al 255, poi 176 con gli sprite; i 16 tolti per lo sboccio costano poco, perché i dipinti hanno grandi zone di colore simile e la diffusione dell'errore li ricompone. Le anteprime delle quattro stagioni del giardino sono da approvare (sezione 11).
 
+### Lo schermo hires
+
+Scelta dell'utente del 15 dicembre 2026, sul ramo `feat/amiga-hires`, nato da `feat/amiga-bloom`. Il 320×256 lowres a 256 colori descritto sopra **non è più un obiettivo**: resta sul ramo `feat/amiga-bloom`, con le sue misure (sezione 10).
+
+- **640×512 PAL hires interlacciato, 6 bitplane.** Il pixel è largo 16/15 della sua altezza come nel lowres: il dipinto riempie ancora lo schermo, tagliato in 4:3. Lo schermo si apre con `PAL_MONITOR_ID | HIRESLACE_KEY` (`0x00029004`).
+- **Celle di 40×40:** il campo di 6×12 celle è di 240×480 pixel da (128, 16), l'ema di 140×188 da x = 394. Tutto in `layout.rs`.
+- **Il contorno dei fiori** è di 2 pixel, sul lato in ombra, a destra e sotto.
+- **I colori sono 64**, con il copper:
+  - 0–2 inchiostro, inchiostro a due terzi e carta; 3–20 i 18 colori dei fiori della stagione; 21–23 i tre toni del ghiaccio della brina, uguali in ogni stagione; 24–31 lo sboccio;
+  - 32–47 il gruppo A e 48–63 il gruppo B del dipinto. Lo schermo è diviso in 16 fasce di 32 righe; il dipinto ha 17 insiemi di 16 colori. In cima si caricano A ← insieme 1 e B ← insieme 0; all'inizio della fascia *b*, da 1 a 15, il copper ricarica il gruppo di *b* con l'insieme *b* + 1, in 4 righe in cui quel gruppo non si usa. Ogni insieme vive due fasce, e ogni fascia vede 32 colori del dipinto;
+  - i colori a 24 bit passano da `BPLCON3`: prima il banco e i 4 bit alti di ogni colore, poi `LOCT` e i 4 bassi;
+  - gli sprite leggono i banchi da 224 e da 240 (`BPLCON4` = `0x00EF`): i loro 32 colori non toccano lo schermo.
+- **Il convertitore** (`crates/hirahira_assets/src/amiga/copper.rs`) sceglie gli insiemi con un k-means a gruppi, ciascuno per le due fasce in cui vive, e retina con Floyd e Steinberg a metà forza in Oklab, tra i colori validi riga per riga. Kakejiku, ema e velo non si retinano.
+- **Il programma del copper** sono 723 istruzioni: una `WAIT` e i puntatori e la riga finta dei 7 canali degli sprite; `BPLCON4`; i primi due insiemi, i colori dello sboccio e quelli degli sprite; poi, per 15 fasce, una `WAIT` e i 16 colori del gruppo da ricaricare, in due passate. Con la ROM AROS la `UCopList` non lo può contenere: AROS la ricopia nella coda della lista del copper della BitMap, che ha posto per meno di 570 istruzioni contando quelle dei bitplane, e la sfonda (in Copperline la memoria si corrompeva). La `UCopList` contiene quindi solo un salto, `COP2LC` e `COPJMP2`, verso una delle due liste del copper del gioco, in Chip RAM, che finiscono con la fine del quadro. Il sistema riscrive `COP2LC` a ogni vertical blank, quindi il salto riparte a ogni quadro.
+- **Due liste, per i colori senza strappi.** Quando i colori cambiano, per una dissolvenza o lo sboccio, il gioco scrive la lista che non si vede e cambia il valore del salto nella `UCopList`; il sistema la rilegge a ogni `ChangeScreenBuffer`, e i colori nuovi arrivano tutti insieme con il buffer nuovo. Così la dissolvenza agisce su tutti i 64 colori e su tutte le fasce, e nessuna fascia resta a metà. All'avvio il gioco confronta la lista con il programma, parola per parola: 0 differenze.
+- **I dipinti sono chunky**, un byte per pixel, compressi con un LZ nostro (sezione 5); al cambio di stagione si decomprimono in Fast RAM e si convertono a piani nello sfondo con un c2p a fusioni (`planar.rs`), a schermo spento.
+
 ## 3. Il tempo
 
 - Il core avanza a **60 tick al secondo**, lo schermo a **50 fotogrammi al secondo**. Per tenere le partite identiche alle altre piattaforme si avanzano **6 tick ogni 5 fotogrammi**: uno per fotogramma e due nel quinto. Fa 60 tick in 50 fotogrammi.
@@ -68,8 +85,11 @@ Clean architecture come nel gioco Rust (ADR 0002). Correzione dopo la scelta di 
 | `look` | che cosa disegnare: posizioni e fotogrammi dei fiori, sagome, anteprime, le decorazioni di kakejiku ed ema | sul Mac, anche con la partita di riferimento |
 | `motion` | la coppia al pixel, fotogramma per fotogramma: caduta, scivolata e rotazione con le molle del desktop, in virgola fissa | sul Mac |
 | `sprites` | gli sprite dell'hardware senza chiamate: i 15 colori del banco, i fiori nei suoi posti, le immagini larghe 64 e le catene di dati che legge il DMA | sul Mac |
-| `field` | le celle del campo, composte dalla CPU sopra il dipinto | sul Mac |
-| `formats` | ILBM con ByteRun1, le tavole `.planes` e le misure del font | sul Mac, con gli asset veri |
+| `field` | le celle del campo, composte dalla CPU in chunky sopra il dipinto | sul Mac |
+| `formats` | i dipinti `.hhp`, le tavole `.hhs` e le misure del font (dal ramo `feat/amiga-hires`; prima ILBM e `.planes`) | sul Mac |
+| `unpack` | il decodificatore LZ dei dipinti e delle tavole, `no_std` e senza `unsafe` | sul Mac, anche dalle prove del codificatore in `hirahira_assets` |
+| `planar` | il c2p: 16 pixel chunky in 8 parole, una per piano, a fusioni | sul Mac, contro il giro bit per bit |
+| `copper` | il programma del copper: le fasce, i colori a 24 bit, gli sprite | sul Mac |
 | `sys` | i binding a mano: exec, graphics, intuition, dos, lowlevel e timer.device, con la base della libreria e l'LVO | solo sull'Amiga |
 | `display`, `app`, `assets` | schermo e doppio buffer, il ciclo del gioco, gli asset nell'eseguibile | solo sull'Amiga |
 
@@ -139,6 +159,18 @@ Dal 15 dicembre 2026 la coppia che cade e i quadrati di dove atterrerà non pass
 
 `HSTART` e `VSTART` dello schermo, 128 e 44, sono misurati in Copperline: le parole `DxOffset` e `DyOffset` del ViewPort e della View con la ROM AROS sono zero. Con una Kickstart vera vanno riverificati.
 
+**Gli sprite sullo schermo hires** (ramo `feat/amiga-hires`). Gli sprite sono hires (`SPRES` nella lista del copper), larghi 64 pixel di schermo, e lo schermo è interlacciato: un semiquadro mostra solo le righe pari o solo le dispari. Ogni catena si prepara quindi per il semiquadro che viene, con le righe della sua parità, e la parità si legge da `VPOSR` (il bit `LOF`) subito dopo `WaitTOF`; se il semiquadro non è quello previsto, le catene si rifanno. La coppia è larga 80 pixel quando è di traverso: due coppie di canali uniti, una striscia di 128 pixel.
+
+| Canale | Banco | Cosa |
+| --- | --- | --- |
+| 0 | pari, 225–227 | il puntatore di Intuition, vuoto |
+| 2 e 3, 4 e 5, uniti | dispari, 241–255 | la coppia che cade: 13 colori scelti per coppia, nei posti 3–15 |
+| 7 | dispari, 253–255 | il primo quadrato di atterraggio: i toni chiari dei due fiori stanno nei posti 13 e 14 |
+| 1 | dispari, 241–243 | il secondo quadrato: gli stessi toni, copiati nei posti 1 e 2 |
+| 6 | pari, 237–239 | i petali dello sboccio, con i tre toni del tipo di fiore con più celle |
+
+La scelta: le due coppie unite servono alla coppia larga 80 pixel; i canali 1 e 7 da soli leggono i posti 1–3 e 13–15 del banco della coppia, quindi i toni chiari vanno lì e i colori della coppia si riducono a 13; resta il canale 6 per i petali, uno solo invece di due come nel lowres. Lo sboccio usa i colori 24–31 dello schermo, non più quelli degli sprite. Il core gira sempre a 60 tick al secondo, 6 tick ogni 5 semiquadri; il campo composto si ridisegna a 25 Hz, un semiquadro sì e uno no, e gli sprite si muovono a ogni semiquadro.
+
 ### Le impostazioni
 
 Le impostazioni si scrivono nello stesso formato TOML, versione 1, del gioco Rust (ADR 0013). Correzione al piano approvato: come fanno i programmi di sistema, si leggono da `ENV:HiraHira.prefs`, la copia in RAM che AmigaDOS fa all'avvio, e si salvano in `ENV:` e in `ENVARC:HiraHira.prefs`, che resta dopo il riavvio.
@@ -174,6 +206,15 @@ Tutto il resto sta in Fast RAM: il codice, gli altri dipinti e i fiori delle alt
 - **quando cambiare:** con le altre arene, o con dipinti per la RTG, i dipinti andranno su disco e si leggeranno al cambio di stagione, mentre lo schermo è spento.
 
 La memoria oggi: in Chip RAM i due buffer dello schermo, il dipinto con kakejiku ed ema e le catene dei cinque canali degli sprite, circa 260 KB. In Fast RAM, oltre all'eseguibile, circa 195 KB (stima: erano 160 prima dello sboccio): il dipinto sotto il campo e sotto le parti dell'ema che cambiano, il campo e l'ema composti, i fiori della stagione mostrata e le cifre, ritagliati riga per riga, i fiori aperti nei colori dello sboccio, i quadrati, la tavola delle distanze tra i 64 colori fissi (16 KB), e per gli sprite gli stessi fiori colore per colore, quelli di due coppie nei posti del loro banco, i petali e le catene da copiare.
+
+**Sullo schermo hires** (ramo `feat/amiga-hires`) gli asset cambiano formato:
+
+- **i dipinti** sono `.hhp`: 640×512, un byte per pixel, compressi con un LZ nostro a byte e nibble, con i 24 colori fissi e i 17 insiemi da 16 del copper nell'intestazione. Il codificatore è `crates/hirahira_assets/src/amiga/pack.rs`, con un parsing ottimo sulle copie trovate; il decodificatore è `amiga/hirahira-amiga/src/unpack.rs`, `no_std`, senza `unsafe` e senza allocazioni, provato dalle prove del codificatore con `#[path]`. I quattro del giardino pesano da 114 a 142 KB, da 2,3 a 2,9 volte meno dei 320 KB in chunky;
+- **le tavole dei fiori** sono `.hhs`, chunky compresse: 7 colonne × 6 righe di celle da 40, i sei fotogrammi dei sei posti e la brina, circa 10 KB a stagione; anche le cifre, 620 byte;
+- **la brina** è ridisegnata dal rig `FROST` del desktop, ridotta da 160 a 40 pixel, nei tre toni del ghiaccio, 21–23, uguali in ogni stagione, con il contorno nell'ombra;
+- l'eseguibile pesa 678 KB e il disco ADF ne usa 675 KiB su 880: restano 204 KiB.
+
+Al cambio di stagione il gioco decomprime il dipinto in Fast RAM (320 KB) e lo converte a piani nello sfondo, in Chip RAM; le tavole si decomprimono anch'esse in Fast RAM. In Chip RAM: due buffer da 640×512 a 6 piani e lo sfondo, 720 KB, più le catene degli sprite e le due liste del copper.
 
 ## 6. Audio
 
@@ -421,11 +462,35 @@ Gli sbocci costano meno, perché la coppia non sporca più le celle del campo. C
 
 Sul 68030 i fotogrammi in ritardo mentre i fiori sbocciano sono un terzo di prima, e il peggiore senza cambio di dipinto, 28 ms, è quello che c'è anche senza sboccio: un fotogramma che recupera più tick del core insieme, o il banco della coppia convertito tutto in una volta quando non è pronto (circa 20 ms). Lo sboccio da solo ora costa al più 7–8 ms in un fotogramma. Il lavoro medio sale di circa 0,5 ms: i petali, le cinque catene degli sprite e lo sboccio guardato a ogni fotogramma. Sull'A1200 di serie gli sbocci costano meno, ma il lavoro medio sale del 12 %: i petali e le catene in più si pagano a ogni fotogramma, e lì un fotogramma è già tre volte il budget.
 
+**Stato, 15 dicembre 2026: lo schermo hires.** Sul ramo locale `feat/amiga-hires`, nato da `feat/amiga-bloom`, il gioco è su 640×512 interlacciato a 64 colori con il copper (sezione 2, "Lo schermo hires"): celle di 40, i dipinti chunky compressi, gli sprite hires interlacciati, lo sboccio nei colori 24–31, la brina ridisegnata. Il lowres resta su `feat/amiga-bloom` e non è più un obiettivo. La partita di riferimento dà ancora `8007f19c`, e la lista del copper è uguale al programma (0 differenze). Le misure, nella partita intera, sul 68030 a 50 MHz in Copperline con la ROM AROS, cache dei dati spenta:
+
+| Misura | Valore |
+| --- | --- |
+| giri del ciclo al secondo (un giro per semiquadro, l'obiettivo è 50) | 24,9; il campo si ridisegna a un giro sì e uno no, circa 12,5 volte al secondo |
+| lavoro medio a giro, compresi i cambi di dipinto | 26,1 ms; oltre 20 ms in 4487 giri su 10 039 |
+| semiquadri saltati, sprite arrivati in ritardo, catene rifatte per la parità sbagliata | 4857, 2741, 3580 |
+| peggiore senza cambio di dipinto | 105 ms |
+| disegno del campo e dell'ema, medio (compresi i ridisegni interi al cambio di stagione) | 23,6 ms |
+| colori nella lista del copper e nella palette, quando cambiano | 3,1 ms in media, 10,9 al più |
+| sprite a semiquadro: coppia, quadrati, petali | 9,9 ms in media: 3,8, 2,6 e 1,6; al più 44 ms |
+| cambio di dipinto, a schermo spento | decompressione da 1,24 s (inverno) a 1,53 s (estate), c2p 0,19 s |
+| pila usata | 8,3 KB su 16 |
+| eseguibile, disco ADF | 678 KB; l'ADF ne usa 675 KiB su 880 |
+
+Il gioco si gioca e la partita è giusta, perché il core fa i tick del tempo passato davvero, ma non regge i 50 semiquadri al secondo: la metà dei semiquadri si salta, e la coppia si muove circa 25 volte al secondo invece di 50. Il costo è quasi tutto nel codice che il backend m68k di LLVM genera: tiene costanti e variabili sulla pila e le ricarica, e con la cache dei dati spenta ogni accesso costa. Il c2p in Rust costava 0,6 s per il dipinto; riscritto in assembler in `call.s` (`hirahira_c2p16` e `hirahira_c2p_row`), 0,19 s, e i giri al secondo sono passati da 21,2 a 24,9.
+
+Trovati e corretti durante il lavoro:
+
+- **la pila sfondata:** il programma del copper è di circa 6 KB, e il gioco ne teneva tre copie sulla pila per rifarlo, più due liste di parole da 3 KB: con 16 KB di pila si scriveva sotto, nella coda dell'hunk degli asset, proprio sulle cifre. Ora il programma si rifà sul posto (`Program::rebuild`, `Program::EMPTY`) e le parole si scrivono direttamente in Chip RAM. Il gioco misura la pila che usa: 8,3 KB;
+- **la `UCopList` troppo lunga** per la ROM AROS (sezione 2): ora salta alle liste del gioco;
+- **il decodificatore**: le copie corte, quasi tutte, byte per byte invece di chiamare `memmove`.
+
 **Cosa resta**, oltre ai passi 5–8:
 
 - il passo 1 corretto: llc in CI e i due cancelli dell'impronta;
 - il caso peggiore sotto i 20 ms sul 68030: comporre le celle con meno lavoro per riga (il backend m68k salva molti registri sulla pila), o spostare sugli sprite liberi anche i fiori che cadono dopo uno sboccio; misurare con la cache dati accesa come la lascia SetPatch su una Kickstart vera; poi la conferma in WinUAE;
-- il cambio di dipinto senza la pausa di 0,44 s: decomprimere il dipinto nuovo un poco per fotogramma mentre il vecchio si spegne;
+- **sullo schermo hires**, i 50 semiquadri al secondo: rifare in assembler anche la composizione delle celle e le catene degli sprite, preparare le catene una volta per parità quando la coppia e i quadrati non si muovono, ridisegnare dell'ema solo le righe che cambiano; misurare con la cache dei dati accesa;
+- il cambio di dipinto senza la pausa di 0,44 s (1,7 s sullo schermo hires): decomprimere il dipinto nuovo un poco per fotogramma mentre il vecchio si spegne;
 - le animazioni del passo 5: i fiori che cadono dopo uno sboccio, sugli sprite riusati in verticale o nel campo se sono troppi (i petali e lo sboccio con la palette ci sono, sul ramo `feat/amiga-bloom`); alla fine dell'onda i dischi nel tono del velo restano qualche decimo di secondo, finché le celle si ricompongono 4 alla volta;
 - il banco della coppia preparato sempre in anticipo, per togliere i 20 ms del caso in cui si converte tutto insieme;
 - gli sprite con una Kickstart vera: `VideoControl` per il banco, `HSTART` e `VSTART`, e se lì `ChangeExtSpriteA` funziona, per scrivere meno a mano;
@@ -436,8 +501,8 @@ Sul 68030 i fotogrammi in ritardo mentre i fiori sbocciano sono un terzo di prim
 | Tema | Nota |
 | --- | --- |
 | Espansione minima | misurato al passo 4: un A1200 di serie gioca, a circa 12 fotogrammi al secondo con le celle di 20 pixel, 11 con gli sprite, e con il tempo del gioco giusto (sezione 10). La macchina di riferimento resta quella con il 68030 |
-| Costo del disegno | misurato al passo 4: con 8 bitplane il blitter non bastava, e il campo lo compone la CPU (sezione 4). Restano sopra i 20 ms gli sbocci grandi e l'onda di fine stagione, fino a 40 ms con le celle di 20 pixel |
-| Dipinti a 160 colori | da approvare: le anteprime delle quattro stagioni sono state generate con il convertitore del passo 2 |
+| Costo del disegno | sullo schermo hires il gioco va a circa 25 giri al secondo invece di 50, con il campo a 12,5 (sezione 10): il codice del backend m68k è lento con la cache dei dati spenta; il c2p è già in assembler. Prima, misurato al passo 4: con 8 bitplane il blitter non bastava, e il campo lo compone la CPU (sezione 4). Restano sopra i 20 ms gli sbocci grandi e l'onda di fine stagione, fino a 40 ms con le celle di 20 pixel |
+| Dipinti a 160 colori | da approvare: le anteprime delle quattro stagioni sono state generate con il convertitore del passo 2. Sullo schermo hires i dipinti hanno 32 colori per fascia con il copper: la primavera in Copperline è uguale, pixel per pixel, al dipinto convertito, e quasi uguale all'anteprima dello studio |
 | Musica a 4 canali | va riarrangiata: 3 canali per la musica e 1 per gli effetti |
 | Una seconda base di codice | non c'è più: con la scelta di Rust il core è lo stesso delle altre piattaforme |
 | Rust su m68k | il backend di LLVM del nightly sbaglia; con le nostre sette patch la prova e il gioco passano (sezione 8). Il gioco ne ha trovati tre nuovi: ne verranno altri, e l'impronta in Copperline è il cancello. Le patch vanno riapplicate a ogni nightly |
@@ -462,5 +527,5 @@ Verificato sul web il 15 dicembre 2026:
 | impostazioni in `ENVARC:HiraHira.prefs` | **corretta**: si legge da `ENV:` e si salva in `ENV:` e in `ENVARC:` |
 | 6 tick ogni 5 fotogrammi | giusta: 50 × 6 / 5 = 60 |
 | partita di riferimento con seme 2026 e 20 000 tick | giusta: è il test `the_same_seed_and_buttons_replay_the_same_game` del core, con i pulsanti dallo xorshift con seme 11 |
-| campo di 120×240 pixel con celle di 20×20 | giusta: 6 colonne × 12 righe visibili, con il dipinto a tutto schermo tagliato in 4:3. Per qualche ora, con il dipinto 16:9 intero tra le bande, le celle sono state di 16×16 e il campo di 96×192 |
+| campo di 120×240 pixel con celle di 20×20 | **corretta** sul ramo `feat/amiga-hires`: 240×480 con celle di 40×40, su 640×512 interlacciato. Prima giusta: 6 colonne × 12 righe visibili, con il dipinto a tutto schermo tagliato in 4:3. Per qualche ora, con il dipinto 16:9 intero tra le bande, le celle sono state di 16×16 e il campo di 96×192 |
 | WHDLoad al passo 8 | tolto: con le sole chiamate di sistema non serve |
