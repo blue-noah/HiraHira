@@ -1685,6 +1685,7 @@ impl World {
             let stick = joystick
                 .map_or_else(read_registers, |joystick| Joystick::from_port(joystick.read_joy_port(1)));
             let buttons = self.controls.buttons(stick);
+            self.prepare_late(display);
             display.wait_field();
             let begin = self.eclock();
             self.bar(display, overlay::bar::COMMIT);
@@ -2078,6 +2079,19 @@ impl World {
         // usa.
         self.merged_wait = 3;
         self.merges.pairs += 1;
+    }
+
+    /// Prima di aspettare il vertical blank: se il giro è finito dopo l'ultimo, il semiquadro che
+    /// si aspetta ha la parità di quello in cui il giro è cominciato, e le catene pronte sono per
+    /// l'altra. Si rifanno ora, mentre si aspetta: dopo il vertical blank, sull'A1200 di serie,
+    /// arrivavano tardi quasi sempre.
+    fn prepare_late(&mut self, display: &mut Display) {
+        let next = Display::parity() ^ 1;
+        if self.prepared.is_some_and(|prepared| prepared != next) {
+            self.release_banks(display);
+            self.prepare_sprites(next, display);
+            self.prepared = Some(next);
+        }
     }
 
     /// Le catene degli sprite per il semiquadro `parity`: la coppia che cade, al pixel, i quadrati
