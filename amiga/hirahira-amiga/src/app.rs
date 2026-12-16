@@ -28,7 +28,7 @@ use crate::debug::{self as overlay, Mode, Overlay, Sample, State};
 use crate::display::{self, CHANNELS, Chains, Display, PAIR, PETALS, Palette};
 use crate::field::{self, CELL_WORDS, COLUMNS, SIDE, Stack, Tile};
 use crate::formats::{Banks, FIXED, Metrics, Painting, Sheet};
-use crate::look::{self, CELL, DIGIT_HEIGHT, EMA_CHANGING, FIELD, Frame, LABEL, Look, Placed, SCORE, Sprite};
+use crate::look::{self, CELL_HEIGHT, CELL_WIDTH, DIGIT_HEIGHT, EMA_CHANGING, FIELD, Frame, LABEL, Look, Placed, SCORE, Sprite};
 use crate::petals::{self, Kind, Petals};
 use crate::planar;
 use crate::sprites::{
@@ -113,7 +113,7 @@ const DIGITS: usize = 10;
 
 /// In Chip RAM, per il blitter, a piani interleaved: il dipinto sotto il campo e sotto le parti
 /// dell'ema che cambiano, poi le immagini del campo con le loro maschere, poi i quadrati di
-/// atterraggio: le due maschere e il colore pieno di ogni posto ([`Square`]).
+/// atterraggio: la maschera e il colore pieno di ogni posto ([`Square`]).
 struct Planar;
 
 impl Planar {
@@ -124,7 +124,7 @@ impl Planar {
     const COOKIES: usize = Self::EMA + Self::EMA_ROW * blitter::DEPTH * EMA_ROWS;
     const COOKIE: usize = 2 * Cookie::bytes(CELL_WORDS, SIDE);
     const MASKS: usize = Self::COOKIES + COOKIES * Self::COOKIE;
-    const SOLIDS: usize = Self::MASKS + 2 * Square::MASK_BYTES;
+    const SOLIDS: usize = Self::MASKS + Square::MASK_BYTES;
     const SIZE: usize = Self::SOLIDS + PLACES * Square::SOLID_BYTES;
 }
 
@@ -1320,8 +1320,8 @@ impl World {
         }
     }
 
-    /// I quadrati di atterraggio in Chip RAM: le due maschere, e per ogni posto il colore pieno del
-    /// suo tono chiaro, uno dei colori dei fiori della stagione.
+    /// I quadrati di atterraggio in Chip RAM: la maschera, e per ogni posto il colore pieno del suo
+    /// tono chiaro, uno dei colori dei fiori della stagione.
     fn build_squares(&mut self) {
         let canvas = self.canvas.get();
         let base = self.planar.bytes().as_mut_ptr();
@@ -1330,21 +1330,13 @@ impl World {
             // `build_cookies`.
             unsafe { core::slice::from_raw_parts_mut(base.add(offset), bytes) }
         };
-        for (variant, shift) in [0, 8].into_iter().enumerate() {
-            Square::mask(at(Planar::MASKS + variant * Square::MASK_BYTES, Square::MASK_BYTES), shift);
-        }
+        Square::mask(at(Planar::MASKS, Square::MASK_BYTES));
         for (place, square) in canvas.squares.iter_mut().enumerate() {
             let offset = Planar::SOLIDS + place * Square::SOLID_BYTES;
             Square::solid(at(offset, Square::SOLID_BYTES), canvas.tones[place][0]);
             #[allow(clippy::cast_possible_truncation, reason = "indirizzi di Chip RAM")]
             {
-                *square = Square {
-                    masks: [
-                        base as u32 + Planar::MASKS as u32,
-                        base as u32 + (Planar::MASKS + Square::MASK_BYTES) as u32,
-                    ],
-                    solid: base as u32 + offset as u32,
-                };
+                *square = Square { mask: base as u32 + Planar::MASKS as u32, solid: base as u32 + offset as u32 };
             }
         }
     }
@@ -1778,8 +1770,8 @@ impl World {
         for index in cells.step_by(stride) {
             let (row, column) = (index / COLUMNS, index % COLUMNS);
             let centre = (
-                FIELD.x + i16::try_from(column).unwrap_or(0) * CELL + CELL / 2,
-                FIELD.y + i16::try_from(row).unwrap_or(0) * CELL + CELL / 2,
+                FIELD.x + i16::try_from(column).unwrap_or(0) * CELL_WIDTH + CELL_WIDTH / 2,
+                FIELD.y + i16::try_from(row).unwrap_or(0) * CELL_HEIGHT + CELL_HEIGHT / 2,
             );
             for _ in 0..each {
                 self.petals.spawn(channel, centre);

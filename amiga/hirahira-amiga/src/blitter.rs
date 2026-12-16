@@ -9,8 +9,9 @@
 //! **Le immagini** ([`Cookie`]) hanno l'immagine e la maschera nello stesso ordine, riga per
 //! riga e piano per piano: la maschera, uguale nei 6 piani, si ripete sei volte. Costa memoria, ma
 //! è quello che fa un fiore in un blit solo. A destra c'è sempre almeno un pixel trasparente per
-//! ogni pixel di spostamento: i 40 pixel di una cella in 3 parole, le cifre con una parola in
-//! più. Così i bit che lo spostamento porta da una riga alla successiva sono zeri della maschera.
+//! ogni pixel di spostamento: i 40 pixel di un fiore nelle 3 parole della sua cella, spostati di 4,
+//! le cifre con una parola in più. Così i bit che lo spostamento porta da una riga alla successiva
+//! sono zeri della maschera.
 //!
 //! **Che cosa fa un blit:** D = A·B + ¬A·C ([`COOKIE`]): dove la maschera A è 1 va l'immagine B,
 //! altrove resta quello che c'era, C. Per copiare un rettangolo A non si legge: vale `0xFFFF`
@@ -19,14 +20,15 @@
 //! nella prima parola di un blit vengono dal valore scritto in `BLTADAT` e `BLTBDAT` prima di
 //! cominciare, zero.
 //!
+//! **Le celle** sono larghe 48 pixel, tre parole intere e solo loro: una cella si copia con A
+//! soltanto, e nessun blit tocca i pixel della vicina.
+//!
 //! **I quadrati di atterraggio** ([`Square`]) stanno in una cella vuota, con sotto solo il
 //! dipinto: il blit prende C dal dipinto a piani in Chip RAM, non dallo schermo, e scrive in un
-//! colpo le due parole intere della cella, tutti i piani, quadrato e dipinto insieme. Non c'è
-//! bisogno di rimettere prima il dipinto. La terza parola, a metà con la cella vicina, no: lì C
-//! deve essere lo schermo, per lasciare i pixel della vicina, e la cella si rimette dal dipinto
-//! prima del quadrato, come per i fiori ([`Field::cell`]).
+//! colpo tutta la cella, tutti i piani, quadrato e dipinto insieme. Non c'è bisogno di rimettere
+//! prima il dipinto.
 
-use crate::field::{CELL_WORDS, COLUMNS, SIDE, Span, Stack};
+use crate::field::{CELL_WORDS, COLUMNS, INSET, SIDE, Span, Stack};
 use crate::formats::CLEAR;
 use crate::look::{Sprite, outline};
 use crate::planar::convert;
@@ -191,18 +193,16 @@ impl Cookie {
     }
 }
 
-/// Le parole di una riga di un piano del colore pieno di un quadrato: quante le parole intere di
-/// una cella.
-pub const SOLID_WORDS: usize = CELL_WORDS - 1;
+/// Le parole di una riga di un piano del colore pieno di un quadrato: quante quelle di una cella.
+pub const SOLID_WORDS: usize = CELL_WORDS;
 
 /// Il quadrato di dove atterrerà un fiore ([`outline`]) in Chip RAM, a piani interleaved: la
-/// maschera per le colonne pari e quella per le dispari, con la cella spostata di 8 pixel, larghe
-/// [`CELL_WORDS`] parole; e il colore pieno, largo [`SOLID_WORDS`]. La forma la dà la maschera: il
-/// colore non ha bisogno di una variante per colonna.
+/// maschera, con il quadrato al posto del fiore nella cella, larga [`CELL_WORDS`] parole; e il
+/// colore pieno, largo [`SOLID_WORDS`]. La forma la dà la maschera.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Square {
-    /// Le maschere, per le colonne pari e dispari.
-    pub masks: [u32; 2],
+    /// La maschera.
+    pub mask: u32,
     /// Il colore pieno.
     pub solid: u32,
 }
@@ -213,9 +213,10 @@ impl Square {
     /// I byte del colore pieno.
     pub const SOLID_BYTES: usize = Cookie::bytes(SOLID_WORDS, SIDE);
 
-    /// Scrive in `mask` la maschera del quadrato con la cella spostata a destra di `shift` pixel,
-    /// uguale nei 6 piani.
-    pub fn mask(mask: &mut [u8], shift: usize) {
+    /// Scrive in `mask` la maschera del quadrato, al posto del fiore nella cella, uguale nei 6
+    /// piani.
+    pub fn mask(mask: &mut [u8]) {
+        let shift = INSET;
         for row in 0..SIDE {
             for group in 0..CELL_WORDS {
                 let mut bits = 0_u16;
@@ -342,80 +343,37 @@ pub struct Field {
     pub corner: (usize, usize),
 }
 
-/// Le maschere della prima e dell'ultima parola di una cella della colonna `column`: le colonne
-/// pari cominciano su una parola e finiscono a metà della terza, le dispari il contrario.
-#[must_use]
-pub const fn cell_masks(column: usize) -> (u16, u16) {
-    if column % 2 == 0 { (0xFFFF, 0xFF00) } else { (0x00FF, 0xFFFF) }
+/// Di quanti pixel si sposta un fiore nella sua cella: le immagini cominciano al bit 0 della prima
+/// parola, il fiore 4 pixel dentro la cella.
+pub const FLOWER_SHIFT: u16 = crate::look::FLOWER_INSET.cast_unsigned();
+
+/// Copia una cella da `from` a `to`: le tre parole intere, con A soltanto.
+fn copy_cell(from: Spot, to: Spot, push: &mut impl FnMut(Blit)) {
+    push(Blit::copy(from, to, CELL_WORDS, SIDE, (0xFFFF, 0xFFFF)));
 }
 
-/// Di quanti pixel si sposta un fiore nella colonna `column`.
-#[must_use]
-pub const fn cell_shift(column: usize) -> u16 {
-    if column % 2 == 0 { 0 } else { 8 }
-}
-
-/// Copia una cella della colonna `column` da `from` a `to`: le due parole intere con A soltanto,
-/// la mezza parola con la maschera. Costa 8 cicli del blitter per riga di un piano invece di 12.
-fn copy_cell(from: Spot, to: Spot, column: usize, push: &mut impl FnMut(Blit)) {
-    let whole = (0xFFFF, 0xFFFF);
-    let (half, full) = if column % 2 == 0 { (2, 0) } else { (0, 1) };
-    let mask = cell_masks(column);
-    let mask = mask.0 & mask.1;
-    let shift = |spot: Spot, by: usize| Spot { word: spot.word + by, ..spot };
-    push(Blit::copy(shift(from, full), shift(to, full), CELL_WORDS - 1, SIDE, whole));
-    push(Blit::copy(shift(from, half), shift(to, half), 1, SIDE, (mask, mask)));
-}
-
-/// Il quadrato `square` in una cella vuota della colonna `column`, in `to`, con il dipinto da
-/// `under`: le due parole intere in un blit solo con C dal dipinto, tutta la cella e tutti i
-/// piani; la mezza parola dal dipinto, poi il quadrato sopra con C dallo schermo, che lascia i
-/// pixel della cella vicina. Il blitter lavora 3600 cicli per cella invece dei 4560 di un fiore.
-#[allow(clippy::cast_possible_truncation, clippy::cast_possible_wrap, reason = "misure di una cella")]
-fn square_cell(square: Square, under: Spot, to: Spot, column: usize, push: &mut impl FnMut(Blit)) {
-    let (half, full) = if column % 2 == 0 { (2, 0) } else { (0, 1) };
-    let mask = square.masks[column % 2];
-    let shift = |spot: Spot, by: usize| Spot { word: spot.word + by, ..spot };
-    let cookie = |a: u32, amod: usize, b: u32, bmod: usize, c: Spot, d: Spot, words: usize| Blit {
+/// Il quadrato `square` in una cella vuota, in `to`, con il dipinto da `under`: un blit solo con C
+/// dal dipinto, tutta la cella e tutti i piani.
+#[allow(clippy::cast_possible_truncation, reason = "misure di una cella")]
+const fn square_cell(square: Square, under: Spot, to: Spot) -> Blit {
+    Blit {
         con0: USE_A | USE_B | USE_C | USE_D | COOKIE,
         con1: 0,
         fwm: 0xFFFF,
         lwm: 0xFFFF,
-        c: c.address(),
-        b,
-        a,
-        d: d.address(),
-        cmod: c.surface.modulo(words),
-        bmod: (2 * bmod) as i16,
-        amod: (2 * amod) as i16,
-        dmod: d.surface.modulo(words),
+        c: under.address(),
+        b: square.solid,
+        a: square.mask,
+        d: to.address(),
+        cmod: under.surface.modulo(CELL_WORDS),
+        bmod: 0,
+        amod: 0,
+        dmod: to.surface.modulo(CELL_WORDS),
         adat: 0,
         bdat: 0,
         lines: (SIDE * DEPTH) as u16,
-        words: words as u16,
-    };
-    let whole = CELL_WORDS - 1;
-    push(cookie(
-        mask + 2 * full as u32,
-        CELL_WORDS - whole,
-        square.solid,
-        SOLID_WORDS - whole,
-        shift(under, full),
-        shift(to, full),
-        whole,
-    ));
-    let bits = cell_masks(column);
-    let bits = bits.0 & bits.1;
-    push(Blit::copy(shift(under, half), shift(to, half), 1, SIDE, (bits, bits)));
-    push(cookie(
-        mask + 2 * half as u32,
-        CELL_WORDS - 1,
-        square.solid,
-        SOLID_WORDS - 1,
-        shift(to, half),
-        shift(to, half),
-        1,
-    ));
+        words: CELL_WORDS as u16,
+    }
 }
 
 /// Da dove prendere una cella.
@@ -485,7 +443,7 @@ impl Field {
             |surface: Surface, (x, y): (usize, usize)| Spot { surface, word: x + word, y: y + row * SIDE };
         let target = at(self.back, self.corner);
         if source == Source::Front {
-            copy_cell(at(self.front, self.corner), target, column, &mut push);
+            copy_cell(at(self.front, self.corner), target, &mut push);
             return;
         }
         let mut layers = stack.layers().peekable();
@@ -496,9 +454,9 @@ impl Field {
             });
         if let Some(square) = square {
             layers.next();
-            square_cell(square, at(self.under, (0, 0)), target, column, &mut push);
+            push(square_cell(square, at(self.under, (0, 0)), target));
         } else {
-            copy_cell(at(self.under, (0, 0)), target, column, &mut push);
+            copy_cell(at(self.under, (0, 0)), target, &mut push);
         }
         for layer in layers {
             let Some(Image::Cookie(image)) = image(layer.sprite) else {
@@ -513,7 +471,7 @@ impl Field {
             }
             let first = (top.cast_signed() - dy).cast_unsigned();
             let to = Spot { y: target.y + top, ..target };
-            push(Blit::cookie(&image, first, bottom - top, to, cell_shift(column)));
+            push(Blit::cookie(&image, first, bottom - top, to, FLOWER_SHIFT));
         }
     }
 }
@@ -618,12 +576,12 @@ mod tests {
     use super::model::{pixel, put, run};
     use super::*;
     use crate::field::{self, ROWS};
-    use crate::look::{CELL, FIELD, Frame, Placed};
+    use crate::look::{CELL_HEIGHT, CELL_WIDTH, FIELD, FLOWER_INSET, Frame, Placed};
 
     const SCREEN: Surface = Surface { base: 0, row_bytes: 80 };
     const OTHER: Surface = Surface { base: 80 * 6 * 512, row_bytes: 80 };
-    const UNDER: Surface = Surface { base: 2 * 80 * 6 * 512, row_bytes: 30 };
-    const COOKIES: u32 = 2 * 80 * 6 * 512 + 30 * 6 * 480;
+    const UNDER: Surface = Surface { base: 2 * 80 * 6 * 512, row_bytes: 36 };
+    const COOKIES: u32 = 2 * 80 * 6 * 512 + 36 * 6 * 480;
 
     fn memory() -> Vec<u8> {
         vec![0; COOKIES as usize + 64 * 1024]
@@ -655,18 +613,15 @@ mod tests {
         3 + place * 3
     }
 
-    /// I quadrati dei sei posti in `memory` da `at`: le due maschere, poi i colori pieni.
+    /// I quadrati dei sei posti in `memory` da `at`: la maschera, poi i colori pieni.
     fn squares_at(memory: &mut [u8], at: u32) -> Vec<Square> {
         let (mask, solid) = (Square::MASK_BYTES as u32, Square::SOLID_BYTES as u32);
-        for (index, shift) in [0, 8].into_iter().enumerate() {
-            let from = (at + index as u32 * mask) as usize;
-            Square::mask(&mut memory[from..from + mask as usize], shift);
-        }
+        Square::mask(&mut memory[at as usize..(at + mask) as usize]);
         (0..6_u8)
             .map(|place| {
-                let from = at + 2 * mask + u32::from(place) * solid;
+                let from = at + mask + u32::from(place) * solid;
                 Square::solid(&mut memory[from as usize..(from + solid) as usize], tone(place));
-                Square { masks: [at, at + mask], solid: from }
+                Square { mask: at, solid: from }
             })
             .collect()
     }
@@ -709,7 +664,7 @@ mod tests {
             Spot { surface: SCREEN, word: 2, y: 3 },
             3,
             40,
-            cell_masks(1),
+            (0x00FF, 0xFFFF),
         );
         run(&blit, &mut memory);
         for y in 0..60 {
@@ -818,18 +773,19 @@ mod tests {
         for column in 0..COLUMNS as i16 {
             let place = (column % 6) as u8;
             let sprite = Sprite::Blossom { place, frame: Frame::Open };
-            let x = FIELD.x + column * CELL;
-            placed.push(Placed { sprite, x, y: FIELD.y + 11 * CELL, skip: 0 });
+            let x = FIELD.x + FLOWER_INSET + column * CELL_WIDTH;
+            let row = |row: i16| FIELD.y + row * CELL_HEIGHT;
+            placed.push(Placed { sprite, x, y: row(11), skip: 0 });
             let square = Sprite::Outline { place: (place + 2) % 6 };
-            placed.push(Placed { sprite: square, x, y: FIELD.y + 10 * CELL, skip: 0 });
-            placed.push(Placed { sprite: square, x, y: FIELD.y + 7 * CELL, skip: 0 });
-            // Quadrati e fiori alternati nella stessa riga: la mezza parola in comune resta giusta.
+            placed.push(Placed { sprite: square, x, y: row(10), skip: 0 });
+            placed.push(Placed { sprite: square, x, y: row(7), skip: 0 });
+            // Quadrati e fiori alternati nella stessa riga: le celle vicine restano giuste.
             let neighbour = if column % 2 == 0 { square } else { sprite };
-            placed.push(Placed { sprite: neighbour, x, y: FIELD.y + 5 * CELL, skip: 0 });
-            placed.push(Placed { sprite, x, y: FIELD.y + 6 * CELL + 9, skip: 0 });
-            placed.push(Placed { sprite, x, y: FIELD.y + 3 * CELL + 7 + column, skip: 0 });
+            placed.push(Placed { sprite: neighbour, x, y: row(5), skip: 0 });
+            placed.push(Placed { sprite, x, y: row(6) + 9, skip: 0 });
+            placed.push(Placed { sprite, x, y: row(3) + 7 + column, skip: 0 });
             let other = Sprite::Blossom { place: (place + 1) % 6, frame: Frame::Open };
-            placed.push(Placed { sprite: other, x, y: FIELD.y + 3 * CELL + 30, skip: 0 });
+            placed.push(Placed { sprite: other, x, y: row(3) + 30, skip: 0 });
             placed.push(Placed { sprite: other, x, y: FIELD.y - 25, skip: 0 });
         }
         let stacks = field::stacks(&placed);
@@ -880,21 +836,20 @@ mod tests {
     }
 
     #[test]
-    fn a_square_takes_three_blits_and_the_whole_words_read_the_painting() {
+    fn a_square_takes_one_blit_that_reads_the_painting() {
         let field = field();
-        let square = Square { masks: [0x1000, 0x2000], solid: 0x3000 };
+        let square = Square { mask: 0x1000, solid: 0x3000 };
         let stack = field::stacks(&[Placed {
             sprite: Sprite::Outline { place: 1 },
-            x: FIELD.x + CELL,
+            x: FIELD.x + FLOWER_INSET + CELL_WIDTH,
             y: FIELD.y,
             skip: 0,
         }]);
         let mut blits = Vec::new();
         field.cell(1, &stack[1], Source::Under, |_| Some(Image::Square(square)), |blit| blits.push(blit));
-        assert_eq!(blits.len(), 3);
-        assert_eq!((blits[0].c, blits[0].words), (UNDER.at(3, 0), 2), "C dal dipinto, parole 1 e 2");
-        assert_eq!((blits[0].a, blits[0].b), (0x2002, 0x3000), "la maschera delle colonne dispari");
-        assert_eq!((blits[2].c, blits[2].d, blits[2].words), (blits[2].d, SCREEN.at(10, 16), 1));
+        assert_eq!(blits.len(), 1);
+        assert_eq!((blits[0].c, blits[0].words), (UNDER.at(3, 0), 3), "C dal dipinto, la cella intera");
+        assert_eq!((blits[0].a, blits[0].b, blits[0].d), (0x1000, 0x3000, SCREEN.at(11, 16)));
     }
 
     #[test]
@@ -903,7 +858,7 @@ mod tests {
         let stack = field::stacks(&[Placed { sprite: Sprite::Frost, x: FIELD.x, y: FIELD.y, skip: 0 }]);
         let mut blits = Vec::new();
         field.cell(0, &stack[0], Source::Under, |_| None, |blit| blits.push(blit));
-        assert_eq!(blits.len(), 2, "solo il dipinto, parole intere e mezza parola");
+        assert_eq!(blits.len(), 1, "solo il dipinto, tre parole intere");
         assert!(blits.iter().all(|blit| blit.con0 & 0xFF == COPY || blit.a == 0));
     }
 }

@@ -24,7 +24,7 @@ use image::RgbImage;
 
 use super::colour::{Rgb, from_linear, lab, oklab, to_linear};
 use super::copper::{Painting, Target, quantize};
-use super::layout::{CELL, FIELD, SCREEN_HEIGHT as HEIGHT, SCREEN_WIDTH as WIDTH};
+use super::layout::{CELL_HEIGHT, FIELD, SCREEN_HEIGHT as HEIGHT, SCREEN_WIDTH as WIDTH};
 use super::mount::{Mount, mount};
 use super::palette::{interface, on_screen};
 use super::resample::{Filter, Linear, Mapping, convolve};
@@ -110,7 +110,7 @@ pub fn veil(x: i16, y: i16) -> f32 {
     ];
     let depth = (half[0] - p[0].abs()).min(half[1] - p[1].abs());
     let corner = smoothstep(0.4, 1.45, (p[0] / half[0]).hypot(p[1] / half[1]));
-    let rim = 1.0 - smoothstep(0.0, 0.35 * f32::from(CELL), depth);
+    let rim = 1.0 - smoothstep(0.0, 0.35 * f32::from(CELL_HEIGHT), depth);
     VEIL_OPACITY * (0.92 + 0.3 * corner) + 0.1 * rim
 }
 

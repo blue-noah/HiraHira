@@ -5,11 +5,13 @@
 //! punteggio. Per questo usa solo `core`, e numeri interi in pixel dello schermo.
 //!
 //! Lo schermo è hires interlacciato PAL, 640 × 512: ha lo stesso rapporto di 320 × 256, quindi un
-//! pixel è largo 16/15 della sua altezza e il dipinto riempie un monitor 4:3. Le celle sono di 40
-//! pixel: il campo di 6 × 12 celle misura 240 × 480, con 16 righe sopra e sotto per la seta e i
-//! bastoni del kakejiku. Campo ed ema stanno come nel gioco desktop: 10 celle in tutto, il campo di
-//! 6, uno spazio di 0,65 e il pannello. Il campo comincia a x = 128, su una parola: una colonna sì
-//! e una no comincia su una parola, le altre a metà ([`FIELD`]).
+//! pixel è largo 16/15 della sua altezza e il dipinto riempie un monitor 4:3. Le celle sono larghe
+//! 48 pixel e alte 40, e il fiore, 40 × 40, sta al centro, con 4 pixel vuoti per lato
+//! ([`FLOWER_INSET`]): così tra due fiori affiancati c'è sempre spazio per un cambio di banco
+//! degli sprite a metà riga, sulla griglia di 8 pixel del copper. Il campo di 6 × 12 celle misura
+//! 288 × 480, con 16 righe sopra e sotto per la seta e i bastoni del kakejiku; l'ema sta a destra,
+//! come nel gioco desktop. Il campo comincia a x = 128, su una parola, e ogni cella sta in tre
+//! parole intere ([`FIELD`]).
 //!
 //! Le misure della lores 320 × 256 con le celle di 20 pixel, del 15 dicembre 2026, si ritrovano
 //! raddoppiate: i filetti sono di due pixel, così in interlacciato una riga sola non sfarfalla.
@@ -54,10 +56,16 @@ pub const SCREEN_HEIGHT: i16 = 512;
 
 /// Lo spessore dei filetti e degli orli: due pixel, due righe di quadro, una per semiquadro.
 pub const LINE: i16 = 2;
-/// Il lato di una cella del campo.
-pub const CELL: i16 = 40;
+/// La larghezza di una cella del campo: tre parole.
+pub const CELL_WIDTH: i16 = 48;
+/// L'altezza di una cella del campo.
+pub const CELL_HEIGHT: i16 = 40;
+/// Il lato di un fiore, nelle celle, negli sprite e nelle anteprime.
+pub const FLOWER: i16 = 40;
+/// Di quanti pixel il fiore sta a destra dell'orlo sinistro della sua cella: al centro.
+pub const FLOWER_INSET: i16 = (CELL_WIDTH - FLOWER) / 2;
 /// Il campo: 6 × 12 celle, con 16 righe sopra e sotto.
-pub const FIELD: Rect = Rect { x: 128, y: 16, width: 6 * CELL, height: 12 * CELL };
+pub const FIELD: Rect = Rect { x: 128, y: 16, width: 6 * CELL_WIDTH, height: 12 * CELL_HEIGHT };
 
 /// Il filetto d'oro attorno al campo, largo due pixel: il bordo esterno.
 pub const HAIRLINE: Rect = grow(FIELD, LINE, LINE);
@@ -90,8 +98,8 @@ pub const EMA_HOLE: (i16, i16) = (EMA.x + EMA.width / 2, EMA.y + 14);
 /// due di luce. Le anteprime cominciano a 8 e a 0 bit da una parola: la riga di un fiore sta in tre
 /// parole, come nel campo.
 pub const NICHES: [Rect; 2] = [
-    Rect { x: EMA.x + 10, y: EMA.y + EMA_ROOF + 8, width: CELL + 4 * LINE, height: 2 * CELL + 4 * LINE },
-    Rect { x: EMA.x + 82, y: EMA.y + EMA_ROOF + 16, width: CELL + 4 * LINE, height: 2 * CELL + 4 * LINE },
+    Rect { x: EMA.x + 10, y: EMA.y + EMA_ROOF + 8, width: FLOWER + 4 * LINE, height: 2 * FLOWER + 4 * LINE },
+    Rect { x: EMA.x + 82, y: EMA.y + EMA_ROOF + 16, width: FLOWER + 4 * LINE, height: 2 * FLOWER + 4 * LINE },
 ];
 /// Dove sta la cella del fiore di sopra di ogni anteprima; quello di sotto è una cella più giù.
 pub const PREVIEWS: [(i16, i16); 2] =
@@ -103,7 +111,7 @@ pub const DIGIT_HEIGHT: i16 = 28;
 /// Il punteggio: il centro della riga e la cima delle cifre.
 pub const SCORE: (i16, i16) = (LABEL.x + LABEL.width / 2, LABEL.y + (LABEL.height - DIGIT_HEIGHT) / 2);
 /// Le parti dell'ema che cambiano, le nicchie e la carta, da ricomporre quando cambiano anteprime o
-/// punteggio: allargate a parole, dalla x = 400 alla 528, otto parole che sono quattro parole
+/// punteggio: allargate a parole, dalla x = 448 alla 576, otto parole che sono quattro parole
 /// lunghe.
 pub const EMA_CHANGING: Rect = Rect {
     x: LABEL.x / 16 * 16,
@@ -131,12 +139,12 @@ mod tests {
 
     #[test]
     fn the_field_has_sixteen_rows_above_and_below_and_starts_on_a_word() {
-        assert_eq!((FIELD.x, FIELD.y, FIELD.width, FIELD.height), (128, 16, 240, 480));
+        assert_eq!((FIELD.x, FIELD.y, FIELD.width, FIELD.height), (128, 16, 288, 480));
         assert_eq!(SCREEN_HEIGHT - FIELD.bottom(), 16);
         assert_eq!(FIELD.x % 16, 0);
-        // Le colonne cominciano su una parola o a metà: 0, 8, 0, 8...
-        let shifts: Vec<i16> = (0..6).map(|column| (FIELD.x + column * CELL) % 16).collect();
-        assert_eq!(shifts, [0, 8, 0, 8, 0, 8]);
+        // Ogni colonna comincia su una parola, e il fiore 4 pixel più in là.
+        assert!((0..6).all(|column| (FIELD.x + column * CELL_WIDTH) % 16 == 0));
+        assert_eq!((FLOWER, FLOWER_INSET, CELL_HEIGHT), (40, 4, 40));
     }
 
     #[test]
@@ -145,28 +153,28 @@ mod tests {
         assert_eq!((ROLLER.y, ROLLER.bottom()), (SILK.bottom(), SCREEN_HEIGHT));
         assert_eq!(HAIRLINE.bottom(), FIELD.bottom() + LINE);
         assert_eq!((FIELD.x - SILK.x, SILK.right() - FIELD.right()), (12, 12));
-        assert_eq!((SILK.x, SILK.y, SILK.width, SILK.height), (116, 8, 264, 496));
+        assert_eq!((SILK.x, SILK.y, SILK.width, SILK.height), (116, 8, 312, 496));
         assert!(KNOBS[0].x >= 0 && KNOBS[1].right() < EMA.x);
     }
 
     #[test]
     fn the_ema_holds_its_niches_the_paper_and_the_score() {
-        assert_eq!((EMA.x, EMA.y, EMA.width, EMA.height), (394, 16, 140, 188));
+        assert_eq!((EMA.x, EMA.y, EMA.width, EMA.height), (442, 16, 140, 188));
         assert!(EMA.x > SILK.right() && EMA.right() <= SCREEN_WIDTH);
-        assert_eq!(PREVIEWS, [(408, 50), (480, 58)]);
-        assert_eq!((LABEL.x, LABEL.y, LABEL.width, LABEL.height), (402, 150, 124, 36));
-        assert_eq!(SCORE, (464, 154));
+        assert_eq!(PREVIEWS, [(456, 50), (528, 58)]);
+        assert_eq!((LABEL.x, LABEL.y, LABEL.width, LABEL.height), (450, 150, 124, 36));
+        assert_eq!(SCORE, (512, 154));
         for niche in NICHES {
             assert!(inside(niche, EMA));
             assert!(niche.y >= EMA.y + EMA_ROOF);
             assert!(inside(niche, EMA_CHANGING));
         }
         for (x, y) in PREVIEWS {
-            let pair = Rect { x, y, width: CELL, height: 2 * CELL };
+            let pair = Rect { x, y, width: FLOWER, height: 2 * FLOWER };
             assert!(NICHES.iter().any(|niche| inside(pair, *niche)));
-            assert!((x - EMA_CHANGING.x) % 16 + CELL <= 48, "la riga sta in tre parole");
+            assert!((x - EMA_CHANGING.x) % 16 + FLOWER <= 48, "la riga sta in tre parole");
         }
-        assert_eq!((EMA_CHANGING.x, EMA_CHANGING.right()), (400, 528));
+        assert_eq!((EMA_CHANGING.x, EMA_CHANGING.right()), (448, 576));
         assert_eq!(EMA_CHANGING.width % 32, 0, "parole lunghe intere");
         assert!(inside(LABEL, EMA) && inside(LABEL, EMA_CHANGING));
         assert!(SCORE.1 >= LABEL.y && SCORE.1 + DIGIT_HEIGHT <= LABEL.bottom());

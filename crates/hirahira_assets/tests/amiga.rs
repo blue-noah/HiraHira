@@ -60,12 +60,12 @@ fn masters(root: &Path) {
     .unwrap();
 }
 
-/// Due dipinti 16:9, verdi o azzurri a sinistra e chiari a destra (uno è dell'inverno del
+/// Due dipinti 16:9, verdi o azzurri nei primi 40 pixel su 64 e chiari a destra (uno è dell'inverno del
 /// giardino, l'altro non è nel catalogo), i modelli dei fiori con un rettangolo per tessera e i
 /// modelli del font con una sbarra per lettera.
 fn art(root: &Path) {
     for (name, colour) in [("garden-winter", [40, 90, 60]), ("sea", [90, 140, 200])] {
-        RgbImage::from_fn(64, 36, |x, _| if x < 32 { Rgb(colour) } else { Rgb([230, 220, 200]) })
+        RgbImage::from_fn(64, 36, |x, _| if x < 40 { Rgb(colour) } else { Rgb([230, 220, 200]) })
             .save(root.join(format!("art/backgrounds/{name}.jpeg")))
             .unwrap();
     }
@@ -155,8 +155,9 @@ fn sheet(build: &Path, name: &str) -> ((usize, usize), (usize, usize), Vec<u8>) 
     (cell, grid, pixels)
 }
 
-/// Un punto del dipinto tra il kakejiku e l'ema, sotto l'ema: a destra del centro del 16:9.
-const BETWEEN: (i16, i16) = (386, 300);
+/// Un punto del dipinto tra il kakejiku e l'ema, sotto l'ema: chiaro con il taglio al centro, il
+/// colore di sinistra con il taglio tutto a sinistra.
+const BETWEEN: (i16, i16) = (440, 300);
 
 /// I fiori per gli sprite di ogni stagione: l'intestazione, un flusso per fotogramma, e la riga
 /// 20 del primo fotogramma del primo fiore nei colori del banco.

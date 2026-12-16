@@ -17,7 +17,7 @@
 
 use core::ops::Range;
 
-use crate::look::{CELL, SCREEN_HEIGHT, SCREEN_WIDTH};
+use crate::look::{FLOWER, SCREEN_HEIGHT, SCREEN_WIDTH};
 use crate::motion::{PIXEL, TURN, sine};
 use crate::sprites::{Chunky, FIRST_ROW, WIDTH};
 
@@ -59,15 +59,15 @@ const LINES: usize = TALL as usize;
 const LIFE: u16 = 110;
 /// Gli ultimi tick, in cui il petale è piccolo.
 const SMALL: u16 = 24;
-/// Un centesimo di cella al tick, in 1/256 di pixel: l'unità delle velocità del desktop.
-const HUNDREDTH: i32 = CELL as i32 * PIXEL / 100;
+/// Un centesimo di fiore (40 pixel) al tick, in 1/256 di pixel: l'unità delle velocità del desktop.
+const HUNDREDTH: i32 = FLOWER as i32 * PIXEL / 100;
 /// Il vento e la gravità del desktop: 0,0008 e 0,0006 celle per tick a ogni tick.
 const WIND: i32 = HUNDREDTH * 8 / 100;
 const GRAVITY: i32 = HUNDREDTH * 6 / 100;
 /// La caduta più veloce: lenta, 0,02 celle al tick.
 const FALL: i32 = 2 * HUNDREDTH;
 /// L'ondeggiamento di lato: un settimo di cella, un giro in 64 tick.
-const SWAY: i32 = CELL as i32 / 7;
+const SWAY: i32 = FLOWER as i32 / 7;
 const SWAY_SPEED: i32 = TURN / 64;
 
 /// Di che cosa sono i petali di un canale.
@@ -145,7 +145,7 @@ impl Petals {
         let Some(slot) = self.items.iter().position(Option::is_none) else {
             return;
         };
-        let spread = i32::from(CELL) * PIXEL * 3 / 10;
+        let spread = i32::from(FLOWER) * PIXEL * 3 / 10;
         let petal = Petal {
             x: i32::from(x) * PIXEL + self.between(-spread, spread),
             y: i32::from(y) * PIXEL + self.between(-spread, spread),
@@ -273,10 +273,10 @@ impl Default for Petals {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::look::FIELD;
+    use crate::look::{CELL_HEIGHT, CELL_WIDTH, FIELD};
 
     fn centre() -> (i16, i16) {
-        (FIELD.x + CELL / 2, FIELD.y + 5 * CELL + CELL / 2)
+        (FIELD.x + CELL_WIDTH / 2, FIELD.y + 5 * CELL_HEIGHT + CELL_HEIGHT / 2)
     }
 
     #[test]
@@ -292,7 +292,7 @@ mod tests {
         let later = petals.items[0].unwrap();
         assert!(later.x > start.x + 10 * PIXEL, "il vento lo porta a destra");
         assert!(later.speed_y > 0 && later.speed_y <= FALL, "scende, piano");
-        assert!(later.y < start.y + 2 * i32::from(CELL) * PIXEL, "non cade come un sasso");
+        assert!(later.y < start.y + 2 * i32::from(FLOWER) * PIXEL, "non cade come un sasso");
         for _ in 60..LIFE {
             petals.tick();
         }
@@ -319,7 +319,7 @@ mod tests {
     #[test]
     fn petals_leaving_the_screen_end() {
         let mut petals = Petals::NEW;
-        petals.spawn(1, (SCREEN_WIDTH - 1, FIELD.y + CELL));
+        petals.spawn(1, (SCREEN_WIDTH - 1, FIELD.y + CELL_HEIGHT));
         for _ in 0..30 {
             petals.tick();
         }

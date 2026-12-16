@@ -53,8 +53,8 @@ use self::colour::{Lab, Rgb, lab, rgb_of};
 use self::masters::{Frost, Masters};
 use self::resample::Filter;
 
-/// Il lato delle celle dei fiori: 40 pixel, come le celle del campo ([`layout::CELL`]).
-pub const BLOSSOM_CELL: u16 = layout::CELL.cast_unsigned();
+/// Il lato delle celle dei fiori: 40 pixel, il lato di un fiore nel campo ([`layout::FLOWER`]).
+pub const BLOSSOM_CELL: u16 = layout::FLOWER.cast_unsigned();
 /// Le misure del font, in pixel per em.
 pub const FONT_SIZES: [u16; 2] = [12, 18];
 

@@ -41,23 +41,23 @@ garden-spring -0.4
 
 | File | Byte | Flusso LZ / grezzo |
 |------|-----:|-------------------:|
-| `garden-spring.hhp` | 135 269 | 2,44 : 1 |
-| `garden-summer.hhp` | 141 784 | 2,33 : 1 |
-| `garden-autumn.hhp` | 135 496 | 2,43 : 1 |
-| `garden-winter.hhp` | 113 548 | 2,91 : 1 |
+| `garden-spring.hhp` | 130 873 | 2,50 : 1 |
+| `garden-summer.hhp` | 140 739 | 2,33 : 1 |
+| `garden-autumn.hhp` | 133 026 | 2,46 : 1 |
+| `garden-winter.hhp` | 110 437 | 2,97 : 1 |
 | `mediterranean-spring.hhp` | 148 161 | 2,23 : 1 |
-| `blossoms-<stagione>.hhs`, quattro | 9 591–10 413, 40 176 in tutto | 6,5–7 : 1 |
-| `sprites-<stagione>.hhb`, quattro | 17 308–17 911, 70 042 in tutto | 2,3 : 1 |
+| `blossoms-<stagione>.hhs`, quattro | 11 071–11 859, 45 566 in tutto | 5,7–6,1 : 1 |
+| `sprites-<stagione>.hhb`, quattro | 17 298–17 916, 70 025 in tutto | 2,3 : 1 |
 | `digits.hhs` e `.metrics` | 620 e 60 | 12 : 1 |
 | `font-12.planes` e `font-18.planes`, con i `.metrics` | 32 856 e 70 008, più 800 | non compressi |
 
-Un dipinto grezzo è 640 × 512 = 327 680 byte. Dipinti, fiori e cifre fanno circa 715 KB: con circa 120 KB di codice stanno in un ADF (circa 860 KB utili). I font, 104 KB in piani, il gioco oggi non li carica.
+Un dipinto grezzo è 640 × 512 = 327 680 byte. Dipinti, fiori e cifre fanno circa 710 KB: con circa 120 KB di codice stanno in un ADF (circa 860 KB utili). I font, 104 KB in piani, il gioco oggi non li carica.
 
 ## Schermo e colori
 
 - **Dipinti**: a tutto schermo, senza bande. Un pixel PAL hires interlacciato è largo `(4/3) / (640/512) = 16/15` della sua altezza, quindi 640 × 512 riempiono un monitor 4:3: del 16:9 si tiene la parte centrale in 4:3, tutta l'altezza, e si tagliano i lati (o si sposta il taglio, sopra). Ridotto in luce lineare con Lanczos.
 - **Il velo** sotto il campo è dipinto nel dipinto: la stessa formula del gioco su desktop (`mount.wgsl`), il colore `veil` della stagione al 38 % circa, un poco più denso agli angoli e lungo i bordi, sommato in sRGB. Anche l'ombra di kakejiku ed ema sul dipinto è nel dipinto.
-- **La disposizione** sta in `crates/hirahira_assets/src/amiga/layout.rs`, lo stesso file che il gioco include: il campo è di 6 × 12 celle da 40 pixel, 240 × 480, da x = 128 (su una parola) e dalla riga 16 alla 495. Attorno il kakejiku, seta a spina di pesce nei tre toni della stagione con un filetto d'oro, il bastone in cima e il rullo in fondo laccati con i pomoli; a destra l'ema di legno venato (140 × 188 a x = 394), con il tetto, le due nicchie incise per le prossime coppie e la carta washi del punteggio, appeso con il cordino della stagione e il fiocco. Filetti e orli sono di 2 pixel, così in interlacciato non sfarfallano. Li disegna `mount.rs` e stanno nel dipinto: al gioco non costano nulla.
+- **La disposizione** sta in `crates/hirahira_assets/src/amiga/layout.rs`, lo stesso file che il gioco include: il campo è di 6 × 12 celle larghe 48 pixel e alte 40, 288 × 480, da x = 128 (su una parola) e dalla riga 16 alla 495; ogni fiore, 40 × 40, sta a 4 pixel dall'orlo sinistro della sua cella, così tra due fiori vicini restano almeno 9 pixel vuoti. Attorno il kakejiku, seta a spina di pesce nei tre toni della stagione con un filetto d'oro, il bastone in cima e il rullo in fondo laccati con i pomoli; a destra l'ema di legno venato (140 × 188 a x = 442), con il tetto, le due nicchie incise per le prossime coppie e la carta washi del punteggio, appeso con il cordino della stagione e il fiocco. Filetti e orli sono di 2 pixel, così in interlacciato non sfarfallano. Li disegna `mount.rs` e stanno nel dipinto: al gioco non costano nulla.
 - **I colori della montatura** si quantizzano insieme al dipinto: l'inchiostro e la carta restano i colori 0–2, il resto (seta, oro, legno, lacca, cordino) prende il colore più vicino tra quelli del dipinto della sua riga, senza retinatura, e conta nella scelta di quei colori.
 - **Il copper**: i colori 32–47 (gruppo A) e 48–63 (gruppo B) si ricaricano a turno ogni 32 righe di quadro, 16 fasce. Ci sono 17 insiemi da 16 colori. L'insieme 0 vive solo nella fascia 0, nel posto B; l'insieme k ≥ 1 si carica all'inizio della fascia k − 1, in A se k − 1 è pari e in B se è dispari, e vive nelle fasce k − 1 e k. In cima si caricano A ← 1 e B ← 0; nella fascia b (1–15) si ricarica il posto di b con l'insieme b + 1, e nelle prime 4 righe della fascia quel posto non si usa.
 - **La scelta dei colori** è per tutte le fasce insieme (`copper.rs`): l'insieme 0 è il median cut della fascia 0; poi, fascia per fascia, l'insieme nuovo si sceglie con un k-means a gruppi in Oklab, in cui i pixel della fascia (senza le righe di ricarica) possono prendere l'insieme di prima e il nuovo, e quelli della fascia dopo, a peso ½, solo il nuovo. Ogni colore si arrotonda a 24 bit, come i registri AGA. Poi Floyd–Steinberg a serpentina a metà forza in Oklab: ogni pixel del dipinto sceglie solo tra i colori validi alla sua riga, mai tra 0–31.

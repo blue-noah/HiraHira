@@ -42,7 +42,9 @@ use hirahira_assets::amiga::colour::{Lab, Rgb, from_oklab, lab, linear, nearest,
 use hirahira_assets::amiga::copper::{GROUP, row};
 use hirahira_assets::amiga::digits;
 use hirahira_assets::amiga::font::LEVELS;
-use hirahira_assets::amiga::layout::{DIGIT_HEIGHT, FIELD, SCREEN_HEIGHT, SCREEN_WIDTH};
+use hirahira_assets::amiga::layout::{
+    CELL_HEIGHT, CELL_WIDTH, DIGIT_HEIGHT, FIELD, FLOWER_INSET, SCREEN_HEIGHT, SCREEN_WIDTH,
+};
 use hirahira_assets::amiga::masters::{Frost, Masters, shrink_tile};
 use hirahira_assets::amiga::mount::mount;
 use hirahira_assets::amiga::palette::{TEXT_INKS, screen_inks, season_flowers};
@@ -329,7 +331,8 @@ fn patches(screen: &[[f32; 3]]) -> Vec<Vec<[f32; 3]>> {
     UNDER
         .iter()
         .map(|&(column, row)| {
-            let (left, top) = (FIELD.x as usize + column * CELL, FIELD.y as usize + row * CELL);
+            let left = (FIELD.x + FLOWER_INSET) as usize + column * CELL_WIDTH as usize;
+            let top = FIELD.y as usize + row * CELL_HEIGHT as usize;
             (0..CELL * CELL).map(|at| screen[(top + at / CELL) * WIDTH + left + at % CELL]).collect()
         })
         .collect()

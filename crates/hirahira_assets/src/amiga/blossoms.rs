@@ -157,17 +157,18 @@ impl Backing {
     /// Lo sfondo del campo dello schermo `screen`, 640 × 512 in luce lineare (il dipinto velato):
     /// la media dei pixel del campo.
     #[must_use]
-    #[allow(clippy::cast_precision_loss, reason = "medie di pixel")]
+    #[allow(clippy::cast_precision_loss, clippy::cast_possible_truncation, reason = "medie di pixel")]
     pub fn field(screen: &[[f32; 3]]) -> Self {
         let width = usize::from(SCREEN_WIDTH.cast_unsigned());
         let pixels: Vec<[f32; 3]> = (FIELD.y..FIELD.bottom())
             .flat_map(|y| (FIELD.x..FIELD.right()).map(move |x| (x, y)))
             .map(|(x, y)| screen[usize::from(y.cast_unsigned()) * width + usize::from(x.cast_unsigned())])
             .collect();
-        let count = pixels.len() as f32;
+        // In f64: con 138 240 pixel la somma in f32 perde la quarta cifra.
+        let count = pixels.len() as f64;
         Self {
             colour: core::array::from_fn(|channel| {
-                pixels.iter().map(|pixel| pixel[channel]).sum::<f32>() / count
+                (pixels.iter().map(|pixel| f64::from(pixel[channel])).sum::<f64>() / count) as f32
             }),
         }
     }

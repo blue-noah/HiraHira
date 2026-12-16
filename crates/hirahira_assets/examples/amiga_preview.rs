@@ -24,7 +24,7 @@ use std::path::{Path, PathBuf};
 use hirahira_assets::amiga::blossoms::{BUD, Backing, COLUMNS, SHOWN};
 use hirahira_assets::amiga::colour::{Lab, Rgb, lab, oklab};
 use hirahira_assets::amiga::copper::row;
-use hirahira_assets::amiga::layout::{CELL, FIELD, PREVIEWS, SCORE};
+use hirahira_assets::amiga::layout::{CELL_HEIGHT, CELL_WIDTH, FIELD, FLOWER, FLOWER_INSET, PREVIEWS, SCORE};
 use hirahira_assets::amiga::masters::{Frost, Masters};
 use hirahira_assets::amiga::{BLOSSOM_CELL, BLOSSOM_FILTER, seasons};
 use image::RgbImage;
@@ -180,16 +180,17 @@ fn compose(
     previews: &[[(usize, usize); 2]],
 ) -> RgbImage {
     let mut screen: Vec<Option<u8>> = vec![None; WIDTH * HEIGHT];
-    let (left, top, cell) = (FIELD.x as usize, FIELD.y as usize, CELL as usize);
+    let (left, top, cell) = ((FIELD.x + FLOWER_INSET) as usize, FIELD.y as usize, FLOWER as usize);
+    let (wide, high) = (CELL_WIDTH as usize, CELL_HEIGHT as usize);
     for (y, line) in board.iter().enumerate() {
         for (x, entry) in line.iter().enumerate() {
             if let Some((slot, frame)) = entry {
-                blossoms.paste(&mut screen, *slot, *frame, left + x * cell, top + y * cell);
+                blossoms.paste(&mut screen, *slot, *frame, left + x * wide, top + y * high);
             }
         }
     }
     // Una brina in una cella vuota.
-    blossoms.paste(&mut screen, usize::from(COLUMNS) - 1, usize::from(BUD), left + 5 * cell, top + 3 * cell);
+    blossoms.paste(&mut screen, usize::from(COLUMNS) - 1, usize::from(BUD), left + 5 * wide, top + 3 * high);
     for ((x, y), pair) in PREVIEWS.iter().zip(previews) {
         for (at, (slot, frame)) in pair.iter().enumerate() {
             blossoms.paste(&mut screen, *slot, *frame, *x as usize, *y as usize + at * cell);
@@ -246,7 +247,7 @@ fn old_frost(art: &Path, colours: &[Lab]) -> Result<Vec<Option<u8>>> {
 
 /// Sul velo: i sei fiori aperti, la brina di prima e quella di adesso, ingranditi `scale` volte.
 fn frost_strip(painting: &Painting, blossoms: &Sheet, old: &[Option<u8>], scale: u32) -> RgbImage {
-    let cell = CELL as usize;
+    let cell = FLOWER as usize;
     let (left, top) = (FIELD.x as usize + 2, FIELD.y as usize + 6 * cell);
     let width = 8 * cell + 7 * 4;
     let strip = RgbImage::from_fn(width as u32, cell as u32, |x, y| {

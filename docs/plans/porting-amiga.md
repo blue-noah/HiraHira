@@ -57,7 +57,7 @@ Tutte del 15 dicembre 2026.
 Scelta dell'utente del 15 dicembre 2026, sul ramo `feat/amiga-hires`, nato da `feat/amiga-bloom`. Il 320×256 lowres a 256 colori descritto sopra **non è più un obiettivo**: resta sul ramo `feat/amiga-bloom`, con le sue misure (sezione 10).
 
 - **640×512 PAL hires interlacciato, 6 bitplane.** Il pixel è largo 16/15 della sua altezza come nel lowres: il dipinto riempie ancora lo schermo, tagliato in 4:3. Lo schermo si apre con `PAL_MONITOR_ID | HIRESLACE_KEY` (`0x00029004`).
-- **Celle di 40×40:** il campo di 6×12 celle è di 240×480 pixel da (128, 16), l'ema di 140×188 da x = 394. Tutto in `layout.rs`.
+- **Celle larghe 48 e alte 40, fiori di 40×40** (prima celle di 40×40, fino al 16 dicembre 2026): il campo di 6×12 celle è di 288×480 pixel da (128, 16), il fiore 4 pixel dentro la cella, l'ema di 140×188 da x = 442. Tutto in `layout.rs`.
 - **Il contorno dei fiori** è di 2 pixel, sul lato in ombra, a destra e sotto.
 - **I colori sono 64**, con il copper:
   - 0–2 inchiostro, inchiostro a due terzi e carta; 3–20 i 18 colori dei fiori della stagione; 21–23 i tre toni del ghiaccio della brina, uguali in ogni stagione; 24–31 lo sboccio;
@@ -215,7 +215,7 @@ La memoria oggi: in Chip RAM i due buffer dello schermo, il dipinto con kakejiku
 **Sullo schermo hires** (ramo `feat/amiga-hires`) gli asset cambiano formato:
 
 - **i dipinti** sono `.hhp`: 640×512, un byte per pixel, compressi con un LZ nostro a byte e nibble, con i 24 colori fissi e i 17 insiemi da 16 del copper nell'intestazione. Il codificatore è `crates/hirahira_assets/src/amiga/pack.rs`, con un parsing ottimo sulle copie trovate; il decodificatore è `amiga/hirahira-amiga/src/unpack.rs`, `no_std`, senza `unsafe` e senza allocazioni, provato dalle prove del codificatore con `#[path]`. I quattro del giardino pesano da 114 a 142 KB, da 2,3 a 2,9 volte meno dei 320 KB in chunky;
-- **le tavole dei fiori** sono `.hhs`, chunky compresse: 7 colonne × 6 righe di celle da 40, i sei fotogrammi dei sei posti e la brina, circa 10 KB a stagione; anche le cifre, 620 byte;
+- **le tavole dei fiori** sono `.hhs`, chunky compresse: 7 colonne × 6 righe di celle da 40 (il lato di un fiore), i sei fotogrammi dei sei posti e la brina, circa 10 KB a stagione; anche le cifre, 620 byte;
 - **la brina** è ridisegnata dal rig `FROST` del desktop, ridotta da 160 a 40 pixel, nei tre toni del ghiaccio, 21–23, uguali in ogni stagione, con il contorno nell'ombra;
 - l'eseguibile pesa 678 KB e il disco ADF ne usa 675 KiB su 880: restano 204 KiB.
 

@@ -5,17 +5,16 @@
 //! le celle cambiate si convertono a piani ([`crate::planar`]) e si scrivono nella Chip RAM del
 //! buffer.
 //!
-//! Le celle sono di 40 pixel e il campo comincia su una parola: la riga di una cella sta sempre
-//! in tre parole, dalla parola [`Span::of`], e le colonne dispari cominciano a metà della prima.
-//! Le tre parole si scrivono intere dal campo composto: i bit della cella vicina sono quelli di
-//! adesso, e se la vicina è cambiata si riscrive anche lei.
+//! Le celle sono larghe 48 pixel e alte 40, e il campo comincia su una parola: la riga di una
+//! cella sta in tre parole intere, sue soltanto, dalla parola [`Span::of`]. Il fiore, 40 × 40, sta
+//! nella cella 4 pixel a destra dell'orlo ([`FLOWER_INSET`]).
 //!
 //! Che cosa disegnare in una cella resta astratto ([`Stack`], [`Art`]): con gli sprite
 //! dell'hardware qui restano i fiori posati, quelli che il vento porta via, nei colori dello
 //! sboccio, e i quadrati di dove atterrerà la coppia, nelle celle vuote.
 
 use crate::formats::CLEAR;
-use crate::look::{CELL, FIELD, Frame, Placed, Sprite, outline};
+use crate::look::{CELL_HEIGHT, CELL_WIDTH, FIELD, FLOWER, FLOWER_INSET, Frame, Placed, Sprite, outline};
 
 /// Le colonne e le righe visibili del campo.
 pub const COLUMNS: usize = 6;
@@ -23,16 +22,22 @@ pub const COLUMNS: usize = 6;
 pub const ROWS: usize = 12;
 /// Le celle visibili, dall'alto, riga per riga.
 pub const CELLS: usize = COLUMNS * ROWS;
-/// Il lato di una cella, in pixel.
-pub const SIDE: usize = CELL as usize;
+/// Il lato di un fiore, in pixel, e l'altezza di una cella.
+pub const SIDE: usize = FLOWER as usize;
+/// La larghezza di una cella.
+pub const CELL_PIXELS: usize = CELL_WIDTH as usize;
+/// Dove comincia il fiore nella cella.
+pub const INSET: usize = FLOWER_INSET as usize;
 /// La larghezza del campo.
-pub const WIDTH: usize = COLUMNS * SIDE;
+pub const WIDTH: usize = COLUMNS * CELL_PIXELS;
 /// Le righe del campo.
-pub const HEIGHT: usize = ROWS * SIDE;
-/// Le parole di una riga del campo in un piano: 240 pixel stanno in 15 parole.
+pub const HEIGHT: usize = ROWS * CELL_HEIGHT as usize;
+/// Le parole di una riga del campo in un piano: 288 pixel stanno in 18 parole.
 pub const WORDS: usize = WIDTH / 16;
 /// Le parole di una riga di cella.
-pub const CELL_WORDS: usize = 3;
+pub const CELL_WORDS: usize = CELL_PIXELS / 16;
+
+const _: () = assert!(CELL_HEIGHT as usize == SIDE && CELL_PIXELS % 16 == 0 && INSET + SIDE <= CELL_PIXELS);
 
 /// Uno sprite in una cella: `dy` righe più in basso della cima della cella, anche negative.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -92,19 +97,19 @@ impl Stack {
 pub fn stacks(sprites: &[Placed]) -> [Stack; CELLS] {
     let mut stacks = [Stack::EMPTY; CELLS];
     for placed in sprites {
-        let column = placed.x - FIELD.x;
-        if !(0..FIELD.width).contains(&column) || column % CELL != 0 {
+        let column = placed.x - FLOWER_INSET - FIELD.x;
+        if !(0..FIELD.width).contains(&column) || column % CELL_WIDTH != 0 {
             continue;
         }
-        let column = usize::try_from(column / CELL).unwrap_or(0);
+        let column = usize::try_from(column / CELL_WIDTH).unwrap_or(0);
         // La cima vera dello sprite, prima del taglio sopra il campo.
         let top = placed.y - placed.skip - FIELD.y;
-        for row in [top.div_euclid(CELL), top.div_euclid(CELL) + 1] {
-            let dy = top - row * CELL;
+        for row in [top.div_euclid(CELL_HEIGHT), top.div_euclid(CELL_HEIGHT) + 1] {
+            let dy = top - row * CELL_HEIGHT;
             let Ok(row) = usize::try_from(row) else {
                 continue;
             };
-            if row < ROWS && dy > -CELL && dy < CELL {
+            if row < ROWS && dy > -CELL_HEIGHT && dy < CELL_HEIGHT {
                 let dy = i8::try_from(dy).unwrap_or(0);
                 stacks[row * COLUMNS + column].push(Layer { sprite: placed.sprite, dy });
             }
@@ -163,7 +168,7 @@ impl Span {
     /// La colonna `column` del campo.
     #[must_use]
     pub const fn of(column: usize) -> Self {
-        Self { word: column * SIDE / 16 }
+        Self { word: column * CELL_WORDS }
     }
 }
 
@@ -204,7 +209,7 @@ pub trait Art {
     fn tile(&self, sprite: Sprite) -> Option<Tile<'_>>;
 }
 
-/// Il campo composto, in chunky: 240 × 480.
+/// Il campo composto, in chunky: 288 × 480.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[repr(C, align(4))]
 pub struct Field {
@@ -217,14 +222,15 @@ impl Field {
     /// inizio e righe lunghe `stride`, gli sprite della pila. Tocca solo i pixel della cella.
     pub fn compose(&mut self, index: usize, stack: &Stack, background: &[u8], stride: usize, art: &impl Art) {
         let (row, column) = (index / COLUMNS, index % COLUMNS);
-        let corner = row * SIDE * WIDTH + column * SIDE;
-        let under = row * SIDE * stride + column * SIDE;
+        let corner = row * SIDE * WIDTH + column * CELL_PIXELS;
+        let under = row * SIDE * stride + column * CELL_PIXELS;
         for y in 0..SIDE {
-            let target = &mut self.pixels[corner + y * WIDTH..corner + y * WIDTH + SIDE];
-            if let Some(source) = background.get(under + y * stride..under + y * stride + SIDE) {
+            let target = &mut self.pixels[corner + y * WIDTH..corner + y * WIDTH + CELL_PIXELS];
+            if let Some(source) = background.get(under + y * stride..under + y * stride + CELL_PIXELS) {
                 target.copy_from_slice(source);
             }
         }
+        let corner = corner + INSET;
         for layer in stack.layers() {
             let Some(tile) = art.tile(layer.sprite) else {
                 continue;
@@ -269,19 +275,19 @@ mod tests {
     const OPEN: Sprite = Sprite::Blossom { place: 1, frame: Frame::Open };
 
     fn at(column: i16, y: i16, skip: i16) -> Placed {
-        Placed { sprite: OPEN, x: FIELD.x + column * CELL, y, skip }
+        Placed { sprite: OPEN, x: FIELD.x + FLOWER_INSET + column * CELL_WIDTH, y, skip }
     }
 
     #[test]
     fn a_settled_blossom_fills_its_cell() {
-        let stacks = stacks(&[at(2, FIELD.y + 3 * CELL, 0)]);
+        let stacks = stacks(&[at(2, FIELD.y + 3 * CELL_HEIGHT, 0)]);
         assert_eq!(stacks[3 * COLUMNS + 2].layers().collect::<Vec<_>>(), [Layer { sprite: OPEN, dy: 0 }]);
         assert_eq!(stacks.iter().filter(|stack| **stack != Stack::EMPTY).count(), 1);
     }
 
     #[test]
     fn a_falling_blossom_touches_two_cells() {
-        let stacks = stacks(&[at(0, FIELD.y + 5 * CELL + 6, 0)]);
+        let stacks = stacks(&[at(0, FIELD.y + 5 * CELL_HEIGHT + 6, 0)]);
         assert_eq!(stacks[5 * COLUMNS].layers().next(), Some(Layer { sprite: OPEN, dy: 6 }));
         assert_eq!(stacks[6 * COLUMNS].layers().next(), Some(Layer { sprite: OPEN, dy: -34 }));
     }
@@ -297,7 +303,7 @@ mod tests {
     #[test]
     fn sprites_outside_the_field_do_not_count() {
         let ema = Placed { sprite: OPEN, x: 410, y: 52, skip: 0 };
-        let between = Placed { sprite: OPEN, x: FIELD.x + 3, y: FIELD.y, skip: 0 };
+        let between = Placed { sprite: OPEN, x: FIELD.x, y: FIELD.y, skip: 0 };
         let below = at(0, FIELD.y + FIELD.height, 0);
         assert!(stacks(&[ema, between, below]).iter().all(|stack| *stack == Stack::EMPTY));
     }
@@ -359,14 +365,10 @@ mod tests {
     }
 
     #[test]
-    fn every_cell_row_fits_in_three_words() {
-        assert_eq!(WORDS, 15);
+    fn every_cell_row_is_three_whole_words_of_its_own() {
+        assert_eq!((WORDS, CELL_WORDS), (18, 3));
         let spans: Vec<usize> = (0..COLUMNS).map(|column| Span::of(column).word).collect();
-        assert_eq!(spans, [0, 2, 5, 7, 10, 12]);
-        for (column, word) in spans.iter().enumerate() {
-            let (left, right) = (column * SIDE, (column + 1) * SIDE);
-            assert!(word * 16 <= left && right <= (word + CELL_WORDS) * 16);
-        }
+        assert_eq!(spans, [0, 3, 6, 9, 12, 15]);
     }
 
     /// Una tavola di prova di due celle: nella seconda, un fiore nella metà sinistra dalla quarta
@@ -413,11 +415,14 @@ mod tests {
     fn a_cell_is_the_painting_with_the_blossom_on_top() {
         let background = background();
         let mut field = Box::new(Field { pixels: [0; WIDTH * HEIGHT] });
-        let stack = stacks(&[at(1, FIELD.y + 2 * CELL, 0)])[2 * COLUMNS + 1];
+        let stack = stacks(&[at(1, FIELD.y + 2 * CELL_HEIGHT, 0)])[2 * COLUMNS + 1];
         field.compose(2 * COLUMNS + 1, &stack, &background, WIDTH, &art());
-        let at = |x: usize, y: usize| field.pixels[(2 * SIDE + y) * WIDTH + SIDE + x];
-        let under = |x: usize, y: usize| background[(2 * SIDE + y) * WIDTH + SIDE + x];
+        // Il fiore comincia 4 pixel dentro la cella.
+        let at = |x: usize, y: usize| field.pixels[(2 * SIDE + y) * WIDTH + CELL_PIXELS + INSET + x];
+        let under = |x: usize, y: usize| background[(2 * SIDE + y) * WIDTH + CELL_PIXELS + INSET + x];
         assert_eq!((at(0, 3), at(0, 4), at(19, 39), at(20, 39)), (under(0, 3), 9, 9, under(20, 39)));
+        let left = (2 * SIDE + 4) * WIDTH + CELL_PIXELS + INSET - 1;
+        assert_eq!(field.pixels[left], background[left], "a sinistra del fiore il dipinto");
         assert_eq!(field.pixels[0], 0, "le altre celle restano come sono");
     }
 
@@ -429,17 +434,18 @@ mod tests {
         let mut stack = Stack::EMPTY;
         stack.push(Layer { sprite: Sprite::Blown { place: Some(1) }, dy: -30 });
         field.compose(0, &stack, &background, WIDTH, &art());
-        // Le righe 30–39 del fiore nelle righe 0–9 della cella.
+        // Le righe 30–39 del fiore nelle righe 0–9 della cella, dalla colonna 4.
         assert_eq!(
-            (field.pixels[0], field.pixels[9 * WIDTH], field.pixels[9 * WIDTH + 20]),
-            (27, 27, background[9 * WIDTH + 20])
+            (field.pixels[INSET], field.pixels[9 * WIDTH + INSET], field.pixels[9 * WIDTH + INSET + 20]),
+            (27, 27, background[9 * WIDTH + INSET + 20])
         );
-        assert_eq!(field.pixels[10 * WIDTH], background[10 * WIDTH]);
+        assert_eq!(field.pixels[10 * WIDTH + INSET], background[10 * WIDTH + INSET]);
+        assert_eq!(field.pixels[0], background[0], "i 4 pixel a sinistra del fiore sono il dipinto");
         let mut stack = Stack::EMPTY;
         stack.push(Layer { sprite: Sprite::Outline { place: 0 }, dy: 0 });
         stack.push(Layer { sprite: Sprite::Frost, dy: 0 });
         field.compose(5, &stack, &background, WIDTH, &art());
-        let row = &field.pixels[20 * WIDTH + 5 * SIDE..20 * WIDTH + 6 * SIDE];
+        let row = &field.pixels[20 * WIDTH + 5 * CELL_PIXELS..20 * WIDTH + 6 * CELL_PIXELS];
         assert_eq!(
             row.iter().filter(|pixel| **pixel == 5).map(|_| 1).sum::<usize>(),
             4,

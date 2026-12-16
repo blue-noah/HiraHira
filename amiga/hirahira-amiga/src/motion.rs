@@ -13,7 +13,7 @@
 
 use hirahira_core::{Board, Game, Orientation, Pair, PairKinds, Phase, Position, VISIBLE_ROWS};
 
-use crate::look::{CELL, FIELD};
+use crate::look::{CELL_HEIGHT, CELL_WIDTH, FIELD, FLOWER_INSET};
 
 /// Un pixel, in virgola fissa.
 pub const PIXEL: i32 = 256;
@@ -183,9 +183,11 @@ impl Follow {
         let x = target.x + self.shift.value;
         let y = target.y + self.drop;
         let turn = target.angle * ANGLE + self.turn.value;
-        let reach = i32::from(CELL) * PIXEL;
+        // Il satellite gira su un'ellisse: una cella più in là, 48 pixel in orizzontale e 40 in
+        // verticale.
+        let reach = (i32::from(CELL_WIDTH) * PIXEL, i32::from(CELL_HEIGHT) * PIXEL);
         let turn = turn / ANGLE;
-        let around = (x + reach * cosine(turn) / 16_384, y - reach * sine(turn) / 16_384);
+        let around = (x + reach.0 * cosine(turn) / 16_384, y - reach.1 * sine(turn) / 16_384);
         let (pivot, pivot_half) = pixels(x, y);
         let (satellite, satellite_half) = pixels(around.0, around.1);
         Some(PairPlace { kinds: pair.kinds(), pivot, satellite, halves: (pivot_half, satellite_half) })
@@ -205,10 +207,11 @@ fn pixels(x: i32, y: i32) -> ((i16, i16), bool) {
 fn pose(board: &Board, pair: Pair, step: i32, total: i32) -> Pose {
     let pivot = pair.pivot();
     let row = i32::from(VISIBLE_ROWS) - 1 - i32::from(pivot.row.index());
-    let x = (i32::from(FIELD.x) + i32::from(pivot.column.index()) * i32::from(CELL)) * PIXEL;
-    let y = (i32::from(FIELD.y) + row * i32::from(CELL)) * PIXEL;
+    let column = i32::from(pivot.column.index()) * i32::from(CELL_WIDTH);
+    let x = (i32::from(FIELD.x + FLOWER_INSET) + column) * PIXEL;
+    let y = (i32::from(FIELD.y) + row * i32::from(CELL_HEIGHT)) * PIXEL;
     let falling = can_fall(board, pivot, pair.satellite()) && can_fall(board, pair.satellite(), pivot);
-    let fall = if falling { step.clamp(0, total) * i32::from(CELL) * PIXEL / total.max(1) } else { 0 };
+    let fall = if falling { step.clamp(0, total) * i32::from(CELL_HEIGHT) * PIXEL / total.max(1) } else { 0 };
     Pose { x, y: y + fall, angle: angle(pair.orientation()) }
 }
 
@@ -303,8 +306,8 @@ mod tests {
             xs.push(follow.place(&game, 0).unwrap().pivot.0);
         }
         assert!(xs[0] < before + 10, "non scatta: {before} {xs:?}");
-        assert!(xs.iter().any(|x| *x > before + CELL), "supera un poco la meta: {xs:?}");
-        assert_eq!(*xs.last().unwrap(), before + CELL);
+        assert!(xs.iter().any(|x| *x > before + CELL_WIDTH), "supera un poco la meta: {xs:?}");
+        assert_eq!(*xs.last().unwrap(), before + CELL_WIDTH);
     }
 
     #[test]
@@ -316,24 +319,24 @@ mod tests {
             follow.observe(&game);
         }
         let place = follow.place(&game, 0).unwrap();
-        assert_eq!(place.satellite, (place.pivot.0, place.pivot.1 - CELL), "sopra");
+        assert_eq!(place.satellite, (place.pivot.0, place.pivot.1 - CELL_HEIGHT), "sopra");
         game.step(Buttons::ROTATE_CLOCKWISE);
         follow.observe(&game);
         let mut angles = Vec::new();
         for _ in 0..30 {
             let place = follow.place(&game, 0).unwrap();
             let offset = (place.satellite.0 - place.pivot.0, place.satellite.1 - place.pivot.1);
-            let reach = offset.0 * offset.0 + offset.1 * offset.1;
-            assert!(
-                ((CELL - 1) * (CELL - 1)..=(CELL + 1) * (CELL + 1)).contains(&reach),
-                "sempre a una cella: {offset:?}"
-            );
+            // Sull'ellisse di una cella: (x / 48)² + (y / 40)² = 1, a un pixel.
+            let (x, y) = (f32::from(offset.0), f32::from(offset.1));
+            let (wide, high) = (f32::from(CELL_WIDTH), f32::from(CELL_HEIGHT));
+            let reach = (x / wide).powi(2) + (y / high).powi(2);
+            assert!((reach - 1.0).abs() < 2.5 / high, "sempre a una cella: {offset:?}");
             angles.push(offset);
             game.step(Buttons::NONE);
             follow.observe(&game);
         }
         assert!(angles.iter().any(|(x, y)| *x > 5 && *y < -5), "passa in diagonale: {angles:?}");
-        assert_eq!(*angles.last().unwrap(), (CELL, 0), "arriva a destra");
+        assert_eq!(*angles.last().unwrap(), (CELL_WIDTH, 0), "arriva a destra");
     }
 
     #[test]
@@ -382,7 +385,7 @@ mod tests {
         let mut follow = Follow::default();
         let mut state = 11_u32;
         let (mut quiet, mut was_playing) = (0, false);
-        let on_grid = |x: i16| (x - FIELD.x).rem_euclid(CELL) == 0;
+        let on_grid = |x: i16| (x - FIELD.x - FLOWER_INSET).rem_euclid(CELL_WIDTH) == 0;
         for _ in 0..20_000 {
             state ^= state << 13;
             state ^= state >> 17;
@@ -400,7 +403,7 @@ mod tests {
             let playing = matches!(game.phase(), Phase::Playing(_));
             if let Some(place) = follow.place(&game, 0) {
                 if !was_playing {
-                    let column = FIELD.x + 2 * CELL;
+                    let column = FIELD.x + FLOWER_INSET + 2 * CELL_WIDTH;
                     assert_eq!(
                         (place.pivot.0, place.satellite.0),
                         (column, column),

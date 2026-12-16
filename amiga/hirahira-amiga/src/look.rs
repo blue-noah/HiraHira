@@ -6,8 +6,9 @@
 //! sboccio, e il resto lo fa la palette ([`crate::bloom`]).
 //!
 //! La disposizione dello schermo sta in [`layout`], lo stesso file con cui `hirahira_assets`
-//! dipinge kakejiku ed ema nei dipinti: il campo di 6 × 12 celle da 20 pixel, a tutta altezza
-//! con 8 righe sopra e sotto, e l'ema accanto.
+//! dipinge kakejiku ed ema nei dipinti: il campo di 6 × 12 celle larghe 48 pixel e alte 40, a
+//! tutta altezza con 16 righe sopra e sotto, e l'ema accanto. La x di uno sprite è quella del
+//! fiore, 4 pixel ([`FLOWER_INSET`]) dentro la sua cella.
 
 use hirahira_core::{Cell, Event, Game, Phase, Position, VISIBLE_ROWS};
 use hirahira_garden::Season;
@@ -18,7 +19,8 @@ use crate::motion::{Follow, PairPlace};
 pub mod layout;
 
 pub use layout::{
-    CELL, DIGIT_HEIGHT, EMA_CHANGING, FIELD, LABEL, PREVIEWS, Rect, SCORE, SCREEN_HEIGHT, SCREEN_WIDTH,
+    CELL_HEIGHT, CELL_WIDTH, DIGIT_HEIGHT, EMA_CHANGING, FIELD, FLOWER, FLOWER_INSET, LABEL, PREVIEWS, Rect, SCORE,
+    SCREEN_HEIGHT, SCREEN_WIDTH,
 };
 
 /// I dipinti dell'Amiga, nell'ordine degli asset: le stagioni del giardino giapponese.
@@ -77,11 +79,11 @@ pub enum Sprite {
 /// Il quadrato di dove atterrerà un fiore: vero se il pixel (`x`, `y`) della cella è sul suo
 /// contorno, di due pixel e senza gli angoli, alto 9/10 della cella come un fiore aperto e largo
 /// 15/16 dell'altezza, al centro. Un pixel PAL hires interlacciato è largo 16/15 della sua
-/// altezza: così sullo schermo è un quadrato. Con le celle di 40 pixel è alto 36 dalla riga 2, e
+/// altezza: così sullo schermo è un quadrato. Sul fiore di 40 pixel è alto 36 dalla riga 2, e
 /// largo 34 dalla colonna 3.
 #[must_use]
 pub const fn outline(x: usize, y: usize) -> bool {
-    const SIDE: usize = CELL.cast_unsigned() as usize;
+    const SIDE: usize = FLOWER.cast_unsigned() as usize;
     const HEIGHT: usize = SIDE * 9 / 10;
     const WIDTH: usize = (HEIGHT * 15 + 8) / 16;
     const TOP: usize = (SIDE - HEIGHT) / 2;
@@ -144,10 +146,10 @@ impl Sprites {
     /// Una cella del campo, spostata in basso di `drop` pixel: tagliata sopra il campo.
     fn cell(&mut self, sprite: Sprite, position: Position, drop: i16) {
         let row = i16::from(VISIBLE_ROWS) - 1 - i16::from(position.row.index());
-        let x = FIELD.x + i16::from(position.column.index()) * CELL;
-        let y = FIELD.y + row * CELL + drop;
+        let x = FIELD.x + FLOWER_INSET + i16::from(position.column.index()) * CELL_WIDTH;
+        let y = FIELD.y + row * CELL_HEIGHT + drop;
         let skip = (FIELD.y - y).max(0);
-        if skip < CELL {
+        if skip < FLOWER {
             self.push(Placed { sprite, x, y: y + skip, skip });
         }
     }
@@ -244,7 +246,7 @@ impl Look {
         {
             // La coppia scende con continuità tra una riga e l'altra.
             let drop = i16::try_from(
-                u32::from(progress.elapsed) * u32::from(CELL.cast_unsigned())
+                u32::from(progress.elapsed) * u32::from(CELL_HEIGHT.cast_unsigned())
                     / u32::from(progress.total.max(1)),
             )
             .unwrap_or(0);
@@ -267,7 +269,7 @@ impl Look {
                 let below = Placed {
                     sprite: Sprite::Blossom { place: kinds.pivot.index(), frame },
                     x,
-                    y: y + CELL,
+                    y: y + FLOWER,
                     skip: 0,
                 };
                 sprites.push(below);
@@ -328,9 +330,9 @@ mod tests {
 
     #[test]
     fn the_field_fills_the_screen_but_sixteen_rows_above_and_below() {
-        assert_eq!((FIELD.x, FIELD.y, FIELD.width, FIELD.height), (128, 16, 240, 480));
+        assert_eq!((FIELD.x, FIELD.y, FIELD.width, FIELD.height), (128, 16, 288, 480));
         assert_eq!(FIELD.bottom(), 496);
-        assert_eq!(CELL, 40);
+        assert_eq!((CELL_WIDTH, CELL_HEIGHT, FLOWER), (48, 40, 40));
         assert!(EMA_CHANGING.x > FIELD.right());
     }
 
@@ -434,9 +436,9 @@ mod tests {
             look.observe(events.iter(), &game);
             let sprites = look.sprites(&game, true);
             for placed in sprites.as_slice() {
-                assert!(placed.y >= 0 && placed.y + CELL - placed.skip <= SCREEN_HEIGHT);
-                assert!(placed.x >= 0 && placed.x + CELL <= SCREEN_WIDTH);
-                assert!(placed.skip >= 0 && placed.skip < CELL);
+                assert!(placed.y >= 0 && placed.y + FLOWER - placed.skip <= SCREEN_HEIGHT);
+                assert!(placed.x >= 0 && placed.x + FLOWER <= SCREEN_WIDTH);
+                assert!(placed.skip >= 0 && placed.skip < FLOWER);
             }
             let blown = sprites.as_slice().iter().any(|placed| matches!(placed.sprite, Sprite::Blown { .. }));
             match game.phase() {
@@ -480,7 +482,7 @@ mod tests {
         }
         assert_eq!(game.varieties(), 5);
         let at = |column: i16, row: i16| {
-            let (x, y) = (FIELD.x + column * CELL, FIELD.y + row * CELL);
+            let (x, y) = (FIELD.x + FLOWER_INSET + column * CELL_WIDTH, FIELD.y + row * CELL_HEIGHT);
             look.sprites(&game, false)
                 .as_slice()
                 .iter()
