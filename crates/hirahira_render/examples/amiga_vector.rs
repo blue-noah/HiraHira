@@ -12,12 +12,13 @@
 //!   plus-lighter`, come nello shader; chi non conosce il modo lo stende sopra, appena più tenue.
 //! - `png-1024/<gruppo>/<fiore>/<fotogramma>.png`: lo stesso fiore disegnato dal renderer, con le
 //!   pennellate, in una tessera di 1024 pixel con l'alfa: il vettoriale reso grande.
-//! - `brina-160.png` e `brina-semplice-160.png`: le due brine come i modelli di
-//!   `assets/art/amiga`, in tessere di 160 pixel con l'alfa, aperte.
+//! - `brina-160.png` e `brina-semplice-160.png`: le due brine come i vecchi modelli da 160 pixel
+//!   di `assets/art/amiga`, in tessere di 160 pixel con l'alfa, aperte.
 //! - `index.json`: una voce per fiore e fotogramma, con la stagione, il posto, il nome, il rig
 //!   (`catalogo`, `amiga` o `brina`) e i percorsi.
 //!
-//! La geometria è quella dei modelli di 160 pixel dell'esempio `amiga`: la tessera è di 160 unità,
+//! La geometria è quella dei vecchi modelli di 160 pixel dell'esempio `amiga`, che ora disegna
+//! modelli tondi da 1280 e stringe riducendo: la tessera è di 160 unità,
 //! il fiore sta al centro, stretto di 15/16 in orizzontale nelle sue unità, prima di girare, e
 //! lascia il posto al contorno. Per i fiori che l'Amiga semplifica ([`amiga::small`]) ci sono
 //! tutti e due i rig: quello del catalogo, del desktop, e quello dell'Amiga.
@@ -339,8 +340,8 @@ fn render_large(out: &Path, entries: &[Entry]) -> Result<(), Box<dyn std::error:
     Ok(())
 }
 
-/// Le due brine aperte come i modelli di `assets/art/amiga`: tessere di 160 pixel, disegnate a
-/// quella misura.
+/// Le due brine aperte come i vecchi modelli di `assets/art/amiga`: tessere di 160 pixel,
+/// disegnate a quella misura.
 #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "160")]
 fn render_small(out: &Path) -> Result<(), Box<dyn std::error::Error>> {
     let side = TILE as u32;
