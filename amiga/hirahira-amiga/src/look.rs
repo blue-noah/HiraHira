@@ -1,7 +1,7 @@
 //! Che cosa si vede: i fiori di ogni fotogramma con le loro animazioni semplici, nel campo e
 //! nelle nicchie dell'ema. Non sa come si disegna: dà sprite che la piattaforma compone o blitta.
-//! La coppia che cade e i quadrati di dove atterrerà vanno a parte ([`Look::pair`],
-//! [`Look::ghosts`]): sugli sprite dell'hardware, o nel campo se gli sprite non ci sono. I fiori
+//! La coppia che cade va a parte ([`Look::pair`]): sugli sprite dell'hardware, o nel campo se gli
+//! sprite non ci sono. I quadrati di dove atterrerà sono sempre nel campo, nelle celle vuote. I fiori
 //! che il vento porta via sono [`Sprite::Blown`]: si ridisegnano una volta sola nei colori dello
 //! sboccio, e il resto lo fa la palette ([`crate::bloom`]).
 //!
@@ -173,15 +173,6 @@ pub struct Look {
     follow: Follow,
 }
 
-/// Un quadrato di atterraggio: l'angolo della cella sullo schermo e il posto del fiore.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Ghost {
-    /// L'angolo in alto a sinistra.
-    pub corner: (i16, i16),
-    /// Il posto del fiore.
-    pub place: u8,
-}
-
 impl Look {
     /// Una memoria che non anima niente.
     #[must_use]
@@ -227,25 +218,9 @@ impl Look {
         Some((self.follow.place(game, fifths)?, self.pair_frame()))
     }
 
-    /// I quadrati di dove atterrerà la coppia, nelle celle visibili dove non c'è già.
-    #[must_use]
-    pub fn ghosts(game: &Game) -> [Option<Ghost>; 2] {
-        let mut ghosts = [None; 2];
-        if let Phase::Playing(pair) = game.phase() {
-            for (slot, landing) in ghosts.iter_mut().zip(pair.landing(game.board())) {
-                let position = landing.position;
-                if position != pair.pivot() && position != pair.satellite() && position.row.is_visible() {
-                    let row = i16::from(VISIBLE_ROWS) - 1 - i16::from(position.row.index());
-                    let corner = (FIELD.x + i16::from(position.column.index()) * CELL, FIELD.y + row * CELL);
-                    *slot = Some(Ghost { corner, place: landing.blossom.index() });
-                }
-            }
-        }
-        ghosts
-    }
-
-    /// Gli sprite del campo e delle anteprime per la partita com'è ora. Con `pair_too` anche la
-    /// coppia e i quadrati, nel campo, quando mancano gli sprite dell'hardware.
+    /// Gli sprite del campo e delle anteprime per la partita com'è ora, con i quadrati di dove
+    /// atterrerà la coppia nelle celle vuote dove non c'è già. Con `pair_too` anche la coppia,
+    /// nel campo, quando mancano gli sprite dell'hardware.
     #[must_use]
     pub fn sprites(&self, game: &Game, pair_too: bool) -> Sprites {
         let mut sprites = Sprites::new();
@@ -257,14 +232,16 @@ impl Look {
                 sprites.cell(sprite, position, 0);
             }
         }
-        if let Phase::Playing(pair) = phase
-            && pair_too
-        {
+        if let Phase::Playing(pair) = phase {
             for landing in pair.landing(board) {
                 if landing.position != pair.pivot() && landing.position != pair.satellite() {
                     sprites.cell(Sprite::Outline { place: landing.blossom.index() }, landing.position, 0);
                 }
             }
+        }
+        if let Phase::Playing(pair) = phase
+            && pair_too
+        {
             // La coppia scende con continuità tra una riga e l'altra.
             let drop = i16::try_from(
                 u32::from(progress.elapsed) * u32::from(CELL.cast_unsigned())
@@ -420,26 +397,26 @@ mod tests {
     }
 
     #[test]
-    fn a_landed_pair_shows_its_ghost_until_it_lands() {
+    fn a_falling_pair_shows_its_landing_squares_in_the_field() {
         let mut game = game();
         let mut look = Look::new();
         for _ in 0..30 {
             let events = *game.step(Buttons::NONE);
             look.observe(events.iter(), &game);
         }
-        assert_eq!(Look::ghosts(&game).iter().flatten().count(), 2);
         assert!(look.pair(&game, 0).is_some());
-        assert!(
-            look.sprites(&game, false).as_slice().iter().all(|placed| placed.x > FIELD.right()),
-            "solo l'ema"
-        );
-        let outlines = look
-            .sprites(&game, true)
-            .as_slice()
-            .iter()
-            .filter(|placed| matches!(placed.sprite, Sprite::Outline { .. }))
-            .count();
-        assert_eq!(outlines, 2, "quadrati, non più sagome a scacchi");
+        let in_field = |pair_too: bool| -> Vec<Sprite> {
+            look.sprites(&game, pair_too)
+                .as_slice()
+                .iter()
+                .filter(|placed| placed.x < FIELD.right())
+                .map(|placed| placed.sprite)
+                .collect()
+        };
+        let outlines = in_field(false);
+        assert_eq!(outlines.len(), 2, "nel campo solo i quadrati, anche con la coppia sugli sprite");
+        assert!(outlines.iter().all(|sprite| matches!(sprite, Sprite::Outline { .. })));
+        assert_eq!(in_field(true).len(), 4, "e la coppia");
     }
 
     #[test]

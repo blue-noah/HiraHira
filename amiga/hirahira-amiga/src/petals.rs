@@ -7,8 +7,8 @@
 //!
 //! **I colori.** Uno sprite solo ha tre colori, i posti 4 × (n / 2) + 1–3 del banco dei pari
 //! (224–239, [`crate::sprites::SPARE`]): il canale ha i petali di un tipo di fiore, o della
-//! brina, nei suoi toni (`app.rs`). Con lo schermo hires gli altri canali servono alla coppia e ai
-//! quadrati: se un gruppo nuovo è di un altro tipo, i petali di prima finiscono.
+//! brina, nei suoi toni (`app.rs`). Con lo schermo hires gli altri canali servono alla coppia, o
+//! restano liberi per dopo: se un gruppo nuovo è di un altro tipo, i petali di prima finiscono.
 //!
 //! **Le catene.** I petali di un canale si ordinano dall'alto e si uniscono in pezzi: due petali
 //! vicini in verticale stanno nello stesso pezzo se insieme sono larghi al più 64 pixel, se no il

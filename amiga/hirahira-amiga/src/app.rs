@@ -20,17 +20,15 @@ use hirahira_garden::{Date, Season};
 
 use crate::arguments::Arguments;
 use crate::assets;
-use crate::blitter::{self, Blit, Cookie, Source, Spot, Surface};
+use crate::blitter::{self, Blit, Cookie, Image, Source, Spot, Square, Surface};
 use crate::bloom::{self, Rgb};
 use crate::controls::{Controls, Frames, Joystick, Pace};
 use crate::copper::{self, Colour, Program};
 use crate::debug::{self as overlay, Mode, Overlay, Sample, State};
-use crate::display::{self, CHANNELS, Chains, Display, LANDING, NUMBERS, PAIR, PETALS, Palette};
+use crate::display::{self, CHANNELS, Chains, Display, PAIR, PETALS, Palette};
 use crate::field::{self, CELL_WORDS, COLUMNS, SIDE, Stack, Tile};
 use crate::formats::{FIXED, Metrics, Painting, Sheet};
-use crate::look::{
-    self, CELL, DIGIT_HEIGHT, EMA_CHANGING, FIELD, Frame, Ghost, LABEL, Look, Placed, SCORE, Sprite,
-};
+use crate::look::{self, CELL, DIGIT_HEIGHT, EMA_CHANGING, FIELD, Frame, LABEL, Look, Placed, SCORE, Sprite};
 use crate::petals::{self, Kind, Petals};
 use crate::planar;
 use crate::sprites::{
@@ -110,7 +108,8 @@ const BLOSSOMS: usize = PLACES * FIELD_FRAMES.len();
 const DIGITS: usize = 10;
 
 /// In Chip RAM, per il blitter, a piani interleaved: il dipinto sotto il campo e sotto le parti
-/// dell'ema che cambiano, poi le immagini del campo con le loro maschere.
+/// dell'ema che cambiano, poi le immagini del campo con le loro maschere, poi i quadrati di
+/// atterraggio: le due maschere e il colore pieno di ogni posto ([`Square`]).
 struct Planar;
 
 impl Planar {
@@ -120,7 +119,9 @@ impl Planar {
     const EMA_ROW: usize = EMA_WIDTH / 8;
     const COOKIES: usize = Self::EMA + Self::EMA_ROW * blitter::DEPTH * EMA_ROWS;
     const COOKIE: usize = 2 * Cookie::bytes(CELL_WORDS, SIDE);
-    const SIZE: usize = Self::COOKIES + COOKIES * Self::COOKIE;
+    const MASKS: usize = Self::COOKIES + COOKIES * Self::COOKIE;
+    const SOLIDS: usize = Self::MASKS + 2 * Square::MASK_BYTES;
+    const SIZE: usize = Self::SOLIDS + PLACES * Square::SOLID_BYTES;
 }
 
 /// I blocchi in Chip RAM per il blitter: il dipinto a piani e le immagini del campo ([`Planar`]),
@@ -148,6 +149,14 @@ const fn cookie_index(sprite: Sprite) -> Option<usize> {
         Sprite::Blown { place: Some(place) } => Some(BLOSSOMS + 1 + place as usize % PLACES),
         Sprite::Blown { place: None } => Some(BLOSSOMS + 1 + PLACES),
         Sprite::Outline { .. } => None,
+    }
+}
+
+/// L'immagine nel campo di uno sprite, se c'è: dai fiori `cookies` o dai quadrati `squares`.
+fn field_image(sprite: Sprite, cookies: &[Cookie; COOKIES], squares: &[Square; PLACES]) -> Option<Image> {
+    match sprite {
+        Sprite::Outline { place } => Some(Image::Square(squares[usize::from(place) % PLACES])),
+        sprite => cookie_index(sprite).map(|index| Image::Cookie(cookies[index])),
     }
 }
 
@@ -356,8 +365,10 @@ const EMA_ROWS: usize = EMA_CHANGING.height as usize;
 /// ciascun buffer, per rifare col blitter solo le celle cambiate. Poi gli
 /// sprite dell'hardware: i fiori della stagione colore per colore, le immagini e le catene.
 struct Canvas {
-    /// Le immagini del campo in Chip RAM ([`COOKIES`]), e quelle delle cifre.
+    /// Le immagini del campo in Chip RAM ([`COOKIES`]), i quadrati di atterraggio di ogni posto, e
+    /// le immagini delle cifre.
     cookies: [Cookie; COOKIES],
+    squares: [Square; PLACES],
     digit_cookies: [Cookie; DIGITS],
     /// Il pannello di debug in chunky, e i buffer che non lo mostrano ancora com'è.
     debug_pixels: [u8; overlay::WIDTH * overlay::HEIGHT],
@@ -386,16 +397,12 @@ struct Canvas {
     /// giro quando avanza tempo ([`Canvas::prepare_flower`]): nascere e girare li copiano.
     ready: [Option<Flower>; READY],
     ready_strips: [Strip<4, SIDE>; READY],
-    /// I fiori dei quadrati di atterraggio disegnati nelle loro immagini.
-    ghosts_drawn: Option<[Option<u8>; 2]>,
-    /// Le immagini degli sprite: un numero nuovo per ogni immagine nuova, quello della coppia e
-    /// quelli dei quadrati. Che cosa c'è in Chip RAM per ogni canale, e che cosa scriverci.
+    /// Le immagini degli sprite: un numero nuovo per ogni immagine nuova, e quelli della coppia.
+    /// Che cosa c'è in Chip RAM per ogni canale, e che cosa scriverci.
     images: u32,
     flower_images: [u32; 2],
-    landing_image: [u32; 2],
     shown: [Shown; CHANNELS],
     writes: [Write; CHANNELS],
-    landing_strip: [Strip<4, SIDE>; 2],
     petal_chunky: Chunky<64, { petals::STRIP_LINES }>,
     petal_strip: Strip<4, { petals::STRIP_LINES }>,
     petal_segments: [Option<petals::Segment>; petals::SEGMENTS],
@@ -447,26 +454,6 @@ impl Canvas {
         }
         false
     }
-
-    /// Le immagini dei quadrati di atterraggio: cambiano con il fiore, non quando il quadrato si
-    /// sposta.
-    fn landing_images(&mut self, ghosts: &[Option<Ghost>; 2]) {
-        let places = ghosts.map(|ghost| ghost.map(|ghost| ghost.place));
-        if self.ghosts_drawn == Some(places) {
-            return;
-        }
-        self.ghosts_drawn = Some(places);
-        for (index, place) in places.iter().enumerate() {
-            let value = place.map_or(0, |place| {
-                let first = single_colours(NUMBERS[LANDING[index]] as usize);
-                let light = self.tones[usize::from(place) % PLACES][0] + 1;
-                self.bank.outline_colour(first, light)
-            });
-            self.landing_strip[index].outline(value);
-            self.images = self.images.wrapping_add(1);
-            self.landing_image[index] = self.images;
-        }
-    }
 }
 
 impl CanvasMemory {
@@ -487,7 +474,6 @@ impl CanvasMemory {
             core::ptr::addr_of_mut!((*memory).bank_for).write(None);
             core::ptr::addr_of_mut!((*memory).flowers).write([None; 2]);
             core::ptr::addr_of_mut!((*memory).ready).write([None; READY]);
-            core::ptr::addr_of_mut!((*memory).ghosts_drawn).write(None);
             core::ptr::addr_of_mut!((*memory).shown).write([Shown::NEW; CHANNELS]);
             core::ptr::addr_of_mut!((*memory).writes).write([Write::Keep; CHANNELS]);
             core::ptr::addr_of_mut!((*memory).petal_segments).write([const { None }; petals::SEGMENTS]);
@@ -1064,7 +1050,7 @@ impl World {
         };
         if !display.has_sprites() {
             drop(display);
-            say(b"HiraHira needs sprites 1 to 7.\n\0");
+            say(b"HiraHira needs sprites 2 to 6.\n\0");
             return RETURN_FAIL;
         }
         memory_report(b"chip free with the screen %ld, largest %ld\n\0");
@@ -1258,6 +1244,35 @@ impl World {
         }
     }
 
+    /// I quadrati di atterraggio in Chip RAM: le due maschere, e per ogni posto il colore pieno del
+    /// suo tono chiaro, uno dei colori dei fiori della stagione.
+    fn build_squares(&mut self) {
+        let canvas = self.canvas.get();
+        let base = self.planar.bytes().as_mut_ptr();
+        let at = |offset: usize, bytes: usize| {
+            // SAFETY: dentro il blocco, lungo Planar::SIZE; il blitter non lo legge adesso, come in
+            // `build_cookies`.
+            unsafe { core::slice::from_raw_parts_mut(base.add(offset), bytes) }
+        };
+        for (variant, shift) in [0, 8].into_iter().enumerate() {
+            Square::mask(at(Planar::MASKS + variant * Square::MASK_BYTES, Square::MASK_BYTES), shift);
+        }
+        for (place, square) in canvas.squares.iter_mut().enumerate() {
+            let offset = Planar::SOLIDS + place * Square::SOLID_BYTES;
+            Square::solid(at(offset, Square::SOLID_BYTES), canvas.tones[place][0]);
+            #[allow(clippy::cast_possible_truncation, reason = "indirizzi di Chip RAM")]
+            {
+                *square = Square {
+                    masks: [
+                        base as u32 + Planar::MASKS as u32,
+                        base as u32 + (Planar::MASKS + Square::MASK_BYTES) as u32,
+                    ],
+                    solid: base as u32 + offset as u32,
+                };
+            }
+        }
+    }
+
     /// Le immagini delle cifre, dalla tavola delle cifre, in Chip RAM.
     fn build_digits(&mut self) {
         let (Some(metrics), Some(sheet)) =
@@ -1328,9 +1343,9 @@ impl World {
         canvas.bank_for = None;
         canvas.flowers = [None; 2];
         canvas.ready = [None; READY];
-        canvas.ghosts_drawn = None;
         self.bloom = None;
         self.build_cookies(0..BLOSSOMS + 1);
+        self.build_squares();
         self.build_digits();
         // I colori: i fissi, e gli insiemi delle fasce nel copper.
         for (index, rgb) in self.colours.screen.iter_mut().take(FIXED).enumerate() {
@@ -1802,7 +1817,6 @@ impl World {
         canvas.bank_for = Some(places);
         canvas.flowers = [None; 2];
         canvas.ready = [None; READY];
-        canvas.ghosts_drawn = None;
         self.colours.copper = true;
         // I colori arrivano con il prossimo cambio di buffer: fino ad allora la coppia aspetta.
         self.pair_wait = 3;
@@ -1815,7 +1829,7 @@ impl World {
         self.prepare_petals(parity);
     }
 
-    /// Le catene della coppia e dei quadrati per il semiquadro `parity`.
+    /// Le catene della coppia per il semiquadro `parity`.
     fn prepare_pair(&mut self, parity: u8) {
         let pair = self.look.pair(&self.game, self.pace.fifths());
         let now = pair.map(|(place, _)| (place.kinds.pivot.index(), place.kinds.satellite.index()));
@@ -1861,25 +1875,6 @@ impl World {
                 }
                 canvas.writes[channel] = write;
             }
-        }
-        let ghosts = Look::ghosts(&self.game);
-        canvas.landing_images(&ghosts);
-        for (index, ghost) in ghosts.iter().enumerate() {
-            let channel = LANDING[index];
-            let visible = ghost.filter(|_| !hidden).and_then(|ghost| visible(ghost.corner, SIDE));
-            let placement = visible
-                .as_ref()
-                .and_then(|(corner, lines)| Placement::of(origin, *corner, lines.clone(), parity, false));
-            let lines = visible.as_ref().map_or((0, 0), |(_, lines)| span(lines));
-            let content = Content { image: canvas.landing_image[index], lines };
-            let write = canvas.shown[channel].plan(placement.as_ref(), content);
-            if let (Write::Full { .. }, Some(placement)) = (write, &placement) {
-                let chain = &mut canvas.chains[channel];
-                chain.begin();
-                chain.put(placement, &canvas.landing_strip[index], 0, false);
-                chain.end();
-            }
-            canvas.writes[channel] = write;
         }
     }
 
@@ -1944,39 +1939,16 @@ impl World {
                 *stack = stack.unblown();
             }
         }
-        // Al più CELLS_PER_FRAME celle: prima quelle che cambiano per il gioco, dal basso, poi
-        // quelle che tornano al dipinto dopo lo sboccio, poi quelle che vanno nei colori dello
-        // sboccio, dall'alto, come un'onda.
-        let mut changed = [(0_u8, 0_u8); field::CELLS];
-        let mut count = 0;
-        for (index, (want, have)) in stacks.iter().zip(&canvas.composed).enumerate() {
-            if have.as_ref() != Some(want) {
-                let class =
-                    if want.is_blown() { 2 } else { u8::from(have.is_some_and(|have| have.is_blown())) };
-                changed[count] = (u8::try_from(index).unwrap_or(0), class);
-                count += 1;
-            }
-        }
-        let changed = &changed[..count];
         let budget = if whole { field::CELLS } else { CELLS_PER_FRAME };
-        let order = changed.iter().rev().filter(|(_, class)| *class == 0).chain(
-            changed
-                .iter()
-                .filter(|(_, class)| *class == 1)
-                .chain(changed.iter().filter(|(_, class)| *class == 2)),
-        );
-        for &(index, _) in order.take(budget) {
-            let index = usize::from(index);
-            canvas.composed[index] = Some(stacks[index]);
-        }
+        field::advance(&stacks, &mut canvas.composed, budget);
         let geometry = blitter::Field {
             front: surfaces[1],
             back: surfaces[0],
             under: under_field,
             corner: (usize::from(FIELD.x.cast_unsigned()) / 16, usize::from(FIELD.y.cast_unsigned())),
         };
-        let cookies = canvas.cookies;
-        let cookie = |sprite: Sprite| cookie_index(sprite).map(|index| cookies[index]);
+        let (cookies, landing) = (canvas.cookies, canvas.squares);
+        let cookie = |sprite: Sprite| field_image(sprite, &cookies, &landing);
         for index in 0..field::CELLS {
             let Some(want) = canvas.composed[index] else {
                 continue;

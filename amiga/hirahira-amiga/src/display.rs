@@ -142,18 +142,16 @@ enum Pointer {
 }
 
 /// I canali degli sprite del gioco, nell'ordine delle catene: 2+3 uniti per il perno della coppia,
-/// 4+5 per il satellite, ognuno largo 64 pixel; 7 e 1 da soli per i due quadrati di atterraggio; 6 per i petali. Lo 0 è del
-/// puntatore.
-pub const NUMBERS: [u32; CHANNELS] = [2, 3, 4, 5, 7, 1, 6];
+/// 4+5 per il satellite, ognuno largo 64 pixel; 6 per i petali. Lo 0 è del puntatore; 1 e 7 sono
+/// liberi, da quando i quadrati di atterraggio stanno nel campo.
+pub const NUMBERS: [u32; CHANNELS] = [2, 3, 4, 5, 6];
 /// Quanti canali usa il gioco.
-pub const CHANNELS: usize = 7;
+pub const CHANNELS: usize = 5;
 const _: () = assert!(NUMBERS[PETALS] as usize == crate::petals::CHANNELS[0]);
 /// La prima catena della coppia: il perno, pari e dispari, poi il satellite.
 pub const PAIR: usize = 0;
-/// Le catene dei due quadrati di atterraggio.
-pub const LANDING: [usize; 2] = [4, 5];
 /// La catena dei petali.
-pub const PETALS: usize = 6;
+pub const PETALS: usize = 4;
 /// Le parole di una catena di un canale in Chip RAM.
 pub const CHAIN_WORDS: usize = 1024;
 /// Le catene dei canali, in memoria nostra.
@@ -575,7 +573,7 @@ impl Display {
         })
     }
 
-    /// Vero se la coppia e i quadrati vanno sugli sprite dell'hardware.
+    /// Vero se la coppia va sugli sprite dell'hardware.
     #[must_use]
     pub const fn has_sprites(&self) -> bool {
         self.sprites.is_some()
