@@ -89,6 +89,15 @@ const COOKIES: usize = BLOSSOMS + 1 + KINDS;
 /// Nel campo e nell'ema i fiori sono aperti o in bocciolo (le anteprime): gli altri fotogrammi,
 /// la nascita e la rotazione, sono solo della coppia, sugli sprite.
 const FIELD_FRAMES: [Frame; 2] = [Frame::Open, Frame::Bud];
+/// I fotogrammi della coppia, nell'ordine in cui le servono: nasce, poi gira.
+const PAIR_FRAMES: [Frame; 6] =
+    [Frame::Bud, Frame::OneThird, Frame::TwoThirds, Frame::Open, Frame::Turned30, Frame::Turned60];
+/// Le immagini della coppia pronte in anticipo: tutti i fotogrammi dei suoi due fiori.
+const READY: usize = 2 * PAIR_FRAMES.len();
+/// Quanto lavoro, dal vertical blank, lascia ancora preparare un'immagine della coppia nello
+/// stesso semiquadro, in millesimi di secondo: circa 4 ms l'immagine sul 68030, e un margine per
+/// il cambio di buffer.
+const READY_BEFORE_MS: u32 = 12;
 const BLOSSOMS: usize = PLACES * FIELD_FRAMES.len();
 /// Le cifre del punteggio.
 const DIGITS: usize = 10;
@@ -366,6 +375,10 @@ struct Canvas {
     /// e con la sua posizione: girare e scivolare cambiano solo le parole di controllo.
     flowers: [Option<Flower>; 2],
     flower_strips: [Strip<4, SIDE>; 2],
+    /// I fotogrammi dei fiori della coppia già convertiti nel banco di ora, preparati uno per
+    /// giro quando avanza tempo ([`Canvas::prepare_flower`]): nascere e girare li copiano.
+    ready: [Option<Flower>; READY],
+    ready_strips: [Strip<4, SIDE>; READY],
     /// I fiori dei quadrati di atterraggio disegnati nelle loro immagini.
     ghosts_drawn: Option<[Option<u8>; 2]>,
     /// Le immagini degli sprite: un numero nuovo per ogni immagine nuova, quello della coppia e
@@ -397,11 +410,33 @@ impl Canvas {
         if self.flowers[index] == Some(flower) {
             return;
         }
-        let indexed = &self.indexed[frame_row(flower.frame) * PLACES + usize::from(flower.place) % PLACES];
-        self.flower_strips[index].flower(indexed, &self.bank);
+        if let Some(slot) = self.ready.iter().position(|ready| *ready == Some(flower)) {
+            self.flower_strips[index] = self.ready_strips[slot];
+        } else {
+            let indexed =
+                &self.indexed[frame_row(flower.frame) * PLACES + usize::from(flower.place) % PLACES];
+            self.flower_strips[index].flower(indexed, &self.bank);
+        }
         self.flowers[index] = Some(flower);
         self.images = self.images.wrapping_add(1);
         self.flower_images[index] = self.images;
+    }
+
+    /// Prepara il primo fotogramma che manca dei fiori ai posti `places`, nel banco di ora. Così la
+    /// nascita e la rotazione della coppia non rifanno due immagini a ogni fotogramma, circa 7 ms
+    /// sul 68030, nello stesso giro in cui atterra la coppia di prima.
+    fn prepare_flower(&mut self, places: (u8, u8)) {
+        let missing = PAIR_FRAMES
+            .iter()
+            .flat_map(|&frame| [places.0, places.1].map(|place| Flower { place, frame }))
+            .find(|flower| !self.ready.contains(&Some(*flower)));
+        let slot = self.ready.iter().position(Option::is_none);
+        if let (Some(flower), Some(slot)) = (missing, slot) {
+            let indexed =
+                &self.indexed[frame_row(flower.frame) * PLACES + usize::from(flower.place) % PLACES];
+            self.ready_strips[slot].flower(indexed, &self.bank);
+            self.ready[slot] = Some(flower);
+        }
     }
 
     /// Le immagini dei quadrati di atterraggio: cambiano con il fiore, non quando il quadrato si
@@ -442,6 +477,7 @@ impl CanvasMemory {
             core::ptr::addr_of_mut!((*memory).ema).write([[None; EMA_PARTS.len()]; 2]);
             core::ptr::addr_of_mut!((*memory).bank_for).write(None);
             core::ptr::addr_of_mut!((*memory).flowers).write([None; 2]);
+            core::ptr::addr_of_mut!((*memory).ready).write([None; READY]);
             core::ptr::addr_of_mut!((*memory).ghosts_drawn).write(None);
             core::ptr::addr_of_mut!((*memory).shown).write([Shown::NEW; CHANNELS]);
             core::ptr::addr_of_mut!((*memory).writes).write([Write::Keep; CHANNELS]);
@@ -1265,6 +1301,7 @@ impl World {
         canvas.light = bloom::mix(painting.fixed(2), [255, 250, 235], 128);
         canvas.bank_for = None;
         canvas.flowers = [None; 2];
+        canvas.ready = [None; READY];
         canvas.ghosts_drawn = None;
         self.bloom = None;
         self.build_cookies(0..BLOSSOMS + 1);
@@ -1413,6 +1450,13 @@ impl World {
             self.bar(display, overlay::bar::SPRITES);
             self.prepare_sprites(parity ^ 1);
             self.prepared = Some(parity ^ 1);
+            // Con il tempo che avanza, un'immagine della coppia per i fotogrammi che verranno.
+            if self.eclock().wrapping_sub(begin) < frequency / 1000 * READY_BEFORE_MS {
+                let canvas = self.canvas.get();
+                if let Some(places) = canvas.bank_for {
+                    canvas.prepare_flower(places);
+                }
+            }
             let prepared = self.eclock();
             if drawing {
                 self.bar(display, overlay::bar::BLITS);
@@ -1695,6 +1739,7 @@ impl World {
         }
         canvas.bank_for = Some(places);
         canvas.flowers = [None; 2];
+        canvas.ready = [None; READY];
         canvas.ghosts_drawn = None;
         self.colours.copper = true;
         // I colori arrivano con il prossimo cambio di buffer: fino ad allora la coppia aspetta.
