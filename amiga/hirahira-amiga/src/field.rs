@@ -50,9 +50,18 @@ pub struct Layer {
 
 /// Gli sprite di una cella, dal basso verso l'alto: al massimo un fiore posato o una sagoma, e
 /// i due fiori della coppia che scende.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, Eq)]
 pub struct Stack {
     layers: [Option<Layer>; 3],
+}
+
+impl PartialEq for Stack {
+    /// Strato per strato: il confronto derivato degli array, sull'Amiga, è una chiamata per
+    /// cella, e il disegno confronta ogni cella due volte a semiquadro.
+    fn eq(&self, other: &Self) -> bool {
+        let (mine, theirs) = (&self.layers, &other.layers);
+        mine[0] == theirs[0] && mine[1] == theirs[1] && mine[2] == theirs[2]
+    }
 }
 
 impl Stack {
