@@ -4,7 +4,9 @@ Richiesta dell'utente, 16 dicembre 2026: generare e conservare gli asset raster 
 
 Le immagini, le misure e il comando per rifarle sono in [`assets/build/amiga-quality`](../../assets/build/amiga-quality/README.md). Le tabelle complete sono in [`misure.md`](../../assets/build/amiga-quality/misure.md).
 
-**In sintesi.**
+**Stato, 16 dicembre 2026.** L'utente ha chiesto di ripartire dal formato in massima qualità. La proposta 1 è applicata e superata: i modelli della catena sono ora di 1280 pixel, tondi, in luce lineare a 16 bit, e si riducono direttamente a 40 con il filtro che misura meglio per famiglia (`assets/build/amiga/README.md`). Applicate anche la maschera con le mezzetinte verso lo sfondo (4.3), il contorno nel colore scuro del posto e le cifre con il tono più vicino alla copertura (4.4, che resta a tre toni). La brina semplice (4.7) è pronta come scelta ma non scelta. Le misure qui sotto sono quelle di prima; quelle di adesso sono in `misure.md`, e il confronto prima e dopo, stadio per stadio, si rifà con l'esempio `amiga_choice`.
+
+**In sintesi, prima.**
 
 - La catena dei fiori perde in tutto circa **6–8 ΔE** medi rispetto al riferimento ideale, una cella di 40 ridotta con Lanczos dal modello a 640. Circa un terzo di questa perdita è voluto: il contorno e i rig semplificati.
 - La perdita più grande che non abbiamo scelto è il **modello a 160**: +1,5–1,8 ΔE. Il resto si divide tra i **24 colori fissi**, che spengono i verdi, l'**alfa a soglia**, che fa l'orlo a scalini, e il **filtro box** (+0,4).
