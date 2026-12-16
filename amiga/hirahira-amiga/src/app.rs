@@ -1190,6 +1190,13 @@ const fn frame_row(frame: Frame) -> usize {
     }
 }
 
+/// I milionesimi di secondo di `ticks` dell'EClock a `frequency`: millesimi e resto a parte,
+/// perché moltiplicare prima per mille traboccava dopo sei secondi.
+fn micros(ticks: u32, frequency: u32) -> u32 {
+    let per_milli = (frequency / 1000).max(1);
+    (ticks / per_milli).saturating_mul(1000) + ticks % per_milli * 1000 / per_milli
+}
+
 /// Il colore `rgb` a `level` sedicesimi.
 fn dim(rgb: Rgb, level: u32) -> Rgb {
     rgb.map(|value| u8::try_from(u32::from(value) * level.min(16) / 16).unwrap_or(u8::MAX))
@@ -1277,8 +1284,7 @@ impl World {
     }
 
     fn micros(&self, ticks: u32) -> u32 {
-        let frequency = self.timer.map_or(709_379, |timer| timer.read_e_clock().1);
-        ticks.saturating_mul(1000) / (frequency / 1000).max(1)
+        micros(ticks, self.timer.map_or(709_379, |timer| timer.read_e_clock().1))
     }
 
     /// Il dipinto della stagione `shown`, a schermo spento: decompresso riga per riga
@@ -1703,7 +1709,7 @@ impl World {
             }
             let end = self.eclock();
             self.bar(display, self.paper_bar());
-            let micros = |ticks: u32| ticks.saturating_mul(1000) / (frequency / 1000).max(1);
+            let micros = |ticks: u32| micros(ticks, frequency);
             let sample = Sample {
                 work: micros(end.wrapping_sub(begin)),
                 ticks: micros(ticked.wrapping_sub(begin)),
