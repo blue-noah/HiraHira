@@ -23,7 +23,7 @@ Il gioco Rust usa wgpu, winit e cpal, che non esistono per AmigaOS. Il core inve
 
 - rustc nightly con `-C save-temps` lascia il bitcode dopo la LTO; lo compila il nostro llc, l'LLVM del nightly con sette patch al backend m68k (`amiga/llvm-patches/`), con il modello di codice "large"; ld di GNU binutils e vlink fanno l'eseguibile Hunk;
 - le librerie di AmigaOS si chiamano con binding scritti a mano, base della libreria più LVO, attraverso una funzione in assembler GNU (`src/call.s`). Niente libnix: `_start` è nostro;
-- gli asset entrano nell'eseguibile: un solo file, niente codice per leggere dal disco, e il cambio di stagione non aspetta il floppy (piano, sezione 5);
+- gli asset stanno su disco, in `HiraHira.dat` accanto all'eseguibile, e si leggono una stagione alla volta, la prossima mentre si gioca (dal 16 dicembre 2026; prima entravano nell'eseguibile, che sull'A1200 di serie sta in Chip RAM, e con la ROM AROS lasciavano 21 KB liberi con lo schermo aperto: piano, sezione 5);
 - il cancello è l'impronta della partita di riferimento in Copperline, `8007f19c`, dalla prova (`make rust-probe-patched`) e dal gioco (`make game-demo`);
 - se il backend sbagliasse in un modo che non si può aggirare né correggere, si torna al C descritto qui sotto.
 
