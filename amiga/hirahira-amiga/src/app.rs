@@ -98,6 +98,13 @@ const READY: usize = 2 * PAIR_FRAMES.len();
 /// in millesimi di secondo: il resto del semiquadro è per il cambio di buffer. Sul 68030
 /// un'immagine costa circa 4 ms; sull'A1200 di serie quasi 15, e lì non avanza quasi mai tempo.
 const READY_BEFORE_MS: u32 = 16;
+/// Dopo quanto, dal vertical blank, un giro che dovrebbe disegnare passa il fotogramma al giro
+/// dopo, in millesimi di secondo: sul 68030 di solito i tick finiscono entro 3 ms, e quando
+/// atterra una coppia ne prendono da 8 a 11.
+const DEFER_AFTER_MS: u32 = 6;
+/// Fin dove un giro che disegna, dopo i tick, sta di solito nel semiquadro, in millesimi di
+/// secondo: sul 68030 sono circa 7.
+const DRAW_FITS_MS: u32 = 12;
 const BLOSSOMS: usize = PLACES * FIELD_FRAMES.len();
 /// Le cifre del punteggio.
 const DIGITS: usize = 10;
@@ -686,6 +693,11 @@ struct World {
     /// Il semiquadro per cui sono pronte le catene.
     prepared: Option<u8>,
     field_count: u32,
+    /// Vero se il giro prima ha rimandato il disegno ([`World::draw_now`]).
+    deferred: bool,
+    /// Quanto dura di solito un giro che disegna, dopo i tick del core, in tick dell'EClock: una
+    /// media.
+    draw_rest: Option<u32>,
     /// `BLTPRI` acceso per la coda dei blit (riga di comando `NASTY`).
     nasty: bool,
     /// Il livello di debug, e l'inizio del giro prima, in tick dell'EClock.
@@ -857,6 +869,8 @@ fn run(task: Ptr, arguments: Arguments) -> i32 {
                 petal_wait: 0,
                 prepared: None,
                 field_count: 0,
+                deferred: false,
+                draw_rest: None,
                 nasty: arguments.nasty,
                 debug: Overlay::NEW,
                 previous_begin: 0,
@@ -1447,9 +1461,8 @@ impl World {
                 }
             }
             let ticked = self.eclock();
-            self.field_count = self.field_count.wrapping_add(1);
             let (mut drawn, mut coloured) = (ticked, ticked);
-            let drawing = self.field_count % 2 == 0;
+            let drawing = self.draw_now(ticked.wrapping_sub(begin), frequency);
             if drawing {
                 self.bar(display, overlay::bar::DRAW);
                 display.wait_safe();
@@ -1493,9 +1506,33 @@ impl World {
                 skipped: fields.saturating_sub(1),
                 late,
             };
+            if drawing {
+                let rest = end.wrapping_sub(ticked);
+                self.draw_rest = Some(self.draw_rest.map_or(rest, |average| (average * 7 + rest) / 8));
+            }
             self.record(&sample, reprepared, begin, frequency);
             self.previous_begin = begin;
         }
+    }
+
+    /// Vero se questo giro disegna: uno su due. Se però i tick del core hanno già preso molto del
+    /// semiquadro, `elapsed` tick dell'EClock dal vertical blank, come quando atterra una coppia,
+    /// il fotogramma passa al giro dopo, una volta sola, e da lì si riparte uno su due. Solo dove
+    /// di solito il disegno sta nel semiquadro: sull'A1200 di serie non servirebbe.
+    fn draw_now(&mut self, elapsed: u32, frequency: u32) -> bool {
+        self.field_count = self.field_count.wrapping_add(1);
+        if self.field_count % 2 != 0 {
+            return false;
+        }
+        let ms = frequency / 1000;
+        let fits = self.draw_rest.is_some_and(|rest| rest < ms * DRAW_FITS_MS);
+        if !self.deferred && fits && elapsed > ms * DEFER_AFTER_MS {
+            self.deferred = true;
+            self.field_count = self.field_count.wrapping_sub(1);
+            return false;
+        }
+        self.deferred = false;
+        true
     }
 
     /// Un tick del core. Nella dimostrazione i pulsanti sono quelli della partita di riferimento,
