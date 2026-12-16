@@ -31,6 +31,7 @@ garden-spring -0.4
 | `garden-winter.hhp` | 113 548 | 2,91 : 1 |
 | `mediterranean-spring.hhp` | 148 161 | 2,23 : 1 |
 | `blossoms-<stagione>.hhs`, quattro | 9 591–10 413, 40 176 in tutto | 6,5–7 : 1 |
+| `sprites-<stagione>.hhb`, quattro | 14 888–15 889, 61 624 in tutto | 2,6–2,8 : 1 |
 | `digits.hhs` e `.metrics` | 620 e 60 | 12 : 1 |
 | `font-12.planes` e `font-18.planes`, con i `.metrics` | 32 856 e 70 008, più 800 | non compressi |
 
@@ -47,6 +48,7 @@ Un dipinto grezzo è 640 × 512 = 327 680 byte. Dipinti, fiori e cifre fanno cir
 - **Fiori e cifre** sono stretti di 15/16 in orizzontale, così sullo schermo tornano tondi: un fiore aperto è alto 36 pixel, 38 con il contorno.
 - **I fiori** hanno un contorno di 2 pixel dentro la cella, solo a destra e sotto, come un'ombra: il colore più scuro tra quelli che coprono almeno il 3 % dei pixel della colonna. I fiori con forme fini hanno modelli semplificati: lo dice l'esempio `amiga` di `hirahira_render`.
 - **La brina** è la cella della colonna 6, riga 3, di ogni tavola, uguale in tutte le stagioni, e il gioco la usa così com'è. Il modello è il rig `FROST` del desktop disegnato dal renderer: un bocciolo chiuso coperto di brina, con la palla di ghiaccio alla base, i petali chiusi davanti e qualche cristallo. A 40 × 40 si ritocca (`retouch` in `blossoms.rs`): la luminosità si smussa sui vicini, si stira tra il 2 % più scuro e il 2 % più chiaro e prende tre toni di ghiaccio, ombra grigio-azzurra, azzurro pallido e bianco; i solchi tra i petali scendono di un tono, i cristalli sono bianchi; il contorno di 2 pixel è nell'ombra.
+- **I fiori per gli sprite** (`sprites-<stagione>.hhb`, `banks.rs`): gli stessi fiori, ognuno con il suo banco di 15 colori a 24 bit, scelti con il k-means in Oklab su tutti i suoi fotogrammi, e i fotogrammi nei quattro piani degli sprite uniti, 3 parole per piano e riga, compressi. Il gioco non li legge ancora.
 - **Il punteggio** è in cifre a sette tratti di pennello, come sul desktop, alte 28 pixel, nei colori 0–2 (`digits.rs`).
 
 | Indici | Colori |
