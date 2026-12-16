@@ -1414,11 +1414,22 @@ impl World {
             self.bar(display, overlay::bar::COMMIT);
             let parity = Display::parity();
             let reprepared = self.prepared != Some(parity);
+            // Dopo un semiquadro saltato le catene si rifanno di corsa: prima la coppia e i
+            // quadrati, scritti subito, perché non arrivino tardi; poi i petali, che costano di più.
             if reprepared {
-                self.prepare_sprites(parity);
+                self.prepare_pair(parity);
             }
             let canvas = self.canvas.get();
-            let late = display.commit(&canvas.writes, &canvas.chains, &mut self.colours.program);
+            let mut first = canvas.writes;
+            first[PETALS] = Write::Keep;
+            let late = display.commit(&first, &canvas.chains, &mut self.colours.program);
+            if reprepared {
+                self.prepare_petals(parity);
+            }
+            let canvas = self.canvas.get();
+            let mut petals = [Write::Keep; CHANNELS];
+            petals[PETALS] = canvas.writes[PETALS];
+            let _ = display.commit(&petals, &canvas.chains, &mut self.colours.program);
             for (shown, write) in canvas.shown.iter_mut().zip(&canvas.writes) {
                 shown.apply(write);
             }
@@ -1756,6 +1767,12 @@ impl World {
     /// Le catene degli sprite per il semiquadro `parity`: la coppia che cade, al pixel, i quadrati
     /// e i petali.
     fn prepare_sprites(&mut self, parity: u8) {
+        self.prepare_pair(parity);
+        self.prepare_petals(parity);
+    }
+
+    /// Le catene della coppia e dei quadrati per il semiquadro `parity`.
+    fn prepare_pair(&mut self, parity: u8) {
         let pair = self.look.pair(&self.game, self.pace.fifths());
         let now = pair.map(|(place, _)| (place.kinds.pivot.index(), place.kinds.satellite.index()));
         let next = self.game.next_pairs().first().map(|kinds| (kinds.pivot.index(), kinds.satellite.index()));
@@ -1820,7 +1837,13 @@ impl World {
             }
             canvas.writes[channel] = write;
         }
-        // I petali, sullo sprite 6: più pezzi che cambiano a ogni semiquadro, la catena intera.
+    }
+
+    /// La catena dei petali, sullo sprite 6, per il semiquadro `parity`: più pezzi che cambiano a
+    /// ogni semiquadro, la catena intera.
+    fn prepare_petals(&mut self, parity: u8) {
+        let canvas = self.canvas.get();
+        let origin = Origin::PAL;
         if self.petal_wait == 0 && !self.petals.is_empty() {
             let chain = &mut canvas.chains[PETALS];
             chain.begin();
