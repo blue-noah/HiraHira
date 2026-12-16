@@ -13,6 +13,8 @@
 //! dell'hardware qui restano i fiori posati, quelli che il vento porta via, nei colori dello
 //! sboccio, e i quadrati di dove atterrerà la coppia, nelle celle vuote.
 
+use hirahira_core::Position;
+
 use crate::formats::CLEAR;
 use crate::look::{CELL_HEIGHT, CELL_WIDTH, FIELD, FLOWER, FLOWER_INSET, Frame, Placed, Sprite, outline};
 
@@ -127,6 +129,17 @@ pub fn stacks(sprites: &[Placed]) -> [Stack; CELLS] {
     let mut stacks = [Stack::EMPTY; CELLS];
     stacks_into(sprites, &mut stacks);
     stacks
+}
+
+/// Mette `sprite` nella pila della cella `position`, fermo: come [`stacks_into`] per uno sprite
+/// di cella senza discesa ([`crate::look::field_cells`]), senza passare dalle coordinate dello
+/// schermo. Le celle nascoste sopra il campo non hanno pila.
+pub fn stack_cell(stacks: &mut [Stack; CELLS], sprite: Sprite, position: Position) {
+    let row = usize::from(position.row.index());
+    if row < ROWS {
+        stacks[(ROWS - 1 - row) * COLUMNS + usize::from(position.column.index())]
+            .push(Layer { sprite, dy: 0 });
+    }
 }
 
 /// Come [`stacks`], in `stacks`: sull'Amiga un array restituito si copia con `memcpy`.
@@ -341,6 +354,33 @@ mod tests {
         let open = Layer { sprite: Sprite::Blossom { place: 0, frame: Frame::Open }, dy: 0 };
         assert_eq!(stack(&layers[5..7]).unblown(), stack(&[open, layers[4]]));
         assert_eq!(Stack::default(), Stack::EMPTY);
+    }
+
+    #[test]
+    fn the_cells_of_the_game_stack_like_the_sprites_of_the_field() {
+        use crate::look::{Look, field_cells};
+        use hirahira_core::{Buttons, Game, Phase, Rules};
+        let mut game = Game::new(Rules::default(), 2026).unwrap();
+        let look = Look::new();
+        let moves = [
+            Buttons::NONE,
+            Buttons::LEFT,
+            Buttons::RIGHT,
+            Buttons::ROTATE_CLOCKWISE,
+            Buttons::ROTATE_COUNTER_CLOCKWISE,
+            Buttons::SOFT_DROP,
+        ];
+        let (mut random, mut clearing, mut sweeping) = (12_345_u32, 0, 0);
+        for _ in 0..20_000 {
+            random = random.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+            game.step(moves[(random >> 16) as usize % moves.len()]);
+            clearing += usize::from(matches!(game.phase(), Phase::Clearing(_)));
+            sweeping += usize::from(matches!(game.phase(), Phase::Sweeping));
+            let mut direct = [Stack::EMPTY; CELLS];
+            field_cells(&game, |sprite, position| stack_cell(&mut direct, sprite, position));
+            assert_eq!(direct, stacks(look.sprites(&game, false).as_slice()));
+        }
+        assert!(clearing > 0 && sweeping > 0, "raffiche {clearing}, onde {sweeping}");
     }
 
     #[test]

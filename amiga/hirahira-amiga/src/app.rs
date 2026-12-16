@@ -2291,9 +2291,15 @@ impl World {
             canvas.debug_stale[back] = self.debug.mode != Mode::Off;
         }
         let canvas = self.canvas.get();
-        self.look.sprites_into(&self.game, false, &mut canvas.frame_sprites);
+        // Le pile delle celle direttamente dalla partita, senza la lista degli sprite: nel campo,
+        // senza la coppia, ogni sprite sta fermo nella sua cella. La lista tiene le anteprime.
+        canvas.frame_stacks.fill(Stack::EMPTY);
+        look::field_cells(&self.game, |sprite, position| {
+            field::stack_cell(&mut canvas.frame_stacks, sprite, position);
+        });
+        canvas.frame_sprites.clear();
+        look::previews_into(&self.game, &mut canvas.frame_sprites);
         let ema = Ema::of(canvas.frame_sprites.as_slice(), self.game.score());
-        field::stacks_into(canvas.frame_sprites.as_slice(), &mut canvas.frame_stacks);
         let (under_field, under_ema) = self.under_surfaces();
         let surfaces = [display.surface(back), display.surface(1 - back)];
         let canvas = self.canvas.get();

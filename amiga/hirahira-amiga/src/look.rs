@@ -136,6 +136,11 @@ impl Sprites {
         &self.items[..self.len]
     }
 
+    /// Torna vuota.
+    pub const fn clear(&mut self) {
+        self.len = 0;
+    }
+
     fn push(&mut self, placed: Placed) {
         if let Some(slot) = self.items.get_mut(self.len) {
             *slot = placed;
@@ -233,25 +238,12 @@ impl Look {
     /// Come [`Look::sprites`], in `sprites`: sull'Amiga una lista restituita si copia con
     /// `memcpy`, e il disegno la chiedeva a ogni semiquadro.
     pub fn sprites_into(&self, game: &Game, pair_too: bool, sprites: &mut Sprites) {
-        sprites.len = 0;
-        let progress = game.progress();
-        let phase = game.phase();
-        let board = game.board();
-        for position in Position::all() {
-            if let Some(sprite) = settled(&phase, position, board.cell(position)) {
-                sprites.cell(sprite, position, 0);
-            }
-        }
-        if let Phase::Playing(pair) = phase {
-            for landing in pair.landing(board) {
-                if landing.position != pair.pivot() && landing.position != pair.satellite() {
-                    sprites.cell(Sprite::Outline { place: landing.blossom.index() }, landing.position, 0);
-                }
-            }
-        }
-        if let Phase::Playing(pair) = phase
+        sprites.clear();
+        field_cells(game, |sprite, position| sprites.cell(sprite, position, 0));
+        if let Phase::Playing(pair) = game.phase()
             && pair_too
         {
+            let progress = game.progress();
             // La coppia scende con continuità tra una riga e l'altra.
             let drop = i16::try_from(
                 u32::from(progress.elapsed) * u32::from(CELL_HEIGHT.cast_unsigned())
@@ -263,25 +255,49 @@ impl Look {
             sprites.cell(Sprite::Blossom { place: kinds.pivot.index(), frame }, pair.pivot(), drop);
             sprites.cell(Sprite::Blossom { place: kinds.satellite.index(), frame }, pair.satellite(), drop);
         }
-        // Le anteprime nell'ema: la prossima coppia aperta, quella dopo in bocciolo.
-        let next = game.next_pairs();
-        let previews = [(0, Frame::Open, PREVIEWS[0]), (1, Frame::Bud, PREVIEWS[1])];
-        for (index, frame, (x, y)) in previews {
-            if let Some(kinds) = next.get(index) {
-                sprites.push(Placed {
-                    sprite: Sprite::Blossom { place: kinds.satellite.index(), frame },
-                    x,
-                    y,
-                    skip: 0,
-                });
-                let below = Placed {
-                    sprite: Sprite::Blossom { place: kinds.pivot.index(), frame },
-                    x,
-                    y: y + FLOWER,
-                    skip: 0,
-                };
-                sprites.push(below);
+        previews_into(game, sprites);
+    }
+}
+
+/// Gli sprite delle celle senza la coppia che scende: i fiori posati, quelli che il vento porta
+/// via e i quadrati d'arrivo, ognuno fermo nella sua cella, nell'ordine in cui si disegnano.
+pub fn field_cells(game: &Game, mut each: impl FnMut(Sprite, Position)) {
+    let phase = game.phase();
+    let board = game.board();
+    for position in Position::all() {
+        if let Some(sprite) = settled(&phase, position, board.cell(position)) {
+            each(sprite, position);
+        }
+    }
+    if let Phase::Playing(pair) = phase {
+        for landing in pair.landing(board) {
+            if landing.position != pair.pivot() && landing.position != pair.satellite() {
+                each(Sprite::Outline { place: landing.blossom.index() }, landing.position);
             }
+        }
+    }
+}
+
+/// Le anteprime nell'ema, in fondo a `sprites`: la prossima coppia aperta, quella dopo in
+/// bocciolo.
+pub fn previews_into(game: &Game, sprites: &mut Sprites) {
+    let next = game.next_pairs();
+    let previews = [(0, Frame::Open, PREVIEWS[0]), (1, Frame::Bud, PREVIEWS[1])];
+    for (index, frame, (x, y)) in previews {
+        if let Some(kinds) = next.get(index) {
+            sprites.push(Placed {
+                sprite: Sprite::Blossom { place: kinds.satellite.index(), frame },
+                x,
+                y,
+                skip: 0,
+            });
+            let below = Placed {
+                sprite: Sprite::Blossom { place: kinds.pivot.index(), frame },
+                x,
+                y: y + FLOWER,
+                skip: 0,
+            };
+            sprites.push(below);
         }
     }
 }
