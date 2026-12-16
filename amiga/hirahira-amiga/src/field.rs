@@ -114,11 +114,11 @@ pub fn stacks(sprites: &[Placed]) -> [Stack; CELLS] {
 }
 
 /// Porta verso `stacks`, che cosa dovrebbe esserci, le celle di `composed`, che cosa c'è nel
-/// fotogramma che si disegna. Prima, sempre, le celle dove un quadrato di atterraggio compare o se
-/// ne va: così il quadrato segue la coppia nel fotogramma stesso in cui lei cambia colonna o
-/// atterra. Poi al più `budget` celle: quelle che cambiano per il gioco, dal basso, poi quelle che
-/// tornano al dipinto dopo lo sboccio, poi quelle che vanno nei colori dello sboccio, dall'alto,
-/// come un'onda.
+/// fotogramma che si disegna, al più `budget` celle. Prima, sempre, anche oltre, le celle dove un
+/// quadrato di atterraggio compare o se ne va: così il quadrato segue la coppia nel fotogramma
+/// stesso in cui lei cambia colonna o atterra. Poi, nel resto, le celle che cambiano per il gioco,
+/// dal basso, quelle che tornano al dipinto dopo lo sboccio, e quelle che vanno nei colori dello
+/// sboccio, dall'alto, come un'onda.
 pub fn advance(stacks: &[Stack; CELLS], composed: &mut [Option<Stack>; CELLS], budget: usize) {
     let squared = |stack: &Stack| stack.layers().any(|layer| matches!(layer.sprite, Sprite::Outline { .. }));
     let mut changed = [(0_u8, 0_u8); CELLS];
@@ -138,6 +138,7 @@ pub fn advance(stacks: &[Stack; CELLS], composed: &mut [Option<Stack>; CELLS], b
     }
     let changed = &changed[..count];
     let class = |wanted: u8| move |&&(_, class): &&(u8, u8)| class == wanted;
+    let budget = budget.saturating_sub(changed.iter().filter(class(3)).count());
     let rest = changed
         .iter()
         .rev()
@@ -302,7 +303,7 @@ mod tests {
     }
 
     #[test]
-    fn landing_squares_come_and_go_beyond_the_budget_and_the_rest_waits_from_the_bottom() {
+    fn landing_squares_come_and_go_first_and_the_rest_waits_from_the_bottom() {
         let square = |place| Sprite::Outline { place };
         let mut stacks = [Stack::EMPTY; CELLS];
         for stack in stacks.iter_mut().take(10) {
@@ -315,11 +316,14 @@ mod tests {
         let mut old = Stack::EMPTY;
         old.push(Layer { sprite: square(3), dy: 0 });
         composed[30] = Some(old);
-        advance(&stacks, &mut composed, 4);
+        advance(&stacks, &mut composed, 2);
         assert_eq!(
             (composed[40], composed[41], composed[30]),
-            (Some(stacks[40]), Some(stacks[41]), Some(Stack::EMPTY))
+            (Some(stacks[40]), Some(stacks[41]), Some(Stack::EMPTY)),
+            "tre celle di quadrati, anche oltre le due"
         );
+        assert!((0..10).all(|index| composed[index] == Some(Stack::EMPTY)), "il resto aspetta");
+        advance(&stacks, &mut composed, 4);
         let done: Vec<usize> = (0..10).filter(|&index| composed[index] == Some(stacks[index])).collect();
         assert_eq!(done, [6, 7, 8, 9], "quattro celle, dal basso");
         advance(&stacks, &mut composed, CELLS);
