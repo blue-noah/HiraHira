@@ -30,6 +30,7 @@ pub mod mount;
 pub mod pack;
 pub mod palette;
 pub mod planar;
+pub mod quality;
 pub mod quantize;
 
 use std::fmt;
