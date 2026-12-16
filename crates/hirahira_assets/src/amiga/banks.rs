@@ -11,9 +11,10 @@
 //! un colore che copre molti pixel tira a sé un centro. Ogni colore si arrotonda a 24 bit, come i
 //! registri AGA, e ogni pixel prende il colore del banco più vicino.
 //!
-//! **I fiori** arrivano da una sola funzione, [`flowers`], a piena profondità di colore, 40 × 40
-//! con la maschera e il contorno: è il confine con la riduzione dei modelli, che può cambiare
-//! senza toccare la scelta dei colori.
+//! **I fiori** arrivano da una sola funzione, [`flowers`], dalle celle a pieno colore della
+//! stagione ([`Cells`], il file intermedio `cells/blossoms-<stagione>.png`): 40 × 40, con la
+//! maschera, le mezzetinte dell'orlo e il contorno già decisi. È il confine con la riduzione dei
+//! modelli, che può cambiare senza toccare la scelta dei colori.
 //!
 //! **Il file** `sprites-<stagione>.hhb` ([`encode`]): `HHBK`, la versione, il lato di una cella,
 //! i fiori, i fotogrammi per fiore e le parole per piano di una riga, a 16 bit big-endian; poi i 15
@@ -24,15 +25,15 @@
 //! i fiori insieme non stanno nella Chip RAM di un A1200 di serie, e un fiore intero alla volta
 //! salta semiquadri sul 68030.
 
-use super::blossoms::{BUD, OUTLINE, OUTLINE_SHARE, ROWS, SHOWN, SLOTS, Shrunk};
-use super::colour::{Lab, Rgb, lab, nearest, oklab, rgb_of};
+use super::blossoms::{COLUMNS, Cells, Pixel, ROWS};
+use super::colour::{Lab, Rgb, lab, nearest, rgb_of};
 use super::pack::pack;
 use super::quantize;
 
 /// I colori di un banco, oltre al trasparente.
 pub const COLOURS: usize = 15;
 /// I fiori di una stagione: i sei posti e la brina.
-pub const FLOWERS: usize = SLOTS as usize + 1;
+pub const FLOWERS: usize = COLUMNS as usize;
 /// I fotogrammi di un fiore: aperto, aperto per 2/3 e per 1/3, bocciolo, girato di 30° e di 60°.
 /// La brina ha solo il bocciolo; gli altri suoi fotogrammi sono vuoti.
 pub const FRAMES: usize = ROWS as usize;
@@ -62,67 +63,19 @@ pub struct Banked {
     pub frames: Vec<Vec<u8>>,
 }
 
-/// I fiori della stagione di `cells`, a piena profondità di colore, con la brina `frost` per
-/// ultima: i pixel coperti almeno a metà, poi il contorno di [`OUTLINE`] pixel a destra e sotto,
-/// nel colore più scuro tra quelli del fiore (il [`OUTLINE_SHARE`] dei pixel più scuri).
+/// I fiori della stagione di `cells`, a piena profondità di colore: i sei posti e la brina, una
+/// colonna l'uno, fiore e contorno come sono nelle celle.
 #[must_use]
-pub fn flowers(cells: &Shrunk, frost: &[Option<Lab>]) -> Vec<Flower> {
+pub fn flowers(cells: &Cells) -> Vec<Flower> {
     let side = usize::from(cells.cell);
-    let mut flowers: Vec<Flower> = (0..SLOTS)
-        .map(|slot| {
+    (0..COLUMNS)
+        .map(|column| {
             let frames = (0..ROWS)
-                .map(|frame| {
-                    cells
-                        .cell(slot, frame)
-                        .into_iter()
-                        .map(|pixel| (pixel[3] >= SHOWN).then(|| unpremultiplied(pixel)))
-                        .collect()
-                })
+                .map(|row| cells.cell(column, row).into_iter().map(Pixel::colour).collect())
                 .collect();
             Flower { side, frames }
         })
-        .collect();
-    let mut frosted = vec![vec![None; side * side]; FRAMES];
-    frosted[usize::from(BUD)] = frost.to_vec();
-    flowers.push(Flower { side, frames: frosted });
-    for flower in &mut flowers {
-        outline(flower);
-    }
-    flowers
-}
-
-/// Il colore di un pixel premoltiplicato in luce lineare, senza l'alfa, in Oklab.
-fn unpremultiplied([r, g, b, alpha]: [f32; 4]) -> Lab {
-    oklab([r, g, b].map(|channel| (channel / alpha.max(f32::EPSILON)).clamp(0.0, 1.0)))
-}
-
-/// Il contorno del fiore: in [`OUTLINE`] passate, ogni pixel vuoto con un pixel pieno a sinistra
-/// o sopra prende il colore del contorno.
-fn outline(flower: &mut Flower) {
-    let side = flower.side;
-    let mut shown: Vec<Lab> = flower.frames.iter().flatten().flatten().copied().collect();
-    if shown.is_empty() {
-        return;
-    }
-    shown.sort_by(|first, second| first[0].total_cmp(&second[0]));
-    #[allow(
-        clippy::cast_precision_loss,
-        clippy::cast_possible_truncation,
-        clippy::cast_sign_loss,
-        reason = "una parte di pochi pixel"
-    )]
-    let tone = shown[((shown.len() as f32 * OUTLINE_SHARE) as usize).min(shown.len() - 1)];
-    for frame in &mut flower.frames {
-        for _ in 0..OUTLINE {
-            let filled: Vec<bool> = frame.iter().map(Option::is_some).collect();
-            for at in (0..frame.len()).filter(|&at| !filled[at]) {
-                let (x, y) = (at % side, at / side);
-                if (x > 0 && filled[at - 1]) || (y > 0 && filled[at - side]) {
-                    frame[at] = Some(tone);
-                }
-            }
-        }
-    }
+        .collect()
 }
 
 /// Il banco di `flower`: al più [`COLOURS`] colori a 24 bit, e ogni pixel nel più vicino.
@@ -188,55 +141,52 @@ pub fn encode(banked: &[Banked], side: usize) -> Vec<u8> {
 
 #[cfg(test)]
 mod tests {
-    use super::super::blossoms::FRAMES as MODEL_FRAMES;
+    use super::super::blossoms::BUD;
     use super::super::colour::distance;
     use super::super::pack::unpack::unpack;
     use super::*;
 
-    fn shrunk(side: u16) -> Shrunk {
-        let width = usize::from(side * SLOTS);
-        let height = usize::from(side * MODEL_FRAMES);
-        let pixels = (0..width * height)
-            .map(|at| {
-                let (x, y) = (at % width, at / width);
-                let (cell, inside) = (x / usize::from(side), (x % usize::from(side), y % usize::from(side)));
-                if inside.0 < 2
-                    || inside.1 < 2
-                    || inside.0 >= usize::from(side) - 3
-                    || inside.1 >= usize::from(side) - 3
-                {
-                    return [0.0; 4];
+    /// Celle di lato `side`: in ogni cella dei posti un quadrato nel colore della colonna, con il
+    /// contorno a destra; nella colonna della brina solo il bocciolo.
+    fn cells(side: u16) -> Cells {
+        let mut cells = Cells::new(side);
+        let (cell, width) = (usize::from(side), cells.width());
+        for (at, pixel) in cells.pixels.iter_mut().enumerate() {
+            let (x, y) = (at % width, at / width);
+            let (column, inside) = (x / cell, (x % cell, y % cell));
+            if column == usize::from(COLUMNS) - 1 && y / cell != usize::from(BUD) {
+                continue;
+            }
+            #[allow(clippy::cast_precision_loss, reason = "piccoli indici")]
+            let shade = (column as f32 + 1.0) / 8.0 + (inside.0 % 3) as f32 / 40.0;
+            if (2..cell - 3).contains(&inside.1) {
+                if (2..cell - 3).contains(&inside.0) {
+                    *pixel = Pixel::Flower([shade, 0.1, -0.05]);
+                } else if inside.0 == cell - 3 {
+                    *pixel = Pixel::Outline([0.1, 0.0, 0.0]);
                 }
-                #[allow(clippy::cast_precision_loss, reason = "piccoli indici")]
-                let shade = (cell as f32 + 1.0) / 8.0 + (inside.0 % 3) as f32 / 40.0;
-                [shade, shade * 0.5, 0.2, 1.0]
-            })
-            .collect();
-        Shrunk { cell: side, pixels }
+            }
+        }
+        cells
     }
 
     #[test]
-    fn a_season_has_six_flowers_and_the_frost_with_six_frames_and_an_outline() {
-        let side = 8;
-        let frost = vec![Some([0.9, 0.0, -0.02]); 64];
-        let flowers = flowers(&shrunk(side), &frost);
+    fn a_season_has_six_flowers_and_the_frost_with_six_frames_as_the_cells_have_them() {
+        let flowers = flowers(&cells(8));
         assert_eq!(flowers.len(), FLOWERS);
         assert!(flowers.iter().all(|flower| flower.frames.len() == FRAMES && flower.side == 8));
         let frame = &flowers[0].frames[0];
-        assert!(frame[2 * 8 + 1].is_none(), "a sinistra del fiore niente contorno");
-        let edge = frame[2 * 8 + 5].expect("il contorno a destra");
-        assert_eq!(frame[2 * 8 + 6], Some(edge), "due pixel");
-        assert!(frame[7 * 8 + 7].is_none(), "fuori dai due pixel");
+        assert!(frame[2 * 8 + 1].is_none(), "fuori dal fiore");
+        assert_eq!(frame[2 * 8 + 2], Some([0.175, 0.1, -0.05]), "il fiore");
+        assert_eq!(frame[2 * 8 + 5], Some([0.1, 0.0, 0.0]), "il contorno");
         let frosted = &flowers[FLOWERS - 1];
-        assert_eq!(frosted.frames[usize::from(BUD)], frost, "la brina piena non ha posto per il contorno");
+        assert!(frosted.frames[usize::from(BUD)].iter().any(Option::is_some), "il bocciolo della brina");
         assert!(frosted.frames[0].iter().all(Option::is_none), "la brina ha solo il bocciolo");
     }
 
     #[test]
-    fn a_flower_without_pixels_has_no_outline_and_an_empty_bank() {
-        let mut flower = Flower { side: 4, frames: vec![vec![None; 16]; FRAMES] };
-        outline(&mut flower);
-        let banked = bank(&flower);
+    fn a_flower_without_pixels_has_an_empty_bank() {
+        let banked = bank(&Flower { side: 4, frames: vec![vec![None; 16]; FRAMES] });
         assert!(banked.colours.is_empty());
         assert!(banked.frames.iter().flatten().all(|slot| *slot == 0));
     }
@@ -244,7 +194,7 @@ mod tests {
     #[test]
     fn each_pixel_takes_the_nearest_of_at_most_fifteen_colours_of_its_own() {
         let side = 8;
-        let flowers = flowers(&shrunk(side), &[]);
+        let flowers = flowers(&cells(side));
         let banked = bank(&flowers[2]);
         assert!(!banked.colours.is_empty() && banked.colours.len() <= COLOURS);
         let labs: Vec<Lab> = banked.colours.iter().map(|colour| lab(*colour)).collect();

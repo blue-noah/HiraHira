@@ -1,26 +1,37 @@
-//! Disegna i modelli da cui `hirahira-assets amiga` ricava fiori e font per l'Amiga:
+//! Disegna le sorgenti da cui `hirahira-assets amiga` ricava fiori, brina e font per l'Amiga:
 //!
-//! - `blossoms-<stagione>.png`: i sei fiori di ogni stagione del giardino giapponese, una colonna
-//!   per posto e una riga per fotogramma (aperto, aperto per due terzi e per un terzo, bocciolo,
-//!   girato di 30° e di 60°), in tessere di [`TILE`] pixel, quattro volte la cella da 40 dello
-//!   schermo hires dell'Amiga, con l'alfa. L'ultima riga ha solo la prima tessera: il bocciolo con
-//!   la brina (`Image::Frost`), uguale in tutte le stagioni. I fiori sono stretti di 15/16 in
-//!   orizzontale: i pixel PAL sono più larghi che alti, e sullo schermo tornano tondi. Lasciano due
-//!   pixel per lato al contorno, che aggiunge `hirahira-assets`: alti 36 pixel, 38 con il contorno.
-//!   Le forme fini che nelle celle piccole si perdono sono semplificate in rig fatti apposta
-//!   ([`small`]): il gioco non li usa.
+//! - `masters/`: i modelli dei fiori in massima qualità, una tessera di [`SIDE`] pixel per file,
+//!   trentadue volte la cella da 40 dello schermo hires. Ogni tessera si disegna con lo shader a
+//!   pennellate del desktop, [`SUPER`] volte più grande, su un dipinto nero e su uno bianco: dalla
+//!   differenza esce l'alfa ([`unmix`]); poi si riduce di [`SUPER`] facendo la media in luce
+//!   lineare con l'alfa premoltiplicata. I fiori sono **tondi**: la stretta di 15/16 dei pixel PAL
+//!   la fa `hirahira-assets` riducendo alla cella, nella stessa passata, così anche i fotogrammi
+//!   girati si stringono lungo l'orizzontale dello schermo. Lasciano il posto al contorno come
+//!   prima: alti 36 pixel su 40 una volta ridotti. In `masters/`:
+//!   - `masters.txt`, l'intestazione: il formato e la sua versione, il lato della tessera, il
+//!     supercampionamento, la codifica dei pixel;
+//!   - `<stagione>/<fotogramma>-<posto>.png`, i sei fiori di ogni stagione del giardino
+//!     giapponese in sei fotogrammi (0 aperto, 1 aperto per 2/3, 2 per 1/3, 3 bocciolo, 4 girato
+//!     di 30°, 5 di 60°), con i rig per l'Amiga: le forme fini che nelle celle piccole si perdono
+//!     sono semplificate in rig fatti apposta ([`small`]), che il desktop non usa;
+//!   - `frost.png`, il bocciolo con la brina (`Image::Frost`), uguale in tutte le stagioni, e
+//!     `frost-simple.png`, la brina semplice ([`FROST_SIMPLE`]), una proposta che il gioco non usa
+//!     se non la si sceglie.
+//!
+//!   Le tessere sono PNG RGBA a 16 bit in luce lineare con l'alfa premoltiplicata: non si guardano
+//!   con un visore, si leggono con `hirahira_assets::amiga::masters`. Sono grandi, e stanno fuori
+//!   dal repository (`.gitignore`); `assets/art/amiga/masters.sha256` ne tiene l'impronta.
 //! - `font-<misura>.png` e `font-<misura>.txt`: le lettere dell'ASCII stampabile di EB Garamond,
-//!   con l'em alto `<misura>` pixel e stretto anch'esso di 15/16, come copertura da 0 a 255 in una
-//!   griglia di 16 × 6 celle; nel testo, l'origine della penna nella cella e la linea di base, poi
-//!   una riga per lettera, il codice e l'avanzamento in pixel.
+//!   con l'em alto `<misura>` pixel e stretto di 15/16, come copertura da 0 a 255 in una griglia di
+//!   16 × 6 celle; nel testo, l'origine della penna nella cella e la linea di base, poi una riga
+//!   per lettera, il codice e l'avanzamento in pixel. Le lettere si riempiono qui, senza GPU, con
+//!   8 × 8 campioni per pixel.
 //!
-//! `cargo run --release -p hirahira_render --example amiga -- assets/art/amiga [--catalogue]`
+//! `cargo run --release -p hirahira_render --example amiga -- assets/art/amiga`, o `make assets`
+//! dalla radice del repository.
 //!
-//! Con `--catalogue` i fiori si disegnano con i rig del catalogo, per confrontarli.
-//!
-//! I fiori si disegnano due volte, su un dipinto nero e su uno bianco: dalla differenza esce l'alfa,
-//! esatta anche ai bordi sfumati. Le lettere si riempiono qui, senza GPU, con 8 × 8 campioni per
-//! pixel.
+//! Lo stesso renderer sulla stessa macchina dà gli stessi byte; un'altra GPU può cambiare
+//! l'ultimo bit di qualche pixel, e allora l'impronta.
 
 use core::future::{Future, ready};
 use std::fmt::Write as _;
@@ -28,33 +39,37 @@ use std::path::{Path, PathBuf};
 
 use hirahira_core::{PairKinds, Variety};
 use hirahira_game::{Background, Bloom, Image, Morph, Scene, Sprite};
-use hirahira_garden::{Blossom, Fill, Palette, Rig, Season, Shape, Whorl};
+use hirahira_garden::{Blossom, Fill, Palette, Rgb, Rig, Season, Shape, Whorl};
 use hirahira_render::{Error, Gallery, Layout, Letters, Line, Painting, Rigs};
 
 /// Il lato di una cella dell'Amiga, sullo schermo hires.
-const CELL: u32 = 40;
+pub(crate) const CELL: u32 = 40;
 /// I pixel del contorno che aggiunge `hirahira-assets`, a destra e sotto.
 const OUTLINE: u32 = 2;
-/// Il lato di una tessera del modello: quattro volte la cella dell'Amiga.
-const TILE: u32 = 4 * CELL;
 /// Quanto è grande un fiore nella tessera: un fiore pieno occupa 15/16 della cella, qui 36 pixel
 /// su 40 invece di 37,5, così il contorno di due pixel ci sta.
 #[allow(clippy::cast_precision_loss, reason = "numeri piccoli")]
-const ROOM: f32 = (CELL - 2 * OUTLINE) as f32 / (CELL as f32 * 15.0 / 16.0);
+pub(crate) const ROOM: f32 = (CELL - 2 * OUTLINE) as f32 / (CELL as f32 * 15.0 / 16.0);
 /// Il rapporto tra altezza e larghezza di un pixel PAL hires interlacciato su uno schermo 4:3:
 /// 640 × 512 pixel riempiono un 4:3, quindi un pixel è largo (4/3) / (640/512) = 16/15 della sua
 /// altezza.
-const PAL_SQUEEZE: f32 = 15.0 / 16.0;
-/// La finestra: celle abbastanza grandi per le tessere da 160 pixel, con il campo che comincia su
-/// un pixel intero.
-const WINDOW: (u32, u32) = (2200, 2720);
+pub(crate) const PAL_SQUEEZE: f32 = 15.0 / 16.0;
+/// Il lato di una tessera dei modelli: trentadue volte la cella dell'Amiga.
+pub(crate) const SIDE: u32 = 32 * CELL;
+/// Di quanto si disegna più grande, prima di ridurre: quattro campioni per pixel, oltre all'orlo
+/// sfumato dello shader.
+pub(crate) const SUPER: u32 = 2;
+/// La versione del formato dei modelli, in `masters.txt`: la legge `hirahira_assets`.
+const MASTERS_VERSION: u32 = 1;
 /// Le misure del font, in pixel per em.
 const FONT_SIZES: [u32; 2] = [12, 18];
 /// Lati dei campioni per pixel delle lettere.
 const SAMPLES: u32 = 8;
+/// Le righe del campo dove stanno i centri delle due tessere di ogni istantanea, dal basso.
+pub(crate) const ROWS: [f32; 2] = [3.0, 9.0];
 
 /// Un dipinto di un solo colore per ogni stagione.
-struct Plain(u8);
+pub(crate) struct Plain(pub(crate) u8);
 
 impl Gallery for Plain {
     type Error = Error;
@@ -65,94 +80,215 @@ impl Gallery for Plain {
     }
 }
 
-/// Un fotogramma: come si apre il fiore, quanto è girato e se è la riga della brina.
+/// Un fotogramma: come si apre il fiore e quanto è girato.
 #[derive(Clone, Copy)]
-struct Frame {
-    open: f32,
-    turn: f32,
-    frost: bool,
+pub(crate) struct Frame {
+    pub(crate) open: f32,
+    pub(crate) turn: f32,
 }
 
-const FRAMES: [Frame; 7] = [
-    Frame { open: 1.0, turn: 0.0, frost: false },
-    Frame { open: 2.0 / 3.0, turn: 0.0, frost: false },
-    Frame { open: 1.0 / 3.0, turn: 0.0, frost: false },
-    Frame { open: 0.0, turn: 0.0, frost: false },
-    Frame { open: 1.0, turn: 30.0, frost: false },
-    Frame { open: 1.0, turn: 60.0, frost: false },
-    Frame { open: 1.0, turn: 0.0, frost: true },
+/// I fotogrammi del gioco: aperto, aperto per 2/3 e per 1/3, bocciolo, girato di 30° e di 60°.
+pub(crate) const FRAMES: [Frame; 6] = [
+    Frame { open: 1.0, turn: 0.0 },
+    Frame { open: 2.0 / 3.0, turn: 0.0 },
+    Frame { open: 1.0 / 3.0, turn: 0.0 },
+    Frame { open: 0.0, turn: 0.0 },
+    Frame { open: 1.0, turn: 30.0 },
+    Frame { open: 1.0, turn: 60.0 },
 ];
 
+/// Una tessera da disegnare: l'immagine, il fotogramma e dove va nella tavola.
+#[derive(Clone, Copy)]
+pub(crate) struct Tile {
+    pub(crate) image: Image,
+    pub(crate) frame: Frame,
+    pub(crate) column: u32,
+    pub(crate) row: u32,
+}
+
+/// Un pixel in luce lineare con l'alfa premoltiplicata.
+pub(crate) type Linear = [f32; 4];
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let arguments: Vec<String> = std::env::args().skip(1).collect();
-    let out = PathBuf::from(arguments.first().ok_or("manca la cartella")?);
-    let rigs: Rigs = if arguments.iter().any(|argument| argument == "--catalogue") {
-        hirahira_render::catalogue
-    } else {
-        small
-    };
+    let out = PathBuf::from(std::env::args().nth(1).ok_or("manca la cartella")?);
     std::fs::create_dir_all(&out)?;
-    for season in Season::all().filter(|season| season.arena_index() == 0) {
-        let name = season.set().name.to_lowercase();
-        let pixels = blossoms(season, rigs)?;
-        let (width, height) = (TILE * 6, TILE * 7);
-        save(
-            &out.join(format!("blossoms-{name}.png")),
-            &pixels,
-            width,
-            height,
-            image::ExtendedColorType::Rgba8,
-        )?;
-    }
+    masters(&out.join("masters"))?;
     for size in FONT_SIZES {
         font(&out, size)?;
     }
     Ok(())
 }
 
-/// I fiori di una stagione, staccati dallo sfondo, in sRGB con l'alfa non premoltiplicata.
-fn blossoms(season: Season, rigs: Rigs) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
-    let (width, height) = WINDOW;
+/// I modelli dei fiori e delle brine in `out`, con l'intestazione `masters.txt`.
+fn masters(out: &Path) -> Result<(), Box<dyn std::error::Error>> {
+    std::fs::create_dir_all(out)?;
+    let window = window(SIDE * SUPER);
+    let open = [Tile { image: Image::Frost, frame: FRAMES[0], column: 0, row: 0 }];
+    for season in Season::all().filter(|season| season.arena_index() == 0) {
+        let name = season.set().name.to_lowercase();
+        let folder = out.join(&name);
+        std::fs::create_dir_all(&folder)?;
+        let mut tiles = Vec::new();
+        for (row, frame) in (0_u32..).zip(FRAMES) {
+            for (column, variety) in (0_u32..).zip(Variety::ALL) {
+                tiles.push(Tile { image: Image::Blossom(variety), frame, column, row });
+            }
+        }
+        let drawn = draw_linear(season, small, &tiles, window, (SIDE, SUPER), 1.0)?;
+        for (tile, pixels) in tiles.iter().zip(&drawn) {
+            save_master(&folder.join(format!("{}-{}.png", tile.row, tile.column)), pixels, SIDE)?;
+        }
+    }
+    let season = Season::all().next().ok_or("nessuna stagione")?;
+    let frost = draw_linear(season, small, &open, window, (SIDE, SUPER), 1.0)?;
+    save_master(&out.join("frost.png"), &frost[0], SIDE)?;
+    let simple = [Tile { image: Image::Blossom(Variety::First), ..open[0] }];
+    let simple = draw_linear(season, frost_simple, &simple, window, (SIDE, SUPER), 1.0)?;
+    save_master(&out.join("frost-simple.png"), &simple[0], SIDE)?;
+    let manifest = format!(
+        "# I modelli dei fiori dell'Amiga: l'esempio `amiga` di `hirahira_render` li disegna,\n\
+         # `hirahira_assets::amiga::masters` li legge.\n\
+         format hirahira-amiga-masters {MASTERS_VERSION}\n\
+         tile {SIDE}\n\
+         supersampling {SUPER}\n\
+         pixels png rgba16 linear premultiplied\n"
+    );
+    std::fs::write(out.join("masters.txt"), manifest)?;
+    println!("{}", out.join("masters.txt").display());
+    Ok(())
+}
+
+/// Una tessera in PNG RGBA a 16 bit, in luce lineare con l'alfa premoltiplicata.
+#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "tra 0 e 65535")]
+fn save_master(path: &Path, pixels: &[Linear], side: u32) -> Result<(), Box<dyn std::error::Error>> {
+    let words: Vec<u16> = pixels
+        .iter()
+        .flat_map(|pixel| {
+            let alpha = pixel[3].clamp(0.0, 1.0);
+            pixel.map(|channel| (channel.clamp(0.0, alpha) * 65535.0).round() as u16)
+        })
+        .collect();
+    let image = image::ImageBuffer::<image::Rgba<u16>, _>::from_raw(side, side, words)
+        .ok_or("la tessera non ha la misura giusta")?;
+    let file = std::io::BufWriter::new(std::fs::File::create(path)?);
+    let encoder = image::codecs::png::PngEncoder::new_with_quality(
+        file,
+        image::codecs::png::CompressionType::Fast,
+        image::codecs::png::FilterType::Adaptive,
+    );
+    image.write_with_encoder(encoder)?;
+    println!("{}", path.display());
+    Ok(())
+}
+
+/// La finestra più piccola in cui il campo è largo almeno `drawn` pixel più un margine, con la
+/// cella e gli orli del campo su pixel interi: così le tessere cominciano su un pixel.
+#[allow(clippy::cast_precision_loss, reason = "numeri piccoli")]
+pub(crate) fn window(drawn: u32) -> (u32, u32) {
+    let need = drawn as f32 / 5.5;
+    for height in 2000..8000 {
+        let width = height * 3 / 4;
+        let layout = Layout::new(width, height);
+        let whole = |value: f32| value.fract() == 0.0;
+        if layout.cell >= need && whole(layout.cell) && whole(layout.board.x) && whole(layout.board.y) {
+            return (width, height);
+        }
+    }
+    (5000, 6200)
+}
+
+/// Le tessere `tiles` della stagione, disegnate con i rig `rigs`, due per istantanea, in tessere
+/// di `side` pixel disegnate `factor` volte più grandi e strette di `squeeze` in orizzontale prima
+/// di girarle: luce lineare con l'alfa premoltiplicata.
+#[allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    clippy::cast_precision_loss,
+    reason = "dentro la finestra"
+)]
+pub(crate) fn draw_linear(
+    season: Season,
+    rigs: Rigs,
+    tiles: &[Tile],
+    (width, height): (u32, u32),
+    (side, factor): (u32, u32),
+    squeeze: f32,
+) -> Result<Vec<Vec<Linear>>, Box<dyn std::error::Error>> {
+    let drawn_side = side * factor;
     let layout = Layout::new(width, height);
-    let empty = Vec::new();
-    let sprites = sprites(&layout);
-    let shot = |sprites: &Vec<Sprite>, shade: u8| {
-        hirahira_render::snapshot_in(
-            (&Plain(shade), rigs),
-            &scene(season, sprites.clone()),
-            None,
-            width,
-            height,
-        )
+    let shot = |sprites: Vec<Sprite>, shade: u8| {
+        hirahira_render::snapshot_in((&Plain(shade), rigs), &scene(season, sprites), None, width, height)
     };
-    let (black, white) = (shot(&sprites, 0)?, shot(&sprites, 255)?);
-    let (under_black, under_white) = (shot(&empty, 0)?, shot(&empty, 255)?);
-    let mut sheet = vec![0_u8; (4 * TILE * 6 * TILE * 7) as usize];
-    for (row, sheet_row) in (0..FRAMES.len()).zip(0_u32..) {
-        for (column, sheet_column) in (0..6).zip(0_u32..) {
-            let (left, top) = tile_origin(&layout, column, row);
-            for y in 0..TILE {
-                for x in 0..TILE {
+    let (under_black, under_white) = (shot(Vec::new(), 0)?, shot(Vec::new(), 255)?);
+    let scale = drawn_side as f32 / layout.cell * ROOM;
+    let mut drawn = Vec::new();
+    for pair in tiles.chunks(ROWS.len()) {
+        let sprites: Vec<Sprite> = pair
+            .iter()
+            .zip(ROWS)
+            .map(|(tile, row)| Sprite {
+                scale_x: scale * squeeze,
+                scale_y: scale,
+                rotation: -tile.frame.turn.to_radians(),
+                bloom: Bloom { open: tile.frame.open, ..Bloom::OPEN },
+                ..Sprite::new(tile.image, 3.0, row)
+            })
+            .collect();
+        let (black, white) = (shot(sprites.clone(), 0)?, shot(sprites, 255)?);
+        for row in ROWS.iter().take(pair.len()) {
+            let (centre_x, centre_y) = layout.on_board(3.0, *row);
+            let (left, top) = (centre_x as u32 - drawn_side / 2, centre_y as u32 - drawn_side / 2);
+            let mut big = vec![[0.0_f32; 4]; (drawn_side * drawn_side) as usize];
+            for y in 0..drawn_side {
+                for x in 0..drawn_side {
                     let at = (((top + y) * width + left + x) * 4) as usize;
-                    let rgba = unmix(
+                    let [r, g, b, a] = unmix(
                         &black[at..at + 4],
                         &white[at..at + 4],
                         &under_black[at..at + 4],
                         &under_white[at..at + 4],
                     );
-                    let sheet_x = sheet_column * TILE + x;
-                    let sheet_y = sheet_row * TILE + y;
-                    let to = ((sheet_y * TILE * 6 + sheet_x) * 4) as usize;
-                    sheet[to..to + 4].copy_from_slice(&rgba);
+                    let alpha = f32::from(a) / 255.0;
+                    let linear = |channel: u8| to_linear(f32::from(channel) / 255.0) * alpha;
+                    big[(y * drawn_side + x) as usize] = [linear(r), linear(g), linear(b), alpha];
                 }
             }
+            drawn.push(supersample(&big, side, factor));
         }
     }
-    Ok(sheet)
+    Ok(drawn)
+}
+
+/// La tessera grande, di `side` per `factor` pixel, ridotta di `factor`: la media in luce lineare
+/// con l'alfa premoltiplicata.
+#[allow(clippy::cast_precision_loss, reason = "numeri piccoli")]
+fn supersample(big: &[Linear], side: u32, factor: u32) -> Vec<Linear> {
+    let samples = (factor * factor) as f32;
+    let mut pixels = Vec::with_capacity((side * side) as usize);
+    for y in 0..side {
+        for x in 0..side {
+            let mut sum = [0.0_f32; 4];
+            for dy in 0..factor {
+                for dx in 0..factor {
+                    let pixel = big[((y * factor + dy) * side * factor + x * factor + dx) as usize];
+                    for (total, value) in sum.iter_mut().zip(pixel) {
+                        *total += value;
+                    }
+                }
+            }
+            pixels.push(sum.map(|value| value / samples));
+        }
+    }
+    pixels
+}
+
+/// Un canale sRGB da 0 a 1 in luce lineare.
+pub(crate) fn to_linear(value: f32) -> f32 {
+    if value <= 0.040_45 { value / 12.92 } else { ((value + 0.055) / 1.055).powf(2.4) }
 }
 
 /// Il colore e l'alfa di un pixel disegnato sopra due sfondi diversi: `f = a·c + (1 − a)·b`.
-fn unmix(black: &[u8], white: &[u8], under_black: &[u8], under_white: &[u8]) -> [u8; 4] {
+pub(crate) fn unmix(black: &[u8], white: &[u8], under_black: &[u8], under_white: &[u8]) -> [u8; 4] {
     let value = |bytes: &[u8], channel: usize| f32::from(bytes[channel]) / 255.0;
     let (mut spread, mut seen) = (0.0, 0.0);
     for channel in 0..3 {
@@ -173,48 +309,9 @@ fn to_byte(value: f32) -> u8 {
     (value.clamp(0.0, 1.0) * 255.0).round() as u8
 }
 
-/// L'angolo in alto a sinistra della tessera del posto `column` e del fotogramma `row`, in pixel:
-/// le tessere stanno al centro delle celle del campo, dal basso.
-#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "dentro la finestra")]
-fn tile_origin(layout: &Layout, column: usize, row: usize) -> (u32, u32) {
-    let board = layout.board;
-    let cell = layout.cell as u32;
-    let left = board.x as u32 + column as u32 * cell + (cell - TILE) / 2;
-    let bottom = (board.y + board.height) as u32;
-    let top = bottom - (row as u32 + 1) * cell + (cell - TILE) / 2;
-    (left, top)
-}
-
-/// Un fiore per tessera, grande quanto la tessera.
-#[allow(clippy::cast_precision_loss, reason = "numeri piccoli")]
-fn sprites(layout: &Layout) -> Vec<Sprite> {
-    let scale = TILE as f32 / layout.cell * ROOM;
-    let mut sprites = Vec::new();
-    for (row, frame) in FRAMES.iter().enumerate() {
-        for (column, variety) in Variety::ALL.into_iter().enumerate() {
-            let x = column as f32 + 0.5;
-            let y = row as f32 + 0.5;
-            let image = match (frame.frost, column) {
-                (false, _) => Image::Blossom(variety),
-                (true, 0) => Image::Frost,
-                (true, _) => continue,
-            };
-            let sprite = Sprite::new(image, x, y);
-            sprites.push(Sprite {
-                scale_x: scale * PAL_SQUEEZE,
-                scale_y: scale,
-                rotation: -frame.turn.to_radians(),
-                bloom: Bloom { open: frame.open, ..Bloom::OPEN },
-                ..sprite
-            });
-        }
-    }
-    sprites
-}
-
 /// La scena della stagione, con la luce bianca: sull'Amiga i fiori hanno gli stessi colori in tutte
 /// le stagioni.
-fn scene(season: Season, sprites: Vec<Sprite>) -> Scene {
+pub(crate) fn scene(season: Season, sprites: Vec<Sprite>) -> Scene {
     Scene {
         background: Background { season, previous: season, mix: 1.0, tint: [1.0; 3] },
         sprites,
@@ -317,7 +414,7 @@ fn save(
 
 /// I rig dei fiori per le celle piccole dell'Amiga: quelli del catalogo, tranne i fiori con forme fini
 /// che a quella misura si perdono, semplificati con gli stessi colori.
-fn small(blossom: Blossom) -> &'static Rig {
+pub(crate) fn small(blossom: Blossom) -> &'static Rig {
     match blossom.flower().name {
         "asebi" => &ASEBI,
         "fuji" => &FUJI,
@@ -463,3 +560,37 @@ static RYU_NO_TAMA: Rig = Rig {
         dot([-0.14, -0.2], 0.1, RYU_GLINT),
     ],
 };
+
+/// I toni del ghiaccio dell'Amiga (`hirahira_assets::amiga::palette::ICE`), dal più chiaro.
+const ICE: [Rgb; 3] = [[236, 244, 250], [176, 204, 228], [88, 112, 140]];
+/// Il bianco dei cristalli.
+const SNOW: Rgb = [255, 255, 255];
+const fn flat(colour: Rgb) -> Palette {
+    Palette { base: colour, middle: colour, tip: colour }
+}
+
+/// Una brina più semplice, che si riduca bene a una cella di 40 pixel: un bocciolo chiuso che
+/// punta in alto tra due petali, quello a sinistra nella luce e bianco di brina, quello a destra
+/// in ombra con la palla di ghiaccio, e un cristallo grande. Quattro toni piatti, i tre del ghiaccio dell'Amiga e il bianco, senza pennellate né
+/// bordo: tutte le parti sono lisce (`Fill::Plain`). A parte le punte del cristallo, nessuna parte è
+/// più stretta di 0,22 unità del fiore, cioè 4 pixel nella cella. Il gioco la usa solo se la si sceglie (`hirahira-assets amiga --frost simple`): è una proposta da confrontare con `FROST`.
+pub(crate) const FROST_SIMPLE: Rig = Rig {
+    palette: Palette { base: ICE[2], middle: ICE[1], tip: ICE[0] },
+    whorls: &[
+        // La palla di ghiaccio alla base, in ombra.
+        Whorl::single(Shape::Dot, [0.0, -0.5], 0.0, 0.6, 1.0, Fill::Plain(flat(ICE[2]))),
+        // Il bocciolo chiuso, nel tono medio: se ne vede la punta tra i due petali.
+        Whorl::single(Shape::Pointed, [0.0, -0.5], 0.0, 1.46, 0.66, Fill::Plain(flat(ICE[1]))),
+        // Il petalo a destra, in ombra.
+        Whorl::single(Shape::Scale, [0.12, -0.86], 0.06, 1.3, 0.66, Fill::Plain(flat(ICE[2]))),
+        // Il petalo a sinistra, nella luce, bianco di brina.
+        Whorl::single(Shape::Scale, [-0.12, -0.86], -0.06, 1.3, 0.66, Fill::Plain(flat(ICE[0]))),
+        // Un cristallo solo, grande, sul petalo in ombra.
+        Whorl::single(Shape::Star, [0.4, -0.32], 0.0, 0.4, 1.0, Fill::Plain(flat(SNOW))),
+    ],
+};
+
+/// Il rig della brina semplice al posto di ogni fiore: così il renderer la disegna come un fiore.
+pub(crate) const fn frost_simple(_: Blossom) -> &'static Rig {
+    &FROST_SIMPLE
+}

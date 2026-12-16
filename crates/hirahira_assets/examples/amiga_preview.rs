@@ -21,11 +21,12 @@
 
 use std::path::{Path, PathBuf};
 
-use hirahira_assets::amiga::blossoms::{BUD, COLUMNS, SHOWN};
+use hirahira_assets::amiga::blossoms::{BUD, Backing, COLUMNS, SHOWN};
 use hirahira_assets::amiga::colour::{Lab, Rgb, lab, oklab};
 use hirahira_assets::amiga::copper::row;
 use hirahira_assets::amiga::layout::{CELL, FIELD, PREVIEWS, SCORE};
-use hirahira_assets::amiga::{BLOSSOM_CELL, blossom_masters, seasons};
+use hirahira_assets::amiga::masters::{Frost, Masters};
+use hirahira_assets::amiga::{BLOSSOM_CELL, BLOSSOM_FILTER, seasons};
 use image::RgbImage;
 use image::imageops::{self, FilterType};
 
@@ -219,8 +220,9 @@ fn four_by_three(screen: &RgbImage) -> RgbImage {
 /// La brina di prima: il bocciolo bianco del posto 3 della primavera in grigi neutri, sui colori
 /// della stagione, con il contorno, tolto da una tavola fatta apposta.
 fn old_frost(art: &Path, colours: &[Lab]) -> Result<Vec<Option<u8>>> {
-    let masters = blossom_masters(art)?;
-    let spring = &masters[0].1;
+    let masters = Masters::open(&art.join("amiga").join("masters"))?;
+    let all = masters.shrink(BLOSSOM_CELL, BLOSSOM_FILTER, Frost::Retouched)?;
+    let spring = &all[0].1;
     let cell = usize::from(BLOSSOM_CELL);
     let width = 6 * cell;
     let grey: Vec<Option<Lab>> = (0..cell * cell)
@@ -232,7 +234,7 @@ fn old_frost(art: &Path, colours: &[Lab]) -> Result<Vec<Option<u8>>> {
             })
         })
         .collect();
-    let sheet = spring.sheet(&grey, colours);
+    let sheet = spring.cells(&grey, &Backing::plain([60, 70, 50])).sheet(colours);
     let sheet_width = usize::from(sheet.width());
     Ok((0..cell * cell)
         .map(|at| {
