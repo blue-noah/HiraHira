@@ -20,7 +20,7 @@ use hirahira_garden::{Date, Season};
 
 use crate::arguments::Arguments;
 use crate::assets;
-use crate::blitter::{self, Blit, Cookie, Image, Source, Spot, Square, Surface};
+use crate::blitter::{self, Blit, Buffers, Cookie, Image, Source, Spot, Square, Surface};
 use crate::bloom::{self, Rgb};
 use crate::controls::{Controls, Frames, Joystick, Pace};
 use crate::copper::{self, Colour, Program};
@@ -374,8 +374,8 @@ struct Canvas {
     debug_pixels: [u8; overlay::WIDTH * overlay::HEIGHT],
     debug_stale: [bool; 2],
     composed: [Option<Stack>; field::CELLS],
-    drawn: [[Option<Stack>; field::CELLS]; 2],
-    ema: [[Option<Ema>; EMA_PARTS.len()]; 2],
+    drawn: Buffers<Stack, { field::CELLS }>,
+    ema: Buffers<Ema, { EMA_PARTS.len() }>,
     /// I fiori di tutti i fotogrammi, con i colori spostati di uno ([`Indexed`]).
     indexed: [Indexed; PLACES * FRAMES],
     /// Quanti pixel usa ogni colore nei fotogrammi di ogni posto, e nei fiori aperti e nella brina.
@@ -469,8 +469,8 @@ impl CanvasMemory {
         // SAFETY: memoria nostra, azzerata: gli zeri vanno bene, il resto si scrive qui.
         unsafe {
             core::ptr::addr_of_mut!((*memory).composed).write([None; field::CELLS]);
-            core::ptr::addr_of_mut!((*memory).drawn).write([[None; field::CELLS]; 2]);
-            core::ptr::addr_of_mut!((*memory).ema).write([[None; EMA_PARTS.len()]; 2]);
+            core::ptr::addr_of_mut!((*memory).drawn).write(Buffers::UNKNOWN);
+            core::ptr::addr_of_mut!((*memory).ema).write(Buffers::UNKNOWN);
             core::ptr::addr_of_mut!((*memory).bank_for).write(None);
             core::ptr::addr_of_mut!((*memory).flowers).write([None; 2]);
             core::ptr::addr_of_mut!((*memory).ready).write([None; READY]);
@@ -1609,6 +1609,10 @@ impl World {
             Fade::Out(_) => {
                 self.shown = self.target;
                 self.paint(display);
+                // Il dipinto nuovo è in tutti e due i buffer, senza niente sopra.
+                let canvas = self.canvas.get();
+                canvas.drawn.repaint();
+                canvas.ema.repaint();
                 self.redraw = [true; 2];
                 Fade::Dark(0)
             }
@@ -1697,9 +1701,10 @@ impl World {
             && Some(run.gust) != gust
         {
             let canvas = self.canvas.get();
-            let blown_left = (canvas.composed.iter().chain(&canvas.drawn[0]).chain(&canvas.drawn[1]))
-                .flatten()
-                .any(Stack::is_blown);
+            let blown_left =
+                (canvas.composed.iter().chain(&canvas.drawn.shown[0]).chain(&canvas.drawn.shown[1]))
+                    .flatten()
+                    .any(Stack::is_blown);
             if !blown_left {
                 self.bloom = None;
             }
@@ -1904,12 +1909,11 @@ impl World {
         let back = display.back();
         let whole = self.redraw[back];
         if whole {
-            // Il dipinto nuovo è già nei piani di tutti e due i buffer ([`Self::paint`]): qui si
-            // rifanno sopra le celle, l'ema e il pannello.
+            // Il dipinto nuovo è già nei piani di tutti e due i buffer ([`Self::paint`]), e celle ed
+            // ema sono già dimenticate in tutti e due: qui si rifanno tutte le celle, senza limite,
+            // e il pannello.
             self.redraw[back] = false;
             let canvas = self.canvas.get();
-            canvas.drawn[back] = [None; field::CELLS];
-            canvas.ema[back] = [None; EMA_PARTS.len()];
             canvas.debug_stale[back] = self.debug.mode != Mode::Off;
         }
         let sprites = self.look.sprites(&self.game, false);
@@ -1919,13 +1923,10 @@ impl World {
         let canvas = self.canvas.get();
         for part in 0..EMA_PARTS.len() {
             let ema = ema.part(part);
-            if canvas.ema[back][part] != Some(ema) {
-                let source =
-                    if canvas.ema[1 - back][part] == Some(ema) { Source::Front } else { Source::Under };
+            if let Some(source) = canvas.ema.bring(back, part, ema) {
                 ema_blits(&ema, part, source, (surfaces[0], surfaces[1], under_ema), canvas, |blit| {
                     display.queue().push(blit);
                 });
-                canvas.ema[back][part] = Some(ema);
             }
         }
         let mut stacks = field::stacks(sprites.as_slice());
@@ -1952,11 +1953,8 @@ impl World {
             let Some(want) = canvas.composed[index] else {
                 continue;
             };
-            if canvas.drawn[back][index] != Some(want) {
-                let source =
-                    if canvas.drawn[1 - back][index] == Some(want) { Source::Front } else { Source::Under };
+            if let Some(source) = canvas.drawn.bring(back, index, want) {
                 geometry.cell(index, &want, source, cookie, |blit| display.queue().push(blit));
-                canvas.drawn[back][index] = Some(want);
             }
         }
         display.queue().start();

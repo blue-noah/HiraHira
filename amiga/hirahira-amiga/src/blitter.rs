@@ -427,6 +427,46 @@ pub enum Source {
     Under,
 }
 
+/// Che cosa c'è sopra il dipinto nei due buffer, posto per posto (le celle del campo, le parti
+/// dell'ema): da qui ogni disegno sa se il posto è già giusto, se l'altro buffer lo ha già da
+/// copiare, o se va rifatto dal dipinto.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Buffers<T: Copy + PartialEq, const N: usize> {
+    /// Per buffer, che cosa c'è in ogni posto; `None` se c'è solo il dipinto o non si sa.
+    pub shown: [[Option<T>; N]; 2],
+}
+
+impl<T: Copy + PartialEq, const N: usize> Buffers<T, N> {
+    /// Due buffer di cui non si sa niente.
+    pub const UNKNOWN: Self = Self { shown: [[None; N]; 2] };
+
+    /// Un dipinto nuovo, scritto da capo in tutti e due i buffer: sopra non c'è più niente in
+    /// nessuno dei due. Dimenticare solo il buffer che si ridisegna per primo non basta: l'altro
+    /// direbbe di avere ancora le celle di prima, e il primo le copierebbe da lì, cioè il solo
+    /// dipinto.
+    pub fn repaint(&mut self) {
+        self.shown = [[None; N]; 2];
+    }
+
+    /// Porta il posto `at` del buffer `back` a `want`: niente se c'è già, altrimenti da dove
+    /// prenderlo, e lo segna.
+    pub fn bring(&mut self, back: usize, at: usize, want: T) -> Option<Source> {
+        let (back, front) = (back & 1, 1 - (back & 1));
+        if self.shown[back].get(at).copied().flatten() == Some(want) {
+            return None;
+        }
+        let source = if self.shown[front].get(at).copied().flatten() == Some(want) {
+            Source::Front
+        } else {
+            Source::Under
+        };
+        if let Some(place) = self.shown[back].get_mut(at) {
+            *place = Some(want);
+        }
+        Some(source)
+    }
+}
+
 impl Field {
     /// La cella `index` nel buffer nascosto, con i blit che aggiunge `push`: copiata dal buffer
     /// mostrato, o rifatta dal dipinto con le immagini della pila `stack`, prese da `image`. Un
@@ -732,6 +772,21 @@ mod tests {
             composed.compose(index, stack, &background, field::WIDTH, &Images(images));
         }
         composed.pixels.to_vec()
+    }
+
+    #[test]
+    fn after_a_new_painting_a_cell_that_was_in_both_buffers_is_redrawn_not_copied() {
+        // Il fiore in fondo al campo c'era nei due buffer prima del cambio di stagione.
+        let mut buffers = Buffers::<u8, 4>::UNKNOWN;
+        assert_eq!(buffers.bring(0, 3, 7), Some(Source::Under));
+        assert_eq!(buffers.bring(1, 3, 7), Some(Source::Front));
+        assert_eq!(buffers.bring(1, 3, 7), None, "già giusto");
+        // Il dipinto nuovo è scritto in tutti e due i buffer: il primo che si ridisegna non può
+        // copiare dall'altro, che ha solo il dipinto.
+        buffers.repaint();
+        assert_eq!(buffers.bring(0, 3, 7), Some(Source::Under));
+        assert_eq!(buffers.bring(1, 3, 7), Some(Source::Front), "l'altro copia il buffer rifatto");
+        assert_eq!(buffers.bring(5, 9, 7), Some(Source::Under), "fuori dai posti non si segna");
     }
 
     #[test]
