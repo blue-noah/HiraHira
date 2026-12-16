@@ -1808,8 +1808,7 @@ impl World {
         for (count, more) in usage.iter_mut().zip(&canvas.usage[satellite]) {
             *count += more;
         }
-        let lights = [canvas.tones[pivot][0] + 1, canvas.tones[satellite][0] + 1];
-        canvas.bank = Bank::for_pair(&usage, &canvas.distances, lights, &canvas.shifted);
+        canvas.bank = Bank::choose(&usage, &canvas.distances);
         for (slot, &colour) in canvas.bank.colours.iter().enumerate() {
             self.colours.sprites[BANK - copper::SPRITE_FIRST + 1 + slot] =
                 canvas.shifted[usize::from(colour) % 64];

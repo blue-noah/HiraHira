@@ -39,8 +39,6 @@ pub const fn single_colours(channel: usize) -> usize {
 }
 /// I colori di due sprite uniti, oltre al trasparente.
 pub const SLOTS: usize = 15;
-/// I colori della coppia: due posti vanno ai quadrati sullo sprite 1.
-pub const PAIR_SLOTS: usize = SLOTS - 2;
 /// La larghezza di uno sprite, in pixel: 64, con `FMODE` che il sistema mette per il puntatore.
 pub const WIDTH: i16 = 64;
 /// La riga del semiquadro, dalla prima dello schermo, della riga finta che il copper dà a ogni
@@ -247,35 +245,6 @@ fn distance(rgb: &[[u8; 3]], left: usize, right: usize) -> u32 {
         .zip(left.iter().zip(right))
         .map(|(weight, (a, b))| weight * u32::from(a.abs_diff(*b)).pow(2))
         .sum()
-}
-
-impl Bank {
-    /// I colori della coppia che usa `usage` pixel, nei posti 3–15, con i toni chiari `lights`
-    /// dei due fiori nei posti 13 e 14, e nei posti 1 e 2 una loro copia per il secondo
-    /// quadrato. I colori sono spostati di uno, come in [`Indexed`].
-    #[must_use]
-    pub fn for_pair<N: Near + ?Sized>(
-        usage: &[u32; 64],
-        rgb: &N,
-        lights: [u8; 2],
-        table: &[[u8; 3]],
-    ) -> Self {
-        let chosen = Self::choose_few(usage, rgb, PAIR_SLOTS);
-        let same = lights[0] == lights[1];
-        let mut bank = Self { colours: [0; SLOTS], slot: [0; 64] };
-        bank.colours[2..].copy_from_slice(&chosen.colours[..PAIR_SLOTS]);
-        for (slot, &chosen) in bank.slot.iter_mut().zip(&chosen.slot) {
-            *slot = if chosen == 0 { 0 } else { chosen + 2 };
-        }
-        bank.pin(lights[0], 13, table);
-        if !same && bank.slot_of(lights[1], table) != 13 {
-            bank.pin(lights[1], 14, table);
-        }
-        let (first, second) = (bank.colours[12], bank.colours[13]);
-        bank.colours[0] = first;
-        bank.colours[1] = if same || second == 0 { first } else { second };
-        bank
-    }
 }
 
 /// Un'immagine chunky per gli sprite, larga `W` pixel e alta `H` righe: in ogni pixel il posto nel
@@ -837,21 +806,6 @@ mod tests {
         assert_eq!(filled, table);
         assert_eq!(Bank::choose(&usage, &table), Bank::choose(&usage, rgb.as_slice()));
         assert_eq!(Bank::choose_few(&usage, &table, 7), Bank::choose_few(&usage, &rgb, 7));
-    }
-
-    #[test]
-    fn a_pair_keeps_two_slots_for_the_second_landing_square() {
-        let mut usage = [0; 64];
-        for (index, count) in usage.iter_mut().enumerate().skip(1).take(20) {
-            *count = 100 + u32::try_from(index).unwrap();
-        }
-        let rgb: Vec<[u8; 3]> = (0..64).map(|index| grey(index * 4)).collect();
-        let bank = Bank::for_pair(&usage, rgb.as_slice(), [20, 5], &rgb);
-        assert_eq!((bank.colours[12], bank.colours[13]), (20, 5), "i posti 13 e 14");
-        assert_eq!((bank.colours[0], bank.colours[1]), (20, 5), "e la copia nei posti 1 e 2");
-        assert!(bank.slot.iter().all(|slot| *slot == 0 || *slot >= 3), "la coppia dal posto 3");
-        let same = Bank::for_pair(&usage, rgb.as_slice(), [20, 20], &rgb);
-        assert_eq!((same.colours[0], same.colours[1]), (20, 20));
     }
 
     #[test]
