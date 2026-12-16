@@ -94,10 +94,10 @@ const PAIR_FRAMES: [Frame; 6] =
     [Frame::Bud, Frame::OneThird, Frame::TwoThirds, Frame::Open, Frame::Turned30, Frame::Turned60];
 /// Le immagini della coppia pronte in anticipo: tutti i fotogrammi dei suoi due fiori.
 const READY: usize = 2 * PAIR_FRAMES.len();
-/// Quanto lavoro, dal vertical blank, lascia ancora preparare un'immagine della coppia nello
-/// stesso semiquadro, in millesimi di secondo: circa 4 ms l'immagine sul 68030, e un margine per
-/// il cambio di buffer.
-const READY_BEFORE_MS: u32 = 12;
+/// Entro quanto, dal vertical blank, deve finire un'immagine della coppia preparata in anticipo,
+/// in millesimi di secondo: il resto del semiquadro è per il cambio di buffer. Sul 68030
+/// un'immagine costa circa 4 ms; sull'A1200 di serie quasi 15, e lì non avanza quasi mai tempo.
+const READY_BEFORE_MS: u32 = 16;
 const BLOSSOMS: usize = PLACES * FIELD_FRAMES.len();
 /// Le cifre del punteggio.
 const DIGITS: usize = 10;
@@ -425,7 +425,7 @@ impl Canvas {
     /// Prepara il primo fotogramma che manca dei fiori ai posti `places`, nel banco di ora. Così la
     /// nascita e la rotazione della coppia non rifanno due immagini a ogni fotogramma, circa 7 ms
     /// sul 68030, nello stesso giro in cui atterra la coppia di prima.
-    fn prepare_flower(&mut self, places: (u8, u8)) {
+    fn prepare_flower(&mut self, places: (u8, u8)) -> bool {
         let missing = PAIR_FRAMES
             .iter()
             .flat_map(|&frame| [places.0, places.1].map(|place| Flower { place, frame }))
@@ -436,7 +436,9 @@ impl Canvas {
                 &self.indexed[frame_row(flower.frame) * PLACES + usize::from(flower.place) % PLACES];
             self.ready_strips[slot].flower(indexed, &self.bank);
             self.ready[slot] = Some(flower);
+            return true;
         }
+        false
     }
 
     /// Le immagini dei quadrati di atterraggio: cambiano con il fiore, non quando il quadrato si
@@ -679,6 +681,8 @@ struct World {
     /// I semiquadri in cui la coppia e i petali aspettano che i loro colori nuovi arrivino.
     pair_wait: u8,
     petal_wait: u8,
+    /// Quanto è costata, in tick dell'EClock, l'ultima immagine della coppia fatta in anticipo.
+    ready_cost: u32,
     /// Il semiquadro per cui sono pronte le catene.
     prepared: Option<u8>,
     field_count: u32,
@@ -849,6 +853,7 @@ fn run(task: Ptr, arguments: Arguments) -> i32 {
                 bloom_shown: [[0; 3]; bloom::COUNT],
                 petals: Petals::NEW,
                 pair_wait: 0,
+                ready_cost: 0,
                 petal_wait: 0,
                 prepared: None,
                 field_count: 0,
@@ -1450,12 +1455,14 @@ impl World {
             self.bar(display, overlay::bar::SPRITES);
             self.prepare_sprites(parity ^ 1);
             self.prepared = Some(parity ^ 1);
-            // Con il tempo che avanza, un'immagine della coppia per i fotogrammi che verranno.
-            if self.eclock().wrapping_sub(begin) < frequency / 1000 * READY_BEFORE_MS {
-                let canvas = self.canvas.get();
-                if let Some(places) = canvas.bank_for {
-                    canvas.prepare_flower(places);
-                }
+            // Con il tempo che avanza, un'immagine della coppia per i fotogrammi che verranno, se
+            // ci sta quanto è costata l'ultima.
+            let start = self.eclock();
+            if start.wrapping_sub(begin) + self.ready_cost < frequency / 1000 * READY_BEFORE_MS
+                && let Some(places) = self.canvas.get().bank_for
+                && self.canvas.get().prepare_flower(places)
+            {
+                self.ready_cost = self.eclock().wrapping_sub(start);
             }
             let prepared = self.eclock();
             if drawing {
