@@ -675,13 +675,20 @@ impl<const N: usize> Chain<N> {
         self.control(placement.control);
         self.below = placement.line + count;
         let planes = if odd { 2 } else { 0 };
-        for row in strip.lines[..strip.height].iter().skip(placement.from).step_by(2).take(placement.count) {
-            for plane in [planes, planes + 1] {
-                for word in 0..4 {
-                    self.push(row[plane].get(4 * half + word).copied().unwrap_or(0));
+        // Il posto c'è, controllato sopra: le righe si copiano a blocchi di quattro parole, senza
+        // il controllo di ogni parola, che sul 68020 costava più della copia.
+        let rows = strip.lines[..strip.height].iter().skip(placement.from).step_by(2).take(placement.count);
+        let start = self.cursor;
+        let end = start + LINE_WORDS * rows.len();
+        for (line, row) in self.words[start..end].as_chunks_mut::<LINE_WORDS>().0.iter_mut().zip(rows) {
+            for (slot, plane) in line.as_chunks_mut::<4>().0.iter_mut().zip([planes, planes + 1]) {
+                match row[plane].get(4 * half..4 * half + 4) {
+                    Some(words) => slot.copy_from_slice(words),
+                    None => slot.fill(0),
                 }
             }
         }
+        self.cursor = end;
     }
 
     pub fn end(&mut self) {
