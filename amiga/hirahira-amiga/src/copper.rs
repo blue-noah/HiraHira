@@ -54,7 +54,14 @@ pub mod registers {
     pub const SPR0PTH: u16 = 0x120;
     /// `SPR0POS`: posizione e controllo dei canali, otto byte l'uno.
     pub const SPR0POS: u16 = 0x140;
+    /// `FMODE`: quante parole il chipset legge per ogni accesso ai bitplane e agli sprite.
+    pub const FMODE: u16 = 0x1FC;
+    /// `NO-OP`: un registro che non fa niente.
+    pub const NO_OP: u16 = 0x1FE;
 }
+
+/// I bit di `FMODE` degli sprite larghi 64: `SPR32` e `SPAGEM`.
+pub const FMODE_WIDE_SPRITES: u16 = 0x000C;
 
 /// `BPLCON3` di base: `PF2OF` al valore di sistema (3) e gli sprite hires, `SPRES` = 10.
 pub const BPLCON3_BASE: u16 = 0x0C00 | 0x0080;
@@ -183,6 +190,8 @@ impl Program {
         let program = self;
         program.len = 0;
         program.wait(0);
+        // Il posto di `FMODE`, che resta un `NO-OP` finché non serve ([`Program::widen_sprites`]).
+        program.push(Instruction::Move { register: registers::NO_OP, value: 0 });
         // Prima i canali: il DMA legge la riga finta poche righe più sotto.
         program.push(Instruction::Move { register: registers::BPLCON4, value: BPLCON4_BANKS });
         for channel in channels {
@@ -303,6 +312,19 @@ impl Program {
         }
     }
 
+    /// Fa scrivere in cima `FMODE` come lo scrive il sistema, `system`, ma con gli sprite larghi
+    /// 64. Serve con la Kickstart 3.1: lì il puntatore largo 64 della finestra non basta, e il
+    /// sistema lascia gli sprite larghi 16 (`FMODE` 3), che leggono le nostre catene a 64 bit
+    /// come un pezzo vuoto. I bit dei bitplane restano quelli del sistema.
+    pub fn widen_sprites(&mut self, system: u16) {
+        let wide = Instruction::Move { register: registers::FMODE, value: system | FMODE_WIDE_SPRITES };
+        if let Some(slot) = self.instructions.iter_mut().take(self.len).find(|instruction| {
+            matches!(instruction, Instruction::Move { register: registers::NO_OP | registers::FMODE, .. })
+        }) {
+            *slot = wide;
+        }
+    }
+
     /// Le istruzioni, in ordine.
     #[must_use]
     pub fn instructions(&self) -> &[Instruction] {
@@ -375,7 +397,8 @@ impl Program {
     pub fn point(&mut self, channel: usize, address: u32) -> [(u16, u16); 2] {
         #[allow(clippy::cast_possible_truncation, reason = "le due metà dell'indirizzo")]
         let halves = [(address >> 16) as u16, address as u16];
-        let first = 2 + 4 * channel;
+        // Dopo l'attesa, il posto di `FMODE` e `BPLCON4`.
+        let first = 3 + 4 * channel;
         core::array::from_fn(|half| {
             let at = u16::try_from(first + half).unwrap_or(u16::MAX);
             if let Some(Instruction::Move { value, .. }) = self.instructions.get_mut(first + half) {
@@ -432,17 +455,17 @@ mod tests {
     fn a_channel_points_to_another_chain_with_its_two_moves() {
         let mut program = Program::new(&channels());
         let changed = program.point(1, 0x0004_5678);
-        assert_eq!(changed, [(6, 0x0004), (7, 0x5678)]);
+        assert_eq!(changed, [(7, 0x0004), (8, 0x5678)]);
         assert_eq!(
-            program.instructions()[6..8],
+            program.instructions()[7..9],
             [
                 Instruction::Move { register: registers::SPR0PTH + 4 * 7, value: 0x0004 },
                 Instruction::Move { register: registers::SPR0PTH + 4 * 7 + 2, value: 0x5678 },
             ]
         );
-        assert_eq!(program.value(2), 0x0012, "l'altro canale non cambia");
+        assert_eq!(program.value(3), 0x0012, "l'altro canale non cambia");
         let mut empty = Program::EMPTY;
-        assert_eq!(empty.point(0, 1), [(2, 0), (3, 1)], "senza istruzioni, solo i valori");
+        assert_eq!(empty.point(0, 1), [(3, 0), (4, 1)], "senza istruzioni, solo i valori");
     }
 
     #[test]
@@ -501,6 +524,20 @@ mod tests {
         assert_eq!(find(0x152), Some(0x2F00));
         assert_eq!(find(0x13C), Some(0x0001));
         assert_eq!(find(0x17A), Some(2));
+    }
+
+    #[test]
+    fn narrow_system_sprites_are_widened_at_the_top_without_moving_the_colours() {
+        let mut program = Program::new(&channels());
+        assert_eq!(program.instructions()[1], Instruction::Move { register: 0x1FE, value: 0 });
+        let before = program.clone();
+        program.widen_sprites(0x0003);
+        assert_eq!(program.instructions()[1], Instruction::Move { register: 0x1FC, value: 0x000F });
+        program.widen_sprites(0x0001);
+        assert_eq!(program.instructions()[1], Instruction::Move { register: 0x1FC, value: 0x000D });
+        let changed =
+            program.instructions().iter().zip(before.instructions()).filter(|(a, b)| a != b).count();
+        assert_eq!(changed, 1, "i colori restano dove sono");
     }
 
     #[test]

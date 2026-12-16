@@ -1086,8 +1086,15 @@ impl World {
             say(b"HiraHira cannot find its bitplanes in the copper lists of the system.\n\0");
             return RETURN_FAIL;
         }
-        let fmode = display.fmode().map_or(u32::MAX, u32::from);
-        debug::print(b"fmode %lx (ffffffff: never written)\n\0", &[fmode]);
+        let fmode = display.fmode();
+        debug::print(b"fmode %lx (ffffffff: never written)\n\0", &[fmode.map_or(u32::MAX, u32::from)]);
+        // Con la Kickstart 3.1 il sistema lascia gli sprite larghi 16: li allarga la nostra lista.
+        if let Some(fmode) = fmode
+            && fmode & copper::FMODE_WIDE_SPRITES != copper::FMODE_WIDE_SPRITES
+        {
+            self.colours.program.widen_sprites(fmode);
+            self.colours.dirty = true;
+        }
         self.fade = Fade::In(0);
         let result = self.run_fields(&mut display, joystick);
         self.report();
