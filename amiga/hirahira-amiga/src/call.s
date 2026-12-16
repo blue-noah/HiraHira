@@ -187,3 +187,181 @@ hirahira_blit_done:
 	jsr	-324(%a6)		| Signal
 	move.l	(%sp)+,%a6
 	rts
+
+| u32 hirahira_unpack(State *state): il decodificatore LZ degli asset (unpack.rs), le stesse cose
+| di Decoder::step. Decodifica sequenze intere finché il flusso finisce o la prossima non sta
+| nell'uscita. State, a parole lunghe: il flusso e la sua fine, l'uscita, il suo inizio e la sua
+| fine, l'ultima distanza, il nibble basso rimasto (-1 se non c'è). Torna 0 se la prossima
+| sequenza non ci sta, e allora lo stato è quello di prima di lei; 1 alla fine del flusso; 2 se
+| il flusso è rotto. Sull'A1200 di serie il codice sta in Chip RAM: i giri della copia stanno
+| nella cache delle istruzioni del 68020, e tutto il resto in poco più di 300 byte.
+|
+| Registri: a0 il flusso, a1 l'uscita, a2 da dove si copia, a3 l'inizio dell'uscita, a4 la sua
+| fine, a5 la fine del flusso, a6 lo stato; d0 il token, d1 i letterali e la lunghezza, d2 la
+| distanza, d3 il nibble rimasto, d4 la distanza nuova; d5, d6 e d7 il flusso, l'uscita e il
+| nibble all'inizio della sequenza.
+
+| Il prossimo nibble in \reg: quello rimasto, o la metà alta di un byte nuovo.
+	.macro	nibble reg
+	tst.l	%d3
+	bmi.s	.Lnibble_byte\@
+	move.l	%d3,\reg
+	moveq	#-1,%d3
+	bra.s	.Lnibble_done\@
+.Lnibble_byte\@:
+	moveq	#0,\reg
+	move.b	(%a0)+,\reg
+	moveq	#15,%d3
+	and.l	\reg,%d3
+	lsr.l	#4,\reg
+.Lnibble_done\@:
+	.endm
+
+| d1, la base, più un nibble; se il nibble è 15, più 15 e un byte; se il byte è 255, una parola
+| al posto di tutto. Usa d4.
+	.macro	extended
+	nibble	%d4
+	cmp.w	#15,%d4
+	beq.s	.Lextended_byte\@
+	add.l	%d4,%d1
+	bra.s	.Lextended_done\@
+.Lextended_byte\@:
+	moveq	#0,%d4
+	move.b	(%a0)+,%d4
+	cmp.w	#255,%d4
+	beq.s	.Lextended_word\@
+	add.l	%d4,%d1
+	add.l	#15,%d1
+	bra.s	.Lextended_done\@
+.Lextended_word\@:
+	moveq	#0,%d1
+	move.b	(%a0)+,%d1
+	lsl.w	#8,%d1
+	move.b	(%a0)+,%d1
+.Lextended_done\@:
+	.endm
+
+	.section .text.hirahira_unpack,"ax",@progbits
+	.globl	hirahira_unpack
+hirahira_unpack:
+	movem.l	%d2-%d7/%a2-%a6,-(%sp)	| 11 registri: 44 byte
+	move.l	48(%sp),%a6		| lo stato
+	move.l	(%a6),%a0
+	move.l	4(%a6),%a5
+	move.l	8(%a6),%a1
+	move.l	12(%a6),%a3
+	move.l	16(%a6),%a4
+	move.l	20(%a6),%d2
+	move.l	24(%a6),%d3
+.Lsequence:
+	cmp.l	%a5,%a0
+	bcc	.Lbroken		| il flusso finisce prima della fine
+	move.l	%a0,%d5
+	move.l	%a1,%d6
+	move.l	%d3,%d7
+	moveq	#0,%d0
+	move.b	(%a0)+,%d0		| il token: OOO LL MMM
+	move.l	%d0,%d1
+	lsr.w	#3,%d1
+	and.w	#3,%d1
+	cmp.w	#3,%d1
+	bne.s	.Lliterals
+	extended
+.Lliterals:
+	tst.l	%d1
+	beq.s	.Llength
+	move.l	%a1,%d4
+	add.l	%d1,%d4
+	cmp.l	%a4,%d4
+	bhi	.Lfull
+	move.l	%a0,%d4
+	add.l	%d1,%d4
+	cmp.l	%a5,%d4
+	bhi	.Lbroken
+	subq.l	#1,%d1
+.Lcopy_literals:
+	move.b	(%a0)+,(%a1)+
+	dbra	%d1,.Lcopy_literals
+.Llength:
+	moveq	#7,%d1
+	and.l	%d0,%d1
+	addq.l	#2,%d1
+	cmp.w	#9,%d1
+	bne.s	.Lkind
+	extended
+	tst.l	%d1
+	beq	.Lend			| la parola 0: la fine
+	cmp.l	#1,%d1
+	beq	.Lsequence		| la parola 1: niente copia
+.Lkind:
+	lsr.w	#5,%d0			| il tipo di distanza, OOO
+	cmp.w	#6,%d0
+	bcc.s	.Lfar
+	moveq	#1,%d4
+	and.l	%d0,%d4			| Z
+	lsr.w	#1,%d0
+	beq.s	.Lnear
+	subq.w	#1,%d0
+	beq.s	.Lmiddle
+	nibble	%d0			| 10Z: ((nibble << 9) | (Z << 8) | byte) + 513
+	add.l	%d0,%d0
+	or.l	%d0,%d4
+	lsl.l	#8,%d4
+	move.b	(%a0)+,%d4
+	add.l	#513,%d4
+	bra.s	.Lcopy
+.Lmiddle:				| 01Z: ((Z << 8) | byte) + 1
+	lsl.w	#8,%d4
+	move.b	(%a0)+,%d4
+	addq.l	#1,%d4
+	bra.s	.Lcopy
+.Lnear:					| 00Z: ((nibble << 1) | Z) + 1
+	nibble	%d0
+	add.l	%d0,%d0
+	or.l	%d0,%d4
+	addq.l	#1,%d4
+	bra.s	.Lcopy
+.Lfar:
+	bne.s	.Lrepeat
+	moveq	#0,%d4			| 110: parola + 1
+	move.b	(%a0)+,%d4
+	lsl.w	#8,%d4
+	move.b	(%a0)+,%d4
+	addq.l	#1,%d4
+	bra.s	.Lcopy
+.Lrepeat:				| 111: la distanza di prima, se c'è
+	move.l	%d2,%d4
+	beq.s	.Lbroken
+.Lcopy:
+	move.l	%a1,%a2
+	sub.l	%d4,%a2
+	cmp.l	%a3,%a2
+	bcs.s	.Lbroken		| da prima dell'inizio dell'uscita
+	move.l	%a1,%d0
+	add.l	%d1,%d0
+	cmp.l	%a4,%d0
+	bhi.s	.Lfull
+	move.l	%d4,%d2
+	subq.l	#1,%d1
+.Lcopy_bytes:				| in avanti, un byte alla volta: ripete se si sovrappone
+	move.b	(%a2)+,(%a1)+
+	dbra	%d1,.Lcopy_bytes
+	bra	.Lsequence
+.Lfull:
+	move.l	%d5,%a0
+	move.l	%d6,%a1
+	move.l	%d7,%d3
+	moveq	#0,%d0
+	bra.s	.Lsave
+.Lend:
+	moveq	#1,%d0
+	bra.s	.Lsave
+.Lbroken:
+	moveq	#2,%d0
+.Lsave:
+	move.l	%a0,(%a6)
+	move.l	%a1,8(%a6)
+	move.l	%d2,20(%a6)
+	move.l	%d3,24(%a6)
+	movem.l	(%sp)+,%d2-%d7/%a2-%a6
+	rts

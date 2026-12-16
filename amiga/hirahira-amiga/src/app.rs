@@ -118,11 +118,11 @@ const SCREEN: usize = display::WIDTH as usize;
 /// Le parole di una riga dello schermo.
 const SCREEN_WORDS: usize = SCREEN / 16;
 
-/// L'anello della decompressione: 103 righe, il minimo numero intero di righe oltre la distanza
-/// più lunga del formato, 64 KB ([`unpack_rows`]). Sta nel buffer sullo schermo, che mentre si
-/// dipinge è nero e alla fine si riscrive tutto: non costa Chip RAM.
-const RING: usize = SCREEN * 103;
-const _: () = assert!(RING > 65_536 && RING <= SCREEN * display::HEIGHT as usize * blitter::DEPTH / 8);
+/// Il buffer della decompressione: tutto il buffer sullo schermo, che mentre si dipinge è nero e
+/// alla fine si riscrive tutto, e non costa Chip RAM. Tiene la finestra di 64 KB e più della
+/// sequenza più lunga ([`unpack_rows`]): il dipinto ci passa spostando la finestra una volta.
+const UNPACK_BUFFER: usize = SCREEN * display::HEIGHT as usize * blitter::DEPTH / 8;
+const _: () = assert!(UNPACK_BUFFER >= 3 * 65_536);
 
 /// La parte del dipinto in chunky che il gioco rilegge: sotto il pannello di debug, per
 /// rimetterlo quando il pannello si spegne. Il resto del dipinto vive solo nei piani.
@@ -1291,14 +1291,14 @@ impl World {
         let planes = unsafe { Planes::of(back) };
         let under = self.under.bytes();
         let front = display.surface(1 - display.back());
-        // SAFETY: il buffer sullo schermo, nero, contiguo perché interleaved e più lungo
-        // dell'anello; alla fine si riscrive tutto con il blitter.
-        let ring = unsafe { core::slice::from_raw_parts_mut(front.base as *mut u8, RING) };
+        // SAFETY: il buffer sullo schermo, nero, contiguo perché interleaved; alla fine si
+        // riscrive tutto con il blitter.
+        let buffer = unsafe { core::slice::from_raw_parts_mut(front.base as *mut u8, UNPACK_BUFFER) };
         let (field_x, field_y) = (usize::from(FIELD.x.cast_unsigned()), usize::from(FIELD.y.cast_unsigned()));
         let (panel_x, panel_y) = overlay::CORNER;
         let mut sums = [0_u32; 3];
         let mut count = 0_u32;
-        let _ = unpack_rows(painting.packed, ring, SCREEN, |row, pixels| {
+        let _ = unpack_rows(painting.packed, buffer, SCREEN, |row, pixels| {
             planes.write(pixels, SCREEN, (0, row), SCREEN_WORDS, 1);
             if (panel_y..panel_y + overlay::HEIGHT).contains(&row) {
                 let at = Under::PANEL + (row - panel_y) * overlay::WIDTH;

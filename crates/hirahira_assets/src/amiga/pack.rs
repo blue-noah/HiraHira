@@ -350,17 +350,21 @@ mod tests {
         let mut out = vec![0xAA; data.len()];
         assert_eq!(unpack(&packed, &mut out), Some(data.len()));
         assert_eq!(out, data);
-        assert_eq!(by_rows(&packed, 64, 64 * 1025), Some(data.to_vec()), "riga per riga");
+        assert_eq!(by_rows(&packed, 64, ROWS_BUFFER), Some(data.to_vec()), "riga per riga");
         packed.len()
     }
 
-    /// Decodifica riga per riga con un anello di `ring` byte e righe di `row`: le righe in
+    /// Un buffer per [`unpack_rows`] che basta sempre: 64 KB di finestra, la sequenza più lunga,
+    /// 65 535 letterali e una copia di 65 535 byte, e qualche riga.
+    const ROWS_BUFFER: usize = 3 * 65_536 + 64 * 4;
+
+    /// Decodifica riga per riga con un buffer di `buffer` byte e righe di `row`: le righe in
     /// ordine, attaccate, o nulla.
-    fn by_rows(packed: &[u8], row: usize, ring: usize) -> Option<Vec<u8>> {
-        let mut ring = vec![0x55; ring];
+    fn by_rows(packed: &[u8], row: usize, buffer: usize) -> Option<Vec<u8>> {
+        let mut buffer = vec![0x55; buffer];
         let mut out = Vec::new();
         let mut next = 0;
-        let written = unpack_rows(packed, &mut ring, row, |index, bytes| {
+        let written = unpack_rows(packed, &mut buffer, row, |index, bytes| {
             assert_eq!(index, next, "le righe arrivano in ordine");
             next += 1;
             out.extend_from_slice(bytes);
@@ -370,19 +374,30 @@ mod tests {
     }
 
     #[test]
-    fn rows_need_a_ring_of_whole_rows_longer_than_every_distance() {
+    fn rows_need_a_buffer_longer_than_the_window_and_every_sequence() {
         let data = [noise(300, 256, 1), noise(300, 256, 1)].concat();
         let packed = pack(&data);
         assert_eq!(by_rows(&packed, 0, 4), None, "righe vuote");
-        assert_eq!(by_rows(&packed, 16, 0), None, "anello vuoto");
-        assert_eq!(
-            by_rows(&packed, 7, 7 * 99).map(|out| out == data),
-            Some(true),
-            "righe dispari, anello lungo"
-        );
-        assert_eq!(by_rows(&packed, 16, 30), None, "non un numero intero di righe");
-        assert_eq!(by_rows(&packed, 16, 16 * 8), None, "la copia viene da più indietro dell'anello");
-        assert_eq!(by_rows(&packed[..packed.len() - 1], 64, 64 * 1025), None, "il flusso finisce prima");
+        assert_eq!(by_rows(&packed, 16, 0), None, "buffer vuoto");
+        assert_eq!(by_rows(&packed, 7, 7 * 99).map(|out| out == data), Some(true), "tutto nel buffer");
+        assert_eq!(by_rows(&packed, 16, 30), None, "il buffer non tiene una sequenza");
+        assert_eq!(by_rows(&packed, 16, 16 * 8), None, "la copia viene da più indietro del buffer");
+        assert_eq!(by_rows(&packed[..packed.len() - 1], 64, ROWS_BUFFER), None, "il flusso finisce prima");
+    }
+
+    #[test]
+    fn rows_longer_than_the_buffer_move_the_window_back_and_go_on() {
+        // 300 KB di rumore poco vario, con copie a ogni distanza fino a 64 KB, in righe dispari:
+        // il buffer di poco più di due finestre si sposta più volte.
+        let mut data = noise(300_000, 6, 3);
+        for at in (70_000..300_000).step_by(9_001) {
+            let back = at - 65_536 + at % 7;
+            data.copy_within(back..back + 500, at);
+        }
+        let packed = pack(&data);
+        assert_eq!(by_rows(&packed, 641, ROWS_BUFFER).map(|out| out == data), Some(true));
+        assert_eq!(by_rows(&packed, 641, 65_536 + 641).map(|out| out == data), Some(true), "una riga alla volta");
+        assert_eq!(by_rows(&packed, 641, 65_536), None, "il buffer tiene solo la finestra");
     }
 
     /// Byte pseudocasuali da `0` a `range - 1`, sempre gli stessi.
