@@ -20,17 +20,15 @@ use hirahira_garden::{Date, Season};
 
 use crate::arguments::Arguments;
 use crate::assets;
-use crate::blitter::{self, Blit, Cookie, Source, Spot, Surface};
+use crate::blitter::{self, Blit, Cookie, Image, Source, Spot, Square, Surface};
 use crate::bloom::{self, Rgb};
 use crate::controls::{Controls, Frames, Joystick, Pace};
 use crate::copper::{self, Colour, Program};
 use crate::debug::{self as overlay, Mode, Overlay, Sample, State};
-use crate::display::{self, CHANNELS, Chains, Display, LANDING, NUMBERS, PAIR, PETALS, Palette};
+use crate::display::{self, CHANNELS, Chains, Display, PAIR, PETALS, Palette};
 use crate::field::{self, CELL_WORDS, COLUMNS, SIDE, Stack, Tile};
 use crate::formats::{FIXED, Metrics, Painting, Sheet};
-use crate::look::{
-    self, CELL, DIGIT_HEIGHT, EMA_CHANGING, FIELD, Frame, Ghost, LABEL, Look, Placed, SCORE, Sprite,
-};
+use crate::look::{self, CELL, DIGIT_HEIGHT, EMA_CHANGING, FIELD, Frame, LABEL, Look, Placed, SCORE, Sprite};
 use crate::petals::{self, Kind, Petals};
 use crate::planar;
 use crate::sprites::{
@@ -89,12 +87,29 @@ const COOKIES: usize = BLOSSOMS + 1 + KINDS;
 /// Nel campo e nell'ema i fiori sono aperti o in bocciolo (le anteprime): gli altri fotogrammi,
 /// la nascita e la rotazione, sono solo della coppia, sugli sprite.
 const FIELD_FRAMES: [Frame; 2] = [Frame::Open, Frame::Bud];
+/// I fotogrammi della coppia, nell'ordine in cui le servono: nasce, poi gira.
+const PAIR_FRAMES: [Frame; 6] =
+    [Frame::Bud, Frame::OneThird, Frame::TwoThirds, Frame::Open, Frame::Turned30, Frame::Turned60];
+/// Le immagini della coppia pronte in anticipo: tutti i fotogrammi dei suoi due fiori.
+const READY: usize = 2 * PAIR_FRAMES.len();
+/// Entro quanto, dal vertical blank, deve finire un'immagine della coppia preparata in anticipo,
+/// in millesimi di secondo: il resto del semiquadro è per il cambio di buffer. Sul 68030
+/// un'immagine costa circa 4 ms; sull'A1200 di serie quasi 15, e lì non avanza quasi mai tempo.
+const READY_BEFORE_MS: u32 = 16;
+/// Dopo quanto, dal vertical blank, un giro che dovrebbe disegnare passa il fotogramma al giro
+/// dopo, in millesimi di secondo: sul 68030 di solito i tick finiscono entro 3 ms, e quando
+/// atterra una coppia ne prendono da 8 a 11.
+const DEFER_AFTER_MS: u32 = 6;
+/// Fin dove un giro che disegna, dopo i tick, sta di solito nel semiquadro, in millesimi di
+/// secondo: sul 68030 sono circa 7.
+const DRAW_FITS_MS: u32 = 12;
 const BLOSSOMS: usize = PLACES * FIELD_FRAMES.len();
 /// Le cifre del punteggio.
 const DIGITS: usize = 10;
 
 /// In Chip RAM, per il blitter, a piani interleaved: il dipinto sotto il campo e sotto le parti
-/// dell'ema che cambiano, poi le immagini del campo con le loro maschere.
+/// dell'ema che cambiano, poi le immagini del campo con le loro maschere, poi i quadrati di
+/// atterraggio: le due maschere e il colore pieno di ogni posto ([`Square`]).
 struct Planar;
 
 impl Planar {
@@ -104,7 +119,9 @@ impl Planar {
     const EMA_ROW: usize = EMA_WIDTH / 8;
     const COOKIES: usize = Self::EMA + Self::EMA_ROW * blitter::DEPTH * EMA_ROWS;
     const COOKIE: usize = 2 * Cookie::bytes(CELL_WORDS, SIDE);
-    const SIZE: usize = Self::COOKIES + COOKIES * Self::COOKIE;
+    const MASKS: usize = Self::COOKIES + COOKIES * Self::COOKIE;
+    const SOLIDS: usize = Self::MASKS + 2 * Square::MASK_BYTES;
+    const SIZE: usize = Self::SOLIDS + PLACES * Square::SOLID_BYTES;
 }
 
 /// I blocchi in Chip RAM per il blitter: il dipinto a piani e le immagini del campo ([`Planar`]),
@@ -132,6 +149,14 @@ const fn cookie_index(sprite: Sprite) -> Option<usize> {
         Sprite::Blown { place: Some(place) } => Some(BLOSSOMS + 1 + place as usize % PLACES),
         Sprite::Blown { place: None } => Some(BLOSSOMS + 1 + PLACES),
         Sprite::Outline { .. } => None,
+    }
+}
+
+/// L'immagine nel campo di uno sprite, se c'è: dai fiori `cookies` o dai quadrati `squares`.
+fn field_image(sprite: Sprite, cookies: &[Cookie; COOKIES], squares: &[Square; PLACES]) -> Option<Image> {
+    match sprite {
+        Sprite::Outline { place } => Some(Image::Square(squares[usize::from(place) % PLACES])),
+        sprite => cookie_index(sprite).map(|index| Image::Cookie(cookies[index])),
     }
 }
 
@@ -340,8 +365,10 @@ const EMA_ROWS: usize = EMA_CHANGING.height as usize;
 /// ciascun buffer, per rifare col blitter solo le celle cambiate. Poi gli
 /// sprite dell'hardware: i fiori della stagione colore per colore, le immagini e le catene.
 struct Canvas {
-    /// Le immagini del campo in Chip RAM ([`COOKIES`]), e quelle delle cifre.
+    /// Le immagini del campo in Chip RAM ([`COOKIES`]), i quadrati di atterraggio di ogni posto, e
+    /// le immagini delle cifre.
     cookies: [Cookie; COOKIES],
+    squares: [Square; PLACES],
     digit_cookies: [Cookie; DIGITS],
     /// Il pannello di debug in chunky, e i buffer che non lo mostrano ancora com'è.
     debug_pixels: [u8; overlay::WIDTH * overlay::HEIGHT],
@@ -366,16 +393,16 @@ struct Canvas {
     /// e con la sua posizione: girare e scivolare cambiano solo le parole di controllo.
     flowers: [Option<Flower>; 2],
     flower_strips: [Strip<4, SIDE>; 2],
-    /// I fiori dei quadrati di atterraggio disegnati nelle loro immagini.
-    ghosts_drawn: Option<[Option<u8>; 2]>,
-    /// Le immagini degli sprite: un numero nuovo per ogni immagine nuova, quello della coppia e
-    /// quelli dei quadrati. Che cosa c'è in Chip RAM per ogni canale, e che cosa scriverci.
+    /// I fotogrammi dei fiori della coppia già convertiti nel banco di ora, preparati uno per
+    /// giro quando avanza tempo ([`Canvas::prepare_flower`]): nascere e girare li copiano.
+    ready: [Option<Flower>; READY],
+    ready_strips: [Strip<4, SIDE>; READY],
+    /// Le immagini degli sprite: un numero nuovo per ogni immagine nuova, e quelli della coppia.
+    /// Che cosa c'è in Chip RAM per ogni canale, e che cosa scriverci.
     images: u32,
     flower_images: [u32; 2],
-    landing_image: [u32; 2],
     shown: [Shown; CHANNELS],
     writes: [Write; CHANNELS],
-    landing_strip: [Strip<4, SIDE>; 2],
     petal_chunky: Chunky<64, { petals::STRIP_LINES }>,
     petal_strip: Strip<4, { petals::STRIP_LINES }>,
     petal_segments: [Option<petals::Segment>; petals::SEGMENTS],
@@ -397,31 +424,35 @@ impl Canvas {
         if self.flowers[index] == Some(flower) {
             return;
         }
-        let indexed = &self.indexed[frame_row(flower.frame) * PLACES + usize::from(flower.place) % PLACES];
-        self.flower_strips[index].flower(indexed, &self.bank);
+        if let Some(slot) = self.ready.iter().position(|ready| *ready == Some(flower)) {
+            self.flower_strips[index] = self.ready_strips[slot];
+        } else {
+            let indexed =
+                &self.indexed[frame_row(flower.frame) * PLACES + usize::from(flower.place) % PLACES];
+            self.flower_strips[index].flower(indexed, &self.bank);
+        }
         self.flowers[index] = Some(flower);
         self.images = self.images.wrapping_add(1);
         self.flower_images[index] = self.images;
     }
 
-    /// Le immagini dei quadrati di atterraggio: cambiano con il fiore, non quando il quadrato si
-    /// sposta.
-    fn landing_images(&mut self, ghosts: &[Option<Ghost>; 2]) {
-        let places = ghosts.map(|ghost| ghost.map(|ghost| ghost.place));
-        if self.ghosts_drawn == Some(places) {
-            return;
+    /// Prepara il primo fotogramma che manca dei fiori ai posti `places`, nel banco di ora. Così la
+    /// nascita e la rotazione della coppia non rifanno due immagini a ogni fotogramma, circa 7 ms
+    /// sul 68030, nello stesso giro in cui atterra la coppia di prima.
+    fn prepare_flower(&mut self, places: (u8, u8)) -> bool {
+        let missing = PAIR_FRAMES
+            .iter()
+            .flat_map(|&frame| [places.0, places.1].map(|place| Flower { place, frame }))
+            .find(|flower| !self.ready.contains(&Some(*flower)));
+        let slot = self.ready.iter().position(Option::is_none);
+        if let (Some(flower), Some(slot)) = (missing, slot) {
+            let indexed =
+                &self.indexed[frame_row(flower.frame) * PLACES + usize::from(flower.place) % PLACES];
+            self.ready_strips[slot].flower(indexed, &self.bank);
+            self.ready[slot] = Some(flower);
+            return true;
         }
-        self.ghosts_drawn = Some(places);
-        for (index, place) in places.iter().enumerate() {
-            let value = place.map_or(0, |place| {
-                let first = single_colours(NUMBERS[LANDING[index]] as usize);
-                let light = self.tones[usize::from(place) % PLACES][0] + 1;
-                self.bank.outline_colour(first, light)
-            });
-            self.landing_strip[index].outline(value);
-            self.images = self.images.wrapping_add(1);
-            self.landing_image[index] = self.images;
-        }
+        false
     }
 }
 
@@ -442,7 +473,7 @@ impl CanvasMemory {
             core::ptr::addr_of_mut!((*memory).ema).write([[None; EMA_PARTS.len()]; 2]);
             core::ptr::addr_of_mut!((*memory).bank_for).write(None);
             core::ptr::addr_of_mut!((*memory).flowers).write([None; 2]);
-            core::ptr::addr_of_mut!((*memory).ghosts_drawn).write(None);
+            core::ptr::addr_of_mut!((*memory).ready).write([None; READY]);
             core::ptr::addr_of_mut!((*memory).shown).write([Shown::NEW; CHANNELS]);
             core::ptr::addr_of_mut!((*memory).writes).write([Write::Keep; CHANNELS]);
             core::ptr::addr_of_mut!((*memory).petal_segments).write([const { None }; petals::SEGMENTS]);
@@ -643,9 +674,16 @@ struct World {
     /// I semiquadri in cui la coppia e i petali aspettano che i loro colori nuovi arrivino.
     pair_wait: u8,
     petal_wait: u8,
+    /// Quanto è costata, in tick dell'EClock, l'ultima immagine della coppia fatta in anticipo.
+    ready_cost: u32,
     /// Il semiquadro per cui sono pronte le catene.
     prepared: Option<u8>,
     field_count: u32,
+    /// Vero se il giro prima ha rimandato il disegno ([`World::draw_now`]).
+    deferred: bool,
+    /// Quanto dura di solito un giro che disegna, dopo i tick del core, in tick dell'EClock: una
+    /// media.
+    draw_rest: Option<u32>,
     /// `BLTPRI` acceso per la coda dei blit (riga di comando `NASTY`).
     nasty: bool,
     /// Il livello di debug, e l'inizio del giro prima, in tick dell'EClock.
@@ -813,9 +851,12 @@ fn run(task: Ptr, arguments: Arguments) -> i32 {
                 bloom_shown: [[0; 3]; bloom::COUNT],
                 petals: Petals::NEW,
                 pair_wait: 0,
+                ready_cost: 0,
                 petal_wait: 0,
                 prepared: None,
                 field_count: 0,
+                deferred: false,
+                draw_rest: None,
                 nasty: arguments.nasty,
                 debug: Overlay::NEW,
                 previous_begin: 0,
@@ -998,6 +1039,10 @@ impl World {
                 say(b"HiraHira cannot open a 640x512 interlaced screen with 64 colours.\n\0");
                 return RETURN_FAIL;
             }
+            Err(display::Problem::Copper) => {
+                say(b"HiraHira cannot find its bitplanes in the copper lists of the system.\n\0");
+                return RETURN_FAIL;
+            }
             Err(display::Problem::Blitter) => {
                 say(b"HiraHira needs an interleaved screen and memory for its blits.\n\0");
                 return RETURN_FAIL;
@@ -1005,12 +1050,10 @@ impl World {
         };
         if !display.has_sprites() {
             drop(display);
-            say(b"HiraHira needs sprites 1 to 7.\n\0");
+            say(b"HiraHira needs sprites 2 to 6.\n\0");
             return RETURN_FAIL;
         }
         memory_report(b"chip free with the screen %ld, largest %ld\n\0");
-        let fmode = display.fmode().map_or(u32::MAX, u32::from);
-        debug::print(b"fmode %lx (ffffffff: never written)\n\0", &[fmode]);
         // `Display::open` ha rifatto il programma del copper con i colori neri.
         self.load_colours();
         self.colours.dirty = true;
@@ -1024,7 +1067,20 @@ impl World {
             self.flush_colours(&mut display);
             display.swap();
         }
-        display.show();
+        if display.show().is_err() {
+            drop(display);
+            say(b"HiraHira cannot find its bitplanes in the copper lists of the system.\n\0");
+            return RETURN_FAIL;
+        }
+        let fmode = display.fmode();
+        debug::print(b"fmode %lx (ffffffff: never written)\n\0", &[fmode.map_or(u32::MAX, u32::from)]);
+        // Con la Kickstart 3.1 il sistema lascia gli sprite larghi 16: li allarga la nostra lista.
+        if let Some(fmode) = fmode
+            && fmode & copper::FMODE_WIDE_SPRITES != copper::FMODE_WIDE_SPRITES
+        {
+            self.colours.program.widen_sprites(fmode);
+            self.colours.dirty = true;
+        }
         self.fade = Fade::In(0);
         let result = self.run_fields(&mut display, joystick);
         self.report();
@@ -1188,6 +1244,35 @@ impl World {
         }
     }
 
+    /// I quadrati di atterraggio in Chip RAM: le due maschere, e per ogni posto il colore pieno del
+    /// suo tono chiaro, uno dei colori dei fiori della stagione.
+    fn build_squares(&mut self) {
+        let canvas = self.canvas.get();
+        let base = self.planar.bytes().as_mut_ptr();
+        let at = |offset: usize, bytes: usize| {
+            // SAFETY: dentro il blocco, lungo Planar::SIZE; il blitter non lo legge adesso, come in
+            // `build_cookies`.
+            unsafe { core::slice::from_raw_parts_mut(base.add(offset), bytes) }
+        };
+        for (variant, shift) in [0, 8].into_iter().enumerate() {
+            Square::mask(at(Planar::MASKS + variant * Square::MASK_BYTES, Square::MASK_BYTES), shift);
+        }
+        for (place, square) in canvas.squares.iter_mut().enumerate() {
+            let offset = Planar::SOLIDS + place * Square::SOLID_BYTES;
+            Square::solid(at(offset, Square::SOLID_BYTES), canvas.tones[place][0]);
+            #[allow(clippy::cast_possible_truncation, reason = "indirizzi di Chip RAM")]
+            {
+                *square = Square {
+                    masks: [
+                        base as u32 + Planar::MASKS as u32,
+                        base as u32 + (Planar::MASKS + Square::MASK_BYTES) as u32,
+                    ],
+                    solid: base as u32 + offset as u32,
+                };
+            }
+        }
+    }
+
     /// Le immagini delle cifre, dalla tavola delle cifre, in Chip RAM.
     fn build_digits(&mut self) {
         let (Some(metrics), Some(sheet)) =
@@ -1257,9 +1342,10 @@ impl World {
         canvas.light = bloom::mix(painting.fixed(2), [255, 250, 235], 128);
         canvas.bank_for = None;
         canvas.flowers = [None; 2];
-        canvas.ghosts_drawn = None;
+        canvas.ready = [None; READY];
         self.bloom = None;
         self.build_cookies(0..BLOSSOMS + 1);
+        self.build_squares();
         self.build_digits();
         // I colori: i fissi, e gli insiemi delle fasce nel copper.
         for (index, rgb) in self.colours.screen.iter_mut().take(FIXED).enumerate() {
@@ -1364,11 +1450,22 @@ impl World {
             self.bar(display, overlay::bar::COMMIT);
             let parity = Display::parity();
             let reprepared = self.prepared != Some(parity);
+            // Dopo un semiquadro saltato le catene si rifanno di corsa: prima la coppia e i
+            // quadrati, scritti subito, perché non arrivino tardi; poi i petali, che costano di più.
             if reprepared {
-                self.prepare_sprites(parity);
+                self.prepare_pair(parity);
             }
             let canvas = self.canvas.get();
-            let late = display.commit(&canvas.writes, &canvas.chains, &mut self.colours.program);
+            let mut first = canvas.writes;
+            first[PETALS] = Write::Keep;
+            let late = display.commit(&first, &canvas.chains, &mut self.colours.program);
+            if reprepared {
+                self.prepare_petals(parity);
+            }
+            let canvas = self.canvas.get();
+            let mut petals = [Write::Keep; CHANNELS];
+            petals[PETALS] = canvas.writes[PETALS];
+            let _ = display.commit(&petals, &canvas.chains, &mut self.colours.program);
             for (shown, write) in canvas.shown.iter_mut().zip(&canvas.writes) {
                 shown.apply(write);
             }
@@ -1386,9 +1483,8 @@ impl World {
                 }
             }
             let ticked = self.eclock();
-            self.field_count = self.field_count.wrapping_add(1);
             let (mut drawn, mut coloured) = (ticked, ticked);
-            let drawing = self.field_count % 2 == 0;
+            let drawing = self.draw_now(ticked.wrapping_sub(begin), frequency);
             if drawing {
                 self.bar(display, overlay::bar::DRAW);
                 display.wait_safe();
@@ -1405,6 +1501,15 @@ impl World {
             self.bar(display, overlay::bar::SPRITES);
             self.prepare_sprites(parity ^ 1);
             self.prepared = Some(parity ^ 1);
+            // Con il tempo che avanza, un'immagine della coppia per i fotogrammi che verranno, se
+            // ci sta quanto è costata l'ultima.
+            let start = self.eclock();
+            if start.wrapping_sub(begin) + self.ready_cost < frequency / 1000 * READY_BEFORE_MS
+                && let Some(places) = self.canvas.get().bank_for
+                && self.canvas.get().prepare_flower(places)
+            {
+                self.ready_cost = self.eclock().wrapping_sub(start);
+            }
             let prepared = self.eclock();
             if drawing {
                 self.bar(display, overlay::bar::BLITS);
@@ -1423,9 +1528,33 @@ impl World {
                 skipped: fields.saturating_sub(1),
                 late,
             };
+            if drawing {
+                let rest = end.wrapping_sub(ticked);
+                self.draw_rest = Some(self.draw_rest.map_or(rest, |average| (average * 7 + rest) / 8));
+            }
             self.record(&sample, reprepared, begin, frequency);
             self.previous_begin = begin;
         }
+    }
+
+    /// Vero se questo giro disegna: uno su due. Se però i tick del core hanno già preso molto del
+    /// semiquadro, `elapsed` tick dell'EClock dal vertical blank, come quando atterra una coppia,
+    /// il fotogramma passa al giro dopo, una volta sola, e da lì si riparte uno su due. Solo dove
+    /// di solito il disegno sta nel semiquadro: sull'A1200 di serie non servirebbe.
+    fn draw_now(&mut self, elapsed: u32, frequency: u32) -> bool {
+        self.field_count = self.field_count.wrapping_add(1);
+        if self.field_count % 2 != 0 {
+            return false;
+        }
+        let ms = frequency / 1000;
+        let fits = self.draw_rest.is_some_and(|rest| rest < ms * DRAW_FITS_MS);
+        if !self.deferred && fits && elapsed > ms * DEFER_AFTER_MS {
+            self.deferred = true;
+            self.field_count = self.field_count.wrapping_sub(1);
+            return false;
+        }
+        self.deferred = false;
+        true
     }
 
     /// Un tick del core. Nella dimostrazione i pulsanti sono quelli della partita di riferimento,
@@ -1679,15 +1808,14 @@ impl World {
         for (count, more) in usage.iter_mut().zip(&canvas.usage[satellite]) {
             *count += more;
         }
-        let lights = [canvas.tones[pivot][0] + 1, canvas.tones[satellite][0] + 1];
-        canvas.bank = Bank::for_pair(&usage, &canvas.distances, lights, &canvas.shifted);
+        canvas.bank = Bank::choose(&usage, &canvas.distances);
         for (slot, &colour) in canvas.bank.colours.iter().enumerate() {
             self.colours.sprites[BANK - copper::SPRITE_FIRST + 1 + slot] =
                 canvas.shifted[usize::from(colour) % 64];
         }
         canvas.bank_for = Some(places);
         canvas.flowers = [None; 2];
-        canvas.ghosts_drawn = None;
+        canvas.ready = [None; READY];
         self.colours.copper = true;
         // I colori arrivano con il prossimo cambio di buffer: fino ad allora la coppia aspetta.
         self.pair_wait = 3;
@@ -1696,6 +1824,12 @@ impl World {
     /// Le catene degli sprite per il semiquadro `parity`: la coppia che cade, al pixel, i quadrati
     /// e i petali.
     fn prepare_sprites(&mut self, parity: u8) {
+        self.prepare_pair(parity);
+        self.prepare_petals(parity);
+    }
+
+    /// Le catene della coppia per il semiquadro `parity`.
+    fn prepare_pair(&mut self, parity: u8) {
         let pair = self.look.pair(&self.game, self.pace.fifths());
         let now = pair.map(|(place, _)| (place.kinds.pivot.index(), place.kinds.satellite.index()));
         let next = self.game.next_pairs().first().map(|kinds| (kinds.pivot.index(), kinds.satellite.index()));
@@ -1741,26 +1875,13 @@ impl World {
                 canvas.writes[channel] = write;
             }
         }
-        let ghosts = Look::ghosts(&self.game);
-        canvas.landing_images(&ghosts);
-        for (index, ghost) in ghosts.iter().enumerate() {
-            let channel = LANDING[index];
-            let visible = ghost.filter(|_| !hidden).and_then(|ghost| visible(ghost.corner, SIDE));
-            let placement = visible
-                .as_ref()
-                .and_then(|(corner, lines)| Placement::of(origin, *corner, lines.clone(), parity, false));
-            let lines = visible.as_ref().map_or((0, 0), |(_, lines)| span(lines));
-            let content = Content { image: canvas.landing_image[index], lines };
-            let write = canvas.shown[channel].plan(placement.as_ref(), content);
-            if let (Write::Full { .. }, Some(placement)) = (write, &placement) {
-                let chain = &mut canvas.chains[channel];
-                chain.begin();
-                chain.put(placement, &canvas.landing_strip[index], 0, false);
-                chain.end();
-            }
-            canvas.writes[channel] = write;
-        }
-        // I petali, sullo sprite 6: più pezzi che cambiano a ogni semiquadro, la catena intera.
+    }
+
+    /// La catena dei petali, sullo sprite 6, per il semiquadro `parity`: più pezzi che cambiano a
+    /// ogni semiquadro, la catena intera.
+    fn prepare_petals(&mut self, parity: u8) {
+        let canvas = self.canvas.get();
+        let origin = Origin::PAL;
         if self.petal_wait == 0 && !self.petals.is_empty() {
             let chain = &mut canvas.chains[PETALS];
             chain.begin();
@@ -1817,39 +1938,16 @@ impl World {
                 *stack = stack.unblown();
             }
         }
-        // Al più CELLS_PER_FRAME celle: prima quelle che cambiano per il gioco, dal basso, poi
-        // quelle che tornano al dipinto dopo lo sboccio, poi quelle che vanno nei colori dello
-        // sboccio, dall'alto, come un'onda.
-        let mut changed = [(0_u8, 0_u8); field::CELLS];
-        let mut count = 0;
-        for (index, (want, have)) in stacks.iter().zip(&canvas.composed).enumerate() {
-            if have.as_ref() != Some(want) {
-                let class =
-                    if want.is_blown() { 2 } else { u8::from(have.is_some_and(|have| have.is_blown())) };
-                changed[count] = (u8::try_from(index).unwrap_or(0), class);
-                count += 1;
-            }
-        }
-        let changed = &changed[..count];
         let budget = if whole { field::CELLS } else { CELLS_PER_FRAME };
-        let order = changed.iter().rev().filter(|(_, class)| *class == 0).chain(
-            changed
-                .iter()
-                .filter(|(_, class)| *class == 1)
-                .chain(changed.iter().filter(|(_, class)| *class == 2)),
-        );
-        for &(index, _) in order.take(budget) {
-            let index = usize::from(index);
-            canvas.composed[index] = Some(stacks[index]);
-        }
+        field::advance(&stacks, &mut canvas.composed, budget);
         let geometry = blitter::Field {
             front: surfaces[1],
             back: surfaces[0],
             under: under_field,
             corner: (usize::from(FIELD.x.cast_unsigned()) / 16, usize::from(FIELD.y.cast_unsigned())),
         };
-        let cookies = canvas.cookies;
-        let cookie = |sprite: Sprite| cookie_index(sprite).map(|index| cookies[index]);
+        let (cookies, landing) = (canvas.cookies, canvas.squares);
+        let cookie = |sprite: Sprite| field_image(sprite, &cookies, &landing);
         for index in 0..field::CELLS {
             let Some(want) = canvas.composed[index] else {
                 continue;

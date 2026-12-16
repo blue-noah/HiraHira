@@ -1,15 +1,14 @@
 //! Gli sprite dell'hardware per ciò che si muove, sullo schermo hires interlacciato: la coppia
-//! che cade sugli sprite 2+3 e 4+5 uniti, larga 128 pixel; i quadrati di dove atterrerà sugli
-//! sprite 7 e 1, uno ciascuno; i petali di uno sboccio sullo sprite 6. I fiori fermi restano nel
-//! campo composto ([`crate::field`]). Qui c'è la parte che non tocca il sistema e si prova sul
-//! Mac: i colori, le immagini e le catene di dati che il DMA degli sprite legge riga per riga.
+//! che cade sugli sprite 2+3 e 4+5 uniti, larga 128 pixel; i petali di uno sboccio sullo sprite 6.
+//! Gli sprite 1 e 7 sono liberi; lo 0 è del puntatore. I fiori fermi e i quadrati di dove
+//! atterrerà la coppia restano nel campo ([`crate::field`]). Qui c'è la parte che non tocca il
+//! sistema e si prova sul Mac: i colori, le immagini e le catene di dati che il DMA degli sprite
+//! legge riga per riga.
 //!
 //! **I colori.** `BPLCON4` dà agli sprite dispari, e ai pari uniti a un dispari, il banco
 //! 240–255 ([`BANK`]), e ai pari il banco 224–239 ([`SPARE`]). Due sprite uniti hanno 15 colori
 //! più il trasparente; uno sprite solo ne ha 3, i posti 4 × (n / 2) + 1–3 del suo banco. A ogni
-//! coppia nuova [`Bank::choose`] sceglie i colori tra quelli fissi dei suoi due fiori: 13, nei
-//! posti 3–15, perché i quadrati di atterraggio sugli sprite 7 e 1 leggono i posti 13–14 e 1–2
-//! del banco della coppia, e lì vanno i toni chiari dei due fiori ([`Bank::for_pair`]).
+//! coppia nuova [`Bank::choose`] sceglie i 15 colori tra quelli fissi dei suoi due fiori.
 //!
 //! **Hires e interlacciato.** Con `SPRES` a hires in `BPLCON3` un pixel di sprite è un pixel
 //! dello schermo, e la posizione orizzontale ha il mezzo pixel lowres in `SH1`. In verticale gli
@@ -40,8 +39,6 @@ pub const fn single_colours(channel: usize) -> usize {
 }
 /// I colori di due sprite uniti, oltre al trasparente.
 pub const SLOTS: usize = 15;
-/// I colori della coppia: due posti vanno ai quadrati sullo sprite 1.
-pub const PAIR_SLOTS: usize = SLOTS - 2;
 /// La larghezza di uno sprite, in pixel: 64, con `FMODE` che il sistema mette per il puntatore.
 pub const WIDTH: i16 = 64;
 /// La riga del semiquadro, dalla prima dello schermo, della riga finta che il copper dà a ogni
@@ -250,44 +247,6 @@ fn distance(rgb: &[[u8; 3]], left: usize, right: usize) -> u32 {
         .sum()
 }
 
-impl Bank {
-    /// I colori della coppia che usa `usage` pixel, nei posti 3–15, con i toni chiari `lights`
-    /// dei due fiori nei posti 13 e 14, e nei posti 1 e 2 una loro copia per il secondo
-    /// quadrato. I colori sono spostati di uno, come in [`Indexed`].
-    #[must_use]
-    pub fn for_pair<N: Near + ?Sized>(
-        usage: &[u32; 64],
-        rgb: &N,
-        lights: [u8; 2],
-        table: &[[u8; 3]],
-    ) -> Self {
-        let chosen = Self::choose_few(usage, rgb, PAIR_SLOTS);
-        let same = lights[0] == lights[1];
-        let mut bank = Self { colours: [0; SLOTS], slot: [0; 64] };
-        bank.colours[2..].copy_from_slice(&chosen.colours[..PAIR_SLOTS]);
-        for (slot, &chosen) in bank.slot.iter_mut().zip(&chosen.slot) {
-            *slot = if chosen == 0 { 0 } else { chosen + 2 };
-        }
-        bank.pin(lights[0], 13, table);
-        if !same && bank.slot_of(lights[1], table) != 13 {
-            bank.pin(lights[1], 14, table);
-        }
-        let (first, second) = (bank.colours[12], bank.colours[13]);
-        bank.colours[0] = first;
-        bank.colours[1] = if same || second == 0 { first } else { second };
-        bank
-    }
-
-    /// Il colore, da 1 a 3, di un quadrato sullo sprite da solo che legge i posti `first`–`first + 2`
-    /// per il fiore di tono chiaro `light`: il posto con quel colore, se no il primo.
-    #[must_use]
-    pub fn outline_colour(&self, first: usize, light: u8) -> u8 {
-        (0..3_u8)
-            .find(|&at| self.colours.get(first - 1 + usize::from(at)) == Some(&light) && light != 0)
-            .map_or(1, |at| at + 1)
-    }
-}
-
 /// Un'immagine chunky per gli sprite, larga `W` pixel e alta `H` righe: in ogni pixel il posto nel
 /// banco, 0 trasparente.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -353,39 +312,7 @@ impl<const W: usize, const H: usize> Chunky<W, H> {
             }
         }
     }
-
-    /// Il quadrato di dove atterrerà un fiore ([`crate::look::outline`]) con l'angolo in (`x`,
-    /// `y`), nel colore `value` di uno sprite solo.
-    pub fn outline(&mut self, x: usize, y: usize, value: u8) {
-        for row in 0..SIDE {
-            let Some(line) = self.lines[..self.height].get_mut(y + row) else {
-                continue;
-            };
-            for column in (0..SIDE).filter(|&column| crate::look::outline(column, row)) {
-                if let Some(target) = line.get_mut(x + column) {
-                    *target = value;
-                }
-            }
-        }
-    }
 }
-
-/// I bit del quadrato di atterraggio, riga per riga, nelle prime tre parole.
-const OUTLINE: [[u16; 3]; SIDE] = {
-    let mut rows = [[0; 3]; SIDE];
-    let mut y = 0;
-    while y < SIDE {
-        let mut x = 0;
-        while x < SIDE {
-            if crate::look::outline(x, y) {
-                rows[y][x / 16] |= 0x8000 >> (x % 16);
-            }
-            x += 1;
-        }
-        y += 1;
-    }
-    rows
-};
 
 /// I piani di un'immagine per gli sprite: per ogni riga i quattro piani, `WORDS` parole ciascuno.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -418,21 +345,6 @@ impl<const WORDS: usize, const H: usize> Strip<WORDS, H> {
                 }
             }
             line_planes(line, &slots);
-        }
-    }
-
-    /// Il quadrato di dove atterrerà un fiore ([`crate::look::outline`]), con l'angolo in alto a
-    /// sinistra, nel colore `value` di uno sprite solo: i bit del quadrato sono fissi, e il colore
-    /// sceglie in quali piani vanno.
-    pub fn outline(&mut self, value: u8) {
-        self.height = SIDE.min(H);
-        for (line, bits) in self.lines.iter_mut().zip(&OUTLINE) {
-            for (plane, words) in line.iter_mut().enumerate() {
-                let on = value >> plane & 1 == 1;
-                for (word, target) in words.iter_mut().enumerate() {
-                    *target = if on { bits.get(word).copied().unwrap_or(0) } else { 0 };
-                }
-            }
         }
     }
 
@@ -897,23 +809,6 @@ mod tests {
     }
 
     #[test]
-    fn a_pair_keeps_two_slots_for_the_second_landing_square() {
-        let mut usage = [0; 64];
-        for (index, count) in usage.iter_mut().enumerate().skip(1).take(20) {
-            *count = 100 + u32::try_from(index).unwrap();
-        }
-        let rgb: Vec<[u8; 3]> = (0..64).map(|index| grey(index * 4)).collect();
-        let bank = Bank::for_pair(&usage, rgb.as_slice(), [20, 5], &rgb);
-        assert_eq!((bank.colours[12], bank.colours[13]), (20, 5), "i posti 13 e 14");
-        assert_eq!((bank.colours[0], bank.colours[1]), (20, 5), "e la copia nei posti 1 e 2");
-        assert!(bank.slot.iter().all(|slot| *slot == 0 || *slot >= 3), "la coppia dal posto 3");
-        assert_eq!((bank.outline_colour(13, 20), bank.outline_colour(13, 5)), (1, 2));
-        assert_eq!((bank.outline_colour(1, 5), bank.outline_colour(1, 33)), (2, 1));
-        let same = Bank::for_pair(&usage, rgb.as_slice(), [20, 20], &rgb);
-        assert_eq!((same.colours[0], same.colours[1]), (20, 20));
-    }
-
-    #[test]
     fn a_blossom_becomes_bank_slots_then_planes() {
         let mut sheet = vec![CLEAR; SIDE * SIDE];
         sheet[0] = 4;
@@ -936,13 +831,11 @@ mod tests {
         chunky.clear(2);
         chunky.art(&[".12", "3"], 0, 0, 2);
         assert_eq!(chunky.lines[1][..6], [0, 0, 1, 1, 2, 2]);
-        chunky.outline(0, 0, 3);
-        assert_eq!(chunky.lines[0][..6], [0, 0, 1, 1, 2, 2], "il quadrato comincia dalla riga 2");
     }
 
     #[test]
     #[allow(clippy::cast_possible_truncation, reason = "colori sotto 64")]
-    fn a_flower_and_an_outline_go_straight_to_planes_as_through_the_chunky() {
+    fn a_flower_goes_straight_to_planes_as_through_the_chunky() {
         let sheet: Vec<u8> =
             (0..SIDE * SIDE).map(|at| if at % 7 == 0 { CLEAR } else { (at % 50) as u8 }).collect();
         let indexed = Indexed::of(&sheet, SIDE);
@@ -959,13 +852,6 @@ mod tests {
         through.convert(&chunky);
         straight.flower(&indexed, &bank);
         assert_eq!(straight, through);
-        for value in 1..=3 {
-            chunky.clear(SIDE);
-            chunky.outline(0, 0, value);
-            through.convert(&chunky);
-            straight.outline(value);
-            assert_eq!(straight, through, "colore {value}");
-        }
     }
 
     #[test]

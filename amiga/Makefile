@@ -38,6 +38,11 @@ CONTAINER ?= $(shell command -v docker 2>/dev/null || command -v podman 2>/dev/n
 # podman senza root lo fa già da sé.
 CONTAINER_USER := $(if $(findstring docker,$(notdir $(CONTAINER))),--user $(shell id -u):$(shell id -g))
 COPPERLINE ?= $(shell command -v copperline 2>/dev/null || echo /Applications/Copperline.app/Contents/MacOS/copperline)
+# La Kickstart per Copperline: vuota, parte la ROM AROS inclusa; altrimenti il percorso di una
+# Kickstart 3.1 o 3.2 per A1200, che arriva solo dall'ambiente (KICKSTART=... make game-demo).
+# La ROM è coperta da copyright e il suo percorso è personale: né l'una né l'altro vanno nel
+# repository. La Kickstart 3.1 è il riferimento delle misure, AROS deve continuare a bastare.
+KICKSTART ?=
 
 .PHONY: amiga run check rust-probe rust-probe-patched game game-run game-demo adf clean
 
@@ -67,10 +72,10 @@ amiga:
 endif
 
 run: amiga
-	"$(COPPERLINE)" --config a1200.toml --run $(BUILD)/hello
+	"$(COPPERLINE)" $(KICKSTART) --config a1200.toml --run $(BUILD)/hello
 
 check: amiga
-	"$(COPPERLINE)" --config a1200.toml --noaudio --native-screenshots --run $(BUILD)/hello \
+	"$(COPPERLINE)" $(KICKSTART) --config a1200.toml --noaudio --native-screenshots --run $(BUILD)/hello \
 		--expect-screenshot 25 hello/garden-spring.png --press-after 26 space \
 		--screenshot-after 60 $(BUILD)/timeout.png --exit-on-return
 
@@ -92,7 +97,7 @@ rust-probe:
 			-o /repo/amiga/$(BUILD)/rust-probe.elf /repo/amiga/$(RUST_LIB)'
 	$(CONTAINER) run --rm --platform linux/amd64 $(CONTAINER_USER) -v "$(CURDIR):/work" -w /work \
 		$(IMAGE) vlink -bamigahunk -Bstatic -s -o $(BUILD)/rust-probe $(BUILD)/rust-probe.elf
-	"$(COPPERLINE)" --config a1200.toml --noaudio --run $(BUILD)/rust-probe \
+	"$(COPPERLINE)" $(KICKSTART) --config a1200.toml --noaudio --run $(BUILD)/rust-probe \
 		--screenshot-after 120 $(BUILD)/rust-timeout.png --exit-on-return
 
 # La stessa prova con il backend m68k corretto da noi (llvm-patches/README.md). rustc, nativo
@@ -128,7 +133,7 @@ rust-probe-patched:
 			-o $(PATCHED)/rust-probe.elf $(PATCHED)/probe.o $(PATCHED)/builtins.o
 	$(CONTAINER) run --rm --platform linux/amd64 $(CONTAINER_USER) -v "$(CURDIR):/work" -w /work \
 		$(IMAGE) vlink -bamigahunk -Bstatic -s -o $(PATCHED)/rust-probe $(PATCHED)/rust-probe.elf
-	"$(COPPERLINE)" --config a1200.toml --noaudio --run $(PATCHED)/rust-probe \
+	"$(COPPERLINE)" $(KICKSTART) --config a1200.toml --noaudio --run $(PATCHED)/rust-probe \
 		--screenshot-after 120 $(PATCHED)/timeout.png --exit-on-return
 
 # Il gioco (passi 1 e 2 della roadmap con la decisione (c)): la stessa catena della prova, con
@@ -169,11 +174,11 @@ game:
 	@ls -l $(GAME)/HiraHira
 
 game-run: game
-	"$(COPPERLINE)" --config $(MACHINE) --run-stack $(GAME_STACK) --run $(GAME)/HiraHira \
+	"$(COPPERLINE)" $(KICKSTART) --config $(MACHINE) --run-stack $(GAME_STACK) --run $(GAME)/HiraHira \
 		$(if $(GAME_ARGS),--run-args "$(GAME_ARGS)")
 
 game-demo: game
-	"$(COPPERLINE)" --config $(MACHINE) --noaudio --run-stack $(GAME_STACK) --run $(GAME)/HiraHira \
+	"$(COPPERLINE)" $(KICKSTART) --config $(MACHINE) --noaudio --run-stack $(GAME_STACK) --run $(GAME)/HiraHira \
 		--run-args DEMO --screenshot-after 420 $(GAME)/demo-timeout.png --exit-on-return
 
 # Il disco: FFS, avviabile, con la Startup-Sequence che dà la pila e lancia il gioco. Gli

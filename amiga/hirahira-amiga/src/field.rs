@@ -11,8 +11,8 @@
 //! adesso, e se la vicina è cambiata si riscrive anche lei.
 //!
 //! Che cosa disegnare in una cella resta astratto ([`Stack`], [`Art`]): con gli sprite
-//! dell'hardware qui restano solo i fiori posati, e quelli che il vento porta via, nei colori
-//! dello sboccio.
+//! dell'hardware qui restano i fiori posati, quelli che il vento porta via, nei colori dello
+//! sboccio, e i quadrati di dove atterrerà la coppia, nelle celle vuote.
 
 use crate::formats::CLEAR;
 use crate::look::{CELL, FIELD, Frame, Placed, Sprite, outline};
@@ -111,6 +111,44 @@ pub fn stacks(sprites: &[Placed]) -> [Stack; CELLS] {
         }
     }
     stacks
+}
+
+/// Porta verso `stacks`, che cosa dovrebbe esserci, le celle di `composed`, che cosa c'è nel
+/// fotogramma che si disegna. Prima, sempre, le celle dove un quadrato di atterraggio compare o se
+/// ne va: così il quadrato segue la coppia nel fotogramma stesso in cui lei cambia colonna o
+/// atterra. Poi al più `budget` celle: quelle che cambiano per il gioco, dal basso, poi quelle che
+/// tornano al dipinto dopo lo sboccio, poi quelle che vanno nei colori dello sboccio, dall'alto,
+/// come un'onda.
+pub fn advance(stacks: &[Stack; CELLS], composed: &mut [Option<Stack>; CELLS], budget: usize) {
+    let squared = |stack: &Stack| stack.layers().any(|layer| matches!(layer.sprite, Sprite::Outline { .. }));
+    let mut changed = [(0_u8, 0_u8); CELLS];
+    let mut count = 0;
+    for (index, (want, have)) in stacks.iter().zip(composed.iter()).enumerate() {
+        if have.as_ref() != Some(want) {
+            let class = if squared(want) || have.as_ref().is_some_and(squared) {
+                3
+            } else if want.is_blown() {
+                2
+            } else {
+                u8::from(have.is_some_and(|have| have.is_blown()))
+            };
+            changed[count] = (u8::try_from(index).unwrap_or(0), class);
+            count += 1;
+        }
+    }
+    let changed = &changed[..count];
+    let class = |wanted: u8| move |&&(_, class): &&(u8, u8)| class == wanted;
+    let rest = changed
+        .iter()
+        .rev()
+        .filter(class(0))
+        .chain(changed.iter().filter(class(1)))
+        .chain(changed.iter().filter(class(2)))
+        .take(budget);
+    for &(index, _) in changed.iter().filter(class(3)).chain(rest) {
+        let index = usize::from(index);
+        composed[index] = Some(stacks[index]);
+    }
 }
 
 /// Dove sta la riga di una cella nelle parole del campo: la prima delle sue tre parole.
@@ -261,6 +299,50 @@ mod tests {
         let between = Placed { sprite: OPEN, x: FIELD.x + 3, y: FIELD.y, skip: 0 };
         let below = at(0, FIELD.y + FIELD.height, 0);
         assert!(stacks(&[ema, between, below]).iter().all(|stack| *stack == Stack::EMPTY));
+    }
+
+    #[test]
+    fn landing_squares_come_and_go_beyond_the_budget_and_the_rest_waits_from_the_bottom() {
+        let square = |place| Sprite::Outline { place };
+        let mut stacks = [Stack::EMPTY; CELLS];
+        for stack in stacks.iter_mut().take(10) {
+            stack.push(Layer { sprite: OPEN, dy: 0 });
+        }
+        stacks[40].push(Layer { sprite: square(1), dy: 0 });
+        stacks[41].push(Layer { sprite: square(2), dy: 0 });
+        let mut composed = [Some(Stack::EMPTY); CELLS];
+        // Un quadrato di prima, che se ne va.
+        let mut old = Stack::EMPTY;
+        old.push(Layer { sprite: square(3), dy: 0 });
+        composed[30] = Some(old);
+        advance(&stacks, &mut composed, 4);
+        assert_eq!(
+            (composed[40], composed[41], composed[30]),
+            (Some(stacks[40]), Some(stacks[41]), Some(Stack::EMPTY))
+        );
+        let done: Vec<usize> = (0..10).filter(|&index| composed[index] == Some(stacks[index])).collect();
+        assert_eq!(done, [6, 7, 8, 9], "quattro celle, dal basso");
+        advance(&stacks, &mut composed, CELLS);
+        assert!(composed.iter().zip(&stacks).all(|(have, want)| *have == Some(*want)));
+    }
+
+    #[test]
+    fn blown_cells_wait_for_the_cells_of_the_game() {
+        let blown = Sprite::Blown { place: Some(2) };
+        let mut stacks = [Stack::EMPTY; CELLS];
+        stacks[0].push(Layer { sprite: blown, dy: 0 });
+        stacks[5].push(Layer { sprite: OPEN, dy: 0 });
+        let mut was = Stack::EMPTY;
+        was.push(Layer { sprite: blown, dy: 0 });
+        let mut composed = [Some(Stack::EMPTY); CELLS];
+        composed[9] = Some(was);
+        advance(&stacks, &mut composed, 2);
+        assert_eq!(
+            (composed[5], composed[9], composed[0]),
+            (Some(stacks[5]), Some(Stack::EMPTY), Some(Stack::EMPTY))
+        );
+        advance(&stacks, &mut composed, 2);
+        assert_eq!(composed[0], Some(stacks[0]));
     }
 
     #[test]

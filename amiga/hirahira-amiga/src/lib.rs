@@ -16,6 +16,7 @@ pub mod copper;
 pub mod debug;
 pub mod field;
 pub mod formats;
+pub mod hooks;
 pub mod look;
 pub mod motion;
 pub mod petals;
