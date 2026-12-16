@@ -152,6 +152,11 @@ GAME_CPU := M68020
 # Il modello di codice "large": indirizzi assoluti a 32 bit per i dati (hirahira-amiga/game.ld).
 GAME_LLC_FLAGS := $(filter-out -mcpu=%,$(LLC_FLAGS)) -mcpu=$(GAME_CPU) -code-model=large
 
+# Gli asset delle stagioni, accanto all'eseguibile in HiraHira.dat: per ogni stagione, in
+# quest'ordine, il dipinto, la tavola dei fiori e i fiori per gli sprite (hirahira-amiga/src/assets.rs).
+AMIGA_ASSETS := ../assets/build/amiga
+SEASONS := spring summer autumn winter
+
 game:
 	@test -x "$(LLC)" || { echo "manca il nostro llc in $(LLC): llvm-patches/README.md"; exit 1; }
 	mkdir -p $(GAME)/obj
@@ -171,7 +176,9 @@ game:
 			-o $(GAME)/game.elf $(GAME)/obj/call.o $(GAME)/obj/game.o $(GAME)/obj/builtins.o'
 	$(CONTAINER) run --rm --platform linux/amd64 $(CONTAINER_USER) -v "$(CURDIR):/work" -w /work \
 		$(IMAGE) vlink -bamigahunk -Bstatic -s -o $(GAME)/HiraHira $(GAME)/game.elf
-	@ls -l $(GAME)/HiraHira
+	cat $(foreach season,$(SEASONS),$(addprefix $(AMIGA_ASSETS)/,garden-$(season).hhp \
+		blossoms-$(season).hhs sprites-$(season).hhb)) > $(GAME)/HiraHira.dat
+	@ls -l $(GAME)/HiraHira $(GAME)/HiraHira.dat
 
 game-run: game
 	"$(COPPERLINE)" $(KICKSTART) --config $(MACHINE) --run-stack $(GAME_STACK) --run $(GAME)/HiraHira \
@@ -187,7 +194,8 @@ adf: game
 	printf 'Stack $(GAME_STACK)\nHiraHira\n' > $(GAME)/startup-sequence
 	rm -f $(BUILD)/hirahira.adf
 	uvx --from amitools xdftool $(BUILD)/hirahira.adf create + format HiraHira ffs + boot install \
-		+ makedir S + write $(GAME)/startup-sequence S/Startup-Sequence + write $(GAME)/HiraHira HiraHira
+		+ makedir S + write $(GAME)/startup-sequence S/Startup-Sequence + write $(GAME)/HiraHira HiraHira \
+		+ write $(GAME)/HiraHira.dat HiraHira.dat
 	@ls -l $(BUILD)/hirahira.adf
 
 clean:

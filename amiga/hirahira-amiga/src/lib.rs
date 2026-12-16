@@ -33,4 +33,6 @@ mod blits;
 #[cfg(target_arch = "m68k")]
 mod display;
 #[cfg(target_arch = "m68k")]
+mod loader;
+#[cfg(target_arch = "m68k")]
 pub mod sys;

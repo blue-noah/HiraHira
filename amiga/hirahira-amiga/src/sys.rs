@@ -82,6 +82,17 @@ pub unsafe fn poke32(base: Ptr, offset: usize, value: u32) {
     unsafe { ptr::write_volatile(base.add(offset).cast::<u32>(), value) }
 }
 
+/// Scrive un `u16` a `offset` byte da `base`.
+///
+/// # Safety
+///
+/// L'indirizzo è valido, allineato a 2, e nessun altro lo sta usando.
+#[allow(clippy::cast_ptr_alignment, reason = "l'allineamento lo garantisce chi chiama")]
+pub unsafe fn poke16(base: Ptr, offset: usize, value: u16) {
+    // SAFETY: lo garantisce chi chiama.
+    unsafe { ptr::write_volatile(base.add(offset).cast::<u16>(), value) }
+}
+
 /// Le strutture di AmigaOS, per offset.
 pub mod offsets {
     /// `struct Window`: la porta dei messaggi IDCMP.
@@ -126,6 +137,24 @@ pub mod offsets {
     pub const IO_DEVICE: usize = 20;
     /// `struct timerequest`: quanto è grande.
     pub const TIME_REQUEST_SIZE: usize = 40;
+    /// `struct FileHandle`: la porta del gestore del file, e il suo argomento per i pacchetti.
+    pub const FILE_HANDLE_TYPE: usize = 8;
+    pub const FILE_HANDLE_ARG1: usize = 36;
+    /// `struct StandardPacket`: il messaggio, poi il pacchetto. Del messaggio il nome, che punta
+    /// al pacchetto, la porta della risposta e la misura; del pacchetto il messaggio, la porta
+    /// della risposta, l'azione, i due risultati e i primi tre argomenti.
+    pub const STANDARD_PACKET_SIZE: u32 = 68;
+    pub const MESSAGE_NAME: usize = 10;
+    pub const MESSAGE_REPLY_PORT: usize = 14;
+    pub const MESSAGE_LENGTH: usize = 18;
+    pub const PACKET: usize = 20;
+    pub const PACKET_LINK: usize = 20;
+    pub const PACKET_PORT: usize = 24;
+    pub const PACKET_TYPE: usize = 28;
+    pub const PACKET_RES1: usize = 32;
+    pub const PACKET_ARG1: usize = 40;
+    pub const PACKET_ARG2: usize = 44;
+    pub const PACKET_ARG3: usize = 48;
 }
 
 /// exec.library: la base sta all'indirizzo 4.
@@ -261,6 +290,18 @@ pub mod exec {
         let mut regs = Regs::default();
         regs.a[1] = reg(message);
         exec(-378, &mut regs);
+    }
+
+    /// `PutMsg(port, message)`: manda `message` a `port`.
+    ///
+    /// # Safety
+    ///
+    /// `port` è una porta valida e `message` un messaggio nostro, che vive finché torna.
+    pub unsafe fn put_msg(port: Ptr, message: Ptr) {
+        let mut regs = Regs::default();
+        regs.a[0] = reg(port);
+        regs.a[1] = reg(message);
+        exec(-366, &mut regs);
     }
 
     /// `WaitPort(port)`: aspetta un messaggio senza toglierlo.
@@ -855,6 +896,28 @@ pub mod dos {
             let mut regs = Regs::default();
             regs.d[1] = reg(text.as_ptr());
             self.call(-948, &mut regs);
+        }
+
+        /// `Open(name, MODE_OLDFILE)`: il file esistente `name`, che finisce con uno zero, come
+        /// BPTR; zero se non c'è.
+        #[must_use]
+        pub fn open_old(self, name: &[u8]) -> u32 {
+            const MODE_OLDFILE: u32 = 1005;
+            let mut regs = Regs::default();
+            regs.d[1] = reg(name.as_ptr());
+            regs.d[2] = MODE_OLDFILE;
+            self.call(-30, &mut regs)
+        }
+
+        /// `Close(file)`.
+        ///
+        /// # Safety
+        ///
+        /// `file` viene da [`Dos::open_old`], senza pacchetti in viaggio, e non si usa più.
+        pub unsafe fn close(self, file: u32) {
+            let mut regs = Regs::default();
+            regs.d[1] = file;
+            self.call(-36, &mut regs);
         }
 
         /// `DateStamp()`: giorni dal primo gennaio 1978, minuti del giorno, cinquantesimi del

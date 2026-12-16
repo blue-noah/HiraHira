@@ -28,6 +28,7 @@ use crate::debug::{self as overlay, Mode, Overlay, Sample, State};
 use crate::display::{self, CHANNELS, Chains, Display, PAIR, PETALS, Palette};
 use crate::field::{self, CELL_WORDS, COLUMNS, SIDE, Stack, Tile};
 use crate::formats::{Banks, FIXED, Metrics, Painting, Sheet};
+use crate::loader::Loader;
 use crate::look::{
     self, CELL_HEIGHT, CELL_WIDTH, DIGIT_HEIGHT, EMA_CHANGING, FIELD, Frame, LABEL, Look, Placed, SCORE,
     Sprite,
@@ -138,15 +139,8 @@ const COOKIES: usize = BLOSSOMS + 1 + KINDS;
 /// Nel campo e nell'ema i fiori sono aperti o in bocciolo (le anteprime): gli altri fotogrammi,
 /// la nascita e la rotazione, sono solo della coppia, sugli sprite.
 const FIELD_FRAMES: [Frame; 2] = [Frame::Open, Frame::Bud];
-/// I fotogrammi della coppia, nell'ordine in cui le servono: nasce, poi gira.
-const PAIR_FRAMES: [Frame; 6] =
-    [Frame::Bud, Frame::OneThird, Frame::TwoThirds, Frame::Open, Frame::Turned30, Frame::Turned60];
-/// Le immagini della coppia pronte in anticipo: tutti i fotogrammi dei suoi due fiori.
-const READY: usize = 2 * PAIR_FRAMES.len();
-/// Entro quanto, dal vertical blank, deve finire un'immagine della coppia preparata in anticipo,
-/// in millesimi di secondo: il resto del semiquadro è per il cambio di buffer. Sull'A1200 di serie
-/// non avanza quasi mai tempo.
-const READY_BEFORE_MS: u32 = 16;
+/// I fotogrammi già a piani di una stagione: tutti quelli di tutti i posti.
+const FLOWER_FRAMES: usize = PLACES * FRAMES;
 /// Dopo quanto, dal vertical blank, un giro che dovrebbe disegnare passa il fotogramma al giro
 /// dopo, in millesimi di secondo: sul 68030 di solito i tick finiscono entro 3 ms, e quando
 /// atterra una coppia ne prendono da 8 a 11.
@@ -445,7 +439,7 @@ struct Canvas {
     /// e con la sua posizione: girare e scivolare cambiano solo le parole di controllo.
     flowers: [Option<(Flower, bool)>; 2],
     flower_strips: [Strip<4, SIDE>; 2],
-    /// Quante volte si è decompresso un fotogramma già a piani, per le misure.
+    /// Quante volte la coppia ha preso un fotogramma già a piani, per le misure.
     unpacked: u32,
     /// Gli estremi delle righe dei fotogrammi dei due fiori, dal flusso del fotogramma.
     extents: [[[u8; 2]; SIDE]; 2],
@@ -456,13 +450,11 @@ struct Canvas {
     committed: bool,
     placed: copper::Placed,
     pending: PairWrite,
-    /// I fotogrammi dei fiori della coppia già decompressi, nei banchi dei fiori, con gli estremi
-    /// delle righe: preparati uno per giro quando avanza tempo ([`Canvas::prepare_flower`]),
-    /// nascere e girare li copiano. Sono dei fiori ai posti `ready_for`.
-    ready: [Option<Flower>; READY],
-    ready_strips: [Strip<4, SIDE>; READY],
-    ready_extents: [[[u8; 2]; SIDE]; READY],
-    ready_for: Option<(u8, u8)>,
+    /// Tutti i fotogrammi già a piani della stagione, nei banchi dei fiori, con gli estremi delle
+    /// righe, decompressi una volta al cambio di stagione ([`Canvas::unpack_frames`]): la coppia
+    /// li copia. Decomprimerli quando servivano prendeva un terzo della CPU dell'A1200 di serie.
+    frames: [Strip<4, SIDE>; FLOWER_FRAMES],
+    frame_extents: [[[u8; 2]; SIDE]; FLOWER_FRAMES],
     /// Le immagini degli sprite: un numero nuovo per ogni immagine nuova, e quelli della coppia.
     /// Che cosa c'è in Chip RAM per ogni canale, e che cosa scriverci.
     images: u32,
@@ -486,14 +478,13 @@ struct CanvasMemory(*mut Canvas);
 /// Il fotogramma `flower` già a piani, nei posti del banco del fiore ([`Banks`]), in `strip`, e
 /// gli estremi delle sue righe in `extents`; vuoto se manca.
 fn unpack_flower(
-    flower: Flower,
+    (place, row): (usize, usize),
     banks: Option<&Banks>,
     strip: &mut Strip<4, SIDE>,
     extents: &mut [[u8; 2]; SIDE],
 ) {
     let mut bytes = [0_u8; FRAME_BYTES + EXTENT_BYTES];
-    let packed =
-        banks.and_then(|banks| banks.packed(usize::from(flower.place) % PLACES, frame_row(flower.frame)));
+    let packed = banks.and_then(|banks| banks.packed(place, row));
     if packed.and_then(|packed| unpack(packed, &mut bytes)).is_none() {
         bytes[FRAME_BYTES..].fill(0);
     }
@@ -515,14 +506,7 @@ impl Canvas {
     /// L'immagine del fiore `index` della coppia, il perno o il satellite, rifatta solo quando
     /// cambiano il posto, il fotogramma o il banco: quello del fiore, copiato dai fiori già a
     /// piani, o se `merged` quello fuso della coppia.
-    fn flower_image(
-        &mut self,
-        index: usize,
-        flower: Flower,
-        merged: bool,
-        sheet: &[u8],
-        banks: Option<&Banks>,
-    ) {
+    fn flower_image(&mut self, index: usize, flower: Flower, merged: bool, sheet: &[u8]) {
         if self.flowers[index] == Some((flower, merged)) {
             return;
         }
@@ -530,43 +514,21 @@ impl Canvas {
             // Il banco fuso: solo in un semiquadro con una riga senza punto, di rado.
             let indexed = self.indexed(sheet, flower);
             self.flower_strips[index].flower(&indexed, &self.bank);
-        } else if let Some(slot) = self.ready.iter().position(|ready| *ready == Some(flower)) {
-            self.flower_strips[index] = self.ready_strips[slot];
-            self.extents[index] = self.ready_extents[slot];
         } else {
+            let frame = usize::from(flower.place) % PLACES * FRAMES + frame_row(flower.frame);
             self.unpacked += 1;
-            unpack_flower(flower, banks, &mut self.flower_strips[index], &mut self.extents[index]);
+            self.flower_strips[index] = self.frames[frame];
+            self.extents[index] = self.frame_extents[frame];
         }
         self.flowers[index] = Some((flower, merged));
         self.images = self.images.wrapping_add(1);
         self.flower_images[index] = self.images;
     }
 
-    /// Prepara il primo fotogramma che manca dei fiori ai posti `ready_for`, decompresso nel
-    /// banco del fiore. Così la nascita e la rotazione della coppia non decomprimono due immagini
-    /// a ogni fotogramma, nello stesso giro in cui atterra la coppia di prima.
-    fn prepare_flower(&mut self, banks: Option<&Banks>) -> bool {
-        let Some(places) = self.ready_for else {
-            return false;
-        };
-        let missing = PAIR_FRAMES
-            .iter()
-            .flat_map(|&frame| [places.0, places.1].map(|place| Flower { place, frame }))
-            .find(|flower| !self.ready.contains(&Some(*flower)));
-        let slot = self.ready.iter().position(Option::is_none);
-        if let (Some(flower), Some(slot)) = (missing, slot) {
-            unpack_flower(flower, banks, &mut self.ready_strips[slot], &mut self.ready_extents[slot]);
-            self.ready[slot] = Some(flower);
-            return true;
-        }
-        false
-    }
-
-    /// I fotogrammi da preparare in anticipo: quelli dei fiori ai posti `places`.
-    fn prepare_for(&mut self, places: Option<(u8, u8)>) {
-        if places.is_some() && places != self.ready_for {
-            self.ready_for = places;
-            self.ready = [None; READY];
+    /// Decomprime tutti i fotogrammi già a piani della stagione, da `banks`.
+    fn unpack_frames(&mut self, banks: Option<&Banks>) {
+        for (index, (strip, extents)) in self.frames.iter_mut().zip(&mut self.frame_extents).enumerate() {
+            unpack_flower((index / FRAMES, index % FRAMES), banks, strip, extents);
         }
     }
 }
@@ -608,10 +570,8 @@ impl CanvasMemory {
                 held: None,
                 bottom: 0,
             });
-            core::ptr::addr_of_mut!((*memory).ready_for).write(None);
             core::ptr::addr_of_mut!((*memory).placed)
                 .write(copper::Placed { blocks: [(0, 0); copper::ENTRIES], late: 0 });
-            core::ptr::addr_of_mut!((*memory).ready).write([None; READY]);
             core::ptr::addr_of_mut!((*memory).shown).write([Shown::NEW; CHANNELS]);
             core::ptr::addr_of_mut!((*memory).writes).write([Write::Keep; CHANNELS]);
             core::ptr::addr_of_mut!((*memory).petal_segments).write([const { None }; petals::SEGMENTS]);
@@ -672,20 +632,19 @@ struct Colours {
 }
 
 impl Colours {
-    /// Tutto nero, a piena luce, da caricare.
-    fn new() -> Self {
-        Self {
-            screen: [[0; 3]; 32],
-            sprites: [[0; 3]; copper::SPRITE_COUNT],
-            flowers: [[0; 3]; copper::FLOWER_COUNT],
-            level: 16,
-            program: Program::EMPTY,
-            palette: Palette::new(),
-            dirty: true,
-            copper: false,
-            loads: 2,
-        }
-    }
+    /// Tutto nero, a piena luce, da caricare. Una costante, che si copia dai dati nel World:
+    /// costruita sulla pila, con i suoi 10 KB, la riempiva quasi tutta.
+    const NEW: Self = Self {
+        screen: [[0; 3]; 32],
+        sprites: [[0; 3]; copper::SPRITE_COUNT],
+        flowers: [[0; 3]; copper::FLOWER_COUNT],
+        level: 16,
+        program: Program::EMPTY,
+        palette: Palette::new(),
+        dirty: true,
+        copper: false,
+        loads: 2,
+    };
 
     /// Nel programma i colori che carica solo il copper: lo sboccio, i banchi degli sprite e, se
     /// `flowers`, quelli dei fiori.
@@ -839,6 +798,10 @@ struct World {
     glyph: (usize, usize),
     sheet: Block,
     digits: Block,
+    /// Le stagioni dal disco, una alla volta, con i colori del dipinto a schermo.
+    loader: Loader,
+    /// Vero se una stagione non si è potuta leggere: il gioco finisce.
+    unreadable: bool,
     canvas: CanvasMemory,
     stats: Stats,
     demo: Option<Demo>,
@@ -853,8 +816,6 @@ struct World {
     petal_wait: u8,
     /// Quante volte la coppia prende i colori in ogni modo, per le misure.
     merges: Merges,
-    /// Quanto è costata, in tick dell'EClock, l'ultima immagine della coppia fatta in anticipo.
-    ready_cost: u32,
     /// Il semiquadro per cui sono pronte le catene.
     prepared: Option<u8>,
     field_count: u32,
@@ -955,30 +916,26 @@ fn run(task: Ptr, arguments: Arguments) -> i32 {
     let demo = arguments.demo;
     let libraries = Libraries::open();
     let dos = (!libraries.dos.is_null()).then_some(Dos(libraries.dos));
-    let say = |text: &[u8]| {
-        if let Some(dos) = dos {
-            dos.put_str(text);
-        }
-    };
+    let say = |text: &[u8]| dos.iter().for_each(|dos| dos.put_str(text));
     if libraries.graphics.is_null() || libraries.intuition.is_null() {
         say(b"HiraHira needs AmigaOS 3.0 or later.\n\0");
         return RETURN_FAIL;
     }
-    // SAFETY: il nostro task: i limiti della pila.
-    let stack =
-        unsafe { peek32(task, offsets::TASK_SP_UPPER).wrapping_sub(peek32(task, offsets::TASK_SP_LOWER)) };
-    if stack < STACK - 64 {
+    // SAFETY: il nostro task.
+    if !unsafe { stack::enough(task) } {
         say(b"HiraHira needs a bigger stack: Stack 16384\n\0");
         return RETURN_FAIL;
     }
-    // SAFETY: il nostro task.
-    unsafe { stack::paint(task) };
     memory_report(b"chip free at start %ld, largest %ld\n\0");
     let gfx = Graphics(libraries.graphics);
     let intuition = Intuition(libraries.intuition);
     let joystick = (!libraries.lowlevel.is_null()).then_some(LowLevel(libraries.lowlevel));
     let mut timer_device = TimerDevice { request: [0; offsets::TIME_REQUEST_SIZE / 4], open: false };
     let timer = timer_device.open();
+    let Some(Ok(loader)) = dos.map(Loader::open) else {
+        say(b"HiraHira cannot open HiraHira.dat next to it.\n\0");
+        return RETURN_FAIL;
+    };
 
     let size = u32::try_from(core::mem::size_of::<World>()).unwrap_or(u32::MAX);
     #[allow(clippy::cast_ptr_alignment, reason = "AllocMem allinea a 8 byte")]
@@ -1015,13 +972,15 @@ fn run(task: Ptr, arguments: Arguments) -> i32 {
                 target: shown,
                 fade: Fade::Still,
                 redraw: [true; 2],
-                colours: Colours::new(),
+                colours: Colours::NEW,
                 under,
                 planar,
                 glyphs,
                 glyph,
                 sheet,
                 digits,
+                loader,
+                unreadable: false,
                 canvas,
                 stats: Stats::default(),
                 demo: demo.then(|| Demo { buttons: BUTTONS_SEED, ticks: 0, fingerprint: Fingerprint::new() }),
@@ -1031,7 +990,6 @@ fn run(task: Ptr, arguments: Arguments) -> i32 {
                 petals: Petals::NEW,
                 merged_wait: 0,
                 merges: Merges::default(),
-                ready_cost: 0,
                 petal_wait: 0,
                 prepared: None,
                 field_count: 0,
@@ -1066,6 +1024,7 @@ fn run(task: Ptr, arguments: Arguments) -> i32 {
 /// Quanta pila usa il gioco: la parte libera si segna all'inizio, e alla fine si cerca il segno
 /// più in basso che è stato scritto.
 mod stack {
+    use super::STACK;
     use crate::sys::{Ptr, offsets, peek32};
 
     const MARK: u8 = 0x5A;
@@ -1094,6 +1053,25 @@ mod stack {
                 (at as *mut u8).write_volatile(MARK);
             }
         }
+    }
+
+    /// Vero se la pila del task `task` è lunga almeno [`STACK`]; allora la segna, per
+    /// [`used`].
+    ///
+    /// # Safety
+    ///
+    /// `task` è il task che chiama.
+    pub unsafe fn enough(task: Ptr) -> bool {
+        // SAFETY: il task che chiama: i limiti della pila.
+        let stack = unsafe {
+            peek32(task, offsets::TASK_SP_UPPER).wrapping_sub(peek32(task, offsets::TASK_SP_LOWER))
+        };
+        if stack < STACK - 64 {
+            return false;
+        }
+        // SAFETY: il task che chiama, come promette chi chiama.
+        unsafe { paint(task) };
+        true
     }
 
     /// I byte di pila usati, dalla cima.
@@ -1204,7 +1182,8 @@ fn dim(rgb: Rgb, level: u32) -> Rgb {
 
 impl World {
     fn play(&mut self, intuition: Intuition, joystick: Option<LowLevel>, say: &dyn Fn(&[u8])) -> i32 {
-        if Painting::parse(assets::painting(self.shown)).is_none() {
+        if !self.bring_season() {
+            say(b"HiraHira cannot read HiraHira.dat.\n\0");
             return RETURN_FAIL;
         }
         self.colours.level = 0;
@@ -1270,6 +1249,11 @@ impl World {
         }
         self.fade = Fade::In(0);
         let result = self.run_fields(&mut display, joystick);
+        if self.unreadable {
+            drop(display);
+            say(b"HiraHira cannot read HiraHira.dat.\n\0");
+            return RETURN_FAIL;
+        }
         self.report();
         // La console dell'emulatore scrive le righe un poco dopo: si aspetta qualche semiquadro.
         for _ in 0..10 {
@@ -1294,7 +1278,11 @@ impl World {
     /// il pannello di debug. Il velo è il colore medio del dipinto sotto il campo, un pixel ogni
     /// quattro, preso mentre le righe passano.
     fn paint(&mut self, display: &mut Display) {
-        let Some(painting) = Painting::parse(assets::painting(self.shown)) else {
+        // SAFETY: la stagione `shown` è nel blocco, portata da `bring_season`, e nel blocco non
+        // arriva altro fino a `start`, in fondo, quando i suoi byte non servono più.
+        let season = unsafe { self.loader.season() };
+        let (painting, blossoms, sprites) = assets::parts(self.shown, season);
+        let Some(painting) = Painting::parse(painting) else {
             return;
         };
         let begin = self.eclock();
@@ -1369,13 +1357,46 @@ impl World {
             b"painting %ld: unpack and c2p %ld us, copy %ld us\n\0",
             &[u32::try_from(self.shown).unwrap_or(0), self.stats.unpack, self.stats.c2p],
         );
-        if let Some(sheet) = Sheet::parse(assets::blossoms(self.shown)) {
+        let stride = Sheet::parse(blossoms).map_or(SIDE * KINDS, |sheet| {
             let _ = unpack(sheet.packed, self.sheet.bytes());
+            sheet.width()
+        });
+        self.canvas.get().stride = stride;
+        let banks = Banks::parse(sprites);
+        if let Some(banks) = &banks
+            && banks.bytes() == FRAME_BYTES
+        {
+            for (offset, rgb) in self.colours.flowers.iter_mut().enumerate() {
+                *rgb = match offset % 16 {
+                    0 => [0; 3],
+                    slot => banks.colour(offset / 16, slot - 1),
+                };
+            }
         }
+        // I fiori per gli sprite: tutti i fotogrammi già a piani, decompressi una volta per la
+        // stagione.
+        self.canvas.get().unpack_frames(banks.as_ref());
         if let Some(sheet) = Sheet::parse(assets::digits()) {
             let _ = unpack(sheet.packed, self.digits.bytes());
         }
         self.capture(&painting);
+        // Il blocco è libero: arriva, mentre si gioca, la stagione che verrà.
+        let next = look::painting(self.start.after(self.game.seasons_passed().saturating_add(1)));
+        self.loader.start(next);
+    }
+
+    /// La stagione `shown` nel blocco, letta se serve, e la testa del suo dipinto nei colori.
+    /// Falso se non si legge.
+    fn bring_season(&mut self) -> bool {
+        let Ok(season) = self.loader.wait(self.shown) else {
+            return false;
+        };
+        let (painting, _, _) = assets::parts(self.shown, season);
+        let Some(parsed) = Painting::parse(painting) else {
+            return false;
+        };
+        let head = painting.len() - parsed.packed.len();
+        self.loader.keep_head(head)
     }
 
     /// Il dipinto a piani sotto il campo e sotto l'ema, in Chip RAM.
@@ -1390,8 +1411,8 @@ impl World {
 
     /// Le immagini del campo in `range`, dalla tavola dei fiori, in Chip RAM.
     fn build_cookies(&mut self, range: core::ops::Range<usize>) {
-        let stride = Sheet::parse(assets::blossoms(self.shown)).map_or(SIDE * KINDS, |sheet| sheet.width());
         let canvas = self.canvas.get();
+        let stride = canvas.stride;
         let base = self.planar.bytes().as_mut_ptr();
         let art = Art { sheet: self.sheet.read(), stride, map: &canvas.bloom_map, tones: &canvas.tones };
         for index in range {
@@ -1493,8 +1514,8 @@ impl World {
     /// I colori del dipinto e quello che il gioco ricava dalla stagione: i fiori colore per
     /// colore per gli sprite, i toni di ogni tipo, la luce e il velo per lo sboccio.
     fn capture(&mut self, painting: &Painting) {
-        let stride = Sheet::parse(assets::blossoms(self.shown)).map_or(SIDE * KINDS, |sheet| sheet.width());
         let canvas = self.canvas.get();
+        let stride = canvas.stride;
         canvas.composed = [None; field::CELLS];
         canvas.shifted = [[0; 3]; 64];
         for (colour, rgb) in canvas.shifted.iter_mut().skip(1).take(FIXED).enumerate() {
@@ -1504,7 +1525,6 @@ impl World {
         let sheet = self.sheet.read();
         let cell =
             |column: usize, row: usize| sheet.get(row * SIDE * stride + column * SIDE..).unwrap_or(&[]);
-        canvas.stride = stride;
         canvas.usage = [[0; 64]; PLACES];
         canvas.open_usage = [[0; 64]; KINDS];
         for index in 0..PLACES * FRAMES {
@@ -1522,20 +1542,6 @@ impl World {
         canvas.light = bloom::mix(painting.fixed(2), [255, 250, 235], 128);
         canvas.bank_for = None;
         canvas.flowers = [None; 2];
-        canvas.ready = [None; READY];
-        canvas.ready_for = None;
-        // I fiori per gli sprite: i loro banchi nel copper; i fotogrammi già a piani si
-        // decomprimono quando servono.
-        if let Some(banks) = Banks::parse(assets::sprites(self.shown))
-            && banks.bytes() == FRAME_BYTES
-        {
-            for (offset, rgb) in self.colours.flowers.iter_mut().enumerate() {
-                *rgb = match offset % 16 {
-                    0 => [0; 3],
-                    slot => banks.colour(offset / 16, slot - 1),
-                };
-            }
-        }
         self.bloom = None;
         self.build_cookies(0..BLOSSOMS + 1);
         self.build_squares();
@@ -1549,7 +1555,7 @@ impl World {
 
     /// Mette i colori, alla luce della dissolvenza, nel programma del copper e nella palette.
     fn load_colours(&mut self) {
-        let Some(painting) = Painting::parse(assets::painting(self.shown)) else {
+        let Some(painting) = Painting::parse(self.loader.head()) else {
             return;
         };
         let colours = &mut self.colours;
@@ -1673,6 +1679,8 @@ impl World {
                 }
             }
             self.release_banks(display);
+            // La stagione che verrà, se arriva dal disco: un passo della lettura.
+            self.loader.poll();
             let ticked = self.eclock();
             let (mut drawn, mut coloured) = (ticked, ticked);
             let drawing = self.draw_now(ticked.wrapping_sub(begin), frequency);
@@ -1680,6 +1688,9 @@ impl World {
                 self.bar(display, overlay::bar::DRAW);
                 display.wait_safe();
                 self.fade_step(display);
+                if self.unreadable {
+                    return RETURN_FAIL;
+                }
                 self.draw(display);
                 drawn = self.eclock();
                 self.bar(display, overlay::bar::COLOURS);
@@ -1693,15 +1704,6 @@ impl World {
             self.release_banks(display);
             self.prepare_sprites(parity ^ 1, display);
             self.prepared = Some(parity ^ 1);
-            // Con il tempo che avanza, un'immagine della coppia per i fotogrammi che verranno, se
-            // ci sta quanto è costata l'ultima.
-            let start = self.eclock();
-            if start.wrapping_sub(begin) + self.ready_cost < frequency / 1000 * READY_BEFORE_MS
-                && self.canvas.get().prepare_flower(Banks::parse(assets::sprites(self.shown)).as_ref())
-            {
-                self.ready_cost = self.eclock().wrapping_sub(start);
-            }
-            self.release_banks(display);
             let prepared = self.eclock();
             if drawing {
                 self.bar(display, overlay::bar::BLITS);
@@ -1787,7 +1789,7 @@ impl World {
         debug::print(b"demo %08lx want %08lx\n\0", &[fingerprint, REFERENCE_FINGERPRINT]);
         let merges = self.merges;
         debug::print(
-            b"pair banks: fields %ld, with changes %ld, mid line %ld; frames unpacked %ld\n\0",
+            b"pair banks: fields %ld, with changes %ld, mid line %ld; frames taken %ld\n\0",
             &[merges.fields, merges.split, merges.mid_line, self.canvas.get().unpacked],
         );
         debug::print(
@@ -1813,6 +1815,10 @@ impl World {
             }
             Fade::Out(_) => {
                 self.shown = self.target;
+                if !self.bring_season() {
+                    self.unreadable = true;
+                    return;
+                }
                 self.paint(display);
                 // Il dipinto nuovo è in tutti e due i buffer, senza niente sopra.
                 let canvas = self.canvas.get();
@@ -2158,7 +2164,6 @@ impl World {
         }
         let ready = self.merged_wait == 0 && now.is_some() && self.canvas.get().bank_for == now;
         let canvas = self.canvas.get();
-        canvas.prepare_for(now.or(next));
         let origin = Origin::PAL;
         // Dove si vede ogni fiore: il perno negli sprite 2 e 3, davanti, il satellite nei 4 e 5.
         let placed: [Option<Seen>; 2] = core::array::from_fn(|flower| {
@@ -2171,14 +2176,14 @@ impl World {
                 visible(corner, SIDE).map(|(corner, lines)| (corner, lines, half, kind.index(), frame))
             })
         });
-        let (sheet, banks) = (self.sheet.read(), Banks::parse(assets::sprites(self.shown)));
+        let sheet = self.sheet.read();
         // Gli estremi delle righe dei fiori: arrivano con l'immagine nel banco del fiore, che si
         // fa solo per un fiore nuovo; quella nel banco fuso ha gli stessi estremi.
         for (flower, seen) in placed.iter().enumerate() {
             if let Some((_, _, _, kind, frame)) = seen {
                 let flower_of = Flower { place: *kind, frame: *frame };
                 if canvas.flowers[flower].map(|(held, _)| held) != Some(flower_of) {
-                    canvas.flower_image(flower, flower_of, false, sheet, banks.as_ref());
+                    canvas.flower_image(flower, flower_of, false, sheet);
                 }
             }
         }
@@ -2210,7 +2215,7 @@ impl World {
         }
         for (flower, placed) in placed.into_iter().enumerate() {
             let placed = placed.map(|(corner, lines, half, kind, frame)| {
-                canvas.flower_image(flower, Flower { place: kind, frame }, fused, sheet, banks.as_ref());
+                canvas.flower_image(flower, Flower { place: kind, frame }, fused, sheet);
                 (corner, lines, half)
             });
             for odd in [false, true] {

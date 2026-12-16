@@ -1,11 +1,15 @@
-//! Gli asset incorporati nell'eseguibile, da `assets/build/amiga`: i quattro dipinti del
-//! giardino, con kakejiku ed ema già dipinti, le tavole dei fiori, i fiori per gli sprite con i
-//! loro banchi e le cifre del punteggio, compressi ([`crate::unpack`]).
+//! Gli asset: nell'eseguibile solo le cifre del punteggio, compresse ([`crate::unpack`]); quelli
+//! delle stagioni, i dipinti del giardino con kakejiku ed ema già dipinti, le tavole dei fiori e i
+//! fiori per gli sprite con i loro banchi, stanno in `HiraHira.dat`, accanto all'eseguibile, e si
+//! leggono una stagione alla volta ([`crate::loader`]).
 //!
-//! Stanno in una sezione loro, `.assets`, che diventa un hunk di dati separato da quello del
-//! codice (`game.ld`): AmigaDOS li carica dove c'è memoria, di solito in Fast RAM, e il gioco
-//! copia in Chip RAM solo ciò che il chipset deve leggere. Il codice li nomina con indirizzi
-//! assoluti, grazie al modello di codice "large".
+//! `HiraHira.dat` lo scrive il Makefile, mettendo in fila per ogni stagione, dalla primavera
+//! all'inverno, il dipinto, la tavola dei fiori e i fiori per gli sprite. Le loro misure qui si
+//! leggono mentre si compila, dagli stessi file: i byte non entrano nell'eseguibile.
+//!
+//! Le cifre stanno in una sezione loro, `.assets`, che diventa un hunk di dati separato da quello
+//! del codice (`game.ld`). Il codice le nomina con indirizzi assoluti, grazie al modello di codice
+//! "large".
 
 macro_rules! asset {
     ($name:ident, $file:literal) => {
@@ -15,52 +19,65 @@ macro_rules! asset {
     };
 }
 
-asset!(GARDEN_SPRING, "garden-spring.hhp");
-asset!(GARDEN_SUMMER, "garden-summer.hhp");
-asset!(GARDEN_AUTUMN, "garden-autumn.hhp");
-asset!(GARDEN_WINTER, "garden-winter.hhp");
-asset!(BLOSSOMS_SPRING, "blossoms-spring.hhs");
-asset!(BLOSSOMS_SUMMER, "blossoms-summer.hhs");
-asset!(BLOSSOMS_AUTUMN, "blossoms-autumn.hhs");
-asset!(BLOSSOMS_WINTER, "blossoms-winter.hhs");
-asset!(SPRITES_SPRING, "sprites-spring.hhb");
-asset!(SPRITES_SUMMER, "sprites-summer.hhb");
-asset!(SPRITES_AUTUMN, "sprites-autumn.hhb");
-asset!(SPRITES_WINTER, "sprites-winter.hhb");
+/// La misura di un asset di `HiraHira.dat`.
+macro_rules! size {
+    ($file:literal) => {
+        include_bytes!(concat!("../../../assets/build/amiga/", $file)).len() as u32
+    };
+}
+
 asset!(DIGITS, "digits.hhs");
 asset!(METRICS, "digits.metrics");
 
-/// Il dipinto della stagione `season` del giardino, da 0, primavera, a 3, inverno.
+/// Le misure delle parti di ogni stagione in `HiraHira.dat`, nel loro ordine: il dipinto, la
+/// tavola dei fiori, i fiori per gli sprite.
+#[allow(clippy::cast_possible_truncation, reason = "asset di qualche centinaio di KB")]
+const PARTS: [[u32; 3]; 4] = [
+    [size!("garden-spring.hhp"), size!("blossoms-spring.hhs"), size!("sprites-spring.hhb")],
+    [size!("garden-summer.hhp"), size!("blossoms-summer.hhs"), size!("sprites-summer.hhb")],
+    [size!("garden-autumn.hhp"), size!("blossoms-autumn.hhs"), size!("sprites-autumn.hhb")],
+    [size!("garden-winter.hhp"), size!("blossoms-winter.hhs"), size!("sprites-winter.hhb")],
+];
+
+/// I byte della stagione `season`, da 0, primavera, a 3, inverno.
 #[must_use]
-pub fn painting(season: usize) -> &'static [u8] {
-    match season % 4 {
-        0 => &GARDEN_SPRING,
-        1 => &GARDEN_SUMMER,
-        2 => &GARDEN_AUTUMN,
-        _ => &GARDEN_WINTER,
-    }
+pub const fn season_bytes(season: usize) -> u32 {
+    let parts = PARTS[season % 4];
+    parts[0] + parts[1] + parts[2]
 }
 
-/// La tavola dei fiori della stagione `season`.
+/// Dove comincia la stagione `season` in `HiraHira.dat`.
 #[must_use]
-pub fn blossoms(season: usize) -> &'static [u8] {
-    match season % 4 {
-        0 => &BLOSSOMS_SPRING,
-        1 => &BLOSSOMS_SUMMER,
-        2 => &BLOSSOMS_AUTUMN,
-        _ => &BLOSSOMS_WINTER,
+pub const fn season_offset(season: usize) -> u32 {
+    let mut offset = 0;
+    let mut before = 0;
+    while before < season % 4 {
+        offset += season_bytes(before);
+        before += 1;
     }
+    offset
 }
 
-/// I fiori per gli sprite della stagione `season`, con i loro banchi di colore.
-#[must_use]
-pub fn sprites(season: usize) -> &'static [u8] {
-    match season % 4 {
-        0 => &SPRITES_SPRING,
-        1 => &SPRITES_SUMMER,
-        2 => &SPRITES_AUTUMN,
-        _ => &SPRITES_WINTER,
+/// I byte della stagione più grande: il blocco che le tiene tutte, una alla volta.
+pub const SEASON_BYTES: u32 = {
+    let mut most = 0;
+    let mut season = 0;
+    while season < 4 {
+        if season_bytes(season) > most {
+            most = season_bytes(season);
+        }
+        season += 1;
     }
+    most
+};
+
+/// Le tre parti di una stagione letta: il dipinto, la tavola dei fiori, i fiori per gli sprite.
+#[must_use]
+pub fn parts(season: usize, bytes: &[u8]) -> (&[u8], &[u8], &[u8]) {
+    let [painting, blossoms, _] = PARTS[season % 4].map(|size| size as usize);
+    let (painting_bytes, rest) = bytes.split_at(painting.min(bytes.len()));
+    let (blossoms_bytes, sprites_bytes) = rest.split_at(blossoms.min(rest.len()));
+    (painting_bytes, blossoms_bytes, sprites_bytes)
 }
 
 /// La tavola delle cifre del punteggio.
