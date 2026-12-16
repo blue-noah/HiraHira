@@ -998,6 +998,10 @@ impl World {
                 say(b"HiraHira cannot open a 640x512 interlaced screen with 64 colours.\n\0");
                 return RETURN_FAIL;
             }
+            Err(display::Problem::Copper) => {
+                say(b"HiraHira cannot find its bitplanes in the copper lists of the system.\n\0");
+                return RETURN_FAIL;
+            }
             Err(display::Problem::Blitter) => {
                 say(b"HiraHira needs an interleaved screen and memory for its blits.\n\0");
                 return RETURN_FAIL;
@@ -1009,8 +1013,6 @@ impl World {
             return RETURN_FAIL;
         }
         memory_report(b"chip free with the screen %ld, largest %ld\n\0");
-        let fmode = display.fmode().map_or(u32::MAX, u32::from);
-        debug::print(b"fmode %lx (ffffffff: never written)\n\0", &[fmode]);
         // `Display::open` ha rifatto il programma del copper con i colori neri.
         self.load_colours();
         self.colours.dirty = true;
@@ -1024,7 +1026,13 @@ impl World {
             self.flush_colours(&mut display);
             display.swap();
         }
-        display.show();
+        if display.show().is_err() {
+            drop(display);
+            say(b"HiraHira cannot find its bitplanes in the copper lists of the system.\n\0");
+            return RETURN_FAIL;
+        }
+        let fmode = display.fmode().map_or(u32::MAX, u32::from);
+        debug::print(b"fmode %lx (ffffffff: never written)\n\0", &[fmode]);
         self.fade = Fade::In(0);
         let result = self.run_fields(&mut display, joystick);
         self.report();

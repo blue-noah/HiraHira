@@ -88,6 +88,12 @@ pub mod offsets {
     pub const WINDOW_USER_PORT: usize = 86;
     /// `struct ViewPort`: la ColorMap.
     pub const VIEW_PORT_COLOR_MAP: usize = 4;
+    /// `struct ViewPort`: le istruzioni del sistema per il ViewPort, `DspIns`.
+    pub const VIEW_PORT_DSP_INS: usize = 8;
+    /// `struct CopList`: dove cominciano le istruzioni nelle liste del copper dei semiquadri
+    /// lunghi e corti.
+    pub const COP_LIST_L_START: usize = 20;
+    pub const COP_LIST_S_START: usize = 24;
     /// `struct ViewPort`: la lista del copper nostra, `UCopIns`.
     pub const VIEW_PORT_U_COP_INS: usize = 20;
     /// `struct UCopList`: quanto è grande.
@@ -98,28 +104,12 @@ pub mod offsets {
     pub const SCREEN_VIEW_PORT: usize = 44;
     /// `struct GfxBase`: i bit del chipset acceso.
     pub const GFX_CHIP_REV_BITS: usize = 236;
-    /// `struct GfxBase`: la View sullo schermo.
-    pub const GFX_ACTI_VIEW: usize = 34;
-    /// `struct View`: le liste del copper dei semiquadri lunghi e corti.
-    pub const VIEW_LOF_CPR_LIST: usize = 4;
-    pub const VIEW_SHF_CPR_LIST: usize = 8;
-    /// `struct cprlist`: le istruzioni e quante sono.
-    pub const CPR_LIST_START: usize = 4;
-    pub const CPR_LIST_MAX_COUNT: usize = 8;
     /// `struct IntuiMessage`: la classe e il codice.
     pub const MESSAGE_CLASS: usize = 20;
     /// `struct IntuiMessage`: il codice del tasto.
     pub const MESSAGE_CODE: usize = 24;
-    /// `struct MsgPort`: il bit del segnale.
-    pub const PORT_SIG_BIT: usize = 15;
-    /// `struct ScreenBuffer`: la BitMap e il DBufInfo.
+    /// `struct ScreenBuffer`: la BitMap.
     pub const BUFFER_BIT_MAP: usize = 0;
-    /// `struct ScreenBuffer`: il DBufInfo.
-    pub const BUFFER_DBUF_INFO: usize = 4;
-    /// `struct DBufInfo`: la porta di risposta del messaggio "si può scrivere".
-    pub const DBUF_SAFE_REPLY_PORT: usize = 8 + 14;
-    /// `struct DBufInfo`: la porta di risposta del messaggio "è sullo schermo".
-    pub const DBUF_DISP_REPLY_PORT: usize = 40 + 14;
     /// `struct BitMap`: byte per riga.
     pub const BIT_MAP_BYTES_PER_ROW: usize = 0;
     /// `struct BitMap`: i piani.
@@ -841,18 +831,6 @@ pub mod intuition {
             regs.a[0] = reg(screen);
             regs.a[1] = reg(buffer);
             self.call(-774, &mut regs);
-        }
-
-        /// `ChangeScreenBuffer(screen, buffer)`: vero se il cambio è partito.
-        ///
-        /// # Safety
-        ///
-        /// `buffer` è di `screen`.
-        pub unsafe fn change_screen_buffer(self, screen: Ptr, buffer: Ptr) -> bool {
-            let mut regs = Regs::default();
-            regs.a[0] = reg(screen);
-            regs.a[1] = reg(buffer);
-            self.call(-780, &mut regs) != 0
         }
     }
 }

@@ -1,12 +1,16 @@
 //! Lo schermo: Intuition PAL hires interlacciato 640 × 512 a 6 bitplane, 64 colori più quelli che
-//! il copper ricarica a fasce ([`crate::copper`]), con il doppio buffer di
-//! `AllocScreenBuffer` e `ChangeScreenBuffer`, una finestra backdrop senza bordi per i tasti e il
-//! puntatore nascosto, e gli sprite dell'hardware per ciò che si muove. Chiamate di sistema
-//! (ADR 0024), con quello che si è dovuto fare a mano per gli sprite descritto in [`Sprites`].
+//! il copper ricarica a fasce ([`crate::copper`]), con il doppio buffer di `AllocScreenBuffer`,
+//! una finestra backdrop senza bordi per i tasti e il puntatore nascosto, e gli sprite
+//! dell'hardware per ciò che si muove. Chiamate di sistema (ADR 0024), con quello che si è dovuto
+//! fare a mano per gli sprite descritto in [`Sprites`], e il cambio di buffer senza
+//! `ChangeScreenBuffer` descritto in [`crate::hooks`]: con la ROM AROS costava 3,3 ms per
+//! semiquadro sul 68030 e 11,5 sull'A1200 di serie, e con la Kickstart 3.1 non porta sullo schermo
+//! il salto nuovo della `UCopList`, quindi nemmeno i colori nuovi.
 
 use crate::blits::Queue;
 use crate::blitter::Surface;
 use crate::copper::{self, Channel, Instruction, Program};
+use crate::hooks::{Hooks, Planes};
 use crate::sprites::{Chain, DUMMY_LINE, Origin, Target, Write};
 use crate::sys::exec;
 use crate::sys::graphics::{self, Graphics};
@@ -33,6 +37,8 @@ pub enum Problem {
     NoScreen,
     /// I buffer non sono interleaved, o manca la memoria della coda dei blit.
     Blitter,
+    /// Nelle liste del copper del sistema mancano i puntatori dei bitplane o il salto alla nostra.
+    Copper,
 }
 
 /// La palette per `LoadRGB32`: quanti colori e da quale, tre long per colore, uno zero.
@@ -81,18 +87,37 @@ pub struct Display {
     pointer: Pointer,
     sprites: Option<Sprites>,
     buffers: [Ptr; 2],
-    safe_port: Ptr,
-    shown_port: Ptr,
+    /// I piani dei due buffer.
+    planes: [Planes; 2],
+    /// Le liste del copper del sistema, del semiquadro lungo e del corto, con i posti dove si
+    /// cambia buffer.
+    system: [Option<SystemList>; 2],
     /// Il buffer su cui si disegna; l'altro è sullo schermo.
     back: usize,
-    safe_to_write: bool,
-    safe_to_change: bool,
+    /// La nostra lista del copper a cui salta ora il sistema.
+    shown_list: u32,
+    /// Vero se il buffer di prima resta sullo schermo fino al prossimo vertical blank.
+    old_shown: bool,
+    /// Vero dopo [`Display::show`].
+    shown: bool,
     /// Le righe di semiquadro, dalla prima del ViewPort, in cui il copper carica colori in un
     /// altro banco: la barra di debug lì non scrive `COLOR00`.
     banked: [u32; copper::BANKED_LINES / 32],
     /// La coda dei blit del fotogramma: [`Display::swap`] la aspetta.
     queue: Option<Queue>,
 }
+
+/// Una lista del copper del sistema: dove comincia, e i suoi posti.
+#[derive(Clone, Copy, Debug)]
+struct SystemList {
+    start: *mut u16,
+    hooks: Hooks,
+}
+
+/// Le istruzioni che si leggono al più in una lista del sistema, cercandone la fine.
+const SYSTEM_MAX_INSTRUCTIONS: usize = 4096;
+/// Quanto un puntatore del sistema può distare dal piano: due righe interleaved.
+const SYSTEM_REACH: u32 = 2 * WIDTH / 8 * DEPTH;
 
 /// Le righe prima del ViewPort in cui la lista di sistema carica i colori.
 const SYSTEM_LOADS: u16 = 16;
@@ -154,9 +179,10 @@ const CUSTOM: u32 = 0x00DF_F000;
 ///   sistema arriva al ViewPort dopo che il DMA ha già letto le parole di controllo del
 ///   fotogramma, e solo così ne legge di nuove. Poi i banchi degli sprite con `BPLCON4`, gli sprite
 ///   hires con `BPLCON3`, e i colori: quelli della cima e, a ogni fascia, quelli del dipinto.
-///   Con la ROM AROS la lista si copia uguale nelle liste dei due semiquadri, e si ricopia a ogni
-///   `ChangeScreenBuffer`: per cambiare i colori basta riscriverne i valori ([`Display::recolour`])
-///   prima di cambiare buffer, e arrivano tutti insieme nel buffer nuovo.
+///   La `UCopList` è solo un salto a una delle nostre due liste, che il sistema copia nelle sue
+///   liste dei due semiquadri; per cambiare i colori si scrive l'altra lista
+///   ([`Display::recolour`]) e il gioco cambia il salto lì, insieme al buffer
+///   ([`Display::swap`], [`crate::hooks`]).
 /// - **Quando scrivere**: un pezzo prende una riga su due, e quali dipende dal semiquadro e dalla
 ///   sua riga in alto; ogni canale ha quindi due catene in Chip RAM, una per variante. Subito dopo
 ///   il vertical blank ([`Display::commit`]) si scrive per ogni canale la catena intera se cambia
@@ -221,11 +247,12 @@ impl Display {
             pointer: Pointer::None,
             sprites: None,
             buffers: [core::ptr::null_mut(); 2],
-            safe_port: core::ptr::null_mut(),
-            shown_port: core::ptr::null_mut(),
+            planes: [[0; DEPTH as usize]; 2],
+            system: [None; 2],
             back: 1,
-            safe_to_write: true,
-            safe_to_change: true,
+            shown_list: 0,
+            old_shown: false,
+            shown: false,
             banked: [u32::MAX; copper::BANKED_LINES / 32],
             queue: None,
         };
@@ -247,6 +274,14 @@ impl Display {
         display.queue = Queue::new(gfx, nasty);
         if !interleaved || display.queue.is_none() {
             return Err(Problem::Blitter);
+        }
+        for index in 0..2 {
+            let base = display.surface(index).base;
+            display.planes[index] =
+                core::array::from_fn(|plane| base + WIDTH / 8 * u32::try_from(plane).unwrap_or(0));
+        }
+        if let Some(sprites) = &display.sprites {
+            display.shown_list = sprites.list(sprites.current) as u32;
         }
         Ok(display)
     }
@@ -322,9 +357,7 @@ impl Display {
         ];
         // SAFETY: le tag finiscono con TAG_DONE e lo schermo è aperto.
         self.window = unsafe { self.intuition.open_window(&window_tags) };
-        self.safe_port = exec::create_msg_port();
-        self.shown_port = exec::create_msg_port();
-        if self.window.is_null() || self.safe_port.is_null() || self.shown_port.is_null() {
+        if self.window.is_null() {
             return false;
         }
         self.pointer = self.hide_pointer();
@@ -338,12 +371,6 @@ impl Display {
                 return false;
             }
             self.buffers[index] = buffer;
-            // SAFETY: un ScreenBuffer appena allocato, con il suo DBufInfo.
-            unsafe {
-                let info = peek32(buffer, offsets::BUFFER_DBUF_INFO) as Ptr;
-                poke32(info, offsets::DBUF_SAFE_REPLY_PORT, self.safe_port as u32);
-                poke32(info, offsets::DBUF_DISP_REPLY_PORT, self.shown_port as u32);
-            }
         }
         if matches!(self.pointer, Pointer::Wide { .. }) {
             self.sprites = self.take_sprites(program);
@@ -477,8 +504,8 @@ impl Display {
     }
 
     /// Scrive `program` nella nostra lista del copper che non si vede, e fa saltare lì la
-    /// `UCopList`: con la ROM AROS la lista si ricopia nelle liste del sistema a ogni
-    /// `ChangeScreenBuffer`, e i colori nuovi arrivano tutti insieme con il buffer nuovo.
+    /// `UCopList`, per quando il sistema rifà le sue liste. Sullo schermo il salto nuovo arriva
+    /// con il prossimo [`Display::swap`], e con lui i colori nuovi, tutti insieme con il buffer.
     /// Con `values_only` sono cambiati solo i valori dei colori, non le istruzioni: le righe con un
     /// altro banco restano quelle, e non si ricontano.
     pub fn recolour(&mut self, program: &Program, values_only: bool) {
@@ -537,32 +564,15 @@ impl Display {
     #[must_use]
     pub fn fmode(&self) -> Option<u16> {
         const FMODE: u16 = 0x1FC;
-        // SAFETY: GfxBase è aperta; la View sullo schermo e le sue liste sono del sistema, e le
-        // leggiamo soltanto, una parola alla volta, fino a dove dicono di arrivare.
-        unsafe {
-            let view = peek32(self.gfx.0, offsets::GFX_ACTI_VIEW) as Ptr;
-            if view.is_null() {
-                return None;
-            }
-            [offsets::VIEW_LOF_CPR_LIST, offsets::VIEW_SHF_CPR_LIST].into_iter().find_map(|at| {
-                let list = peek32(view, at) as Ptr;
-                if list.is_null() {
-                    return None;
-                }
-                let start = peek32(list, offsets::CPR_LIST_START) as Ptr;
-                let count = usize::from(peek16(list, offsets::CPR_LIST_MAX_COUNT));
-                for index in 0..count {
-                    let (first, second) = (peek16(start, index * 4), peek16(start, index * 4 + 2));
-                    if first == 0xFFFF && second == 0xFFFE {
-                        break;
-                    }
-                    if first & 1 == 0 && first & 0x1FE == FMODE {
-                        return Some(second);
-                    }
-                }
-                None
-            })
-        }
+        self.system_lists().into_iter().filter(|start| !start.is_null()).find_map(|start| {
+            // L'ultimo, quello che resta per lo schermo.
+            list_words(start)
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .rfind(|&&[code, _]| code & 1 == 0 && code & 0x1FE == FMODE)
+                .map(|&[_, value]| value)
+        })
     }
 
     /// Vero se la coppia e i quadrati vanno sugli sprite dell'hardware.
@@ -627,14 +637,23 @@ impl Display {
     }
 
     /// Aspetta il prossimo vertical blank.
-    pub fn wait_field(&self) {
+    pub fn wait_field(&mut self) {
         self.gfx.wait_tof();
+        self.old_shown = false;
     }
 
-    /// Porta lo schermo davanti a tutti.
-    pub fn show(&self) {
+    /// Porta lo schermo davanti a tutti: solo da qui il sistema ne mette i bitplane nelle sue
+    /// liste del copper, e solo da qui si cambia buffer con quelle.
+    ///
+    /// # Errors
+    ///
+    /// [`Problem::Copper`] se nelle liste del sistema mancano i posti per cambiare buffer.
+    pub fn show(&mut self) -> Result<(), Problem> {
         // SAFETY: lo schermo è aperto.
         unsafe { self.intuition.screen_to_front(self.screen) };
+        self.shown = true;
+        self.keep();
+        if self.sprites.is_none() || self.placed() { Ok(()) } else { Err(Problem::Copper) }
     }
 
     /// La BitMap del buffer `index`.
@@ -666,37 +685,143 @@ impl Display {
     }
 
     /// Carica una palette nel ViewPort dello schermo.
-    pub fn load(&self, palette: &Palette) {
+    pub fn load(&mut self, palette: &Palette) {
         // SAFETY: lo schermo è aperto e la palette finisce con uno zero.
         unsafe { self.gfx.load_rgb32(self.screen.add(offsets::SCREEN_VIEW_PORT), palette.as_ptr()) };
+        self.keep();
     }
 
     /// Aspetta che il buffer di dietro non sia più sullo schermo.
     pub fn wait_safe(&mut self) {
-        if !self.safe_to_write {
-            wait_message(self.safe_port);
-            self.safe_to_write = true;
+        if self.old_shown {
+            self.gfx.wait_tof();
+            self.old_shown = false;
         }
     }
 
-    /// Mostra il buffer di dietro al prossimo vertical blank, e passa all'altro.
+    /// Mostra il buffer di dietro, con la nostra lista del copper più nuova, e passa all'altro.
+    /// Prima finiscono i blit. Il buffer arriva con il prossimo semiquadro, o con questo se il
+    /// copper non ha ancora letto i puntatori, e ha le righe giuste in tutti e due i semiquadri
+    /// anche se un giro ne salta uno: ogni lista ha i suoi.
     pub fn swap(&mut self) {
         if let Some(queue) = self.queue.as_mut() {
             queue.wait();
         }
-        if !self.safe_to_change {
-            wait_message(self.shown_port);
-            self.safe_to_change = true;
+        let Some(sprites) = &self.sprites else {
+            return;
+        };
+        let list = sprites.list(sprites.current) as u32;
+        // Senza posti, prima di [`Display::show`], lo schermo non si vede: si passa all'altro
+        // buffer lo stesso.
+        self.old_shown = self.point(self.back, list).unwrap_or(false);
+        self.shown_list = list;
+        self.back ^= 1;
+    }
+
+    /// Se il sistema ha rifatto le sue liste, o ne ha riscritto i valori, rimette il buffer sullo
+    /// schermo e il salto alla nostra lista.
+    fn keep(&mut self) {
+        let front = 1 - self.back;
+        if !self.holds(front, self.shown_list) {
+            let _ = self.point(front, self.shown_list);
         }
-        // SAFETY: il buffer è dello schermo.
-        if unsafe { self.intuition.change_screen_buffer(self.screen, self.buffers[self.back]) } {
-            self.safe_to_change = false;
-            self.safe_to_write = false;
-            self.back ^= 1;
-        } else {
-            // Il cambio non è partito: si ridisegna lo stesso buffer al prossimo giro.
-            self.gfx.wait_tof();
+    }
+
+    /// Dove cominciano le istruzioni del ViewPort dello schermo nelle liste del copper del sistema,
+    /// del semiquadro lungo e del corto: `CopLStart` e `CopSStart` della sua `DspIns`. Le
+    /// liste della View (`LOFCprList`) la ROM AROS non le riempie; queste sì, come la Kickstart.
+    /// Solo con lo schermo davanti: prima il sistema non le ha scritte.
+    fn system_lists(&self) -> [*mut u16; 2] {
+        if !self.shown {
+            return [core::ptr::null_mut(); 2];
         }
+        // SAFETY: lo schermo è aperto e davanti; la sua DspIns è del sistema, e si legge soltanto.
+        unsafe {
+            let instructions =
+                peek32(self.screen, offsets::SCREEN_VIEW_PORT + offsets::VIEW_PORT_DSP_INS) as Ptr;
+            if instructions.is_null() {
+                return [core::ptr::null_mut(); 2];
+            }
+            // Le liste del copper stanno su parole.
+            [offsets::COP_LIST_L_START, offsets::COP_LIST_S_START]
+                .map(|at| peek32(instructions, at) as *mut u16)
+        }
+    }
+
+    /// Cerca i posti nelle liste del sistema, che mostrano l'uno o l'altro buffer.
+    fn find_hooks(&mut self) -> bool {
+        let Some(sprites) = &self.sprites else {
+            return false;
+        };
+        let lists = [sprites.list(0) as u32, sprites.list(1) as u32];
+        for (slot, start) in self.system_lists().into_iter().enumerate() {
+            self.system[slot] = None;
+            if start.is_null() {
+                return false;
+            }
+            let words = list_words(start);
+            self.system[slot] = self
+                .planes
+                .iter()
+                .find_map(|planes| Hooks::find(words, planes, &lists, SYSTEM_REACH))
+                .map(|hooks| SystemList { start, hooks });
+        }
+        self.system.iter().all(Option::is_some)
+    }
+
+    /// Vero se le liste del sistema sono ancora quelle dei posti, con gli stessi registri.
+    fn placed(&self) -> bool {
+        self.system.iter().zip(self.system_lists()).all(|(system, start)| {
+            system.is_some_and(|system| {
+                system.start == start
+                    && system
+                        .hooks
+                        .registers()
+                        .iter()
+                        .all(|&(at, register)| system.read(at) & 0x1FE == register)
+            })
+        })
+    }
+
+    /// Vero se le liste del sistema sono quelle dei posti, e mostrano il buffer `buffer` e saltano
+    /// a `list`.
+    fn holds(&self, buffer: usize, list: u32) -> bool {
+        self.placed()
+            && self.system.iter().flatten().all(|system| {
+                system
+                    .hooks
+                    .writes(&self.planes[buffer], list)
+                    .iter()
+                    .all(|&(at, value)| system.read(at) == value)
+            })
+    }
+
+    /// Scrive nelle liste del sistema i puntatori del buffer `buffer` e il salto a `list`, fuori
+    /// dalle righe in cui il copper li legge. Vero se il copper li aveva già letti in questo
+    /// semiquadro: allora il buffer di prima resta sullo schermo fino al prossimo; nulla se le
+    /// liste del sistema non hanno più i posti.
+    fn point(&mut self, buffer: usize, list: u32) -> Option<bool> {
+        if !self.placed() && !self.find_hooks() {
+            return None;
+        }
+        let (top, bottom) = self.system.iter().flatten().fold((u32::MAX, 0), |(top, bottom), system| {
+            (top.min(u32::from(system.hooks.lines.0)), bottom.max(u32::from(system.hooks.lines.1)))
+        });
+        // Una riga prima e due dopo, per i MOVE che il copper esegue in ritardo.
+        let window = top.saturating_sub(1)..bottom + 3;
+        exec::forbid();
+        let mut beam = self.gfx.v_beam_pos() & 0x1FF;
+        while window.contains(&beam) {
+            beam = self.gfx.v_beam_pos() & 0x1FF;
+        }
+        for system in self.system.iter().flatten() {
+            for (at, value) in system.hooks.writes(&self.planes[buffer], list) {
+                // SAFETY: i posti trovati nella lista del sistema, ancora lì.
+                unsafe { system.start.add(at).write_volatile(value) };
+            }
+        }
+        exec::permit();
+        Some(beam >= window.start)
     }
 
     /// Il prossimo codice raw della tastiera, con il bit del rilascio; nulla se non ce ne sono.
@@ -725,12 +850,11 @@ impl Drop for Display {
     fn drop(&mut self) {
         // I blit in coda finiscono prima di tutto il resto.
         self.queue = None;
-        // Prima di liberare i buffer, il sistema deve aver finito con tutti e due.
-        if !self.safe_to_change && !self.shown_port.is_null() {
-            wait_message(self.shown_port);
-        }
-        if !self.safe_to_write && !self.safe_port.is_null() {
-            wait_message(self.safe_port);
+        // Prima di liberare i buffer, lo schermo torna sul primo, quello del sistema, e il copper
+        // non legge più il secondo dal prossimo semiquadro.
+        if self.back == 0 && self.point(0, self.shown_list).is_some() {
+            self.gfx.wait_tof();
+            self.gfx.wait_tof();
         }
         self.gfx.wait_blit();
         // SAFETY: ogni risorsa si libera una volta sola, se è stata presa, in ordine inverso.
@@ -752,11 +876,6 @@ impl Drop for Display {
                 while self.next_key().is_some() {}
                 self.intuition.close_window(self.window);
             }
-            for port in [self.shown_port, self.safe_port] {
-                if !port.is_null() {
-                    exec::delete_msg_port(port);
-                }
-            }
             match self.pointer {
                 Pointer::Wide { object, bit_map } => {
                     self.intuition.dispose_object(object);
@@ -777,6 +896,14 @@ impl Drop for Display {
             self.gfx.wait_tof();
             sprites.release(self.gfx);
         }
+    }
+}
+
+impl SystemList {
+    /// La parola `at` della lista.
+    fn read(&self, at: usize) -> u16 {
+        // SAFETY: la lista del sistema, con i posti trovati lì: `at` sta prima della fine.
+        unsafe { self.start.add(at).read_volatile() }
     }
 }
 
@@ -856,14 +983,20 @@ fn raw(program: &Program, top: u16, mut emit: impl FnMut(usize, u16)) -> usize {
     at
 }
 
-/// Aspetta un messaggio su una porta e lo toglie.
-fn wait_message(port: Ptr) {
-    // SAFETY: una porta nostra; i messaggi del doppio buffer non chiedono risposta.
-    unsafe {
-        while exec::get_msg(port).is_null() {
-            let _ = exec::wait(1 << peek8(port, offsets::PORT_SIG_BIT));
+/// Le parole di una lista del copper del sistema, fino alla fine compresa.
+fn list_words<'a>(start: *mut u16) -> &'a [u16] {
+    let words = start;
+    let mut count = 0;
+    while count < SYSTEM_MAX_INSTRUCTIONS {
+        // SAFETY: una lista del copper del sistema, che finisce con $FFFF $FFFE.
+        let (first, second) = unsafe { (words.add(2 * count).read(), words.add(2 * count + 1).read()) };
+        count += 1;
+        if first == 0xFFFF && second == 0xFFFE {
+            break;
         }
     }
+    // SAFETY: le parole lette qui sopra; il sistema non le libera mentre lo schermo è aperto.
+    unsafe { core::slice::from_raw_parts(words, 2 * count) }
 }
 
 /// Il chipset AGA acceso, e il modo PAL hires interlacciato che arriva a 6 bitplane. Con la ROM AROS avviata
