@@ -20,14 +20,14 @@
 //! della montatura (seta, oro, legno, lacca) prende i colori del dipinto della sua riga.
 
 use hirahira_garden::Dress;
-use image::imageops::{self, FilterType};
-use image::{Rgb32FImage, RgbImage};
+use image::RgbImage;
 
 use super::colour::{Rgb, from_linear, lab, oklab, to_linear};
 use super::copper::{Painting, Target, quantize};
 use super::layout::{CELL, FIELD, SCREEN_HEIGHT as HEIGHT, SCREEN_WIDTH as WIDTH};
 use super::mount::{Mount, mount};
 use super::palette::{interface, on_screen};
+use super::resample::{Filter, Linear, Mapping, convolve};
 
 /// La larghezza dello schermo.
 pub const SCREEN_WIDTH: u16 = WIDTH.cast_unsigned();
@@ -61,17 +61,39 @@ pub fn crop(width: u32, height: u32, shift: f32) -> (u32, u32, u32, u32) {
     (0, place(height - tall), width, tall)
 }
 
-/// Il dipinto tagliato e ridotto allo schermo, in luce lineare, con Lanczos.
+/// Il filtro con cui i dipinti si riducono allo schermo.
+pub const FILTER: Filter = Filter::Lanczos3;
+
+/// Il dipinto tagliato e ridotto allo schermo, in luce lineare, con il filtro [`FILTER`].
 #[must_use]
 pub fn reduce(image: &RgbImage, shift: f32) -> Vec<[f32; 3]> {
-    let (x, y, width, height) = crop(image.width(), image.height(), shift);
-    let cut = imageops::crop_imm(image, x, y, width, height).to_image();
-    let linear = Rgb32FImage::from_fn(width, height, |x, y| {
-        image::Rgb(cut.get_pixel(x, y).0.map(|channel| to_linear(f32::from(channel) / 255.0)))
-    });
-    let reduced =
-        imageops::resize(&linear, u32::from(SCREEN_WIDTH), u32::from(SCREEN_HEIGHT), FilterType::Lanczos3);
-    reduced.pixels().map(|pixel| pixel.0.map(|channel| channel.clamp(0.0, 1.0))).collect()
+    reduce_with(image, shift, FILTER)
+}
+
+/// Il dipinto tagliato e ridotto allo schermo, in luce lineare, con il filtro `filter`: in
+/// orizzontale e in verticale il passo è diverso, perché i pixel sono larghi 16/15.
+#[must_use]
+#[allow(clippy::cast_precision_loss, reason = "misure di immagini")]
+pub fn reduce_with(image: &RgbImage, shift: f32, filter: Filter) -> Vec<[f32; 3]> {
+    let (left, top, width, height) = crop(image.width(), image.height(), shift);
+    let cut: Vec<Linear> = (top..top + height)
+        .flat_map(|row| (left..left + width).map(move |column| (column, row)))
+        .map(|(column, row)| {
+            let [r, g, b] =
+                image.get_pixel(column, row).0.map(|channel| to_linear(f32::from(channel) / 255.0));
+            [r, g, b, 1.0]
+        })
+        .collect();
+    let (screen_width, screen_height) = (usize::from(SCREEN_WIDTH), usize::from(SCREEN_HEIGHT));
+    let mapping = Mapping {
+        step: [width as f32 / screen_width as f32, height as f32 / screen_height as f32],
+        shift: [0.0, 0.0],
+    };
+    // L'alfa è piena dentro il dipinto: ai bordi il filtro esce, e si divide per l'alfa.
+    convolve(&cut, width as usize, (screen_width, screen_height), mapping, filter)
+        .into_iter()
+        .map(|[r, g, b, alpha]| [r, g, b].map(|channel| (channel / alpha.max(f32::EPSILON)).clamp(0.0, 1.0)))
+        .collect()
 }
 
 /// Quanto è denso il velo nel pixel `(x, y)` del campo: come `veil` di `mount.wgsl`, più denso
@@ -136,14 +158,25 @@ pub fn targets(linear: &[[f32; 3]], mount: &Mount, colours: &[Rgb]) -> Vec<Targe
         .collect()
 }
 
-/// Il dipinto pronto per lo schermo: tagliato con lo spostamento `shift`, ridotto, velato con il
-/// colore del vestito `dress`, con la montatura nei colori della sua stagione, e quantizzato con il
-/// copper ([`quantize`]) accanto ai colori fissi `statics`.
+/// Il dipinto sullo schermo prima dei colori: tagliato con lo spostamento `shift`, ridotto e
+/// velato con il colore del vestito `dress`, in luce lineare.
+#[must_use]
+pub fn screen(image: &RgbImage, shift: f32, dress: &Dress) -> Vec<[f32; 3]> {
+    shade(&reduce(image, shift), &mount(), dress.veil)
+}
+
+/// Il dipinto `screen` ([`screen`]) pronto per lo schermo: con la montatura nei colori della
+/// stagione del vestito `dress`, quantizzato con il copper ([`quantize`]) accanto ai colori fissi
+/// `statics`.
+#[must_use]
+pub fn quantized(screen: &[[f32; 3]], dress: &Dress, statics: Vec<Rgb>) -> Painting {
+    quantize(&targets(screen, &mount(), &interface(dress)), statics)
+}
+
+/// Il dipinto pronto per lo schermo: [`screen`] e poi [`quantized`].
 #[must_use]
 pub fn backdrop(image: &RgbImage, shift: f32, dress: &Dress, statics: Vec<Rgb>) -> Painting {
-    let mount = mount();
-    let linear = shade(&reduce(image, shift), &mount, dress.veil);
-    quantize(&targets(&linear, &mount, &interface(dress)), statics)
+    quantized(&screen(image, shift, dress), dress, statics)
 }
 
 /// Gli spostamenti del taglio, da un testo con una riga `<dipinto> <spostamento>` per dipinto; le

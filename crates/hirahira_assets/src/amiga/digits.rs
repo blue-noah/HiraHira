@@ -4,16 +4,19 @@
 //! pennello che parte da un capo e arriva all'altro, che si sovrappongono negli angoli, con la
 //! cifra che pende appena a destra e gli orizzontali che salgono. Qui ogni tratto è una
 //! pennellata che si assottiglia verso la fine, campionata 8 × 8 volte per pixel e stretta di
-//! 15/16 in orizzontale come il font. La copertura diventa i toni dell'inchiostro sulla carta, con
-//! l'attacco di ogni tratto nell'inchiostro scuro, ognuno sul colore più vicino tra i tre fissi
-//! dello schermo ([`TEXT_INKS`]).
+//! 15/16 in orizzontale come il font. Ogni pixel prende, tra i tre colori fissi dello schermo
+//! (inchiostro, inchiostro a 2/3 e carta, [`screen_inks`]), il più vicino in Oklab all'inchiostro
+//! steso sulla carta per la sua copertura, in luce lineare ([`tone`]): così le soglie tra i toni
+//! cadono dove l'occhio vede metà strada, non a coperture fisse. Sullo schermo l'attacco scuro del
+//! pennello del desktop è lo stesso inchiostro pieno: i colori fissi per il testo sono solo tre.
 //!
 //! Le cifre si scrivono in una tavola `.hhs` di 10 celle in una riga, dalla `0` alla `9`, e in un
 //! `.metrics` come quello del font ([`font`](super::font)), con il primo carattere `0` e 10
 //! caratteri. La linea di base è il fondo delle cifre.
 
+use super::colour::{Lab, lab, linear, nearest, oklab};
 use super::font::LEVELS;
-use super::palette::TEXT_INKS;
+use super::palette::{SCREEN_INK, SCREEN_INK_LIGHT, SCREEN_PAPER, screen_inks};
 use super::planar::Sheet;
 
 /// I segmenti accesi per ogni cifra: a (alto), b, c (destra), d (basso), e, f (sinistra), g (centro).
@@ -46,8 +49,6 @@ const RISE: f32 = 0.035;
 const STROKES: [f32; 2] = [0.12, 0.16];
 /// Di quanto si assottiglia il pennello alla fine del tratto.
 const TAPER: f32 = 0.55;
-/// La parte del tratto, dall'inizio, dove l'inchiostro è scuro.
-const ATTACK: f32 = 0.3;
 /// I pixel PAL sono larghi: le cifre si stringono di 15/16.
 const SQUEEZE: f32 = 15.0 / 16.0;
 /// Il margine attorno alla cifra nella cella.
@@ -121,49 +122,74 @@ pub fn advance(height: u16) -> f32 {
     (WIDTH + GAP) * f32::from(height) * SQUEEZE
 }
 
-/// La tavola delle dieci cifre alte `height` pixel: inchiostro scuro all'attacco, poi pieno, 2/3 e
-/// 1/3 dove la copertura arriva a [`LEVELS`].
+/// La tavola delle dieci cifre alte `height` pixel, nei toni di [`tone`].
 #[must_use]
 pub fn sheet(height: u16) -> Sheet {
     padded(height, PAD)
+}
+
+/// Il colore dello schermo di un pixel coperto per `coverage` dall'inchiostro, se si disegna: il
+/// più vicino tra inchiostro, inchiostro a 2/3 e carta all'inchiostro steso sulla carta. La carta
+/// si disegna, come un alone, solo da una copertura di 1/5 ([`LEVELS`]); sotto il pixel è vuoto.
+#[must_use]
+pub fn tone(coverage: f32) -> Option<u8> {
+    let inks = screen_inks();
+    let [ink, paper] = [linear(inks[0]), linear(inks[2])];
+    let stained: [f32; 3] =
+        core::array::from_fn(|channel| paper[channel] + (ink[channel] - paper[channel]) * coverage);
+    let choices: [Lab; 3] = inks.map(lab);
+    match nearest(&choices, oklab(stained)) {
+        0 => Some(SCREEN_INK),
+        1 => Some(SCREEN_INK_LIGHT),
+        _ => (coverage * 255.0 >= f32::from(LEVELS[2])).then_some(SCREEN_PAPER),
+    }
 }
 
 /// Come [`sheet`], con il margine `pad` attorno alla cifra invece di [`PAD`]: in grande, con un
 /// margine in proporzione, i tratti non escono dalla cella (il riferimento di `amiga_quality`).
 #[must_use]
 pub fn padded(height: u16, pad: u16) -> Sheet {
+    let coverage = coverage(height, pad);
     let (width, cell_height) = padded_cell(height, pad);
     let mut sheet = Sheet::new((width, cell_height), (10, 1));
-    let row = usize::from(sheet.width());
+    for (at, value) in coverage.into_iter().enumerate() {
+        if let Some(colour) = tone(value) {
+            sheet.pixels[at] = colour;
+            sheet.mask[at] = true;
+        }
+    }
+    sheet
+}
+
+/// La copertura dell'inchiostro di ogni pixel della tavola delle cifre alte `height` con il
+/// margine `pad`, da 0 a 1, con [`SAMPLES`] × [`SAMPLES`] campioni per pixel.
+#[must_use]
+pub fn coverage(height: u16, pad: u16) -> Vec<f32> {
+    let (width, cell_height) = padded_cell(height, pad);
+    let row = usize::from(width) * 10;
+    let mut coverage = vec![0.0; row * usize::from(cell_height)];
     let pad = f32::from(pad);
     for digit in 0..10 {
         let left = digit * usize::from(width);
         let strokes = strokes(digit, [pad, pad], f32::from(height));
         for y in 0..cell_height {
             for x in 0..width {
-                let (mut inside, mut attack) = (0_u16, 0_u16);
-                for sample in 0..SAMPLES * SAMPLES {
-                    let point = [
-                        f32::from(x) + (f32::from(sample % SAMPLES) + 0.5) / f32::from(SAMPLES),
-                        f32::from(y) + (f32::from(sample / SAMPLES) + 0.5) / f32::from(SAMPLES),
-                    ];
-                    if let Some(t) = strokes.iter().filter_map(|stroke| stroke.covers(point)).reduce(f32::min)
-                    {
-                        inside += 1;
-                        attack += u16::from(t < ATTACK);
-                    }
-                }
-                let coverage = inside * 255 / (SAMPLES * SAMPLES);
-                let Some(level) = LEVELS.iter().position(|&level| coverage >= u16::from(level)) else {
-                    continue;
-                };
-                let at = usize::from(y) * row + left + usize::from(x);
-                sheet.pixels[at] = TEXT_INKS[if level == 0 && attack * 2 > inside { 0 } else { level + 1 }];
-                sheet.mask[at] = true;
+                let inside = (0..SAMPLES * SAMPLES)
+                    .filter(|sample| {
+                        let point = [
+                            f32::from(x) + (f32::from(sample % SAMPLES) + 0.5) / f32::from(SAMPLES),
+                            f32::from(y) + (f32::from(sample / SAMPLES) + 0.5) / f32::from(SAMPLES),
+                        ];
+                        strokes.iter().any(|stroke| stroke.covers(point).is_some())
+                    })
+                    .count();
+                #[allow(clippy::cast_precision_loss, reason = "64 campioni")]
+                let share = inside as f32 / f32::from(SAMPLES * SAMPLES);
+                coverage[usize::from(y) * row + left + usize::from(x)] = share;
             }
         }
     }
-    sheet
+    coverage
 }
 
 /// Il file `.metrics` delle cifre: come quello del font, con il primo carattere `0`, dieci
@@ -218,7 +244,20 @@ mod tests {
     }
 
     #[test]
-    fn the_digits_are_brushed_in_ink_tones_with_a_dark_attack() {
+    fn the_tones_follow_the_coverage_where_the_eye_sees_halfway() {
+        assert_eq!(tone(1.0), Some(SCREEN_INK));
+        assert_eq!(tone(0.0), None);
+        assert_eq!(tone(0.25), Some(SCREEN_PAPER), "l'alone di carta");
+        let light = (0..=100_u8)
+            .map(|share| f32::from(share) / 100.0)
+            .filter(|&share| tone(share) == Some(SCREEN_INK_LIGHT));
+        let (low, high) =
+            light.fold((1.0_f32, 0.0_f32), |(low, high), share| (low.min(share), high.max(share)));
+        assert!(low > 0.2 && high < 0.99 && low < high, "{low} {high}");
+    }
+
+    #[test]
+    fn the_digits_are_brushed_in_ink_tones() {
         let sheet = sheet(14);
         assert_eq!(sheet.cell, cell(14));
         assert_eq!(sheet.grid, (10, 1));

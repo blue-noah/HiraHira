@@ -31,19 +31,21 @@ use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
 use hirahira_assets::amiga::backdrop;
-use hirahira_assets::amiga::blossoms::{self, SHOWN, Shrunk};
+use hirahira_assets::amiga::blossoms::{self, Backing, Pixel, SHOWN, Shrunk};
 use hirahira_assets::amiga::colour::{Lab, Rgb, lab, linear, nearest, oklab, rgb, rgb_of};
 use hirahira_assets::amiga::copper::{self, GROUP, STRENGTH, Target, row};
 use hirahira_assets::amiga::layout::{EMA, FIELD, SCREEN_HEIGHT, SCREEN_WIDTH};
+use hirahira_assets::amiga::masters::{Frost, Masters, shrink_tile};
 use hirahira_assets::amiga::mount::mount;
 use hirahira_assets::amiga::palette::{ROUNDS, interface, screen_inks};
 use hirahira_assets::amiga::quality::{
     HEAT, Linear, Summary, ZONES, Zone, ZoneLoss, blur, by_zone, deltas, game_distance, heat, merge, over,
-    reduce, resize, summary, text_width, unique, write, zones,
+    resize, summary, text_width, unique, write, zones,
 };
 use hirahira_assets::amiga::quantize::{Group, median_cut, refine_groups};
+use hirahira_assets::amiga::resample::Filter;
 use hirahira_assets::amiga::{
-    BLOSSOM_CELL, blossom_masters, digits, dress, painting, paintings, seasons, shifts, statics,
+    BLOSSOM_CELL, BLOSSOM_FILTER, blossom_cells, digits, dress, painting, paintings, seasons, shifts, statics,
 };
 use hirahira_garden::JAPANESE_GARDEN;
 use image::imageops::FilterType;
@@ -155,32 +157,21 @@ impl Picture {
         }
     }
 
-    /// Ridotta di `factor` con la media dei pixel, come `shrink` dei fiori.
+    /// Una tessera tonda ridotta di `factor` con l'area esatta, stretta di 15/16 come le celle.
     fn boxed(&self, factor: usize) -> Self {
-        let (width, height) = (self.width / factor, self.height / factor);
-        let samples = (factor * factor) as f32;
-        let mut pixels = Vec::with_capacity(width * height);
-        for y in 0..height {
-            for x in 0..width {
-                let mut sum = [0.0_f32; 4];
-                for dy in 0..factor {
-                    for dx in 0..factor {
-                        let pixel = self.pixels[(y * factor + dy) * self.width + x * factor + dx];
-                        for (total, value) in sum.iter_mut().zip(pixel) {
-                            *total += value;
-                        }
-                    }
-                }
-                pixels.push(sum.map(|value| value / samples));
-            }
-        }
-        Self { width, height, pixels }
+        self.squeezed(factor, Filter::Area)
+    }
+
+    /// Una tessera tonda ridotta di `factor` con il filtro `filter`, stretta di 15/16 come le
+    /// celle ([`shrink_tile`]).
+    fn squeezed(&self, factor: usize, filter: Filter) -> Self {
+        let side = self.width / factor;
+        let pixels = shrink_tile(&self.pixels, self.width as u32, side as u16, filter);
+        Self { width: side, height: side, pixels }
     }
 
     fn lanczos(&self, factor: usize) -> Self {
-        let pixels =
-            reduce(&self.pixels, self.width as u32, self.height as u32, factor as u32, FilterType::Lanczos3);
-        Self { width: self.width / factor, height: self.height / factor, pixels }
+        self.squeezed(factor, Filter::Lanczos3)
     }
 }
 
@@ -611,23 +602,10 @@ fn main() -> Result<()> {
     let mut measures = Vec::new();
     let mut notes = String::new();
 
-    // Le sorgenti dei fiori: i modelli da 160 ridotti come fa l'esportatore, i loro colori fissi
-    // e le tavole, verificate contro i file scritti.
-    let models = blossom_masters(&art)?;
-    let statics = statics(&models);
+    // Le sorgenti dei fiori: i modelli da 1280 ridotti come fa l'esportatore.
+    let masters = Masters::open(&art.join("amiga").join("masters"))?;
+    let models = masters.shrink(BLOSSOM_CELL, BLOSSOM_FILTER, Frost::Retouched)?;
     let frost_tones = blossoms::retouch(&models[0].1.frost(), BLOSSOM_CELL);
-    let mut sheets = Vec::new();
-    for ((season, cells), colours) in models.iter().zip(&statics) {
-        let palette: Vec<Lab> = colours.iter().map(|colour| lab(*colour)).collect();
-        let sheet = cells.sheet(&frost_tones, &palette);
-        let same = std::fs::read(build.join(format!("blossoms-{season}.hhs")))? == sheet.chunky();
-        writeln!(
-            notes,
-            "- `blossoms-{season}.hhs` ricostruito dalla catena: {}",
-            if same { "uguale byte per byte" } else { "DIVERSO" }
-        )?;
-        sheets.push(sheet);
-    }
 
     // I dipinti: ridotti, velati, con la montatura, e quelli scritti.
     let shifts = shifts(&art)?;
@@ -638,7 +616,6 @@ fn main() -> Result<()> {
         let source = painting(&art, &name, &path)?;
         let shift = shifts.iter().find(|(painting, _)| *painting == name).map_or(0.0, |(_, shift)| *shift);
         let dress = dress(&name);
-        let season = hirahira_assets::amiga::season_of(&name);
         let reduced = backdrop::reduce(&source, shift);
         let shaded = backdrop::shade(&reduced, &mount, dress.veil);
         let interface = interface(&dress);
@@ -661,9 +638,37 @@ fn main() -> Result<()> {
             reduced,
             shaded,
             targets,
-            statics: statics[season].clone(),
+            statics: Vec::new(),
             hhp,
         });
+    }
+    // Le celle a pieno colore sopra il campo della stagione, i loro colori fissi e le tavole,
+    // verificate contro i file scritti.
+    let backings: Vec<Backing> = seasons()
+        .iter()
+        .map(|season| {
+            screens
+                .iter()
+                .find(|screen| screen.name == format!("garden-{season}"))
+                .map_or(Backing::plain([60, 70, 50]), |screen| Backing::field(&screen.shaded))
+        })
+        .collect();
+    let cells_all = blossom_cells(&art, &backings, Frost::Retouched)?;
+    let statics = statics(&cells_all);
+    let mut sheets = Vec::new();
+    for ((season, cells), colours) in cells_all.iter().zip(&statics) {
+        let palette: Vec<Lab> = colours.iter().map(|colour| lab(*colour)).collect();
+        let sheet = cells.sheet(&palette);
+        let same = std::fs::read(build.join(format!("blossoms-{season}.hhs")))? == sheet.chunky();
+        writeln!(
+            notes,
+            "- `blossoms-{season}.hhs` ricostruito dalla catena: {}",
+            if same { "uguale byte per byte" } else { "DIVERSO" }
+        )?;
+        sheets.push(sheet);
+    }
+    for screen in &mut screens {
+        screen.statics.clone_from(&statics[hirahira_assets::amiga::season_of(&screen.name)]);
     }
     let screen_of = |season: &str| screens.iter().find(|screen| screen.name == format!("garden-{season}"));
 
@@ -702,19 +707,28 @@ fn main() -> Result<()> {
             ideals.push(("brina".to_owned(), tile(&catalogue, 0, 6).lanczos(16)));
         }
         let model = shrunk_picture(cells).crop(0, 0, size, size);
-        let threshold = threshold_picture(&model);
+        // Le celle a pieno colore senza il contorno: la maschera decisa sullo sfondo, le
+        // mezzetinte.
+        let full = &cells_all[index].1;
+        let flower_at = |at: usize| match full.pixels[(at / size) * full.width() + at % size] {
+            Pixel::Flower(colour) => Some(colour),
+            _ => None,
+        };
+        let threshold = Picture {
+            width: size,
+            height: size,
+            pixels: (0..size * size)
+                .map(|at| flower_at(at).map_or([0.0; 4], |colour| opaque_from(rgb_of(colour))))
+                .collect(),
+        };
         let palette: Vec<Lab> = statics[index].iter().map(|colour| lab(*colour)).collect();
         let fixed = Picture {
             width: size,
             height: size,
-            pixels: threshold
-                .pixels
-                .iter()
-                .map(|pixel| {
-                    if pixel[3] < 1.0 {
-                        return [0.0; 4];
-                    }
-                    opaque_from(statics[index][nearest(&palette, oklab([pixel[0], pixel[1], pixel[2]]))])
+            pixels: (0..size * size)
+                .map(|at| {
+                    flower_at(at)
+                        .map_or([0.0; 4], |colour| opaque_from(statics[index][nearest(&palette, colour)]))
                 })
                 .collect(),
         };
@@ -904,17 +918,17 @@ fn main() -> Result<()> {
                 simplified,
                 stage("02-box-da-640", "box da 640", "filtro box invece di Lanczos", boxed, &under, Some(1)),
                 stage(
-                    "03-modello-160",
-                    "modello 160",
-                    "modello a 160 px senza supersampling, box a 40 (`shrink`)",
+                    "03-modello",
+                    "modello 1280",
+                    "modello a 1280 px con 4 campioni per pixel, ridotto a 40 col filtro della catena",
                     model,
                     &under,
                     Some(2),
                 ),
                 stage(
-                    "04-alfa-soglia",
-                    "alfa a soglia",
-                    "alfa a 1 bit: si disegna se copre almeno metà",
+                    "04-alfa",
+                    "alfa a 1 bit",
+                    "alfa a 1 bit decisa sullo sfondo, con le mezzetinte verso lo sfondo",
                     threshold,
                     &under,
                     Some(3),
@@ -1049,7 +1063,7 @@ fn main() -> Result<()> {
         measures.extend(analyse(&family, &out)?);
     }
 
-    // La brina del gioco e, se c'è il suo modello, la brina semplice proposta: stessa catena.
+    // La brina del gioco e la brina semplice proposta: stessa catena.
     let spring = &models[0];
     let catalogue =
         image::open(masters_dir.join(format!("blossoms-{}-catalogue.png", spring.0)))?.into_rgba8();
@@ -1063,26 +1077,18 @@ fn main() -> Result<()> {
         sheets[0].clone(),
     )];
     let simple_master = masters_dir.join("frost-simple-catalogue.png");
-    let simple_model = masters_dir.join("frost-simple-160.png");
-    if simple_master.exists() && simple_model.exists() {
-        // Il modello da 160 al posto della brina in una tavola vuota, ridotto come gli altri.
-        let mut sheet = RgbaImage::new(6 * 4 * u32::from(BLOSSOM_CELL), 7 * 4 * u32::from(BLOSSOM_CELL));
-        image::imageops::replace(
-            &mut sheet,
-            &image::open(&simple_model)?.into_rgba8(),
-            0,
-            6 * 4 * i64::from(BLOSSOM_CELL),
-        );
-        let shrunk = blossoms::shrink(&sheet, BLOSSOM_CELL)?;
-        let tones = blossoms::retouch(&shrunk.frost(), BLOSSOM_CELL);
+    if simple_master.exists() {
+        let simple = masters.shrink(BLOSSOM_CELL, BLOSSOM_FILTER, Frost::Simple)?;
+        let frost = simple[0].1.frost();
+        let tones = blossoms::plain_frost(&frost);
         let palette: Vec<Lab> = statics[0].iter().map(|colour| lab(*colour)).collect();
-        let outlined = spring.1.sheet(&tones, &palette);
+        let outlined = simple[0].1.cells(&tones, &backings[0]).sheet(&palette);
         frosts.push((
             "brina-semplice".to_owned(),
-            "Brina semplice (proposta, non nel gioco): dal rig semplice allo schermo".to_owned(),
+            "Brina semplice (proposta, `--frost simple`): dal rig semplice allo schermo".to_owned(),
             "rig FROST_SIMPLE",
             Picture::from_rgba(&image::open(&simple_master)?.into_rgba8()),
-            shrunk.frost(),
+            frost,
             tones,
             outlined,
         ));
@@ -1167,7 +1173,14 @@ fn main() -> Result<()> {
                     &under,
                     Some(0),
                 ),
-                stage("02-modello-160", "modello 160", "modello a 160 px, box a 40", model, &under, Some(1)),
+                stage(
+                    "02-modello",
+                    "modello 1280",
+                    "modello a 1280 px, ridotto a 40 col filtro della brina",
+                    model,
+                    &under,
+                    Some(1),
+                ),
                 stage("03-alfa-soglia", "alfa a soglia", "alfa a 1 bit", threshold, &under, Some(2)),
                 retouch,
                 outline_stage,
@@ -1901,7 +1914,7 @@ fn report(
 
 fn extra(steps: &[String], variants: &[String]) -> String {
     let mut text = String::from(
-        "\n## I passi dei fiori, fiore per fiore\n\nLa differenza media di ogni passo dallo stadio di prima, sui sei fotogrammi del fiore; l'ultima colonna è il totale, dal riferimento ideale al file `.hhs`.\n\n| stagione | posto | fiore | rig amiga | modello 160 | alfa a soglia | 24 colori fissi | contorno | ideale → `.hhs` |\n|---|--:|---|--:|--:|--:|--:|--:|--:|\n",
+        "\n## I passi dei fiori, fiore per fiore\n\nLa differenza media di ogni passo dallo stadio di prima, sui sei fotogrammi del fiore; l'ultima colonna è il totale, dal riferimento ideale al file `.hhs`.\n\n| stagione | posto | fiore | rig amiga | modello 1280 | alfa a 1 bit | 24 colori fissi | contorno | ideale → `.hhs` |\n|---|--:|---|--:|--:|--:|--:|--:|--:|\n",
     );
     for line in steps {
         text.push_str(line);
