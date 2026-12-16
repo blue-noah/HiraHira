@@ -2,11 +2,10 @@
 # A1200 PAL AGA con un'acceleratrice 68030 a 50 MHz, 2 MB di Chip RAM e 16 MB di Fast RAM
 # sulla scheda, senza FPU.
 #
-# Senza `rom` parte la ROM AROS inclusa in Copperline. Con una Kickstart 3.1 o 3.2 per A1200,
-# comprata per esempio con Amiga Forever di Cloanto, togliere il commento e scriverne il
-# percorso; oppure passarla sulla riga di comando: copperline --config a1200.toml KICK.ROM.
-# Il file della ROM non va nel repository.
-# rom = "kickstart-a1200-3.2.rom"
+# Senza ROM parte la ROM AROS inclusa in Copperline. Una Kickstart 3.1 o 3.2 per A1200, comprata
+# per esempio con Amiga Forever di Cloanto, si passa sulla riga di comando,
+# copperline --config a1200.toml KICK.ROM, o con make: KICKSTART=... make game-demo. Né la ROM né
+# il suo percorso vanno nel repository: per non scriverlo qui, questo file non ha `rom`.
 
 [machine]
 profile = "A1200"
