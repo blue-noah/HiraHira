@@ -105,7 +105,8 @@ impl Shrunk {
     }
 
     /// I pixel di una cella, riga per riga.
-    fn cell(&self, slot: u16, frame: u16) -> Vec<[f32; 4]> {
+    #[must_use]
+    pub fn cell(&self, slot: u16, frame: u16) -> Vec<[f32; 4]> {
         let (cell, width) = (usize::from(self.cell), self.width());
         let (left, top) = (usize::from(slot) * cell, usize::from(frame) * cell);
         (top..top + cell).flat_map(|y| (left..left + cell).map(move |x| self.pixels[y * width + x])).collect()

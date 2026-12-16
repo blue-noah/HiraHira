@@ -127,7 +127,7 @@ fn sheet(build: &Path, name: &str) -> ((usize, usize), (usize, usize), Vec<u8>) 
 const BETWEEN: (i16, i16) = (386, 300);
 
 #[test]
-fn the_amiga_command_writes_paintings_blossoms_digits_and_fonts_that_read_back() {
+fn the_amiga_command_writes_paintings_blossoms_sprites_digits_and_fonts_that_read_back() {
     let root = workspace("ok");
     art(&root);
     let output = run(&root, "build");
@@ -138,7 +138,7 @@ fn the_amiga_command_writes_paintings_blossoms_digits_and_fonts_that_read_back()
         .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
         .collect();
     written.sort();
-    assert_eq!(written.len(), 2 + 4 + 2 + 2 * 2, "{written:?}");
+    assert_eq!(written.len(), 2 + 4 + 4 + 2 + 2 * 2, "{written:?}");
 
     for name in ["garden-winter", "sea"] {
         let painting = Painting::read(&build, name);
@@ -183,6 +183,28 @@ fn the_amiga_command_writes_paintings_blossoms_digits_and_fonts_that_read_back()
         let frost = pixels[(3 * 40 + 20) * row + 6 * 40 + 20];
         assert!((21..24).contains(&frost), "la brina è di ghiaccio: {frost}");
         assert_eq!(pixels[20 * row + 6 * 40 + 20], 0xFF, "la colonna della brina ha solo il bocciolo");
+    }
+
+    for season in seasons() {
+        let file = std::fs::read(build.join(format!("sprites-{season}.hhb"))).unwrap();
+        let header: Vec<usize> = (4..14).step_by(2).map(|at| word(&file, at)).collect();
+        assert_eq!((&file[..4], header.as_slice()), (&b"HHBK"[..], &[1, 40, 7, 6, 3][..]));
+        let colours = 14 + 7 * 15 * 3;
+        assert_eq!(file.len(), colours + 4 + long(&file, colours));
+        let mut planes = vec![0; 7 * 6 * 40 * 4 * 3 * 2];
+        assert_eq!(unpack::unpack(&file[colours + 4..], &mut planes), Some(planes.len()));
+        // Il quadrato del modello va da 10 a 29: la riga 20 del primo fotogramma ha i pixel 10–31,
+        // contorno compreso, in un colore del banco, mai il trasparente.
+        let pixel = |x: usize| -> u8 {
+            (0..4)
+                .map(|plane| {
+                    let at = ((20 * 4 + plane) * 3 + x / 16) * 2;
+                    let word = u16::from_be_bytes([planes[at], planes[at + 1]]);
+                    u8::from(word >> (15 - x % 16) & 1 == 1) << plane
+                })
+                .sum()
+        };
+        assert!((10..32).all(|x| pixel(x) != 0) && pixel(9) == 0 && pixel(32) == 0);
     }
 
     let (cell, grid, digits) = sheet(&build, "digits");

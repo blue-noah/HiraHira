@@ -14,12 +14,15 @@
 //! - `blossoms-<stagione>.hhs`: i fiori del giardino giapponese, dai modelli di `<art>/amiga`, in
 //!   celle di 40 pixel, sui colori 0–23 della stagione, con il contorno e la brina ([`blossoms`],
 //!   [`planar`]);
+//! - `sprites-<stagione>.hhb`: gli stessi fiori per gli sprite, ognuno con il suo banco di 15
+//!   colori a 24 bit e i fotogrammi a piani, compressi ([`banks`]);
 //! - `digits.hhs` e `.metrics`: le cifre del punteggio, a pennello ([`digits`]);
 //! - `font-<misura>.planes` e `.metrics`: EB Garamond in due misure ([`font`]).
 //!
 //! Tutto è deterministico: gli stessi file in ingresso danno gli stessi byte.
 
 pub mod backdrop;
+pub mod banks;
 pub mod blossoms;
 pub mod colour;
 pub mod copper;
@@ -177,7 +180,14 @@ pub fn build(art: &Path, out: &Path) -> Result<(), Error> {
     let frost = blossoms::retouch(&masters[0].1.frost(), BLOSSOM_CELL);
     for ((season, cells), statics) in masters.iter().zip(&statics) {
         let colours: Vec<Lab> = statics.iter().map(|colour| lab(*colour)).collect();
-        write(&out.join(format!("blossoms-{season}.hhs")), &cells.sheet(&frost, &colours).chunky())?;
+        let banked: Vec<_> = banks::flowers(cells, &frost).iter().map(banks::bank).collect();
+        let files = [
+            (format!("blossoms-{season}.hhs"), cells.sheet(&frost, &colours).chunky()),
+            (format!("sprites-{season}.hhb"), banks::encode(&banked, usize::from(BLOSSOM_CELL))),
+        ];
+        for (name, bytes) in files {
+            write(&out.join(name), &bytes)?;
+        }
     }
     let height = layout::DIGIT_HEIGHT.cast_unsigned();
     let numbers = digits::sheet(height);
