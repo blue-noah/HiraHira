@@ -28,11 +28,11 @@ use std::path::{Path, PathBuf};
 
 use hirahira_core::{PairKinds, Variety};
 use hirahira_game::{Background, Bloom, Image, Morph, Scene, Sprite};
-use hirahira_garden::{Blossom, Fill, Palette, Rig, Season, Shape, Whorl};
+use hirahira_garden::{Blossom, Fill, Palette, Rgb, Rig, Season, Shape, Whorl};
 use hirahira_render::{Error, Gallery, Layout, Letters, Line, Painting, Rigs};
 
 /// Il lato di una cella dell'Amiga, sullo schermo hires.
-const CELL: u32 = 40;
+pub(crate) const CELL: u32 = 40;
 /// I pixel del contorno che aggiunge `hirahira-assets`, a destra e sotto.
 const OUTLINE: u32 = 2;
 /// Il lato di una tessera del modello: quattro volte la cella dell'Amiga.
@@ -40,11 +40,11 @@ const TILE: u32 = 4 * CELL;
 /// Quanto è grande un fiore nella tessera: un fiore pieno occupa 15/16 della cella, qui 36 pixel
 /// su 40 invece di 37,5, così il contorno di due pixel ci sta.
 #[allow(clippy::cast_precision_loss, reason = "numeri piccoli")]
-const ROOM: f32 = (CELL - 2 * OUTLINE) as f32 / (CELL as f32 * 15.0 / 16.0);
+pub(crate) const ROOM: f32 = (CELL - 2 * OUTLINE) as f32 / (CELL as f32 * 15.0 / 16.0);
 /// Il rapporto tra altezza e larghezza di un pixel PAL hires interlacciato su uno schermo 4:3:
 /// 640 × 512 pixel riempiono un 4:3, quindi un pixel è largo (4/3) / (640/512) = 16/15 della sua
 /// altezza.
-const PAL_SQUEEZE: f32 = 15.0 / 16.0;
+pub(crate) const PAL_SQUEEZE: f32 = 15.0 / 16.0;
 /// La finestra: celle abbastanza grandi per le tessere da 160 pixel, con il campo che comincia su
 /// un pixel intero.
 const WINDOW: (u32, u32) = (2200, 2720);
@@ -54,7 +54,7 @@ const FONT_SIZES: [u32; 2] = [12, 18];
 const SAMPLES: u32 = 8;
 
 /// Un dipinto di un solo colore per ogni stagione.
-struct Plain(u8);
+pub(crate) struct Plain(pub(crate) u8);
 
 impl Gallery for Plain {
     type Error = Error;
@@ -152,7 +152,7 @@ fn blossoms(season: Season, rigs: Rigs) -> Result<Vec<u8>, Box<dyn std::error::E
 }
 
 /// Il colore e l'alfa di un pixel disegnato sopra due sfondi diversi: `f = a·c + (1 − a)·b`.
-fn unmix(black: &[u8], white: &[u8], under_black: &[u8], under_white: &[u8]) -> [u8; 4] {
+pub(crate) fn unmix(black: &[u8], white: &[u8], under_black: &[u8], under_white: &[u8]) -> [u8; 4] {
     let value = |bytes: &[u8], channel: usize| f32::from(bytes[channel]) / 255.0;
     let (mut spread, mut seen) = (0.0, 0.0);
     for channel in 0..3 {
@@ -214,7 +214,7 @@ fn sprites(layout: &Layout) -> Vec<Sprite> {
 
 /// La scena della stagione, con la luce bianca: sull'Amiga i fiori hanno gli stessi colori in tutte
 /// le stagioni.
-fn scene(season: Season, sprites: Vec<Sprite>) -> Scene {
+pub(crate) fn scene(season: Season, sprites: Vec<Sprite>) -> Scene {
     Scene {
         background: Background { season, previous: season, mix: 1.0, tint: [1.0; 3] },
         sprites,
@@ -317,7 +317,7 @@ fn save(
 
 /// I rig dei fiori per le celle piccole dell'Amiga: quelli del catalogo, tranne i fiori con forme fini
 /// che a quella misura si perdono, semplificati con gli stessi colori.
-fn small(blossom: Blossom) -> &'static Rig {
+pub(crate) fn small(blossom: Blossom) -> &'static Rig {
     match blossom.flower().name {
         "asebi" => &ASEBI,
         "fuji" => &FUJI,
@@ -463,3 +463,39 @@ static RYU_NO_TAMA: Rig = Rig {
         dot([-0.14, -0.2], 0.1, RYU_GLINT),
     ],
 };
+
+/// I toni del ghiaccio dell'Amiga (`hirahira_assets::amiga::palette::ICE`), dal più chiaro.
+const ICE: [Rgb; 3] = [[236, 244, 250], [176, 204, 228], [88, 112, 140]];
+/// Il bianco dei cristalli.
+const SNOW: Rgb = [255, 255, 255];
+const fn flat(colour: Rgb) -> Palette {
+    Palette { base: colour, middle: colour, tip: colour }
+}
+
+/// Una brina più semplice, che si riduca bene a una cella di 40 pixel: un bocciolo chiuso che
+/// punta in alto tra due petali, quello a sinistra nella luce e bianco di brina, quello a destra
+/// in ombra con la palla di ghiaccio, e un cristallo grande. Quattro toni piatti, i tre del ghiaccio dell'Amiga e il bianco, senza pennellate né
+/// bordo: tutte le parti sono lisce (`Fill::Plain`). A parte le punte del cristallo, nessuna parte è
+/// più stretta di 0,22 unità del fiore, cioè 4 pixel nella cella. Non la usa il gioco: è una proposta da confrontare con `FROST`.
+#[allow(dead_code, reason = "una proposta: la disegnano amiga_masters e amiga_vector, non il gioco")]
+pub(crate) const FROST_SIMPLE: Rig = Rig {
+    palette: Palette { base: ICE[2], middle: ICE[1], tip: ICE[0] },
+    whorls: &[
+        // La palla di ghiaccio alla base, in ombra.
+        Whorl::single(Shape::Dot, [0.0, -0.5], 0.0, 0.6, 1.0, Fill::Plain(flat(ICE[2]))),
+        // Il bocciolo chiuso, nel tono medio: se ne vede la punta tra i due petali.
+        Whorl::single(Shape::Pointed, [0.0, -0.5], 0.0, 1.46, 0.66, Fill::Plain(flat(ICE[1]))),
+        // Il petalo a destra, in ombra.
+        Whorl::single(Shape::Scale, [0.12, -0.86], 0.06, 1.3, 0.66, Fill::Plain(flat(ICE[2]))),
+        // Il petalo a sinistra, nella luce, bianco di brina.
+        Whorl::single(Shape::Scale, [-0.12, -0.86], -0.06, 1.3, 0.66, Fill::Plain(flat(ICE[0]))),
+        // Un cristallo solo, grande, sul petalo in ombra.
+        Whorl::single(Shape::Star, [0.4, -0.32], 0.0, 0.4, 1.0, Fill::Plain(flat(SNOW))),
+    ],
+};
+
+/// Il rig della brina semplice al posto di ogni fiore: così il renderer la disegna come un fiore.
+#[allow(dead_code, reason = "una proposta: la disegnano amiga_masters e amiga_vector, non il gioco")]
+pub(crate) const fn frost_simple(_: Blossom) -> &'static Rig {
+    &FROST_SIMPLE
+}
