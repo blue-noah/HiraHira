@@ -164,9 +164,9 @@ Dal 15 dicembre 2026 la coppia che cade e i quadrati di dove atterrerà non pass
 | Canale | Banco | Cosa |
 | --- | --- | --- |
 | 0 | pari, 225–227 | il puntatore di Intuition, vuoto |
-| 2 e 3, 4 e 5, uniti | dispari, 241–255 | la coppia che cade: 15 colori scelti per coppia |
+| 2 e 3, 4 e 5, uniti | dispari: il banco del fiore, 64–175, o 241–255 | la coppia che cade: i 15 colori del banco di ogni fiore, o del banco fuso |
 | 6 | pari, 237–239 | i petali dello sboccio, con i tre toni del tipo di fiore con più celle |
-| 1 e 7 | dispari | liberi, per il passo dopo: i banchi di colore per fiore e uno strato in più |
+| 1 e 7 | dispari | liberi, per uno strato in più |
 
 La scelta: le due coppie unite servono alla coppia larga 80 pixel; resta il canale 6 per i petali, uno solo invece di due come nel lowres. Fino al 16 dicembre 2026 i canali 1 e 7 portavano i due quadrati di atterraggio: da soli leggevano i posti 1–3 e 13–15 del banco della coppia, quindi i toni chiari stavano lì e la coppia aveva 13 colori. Ora i quadrati sono nel campo, disegnati dal blitter, e la coppia ha tutti e 15 i colori del suo banco.
 
@@ -674,6 +674,28 @@ La partita di riferimento intera, prima e dopo, sulle due macchine con le due RO
 
 **Stato, 16 dicembre 2026: i banchi di colore per fiore, l'esportatore.** `hirahira-assets` scrive `sprites-<stagione>.hhb`: per i sei fiori e la brina, 15 colori a 24 bit scelti con il k-means in Oklab su tutti i fotogrammi del fiore, e i fotogrammi già nei quattro piani degli sprite uniti, compressi (`banks.rs`, circa 15 KB a stagione). I fiori arrivano da una sola funzione, `banks::flowers`, che per ora prende le celle ridotte di `blossoms.rs`, con il contorno nel colore più scuro del fiore. Gli altri asset escono uguali byte per byte. Il gioco non li legge ancora.
 
+**Stato, 16 dicembre 2026: i banchi per fiore nel gioco.** Sullo stesso ramo, dal progetto approvato dall'utente.
+
+- **I banchi nel copper.** Dopo l'ultima fascia del campo la lista carica i 7 banchi della stagione nei colori 64–175 (`BPLCON3` banchi 2–5, senza i trasparenti), una volta per semiquadro: servono solo agli sprite nel campo, e i registri li tengono fino al semiquadro dopo. La lista passa da circa 800 a circa 1100 istruzioni (`MAX_INSTRUCTIONS`).
+- **Il banco della coppia** è `OSPRM` in `BPLCON4`: 4 + il tipo del fiore. In cima alla lista e all'inizio di ogni fascia c'è un'attesa con un `MOVE BPLCON4` (`SPLITS`, 18 posti); a ogni semiquadro il gioco riscrive in tutte e due le liste solo quelle parole (`Program::split_banks`, `Display::poke`). Due fiori uguali: un banco. Due fiori diversi uno sopra l'altro: il banco di sopra dalla cima, e quello di sotto dalla prima riga del fiore di sotto, con la parità della riga del semiquadro (`sprites::pair_banks`). Se quella riga cade nelle righe in cui la fascia ricarica i suoi colori, il cambio arriva dopo la ricarica: qualche riga in alto del fiore di sotto può avere ancora il banco di sopra. Non l'ho visto nelle catture e non l'ho misurato.
+- **Due fiori diversi sulle stesse righe** (la coppia orizzontale, e a metà di una rotazione) prendono il ripiego (b): il banco fuso da 240 di prima, scelto con `Bank::choose` quando nasce una coppia di due tipi, con i fotogrammi convertiti colore per colore. È l'unico momento in cui il gioco sceglie colori durante la partita, e capita spesso: nella partita di riferimento il 61 % dei semiquadri con la coppia (sul 68030 4295 su 7069), 378 coppie. Nei tre semiquadri prima che il banco fuso sia pronto la coppia prende il banco del perno (circa 60 semiquadri sul 68030, 106–137 sull'A1200 di serie). Il cambio a metà riga (a), con la coppia ferma, non è stato provato.
+- **Le immagini.** `sprites-<stagione>.hhb` ha un flusso compresso per fotogramma; al cambio di stagione il gioco carica i 7 banchi, e decomprime solo il fotogramma che la coppia mostra, quando cambia (960 byte, circa 2300 volte in una partita). Tutti i fiori decompressi al cambio di stagione, 40 KB nel Canvas, che sull'A1200 di serie è Chip RAM, non ci stavano con la ROM AROS (`OpenScreen` libera due volte lo stesso blocco); un fiore intero alla volta faceva saltare 400 semiquadri della calma sul 68030.
+- **I colori dello sboccio** riscrivevano tutta la lista del copper a ogni passo, e la lista più lunga raddoppiava i semiquadri saltati dello sboccio sul 68030: ora, se cambiano solo i colori dello sboccio e del banco del gioco, nella lista che non si vede si scrivono solo le loro parole.
+- **Gli asset nuovi** del ramo `feat/amiga-qualita` sono uniti: i banchi si scelgono sulle celle a pieno colore di `cells/blossoms-<stagione>.png`, come sono nel file, con la maschera, le mezzetinte e il contorno dei fiori del campo.
+
+Le misure, partita di riferimento, impronta `8007f19c` su tutte e due le macchine con tutte e due le ROM, 0 differenze nel copper; prima è `cefbaf9`, con il banco fuso per ogni coppia:
+
+| | 68030 Kickstart | 68030 AROS | A1200 di serie Kickstart | A1200 di serie AROS |
+| --- | --- | --- | --- | --- |
+| calma, saltati | 6 → 17 | 6 → 19 | 4825 → 4976 | 4934 → 5085 |
+| calma, coppia in ritardo | 0 → 0 | 0 → 0 | 1161 → 1465 | 1697 → 1782 |
+| calma, lavoro medio e peggiore | 6,2 e 20,2 → 7,9 e 26,2 ms | 6,4 e 20,6 → 8,0 e 26,3 ms | 33,6 e 107,6 → 39,7 e 112,5 ms | 35,0 e 129,1 → 41,2 e 132,0 ms |
+| sboccio, saltati | 199 → 189 | 212 → 210 | 1525 → 1551 | 1537 → 1561 |
+| cambio di stagione, saltati; dipinto | 491 → 766; 2,57 s | 608 → 802; 2,58 s | 1893 → 1960; 6,25 s | 1918 → 1989; 6,25 s |
+| Chip RAM libera con lo schermo | 1 364 048 → 1 361 648 | 1 361 024 → 1 358 624 | 273 224 → 244 248 | 82 960 → 53 976 |
+
+Nella calma la coppia costa circa 1,5 ms in più a semiquadro sul 68030: il fotogramma decompresso quando cambia e le parole di `BPLCON4`. Sull'A1200 di serie la Chip RAM cala di 29 KB: i 70 KB dei quattro `sprites-*.hhb` stanno nell'eseguibile, che lì è in Chip RAM, meno i fotogrammi convertiti che non servono più.
+
 **Cosa resta**, oltre ai passi 5–8:
 
 - il passo 1 corretto: llc in CI e i due cancelli dell'impronta;
@@ -685,6 +707,7 @@ La partita di riferimento intera, prima e dopo, sulle due macchine con le due RO
 - le animazioni del passo 5: i fiori che cadono dopo uno sboccio, sugli sprite riusati in verticale o nel campo se sono troppi (i petali e lo sboccio con la palette ci sono, sul ramo `feat/amiga-bloom`); alla fine dell'onda i dischi nel tono del velo restano qualche decimo di secondo, finché le celle si ricompongono 4 alla volta;
 - sull'A1200 di serie, le immagini della coppia: lì un'immagine costa circa 15 ms e non avanza tempo per prepararle in anticipo, e la coppia arriva in ritardo dopo i salti;
 - gli sprite con la Kickstart 3.1: `HSTART` e `VSTART` sono gli stessi di AROS e gli sprite cadono giusti; restano da provare `VideoControl` per il banco e `ChangeExtSpriteA`, per scrivere meno a mano, e se con la Kickstart la `UCopList` regge tutto il programma del copper senza il salto (con AROS no, e il gioco deve funzionare con tutte e due);
+- i banchi per fiore: il cambio di `BPLCON4` a metà riga per la coppia orizzontale ferma (a), in Copperline e poi in WinUAE, per togliere il ripiego nel caso più frequente; il cambio che arriva dopo la ricarica di una fascia, da guardare in una cattura;
 - audio, menu, pausa e impostazioni (passi 6 e 7).
 
 ## 11. Rischi e punti aperti
