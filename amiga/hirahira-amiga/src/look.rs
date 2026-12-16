@@ -226,6 +226,14 @@ impl Look {
     #[must_use]
     pub fn sprites(&self, game: &Game, pair_too: bool) -> Sprites {
         let mut sprites = Sprites::new();
+        self.sprites_into(game, pair_too, &mut sprites);
+        sprites
+    }
+
+    /// Come [`Look::sprites`], in `sprites`: sull'Amiga una lista restituita si copia con
+    /// `memcpy`, e il disegno la chiedeva a ogni semiquadro.
+    pub fn sprites_into(&self, game: &Game, pair_too: bool, sprites: &mut Sprites) {
+        sprites.len = 0;
         let progress = game.progress();
         let phase = game.phase();
         let board = game.board();
@@ -275,7 +283,6 @@ impl Look {
                 sprites.push(below);
             }
         }
-        sprites
     }
 }
 

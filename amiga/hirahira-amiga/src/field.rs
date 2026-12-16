@@ -96,6 +96,13 @@ impl Stack {
 #[must_use]
 pub fn stacks(sprites: &[Placed]) -> [Stack; CELLS] {
     let mut stacks = [Stack::EMPTY; CELLS];
+    stacks_into(sprites, &mut stacks);
+    stacks
+}
+
+/// Come [`stacks`], in `stacks`: sull'Amiga un array restituito si copia con `memcpy`.
+pub fn stacks_into(sprites: &[Placed], stacks: &mut [Stack; CELLS]) {
+    stacks.fill(Stack::EMPTY);
     for placed in sprites {
         let column = placed.x - FLOWER_INSET - FIELD.x;
         if !(0..FIELD.width).contains(&column) || column % CELL_WIDTH != 0 {
@@ -115,7 +122,6 @@ pub fn stacks(sprites: &[Placed]) -> [Stack; CELLS] {
             }
         }
     }
-    stacks
 }
 
 /// Porta verso `stacks`, che cosa dovrebbe esserci, le celle di `composed`, che cosa c'è nel

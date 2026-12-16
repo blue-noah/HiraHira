@@ -31,7 +31,7 @@ use crate::formats::{Banks, FIXED, Metrics, Painting, Sheet};
 use crate::loader::Loader;
 use crate::look::{
     self, CELL_HEIGHT, CELL_WIDTH, DIGIT_HEIGHT, EMA_CHANGING, FIELD, Frame, LABEL, Look, Placed, SCORE,
-    Sprite,
+    Sprite, Sprites,
 };
 use crate::petals::{self, Kind, Petals};
 use crate::planar;
@@ -802,6 +802,9 @@ struct World {
     loader: Loader,
     /// Vero se una stagione non si è potuta leggere: il gioco finisce.
     unreadable: bool,
+    /// Gli sprite e le celle del fotogramma che si disegna, tenuti qui per non copiarli.
+    frame_sprites: Sprites,
+    frame_stacks: [Stack; field::CELLS],
     canvas: CanvasMemory,
     stats: Stats,
     demo: Option<Demo>,
@@ -981,6 +984,8 @@ fn run(task: Ptr, arguments: Arguments) -> i32 {
                 digits,
                 loader,
                 unreadable: false,
+                frame_sprites: Sprites::new(),
+                frame_stacks: [Stack::EMPTY; field::CELLS],
                 canvas,
                 stats: Stats::default(),
                 demo: demo.then(|| Demo { buttons: BUTTONS_SEED, ticks: 0, fingerprint: Fingerprint::new() }),
@@ -2065,7 +2070,7 @@ impl World {
         canvas.placed = program.pair(Origin::PAL.v, &canvas.plan, |at, word| pending.push(at, word));
         pending.lows = display.write_pair(program, &canvas.plan, &canvas.placed);
         pending.ready = true;
-        canvas.written.clone_from(&canvas.plan);
+        canvas.written.copy_from(&canvas.plan);
         canvas.committed = true;
     }
 
@@ -2272,8 +2277,9 @@ impl World {
             let canvas = self.canvas.get();
             canvas.debug_stale[back] = self.debug.mode != Mode::Off;
         }
-        let sprites = self.look.sprites(&self.game, false);
-        let ema = Ema::of(sprites.as_slice(), self.game.score());
+        self.look.sprites_into(&self.game, false, &mut self.frame_sprites);
+        let ema = Ema::of(self.frame_sprites.as_slice(), self.game.score());
+        field::stacks_into(self.frame_sprites.as_slice(), &mut self.frame_stacks);
         let (under_field, under_ema) = self.under_surfaces();
         let surfaces = [display.surface(back), display.surface(1 - back)];
         let canvas = self.canvas.get();
@@ -2285,18 +2291,17 @@ impl World {
                 });
             }
         }
-        let mut stacks = field::stacks(sprites.as_slice());
         self.update_bloom();
         let gust = self.gust();
         let canvas = self.canvas.get();
         // Finché lo sboccio non ha i colori, i fiori che il vento porta via restano come sono.
         if gust.is_some() && self.bloom.is_none_or(|run| Some(run.gust) != gust || !run.ready) {
-            for stack in &mut stacks {
+            for stack in &mut self.frame_stacks {
                 *stack = stack.unblown();
             }
         }
         let budget = if whole { field::CELLS } else { CELLS_PER_FRAME };
-        field::advance(&stacks, &mut canvas.composed, budget);
+        field::advance(&self.frame_stacks, &mut canvas.composed, budget);
         let geometry = blitter::Field {
             front: surfaces[1],
             back: surfaces[0],

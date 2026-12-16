@@ -272,6 +272,14 @@ impl Plan {
         self.blind = 0;
     }
 
+    /// Diventa uguale a `other` per [`Plan::same`], copiando solo i cambi che ci sono: tutto il
+    /// piano sono più di 1000 byte.
+    pub fn copy_from(&mut self, other: &Self) {
+        let changes = other.changes();
+        self.changes[..changes.len()].copy_from_slice(changes);
+        (self.lines, self.len, self.blind) = (other.lines, changes.len(), other.blind);
+    }
+
     /// Se dice gli stessi banchi di `other`: le righe e i cambi, senza quelli oltre la fine.
     #[must_use]
     pub fn same(&self, other: &Self) -> bool {
@@ -1076,6 +1084,22 @@ mod tests {
 
     fn change(line: u16, at: u8, value: u16) -> Change {
         Change { line, at, value, limit: 600 }
+    }
+
+    #[test]
+    fn a_plan_copied_from_another_says_the_same_banks_with_old_changes_left_behind() {
+        let mut long = Plan { lines: (10, 90), blind: 3, ..Plan::EMPTY };
+        for line in 10..20 {
+            assert!(long.push(change(line, 40, 0xE7)));
+        }
+        let mut short = Plan { lines: (20, 60), ..Plan::EMPTY };
+        assert!(short.push(change(20, 8, 0x47)));
+        let mut written = Plan::EMPTY;
+        written.copy_from(&long);
+        assert!(written.same(&long));
+        written.copy_from(&short);
+        assert!(written.same(&short) && !written.same(&long));
+        assert_eq!(written.changes(), [change(20, 8, 0x47)]);
     }
 
     #[test]
