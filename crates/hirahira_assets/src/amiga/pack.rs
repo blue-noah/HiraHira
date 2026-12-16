@@ -396,7 +396,11 @@ mod tests {
         }
         let packed = pack(&data);
         assert_eq!(by_rows(&packed, 641, ROWS_BUFFER).map(|out| out == data), Some(true));
-        assert_eq!(by_rows(&packed, 641, 65_536 + 641).map(|out| out == data), Some(true), "una riga alla volta");
+        assert_eq!(
+            by_rows(&packed, 641, 65_536 + 641).map(|out| out == data),
+            Some(true),
+            "una riga alla volta"
+        );
         assert_eq!(by_rows(&packed, 641, 65_536), None, "il buffer tiene solo la finestra");
     }
 
