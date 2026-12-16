@@ -16,7 +16,10 @@
 //! **Cosa carica la lista in cima**, prima della prima riga del campo: i puntatori dei canali
 //! alle loro catene con la riga finta, `BPLCON4` con i banchi degli sprite, i colori della prima
 //! fascia, gli 8 colori dello sboccio (24–31) e i due banchi degli sprite (224–255): con 6 piani
-//! la lista di sistema carica solo i colori 0–63. Poi, a ogni fascia, il gruppo che cambia.
+//! la lista di sistema carica solo i colori 0–63. Poi, a ogni fascia, il gruppo che cambia, e un
+//! posto per cambiare a una riga il banco di `BPLCON4` della coppia che cade ([`SPLITS`],
+//! [`Program::split_banks`]). Dopo il campo i banchi dei fiori, 64–175: servono solo agli sprite
+//! della coppia, nel campo, e i registri li tengono fino al semiquadro dopo.
 //!
 //! **Le dissolvenze** cambiano i valori delle istruzioni, non le istruzioni: [`Program::colour`]
 //! dice quali istruzioni portano un colore, e il gioco le riscrive nella lista che non è sullo
@@ -41,6 +44,38 @@ pub const BLOOM_COUNT: usize = 8;
 pub const SPRITE_FIRST: usize = 224;
 /// I colori dei due banchi degli sprite.
 pub const SPRITE_COUNT: usize = 32;
+/// Il primo colore dei banchi dei fiori, uno per fiore della stagione: 16 colori l'uno, con il
+/// primo trasparente.
+pub const FLOWER_FIRST: usize = 64;
+/// I banchi dei fiori: i sei posti e la brina.
+pub const FLOWER_BANKS: usize = 7;
+/// I colori dei banchi dei fiori, trasparenti compresi.
+pub const FLOWER_COUNT: usize = 16 * FLOWER_BANKS;
+/// Le righe di semiquadro da cui `BPLCON4` può cambiare banco per la coppia che cade: l'inizio
+/// di ogni fascia, e la prima riga oltre la 255 del fascio (lo schermo comincia alla 44), dove
+/// la lista aspetta l'ultima riga prima di contare da zero.
+pub const SPLITS: [u16; BANDS + 1] = {
+    let mut lines = [0; BANDS + 1];
+    let mut band = 0;
+    let mut at = 0;
+    while band < BANDS {
+        #[allow(clippy::cast_possible_truncation, reason = "righe di semiquadro")]
+        let line = (band * BAND_ROWS / 2) as u16;
+        if line > WRAP_LINE && at == band {
+            lines[at] = WRAP_LINE;
+            at += 1;
+        }
+        lines[at] = line;
+        at += 1;
+        band += 1;
+    }
+    lines
+};
+/// La riga di semiquadro dello schermo che è la 256 del fascio, con lo schermo PAL in cima.
+pub const WRAP_LINE: u16 = 256 - 44;
+/// La riga dopo il campo: da qui il copper carica i banchi dei fiori, che servono solo nel campo e
+/// restano nei registri fino al semiquadro dopo.
+pub const FLOWER_LINE: u16 = 248;
 
 /// I registri del chipset, come offset da `$DFF000` (la `UCopList` li vuole così).
 pub mod registers {
@@ -70,6 +105,14 @@ const LOCT: u16 = 0x0200;
 /// `BPLCON4`: gli sprite pari da 224, i dispari e gli uniti da 240.
 pub const BPLCON4_BANKS: u16 = 0x00EF;
 const _: () = assert!(BPLCON4_BANKS as usize == (SPRITE_FIRST >> 4 << 4) | ((SPRITE_FIRST + 16) >> 4));
+
+/// `BPLCON4` con gli sprite pari da 224 e i dispari e gli uniti dal banco del fiore `kind`.
+#[must_use]
+pub const fn flower_bplcon4(kind: usize) -> u16 {
+    #[allow(clippy::cast_possible_truncation, reason = "sedici banchi")]
+    let odd = ((FLOWER_FIRST / 16 + kind % FLOWER_BANKS) & 15) as u16;
+    (BPLCON4_BANKS & 0xF0) | odd
+}
 
 /// Un'istruzione della lista.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -131,7 +174,7 @@ pub struct Slots {
 pub const BANKED_LINES: usize = 320;
 
 /// Le istruzioni al più.
-pub const MAX_INSTRUCTIONS: usize = 800;
+pub const MAX_INSTRUCTIONS: usize = 1100;
 
 /// Che cosa porta il colore di un'istruzione.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -153,7 +196,13 @@ pub struct Program {
     instructions: [Instruction; MAX_INSTRUCTIONS],
     len: usize,
     painting: [[Slots; GROUP]; SETS],
-    screen: [Slots; BLOOM_COUNT + SPRITE_COUNT],
+    screen: [Slots; BLOOM_COUNT + SPRITE_COUNT + FLOWER_COUNT],
+    /// Le istruzioni che cambiano banco alla coppia lungo lo schermo: per ogni riga di
+    /// [`SPLITS`] l'attesa e il `MOVE` di `BPLCON4`.
+    splits: [(u16, u16); BANDS + 1],
+    /// L'istruzione prima della quale la lista vera aspetta la riga 255, per lo schermo che
+    /// comincia alla riga del fascio `.0`: calcolata una volta.
+    wrap: (u16, usize),
 }
 
 /// I puntatori e la riga finta di un canale degli sprite, scritti in cima.
@@ -173,7 +222,9 @@ impl Program {
         instructions: [Instruction::Wait { line: 0 }; MAX_INSTRUCTIONS],
         len: 0,
         painting: [[Slots { high: 0, low: 0 }; GROUP]; SETS],
-        screen: [Slots { high: 0, low: 0 }; BLOOM_COUNT + SPRITE_COUNT],
+        screen: [Slots { high: 0, low: 0 }; BLOOM_COUNT + SPRITE_COUNT + FLOWER_COUNT],
+        splits: [(0, 0); BANDS + 1],
+        wrap: (0, 0),
     };
 
     /// Il programma per questi canali degli sprite, con i colori tutti neri.
@@ -189,6 +240,7 @@ impl Program {
     pub fn rebuild(&mut self, channels: &[Channel]) {
         let program = self;
         program.len = 0;
+        program.wrap = (0, 0);
         program.wait(0);
         // Il posto di `FMODE`, che resta un `NO-OP` finché non serve ([`Program::widen_sprites`]).
         program.push(Instruction::Move { register: registers::NO_OP, value: 0 });
@@ -228,16 +280,36 @@ impl Program {
                 program.note(Colour::Screen(index), at, high);
             }
         });
-        // Le fasce: all'inizio della fascia `band`, il posto del suo insieme nuovo.
-        for band in 1..BANDS {
-            #[allow(clippy::cast_possible_truncation, reason = "righe di semiquadro, meno di 256")]
-            program.wait((band * BAND_ROWS / 2) as u16);
-            let set = band + 1;
-            let slot = slot_of_set(set);
-            program.bank(1, |program, high| {
-                for index in 0..GROUP {
-                    let at = program.colour_move(slot * GROUP + index);
-                    program.note(Colour::Painting { set, index }, at, high);
+        // Le fasce: all'inizio della fascia `band`, il posto del suo insieme nuovo; poi, dopo i
+        // colori, il posto per cambiare il banco della coppia a una riga della fascia.
+        for (at, line) in SPLITS.into_iter().enumerate() {
+            let band = usize::from(line) / (BAND_ROWS / 2);
+            if line > 0 && usize::from(line) == band * BAND_ROWS / 2 {
+                program.wait(line);
+                let set = band + 1;
+                let slot = slot_of_set(set);
+                program.bank(1, |program, high| {
+                    for index in 0..GROUP {
+                        let at = program.colour_move(slot * GROUP + index);
+                        program.note(Colour::Painting { set, index }, at, high);
+                    }
+                });
+            }
+            let wait = program.push(Instruction::Wait { line });
+            let switch =
+                program.push(Instruction::Move { register: registers::BPLCON4, value: BPLCON4_BANKS });
+            program.splits[at] = (wait, switch);
+        }
+        // Dopo il campo i banchi dei fiori, quattro banchi di 32 colori di `BPLCON3`.
+        program.wait(FLOWER_LINE);
+        for bank in FLOWER_FIRST / 32..(FLOWER_FIRST + FLOWER_COUNT).div_ceil(32) {
+            program.bank(bank, |program, high| {
+                let colours = (bank * 32..bank * 32 + 32).filter(|index| {
+                    (FLOWER_FIRST..FLOWER_FIRST + FLOWER_COUNT).contains(index) && index % 16 != 0
+                });
+                for index in colours {
+                    let at = program.colour_move(index % 32);
+                    program.note(Colour::Screen(index), at, high);
                 }
             });
         }
@@ -279,6 +351,8 @@ impl Program {
             Colour::Screen(index) => {
                 let at = if index >= SPRITE_FIRST {
                     BLOOM_COUNT + index - SPRITE_FIRST
+                } else if index >= FLOWER_FIRST {
+                    BLOOM_COUNT + SPRITE_COUNT + index - FLOWER_FIRST
                 } else {
                     index - BLOOM_FIRST
                 };
@@ -297,6 +371,7 @@ impl Program {
         let painting = (0..SETS).flat_map(|set| (0..GROUP).map(move |index| Colour::Painting { set, index }));
         let screen = (BLOOM_FIRST..BLOOM_FIRST + BLOOM_COUNT)
             .chain(SPRITE_FIRST..SPRITE_FIRST + SPRITE_COUNT)
+            .chain((FLOWER_FIRST..FLOWER_FIRST + FLOWER_COUNT).filter(|index| index % 16 != 0))
             .map(Colour::Screen);
         for colour in painting.chain(screen) {
             if let (Some(mine), Some(theirs)) = (self.colour(colour), other.colour(colour)) {
@@ -339,6 +414,11 @@ impl Program {
             Colour::Screen(index @ BLOOM_FIRST..32) => self.screen.get(index - BLOOM_FIRST).copied(),
             Colour::Screen(index @ SPRITE_FIRST..256) => {
                 self.screen.get(BLOOM_COUNT + index - SPRITE_FIRST).copied()
+            }
+            Colour::Screen(index @ FLOWER_FIRST..SPRITE_FIRST)
+                if index < FLOWER_FIRST + FLOWER_COUNT && index % 16 != 0 =>
+            {
+                self.screen.get(BLOOM_COUNT + SPRITE_COUNT + index - FLOWER_FIRST).copied()
             }
             Colour::Screen(_) => None,
         }
@@ -408,6 +488,56 @@ impl Program {
         })
     }
 
+    /// I banchi della coppia lungo lo schermo: `BPLCON4` vale `upper` dalla cima e, se c'è
+    /// `lower`, il suo valore dalla sua riga di semiquadro in giù. Le parole cambiate della lista
+    /// vera, con lo schermo che comincia alla riga `top` del fascio: la posizione e il valore.
+    pub fn split_banks(
+        &mut self,
+        top: u16,
+        upper: u16,
+        lower: Option<(u16, u16)>,
+    ) -> [(usize, u16); 2 * (BANDS + 1) + 1] {
+        let mut words = [(0, 0); 2 * (BANDS + 1) + 1];
+        if self.wrap.0 != top {
+            self.wrap = (top, self.wrap_index(top));
+        }
+        let wrap = self.wrap.1;
+        let set = |program: &mut Self, at: u16, instruction: Instruction| -> (usize, u16) {
+            if let Some(slot) = program.instructions.get_mut(usize::from(at)) {
+                *slot = instruction;
+            }
+            let word = 2 * usize::from(at) + 2 * usize::from(usize::from(at) >= wrap);
+            match instruction {
+                Instruction::Wait { line } => (word, ((top + line) & 0xFF) << 8 | 0x01),
+                Instruction::Move { value, .. } => (word + 1, value),
+            }
+        };
+        let top_move = Instruction::Move { register: registers::BPLCON4, value: upper };
+        words[0] = set(self, 2, top_move);
+        for (at, line) in SPLITS.into_iter().enumerate() {
+            let end = SPLITS.get(at + 1).copied().unwrap_or(u16::MAX);
+            let (wait, value) = match lower {
+                Some((from, value)) if from < end => (if from >= line { from } else { line }, value),
+                _ => (line, upper),
+            };
+            let (wait_at, move_at) = self.splits[at];
+            words[1 + 2 * at] = set(self, wait_at, Instruction::Wait { line: wait });
+            words[2 + 2 * at] = set(self, move_at, Instruction::Move { register: registers::BPLCON4, value });
+        }
+        words
+    }
+
+    /// L'istruzione prima della quale la lista vera, con lo schermo che comincia alla riga `top`
+    /// del fascio, aspetta la riga 255: la prima attesa oltre ([`crate::display`]). Da lì ogni
+    /// istruzione sta due parole più in là.
+    #[must_use]
+    pub fn wrap_index(&self, top: u16) -> usize {
+        self.instructions()
+            .iter()
+            .position(|instruction| matches!(instruction, Instruction::Wait { line } if top + line > 255))
+            .unwrap_or(usize::MAX)
+    }
+
     /// Il valore dell'istruzione `at`, per riscriverlo nella lista vera.
     #[must_use]
     pub fn value(&self, at: u16) -> u16 {
@@ -416,6 +546,44 @@ impl Program {
             _ => 0,
         }
     }
+}
+
+/// Le parole di una lista vera al più: due per istruzione, più l'attesa della riga 255 e la fine.
+pub const LIST_WORDS: usize = 2 * (MAX_INSTRUCTIONS + 2);
+
+/// Il programma come lo legge il copper, parola per parola a `emit` con la sua posizione, con le
+/// righe del fascio dalla prima dello schermo, `top`: l'attesa della riga 255 prima della prima
+/// riga oltre, e la fine. Quante parole, al più [`LIST_WORDS`].
+pub fn raw(program: &Program, top: u16, mut emit: impl FnMut(usize, u16)) -> usize {
+    let mut at = 0;
+    let mut push = |word: u16| {
+        if at < LIST_WORDS {
+            emit(at, word);
+            at += 1;
+        }
+    };
+    let mut wrapped = false;
+    for instruction in program.instructions() {
+        match *instruction {
+            Instruction::Wait { line } => {
+                let line = top + line;
+                if line > 255 && !wrapped {
+                    push(0xFFDF);
+                    push(0xFFFE);
+                    wrapped = true;
+                }
+                push((line & 0xFF) << 8 | 0x01);
+                push(0xFFFE);
+            }
+            Instruction::Move { register, value } => {
+                push(register & 0x1FE);
+                push(value);
+            }
+        }
+    }
+    push(0xFFFF);
+    push(0xFFFE);
+    at
 }
 
 #[cfg(test)]
@@ -437,11 +605,12 @@ mod tests {
         // In cima si caricano i colori, poi ogni fascia dalla sua prima riga.
         assert!(banked(0) && banked(1));
         let band = BAND_ROWS / 2;
-        for start in (1..BANDS).map(|band_index| band_index * band) {
+        for start in (1..BANDS - 1).map(|band_index| band_index * band) {
             assert!(banked(start), "la fascia della riga {start}");
             assert!(!banked(start + band / 2), "a metà della fascia della riga {start}");
         }
-        assert!(!banked(BANDS * band + 4));
+        assert!(banked(usize::from(FLOWER_LINE)), "i banchi dei fiori");
+        assert!(!banked(usize::from(FLOWER_LINE) + 40), "a fine semiquadro");
         // Con poche istruzioni per riga, i caricamenti durano di più.
         let slow = program.banked_lines(1);
         assert!(
@@ -486,6 +655,79 @@ mod tests {
     }
 
     #[test]
+    fn the_flower_banks_are_loaded_after_the_field_without_their_transparent_colours() {
+        let mut program = Program::new(&channels());
+        assert!(program.colour(Colour::Screen(FLOWER_FIRST)).is_none(), "il trasparente");
+        assert!(program.colour(Colour::Screen(FLOWER_FIRST + FLOWER_COUNT + 1)).is_none());
+        program.set(Colour::Screen(FLOWER_FIRST + 16 * 6 + 15), [0x12, 0x34, 0x56]);
+        let slots = program.colour(Colour::Screen(175)).unwrap();
+        let after = program
+            .instructions()
+            .iter()
+            .position(|i| *i == Instruction::Wait { line: FLOWER_LINE })
+            .unwrap();
+        assert!(usize::from(slots.high) > after);
+        assert_eq!(
+            program.instructions()[usize::from(slots.high)],
+            Instruction::Move { register: 0x180 + 2 * 15, value: 0x135 }
+        );
+        assert_eq!(program.value(slots.low), 0x246);
+        // Il banco di `BPLCON3` di 175 è il 5: la scrittura dei bit alti sta dopo il suo `BPLCON3`.
+        let select = program.instructions()[..usize::from(slots.high)].iter().rev().find_map(|i| match i {
+            Instruction::Move { register: 0x106, value } => Some(*value),
+            _ => None,
+        });
+        assert_eq!(select, Some(BPLCON3_BASE | 5 << 13));
+        let mut copy = Program::new(&channels());
+        copy.copy_colours(&program);
+        assert_eq!(copy.value(slots.low), 0x246, "si copiano anche i banchi dei fiori");
+        assert_eq!((flower_bplcon4(0), flower_bplcon4(6), flower_bplcon4(7)), (0xE4, 0xEA, 0xE4));
+    }
+
+    #[test]
+    fn the_pair_changes_bank_at_its_line_and_the_words_follow_the_wait_of_line_255() {
+        let mut program = Program::new(&channels());
+        let top = 44;
+        let wrap = program.wrap_index(top);
+        assert_eq!(program.instructions()[wrap], Instruction::Wait { line: WRAP_LINE });
+        // Il fiore di sotto comincia alla riga 100, nella fascia della riga 96.
+        let words = program.split_banks(top, 0xE5, Some((100, 0xE7)));
+        let mut list = [0_u16; 2 * (MAX_INSTRUCTIONS + 2)];
+        let length = raw(&program, top, |at, word| list[at] = word);
+        for (at, word) in words {
+            assert!(at < length);
+            assert_eq!(list[at], word, "la parola {at}");
+        }
+        let lines: Vec<(u16, u16)> = program
+            .splits
+            .iter()
+            .map(|(wait, switch)| {
+                let Instruction::Wait { line } = program.instructions()[usize::from(*wait)] else { panic!() };
+                (line, program.value(*switch))
+            })
+            .collect();
+        assert_eq!(lines[0], (0, 0xE5));
+        assert_eq!(lines[5], (80, 0xE5));
+        assert_eq!(lines[6], (100, 0xE7), "aspetta la riga del fiore di sotto");
+        assert_eq!(lines[7], (112, 0xE7));
+        assert_eq!(lines[16], (240, 0xE7));
+        assert_eq!(program.value(2), 0xE5, "in cima il fiore di sopra");
+        // Senza fiore di sotto, tutto in un banco; e oltre la riga 255 del fascio.
+        let words = program.split_banks(top, 0xE6, None);
+        assert!(program.splits.iter().all(|(_, switch)| program.value(*switch) == 0xE6));
+        let length = raw(&program, top, |at, word| list[at] = word);
+        assert!(words.iter().all(|(at, word)| *at < length && list[*at] == *word));
+        let words = program.split_banks(top, 0xE6, Some((220, 0xE8)));
+        raw(&program, top, |at, word| list[at] = word);
+        assert!(words.iter().all(|(at, word)| list[*at] == *word));
+        assert_eq!(
+            words[2 * 14 + 1],
+            (2 * usize::from(program.splits[14].0) + 2, (top + 220 - 256) << 8 | 1)
+        );
+        assert_eq!(Program::EMPTY.wrap_index(top), usize::MAX);
+    }
+
+    #[test]
     fn the_program_reloads_one_group_at_the_start_of_every_band() {
         let program = Program::new(&channels());
         let waits: Vec<u16> = program
@@ -496,7 +738,12 @@ mod tests {
                 Instruction::Move { .. } => None,
             })
             .collect();
-        assert_eq!(waits, (0..16).map(|band| band * 16).collect::<Vec<_>>());
+        // Ogni fascia aspetta la sua riga due volte: per ricaricare i colori, e il posto dove la
+        // coppia cambia banco; poi la riga 212, la 256 del fascio, e la riga dopo il campo.
+        let mut expected: Vec<u16> = (0..16).flat_map(|band| [band * 16; 2]).collect();
+        expected.insert(expected.iter().position(|line| *line == 224).unwrap(), WRAP_LINE);
+        expected.push(FLOWER_LINE);
+        assert_eq!(waits, expected);
         // Dopo l'attesa della fascia 1: banco 1, 16 colori alti dal 16 (posto B), LOCT, 16 bassi.
         let at = program.instructions().iter().position(|i| *i == Instruction::Wait { line: 16 }).unwrap();
         let block = &program.instructions()[at + 1..at + 36];

@@ -5,10 +5,14 @@
 //! sistema e si prova sul Mac: i colori, le immagini e le catene di dati che il DMA degli sprite
 //! legge riga per riga.
 //!
-//! **I colori.** `BPLCON4` dà agli sprite dispari, e ai pari uniti a un dispari, il banco
-//! 240–255 ([`BANK`]), e ai pari il banco 224–239 ([`SPARE`]). Due sprite uniti hanno 15 colori
-//! più il trasparente; uno sprite solo ne ha 3, i posti 4 × (n / 2) + 1–3 del suo banco. A ogni
-//! coppia nuova [`Bank::choose`] sceglie i 15 colori tra quelli fissi dei suoi due fiori.
+//! **I colori.** `BPLCON4` dà agli sprite dispari, e ai pari uniti a un dispari, un banco di 16
+//! colori, e ai pari il banco 224–239 ([`SPARE`]). Due sprite uniti hanno 15 colori più il
+//! trasparente; uno sprite solo ne ha 3, i posti 4 × (n / 2) + 1–3 del suo banco. Ogni fiore della
+//! stagione ha il suo banco, nei colori 64–175, con i fotogrammi già a piani nei suoi posti: la
+//! coppia prende il banco del fiore, e se i due fiori sono diversi e uno sta sopra l'altro il
+//! copper cambia banco alla riga del fiore di sotto ([`pair_banks`]). Solo due fiori diversi sulle
+//! stesse righe prendono un banco fuso, 240–255 ([`BANK`]): [`Bank::choose`] sceglie i 15 colori
+//! tra quelli fissi dei due fiori quando nasce una coppia di due tipi.
 //!
 //! **Hires e interlacciato.** Con `SPRES` a hires in `BPLCON3` un pixel di sprite è un pixel
 //! dello schermo, e la posizione orizzontale ha il mezzo pixel lowres in `SH1`. In verticale gli
@@ -700,12 +704,88 @@ pub fn visible(corner: (i16, i16), height: usize) -> Option<((i16, i16), core::o
     (skip < bottom).then_some(((corner.0, corner.1.max(top)), skip..bottom))
 }
 
+/// Da quali banchi prendono i colori i due fiori della coppia in un semiquadro.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PairBanks {
+    /// Tutti e due dal banco del fiore `kind`: un fiore solo, o due dello stesso tipo.
+    One(usize),
+    /// Il fiore di sopra dal banco di `upper`, quello di sotto dal banco di `lower` dalla riga
+    /// `line` del semiquadro: due fiori diversi uno sopra l'altro.
+    Split {
+        /// Il tipo del fiore di sopra.
+        upper: usize,
+        /// Il tipo del fiore di sotto.
+        lower: usize,
+        /// La prima riga del semiquadro del fiore di sotto.
+        line: u16,
+    },
+    /// Due fiori diversi sulle stesse righe, a metà rotazione o di fianco: un banco solo, fuso.
+    Merged,
+}
+
+/// I banchi della coppia nel semiquadro `parity` (0 le righe pari dello schermo): per ogni fiore
+/// che si vede, il tipo, la prima riga dello schermo e quante righe. Nulla se non se ne vede
+/// nessuno.
+#[must_use]
+pub fn pair_banks(flowers: [Option<(usize, i16, usize)>; 2], parity: u8) -> Option<PairBanks> {
+    match flowers {
+        [None, None] => None,
+        [Some((kind, ..)), None] | [None, Some((kind, ..))] => Some(PairBanks::One(kind)),
+        [Some((first, ..)), Some((second, ..))] if first == second => Some(PairBanks::One(first)),
+        [Some(first), Some(second)] => {
+            let (upper, lower) = if first.1 <= second.1 { (first, second) } else { (second, first) };
+            let bottom = i32::from(upper.1) + i32::try_from(upper.2).unwrap_or(i32::MAX);
+            if bottom > i32::from(lower.1) {
+                return Some(PairBanks::Merged);
+            }
+            let top = lower.1.max(0).cast_unsigned();
+            let first = top + u16::from(top % 2 != u16::from(parity & 1));
+            let line = first / 2;
+            Some(PairBanks::Split { upper: upper.0, lower: lower.0, line })
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     fn grey(level: u8) -> [u8; 3] {
         [level, level, level]
+    }
+
+    #[test]
+    fn two_different_flowers_one_above_the_other_change_bank_at_the_first_line_of_the_lower() {
+        // Il satellite sopra, dalla riga 100, il perno sotto dalla 140.
+        let banks = pair_banks([Some((2, 140, 40)), Some((5, 100, 40))], 0);
+        assert_eq!(banks, Some(PairBanks::Split { upper: 5, lower: 2, line: 70 }));
+        assert_eq!(
+            pair_banks([Some((2, 141, 39)), Some((5, 101, 40))], 0),
+            Some(PairBanks::Split { upper: 5, lower: 2, line: 71 }),
+            "la riga 141 è dispari: nel semiquadro delle pari il fiore comincia alla 142"
+        );
+        assert_eq!(
+            pair_banks([Some((2, 141, 39)), Some((5, 101, 40))], 1),
+            Some(PairBanks::Split { upper: 5, lower: 2, line: 70 })
+        );
+    }
+
+    #[test]
+    fn two_different_flowers_on_the_same_lines_share_a_merged_bank() {
+        assert_eq!(pair_banks([Some((2, 100, 40)), Some((5, 100, 40))], 0), Some(PairBanks::Merged));
+        assert_eq!(
+            pair_banks([Some((2, 120, 40)), Some((5, 100, 40))], 1),
+            Some(PairBanks::Merged),
+            "a metà rotazione"
+        );
+    }
+
+    #[test]
+    fn one_flower_or_two_of_a_kind_need_one_bank() {
+        assert_eq!(pair_banks([Some((3, 100, 40)), Some((3, 100, 40))], 0), Some(PairBanks::One(3)));
+        assert_eq!(pair_banks([None, Some((4, 16, 10))], 0), Some(PairBanks::One(4)));
+        assert_eq!(pair_banks([Some((1, 16, 10)), None], 1), Some(PairBanks::One(1)));
+        assert_eq!(pair_banks([None, None], 0), None);
     }
 
     #[test]

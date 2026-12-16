@@ -9,7 +9,7 @@
 
 use crate::blits::Queue;
 use crate::blitter::Surface;
-use crate::copper::{self, Channel, Instruction, Program};
+use crate::copper::{self, Channel, Program};
 use crate::hooks::{Hooks, Planes};
 use crate::sprites::{Chain, DUMMY_LINE, Origin, Target, Write};
 use crate::sys::exec;
@@ -214,7 +214,7 @@ const EMPTY_WORDS: usize = 16;
 const EMPTY_AT: usize = SPRITES_HEAD + CHANNELS * 2 * CHAIN_WORDS * 2;
 /// Le parole di una delle nostre liste del copper: due per istruzione, più l'attesa della riga
 /// 256 e la fine.
-const LIST_WORDS: usize = 2 * (crate::copper::MAX_INSTRUCTIONS + 2);
+const LIST_WORDS: usize = crate::copper::LIST_WORDS;
 /// I registri del salto alla seconda lista del copper.
 const COP2LCH: u32 = 0x084;
 const COP2LCL: u32 = 0x086;
@@ -487,7 +487,7 @@ impl Display {
         #[allow(clippy::cast_ptr_alignment, reason = "AllocMem allinea a 8 byte")]
         let list = sprites.list(sprites.current).cast::<u16>();
         let mut wrong = 0;
-        raw(program, sprites.origin.v, |at, word| {
+        copper::raw(program, sprites.origin.v, |at, word| {
             // SAFETY: la nostra lista, lunga LIST_WORDS parole.
             wrong += usize::from(unsafe { list.add(at).read_volatile() } != word);
         });
@@ -624,6 +624,23 @@ impl Display {
         let beam = self.gfx.v_beam_pos() & 0x1FF;
         let dummy = u32::from(sprites.origin.v) + u32::try_from(DUMMY_LINE).unwrap_or(0);
         (dummy..300).contains(&beam)
+    }
+
+    /// Scrive le parole `words`, posizione e valore, in tutte e due le nostre liste del copper:
+    /// come i puntatori dei canali in [`Display::commit`], arrivano in questo semiquadro se il
+    /// copper non le ha ancora lette.
+    pub fn poke(&mut self, words: &[(usize, u16)]) {
+        let Some(sprites) = &self.sprites else {
+            return;
+        };
+        for list in 0..2 {
+            #[allow(clippy::cast_ptr_alignment, reason = "AllocMem allinea a 8 byte")]
+            let list = sprites.list(list).cast::<u16>();
+            for &(at, value) in words.iter().filter(|(at, _)| *at < LIST_WORDS) {
+                // SAFETY: una parola della nostra lista, lunga LIST_WORDS parole.
+                unsafe { list.add(at).write_volatile(value) };
+            }
+        }
     }
 
     /// Il semiquadro sullo schermo: 0 se è quello lungo, che mostra le righe pari.
@@ -925,7 +942,7 @@ impl Sprites {
     fn write_list(&self, index: usize, program: &Program) {
         #[allow(clippy::cast_ptr_alignment, reason = "AllocMem allinea a 8 byte")]
         let target = self.list(index).cast::<u16>();
-        raw(program, self.origin.v, |at, word| {
+        copper::raw(program, self.origin.v, |at, word| {
             // SAFETY: la nostra lista, lunga LIST_WORDS parole.
             unsafe { target.add(at).write_volatile(word) };
         });
@@ -944,41 +961,6 @@ impl Sprites {
             self.memory = core::ptr::null_mut();
         }
     }
-}
-
-/// Il programma come lo legge il copper, parola per parola a `emit` con la sua posizione, con le
-/// righe del fascio dalla prima dello schermo, `top`: l'attesa della riga 255 prima della prima
-/// riga oltre, e la fine. Quante parole, al più `LIST_WORDS`.
-fn raw(program: &Program, top: u16, mut emit: impl FnMut(usize, u16)) -> usize {
-    let mut at = 0;
-    let mut push = |word: u16| {
-        if at < LIST_WORDS {
-            emit(at, word);
-            at += 1;
-        }
-    };
-    let mut wrapped = false;
-    for instruction in program.instructions() {
-        match *instruction {
-            Instruction::Wait { line } => {
-                let line = top + line;
-                if line > 255 && !wrapped {
-                    push(0xFFDF);
-                    push(0xFFFE);
-                    wrapped = true;
-                }
-                push((line & 0xFF) << 8 | 0x01);
-                push(0xFFFE);
-            }
-            Instruction::Move { register, value } => {
-                push(register & 0x1FE);
-                push(value);
-            }
-        }
-    }
-    push(0xFFFF);
-    push(0xFFFE);
-    at
 }
 
 /// Le parole di una lista del copper del sistema, fino alla fine compresa.

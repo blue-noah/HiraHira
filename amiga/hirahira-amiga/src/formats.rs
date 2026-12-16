@@ -134,6 +134,78 @@ impl<'a> Sheet<'a> {
     }
 }
 
+/// I fiori per gli sprite di una stagione, `.hhb`: per ogni fiore un banco di 15 colori e i
+/// fotogrammi già nei quattro piani degli sprite uniti, compressi.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Banks<'a> {
+    /// Il lato di un fotogramma.
+    pub side: u16,
+    /// I fiori.
+    pub flowers: u16,
+    /// I fotogrammi di un fiore.
+    pub frames: u16,
+    /// Le parole di un piano in una riga.
+    pub words: u16,
+    /// I colori RGB, 15 per fiore.
+    pub colours: &'a [u8],
+    /// I piani compressi, un flusso per fotogramma con la sua lunghezza a 16 bit davanti, fiore
+    /// dopo fiore: riga dopo riga i quattro piani.
+    pub streams: &'a [u8],
+}
+
+impl<'a> Banks<'a> {
+    /// I colori di un banco, oltre al trasparente.
+    pub const COLOURS: usize = 15;
+
+    /// Legge un `.hhb`: nulla se non è un `HHBK` della versione 1 con tutti i suoi byte.
+    #[must_use]
+    pub fn parse(file: &'a [u8]) -> Option<Self> {
+        if file.get(0..4)? != b"HHBK" || word(file, 4)? != 1 {
+            return None;
+        }
+        let flowers = word(file, 8)?;
+        let colours = 14 + usize::from(flowers) * Self::COLOURS * 3;
+        let banks = Self {
+            side: word(file, 6)?,
+            flowers,
+            frames: word(file, 10)?,
+            words: word(file, 12)?,
+            colours: file.get(14..colours)?,
+            streams: file.get(colours..)?,
+        };
+        let last = usize::from(banks.frames).checked_sub(1)?;
+        banks.packed(usize::from(flowers).checked_sub(1)?, last).map(|_| banks)
+    }
+
+    /// Il flusso compresso del fotogramma `frame` del fiore `flower`: nulla se non c'è tutto.
+    #[must_use]
+    pub fn packed(&self, flower: usize, frame: usize) -> Option<&'a [u8]> {
+        let mut at = 0;
+        for _ in 0..flower * usize::from(self.frames) + frame {
+            at += 2 + usize::from(word(self.streams, at)?);
+        }
+        let length = usize::from(word(self.streams, at)?);
+        self.streams.get(at + 2..at + 2 + length)
+    }
+
+    /// Il colore `slot`, da 0 a 14, del banco del fiore `flower`; nero fuori.
+    #[must_use]
+    pub fn colour(&self, flower: usize, slot: usize) -> [u8; 3] {
+        let at = (flower * Self::COLOURS + slot) * 3;
+        match self.colours.get(at..at + 3) {
+            Some(&[red, green, blue]) if slot < Self::COLOURS => [red, green, blue],
+            _ => [0; 3],
+        }
+    }
+
+    /// I byte di un fotogramma decompresso: 2 per parola, `words` parole per piano, 4 piani per
+    /// riga.
+    #[must_use]
+    pub const fn bytes(&self) -> usize {
+        self.side as usize * 4 * self.words as usize * 2
+    }
+}
+
 /// Le misure del font, dal `.metrics`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Metrics<'a> {
@@ -213,6 +285,29 @@ impl<'a> Metrics<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_banks_file_gives_its_colours_and_the_size_of_its_planes() {
+        let mut file = b"HHBK".to_vec();
+        for value in [1_u16, 40, 2, 2, 3] {
+            file.extend(value.to_be_bytes());
+        }
+        file.extend((0..2 * 45).map(|index| u8::try_from(index).unwrap()));
+        for stream in [&[7_u8, 9][..], &[5], &[], &[4, 4, 4]] {
+            file.extend(u16::try_from(stream.len()).unwrap().to_be_bytes());
+            file.extend(stream);
+        }
+        let banks = Banks::parse(&file).unwrap();
+        assert_eq!((banks.side, banks.flowers, banks.frames, banks.words), (40, 2, 2, 3));
+        assert_eq!((banks.colour(0, 0), banks.colour(1, 14)), ([0, 1, 2], [87, 88, 89]));
+        assert_eq!((banks.colour(0, 15), banks.colour(2, 0)), ([0; 3], [0; 3]));
+        assert_eq!((banks.packed(0, 0), banks.packed(0, 1)), (Some(&[7, 9][..]), Some(&[5][..])));
+        assert_eq!((banks.packed(1, 1), banks.packed(2, 0)), (Some(&[4, 4, 4][..]), None));
+        assert_eq!(banks.bytes(), 40 * 4 * 3 * 2);
+        assert!(Banks::parse(&file[..file.len() - 1]).is_none());
+        file[3] = b'X';
+        assert!(Banks::parse(&file).is_none());
+    }
 
     fn painting() -> Vec<u8> {
         let mut file = b"HHPN".to_vec();

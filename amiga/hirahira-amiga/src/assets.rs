@@ -1,6 +1,6 @@
 //! Gli asset incorporati nell'eseguibile, da `assets/build/amiga`: i quattro dipinti del
-//! giardino, con kakejiku ed ema già dipinti, le tavole dei fiori e le cifre del punteggio, tutti
-//! in chunky compressi ([`crate::unpack`]).
+//! giardino, con kakejiku ed ema già dipinti, le tavole dei fiori, i fiori per gli sprite con i
+//! loro banchi e le cifre del punteggio, compressi ([`crate::unpack`]).
 //!
 //! Stanno in una sezione loro, `.assets`, che diventa un hunk di dati separato da quello del
 //! codice (`game.ld`): AmigaDOS li carica dove c'è memoria, di solito in Fast RAM, e il gioco
@@ -23,6 +23,10 @@ asset!(BLOSSOMS_SPRING, "blossoms-spring.hhs");
 asset!(BLOSSOMS_SUMMER, "blossoms-summer.hhs");
 asset!(BLOSSOMS_AUTUMN, "blossoms-autumn.hhs");
 asset!(BLOSSOMS_WINTER, "blossoms-winter.hhs");
+asset!(SPRITES_SPRING, "sprites-spring.hhb");
+asset!(SPRITES_SUMMER, "sprites-summer.hhb");
+asset!(SPRITES_AUTUMN, "sprites-autumn.hhb");
+asset!(SPRITES_WINTER, "sprites-winter.hhb");
 asset!(DIGITS, "digits.hhs");
 asset!(METRICS, "digits.metrics");
 
@@ -45,6 +49,17 @@ pub fn blossoms(season: usize) -> &'static [u8] {
         1 => &BLOSSOMS_SUMMER,
         2 => &BLOSSOMS_AUTUMN,
         _ => &BLOSSOMS_WINTER,
+    }
+}
+
+/// I fiori per gli sprite della stagione `season`, con i loro banchi di colore.
+#[must_use]
+pub fn sprites(season: usize) -> &'static [u8] {
+    match season % 4 {
+        0 => &SPRITES_SPRING,
+        1 => &SPRITES_SUMMER,
+        2 => &SPRITES_AUTUMN,
+        _ => &SPRITES_WINTER,
     }
 }
 
