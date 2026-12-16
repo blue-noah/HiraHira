@@ -403,7 +403,8 @@ impl<T: Copy + PartialEq, const N: usize> Buffers<T, N> {
     /// direbbe di avere ancora le celle di prima, e il primo le copierebbe da lì, cioè il solo
     /// dipinto.
     pub fn repaint(&mut self) {
-        self.shown = [[None; N]; 2];
+        // Sul posto: un array nuovo passerebbe dalla pila.
+        self.shown.iter_mut().for_each(|shown| shown.fill(None));
     }
 
     /// Porta il posto `at` del buffer `back` a `want`: niente se c'è già, altrimenti da dove

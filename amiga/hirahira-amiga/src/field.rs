@@ -50,27 +50,44 @@ pub struct Layer {
 
 /// Gli sprite di una cella, dal basso verso l'alto: al massimo un fiore posato o una sagoma, e
 /// i due fiori della coppia che scende.
+///
+/// Accanto agli strati c'è il loro codice, uno per strato e 0 se vuoto: il disegno confronta ogni
+/// cella due volte a semiquadro, e sull'Amiga confrontare gli strati, tutti di byte, costava una
+/// chiamata e decine di letture a byte per cella. I codici si confrontano con tre long.
 #[derive(Clone, Copy, Debug, Default, Eq)]
 pub struct Stack {
+    codes: [u32; 3],
     layers: [Option<Layer>; 3],
 }
 
 impl PartialEq for Stack {
-    /// Strato per strato: il confronto derivato degli array, sull'Amiga, è una chiamata per
-    /// cella, e il disegno confronta ogni cella due volte a semiquadro.
     fn eq(&self, other: &Self) -> bool {
-        let (mine, theirs) = (&self.layers, &other.layers);
+        let (mine, theirs) = (&self.codes, &other.codes);
         mine[0] == theirs[0] && mine[1] == theirs[1] && mine[2] == theirs[2]
     }
 }
 
+/// Il codice di uno strato, diverso per strati diversi e mai 0: il tipo di sprite, il posto, il
+/// fotogramma e `dy`, un byte ciascuno.
+const fn code(layer: Layer) -> u32 {
+    let (kind, place, frame) = match layer.sprite {
+        Sprite::Blossom { place, frame } => (1, place, frame as u8),
+        Sprite::Frost => (2, 0, 0),
+        Sprite::Blown { place: Some(place) } => (3, place, 0),
+        Sprite::Blown { place: None } => (4, 0, 0),
+        Sprite::Outline { place } => (5, place, 0),
+    };
+    u32::from_be_bytes([kind, place, frame, layer.dy.cast_unsigned()])
+}
+
 impl Stack {
     /// Una cella vuota.
-    pub const EMPTY: Self = Self { layers: [None; 3] };
+    pub const EMPTY: Self = Self { codes: [0; 3], layers: [None; 3] };
 
     fn push(&mut self, layer: Layer) {
-        if let Some(slot) = self.layers.iter_mut().find(|slot| slot.is_none()) {
-            *slot = Some(layer);
+        if let Some(index) = self.layers.iter().position(Option::is_none) {
+            self.layers[index] = Some(layer);
+            self.codes[index] = code(layer);
         }
     }
 
@@ -89,12 +106,15 @@ impl Stack {
     /// dello sboccio non sono pronti.
     #[must_use]
     pub fn unblown(mut self) -> Self {
-        for layer in self.layers.iter_mut().flatten() {
-            layer.sprite = match layer.sprite {
-                Sprite::Blown { place: Some(place) } => Sprite::Blossom { place, frame: Frame::Open },
-                Sprite::Blown { place: None } => Sprite::Frost,
-                sprite => sprite,
-            };
+        for (layer, code) in self.layers.iter_mut().zip(&mut self.codes) {
+            if let Some(layer) = layer {
+                layer.sprite = match layer.sprite {
+                    Sprite::Blown { place: Some(place) } => Sprite::Blossom { place, frame: Frame::Open },
+                    Sprite::Blown { place: None } => Sprite::Frost,
+                    sprite => sprite,
+                };
+                *code = self::code(*layer);
+            }
         }
         self
     }
@@ -291,6 +311,36 @@ mod tests {
 
     fn at(column: i16, y: i16, skip: i16) -> Placed {
         Placed { sprite: OPEN, x: FIELD.x + FLOWER_INSET + column * CELL_WIDTH, y, skip }
+    }
+
+    #[test]
+    fn stacks_are_equal_only_with_the_same_layers_in_the_same_order() {
+        let layers = [
+            Layer { sprite: OPEN, dy: 0 },
+            Layer { sprite: OPEN, dy: -3 },
+            Layer { sprite: Sprite::Blossom { place: 1, frame: Frame::Bud }, dy: 0 },
+            Layer { sprite: Sprite::Blossom { place: 2, frame: Frame::Open }, dy: 0 },
+            Layer { sprite: Sprite::Frost, dy: 0 },
+            Layer { sprite: Sprite::Blown { place: Some(0) }, dy: 0 },
+            Layer { sprite: Sprite::Blown { place: None }, dy: 0 },
+            Layer { sprite: Sprite::Outline { place: 0 }, dy: 0 },
+        ];
+        let stack = |of: &[Layer]| {
+            let mut stack = Stack::EMPTY;
+            for layer in of {
+                stack.push(*layer);
+            }
+            stack
+        };
+        for (index, first) in layers.iter().enumerate() {
+            for (other, second) in layers.iter().enumerate() {
+                assert_eq!(stack(&[*first]) == stack(&[*second]), index == other, "{first:?} {second:?}");
+            }
+        }
+        assert_ne!(stack(&layers[..2]), stack(&[layers[1], layers[0]]));
+        let open = Layer { sprite: Sprite::Blossom { place: 0, frame: Frame::Open }, dy: 0 };
+        assert_eq!(stack(&layers[5..7]).unblown(), stack(&[open, layers[4]]));
+        assert_eq!(Stack::default(), Stack::EMPTY);
     }
 
     #[test]

@@ -419,6 +419,9 @@ struct Canvas {
     debug_pixels: [u8; overlay::WIDTH * overlay::HEIGHT],
     debug_stale: [bool; 2],
     composed: [Option<Stack>; field::CELLS],
+    /// Gli sprite e le celle del fotogramma che si disegna, tenuti qui per non copiarli.
+    frame_sprites: Sprites,
+    frame_stacks: [Stack; field::CELLS],
     drawn: Buffers<Stack, { field::CELLS }>,
     ema: Buffers<Ema, { EMA_PARTS.len() }>,
     /// I fiori di tutti i fotogrammi, con i colori spostati di uno ([`Indexed`]).
@@ -541,6 +544,19 @@ impl Canvas {
     }
 }
 
+/// Scrive `value` in ogni elemento di `array`, uno alla volta: un array scritto intero passa
+/// prima dalla pila, e quelli delle celle sono di qualche KB.
+///
+/// # Safety
+///
+/// `array` deve essere valido per la scrittura.
+unsafe fn fill<T: Copy, const N: usize>(array: *mut [T; N], value: T) {
+    for index in 0..N {
+        // SAFETY: dentro l'array, valido per la scrittura per il chiamante.
+        unsafe { array.cast::<T>().add(index).write(value) };
+    }
+}
+
 impl CanvasMemory {
     #[allow(clippy::cast_possible_truncation, reason = "qualche centinaio di KB")]
     const SIZE: u32 = core::mem::size_of::<Canvas>() as u32;
@@ -553,7 +569,9 @@ impl CanvasMemory {
         }
         // SAFETY: memoria nostra, azzerata: gli zeri vanno bene, il resto si scrive qui.
         unsafe {
-            core::ptr::addr_of_mut!((*memory).composed).write([None; field::CELLS]);
+            fill(core::ptr::addr_of_mut!((*memory).composed), None);
+            core::ptr::addr_of_mut!((*memory).frame_sprites).write(Sprites::new());
+            fill(core::ptr::addr_of_mut!((*memory).frame_stacks), Stack::EMPTY);
             core::ptr::addr_of_mut!((*memory).drawn).write(Buffers::UNKNOWN);
             core::ptr::addr_of_mut!((*memory).ema).write(Buffers::UNKNOWN);
             core::ptr::addr_of_mut!((*memory).bank_for).write(None);
@@ -802,9 +820,6 @@ struct World {
     loader: Loader,
     /// Vero se una stagione non si è potuta leggere: il gioco finisce.
     unreadable: bool,
-    /// Gli sprite e le celle del fotogramma che si disegna, tenuti qui per non copiarli.
-    frame_sprites: Sprites,
-    frame_stacks: [Stack; field::CELLS],
     canvas: CanvasMemory,
     stats: Stats,
     demo: Option<Demo>,
@@ -984,8 +999,6 @@ fn run(task: Ptr, arguments: Arguments) -> i32 {
                 digits,
                 loader,
                 unreadable: false,
-                frame_sprites: Sprites::new(),
-                frame_stacks: [Stack::EMPTY; field::CELLS],
                 canvas,
                 stats: Stats::default(),
                 demo: demo.then(|| Demo { buttons: BUTTONS_SEED, ticks: 0, fingerprint: Fingerprint::new() }),
@@ -1521,7 +1534,7 @@ impl World {
     fn capture(&mut self, painting: &Painting) {
         let canvas = self.canvas.get();
         let stride = canvas.stride;
-        canvas.composed = [None; field::CELLS];
+        canvas.composed.fill(None);
         canvas.shifted = [[0; 3]; 64];
         for (colour, rgb) in canvas.shifted.iter_mut().skip(1).take(FIXED).enumerate() {
             *rgb = painting.fixed(colour);
@@ -2277,9 +2290,10 @@ impl World {
             let canvas = self.canvas.get();
             canvas.debug_stale[back] = self.debug.mode != Mode::Off;
         }
-        self.look.sprites_into(&self.game, false, &mut self.frame_sprites);
-        let ema = Ema::of(self.frame_sprites.as_slice(), self.game.score());
-        field::stacks_into(self.frame_sprites.as_slice(), &mut self.frame_stacks);
+        let canvas = self.canvas.get();
+        self.look.sprites_into(&self.game, false, &mut canvas.frame_sprites);
+        let ema = Ema::of(canvas.frame_sprites.as_slice(), self.game.score());
+        field::stacks_into(canvas.frame_sprites.as_slice(), &mut canvas.frame_stacks);
         let (under_field, under_ema) = self.under_surfaces();
         let surfaces = [display.surface(back), display.surface(1 - back)];
         let canvas = self.canvas.get();
@@ -2296,12 +2310,12 @@ impl World {
         let canvas = self.canvas.get();
         // Finché lo sboccio non ha i colori, i fiori che il vento porta via restano come sono.
         if gust.is_some() && self.bloom.is_none_or(|run| Some(run.gust) != gust || !run.ready) {
-            for stack in &mut self.frame_stacks {
+            for stack in &mut canvas.frame_stacks {
                 *stack = stack.unblown();
             }
         }
         let budget = if whole { field::CELLS } else { CELLS_PER_FRAME };
-        field::advance(&self.frame_stacks, &mut canvas.composed, budget);
+        field::advance(&canvas.frame_stacks, &mut canvas.composed, budget);
         let geometry = blitter::Field {
             front: surfaces[1],
             back: surfaces[0],
