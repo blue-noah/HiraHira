@@ -438,9 +438,16 @@ struct Canvas {
     /// Il banco della coppia, e per quali posti.
     bank: Bank,
     bank_for: Option<(u8, u8)>,
+    /// I banchi di ogni coppia di posti diversi, scelti una volta al cambio di stagione
+    /// ([`World::capture`]): sul 68020 sceglierne uno costava qualche millisecondo a ogni coppia
+    /// nuova, nel giro che disegna.
+    banks: [Bank; PLACES * PLACES],
     /// I due fiori della coppia, il perno e il satellite, ognuno in due sprite uniti larghi 64
     /// e con la sua posizione: girare e scivolare cambiano solo le parole di controllo.
     flowers: [Option<(Flower, bool)>; 2],
+    /// Il fotogramma già a piani di ogni fiore della coppia in `frames`, se non è nel banco fuso.
+    flower_frames: [Option<usize>; 2],
+    /// Le immagini dei fiori nel banco fuso.
     flower_strips: [Strip<4, SIDE>; 2],
     /// Quante volte la coppia ha preso un fotogramma già a piani, per le misure.
     unpacked: u32,
@@ -517,10 +524,12 @@ impl Canvas {
             // Il banco fuso: solo in un semiquadro con una riga senza punto, di rado.
             let indexed = self.indexed(sheet, flower);
             self.flower_strips[index].flower(&indexed, &self.bank);
+            self.flower_frames[index] = None;
         } else {
+            // Il fotogramma resta dov'è: copiarlo passava da `memcpy` a ogni fotogramma nuovo.
             let frame = usize::from(flower.place) % PLACES * FRAMES + frame_row(flower.frame);
             self.unpacked += 1;
-            self.flower_strips[index] = self.frames[frame];
+            self.flower_frames[index] = Some(frame);
             self.extents[index] = self.frame_extents[frame];
         }
         self.flowers[index] = Some((flower, merged));
@@ -575,6 +584,7 @@ impl CanvasMemory {
             core::ptr::addr_of_mut!((*memory).drawn).write(Buffers::UNKNOWN);
             core::ptr::addr_of_mut!((*memory).ema).write(Buffers::UNKNOWN);
             core::ptr::addr_of_mut!((*memory).bank_for).write(None);
+            core::ptr::addr_of_mut!((*memory).flower_frames).write([None; 2]);
             core::ptr::addr_of_mut!((*memory).flowers).write([None; 2]);
             core::ptr::addr_of_mut!((*memory).plan).write(copper::Plan::EMPTY);
             core::ptr::addr_of_mut!((*memory).written).write(copper::Plan::EMPTY);
@@ -1554,6 +1564,19 @@ impl World {
             }
         }
         Indexed::of(cell(FROST_COLUMN, frame_row(Frame::Bud)), stride).count(&mut canvas.open_usage[PLACES]);
+        // I banchi delle coppie di due tipi: i colori usati dai due posti insieme, nell'ordine che
+        // non conta.
+        for pivot in 0..PLACES {
+            for satellite in pivot + 1..PLACES {
+                let mut usage = canvas.usage[pivot];
+                for (count, more) in usage.iter_mut().zip(&canvas.usage[satellite]) {
+                    *count += more;
+                }
+                let bank = Bank::choose(&usage, &canvas.distances);
+                canvas.banks[pivot * PLACES + satellite] = bank;
+                canvas.banks[satellite * PLACES + pivot] = bank;
+            }
+        }
         for (tones, usage) in canvas.tones.iter_mut().zip(&canvas.open_usage) {
             *tones = tones_of(usage, &canvas.shifted);
         }
@@ -2038,11 +2061,7 @@ impl World {
     fn choose_bank(&mut self, places: (u8, u8)) {
         let canvas = self.canvas.get();
         let (pivot, satellite) = (usize::from(places.0) % PLACES, usize::from(places.1) % PLACES);
-        let mut usage = canvas.usage[pivot];
-        for (count, more) in usage.iter_mut().zip(&canvas.usage[satellite]) {
-            *count += more;
-        }
-        canvas.bank = Bank::choose(&usage, &canvas.distances);
+        canvas.bank = canvas.banks[pivot * PLACES + satellite];
         for (slot, &colour) in canvas.bank.colours.iter().enumerate() {
             self.colours.sprites[BANK - copper::SPRITE_FIRST + 1 + slot] =
                 canvas.shifted[usize::from(colour) % 64];
@@ -2248,7 +2267,10 @@ impl World {
                 if let (Write::Full { .. }, Some(placement)) = (write, &placement) {
                     let chain = &mut canvas.chains[channel];
                     chain.begin();
-                    chain.put(placement, &canvas.flower_strips[flower], 0, odd);
+                    let strip = canvas.flower_frames[flower]
+                        .and_then(|frame| canvas.frames.get(frame))
+                        .unwrap_or(&canvas.flower_strips[flower]);
+                    chain.put(placement, strip, 0, odd);
                     chain.end();
                 }
                 canvas.writes[channel] = write;
