@@ -104,10 +104,15 @@ fn strokes(digit: usize, corner: [f32; 2], height: f32) -> Vec<Stroke> {
 /// La larghezza e l'altezza di una cella per cifre alte `height`.
 #[must_use]
 pub fn cell(height: u16) -> (u16, u16) {
+    padded_cell(height, PAD)
+}
+
+/// La cella per cifre alte `height` con il margine `pad`.
+fn padded_cell(height: u16, pad: u16) -> (u16, u16) {
     let ink = (WIDTH + SKEW + STROKES[1]) * f32::from(height) * SQUEEZE;
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "misure piccole")]
-    let width = ink.ceil() as u16 + 2 * PAD;
-    (width, height + 2 * PAD)
+    let width = ink.ceil() as u16 + 2 * pad;
+    (width, height + 2 * pad)
 }
 
 /// L'avanzamento da una cifra alla successiva, in pixel.
@@ -120,10 +125,17 @@ pub fn advance(height: u16) -> f32 {
 /// 1/3 dove la copertura arriva a [`LEVELS`].
 #[must_use]
 pub fn sheet(height: u16) -> Sheet {
-    let (width, cell_height) = cell(height);
+    padded(height, PAD)
+}
+
+/// Come [`sheet`], con il margine `pad` attorno alla cifra invece di [`PAD`]: in grande, con un
+/// margine in proporzione, i tratti non escono dalla cella (il riferimento di `amiga_quality`).
+#[must_use]
+pub fn padded(height: u16, pad: u16) -> Sheet {
+    let (width, cell_height) = padded_cell(height, pad);
     let mut sheet = Sheet::new((width, cell_height), (10, 1));
     let row = usize::from(sheet.width());
-    let pad = f32::from(PAD);
+    let pad = f32::from(pad);
     for digit in 0..10 {
         let left = digit * usize::from(width);
         let strokes = strokes(digit, [pad, pad], f32::from(height));
@@ -228,6 +240,16 @@ mod tests {
         for y in 0..height {
             assert!(!sheet.mask[y * row] && !sheet.mask[y * row + width - 1]);
         }
+    }
+
+    #[test]
+    fn a_wider_margin_moves_the_digits_and_keeps_their_shape() {
+        let (narrow, wide) = (sheet(14), padded(14, 5));
+        assert_eq!(wide.cell, (narrow.cell.0 + 6, narrow.cell.1 + 6));
+        let ink = |sheet: &Sheet| sheet.mask.iter().filter(|shown| **shown).count();
+        assert_eq!(ink(&narrow), ink(&wide));
+        let (row, wide_row) = (usize::from(narrow.width()), usize::from(wide.width()));
+        assert_eq!(narrow.mask[5 * row + 7], wide.mask[8 * wide_row + 10]);
     }
 
     #[test]
