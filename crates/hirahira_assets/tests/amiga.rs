@@ -190,9 +190,11 @@ fn the_amiga_command_writes_paintings_blossoms_sprites_digits_and_fonts_that_rea
         let header: Vec<usize> = (4..14).step_by(2).map(|at| word(&file, at)).collect();
         assert_eq!((&file[..4], header.as_slice()), (&b"HHBK"[..], &[1, 40, 7, 6, 3][..]));
         let colours = 14 + 7 * 15 * 3;
-        assert_eq!(file.len(), colours + 4 + long(&file, colours));
-        let mut planes = vec![0; 7 * 6 * 40 * 4 * 3 * 2];
-        assert_eq!(unpack::unpack(&file[colours + 4..], &mut planes), Some(planes.len()));
+        let mut planes = vec![0; 40 * 4 * 3 * 2];
+        let first = word(&file, colours);
+        assert_eq!(unpack::unpack(&file[colours + 2..colours + 2 + first], &mut planes), Some(planes.len()));
+        let at = (0..7 * 6).fold(colours, |at, _| at + 2 + word(&file, at));
+        assert_eq!(file.len(), at, "un flusso per fotogramma");
         // Il quadrato del modello va da 10 a 29: la riga 20 del primo fotogramma ha i pixel 10–31,
         // contorno compreso, in un colore del banco, mai il trasparente.
         let pixel = |x: usize| -> u8 {

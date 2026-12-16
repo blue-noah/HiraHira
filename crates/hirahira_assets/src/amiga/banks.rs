@@ -17,9 +17,12 @@
 //!
 //! **Il file** `sprites-<stagione>.hhb` ([`encode`]): `HHBK`, la versione, il lato di una cella,
 //! i fiori, i fotogrammi per fiore e le parole per piano di una riga, a 16 bit big-endian; poi i 15
-//! colori RGB di ogni banco; poi la lunghezza a 32 bit e il flusso LZ ([`pack`]) dei fotogrammi a
-//! piani, fiore dopo fiore: per ogni riga i quattro piani, ognuno di [`WORDS`] parole. Il piano 0
-//! e l'1 vanno allo sprite pari della coppia unita, il 2 e il 3 al dispari.
+//! colori RGB di ogni banco; poi, fiore dopo fiore e fotogramma dopo fotogramma, la lunghezza a 16
+//! bit e il flusso LZ ([`pack`]) del fotogramma a piani: per ogni riga i quattro piani, ognuno di
+//! [`WORDS`] parole. Il piano 0 e l'1 vanno allo sprite pari della coppia unita, il 2 e il 3 al
+//! dispari. Un flusso per fotogramma perché il gioco decomprime solo il fotogramma che mostra: tutti
+//! i fiori insieme non stanno nella Chip RAM di un A1200 di serie, e un fiore intero alla volta
+//! salta semiquadri sul 68030.
 
 use super::blossoms::{BUD, OUTLINE, OUTLINE_SHARE, ROWS, SHOWN, SLOTS, Shrunk};
 use super::colour::{Lab, Rgb, lab, nearest, oklab, rgb_of};
@@ -175,11 +178,11 @@ pub fn encode(banked: &[Banked], side: usize) -> Vec<u8> {
             file.extend_from_slice(&flower.colours.get(slot).copied().unwrap_or_default());
         }
     }
-    let raw: Vec<u8> =
-        banked.iter().flat_map(|flower| &flower.frames).flat_map(|frame| planes(frame, side)).collect();
-    let stream = pack(&raw);
-    file.extend(u32::try_from(stream.len()).unwrap_or(u32::MAX).to_be_bytes());
-    file.extend(stream);
+    for frame in banked.iter().flat_map(|flower| &flower.frames) {
+        let stream = pack(&planes(frame, side));
+        file.extend(u16::try_from(stream.len()).unwrap_or(u16::MAX).to_be_bytes());
+        file.extend(stream);
+    }
     file
 }
 
@@ -302,11 +305,18 @@ mod tests {
         assert_eq!(words, [1, 2, 2, 6, 3]);
         assert_eq!(&file[14..20], &[1, 2, 3, 4, 5, 6]);
         assert!(file[20..14 + 2 * 45].iter().all(|byte| *byte == 0), "i posti liberi sono neri");
-        let at = 14 + 2 * 45;
-        let length = u32::from_be_bytes([file[at], file[at + 1], file[at + 2], file[at + 3]]) as usize;
-        assert_eq!(file.len(), at + 4 + length);
-        let mut raw = vec![0xAA; 2 * FRAMES * 2 * PLANES * WORDS * 2];
-        assert_eq!(unpack(&file[at + 4..], &mut raw), Some(raw.len()), "il flusso si decomprime");
-        assert_eq!(&raw[..PLANES * WORDS * 2], planes(&[1, 2], 2).as_slice());
+        let mut at = 14 + 2 * 45;
+        for frame in banked.iter().flat_map(|flower| &flower.frames) {
+            let length = usize::from(u16::from_be_bytes([file[at], file[at + 1]]));
+            let mut raw = vec![0xAA; 2 * PLANES * WORDS * 2];
+            assert_eq!(
+                unpack(&file[at + 2..at + 2 + length], &mut raw),
+                Some(raw.len()),
+                "un flusso per fotogramma"
+            );
+            assert_eq!(raw, planes(frame, 2));
+            at += 2 + length;
+        }
+        assert_eq!(file.len(), at);
     }
 }
