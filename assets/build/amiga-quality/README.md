@@ -5,10 +5,14 @@ Gli asset raster di HiraHira per l'Amiga 1200 nella migliore qualità che il nos
 Per rigenerarli, dalla radice del repository:
 
 ```sh
-# I modelli in massima qualità: serve la GPU, circa 30 s.
+# I modelli della catena, se mancano (assets/build/amiga/README.md): serve la GPU, circa 70 s.
+make masters
+# I riferimenti in massima qualità: serve la GPU, circa 50 s.
 cargo run --release -p hirahira_render --example amiga_masters -- assets/build/amiga-quality/masters
 # La catena, le misure e le tavole: circa 3 minuti.
 cargo run --release -p hirahira_assets --example amiga_quality -- assets/art assets/build/amiga assets/build/amiga-quality
+# Le scelte della catena, filtro per filtro, contro una copia degli asset di prima.
+cargo run --release -p hirahira_assets --example amiga_choice -- assets/art <prima> assets/build/amiga <uscita>
 ```
 
 Gli stessi file in ingresso danno gli stessi byte. `amiga_quality` ricostruisce la catena con le funzioni di `hirahira-assets amiga` e verifica che dia gli stessi file di `assets/build/amiga` (`misure.md`, sezione «Verifiche»); non li riscrive.
@@ -17,23 +21,24 @@ Gli stessi file in ingresso danno gli stessi byte. `amiga_quality` ricostruisce 
 
 | Cartella | Che cosa |
 |---|---|
-| `masters/` | I modelli in massima qualità, disegnati da `amiga_masters` con lo shader a pennellate del desktop. |
+| `masters/` | I riferimenti in massima qualità, disegnati da `amiga_masters` con lo shader a pennellate del desktop. Non sono nel repository. |
 | `ideali/` | I riferimenti ideali alla misura finale: i modelli ridotti a celle di 40 con Lanczos, in colore pieno e con l'alfa. |
 | `stadi/<famiglia>/` | Ogni stadio come immagine, `NN-<stadio>.png`, e la mappa di calore della sua differenza dal riferimento, `NN-<stadio>-calore.png`. |
 | `tavole/` | Le tavole di confronto, ingrandite al pixel: gli stadi da sinistra a destra, e le mappe di calore. |
 | `copperline/` | Catture dello schermo dell'Amiga in Copperline: non generate dal comando (sotto). |
+| `scelte/` | Le scelte della catena misurate da `amiga_choice`: `scelte.md` (filtri per famiglia, maschera, brina, cifre, dipinti e la catena di prima contro quella di ora, stadio per stadio) e `prima-dopo-<stagione>.png` (riferimento, prima, ora, ingranditi al pixel). La catena di prima è quella del commit `734b6da`: `<prima>/art-amiga` ne ha `assets/art/amiga`, `<prima>/build-amiga` ne ha `assets/build/amiga`. |
 | `misure.md`, `misure.csv` | Le misure di ogni stadio, la classifica dei passi e le tabelle per fiore, fotogramma e variante. |
 
-**Che cosa non è nel repository.** La cartella `stadi/`, circa 29 MB, è in `.gitignore`: il comando la rifà uguale byte per byte. Nel repository restano i modelli (38 MB), le tavole (10 MB), gli ideali, le catture e le misure. Le tavole mostrano ogni stadio ingrandito accanto agli altri; quelle dei dipinti ne ingrandiscono le zone critiche, e `tavole/dipinto-garden-spring-intero.png` mostra uno schermo intero. Se 38 MB di modelli sono troppi, si possono ridurre a 320 pixel per tessera (circa 10 MB), ma andrebbe misurato quanto cambia il riferimento ideale a 40 pixel.
+**Che cosa non è nel repository.** Le cartelle `stadi/` (circa 29 MB) e `masters/` (39 MB) sono in `.gitignore`: i loro comandi le rifanno uguali byte per byte sulla stessa macchina. Nel repository restano le tavole (10 MB), gli ideali, le catture e le misure. Le tavole mostrano ogni stadio ingrandito accanto agli altri; quelle dei dipinti ne ingrandiscono le zone critiche, e `tavole/dipinto-garden-spring-intero.png` mostra uno schermo intero.
 
 ## I modelli in massima qualità
 
-Tessere di 640 pixel, sedici volte la cella da 40 dello schermo, con la stessa geometria dei modelli di `assets/art/amiga` (l'esempio `amiga` di `hirahira_render`): i fiori stretti di 15/16 in orizzontale, perché i pixel PAL sono larghi, e con il posto per il contorno. Ogni fiore si disegna da solo a 1280 pixel, su un dipinto nero e su uno bianco, se ne ricava l'alfa e si riduce a 640 facendo la media in luce lineare con l'alfa premoltiplicata: 4 campioni per pixel, oltre all'orlo sfumato dello shader. sRGB a 8 bit, alfa non premoltiplicata.
+Tessere di 640 pixel, sedici volte la cella da 40 dello schermo, con la stessa geometria dei modelli della catena (l'esempio `amiga` di `hirahira_render`): tonde, con il posto per il contorno; la stretta di 15/16 dei pixel PAL si fa riducendo alla cella, come nella catena. Ogni fiore si disegna da solo a 1280 pixel, su un dipinto nero e su uno bianco, se ne ricava l'alfa e si riduce a 640 facendo la media in luce lineare con l'alfa premoltiplicata: 4 campioni per pixel, oltre all'orlo sfumato dello shader. sRGB a 8 bit, alfa non premoltiplicata. I modelli della catena sono a 1280, in luce lineare a 16 bit; questi a 640 bastano come riferimento, perché si riducono a 40.
 
 - `blossoms-<stagione>-catalogue.png`: i fiori del catalogo, quelli del desktop, in una tavola di 6 colonne (i posti) per 7 righe (aperto, aperto per 2/3, per 1/3, bocciolo, girato di 30° e di 60°, brina). La brina, uguale in tutte le stagioni, è solo nella prima.
 - `blossoms-<stagione>-amiga.png`: solo i fiori che l'Amiga semplifica (asebi, fuji, higanbana, hagi, ryū no tama), nei loro posti; le altre tessere sono vuote. L'estate non ne ha.
 - `ghosts-<stagione>.png`: le sagome di atterraggio del desktop, una per posto.
-- `frost-simple-catalogue.png` e `frost-simple-160.png`: la brina semplice (`FROST_SIMPLE` nell'esempio `amiga`), una proposta che il gioco non usa. La prima è in massima qualità, la seconda come i modelli da 160 di `assets/art/amiga`.
+- `frost-simple-catalogue.png`: la brina semplice (`FROST_SIMPLE` nell'esempio `amiga`), pronta come scelta (`make assets FROST=simple`) ma non nel gioco.
 
 ## Le famiglie e gli stadi
 
@@ -41,9 +46,9 @@ Il primo stadio, `00-ideale`, è il riferimento. Ogni stadio dopo si misura cont
 
 | Famiglia | Stadi |
 |---|---|
-| `fiori-<stagione>` | `00-ideale` rig del catalogo, Lanczos a 40 · `01-rig-amiga` rig semplificati, Lanczos a 40 · `02-box-da-640` filtro box invece di Lanczos · `03-modello-160` il modello a 160 di `assets/art/amiga`, ridotto da `shrink` · `04-alfa-soglia` alfa a 1 bit · `05-colori-fissi` il più vicino tra i 24 colori fissi · `06-contorno` il file `.hhs` · `07-banco-sprite` la coppia che cade nei 13 colori del banco, col compagno peggiore · `08-schermo` sul dipinto dello schermo |
+| `fiori-<stagione>` | `00-ideale` rig del catalogo, Lanczos a 40 · `01-rig-amiga` rig semplificati, Lanczos a 40 · `02-box-da-640` filtro box invece di Lanczos · `03-modello` il modello da 1280 della catena, ridotto con il filtro della catena · `04-alfa` la maschera a 1 bit con le mezzetinte verso lo sfondo · `05-colori-fissi` la tavola sui 24 colori fissi · `06-contorno` il file `.hhs` · `07-banco-sprite` la coppia che cade nei 13 colori del banco, col compagno peggiore · `08-schermo` sul dipinto dello schermo |
 | `sboccio-<stagione>` | i fiori aperti: `00-ideale` · `01-contorno` quelli del campo · `02-sboccio-un-tipo` e `03-sboccio-due-tipi` negli 8 colori riservati |
-| `brina` | `00-ideale` · `01-box-da-640` · `02-modello-160` · `03-alfa-soglia` · `04-ritocco` i 3 toni di ghiaccio · `05-contorno` · `06-schermo` |
+| `brina` | `00-ideale` · `01-box-da-640` · `02-modello` il modello da 1280 ridotto con il filtro della brina · `03-alfa-soglia` · `04-ritocco` i 3 toni di ghiaccio · `05-contorno` · `06-schermo` |
 | `brina-semplice` | gli stessi stadi per la brina semplice proposta, con le funzioni dell'esportatore; non è nel gioco |
 | `sagome` | `00-ideale` la sagoma del desktop · `01-quadrato` il quadrato di atterraggio dell'Amiga, una riga per stagione |
 | `cifre` | `00-ideale` i tratti a 448 pixel ridotti a 28 · `01-tre-toni` il file `digits.hhs` |
@@ -71,7 +76,7 @@ copperline --config amiga/a1200.toml --noaudio --native-screenshots --run-stack 
 
 ## Le versioni vettoriali
 
-L'esempio `amiga_vector` di `hirahira_render` esporta i rig in SVG, nella geometria dei modelli da 160, e li fa disegnare dal renderer in tessere di 1024 pixel:
+L'esempio `amiga_vector` di `hirahira_render` esporta i rig in SVG, nella geometria dei vecchi modelli da 160 (stretti di 15/16), e li fa disegnare dal renderer in tessere di 1024 pixel:
 
 ```sh
 cargo run --release -p hirahira_render --example amiga_vector -- <uscita>
