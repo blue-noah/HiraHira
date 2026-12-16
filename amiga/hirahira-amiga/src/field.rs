@@ -86,6 +86,14 @@ impl Stack {
     /// Una cella vuota.
     pub const EMPTY: Self = Self { codes: [0; 3], layers: [None; 3] };
 
+    /// Torna vuota, sul posto: sull'Amiga assegnare [`Stack::EMPTY`] passa da `memcpy`.
+    pub fn clear(&mut self) {
+        for (code, layer) in self.codes.iter_mut().zip(&mut self.layers) {
+            *code = 0;
+            *layer = None;
+        }
+    }
+
     fn push(&mut self, layer: Layer) {
         if let Some(index) = self.layers.iter().position(Option::is_none) {
             self.layers[index] = Some(layer);
@@ -144,7 +152,7 @@ pub fn stack_cell(stacks: &mut [Stack; CELLS], sprite: Sprite, position: Positio
 
 /// Come [`stacks`], in `stacks`: sull'Amiga un array restituito si copia con `memcpy`.
 pub fn stacks_into(sprites: &[Placed], stacks: &mut [Stack; CELLS]) {
-    stacks.fill(Stack::EMPTY);
+    stacks.iter_mut().for_each(Stack::clear);
     for placed in sprites {
         let column = placed.x - FLOWER_INSET - FIELD.x;
         if !(0..FIELD.width).contains(&column) || column % CELL_WIDTH != 0 {

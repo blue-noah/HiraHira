@@ -2293,7 +2293,7 @@ impl World {
         let canvas = self.canvas.get();
         // Le pile delle celle direttamente dalla partita, senza la lista degli sprite: nel campo,
         // senza la coppia, ogni sprite sta fermo nella sua cella. La lista tiene le anteprime.
-        canvas.frame_stacks.fill(Stack::EMPTY);
+        canvas.frame_stacks.iter_mut().for_each(Stack::clear);
         look::field_cells(&self.game, |sprite, position| {
             field::stack_cell(&mut canvas.frame_stacks, sprite, position);
         });
@@ -2305,7 +2305,7 @@ impl World {
         let canvas = self.canvas.get();
         for part in 0..EMA_PARTS.len() {
             let ema = ema.part(part);
-            if let Some(source) = canvas.ema.bring(back, part, ema) {
+            if let Some(source) = canvas.ema.bring(back, part, &ema) {
                 ema_blits(&ema, part, source, (surfaces[0], surfaces[1], under_ema), canvas, |blit| {
                     display.queue().push(blit);
                 });
@@ -2330,12 +2330,12 @@ impl World {
         };
         let (cookies, landing) = (canvas.cookies, canvas.squares);
         let cookie = |sprite: Sprite| field_image(sprite, &cookies, &landing);
-        for index in 0..field::CELLS {
-            let Some(want) = canvas.composed[index] else {
+        for (index, want) in canvas.composed.iter().enumerate() {
+            let Some(want) = want else {
                 continue;
             };
             if let Some(source) = canvas.drawn.bring(back, index, want) {
-                geometry.cell(index, &want, source, cookie, |blit| display.queue().push(blit));
+                geometry.cell(index, want, source, cookie, |blit| display.queue().push(blit));
             }
         }
         display.queue().start();

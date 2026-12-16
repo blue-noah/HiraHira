@@ -409,18 +409,16 @@ impl<T: Copy + PartialEq, const N: usize> Buffers<T, N> {
 
     /// Porta il posto `at` del buffer `back` a `want`: niente se c'è già, altrimenti da dove
     /// prenderlo, e lo segna.
-    pub fn bring(&mut self, back: usize, at: usize, want: T) -> Option<Source> {
+    /// Per riferimento: sull'Amiga ogni copia di una pila passa da `memcpy`.
+    pub fn bring(&mut self, back: usize, at: usize, want: &T) -> Option<Source> {
         let (back, front) = (back & 1, 1 - (back & 1));
-        if self.shown[back].get(at).copied().flatten() == Some(want) {
+        let holds = |shown: &[Option<T>; N]| shown.get(at).and_then(Option::as_ref) == Some(want);
+        if holds(&self.shown[back]) {
             return None;
         }
-        let source = if self.shown[front].get(at).copied().flatten() == Some(want) {
-            Source::Front
-        } else {
-            Source::Under
-        };
+        let source = if holds(&self.shown[front]) { Source::Front } else { Source::Under };
         if let Some(place) = self.shown[back].get_mut(at) {
-            *place = Some(want);
+            *place = Some(*want);
         }
         Some(source)
     }
@@ -734,15 +732,15 @@ mod tests {
     fn after_a_new_painting_a_cell_that_was_in_both_buffers_is_redrawn_not_copied() {
         // Il fiore in fondo al campo c'era nei due buffer prima del cambio di stagione.
         let mut buffers = Buffers::<u8, 4>::UNKNOWN;
-        assert_eq!(buffers.bring(0, 3, 7), Some(Source::Under));
-        assert_eq!(buffers.bring(1, 3, 7), Some(Source::Front));
-        assert_eq!(buffers.bring(1, 3, 7), None, "già giusto");
+        assert_eq!(buffers.bring(0, 3, &7), Some(Source::Under));
+        assert_eq!(buffers.bring(1, 3, &7), Some(Source::Front));
+        assert_eq!(buffers.bring(1, 3, &7), None, "già giusto");
         // Il dipinto nuovo è scritto in tutti e due i buffer: il primo che si ridisegna non può
         // copiare dall'altro, che ha solo il dipinto.
         buffers.repaint();
-        assert_eq!(buffers.bring(0, 3, 7), Some(Source::Under));
-        assert_eq!(buffers.bring(1, 3, 7), Some(Source::Front), "l'altro copia il buffer rifatto");
-        assert_eq!(buffers.bring(5, 9, 7), Some(Source::Under), "fuori dai posti non si segna");
+        assert_eq!(buffers.bring(0, 3, &7), Some(Source::Under));
+        assert_eq!(buffers.bring(1, 3, &7), Some(Source::Front), "l'altro copia il buffer rifatto");
+        assert_eq!(buffers.bring(5, 9, &7), Some(Source::Under), "fuori dai posti non si segna");
     }
 
     #[test]
