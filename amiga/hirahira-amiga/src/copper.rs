@@ -369,11 +369,7 @@ impl Program {
     /// Copia da `other` i valori di tutti i colori.
     pub fn copy_colours(&mut self, other: &Self) {
         let painting = (0..SETS).flat_map(|set| (0..GROUP).map(move |index| Colour::Painting { set, index }));
-        let screen = (BLOOM_FIRST..BLOOM_FIRST + BLOOM_COUNT)
-            .chain(SPRITE_FIRST..SPRITE_FIRST + SPRITE_COUNT)
-            .chain((FLOWER_FIRST..FLOWER_FIRST + FLOWER_COUNT).filter(|index| index % 16 != 0))
-            .map(Colour::Screen);
-        for colour in painting.chain(screen) {
+        for colour in painting.chain(screen_colours()) {
             if let (Some(mine), Some(theirs)) = (self.colour(colour), other.colour(colour)) {
                 for (at, from) in [(mine.high, theirs.high), (mine.low, theirs.low)] {
                     let value = other.value(from);
@@ -538,6 +534,25 @@ impl Program {
             .unwrap_or(usize::MAX)
     }
 
+    /// Le parole dei colori dello sboccio e dei banchi degli sprite nella lista vera, con lo
+    /// schermo che comincia alla riga `top` del fascio: la posizione e il valore, a `emit`. Quando
+    /// cambiano solo questi colori basta riscrivere loro, non tutta la lista; i banchi dei fiori
+    /// cambiano solo con il dipinto e la dissolvenza, che riscrivono tutto.
+    pub fn screen_words(&self, top: u16, mut emit: impl FnMut(usize, u16)) {
+        let wrap = if self.wrap.0 == top { self.wrap.1 } else { self.wrap_index(top) };
+        let changing =
+            (BLOOM_FIRST..BLOOM_FIRST + BLOOM_COUNT).chain(SPRITE_FIRST..SPRITE_FIRST + SPRITE_COUNT);
+        for slots in changing.filter_map(|index| self.colour(Colour::Screen(index))) {
+            for at in [slots.high, slots.low] {
+                let at = usize::from(at);
+                emit(
+                    2 * at + 1 + 2 * usize::from(at >= wrap),
+                    self.value(u16::try_from(at).unwrap_or(u16::MAX)),
+                );
+            }
+        }
+    }
+
     /// Il valore dell'istruzione `at`, per riscriverlo nella lista vera.
     #[must_use]
     pub fn value(&self, at: u16) -> u16 {
@@ -546,6 +561,15 @@ impl Program {
             _ => 0,
         }
     }
+}
+
+/// I colori dello schermo che il programma carica: lo sboccio, i banchi degli sprite e quelli dei
+/// fiori senza i trasparenti.
+fn screen_colours() -> impl Iterator<Item = Colour> {
+    (BLOOM_FIRST..BLOOM_FIRST + BLOOM_COUNT)
+        .chain(SPRITE_FIRST..SPRITE_FIRST + SPRITE_COUNT)
+        .chain((FLOWER_FIRST..FLOWER_FIRST + FLOWER_COUNT).filter(|index| index % 16 != 0))
+        .map(Colour::Screen)
 }
 
 /// Le parole di una lista vera al più: due per istruzione, più l'attesa della riga 255 e la fine.
@@ -725,6 +749,23 @@ mod tests {
             (2 * usize::from(program.splits[14].0) + 2, (top + 220 - 256) << 8 | 1)
         );
         assert_eq!(Program::EMPTY.wrap_index(top), usize::MAX);
+    }
+
+    #[test]
+    fn the_bloom_and_sprite_colours_are_rewritten_where_the_list_has_them_around_line_255() {
+        let mut program = Program::new(&channels());
+        program.set(Colour::Screen(BLOOM_FIRST), [0x12, 0x34, 0x56]);
+        program.set(Colour::Screen(SPRITE_FIRST + 7), [0xAB, 0xCD, 0xEF]);
+        for top in [44, 20] {
+            let mut list = [0_u16; LIST_WORDS];
+            raw(&program, top, |at, word| list[at] = word);
+            let mut count = 0;
+            program.screen_words(top, |at, word| {
+                assert_eq!(list[at], word, "la parola {at}");
+                count += 1;
+            });
+            assert_eq!(count, 2 * (BLOOM_COUNT + SPRITE_COUNT));
+        }
     }
 
     #[test]

@@ -197,6 +197,9 @@ struct Sprites {
     instructions: Ptr,
     /// Quale delle nostre due liste del copper è quella della `UCopList`.
     current: usize,
+    /// Quali delle due liste hanno tutto il programma di adesso, oltre ai colori dello schermo:
+    /// solo in quelle basta riscrivere i colori dello schermo.
+    whole: [bool; 2],
     /// Dove punta ogni canale: la catena vuota o una delle sue due varianti.
     pointed: [Target; CHANNELS],
 }
@@ -428,6 +431,7 @@ impl Display {
             origin: Origin::PAL,
             instructions: core::ptr::null_mut(),
             current: 0,
+            whole: [false; 2],
             pointed: [Target::Variant(0); CHANNELS],
         };
         for (index, (taken, number)) in sprites.taken.iter_mut().zip(NUMBERS).enumerate() {
@@ -511,7 +515,22 @@ impl Display {
             return;
         };
         let back = 1 - sprites.current;
-        sprites.write_list(back, program);
+        if values_only && sprites.whole[back] {
+            // Cambiano solo i colori dello schermo: si riscrivono le loro parole, non tutta la lista.
+            #[allow(clippy::cast_ptr_alignment, reason = "AllocMem allinea a 8 byte")]
+            let target = sprites.list(back).cast::<u16>();
+            program.screen_words(sprites.origin.v, |at, word| {
+                if at < LIST_WORDS {
+                    // SAFETY: la nostra lista, lunga LIST_WORDS parole.
+                    unsafe { target.add(at).write_volatile(word) };
+                }
+            });
+        } else {
+            sprites.write_list(back, program);
+            // L'altra lista ha ancora il programma di prima, se questo è cambiato.
+            sprites.whole[1 - back] &= values_only;
+            sprites.whole[back] = true;
+        }
         let target = sprites.list(back) as u32;
         for (index, value) in [(1, target >> 16), (2, target & 0xFFFF)] {
             #[allow(clippy::cast_ptr_alignment, reason = "le CopIns stanno su parole")]

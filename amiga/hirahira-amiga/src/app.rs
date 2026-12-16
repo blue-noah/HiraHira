@@ -592,15 +592,17 @@ impl Colours {
         }
     }
 
-    /// Nel programma i colori che carica solo il copper: lo sboccio e i banchi degli sprite.
-    fn copper_colours(&mut self) {
+    /// Nel programma i colori che carica solo il copper: lo sboccio, i banchi degli sprite e, se
+    /// `flowers`, quelli dei fiori.
+    fn copper_colours(&mut self, flowers: bool) {
         for index in copper::BLOOM_FIRST..copper::BLOOM_FIRST + copper::BLOOM_COUNT {
             self.program.set(Colour::Screen(index), dim(self.screen[index], self.level));
         }
         for (offset, rgb) in self.sprites.iter().enumerate() {
             self.program.set(Colour::Screen(copper::SPRITE_FIRST + offset), dim(*rgb, self.level));
         }
-        for (offset, rgb) in self.flowers.iter().enumerate() {
+        // I banchi dei fiori cambiano solo con il dipinto e la luce, che riscrivono tutta la lista.
+        for (offset, rgb) in self.flowers.iter().enumerate().filter(|_| flowers) {
             self.program.set(Colour::Screen(copper::FLOWER_FIRST + offset), dim(*rgb, self.level));
         }
     }
@@ -1464,7 +1466,7 @@ impl World {
                 colours.program.set(Colour::Painting { set, index }, dim(painting.colour(set, index), level));
             }
         }
-        colours.copper_colours();
+        colours.copper_colours(true);
     }
 
     /// Se i colori sono cambiati, li porta nella `UCopList` e nella palette di sistema: arrivano
@@ -1477,7 +1479,7 @@ impl World {
             self.colours.copper = false;
             self.colours.loads = 2;
         } else if self.colours.copper {
-            self.colours.copper_colours();
+            self.colours.copper_colours(false);
             display.recolour(&self.colours.program, true);
             self.colours.copper = false;
         }
