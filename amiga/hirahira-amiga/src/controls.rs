@@ -133,21 +133,28 @@ impl Controls {
     /// I pulsanti del core, con i bit del joystick di `ReadJoyPort` (zero se non c'è).
     #[must_use]
     pub fn buttons(&self, joystick: Joystick) -> Buttons {
-        let pressed = |key: Key| self.down & codes(key) != 0;
+        // I codici di ogni azione si contano mentre si compila: qui, a ogni semiquadro, il ciclo
+        // sui 128 codici con le maschere a 128 bit costava al 68020 qualche millesimo di secondo.
+        const LEFT: u128 = codes(Key::Left);
+        const RIGHT: u128 = codes(Key::Right);
+        const CLOCKWISE: u128 = codes(Key::Clockwise);
+        const COUNTER_CLOCKWISE: u128 = codes(Key::CounterClockwise);
+        const DROP: u128 = codes(Key::Drop);
+        let pressed = |codes: u128| self.down & codes != 0;
         let mut buttons = Buttons::NONE;
-        if pressed(Key::Left) || joystick.left {
+        if pressed(LEFT) || joystick.left {
             buttons = buttons.with(Buttons::LEFT);
         }
-        if pressed(Key::Right) || joystick.right {
+        if pressed(RIGHT) || joystick.right {
             buttons = buttons.with(Buttons::RIGHT);
         }
-        if pressed(Key::Clockwise) || joystick.fire || joystick.up {
+        if pressed(CLOCKWISE) || joystick.fire || joystick.up {
             buttons = buttons.with(Buttons::ROTATE_CLOCKWISE);
         }
-        if pressed(Key::CounterClockwise) || joystick.blue {
+        if pressed(COUNTER_CLOCKWISE) || joystick.blue {
             buttons = buttons.with(Buttons::ROTATE_COUNTER_CLOCKWISE);
         }
-        if pressed(Key::Drop) || joystick.down {
+        if pressed(DROP) || joystick.down {
             buttons = buttons.with(Buttons::SOFT_DROP);
         }
         buttons
