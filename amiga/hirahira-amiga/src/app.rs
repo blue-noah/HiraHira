@@ -145,6 +145,8 @@ const FLOWER_FRAMES: usize = PLACES * FRAMES;
 /// dopo, in millesimi di secondo: sul 68030 di solito i tick finiscono entro 3 ms, e quando
 /// atterra una coppia ne prendono da 8 a 11.
 const DEFER_AFTER_MS: u32 = 6;
+/// La priorità del task durante la partita: una più di input.device.
+const GAME_PRIORITY: i8 = 21;
 /// Fin dove un giro che disegna, dopo i tick, sta di solito nel semiquadro, in millesimi di
 /// secondo: sul 68030 sono circa 7.
 const DRAW_FITS_MS: u32 = 12;
@@ -1276,7 +1278,14 @@ impl World {
             self.colours.dirty = true;
         }
         self.fade = Fade::In(0);
+        // Durante la partita il gioco passa davanti a input.device (priorità 20): al vertical blank
+        // le catene degli sprite si scrivono subito, prima della riga finta, e non dopo il lavoro
+        // del sistema, che con AROS le faceva arrivare tardi in un semiquadro su sette. Il sistema
+        // gira lo stesso, quando il gioco aspetta il vertical blank o il blitter, a ogni semiquadro.
+        let task = exec::this_task();
+        let priority = exec::set_task_pri(task, GAME_PRIORITY);
         let result = self.run_fields(&mut display, joystick);
+        let _ = exec::set_task_pri(task, priority);
         if self.unreadable {
             drop(display);
             say(b"HiraHira cannot read HiraHira.dat.\n\0");

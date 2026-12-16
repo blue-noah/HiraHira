@@ -238,6 +238,15 @@ pub mod exec {
         exec(-294, &mut Regs::default()) as Ptr
     }
 
+    /// `SetTaskPri(task, priority)`: la priorità nuova del task, e restituisce quella di prima.
+    pub fn set_task_pri(task: Ptr, priority: i8) -> i8 {
+        let mut regs = Regs::default();
+        regs.a[1] = reg(task);
+        regs.d[0] = i32::from(priority).cast_unsigned();
+        // Il valore di prima è un BYTE in d0: contano solo gli 8 bit bassi.
+        exec(-300, &mut regs).to_le_bytes()[0].cast_signed()
+    }
+
     /// `Wait(signals)`: aspetta uno dei segnali.
     #[must_use]
     pub fn wait(signals: u32) -> u32 {
