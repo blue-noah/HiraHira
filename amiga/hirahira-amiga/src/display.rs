@@ -660,9 +660,19 @@ impl Display {
                     }
                 }
                 Write::Full { .. } => {
-                    for (at, word) in chain.words().iter().enumerate() {
+                    // Due parole per scrittura: la metà degli accessi alla Chip RAM, che sull'A1200
+                    // di serie la CPU divide con il DMA dello schermo.
+                    let source = chain.words();
+                    let pairs = source.as_chunks::<2>().0;
+                    #[allow(clippy::cast_ptr_alignment, reason = "le varianti cominciano su 8 byte")]
+                    let longs = words.cast::<u32>();
+                    for (at, &[high, low]) in pairs.iter().enumerate() {
                         // SAFETY: la variante sta nella nostra Chip RAM, lunga CHAIN_WORDS parole.
-                        unsafe { words.add(at).write_volatile(*word) };
+                        unsafe { longs.add(at).write_volatile(u32::from(high) << 16 | u32::from(low)) };
+                    }
+                    if let Some(&last) = source.get(2 * pairs.len()) {
+                        // SAFETY: come sopra, l'ultima parola di una catena dispari.
+                        unsafe { words.add(2 * pairs.len()).write_volatile(last) };
                     }
                 }
                 Write::Keep | Write::Empty => {}
