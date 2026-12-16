@@ -165,9 +165,9 @@ fn sprites_read_back(build: &Path) {
     for season in seasons() {
         let file = std::fs::read(build.join(format!("sprites-{season}.hhb"))).unwrap();
         let header: Vec<usize> = (4..14).step_by(2).map(|at| word(&file, at)).collect();
-        assert_eq!((&file[..4], header.as_slice()), (&b"HHBK"[..], &[1, 40, 7, 6, 3][..]));
+        assert_eq!((&file[..4], header.as_slice()), (&b"HHBK"[..], &[2, 40, 7, 6, 3][..]));
         let colours = 14 + 7 * 15 * 3;
-        let mut planes = vec![0; 40 * 4 * 3 * 2];
+        let mut planes = vec![0; 40 * 4 * 3 * 2 + 40 * 2];
         let first = word(&file, colours);
         assert_eq!(unpack::unpack(&file[colours + 2..colours + 2 + first], &mut planes), Some(planes.len()));
         let at = (0..7 * 6).fold(colours, |at, _| at + 2 + word(&file, at));
@@ -184,6 +184,8 @@ fn sprites_read_back(build: &Path) {
                 .sum()
         };
         assert!((5..37).all(|x| pixel(x) != 0) && pixel(4) == 0 && pixel(37) == 0);
+        // E dopo i piani gli estremi delle righe: la 20 va da 5 a 36.
+        assert_eq!(planes[40 * 4 * 3 * 2 + 2 * 20..][..2], [5, 36]);
     }
 }
 

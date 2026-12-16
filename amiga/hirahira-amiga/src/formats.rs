@@ -135,7 +135,8 @@ impl<'a> Sheet<'a> {
 }
 
 /// I fiori per gli sprite di una stagione, `.hhb`: per ogni fiore un banco di 15 colori e i
-/// fotogrammi già nei quattro piani degli sprite uniti, compressi.
+/// fotogrammi già nei quattro piani degli sprite uniti, compressi, ognuno con gli estremi delle sue
+/// righe dopo i piani: il primo e l'ultimo pixel che si disegnano, `$FF` e 0 in una riga vuota.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Banks<'a> {
     /// Il lato di un fotogramma.
@@ -148,8 +149,8 @@ pub struct Banks<'a> {
     pub words: u16,
     /// I colori RGB, 15 per fiore.
     pub colours: &'a [u8],
-    /// I piani compressi, un flusso per fotogramma con la sua lunghezza a 16 bit davanti, fiore
-    /// dopo fiore: riga dopo riga i quattro piani.
+    /// I fotogrammi compressi, un flusso per fotogramma con la sua lunghezza a 16 bit davanti,
+    /// fiore dopo fiore: riga dopo riga i quattro piani, poi i due estremi di ogni riga.
     pub streams: &'a [u8],
 }
 
@@ -157,10 +158,10 @@ impl<'a> Banks<'a> {
     /// I colori di un banco, oltre al trasparente.
     pub const COLOURS: usize = 15;
 
-    /// Legge un `.hhb`: nulla se non è un `HHBK` della versione 1 con tutti i suoi byte.
+    /// Legge un `.hhb`: nulla se non è un `HHBK` della versione 2 con tutti i suoi byte.
     #[must_use]
     pub fn parse(file: &'a [u8]) -> Option<Self> {
-        if file.get(0..4)? != b"HHBK" || word(file, 4)? != 1 {
+        if file.get(0..4)? != b"HHBK" || word(file, 4)? != 2 {
             return None;
         }
         let flowers = word(file, 8)?;
@@ -198,8 +199,8 @@ impl<'a> Banks<'a> {
         }
     }
 
-    /// I byte di un fotogramma decompresso: 2 per parola, `words` parole per piano, 4 piani per
-    /// riga.
+    /// I byte dei piani di un fotogramma decompresso: 2 per parola, `words` parole per piano, 4
+    /// piani per riga. Dopo, nel flusso, gli estremi: 2 byte per riga.
     #[must_use]
     pub const fn bytes(&self) -> usize {
         self.side as usize * 4 * self.words as usize * 2
@@ -289,7 +290,7 @@ mod tests {
     #[test]
     fn a_banks_file_gives_its_colours_and_the_size_of_its_planes() {
         let mut file = b"HHBK".to_vec();
-        for value in [1_u16, 40, 2, 2, 3] {
+        for value in [2_u16, 40, 2, 2, 3] {
             file.extend(value.to_be_bytes());
         }
         file.extend((0..2 * 45).map(|index| u8::try_from(index).unwrap()));
@@ -305,6 +306,9 @@ mod tests {
         assert_eq!((banks.packed(1, 1), banks.packed(2, 0)), (Some(&[4, 4, 4][..]), None));
         assert_eq!(banks.bytes(), 40 * 4 * 3 * 2);
         assert!(Banks::parse(&file[..file.len() - 1]).is_none());
+        file[5] = 1;
+        assert!(Banks::parse(&file).is_none(), "la versione 1 non ha gli estremi");
+        file[5] = 2;
         file[3] = b'X';
         assert!(Banks::parse(&file).is_none());
     }

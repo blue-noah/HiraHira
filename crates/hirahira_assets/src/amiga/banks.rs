@@ -16,14 +16,20 @@
 //! maschera, le mezzetinte dell'orlo e il contorno già decisi. È il confine con la riduzione dei
 //! modelli, che può cambiare senza toccare la scelta dei colori.
 //!
-//! **Il file** `sprites-<stagione>.hhb` ([`encode`]): `HHBK`, la versione, il lato di una cella,
-//! i fiori, i fotogrammi per fiore e le parole per piano di una riga, a 16 bit big-endian; poi i 15
-//! colori RGB di ogni banco; poi, fiore dopo fiore e fotogramma dopo fotogramma, la lunghezza a 16
-//! bit e il flusso LZ ([`pack`]) del fotogramma a piani: per ogni riga i quattro piani, ognuno di
-//! [`WORDS`] parole. Il piano 0 e l'1 vanno allo sprite pari della coppia unita, il 2 e il 3 al
-//! dispari. Un flusso per fotogramma perché il gioco decomprime solo il fotogramma che mostra: tutti
-//! i fiori insieme non stanno nella Chip RAM di un A1200 di serie, e un fiore intero alla volta
-//! salta semiquadri sul 68030.
+//! **Il file** `sprites-<stagione>.hhb` ([`encode`]): `HHBK`, la versione, 2, il lato di una
+//! cella, i fiori, i fotogrammi per fiore e le parole per piano di una riga, a 16 bit big-endian;
+//! poi i 15 colori RGB di ogni banco; poi, fiore dopo fiore e fotogramma dopo fotogramma, la
+//! lunghezza a 16 bit e il flusso LZ ([`pack`]) del fotogramma: a piani, per ogni riga i quattro
+//! piani, ognuno di [`WORDS`] parole, e dopo i piani gli estremi di ogni riga ([`extents`]). Il
+//! piano 0 e l'1 vanno allo sprite pari della coppia unita, il 2 e il 3 al dispari. Un flusso per
+//! fotogramma perché il gioco decomprime solo il fotogramma che mostra: tutti i fiori insieme non
+//! stanno nella Chip RAM di un A1200 di serie, e un fiore intero alla volta salta semiquadri sul
+//! 68030.
+//!
+//! **Gli estremi** di una riga sono il primo e l'ultimo pixel che si disegnano, contorno compreso:
+//! con loro il gioco sceglie, riga per riga, dove il copper cambia il banco degli sprite tra i due
+//! fiori della coppia che stanno sulle stesse righe. Una riga vuota ha il primo dopo l'ultimo,
+//! [`EMPTY_ROW`].
 
 use super::blossoms::{COLUMNS, Cells, Pixel, ROWS};
 use super::colour::{Lab, Rgb, lab, nearest, rgb_of};
@@ -43,6 +49,10 @@ pub const WORDS: usize = 3;
 pub const PLANES: usize = 4;
 /// I giri del k-means dopo il median cut.
 pub const ROUNDS: usize = 12;
+/// La versione del file: la 2 ha gli estremi delle righe nei flussi.
+pub const VERSION: u16 = 2;
+/// Gli estremi di una riga vuota: il primo dopo l'ultimo.
+pub const EMPTY_ROW: [u8; 2] = [0xFF, 0];
 
 /// Un fiore a piena profondità di colore: [`FRAMES`] fotogrammi di `side` × `side` pixel, riga
 /// per riga, `None` dove non si disegna.
@@ -118,12 +128,31 @@ pub fn planes(frame: &[u8], side: usize) -> Vec<u8> {
     bytes
 }
 
+/// Gli estremi di ogni riga di un fotogramma di lato `side`: il primo e l'ultimo pixel che si
+/// disegnano, o [`EMPTY_ROW`].
+#[must_use]
+pub fn extents(frame: &[u8], side: usize) -> Vec<u8> {
+    frame
+        .chunks(side.max(1))
+        .flat_map(|row| {
+            let first = row.iter().position(|slot| *slot != 0);
+            let last = row.iter().rposition(|slot| *slot != 0);
+            match (first, last) {
+                (Some(first), Some(last)) => {
+                    [u8::try_from(first).unwrap_or(u8::MAX), u8::try_from(last).unwrap_or(u8::MAX)]
+                }
+                _ => EMPTY_ROW,
+            }
+        })
+        .collect()
+}
+
 /// Il file `.hhb` dei fiori `banked`, di lato `side`.
 #[must_use]
 pub fn encode(banked: &[Banked], side: usize) -> Vec<u8> {
     let mut file = b"HHBK".to_vec();
     let count = |value: usize| u16::try_from(value).unwrap_or(u16::MAX);
-    for value in [1, count(side), count(banked.len()), count(FRAMES), count(WORDS)] {
+    for value in [VERSION, count(side), count(banked.len()), count(FRAMES), count(WORDS)] {
         file.extend_from_slice(&value.to_be_bytes());
     }
     for flower in banked {
@@ -132,7 +161,9 @@ pub fn encode(banked: &[Banked], side: usize) -> Vec<u8> {
         }
     }
     for frame in banked.iter().flat_map(|flower| &flower.frames) {
-        let stream = pack(&planes(frame, side));
+        let mut raw = planes(frame, side);
+        raw.extend(extents(frame, side));
+        let stream = pack(&raw);
         file.extend(u16::try_from(stream.len()).unwrap_or(u16::MAX).to_be_bytes());
         file.extend(stream);
     }
@@ -243,7 +274,13 @@ mod tests {
     }
 
     #[test]
-    fn the_file_has_the_header_the_banks_and_the_packed_planes() {
+    fn the_extents_of_a_row_are_its_first_and_last_drawn_pixels() {
+        let frame = [0, 3, 0, 5, 0, 0, 0, 0, 0, 0, 0, 0, 7, 0, 0, 0];
+        assert_eq!(extents(&frame, 4), [1, 3, 0xFF, 0, 0xFF, 0, 0, 0]);
+    }
+
+    #[test]
+    fn the_file_has_the_header_the_banks_and_the_packed_planes_with_the_extents() {
         let banked = vec![
             Banked { colours: vec![[1, 2, 3], [4, 5, 6]], frames: vec![vec![1, 2, 0, 1]; FRAMES] },
             Banked { colours: vec![], frames: vec![vec![0; 4]; FRAMES] },
@@ -252,19 +289,21 @@ mod tests {
         assert_eq!(&file[..4], b"HHBK");
         let words: Vec<u16> =
             file[4..14].chunks(2).map(|pair| u16::from_be_bytes([pair[0], pair[1]])).collect();
-        assert_eq!(words, [1, 2, 2, 6, 3]);
+        assert_eq!(words, [2, 2, 2, 6, 3]);
         assert_eq!(&file[14..20], &[1, 2, 3, 4, 5, 6]);
         assert!(file[20..14 + 2 * 45].iter().all(|byte| *byte == 0), "i posti liberi sono neri");
         let mut at = 14 + 2 * 45;
         for frame in banked.iter().flat_map(|flower| &flower.frames) {
             let length = usize::from(u16::from_be_bytes([file[at], file[at + 1]]));
-            let mut raw = vec![0xAA; 2 * PLANES * WORDS * 2];
+            let mut raw = vec![0xAA; 2 * PLANES * WORDS * 2 + 2 * 2];
             assert_eq!(
                 unpack(&file[at + 2..at + 2 + length], &mut raw),
                 Some(raw.len()),
                 "un flusso per fotogramma"
             );
-            assert_eq!(raw, planes(frame, 2));
+            let (planes_of, ends) = raw.split_at(2 * PLANES * WORDS * 2);
+            assert_eq!(planes_of, planes(frame, 2));
+            assert_eq!(ends, extents(frame, 2));
             at += 2 + length;
         }
         assert_eq!(file.len(), at);

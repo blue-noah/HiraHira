@@ -19,8 +19,8 @@ use crate::motion::{Follow, PairPlace};
 pub mod layout;
 
 pub use layout::{
-    CELL_HEIGHT, CELL_WIDTH, DIGIT_HEIGHT, EMA_CHANGING, FIELD, FLOWER, FLOWER_INSET, LABEL, PREVIEWS, Rect, SCORE,
-    SCREEN_HEIGHT, SCREEN_WIDTH,
+    CELL_HEIGHT, CELL_WIDTH, DIGIT_HEIGHT, EMA_CHANGING, FIELD, FLOWER, FLOWER_INSET, LABEL, PREVIEWS, Rect,
+    SCORE, SCREEN_HEIGHT, SCREEN_WIDTH,
 };
 
 /// I dipinti dell'Amiga, nell'ordine degli asset: le stagioni del giardino giapponese.

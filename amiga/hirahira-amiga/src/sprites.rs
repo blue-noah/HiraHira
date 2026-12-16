@@ -9,10 +9,10 @@
 //! colori, e ai pari il banco 224–239 ([`SPARE`]). Due sprite uniti hanno 15 colori più il
 //! trasparente; uno sprite solo ne ha 3, i posti 4 × (n / 2) + 1–3 del suo banco. Ogni fiore della
 //! stagione ha il suo banco, nei colori 64–175, con i fotogrammi già a piani nei suoi posti: la
-//! coppia prende il banco del fiore, e se i due fiori sono diversi e uno sta sopra l'altro il
-//! copper cambia banco alla riga del fiore di sotto ([`pair_banks`]). Solo due fiori diversi sulle
-//! stesse righe prendono un banco fuso, 240–255 ([`BANK`]): [`Bank::choose`] sceglie i 15 colori
-//! tra quelli fissi dei due fiori quando nasce una coppia di due tipi.
+//! coppia prende il banco del fiore riga per riga, e dove due fiori diversi stanno sulle stesse
+//! righe il copper cambia banco a metà riga, nel vuoto tra loro ([`plan`]). Solo una riga senza un
+//! punto tra i due fiori fa prendere alla coppia un banco fuso, 240–255 ([`BANK`]): [`Bank::choose`]
+//! sceglie i 15 colori tra quelli fissi dei due fiori quando nasce una coppia di due tipi.
 //!
 //! **Hires e interlacciato.** Con `SPRES` a hires in `BPLCON3` un pixel di sprite è un pixel
 //! dello schermo, e la posizione orizzontale ha il mezzo pixel lowres in `SH1`. In verticale gli
@@ -27,6 +27,7 @@
 //! canale a una riga finta in cima allo schermo ([`DUMMY_LINE`]); dopo quella, tutta la catena sta
 //! nella nostra memoria.
 
+use crate::copper::{self, Change, Plan};
 use crate::field::SIDE;
 use crate::formats::CLEAR;
 use crate::look::FIELD;
@@ -704,44 +705,132 @@ pub fn visible(corner: (i16, i16), height: usize) -> Option<((i16, i16), core::o
     (skip < bottom).then_some(((corner.0, corner.1.max(top)), skip..bottom))
 }
 
-/// Da quali banchi prendono i colori i due fiori della coppia in un semiquadro.
+/// Un fiore della coppia in un semiquadro, per i suoi banchi lungo lo schermo.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum PairBanks {
-    /// Tutti e due dal banco del fiore `kind`: un fiore solo, o due dello stesso tipo.
-    One(usize),
-    /// Il fiore di sopra dal banco di `upper`, quello di sotto dal banco di `lower` dalla riga
-    /// `line` del semiquadro: due fiori diversi uno sopra l'altro.
-    Split {
-        /// Il tipo del fiore di sopra.
-        upper: usize,
-        /// Il tipo del fiore di sotto.
-        lower: usize,
-        /// La prima riga del semiquadro del fiore di sotto.
-        line: u16,
-    },
-    /// Due fiori diversi sulle stesse righe, a metà rotazione o di fianco: un banco solo, fuso.
-    Merged,
+pub struct Shape<'a> {
+    /// L'angolo in alto a sinistra dell'immagine sullo schermo, prima del taglio sopra il campo.
+    pub corner: (i16, i16),
+    /// Le righe dell'immagine che si vedono, dalla prima all'ultima esclusa.
+    pub rows: (usize, usize),
+    /// Se sta mezzo pixel più a destra.
+    pub half: bool,
+    /// `BPLCON4` con il suo banco.
+    pub bank: u16,
+    /// Il primo e l'ultimo pixel che si disegnano in ogni riga dell'immagine, contorno compreso;
+    /// il primo dopo l'ultimo in una riga vuota.
+    pub extents: &'a [[u8; 2]],
 }
 
-/// I banchi della coppia nel semiquadro `parity` (0 le righe pari dello schermo): per ogni fiore
-/// che si vede, il tipo, la prima riga dello schermo e quante righe. Nulla se non se ne vede
-/// nessuno.
+/// Di quanti pixel il copper può sbagliare il punto in cui cambia banco a metà riga, prima o
+/// dopo: misurato in Copperline, un pixel a cavallo.
+pub const SWITCH_SLACK: i16 = 1;
+/// La griglia dei punti del copper: un'attesa ogni 2 colour clock, 8 pixel hires.
+pub const GRID: i16 = 8;
+
+/// Il colour clock di un'attesa che cambia banco dal pixel hires `x` dello schermo, sulla
+/// griglia: un colour clock è largo 4 pixel, e il banco nuovo si vede dal pixel
+/// `4 * at - SWITCH_ORIGIN` ([`copper::SWITCH_ORIGIN`]).
 #[must_use]
-pub fn pair_banks(flowers: [Option<(usize, i16, usize)>; 2], parity: u8) -> Option<PairBanks> {
-    match flowers {
-        [None, None] => None,
-        [Some((kind, ..)), None] | [None, Some((kind, ..))] => Some(PairBanks::One(kind)),
-        [Some((first, ..)), Some((second, ..))] if first == second => Some(PairBanks::One(first)),
-        [Some(first), Some(second)] => {
-            let (upper, lower) = if first.1 <= second.1 { (first, second) } else { (second, first) };
-            let bottom = i32::from(upper.1) + i32::try_from(upper.2).unwrap_or(i32::MAX);
-            if bottom > i32::from(lower.1) {
-                return Some(PairBanks::Merged);
+pub const fn clock_of(x: i16) -> i16 {
+    #[allow(clippy::cast_possible_truncation, reason = "248")]
+    let origin = copper::SWITCH_ORIGIN as i16;
+    (x + origin) / 4
+}
+
+/// Dove la riga di schermo `y` di `shape` disegna, se disegna: il primo e l'ultimo pixel hires
+/// dello schermo che tocca, il mezzo pixel compreso.
+fn span(shape: &Shape, y: i16) -> Option<(i16, i16)> {
+    let row = usize::try_from(y - shape.corner.1).ok()?;
+    if !(shape.rows.0..shape.rows.1).contains(&row) {
+        return None;
+    }
+    let [first, last] = *shape.extents.get(row)?;
+    (first <= last).then(|| {
+        let x = shape.corner.0;
+        (x + i16::from(first), x + i16::from(last) + i16::from(shape.half))
+    })
+}
+
+/// Il punto della griglia in cui il copper può passare dal banco di un fiore che finisce al pixel
+/// `left` a quello di un fiore che comincia al pixel `right`, a metà del vuoto tra loro: almeno
+/// [`SWITCH_SLACK`] pixel lontano da tutti e due anche se il copper sbaglia di un pixel.
+#[must_use]
+pub fn switch_point(left: i16, right: i16) -> Option<i16> {
+    let (low, high) = (left + 1 + SWITCH_SLACK, right - SWITCH_SLACK);
+    let middle = (low + high).div_euclid(2);
+    let below = middle.div_euclid(GRID) * GRID;
+    [below, below + GRID]
+        .into_iter()
+        .filter(|point| (low..=high).contains(point))
+        .min_by_key(|point| (point - middle).abs())
+}
+
+/// I banchi della coppia lungo il semiquadro `parity` (0 le righe pari dello schermo): ogni fiore
+/// prende i colori dal suo banco, riga per riga, dall'inizio della prima riga in cui si vede. In
+/// una riga con due fiori diversi il banco cambia a metà riga nel vuoto tra loro
+/// ([`switch_point`]), e torna quello di sinistra all'inizio della riga dopo. Una riga senza punto
+/// lascia tutta la riga al fiore di sinistra, e si conta in [`Plan::blind`].
+#[must_use]
+pub fn plan(flowers: [Option<Shape>; 2], parity: u8) -> Plan {
+    let mut plan = Plan::EMPTY;
+    plan_into(flowers, parity, &mut plan);
+    plan
+}
+
+/// Come [`plan`], in `plan`: sul 68030 copiare un piano costa quasi quanto farlo.
+pub fn plan_into(flowers: [Option<Shape>; 2], parity: u8, plan: &mut Plan) {
+    plan.clear();
+    let lines = flowers.iter().flatten().map(|shape| {
+        let top = shape.corner.1 + i16::try_from(shape.rows.0).unwrap_or(0);
+        let bottom = shape.corner.1 + i16::try_from(shape.rows.1).unwrap_or(0);
+        (top, bottom)
+    });
+    let (Some(top), Some(bottom)) =
+        (lines.clone().map(|(top, _)| top).min(), lines.map(|(_, end)| end).max())
+    else {
+        return;
+    };
+    let parity = i16::from(parity & 1);
+    let mut current = None;
+    for line in (top - parity).div_euclid(2)..=(bottom - parity).div_euclid(2) {
+        let y = 2 * line + parity;
+        let mut spans =
+            flowers.iter().flatten().filter_map(|shape| span(shape, y).map(|span| (span, shape.bank)));
+        let (first, second) = (spans.next(), spans.next());
+        let (start, split) = match (first, second) {
+            (None, _) => continue,
+            (Some((span, bank)), None) => ((bank, span.0), None),
+            (Some((one, bank)), Some((other, other_bank))) if bank == other_bank => {
+                ((bank, one.0.min(other.0)), None)
             }
-            let top = lower.1.max(0).cast_unsigned();
-            let first = top + u16::from(top % 2 != u16::from(parity & 1));
-            let line = first / 2;
-            Some(PairBanks::Split { upper: upper.0, lower: lower.0, line })
+            (Some(one), Some(other)) => {
+                let (left, right) = if one.0.0 <= other.0.0 { (one, other) } else { (other, one) };
+                let point = switch_point(left.0.1, right.0.0);
+                plan.blind += u16::from(point.is_none());
+                ((left.1, left.0.0), point.map(|point| (point, right.1, right.0.0)))
+            }
+        };
+        let Ok(line) = u16::try_from(line) else {
+            continue;
+        };
+        if current.is_none() {
+            plan.lines.0 = line;
+        }
+        plan.lines.1 = line;
+        if current != Some(start.0) {
+            let change = Change { line, at: 0, value: start.0, limit: start.1 - SWITCH_SLACK };
+            if !plan.push(change) {
+                plan.blind += 1;
+            }
+        }
+        current = Some(start.0);
+        if let Some((point, bank, first)) = split {
+            let at = u8::try_from(clock_of(point)).unwrap_or(u8::MAX);
+            let change = Change { line, at, value: bank, limit: first - SWITCH_SLACK };
+            if !plan.push(change) {
+                plan.blind += 1;
+            }
+            current = Some(bank);
         }
     }
 }
@@ -750,42 +839,97 @@ pub fn pair_banks(flowers: [Option<(usize, i16, usize)>; 2], parity: u8) -> Opti
 mod tests {
     use super::*;
 
+    /// Un disco largo 2·`radius` pixel al centro di un'immagine di 40 righe.
+    fn disc(radius: i16) -> [[u8; 2]; SIDE] {
+        core::array::from_fn(|row| {
+            let dy = i16::try_from(row).unwrap() - 20;
+            if dy.abs() >= radius {
+                return [0xFF, 0];
+            }
+            let half = (0..=radius).rev().find(|half| half * half <= radius * radius - dy * dy).unwrap_or(0);
+            let half = u8::try_from(half).unwrap();
+            [20 - half, 19 + half]
+        })
+    }
+
+    fn shape(corner: (i16, i16), bank: u16, extents: &[[u8; 2]]) -> Shape<'_> {
+        Shape { corner, rows: (0, SIDE), half: false, bank, extents }
+    }
+
+    #[test]
+    fn the_point_is_on_the_grid_in_the_middle_of_the_gap_and_one_pixel_away() {
+        assert_eq!(switch_point(100, 120), Some(112));
+        assert_eq!(switch_point(100, 105), Some(104));
+        assert_eq!(switch_point(100, 103), None);
+        // Il punto 104 sarebbe a un pixel dal fiore di sinistra: se il copper anticipa di un pixel
+        // il cambio cade sull'ultimo pixel del fiore.
+        assert_eq!(switch_point(103, 112), None);
+        assert_eq!(switch_point(102, 112), Some(104));
+        assert_eq!(clock_of(104), 88);
+    }
+
+    #[test]
+    fn two_different_flowers_side_by_side_change_bank_in_the_gap_and_back_on_every_line() {
+        let extents = disc(16);
+        let plan =
+            plan([Some(shape((152, 100), 0xE6, &extents)), Some(shape((200, 100), 0xE9, &extents))], 0);
+        // Il disco va dalla riga 105 alla 135 dello schermo: le righe 53–67 del semiquadro pari.
+        assert_eq!(plan.lines, (53, 67));
+        assert_eq!(plan.blind, 0);
+        let changes = plan.changes();
+        assert_eq!(changes.len(), 2 * 15);
+        // Riga 106, quattordici sopra il centro: il disco comincia al pixel 13.
+        assert_eq!(changes[0], Change { line: 53, at: 0, value: 0xE6, limit: 152 + 13 - 1 });
+        assert!(
+            changes[1..]
+                .chunks(2)
+                .all(|pair| pair[0].value == 0xE9 && i16::from(pair[0].at) == clock_of(192))
+        );
+        assert!(changes[2..].chunks(2).all(|pair| pair[0].value == 0xE6 && pair[0].at == 0));
+        // Ogni riga dispari dello schermo, ma solo quelle in cui si vede un fiore.
+        let odd = super::plan(
+            [Some(shape((152, 100), 0xE6, &extents)), Some(shape((200, 100), 0xE9, &extents))],
+            1,
+        );
+        assert_eq!(odd.lines, (52, 67));
+    }
+
+    #[test]
+    fn flowers_of_one_kind_or_alone_take_one_bank_from_their_first_line() {
+        let extents = disc(16);
+        let same =
+            plan([Some(shape((152, 100), 0xE6, &extents)), Some(shape((200, 100), 0xE6, &extents))], 0);
+        assert_eq!(same.changes(), &[Change { line: 53, at: 0, value: 0xE6, limit: 164 }]);
+        let alone = plan([None, Some(shape((200, 100), 0xE9, &extents))], 0);
+        assert_eq!((alone.lines, alone.changes()[0].value, alone.len), ((53, 67), 0xE9, 1));
+        assert_eq!(plan([None, None], 0), Plan::EMPTY);
+    }
+
+    #[test]
+    fn one_above_the_other_changes_bank_at_the_start_of_the_lower_lines() {
+        let extents = disc(20);
+        let plan =
+            plan([Some(shape((152, 100), 0xE6, &extents)), Some(shape((160, 140), 0xE9, &extents))], 0);
+        assert_eq!(plan.blind, 0);
+        assert_eq!(
+            plan.changes()[1..],
+            [Change { line: 71, at: 0, value: 0xE9, limit: 160 + 12 - 1 }],
+            "{:?}",
+            plan.changes()
+        );
+    }
+
+    #[test]
+    fn lines_where_the_flowers_touch_have_no_point_and_stay_to_the_left_one() {
+        let extents = disc(20);
+        let plan =
+            plan([Some(shape((152, 100), 0xE6, &extents)), Some(shape((190, 110), 0xE9, &extents))], 0);
+        assert!(plan.blind > 0);
+        assert!(plan.changes().iter().all(|change| change.at == 0 || change.value == 0xE9));
+    }
+
     fn grey(level: u8) -> [u8; 3] {
         [level, level, level]
-    }
-
-    #[test]
-    fn two_different_flowers_one_above_the_other_change_bank_at_the_first_line_of_the_lower() {
-        // Il satellite sopra, dalla riga 100, il perno sotto dalla 140.
-        let banks = pair_banks([Some((2, 140, 40)), Some((5, 100, 40))], 0);
-        assert_eq!(banks, Some(PairBanks::Split { upper: 5, lower: 2, line: 70 }));
-        assert_eq!(
-            pair_banks([Some((2, 141, 39)), Some((5, 101, 40))], 0),
-            Some(PairBanks::Split { upper: 5, lower: 2, line: 71 }),
-            "la riga 141 è dispari: nel semiquadro delle pari il fiore comincia alla 142"
-        );
-        assert_eq!(
-            pair_banks([Some((2, 141, 39)), Some((5, 101, 40))], 1),
-            Some(PairBanks::Split { upper: 5, lower: 2, line: 70 })
-        );
-    }
-
-    #[test]
-    fn two_different_flowers_on_the_same_lines_share_a_merged_bank() {
-        assert_eq!(pair_banks([Some((2, 100, 40)), Some((5, 100, 40))], 0), Some(PairBanks::Merged));
-        assert_eq!(
-            pair_banks([Some((2, 120, 40)), Some((5, 100, 40))], 1),
-            Some(PairBanks::Merged),
-            "a metà rotazione"
-        );
-    }
-
-    #[test]
-    fn one_flower_or_two_of_a_kind_need_one_bank() {
-        assert_eq!(pair_banks([Some((3, 100, 40)), Some((3, 100, 40))], 0), Some(PairBanks::One(3)));
-        assert_eq!(pair_banks([None, Some((4, 16, 10))], 0), Some(PairBanks::One(4)));
-        assert_eq!(pair_banks([Some((1, 16, 10)), None], 1), Some(PairBanks::One(1)));
-        assert_eq!(pair_banks([None, None], 0), None);
     }
 
     #[test]
@@ -1063,5 +1207,278 @@ mod tests {
         assert_eq!(visible((64, FIELD.y - 40), 40), None);
         assert_eq!(visible((64, FIELD.bottom() - 10), 40), Some(((64, FIELD.bottom() - 10), 0..10)));
         const { assert!(FIELD.y >= FIRST_ROW) };
+    }
+}
+
+#[cfg(test)]
+mod sweep {
+    use super::*;
+    use crate::copper;
+    use crate::formats::Banks;
+    use crate::motion::{TURN, cosine, sine};
+
+    const SEASONS: [&str; 4] = ["spring", "summer", "autumn", "winter"];
+
+    /// Gli estremi delle righe di ogni fotogramma di ogni fiore della stagione, dai file veri.
+    fn extents(season: &str) -> Vec<Vec<[[u8; 2]; SIDE]>> {
+        let path = format!("{}/../../assets/build/amiga/sprites-{season}.hhb", env!("CARGO_MANIFEST_DIR"));
+        let file = std::fs::read(path).unwrap();
+        let banks = Banks::parse(&file).unwrap();
+        (0..usize::from(banks.flowers))
+            .map(|flower| {
+                (0..usize::from(banks.frames))
+                    .map(|frame| {
+                        let mut bytes = vec![0; banks.bytes() + 2 * SIDE];
+                        crate::unpack::unpack(banks.packed(flower, frame).unwrap(), &mut bytes).unwrap();
+                        let mut rows = [[0; 2]; SIDE];
+                        for (row, pair) in rows.iter_mut().zip(bytes[banks.bytes()..].chunks(2)) {
+                            *row = [pair[0], pair[1]];
+                        }
+                        rows
+                    })
+                    .collect()
+            })
+            .collect()
+    }
+
+    /// Le righe senza punto della coppia `kinds` nel fotogramma `frame`, con il satellite
+    /// all'angolo `angle` e il perno a `halves` mezzi pixel da x = 200, nei due semiquadri.
+    fn blind(
+        all: &[Vec<[[u8; 2]; SIDE]>],
+        kinds: (usize, usize),
+        frame: usize,
+        angle: i32,
+        halves: i32,
+    ) -> u16 {
+        let round = |value: i32, unit: i32| (value + unit / 2).div_euclid(unit);
+        // Come `motion`: in 1/256 di pixel, al mezzo pixel in orizzontale e al pixel in verticale.
+        let x = 200 * 256 + halves * 128 + 48 * 256 * cosine(angle) / 16_384;
+        let y = 200 * 256 - 40 * 256 * sine(angle) / 16_384;
+        let satellite = round(x, 128);
+        let shape = |corner: (i32, i32), half: bool, kind: usize| Shape {
+            corner: (i16::try_from(corner.0).unwrap(), i16::try_from(corner.1).unwrap()),
+            rows: (0, SIDE),
+            half,
+            bank: 0xE4 + u16::try_from(kind).unwrap(),
+            extents: &all[kind][frame],
+        };
+        let shapes = [
+            Some(shape((200 + halves / 2, 200), halves % 2 == 1, kinds.0)),
+            Some(shape((satellite.div_euclid(2), round(y, 256)), satellite % 2 == 1, kinds.1)),
+        ];
+        plan(shapes, 0).blind + plan(shapes, 1).blind
+    }
+
+    /// Il copper che legge la lista vera 0 di `program`, con lo schermo dalla riga `top` del
+    /// fascio, e i blocchi dei posti come li scrive il gioco: i cambi di `plan` messi come dice
+    /// `placed`, poi il ritorno. Ogni istruzione prende [`copper::CLOCKS_PER_INSTRUCTION`] colour
+    /// clock, un salto in più [`copper::JUMP_CLOCKS`]; un'attesa confronta gli 8 bit bassi della
+    /// riga del fascio. I `MOVE` di `BPLCON4`, quando valgono (colour clock dalla riga 0 dello
+    /// schermo) e il valore.
+    fn copper_moves(
+        program: &copper::Program,
+        top: u16,
+        plan: &Plan,
+        placed: &copper::Placed,
+    ) -> Vec<(i32, u16)> {
+        use copper::{CLOCKS_PER_INSTRUCTION as STEP, JUMP_CLOCKS, LINE_CLOCKS, registers};
+        let mut list = vec![0_u16; copper::LIST_WORDS];
+        let length = copper::raw(program, top, 0, |at, word| list[at] = word);
+        let screen = top;
+        let top = i32::from(top);
+        // Dal vertical blank: il copper comincia prima della prima riga dello schermo.
+        let mut clock = -20 * LINE_CLOCKS;
+        let mut moves = Vec::new();
+        let wait = |clock: i32, word: u16| -> i32 {
+            let (vp, hp) = (i32::from(word >> 8), i32::from(word & 0xFE));
+            let mut at = clock + STEP;
+            loop {
+                let (line, h) = (at.div_euclid(LINE_CLOCKS), at.rem_euclid(LINE_CLOCKS));
+                let v = (top + line) & 0xFF;
+                if top + line >= 312 {
+                    return i32::MAX / 2;
+                }
+                if (v, h) >= (vp, hp) {
+                    return at;
+                }
+                at = if v == vp { line * LINE_CLOCKS + hp } else { (line + 1) * LINE_CLOCKS };
+            }
+        };
+        let mut entry = 0;
+        let mut at = 0;
+        while at + 1 < length {
+            let (first, second) = (list[at], list[at + 1]);
+            at += 2;
+            if first & 1 == 1 {
+                if first == 0xFFFF {
+                    break;
+                }
+                clock = wait(clock, first);
+                continue;
+            }
+            match first {
+                registers::BPLCON4 => moves.push((clock, second)),
+                0x086 => entry = usize::from(second),
+                0x08A => {
+                    clock += STEP + JUMP_CLOCKS;
+                    let (from, to) = placed.blocks[entry];
+                    for change in &plan.changes()[usize::from(from)..usize::from(to)] {
+                        clock = wait(clock, copper::wait_word(screen, change.line, change.at));
+                        moves.push((clock, change.value));
+                        clock += STEP;
+                    }
+                    clock += 2 * STEP + JUMP_CLOCKS;
+                }
+                _ => {}
+            }
+            clock += STEP;
+        }
+        moves
+    }
+
+    /// I pixel dei fiori di `shapes` nel semiquadro `parity` che il copper di `moves` non mostra
+    /// col banco del loro fiore, anche se cambia un pixel prima o dopo; senza le righe in cui
+    /// due fiori diversi non lasciano un punto. E quanti pixel si sono guardati.
+    fn wrong_pixels(shapes: &[Option<Shape>; 2], parity: u8, moves: &[(i32, u16)]) -> (u32, u32) {
+        use copper::LINE_CLOCKS;
+        let bank_at = |clock: i32| {
+            let after = moves.partition_point(|(at, _)| *at <= clock);
+            moves.get(after.wrapping_sub(1)).map_or(copper::BPLCON4_BANKS, |(_, value)| *value)
+        };
+        let (mut wrong, mut seen) = (0, 0);
+        for y in (i16::from(parity)..512).step_by(2) {
+            let spans: Vec<((i16, i16), u16)> = shapes
+                .iter()
+                .flatten()
+                .filter_map(|shape| span(shape, y).map(|span| (span, shape.bank)))
+                .collect();
+            if let [(one, a), (other, b)] = spans[..] {
+                let (left, right) = if one.0 <= other.0 { (one, other) } else { (other, one) };
+                if a != b && switch_point(left.1, right.0).is_none() {
+                    continue;
+                }
+            }
+            for shape in shapes.iter().flatten() {
+                let Some((first, last)) = span(shape, y) else { continue };
+                for x in first..=last {
+                    let line = i32::from(y / 2);
+                    let pixel = |x: i16| line * LINE_CLOCKS + (i32::from(x) + copper::SWITCH_ORIGIN) / 4;
+                    seen += 1;
+                    // Il pixel x prende il banco scritto dopo l'attesa al colour clock (x + SWITCH_ORIGIN) / 4.
+                    if [x - 1, x, x + 1].iter().any(|x| bank_at(pixel(*x)) != shape.bank) {
+                        wrong += 1;
+                    }
+                }
+            }
+        }
+        (wrong, seen)
+    }
+
+    #[test]
+    fn every_pixel_of_the_falling_pair_takes_the_bank_of_its_flower_down_the_whole_screen() {
+        let all = extents("summer");
+        let mut program = copper::Program::new(&[]);
+        program.set_jumps(0, 0, core::array::from_fn(|entry| u16::try_from(entry).unwrap()));
+        let top = 44;
+        let (mut wrong, mut seen, mut late) = (0, 0, 0);
+        // La coppia che cade per tutto lo schermo, ogni riga, girata a ogni ottavo di giro e al
+        // mezzo pixel: passa da tutte le fasce, dalle loro ricariche e dalla riga 255 del fascio.
+        for (kinds, y) in
+            [(1, 2), (4, 0), (2, 5)].into_iter().flat_map(|kinds| (0..500).map(move |y| (kinds, y)))
+        {
+            for (turn, halves) in [(0, 0), (1, 1), (2, 2), (3, 3), (4, 4), (5, 5), (6, 7), (7, 9)] {
+                let angle = turn * TURN / 8;
+                // Aperti, girati di 30° e di 60°, in bocciolo.
+                let frame = [0, 4, 5, 3][usize::try_from(turn).unwrap() % 4];
+                let round = |value: i32, unit: i32| (value + unit / 2).div_euclid(unit);
+                let x = 230 * 256 + halves * 128 + 48 * 256 * cosine(angle) / 16_384;
+                let dy = -40 * 256 * sine(angle) / 16_384;
+                let satellite = round(x, 128);
+                // Come `visible`: si vedono solo le righe nel campo.
+                let field = (i32::from(crate::look::FIELD.y), i32::from(crate::look::FIELD.bottom()));
+                let shape = |corner: (i32, i32), half: bool, kind: usize| Shape {
+                    corner: (i16::try_from(corner.0).unwrap(), i16::try_from(corner.1).unwrap()),
+                    rows: (
+                        usize::try_from((field.0 - corner.1).clamp(0, 40)).unwrap(),
+                        usize::try_from((field.1 - corner.1).clamp(0, 40)).unwrap(),
+                    ),
+                    half,
+                    bank: copper::flower_bplcon4(kind),
+                    extents: &all[kind][frame],
+                };
+                let shapes = [
+                    Some(shape((230 + halves / 2, y), halves % 2 == 1, kinds.0)),
+                    Some(shape((satellite.div_euclid(2), y + round(dy, 256)), satellite % 2 == 1, kinds.1)),
+                ];
+                for parity in 0..2 {
+                    let plan = plan(shapes, parity);
+                    let placed = program.pair(top, &plan, |_, _| {});
+                    late += u32::from(placed.late);
+                    let moves = copper_moves(&program, top, &plan, &placed);
+                    let (bad, all) = wrong_pixels(&shapes, parity, &moves);
+                    wrong += bad;
+                    seen += all;
+                }
+            }
+        }
+        assert_eq!((wrong, late), (0, 0), "di {seen} pixel");
+        assert!(seen > 10_000_000, "{seen}");
+    }
+
+    #[test]
+    fn two_different_flowers_side_by_side_always_have_a_point_in_every_season() {
+        for season in SEASONS {
+            let all = extents(season);
+            for (one, other) in (0..6).flat_map(|one| (0..6).map(move |other| (one, other))) {
+                // Aperti, e mentre nascono: a destra e a sinistra, a ogni mezzo pixel.
+                for (frame, angle, halves) in (0..4).flat_map(|frame| {
+                    [0, TURN / 2]
+                        .into_iter()
+                        .flat_map(move |angle| (0..32).map(move |halves| (frame, angle, halves)))
+                }) {
+                    assert_eq!(
+                        blind(&all, (one, other), frame, angle, halves),
+                        0,
+                        "{season} {one} {other} {frame}"
+                    );
+                }
+            }
+        }
+    }
+
+    /// Le righe senza punto mentre la coppia gira: tutti i fiori diversi di ogni stagione, ogni
+    /// fotogramma, ogni grado, ogni mezzo pixel. Per il rapporto: `cargo test --release sweep --
+    /// --ignored --nocapture`.
+    #[test]
+    #[ignore = "una misura, lunga"]
+    fn turning_pairs_without_a_point() {
+        let (mut poses, mut without, mut lines, mut worst) = (0_u32, 0_u32, 0_u32, 0);
+        let mut by_frame = [0_u32; 6];
+        let mut by_degree = [0_u32; 360];
+        for season in SEASONS {
+            let all = extents(season);
+            for (one, other) in (0..6).flat_map(|one| (0..6).map(move |other| (one, other))) {
+                if one == other {
+                    continue;
+                }
+                for (frame, degrees, halves) in (0..6).flat_map(|frame| {
+                    (0..360).flat_map(move |degrees| (0..32).map(move |halves| (frame, degrees, halves)))
+                }) {
+                    let blind = blind(&all, (one, other), frame, degrees * TURN / 360, halves);
+                    poses += 2;
+                    if blind > 0 {
+                        without += 1;
+                        lines += u32::from(blind);
+                        worst = worst.max(blind);
+                        by_frame[frame] += 1;
+                        by_degree[usize::try_from(degrees).unwrap()] += 1;
+                    }
+                }
+            }
+        }
+        println!("pose {poses}, con righe senza punto {without}, righe {lines}, al più {worst} in una posa");
+        println!("per fotogramma {by_frame:?}");
+        let tens: Vec<u32> = by_degree.chunks(10).map(|ten| ten.iter().sum()).collect();
+        println!("per decine di gradi {tens:?}");
     }
 }

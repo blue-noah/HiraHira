@@ -9,7 +9,7 @@
 
 use crate::blits::Queue;
 use crate::blitter::Surface;
-use crate::copper::{self, Channel, Program};
+use crate::copper::{self, Channel, Placed, Plan, Program};
 use crate::hooks::{Hooks, Planes};
 use crate::sprites::{Chain, DUMMY_LINE, Origin, Target, Write};
 use crate::sys::exec;
@@ -186,6 +186,15 @@ const CUSTOM: u32 = 0x00DF_F000;
 ///   il vertical blank ([`Display::commit`]) si scrive per ogni canale la catena intera se cambia
 ///   l'immagine, solo le due parole di controllo se il pezzo si sposta, e il puntatore del canale
 ///   nelle due liste del copper se cambia la variante.
+/// - **I banchi della coppia**: i cambi di `BPLCON4` riga per riga che non stanno nei posti fissi
+///   della lista vanno in blocchi fuori dalla lista ([`crate::copper`]), in una Chip RAM a parte,
+///   tutta in una pagina di 64 KB ([`Jumps`]): ogni posto salta sempre, al suo blocco o al suo
+///   ritorno, e il gioco cambia solo la metà bassa dell'indirizzo, una parola. Così il copper, anche
+///   se legge la lista mentre il gioco la scrive, salta sempre a un blocco intero. I blocchi si
+///   scrivono quando si prepara il semiquadro, nell'area che i salti non indicano
+///   ([`Display::write_pair`]); dopo il vertical blank restano le parole dei posti fissi e i salti
+///   ([`Display::jump_pair`]). Il blocco dell'ultimo posto prima della riga 256 del fascio torna
+///   all'attesa della riga 255 ([`crate::copper::Program::resume`]).
 #[derive(Debug)]
 struct Sprites {
     /// In Chip RAM: le `SimpleSprite` dei canali prenotati, poi le catene, allineate a 8 byte per
@@ -202,7 +211,30 @@ struct Sprites {
     whole: [bool; 2],
     /// Dove punta ogni canale: la catena vuota o una delle sue due varianti.
     pointed: [Target; CHANNELS],
+    /// I salti della coppia.
+    jumps: Jumps,
 }
+
+/// La Chip RAM dei salti della coppia, in una pagina di 64 KB: per ognuna delle due liste vere i
+/// ritorni dei posti, tre istruzioni l'uno, poi due aree per i blocchi. Il gioco scrive i blocchi
+/// di un semiquadro nell'area che la lista non usa, poi fa saltare lì i posti: l'altra area resta
+/// intera finché il copper può leggerla, fino al vertical blank dopo.
+#[derive(Debug)]
+struct Jumps {
+    memory: Ptr,
+    /// L'area dei blocchi di ogni lista in cui saltano i posti ora.
+    area: [usize; 2],
+}
+
+/// Le parole del ritorno di un posto: `COP2LCH`, `COP2LCL` e `COPJMP2`.
+const RETURN_WORDS: usize = 6;
+/// Le parole di un'area di blocchi: per ogni cambio un'attesa e un `MOVE`, e il ritorno di ogni
+/// posto.
+const AREA_WORDS: usize = 4 * copper::MAX_CHANGES + RETURN_WORDS * copper::ENTRIES;
+/// Le parole dei salti di una lista: i ritorni e le due aree.
+const JUMP_LIST_WORDS: usize = RETURN_WORDS * copper::ENTRIES + 2 * AREA_WORDS;
+#[allow(clippy::cast_possible_truncation, reason = "circa 3 KB")]
+const JUMPS_BYTES: u32 = (2 * JUMP_LIST_WORDS * 2) as u32;
 
 /// La Chip RAM degli sprite: le `SimpleSprite` in 96 byte, poi le catene, due per canale, una per
 /// ciascuna delle due righe su due ([`crate::sprites::Shown`]), poi la catena vuota e le liste.
@@ -425,6 +457,7 @@ impl Display {
         if memory.is_null() {
             return None;
         }
+        let jumps = alloc_in_page(JUMPS_BYTES);
         let mut sprites = Sprites {
             memory,
             taken: [false; CHANNELS],
@@ -433,7 +466,12 @@ impl Display {
             current: 0,
             whole: [false; 2],
             pointed: [Target::Variant(0); CHANNELS],
+            jumps: Jumps { memory: jumps, area: [0; 2] },
         };
+        if jumps.is_null() {
+            sprites.release(self.gfx);
+            return None;
+        }
         for (index, (taken, number)) in sprites.taken.iter_mut().zip(NUMBERS).enumerate() {
             // SAFETY: la SimpleSprite sta nella nostra Chip RAM finché il canale è nostro.
             let got = unsafe { self.gfx.get_sprite(memory.add(index * offsets::SIMPLE_SPRITE_SIZE), number) };
@@ -456,6 +494,7 @@ impl Display {
         });
         // I colori tornano neri: li rimette il gioco, che li ricarica dopo aver aperto lo schermo.
         program.rebuild(&channels);
+        sprites.install_jumps(program);
         let gfx = self.gfx;
         // SAFETY: lo schermo è aperto; la UCopList è nostra finché non la si dà al ViewPort, che
         // poi la libera con lo schermo.
@@ -491,7 +530,7 @@ impl Display {
         #[allow(clippy::cast_ptr_alignment, reason = "AllocMem allinea a 8 byte")]
         let list = sprites.list(sprites.current).cast::<u16>();
         let mut wrong = 0;
-        copper::raw(program, sprites.origin.v, |at, word| {
+        copper::raw(program, sprites.origin.v, sprites.current, |at, word| {
             // SAFETY: la nostra lista, lunga LIST_WORDS parole.
             wrong += usize::from(unsafe { list.add(at).read_volatile() } != word);
         });
@@ -643,6 +682,94 @@ impl Display {
         let beam = self.gfx.v_beam_pos() & 0x1FF;
         let dummy = u32::from(sprites.origin.v) + u32::try_from(DUMMY_LINE).unwrap_or(0);
         (dummy..300).contains(&beam)
+    }
+
+    /// Vero se il fascio ha passato la riga `line` dello schermo, o è già nel vertical blank.
+    #[must_use]
+    pub fn beam_below(&self, line: u16) -> bool {
+        let Some(sprites) = &self.sprites else {
+            return true;
+        };
+        let top = u32::from(sprites.origin.v);
+        let beam = self.gfx.v_beam_pos() & 0x1FF;
+        beam > top + u32::from(line) || beam < top
+    }
+
+    /// Scrive i blocchi dei banchi della coppia `plan`, messi da `program` come dice `placed`, per
+    /// tutte e due le liste, nell'area che i salti non indicano: si può fare prima del vertical
+    /// blank, mentre il copper legge l'altra. Dice dove salterà ogni posto di ogni lista, la metà
+    /// bassa dell'indirizzo, per [`Display::jump_pair`].
+    pub fn write_pair(
+        &mut self,
+        program: &mut Program,
+        plan: &Plan,
+        placed: &Placed,
+    ) -> [[u16; copper::ENTRIES]; 2] {
+        let mut lows = [[0; copper::ENTRIES]; 2];
+        let Some(sprites) = &mut self.sprites else {
+            return lows;
+        };
+        let top = sprites.origin.v;
+        let changes = plan.changes();
+        for (list, lows) in lows.iter_mut().enumerate() {
+            let area = 1 - sprites.jumps.area[list];
+            let words = sprites.jump_words(list);
+            let block = words.wrapping_add(RETURN_WORDS * copper::ENTRIES + area * AREA_WORDS);
+            let mut at = 0;
+            for (entry, (&(from, to), low)) in placed.blocks.iter().zip(lows.iter_mut()).enumerate() {
+                let mine = changes.get(usize::from(from)..usize::from(to)).unwrap_or(&[]);
+                let target = if mine.is_empty() || at + 4 * mine.len() + RETURN_WORDS > AREA_WORDS {
+                    words.wrapping_add(entry * RETURN_WORDS)
+                } else {
+                    let start = block.wrapping_add(at);
+                    for change in mine {
+                        let instruction = [
+                            copper::wait_word(top, change.line, change.at),
+                            0xFFFE,
+                            copper::registers::BPLCON4,
+                            change.value,
+                        ];
+                        for (offset, word) in instruction.into_iter().enumerate() {
+                            // SAFETY: dentro l'area, lunga AREA_WORDS parole, che il copper non legge.
+                            unsafe { block.add(at + offset).write_volatile(word) };
+                        }
+                        at += 4;
+                    }
+                    let back = program.resume(top, entry);
+                    let address = sprites.list(list) as u32 + 2 * u32::try_from(back).unwrap_or(0);
+                    // SAFETY: come sopra, il ritorno dopo i cambi.
+                    unsafe { write_return(block.add(at), address) };
+                    at += RETURN_WORDS;
+                    start
+                };
+                #[allow(clippy::cast_possible_truncation, reason = "la metà bassa dell'indirizzo")]
+                {
+                    *low = target as u32 as u16;
+                }
+            }
+        }
+        lows
+    }
+
+    /// Fa saltare i posti di tutte e due le liste dove dice `lows`, ai blocchi scritti da
+    /// [`Display::write_pair`]: una parola l'uno, solo dove cambia, subito dopo il vertical blank.
+    /// Arrivano in questo semiquadro se il copper non è ancora ai loro posti.
+    pub fn jump_pair(&mut self, program: &mut Program, lows: &[[u16; copper::ENTRIES]; 2]) {
+        let Some(sprites) = &mut self.sprites else {
+            return;
+        };
+        let top = sprites.origin.v;
+        for (list, lows) in lows.iter().enumerate() {
+            #[allow(clippy::cast_ptr_alignment, reason = "AllocMem allinea a 8 byte")]
+            let target = sprites.list(list).cast::<u16>();
+            for (entry, &low) in lows.iter().enumerate() {
+                if let Some((word, value)) = program.jump(top, list, entry, low) {
+                    // SAFETY: il valore del `MOVE` di `COP2LCL` del posto, nella nostra lista.
+                    unsafe { target.add(word).write_volatile(value) };
+                }
+            }
+            sprites.jumps.area[list] = 1 - sprites.jumps.area[list];
+        }
     }
 
     /// Scrive le parole `words`, posizione e valore, in tutte e due le nostre liste del copper:
@@ -957,11 +1084,43 @@ impl Sprites {
         self.memory.wrapping_add(EMPTY_AT + EMPTY_WORDS * 2 + index * LIST_WORDS * 2)
     }
 
+    /// Le parole dei salti della lista `list`: i ritorni, poi le due aree.
+    fn jump_words(&self, list: usize) -> *mut u16 {
+        #[allow(clippy::cast_ptr_alignment, reason = "AllocMem allinea a 8 byte")]
+        self.jumps.memory.wrapping_add(list * JUMP_LIST_WORDS * 2).cast::<u16>()
+    }
+
+    /// Scrive i ritorni dei posti di tutte e due le liste, all'istruzione dopo il loro salto, e fa
+    /// saltare lì tutti i posti: il programma senza cambi.
+    fn install_jumps(&mut self, program: &mut Program) {
+        let top = self.origin.v;
+        #[allow(clippy::cast_possible_truncation, reason = "la metà alta dell'indirizzo")]
+        let page = (self.jumps.memory as u32 >> 16) as u16;
+        for list in 0..2 {
+            let words = self.jump_words(list);
+            let mut lows = [0; copper::ENTRIES];
+            for (entry, low) in lows.iter_mut().enumerate() {
+                let back = program.resume(top, entry);
+                let address = self.list(list) as u32 + 2 * u32::try_from(back).unwrap_or(0);
+                let at = words.wrapping_add(entry * RETURN_WORDS);
+                // SAFETY: i ritorni stanno all'inizio dei salti della lista; il copper non li legge
+                // ancora.
+                unsafe { write_return(at, address) };
+                #[allow(clippy::cast_possible_truncation, reason = "la metà bassa dell'indirizzo")]
+                {
+                    *low = at as u32 as u16;
+                }
+            }
+            program.set_jumps(list, page, lows);
+            self.jumps.area[list] = 0;
+        }
+    }
+
     /// Scrive `program` nella lista `index`.
     fn write_list(&self, index: usize, program: &Program) {
         #[allow(clippy::cast_ptr_alignment, reason = "AllocMem allinea a 8 byte")]
         let target = self.list(index).cast::<u16>();
-        copper::raw(program, self.origin.v, |at, word| {
+        copper::raw(program, self.origin.v, index, |at, word| {
             // SAFETY: la nostra lista, lunga LIST_WORDS parole.
             unsafe { target.add(at).write_volatile(word) };
         });
@@ -979,7 +1138,57 @@ impl Sprites {
             unsafe { exec::free_mem(self.memory, SPRITES_BYTES) };
             self.memory = core::ptr::null_mut();
         }
+        if !self.jumps.memory.is_null() {
+            // SAFETY: allocata da `take_sprites` con questa misura; il copper non la legge più.
+            unsafe { exec::free_mem(self.jumps.memory, JUMPS_BYTES) };
+            self.jumps.memory = core::ptr::null_mut();
+        }
     }
+}
+
+/// Il ritorno di un blocco in `at`, sei parole: salta all'indirizzo `address` della lista.
+///
+/// # Safety
+///
+/// `at` è dentro la Chip RAM dei salti, con sei parole libere.
+unsafe fn write_return(at: *mut u16, address: u32) {
+    #[allow(clippy::cast_possible_truncation, reason = "le due metà dell'indirizzo")]
+    let words = [
+        copper::registers::COP2LCH,
+        (address >> 16) as u16,
+        copper::registers::COP2LCL,
+        address as u16,
+        copper::registers::COPJMP2,
+        0,
+    ];
+    for (offset, word) in words.into_iter().enumerate() {
+        // SAFETY: dal chiamante.
+        unsafe { at.add(offset).write_volatile(word) };
+    }
+}
+
+/// `bytes` byte di Chip RAM che stanno in una pagina di 64 KB, o nulla: si riprova qualche volta, e
+/// i blocchi che passano da una pagina all'altra si liberano alla fine.
+fn alloc_in_page(bytes: u32) -> Ptr {
+    let mut rejected: [Ptr; 4] = [core::ptr::null_mut(); 4];
+    let mut found = core::ptr::null_mut();
+    for slot in &mut rejected {
+        let memory = exec::alloc_mem(bytes, exec::MEMF_CHIP | exec::MEMF_CLEAR);
+        if memory.is_null() {
+            break;
+        }
+        let start = memory as u32;
+        if start >> 16 == (start + bytes - 1) >> 16 {
+            found = memory;
+            break;
+        }
+        *slot = memory;
+    }
+    for memory in rejected.into_iter().filter(|memory| !memory.is_null()) {
+        // SAFETY: appena allocata qui sopra con questa misura, non la usa nessuno.
+        unsafe { exec::free_mem(memory, bytes) };
+    }
+    found
 }
 
 /// Le parole di una lista del copper del sistema, fino alla fine compresa.

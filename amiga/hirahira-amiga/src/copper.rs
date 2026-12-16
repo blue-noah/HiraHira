@@ -16,10 +16,27 @@
 //! **Cosa carica la lista in cima**, prima della prima riga del campo: i puntatori dei canali
 //! alle loro catene con la riga finta, `BPLCON4` con i banchi degli sprite, i colori della prima
 //! fascia, gli 8 colori dello sboccio (24–31) e i due banchi degli sprite (224–255): con 6 piani
-//! la lista di sistema carica solo i colori 0–63. Poi, a ogni fascia, il gruppo che cambia, e un
-//! posto per cambiare a una riga il banco di `BPLCON4` della coppia che cade ([`SPLITS`],
-//! [`Program::split_banks`]). Dopo il campo i banchi dei fiori, 64–175: servono solo agli sprite
-//! della coppia, nel campo, e i registri li tengono fino al semiquadro dopo.
+//! la lista di sistema carica solo i colori 0–63. Poi, a ogni fascia, il gruppo che cambia, e i
+//! posti per cambiare il banco di `BPLCON4` della coppia che cade ([`ENTRIES`], [`Program::pair`]).
+//! Dopo il campo i banchi dei fiori, 64–175: servono solo agli sprite della coppia, nel campo, e i
+//! registri li tengono fino al semiquadro dopo.
+//!
+//! **I banchi della coppia** cambiano riga per riga, anche a metà riga: ogni fiore prende i colori
+//! dal suo banco, e due fiori diversi sulle stesse righe si dividono la riga in un punto vuoto tra
+//! loro, sulla griglia di 8 pixel del copper ([`Plan`]). All'inizio di ogni posto di [`SPLITS`] la
+//! lista ha un `MOVE` di `BPLCON4` per l'inizio della riga; nelle due righe della ricarica di una
+//! fascia, dentro la ricarica, tre posti fissi, attesa e `MOVE`, per il punto della prima riga,
+//! l'inizio della seconda e il suo punto ([`RELOAD_CUTS`]); poi un salto, `COP2LC` e `COPJMP2`, a
+//! un blocco fuori dalla lista con gli altri cambi del posto, che torna con un altro salto. Senza
+//! cambi il salto va a un blocco che torna e basta. Blocchi e ritorni sono del gioco
+//! ([`crate::display`]), qui c'è solo dove stanno i salti ([`Instruction::Jump`]) e dove tornano
+//! ([`Program::resume`]): il blocco dell'ultimo posto prima della riga 256 del fascio torna
+//! all'attesa della riga 255, perché le attese dopo hanno solo gli 8 bit bassi della riga.
+//!
+//! **Il tempo del copper**: ogni istruzione prende [`CLOCKS_PER_INSTRUCTION`] colour clock con 6
+//! piani hires, e un `MOVE` dopo un'attesa cambia il pixel della posizione dell'attesa (misurato in
+//! Copperline: 0 ± 1 pixel). [`Program::pair`] rifà il conto per ogni cambio, e dice quanti
+//! arrivano dopo il loro ultimo pixel.
 //!
 //! **Le dissolvenze** cambiano i valori delle istruzioni, non le istruzioni: [`Program::colour`]
 //! dice quali istruzioni portano un colore, e il gioco le riscrive nella lista che non è sullo
@@ -76,6 +93,31 @@ pub const WRAP_LINE: u16 = 256 - 44;
 /// La riga dopo il campo: da qui il copper carica i banchi dei fiori, che servono solo nel campo e
 /// restano nei registri fino al semiquadro dopo.
 pub const FLOWER_LINE: u16 = 248;
+/// I posti della coppia, uno per riga di [`SPLITS`].
+pub const ENTRIES: usize = BANDS + 1;
+/// Le istruzioni della ricarica di un gruppo: `BPLCON3`, i 16 colori alti, `BPLCON3` con `LOCT`, i
+/// 16 bassi e `BPLCON3` di base.
+pub const RELOAD_MOVES: usize = 3 + 2 * GROUP;
+/// Dopo quante istruzioni della ricarica stanno i tre posti fissi della coppia: il punto della
+/// prima riga della fascia, l'inizio della seconda e il suo punto. Contati con
+/// [`CLOCKS_PER_INSTRUCTION`]: il primo arriva prima del colour clock 108 (il primo punto possibile,
+/// 8 pixel dopo un fiore all'orlo sinistro del campo), il secondo prima del primo pixel della riga
+/// dopo anche se il primo punto è all'orlo destro, e la ricarica finisce prima del primo pixel
+/// della terza riga, che è la prima a usarla.
+pub const RELOAD_CUTS: [usize; 3] = [7, 21, 24];
+/// I colour clock di un'istruzione del copper con 6 piani hires: misurati, 8 per `MOVE`.
+pub const CLOCKS_PER_INSTRUCTION: i32 = 8;
+/// I colour clock in più di un salto, mentre il copper legge dal nuovo indirizzo.
+pub const JUMP_CLOCKS: i32 = 8;
+/// I colour clock di una riga PAL.
+pub const LINE_CLOCKS: i32 = 227;
+/// Da dove si vede un `MOVE` di `BPLCON4` dopo un'attesa al colour clock `at` della riga: dal
+/// pixel hires dello schermo `4 * at - SWITCH_ORIGIN`. Il `MOVE` scrive 4 colour clock dopo
+/// l'attesa, e il banco nuovo arriva 2 colour clock dopo il pixel di quel momento: misurato in
+/// Copperline con la cattura VCD dei registri e lo schermo dello stesso semiquadro.
+pub const SWITCH_ORIGIN: i32 = 248;
+/// I cambi di banco della coppia in un semiquadro, al più.
+pub const MAX_CHANGES: usize = 64;
 
 /// I registri del chipset, come offset da `$DFF000` (la `UCopList` li vuole così).
 pub mod registers {
@@ -93,6 +135,12 @@ pub mod registers {
     pub const FMODE: u16 = 0x1FC;
     /// `NO-OP`: un registro che non fa niente.
     pub const NO_OP: u16 = 0x1FE;
+    /// `COP2LCH` e `COP2LCL`: dove salta il copper con `COPJMP2`.
+    pub const COP2LCH: u16 = 0x084;
+    /// La metà bassa di `COP2LC`.
+    pub const COP2LCL: u16 = 0x086;
+    /// `COPJMP2`: scriverci fa saltare il copper a `COP2LC`.
+    pub const COPJMP2: u16 = 0x08A;
 }
 
 /// I bit di `FMODE` degli sprite larghi 64: `SPR32` e `SPAGEM`.
@@ -117,10 +165,13 @@ pub const fn flower_bplcon4(kind: usize) -> u16 {
 /// Un'istruzione della lista.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Instruction {
-    /// Aspetta la riga `line` di semiquadro del ViewPort, dall'inizio della riga.
+    /// Aspetta la riga `line` di semiquadro del ViewPort, dal colour clock `at`, pari: 0 per
+    /// l'inizio della riga.
     Wait {
         /// La riga di semiquadro.
         line: u16,
+        /// Il colour clock.
+        at: u8,
     },
     /// Scrive `value` nel registro `register`.
     Move {
@@ -129,6 +180,123 @@ pub enum Instruction {
         /// Il valore.
         value: u16,
     },
+    /// Scrive in `COP2LCL` la metà bassa del blocco del posto `entry` della coppia, diversa per
+    /// ognuna delle due liste vere ([`Program::set_jumps`]).
+    Jump {
+        /// Il posto.
+        entry: u8,
+    },
+}
+
+/// Il posto di una riga di [`SPLITS`] per i banchi della coppia: le sue istruzioni.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Entry {
+    /// La riga di semiquadro.
+    pub line: u16,
+    /// Il `MOVE` di `BPLCON4` dopo l'attesa della riga: l'inizio della riga.
+    pub start: u16,
+    /// Se la riga è la prima di una fascia, con la ricarica di un gruppo.
+    pub reload: bool,
+    /// I tre posti fissi dentro la ricarica, attesa e `MOVE` di `BPLCON4`.
+    pub slots: [(u16, u16); 3],
+    /// Il primo dei tre `MOVE` del salto: `COP2LCH`, `COP2LCL` e `COPJMP2`. Il ritorno è
+    /// all'istruzione dopo.
+    pub hook: u16,
+}
+
+/// Un cambio di banco della coppia, nel semiquadro.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Change {
+    /// La riga di semiquadro del ViewPort.
+    pub line: u16,
+    /// Il colour clock dell'attesa, pari: 0 all'inizio della riga, prima di ogni pixel.
+    pub at: u8,
+    /// Il valore di `BPLCON4`.
+    pub value: u16,
+    /// L'ultimo pixel hires dello schermo da cui il banco nuovo può cominciare senza sbagliare un
+    /// pixel del fiore che lo usa.
+    pub limit: i16,
+}
+
+/// I banchi della coppia lungo un semiquadro: le righe in cui si vede, la prima e l'ultima, e i
+/// cambi in ordine, il primo all'inizio della prima riga. Fuori da quelle righe `BPLCON4` può
+/// avere qualunque banco: lì la lista resta com'è, e un semiquadro dopo l'altro si riscrive poco.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Plan {
+    /// La prima e l'ultima riga di semiquadro in cui si vede un fiore della coppia.
+    pub lines: (u16, u16),
+    /// I cambi, per riga e colour clock.
+    pub changes: [Change; MAX_CHANGES],
+    /// Quanti cambi.
+    pub len: usize,
+    /// Le righe in cui due fiori diversi non lasciano un punto della griglia tra loro: lì uno dei
+    /// due ha i colori dell'altro.
+    pub blind: u16,
+}
+
+impl Plan {
+    /// Nessun fiore e nessun cambio.
+    pub const EMPTY: Self = Self {
+        lines: (1, 0),
+        changes: [Change { line: 0, at: 0, value: 0, limit: 0 }; MAX_CHANGES],
+        len: 0,
+        blind: 0,
+    };
+
+    /// Un banco solo, `value`, nelle righe `lines`.
+    #[must_use]
+    pub const fn single(lines: (u16, u16), value: u16) -> Self {
+        let mut plan = Self::EMPTY;
+        plan.make_single(lines, value);
+        plan
+    }
+
+    /// Diventa un banco solo, `value`, nelle righe `lines`.
+    pub const fn make_single(&mut self, lines: (u16, u16), value: u16) {
+        self.lines = lines;
+        self.changes[0] = Change { line: lines.0, at: 0, value, limit: i16::MAX };
+        self.len = 1;
+        self.blind = 0;
+    }
+
+    /// I cambi.
+    #[must_use]
+    pub fn changes(&self) -> &[Change] {
+        &self.changes[..self.len.min(MAX_CHANGES)]
+    }
+
+    /// Torna senza fiori né cambi, senza copiare i cambi.
+    pub const fn clear(&mut self) {
+        self.lines = Self::EMPTY.lines;
+        self.len = 0;
+        self.blind = 0;
+    }
+
+    /// Se dice gli stessi banchi di `other`: le righe e i cambi, senza quelli oltre la fine.
+    #[must_use]
+    pub fn same(&self, other: &Self) -> bool {
+        self.lines == other.lines && self.blind == other.blind && self.changes() == other.changes()
+    }
+
+    /// Aggiunge un cambio: falso se non c'è posto.
+    pub fn push(&mut self, change: Change) -> bool {
+        let Some(slot) = self.changes.get_mut(self.len) else {
+            return false;
+        };
+        *slot = change;
+        self.len += 1;
+        true
+    }
+}
+
+/// Dove [`Program::pair`] ha messo i cambi: per ogni posto quelli del suo blocco, come intervallo
+/// dei cambi del piano, e quanti arrivano tardi per il conto del tempo.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Placed {
+    /// I cambi del blocco di ogni posto.
+    pub blocks: [(u8, u8); ENTRIES],
+    /// I cambi che il copper fa dopo il loro ultimo pixel.
+    pub late: u16,
 }
 
 /// I quattro bit alti e i quattro bassi di ogni canale di un colore, come li vogliono i registri
@@ -197,9 +365,11 @@ pub struct Program {
     len: usize,
     painting: [[Slots; GROUP]; SETS],
     screen: [Slots; BLOOM_COUNT + SPRITE_COUNT + FLOWER_COUNT],
-    /// Le istruzioni che cambiano banco alla coppia lungo lo schermo: per ogni riga di
-    /// [`SPLITS`] l'attesa e il `MOVE` di `BPLCON4`.
-    splits: [(u16, u16); BANDS + 1],
+    /// I posti della coppia, uno per riga di [`SPLITS`].
+    entries: [Entry; ENTRIES],
+    /// La metà bassa dell'indirizzo a cui salta ogni posto, nella lista vera 0 e nella 1: il suo
+    /// blocco, o il suo ritorno se non ha cambi ([`crate::display`]).
+    jumps: [[u16; ENTRIES]; 2],
     /// L'istruzione prima della quale la lista vera aspetta la riga 255, per lo schermo che
     /// comincia alla riga del fascio `.0`: calcolata una volta.
     wrap: (u16, usize),
@@ -219,11 +389,12 @@ pub struct Channel {
 impl Program {
     /// Il programma vuoto: un valore costante, che si copia senza passare dalla pila.
     pub const EMPTY: Self = Self {
-        instructions: [Instruction::Wait { line: 0 }; MAX_INSTRUCTIONS],
+        instructions: [Instruction::Wait { line: 0, at: 0 }; MAX_INSTRUCTIONS],
         len: 0,
         painting: [[Slots { high: 0, low: 0 }; GROUP]; SETS],
         screen: [Slots { high: 0, low: 0 }; BLOOM_COUNT + SPRITE_COUNT + FLOWER_COUNT],
-        splits: [(0, 0); BANDS + 1],
+        entries: [Entry { line: 0, start: 0, reload: false, slots: [(0, 0); 3], hook: 0 }; ENTRIES],
+        jumps: [[0; ENTRIES]; 2],
         wrap: (0, 0),
     };
 
@@ -280,25 +451,39 @@ impl Program {
                 program.note(Colour::Screen(index), at, high);
             }
         });
-        // Le fasce: all'inizio della fascia `band`, il posto del suo insieme nuovo; poi, dopo i
-        // colori, il posto per cambiare il banco della coppia a una riga della fascia.
-        for (at, line) in SPLITS.into_iter().enumerate() {
+        // I posti della coppia: l'attesa della riga e il banco all'inizio della riga; nelle fasce
+        // la ricarica del posto del loro insieme nuovo, con dentro i tre posti fissi; poi il salto.
+        for (entry, line) in SPLITS.into_iter().enumerate() {
             let band = usize::from(line) / (BAND_ROWS / 2);
-            if line > 0 && usize::from(line) == band * BAND_ROWS / 2 {
-                program.wait(line);
-                let set = band + 1;
-                let slot = slot_of_set(set);
-                program.bank(1, |program, high| {
-                    for index in 0..GROUP {
-                        let at = program.colour_move(slot * GROUP + index);
-                        program.note(Colour::Painting { set, index }, at, high);
-                    }
-                });
-            }
-            let wait = program.push(Instruction::Wait { line });
-            let switch =
+            let reload = line > 0 && usize::from(line) == band * BAND_ROWS / 2;
+            program.wait(line);
+            let start =
                 program.push(Instruction::Move { register: registers::BPLCON4, value: BPLCON4_BANKS });
-            program.splits[at] = (wait, switch);
+            let mut slots = [(0, 0); 3];
+            if reload {
+                let set = band + 1;
+                let mut cut = 0;
+                for (index, (instruction, colour)) in reload_moves(set).into_iter().enumerate() {
+                    if let Some(slot) = slots.get_mut(cut)
+                        && RELOAD_CUTS[cut] == index
+                    {
+                        let wait = program.push(Instruction::Wait { line, at: 0 });
+                        let switch = program
+                            .push(Instruction::Move { register: registers::BPLCON4, value: BPLCON4_BANKS });
+                        *slot = (wait, switch);
+                        cut += 1;
+                    }
+                    let at = program.push(instruction);
+                    if let Some((colour, high)) = colour {
+                        program.note(colour, at, high);
+                    }
+                }
+            }
+            let hook = program.push(Instruction::Move { register: registers::COP2LCH, value: 0 });
+            #[allow(clippy::cast_possible_truncation, reason = "18 posti")]
+            program.push(Instruction::Jump { entry: entry as u8 });
+            program.push(Instruction::Move { register: registers::COPJMP2, value: 0 });
+            program.entries[entry] = Entry { line, start, reload, slots, hook };
         }
         // Dopo il campo i banchi dei fiori, quattro banchi di 32 colori di `BPLCON3`.
         program.wait(FLOWER_LINE);
@@ -325,7 +510,7 @@ impl Program {
     }
 
     fn wait(&mut self, line: u16) {
-        self.push(Instruction::Wait { line });
+        self.push(Instruction::Wait { line, at: 0 });
     }
 
     fn colour_move(&mut self, register: usize) -> u16 {
@@ -448,7 +633,8 @@ impl Program {
         let (mut line, mut moves, mut banked) = (0, 0, false);
         for instruction in self.instructions() {
             match *instruction {
-                Instruction::Wait { line: next } => (line, moves) = (next, 0),
+                Instruction::Wait { line: next, .. } => (line, moves) = (next, 0),
+                Instruction::Jump { .. } => moves += 1,
                 Instruction::Move { register, value } => {
                     let now = line + moves / moves_per_line.max(1);
                     moves += 1;
@@ -484,43 +670,175 @@ impl Program {
         })
     }
 
-    /// I banchi della coppia lungo lo schermo: `BPLCON4` vale `upper` dalla cima e, se c'è
-    /// `lower`, il suo valore dalla sua riga di semiquadro in giù. Le parole cambiate della lista
-    /// vera, con lo schermo che comincia alla riga `top` del fascio: la posizione e il valore.
-    pub fn split_banks(
-        &mut self,
-        top: u16,
-        upper: u16,
-        lower: Option<(u16, u16)>,
-    ) -> [(usize, u16); 2 * (BANDS + 1) + 1] {
-        let mut words = [(0, 0); 2 * (BANDS + 1) + 1];
+    /// I posti della coppia, uno per riga di [`SPLITS`].
+    #[must_use]
+    pub const fn entries(&self) -> &[Entry; ENTRIES] {
+        &self.entries
+    }
+
+    /// Fa saltare ogni posto della lista vera `list` alla metà bassa `jumps`, nella pagina di 64 KB
+    /// `page`: la metà alta, uguale per tutti i salti, così il copper non legge mai un indirizzo a
+    /// metà ([`crate::display`]).
+    pub fn set_jumps(&mut self, list: usize, page: u16, jumps: [u16; ENTRIES]) {
+        if let Some(slot) = self.jumps.get_mut(list) {
+            *slot = jumps;
+        }
+        for entry in self.entries {
+            if let Some(Instruction::Move { value, .. }) = self.instructions.get_mut(usize::from(entry.hook))
+            {
+                *value = page;
+            }
+        }
+    }
+
+    /// Cambia il salto del posto `entry` nella lista vera `list`: la parola da riscrivere, con lo
+    /// schermo che comincia alla riga `top` del fascio, e il valore; nulla se non cambia.
+    pub fn jump(&mut self, top: u16, list: usize, entry: usize, low: u16) -> Option<(usize, u16)> {
+        let slot = self.jumps.get_mut(list)?.get_mut(entry)?;
+        if *slot == low {
+            return None;
+        }
+        *slot = low;
+        let at = self.entries.get(entry)?.hook + 1;
+        Some((self.word(top, at) + 1, low))
+    }
+
+    /// La parola della lista vera dell'istruzione `at`, con lo schermo che comincia alla riga `top`
+    /// del fascio: due per istruzione, e due in più dopo l'attesa della riga 255.
+    pub fn word(&mut self, top: u16, at: u16) -> usize {
         if self.wrap.0 != top {
             self.wrap = (top, self.wrap_index(top));
         }
-        let wrap = self.wrap.1;
-        let set = |program: &mut Self, at: u16, instruction: Instruction| -> (usize, u16) {
-            if let Some(slot) = program.instructions.get_mut(usize::from(at)) {
-                *slot = instruction;
+        2 * usize::from(at) + 2 * usize::from(usize::from(at) >= self.wrap.1)
+    }
+
+    /// Tutte le parole della lista vera che [`Program::pair`] può cambiare, posizione e valore, a
+    /// `emit`: per quando non si sa più quali sono cambiate.
+    pub fn pair_words(&mut self, top: u16, mut emit: impl FnMut(usize, u16)) {
+        for index in 0..ENTRIES {
+            let entry = self.entries[index];
+            let slots = entry.slots.iter().filter(|_| entry.reload);
+            for at in core::iter::once(entry.start).chain(slots.flat_map(|(wait, switch)| [*wait, *switch])) {
+                let word = self.word(top, at);
+                match self.instructions.get(usize::from(at)) {
+                    Some(Instruction::Wait { line, at }) => emit(word, wait_word(top, *line, *at)),
+                    Some(Instruction::Move { value, .. }) => emit(word + 1, *value),
+                    _ => {}
+                }
             }
-            let word = 2 * usize::from(at) + 2 * usize::from(usize::from(at) >= wrap);
+        }
+    }
+
+    /// La parola della lista vera a cui torna il blocco del posto `entry`, con lo schermo che
+    /// comincia alla riga `top` del fascio: l'istruzione dopo il salto, o l'attesa della riga 255
+    /// se l'istruzione dopo è la prima oltre. Senza quell'attesa il copper, ancora prima della 256,
+    /// passerebbe subito le attese di tutte le righe oltre, che hanno solo gli 8 bit bassi.
+    pub fn resume(&mut self, top: u16, entry: usize) -> usize {
+        let back = self.entries.get(entry).map_or(0, |entry| entry.hook + 3);
+        let word = self.word(top, back);
+        if usize::from(back) == self.wrap.1 { word - 2 } else { word }
+    }
+
+    /// Mette i banchi della coppia `plan` nella lista, con lo schermo che comincia alla riga `top`
+    /// del fascio: nei `MOVE` dell'inizio delle righe di [`SPLITS`] e nei posti fissi delle
+    /// ricariche, solo nei posti con righe della coppia. A `emit` le parole della lista vera che
+    /// cambiano, posizione e valore, da scrivere in tutte e due le liste. Gli altri cambi vanno nei
+    /// blocchi dei posti, che scrive il gioco: [`Placed`] dice quali, e quanti cambi arrivano tardi
+    /// per il conto del tempo.
+    pub fn pair(&mut self, top: u16, plan: &Plan, mut emit: impl FnMut(usize, u16)) -> Placed {
+        let changes = plan.changes();
+        let mut placed = Placed { blocks: [(0, 0); ENTRIES], late: 0 };
+        let mut set = |program: &mut Self, at: u16, instruction: Instruction| {
+            let Some(slot) = program.instructions.get_mut(usize::from(at)) else {
+                return;
+            };
+            if *slot == instruction {
+                return;
+            }
+            *slot = instruction;
+            let word = program.word(top, at);
             match instruction {
-                Instruction::Wait { line } => (word, ((top + line) & 0xFF) << 8 | 0x01),
-                Instruction::Move { value, .. } => (word + 1, value),
+                Instruction::Wait { line, at } => emit(word, wait_word(top, line, at)),
+                Instruction::Move { value, .. } => emit(word + 1, value),
+                Instruction::Jump { .. } => {}
             }
         };
-        let top_move = Instruction::Move { register: registers::BPLCON4, value: upper };
-        words[0] = set(self, 2, top_move);
-        for (at, line) in SPLITS.into_iter().enumerate() {
-            let end = SPLITS.get(at + 1).copied().unwrap_or(u16::MAX);
-            let (wait, value) = match lower {
-                Some((from, value)) if from < end => (if from >= line { from } else { line }, value),
-                _ => (line, upper),
+        let bplcon4 = |value| Instruction::Move { register: registers::BPLCON4, value };
+        let (mut next, mut current) = (0, BPLCON4_BANKS);
+        // Il tempo del copper, in colour clock dalla riga 0: l'attesa del posto 0 viene dopo la
+        // cima della lista.
+        let first = self.entries[0].start.saturating_sub(1);
+        let mut clock = i32::from(first) * CLOCKS_PER_INSTRUCTION;
+        let (from, to) = plan.lines;
+        let mut late = 0_u16;
+        // Il `MOVE` di un cambio al tempo `clock`: tardi se cambia il pixel dopo il suo limite.
+        let mut check = |clock: i32, change: &Change| {
+            let pixel = 4 * (clock - i32::from(change.line) * LINE_CLOCKS) - SWITCH_ORIGIN;
+            if pixel > i32::from(change.limit) {
+                late += 1;
+            }
+        };
+        let wait = |clock: i32, line: u16, at: u8| {
+            (clock + CLOCKS_PER_INSTRUCTION).max(i32::from(line) * LINE_CLOCKS + i32::from(at))
+        };
+        for index in 0..ENTRIES {
+            let entry = self.entries[index];
+            let end = SPLITS.get(index + 1).copied().unwrap_or(u16::MAX);
+            let line = entry.line;
+            if end <= from || line > to {
+                continue;
+            }
+            // L'attesa della riga e l'inizio della riga.
+            clock = wait(clock, line, 0);
+            let mut take = |line: u16, split: bool| -> Option<Change> {
+                let change = *changes.get(next)?;
+                (change.line == line && (change.at > 0) == split).then(|| {
+                    next += 1;
+                    change
+                })
             };
-            let (wait_at, move_at) = self.splits[at];
-            words[1 + 2 * at] = set(self, wait_at, Instruction::Wait { line: wait });
-            words[2 + 2 * at] = set(self, move_at, Instruction::Move { register: registers::BPLCON4, value });
+            let start = take(line, false);
+            if let Some(change) = &start {
+                check(clock, change);
+                current = change.value;
+            }
+            set(self, entry.start, bplcon4(current));
+            clock += CLOCKS_PER_INSTRUCTION;
+            if entry.reload {
+                let kinds = [(line, true), (line + 1, false), (line + 1, true)];
+                let mut done = 0;
+                for ((slot, (wait_at, switch)), (on, split)) in entry.slots.iter().enumerate().zip(kinds) {
+                    clock += CLOCKS_PER_INSTRUCTION * i32::try_from(RELOAD_CUTS[slot] - done).unwrap_or(0);
+                    done = RELOAD_CUTS[slot];
+                    let change = take(on, split);
+                    let (on, at) = change.map_or((line, 0), |change| (change.line, change.at));
+                    set(self, *wait_at, Instruction::Wait { line: on, at });
+                    clock = wait(clock, on, at);
+                    if let Some(change) = &change {
+                        check(clock, change);
+                        current = change.value;
+                    }
+                    set(self, *switch, bplcon4(current));
+                    clock += CLOCKS_PER_INSTRUCTION;
+                }
+                clock += CLOCKS_PER_INSTRUCTION * i32::try_from(RELOAD_MOVES - done).unwrap_or(0);
+            }
+            // Il salto e il blocco: i cambi che restano fino al posto dopo, poi il ritorno.
+            clock += 3 * CLOCKS_PER_INSTRUCTION + JUMP_CLOCKS;
+            let from = next;
+            while let Some(change) = changes.get(next).filter(|change| change.line < end) {
+                clock = wait(clock, change.line, change.at);
+                check(clock, change);
+                current = change.value;
+                clock += CLOCKS_PER_INSTRUCTION;
+                next += 1;
+            }
+            clock += 3 * CLOCKS_PER_INSTRUCTION + JUMP_CLOCKS;
+            placed.blocks[index] =
+                (u8::try_from(from).unwrap_or(u8::MAX), u8::try_from(next).unwrap_or(u8::MAX));
         }
-        words
+        placed.late = late;
+        placed
     }
 
     /// L'istruzione prima della quale la lista vera, con lo schermo che comincia alla riga `top`
@@ -530,7 +848,7 @@ impl Program {
     pub fn wrap_index(&self, top: u16) -> usize {
         self.instructions()
             .iter()
-            .position(|instruction| matches!(instruction, Instruction::Wait { line } if top + line > 255))
+            .position(|instruction| matches!(instruction, Instruction::Wait { line, .. } if top + line > 255))
             .unwrap_or(usize::MAX)
     }
 
@@ -575,10 +893,40 @@ fn screen_colours() -> impl Iterator<Item = Colour> {
 /// Le parole di una lista vera al più: due per istruzione, più l'attesa della riga 255 e la fine.
 pub const LIST_WORDS: usize = 2 * (MAX_INSTRUCTIONS + 2);
 
-/// Il programma come lo legge il copper, parola per parola a `emit` con la sua posizione, con le
-/// righe del fascio dalla prima dello schermo, `top`: l'attesa della riga 255 prima della prima
-/// riga oltre, e la fine. Quante parole, al più [`LIST_WORDS`].
-pub fn raw(program: &Program, top: u16, mut emit: impl FnMut(usize, u16)) -> usize {
+/// La prima parola di un'attesa della riga `line` di semiquadro dal colour clock `at`, con lo
+/// schermo che comincia alla riga `top` del fascio.
+#[must_use]
+pub const fn wait_word(top: u16, line: u16, at: u8) -> u16 {
+    ((top + line) & 0xFF) << 8 | (at as u16 & 0xFE) | 1
+}
+
+/// Le istruzioni della ricarica dell'insieme `set` nel suo posto, nel banco 1 di `BPLCON3`, con il
+/// colore di ognuna: i bit alti, poi i bassi.
+fn reload_moves(set: usize) -> [(Instruction, Option<(Colour, bool)>); RELOAD_MOVES] {
+    let select = BPLCON3_BASE | (1 << 13);
+    let slot = slot_of_set(set);
+    let mut moves = [(Instruction::Move { register: registers::BPLCON3, value: select }, None); RELOAD_MOVES];
+    for (half, high) in [(0, true), (1, false)] {
+        if high {
+            moves[0].0 = Instruction::Move { register: registers::BPLCON3, value: select };
+        } else {
+            moves[1 + GROUP].0 = Instruction::Move { register: registers::BPLCON3, value: select | LOCT };
+        }
+        for index in 0..GROUP {
+            #[allow(clippy::cast_possible_truncation, reason = "32 registri")]
+            let register = registers::COLOR00 + 2 * ((slot * GROUP + index) % 32) as u16;
+            moves[1 + half * (GROUP + 1) + index] =
+                (Instruction::Move { register, value: 0 }, Some((Colour::Painting { set, index }, high)));
+        }
+    }
+    moves[RELOAD_MOVES - 1].0 = Instruction::Move { register: registers::BPLCON3, value: BPLCON3_BASE };
+    moves
+}
+
+/// Il programma come lo legge il copper nella lista vera `list`, 0 o 1, parola per parola a
+/// `emit` con la sua posizione, con le righe del fascio dalla prima dello schermo, `top`: l'attesa
+/// della riga 255 prima della prima riga oltre, e la fine. Quante parole, al più [`LIST_WORDS`].
+pub fn raw(program: &Program, top: u16, list: usize, mut emit: impl FnMut(usize, u16)) -> usize {
     let mut at = 0;
     let mut push = |word: u16| {
         if at < LIST_WORDS {
@@ -589,19 +937,29 @@ pub fn raw(program: &Program, top: u16, mut emit: impl FnMut(usize, u16)) -> usi
     let mut wrapped = false;
     for instruction in program.instructions() {
         match *instruction {
-            Instruction::Wait { line } => {
-                let line = top + line;
-                if line > 255 && !wrapped {
+            Instruction::Wait { line, at } => {
+                if top + line > 255 && !wrapped {
                     push(0xFFDF);
                     push(0xFFFE);
                     wrapped = true;
                 }
-                push((line & 0xFF) << 8 | 0x01);
+                push(wait_word(top, line, at));
                 push(0xFFFE);
             }
             Instruction::Move { register, value } => {
                 push(register & 0x1FE);
                 push(value);
+            }
+            Instruction::Jump { entry } => {
+                push(registers::COP2LCL);
+                push(
+                    program
+                        .jumps
+                        .get(list)
+                        .and_then(|jumps| jumps.get(usize::from(entry)))
+                        .copied()
+                        .unwrap_or(0),
+                );
             }
         }
     }
@@ -688,7 +1046,7 @@ mod tests {
         let after = program
             .instructions()
             .iter()
-            .position(|i| *i == Instruction::Wait { line: FLOWER_LINE })
+            .position(|i| *i == Instruction::Wait { line: FLOWER_LINE, at: 0 })
             .unwrap();
         assert!(usize::from(slots.high) > after);
         assert_eq!(
@@ -708,47 +1066,147 @@ mod tests {
         assert_eq!((flower_bplcon4(0), flower_bplcon4(6), flower_bplcon4(7)), (0xE4, 0xEA, 0xE4));
     }
 
+    fn plan(changes: &[Change]) -> Plan {
+        let mut plan = Plan { lines: (changes[0].line, 230), ..Plan::EMPTY };
+        for change in changes {
+            assert!(plan.push(*change));
+        }
+        plan
+    }
+
+    fn change(line: u16, at: u8, value: u16) -> Change {
+        Change { line, at, value, limit: 600 }
+    }
+
     #[test]
-    fn the_pair_changes_bank_at_its_line_and_the_words_follow_the_wait_of_line_255() {
+    fn the_pair_changes_go_in_the_fixed_places_and_the_rest_in_the_blocks_around_line_255() {
         let mut program = Program::new(&channels());
         let top = 44;
         let wrap = program.wrap_index(top);
-        assert_eq!(program.instructions()[wrap], Instruction::Wait { line: WRAP_LINE });
-        // Il fiore di sotto comincia alla riga 100, nella fascia della riga 96.
-        let words = program.split_banks(top, 0xE5, Some((100, 0xE7)));
-        let mut list = [0_u16; 2 * (MAX_INSTRUCTIONS + 2)];
-        let length = raw(&program, top, |at, word| list[at] = word);
-        for (at, word) in words {
-            assert!(at < length);
-            assert_eq!(list[at], word, "la parola {at}");
-        }
-        let lines: Vec<(u16, u16)> = program
-            .splits
+        assert_eq!(program.instructions()[wrap], Instruction::Wait { line: WRAP_LINE, at: 0 });
+        // Nella fascia della riga 96: il punto della 96, l'inizio e il punto della 97 nei posti fissi
+        // della ricarica; la riga 98 nel blocco. Poi un cambio oltre la riga 255 del fascio.
+        let changes = [
+            change(90, 0, 0xE5),
+            change(96, 120, 0xE7),
+            change(97, 0, 0xE5),
+            change(97, 122, 0xE7),
+            change(98, 0, 0xE5),
+            change(98, 118, 0xE7),
+            change(220, 0, 0xE8),
+        ];
+        let plan = plan(&changes);
+        let mut words = Vec::new();
+        let placed = program.pair(top, &plan, |at, word| words.push((at, word)));
+        let mut list = [0_u16; LIST_WORDS];
+        let length = raw(&program, top, 0, |at, word| list[at] = word);
+        assert!(words.iter().all(|(at, word)| *at < length && list[*at] == *word), "le parole cambiate");
+        assert_eq!(program.value(2), BPLCON4_BANKS, "in cima non cambia");
+        let entry = program.entries()[6];
+        assert_eq!((entry.line, entry.reload), (96, true));
+        let slots: Vec<(Instruction, u16)> = entry
+            .slots
             .iter()
-            .map(|(wait, switch)| {
-                let Instruction::Wait { line } = program.instructions()[usize::from(*wait)] else { panic!() };
-                (line, program.value(*switch))
-            })
+            .map(|(wait, switch)| (program.instructions()[usize::from(*wait)], program.value(*switch)))
             .collect();
-        assert_eq!(lines[0], (0, 0xE5));
-        assert_eq!(lines[5], (80, 0xE5));
-        assert_eq!(lines[6], (100, 0xE7), "aspetta la riga del fiore di sotto");
-        assert_eq!(lines[7], (112, 0xE7));
-        assert_eq!(lines[16], (240, 0xE7));
-        assert_eq!(program.value(2), 0xE5, "in cima il fiore di sopra");
-        // Senza fiore di sotto, tutto in un banco; e oltre la riga 255 del fascio.
-        let words = program.split_banks(top, 0xE6, None);
-        assert!(program.splits.iter().all(|(_, switch)| program.value(*switch) == 0xE6));
-        let length = raw(&program, top, |at, word| list[at] = word);
-        assert!(words.iter().all(|(at, word)| *at < length && list[*at] == *word));
-        let words = program.split_banks(top, 0xE6, Some((220, 0xE8)));
-        raw(&program, top, |at, word| list[at] = word);
-        assert!(words.iter().all(|(at, word)| list[*at] == *word));
         assert_eq!(
-            words[2 * 14 + 1],
-            (2 * usize::from(program.splits[14].0) + 2, (top + 220 - 256) << 8 | 1)
+            slots,
+            [
+                (Instruction::Wait { line: 96, at: 120 }, 0xE7),
+                (Instruction::Wait { line: 97, at: 0 }, 0xE5),
+                (Instruction::Wait { line: 97, at: 122 }, 0xE7)
+            ]
         );
+        assert_eq!(placed.blocks[5], (0, 1), "la riga 90 nel blocco della riga 80");
+        assert_eq!(placed.blocks[6], (4, 6), "la riga 98 nel blocco della fascia");
+        let after = SPLITS.iter().position(|line| *line == 212).unwrap();
+        assert_eq!(placed.blocks[after], (6, 7), "la riga 220 nel blocco della riga 212");
+        assert!(
+            placed
+                .blocks
+                .iter()
+                .enumerate()
+                .all(|(at, (from, to))| [5, 6, after].contains(&at) || from == to)
+        );
+        assert_eq!(placed.late, 0);
+        // Il banco all'inizio delle righe dei posti segue i cambi, solo nelle righe della coppia.
+        assert_eq!(program.value(program.entries()[7].start), 0xE7);
+        assert_eq!(program.value(program.entries()[after + 1].start), 0xE8);
+        assert_eq!(program.value(program.entries()[4].start), BPLCON4_BANKS, "prima della coppia");
+        let bottom = program.entries()[ENTRIES - 1];
+        assert_eq!(program.value(bottom.start), BPLCON4_BANKS, "dopo la coppia");
+        // Senza coppia non cambia nulla.
+        words.clear();
+        let placed = program.pair(top, &Plan::EMPTY, |at, word| words.push((at, word)));
+        assert!(placed.blocks.iter().all(|(from, to)| from == to));
+        assert_eq!(words, []);
+        // Un banco solo: un cambio all'inizio della prima riga.
+        let placed = program.pair(top, &Plan::single((100, 120), 0xEF), |at, word| words.push((at, word)));
+        assert_eq!(placed.blocks[6], (0, 1));
+        assert_eq!(program.value(program.entries()[7].start), 0xEF);
+        raw(&program, top, 0, |at, word| list[at] = word);
+        assert!(words.iter().all(|(at, word)| list[*at] == *word));
         assert_eq!(Program::EMPTY.wrap_index(top), usize::MAX);
+    }
+
+    #[test]
+    fn a_change_the_copper_cannot_reach_in_time_is_counted_late() {
+        let mut program = Program::new(&channels());
+        // Il punto della prima riga di una fascia a x = 0: la ricarica è già cominciata.
+        let mut early = change(96, 64, 0xE7);
+        early.limit = 0;
+        let placed = program.pair(44, &plan(&[early]), |_, _| {});
+        assert_eq!(placed.late, 1);
+        // Lo stesso punto a metà del campo arriva in tempo, anche nella riga dopo: dal pixel 272.
+        let middle = Change { limit: 272, ..change(97, 130, 0xE7) };
+        let placed =
+            program.pair(44, &plan(&[change(96, 130, 0xE7), change(97, 0, 0xE5), middle]), |_, _| {});
+        assert_eq!(placed.late, 0);
+        // All'inizio di una riga il limite è il primo pixel del fiore.
+        let start = Change { limit: 140, ..change(100, 0, 0xE7) };
+        assert_eq!(program.pair(44, &plan(&[start]), |_, _| {}).late, 0);
+    }
+
+    #[test]
+    fn each_real_list_jumps_to_its_own_blocks_from_the_same_page() {
+        let mut program = Program::new(&channels());
+        let lows: [u16; ENTRIES] = core::array::from_fn(|entry| 0x1000 + 6 * u16::try_from(entry).unwrap());
+        program.set_jumps(0, 0x0003, lows);
+        program.set_jumps(1, 0x0003, lows.map(|low| low + 0x800));
+        let entry = program.entries()[4];
+        for list in 0..2 {
+            let mut words = [0_u16; LIST_WORDS];
+            raw(&program, 44, list, |at, word| words[at] = word);
+            let at = 2 * usize::from(entry.hook);
+            assert_eq!(
+                words[at..at + 6],
+                [0x084, 3, 0x086, lows[4] + 0x800 * u16::try_from(list).unwrap(), 0x08A, 0]
+            );
+        }
+        let (word, value) = program.jump(44, 1, 4, 0x2222).unwrap();
+        assert_eq!((word, value), (2 * usize::from(entry.hook) + 3, 0x2222));
+        assert_eq!(program.jump(44, 1, 4, 0x2222), None, "non cambia");
+        let late = program.entries()[ENTRIES - 1];
+        let (word, _) = program.jump(44, 0, ENTRIES - 1, 1).unwrap();
+        assert_eq!(word, 2 * usize::from(late.hook) + 3 + 2, "dopo l'attesa della riga 255");
+    }
+
+    #[test]
+    fn the_block_before_the_first_line_past_255_returns_to_the_wait_of_line_255() {
+        let mut program = Program::new(&channels());
+        let top = 44;
+        let mut list = [0_u16; LIST_WORDS];
+        raw(&program, top, 0, |at, word| list[at] = word);
+        let before = SPLITS.iter().position(|line| *line == WRAP_LINE).unwrap() - 1;
+        let back = program.resume(top, before);
+        assert_eq!(list[back..back + 4], [0xFFDF, 0xFFFE, 0x0001, 0xFFFE]);
+        // Gli altri tornano all'istruzione dopo il salto.
+        let back = program.resume(top, before + 1);
+        let hook = usize::from(program.entries()[before + 1].hook);
+        assert_eq!(back, 2 * (hook + 3) + 2);
+        let back = program.resume(top, 3);
+        assert_eq!(list[back] & 1, 1, "l'attesa del posto dopo");
+        assert_eq!(back, 2 * usize::from(program.entries()[3].hook + 3));
     }
 
     #[test]
@@ -758,7 +1216,7 @@ mod tests {
         program.set(Colour::Screen(SPRITE_FIRST + 7), [0xAB, 0xCD, 0xEF]);
         for top in [44, 20] {
             let mut list = [0_u16; LIST_WORDS];
-            raw(&program, top, |at, word| list[at] = word);
+            raw(&program, top, 0, |at, word| list[at] = word);
             let mut count = 0;
             program.screen_words(top, |at, word| {
                 assert_eq!(list[at], word, "la parola {at}");
@@ -775,23 +1233,34 @@ mod tests {
             .instructions()
             .iter()
             .filter_map(|instruction| match instruction {
-                Instruction::Wait { line } => Some(*line),
-                Instruction::Move { .. } => None,
+                Instruction::Wait { line, .. } => Some(*line),
+                _ => None,
             })
             .collect();
-        // Ogni fascia aspetta la sua riga due volte: per ricaricare i colori, e il posto dove la
-        // coppia cambia banco; poi la riga 212, la 256 del fascio, e la riga dopo il campo.
-        let mut expected: Vec<u16> = (0..16).flat_map(|band| [band * 16; 2]).collect();
+        // In cima la riga 0; ogni fascia aspetta la sua riga, e nella ricarica i tre posti fissi
+        // della coppia; poi la riga 212, la 256 del fascio, e la riga dopo il campo.
+        let mut expected = vec![0, 0];
+        expected.extend((1..16).flat_map(|band| [band * 16; 4]));
         expected.insert(expected.iter().position(|line| *line == 224).unwrap(), WRAP_LINE);
         expected.push(FLOWER_LINE);
         assert_eq!(waits, expected);
-        // Dopo l'attesa della fascia 1: banco 1, 16 colori alti dal 16 (posto B), LOCT, 16 bassi.
-        let at = program.instructions().iter().position(|i| *i == Instruction::Wait { line: 16 }).unwrap();
-        let block = &program.instructions()[at + 1..at + 36];
+        // Dopo l'attesa della fascia 1: il banco della coppia, poi banco 1, 16 colori alti dal 16
+        // (posto B), LOCT, 16 bassi, con i tre posti fissi dopo 7, 21 e 24 istruzioni; poi il salto.
+        let at =
+            program.instructions().iter().position(|i| *i == Instruction::Wait { line: 16, at: 0 }).unwrap();
+        let block: Vec<Instruction> = program.instructions()[at + 2..at + 2 + 35 + 6]
+            .iter()
+            .copied()
+            .filter(|i| !matches!(i, Instruction::Wait { .. } | Instruction::Move { register: 0x10C, .. }))
+            .collect();
+        assert_eq!(program.instructions()[at + 1], Instruction::Move { register: 0x10C, value: 0xEF });
         assert_eq!(block[0], Instruction::Move { register: 0x106, value: 0x2C80 });
         assert_eq!(block[1], Instruction::Move { register: 0x180 + 2 * 16, value: 0 });
         assert_eq!(block[17], Instruction::Move { register: 0x106, value: 0x2E80 });
         assert_eq!(block[34], Instruction::Move { register: 0x106, value: 0x0C80 });
+        assert_eq!(program.instructions()[at + 2 + 7], Instruction::Wait { line: 16, at: 0 });
+        assert_eq!(program.instructions()[at + 2 + 41], Instruction::Move { register: 0x084, value: 0 });
+        assert_eq!(program.instructions()[at + 2 + 42], Instruction::Jump { entry: 1 });
         assert!(program.instructions().len() < MAX_INSTRUCTIONS);
     }
 

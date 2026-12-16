@@ -696,6 +696,28 @@ Le misure, partita di riferimento, impronta `8007f19c` su tutte e due le macchin
 
 Nella calma la coppia costa circa 1,5 ms in più a semiquadro sul 68030: il fotogramma decompresso quando cambia e le parole di `BPLCON4`. Sull'A1200 di serie la Chip RAM cala di 29 KB: i 70 KB dei quattro `sprites-*.hhb` stanno nell'eseguibile, che lì è in Chip RAM, meno i fotogrammi convertiti che non servono più.
 
+**Stato, 16 dicembre 2026: il banco a metà riga, ramo `feat/amiga-celle48`.** Prova approvata dall'utente, in quattro passi.
+
+- **Passo 1, il cambio a metà riga.** Un `MOVE BPLCON4` dopo un'attesa a metà riga cambia il banco di `OSPRM` per il resto della riga anche con gli sprite uniti e larghi 64, con tutte e due le ROM. Il punto: il `MOVE` scrive 4 colour clock dopo l'attesa, e il banco nuovo si vede dal pixel hires `4 × at − 248` (`copper::SWITCH_ORIGIN`). La prima misura, su tre cambi soli, dava `4 × at − 256`: 8 pixel di troppo, visti poi nelle catture come un pezzo del fiore di destra col banco di quello di sinistra. La misura giusta viene dalla cattura VCD dei registri di Copperline (`--waveform`), confrontata con lo schermo dello stesso semiquadro.
+- **Passo 2, le celle larghe 48** (`f35e390`): tra due fiori vicini restano almeno 9 pixel vuoti (sezione 2).
+- **Passo 3, i banchi riga per riga.** L'esportatore salva per ogni riga di ogni fotogramma il primo e l'ultimo pixel disegnato (`sprites-*.hhb` versione 2, 77 407 byte in tutto, prima 70 025). Il gioco fa un piano per semiquadro (`sprites::plan`): il banco di sinistra all'inizio di ogni riga, e sulle righe con due fiori diversi il cambio su un punto della griglia di 8 pixel nel vuoto tra loro, ad almeno un pixel da tutti e due. I cambi che non stanno nei posti fissi della lista (l'inizio di ogni fascia, e tre posti dentro la ricarica) vanno in blocchi in una Chip RAM a parte, in una pagina di 64 KB; ogni posto salta con `COP2LC`/`COPJMP2` al suo blocco o al ritorno, e il gioco cambia solo la metà bassa del salto. I blocchi si scrivono prima del vertical blank nell'area che il copper non legge; dopo restano le parole dei posti fissi e i salti. Tre errori trovati nelle catture e corretti: il ritorno del blocco prima della riga 256 del fascio saltava l'attesa della riga 255, e il copper ricaricava subito le fasce 14 e 15 (`Program::resume`); il punto 8 pixel più a destra (passo 1); e con le catene in ritardo gli sprite restano quelli di prima per un semiquadro, mentre i banchi nuovi arrivavano subito: ora aspettano che il fascio passi la coppia (`World::release_banks`).
+- **Passo 4, togliere il banco fuso: non fatto.** Restano righe senza punto: fiori aperti o girati di 30° e 60° che si toccano o lasciano meno di un colour clock libero, a metà rotazione. Su tutte le pose (6 fotogrammi, 360°, 32 mezzi pixel, le 30 coppie di tipi diversi, 4 stagioni, 2 parità: 16 588 800 pose) 74 384 hanno almeno una riga senza punto, al più 6 righe; mai coi fotogrammi 1–3 (bocciolo, un terzo, due terzi), il più spesso tra 40° e 70° e tra 110° e 140°. Fianco a fianco e fermi (fotogrammi 0–3) c'è sempre un punto; il fotogramma girato di 60° messo a 0° no, in autunno per i tipi 2 e 5 a 2 mezzi pixel su 32. Quando una riga non ha punto la coppia prende il banco fuso, se è pronto.
+
+Le misure, partita di riferimento, impronta `8007f19c` su tutte e due le macchine con tutte e due le ROM, 0 differenze nel copper; "prima" è `9ce28dc`:
+
+| | 68030 Kickstart | 68030 AROS | A1200 di serie Kickstart | A1200 di serie AROS |
+| --- | --- | --- | --- | --- |
+| semiquadri col banco fuso | 4295 → 43 | 4239 → 44 | 2380 → 16 | 2322 → 22 |
+| banco fuso non pronto | 61 → 2 | 59 → 1 | 106 → 1 | 137 → 0 |
+| calma, saltati (coppia in ritardo) | 17 (0) → 21 (19) | 19 (0) → 26 (22) | 4976 (1465) → 4886 (1461) | 5085 (1782) → 4984 (1751) |
+| calma, lavoro medio e peggiore | 7,9 e 26,2 → 7,1 e 25,1 ms | 8,0 e 26,3 → 7,2 e 25,2 ms | 39,7 e 112,5 → 41,5 e 175,4 ms | 41,2 e 132,0 → 43,2 e 180,9 ms |
+| sboccio, saltati | 189 → 116 | 210 → 148 | 1551 → 1542 | 1561 → 1558 |
+| petali, saltati | 84 → 40 | 101 → 47 | 959 → 1018 | 969 → 950 |
+| cambio di stagione, saltati | 766 → 809 | 802 → 846 | 1960 → 2035 | 1989 → 2068 |
+| Chip RAM libera con lo schermo | 1 361 648 → 1 339 656 | 1 358 624 → 1 336 632 | 244 248 → 211 496 | 53 976 → 21 120 |
+
+Il copper: la lista passa da 961 a 1087 istruzioni (2178 parole); ogni posto ne esegue 6 in più per il salto e il ritorno, e i cambi nei blocchi sono in media 5,9 a semiquadro con la coppia sul 68030, al più 36. Nessun cambio arriva tardi per il conto del tempo del copper. Sul 68030 la calma ha 19–22 semiquadri con la coppia in ritardo, prima 0: dopo un semiquadro saltato il piano si rifà prima delle catene; non si vede il banco sbagliato, perché i banchi aspettano le catene. Sull'A1200 di serie la Chip RAM cala di altri 27 KB, l'eseguibile più grande (assets e codice) e i salti, 3,3 KB; il lavoro peggiore della calma sale di 50–63 ms.
+
 **Cosa resta**, oltre ai passi 5–8:
 
 - il passo 1 corretto: llc in CI e i due cancelli dell'impronta;
@@ -707,7 +729,7 @@ Nella calma la coppia costa circa 1,5 ms in più a semiquadro sul 68030: il foto
 - le animazioni del passo 5: i fiori che cadono dopo uno sboccio, sugli sprite riusati in verticale o nel campo se sono troppi (i petali e lo sboccio con la palette ci sono, sul ramo `feat/amiga-bloom`); alla fine dell'onda i dischi nel tono del velo restano qualche decimo di secondo, finché le celle si ricompongono 4 alla volta;
 - sull'A1200 di serie, le immagini della coppia: lì un'immagine costa circa 15 ms e non avanza tempo per prepararle in anticipo, e la coppia arriva in ritardo dopo i salti;
 - gli sprite con la Kickstart 3.1: `HSTART` e `VSTART` sono gli stessi di AROS e gli sprite cadono giusti; restano da provare `VideoControl` per il banco e `ChangeExtSpriteA`, per scrivere meno a mano, e se con la Kickstart la `UCopList` regge tutto il programma del copper senza il salto (con AROS no, e il gioco deve funzionare con tutte e due);
-- i banchi per fiore: il cambio di `BPLCON4` a metà riga per la coppia orizzontale ferma (a), in Copperline e poi in WinUAE, per togliere il ripiego nel caso più frequente; il cambio che arriva dopo la ricarica di una fascia, da guardare in una cattura;
+- i banchi per fiore: il cambio a metà riga in WinUAE e su una macchina vera (misurato solo in Copperline); le righe senza punto, che tengono il banco fuso (togliere il ripiego vorrebbe celle più larghe, o fiori aperti più stretti); la coppia in ritardo dopo un semiquadro saltato sul 68030, da quando il piano si rifà prima delle catene;
 - audio, menu, pausa e impostazioni (passi 6 e 7).
 
 ## 11. Rischi e punti aperti
