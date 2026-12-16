@@ -1,12 +1,13 @@
 | HiraHira per Amiga: l'ingresso del programma e la chiamata alle librerie di AmigaOS.
 |
 | Si assembla con GNU as per m68k (binutils-m68k-linux-gnu, nell'immagine della toolchain Rust) e
-| si collega con gli oggetti di rustc. Due funzioni sole, perché il resto sta in Rust:
+| si collega con gli oggetti di rustc. Poche funzioni, perché il resto sta in Rust:
 |
 | - _start: AmigaDOS chiama il programma con gli argomenti in a0 e la loro lunghezza in d0; li
 |   passa a hirahira_main come una funzione C, sulla pila;
 | - amiga_call: chiama una funzione di libreria con la base in a6 e i registri presi da una
 |   struttura Regs (d0-d7, a0-a5). Restituisce d0, e scrive d0 e d1 nella struttura.
+| - memcpy e memset: prendono il posto di quelle deboli di compiler_builtins, e copiano a long.
 
 	.section .text._start,"ax",@progbits
 	.globl	_start
@@ -364,4 +365,90 @@ hirahira_unpack:
 	move.l	%d2,20(%a6)
 	move.l	%d3,24(%a6)
 	movem.l	(%sp)+,%d2-%d7/%a2-%a6
+	rts
+
+| void *memcpy(void *dst, const void *src, usize n)
+|
+| Al posto di quella di compiler_builtins, che è debole: su m68k un u32 è allineato a 2, e lei
+| copiava quasi sempre a byte o a parole spostate. Il 68020 legge e scrive long a ogni indirizzo:
+| si allinea la destinazione a 4, poi 16 byte per giro, poi i byte che restano.
+	.section .text.memcpy,"ax",@progbits
+	.globl	memcpy
+memcpy:
+	move.l	4(%sp),%a1		| dst
+	move.l	8(%sp),%a0		| src
+	move.l	12(%sp),%d1		| n
+	cmpi.l	#16,%d1
+	bcs.s	.Lmemcpy_bytes
+.Lmemcpy_align:
+	move.w	%a1,%d0
+	andi.w	#3,%d0
+	beq.s	.Lmemcpy_long
+	move.b	(%a0)+,(%a1)+
+	subq.l	#1,%d1
+	bra.s	.Lmemcpy_align
+.Lmemcpy_long:
+	move.l	%d1,%d0
+	lsr.l	#4,%d0			| giri da 16 byte
+	andi.w	#15,%d1			| i byte che restano
+	bra.s	.Lmemcpy_next
+.Lmemcpy_loop:
+	move.l	(%a0)+,(%a1)+
+	move.l	(%a0)+,(%a1)+
+	move.l	(%a0)+,(%a1)+
+	move.l	(%a0)+,(%a1)+
+.Lmemcpy_next:
+	subq.l	#1,%d0
+	bcc.s	.Lmemcpy_loop
+.Lmemcpy_bytes:
+	bra.s	.Lmemcpy_byte_next
+.Lmemcpy_byte:
+	move.b	(%a0)+,(%a1)+
+.Lmemcpy_byte_next:
+	dbra	%d1,.Lmemcpy_byte		| qui n è sotto 16
+	move.l	4(%sp),%d0
+	rts
+
+| void *memset(void *dst, int c, usize n)
+|
+| Come memcpy: la destinazione allineata a 4, poi long con il byte ripetuto quattro volte.
+	.section .text.memset,"ax",@progbits
+	.globl	memset
+memset:
+	move.l	%d2,-(%sp)
+	move.l	8(%sp),%a1		| dst
+	move.l	12(%sp),%d0		| c, solo il byte basso
+	move.l	16(%sp),%d1		| n
+	cmpi.l	#16,%d1
+	bcs.s	.Lmemset_bytes
+	andi.l	#0xff,%d0
+	mulu.l	#0x01010101,%d0		| il byte in tutti e quattro
+.Lmemset_align:
+	move.w	%a1,%d2
+	andi.w	#3,%d2
+	beq.s	.Lmemset_long
+	move.b	%d0,(%a1)+
+	subq.l	#1,%d1
+	bra.s	.Lmemset_align
+.Lmemset_long:
+	move.l	%d1,%d2
+	lsr.l	#4,%d2			| giri da 16 byte
+	andi.w	#15,%d1			| i byte che restano
+	bra.s	.Lmemset_next
+.Lmemset_loop:
+	move.l	%d0,(%a1)+
+	move.l	%d0,(%a1)+
+	move.l	%d0,(%a1)+
+	move.l	%d0,(%a1)+
+.Lmemset_next:
+	subq.l	#1,%d2
+	bcc.s	.Lmemset_loop
+.Lmemset_bytes:
+	bra.s	.Lmemset_byte_next
+.Lmemset_byte:
+	move.b	%d0,(%a1)+
+.Lmemset_byte_next:
+	dbra	%d1,.Lmemset_byte		| qui n è sotto 16
+	move.l	(%sp)+,%d2
+	move.l	4(%sp),%d0
 	rts
