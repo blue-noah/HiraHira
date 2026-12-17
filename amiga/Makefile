@@ -149,8 +149,13 @@ MACHINE ?= a1200.toml
 # Il processore: il 68020 dell'A1200 di serie. Lo stesso codice gira sul 68030 delle
 # acceleratrici (a1200.toml), mentre quello per il 68030 non è garantito sul 68020.
 GAME_CPU := M68020
+# L'opt-level del gioco: 3, come hirahira-amiga/Cargo.toml. Sull'A1200 di serie la calma salta
+# un quarto di semiquadri in meno che con 2, sul 68030 non va peggio; l'eseguibile pesa 34 KB in
+# più. Per cambiarlo si rifà il gioco da zero: llc prende il bitcode più recente.
+GAME_OPT_LEVEL ?= 3
 # Il modello di codice "large": indirizzi assoluti a 32 bit per i dati (hirahira-amiga/game.ld).
-GAME_LLC_FLAGS := $(filter-out -mcpu=%,$(LLC_FLAGS)) -mcpu=$(GAME_CPU) -code-model=large
+GAME_LLC_FLAGS := $(filter-out -mcpu=% -O%,$(LLC_FLAGS)) -O$(or $(filter 0 1 3,$(GAME_OPT_LEVEL)),2) \
+	-mcpu=$(GAME_CPU) -code-model=large
 
 # Gli asset delle stagioni, accanto all'eseguibile in HiraHira.dat: per ogni stagione, in
 # quest'ordine, il dipinto, la tavola dei fiori e i fiori per gli sprite (hirahira-amiga/src/assets.rs).
@@ -161,7 +166,7 @@ game:
 	@test -x "$(LLC)" || { echo "manca il nostro llc in $(LLC): llvm-patches/README.md"; exit 1; }
 	mkdir -p $(GAME)/obj
 	cd hirahira-amiga && CARGO_TARGET_DIR="$(CURDIR)/$(GAME)/target" \
-		CARGO_PROFILE_RELEASE_OPT_LEVEL=$(RUST_OPT_LEVEL) \
+		CARGO_PROFILE_RELEASE_OPT_LEVEL=$(GAME_OPT_LEVEL) \
 		RUSTFLAGS="-C target-cpu=$(GAME_CPU) -C save-temps" \
 		cargo build --release --target $(RUST_TARGET) -Z build-std=core,compiler_builtins \
 			-Z build-std-features=compiler-builtins-mem
