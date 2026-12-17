@@ -19,6 +19,7 @@ pub struct Regs {
 
 unsafe extern "C" {
     fn amiga_call(regs: *mut Regs, base: *mut u8, offset: i32) -> u32;
+    fn hirahira_call4(base: *mut u8, offset: i32, d0: u32, d1: u32, a0: u32, a1: u32) -> u32;
 }
 
 /// Un puntatore di AmigaOS: libreria, schermo, finestra, porta, BitMap.
@@ -37,6 +38,18 @@ fn reg<T>(pointer: *const T) -> u32 {
 unsafe fn call(base: Ptr, offset: i32, regs: &mut Regs) -> u32 {
     // SAFETY: lo garantisce chi chiama.
     unsafe { amiga_call(regs, base, offset) }
+}
+
+/// Come [`call`] per una funzione che prende al più d0, d1, a0 e a1, in quest'ordine in `args`:
+/// senza [`Regs`], per le chiamate di ogni giro.
+///
+/// # Safety
+///
+/// Come [`call`]; la funzione non legge altri registri e, come vuole AmigaOS, cambia solo d0,
+/// d1, a0 e a1.
+unsafe fn call4(base: Ptr, offset: i32, [d0, d1, a0, a1]: [u32; 4]) -> u32 {
+    // SAFETY: lo garantisce chi chiama.
+    unsafe { hirahira_call4(base, offset, d0, d1, a0, a1) }
 }
 
 /// Legge un `u32` a `offset` byte da `base`.
@@ -180,6 +193,13 @@ pub mod exec {
         unsafe { call(base(), offset, regs) }
     }
 
+    /// Come `exec` con [`call4`](super::call4).
+    fn exec4(offset: i32, args: [u32; 4]) -> u32 {
+        // SAFETY: exec è sempre aperta; ogni funzione qui sotto passa i suoi argomenti, al più
+        // d0, d1, a0 e a1.
+        unsafe { super::call4(base(), offset, args) }
+    }
+
     /// `OpenLibrary(name, version)`: nulla se manca. `name` finisce con uno zero.
     #[must_use]
     pub fn open_library(name: &[u8], version: u32) -> Ptr {
@@ -235,7 +255,7 @@ pub mod exec {
     /// `FindTask(NULL)`: il processo che gira.
     #[must_use]
     pub fn this_task() -> Ptr {
-        exec(-294, &mut Regs::default()) as Ptr
+        exec4(-294, [0; 4]) as Ptr
     }
 
     /// `SetTaskPri(task, priority)`: la priorità nuova del task, e restituisce quella di prima.
@@ -250,9 +270,7 @@ pub mod exec {
     /// `Wait(signals)`: aspetta uno dei segnali.
     #[must_use]
     pub fn wait(signals: u32) -> u32 {
-        let mut regs = Regs::default();
-        regs.d[0] = signals;
-        exec(-318, &mut regs)
+        exec4(-318, [signals, 0, 0, 0])
     }
 
     /// `AllocSignal(-1)`: un segnale libero del task, o −1 se non ce ne sono.
@@ -273,10 +291,7 @@ pub mod exec {
     /// `SetSignal(new, mask)`: cambia i segnali in `mask` e dà quelli di prima.
     #[allow(clippy::must_use_candidate, reason = "si chiama anche solo per cambiare i segnali")]
     pub fn set_signal(new: u32, mask: u32) -> u32 {
-        let mut regs = Regs::default();
-        regs.d[0] = new;
-        regs.d[1] = mask;
-        exec(-306, &mut regs)
+        exec4(-306, [new, mask, 0, 0])
     }
 
     /// `GetMsg(port)`: il prossimo messaggio, nulla se non ce ne sono.
@@ -285,9 +300,7 @@ pub mod exec {
     ///
     /// `port` è una porta valida.
     pub unsafe fn get_msg(port: Ptr) -> Ptr {
-        let mut regs = Regs::default();
-        regs.a[0] = reg(port);
-        exec(-372, &mut regs) as Ptr
+        exec4(-372, [0, 0, reg(port), 0]) as Ptr
     }
 
     /// `ReplyMsg(message)`.
@@ -296,9 +309,7 @@ pub mod exec {
     ///
     /// `message` è arrivato con [`get_msg`] e non si usa più.
     pub unsafe fn reply_msg(message: Ptr) {
-        let mut regs = Regs::default();
-        regs.a[1] = reg(message);
-        exec(-378, &mut regs);
+        exec4(-378, [0, 0, 0, reg(message)]);
     }
 
     /// `PutMsg(port, message)`: manda `message` a `port`.
@@ -326,12 +337,12 @@ pub mod exec {
 
     /// `Forbid()`: niente cambi di task fino all'uscita, per rispondere al Workbench.
     pub fn forbid() {
-        exec(-132, &mut Regs::default());
+        exec4(-132, [0; 4]);
     }
 
     /// `Permit()`: di nuovo i cambi di task, dopo [`forbid`].
     pub fn permit() {
-        exec(-138, &mut Regs::default());
+        exec4(-138, [0; 4]);
     }
 
     /// La cache dei dati del 68030, nei bit di `CacheControl`.
@@ -410,7 +421,7 @@ pub mod exec {
 
 /// graphics.library.
 pub mod graphics {
-    use super::{Ptr, Regs, call, reg};
+    use super::{Ptr, Regs, call, call4, reg};
 
     /// Il modo PAL lowres.
     pub const PAL_LORES: u32 = 0x0002_1000;
@@ -444,12 +455,14 @@ pub mod graphics {
 
         /// `WaitTOF()`: aspetta il prossimo vertical blank.
         pub fn wait_tof(self) {
-            self.call(-270, &mut Regs::default());
+            // SAFETY: la libreria è aperta per tutta la vita del valore; WaitTOF non ha argomenti.
+            unsafe { call4(self.0, -270, [0; 4]) };
         }
 
         /// `WaitBlit()`: aspetta che il blitter finisca.
         pub fn wait_blit(self) {
-            self.call(-228, &mut Regs::default());
+            // SAFETY: come sopra.
+            unsafe { call4(self.0, -228, [0; 4]) };
         }
 
         /// `SetChipRev(want)`.
@@ -604,9 +617,8 @@ pub mod graphics {
         ///
         /// `node` è una `bltnode` valida, che vive finché il sistema chiama la sua pulizia.
         pub unsafe fn q_blit(self, node: Ptr) {
-            let mut regs = Regs::default();
-            regs.a[1] = reg(node);
-            self.call(-276, &mut regs);
+            // SAFETY: la libreria è aperta; il nodo lo garantisce chi chiama, in a1.
+            unsafe { call4(self.0, -276, [0, 0, 0, reg(node)]) };
         }
 
         /// `VBeamPos()`: la riga del fascio, adesso.
@@ -944,7 +956,7 @@ pub mod dos {
 
 /// lowlevel.library: il joystick.
 pub mod lowlevel {
-    use super::{Ptr, Regs, call};
+    use super::{Ptr, call4};
 
     /// Il fuoco, o il pulsante rosso del pad CD32.
     pub const BUTTON_RED: u32 = 1 << 22;
@@ -973,10 +985,8 @@ pub mod lowlevel {
         /// `ReadJoyPort(port)`.
         #[must_use]
         pub fn read_joy_port(self, port: u32) -> u32 {
-            let mut regs = Regs::default();
-            regs.d[0] = port;
-            // SAFETY: la libreria è aperta per tutta la vita del valore.
-            unsafe { call(self.0, -30, &mut regs) }
+            // SAFETY: la libreria è aperta per tutta la vita del valore; la porta va in d0.
+            unsafe { call4(self.0, -30, [port, 0, 0, 0]) }
         }
     }
 }

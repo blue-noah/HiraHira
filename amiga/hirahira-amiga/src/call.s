@@ -7,6 +7,7 @@
 |   passa a hirahira_main come una funzione C, sulla pila;
 | - amiga_call: chiama una funzione di libreria con la base in a6 e i registri presi da una
 |   struttura Regs (d0-d7, a0-a5). Restituisce d0, e scrive d0 e d1 nella struttura.
+| - hirahira_call4: lo stesso per le funzioni che prendono solo d0, d1, a0 e a1, senza struttura.
 | - memcpy, memset e memcmp: prendono il posto di quelle deboli di compiler_builtins, e vanno a
 |   long.
 
@@ -38,6 +39,24 @@ amiga_call:
 	move.l	%d0,(%a1)
 	move.l	%d1,4(%a1)
 	movem.l	(%sp)+,%d2-%d7/%a2-%a6
+	rts
+
+| u32 hirahira_call4(void *base, i32 offset, u32 d0, u32 d1, u32 a0, u32 a1): una funzione di
+| libreria che prende al più d0, d1, a0 e a1, quelli che una funzione C può sporcare. Senza la
+| struttura Regs azzerata, i quattordici registri caricati e gli undici salvati di amiga_call: le
+| chiamate di ogni giro (WaitTOF, QBlit, SetSignal, Wait, Forbid...) costavano 50 µs l'una
+| sull'A1200 di serie.
+	.section .text.hirahira_call4,"ax",@progbits
+	.globl	hirahira_call4
+hirahira_call4:
+	move.l	%a6,-(%sp)
+	move.l	8(%sp),%a6		| la base
+	move.l	12(%sp),%d0		| l'offset LVO, negativo
+	pea	1f(%pc)			| dove torna la funzione
+	pea	0(%a6,%d0.l)		| la funzione
+	movem.l	24(%sp),%d0-%d1/%a0-%a1	| gli argomenti, dopo a6 e i due indirizzi
+	rts				| salta alla funzione, che tornerà a 1:
+1:	move.l	(%sp)+,%a6
 	rts
 
 | u32 hirahira_read_eclock(void *base, u32 value[2]): ReadEClock di timer.device, con il solo a0.
