@@ -70,27 +70,44 @@ jobs:
             echo "deps=$(has '(^|/)Cargo\.(toml|lock)$|^deny\.toml$')"
           } | tee -a "$GITHUB_OUTPUT"
 
+  # Controlli che non eseguono niente: formato e clippy se cambia il codice Rust, licenze, avvisi
+  # di sicurezza e provenienza delle dipendenze (ADR 0006) se cambiano le dipendenze.
   lint:
     needs: changes
-    if: needs.changes.outputs.rust == 'true'
+    if: needs.changes.outputs.rust == 'true' || needs.changes.outputs.deps == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    env:
+      RUST: ${{ needs.changes.outputs.rust }}
+      DEPS: ${{ needs.changes.outputs.deps }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Rust cache
+        if: env.RUST == 'true'
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           # Le cache delle PR non servono alle altre PR: si salvano solo su main.
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Audio headers
+        if: env.RUST == 'true'
         # cpal usa ALSA su Linux.
         run: sudo apt-get update -qq && sudo apt-get install -y -qq libasound2-dev
       - name: Format
+        if: env.RUST == 'true'
         run: cargo fmt --all --check
       - name: Clippy
+        if: env.RUST == 'true'
         # Il binario usa winit, che su Linux non compila senza X11 o Wayland: lo verifica il job macos.
         run: cargo clippy --workspace --exclude hirahira --all-targets --locked -- -D warnings
+      - name: Install cargo-deny
+        if: env.DEPS == 'true'
+        uses: taiki-e/install-action@ba5e746c23a7afe3397118297613968c6e2d46e6 # v2.90.16
+        with:
+          tool: cargo-deny
+      - name: Licenses, advisories, bans, sources
+        if: env.DEPS == 'true'
+        run: cargo deny --locked check
 
   # Copertura al 100% di righe, regioni e funzioni (ADR 0005). Il codice che parla con GPU e
   # finestra si verifica con l'esempio snapshot e giocando.
@@ -250,27 +267,12 @@ jobs:
             amiga/hello/*.diff.png
           retention-days: 7
 
-  # Licenze permissive, avvisi di sicurezza, provenienza delle dipendenze (ADR 0006).
-  deny:
-    needs: changes
-    if: needs.changes.outputs.deps == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Install cargo-deny
-        uses: taiki-e/install-action@ba5e746c23a7afe3397118297613968c6e2d46e6 # v2.90.16
-        with:
-          tool: cargo-deny
-      - name: Licenses, advisories, bans, sources
-        run: cargo deny --locked check
-
   # L'unico controllo obbligatorio su main: ogni job è passato, o non serviva perché non cambia
   # niente di suo. Se il job changes fallisce, ci-ok fallisce: un job saltato per errore non passa.
+  # Un job nuovo va aggiunto anche qui, altrimenti il suo esito non blocca l'unione.
   ci-ok:
     if: always()
-    needs: [changes, lint, test, mutants-core, macos, web, amiga, deny]
+    needs: [changes, lint, test, mutants-core, macos, web, amiga]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
