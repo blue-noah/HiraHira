@@ -10,7 +10,7 @@
 //! tutta altezza con 16 righe sopra e sotto, e l'ema accanto. La x di uno sprite è quella del
 //! fiore, 4 pixel ([`FLOWER_INSET`]) dentro la sua cella.
 
-use hirahira_core::{Board, Cell, CellMask, Event, Game, Landing, Phase, Position, VISIBLE_ROWS};
+use hirahira_core::{Board, Cell, Event, Game, Phase, Position, VISIBLE_ROWS};
 use hirahira_garden::Season;
 
 use crate::motion::{Follow, PairPlace};
@@ -269,45 +269,20 @@ pub fn field_cells(game: &Game, mut each: impl FnMut(Sprite, Position)) {
             each(sprite, position);
         }
     }
-    if let Phase::Playing(pair) = phase {
-        for landing in pair.landing(board) {
-            if landing.position != pair.pivot() && landing.position != pair.satellite() {
-                each(Sprite::Outline { place: landing.blossom.index() }, landing.position);
-            }
-        }
+    for (sprite, position) in outlines(&phase, board).into_iter().flatten() {
+        each(sprite, position);
     }
 }
 
-/// Tutto quello da cui vengono le celle di [`field_cells`]: due partite con la stessa chiave hanno
-/// le stesse celle. Sull'A1200 di serie rifare le celle costava due millisecondi a fotogramma,
-/// confrontare la chiave molto meno: mentre la coppia scende le celle restano quelle.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct CellsKey {
-    board: Board,
-    /// Le celle che la raffica porta via, tutte nell'onda che spazza il campo.
-    blown: Option<CellMask>,
-    sweeping: bool,
-    /// I quadrati d'arrivo che si vedono, fuori dalla coppia.
-    outlines: [Option<Landing>; 2],
-}
-
-impl CellsKey {
-    /// La chiave delle celle di `game`.
-    #[must_use]
-    pub fn of(game: &Game) -> Self {
-        let phase = game.phase();
-        let board = game.board();
-        let outlines = match phase {
-            Phase::Playing(pair) => pair.landing(board).map(|landing| {
-                (landing.position != pair.pivot() && landing.position != pair.satellite()).then_some(landing)
-            }),
-            _ => [None; 2],
-        };
-        let blown = match phase {
-            Phase::Clearing(mask) => Some(mask),
-            _ => None,
-        };
-        Self { board: board.clone(), blown, sweeping: matches!(phase, Phase::Sweeping), outlines }
+/// I quadrati d'arrivo che si vedono, fuori dalla coppia, nell'ordine in cui si disegnano: lo
+/// sprite e la cella.
+pub(crate) fn outlines(phase: &Phase, board: &Board) -> [Option<(Sprite, Position)>; 2] {
+    match phase {
+        Phase::Playing(pair) => pair.landing(board).map(|landing| {
+            (landing.position != pair.pivot() && landing.position != pair.satellite())
+                .then_some((Sprite::Outline { place: landing.blossom.index() }, landing.position))
+        }),
+        _ => [None; 2],
     }
 }
 
@@ -337,7 +312,7 @@ pub fn previews_into(game: &Game, sprites: &mut Sprites) {
 
 /// Il fiore posato in una cella, `None` se è vuota: aperto, o portato via dal vento nella raffica
 /// e, quando il campo è pieno, nell'onda che lo spazza.
-fn settled(phase: &Phase, position: Position, cell: Cell) -> Option<Sprite> {
+pub(crate) fn settled(phase: &Phase, position: Position, cell: Cell) -> Option<Sprite> {
     let blown = match phase {
         Phase::Clearing(mask) => mask.contains(position),
         Phase::Sweeping => true,

@@ -424,8 +424,8 @@ struct Canvas {
     /// Gli sprite e le celle del fotogramma che si disegna, tenuti qui per non copiarli.
     frame_sprites: Sprites,
     frame_stacks: [Stack; field::CELLS],
-    /// Da dove vengono le pile di `frame_stacks`, e se i loro fiori portati via sono fermi.
-    stacks_from: Option<(look::CellsKey, bool)>,
+    /// Che cosa c'è in `frame_stacks`, per rifare solo le pile che cambiano.
+    cells: field::Cells,
     /// Se `composed` è già come `frame_stacks`.
     settled: bool,
     /// Per ogni buffer, se le sue celle sono già quelle di `composed`.
@@ -589,7 +589,7 @@ impl CanvasMemory {
             fill(core::ptr::addr_of_mut!((*memory).composed), None);
             core::ptr::addr_of_mut!((*memory).frame_sprites).write(Sprites::new());
             fill(core::ptr::addr_of_mut!((*memory).frame_stacks), Stack::EMPTY);
-            core::ptr::addr_of_mut!((*memory).stacks_from).write(None);
+            core::ptr::addr_of_mut!((*memory).cells).write(field::Cells::NEW);
             core::ptr::addr_of_mut!((*memory).drawn).write(Buffers::UNKNOWN);
             core::ptr::addr_of_mut!((*memory).ema).write(Buffers::UNKNOWN);
             core::ptr::addr_of_mut!((*memory).bank_for).write(None);
@@ -2367,21 +2367,9 @@ impl World {
         // Finché lo sboccio non ha i colori, i fiori che il vento porta via restano come sono.
         let unblown = gust.is_some() && self.bloom.is_none_or(|run| Some(run.gust) != gust || !run.ready);
         // Le pile delle celle direttamente dalla partita, senza la lista degli sprite: nel campo,
-        // senza la coppia, ogni sprite sta fermo nella sua cella. Solo se la partita ha celle
-        // diverse da quelle dell'ultima volta ([`look::CellsKey`]): mentre la coppia scende
-        // restano quelle, e sull'A1200 di serie rifarle costava 2 ms a fotogramma.
-        let from = (look::CellsKey::of(&self.game), unblown);
-        if canvas.stacks_from.as_ref() != Some(&from) {
-            canvas.frame_stacks.iter_mut().for_each(Stack::clear);
-            look::field_cells(&self.game, |sprite, position| {
-                field::stack_cell(&mut canvas.frame_stacks, sprite, position);
-            });
-            if unblown {
-                for stack in &mut canvas.frame_stacks {
-                    *stack = stack.unblown();
-                }
-            }
-            canvas.stacks_from = Some(from);
+        // senza la coppia, ogni sprite sta fermo nella sua cella. Si rifanno solo quelle che
+        // cambiano ([`field::Cells`]).
+        if canvas.cells.update(&self.game, unblown, &mut canvas.frame_stacks) {
             canvas.settled = false;
         }
         if !canvas.settled {

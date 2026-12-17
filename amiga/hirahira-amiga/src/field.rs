@@ -13,7 +13,7 @@
 //! dell'hardware qui restano i fiori posati, quelli che il vento porta via, nei colori dello
 //! sboccio, e i quadrati di dove atterrerà la coppia, nelle celle vuote.
 
-use hirahira_core::Position;
+use hirahira_core::{Board, Cell, CellMask, Column, Game, Phase, Position, Row};
 
 use crate::formats::CLEAR;
 use crate::look::{CELL_HEIGHT, CELL_WIDTH, FIELD, FLOWER, FLOWER_INSET, Frame, Placed, Sprite, outline};
@@ -118,16 +118,143 @@ impl Stack {
     pub fn unblown(mut self) -> Self {
         for (layer, code) in self.layers.iter_mut().zip(&mut self.codes) {
             if let Some(layer) = layer {
-                layer.sprite = match layer.sprite {
-                    Sprite::Blown { place: Some(place) } => Sprite::Blossom { place, frame: Frame::Open },
-                    Sprite::Blown { place: None } => Sprite::Frost,
-                    sprite => sprite,
-                };
+                layer.sprite = unblown(layer.sprite);
                 *code = self::code(*layer);
             }
         }
         self
     }
+}
+
+/// Lo sprite con il fiore portato via ancora fermo e nei suoi colori.
+const fn unblown(sprite: Sprite) -> Sprite {
+    match sprite {
+        Sprite::Blown { place: Some(place) } => Sprite::Blossom { place, frame: Frame::Open },
+        Sprite::Blown { place: None } => Sprite::Frost,
+        sprite => sprite,
+    }
+}
+
+/// Le celle del campo del core, anche quelle della riga nascosta.
+const GAME_CELLS: usize = hirahira_core::COLUMNS as usize * hirahira_core::ROWS as usize;
+
+const _: () = assert!(
+    size_of::<Cell>() == 1 && size_of::<Board>() == GAME_CELLS && hirahira_core::COLUMNS as usize == COLUMNS
+);
+
+/// Il campo del core come byte, uno per cella, nell'ordine delle celle: dal basso, riga per riga,
+/// da sinistra. Confrontarlo così è un ciclo di pochi byte di codice, che sul 68020 sta nella
+/// cache delle istruzioni.
+fn bytes(board: &Board) -> &[u8; GAME_CELLS] {
+    // SAFETY: il campo è grande quanto le sue celle, di un byte ciascuna (sopra): niente byte di
+    // riempimento, quindi tutti inizializzati, e nessun valore di `u8` è sbagliato.
+    unsafe { &*core::ptr::from_ref(board).cast::<[u8; GAME_CELLS]>() }
+}
+
+/// Le pile delle celle della partita ([`crate::look::field_cells`] con [`stack_cell`], e con
+/// [`Stack::unblown`] finché lo sboccio non ha i colori) tenute al passo: si rifanno solo quelle
+/// delle celle del core che cambiano e dei quadrati d'arrivo che si spostano. Sull'A1200 di serie
+/// leggere la partita cella per cella costava 2 ms, e le celle cambiavano in due disegni su tre,
+/// spesso solo per i quadrati che seguono la coppia.
+#[derive(Clone, Copy, Debug)]
+pub struct Cells {
+    /// Se le pile sono già di una partita: all'inizio si fanno tutte.
+    known: bool,
+    /// Il campo del core dell'ultima volta, come byte ([`bytes`]).
+    board: [u8; GAME_CELLS],
+    /// Le celle che il vento porta via, se la fase le ha, e se è l'onda che spazza il campo.
+    wind: (Option<CellMask>, bool),
+    /// Se i fiori portati via restano fermi.
+    unblown: bool,
+    /// I quadrati d'arrivo che si vedono: la cella del core e lo strato.
+    outlines: [Option<(usize, Layer)>; 2],
+}
+
+impl Cells {
+    /// Ancora senza partita: le pile si fanno tutte alla prima volta.
+    pub const NEW: Self = Self {
+        known: false,
+        board: [0; GAME_CELLS],
+        wind: (None, false),
+        unblown: false,
+        outlines: [None; 2],
+    };
+
+    /// Porta `stacks`, che erano quelle dell'ultima chiamata, alla partita `game`, con i fiori
+    /// portati via fermi se `unblown`. Vero se qualche pila è stata rifatta.
+    pub fn update(&mut self, game: &Game, unblown: bool, stacks: &mut [Stack; CELLS]) -> bool {
+        let phase = game.phase();
+        let board = bytes(game.board());
+        let wind = match phase {
+            Phase::Clearing(mask) => (Some(mask), false),
+            Phase::Sweeping => (None, true),
+            _ => (None, false),
+        };
+        let outlines = crate::look::outlines(&phase, game.board())
+            .map(|outline| outline.map(|(sprite, position)| (game_index(position), Layer { sprite, dy: 0 })));
+        let all = !self.known || wind != self.wind || unblown != self.unblown;
+        let moved = outlines != self.outlines;
+        if !all && !moved && *board == self.board {
+            return false;
+        }
+        let restack = |at: usize, stacks: &mut [Stack; CELLS]| {
+            restack(game, &phase, unblown, &outlines, at, stacks);
+        };
+        for at in 0..ROWS * COLUMNS {
+            if all || board[at] != self.board[at] {
+                restack(at, stacks);
+            }
+        }
+        if moved {
+            for &(at, _) in self.outlines.iter().chain(&outlines).flatten() {
+                restack(at, stacks);
+            }
+        }
+        *self = Self { known: true, board: *board, wind, unblown, outlines };
+        true
+    }
+}
+
+/// Rifà la pila della cella del core `at`, se si vede: il fiore posato e i quadrati d'arrivo.
+fn restack(
+    game: &Game,
+    phase: &Phase,
+    unblown: bool,
+    outlines: &[Option<(usize, Layer)>; 2],
+    at: usize,
+    stacks: &mut [Stack; CELLS],
+) {
+    let (Some(row), Some(column)) =
+        (as_u8(at / COLUMNS).and_then(Row::new), as_u8(at % COLUMNS).and_then(Column::new))
+    else {
+        return;
+    };
+    let position = Position::new(column, row);
+    let Some(stack) = index(position).and_then(|index| stacks.get_mut(index)) else {
+        return;
+    };
+    stack.clear();
+    if let Some(sprite) = crate::look::settled(phase, position, game.board().cell(position)) {
+        stack.push(Layer { sprite: if unblown { self::unblown(sprite) } else { sprite }, dy: 0 });
+    }
+    for &(_, layer) in outlines.iter().flatten().filter(|(index, _)| *index == at) {
+        stack.push(layer);
+    }
+}
+
+/// La cella del core di `position`.
+fn game_index(position: Position) -> usize {
+    usize::from(position.row.index()) * COLUMNS + usize::from(position.column.index())
+}
+
+/// La pila della cella `position`, se si vede: come in [`stack_cell`].
+fn index(position: Position) -> Option<usize> {
+    let row = usize::from(position.row.index());
+    (row < ROWS).then(|| (ROWS - 1 - row) * COLUMNS + usize::from(position.column.index()))
+}
+
+fn as_u8(value: usize) -> Option<u8> {
+    u8::try_from(value).ok()
 }
 
 /// Che cosa c'è in ogni cella visibile, dagli sprite del fotogramma: quelli fuori dal campo,
@@ -143,10 +270,8 @@ pub fn stacks(sprites: &[Placed]) -> [Stack; CELLS] {
 /// di cella senza discesa ([`crate::look::field_cells`]), senza passare dalle coordinate dello
 /// schermo. Le celle nascoste sopra il campo non hanno pila.
 pub fn stack_cell(stacks: &mut [Stack; CELLS], sprite: Sprite, position: Position) {
-    let row = usize::from(position.row.index());
-    if row < ROWS {
-        stacks[(ROWS - 1 - row) * COLUMNS + usize::from(position.column.index())]
-            .push(Layer { sprite, dy: 0 });
+    if let Some(at) = index(position) {
+        stacks[at].push(Layer { sprite, dy: 0 });
     }
 }
 
@@ -402,31 +527,35 @@ mod tests {
     }
 
     #[test]
-    fn with_the_key_of_the_step_before_the_cells_are_those_of_the_step_before() {
-        use crate::look::{CellsKey, field_cells};
-        use hirahira_core::{Buttons, Game, Rules};
+    fn the_cells_kept_in_step_are_those_of_the_game_rebuilt_from_nothing() {
+        use crate::look::field_cells;
+        use hirahira_core::{Buttons, Game, Phase, Rules};
         let mut game = Game::new(Rules::default(), 7).unwrap();
         let moves =
             [Buttons::NONE, Buttons::LEFT, Buttons::RIGHT, Buttons::ROTATE_CLOCKWISE, Buttons::SOFT_DROP];
-        let (mut random, mut same, mut changed) = (54_321_u32, 0, 0);
-        let mut before: Option<(CellsKey, [Stack; CELLS])> = None;
+        let (mut random, mut cells, mut kept) = (54_321_u32, Cells::NEW, [Stack::EMPTY; CELLS]);
+        let (mut different, mut still, mut blown) = (0, 0, 0);
         for _ in 0..20_000 {
             random = random.wrapping_mul(1_103_515_245).wrapping_add(12_345);
             game.step(moves[(random >> 16) as usize % moves.len()]);
-            let mut cells = [Stack::EMPTY; CELLS];
-            field_cells(&game, |sprite, position| stack_cell(&mut cells, sprite, position));
-            let key = CellsKey::of(&game);
-            if let Some((key_before, cells_before)) = &before {
-                if *key_before == key {
-                    assert_eq!(*cells_before, cells);
-                    same += 1;
-                } else {
-                    changed += usize::from(*cells_before != cells);
-                }
+            let unblown = random >> 30 == 0;
+            blown += usize::from(matches!(game.phase(), Phase::Clearing(_) | Phase::Sweeping));
+            let mut rebuilt = [Stack::EMPTY; CELLS];
+            field_cells(&game, |sprite, position| stack_cell(&mut rebuilt, sprite, position));
+            if unblown {
+                rebuilt = rebuilt.map(Stack::unblown);
             }
-            before = Some((key, cells));
+            let before = kept;
+            let changed = cells.update(&game, unblown, &mut kept);
+            assert_eq!(kept, rebuilt);
+            assert!(changed || kept == before, "pile cambiate senza dirlo");
+            different += usize::from(changed);
+            still += usize::from(!changed);
         }
-        assert!(same > 1000 && changed > 1000, "uguali {same}, cambiate {changed}");
+        assert!(
+            different > 1000 && still > 1000 && blown > 100,
+            "cambiate {different}, ferme {still}, raffiche {blown}"
+        );
     }
 
     #[test]
