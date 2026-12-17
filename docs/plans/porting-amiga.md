@@ -767,13 +767,40 @@ Le misure, partita di riferimento, impronta `8007f19c` su tutte e due le macchin
 
 La calma media dell'A1200 di serie sta sotto i 20 ms, ma salta ancora circa un semiquadro su quattro: il giro che disegna costa circa 21 ms (i tick 6, il disegno 7,5, gli sprite del semiquadro dopo 5, i colori e l'attesa del blitter 2–3), quello che non disegna circa 11. La coppia in ritardo resta quasi solo nei semiquadri dopo un salto in cui il giro finisce troppo vicino al vertical blank per rifare le catene prima. Per non saltare più serve dividere il lavoro del giro che disegna tra i due semiquadri, o toglierne ancora tre o quattro millisecondi.
 
+**Stato, 17 dicembre 2026: l'A1200 di serie, terzo giro**, stesso ramo, da un profilo nuovo della calma su `c4e1322` (Kickstart 3.1, fotogrammi 2850–3149). Nei semiquadri più pesanti, circa 33 ms, pesavano la preparazione della coppia (12–14 ms, più della metà nel piano dei banchi) e la scrittura dei banchi nel copper (4–7 ms), più del disegno. Il piano costava in media 4,1 ms a chiamata, fino a 11: circa 140 µs a riga per 28 righe. Sul 68020 dell'A1200 di serie le istruzioni e i dati sono tutti in Chip RAM, e un giro lungo costa quasi solo le letture. I passi, ciascuno con le sue misure nel commit:
+
+- il piano guarda i due fiori come due "corsie", la riga dell'immagine che scende di due a riga, senza iteratori: 4,1 → 2,8 ms a chiamata;
+- le pile delle celle si rifanno solo se cambiano le celle della partita (`look::CellsKey`: il campo, le celle della raffica, i quadrati d'arrivo); `field::advance` dice quante celle ha portato e quante ne restano, e un buffer che ha già le celle composte non si ripassa. Nella partita di riferimento le celle cambiano nel 63 % dei disegni della calma: il guadagno è nello sboccio, −3 ms;
+- il piano guarda riga per riga solo dove due fiori di banchi diversi stanno sulle stesse righe; altrove salta da un bordo di un fiore all'altro, perché tra due bordi conta solo la prima riga con un fiore e l'ultima: 2,8 → 1,6 ms a chiamata. Una prova confronta il piano con quello di prima su 100 000 coppie a caso, anche con righe vuote dentro i fiori.
+
+Provati e lasciati:
+
+- una cache dei piani spostati di righe pari e di colonne della griglia: un colpo su cinque, e copiare i piani costava più di quanto risparmiava;
+- un piano non inline: più lento;
+- dividere il disegno tra i due semiquadri: nel semiquadro che non disegna, dopo il cambio di buffer, il buffer di dietro prendeva le celle già composte, che lì non cambiano, e il disegno dopo faceva solo quelle nuove. Il semiquadro senza disegno saliva di 1,8 ms, quello che disegna scendeva solo di 0,8, e i ritardi crescevano: sull'A1200 di serie blitter e CPU si dividono la stessa Chip RAM, e spostare i blit non toglie lavoro.
+
+Il ritardo della partita non cambia: nessun passo sposta lavoro da un semiquadro all'altro.
+
+Le misure, partita di riferimento, impronta `8007f19c` su tutte e due le macchine con tutte e due le ROM; "prima" è `c4e1322`, "dopo" è `5fc9ea4`:
+
+| | 68030 Kickstart | 68030 AROS | A1200 di serie Kickstart | A1200 di serie AROS |
+| --- | --- | --- | --- | --- |
+| calma, saltati | 0 → 0 | 0 → 0 | 2549 → 2064 | 2742 → 2199 |
+| calma, coppia in ritardo | 0 → 0 | 0 → 0 | 495 → 129 | 616 → 180 |
+| calma, lavoro medio e peggiore | 3,6 e 16,9 → 3,3 e 16,6 ms | 3,7 e 17,2 → 3,5 e 16,8 ms | 15,0 e 92,1 → 13,5 e 88,1 ms | 15,8 e 95,2 → 14,0 e 88,9 ms |
+| sboccio, lavoro medio | 6,8 → 6,3 ms | 6,9 → 6,4 ms | 33,0 → 29,7 ms | 33,2 → 30,3 ms |
+| petali, lavoro medio | 6,8 → 6,5 ms | 6,9 → 6,6 ms | 43,5 → 44,1 ms | 44,8 → 45,1 ms |
+| Chip RAM libera con lo schermo | 1 339 656 → 1 339 656 | 1 336 632 → 1 336 632 | 625 512 → 622 584 | 435 144 → 432 216 |
+
+Misurati a parte i giri della calma con la Kickstart, con i tempi delle parti: il semiquadro che non disegna sopra i 19 ms scende dal 16 al 7 % (mediana 4 ms, 90° percentile da 26 a 16 ms), quello che disegna resta sopra i 19 ms nel 44 % dei casi (mediana 16 ms, 90° percentile da 32 a 28 ms). Il giro che disegna costa in media 18,6 ms: il disegno 6,9, gli sprite del semiquadro dopo 5,2, i tick 2,0, le catene dopo il vertical blank 1,8, l'attesa del blitter 1,4, i colori 1,1. Per non saltare più bisogna togliere al giro che disegna ancora 4–5 ms, soprattutto nel disegno delle celle che cambiano e nei banchi della coppia (`Program::pair` e `write_pair`, circa 2 ms a semiquadro). Il core non è stato toccato.
+
 **Cosa resta**, oltre ai passi 5–8:
 
 - il passo 1 corretto: llc in CI e i due cancelli dell'impronta;
 - i 2 o 3 semiquadri saltati della calma sul 68030 all'atterraggio, da quando i quadrati sono nel blitter: il disegno dei due quadrati nuovi si potrebbe spostare al giro dopo solo in quel giro, ma allora non comparirebbero con la coppia;
 - il caso peggiore sotto i 20 ms sul 68030: comporre le celle con meno lavoro per riga (il backend m68k salva molti registri sulla pila), o spostare sugli sprite liberi anche i fiori che cadono dopo uno sboccio; misurare con la cache dati accesa come la lascia SetPatch su una Kickstart vera; poi la conferma in WinUAE;
 - **sullo schermo hires** la calma senza salti sul 68030 e la coppia puntuale nello sboccio e nei petali ci sono ("La Kickstart 3.1 e il cambio di buffer nostro", sopra); restano i salti dello sboccio, circa 170 in una partita, e la cache dei dati da misurare su una scheda vera;
-- sull'A1200 di serie, `FMODE` e `BLTPRI` misurati su una macchina vera (in Copperline `BLTPRI` non aiuta), e la calma senza salti: la media è sotto i 20 ms, il giro che disegna no ("L'A1200 di serie, secondo giro", sopra); il doppio playfield, se l'utente lo sceglie;
+- sull'A1200 di serie, `FMODE` e `BLTPRI` misurati su una macchina vera (in Copperline `BLTPRI` non aiuta), e la calma senza salti: la media è sotto i 14 ms, ma il giro che disegna supera ancora i 19 ms in quasi metà dei casi ("L'A1200 di serie, terzo giro", sopra); il doppio playfield, se l'utente lo sceglie;
 - il cambio di dipinto senza la pausa di 0,44 s (0,9 s sul 68030, 2,2 s sull'A1200 di serie, dal 16 dicembre 2026): ora il dipinto si decomprime a righe, e le righe si possono spargere sui semiquadri mentre il vecchio si spegne;
 - le animazioni del passo 5: i fiori che cadono dopo uno sboccio, sugli sprite riusati in verticale o nel campo se sono troppi (i petali e lo sboccio con la palette ci sono, sul ramo `feat/amiga-bloom`); alla fine dell'onda i dischi nel tono del velo restano qualche decimo di secondo, finché le celle si ricompongono 4 alla volta;
 - sull'A1200 di serie, le immagini della coppia: lì un'immagine costa circa 15 ms e non avanza tempo per prepararle in anticipo, e la coppia arriva in ritardo dopo i salti;
