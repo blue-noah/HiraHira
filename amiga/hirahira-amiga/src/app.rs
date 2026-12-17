@@ -2117,10 +2117,15 @@ impl World {
     /// Prima di aspettare il vertical blank: se il giro è finito dopo l'ultimo, il semiquadro che
     /// si aspetta ha la parità di quello in cui il giro è cominciato, e le catene pronte sono per
     /// l'altra. Si rifanno ora, mentre si aspetta: dopo il vertical blank, sull'A1200 di serie,
-    /// arrivavano tardi quasi sempre.
+    /// arrivavano tardi quasi sempre. Se mentre si rifanno passa un altro vertical blank, si
+    /// rifanno ancora una volta: il semiquadro che si aspetta è di nuovo l'altro, e c'è tutto il
+    /// semiquadro per prepararlo.
     fn prepare_late(&mut self, display: &mut Display) {
-        let next = Display::parity() ^ 1;
-        if self.prepared.is_some_and(|prepared| prepared != next) {
+        for _ in 0..2 {
+            let next = Display::parity() ^ 1;
+            if self.prepared.is_none_or(|prepared| prepared == next) {
+                return;
+            }
             self.release_banks(display);
             self.prepare_sprites(next, display);
             self.prepared = Some(next);
