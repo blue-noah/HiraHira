@@ -983,7 +983,11 @@ pub mod lowlevel {
 
 /// timer.device: l'EClock, per misurare i fotogrammi.
 pub mod timer {
-    use super::{Ptr, Regs, call, reg};
+    use super::Ptr;
+
+    unsafe extern "C" {
+        fn hirahira_read_eclock(base: Ptr, value: *mut u32) -> u32;
+    }
 
     /// `UNIT_ECLOCK`.
     pub const UNIT_ECLOCK: u32 = 2;
@@ -998,10 +1002,9 @@ pub mod timer {
         #[must_use]
         pub fn read_e_clock(self) -> (u32, u32) {
             let mut value = [0_u32; 2];
-            let mut regs = Regs::default();
-            regs.a[0] = reg(value.as_mut_ptr());
-            // SAFETY: il device è aperto per tutta la vita del valore; `value` è un EClockVal.
-            let frequency = unsafe { call(self.0, -60, &mut regs) };
+            // SAFETY: il device è aperto per tutta la vita del valore; `value` è un EClockVal. La
+            // funzione in `call.s` tocca solo d0, d1, a0 e a1, come una funzione C.
+            let frequency = unsafe { hirahira_read_eclock(self.0, value.as_mut_ptr()) };
             (value[1], frequency)
         }
     }

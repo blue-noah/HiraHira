@@ -39,6 +39,19 @@ amiga_call:
 	movem.l	(%sp)+,%d2-%d7/%a2-%a6
 	rts
 
+| u32 hirahira_read_eclock(void *base, u32 value[2]): ReadEClock di timer.device, con il solo a0.
+| Con amiga_call costava una struttura Regs azzerata e quattordici registri caricati: sull'A1200
+| di serie quasi 60 µs, e il giro lo legge una dozzina di volte.
+	.section .text.hirahira_read_eclock,"ax",@progbits
+	.globl	hirahira_read_eclock
+hirahira_read_eclock:
+	move.l	%a6,-(%sp)
+	move.l	8(%sp),%a6		| la base del device
+	move.l	12(%sp),%a0		| l'EClockVal
+	jsr	-60(%a6)
+	move.l	(%sp)+,%a6
+	rts
+
 | Il c2p, da chunky a piani, come planar::convert in Rust: 16 pixel, un byte l'uno, letti come
 | quattro parole lunghe, diventano una parola per piano. Il backend m68k di LLVM tiene le costanti
 | degli scorrimenti sulla pila e ne ricarica i valori a ogni giro; qui stanno tutte nei registri:

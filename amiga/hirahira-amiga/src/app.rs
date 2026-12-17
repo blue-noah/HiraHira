@@ -2210,8 +2210,8 @@ impl World {
         let Some(held) = self.canvas.get().pending.held else {
             return;
         };
-        let frequency = self.timer.map_or(709_379, |timer| timer.read_e_clock().1);
-        let same = Display::parity() == held.parity && self.eclock().wrapping_sub(held.at) < frequency / 50;
+        let (now, frequency) = self.timer.map_or((0, 709_379), Timer::read_e_clock);
+        let same = Display::parity() == held.parity && now.wrapping_sub(held.at) < frequency / 50;
         if !same || display.beam_below(held.bottom) {
             self.apply_banks(display);
         }

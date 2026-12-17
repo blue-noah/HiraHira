@@ -689,7 +689,7 @@ impl Display {
                 }
             }
         }
-        let beam = self.gfx.v_beam_pos() & 0x1FF;
+        let beam = Self::beam();
         let dummy = u32::from(sprites.origin.v) + u32::try_from(DUMMY_LINE).unwrap_or(0);
         (dummy..300).contains(&beam)
     }
@@ -701,7 +701,7 @@ impl Display {
             return true;
         };
         let top = u32::from(sprites.origin.v);
-        let beam = self.gfx.v_beam_pos() & 0x1FF;
+        let beam = Self::beam();
         beam > top + u32::from(line) || beam < top
     }
 
@@ -795,6 +795,25 @@ impl Display {
             for &(at, value) in words.iter().filter(|(at, _)| *at < LIST_WORDS) {
                 // SAFETY: una parola della nostra lista, lunga LIST_WORDS parole.
                 unsafe { list.add(at).write_volatile(value) };
+            }
+        }
+    }
+
+    /// La riga del fascio, come `VBeamPos` del sistema ma da `VPOSR` e `VHPOSR` direttamente:
+    /// la chiamata, con la sua struttura di registri, sull'A1200 di serie costava decine di µs.
+    /// Si rilegge `VPOSR` finché l'ottavo bit della riga non cambia tra le due letture.
+    fn beam() -> u32 {
+        loop {
+            // SAFETY: VPOSR e VHPOSR si leggono su ogni Amiga, senza effetti.
+            let (high, low, again) = unsafe {
+                (
+                    core::ptr::read_volatile(0x00DF_F004 as *const u16),
+                    core::ptr::read_volatile(0x00DF_F006 as *const u16),
+                    core::ptr::read_volatile(0x00DF_F004 as *const u16),
+                )
+            };
+            if high & 1 == again & 1 {
+                return u32::from(high & 1) << 8 | u32::from(low >> 8);
             }
         }
     }
@@ -981,9 +1000,9 @@ impl Display {
         // Una riga prima e due dopo, per i MOVE che il copper esegue in ritardo.
         let window = top.saturating_sub(1)..bottom + 3;
         exec::forbid();
-        let mut beam = self.gfx.v_beam_pos() & 0x1FF;
+        let mut beam = Self::beam();
         while window.contains(&beam) {
-            beam = self.gfx.v_beam_pos() & 0x1FF;
+            beam = Self::beam();
         }
         for system in self.system.iter().flatten() {
             for (at, value) in system.hooks.writes(&self.planes[buffer], list) {
