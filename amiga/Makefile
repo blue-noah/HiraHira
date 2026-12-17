@@ -139,7 +139,15 @@ rust-probe-patched:
 # Il gioco (passi 1 e 2 della roadmap con la decisione (c)): la stessa catena della prova, con
 # in più call.s, assemblato da GNU as, e gli asset in un hunk di dati loro (hirahira-amiga/game.ld).
 GAME := $(BUILD)/game
-GAME_RELEASE := $(GAME)/target/$(RUST_TARGET)/release/build
+# L'opt-level del gioco: 3, come hirahira-amiga/Cargo.toml. Sull'A1200 di serie la calma salta
+# un quarto di semiquadri in meno che con 2, sul 68030 non va peggio; l'eseguibile pesa 34 KB in
+# più.
+GAME_OPT_LEVEL ?= 3
+# Il target di Cargo, uno per opt-level: llc prende il bitcode più recente, e Cargo non riscrive
+# quello di un opt-level già compilato. In un target solo, tornando a un opt-level di prima, llc
+# avrebbe preso senza dirlo il bitcode dell'altro.
+GAME_TARGET := $(GAME)/target-o$(GAME_OPT_LEVEL)
+GAME_RELEASE := $(GAME_TARGET)/$(RUST_TARGET)/release/build
 # La pila: 16 KB, come chiede il gioco (hirahira-amiga/src/app.rs).
 GAME_STACK := 16384
 GAME_ARGS ?=
@@ -149,10 +157,6 @@ MACHINE ?= a1200.toml
 # Il processore: il 68020 dell'A1200 di serie. Lo stesso codice gira sul 68030 delle
 # acceleratrici (a1200.toml), mentre quello per il 68030 non è garantito sul 68020.
 GAME_CPU := M68020
-# L'opt-level del gioco: 3, come hirahira-amiga/Cargo.toml. Sull'A1200 di serie la calma salta
-# un quarto di semiquadri in meno che con 2, sul 68030 non va peggio; l'eseguibile pesa 34 KB in
-# più. Per cambiarlo si rifà il gioco da zero: llc prende il bitcode più recente.
-GAME_OPT_LEVEL ?= 3
 # Il modello di codice "large": indirizzi assoluti a 32 bit per i dati (hirahira-amiga/game.ld).
 GAME_LLC_FLAGS := $(filter-out -mcpu=% -O%,$(LLC_FLAGS)) -O$(or $(filter 0 1 3,$(GAME_OPT_LEVEL)),2) \
 	-mcpu=$(GAME_CPU) -code-model=large
@@ -165,7 +169,7 @@ SEASONS := spring summer autumn winter
 game:
 	@test -x "$(LLC)" || { echo "manca il nostro llc in $(LLC): llvm-patches/README.md"; exit 1; }
 	mkdir -p $(GAME)/obj
-	cd hirahira-amiga && CARGO_TARGET_DIR="$(CURDIR)/$(GAME)/target" \
+	cd hirahira-amiga && CARGO_TARGET_DIR="$(CURDIR)/$(GAME_TARGET)" \
 		CARGO_PROFILE_RELEASE_OPT_LEVEL=$(GAME_OPT_LEVEL) \
 		RUSTFLAGS="-C target-cpu=$(GAME_CPU) -C save-temps" \
 		cargo build --release --target $(RUST_TARGET) -Z build-std=core,compiler_builtins \
