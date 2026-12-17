@@ -426,10 +426,13 @@ struct Canvas {
     frame_stacks: [Stack; field::CELLS],
     /// Che cosa c'è in `frame_stacks`, per rifare solo le pile che cambiano.
     cells: field::Cells,
-    /// Se `composed` è già come `frame_stacks`.
+    /// Se `composed` è già come `frame_stacks`, e le celle che possono non esserlo.
     settled: bool,
-    /// Per ogni buffer, se le sue celle sono già quelle di `composed`.
+    unsettled: [bool; field::CELLS],
+    /// Per ogni buffer, se le sue celle sono già quelle di `composed`, e quelle che possono non
+    /// esserlo: le sole da guardare finché il buffer non va ridipinto tutto.
     synced: [bool; 2],
+    stale: [[bool; field::CELLS]; 2],
     drawn: Buffers<Stack, { field::CELLS }>,
     ema: Buffers<Ema, { EMA_PARTS.len() }>,
     /// I fiori di tutti i fotogrammi, con i colori spostati di uno ([`Indexed`]).
@@ -1562,6 +1565,7 @@ impl World {
         let stride = canvas.stride;
         canvas.composed.fill(None);
         canvas.settled = false;
+        canvas.unsettled = [true; field::CELLS];
         canvas.synced = [false; 2];
         canvas.shifted = [[0; 3]; 64];
         for (colour, rgb) in canvas.shifted.iter_mut().skip(1).take(FIXED).enumerate() {
@@ -2369,12 +2373,22 @@ impl World {
         // Le pile delle celle direttamente dalla partita, senza la lista degli sprite: nel campo,
         // senza la coppia, ogni sprite sta fermo nella sua cella. Si rifanno solo quelle che
         // cambiano ([`field::Cells`]).
-        if canvas.cells.update(&self.game, unblown, &mut canvas.frame_stacks) {
+        if canvas.cells.update(&self.game, unblown, &mut canvas.frame_stacks, &mut canvas.unsettled) {
             canvas.settled = false;
         }
         if !canvas.settled {
             let budget = if whole { field::CELLS } else { CELLS_PER_FRAME };
-            let (brought, left) = field::advance(&canvas.frame_stacks, &mut canvas.composed, budget);
+            let stale = &mut canvas.stale;
+            let (brought, left) = field::advance(
+                &canvas.frame_stacks,
+                &mut canvas.composed,
+                &mut canvas.unsettled,
+                budget,
+                |index| {
+                    stale[0][index] = true;
+                    stale[1][index] = true;
+                },
+            );
             canvas.settled = left == 0;
             if brought > 0 {
                 canvas.synced = [false; 2];
@@ -2388,9 +2402,15 @@ impl World {
         };
         let (cookies, landing) = (canvas.cookies, canvas.squares);
         let cookie = |sprite: Sprite| field_image(sprite, &cookies, &landing);
-        // Il buffer ha già le celle di `composed` se non sono cambiate da quando le ha prese.
+        // Il buffer ha già le celle di `composed` se non sono cambiate da quando le ha prese: si
+        // guardano solo quelle cambiate, o tutte se il buffer è ridipinto.
         if whole || !canvas.synced[back] {
+            let stale = &mut canvas.stale[back];
             for (index, want) in canvas.composed.iter().enumerate() {
+                if !whole && !stale[index] {
+                    continue;
+                }
+                stale[index] = false;
                 let Some(want) = want else {
                     continue;
                 };

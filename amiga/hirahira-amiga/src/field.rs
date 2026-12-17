@@ -181,8 +181,15 @@ impl Cells {
     };
 
     /// Porta `stacks`, che erano quelle dell'ultima chiamata, alla partita `game`, con i fiori
-    /// portati via fermi se `unblown`. Vero se qualche pila è stata rifatta.
-    pub fn update(&mut self, game: &Game, unblown: bool, stacks: &mut [Stack; CELLS]) -> bool {
+    /// portati via fermi se `unblown`, e segna in `pending` le pile rifatte. Vero se ce n'è
+    /// qualcuna.
+    pub fn update(
+        &mut self,
+        game: &Game,
+        unblown: bool,
+        stacks: &mut [Stack; CELLS],
+        pending: &mut [bool; CELLS],
+    ) -> bool {
         let phase = game.phase();
         let board = bytes(game.board());
         let wind = match phase {
@@ -197,17 +204,19 @@ impl Cells {
         if !all && !moved && *board == self.board {
             return false;
         }
-        let restack = |at: usize, stacks: &mut [Stack; CELLS]| {
-            restack(game, &phase, unblown, &outlines, at, stacks);
+        let mut restack = |at: usize| {
+            if let Some(index) = restack(game, &phase, unblown, &outlines, at, stacks) {
+                pending[index] = true;
+            }
         };
         for at in 0..ROWS * COLUMNS {
             if all || board[at] != self.board[at] {
-                restack(at, stacks);
+                restack(at);
             }
         }
         if moved {
             for &(at, _) in self.outlines.iter().chain(&outlines).flatten() {
-                restack(at, stacks);
+                restack(at);
             }
         }
         *self = Self { known: true, board: *board, wind, unblown, outlines };
@@ -216,6 +225,7 @@ impl Cells {
 }
 
 /// Rifà la pila della cella del core `at`, se si vede: il fiore posato e i quadrati d'arrivo.
+/// La pila rifatta.
 fn restack(
     game: &Game,
     phase: &Phase,
@@ -223,16 +233,12 @@ fn restack(
     outlines: &[Option<(usize, Layer)>; 2],
     at: usize,
     stacks: &mut [Stack; CELLS],
-) {
-    let (Some(row), Some(column)) =
-        (as_u8(at / COLUMNS).and_then(Row::new), as_u8(at % COLUMNS).and_then(Column::new))
-    else {
-        return;
-    };
+) -> Option<usize> {
+    let row = as_u8(at / COLUMNS).and_then(Row::new)?;
+    let column = as_u8(at % COLUMNS).and_then(Column::new)?;
     let position = Position::new(column, row);
-    let Some(stack) = index(position).and_then(|index| stacks.get_mut(index)) else {
-        return;
-    };
+    let index = index(position)?;
+    let stack = stacks.get_mut(index)?;
     stack.clear();
     if let Some(sprite) = crate::look::settled(phase, position, game.board().cell(position)) {
         stack.push(Layer { sprite: if unblown { self::unblown(sprite) } else { sprite }, dy: 0 });
@@ -240,6 +246,7 @@ fn restack(
     for &(_, layer) in outlines.iter().flatten().filter(|(index, _)| *index == at) {
         stack.push(layer);
     }
+    Some(index)
 }
 
 /// La cella del core di `position`.
@@ -306,18 +313,30 @@ pub fn stacks_into(sprites: &[Placed], stacks: &mut [Stack; CELLS]) {
 /// dal basso, quelle che tornano al dipinto dopo lo sboccio, e quelle che vanno nei colori dello
 /// sboccio, dall'alto, come un'onda.
 ///
+/// Guarda solo le celle segnate in `pending`, le sole che possono essere diverse, e toglie il segno
+/// a quelle che porta o che sono già uguali: sull'A1200 di serie confrontare tutte le celle a ogni
+/// disegno costava quasi un millisecondo. Per ogni cella portata chiama `brought`.
+///
 /// Quante celle ha portato e quante restano diverse: senza celle portate il disegno non ha niente
 /// di nuovo, e senza celle rimaste non serve rifare il confronto finché `stacks` non cambia.
 pub fn advance(
     stacks: &[Stack; CELLS],
     composed: &mut [Option<Stack>; CELLS],
+    pending: &mut [bool; CELLS],
     budget: usize,
+    mut brought: impl FnMut(usize),
 ) -> (usize, usize) {
     let squared = |stack: &Stack| stack.layers().any(|layer| matches!(layer.sprite, Sprite::Outline { .. }));
     let mut changed = [(0_u8, 0_u8); CELLS];
     let mut count = 0;
-    for (index, (want, have)) in stacks.iter().zip(composed.iter()).enumerate() {
-        if have.as_ref() != Some(want) {
+    for index in 0..CELLS {
+        if !pending[index] {
+            continue;
+        }
+        let (want, have) = (&stacks[index], &composed[index]);
+        if have.as_ref() == Some(want) {
+            pending[index] = false;
+        } else {
             let class = if squared(want) || have.as_ref().is_some_and(squared) {
                 3
             } else if want.is_blown() {
@@ -339,13 +358,15 @@ pub fn advance(
         .chain(changed.iter().filter(class(1)))
         .chain(changed.iter().filter(class(2)))
         .take(budget);
-    let mut brought = 0;
+    let mut count = 0;
     for &(index, _) in changed.iter().filter(class(3)).chain(rest) {
         let index = usize::from(index);
         composed[index] = Some(stacks[index]);
-        brought += 1;
+        pending[index] = false;
+        brought(index);
+        count += 1;
     }
-    (brought, changed.len() - brought)
+    (count, changed.len() - count)
 }
 
 /// Dove sta la riga di una cella nelle parole del campo: la prima delle sue tre parole.
@@ -546,9 +567,13 @@ mod tests {
                 rebuilt = rebuilt.map(Stack::unblown);
             }
             let before = kept;
-            let changed = cells.update(&game, unblown, &mut kept);
+            let mut pending = [false; CELLS];
+            let changed = cells.update(&game, unblown, &mut kept, &mut pending);
             assert_eq!(kept, rebuilt);
             assert!(changed || kept == before, "pile cambiate senza dirlo");
+            for (index, (now, was)) in kept.iter().zip(&before).enumerate() {
+                assert!(pending[index] || now == was, "pila {index} cambiata senza segno");
+            }
             different += usize::from(changed);
             still += usize::from(!changed);
         }
@@ -602,19 +627,40 @@ mod tests {
         let mut old = Stack::EMPTY;
         old.push(Layer { sprite: square(3), dy: 0 });
         composed[30] = Some(old);
-        assert_eq!(advance(&stacks, &mut composed, 2), (3, 10));
+        let mut pending = [true; CELLS];
+        let mut brought = Vec::new();
+        assert_eq!(advance(&stacks, &mut composed, &mut pending, 2, |index| brought.push(index)), (3, 10));
+        assert_eq!(brought, [30, 40, 41]);
+        assert_eq!(
+            (0..CELLS).filter(|&index| pending[index]).collect::<Vec<_>>(),
+            (0..10).collect::<Vec<_>>(),
+            "restano segnate solo le celle che aspettano"
+        );
         assert_eq!(
             (composed[40], composed[41], composed[30]),
             (Some(stacks[40]), Some(stacks[41]), Some(Stack::EMPTY)),
             "tre celle di quadrati, anche oltre le due"
         );
         assert!((0..10).all(|index| composed[index] == Some(Stack::EMPTY)), "il resto aspetta");
-        assert_eq!(advance(&stacks, &mut composed, 4), (4, 6));
+        assert_eq!(advance(&stacks, &mut composed, &mut pending, 4, |_| {}), (4, 6));
         let done: Vec<usize> = (0..10).filter(|&index| composed[index] == Some(stacks[index])).collect();
         assert_eq!(done, [6, 7, 8, 9], "quattro celle, dal basso");
-        assert_eq!(advance(&stacks, &mut composed, CELLS), (6, 0));
+        assert_eq!(advance(&stacks, &mut composed, &mut pending, CELLS, |_| {}), (6, 0));
         assert!(composed.iter().zip(&stacks).all(|(have, want)| *have == Some(*want)));
-        assert_eq!(advance(&stacks, &mut composed, CELLS), (0, 0), "niente da portare");
+        assert_eq!(advance(&stacks, &mut composed, &mut pending, CELLS, |_| {}), (0, 0), "niente da portare");
+        assert!(pending.iter().all(|pending| !pending));
+    }
+
+    #[test]
+    fn only_the_marked_cells_are_brought() {
+        let mut stacks = [Stack::EMPTY; CELLS];
+        stacks[3].push(Layer { sprite: OPEN, dy: 0 });
+        stacks[4].push(Layer { sprite: OPEN, dy: 0 });
+        let mut composed = [Some(Stack::EMPTY); CELLS];
+        let mut pending = [false; CELLS];
+        pending[4] = true;
+        assert_eq!(advance(&stacks, &mut composed, &mut pending, CELLS, |_| {}), (1, 0));
+        assert_eq!((composed[3], composed[4]), (Some(Stack::EMPTY), Some(stacks[4])));
     }
 
     #[test]
@@ -627,12 +673,13 @@ mod tests {
         was.push(Layer { sprite: blown, dy: 0 });
         let mut composed = [Some(Stack::EMPTY); CELLS];
         composed[9] = Some(was);
-        advance(&stacks, &mut composed, 2);
+        let mut pending = [true; CELLS];
+        advance(&stacks, &mut composed, &mut pending, 2, |_| {});
         assert_eq!(
             (composed[5], composed[9], composed[0]),
             (Some(stacks[5]), Some(Stack::EMPTY), Some(Stack::EMPTY))
         );
-        advance(&stacks, &mut composed, 2);
+        advance(&stacks, &mut composed, &mut pending, 2, |_| {});
         assert_eq!(composed[0], Some(stacks[0]));
     }
 
