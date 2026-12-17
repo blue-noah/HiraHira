@@ -180,7 +180,14 @@ pub fn stacks_into(sprites: &[Placed], stacks: &mut [Stack; CELLS]) {
 /// stesso in cui lei cambia colonna o atterra. Poi, nel resto, le celle che cambiano per il gioco,
 /// dal basso, quelle che tornano al dipinto dopo lo sboccio, e quelle che vanno nei colori dello
 /// sboccio, dall'alto, come un'onda.
-pub fn advance(stacks: &[Stack; CELLS], composed: &mut [Option<Stack>; CELLS], budget: usize) {
+///
+/// Quante celle ha portato e quante restano diverse: senza celle portate il disegno non ha niente
+/// di nuovo, e senza celle rimaste non serve rifare il confronto finché `stacks` non cambia.
+pub fn advance(
+    stacks: &[Stack; CELLS],
+    composed: &mut [Option<Stack>; CELLS],
+    budget: usize,
+) -> (usize, usize) {
     let squared = |stack: &Stack| stack.layers().any(|layer| matches!(layer.sprite, Sprite::Outline { .. }));
     let mut changed = [(0_u8, 0_u8); CELLS];
     let mut count = 0;
@@ -207,10 +214,13 @@ pub fn advance(stacks: &[Stack; CELLS], composed: &mut [Option<Stack>; CELLS], b
         .chain(changed.iter().filter(class(1)))
         .chain(changed.iter().filter(class(2)))
         .take(budget);
+    let mut brought = 0;
     for &(index, _) in changed.iter().filter(class(3)).chain(rest) {
         let index = usize::from(index);
         composed[index] = Some(stacks[index]);
+        brought += 1;
     }
+    (brought, changed.len() - brought)
 }
 
 /// Dove sta la riga di una cella nelle parole del campo: la prima delle sue tre parole.
@@ -392,6 +402,34 @@ mod tests {
     }
 
     #[test]
+    fn with_the_key_of_the_step_before_the_cells_are_those_of_the_step_before() {
+        use crate::look::{CellsKey, field_cells};
+        use hirahira_core::{Buttons, Game, Rules};
+        let mut game = Game::new(Rules::default(), 7).unwrap();
+        let moves =
+            [Buttons::NONE, Buttons::LEFT, Buttons::RIGHT, Buttons::ROTATE_CLOCKWISE, Buttons::SOFT_DROP];
+        let (mut random, mut same, mut changed) = (54_321_u32, 0, 0);
+        let mut before: Option<(CellsKey, [Stack; CELLS])> = None;
+        for _ in 0..20_000 {
+            random = random.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+            game.step(moves[(random >> 16) as usize % moves.len()]);
+            let mut cells = [Stack::EMPTY; CELLS];
+            field_cells(&game, |sprite, position| stack_cell(&mut cells, sprite, position));
+            let key = CellsKey::of(&game);
+            if let Some((key_before, cells_before)) = &before {
+                if *key_before == key {
+                    assert_eq!(*cells_before, cells);
+                    same += 1;
+                } else {
+                    changed += usize::from(*cells_before != cells);
+                }
+            }
+            before = Some((key, cells));
+        }
+        assert!(same > 1000 && changed > 1000, "uguali {same}, cambiate {changed}");
+    }
+
+    #[test]
     fn a_settled_blossom_fills_its_cell() {
         let stacks = stacks(&[at(2, FIELD.y + 3 * CELL_HEIGHT, 0)]);
         assert_eq!(stacks[3 * COLUMNS + 2].layers().collect::<Vec<_>>(), [Layer { sprite: OPEN, dy: 0 }]);
@@ -435,18 +473,19 @@ mod tests {
         let mut old = Stack::EMPTY;
         old.push(Layer { sprite: square(3), dy: 0 });
         composed[30] = Some(old);
-        advance(&stacks, &mut composed, 2);
+        assert_eq!(advance(&stacks, &mut composed, 2), (3, 10));
         assert_eq!(
             (composed[40], composed[41], composed[30]),
             (Some(stacks[40]), Some(stacks[41]), Some(Stack::EMPTY)),
             "tre celle di quadrati, anche oltre le due"
         );
         assert!((0..10).all(|index| composed[index] == Some(Stack::EMPTY)), "il resto aspetta");
-        advance(&stacks, &mut composed, 4);
+        assert_eq!(advance(&stacks, &mut composed, 4), (4, 6));
         let done: Vec<usize> = (0..10).filter(|&index| composed[index] == Some(stacks[index])).collect();
         assert_eq!(done, [6, 7, 8, 9], "quattro celle, dal basso");
-        advance(&stacks, &mut composed, CELLS);
+        assert_eq!(advance(&stacks, &mut composed, CELLS), (6, 0));
         assert!(composed.iter().zip(&stacks).all(|(have, want)| *have == Some(*want)));
+        assert_eq!(advance(&stacks, &mut composed, CELLS), (0, 0), "niente da portare");
     }
 
     #[test]

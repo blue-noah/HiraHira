@@ -424,6 +424,12 @@ struct Canvas {
     /// Gli sprite e le celle del fotogramma che si disegna, tenuti qui per non copiarli.
     frame_sprites: Sprites,
     frame_stacks: [Stack; field::CELLS],
+    /// Da dove vengono le pile di `frame_stacks`, e se i loro fiori portati via sono fermi.
+    stacks_from: Option<(look::CellsKey, bool)>,
+    /// Se `composed` è già come `frame_stacks`.
+    settled: bool,
+    /// Per ogni buffer, se le sue celle sono già quelle di `composed`.
+    synced: [bool; 2],
     drawn: Buffers<Stack, { field::CELLS }>,
     ema: Buffers<Ema, { EMA_PARTS.len() }>,
     /// I fiori di tutti i fotogrammi, con i colori spostati di uno ([`Indexed`]).
@@ -583,6 +589,7 @@ impl CanvasMemory {
             fill(core::ptr::addr_of_mut!((*memory).composed), None);
             core::ptr::addr_of_mut!((*memory).frame_sprites).write(Sprites::new());
             fill(core::ptr::addr_of_mut!((*memory).frame_stacks), Stack::EMPTY);
+            core::ptr::addr_of_mut!((*memory).stacks_from).write(None);
             core::ptr::addr_of_mut!((*memory).drawn).write(Buffers::UNKNOWN);
             core::ptr::addr_of_mut!((*memory).ema).write(Buffers::UNKNOWN);
             core::ptr::addr_of_mut!((*memory).bank_for).write(None);
@@ -1554,6 +1561,8 @@ impl World {
         let canvas = self.canvas.get();
         let stride = canvas.stride;
         canvas.composed.fill(None);
+        canvas.settled = false;
+        canvas.synced = [false; 2];
         canvas.shifted = [[0; 3]; 64];
         for (colour, rgb) in canvas.shifted.iter_mut().skip(1).take(FIXED).enumerate() {
             *rgb = painting.fixed(colour);
@@ -1874,6 +1883,7 @@ impl World {
                 // Il dipinto nuovo è in tutti e due i buffer, senza niente sopra.
                 let canvas = self.canvas.get();
                 canvas.drawn.repaint();
+                canvas.synced = [false; 2];
                 canvas.ema.repaint();
                 self.redraw = [true; 2];
                 Fade::Dark(0)
@@ -2336,12 +2346,7 @@ impl World {
             canvas.debug_stale[back] = self.debug.mode != Mode::Off;
         }
         let canvas = self.canvas.get();
-        // Le pile delle celle direttamente dalla partita, senza la lista degli sprite: nel campo,
-        // senza la coppia, ogni sprite sta fermo nella sua cella. La lista tiene le anteprime.
-        canvas.frame_stacks.iter_mut().for_each(Stack::clear);
-        look::field_cells(&self.game, |sprite, position| {
-            field::stack_cell(&mut canvas.frame_stacks, sprite, position);
-        });
+        // La lista degli sprite tiene solo le anteprime: le celle vengono dalla partita, sotto.
         canvas.frame_sprites.clear();
         look::previews_into(&self.game, &mut canvas.frame_sprites);
         let ema = Ema::of(canvas.frame_sprites.as_slice(), self.game.score());
@@ -2360,13 +2365,33 @@ impl World {
         let gust = self.gust();
         let canvas = self.canvas.get();
         // Finché lo sboccio non ha i colori, i fiori che il vento porta via restano come sono.
-        if gust.is_some() && self.bloom.is_none_or(|run| Some(run.gust) != gust || !run.ready) {
-            for stack in &mut canvas.frame_stacks {
-                *stack = stack.unblown();
+        let unblown = gust.is_some() && self.bloom.is_none_or(|run| Some(run.gust) != gust || !run.ready);
+        // Le pile delle celle direttamente dalla partita, senza la lista degli sprite: nel campo,
+        // senza la coppia, ogni sprite sta fermo nella sua cella. Solo se la partita ha celle
+        // diverse da quelle dell'ultima volta ([`look::CellsKey`]): mentre la coppia scende
+        // restano quelle, e sull'A1200 di serie rifarle costava 2 ms a fotogramma.
+        let from = (look::CellsKey::of(&self.game), unblown);
+        if canvas.stacks_from.as_ref() != Some(&from) {
+            canvas.frame_stacks.iter_mut().for_each(Stack::clear);
+            look::field_cells(&self.game, |sprite, position| {
+                field::stack_cell(&mut canvas.frame_stacks, sprite, position);
+            });
+            if unblown {
+                for stack in &mut canvas.frame_stacks {
+                    *stack = stack.unblown();
+                }
+            }
+            canvas.stacks_from = Some(from);
+            canvas.settled = false;
+        }
+        if !canvas.settled {
+            let budget = if whole { field::CELLS } else { CELLS_PER_FRAME };
+            let (brought, left) = field::advance(&canvas.frame_stacks, &mut canvas.composed, budget);
+            canvas.settled = left == 0;
+            if brought > 0 {
+                canvas.synced = [false; 2];
             }
         }
-        let budget = if whole { field::CELLS } else { CELLS_PER_FRAME };
-        field::advance(&canvas.frame_stacks, &mut canvas.composed, budget);
         let geometry = blitter::Field {
             front: surfaces[1],
             back: surfaces[0],
@@ -2375,13 +2400,17 @@ impl World {
         };
         let (cookies, landing) = (canvas.cookies, canvas.squares);
         let cookie = |sprite: Sprite| field_image(sprite, &cookies, &landing);
-        for (index, want) in canvas.composed.iter().enumerate() {
-            let Some(want) = want else {
-                continue;
-            };
-            if let Some(source) = canvas.drawn.bring(back, index, want) {
-                geometry.cell(index, want, source, cookie, |blit| display.queue().push(blit));
+        // Il buffer ha già le celle di `composed` se non sono cambiate da quando le ha prese.
+        if whole || !canvas.synced[back] {
+            for (index, want) in canvas.composed.iter().enumerate() {
+                let Some(want) = want else {
+                    continue;
+                };
+                if let Some(source) = canvas.drawn.bring(back, index, want) {
+                    geometry.cell(index, want, source, cookie, |blit| display.queue().push(blit));
+                }
             }
+            canvas.synced[back] = true;
         }
         display.queue().start();
         // Il pannello di debug, o il dipinto che torna al suo posto, con la CPU mentre il blitter
