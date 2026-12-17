@@ -794,13 +794,50 @@ Le misure, partita di riferimento, impronta `8007f19c` su tutte e due le macchin
 
 Misurati a parte i giri della calma con la Kickstart, con i tempi delle parti: il semiquadro che non disegna sopra i 19 ms scende dal 16 al 7 % (mediana 4 ms, 90° percentile da 26 a 16 ms), quello che disegna resta sopra i 19 ms nel 44 % dei casi (mediana 16 ms, 90° percentile da 32 a 28 ms). Il giro che disegna costa in media 18,6 ms: il disegno 6,9, gli sprite del semiquadro dopo 5,2, i tick 2,0, le catene dopo il vertical blank 1,8, l'attesa del blitter 1,4, i colori 1,1. Per non saltare più bisogna togliere al giro che disegna ancora 4–5 ms, soprattutto nel disegno delle celle che cambiano e nei banchi della coppia (`Program::pair` e `write_pair`, circa 2 ms a semiquadro). Il core non è stato toccato.
 
+**Stato, 17 dicembre 2026: l'A1200 di serie, quarto giro**, stesso ramo, da un profilo nuovo della calma su `e948ea2` (Kickstart 3.1, fotogrammi 2850–3149). Il giro che disegna costava in media 17,6 ms: il disegno 6,7, gli sprite del semiquadro dopo 5,4, i tick 1,9, le catene dopo il vertical blank 1,4, l'attesa del blitter 1,2, i colori 0,8. Nel disegno pesavano le pile delle celle rifatte tutte quando cambiava qualcosa, il confronto di tutte le 78 celle e l'ema ridisegnata a ogni giro; fuori dal disegno `memcmp` di `compiler_builtins`, circa 14 istruzioni a byte, e `amiga_call`, che a ogni chiamata di sistema azzera e carica un blocco di quattordici registri. I passi, ciascuno con le sue misure nel commit:
+
+- il fascio e l'EClock letti senza il blocco dei registri: `VPOSR` e `VHPOSR` direttamente, l'EClock con `hirahira_read_eclock` in `call.s`;
+- le pile delle celle si rifanno solo dove cambia il byte della cella nella partita, più le celle dei contorni della coppia (`field::Cells`, che prende il posto di `look::CellsKey`). Una prova gioca 20 000 tick a caso e confronta a ogni tick le pile con quelle rifatte da zero;
+- il disegno confronta solo le celle segnate come cambiate, per ognuno dei due buffer;
+- l'ema e i quadrati d'arrivo si rifanno solo se cambiano il punteggio o le due coppie dopo;
+- `memcmp` e `bcmp` in assembler, un long alla volta. Non con `CMPM`: con quell'istruzione Copperline fermava il tempo emulato a metà partita, e il 68030 non finiva;
+- le chiamate di sistema di ogni semiquadro (`WaitTOF`, `QBlit`, `Wait`, `Forbid`, `GetMsg`, `ReadJoyPort` e le altre che usano al più d0, d1, a0 e a1) passano da `hirahira_call4`, che salva solo a6;
+- il gioco si compila con `opt-level` 3 invece di 2 (`GAME_OPT_LEVEL` nel `Makefile`; la prova resta a 2). L'eseguibile passa da 167 a 201 KB, la Chip RAM libera scende di 33 KB; sull'A1200 di serie la calma salta un quarto di semiquadri in meno. Il target di Cargo ora è uno per `opt-level`: llc prende il bitcode più recente, e tornando a un `opt-level` già compilato prendeva senza dirlo quello dell'altro;
+- se mentre si preparano le catene prima del vertical blank ne passa un altro, si preparano ancora una volta: prima si rifacevano dopo il vertical blank, e la coppia arrivava tardi. Nei petali la coppia in ritardo si dimezza.
+
+Provati e lasciati:
+
+- leggere la partita cella per cella a ogni disegno, invece di confrontare i byte: più lento, 6,7 → 8,2 ms nel disegno;
+- `opt-level` `s`: l'eseguibile pesa 147 KB, ma la calma salta 1799 semiquadri invece di 1234;
+- funzioni e cicli allineati a 4 byte (`--align-all-functions=2 --align-loops=4` di llc): nessuna differenza oltre il rumore.
+
+**Il rumore della disposizione del codice è più grande di quanto detto nel secondo giro.** Spostare `_start` di 8, 20 o 50 `NOP` sposta il codice di un multiplo di 4 byte, e cambia poco. Con uno spostamento di 2 byte modulo 4 la calma dell'A1200 di serie cambia di circa 25 semiquadri saltati su 1000–1400 e di circa 10 coppie in ritardo. Il gioco a `opt-level` 3 è stato misurato con cinque disposizioni: 943–971 saltati con la Kickstart e 1138–1161 con AROS, contro 1234–1282 e 1404–1446 a `opt-level` 2 con quattro disposizioni. Le differenze più piccole di queste tra due passi non sono sicure.
+
+Le misure, partita di riferimento, impronta `8007f19c` su tutte e due le macchine con tutte e due le ROM; "prima" è `e948ea2`, "dopo" è `5f6b4df`:
+
+| | 68030 Kickstart | 68030 AROS | A1200 di serie Kickstart | A1200 di serie AROS |
+| --- | --- | --- | --- | --- |
+| calma, saltati | 0 → 0 | 0 → 0 | 2064 → 940 | 2199 → 1160 |
+| calma, coppia in ritardo | 0 → 0 | 0 → 0 | 129 → 24 | 180 → 46 |
+| calma, lavoro medio e peggiore | 3,3 e 16,6 → 2,7 e 13,9 ms | 3,5 e 16,8 → 2,8 e 13,9 ms | 13,5 e 88,1 → 10,0 e 71,7 ms | 14,0 e 88,9 → 10,4 e 72,6 ms |
+| sboccio, lavoro medio | 6,3 → 5,8 ms | 6,4 → 5,8 ms | 29,7 → 25,9 ms | 30,3 → 26,4 ms |
+| petali, lavoro medio | 6,5 → 5,8 ms | 6,6 → 5,9 ms | 44,1 → 36,8 ms | 45,1 → 38,8 ms |
+| cambio di stagione, saltati e coppia in ritardo | 620 e 0 → 366 e 0 | 661 e 0 → 501 e 0 | 1665 e 157 → 1530 e 11 | 1701 e 221 → 1610 e 291 |
+| Chip RAM libera con lo schermo | 1 339 656 → 1 339 656 | 1 336 632 → 1 336 632 | 622 584 → 591 776 | 432 216 → 401 408 |
+
+Misurati a parte i giri della calma con la Kickstart, con i tempi delle parti (le misure cominciano dal primo passo, che cambia la lettura dell'EClock): il giro che disegna scende da 17,6 a 12,9 ms in media, la mediana da 16 a 12 ms, il 90° percentile da 27 a 20 ms; sopra i 19 ms dal 41,5 al 18,4 % dei casi. Le parti, prima e dopo: il disegno 6,7 → 3,4 ms, gli sprite del semiquadro dopo 5,4 → 5,0, le catene dopo il vertical blank 1,4 → 1,4, i tick 1,9 → 1,3, l'attesa del blitter 1,2 → 1,0, i colori 0,8 → 0,6. Il giro che non disegna scende da 8,3 a 7,5 ms. La media è sotto i 15 ms dell'obiettivo, il 90° percentile no: per portarlo sotto i 19 ms bisogna togliere ancora 1–2 ms ai giri più pesanti, dove cambiano molte celle insieme, atterra una coppia, e il core fa i tick più lunghi (`Game::step` fino a 23 ms). Il core non è stato toccato.
+
+Con AROS, sull'A1200 di serie, nel cambio di stagione la coppia arriva in ritardo in circa 290 semiquadri su 1160 (prima 221; con `opt-level` 3 senza l'ultimo passo, 316). Non viene dal lavoro del gioco. In 319 dei 1158 semiquadri del cambio l'attesa del vertical blank finisce in un semiquadro della stessa parità di quello prima: la successione lungo-corto dell'interlacciato salta un passo, e le catene pronte sono per la parità sbagliata. Con la Kickstart succede 3 volte, con AROS sul 68030 una. Solo 123 di quei 319 vengono dopo un `LoadRGB32` del gioco: la causa in AROS non è trovata. Il ritardo è di un semiquadro, solo durante la dissolvenza tra due stagioni.
+
+Il ritardo della partita non cambia: nessun passo sposta lavoro da un semiquadro all'altro.
+
 **Cosa resta**, oltre ai passi 5–8:
 
 - il passo 1 corretto: llc in CI e i due cancelli dell'impronta;
 - i 2 o 3 semiquadri saltati della calma sul 68030 all'atterraggio, da quando i quadrati sono nel blitter: il disegno dei due quadrati nuovi si potrebbe spostare al giro dopo solo in quel giro, ma allora non comparirebbero con la coppia;
 - il caso peggiore sotto i 20 ms sul 68030: comporre le celle con meno lavoro per riga (il backend m68k salva molti registri sulla pila), o spostare sugli sprite liberi anche i fiori che cadono dopo uno sboccio; misurare con la cache dati accesa come la lascia SetPatch su una Kickstart vera; poi la conferma in WinUAE;
 - **sullo schermo hires** la calma senza salti sul 68030 e la coppia puntuale nello sboccio e nei petali ci sono ("La Kickstart 3.1 e il cambio di buffer nostro", sopra); restano i salti dello sboccio, circa 170 in una partita, e la cache dei dati da misurare su una scheda vera;
-- sull'A1200 di serie, `FMODE` e `BLTPRI` misurati su una macchina vera (in Copperline `BLTPRI` non aiuta), e la calma senza salti: la media è sotto i 14 ms, ma il giro che disegna supera ancora i 19 ms in quasi metà dei casi ("L'A1200 di serie, terzo giro", sopra); il doppio playfield, se l'utente lo sceglie;
+- sull'A1200 di serie, `FMODE` e `BLTPRI` misurati su una macchina vera (in Copperline `BLTPRI` non aiuta), e la calma senza salti: la media è di 10 ms, ma il giro che disegna supera ancora i 19 ms in quasi un caso su cinque ("L'A1200 di serie, quarto giro", sopra); con AROS la coppia in ritardo nel cambio di stagione, quando l'interlacciato salta un semiquadro; il doppio playfield, se l'utente lo sceglie;
 - il cambio di dipinto senza la pausa di 0,44 s (0,9 s sul 68030, 2,2 s sull'A1200 di serie, dal 16 dicembre 2026): ora il dipinto si decomprime a righe, e le righe si possono spargere sui semiquadri mentre il vecchio si spegne;
 - le animazioni del passo 5: i fiori che cadono dopo uno sboccio, sugli sprite riusati in verticale o nel campo se sono troppi (i petali e lo sboccio con la palette ci sono, sul ramo `feat/amiga-bloom`); alla fine dell'onda i dischi nel tono del velo restano qualche decimo di secondo, finché le celle si ricompongono 4 alla volta;
 - sull'A1200 di serie, le immagini della coppia: lì un'immagine costa circa 15 ms e non avanza tempo per prepararle in anticipo, e la coppia arriva in ritardo dopo i salti;
