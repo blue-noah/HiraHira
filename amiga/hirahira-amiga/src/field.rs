@@ -13,7 +13,7 @@
 //! dell'hardware qui restano i fiori posati, quelli che il vento porta via, nei colori dello
 //! sboccio, e i quadrati di dove atterrerà la coppia, nelle celle vuote.
 
-use hirahira_core::{Board, Cell, CellMask, Column, Game, Phase, Position, Row};
+use hirahira_core::{Board, Cell, CellMask, Column, Game, Pair, Phase, Position, Row};
 
 use crate::formats::CLEAR;
 use crate::look::{CELL_HEIGHT, CELL_WIDTH, FIELD, FLOWER, FLOWER_INSET, Frame, Placed, Sprite, outline};
@@ -166,7 +166,9 @@ pub struct Cells {
     wind: (Option<CellMask>, bool),
     /// Se i fiori portati via restano fermi.
     unblown: bool,
-    /// I quadrati d'arrivo che si vedono: la cella del core e lo strato.
+    /// La coppia che cade, e i quadrati d'arrivo che si vedono: la cella del core e lo strato. I
+    /// quadrati dipendono solo dalla coppia e dal campo, e cercarli costava come rifare una pila.
+    pair: Option<Pair>,
     outlines: [Option<(usize, Layer)>; 2],
 }
 
@@ -177,6 +179,7 @@ impl Cells {
         board: [0; GAME_CELLS],
         wind: (None, false),
         unblown: false,
+        pair: None,
         outlines: [None; 2],
     };
 
@@ -197,11 +200,22 @@ impl Cells {
             Phase::Sweeping => (None, true),
             _ => (None, false),
         };
-        let outlines = crate::look::outlines(&phase, game.board())
-            .map(|outline| outline.map(|(sprite, position)| (game_index(position), Layer { sprite, dy: 0 })));
+        let pair = match phase {
+            Phase::Playing(pair) => Some(pair),
+            _ => None,
+        };
+        let same_board = self.known && *board == self.board;
+        let outlines = if same_board && pair == self.pair {
+            self.outlines
+        } else {
+            crate::look::outlines(&phase, game.board()).map(|outline| {
+                outline.map(|(sprite, position)| (game_index(position), Layer { sprite, dy: 0 }))
+            })
+        };
         let all = !self.known || wind != self.wind || unblown != self.unblown;
         let moved = outlines != self.outlines;
-        if !all && !moved && *board == self.board {
+        if !all && !moved && same_board {
+            self.pair = pair;
             return false;
         }
         let mut restack = |at: usize| {
@@ -219,7 +233,7 @@ impl Cells {
                 restack(at);
             }
         }
-        *self = Self { known: true, board: *board, wind, unblown, outlines };
+        *self = Self { known: true, board: *board, wind, unblown, pair, outlines };
         true
     }
 }

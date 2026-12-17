@@ -391,6 +391,11 @@ impl Ema {
     }
 }
 
+/// Tutto quello da cui viene l'ema: il punteggio e i fiori delle due prossime coppie, per posto.
+/// Sull'A1200 di serie rifare l'ema e confrontarla costava 0,8 ms a disegno, e cambia solo a ogni
+/// coppia nuova e a ogni punto.
+type EmaKey = (u32, [Option<(u8, u8)>; 2]);
+
 /// Le due parti dell'ema che cambiano, in righe dello schermo: le nicchie con le anteprime, che
 /// cambiano a ogni coppia nuova, e la carta con il punteggio. Si rifanno una alla volta.
 const EMA_PARTS: [(i16, i16); 2] = [(EMA_CHANGING.y, LABEL.y), (LABEL.y, EMA_CHANGING.bottom())];
@@ -435,6 +440,9 @@ struct Canvas {
     stale: [[bool; field::CELLS]; 2],
     drawn: Buffers<Stack, { field::CELLS }>,
     ema: Buffers<Ema, { EMA_PARTS.len() }>,
+    /// Da che cosa viene l'ema dell'ultimo disegno ([`EmaKey`]), e per ogni buffer se ce l'ha già.
+    ema_from: Option<EmaKey>,
+    ema_synced: [bool; 2],
     /// I fiori di tutti i fotogrammi, con i colori spostati di uno ([`Indexed`]).
     /// La larghezza della tavola dei fiori chunky, per prendere i fotogrammi di un posto.
     stride: usize,
@@ -595,6 +603,7 @@ impl CanvasMemory {
             core::ptr::addr_of_mut!((*memory).cells).write(field::Cells::NEW);
             core::ptr::addr_of_mut!((*memory).drawn).write(Buffers::UNKNOWN);
             core::ptr::addr_of_mut!((*memory).ema).write(Buffers::UNKNOWN);
+            core::ptr::addr_of_mut!((*memory).ema_from).write(None);
             core::ptr::addr_of_mut!((*memory).bank_for).write(None);
             core::ptr::addr_of_mut!((*memory).flower_frames).write([None; 2]);
             core::ptr::addr_of_mut!((*memory).flowers).write([None; 2]);
@@ -1889,6 +1898,7 @@ impl World {
                 canvas.drawn.repaint();
                 canvas.synced = [false; 2];
                 canvas.ema.repaint();
+                canvas.ema_synced = [false; 2];
                 self.redraw = [true; 2];
                 Fade::Dark(0)
             }
@@ -2349,21 +2359,31 @@ impl World {
             let canvas = self.canvas.get();
             canvas.debug_stale[back] = self.debug.mode != Mode::Off;
         }
-        let canvas = self.canvas.get();
-        // La lista degli sprite tiene solo le anteprime: le celle vengono dalla partita, sotto.
-        canvas.frame_sprites.clear();
-        look::previews_into(&self.game, &mut canvas.frame_sprites);
-        let ema = Ema::of(canvas.frame_sprites.as_slice(), self.game.score());
         let (under_field, under_ema) = self.under_surfaces();
         let surfaces = [display.surface(back), display.surface(1 - back)];
+        let next = self.game.next_pairs();
+        let pair = |index: usize| next.get(index).map(|kinds| (kinds.pivot.index(), kinds.satellite.index()));
+        let key = (self.game.score(), [pair(0), pair(1)]);
         let canvas = self.canvas.get();
-        for part in 0..EMA_PARTS.len() {
-            let ema = ema.part(part);
-            if let Some(source) = canvas.ema.bring(back, part, &ema) {
-                ema_blits(&ema, part, source, (surfaces[0], surfaces[1], under_ema), canvas, |blit| {
-                    display.queue().push(blit);
-                });
+        if canvas.ema_from != Some(key) {
+            canvas.ema_from = Some(key);
+            canvas.ema_synced = [false; 2];
+        }
+        // L'ema si rifà solo se è cambiata da quando il buffer l'ha presa, o se è ridipinto.
+        if whole || !canvas.ema_synced[back] {
+            // La lista degli sprite tiene solo le anteprime: le celle vengono dalla partita, sotto.
+            canvas.frame_sprites.clear();
+            look::previews_into(&self.game, &mut canvas.frame_sprites);
+            let ema = Ema::of(canvas.frame_sprites.as_slice(), self.game.score());
+            for part in 0..EMA_PARTS.len() {
+                let ema = ema.part(part);
+                if let Some(source) = canvas.ema.bring(back, part, &ema) {
+                    ema_blits(&ema, part, source, (surfaces[0], surfaces[1], under_ema), canvas, |blit| {
+                        display.queue().push(blit);
+                    });
+                }
             }
+            canvas.ema_synced[back] = true;
         }
         self.update_bloom();
         let gust = self.gust();
