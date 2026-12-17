@@ -4,6 +4,11 @@ on:
   push:
     branches: [main]
   pull_request:
+  # Una volta alla settimana tutto, qualunque cosa sia cambiata: nuovi avvisi di sicurezza per
+  # cargo deny, e la cache di main rinfrescata.
+  schedule:
+    - cron: "0 5 * * 1"
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -16,7 +21,58 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  # Quali parti del progetto cambiano: i job che non le riguardano non partono. Se cambiano la CI,
+  # il toolchain o le regole comuni, o se non c'è una base con cui confrontare, gira tutto.
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      rust: ${{ steps.paths.outputs.rust }}
+      core: ${{ steps.paths.outputs.core }}
+      web: ${{ steps.paths.outputs.web }}
+      amiga: ${{ steps.paths.outputs.amiga }}
+      deps: ${{ steps.paths.outputs.deps }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Changed paths
+        id: paths
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          set -euo pipefail
+          everything=false
+          files=""
+          if [ "$EVENT" != pull_request ] && [ "$EVENT" != push ]; then
+            everything=true
+          elif [ -z "$BASE" ] || ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then
+            everything=true
+          else
+            files=$(git diff --name-only "$BASE" HEAD)
+            printf '%s\n' "$files"
+            if grep -qE '^(\.github/workflows/ci\.yml|Cargo\.(toml|lock)|rust-toolchain\.toml|deny\.toml|clippy\.toml|rustfmt\.toml)$' <<<"$files"; then
+              everything=true
+            fi
+          fi
+          has() {
+            if [ "$everything" = true ] || grep -qE "$1" <<<"$files"; then echo true; else echo false; fi
+          }
+          # Il programma per macOS e per il browser include i font e gli sfondi in assets/build.
+          rust='^(crates/|assets/fonts/|assets/build/web/|assets/build/[^/]+$)'
+          {
+            echo "rust=$(has "$rust")"
+            echo "core=$(has '^crates/hirahira_core/')"
+            echo "web=$(has "$rust|^web/|^scripts/build-web\.sh$")"
+            echo "amiga=$(has '^amiga/')"
+            echo "deps=$(has '(^|/)Cargo\.(toml|lock)$|^deny\.toml$')"
+          } | tee -a "$GITHUB_OUTPUT"
+
   lint:
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -24,6 +80,9 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Rust cache
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          # Le cache delle PR non servono alle altre PR: si salvano solo su main.
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Audio headers
         # cpal usa ALSA su Linux.
         run: sudo apt-get update -qq && sudo apt-get install -y -qq libasound2-dev
@@ -36,6 +95,8 @@ jobs:
   # Copertura al 100% di righe, regioni e funzioni (ADR 0005). Il codice che parla con GPU e
   # finestra si verifica con l'esempio snapshot e giocando.
   test:
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -43,6 +104,9 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Rust cache
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          # Le cache delle PR non servono alle altre PR: si salvano solo su main.
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Audio headers
         # cpal usa ALSA su Linux.
         run: sudo apt-get update -qq && sudo apt-get install -y -qq libasound2-dev
@@ -56,24 +120,37 @@ jobs:
           --ignore-filename-regex '(hirahira_render/src/gpu\.rs|hirahira_audio/src/speaker\.rs|/examples/)'
           --fail-under-lines 100 --fail-under-regions 100 --fail-under-functions 100
 
-  # Nessun mutante sopravvissuto né in timeout nel core (ADR 0005).
+  # Nessun mutante sopravvissuto né in timeout nel core (ADR 0005). I mutanti si dividono in
+  # quattro parti che girano insieme; ogni parte prova prima il core senza mutanti.
   mutants-core:
+    name: mutants-core (${{ matrix.shard }}/4)
+    needs: changes
+    if: needs.changes.outputs.core == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3]
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Rust cache
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          # Le cache delle PR non servono alle altre PR: si salvano solo su main.
+          save-if: ${{ github.ref == 'refs/heads/main' && matrix.shard == 0 }}
       - name: Install cargo-mutants
         uses: taiki-e/install-action@ba5e746c23a7afe3397118297613968c6e2d46e6 # v2.90.16
         with:
           tool: cargo-mutants
       - name: Mutation testing
-        run: cargo mutants --package hirahira_core --no-shuffle
+        run: cargo mutants --package hirahira_core --no-shuffle --shard ${{ matrix.shard }}/4
 
   # L'app per macOS: lint, test e build di release del binario (ADR 0001).
   macos:
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
     runs-on: macos-latest
     timeout-minutes: 30
     steps:
@@ -81,6 +158,9 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Rust cache
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          # Le cache delle PR non servono alle altre PR: si salvano solo su main.
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Clippy
         run: cargo clippy --package hirahira --all-targets --locked -- -D warnings
       - name: Tests
@@ -90,6 +170,8 @@ jobs:
 
   # La versione per browser: lint per wasm e pacchetto pronto da servire (ADR 0009).
   web:
+    needs: changes
+    if: needs.changes.outputs.web == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -97,6 +179,9 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Rust cache
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          # Le cache delle PR non servono alle altre PR: si salvano solo su main.
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Install wasm-bindgen
         uses: taiki-e/install-action@ba5e746c23a7afe3397118297613968c6e2d46e6 # v2.90.16
         with:
@@ -131,6 +216,8 @@ jobs:
   # amiga-gcc fissata per digest, poi si prova in Copperline senza finestra, con la ROM AROS: lo
   # schermo deve mostrare il dipinto pixel per pixel e il programma deve uscire con 0 dopo un tasto.
   amiga:
+    needs: changes
+    if: needs.changes.outputs.amiga == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -165,6 +252,8 @@ jobs:
 
   # Licenze permissive, avvisi di sicurezza, provenienza delle dipendenze (ADR 0006).
   deny:
+    needs: changes
+    if: needs.changes.outputs.deps == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -176,3 +265,18 @@ jobs:
           tool: cargo-deny
       - name: Licenses, advisories, bans, sources
         run: cargo deny --locked check
+
+  # L'unico controllo obbligatorio su main: ogni job è passato, o non serviva perché non cambia
+  # niente di suo. Se il job changes fallisce, ci-ok fallisce: un job saltato per errore non passa.
+  ci-ok:
+    if: always()
+    needs: [changes, lint, test, mutants-core, macos, web, amiga, deny]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Every job passed or was not needed
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<<"$NEEDS"
+          jq -e '.changes.result == "success" and (to_entries | all(.value.result == "success" or .value.result == "skipped"))' <<<"$NEEDS" > /dev/null
