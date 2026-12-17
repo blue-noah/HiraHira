@@ -774,8 +774,8 @@ pub fn plan(flowers: [Option<Shape>; 2], parity: u8) -> Plan {
 /// semiquadro la riga dell'immagine scende di due. Un fiore che non c'è non ha righe.
 #[derive(Clone, Copy)]
 struct Lane<'a> {
-    /// La riga dell'immagine nella riga del semiquadro che si guarda.
-    row: i16,
+    /// La riga dell'immagine nella riga 0 del semiquadro.
+    base: i16,
     /// Le righe dell'immagine che si vedono e hanno estremi, dalla prima all'ultima esclusa.
     rows: (i16, i16),
     /// Il pixel dello schermo della colonna 0 dell'immagine, per il primo pixel e per l'ultimo, che
@@ -786,14 +786,14 @@ struct Lane<'a> {
 }
 
 impl<'a> Lane<'a> {
-    const NONE: Self = Self { row: 0, rows: (0, 0), x: (0, 0), bank: 0, extents: &[] };
+    const NONE: Self = Self { base: 0, rows: (0, 0), x: (0, 0), bank: 0, extents: &[] };
 
-    fn of(shape: Option<&Shape<'a>>, y: i16) -> Self {
+    fn of(shape: Option<&Shape<'a>>, parity: i16) -> Self {
         shape.map_or(Self::NONE, |shape| {
             let row = |row: usize| i16::try_from(row).unwrap_or(i16::MAX);
             let end = shape.rows.1.min(shape.extents.len());
             Self {
-                row: y - shape.corner.1,
+                base: parity - shape.corner.1,
                 rows: (row(shape.rows.0), row(end)),
                 x: (shape.corner.0, shape.corner.0 + i16::from(shape.half)),
                 bank: shape.bank,
@@ -802,21 +802,32 @@ impl<'a> Lane<'a> {
         })
     }
 
-    /// Dove disegna nella riga che si guarda, se disegna: il primo e l'ultimo pixel hires dello
-    /// schermo che tocca, il mezzo pixel compreso.
+    /// Le righe del semiquadro in cui il fiore ha righe dell'immagine, dalla prima all'ultima
+    /// esclusa.
+    fn lines(&self) -> (i16, i16) {
+        let line = |row: i16| (row - self.base + 1).div_euclid(2);
+        if self.rows.0 < self.rows.1 { (line(self.rows.0), line(self.rows.1)) } else { (0, 0) }
+    }
+
+    /// Dove disegna nella riga `line` del semiquadro, se disegna: il primo e l'ultimo pixel hires
+    /// dello schermo che tocca, il mezzo pixel compreso.
     #[inline]
-    fn span(&self) -> Option<(i16, i16)> {
-        if self.row < self.rows.0 || self.row >= self.rows.1 {
+    fn span(&self, line: i16) -> Option<(i16, i16)> {
+        let row = 2 * line + self.base;
+        if row < self.rows.0 || row >= self.rows.1 {
             return None;
         }
-        let [first, last] = *self.extents.get(self.row.cast_unsigned() as usize)?;
+        let [first, last] = *self.extents.get(row.cast_unsigned() as usize)?;
         (first <= last).then(|| (self.x.0 + i16::from(first), self.x.1 + i16::from(last)))
     }
 }
 
-/// Come [`plan`], in `plan`: sul 68030 copiare un piano costa quasi quanto farlo. Le righe si
-/// guardano con un [`Lane`] per fiore, che scende di due righe dell'immagine a riga: sull'A1200 di
-/// serie, con gli iteratori sui fiori e il ritaglio di ogni riga, una riga costava 140 µs, così 100.
+/// Come [`plan`], in `plan`: sul 68030 copiare un piano costa quasi quanto farlo.
+///
+/// Si guarda ogni riga solo dove ci sono due fiori di banchi diversi. Altrove, fino al prossimo
+/// bordo di un fiore, tutte le righe danno lo stesso banco: contano solo la prima con un fiore,
+/// che può cambiarlo, e l'ultima, che chiude le righe del piano. Sull'A1200 di serie una riga
+/// costava 100 µs, e una coppia una sopra l'altra ne ha 40.
 pub fn plan_into(flowers: [Option<Shape>; 2], parity: u8, plan: &mut Plan) {
     plan.clear();
     let lines = flowers.iter().flatten().map(|shape| {
@@ -830,51 +841,72 @@ pub fn plan_into(flowers: [Option<Shape>; 2], parity: u8, plan: &mut Plan) {
         return;
     };
     let parity = i16::from(parity & 1);
-    let from = (top - parity).div_euclid(2);
-    let [mut one, mut other] = flowers.each_ref().map(|shape| Lane::of(shape.as_ref(), 2 * from + parity));
+    let pair_lanes = flowers.each_ref().map(|shape| Lane::of(shape.as_ref(), parity));
+    let [one, other] = pair_lanes.map(|lane| lane.lines());
+    let end = (bottom - parity).div_euclid(2) + 1;
     let mut current = None;
-    for line in from..=(bottom - parity).div_euclid(2) {
-        let spans = (one.span(), other.span());
-        one.row += 2;
-        other.row += 2;
-        let (start, split) = match spans {
-            (None, None) => continue,
-            (Some(span), None) => ((one.bank, span.0), None),
-            (None, Some(span)) => ((other.bank, span.0), None),
-            (Some(left), Some(right)) if one.bank == other.bank => ((one.bank, left.0.min(right.0)), None),
-            (Some(first), Some(second)) => {
-                let (left, right) = if first.0 <= second.0 {
-                    ((first, one.bank), (second, other.bank))
-                } else {
-                    ((second, other.bank), (first, one.bank))
-                };
-                let point = switch_point(left.0.1, right.0.0);
-                plan.blind += u16::from(point.is_none());
-                ((left.1, left.0.0), point.map(|point| (point, right.1, right.0.0)))
-            }
-        };
-        let Ok(line) = u16::try_from(line) else {
+    let mut line = (top - parity).div_euclid(2);
+    while line < end {
+        let covers = |(from, to): (i16, i16)| from <= line && line < to;
+        if covers(one) && covers(other) && pair_lanes[0].bank != pair_lanes[1].bank {
+            plan_line(&pair_lanes, line, plan, &mut current);
+            line += 1;
             continue;
-        };
-        if current.is_none() {
-            plan.lines.0 = line;
         }
-        plan.lines.1 = line;
-        if current != Some(start.0) {
-            let change = Change { line, at: 0, value: start.0, limit: start.1 - SWITCH_SLACK };
-            if !plan.push(change) {
-                plan.blind += 1;
+        let next =
+            [one.0, one.1, other.0, other.1].into_iter().filter(|&edge| edge > line).fold(end, i16::min);
+        let shows = |line: &i16| pair_lanes.iter().any(|lane| lane.span(*line).is_some());
+        if let Some(first) = (line.max(0)..next).find(shows) {
+            plan_line(&pair_lanes, first, plan, &mut current);
+            if let Some(last) = (first + 1..next).rev().find(shows) {
+                plan_line(&pair_lanes, last, plan, &mut current);
             }
         }
-        current = Some(start.0);
-        if let Some((point, bank, first)) = split {
-            let at = u8::try_from(clock_of(point)).unwrap_or(u8::MAX);
-            let change = Change { line, at, value: bank, limit: first - SWITCH_SLACK };
-            if !plan.push(change) {
-                plan.blind += 1;
-            }
-            current = Some(bank);
+        line = next;
+    }
+}
+
+/// La riga `line` del semiquadro nel piano: il banco a inizio riga, se cambia, e quello del fiore
+/// di destra a metà riga, se è diverso.
+fn plan_line(lanes: &[Lane; 2], line: i16, plan: &mut Plan, current: &mut Option<u16>) {
+    let [one, other] = lanes;
+    let (start, split) = match (one.span(line), other.span(line)) {
+        (None, None) => return,
+        (Some(span), None) => ((one.bank, span.0), None),
+        (None, Some(span)) => ((other.bank, span.0), None),
+        (Some(left), Some(right)) if one.bank == other.bank => ((one.bank, left.0.min(right.0)), None),
+        (Some(first), Some(second)) => {
+            let (left, right) = if first.0 <= second.0 {
+                ((first, one.bank), (second, other.bank))
+            } else {
+                ((second, other.bank), (first, one.bank))
+            };
+            let point = switch_point(left.0.1, right.0.0);
+            plan.blind += u16::from(point.is_none());
+            ((left.1, left.0.0), point.map(|point| (point, right.1, right.0.0)))
         }
+    };
+    let Ok(line) = u16::try_from(line) else {
+        return;
+    };
+    if current.is_none() {
+        plan.lines.0 = line;
+    }
+    plan.lines.1 = line;
+    if *current != Some(start.0) {
+        let change = Change { line, at: 0, value: start.0, limit: start.1 - SWITCH_SLACK };
+        if !plan.push(change) {
+            plan.blind += 1;
+        }
+    }
+    *current = Some(start.0);
+    if let Some((point, bank, first)) = split {
+        let at = u8::try_from(clock_of(point)).unwrap_or(u8::MAX);
+        let change = Change { line, at, value: bank, limit: first - SWITCH_SLACK };
+        if !plan.push(change) {
+            plan.blind += 1;
+        }
+        *current = Some(bank);
     }
 }
 
@@ -969,13 +1001,22 @@ mod tests {
 
     #[test]
     fn the_plan_is_the_one_of_the_reference_for_any_pair() {
-        let discs = [disc(16), disc(9), disc(19), [[0xFF, 0]; SIDE]];
+        // Anche righe vuote in mezzo al fiore: un anello, e righe a caso.
+        let mut ring = disc(18);
+        for row in [12, 13, 20, 27] {
+            ring[row] = [0xFF, 0];
+        }
+        let mut holes = disc(14);
+        for row in (3..SIDE).step_by(5) {
+            holes[row] = [0xFF, 0];
+        }
+        let discs = [disc(16), disc(9), disc(19), [[0xFF, 0]; SIDE], ring, holes];
         let mut random = 11_u32;
         let mut next = |below: u32| {
             random = random.wrapping_mul(1_103_515_245).wrapping_add(12_345);
             (random >> 16) % below
         };
-        for _ in 0..20_000 {
+        for _ in 0..100_000 {
             let flower = |next: &mut dyn FnMut(u32) -> u32| {
                 (next(6) > 0).then(|| {
                     let corner =
@@ -988,7 +1029,7 @@ mod tests {
                         rows: (from, to),
                         half: next(2) == 0,
                         bank: banks[usize::try_from(next(3)).unwrap()],
-                        extents: &discs[usize::try_from(next(4)).unwrap()],
+                        extents: &discs[usize::try_from(next(6)).unwrap()],
                     }
                 })
             };
