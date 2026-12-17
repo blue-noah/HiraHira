@@ -744,20 +744,6 @@ pub const fn clock_of(x: i16) -> i16 {
     (x + origin) / 4
 }
 
-/// Dove la riga di schermo `y` di `shape` disegna, se disegna: il primo e l'ultimo pixel hires
-/// dello schermo che tocca, il mezzo pixel compreso.
-fn span(shape: &Shape, y: i16) -> Option<(i16, i16)> {
-    let row = usize::try_from(y - shape.corner.1).ok()?;
-    if !(shape.rows.0..shape.rows.1).contains(&row) {
-        return None;
-    }
-    let [first, last] = *shape.extents.get(row)?;
-    (first <= last).then(|| {
-        let x = shape.corner.0;
-        (x + i16::from(first), x + i16::from(last) + i16::from(shape.half))
-    })
-}
-
 /// Il punto della griglia in cui il copper può passare dal banco di un fiore che finisce al pixel
 /// `left` a quello di un fiore che comincia al pixel `right`, a metà del vuoto tra loro: almeno
 /// [`SWITCH_SLACK`] pixel lontano da tutti e due anche se il copper sbaglia di un pixel.
@@ -784,7 +770,53 @@ pub fn plan(flowers: [Option<Shape>; 2], parity: u8) -> Plan {
     plan
 }
 
-/// Come [`plan`], in `plan`: sul 68030 copiare un piano costa quasi quanto farlo.
+/// Un fiore di [`Shape`] lungo le righe di un semiquadro, per [`plan_into`]: a ogni riga del
+/// semiquadro la riga dell'immagine scende di due. Un fiore che non c'è non ha righe.
+#[derive(Clone, Copy)]
+struct Lane<'a> {
+    /// La riga dell'immagine nella riga del semiquadro che si guarda.
+    row: i16,
+    /// Le righe dell'immagine che si vedono e hanno estremi, dalla prima all'ultima esclusa.
+    rows: (i16, i16),
+    /// Il pixel dello schermo della colonna 0 dell'immagine, per il primo pixel e per l'ultimo, che
+    /// ha anche il mezzo pixel.
+    x: (i16, i16),
+    bank: u16,
+    extents: &'a [[u8; 2]],
+}
+
+impl<'a> Lane<'a> {
+    const NONE: Self = Self { row: 0, rows: (0, 0), x: (0, 0), bank: 0, extents: &[] };
+
+    fn of(shape: Option<&Shape<'a>>, y: i16) -> Self {
+        shape.map_or(Self::NONE, |shape| {
+            let row = |row: usize| i16::try_from(row).unwrap_or(i16::MAX);
+            let end = shape.rows.1.min(shape.extents.len());
+            Self {
+                row: y - shape.corner.1,
+                rows: (row(shape.rows.0), row(end)),
+                x: (shape.corner.0, shape.corner.0 + i16::from(shape.half)),
+                bank: shape.bank,
+                extents: shape.extents,
+            }
+        })
+    }
+
+    /// Dove disegna nella riga che si guarda, se disegna: il primo e l'ultimo pixel hires dello
+    /// schermo che tocca, il mezzo pixel compreso.
+    #[inline]
+    fn span(&self) -> Option<(i16, i16)> {
+        if self.row < self.rows.0 || self.row >= self.rows.1 {
+            return None;
+        }
+        let [first, last] = *self.extents.get(self.row.cast_unsigned() as usize)?;
+        (first <= last).then(|| (self.x.0 + i16::from(first), self.x.1 + i16::from(last)))
+    }
+}
+
+/// Come [`plan`], in `plan`: sul 68030 copiare un piano costa quasi quanto farlo. Le righe si
+/// guardano con un [`Lane`] per fiore, che scende di due righe dell'immagine a riga: sull'A1200 di
+/// serie, con gli iteratori sui fiori e il ritaglio di ogni riga, una riga costava 140 µs, così 100.
 pub fn plan_into(flowers: [Option<Shape>; 2], parity: u8, plan: &mut Plan) {
     plan.clear();
     let lines = flowers.iter().flatten().map(|shape| {
@@ -798,20 +830,24 @@ pub fn plan_into(flowers: [Option<Shape>; 2], parity: u8, plan: &mut Plan) {
         return;
     };
     let parity = i16::from(parity & 1);
+    let from = (top - parity).div_euclid(2);
+    let [mut one, mut other] = flowers.each_ref().map(|shape| Lane::of(shape.as_ref(), 2 * from + parity));
     let mut current = None;
-    for line in (top - parity).div_euclid(2)..=(bottom - parity).div_euclid(2) {
-        let y = 2 * line + parity;
-        let mut spans =
-            flowers.iter().flatten().filter_map(|shape| span(shape, y).map(|span| (span, shape.bank)));
-        let (first, second) = (spans.next(), spans.next());
-        let (start, split) = match (first, second) {
-            (None, _) => continue,
-            (Some((span, bank)), None) => ((bank, span.0), None),
-            (Some((one, bank)), Some((other, other_bank))) if bank == other_bank => {
-                ((bank, one.0.min(other.0)), None)
-            }
-            (Some(one), Some(other)) => {
-                let (left, right) = if one.0.0 <= other.0.0 { (one, other) } else { (other, one) };
+    for line in from..=(bottom - parity).div_euclid(2) {
+        let spans = (one.span(), other.span());
+        one.row += 2;
+        other.row += 2;
+        let (start, split) = match spans {
+            (None, None) => continue,
+            (Some(span), None) => ((one.bank, span.0), None),
+            (None, Some(span)) => ((other.bank, span.0), None),
+            (Some(left), Some(right)) if one.bank == other.bank => ((one.bank, left.0.min(right.0)), None),
+            (Some(first), Some(second)) => {
+                let (left, right) = if first.0 <= second.0 {
+                    ((first, one.bank), (second, other.bank))
+                } else {
+                    ((second, other.bank), (first, one.bank))
+                };
                 let point = switch_point(left.0.1, right.0.0);
                 plan.blind += u16::from(point.is_none());
                 ((left.1, left.0.0), point.map(|point| (point, right.1, right.0.0)))
@@ -857,6 +893,112 @@ mod tests {
             let half = u8::try_from(half).unwrap();
             [20 - half, 19 + half]
         })
+    }
+
+    /// Dove la riga di schermo `y` di `shape` disegna, se disegna: il primo e l'ultimo pixel hires
+    /// dello schermo che tocca, il mezzo pixel compreso.
+    pub(super) fn span(shape: &Shape, y: i16) -> Option<(i16, i16)> {
+        let row = usize::try_from(y - shape.corner.1).ok()?;
+        if !(shape.rows.0..shape.rows.1).contains(&row) {
+            return None;
+        }
+        let [first, last] = *shape.extents.get(row)?;
+        (first <= last).then(|| {
+            let x = shape.corner.0;
+            (x + i16::from(first), x + i16::from(last) + i16::from(shape.half))
+        })
+    }
+
+    /// Il piano come lo faceva [`plan_into`] prima del giro nella cache: il riferimento.
+    fn reference(flowers: [Option<Shape>; 2], parity: u8, plan: &mut Plan) {
+        plan.clear();
+        let lines = flowers.iter().flatten().map(|shape| {
+            let top = shape.corner.1 + i16::try_from(shape.rows.0).unwrap_or(0);
+            let bottom = shape.corner.1 + i16::try_from(shape.rows.1).unwrap_or(0);
+            (top, bottom)
+        });
+        let (Some(top), Some(bottom)) =
+            (lines.clone().map(|(top, _)| top).min(), lines.map(|(_, end)| end).max())
+        else {
+            return;
+        };
+        let parity = i16::from(parity & 1);
+        let mut current = None;
+        for line in (top - parity).div_euclid(2)..=(bottom - parity).div_euclid(2) {
+            let y = 2 * line + parity;
+            let mut spans =
+                flowers.iter().flatten().filter_map(|shape| span(shape, y).map(|span| (span, shape.bank)));
+            let (first, second) = (spans.next(), spans.next());
+            let (start, split) = match (first, second) {
+                (None, _) => continue,
+                (Some((span, bank)), None) => ((bank, span.0), None),
+                (Some((one, bank)), Some((other, other_bank))) if bank == other_bank => {
+                    ((bank, one.0.min(other.0)), None)
+                }
+                (Some(one), Some(other)) => {
+                    let (left, right) = if one.0.0 <= other.0.0 { (one, other) } else { (other, one) };
+                    let point = switch_point(left.0.1, right.0.0);
+                    plan.blind += u16::from(point.is_none());
+                    ((left.1, left.0.0), point.map(|point| (point, right.1, right.0.0)))
+                }
+            };
+            let Ok(line) = u16::try_from(line) else {
+                continue;
+            };
+            if current.is_none() {
+                plan.lines.0 = line;
+            }
+            plan.lines.1 = line;
+            if current != Some(start.0) {
+                let change = Change { line, at: 0, value: start.0, limit: start.1 - SWITCH_SLACK };
+                if !plan.push(change) {
+                    plan.blind += 1;
+                }
+            }
+            current = Some(start.0);
+            if let Some((point, bank, first)) = split {
+                let at = u8::try_from(clock_of(point)).unwrap_or(u8::MAX);
+                let change = Change { line, at, value: bank, limit: first - SWITCH_SLACK };
+                if !plan.push(change) {
+                    plan.blind += 1;
+                }
+                current = Some(bank);
+            }
+        }
+    }
+
+    #[test]
+    fn the_plan_is_the_one_of_the_reference_for_any_pair() {
+        let discs = [disc(16), disc(9), disc(19), [[0xFF, 0]; SIDE]];
+        let mut random = 11_u32;
+        let mut next = |below: u32| {
+            random = random.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+            (random >> 16) % below
+        };
+        for _ in 0..20_000 {
+            let flower = |next: &mut dyn FnMut(u32) -> u32| {
+                (next(6) > 0).then(|| {
+                    let corner =
+                        (i16::try_from(next(400)).unwrap() - 40, i16::try_from(next(300)).unwrap() - 60);
+                    let from = usize::try_from(next(12)).unwrap();
+                    let to = usize::try_from(next(44)).unwrap().max(from);
+                    let banks = [0xE6, 0xE9, 0xEC];
+                    Shape {
+                        corner,
+                        rows: (from, to),
+                        half: next(2) == 0,
+                        bank: banks[usize::try_from(next(3)).unwrap()],
+                        extents: &discs[usize::try_from(next(4)).unwrap()],
+                    }
+                })
+            };
+            let flowers = [flower(&mut next), flower(&mut next)];
+            let parity = u8::try_from(next(2)).unwrap();
+            let mut want = Plan::EMPTY;
+            reference(flowers, parity, &mut want);
+            let made = plan(flowers, parity);
+            assert!(made.same(&want), "{flowers:?} {parity}");
+        }
     }
 
     fn shape(corner: (i16, i16), bank: u16, extents: &[[u8; 2]]) -> Shape<'_> {
@@ -1219,6 +1361,7 @@ mod tests {
 
 #[cfg(test)]
 mod sweep {
+    use super::tests::span;
     use super::*;
     use crate::copper;
     use crate::formats::Banks;
