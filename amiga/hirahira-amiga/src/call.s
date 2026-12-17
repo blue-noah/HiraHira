@@ -7,7 +7,8 @@
 |   passa a hirahira_main come una funzione C, sulla pila;
 | - amiga_call: chiama una funzione di libreria con la base in a6 e i registri presi da una
 |   struttura Regs (d0-d7, a0-a5). Restituisce d0, e scrive d0 e d1 nella struttura.
-| - memcpy e memset: prendono il posto di quelle deboli di compiler_builtins, e copiano a long.
+| - memcpy, memset e memcmp: prendono il posto di quelle deboli di compiler_builtins, e vanno a
+|   long.
 
 	.section .text._start,"ax",@progbits
 	.globl	_start
@@ -420,6 +421,53 @@ memcpy:
 .Lmemcpy_byte_next:
 	dbra	%d1,.Lmemcpy_byte		| qui n è sotto 16
 	move.l	4(%sp),%d0
+	rts
+
+| int memcmp(const void *a, const void *b, usize n), e bcmp, che basta uguale o no
+|
+| Al posto di quelle di compiler_builtins, deboli anche loro: confrontavano a byte con quattordici
+| istruzioni l'uno, e il disegno confronta così il campo del core, 78 byte, a ogni fotogramma.
+| Qui quattro byte per confronto, poi i byte che restano; dove un long è diverso, i suoi byte
+| dicono quale viene prima. Senza CMPM: con CMPM l'emulazione di Copperline si fermava a metà
+| partita.
+	.section .text.memcmp,"ax",@progbits
+	.globl	memcmp
+	.globl	bcmp
+memcmp:
+bcmp:
+	move.l	4(%sp),%a0		| a
+	move.l	8(%sp),%a1		| b
+	move.l	12(%sp),%d1		| n
+	bra.s	.Lmemcmp_next
+.Lmemcmp_loop:
+	move.l	(%a0)+,%d0
+	cmp.l	(%a1)+,%d0
+	bne.s	.Lmemcmp_differ
+.Lmemcmp_next:
+	subq.l	#4,%d1
+	bcc.s	.Lmemcmp_loop
+	addq.l	#4,%d1			| i byte che restano, da 0 a 3
+	bra.s	.Lmemcmp_byte_next
+.Lmemcmp_differ:
+	subq.l	#4,%a0
+	subq.l	#4,%a1
+	moveq	#4,%d1
+	bra.s	.Lmemcmp_byte_next
+.Lmemcmp_byte:
+	move.b	(%a0)+,%d0
+	cmp.b	(%a1)+,%d0
+	bne.s	.Lmemcmp_byte_differ
+.Lmemcmp_byte_next:
+	subq.l	#1,%d1
+	bcc.s	.Lmemcmp_byte
+	moveq	#0,%d0
+	rts
+.Lmemcmp_byte_differ:
+	moveq	#0,%d0
+	moveq	#0,%d1
+	move.b	-1(%a0),%d0
+	move.b	-1(%a1),%d1
+	sub.l	%d1,%d0
 	rts
 
 | void *memset(void *dst, int c, usize n)
