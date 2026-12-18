@@ -695,6 +695,17 @@ impl Display {
         (dummy..300).contains(&beam)
     }
 
+    /// The lines the beam has left before the dummy row of the sprites, after which the chains no
+    /// longer arrive in this field: none if it has passed it, or without sprites.
+    #[must_use]
+    pub fn lines_to_sprites(&self) -> u32 {
+        let Some(sprites) = &self.sprites else {
+            return 0;
+        };
+        let dummy = u32::from(sprites.origin.v) + u32::try_from(DUMMY_LINE).unwrap_or(0);
+        dummy.saturating_sub(Self::beam())
+    }
+
     /// True if the beam has passed screen row `line`, or is already in the vertical blank.
     #[must_use]
     pub fn beam_below(&self, line: u16) -> bool {

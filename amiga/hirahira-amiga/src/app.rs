@@ -167,6 +167,8 @@ const GAME_PRIORITY: i8 = 21;
 /// Up to where a loop that draws, after the ticks, usually fits in the field, in thousandths of a
 /// second: on the 68030 it is about 7.
 const DRAW_FITS_MS: u32 = 12;
+/// The lines kept, besides preparing the chains, for writing them after the vertical blank.
+const REPREPARE_MARGIN: u32 = 8;
 const BLOSSOMS: usize = PLACES * FIELD_FRAMES.len();
 /// The score digits.
 const DIGITS: usize = 10;
@@ -819,6 +821,9 @@ struct Moment {
     late: u32,
     /// The chains prepared for the wrong parity, redone in a hurry.
     reprepared: u32,
+    /// The chains prepared for the wrong parity, shown as they are because there was no time to
+    /// redo them before the sprites start.
+    crossed: u32,
     /// The work of a loop, after the vertical blank; then its parts, in µs.
     work: Part,
     ticks: Part,
@@ -921,6 +926,8 @@ struct World {
     merges: Merges,
     /// The field the chains are ready for.
     prepared: Option<u8>,
+    /// How long preparing the chains usually lasts, in EClock ticks: an average.
+    sprites_cost: u32,
     field_count: u32,
     /// True if the previous loop put off the drawing ([`World::draw_now`]).
     deferred: bool,
@@ -1097,6 +1104,7 @@ fn run(task: Ptr, arguments: Arguments) -> i32 {
                 merges: Merges::default(),
                 petal_wait: 0,
                 prepared: None,
+                sprites_cost: 0,
                 field_count: 0,
                 deferred: false,
                 draw_rest: None,
@@ -1725,12 +1733,13 @@ impl World {
     }
 
     /// The measures of a loop: in the game's moment, and in the panel if it is on.
-    fn record(&mut self, sample: &Sample, reprepared: bool, begin: u32, frequency: u32) {
+    fn record(&mut self, sample: &Sample, (reprepared, crossed): (bool, bool), begin: u32, frequency: u32) {
         let moment = &mut self.stats.moments[self.moment() as usize];
         moment.fields += 1;
         moment.skipped += sample.skipped;
         moment.late += u32::from(sample.late);
         moment.reprepared += u32::from(reprepared);
+        moment.crossed += u32::from(crossed);
         moment.work.add(sample.work);
         moment.ticks.add(sample.ticks);
         if let Some(draw) = sample.draw {
@@ -1787,9 +1796,11 @@ impl World {
             let begin = self.eclock();
             self.bar(display, overlay::bar::COMMIT);
             let parity = Display::parity();
-            let reprepared = self.prepared != Some(parity);
-            // After a skipped field the chains are redone in a hurry: first the pair and the
-            // squares, written at once, so that they do not arrive late; then the petals, which cost more.
+            let crossed = self.prepared == Some(parity ^ 1) && !self.reprepare_fits(display, frequency);
+            let reprepared = self.prepared != Some(parity) && !crossed;
+            // After a skipped field the chains are redone in a hurry, if there is time before the
+            // sprites start ([`World::reprepare_fits`]): first the pair and the squares, written at
+            // once, so that they do not arrive late; then the petals, which cost more.
             if reprepared {
                 self.prepare_pair(parity);
             }
@@ -1851,6 +1862,8 @@ impl World {
                 display.swap();
             }
             let end = self.eclock();
+            let cost = prepared.wrapping_sub(coloured);
+            self.sprites_cost = self.sprites_cost.saturating_mul(7).saturating_add(cost) / 8;
             self.bar(display, self.paper_bar());
             let micros = |ticks: u32| micros(ticks, frequency);
             let sample = Sample {
@@ -1867,9 +1880,20 @@ impl World {
                 let rest = end.wrapping_sub(ticked);
                 self.draw_rest = Some(self.draw_rest.map_or(rest, |average| (average * 7 + rest) / 8));
             }
-            self.record(&sample, reprepared, begin, frequency);
+            self.record(&sample, (reprepared, crossed), begin, frequency);
             self.previous_begin = begin;
         }
+    }
+
+    /// True if the chains for this field can still be redone before the sprites start, by how long
+    /// preparing them usually lasts. If not, those ready for the other parity are shown: on the
+    /// screen the pair moves by one line of the interlaced frame for a field, while redone late it
+    /// would stay where it was for a field. On the stock A1200 redoing them never fits; on the
+    /// 68030 almost always.
+    fn reprepare_fits(&self, display: &Display, frequency: u32) -> bool {
+        // A field is 313 lines, a fiftieth of the EClock frequency; a second at most.
+        let lines = self.sprites_cost.min(frequency) * 313 / (frequency / 50).max(1);
+        lines + REPREPARE_MARGIN < display.lines_to_sprites()
     }
 
     /// True if this loop draws: one in two. If, however, the core's ticks have already taken much
@@ -2588,12 +2612,15 @@ impl World {
         debug::print(b"copper mismatches %ld\n\0", &[stats.copper_wrong]);
         for (index, moment) in stats.moments.iter().enumerate() {
             let name: &[u8] = match index {
-                0 => b"calm   %ld fields, skipped %ld, late %ld, reprepared %ld\n\0",
-                1 => b"bloom  %ld fields, skipped %ld, late %ld, reprepared %ld\n\0",
-                2 => b"petals %ld fields, skipped %ld, late %ld, reprepared %ld\n\0",
-                _ => b"change %ld fields, skipped %ld, late %ld, reprepared %ld\n\0",
+                0 => b"calm   %ld fields, skipped %ld, late %ld, reprepared %ld, crossed %ld\n\0",
+                1 => b"bloom  %ld fields, skipped %ld, late %ld, reprepared %ld, crossed %ld\n\0",
+                2 => b"petals %ld fields, skipped %ld, late %ld, reprepared %ld, crossed %ld\n\0",
+                _ => b"change %ld fields, skipped %ld, late %ld, reprepared %ld, crossed %ld\n\0",
             };
-            debug::print(name, &[moment.fields, moment.skipped, moment.late, moment.reprepared]);
+            debug::print(
+                name,
+                &[moment.fields, moment.skipped, moment.late, moment.reprepared, moment.crossed],
+            );
             debug::print(
                 b"  work avg %ld max %ld; ticks %ld %ld\n\0",
                 &[moment.work.average(), moment.work.max, moment.ticks.average(), moment.ticks.max],
