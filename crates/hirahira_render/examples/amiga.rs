@@ -218,7 +218,13 @@ pub(crate) fn draw_linear(
     let drawn_side = side * factor;
     let layout = Layout::new(width, height);
     let shot = |sprites: Vec<Sprite>, shade: u8| {
-        hirahira_render::snapshot_in((&Plain(shade), rigs), &scene(season, sprites), None, width, height)
+        hirahira_render::snapshot_in(
+            (&Plain(shade), rigs),
+            &scene(season, sprites),
+            (None, None),
+            width,
+            height,
+        )
     };
     let (under_black, under_white) = (shot(Vec::new(), 0)?, shot(Vec::new(), 255)?);
     let scale = drawn_side as f32 / layout.cell * ROOM;

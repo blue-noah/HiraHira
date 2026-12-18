@@ -18,6 +18,12 @@
 //! - `menu-atlas-sicily.png`: Garden, moved west onto the island;
 //! - `menu-atlas-portrait.png`: Garden, on the phone held upright.
 //!
+//! And the question before quitting (ADR 0026), asked with Q:
+//!
+//! - `question-game.png`: during the game, in spring, on "Yes";
+//! - `question-menu.png`: in front of the menu, in autumn, on "No";
+//! - `question-portrait.png`: during the game, on the phone held upright, in winter.
+//!
 //! `cargo run --release -p hirahira_render --example menu -- <folder> [width height]`
 
 #[allow(dead_code, reason = "only the automatic player is needed here")]
@@ -27,7 +33,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use autoplay::player;
-use hirahira_game::{Background, Menu, Pace, Press, Session, Settings, TICK};
+use hirahira_game::{Background, Menu, Pace, Press, Question, Session, Settings, TICK};
 use hirahira_garden::{ARENAS, Arena, JAPANESE_GARDEN, Place, Season};
 
 /// The test catalogue: the Japanese garden and an island in the Mediterranean with its seasons.
@@ -99,8 +105,30 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         let mut scene = session.scene();
         scene.background = Background { season, previous: season, mix: 1.0, tint: season.set().light };
-        let pixels = hirahira_render::snapshot_with(&scene, menu.view().as_ref(), width, height)?;
+        let pixels = hirahira_render::snapshot_with(&scene, (menu.view().as_ref(), None), width, height)?;
         save(&out.join(format!("menu-{name}.png")), &pixels, width, height)?;
+    }
+
+    let questions = [
+        (spring, "game", false, &[][..], wide),
+        (autumn, "menu", true, &[Press::Down][..], wide),
+        (winter, "portrait", false, &[][..], portrait),
+    ];
+    for (season, name, over_menu, presses, (width, height)) in questions {
+        let mut menu = Menu::new(Settings::default());
+        menu.advance(Duration::from_secs(2));
+        let mut question = Question::default();
+        question.ask();
+        for press in presses {
+            question.press(*press);
+        }
+        question.advance(Duration::from_secs(1));
+        let mut scene = session.scene();
+        scene.background = Background { season, previous: season, mix: 1.0, tint: season.set().light };
+        let menu = menu.view().filter(|_| over_menu);
+        let scrolls = (menu.as_ref(), question.view());
+        let pixels = hirahira_render::snapshot_with(&scene, (scrolls.0, scrolls.1.as_ref()), width, height)?;
+        save(&out.join(format!("question-{name}.png")), &pixels, width, height)?;
     }
     Ok(())
 }

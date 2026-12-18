@@ -3,12 +3,12 @@
 use core::fmt;
 use core::time::Duration;
 
-use hirahira_game::{MenuView, Scene};
+use hirahira_game::Scene;
 use hirahira_garden::Season;
 
 use crate::backdrop::Backdrops;
 use crate::brush;
-use crate::frame::{Draw, Frame, Instance, Petal, Print, Texture};
+use crate::frame::{Draw, Frame, Instance, Petal, Print, Scrolls, Texture};
 use crate::ink::Stroke;
 use crate::layout::Layout;
 use crate::mount::Ornament;
@@ -198,11 +198,12 @@ impl Renderer {
     /// Draws the scene and presents it. `elapsed` is the time since the previous frame, for the
     /// fades of the backdrops that arrive.
     pub fn render(&mut self, scene: &Scene, elapsed: Duration) {
-        self.render_with(scene, None, elapsed);
+        self.render_with(scene, (None, None), elapsed);
     }
 
-    /// Draws the scene with the menu hung in front, if there is one, and presents it.
-    pub fn render_with(&mut self, scene: &Scene, menu: Option<&MenuView>, elapsed: Duration) {
+    /// Draws the scene with the menu and the question before quitting hung in front, if there are,
+    /// and presents it.
+    pub fn render_with(&mut self, scene: &Scene, scrolls: Scrolls<'_>, elapsed: Duration) {
         self.painter.backdrops.advance(elapsed);
         self.painter.backdrops.look(&scene.background);
         let texture = match self.surface.get_current_texture() {
@@ -219,7 +220,7 @@ impl Renderer {
             _ => return,
         };
         let view = texture.texture.create_view(&wgpu::TextureViewDescriptor::default());
-        self.painter.paint(scene, menu, &view, self.config.width, self.config.height);
+        self.painter.paint(scene, scrolls, &view, self.config.width, self.config.height);
         self.painter.queue.present(texture);
     }
 }
@@ -232,22 +233,17 @@ impl Renderer {
 /// See [`Error`].
 #[cfg(not(target_arch = "wasm32"))]
 pub fn snapshot(scene: &Scene, width: u32, height: u32) -> Result<Vec<u8>, Error> {
-    snapshot_with(scene, None, width, height)
+    snapshot_with(scene, (None, None), width, height)
 }
 
-/// Like [`snapshot`], with the menu hung in front of the scene, if there is one.
+/// Like [`snapshot`], with the menu and the question hung in front of the scene, if there are.
 ///
 /// # Errors
 ///
 /// See [`Error`].
 #[cfg(not(target_arch = "wasm32"))]
-pub fn snapshot_with(
-    scene: &Scene,
-    menu: Option<&MenuView>,
-    width: u32,
-    height: u32,
-) -> Result<Vec<u8>, Error> {
-    snapshot_in((&crate::bundled::Bundled, crate::rig::catalogue), scene, menu, width, height)
+pub fn snapshot_with(scene: &Scene, scrolls: Scrolls<'_>, width: u32, height: u32) -> Result<Vec<u8>, Error> {
+    snapshot_in((&crate::bundled::Bundled, crate::rig::catalogue), scene, scrolls, width, height)
 }
 
 /// Like [`snapshot_with`], with the paintings of `gallery` instead of those bundled with the
@@ -262,7 +258,7 @@ pub fn snapshot_with(
 pub fn snapshot_in<G: crate::painting::Gallery<Error = Error>>(
     (gallery, rigs): (&G, Rigs),
     scene: &Scene,
-    menu: Option<&MenuView>,
+    scrolls: Scrolls<'_>,
     width: u32,
     height: u32,
 ) -> Result<Vec<u8>, Error> {
@@ -297,7 +293,13 @@ pub fn snapshot_in<G: crate::painting::Gallery<Error = Error>>(
         view_formats: &[],
         texture_binding_view_dimension: None,
     });
-    painter.paint(scene, menu, &target.create_view(&wgpu::TextureViewDescriptor::default()), width, height);
+    painter.paint(
+        scene,
+        scrolls,
+        &target.create_view(&wgpu::TextureViewDescriptor::default()),
+        width,
+        height,
+    );
     let row = (4 * width).next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
     let readback = painter.device.create_buffer(&wgpu::BufferDescriptor {
         label: Some("readback"),
@@ -435,13 +437,13 @@ impl Painter {
     fn paint(
         &mut self,
         scene: &Scene,
-        menu: Option<&MenuView>,
+        scrolls: Scrolls<'_>,
         view: &wgpu::TextureView,
         width: u32,
         height: u32,
     ) {
         let layout = Layout::new(width, height);
-        let frame = Frame::with_rigs(scene, &layout, &self.backdrops, menu, self.rigs);
+        let frame = Frame::with_rigs(scene, &layout, &self.backdrops, scrolls, self.rigs);
         self.upload_instances(&frame);
         let mut encoder = self.device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
         {

@@ -67,13 +67,14 @@ enum Key {
 /// The key of a raw code, without the release bit.
 const fn key(code: u8) -> Option<Key> {
     match code {
-        // Not A and D: D belongs to the debug layer. W, S and Q stay, without their partners.
-        0x4F => Some(Key::Left),                    // ←
-        0x4E => Some(Key::Right),                   // →
-        0x4C | 0x32 | 0x11 => Some(Key::Clockwise), // ↑, X and W
-        0x31 | 0x10 => Some(Key::CounterClockwise), // Z and Q
-        0x4D | 0x21 => Some(Key::Drop),             // ↓ and S
-        0x45 => Some(Key::Quit),                    // Esc
+        // Not A and D: D belongs to the debug layer. S stays, without its partners; W and Q no
+        // longer rotate, as on the desktop.
+        0x4F => Some(Key::Left),             // ←
+        0x4E => Some(Key::Right),            // →
+        0x4C | 0x32 => Some(Key::Clockwise), // ↑ and X
+        0x31 => Some(Key::CounterClockwise), // Z
+        0x4D | 0x21 => Some(Key::Drop),      // ↓ and S
+        0x45 => Some(Key::Quit),             // Esc
         _ => None,
     }
 }
@@ -271,6 +272,20 @@ mod tests {
         );
         controls.release_all();
         assert_eq!(controls.buttons(Joystick::NONE), Buttons::NONE);
+    }
+
+    #[test]
+    fn up_and_x_rotate_clockwise_z_anticlockwise_and_w_and_q_do_not_rotate() {
+        let rotation = |code: u16| {
+            let mut controls = Controls::default();
+            controls.key(code);
+            controls.buttons(Joystick::NONE)
+        };
+        assert_eq!(rotation(0x4C), Buttons::ROTATE_CLOCKWISE);
+        assert_eq!(rotation(0x32), Buttons::ROTATE_CLOCKWISE);
+        assert_eq!(rotation(0x31), Buttons::ROTATE_COUNTER_CLOCKWISE);
+        assert_eq!(rotation(0x11), Buttons::NONE, "W");
+        assert_eq!(rotation(0x10), Buttons::NONE, "Q");
     }
 
     #[test]

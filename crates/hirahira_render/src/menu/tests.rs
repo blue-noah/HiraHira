@@ -2,7 +2,7 @@
 
 use core::time::Duration;
 
-use hirahira_game::{Menu, Press, Row, Settings};
+use hirahira_game::{Answer, Menu, Press, Row, Settings};
 use hirahira_garden::Season;
 
 use super::*;
@@ -309,7 +309,8 @@ fn a_touch_lands_on_the_paper_where_its_image_is_drawn() {
 #[test]
 fn a_disk_is_two_round_squares_turned_by_an_eighth() {
     let layout = layout();
-    let sheet = Sheet::new(&layout, &view(&[]));
+    let open = view(&[]);
+    let sheet = Sheet::new(&layout, open.sheet.paper(), open.unrolled);
     let marks = sheet.disk([0.0, 0.0], 0.5, (MOON, 0.7));
     assert_eq!(marks.len(), 2);
     let centre = sheet.at(0.0, 0.0);
@@ -617,7 +618,7 @@ fn the_atlas_lights_the_chosen_arena_as_a_little_flower_of_the_cord_colour() {
     let view = atlas_view(Settings::default());
     let drawing = draw(&layout, &settled(WINTER), &view);
     let dots = &view.atlas.as_ref().unwrap().dots;
-    let sheet = Sheet::new(&layout, &view);
+    let sheet = Sheet::new(&layout, view.sheet.paper(), view.unrolled);
     let near = |dot: &hirahira_game::Dot, mark: &Mark| {
         let centre = sheet.at(dot.x, dot.y);
         let middle = [f32::midpoint(mark.from[0], mark.to[0]), f32::midpoint(mark.from[1], mark.to[1])];
@@ -679,5 +680,95 @@ fn every_arena_name_fits_between_the_signs_of_its_value() {
     for arena in hirahira_garden::ARENAS.iter().chain(TWO) {
         let width = Line::new(arena.name, 0.0).width * TEXT_SIZE;
         assert!(width < room, "{}: {width} of {room}", arena.name);
+    }
+}
+
+/// The question before quitting, asked and unrolled, with the marker on `answer`.
+fn question(answer: Answer) -> QuestionView {
+    let mut question = hirahira_game::Question::default();
+    question.ask();
+    if answer == Answer::No {
+        question.press(Press::Down);
+    }
+    for _ in 0..60 {
+        question.advance(Duration::from_millis(50));
+    }
+    question.view().expect("the question is visible")
+}
+
+#[test]
+fn the_question_is_a_small_scroll_of_the_menu_kind_without_columns_or_pictures() {
+    let layout = layout();
+    let drawing = draw_question(&layout, &settled(SPRING), &question(Answer::Yes));
+    assert_eq!(kinds(&drawing.behind), [Kind::Silk, Kind::Paper]);
+    assert_eq!(kinds(&drawing.front), [Kind::Rod, Kind::Rod, Kind::Knob, Kind::Knob]);
+    assert!(drawing.sprites.is_empty());
+    assert_eq!(drawing.painted.len(), 6, "only the little flower of the marker");
+    assert!(drawing.cords.iter().any(|mark| mark.to[1] < 0.0), "hung on a nail above the window");
+    let menu = shape(&layout, &draw(&layout, &settled(SPRING), &view(&[])).behind[1]);
+    let paper = shape(&layout, &drawing.behind[1]);
+    assert!(close(paper.x + paper.width / 2.0, 600.0) && close(paper.y + paper.height / 2.0, 400.0));
+    assert!(close(paper.width, 2.0 * QuestionView::PAPER.half_width * layout.cell));
+    assert!(paper.width < menu.width && paper.height < menu.height / 2.0, "smaller than the menu");
+}
+
+#[test]
+fn the_question_is_written_in_full_ink_above_yes_and_no_and_the_chosen_answer_is_marked() {
+    let layout = layout();
+    for (answer, other) in [(Answer::Yes, Answer::No), (Answer::No, Answer::Yes)] {
+        let view = question(answer);
+        let drawing = draw_question(&layout, &settled(AUTUMN), &view);
+        let title = line_at(&drawing, baseline(&layout, QuestionView::TITLE_Y, QUESTION_SIZE));
+        assert_eq!(text_of(&title), "QuitHiraHira?", "a space has no letter");
+        assert!(title.iter().all(|(_, opacity)| *opacity == TEXT_FULL));
+        let row = |answer: Answer| line_at(&drawing, baseline(&layout, answer.y(), TEXT_SIZE));
+        assert_eq!(text_of(&row(answer)), answer.label());
+        assert!(row(answer).iter().all(|(_, opacity)| close(*opacity, TEXT_FULL)), "the chosen in full");
+        assert!(row(other).iter().all(|(_, opacity)| close(*opacity, TEXT_FADED)), "the other faded");
+        let first =
+            written(&drawing).into_iter().find(|(code, _)| *code == answer.label().chars().next().unwrap());
+        assert!(
+            first.is_some_and(
+                |(_, letter)| letter.origin[0] >= 600.0 + QuestionView::LABEL_X * layout.cell - 1.0
+            )
+        );
+        let heart = drawing.painted[5].from;
+        assert!(close(heart[0], 600.0 + QuestionView::MARKER_X * layout.cell));
+        assert!(
+            (heart[1] - (400.0 - answer.y() * layout.cell)).abs() < 0.05 * layout.cell,
+            "on the chosen row"
+        );
+        let paper = drawing.behind[1];
+        assert!(close(paper.extra[0], -answer.y() * layout.cell), "the wash on the chosen row");
+        let [red, green, blue] = cord(AUTUMN);
+        assert_eq!(paper.accent, [red, green, blue, WASH_OPACITY]);
+    }
+}
+
+#[test]
+fn the_question_unrolls_from_under_its_rod_and_every_letter_stays_on_its_paper() {
+    let layout = layout();
+    let open = question(Answer::Yes);
+    let half = QuestionView { unrolled: 0.5, ..open };
+    let [half, open] = [half, open].map(|view| draw_question(&layout, &settled(WINTER), &view));
+    assert!(half.reveal.height < open.reveal.height, "the roller is still on its way down");
+    let paper = shape(&layout, &open.behind[1]);
+    for letter in &open.letters {
+        let [x, y] = letter.origin;
+        assert!(x > paper.x && x < paper.x + paper.width && y > paper.y && y < paper.y + paper.height);
+    }
+    assert!(open.reveal.height > paper.y + paper.height, "fully open, nothing is cut");
+}
+
+#[test]
+fn on_a_phone_held_upright_the_question_has_the_cells_of_the_menu_and_a_touch_lands_on_its_rows() {
+    for layout in [layout(), Layout::new(390 * 3, 844 * 3)] {
+        let drawing = draw_question(&layout, &settled(SPRING), &question(Answer::No));
+        let paper = shape(&layout, &drawing.behind[1]);
+        let cell = menu_layout(&layout, Plan::PLAIN).cell;
+        assert!(close(paper.width, 2.0 * QuestionView::PAPER.half_width * cell));
+        let heart = drawing.painted[5].from;
+        let (x, y) = question_point(&layout, heart[0], heart[1]);
+        assert!(close(x, QuestionView::MARKER_X) && (y - Answer::No.y()).abs() < 0.05, "{x} {y}");
     }
 }

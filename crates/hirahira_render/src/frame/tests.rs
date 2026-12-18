@@ -756,7 +756,7 @@ fn a_tool_draws_the_board_the_tablet_and_the_ghosts_with_the_rigs_it_gives() {
     let sakura = blossom(Variety::Fifth, 1.5, 0.5);
     let ghost = sprite(Image::Ghost(Variety::Second), 2.5, 0.5);
     let scene = scene(vec![sakura, ghost]);
-    let drawn = Frame::with_rigs(&scene, &layout(), &Backdrops::HUNG, None, only_forsythia);
+    let drawn = Frame::with_rigs(&scene, &layout(), &Backdrops::HUNG, (None, None), only_forsythia);
     let forsythia = rig_elements(only_forsythia(Blossom::new(SPRING, Variety::Fifth)));
     // On the field a flower and a silhouette.
     assert_eq!(board_petals(&drawn).len(), forsythia + 1);
@@ -768,4 +768,60 @@ fn a_tool_draws_the_board_the_tablet_and_the_ghosts_with_the_rigs_it_gives() {
     let yellow = rgb(only_forsythia(Blossom::new(SPRING, Variety::Second)).palette.middle);
     let shadow = board_petals(&drawn).into_iter().last().unwrap();
     assert_eq!(&shadow.tip[..3], &yellow[..], "the silhouette takes the colours of the given rig");
+}
+
+fn question_view() -> hirahira_game::QuestionView {
+    let mut question = hirahira_game::Question::default();
+    question.ask();
+    question.advance(core::time::Duration::from_secs(1));
+    question.view().expect("the question is visible")
+}
+
+#[test]
+fn without_a_question_the_frame_is_the_one_with_the_menu() {
+    let scene = scene(vec![blossom(Variety::First, 0.5, 0.5)]);
+    let (layout, backdrops, menu) = (layout(), Backdrops::HUNG, menu_view());
+    assert_eq!(
+        Frame::with_question(&scene, &layout, &backdrops, (Some(&menu), None)),
+        Frame::with_menu(&scene, &layout, &backdrops, Some(&menu))
+    );
+}
+
+#[test]
+fn the_question_rests_in_front_of_the_menu_without_its_cord() {
+    let layout = layout();
+    let paused = Scene { grey: 1.0, ..scene(vec![blossom(Variety::First, 0.5, 0.5)]) };
+    let (menu, question) = (menu_view(), question_view());
+    let behind = Frame::with_menu(&paused, &layout, &Backdrops::HUNG, Some(&menu));
+    let frame = Frame::with_question(&paused, &layout, &Backdrops::HUNG, (Some(&menu), Some(&question)));
+    assert_eq!(frame.batches[..behind.batches.len()], behind.batches[..], "first the menu, as it was");
+    let drawing = menu::draw_question(&layout, &paused.background, &question);
+    let added = &frame.batches[behind.batches.len()..];
+    assert_eq!((added[0].draw, added[0].clip), (Draw::Ornaments, Some(drawing.reveal)), "silk and paper");
+    assert_eq!(frame.ornaments.len() - behind.ornaments.len(), drawing.behind.len() + drawing.front.len());
+    assert!(frame.ornaments.iter().skip(behind.ornaments.len()).all(|ornament| ornament.grey == 0.0));
+    let letters = frame.prints.len() - behind.prints.len();
+    assert_eq!(letters, drawing.letters.len(), "the question and its two answers");
+    let last = added.last().unwrap();
+    assert_eq!((last.draw, last.clip), (Draw::Ornaments, None), "rod and roller last, no cord");
+    let alone = Frame::with_question(&paused, &layout, &Backdrops::HUNG, (None, Some(&question)));
+    let last = alone.batches.last().unwrap();
+    assert_eq!((last.draw, last.clip), (Draw::Ink(Stroke::Cord), None), "alone it hangs from its cord");
+}
+
+#[test]
+fn the_tablet_fades_as_much_as_the_more_unrolled_scroll() {
+    let layout = layout();
+    let scene = scene(Vec::new());
+    let question = question_view();
+    let half = hirahira_game::MenuView { unrolled: 0.5, ..menu_view() };
+    let tablet = |frame: &Frame| -> f32 {
+        let ema = frame.ornaments.iter().find(|ornament| ornament.kind == Kind::Ema).unwrap();
+        ema.opacity
+    };
+    let alone = Frame::with_question(&scene, &layout, &Backdrops::HUNG, (None, Some(&question)));
+    assert!(close(tablet(&alone), TABLET_UNDER_MENU), "the question alone fades it like the menu");
+    let half_question = hirahira_game::QuestionView { unrolled: 0.25, ..question };
+    let both = Frame::with_question(&scene, &layout, &Backdrops::HUNG, (Some(&half), Some(&half_question)));
+    assert!(close(tablet(&both), 1.0 - (1.0 - TABLET_UNDER_MENU) / 2.0), "the menu is more unrolled");
 }
