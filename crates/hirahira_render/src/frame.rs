@@ -4,7 +4,7 @@
 
 use core::ops::Range;
 
-use hirahira_game::{Background, Bloom, Image, MenuView, Scene, Sprite};
+use hirahira_game::{Background, Bloom, Image, MenuView, QuestionView, Scene, Sprite};
 use hirahira_garden::{Blossom, Fill, Palette, Rgb, Rig, Season};
 
 use crate::backdrop::{Backdrops, Layer};
@@ -14,6 +14,10 @@ use crate::menu;
 use crate::mount::{self, Kind, Ornament};
 use crate::rig::{self, Affine, Form, Look, Rigs};
 use crate::text::Letter;
+
+/// The scrolls hung in front of the game, if there are: the menu, and the question before quitting
+/// in front of it (ADR 0026).
+pub type Scrolls<'a> = (Option<&'a MenuView>, Option<&'a QuestionView>);
 
 /// A backdrop quad, in normalised device coordinates (from -1 to 1,
 /// y up).
@@ -274,33 +278,61 @@ impl Frame {
     /// rolls up.
     #[must_use]
     pub fn with_menu(scene: &Scene, layout: &Layout, backdrops: &Backdrops, menu: Option<&MenuView>) -> Self {
-        Self::with_rigs(scene, layout, backdrops, menu, rig::catalogue)
+        Self::with_rigs(scene, layout, backdrops, (menu, None), rig::catalogue)
     }
 
-    /// Like [`Frame::with_menu`], with the flowers drawn with the rigs of `rigs` instead of the
-    /// catalogue's: the game does not use it, the tools do.
+    /// Like [`Frame::with_menu`], with the question before quitting hung in front of everything, if
+    /// it is asked (ADR 0026).
+    #[must_use]
+    pub fn with_question(
+        scene: &Scene,
+        layout: &Layout,
+        backdrops: &Backdrops,
+        (menu, question): Scrolls<'_>,
+    ) -> Self {
+        Self::with_rigs(scene, layout, backdrops, (menu, question), rig::catalogue)
+    }
+
+    /// Like [`Frame::with_question`], with the flowers drawn with the rigs of `rigs` instead of the
+    /// catalogue's: the game does not use it, the tools do. While a scroll unrolls, the menu or the
+    /// question, the tablet fades as much as the more unrolled of the two.
     #[must_use]
     pub fn with_rigs(
         scene: &Scene,
         layout: &Layout,
         backdrops: &Backdrops,
-        menu: Option<&MenuView>,
+        (menu, question): Scrolls<'_>,
         rigs: Rigs,
     ) -> Self {
-        let tablet = menu.map_or(1.0, |view| 1.0 - (1.0 - TABLET_UNDER_MENU) * view.unrolled.clamp(0.0, 1.0));
+        let unrolled = menu
+            .map(|view| view.unrolled)
+            .into_iter()
+            .chain(question.map(|view| view.unrolled))
+            .fold(0.0_f32, f32::max)
+            .clamp(0.0, 1.0);
+        let tablet = 1.0 - (1.0 - TABLET_UNDER_MENU) * unrolled;
         let mut frame = Self::scene(scene, layout, backdrops, tablet, rigs);
         if let Some(view) = menu {
-            frame.menu(layout, &scene.background, view, rigs);
+            // The menu's flowers have its own cells, which on a phone are larger than the field's.
+            let drawing = menu::draw(layout, &scene.background, view);
+            frame.hang(&menu::menu_layout(layout, view.sheet), &scene.background, drawing, rigs);
+        }
+        if let Some(view) = question {
+            let mut drawing = menu::draw_question(layout, &scene.background, view);
+            // In front of the menu it rests on the menu's paper without its cord, which would cross
+            // the menu's title.
+            if menu.is_some() {
+                drawing.cords.clear();
+            }
+            frame.hang(&menu::question_layout(layout), &scene.background, drawing, rigs);
         }
         frame
     }
 
-    /// The menu scroll: the silk, the paper and what is painted on it, cut where the roller
-    /// reaches; then rod, roller and cord.
-    fn menu(&mut self, layout: &Layout, background: &Background, view: &MenuView, rigs: Rigs) {
-        let drawing = menu::draw(layout, background, view);
-        // The menu's flowers have its own cells, which on a phone are larger than the field's.
-        let layout = &menu::menu_layout(layout, view.sheet);
+    /// A scroll in front of the game, the menu or the question, with the cells of its `layout`: the
+    /// silk, the paper and what is painted on it, cut where the roller reaches; then rod, roller and
+    /// cord.
+    fn hang(&mut self, layout: &Layout, background: &Background, drawing: menu::Drawing, rigs: Rigs) {
         let reveal = Some(drawing.reveal);
         for ornament in drawing.behind {
             self.ornament(ornament, reveal);

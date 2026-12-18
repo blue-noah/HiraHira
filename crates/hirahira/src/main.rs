@@ -4,6 +4,7 @@
 mod app;
 mod keyboard;
 mod platform;
+mod quit;
 mod touch;
 
 use std::process::ExitCode;

@@ -1,15 +1,18 @@
-//! The assets: in the executable only the score digits, packed ([`crate::unpack`]); those of the
-//! seasons, the garden paintings with the kakejiku and ema already painted in, the flower sheets
-//! and the flowers for the sprites with their banks, are in `HiraHira.dat`, next to the
-//! executable, and are read one season at a time ([`crate::loader`]).
+//! The assets: in the executable only the score digits, packed ([`crate::unpack`]), and the card
+//! of the question before quitting, written at compile time with the fonts ([`question::card`]);
+//! those of the seasons, the garden paintings with the kakejiku and ema already painted in, the
+//! flower sheets and the flowers for the sprites with their banks, are in `HiraHira.dat`, next to
+//! the executable, and are read one season at a time ([`crate::loader`]).
 //!
 //! The Makefile writes `HiraHira.dat`, lining up for each season, from spring to winter, the
 //! painting, the flower sheet and the flowers for the sprites. Their sizes are read here at compile
 //! time, from the same files: the bytes do not go into the executable.
 //!
-//! The digits are in a section of their own, `.assets`, which becomes a data hunk separate from
-//! the code's (`game.ld`). The code names them with absolute addresses, thanks to the "large" code
-//! model.
+//! The digits and the card are in a section of their own, `.assets`, which becomes a data hunk
+//! separate from the code's (`game.ld`). The code names them with absolute addresses, thanks to the
+//! "large" code model.
+
+use crate::question;
 
 macro_rules! asset {
     ($name:ident, $file:literal) => {
@@ -28,6 +31,14 @@ macro_rules! size {
 
 asset!(DIGITS, "digits.hhs");
 asset!(METRICS, "digits.metrics");
+
+/// The card of the question before quitting, written at compile time with the 18-pixel font of the
+/// assets and packed ([`question::packed_card`]): the font does not go into the executable.
+#[unsafe(link_section = ".assets")]
+static CARD: [u8; question::PACKED] = question::packed_card(&question::Font::new(
+    include_bytes!("../../../assets/build/amiga/font-18.planes"),
+    include_bytes!("../../../assets/build/amiga/font-18.metrics"),
+));
 
 /// The sizes of the parts of each season in `HiraHira.dat`, in their order: the painting, the
 /// flower sheet, the flowers for the sprites.
@@ -90,4 +101,10 @@ pub fn digits() -> &'static [u8] {
 #[must_use]
 pub fn metrics() -> &'static [u8] {
     &METRICS
+}
+
+/// The card of the question before quitting, packed.
+#[must_use]
+pub fn card() -> &'static [u8; question::PACKED] {
+    &CARD
 }

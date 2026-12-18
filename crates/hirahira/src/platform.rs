@@ -14,11 +14,18 @@ mod native {
     use winit::window::{Window, WindowAttributes};
 
     use crate::app::{App, Ready};
+    use crate::quit::{WayOut, way_out};
 
     pub(crate) use std::time::Instant;
 
     /// On macOS the audio can start right away.
     pub(crate) const AUDIO_NEEDS_GESTURE: bool = false;
+
+    /// On macOS quitting closes the app, like its window.
+    pub(crate) const WAY_OUT: WayOut = way_out(false);
+
+    /// On macOS there is no page to go to: quitting closes the app.
+    pub(crate) const fn visit(_: &str) {}
 
     /// A different seed for every game.
     pub(crate) fn seed() -> u32 {
@@ -145,11 +152,23 @@ mod web {
     use winit::window::{Window, WindowAttributes};
 
     use crate::app::{App, Ready};
+    use crate::quit::{WayOut, way_out};
 
     pub(crate) use web_time::Instant;
 
     /// Browsers start the audio only after a gesture of the player.
     pub(crate) const AUDIO_NEEDS_GESTURE: bool = true;
+
+    /// A page cannot close itself: quitting goes back to the landing page.
+    pub(crate) const WAY_OUT: WayOut = way_out(true);
+
+    /// The browser leaves the game for `address` of the site.
+    pub(crate) fn visit(address: &str) {
+        let left = web_sys::window().map(|window| window.location().set_href(address));
+        if let Some(Err(error)) = left {
+            console_error(&error);
+        }
+    }
 
     /// A different seed for every game.
     pub(crate) fn seed() -> u32 {

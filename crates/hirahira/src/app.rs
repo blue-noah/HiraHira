@@ -1,11 +1,16 @@
-//! The winit app, the same on macOS and in the browser: forwards the keys to the menu or to the session,
-//! the mouse and the touches to the menu, saves the choices, plays the events and draws every frame. The
-//! differences between platforms live in [`crate::platform`].
+//! The winit app, the same on macOS and in the browser: forwards the keys to the question before
+//! quitting, to the menu or to the session, the mouse and the touches to the question or the menu,
+//! saves the choices, plays the events and draws every frame. The differences between platforms live
+//! in [`crate::platform`].
+//!
+//! Q asks whether to quit, during the game and in the menu alike (ADR 0026): the game pauses and a
+//! small scroll hangs in front of everything. Yes quits by the way of the platform
+//! ([`crate::quit`]); no takes everything back to where it was.
 
 use std::sync::Arc;
 
 use hirahira_audio::{Cue, Speaker};
-use hirahira_game::{Exit, Gesture, Menu, Outcome, Session, SettingsStore};
+use hirahira_game::{Answer, Exit, Gesture, Menu, Outcome, Question, Session, SettingsStore};
 use hirahira_garden::Season;
 use hirahira_render::{Layout, Painting, Renderer};
 use winit::application::ApplicationHandler;
@@ -17,6 +22,7 @@ use winit::window::{Window, WindowId};
 
 use crate::keyboard::{self, Keyboard};
 use crate::platform::{self, Instant, Store};
+use crate::quit::WayOut;
 use crate::touch::TouchScreen;
 
 /// The music volume while paused: it can be heard, distant, with no sudden silence.
@@ -52,6 +58,8 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
         touch: TouchScreen::default(),
         speaker: None,
         menu: Menu::new(settings),
+        question: Question::default(),
+        paused_before_question: false,
         requested: vec![settings.arena],
         cursor: None,
         store,
@@ -73,6 +81,10 @@ pub(crate) struct App {
     speaker: Option<Speaker>,
     /// The menu, with the player's choices (ADR 0013).
     menu: Menu,
+    /// The question before quitting (ADR 0026).
+    question: Question,
+    /// The game was already paused when the question was asked: if the answer is no, it stays so.
+    paused_before_question: bool,
     /// The arenas whose paintings have already been requested.
     requested: Vec<usize>,
     /// Where the mouse pointer is in the window, in pixels, if it is over it.
@@ -172,6 +184,40 @@ impl App {
         self.apply_audio();
     }
 
+    /// Q: the game pauses and the question is asked, in front of the game or of the menu.
+    fn ask_quit(&mut self) {
+        self.paused_before_question = self.session.is_paused();
+        self.question.ask();
+        self.set_paused(true);
+    }
+
+    /// A key pressed while the question is asked: Y, Q again, or Enter on "Yes" quit; N, Esc, or
+    /// Enter on "No" stay. The arrows move the marker; M switches the sound on or off here too.
+    fn question_key(&mut self, event_loop: &ActiveEventLoop, key: KeyCode) {
+        if key == KeyCode::KeyM {
+            self.toggle_sound();
+            return;
+        }
+        let answer = match keyboard::answer(key) {
+            Some(answer) => self.question.answer(answer),
+            None => keyboard::menu_press(key).and_then(|press| self.question.press(press)),
+        };
+        self.answered(event_loop, answer);
+    }
+
+    /// What to do after an answer: yes quits; no goes back to the menu, or to the game as it was,
+    /// paused only if it already was.
+    fn answered(&mut self, event_loop: &ActiveEventLoop, answer: Option<Answer>) {
+        match answer {
+            Some(Answer::Yes) => match platform::WAY_OUT {
+                WayOut::Close => event_loop.exit(),
+                WayOut::Visit(address) => platform::visit(address),
+            },
+            Some(Answer::No) if !self.menu.is_open() => self.set_paused(self.paused_before_question),
+            Some(Answer::No) | None => {}
+        }
+    }
+
     /// The M shortcut: the sound switches on or off, and it is remembered.
     fn toggle_sound(&mut self) {
         let settings = self.menu.toggle_sound();
@@ -188,22 +234,39 @@ impl App {
         Some(hirahira_render::paper_point(&Layout::new(size.width, size.height), self.menu.sheet(), x, y))
     }
 
-    /// The mouse has moved: with the menu open the row under the pointer becomes the chosen one.
-    /// During a game the mouse does nothing.
+    /// The point of the paper of the question under the pixel `position` of the window, in cells
+    /// from its centre.
+    fn question_point(&self, position: PhysicalPosition<f64>) -> Option<(f32, f32)> {
+        let size = self.window.as_ref()?.inner_size();
+        #[allow(clippy::cast_possible_truncation, reason = "windows fit comfortably in an f32")]
+        let (x, y) = (position.x as f32, position.y as f32);
+        Some(hirahira_render::question_point(&Layout::new(size.width, size.height), x, y))
+    }
+
+    /// The mouse has moved: with the question asked, or the menu open, the row under the pointer
+    /// becomes the chosen one. During a game the mouse does nothing.
     fn cursor_moved(&mut self, position: PhysicalPosition<f64>) {
         self.cursor = Some(position);
-        if self.menu.is_open()
+        if self.question.is_open() {
+            if let Some((x, y)) = self.question_point(position) {
+                self.question.hover(x, y);
+            }
+        } else if self.menu.is_open()
             && let Some((x, y)) = self.paper_point(position)
         {
             self.menu.hover(x, y);
         }
     }
 
-    /// A left-button click: in the menu it does what a tap at the same point does. It is also
-    /// the gesture that lets the browser start the audio.
-    fn click(&mut self) {
+    /// A left-button click: in the question or in the menu it does what a tap at the same point
+    /// does. It is also the gesture that lets the browser start the audio.
+    fn click(&mut self, event_loop: &ActiveEventLoop) {
         self.start_audio();
-        if self.menu.is_open()
+        if self.question.is_open() {
+            let answer = self.cursor.and_then(|position| self.question_point(position));
+            let answer = answer.and_then(|(x, y)| self.question.tap(x, y));
+            self.answered(event_loop, answer);
+        } else if self.menu.is_open()
             && let Some((x, y)) = self.cursor.and_then(|position| self.paper_point(position))
         {
             let outcome = self.menu.tap(x, y);
@@ -211,10 +274,10 @@ impl App {
         }
     }
 
-    /// A finger on the screen (ADR 0019, ADR 0020). With the menu open the taps go to the menu, at
-    /// the point where the finger was lifted. Otherwise, while paused a tap resumes, and during a game
-    /// the gestures press the buttons.
-    fn touch(&mut self, touch: &Touch) {
+    /// A finger on the screen (ADR 0019, ADR 0020). With the question asked the taps answer it, and
+    /// with the menu open they go to the menu, at the point where the finger was lifted. Otherwise,
+    /// while paused a tap resumes, and during a game the gestures press the buttons.
+    fn touch(&mut self, event_loop: &ActiveEventLoop, touch: &Touch) {
         let Some(window) = &self.window else { return };
         let size = window.inner_size();
         let gestures = self.touch.recognise(touch, size, window.scale_factor());
@@ -223,7 +286,13 @@ impl App {
             self.start_audio();
         }
         for gesture in gestures {
-            if self.menu.is_open() {
+            if self.question.is_open() {
+                if gesture == Gesture::Tap {
+                    let answer = self.question_point(touch.location);
+                    let answer = answer.and_then(|(x, y)| self.question.tap(x, y));
+                    self.answered(event_loop, answer);
+                }
+            } else if self.menu.is_open() {
                 if gesture == Gesture::Tap
                     && let Some((x, y)) = self.paper_point(touch.location)
                 {
@@ -241,7 +310,7 @@ impl App {
     /// A finger held still for long opens the menu, like Esc: during a game the two-finger tap
     /// rotates backwards, so the menu needs a gesture the game does not use (ADR 0020).
     fn hold(&mut self) {
-        if self.touch.hold() && !self.menu.is_open() {
+        if self.touch.hold() && !self.menu.is_open() && !self.question.is_open() {
             self.open_menu();
             self.touch.release();
         }
@@ -267,6 +336,7 @@ impl App {
         self.last = Some(now);
         // Out of focus the game stops: it is a relaxing game. While paused the session stops it.
         self.menu.advance(elapsed);
+        self.question.advance(elapsed);
         self.hold();
         if self.focused {
             // While paused, wherever the pause comes from, the gestures hold nothing for the resume.
@@ -288,7 +358,8 @@ impl App {
         }
         if let (Some(window), Some(renderer)) = (&self.window, &mut self.renderer) {
             window.pre_present_notify();
-            renderer.render_with(&self.session.scene(), self.menu.view().as_ref(), elapsed);
+            let scrolls = (self.menu.view(), self.question.view());
+            renderer.render_with(&self.session.scene(), (scrolls.0.as_ref(), scrolls.1.as_ref()), elapsed);
             window.request_redraw();
         }
     }
@@ -348,11 +419,11 @@ impl ApplicationHandler<Ready> for App {
             }
             // When the page goes to the background, or the window is hidden, the game stops.
             WindowEvent::Occluded(true) => self.set_paused(true),
-            WindowEvent::Touch(touch) => self.touch(&touch),
+            WindowEvent::Touch(touch) => self.touch(event_loop, &touch),
             WindowEvent::CursorMoved { position, .. } => self.cursor_moved(position),
             WindowEvent::CursorLeft { .. } => self.cursor = None,
             WindowEvent::MouseInput { state: ElementState::Pressed, button: MouseButton::Left, .. } => {
-                self.click();
+                self.click(event_loop);
             }
             WindowEvent::KeyboardInput { event, .. } => {
                 let PhysicalKey::Code(key) = event.physical_key else { return };
@@ -362,6 +433,16 @@ impl ApplicationHandler<Ready> for App {
                 let pressed = event.state.is_pressed();
                 if pressed {
                     self.start_audio();
+                }
+                if self.question.is_open() {
+                    if pressed {
+                        self.question_key(event_loop, key);
+                    }
+                    return;
+                }
+                // Q asks the same question in the menu and during the game.
+                if pressed && key == keyboard::QUIT {
+                    return self.ask_quit();
                 }
                 if self.menu.is_open() {
                     if pressed {

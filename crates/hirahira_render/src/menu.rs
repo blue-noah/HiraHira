@@ -20,10 +20,16 @@
 //! With more arenas the paper also has the atlas (ADR 0022): the continents are a texture of faint
 //! ink dots, with no flags or borders, and every arena is a dot; the chosen one is a little flower
 //! in the colour of the cord, like the marker of the chosen row.
+//!
+//! The question before quitting (ADR 0026) is a smaller scroll of the same kind, hung in front of
+//! the game or of the menu: the question at the top, and the "Yes" and "No" rows with the marker and
+//! the wash of the menu's rows.
 
 use core::f32::consts::{PI, TAU};
 
-use hirahira_game::{Area, Atlas, Background, Bird, Leaf, MenuView, Sheet as Plan, Sprite};
+use hirahira_game::{
+    Answer, Area, Atlas, Background, Bird, Leaf, MenuView, QuestionView, Sheet as Plan, Sprite,
+};
 
 use crate::font::{CAP_HEIGHT, UNITS_PER_EM};
 use crate::ink::{self, Mark};
@@ -74,6 +80,8 @@ const SIGN_SHUT: f32 = 0.18;
 const TITLE_SIZE: f32 = 0.64;
 const TITLE_TRACKING: f32 = 0.06;
 const TITLE_OPACITY: f32 = 0.5;
+/// The question: as large as the menu's text, a little larger, in full ink.
+const QUESTION_SIZE: f32 = 0.54;
 /// The columns recessed into the paper: the paper in shade.
 const SHADE: [f32; 3] = [0.7, 0.64, 0.55];
 const SHADE_OPACITY: f32 = 0.42;
@@ -176,6 +184,11 @@ pub(crate) fn menu_layout(layout: &Layout, plan: Plan) -> Layout {
     Layout { cell: layout.cell.max(fits), ..*layout }
 }
 
+/// The layout with the cells of the question: those of the menu without the atlas.
+pub(crate) fn question_layout(layout: &Layout) -> Layout {
+    menu_layout(layout, Plan::PLAIN)
+}
+
 /// The point of the menu paper `plan`, in cells from its centre with y upwards, that lies at the
 /// pixel (x, y) of the window of `layout`: where the menu receives a touch.
 #[must_use]
@@ -185,11 +198,64 @@ pub fn paper_point(layout: &Layout, plan: Plan, x: f32, y: f32) -> (f32, f32) {
     ((x - centre_x) / layout.cell, (centre_y - y) / layout.cell)
 }
 
+/// The point of the paper of the question, in cells from its centre with y upwards, that lies at the
+/// pixel (x, y) of the window of `layout`: where the question receives a touch or a click.
+#[must_use]
+pub fn question_point(layout: &Layout, x: f32, y: f32) -> (f32, f32) {
+    paper_point(layout, Plan::PLAIN, x, y)
+}
+
+/// What the question `view` draws in the window of `layout`, with the season's colours: the small
+/// scroll with its paper, the question, the two rows and the marker of the chosen one. No sprites.
+#[must_use]
+pub fn draw_question(layout: &Layout, background: &Background, view: &QuestionView) -> Drawing {
+    let layout = &question_layout(layout);
+    let sheet = Sheet::new(layout, QuestionView::PAPER, view.unrolled);
+    let colours = Colours::of(background);
+    let cell = layout.cell;
+    let paper_rect = sheet.rect(QuestionView::PAPER);
+    let outer = mount::around(paper_rect, cell);
+    let [silk, rod, roller, left, right] = mount::scroll(layout, &colours, paper_rect, sheet.roller);
+    let paper = sheet.paper(layout, &colours, QuestionView::PAPER, view.wash);
+    let mut brush = Brush::default();
+    let painted = mount::little_flower(
+        &mut brush,
+        sheet.at(QuestionView::MARKER_X, view.chosen),
+        MARKER_SIZE * cell,
+        colours.cord,
+    );
+    let ink = |size: f32, opacity: f32| Lettering { size: size * cell, tracking: 0.0, colour: INK, opacity };
+    let mut letters = text::write(
+        QuestionView::TITLE,
+        sheet.baseline(0.0, QuestionView::TITLE_Y, QUESTION_SIZE),
+        Align::Centre,
+        ink(QUESTION_SIZE, TEXT_FULL),
+    );
+    for answer in Answer::ALL {
+        let focus = view.focus[answer.index()].clamp(0.0, 1.0);
+        letters.extend(text::write(
+            answer.label(),
+            sheet.baseline(QuestionView::LABEL_X, answer.y(), TEXT_SIZE),
+            Align::Start,
+            ink(TEXT_SIZE, between((TEXT_FADED, TEXT_FULL), focus)),
+        ));
+    }
+    Drawing {
+        reveal: sheet.reveal,
+        behind: vec![silk, paper],
+        painted,
+        letters,
+        sprites: Vec::new(),
+        front: vec![rod, roller, left, right],
+        cords: mount::hanging_cord(layout, outer, -mount::CORD_TOP * cell, colours.cord),
+    }
+}
+
 /// What the menu `view` draws in the window of `layout`, with the season's colours.
 #[must_use]
 pub fn draw(layout: &Layout, background: &Background, view: &MenuView) -> Drawing {
     let layout = &menu_layout(layout, view.sheet);
-    let sheet = Sheet::new(layout, view);
+    let sheet = Sheet::new(layout, view.sheet.paper(), view.unrolled);
     let colours = Colours::of(background);
     let cell = layout.cell;
     let plan = view.sheet;
@@ -197,11 +263,7 @@ pub fn draw(layout: &Layout, background: &Background, view: &MenuView) -> Drawin
     let outer = mount::around(paper_rect, cell);
     let [silk, rod, roller, left, right] = mount::scroll(layout, &colours, paper_rect, sheet.roller);
 
-    let mut paper = Ornament::new(layout, Kind::Paper, paper_rect, 0.0);
-    paper.colour = with(multiply(PAPER, colours.tint), PAPER_OPACITY);
-    paper.accent = with(colours.cord, WASH_OPACITY);
-    paper.extra =
-        [(plan.paper().y - view.wash.y) * cell, WASH_SHARE * view.wash.half_height * cell, 0.0, 0.0];
+    let paper = sheet.paper(layout, &colours, plan.paper(), view.wash);
     let mut behind = vec![silk, paper];
     for column in [plan.pace_column(), plan.play_column()] {
         let mut niche = Ornament::new(layout, Kind::Niche, sheet.rect(column), SMALL_PAD * cell);
@@ -260,16 +322,15 @@ struct Sheet {
 }
 
 impl Sheet {
-    /// The paper at the centre of the window; the roller starts from below the rod and descends to
-    /// below the paper.
-    fn new(layout: &Layout, view: &MenuView) -> Self {
+    /// The paper at the centre of the window, `unrolled` from 0 to 1; the roller starts from below
+    /// the rod and descends to below the paper.
+    fn new(layout: &Layout, paper: Area, unrolled: f32) -> Self {
         let window = layout.window;
         let cell = layout.cell;
         let centre = Self::centre(layout);
-        let paper = view.sheet.paper();
         let bottom = centre[1] + paper.half_height * cell + ROLLER_TOP * cell;
         let top = mount::around(rect_at(centre, cell, paper), cell).y;
-        let roller = top + (bottom - top) * view.unrolled.clamp(0.0, 1.0);
+        let roller = top + (bottom - top) * unrolled.clamp(0.0, 1.0);
         let reveal =
             Rect { x: 0.0, y: 0.0, width: window.width, height: roller + ROLLER_HEIGHT * cell / 2.0 };
         Self { centre, cell, roller, reveal }
@@ -278,6 +339,17 @@ impl Sheet {
     /// The centre of the paper: the centre of the window.
     fn centre(layout: &Layout) -> [f32; 2] {
         [layout.window.width / 2.0, layout.window.height / 2.0]
+    }
+
+    /// The washi paper `paper`, with the faint wash of the chosen row `wash` in the colour of the
+    /// cord.
+    fn paper(&self, layout: &Layout, colours: &Colours, paper: Area, wash: Area) -> Ornament {
+        let mut ornament = Ornament::new(layout, Kind::Paper, self.rect(paper), 0.0);
+        ornament.colour = with(multiply(PAPER, colours.tint), PAPER_OPACITY);
+        ornament.accent = with(colours.cord, WASH_OPACITY);
+        ornament.extra =
+            [(paper.y - wash.y) * self.cell, WASH_SHARE * wash.half_height * self.cell, 0.0, 0.0];
+        ornament
     }
 
     /// The point of the window, in pixels, that corresponds to (x, y) of the paper.
