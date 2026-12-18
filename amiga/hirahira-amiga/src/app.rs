@@ -2243,9 +2243,10 @@ impl World {
             self.apply_banks(display);
         }
         let canvas = self.canvas.get();
-        let mut first = canvas.writes;
-        first[PETALS] = Write::Keep;
-        let late = display.commit(&first, &canvas.chains, &mut self.colours.program);
+        // The petals wait: set aside for this commit, without copying all the writes.
+        let petals = core::mem::replace(&mut canvas.writes[PETALS], Write::Keep);
+        let late = display.commit(&canvas.writes, &canvas.chains, &mut self.colours.program);
+        canvas.writes[PETALS] = petals;
         // After a skipped field the banks are put in only now, after the chains.
         self.place_banks(display);
         let now = self.eclock();
@@ -2500,8 +2501,8 @@ impl World {
             under: under_field,
             corner: (usize::from(FIELD.x.cast_unsigned()) / 16, usize::from(FIELD.y.cast_unsigned())),
         };
-        let (cookies, landing) = (canvas.cookies, canvas.squares);
-        let cookie = |sprite: Sprite| field_image(sprite, &cookies, &landing);
+        let (cookies, landing) = (&canvas.cookies, &canvas.squares);
+        let cookie = |sprite: Sprite| field_image(sprite, cookies, landing);
         // The buffer already has the cells of `composed` if they have not changed since it took
         // them: only the changed ones are looked at, or all of them if the buffer is repainted.
         if whole || !canvas.synced[back] {
