@@ -105,6 +105,8 @@ mod machine {
         fn hirahira_bare_on();
         fn hirahira_bare_off();
         fn hirahira_bare_qblit(node: Ptr);
+        fn hirahira_bare_wait_field();
+        fn hirahira_bare_wait_done();
     }
 
     /// The state, for the interrupts too.
@@ -248,8 +250,8 @@ mod machine {
 
     /// Waits for the next vertical blank.
     pub fn wait_field() {
-        let start = fields();
-        while fields() == start {}
+        // SAFETY: reads our state only.
+        unsafe { hirahira_bare_wait_field() };
     }
 
     /// The time in EClock ticks, from the beam, going on from the clock at [`take`]: the fields
@@ -345,11 +347,9 @@ mod machine {
 
     /// Waits for the node's last blit, and for the blitter.
     pub fn wait_blits() {
-        // SAFETY: a word of our state, and DMACONR.
-        unsafe {
-            while read_volatile(addr_of!((*state()).done)) == 0 {}
-            wait_blitter();
-        }
+        // SAFETY: reads our state only.
+        unsafe { hirahira_bare_wait_done() };
+        wait_blitter();
     }
 
     /// Waits for the blitter, from `DMACONR`.

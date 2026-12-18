@@ -768,3 +768,28 @@ hirahira_put_rows:
 	bpl.s	1b
 	move.l	(%sp)+,%d2
 	rts
+
+| void hirahira_bare_wait_field(void) and void hirahira_bare_wait_done(void): the waits of the
+| bare machine, for the next vertical blank and for the end of the blit queue. Between two looks
+| at the state the CPU turns in a loop of its instruction cache, about 20 µs, without touching
+| the bus that the blitter and the screen use.
+	.section .text.hirahira_bare,"ax",@progbits
+	.globl	hirahira_bare_wait_field
+hirahira_bare_wait_field:
+	lea	hirahira_bare,%a0
+	move.l	BARE_FIELDS(%a0),%d0
+1:	moveq	#39,%d1
+2:	dbra	%d1,2b
+	cmp.l	BARE_FIELDS(%a0),%d0
+	beq.s	1b
+	rts
+
+	.globl	hirahira_bare_wait_done
+hirahira_bare_wait_done:
+	lea	hirahira_bare,%a0
+1:	tst.l	BARE_DONE(%a0)
+	bne.s	3f
+	moveq	#39,%d1
+2:	dbra	%d1,2b
+	bra.s	1b
+3:	rts
