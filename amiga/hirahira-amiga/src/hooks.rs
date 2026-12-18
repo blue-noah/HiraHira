@@ -1,60 +1,60 @@
-//! I posti, nelle liste del copper del sistema, da cui il gioco cambia buffer senza
+//! The places, in the system's copper lists, from which the game swaps buffers without
 //! `ChangeScreenBuffer`.
 //!
-//! Con l'interlacciato la View ha due liste, una per il semiquadro lungo e una per quello corto
-//! (`LOFCprList` e `SHFCprList`). Poco prima della prima riga dello schermo ognuna scrive i
-//! puntatori dei bitplane, per il suo semiquadro: quella del corto una riga più in basso. Poi, alla
-//! prima riga, la nostra `UCopList` salta alla nostra lista ([`crate::copper`]). I due cambi del
-//! gioco, il buffer da mostrare e la lista con i colori nuovi, sono quindi pochi valori di quei
-//! `MOVE`: 12 parole per i sei piani e 2 per il salto, in ognuna delle due liste.
+//! When interlaced the View has two lists, one for the long field and one for the short one
+//! (`LOFCprList` and `SHFCprList`). Shortly before the first line of the screen each writes the
+//! bitplane pointers for its field: the short one's a line lower. Then, at the first line, our
+//! `UCopList` jumps to our list ([`crate::copper`]). The game's two changes, the buffer to show and
+//! the list with the new colours, are therefore a few values of those `MOVE`s: 12 words for the six
+//! planes and 2 for the jump, in each of the two lists.
 //!
-//! Perché non nella nostra lista: il copper ci arriva alla prima riga dello schermo, a metà del
-//! colour clock 20 circa, e i bitplane cominciano a leggere a `DDFSTRT`, `$38`. Dodici `MOVE` ne
-//! prendono 96: il primo rigo partirebbe dai puntatori del sistema e tutti gli altri ne
-//! erediterebbero lo spostamento.
+//! Why not in our list: the copper gets there at the first line of the screen, around the middle
+//! of colour clock 20, and the bitplanes start fetching at `DDFSTRT`, `$38`. Twelve `MOVE`s take
+//! 96: the first line would start from the system's pointers and all the others would inherit
+//! the shift.
 //!
-//! Qui si cercano i posti in una lista, parola per parola, senza toccare la memoria: la ricerca si
-//! prova anche sul Mac.
+//! Here the places are searched in a list, word by word, without touching the memory: the search
+//! is tested on the Mac too.
 
-/// I piani dello schermo.
+/// The screen's planes.
 pub const PLANES: usize = 6;
-/// Le parole da scrivere in una lista: due per piano e due per il salto.
+/// The words to write in a list: two per plane and two for the jump.
 pub const WRITES: usize = 2 * PLANES + 2;
-/// Il registro `BPL1PTH`; i puntatori dei piani seguono a 4 byte l'uno dall'altro.
+/// The `BPL1PTH` register; the plane pointers follow 4 bytes apart.
 const BPL1PTH: u16 = 0x0E0;
-/// I registri del salto alla seconda lista.
+/// The registers of the jump to the second list.
 const COP2LCH: u16 = 0x084;
 const COP2LCL: u16 = 0x086;
 
-/// I posti di una lista del sistema, come indici delle parole dei valori.
+/// The places of a system list, as indices of the value words.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Hooks {
-    /// Per ogni piano, i valori di `BPLxPTH` e `BPLxPTL`.
+    /// For each plane, the values of `BPLxPTH` and `BPLxPTL`.
     pub planes: [[usize; 2]; PLANES],
-    /// Quanto il puntatore del sistema dista dal piano: 0, o una riga nel semiquadro corto.
+    /// How far the system's pointer is from the plane: 0, or one row in the short field.
     pub offsets: [i32; PLANES],
-    /// I valori di `COP2LCH` e `COP2LCL` del salto alla nostra lista.
+    /// The values of `COP2LCH` and `COP2LCL` of the jump to our list.
     pub jump: [usize; 2],
-    /// Le righe del fascio, dalla prima attesa prima di questi `MOVE` all'ultima: il copper li
-    /// esegue lì, o poco dopo.
+    /// The beam lines, from the first wait before these `MOVE`s to the last: the copper runs them
+    /// there, or shortly after.
     pub lines: (u16, u16),
 }
 
-/// I piani di un buffer, gli indirizzi dei loro primi byte.
+/// The planes of a buffer, the addresses of their first bytes.
 pub type Planes = [u32; PLANES];
 
 impl Hooks {
-    /// Cerca i posti in `words`, una lista del copper che finisce con `$FFFF $FFFE`. I puntatori
-    /// sono quelli di `shown` a meno di `reach` byte; il salto va a una delle `lists`.
+    /// Searches the places in `words`, a copper list that ends with `$FFFF $FFFE`. The pointers
+    /// are those of `shown` within `reach` bytes; the jump goes to one of the `lists`.
     #[must_use]
     pub fn find(words: &[u16], shown: &Planes, lists: &[u32; 2], reach: u32) -> Option<Self> {
         let mut planes: [Option<[usize; 2]>; PLANES] = [None; PLANES];
         let mut offsets = [0; PLANES];
         let mut jump = None;
-        // L'ultimo valore visto per ogni metà di ogni puntatore, e per COP2LCH.
+        // The last value seen for each half of each pointer, and for COP2LCH.
         let mut last: [[Option<usize>; 2]; PLANES] = [[None; 2]; PLANES];
         let mut high_jump = None;
-        // La riga dell'ultima attesa, e quante volte il contatore a 8 bit è ripartito da 0.
+        // The line of the last wait, and how many times the 8-bit counter has restarted from 0.
         let (mut wait, mut line, mut first, mut final_line) = (0_u16, 0_u16, u16::MAX, 0_u16);
         let mut found_at = |line: u16| {
             first = first.min(line);
@@ -65,10 +65,10 @@ impl Hooks {
                 break;
             }
             if code & 1 == 1 {
-                // Un'attesa, o un salto condizionato: conta solo la riga delle attese.
+                // A wait, or a conditional skip: only the line of the waits counts.
                 if value & 1 == 0 {
                     let low = code >> 8;
-                    // Dopo la riga 255 il contatore riparte da 0.
+                    // After line 255 the counter restarts from 0.
                     if low < wait {
                         line += 0x100;
                     }
@@ -115,19 +115,19 @@ impl Hooks {
         })
     }
 
-    /// Le parole da scrivere, indice e valore, perché la lista mostri `planes` e salti a `list`.
+    /// The words to write, index and value, for the list to show `planes` and jump to `list`.
     #[must_use]
     pub fn writes(&self, planes: &Planes, list: u32) -> [(usize, u16); WRITES] {
         let mut writes = [(0, 0); WRITES];
         for (plane, ((place, offset), base)) in self.planes.iter().zip(self.offsets).zip(planes).enumerate() {
             let pointer = base.wrapping_add_signed(offset);
-            #[allow(clippy::cast_possible_truncation, reason = "le due metà di un indirizzo")]
+            #[allow(clippy::cast_possible_truncation, reason = "the two halves of an address")]
             {
                 writes[2 * plane] = (place[0], (pointer >> 16) as u16);
                 writes[2 * plane + 1] = (place[1], pointer as u16);
             }
         }
-        #[allow(clippy::cast_possible_truncation, reason = "le due metà di un indirizzo")]
+        #[allow(clippy::cast_possible_truncation, reason = "the two halves of an address")]
         {
             writes[2 * PLANES] = (self.jump[0], (list >> 16) as u16);
             writes[2 * PLANES + 1] = (self.jump[1], list as u16);
@@ -135,13 +135,13 @@ impl Hooks {
         writes
     }
 
-    /// I registri dei posti, con l'indice della parola del codice: se la lista non li ha più, il
-    /// sistema l'ha rifatta.
+    /// The registers of the places, with the index of the code word: if the list no longer has them,
+    /// the system has rebuilt it.
     #[must_use]
     pub fn registers(&self) -> [(usize, u16); WRITES] {
         let mut registers = [(0, 0); WRITES];
         for (plane, place) in self.planes.iter().enumerate() {
-            #[allow(clippy::cast_possible_truncation, reason = "al più 8 piani")]
+            #[allow(clippy::cast_possible_truncation, reason = "at most 8 planes")]
             let high = BPL1PTH + 4 * plane as u16;
             registers[2 * plane] = (place[0] - 1, high);
             registers[2 * plane + 1] = (place[1] - 1, high + 2);
@@ -153,7 +153,7 @@ impl Hooks {
 }
 
 #[cfg(test)]
-#[allow(clippy::cast_possible_truncation, reason = "prove su indirizzi piccoli e noti")]
+#[allow(clippy::cast_possible_truncation, reason = "tests on small, known addresses")]
 mod tests {
     use super::*;
 
@@ -169,7 +169,7 @@ mod tests {
         words.extend([register, value as u16]);
     }
 
-    /// Una lista come quella della Kickstart: prima le metà alte, poi le basse, poi il salto.
+    /// A list like the Kickstart's: first the high halves, then the low ones, then the jump.
     fn kickstart(offset: u32, jump: u32) -> Vec<u16> {
         let mut words = vec![];
         wait(&mut words, 43);

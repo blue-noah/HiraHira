@@ -1,82 +1,84 @@
-//! La lista del copper del gioco: i colori che il sistema non carica e quelli che cambiano lungo
-//! lo schermo. È una `UCopList` di sistema ([`crate::display`]); qui c'è il programma, senza
-//! chiamate, e si prova sul Mac.
+//! The game's copper list: the colours the system does not load and those that change down the
+//! screen. It is a system `UCopList` ([`crate::display`]); here is the program, without calls, and
+//! it is tested on the Mac.
 //!
-//! **Lo schermo ha 64 colori su 6 piani**, e il dipinto ne vede di più: due gruppi di 16, A nei
-//! colori 32–47 e B in 48–63, che il copper ricarica a turno ogni [`BAND_ROWS`] righe di quadro
-//! (16 righe di semiquadro). Ogni gruppo vive due fasce, 64 righe, e ogni fascia vede 32 colori
-//! del dipinto: in tutto [`SETS`] insiemi da 16 colori. L'insieme 0 vive solo nella prima fascia,
-//! nel posto B; l'insieme k ≥ 1 si carica all'inizio della fascia k − 1, nel posto A se k − 1 è
-//! pari e in B se è dispari ([`slot_of_set`]). Nelle prime righe di una fascia il gruppo che si
-//! ricarica non si usa: lo ha già deciso la quantizzazione di `hirahira_assets`.
+//! **The screen has 64 colours on 6 planes**, and the painting sees more of them: two groups of 16,
+//! A in colours 32–47 and B in 48–63, which the copper reloads in turn every [`BAND_ROWS`] frame
+//! rows (16 field rows). Each group lives for two bands, 64 rows, and each band sees 32 colours of
+//! the painting: [`SETS`] sets of 16 colours in all. Set 0 lives only in the first band, in slot B;
+//! set k ≥ 1 is loaded at the start of band k − 1, in slot A if k − 1 is even and in B if it is odd
+//! ([`slot_of_set`]). In the first rows of a band the group being reloaded is not used: the
+//! quantisation in `hirahira_assets` has already seen to that.
 //!
-//! **Un colore a 24 bit** si scrive in due volte, con `BPLCON3`: il banco di 32 colori e `LOCT`
-//! a zero per i quattro bit alti di ogni canale, poi `LOCT` a uno per i quattro bassi ([`split`]).
+//! **A 24-bit colour** is written in two goes, with `BPLCON3`: the bank of 32 colours and `LOCT` at
+//! zero for the four high bits of each channel, then `LOCT` at one for the four low bits
+//! ([`split`]).
 //!
-//! **Cosa carica la lista in cima**, prima della prima riga del campo: i puntatori dei canali
-//! alle loro catene con la riga finta, `BPLCON4` con i banchi degli sprite, i colori della prima
-//! fascia, gli 8 colori dello sboccio (24–31) e i due banchi degli sprite (224–255): con 6 piani
-//! la lista di sistema carica solo i colori 0–63. Poi, a ogni fascia, il gruppo che cambia, e i
-//! posti per cambiare il banco di `BPLCON4` della coppia che cade ([`ENTRIES`], [`Program::pair`]).
-//! Dopo il campo i banchi dei fiori, 64–175: servono solo agli sprite della coppia, nel campo, e i
-//! registri li tengono fino al semiquadro dopo.
+//! **What the list loads at the top**, before the first row of the field: the channel pointers to
+//! their chains with the dummy row, `BPLCON4` with the sprite banks, the colours of the first band,
+//! the 8 bloom colours (24–31) and the two sprite banks (224–255): with 6 planes the system list
+//! loads only colours 0–63. Then, at each band, the group that changes, and the entries for
+//! switching the `BPLCON4` bank of the falling pair ([`ENTRIES`], [`Program::pair`]). After the
+//! field the flower banks, 64–175: only the pair's sprites need them, in the field, and the
+//! registers keep them until the next field.
 //!
-//! **I banchi della coppia** cambiano riga per riga, anche a metà riga: ogni fiore prende i colori
-//! dal suo banco, e due fiori diversi sulle stesse righe si dividono la riga in un punto vuoto tra
-//! loro, sulla griglia di 8 pixel del copper ([`Plan`]). All'inizio di ogni posto di [`SPLITS`] la
-//! lista ha un `MOVE` di `BPLCON4` per l'inizio della riga; nelle due righe della ricarica di una
-//! fascia, dentro la ricarica, tre posti fissi, attesa e `MOVE`, per il punto della prima riga,
-//! l'inizio della seconda e il suo punto ([`RELOAD_CUTS`]); poi un salto, `COP2LC` e `COPJMP2`, a
-//! un blocco fuori dalla lista con gli altri cambi del posto, che torna con un altro salto. Senza
-//! cambi il salto va a un blocco che torna e basta. Blocchi e ritorni sono del gioco
-//! ([`crate::display`]), qui c'è solo dove stanno i salti ([`Instruction::Jump`]) e dove tornano
-//! ([`Program::resume`]): il blocco dell'ultimo posto prima della riga 256 del fascio torna
-//! all'attesa della riga 255, perché le attese dopo hanno solo gli 8 bit bassi della riga.
+//! **The pair's banks** change row by row, even in the middle of a row: each flower takes its
+//! colours from its own bank, and two different flowers on the same rows split the row at an empty
+//! point between them, on the copper's 8-pixel grid ([`Plan`]). At the start of each entry of
+//! [`SPLITS`] the list has a `MOVE` of `BPLCON4` for the start of the row; in the two rows of a
+//! band's reload, inside the reload, three fixed slots, wait and `MOVE`, for the point of the first
+//! row, the start of the second and its point ([`RELOAD_CUTS`]); then a jump, `COP2LC` and
+//! `COPJMP2`, to a block outside the list with the entry's other changes, which comes back with
+//! another jump. Without changes the jump goes to a block that just comes back. Blocks and returns
+//! belong to the game ([`crate::display`]); here there is only where the jumps are
+//! ([`Instruction::Jump`]) and where they return to ([`Program::resume`]): the block of the last
+//! entry before beam line 256 returns to the wait for line 255, because the later waits only have
+//! the 8 low bits of the line.
 //!
-//! **Il tempo del copper**: ogni istruzione prende [`CLOCKS_PER_INSTRUCTION`] colour clock con 6
-//! piani hires, e un `MOVE` dopo un'attesa cambia il pixel della posizione dell'attesa (misurato in
-//! Copperline: 0 ± 1 pixel). [`Program::pair`] rifà il conto per ogni cambio, e dice quanti
-//! arrivano dopo il loro ultimo pixel.
+//! **The copper's timing**: each instruction takes [`CLOCKS_PER_INSTRUCTION`] colour clocks with 6
+//! hires planes, and a `MOVE` after a wait changes the pixel at the wait's position (measured in
+//! Copperline: 0 ± 1 pixel). [`Program::pair`] redoes the count for each change, and says how many
+//! arrive after their last pixel.
 //!
-//! **Le dissolvenze** cambiano i valori delle istruzioni, non le istruzioni: [`Program::colour`]
-//! dice quali istruzioni portano un colore, e il gioco le riscrive nella lista che non è sullo
-//! schermo, poi le scambia ([`crate::display`]). Così nessuna fascia resta a metà.
+//! **Fades** change the values of the instructions, not the instructions: [`Program::colour`] says
+//! which instructions carry a colour, and the game rewrites them in the list that is not on
+//! screen, then swaps them ([`crate::display`]). That way no band is left half done.
 
-/// Le righe di quadro di una fascia.
+/// The frame rows of a band.
 pub const BAND_ROWS: usize = 32;
-/// Le fasce dello schermo, alto 512 righe.
+/// The bands of the screen, 512 rows high.
 pub const BANDS: usize = 16;
-/// Gli insiemi di colori del dipinto: uno in più delle fasce.
+/// The colour sets of the painting: one more than the bands.
 pub const SETS: usize = BANDS + 1;
-/// I colori di un gruppo.
+/// The colours of a group.
 pub const GROUP: usize = 16;
-/// Il primo colore del dipinto: il gruppo A, poi B.
+/// The first colour of the painting: group A, then B.
 pub const PAINTING_FIRST: usize = 32;
-/// I colori riservati allo sboccio.
+/// The colours reserved for the bloom.
 pub const BLOOM_FIRST: usize = 24;
-/// Quanti colori ha lo sboccio.
+/// How many colours the bloom has.
 pub const BLOOM_COUNT: usize = 8;
-/// Il primo colore dei banchi degli sprite: 224–239 per i pari da soli, 240–255 per i dispari e
-/// per quelli uniti.
+/// The first colour of the sprite banks: 224–239 for the even sprites alone, 240–255 for the odd
+/// ones and for the attached ones.
 pub const SPRITE_FIRST: usize = 224;
-/// I colori dei due banchi degli sprite.
+/// The colours of the two sprite banks.
 pub const SPRITE_COUNT: usize = 32;
-/// Il primo colore dei banchi dei fiori, uno per fiore della stagione: 16 colori l'uno, con il
-/// primo trasparente.
+/// The first colour of the flower banks, one per flower of the season: 16 colours each, the first
+/// transparent.
 pub const FLOWER_FIRST: usize = 64;
-/// I banchi dei fiori: i sei posti e la brina.
+/// The flower banks: the six places and the frost.
 pub const FLOWER_BANKS: usize = 7;
-/// I colori dei banchi dei fiori, trasparenti compresi.
+/// The colours of the flower banks, transparent ones included.
 pub const FLOWER_COUNT: usize = 16 * FLOWER_BANKS;
-/// Le righe di semiquadro da cui `BPLCON4` può cambiare banco per la coppia che cade: l'inizio
-/// di ogni fascia, e la prima riga oltre la 255 del fascio (lo schermo comincia alla 44), dove
-/// la lista aspetta l'ultima riga prima di contare da zero.
+/// The field rows from which `BPLCON4` can switch bank for the falling pair: the start of each
+/// band, and the first row past beam line 255 (the screen starts at 44), where the list waits for
+/// the last line before counting from zero.
 pub const SPLITS: [u16; BANDS + 1] = {
     let mut lines = [0; BANDS + 1];
     let mut band = 0;
     let mut at = 0;
     while band < BANDS {
-        #[allow(clippy::cast_possible_truncation, reason = "righe di semiquadro")]
+        #[allow(clippy::cast_possible_truncation, reason = "field rows")]
         let line = (band * BAND_ROWS / 2) as u16;
         if line > WRAP_LINE && at == band {
             lines[at] = WRAP_LINE;
@@ -88,154 +90,154 @@ pub const SPLITS: [u16; BANDS + 1] = {
     }
     lines
 };
-/// La riga di semiquadro dello schermo che è la 256 del fascio, con lo schermo PAL in cima.
+/// The field row of the screen that is beam line 256, with the PAL screen at the top.
 pub const WRAP_LINE: u16 = 256 - 44;
-/// La riga dopo il campo: da qui il copper carica i banchi dei fiori, che servono solo nel campo e
-/// restano nei registri fino al semiquadro dopo.
+/// The row after the field: from here the copper loads the flower banks, which are needed only in
+/// the field and stay in the registers until the next field.
 pub const FLOWER_LINE: u16 = 248;
-/// I posti della coppia, uno per riga di [`SPLITS`].
+/// The pair's entries, one per row of [`SPLITS`].
 pub const ENTRIES: usize = BANDS + 1;
-/// Le istruzioni della ricarica di un gruppo: `BPLCON3`, i 16 colori alti, `BPLCON3` con `LOCT`, i
-/// 16 bassi e `BPLCON3` di base.
+/// The instructions of a group's reload: `BPLCON3`, the 16 high colours, `BPLCON3` with `LOCT`,
+/// the 16 low ones and the base `BPLCON3`.
 pub const RELOAD_MOVES: usize = 3 + 2 * GROUP;
-/// Dopo quante istruzioni della ricarica stanno i tre posti fissi della coppia: il punto della
-/// prima riga della fascia, l'inizio della seconda e il suo punto. Contati con
-/// [`CLOCKS_PER_INSTRUCTION`]: il primo arriva prima del colour clock 108 (il primo punto possibile,
-/// 8 pixel dopo un fiore all'orlo sinistro del campo), il secondo prima del primo pixel della riga
-/// dopo anche se il primo punto è all'orlo destro, e la ricarica finisce prima del primo pixel
-/// della terza riga, che è la prima a usarla.
+/// After how many instructions of the reload the pair's three fixed slots sit: the point of the
+/// first row of the band, the start of the second and its point. Counted with
+/// [`CLOCKS_PER_INSTRUCTION`]: the first arrives before colour clock 108 (the first possible point,
+/// 8 pixels after a flower at the left edge of the field), the second before the first pixel of
+/// the next row even if the first point is at the right edge, and the reload ends before the first
+/// pixel of the third row, which is the first to use it.
 pub const RELOAD_CUTS: [usize; 3] = [7, 21, 24];
-/// I colour clock di un'istruzione del copper con 6 piani hires: misurati, 8 per `MOVE`.
+/// The colour clocks of a copper instruction with 6 hires planes: measured, 8 per `MOVE`.
 pub const CLOCKS_PER_INSTRUCTION: i32 = 8;
-/// I colour clock in più di un salto, mentre il copper legge dal nuovo indirizzo.
+/// The extra colour clocks of a jump, while the copper reads from the new address.
 pub const JUMP_CLOCKS: i32 = 8;
-/// I colour clock di una riga PAL.
+/// The colour clocks of a PAL line.
 pub const LINE_CLOCKS: i32 = 227;
-/// Da dove si vede un `MOVE` di `BPLCON4` dopo un'attesa al colour clock `at` della riga: dal
-/// pixel hires dello schermo `4 * at - SWITCH_ORIGIN`. Il `MOVE` scrive 4 colour clock dopo
-/// l'attesa, e il banco nuovo arriva 2 colour clock dopo il pixel di quel momento: misurato in
-/// Copperline con la cattura VCD dei registri e lo schermo dello stesso semiquadro.
+/// From where a `MOVE` of `BPLCON4` after a wait at colour clock `at` of the line shows: from hires
+/// screen pixel `4 * at - SWITCH_ORIGIN`. The `MOVE` writes 4 colour clocks after the wait, and the
+/// new bank arrives 2 colour clocks after the pixel of that moment: measured in Copperline with the
+/// VCD capture of the registers and the screen of the same field.
 pub const SWITCH_ORIGIN: i32 = 248;
-/// I cambi di banco della coppia in un semiquadro, al più.
+/// The pair's bank changes in a field, at most.
 pub const MAX_CHANGES: usize = 64;
 
-/// I registri del chipset, come offset da `$DFF000` (la `UCopList` li vuole così).
+/// The chipset registers, as offsets from `$DFF000` (the `UCopList` wants them that way).
 pub mod registers {
-    /// `BPLCON3`: banco dei colori, `LOCT`, risoluzione degli sprite.
+    /// `BPLCON3`: colour bank, `LOCT`, sprite resolution.
     pub const BPLCON3: u16 = 0x106;
-    /// `BPLCON4`: i banchi dei colori degli sprite.
+    /// `BPLCON4`: the colour banks of the sprites.
     pub const BPLCON4: u16 = 0x10C;
-    /// `COLOR00`: il primo dei 32 registri del banco scelto.
+    /// `COLOR00`: the first of the 32 registers of the chosen bank.
     pub const COLOR00: u16 = 0x180;
-    /// `SPR0PTH`: i puntatori dei canali, quattro byte l'uno.
+    /// `SPR0PTH`: the channel pointers, four bytes each.
     pub const SPR0PTH: u16 = 0x120;
-    /// `SPR0POS`: posizione e controllo dei canali, otto byte l'uno.
+    /// `SPR0POS`: position and control of the channels, eight bytes each.
     pub const SPR0POS: u16 = 0x140;
-    /// `FMODE`: quante parole il chipset legge per ogni accesso ai bitplane e agli sprite.
+    /// `FMODE`: how many words the chipset reads for each bitplane and sprite access.
     pub const FMODE: u16 = 0x1FC;
-    /// `NO-OP`: un registro che non fa niente.
+    /// `NO-OP`: a register that does nothing.
     pub const NO_OP: u16 = 0x1FE;
-    /// `COP2LCH` e `COP2LCL`: dove salta il copper con `COPJMP2`.
+    /// `COP2LCH` and `COP2LCL`: where the copper jumps with `COPJMP2`.
     pub const COP2LCH: u16 = 0x084;
-    /// La metà bassa di `COP2LC`.
+    /// The low half of `COP2LC`.
     pub const COP2LCL: u16 = 0x086;
-    /// `COPJMP2`: scriverci fa saltare il copper a `COP2LC`.
+    /// `COPJMP2`: writing to it makes the copper jump to `COP2LC`.
     pub const COPJMP2: u16 = 0x08A;
 }
 
-/// I bit di `FMODE` degli sprite larghi 64: `SPR32` e `SPAGEM`.
+/// The `FMODE` bits for 64-pixel-wide sprites: `SPR32` and `SPAGEM`.
 pub const FMODE_WIDE_SPRITES: u16 = 0x000C;
 
-/// `BPLCON3` di base: `PF2OF` al valore di sistema (3) e gli sprite hires, `SPRES` = 10.
+/// Base `BPLCON3`: `PF2OF` at the system value (3) and hires sprites, `SPRES` = 10.
 pub const BPLCON3_BASE: u16 = 0x0C00 | 0x0080;
-/// `LOCT`: le scritture dei colori cambiano i quattro bit bassi.
+/// `LOCT`: colour writes change the four low bits.
 const LOCT: u16 = 0x0200;
-/// `BPLCON4`: gli sprite pari da 224, i dispari e gli uniti da 240.
+/// `BPLCON4`: even sprites from 224, odd and attached ones from 240.
 pub const BPLCON4_BANKS: u16 = 0x00EF;
 const _: () = assert!(BPLCON4_BANKS as usize == (SPRITE_FIRST >> 4 << 4) | ((SPRITE_FIRST + 16) >> 4));
 
-/// `BPLCON4` con gli sprite pari da 224 e i dispari e gli uniti dal banco del fiore `kind`.
+/// `BPLCON4` with even sprites from 224 and odd and attached ones from the bank of flower `kind`.
 #[must_use]
 pub const fn flower_bplcon4(kind: usize) -> u16 {
-    #[allow(clippy::cast_possible_truncation, reason = "sedici banchi")]
+    #[allow(clippy::cast_possible_truncation, reason = "sixteen banks")]
     let odd = ((FLOWER_FIRST / 16 + kind % FLOWER_BANKS) & 15) as u16;
     (BPLCON4_BANKS & 0xF0) | odd
 }
 
-/// Un'istruzione della lista.
+/// An instruction of the list.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Instruction {
-    /// Aspetta la riga `line` di semiquadro del ViewPort, dal colour clock `at`, pari: 0 per
-    /// l'inizio della riga.
+    /// Waits for field row `line` of the ViewPort, from colour clock `at`, even: 0 for the start of
+    /// the row.
     Wait {
-        /// La riga di semiquadro.
+        /// The field row.
         line: u16,
-        /// Il colour clock.
+        /// The colour clock.
         at: u8,
     },
-    /// Scrive `value` nel registro `register`.
+    /// Writes `value` into register `register`.
     Move {
-        /// Il registro, da `$DFF000`.
+        /// The register, from `$DFF000`.
         register: u16,
-        /// Il valore.
+        /// The value.
         value: u16,
     },
-    /// Scrive in `COP2LCL` la metà bassa del blocco del posto `entry` della coppia, diversa per
-    /// ognuna delle due liste vere ([`Program::set_jumps`]).
+    /// Writes into `COP2LCL` the low half of the block of the pair's entry `entry`, different for
+    /// each of the two real lists ([`Program::set_jumps`]).
     Jump {
-        /// Il posto.
+        /// The entry.
         entry: u8,
     },
 }
 
-/// Il posto di una riga di [`SPLITS`] per i banchi della coppia: le sue istruzioni.
+/// The entry of a row of [`SPLITS`] for the pair's banks: its instructions.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Entry {
-    /// La riga di semiquadro.
+    /// The field row.
     pub line: u16,
-    /// Il `MOVE` di `BPLCON4` dopo l'attesa della riga: l'inizio della riga.
+    /// The `MOVE` of `BPLCON4` after the row's wait: the start of the row.
     pub start: u16,
-    /// Se la riga è la prima di una fascia, con la ricarica di un gruppo.
+    /// Whether the row is the first of a band, with the reload of a group.
     pub reload: bool,
-    /// I tre posti fissi dentro la ricarica, attesa e `MOVE` di `BPLCON4`.
+    /// The three fixed slots inside the reload, wait and `MOVE` of `BPLCON4`.
     pub slots: [(u16, u16); 3],
-    /// Il primo dei tre `MOVE` del salto: `COP2LCH`, `COP2LCL` e `COPJMP2`. Il ritorno è
-    /// all'istruzione dopo.
+    /// The first of the jump's three `MOVE`s: `COP2LCH`, `COP2LCL` and `COPJMP2`. The return is to
+    /// the instruction after.
     pub hook: u16,
 }
 
-/// Un cambio di banco della coppia, nel semiquadro.
+/// A bank change of the pair, in the field.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Change {
-    /// La riga di semiquadro del ViewPort.
+    /// The field row of the ViewPort.
     pub line: u16,
-    /// Il colour clock dell'attesa, pari: 0 all'inizio della riga, prima di ogni pixel.
+    /// The colour clock of the wait, even: 0 at the start of the row, before any pixel.
     pub at: u8,
-    /// Il valore di `BPLCON4`.
+    /// The value of `BPLCON4`.
     pub value: u16,
-    /// L'ultimo pixel hires dello schermo da cui il banco nuovo può cominciare senza sbagliare un
-    /// pixel del fiore che lo usa.
+    /// The last hires screen pixel from which the new bank can start without getting a pixel of
+    /// the flower that uses it wrong.
     pub limit: i16,
 }
 
-/// I banchi della coppia lungo un semiquadro: le righe in cui si vede, la prima e l'ultima, e i
-/// cambi in ordine, il primo all'inizio della prima riga. Fuori da quelle righe `BPLCON4` può
-/// avere qualunque banco: lì la lista resta com'è, e un semiquadro dopo l'altro si riscrive poco.
+/// The pair's banks along a field: the rows in which it shows, the first and the last, and the
+/// changes in order, the first at the start of the first row. Outside those rows `BPLCON4` can
+/// have any bank: there the list stays as it is, and from one field to the next little is rewritten.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Plan {
-    /// La prima e l'ultima riga di semiquadro in cui si vede un fiore della coppia.
+    /// The first and the last field row in which a flower of the pair shows.
     pub lines: (u16, u16),
-    /// I cambi, per riga e colour clock.
+    /// The changes, by row and colour clock.
     pub changes: [Change; MAX_CHANGES],
-    /// Quanti cambi.
+    /// How many changes.
     pub len: usize,
-    /// Le righe in cui due fiori diversi non lasciano un punto della griglia tra loro: lì uno dei
-    /// due ha i colori dell'altro.
+    /// The rows in which two different flowers leave no grid point between them: there one of the
+    /// two has the colours of the other.
     pub blind: u16,
 }
 
 impl Plan {
-    /// Nessun fiore e nessun cambio.
+    /// No flower and no change.
     pub const EMPTY: Self = Self {
         lines: (1, 0),
         changes: [Change { line: 0, at: 0, value: 0, limit: 0 }; MAX_CHANGES],
@@ -243,7 +245,7 @@ impl Plan {
         blind: 0,
     };
 
-    /// Un banco solo, `value`, nelle righe `lines`.
+    /// A single bank, `value`, in rows `lines`.
     #[must_use]
     pub const fn single(lines: (u16, u16), value: u16) -> Self {
         let mut plan = Self::EMPTY;
@@ -251,7 +253,7 @@ impl Plan {
         plan
     }
 
-    /// Diventa un banco solo, `value`, nelle righe `lines`.
+    /// Becomes a single bank, `value`, in rows `lines`.
     pub const fn make_single(&mut self, lines: (u16, u16), value: u16) {
         self.lines = lines;
         self.changes[0] = Change { line: lines.0, at: 0, value, limit: i16::MAX };
@@ -259,34 +261,34 @@ impl Plan {
         self.blind = 0;
     }
 
-    /// I cambi.
+    /// The changes.
     #[must_use]
     pub fn changes(&self) -> &[Change] {
         &self.changes[..self.len.min(MAX_CHANGES)]
     }
 
-    /// Torna senza fiori né cambi, senza copiare i cambi.
+    /// Goes back to no flowers and no changes, without copying the changes.
     pub const fn clear(&mut self) {
         self.lines = Self::EMPTY.lines;
         self.len = 0;
         self.blind = 0;
     }
 
-    /// Diventa uguale a `other` per [`Plan::same`], copiando solo i cambi che ci sono: tutto il
-    /// piano sono più di 1000 byte.
+    /// Becomes equal to `other` for [`Plan::same`], copying only the changes there are: the whole
+    /// plan is more than 1000 bytes.
     pub fn copy_from(&mut self, other: &Self) {
         let changes = other.changes();
         self.changes[..changes.len()].copy_from_slice(changes);
         (self.lines, self.len, self.blind) = (other.lines, changes.len(), other.blind);
     }
 
-    /// Se dice gli stessi banchi di `other`: le righe e i cambi, senza quelli oltre la fine.
+    /// Whether it gives the same banks as `other`: the rows and the changes, without those past the end.
     #[must_use]
     pub fn same(&self, other: &Self) -> bool {
         self.lines == other.lines && self.blind == other.blind && self.changes() == other.changes()
     }
 
-    /// Aggiunge un cambio: falso se non c'è posto.
+    /// Adds a change: false if there is no room.
     pub fn push(&mut self, change: Change) -> bool {
         let Some(slot) = self.changes.get_mut(self.len) else {
             return false;
@@ -297,18 +299,18 @@ impl Plan {
     }
 }
 
-/// Dove [`Program::pair`] ha messo i cambi: per ogni posto quelli del suo blocco, come intervallo
-/// dei cambi del piano, e quanti arrivano tardi per il conto del tempo.
+/// Where [`Program::pair`] put the changes: for each entry those of its block, as a range of the
+/// plan's changes, and how many arrive late by the timing count.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Placed {
-    /// I cambi del blocco di ogni posto.
+    /// The changes of each entry's block.
     pub blocks: [(u8, u8); ENTRIES],
-    /// I cambi che il copper fa dopo il loro ultimo pixel.
+    /// The changes the copper makes after their last pixel.
     pub late: u16,
 }
 
-/// I quattro bit alti e i quattro bassi di ogni canale di un colore, come li vogliono i registri
-/// AGA: `0RGB` per ciascuna metà.
+/// The four high and the four low bits of each channel of a colour, as the AGA registers want
+/// them: `0RGB` for each half.
 #[must_use]
 pub const fn split(rgb: [u8; 3]) -> (u16, u16) {
     let [red, green, blue] = rgb;
@@ -317,19 +319,19 @@ pub const fn split(rgb: [u8; 3]) -> (u16, u16) {
     (high, low)
 }
 
-/// Il posto, 0 per A e 1 per B, in cui sta l'insieme `set`.
+/// The slot, 0 for A and 1 for B, that holds set `set`.
 #[must_use]
 pub const fn slot_of_set(set: usize) -> usize {
     if set == 0 { 1 } else { (set - 1) % 2 }
 }
 
-/// Il colore dello schermo del posto `slot` e del colore `index` del gruppo.
+/// The screen colour of slot `slot` and of colour `index` of the group.
 #[must_use]
 pub const fn colour_of(slot: usize, index: usize) -> usize {
     PAINTING_FIRST + slot * GROUP + index
 }
 
-/// I due insiemi che si vedono nella fascia `band`, nel posto A e nel posto B.
+/// The two sets seen in band `band`, in slot A and in slot B.
 #[must_use]
 pub const fn sets_in_band(band: usize) -> [usize; 2] {
     let newest = band + 1;
@@ -337,65 +339,65 @@ pub const fn sets_in_band(band: usize) -> [usize; 2] {
     if slot_of_set(newest) == 0 { [newest, other] } else { [other, newest] }
 }
 
-/// Le istruzioni di un colore: quella dei bit alti e quella dei bassi.
+/// The instructions of a colour: the one with the high bits and the one with the low bits.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Slots {
-    /// L'indice dell'istruzione con i bit alti.
+    /// The index of the instruction with the high bits.
     pub high: u16,
-    /// L'indice dell'istruzione con i bit bassi.
+    /// The index of the instruction with the low bits.
     pub low: u16,
 }
 
-/// Le righe di semiquadro di [`Program::banked_lines`].
+/// The field rows of [`Program::banked_lines`].
 pub const BANKED_LINES: usize = 320;
 
-/// Le istruzioni al più.
+/// The instructions, at most.
 pub const MAX_INSTRUCTIONS: usize = 1100;
 
-/// Che cosa porta il colore di un'istruzione.
+/// What the colour of an instruction carries.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Colour {
-    /// Il colore `index` dell'insieme `set` del dipinto.
+    /// Colour `index` of set `set` of the painting.
     Painting {
-        /// L'insieme.
+        /// The set.
         set: usize,
-        /// Il colore nel gruppo.
+        /// The colour in the group.
         index: usize,
     },
-    /// Il colore `index` dello schermo, fuori dal dipinto: lo sboccio e i banchi degli sprite.
+    /// Screen colour `index`, outside the painting: the bloom and the sprite banks.
     Screen(usize),
 }
 
-/// Il programma intero, con dove sta ogni colore.
+/// The whole program, with where each colour sits.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Program {
     instructions: [Instruction; MAX_INSTRUCTIONS],
     len: usize,
     painting: [[Slots; GROUP]; SETS],
     screen: [Slots; BLOOM_COUNT + SPRITE_COUNT + FLOWER_COUNT],
-    /// I posti della coppia, uno per riga di [`SPLITS`].
+    /// The pair's entries, one per row of [`SPLITS`].
     entries: [Entry; ENTRIES],
-    /// La metà bassa dell'indirizzo a cui salta ogni posto, nella lista vera 0 e nella 1: il suo
-    /// blocco, o il suo ritorno se non ha cambi ([`crate::display`]).
+    /// The low half of the address each entry jumps to, in real list 0 and in 1: its block, or its
+    /// return if it has no changes ([`crate::display`]).
     jumps: [[u16; ENTRIES]; 2],
-    /// L'istruzione prima della quale la lista vera aspetta la riga 255, per lo schermo che
-    /// comincia alla riga del fascio `.0`: calcolata una volta.
+    /// The instruction before which the real list waits for line 255, for the screen that starts
+    /// at beam line `.0`: computed once.
     wrap: (u16, usize),
 }
 
-/// I puntatori e la riga finta di un canale degli sprite, scritti in cima.
+/// The pointers and the dummy row of a sprite channel, written at the top.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Channel {
-    /// Il numero del canale, da 0 a 7.
+    /// The number of the channel, from 0 to 7.
     pub number: u16,
-    /// L'indirizzo della sua catena in Chip RAM.
+    /// The address of its chain in Chip RAM.
     pub chain: u32,
-    /// Le parole di controllo della riga finta.
+    /// The control words of the dummy row.
     pub control: (u16, u16),
 }
 
 impl Program {
-    /// Il programma vuoto: un valore costante, che si copia senza passare dalla pila.
+    /// The empty program: a constant value, which is copied without going through the stack.
     pub const EMPTY: Self = Self {
         instructions: [Instruction::Wait { line: 0, at: 0 }; MAX_INSTRUCTIONS],
         len: 0,
@@ -406,7 +408,7 @@ impl Program {
         wrap: (0, 0),
     };
 
-    /// Il programma per questi canali degli sprite, con i colori tutti neri.
+    /// The program for these sprite channels, with all colours black.
     #[must_use]
     pub fn new(channels: &[Channel]) -> Self {
         let mut program = Self::EMPTY;
@@ -414,20 +416,20 @@ impl Program {
         program
     }
 
-    /// Rifà il programma sul posto per questi canali degli sprite, con i colori tutti neri. Sul
-    /// posto perché è grande, circa 7 KB: una copia in più sulla pila la sfonda.
+    /// Rebuilds the program in place for these sprite channels, with all colours black. In place
+    /// because it is big, about 7 KB: one more copy on the stack overflows it.
     pub fn rebuild(&mut self, channels: &[Channel]) {
         let program = self;
         program.len = 0;
         program.wrap = (0, 0);
         program.wait(0);
-        // Il posto di `FMODE`, che resta un `NO-OP` finché non serve ([`Program::widen_sprites`]).
+        // The slot of `FMODE`, which stays a `NO-OP` until it is needed ([`Program::widen_sprites`]).
         program.push(Instruction::Move { register: registers::NO_OP, value: 0 });
-        // Prima i canali: il DMA legge la riga finta poche righe più sotto.
+        // The channels first: the DMA reads the dummy row a few lines further down.
         program.push(Instruction::Move { register: registers::BPLCON4, value: BPLCON4_BANKS });
         for channel in channels {
             let pointer = registers::SPR0PTH + 4 * channel.number;
-            #[allow(clippy::cast_possible_truncation, reason = "le due metà dell'indirizzo")]
+            #[allow(clippy::cast_possible_truncation, reason = "the two halves of the address")]
             {
                 program.push(Instruction::Move { register: pointer, value: (channel.chain >> 16) as u16 });
                 program.push(Instruction::Move { register: pointer + 2, value: channel.chain as u16 });
@@ -436,7 +438,7 @@ impl Program {
             program.push(Instruction::Move { register: position, value: channel.control.0 });
             program.push(Instruction::Move { register: position + 2, value: channel.control.1 });
         }
-        // La prima fascia: i due insiemi dei posti A e B, nel banco 1.
+        // The first band: the two sets of slots A and B, in bank 1.
         let [first_a, first_b] = sets_in_band(0);
         program.bank(1, |program, high| {
             for (slot, set) in [first_a, first_b].into_iter().enumerate() {
@@ -446,7 +448,7 @@ impl Program {
                 }
             }
         });
-        // Lo sboccio, nel banco 0, poi gli sprite: si vedono solo dalla riga del campo.
+        // The bloom, in bank 0, then the sprites: they show only from the row of the field.
         program.bank(0, |program, high| {
             for index in BLOOM_FIRST..BLOOM_FIRST + BLOOM_COUNT {
                 let at = program.colour_move(index);
@@ -459,8 +461,8 @@ impl Program {
                 program.note(Colour::Screen(index), at, high);
             }
         });
-        // I posti della coppia: l'attesa della riga e il banco all'inizio della riga; nelle fasce
-        // la ricarica del posto del loro insieme nuovo, con dentro i tre posti fissi; poi il salto.
+        // The pair's entries: the row's wait and the bank at the start of the row; in the bands the
+        // reload of the slot of their new set, with the three fixed slots inside; then the jump.
         for (entry, line) in SPLITS.into_iter().enumerate() {
             let band = usize::from(line) / (BAND_ROWS / 2);
             let reload = line > 0 && usize::from(line) == band * BAND_ROWS / 2;
@@ -488,12 +490,12 @@ impl Program {
                 }
             }
             let hook = program.push(Instruction::Move { register: registers::COP2LCH, value: 0 });
-            #[allow(clippy::cast_possible_truncation, reason = "18 posti")]
+            #[allow(clippy::cast_possible_truncation, reason = "18 entries")]
             program.push(Instruction::Jump { entry: entry as u8 });
             program.push(Instruction::Move { register: registers::COPJMP2, value: 0 });
             program.entries[entry] = Entry { line, start, reload, slots, hook };
         }
-        // Dopo il campo i banchi dei fiori, quattro banchi di 32 colori di `BPLCON3`.
+        // After the field the flower banks, four `BPLCON3` banks of 32 colours.
         program.wait(FLOWER_LINE);
         for bank in FLOWER_FIRST / 32..(FLOWER_FIRST + FLOWER_COUNT).div_ceil(32) {
             program.bank(bank, |program, high| {
@@ -522,14 +524,14 @@ impl Program {
     }
 
     fn colour_move(&mut self, register: usize) -> u16 {
-        #[allow(clippy::cast_possible_truncation, reason = "32 registri")]
+        #[allow(clippy::cast_possible_truncation, reason = "32 registers")]
         self.push(Instruction::Move { register: registers::COLOR00 + 2 * (register % 32) as u16, value: 0 })
     }
 
-    /// I colori di un banco: prima i bit alti, con `LOCT` a zero, poi i bassi, poi `BPLCON3` di
-    /// base.
+    /// The colours of a bank: first the high bits, with `LOCT` at zero, then the low ones, then the
+    /// base `BPLCON3`.
     fn bank(&mut self, bank: usize, mut colours: impl FnMut(&mut Self, bool)) {
-        #[allow(clippy::cast_possible_truncation, reason = "otto banchi")]
+        #[allow(clippy::cast_possible_truncation, reason = "eight banks")]
         let select = BPLCON3_BASE | ((bank as u16 & 7) << 13);
         self.push(Instruction::Move { register: registers::BPLCON3, value: select });
         colours(self, true);
@@ -559,7 +561,7 @@ impl Program {
         }
     }
 
-    /// Copia da `other` i valori di tutti i colori.
+    /// Copies the values of all colours from `other`.
     pub fn copy_colours(&mut self, other: &Self) {
         let painting = (0..SETS).flat_map(|set| (0..GROUP).map(move |index| Colour::Painting { set, index }));
         for colour in painting.chain(screen_colours()) {
@@ -576,10 +578,10 @@ impl Program {
         }
     }
 
-    /// Fa scrivere in cima `FMODE` come lo scrive il sistema, `system`, ma con gli sprite larghi
-    /// 64. Serve con la Kickstart 3.1: lì il puntatore largo 64 della finestra non basta, e il
-    /// sistema lascia gli sprite larghi 16 (`FMODE` 3), che leggono le nostre catene a 64 bit
-    /// come un pezzo vuoto. I bit dei bitplane restano quelli del sistema.
+    /// Has `FMODE` written at the top as the system writes it, `system`, but with 64-pixel-wide
+    /// sprites. Needed with Kickstart 3.1: there the window's 64-pixel-wide pointer is not enough,
+    /// and the system leaves the sprites 16 pixels wide (`FMODE` 3), which read our 64-bit chains
+    /// as an empty piece. The bitplane bits stay those of the system.
     pub fn widen_sprites(&mut self, system: u16) {
         let wide = Instruction::Move { register: registers::FMODE, value: system | FMODE_WIDE_SPRITES };
         if let Some(slot) = self.instructions.iter_mut().take(self.len).find(|instruction| {
@@ -589,13 +591,13 @@ impl Program {
         }
     }
 
-    /// Le istruzioni, in ordine.
+    /// The instructions, in order.
     #[must_use]
     pub fn instructions(&self) -> &[Instruction] {
         &self.instructions[..self.len]
     }
 
-    /// Le istruzioni che portano un colore; nulla se il colore non è nella lista.
+    /// The instructions that carry a colour; nothing if the colour is not in the list.
     #[must_use]
     pub fn colour(&self, colour: Colour) -> Option<Slots> {
         match colour {
@@ -613,7 +615,7 @@ impl Program {
         }
     }
 
-    /// Mette il colore `rgb` nelle sue istruzioni.
+    /// Puts colour `rgb` into its instructions.
     pub fn set(&mut self, colour: Colour, rgb: [u8; 3]) {
         let Some(slots) = self.colour(colour) else {
             return;
@@ -626,10 +628,10 @@ impl Program {
         }
     }
 
-    /// Le righe di semiquadro, dalla prima del ViewPort, in cui `BPLCON3` può avere un banco
-    /// diverso dal primo o `LOCT`: lì una scrittura della CPU in `COLOR00` cambierebbe un altro
-    /// colore. Un bit per riga, fino a [`BANKED_LINES`]; ogni riga ha al più `moves_per_line`
-    /// istruzioni del copper, e si segna anche la riga prima.
+    /// The field rows, from the first of the ViewPort, in which `BPLCON3` can have a bank other
+    /// than the first, or `LOCT`: there a CPU write to `COLOR00` would change another colour. One
+    /// bit per row, up to [`BANKED_LINES`]; each row has at most `moves_per_line` copper
+    /// instructions, and the row before is marked too.
     #[must_use]
     pub fn banked_lines(&self, moves_per_line: u16) -> [u32; BANKED_LINES / 32] {
         let mut lines = [0; BANKED_LINES / 32];
@@ -662,12 +664,12 @@ impl Program {
         lines
     }
 
-    /// Punta il canale `channel`, nell'ordine di [`Self::rebuild`], alla catena in `address`: le due
-    /// istruzioni cambiate e i loro valori nuovi, da riscrivere nelle liste vere.
+    /// Points channel `channel`, in the order of [`Self::rebuild`], at the chain at `address`: the
+    /// two instructions changed and their new values, to rewrite in the real lists.
     pub fn point(&mut self, channel: usize, address: u32) -> [(u16, u16); 2] {
-        #[allow(clippy::cast_possible_truncation, reason = "le due metà dell'indirizzo")]
+        #[allow(clippy::cast_possible_truncation, reason = "the two halves of the address")]
         let halves = [(address >> 16) as u16, address as u16];
-        // Dopo l'attesa, il posto di `FMODE` e `BPLCON4`.
+        // After the wait, the slots of `FMODE` and `BPLCON4`.
         let first = 3 + 4 * channel;
         core::array::from_fn(|half| {
             let at = u16::try_from(first + half).unwrap_or(u16::MAX);
@@ -678,15 +680,15 @@ impl Program {
         })
     }
 
-    /// I posti della coppia, uno per riga di [`SPLITS`].
+    /// The pair's entries, one per row of [`SPLITS`].
     #[must_use]
     pub const fn entries(&self) -> &[Entry; ENTRIES] {
         &self.entries
     }
 
-    /// Fa saltare ogni posto della lista vera `list` alla metà bassa `jumps`, nella pagina di 64 KB
-    /// `page`: la metà alta, uguale per tutti i salti, così il copper non legge mai un indirizzo a
-    /// metà ([`crate::display`]).
+    /// Makes every entry of real list `list` jump to low half `jumps`, in 64 KB page `page`: the
+    /// high half, the same for all jumps, so the copper never reads a half-written address
+    /// ([`crate::display`]).
     pub fn set_jumps(&mut self, list: usize, page: u16, jumps: [u16; ENTRIES]) {
         if let Some(slot) = self.jumps.get_mut(list) {
             *slot = jumps;
@@ -699,8 +701,8 @@ impl Program {
         }
     }
 
-    /// Cambia il salto del posto `entry` nella lista vera `list`: la parola da riscrivere, con lo
-    /// schermo che comincia alla riga `top` del fascio, e il valore; nulla se non cambia.
+    /// Changes the jump of entry `entry` in real list `list`: the word to rewrite, with the screen
+    /// starting at beam line `top`, and the value; nothing if it does not change.
     pub fn jump(&mut self, top: u16, list: usize, entry: usize, low: u16) -> Option<(usize, u16)> {
         let slot = self.jumps.get_mut(list)?.get_mut(entry)?;
         if *slot == low {
@@ -711,8 +713,8 @@ impl Program {
         Some((self.word(top, at) + 1, low))
     }
 
-    /// La parola della lista vera dell'istruzione `at`, con lo schermo che comincia alla riga `top`
-    /// del fascio: due per istruzione, e due in più dopo l'attesa della riga 255.
+    /// The word of the real list for instruction `at`, with the screen starting at beam line
+    /// `top`: two per instruction, and two more after the wait for line 255.
     pub fn word(&mut self, top: u16, at: u16) -> usize {
         if self.wrap.0 != top {
             self.wrap = (top, self.wrap_index(top));
@@ -720,8 +722,8 @@ impl Program {
         2 * usize::from(at) + 2 * usize::from(usize::from(at) >= self.wrap.1)
     }
 
-    /// Tutte le parole della lista vera che [`Program::pair`] può cambiare, posizione e valore, a
-    /// `emit`: per quando non si sa più quali sono cambiate.
+    /// All the words of the real list that [`Program::pair`] can change, position and value, to
+    /// `emit`: for when it is no longer known which ones changed.
     pub fn pair_words(&mut self, top: u16, mut emit: impl FnMut(usize, u16)) {
         for index in 0..ENTRIES {
             let entry = self.entries[index];
@@ -737,22 +739,22 @@ impl Program {
         }
     }
 
-    /// La parola della lista vera a cui torna il blocco del posto `entry`, con lo schermo che
-    /// comincia alla riga `top` del fascio: l'istruzione dopo il salto, o l'attesa della riga 255
-    /// se l'istruzione dopo è la prima oltre. Senza quell'attesa il copper, ancora prima della 256,
-    /// passerebbe subito le attese di tutte le righe oltre, che hanno solo gli 8 bit bassi.
+    /// The word of the real list that the block of entry `entry` returns to, with the screen
+    /// starting at beam line `top`: the instruction after the jump, or the wait for line 255 if the
+    /// instruction after is the first past it. Without that wait the copper, still before 256,
+    /// would pass straight through the waits of all the lines past it, which only have the 8 low bits.
     pub fn resume(&mut self, top: u16, entry: usize) -> usize {
         let back = self.entries.get(entry).map_or(0, |entry| entry.hook + 3);
         let word = self.word(top, back);
         if usize::from(back) == self.wrap.1 { word - 2 } else { word }
     }
 
-    /// Mette i banchi della coppia `plan` nella lista, con lo schermo che comincia alla riga `top`
-    /// del fascio: nei `MOVE` dell'inizio delle righe di [`SPLITS`] e nei posti fissi delle
-    /// ricariche, solo nei posti con righe della coppia. A `emit` le parole della lista vera che
-    /// cambiano, posizione e valore, da scrivere in tutte e due le liste. Gli altri cambi vanno nei
-    /// blocchi dei posti, che scrive il gioco: [`Placed`] dice quali, e quanti cambi arrivano tardi
-    /// per il conto del tempo.
+    /// Puts the pair's banks `plan` into the list, with the screen starting at beam line `top`: in
+    /// the `MOVE`s at the start of the rows of [`SPLITS`] and in the fixed slots of the reloads,
+    /// only in the entries with rows of the pair. To `emit` the words of the real list that change,
+    /// position and value, to write into both lists. The other changes go into the entries'
+    /// blocks, which the game writes: [`Placed`] says which, and how many changes arrive late by
+    /// the timing count.
     pub fn pair(&mut self, top: u16, plan: &Plan, mut emit: impl FnMut(usize, u16)) -> Placed {
         let changes = plan.changes();
         let mut placed = Placed { blocks: [(0, 0); ENTRIES], late: 0 };
@@ -773,13 +775,13 @@ impl Program {
         };
         let bplcon4 = |value| Instruction::Move { register: registers::BPLCON4, value };
         let (mut next, mut current) = (0, BPLCON4_BANKS);
-        // Il tempo del copper, in colour clock dalla riga 0: l'attesa del posto 0 viene dopo la
-        // cima della lista.
+        // The copper's time, in colour clocks from line 0: the wait of entry 0 comes after the top
+        // of the list.
         let first = self.entries[0].start.saturating_sub(1);
         let mut clock = i32::from(first) * CLOCKS_PER_INSTRUCTION;
         let (from, to) = plan.lines;
         let mut late = 0_u16;
-        // Il `MOVE` di un cambio al tempo `clock`: tardi se cambia il pixel dopo il suo limite.
+        // The `MOVE` of a change at time `clock`: late if it changes the pixel after its limit.
         let mut check = |clock: i32, change: &Change| {
             let pixel = 4 * (clock - i32::from(change.line) * LINE_CLOCKS) - SWITCH_ORIGIN;
             if pixel > i32::from(change.limit) {
@@ -796,7 +798,7 @@ impl Program {
             if end <= from || line > to {
                 continue;
             }
-            // L'attesa della riga e l'inizio della riga.
+            // The row's wait and the start of the row.
             clock = wait(clock, line, 0);
             let mut take = |line: u16, split: bool| -> Option<Change> {
                 let change = *changes.get(next)?;
@@ -831,7 +833,7 @@ impl Program {
                 }
                 clock += CLOCKS_PER_INSTRUCTION * i32::try_from(RELOAD_MOVES - done).unwrap_or(0);
             }
-            // Il salto e il blocco: i cambi che restano fino al posto dopo, poi il ritorno.
+            // The jump and the block: the changes left until the next entry, then the return.
             clock += 3 * CLOCKS_PER_INSTRUCTION + JUMP_CLOCKS;
             let from = next;
             while let Some(change) = changes.get(next).filter(|change| change.line < end) {
@@ -849,9 +851,9 @@ impl Program {
         placed
     }
 
-    /// L'istruzione prima della quale la lista vera, con lo schermo che comincia alla riga `top`
-    /// del fascio, aspetta la riga 255: la prima attesa oltre ([`crate::display`]). Da lì ogni
-    /// istruzione sta due parole più in là.
+    /// The instruction before which the real list, with the screen starting at beam line `top`,
+    /// waits for line 255: the first wait past it ([`crate::display`]). From there each
+    /// instruction sits two words further on.
     #[must_use]
     pub fn wrap_index(&self, top: u16) -> usize {
         self.instructions()
@@ -860,10 +862,10 @@ impl Program {
             .unwrap_or(usize::MAX)
     }
 
-    /// Le parole dei colori dello sboccio e dei banchi degli sprite nella lista vera, con lo
-    /// schermo che comincia alla riga `top` del fascio: la posizione e il valore, a `emit`. Quando
-    /// cambiano solo questi colori basta riscrivere loro, non tutta la lista; i banchi dei fiori
-    /// cambiano solo con il dipinto e la dissolvenza, che riscrivono tutto.
+    /// The words of the bloom colours and of the sprite banks in the real list, with the screen
+    /// starting at beam line `top`: the position and the value, to `emit`. When only these colours
+    /// change it is enough to rewrite them, not the whole list; the flower banks change only with
+    /// the painting and the fade, which rewrite everything.
     pub fn screen_words(&self, top: u16, mut emit: impl FnMut(usize, u16)) {
         let wrap = if self.wrap.0 == top { self.wrap.1 } else { self.wrap_index(top) };
         let changing =
@@ -879,7 +881,7 @@ impl Program {
         }
     }
 
-    /// Il valore dell'istruzione `at`, per riscriverlo nella lista vera.
+    /// The value of instruction `at`, to rewrite it in the real list.
     #[must_use]
     pub fn value(&self, at: u16) -> u16 {
         match self.instructions.get(usize::from(at)) {
@@ -889,8 +891,8 @@ impl Program {
     }
 }
 
-/// I colori dello schermo che il programma carica: lo sboccio, i banchi degli sprite e quelli dei
-/// fiori senza i trasparenti.
+/// The screen colours the program loads: the bloom, the sprite banks and the flower banks without
+/// the transparent ones.
 fn screen_colours() -> impl Iterator<Item = Colour> {
     (BLOOM_FIRST..BLOOM_FIRST + BLOOM_COUNT)
         .chain(SPRITE_FIRST..SPRITE_FIRST + SPRITE_COUNT)
@@ -898,18 +900,18 @@ fn screen_colours() -> impl Iterator<Item = Colour> {
         .map(Colour::Screen)
 }
 
-/// Le parole di una lista vera al più: due per istruzione, più l'attesa della riga 255 e la fine.
+/// The words of a real list, at most: two per instruction, plus the wait for line 255 and the end.
 pub const LIST_WORDS: usize = 2 * (MAX_INSTRUCTIONS + 2);
 
-/// La prima parola di un'attesa della riga `line` di semiquadro dal colour clock `at`, con lo
-/// schermo che comincia alla riga `top` del fascio.
+/// The first word of a wait for field row `line` from colour clock `at`, with the screen starting
+/// at beam line `top`.
 #[must_use]
 pub const fn wait_word(top: u16, line: u16, at: u8) -> u16 {
     ((top + line) & 0xFF) << 8 | (at as u16 & 0xFE) | 1
 }
 
-/// Le istruzioni della ricarica dell'insieme `set` nel suo posto, nel banco 1 di `BPLCON3`, con il
-/// colore di ognuna: i bit alti, poi i bassi.
+/// The instructions of the reload of set `set` into its slot, in bank 1 of `BPLCON3`, with the
+/// colour of each: the high bits, then the low ones.
 fn reload_moves(set: usize) -> [(Instruction, Option<(Colour, bool)>); RELOAD_MOVES] {
     let select = BPLCON3_BASE | (1 << 13);
     let slot = slot_of_set(set);
@@ -921,7 +923,7 @@ fn reload_moves(set: usize) -> [(Instruction, Option<(Colour, bool)>); RELOAD_MO
             moves[1 + GROUP].0 = Instruction::Move { register: registers::BPLCON3, value: select | LOCT };
         }
         for index in 0..GROUP {
-            #[allow(clippy::cast_possible_truncation, reason = "32 registri")]
+            #[allow(clippy::cast_possible_truncation, reason = "32 registers")]
             let register = registers::COLOR00 + 2 * ((slot * GROUP + index) % 32) as u16;
             moves[1 + half * (GROUP + 1) + index] =
                 (Instruction::Move { register, value: 0 }, Some((Colour::Painting { set, index }, high)));
@@ -931,9 +933,9 @@ fn reload_moves(set: usize) -> [(Instruction, Option<(Colour, bool)>); RELOAD_MO
     moves
 }
 
-/// Il programma come lo legge il copper nella lista vera `list`, 0 o 1, parola per parola a
-/// `emit` con la sua posizione, con le righe del fascio dalla prima dello schermo, `top`: l'attesa
-/// della riga 255 prima della prima riga oltre, e la fine. Quante parole, al più [`LIST_WORDS`].
+/// The program as the copper reads it in real list `list`, 0 or 1, word by word to `emit` with its
+/// position, with the beam lines counted from the first of the screen, `top`: the wait for line 255
+/// before the first line past it, and the end. How many words, at most [`LIST_WORDS`].
 pub fn raw(program: &Program, top: u16, list: usize, mut emit: impl FnMut(usize, u16)) -> usize {
     let mut at = 0;
     let mut push = |word: u16| {
@@ -992,16 +994,16 @@ mod tests {
         let program = Program::new(&channels());
         let lines = program.banked_lines(16);
         let banked = |line: usize| lines[line / 32] >> (line % 32) & 1 == 1;
-        // In cima si caricano i colori, poi ogni fascia dalla sua prima riga.
+        // At the top the colours are loaded, then each band from its first row.
         assert!(banked(0) && banked(1));
         let band = BAND_ROWS / 2;
         for start in (1..BANDS - 1).map(|band_index| band_index * band) {
-            assert!(banked(start), "la fascia della riga {start}");
-            assert!(!banked(start + band / 2), "a metà della fascia della riga {start}");
+            assert!(banked(start), "the band of row {start}");
+            assert!(!banked(start + band / 2), "halfway through the band of row {start}");
         }
-        assert!(banked(usize::from(FLOWER_LINE)), "i banchi dei fiori");
-        assert!(!banked(usize::from(FLOWER_LINE) + 40), "a fine semiquadro");
-        // Con poche istruzioni per riga, i caricamenti durano di più.
+        assert!(banked(usize::from(FLOWER_LINE)), "the flower banks");
+        assert!(!banked(usize::from(FLOWER_LINE) + 40), "at the end of the field");
+        // With few instructions per row, the loads last longer.
         let slow = program.banked_lines(1);
         assert!(
             slow.iter().map(|word| word.count_ones()).sum::<u32>()
@@ -1022,9 +1024,9 @@ mod tests {
                 Instruction::Move { register: registers::SPR0PTH + 4 * 7 + 2, value: 0x5678 },
             ]
         );
-        assert_eq!(program.value(3), 0x0012, "l'altro canale non cambia");
+        assert_eq!(program.value(3), 0x0012, "the other channel does not change");
         let mut empty = Program::EMPTY;
-        assert_eq!(empty.point(0, 1), [(3, 0), (4, 1)], "senza istruzioni, solo i valori");
+        assert_eq!(empty.point(0, 1), [(3, 0), (4, 1)], "without instructions, only the values");
     }
 
     #[test]
@@ -1047,7 +1049,7 @@ mod tests {
     #[test]
     fn the_flower_banks_are_loaded_after_the_field_without_their_transparent_colours() {
         let mut program = Program::new(&channels());
-        assert!(program.colour(Colour::Screen(FLOWER_FIRST)).is_none(), "il trasparente");
+        assert!(program.colour(Colour::Screen(FLOWER_FIRST)).is_none(), "the transparent one");
         assert!(program.colour(Colour::Screen(FLOWER_FIRST + FLOWER_COUNT + 1)).is_none());
         program.set(Colour::Screen(FLOWER_FIRST + 16 * 6 + 15), [0x12, 0x34, 0x56]);
         let slots = program.colour(Colour::Screen(175)).unwrap();
@@ -1062,7 +1064,7 @@ mod tests {
             Instruction::Move { register: 0x180 + 2 * 15, value: 0x135 }
         );
         assert_eq!(program.value(slots.low), 0x246);
-        // Il banco di `BPLCON3` di 175 è il 5: la scrittura dei bit alti sta dopo il suo `BPLCON3`.
+        // The `BPLCON3` bank of 175 is 5: the write of the high bits sits after its `BPLCON3`.
         let select = program.instructions()[..usize::from(slots.high)].iter().rev().find_map(|i| match i {
             Instruction::Move { register: 0x106, value } => Some(*value),
             _ => None,
@@ -1070,7 +1072,7 @@ mod tests {
         assert_eq!(select, Some(BPLCON3_BASE | 5 << 13));
         let mut copy = Program::new(&channels());
         copy.copy_colours(&program);
-        assert_eq!(copy.value(slots.low), 0x246, "si copiano anche i banchi dei fiori");
+        assert_eq!(copy.value(slots.low), 0x246, "the flower banks are copied too");
         assert_eq!((flower_bplcon4(0), flower_bplcon4(6), flower_bplcon4(7)), (0xE4, 0xEA, 0xE4));
     }
 
@@ -1108,8 +1110,8 @@ mod tests {
         let top = 44;
         let wrap = program.wrap_index(top);
         assert_eq!(program.instructions()[wrap], Instruction::Wait { line: WRAP_LINE, at: 0 });
-        // Nella fascia della riga 96: il punto della 96, l'inizio e il punto della 97 nei posti fissi
-        // della ricarica; la riga 98 nel blocco. Poi un cambio oltre la riga 255 del fascio.
+        // In the band of row 96: the point of 96, the start and the point of 97 in the fixed slots
+        // of the reload; row 98 in the block. Then a change past beam line 255.
         let changes = [
             change(90, 0, 0xE5),
             change(96, 120, 0xE7),
@@ -1124,8 +1126,8 @@ mod tests {
         let placed = program.pair(top, &plan, |at, word| words.push((at, word)));
         let mut list = [0_u16; LIST_WORDS];
         let length = raw(&program, top, 0, |at, word| list[at] = word);
-        assert!(words.iter().all(|(at, word)| *at < length && list[*at] == *word), "le parole cambiate");
-        assert_eq!(program.value(2), BPLCON4_BANKS, "in cima non cambia");
+        assert!(words.iter().all(|(at, word)| *at < length && list[*at] == *word), "the changed words");
+        assert_eq!(program.value(2), BPLCON4_BANKS, "unchanged at the top");
         let entry = program.entries()[6];
         assert_eq!((entry.line, entry.reload), (96, true));
         let slots: Vec<(Instruction, u16)> = entry
@@ -1141,10 +1143,10 @@ mod tests {
                 (Instruction::Wait { line: 97, at: 122 }, 0xE7)
             ]
         );
-        assert_eq!(placed.blocks[5], (0, 1), "la riga 90 nel blocco della riga 80");
-        assert_eq!(placed.blocks[6], (4, 6), "la riga 98 nel blocco della fascia");
+        assert_eq!(placed.blocks[5], (0, 1), "row 90 in the block of row 80");
+        assert_eq!(placed.blocks[6], (4, 6), "row 98 in the block of the band");
         let after = SPLITS.iter().position(|line| *line == 212).unwrap();
-        assert_eq!(placed.blocks[after], (6, 7), "la riga 220 nel blocco della riga 212");
+        assert_eq!(placed.blocks[after], (6, 7), "row 220 in the block of row 212");
         assert!(
             placed
                 .blocks
@@ -1153,18 +1155,18 @@ mod tests {
                 .all(|(at, (from, to))| [5, 6, after].contains(&at) || from == to)
         );
         assert_eq!(placed.late, 0);
-        // Il banco all'inizio delle righe dei posti segue i cambi, solo nelle righe della coppia.
+        // The bank at the start of the entries' rows follows the changes, only in the pair's rows.
         assert_eq!(program.value(program.entries()[7].start), 0xE7);
         assert_eq!(program.value(program.entries()[after + 1].start), 0xE8);
-        assert_eq!(program.value(program.entries()[4].start), BPLCON4_BANKS, "prima della coppia");
+        assert_eq!(program.value(program.entries()[4].start), BPLCON4_BANKS, "before the pair");
         let bottom = program.entries()[ENTRIES - 1];
-        assert_eq!(program.value(bottom.start), BPLCON4_BANKS, "dopo la coppia");
-        // Senza coppia non cambia nulla.
+        assert_eq!(program.value(bottom.start), BPLCON4_BANKS, "after the pair");
+        // Without a pair nothing changes.
         words.clear();
         let placed = program.pair(top, &Plan::EMPTY, |at, word| words.push((at, word)));
         assert!(placed.blocks.iter().all(|(from, to)| from == to));
         assert_eq!(words, []);
-        // Un banco solo: un cambio all'inizio della prima riga.
+        // A single bank: one change at the start of the first row.
         let placed = program.pair(top, &Plan::single((100, 120), 0xEF), |at, word| words.push((at, word)));
         assert_eq!(placed.blocks[6], (0, 1));
         assert_eq!(program.value(program.entries()[7].start), 0xEF);
@@ -1176,17 +1178,17 @@ mod tests {
     #[test]
     fn a_change_the_copper_cannot_reach_in_time_is_counted_late() {
         let mut program = Program::new(&channels());
-        // Il punto della prima riga di una fascia a x = 0: la ricarica è già cominciata.
+        // The point of the first row of a band at x = 0: the reload has already started.
         let mut early = change(96, 64, 0xE7);
         early.limit = 0;
         let placed = program.pair(44, &plan(&[early]), |_, _| {});
         assert_eq!(placed.late, 1);
-        // Lo stesso punto a metà del campo arriva in tempo, anche nella riga dopo: dal pixel 272.
+        // The same point in the middle of the field arrives in time, also in the next row: from pixel 272.
         let middle = Change { limit: 272, ..change(97, 130, 0xE7) };
         let placed =
             program.pair(44, &plan(&[change(96, 130, 0xE7), change(97, 0, 0xE5), middle]), |_, _| {});
         assert_eq!(placed.late, 0);
-        // All'inizio di una riga il limite è il primo pixel del fiore.
+        // At the start of a row the limit is the first pixel of the flower.
         let start = Change { limit: 140, ..change(100, 0, 0xE7) };
         assert_eq!(program.pair(44, &plan(&[start]), |_, _| {}).late, 0);
     }
@@ -1209,10 +1211,10 @@ mod tests {
         }
         let (word, value) = program.jump(44, 1, 4, 0x2222).unwrap();
         assert_eq!((word, value), (2 * usize::from(entry.hook) + 3, 0x2222));
-        assert_eq!(program.jump(44, 1, 4, 0x2222), None, "non cambia");
+        assert_eq!(program.jump(44, 1, 4, 0x2222), None, "does not change");
         let late = program.entries()[ENTRIES - 1];
         let (word, _) = program.jump(44, 0, ENTRIES - 1, 1).unwrap();
-        assert_eq!(word, 2 * usize::from(late.hook) + 3 + 2, "dopo l'attesa della riga 255");
+        assert_eq!(word, 2 * usize::from(late.hook) + 3 + 2, "after the wait for line 255");
     }
 
     #[test]
@@ -1224,12 +1226,12 @@ mod tests {
         let before = SPLITS.iter().position(|line| *line == WRAP_LINE).unwrap() - 1;
         let back = program.resume(top, before);
         assert_eq!(list[back..back + 4], [0xFFDF, 0xFFFE, 0x0001, 0xFFFE]);
-        // Gli altri tornano all'istruzione dopo il salto.
+        // The others return to the instruction after the jump.
         let back = program.resume(top, before + 1);
         let hook = usize::from(program.entries()[before + 1].hook);
         assert_eq!(back, 2 * (hook + 3) + 2);
         let back = program.resume(top, 3);
-        assert_eq!(list[back] & 1, 1, "l'attesa del posto dopo");
+        assert_eq!(list[back] & 1, 1, "the wait of the next entry");
         assert_eq!(back, 2 * usize::from(program.entries()[3].hook + 3));
     }
 
@@ -1243,7 +1245,7 @@ mod tests {
             raw(&program, top, 0, |at, word| list[at] = word);
             let mut count = 0;
             program.screen_words(top, |at, word| {
-                assert_eq!(list[at], word, "la parola {at}");
+                assert_eq!(list[at], word, "word {at}");
                 count += 1;
             });
             assert_eq!(count, 2 * (BLOOM_COUNT + SPRITE_COUNT));
@@ -1261,15 +1263,15 @@ mod tests {
                 _ => None,
             })
             .collect();
-        // In cima la riga 0; ogni fascia aspetta la sua riga, e nella ricarica i tre posti fissi
-        // della coppia; poi la riga 212, la 256 del fascio, e la riga dopo il campo.
+        // At the top row 0; each band waits for its row, and in the reload the pair's three fixed
+        // slots; then row 212, beam line 256, and the row after the field.
         let mut expected = vec![0, 0];
         expected.extend((1..16).flat_map(|band| [band * 16; 4]));
         expected.insert(expected.iter().position(|line| *line == 224).unwrap(), WRAP_LINE);
         expected.push(FLOWER_LINE);
         assert_eq!(waits, expected);
-        // Dopo l'attesa della fascia 1: il banco della coppia, poi banco 1, 16 colori alti dal 16
-        // (posto B), LOCT, 16 bassi, con i tre posti fissi dopo 7, 21 e 24 istruzioni; poi il salto.
+        // After the wait of band 1: the pair's bank, then bank 1, 16 high colours from 16 (slot B),
+        // LOCT, 16 low ones, with the three fixed slots after 7, 21 and 24 instructions; then the jump.
         let at =
             program.instructions().iter().position(|i| *i == Instruction::Wait { line: 16, at: 0 }).unwrap();
         let block: Vec<Instruction> = program.instructions()[at + 2..at + 2 + 35 + 6]
@@ -1318,7 +1320,7 @@ mod tests {
         assert_eq!(program.instructions()[1], Instruction::Move { register: 0x1FC, value: 0x000D });
         let changed =
             program.instructions().iter().zip(before.instructions()).filter(|(a, b)| a != b).count();
-        assert_eq!(changed, 1, "i colori restano dove sono");
+        assert_eq!(changed, 1, "the colours stay where they are");
     }
 
     #[test]
@@ -1331,7 +1333,7 @@ mod tests {
         let changed =
             program.instructions().iter().zip(before.instructions()).filter(|(a, b)| a != b).count();
         assert_eq!(changed, 2);
-        // L'insieme 5 si carica all'inizio della fascia 4, nel posto A: registri 0–15 del banco 1.
+        // Set 5 is loaded at the start of band 4, in slot A: registers 0–15 of bank 1.
         assert!(matches!(
             program.instructions()[usize::from(slots.high)],
             Instruction::Move { register: 0x186, .. }
@@ -1344,8 +1346,8 @@ mod tests {
         assert_eq!(program.colour(Colour::Painting { set: 17, index: 0 }), None);
         let still = program.clone();
         program.set(Colour::Screen(3), [1, 2, 3]);
-        assert_eq!(program, still, "un colore che la lista non porta");
-        assert_eq!(program.value(0), 0, "un'attesa non ha valore");
+        assert_eq!(program, still, "a colour the list does not carry");
+        assert_eq!(program.value(0), 0, "a wait has no value");
         let mut other = Program::new(&[]);
         other.copy_colours(&program);
         let slots = other.colour(Colour::Painting { set: 5, index: 3 }).unwrap();

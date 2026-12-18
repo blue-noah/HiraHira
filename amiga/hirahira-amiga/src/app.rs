@@ -1,14 +1,14 @@
-//! Il gioco sull'Amiga: apre librerie e schermo, prepara dipinto e fiori, e a ogni semiquadro
-//! legge i comandi, fa avanzare il core e scrive gli sprite; un semiquadro sì e uno no disegna il
-//! campo nel buffer di dietro e cambia buffer.
+//! The game on the Amiga: it opens the libraries and the screen, prepares painting and flowers,
+//! and every field it reads the controls, advances the core and writes the sprites; every other
+//! field it draws the field in the back buffer and swaps buffers.
 //!
-//! **Il tempo.** Lo schermo è interlacciato: 50 semiquadri al secondo, 25 quadri. Il core va
-//! sempre a 60 tick al secondo, 6 ogni 5 semiquadri ([`Pace`]). Gli sprite si muovono a ogni
-//! semiquadro, il campo e l'ema si ridisegnano a ogni quadro.
+//! **Time.** The screen is interlaced: 50 fields a second, 25 frames. The core always runs at 60
+//! ticks a second, 6 every 5 fields ([`Pace`]). The sprites move every field, the field and the
+//! ema are redrawn every frame.
 //!
-//! **I colori.** Tutti passano da [`Colours`]: i 24 fissi e i 32 del dipinto della prima fascia
-//! nella palette di sistema, con `LoadRGB32`; gli insiemi delle fasce, lo sboccio e i banchi degli
-//! sprite nella `UCopList` ([`crate::copper`]). Le dissolvenze scalano tutti insieme.
+//! **Colours.** They all go through [`Colours`]: the 24 fixed ones and the 32 of the painting's
+//! first band in the system palette, with `LoadRGB32`; the band sets, the bloom and the sprite
+//! banks in the `UCopList` ([`crate::copper`]). The fades scale them all together.
 
 use core::hash::Hash;
 
@@ -47,36 +47,36 @@ use crate::sys::timer::{self, Timer};
 use crate::sys::{Ptr, debug, exec, offsets, peek16, peek32};
 use crate::unpack::{unpack, unpack_rows};
 
-/// I codici di uscita di AmigaDOS.
+/// The AmigaDOS return codes.
 const RETURN_OK: i32 = 0;
 const RETURN_ERROR: i32 = 10;
 const RETURN_FAIL: i32 = 20;
 
-/// La pila che serve, in byte: si chiede con `Stack` prima di lanciare il gioco.
+/// The stack needed, in bytes: it is asked for with `Stack` before launching the game.
 const STACK: u32 = 16 * 1024;
 
-/// I quadri del cambio di stagione: si spegne il dipinto, si cambia, si riaccende.
+/// The frames of the season change: the painting fades out, changes, fades back in.
 const FADE_FRAMES: u32 = 12;
 
-/// I posti dei fiori e i fotogrammi di una tavola; la brina sta nella colonna dopo i posti.
+/// The flower places and the frames of a sheet; the frost is in the column after the places.
 const PLACES: usize = 6;
 const FRAMES: usize = 6;
 const FROST_COLUMN: usize = PLACES;
-/// I tipi di fiore che il vento porta via: i sei posti e la brina, l'ultima.
+/// The kinds of flower the wind blows away: the six places and the frost, the last one.
 const KINDS: usize = PLACES + 1;
-/// Le parole di un piano in una riga dei fiori già a piani per gli sprite.
+/// The words of one plane in a row of the flowers already planar for the sprites.
 const BANKED_WORDS: usize = 3;
-/// I byte di un fotogramma dei fiori già a piani: quattro piani per riga.
+/// The bytes of a frame of the flowers already planar: four planes per row.
 const FRAME_BYTES: usize = SIDE * 4 * BANKED_WORDS * 2;
-/// I byte degli estremi delle righe di un fotogramma, dopo i piani nel flusso.
+/// The bytes of the row extents of a frame, after the planes in the stream.
 const EXTENT_BYTES: usize = SIDE * 2;
-/// Le parole dei posti fissi della lista che i banchi della coppia cambiano in due preparazioni
-/// prima di un vertical blank, al più: per ogni posto l'inizio della riga e i tre posti della
-/// ricarica. Oltre si riscrivono tutte.
+/// The words of the list's fixed slots that the pair's banks change in two preparations before a
+/// vertical blank, at most: for each slot the start of the line and the three slots of the
+/// reload. Beyond that they are all rewritten.
 const PAIR_WORDS: usize = 2 * 7 * copper::ENTRIES;
 
-/// I banchi della coppia preparati e non ancora nelle liste: le parole dei posti fissi da
-/// riscrivere, o tutte, e dove salteranno i posti.
+/// The pair's banks prepared and not yet in the lists: the words of the fixed slots to rewrite,
+/// or all of them, and where the slots will jump.
 #[derive(Clone, Copy)]
 struct PairWrite {
     words: [(usize, u16); PAIR_WORDS],
@@ -84,21 +84,21 @@ struct PairWrite {
     all: bool,
     lows: [[u16; copper::ENTRIES]; 2],
     ready: bool,
-    /// Se le catene sono arrivate tardi: i banchi aspettano che il fascio passi la coppia.
+    /// Whether the chains arrived late: the banks wait for the beam to pass the pair.
     held: Option<Held>,
-    /// L'ultima riga dei banchi nelle liste.
+    /// The last line of the banks in the lists.
     bottom: u16,
 }
 
-/// I banchi di catene arrivate tardi, che si vedono solo dal semiquadro dopo: aspettano che in
-/// questo il fascio passi l'ultima riga della coppia, vecchia e nuova.
+/// The banks of chains that arrived late, seen only from the next field: they wait in this one for
+/// the beam to pass the last line of the pair, old and new.
 #[derive(Clone, Copy)]
 struct Held {
-    /// La parità del semiquadro delle catene.
+    /// The parity of the chains' field.
     parity: u8,
-    /// Quando si sono scritte, in tick dell'E-clock.
+    /// When they were written, in E-clock ticks.
     at: u32,
-    /// L'ultima riga della coppia, vecchia o nuova.
+    /// The last line of the pair, old or new.
     bottom: u16,
 }
 
@@ -113,19 +113,19 @@ impl PairWrite {
     }
 }
 
-/// La larghezza dello schermo e della riga del dipinto chunky.
+/// The width of the screen and of the row of the chunky painting.
 const SCREEN: usize = display::WIDTH as usize;
-/// Le parole di una riga dello schermo.
+/// The words of a screen row.
 const SCREEN_WORDS: usize = SCREEN / 16;
 
-/// Il buffer della decompressione: tutto il buffer sullo schermo, che mentre si dipinge è nero e
-/// alla fine si riscrive tutto, e non costa Chip RAM. Tiene la finestra di 64 KB e più della
-/// sequenza più lunga ([`unpack_rows`]): il dipinto ci passa spostando la finestra una volta.
+/// The unpacking buffer: the whole buffer on screen, which is black while painting and is
+/// rewritten in full at the end, and costs no Chip RAM. It holds the 64 KB window and more than
+/// the longest run ([`unpack_rows`]): the painting goes through it moving the window once.
 const UNPACK_BUFFER: usize = SCREEN * display::HEIGHT as usize * blitter::DEPTH / 8;
 const _: () = assert!(UNPACK_BUFFER >= 3 * 65_536);
 
-/// La parte del dipinto in chunky che il gioco rilegge: sotto il pannello di debug, per
-/// rimetterlo quando il pannello si spegne. Il resto del dipinto vive solo nei piani.
+/// The part of the chunky painting that the game reads again: under the debug panel, to put it
+/// back when the panel turns off. The rest of the painting lives only in the planes.
 struct Under;
 
 impl Under {
@@ -133,30 +133,30 @@ impl Under {
     const SIZE: usize = overlay::WIDTH * overlay::HEIGHT;
 }
 
-/// Le immagini del campo: i fiori aperti e in bocciolo di ogni posto, la brina, poi i sei posti e
-/// la brina portati via dal vento, nei colori dello sboccio.
+/// The field images: the open and budding flowers of each place, the frost, then the six places
+/// and the frost blown away by the wind, in the bloom colours.
 const COOKIES: usize = BLOSSOMS + 1 + KINDS;
-/// Nel campo e nell'ema i fiori sono aperti o in bocciolo (le anteprime): gli altri fotogrammi,
-/// la nascita e la rotazione, sono solo della coppia, sugli sprite.
+/// In the field and in the ema the flowers are open or in bud (the previews): the other frames,
+/// the birth and the rotation, belong only to the pair, on the sprites.
 const FIELD_FRAMES: [Frame; 2] = [Frame::Open, Frame::Bud];
-/// I fotogrammi già a piani di una stagione: tutti quelli di tutti i posti.
+/// The frames of a season already planar: all those of all the places.
 const FLOWER_FRAMES: usize = PLACES * FRAMES;
-/// Dopo quanto, dal vertical blank, un giro che dovrebbe disegnare passa il fotogramma al giro
-/// dopo, in millesimi di secondo: sul 68030 di solito i tick finiscono entro 3 ms, e quando
-/// atterra una coppia ne prendono da 8 a 11.
+/// How long after the vertical blank a loop that should draw passes the frame to the next loop,
+/// in thousandths of a second: on the 68030 the ticks usually end within 3 ms, and when a pair
+/// lands they take from 8 to 11.
 const DEFER_AFTER_MS: u32 = 6;
-/// La priorità del task durante la partita: una più di input.device.
+/// The task's priority during the game: one above input.device.
 const GAME_PRIORITY: i8 = 21;
-/// Fin dove un giro che disegna, dopo i tick, sta di solito nel semiquadro, in millesimi di
-/// secondo: sul 68030 sono circa 7.
+/// Up to where a loop that draws, after the ticks, usually fits in the field, in thousandths of a
+/// second: on the 68030 it is about 7.
 const DRAW_FITS_MS: u32 = 12;
 const BLOSSOMS: usize = PLACES * FIELD_FRAMES.len();
-/// Le cifre del punteggio.
+/// The score digits.
 const DIGITS: usize = 10;
 
-/// In Chip RAM, per il blitter, a piani interleaved: il dipinto sotto il campo e sotto le parti
-/// dell'ema che cambiano, poi le immagini del campo con le loro maschere, poi i quadrati di
-/// atterraggio: la maschera e il colore pieno di ogni posto ([`Square`]).
+/// In Chip RAM, for the blitter, in interleaved planes: the painting under the field and under the
+/// parts of the ema that change, then the field images with their masks, then the landing squares:
+/// the mask and the solid colour of each place ([`Square`]).
 struct Planar;
 
 impl Planar {
@@ -171,9 +171,9 @@ impl Planar {
     const SIZE: usize = Self::SOLIDS + PLACES * Square::SOLID_BYTES;
 }
 
-/// I blocchi in Chip RAM per il blitter: il dipinto a piani e le immagini del campo ([`Planar`]),
-/// le immagini delle cifre; e la misura di una cifra, in parole e righe: tutte larghe come la
-/// cella più larga, con una parola in più per lo spostamento.
+/// The blocks in Chip RAM for the blitter: the planar painting and the field images ([`Planar`]),
+/// the digit images; and the size of a digit, in words and rows: all as wide as the widest cell,
+/// with one word more for the shift.
 fn chip_blocks() -> ((usize, usize), (Option<Block>, Option<Block>)) {
     let glyph = Metrics::parse(assets::metrics()).map_or((1, 1), |metrics| {
         (usize::from(metrics.cell.0).div_ceil(16) + 1, usize::from(metrics.cell.1))
@@ -185,10 +185,10 @@ fn chip_blocks() -> ((usize, usize), (Option<Block>, Option<Block>)) {
     (glyph, chip)
 }
 
-/// L'immagine del campo di uno sprite, se c'è.
+/// The field image of a sprite, if there is one.
 const fn cookie_index(sprite: Sprite) -> Option<usize> {
     match sprite {
-        // Un altro fotogramma nel campo non c'è: se ci fosse, il fiore aperto.
+        // There is no other frame in the field: if there were, the open flower.
         Sprite::Blossom { place, frame } => {
             Some(place as usize % PLACES * FIELD_FRAMES.len() + matches!(frame, Frame::Bud) as usize)
         }
@@ -199,7 +199,8 @@ const fn cookie_index(sprite: Sprite) -> Option<usize> {
     }
 }
 
-/// L'immagine nel campo di uno sprite, se c'è: dai fiori `cookies` o dai quadrati `squares`.
+/// The image in the field of a sprite, if there is one: from the flowers `cookies` or from the
+/// squares `squares`.
 fn field_image(sprite: Sprite, cookies: &[Cookie; COOKIES], squares: &[Square; PLACES]) -> Option<Image> {
     match sprite {
         Sprite::Outline { place } => Some(Image::Square(squares[usize::from(place) % PLACES])),
@@ -207,16 +208,16 @@ fn field_image(sprite: Sprite, cookies: &[Cookie; COOKIES], squares: &[Square; P
     }
 }
 
-/// Il punto d'ingresso, chiamato da `_start` con gli argomenti della riga di comando.
+/// The entry point, called by `_start` with the command line arguments.
 ///
 /// # Safety
 ///
-/// `arguments` punta a `length` byte, come li passa AmigaDOS.
+/// `arguments` points to `length` bytes, as AmigaDOS passes them.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn hirahira_main(arguments: *const u8, length: u32) -> i32 {
     let task = exec::this_task();
-    // Dal Workbench arriva un messaggio da prendere subito e da restituire all'uscita.
-    // SAFETY: il nostro processo.
+    // From the Workbench comes a message to take at once and to return on exit.
+    // SAFETY: our process.
     let startup = unsafe {
         if peek32(task, offsets::PROCESS_CLI) == 0 {
             let port = task.add(offsets::PROCESS_MSG_PORT);
@@ -226,9 +227,9 @@ pub unsafe extern "C" fn hirahira_main(arguments: *const u8, length: u32) -> i32
             core::ptr::null_mut()
         }
     };
-    // `HiraHira DEMO` gioca da solo la partita di riferimento.
+    // `HiraHira DEMO` plays the reference game by itself.
     let arguments = if startup.is_null() {
-        // SAFETY: AmigaDOS dà gli argomenti e la loro lunghezza.
+        // SAFETY: AmigaDOS gives the arguments and their length.
         Arguments::parse(unsafe { core::slice::from_raw_parts(arguments, length as usize) })
     } else {
         Arguments::default()
@@ -236,13 +237,13 @@ pub unsafe extern "C" fn hirahira_main(arguments: *const u8, length: u32) -> i32
     let result = run(task, arguments);
     if !startup.is_null() {
         exec::forbid();
-        // SAFETY: il messaggio del Workbench, restituito all'uscita come vuole il sistema.
+        // SAFETY: the Workbench message, returned on exit as the system wants.
         unsafe { exec::reply_msg(startup) };
     }
     result
 }
 
-/// Le librerie aperte, chiuse in ordine inverso.
+/// The open libraries, closed in reverse order.
 struct Libraries {
     dos: Ptr,
     graphics: Ptr,
@@ -254,7 +255,7 @@ impl Libraries {
     fn open() -> Self {
         Self {
             dos: exec::open_library(b"dos.library\0", 39),
-            // La versione 39 è AmigaOS 3.0, la prima con AGA, AllocBitMap e SA_Colors32.
+            // Version 39 is AmigaOS 3.0, the first with AGA, AllocBitMap and SA_Colors32.
             graphics: exec::open_library(b"graphics.library\0", 39),
             intuition: exec::open_library(b"intuition.library\0", 39),
             lowlevel: exec::open_library(b"lowlevel.library\0", 40),
@@ -266,14 +267,14 @@ impl Drop for Libraries {
     fn drop(&mut self) {
         for library in [self.lowlevel, self.intuition, self.graphics, self.dos] {
             if !library.is_null() {
-                // SAFETY: aperta da noi, e non più usata.
+                // SAFETY: opened by us, and no longer used.
                 unsafe { exec::close_library(library) };
             }
         }
     }
 }
 
-/// timer.device aperto sull'EClock.
+/// timer.device opened on the EClock.
 struct TimerDevice {
     request: [u32; offsets::TIME_REQUEST_SIZE / 4],
     open: bool,
@@ -282,9 +283,9 @@ struct TimerDevice {
 impl TimerDevice {
     fn open(&mut self) -> Option<Timer> {
         let request = self.request.as_mut_ptr().cast::<u8>();
-        // SAFETY: una timerequest azzerata, nostra.
+        // SAFETY: a cleared timerequest, ours.
         self.open = unsafe { exec::open_device(b"timer.device\0", timer::UNIT_ECLOCK, request, 0) };
-        // SAFETY: aperto: io_Device è la base del device.
+        // SAFETY: open: io_Device is the device base.
         self.open.then(|| Timer(unsafe { peek32(request, offsets::IO_DEVICE) } as Ptr))
     }
 }
@@ -292,13 +293,13 @@ impl TimerDevice {
 impl Drop for TimerDevice {
     fn drop(&mut self) {
         if self.open {
-            // SAFETY: aperto da questa richiesta.
+            // SAFETY: opened by this request.
             unsafe { exec::close_device(self.request.as_mut_ptr().cast()) };
         }
     }
 }
 
-/// Un blocco di memoria nostra, liberato alla fine.
+/// A block of our own memory, freed at the end.
 struct Block {
     memory: *mut u8,
     size: u32,
@@ -312,24 +313,24 @@ impl Block {
     }
 
     fn bytes(&mut self) -> &mut [u8] {
-        // SAFETY: memoria nostra, lunga `size`, finché il blocco vive.
+        // SAFETY: our memory, `size` long, while the block lives.
         unsafe { core::slice::from_raw_parts_mut(self.memory, self.size as usize) }
     }
 
     fn read(&self) -> &[u8] {
-        // SAFETY: come in `bytes`.
+        // SAFETY: as in `bytes`.
         unsafe { core::slice::from_raw_parts(self.memory, self.size as usize) }
     }
 }
 
 impl Drop for Block {
     fn drop(&mut self) {
-        // SAFETY: allocato da `new` con questa misura.
+        // SAFETY: allocated by `new` with this size.
         unsafe { exec::free_mem(self.memory, self.size) };
     }
 }
 
-/// I piani di una BitMap di 640 × 512 a 6 piani, per scriverci con la CPU.
+/// The planes of a 640 × 512 BitMap with 6 planes, to write into with the CPU.
 struct Planes {
     planes: [*mut u8; display::DEPTH as usize],
     bytes_per_row: usize,
@@ -338,9 +339,9 @@ struct Planes {
 impl Planes {
     /// # Safety
     ///
-    /// `bit_map` è una BitMap a 6 piani.
+    /// `bit_map` is a BitMap with 6 planes.
     unsafe fn of(bit_map: Ptr) -> Self {
-        // SAFETY: la BitMap è valida, come promette il chiamante.
+        // SAFETY: the BitMap is valid, as the caller promises.
         unsafe {
             Self {
                 planes: core::array::from_fn(|plane| {
@@ -351,24 +352,24 @@ impl Planes {
         }
     }
 
-    /// Converte a piani e scrive `words` parole per riga dal pixel `x` (su una parola) e dalla riga
-    /// `y`, per `rows` righe: i pixel chunky da `pixels`, con righe lunghe `stride`.
+    /// Converts to planes and writes `words` words per row from pixel `x` (on a word) and from row
+    /// `y`, for `rows` rows: the chunky pixels from `pixels`, with rows `stride` long.
     fn write(&self, pixels: &[u8], stride: usize, (x, y): (usize, usize), words: usize, rows: usize) {
         for row in 0..rows {
             let line = (y + row) * self.bytes_per_row + x / 8;
             let Some(source) = pixels.get(row * stride..row * stride + 16 * words) else {
                 continue;
             };
-            #[allow(clippy::cast_ptr_alignment, reason = "le righe dei piani cominciano su una parola")]
+            #[allow(clippy::cast_ptr_alignment, reason = "the plane rows start on a word")]
             let planes = core::array::from_fn(|plane| self.planes[plane].wrapping_add(line).cast::<u16>());
-            // SAFETY: il rettangolo sta dentro la BitMap (prove del layout), che non è sullo
-            // schermo o non cambia mentre si legge.
+            // SAFETY: the rectangle is inside the BitMap (layout tests), which is not on screen or
+            // does not change while being read.
             unsafe { planar::row6(source, &planes) };
         }
     }
 }
 
-/// Che cosa c'è nell'ema: le anteprime e il punteggio.
+/// What is in the ema: the previews and the score.
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct Ema {
     previews: [Option<Placed>; 4],
@@ -385,107 +386,107 @@ impl Ema {
         Self { previews, score }
     }
 
-    /// Solo quello che si vede nella parte `part` dell'ema ([`EMA_PARTS`]).
+    /// Only what is seen in part `part` of the ema ([`EMA_PARTS`]).
     const fn part(self, part: usize) -> Self {
         if part == 0 { Self { score: 0, ..self } } else { Self { previews: [None; 4], ..self } }
     }
 }
 
-/// Tutto quello da cui viene l'ema: il punteggio e i fiori delle due prossime coppie, per posto.
-/// Sull'A1200 di serie rifare l'ema e confrontarla costava 0,8 ms a disegno, e cambia solo a ogni
-/// coppia nuova e a ogni punto.
+/// Everything the ema comes from: the score and the flowers of the next two pairs, by place. On
+/// the stock A1200 redoing the ema and comparing it cost 0.8 ms per draw, and it changes only with
+/// every new pair and every point.
 type EmaKey = (u32, [Option<(u8, u8)>; 2]);
 
-/// Le due parti dell'ema che cambiano, in righe dello schermo: le nicchie con le anteprime, che
-/// cambiano a ogni coppia nuova, e la carta con il punteggio. Si rifanno una alla volta.
+/// The two parts of the ema that change, in screen rows: the niches with the previews, which
+/// change with every new pair, and the paper with the score. They are redone one at a time.
 const EMA_PARTS: [(i16, i16); 2] = [(EMA_CHANGING.y, LABEL.y), (LABEL.y, EMA_CHANGING.bottom())];
 
-/// Un fiore della coppia com'è disegnato nella sua immagine: il posto e il fotogramma.
+/// A flower of the pair as it is drawn in its image: the place and the frame.
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct Flower {
     place: u8,
     frame: Frame,
 }
 
-/// Le parti dell'ema che cambiano, in chunky.
-#[allow(clippy::cast_sign_loss, reason = "misure positive (prove del layout)")]
+/// The parts of the ema that change, in chunky.
+#[allow(clippy::cast_sign_loss, reason = "positive sizes (layout tests)")]
 const EMA_WIDTH: usize = EMA_CHANGING.width as usize;
-#[allow(clippy::cast_sign_loss, reason = "misure positive (prove del layout)")]
+#[allow(clippy::cast_sign_loss, reason = "positive sizes (layout tests)")]
 const EMA_ROWS: usize = EMA_CHANGING.height as usize;
 
-/// Il campo in memoria nostra: che cosa c'è in ogni sua cella, e che cosa c'è in ogni cella di
-/// ciascun buffer, per rifare col blitter solo le celle cambiate. Poi gli
-/// sprite dell'hardware: i fiori della stagione colore per colore, le immagini e le catene.
+/// The field in our own memory: what is in each of its cells, and what is in each cell of each
+/// buffer, to redo with the blitter only the cells that changed. Then the hardware sprites: the
+/// season's flowers colour by colour, the images and the chains.
 struct Canvas {
-    /// Le immagini del campo in Chip RAM ([`COOKIES`]), i quadrati di atterraggio di ogni posto, e
-    /// le immagini delle cifre.
+    /// The field images in Chip RAM ([`COOKIES`]), the landing squares of each place, and the digit
+    /// images.
     cookies: [Cookie; COOKIES],
     squares: [Square; PLACES],
     digit_cookies: [Cookie; DIGITS],
-    /// Il pannello di debug in chunky, e i buffer che non lo mostrano ancora com'è.
+    /// The debug panel in chunky, and the buffers that do not show it as it is yet.
     debug_pixels: [u8; overlay::WIDTH * overlay::HEIGHT],
     debug_stale: [bool; 2],
     composed: [Option<Stack>; field::CELLS],
-    /// Gli sprite e le celle del fotogramma che si disegna, tenuti qui per non copiarli.
+    /// The sprites and cells of the frame being drawn, kept here so as not to copy them.
     frame_sprites: Sprites,
     frame_stacks: [Stack; field::CELLS],
-    /// Che cosa c'è in `frame_stacks`, per rifare solo le pile che cambiano.
+    /// What is in `frame_stacks`, to redo only the stacks that change.
     cells: field::Cells,
-    /// Se `composed` è già come `frame_stacks`, e le celle che possono non esserlo.
+    /// Whether `composed` is already like `frame_stacks`, and the cells that may not be.
     settled: bool,
     unsettled: [bool; field::CELLS],
-    /// Per ogni buffer, se le sue celle sono già quelle di `composed`, e quelle che possono non
-    /// esserlo: le sole da guardare finché il buffer non va ridipinto tutto.
+    /// For each buffer, whether its cells are already those of `composed`, and those that may not
+    /// be: the only ones to look at until the buffer has to be repainted in full.
     synced: [bool; 2],
     stale: [[bool; field::CELLS]; 2],
     drawn: Buffers<Stack, { field::CELLS }>,
     ema: Buffers<Ema, { EMA_PARTS.len() }>,
-    /// Da che cosa viene l'ema dell'ultimo disegno ([`EmaKey`]), e per ogni buffer se ce l'ha già.
+    /// What the ema of the last draw comes from ([`EmaKey`]), and for each buffer whether it has it.
     ema_from: Option<EmaKey>,
     ema_synced: [bool; 2],
-    /// I fiori di tutti i fotogrammi, con i colori spostati di uno ([`Indexed`]).
-    /// La larghezza della tavola dei fiori chunky, per prendere i fotogrammi di un posto.
+    /// The flowers of all the frames, with the colours shifted by one ([`Indexed`]).
+    /// The width of the chunky flower sheet, to take the frames of a place.
     stride: usize,
-    /// Quanti pixel usa ogni colore nei fotogrammi di ogni posto, e nei fiori aperti e nella brina.
+    /// How many pixels each colour uses in the frames of each place, and in the open flowers and the frost.
     usage: [[u32; 64]; PLACES],
     open_usage: [[u32; 64]; KINDS],
-    /// I colori fissi spostati di uno, come in [`Indexed`], e le loro distanze.
+    /// The fixed colours shifted by one, as in [`Indexed`], and their distances.
     shifted: [Rgb; 64],
     distances: Distances,
-    /// I toni chiaro, del corpo e d'ombra di ogni tipo, come colori fissi.
+    /// The light, body and shadow tones of each kind, as fixed colours.
     tones: [[u8; 3]; KINDS],
-    /// Il banco della coppia, e per quali posti.
+    /// The pair's bank, and for which places.
     bank: Bank,
     bank_for: Option<(u8, u8)>,
-    /// I banchi di ogni coppia di posti diversi, scelti una volta al cambio di stagione
-    /// ([`World::capture`]): sul 68020 sceglierne uno costava qualche millisecondo a ogni coppia
-    /// nuova, nel giro che disegna.
+    /// The banks of every pair of different places, chosen once at the season change
+    /// ([`World::capture`]): on the 68020 choosing one cost a few milliseconds with every new pair,
+    /// in the loop that draws.
     banks: [Bank; PLACES * PLACES],
-    /// I due fiori della coppia, il perno e il satellite, ognuno in due sprite uniti larghi 64
-    /// e con la sua posizione: girare e scivolare cambiano solo le parole di controllo.
+    /// The two flowers of the pair, the pivot and the satellite, each in two attached sprites 64
+    /// wide and with its own position: turning and sliding change only the control words.
     flowers: [Option<(Flower, bool)>; 2],
-    /// Il fotogramma già a piani di ogni fiore della coppia in `frames`, se non è nel banco fuso.
+    /// The frame already planar of each flower of the pair in `frames`, if it is not in the merged bank.
     flower_frames: [Option<usize>; 2],
-    /// Le immagini dei fiori nel banco fuso.
+    /// The images of the flowers in the merged bank.
     flower_strips: [Strip<4, SIDE>; 2],
-    /// Quante volte la coppia ha preso un fotogramma già a piani, per le misure.
+    /// How many times the pair has taken a frame already planar, for the measures.
     unpacked: u32,
-    /// Gli estremi delle righe dei fotogrammi dei due fiori, dal flusso del fotogramma.
+    /// The row extents of the two flowers' frames, from the frame's stream.
     extents: [[[u8; 2]; SIDE]; 2],
-    /// I banchi della coppia lungo lo schermo per il prossimo semiquadro, quelli già nel programma
-    /// e nei blocchi (se `committed` è vero) e dove sono, e cosa resta da scrivere nelle liste.
+    /// The pair's banks down the screen for the next field, those already in the program and in the
+    /// blocks (if `committed` is true) and where they are, and what is left to write in the lists.
     plan: copper::Plan,
     written: copper::Plan,
     committed: bool,
     placed: copper::Placed,
     pending: PairWrite,
-    /// Tutti i fotogrammi già a piani della stagione, nei banchi dei fiori, con gli estremi delle
-    /// righe, decompressi una volta al cambio di stagione ([`Canvas::unpack_frames`]): la coppia
-    /// li copia. Decomprimerli quando servivano prendeva un terzo della CPU dell'A1200 di serie.
+    /// All the season's frames already planar, in the flowers' banks, with the row extents,
+    /// unpacked once at the season change ([`Canvas::unpack_frames`]): the pair copies them.
+    /// Unpacking them when they were needed took a third of the stock A1200's CPU.
     frames: [Strip<4, SIDE>; FLOWER_FRAMES],
     frame_extents: [[[u8; 2]; SIDE]; FLOWER_FRAMES],
-    /// Le immagini degli sprite: un numero nuovo per ogni immagine nuova, e quelli della coppia.
-    /// Che cosa c'è in Chip RAM per ogni canale, e che cosa scriverci.
+    /// The sprite images: a new number for every new image, and those of the pair.
+    /// What is in Chip RAM for each channel, and what to write there.
     images: u32,
     flower_images: [u32; 2],
     shown: [Shown; CHANNELS],
@@ -493,19 +494,19 @@ struct Canvas {
     petal_chunky: Chunky<64, { petals::STRIP_LINES }>,
     petal_strip: Strip<4, { petals::STRIP_LINES }>,
     petal_segments: [Option<petals::Segment>; petals::SEGMENTS],
-    /// La tavola dei colori dello sboccio: da colore fisso a colore riservato.
+    /// The bloom colour table: from fixed colour to reserved colour.
     bloom_map: [u8; 256],
-    /// La luce del lampo e il tono medio del velo sotto il campo.
+    /// The light of the flash and the average tone of the veil under the field.
     light: Rgb,
     veil: Rgb,
     chains: Chains,
 }
 
-/// Un Canvas in memoria allocata: troppo grande per la pila.
+/// A Canvas in allocated memory: too large for the stack.
 struct CanvasMemory(*mut Canvas);
 
-/// Il fotogramma `flower` già a piani, nei posti del banco del fiore ([`Banks`]), in `strip`, e
-/// gli estremi delle sue righe in `extents`; vuoto se manca.
+/// The frame `flower` already planar, in the slots of the flower's bank ([`Banks`]), in `strip`,
+/// and its row extents in `extents`; empty if it is missing.
 fn unpack_flower(
     (place, row): (usize, usize),
     banks: Option<&Banks>,
@@ -532,20 +533,20 @@ fn unpack_flower(
 }
 
 impl Canvas {
-    /// L'immagine del fiore `index` della coppia, il perno o il satellite, rifatta solo quando
-    /// cambiano il posto, il fotogramma o il banco: quello del fiore, copiato dai fiori già a
-    /// piani, o se `merged` quello fuso della coppia.
+    /// The image of flower `index` of the pair, the pivot or the satellite, redone only when the
+    /// place, the frame or the bank changes: the flower's own bank, copied from the flowers already
+    /// planar, or if `merged` the pair's merged bank.
     fn flower_image(&mut self, index: usize, flower: Flower, merged: bool, sheet: &[u8]) {
         if self.flowers[index] == Some((flower, merged)) {
             return;
         }
         if merged {
-            // Il banco fuso: solo in un semiquadro con una riga senza punto, di rado.
+            // The merged bank: only in a field with a line without a point, rarely.
             let indexed = self.indexed(sheet, flower);
             self.flower_strips[index].flower(&indexed, &self.bank);
             self.flower_frames[index] = None;
         } else {
-            // Il fotogramma resta dov'è: copiarlo passava da `memcpy` a ogni fotogramma nuovo.
+            // The frame stays where it is: copying it went through `memcpy` with every new frame.
             let frame = usize::from(flower.place) % PLACES * FRAMES + frame_row(flower.frame);
             self.unpacked += 1;
             self.flower_frames[index] = Some(frame);
@@ -556,7 +557,7 @@ impl Canvas {
         self.flower_images[index] = self.images;
     }
 
-    /// Decomprime tutti i fotogrammi già a piani della stagione, da `banks`.
+    /// Unpacks all the season's frames already planar, from `banks`.
     fn unpack_frames(&mut self, banks: Option<&Banks>) {
         for (index, (strip, extents)) in self.frames.iter_mut().zip(&mut self.frame_extents).enumerate() {
             unpack_flower((index / FRAMES, index % FRAMES), banks, strip, extents);
@@ -565,37 +566,37 @@ impl Canvas {
 }
 
 impl Canvas {
-    /// Il fotogramma `flower` della tavola chunky `sheet`, con i colori spostati di uno.
+    /// The frame `flower` of the chunky sheet `sheet`, with the colours shifted by one.
     fn indexed(&self, sheet: &[u8], flower: Flower) -> Indexed {
         let (column, row) = (usize::from(flower.place) % PLACES, frame_row(flower.frame));
         Indexed::of(sheet.get(row * SIDE * self.stride + column * SIDE..).unwrap_or(&[]), self.stride)
     }
 }
 
-/// Scrive `value` in ogni elemento di `array`, uno alla volta: un array scritto intero passa
-/// prima dalla pila, e quelli delle celle sono di qualche KB.
+/// Writes `value` into every element of `array`, one at a time: an array written whole goes
+/// through the stack first, and those of the cells are a few KB.
 ///
 /// # Safety
 ///
-/// `array` deve essere valido per la scrittura.
+/// `array` must be valid for writing.
 unsafe fn fill<T: Copy, const N: usize>(array: *mut [T; N], value: T) {
     for index in 0..N {
-        // SAFETY: dentro l'array, valido per la scrittura per il chiamante.
+        // SAFETY: inside the array, valid for writing as the caller promises.
         unsafe { array.cast::<T>().add(index).write(value) };
     }
 }
 
 impl CanvasMemory {
-    #[allow(clippy::cast_possible_truncation, reason = "qualche centinaio di KB")]
+    #[allow(clippy::cast_possible_truncation, reason = "a few hundred KB")]
     const SIZE: u32 = core::mem::size_of::<Canvas>() as u32;
 
-    #[allow(clippy::cast_ptr_alignment, reason = "AllocMem allinea a 8 byte")]
+    #[allow(clippy::cast_ptr_alignment, reason = "AllocMem aligns to 8 bytes")]
     fn new() -> Option<Self> {
         let memory = exec::alloc_mem(Self::SIZE, exec::MEMF_PUBLIC | exec::MEMF_CLEAR).cast::<Canvas>();
         if memory.is_null() {
             return None;
         }
-        // SAFETY: memoria nostra, azzerata: gli zeri vanno bene, il resto si scrive qui.
+        // SAFETY: our memory, cleared: the zeros are fine, the rest is written here.
         unsafe {
             fill(core::ptr::addr_of_mut!((*memory).composed), None);
             core::ptr::addr_of_mut!((*memory).frame_sprites).write(Sprites::new());
@@ -632,57 +633,57 @@ impl CanvasMemory {
     }
 
     fn get(&mut self) -> &mut Canvas {
-        // SAFETY: allocata e scritta da `new`, nostra fino a `drop`.
+        // SAFETY: allocated and written by `new`, ours until `drop`.
         unsafe { &mut *self.0 }
     }
 }
 
 impl Drop for CanvasMemory {
     fn drop(&mut self) {
-        // SAFETY: allocata da `new` con questa misura.
+        // SAFETY: allocated by `new` with this size.
         unsafe { exec::free_mem(self.0.cast(), Self::SIZE) };
     }
 }
 
-/// Il cambio di stagione in corso: il dipinto si spegne, cambia, si riaccende.
+/// The season change in progress: the painting fades out, changes, fades back in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Fade {
-    /// Niente da fare.
+    /// Nothing to do.
     Still,
-    /// Si spegne: i quadri passati.
+    /// Fading out: the frames passed.
     Out(u32),
-    /// Spento e cambiato: i buffer da ridisegnare interi prima di riaccendere.
+    /// Dark and changed: the buffers to redraw in full before fading back in.
     Dark(u32),
-    /// Si riaccende.
+    /// Fading back in.
     In(u32),
 }
 
-/// Tutti i colori dello schermo, come li vuole il gioco, prima della dissolvenza.
+/// All the screen's colours, as the game wants them, before the fade.
 struct Colours {
-    /// I 24 fissi, e lo sboccio.
+    /// The 24 fixed ones, and the bloom.
     screen: [Rgb; 32],
-    /// I banchi degli sprite, 224–255.
+    /// The sprite banks, 224–255.
     sprites: [Rgb; copper::SPRITE_COUNT],
-    /// I banchi dei fiori, 64–175, uno per fiore della stagione.
+    /// The flower banks, 64–175, one per flower of the season.
     flowers: [Rgb; copper::FLOWER_COUNT],
-    /// Quanto è acceso tutto, in sedicesimi.
+    /// How bright everything is, in sixteenths.
     level: u32,
-    /// Il programma del copper, con i valori dei colori.
+    /// The copper program, with the colour values.
     program: Program,
     palette: Palette,
-    /// Da riscrivere nella `UCopList` e nella palette prima del prossimo cambio di buffer.
+    /// To be rewritten in the `UCopList` and in the palette before the next buffer swap.
     dirty: bool,
-    /// Cambiati solo i colori che carica il copper, lo sboccio e gli sprite: basta riscrivere
-    /// quelli nel programma e la lista, senza ricalcolare il resto né ricaricare la palette.
+    /// Only the colours the copper loads, the bloom and the sprites, changed: rewriting those in
+    /// the program and the list is enough, without recomputing the rest or reloading the palette.
     copper: bool,
-    /// Quante volte caricare ancora la palette di sistema: due, perché con la ROM AROS
-    /// `LoadRGB32` cambia solo la lista del copper del buffer sullo schermo.
+    /// How many more times to load the system palette: two, because with the AROS ROM
+    /// `LoadRGB32` changes only the copper list of the buffer on screen.
     loads: u8,
 }
 
 impl Colours {
-    /// Tutto nero, a piena luce, da caricare. Una costante, che si copia dai dati nel World:
-    /// costruita sulla pila, con i suoi 10 KB, la riempiva quasi tutta.
+    /// All black, at full light, to be loaded. A constant, copied from the data into the World:
+    /// built on the stack, with its 10 KB, it filled it almost entirely.
     const NEW: Self = Self {
         screen: [[0; 3]; 32],
         sprites: [[0; 3]; copper::SPRITE_COUNT],
@@ -695,8 +696,8 @@ impl Colours {
         loads: 2,
     };
 
-    /// Nel programma i colori che carica solo il copper: lo sboccio, i banchi degli sprite e, se
-    /// `flowers`, quelli dei fiori.
+    /// In the program, the colours that only the copper loads: the bloom, the sprite banks and, if
+    /// `flowers`, those of the flowers.
     fn copper_colours(&mut self, flowers: bool) {
         for index in copper::BLOOM_FIRST..copper::BLOOM_FIRST + copper::BLOOM_COUNT {
             self.program.set(Colour::Screen(index), dim(self.screen[index], self.level));
@@ -704,92 +705,92 @@ impl Colours {
         for (offset, rgb) in self.sprites.iter().enumerate() {
             self.program.set(Colour::Screen(copper::SPRITE_FIRST + offset), dim(*rgb, self.level));
         }
-        // I banchi dei fiori cambiano solo con il dipinto e la luce, che riscrivono tutta la lista.
+        // The flower banks change only with the painting and the light, which rewrite the whole list.
         for (offset, rgb) in self.flowers.iter().enumerate().filter(|_| flowers) {
             self.program.set(Colour::Screen(copper::FLOWER_FIRST + offset), dim(*rgb, self.level));
         }
     }
 }
 
-/// Un fiore della coppia come si vede: l'angolo nel campo, le righe dell'immagine, il mezzo
-/// pixel, il tipo e il fotogramma.
+/// A flower of the pair as it is seen: the corner in the field, the rows of the image, the half
+/// pixel, the kind and the frame.
 type Seen = ((i16, i16), core::ops::Range<usize>, bool, u8, Frame);
 
-/// Come la coppia ha preso i colori, in semiquadri preparati, e quante coppie hanno avuto il banco
-/// fuso: il ripiego, l'unico momento in cui si scelgono colori durante la partita.
+/// How the pair took its colours, in prepared fields, and how many pairs had the merged bank: the
+/// fallback, the only moment when colours are chosen during the game.
 #[derive(Clone, Copy, Debug, Default)]
 struct Merges {
-    /// Coppie di due tipi diversi, a cui si è scelto il banco fuso.
+    /// Pairs of two different kinds, for which the merged bank was chosen.
     pairs: u32,
-    /// Semiquadri con la coppia.
+    /// Fields with the pair.
     fields: u32,
-    /// Semiquadri con due banchi, e quelli con un cambio a metà riga.
+    /// Fields with two banks, and those with a mid-line switch.
     split: u32,
     mid_line: u32,
-    /// Semiquadri con il banco fuso, perché in una riga due fiori diversi non lasciavano un punto.
+    /// Fields with the merged bank, because in a line two different flowers left no point.
     merged: u32,
-    /// Semiquadri in cui serviva il banco fuso ma i suoi colori non erano ancora arrivati: la riga
-    /// senza punto resta al fiore di sinistra.
+    /// Fields in which the merged bank was needed but its colours had not arrived yet: the line
+    /// without a point stays with the left flower.
     early: u32,
-    /// Le righe senza un punto, in tutto.
+    /// The lines without a point, in all.
     blind: u32,
-    /// Semiquadri in cui per il conto del tempo il copper fa tardi almeno un cambio, e i cambi.
+    /// Fields in which, by the timing count, the copper is late for at least one switch, and the switches.
     late_fields: u32,
     late: u32,
-    /// I cambi nei blocchi, in tutto e al più in un semiquadro.
+    /// The switches in the blocks, in all and at most in one field.
     blocks: u32,
     most: u32,
 }
 
-/// I numeri dei semiquadri, per la misura della velocità.
+/// The field counts, for measuring the speed.
 #[derive(Default)]
 struct Stats {
-    /// Il caricamento dell'ultimo dipinto: decompressione e conversione a piani insieme, poi la
-    /// copia nell'altro buffer, in µs.
+    /// The loading of the last painting: unpacking and conversion to planes together, then the copy
+    /// into the other buffer, in µs.
     unpack: u32,
     c2p: u32,
-    /// Le istruzioni della UCopList diverse dal programma.
+    /// The UCopList instructions that differ from the program.
     copper_wrong: u32,
-    /// Le misure per momento della partita: calma, sboccio, petali, cambio di stagione.
+    /// The measures per moment of the game: calm, bloom, petals, season change.
     moments: [Moment; 4],
 }
 
-/// Le misure di un momento della partita, giro per giro del ciclo.
+/// The measures of a moment of the game, loop by loop.
 #[derive(Clone, Copy, Default)]
 struct Moment {
-    /// I giri del ciclo: uno per semiquadro, se nessuno si salta.
+    /// The loop runs: one per field, if none is skipped.
     fields: u32,
-    /// I semiquadri passati senza un giro.
+    /// The fields that passed without a loop.
     skipped: u32,
-    /// I semiquadri in cui gli sprite sono arrivati in Chip RAM dopo la riga finta.
+    /// The fields in which the sprites reached Chip RAM after the dummy line.
     late: u32,
-    /// Le catene preparate per la parità sbagliata, rifatte di corsa.
+    /// The chains prepared for the wrong parity, redone in a hurry.
     reprepared: u32,
-    /// Il lavoro di un giro, dopo il vertical blank; poi le sue parti, in µs.
+    /// The work of a loop, after the vertical blank; then its parts, in µs.
     work: Part,
     ticks: Part,
     draw: Part,
     colours: Part,
     sprites: Part,
-    /// L'attesa dei blit del fotogramma, prima del cambio di buffer.
+    /// The wait for the frame's blits, before the buffer swap.
     blits: Part,
 }
 
-/// I momenti della partita, per le misure.
+/// The moments of the game, for the measures.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Moments {
-    /// La coppia cade: nessuno sboccio, nessun petalo, il dipinto fermo.
+    /// The pair falls: no bloom, no petals, the painting still.
     Calm = 0,
-    /// Un gruppo sboccia, o i fiori cadono dopo.
+    /// A group blooms, or the flowers fall afterwards.
     Bloom = 1,
-    /// Volano i petali.
+    /// The petals fly.
     Petals = 2,
-    /// Il dipinto si spegne, cambia o si accende.
+    /// The painting fades out, changes or fades in.
     Change = 3,
 }
 
 impl Moments {
-    /// Il nome per il pannello di debug.
+    /// The name for the debug panel.
     const fn name(self) -> &'static [u8] {
         match self {
             Self::Calm => b"CALM",
@@ -800,7 +801,7 @@ impl Moments {
     }
 }
 
-/// Il tempo di una parte del lavoro, in µs.
+/// The time of one part of the work, in µs.
 #[derive(Clone, Copy, Default)]
 struct Part {
     total: u32,
@@ -822,7 +823,7 @@ impl Part {
     }
 }
 
-/// Tutto il gioco, in memoria nostra: la pila del CLI resta piccola.
+/// The whole game, in our own memory: the CLI stack stays small.
 struct World {
     gfx: Graphics,
     timer: Option<Timer>,
@@ -837,53 +838,53 @@ struct World {
     fade: Fade,
     redraw: [bool; 2],
     colours: Colours,
-    /// Del dipinto in chunky resta solo la parte che il gioco rilegge ([`Under`]). Poi la
-    /// tavola dei fiori e quella delle cifre, in chunky; il dipinto sotto il campo e l'ema e le
-    /// immagini del campo, a piani in Chip RAM ([`Planar`]); le immagini delle cifre, anche loro
-    /// in Chip RAM, con la loro misura in parole e righe.
+    /// Of the chunky painting only the part the game reads again is kept ([`Under`]). Then the
+    /// flower sheet and the digit sheet, in chunky; the painting under the field and the ema and
+    /// the field images, planar in Chip RAM ([`Planar`]); the digit images, also in Chip RAM, with
+    /// their size in words and rows.
     under: Block,
     planar: Block,
     glyphs: Block,
     glyph: (usize, usize),
     sheet: Block,
     digits: Block,
-    /// Le stagioni dal disco, una alla volta, con i colori del dipinto a schermo.
+    /// The seasons from disk, one at a time, with the colours of the painting on screen.
     loader: Loader,
-    /// Vero se una stagione non si è potuta leggere: il gioco finisce.
+    /// True if a season could not be read: the game ends.
     unreadable: bool,
     canvas: CanvasMemory,
     stats: Stats,
     demo: Option<Demo>,
-    /// Cresce a ogni raffica e a ogni onda che comincia nel core.
+    /// Grows with every gust and every wave that starts in the core.
     gusts: u32,
     bloom: Option<BloomRun>,
     bloom_shown: [Rgb; bloom::COUNT],
     petals: Petals,
-    /// I semiquadri in cui il banco fuso della coppia e i petali aspettano che i loro colori nuovi
-    /// arrivino.
+    /// The fields in which the pair's merged bank and the petals wait for their new colours to
+    /// arrive.
     merged_wait: u8,
     petal_wait: u8,
-    /// Quante volte la coppia prende i colori in ogni modo, per le misure.
+    /// How many times the pair takes its colours in each way, for the measures.
     merges: Merges,
-    /// Il semiquadro per cui sono pronte le catene.
+    /// The field the chains are ready for.
     prepared: Option<u8>,
     field_count: u32,
-    /// Vero se il giro prima ha rimandato il disegno ([`World::draw_now`]).
+    /// True if the previous loop put off the drawing ([`World::draw_now`]).
     deferred: bool,
-    /// Quanto dura di solito un giro che disegna, dopo i tick del core, in tick dell'EClock: una
-    /// media.
+    /// How long a loop that draws usually lasts, after the core's ticks, in EClock ticks: an
+    /// average.
     draw_rest: Option<u32>,
-    /// `BLTPRI` acceso per la coda dei blit (riga di comando `NASTY`).
+    /// `BLTPRI` on for the blit queue (command line `NASTY`).
     nasty: bool,
-    /// Il livello di debug, e l'inizio del giro prima, in tick dell'EClock.
+    /// The debug layer, and the start of the previous loop, in EClock ticks.
     debug: Overlay,
     previous_begin: u32,
 }
 
-/// Uno sboccio: a quale raffica o onda del core appartiene, da quanti tick è cominciata e quanti
-/// ne dura, da quale tick ha i suoi colori, l'anello della catena, i colori da cui parte, il tipo
-/// di ogni cella che il vento porta via (0 se nessuno, se no il tipo più uno) e quante celle ha
-/// ogni tipo.
+/// A bloom: which gust or wave of the core it belongs to, how many ticks ago it started and how
+/// many it lasts, from which tick it has its colours, the link of the chain, the colours it starts
+/// from, the kind of every cell the wind blows away (0 if none, otherwise the kind plus one) and
+/// how many cells each kind has.
 #[derive(Clone, Copy)]
 struct BloomRun {
     gust: u32,
@@ -895,19 +896,19 @@ struct BloomRun {
     start: [Rgb; bloom::COUNT],
     kinds: [u8; field::CELLS],
     counts: [u8; KINDS],
-    /// A che punto è la preparazione, un passo per fotogramma.
+    /// How far the preparation has got, one step per frame.
     step: Step,
     petals_done: bool,
 }
 
-/// I passi della preparazione dello sboccio.
+/// The steps of preparing the bloom.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Step {
-    /// Si contano i fiori portati via, per tipo.
+    /// The flowers blown away are counted, by kind.
     Scan,
-    /// Si scelgono i colori e la mappa dello sboccio.
+    /// The colours and the bloom map are chosen.
     Map,
-    /// Le immagini dei fiori portati via, dal tipo dato in poi.
+    /// The images of the flowers blown away, from the given kind on.
     Images(u8),
 }
 
@@ -928,32 +929,32 @@ impl BloomRun {
         }
     }
 
-    /// Il tempo dello sboccio da quando è pronto, e quanto dura da lì.
+    /// The bloom's time since it was ready, and how long it lasts from there.
     fn timeline(&self) -> (u16, u16) {
         (self.ticks.saturating_sub(self.ready_at), self.total.saturating_sub(self.ready_at).max(1))
     }
 }
 
-/// Le celle ricomposte al più in un quadro, oltre al ridisegno intero del cambio di dipinto.
+/// The cells recomposed at most in one frame, besides the full redraw of the painting change.
 const CELLS_PER_FRAME: usize = 6;
 
-/// La dimostrazione: la partita di riferimento, con i suoi pulsanti tick per tick.
+/// The demo: the reference game, with its buttons tick by tick.
 struct Demo {
     buttons: u32,
     ticks: u32,
     fingerprint: Fingerprint,
 }
 
-#[allow(clippy::cast_ptr_alignment, reason = "AllocMem allinea a 8 byte")]
-/// La cache dei dati del 68030: accesa con `None`, e i bit di prima; rimessa com'era con quei
-/// bit. AROS la lascia spenta, e senza ogni variabile sulla pila costa un accesso alla Fast RAM.
-/// Sul 68020 non c'è, e la chiamata non fa niente.
+#[allow(clippy::cast_ptr_alignment, reason = "AllocMem aligns to 8 bytes")]
+/// The 68030's data cache: turned on with `None`, returning the previous bits; put back as it was
+/// with those bits. AROS leaves it off, and without it every variable on the stack costs an access
+/// to Fast RAM. On the 68020 there is none, and the call does nothing.
 fn data_cache(before: Option<u32>) -> u32 {
     let bits = exec::CACRF_ENABLE_D | exec::CACRF_DBE;
     exec::cache_control(before.unwrap_or(bits), bits)
 }
 
-/// La Chip RAM libera e il blocco più grande, sulla console dell'emulatore.
+/// The free Chip RAM and the largest block, on the emulator's console.
 fn memory_report(format: &'static [u8]) {
     debug::print(
         format,
@@ -970,7 +971,7 @@ fn run(task: Ptr, arguments: Arguments) -> i32 {
         say(b"HiraHira needs AmigaOS 3.0 or later.\n\0");
         return RETURN_FAIL;
     }
-    // SAFETY: il nostro task.
+    // SAFETY: our task.
     if !unsafe { stack::enough(task) } {
         say(b"HiraHira needs a bigger stack: Stack 16384\n\0");
         return RETURN_FAIL;
@@ -987,14 +988,14 @@ fn run(task: Ptr, arguments: Arguments) -> i32 {
     };
 
     let size = u32::try_from(core::mem::size_of::<World>()).unwrap_or(u32::MAX);
-    #[allow(clippy::cast_ptr_alignment, reason = "AllocMem allinea a 8 byte")]
+    #[allow(clippy::cast_ptr_alignment, reason = "AllocMem aligns to 8 bytes")]
     let memory = exec::alloc_mem(size, exec::MEMF_PUBLIC | exec::MEMF_CLEAR).cast::<World>();
     if memory.is_null() {
         say(b"HiraHira is out of memory.\n\0");
         return RETURN_FAIL;
     }
-    // La dimostrazione comincia sempre nella stessa stagione, per avere ogni volta le stesse
-    // immagini: la primavera, o quella chiesta.
+    // The demo always starts in the same season, to get the same images every time: spring, or
+    // the one asked for.
     let start = if demo { Season::on(0, arguments.start()) } else { today(dos) };
     let seed = if demo { SEED } else { seed(dos, timer) };
     let canvas = CanvasMemory::new();
@@ -1048,12 +1049,12 @@ fn run(task: Ptr, arguments: Arguments) -> i32 {
                 debug: Overlay::NEW,
                 previous_begin: 0,
             };
-            // SAFETY: memoria nostra, grande quanto un World.
+            // SAFETY: our memory, as large as a World.
             unsafe { memory.write(world) };
-            // SAFETY: appena scritto.
+            // SAFETY: just written.
             let world = unsafe { &mut *memory };
             let result = world.play(intuition, joystick, &say);
-            // SAFETY: si chiude tutto prima di liberare la memoria.
+            // SAFETY: everything is closed before the memory is freed.
             unsafe { core::ptr::drop_in_place(memory) };
             result
         }
@@ -1064,72 +1065,72 @@ fn run(task: Ptr, arguments: Arguments) -> i32 {
         }
     };
     data_cache(Some(cache));
-    // SAFETY: allocata qui sopra con questa misura.
+    // SAFETY: allocated above with this size.
     unsafe { exec::free_mem(memory.cast(), size) };
     drop(timer_device);
     result
 }
 
-/// Quanta pila usa il gioco: la parte libera si segna all'inizio, e alla fine si cerca il segno
-/// più in basso che è stato scritto.
+/// How much stack the game uses: the free part is marked at the start, and at the end the game
+/// looks for the lowest mark that was overwritten.
 mod stack {
     use super::STACK;
     use crate::sys::{Ptr, offsets, peek32};
 
     const MARK: u8 = 0x5A;
     const GUARD: usize = 64;
-    /// Quanto si lascia sotto la funzione che segna: la sua cornice e quelle che chiama.
+    /// How much is left below the function that marks: its frame and those it calls.
     const MARGIN: usize = 2048;
 
-    /// Segna la pila libera sotto quella in uso, lasciando un margine.
+    /// Marks the free stack below the one in use, leaving a margin.
     ///
     /// # Safety
     ///
-    /// `task` è il task che chiama.
+    /// `task` is the calling task.
     pub unsafe fn paint(task: Ptr) {
         let here = 0_u8;
         let here = core::ptr::addr_of!(here) as usize;
-        // SAFETY: tra il fondo della pila e qui sotto non c'è niente di vivo.
+        // SAFETY: between the bottom of the stack and here below there is nothing alive.
         unsafe {
             let lower = peek32(task, offsets::TASK_SP_LOWER) as usize;
             let upper = peek32(task, offsets::TASK_SP_UPPER) as usize;
-            // Solo se la pila è proprio quella del task: da una shell il comando può averne un'altra.
+            // Only if the stack really is the task's: from a shell the command may have another one.
             if !(lower + GUARD + MARGIN..upper).contains(&here) {
                 return;
             }
-            // I primi byte in fondo restano al sistema, che ci può tenere un segno suo.
+            // The first bytes at the bottom are left to the system, which may keep a mark of its own there.
             for at in lower + GUARD..here - MARGIN {
                 (at as *mut u8).write_volatile(MARK);
             }
         }
     }
 
-    /// Vero se la pila del task `task` è lunga almeno [`STACK`]; allora la segna, per
+    /// True if the stack of task `task` is at least [`STACK`] long; then it marks it, for
     /// [`used`].
     ///
     /// # Safety
     ///
-    /// `task` è il task che chiama.
+    /// `task` is the calling task.
     pub unsafe fn enough(task: Ptr) -> bool {
-        // SAFETY: il task che chiama: i limiti della pila.
+        // SAFETY: the calling task: the limits of the stack.
         let stack = unsafe {
             peek32(task, offsets::TASK_SP_UPPER).wrapping_sub(peek32(task, offsets::TASK_SP_LOWER))
         };
         if stack < STACK - 64 {
             return false;
         }
-        // SAFETY: il task che chiama, come promette chi chiama.
+        // SAFETY: the calling task, as the caller promises.
         unsafe { paint(task) };
         true
     }
 
-    /// I byte di pila usati, dalla cima.
+    /// The bytes of stack used, from the top.
     ///
     /// # Safety
     ///
-    /// `task` è il task che chiama, con la pila segnata da [`paint`].
+    /// `task` is the calling task, with the stack marked by [`paint`].
     pub unsafe fn used(task: Ptr) -> u32 {
-        // SAFETY: la pila del task, dal fondo alla cima.
+        // SAFETY: the task's stack, from the bottom to the top.
         unsafe {
             let lower = peek32(task, offsets::TASK_SP_LOWER) as usize;
             let upper = peek32(task, offsets::TASK_SP_UPPER) as usize;
@@ -1140,22 +1141,22 @@ mod stack {
     }
 }
 
-/// La stagione vera di oggi nel giardino giapponese, dall'orologio del sistema.
+/// Today's real season in the Japanese garden, from the system clock.
 fn today(dos: Option<Dos>) -> Season {
     let days = dos.map_or(0, |dos| dos.date_stamp()[0]);
-    // Dal primo gennaio 1978, il giorno zero di AmigaDOS, al 1970 di Unix: 2922 giorni.
+    // From 1 January 1978, AmigaDOS day zero, to Unix's 1970: 2922 days.
     let seconds = (i64::from(days) + 2922) * 86_400;
     Season::on(0, Date::from_unix_seconds(seconds))
 }
 
-/// Un seme dall'ora e dall'EClock.
+/// A seed from the time of day and the EClock.
 fn seed(dos: Option<Dos>, timer: Option<Timer>) -> u32 {
     let [days, minutes, ticks] = dos.map_or([0; 3], Dos::date_stamp);
     let clock = timer.map_or(0, |timer| timer.read_e_clock().0);
     (days.wrapping_mul(1440) ^ minutes.rotate_left(11) ^ ticks.rotate_left(22) ^ clock).max(1)
 }
 
-/// Le tavole della stagione, pronte da comporre.
+/// The season's sheets, ready to compose.
 struct Art<'a> {
     sheet: &'a [u8],
     stride: usize,
@@ -1188,14 +1189,14 @@ impl field::Art for Art<'_> {
     }
 }
 
-/// La luminosità di un colore, come la vede l'occhio, per ordinare i toni.
+/// The brightness of a colour, as the eye sees it, to order the tones.
 fn luma(rgb: Rgb) -> u32 {
     2 * u32::from(rgb[0]) + 5 * u32::from(rgb[1]) + u32::from(rgb[2])
 }
 
-/// Il tono chiaro, del corpo e d'ombra dei pixel contati in `usage`, colori spostati di uno: tra
-/// i colori usati da almeno il 3 % dei pixel, il più chiaro, il più usato e il più scuro. Come
-/// colori fissi.
+/// The light, body and shadow tones of the pixels counted in `usage`, colours shifted by one:
+/// among the colours used by at least 3 % of the pixels, the lightest, the most used and the
+/// darkest. As fixed colours.
 fn tones_of(usage: &[u32; 64], shifted: &[Rgb; 64]) -> [u8; 3] {
     let total: u32 = usage[1..].iter().sum();
     let used = (1..64).filter(|&colour| usage[colour] > 0 && usage[colour] * 100 >= total * 3);
@@ -1205,7 +1206,7 @@ fn tones_of(usage: &[u32; 64], shifted: &[Rgb; 64]) -> [u8; 3] {
     [light, body, shadow].map(|colour| u8::try_from(colour - 1).unwrap_or(0))
 }
 
-/// La riga della tavola dei fiori per un fotogramma.
+/// The row of the flower sheet for a frame.
 const fn frame_row(frame: Frame) -> usize {
     match frame {
         Frame::Open => 0,
@@ -1217,14 +1218,14 @@ const fn frame_row(frame: Frame) -> usize {
     }
 }
 
-/// I milionesimi di secondo di `ticks` dell'EClock a `frequency`: millesimi e resto a parte,
-/// perché moltiplicare prima per mille traboccava dopo sei secondi.
+/// The millionths of a second of `ticks` of the EClock at `frequency`: thousandths and remainder
+/// apart, because multiplying by a thousand first overflowed after six seconds.
 fn micros(ticks: u32, frequency: u32) -> u32 {
     let per_milli = (frequency / 1000).max(1);
     (ticks / per_milli).saturating_mul(1000) + ticks % per_milli * 1000 / per_milli
 }
 
-/// Il colore `rgb` a `level` sedicesimi.
+/// The colour `rgb` at `level` sixteenths.
 fn dim(rgb: Rgb, level: u32) -> Rgb {
     rgb.map(|value| u8::try_from(u32::from(value) * level.min(16) / 16).unwrap_or(u8::MAX))
 }
@@ -1269,13 +1270,13 @@ impl World {
             return RETURN_FAIL;
         }
         memory_report(b"chip free with the screen %ld, largest %ld\n\0");
-        // `Display::open` ha rifatto il programma del copper con i colori neri.
+        // `Display::open` has remade the copper program with black colours.
         self.load_colours();
         self.colours.dirty = true;
         self.stats.copper_wrong = display.copper_mismatches(&self.colours.program);
         self.paint(&mut display);
-        // Il primo quadro pronto in tutti e due i buffer prima di mostrare lo schermo, ancora
-        // spento; poi si accende.
+        // The first frame ready in both buffers before showing the screen, still dark; then it
+        // fades in.
         for _ in 0..2 {
             display.wait_safe();
             self.draw(&mut display);
@@ -1289,7 +1290,7 @@ impl World {
         }
         let fmode = display.fmode();
         debug::print(b"fmode %lx (ffffffff: never written)\n\0", &[fmode.map_or(u32::MAX, u32::from)]);
-        // Con la Kickstart 3.1 il sistema lascia gli sprite larghi 16: li allarga la nostra lista.
+        // With Kickstart 3.1 the system leaves the sprites 16 wide: our list widens them.
         if let Some(fmode) = fmode
             && fmode & copper::FMODE_WIDE_SPRITES != copper::FMODE_WIDE_SPRITES
         {
@@ -1297,10 +1298,10 @@ impl World {
             self.colours.dirty = true;
         }
         self.fade = Fade::In(0);
-        // Durante la partita il gioco passa davanti a input.device (priorità 20): al vertical blank
-        // le catene degli sprite si scrivono subito, prima della riga finta, e non dopo il lavoro
-        // del sistema, che con AROS le faceva arrivare tardi in un semiquadro su sette. Il sistema
-        // gira lo stesso, quando il gioco aspetta il vertical blank o il blitter, a ogni semiquadro.
+        // During the game the game goes ahead of input.device (priority 20): at the vertical blank
+        // the sprite chains are written at once, before the dummy line, and not after the system's
+        // work, which with AROS made them arrive late in one field out of seven. The system still
+        // runs, when the game waits for the vertical blank or the blitter, every field.
         let task = exec::this_task();
         let priority = exec::set_task_pri(task, GAME_PRIORITY);
         let result = self.run_fields(&mut display, joystick);
@@ -1311,7 +1312,7 @@ impl World {
             return RETURN_FAIL;
         }
         self.report();
-        // La console dell'emulatore scrive le righe un poco dopo: si aspetta qualche semiquadro.
+        // The emulator's console writes the lines a little later: wait a few fields.
         for _ in 0..10 {
             self.gfx.wait_tof();
         }
@@ -1327,15 +1328,15 @@ impl World {
         micros(ticks, self.timer.map_or(709_379, |timer| timer.read_e_clock().1))
     }
 
-    /// Il dipinto della stagione `shown`, a schermo spento: decompresso riga per riga
-    /// nell'anello, che sta nel buffer sullo schermo, nero; ogni riga convertita subito a piani
-    /// nel buffer di dietro, poi copiato col blitter nell'altro. Il blitter copia anche il dipinto
-    /// sotto il campo e sotto l'ema nella Chip RAM del gioco; del chunky resta solo la parte sotto
-    /// il pannello di debug. Il velo è il colore medio del dipinto sotto il campo, un pixel ogni
-    /// quattro, preso mentre le righe passano.
+    /// The painting of season `shown`, with the screen dark: unpacked row by row into the ring,
+    /// which is in the buffer on screen, black; each row converted straight to planes in the back
+    /// buffer, then copied with the blitter into the other one. The blitter also copies the painting
+    /// under the field and under the ema into the game's Chip RAM; of the chunky only the part under
+    /// the debug panel is kept. The veil is the average colour of the painting under the field, one
+    /// pixel in four, taken while the rows go by.
     fn paint(&mut self, display: &mut Display) {
-        // SAFETY: la stagione `shown` è nel blocco, portata da `bring_season`, e nel blocco non
-        // arriva altro fino a `start`, in fondo, quando i suoi byte non servono più.
+        // SAFETY: season `shown` is in the block, brought by `bring_season`, and nothing else
+        // arrives in the block until `start`, at the end, when its bytes are no longer needed.
         let season = unsafe { self.loader.season() };
         let (painting, blossoms, sprites) = assets::parts(self.shown, season);
         let Some(painting) = Painting::parse(painting) else {
@@ -1343,12 +1344,12 @@ impl World {
         };
         let begin = self.eclock();
         let back = display.bit_map(display.back());
-        // SAFETY: il buffer è una BitMap di 640 × 512 a 6 piani.
+        // SAFETY: the buffer is a 640 × 512 BitMap with 6 planes.
         let planes = unsafe { Planes::of(back) };
         let under = self.under.bytes();
         let front = display.surface(1 - display.back());
-        // SAFETY: il buffer sullo schermo, nero, contiguo perché interleaved; alla fine si
-        // riscrive tutto con il blitter.
+        // SAFETY: the buffer on screen, black, contiguous because interleaved; at the end it is
+        // rewritten in full with the blitter.
         let buffer = unsafe { core::slice::from_raw_parts_mut(front.base as *mut u8, UNPACK_BUFFER) };
         let (field_x, field_y) = (usize::from(FIELD.x.cast_unsigned()), usize::from(FIELD.y.cast_unsigned()));
         let (panel_x, panel_y) = overlay::CORNER;
@@ -1373,7 +1374,7 @@ impl World {
         self.canvas.get().veil = sums.map(|sum| u8::try_from(sum / count.max(1)).unwrap_or(u8::MAX));
         let unpacked = self.eclock();
         let front_map = display.bit_map(1 - display.back());
-        // SAFETY: due BitMap di 640 × 512 a 6 piani, e quella sullo schermo è nera.
+        // SAFETY: two 640 × 512 BitMaps with 6 planes, and the one on screen is black.
         unsafe {
             self.gfx.blt_bit_map(
                 back,
@@ -1429,20 +1430,20 @@ impl World {
                 };
             }
         }
-        // I fiori per gli sprite: tutti i fotogrammi già a piani, decompressi una volta per la
-        // stagione.
+        // The flowers for the sprites: all the frames already planar, unpacked once for the
+        // season.
         self.canvas.get().unpack_frames(banks.as_ref());
         if let Some(sheet) = Sheet::parse(assets::digits()) {
             let _ = unpack(sheet.packed, self.digits.bytes());
         }
         self.capture(&painting);
-        // Il blocco è libero: arriva, mentre si gioca, la stagione che verrà.
+        // The block is free: the coming season arrives while the game runs.
         let next = look::painting(self.start.after(self.game.seasons_passed().saturating_add(1)));
         self.loader.start(next);
     }
 
-    /// La stagione `shown` nel blocco, letta se serve, e la testa del suo dipinto nei colori.
-    /// Falso se non si legge.
+    /// Season `shown` in the block, read if needed, and the head of its painting in the colours.
+    /// False if it cannot be read.
     fn bring_season(&mut self) -> bool {
         let Ok(season) = self.loader.wait(self.shown) else {
             return false;
@@ -1455,17 +1456,17 @@ impl World {
         self.loader.keep_head(head)
     }
 
-    /// Il dipinto a piani sotto il campo e sotto l'ema, in Chip RAM.
+    /// The planar painting under the field and under the ema, in Chip RAM.
     fn under_surfaces(&self) -> (Surface, Surface) {
         let base = self.planar.read().as_ptr() as u32;
-        #[allow(clippy::cast_possible_truncation, reason = "30 e 16 byte")]
+        #[allow(clippy::cast_possible_truncation, reason = "30 and 16 bytes")]
         (
             Surface { base: base + Planar::FIELD as u32, row_bytes: Planar::FIELD_ROW as u16 },
             Surface { base: base + Planar::EMA as u32, row_bytes: Planar::EMA_ROW as u16 },
         )
     }
 
-    /// Le immagini del campo in `range`, dalla tavola dei fiori, in Chip RAM.
+    /// The field images in `range`, from the flower sheet, in Chip RAM.
     fn build_cookies(&mut self, range: core::ops::Range<usize>) {
         let canvas = self.canvas.get();
         let stride = canvas.stride;
@@ -1486,8 +1487,8 @@ impl World {
             };
             let at = Planar::COOKIES + index * Planar::COOKIE;
             let bytes = Cookie::bytes(CELL_WORDS, SIDE);
-            // SAFETY: il blocco è lungo Planar::SIZE, e il blitter non lo legge adesso: la coda si
-            // aspetta prima di ogni cambio di buffer, e le immagini si rifanno solo prima di disegnare.
+            // SAFETY: the block is Planar::SIZE long, and the blitter does not read it now: the queue
+            // is waited for before every buffer swap, and the images are redone only before drawing.
             let (image, mask) = unsafe {
                 (
                     core::slice::from_raw_parts_mut(base.add(at), bytes),
@@ -1495,7 +1496,7 @@ impl World {
                 )
             };
             Cookie::build(image, mask, (pixels, stride), (SIDE, SIDE), CELL_WORDS, map);
-            #[allow(clippy::cast_possible_truncation, reason = "indirizzi e misure di Chip RAM")]
+            #[allow(clippy::cast_possible_truncation, reason = "Chip RAM addresses and sizes")]
             {
                 canvas.cookies[index] = Cookie {
                     image: base as u32 + at as u32,
@@ -1507,13 +1508,13 @@ impl World {
         }
     }
 
-    /// I quadrati di atterraggio in Chip RAM: la maschera, e per ogni posto il colore pieno del suo
-    /// tono chiaro, uno dei colori dei fiori della stagione.
+    /// The landing squares in Chip RAM: the mask, and for each place the solid colour of its light
+    /// tone, one of the colours of the season's flowers.
     fn build_squares(&mut self) {
         let canvas = self.canvas.get();
         let base = self.planar.bytes().as_mut_ptr();
         let at = |offset: usize, bytes: usize| {
-            // SAFETY: dentro il blocco, lungo Planar::SIZE; il blitter non lo legge adesso, come in
+            // SAFETY: inside the block, Planar::SIZE long; the blitter does not read it now, as in
             // `build_cookies`.
             unsafe { core::slice::from_raw_parts_mut(base.add(offset), bytes) }
         };
@@ -1521,7 +1522,7 @@ impl World {
         for (place, square) in canvas.squares.iter_mut().enumerate() {
             let offset = Planar::SOLIDS + place * Square::SOLID_BYTES;
             Square::solid(at(offset, Square::SOLID_BYTES), canvas.tones[place][0]);
-            #[allow(clippy::cast_possible_truncation, reason = "indirizzi di Chip RAM")]
+            #[allow(clippy::cast_possible_truncation, reason = "Chip RAM addresses")]
             {
                 *square =
                     Square { mask: base as u32 + Planar::MASKS as u32, solid: base as u32 + offset as u32 };
@@ -1529,7 +1530,7 @@ impl World {
         }
     }
 
-    /// Le immagini delle cifre, dalla tavola delle cifre, in Chip RAM.
+    /// The digit images, from the digit sheet, in Chip RAM.
     fn build_digits(&mut self) {
         let (Some(metrics), Some(sheet)) =
             (Metrics::parse(assets::metrics()), Sheet::parse(assets::digits()))
@@ -1547,7 +1548,7 @@ impl World {
             };
             let at = usize::from(cy) * sheet.width() + usize::from(cx);
             let pixels = self.digits.read().get(at..).unwrap_or(&[]);
-            // SAFETY: il blocco ha posto per DIGITS immagini con maschera; il blitter non lo legge.
+            // SAFETY: the block has room for DIGITS images with masks; the blitter does not read it.
             let (image, mask) = unsafe {
                 (
                     core::slice::from_raw_parts_mut(base.add(2 * index * bytes), bytes),
@@ -1555,7 +1556,7 @@ impl World {
                 )
             };
             Cookie::build(image, mask, (pixels, sheet.width()), (cell.0, cell.1.min(rows)), words, None);
-            #[allow(clippy::cast_possible_truncation, reason = "indirizzi e misure di Chip RAM")]
+            #[allow(clippy::cast_possible_truncation, reason = "Chip RAM addresses and sizes")]
             {
                 canvas.digit_cookies[index] = Cookie {
                     image: base as u32 + (2 * index * bytes) as u32,
@@ -1567,8 +1568,8 @@ impl World {
         }
     }
 
-    /// I colori del dipinto e quello che il gioco ricava dalla stagione: i fiori colore per
-    /// colore per gli sprite, i toni di ogni tipo, la luce e il velo per lo sboccio.
+    /// The painting's colours and what the game derives from the season: the flowers colour by
+    /// colour for the sprites, the tones of each kind, the light and the veil for the bloom.
     fn capture(&mut self, painting: &Painting) {
         let canvas = self.canvas.get();
         let stride = canvas.stride;
@@ -1595,8 +1596,8 @@ impl World {
             }
         }
         Indexed::of(cell(FROST_COLUMN, frame_row(Frame::Bud)), stride).count(&mut canvas.open_usage[PLACES]);
-        // I banchi delle coppie di due tipi: i colori usati dai due posti insieme, nell'ordine che
-        // non conta.
+        // The banks of the pairs of two kinds: the colours used by the two places together, in an
+        // order that does not matter.
         for pivot in 0..PLACES {
             for satellite in pivot + 1..PLACES {
                 let mut usage = canvas.usage[pivot];
@@ -1618,14 +1619,14 @@ impl World {
         self.build_cookies(0..BLOSSOMS + 1);
         self.build_squares();
         self.build_digits();
-        // I colori: i fissi, e gli insiemi delle fasce nel copper.
+        // The colours: the fixed ones, and the band sets in the copper.
         for (index, rgb) in self.colours.screen.iter_mut().take(FIXED).enumerate() {
             *rgb = painting.fixed(index);
         }
         self.colours.dirty = true;
     }
 
-    /// Mette i colori, alla luce della dissolvenza, nel programma del copper e nella palette.
+    /// Puts the colours, at the fade's light, into the copper program and into the palette.
     fn load_colours(&mut self) {
         let Some(painting) = Painting::parse(self.loader.head()) else {
             return;
@@ -1636,7 +1637,7 @@ impl World {
         for (slot, rgb) in all.iter_mut().zip(&colours.screen) {
             *slot = *rgb;
         }
-        // La prima fascia, nella palette di sistema: il copper la ricarica uguale in cima.
+        // The first band, in the system palette: the copper reloads it the same at the top.
         for (slot, set) in copper::sets_in_band(0).into_iter().enumerate() {
             for index in 0..copper::GROUP {
                 all[copper::colour_of(slot, index)] = painting.colour(set, index);
@@ -1651,8 +1652,8 @@ impl World {
         colours.copper_colours(true);
     }
 
-    /// Se i colori sono cambiati, li porta nella `UCopList` e nella palette di sistema: arrivano
-    /// sullo schermo con il prossimo cambio di buffer.
+    /// If the colours changed, brings them into the `UCopList` and into the system palette: they
+    /// reach the screen with the next buffer swap.
     fn flush_colours(&mut self, display: &mut Display) {
         if self.colours.dirty {
             self.load_colours();
@@ -1671,7 +1672,7 @@ impl World {
         }
     }
 
-    /// Le misure di un giro: nel momento della partita, e nel pannello se è acceso.
+    /// The measures of a loop: in the game's moment, and in the panel if it is on.
     fn record(&mut self, sample: &Sample, reprepared: bool, begin: u32, frequency: u32) {
         let moment = &mut self.stats.moments[self.moment() as usize];
         moment.fields += 1;
@@ -1691,7 +1692,7 @@ impl World {
         if self.debug.mode != Mode::Off
             && self.debug.field(sample, begin.wrapping_sub(self.previous_begin), frequency)
         {
-            // SAFETY: il nostro task, con la pila segnata all'inizio.
+            // SAFETY: our task, with the stack marked at the start.
             let used = unsafe { stack::used(exec::this_task()) };
             let state = State { stack: (used, STACK), moment: self.moment().name() };
             self.debug.finish(&state, frequency);
@@ -1722,8 +1723,8 @@ impl World {
             self.bar(display, overlay::bar::COMMIT);
             let parity = Display::parity();
             let reprepared = self.prepared != Some(parity);
-            // Dopo un semiquadro saltato le catene si rifanno di corsa: prima la coppia e i
-            // quadrati, scritti subito, perché non arrivino tardi; poi i petali, che costano di più.
+            // After a skipped field the chains are redone in a hurry: first the pair and the
+            // squares, written at once, so that they do not arrive late; then the petals, which cost more.
             if reprepared {
                 self.prepare_pair(parity);
             }
@@ -1752,7 +1753,7 @@ impl World {
                 }
             }
             self.release_banks(display);
-            // La stagione che verrà, se arriva dal disco: un passo della lettura.
+            // The coming season, if it is arriving from disk: one step of the reading.
             self.loader.poll();
             let ticked = self.eclock();
             let (mut drawn, mut coloured) = (ticked, ticked);
@@ -1770,7 +1771,7 @@ impl World {
                 self.flush_colours(display);
                 coloured = self.eclock();
             }
-            // Gli sprite del prossimo semiquadro mentre il blitter finisce il fotogramma.
+            // The sprites of the next field while the blitter finishes the frame.
             self.merged_wait = self.merged_wait.saturating_sub(1);
             self.petal_wait = self.petal_wait.saturating_sub(1);
             self.bar(display, overlay::bar::SPRITES);
@@ -1804,10 +1805,10 @@ impl World {
         }
     }
 
-    /// Vero se questo giro disegna: uno su due. Se però i tick del core hanno già preso molto del
-    /// semiquadro, `elapsed` tick dell'EClock dal vertical blank, come quando atterra una coppia,
-    /// il fotogramma passa al giro dopo, una volta sola, e da lì si riparte uno su due. Solo dove
-    /// di solito il disegno sta nel semiquadro: sull'A1200 di serie non servirebbe.
+    /// True if this loop draws: one in two. If, however, the core's ticks have already taken much
+    /// of the field, `elapsed` EClock ticks since the vertical blank, as when a pair lands, the
+    /// frame passes to the next loop, once only, and from there it starts again one in two. Only
+    /// where the drawing usually fits in the field: on the stock A1200 it would not help.
     fn draw_now(&mut self, elapsed: u32, frequency: u32) -> bool {
         self.field_count = self.field_count.wrapping_add(1);
         if self.field_count % 2 != 0 {
@@ -1824,8 +1825,8 @@ impl World {
         true
     }
 
-    /// Un tick del core. Nella dimostrazione i pulsanti sono quelli della partita di riferimento,
-    /// e dopo i suoi 20 000 tick esce: 0 se l'impronta è quella del Mac, 10 se no.
+    /// A tick of the core. In the demo the buttons are those of the reference game, and after its
+    /// 20 000 ticks it exits: 0 if the fingerprint is the Mac's, 10 if not.
     fn tick(&mut self, buttons: Buttons) -> Option<i32> {
         let buttons = match &mut self.demo {
             Some(demo) => reference_buttons(&mut demo.buttons),
@@ -1876,8 +1877,8 @@ impl World {
         Some(if fingerprint == REFERENCE_FINGERPRINT { RETURN_OK } else { RETURN_ERROR })
     }
 
-    /// Un passo del cambio di stagione: tutti i colori si spengono, si cambia dipinto a schermo
-    /// nero, e si riaccendono.
+    /// A step of the season change: all the colours fade out, the painting is changed with the
+    /// screen black, and they fade back in.
     fn fade_step(&mut self, display: &mut Display) {
         self.fade = match self.fade {
             Fade::Still => Fade::Still,
@@ -1893,7 +1894,7 @@ impl World {
                     return;
                 }
                 self.paint(display);
-                // Il dipinto nuovo è in tutti e due i buffer, senza niente sopra.
+                // The new painting is in both buffers, with nothing on top.
                 let canvas = self.canvas.get();
                 canvas.drawn.repaint();
                 canvas.synced = [false; 2];
@@ -1919,7 +1920,7 @@ impl World {
         };
     }
 
-    /// Un tick dello sboccio: il suo tempo, e i petali quando finisce la carica.
+    /// A tick of the bloom: its time, and the petals when the charge ends.
     fn bloom_tick(&mut self) {
         let gust = self.gust();
         let Some(run) = &mut self.bloom else {
@@ -1936,12 +1937,12 @@ impl World {
         self.blow_petals(&run);
     }
 
-    /// La raffica o l'onda in corso nel core, se c'è.
+    /// The gust or wave in progress in the core, if any.
     fn gust(&self) -> Option<u32> {
         matches!(self.game.phase(), Phase::Clearing(_) | Phase::Sweeping).then_some(self.gusts)
     }
 
-    /// I petali di uno sboccio: del tipo con più celle, qualcuno per cella, con i suoi colori sullo
+    /// The petals of a bloom: of the kind with the most cells, a few per cell, with its colours on
     /// sprite 6.
     fn blow_petals(&mut self, run: &BloomRun) {
         let Some(most) = (0..KINDS).filter(|&kind| run.counts[kind] > 0).max_by_key(|&kind| run.counts[kind])
@@ -1961,7 +1962,7 @@ impl World {
             self.colours.copper = true;
             self.petal_wait = 4;
         }
-        // Due petali per cella, uno se le celle sono tante.
+        // Two petals per cell, one if there are many cells.
         let each = if cells * 2 <= petals::MAX { 2 } else { 1 };
         let stride = (cells * each).div_ceil(petals::MAX).max(1);
         let wanted = u8::try_from(most + 1).unwrap_or(0);
@@ -1978,9 +1979,9 @@ impl World {
         }
     }
 
-    /// Lo sboccio di questo quadro: finisce quello di prima quando nessuna cella ha più i suoi
-    /// colori, ne comincia uno se il core ha una raffica, lo prepara, e i colori riservati vanno
-    /// al punto giusto del lampo o della dissolvenza.
+    /// This frame's bloom: the previous one ends when no cell has its colours any more, one starts
+    /// if the core has a gust, it is prepared, and the reserved colours go to the right point of
+    /// the flash or of the fade.
     fn update_bloom(&mut self) {
         let gust = self.gust();
         if let Some(run) = self.bloom
@@ -2026,8 +2027,8 @@ impl World {
         }
     }
 
-    /// Quali fiori il vento porta via, poi i colori riservati e la tavola dei colori: due pezzi,
-    /// in due quadri.
+    /// Which flowers the wind blows away, then the reserved colours and the colour table: two
+    /// pieces, in two frames.
     fn prepare_bloom(&mut self, run: &mut BloomRun) {
         if run.step == Step::Scan {
             let phase = self.game.phase();
@@ -2069,8 +2070,8 @@ impl World {
             run.step = Step::Images(0);
             return;
         }
-        // I fiori portati via, nei colori nuovi: solo i tipi della raffica, uno per fotogramma.
-        // La coda dei blit è ferma: si disegna dopo.
+        // The flowers blown away, in the new colours: only the kinds of the gust, one per frame.
+        // The blit queue is idle: they are drawn afterwards.
         while let Step::Images(next) = run.step
             && usize::from(next) < KINDS
         {
@@ -2081,7 +2082,7 @@ impl World {
                 return;
             }
         }
-        // Il primo quadro dello sboccio è il fiore com'era.
+        // The bloom's first frame is the flower as it was.
         for (&slot, &rgb) in bloom::SLOTS.iter().zip(&run.start) {
             self.colours.screen[slot] = rgb;
         }
@@ -2091,7 +2092,7 @@ impl World {
         run.ready_at = run.ticks;
     }
 
-    /// Il banco della coppia dei posti `places`: i suoi colori nei banchi degli sprite.
+    /// The bank of the pair of places `places`: its colours in the sprite banks.
     fn choose_bank(&mut self, places: (u8, u8)) {
         let canvas = self.canvas.get();
         let (pivot, satellite) = (usize::from(places.0) % PLACES, usize::from(places.1) % PLACES);
@@ -2101,25 +2102,25 @@ impl World {
                 canvas.shifted[usize::from(colour) % 64];
         }
         canvas.bank_for = Some(places);
-        // Le immagini nel banco fuso di prima non valgono più; quelle nei banchi dei fiori sì.
+        // The images in the previous merged bank are no longer valid; those in the flower banks are.
         for held in &mut canvas.flowers {
             if held.is_some_and(|(_, merged)| merged) {
                 *held = None;
             }
         }
         self.colours.copper = true;
-        // I colori arrivano con il prossimo cambio di buffer: fino ad allora il banco fuso non si
-        // usa.
+        // The colours arrive with the next buffer swap: until then the merged bank is not
+        // used.
         self.merged_wait = 3;
         self.merges.pairs += 1;
     }
 
-    /// Prima di aspettare il vertical blank: se il giro è finito dopo l'ultimo, il semiquadro che
-    /// si aspetta ha la parità di quello in cui il giro è cominciato, e le catene pronte sono per
-    /// l'altra. Si rifanno ora, mentre si aspetta: dopo il vertical blank, sull'A1200 di serie,
-    /// arrivavano tardi quasi sempre. Se mentre si rifanno passa un altro vertical blank, si
-    /// rifanno ancora una volta: il semiquadro che si aspetta è di nuovo l'altro, e c'è tutto il
-    /// semiquadro per prepararlo.
+    /// Before waiting for the vertical blank: if the loop ended after the last one, the field
+    /// being waited for has the parity of the one in which the loop started, and the chains ready
+    /// are for the other one. They are redone now, while waiting: after the vertical blank, on the
+    /// stock A1200, they arrived late almost always. If another vertical blank passes while they
+    /// are being redone, they are redone once more: the field being waited for is the other one
+    /// again, and there is the whole field to prepare it.
     fn prepare_late(&mut self, display: &mut Display) {
         for _ in 0..2 {
             let next = Display::parity() ^ 1;
@@ -2132,20 +2133,20 @@ impl World {
         }
     }
 
-    /// Le catene degli sprite per il semiquadro `parity`: la coppia che cade, al pixel, i quadrati
-    /// e i petali.
+    /// The sprite chains for field `parity`: the falling pair, to the pixel, the squares and the
+    /// petals.
     fn prepare_sprites(&mut self, parity: u8, display: &mut Display) {
         self.prepare_pair(parity);
         self.place_banks(display);
         self.prepare_petals(parity);
     }
 
-    /// Mette i banchi della coppia preparati da [`World::prepare_pair`] nel programma del copper,
-    /// e i loro blocchi nell'area libera delle liste, se cambiano: dopo il vertical blank restano
-    /// le parole dei posti fissi e i salti ([`World::commit_pair`]).
+    /// Puts the pair's banks prepared by [`World::prepare_pair`] into the copper program, and their
+    /// blocks into the free area of the lists, if they change: after the vertical blank only the
+    /// words of the fixed slots and the jumps are left ([`World::commit_pair`]).
     fn place_banks(&mut self, display: &mut Display) {
         let canvas = self.canvas.get();
-        // I banchi che aspettano hanno i loro blocchi nell'area libera: non si toccano.
+        // The waiting banks have their blocks in the free area: they are not touched.
         if canvas.pending.held.is_some() || canvas.committed && canvas.plan.same(&canvas.written) {
             return;
         }
@@ -2158,13 +2159,13 @@ impl World {
         canvas.committed = true;
     }
 
-    /// Scrive le catene della coppia, e i suoi banchi lungo lo schermo nelle liste del copper,
-    /// subito dopo il vertical blank: vero se si è finito tardi, e allora i banchi aspettano che il
-    /// fascio passi la coppia ([`World::release_banks`]). Dei banchi qui ci sono solo le
-    /// parole dei posti fissi e i salti: i blocchi sono già scritti ([`World::place_banks`]), se non si
-    /// è saltato un semiquadro.
+    /// Writes the pair's chains, and its banks down the screen in the copper lists, right after
+    /// the vertical blank: true if it finished late, and then the banks wait for the beam to pass
+    /// the pair ([`World::release_banks`]). Of the banks, only the words of the fixed slots and the
+    /// jumps are here: the blocks are already written ([`World::place_banks`]), unless a field was
+    /// skipped.
     fn commit_pair(&mut self, display: &mut Display) -> bool {
-        // I banchi rimandati dal semiquadro prima, con le sue catene, prima di quelle nuove.
+        // The banks put off from the previous field, with its chains, before the new ones.
         if self.canvas.get().pending.held.is_some() {
             self.apply_banks(display);
         }
@@ -2172,13 +2173,13 @@ impl World {
         let mut first = canvas.writes;
         first[PETALS] = Write::Keep;
         let late = display.commit(&first, &canvas.chains, &mut self.colours.program);
-        // Dopo un semiquadro saltato i banchi si mettono solo ora, dopo le catene.
+        // After a skipped field the banks are put in only now, after the chains.
         self.place_banks(display);
         let now = self.eclock();
         let canvas = self.canvas.get();
         if canvas.pending.ready {
             if late {
-                // Gli sprite di questo semiquadro restano quelli di prima, e così i loro banchi.
+                // The sprites of this field stay those of before, and so do their banks.
                 let bottom = canvas.pending.bottom.max(canvas.written.lines.1);
                 canvas.pending.held = Some(Held { parity: Display::parity(), at: now, bottom });
                 self.release_banks(display);
@@ -2189,7 +2190,7 @@ impl World {
         late
     }
 
-    /// Scrive nelle liste i banchi preparati: le parole dei posti fissi, poi i salti ai blocchi.
+    /// Writes the prepared banks into the lists: the words of the fixed slots, then the jumps to the blocks.
     fn apply_banks(&mut self, display: &mut Display) {
         let canvas = self.canvas.get();
         let program = &mut self.colours.program;
@@ -2223,8 +2224,8 @@ impl World {
         merges.most = merges.most.max(blocks);
     }
 
-    /// Scrive i banchi che aspettano ([`Held`]) appena il fascio ha passato la coppia nel loro
-    /// semiquadro, o se il semiquadro è già finito.
+    /// Writes the waiting banks ([`Held`]) as soon as the beam has passed the pair in their field,
+    /// or if the field is already over.
     fn release_banks(&mut self, display: &mut Display) {
         let Some(held) = self.canvas.get().pending.held else {
             return;
@@ -2236,10 +2237,10 @@ impl World {
         }
     }
 
-    /// Le catene della coppia per il semiquadro `parity`, e i banchi da cui prendono i colori: ogni
-    /// fiore il suo, riga per riga, e dove due fiori diversi stanno sulle stesse righe il cambio a
-    /// metà riga nel vuoto tra loro ([`sprite::plan`]). Solo se in una riga non c'è un punto la
-    /// coppia prende il banco fuso, scelto quando nasce una coppia di due tipi.
+    /// The pair's chains for field `parity`, and the banks they take their colours from: each
+    /// flower its own, line by line, and where two different flowers are on the same lines the
+    /// mid-line switch in the gap between them ([`sprite::plan`]). Only if a line has no point does
+    /// the pair take the merged bank, chosen when a pair of two kinds is born.
     fn prepare_pair(&mut self, parity: u8) {
         let pair = self.look.pair(&self.game, self.pace.fifths());
         let now = pair.map(|(place, _)| (place.kinds.pivot.index(), place.kinds.satellite.index()));
@@ -2247,14 +2248,14 @@ impl World {
         let bank_for = self.canvas.get().bank_for;
         match (now, next) {
             (Some(now), _) if now.0 != now.1 && bank_for != Some(now) => self.choose_bank(now),
-            // Senza coppia, i colori della prossima arrivano prima di lei.
+            // Without a pair, the colours of the next one arrive before it.
             (None, Some(next)) if next.0 != next.1 && bank_for != Some(next) => self.choose_bank(next),
             _ => {}
         }
         let ready = self.merged_wait == 0 && now.is_some() && self.canvas.get().bank_for == now;
         let canvas = self.canvas.get();
         let origin = Origin::PAL;
-        // Dove si vede ogni fiore: il perno negli sprite 2 e 3, davanti, il satellite nei 4 e 5.
+        // Where each flower is seen: the pivot in sprites 2 and 3, in front, the satellite in 4 and 5.
         let placed: [Option<Seen>; 2] = core::array::from_fn(|flower| {
             pair.and_then(|(place, frame)| {
                 let (corner, kind, half) = if flower == 0 {
@@ -2266,8 +2267,8 @@ impl World {
             })
         });
         let sheet = self.sheet.read();
-        // Gli estremi delle righe dei fiori: arrivano con l'immagine nel banco del fiore, che si
-        // fa solo per un fiore nuovo; quella nel banco fuso ha gli stessi estremi.
+        // The row extents of the flowers: they come with the image in the flower's bank, which
+        // is made only for a new flower; the one in the merged bank has the same extents.
         for (flower, seen) in placed.iter().enumerate() {
             if let Some((_, _, _, kind, frame)) = seen {
                 let flower_of = Flower { place: *kind, frame: *frame };
@@ -2330,8 +2331,8 @@ impl World {
         }
     }
 
-    /// La catena dei petali, sullo sprite 6, per il semiquadro `parity`: più pezzi che cambiano a
-    /// ogni semiquadro, la catena intera.
+    /// The petal chain, on sprite 6, for field `parity`: several pieces that change every field,
+    /// the whole chain.
     fn prepare_petals(&mut self, parity: u8) {
         let canvas = self.canvas.get();
         let origin = Origin::PAL;
@@ -2350,16 +2351,16 @@ impl World {
         }
     }
 
-    /// Il fotogramma nel buffer di dietro: l'ema e le celle cambiate, con i blit in coda, che il
-    /// blitter fa mentre la CPU va avanti; [`Display::swap`] li aspetta. Poi il pannello di debug,
-    /// con la CPU.
+    /// The frame in the back buffer: the ema and the changed cells, with the blits queued, which
+    /// the blitter does while the CPU goes on; [`Display::swap`] waits for them. Then the debug
+    /// panel, with the CPU.
     fn draw(&mut self, display: &mut Display) {
         let back = display.back();
         let whole = self.redraw[back];
         if whole {
-            // Il dipinto nuovo è già nei piani di tutti e due i buffer ([`Self::paint`]), e celle ed
-            // ema sono già dimenticate in tutti e due: qui si rifanno tutte le celle, senza limite,
-            // e il pannello.
+            // The new painting is already in the planes of both buffers ([`Self::paint`]), and
+            // cells and ema are already forgotten in both: here all the cells are redone, without
+            // a limit, and the panel.
             self.redraw[back] = false;
             let canvas = self.canvas.get();
             canvas.debug_stale[back] = self.debug.mode != Mode::Off;
@@ -2374,9 +2375,9 @@ impl World {
             canvas.ema_from = Some(key);
             canvas.ema_synced = [false; 2];
         }
-        // L'ema si rifà solo se è cambiata da quando il buffer l'ha presa, o se è ridipinto.
+        // The ema is redone only if it changed since the buffer took it, or if it is repainted.
         if whole || !canvas.ema_synced[back] {
-            // La lista degli sprite tiene solo le anteprime: le celle vengono dalla partita, sotto.
+            // The sprite list keeps only the previews: the cells come from the game, below.
             canvas.frame_sprites.clear();
             look::previews_into(&self.game, &mut canvas.frame_sprites);
             let ema = Ema::of(canvas.frame_sprites.as_slice(), self.game.score());
@@ -2393,11 +2394,11 @@ impl World {
         self.update_bloom();
         let gust = self.gust();
         let canvas = self.canvas.get();
-        // Finché lo sboccio non ha i colori, i fiori che il vento porta via restano come sono.
+        // Until the bloom has its colours, the flowers the wind blows away stay as they are.
         let unblown = gust.is_some() && self.bloom.is_none_or(|run| Some(run.gust) != gust || !run.ready);
-        // Le pile delle celle direttamente dalla partita, senza la lista degli sprite: nel campo,
-        // senza la coppia, ogni sprite sta fermo nella sua cella. Si rifanno solo quelle che
-        // cambiano ([`field::Cells`]).
+        // The cell stacks straight from the game, without the sprite list: in the field, without
+        // the pair, every sprite stays still in its cell. Only those that change are redone
+        // ([`field::Cells`]).
         if canvas.cells.update(&self.game, unblown, &mut canvas.frame_stacks, &mut canvas.unsettled) {
             canvas.settled = false;
         }
@@ -2427,8 +2428,8 @@ impl World {
         };
         let (cookies, landing) = (canvas.cookies, canvas.squares);
         let cookie = |sprite: Sprite| field_image(sprite, &cookies, &landing);
-        // Il buffer ha già le celle di `composed` se non sono cambiate da quando le ha prese: si
-        // guardano solo quelle cambiate, o tutte se il buffer è ridipinto.
+        // The buffer already has the cells of `composed` if they have not changed since it took
+        // them: only the changed ones are looked at, or all of them if the buffer is repainted.
         if whole || !canvas.synced[back] {
             let stale = &mut canvas.stale[back];
             for (index, want) in canvas.composed.iter().enumerate() {
@@ -2446,10 +2447,10 @@ impl World {
             canvas.synced[back] = true;
         }
         display.queue().start();
-        // Il pannello di debug, o il dipinto che torna al suo posto, con la CPU mentre il blitter
-        // lavora altrove.
+        // The debug panel, or the painting coming back in its place, with the CPU while the
+        // blitter works elsewhere.
         if canvas.debug_stale[back] {
-            // SAFETY: il buffer è una BitMap a 6 piani.
+            // SAFETY: the buffer is a BitMap with 6 planes.
             let planes = unsafe { Planes::of(display.bit_map(back)) };
             planes.write(
                 &canvas.debug_pixels,
@@ -2462,7 +2463,7 @@ impl World {
         }
     }
 
-    /// D: il livello di debug passa al modo dopo. Spento, il pannello torna dipinto.
+    /// D: the debug layer moves to the next mode. When off, the panel goes back to the painting.
     fn toggle_debug(&mut self) {
         self.debug.mode = self.debug.mode.next();
         let canvas = self.canvas.get();
@@ -2474,19 +2475,19 @@ impl World {
         canvas.debug_stale = [true; 2];
     }
 
-    /// La barra di debug: `COLOR00` prende il colore della fase, se è accesa.
+    /// The debug bar: `COLOR00` takes the colour of the phase, if it is on.
     fn bar(&self, display: &Display, rgb: u16) {
         if self.debug.mode == Mode::Bar {
             display.bar(rgb);
         }
     }
 
-    /// Il colore 0 vero, a 12 bit, per il tempo in cui il ciclo aspetta.
+    /// The real colour 0, in 12 bits, for the time in which the loop waits.
     fn paper_bar(&self) -> u16 {
         copper::split(self.colours.screen[0]).0
     }
 
-    /// Il momento della partita, per le misure.
+    /// The moment of the game, for the measures.
     fn moment(&self) -> Moments {
         if self.fade != Fade::Still {
             Moments::Change
@@ -2499,13 +2500,13 @@ impl World {
         }
     }
 
-    /// Le misure della velocità, sulla console dell'emulatore.
+    /// The speed measures, on the emulator's console.
     fn report(&self) {
         if self.timer.is_none() {
             return;
         }
         let stats = &self.stats;
-        // SAFETY: il nostro task, con la pila segnata all'inizio.
+        // SAFETY: our task, with the stack marked at the start.
         let used = unsafe { stack::used(exec::this_task()) };
         debug::print(b"stack used %ld of %ld\n\0", &[used, STACK]);
         debug::print(b"copper mismatches %ld\n\0", &[stats.copper_wrong]);
@@ -2537,7 +2538,7 @@ impl World {
     }
 }
 
-/// Il colore dello schermo del pixel `pixel` del dipinto alla riga `y`.
+/// The screen colour of pixel `pixel` of the painting on row `y`.
 fn colour_at(painting: &Painting, pixel: u8, y: usize) -> Rgb {
     let pixel = usize::from(pixel);
     if pixel < copper::PAINTING_FIRST {
@@ -2548,16 +2549,16 @@ fn colour_at(painting: &Painting, pixel: u8, y: usize) -> Rgb {
     painting.colour(copper::sets_in_band(band)[slot % 2], index)
 }
 
-/// Ricompone le parti dell'ema che cambiano: sopra il dipinto, le anteprime nelle nicchie e il
-/// punteggio a pennello, centrato sulla carta.
-/// Le righe di una striscia come coppia, per [`Content`].
+/// Recomposes the parts of the ema that change: over the painting, the previews in the niches and
+/// the brushed score, centred on the paper.
+/// The lines of a strip as a pair, for [`Content`].
 fn span(lines: &core::ops::Range<usize>) -> (u16, u16) {
     (u16::try_from(lines.start).unwrap_or(u16::MAX), u16::try_from(lines.end).unwrap_or(u16::MAX))
 }
 
-/// I blit dell'ema `ema` nel buffer di dietro: copiato da quello mostrato, o rifatto dal dipinto
-/// sotto, con le anteprime e le cifre del punteggio sopra. Le superfici: dietro, davanti, il
-/// dipinto sotto l'ema.
+/// The blits of ema `ema` in the back buffer: copied from the one shown, or redone from the
+/// painting below, with the previews and the score digits on top. The surfaces: back, front, the
+/// painting under the ema.
 fn ema_blits(
     ema: &Ema,
     part: usize,
@@ -2578,7 +2579,7 @@ fn ema_blits(
     }
     let below = usize::from((part_top - EMA_CHANGING.y).cast_unsigned());
     push(Blit::copy(Spot { surface: under, word: 0, y: below }, target, EMA_WIDTH / 16, rows, all));
-    // Un'immagine nell'ema all'angolo (`x`, `y`) dello schermo: tagliata sopra e sotto.
+    // An image in the ema at corner (`x`, `y`) of the screen: clipped above and below.
     let mut put = |cookie: &Cookie, (x, y): (i16, i16)| {
         let (Ok(x), top) = (usize::try_from(x), isize::from(y)) else {
             return;
@@ -2592,7 +2593,7 @@ fn ema_blits(
             return;
         }
         let to = Spot { surface: back, word: x / 16, y: (top.cast_unsigned()) + first };
-        #[allow(clippy::cast_possible_truncation, reason = "da 0 a 15")]
+        #[allow(clippy::cast_possible_truncation, reason = "from 0 to 15")]
         push(Blit::cookie(cookie, first, bottom - first, to, (x % 16) as u16));
     };
     for placed in ema.previews.iter().flatten() {
@@ -2610,7 +2611,7 @@ fn ema_blits(
     let text = look::digits(ema.score, &mut buffer);
     let centre = u32::from(SCORE.0.cast_unsigned()) * 16;
     let mut pen = centre.saturating_sub(metrics.width(text) / 2);
-    // La cima delle cifre sta `baseline - DIGIT_HEIGHT` righe sotto la cima della cella.
+    // The top of the digits is `baseline - DIGIT_HEIGHT` rows below the top of the cell.
     let raise = metrics.baseline.saturating_sub(DIGIT_HEIGHT.cast_unsigned());
     for &character in text {
         let Some((_, advance)) = metrics.glyph(character) else {
@@ -2626,10 +2627,9 @@ fn ema_blits(
     }
 }
 
-/// Il joystick senza lowlevel.library: si leggono, senza scrivere, `JOY1DAT` e la porta A del
-/// CIA-A.
+/// The joystick without lowlevel.library: `JOY1DAT` and CIA-A port A are read, without writing.
 fn read_registers() -> Joystick {
-    // SAFETY: due registri in sola lettura, che ci sono su ogni Amiga.
+    // SAFETY: two read-only registers, which every Amiga has.
     unsafe {
         let joy1dat = core::ptr::read_volatile(0x00DF_F00C as *const u16);
         let ciaa = core::ptr::read_volatile(0x00BF_E001 as *const u8);

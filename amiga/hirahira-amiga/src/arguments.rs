@@ -1,26 +1,26 @@
-//! La riga di comando: `HiraHira DEMO` gioca da solo la partita di riferimento, e con
-//! `SPRING`, `SUMMER`, `AUTUMN` o `WINTER` la dimostrazione comincia in quella stagione del
-//! giardino. La stagione cambia solo il dipinto: la partita e la sua impronta restano le stesse.
-//! `NASTY` accende `BLTPRI` per il blitter, per misurarne l'effetto.
+//! The command line: `HiraHira DEMO` plays the reference game by itself, and with `SPRING`,
+//! `SUMMER`, `AUTUMN` or `WINTER` the demo starts in that season of the garden. The season changes
+//! only the painting: the game and its fingerprint stay the same. `NASTY` turns on `BLTPRI` for
+//! the blitter, to measure its effect.
 
 use hirahira_garden::Date;
 
-/// Che cosa chiede la riga di comando.
+/// What the command line asks for.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Arguments {
-    /// Vero se il gioco deve giocare da solo la partita di riferimento.
+    /// True if the game must play the reference game by itself.
     pub demo: bool,
-    /// La stagione di partenza della dimostrazione, da 0, primavera, a 3, inverno.
+    /// The season the demo starts in, from 0, spring, to 3, winter.
     pub season: u8,
-    /// `NASTY`: il blitter con `BLTPRI` acceso, per misurarlo.
+    /// `NASTY`: the blitter with `BLTPRI` on, to measure it.
     pub nasty: bool,
 }
 
-/// Le parole delle stagioni, nell'ordine del giardino.
+/// The season words, in the garden's order.
 const SEASONS: [&[u8]; 4] = [b"SPRING", b"SUMMER", b"AUTUMN", b"WINTER"];
 
 impl Arguments {
-    /// Legge le parole della riga di comando, senza badare a maiuscole e minuscole.
+    /// Reads the words of the command line, ignoring upper and lower case.
     #[must_use]
     pub fn parse(line: &[u8]) -> Self {
         let mut arguments = Self::default();
@@ -34,7 +34,7 @@ impl Arguments {
         arguments
     }
 
-    /// Un giorno della stagione di partenza della dimostrazione, nel 2026.
+    /// A day in the season the demo starts in, in 2026.
     #[must_use]
     pub const fn start(&self) -> Date {
         let month = match self.season {

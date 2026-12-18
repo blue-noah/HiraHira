@@ -1,19 +1,20 @@
-//! Gli asset delle stagioni dal disco: il dipinto, la tavola dei fiori e i fiori per gli sprite di
-//! una stagione, letti da `HiraHira.dat` accanto all'eseguibile ([`crate::assets`]).
+//! The season assets from disk: the painting, the flower sheet and the flowers for the sprites of
+//! one season, read from `HiraHira.dat` next to the executable ([`crate::assets`]).
 //!
-//! Nell'eseguibile i quattro dipinti e le loro tavole pesavano 640 KB, e sull'A1200 di serie,
-//! senza Fast RAM, stavano tutti in Chip RAM: con lo schermo aperto ne restavano liberi 21 KB.
-//! Ora c'è un solo blocco, grande quanto la stagione più grande, che tiene una stagione alla
-//! volta: quella da dipingere, e appena dipinta la prossima, letta mentre si gioca.
+//! In the executable the four paintings and their sheets weighed 640 KB, and on the stock A1200,
+//! without Fast RAM, they all sat in Chip RAM: with the screen open, 21 KB were left free. Now
+//! there is a single block, as large as the largest season, which holds one season at a time: the
+//! one to paint and, as soon as it is painted, the next one, read while the game runs.
 //!
-//! La lettura della prossima non ferma il gioco: si mandano al gestore del file i pacchetti di
-//! AmigaDOS, `ACTION_SEEK` e poi `ACTION_READ`, senza aspettare la risposta, e a ogni semiquadro
-//! si guarda se è arrivata ([`Loader::poll`]). Il gestore e trackdisk.device lavorano nei loro
-//! task, la CPU per il gioco resta quasi tutta. Solo all'inizio, o se la stagione arriva prima
-//! della sua lettura, si aspetta ([`Loader::wait`]).
+//! Reading the next one does not stop the game: the AmigaDOS packets, `ACTION_SEEK` and then
+//! `ACTION_READ`, are sent to the file's handler without waiting for the reply, and every field
+//! the game looks whether it has arrived ([`Loader::poll`]). The handler and trackdisk.device work
+//! in their own tasks, and the game keeps almost all the CPU. Only at the start, or if the season
+//! comes before it has been read, does the game wait ([`Loader::wait`]).
 //!
-//! Dopo il blocco, la testa del dipinto a schermo, con le sue misure e i suoi colori: serve per
-//! tutta la stagione, anche quando nel blocco arriva già la stagione dopo ([`Loader::keep_head`]).
+//! After the block, the head of the painting on screen, with its sizes and its colours: it serves
+//! the whole season, even when the next season is already arriving in the block
+//! ([`Loader::keep_head`]).
 
 use crate::assets;
 use crate::sys::dos::Dos;
@@ -22,26 +23,26 @@ use crate::sys::{Ptr, exec, offsets, peek32, poke16, poke32};
 const ACTION_READ: u32 = 82;
 const ACTION_SEEK: u32 = 1008;
 const OFFSET_BEGINNING: u32 = u32::MAX;
-/// La misura del messaggio nel pacchetto, per `mn_Length`.
-#[allow(clippy::cast_possible_truncation, reason = "68 byte")]
+/// The size of the message in the packet, for `mn_Length`.
+#[allow(clippy::cast_possible_truncation, reason = "68 bytes")]
 const MESSAGE_LENGTH: u16 = offsets::STANDARD_PACKET_SIZE as u16;
-/// I byte della testa di un dipinto, misure e colori senza i pixel: 912 nei dipinti del giardino.
+/// The bytes of the head of a painting, sizes and colours without the pixels: 912 in the garden paintings.
 const HEAD_BYTES: u32 = 1024;
-/// Dove sta, nella testa, la misura dei pixel compressi.
+/// Where, in the head, the size of the packed pixels is.
 const PACKED_AT: usize = 20;
 
-/// Che cosa fa il pacchetto.
+/// What the packet does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Step {
-    /// Niente in viaggio.
+    /// Nothing in flight.
     Idle,
-    /// Si sposta all'inizio della stagione.
+    /// Moves to the start of the season.
     Seek,
-    /// Legge la stagione.
+    /// Reads the season.
     Read,
 }
 
-/// Il file dei dati aperto, il pacchetto e il blocco della stagione.
+/// The open data file, the packet and the season block.
 pub struct Loader {
     dos: Dos,
     file: u32,
@@ -50,23 +51,23 @@ pub struct Loader {
     buffer: Ptr,
     size: u32,
     step: Step,
-    /// La stagione nel blocco, o in arrivo, e se è arrivata tutta.
+    /// The season in the block, or on its way, and whether all of it has arrived.
     season: Option<usize>,
     ready: bool,
 }
 
-/// Perché le stagioni non si leggono.
+/// Why the seasons cannot be read.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Problem {
-    /// Manca il file, o la memoria.
+    /// The file, or the memory, is missing.
     Open,
-    /// Il file è corto o rotto.
+    /// The file is short or broken.
     Read,
 }
 
 impl Loader {
-    /// Apre `HiraHira.dat` nella cartella dell'eseguibile e prepara il blocco, nella memoria che
-    /// c'è: la Fast RAM se c'è, se no la Chip RAM.
+    /// Opens `HiraHira.dat` in the executable's folder and prepares the block, in the memory there
+    /// is: Fast RAM if there is some, otherwise Chip RAM.
     pub fn open(dos: Dos) -> Result<Self, Problem> {
         let mut loader = Self {
             dos,
@@ -86,7 +87,7 @@ impl Loader {
         Ok(loader)
     }
 
-    /// La stagione `season`, tutta nel blocco: quella che arriva, o letta adesso.
+    /// Season `season`, all of it in the block: the one arriving, or read now.
     pub fn wait(&mut self, season: usize) -> Result<&[u8], Problem> {
         if self.season != Some(season) {
             self.finish();
@@ -96,14 +97,14 @@ impl Loader {
             if self.step == Step::Idle {
                 return Err(Problem::Read);
             }
-            // SAFETY: la nostra porta, con il pacchetto in viaggio.
+            // SAFETY: our port, with the packet in flight.
             unsafe { exec::wait_port(self.port) };
             self.poll();
         }
         Ok(self.bytes())
     }
 
-    /// Comincia a leggere la stagione `season`, se non c'è già e non si sta già leggendo altro.
+    /// Starts reading season `season`, if it is not there already and nothing else is being read.
     pub fn start(&mut self, season: usize) {
         if self.step != Step::Idle || self.season == Some(season) {
             return;
@@ -113,16 +114,16 @@ impl Loader {
         self.send(Step::Seek, assets::season_offset(season), OFFSET_BEGINNING);
     }
 
-    /// Se il pacchetto è tornato, il passo dopo.
+    /// If the packet has come back, the next step.
     pub fn poll(&mut self) {
         if self.step == Step::Idle {
             return;
         }
-        // SAFETY: la nostra porta; ci arriva solo il nostro pacchetto.
+        // SAFETY: our port; only our packet arrives there.
         if unsafe { exec::get_msg(self.port) }.is_null() {
             return;
         }
-        // SAFETY: il pacchetto è tornato: è di nuovo nostro.
+        // SAFETY: the packet has come back: it is ours again.
         let result = unsafe { peek32(self.packet, offsets::PACKET_RES1) };
         let season = self.season.unwrap_or(0);
         match self.step {
@@ -140,20 +141,20 @@ impl Loader {
         }
     }
 
-    /// Aspetta che il pacchetto in viaggio torni, senza cominciare altro.
+    /// Waits for the packet in flight to come back, without starting anything else.
     fn finish(&mut self) {
         while self.step != Step::Idle {
-            // SAFETY: la nostra porta, con il pacchetto in viaggio.
+            // SAFETY: our port, with the packet in flight.
             unsafe { exec::wait_port(self.port) };
             self.poll();
         }
     }
 
-    /// Manda il pacchetto per il passo `step`, con i due argomenti dopo il file.
+    /// Sends the packet for step `step`, with the two arguments after the file.
     fn send(&mut self, step: Step, second: u32, third: u32) {
         let packet = self.packet;
-        // SAFETY: il file è aperto: dal BPTR il FileHandle, con la porta del gestore e il suo
-        // argomento; il pacchetto è nostro e non è in viaggio.
+        // SAFETY: the file is open: from the BPTR the FileHandle, with the handler's port and its
+        // argument; the packet is ours and not in flight.
         unsafe {
             let handle = (self.file << 2) as Ptr;
             let handler = peek32(handle, offsets::FILE_HANDLE_TYPE) as Ptr;
@@ -172,26 +173,27 @@ impl Loader {
         }
     }
 
-    /// I byte della stagione nel blocco, senza legarli al prestito del caricatore.
+    /// The bytes of the season in the block, without tying them to the loader's borrow.
     ///
     /// # Safety
     ///
-    /// La stagione è arrivata ([`Loader::wait`]) e i byte non si usano più dopo il prossimo
-    /// [`Loader::start`] o [`Loader::wait`], che scrivono nel blocco.
+    /// The season has arrived ([`Loader::wait`]) and the bytes are no longer used after the next
+    /// [`Loader::start`] or [`Loader::wait`], which write into the block.
     pub unsafe fn season(&self) -> &'static [u8] {
         let bytes = self.bytes();
-        // SAFETY: il blocco vive quanto il caricatore; il resto lo promette chi chiama.
+        // SAFETY: the block lives as long as the loader; the caller promises the rest.
         unsafe { core::slice::from_raw_parts(bytes.as_ptr(), bytes.len()) }
     }
 
-    /// Copia dopo il blocco i primi `length` byte della stagione, la testa del suo dipinto, con
-    /// la misura dei pixel a zero: i pixel non vengono con lei. Falso se la testa non ci sta.
+    /// Copies the first `length` bytes of the season, the head of its painting, after the block,
+    /// with the size of the pixels set to zero: the pixels do not come with it. False if the head
+    /// does not fit.
     pub fn keep_head(&mut self, length: usize) -> bool {
         if length > HEAD_BYTES as usize || length < PACKED_AT + 4 || self.bytes().len() < length {
             return false;
         }
-        // SAFETY: il blocco è nostro, lungo `size` più la testa, e nessun pacchetto ci scrive:
-        // la stagione è arrivata e ha almeno `length` byte.
+        // SAFETY: the block is ours, `size` long plus the head, and no packet writes into it: the
+        // season has arrived and has at least `length` bytes.
         unsafe {
             let head = self.buffer.add(self.size as usize);
             core::ptr::copy_nonoverlapping(self.buffer, head, length);
@@ -200,16 +202,16 @@ impl Loader {
         true
     }
 
-    /// La testa del dipinto a schermo, da [`Loader::keep_head`].
+    /// The head of the painting on screen, from [`Loader::keep_head`].
     #[must_use]
     pub fn head(&self) -> &[u8] {
-        // SAFETY: la testa dopo il blocco, nostra; i pacchetti scrivono solo nel blocco.
+        // SAFETY: the head after the block, ours; the packets write only into the block.
         unsafe { core::slice::from_raw_parts(self.buffer.add(self.size as usize), HEAD_BYTES as usize) }
     }
 
     fn bytes(&self) -> &[u8] {
         let length = self.season.map_or(0, assets::season_bytes);
-        // SAFETY: il blocco è nostro, lungo `size`, e nessun pacchetto ci scrive.
+        // SAFETY: the block is ours, `size` long, and no packet writes into it.
         unsafe { core::slice::from_raw_parts(self.buffer, length.min(self.size) as usize) }
     }
 }
@@ -217,7 +219,7 @@ impl Loader {
 impl Drop for Loader {
     fn drop(&mut self) {
         self.finish();
-        // SAFETY: tutto nostro, nessun pacchetto in viaggio.
+        // SAFETY: all ours, no packet in flight.
         unsafe {
             if self.file != 0 {
                 self.dos.close(self.file);

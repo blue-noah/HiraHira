@@ -1,49 +1,49 @@
-//! I formati degli asset di `assets/build/amiga` (README della cartella): `.hhp` per i dipinti,
-//! `.hhs` per le tavole di fiori e cifre, `.metrics` per le misure delle cifre. I pixel sono
-//! chunky, un byte l'uno, compressi con il formato LZ di [`crate::unpack`]. Solo lettura, senza
-//! allocare: le funzioni restituiscono viste sui byte incorporati.
+//! The formats of the assets in `assets/build/amiga` (the folder's README): `.hhp` for the
+//! paintings, `.hhs` for the flower and digit sheets, `.metrics` for the digit metrics. The pixels
+//! are chunky, one byte each, compressed with the LZ format of [`crate::unpack`]. Read only,
+//! without allocating: the functions return views on the embedded bytes.
 
-/// Legge un intero a 16 bit big-endian.
+/// Reads a big-endian 16-bit integer.
 fn word(data: &[u8], at: usize) -> Option<u16> {
     Some(u16::from_be_bytes([*data.get(at)?, *data.get(at + 1)?]))
 }
 
-/// Legge un intero a 32 bit big-endian.
+/// Reads a big-endian 32-bit integer.
 fn long(data: &[u8], at: usize) -> Option<u32> {
     Some(u32::from_be_bytes([*data.get(at)?, *data.get(at + 1)?, *data.get(at + 2)?, *data.get(at + 3)?]))
 }
 
-/// I colori fissi del dipinto: inchiostro, carta e i fiori della stagione, da 0 a 23.
+/// The painting's fixed colours: ink, paper and the season's flowers, from 0 to 23.
 pub const FIXED: usize = 24;
 
-/// Un dipinto `.hhp`: misure, colori e pixel ancora compressi. I colori del dipinto vengono a
-/// insiemi di 16 che il copper carica a fasce ([`crate::copper`]).
+/// A `.hhp` painting: size, colours and pixels still compressed. The painting's colours come in
+/// sets of 16 that the copper loads in bands ([`crate::copper`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Painting<'a> {
-    /// Larghezza.
+    /// Width.
     pub width: u16,
-    /// Altezza.
+    /// Height.
     pub height: u16,
-    /// Le righe di una fascia.
+    /// The rows of a band.
     pub band_rows: u16,
-    /// Le righe di ricarica in cima a una fascia.
+    /// The reload rows at the top of a band.
     pub load_rows: u16,
-    /// Quanti insiemi di colori.
+    /// How many colour sets.
     pub sets: u16,
-    /// Il primo colore del dipinto.
+    /// The painting's first colour.
     pub first: u16,
-    /// I colori di un insieme.
+    /// The colours of a set.
     pub group: u16,
-    /// I colori fissi, RGB.
+    /// The fixed colours, RGB.
     pub fixed: &'a [u8],
-    /// I colori degli insiemi, RGB, insieme dopo insieme.
+    /// The colours of the sets, RGB, set after set.
     pub colours: &'a [u8],
-    /// I pixel compressi.
+    /// The compressed pixels.
     pub packed: &'a [u8],
 }
 
 impl<'a> Painting<'a> {
-    /// Legge un `.hhp`: nulla se non è un `HHPN` della versione 1 con tutti i suoi byte.
+    /// Reads a `.hhp`: none if it is not a version 1 `HHPN` with all its bytes.
     #[must_use]
     pub fn parse(file: &'a [u8]) -> Option<Self> {
         if file.get(0..4)? != b"HHPN" || word(file, 4)? != 1 {
@@ -68,45 +68,45 @@ impl<'a> Painting<'a> {
         })
     }
 
-    /// Il colore `index` dell'insieme `set`.
+    /// Colour `index` of set `set`.
     #[must_use]
     pub fn colour(&self, set: usize, index: usize) -> [u8; 3] {
         let at = (set * usize::from(self.group) + index) * 3;
         self.colours.get(at..at + 3).map_or([0; 3], |rgb| [rgb[0], rgb[1], rgb[2]])
     }
 
-    /// Il colore fisso `index`.
+    /// Fixed colour `index`.
     #[must_use]
     pub fn fixed(&self, index: usize) -> [u8; 3] {
         let at = index * 3;
         self.fixed.get(at..at + 3).map_or([0; 3], |rgb| [rgb[0], rgb[1], rgb[2]])
     }
 
-    /// I pixel, quanti sono.
+    /// The pixels, how many there are.
     #[must_use]
     pub const fn pixels(&self) -> usize {
         self.width as usize * self.height as usize
     }
 }
 
-/// Il pixel trasparente delle tavole.
+/// The transparent pixel of the sheets.
 pub const CLEAR: u8 = 0xFF;
 
-/// Una tavola `.hhs`: celle uguali in colonne e righe, pixel ancora compressi.
+/// A `.hhs` sheet: equal cells in columns and rows, pixels still compressed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Sheet<'a> {
-    /// Larghezza e altezza di una cella.
+    /// Width and height of a cell.
     pub cell: (u16, u16),
-    /// Colonne.
+    /// Columns.
     pub columns: u16,
-    /// Righe.
+    /// Rows.
     pub rows: u16,
-    /// I pixel compressi.
+    /// The compressed pixels.
     pub packed: &'a [u8],
 }
 
 impl<'a> Sheet<'a> {
-    /// Legge un `.hhs`: nulla se non è un `HHSH` della versione 1 con tutti i suoi byte.
+    /// Reads a `.hhs`: none if it is not a version 1 `HHSH` with all its bytes.
     #[must_use]
     pub fn parse(file: &'a [u8]) -> Option<Self> {
         if file.get(0..4)? != b"HHSH" || word(file, 4)? != 1 {
@@ -121,44 +121,44 @@ impl<'a> Sheet<'a> {
         })
     }
 
-    /// La larghezza della tavola, in pixel: anche il passo tra una riga e l'altra.
+    /// The width of the sheet, in pixels: also the stride from one row to the next.
     #[must_use]
     pub const fn width(&self) -> usize {
         self.cell.0 as usize * self.columns as usize
     }
 
-    /// I pixel, quanti sono.
+    /// The pixels, how many there are.
     #[must_use]
     pub const fn pixels(&self) -> usize {
         self.width() * self.cell.1 as usize * self.rows as usize
     }
 }
 
-/// I fiori per gli sprite di una stagione, `.hhb`: per ogni fiore un banco di 15 colori e i
-/// fotogrammi già nei quattro piani degli sprite uniti, compressi, ognuno con gli estremi delle sue
-/// righe dopo i piani: il primo e l'ultimo pixel che si disegnano, `$FF` e 0 in una riga vuota.
+/// The flowers for a season's sprites, `.hhb`: for each flower a bank of 15 colours and the
+/// frames already in the four planes of the attached sprites, compressed, each with the extents of
+/// its rows after the planes: the first and the last pixel drawn, `$FF` and 0 in an empty row.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Banks<'a> {
-    /// Il lato di un fotogramma.
+    /// The side of a frame.
     pub side: u16,
-    /// I fiori.
+    /// The flowers.
     pub flowers: u16,
-    /// I fotogrammi di un fiore.
+    /// The frames of a flower.
     pub frames: u16,
-    /// Le parole di un piano in una riga.
+    /// The words of a plane in a row.
     pub words: u16,
-    /// I colori RGB, 15 per fiore.
+    /// The RGB colours, 15 per flower.
     pub colours: &'a [u8],
-    /// I fotogrammi compressi, un flusso per fotogramma con la sua lunghezza a 16 bit davanti,
-    /// fiore dopo fiore: riga dopo riga i quattro piani, poi i due estremi di ogni riga.
+    /// The compressed frames, one stream per frame with its 16-bit length in front, flower after
+    /// flower: row after row the four planes, then the two extents of each row.
     pub streams: &'a [u8],
 }
 
 impl<'a> Banks<'a> {
-    /// I colori di un banco, oltre al trasparente.
+    /// The colours of a bank, besides transparent.
     pub const COLOURS: usize = 15;
 
-    /// Legge un `.hhb`: nulla se non è un `HHBK` della versione 2 con tutti i suoi byte.
+    /// Reads a `.hhb`: none if it is not a version 2 `HHBK` with all its bytes.
     #[must_use]
     pub fn parse(file: &'a [u8]) -> Option<Self> {
         if file.get(0..4)? != b"HHBK" || word(file, 4)? != 2 {
@@ -178,7 +178,7 @@ impl<'a> Banks<'a> {
         banks.packed(usize::from(flowers).checked_sub(1)?, last).map(|_| banks)
     }
 
-    /// Il flusso compresso del fotogramma `frame` del fiore `flower`: nulla se non c'è tutto.
+    /// The compressed stream of frame `frame` of flower `flower`: none if it is not all there.
     #[must_use]
     pub fn packed(&self, flower: usize, frame: usize) -> Option<&'a [u8]> {
         let mut at = 0;
@@ -189,7 +189,7 @@ impl<'a> Banks<'a> {
         self.streams.get(at + 2..at + 2 + length)
     }
 
-    /// Il colore `slot`, da 0 a 14, del banco del fiore `flower`; nero fuori.
+    /// Colour `slot`, from 0 to 14, of the bank of flower `flower`; black outside.
     #[must_use]
     pub fn colour(&self, flower: usize, slot: usize) -> [u8; 3] {
         let at = (flower * Self::COLOURS + slot) * 3;
@@ -199,35 +199,35 @@ impl<'a> Banks<'a> {
         }
     }
 
-    /// I byte dei piani di un fotogramma decompresso: 2 per parola, `words` parole per piano, 4
-    /// piani per riga. Dopo, nel flusso, gli estremi: 2 byte per riga.
+    /// The plane bytes of an unpacked frame: 2 per word, `words` words per plane, 4 planes per
+    /// row. After them, in the stream, the extents: 2 bytes per row.
     #[must_use]
     pub const fn bytes(&self) -> usize {
         self.side as usize * 4 * self.words as usize * 2
     }
 }
 
-/// Le misure del font, dal `.metrics`.
+/// The font metrics, from the `.metrics`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Metrics<'a> {
-    /// Il primo carattere della tavola.
+    /// The first character of the sheet.
     pub first: u8,
-    /// Quanti caratteri.
+    /// How many characters.
     pub count: u8,
-    /// Larghezza e altezza di una cella.
+    /// Width and height of a cell.
     pub cell: (u16, u16),
-    /// Colonne della tavola.
+    /// Columns of the sheet.
     pub columns: u16,
-    /// La x della penna nella cella.
+    /// The pen's x in the cell.
     pub origin: u16,
-    /// La riga della linea di base nella cella.
+    /// The row of the baseline in the cell.
     pub baseline: u16,
-    /// Per carattere: avanzamento in sedicesimi di pixel e larghezza dell'inchiostro.
+    /// Per character: advance in sixteenths of a pixel and ink width.
     glyphs: &'a [u8],
 }
 
 impl<'a> Metrics<'a> {
-    /// Legge un `.metrics`: nulla se non è un `HHFM` della versione 1 con tutti i suoi caratteri.
+    /// Reads a `.metrics`: none if it is not a version 1 `HHFM` with all its characters.
     #[must_use]
     pub fn parse(file: &'a [u8]) -> Option<Self> {
         if file.get(0..4)? != b"HHFM" || word(file, 4)? != 1 {
@@ -245,7 +245,7 @@ impl<'a> Metrics<'a> {
         (metrics.glyphs.len() >= usize::from(metrics.count) * 4 && metrics.columns > 0).then_some(metrics)
     }
 
-    /// La cella del carattere nella tavola, e il suo avanzamento in sedicesimi di pixel.
+    /// The character's cell in the sheet, and its advance in sixteenths of a pixel.
     #[must_use]
     pub fn glyph(&self, character: u8) -> Option<((u16, u16), u16)> {
         let index = character.checked_sub(self.first).filter(|index| *index < self.count)?;
@@ -255,7 +255,7 @@ impl<'a> Metrics<'a> {
         Some((corner, word(self.glyphs, at)?))
     }
 
-    /// Quanto è larga una riga, in sedicesimi di pixel.
+    /// How wide a line is, in sixteenths of a pixel.
     #[must_use]
     pub fn advance(&self, text: &[u8]) -> u32 {
         text.iter()
@@ -264,15 +264,15 @@ impl<'a> Metrics<'a> {
             .sum()
     }
 
-    /// La larghezza dell'inchiostro del carattere dal bordo sinistro della cella, in pixel.
+    /// The width of the character's ink from the left edge of the cell, in pixels.
     #[must_use]
     pub fn ink(&self, character: u8) -> Option<u16> {
         let index = character.checked_sub(self.first).filter(|index| *index < self.count)?;
         word(self.glyphs, usize::from(index) * 4 + 2)
     }
 
-    /// Quanto è larga una riga dall'inchiostro della prima lettera a quello dell'ultima, in
-    /// sedicesimi di pixel: gli avanzamenti, ma dell'ultima lettera solo l'inchiostro.
+    /// How wide a line is from the ink of the first letter to that of the last, in sixteenths of a
+    /// pixel: the advances, but of the last letter only the ink.
     #[must_use]
     pub fn width(&self, text: &[u8]) -> u32 {
         let Some((&last, rest)) = text.split_last() else {
@@ -307,7 +307,7 @@ mod tests {
         assert_eq!(banks.bytes(), 40 * 4 * 3 * 2);
         assert!(Banks::parse(&file[..file.len() - 1]).is_none());
         file[5] = 1;
-        assert!(Banks::parse(&file).is_none(), "la versione 1 non ha gli estremi");
+        assert!(Banks::parse(&file).is_none(), "version 1 has no extents");
         file[5] = 2;
         file[3] = b'X';
         assert!(Banks::parse(&file).is_none());

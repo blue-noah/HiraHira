@@ -1,13 +1,13 @@
-//! I binding ad AmigaOS, scritti a mano: solo le funzioni che servono al gioco.
+//! The AmigaOS bindings, written by hand: only the functions the game needs.
 //!
-//! Ogni funzione di libreria si chiama con la base della libreria in a6 e gli argomenti in
-//! registri dati e indirizzi, a un offset negativo dalla base (LVO). Gli offset e i registri sono
-//! quelli dei file `.fd` dell'NDK 3.2; gli offset delle strutture, quelli degli header dell'NDK,
-//! misurati con amiga-gcc. La chiamata vera la fa `amiga_call`, in `call.s`.
+//! Every library function is called with the library base in a6 and the arguments in data and
+//! address registers, at a negative offset from the base (LVO). The offsets and registers are
+//! those of the NDK 3.2 `.fd` files; the structure offsets, those of the NDK headers, measured
+//! with amiga-gcc. The actual call is made by `amiga_call`, in `call.s`.
 
 use core::ptr;
 
-/// I registri di una chiamata: d0–d7 e a0–a5. a6 è la base della libreria.
+/// The registers of a call: d0–d7 and a0–a5. a6 is the library base.
 #[repr(C)]
 #[derive(Debug, Default)]
 pub struct Regs {
@@ -22,140 +22,140 @@ unsafe extern "C" {
     fn hirahira_call4(base: *mut u8, offset: i32, d0: u32, d1: u32, a0: u32, a1: u32) -> u32;
 }
 
-/// Un puntatore di AmigaOS: libreria, schermo, finestra, porta, BitMap.
+/// An AmigaOS pointer: library, screen, window, port, BitMap.
 pub type Ptr = *mut u8;
 
-/// Un indirizzo come lo vogliono i registri.
+/// An address the way the registers want it.
 fn reg<T>(pointer: *const T) -> u32 {
     pointer as u32
 }
 
-/// Chiama la funzione a `offset` della libreria `base`.
+/// Calls the function at `offset` of the library `base`.
 ///
 /// # Safety
 ///
-/// `base` è una libreria aperta, `offset` una sua funzione e i registri i suoi argomenti.
+/// `base` is an open library, `offset` one of its functions and the registers its arguments.
 unsafe fn call(base: Ptr, offset: i32, regs: &mut Regs) -> u32 {
-    // SAFETY: lo garantisce chi chiama.
+    // SAFETY: the caller guarantees it.
     unsafe { amiga_call(regs, base, offset) }
 }
 
-/// Come [`call`] per una funzione che prende al più d0, d1, a0 e a1, in quest'ordine in `args`:
-/// senza [`Regs`], per le chiamate di ogni giro.
+/// Like [`call`] for a function that takes at most d0, d1, a0 and a1, in this order in `args`:
+/// without [`Regs`], for the calls of every loop.
 ///
 /// # Safety
 ///
-/// Come [`call`]; la funzione non legge altri registri e, come vuole AmigaOS, cambia solo d0,
-/// d1, a0 e a1.
+/// As for [`call`]; the function reads no other registers and, as AmigaOS requires, changes only
+/// d0, d1, a0 and a1.
 unsafe fn call4(base: Ptr, offset: i32, [d0, d1, a0, a1]: [u32; 4]) -> u32 {
-    // SAFETY: lo garantisce chi chiama.
+    // SAFETY: the caller guarantees it.
     unsafe { hirahira_call4(base, offset, d0, d1, a0, a1) }
 }
 
-/// Legge un `u32` a `offset` byte da `base`.
+/// Reads a `u32` at `offset` bytes from `base`.
 ///
 /// # Safety
 ///
-/// L'indirizzo è valido e allineato a 2.
-#[allow(clippy::cast_ptr_alignment, reason = "sul 68k un u32 è allineato a 2, come chiede chi chiama")]
+/// The address is valid and aligned to 2.
+#[allow(clippy::cast_ptr_alignment, reason = "on the 68k a u32 is aligned to 2, as the caller requires")]
 pub unsafe fn peek32(base: Ptr, offset: usize) -> u32 {
-    // SAFETY: lo garantisce chi chiama; il 68020 legge i long allineati a 2.
+    // SAFETY: the caller guarantees it; the 68020 reads longs aligned to 2.
     unsafe { ptr::read_volatile(base.add(offset).cast::<u32>()) }
 }
 
-/// Legge un `u16` a `offset` byte da `base`.
+/// Reads a `u16` at `offset` bytes from `base`.
 ///
 /// # Safety
 ///
-/// L'indirizzo è valido e allineato a 2.
-#[allow(clippy::cast_ptr_alignment, reason = "l'allineamento lo garantisce chi chiama")]
+/// The address is valid and aligned to 2.
+#[allow(clippy::cast_ptr_alignment, reason = "the caller guarantees the alignment")]
 pub unsafe fn peek16(base: Ptr, offset: usize) -> u16 {
-    // SAFETY: lo garantisce chi chiama.
+    // SAFETY: the caller guarantees it.
     unsafe { ptr::read_volatile(base.add(offset).cast::<u16>()) }
 }
 
-/// Legge un byte a `offset` da `base`.
+/// Reads a byte at `offset` from `base`.
 ///
 /// # Safety
 ///
-/// L'indirizzo è valido.
+/// The address is valid.
 pub unsafe fn peek8(base: Ptr, offset: usize) -> u8 {
-    // SAFETY: lo garantisce chi chiama.
+    // SAFETY: the caller guarantees it.
     unsafe { ptr::read_volatile(base.add(offset)) }
 }
 
-/// Scrive un `u32` a `offset` byte da `base`.
+/// Writes a `u32` at `offset` bytes from `base`.
 ///
 /// # Safety
 ///
-/// L'indirizzo è valido, allineato a 2, e nessun altro lo sta usando.
-#[allow(clippy::cast_ptr_alignment, reason = "sul 68k un u32 è allineato a 2, come chiede chi chiama")]
+/// The address is valid, aligned to 2, and nobody else is using it.
+#[allow(clippy::cast_ptr_alignment, reason = "on the 68k a u32 is aligned to 2, as the caller requires")]
 pub unsafe fn poke32(base: Ptr, offset: usize, value: u32) {
-    // SAFETY: lo garantisce chi chiama.
+    // SAFETY: the caller guarantees it.
     unsafe { ptr::write_volatile(base.add(offset).cast::<u32>(), value) }
 }
 
-/// Scrive un `u16` a `offset` byte da `base`.
+/// Writes a `u16` at `offset` bytes from `base`.
 ///
 /// # Safety
 ///
-/// L'indirizzo è valido, allineato a 2, e nessun altro lo sta usando.
-#[allow(clippy::cast_ptr_alignment, reason = "l'allineamento lo garantisce chi chiama")]
+/// The address is valid, aligned to 2, and nobody else is using it.
+#[allow(clippy::cast_ptr_alignment, reason = "the caller guarantees the alignment")]
 pub unsafe fn poke16(base: Ptr, offset: usize, value: u16) {
-    // SAFETY: lo garantisce chi chiama.
+    // SAFETY: the caller guarantees it.
     unsafe { ptr::write_volatile(base.add(offset).cast::<u16>(), value) }
 }
 
-/// Le strutture di AmigaOS, per offset.
+/// The AmigaOS structures, by offset.
 pub mod offsets {
-    /// `struct Window`: la porta dei messaggi IDCMP.
+    /// `struct Window`: the IDCMP message port.
     pub const WINDOW_USER_PORT: usize = 86;
-    /// `struct ViewPort`: la ColorMap.
+    /// `struct ViewPort`: the ColorMap.
     pub const VIEW_PORT_COLOR_MAP: usize = 4;
-    /// `struct ViewPort`: le istruzioni del sistema per il ViewPort, `DspIns`.
+    /// `struct ViewPort`: the system's instructions for the ViewPort, `DspIns`.
     pub const VIEW_PORT_DSP_INS: usize = 8;
-    /// `struct CopList`: dove cominciano le istruzioni nelle liste del copper dei semiquadri
-    /// lunghi e corti.
+    /// `struct CopList`: where the instructions start in the copper lists of the long and short
+    /// fields.
     pub const COP_LIST_L_START: usize = 20;
     pub const COP_LIST_S_START: usize = 24;
-    /// `struct ViewPort`: la lista del copper nostra, `UCopIns`.
+    /// `struct ViewPort`: our own copper list, `UCopIns`.
     pub const VIEW_PORT_U_COP_INS: usize = 20;
-    /// `struct UCopList`: quanto è grande.
+    /// `struct UCopList`: how big it is.
     pub const U_COP_LIST_SIZE: u32 = 12;
-    /// `struct SimpleSprite`: quanto è grande.
+    /// `struct SimpleSprite`: how big it is.
     pub const SIMPLE_SPRITE_SIZE: usize = 12;
-    /// `struct Screen`: il ViewPort.
+    /// `struct Screen`: the ViewPort.
     pub const SCREEN_VIEW_PORT: usize = 44;
-    /// `struct GfxBase`: i bit del chipset acceso.
+    /// `struct GfxBase`: the bits of the enabled chipset.
     pub const GFX_CHIP_REV_BITS: usize = 236;
-    /// `struct IntuiMessage`: la classe e il codice.
+    /// `struct IntuiMessage`: the class and the code.
     pub const MESSAGE_CLASS: usize = 20;
-    /// `struct IntuiMessage`: il codice del tasto.
+    /// `struct IntuiMessage`: the key code.
     pub const MESSAGE_CODE: usize = 24;
-    /// `struct ScreenBuffer`: la BitMap.
+    /// `struct ScreenBuffer`: the BitMap.
     pub const BUFFER_BIT_MAP: usize = 0;
-    /// `struct BitMap`: byte per riga.
+    /// `struct BitMap`: bytes per row.
     pub const BIT_MAP_BYTES_PER_ROW: usize = 0;
-    /// `struct BitMap`: i piani.
+    /// `struct BitMap`: the planes.
     pub const BIT_MAP_PLANES: usize = 8;
-    /// `struct Task`: i limiti della pila.
+    /// `struct Task`: the stack bounds.
     pub const TASK_SP_LOWER: usize = 58;
-    /// `struct Task`: il limite alto della pila.
+    /// `struct Task`: the upper bound of the stack.
     pub const TASK_SP_UPPER: usize = 62;
-    /// `struct Process`: la porta dei messaggi, dove arriva quello del Workbench.
+    /// `struct Process`: the message port, where the Workbench's message arrives.
     pub const PROCESS_MSG_PORT: usize = 92;
-    /// `struct Process`: la CLI, zero se il programma parte dal Workbench.
+    /// `struct Process`: the CLI, zero if the program starts from the Workbench.
     pub const PROCESS_CLI: usize = 172;
-    /// `struct IORequest`: il device aperto.
+    /// `struct IORequest`: the open device.
     pub const IO_DEVICE: usize = 20;
-    /// `struct timerequest`: quanto è grande.
+    /// `struct timerequest`: how big it is.
     pub const TIME_REQUEST_SIZE: usize = 40;
-    /// `struct FileHandle`: la porta del gestore del file, e il suo argomento per i pacchetti.
+    /// `struct FileHandle`: the port of the file's handler, and its argument for the packets.
     pub const FILE_HANDLE_TYPE: usize = 8;
     pub const FILE_HANDLE_ARG1: usize = 36;
-    /// `struct StandardPacket`: il messaggio, poi il pacchetto. Del messaggio il nome, che punta
-    /// al pacchetto, la porta della risposta e la misura; del pacchetto il messaggio, la porta
-    /// della risposta, l'azione, i due risultati e i primi tre argomenti.
+    /// `struct StandardPacket`: the message, then the packet. Of the message the name, which points
+    /// to the packet, the reply port and the length; of the packet the message, the reply port,
+    /// the action, the two results and the first three arguments.
     pub const STANDARD_PACKET_SIZE: u32 = 68;
     pub const MESSAGE_NAME: usize = 10;
     pub const MESSAGE_REPLY_PORT: usize = 14;
@@ -170,37 +170,37 @@ pub mod offsets {
     pub const PACKET_ARG3: usize = 48;
 }
 
-/// exec.library: la base sta all'indirizzo 4.
+/// exec.library: the base is at address 4.
 pub mod exec {
     use super::{Ptr, Regs, call, reg};
 
-    /// Memoria che il chipset legge.
+    /// Memory the chipset reads.
     pub const MEMF_CHIP: u32 = 1 << 1;
-    /// Memoria azzerata.
+    /// Cleared memory.
     pub const MEMF_CLEAR: u32 = 1 << 16;
-    /// Memoria qualsiasi, condivisa.
+    /// Any memory, shared.
     pub const MEMF_PUBLIC: u32 = 1;
 
-    /// La base di exec.library.
+    /// The base of exec.library.
     #[must_use]
     pub fn base() -> Ptr {
-        // SAFETY: AbsExecBase, all'indirizzo 4, c'è su ogni Amiga.
+        // SAFETY: AbsExecBase, at address 4, exists on every Amiga.
         unsafe { core::ptr::read_volatile(4 as *const Ptr) }
     }
 
     fn exec(offset: i32, regs: &mut Regs) -> u32 {
-        // SAFETY: exec è sempre aperta; ogni funzione qui sotto passa i suoi argomenti.
+        // SAFETY: exec is always open; every function below passes its arguments.
         unsafe { call(base(), offset, regs) }
     }
 
-    /// Come `exec` con [`call4`](super::call4).
+    /// Like `exec` with [`call4`](super::call4).
     fn exec4(offset: i32, args: [u32; 4]) -> u32 {
-        // SAFETY: exec è sempre aperta; ogni funzione qui sotto passa i suoi argomenti, al più
-        // d0, d1, a0 e a1.
+        // SAFETY: exec is always open; every function below passes its arguments, at most d0, d1,
+        // a0 and a1.
         unsafe { super::call4(base(), offset, args) }
     }
 
-    /// `OpenLibrary(name, version)`: nulla se manca. `name` finisce con uno zero.
+    /// `OpenLibrary(name, version)`: null if it is missing. `name` ends with a zero.
     #[must_use]
     pub fn open_library(name: &[u8], version: u32) -> Ptr {
         let mut regs = Regs::default();
@@ -213,14 +213,14 @@ pub mod exec {
     ///
     /// # Safety
     ///
-    /// `library` è aperta e non si usa più.
+    /// `library` is open and no longer used.
     pub unsafe fn close_library(library: Ptr) {
         let mut regs = Regs::default();
         regs.a[1] = reg(library);
         exec(-414, &mut regs);
     }
 
-    /// `AllocMem(size, flags)`: nulla se non c'è memoria.
+    /// `AllocMem(size, flags)`: null if there is no memory.
     #[must_use]
     pub fn alloc_mem(size: u32, flags: u32) -> Ptr {
         let mut regs = Regs::default();
@@ -229,10 +229,10 @@ pub mod exec {
         exec(-198, &mut regs) as Ptr
     }
 
-    /// Il blocco libero più grande, per [`avail_mem`].
+    /// The largest free block, for [`avail_mem`].
     pub const MEMF_LARGEST: u32 = 1 << 17;
 
-    /// `AvailMem(flags)`: la memoria libera di quel tipo, o il blocco più grande.
+    /// `AvailMem(flags)`: the free memory of that kind, or the largest block.
     #[must_use]
     pub fn avail_mem(flags: u32) -> u32 {
         let mut regs = Regs::default();
@@ -244,7 +244,7 @@ pub mod exec {
     ///
     /// # Safety
     ///
-    /// `memory` viene da [`alloc_mem`] con la stessa misura, e non si usa più.
+    /// `memory` comes from [`alloc_mem`] with the same size, and is no longer used.
     pub unsafe fn free_mem(memory: Ptr, size: u32) {
         let mut regs = Regs::default();
         regs.a[1] = reg(memory);
@@ -252,28 +252,28 @@ pub mod exec {
         exec(-210, &mut regs);
     }
 
-    /// `FindTask(NULL)`: il processo che gira.
+    /// `FindTask(NULL)`: the running process.
     #[must_use]
     pub fn this_task() -> Ptr {
         exec4(-294, [0; 4]) as Ptr
     }
 
-    /// `SetTaskPri(task, priority)`: la priorità nuova del task, e restituisce quella di prima.
+    /// `SetTaskPri(task, priority)`: the task's new priority, and returns the previous one.
     pub fn set_task_pri(task: Ptr, priority: i8) -> i8 {
         let mut regs = Regs::default();
         regs.a[1] = reg(task);
         regs.d[0] = i32::from(priority).cast_unsigned();
-        // Il valore di prima è un BYTE in d0: contano solo gli 8 bit bassi.
+        // The previous value is a BYTE in d0: only the low 8 bits count.
         exec(-300, &mut regs).to_le_bytes()[0].cast_signed()
     }
 
-    /// `Wait(signals)`: aspetta uno dei segnali.
+    /// `Wait(signals)`: waits for one of the signals.
     #[must_use]
     pub fn wait(signals: u32) -> u32 {
         exec4(-318, [signals, 0, 0, 0])
     }
 
-    /// `AllocSignal(-1)`: un segnale libero del task, o −1 se non ce ne sono.
+    /// `AllocSignal(-1)`: a free signal of the task, or −1 if there are none.
     #[must_use]
     pub fn alloc_signal() -> i32 {
         let mut regs = Regs::default();
@@ -288,17 +288,17 @@ pub mod exec {
         exec(-336, &mut regs);
     }
 
-    /// `SetSignal(new, mask)`: cambia i segnali in `mask` e dà quelli di prima.
-    #[allow(clippy::must_use_candidate, reason = "si chiama anche solo per cambiare i segnali")]
+    /// `SetSignal(new, mask)`: changes the signals in `mask` and gives the previous ones.
+    #[allow(clippy::must_use_candidate, reason = "also called just to change the signals")]
     pub fn set_signal(new: u32, mask: u32) -> u32 {
         exec4(-306, [new, mask, 0, 0])
     }
 
-    /// `GetMsg(port)`: il prossimo messaggio, nulla se non ce ne sono.
+    /// `GetMsg(port)`: the next message, null if there are none.
     ///
     /// # Safety
     ///
-    /// `port` è una porta valida.
+    /// `port` is a valid port.
     pub unsafe fn get_msg(port: Ptr) -> Ptr {
         exec4(-372, [0, 0, reg(port), 0]) as Ptr
     }
@@ -307,16 +307,16 @@ pub mod exec {
     ///
     /// # Safety
     ///
-    /// `message` è arrivato con [`get_msg`] e non si usa più.
+    /// `message` arrived through [`get_msg`] and is no longer used.
     pub unsafe fn reply_msg(message: Ptr) {
         exec4(-378, [0, 0, 0, reg(message)]);
     }
 
-    /// `PutMsg(port, message)`: manda `message` a `port`.
+    /// `PutMsg(port, message)`: sends `message` to `port`.
     ///
     /// # Safety
     ///
-    /// `port` è una porta valida e `message` un messaggio nostro, che vive finché torna.
+    /// `port` is a valid port and `message` a message of ours, which lives until it comes back.
     pub unsafe fn put_msg(port: Ptr, message: Ptr) {
         let mut regs = Regs::default();
         regs.a[0] = reg(port);
@@ -324,36 +324,36 @@ pub mod exec {
         exec(-366, &mut regs);
     }
 
-    /// `WaitPort(port)`: aspetta un messaggio senza toglierlo.
+    /// `WaitPort(port)`: waits for a message without removing it.
     ///
     /// # Safety
     ///
-    /// `port` è una porta valida.
+    /// `port` is a valid port.
     pub unsafe fn wait_port(port: Ptr) {
         let mut regs = Regs::default();
         regs.a[0] = reg(port);
         exec(-384, &mut regs);
     }
 
-    /// `Forbid()`: niente cambi di task fino all'uscita, per rispondere al Workbench.
+    /// `Forbid()`: no task switches until the exit, to reply to the Workbench.
     pub fn forbid() {
         exec4(-132, [0; 4]);
     }
 
-    /// `Permit()`: di nuovo i cambi di task, dopo [`forbid`].
+    /// `Permit()`: task switches again, after [`forbid`].
     pub fn permit() {
         exec4(-138, [0; 4]);
     }
 
-    /// La cache dei dati del 68030, nei bit di `CacheControl`.
+    /// The 68030 data cache, in the bits of `CacheControl`.
     pub const CACRF_ENABLE_D: u32 = 1 << 8;
-    /// Il riempimento a raffica della cache dei dati.
+    /// The burst fill of the data cache.
     pub const CACRF_DBE: u32 = 1 << 12;
 
-    /// `CacheControl(bits, mask)`: cambia i bit della cache in `mask` e dà quelli di prima.
+    /// `CacheControl(bits, mask)`: changes the cache bits in `mask` and gives the previous ones.
     ///
-    /// Sulle acceleratrici del 1200 la scheda dice al 68030 di non tenere in cache la Chip RAM e
-    /// i registri dei chip, con il segnale CIIN: la cache dei dati vale solo per la Fast RAM.
+    /// On the 1200's accelerators the board tells the 68030 not to cache Chip RAM and the chip
+    /// registers, with the CIIN signal: the data cache only applies to Fast RAM.
     #[must_use]
     pub fn cache_control(bits: u32, mask: u32) -> u32 {
         let mut regs = Regs::default();
@@ -362,7 +362,7 @@ pub mod exec {
         exec(-648, &mut regs)
     }
 
-    /// `CreateMsgPort()`: nulla se manca la memoria o un segnale.
+    /// `CreateMsgPort()`: null if memory or a signal is missing.
     #[must_use]
     pub fn create_msg_port() -> Ptr {
         exec(-666, &mut Regs::default()) as Ptr
@@ -372,25 +372,25 @@ pub mod exec {
     ///
     /// # Safety
     ///
-    /// `port` viene da [`create_msg_port`], è vuota e non si usa più.
+    /// `port` comes from [`create_msg_port`], is empty and is no longer used.
     pub unsafe fn delete_msg_port(port: Ptr) {
         let mut regs = Regs::default();
         regs.a[0] = reg(port);
         exec(-672, &mut regs);
     }
 
-    /// `OpenDevice(name, unit, request, flags)`: vero se si è aperto.
+    /// `OpenDevice(name, unit, request, flags)`: true if it opened.
     ///
     /// # Safety
     ///
-    /// `request` è una richiesta di I/O abbastanza grande per il device.
+    /// `request` is an I/O request big enough for the device.
     pub unsafe fn open_device(name: &[u8], unit: u32, request: Ptr, flags: u32) -> bool {
         let mut regs = Regs::default();
         regs.a[0] = reg(name.as_ptr());
         regs.d[0] = unit;
         regs.a[1] = reg(request);
         regs.d[1] = flags;
-        // Conta il byte basso, io_Error.
+        // The low byte counts, io_Error.
         exec(-444, &mut regs).to_be_bytes()[3] == 0
     }
 
@@ -398,7 +398,7 @@ pub mod exec {
     ///
     /// # Safety
     ///
-    /// `request` ha aperto il device con [`open_device`].
+    /// `request` opened the device with [`open_device`].
     pub unsafe fn close_device(request: Ptr) {
         let mut regs = Regs::default();
         regs.a[1] = reg(request);
@@ -409,7 +409,7 @@ pub mod exec {
     ///
     /// # Safety
     ///
-    /// Le due aree sono valide per `size` byte e non si sovrappongono.
+    /// The two areas are valid for `size` bytes and do not overlap.
     pub unsafe fn copy_mem(source: *const u8, destination: Ptr, size: u32) {
         let mut regs = Regs::default();
         regs.a[0] = reg(source);
@@ -423,45 +423,45 @@ pub mod exec {
 pub mod graphics {
     use super::{Ptr, Regs, call, call4, reg};
 
-    /// Il modo PAL lowres.
+    /// The PAL lowres mode.
     pub const PAL_LORES: u32 = 0x0002_1000;
-    /// `PAL_MONITOR_ID | HIRESLACE_KEY`: hires interlacciato, 640 × 512.
+    /// `PAL_MONITOR_ID | HIRESLACE_KEY`: hires interlaced, 640 × 512.
     pub const PAL_HIRES_LACE: u32 = 0x0002_9004;
-    /// `SETCHIPREV_BEST`: il chipset migliore che c'è.
+    /// `SETCHIPREV_BEST`: the best chipset available.
     pub const CHIP_REV_BEST: u32 = 0xFFFF_FFFF;
-    /// `GFXF_AA_ALICE`: AGA acceso.
+    /// `GFXF_AA_ALICE`: AGA enabled.
     pub const AA_ALICE: u8 = 4;
     /// `BMF_DISPLAYABLE`.
     pub const BMF_DISPLAYABLE: u32 = 1 << 1;
-    /// `VTAG_SPEVEN_BASE_SET`: il primo colore degli sprite pari.
+    /// `VTAG_SPEVEN_BASE_SET`: the first colour of the even sprites.
     pub const VTAG_SPEVEN_BASE_SET: u32 = 0x8000_002C;
-    /// `VTAG_SPODD_BASE_SET`: il primo colore degli sprite dispari e di quelli uniti.
+    /// `VTAG_SPODD_BASE_SET`: the first colour of the odd sprites and of the attached ones.
     pub const VTAG_SPODD_BASE_SET: u32 = 0x8000_002D;
     /// `BMF_CLEAR`.
     pub const BMF_CLEAR: u32 = 1;
-    /// La copia semplice, `ABC|ABNC`.
+    /// The plain copy, `ABC|ABNC`.
     pub const MINTERM_COPY: u32 = 0xC0;
 
-    /// graphics.library, aperta.
+    /// graphics.library, open.
     #[derive(Clone, Copy, Debug)]
     pub struct Graphics(pub Ptr);
 
     impl Graphics {
         fn call(self, offset: i32, regs: &mut Regs) -> u32 {
-            // SAFETY: la libreria è aperta per tutta la vita del valore; le funzioni qui sotto
-            // passano i loro argomenti.
+            // SAFETY: the library is open for the whole life of the value; the functions below
+            // pass their arguments.
             unsafe { call(self.0, offset, regs) }
         }
 
-        /// `WaitTOF()`: aspetta il prossimo vertical blank.
+        /// `WaitTOF()`: waits for the next vertical blank.
         pub fn wait_tof(self) {
-            // SAFETY: la libreria è aperta per tutta la vita del valore; WaitTOF non ha argomenti.
+            // SAFETY: the library is open for the whole life of the value; WaitTOF has no arguments.
             unsafe { call4(self.0, -270, [0; 4]) };
         }
 
-        /// `WaitBlit()`: aspetta che il blitter finisca.
+        /// `WaitBlit()`: waits for the blitter to finish.
         pub fn wait_blit(self) {
-            // SAFETY: come sopra.
+            // SAFETY: as above.
             unsafe { call4(self.0, -228, [0; 4]) };
         }
 
@@ -472,7 +472,7 @@ pub mod graphics {
             self.call(-888, &mut regs);
         }
 
-        /// `AllocBitMap(width, height, depth, flags, friend)`: nulla se non c'è memoria.
+        /// `AllocBitMap(width, height, depth, flags, friend)`: null if there is no memory.
         #[must_use]
         pub fn alloc_bit_map(self, size: (u32, u32), depth: u32, flags: u32, friend: Ptr) -> Ptr {
             let mut regs = Regs::default();
@@ -488,7 +488,7 @@ pub mod graphics {
         ///
         /// # Safety
         ///
-        /// `bit_map` viene da [`Graphics::alloc_bit_map`], nessuna blittata la usa più.
+        /// `bit_map` comes from [`Graphics::alloc_bit_map`], and no blit uses it any more.
         pub unsafe fn free_bit_map(self, bit_map: Ptr) {
             let mut regs = Regs::default();
             regs.a[0] = reg(bit_map);
@@ -499,7 +499,7 @@ pub mod graphics {
         ///
         /// # Safety
         ///
-        /// Le due BitMap sono valide e i rettangoli ci stanno dentro.
+        /// The two BitMaps are valid and the rectangles fit inside them.
         pub unsafe fn blt_bit_map(
             self,
             source: Ptr,
@@ -527,7 +527,7 @@ pub mod graphics {
         ///
         /// # Safety
         ///
-        /// `view_port` è valido e `table` è una tavola di `LoadRGB32` finita con uno zero.
+        /// `view_port` is valid and `table` is a `LoadRGB32` table ending with a zero.
         pub unsafe fn load_rgb32(self, view_port: Ptr, table: *const u32) {
             let mut regs = Regs::default();
             regs.a[0] = reg(view_port);
@@ -535,11 +535,11 @@ pub mod graphics {
             self.call(-882, &mut regs);
         }
 
-        /// `UCopperListInit(list, instructions)`: prepara una lista del copper nostra.
+        /// `UCopperListInit(list, instructions)`: prepares a copper list of our own.
         ///
         /// # Safety
         ///
-        /// `list` è una `UCopList` azzerata.
+        /// `list` is a cleared `UCopList`.
         pub unsafe fn u_copper_list_init(self, list: Ptr, instructions: u32) -> Ptr {
             let mut regs = Regs::default();
             regs.a[0] = reg(list);
@@ -547,11 +547,11 @@ pub mod graphics {
             self.call(-594, &mut regs) as Ptr
         }
 
-        /// `CWait(list, v, h)` e `CBump(list)`: aspetta la riga `v` del ViewPort.
+        /// `CWait(list, v, h)` and `CBump(list)`: waits for line `v` of the ViewPort.
         ///
         /// # Safety
         ///
-        /// `list` viene da [`Graphics::u_copper_list_init`] e ha posto.
+        /// `list` comes from [`Graphics::u_copper_list_init`] and has room.
         pub unsafe fn c_wait(self, list: Ptr, v: u32, h: u32) {
             let mut regs = Regs::default();
             regs.a[1] = reg(list);
@@ -563,11 +563,11 @@ pub mod graphics {
             self.call(-366, &mut regs);
         }
 
-        /// `CMove(list, register, value)` e `CBump(list)`: scrive un registro del chipset.
+        /// `CMove(list, register, value)` and `CBump(list)`: writes a chipset register.
         ///
         /// # Safety
         ///
-        /// `list` viene da [`Graphics::u_copper_list_init`] e ha posto.
+        /// `list` comes from [`Graphics::u_copper_list_init`] and has room.
         pub unsafe fn c_move(self, list: Ptr, register: u32, value: u32) {
             let mut regs = Regs::default();
             regs.a[1] = reg(list);
@@ -579,11 +579,11 @@ pub mod graphics {
             self.call(-366, &mut regs);
         }
 
-        /// `GetSprite(sprite, number)`: il numero preso, o −1 se è già di altri.
+        /// `GetSprite(sprite, number)`: the number taken, or −1 if someone else already has it.
         ///
         /// # Safety
         ///
-        /// `sprite` è una `SimpleSprite` nostra, che vive finché lo sprite è preso.
+        /// `sprite` is a `SimpleSprite` of ours, which lives as long as the sprite is taken.
         pub unsafe fn get_sprite(self, sprite: Ptr, number: u32) -> i32 {
             let mut regs = Regs::default();
             regs.a[0] = reg(sprite);
@@ -598,11 +598,11 @@ pub mod graphics {
             self.call(-414, &mut regs);
         }
 
-        /// `VideoControl(color_map, tags)`: zero se è andata.
+        /// `VideoControl(color_map, tags)`: zero if it worked.
         ///
         /// # Safety
         ///
-        /// `color_map` è quella di un ViewPort e `tags` finisce con zero.
+        /// `color_map` is a ViewPort's and `tags` ends with zero.
         pub unsafe fn video_control(self, color_map: Ptr, tags: &[u32]) -> u32 {
             let mut regs = Regs::default();
             regs.a[0] = reg(color_map);
@@ -610,23 +610,22 @@ pub mod graphics {
             self.call(-708, &mut regs)
         }
 
-        /// `QBlit(node)`: mette in coda un nodo di blit, che il sistema fa quando il blitter è
-        /// libero.
+        /// `QBlit(node)`: queues a blit node, which the system runs when the blitter is free.
         ///
         /// # Safety
         ///
-        /// `node` è una `bltnode` valida, che vive finché il sistema chiama la sua pulizia.
+        /// `node` is a valid `bltnode`, which lives until the system calls its cleanup.
         pub unsafe fn q_blit(self, node: Ptr) {
-            // SAFETY: la libreria è aperta; il nodo lo garantisce chi chiama, in a1.
+            // SAFETY: the library is open; the caller guarantees the node, in a1.
             unsafe { call4(self.0, -276, [0, 0, 0, reg(node)]) };
         }
 
-        /// `VBeamPos()`: la riga del fascio, adesso.
+        /// `VBeamPos()`: the beam line, now.
         #[must_use]
         pub fn v_beam_pos(self) -> u32 {
             self.call(-384, &mut Regs::default())
         }
-        /// `FindDisplayInfo(mode)`: nulla se il modo non c'è.
+        /// `FindDisplayInfo(mode)`: null if the mode does not exist.
         #[must_use]
         pub fn find_display_info(self, mode: u32) -> Ptr {
             let mut regs = Regs::default();
@@ -634,11 +633,11 @@ pub mod graphics {
             self.call(-726, &mut regs) as Ptr
         }
 
-        /// `GetDisplayInfoData(handle, buffer, size, DTAG_DIMS, mode)`: i byte scritti.
+        /// `GetDisplayInfoData(handle, buffer, size, DTAG_DIMS, mode)`: the bytes written.
         ///
         /// # Safety
         ///
-        /// `handle` viene da [`Graphics::find_display_info`] e `buffer` è grande `size`.
+        /// `handle` comes from [`Graphics::find_display_info`] and `buffer` is `size` bytes.
         pub unsafe fn get_dimensions(self, handle: Ptr, buffer: Ptr, size: u32, mode: u32) -> u32 {
             let mut regs = Regs::default();
             regs.a[0] = reg(handle);
@@ -682,7 +681,7 @@ pub mod intuition {
     pub const SA_EXCLUSIVE: u32 = SA + 0x1F;
     /// `SA_Colors32`.
     pub const SA_COLORS32: u32 = SA + 0x23;
-    /// `SA_Interleaved`: le righe dei piani una dopo l'altra, in una sola BitMap.
+    /// `SA_Interleaved`: the rows of the planes one after another, in a single BitMap.
     pub const SA_INTERLEAVED: u32 = SA + 0x22;
     /// `CUSTOMSCREEN`.
     pub const CUSTOM_SCREEN: u32 = 0x000F;
@@ -724,25 +723,25 @@ pub mod intuition {
     pub const POINTERXRESN_LORES: u32 = 5;
     /// `IDCMP_RAWKEY`.
     pub const IDCMP_RAWKEY: u32 = 0x0400;
-    /// `SB_SCREEN_BITMAP`: il buffer con la BitMap dello schermo.
+    /// `SB_SCREEN_BITMAP`: the buffer with the screen's BitMap.
     pub const SB_SCREEN_BITMAP: u32 = 1;
 
-    /// intuition.library, aperta.
+    /// intuition.library, open.
     #[derive(Clone, Copy, Debug)]
     pub struct Intuition(pub Ptr);
 
     impl Intuition {
         fn call(self, offset: i32, regs: &mut Regs) -> u32 {
-            // SAFETY: la libreria è aperta per tutta la vita del valore; le funzioni qui sotto
-            // passano i loro argomenti.
+            // SAFETY: the library is open for the whole life of the value; the functions below
+            // pass their arguments.
             unsafe { call(self.0, offset, regs) }
         }
 
-        /// `OpenScreenTagList(NULL, tags)`: nulla se non si apre.
+        /// `OpenScreenTagList(NULL, tags)`: null if it does not open.
         ///
         /// # Safety
         ///
-        /// `tags` finisce con [`TAG_DONE`] e i suoi puntatori sono validi.
+        /// `tags` ends with [`TAG_DONE`] and its pointers are valid.
         #[must_use]
         pub unsafe fn open_screen(self, tags: &[u32]) -> Ptr {
             let mut regs = Regs::default();
@@ -754,18 +753,18 @@ pub mod intuition {
         ///
         /// # Safety
         ///
-        /// `screen` è aperto, senza finestre.
+        /// `screen` is open, without windows.
         pub unsafe fn close_screen(self, screen: Ptr) {
             let mut regs = Regs::default();
             regs.a[0] = reg(screen);
             self.call(-66, &mut regs);
         }
 
-        /// `OpenWindowTagList(NULL, tags)`: nulla se non si apre.
+        /// `OpenWindowTagList(NULL, tags)`: null if it does not open.
         ///
         /// # Safety
         ///
-        /// `tags` finisce con [`TAG_DONE`] e i suoi puntatori sono validi.
+        /// `tags` ends with [`TAG_DONE`] and its pointers are valid.
         #[must_use]
         pub unsafe fn open_window(self, tags: &[u32]) -> Ptr {
             let mut regs = Regs::default();
@@ -777,7 +776,7 @@ pub mod intuition {
         ///
         /// # Safety
         ///
-        /// `window` è aperta; i suoi messaggi hanno avuto risposta.
+        /// `window` is open; its messages have been replied to.
         pub unsafe fn close_window(self, window: Ptr) {
             let mut regs = Regs::default();
             regs.a[0] = reg(window);
@@ -788,7 +787,7 @@ pub mod intuition {
         ///
         /// # Safety
         ///
-        /// `screen` è aperto.
+        /// `screen` is open.
         pub unsafe fn screen_to_front(self, screen: Ptr) {
             let mut regs = Regs::default();
             regs.a[0] = reg(screen);
@@ -799,7 +798,7 @@ pub mod intuition {
         ///
         /// # Safety
         ///
-        /// `window` è aperta e `data` sta in Chip RAM per tutta la vita della finestra.
+        /// `window` is open and `data` stays in Chip RAM for the whole life of the window.
         pub unsafe fn set_pointer(self, window: Ptr, data: Ptr, height: u32, width: u32) {
             let mut regs = Regs::default();
             regs.a[0] = reg(window);
@@ -813,35 +812,35 @@ pub mod intuition {
         ///
         /// # Safety
         ///
-        /// `window` è aperta.
+        /// `window` is open.
         pub unsafe fn clear_pointer(self, window: Ptr) {
             let mut regs = Regs::default();
             regs.a[0] = reg(window);
             self.call(-60, &mut regs);
         }
 
-        /// `RethinkDisplay()`: ricostruisce le liste del copper di tutti gli schermi.
+        /// `RethinkDisplay()`: rebuilds the copper lists of all the screens.
         pub fn rethink_display(self) {
             self.call(-390, &mut Regs::default());
         }
 
-        /// `MakeScreen(screen)`: ricostruisce la lista del copper dello schermo.
+        /// `MakeScreen(screen)`: rebuilds the screen's copper list.
         ///
         /// # Safety
         ///
-        /// `screen` è aperto.
+        /// `screen` is open.
         pub unsafe fn make_screen(self, screen: Ptr) {
             let mut regs = Regs::default();
             regs.a[0] = reg(screen);
             self.call(-378, &mut regs);
         }
 
-        /// `NewObjectA(NULL, class, tags)`: un oggetto BOOPSI di una classe pubblica, nulla se non
-        /// si crea.
+        /// `NewObjectA(NULL, class, tags)`: a BOOPSI object of a public class, null if it is not
+        /// created.
         ///
         /// # Safety
         ///
-        /// `class` finisce con uno zero, `tags` con [`TAG_DONE`] e i suoi puntatori sono validi.
+        /// `class` ends with a zero, `tags` with [`TAG_DONE`], and its pointers are valid.
         #[must_use]
         pub unsafe fn new_object(self, class: &[u8], tags: &[u32]) -> Ptr {
             let mut regs = Regs::default();
@@ -854,7 +853,7 @@ pub mod intuition {
         ///
         /// # Safety
         ///
-        /// `object` viene da [`Intuition::new_object`] e non si usa più.
+        /// `object` comes from [`Intuition::new_object`] and is no longer used.
         pub unsafe fn dispose_object(self, object: Ptr) {
             let mut regs = Regs::default();
             regs.a[0] = reg(object);
@@ -864,18 +863,18 @@ pub mod intuition {
         ///
         /// # Safety
         ///
-        /// `window` è aperta e `tags` finisce con [`TAG_DONE`].
+        /// `window` is open and `tags` ends with [`TAG_DONE`].
         pub unsafe fn set_window_pointer(self, window: Ptr, tags: &[u32]) {
             let mut regs = Regs::default();
             regs.a[0] = reg(window);
             regs.a[1] = reg(tags.as_ptr());
             self.call(-816, &mut regs);
         }
-        /// `AllocScreenBuffer(screen, NULL, flags)`: nulla se non c'è memoria.
+        /// `AllocScreenBuffer(screen, NULL, flags)`: null if there is no memory.
         ///
         /// # Safety
         ///
-        /// `screen` è aperto.
+        /// `screen` is open.
         pub unsafe fn alloc_screen_buffer(self, screen: Ptr, flags: u32) -> Ptr {
             let mut regs = Regs::default();
             regs.a[0] = reg(screen);
@@ -887,7 +886,7 @@ pub mod intuition {
         ///
         /// # Safety
         ///
-        /// `buffer` viene da [`Intuition::alloc_screen_buffer`] e non è sullo schermo.
+        /// `buffer` comes from [`Intuition::alloc_screen_buffer`] and is not on screen.
         pub unsafe fn free_screen_buffer(self, screen: Ptr, buffer: Ptr) {
             let mut regs = Regs::default();
             regs.a[0] = reg(screen);
@@ -901,26 +900,26 @@ pub mod intuition {
 pub mod dos {
     use super::{Ptr, Regs, call, reg};
 
-    /// dos.library, aperta.
+    /// dos.library, open.
     #[derive(Clone, Copy, Debug)]
     pub struct Dos(pub Ptr);
 
     impl Dos {
         fn call(self, offset: i32, regs: &mut Regs) -> u32 {
-            // SAFETY: la libreria è aperta per tutta la vita del valore; le funzioni qui sotto
-            // passano i loro argomenti.
+            // SAFETY: the library is open for the whole life of the value; the functions below
+            // pass their arguments.
             unsafe { call(self.0, offset, regs) }
         }
 
-        /// `PutStr(text)`: scrive sulla console, se c'è. `text` finisce con uno zero.
+        /// `PutStr(text)`: writes to the console, if there is one. `text` ends with a zero.
         pub fn put_str(self, text: &[u8]) {
             let mut regs = Regs::default();
             regs.d[1] = reg(text.as_ptr());
             self.call(-948, &mut regs);
         }
 
-        /// `Open(name, MODE_OLDFILE)`: il file esistente `name`, che finisce con uno zero, come
-        /// BPTR; zero se non c'è.
+        /// `Open(name, MODE_OLDFILE)`: the existing file `name`, which ends with a zero, as a BPTR;
+        /// zero if it does not exist.
         #[must_use]
         pub fn open_old(self, name: &[u8]) -> u32 {
             const MODE_OLDFILE: u32 = 1005;
@@ -934,15 +933,15 @@ pub mod dos {
         ///
         /// # Safety
         ///
-        /// `file` viene da [`Dos::open_old`], senza pacchetti in viaggio, e non si usa più.
+        /// `file` comes from [`Dos::open_old`], with no packets in flight, and is no longer used.
         pub unsafe fn close(self, file: u32) {
             let mut regs = Regs::default();
             regs.d[1] = file;
             self.call(-36, &mut regs);
         }
 
-        /// `DateStamp()`: giorni dal primo gennaio 1978, minuti del giorno, cinquantesimi del
-        /// minuto.
+        /// `DateStamp()`: days since 1 January 1978, minutes of the day, fiftieths of a second
+        /// within the minute.
         #[must_use]
         pub fn date_stamp(self) -> [u32; 3] {
             let mut stamp = [0_u32; 3];
@@ -954,30 +953,30 @@ pub mod dos {
     }
 }
 
-/// lowlevel.library: il joystick.
+/// lowlevel.library: the joystick.
 pub mod lowlevel {
     use super::{Ptr, call4};
 
-    /// Il fuoco, o il pulsante rosso del pad CD32.
+    /// Fire, or the red button of the CD32 pad.
     pub const BUTTON_RED: u32 = 1 << 22;
-    /// Il pulsante blu del pad CD32.
+    /// The blue button of the CD32 pad.
     pub const BUTTON_BLUE: u32 = 1 << 23;
-    /// Su.
+    /// Up.
     pub const JOY_UP: u32 = 1 << 3;
-    /// Giù.
+    /// Down.
     pub const JOY_DOWN: u32 = 1 << 2;
-    /// Sinistra.
+    /// Left.
     pub const JOY_LEFT: u32 = 1 << 1;
-    /// Destra.
+    /// Right.
     pub const JOY_RIGHT: u32 = 1;
-    /// Il tipo di controller: joystick o pad, non mouse.
+    /// The controller type: joystick or pad, not mouse.
     pub const TYPE_MASK: u32 = 0xF000_0000;
-    /// Un pad CD32.
+    /// A CD32 pad.
     pub const TYPE_GAME_CONTROLLER: u32 = 1 << 28;
-    /// Un joystick.
+    /// A joystick.
     pub const TYPE_JOYSTICK: u32 = 3 << 28;
 
-    /// lowlevel.library, aperta.
+    /// lowlevel.library, open.
     #[derive(Clone, Copy, Debug)]
     pub struct LowLevel(pub Ptr);
 
@@ -985,13 +984,13 @@ pub mod lowlevel {
         /// `ReadJoyPort(port)`.
         #[must_use]
         pub fn read_joy_port(self, port: u32) -> u32 {
-            // SAFETY: la libreria è aperta per tutta la vita del valore; la porta va in d0.
+            // SAFETY: the library is open for the whole life of the value; the port goes in d0.
             unsafe { call4(self.0, -30, [port, 0, 0, 0]) }
         }
     }
 }
 
-/// timer.device: l'EClock, per misurare i fotogrammi.
+/// timer.device: the EClock, to measure the frames.
 pub mod timer {
     use super::Ptr;
 
@@ -1002,26 +1001,26 @@ pub mod timer {
     /// `UNIT_ECLOCK`.
     pub const UNIT_ECLOCK: u32 = 2;
 
-    /// La base di timer.device, aperto.
+    /// The base of timer.device, open.
     #[derive(Clone, Copy, Debug)]
     pub struct Timer(pub Ptr);
 
     impl Timer {
-        /// `ReadEClock(value)`: i 32 bit bassi dei tick dell'EClock e la loro frequenza. Bastano
-        /// per misurare intervalli brevi con `wrapping_sub`: a 709 kHz girano ogni 100 minuti.
+        /// `ReadEClock(value)`: the low 32 bits of the EClock ticks and their frequency. Enough to
+        /// measure short intervals with `wrapping_sub`: at 709 kHz they wrap every 100 minutes.
         #[must_use]
         pub fn read_e_clock(self) -> (u32, u32) {
             let mut value = [0_u32; 2];
-            // SAFETY: il device è aperto per tutta la vita del valore; `value` è un EClockVal. La
-            // funzione in `call.s` tocca solo d0, d1, a0 e a1, come una funzione C.
+            // SAFETY: the device is open for the whole life of the value; `value` is an EClockVal.
+            // The function in `call.s` touches only d0, d1, a0 and a1, like a C function.
             let frequency = unsafe { hirahira_read_eclock(self.0, value.as_mut_ptr()) };
             (value[1], frequency)
         }
     }
 }
 
-/// La trappola uaelib e la porta di debug di WinUAE e Copperline: righe sulla console
-/// dell'host, solo negli emulatori.
+/// The uaelib trap and the debug port of WinUAE and Copperline: lines on the host's console,
+/// only in the emulators.
 pub mod debug {
     use core::ptr;
 
@@ -1029,21 +1028,21 @@ pub mod debug {
     const ARGUMENT: *mut u32 = 0x00BF_FF00 as *mut u32;
     const FORMAT: *mut u32 = 0x00BF_FF04 as *mut u32;
 
-    /// Vero in un emulatore con la trappola uaelib.
+    /// True in an emulator with the uaelib trap.
     #[must_use]
     pub fn in_emulator() -> bool {
-        // SAFETY: $F0FF60 è nello spazio della ROM estesa, leggibile su ogni Amiga.
+        // SAFETY: $F0FF60 is in the extended ROM space, readable on every Amiga.
         let word = unsafe { ptr::read_volatile(UAELIB) };
         word == 0x4EB9 || word == 0xA00E
     }
 
-    /// Stampa `format`, in stile printf con `%ld` e `%08lx`, con fino a quattro argomenti.
-    /// Su un Amiga vero quegli indirizzi sono registri del CIA-B: non si scrive niente.
+    /// Prints `format`, printf style with `%ld` and `%08lx`, with up to four arguments.
+    /// On a real Amiga those addresses are CIA-B registers: nothing is written.
     pub fn print(format: &'static [u8], arguments: &[u32]) {
         if !in_emulator() {
             return;
         }
-        // SAFETY: la porta di debug dell'emulatore; il formato finisce con uno zero.
+        // SAFETY: the emulator's debug port; the format ends with a zero.
         unsafe {
             for &argument in arguments {
                 ptr::write_volatile(ARGUMENT, argument);

@@ -1,51 +1,51 @@
-//! Il livello di debug: un pannello con le misure del ciclo, aggiornato due volte al secondo, e
-//! la barra a colori del bordo. D li accende e li spegne a turno: spento, numeri, numeri e
-//! barra, di nuovo spento. Qui ci sono le misure, il testo e il pannello in chunky, senza chiamate, e si
-//! provano sul Mac; il gioco li scrive sullo schermo e cambia `COLOR00`.
+//! The debug layer: a panel with the loop's measures, updated twice a second, and the colour bar
+//! in the border. D turns them on and off in turn: off, numbers, numbers and bar, off again. Here
+//! are the measures, the text and the chunky panel, without system calls, and they are tested on
+//! the Mac; the game writes them on the screen and changes `COLOR00`.
 //!
-//! **Il pannello sta sotto l'ema,** sul dipinto a destra del campo: lontano dal campo e dagli
-//! sprite della coppia, e fuori dall'ema che il gioco ridisegna. Si riscrive nei piani solo
-//! quando cambia il testo, due volte al secondo, e costa poco più dell'ema; gli sprite sarebbero
-//! stati gratis per la CPU, ma sono tutti occupati e larghi al più 64 pixel.
+//! **The panel sits below the ema,** on the painting to the right of the field: far from the field
+//! and from the pair's sprites, and outside the ema that the game redraws. It is rewritten in the
+//! planes only when the text changes, twice a second, and costs little more than the ema; the
+//! sprites would have been free for the CPU, but they are all taken and at most 64 pixels wide.
 
-/// Il codice raw di D, che non sposta più la coppia (`controls.rs`).
+/// The raw code of D, which no longer moves the pair (`controls.rs`).
 pub const KEY: u16 = 0x22;
 
-/// Il pannello: larghezza e altezza in pixel hires, e l'angolo sullo schermo.
+/// The panel: width and height in hires pixels, and the corner on the screen.
 pub const WIDTH: usize = 160;
-/// L'altezza del pannello.
+/// The panel's height.
 pub const HEIGHT: usize = 64;
-/// L'angolo in alto a sinistra: sotto l'ema, allineato a 16 pixel.
+/// The top left corner: below the ema, aligned to 16 pixels.
 pub const CORNER: (usize, usize) = (400, 216);
 
-/// Le righe di testo e i caratteri per riga.
+/// The lines of text and the characters per line.
 pub const LINES: usize = 7;
-/// I caratteri di una riga: 6 pixel l'uno.
+/// The characters of a line: 6 pixels each.
 pub const COLUMNS: usize = WIDTH / ADVANCE;
-/// Il passo di un carattere e di una riga.
+/// The advance of a character and of a line.
 const ADVANCE: usize = 6;
 const LINE_HEIGHT: usize = 9;
 
-/// Il colore dello sfondo del pannello e quello del testo: due dei colori fissi, uguali in ogni
-/// fascia e in ogni stagione. Non il colore 0, che la barra cambia.
+/// The colour of the panel's background and that of the text: two of the fixed colours, the same
+/// in every band and every season. Not colour 0, which the bar changes.
 pub const PAPER: u8 = 1;
-/// Il colore del testo.
+/// The colour of the text.
 pub const INK: u8 = 2;
 
-/// Che cosa si vede.
+/// What is seen.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Mode {
-    /// Niente: il gioco non fa nulla in più.
+    /// Nothing: the game does nothing extra.
     #[default]
     Off,
-    /// Il pannello.
+    /// The panel.
     Panel,
-    /// Il pannello e la barra a colori.
+    /// The panel and the colour bar.
     Bar,
 }
 
 impl Mode {
-    /// Il modo dopo una pressione di D.
+    /// The mode after a press of D.
     #[must_use]
     pub const fn next(self) -> Self {
         match self {
@@ -56,44 +56,44 @@ impl Mode {
     }
 }
 
-/// I colori della barra, `0RGB` a 12 bit, per fase del lavoro.
+/// The bar's colours, 12-bit `0RGB`, per phase of the work.
 pub mod bar {
-    /// Il ciclo del gioco: i tick.
+    /// The game loop: the ticks.
     pub const CORE: u16 = 0x0F00;
-    /// Il disegno nei piani.
+    /// The drawing in the planes.
     pub const DRAW: u16 = 0x00F0;
-    /// I colori e il cambio di buffer.
+    /// The colours and the buffer swap.
     pub const COLOURS: u16 = 0x000F;
-    /// Le catene degli sprite.
+    /// The sprite chains.
     pub const SPRITES: u16 = 0x0FF0;
-    /// La copia delle catene in Chip RAM, dopo il vertical blank.
+    /// The copy of the chains to Chip RAM, after the vertical blank.
     pub const COMMIT: u16 = 0x0F0F;
-    /// L'attesa dei blit del fotogramma, prima del cambio di buffer.
+    /// The wait for the frame's blits, before the buffer swap.
     pub const BLITS: u16 = 0x0FFF;
 }
 
-/// Un giro del ciclo, in µs.
+/// One loop, in µs.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Sample {
-    /// Il lavoro intero, dal vertical blank.
+    /// The whole work, from the vertical blank.
     pub work: u32,
-    /// I tick del gioco.
+    /// The game's ticks.
     pub ticks: u32,
-    /// Il disegno, nei giri che disegnano.
+    /// The drawing, in the loops that draw.
     pub draw: Option<u32>,
-    /// I colori e il cambio di buffer, nei giri che disegnano.
+    /// The colours and the buffer swap, in the loops that draw.
     pub colours: u32,
-    /// Gli sprite.
+    /// The sprites.
     pub sprites: u32,
-    /// L'attesa dei blit, nei giri che disegnano.
+    /// The wait for the blits, in the loops that draw.
     pub blits: Option<u32>,
-    /// I semiquadri passati senza un giro.
+    /// The fields that passed without a loop.
     pub skipped: u32,
-    /// Gli sprite arrivati tardi in Chip RAM.
+    /// The sprites that reached Chip RAM late.
     pub late: bool,
 }
 
-/// Le somme di una finestra di mezzo secondo.
+/// The sums of a half-second window.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 struct Window {
     fields: u32,
@@ -109,26 +109,26 @@ struct Window {
     late: u32,
 }
 
-/// Quello che il gioco sa e il pannello mostra, oltre ai giri.
+/// What the game knows and the panel shows, besides the loops.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct State {
-    /// La pila usata e quella che c'è, in byte.
+    /// The stack used and the stack there is, in bytes.
     pub stack: (u32, u32),
-    /// Il momento della partita: calma, sboccio, petali o cambio.
+    /// The moment of the game: calm, bloom, petals or change.
     pub moment: &'static [u8],
 }
 
-/// Il livello di debug: il modo, le misure e il testo del pannello.
+/// The debug layer: the mode, the measures and the panel's text.
 #[derive(Clone, Copy, Debug)]
 pub struct Overlay {
-    /// Che cosa si vede.
+    /// What is seen.
     pub mode: Mode,
     window: Window,
-    /// Da quanto dura la finestra, in tick dell'EClock.
+    /// How long the window has lasted, in EClock ticks.
     elapsed: u32,
     skipped: u32,
     late: u32,
-    /// Il testo del pannello.
+    /// The panel's text.
     pub lines: [[u8; COLUMNS]; LINES],
 }
 
@@ -139,7 +139,7 @@ impl Default for Overlay {
 }
 
 impl Overlay {
-    /// Spento, senza misure.
+    /// Off, without measures.
     pub const NEW: Self = Self {
         mode: Mode::Off,
         window: Window {
@@ -161,8 +161,8 @@ impl Overlay {
         lines: [[b' '; COLUMNS]; LINES],
     };
 
-    /// Un giro, durato `ticks` tick di un EClock a `frequency` Hz dal precedente. Vero quando la
-    /// finestra di mezzo secondo è piena: allora si chiama [`Self::finish`].
+    /// A loop, which lasted `ticks` ticks of an EClock at `frequency` Hz since the previous one.
+    /// True when the half-second window is full: then [`Self::finish`] is called.
     pub fn field(&mut self, sample: &Sample, ticks: u32, frequency: u32) -> bool {
         let window = &mut self.window;
         window.fields += 1;
@@ -184,17 +184,17 @@ impl Overlay {
         self.elapsed >= frequency / 2
     }
 
-    /// Scrive il testo della finestra piena e ne comincia un'altra.
+    /// Writes the text of the full window and starts another one.
     pub fn finish(&mut self, state: &State, frequency: u32) {
         self.write(state, frequency);
         self.window = Window::default();
         self.elapsed = 0;
     }
 
-    /// Il testo della finestra appena finita.
+    /// The text of the window just finished.
     fn write(&mut self, state: &State, frequency: u32) {
         let window = self.window;
-        // Per secondo, in decimi: i giri per 10 per la frequenza, diviso il tempo.
+        // Per second, in tenths: the loops times 10 times the frequency, divided by the time.
         let rate = |count: u32| {
             u32::try_from(u64::from(count) * 10 * u64::from(frequency) / u64::from(self.elapsed.max(1)))
                 .unwrap_or(u32::MAX)
@@ -275,7 +275,7 @@ impl Overlay {
         self.lines = lines;
     }
 
-    /// Il pannello in chunky, `WIDTH` × `HEIGHT`, con i colori fissi.
+    /// The panel in chunky, `WIDTH` × `HEIGHT`, with the fixed colours.
     pub fn render(&self, pixels: &mut [u8; WIDTH * HEIGHT]) {
         pixels.fill(PAPER);
         for (line, text) in self.lines.iter().enumerate() {
@@ -294,14 +294,14 @@ impl Overlay {
     }
 }
 
-/// Un pezzo di una riga.
+/// A piece of a line.
 enum Part {
     Word(&'static [u8]),
     Number(u32),
     Tenths(u32),
 }
 
-/// Una riga che si scrive da sinistra; quello che non ci sta si perde.
+/// A line written from the left; what does not fit is lost.
 struct Text<'a> {
     line: &'a mut [u8; COLUMNS],
     at: usize,
@@ -340,8 +340,8 @@ impl Text<'_> {
     }
 }
 
-/// Le righe di un carattere 5 × 7, cinque bit l'una dall'alto. Solo maiuscole, cifre, punto e
-/// spazio; gli altri sono un quadratino.
+/// The rows of a 5 × 7 character, five bits each from the top. Only capitals, digits, full stop
+/// and space; the others are a small box.
 #[must_use]
 pub const fn glyph(character: u8) -> [u8; 7] {
     match character {
@@ -409,7 +409,7 @@ mod tests {
     #[test]
     fn half_a_second_of_fields_writes_the_rates_and_the_times() {
         let mut overlay = Overlay::NEW;
-        // Un EClock tondo: mezzo secondo sono 25 semiquadri esatti.
+        // A round EClock: half a second is exactly 25 fields.
         let frequency = 700_000;
         let field = frequency / 50;
         let drawn = Sample {
@@ -434,7 +434,7 @@ mod tests {
         };
         let mut done = false;
         for index in 0..25 {
-            assert!(!done, "la finestra finisce solo dopo mezzo secondo");
+            assert!(!done, "the window ends only after half a second");
             done = overlay.field(if index % 2 == 0 { &drawn } else { &plain }, field, frequency);
         }
         assert!(done);
@@ -447,7 +447,7 @@ mod tests {
         assert_eq!(lines[4], "NOW CALM");
         assert_eq!(lines[5], "CORE 0.9 DRAW 8.0");
         assert_eq!(lines[6], "SPR 2.4 COL 1.0 BLT 3.0");
-        // La finestra dopo ricomincia, i totali no.
+        // The next window starts again, the totals do not.
         for _ in 0..25 {
             overlay.field(&plain, field, frequency);
         }
@@ -473,7 +473,7 @@ mod tests {
         let mut pixels = [0; WIDTH * HEIGHT];
         overlay.render(&mut pixels);
         assert!(pixels.iter().all(|pixel| *pixel == PAPER || *pixel == INK));
-        // Il primo pixel del trattino in alto dell'uno, alla riga 1.
+        // The first pixel of the one's top stroke, on row 1.
         assert_eq!(pixels[WIDTH + 2 + 2], INK);
         assert_eq!(pixels[0], PAPER);
         let ink = pixels.iter().map(|pixel| usize::from(*pixel == INK)).sum::<usize>();

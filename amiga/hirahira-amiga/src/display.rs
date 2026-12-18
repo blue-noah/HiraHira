@@ -1,11 +1,11 @@
-//! Lo schermo: Intuition PAL hires interlacciato 640 × 512 a 6 bitplane, 64 colori più quelli che
-//! il copper ricarica a fasce ([`crate::copper`]), con il doppio buffer di `AllocScreenBuffer`,
-//! una finestra backdrop senza bordi per i tasti e il puntatore nascosto, e gli sprite
-//! dell'hardware per ciò che si muove. Chiamate di sistema (ADR 0024), con quello che si è dovuto
-//! fare a mano per gli sprite descritto in [`Sprites`], e il cambio di buffer senza
-//! `ChangeScreenBuffer` descritto in [`crate::hooks`]: con la ROM AROS costava 3,3 ms per
-//! semiquadro sul 68030 e 11,5 sull'A1200 di serie, e con la Kickstart 3.1 non porta sullo schermo
-//! il salto nuovo della `UCopList`, quindi nemmeno i colori nuovi.
+//! The screen: Intuition PAL hires interlaced 640 × 512 with 6 bitplanes, 64 colours plus those the
+//! copper reloads in bands ([`crate::copper`]), with the double buffer of `AllocScreenBuffer`, a
+//! borderless backdrop window for the keys and the hidden pointer, and the hardware sprites for
+//! what moves. System calls (ADR 0024), with what had to be done by hand for the sprites described
+//! in [`Sprites`], and the buffer swap without `ChangeScreenBuffer` described in [`crate::hooks`]:
+//! with the AROS ROM it cost 3.3 ms per field on the 68030 and 11.5 on the stock A1200, and with
+//! Kickstart 3.1 it does not bring the new jump of the `UCopList` onto the screen, so not the new
+//! colours either.
 
 use crate::blits::Queue;
 use crate::blitter::Surface;
@@ -17,44 +17,44 @@ use crate::sys::graphics::{self, Graphics};
 use crate::sys::intuition::{self, Intuition};
 use crate::sys::{Ptr, offsets, peek8, peek16, peek32, poke32};
 
-/// Larghezza dello schermo.
+/// Width of the screen.
 pub const WIDTH: u32 = 640;
-/// Altezza dello schermo.
+/// Height of the screen.
 pub const HEIGHT: u32 = 512;
-/// Bitplane.
+/// Bitplanes.
 pub const DEPTH: u32 = 6;
-/// Colori.
+/// Colours.
 pub const COLOURS: usize = 1 << DEPTH;
-/// Il modo dello schermo.
+/// The screen mode.
 const MODE: u32 = graphics::PAL_HIRES_LACE;
 
-/// Perché lo schermo non si apre.
+/// Why the screen does not open.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Problem {
-    /// Manca il chipset AGA, o il modo PAL hires interlacciato a 64 colori.
+    /// The AGA chipset is missing, or the PAL hires interlaced mode with 64 colours.
     NoAga,
-    /// Lo schermo, la finestra o i buffer non si aprono.
+    /// The screen, the window or the buffers do not open.
     NoScreen,
-    /// I buffer non sono interleaved, o manca la memoria della coda dei blit.
+    /// The buffers are not interleaved, or the memory for the blit queue is missing.
     Blitter,
-    /// Nelle liste del copper del sistema mancano i puntatori dei bitplane o il salto alla nostra.
+    /// The system's copper lists lack the bitplane pointers or the jump to ours.
     Copper,
 }
 
-/// La palette per `LoadRGB32`: quanti colori e da quale, tre long per colore, uno zero.
+/// The palette for `LoadRGB32`: how many colours and from which, three longs per colour, a zero.
 #[derive(Debug)]
 pub struct Palette {
     table: [u32; 1 + COLOURS * 3 + 1],
 }
 
 impl Palette {
-    /// Una palette nera.
+    /// A black palette.
     #[must_use]
     pub const fn new() -> Self {
         Self { table: [0; 1 + COLOURS * 3 + 1] }
     }
 
-    /// Tutti i colori, da byte RGB, a `level` sedicesimi (16: pieni).
+    /// All the colours, from RGB bytes, at `level` sixteenths (16: full).
     pub fn fill(&mut self, rgb: &[[u8; 3]; COLOURS], level: u32) {
         self.table[0] = u32::try_from(COLOURS).unwrap_or(0) << 16;
         for (slots, colour) in self.table[1..].as_chunks_mut::<3>().0.iter_mut().zip(rgb) {
@@ -76,192 +76,193 @@ impl Default for Palette {
     }
 }
 
-/// Lo schermo aperto, con i suoi due buffer.
+/// The open screen, with its two buffers.
 #[derive(Debug)]
 pub struct Display {
     gfx: Graphics,
     intuition: Intuition,
     screen: Ptr,
     window: Ptr,
-    /// Il puntatore vuoto: largo 64 se c'è `pointerclass`, se no quello di prima.
+    /// The empty pointer: 64 wide if there is `pointerclass`, otherwise the old one.
     pointer: Pointer,
     sprites: Option<Sprites>,
     buffers: [Ptr; 2],
-    /// I piani dei due buffer.
+    /// The planes of the two buffers.
     planes: [Planes; 2],
-    /// Le liste del copper del sistema, del semiquadro lungo e del corto, con i posti dove si
-    /// cambia buffer.
+    /// The system's copper lists, of the long field and of the short one, with the places where the
+    /// buffer is swapped.
     system: [Option<SystemList>; 2],
-    /// Il buffer su cui si disegna; l'altro è sullo schermo.
+    /// The buffer being drawn on; the other is on screen.
     back: usize,
-    /// La nostra lista del copper a cui salta ora il sistema.
+    /// Our copper list that the system jumps to now.
     shown_list: u32,
-    /// Vero se il buffer di prima resta sullo schermo fino al prossimo vertical blank.
+    /// True if the previous buffer stays on screen until the next vertical blank.
     old_shown: bool,
-    /// Vero dopo [`Display::show`].
+    /// True after [`Display::show`].
     shown: bool,
-    /// Le righe di semiquadro, dalla prima del ViewPort, in cui il copper carica colori in un
-    /// altro banco: la barra di debug lì non scrive `COLOR00`.
+    /// The field rows, from the first of the ViewPort, in which the copper loads colours into
+    /// another bank: there the debug bar does not write `COLOR00`.
     banked: [u32; copper::BANKED_LINES / 32],
-    /// La coda dei blit del fotogramma: [`Display::swap`] la aspetta.
+    /// The blit queue of the frame: [`Display::swap`] waits for it.
     queue: Option<Queue>,
 }
 
-/// Una lista del copper del sistema: dove comincia, e i suoi posti.
+/// A copper list of the system: where it starts, and its places.
 #[derive(Clone, Copy, Debug)]
 struct SystemList {
     start: *mut u16,
     hooks: Hooks,
 }
 
-/// Le istruzioni che si leggono al più in una lista del sistema, cercandone la fine.
+/// The instructions read at most in a system list, looking for its end.
 const SYSTEM_MAX_INSTRUCTIONS: usize = 4096;
-/// Quanto un puntatore del sistema può distare dal piano: due righe interleaved.
+/// How far a system pointer can be from the plane: two interleaved rows.
 const SYSTEM_REACH: u32 = 2 * WIDTH / 8 * DEPTH;
 
-/// Le righe prima del ViewPort in cui la lista di sistema carica i colori.
+/// The rows before the ViewPort in which the system list loads the colours.
 const SYSTEM_LOADS: u16 = 16;
-/// Le istruzioni del copper per riga, al più, con 6 piani hires: una stima per difetto, così le
-/// righe dei caricamenti sono di più.
+/// The copper instructions per row, at most, with 6 hires planes: an underestimate, so that the
+/// rows of the loads are more.
 const MOVES_PER_LINE: u16 = 12;
 
-/// Il puntatore vuoto di prima di `pointerclass`: controllo, una riga trasparente e fine, in
-/// Chip RAM.
+/// The empty pointer from before `pointerclass`: control, one transparent row and end, in Chip
+/// RAM.
 const POINTER_BYTES: u32 = 12;
 
-/// Il puntatore vuoto.
+/// The empty pointer.
 #[derive(Debug)]
 enum Pointer {
-    /// Nessuno ancora.
+    /// None yet.
     None,
-    /// Un oggetto di `pointerclass` largo 64 pixel, con la sua BitMap vuota. Così il sistema
-    /// mette gli sprite larghi 64 in `FMODE` per tutto lo schermo.
+    /// A `pointerclass` object 64 pixels wide, with its empty BitMap. That way the system sets
+    /// 64-pixel-wide sprites in `FMODE` for the whole screen.
     Wide { object: Ptr, bit_map: Ptr },
-    /// I dati di `SetPointer`, largo 16: allora gli sprite dell'hardware non si usano.
+    /// The data of `SetPointer`, 16 wide: then the hardware sprites are not used.
     Narrow(Ptr),
 }
 
-/// I canali degli sprite del gioco, nell'ordine delle catene: 2+3 uniti per il perno della coppia,
-/// 4+5 per il satellite, ognuno largo 64 pixel; 6 per i petali. Lo 0 è del puntatore; 1 e 7 sono
-/// liberi, da quando i quadrati di atterraggio stanno nel campo.
+/// The game's sprite channels, in the order of the chains: 2+3 attached for the pair's pivot, 4+5
+/// for the satellite, each 64 pixels wide; 6 for the petals. 0 belongs to the pointer; 1 and 7 are
+/// free, since the landing squares are in the field.
 pub const NUMBERS: [u32; CHANNELS] = [2, 3, 4, 5, 6];
-/// Quanti canali usa il gioco.
+/// How many channels the game uses.
 pub const CHANNELS: usize = 5;
 const _: () = assert!(NUMBERS[PETALS] as usize == crate::petals::CHANNELS[0]);
-/// La prima catena della coppia: il perno, pari e dispari, poi il satellite.
+/// The first chain of the pair: the pivot, even and odd, then the satellite.
 pub const PAIR: usize = 0;
-/// La catena dei petali.
+/// The chain of the petals.
 pub const PETALS: usize = 4;
-/// Le parole di una catena di un canale in Chip RAM.
+/// The words of a channel's chain in Chip RAM.
 pub const CHAIN_WORDS: usize = 1024;
-/// Le catene dei canali, in memoria nostra.
+/// The channels' chains, in our memory.
 pub type Chains = [Chain<CHAIN_WORDS>; CHANNELS];
-/// I registri del chipset sono a `$DFF000`.
+/// The chipset registers are at `$DFF000`.
 const CUSTOM: u32 = 0x00DF_F000;
 
-/// Gli sprite dell'hardware del gioco, con le chiamate di sistema dove funzionano e a mano dove
-/// no. Provato in Copperline con la ROM AROS:
+/// The game's hardware sprites, with system calls where they work and by hand where they do not.
+/// Tested in Copperline with the AROS ROM:
 ///
-/// - **I canali** si prenotano con `GetSprite`, come chiede il sistema, così nessun altro li usa.
-/// - **La larghezza** di 64 pixel la mette il sistema: il puntatore vuoto è un oggetto di
-///   `pointerclass` largo 64 (`POINTERA_WordWidth` 4), e da lì il sistema scrive i bit degli
-///   sprite in `FMODE` per tutto lo schermo, senza toccare quelli dei bitplane.
-/// - **I dati** no: con la ROM AROS `AllocSpriteDataA` dà un `ExtSprite` senza dati e rifiuta
-///   `SPRITEA_Attached`, `ChangeExtSpriteA` con quello sprite blocca la macchina qualche
-///   fotogramma dopo, e `MoveSprite` scrive le posizioni nei registri invece che nei dati. Così
-///   le catene di dati degli sprite, con le parole di controllo, le scrive il gioco nella sua
+/// - **The channels** are reserved with `GetSprite`, as the system asks, so nobody else uses them.
+/// - **The width** of 64 pixels is set by the system: the empty pointer is a `pointerclass` object
+///   64 wide (`POINTERA_WordWidth` 4), and from there the system writes the sprite bits into
+///   `FMODE` for the whole screen, without touching the bitplane ones.
+/// - **The data** is not: with the AROS ROM `AllocSpriteDataA` gives an `ExtSprite` without data and
+///   rejects `SPRITEA_Attached`, `ChangeExtSpriteA` with that sprite locks up the machine a few
+///   frames later, and `MoveSprite` writes the positions into the registers instead of the data.
+///   So the data chains of the sprites, with the control words, are written by the game into its
 ///   Chip RAM ([`crate::sprites::Chain`]).
-/// - **I colori e i puntatori dei canali**: una `UCopList` sul ViewPort dello schermo
-///   ([`crate::copper::Program`]). In cima punta ogni canale alla sua catena con `CMOVE` di
-///   `SPRxPT`, e scrive `SPRxPOS` e `SPRxCTL` di una riga finta ([`DUMMY_LINE`]): il copper del
-///   sistema arriva al ViewPort dopo che il DMA ha già letto le parole di controllo del
-///   fotogramma, e solo così ne legge di nuove. Poi i banchi degli sprite con `BPLCON4`, gli sprite
-///   hires con `BPLCON3`, e i colori: quelli della cima e, a ogni fascia, quelli del dipinto.
-///   La `UCopList` è solo un salto a una delle nostre due liste, che il sistema copia nelle sue
-///   liste dei due semiquadri; per cambiare i colori si scrive l'altra lista
-///   ([`Display::recolour`]) e il gioco cambia il salto lì, insieme al buffer
+/// - **The colours and the channel pointers**: a `UCopList` on the screen's ViewPort
+///   ([`crate::copper::Program`]). At the top it points each channel at its chain with `CMOVE`s of
+///   `SPRxPT`, and writes `SPRxPOS` and `SPRxCTL` of a dummy row ([`DUMMY_LINE`]): the system's
+///   copper reaches the ViewPort after the DMA has already read the frame's control words, and
+///   only this way does it read new ones. Then the sprite banks with `BPLCON4`, hires sprites with
+///   `BPLCON3`, and the colours: those of the top and, at every band, those of the painting.
+///   The `UCopList` is only a jump to one of our two lists, which the system copies into its
+///   lists of the two fields; to change the colours the other list is written
+///   ([`Display::recolour`]) and the game changes the jump there, together with the buffer
 ///   ([`Display::swap`], [`crate::hooks`]).
-/// - **Quando scrivere**: un pezzo prende una riga su due, e quali dipende dal semiquadro e dalla
-///   sua riga in alto; ogni canale ha quindi due catene in Chip RAM, una per variante. Subito dopo
-///   il vertical blank ([`Display::commit`]) si scrive per ogni canale la catena intera se cambia
-///   l'immagine, solo le due parole di controllo se il pezzo si sposta, e il puntatore del canale
-///   nelle due liste del copper se cambia la variante.
-/// - **I banchi della coppia**: i cambi di `BPLCON4` riga per riga che non stanno nei posti fissi
-///   della lista vanno in blocchi fuori dalla lista ([`crate::copper`]), in una Chip RAM a parte,
-///   tutta in una pagina di 64 KB ([`Jumps`]): ogni posto salta sempre, al suo blocco o al suo
-///   ritorno, e il gioco cambia solo la metà bassa dell'indirizzo, una parola. Così il copper, anche
-///   se legge la lista mentre il gioco la scrive, salta sempre a un blocco intero. I blocchi si
-///   scrivono quando si prepara il semiquadro, nell'area che i salti non indicano
-///   ([`Display::write_pair`]); dopo il vertical blank restano le parole dei posti fissi e i salti
-///   ([`Display::jump_pair`]). Il blocco dell'ultimo posto prima della riga 256 del fascio torna
-///   all'attesa della riga 255 ([`crate::copper::Program::resume`]).
+/// - **When to write**: a piece takes one row in two, and which ones depends on the field and on
+///   its top row; each channel therefore has two chains in Chip RAM, one per variant. Right after
+///   the vertical blank ([`Display::commit`]) each channel gets the whole chain written if the
+///   image changes, only the two control words if the piece moves, and the channel pointer in the
+///   two copper lists if the variant changes.
+/// - **The pair's banks**: the row-by-row `BPLCON4` changes that do not fit in the fixed slots of
+///   the list go into blocks outside the list ([`crate::copper`]), in separate Chip RAM, all in
+///   one 64 KB page ([`Jumps`]): each entry always jumps, to its block or to its return, and the
+///   game changes only the low half of the address, one word. That way the copper, even if it
+///   reads the list while the game writes it, always jumps to a whole block. The blocks are
+///   written when the field is prepared, in the area the jumps do not point to
+///   ([`Display::write_pair`]); after the vertical blank the words of the fixed slots and the
+///   jumps are left ([`Display::jump_pair`]). The block of the last entry before beam line 256
+///   returns to the wait for line 255 ([`crate::copper::Program::resume`]).
 #[derive(Debug)]
 struct Sprites {
-    /// In Chip RAM: le `SimpleSprite` dei canali prenotati, poi le catene, allineate a 8 byte per
-    /// il DMA a 64 bit.
+    /// In Chip RAM: the `SimpleSprite`s of the reserved channels, then the chains, aligned to 8
+    /// bytes for the 64-bit DMA.
     memory: Ptr,
     taken: [bool; CHANNELS],
     origin: Origin,
-    /// Le istruzioni della `UCopList`, per riscrivere dove salta.
+    /// The instructions of the `UCopList`, to rewrite where it jumps.
     instructions: Ptr,
-    /// Quale delle nostre due liste del copper è quella della `UCopList`.
+    /// Which of our two copper lists is the one of the `UCopList`.
     current: usize,
-    /// Quali delle due liste hanno tutto il programma di adesso, oltre ai colori dello schermo:
-    /// solo in quelle basta riscrivere i colori dello schermo.
+    /// Which of the two lists have the whole current program, besides the screen colours: only in
+    /// those is rewriting the screen colours enough.
     whole: [bool; 2],
-    /// Dove punta ogni canale: la catena vuota o una delle sue due varianti.
+    /// Where each channel points: the empty chain or one of its two variants.
     pointed: [Target; CHANNELS],
-    /// I salti della coppia.
+    /// The pair's jumps.
     jumps: Jumps,
 }
 
-/// La Chip RAM dei salti della coppia, in una pagina di 64 KB: per ognuna delle due liste vere i
-/// ritorni dei posti, tre istruzioni l'uno, poi due aree per i blocchi. Il gioco scrive i blocchi
-/// di un semiquadro nell'area che la lista non usa, poi fa saltare lì i posti: l'altra area resta
-/// intera finché il copper può leggerla, fino al vertical blank dopo.
+/// The Chip RAM of the pair's jumps, in a 64 KB page: for each of the two real lists the entries'
+/// returns, three instructions each, then two areas for the blocks. The game writes the blocks of
+/// a field into the area the list does not use, then makes the entries jump there: the other area
+/// stays whole as long as the copper can read it, until the next vertical blank.
 #[derive(Debug)]
 struct Jumps {
     memory: Ptr,
-    /// L'area dei blocchi di ogni lista in cui saltano i posti ora.
+    /// The area of blocks of each list that the entries jump into now.
     area: [usize; 2],
 }
 
-/// Le parole del ritorno di un posto: `COP2LCH`, `COP2LCL` e `COPJMP2`.
+/// The words of an entry's return: `COP2LCH`, `COP2LCL` and `COPJMP2`.
 const RETURN_WORDS: usize = 6;
-/// Le parole di un'area di blocchi: per ogni cambio un'attesa e un `MOVE`, e il ritorno di ogni
-/// posto.
+/// The words of an area of blocks: for each change a wait and a `MOVE`, and the return of each
+/// entry.
 const AREA_WORDS: usize = 4 * copper::MAX_CHANGES + RETURN_WORDS * copper::ENTRIES;
-/// Le parole dei salti di una lista: i ritorni e le due aree.
+/// The words of the jumps of a list: the returns and the two areas.
 const JUMP_LIST_WORDS: usize = RETURN_WORDS * copper::ENTRIES + 2 * AREA_WORDS;
-#[allow(clippy::cast_possible_truncation, reason = "circa 3 KB")]
+#[allow(clippy::cast_possible_truncation, reason = "about 3 KB")]
 const JUMPS_BYTES: u32 = (2 * JUMP_LIST_WORDS * 2) as u32;
 
-/// La Chip RAM degli sprite: le `SimpleSprite` in 96 byte, poi le catene, due per canale, una per
-/// ciascuna delle due righe su due ([`crate::sprites::Shown`]), poi la catena vuota e le liste.
+/// The Chip RAM of the sprites: the `SimpleSprite`s in 96 bytes, then the chains, two per channel,
+/// one for each of the two rows in every two ([`crate::sprites::Shown`]), then the empty chain and
+/// the lists.
 const SPRITES_HEAD: usize = 96;
-/// Una `CopIns`: il codice, poi due parole.
+/// A `CopIns`: the code, then two words.
 const COPINS_SIZE: usize = 6;
 const _: () = assert!(CHANNELS * offsets::SIMPLE_SPRITE_SIZE <= SPRITES_HEAD);
-#[allow(clippy::cast_possible_truncation, reason = "circa 14 KB")]
+#[allow(clippy::cast_possible_truncation, reason = "about 14 KB")]
 const SPRITES_BYTES: u32 = (EMPTY_AT + EMPTY_WORDS * 2 + 2 * LIST_WORDS * 2) as u32;
-/// La catena vuota: la riga finta e la fine, tutte a zero.
+/// The empty chain: the dummy row and the end, all at zero.
 const EMPTY_WORDS: usize = 16;
 const EMPTY_AT: usize = SPRITES_HEAD + CHANNELS * 2 * CHAIN_WORDS * 2;
-/// Le parole di una delle nostre liste del copper: due per istruzione, più l'attesa della riga
-/// 256 e la fine.
+/// The words of one of our copper lists: two per instruction, plus the wait for line 256 and the
+/// end.
 const LIST_WORDS: usize = crate::copper::LIST_WORDS;
-/// I registri del salto alla seconda lista del copper.
+/// The registers of the jump to the second copper list.
 const COP2LCH: u32 = 0x084;
 const COP2LCL: u32 = 0x086;
 const COPJMP2: u32 = 0x08A;
 
 impl Display {
-    /// Accende AGA se serve, apre lo schermo dietro gli altri con questa palette, la finestra e
-    /// i buffer.
+    /// Turns AGA on if needed, opens the screen behind the others with this palette, the window and
+    /// the buffers.
     ///
     /// # Errors
     ///
-    /// [`Problem`] se manca AGA o lo schermo non si apre; quello che si era aperto si chiude.
+    /// [`Problem`] if AGA is missing or the screen does not open; whatever had opened is closed.
     pub fn open(
         gfx: Graphics,
         intuition: Intuition,
@@ -293,7 +294,7 @@ impl Display {
             return Err(Problem::NoScreen);
         }
         let interleaved = (0..2).all(|index| {
-            // SAFETY: le BitMap dei buffer, aperti.
+            // SAFETY: the BitMaps of the buffers, open.
             let (row, first, second) = unsafe {
                 let bit_map = display.bit_map(index);
                 (
@@ -356,7 +357,7 @@ impl Display {
             title.as_ptr() as u32,
             TAG_DONE,
         ];
-        // SAFETY: le tag finiscono con TAG_DONE; palette e titolo vivono più della chiamata.
+        // SAFETY: the tags end with TAG_DONE; palette and title outlive the call.
         self.screen = unsafe { self.intuition.open_screen(&screen_tags) };
         if self.screen.is_null() {
             return false;
@@ -388,7 +389,7 @@ impl Display {
             IDCMP_RAWKEY,
             TAG_DONE,
         ];
-        // SAFETY: le tag finiscono con TAG_DONE e lo schermo è aperto.
+        // SAFETY: the tags end with TAG_DONE and the screen is open.
         self.window = unsafe { self.intuition.open_window(&window_tags) };
         if self.window.is_null() {
             return false;
@@ -398,7 +399,7 @@ impl Display {
             return false;
         }
         for (index, flags) in [(0, intuition::SB_SCREEN_BITMAP), (1, 0)] {
-            // SAFETY: lo schermo è aperto.
+            // SAFETY: the screen is open.
             let buffer = unsafe { self.intuition.alloc_screen_buffer(self.screen, flags) };
             if buffer.is_null() {
                 return false;
@@ -411,7 +412,7 @@ impl Display {
         true
     }
 
-    /// Nasconde il puntatore con uno vuoto largo 64, se c'è `pointerclass`, o largo 16.
+    /// Hides the pointer with an empty one 64 wide, if there is `pointerclass`, or 16 wide.
     fn hide_pointer(&self) -> Pointer {
         use intuition::{
             POINTERA_BIT_MAP, POINTERA_WORD_WIDTH, POINTERA_X_RESOLUTION, POINTERXRESN_LORES, TAG_DONE,
@@ -428,30 +429,30 @@ impl Display {
                 POINTERXRESN_LORES,
                 TAG_DONE,
             ];
-            // SAFETY: le tag finiscono con TAG_DONE e la BitMap vive quanto l'oggetto.
+            // SAFETY: the tags end with TAG_DONE and the BitMap lives as long as the object.
             let object = unsafe { self.intuition.new_object(b"pointerclass\0", &tags) };
             if !object.is_null() {
-                // SAFETY: la finestra è aperta; l'oggetto vive finché la finestra lo usa.
+                // SAFETY: the window is open; the object lives as long as the window uses it.
                 unsafe {
                     self.intuition.set_window_pointer(self.window, &[WA_POINTER, object as u32, TAG_DONE]);
                 };
                 return Pointer::Wide { object, bit_map };
             }
-            // SAFETY: non la usa nessuno.
+            // SAFETY: nobody uses it.
             unsafe { self.gfx.free_bit_map(bit_map) };
         }
         let data = exec::alloc_mem(POINTER_BYTES, exec::MEMF_CHIP | exec::MEMF_CLEAR);
         if data.is_null() {
             return Pointer::None;
         }
-        // SAFETY: la finestra è aperta e il puntatore sta in Chip RAM finché la finestra vive.
+        // SAFETY: the window is open and the pointer stays in Chip RAM while the window lives.
         unsafe { self.intuition.set_pointer(self.window, data, 1, 16) };
         Pointer::Narrow(data)
     }
 
-    /// Prenota i canali del gioco, prepara la loro Chip RAM e la `UCopList` del programma
-    /// `program`, con i canali puntati alle catene; nulla se un canale è già di altri o manca la
-    /// memoria, e allora la coppia va nel campo, e i petali non ci sono.
+    /// Reserves the game's channels, prepares their Chip RAM and the `UCopList` of program
+    /// `program`, with the channels pointed at the chains; nothing if a channel already belongs to
+    /// others or the memory is missing, and then the pair goes into the field, and there are no petals.
     fn take_sprites(&self, program: &mut Program) -> Option<Sprites> {
         let memory = exec::alloc_mem(SPRITES_BYTES, exec::MEMF_CHIP | exec::MEMF_CLEAR);
         if memory.is_null() {
@@ -473,14 +474,14 @@ impl Display {
             return None;
         }
         for (index, (taken, number)) in sprites.taken.iter_mut().zip(NUMBERS).enumerate() {
-            // SAFETY: la SimpleSprite sta nella nostra Chip RAM finché il canale è nostro.
+            // SAFETY: the SimpleSprite is in our Chip RAM as long as the channel is ours.
             let got = unsafe { self.gfx.get_sprite(memory.add(index * offsets::SIMPLE_SPRITE_SIZE), number) };
             *taken = got == number.cast_signed();
         }
         let list = exec::alloc_mem(offsets::U_COP_LIST_SIZE, exec::MEMF_PUBLIC | exec::MEMF_CLEAR);
         if !sprites.taken.iter().all(|taken| *taken) || list.is_null() {
             if !list.is_null() {
-                // SAFETY: appena allocata, non la usa nessuno.
+                // SAFETY: just allocated, nobody uses it.
                 unsafe { exec::free_mem(list, offsets::U_COP_LIST_SIZE) };
             }
             sprites.release(self.gfx);
@@ -492,12 +493,12 @@ impl Display {
             chain: sprites.chain(index, Target::Variant(0)) as u32,
             control: dummy,
         });
-        // I colori tornano neri: li rimette il gioco, che li ricarica dopo aver aperto lo schermo.
+        // The colours go back to black: the game puts them back, reloading them after opening the screen.
         program.rebuild(&channels);
         sprites.install_jumps(program);
         let gfx = self.gfx;
-        // SAFETY: lo schermo è aperto; la UCopList è nostra finché non la si dà al ViewPort, che
-        // poi la libera con lo schermo.
+        // SAFETY: the screen is open; the UCopList is ours until it is given to the ViewPort, which
+        // then frees it with the screen.
         unsafe {
             let view_port = self.screen.add(offsets::SCREEN_VIEW_PORT);
             sprites.write_list(0, program);
@@ -508,7 +509,7 @@ impl Display {
             gfx.c_move(list, CUSTOM + COP2LCL, target & 0xFFFF);
             gfx.c_move(list, CUSTOM + COPJMP2, 0);
             gfx.c_wait(list, 10_000, 255);
-            // UCopList: FirstCopList a 4; CopList: CopIns a 12.
+            // UCopList: FirstCopList at 4; CopList: CopIns at 12.
             let first = peek32(list, 4) as Ptr;
             sprites.instructions = peek32(first, 12) as Ptr;
             exec::forbid();
@@ -520,61 +521,61 @@ impl Display {
         Some(sprites)
     }
 
-    /// Le parole della nostra lista del copper diverse dal programma, più le istruzioni della
-    /// `UCopList` che non saltano lì: 0 se è tutto come deve.
+    /// The words of our copper list that differ from the program, plus the instructions of the
+    /// `UCopList` that do not jump there: 0 if everything is as it should be.
     #[must_use]
     pub fn copper_mismatches(&self, program: &Program) -> u32 {
         let Some(sprites) = &self.sprites else {
             return 0;
         };
-        #[allow(clippy::cast_ptr_alignment, reason = "AllocMem allinea a 8 byte")]
+        #[allow(clippy::cast_ptr_alignment, reason = "AllocMem aligns to 8 bytes")]
         let list = sprites.list(sprites.current).cast::<u16>();
         let mut wrong = 0;
         copper::raw(program, sprites.origin.v, sprites.current, |at, word| {
-            // SAFETY: la nostra lista, lunga LIST_WORDS parole.
+            // SAFETY: our list, LIST_WORDS words long.
             wrong += usize::from(unsafe { list.add(at).read_volatile() } != word);
         });
         let target = sprites.list(sprites.current) as u32;
         for (index, register, value) in [(1, COP2LCH, target >> 16), (2, COP2LCL, target & 0xFFFF)] {
             let copins = sprites.instructions.wrapping_add(index * COPINS_SIZE);
-            // SAFETY: le CopIns della nostra UCopList.
+            // SAFETY: the CopIns of our UCopList.
             let (first, second) = unsafe { (peek16(copins, 2), peek16(copins, 4)) };
             wrong += usize::from(u32::from(first & 0x1FE) != register || u32::from(second) != value);
         }
         u32::try_from(wrong).unwrap_or(u32::MAX)
     }
 
-    /// Scrive `program` nella nostra lista del copper che non si vede, e fa saltare lì la
-    /// `UCopList`, per quando il sistema rifà le sue liste. Sullo schermo il salto nuovo arriva
-    /// con il prossimo [`Display::swap`], e con lui i colori nuovi, tutti insieme con il buffer.
-    /// Con `values_only` sono cambiati solo i valori dei colori, non le istruzioni: le righe con un
-    /// altro banco restano quelle, e non si ricontano.
+    /// Writes `program` into our copper list that is not shown, and makes the `UCopList` jump there,
+    /// for when the system remakes its lists. On screen the new jump arrives with the next
+    /// [`Display::swap`], and with it the new colours, all together with the buffer. With
+    /// `values_only` only the values of the colours changed, not the instructions: the rows with
+    /// another bank stay the same, and are not counted again.
     pub fn recolour(&mut self, program: &Program, values_only: bool) {
         let Some(sprites) = &mut self.sprites else {
             return;
         };
         let back = 1 - sprites.current;
         if values_only && sprites.whole[back] {
-            // Cambiano solo i colori dello schermo: si riscrivono le loro parole, non tutta la lista.
-            #[allow(clippy::cast_ptr_alignment, reason = "AllocMem allinea a 8 byte")]
+            // Only the screen colours change: their words are rewritten, not the whole list.
+            #[allow(clippy::cast_ptr_alignment, reason = "AllocMem aligns to 8 bytes")]
             let target = sprites.list(back).cast::<u16>();
             program.screen_words(sprites.origin.v, |at, word| {
                 if at < LIST_WORDS {
-                    // SAFETY: la nostra lista, lunga LIST_WORDS parole.
+                    // SAFETY: our list, LIST_WORDS words long.
                     unsafe { target.add(at).write_volatile(word) };
                 }
             });
         } else {
             sprites.write_list(back, program);
-            // L'altra lista ha ancora il programma di prima, se questo è cambiato.
+            // The other list still has the previous program, if this one changed.
             sprites.whole[1 - back] &= values_only;
             sprites.whole[back] = true;
         }
         let target = sprites.list(back) as u32;
         for (index, value) in [(1, target >> 16), (2, target & 0xFFFF)] {
-            #[allow(clippy::cast_ptr_alignment, reason = "le CopIns stanno su parole")]
+            #[allow(clippy::cast_ptr_alignment, reason = "the CopIns sit on words")]
             let copins = sprites.instructions.wrapping_add(index * COPINS_SIZE + 4).cast::<u16>();
-            // SAFETY: le CopIns della nostra UCopList: il valore di un CMOVE.
+            // SAFETY: the CopIns of our UCopList: the value of a CMOVE.
             unsafe { copins.write_volatile(u16::try_from(value).unwrap_or(0)) };
         }
         sprites.current = back;
@@ -583,17 +584,17 @@ impl Display {
         }
     }
 
-    /// La barra di debug: scrive `rgb`, `0RGB` a 12 bit, in `COLOR00`, appena il copper non sta
-    /// caricando colori in un altro banco, che cambierebbe un altro colore. La lista di sistema
-    /// rimette il colore vero in cima a ogni semiquadro.
+    /// The debug bar: writes `rgb`, 12-bit `0RGB`, into `COLOR00`, as soon as the copper is not
+    /// loading colours into another bank, which would change another colour. The system list puts
+    /// the real colour back at the top of every field.
     pub fn bar(&self, rgb: u16) {
-        // Senza sprite non c'è la nostra lista, né la tavola delle righe.
+        // Without sprites there is neither our list nor the table of rows.
         let Some(sprites) = &self.sprites else {
             return;
         };
         let top = sprites.origin.v;
         loop {
-            // SAFETY: VPOSR e VHPOSR si leggono su ogni Amiga, senza effetti.
+            // SAFETY: VPOSR and VHPOSR can be read on any Amiga, without side effects.
             let (high, low) = unsafe {
                 (
                     core::ptr::read_volatile((CUSTOM + 4) as *const u16),
@@ -611,17 +612,17 @@ impl Display {
                 break;
             }
         }
-        // SAFETY: COLOR00, con il banco 0 e LOCT spento in questa riga.
+        // SAFETY: COLOR00, with bank 0 and LOCT off in this row.
         unsafe { core::ptr::write_volatile((CUSTOM + 0x180) as *mut u16, rgb) };
     }
 
-    /// Il valore di `FMODE` (`$1FC`) che il sistema scrive nelle sue liste del copper, se lo
-    /// scrive: quante parole il chipset legge per ogni accesso ai bitplane e agli sprite.
+    /// The value of `FMODE` (`$1FC`) that the system writes in its copper lists, if it writes it:
+    /// how many words the chipset reads for each bitplane and sprite access.
     #[must_use]
     pub fn fmode(&self) -> Option<u16> {
         const FMODE: u16 = 0x1FC;
         self.system_lists().into_iter().filter(|start| !start.is_null()).find_map(|start| {
-            // L'ultimo, quello che resta per lo schermo.
+            // The last one, the one that stays for the screen.
             list_words(start)
                 .as_chunks::<2>()
                 .0
@@ -631,16 +632,16 @@ impl Display {
         })
     }
 
-    /// Vero se la coppia va sugli sprite dell'hardware.
+    /// True if the pair goes on the hardware sprites.
     #[must_use]
     pub const fn has_sprites(&self) -> bool {
         self.sprites.is_some()
     }
 
-    /// Le scritture degli sprite di questo semiquadro, subito dopo il vertical blank: per ogni
-    /// canale la catena intera, preparata in `chains`, o solo le sue parole di controllo, o niente;
-    /// poi i puntatori dei canali che cambiano catena, in `program` e in tutte e due le liste.
-    /// Vero se si è finito dopo la riga finta: allora gli sprite arrivano un semiquadro dopo.
+    /// The sprite writes of this field, right after the vertical blank: for each channel the whole
+    /// chain, prepared in `chains`, or only its control words, or nothing; then the pointers of the
+    /// channels that change chain, in `program` and in both lists. True if it finished after the
+    /// dummy row: then the sprites arrive one field later.
     pub fn commit(&mut self, writes: &[Write; CHANNELS], chains: &Chains, program: &mut Program) -> bool {
         let Some(sprites) = &mut self.sprites else {
             return false;
@@ -649,29 +650,29 @@ impl Display {
             let Some(target) = write.target() else {
                 continue;
             };
-            #[allow(clippy::cast_ptr_alignment, reason = "AllocMem allinea a 8 byte, le catene a 8")]
+            #[allow(clippy::cast_ptr_alignment, reason = "AllocMem aligns to 8 bytes, the chains to 8")]
             let words = sprites.chain(index, target).cast::<u16>();
             match *write {
                 Write::Control { control: (pos, ctl), .. } => {
-                    // SAFETY: le parole di controllo del primo pezzo, dopo la riga finta.
+                    // SAFETY: the control words of the first piece, after the dummy row.
                     unsafe {
                         words.add(8).write_volatile(pos);
                         words.add(12).write_volatile(ctl);
                     }
                 }
                 Write::Full { .. } => {
-                    // Due parole per scrittura: la metà degli accessi alla Chip RAM, che sull'A1200
-                    // di serie la CPU divide con il DMA dello schermo.
+                    // Two words per write: half the Chip RAM accesses, which on the stock A1200 the
+                    // CPU shares with the screen DMA.
                     let source = chain.words();
                     let pairs = source.as_chunks::<2>().0;
-                    #[allow(clippy::cast_ptr_alignment, reason = "le varianti cominciano su 8 byte")]
+                    #[allow(clippy::cast_ptr_alignment, reason = "the variants start on 8 bytes")]
                     let longs = words.cast::<u32>();
                     for (at, &[high, low]) in pairs.iter().enumerate() {
-                        // SAFETY: la variante sta nella nostra Chip RAM, lunga CHAIN_WORDS parole.
+                        // SAFETY: the variant is in our Chip RAM, CHAIN_WORDS words long.
                         unsafe { longs.add(at).write_volatile(u32::from(high) << 16 | u32::from(low)) };
                     }
                     if let Some(&last) = source.get(2 * pairs.len()) {
-                        // SAFETY: come sopra, l'ultima parola di una catena dispari.
+                        // SAFETY: as above, the last word of an odd chain.
                         unsafe { words.add(2 * pairs.len()).write_volatile(last) };
                     }
                 }
@@ -681,9 +682,9 @@ impl Display {
                 sprites.pointed[index] = target;
                 for (at, value) in program.point(index, words as u32) {
                     for list in 0..2 {
-                        #[allow(clippy::cast_ptr_alignment, reason = "AllocMem allinea a 8 byte")]
+                        #[allow(clippy::cast_ptr_alignment, reason = "AllocMem aligns to 8 bytes")]
                         let list = sprites.list(list).cast::<u16>();
-                        // SAFETY: il valore del MOVE `at`, tra le istruzioni in cima della lista.
+                        // SAFETY: the value of MOVE `at`, among the instructions at the top of the list.
                         unsafe { list.add(2 * usize::from(at) + 1).write_volatile(value) };
                     }
                 }
@@ -694,7 +695,7 @@ impl Display {
         (dummy..300).contains(&beam)
     }
 
-    /// Vero se il fascio ha passato la riga `line` dello schermo, o è già nel vertical blank.
+    /// True if the beam has passed screen row `line`, or is already in the vertical blank.
     #[must_use]
     pub fn beam_below(&self, line: u16) -> bool {
         let Some(sprites) = &self.sprites else {
@@ -705,10 +706,10 @@ impl Display {
         beam > top + u32::from(line) || beam < top
     }
 
-    /// Scrive i blocchi dei banchi della coppia `plan`, messi da `program` come dice `placed`, per
-    /// tutte e due le liste, nell'area che i salti non indicano: si può fare prima del vertical
-    /// blank, mentre il copper legge l'altra. Dice dove salterà ogni posto di ogni lista, la metà
-    /// bassa dell'indirizzo, per [`Display::jump_pair`].
+    /// Writes the blocks of the pair's banks `plan`, placed by `program` as `placed` says, for both
+    /// lists, in the area the jumps do not point to: it can be done before the vertical blank,
+    /// while the copper reads the other one. Says where each entry of each list will jump, the low
+    /// half of the address, for [`Display::jump_pair`].
     pub fn write_pair(
         &mut self,
         program: &mut Program,
@@ -740,19 +741,19 @@ impl Display {
                             change.value,
                         ];
                         for (offset, word) in instruction.into_iter().enumerate() {
-                            // SAFETY: dentro l'area, lunga AREA_WORDS parole, che il copper non legge.
+                            // SAFETY: inside the area, AREA_WORDS words long, which the copper does not read.
                             unsafe { block.add(at + offset).write_volatile(word) };
                         }
                         at += 4;
                     }
                     let back = program.resume(top, entry);
                     let address = sprites.list(list) as u32 + 2 * u32::try_from(back).unwrap_or(0);
-                    // SAFETY: come sopra, il ritorno dopo i cambi.
+                    // SAFETY: as above, the return after the changes.
                     unsafe { write_return(block.add(at), address) };
                     at += RETURN_WORDS;
                     start
                 };
-                #[allow(clippy::cast_possible_truncation, reason = "la metà bassa dell'indirizzo")]
+                #[allow(clippy::cast_possible_truncation, reason = "the low half of the address")]
                 {
                     *low = target as u32 as u16;
                 }
@@ -761,20 +762,20 @@ impl Display {
         lows
     }
 
-    /// Fa saltare i posti di tutte e due le liste dove dice `lows`, ai blocchi scritti da
-    /// [`Display::write_pair`]: una parola l'uno, solo dove cambia, subito dopo il vertical blank.
-    /// Arrivano in questo semiquadro se il copper non è ancora ai loro posti.
+    /// Makes the entries of both lists jump where `lows` says, to the blocks written by
+    /// [`Display::write_pair`]: one word each, only where it changes, right after the vertical
+    /// blank. They arrive in this field if the copper is not at their entries yet.
     pub fn jump_pair(&mut self, program: &mut Program, lows: &[[u16; copper::ENTRIES]; 2]) {
         let Some(sprites) = &mut self.sprites else {
             return;
         };
         let top = sprites.origin.v;
         for (list, lows) in lows.iter().enumerate() {
-            #[allow(clippy::cast_ptr_alignment, reason = "AllocMem allinea a 8 byte")]
+            #[allow(clippy::cast_ptr_alignment, reason = "AllocMem aligns to 8 bytes")]
             let target = sprites.list(list).cast::<u16>();
             for (entry, &low) in lows.iter().enumerate() {
                 if let Some((word, value)) = program.jump(top, list, entry, low) {
-                    // SAFETY: il valore del `MOVE` di `COP2LCL` del posto, nella nostra lista.
+                    // SAFETY: the value of the entry's `MOVE` of `COP2LCL`, in our list.
                     unsafe { target.add(word).write_volatile(value) };
                 }
             }
@@ -782,29 +783,29 @@ impl Display {
         }
     }
 
-    /// Scrive le parole `words`, posizione e valore, in tutte e due le nostre liste del copper:
-    /// come i puntatori dei canali in [`Display::commit`], arrivano in questo semiquadro se il
-    /// copper non le ha ancora lette.
+    /// Writes the words `words`, position and value, into both our copper lists: like the channel
+    /// pointers in [`Display::commit`], they arrive in this field if the copper has not read them
+    /// yet.
     pub fn poke(&mut self, words: &[(usize, u16)]) {
         let Some(sprites) = &self.sprites else {
             return;
         };
         for list in 0..2 {
-            #[allow(clippy::cast_ptr_alignment, reason = "AllocMem allinea a 8 byte")]
+            #[allow(clippy::cast_ptr_alignment, reason = "AllocMem aligns to 8 bytes")]
             let list = sprites.list(list).cast::<u16>();
             for &(at, value) in words.iter().filter(|(at, _)| *at < LIST_WORDS) {
-                // SAFETY: una parola della nostra lista, lunga LIST_WORDS parole.
+                // SAFETY: a word of our list, LIST_WORDS words long.
                 unsafe { list.add(at).write_volatile(value) };
             }
         }
     }
 
-    /// La riga del fascio, come `VBeamPos` del sistema ma da `VPOSR` e `VHPOSR` direttamente:
-    /// la chiamata, con la sua struttura di registri, sull'A1200 di serie costava decine di µs.
-    /// Si rilegge `VPOSR` finché l'ottavo bit della riga non cambia tra le due letture.
+    /// The beam line, like the system's `VBeamPos` but from `VPOSR` and `VHPOSR` directly: the
+    /// call, with its register structure, cost tens of µs on the stock A1200. `VPOSR` is read again
+    /// until the eighth bit of the line does not change between the two reads.
     fn beam() -> u32 {
         loop {
-            // SAFETY: VPOSR e VHPOSR si leggono su ogni Amiga, senza effetti.
+            // SAFETY: VPOSR and VHPOSR can be read on any Amiga, without side effects.
             let (high, low, again) = unsafe {
                 (
                     core::ptr::read_volatile(0x00DF_F004 as *const u16),
@@ -818,70 +819,70 @@ impl Display {
         }
     }
 
-    /// Il semiquadro sullo schermo: 0 se è quello lungo, che mostra le righe pari.
+    /// The field on screen: 0 if it is the long one, which shows the even rows.
     #[must_use]
     pub fn parity() -> u8 {
-        // SAFETY: VPOSR si legge su ogni Amiga, senza effetti.
+        // SAFETY: VPOSR can be read on any Amiga, without side effects.
         let vposr = unsafe { core::ptr::read_volatile(0x00DF_F004 as *const u16) };
         u8::from(vposr & 0x8000 == 0)
     }
 
-    /// Aspetta il prossimo vertical blank.
+    /// Waits for the next vertical blank.
     pub fn wait_field(&mut self) {
         self.gfx.wait_tof();
         self.old_shown = false;
     }
 
-    /// Porta lo schermo davanti a tutti: solo da qui il sistema ne mette i bitplane nelle sue
-    /// liste del copper, e solo da qui si cambia buffer con quelle.
+    /// Brings the screen in front of all: only from here does the system put its bitplanes into its
+    /// copper lists, and only from here is the buffer swapped with those.
     ///
     /// # Errors
     ///
-    /// [`Problem::Copper`] se nelle liste del sistema mancano i posti per cambiare buffer.
+    /// [`Problem::Copper`] if the system lists lack the places to swap the buffer.
     pub fn show(&mut self) -> Result<(), Problem> {
-        // SAFETY: lo schermo è aperto.
+        // SAFETY: the screen is open.
         unsafe { self.intuition.screen_to_front(self.screen) };
         self.shown = true;
         self.keep();
         if self.sprites.is_none() || self.placed() { Ok(()) } else { Err(Problem::Copper) }
     }
 
-    /// La BitMap del buffer `index`.
+    /// The BitMap of buffer `index`.
     #[must_use]
     pub fn bit_map(&self, index: usize) -> Ptr {
-        // SAFETY: il buffer è allocato.
+        // SAFETY: the buffer is allocated.
         unsafe { peek32(self.buffers[index], offsets::BUFFER_BIT_MAP) as Ptr }
     }
 
-    /// Il buffer `index` come memoria a piani interleaved, per il blitter.
+    /// Buffer `index` as interleaved planar memory, for the blitter.
     #[must_use]
     pub fn surface(&self, index: usize) -> Surface {
-        // SAFETY: la BitMap del buffer, interleaved come controllato in `open`.
+        // SAFETY: the BitMap of the buffer, interleaved as checked in `open`.
         let base = unsafe { peek32(self.bit_map(index), offsets::BIT_MAP_PLANES) };
-        #[allow(clippy::cast_possible_truncation, reason = "80 byte")]
+        #[allow(clippy::cast_possible_truncation, reason = "80 bytes")]
         Surface { base, row_bytes: (WIDTH / 8) as u16 }
     }
 
-    /// La coda dei blit.
+    /// The blit queue.
     pub fn queue(&mut self) -> &mut Queue {
-        // SAFETY: `open` non restituisce un Display senza coda.
+        // SAFETY: `open` does not return a Display without a queue.
         unsafe { self.queue.as_mut().unwrap_unchecked() }
     }
 
-    /// Il buffer su cui si disegna ora.
+    /// The buffer being drawn on now.
     #[must_use]
     pub const fn back(&self) -> usize {
         self.back
     }
 
-    /// Carica una palette nel ViewPort dello schermo.
+    /// Loads a palette into the screen's ViewPort.
     pub fn load(&mut self, palette: &Palette) {
-        // SAFETY: lo schermo è aperto e la palette finisce con uno zero.
+        // SAFETY: the screen is open and the palette ends with a zero.
         unsafe { self.gfx.load_rgb32(self.screen.add(offsets::SCREEN_VIEW_PORT), palette.as_ptr()) };
         self.keep();
     }
 
-    /// Aspetta che il buffer di dietro non sia più sullo schermo.
+    /// Waits until the back buffer is no longer on screen.
     pub fn wait_safe(&mut self) {
         if self.old_shown {
             self.gfx.wait_tof();
@@ -889,10 +890,10 @@ impl Display {
         }
     }
 
-    /// Mostra il buffer di dietro, con la nostra lista del copper più nuova, e passa all'altro.
-    /// Prima finiscono i blit. Il buffer arriva con il prossimo semiquadro, o con questo se il
-    /// copper non ha ancora letto i puntatori, e ha le righe giuste in tutti e due i semiquadri
-    /// anche se un giro ne salta uno: ogni lista ha i suoi.
+    /// Shows the back buffer, with our newest copper list, and moves on to the other. The blits
+    /// finish first. The buffer arrives with the next field, or with this one if the copper has not
+    /// read the pointers yet, and has the right rows in both fields even if a round skips one: each
+    /// list has its own.
     pub fn swap(&mut self) {
         if let Some(queue) = self.queue.as_mut() {
             queue.wait();
@@ -901,15 +902,15 @@ impl Display {
             return;
         };
         let list = sprites.list(sprites.current) as u32;
-        // Senza posti, prima di [`Display::show`], lo schermo non si vede: si passa all'altro
-        // buffer lo stesso.
+        // Without places, before [`Display::show`], the screen is not shown: the buffer is switched
+        // to the other one all the same.
         self.old_shown = self.point(self.back, list).unwrap_or(false);
         self.shown_list = list;
         self.back ^= 1;
     }
 
-    /// Se il sistema ha rifatto le sue liste, o ne ha riscritto i valori, rimette il buffer sullo
-    /// schermo e il salto alla nostra lista.
+    /// If the system has remade its lists, or rewritten their values, puts the buffer back on
+    /// screen and the jump to our list.
     fn keep(&mut self) {
         let front = 1 - self.back;
         if !self.holds(front, self.shown_list) {
@@ -917,28 +918,28 @@ impl Display {
         }
     }
 
-    /// Dove cominciano le istruzioni del ViewPort dello schermo nelle liste del copper del sistema,
-    /// del semiquadro lungo e del corto: `CopLStart` e `CopSStart` della sua `DspIns`. Le
-    /// liste della View (`LOFCprList`) la ROM AROS non le riempie; queste sì, come la Kickstart.
-    /// Solo con lo schermo davanti: prima il sistema non le ha scritte.
+    /// Where the instructions of the screen's ViewPort start in the system's copper lists, of the
+    /// long field and of the short one: `CopLStart` and `CopSStart` of its `DspIns`. The View's
+    /// lists (`LOFCprList`) are not filled by the AROS ROM; these are, as with the Kickstart. Only
+    /// with the screen in front: before that the system has not written them.
     fn system_lists(&self) -> [*mut u16; 2] {
         if !self.shown {
             return [core::ptr::null_mut(); 2];
         }
-        // SAFETY: lo schermo è aperto e davanti; la sua DspIns è del sistema, e si legge soltanto.
+        // SAFETY: the screen is open and in front; its DspIns belongs to the system, and is only read.
         unsafe {
             let instructions =
                 peek32(self.screen, offsets::SCREEN_VIEW_PORT + offsets::VIEW_PORT_DSP_INS) as Ptr;
             if instructions.is_null() {
                 return [core::ptr::null_mut(); 2];
             }
-            // Le liste del copper stanno su parole.
+            // The copper lists sit on words.
             [offsets::COP_LIST_L_START, offsets::COP_LIST_S_START]
                 .map(|at| peek32(instructions, at) as *mut u16)
         }
     }
 
-    /// Cerca i posti nelle liste del sistema, che mostrano l'uno o l'altro buffer.
+    /// Looks for the places in the system lists, which show one buffer or the other.
     fn find_hooks(&mut self) -> bool {
         let Some(sprites) = &self.sprites else {
             return false;
@@ -959,7 +960,7 @@ impl Display {
         self.system.iter().all(Option::is_some)
     }
 
-    /// Vero se le liste del sistema sono ancora quelle dei posti, con gli stessi registri.
+    /// True if the system lists are still those of the places, with the same registers.
     fn placed(&self) -> bool {
         self.system.iter().zip(self.system_lists()).all(|(system, start)| {
             system.is_some_and(|system| {
@@ -973,8 +974,8 @@ impl Display {
         })
     }
 
-    /// Vero se le liste del sistema sono quelle dei posti, e mostrano il buffer `buffer` e saltano
-    /// a `list`.
+    /// True if the system lists are those of the places, and show buffer `buffer` and jump to
+    /// `list`.
     fn holds(&self, buffer: usize, list: u32) -> bool {
         self.placed()
             && self.system.iter().flatten().all(|system| {
@@ -986,10 +987,10 @@ impl Display {
             })
     }
 
-    /// Scrive nelle liste del sistema i puntatori del buffer `buffer` e il salto a `list`, fuori
-    /// dalle righe in cui il copper li legge. Vero se il copper li aveva già letti in questo
-    /// semiquadro: allora il buffer di prima resta sullo schermo fino al prossimo; nulla se le
-    /// liste del sistema non hanno più i posti.
+    /// Writes into the system lists the pointers of buffer `buffer` and the jump to `list`, outside
+    /// the rows in which the copper reads them. True if the copper had already read them in this
+    /// field: then the previous buffer stays on screen until the next one; nothing if the system
+    /// lists no longer have the places.
     fn point(&mut self, buffer: usize, list: u32) -> Option<bool> {
         if !self.placed() && !self.find_hooks() {
             return None;
@@ -997,7 +998,7 @@ impl Display {
         let (top, bottom) = self.system.iter().flatten().fold((u32::MAX, 0), |(top, bottom), system| {
             (top.min(u32::from(system.hooks.lines.0)), bottom.max(u32::from(system.hooks.lines.1)))
         });
-        // Una riga prima e due dopo, per i MOVE che il copper esegue in ritardo.
+        // One row before and two after, for the MOVEs the copper executes late.
         let window = top.saturating_sub(1)..bottom + 3;
         exec::forbid();
         let mut beam = Self::beam();
@@ -1006,7 +1007,7 @@ impl Display {
         }
         for system in self.system.iter().flatten() {
             for (at, value) in system.hooks.writes(&self.planes[buffer], list) {
-                // SAFETY: i posti trovati nella lista del sistema, ancora lì.
+                // SAFETY: the places found in the system list, still there.
                 unsafe { system.start.add(at).write_volatile(value) };
             }
         }
@@ -1014,20 +1015,20 @@ impl Display {
         Some(beam >= window.start)
     }
 
-    /// Il prossimo codice raw della tastiera, con il bit del rilascio; nulla se non ce ne sono.
+    /// The next raw keyboard code, with the release bit; nothing if there are none.
     pub fn next_key(&mut self) -> Option<u16> {
-        // SAFETY: la finestra è aperta.
+        // SAFETY: the window is open.
         let port = unsafe { peek32(self.window, offsets::WINDOW_USER_PORT) as Ptr };
         loop {
-            // SAFETY: la porta IDCMP della finestra.
+            // SAFETY: the window's IDCMP port.
             let message = unsafe { exec::get_msg(port) };
             if message.is_null() {
                 return None;
             }
-            // SAFETY: un IntuiMessage appena ricevuto: si legge e si risponde.
+            // SAFETY: an IntuiMessage just received: it is read and replied to.
             let (class, code) =
                 unsafe { (peek32(message, offsets::MESSAGE_CLASS), peek16(message, offsets::MESSAGE_CODE)) };
-            // SAFETY: il messaggio non si usa più.
+            // SAFETY: the message is no longer used.
             unsafe { exec::reply_msg(message) };
             if class == intuition::IDCMP_RAWKEY {
                 return Some(code);
@@ -1038,16 +1039,16 @@ impl Display {
 
 impl Drop for Display {
     fn drop(&mut self) {
-        // I blit in coda finiscono prima di tutto il resto.
+        // The queued blits finish before everything else.
         self.queue = None;
-        // Prima di liberare i buffer, lo schermo torna sul primo, quello del sistema, e il copper
-        // non legge più il secondo dal prossimo semiquadro.
+        // Before freeing the buffers, the screen goes back to the first, the system's one, and the
+        // copper no longer reads the second from the next field.
         if self.back == 0 && self.point(0, self.shown_list).is_some() {
             self.gfx.wait_tof();
             self.gfx.wait_tof();
         }
         self.gfx.wait_blit();
-        // SAFETY: ogni risorsa si libera una volta sola, se è stata presa, in ordine inverso.
+        // SAFETY: each resource is freed only once, if it was taken, in reverse order.
         unsafe {
             for buffer in self.buffers {
                 if !buffer.is_null() {
@@ -1062,7 +1063,7 @@ impl Drop for Display {
                     Pointer::Narrow(_) => self.intuition.clear_pointer(self.window),
                     Pointer::None => {}
                 }
-                // Le risposte ai messaggi rimasti.
+                // The replies to the remaining messages.
                 while self.next_key().is_some() {}
                 self.intuition.close_window(self.window);
             }
@@ -1075,13 +1076,13 @@ impl Drop for Display {
                 Pointer::None => {}
             }
             if !self.screen.is_null() {
-                // Chiudendo lo schermo il sistema libera anche la UCopList.
+                // Closing the screen the system frees the UCopList too.
                 self.intuition.close_screen(self.screen);
             }
         }
         if let Some(sprites) = &mut self.sprites {
-            // Le liste del copper degli altri schermi puntano di nuovo i canali dal prossimo
-            // fotogramma: poi la Chip RAM delle catene si può liberare.
+            // The copper lists of the other screens point the channels again from the next frame:
+            // then the Chip RAM of the chains can be freed.
             self.gfx.wait_tof();
             self.gfx.wait_tof();
             sprites.release(self.gfx);
@@ -1090,15 +1091,15 @@ impl Drop for Display {
 }
 
 impl SystemList {
-    /// La parola `at` della lista.
+    /// Word `at` of the list.
     fn read(&self, at: usize) -> u16 {
-        // SAFETY: la lista del sistema, con i posti trovati lì: `at` sta prima della fine.
+        // SAFETY: the system list, with the places found there: `at` is before the end.
         unsafe { self.start.add(at).read_volatile() }
     }
 }
 
 impl Sprites {
-    /// La catena `target` del canale `index`, in Chip RAM.
+    /// Chain `target` of channel `index`, in Chip RAM.
     fn chain(&self, index: usize, target: Target) -> Ptr {
         self.memory.wrapping_add(match target {
             Target::Empty => EMPTY_AT,
@@ -1108,22 +1109,22 @@ impl Sprites {
         })
     }
 
-    /// La nostra lista del copper `index`, in Chip RAM, dopo le catene.
+    /// Our copper list `index`, in Chip RAM, after the chains.
     fn list(&self, index: usize) -> Ptr {
         self.memory.wrapping_add(EMPTY_AT + EMPTY_WORDS * 2 + index * LIST_WORDS * 2)
     }
 
-    /// Le parole dei salti della lista `list`: i ritorni, poi le due aree.
+    /// The words of the jumps of list `list`: the returns, then the two areas.
     fn jump_words(&self, list: usize) -> *mut u16 {
-        #[allow(clippy::cast_ptr_alignment, reason = "AllocMem allinea a 8 byte")]
+        #[allow(clippy::cast_ptr_alignment, reason = "AllocMem aligns to 8 bytes")]
         self.jumps.memory.wrapping_add(list * JUMP_LIST_WORDS * 2).cast::<u16>()
     }
 
-    /// Scrive i ritorni dei posti di tutte e due le liste, all'istruzione dopo il loro salto, e fa
-    /// saltare lì tutti i posti: il programma senza cambi.
+    /// Writes the returns of the entries of both lists, to the instruction after their jump, and
+    /// makes all the entries jump there: the program without changes.
     fn install_jumps(&mut self, program: &mut Program) {
         let top = self.origin.v;
-        #[allow(clippy::cast_possible_truncation, reason = "la metà alta dell'indirizzo")]
+        #[allow(clippy::cast_possible_truncation, reason = "the high half of the address")]
         let page = (self.jumps.memory as u32 >> 16) as u16;
         for list in 0..2 {
             let words = self.jump_words(list);
@@ -1132,10 +1133,10 @@ impl Sprites {
                 let back = program.resume(top, entry);
                 let address = self.list(list) as u32 + 2 * u32::try_from(back).unwrap_or(0);
                 let at = words.wrapping_add(entry * RETURN_WORDS);
-                // SAFETY: i ritorni stanno all'inizio dei salti della lista; il copper non li legge
-                // ancora.
+                // SAFETY: the returns are at the start of the list's jumps; the copper does not read
+                // them yet.
                 unsafe { write_return(at, address) };
-                #[allow(clippy::cast_possible_truncation, reason = "la metà bassa dell'indirizzo")]
+                #[allow(clippy::cast_possible_truncation, reason = "the low half of the address")]
                 {
                     *low = at as u32 as u16;
                 }
@@ -1145,17 +1146,17 @@ impl Sprites {
         }
     }
 
-    /// Scrive `program` nella lista `index`.
+    /// Writes `program` into list `index`.
     fn write_list(&self, index: usize, program: &Program) {
-        #[allow(clippy::cast_ptr_alignment, reason = "AllocMem allinea a 8 byte")]
+        #[allow(clippy::cast_ptr_alignment, reason = "AllocMem aligns to 8 bytes")]
         let target = self.list(index).cast::<u16>();
         copper::raw(program, self.origin.v, index, |at, word| {
-            // SAFETY: la nostra lista, lunga LIST_WORDS parole.
+            // SAFETY: our list, LIST_WORDS words long.
             unsafe { target.add(at).write_volatile(word) };
         });
     }
 
-    /// Restituisce i canali presi e la Chip RAM.
+    /// Gives back the channels taken and the Chip RAM.
     fn release(&mut self, gfx: Graphics) {
         for (taken, number) in self.taken.iter_mut().zip(NUMBERS) {
             if core::mem::take(taken) {
@@ -1163,25 +1164,25 @@ impl Sprites {
             }
         }
         if !self.memory.is_null() {
-            // SAFETY: allocata da `take_sprites` con questa misura; il DMA non la legge più.
+            // SAFETY: allocated by `take_sprites` with this size; the DMA no longer reads it.
             unsafe { exec::free_mem(self.memory, SPRITES_BYTES) };
             self.memory = core::ptr::null_mut();
         }
         if !self.jumps.memory.is_null() {
-            // SAFETY: allocata da `take_sprites` con questa misura; il copper non la legge più.
+            // SAFETY: allocated by `take_sprites` with this size; the copper no longer reads it.
             unsafe { exec::free_mem(self.jumps.memory, JUMPS_BYTES) };
             self.jumps.memory = core::ptr::null_mut();
         }
     }
 }
 
-/// Il ritorno di un blocco in `at`, sei parole: salta all'indirizzo `address` della lista.
+/// The return of a block at `at`, six words: jumps to address `address` of the list.
 ///
 /// # Safety
 ///
-/// `at` è dentro la Chip RAM dei salti, con sei parole libere.
+/// `at` is inside the Chip RAM of the jumps, with six free words.
 unsafe fn write_return(at: *mut u16, address: u32) {
-    #[allow(clippy::cast_possible_truncation, reason = "le due metà dell'indirizzo")]
+    #[allow(clippy::cast_possible_truncation, reason = "the two halves of the address")]
     let words = [
         copper::registers::COP2LCH,
         (address >> 16) as u16,
@@ -1191,13 +1192,13 @@ unsafe fn write_return(at: *mut u16, address: u32) {
         0,
     ];
     for (offset, word) in words.into_iter().enumerate() {
-        // SAFETY: dal chiamante.
+        // SAFETY: from the caller.
         unsafe { at.add(offset).write_volatile(word) };
     }
 }
 
-/// `bytes` byte di Chip RAM che stanno in una pagina di 64 KB, o nulla: si riprova qualche volta, e
-/// i blocchi che passano da una pagina all'altra si liberano alla fine.
+/// `bytes` bytes of Chip RAM that fit in one 64 KB page, or nothing: it tries again a few times,
+/// and the blocks that cross from one page to another are freed at the end.
 fn alloc_in_page(bytes: u32) -> Ptr {
     let mut rejected: [Ptr; 4] = [core::ptr::null_mut(); 4];
     let mut found = core::ptr::null_mut();
@@ -1214,33 +1215,33 @@ fn alloc_in_page(bytes: u32) -> Ptr {
         *slot = memory;
     }
     for memory in rejected.into_iter().filter(|memory| !memory.is_null()) {
-        // SAFETY: appena allocata qui sopra con questa misura, non la usa nessuno.
+        // SAFETY: just allocated above with this size, nobody uses it.
         unsafe { exec::free_mem(memory, bytes) };
     }
     found
 }
 
-/// Le parole di una lista del copper del sistema, fino alla fine compresa.
+/// The words of a system copper list, up to and including the end.
 fn list_words<'a>(start: *mut u16) -> &'a [u16] {
     let words = start;
     let mut count = 0;
     while count < SYSTEM_MAX_INSTRUCTIONS {
-        // SAFETY: una lista del copper del sistema, che finisce con $FFFF $FFFE.
+        // SAFETY: a system copper list, which ends with $FFFF $FFFE.
         let (first, second) = unsafe { (words.add(2 * count).read(), words.add(2 * count + 1).read()) };
         count += 1;
         if first == 0xFFFF && second == 0xFFFE {
             break;
         }
     }
-    // SAFETY: le parole lette qui sopra; il sistema non le libera mentre lo schermo è aperto.
+    // SAFETY: the words read above; the system does not free them while the screen is open.
     unsafe { core::slice::from_raw_parts(words, 2 * count) }
 }
 
-/// Il chipset AGA acceso, e il modo PAL hires interlacciato che arriva a 6 bitplane. Con la ROM AROS avviata
-/// senza disco di sistema il chipset resta in modo ECS: `SetChipRev` è la funzione pubblica che
-/// C:SetPatch chiama all'avvio.
+/// The AGA chipset turned on, and the PAL hires interlaced mode that reaches 6 bitplanes. With the
+/// AROS ROM started without a system disk the chipset stays in ECS mode: `SetChipRev` is the public
+/// function that C:SetPatch calls at startup.
 fn aga(gfx: Graphics) -> bool {
-    // SAFETY: GfxBase è aperta.
+    // SAFETY: GfxBase is open.
     let enabled = || unsafe { peek8(gfx.0, offsets::GFX_CHIP_REV_BITS) } & graphics::AA_ALICE != 0;
     if !enabled() {
         gfx.set_chip_rev(graphics::CHIP_REV_BEST);
@@ -1252,11 +1253,11 @@ fn aga(gfx: Graphics) -> bool {
     if handle.is_null() {
         return false;
     }
-    // DimensionInfo: dopo l'intestazione di 16 byte, MaxDepth.
+    // DimensionInfo: after the 16-byte header, MaxDepth.
     let mut dimensions = [0_u32; 32];
     let buffer = dimensions.as_mut_ptr().cast::<u8>();
-    // SAFETY: il buffer è di 128 byte, più di una DimensionInfo.
+    // SAFETY: the buffer is 128 bytes, more than a DimensionInfo.
     let written = unsafe { gfx.get_dimensions(handle, buffer, 128, MODE) };
-    // SAFETY: MaxDepth sta nei byte scritti.
+    // SAFETY: MaxDepth is in the bytes written.
     written > 18 && u32::from(unsafe { peek16(buffer, 16) }) >= DEPTH
 }

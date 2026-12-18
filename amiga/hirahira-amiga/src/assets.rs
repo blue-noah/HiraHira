@@ -1,15 +1,15 @@
-//! Gli asset: nell'eseguibile solo le cifre del punteggio, compresse ([`crate::unpack`]); quelli
-//! delle stagioni, i dipinti del giardino con kakejiku ed ema già dipinti, le tavole dei fiori e i
-//! fiori per gli sprite con i loro banchi, stanno in `HiraHira.dat`, accanto all'eseguibile, e si
-//! leggono una stagione alla volta ([`crate::loader`]).
+//! The assets: in the executable only the score digits, packed ([`crate::unpack`]); those of the
+//! seasons, the garden paintings with the kakejiku and ema already painted in, the flower sheets
+//! and the flowers for the sprites with their banks, are in `HiraHira.dat`, next to the
+//! executable, and are read one season at a time ([`crate::loader`]).
 //!
-//! `HiraHira.dat` lo scrive il Makefile, mettendo in fila per ogni stagione, dalla primavera
-//! all'inverno, il dipinto, la tavola dei fiori e i fiori per gli sprite. Le loro misure qui si
-//! leggono mentre si compila, dagli stessi file: i byte non entrano nell'eseguibile.
+//! The Makefile writes `HiraHira.dat`, lining up for each season, from spring to winter, the
+//! painting, the flower sheet and the flowers for the sprites. Their sizes are read here at compile
+//! time, from the same files: the bytes do not go into the executable.
 //!
-//! Le cifre stanno in una sezione loro, `.assets`, che diventa un hunk di dati separato da quello
-//! del codice (`game.ld`). Il codice le nomina con indirizzi assoluti, grazie al modello di codice
-//! "large".
+//! The digits are in a section of their own, `.assets`, which becomes a data hunk separate from
+//! the code's (`game.ld`). The code names them with absolute addresses, thanks to the "large" code
+//! model.
 
 macro_rules! asset {
     ($name:ident, $file:literal) => {
@@ -19,7 +19,7 @@ macro_rules! asset {
     };
 }
 
-/// La misura di un asset di `HiraHira.dat`.
+/// The size of an asset of `HiraHira.dat`.
 macro_rules! size {
     ($file:literal) => {
         include_bytes!(concat!("../../../assets/build/amiga/", $file)).len() as u32
@@ -29,9 +29,9 @@ macro_rules! size {
 asset!(DIGITS, "digits.hhs");
 asset!(METRICS, "digits.metrics");
 
-/// Le misure delle parti di ogni stagione in `HiraHira.dat`, nel loro ordine: il dipinto, la
-/// tavola dei fiori, i fiori per gli sprite.
-#[allow(clippy::cast_possible_truncation, reason = "asset di qualche centinaio di KB")]
+/// The sizes of the parts of each season in `HiraHira.dat`, in their order: the painting, the
+/// flower sheet, the flowers for the sprites.
+#[allow(clippy::cast_possible_truncation, reason = "assets of a few hundred KB")]
 const PARTS: [[u32; 3]; 4] = [
     [size!("garden-spring.hhp"), size!("blossoms-spring.hhs"), size!("sprites-spring.hhb")],
     [size!("garden-summer.hhp"), size!("blossoms-summer.hhs"), size!("sprites-summer.hhb")],
@@ -39,14 +39,14 @@ const PARTS: [[u32; 3]; 4] = [
     [size!("garden-winter.hhp"), size!("blossoms-winter.hhs"), size!("sprites-winter.hhb")],
 ];
 
-/// I byte della stagione `season`, da 0, primavera, a 3, inverno.
+/// The bytes of season `season`, from 0, spring, to 3, winter.
 #[must_use]
 pub const fn season_bytes(season: usize) -> u32 {
     let parts = PARTS[season % 4];
     parts[0] + parts[1] + parts[2]
 }
 
-/// Dove comincia la stagione `season` in `HiraHira.dat`.
+/// Where season `season` starts in `HiraHira.dat`.
 #[must_use]
 pub const fn season_offset(season: usize) -> u32 {
     let mut offset = 0;
@@ -58,7 +58,7 @@ pub const fn season_offset(season: usize) -> u32 {
     offset
 }
 
-/// I byte della stagione più grande: il blocco che le tiene tutte, una alla volta.
+/// The bytes of the largest season: the block that holds them all, one at a time.
 pub const SEASON_BYTES: u32 = {
     let mut most = 0;
     let mut season = 0;
@@ -71,7 +71,7 @@ pub const SEASON_BYTES: u32 = {
     most
 };
 
-/// Le tre parti di una stagione letta: il dipinto, la tavola dei fiori, i fiori per gli sprite.
+/// The three parts of a season read: the painting, the flower sheet, the flowers for the sprites.
 #[must_use]
 pub fn parts(season: usize, bytes: &[u8]) -> (&[u8], &[u8], &[u8]) {
     let [painting, blossoms, _] = PARTS[season % 4].map(|size| size as usize);
@@ -80,13 +80,13 @@ pub fn parts(season: usize, bytes: &[u8]) -> (&[u8], &[u8], &[u8]) {
     (painting_bytes, blossoms_bytes, sprites_bytes)
 }
 
-/// La tavola delle cifre del punteggio.
+/// The sheet of the score digits.
 #[must_use]
 pub fn digits() -> &'static [u8] {
     &DIGITS
 }
 
-/// Le misure delle cifre del punteggio.
+/// The metrics of the score digits.
 #[must_use]
 pub fn metrics() -> &'static [u8] {
     &METRICS

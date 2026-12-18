@@ -1,61 +1,61 @@
-//! Il campo cella per cella: che cosa c'è in ogni cella, e il campo composto in memoria nostra.
+//! The field cell by cell: what is in every cell, and the field composed in our own memory.
 //!
-//! Il campo si compone in chunky, un byte per pixel, in Fast RAM: il dipinto sotto, poi i fiori
-//! dalla tavola della stagione, con i pixel trasparenti ([`CLEAR`]) che lasciano il dipinto. Solo
-//! le celle cambiate si convertono a piani ([`crate::planar`]) e si scrivono nella Chip RAM del
-//! buffer.
+//! The field is composed in chunky, one byte per pixel, in Fast RAM: the painting underneath,
+//! then the flowers from the season's sheet, with the transparent pixels ([`CLEAR`]) letting the
+//! painting through. Only the changed cells are converted to planes ([`crate::planar`]) and
+//! written into the buffer's Chip RAM.
 //!
-//! Le celle sono larghe 48 pixel e alte 40, e il campo comincia su una parola: la riga di una
-//! cella sta in tre parole intere, sue soltanto, dalla parola [`Span::of`]. Il fiore, 40 × 40, sta
-//! nella cella 4 pixel a destra dell'orlo ([`FLOWER_INSET`]).
+//! The cells are 48 pixels wide and 40 tall, and the field starts on a word: the row of a cell
+//! fits in three whole words, its own only, from word [`Span::of`]. The flower, 40 × 40, sits in
+//! the cell 4 pixels to the right of the edge ([`FLOWER_INSET`]).
 //!
-//! Che cosa disegnare in una cella resta astratto ([`Stack`], [`Art`]): con gli sprite
-//! dell'hardware qui restano i fiori posati, quelli che il vento porta via, nei colori dello
-//! sboccio, e i quadrati di dove atterrerà la coppia, nelle celle vuote.
+//! What to draw in a cell stays abstract ([`Stack`], [`Art`]): with the hardware sprites, what
+//! stays here is the settled flowers, those the wind carries away, in the colours of the bloom,
+//! and the squares of where the pair will land, in the empty cells.
 
 use hirahira_core::{Board, Cell, CellMask, Column, Game, Pair, Phase, Position, Row};
 
 use crate::formats::CLEAR;
 use crate::look::{CELL_HEIGHT, CELL_WIDTH, FIELD, FLOWER, FLOWER_INSET, Frame, Placed, Sprite, outline};
 
-/// Le colonne e le righe visibili del campo.
+/// The visible columns and rows of the field.
 pub const COLUMNS: usize = 6;
-/// Le righe visibili.
+/// The visible rows.
 pub const ROWS: usize = 12;
-/// Le celle visibili, dall'alto, riga per riga.
+/// The visible cells, from the top, row by row.
 pub const CELLS: usize = COLUMNS * ROWS;
-/// Il lato di un fiore, in pixel, e l'altezza di una cella.
+/// The side of a flower, in pixels, and the height of a cell.
 pub const SIDE: usize = FLOWER as usize;
-/// La larghezza di una cella.
+/// The width of a cell.
 pub const CELL_PIXELS: usize = CELL_WIDTH as usize;
-/// Dove comincia il fiore nella cella.
+/// Where the flower starts in the cell.
 pub const INSET: usize = FLOWER_INSET as usize;
-/// La larghezza del campo.
+/// The width of the field.
 pub const WIDTH: usize = COLUMNS * CELL_PIXELS;
-/// Le righe del campo.
+/// The lines of the field.
 pub const HEIGHT: usize = ROWS * CELL_HEIGHT as usize;
-/// Le parole di una riga del campo in un piano: 288 pixel stanno in 18 parole.
+/// The words of a field line in a plane: 288 pixels fit in 18 words.
 pub const WORDS: usize = WIDTH / 16;
-/// Le parole di una riga di cella.
+/// The words of a cell line.
 pub const CELL_WORDS: usize = CELL_PIXELS / 16;
 
 const _: () = assert!(CELL_HEIGHT as usize == SIDE && CELL_PIXELS % 16 == 0 && INSET + SIDE <= CELL_PIXELS);
 
-/// Uno sprite in una cella: `dy` righe più in basso della cima della cella, anche negative.
+/// A sprite in a cell: `dy` lines below the top of the cell, negative too.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Layer {
-    /// Che cosa.
+    /// What.
     pub sprite: Sprite,
-    /// Dove, rispetto alla cima della cella: da −19 a 19.
+    /// Where, relative to the top of the cell: from −19 to 19.
     pub dy: i8,
 }
 
-/// Gli sprite di una cella, dal basso verso l'alto: al massimo un fiore posato o una sagoma, e
-/// i due fiori della coppia che scende.
+/// The sprites of a cell, from the bottom up: at most one settled flower or a ghost, and the
+/// two flowers of the falling pair.
 ///
-/// Accanto agli strati c'è il loro codice, uno per strato e 0 se vuoto: il disegno confronta ogni
-/// cella due volte a semiquadro, e sull'Amiga confrontare gli strati, tutti di byte, costava una
-/// chiamata e decine di letture a byte per cella. I codici si confrontano con tre long.
+/// Beside the layers there is their code, one per layer and 0 if empty: the drawing compares
+/// every cell twice per field, and on the Amiga comparing the layers, all made of bytes, cost a
+/// call and dozens of byte reads per cell. The codes are compared with three longs.
 #[derive(Clone, Copy, Debug, Default, Eq)]
 pub struct Stack {
     codes: [u32; 3],
@@ -69,8 +69,8 @@ impl PartialEq for Stack {
     }
 }
 
-/// Il codice di uno strato, diverso per strati diversi e mai 0: il tipo di sprite, il posto, il
-/// fotogramma e `dy`, un byte ciascuno.
+/// The code of a layer, different for different layers and never 0: the kind of sprite, the
+/// place, the frame and `dy`, one byte each.
 const fn code(layer: Layer) -> u32 {
     let (kind, place, frame) = match layer.sprite {
         Sprite::Blossom { place, frame } => (1, place, frame as u8),
@@ -83,10 +83,11 @@ const fn code(layer: Layer) -> u32 {
 }
 
 impl Stack {
-    /// Una cella vuota.
+    /// An empty cell.
     pub const EMPTY: Self = Self { codes: [0; 3], layers: [None; 3] };
 
-    /// Torna vuota, sul posto: sull'Amiga assegnare [`Stack::EMPTY`] passa da `memcpy`.
+    /// Becomes empty again, in place: on the Amiga assigning [`Stack::EMPTY`] goes through
+    /// `memcpy`.
     pub fn clear(&mut self) {
         for (code, layer) in self.codes.iter_mut().zip(&mut self.layers) {
             *code = 0;
@@ -101,19 +102,19 @@ impl Stack {
         }
     }
 
-    /// Gli sprite, nell'ordine in cui si disegnano.
+    /// The sprites, in the order in which they are drawn.
     pub fn layers(&self) -> impl Iterator<Item = Layer> + '_ {
         self.layers.iter().flatten().copied()
     }
 
-    /// Vero se nella cella c'è un fiore portato via dal vento, nei colori dello sboccio.
+    /// True if the cell holds a flower carried away by the wind, in the colours of the bloom.
     #[must_use]
     pub fn is_blown(&self) -> bool {
         self.layers().any(|layer| matches!(layer.sprite, Sprite::Blown { .. }))
     }
 
-    /// La stessa cella con i fiori portati via ancora fermi e nei loro colori: finché i colori
-    /// dello sboccio non sono pronti.
+    /// The same cell with the blown flowers still at rest and in their own colours: until the
+    /// colours of the bloom are ready.
     #[must_use]
     pub fn unblown(mut self) -> Self {
         for (layer, code) in self.layers.iter_mut().zip(&mut self.codes) {
@@ -126,7 +127,7 @@ impl Stack {
     }
 }
 
-/// Lo sprite con il fiore portato via ancora fermo e nei suoi colori.
+/// The sprite with the blown flower still at rest and in its own colours.
 const fn unblown(sprite: Sprite) -> Sprite {
     match sprite {
         Sprite::Blown { place: Some(place) } => Sprite::Blossom { place, frame: Frame::Open },
@@ -135,45 +136,47 @@ const fn unblown(sprite: Sprite) -> Sprite {
     }
 }
 
-/// Le celle del campo del core, anche quelle della riga nascosta.
+/// The cells of the core's field, including those of the hidden row.
 const GAME_CELLS: usize = hirahira_core::COLUMNS as usize * hirahira_core::ROWS as usize;
 
 const _: () = assert!(
     size_of::<Cell>() == 1 && size_of::<Board>() == GAME_CELLS && hirahira_core::COLUMNS as usize == COLUMNS
 );
 
-/// Il campo del core come byte, uno per cella, nell'ordine delle celle: dal basso, riga per riga,
-/// da sinistra. Confrontarlo così è un ciclo di pochi byte di codice, che sul 68020 sta nella
-/// cache delle istruzioni.
+/// The core's field as bytes, one per cell, in the order of the cells: from the bottom, row by
+/// row, from the left. Comparing it like this is a loop of a few bytes of code, which on the
+/// 68020 fits in the instruction cache.
 fn bytes(board: &Board) -> &[u8; GAME_CELLS] {
-    // SAFETY: il campo è grande quanto le sue celle, di un byte ciascuna (sopra): niente byte di
-    // riempimento, quindi tutti inizializzati, e nessun valore di `u8` è sbagliato.
+    // SAFETY: the field is as big as its cells, one byte each (above): no padding bytes, so all
+    // of them are initialised, and no `u8` value is wrong.
     unsafe { &*core::ptr::from_ref(board).cast::<[u8; GAME_CELLS]>() }
 }
 
-/// Le pile delle celle della partita ([`crate::look::field_cells`] con [`stack_cell`], e con
-/// [`Stack::unblown`] finché lo sboccio non ha i colori) tenute al passo: si rifanno solo quelle
-/// delle celle del core che cambiano e dei quadrati d'arrivo che si spostano. Sull'A1200 di serie
-/// leggere la partita cella per cella costava 2 ms, e le celle cambiavano in due disegni su tre,
-/// spesso solo per i quadrati che seguono la coppia.
+/// The stacks of the game's cells ([`crate::look::field_cells`] with [`stack_cell`], and with
+/// [`Stack::unblown`] until the bloom has its colours) kept in step: only those of the core cells
+/// that change and of the landing squares that move are rebuilt. On the stock A1200 reading the
+/// game cell by cell cost 2 ms, and the cells changed in two draws out of three, often only for
+/// the squares that follow the pair.
 #[derive(Clone, Copy, Debug)]
 pub struct Cells {
-    /// Se le pile sono già di una partita: all'inizio si fanno tutte.
+    /// Whether the stacks already belong to a game: at the start they are all built.
     known: bool,
-    /// Il campo del core dell'ultima volta, come byte ([`bytes`]).
+    /// The core's field of the last time, as bytes ([`bytes`]).
     board: [u8; GAME_CELLS],
-    /// Le celle che il vento porta via, se la fase le ha, e se è l'onda che spazza il campo.
+    /// The cells the wind carries away, if the phase has them, and whether it is the wave
+    /// sweeping the field.
     wind: (Option<CellMask>, bool),
-    /// Se i fiori portati via restano fermi.
+    /// Whether the blown flowers stay at rest.
     unblown: bool,
-    /// La coppia che cade, e i quadrati d'arrivo che si vedono: la cella del core e lo strato. I
-    /// quadrati dipendono solo dalla coppia e dal campo, e cercarli costava come rifare una pila.
+    /// The falling pair, and the landing squares that are seen: the core cell and the layer. The
+    /// squares depend only on the pair and the field, and finding them cost as much as rebuilding
+    /// a stack.
     pair: Option<Pair>,
     outlines: [Option<(usize, Layer)>; 2],
 }
 
 impl Cells {
-    /// Ancora senza partita: le pile si fanno tutte alla prima volta.
+    /// No game yet: the stacks are all built the first time.
     pub const NEW: Self = Self {
         known: false,
         board: [0; GAME_CELLS],
@@ -183,9 +186,9 @@ impl Cells {
         outlines: [None; 2],
     };
 
-    /// Porta `stacks`, che erano quelle dell'ultima chiamata, alla partita `game`, con i fiori
-    /// portati via fermi se `unblown`, e segna in `pending` le pile rifatte. Vero se ce n'è
-    /// qualcuna.
+    /// Brings `stacks`, which were those of the last call, to the game `game`, with the blown
+    /// flowers at rest if `unblown`, and marks the rebuilt stacks in `pending`. True if there is
+    /// any.
     pub fn update(
         &mut self,
         game: &Game,
@@ -238,8 +241,8 @@ impl Cells {
     }
 }
 
-/// Rifà la pila della cella del core `at`, se si vede: il fiore posato e i quadrati d'arrivo.
-/// La pila rifatta.
+/// Rebuilds the stack of core cell `at`, if it is seen: the settled flower and the landing
+/// squares. The rebuilt stack.
 fn restack(
     game: &Game,
     phase: &Phase,
@@ -263,12 +266,12 @@ fn restack(
     Some(index)
 }
 
-/// La cella del core di `position`.
+/// The core cell of `position`.
 fn game_index(position: Position) -> usize {
     usize::from(position.row.index()) * COLUMNS + usize::from(position.column.index())
 }
 
-/// La pila della cella `position`, se si vede: come in [`stack_cell`].
+/// The stack of cell `position`, if it is seen: as in [`stack_cell`].
 fn index(position: Position) -> Option<usize> {
     let row = usize::from(position.row.index());
     (row < ROWS).then(|| (ROWS - 1 - row) * COLUMNS + usize::from(position.column.index()))
@@ -278,8 +281,8 @@ fn as_u8(value: usize) -> Option<u8> {
     u8::try_from(value).ok()
 }
 
-/// Che cosa c'è in ogni cella visibile, dagli sprite del fotogramma: quelli fuori dal campo,
-/// come le anteprime dell'ema, non contano.
+/// What is in every visible cell, from the sprites of the frame: those outside the field, like
+/// the previews of the ema, do not count.
 #[must_use]
 pub fn stacks(sprites: &[Placed]) -> [Stack; CELLS] {
     let mut stacks = [Stack::EMPTY; CELLS];
@@ -287,16 +290,16 @@ pub fn stacks(sprites: &[Placed]) -> [Stack; CELLS] {
     stacks
 }
 
-/// Mette `sprite` nella pila della cella `position`, fermo: come [`stacks_into`] per uno sprite
-/// di cella senza discesa ([`crate::look::field_cells`]), senza passare dalle coordinate dello
-/// schermo. Le celle nascoste sopra il campo non hanno pila.
+/// Puts `sprite` into the stack of cell `position`, at rest: like [`stacks_into`] for a cell
+/// sprite with no drop ([`crate::look::field_cells`]), without going through screen
+/// coordinates. The hidden cells above the field have no stack.
 pub fn stack_cell(stacks: &mut [Stack; CELLS], sprite: Sprite, position: Position) {
     if let Some(at) = index(position) {
         stacks[at].push(Layer { sprite, dy: 0 });
     }
 }
 
-/// Come [`stacks`], in `stacks`: sull'Amiga un array restituito si copia con `memcpy`.
+/// Like [`stacks`], into `stacks`: on the Amiga a returned array is copied with `memcpy`.
 pub fn stacks_into(sprites: &[Placed], stacks: &mut [Stack; CELLS]) {
     stacks.iter_mut().for_each(Stack::clear);
     for placed in sprites {
@@ -305,7 +308,7 @@ pub fn stacks_into(sprites: &[Placed], stacks: &mut [Stack; CELLS]) {
             continue;
         }
         let column = usize::try_from(column / CELL_WIDTH).unwrap_or(0);
-        // La cima vera dello sprite, prima del taglio sopra il campo.
+        // The true top of the sprite, before the cut above the field.
         let top = placed.y - placed.skip - FIELD.y;
         for row in [top.div_euclid(CELL_HEIGHT), top.div_euclid(CELL_HEIGHT) + 1] {
             let dy = top - row * CELL_HEIGHT;
@@ -320,19 +323,20 @@ pub fn stacks_into(sprites: &[Placed], stacks: &mut [Stack; CELLS]) {
     }
 }
 
-/// Porta verso `stacks`, che cosa dovrebbe esserci, le celle di `composed`, che cosa c'è nel
-/// fotogramma che si disegna, al più `budget` celle. Prima, sempre, anche oltre, le celle dove un
-/// quadrato di atterraggio compare o se ne va: così il quadrato segue la coppia nel fotogramma
-/// stesso in cui lei cambia colonna o atterra. Poi, nel resto, le celle che cambiano per il gioco,
-/// dal basso, quelle che tornano al dipinto dopo lo sboccio, e quelle che vanno nei colori dello
-/// sboccio, dall'alto, come un'onda.
+/// Brings the cells of `composed`, what is in the frame being drawn, towards `stacks`, what
+/// should be there, at most `budget` cells. First, always, even beyond that, the cells where a
+/// landing square appears or goes away: so the square follows the pair in the very frame in
+/// which it changes column or lands. Then, within the rest, the cells that change for the game,
+/// from the bottom, those that go back to the painting after the bloom, and those that go into
+/// the colours of the bloom, from the top, like a wave.
 ///
-/// Guarda solo le celle segnate in `pending`, le sole che possono essere diverse, e toglie il segno
-/// a quelle che porta o che sono già uguali: sull'A1200 di serie confrontare tutte le celle a ogni
-/// disegno costava quasi un millisecondo. Per ogni cella portata chiama `brought`.
+/// It looks only at the cells marked in `pending`, the only ones that can differ, and clears the
+/// mark on those it brings or that are already equal: on the stock A1200 comparing all the cells
+/// at every draw cost almost a millisecond. For every cell brought it calls `brought`.
 ///
-/// Quante celle ha portato e quante restano diverse: senza celle portate il disegno non ha niente
-/// di nuovo, e senza celle rimaste non serve rifare il confronto finché `stacks` non cambia.
+/// How many cells it brought and how many are still different: with no cells brought the draw
+/// has nothing new, and with no cells left there is no need to compare again until `stacks`
+/// changes.
 pub fn advance(
     stacks: &[Stack; CELLS],
     composed: &mut [Option<Stack>; CELLS],
@@ -383,40 +387,40 @@ pub fn advance(
     (count, changed.len() - count)
 }
 
-/// Dove sta la riga di una cella nelle parole del campo: la prima delle sue tre parole.
+/// Where the line of a cell is in the field's words: the first of its three words.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Span {
-    /// La prima parola, da sinistra.
+    /// The first word, from the left.
     pub word: usize,
 }
 
 impl Span {
-    /// La colonna `column` del campo.
+    /// Column `column` of the field.
     #[must_use]
     pub const fn of(column: usize) -> Self {
         Self { word: column * CELL_WORDS }
     }
 }
 
-/// Uno sprite pronto da comporre.
+/// A sprite ready to compose.
 #[derive(Clone, Copy, Debug)]
 pub enum Tile<'a> {
-    /// I pixel di una tavola, dall'angolo, con il passo tra le righe e, se c'è, la tavola che
-    /// cambia i colori: [`CLEAR`] è trasparente.
+    /// The pixels of a sheet, from the corner, with the stride between lines and, if there is
+    /// one, the table that changes the colours: [`CLEAR`] is transparent.
     Pixels {
-        /// I pixel dall'angolo in alto a sinistra.
+        /// The pixels from the top left corner.
         pixels: &'a [u8],
-        /// Il passo tra una riga e l'altra.
+        /// The stride between one line and the next.
         stride: usize,
-        /// Da colore a colore, per lo sboccio.
+        /// From colour to colour, for the bloom.
         map: Option<&'a [u8; 256]>,
     },
-    /// Il quadrato di dove atterrerà un fiore ([`outline`]), in un colore.
+    /// The square of where a flower will land ([`outline`]), in one colour.
     Outline(u8),
 }
 
 impl Tile<'_> {
-    /// Il colore del pixel (`x`, `y`) della cella, o nulla se è trasparente.
+    /// The colour of pixel (`x`, `y`) of the cell, or nothing if it is transparent.
     #[must_use]
     pub fn pixel(&self, x: usize, y: usize) -> Option<u8> {
         match *self {
@@ -429,23 +433,24 @@ impl Tile<'_> {
     }
 }
 
-/// Le tavole degli sprite.
+/// The sheets of the sprites.
 pub trait Art {
-    /// Lo sprite pronto, se c'è.
+    /// The sprite ready, if there is one.
     fn tile(&self, sprite: Sprite) -> Option<Tile<'_>>;
 }
 
-/// Il campo composto, in chunky: 288 × 480.
+/// The composed field, in chunky: 288 × 480.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[repr(C, align(4))]
 pub struct Field {
-    /// I pixel, riga per riga.
+    /// The pixels, line by line.
     pub pixels: [u8; WIDTH * HEIGHT],
 }
 
 impl Field {
-    /// Compone la cella `index`: sopra il dipinto `background`, con l'angolo del campo al suo
-    /// inizio e righe lunghe `stride`, gli sprite della pila. Tocca solo i pixel della cella.
+    /// Composes cell `index`: on top of the painting `background`, with the corner of the field
+    /// at its start and lines `stride` long, the sprites of the stack. It touches only the
+    /// pixels of the cell.
     pub fn compose(&mut self, index: usize, stack: &Stack, background: &[u8], stride: usize, art: &impl Art) {
         let (row, column) = (index / COLUMNS, index % COLUMNS);
         let corner = row * SIDE * WIDTH + column * CELL_PIXELS;
@@ -558,7 +563,7 @@ mod tests {
             field_cells(&game, |sprite, position| stack_cell(&mut direct, sprite, position));
             assert_eq!(direct, stacks(look.sprites(&game, false).as_slice()));
         }
-        assert!(clearing > 0 && sweeping > 0, "raffiche {clearing}, onde {sweeping}");
+        assert!(clearing > 0 && sweeping > 0, "bursts {clearing}, waves {sweeping}");
     }
 
     #[test]
@@ -584,16 +589,16 @@ mod tests {
             let mut pending = [false; CELLS];
             let changed = cells.update(&game, unblown, &mut kept, &mut pending);
             assert_eq!(kept, rebuilt);
-            assert!(changed || kept == before, "pile cambiate senza dirlo");
+            assert!(changed || kept == before, "stacks changed without saying so");
             for (index, (now, was)) in kept.iter().zip(&before).enumerate() {
-                assert!(pending[index] || now == was, "pila {index} cambiata senza segno");
+                assert!(pending[index] || now == was, "stack {index} changed without a mark");
             }
             different += usize::from(changed);
             still += usize::from(!changed);
         }
         assert!(
             different > 1000 && still > 1000 && blown > 100,
-            "cambiate {different}, ferme {still}, raffiche {blown}"
+            "changed {different}, still {still}, bursts {blown}"
         );
     }
 
@@ -613,7 +618,7 @@ mod tests {
 
     #[test]
     fn a_blossom_cut_above_the_field_keeps_its_true_top() {
-        // Dodici righe sopra il campo: se ne vedono otto nella prima cella.
+        // Twelve lines above the field: eight of them are seen in the first cell.
         let stacks = stacks(&[at(4, FIELD.y, 12)]);
         assert_eq!(stacks[4].layers().next(), Some(Layer { sprite: OPEN, dy: -12 }));
         assert_eq!(stacks.iter().filter(|stack| **stack != Stack::EMPTY).count(), 1);
@@ -637,7 +642,7 @@ mod tests {
         stacks[40].push(Layer { sprite: square(1), dy: 0 });
         stacks[41].push(Layer { sprite: square(2), dy: 0 });
         let mut composed = [Some(Stack::EMPTY); CELLS];
-        // Un quadrato di prima, che se ne va.
+        // A square from before, which goes away.
         let mut old = Stack::EMPTY;
         old.push(Layer { sprite: square(3), dy: 0 });
         composed[30] = Some(old);
@@ -648,20 +653,20 @@ mod tests {
         assert_eq!(
             (0..CELLS).filter(|&index| pending[index]).collect::<Vec<_>>(),
             (0..10).collect::<Vec<_>>(),
-            "restano segnate solo le celle che aspettano"
+            "only the cells that wait stay marked"
         );
         assert_eq!(
             (composed[40], composed[41], composed[30]),
             (Some(stacks[40]), Some(stacks[41]), Some(Stack::EMPTY)),
-            "tre celle di quadrati, anche oltre le due"
+            "three cells of squares, even beyond the two"
         );
-        assert!((0..10).all(|index| composed[index] == Some(Stack::EMPTY)), "il resto aspetta");
+        assert!((0..10).all(|index| composed[index] == Some(Stack::EMPTY)), "the rest waits");
         assert_eq!(advance(&stacks, &mut composed, &mut pending, 4, |_| {}), (4, 6));
         let done: Vec<usize> = (0..10).filter(|&index| composed[index] == Some(stacks[index])).collect();
-        assert_eq!(done, [6, 7, 8, 9], "quattro celle, dal basso");
+        assert_eq!(done, [6, 7, 8, 9], "four cells, from the bottom");
         assert_eq!(advance(&stacks, &mut composed, &mut pending, CELLS, |_| {}), (6, 0));
         assert!(composed.iter().zip(&stacks).all(|(have, want)| *have == Some(*want)));
-        assert_eq!(advance(&stacks, &mut composed, &mut pending, CELLS, |_| {}), (0, 0), "niente da portare");
+        assert_eq!(advance(&stacks, &mut composed, &mut pending, CELLS, |_| {}), (0, 0), "nothing to bring");
         assert!(pending.iter().all(|pending| !pending));
     }
 
@@ -713,8 +718,8 @@ mod tests {
         assert_eq!(spans, [0, 3, 6, 9, 12, 15]);
     }
 
-    /// Una tavola di prova di due celle: nella seconda, un fiore nella metà sinistra dalla quarta
-    /// riga, nel colore 9; il resto trasparente.
+    /// A test sheet of two cells: in the second, a flower in the left half from the fourth line,
+    /// in colour 9; the rest transparent.
     fn sheet() -> Vec<u8> {
         let mut pixels = vec![CLEAR; 2 * SIDE * SIDE];
         for y in 4..SIDE {
@@ -753,36 +758,36 @@ mod tests {
     }
 
     #[test]
-    #[allow(clippy::large_stack_arrays, reason = "il campo intero, solo nelle prove")]
+    #[allow(clippy::large_stack_arrays, reason = "the whole field, only in the tests")]
     fn a_cell_is_the_painting_with_the_blossom_on_top() {
         let background = background();
         let mut field = Box::new(Field { pixels: [0; WIDTH * HEIGHT] });
         let stack = stacks(&[at(1, FIELD.y + 2 * CELL_HEIGHT, 0)])[2 * COLUMNS + 1];
         field.compose(2 * COLUMNS + 1, &stack, &background, WIDTH, &art());
-        // Il fiore comincia 4 pixel dentro la cella.
+        // The flower starts 4 pixels inside the cell.
         let at = |x: usize, y: usize| field.pixels[(2 * SIDE + y) * WIDTH + CELL_PIXELS + INSET + x];
         let under = |x: usize, y: usize| background[(2 * SIDE + y) * WIDTH + CELL_PIXELS + INSET + x];
         assert_eq!((at(0, 3), at(0, 4), at(19, 39), at(20, 39)), (under(0, 3), 9, 9, under(20, 39)));
         let left = (2 * SIDE + 4) * WIDTH + CELL_PIXELS + INSET - 1;
-        assert_eq!(field.pixels[left], background[left], "a sinistra del fiore il dipinto");
-        assert_eq!(field.pixels[0], 0, "le altre celle restano come sono");
+        assert_eq!(field.pixels[left], background[left], "left of the flower, the painting");
+        assert_eq!(field.pixels[0], 0, "the other cells stay as they are");
     }
 
     #[test]
-    #[allow(clippy::large_stack_arrays, reason = "il campo intero, solo nelle prove")]
+    #[allow(clippy::large_stack_arrays, reason = "the whole field, only in the tests")]
     fn a_falling_blown_blossom_is_cut_by_its_cell_and_recoloured() {
         let background = background();
         let mut field = Box::new(Field { pixels: [0; WIDTH * HEIGHT] });
         let mut stack = Stack::EMPTY;
         stack.push(Layer { sprite: Sprite::Blown { place: Some(1) }, dy: -30 });
         field.compose(0, &stack, &background, WIDTH, &art());
-        // Le righe 30–39 del fiore nelle righe 0–9 della cella, dalla colonna 4.
+        // Lines 30–39 of the flower in lines 0–9 of the cell, from column 4.
         assert_eq!(
             (field.pixels[INSET], field.pixels[9 * WIDTH + INSET], field.pixels[9 * WIDTH + INSET + 20]),
             (27, 27, background[9 * WIDTH + INSET + 20])
         );
         assert_eq!(field.pixels[10 * WIDTH + INSET], background[10 * WIDTH + INSET]);
-        assert_eq!(field.pixels[0], background[0], "i 4 pixel a sinistra del fiore sono il dipinto");
+        assert_eq!(field.pixels[0], background[0], "the 4 pixels left of the flower are the painting");
         let mut stack = Stack::EMPTY;
         stack.push(Layer { sprite: Sprite::Outline { place: 0 }, dy: 0 });
         stack.push(Layer { sprite: Sprite::Frost, dy: 0 });
@@ -791,7 +796,7 @@ mod tests {
         assert_eq!(
             row.iter().filter(|pixel| **pixel == 5).map(|_| 1).sum::<usize>(),
             4,
-            "i due lati del quadrato, di due pixel"
+            "the two sides of the square, two pixels each"
         );
     }
 }

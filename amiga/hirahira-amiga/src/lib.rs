@@ -1,10 +1,10 @@
-//! HiraHira per Amiga 1200 AGA, tutto in Rust (piano `docs/plans/amiga-port.md`, decisione (c)).
+//! HiraHira for the Amiga 1200 AGA, all in Rust (plan `docs/plans/amiga-port.md`, decision (c)).
 //!
-//! Il core del gioco è `hirahira_core` così com'è; il resto parla con AmigaOS solo con le chiamate
-//! di sistema, scritte a mano in [`sys`]. Le parti senza sistema si provano anche sul Mac con
-//! `cargo test`: i formati degli asset ([`formats`]), i tempi e i comandi ([`controls`]), la riga
-//! di comando ([`arguments`]), che cosa si vede ([`look`]), il campo composto ([`field`]), lo
-//! sboccio con la palette ([`bloom`]) e i petali ([`petals`]).
+//! The game's core is `hirahira_core` as it is; the rest talks to AmigaOS only through system
+//! calls, written by hand in [`sys`]. The parts without the system are also tested on the Mac with
+//! `cargo test`: the asset formats ([`formats`]), timing and controls ([`controls`]), the command
+//! line ([`arguments`]), what is seen ([`look`]), the composed field ([`field`]), the bloom with
+//! the palette ([`bloom`]) and the petals ([`petals`]).
 
 #![cfg_attr(target_arch = "m68k", no_std)]
 

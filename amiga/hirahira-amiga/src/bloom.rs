@@ -1,29 +1,29 @@
-//! Lo sboccio con la palette, il trucco classico dell'Amiga: quando il vento porta via un gruppo,
-//! o l'onda spazza il campo, le sue celle si ridisegnano una volta sola in pochi colori riservati
-//! ([`SLOTS`]), e l'animazione è tutta un cambio di quei colori. Prima un lampo verso una luce
-//! calda, poi una dissolvenza verso il tono medio del velo sotto il campo; alla fine le celle si
-//! ricompongono una volta con il dipinto. Così uno sboccio costa due ricomposizioni per cella
-//! invece di una ogni tre tick, e funziona uguale in qualunque risoluzione.
+//! The bloom with the palette, the classic Amiga trick: when the wind carries a group away, or the
+//! wave sweeps the field, its cells are redrawn only once in a few reserved colours ([`SLOTS`]),
+//! and the animation is nothing but a change of those colours. First a flash towards a warm
+//! light, then a fade towards the average tone of the veil under the field; at the end the cells
+//! are composed once more with the painting. So a bloom costs two compositions per cell instead
+//! of one every three ticks, and it works the same at any resolution.
 //!
-//! **I colori riservati.** Sono gli 8 colori 24–31 dello schermo, che i dipinti lasciano liberi
-//! (`hirahira_assets`): il copper li carica in cima allo schermo ([`crate::copper`]). I colori dei
-//! fiori del gruppo, tutti i fotogrammi aperti delle varietà che ci sono, si riducono a otto come
-//! quelli della coppia ([`Bank::choose_few`]): il primo fotogramma dello sboccio è il fiore
-//! com'era, con pochi toni fusi, e da lì parte il lampo.
+//! **The reserved colours.** They are the 8 colours 24–31 of the screen, which the paintings
+//! leave free (`hirahira_assets`): the copper loads them at the top of the screen
+//! ([`crate::copper`]). The colours of the group's flowers, all the open frames of the varieties
+//! present, are reduced to eight like those of the pair ([`Bank::choose_few`]): the first frame
+//! of the bloom is the flower as it was, with a few tones merged, and the flash starts from there.
 //!
-//! **Il tempo.** Il lampo e la dissolvenza seguono i tick del core da quando i colori sono pronti:
-//! la carica per 10/36 della raffica, come sul desktop, e la dissolvenza fino a 35/36: arriva al
-//! velo quando il core toglie i fiori, senza fermarsi prima. Più forte a
-//! ogni anello della catena. Un solo gruppo alla volta: se il precedente ha ancora celle nei colori
-//! riservati, quello dopo resta fermo nei suoi colori finché si liberano (`app.rs`).
+//! **Time.** The flash and the fade follow the core's ticks from when the colours are ready: the
+//! charge for 10/36 of the burst, as on the desktop, and the fade up to 35/36: it reaches the veil
+//! when the core removes the flowers, without stopping earlier. Stronger at
+//! every link of the chain. Only one group at a time: if the previous one still has cells in the
+//! reserved colours, the next one stays still in its own colours until they are freed (`app.rs`).
 
 use crate::copper::{BLOOM_COUNT, BLOOM_FIRST};
 use crate::sprites::{Bank, Near};
 
-/// Quanti colori riservati ha lo sboccio.
+/// How many reserved colours the bloom has.
 pub const COUNT: usize = BLOOM_COUNT;
 
-/// I colori riservati.
+/// The reserved colours.
 pub const SLOTS: [usize; COUNT] = {
     let mut slots = [0; COUNT];
     let mut index = 0;
@@ -34,22 +34,23 @@ pub const SLOTS: [usize; COUNT] = {
     slots
 };
 
-/// Un colore in byte RGB.
+/// A colour in RGB bytes.
 pub type Rgb = [u8; 3];
 
-/// I colori di uno sboccio: in quale colore riservato va ogni colore fisso dei fiori del gruppo,
-/// e da quale colore parte ogni colore riservato.
+/// The colours of a bloom: which reserved colour each fixed colour of the group's flowers goes
+/// to, and which colour each reserved colour starts from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Colours {
-    /// Da colore fisso a colore riservato, per la tavola dei colori di [`crate::field::Tile`].
+    /// From fixed colour to reserved colour, for the colour table of [`crate::field::Tile`].
     pairs: [(u8, u8); 64],
     len: usize,
-    /// Il colore fisso da cui parte ogni colore riservato; 0 se non si usa.
+    /// The fixed colour each reserved colour starts from; 0 if it is not used.
     pub start: [u8; COUNT],
 }
 
 impl Colours {
-    /// I colori per i fiori che usano `usage` pixel di ogni colore fisso, tra i colori fissi `rgb`.
+    /// The colours for the flowers that use `usage` pixels of each fixed colour, among the fixed
+    /// colours `rgb`.
     #[must_use]
     pub fn choose<N: Near + ?Sized>(usage: &[u32; 64], rgb: &N) -> Self {
         let bank = Bank::choose_few(usage, rgb, COUNT);
@@ -64,20 +65,20 @@ impl Colours {
         colours
     }
 
-    /// Da colore fisso a colore riservato.
+    /// From fixed colour to reserved colour.
     #[must_use]
     pub fn pairs(&self) -> &[(u8, u8)] {
         &self.pairs[..self.len]
     }
 }
 
-/// La luce del lampo, in 1/256, al primo anello della catena e in più per ogni anello dopo.
+/// The light of the flash, in 1/256, at the first link of the chain and added for each link after.
 const FLASH: u32 = 150;
 const FLASH_PER_LINK: u32 = 25;
 const FLASH_MAX: u32 = 220;
 
-/// Il colore di un colore riservato che parte da `start`, dopo `ticks` tick su `total` della
-/// raffica, all'anello `chain` della catena: verso `light`, poi verso `veil`.
+/// The colour of a reserved colour that starts from `start`, after `ticks` ticks out of `total`
+/// of the burst, at link `chain` of the chain: towards `light`, then towards `veil`.
 #[must_use]
 pub fn shade(start: Rgb, light: Rgb, veil: Rgb, (ticks, total): (u16, u16), chain: u8) -> Rgb {
     let total = u32::from(total.max(1));
@@ -92,13 +93,13 @@ pub fn shade(start: Rgb, light: Rgb, veil: Rgb, (ticks, total): (u16, u16), chai
     mix(peak, veil, smooth(((ticks - charge) * 256 / (fade - charge)).min(256)))
 }
 
-/// La curva morbida 3t² − 2t³, in 1/256.
+/// The smooth curve 3t² − 2t³, in 1/256.
 const fn smooth(t: u32) -> u32 {
     let t = if t > 256 { 256 } else { t };
     t * t * (3 * 256 - 2 * t) / (256 * 256)
 }
 
-/// Da `from` a `to` per `share` 256-esimi.
+/// From `from` to `to` by `share` 256ths.
 #[must_use]
 pub fn mix(from: Rgb, to: Rgb, share: u32) -> Rgb {
     let share = share.min(256);
@@ -108,7 +109,7 @@ pub fn mix(from: Rgb, to: Rgb, share: u32) -> Rgb {
     })
 }
 
-/// Il colore medio dei pixel contati in `counts`, per colore, tra i colori `rgb`.
+/// The average colour of the pixels counted in `counts`, per colour, among the colours `rgb`.
 #[must_use]
 pub fn average(counts: &[u32; 256], rgb: &[u8]) -> Rgb {
     let mut sums = [0_u32; 3];
@@ -137,17 +138,17 @@ mod tests {
     #[test]
     fn the_bloom_starts_from_the_blossom_flashes_and_fades_into_the_veil() {
         let (start, light, veil) = ([200, 40, 80], [250, 245, 235], [90, 100, 80]);
-        assert_eq!(shade(start, light, veil, (0, 36), 1), start, "il primo fotogramma è il fiore");
+        assert_eq!(shade(start, light, veil, (0, 36), 1), start, "the first frame is the flower");
         let peak = shade(start, light, veil, (10, 36), 1);
-        assert!(peak[1] > 150 && peak[1] < light[1], "verso la luce, non tutta: {peak:?}");
+        assert!(peak[1] > 150 && peak[1] < light[1], "towards the light, not all the way: {peak:?}");
         let middle = shade(start, light, veil, (20, 36), 1);
-        assert!(middle[1] < peak[1] && middle[1] > veil[1], "si spegne: {middle:?}");
-        assert_ne!(shade(start, light, veil, (30, 36), 1), veil, "si spegne fino alla fine");
+        assert!(middle[1] < peak[1] && middle[1] > veil[1], "it fades: {middle:?}");
+        assert_ne!(shade(start, light, veil, (30, 36), 1), veil, "it fades until the end");
         assert_eq!(shade(start, light, veil, (35, 36), 1), veil);
-        assert_eq!(shade(start, light, veil, (99, 36), 1), veil, "e resta il velo");
+        assert_eq!(shade(start, light, veil, (99, 36), 1), veil, "and the veil stays");
         let chained = shade(start, light, veil, (10, 36), 4);
-        assert!(chained[1] > peak[1], "più luce a ogni anello: {chained:?}");
-        // Anche l'onda, che dura 90 tick.
+        assert!(chained[1] > peak[1], "more light at every link: {chained:?}");
+        // The wave too, which lasts 90 ticks.
         assert_eq!(shade(start, light, veil, (88, 90), 1), veil);
         assert_eq!(shade(start, light, veil, (0, 0), 1), start);
     }
@@ -161,7 +162,7 @@ mod tests {
         }
         usage[0] = 300;
         let colours = Colours::choose(&usage, rgb.as_slice());
-        assert_eq!(colours.pairs().len(), 11, "ogni colore usato ha un posto");
+        assert_eq!(colours.pairs().len(), 11, "every colour used has a slot");
         assert!(colours.pairs().iter().all(|(fixed, reserved)| {
             (28..39).contains(fixed) && SLOTS.contains(&usize::from(*reserved))
         }));
@@ -178,7 +179,7 @@ mod tests {
         let rgb = [0, 0, 0, 100, 0, 40, 200, 80, 0];
         assert_eq!(average(&counts, &rgb), [125, 20, 30]);
         counts[200] = 5;
-        assert_eq!(average(&counts, &rgb), [125, 20, 30], "fuori dai colori non conta");
+        assert_eq!(average(&counts, &rgb), [125, 20, 30], "outside the colours it does not count");
         assert_eq!(average(&[0; 256], &rgb), [0, 0, 0]);
     }
 }

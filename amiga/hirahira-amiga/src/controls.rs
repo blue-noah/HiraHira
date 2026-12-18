@@ -1,48 +1,48 @@
-//! Il tempo e i comandi: 6 tick ogni 5 fotogrammi, i tasti e il joystick come pulsanti del core.
+//! Time and controls: 6 ticks every 5 frames, the keys and the joystick as the core's buttons.
 
 use hirahira_core::Buttons;
 
-/// Il core avanza a 60 tick al secondo e lo schermo PAL a 50 fotogrammi: uno per fotogramma e
-/// due nel quinto, 60 tick in 50 fotogrammi (piano, sezione 3).
+/// The core advances at 60 ticks a second and the PAL screen at 50 frames: one per frame and two
+/// in the fifth, 60 ticks in 50 frames (plan, section 3).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Pace {
     frame: u8,
 }
 
 impl Pace {
-    /// I tick del prossimo fotogramma.
+    /// The ticks of the next frame.
     pub const fn ticks(&mut self) -> u8 {
         self.frame = (self.frame + 1) % 5;
         if self.frame == 0 { 2 } else { 1 }
     }
 
-    /// Di quanti quinti di tick il tempo vero del fotogramma è avanti rispetto ai tick fatti,
-    /// dopo [`Pace::ticks`]: 1, 2, 3, 4 e 0 nei cinque fotogrammi. I tick fatti sono 1, 2, 3, 4 e
-    /// 6, il tempo vero 1,2, 2,4, 3,6, 4,8 e 6: con i quinti la coppia scende di un tratto uguale a
-    /// ogni fotogramma.
+    /// By how many fifths of a tick the frame's real time is ahead of the ticks done, after
+    /// [`Pace::ticks`]: 1, 2, 3, 4 and 0 in the five frames. The ticks done are 1, 2, 3, 4 and 6,
+    /// the real time 1.2, 2.4, 3.6, 4.8 and 6: with the fifths the pair falls by an equal stretch
+    /// every frame.
     #[must_use]
     pub const fn fifths(&self) -> u8 {
         self.frame
     }
 }
 
-/// Quanti fotogrammi del video sono passati da un giro all'altro, dall'EClock: se il disegno
-/// non sta in un fotogramma, il core fa comunque i tick del tempo vero. Ogni giro comincia
-/// dopo un vblank, quindi basta arrotondare, senza portarsi dietro resti: il periodo stimato
-/// dall'EClock non è mai esatto, e un resto accumulato conterebbe prima o poi un fotogramma in
-/// più. Al massimo tre per volta: dopo una pausa lunga, come il cambio di dipinto, il gioco
-/// non salta avanti.
+/// How many video frames have passed from one loop to the next, from the EClock: if the drawing
+/// does not fit in a frame, the core still does the ticks of the real time. Every loop starts
+/// after a vblank, so rounding is enough, without carrying remainders: the period estimated from
+/// the EClock is never exact, and an accumulated remainder would sooner or later count one frame
+/// too many. At most three at a time: after a long pause, such as the painting change, the game
+/// does not jump ahead.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Frames {
     last: Option<u32>,
 }
 
 impl Frames {
-    /// Il massimo di fotogrammi contati in un giro.
+    /// The most frames counted in one loop.
     pub const MAX: u32 = 3;
 
-    /// I fotogrammi passati fino a `now`, in tick dell'EClock, con `period` tick per
-    /// fotogramma: arrotondati, almeno uno e al massimo [`Frames::MAX`].
+    /// The frames passed until `now`, in EClock ticks, with `period` ticks per frame: rounded, at
+    /// least one and at most [`Frames::MAX`].
     pub fn passed(&mut self, now: u32, period: u32) -> u32 {
         let period = period.max(1);
         let Some(last) = self.last.replace(now) else {
@@ -53,7 +53,7 @@ impl Frames {
     }
 }
 
-/// Un tasto della tastiera dell'Amiga, per codice raw.
+/// A key of the Amiga keyboard, by raw code.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Key {
     Left,
@@ -64,33 +64,33 @@ enum Key {
     Quit,
 }
 
-/// Il tasto di un codice raw, senza il bit del rilascio.
+/// The key of a raw code, without the release bit.
 const fn key(code: u8) -> Option<Key> {
     match code {
-        // A e D no: D è del livello di debug. W, S e Q restano, senza le loro compagne.
+        // Not A and D: D belongs to the debug layer. W, S and Q stay, without their partners.
         0x4F => Some(Key::Left),                    // ←
         0x4E => Some(Key::Right),                   // →
-        0x4C | 0x32 | 0x11 => Some(Key::Clockwise), // ↑, X e W
-        0x31 | 0x10 => Some(Key::CounterClockwise), // Z e Q
-        0x4D | 0x21 => Some(Key::Drop),             // ↓ e S
+        0x4C | 0x32 | 0x11 => Some(Key::Clockwise), // ↑, X and W
+        0x31 | 0x10 => Some(Key::CounterClockwise), // Z and Q
+        0x4D | 0x21 => Some(Key::Drop),             // ↓ and S
         0x45 => Some(Key::Quit),                    // Esc
         _ => None,
     }
 }
 
-/// Il bit del rilascio nei codici raw.
+/// The release bit in the raw codes.
 const RELEASE: u16 = 0x80;
 
-/// I tasti tenuti premuti, dagli eventi `IDCMP_RAWKEY`, e il joystick letto a ogni fotogramma.
+/// The keys held down, from the `IDCMP_RAWKEY` events, and the joystick read every frame.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Controls {
-    /// Un bit per codice raw: il tasto è giù. Un bit e non un contatore, perché la ripetizione
-    /// automatica della tastiera manda più pressioni per un solo rilascio.
+    /// One bit per raw code: the key is down. A bit and not a counter, because the keyboard's
+    /// auto-repeat sends several presses for a single release.
     down: u128,
     quit: bool,
 }
 
-/// I codici raw di un'azione, come bit di [`Controls::down`].
+/// The raw codes of an action, as bits of [`Controls::down`].
 const fn codes(wanted: Key) -> u128 {
     let mut mask = 0;
     let mut code = 0;
@@ -106,7 +106,7 @@ const fn codes(wanted: Key) -> u128 {
 }
 
 impl Controls {
-    /// Un evento della tastiera: il codice raw, con il bit del rilascio.
+    /// A keyboard event: the raw code, with the release bit.
     pub fn key(&mut self, code: u16) {
         let Some(raw) = u8::try_from(code & !RELEASE).ok().filter(|raw| key(*raw).is_some()) else {
             return;
@@ -119,22 +119,22 @@ impl Controls {
         }
     }
 
-    /// Dimentica i tasti tenuti, per esempio quando la finestra perde la tastiera.
+    /// Forgets the keys held, for example when the window loses the keyboard.
     pub const fn release_all(&mut self) {
         self.down = 0;
     }
 
-    /// Vero dopo Esc.
+    /// True after Esc.
     #[must_use]
     pub const fn quit(&self) -> bool {
         self.quit
     }
 
-    /// I pulsanti del core, con i bit del joystick di `ReadJoyPort` (zero se non c'è).
+    /// The core's buttons, with the joystick bits of `ReadJoyPort` (zero if there is none).
     #[must_use]
     pub fn buttons(&self, joystick: Joystick) -> Buttons {
-        // I codici di ogni azione si contano mentre si compila: qui, a ogni semiquadro, il ciclo
-        // sui 128 codici con le maschere a 128 bit costava al 68020 qualche millesimo di secondo.
+        // The codes of each action are counted at compile time: here, every field, the loop over
+        // the 128 codes with the 128-bit masks cost the 68020 a few thousandths of a second.
         const LEFT: u128 = codes(Key::Left);
         const RIGHT: u128 = codes(Key::Right);
         const CLOCKWISE: u128 = codes(Key::Clockwise);
@@ -161,26 +161,26 @@ impl Controls {
     }
 }
 
-/// Il joystick, o il pad CD32, nella porta 2.
-#[allow(clippy::struct_excessive_bools, reason = "un bit per direzione e pulsante, come l'hardware")]
+/// The joystick, or the CD32 pad, in port 2.
+#[allow(clippy::struct_excessive_bools, reason = "one bit per direction and button, like the hardware")]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Joystick {
-    /// Sinistra.
+    /// Left.
     pub left: bool,
-    /// Destra.
+    /// Right.
     pub right: bool,
-    /// Su: gira in senso orario, come ↑.
+    /// Up: turns clockwise, like ↑.
     pub up: bool,
-    /// Giù: scende più veloce.
+    /// Down: falls faster.
     pub down: bool,
-    /// Il fuoco, o il rosso del pad: gira in senso orario.
+    /// Fire, or the pad's red button: turns clockwise.
     pub fire: bool,
-    /// Il blu del pad CD32: gira in senso antiorario.
+    /// The CD32 pad's blue button: turns counter-clockwise.
     pub blue: bool,
 }
 
 impl Joystick {
-    /// Dai bit di `ReadJoyPort` di lowlevel.library: solo joystick e pad, non il mouse.
+    /// From the bits of `ReadJoyPort` of lowlevel.library: only joystick and pad, not the mouse.
     #[must_use]
     pub const fn from_port(bits: u32) -> Self {
         let kind = bits & 0xF000_0000;
@@ -197,8 +197,8 @@ impl Joystick {
         }
     }
 
-    /// Dai registri, senza lowlevel.library: `JOY1DAT` e il bit /FIR1 della porta A del CIA-A,
-    /// basso quando il fuoco è premuto.
+    /// From the registers, without lowlevel.library: `JOY1DAT` and the /FIR1 bit of CIA-A port A,
+    /// low when fire is pressed.
     #[must_use]
     pub const fn from_registers(joy1dat: u16, ciaa_pra: u8) -> Self {
         let right = joy1dat & 1 << 1 != 0;
@@ -210,7 +210,7 @@ impl Joystick {
         Self { left, right, up: y1 ^ y0, down: x1 ^ x0, fire: ciaa_pra & 1 << 7 == 0, blue: false }
     }
 
-    /// Nessun controller.
+    /// No controller.
     pub const NONE: Self =
         Self { left: false, right: false, up: false, down: false, fire: false, blue: false };
 }
@@ -232,15 +232,15 @@ mod tests {
     fn frames_follow_the_clock() {
         let mut frames = Frames::default();
         assert_eq!(frames.passed(1000, 100), 1);
-        // Puntuale, poco prima e poco dopo: un fotogramma.
+        // On time, a little early and a little late: one frame.
         assert_eq!(frames.passed(1100, 100), 1);
         assert_eq!(frames.passed(1197, 100), 1);
         assert_eq!(frames.passed(1300, 100), 1);
-        // Due fotogrammi, anche con un periodo stimato un poco corto.
+        // Two frames, even with an estimated period a little short.
         assert_eq!(frames.passed(1504, 100), 2);
-        // Una pausa lunga ne conta al massimo tre.
+        // A long pause counts at most three.
         assert_eq!(frames.passed(5000, 100), Frames::MAX);
-        // L'EClock che gira da 0xFFFF_FFFF a zero.
+        // The EClock wrapping from 0xFFFF_FFFF to zero.
         let mut frames = Frames::default();
         frames.passed(u32::MAX - 49, 100);
         assert_eq!(frames.passed(150, 100), 2);
@@ -288,7 +288,7 @@ mod tests {
     #[test]
     fn a_key_held_until_it_repeats_is_released_by_one_release() {
         let mut controls = Controls::default();
-        // ↓ tenuto: la ripetizione automatica manda altre pressioni, poi un solo rilascio.
+        // ↓ held: auto-repeat sends more presses, then a single release.
         for _ in 0..5 {
             controls.key(0x4D);
         }
@@ -330,7 +330,7 @@ mod tests {
 
     #[test]
     fn the_registers_give_directions_and_fire() {
-        // Destra: bit 1; sinistra: bit 9; giù: bit 1 xor bit 0; su: bit 9 xor bit 8.
+        // Right: bit 1; left: bit 9; down: bit 1 xor bit 0; up: bit 9 xor bit 8.
         let only = |bits| Controls::default().buttons(Joystick::from_registers(bits, 0xFF));
         assert_eq!(only(0b11), Buttons::RIGHT);
         assert_eq!(only(0b11 << 8), Buttons::LEFT);

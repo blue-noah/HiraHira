@@ -1,31 +1,30 @@
-//! Gli sprite dell'hardware per ciò che si muove, sullo schermo hires interlacciato: la coppia
-//! che cade sugli sprite 2+3 e 4+5 uniti, larga 128 pixel; i petali di uno sboccio sullo sprite 6.
-//! Gli sprite 1 e 7 sono liberi; lo 0 è del puntatore. I fiori fermi e i quadrati di dove
-//! atterrerà la coppia restano nel campo ([`crate::field`]). Qui c'è la parte che non tocca il
-//! sistema e si prova sul Mac: i colori, le immagini e le catene di dati che il DMA degli sprite
-//! legge riga per riga.
+//! The hardware sprites for what moves, on the interlaced hires screen: the falling pair on
+//! sprites 2+3 and 4+5 attached, 128 pixels wide; the petals of a bloom on sprite 6. Sprites 1 and
+//! 7 are free; 0 belongs to the pointer. The flowers at rest and the squares where the pair will
+//! land stay in the field ([`crate::field`]). Here is the part that does not touch the system and
+//! is tested on the Mac: the colours, the images and the data chains that the sprite DMA reads row
+//! by row.
 //!
-//! **I colori.** `BPLCON4` dà agli sprite dispari, e ai pari uniti a un dispari, un banco di 16
-//! colori, e ai pari il banco 224–239 ([`SPARE`]). Due sprite uniti hanno 15 colori più il
-//! trasparente; uno sprite solo ne ha 3, i posti 4 × (n / 2) + 1–3 del suo banco. Ogni fiore della
-//! stagione ha il suo banco, nei colori 64–175, con i fotogrammi già a piani nei suoi posti: la
-//! coppia prende il banco del fiore riga per riga, e dove due fiori diversi stanno sulle stesse
-//! righe il copper cambia banco a metà riga, nel vuoto tra loro ([`plan`]). Solo una riga senza un
-//! punto tra i due fiori fa prendere alla coppia un banco fuso, 240–255 ([`BANK`]): [`Bank::choose`]
-//! sceglie i 15 colori tra quelli fissi dei due fiori quando nasce una coppia di due tipi.
+//! **The colours.** `BPLCON4` gives the odd sprites, and the even ones attached to an odd one, a
+//! bank of 16 colours, and the even ones bank 224–239 ([`SPARE`]). Two attached sprites have 15
+//! colours plus transparent; a single sprite has 3, slots 4 × (n / 2) + 1–3 of its bank. Each
+//! flower of the season has its own bank, in colours 64–175, with the frames already in planes in
+//! its slots: the pair takes the flower's bank row by row, and where two different flowers are on
+//! the same rows the copper switches bank in the middle of the row, in the gap between them
+//! ([`plan`]). Only a row without a point between the two flowers makes the pair take a merged
+//! bank, 240–255 ([`BANK`]): [`Bank::choose`] picks the 15 colours among the fixed colours of the
+//! two flowers when a pair of two kinds is born.
 //!
-//! **Hires e interlacciato.** Con `SPRES` a hires in `BPLCON3` un pixel di sprite è un pixel
-//! dello schermo, e la posizione orizzontale ha il mezzo pixel lowres in `SH1`. In verticale gli
-//! sprite contano le righe del semiquadro: un semiquadro mostra le righe pari dello schermo,
-//! l'altro le dispari. Così le catene hanno righe diverse in ogni semiquadro, e il gioco le
-//! riscrive nella Chip RAM a ogni semiquadro, prima che il fascio arrivi agli sprite
-//! ([`Chain::segment`]).
+//! **Hires and interlaced.** With `SPRES` at hires in `BPLCON3` a sprite pixel is a screen pixel,
+//! and the horizontal position has the lowres half pixel in `SH1`. Vertically the sprites count
+//! the rows of the field: one field shows the even rows of the screen, the other the odd ones. So
+//! the chains have different rows in each field, and the game rewrites them into Chip RAM every
+//! field, before the beam reaches the sprites ([`Chain::segment`]).
 //!
-//! **Le catene.** Il DMA di uno sprite legge le parole di controllo, posizione e altezza, poi le
-//! righe dell'immagine, poi di nuovo le parole di controllo: lo stesso sprite si riusa più in
-//! basso, dopo almeno una riga vuota del semiquadro. Il copper, con una `UCopList`, punta ogni
-//! canale a una riga finta in cima allo schermo ([`DUMMY_LINE`]); dopo quella, tutta la catena sta
-//! nella nostra memoria.
+//! **The chains.** A sprite's DMA reads the control words, position and height, then the rows of
+//! the image, then the control words again: the same sprite is reused further down, after at least
+//! one empty row of the field. The copper, with a `UCopList`, points each channel at a dummy row at
+//! the top of the screen ([`DUMMY_LINE`]); after that, the whole chain is in our memory.
 
 use crate::copper::{self, Change, Plan};
 use crate::field::SIDE;
@@ -33,39 +32,39 @@ use crate::formats::CLEAR;
 use crate::look::FIELD;
 use crate::planar;
 
-/// Il primo colore del banco degli sprite dispari e uniti.
+/// The first colour of the bank of the odd and attached sprites.
 pub const BANK: usize = 240;
-/// Il primo colore del banco degli sprite pari.
+/// The first colour of the bank of the even sprites.
 pub const SPARE: usize = 224;
-/// I tre colori di uno sprite solo, nel suo banco: dal posto 4 × (n / 2) + 1.
+/// The three colours of a single sprite, in its bank: from slot 4 × (n / 2) + 1.
 #[must_use]
 pub const fn single_colours(channel: usize) -> usize {
     4 * (channel / 2) + 1
 }
-/// I colori di due sprite uniti, oltre al trasparente.
+/// The colours of two attached sprites, besides transparent.
 pub const SLOTS: usize = 15;
-/// La larghezza di uno sprite, in pixel: 64, con `FMODE` che il sistema mette per il puntatore.
+/// The width of a sprite, in pixels: 64, with the `FMODE` the system sets for the pointer.
 pub const WIDTH: i16 = 64;
-/// La riga del semiquadro, dalla prima dello schermo, della riga finta che il copper dà a ogni
-/// canale.
+/// The field row, from the first of the screen, of the dummy row that the copper gives each
+/// channel.
 pub const DUMMY_LINE: i16 = 2;
-/// La prima riga dello schermo in cui può cominciare uno sprite: due righe del semiquadro dopo la
-/// riga finta, quella in cui il DMA legge le parole di controllo.
+/// The first screen row where a sprite can start: two field rows after the dummy row, the one in
+/// which the DMA reads the control words.
 pub const FIRST_ROW: i16 = 2 * (DUMMY_LINE + 2);
 
-/// I colori di un fiore della tavola, pixel per pixel, spostati di uno: 0 è il trasparente, `c +
-/// 1` il colore fisso `c`.
+/// The colours of a flower of the sheet, pixel by pixel, shifted by one: 0 is transparent, `c +
+/// 1` fixed colour `c`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Indexed {
-    /// I colori, riga per riga.
+    /// The colours, row by row.
     pub pixels: [[u8; SIDE]; SIDE],
 }
 
 impl Indexed {
-    /// Un fiore vuoto.
+    /// An empty flower.
     pub const EMPTY: Self = Self { pixels: [[0; SIDE]; SIDE] };
 
-    /// I colori della cella di una tavola chunky, dall'angolo, con il passo `stride`.
+    /// The colours of the cell of a chunky sheet, from the corner, with stride `stride`.
     #[must_use]
     pub fn of(pixels: &[u8], stride: usize) -> Self {
         let mut indexed = Self::EMPTY;
@@ -78,8 +77,8 @@ impl Indexed {
         indexed
     }
 
-    /// Quanti pixel usano ogni colore, sommati a `usage`; anche lo zero, il trasparente, che
-    /// [`Bank::choose`] non guarda.
+    /// How many pixels use each colour, added to `usage`; zero too, the transparent one, which
+    /// [`Bank::choose`] does not look at.
     pub fn count(&self, usage: &mut [u32; 64]) {
         for &pixel in self.pixels.as_flattened() {
             usage[usize::from(pixel & 63)] += 1;
@@ -87,33 +86,33 @@ impl Indexed {
     }
 }
 
-/// I 15 colori del banco per una coppia: quale colore fisso va in ogni posto del banco, e in
-/// quale posto finisce ogni colore fisso.
+/// The 15 colours of the bank for a pair: which fixed colour goes into each slot of the bank, and
+/// which slot each fixed colour ends up in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Bank {
-    /// Il colore fisso di ogni posto, da 1 a 15; 0 se il posto è libero.
+    /// The fixed colour of each slot, from 1 to 15; 0 if the slot is free.
     pub colours: [u8; SLOTS],
-    /// Il posto di ogni colore fisso, da 1 a 15; 0 per il trasparente e i colori non usati.
+    /// The slot of each fixed colour, from 1 to 15; 0 for transparent and the unused colours.
     pub slot: [u8; 64],
 }
 
 impl Bank {
-    /// Sceglie al più 15 colori tra quelli usati da `usage` pixel, fondendo i meno usati con il
-    /// più vicino in `rgb`, i colori fissi.
+    /// Picks at most 15 colours among those used by `usage` pixels, merging the least used into the
+    /// nearest in `rgb`, the fixed colours.
     #[must_use]
     pub fn choose<N: Near + ?Sized>(usage: &[u32; 64], rgb: &N) -> Self {
         Self::choose_few(usage, rgb, SLOTS)
     }
 
-    /// Come [`Bank::choose`], ma al più `slots` colori, da 1 a 15.
+    /// Like [`Bank::choose`], but at most `slots` colours, from 1 to 15.
     #[must_use]
     pub fn choose_few<N: Near + ?Sized>(usage: &[u32; 64], rgb: &N, slots: usize) -> Self {
         let slots = slots.clamp(1, SLOTS);
         let mut usage = *usage;
         usage[0] = 0;
-        // Dove va ogni colore: a se stesso finché non si fonde.
+        // Where each colour goes: to itself until it is merged.
         let mut target: [u8; 64] = core::array::from_fn(|index| u8::try_from(index).unwrap_or(0));
-        // Solo i colori usati: sul 68020 si sceglie a ogni coppia nuova, e conta.
+        // Only the used colours: on the 68020 the choice is made for every new pair, and it counts.
         let mut alive = [0_usize; 64];
         let mut count = 0;
         for index in (1..64).filter(|&index| usage[index] > 0) {
@@ -121,7 +120,7 @@ impl Bank {
             count += 1;
         }
         while count > slots {
-            // Il meno usato, e tra quelli il più alto.
+            // The least used, and among those the highest.
             let Some(at) = (0..count).min_by_key(|&at| (usage[alive[at]], 64 - alive[at])) else {
                 break;
             };
@@ -158,8 +157,8 @@ impl Bank {
         bank
     }
 
-    /// Il posto, da 1 a 15, del colore fisso `colour`, o di quello del banco che lo sostituisce;
-    /// se `colour` non è nel banco, del colore del banco più vicino. 0 se il banco è vuoto.
+    /// The slot, from 1 to 15, of fixed colour `colour`, or of the bank colour that replaces it; if
+    /// `colour` is not in the bank, of the nearest bank colour. 0 if the bank is empty.
     #[must_use]
     pub fn slot_of(&self, colour: u8, rgb: &[[u8; 3]]) -> u8 {
         let colour = usize::from(colour) % 64;
@@ -173,8 +172,8 @@ impl Bank {
         }
     }
 
-    /// Mette nel posto `slot`, da 1 a 15, il colore di [`Bank::slot_of`] per `colour`,
-    /// scambiandolo con quello che c'era: le immagini fatte dopo seguono i posti nuovi.
+    /// Puts into slot `slot`, from 1 to 15, the colour of [`Bank::slot_of`] for `colour`, swapping
+    /// it with the one that was there: the images made afterwards follow the new slots.
     pub fn pin(&mut self, colour: u8, slot: u8, rgb: &[[u8; 3]]) {
         let from = self.slot_of(colour, rgb);
         let (Some(a), Some(b)) = (usize::from(from).checked_sub(1), usize::from(slot).checked_sub(1)) else {
@@ -194,9 +193,9 @@ impl Bank {
     }
 }
 
-/// Le distanze tra i colori fissi: calcolate a ogni scelta dai colori, o lette da una tavola.
+/// The distances between the fixed colours: computed from the colours at every choice, or read from a table.
 pub trait Near {
-    /// La distanza tra i colori fissi `left` e `right`.
+    /// The distance between fixed colours `left` and `right`.
     fn distance(&self, left: usize, right: usize) -> u32;
 }
 
@@ -212,19 +211,19 @@ impl<const N: usize> Near for [[u8; 3]; N] {
     }
 }
 
-/// Le distanze tra tutti i 64 colori fissi, calcolate una volta per dipinto: sul 68030 sceglie i
-/// colori in un quinto del tempo.
+/// The distances between all 64 fixed colours, computed once per painting: on the 68030 it picks
+/// the colours in a fifth of the time.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Distances(pub [[u32; 64]; 64]);
 
 impl Distances {
-    /// Le distanze tra i colori fissi `rgb`.
+    /// The distances between the fixed colours `rgb`.
     #[must_use]
     pub fn of(rgb: &[[u8; 3]]) -> Self {
         Self(core::array::from_fn(|left| core::array::from_fn(|right| distance(rgb, left, right))))
     }
 
-    /// Le riempie in posto, senza una tavola di 16 KiB sulla pila.
+    /// Fills them in place, without a 16 KiB table on the stack.
     pub fn fill(&mut self, rgb: &[[u8; 3]]) {
         for (left, row) in self.0.iter_mut().enumerate() {
             for (right, value) in row.iter_mut().enumerate() {
@@ -240,7 +239,7 @@ impl Near for Distances {
     }
 }
 
-/// La distanza tra due colori fissi, pesata come vede l'occhio: il verde conta di più.
+/// The distance between two fixed colours, weighted as the eye sees: green counts more.
 fn distance(rgb: &[[u8; 3]], left: usize, right: usize) -> u32 {
     let (Some(left), Some(right)) = (rgb.get(left), rgb.get(right)) else {
         return u32::MAX;
@@ -252,22 +251,22 @@ fn distance(rgb: &[[u8; 3]], left: usize, right: usize) -> u32 {
         .sum()
 }
 
-/// Un'immagine chunky per gli sprite, larga `W` pixel e alta `H` righe: in ogni pixel il posto nel
-/// banco, 0 trasparente.
+/// A chunky image for the sprites, `W` pixels wide and `H` rows high: in each pixel the slot in the
+/// bank, 0 transparent.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(C, align(4))]
 pub struct Chunky<const W: usize, const H: usize> {
-    /// Le righe.
+    /// The rows.
     pub lines: [[u8; W]; H],
-    /// Le righe usate.
+    /// The rows in use.
     pub height: usize,
 }
 
 impl<const W: usize, const H: usize> Chunky<W, H> {
-    /// Un'immagine vuota, alta zero.
+    /// An empty image, zero high.
     pub const EMPTY: Self = Self { lines: [[0; W]; H], height: 0 };
 
-    /// Svuota le prime `height` righe, per un'immagine nuova.
+    /// Clears the first `height` rows, for a new image.
     pub fn clear(&mut self, height: usize) {
         self.height = height.min(H);
         for line in &mut self.lines[..self.height] {
@@ -275,8 +274,8 @@ impl<const W: usize, const H: usize> Chunky<W, H> {
         }
     }
 
-    /// Mette un fiore con l'angolo in (`x`, `y`), nei posti di `bank`, sopra quello che c'è; i
-    /// pixel fuori si perdono.
+    /// Puts a flower with its corner at (`x`, `y`), in the slots of `bank`, over what is there; the
+    /// pixels outside are lost.
     pub fn place(&mut self, indexed: &Indexed, bank: &Bank, x: i32, y: i32) {
         for (row, pixels) in indexed.pixels.iter().enumerate() {
             let Some(line) = usize::try_from(y + i32::try_from(row).unwrap_or(0))
@@ -295,8 +294,8 @@ impl<const W: usize, const H: usize> Chunky<W, H> {
         }
     }
 
-    /// Mette un disegno piccolo, riga per riga, con ogni pixel grande `scale` × `scale`: `.`
-    /// trasparente, `1`–`3` i colori di uno sprite solo.
+    /// Puts a small drawing, row by row, with each pixel `scale` × `scale` big: `.` transparent,
+    /// `1`–`3` the colours of a single sprite.
     pub fn art(&mut self, rows: &[&str], x: usize, y: usize, scale: usize) {
         for (row, text) in rows.iter().enumerate() {
             for (column, pixel) in text.bytes().enumerate() {
@@ -319,23 +318,23 @@ impl<const W: usize, const H: usize> Chunky<W, H> {
     }
 }
 
-/// I piani di un'immagine per gli sprite: per ogni riga i quattro piani, `WORDS` parole ciascuno.
+/// The planes of an image for the sprites: for each row the four planes, `WORDS` words each.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Strip<const WORDS: usize, const H: usize> {
-    /// Le righe: per piano, le parole da sinistra.
+    /// The rows: per plane, the words from the left.
     pub lines: [[[u16; WORDS]; 4]; H],
-    /// Le righe usate.
+    /// The rows in use.
     pub height: usize,
 }
 
 impl<const WORDS: usize, const H: usize> Strip<WORDS, H> {
-    /// Un'immagine vuota, alta zero.
+    /// An empty image, zero high.
     pub const EMPTY: Self = Self { lines: [[[0; WORDS]; 4]; H], height: 0 };
 
-    /// Il fiore `indexed` nei posti di `bank`, con l'angolo in alto a sinistra: come
-    /// [`Chunky::place`] in un'immagine vuota e poi [`Self::convert`], ma senza il chunky, e solo
-    /// le parole che il fiore copre. Sul 68030 costava circa 5 ms a fiore, e la coppia ne rifà due
-    /// a ogni fotogramma della nascita o della rotazione.
+    /// Flower `indexed` in the slots of `bank`, with the top left corner: like [`Chunky::place`]
+    /// into an empty image and then [`Self::convert`], but without the chunky image, and only the
+    /// words the flower covers. On the 68030 it cost about 5 ms per flower, and the pair redoes two
+    /// of them at every frame of the birth or of the rotation.
     pub fn flower(&mut self, indexed: &Indexed, bank: &Bank) {
         const WIDE: usize = SIDE.div_ceil(16) * 16;
         self.height = SIDE.min(H);
@@ -353,7 +352,7 @@ impl<const WORDS: usize, const H: usize> Strip<WORDS, H> {
         }
     }
 
-    /// I piani dell'immagine chunky `chunky`, larga `16 × WORDS`.
+    /// The planes of chunky image `chunky`, `16 × WORDS` wide.
     pub fn convert<const W: usize>(&mut self, chunky: &Chunky<W, H>) {
         self.height = chunky.height;
         for (line, pixels) in self.lines.iter_mut().zip(&chunky.lines).take(chunky.height) {
@@ -362,9 +361,9 @@ impl<const WORDS: usize, const H: usize> Strip<WORDS, H> {
     }
 }
 
-/// I 4 piani di una riga di sprite dai pixel `pixels`, al più `WORDS` parole. Sull'Amiga con il
-/// c2p di riga in assembler, una chiamata per riga: i piani 4 e 5, che gli sprite non hanno,
-/// vanno in una parola di scarto. Una chiamata per gruppo di 16 pixel costava il doppio.
+/// The 4 planes of a sprite row from pixels `pixels`, at most `WORDS` words. On the Amiga with the
+/// row c2p in assembler, one call per row: planes 4 and 5, which the sprites do not have, go into a
+/// scratch word. One call per group of 16 pixels cost twice as much.
 fn line_planes<const WORDS: usize>(line: &mut [[u16; WORDS]; 4], pixels: &[u8]) {
     let pixels = &pixels[..pixels.len().min(WORDS * 16) / 16 * 16];
     #[cfg(target_arch = "m68k")]
@@ -379,7 +378,7 @@ fn line_planes<const WORDS: usize>(line: &mut [[u16; WORDS]; 4], pixels: &[u8]) 
             spare.as_mut_ptr(),
             spare.as_mut_ptr(),
         ];
-        // SAFETY: ogni piano ha WORDS parole, e i gruppi sono al più WORDS.
+        // SAFETY: each plane has WORDS words, and the groups are at most WORDS.
         unsafe { planar::row6(pixels, &planes) };
     }
     #[cfg(not(target_arch = "m68k"))]
@@ -389,26 +388,25 @@ fn line_planes<const WORDS: usize>(line: &mut [[u16; WORDS]; 4], pixels: &[u8]) 
     }
 }
 
-/// Il bit di `SPRxCTL` della posizione orizzontale a 35 ns, solo AGA.
+/// The `SPRxCTL` bit of the horizontal position at 35 ns, AGA only.
 const SH0: u16 = 0x0008;
 
-/// Dove sta lo schermo per il DMA degli sprite: la posizione orizzontale del pixel 0 e la riga
-/// del semiquadro della riga 0.
+/// Where the screen is for the sprite DMA: the horizontal position of pixel 0 and the field row of
+/// row 0.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Origin {
-    /// `HSTART` del pixel 0, in pixel lowres.
+    /// `HSTART` of pixel 0, in lowres pixels.
     pub h: u16,
-    /// `VSTART` della riga 0, in righe del semiquadro.
+    /// `VSTART` of row 0, in field rows.
     pub v: u16,
 }
 
 impl Origin {
-    /// Lo schermo PAL di Intuition in cima: `DIWSTRT` a $2C81, quindi `HSTART` 128 e `VSTART` 44.
+    /// The PAL Intuition screen at the top: `DIWSTRT` at $2C81, so `HSTART` 128 and `VSTART` 44.
     pub const PAL: Self = Self { h: 128, v: 44 };
 
-    /// Le parole di controllo di uno sprite con l'angolo al pixel hires `x` e alla riga `line` del
-    /// semiquadro dalla cima dello schermo, alto `lines` righe del semiquadro, unito al precedente
-    /// se `attached`.
+    /// The control words of a sprite with its corner at hires pixel `x` and at field row `line` from
+    /// the top of the screen, `lines` field rows high, attached to the previous one if `attached`.
     #[must_use]
     pub fn control(self, x: i16, line: i16, lines: u16, attached: bool) -> (u16, u16) {
         let hires = (u32::from(self.h) * 2).wrapping_add_signed(i32::from(x));
@@ -426,25 +424,25 @@ impl Origin {
     }
 }
 
-/// Dove va un pezzo in un semiquadro: quale delle due righe su due, le parole di controllo, la
-/// prima riga di semiquadro e quante, e la prima riga della striscia.
+/// Where a piece goes in a field: which of every two rows, the control words, the first field row
+/// and how many, and the first row of the strip.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Placement {
-    /// 0 se il semiquadro prende le righe `lines.start`, `+ 2`…, 1 se parte da `lines.start + 1`:
-    /// anche la variante della catena in Chip RAM.
+    /// 0 if the field takes rows `lines.start`, `+ 2`…, 1 if it starts from `lines.start + 1`: also
+    /// the variant of the chain in Chip RAM.
     pub variant: u8,
-    /// `SPRxPOS` e `SPRxCTL`.
+    /// `SPRxPOS` and `SPRxCTL`.
     pub control: (u16, u16),
-    /// La prima riga di semiquadro.
+    /// The first field row.
     pub line: i16,
-    /// Le righe del semiquadro.
+    /// The rows of the field.
     pub count: usize,
-    /// La prima riga della striscia.
+    /// The first row of the strip.
     pub from: usize,
 }
 
 impl Placement {
-    /// Lo stesso pezzo, mezzo pixel hires più a destra se `half`: il bit dei 35 ns di `SPRxCTL`.
+    /// The same piece, half a hires pixel further right if `half`: the 35 ns bit of `SPRxCTL`.
     #[must_use]
     pub const fn shifted(mut self, half: bool) -> Self {
         if half {
@@ -453,8 +451,8 @@ impl Placement {
         self
     }
 
-    /// Il pezzo con le righe `lines` della striscia e la prima allo schermo in `(x, top)`, nel
-    /// semiquadro `parity`; nulla se il semiquadro non ne ha righe.
+    /// The piece with rows `lines` of the strip and the first on screen at `(x, top)`, in field
+    /// `parity`; nothing if the field has none of its rows.
     #[must_use]
     pub fn of(
         origin: Origin,
@@ -464,7 +462,7 @@ impl Placement {
         odd: bool,
     ) -> Option<Self> {
         let parity = i16::from(parity & 1);
-        // La prima riga dello schermo del semiquadro, e quante.
+        // The first screen row of the field, and how many.
         let skip = (parity - top).rem_euclid(2);
         let first = top + skip;
         let available = i16::try_from(lines.len()).unwrap_or(0) - skip;
@@ -483,52 +481,52 @@ impl Placement {
     }
 }
 
-/// Che cosa contiene una variante di una catena in Chip RAM, a parte le parole di controllo:
-/// l'immagine, con un numero che cambia a ogni immagine nuova, e le sue righe.
+/// What a variant of a chain in Chip RAM holds, apart from the control words: the image, with a
+/// number that changes with every new image, and its rows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Content {
-    /// Il numero dell'immagine.
+    /// The number of the image.
     pub image: u32,
-    /// Le righe della striscia, `lines` di [`Placement::of`].
+    /// The rows of the strip, `lines` of [`Placement::of`].
     pub lines: (u16, u16),
 }
 
-/// Dove punta un canale.
+/// Where a channel points.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Target {
-    /// Una catena vuota, che finisce subito.
+    /// An empty chain, which ends at once.
     Empty,
-    /// Una delle due varianti della sua catena.
+    /// One of the two variants of its chain.
     Variant(u8),
 }
 
-/// Che cosa scrivere in Chip RAM per un canale, dopo il vertical blank.
+/// What to write into Chip RAM for a channel, after the vertical blank.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Write {
-    /// Niente: la Chip RAM è già giusta.
+    /// Nothing: Chip RAM is already right.
     Keep,
-    /// Il canale punta alla catena vuota.
+    /// The channel points to the empty chain.
     Empty,
-    /// Solo le parole di controllo della variante, che ha già le righe giuste.
+    /// Only the control words of the variant, which already has the right rows.
     Control {
-        /// La variante.
+        /// The variant.
         variant: u8,
-        /// `SPRxPOS` e `SPRxCTL`.
+        /// `SPRxPOS` and `SPRxCTL`.
         control: (u16, u16),
     },
-    /// La catena intera, preparata in memoria nostra, nella variante.
+    /// The whole chain, prepared in our memory, in the variant.
     Full {
-        /// La variante.
+        /// The variant.
         variant: u8,
-        /// Che cosa contiene: nulla se è fatta di più pezzi, che non si riusano.
+        /// What it holds: nothing if it is made of several pieces, which are not reused.
         content: Option<Content>,
-        /// `SPRxPOS` e `SPRxCTL` del primo pezzo.
+        /// `SPRxPOS` and `SPRxCTL` of the first piece.
         control: (u16, u16),
     },
 }
 
 impl Write {
-    /// Dove punta il canale dopo la scrittura; nulla se non cambia.
+    /// Where the channel points after the write; nothing if it does not change.
     #[must_use]
     pub const fn target(&self) -> Option<Target> {
         match *self {
@@ -539,9 +537,9 @@ impl Write {
     }
 }
 
-/// Che cosa c'è in Chip RAM per un canale con un pezzo solo: le due varianti della catena, una
-/// per ciascuna delle due righe su due, e dove punta. Quando il pezzo si sposta senza cambiare
-/// immagine né righe, basta riscriverne le parole di controllo: quattro byte invece della catena.
+/// What is in Chip RAM for a channel with a single piece: the two variants of the chain, one for
+/// each of the two rows in every two, and where it points. When the piece moves without changing
+/// image or rows, rewriting its control words is enough: four bytes instead of the chain.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Shown {
     contents: [Option<Content>; 2],
@@ -550,10 +548,10 @@ pub struct Shown {
 }
 
 impl Shown {
-    /// All'inizio: varianti vuote e il canale sulla prima, azzerata come la catena vuota.
+    /// At the start: empty variants and the channel on the first, cleared like the empty chain.
     pub const NEW: Self = Self { contents: [None; 2], controls: [(0, 0); 2], target: Target::Variant(0) };
 
-    /// Che cosa scrivere per mostrare `content` in `placement`, o niente con `None`.
+    /// What to write to show `content` at `placement`, or nothing with `None`.
     #[must_use]
     pub fn plan(&self, placement: Option<&Placement>, content: Content) -> Write {
         let Some(placement) = placement else {
@@ -571,7 +569,7 @@ impl Shown {
         }
     }
 
-    /// Ricorda la scrittura appena fatta.
+    /// Remembers the write just made.
     pub fn apply(&mut self, write: &Write) {
         match *write {
             Write::Keep => {}
@@ -590,37 +588,37 @@ impl Shown {
     }
 }
 
-/// Le parole di una riga di uno sprite largo 64: due piani da quattro parole.
+/// The words of a row of a 64-pixel-wide sprite: two planes of four words.
 const LINE_WORDS: usize = 8;
 
-/// La catena di dati di un canale per un semiquadro, come la legge il DMA, in parole: la riga
-/// finta, poi per ogni pezzo le parole di controllo e le righe, poi la fine.
+/// The data chain of a channel for a field, as the DMA reads it, in words: the dummy row, then for
+/// each piece the control words and the rows, then the end.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Chain<const N: usize> {
     words: [u16; N],
     cursor: usize,
-    /// La riga del semiquadro sotto l'ultimo pezzo: il prossimo comincia almeno una riga dopo.
+    /// The field row below the last piece: the next one starts at least one row later.
     below: i16,
 }
 
 impl<const N: usize> Chain<N> {
-    /// Una catena vuota.
+    /// An empty chain.
     pub const EMPTY: Self = Self { words: [0; N], cursor: LINE_WORDS, below: i16::MIN };
 
-    /// Prepara una catena in memoria azzerata, senza costruirla sulla pila.
+    /// Prepares a chain in cleared memory, without building it on the stack.
     ///
     /// # Safety
     ///
-    /// `chain` punta a memoria azzerata grande quanto una catena, nostra.
+    /// `chain` points to cleared memory of ours, as big as a chain.
     pub unsafe fn init(chain: *mut Self) {
-        // SAFETY: lo garantisce chi chiama; le parole a zero vanno già bene.
+        // SAFETY: the caller guarantees it; words at zero are already right.
         unsafe {
             core::ptr::addr_of_mut!((*chain).cursor).write(LINE_WORDS);
             core::ptr::addr_of_mut!((*chain).below).write(i16::MIN);
         }
     }
 
-    /// Ricomincia dopo la riga finta.
+    /// Starts again after the dummy row.
     pub const fn begin(&mut self) {
         self.cursor = LINE_WORDS;
         self.below = i16::MIN;
@@ -633,17 +631,17 @@ impl<const N: usize> Chain<N> {
         }
     }
 
-    /// Le parole di controllo, alla larghezza di 64 bit: ognuna seguita da tre parole vuote.
+    /// The control words, at the 64-bit width: each followed by three empty words.
     fn control(&mut self, (pos, ctl): (u16, u16)) {
         for word in [pos, 0, 0, 0, ctl, 0, 0, 0] {
             self.push(word);
         }
     }
 
-    /// Aggiunge un pezzo di `strip`, le righe `lines` con la prima allo schermo in `corner`: solo
-    /// quelle del semiquadro `parity`. `half` sceglie la metà larga 64 di una striscia da 128, `odd`
-    /// i piani 2 e 3 di uno sprite unito.
-    #[allow(clippy::too_many_arguments, reason = "le coordinate di un pezzo")]
+    /// Adds a piece of `strip`, rows `lines` with the first on screen at `corner`: only those of
+    /// field `parity`. `half` picks the 64-wide half of a 128-wide strip, `odd` planes 2 and 3 of an
+    /// attached sprite.
+    #[allow(clippy::too_many_arguments, reason = "the coordinates of a piece")]
     pub fn segment<const WORDS: usize, const H: usize>(
         &mut self,
         origin: Origin,
@@ -659,8 +657,8 @@ impl<const N: usize> Chain<N> {
         }
     }
 
-    /// Aggiunge il pezzo `placement` di `strip`: le parole di controllo, poi le sue righe. Niente
-    /// se tocca il pezzo di sopra o se non c'è posto per lui e per la fine.
+    /// Adds piece `placement` of `strip`: the control words, then its rows. Nothing if it touches
+    /// the piece above or if there is no room for it and for the end.
     pub fn put<const WORDS: usize, const H: usize>(
         &mut self,
         placement: &Placement,
@@ -675,8 +673,8 @@ impl<const N: usize> Chain<N> {
         self.control(placement.control);
         self.below = placement.line + count;
         let planes = if odd { 2 } else { 0 };
-        // Il posto c'è, controllato sopra: le righe si copiano a blocchi di quattro parole, senza
-        // il controllo di ogni parola, che sul 68020 costava più della copia.
+        // There is room, checked above: the rows are copied in blocks of four words, without the
+        // check on each word, which on the 68020 cost more than the copy.
         let rows = strip.lines[..strip.height].iter().skip(placement.from).step_by(2).take(placement.count);
         let start = self.cursor;
         let end = start + LINE_WORDS * rows.len();
@@ -695,15 +693,15 @@ impl<const N: usize> Chain<N> {
         self.control((0, 0));
     }
 
-    /// Le parole scritte, dalla riga finta alla fine.
+    /// The words written, from the dummy row to the end.
     #[must_use]
     pub fn words(&self) -> &[u16] {
         &self.words[..self.cursor.min(N)]
     }
 }
 
-/// La parte di uno sprite alto `height` con l'angolo in `corner` che si vede: nel campo, e dopo
-/// la riga finta. L'angolo della parte, e le sue righe.
+/// The part of a sprite `height` high with its corner at `corner` that shows: in the field, and
+/// after the dummy row. The corner of the part, and its rows.
 #[must_use]
 pub fn visible(corner: (i16, i16), height: usize) -> Option<((i16, i16), core::ops::Range<usize>)> {
     let top = FIELD.y.max(FIRST_ROW);
@@ -712,31 +710,31 @@ pub fn visible(corner: (i16, i16), height: usize) -> Option<((i16, i16), core::o
     (skip < bottom).then_some(((corner.0, corner.1.max(top)), skip..bottom))
 }
 
-/// Un fiore della coppia in un semiquadro, per i suoi banchi lungo lo schermo.
+/// A flower of the pair in a field, for its banks down the screen.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Shape<'a> {
-    /// L'angolo in alto a sinistra dell'immagine sullo schermo, prima del taglio sopra il campo.
+    /// The top left corner of the image on screen, before the cut above the field.
     pub corner: (i16, i16),
-    /// Le righe dell'immagine che si vedono, dalla prima all'ultima esclusa.
+    /// The rows of the image that show, from the first to the last, excluded.
     pub rows: (usize, usize),
-    /// Se sta mezzo pixel più a destra.
+    /// Whether it sits half a pixel further right.
     pub half: bool,
-    /// `BPLCON4` con il suo banco.
+    /// `BPLCON4` with its bank.
     pub bank: u16,
-    /// Il primo e l'ultimo pixel che si disegnano in ogni riga dell'immagine, contorno compreso;
-    /// il primo dopo l'ultimo in una riga vuota.
+    /// The first and the last pixel drawn in each row of the image, outline included; the first
+    /// after the last in an empty row.
     pub extents: &'a [[u8; 2]],
 }
 
-/// Di quanti pixel il copper può sbagliare il punto in cui cambia banco a metà riga, prima o
-/// dopo: misurato in Copperline, un pixel a cavallo.
+/// By how many pixels the copper can miss the point where it switches bank in the middle of a
+/// row, before or after: measured in Copperline, one pixel either way.
 pub const SWITCH_SLACK: i16 = 1;
-/// La griglia dei punti del copper: un'attesa ogni 2 colour clock, 8 pixel hires.
+/// The grid of the copper's points: a wait every 2 colour clocks, 8 hires pixels.
 pub const GRID: i16 = 8;
 
-/// Il colour clock di un'attesa che cambia banco dal pixel hires `x` dello schermo, sulla
-/// griglia: un colour clock è largo 4 pixel, e il banco nuovo si vede dal pixel
-/// `4 * at - SWITCH_ORIGIN` ([`copper::SWITCH_ORIGIN`]).
+/// The colour clock of a wait that switches bank from hires screen pixel `x`, on the grid: a colour
+/// clock is 4 pixels wide, and the new bank shows from pixel `4 * at - SWITCH_ORIGIN`
+/// ([`copper::SWITCH_ORIGIN`]).
 #[must_use]
 pub const fn clock_of(x: i16) -> i16 {
     #[allow(clippy::cast_possible_truncation, reason = "248")]
@@ -744,9 +742,9 @@ pub const fn clock_of(x: i16) -> i16 {
     (x + origin) / 4
 }
 
-/// Il punto della griglia in cui il copper può passare dal banco di un fiore che finisce al pixel
-/// `left` a quello di un fiore che comincia al pixel `right`, a metà del vuoto tra loro: almeno
-/// [`SWITCH_SLACK`] pixel lontano da tutti e due anche se il copper sbaglia di un pixel.
+/// The grid point at which the copper can go from the bank of a flower that ends at pixel `left`
+/// to that of a flower that starts at pixel `right`, halfway through the gap between them: at least
+/// [`SWITCH_SLACK`] pixels away from both even if the copper is off by one pixel.
 #[must_use]
 pub fn switch_point(left: i16, right: i16) -> Option<i16> {
     let (low, high) = (left + 1 + SWITCH_SLACK, right - SWITCH_SLACK);
@@ -758,11 +756,11 @@ pub fn switch_point(left: i16, right: i16) -> Option<i16> {
         .min_by_key(|point| (point - middle).abs())
 }
 
-/// I banchi della coppia lungo il semiquadro `parity` (0 le righe pari dello schermo): ogni fiore
-/// prende i colori dal suo banco, riga per riga, dall'inizio della prima riga in cui si vede. In
-/// una riga con due fiori diversi il banco cambia a metà riga nel vuoto tra loro
-/// ([`switch_point`]), e torna quello di sinistra all'inizio della riga dopo. Una riga senza punto
-/// lascia tutta la riga al fiore di sinistra, e si conta in [`Plan::blind`].
+/// The pair's banks along field `parity` (0 the even rows of the screen): each flower takes its
+/// colours from its own bank, row by row, from the start of the first row in which it shows. In a
+/// row with two different flowers the bank switches in the middle of the row in the gap between
+/// them ([`switch_point`]), and goes back to the left one at the start of the next row. A row
+/// without a point leaves the whole row to the left flower, and is counted in [`Plan::blind`].
 #[must_use]
 pub fn plan(flowers: [Option<Shape>; 2], parity: u8) -> Plan {
     let mut plan = Plan::EMPTY;
@@ -770,16 +768,16 @@ pub fn plan(flowers: [Option<Shape>; 2], parity: u8) -> Plan {
     plan
 }
 
-/// Un fiore di [`Shape`] lungo le righe di un semiquadro, per [`plan_into`]: a ogni riga del
-/// semiquadro la riga dell'immagine scende di due. Un fiore che non c'è non ha righe.
+/// A flower of [`Shape`] along the rows of a field, for [`plan_into`]: at each field row the image
+/// row goes down by two. A flower that is not there has no rows.
 #[derive(Clone, Copy)]
 struct Lane<'a> {
-    /// La riga dell'immagine nella riga 0 del semiquadro.
+    /// The image row at row 0 of the field.
     base: i16,
-    /// Le righe dell'immagine che si vedono e hanno estremi, dalla prima all'ultima esclusa.
+    /// The image rows that show and have extents, from the first to the last, excluded.
     rows: (i16, i16),
-    /// Il pixel dello schermo della colonna 0 dell'immagine, per il primo pixel e per l'ultimo, che
-    /// ha anche il mezzo pixel.
+    /// The screen pixel of column 0 of the image, for the first pixel and for the last, which also
+    /// has the half pixel.
     x: (i16, i16),
     bank: u16,
     extents: &'a [[u8; 2]],
@@ -802,15 +800,14 @@ impl<'a> Lane<'a> {
         })
     }
 
-    /// Le righe del semiquadro in cui il fiore ha righe dell'immagine, dalla prima all'ultima
-    /// esclusa.
+    /// The field rows in which the flower has image rows, from the first to the last, excluded.
     fn lines(&self) -> (i16, i16) {
         let line = |row: i16| (row - self.base + 1).div_euclid(2);
         if self.rows.0 < self.rows.1 { (line(self.rows.0), line(self.rows.1)) } else { (0, 0) }
     }
 
-    /// Dove disegna nella riga `line` del semiquadro, se disegna: il primo e l'ultimo pixel hires
-    /// dello schermo che tocca, il mezzo pixel compreso.
+    /// Where it draws in field row `line`, if it draws: the first and the last hires screen pixel
+    /// it touches, the half pixel included.
     #[inline]
     fn span(&self, line: i16) -> Option<(i16, i16)> {
         let row = 2 * line + self.base;
@@ -822,12 +819,12 @@ impl<'a> Lane<'a> {
     }
 }
 
-/// Come [`plan`], in `plan`: sul 68030 copiare un piano costa quasi quanto farlo.
+/// Like [`plan`], into `plan`: on the 68030 copying a plan costs almost as much as making it.
 ///
-/// Si guarda ogni riga solo dove ci sono due fiori di banchi diversi. Altrove, fino al prossimo
-/// bordo di un fiore, tutte le righe danno lo stesso banco: contano solo la prima con un fiore,
-/// che può cambiarlo, e l'ultima, che chiude le righe del piano. Sull'A1200 di serie una riga
-/// costava 100 µs, e una coppia una sopra l'altra ne ha 40.
+/// Each row is looked at only where there are two flowers of different banks. Elsewhere, up to the
+/// next edge of a flower, all rows give the same bank: only the first with a flower counts, which
+/// can change it, and the last, which closes the plan's rows. On the stock A1200 a row cost 100 µs,
+/// and a pair one above the other has 40.
 pub fn plan_into(flowers: [Option<Shape>; 2], parity: u8, plan: &mut Plan) {
     plan.clear();
     let lines = flowers.iter().flatten().map(|shape| {
@@ -866,8 +863,8 @@ pub fn plan_into(flowers: [Option<Shape>; 2], parity: u8, plan: &mut Plan) {
     }
 }
 
-/// La riga `line` del semiquadro nel piano: il banco a inizio riga, se cambia, e quello del fiore
-/// di destra a metà riga, se è diverso.
+/// Field row `line` in the plan: the bank at the start of the row, if it changes, and that of the
+/// right flower in the middle of the row, if it is different.
 fn plan_line(lanes: &[Lane; 2], line: i16, plan: &mut Plan, current: &mut Option<u16>) {
     let [one, other] = lanes;
     let (start, split) = match (one.span(line), other.span(line)) {
@@ -914,7 +911,7 @@ fn plan_line(lanes: &[Lane; 2], line: i16, plan: &mut Plan, current: &mut Option
 mod tests {
     use super::*;
 
-    /// Un disco largo 2·`radius` pixel al centro di un'immagine di 40 righe.
+    /// A disc 2·`radius` pixels wide in the centre of an image of 40 rows.
     fn disc(radius: i16) -> [[u8; 2]; SIDE] {
         core::array::from_fn(|row| {
             let dy = i16::try_from(row).unwrap() - 20;
@@ -927,8 +924,8 @@ mod tests {
         })
     }
 
-    /// Dove la riga di schermo `y` di `shape` disegna, se disegna: il primo e l'ultimo pixel hires
-    /// dello schermo che tocca, il mezzo pixel compreso.
+    /// Where screen row `y` of `shape` draws, if it draws: the first and the last hires screen
+    /// pixel it touches, the half pixel included.
     pub(super) fn span(shape: &Shape, y: i16) -> Option<(i16, i16)> {
         let row = usize::try_from(y - shape.corner.1).ok()?;
         if !(shape.rows.0..shape.rows.1).contains(&row) {
@@ -941,7 +938,7 @@ mod tests {
         })
     }
 
-    /// Il piano come lo faceva [`plan_into`] prima del giro nella cache: il riferimento.
+    /// The plan as [`plan_into`] made it before the cache round: the reference.
     fn reference(flowers: [Option<Shape>; 2], parity: u8, plan: &mut Plan) {
         plan.clear();
         let lines = flowers.iter().flatten().map(|shape| {
@@ -1001,7 +998,7 @@ mod tests {
 
     #[test]
     fn the_plan_is_the_one_of_the_reference_for_any_pair() {
-        // Anche righe vuote in mezzo al fiore: un anello, e righe a caso.
+        // Empty rows in the middle of the flower too: a ring, and random rows.
         let mut ring = disc(18);
         for row in [12, 13, 20, 27] {
             ring[row] = [0xFF, 0];
@@ -1051,8 +1048,8 @@ mod tests {
         assert_eq!(switch_point(100, 120), Some(112));
         assert_eq!(switch_point(100, 105), Some(104));
         assert_eq!(switch_point(100, 103), None);
-        // Il punto 104 sarebbe a un pixel dal fiore di sinistra: se il copper anticipa di un pixel
-        // il cambio cade sull'ultimo pixel del fiore.
+        // Point 104 would be one pixel from the left flower: if the copper is one pixel early the
+        // switch falls on the last pixel of the flower.
         assert_eq!(switch_point(103, 112), None);
         assert_eq!(switch_point(102, 112), Some(104));
         assert_eq!(clock_of(104), 88);
@@ -1063,12 +1060,12 @@ mod tests {
         let extents = disc(16);
         let plan =
             plan([Some(shape((152, 100), 0xE6, &extents)), Some(shape((200, 100), 0xE9, &extents))], 0);
-        // Il disco va dalla riga 105 alla 135 dello schermo: le righe 53–67 del semiquadro pari.
+        // The disc goes from screen row 105 to 135: rows 53–67 of the even field.
         assert_eq!(plan.lines, (53, 67));
         assert_eq!(plan.blind, 0);
         let changes = plan.changes();
         assert_eq!(changes.len(), 2 * 15);
-        // Riga 106, quattordici sopra il centro: il disco comincia al pixel 13.
+        // Row 106, fourteen above the centre: the disc starts at pixel 13.
         assert_eq!(changes[0], Change { line: 53, at: 0, value: 0xE6, limit: 152 + 13 - 1 });
         assert!(
             changes[1..]
@@ -1076,7 +1073,7 @@ mod tests {
                 .all(|pair| pair[0].value == 0xE9 && i16::from(pair[0].at) == clock_of(192))
         );
         assert!(changes[2..].chunks(2).all(|pair| pair[0].value == 0xE6 && pair[0].at == 0));
-        // Ogni riga dispari dello schermo, ma solo quelle in cui si vede un fiore.
+        // Every odd row of the screen, but only those in which a flower shows.
         let odd = super::plan(
             [Some(shape((152, 100), 0xE6, &extents)), Some(shape((200, 100), 0xE9, &extents))],
             1,
@@ -1140,7 +1137,7 @@ mod tests {
         for (index, count) in usage.iter_mut().enumerate().skip(1).take(18) {
             *count = 100 + u32::try_from(index).unwrap();
         }
-        // Il 4 è raro e vicino al 3; il 10 è raro e vicino all'11.
+        // 4 is rare and close to 3; 10 is rare and close to 11.
         usage[4] = 1;
         usage[10] = 2;
         usage[17] = 3;
@@ -1150,7 +1147,7 @@ mod tests {
         assert!(!bank.colours.contains(&4) && !bank.colours.contains(&10) && !bank.colours.contains(&17));
         assert!(bank.slot[4] == bank.slot[3] || bank.slot[4] == bank.slot[5]);
         assert!(bank.slot[10] == bank.slot[9] || bank.slot[10] == bank.slot[11]);
-        assert!((1..=18).all(|index| (1..=15).contains(&bank.slot[index])), "ogni colore ha un posto");
+        assert!((1..=18).all(|index| (1..=15).contains(&bank.slot[index])), "every colour has a slot");
     }
 
     #[test]
@@ -1161,7 +1158,7 @@ mod tests {
         }
         usage[1] = 1;
         usage[2] = 2;
-        // 1 si fonde nel 2, poi il 2 (ora 3 pixel) nel 3.
+        // 1 merges into 2, then 2 (now 3 pixels) into 3.
         let rgb: Vec<[u8; 3]> = (0..64).map(|index| grey(index * 4)).collect();
         let bank = Bank::choose(&usage, rgb.as_slice());
         assert_eq!(bank.slot[1], bank.slot[3]);
@@ -1179,15 +1176,15 @@ mod tests {
         assert_eq!(bank.slot_of(5, &rgb), 5);
         bank.pin(5, 9, &rgb);
         assert_eq!((bank.slot[5], bank.colours[8]), (9, 5));
-        assert_eq!((bank.slot[9], bank.colours[4]), (5, 9), "quello che c'era va al posto del 5");
-        // Un colore che non c'è: il più vicino, il 12.
+        assert_eq!((bank.slot[9], bank.colours[4]), (5, 9), "the one that was there goes to the slot of 5");
+        // A colour that is not there: the nearest, 12.
         assert_eq!(bank.slot_of(14, &rgb), bank.slot[12]);
         bank.pin(14, 10, &rgb);
         assert_eq!(bank.colours[9], 12);
         let before = bank;
         bank.pin(5, 9, &rgb);
         bank.pin(5, 16, &rgb);
-        assert_eq!(bank, before, "già lì, o un posto che non c'è");
+        assert_eq!(bank, before, "already there, or a slot that does not exist");
         let empty = Bank { colours: [0; SLOTS], slot: [0; 64] };
         assert_eq!(empty.slot_of(5, &rgb), 0);
         let mut still = empty;
@@ -1238,8 +1235,8 @@ mod tests {
         assert_eq!(chunky.lines[1][63..66], [5, 10, 0]);
         let mut strip = Strip::<8, 2>::EMPTY;
         strip.convert(&chunky);
-        assert_eq!(strip.lines[1][0][3], 1, "il pixel 63, piano 0");
-        assert_eq!(strip.lines[1][1][4], 0x8000, "il pixel 64, piano 1");
+        assert_eq!(strip.lines[1][0][3], 1, "pixel 63, plane 0");
+        assert_eq!(strip.lines[1][1][4], 0x8000, "pixel 64, plane 1");
         assert_eq!(strip.lines[1][2][3], 1);
         assert_eq!(strip.lines[1][3][4], 0x8000);
         chunky.clear(2);
@@ -1248,7 +1245,7 @@ mod tests {
     }
 
     #[test]
-    #[allow(clippy::cast_possible_truncation, reason = "colori sotto 64")]
+    #[allow(clippy::cast_possible_truncation, reason = "colours below 64")]
     fn a_flower_goes_straight_to_planes_as_through_the_chunky() {
         let sheet: Vec<u8> =
             (0..SIDE * SIDE).map(|at| if at % 7 == 0 { CLEAR } else { (at % 50) as u8 }).collect();
@@ -1270,10 +1267,10 @@ mod tests {
 
     #[test]
     fn the_control_words_place_a_hires_sprite_on_a_field_line() {
-        // Il pixel hires 129 sulla riga 15 del semiquadro: HSTART lowres 192, mezzo pixel in SH1.
+        // Hires pixel 129 on field row 15: lowres HSTART 192, half pixel in SH1.
         assert_eq!(Origin::PAL.control(129, 15, 20, false), (0x3B60, 0x4F10));
         assert_eq!(Origin::PAL.control(130, 15, 20, true), (0x3B60, 0x4F81));
-        // Oltre la riga 255 del fascio servono i bit alti.
+        // Past beam line 255 the high bits are needed.
         assert_eq!(Origin::PAL.control(0, 240, 20, false), (0x1C40, 0x3006));
     }
 
@@ -1287,12 +1284,12 @@ mod tests {
         }
         let mut chain = Chain::<64>::EMPTY;
         chain.begin();
-        // Dalla riga 31 dello schermo, cinque righe: 31–35.
+        // From screen row 31, five rows: 31–35.
         chain.segment(Origin::PAL, (0, 31), &strip, 0..5, 0, 1, false);
         chain.end();
         let words = chain.words();
-        assert_eq!(words[..8], [0; 8], "la riga finta");
-        // Le righe pari 32 e 34, dalla riga 16 del semiquadro.
+        assert_eq!(words[..8], [0; 8], "the dummy row");
+        // The even rows 32 and 34, from field row 16.
         assert_eq!(words[8..16], [0x3C40, 0, 0, 0, 0x3E00, 0, 0, 0]);
         assert_eq!(words[16..24], [2, 0, 0, 0, 0, 0, 0, 0]);
         assert_eq!(words[24], 4);
@@ -1300,7 +1297,7 @@ mod tests {
         chain.begin();
         chain.segment(Origin::PAL, (0, 31), &strip, 0..5, 1, 1, true);
         let words = chain.words();
-        assert_eq!(words[8..16], [0x3B40, 0, 0, 0, 0x3E80, 0, 0, 0], "31, 33 e 35");
+        assert_eq!(words[8..16], [0x3B40, 0, 0, 0, 0x3E80, 0, 0, 0], "31, 33 and 35");
         assert_eq!((words[16], words[24], words[32]), (11, 13, 15));
     }
 
@@ -1312,25 +1309,25 @@ mod tests {
         chain.begin();
         chain.segment(Origin::PAL, (0, 20), &strip, 0..4, 0, 0, false);
         chain.segment(Origin::PAL, (0, 24), &strip, 0..2, 0, 0, false);
-        assert_eq!(chain.words().len(), 8 + 8 + 16, "il secondo tocca il primo");
+        assert_eq!(chain.words().len(), 8 + 8 + 16, "the second touches the first");
         chain.segment(Origin::PAL, (0, 26), &strip, 0..2, 0, 0, false);
-        assert_eq!(chain.words().len(), 32, "non c'è posto per lui e la fine");
+        assert_eq!(chain.words().len(), 32, "no room for it and the end");
         chain.begin();
         chain.segment(Origin::PAL, (0, 26), &strip, 0..0, 0, 0, false);
         chain.segment(Origin::PAL, (0, 27), &strip, 0..1, 0, 0, false);
-        assert_eq!(chain.words().len(), 8, "niente righe in questo semiquadro, niente pezzo");
+        assert_eq!(chain.words().len(), 8, "no rows in this field, no piece");
     }
 
     #[test]
     fn a_piece_takes_every_other_row_starting_from_its_field() {
         let even = Placement::of(Origin::PAL, (0, 31), 0..5, 0, false).unwrap();
-        assert_eq!((even.variant, even.line, even.count, even.from), (1, 16, 2, 1), "32 e 34");
+        assert_eq!((even.variant, even.line, even.count, even.from), (1, 16, 2, 1), "32 and 34");
         let odd = Placement::of(Origin::PAL, (0, 31), 0..5, 1, true).unwrap();
-        assert_eq!((odd.variant, odd.line, odd.count, odd.from), (0, 15, 3, 0), "31, 33 e 35");
+        assert_eq!((odd.variant, odd.line, odd.count, odd.from), (0, 15, 3, 0), "31, 33 and 35");
         assert_eq!(odd.control, Origin::PAL.control(0, 15, 3, true));
-        // Una riga più in basso, le varianti si scambiano.
+        // One row further down, the variants swap.
         assert_eq!(Placement::of(Origin::PAL, (0, 32), 0..5, 0, false).unwrap().variant, 0);
-        assert_eq!(Placement::of(Origin::PAL, (0, 26), 0..1, 1, false), None, "nessuna riga dispari");
+        assert_eq!(Placement::of(Origin::PAL, (0, 26), 0..1, 1, false), None, "no odd row");
     }
 
     #[test]
@@ -1353,13 +1350,13 @@ mod tests {
         let first = shown.plan(Some(&at(40)), content);
         assert_eq!(first, Write::Full { variant: 0, content: Some(content), control: at(40).control });
         shown.apply(&first);
-        assert_eq!(shown.plan(Some(&at(40)), content), Write::Keep, "fermo");
+        assert_eq!(shown.plan(Some(&at(40)), content), Write::Keep, "still");
         assert_eq!(
             shown.plan(Some(&at(42)), content),
             Write::Control { variant: 0, control: at(42).control },
-            "due righe più giù: la stessa variante"
+            "two rows further down: the same variant"
         );
-        // Una riga più giù serve l'altra variante, ancora vuota; poi basta spostarla.
+        // One row further down needs the other variant, still empty; then moving it is enough.
         let other = shown.plan(Some(&at(41)), content);
         assert!(matches!(other, Write::Full { variant: 1, .. }));
         shown.apply(&other);
@@ -1373,9 +1370,9 @@ mod tests {
             shown.plan(Some(&at(40)), content),
             Write::Control { variant: 0, control: at(40).control }
         );
-        // Un'immagine nuova si riscrive tutta.
+        // A new image is rewritten whole.
         assert!(matches!(shown.plan(Some(&at(43)), Content { image: 2, ..content }), Write::Full { .. }));
-        // Niente da mostrare: la catena vuota, una volta sola.
+        // Nothing to show: the empty chain, only once.
         assert_eq!(shown.plan(None, content), Write::Empty);
         shown.apply(&Write::Empty);
         assert_eq!(shown.plan(None, content), Write::Keep);
@@ -1410,7 +1407,7 @@ mod sweep {
 
     const SEASONS: [&str; 4] = ["spring", "summer", "autumn", "winter"];
 
-    /// Gli estremi delle righe di ogni fotogramma di ogni fiore della stagione, dai file veri.
+    /// The row extents of every frame of every flower of the season, from the real files.
     fn extents(season: &str) -> Vec<Vec<[[u8; 2]; SIDE]>> {
         let path = format!("{}/../../assets/build/amiga/sprites-{season}.hhb", env!("CARGO_MANIFEST_DIR"));
         let file = std::fs::read(path).unwrap();
@@ -1432,8 +1429,8 @@ mod sweep {
             .collect()
     }
 
-    /// Le righe senza punto della coppia `kinds` nel fotogramma `frame`, con il satellite
-    /// all'angolo `angle` e il perno a `halves` mezzi pixel da x = 200, nei due semiquadri.
+    /// The rows without a point of pair `kinds` in frame `frame`, with the satellite at angle
+    /// `angle` and the pivot `halves` half pixels from x = 200, in the two fields.
     fn blind(
         all: &[Vec<[[u8; 2]; SIDE]>],
         kinds: (usize, usize),
@@ -1442,7 +1439,7 @@ mod sweep {
         halves: i32,
     ) -> u16 {
         let round = |value: i32, unit: i32| (value + unit / 2).div_euclid(unit);
-        // Come `motion`: in 1/256 di pixel, al mezzo pixel in orizzontale e al pixel in verticale.
+        // Like `motion`: in 1/256 of a pixel, to the half pixel horizontally and to the pixel vertically.
         let x = 200 * 256 + halves * 128 + 48 * 256 * cosine(angle) / 16_384;
         let y = 200 * 256 - 40 * 256 * sine(angle) / 16_384;
         let satellite = round(x, 128);
@@ -1460,12 +1457,11 @@ mod sweep {
         plan(shapes, 0).blind + plan(shapes, 1).blind
     }
 
-    /// Il copper che legge la lista vera 0 di `program`, con lo schermo dalla riga `top` del
-    /// fascio, e i blocchi dei posti come li scrive il gioco: i cambi di `plan` messi come dice
-    /// `placed`, poi il ritorno. Ogni istruzione prende [`copper::CLOCKS_PER_INSTRUCTION`] colour
-    /// clock, un salto in più [`copper::JUMP_CLOCKS`]; un'attesa confronta gli 8 bit bassi della
-    /// riga del fascio. I `MOVE` di `BPLCON4`, quando valgono (colour clock dalla riga 0 dello
-    /// schermo) e il valore.
+    /// The copper reading real list 0 of `program`, with the screen from beam line `top`, and the
+    /// entries' blocks as the game writes them: the changes of `plan` placed as `placed` says, then
+    /// the return. Each instruction takes [`copper::CLOCKS_PER_INSTRUCTION`] colour clocks, a jump
+    /// [`copper::JUMP_CLOCKS`] more; a wait compares the 8 low bits of the beam line. The `MOVE`s of
+    /// `BPLCON4`, when they take effect (colour clocks from row 0 of the screen) and the value.
     fn copper_moves(
         program: &copper::Program,
         top: u16,
@@ -1477,7 +1473,7 @@ mod sweep {
         let length = copper::raw(program, top, 0, |at, word| list[at] = word);
         let screen = top;
         let top = i32::from(top);
-        // Dal vertical blank: il copper comincia prima della prima riga dello schermo.
+        // From the vertical blank: the copper starts before the first row of the screen.
         let mut clock = -20 * LINE_CLOCKS;
         let mut moves = Vec::new();
         let wait = |clock: i32, word: u16| -> i32 {
@@ -1527,9 +1523,9 @@ mod sweep {
         moves
     }
 
-    /// I pixel dei fiori di `shapes` nel semiquadro `parity` che il copper di `moves` non mostra
-    /// col banco del loro fiore, anche se cambia un pixel prima o dopo; senza le righe in cui
-    /// due fiori diversi non lasciano un punto. E quanti pixel si sono guardati.
+    /// The pixels of the flowers of `shapes` in field `parity` that the copper of `moves` does not
+    /// show with their flower's bank, even if it changes one pixel early or late; without the rows
+    /// in which two different flowers leave no point. And how many pixels were looked at.
     fn wrong_pixels(shapes: &[Option<Shape>; 2], parity: u8, moves: &[(i32, u16)]) -> (u32, u32) {
         use copper::LINE_CLOCKS;
         let bank_at = |clock: i32| {
@@ -1555,7 +1551,7 @@ mod sweep {
                     let line = i32::from(y / 2);
                     let pixel = |x: i16| line * LINE_CLOCKS + (i32::from(x) + copper::SWITCH_ORIGIN) / 4;
                     seen += 1;
-                    // Il pixel x prende il banco scritto dopo l'attesa al colour clock (x + SWITCH_ORIGIN) / 4.
+                    // Pixel x takes the bank written after the wait at colour clock (x + SWITCH_ORIGIN) / 4.
                     if [x - 1, x, x + 1].iter().any(|x| bank_at(pixel(*x)) != shape.bank) {
                         wrong += 1;
                     }
@@ -1572,20 +1568,20 @@ mod sweep {
         program.set_jumps(0, 0, core::array::from_fn(|entry| u16::try_from(entry).unwrap()));
         let top = 44;
         let (mut wrong, mut seen, mut late) = (0, 0, 0);
-        // La coppia che cade per tutto lo schermo, ogni riga, girata a ogni ottavo di giro e al
-        // mezzo pixel: passa da tutte le fasce, dalle loro ricariche e dalla riga 255 del fascio.
+        // The falling pair over the whole screen, every row, turned at every eighth of a turn and to
+        // the half pixel: it goes through all the bands, their reloads and beam line 255.
         for (kinds, y) in
             [(1, 2), (4, 0), (2, 5)].into_iter().flat_map(|kinds| (0..500).map(move |y| (kinds, y)))
         {
             for (turn, halves) in [(0, 0), (1, 1), (2, 2), (3, 3), (4, 4), (5, 5), (6, 7), (7, 9)] {
                 let angle = turn * TURN / 8;
-                // Aperti, girati di 30° e di 60°, in bocciolo.
+                // Open, turned by 30° and by 60°, in bud.
                 let frame = [0, 4, 5, 3][usize::try_from(turn).unwrap() % 4];
                 let round = |value: i32, unit: i32| (value + unit / 2).div_euclid(unit);
                 let x = 230 * 256 + halves * 128 + 48 * 256 * cosine(angle) / 16_384;
                 let dy = -40 * 256 * sine(angle) / 16_384;
                 let satellite = round(x, 128);
-                // Come `visible`: si vedono solo le righe nel campo.
+                // Like `visible`: only the rows in the field show.
                 let field = (i32::from(crate::look::FIELD.y), i32::from(crate::look::FIELD.bottom()));
                 let shape = |corner: (i32, i32), half: bool, kind: usize| Shape {
                     corner: (i16::try_from(corner.0).unwrap(), i16::try_from(corner.1).unwrap()),
@@ -1612,7 +1608,7 @@ mod sweep {
                 }
             }
         }
-        assert_eq!((wrong, late), (0, 0), "di {seen} pixel");
+        assert_eq!((wrong, late), (0, 0), "of {seen} pixels");
         assert!(seen > 10_000_000, "{seen}");
     }
 
@@ -1621,7 +1617,7 @@ mod sweep {
         for season in SEASONS {
             let all = extents(season);
             for (one, other) in (0..6).flat_map(|one| (0..6).map(move |other| (one, other))) {
-                // Aperti, e mentre nascono: a destra e a sinistra, a ogni mezzo pixel.
+                // Open, and while they are born: to the right and to the left, at every half pixel.
                 for (frame, angle, halves) in (0..4).flat_map(|frame| {
                     [0, TURN / 2]
                         .into_iter()
@@ -1637,11 +1633,11 @@ mod sweep {
         }
     }
 
-    /// Le righe senza punto mentre la coppia gira: tutti i fiori diversi di ogni stagione, ogni
-    /// fotogramma, ogni grado, ogni mezzo pixel. Per il rapporto: `cargo test --release sweep --
+    /// The rows without a point while the pair turns: all the different flowers of every season,
+    /// every frame, every degree, every half pixel. For the report: `cargo test --release sweep --
     /// --ignored --nocapture`.
     #[test]
-    #[ignore = "una misura, lunga"]
+    #[ignore = "a measure, long"]
     fn turning_pairs_without_a_point() {
         let (mut poses, mut without, mut lines, mut worst) = (0_u32, 0_u32, 0_u32, 0);
         let mut by_frame = [0_u32; 6];
@@ -1667,9 +1663,11 @@ mod sweep {
                 }
             }
         }
-        println!("pose {poses}, con righe senza punto {without}, righe {lines}, al più {worst} in una posa");
-        println!("per fotogramma {by_frame:?}");
+        println!(
+            "poses {poses}, with rows without a point {without}, rows {lines}, at most {worst} in a pose"
+        );
+        println!("per frame {by_frame:?}");
         let tens: Vec<u32> = by_degree.chunks(10).map(|ten| ten.iter().sum()).collect();
-        println!("per decine di gradi {tens:?}");
+        println!("per tens of degrees {tens:?}");
     }
 }

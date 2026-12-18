@@ -1,38 +1,38 @@
-//! Il decodificatore del formato LZ degli asset: dipinti `.hhp` e tavole `.hhs`.
+//! The decoder of the assets' LZ format: `.hhp` paintings and `.hhs` sheets.
 //!
-//! Il codificatore è `pack.rs` di `hirahira_assets`, che include questo file nei suoi test con
-//! `#[path]` per provare l'andata e il ritorno: per questo usa solo `core`, non alloca, e fuori
-//! dall'Amiga non ha codice `unsafe`.
+//! The encoder is `pack.rs` of `hirahira_assets`, which includes this file in its tests with
+//! `#[path]` to test the round trip: that is why it uses only `core`, does not allocate, and has
+//! no `unsafe` code outside the Amiga.
 //!
-//! Sull'Amiga le sequenze le decodifica l'assembler di `call.s` (`hirahira_unpack`), che fa le
-//! stesse cose di [`Decoder::step`] qui sotto. Sull'A1200 di serie il codice sta in Chip RAM, e il
-//! 68020 legge dalla sua cache di 256 byte solo i giri stretti: il decodificatore in Rust, con
-//! tutti i controlli, costava circa 3000 cicli a sequenza, e un dipinto 11 secondi.
+//! On the Amiga the sequences are decoded by the assembler of `call.s` (`hirahira_unpack`), which
+//! does the same as [`Decoder::step`] below. On the stock A1200 the code sits in Chip RAM, and the
+//! 68020 reads only tight loops from its 256-byte cache: the Rust decoder, with all its checks,
+//! cost about 3000 cycles per sequence, and a painting 11 seconds.
 //!
-//! Il formato è a byte e nibble, come LZ4 e LZSA2. Il flusso è una serie di sequenze; ognuna ha
-//! dei letterali, copiati così come sono, e poi una copia di byte già scritti:
+//! The format works on bytes and nibbles, like LZ4 and LZSA2. The stream is a series of
+//! sequences; each has literals, copied as they are, and then a copy of bytes already written:
 //!
-//! 1. il **token**, un byte `OOO LL MMM`: il tipo di distanza (`OOO`), i letterali da 0 a 2 o 3
-//!    per «di più» (`LL`), la lunghezza della copia meno 2, da 0 a 6, o 7 per «di più» (`MMM`);
-//! 2. se `LL` è 3, i letterali sono 3 più un nibble; se il nibble è 15, 18 più un byte; se il byte
-//!    è 255, una parola di 16 bit;
-//! 3. i letterali;
-//! 4. se `MMM` è 7, la lunghezza è 9 più un nibble; se il nibble è 15, 24 più un byte; se il byte
-//!    è 255, una parola di 16 bit. La parola 0 è la **fine** del flusso, la parola 1 dice che la
-//!    sequenza non ha copia (serve dopo 65 535 letterali di fila);
-//! 5. la distanza all'indietro, secondo `OOO` (`Z` è il bit basso di `OOO`):
-//!    - `00Z`: un nibble, `((nibble << 1) | Z) + 1`, da 1 a 32;
-//!    - `01Z`: un byte, `((Z << 8) | byte) + 1`, da 1 a 512;
-//!    - `10Z`: un nibble e un byte, `((nibble << 9) | (Z << 8) | byte) + 513`, da 513 a 8704;
-//!    - `110`: una parola, `parola + 1`, da 1 a 65 536;
-//!    - `111`: la stessa distanza della copia precedente.
+//! 1. the **token**, a byte `OOO LL MMM`: the distance kind (`OOO`), the literals from 0 to 2 or 3
+//!    for "more" (`LL`), the copy length minus 2, from 0 to 6, or 7 for "more" (`MMM`);
+//! 2. if `LL` is 3, the literals are 3 plus a nibble; if the nibble is 15, 18 plus a byte; if the
+//!    byte is 255, a 16-bit word;
+//! 3. the literals;
+//! 4. if `MMM` is 7, the length is 9 plus a nibble; if the nibble is 15, 24 plus a byte; if the
+//!    byte is 255, a 16-bit word. Word 0 is the **end** of the stream, word 1 says that the
+//!    sequence has no copy (needed after 65 535 literals in a row);
+//! 5. the backward distance, by `OOO` (`Z` is the low bit of `OOO`):
+//!    - `00Z`: a nibble, `((nibble << 1) | Z) + 1`, from 1 to 32;
+//!    - `01Z`: a byte, `((Z << 8) | byte) + 1`, from 1 to 512;
+//!    - `10Z`: a nibble and a byte, `((nibble << 9) | (Z << 8) | byte) + 513`, from 513 to 8704;
+//!    - `110`: a word, `word + 1`, from 1 to 65 536;
+//!    - `111`: the same distance as the previous copy.
 //!
-//! Le parole sono big-endian. I nibble vanno a coppie in un byte, prima quello alto: il primo
-//! nibble di una coppia prende il byte successivo del flusso, il secondo usa la metà bassa dello
-//! stesso byte, ovunque si trovi. Una copia può sovrapporsi a ciò che scrive (distanza minore della
-//! lunghezza): si copia un byte alla volta, in avanti, e ripete gli ultimi byte.
+//! Words are big-endian. Nibbles go in pairs in a byte, high one first: the first nibble of a pair
+//! takes the next byte of the stream, the second uses the low half of the same byte, wherever it
+//! is. A copy may overlap what it writes (distance shorter than the length): it copies one byte at
+//! a time, forwards, and repeats the last bytes.
 
-/// Il flusso da leggere: la posizione e il nibble basso rimasto da un byte già letto.
+/// The stream to read: the position and the low nibble left over from a byte already read.
 #[derive(Clone, Copy)]
 struct Input<'a> {
     bytes: &'a [u8],
@@ -63,8 +63,8 @@ impl<'a> Input<'a> {
         Some(usize::from(u16::from_be_bytes([high, low])))
     }
 
-    /// Un numero esteso: `base` più un nibble; se il nibble è 15, `base + 15` più un byte; se il
-    /// byte è 255, una parola.
+    /// An extended number: `base` plus a nibble; if the nibble is 15, `base + 15` plus a byte; if
+    /// the byte is 255, a word.
     fn extended(&mut self, base: usize) -> Option<usize> {
         let nibble = self.nibble()?;
         if nibble < 15 {
@@ -84,19 +84,19 @@ impl<'a> Input<'a> {
     }
 }
 
-/// Com'è finito un giro di [`Decoder::step`].
+/// How a round of [`Decoder::step`] ended.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Step {
-    /// La prossima sequenza non sta nell'uscita: il flusso si è fermato prima di lei.
+    /// The next sequence does not fit in the output: the stream stopped before it.
     Full,
-    /// Il flusso è finito.
+    /// The stream has ended.
     End,
-    /// Il flusso è rotto: finisce prima della fine, copia da prima dell'inizio dell'uscita o
-    /// ripete una distanza che non c'è.
+    /// The stream is broken: it stops before its end, copies from before the start of the output
+    /// or repeats a distance that does not exist.
     Broken,
 }
 
-/// Lo stato tra un giro e l'altro: il flusso e l'ultima distanza.
+/// The state between one round and the next: the stream and the last distance.
 struct Decoder<'a> {
     input: Input<'a>,
     distance: usize,
@@ -107,8 +107,8 @@ impl<'a> Decoder<'a> {
         Self { input: Input { bytes: packed, at: 0, held: None }, distance: 0 }
     }
 
-    /// Decodifica sequenze intere in `out` da `*written` in avanti, finché il flusso finisce o la
-    /// prossima non ci sta; allora la lascia com'era, per il giro dopo.
+    /// Decodes whole sequences into `out` from `*written` onwards, until the stream ends or the
+    /// next one does not fit; then it leaves it as it was, for the next round.
     #[cfg(not(target_arch = "m68k"))]
     fn step(&mut self, out: &mut [u8], written: &mut usize) -> Step {
         loop {
@@ -124,7 +124,7 @@ impl<'a> Decoder<'a> {
         }
     }
 
-    /// Una sequenza, o perché ci si ferma prima della prossima.
+    /// One sequence, or why decoding stops before the next.
     #[cfg(not(target_arch = "m68k"))]
     fn sequence(&mut self, out: &mut [u8], written: &mut usize) -> Result<(), Step> {
         let input = &mut self.input;
@@ -142,7 +142,7 @@ impl<'a> Decoder<'a> {
         if length == 9 {
             length = input.extended(9).ok_or(Step::Broken)?;
             if length < 2 {
-                // La parola 0 è la fine; la parola 1, una sequenza senza copia.
+                // Word 0 is the end; word 1, a sequence without a copy.
                 *written = end;
                 return if length == 0 { Err(Step::End) } else { Ok(()) };
             }
@@ -169,7 +169,7 @@ impl<'a> Decoder<'a> {
         if distance >= length {
             out.copy_within(from..from + length, end);
         } else {
-            // La copia si sovrappone a ciò che scrive: in avanti, un byte alla volta, ripete.
+            // The copy overlaps what it writes: forwards, one byte at a time, it repeats.
             let window = &mut out[from..finish];
             for at in distance..window.len() {
                 window[at] = window[at - distance];
@@ -179,7 +179,7 @@ impl<'a> Decoder<'a> {
         Ok(())
     }
 
-    /// Lo stesso giro, con l'assembler di `call.s`.
+    /// The same round, with the assembler of `call.s`.
     #[cfg(target_arch = "m68k")]
     fn step(&mut self, out: &mut [u8], written: &mut usize) -> Step {
         let range = out.as_mut_ptr_range();
@@ -192,8 +192,8 @@ impl<'a> Decoder<'a> {
             distance: u32::try_from(self.distance).unwrap_or(0),
             held: self.input.held.map_or(-1, i32::from),
         };
-        // SAFETY: i puntatori vengono da `packed` e da `out`, validi e lunghi quanto dicono;
-        // l'assembler legge solo il flusso fino alla fine della sequenza e scrive solo in `out`.
+        // SAFETY: the pointers come from `packed` and `out`, valid and as long as they say; the
+        // assembler reads only the stream up to the end of the sequence and writes only to `out`.
         let result = unsafe { hirahira_unpack(&raw mut state) };
         self.input.at = (state.input as usize).wrapping_sub(self.input.bytes.as_ptr() as usize);
         self.input.held = u8::try_from(state.held).ok();
@@ -207,7 +207,7 @@ impl<'a> Decoder<'a> {
     }
 }
 
-/// Lo stato del decodificatore in assembler, in quest'ordine (`call.s`).
+/// The state of the assembler decoder, in this order (`call.s`).
 #[cfg(target_arch = "m68k")]
 #[repr(C)]
 struct State {
@@ -222,13 +222,14 @@ struct State {
 
 #[cfg(target_arch = "m68k")]
 unsafe extern "C" {
-    /// Decodifica sequenze intere fino alla fine del flusso o dell'uscita: 0 se la prossima non
-    /// ci sta, 1 alla fine, 2 se il flusso è rotto.
+    /// Decodes whole sequences up to the end of the stream or of the output: 0 if the next one
+    /// does not fit, 1 at the end, 2 if the stream is broken.
     fn hirahira_unpack(state: *mut State) -> u32;
 }
 
-/// Decodifica `packed` in `out` e dice quanti byte ha scritto. Nulla se il flusso è rotto: finisce
-/// prima della fine, copia da prima dell'inizio, ripete una distanza che non c'è o non sta in `out`.
+/// Decodes `packed` into `out` and says how many bytes it wrote. None if the stream is broken: it
+/// stops before its end, copies from before the start, repeats a distance that does not exist or
+/// does not fit in `out`.
 #[must_use]
 pub fn unpack(packed: &[u8], out: &mut [u8]) -> Option<usize> {
     let mut written = 0;
@@ -238,15 +239,16 @@ pub fn unpack(packed: &[u8], out: &mut [u8]) -> Option<usize> {
     }
 }
 
-/// La distanza più lunga del formato: quanto dell'uscita deve restare dietro la sequenza.
+/// The format's longest distance: how much of the output must stay behind the sequence.
 const WINDOW: usize = 65_536;
 
-/// Decodifica `packed` come [`unpack`], ma senza tenere tutta l'uscita: la scrive in `buffer`, e
-/// passa a `emit` ogni riga di `row` byte appena finita, con il suo numero; alla fine anche
-/// l'ultima riga a metà, se c'è. Quando `buffer` è pieno, gli ultimi 64 KB, la distanza più
-/// lunga, tornano all'inizio, e si continua dopo. `buffer` deve tenere 64 KB più la sequenza più
-/// lunga, al più altri 128 KB; con un buffer di 240 KB un dipinto di 320 KB si sposta una volta
-/// sola. Dice quanti byte ha scritto; nulla se il flusso è rotto o il buffer è corto.
+/// Decodes `packed` like [`unpack`], but without keeping the whole output: it writes it into
+/// `buffer`, and passes to `emit` each row of `row` bytes as soon as it is complete, with its
+/// number; at the end also the last half row, if there is one. When `buffer` is full, the last
+/// 64 KB, the longest distance, go back to the start, and decoding carries on after them. `buffer`
+/// must hold 64 KB plus the longest sequence, at most another 128 KB; with a 240 KB buffer a
+/// 320 KB painting moves only once. Says how many bytes it wrote; none if the stream is broken or
+/// the buffer is short.
 pub fn unpack_rows(
     packed: &[u8],
     buffer: &mut [u8],

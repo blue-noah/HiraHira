@@ -1,13 +1,14 @@
-//! Il movimento morbido della coppia che cade, come sul desktop (`hirahira_game`, `motion.rs` e
-//! `presenter.rs`), in virgola fissa: il 68030 della macchina di riferimento non ha la FPU.
+//! The smooth motion of the falling pair, as on the desktop (`hirahira_game`, `motion.rs` and
+//! `presenter.rs`), in fixed point: the 68030 of the reference machine has no FPU.
 //!
-//! La coppia scende con continuità tra una riga e l'altra; quando si sposta di lato, ruota o
-//! cambia velocità, il disegno non scatta ma la raggiunge: una molla per lo spostamento, una per
-//! la rotazione, e lo scarto in verticale che si riduce a ogni tick. Le molle hanno le stesse
-//! costanti del desktop e avanzano a ogni tick del core, 60 al secondo; la posizione si legge a
-//! ogni fotogramma, con la frazione di tick che il fotogramma porta in più ([`Pace`]).
+//! The pair falls continuously between one row and the next; when it moves sideways, rotates or
+//! changes speed, the drawing does not jump but catches up with it: a spring for the shift, one
+//! for the rotation, and the vertical offset that shrinks at every tick. The springs have the
+//! same constants as the desktop and advance at every tick of the core, 60 per second; the
+//! position is read at every frame, with the fraction of a tick the frame carries on top
+//! ([`Pace`]).
 //!
-//! Le posizioni sono in 1/256 di pixel, gli angoli in 1/64 di [`TURN`]-esimi di giro.
+//! Positions are in 1/256 of a pixel, angles in 1/64 of [`TURN`]ths of a turn.
 //!
 //! [`Pace`]: crate::controls::Pace
 
@@ -15,14 +16,14 @@ use hirahira_core::{Board, Game, Orientation, Pair, PairKinds, Phase, Position, 
 
 use crate::look::{CELL_HEIGHT, CELL_WIDTH, FIELD, FLOWER_INSET};
 
-/// Un pixel, in virgola fissa.
+/// A pixel, in fixed point.
 pub const PIXEL: i32 = 256;
-/// Un giro, in unità d'angolo.
+/// A turn, in angle units.
 pub const TURN: i32 = 1024;
-/// Un'unità d'angolo, in virgola fissa.
+/// An angle unit, in fixed point.
 const ANGLE: i32 = 64;
 
-/// Il seno di un quarto di giro, in 65 passi, per 16 384.
+/// The sine of a quarter turn, in 65 steps, times 16 384.
 const QUARTER_SINE: [i32; 65] = [
     0, 402, 804, 1205, 1606, 2006, 2404, 2801, 3196, 3590, 3981, 4370, 4756, 5139, 5520, 5897, 6270, 6639,
     7005, 7366, 7723, 8076, 8423, 8765, 9102, 9434, 9760, 10080, 10394, 10702, 11003, 11297, 11585, 11866,
@@ -31,7 +32,7 @@ const QUARTER_SINE: [i32; 65] = [
     16384,
 ];
 
-/// Il seno di `angle`, in unità d'angolo, per 16 384.
+/// The sine of `angle`, in angle units, times 16 384.
 #[must_use]
 pub fn sine(angle: i32) -> i32 {
     let angle = angle.rem_euclid(TURN);
@@ -42,20 +43,20 @@ pub fn sine(angle: i32) -> i32 {
         2 => (angle - TURN / 2, -1),
         _ => (TURN - angle, -1),
     };
-    // 256 unità per quarto, 64 passi: 4 unità per passo, interpolate.
+    // 256 units per quarter, 64 steps: 4 units per step, interpolated.
     let step = usize::try_from(folded / 4).unwrap_or(0).min(64);
     let low = QUARTER_SINE[step];
     let high = QUARTER_SINE[(step + 1).min(64)];
     sign * (low + (high - low) * (folded % 4) / 4)
 }
 
-/// Il coseno di `angle`, per 16 384.
+/// The cosine of `angle`, times 16 384.
 #[must_use]
 pub fn cosine(angle: i32) -> i32 {
     sine(angle + TURN / 4)
 }
 
-/// L'angolo del fiore che ruota attorno a quello fisso, in senso antiorario da destra.
+/// The angle of the flower that turns around the fixed one, anticlockwise from the right.
 #[must_use]
 pub const fn angle(orientation: Orientation) -> i32 {
     match orientation {
@@ -66,28 +67,29 @@ pub const fn angle(orientation: Orientation) -> i32 {
     }
 }
 
-/// La rotazione più breve da un angolo all'altro, tra mezzo giro indietro e mezzo avanti.
+/// The shortest rotation from one angle to the other, between half a turn back and half forward.
 #[must_use]
 pub const fn shortest_turn(from: i32, to: i32) -> i32 {
     let turn = (to - from).rem_euclid(TURN);
     if turn > TURN / 2 { turn - TURN } else { turn }
 }
 
-/// Una molla smorzata che riporta un valore a zero, superandolo di circa un decimo: le costanti
-/// del desktop, 22 radianti al secondo e 0,6 dello smorzamento critico, a 60 tick al secondo.
+/// A damped spring that brings a value back to zero, overshooting it by about a tenth: the
+/// desktop's constants, 22 radians per second and 0.6 of critical damping, at 60 ticks per
+/// second.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Spring {
-    /// Quanto manca a zero.
+    /// How far it is from zero.
     pub value: i32,
-    /// Quanto cambia il valore in un secondo.
+    /// How much the value changes in a second.
     pub velocity: i32,
 }
 
 impl Spring {
-    /// La molla dopo un tick. Sotto `snap`, fermo e veloce, si ferma a zero.
+    /// The spring after a tick. Below `snap`, both still and slow, it stops at zero.
     #[must_use]
     pub const fn tick(self, snap: i32) -> Self {
-        // velocità -= (484 × valore + 26,4 × velocità) / 60; valore += velocità / 60.
+        // velocity -= (484 × value + 26.4 × velocity) / 60; value += velocity / 60.
         let velocity = self.velocity - (4840 * self.value + 264 * self.velocity) / 600;
         let value = self.value + velocity / 60;
         if value.abs() < snap && velocity.abs() < snap * 10 {
@@ -98,14 +100,14 @@ impl Spring {
     }
 }
 
-/// Lo scarto in verticale dopo un tick: si riduce al 55 %, come sul desktop.
+/// The vertical offset after a tick: it shrinks to 55 %, as on the desktop.
 const fn settle(value: i32) -> i32 {
     let next = value * 141 / 256;
     if next.abs() < 4 { 0 } else { next }
 }
 
-/// Dove sta la coppia, senza le molle: l'angolo in alto a sinistra del fiore fisso, in 1/256 di
-/// pixel sullo schermo, e l'angolo del fiore che gli gira attorno.
+/// Where the pair is, without the springs: the top left corner of the fixed flower, in 1/256 of
+/// a pixel on the screen, and the angle of the flower that turns around it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Pose {
     x: i32,
@@ -113,34 +115,34 @@ struct Pose {
     angle: i32,
 }
 
-/// La memoria del movimento della coppia, aggiornata a ogni tick.
+/// The memory of the pair's motion, updated at every tick.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Follow {
-    /// Dove stava la coppia alla fine dell'ultimo tick.
+    /// Where the pair was at the end of the last tick.
     last: Option<Pose>,
     shift: Spring,
     turn: Spring,
     drop: i32,
 }
 
-/// La coppia da disegnare in un fotogramma: i due fiori, con l'angolo in alto a sinistra in
-/// pixel sullo schermo, e i loro posti. In orizzontale c'è anche il mezzo pixel: gli sprite AGA si
-/// spostano di 35 ns, un quarto di pixel lowres; in verticale le righe sono già mezze righe del
-/// semiquadro, con l'interlacciato.
+/// The pair to draw in a frame: the two flowers, with the top left corner in pixels on the
+/// screen, and their places. Horizontally there is also the half pixel: AGA sprites move by
+/// 35 ns, a quarter of a lowres pixel; vertically the lines are already half lines of the field,
+/// with interlace.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PairPlace {
-    /// Il posti dei due fiori.
+    /// The places of the two flowers.
     pub kinds: PairKinds,
-    /// Il fiore fisso.
+    /// The fixed flower.
     pub pivot: (i16, i16),
-    /// Il fiore che gli gira attorno.
+    /// The flower that turns around it.
     pub satellite: (i16, i16),
-    /// Mezzo pixel in più a destra, per il perno e il satellite.
+    /// Half a pixel more to the right, for the pivot and the satellite.
     pub halves: (bool, bool),
 }
 
 impl Follow {
-    /// Niente da seguire.
+    /// Nothing to follow.
     pub const NEW: Self = Self {
         last: None,
         shift: Spring { value: 0, velocity: 0 },
@@ -148,8 +150,8 @@ impl Follow {
         drop: 0,
     };
 
-    /// Registra un tick del core: spostamenti, rotazioni e salti di velocità si aggiungono alle
-    /// molle, che poi avanzano.
+    /// Records a tick of the core: shifts, rotations and jumps in speed are added to the
+    /// springs, which then advance.
     pub fn observe(&mut self, game: &Game) {
         let Phase::Playing(pair) = game.phase() else {
             *self = Self::default();
@@ -170,8 +172,8 @@ impl Follow {
         self.last = Some(pose(game.board(), pair, (elapsed + 1) * 5, total * 5));
     }
 
-    /// La coppia in questo fotogramma, `fifths` quinti di tick dopo l'ultimo tick: nulla se non
-    /// c'è.
+    /// The pair in this frame, `fifths` fifths of a tick after the last tick: nothing if there is
+    /// none.
     #[must_use]
     pub fn place(&self, game: &Game, fifths: u8) -> Option<PairPlace> {
         let Phase::Playing(pair) = game.phase() else {
@@ -183,8 +185,8 @@ impl Follow {
         let x = target.x + self.shift.value;
         let y = target.y + self.drop;
         let turn = target.angle * ANGLE + self.turn.value;
-        // Il satellite gira su un'ellisse: una cella più in là, 48 pixel in orizzontale e 40 in
-        // verticale.
+        // The satellite turns on an ellipse: one cell away, 48 pixels horizontally and 40
+        // vertically.
         let reach = (i32::from(CELL_WIDTH) * PIXEL, i32::from(CELL_HEIGHT) * PIXEL);
         let turn = turn / ANGLE;
         let around = (x + reach.0 * cosine(turn) / 16_384, y - reach.1 * sine(turn) / 16_384);
@@ -194,8 +196,8 @@ impl Follow {
     }
 }
 
-/// Un punto in 1/256 di pixel, arrotondato al pixel in verticale e al mezzo pixel in orizzontale:
-/// il pixel e se c'è il mezzo in più.
+/// A point in 1/256 of a pixel, rounded to the pixel vertically and to the half pixel
+/// horizontally: the pixel, and whether there is the extra half.
 fn pixels(x: i32, y: i32) -> ((i16, i16), bool) {
     let round = |value: i32, unit: i32| (value + unit / 2).div_euclid(unit);
     let halves = round(x, PIXEL / 2);
@@ -203,7 +205,8 @@ fn pixels(x: i32, y: i32) -> ((i16, i16), bool) {
     ((x, i16::try_from(round(y, PIXEL)).unwrap_or(0)), halves.rem_euclid(2) == 1)
 }
 
-/// La posa della coppia a `step` su `total` del tempo della riga: scende solo se può cadere.
+/// The pose of the pair at `step` out of `total` of the row's time: it moves down only if it can
+/// fall.
 fn pose(board: &Board, pair: Pair, step: i32, total: i32) -> Pose {
     let pivot = pair.pivot();
     let row = i32::from(VISIBLE_ROWS) - 1 - i32::from(pivot.row.index());
@@ -236,7 +239,7 @@ mod tests {
         assert_eq!(sine(3 * TURN / 4), -16_384);
         assert_eq!(cosine(0), 16_384);
         assert_eq!(cosine(TURN / 2), -16_384);
-        assert!((sine(TURN / 12) - 8165).abs() < 8, "85 unità, quasi 30 gradi: circa un mezzo");
+        assert!((sine(TURN / 12) - 8165).abs() < 8, "85 units, almost 30 degrees: about a half");
         assert_eq!(sine(-TURN / 4), -16_384);
         assert!((0..TURN).all(|angle| sine(angle).abs() <= 16_384));
     }
@@ -258,7 +261,7 @@ mod tests {
             spring = spring.tick(PIXEL / 50);
             lowest = lowest.min(spring.value);
         }
-        assert!(lowest < -PIXEL && lowest > -4 * PIXEL, "sovraelongazione {lowest}");
+        assert!(lowest < -PIXEL && lowest > -4 * PIXEL, "overshoot {lowest}");
         assert_eq!(spring, Spring::default());
     }
 
@@ -266,7 +269,7 @@ mod tests {
     fn a_new_pair_falls_smoothly_frame_by_frame() {
         let mut game = game();
         let mut follow = Follow::default();
-        // Fino alla nascita della coppia.
+        // Until the pair is born.
         while !matches!(game.phase(), Phase::Playing(_)) {
             game.step(Buttons::NONE);
             follow.observe(&game);
@@ -284,8 +287,8 @@ mod tests {
             }
         }
         let steps: Vec<i16> = ys.windows(2).map(|pair| pair[1] - pair[0]).collect();
-        assert!(steps.iter().all(|step| (0..=1).contains(step)), "mai indietro né a scatti: {steps:?}");
-        assert!(ys.last().unwrap() - ys[0] >= 30, "scende: {ys:?}");
+        assert!(steps.iter().all(|step| (0..=1).contains(step)), "never backwards nor in jumps: {steps:?}");
+        assert!(ys.last().unwrap() - ys[0] >= 30, "it falls: {ys:?}");
     }
 
     #[test]
@@ -305,8 +308,8 @@ mod tests {
             follow.observe(&game);
             xs.push(follow.place(&game, 0).unwrap().pivot.0);
         }
-        assert!(xs[0] < before + 10, "non scatta: {before} {xs:?}");
-        assert!(xs.iter().any(|x| *x > before + CELL_WIDTH), "supera un poco la meta: {xs:?}");
+        assert!(xs[0] < before + 10, "it does not jump: {before} {xs:?}");
+        assert!(xs.iter().any(|x| *x > before + CELL_WIDTH), "it overshoots the target a little: {xs:?}");
         assert_eq!(*xs.last().unwrap(), before + CELL_WIDTH);
     }
 
@@ -319,24 +322,24 @@ mod tests {
             follow.observe(&game);
         }
         let place = follow.place(&game, 0).unwrap();
-        assert_eq!(place.satellite, (place.pivot.0, place.pivot.1 - CELL_HEIGHT), "sopra");
+        assert_eq!(place.satellite, (place.pivot.0, place.pivot.1 - CELL_HEIGHT), "above");
         game.step(Buttons::ROTATE_CLOCKWISE);
         follow.observe(&game);
         let mut angles = Vec::new();
         for _ in 0..30 {
             let place = follow.place(&game, 0).unwrap();
             let offset = (place.satellite.0 - place.pivot.0, place.satellite.1 - place.pivot.1);
-            // Sull'ellisse di una cella: (x / 48)² + (y / 40)² = 1, a un pixel.
+            // On the ellipse of one cell: (x / 48)² + (y / 40)² = 1, to within a pixel.
             let (x, y) = (f32::from(offset.0), f32::from(offset.1));
             let (wide, high) = (f32::from(CELL_WIDTH), f32::from(CELL_HEIGHT));
             let reach = (x / wide).powi(2) + (y / high).powi(2);
-            assert!((reach - 1.0).abs() < 2.5 / high, "sempre a una cella: {offset:?}");
+            assert!((reach - 1.0).abs() < 2.5 / high, "always one cell away: {offset:?}");
             angles.push(offset);
             game.step(Buttons::NONE);
             follow.observe(&game);
         }
-        assert!(angles.iter().any(|(x, y)| *x > 5 && *y < -5), "passa in diagonale: {angles:?}");
-        assert_eq!(*angles.last().unwrap(), (CELL_WIDTH, 0), "arriva a destra");
+        assert!(angles.iter().any(|(x, y)| *x > 5 && *y < -5), "it passes through the diagonal: {angles:?}");
+        assert_eq!(*angles.last().unwrap(), (CELL_WIDTH, 0), "it ends on the right");
     }
 
     #[test]
@@ -363,8 +366,8 @@ mod tests {
             follow.observe(&game);
             halves |= follow.place(&game, 0).unwrap().halves.0;
         }
-        assert!(halves, "a metà strada passa da mezzi pixel");
-        assert_eq!(follow.place(&game, 0).unwrap().halves, (false, false), "ferma, sulla griglia");
+        assert!(halves, "halfway it passes through half pixels");
+        assert_eq!(follow.place(&game, 0).unwrap().halves, (false, false), "at rest, on the grid");
     }
 
     #[test]
@@ -376,9 +379,10 @@ mod tests {
         assert_eq!(follow.place(&game, 3), None);
     }
 
-    /// La coppia nasce nella sua colonna e, lasciata stare, torna sulla griglia: girata o
-    /// spostata, le molle si fermano. Sull'Amiga non era così per un errore del backend m68k
-    /// (`amiga/llvm-patches`, patch 0007): l'angolo letto dalla coppia di prima valeva 256 << 16.
+    /// The pair is born in its column and, left alone, comes back to the grid: turned or
+    /// shifted, the springs come to rest. On the Amiga this was not so because of an m68k backend
+    /// bug (`amiga/llvm-patches`, patch 0007): the angle read from the previous pair was
+    /// 256 << 16.
     #[test]
     fn a_pair_left_alone_rests_on_the_grid_after_turns_and_shifts() {
         let mut game = Game::new(Rules::default(), 2026).unwrap();
@@ -407,7 +411,7 @@ mod tests {
                     assert_eq!(
                         (place.pivot.0, place.satellite.0),
                         (column, column),
-                        "nasce nella sua colonna"
+                        "it is born in its column"
                     );
                 }
                 if quiet > 45 {
