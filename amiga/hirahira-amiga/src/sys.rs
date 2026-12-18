@@ -457,12 +457,20 @@ pub mod graphics {
 
         /// `WaitTOF()`: waits for the next vertical blank.
         pub fn wait_tof(self) {
+            if crate::bare::active() {
+                crate::bare::wait_field();
+                return;
+            }
             // SAFETY: the library is open for the whole life of the value; WaitTOF has no arguments.
             unsafe { call4(self.0, -270, [0; 4]) };
         }
 
         /// `WaitBlit()`: waits for the blitter to finish.
         pub fn wait_blit(self) {
+            if crate::bare::active() {
+                crate::bare::wait_blitter();
+                return;
+            }
             // SAFETY: as above.
             unsafe { call4(self.0, -228, [0; 4]) };
         }
@@ -531,6 +539,9 @@ pub mod graphics {
         ///
         /// `view_port` is valid and `table` is a `LoadRGB32` table ending with a zero.
         pub unsafe fn load_rgb32(self, view_port: Ptr, table: *const u32) {
+            // Also on the bare machine ([`crate::bare`]): the system's copper lists load the
+            // screen's colours at every field, and only LoadRGB32 rewrites them there. It does not
+            // wait for anything, and the calm does not call it.
             let mut regs = Regs::default();
             regs.a[0] = reg(view_port);
             regs.a[1] = reg(table);
@@ -618,6 +629,11 @@ pub mod graphics {
         ///
         /// `node` is a valid `bltnode`, which lives until the system calls its cleanup.
         pub unsafe fn q_blit(self, node: Ptr) {
+            if crate::bare::active() {
+                // SAFETY: the caller's node.
+                unsafe { crate::bare::q_blit(node) };
+                return;
+            }
             // SAFETY: the library is open; the caller guarantees the node, in a1.
             unsafe { call4(self.0, -276, [0, 0, 0, reg(node)]) };
         }
@@ -1026,6 +1042,16 @@ pub mod timer {
         /// measure short intervals with `wrapping_sub`: at 709 kHz they wrap every 100 minutes.
         #[must_use]
         pub fn read_e_clock(self) -> (u32, u32) {
+            if crate::bare::active() {
+                return (crate::bare::clock(), 709_379);
+            }
+            let (raw, frequency) = self.raw_e_clock();
+            (crate::bare::eclock(raw), frequency)
+        }
+
+        /// `ReadEClock` itself.
+        #[must_use]
+        pub fn raw_e_clock(self) -> (u32, u32) {
             let mut value = [0_u32; 2];
             // SAFETY: the device is open for the whole life of the value; `value` is an EClockVal.
             // The function in `call.s` touches only d0, d1, a0 and a1, like a C function.

@@ -9,6 +9,7 @@
 #![cfg_attr(target_arch = "m68k", no_std)]
 
 pub mod arguments;
+pub mod bare;
 pub mod blitter;
 pub mod bloom;
 pub mod controls;

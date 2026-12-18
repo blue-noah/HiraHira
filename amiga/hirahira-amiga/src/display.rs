@@ -17,6 +17,11 @@ use crate::sys::graphics::{self, Graphics};
 use crate::sys::intuition::{self, Intuition};
 use crate::sys::{Ptr, offsets, peek8, peek16, peek32, poke32};
 
+unsafe extern "C" {
+    /// `call.s`: `longs` long words from `source` to `destination`.
+    fn hirahira_copy_longs(destination: *mut u32, source: *const u32, longs: u32);
+}
+
 /// Width of the screen.
 pub const WIDTH: u32 = 640;
 /// Height of the screen.
@@ -67,6 +72,12 @@ impl Palette {
 
     fn as_ptr(&self) -> *const u32 {
         self.table.as_ptr()
+    }
+
+    /// The `LoadRGB32` table.
+    #[must_use]
+    pub const fn table(&self) -> &[u32] {
+        &self.table
     }
 }
 
@@ -958,7 +969,7 @@ impl Display {
     /// long field and of the short one: `CopLStart` and `CopSStart` of its `DspIns`. The View's
     /// lists (`LOFCprList`) are not filled by the AROS ROM; these are, as with the Kickstart. Only
     /// with the screen in front: before that the system has not written them.
-    fn system_lists(&self) -> [*mut u16; 2] {
+    pub fn system_lists(&self) -> [*mut u16; 2] {
         if !self.shown {
             return [core::ptr::null_mut(); 2];
         }
@@ -1053,6 +1064,9 @@ impl Display {
 
     /// The next raw keyboard code, with the release bit; nothing if there are none.
     pub fn next_key(&mut self) -> Option<u16> {
+        if crate::bare::active() {
+            return crate::bare::next_key();
+        }
         // SAFETY: the window is open.
         let port = unsafe { peek32(self.window, offsets::WINDOW_USER_PORT) as Ptr };
         loop {
@@ -1302,12 +1316,8 @@ fn aga(gfx: Graphics) -> bool {
 unsafe fn copy_chain(words: *mut u16, chain: &Chain<CHAIN_WORDS>) {
     let source = chain.words();
     let pairs = source.as_chunks::<2>().0;
-    #[allow(clippy::cast_ptr_alignment, reason = "the variants start on 8 bytes")]
-    let longs = words.cast::<u32>();
-    for (at, &[high, low]) in pairs.iter().enumerate() {
-        // SAFETY: the caller guarantees the variant.
-        unsafe { longs.add(at).write_volatile(u32::from(high) << 16 | u32::from(low)) };
-    }
+    // SAFETY: the caller guarantees the variant; `call.s` copies a long at a time.
+    unsafe { hirahira_copy_longs(words.cast(), source.as_ptr().cast(), u32::try_from(pairs.len()).unwrap_or(0)) };
     if let Some(&last) = source.get(2 * pairs.len()) {
         // SAFETY: as above, the last word of an odd chain.
         unsafe { words.add(2 * pairs.len()).write_volatile(last) };

@@ -258,6 +258,7 @@ pub unsafe extern "C" fn hirahira_main(arguments: *const u8, length: u32) -> i32
     } else {
         Arguments::default()
     };
+    crate::bare::request(arguments.bare);
     let result = run(task, arguments);
     if !startup.is_null() {
         exec::forbid();
@@ -1518,7 +1519,9 @@ impl World {
         // runs, when the game waits for the vertical blank or the blitter, every field.
         let task = exec::this_task();
         let priority = exec::set_task_pri(task, GAME_PRIORITY);
+        self.take_bare(&mut display);
         let result = self.run_fields(&mut display, joystick);
+        self.release_bare();
         let _ = exec::set_task_pri(task, priority);
         if self.unreadable {
             drop(display);
@@ -1532,6 +1535,26 @@ impl World {
         }
         drop(display);
         result
+    }
+
+    /// Stops the system, if the command line asks for it ([`crate::bare`]).
+    fn take_bare(&mut self, display: &mut Display) {
+        if !crate::bare::requested() {
+            return;
+        }
+        display.queue().wait();
+        self.gfx.wait_blit();
+        let mut palette = [0; 2 * crate::bare::COLOURS];
+        crate::bare::convert(self.colours.palette.table(), &mut palette);
+        let now = self.eclock();
+        let taken = crate::bare::take(self.gfx.0, display.system_lists(), &palette, now);
+        debug::print(b"bare machine: %ld\n\0", &[u32::from(taken)]);
+    }
+
+    /// Gives the system back the machine, if it was stopped.
+    fn release_bare(&self) {
+        let timer = self.timer;
+        crate::bare::release(move || timer.map_or(0, |timer| timer.raw_e_clock().0));
     }
 
     fn eclock(&self) -> u32 {
@@ -2018,7 +2041,7 @@ impl World {
             && self.debug.field(sample, begin.wrapping_sub(self.previous_begin), frequency)
         {
             // SAFETY: our task, with the stack marked at the start.
-            let used = unsafe { stack::used(exec::this_task()) };
+            let used = if crate::bare::active() { 0 } else { unsafe { stack::used(exec::this_task()) } };
             let state = State { stack: (used, STACK), moment: self.moment().name() };
             self.debug.finish(&state, frequency);
             self.debug.render(&mut self.canvas.get().debug_pixels);
@@ -2053,6 +2076,7 @@ impl World {
                 return RETURN_OK;
             }
             let stick = joystick
+                .filter(|_| !crate::bare::active())
                 .map_or_else(read_registers, |joystick| Joystick::from_port(joystick.read_joy_port(1)));
             let buttons = self.controls.buttons(stick);
             self.prepare_late(display);
@@ -2096,7 +2120,9 @@ impl World {
             }
             self.release_banks(display);
             // The coming season, if it is arriving from disk: one step of the reading.
-            self.loader.poll();
+            if !crate::bare::active() {
+                self.loader.poll();
+            }
             let ticked = self.eclock();
             let (mut drawn, mut coloured) = (ticked, ticked);
             let drawing = self.draw_now(ticked.wrapping_sub(begin), frequency);
@@ -2255,11 +2281,20 @@ impl World {
             }
             Fade::Out(_) => {
                 self.shown = self.target;
+                // The season is read and painted with the system.
+                let bare = crate::bare::active();
+                if bare {
+                    display.queue().wait();
+                    self.release_bare();
+                }
                 if !self.bring_season() {
                     self.unreadable = true;
                     return;
                 }
                 self.paint(display);
+                if bare {
+                    self.take_bare(display);
+                }
                 // The new painting is in both buffers, with nothing on top.
                 let canvas = self.canvas.get();
                 canvas.drawn.repaint();

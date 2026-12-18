@@ -94,10 +94,12 @@ impl Queue {
             long(14, hirahira_blit_done as *const () as u32);
             long(18, first);
             long(22, end);
-            long(26, exec::this_task() as u32);
+            long(26, if crate::bare::active() { 0 } else { exec::this_task() as u32 });
             long(30, self.mask());
         }
-        exec::set_signal(0, self.mask());
+        if !crate::bare::active() {
+            exec::set_signal(0, self.mask());
+        }
         if self.nasty {
             // SAFETY: DMACON, writing only the BLTPRI bit.
             unsafe { core::ptr::write_volatile(DMACON as *mut u16, BLTPRI_ON) };
@@ -112,7 +114,11 @@ impl Queue {
         if !self.pending {
             return;
         }
-        let _ = exec::wait(self.mask());
+        if crate::bare::active() {
+            crate::bare::wait_blits();
+        } else {
+            let _ = exec::wait(self.mask());
+        }
         if self.nasty {
             // SAFETY: as in `start`.
             unsafe { core::ptr::write_volatile(DMACON as *mut u16, BLTPRI_OFF) };

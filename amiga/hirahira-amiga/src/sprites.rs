@@ -645,6 +645,13 @@ impl Shown {
 /// The words of a row of a 64-pixel-wide sprite: two planes of four words.
 const LINE_WORDS: usize = 8;
 
+#[cfg(target_arch = "m68k")]
+unsafe extern "C" {
+    /// `call.s`: `rows` rows of a strip into a chain, 4 words of a plane and 4 of the next, the
+    /// rows `stride` bytes apart and the planes `plane` bytes apart.
+    fn hirahira_put_rows(chain: *mut u16, strip: *const u16, rows: u32, stride: u32, plane: u32);
+}
+
 /// The data chain of a channel for a field, as the DMA reads it, in words: the dummy row, then for
 /// each piece the control words and the rows, then the end.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -732,6 +739,24 @@ impl<const N: usize> Chain<N> {
         let rows = strip.lines[..strip.height].iter().skip(placement.from).step_by(2).take(placement.count);
         let start = self.cursor;
         let end = start + LINE_WORDS * rows.len();
+        #[cfg(target_arch = "m68k")]
+        if 4 * half + 4 <= WORDS {
+            if end > start {
+                // SAFETY: rows `from`, `from + 2`... of the strip, two planes of WORDS words from
+                // `planes`, into the chain's room checked above.
+                unsafe {
+                    hirahira_put_rows(
+                        self.words[start..end].as_mut_ptr(),
+                        strip.lines[placement.from][planes][4 * half..].as_ptr(),
+                        u32::try_from(rows.len()).unwrap_or(0),
+                        u32::try_from(2 * size_of::<[[u16; WORDS]; 4]>()).unwrap_or(0),
+                        u32::try_from(2 * WORDS).unwrap_or(0),
+                    );
+                }
+            }
+            self.cursor = end;
+            return;
+        }
         for (line, row) in self.words[start..end].as_chunks_mut::<LINE_WORDS>().0.iter_mut().zip(rows) {
             for (slot, plane) in line.as_chunks_mut::<4>().0.iter_mut().zip([planes, planes + 1]) {
                 match row[plane].get(4 * half..4 * half + 4) {

@@ -14,6 +14,8 @@ pub struct Arguments {
     pub season: u8,
     /// `NASTY`: the blitter with `BLTPRI` on, to measure it.
     pub nasty: bool,
+    /// `BARE`: the game stops the system while it plays ([`crate::bare`]), to measure it.
+    pub bare: bool,
 }
 
 /// The season words, in the garden's order.
@@ -27,6 +29,7 @@ impl Arguments {
         for word in line.split(u8::is_ascii_whitespace).filter(|word| !word.is_empty()) {
             arguments.demo |= word.eq_ignore_ascii_case(b"DEMO");
             arguments.nasty |= word.eq_ignore_ascii_case(b"NASTY");
+            arguments.bare |= word.eq_ignore_ascii_case(b"BARE");
             if let Some(season) = SEASONS.iter().position(|season| word.eq_ignore_ascii_case(season)) {
                 arguments.season = u8::try_from(season).unwrap_or(0);
             }
@@ -55,7 +58,7 @@ mod tests {
     #[test]
     fn demo_alone_starts_in_spring() {
         let arguments = Arguments::parse(b"DEMO\n");
-        assert_eq!(arguments, Arguments { demo: true, season: 0, nasty: false });
+        assert_eq!(arguments, Arguments { demo: true, season: 0, nasty: false, bare: false });
         assert_eq!(Season::on(0, arguments.start()).set().name, "Spring");
     }
 
@@ -72,7 +75,14 @@ mod tests {
 
     #[test]
     fn nasty_turns_on_the_blitter_priority() {
-        assert_eq!(Arguments::parse(b"DEMO NASTY"), Arguments { demo: true, season: 0, nasty: true });
+        assert_eq!(
+            Arguments::parse(b"DEMO NASTY"),
+            Arguments { demo: true, season: 0, nasty: true, bare: false }
+        );
+        assert_eq!(
+            Arguments::parse(b"demo bare"),
+            Arguments { demo: true, season: 0, nasty: false, bare: true }
+        );
     }
 
     #[test]
