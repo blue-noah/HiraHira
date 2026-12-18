@@ -1,8 +1,8 @@
-//! La scena: cosa disegnare in un frame, in coordinate del campo.
+//! The scene: what to draw in a frame, in field coordinates.
 //!
-//! L'unità è la cella: il campo va da (0, 0) in basso a sinistra a ([`COLUMNS`], [`ROWS`]) in
-//! alto a destra; il centro della cella (c, r) è (c + 0.5, r + 0.5). La riga [`ROWS`] - 1 è
-//! nascosta: chi disegna la taglia.
+//! The unit is the cell: the field goes from (0, 0) at the bottom left to ([`COLUMNS`], [`ROWS`]) at
+//! the top right; the centre of cell (c, r) is (c + 0.5, r + 0.5). Row [`ROWS`] - 1 is hidden:
+//! whoever draws clips it.
 //!
 //! [`COLUMNS`]: hirahira_core::COLUMNS
 //! [`ROWS`]: hirahira_core::ROWS
@@ -10,72 +10,72 @@
 use hirahira_core::{PairKinds, Variety};
 use hirahira_garden::Season;
 
-/// Tutto ciò che serve per disegnare un frame.
+/// Everything needed to draw a frame.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Scene {
-    /// Lo sfondo del giardino.
+    /// The garden background.
     pub background: Background,
-    /// Gli sprite, nell'ordine in cui disegnarli.
+    /// The sprites, in the order in which to draw them.
     pub sprites: Vec<Sprite>,
-    /// Le prossime due coppie.
+    /// The next two pairs.
     pub preview: [PairKinds; 2],
-    /// Come si vedono le prossime due coppie mentre l'onda del cambio di stagione attraversa la
-    /// tavoletta: [`Morph::DONE`] fuori dall'onda.
+    /// How the next two pairs look while the season-change wave crosses the tablet: [`Morph::DONE`]
+    /// outside the wave.
     pub preview_morph: [Morph; 2],
-    /// Il punteggio.
+    /// The score.
     pub score: u32,
-    /// L'anello della catena in corso, zero se non c'è catena.
+    /// The link of the chain in progress, zero if there is no chain.
     pub chain: u8,
-    /// Quanto il colore si è spento verso i grigi, da 0 a 1: il segno della pausa.
+    /// How far the colour has faded towards greys, from 0 to 1: the sign of the pause.
     pub grey: f32,
 }
 
-/// Lo sfondo: durante un cambio di stagione la nuova si sovrappone alla precedente.
+/// The background: during a season change the new season is laid over the previous one.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Background {
-    /// La stagione in corso, nell'arena della partita: quella da cui la partita è partita, dopo
-    /// tante stagioni quante ne sono passate (ADR 0022).
+    /// The current season, in the game's arena: the one the game started from, after as many
+    /// seasons as have gone by (ADR 0022).
     pub season: Season,
-    /// La stagione precedente, ancora visibile durante il cambio.
+    /// The previous season, still visible during the change.
     pub previous: Season,
-    /// Quanto è visibile la stagione in corso, da 0 a 1.
+    /// How visible the current season is, from 0 to 1.
     pub mix: f32,
-    /// La luce della stagione, per cui moltiplicare il colore di fiori, petali e anteprime.
+    /// The light of the season, by which to multiply the colour of blossoms, petals and previews.
     pub tint: [f32; 3],
 }
 
-/// Un'immagine del gioco in una posizione.
+/// A game image at a position.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Sprite {
-    /// L'immagine.
+    /// The image.
     pub image: Image,
-    /// Il centro, in celle da sinistra.
+    /// The centre, in cells from the left.
     pub x: f32,
-    /// Il centro, in celle dal basso.
+    /// The centre, in cells from the bottom.
     pub y: f32,
-    /// La larghezza, 1 = una cella.
+    /// The width, 1 = one cell.
     pub scale_x: f32,
-    /// L'altezza, 1 = una cella.
+    /// The height, 1 = one cell.
     pub scale_y: f32,
-    /// La rotazione in radianti, in senso antiorario.
+    /// The rotation in radians, anticlockwise.
     pub rotation: f32,
-    /// L'opacità, da 0 a 1.
+    /// The opacity, from 0 to 1.
     pub opacity: f32,
-    /// La luce che si somma all'immagine dove è opaca, da 0 a 1.
+    /// The light added to the image where it is opaque, from 0 to 1.
     pub light: f32,
-    /// Il colore per cui moltiplicare l'immagine: il bianco la lascia com'è.
+    /// The colour by which to multiply the image: white leaves it as it is.
     pub tint: [f32; 3],
-    /// Lo stato dei petali, se l'immagine è un fiore o un bocciolo con la brina.
+    /// The state of the petals, if the image is a blossom or a frosted bud.
     pub bloom: Bloom,
-    /// Il fiore, la sagoma o il petalo è quello della stagione precedente ([`Background::previous`])
-    /// invece che di quella in corso: durante l'onda del cambio di stagione, finché il vento non lo
-    /// ha trasformato.
+    /// The blossom, silhouette or petal is the one of the previous season ([`Background::previous`])
+    /// instead of the current one: during the season-change wave, until the wind has transformed
+    /// it.
     pub previous: bool,
 }
 
 impl Sprite {
-    /// L'immagine con il centro in (x, y): grande una cella, dritta, opaca, senza luce né tinta;
-    /// se è un fiore, aperto e fermo.
+    /// The image centred at (x, y): one cell large, upright, opaque, without light or tint; if it
+    /// is a blossom, open and still.
     #[must_use]
     pub const fn new(image: Image, x: f32, y: f32) -> Self {
         Self {
@@ -93,76 +93,76 @@ impl Sprite {
         }
     }
 
-    /// La stessa immagine, ingrandita di `scale` in larghezza e in altezza.
+    /// The same image, scaled by `scale` in width and in height.
     #[must_use]
     pub const fn scaled(self, scale: f32) -> Self {
         Self { scale_x: scale, scale_y: scale, ..self }
     }
 }
 
-/// Lo stato dei petali di un fiore (ADR 0010): il presenter lo decide, il renderer lo applica
-/// petalo per petalo.
+/// The state of a blossom's petals (ADR 0010): the presenter decides it, the renderer applies it
+/// petal by petal.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Bloom {
-    /// Quanto sono aperti i petali: da 0, un bocciolo chiuso a coppa, a 1, aperti del tutto.
+    /// How open the petals are: from 0, a bud closed into a cup, to 1, fully open.
     pub open: f32,
-    /// Quanto il vento ha sfogliato il fiore: da 0, intatto, a 1, tutti i petali volati via. I petali
-    /// si staccano uno dopo l'altro, da destra, finché la sfoglia arriva a [`Bloom::DETACHED`]; poi
-    /// finiscono il volo.
+    /// How far the wind has stripped the blossom: from 0, intact, to 1, all petals flown away. The
+    /// petals come off one after the other, from the right, until the peel reaches
+    /// [`Bloom::DETACHED`]; then they finish their flight.
     pub peel: f32,
-    /// La fase del fremito dei petali, in secondi: `None` se i petali stanno fermi.
+    /// The phase of the petals' flutter, in seconds: `None` if the petals are still.
     pub flutter: Option<f32>,
-    /// Il riflesso di luce che attraversa il fiore: da 0, quando entra in alto a sinistra, a 1,
-    /// quando esce in basso a destra. `None` se non c'è.
+    /// The glint of light that crosses the blossom: from 0, when it enters at the top left, to 1,
+    /// when it leaves at the bottom right. `None` if there is none.
     pub shine: Option<f32>,
 }
 
 impl Bloom {
-    /// Il fiore aperto, intatto, fermo e senza riflesso.
+    /// The blossom open, intact, still and without glint.
     pub const OPEN: Self = Self { open: 1.0, peel: 0.0, flutter: None, shine: None };
-    /// A questa sfoglia anche l'ultimo petalo si è staccato.
+    /// At this peel even the last petal has come off.
     pub const DETACHED: f32 = 0.45;
 }
 
-/// Un fiore al passaggio dell'onda del cambio di stagione: si chiude a bocciolo, cambia forma e si
-/// riapre come il fiore dello stesso posto nella stagione nuova. Il colore del posto non cambia.
+/// A blossom as the season-change wave passes: it closes into a bud, changes shape and reopens as the
+/// blossom of the same slot in the new season. The colour of the slot does not change.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Morph {
-    /// Si vede ancora il fiore della stagione precedente ([`Background::previous`]).
+    /// The blossom of the previous season ([`Background::previous`]) is still shown.
     pub previous: bool,
-    /// Quanto sono aperti i petali, da 0 a 1, rispetto all'apertura che il fiore avrebbe.
+    /// How open the petals are, from 0 to 1, relative to the opening the blossom would have.
     pub open: f32,
-    /// La grandezza, rispetto a quella che il fiore avrebbe.
+    /// The size, relative to the one the blossom would have.
     pub scale: f32,
 }
 
 impl Morph {
-    /// Il fiore della stagione in corso, aperto e grande come sempre: l'onda è passata.
+    /// The blossom of the current season, open and as large as always: the wave has passed.
     pub const DONE: Self = Self { previous: false, open: 1.0, scale: 1.0 };
 }
 
-/// Le immagini del gioco.
+/// The game images.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Image {
-    /// Un fiore: i petali hanno lo stato di [`Sprite::bloom`].
+    /// A blossom: the petals have the state of [`Sprite::bloom`].
     Blossom(Variety),
-    /// La sagoma di dove atterrerà un fiore della coppia.
+    /// The silhouette of where a blossom of the pair will land.
     Ghost(Variety),
-    /// Lo stelo che collega due fiori uguali vicini: orizzontale, centrato tra i due.
+    /// The stem joining two matching neighbouring blossoms: horizontal, centred between the two.
     Bridge,
-    /// Un bocciolo con la brina: il vento lo sfoglia come un fiore, secondo [`Sprite::bloom`].
+    /// A frosted bud: the wind strips it like a blossom, according to [`Sprite::bloom`].
     Frost,
-    /// Un petalo che vola, con una delle tre forme.
+    /// A flying petal, with one of the three shapes.
     Petal(u8, Tint),
-    /// Un piccolo scoppio di stelline.
+    /// A small burst of little stars.
     Sparkle,
 }
 
-/// Il colore di un petalo.
+/// The colour of a petal.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Tint {
-    /// Il colore di un fiore.
+    /// The colour of a blossom.
     Blossom(Variety),
-    /// Il bianco della brina.
+    /// The white of the frost.
     Frost,
 }

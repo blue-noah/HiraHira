@@ -1,8 +1,8 @@
-//! Gioca una partita con un giocatore automatico e salva qualche frame in PNG, per controllare il
-//! disegno senza aprire la finestra. Come il gioco, la partita comincia nel giardino giapponese
-//! nella stagione vera di oggi (ADR 0022).
+//! Plays a game with an automatic player and saves a few frames as PNG, to check the drawing
+//! without opening the window. As in the game, play starts in the Japanese garden in today's
+//! real season (ADR 0022).
 //!
-//! `cargo run --release -p hirahira_render --example snapshot -- <cartella> [larghezza altezza]`
+//! `cargo run --release -p hirahira_render --example snapshot -- <folder> [width height]`
 
 mod autoplay;
 
@@ -16,14 +16,14 @@ use hirahira_garden::{Date, Season};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let arguments: Vec<String> = std::env::args().skip(1).collect();
-    let out = PathBuf::from(arguments.first().ok_or("manca la cartella")?);
+    let out = PathBuf::from(arguments.first().ok_or("missing folder")?);
     let width = arguments.get(1).map_or(Ok(2400), |value| value.parse())?;
     let height = arguments.get(2).map_or(Ok(1600), |value| value.parse())?;
     std::fs::create_dir_all(&out)?;
     let now = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs();
     let today = Date::from_unix_seconds(i64::try_from(now)?);
     let start = Season::on(0, today);
-    println!("oggi è il {today:?}: si comincia in {}", start.set().name);
+    println!("today is {today:?}: starting in {}", start.set().name);
     let mut session = Session::new(Rules::default(), 2026, start)?;
     let mut tick = 0_u32;
     let mut shots = 0_u32;

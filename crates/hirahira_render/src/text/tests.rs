@@ -1,4 +1,4 @@
-#![allow(clippy::float_cmp, reason = "i valori attesi sono calcolati con le stesse operazioni")]
+#![allow(clippy::float_cmp, reason = "the expected values are computed with the same operations")]
 
 use super::*;
 use crate::font::CAP_HEIGHT;
@@ -19,11 +19,11 @@ fn the_font_knows_printable_ascii_and_the_two_angle_quotes_in_order() {
     assert_eq!(codes, expected);
     assert_eq!(glyph('A'), Some(33));
     assert_eq!(glyph('é'), None);
-    assert!(KERNING.windows(2).all(|pair| (pair[0].0, pair[0].1) < (pair[1].0, pair[1].1)), "in ordine");
+    assert!(KERNING.windows(2).all(|pair| (pair[0].0, pair[0].1) < (pair[1].0, pair[1].1)), "in order");
     assert!(close(CAP_HEIGHT / UNITS_PER_EM, 0.65));
 }
 
-/// L'area con segno dei contorni orientati: i pieni contano, i buchi tolgono.
+/// The signed area of the oriented contours: fills add, holes subtract.
 fn filled_area(contours: &[Vec<Point>]) -> f32 {
     contours.iter().map(|contour| fill::area(contour)).sum()
 }
@@ -37,7 +37,7 @@ fn every_letter_is_filled_exactly_with_triangles_turning_left_and_a_fringe_aroun
         let filled = fill::fill(&contours);
         let points: usize = filled.contours.iter().map(Vec::len).sum();
         let (vertices, indices) = mesh(glyph);
-        assert_eq!(vertices.len(), 2 * points, "{:?}: un vertice dentro e uno fuori", glyph.code);
+        assert_eq!(vertices.len(), 2 * points, "{:?}: one vertex inside and one outside", glyph.code);
         assert_eq!(indices.len(), filled.triangles.len() + 6 * points, "{:?}", glyph.code);
         assert_eq!(range.len(), indices.len());
         let area: f32 = indices[..filled.triangles.len()]
@@ -45,7 +45,7 @@ fn every_letter_is_filled_exactly_with_triangles_turning_left_and_a_fringe_aroun
             .map(|corners| {
                 let [a, b, c] = [0, 1, 2].map(|at| vertices[corners[at] as usize].position);
                 let turn = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
-                assert!(turn >= -1e-7, "{:?}: un triangolo rovesciato", glyph.code);
+                assert!(turn >= -1e-7, "{:?}: a flipped triangle", glyph.code);
                 turn / 2.0
             })
             .sum();
@@ -53,21 +53,21 @@ fn every_letter_is_filled_exactly_with_triangles_turning_left_and_a_fringe_aroun
         assert!(expected >= 0.0);
         assert!(
             (area - expected).abs() <= 1e-3 * expected.max(1e-3),
-            "{:?}: {area} invece di {expected}",
+            "{:?}: {area} instead of {expected}",
             glyph.code
         );
         assert!(vertices[..points].iter().all(|vertex| vertex.coverage == 1.0));
         assert!(vertices[points..].iter().all(|vertex| vertex.coverage == 0.0));
     }
-    assert!(letters.ranges[0].is_empty(), "lo spazio non ha forma");
+    assert!(letters.ranges[0].is_empty(), "the space has no shape");
     assert!(letters.indices.iter().all(|index| (*index as usize) < letters.vertices.len()));
     let o = &letters.ranges[glyph('o').unwrap()];
-    assert!(o.start >= letters.ranges[glyph('n').unwrap()].end, "ogni lettera dopo quelle prima");
+    assert!(o.start >= letters.ranges[glyph('n').unwrap()].end, "every letter after the ones before");
 }
 
 #[test]
 fn the_fringe_points_away_from_the_ink() {
-    // La "o": un pieno e un buco. Fuori dal pieno è fuori dall'anello, fuori dal buco è dentro.
+    // The "o": a fill and a hole. Out of the fill is out of the ring, out of the hole is inside it.
     let o = &GLYPHS[glyph('o').unwrap()];
     let (vertices, _) = mesh(o);
     let filled = fill::fill(&o.contours.iter().map(|contour| outline(contour)).collect::<Vec<_>>());
@@ -84,21 +84,21 @@ fn the_fringe_points_away_from_the_ink() {
         let from = [vertex.position[0] - middle[0], vertex.position[1] - middle[1]];
         from[0] * vertex.outward[0] + from[1] * vertex.outward[1]
     };
-    assert!(vertices[..outer.len()].iter().all(|vertex| away(vertex) > 0.0), "fuori dal pieno");
+    assert!(vertices[..outer.len()].iter().all(|vertex| away(vertex) > 0.0), "out of the fill");
     let hole_vertices = &vertices[outer.len()..outer.len() + hole.len()];
-    assert!(hole_vertices.iter().all(|vertex| away(vertex) < 0.0), "dentro il buco");
+    assert!(hole_vertices.iter().all(|vertex| away(vertex) < 0.0), "into the hole");
 }
 
 #[test]
 fn a_corner_moves_along_its_bisector_far_enough_to_shift_both_sides_by_one() {
     let straight = miter([0.0, 0.0], [1.0, 0.0], [2.0, 0.0]);
-    assert!(close(straight[0], 0.0) && close(straight[1], -1.0), "a destra di chi va verso destra");
+    assert!(close(straight[0], 0.0) && close(straight[1], -1.0), "to the right of whoever goes right");
     let corner = miter([0.0, 0.0], [1.0, 0.0], [1.0, 1.0]);
-    assert!(close(corner[0], 1.0) && close(corner[1], -1.0), "in un angolo retto è lunga √2");
+    assert!(close(corner[0], 1.0) && close(corner[1], -1.0), "in a right angle it is √2 long");
     let sharp = miter([0.0, 0.0], [1.0, 0.0], [0.0, 0.05]);
-    assert!(close(sharp[0].hypot(sharp[1]), MITER_LIMIT), "in un angolo acuto non diventa una spina");
+    assert!(close(sharp[0].hypot(sharp[1]), MITER_LIMIT), "in a sharp corner it does not become a spike");
     let back = miter([0.0, 0.0], [1.0, 0.0], [0.0, 0.0]);
-    assert!(close(back[0], 0.0) && close(back[1], -1.0), "tornando indietro resta la normale del primo lato");
+    assert!(close(back[0], 0.0) && close(back[1], -1.0), "going back it stays the normal of the first side");
 }
 
 fn on(x: i16, y: i16) -> Node {
@@ -116,7 +116,7 @@ fn straight_contours_keep_their_points_in_em_without_repeating_any() {
     assert!(outline(&[]).is_empty());
     let rotated = [off(500, 1500), on(0, 0), on(1000, 0)];
     let points = outline(&rotated);
-    assert_eq!(points[0], [0.0, 0.0], "si parte dal primo punto sulla curva");
+    assert_eq!(points[0], [0.0, 0.0], "it starts from the first point on the curve");
 }
 
 #[test]
@@ -124,7 +124,7 @@ fn a_curve_breaks_into_more_pieces_the_more_it_bends() {
     let gentle = outline(&[on(0, 0), off(500, 20), on(1000, 0)]);
     let sharp = outline(&[on(0, 0), off(500, 1000), on(1000, 0)]);
     assert!(sharp.len() > gentle.len());
-    // Il punto a metà della curva sta a metà tra la corda e il controllo.
+    // The point halfway along the curve lies halfway between the chord and the control.
     let middle = sharp.iter().copied().find(|point| close(point[0], 0.5)).unwrap();
     assert!(close(middle[1], 0.5));
     assert!(f32::from(u16::try_from(sharp.len()).unwrap()) <= MOST_STEPS + 1.0);
@@ -134,7 +134,7 @@ fn a_curve_breaks_into_more_pieces_the_more_it_bends() {
 fn between_two_controls_the_curve_passes_halfway() {
     let points = outline(&[on(0, 0), off(0, 1000), off(1000, 1000), on(1000, 0)]);
     assert!(points.iter().any(|point| close(point[0], 0.5) && close(point[1], 1.0)), "{points:?}");
-    // Un contorno di soli controlli comincia a metà tra i primi due: un cerchio senza punti sulla curva.
+    // A contour of controls only starts halfway between the first two: a circle with no points on the curve.
     let ring = outline(&[off(0, 1000), off(1000, 1000), off(1000, 0), off(0, 0)]);
     assert_eq!(ring[0], [0.5, 1.0]);
     assert!(ring.iter().all(|point| (0.0..=1.0).contains(&point[0]) && (0.0..=1.0).contains(&point[1])));
@@ -144,18 +144,18 @@ fn between_two_controls_the_curve_passes_halfway() {
 #[test]
 fn a_line_follows_the_advances_the_kerning_and_the_tracking() {
     let av = Line::new("AV", 0.0);
-    assert!(close(av.width, advance('A') - 0.14 + advance('V')), "la crenatura di AV");
+    assert!(close(av.width, advance('A') - 0.14 + advance('V')), "the kerning of AV");
     assert_eq!(
         av.letters.iter().map(|(glyph, _)| *glyph).collect::<Vec<_>>(),
         [glyph('A').unwrap(), glyph('V').unwrap()]
     );
     assert!(close(av.letters[1].1, advance('A') - 0.14));
     let spaced = Line::new("AV", 0.1);
-    assert!(close(spaced.width, av.width + 0.1), "lo spazio in più va tra le lettere, non dopo l'ultima");
+    assert!(close(spaced.width, av.width + 0.1), "the extra space goes between letters, not after the last");
     let words = Line::new("a b", 0.0);
-    assert_eq!(words.letters.len(), 2, "lo spazio non ha forma");
+    assert_eq!(words.letters.len(), 2, "the space has no shape");
     assert!(close(words.letters[1].1, advance('a') + advance(' ') + kerning('a', ' ') + kerning(' ', 'b')));
-    assert_eq!(Line::new("aéb", 0.0), Line::new("ab", 0.0), "ciò che il font non conosce si salta");
+    assert_eq!(Line::new("aéb", 0.0), Line::new("ab", 0.0), "what the font does not know is skipped");
     assert_eq!(Line::new("", 0.0).width, 0.0);
 }
 

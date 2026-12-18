@@ -1,7 +1,7 @@
-//! L'onda del cambio di stagione (ADR 0018): un vento attraversa il campo da sinistra a destra e
-//! poi la tavoletta. Ogni fiore che raggiunge si chiude a bocciolo, cambia forma e si riapre come
-//! il fiore dello stesso posto nella stagione nuova. Il core non ne sa niente: un posto resta lo
-//! stesso posto, e il colore del posto non cambia.
+//! The season-change wave (ADR 0018): a wind crosses the field from left to right and then the
+//! tablet. Each blossom it reaches closes into a bud, changes shape and reopens as the blossom of
+//! the same slot in the new season. The core knows nothing of it: a slot stays the same slot, and
+//! the colour of the slot does not change.
 
 use hirahira_core::{Board, COLUMNS, Cell, Game, Phase, Position};
 
@@ -10,54 +10,54 @@ use crate::motion::{MORPH_TICKS, morph, scatter};
 use crate::particles::Particles;
 use crate::scene::{Bloom, Image, Morph, Sprite};
 
-/// In quanti tick il vento attraversa il campo, dal bordo sinistro al destro.
+/// In how many ticks the wind crosses the field, from the left edge to the right.
 const CROSSING_TICKS: f32 = 40.0;
-/// Dove stanno, più o meno, le due sedi della tavoletta, in celle dal bordo sinistro del campo
-/// (ADR 0016): il vento le raggiunge dopo il campo, alla stessa velocità.
+/// Where the two niches of the tablet roughly are, in cells from the left edge of the field
+/// (ADR 0016): the wind reaches them after the field, at the same speed.
 const PREVIEW_COLUMNS: [f32; 2] = [7.8, 9.1];
-/// Un fiore su tanti lascia andare un petalo della stagione che finisce, quando il vento lo
-/// raggiunge: un soffio appena accennato.
+/// One blossom in so many lets go of a petal of the ending season when the wind reaches it: a
+/// barely hinted breath.
 const SHED_ONE_IN: u32 = 3;
 
-/// Il tick dell'onda in cui il vento arriva a `x` celle dal bordo sinistro del campo.
+/// The wave tick at which the wind arrives `x` cells from the left edge of the field.
 fn arrival(x: f32) -> f32 {
     CROSSING_TICKS * x / f32::from(COLUMNS)
 }
 
-/// Il tick dell'onda in cui il vento arriva alla colonna della cella.
+/// The wave tick at which the wind arrives at the cell's column.
 fn column_arrival(position: Position) -> f32 {
     arrival(centre(position).0)
 }
 
-/// Dopo questi tick l'onda è passata anche sulla seconda sede della tavoletta.
-#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "una costante piccola e positiva")]
+/// After these ticks the wave has passed over the second niche of the tablet too.
+#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "a small, positive constant")]
 const END: u16 = (CROSSING_TICKS * PREVIEW_COLUMNS[1] / COLUMNS as f32 + MORPH_TICKS) as u16 + 1;
 
-/// L'onda in corso.
+/// The wave in progress.
 ///
-/// Un fiore cambia quando il vento lo tocca la prima volta, e da lì non torna mai indietro. La
-/// coppia si sposta, quindi l'onda ricorda quando l'ha toccata; quando la coppia si posa, i suoi
-/// fiori portano quel momento nella cella, e lo portano con sé se cadono.
+/// A blossom changes when the wind first touches it, and from then on it never goes back. The
+/// pair moves, so the wave remembers when it touched it; when the pair lands, its blossoms carry
+/// that moment into the cell, and take it with them if they fall.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Wave {
-    /// I tick dal cambio di stagione: l'onda parte insieme alla sfumatura dello sfondo e della
-    /// musica.
+    /// The ticks since the season change: the wave starts together with the fade of the background
+    /// and of the music.
     ticks: u16,
-    /// Il tick dell'onda in cui il vento ha toccato la coppia in gioco.
+    /// The wave tick at which the wind touched the pair in play.
     pair: f32,
-    /// Il tick dell'onda in cui il vento ha toccato il fiore di ogni cella.
+    /// The wave tick at which the wind touched the blossom of each cell.
     cells: [f32; CELLS],
 }
 
 impl Default for Wave {
-    /// Nessuna onda: è passata da un pezzo.
+    /// No wave: it passed long ago.
     fn default() -> Self {
         Self { ticks: END, ..Self::start() }
     }
 }
 
 impl Wave {
-    /// L'onda che parte con il cambio di stagione: ogni fiore aspetta il vento nella sua colonna.
+    /// The wave that starts with the season change: each blossom waits for the wind in its column.
     pub(super) fn start() -> Self {
         let mut cells = [0.0; CELLS];
         for position in Position::all() {
@@ -66,14 +66,14 @@ impl Wave {
         Self { ticks: 0, pair: f32::INFINITY, cells }
     }
 
-    /// Un tick in più.
+    /// One more tick.
     pub(super) fn tick(&mut self) {
         self.ticks = self.ticks.saturating_add(1).min(END);
     }
 
-    /// Dopo il tick: `before` e `phase` sono il campo e la fase prima del tick. Segue la coppia in
-    /// gioco, nuova se `fresh`, e i fiori che si posano o cadono; i fiori che il vento ha appena
-    /// toccato lasciano andare ogni tanto un petalo della stagione che finisce.
+    /// After the tick: `before` and `phase` are the field and the phase before the tick. Follows the
+    /// pair in play, new if `fresh`, and the blossoms that land or fall; the blossoms the wind has
+    /// just touched now and then let go of a petal of the ending season.
     pub(super) fn follow(
         &mut self,
         before: &Board,
@@ -108,8 +108,8 @@ impl Wave {
         }
     }
 
-    /// La coppia si è posata: le sue celle ricordano quando il vento l'ha toccata, se prima della
-    /// loro colonna.
+    /// The pair has landed: its cells remember when the wind touched it, if before their
+    /// column.
     fn land(&mut self, before: &Board, board: &Board) {
         for position in Position::all() {
             if before.cell(position).is_empty() && !board.cell(position).is_empty() {
@@ -118,9 +118,9 @@ impl Wave {
         }
     }
 
-    /// I fiori sospesi sono scesi di una riga, e il loro momento con loro.
+    /// The floating blossoms have gone down one row, and their moment with them.
     fn fall(&mut self, before: &Board) {
-        // Un fiore sospeso ha sempre una cella libera sotto.
+        // A floating blossom always has a free cell below.
         let falls: Vec<(Position, Position)> = Position::all()
             .filter(|position| before.is_floating(*position))
             .filter_map(|position| position.offset(0, -1).map(|below| (position, below)))
@@ -134,7 +134,7 @@ impl Wave {
         }
     }
 
-    /// Il fiore della cella `position`, al passaggio dell'onda.
+    /// The blossom of the cell `position`, as the wave passes.
     pub(super) fn cell(&self, sprite: Sprite, position: Position, alpha: f32) -> Sprite {
         match sprite.image {
             Image::Blossom(_) => turned(sprite, self.at(self.cells[index(position)], alpha)),
@@ -142,8 +142,8 @@ impl Wave {
         }
     }
 
-    /// Le sagome e i fiori della coppia, al passaggio dell'onda: i fiori della coppia cominciano a
-    /// `pair_from`, quelli prima sono le celle, già trasformate con [`Wave::cell`].
+    /// The silhouettes and the blossoms of the pair, as the wave passes: the pair's blossoms start at
+    /// `pair_from`, those before are the cells, already transformed with [`Wave::cell`].
     pub(super) fn pass_over(&self, sprites: &mut [Sprite], pair_from: usize, alpha: f32) {
         for (place, sprite) in sprites.iter_mut().enumerate() {
             let of_pair = match sprite.image {
@@ -157,12 +157,12 @@ impl Wave {
         }
     }
 
-    /// Come si vedono le due coppie della tavoletta.
+    /// How the two pairs of the tablet look.
     pub(super) fn preview(&self, alpha: f32) -> [Morph; 2] {
         PREVIEW_COLUMNS.map(|x| self.at(arrival(x), alpha))
     }
 
-    /// Il cambio di forma di un fiore toccato dal vento al tick `touched` dell'onda.
+    /// The change of shape of a blossom touched by the wind at wave tick `touched`.
     fn at(&self, touched: f32, alpha: f32) -> Morph {
         if self.ticks >= END {
             return Morph::DONE;
@@ -171,7 +171,7 @@ impl Wave {
     }
 }
 
-/// Il fiore `sprite` nella fase `morph` del cambio di forma.
+/// The blossom `sprite` at the `morph` stage of the change of shape.
 fn turned(sprite: Sprite, morph: Morph) -> Sprite {
     Sprite {
         scale_x: sprite.scale_x * morph.scale,

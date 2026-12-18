@@ -1,12 +1,12 @@
-//! Dai gesti ai pulsanti della partita (ADR 0019): un tocco ruota, due dita ruotano indietro, ogni
-//! cella trascinata in orizzontale sposta di una colonna e il dito trascinato in basso fa scendere
-//! più in fretta finché non si alza.
+//! From gestures to the game buttons (ADR 0019): a tap rotates, two fingers rotate back, every cell
+//! dragged horizontally moves by one column and the finger dragged down makes the pair come down
+//! faster until it lifts.
 //!
-//! Un trascinamento veloce può percorrere più colonne in un frame, e un frame lento può contenere
-//! molti tick. Per non perdere né raddoppiare niente, [`TouchPad::tick`] si chiede a ogni tick
-//! ([`Session::advance_with`](crate::Session::advance_with)): ogni pressione breve resta premuta
-//! esattamente un tick e lasciata il successivo, una dopo l'altra. Così il core la vede come un
-//! tasto premuto e lasciato, e la ripetizione automatica non parte mai.
+//! A fast drag can travel several columns in one frame, and a slow frame can contain many ticks. To
+//! neither lose nor double anything, [`TouchPad::tick`] is asked at every tick
+//! ([`Session::advance_with`](crate::Session::advance_with)): every short press stays pressed for
+//! exactly one tick and released for the next, one after the other. So the core sees it as a key
+//! pressed and released, and the auto-repeat never starts.
 
 use std::collections::VecDeque;
 
@@ -14,19 +14,19 @@ use hirahira_core::Buttons;
 
 use crate::gestures::{Direction, Gesture};
 
-/// I pulsanti premuti dai gesti.
+/// The buttons pressed by gestures.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct TouchPad {
-    /// Tenuti finché il dito non si alza.
+    /// Held until the finger lifts.
     held: Buttons,
-    /// Le pressioni brevi in attesa.
+    /// The short presses waiting.
     queue: VecDeque<Buttons>,
-    /// Vero nel tick dopo una pressione breve, che resta lasciato.
+    /// True in the tick after a short press, which stays released.
     resting: bool,
 }
 
 impl TouchPad {
-    /// Un gesto riconosciuto.
+    /// A recognised gesture.
     pub fn gesture(&mut self, gesture: Gesture) {
         match gesture {
             Gesture::Tap => self.queue.push_back(Buttons::ROTATE_CLOCKWISE),
@@ -35,20 +35,20 @@ impl TouchPad {
             Gesture::Step(Direction::Right) => self.queue.push_back(Buttons::RIGHT),
             Gesture::Drag(Direction::Down) => self.held = Buttons::SOFT_DROP,
             Gesture::Lift => self.held = Buttons::NONE,
-            // Non c'è la caduta istantanea: in alto non succede niente, e scendere è già tenuto.
-            // Tenere fermo un dito apre il menu: non è un pulsante della partita.
+            // There is no hard drop: upwards nothing happens, and going down is already held.
+            // Holding a finger still opens the menu: it is not a game button.
             Gesture::Drag(_) | Gesture::Step(Direction::Up | Direction::Down) | Gesture::Hold => {}
         }
     }
 
-    /// I pulsanti premuti nel prossimo tick.
+    /// The buttons pressed in the next tick.
     pub fn tick(&mut self) -> Buttons {
         let pressed = if self.resting { None } else { self.queue.pop_front() };
         self.resting = pressed.is_some();
         self.held.with(pressed.unwrap_or(Buttons::NONE))
     }
 
-    /// Dimentica tutto: in pausa o quando la finestra perde il fuoco.
+    /// Forgets everything: when paused or when the window loses focus.
     pub fn release_all(&mut self) {
         *self = Self::default();
     }

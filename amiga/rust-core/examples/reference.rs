@@ -1,4 +1,4 @@
-//! L'impronta della partita di riferimento sul computer che compila, da confrontare con l'Amiga.
+//! The fingerprint of the reference game on the build computer, to compare with the Amiga.
 
 fn main() {
     println!("{:08x}", hirahira_amiga_core::reference_game());

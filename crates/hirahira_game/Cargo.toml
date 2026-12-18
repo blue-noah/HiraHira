@@ -1,6 +1,6 @@
 [package]
 name = "hirahira_game"
-description = "L'applicazione di HiraHira: sessione a tick fissi, scena e animazioni"
+description = "HiraHira's application: fixed-tick session, scene and animations"
 version.workspace = true
 edition.workspace = true
 license-file.workspace = true

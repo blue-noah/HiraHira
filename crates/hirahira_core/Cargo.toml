@@ -1,6 +1,6 @@
 [package]
 name = "hirahira_core"
-description = "Regole di HiraHira: deterministiche, senza dipendenze, senza allocazioni"
+description = "HiraHira's rules: deterministic, with no dependencies and no allocations"
 version.workspace = true
 edition.workspace = true
 license-file.workspace = true

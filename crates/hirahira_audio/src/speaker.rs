@@ -1,5 +1,5 @@
-//! L'uscita audio con cpal: il sintetizzatore gira nel thread dell'audio e riceve i segnali da
-//! un canale, senza bloccare né allocare.
+//! The audio output with cpal: the synthesiser runs in the audio thread and receives the cues from
+//! a channel, without blocking or allocating.
 
 use core::fmt;
 use std::sync::mpsc::{Receiver, Sender, channel};
@@ -10,22 +10,22 @@ use hirahira_garden::Sound;
 use crate::cue::Cue;
 use crate::synth::Synth;
 
-/// L'audio non parte.
+/// The audio does not start.
 #[derive(Debug)]
 pub enum Error {
-    /// Non c'è un'uscita audio.
+    /// There is no audio output.
     NoDevice,
-    /// L'uscita non accetta campioni in virgola mobile.
+    /// The output does not accept floating-point samples.
     Unsupported,
-    /// Il sistema audio ha rifiutato.
+    /// The audio system refused.
     Backend(cpal::Error),
 }
 
 impl fmt::Display for Error {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::NoDevice => formatter.write_str("nessuna uscita audio"),
-            Self::Unsupported => formatter.write_str("formato audio non supportato"),
+            Self::NoDevice => formatter.write_str("no audio output"),
+            Self::Unsupported => formatter.write_str("unsupported audio format"),
             Self::Backend(error) => write!(formatter, "audio: {error}"),
         }
     }
@@ -39,7 +39,7 @@ enum Command {
     Ambience(bool),
 }
 
-/// Suona la musica e gli effetti del gioco.
+/// Plays the game's music and effects.
 pub struct Speaker {
     _stream: cpal::Stream,
     commands: Sender<Command>,
@@ -52,11 +52,11 @@ impl fmt::Debug for Speaker {
 }
 
 impl Speaker {
-    /// Apre l'uscita audio predefinita e comincia a suonare la musica della stagione `season`.
+    /// Opens the default audio output and starts playing the music of season `season`.
     ///
     /// # Errors
     ///
-    /// Vedi [`Error`].
+    /// See [`Error`].
     pub fn start(seed: u32, season: Sound) -> Result<Self, Error> {
         let device = cpal::default_host().default_output_device().ok_or(Error::NoDevice)?;
         let supported = device.default_output_config().map_err(Error::Backend)?;
@@ -88,18 +88,18 @@ impl Speaker {
         Ok(Self { _stream: stream, commands })
     }
 
-    /// Suona un segnale.
+    /// Plays a cue.
     pub fn cue(&self, cue: Cue) {
-        // Se il thread dell'audio si è fermato non c'è niente da fare: il gioco continua muto.
+        // If the audio thread has stopped there is nothing to do: the game goes on silent.
         let _ = self.commands.send(Command::Cue(cue));
     }
 
-    /// Il volume generale, da 0 a 1.
+    /// The master volume, from 0 to 1.
     pub fn set_volume(&self, volume: f32) {
         let _ = self.commands.send(Command::Volume(volume));
     }
 
-    /// Accende o spegne i suoni d'ambiente della stagione.
+    /// Turns the season's ambient sounds on or off.
     pub fn set_ambience(&self, on: bool) {
         let _ = self.commands.send(Command::Ambience(on));
     }

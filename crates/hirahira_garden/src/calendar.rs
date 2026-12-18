@@ -1,38 +1,38 @@
-//! Il calendario (ADR 0022): da un istante alla data, e dalla data alla stagione vera di
-//! un'arena, quella con cui comincia la partita.
+//! The calendar (ADR 0022): from an instant to the date, and from the date to the real season of
+//! an arena, the one the game starts with.
 //!
-//! Ogni stagione dichiara il mese in cui comincia nel luogo della sua arena. Così un'arena può
-//! avere da 2 a 6 stagioni, anche di lunghezze diverse, e nell'emisfero australe le stagioni
-//! cominciano semplicemente in altri mesi: non serve una regola per emisfero.
+//! Each season declares the month in which it begins in the place of its arena. So an arena can
+//! have from 2 to 6 seasons, even of different lengths, and in the southern hemisphere the seasons
+//! simply begin in other months: no rule per hemisphere is needed.
 
 use crate::catalogue::Arena;
 
-/// Un giorno del calendario gregoriano.
+/// A day of the Gregorian calendar.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Date {
-    /// L'anno.
+    /// The year.
     pub year: i32,
-    /// Il mese, da 1, gennaio, a 12, dicembre.
+    /// The month, from 1, January, to 12, December.
     pub month: u8,
-    /// Il giorno del mese, da 1.
+    /// The day of the month, from 1.
     pub day: u8,
 }
 
-/// I secondi di un giorno.
+/// The seconds in a day.
 const DAY: i64 = 86_400;
 
 impl Date {
-    /// Il giorno in cui cade l'istante `seconds`, contato in secondi dal primo gennaio 1970 a
-    /// mezzanotte, in tempo universale.
+    /// The day on which the instant `seconds` falls, counted in seconds from midnight on the first of
+    /// January 1970, in universal time.
     #[must_use]
     #[allow(
         clippy::cast_possible_truncation,
         clippy::cast_sign_loss,
-        reason = "mese e giorno sono piccoli e positivi; l'anno di una data vera sta in un i32"
+        reason = "month and day are small and positive; the year of a real date fits in an i32"
     )]
     pub const fn from_unix_seconds(seconds: i64) -> Self {
-        // L'algoritmo di Howard Hinnant, `civil_from_days`: le ere di 400 anni cominciano il primo
-        // marzo, così il giorno in più dei bisestili cade alla fine dell'anno.
+        // Howard Hinnant's algorithm, `civil_from_days`: the 400-year eras begin on the first of
+        // March, so the extra day of leap years falls at the end of the year.
         let days = seconds.div_euclid(DAY) + 719_468;
         let era = days.div_euclid(146_097);
         let of_era = days.rem_euclid(146_097);
@@ -47,8 +47,8 @@ impl Date {
 }
 
 impl Arena {
-    /// La stagione in corso il giorno `date` nel luogo dell'arena, come posizione in
-    /// [`Arena::seasons`]: quella cominciata più di recente, anche l'anno prima.
+    /// The season in progress on the day `date` in the place of the arena, as a position in
+    /// [`Arena::seasons`]: the one that began most recently, even the year before.
     #[must_use]
     pub fn season_on(&self, date: Date) -> usize {
         let month = i16::from(date.month);
@@ -67,7 +67,7 @@ mod tests {
         Date { year, month, day }
     }
 
-    /// Un'arena di prova con stagioni che cominciano in questi mesi.
+    /// A test arena with seasons that begin in these months.
     fn arena(seasons: &'static [SeasonSet]) -> Arena {
         Arena { seasons, ..JAPANESE_GARDEN }
     }
@@ -76,7 +76,7 @@ mod tests {
         SeasonSet { begins: month, name, ..japan::SPRING }
     }
 
-    /// Il nome della stagione in corso nell'arena quel giorno.
+    /// The name of the season in progress in the arena on that day.
     fn season(arena: &Arena, date: Date) -> &'static str {
         arena.seasons[arena.season_on(date)].name
     }
@@ -84,14 +84,14 @@ mod tests {
     #[test]
     fn an_instant_falls_on_its_day_in_universal_time() {
         assert_eq!(Date::from_unix_seconds(0), day(1970, 1, 1));
-        assert_eq!(Date::from_unix_seconds(DAY - 1), day(1970, 1, 1), "l'ultimo secondo del giorno");
+        assert_eq!(Date::from_unix_seconds(DAY - 1), day(1970, 1, 1), "the last second of the day");
         assert_eq!(Date::from_unix_seconds(DAY), day(1970, 1, 2));
-        assert_eq!(Date::from_unix_seconds(-1), day(1969, 12, 31), "prima del 1970");
+        assert_eq!(Date::from_unix_seconds(-1), day(1969, 12, 31), "before 1970");
         assert_eq!(Date::from_unix_seconds(1_797_292_800), day(2026, 12, 15));
-        assert_eq!(Date::from_unix_seconds(951_782_400), day(2000, 2, 29), "il 2000 è bisestile");
+        assert_eq!(Date::from_unix_seconds(951_782_400), day(2000, 2, 29), "2000 is a leap year");
         assert_eq!(Date::from_unix_seconds(951_868_800), day(2000, 3, 1));
         assert_eq!(Date::from_unix_seconds(4_107_456_000), day(2100, 2, 28));
-        assert_eq!(Date::from_unix_seconds(4_107_542_400), day(2100, 3, 1), "il 2100 non è bisestile");
+        assert_eq!(Date::from_unix_seconds(4_107_542_400), day(2100, 3, 1), "2100 is not a leap year");
         assert_eq!(Date::from_unix_seconds(1_709_164_800), day(2024, 2, 29));
         assert_eq!(Date::from_unix_seconds(1_735_689_599), day(2024, 12, 31));
         assert_eq!(Date::from_unix_seconds(1_735_689_600), day(2025, 1, 1));
@@ -144,7 +144,7 @@ mod tests {
 
     #[test]
     fn two_tropical_seasons_split_the_year_unevenly() {
-        // Un'arena fatta mentre gira il test, come una che arrivasse da un catalogo nuovo.
+        // An arena made while the test runs, like one that came from a new catalogue.
         let tropics = arena(Vec::leak(vec![begins(11, "Dry"), begins(5, "Rainy")]));
         let names: Vec<_> = (1..=12).map(|month| season(&tropics, day(2026, month, 1))).collect();
         assert_eq!(

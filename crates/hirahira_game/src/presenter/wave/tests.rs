@@ -6,7 +6,7 @@ use crate::session::{Session, TICK};
 use core::time::Duration;
 use hirahira_core::{AutoRepeat, Buttons, Event, Frost, Rules, Seasons, Speed, Timing, Varieties, Variety};
 
-/// Un fiore solo, tempi brevi, e la stagione che cambia alla prima catena.
+/// A single blossom, short timings, and the season that changes at the first chain.
 fn rules() -> Rules {
     let defaults = Rules::default();
     Rules {
@@ -42,7 +42,7 @@ fn until(session: &mut Session, buttons: Buttons, done: impl Fn(&Session) -> boo
         }
         tick(session, buttons);
     }
-    panic!("la partita non arriva dove serve");
+    panic!("the game does not get where it needs to");
 }
 
 fn playing(session: &Session) -> bool {
@@ -56,11 +56,11 @@ fn season_changed(session: &Session) -> bool {
 fn pivot_column(session: &Session) -> u8 {
     match session.game().phase() {
         Phase::Playing(pair) => pair.pivot().column.index(),
-        other => panic!("nessuna coppia in gioco: {other:?}"),
+        other => panic!("no pair in play: {other:?}"),
     }
 }
 
-/// Porta la prossima coppia, dritta, nella colonna e la lascia cadere.
+/// Brings the next pair, upright, to the column and drops it.
 fn drop_at(session: &mut Session, column: u8) {
     until(session, Buttons::NONE, playing);
     while pivot_column(session) != column {
@@ -71,13 +71,13 @@ fn drop_at(session: &mut Session, column: u8) {
     until(session, Buttons::SOFT_DROP, |session| session.events().contains(&Event::PairLocked));
 }
 
-/// La primavera finisce con la prima catena, nella colonna 2; restano due fiori nella colonna 0 e
-/// due nella 5. La sessione è al tick del cambio di stagione.
+/// Spring ends with the first chain, in column 2; two blossoms are left in column 0 and two in
+/// column 5. The session is at the tick of the season change.
 fn changing() -> Session {
     changing_with(rules())
 }
 
-/// Come [`changing`], con altre regole: nella colonna 2 cadono abbastanza coppie per un gruppo.
+/// Like [`changing`], with other rules: enough pairs for a group drop into column 2.
 fn changing_with(rules: Rules) -> Session {
     let pairs = rules.group_size.div_ceil(2);
     let mut session = Session::new(rules, 7, japan(0)).unwrap();
@@ -90,7 +90,7 @@ fn changing_with(rules: Rules) -> Session {
     session
 }
 
-/// I fiori fermi del campo nella colonna, dal basso.
+/// The resting blossoms of the field in the column, from the bottom.
 fn column(scene: &Scene, column: u8) -> Vec<Sprite> {
     let x = f32::from(column) + 0.5;
     scene
@@ -106,7 +106,7 @@ fn resting(session: &Session) -> Vec<Sprite> {
     [0, 5].iter().flat_map(|index| column(&scene, *index)).collect()
 }
 
-/// La coppia in gioco: gli ultimi due fiori prima dei petali.
+/// The pair in play: the last two blossoms before the petals.
 fn pair_blossoms(scene: &Scene) -> Vec<Sprite> {
     scene
         .sprites
@@ -126,11 +126,11 @@ fn the_wave_starts_with_the_fade_of_the_background_and_the_music() {
     assert_eq!(session.season(), japan(1));
     assert!(session.events().contains(&Event::SeasonChanged));
     let scene = session.scene();
-    assert!(close(scene.background.mix, 0.0), "lo sfondo comincia a sfumare adesso");
+    assert!(close(scene.background.mix, 0.0), "the background starts fading now");
     let flowers = resting(&session);
     assert_eq!(flowers.len(), 4);
     for flower in flowers {
-        assert!(flower.previous, "il vento non è ancora arrivato");
+        assert!(flower.previous, "the wind has not arrived yet");
         assert!(close(flower.bloom.open, 1.0) && flower.scale_x > 0.95);
     }
     assert_eq!(scene.preview_morph, [Morph { previous: true, ..Morph::DONE }; 2]);
@@ -145,14 +145,14 @@ fn halfway_the_blossoms_on_the_left_have_changed_and_those_on_the_right_still_wa
     let scene = session.scene();
     let left = column(&scene, 0);
     let right = column(&scene, 5);
-    assert!(left.iter().all(|flower| !flower.previous), "a sinistra il vento è passato");
+    assert!(left.iter().all(|flower| !flower.previous), "on the left the wind has passed");
     assert!(
         left.iter().all(|flower| flower.bloom.open < 0.9 && flower.scale_x < 1.0),
-        "e si stanno riaprendo"
+        "and they are reopening"
     );
     assert!(
         right.iter().all(|flower| flower.previous && close(flower.bloom.open, 1.0)),
-        "a destra non ancora"
+        "on the right not yet"
     );
     assert!(scene.preview_morph.iter().all(|morph| *morph == Morph { previous: true, ..Morph::DONE }));
 }
@@ -170,10 +170,10 @@ fn every_column_waits_for_the_wind_a_little_longer_than_the_one_on_its_left() {
         }
         tick(&mut session, Buttons::NONE);
     }
-    let [Some(left), Some(right)] = changed_at else { panic!("il vento non è passato: {changed_at:?}") };
+    let [Some(left), Some(right)] = changed_at else { panic!("the wind has not passed: {changed_at:?}") };
     let expected = CROSSING_TICKS * 5.0 / f32::from(COLUMNS);
-    assert!((f32::from(right - left) - expected).abs() <= 1.0, "{left} e {right}");
-    assert!(close(f32::from(left), (arrival(0.5) + 14.0).ceil()), "il fiore cambia quando è chiuso");
+    assert!((f32::from(right - left) - expected).abs() <= 1.0, "{left} and {right}");
+    assert!(close(f32::from(left), (arrival(0.5) + 14.0).ceil()), "the blossom changes when it is closed");
 }
 
 #[test]
@@ -185,13 +185,13 @@ fn a_blossom_closes_to_a_bud_but_keeps_its_place_and_its_size_never_drops_below_
             assert_eq!(
                 flower.image,
                 Image::Blossom(Variety::First),
-                "il posto, e il suo colore, non cambiano"
+                "the slot, and its colour, do not change"
             );
             smallest = smallest.min(flower.scale_x);
         }
         tick(&mut session, Buttons::NONE);
     }
-    assert!(smallest > 0.65 && smallest < 0.75, "il bocciolo: {smallest}");
+    assert!(smallest > 0.65 && smallest < 0.75, "the bud: {smallest}");
 }
 
 #[test]
@@ -206,7 +206,7 @@ fn when_the_wave_has_passed_everything_is_of_the_new_season_and_open() {
     assert_eq!(scene.preview_morph, [Morph::DONE; 2]);
     assert!(
         f32::from(END) < f32::from(super::super::SEASON_FADE_TICKS),
-        "l'onda finisce prima della sfumatura dello sfondo"
+        "the wave ends before the background fade"
     );
 }
 
@@ -215,9 +215,9 @@ fn the_ema_changes_after_the_garden_the_nearer_niche_first() {
     let mut session = changing();
     until(&mut session, Buttons::NONE, |session| !session.scene().preview_morph[0].previous);
     let scene = session.scene();
-    assert!(scene.preview_morph[1].previous, "la seconda sede è più lontana");
-    assert!(resting(&session).iter().all(|flower| !flower.previous), "il campo è già cambiato");
-    assert!(scene.preview_morph[0].scale < 0.75 && scene.preview_morph[0].open < 0.1, "si riapre adesso");
+    assert!(scene.preview_morph[1].previous, "the second niche is further away");
+    assert!(resting(&session).iter().all(|flower| !flower.previous), "the field has already changed");
+    assert!(scene.preview_morph[0].scale < 0.75 && scene.preview_morph[0].open < 0.1, "it reopens now");
     until(&mut session, Buttons::NONE, |session| !session.scene().preview_morph[1].previous);
 }
 
@@ -243,10 +243,10 @@ fn the_wave_stands_still_while_the_game_is_paused() {
     for _ in 0..10 {
         session.advance(Duration::from_millis(500), Buttons::NONE);
     }
-    assert_eq!(look(&session), before, "in pausa l'onda si ferma con il resto");
+    assert_eq!(look(&session), before, "while paused the wave stops with the rest");
     session.set_paused(false);
     tick(&mut session, Buttons::NONE);
-    assert_ne!(look(&session), before, "e riparte con la partita");
+    assert_ne!(look(&session), before, "and starts again with the game");
 }
 
 #[test]
@@ -257,13 +257,10 @@ fn the_new_pair_is_born_old_changes_when_the_wind_reaches_it_and_never_turns_bac
     let born = session.scene();
     let pair = pair_blossoms(&born);
     assert_eq!(pair.len(), 2);
-    assert!(pair.iter().all(|flower| flower.previous), "il vento non è ancora alla colonna 2");
+    assert!(pair.iter().all(|flower| flower.previous), "the wind is not at column 2 yet");
     let ghosts: Vec<_> =
         born.sprites.iter().filter(|sprite| matches!(sprite.image, Image::Ghost(_))).collect();
-    assert!(
-        !ghosts.is_empty() && ghosts.iter().all(|ghost| ghost.previous),
-        "la sagoma è quella della coppia"
-    );
+    assert!(!ghosts.is_empty() && ghosts.iter().all(|ghost| ghost.previous), "the silhouette is the pair's");
 
     until(&mut session, Buttons::NONE, |session| {
         pair_blossoms(&session.scene()).iter().all(|flower| !flower.previous)
@@ -271,7 +268,7 @@ fn the_new_pair_is_born_old_changes_when_the_wind_reaches_it_and_never_turns_bac
     let ghost =
         session.scene().sprites.iter().copied().find(|sprite| matches!(sprite.image, Image::Ghost(_)));
     assert!(!ghost.unwrap().previous);
-    // La coppia corre a destra, più veloce del vento: resta della stagione nuova.
+    // The pair runs to the right, faster than the wind: it stays of the new season.
     for _ in 0..12 {
         tick(&mut session, Buttons::RIGHT);
         assert!(pair_blossoms(&session.scene()).iter().all(|flower| !flower.previous));
@@ -304,7 +301,7 @@ fn the_wind_takes_a_few_petals_of_the_old_season_with_it() {
         tick(&mut session, Buttons::NONE);
         most = most.max(old_petals(&session.scene()));
     }
-    assert!(most >= 1 && most < resting(&session).len(), "un soffio, non una raffica: {most}");
+    assert!(most >= 1 && most < resting(&session).len(), "a breath, not a gust: {most}");
     let petal = session.scene().sprites.into_iter().find(|sprite| matches!(sprite.image, Image::Petal(..)));
     assert!(matches!(petal.unwrap().image, Image::Petal(_, Tint::Blossom(Variety::First))));
 }
@@ -329,7 +326,7 @@ fn without_a_season_change_there_is_no_wave() {
     assert_eq!(session.presenter().wave.ticks, END);
 }
 
-/// Il fiore fermo nella cella.
+/// The resting blossom in the cell.
 fn resting_at(session: &Session, column: u8, row: u8) -> Option<Sprite> {
     let (x, y) = (f32::from(column) + 0.5, f32::from(row) + 0.5);
     let scene = session.scene();
@@ -340,11 +337,12 @@ fn resting_at(session: &Session, column: u8, row: u8) -> Option<Sprite> {
 
 #[test]
 fn a_pair_that_lands_or_falls_during_the_wave_stays_of_the_new_season() {
-    // Gruppi da 5: la coppia divisa accanto ai due fiori della colonna 5 non si scioglie.
+    // Groups of 5: the split pair next to the two blossoms of column 5 does not clear.
     let slow = Speed { start_ticks_per_row: 12, ..rules().speed };
     let mut session = changing_with(Rules { group_size: 5, speed: slow, ..rules() });
     until(&mut session, Buttons::NONE, playing);
-    // A sinistra il vento la tocca quasi subito; poi va a destra, dove il vento non è ancora passato.
+    // On the left the wind touches it almost at once; then it goes right, where the wind has not
+    // passed yet.
     until(&mut session, Buttons::LEFT, |session| pivot_column(session) == 0);
     tick(&mut session, Buttons::ROTATE_CLOCKWISE);
     until(&mut session, Buttons::NONE, |session| {
@@ -352,15 +350,15 @@ fn a_pair_that_lands_or_falls_during_the_wave_stays_of_the_new_season() {
     });
     until(&mut session, Buttons::RIGHT, |session| pivot_column(session) == 4);
     until(&mut session, Buttons::SOFT_DROP, |session| session.events().contains(&Event::PairLocked));
-    assert!(resting_at(&session, 5, 2).is_some_and(|flower| !flower.previous), "si posa già cambiato");
+    assert!(resting_at(&session, 5, 2).is_some_and(|flower| !flower.previous), "it lands already changed");
     until(&mut session, Buttons::NONE, |session| resting_at(session, 4, 0).is_some());
     let landed = session.presenter().wave.ticks;
-    assert!(f32::from(landed) < arrival(4.5) + 14.0, "la colonna 4 non sarebbe ancora cambiata: {landed}");
+    assert!(f32::from(landed) < arrival(4.5) + 14.0, "column 4 would not have changed yet: {landed}");
     for _ in landed..END {
         for (column, row) in [(4, 0), (5, 2)] {
             assert!(
                 !resting_at(&session, column, row).unwrap().previous,
-                "({column}, {row}) non torna indietro"
+                "({column}, {row}) does not turn back"
             );
         }
         tick(&mut session, Buttons::NONE);

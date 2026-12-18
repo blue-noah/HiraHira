@@ -1,54 +1,54 @@
-//! Gli eventi di un tick: ciò che è successo, per suoni ed effetti fuori dal core.
+//! The events of a tick: what happened, for sounds and effects outside the core.
 
-/// Qualcosa che è successo durante un tick.
+/// Something that happened during a tick.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Event {
-    /// Una nuova coppia è entrata nel campo.
+    /// A new pair has entered the field.
     PairSpawned,
-    /// La coppia si è spostata di una colonna.
+    /// The pair has shifted by one column.
     PairShifted,
-    /// La coppia ha ruotato.
+    /// The pair has rotated.
     PairRotated,
-    /// La coppia si è fermata e i suoi fiori sono ora nel campo.
+    /// The pair has stopped and its blossoms are now in the field.
     PairLocked,
-    /// La caduta automatica è diventata più veloce.
+    /// The automatic fall has become faster.
     SpeedIncreased,
-    /// Una raffica sta portando via dei fiori.
+    /// A gust is carrying some blossoms away.
     Cleared {
-        /// L'anello della catena, da 1.
+        /// The link of the chain, from 1.
         chain: u8,
-        /// Quanti fiori porta via.
+        /// How many blossoms it carries away.
         blossoms: u8,
-        /// Quanti boccioli con la brina si sciolgono.
+        /// How many buds with frost thaw.
         frost: u8,
-        /// I punti guadagnati.
+        /// The points earned.
         points: u32,
     },
-    /// La catena è finita.
+    /// The chain has ended.
     ChainEnded {
-        /// Quante raffiche ha avuto.
+        /// How many gusts it had.
         length: u8,
     },
-    /// Dei boccioli con la brina sono entrati dall'alto.
+    /// Some buds with frost have come in from the top.
     FrostDropped {
-        /// Quanti.
+        /// How many.
         count: u8,
     },
-    /// Il campo si è riempito: una raffica lo spazza e la stagione finisce.
+    /// The field has filled up: a gust sweeps it and the season ends.
     SeasonOver,
-    /// È cominciata una nuova stagione. Quale si vede lo decide la presentazione, dall'arena e da
-    /// quante stagioni sono passate (ADR 0022).
+    /// A new season has begun. Which one is shown is decided by the presentation, from the arena and
+    /// from how many seasons have passed (ADR 0022).
     SeasonChanged,
 }
 
-/// Gli eventi di un tick, in ordine. Capacità fissa, per non allocare.
+/// The events of a tick, in order. Fixed capacity, so as not to allocate.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Events {
     items: [Event; CAPACITY],
     len: usize,
 }
 
-/// Un tick produce al massimo sei eventi: la capacità lascia margine.
+/// A tick produces at most six events: the capacity leaves a margin.
 const CAPACITY: usize = 16;
 
 impl Default for Events {
@@ -58,24 +58,24 @@ impl Default for Events {
 }
 
 impl Events {
-    /// Gli eventi in ordine.
+    /// The events in order.
     pub fn iter(&self) -> impl Iterator<Item = Event> + '_ {
         self.items[..self.len].iter().copied()
     }
 
-    /// Quanti eventi.
+    /// How many events.
     #[must_use]
     pub const fn len(&self) -> usize {
         self.len
     }
 
-    /// Vero se non ci sono eventi.
+    /// True if there are no events.
     #[must_use]
     pub const fn is_empty(&self) -> bool {
         self.len == 0
     }
 
-    /// Vero se l'evento c'è.
+    /// True if the event is present.
     #[must_use]
     pub fn contains(&self, event: Event) -> bool {
         self.iter().any(|item| item == event)

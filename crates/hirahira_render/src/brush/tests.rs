@@ -1,4 +1,4 @@
-#![allow(clippy::float_cmp, reason = "i valori attesi sono esatti")]
+#![allow(clippy::float_cmp, reason = "the expected values are exact")]
 
 use super::*;
 
@@ -12,10 +12,10 @@ fn the_texture_comes_with_every_smaller_version_down_to_one_pixel() {
 #[test]
 fn the_texture_is_always_the_same_grey_with_light_and_dark_strokes() {
     let levels = texture();
-    assert_eq!(levels, texture(), "seme fisso");
+    assert_eq!(levels, texture(), "fixed seed");
     let base = &levels[0];
     let mean = base.iter().map(|value| u32::from(*value)).sum::<u32>() / 65_536;
-    assert!((115..=141).contains(&mean), "in media resta grigio neutro: {mean}");
+    assert!((115..=141).contains(&mean), "on average it stays neutral grey: {mean}");
     assert!(base.iter().any(|value| *value < 80) && base.iter().any(|value| *value > 176));
     assert!(levels[8][0].abs_diff(128) < 16);
 }
@@ -27,10 +27,10 @@ fn a_stroke_that_leaves_one_side_comes_back_from_the_other() {
     let stroke =
         Stroke { start: [15.5, 10.0], bend: 0.0, length: 10.0, width: 3.0, target: 255.0, strength: 1.0 };
     stroke.paint(&mut canvas, side);
-    assert_eq!(canvas[12 * side + 15], 255.0, "dentro la pennellata");
-    assert_eq!(canvas[12 * side], 255.0, "rientra da sinistra");
-    assert_eq!(canvas[2 * side + 15], 255.0, "rientra dall'alto");
-    assert_eq!(canvas[5 * side + 8], NEUTRAL, "lontano non tocca");
+    assert_eq!(canvas[12 * side + 15], 255.0, "inside the brush stroke");
+    assert_eq!(canvas[12 * side], 255.0, "comes back in from the left");
+    assert_eq!(canvas[2 * side + 15], 255.0, "comes back in from the top");
+    assert_eq!(canvas[5 * side + 8], NEUTRAL, "far away it does not touch");
 }
 
 #[test]

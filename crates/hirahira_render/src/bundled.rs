@@ -1,6 +1,6 @@
-//! Gli sfondi inclusi nel programma, per macOS (ADR 0007 e 0017): l'adapter della porta
-//! [`Gallery`] che non scarica niente. Nel browser questo modulo non c'è, e i dipinti non pesano
-//! sul wasm.
+//! The backgrounds bundled in the program, for macOS (ADR 0007 and 0017): the adapter of the
+//! [`Gallery`] port that downloads nothing. In the browser this module is absent, and the paintings
+//! add no weight to the wasm.
 
 use core::future::{Future, ready};
 
@@ -10,16 +10,16 @@ use crate::gpu::Error;
 use crate::painting::{Gallery, Painting};
 use crate::qoi;
 
-/// Ogni QOI di `assets/build`, dal nome del file, senza estensione, ai suoi byte: la tabella la
-/// scrive `build.rs`, e un dipinto nuovo ci entra da sé.
+/// Every QOI of `assets/build`, from the file name, without extension, to its bytes: the table is
+/// written by `build.rs`, and a new painting gets into it by itself.
 const PAINTINGS: &[(&str, &[u8])] = include!(concat!(env!("OUT_DIR"), "/paintings.rs"));
 
-/// La galleria degli sfondi inclusi nel programma: ogni dipinto è subito pronto.
+/// The gallery of the backgrounds bundled in the program: every painting is ready at once.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Bundled;
 
 impl Bundled {
-    /// I byte del QOI che si chiama `file`, se è nel programma.
+    /// The bytes of the QOI named `file`, if it is in the program.
     fn find(file: &str) -> Option<&'static [u8]> {
         PAINTINGS.iter().find(|(name, _)| *name == file).map(|(_, bytes)| *bytes)
     }
@@ -47,8 +47,8 @@ mod tests {
         let web = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/build/web");
         for season in Season::all() {
             let file = season.set().backdrop.file;
-            assert!(Bundled::find(file).is_some(), "{file}.qoi è nel programma");
-            assert!(web.join(format!("{file}.webp")).is_file(), "{file}.webp si scarica nel browser");
+            assert!(Bundled::find(file).is_some(), "{file}.qoi is in the program");
+            assert!(web.join(format!("{file}.webp")).is_file(), "{file}.webp is downloaded in the browser");
         }
         assert_eq!(Bundled::find("atlantis"), None);
         assert_eq!(Error::Missing("atlantis").to_string(), "manca il dipinto atlantis");
@@ -60,7 +60,7 @@ mod tests {
             let Painting::Pixels(image) = block_on(Bundled.painting(season)).unwrap();
             assert_eq!((image.width, image.height), (1280, 720));
             assert_eq!(image.pixels.len(), 4 * 1280 * 720);
-            assert!(image.pixels.chunks(4).all(|pixel| pixel[3] == 255), "uno sfondo è tutto opaco");
+            assert!(image.pixels.chunks(4).all(|pixel| pixel[3] == 255), "a background is fully opaque");
         }
     }
 

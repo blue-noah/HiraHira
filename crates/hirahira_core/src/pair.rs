@@ -1,19 +1,19 @@
-//! La coppia di fiori che cade: spostamenti e rotazioni.
+//! The falling pair of blossoms: shifts and rotations.
 
 use crate::board::Board;
 use crate::geometry::{Column, Position, ROWS, Row};
 use crate::variety::{Cell, Variety};
 
-/// Dove sta il fiore che ruota rispetto a quello fisso.
+/// Where the rotating blossom sits relative to the fixed one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Orientation {
-    /// Sopra.
+    /// Above.
     Up,
-    /// A destra.
+    /// To the right.
     Right,
-    /// Sotto.
+    /// Below.
     Down,
-    /// A sinistra.
+    /// To the left.
     Left,
 }
 
@@ -36,7 +36,7 @@ impl Orientation {
         }
     }
 
-    /// Spostamento del fiore che ruota rispetto a quello fisso: colonne a destra, righe in alto.
+    /// Offset of the rotating blossom relative to the fixed one: columns to the right, rows up.
     const fn offset(self) -> (i8, i8) {
         match self {
             Self::Up => (0, 1),
@@ -46,7 +46,7 @@ impl Orientation {
         }
     }
 
-    /// Se la rotazione è bloccata, la coppia prova a spostarsi di una cella in questa direzione.
+    /// If the rotation is blocked, the pair tries to move one cell in this direction.
     const fn kick(self) -> Option<(i8, i8)> {
         match self {
             Self::Up => None,
@@ -57,33 +57,33 @@ impl Orientation {
     }
 }
 
-/// Il verso di una rotazione.
+/// The direction of a rotation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Rotation {
     Clockwise,
     CounterClockwise,
 }
 
-/// I due fiori di una coppia.
+/// The two blossoms of a pair.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct PairKinds {
-    /// Il fiore fisso, attorno a cui ruota l'altro.
+    /// The fixed blossom, around which the other rotates.
     pub pivot: Variety,
-    /// Il fiore che ruota.
+    /// The rotating blossom.
     pub satellite: Variety,
 }
 
-/// Un fiore e la cella in cui atterra.
+/// A blossom and the cell where it lands.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Landing {
-    /// La cella.
+    /// The cell.
     pub position: Position,
-    /// Il fiore.
+    /// The blossom.
     pub blossom: Variety,
 }
 
 impl Landing {
-    /// Scende finché sotto c'è una cella libera e non occupata da `taken`.
+    /// Moves down as long as the cell below is free and not taken by `taken`.
     fn dropped(self, board: &Board, taken: Option<Position>) -> Self {
         let mut position = self.position;
         for _ in 0..ROWS {
@@ -96,7 +96,7 @@ impl Landing {
     }
 }
 
-/// La coppia di fiori controllata dal giocatore.
+/// The pair of blossoms controlled by the player.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Pair {
     kinds: PairKinds,
@@ -105,38 +105,38 @@ pub struct Pair {
     orientation: Orientation,
 }
 
-/// La cella da cui entra il fiore fisso: terza colonna, riga visibile più alta.
+/// The cell where the fixed blossom comes in: third column, highest visible row.
 const SPAWN: Position = match Column::new(2) {
     Some(column) => Position::new(column, Row::TOP_VISIBLE),
-    None => panic!("il campo ha almeno tre colonne"),
+    None => panic!("the field has at least three columns"),
 };
 
 impl Pair {
-    /// I due fiori della coppia.
+    /// The two blossoms of the pair.
     #[must_use]
     pub const fn kinds(&self) -> PairKinds {
         self.kinds
     }
 
-    /// La cella del fiore fisso.
+    /// The cell of the fixed blossom.
     #[must_use]
     pub const fn pivot(&self) -> Position {
         self.pivot
     }
 
-    /// La cella del fiore che ruota.
+    /// The cell of the rotating blossom.
     #[must_use]
     pub const fn satellite(&self) -> Position {
         self.satellite
     }
 
-    /// Dove sta il fiore che ruota rispetto a quello fisso.
+    /// Where the rotating blossom sits relative to the fixed one.
     #[must_use]
     pub const fn orientation(&self) -> Orientation {
         self.orientation
     }
 
-    /// La cella in cui la coppia entra nel campo: se è occupata, la stagione finisce.
+    /// The cell where the pair enters the field: if it is taken, the season ends.
     #[must_use]
     pub const fn spawn_position() -> Position {
         SPAWN
@@ -171,7 +171,7 @@ impl Pair {
         })
     }
 
-    /// Dove atterrerebbero i due fiori se la coppia cadesse ora: prima quello più in basso.
+    /// Where the two blossoms would land if the pair fell now: the lower one first.
     #[must_use]
     pub fn landing(self, board: &Board) -> [Landing; 2] {
         let pivot = Landing { position: self.pivot, blossom: self.kinds.pivot };

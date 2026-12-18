@@ -1,30 +1,30 @@
-//! I suoni d'ambiente: rari e quieti, uno per stagione. Uccellini in primavera, cicale d'estate,
-//! grilli in autunno, vento e una campana lontana d'inverno.
+//! The ambient sounds: rare and quiet, one per season. Little birds in spring, cicadas in summer,
+//! crickets in autumn, wind and a distant bell in winter.
 
 use crate::notes::frequency;
 use crate::voice::{Envelope, Note, Timbre};
 
-/// Il sottofondo di una stagione.
+/// The background sound of a season.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Ambience {
-    /// Brevi frasi di cinguettii.
+    /// Short phrases of chirps.
     Birds,
-    /// Il ronzio delle cicale, che si gonfia e si placa.
+    /// The buzz of the cicadas, which swells and subsides.
     Cicadas,
-    /// Il trillo dei grilli campanella (suzumushi).
+    /// The trill of bell crickets (suzumushi).
     Crickets,
-    /// Vento leggero e, ogni tanto, una campana lontana.
+    /// Light wind and, now and then, a distant bell.
     Snow,
 }
 
-/// Al massimo tanti suoni comincia l'ambiente in una volta.
+/// At most this many sounds the ambience starts at once.
 pub(crate) const BURST: usize = 4;
 
-/// Decide quando suona l'ambiente e che cosa.
+/// Decides when the ambience sounds, and what.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Nature {
     ambience: Ambience,
-    /// I secondi che mancano al prossimo suono.
+    /// The seconds left until the next sound.
     until: f32,
     random: u32,
 }
@@ -36,13 +36,13 @@ impl Nature {
         nature
     }
 
-    /// Cambia stagione: il primo suono arriva dopo un'attesa intera.
+    /// Changes season: the first sound comes after a full wait.
     pub(crate) fn set(&mut self, ambience: Ambience) {
         self.ambience = ambience;
         self.until = self.wait();
     }
 
-    /// Avanza di `step` secondi: i suoni da cominciare.
+    /// Advances by `step` seconds: the sounds to start.
     pub(crate) fn advance(&mut self, step: f32) -> [Option<Note>; BURST] {
         self.until -= step;
         if self.until > 0.0 {
@@ -57,7 +57,7 @@ impl Nature {
         }
     }
 
-    /// Quanto aspettare fino al prossimo suono, in secondi.
+    /// How long to wait until the next sound, in seconds.
     fn wait(&mut self) -> f32 {
         let (shortest, longest) = match self.ambience {
             Ambience::Birds => (6.0, 14.0),
@@ -68,7 +68,7 @@ impl Nature {
         self.between(shortest, longest)
     }
 
-    /// Da 2 a 4 cinguettii in fila, dallo stesso ramo.
+    /// From 2 to 4 chirps in a row, from the same branch.
     fn birds(&mut self) -> [Option<Note>; BURST] {
         let count = 2 + self.below(3);
         let pan = self.between(-0.8, 0.8);
@@ -88,7 +88,7 @@ impl Nature {
         notes
     }
 
-    /// Una o due cicale che cantano qualche secondo.
+    /// One or two cicadas singing for a few seconds.
     fn cicadas(&mut self) -> [Option<Note>; BURST] {
         let mut notes = [None; BURST];
         for note in notes.iter_mut().take(1 + self.below(2)) {
@@ -104,7 +104,7 @@ impl Nature {
         notes
     }
 
-    /// Da 1 a 3 trilli di grillo.
+    /// From 1 to 3 cricket trills.
     fn crickets(&mut self) -> [Option<Note>; BURST] {
         let mut notes = [None; BURST];
         let pitch = self.between(4_200.0, 4_700.0);
@@ -124,7 +124,7 @@ impl Nature {
         notes
     }
 
-    /// Un soffio di vento o, una volta su tre, una campana lontana nella tonalità dell'inverno.
+    /// A breath of wind or, one time in three, a distant bell in the key of winter.
     fn snow(&mut self) -> [Option<Note>; BURST] {
         let pan = self.between(-0.5, 0.5);
         let note = if self.below(3) == 0 {
@@ -156,26 +156,26 @@ impl Nature {
         self.random
     }
 
-    /// Un numero da 0 a `count - 1`.
+    /// A number from 0 to `count - 1`.
     fn below(&mut self, count: u32) -> usize {
         usize::try_from(self.next() % count).unwrap_or(0)
     }
 
-    /// Un numero tra `low` e `high`.
+    /// A number between `low` and `high`.
     fn between(&mut self, low: f32, high: f32) -> f32 {
         let unit = f32::from(u16::try_from(self.next() >> 16).unwrap_or(0)) / 65_535.0;
         low + (high - low) * unit
     }
 }
 
-/// La campana lontana dell'inverno: un mi grave.
+/// The distant bell of winter: a low E.
 const DISTANT_BELL: i32 = 52;
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    /// I suoni di `seconds` secondi d'ambiente.
+    /// The sounds of `seconds` seconds of ambience.
     fn listen(nature: &mut Nature, seconds: f32) -> Vec<Note> {
         let mut heard = Vec::new();
         let mut time = 0.0;
@@ -191,7 +191,7 @@ mod tests {
         let heard = listen(&mut Nature::new(Ambience::Birds, 3), 120.0);
         assert!(heard.iter().all(|note| note.timbre == Timbre::Chirp));
         let phrases = heard.iter().filter(|note| note.delay == 0.0).count();
-        assert!((8..=20).contains(&phrases), "{phrases} frasi in due minuti");
+        assert!((8..=20).contains(&phrases), "{phrases} phrases in two minutes");
         assert!(heard.len() >= 2 * phrases && heard.len() <= 4 * phrases);
         assert!(heard.iter().all(|note| (2_600.0..=3_400.0).contains(&note.frequency)));
     }
@@ -218,7 +218,7 @@ mod tests {
         let bells = heard.iter().filter(|note| note.timbre == Timbre::Bell).count();
         let winds = heard.iter().filter(|note| note.timbre == Timbre::Wind).count();
         assert_eq!(bells + winds, heard.len());
-        assert!(bells > 0 && winds > bells, "{bells} campane, {winds} venti");
+        assert!(bells > 0 && winds > bells, "{bells} bells, {winds} winds");
         assert!(heard.iter().filter(|note| note.timbre == Timbre::Bell).all(|bell| bell.frequency < 200.0));
     }
 

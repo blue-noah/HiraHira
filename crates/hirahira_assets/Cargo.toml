@@ -1,6 +1,6 @@
 [package]
 name = "hirahira_assets"
-description = "Prepara gli sfondi di HiraHira in QOI, e gli asset dell'Amiga in IFF ILBM"
+description = "Prepares HiraHira's backgrounds in QOI, and the Amiga's assets in IFF ILBM"
 version.workspace = true
 edition.workspace = true
 license-file.workspace = true
@@ -11,7 +11,7 @@ rust-version.workspace = true
 name = "hirahira-assets"
 path = "src/main.rs"
 
-# Strumento di build: può usare librerie, il gioco no (ADR 0006).
+# Build tool: it may use libraries, the game may not (ADR 0006).
 [dependencies]
 hirahira_garden.workspace = true
 image = { version = "0.25.10", default-features = false, features = ["jpeg", "png", "qoi"] }

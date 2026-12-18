@@ -1,81 +1,81 @@
-//! Dai tocchi sullo schermo ai gesti (ADR 0019). Il riconoscitore è una macchina a stati pura:
-//! riceve le dita che si posano, si muovono e si alzano, con il loro tempo, e restituisce gesti
-//! che non sanno niente della partita. [`TouchPad`](crate::TouchPad) li traduce in pulsanti; con il
-//! menu aperto i tocchi vanno al menu, e un dito tenuto fermo a lungo lo apre (ADR 0020).
+//! From touches on the screen to gestures (ADR 0019). The recogniser is a pure state machine: it
+//! receives the fingers that land, move and lift, with their time, and returns gestures that know
+//! nothing about the game. [`TouchPad`](crate::TouchPad) translates them into buttons; with the menu
+//! open the touches go to the menu, and a finger held still for a long time opens it (ADR 0020).
 //!
-//! I gesti sono relativi e valgono su tutto lo schermo: conta quanto si muove il dito, non dove si
-//! posa. Le misure sono in punti, i pixel CSS del browser.
+//! Gestures are relative and apply to the whole screen: what counts is how far the finger moves, not
+//! where it lands. Measurements are in points, the browser's CSS pixels.
 
 use core::time::Duration;
 
-/// Sotto questo movimento, in punti, un dito è fermo.
+/// Below this movement, in points, a finger is still.
 pub const TAP_SLOP: f32 = 10.0;
-/// Un dito fermo che si alza entro questo tempo è un tocco; più tardi non è niente.
+/// A still finger that lifts within this time is a tap; later it is nothing.
 pub const TAP_TIME: Duration = Duration::from_millis(200);
-/// Un dito solo che resta fermo almeno questo tempo è tenuto: [`Gesture::Hold`].
+/// A single finger that stays still for at least this time is held: [`Gesture::Hold`].
 pub const HOLD_TIME: Duration = Duration::from_millis(600);
 
-/// Che cosa fa un dito.
+/// What a finger does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Finger {
-    /// Si posa.
+    /// Lands.
     Down,
-    /// Si muove.
+    /// Moves.
     Moved,
-    /// Si alza.
+    /// Lifts.
     Up,
-    /// Il sistema lo ha tolto, per esempio per una chiamata.
+    /// The system took it away, for example for a call.
     Cancelled,
 }
 
-/// Un dito in un istante.
+/// A finger at an instant.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Touch {
-    /// Lo stesso finché il dito resta sullo schermo.
+    /// The same while the finger stays on the screen.
     pub id: u64,
-    /// Che cosa fa.
+    /// What it does.
     pub finger: Finger,
-    /// Dove sta, in punti da sinistra.
+    /// Where it is, in points from the left.
     pub x: f32,
-    /// Dove sta, in punti dall'alto.
+    /// Where it is, in points from the top.
     pub y: f32,
-    /// Quando, da un istante qualsiasi purché sempre lo stesso.
+    /// When, from any instant as long as it is always the same one.
     pub time: Duration,
 }
 
-/// Una direzione sullo schermo.
+/// A direction on the screen.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Direction {
-    /// Verso sinistra.
+    /// Towards the left.
     Left,
-    /// Verso destra.
+    /// Towards the right.
     Right,
-    /// Verso l'alto.
+    /// Upwards.
     Up,
-    /// Verso il basso.
+    /// Downwards.
     Down,
 }
 
-/// Un gesto riconosciuto.
+/// A recognised gesture.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Gesture {
-    /// Un dito si è posato e alzato in fretta, senza muoversi.
+    /// A finger landed and lifted quickly, without moving.
     Tap,
-    /// Due dita si sono posate insieme e alzate in fretta, senza muoversi.
+    /// Two fingers landed together and lifted quickly, without moving.
     TwoFingerTap,
-    /// Un dito ha cominciato a trascinare in questa direzione. Fino a [`Gesture::Lift`] il
-    /// trascinamento resta su questo asse: l'altro si ignora.
+    /// A finger started dragging in this direction. Until [`Gesture::Lift`] the drag stays on this
+    /// axis: the other one is ignored.
     Drag(Direction),
-    /// Il dito che trascina ha percorso un'altra cella in questa direzione.
+    /// The dragging finger has travelled another cell in this direction.
     Step(Direction),
-    /// Il dito che trascinava si è alzato.
+    /// The finger that was dragging has lifted.
     Lift,
-    /// Un dito solo è rimasto fermo per [`HOLD_TIME`]: arriva mentre è ancora giù, e quando si
-    /// alza non ne viene altro.
+    /// A single finger stayed still for [`HOLD_TIME`]: it arrives while the finger is still down,
+    /// and nothing else comes when it lifts.
     Hold,
 }
 
-/// L'asse di un trascinamento.
+/// The axis of a drag.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Axis {
     Horizontal,
@@ -83,12 +83,12 @@ enum Axis {
 }
 
 impl Axis {
-    /// L'asse su cui il dito si è mosso di più; a pari merito vince l'orizzontale.
+    /// The axis along which the finger moved more; on a tie the horizontal one wins.
     fn of(dx: f32, dy: f32) -> Self {
         if dx.abs() >= dy.abs() { Self::Horizontal } else { Self::Vertical }
     }
 
-    /// La coordinata su questo asse.
+    /// The coordinate on this axis.
     const fn along(self, x: f32, y: f32) -> f32 {
         match self {
             Self::Horizontal => x,
@@ -96,7 +96,7 @@ impl Axis {
         }
     }
 
-    /// La direzione su questo asse: avanti è a destra o in basso.
+    /// The direction on this axis: forwards is right or down.
     const fn direction(self, forwards: bool) -> Direction {
         match (self, forwards) {
             (Self::Horizontal, true) => Direction::Right,
@@ -107,7 +107,7 @@ impl Axis {
     }
 }
 
-/// Dove e quando si è posato un dito.
+/// Where and when a finger landed.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Landing {
     id: u64,
@@ -116,25 +116,25 @@ struct Landing {
     time: Duration,
 }
 
-/// A che punto è il gesto.
+/// How far along the gesture is.
 #[derive(Clone, Debug, PartialEq)]
 enum State {
-    /// Nessun dito.
+    /// No finger.
     Idle,
-    /// Una o due dita posate e ancora ferme: può diventare un tocco o un trascinamento.
-    /// `late` diventa vero se un dito è rimasto giù troppo a lungo per un tocco.
+    /// One or two fingers landed and still motionless: it can become a tap or a drag.
+    /// `late` becomes true if a finger stayed down too long for a tap.
     Pending { landings: Vec<Landing>, late: bool },
-    /// Un dito trascina su un asse. `anchor` è dove è stato fatto l'ultimo passo.
+    /// A finger drags along an axis. `anchor` is where the last step was made.
     Dragging { id: u64, axis: Axis, anchor: f32 },
-    /// Il gesto non vale niente: troppe dita, due dita trascinate, un dito tolto dal sistema o il
-    /// trascinamento già finito. Si aspetta che si alzino tutte.
+    /// The gesture counts for nothing: too many fingers, two fingers dragged, a finger taken away by
+    /// the system or the drag already over. It waits for all of them to lift.
     Spent,
 }
 
-/// Il riconoscitore dei gesti.
+/// The gesture recogniser.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Gestures {
-    /// Le dita sullo schermo adesso.
+    /// The fingers on the screen now.
     down: Vec<u64>,
     state: State,
 }
@@ -146,8 +146,8 @@ impl Default for Gestures {
 }
 
 impl Gestures {
-    /// Un dito si è posato, mosso o alzato; `cell` è il lato di una cella del campo, in punti.
-    /// Restituisce i gesti che ne vengono, spesso nessuno.
+    /// A finger landed, moved or lifted; `cell` is the side of a field cell, in points.
+    /// Returns the gestures that result, often none.
     pub fn touch(&mut self, touch: Touch, cell: f32) -> Vec<Gesture> {
         let mut gestures = Vec::new();
         match touch.finger {
@@ -158,8 +158,8 @@ impl Gestures {
         gestures
     }
 
-    /// Il tempo è arrivato a `time` senza che le dita si muovessero: se un dito solo è fermo da
-    /// almeno [`HOLD_TIME`], è tenuto. Va chiesto spesso, per esempio a ogni frame.
+    /// Time has reached `time` without the fingers moving: if a single finger has been still for at
+    /// least [`HOLD_TIME`], it is held. To be asked often, for example every frame.
     pub fn wait(&mut self, time: Duration) -> Option<Gesture> {
         let State::Pending { landings, .. } = &self.state else { return None };
         let [landing] = landings.as_slice() else { return None };
@@ -170,8 +170,8 @@ impl Gestures {
         Some(Gesture::Hold)
     }
 
-    /// Dimentica tutte le dita, quando la finestra perde il fuoco: quelle ancora sullo schermo non
-    /// contano più, finché non si alzano e si posano di nuovo.
+    /// Forgets all the fingers, when the window loses focus: those still on the screen no longer
+    /// count, until they lift and land again.
     pub fn reset(&mut self) {
         *self = Self::default();
     }
@@ -185,9 +185,9 @@ impl Gestures {
         match &mut self.state {
             State::Idle => self.state = State::Pending { landings: vec![landing], late: false },
             State::Pending { landings, .. } if landings.len() == 1 => landings.push(landing),
-            // Un terzo dito: non è un gesto che conosciamo.
+            // A third finger: not a gesture we know.
             State::Pending { .. } => self.state = State::Spent,
-            // Un dito in più mentre se ne trascina uno non cambia niente.
+            // An extra finger while one is dragging changes nothing.
             State::Dragging { .. } | State::Spent => {}
         }
     }
@@ -201,7 +201,7 @@ impl Gestures {
                     return;
                 }
                 if landings.len() > 1 {
-                    // Due dita che si muovono non sono un gesto che conosciamo.
+                    // Two moving fingers are not a gesture we know.
                     self.state = State::Spent;
                     return;
                 }
@@ -238,7 +238,7 @@ impl Gestures {
             State::Idle | State::Dragging { .. } | State::Spent => {}
         }
         if self.down.is_empty() {
-            // Le dita di un tocco si sono alzate tutte, in tempo.
+            // The fingers of a tap have all lifted, in time.
             if let State::Pending { landings, late: false } = &self.state {
                 gestures.push(if landings.len() == 1 { Gesture::Tap } else { Gesture::TwoFingerTap });
             }
@@ -247,9 +247,9 @@ impl Gestures {
     }
 }
 
-/// Un passo per ogni cella percorsa da `anchor`, dove è stato fatto l'ultimo. Per tornare indietro
-/// di un passo il dito deve ripercorrere tutta la cella: un dito che trema sul confine non fa
-/// avanti e indietro.
+/// One step for every cell travelled from `anchor`, where the last one was made. To go back one step
+/// the finger must travel the whole cell again: a finger trembling on the boundary does not go back
+/// and forth.
 fn steps(axis: Axis, anchor: &mut f32, position: f32, cell: f32, gestures: &mut Vec<Gesture>) {
     let cell = cell.max(1.0);
     loop {

@@ -1,4 +1,4 @@
-// Sfondi e pannelli: un quadrilatero per istanza, quattro vertici in striscia generati dall'indice.
+// Backgrounds and panels: one quad per instance, four strip vertices generated from the index.
 
 struct Instance {
     @location(0) centre: vec2<f32>,
@@ -38,7 +38,7 @@ fn vertex_main(@builtin(vertex_index) index: u32, instance: Instance) -> Varying
 @fragment
 fn fragment_main(in: Varying) -> @location(0) vec4<f32> {
     let colour = textureSample(image, image_sampler, in.uv) * in.colour;
-    // In pausa il colore si spegne verso il suo grigio (Rec. 709, come in `frame.rs`).
+    // When paused the colour fades towards its grey (Rec. 709, as in `frame.rs`).
     let grey = dot(colour.rgb, vec3<f32>(0.2126, 0.7152, 0.0722));
     return vec4<f32>(mix(colour.rgb, vec3<f32>(grey), in.grey), colour.a);
 }
