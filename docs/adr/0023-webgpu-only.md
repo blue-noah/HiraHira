@@ -1,39 +1,39 @@
-# 23. Nel browser solo WebGPU
+# 23. WebGPU only in the browser
 
-## Stato
+## Status
 
-Accettata il 15 dicembre 2026. Provata in Chromium con WebGPU, senza `navigator.gpu` e con un adattatore che manca solo dentro il wasm, anche in emulazione di un iPhone. Supera in parte gli ADR 0009 e 0017.
+Accepted on 15 December 2026. Tested in Chromium with WebGPU, without `navigator.gpu` and with an adapter that is missing only inside the wasm, also in iPhone emulation. Supersedes in part ADRs 0009 and 0017.
 
-## Contesto
+## Context
 
-Nel browser wgpu sceglieva WebGPU quando c'era una GPU, e altrimenti ripiegava su WebGL 2 (ADR 0009). Il ripiego aveva un prezzo:
+In the browser wgpu chose WebGPU when there was a GPU, and otherwise fell back to WebGL 2 (ADR 0009). The fallback had a price:
 
-- per WebGL 2 il wasm conteneva wgpu-core, wgpu-hal e naga, che traduce il WGSL in GLSL: tre quarti del codice. Il wasm pesava 2,17 MB, 0,72 MB con brotli;
-- i limiti del dispositivo erano quelli di WebGL 2;
-- la copia di un `ImageBitmap` seguiva le regole di `texSubImage2D` (ADR 0017);
-- ogni modifica al disegno andava provata due volte.
+- for WebGL 2 the wasm contained wgpu-core, wgpu-hal and naga, which translates WGSL into GLSL: three quarters of the code. The wasm weighed 2.17 MB, 0.72 MB with brotli;
+- the device limits were those of WebGL 2;
+- the copy of an `ImageBitmap` followed the rules of `texSubImage2D` (ADR 0017);
+- every change to the drawing had to be tested twice.
 
-Nel 2026 WebGPU c'è in Chrome ed Edge, in Safari 26 su Mac, iPhone e iPad, e in Firefox dove è attivo. L'utente ha deciso di togliere WebGL 2.
+In 2026 WebGPU is in Chrome and Edge, in Safari 26 on Mac, iPhone and iPad, and in Firefox where it is enabled. The user decided to remove WebGL 2.
 
-## Decisione
+## Decision
 
-- **wgpu nel wasm ha solo la funzionalità `webgpu`**, con `wgsl` e `std`. Senza `webgl` non ci sono wgpu-core, wgpu-hal e naga: il WGSL va com'è al browser.
-- **L'istanza è `wgpu::Instance::new`.** Non serve più `new_instance_with_webgpu_detection`, che sceglieva tra WebGPU e WebGL 2.
-- **I limiti del dispositivo sono `wgpu::Limits::default()`**, quelli che ogni adattatore WebGPU garantisce, alzati alla risoluzione che la GPU permette. Valgono anche per Metal su macOS.
-- **Gli sfondi si copiano con `copyExternalImageToTexture`** (ADR 0017). La copia resta com'era: tutta l'immagine, dritta, con l'alfa non premoltiplicato. Non è più un vincolo di WebGL 2, ma è ciò che serve.
-- **Gli indici restano come sono.** Le forme dei fiori e le lettere stanno ciascuna in un solo buffer, con gli indici che contano già i vertici delle forme prima. Era nato perché WebGL 2 non sa spostare l'inizio dei vertici; funziona anche con WebGPU, e non si riscrive.
-- **Senza WebGPU la pagina lo dice.** `web/site/play.html`, prima di caricare il gioco, controlla `navigator.gpu` e chiede un adattatore con `requestAdapter()`. Se manca l'uno o l'altro, al posto del gioco c'è un biglietto in inglese, con i colori e i caratteri della home page:
-  - dice che il gioco richiede un browser con WebGPU: Chrome o Edge, Safari 26 o successivi, Firefox dove WebGPU è attivo;
-  - ha un pulsante che torna alla home page;
-  - il motivo va in console come avviso.
-- **Anche un errore nel wasm arriva alla pagina.** Se il gioco si ferma (`App::fail`), per esempio perché il wasm non ottiene l'adattatore, `platform::halt` lo scrive in console e, nel browser, manda alla finestra l'evento `hirahira-halt`, con l'errore nel `detail`. La pagina lo ascolta e mostra lo stesso biglietto: niente pagina vuota. Su macOS `halt` scrive solo l'errore.
-- **Se il wasm non si carica**, per esempio senza rete, il biglietto dice che il gioco non si è aperto e invita a ricaricare la pagina.
+- **wgpu in the wasm has only the `webgpu` feature**, with `wgsl` and `std`. Without `webgl` there are no wgpu-core, wgpu-hal and naga: the WGSL goes to the browser as it is.
+- **The instance is `wgpu::Instance::new`.** `new_instance_with_webgpu_detection`, which chose between WebGPU and WebGL 2, is no longer needed.
+- **The device limits are `wgpu::Limits::default()`**, those that every WebGPU adapter guarantees, raised to the resolution the GPU allows. They also apply to Metal on macOS.
+- **The backgrounds are copied with `copyExternalImageToTexture`** (ADR 0017). The copy stays as it was: the whole image, upright, with non-premultiplied alpha. It is no longer a WebGL 2 constraint, but it is what is needed.
+- **The indices stay as they are.** The blossom shapes and the letters are each in a single buffer, with indices that already count the vertices of the preceding shapes. It came about because WebGL 2 cannot shift the start of the vertices; it also works with WebGPU, and is not rewritten.
+- **Without WebGPU the page says so.** `web/site/play.html`, before loading the game, checks `navigator.gpu` and requests an adapter with `requestAdapter()`. If either is missing, instead of the game there is a card in English, with the colours and typefaces of the home page:
+  - it says that the game requires a browser with WebGPU: Chrome or Edge, Safari 26 or later, Firefox where WebGPU is enabled;
+  - it has a button that goes back to the home page;
+  - the reason goes to the console as a warning.
+- **An error in the wasm also reaches the page.** If the game stops (`App::fail`), for example because the wasm does not get the adapter, `platform::halt` writes it to the console and, in the browser, sends the `hirahira-halt` event to the window, with the error in the `detail`. The page listens for it and shows the same card: no blank page. On macOS `halt` only writes the error.
+- **If the wasm does not load**, for example without a network, the card says that the game did not open and invites the player to reload the page.
 
-## Conseguenze
+## Consequences
 
-- Il wasm scende da 2,17 MB a 0,55 MB: da 0,91 MB a 0,25 MB con gzip, da 0,72 MB a 0,21 MB con brotli. Il JavaScript di wasm-bindgen scende da 157 KB a 102 KB, 15 KB con brotli.
-- Il primo caricamento, con la pagina, il JavaScript, il wasm e il primo sfondo, passa da circa 0,85 MB a circa 0,33 MB con brotli d'inverno, 0,38 MB in primavera.
-- I browser senza WebGPU non giocano più. Sono soprattutto Safari prima della versione 26, Firefox dove WebGPU non è ancora attivo e i dispositivi con GPU o driver esclusi dal browser. Vedono il biglietto invece del gioco.
-- Il disegno si prova solo con WebGPU nel browser e con Metal su macOS.
-- `hirahira` usa da `web-sys` anche `CustomEvent`, `CustomEventInit`, `Event` ed `EventTarget`, per l'evento `hirahira-halt`. Non sono dipendenze nuove (ADR 0006).
-- Il biglietto e l'evento non si testano in CI. Si provano con Playwright sulla build, togliendo `navigator.gpu` con uno script iniziale o facendo fallire solo la seconda richiesta dell'adattatore.
+- The wasm drops from 2.17 MB to 0.55 MB: from 0.91 MB to 0.25 MB with gzip, from 0.72 MB to 0.21 MB with brotli. The wasm-bindgen JavaScript drops from 157 KB to 102 KB, 15 KB with brotli.
+- The first load, with the page, the JavaScript, the wasm and the first background, goes from about 0.85 MB to about 0.33 MB with brotli in winter, 0.38 MB in spring.
+- Browsers without WebGPU can no longer play. They are mainly Safari before version 26, Firefox where WebGPU is not yet enabled and devices with GPUs or drivers excluded by the browser. They see the card instead of the game.
+- Drawing is tested only with WebGPU in the browser and with Metal on macOS.
+- `hirahira` also uses `CustomEvent`, `CustomEventInit`, `Event` and `EventTarget` from `web-sys`, for the `hirahira-halt` event. They are not new dependencies (ADR 0006).
+- The card and the event are not tested in CI. They are tested with Playwright on the build, removing `navigator.gpu` with an initial script or making only the second adapter request fail.

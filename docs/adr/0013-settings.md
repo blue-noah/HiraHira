@@ -1,35 +1,35 @@
-# 13. Impostazioni e salvataggio
+# 13. Settings and saving
 
-## Stato
+## Status
 
-Accettata.
+Accepted.
 
-## Contesto
+## Context
 
-Il giocatore deve poter scegliere la difficoltà, e le sue scelte devono restare tra una partita e l'altra, su macOS e nel browser (piano `seasonal-blossoms.md`). Le regole della partita sono parametriche (ADR 0004) e il core non deve sapere da dove vengono.
+The player must be able to choose the difficulty, and their choices must persist from one game to the next, on macOS and in the browser (plan `seasonal-blossoms.md`). The game rules are parametric (ADR 0004) and the core must not know where they come from.
 
-## Decisione
+## Decision
 
-- La difficoltà ha due impostazioni indipendenti:
-  - **fiori in gioco**, da 2 a 6: `Varieties { initial: N, max: N, add_one_every_seasons: 0 }`, quindi il numero resta lo stesso per tutta la partita;
-  - **velocità**, `Pace`, 5 livelli dalla brezza alla tempesta. Ogni livello è un preset di `Speed` e il terzo è la velocità di prima.
+- The difficulty has two independent settings:
+  - **blossoms in play**, from 2 to 6: `Varieties { initial: N, max: N, add_one_every_seasons: 0 }`, so the number stays the same for the whole game;
+  - **speed**, `Pace`, 5 levels from breeze to storm. Every level is a preset of `Speed` and the third is the previous speed.
 
-  Le 25 combinazioni producono regole valide, e un test lo verifica.
-- Le impostazioni ricordano anche il suono, i suoni d'ambiente (ADR 0014) e l'arena (ADR 0022).
-- `Settings` vive in `hirahira_game` e produce le `Rules`. La porta `SettingsStore` (`load`, `save`) ha un adapter per piattaforma nell'app:
-  - su macOS un file in `~/Library/Application Support/HiraHira/settings.toml`;
-  - nel browser il `localStorage` della pagina.
-- Il formato è TOML. Senza dipendenze (ADR 0006) scriviamo e leggiamo solo il sottoinsieme che serve: un commento, `version = 1`, chiavi semplici con numeri, `true`/`false` e, per l'arena, la sua chiave tra virgolette (`arena = "japanese-garden"`). Una chiave sconosciuta o un valore fuori dai limiti lascia il valore predefinito, un'altra versione si ignora: un file rovinato non impedisce mai di giocare.
-- Nel browser `web-sys` diventa una dipendenza diretta, con le sole funzioni `Storage` e `Window`. Era già tra le dipendenze di wgpu e winit.
-- Le impostazioni si cambiano nel menu (piano `seasonal-blossoms.md`, sezione 6), che compare all'avvio e si apre con Esc durante la partita, mettendola in pausa:
-  - le righe sono Blossoms, Pace, Ambience, Sound e Play, e Garden tra Pace e Ambience quando le arene sono più di una (ADR 0022), ognuna con il nome e il valore scritti in inglese e un'immagine sotto (ADR 0021); su e giù scelgono la riga, sinistra e destra cambiano il valore, invio o spazio su Play avviano e sull'ambiente o sul suono li accendono o li spengono, Esc torna alla partita;
-  - con il mouse il passaggio sceglie la riga e il clic fa ciò che fa un tocco; su uno schermo touch si toccano i segni ‹ ›, il valore o l'immagine della scelta, e un tocco lungo apre il menu durante la partita (ADR 0020);
-  - ogni scelta si salva subito con `SettingsStore`;
-  - all'uscita, se le scelte hanno cambiato le regole o l'arena comincia una partita nuova, altrimenti la partita riprende.
-- Restano due scorciatoie: M accende e spegne il suono, anche nel menu, dove cambia anche la riga Sound; P mette in pausa. I tasti provvisori di prima (da 2 a 6, V, N) non ci sono più.
-- Lo stato del menu (riga scelta, valori, transizioni) è il modulo `menu` di `hirahira_game`: è puro, coperto dai test, e dice cosa disegnare (`MenuView`). L'app lo collega alla tastiera, al mouse, ai tocchi e al salvataggio; il renderer lo appende come un secondo rotolo davanti alla partita (ADR 0016).
+  The 25 combinations produce valid rules, and a test checks it.
+- The settings also remember the sound, the ambient sounds (ADR 0014) and the arena (ADR 0022).
+- `Settings` lives in `hirahira_game` and produces the `Rules`. The `SettingsStore` port (`load`, `save`) has one adapter per platform in the app:
+  - on macOS a file in `~/Library/Application Support/HiraHira/settings.toml`;
+  - in the browser the page's `localStorage`.
+- The format is TOML. Without dependencies (ADR 0006) we write and read only the subset we need: a comment, `version = 1`, simple keys with numbers, `true`/`false` and, for the arena, its key in quotes (`arena = "japanese-garden"`). An unknown key or an out-of-range value leaves the default value, another version is ignored: a damaged file never prevents playing.
+- In the browser `web-sys` becomes a direct dependency, with only the `Storage` and `Window` features. It was already among the dependencies of wgpu and winit.
+- Settings are changed in the menu (plan `seasonal-blossoms.md`, section 6), which appears at startup and opens with Esc during the game, pausing it:
+  - the rows are Blossoms, Pace, Ambience, Sound and Play, plus Garden between Pace and Ambience when there is more than one arena (ADR 0022), each with its name and value written in English and a picture below (ADR 0021); up and down choose the row, left and right change the value, Enter or Space on Play starts the game and on ambience or sound turns them on or off, Esc returns to the game;
+  - with the mouse, hovering chooses the row and a click does what a tap does; on a touch screen you tap the ‹ › signs, the value or the picture of the choice, and a long press opens the menu during the game (ADR 0020);
+  - every choice is saved immediately with `SettingsStore`;
+  - on leaving, if the choices have changed the rules or the arena a new game starts, otherwise the game resumes.
+- Two shortcuts remain: M turns the sound on and off, in the menu too, where it also changes the Sound row; P pauses. The earlier provisional keys (2 to 6, V, N) are gone.
+- The menu state (chosen row, values, transitions) is the `menu` module of `hirahira_game`: it is pure, covered by tests, and says what to draw (`MenuView`). The app connects it to the keyboard, the mouse, touches and saving; the renderer hangs it as a second scroll in front of the game (ADR 0016).
 
-## Conseguenze
+## Consequences
 
-- Il punteggio per ora non dipende dalla difficoltà. Prima di confrontare punteggi tra giocatori servirà un moltiplicatore.
-- Con le impostazioni predefinite i fiori in gioco sono 4 per tutta la partita. Prima erano 4 e diventavano 5 dalla seconda stagione. `Rules::default()` non cambia, quindi la partita di riferimento del core resta identica.
+- For now the score does not depend on the difficulty. Before comparing scores between players a multiplier will be needed.
+- With the default settings there are 4 blossoms in play for the whole game. Before, there were 4 and they became 5 from the second season. `Rules::default()` does not change, so the core's reference game stays identical.

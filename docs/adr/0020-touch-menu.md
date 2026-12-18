@@ -1,52 +1,52 @@
-# 20. Il menu al tocco e con il mouse
+# 20. The menu by touch and with the mouse
 
-## Stato
+## Status
 
-Accettata. Provata in Chromium con l'emulazione di un iPhone (390 × 844, eventi touch via CDP, fattore di scala 1 come nell'ADR 0019). Non ancora provata su un iPhone vero. Il testo, il mouse e i tocchi sulle parole sono venuti dopo, con l'ADR 0021, e sono provati anche in Chromium con il mouse, con WebGPU e, finché c'era, con WebGL 2 (ADR 0023). Estende gli ADR 0013, 0016 e 0019.
+Accepted. Tested in Chromium with iPhone emulation (390 × 844, touch events via CDP, scale factor 1 as in ADR 0019). Not yet tested on a real iPhone. The text, the mouse and taps on the words came later, with ADR 0021, and are also tested in Chromium with the mouse, with WebGPU and, while it existed, with WebGL 2 (ADR 0023). Extends ADRs 0013, 0016 and 0019.
 
-## Contesto
+## Context
 
-Il menu senza testo (ADR 0013, piano `seasonal-blossoms.md`, sezione 6) si usava solo da tastiera: su un telefono le impostazioni non si potevano cambiare. L'ADR 0019 proponeva di tradurre i gesti relativi in frecce, ma nel menu ogni scelta è già un'immagine: toccarla è più diretto che contare passi.
+The menu without text (ADR 0013, plan `seasonal-blossoms.md`, section 6) could only be used from the keyboard: on a phone the settings could not be changed. ADR 0019 proposed translating the relative gestures into arrows, but in the menu every choice is already a picture: tapping it is more direct than counting steps.
 
-Per aprire il menu durante la partita serve un gesto che la partita non usa. Il tocco con due dita gira all'indietro, e un trascinamento sposta o fa scendere.
+To open the menu during the game a gesture is needed that the game does not use. The two-finger tap rotates backwards, and a drag moves or drops.
 
-Il rotolo del menu, appeso al centro, copriva a metà la tavoletta: il punteggio sporgeva dal suo bordo.
+The menu scroll, hung in the centre, half covered the tablet: the score stuck out from its edge.
 
-## Decisione
+## Decision
 
-- **Il tocco diretto.** Con il menu aperto i tocchi vanno al menu, non al `TouchPad`. Un tocco sceglie la riga in cui cade e, se cade su un'immagine, fa subito ciò che vuol dire:
+- **Direct touch.** With the menu open, taps go to the menu, not to the `TouchPad`. A tap chooses the row it falls in and, if it falls on a picture, immediately does what that picture means:
 
-  | Si tocca | Che cosa fa |
+  | Tapped | What it does |
   | --- | --- |
-  | Un fiore | diventa l'ultimo in gioco: il terzo vuol dire tre fiori; il primo e il secondo ne danno due, il minimo |
-  | Una foglia di bambù | dà la sua velocità: la prima è la brezza, la quinta la tempesta |
-  | L'uccellino | lo sveglia o lo addormenta, con i suoni d'ambiente |
-  | La coppia di "gioca" | avvia la partita, o la riprende |
+  | A blossom | it becomes the last one in play: the third means three blossoms; the first and the second give two, the minimum |
+  | A bamboo leaf | gives its speed: the first is the breeze, the fifth the storm |
+  | The little bird | wakes it up or puts it to sleep, with the ambient sounds |
+  | The pair of "play" | starts the game, or resumes it |
 
-  Fuori dalla carta, o in una riga lontano dalle immagini, il tocco sceglie solo la riga o non fa niente. Le aree da toccare sono un po' più larghe delle immagini, perché un dito è grosso.
-- **Le parole.** Con il testo (ADR 0021) ogni riga ha il nome a sinistra e il valore a destra, e le immagini stanno sotto. Si toccano anche le parole:
+  Outside the paper, or in a row away from the pictures, the tap only chooses the row or does nothing. The tap areas are a little wider than the pictures, because a finger is thick.
+- **The words.** With the text (ADR 0021) every row has the name on the left and the value on the right, and the pictures are below. The words can be tapped too:
 
-  | Si tocca | Che cosa fa |
+  | Tapped | What it does |
   | --- | --- |
-  | Il segno ‹ o › attorno al valore | come la freccia sinistra o destra |
-  | Il valore | come invio: spegne o accende l'ambiente o il suono; sui fiori e sulla velocità sceglie solo la riga |
-  | Il nome di Play, o il suo valore | avvia la partita, o la riprende |
-  | Il nome di un'altra riga | sceglie la riga |
+  | The ‹ or › sign around the value | like the left or right arrow |
+  | The value | like Enter: turns the ambience or the sound off or on; on blossoms and speed it only chooses the row |
+  | The name of Play, or its value | starts the game, or resumes it |
+  | The name of another row | chooses the row |
 
-  I segni ‹ › stanno solo attorno al valore della riga scelta, ma si toccano anche nelle altre: il tocco sceglie la riga e cambia il valore insieme.
-- **La riga Sound.** Tra l'ambiente e Play c'è la riga del suono, come M, che resta la scorciatoia. Non ha un'immagine: il valore, On o Off, basta.
-- **Il mouse.** Su macOS e nel browser il clic sinistro fa ciò che fa un tocco nello stesso punto, appena il tasto si abbassa, e come ogni tasto sblocca l'audio nel browser. Il passaggio del mouse su una riga la sceglie (`Menu::hover`), come su e giù, senza cambiare niente. In partita il mouse non fa niente. Gli eventi sono quelli del cursore di winit, gli stessi sulle due piattaforme; nel browser winit manda i tocchi solo come `Touch`, quindi un dito non diventa anche un clic.
-- **La riga scelta si vede.** Le parole della riga scelta sono piene, quasi nere; quelle delle altre righe sono sbiadite. Il fiorellino resta sul margine e la velatura dietro la riga copre anche la sua immagine. Attorno al valore della riga scelta ci sono ‹ e ›; un segno che non porta più in là, come › alla tempesta, è appena accennato.
-- **Il tocco lungo.** Un dito solo che resta fermo almeno 0,6 s, sotto la soglia di movimento di 10 punti, è `Gesture::Hold`. Arriva mentre il dito è ancora giù, e quando si alza non ne viene altro. In partita, o in pausa, apre il menu come Esc. Il riconoscitore non riceve eventi da un dito fermo: l'app lo interroga a ogni frame con `Gestures::wait`.
-- **Dove sta la logica.** Da un punto della carta alla riga e al valore decide `Menu::tap`, nel modello puro di `hirahira_game`, con le stesse misure con cui il menu dice dove disegnare (`MenuView`). Il renderer fa il cammino inverso del disegno con `paper_point`: dal pixel della finestra alle celle della carta. L'app fa solo il collegamento: il punto dove il dito si alza, `paper_point`, `Menu::tap`, il salvataggio.
-- **La tavoletta sfuma.** Mentre il menu si srotola la tavoletta, con le sedi, le anteprime, il punteggio e il suo cordino, svanisce fino al 6% con la stessa curva; torna mentre il menu si arrotola. Il rotolo del campo resta.
-- **La carta.** Prima del testo la carta si stringeva attorno alle immagini (5,2 × 5,4 celle). Con il testo è più alta, 5,6 × 8,2 celle, con il titolo in alto.
-- **In verticale.** Su un telefono in verticale le celle del campo sono piccole: il rotolo del menu cresce finché prende al più il 90% della larghezza, sempre al centro. In orizzontale ha le celle del campo, come prima.
-- **L'uccellino addormentato.** Si fa una palla di piume più grigia, con la coda bassa e la testa girata sul dorso, sotto l'ala: si vede la punta del becco tra le piume, non l'occhio. Sopra resta la falce di luna. Le due sagome, sveglio e addormentato, sfumano l'una nell'altra.
+  The ‹ › signs are shown only around the value of the chosen row, but they can be tapped in the others too: the tap chooses the row and changes the value together.
+- **The Sound row.** Between the ambience and Play there is the sound row, like M, which remains the shortcut. It has no picture: the value, On or Off, is enough.
+- **The mouse.** On macOS and in the browser the left click does what a tap does at the same point, as soon as the button goes down, and like every key it unlocks the audio in the browser. Hovering the mouse over a row chooses it (`Menu::hover`), like up and down, without changing anything. During the game the mouse does nothing. The events are winit's cursor events, the same on both platforms; in the browser winit sends touches only as `Touch`, so a finger does not also become a click.
+- **The chosen row is visible.** The words of the chosen row are solid, almost black; those of the other rows are faded. The small blossom stays on the margin and the glaze behind the row also covers its picture. Around the value of the chosen row there are ‹ and ›; a sign that leads no further, like › at the storm, is barely hinted.
+- **The long press.** A single finger that stays still for at least 0.6 s, below the 10-point movement threshold, is `Gesture::Hold`. It arrives while the finger is still down, and nothing else comes from it when it lifts. During the game, or in pause, it opens the menu like Esc. The recogniser receives no events from a still finger: the app polls it every frame with `Gestures::wait`.
+- **Where the logic lives.** `Menu::tap`, in the pure model of `hirahira_game`, decides the row and the value from a point on the paper, with the same measures the menu uses to say where to draw (`MenuView`). The renderer walks the drawing path backwards with `paper_point`: from the window pixel to the paper cells. The app only does the wiring: the point where the finger lifts, `paper_point`, `Menu::tap`, saving.
+- **The tablet fades.** While the menu unrolls the tablet, with the seats, the previews, the score and its cord, fades down to 6% with the same curve; it comes back while the menu rolls up. The field scroll stays.
+- **The paper.** Before the text the paper was tight around the pictures (5.2 × 5.4 cells). With the text it is taller, 5.6 × 8.2 cells, with the title at the top.
+- **Portrait.** On a phone in portrait the field cells are small: the menu scroll grows until it takes at most 90% of the width, always in the centre. In landscape it has the field cells, as before.
+- **The sleeping little bird.** It becomes a greyer ball of feathers, with the tail low and the head turned onto its back, under the wing: the tip of the beak shows among the feathers, not the eye. The crescent moon stays above. The two silhouettes, awake and asleep, blend into each other.
 
-## Conseguenze
+## Consequences
 
-- **Telefoni.** Le impostazioni si cambiano anche al tocco, senza pulsanti disegnati: si toccano le parole o le immagini.
-- **Il tocco lungo.** Ha un prezzo piccolo: un dito tenuto fermo più di 0,6 s prima di trascinare non trascina più, apre il menu. Prima un dito fermo a lungo non faceva niente.
-- **Un tocco, una scelta.** Toccare un'immagine in una riga non scelta la sceglie e cambia il valore insieme: non serve un tocco per scegliere la riga e uno per il valore. Toccare la coppia avvia subito.
-- **Da provare su un iPhone vero:** il tocco lungo con il menu contestuale di Safari spento dalla pagina (ADR 0019), e la precisione dei tocchi con il fattore di scala 3.
+- **Phones.** The settings can be changed by touch too, without drawn buttons: the words or the pictures are tapped.
+- **The long press.** It has a small price: a finger held still for more than 0.6 s before dragging no longer drags, it opens the menu. Before, a finger held still for a long time did nothing.
+- **One tap, one choice.** Tapping a picture in a row that is not chosen chooses it and changes the value together: there is no need for one tap to choose the row and one for the value. Tapping the pair starts immediately.
+- **To test on a real iPhone:** the long press with Safari's context menu turned off by the page (ADR 0019), and the precision of taps with scale factor 3.

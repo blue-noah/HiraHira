@@ -1,33 +1,33 @@
-# 14. Ogni stagione ha i suoi suoni
+# 14. Each season has its own sounds
 
-## Stato
+## Status
 
-Accettata. Estende l'ADR 0008.
+Accepted. Extends ADR 0008.
 
-## Contesto
+## Context
 
-Con l'ADR 0008 tra una stagione e l'altra cambiava solo la tonalità: tempo, timbri ed effetti restavano uguali tutto l'anno. Il passaggio di stagione era brusco, mentre lo sfondo si dissolve in 2 secondi. Il giocatore deve riconoscere la stagione anche a orecchio, e i fiori di stagione (piano `seasonal-blossoms.md`) rendono le stagioni ancora più importanti.
+With ADR 0008 only the key changed from one season to the next: tempo, timbres and effects stayed the same all year. The season transition was abrupt, while the background dissolves in 2 seconds. The player must recognise the season by ear too, and the seasonal blossoms (plan `seasonal-blossoms.md`) make the seasons even more important.
 
-## Decisione
+## Decision
 
-- Un profilo per stagione (`SeasonSound`) raccoglie tonalità, tempo, timbro della melodia, timbri degli effetti e suoni d'ambiente:
+- A profile per season (`SeasonSound`) gathers key, tempo, melody timbre, effect timbres and ambient sounds:
 
-| | Primavera | Estate | Autunno | Inverno |
+| | Spring | Summer | Autumn | Winter |
 | --- | --- | --- | --- | --- |
-| Tonalità e tempo | re maggiore, 72 | sol maggiore, 66 | la minore, 60 | mi minore, 63 |
-| Melodia | koto | flauto | koto grave, più rado | celesta |
-| Atterraggio | colpo morbido | goccia nell'acqua | legno | colpo ovattato sulla neve |
-| Raffica e cambio di stagione | campane, accordo di koto | fūrin | legni (mokkin) | celesta e sonagli |
-| Ambiente | uccellini | cicale | grilli (suzumushi) | vento e una campana lontana |
+| Key and tempo | D major, 72 | G major, 66 | A minor, 60 | E minor, 63 |
+| Melody | koto | flute | low koto, sparser | celesta |
+| Landing | soft thud | drop in water | wood | muffled thud on snow |
+| Gust and season change | bells, koto chord | fūrin | woodblocks (mokkin) | celesta and sleigh bells |
+| Ambience | little birds | cicadas | crickets (suzumushi) | wind and a distant bell |
 
-- I sonagli suonano solo nella stagione invernale del gioco, non nel dicembre reale, e solo sugli eventi di premio: raffica, campo pieno, cambio di stagione. Nessuna melodia riconoscibile: il Natale si evoca con il timbro.
-- Le cicale suonano solo d'estate.
-- I suoni d'ambiente sono rari e quieti, hanno 8 voci tutte loro, così non tolgono mai una voce alla musica, e si possono spegnere. L'interruttore è la riga Ambience del menu, con l'uccellino che si addormenta quando sono spenti, ed è ricordato da `SettingsStore` (ADR 0013).
-- Al cambio di stagione il tappeto e l'ambiente della stagione che finisce sfumano in 2 secondi, quanto lo sfondo, mentre entra l'accordo della nuova.
-- I timbri nuovi (celesta, fūrin, legno, flauto, cinguettio, sonaglio, grillo, cicala) sono sintetizzati come gli altri: niente campioni, niente allocazioni nel thread dell'audio.
+- The bells ring only in the game's winter season, not in the real December, and only on reward events: gust, full field, season change. No recognisable melody: Christmas is evoked through the timbre.
+- The cicadas sing only in summer.
+- The ambient sounds are rare and quiet, have 8 voices all to themselves, so they never take a voice from the music, and can be turned off. The switch is the Ambience row of the menu, with the little bird that falls asleep when they are off, and it is remembered by `SettingsStore` (ADR 0013).
+- At the season change the bed and the ambience of the ending season fade out over 2 seconds, as long as the background, while the chord of the new one comes in.
+- The new timbres (celesta, fūrin, wood, flute, chirp, sleigh bell, cricket, cicada) are synthesised like the others: no samples, no allocations in the audio thread.
 
-## Conseguenze
+## Consequences
 
-- Le arene potranno avere profili propri senza cambiare la struttura. Per ora ogni stagione del catalogo sceglie uno dei quattro profili (`Sound`), e la partita comincia nella stagione vera di oggi (ADR 0022): a dicembre, nel giardino giapponese, i sonagli si sentono anche nel dicembre reale.
-- Un test tiene il volume medio delle quattro stagioni entro 1 dB dalla media.
-- L'esempio `listen` registra 45 secondi per stagione in WAV, per ascoltare senza giocare.
+- The arenas will be able to have their own profiles without changing the structure. For now every season of the catalogue picks one of the four profiles (`Sound`), and the game starts in today's real season (ADR 0022): in December, in the Japanese garden, the bells can be heard in the real December too.
+- A test keeps the average volume of the four seasons within 1 dB of the mean.
+- The `listen` example records 45 seconds per season as WAV, to listen without playing.

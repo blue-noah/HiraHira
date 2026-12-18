@@ -1,149 +1,149 @@
-# Piano: fiori vettoriali e animazioni continue
+# Plan: vector blossoms and continuous animations
 
-Obiettivo dell'utente: "più frame, sia quando il fiore è già stato posizionato, sia quando è in discesa", con rotazioni, ingrandimenti, cambi di luce e trasparenze.
+The user's goal: "more frames, both when the blossom has already been placed and when it is falling", with rotations, scaling, changes of light and transparency.
 
-Decisione (ADR 0010): fiori vettoriali disegnati dal codice, un petalo alla volta, con una texture a pennellate nello shader. La proposta animata, approvata dall'utente l'11 dicembre 2026, è nella pagina [Animazioni dei fiori](https://claude.ai/artifact/5r12JRVCof6bnpXeLHBMUT).
+Decision (ADR 0010): vector blossoms drawn by the code, one petal at a time, with a brush-stroke texture in the shader. The animated proposal, approved by the user on 11 December 2026, is on the page [Blossom animations](https://claude.ai/artifact/5r12JRVCof6bnpXeLHBMUT).
 
-**In sintesi.**
+**In short.**
 
-- Le animazioni diventano curve continue calcolate a ogni frame: niente più 3 o 5 frame dipinti.
-- Il presenter decide lo stato di ogni fiore; il renderer lo trasforma in petali; il core non cambia.
-- Prima arrivano le animazioni a trasformazioni sugli sprite di oggi, poi i fiori vettoriali e le animazioni per petalo.
-- Alla fine l'atlante degli sprite sparisce e un fiore nuovo è fatto solo di dati.
+- The animations become continuous curves computed every frame: no more 3 or 5 painted frames.
+- The presenter decides the state of every blossom; the renderer turns it into petals; the core does not change.
+- First come the transformation animations on today's sprites, then the vector blossoms and the per-petal animations.
+- In the end the sprite atlas disappears and a new blossom is made of data only.
 
-## 1. Stato di un fiore nella scena
+## 1. State of a blossom in the scene
 
-`Sprite` oggi ha posizione, una sola scala, rotazione e opacità. Diventa:
+Today `Sprite` has position, a single scale, rotation and opacity. It becomes:
 
-| Campo | Significato | PR |
+| Field | Meaning | PR |
 | --- | --- | --- |
-| `x`, `y`, `rotation`, `opacity` | come oggi | — |
-| `scale_x`, `scale_y` | scala separata: schiacciamento e allungamento | 1 |
-| `light` | luce additiva, da 0 a 1: si somma dove il fiore è opaco | 1 |
-| `tint` | colore moltiplicato: luce di stagione | 1 |
-| `bloom` | stato dei petali: apertura (coppa), sfoglia (vento), fase del fremito, riflesso | 4 |
+| `x`, `y`, `rotation`, `opacity` | as today | — |
+| `scale_x`, `scale_y` | separate scale: squash and stretch | 1 |
+| `light` | additive light, from 0 to 1: it is added where the blossom is opaque | 1 |
+| `tint` | multiplied colour: seasonal light | 1 |
+| `bloom` | state of the petals: opening (cup), shedding (wind), shiver phase, highlight | 4 |
 
-La base del fiore resta ferma quando si schiaccia: il presenter sposta il centro, il renderer non sa niente di atterraggi.
+The base of the blossom stays still when it squashes: the presenter moves the centre, the renderer knows nothing about landings.
 
-## 2. Catalogo delle animazioni
+## 2. Catalogue of the animations
 
-Tempi in tick a 60 Hz. "Continua" vuol dire un'oscillazione che non finisce.
+Times in ticks at 60 Hz. "Continuous" means an oscillation that does not end.
 
-### In discesa
+### Falling
 
-| Animazione | Proprietà | Durata | Dettaglio |
+| Animation | Properties | Duration | Detail |
 | --- | --- | --- | --- |
-| Nascita dal bocciolo | scala, apertura, luce, opacità | 27 | scala da 0,55 a 1 con rimbalzo, petali da chiusi ad aperti, lampo di luce che si spegne |
-| Caduta a foglia | rotazione | continua | ±0,11 rad a 0,8 Hz, pivot e satellite in controfase |
-| Rotazione a molla | rotazione, scala | 18 | la coppia supera il bersaglio del 10% e si assesta; ogni fiore ruota anche di un passo della sua simmetria (72° sakura, 90° forsizia, 60° giada) |
-| Inclinazione | rotazione, scala | 12 | inclinazione proporzionale alla velocità orizzontale, al massimo 0,35 rad; allungamento fino all'8% |
-| Discesa veloce | scala, opacità | continua | stiramento verticale 1,12, scia di 3 copie a opacità 0,35, 0,2 e 0,1 |
-| Fiore attivo | luce, alone | continua | luce da 0,12 a 0,22 a 1,1 Hz e alone morbido |
-| Sagoma di atterraggio | opacità | continua | opacità tra 0,2 e 0,32 a 0,9 Hz |
+| Birth from the bud | scale, opening, light, opacity | 27 | scale from 0.55 to 1 with a bounce, petals from closed to open, flash of light that fades out |
+| Falling leaf | rotation | continuous | ±0.11 rad at 0.8 Hz, pivot and satellite in antiphase |
+| Spring rotation | rotation, scale | 18 | the pair overshoots the target by 10% and settles; every blossom also turns by one step of its symmetry (72° sakura, 90° forsythia, 60° jade) |
+| Tilt | rotation, scale | 12 | tilt proportional to the horizontal speed, at most 0.35 rad; stretch up to 8% |
+| Soft drop | scale, opacity | continuous | vertical stretch 1.12, trail of 3 copies at opacity 0.35, 0.2 and 0.1 |
+| Active blossom | light, halo | continuous | light from 0.12 to 0.22 at 1.1 Hz and a soft halo |
+| Landing silhouette | opacity | continuous | opacity between 0.2 and 0.32 at 0.9 Hz |
 
-### Posati
+### Landed
 
-| Animazione | Proprietà | Durata | Dettaglio |
+| Animation | Properties | Duration | Detail |
 | --- | --- | --- | --- |
-| Atterraggio a molla | scala, apertura | 24 | impulso smorzato: `scale_y = 1 - k`, `scale_x = 1 + 0,7 k`, petali a coppa; il colpo scende ai fiori sotto con 4 tick di ritardo per riga e forza dimezzata |
-| Respiro | scala | continua | ±2,5% a 0,35 Hz, fase per cella |
-| Brezza | rotazione, petali | continua | l'ondeggio di oggi (±0,06 rad) più un fremito indipendente per petalo |
-| Riflesso | luce | 54 | una banda di luce attraversa in diagonale un fiore scelto a caso, ogni 2,5 secondi circa |
-| Steli che crescono | scala, luce | 21 | lo stelo cresce dal centro con rimbalzo; le foglie si aprono dopo; lampo sui due fiori |
+| Spring landing | scale, opening | 24 | damped impulse: `scale_y = 1 - k`, `scale_x = 1 + 0.7 k`, cupped petals; the blow goes down to the blossoms below with a delay of 4 ticks per row and halved strength |
+| Breathing | scale | continuous | ±2.5% at 0.35 Hz, phase per cell |
+| Breeze | rotation, petals | continuous | today's sway (±0.06 rad) plus an independent shiver per petal |
+| Highlight | light | 54 | a band of light crosses diagonally a blossom chosen at random, about every 2.5 seconds |
+| Growing stems | scale, light | 21 | the stem grows from the centre with a bounce; the leaves open afterwards; flash on the two blossoms |
 
-### Vento, catene, brina e stagioni
+### Wind, chains, frost and seasons
 
-| Animazione | Proprietà | Durata | Dettaglio |
+| Animation | Properties | Duration | Detail |
 | --- | --- | --- | --- |
-| Carica | luce, scala | 10 | dentro i 36 tick di `clear_ticks`: luce fino a 0,7, scala fino a 1,12 |
-| Vento che sfoglia | per petalo: posizione, rotazione, ribaltamento, opacità | 26 + volo | i petali si staccano da destra verso sinistra, a spirale; il petalo che vola è la particella |
-| Catena | luce, anelli, alone | 40 | luce 0,25 × anello; un anello d'onda in più per ogni anello della catena |
-| Ricaduta con gravità | posizione, scala | caduta + 24 | accelerazione costante e rimbalzo all'arrivo (sezione 5) |
-| Brina | luce, opacità, rotazione | 36 | il bocciolo di ghiaccio si carica di luce come un fiore, poi il vento lo sfoglia: i petali di ghiaccio volano via a spirale, con stelline e gocce |
-| Luce di stagione | tinta | 120 | tinta di fiori e particelle che segue la dissolvenza dello sfondo |
+| Charge | light, scale | 10 | within the 36 ticks of `clear_ticks`: light up to 0.7, scale up to 1.12 |
+| Shedding wind | per petal: position, rotation, flip, opacity | 26 + flight | the petals come off from right to left, in a spiral; the flying petal is the particle |
+| Chain | light, rings, halo | 40 | light 0.25 × link; one extra wave ring for every link of the chain |
+| Settle with gravity | position, scale | fall + 24 | constant acceleration and a bounce on arrival (section 5) |
+| Frost | light, opacity, rotation | 36 | the ice bud charges with light like a blossom, then the wind sheds it: the ice petals fly away in a spiral, with little stars and drops |
+| Seasonal light | tint | 120 | tint of blossoms and particles that follows the background dissolve |
 
-## 3. Architettura
+## 3. Architecture
 
-| Crate | Cambia |
+| Crate | Changes |
 | --- | --- |
-| `hirahira_core` | niente |
-| `hirahira_game` | `Sprite` più ricco; `motion.rs` con molla, impulso smorzato e gravità, funzioni pure; il presenter tiene la memoria delle animazioni nuove: nascita, rotazioni, atterraggi, onde, carica, riflessi |
-| `hirahira_render` | luce e tinta nell'istanza e nello shader; poi `rig.rs` (petali di ogni fiore e loro pose), `tessellate.rs` (Bézier in triangoli), `brush.rs` (texture generata), una pipeline per i petali con lo shader `petal.wgsl` |
-| `hirahira_assets` | alla fine prepara solo gli sfondi |
+| `hirahira_core` | nothing |
+| `hirahira_game` | a richer `Sprite`; `motion.rs` with spring, damped impulse and gravity, pure functions; the presenter keeps the memory of the new animations: birth, rotations, landings, waves, charge, highlights |
+| `hirahira_render` | light and tint in the instance and in the shader; then `rig.rs` (petals of every blossom and their poses), `tessellate.rs` (Bézier into triangles), `brush.rs` (generated texture), a pipeline for the petals with the `petal.wgsl` shader |
+| `hirahira_assets` | in the end it prepares only the backgrounds |
 
-### Il disegno dei petali
+### Drawing the petals
 
-- **All'avvio.** Ogni forma di petalo si tassella una volta sola. I vertici portano la coordinata locale (u lungo la larghezza, v dalla base alla punta) e la distanza dal bordo.
-- **A ogni frame.** Il renderer espande ogni fiore della scena nelle istanze dei suoi petali: trasformazione affine, tre colori della sfumatura, luce, opacità, scostamento delle pennellate.
-- **Disegno.** I petali si disegnano con istanze, una chiamata per ogni sequenza di petali con la stessa forma, nell'ordine della scena.
-- **Shader.** Sfumatura lungo v, luce calcolata in alto a sinistra, pennellate in sovrapposizione, bordo da acquerello con `smoothstep` sulla distanza dal bordo.
-- **Volume.** Con 80 fiori e 15 petali sono circa 1200 istanze per frame: poche anche per il Raspberry Pi di riferimento (ADR 0005).
+- **At startup.** Every petal shape is tessellated only once. The vertices carry the local coordinate (u along the width, v from the base to the tip) and the distance from the edge.
+- **Every frame.** The renderer expands every blossom of the scene into the instances of its petals: affine transformation, three gradient colours, light, opacity, brush-stroke offset.
+- **Drawing.** The petals are drawn with instances, one call for every run of petals with the same shape, in scene order.
+- **Shader.** Gradient along v, light computed from the top left, brush strokes in overlay, watercolour edge with `smoothstep` on the distance from the edge.
+- **Volume.** With 80 blossoms and 15 petals there are about 1200 instances per frame: few even for the reference Raspberry Pi (ADR 0005).
 
 ## 4. Roadmap
 
-Ogni passo è una PR che passa il quality gate dell'ADR 0005.
+Every step is a PR that passes the quality gate of ADR 0005.
 
-| # | PR | Contenuto | Criteri di accettazione |
+| # | PR | Content | Acceptance criteria |
 | --- | --- | --- | --- |
-| 1 | Luce e tinta | `Sprite` con `scale_x`, `scale_y`, `light`, `tint`; istanza da 17 float; una riga nello shader; ADR 0010 | frame dello snapshot identici pixel per pixel a prima |
-| 2 | Animazioni a trasformazioni | molla, impulso, gravità in `motion.rs`; nascita, caduta a foglia, rotazione a molla, inclinazione, discesa veloce, fiore attivo, sagoma, atterraggio a molla con onda, respiro, steli che crescono, carica, catena, luce di stagione, tutte sugli sprite di oggi | test delle curve e del presenter; snapshot approvato dall'utente |
-| 3 | Fiori vettoriali | tassellatore, rig dei 5 fiori, texture a pennellate, pipeline dei petali; i fiori fermi diventano vettoriali | test di tassellatore, rig e texture; snapshot a confronto con le tavole, approvato dall'utente |
-| 4 | Animazioni per petalo | `bloom` nella scena: apertura a coppa, vento che sfoglia con i petali come particelle, fremito, riflesso | test delle pose dei petali; snapshot approvato |
-| 5 | Tutto vettoriale | steli, sagome, brina, scintille in vettoriale; atlante e tavole degli sprite rimossi; `hirahira_assets` solo per gli sfondi | binario più leggero di almeno 1,3 MB; snapshot approvato |
-| 6 | Ricaduta con gravità | curva di gravità sulla caduta dopo il vento (sezione 5) | test del presenter; partita di riferimento aggiornata se cambiano i tempi |
+| 1 | Light and tint | `Sprite` with `scale_x`, `scale_y`, `light`, `tint`; 17-float instance; one line in the shader; ADR 0010 | snapshot frames identical pixel for pixel to before |
+| 2 | Transformation animations | spring, impulse, gravity in `motion.rs`; birth, falling leaf, spring rotation, tilt, soft drop, active blossom, silhouette, spring landing with wave, breathing, growing stems, charge, chain, seasonal light, all on today's sprites | tests of the curves and of the presenter; snapshot approved by the user |
+| 3 | Vector blossoms | tessellator, rigs of the 5 blossoms, brush-stroke texture, petal pipeline; the still blossoms become vector | tests of tessellator, rig and texture; snapshot compared with the sheets, approved by the user |
+| 4 | Per-petal animations | `bloom` in the scene: cup opening, shedding wind with the petals as particles, shiver, highlight | tests of the petal poses; snapshot approved |
+| 5 | All vector | stems, silhouettes, frost, sparkles in vector; sprite atlas and sheets removed; `hirahira_assets` only for the backgrounds | binary at least 1.3 MB lighter; snapshot approved |
+| 6 | Settle with gravity | gravity curve on the fall after the wind (section 5) | presenter tests; reference game updated if the timings change |
 
-**Stato.** I passi 1 e 2 sono in #10, il 3 in #11, il 4 in #14, il 5 nella PR "Tutto vettoriale". Nel passo 5:
+**Status.** Steps 1 and 2 are in #10, step 3 in #11, step 4 in #14, step 5 in the "All vector" PR. In step 5:
 
-- la sagoma di atterraggio è il contorno del rig del suo fiore, calcolato all'avvio raggio per raggio, e ha la grandezza del fiore: prima era 1,6 volte più grande;
-- lo stelo, il bocciolo con la brina, le stelline e i tre petali in volo sono rig, disegnati dalla pipeline dei petali; i petali in volo prendono i colori del fiore da cui vengono;
-- la brina non ha più tre frame: il vento la sfoglia come un fiore, in modo continuo;
-- i quadrilateri restano solo per sfondi, pannelli e cifre, e non hanno più luce.
+- the landing silhouette is the outline of its blossom's rig, computed at startup ray by ray, and has the size of the blossom: before it was 1.6 times larger;
+- the stem, the frost bud, the little stars and the three flying petals are rigs, drawn by the petal pipeline; the flying petals take the colours of the blossom they come from;
+- the frost no longer has three frames: the wind sheds it like a blossom, continuously;
+- the quads remain only for backgrounds, panels and digits, and no longer have light.
 
-Dopo il passo 5 il piano "fiori dal mondo" si rivede: un giardino diventa dati del rig, non tavole da generare.
+After step 5 the "flowers of the world" plan is revised: a garden becomes rig data, not sheets to generate.
 
-Il passo 6 è nella PR "Ricaduta con gravità" (sezione 5):
+Step 6 is in the "Settle with gravity" PR (section 5):
 
-- la curva sta in `presenter/fall.rs`, con `gravity` e `rebound` in `motion.rs`;
-- anche i fiori impilati sopra un fiore sospeso cadono a schermo insieme a lui, e gli steli aspettano l'arrivo: prima restavano fermi finché il core non li spostava.
+- the curve is in `presenter/fall.rs`, with `gravity` and `rebound` in `motion.rs`;
+- the blossoms stacked on top of a suspended blossom also fall on screen together with it, and the stems wait for the arrival: before, they stayed still until the core moved them.
 
-## 5. Ricaduta con gravità: tempi del core
+## 5. Settle with gravity: core timings
 
-Il core fa scendere le celle sospese di una riga ogni `settle_ticks_per_row` tick. Con una discesa lineare in ogni riga una caduta lunga sembra una scala a velocità costante, e con 3 tick una caduta di 2 righe dura 6 tick, troppo poco per vedere l'accelerazione.
+The core moves the suspended cells down one row every `settle_ticks_per_row` ticks. With a linear descent in every row a long fall looks like a staircase at constant speed, and with 3 ticks a fall of 2 rows lasts 6 ticks, too little to see the acceleration.
 
-**Come funziona.**
+**How it works.**
 
-- Ogni fiore sospeso arriva sopra le celle piene della sua colonna: il presenter conta quante sono e ne ricava le righe che mancano.
-- Nella ricaduta tutti i fiori che cadono scendono di una riga a ogni passo del core. Il presenter conta i tick dall'inizio della caduta, e per ogni fiore ricava la riga di partenza e la durata `T` della sua caduta nel core.
-- La posizione a schermo è `partenza − rows × (t / T)²`: accelera per tutto il tragitto, non riga per riga.
-- Al tick in cui il core lo mette nella riga d'arrivo, la curva è finita: la catena parte sempre dopo.
-- All'arrivo il colpo smorzato di `motion.rs` lo schiaccia e poi lo fa saltare di circa un dodicesimo di cella; in 24 tick è di nuovo fermo.
-- La caduta comincia di nuovo quando cade la brina. In pausa si ferma con il resto: il presenter si muove solo con i tick e la frazione di tick.
-- In colonne diverse i fiori partono insieme e arrivano ognuno quando arriva nel core: chi cade meno righe accelera un poco di più. Un fiore più in alto non raggiunge mai quello sotto, perché cade almeno altrettante righe.
+- Every suspended blossom arrives on top of the full cells of its column: the presenter counts how many there are and derives the missing rows.
+- During the settle all the falling blossoms go down one row at every core step. The presenter counts the ticks from the start of the fall, and for every blossom derives the starting row and the duration `T` of its fall in the core.
+- The position on screen is `start − rows × (t / T)²`: it accelerates for the whole way, not row by row.
+- At the tick in which the core puts it in the arrival row, the curve is over: the chain always starts afterwards.
+- On arrival the damped blow of `motion.rs` squashes it and then makes it jump by about a twelfth of a cell; in 24 ticks it is still again.
+- The fall starts again when the frost falls. In pause it stops with everything else: the presenter moves only with the ticks and the tick fraction.
+- In different columns the blossoms start together and each arrives when it arrives in the core: the one falling fewer rows accelerates a little more. A blossom higher up never catches up with the one below, because it falls at least as many rows.
 
-Proposta: il presenter conosce la riga di arrivo di ogni cella e rimappa l'avanzamento con una curva a gravità, `drop = rows × (t / T)²`. La curva finisce insieme alla caduta del core, così una catena non parte mai prima che il fiore sia arrivato. Per renderla visibile `settle_ticks_per_row` passa da 3 a 5: una caduta di 2 righe dura 10 tick, poi segue il rimbalzo. È un parametro delle regole (ADR 0004), non una modifica del core, ma cambia i tempi della partita di riferimento: va confermato nella PR 6.
+Proposal: the presenter knows the arrival row of every cell and remaps the progress with a gravity curve, `drop = rows × (t / T)²`. The curve ends together with the core's fall, so a chain never starts before the blossom has arrived. To make it visible `settle_ticks_per_row` goes from 3 to 5: a fall of 2 rows lasts 10 ticks, then the bounce follows. It is a rules parameter (ADR 0004), not a change to the core, but it changes the timings of the reference game: it must be confirmed in PR 6.
 
-### Tempi: da 3 a 5 tick per riga
+### Timings: from 3 to 5 ticks per row
 
-Nella PR 6, in un commit a parte che si toglie da solo, `settle_ticks_per_row` passa da 3 a 5 nelle regole predefinite. Aspetta la conferma dell'utente.
+In PR 6, in a separate commit that can be removed on its own, `settle_ticks_per_row` goes from 3 to 5 in the default rules. It awaits the user's confirmation.
 
-| | 3 tick per riga | 5 tick per riga |
+| | 3 ticks per row | 5 ticks per row |
 | --- | --- | --- |
-| caduta di 1 riga | 3 tick, 50 ms | 5 tick, 83 ms |
-| caduta di 2 righe | 6 tick, 100 ms | 10 tick, 167 ms |
-| caduta di 4 righe | 12 tick, 200 ms | 20 tick, 333 ms |
-| attesa dopo l'arrivo, prima della catena | 3 tick | 5 tick |
-| un anello di catena con 2 righe di caduta (raffica di 36 tick, caduta, attesa) | 45 tick, 750 ms | 51 tick, 850 ms |
-| partita di riferimento (seme 2026, 20 000 tick): punti, coppie, stagione | 1660, 538, estate | 1840, 455, primavera |
-| tick di ricaduta nella partita di riferimento | 5513 (28%) | 7965 (40%) |
+| fall of 1 row | 3 ticks, 50 ms | 5 ticks, 83 ms |
+| fall of 2 rows | 6 ticks, 100 ms | 10 ticks, 167 ms |
+| fall of 4 rows | 12 ticks, 200 ms | 20 ticks, 333 ms |
+| wait after arrival, before the chain | 3 ticks | 5 ticks |
+| one chain link with a 2-row fall (36-tick gust, fall, wait) | 45 ticks, 750 ms | 51 ticks, 850 ms |
+| reference game (seed 2026, 20 000 ticks): points, pairs, season | 1660, 538, summer | 1840, 455, spring |
+| settle ticks in the reference game | 5513 (28%) | 7965 (40%) |
 
-I preset di velocità delle impostazioni toccano solo la discesa della coppia: restano validi con tutti e due i valori.
+The speed presets of the settings affect only the descent of the pair: they stay valid with both values.
 
-## 6. Rischi
+## 6. Risks
 
-| Rischio | Mitigazione |
+| Risk | Mitigation |
 | --- | --- |
-| Troppo movimento: il campo non è più rilassante | ampiezze piccole e fasi diverse per cella; il riflesso tocca un fiore alla volta; tutto si regola con costanti nominate |
-| Le oscillazioni confondono la posizione della coppia | la rotazione resta sotto 0,35 rad e la posizione logica non cambia; la sagoma di atterraggio resta |
-| Lo stile vettoriale perde il calore delle tavole | pennellate, bordo da acquerello e luce calcolata; confronto con le tavole nello snapshot del passo 3 |
-| La GPU nel browser | istanze, texture e fusione usate sono nei limiti di WebGL 2, e quindi di WebGPU, l'unico usato dal 15 dicembre 2026 (ADR 0023) |
-| Prestazioni sul Raspberry Pi | istanze per petalo, tassellazione una sola volta all'avvio; misura con lo snapshot quando arriverà il dispositivo |
+| Too much movement: the field is no longer relaxing | small amplitudes and different phases per cell; the highlight touches one blossom at a time; everything is tuned with named constants |
+| The oscillations blur the position of the pair | the rotation stays below 0.35 rad and the logical position does not change; the landing silhouette stays |
+| The vector style loses the warmth of the sheets | brush strokes, watercolour edge and computed light; comparison with the sheets in the snapshot of step 3 |
+| The GPU in the browser | the instances, textures and blending used are within the limits of WebGL 2, and therefore of WebGPU, the only one used since 15 December 2026 (ADR 0023) |
+| Performance on the Raspberry Pi | per-petal instances, tessellation only once at startup; measure with the snapshot when the device arrives |

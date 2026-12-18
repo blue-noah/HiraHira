@@ -1,32 +1,32 @@
-# 8. Audio sintetizzato nel codice
+# 8. Audio synthesised in code
 
-## Stato
+## Status
 
-Accettata. L'ADR 0014 la estende con un profilo sonoro per stagione e i suoni d'ambiente.
+Accepted. ADR 0014 extends it with a sound profile per season and the ambient sounds.
 
-## Contesto
+## Context
 
-Il gioco deve essere rilassante e leggero, anche nel peso del binario, e girare un giorno su Amiga 1200 e MSX.
+The game must be relaxing and light, in the size of the binary too, and one day run on the Amiga 1200 and MSX.
 
-## Decisione
+## Decision
 
-- Nessun campione registrato: musica ed effetti nascono da un sintetizzatore scritto da noi (crate `hirahira_audio`).
-- La musica è generativa:
-  - un tappeto di accordi lenti e una melodia pizzicata che passeggia nella scala pentatonica della stagione, a 66 battiti al minuto;
-  - le tonalità sono re in primavera, sol in estate, la minore in autunno e mi minore in inverno.
-- Gli eventi della partita diventano segnali (`Cue`):
-  - spostamento e rotazione: un tocco leggero;
-  - posa della coppia: un colpo sordo;
-  - raffica: tre campane che salgono a ogni anello della catena;
-  - brina: un luccichio;
-  - campo pieno: il vento;
-  - cambio di stagione: un accordo.
-- Il `Synth` riserva la memoria alla creazione: nel thread dell'audio non alloca e non si blocca. Riceve i segnali da un canale.
-- L'uscita usa `cpal` (`Speaker`), un adapter sottile escluso dalla copertura come il codice della GPU.
-- Il tasto M toglie e rimette l'audio.
+- No recorded samples: music and effects come from a synthesiser written by us (crate `hirahira_audio`).
+- The music is generative:
+  - a bed of slow chords and a plucked melody that wanders through the season's pentatonic scale, at 66 beats per minute;
+  - the keys are D in spring, G in summer, A minor in autumn and E minor in winter.
+- Game events become cues (`Cue`):
+  - move and rotation: a light tap;
+  - pair landing: a dull thud;
+  - gust: three bells that rise with every link of the chain;
+  - frost: a glint;
+  - full field: the wind;
+  - season change: a chord.
+- The `Synth` reserves its memory on creation: in the audio thread it does not allocate and does not block. It receives the cues from a channel.
+- The output uses `cpal` (`Speaker`), a thin adapter excluded from coverage like the GPU code.
+- The M key mutes and unmutes the audio.
 
-## Conseguenze
+## Consequences
 
-- L'audio non pesa nel binario.
-- Lo stesso seme produce la stessa musica, così i test possono confrontarla.
-- Su Linux la compilazione richiede le intestazioni ALSA (`libasound2-dev`).
+- The audio adds no weight to the binary.
+- The same seed produces the same music, so tests can compare it.
+- On Linux the build needs the ALSA headers (`libasound2-dev`).

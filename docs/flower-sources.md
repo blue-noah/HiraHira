@@ -1,599 +1,599 @@
-# Fonti della home page: i fiori e le frasi generali
+# Sources for the home page: the flowers and the general sentences
 
-Questo documento raccoglie le fonti dei fatti scritti in `web/site/index.html`, la home page in inglese. Il testo era stato scritto da un modello senza fonti. Ogni affermazione è stata cercata sul web l'11 dicembre 2026 e ha avuto uno di tre esiti:
+This document collects the sources for the facts written in `web/site/index.html`, the English home page. The text had been written by a model without sources. Every claim was searched on the web on 11 December 2026 and had one of three outcomes:
 
-- **tenuta**, perché le fonti la confermano;
-- **corretta**, perché era imprecisa;
-- **tolta**, perché nessuna fonte affidabile la conferma.
+- **kept**, because the sources confirm it;
+- **corrected**, because it was inaccurate;
+- **removed**, because no reliable source confirms it.
 
-Alcune affermazioni sono state tenute come **tradizione**: le fonti le riportano come spiegazione popolare o come una fra più ipotesi. Sulla pagina sono scritte di conseguenza ("is said to", "traditionally credited", "one explanation is", "may explain").
+Some claims were kept as **tradition**: the sources report them as a popular explanation or as one among several hypotheses. On the page they are worded accordingly ("is said to", "traditionally credited", "one explanation is", "may explain").
 
-## Come leggere le fonti
+## How to read the sources
 
-- **Nomi scientifici.** POWO (Kew) non risponde alle richieste automatiche, perché dà un errore 403. I nomi accettati sono quindi controllati sul **WCVP**, la checklist su cui si basa POWO, tramite l'API di GBIF (dataset `f382f0ce-323a-4091-bb9f-add557f3a9a2`). Un nome si controlla, per esempio, con `https://api.gbif.org/v1/species/search?datasetKey=f382f0ce-323a-4091-bb9f-add557f3a9a2&q=Camellia%20hiemalis`. Gli URL di POWO elencati sotto sono le schede delle specie e si aprono da un browser.
-- **Fioriture.** I periodi si riferiscono a Honshū, di solito alla zona di Tokyo o di Kyoto, salvo dove è indicato un luogo preciso.
-- **Fonti principali.** Kotobank (コトバンク: Nipponica, Heibonsha Sekai Daihyakka, Daijisen, Nihon Kokugo Daijiten, Britannica Japan), enti pubblici giapponesi, orti botanici, università, templi e santuari, JNTO. Alcuni URL di Kotobank non si aprono da script, ma il testo citato compare nei risultati di ricerca.
-- **Regola del progetto.** Non sono stati aggiunti contenuti funebri o bellici, anche dove le fonti li riportano: le tombe per l'higanbana, la caduta della camelia, l'anniversario di Michizane per il 25 febbraio.
+- **Scientific names.** POWO (Kew) does not answer automated requests, because it returns a 403 error. The accepted names are therefore checked against the **WCVP**, the checklist POWO is based on, through the GBIF API (dataset `f382f0ce-323a-4091-bb9f-add557f3a9a2`). A name is checked, for example, with `https://api.gbif.org/v1/species/search?datasetKey=f382f0ce-323a-4091-bb9f-add557f3a9a2&q=Camellia%20hiemalis`. The POWO URLs listed below are the species pages and open in a browser.
+- **Flowering.** The periods refer to Honshū, usually the Tokyo or Kyoto area, except where a precise place is given.
+- **Main sources.** Kotobank (コトバンク: Nipponica, Heibonsha Sekai Daihyakka, Daijisen, Nihon Kokugo Daijiten, Britannica Japan), Japanese public bodies, botanical gardens, universities, temples and shrines, JNTO. Some Kotobank URLs do not open from scripts, but the quoted text appears in the search results.
+- **Project rule.** No funerary or war-related content has been added, even where the sources report it: the graves for the higanbana, the falling of the camellia, Michizane's anniversary for 25 February.
 
-## Frasi generali
+## General sentences
 
-**Tenute**
+**Kept**
 
-- *Hira hira* indica il movimento di cose leggere e sottili: petali che cadono, una farfalla, un fazzoletto agitato. È un mimetico (擬態語).
-  - https://kotobank.jp/word/%E3%81%B2%E3%82%89%E3%81%B2%E3%82%89-613943 (Daijisen: 「薄くて軽いものが揺れ動くさま」, esempi 「花びらがひらひら舞い落ちる」 e 「ハンカチをひらひらさせる」; Nihon Kokugo Daijiten: 「鳥や蝶など、また紙・布・葉など薄いものが空中にひるがえるさま」)
+- *Hira hira* describes the movement of light, thin things: falling petals, a butterfly, a waved handkerchief. It is a mimetic word (擬態語).
+  - https://kotobank.jp/word/%E3%81%B2%E3%82%89%E3%81%B2%E3%82%89-613943 (Daijisen: 「薄くて軽いものが揺れ動くさま」, examples 「花びらがひらひら舞い落ちる」 and 「ハンカチをひらひらさせる」; Nihon Kokugo Daijiten: 「鳥や蝶など、また紙・布・葉など薄いものが空中にひるがえるさま」)
   - https://www.sakigake.jp/special/2020/haiku/article_31.jsp (Kishimoto Naoki, Akita Sakigake Shimpō: 「散る花や蝶に用いる『ひらひら』は代表的な擬態語」)
-- La stagione delle piogge comincia a giugno. Nel Kantō–Kōshin il 梅雨入り cade in media intorno al 7 giugno (media 1991–2020).
+- The rainy season starts in June. In Kantō–Kōshin the 梅雨入り falls on average around 7 June (1991–2020 average).
   - https://www.data.jma.go.jp/cpd/baiu/kako_baiu09.html
-- Primavera, da marzo (forsizia) a maggio (glicine): vedi le schede di Rengyō e Fuji.
+- Spring, from March (forsythia) to May (wisteria): see the entries for Rengyō and Fuji.
 
-**Corrette**
+**Corrected**
 
-- "the Japanese word for the way petals flutter as they fall" è diventato "a Japanese word for the way light, thin things flutter, like petals drifting down". La parola non riguarda solo i petali.
-- Domande frequenti: "onomatopoeia … like petals, butterflies or a ribbon" è diventato "mimetic word … like falling petals, a butterfly or a waved handkerchief". Il nastro non compare nei dizionari, il fazzoletto sì (esempio del Daijisen).
-- "24 real Japanese flowers … each blooming at the time it blooms in Kyoto and Tokyo" è diventato "24 real plants seen in Japan … each placed in the season it is at its best around Tokyo and Kyoto". Alcune piante non sono giapponesi (nemofila, girasole, cosmos). Due non sono fiori: ryū no tama sono semi, habotan sono foglie.
-- Introduzione dei fiori: "a real plant of the Japanese garden, drawn in the season it actually blooms" è diventato "a real plant grown in Japan, drawn in the season it is at its best", per lo stesso motivo.
-- Testi alternativi:
-  - forsizia "four-petalled" è diventato "four-lobed", perché la corolla è unita e divisa in quattro lobi;
-  - i semi di ryū no tama da "cobalt-blue" sono diventati "deep blue";
-  - la camelia invernale da "crimson" è diventata "red";
-  - la descrizione dell'immagine di primavera dice ora "filling the board" invece di "stacked in a column", che non corrispondeva all'immagine.
+- "the Japanese word for the way petals flutter as they fall" became "a Japanese word for the way light, thin things flutter, like petals drifting down". The word is not only about petals.
+- Frequently asked questions: "onomatopoeia … like petals, butterflies or a ribbon" became "mimetic word … like falling petals, a butterfly or a waved handkerchief". The ribbon does not appear in the dictionaries, the handkerchief does (Daijisen example).
+- "24 real Japanese flowers … each blooming at the time it blooms in Kyoto and Tokyo" became "24 real plants seen in Japan … each placed in the season it is at its best around Tokyo and Kyoto". Some plants are not Japanese (nemophila, sunflower, cosmos). Two are not flowers: ryū no tama are seeds, habotan are leaves.
+- Introduction to the flowers: "a real plant of the Japanese garden, drawn in the season it actually blooms" became "a real plant grown in Japan, drawn in the season it is at its best", for the same reason.
+- Alternative texts:
+  - forsythia "four-petalled" became "four-lobed", because the corolla is joined and divided into four lobes;
+  - the ryū no tama seeds went from "cobalt-blue" to "deep blue";
+  - the winter camellia went from "crimson" to "red";
+  - the description of the spring image now says "filling the board" instead of "stacked in a column", which did not match the image.
 
-**Tolte**
+**Removed**
 
-- Autunno, "to the first frosts of November": non ho trovato una fonte sulla data della prima brina a Tokyo o a Kyoto. Ora la frase è "to the late blooms of November", che rimanda alle fioriture di novembre delle schede (crisantemo, genziana).
+- Autumn, "to the first frosts of November": I found no source on the date of the first frost in Tokyo or Kyoto. The sentence is now "to the late blooms of November", which refers to the November flowering in the entries (chrysanthemum, gentian).
 
-**Dati strutturati e altri testi**
+**Structured data and other texts**
 
-Il JSON-LD (`VideoGame`) descrive solo il gioco e non contiene fatti botanici o storici. Lo stesso vale per i titoli e le meta description: non c'era niente da verificare.
+The JSON-LD (`VideoGame`) describes only the game and contains no botanical or historical facts. The same goes for the titles and the meta descriptions: there was nothing to verify.
 
-## Primavera
+## Spring
 
-### Rengyō 連翹 · *Forsythia suspensa* · marzo–aprile
+### Rengyō 連翹 · *Forsythia suspensa* · March–April
 
-**Tenute**
+**Kept**
 
-- Kanji 連翹, fioritura a marzo–aprile (inizio primavera), fiori gialli a quattro lobi che compaiono sui rami prima delle foglie.
+- Kanji 連翹, flowering in March–April (early spring), yellow four-lobed flowers that appear on the branches before the leaves.
   - https://ja.wikipedia.org/wiki/レンギョウ
   - https://kotobank.jp/word/%E3%82%8C%E3%82%93%E3%81%8E%E3%82%88%E3%81%86-3176099
   - https://www.rhs.org.uk/plants/7260/forsythia-suspensa/details
-- *Forsythia suspensa* (Thunb.) Vahl è il nome accettato. La specie è originaria della Cina.
+- *Forsythia suspensa* (Thunb.) Vahl is the accepted name. The species is native to China.
   - https://powo.science.kew.org/taxon/urn:lsid:ipni.org:names:608900-1
   - https://plants.ces.ncsu.edu/plants/forsythia-suspensa/
-- È arrivata dalla Cina in tempi antichi ("日本への渡来は古く").
+- It arrived from China in ancient times ("日本への渡来は古く").
   - ja.wikipedia
   - Kotobank (Sekai Daihyakka)
-- Si pianta nei giardini e i suoi frutti si usano nella medicina tradizionale; sono nella Farmacopea giapponese.
+- It is planted in gardens and its fruits are used in traditional medicine; they are in the Japanese Pharmacopoeia.
   - Kotobank
   - https://www.pmda.go.jp/PmdaSearch/iyakuDetail/GeneralList/5100185
 
-**Corrette**
+**Corrected**
 
-- Il nome inglese "Forsythia" è diventato "Weeping forsythia", il nome della specie. "Forsythia" indica il genere.
+- The English name "Forsythia" became "Weeping forsythia", the name of the species. "Forsythia" denotes the genus.
 
-### Nemofira ネモフィラ · *Nemophila menziesii* · aprile–maggio
+### Nemofira ネモフィラ · *Nemophila menziesii* · April–May
 
-**Tenute**
+**Kept**
 
-- *N. menziesii* è il nome accettato. È chiamata "baby blue eyes", ha petali azzurri e un centro bianco punteggiato.
+- *N. menziesii* is the accepted name. It is called "baby blue eyes", has sky-blue petals and a white, speckled centre.
   - https://powo.science.kew.org/taxon/urn:lsid:ipni.org:names:432472-1
   - https://en.wikipedia.org/wiki/Nemophila_menziesii
-- All'Hitachi Seaside Park (Ibaraki) la collina Miharashi diventa tutta azzurra.
+- At Hitachi Seaside Park (Ibaraki) Miharashi Hill turns entirely sky blue.
   - https://www.pref.ibaraki.jp/soshiki/eigyo/promo/20260522.html
-- La fioritura va da metà aprile a inizio maggio.
+- Flowering runs from mid-April to early May.
   - https://www.timeout.com/tokyo/things-to-do/nemophila-at-hitachi-seaside-park
 
-**Corrette**
+**Corrected**
 
-- "Californian wildflower" è diventato "from California and western North America". L'areale comprende anche Oregon, Nevada e Baja California.
+- "Californian wildflower" became "from California and western North America". The range also includes Oregon, Nevada and Baja California.
   - https://calflora.org/app/taxon?crn=5836
-- "the hills" è diventato "Miharashi Hill", perché la collina è una sola.
-- "in late April" è diventato "in mid to late April". Il picco varia da metà a fine aprile.
+- "the hills" became "Miharashi Hill", because there is only one hill.
+- "in late April" became "in mid to late April". The peak varies from mid to late April.
   - https://weathernews.jp/news/202404/260185/
 
-**Tolte**
+**Removed**
 
-- "has become a symbol of spring": nessuna fonte lo dice.
+- "has become a symbol of spring": no source says so.
 
-### Botan 牡丹 · *Paeonia × suffruticosa* · aprile–maggio
+### Botan 牡丹 · *Paeonia × suffruticosa* · April–May
 
-**Tenute**
+**Kept**
 
-- Kanji 牡丹, fioritura ad aprile–maggio.
+- Kanji 牡丹, flowering in April–May.
   - https://kotobank.jp/word/%E3%83%9C%E3%82%BF%E3%83%B3-1993737
-- In Cina è chiamata "re dei fiori" (花王).
+- In China it is called the "king of flowers" (花王).
   - https://www.ndl.go.jp/imagebank/column/botan
   - Kotobank (Sekai Daihyakka)
-- È arrivata dalla Cina più di mille anni fa: nel periodo Nara secondo la NDL, nel periodo Heian secondo il Sekai Daihyakka.
+- It arrived from China more than a thousand years ago: in the Nara period according to the NDL, in the Heian period according to the Sekai Daihyakka.
   - NDL
   - Kotobank
-- È un motivo classico del kimono e dei fusuma dipinti, come il "Botan-zu" di Kanō Sanraku al Daikaku-ji.
+- It is a classic motif of kimono and of painted fusuma, such as Kanō Sanraku's "Botan-zu" at Daikaku-ji.
   - NDL
   - https://bijutsutecho.com/magazine/news/report/30128?page=4
   - https://www.fashion-press.net/news/121158
-- L'Hase-dera è famoso per le peonie.
+- Hase-dera is famous for its peonies.
   - Kotobank (Nipponica)
   - https://rurubu.jp/andmore/spot/20001610
 
-**Corrette**
+**Corrected**
 
-- Il nome scientifico *Paeonia suffruticosa* è diventato *Paeonia × suffruticosa*. Il WCVP lo accetta come ibrido.
+- The scientific name *Paeonia suffruticosa* became *Paeonia × suffruticosa*. The WCVP accepts it as a hybrid.
   - https://powo.science.kew.org/taxon/urn:lsid:ipni.org:names:711877-1
-- "Called the king of flowers" è diventato "Known in China as…", perché l'appellativo è cinese.
-- "screens" è diventato "painted sliding doors", l'esempio documentato.
-- "Hase-dera in Nara" è diventato "in Nara Prefecture". Il tempio è a Sakurai, non nella città di Nara.
+- "Called the king of flowers" became "Known in China as…", because the epithet is Chinese.
+- "screens" became "painted sliding doors", the documented example.
+- "Hase-dera in Nara" became "in Nara Prefecture". The temple is in Sakurai, not in the city of Nara.
 
-**Tolte**
+**Removed**
 
-- "tattoos": nessuna fonte affidabile.
+- "tattoos": no reliable source.
 
-### Asebi 馬酔木 · *Pieris japonica* · marzo–maggio
+### Asebi 馬酔木 · *Pieris japonica* · March–May
 
-**Tenute**
+**Kept**
 
-- Kanji 馬酔木, specie autoctona, fioritura a marzo–maggio, grappoli pendenti di piccoli fiori bianchi a campanella.
+- Kanji 馬酔木, native species, flowering in March–May, drooping clusters of small white bell-shaped flowers.
   - https://ja.wikipedia.org/wiki/アセビ
   - https://kotobank.jp/word/%E3%82%A2%E3%82%BB%E3%83%93-3141019
   - https://powo.science.kew.org/taxon/urn:lsid:ipni.org:names:331662-1
-- La pianta è tossica (graianotossine).
+- The plant is toxic (grayanotoxins).
   - Kotobank
   - ja.wikipedia
-- I cervi di Nara la evitano, perciò al parco di Nara è abbondante.
-  - ja.wikipedia (cita Tsujii 2006)
+- The deer of Nara avoid it, which is why it is plentiful in Nara Park.
+  - ja.wikipedia (cites Tsujii 2006)
   - https://kikorin.jp/contents/library/environment/000172.html
-- Compare nel Man'yōshū (10 poesie), antologia dell'VIII secolo.
+- It appears in the Man'yōshū (10 poems), an 8th-century anthology.
   - Kotobank (Nipponica)
-- **Tradizione:** si dice che il cavallo che ne mangia le foglie barcolli come ubriaco.
+- **Tradition:** it is said that a horse that eats its leaves staggers as if drunk.
   - ja.wikipedia: 「…ふらつくようになる木というところからついたとされる」
 
-**Corrette**
+**Corrected**
 
-- "a horse that eats them staggers" è diventato "is said to stagger as if drunk": è una spiegazione del nome, non un fatto osservato.
-- "the 8th-century poems" è diventato "an 8th-century poetry anthology". Alcune poesie sono del VII secolo.
-- "thrives in the city's parks" è diventato "is plentiful in Nara Park".
+- "a horse that eats them staggers" became "is said to stagger as if drunk": it is an explanation of the name, not an observed fact.
+- "the 8th-century poems" became "an 8th-century poetry anthology". Some of the poems are from the 7th century.
+- "thrives in the city's parks" became "is plentiful in Nara Park".
 
-### Sakura 桜 · *Prunus × yedoensis* 'Somei-yoshino' · fine marzo–aprile
+### Sakura 桜 · *Prunus × yedoensis* 'Somei-yoshino' · late March–April
 
-**Tenute**
+**Kept**
 
-- *Prunus × yedoensis* Matsum. è il nome accettato. *Cerasus × yedoensis* è un sinonimo, usato spesso in Giappone.
+- *Prunus × yedoensis* Matsum. is the accepted name. *Cerasus × yedoensis* is a synonym, often used in Japan.
   - https://powo.science.kew.org/taxon/urn:lsid:ipni.org:names:30119904-2
-- Il Giappone non ha un fiore nazionale ufficiale; il ciliegio è spesso chiamato fiore nazionale.
+- Japan has no official national flower; the cherry is often called the national flower.
   - https://www.nippon.com/en/articles/-/19451
-- La Somei-yoshino è il ciliegio più piantato.
+- Somei-yoshino is the most widely planted cherry.
   - https://www.japan.travel/en/see-and-do/cherry-blossom-forecast/
   - https://www.bepal.net/archives/408289
-- La piena fioritura dura circa una settimana.
+- Full bloom lasts about a week.
   - https://tenki.jp/sakura/english/160.html
   - https://www.japan-guide.com/e/e2011_when.html
-- Il paese segue il "fronte dei ciliegi" per l'hanami, il picnic sotto gli alberi.
+- The country follows the "cherry blossom front" for hanami, the picnic under the trees.
   - japan.travel
   - https://weathernews.jp/news/202503/270195/
   - https://www.nippon.com/en/features/jg00010/hanami-flower-viewing.html
-- **Tradizione:** la creazione è attribuita ai giardinieri del villaggio di Somei, oggi a Toshima (Tokyo), tra la fine del periodo Edo e l'inizio del Meiji. Il DNA conferma l'incrocio Edohigan × Ōshima-zakura, ma non prova che sia stato voluto.
+- **Tradition:** its creation is credited to the gardeners of the village of Somei, today in Toshima (Tokyo), between the late Edo period and the early Meiji period. DNA confirms the Edohigan × Ōshima-zakura cross, but does not prove it was intentional.
   - https://adeac.jp/viewitem/toshima-history/viewer/viewer/pressH160321/data/pressH160321.pdf
   - https://scienceportal.jst.go.jp/newsflash/20190402_01/index.html
 
-**Corrette**
+**Corrected**
 
-- "The flower of Japan" è diventato "Often called the national flower of Japan, though none is official".
-- "was bred in the village of Somei in Edo-period Tokyo" è diventato "is traditionally credited to the gardeners of Somei village … around the end of the Edo period".
-- "Its bloom lasts barely a week" è diventato "Its peak lasts only about a week".
-- Nella riga della specie è stata aggiunta la cultivar ('Somei-yoshino').
+- "The flower of Japan" became "Often called the national flower of Japan, though none is official".
+- "was bred in the village of Somei in Edo-period Tokyo" became "is traditionally credited to the gardeners of Somei village … around the end of the Edo period".
+- "Its bloom lasts barely a week" became "Its peak lasts only about a week".
+- The cultivar ('Somei-yoshino') was added to the species line.
 
-### Fuji 藤 · *Wisteria floribunda* · aprile–maggio
+### Fuji 藤 · *Wisteria floribunda* · April–May
 
-**Tenute**
+**Kept**
 
-- Specie endemica del Giappone e nome accettato.
+- Species endemic to Japan and accepted name.
   - https://ja.wikipedia.org/wiki/フジ_(植物)
   - https://powo.science.kew.org/taxon/urn:lsid:ipni.org:names:525791-1
   - https://hosho.ees.hokudai.ac.jp/tsuyu/top/plt/pea/wisteria/flo.html
-- Grappoli profumati.
+- Fragrant clusters.
   - https://plants.ces.ncsu.edu/plants/wisteria-floribunda/
-- Si coltiva su pergolati di legno, i 藤棚.
+- It is grown on wooden trellises, the 藤棚.
   - ja.wikipedia
-- Fioritura ad aprile–maggio.
+- Flowering in April–May.
   - https://www.visit-tochigi.com/plan-your-trip/things-to-do/24461/
-- Il grande glicine dell'Ashikaga Flower Park risale agli anni Sessanta dell'Ottocento e attira molti visitatori ogni anno.
+- The great wisteria of Ashikaga Flower Park dates back to the 1860s and draws many visitors every year.
   - https://www.japan.travel/en/experiences-in-japan/2014/
   - https://ashikaga-kankou.jp/en/spot/flower_park
 
-**Corrette**
+**Corrected**
 
-- "clusters can hang longer than a metre" è diventato "in some varieties". Di solito i grappoli misurano 20–50 cm e superano il metro solo in cultivar come Kyūshaku-fuji.
+- "clusters can hang longer than a metre" became "in some varieties". The clusters usually measure 20–50 cm and exceed a metre only in cultivars such as Kyūshaku-fuji.
   - https://www.rhs.org.uk/plants/99666/wisteria-floribunda-multijuga/details
-- "purple tunnels" è diventato "shady canopies of hanging flowers". Il 藤棚 è un pergolato, e il tunnel documentato ad Ashikaga è di glicine bianco.
+- "purple tunnels" became "shady canopies of hanging flowers". The 藤棚 is a trellis, and the tunnel documented at Ashikaga is of white wisteria.
 
-**Tolte**
+**Removed**
 
-- "among the most visited in Japan": non ci sono dati sui visitatori.
+- "among the most visited in Japan": there are no visitor figures.
 
-## Estate
+## Summer
 
-### Himawari 向日葵 · *Helianthus annuus* · luglio–settembre
+### Himawari 向日葵 · *Helianthus annuus* · July–September
 
-**Tenute**
+**Kept**
 
-- Il nome indica il girare con il sole; esiste anche la grafia 日回り. È originario del Nord America.
+- The name refers to turning with the sun; the spelling 日回り also exists. It is native to North America.
   - https://kotobank.jp/word/%E3%81%B2%E3%81%BE%E3%82%8F%E3%82%8A-169018
   - https://powo.science.kew.org/taxon/urn:lsid:ipni.org:names:119003-2
-- Solo le piante giovani seguono il sole.
+- Only young plants follow the sun.
   - https://www.pref.hokkaido.lg.jp/kn/tkn/hana/flower/hh006.html
   - Kotobank
-- In Hokkaidō ci sono grandi campi, come a Hokuryū; altri sono in campagna, come a Kiyose (Tokyo).
-  - Prefettura di Hokkaidō
+- In Hokkaidō there are large fields, such as at Hokuryū; others are in the countryside, such as at Kiyose (Tokyo).
+  - Hokkaidō Prefecture
   - https://kumanichi.com/articles/2024492
   - https://www.gotokyo.org/en/spot/ev096/index.html
-- Fioritura a luglio–settembre.
-  - Prefettura di Hokkaidō
+- Flowering in July–September.
+  - Hokkaidō Prefecture
   - https://allabout.co.jp/gm/gc/475032
 
-**Corrette**
+**Corrected**
 
-- "turning towards the sun" è diventato "turning with the sun, though only young plants really follow it".
-- "the picture of a Japanese summer holiday" è diventato "a classic sight of the Japanese summer". La frase originale era un giudizio, non un fatto.
+- "turning towards the sun" became "turning with the sun, though only young plants really follow it".
+- "the picture of a Japanese summer holiday" became "a classic sight of the Japanese summer". The original sentence was a judgement, not a fact.
 
-### Ajisai 紫陽花 · *Hydrangea macrophylla* · giugno–luglio
+### Ajisai 紫陽花 · *Hydrangea macrophylla* · June–July
 
-**Tenute**
+**Kept**
 
-- È originaria del Giappone: la forma a palla è stata selezionata dalla ガクアジサイ selvatica.
+- It is native to Japan: the mophead form was selected from the wild ガクアジサイ.
   - https://powo.science.kew.org/taxon/urn:lsid:ipni.org:names:791637-1
   - https://kotobank.jp/word/%E7%B4%AB%E9%99%BD%E8%8A%B1-424488
-- È il fiore dello tsuyu.
+- It is the flower of tsuyu.
   - https://www.mlit.go.jp/tagengo-db/common/001552568.pdf
   - https://www.japan.travel/en/sg/story/flower-Itinerary-kamakura
-- I templi buddhisti di Kamakura (Meigetsu-in, Hase-dera) e di Kyoto (Mimuroto-ji, a Uji) sono meta di visite a giugno.
+- The Buddhist temples of Kamakura (Meigetsu-in, Hase-dera) and of Kyoto (Mimuroto-ji, in Uji) are destinations for visits in June.
   - JNTO
   - https://www.japan.travel/th/th/newsletter/hydrangea-japan-five-spots/
 
-**Corrette**
+**Corrected**
 
-- "blue in acidic soil and pink in alkaline soil" è diventato "In acidic soil it takes up aluminium and turns blue; in neutral or alkaline soil it leans pink". Il blu dipende dall'alluminio, che diventa solubile nel suolo acido.
+- "blue in acidic soil and pink in alkaline soil" became "In acidic soil it takes up aluminium and turns blue; in neutral or alkaline soil it leans pink". The blue depends on aluminium, which becomes soluble in acidic soil.
   - https://kotobank.jp/word/%E3%81%82%E3%81%98%E3%81%95%E3%81%84-1715901
   - https://www.nagoya-u.ac.jp/about-nu/public-relations/researchinfo/upload_images/20190402_i.pdf
-- "temples" è diventato "Buddhist temples".
+- "temples" became "Buddhist temples".
 
-### Sarusuberi 百日紅 · *Lagerstroemia indica* · luglio–settembre
+### Sarusuberi 百日紅 · *Lagerstroemia indica* · July–September
 
-**Tenute**
+**Kept**
 
-- 百日紅 si riferisce alla fioritura lunga, quasi cento giorni.
+- 百日紅 refers to the long flowering, almost a hundred days.
   - https://www.pref.kyoto.jp/plant/migoro/20220729.html
   - https://www.env.go.jp/garden/kokyogaien/news/2012/08/140.html
-- I petali sono increspati.
+- The petals are crinkled.
   - https://botanic.jp/plants-sa/sarusu.htm
   - Kotobank
-- "Sarusuberi" viene dalla corteccia così liscia che una scimmia vi scivolerebbe.
+- "Sarusuberi" comes from the bark being so smooth that a monkey would slip off it.
   - https://kotobank.jp/word/%E7%99%BE%E6%97%A5%E7%B4%85-612679
   - env.go.jp
-- *Lagerstroemia indica* è il nome accettato.
+- *Lagerstroemia indica* is the accepted name.
   - https://powo.science.kew.org/taxon/urn:lsid:ipni.org:names:553576-1
 
-**Corrette**
+**Corrected**
 
-- Fioritura: "July – October" è diventato "July – September", come indica l'orto botanico della Prefettura di Kyoto.
-- "the trunk is so smooth that even a monkey could not climb it" è diventato "the bark is so smooth that even a monkey would slip off it", come dicono le fonti.
+- Flowering: "July – October" became "July – September", as the Kyoto Prefecture botanical garden states.
+- "the trunk is so smooth that even a monkey could not climb it" became "the bark is so smooth that even a monkey would slip off it", as the sources say.
 
-### Kuchinashi 梔子 · *Gardenia jasminoides* · giugno–luglio
+### Kuchinashi 梔子 · *Gardenia jasminoides* · June–July
 
-**Tenute**
+**Kept**
 
-- Fiori bianchi che virano al crema, molto profumati, fioritura a giugno–luglio.
+- White flowers that turn cream, very fragrant, flowering in June–July.
   - https://kotobank.jp/word/%E3%81%8F%E3%81%A1%E3%81%AA%E3%81%97
   - https://www.env.go.jp/garden/kokyogaien/news/2022/06/post_486_00112.html
-- Il frutto, giallo-arancio, non si apre. Si usa da secoli come colorante giallo per cibi e tessuti.
+- The fruit, yellow-orange, does not split open. It has been used for centuries as a yellow dye for food and textiles.
   - Kotobank
-- *Gardenia jasminoides* è il nome accettato.
+- *Gardenia jasminoides* is the accepted name.
   - https://powo.science.kew.org/taxon/urn:lsid:ipni.org:names:751073-1
-- **Tradizione:** il frutto che non si apre "potrebbe" spiegare il nome 口無し, "senza bocca". Kotobank la riporta come una di due ipotesi; sulla pagina c'è "may explain".
+- **Tradition:** the fruit that does not open "might" explain the name 口無し, "without a mouth". Kotobank reports it as one of two hypotheses; the page says "may explain".
 
-**Corrette**
+**Corrected**
 
-- "Creamy white" è diventato "White flowers that fade to cream".
+- "Creamy white" became "White flowers that fade to cream".
 
-**Tolte**
+**Removed**
 
-- "fills the early summer evenings": nessuna fonte dice che il profumo sia più forte di sera. Ora il profumo "fills the air in early summer".
+- "fills the early summer evenings": no source says the scent is stronger in the evening. The scent now "fills the air in early summer".
 
-### Hasu 蓮 · *Nelumbo nucifera* · luglio–agosto
+### Hasu 蓮 · *Nelumbo nucifera* · July–August
 
-**Tenute**
+**Kept**
 
-- Nel buddhismo il loto, che nasce dal fango senza macchiarsi, è simbolo di purezza.
+- In Buddhism the lotus, which rises from the mud unstained, is a symbol of purity.
   - https://kotobank.jp/word/%E8%93%AE%E8%8F%AF-152066
   - https://kotobank.jp/word/%E6%B3%A5%E4%B8%AD%E3%81%AE%E8%93%AE-574545
-- Conviene vederlo di primo mattino.
+- It is best seen early in the morning.
   - https://okayama-korakuen.jp/material/files/group/3/korakuen_lotus.pdf
   - https://www.enjoytokyo.jp/article/110638/
-- Fioritura a luglio–agosto; allo stagno Shinobazu, da metà luglio a metà agosto.
+- Flowering in July–August; at Shinobazu Pond, from mid-July to mid-August.
   - enjoytokyo
-- *Nelumbo nucifera* è il nome accettato.
+- *Nelumbo nucifera* is the accepted name.
   - https://powo.science.kew.org/taxon/urn:lsid:ipni.org:names:605422-1
 
-**Corrette**
+**Corrected**
 
-- "opens at dawn and closes by early afternoon" è diventato "lasts about four days, opening at dawn and closing again by midday". Il fiore si apre all'alba, si richiude prima di mezzogiorno e dura circa quattro giorni.
+- "opens at dawn and closes by early afternoon" became "lasts about four days, opening at dawn and closing again by midday". The flower opens at dawn, closes again before midday and lasts about four days.
   - Kōrakuen
   - https://ryukyushimpo.jp/movie/prentry-226161.html
 
-### Hanashōbu 花菖蒲 · *Iris ensata* · giugno
+### Hanashōbu 花菖蒲 · *Iris ensata* · June
 
-**Tenute**
+**Kept**
 
-- È stata selezionata dal periodo Edo (Matsudaira Sadatomo, 菖翁) in centinaia di varietà, oltre 500.
+- Since the Edo period (Matsudaira Sadatomo, 菖翁) it has been bred into hundreds of varieties, more than 500.
   - https://kotobank.jp/word/%E3%81%AF%E3%81%AA%E3%81%97%E3%82%88%E3%81%86%E3%81%B6-3163509
   - https://www.ndl.go.jp/en/imagebank/column/hanashobu
-- I fiori a petali larghi e piatti sono tipici dell'Edo-kei.
+- Flowers with broad, flat petals are typical of the Edo-kei.
   - https://www.city.kitakyushu.lg.jp/tobata/file_0080.html
-- Si coltiva in campi allagati.
+- It is grown in flooded fields.
   - Kotobank
   - https://www.mlit.go.jp/tagengo-db/en/H30-00520.html
-- Il campo di iris del Gyoen di Meiji Jingū è al meglio a inizio e metà giugno.
+- The iris field in the Gyoen of Meiji Jingū is at its best in early and mid-June.
   - https://www.meijijingu.or.jp/midokoro/hanasyoubu/
 
-**Corrette**
+**Corrected**
 
-- "purple, blue and white" è diventato "purple, white and pink". Kotobank indica il viola come colore base, poi bianco e rosa; il blu non è citato.
-- "the one inside Meiji Jingū" è diventato "the one in the Inner Garden of Meiji Jingū".
+- "purple, blue and white" became "purple, white and pink". Kotobank gives purple as the base colour, then white and pink; blue is not mentioned.
+- "the one inside Meiji Jingū" became "the one in the Inner Garden of Meiji Jingū".
 
-## Autunno
+## Autumn
 
-### Kiku 菊 · *Chrysanthemum × morifolium* · ottobre–novembre
+### Kiku 菊 · *Chrysanthemum × morifolium* · October–November
 
-**Tenute**
+**Kept**
 
-- È il fiore dell'autunno ed è un kigo autunnale.
+- It is the flower of autumn and an autumn kigo.
   - https://kotobank.jp/word/%E8%8F%8A-472900
-- *Chrysanthemum × morifolium* (Ramat.) Hemsl. è il nome accettato.
+- *Chrysanthemum × morifolium* (Ramat.) Hemsl. is the accepted name.
   - https://powo.science.kew.org/taxon/urn:lsid:ipni.org:names:77111328-1
-- Nelle mostre autunnali le piante sono giudicate e premiate; a Tokyo e Chiba si tengono da fine ottobre a novembre.
+- At the autumn shows the plants are judged and awarded prizes; in Tokyo and Chiba they are held from late October into November.
   - https://www.metro.tokyo.lg.jp/information/press/2024/09/2024092512
   - https://maruchiba.jp/event/detail_13346.html
 
-**Corrette**
+**Corrected**
 
-- "the imperial family, whose seal is a sixteen-petalled chrysanthemum" è diventato "the imperial house, whose crest is a sixteen-petalled double chrysanthemum". Il 十六葉八重表菊 è lo stemma della casa imperiale; i singoli membri usano un altro stemma.
+- "the imperial family, whose seal is a sixteen-petalled chrysanthemum" became "the imperial house, whose crest is a sixteen-petalled double chrysanthemum". The 十六葉八重表菊 is the crest of the imperial house; individual members use another crest.
   - https://kotobank.jp/word/%E8%8F%8A%E8%8A%B1%E7%B4%8B-472955
-- "trained over a whole season" è diventato "grown and trained for a whole year", come dicono le fonti ("一年かけて").
+- "trained over a whole season" became "grown and trained for a whole year", as the sources say ("一年かけて").
 
-### Rindō 竜胆 · *Gentiana scabra* · settembre–novembre
+### Rindō 竜胆 · *Gentiana scabra* · September–November
 
-**Tenute**
+**Kept**
 
-- Kanji 竜胆, fioritura a settembre–novembre. La forma selvatica giapponese è *G. scabra* var. *buergeri*.
+- Kanji 竜胆, flowering in September–November. The wild Japanese form is *G. scabra* var. *buergeri*.
   - https://kotobank.jp/word/%E3%82%8A%E3%82%93%E3%81%A9%E3%81%86-746899
   - https://kotobank.jp/word/%E7%AB%9C%E8%83%86-149717
-- I fiori si aprono al sole e restano chiusi con il cielo coperto.
+- The flowers open in the sun and stay closed when the sky is overcast.
   - https://www.shigei.or.jp/herbgarden/album/rinndou/album_rinndou.html
   - https://jspp.org/hiroba/q_and_a/detail.html?id=4681
-- Il nome viene dal cinese 竜胆; la radice amara si usa nella medicina kampō.
+- The name comes from the Chinese 竜胆; the bitter root is used in kampō medicine.
   - Kotobank
   - Shigei
-- **Tradizione:** una spiegazione è che il suo amaro fosse paragonato alla bile del drago invece che a quella dell'orso. Lo Shigei Herbal Garden la cita dal Shokubutsu no kanji gogen jiten (2008), insieme ad altre ipotesi.
+- **Tradition:** one explanation is that its bitterness was compared to a dragon's gall instead of a bear's. The Shigei Herbal Garden quotes it from the Shokubutsu no kanji gogen jiten (2008), together with other hypotheses.
 
-**Corrette**
+**Corrected**
 
-- "Deep blue" è diventato "Blue-violet" (青紫色).
-- "close when clouds pass" è diventato "close again when the sky turns grey".
-- "bitterer than bear's gall, as the saying went" è diventato "one explanation is…". Non è un detto documentato.
+- "Deep blue" became "Blue-violet" (青紫色).
+- "close when clouds pass" became "close again when the sky turns grey".
+- "bitterer than bear's gall, as the saying went" became "one explanation is…". It is not a documented saying.
 
-### Higanbana 彼岸花 · *Lycoris radiata* · metà–fine settembre
+### Higanbana 彼岸花 · *Lycoris radiata* · mid–late September
 
-**Tenute**
+**Kept**
 
-- Fiorisce intorno all'equinozio d'autunno, sugli argini delle risaie. Foglie e fiori non si incontrano: le foglie spuntano dopo la fioritura (葉見ず花見ず).
+- It flowers around the autumn equinox, on the banks of rice paddies. Leaves and flowers never meet: the leaves come up after flowering (葉見ず花見ず).
   - https://kotobank.jp/word/%E5%BD%BC%E5%B2%B8%E8%8A%B1-608919
   - https://www.kahaku.go.jp/research/db/botany/wild_p100/autumn/23_higanbana.html
   - https://cutting-edge-research.toyaku.ac.jp/series/4255/
-- Fioritura da metà a fine settembre.
+- Flowering from mid to late September.
   - https://weathernews.jp/news/202609/130151/
   - https://www.bepal.net/archives/590672
-- Il nome inglese è "red spider lily".
+- The English name is "red spider lily".
   - https://www.rhs.org.uk/plants/58864/lycoris-radiata/details
   - https://plants.ces.ncsu.edu/plants/lycoris-radiata/common-name/red-spider-lily/
 
-**Corrette**
+**Corrected**
 
-- "It appears almost overnight" è diventato "It seems to appear all at once". Tra l'uscita dello stelo e il fiore passano circa 7–10 giorni.
+- "It appears almost overnight" became "It seems to appear all at once". About 7–10 days pass between the stem coming up and the flower.
   - Toyaku
 
-### Shūmeigiku 秋明菊 · *Eriocapitella japonica* · settembre–ottobre
+### Shūmeigiku 秋明菊 · *Eriocapitella japonica* · September–October
 
-**Tenute**
+**Kept**
 
-- È un'anemone (Ranunculaceae), non un crisantemo. È abbondante a Kurama e Kibune, a nord di Kyoto, ed è detta anche キブネギク.
+- It is an anemone (Ranunculaceae), not a chrysanthemum. It is plentiful at Kurama and Kibune, north of Kyoto, and is also called キブネギク.
   - https://kotobank.jp/word/%E3%81%97%E3%82%86%E3%81%86%E3%82%81%E3%81%84%E3%81%8E%E3%81%8F-3154409
   - https://kotobank.jp/word/%E7%A7%8B%E6%98%8E%E8%8F%8A-527721
-- La forma tipica è rosso-violacea; le forme bianche sono varietà da giardino. Fioritura a settembre–ottobre.
+- The typical form is reddish-purple; the white forms are garden varieties. Flowering in September–October.
   - Kotobank
 
-**Corrette**
+**Corrected**
 
-- Nome scientifico: *Anemone hupehensis* var. *japonica* è un sinonimo. Il nome accettato è *Eriocapitella japonica* (Thunb.) Nakai; sulla pagina il vecchio nome resta tra parentesi.
+- Scientific name: *Anemone hupehensis* var. *japonica* is a synonym. The accepted name is *Eriocapitella japonica* (Thunb.) Nakai; on the page the old name stays in brackets.
   - https://list.worldfloraonline.org/wfo-0000535595
   - https://en.wikipedia.org/wiki/Eriocapitella_japonica
   - WCVP via GBIF
-- "It grew wild around Kibune" è diventato "Long ago it came from China and ran wild; it was common around Kibune". È una pianta arrivata dalla Cina e inselvatichita, non autoctona.
-- "a popular garden variety" è diventato "a garden variety": "popular" non è verificato.
+- "It grew wild around Kibune" became "Long ago it came from China and ran wild; it was common around Kibune". It is a plant that came from China and went wild, not a native one.
+- "a popular garden variety" became "a garden variety": "popular" is not verified.
 
-### Kosumosu コスモス · *Cosmos bipinnatus* · settembre–ottobre
+### Kosumosu コスモス · *Cosmos bipinnatus* · September–October
 
-**Tenute**
+**Kept**
 
-- È originaria del Messico.
+- It is native to Mexico.
   - https://kotobank.jp/word/%E3%81%93%E3%81%99%E3%82%82%E3%81%99-1716792
-- Le colline di cosmos sono una gita autunnale classica. Lo Showa Kinen Park fa un festival a settembre–ottobre; il governo giapponese la chiama "the star among Japan's autumn flowers".
+- Cosmos hills are a classic autumn outing. Showa Kinen Park holds a festival in September–October; the Japanese government calls it "the star among Japan's autumn flowers".
   - https://www.japan.go.jp/tomodachi/2015/autumn_2015/colors_of_autumn.html
   - https://www.gotokyo.org/jp/kanko/tachikawa/event/kosumosumaturi.html
 
-**Corrette**
+**Corrected**
 
-- Il titolo "Kosumosu 秋桜" è diventato "Kosumosu コスモス". 秋桜 si legge アキザクラ ed è un nome alternativo; la grafia normale è in katakana.
+- The title "Kosumosu 秋桜" became "Kosumosu コスモス". 秋桜 is read アキザクラ and is an alternative name; the normal spelling is in katakana.
   - https://kotobank.jp/word/%E7%A7%8B%E6%A1%9C-423039
-- "arrived in the Meiji era" è diventato "reached Japan in the late 19th century". Le fonti non concordano: alla fine del periodo Edo secondo Nipponica, verso il 1887 secondo Nihon Kokugo Daijiten. La diffusione vera è del 1909.
-- "is now written with the kanji for autumn cherry blossom" è diventato "is also called akizakura, autumn cherry blossom".
+- "arrived in the Meiji era" became "reached Japan in the late 19th century". The sources disagree: at the end of the Edo period according to Nipponica, around 1887 according to the Nihon Kokugo Daijiten. The real spread dates from 1909.
+- "is now written with the kanji for autumn cherry blossom" became "is also called akizakura, autumn cherry blossom".
 
-**Tolte**
+**Removed**
 
-- "pink" in "swaying pink cosmos": le colline non sono sempre rosa. Nel 2026, per esempio, il prato dello Showa Kinen aveva cosmos gialle.
+- "pink" in "swaying pink cosmos": the hills are not always pink. In 2026, for example, the Showa Kinen meadow had yellow cosmos.
 
-### Hagi 萩 · *Lespedeza* · luglio–ottobre
+### Hagi 萩 · *Lespedeza* · July–October
 
-**Tenute**
+**Kept**
 
-- Il nome indica il genere, con più specie (ヤマハギ, ミヤギノハギ…). La fioritura va da luglio a ottobre a seconda della specie.
+- The name denotes the genus, with several species (ヤマハギ, ミヤギノハギ…). Flowering runs from July to October depending on the species.
   - https://kotobank.jp/word/%E3%81%AF%E3%81%8E-1828247
-- I rami sono arcuati.
+- The branches are arching.
   - https://kotobank.jp/word/%E5%AE%AE%E5%9F%8E%E9%87%8E%E8%90%A9-639815
-- È uno dei sette fiori d'autunno (Yamanoue no Okura, Man'yōshū).
+- It is one of the seven flowers of autumn (Yamanoue no Okura, Man'yōshū).
   - Kotobank
   - https://kotobank.jp/word/%E7%A7%8B%E3%81%AE%E4%B8%83%E8%8D%89-24593
-- È la pianta più cantata del Man'yōshū: 141 poesie secondo Nipponica, 142 secondo altre fonti, contro le circa 120 dell'ume.
+- It is the plant most sung in the Man'yōshū: 141 poems according to Nipponica, 142 according to other sources, against about 120 for the ume.
   - Kotobank
   - https://www.city.sakura.lg.jp/material/files/group/61/aki-syokubutu.pdf
 
-**Corrette**
+**Corrected**
 
-- "tiny purple-pink flowers" è diventato "small reddish-purple flowers" (紅紫色).
-- "Japan's oldest anthology of poetry" è diventato "Japan's oldest surviving anthology of waka poetry". Il Kaifūsō (751), poesia in cinese, è più antico.
+- "tiny purple-pink flowers" became "small reddish-purple flowers" (紅紫色).
+- "Japan's oldest anthology of poetry" became "Japan's oldest surviving anthology of waka poetry". The Kaifūsō (751), poetry in Chinese, is older.
   - https://kotobank.jp/word/%E4%B8%87%E8%91%89%E9%9B%86-138169
   - https://en.wikipedia.org/wiki/Kaif%C5%ABs%C5%8D
 
-## Inverno
+## Winter
 
-### Fukujusō 福寿草 · *Adonis ramosa* · gennaio–marzo
+### Fukujusō 福寿草 · *Adonis ramosa* · January–March
 
-**Tenute**
+**Kept**
 
-- *A. ramosa* Franch. è il nome accettato della fukujusō giapponese; *A. amurensis* era un nome applicato per errore. Il nome inglese "Amur adonis" è usato per questa pianta anche dalla NDL.
+- *A. ramosa* Franch. is the accepted name of the Japanese fukujusō; *A. amurensis* was a name misapplied to it. The English name "Amur adonis" is used for this plant by the NDL too.
   - https://hosho.ees.hokudai.ac.jp/tsuyu/top/plt/buttercup/adonis/ram.html
   - https://www.ndl.go.jp/en/nature/21
-- Il nome significa "fortuna e lunga vita". Dall'inizio del periodo Edo è un fiore di Capodanno (altro nome: 元日草).
+- The name means "fortune and long life". Since the early Edo period it has been a New Year flower (other name: 元日草).
   - https://www.kensetsu.metro.tokyo.lg.jp/documents/d/kensetsu/flower20250127
   - https://kotobank.jp/word/福寿草-125367
   - NDL
-- Si apre solo al sole e lo segue. I petali lucidi scaldano il centro del fiore e attirano i primi insetti.
+- It opens only in the sun and follows it. The glossy petals warm the centre of the flower and attract the first insects.
   - https://www.yamakei-online.com/yama-ya/detail.php?id=79
   - Kudo 1995, Oikos 72:14–20: https://data.zhenzhi.com/details/1/991109023
-- Fioritura a gennaio–marzo.
-  - Parco Inokashira
+- Flowering in January–March.
+  - Inokashira Park
   - https://www.pref.kyoto.jp/plant/migoro/20220218.html
 
-**Corrette**
+**Corrected**
 
-- "a welcome refuge for the first insects" è diventato "drawing the first insects of the year". Il "rifugio" non è documentato.
-- "it is a classic decoration" è diventato "since the Edo period it has been a classic flower for the New Year".
+- "a welcome refuge for the first insects" became "drawing the first insects of the year". The "refuge" is not documented.
+- "it is a classic decoration" became "since the Edo period it has been a classic flower for the New Year".
 
-### Ryū no tama 竜の玉 · *Ophiopogon japonicus* · inverno
+### Ryū no tama 竜の玉 · *Ophiopogon japonicus* · winter
 
-**Tenute**
+**Kept**
 
-- ジャノヒゲ è detta anche リュウノヒゲ ("barba di drago"). È una copertura del suolo comune nei giardini.
+- ジャノヒゲ is also called リュウノヒゲ ("dragon's beard"). It is a common ground cover in gardens.
   - https://ja.wikipedia.org/wiki/ジャノヒゲ
   - https://kotobank.jp/word/%E3%81%98%E3%82%84%E3%81%AE%E3%81%B2%E3%81%92-3155499
-- Le "bacche" sono in realtà semi nudi: il pericarpo non si sviluppa.
+- The "berries" are actually naked seeds: the pericarp does not develop.
   - Kotobank (Nipponica)
   - ja.wikipedia
-- Lanciati a terra rimbalzano, tanto che in alcune zone si chiamavano はずみ玉. I bambini ci giocano. Queste sono fonti divulgative e orticole, concordi tra loro.
+- Thrown on the ground they bounce, so much so that in some areas they were called はずみ玉. Children play with them. These are popular and horticultural sources, which agree with each other.
   - https://www.uekipedia.jp/%E5%B1%B1%E9%87%8E%E8%8D%89/%E3%82%B8%E3%83%A3%E3%83%8E%E3%83%92%E3%82%B2/?mobile=1
   - https://hanamokusanpo.jp/other_book/78966
   - https://www.tajima.or.jp/nature/plant/185100/
   - Kotobank (Heibonsha: 「丸い種子は子どもが遊びに使う」)
 
-**Corrette**
+**Corrected**
 
-- "cobalt-blue" è diventato "deep blue" (濃青紫色, るり色).
-- "a winter game for children" è diventato "children have long played with them". Che sia un gioco invernale non è documentato.
+- "cobalt-blue" became "deep blue" (濃青紫色, るり色).
+- "a winter game for children" became "children have long played with them". That it is a winter game is not documented.
 
-### Kantsubaki 寒椿 · *Camellia hiemalis* · dicembre–febbraio
+### Kantsubaki 寒椿 · *Camellia hiemalis* · December–February
 
-**Tenute**
+**Kept**
 
-- È un arbusto basso, spesso a portamento orizzontale, che fiorisce nei mesi più freddi.
+- It is a low shrub, often with a spreading habit, that flowers in the coldest months.
   - https://www.ffpri.go.jp/kys/business/jumokuen/jumoku/zukan/kantubaki.html
   - https://www.midorimachi.jp/flower/detail.php?id=76
   - https://gkzplant.sakura.ne.jp/mokuhon/syousai/kagyou/ka/kanntubaki.html
-- Perde i petali uno a uno, come la sasanqua. La camelia di primavera (*C. japonica*) invece cade a fiore intero.
+- It sheds its petals one by one, like the sasanqua. The spring camellia (*C. japonica*) instead drops the whole flower.
   - GKZ
   - https://www.ffpri.go.jp/skk/kenkyushokai/sikokudoshokubutu/sazanka.html
 
-**Corrette**
+**Corrected**
 
-- Il nome scientifico "*Camellia sasanqua* × *japonica*" non è un nome valido. Il WCVP accetta *Camellia hiemalis* Nakai; l'FFPRI la tratta come cultivar di sasanqua.
-- "bright crimson" è diventato "deep pink to red" (濃桃色ないし紅色).
+- The scientific name "*Camellia sasanqua* × *japonica*" is not a valid name. The WCVP accepts *Camellia hiemalis* Nakai; the FFPRI treats it as a sasanqua cultivar.
+- "bright crimson" became "deep pink to red" (濃桃色ないし紅色).
 
-**Tolte**
+**Removed**
 
-- L'origine ibrida sasanqua × japonica, implicita nel vecchio nome: è solo un'ipotesi.
+- The hybrid origin sasanqua × japonica, implied by the old name: it is only a hypothesis.
   - https://www.sekisuihouse.co.jp/planting/kantsubaki_book.pdf
   - https://gardenstory.jp/plants/33372
 
-### Suisen 水仙 · *Narcissus tazetta* subsp. *chinensis* · fine dicembre–febbraio
+### Suisen 水仙 · *Narcissus tazetta* subsp. *chinensis* · late December–February
 
-**Tenute**
+**Kept**
 
-- I fiori sono bianchi, profumati e con una coppa gialla.
+- The flowers are white, fragrant and with a yellow cup.
   - https://kotobank.jp/word/スイセン-753248
-- Il nome inglese è "Chinese sacred narcissus".
+- The English name is "Chinese sacred narcissus".
   - https://www.mq.edu.au/__data/assets/pdf_file/0017/1271114/Plant-of-the-week-Chinese-Sacred-Lily-Narcissus-tazetta-subsp.-chinensis.pdf
-- Fu portata dalla Cina in tempi antichi e oggi cresce allo stato selvatico sulle coste calde.
+- It was brought from China in ancient times and today grows wild on warm coasts.
   - https://www.mhlw.go.jp/stf/seisakunitsuite/bunya/0000075843.html
   - Kotobank
-- Le colonie della costa di Echizen (Fukui) e di Awaji (Nada Kuroiwa) coprono pendii ripidi.
+- The colonies on the Echizen coast (Fukui) and on Awaji (Nada Kuroiwa) cover steep slopes.
   - https://fuku-iro.jp/blog/detail_29.html
   - https://www.city.minamiawaji.hyogo.jp/site/suisenkyou/
 
-**Corrette**
+**Corrected**
 
-- Nome scientifico: var. *chinensis* è un sinonimo; il nome accettato è subsp. *chinensis* (M.Roem.) Masam. & Yanagita.
-- Fioritura: "Late December – March" è diventato "Late December – February" (MHLW: dicembre–febbraio; Awaji: fino al 1° marzo).
-- "whole cliffs" è diventato "whole steep slopes".
+- Scientific name: var. *chinensis* is a synonym; the accepted name is subsp. *chinensis* (M.Roem.) Masam. & Yanagita.
+- Flowering: "Late December – March" became "Late December – February" (MHLW: December–February; Awaji: until 1 March).
+- "whole cliffs" became "whole steep slopes".
 
-**Tolte**
+**Removed**
 
-- "windswept": nessuna fonte.
+- "windswept": no source.
 
-### Ume 梅 · *Prunus mume* · gennaio–marzo
+### Ume 梅 · *Prunus mume* · January–March
 
-**Tenute**
+**Kept**
 
-- *Prunus mume* è il nome accettato; *Armeniaca mume* è un sinonimo. È originario della Cina ed è arrivato in Giappone entro il periodo Nara.
+- *Prunus mume* is the accepted name; *Armeniaca mume* is a synonym. It is native to China and reached Japan by the Nara period.
   - https://www.ndl.go.jp/en/gallery/exhibitions/202501
-- Fiorisce nelle settimane fredde prima della primavera, a febbraio–marzo; le varietà precoci da gennaio.
+- It flowers in the cold weeks before spring, in February–March; early varieties from January.
   - https://www.digital-museum.hiroshima-u.ac.jp/~main/index.php/Armeniaca_mume
-- Nel Man'yōshū compare in circa 120 poesie, il ciliegio in circa un terzo.
+- In the Man'yōshū it appears in about 120 poems, the cherry in about a third as many.
   - NDL
   - https://www.dwc.doshisha.ac.jp/research/faculty_column/14228
   - https://faculty.seitoku.ac.jp/arts-sciences/2024/04/09/%E3%80%90%E3%82%B3%E3%83%A9%E3%83%A0%E3%80%91%E3%80%8E%E4%B8%87%E8%91%89%E9%9B%86%E3%80%8F%E3%81%AE%E6%A1%9C/
-- Il Kitano Tenmangū di Kyoto celebra il 梅花祭 ogni 25 febbraio.
+- Kitano Tenmangū in Kyoto celebrates the 梅花祭 every 25 February.
   - https://kitanotenmangu.or.jp/event/
   - https://ja.kyoto.travel/event/single.php?event_id=2595
 
-**Corrette**
+**Corrected**
 
-- "The first blossom of the year" è diventato "One of the first trees to blossom". Fukujusō, suisen e kantsubaki fioriscono prima o insieme.
-- "Before the cherry, it was the flower poets loved most" è diventato "In the Man'yōshū poems of the Nara period it appears about three times as often as the cherry". Il fiore più cantato del Man'yōshū è lo hagi.
+- "The first blossom of the year" became "One of the first trees to blossom". Fukujusō, suisen and kantsubaki flower earlier or at the same time.
+- "Before the cherry, it was the flower poets loved most" became "In the Man'yōshū poems of the Nara period it appears about three times as often as the cherry". The flower most sung in the Man'yōshū is the hagi.
 
-### Habotan 葉牡丹 · *Brassica oleracea* (Acephala Group) · dicembre–febbraio
+### Habotan 葉牡丹 · *Brassica oleracea* (Acephala Group) · December–February
 
-**Tenute**
+**Kept**
 
-- Il nome significa "peonia di foglie".
+- The name means "peony of leaves".
   - https://www.yamakei-online.com/yama-ya/detail.php?id=1319
-- È arrivato in Giappone nel periodo Edo ed è stato selezionato lì.
+- It reached Japan in the Edo period and was bred there.
   - https://kotobank.jp/word/%E3%81%AF%E3%81%BC%E3%81%9F%E3%82%93-3163586
   - https://kotobank.jp/word/%E8%91%89%E7%89%A1%E4%B8%B9-604321
-- Con il freddo il centro della rosetta diventa bianco o rosa-viola.
+- With the cold the centre of the rosette turns white or pink-purple.
   - Kotobank (Nipponica)
   - https://www.pref.mie.lg.jp/fukyuc/hp/31272029995.htm
-- Decora giardini e composizioni floreali a Capodanno.
+- It decorates gardens and flower arrangements at New Year.
   - Kotobank (Heibonsha, Britannica)
-  - Prefettura di Mie
+  - Mie Prefecture
 
-**Corrette**
+**Corrected**
 
-- Nome scientifico: var. *acephala* è un sinonimo di *B. oleracea* nel WCVP. Ora c'è "*Brassica oleracea* (Acephala Group)".
-- "a cabbage bred in Edo-period Japan" è diventato "reached Japan in the Edo period and was bred there".
-- "rosette of leaves, which turn…" è diventato "whose centre turns…": si colora solo il centro.
-- "decorates gates and doorsteps" è diventato "brightens gardens and flower arrangements". Cancelli e soglie compaiono solo su siti commerciali.
+- Scientific name: var. *acephala* is a synonym of *B. oleracea* in the WCVP. It now reads "*Brassica oleracea* (Acephala Group)".
+- "a cabbage bred in Edo-period Japan" became "reached Japan in the Edo period and was bred there".
+- "rosette of leaves, which turn…" became "whose centre turns…": only the centre changes colour.
+- "decorates gates and doorsteps" became "brightens gardens and flower arrangements". Gates and doorsteps appear only on commercial sites.

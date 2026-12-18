@@ -1,57 +1,57 @@
-# 19. Gesti touch e disposizione in verticale
+# 19. Touch gestures and portrait layout
 
-## Stato
+## Status
 
-Accettata. Provata in Chromium con l'emulazione di un iPhone (390 × 844 e 844 × 390, eventi touch via CDP). Non ancora provata su un iPhone vero né in WebKit. Estende gli ADR 0009 e 0016.
+Accepted. Tested in Chromium with iPhone emulation (390 × 844 and 844 × 390, touch events via CDP). Not yet tested on a real iPhone or in WebKit. Extends ADRs 0009 and 0016.
 
-## Contesto
+## Context
 
-Nel browser si giocava solo da tastiera, quindi non su un telefono. Su un iPhone servono gesti al posto dei tasti, una pagina che non scorra né si ingrandisca sotto le dita, e una disposizione che usi uno schermo alto e stretto.
+In the browser the game could only be played from the keyboard, so not on a phone. On an iPhone gestures are needed instead of keys, a page that neither scrolls nor zooms under the fingers, and a layout that uses a tall, narrow screen.
 
-Pulsanti disegnati sullo schermo coprirebbero il giardino e costringerebbero a guardare dove si tocca. Per questo i gesti sono relativi e valgono su tutto lo schermo.
+Buttons drawn on the screen would cover the garden and force the player to look where they tap. That is why the gestures are relative and work on the whole screen.
 
-## Decisione
+## Decision
 
-- **I gesti.**
+- **The gestures.**
 
-  | Azione | Gesto |
+  | Action | Gesture |
   | --- | --- |
-  | Spostare | Trascinare in orizzontale: una colonna per ogni cella percorsa dal dito, misurata nella disposizione attuale |
-  | Girare in senso orario | Toccare in qualunque punto |
-  | Girare in senso antiorario | Toccare con due dita |
-  | Scendere più veloce | Trascinare in basso e tenere: la discesa veloce resta finché il dito non si alza |
-  | Pausa | Automatica quando la pagina va in background; un tocco la toglie |
+  | Move | Drag horizontally: one column for every cell the finger travels, measured in the current layout |
+  | Rotate clockwise | Tap anywhere |
+  | Rotate anticlockwise | Tap with two fingers |
+  | Drop faster | Drag down and hold: the soft drop lasts until the finger lifts |
+  | Pause | Automatic when the page goes to the background; a tap removes it |
 
-  La caduta istantanea non c'è, quindi trascinare verso l'alto non fa niente.
-- **Le regole del riconoscimento.**
-  - **Tocco o trascinamento.** Un dito che si muove meno di 10 punti CSS ed è alzato entro 200 ms è un tocco. Oltre i 10 punti è un trascinamento, anche se comincia dopo una pressione lunga, e la rotazione non parte. Un dito fermo per più di 200 ms non fa niente.
-  - **Un asse alla volta.** Il primo movimento oltre la soglia decide l'asse, quello su cui il dito si è mosso di più; a pari merito vince l'orizzontale. L'altro asse si ignora finché il dito non si alza.
-  - **I passi.** Ogni cella percorsa dall'ultimo passo è un passo in quella direzione. Per tornare indietro di un passo il dito deve ripercorrere tutta la cella: un dito che trema sul confine non fa avanti e indietro.
-  - **Più dita.** Due dita posate insieme e alzate in fretta, senza muoversi, sono un tocco con due dita. Tre dita, due dita che si muovono o un dito tolto dal sistema non fanno niente finché tutte le dita non si alzano. Un secondo dito durante un trascinamento si ignora.
-- **Due pezzi puri in `hirahira_game`, coperti al 100% da test.**
-  - `Gestures` è la macchina a stati. Riceve i tocchi (id, fase, posizione in punti, tempo) e il lato di una cella. Restituisce gesti che non sanno niente della partita: `Tap`, `TwoFingerTap`, `Drag(direzione)`, `Step(direzione)` e `Lift`.
-  - `TouchPad` traduce i gesti in `Buttons`. Un tocco e un passo sono pressioni brevi in coda; il trascinamento in basso tiene `SOFT_DROP` fino a `Lift`.
-  - **Un tick per pressione.** Un frame lento può contenere molti tick: se un frame lungo ripetesse la pressione in ogni tick, partirebbe la ripetizione automatica del core. Per questo la sessione chiede i pulsanti a ogni tick (`Session::advance_with`). Ogni pressione breve resta premuta esattamente un tick e lasciata il successivo, una dopo l'altra: tre passi in un frame spostano di tre colonne, non di più.
-- **L'adapter.** `hirahira` usa gli eventi `Touch` di winit, che nel browser vengono dai pointer event. I pixel diventano punti con il fattore di scala della finestra, e la cella viene da `Layout`. Non servono funzioni nuove di `web-sys`. La pausa automatica usa `Occluded` di winit, che nel browser segue `visibilitychange`; su macOS scatta quando la finestra è nascosta.
-- **L'audio.** Parte quando il primo dito si alza, non quando si posa: per i browser è `pointerup`, non `pointerdown`, il gesto che sblocca l'audio al tocco.
-- **La disposizione in verticale.** Se la finestra è più alta che larga e le celle vengono più grandi, la tavoletta sta sopra il campo, sullo stesso asse, e il rotolo pende dal fondo della tavoletta con il suo cordino. Se no resta accanto, come prima.
-  - Su un iPhone in verticale (390 × 844) la cella passa da 35 a 43 punti.
-  - Su un tablet in verticale (768 × 1024) le celle sono più grandi con la tavoletta accanto, che quindi resta.
-  - In orizzontale niente cambia: la scelta è la stessa di prima, e i frame dell'esempio `snapshot` sono uguali a quelli di prima, a meno del rumore della GPU.
-- **La pagina.**
-  - La tela ha `touch-action: none`, quindi niente scorrimento, zoom o doppio tocco.
-  - Niente menu del tocco lungo, selezione o evidenziazione del tocco.
-  - Il viewport usa `viewport-fit=cover`, e il corpo della pagina lascia fuori la tacca e la barra della home con `env(safe-area-inset-*)`.
-  - Sugli schermi touch (`hover: none` e `pointer: coarse`) la riga dei tasti è sostituita da un aiuto ai gesti piccolo e tenue: quattro icone con una parola, che si spengono dopo 9 secondi.
+  There is no hard drop, so dragging upwards does nothing.
+- **The recognition rules.**
+  - **Tap or drag.** A finger that moves less than 10 CSS points and is lifted within 200 ms is a tap. Beyond 10 points it is a drag, even if it starts after a long press, and the rotation does not start. A finger held still for more than 200 ms does nothing.
+  - **One axis at a time.** The first movement beyond the threshold decides the axis, the one along which the finger moved most; on a tie horizontal wins. The other axis is ignored until the finger lifts.
+  - **The steps.** Every cell travelled since the last step is a step in that direction. To go back one step the finger must travel back across the whole cell: a finger trembling on the boundary does not go back and forth.
+  - **More fingers.** Two fingers put down together and lifted quickly, without moving, are a two-finger tap. Three fingers, two fingers that move or a finger cancelled by the system do nothing until all fingers lift. A second finger during a drag is ignored.
+- **Two pure pieces in `hirahira_game`, 100% covered by tests.**
+  - `Gestures` is the state machine. It receives the touches (id, phase, position in points, time) and the side of a cell. It returns gestures that know nothing about the game: `Tap`, `TwoFingerTap`, `Drag(direction)`, `Step(direction)` and `Lift`.
+  - `TouchPad` translates the gestures into `Buttons`. A tap and a step are short queued presses; dragging down holds `SOFT_DROP` until `Lift`.
+  - **One tick per press.** A slow frame can contain many ticks: if a long frame repeated the press in every tick, the core's auto-repeat would start. That is why the session asks for the buttons on every tick (`Session::advance_with`). Every short press stays held for exactly one tick and is released on the next, one after the other: three steps in a frame move three columns, no more.
+- **The adapter.** `hirahira` uses winit's `Touch` events, which in the browser come from pointer events. Pixels become points with the window's scale factor, and the cell comes from `Layout`. No new `web-sys` features are needed. The automatic pause uses winit's `Occluded`, which in the browser follows `visibilitychange`; on macOS it fires when the window is hidden.
+- **The audio.** It starts when the first finger lifts, not when it goes down: for browsers it is `pointerup`, not `pointerdown`, the gesture that unlocks audio on touch.
+- **The portrait layout.** If the window is taller than it is wide and the cells come out larger, the tablet sits above the field, on the same axis, and the scroll hangs from the bottom of the tablet with its cord. Otherwise it stays beside it, as before.
+  - On an iPhone in portrait (390 × 844) the cell goes from 35 to 43 points.
+  - On a tablet in portrait (768 × 1024) the cells are larger with the tablet beside the field, which therefore stays there.
+  - In landscape nothing changes: the choice is the same as before, and the frames of the `snapshot` example are the same as before, apart from GPU noise.
+- **The page.**
+  - The canvas has `touch-action: none`, so no scrolling, zoom or double tap.
+  - No long-press menu, selection or tap highlight.
+  - The viewport uses `viewport-fit=cover`, and the page body leaves out the notch and the home bar with `env(safe-area-inset-*)`.
+  - On touch screens (`hover: none` and `pointer: coarse`) the row of keys is replaced by a small, faint gesture help: four icons with one word each, which fade out after 9 seconds.
 
-## Conseguenze
+## Consequences
 
-- **Telefoni e tablet.** Si gioca senza tastiera.
-- **Il menu.** Mentre è aperto, i gesti vanno al menu invece che al `TouchPad`: si toccano direttamente le immagini, e un tocco lungo lo apre durante la partita (ADR 0020).
-- **Le pressioni.** Un trascinamento veloce di molte colonne arriva con un piccolo ritardo, due tick per colonna: 6 colonne in 0,2 s.
-- **Da provare su un iPhone vero:**
-  - WebGPU su Safari iOS 26 (ADR 0023);
-  - la fluidità con la tela a 3× e lo shader della montatura;
-  - lo sblocco dell'audio e l'interruttore del silenzioso, che su iOS spegne Web Audio;
-  - la safe area in orizzontale.
-- **L'emulazione di Chromium.** Con un fattore di scala diverso da 1, Chromium riporta `devicePixelContentBoxSize` in pixel CSS: la finestra di winit e il suo fattore di scala non tornano, e i passi diventano più corti. Safari non ha `devicePixelContentBoxSize`, e winit usa il rettangolo CSS per il fattore di scala, che torna. Per questo le prove automatiche dei gesti usano il fattore 1.
+- **Phones and tablets.** The game is played without a keyboard.
+- **The menu.** While it is open, the gestures go to the menu instead of the `TouchPad`: the pictures are tapped directly, and a long press opens it during the game (ADR 0020).
+- **The presses.** A fast drag across many columns arrives with a small delay, two ticks per column: 6 columns in 0.2 s.
+- **To test on a real iPhone:**
+  - WebGPU on Safari iOS 26 (ADR 0023);
+  - the smoothness with the canvas at 3× and the mounting shader;
+  - the audio unlock and the silent switch, which on iOS turns off Web Audio;
+  - the safe area in landscape.
+- **Chromium emulation.** With a scale factor other than 1, Chromium reports `devicePixelContentBoxSize` in CSS pixels: winit's window and its scale factor do not add up, and the steps become shorter. Safari does not have `devicePixelContentBoxSize`, and winit uses the CSS rectangle for the scale factor, which adds up. That is why the automated gesture tests use factor 1.

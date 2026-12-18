@@ -1,23 +1,23 @@
-# 11. Il core conosce posti, non fiori
+# 11. The core knows slots, not blossoms
 
-## Stato
+## Status
 
-Accettata.
+Accepted.
 
-## Contesto
+## Context
 
-I fiori che cadono devono essere di stagione e, più avanti, dipendere dall'arena: ogni stagione di ogni luogo ha il suo set di fiori, da 2 a 6 secondo la difficoltà (piano `seasonal-blossoms.md`). Fino a oggi il core conosceva cinque fiori con il nome (sakura, camelia, glicine, forsizia, giada). Legare le regole a quei nomi avrebbe portato stagioni e arene dentro il core deterministico.
+The falling blossoms must be seasonal and, later on, depend on the arena: each season of each place has its own set of blossoms, from 2 to 6 depending on the difficulty (plan `seasonal-blossoms.md`). Until today the core knew five blossoms by name (sakura, camellia, wisteria, forsythia, jade). Tying the rules to those names would have brought seasons and arenas into the deterministic core.
 
-## Decisione
+## Decision
 
-- Il core conosce sei **posti** senza nome, `Variety::First`…`Variety::Sixth`, nell'ordine in cui entrano in gioco. Con N tipi in gioco si usano i primi N posti, come già faceva `Varieties`.
-- Quale fiore occupa un posto, di che colore è e com'è fatto lo decide la presentazione, in base alla stagione mostrata e all'arena. Arena e stagione mostrata non entrano mai nelle regole né negli input: una partita resta "regole + seme + pulsanti".
-- `Rules::validate` accetta fino a 6 tipi.
-- Il linguaggio dei campi nei test usa lettere neutre, da `a` a `f`.
-- Ogni posto conserva l'indice del fiore che lo occupava: con le regole di oggi la partita di riferimento è identica, e il disegno associa ai primi cinque posti i fiori di oggi. Il sesto posto, che con le regole predefinite non entra in gioco, fino al catalogo è una camelia bianca.
+- The core knows six nameless **slots**, `Variety::First`…`Variety::Sixth`, in the order in which they come into play. With N varieties in play the first N slots are used, as `Varieties` already did.
+- Which blossom fills a slot, what colour it is and what it looks like is decided by the presentation, based on the season shown and the arena. Arena and season shown never enter the rules or the inputs: a game stays "rules + seed + buttons".
+- `Rules::validate` accepts up to 6 varieties.
+- The field language in tests uses neutral letters, from `a` to `f`.
+- Every slot keeps the index of the blossom that used to fill it: with today's rules the reference game is identical, and drawing maps today's blossoms to the first five slots. The sixth slot, which does not come into play with the default rules, is a white camellia until the catalogue arrives.
 
-## Conseguenze
+## Consequences
 
-- Il catalogo `hirahira_garden` (ADR 0012) potrà dare a ogni posto il suo fiore in ogni stagione e arena senza toccare il core.
-- Le impostazioni potranno scegliere da 2 a 6 fiori (ADR 0013).
-- Anche `Season` è uscita dal core (ADR 0022): il core conta le stagioni passate, e la presentazione sceglie quale mostrare, dall'arena e dalla stagione iniziale.
+- The `hirahira_garden` catalogue (ADR 0012) will be able to give every slot its blossom in every season and arena without touching the core.
+- The settings will be able to choose from 2 to 6 blossoms (ADR 0013).
+- `Season` has also left the core (ADR 0022): the core counts the seasons that have passed, and the presentation chooses which one to show, from the arena and the starting season.

@@ -1,22 +1,22 @@
-# 3. Core deterministico, senza std e senza allocazioni
+# 3. Deterministic core, without std and without allocations
 
-## Stato
+## Status
 
-Accettata
+Accepted
 
-## Contesto
+## Context
 
-Il multiplayer trasmetterà solo gli input, le partite registrate devono diventare test, e le regole vanno riscritte su Amiga 1200 e MSX e verificate contro l'originale.
+Multiplayer will transmit only the inputs, recorded games must become tests, and the rules are to be rewritten on the Amiga 1200 and MSX and checked against the original.
 
-## Decisione
+## Decision
 
-- `hirahira_core` è `no_std`, non alloca e non usa numeri in virgola mobile: solo interi e strutture a capacità fissa.
-- La partita avanza a tick fissi (60 al secondo) con `Game::step(Buttons) -> &Events`. L'unico input sono i pulsanti tenuti premuti nel tick (`Buttons`, un byte); ripetizione degli spostamenti e pressioni si calcolano nel core.
-- Il caso viene da un xorshift a 32 bit con seme, scritto da noi.
-- L'esito esce come eventi (`PairLocked`, `Cleared`, `SeasonChanged`…) e come stato leggibile (campo, fase, avanzamento del passo per animare).
+- `hirahira_core` is `no_std`, does not allocate and does not use floating-point numbers: only integers and fixed-capacity structures.
+- The game advances in fixed ticks (60 per second) with `Game::step(Buttons) -> &Events`. The only input is the buttons held down during the tick (`Buttons`, one byte); repeated moves and presses are computed in the core.
+- Randomness comes from a seeded 32-bit xorshift, written by us.
+- The outcome comes out as events (`PairLocked`, `Cleared`, `SeasonChanged`…) and as readable state (field, phase, progress of the step for animating).
 
-## Conseguenze
+## Consequences
 
-- Stesse regole, seme e pulsanti danno la stessa partita su ogni macchina: un test rigioca 20 000 tick e confronta il risultato con quello di riferimento.
-- Un port si verifica rigiocando le stesse sequenze di pulsanti.
-- Se la partita di riferimento cambia, è cambiata una regola: la PR lo deve spiegare.
+- The same rules, seed and buttons give the same game on every machine: a test replays 20 000 ticks and compares the result with the reference one.
+- A port is checked by replaying the same button sequences.
+- If the reference game changes, a rule has changed: the PR must explain it.

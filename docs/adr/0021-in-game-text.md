@@ -1,47 +1,47 @@
-# 21. Il testo nel gioco: lettere vettoriali di EB Garamond
+# 21. Text in the game: vector letters from EB Garamond
 
-## Stato
+## Status
 
-Accettata. Provata su macOS con l'esempio `menu` e nel browser, con WebGPU e, finché c'era, con WebGL 2 (ADR 0023), anche in emulazione di un iPhone. Estende gli ADR 0006, 0010, 0013, 0016 e 0020.
+Accepted. Tested on macOS with the `menu` example and in the browser, with WebGPU and, while it existed, with WebGL 2 (ADR 0023), also in iPhone emulation. Extends ADRs 0006, 0010, 0013, 0016 and 0020.
 
-## Contesto
+## Context
 
-Il menu parlava solo per immagini (ADR 0013, ADR 0020). Provandolo, il giocatore ha chiesto il testo, in inglese: un'immagine sola non dice che cosa si sta scegliendo, né quale valore è scelto.
+The menu spoke only through pictures (ADR 0013, ADR 0020). Trying it out, the player asked for text, in English: a picture alone does not say what is being chosen, nor which value is chosen.
 
-Il gioco non disegnava lettere: le cifre del punteggio sono sette segmenti fatti a pennello (`digits.rs`). L'ADR 0006 non ammette dipendenze nuove nel gioco, quindi niente librerie per leggere o disegnare font. Il testo deve:
+The game did not draw letters: the score digits are seven brushed segments (`digits.rs`). ADR 0006 allows no new dependencies in the game, so no libraries to read or draw fonts. The text must:
 
-- stare nello stile del rotolo (ADR 0016): inchiostro su carta washi, elegante, niente aspetto da interfaccia standard;
-- essere nitido a ogni misura e su schermi Retina, perché il menu cresce con la finestra e su un telefono in verticale ha celle più grandi di quelle del campo;
-- funzionare nel browser, allora con WebGPU e con WebGL 2; dal 15 dicembre 2026 solo con WebGPU (ADR 0023).
+- fit the style of the scroll (ADR 0016): ink on washi paper, elegant, no standard-interface look;
+- be sharp at every size and on Retina screens, because the menu grows with the window and on a phone in portrait it has larger cells than those of the field;
+- work in the browser, back then with WebGPU and with WebGL 2; since 15 December 2026 only with WebGPU (ADR 0023).
 
-## Decisione
+## Decision
 
-- **Il font.** EB Garamond Regular, di Georg Duffner e Octavio Pardo, con la SIL Open Font License 1.1. È un Garamond classico, vicino al Palatino e all'Iowan Old Style del sito. L'altro candidato era Cormorant Garamond: è un carattere da titoli, con filetti sottilissimi e un occhio piccolo. A 15 punti su un telefono i filetti si perderebbero. EB Garamond ha un occhio normale e tratti sottili ma solidi, e si legge anche piccolo.
-- **Nel repository.** Ci sono il font, `assets/fonts/EBGaramond-Regular.ttf`, la versione statica del progetto EBGaramond12 al commit `106a4a6`, e la sua licenza, `assets/fonts/OFL.txt`.
-- **La generazione.** Il font si legge solo quando si generano i dati. Lo fa `scripts/glyphs.py`, con fontTools 4.60.2 fissato nell'intestazione dello script, e si lancia con `uv run scripts/glyphs.py`. Lo script scrive `crates/hirahira_render/src/font.rs` con:
-  - i glifi dell'ASCII stampabile, più ‹ e › per i segni del menu: 97 glifi, con l'avanzamento e i contorni come punti TrueType (sulla curva o di controllo) in unità del font;
-  - le 442 coppie di crenatura della funzione `kern` di GPOS tra questi caratteri.
+- **The font.** EB Garamond Regular, by Georg Duffner and Octavio Pardo, under the SIL Open Font License 1.1. It is a classic Garamond, close to the Palatino and Iowan Old Style of the site. The other candidate was Cormorant Garamond: it is a display typeface, with very thin hairlines and a small x-height. At 15 points on a phone the hairlines would be lost. EB Garamond has a normal x-height and thin but solid strokes, and it reads even when small.
+- **In the repository.** There are the font, `assets/fonts/EBGaramond-Regular.ttf`, the static version of the EBGaramond12 project at commit `106a4a6`, and its licence, `assets/fonts/OFL.txt`.
+- **Generation.** The font is read only when the data is generated. `scripts/glyphs.py` does it, with fontTools 4.60.2 pinned in the script header, and it is run with `uv run scripts/glyphs.py`. The script writes `crates/hirahira_render/src/font.rs` with:
+  - the glyphs of printable ASCII, plus ‹ and › for the menu signs: 97 glyphs, with the advance and the outlines as TrueType points (on-curve or control) in font units;
+  - the 442 kerning pairs of the GPOS `kern` feature between these characters.
 
-  Il file generato è dato, come il catalogo dei fiori (ADR 0012). Rigenerarlo dallo stesso font dà lo stesso file, e rustfmt non lo tocca.
-- **Le lettere nel gioco.** All'avvio il renderer tassella tutti i glifi, in circa 4 ms su un Mac:
-  1. ogni curva quadratica si spezza in tratti dritti, entro un millesimo di em;
-  2. il riempimento si taglia a orecchie (`fill.rs`). La profondità dei contorni dice quali sono pieni e quali buchi, ogni buco si unisce al suo contorno con un ponte, e poi si staccano i triangoli. Il tassellatore dei petali (ADR 0010) vale solo per forme stellate, e una "o" o una "s" non lo sono;
-  3. attorno a ogni contorno c'è una frangia larga un pixel. Lo shader `glyph.wgsl` sposta di mezzo pixel verso il pieno i vertici interni e di mezzo pixel verso fuori quelli esterni, lungo la bisettrice dell'angolo, e la copertura sfuma da 1 a 0. L'orlo è morbido e preciso a ogni misura, senza campionamento multiplo e senza texture di glifi. Un test verifica che i triangoli di ogni glifo coprano esattamente l'area dei suoi contorni.
+  The generated file is data, like the blossom catalogue (ADR 0012). Regenerating it from the same font gives the same file, and rustfmt does not touch it.
+- **The letters in the game.** At startup the renderer tessellates all the glyphs, in about 4 ms on a Mac:
+  1. every quadratic curve is split into straight segments, within a thousandth of an em;
+  2. the fill is cut by ear clipping (`fill.rs`). The depth of the outlines says which are solid and which are holes, every hole is joined to its outline with a bridge, and then the triangles are clipped off. The petal tessellator (ADR 0010) works only for star-shaped forms, and an "o" or an "s" is not one;
+  3. around every outline there is a fringe one pixel wide. The `glyph.wgsl` shader moves the inner vertices half a pixel towards the solid and the outer ones half a pixel outwards, along the bisector of the angle, and the coverage fades from 1 to 0. The edge is soft and precise at every size, without multisampling and without a glyph texture. A test checks that the triangles of every glyph cover exactly the area of its outlines.
 
-  Ogni lettera è un'istanza (`Print`): origine, misura dell'em e di un pixel, inchiostro. I vertici di tutte le lettere stanno in un solo buffer con indici a 32 bit.
-- **L'aspetto.** L'inchiostro è quello dei segni del rotolo (`INK`) e lascia trasparire un poco la trama della carta: la texture delle pennellate (ADR 0010) lo schiarisce di un quarto al massimo. La riga di testo (`Line`) segue gli avanzamenti e la crenatura del font, con uno spazio in più tra le lettere se serve, come nel titolo; si allinea all'inizio o al centro.
-- **Il menu.** Ogni riga ha il nome a sinistra e il valore a destra, in inglese; le immagini restano sotto il testo, come illustrazione del valore (ADR 0013, ADR 0020).
+  Every letter is an instance (`Print`): origin, size of the em and of a pixel, ink. The vertices of all the letters are in a single buffer with 32-bit indices.
+- **The look.** The ink is that of the scroll's marks (`INK`) and lets a little of the paper's texture show through: the brush-stroke texture (ADR 0010) lightens it by a quarter at most. The line of text (`Line`) follows the advances and the kerning of the font, with extra space between the letters if needed, as in the title; it aligns to the start or the centre.
+- **The menu.** Every row has the name on the left and the value on the right, in English; the pictures stay below the text, as an illustration of the value (ADR 0013, ADR 0020).
 
-## Alternative scartate
+## Alternatives discarded
 
-- **Un atlante di campi di distanza (SDF).** È una texture: sopra la misura per cui è stato fatto arrotonda gli angoli e sfuma, e va generata e caricata come un'immagine.
-- **Leggere il font nel gioco.** Servirebbe una libreria, e si scaricherebbero 600 KB di font per un centinaio di glifi.
-- **Curve di Loop e Blinn.** Sono più complesse: la sfumatura dell'orlo vale per le curve, non per i lati dritti.
-- **Il campionamento multiplo.** Cambierebbe tutte le pipeline, e anche il disegno di petali e rotolo, che sfumano già da sé.
+- **A signed distance field (SDF) atlas.** It is a texture: above the size it was made for it rounds the corners and blurs, and it must be generated and loaded like an image.
+- **Reading the font in the game.** It would need a library, and 600 KB of font would be downloaded for about a hundred glyphs.
+- **Loop and Blinn curves.** They are more complex: the edge fade applies to the curves, not to the straight sides.
+- **Multisampling.** It would change all the pipelines, and also the drawing of petals and scroll, which already fade on their own.
 
-## Conseguenze
+## Consequences
 
-- **Il peso.** Il wasm ottimizzato passa da 2 134 347 a 2 211 379 byte: 77 KB in più (+3,6%), 37 KB con gzip e 29 KB con brotli. Quasi due terzi sono i punti dei contorni, il resto è il codice del taglio a orecchie e della frangia, e lo shader.
-- **La licenza.** La OFL permette di includere il font in un programma, anche proprietario, purché il programma non venda il font da solo e la licenza lo accompagni. Il gioco ne contiene una versione modificata, solo i contorni di 97 glifi. Il file generato riporta in testa il copyright e la licenza, e il pacchetto web pubblica `licenses/EBGaramond-OFL.txt` accanto al gioco. EB Garamond non ha nomi riservati, quindi la versione ridotta può chiamarsi come l'originale. Quando ci sarà un pacchetto per macOS, la licenza dovrà entrarci.
-- **Altri caratteri.** Il testo è solo ASCII. Per altre lingue basta aggiungere i caratteri allo script e rigenerare. Le parole del menu sono nel modello del menu e in `Pace::name`: una traduzione le sposterà in una tabella.
-- **Il punteggio.** Le cifre del punteggio restano quelle a pennello dell'ADR 0016: sono un segno della tavoletta, non testo.
+- **Size.** The optimised wasm goes from 2 134 347 to 2 211 379 bytes: 77 KB more (+3.6%), 37 KB with gzip and 29 KB with brotli. Almost two thirds are the outline points, the rest is the code for ear clipping and the fringe, and the shader.
+- **The licence.** The OFL allows the font to be included in a program, even a proprietary one, as long as the program does not sell the font on its own and the licence goes with it. The game contains a modified version of it, only the outlines of 97 glyphs. The generated file carries the copyright and the licence at its top, and the web package publishes `licenses/EBGaramond-OFL.txt` next to the game. EB Garamond has no reserved names, so the reduced version can keep the original name. When there is a macOS package, the licence will have to go into it.
+- **Other characters.** The text is ASCII only. For other languages it is enough to add the characters to the script and regenerate. The menu words are in the menu model and in `Pace::name`: a translation will move them into a table.
+- **The score.** The score digits remain the brushed ones of ADR 0016: they are a mark on the tablet, not text.

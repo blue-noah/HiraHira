@@ -1,334 +1,334 @@
-# Piano: fiori di stagione, difficoltà e arene
+# Plan: seasonal blossoms, difficulty and arenas
 
-Obiettivo dell'utente: "i fiori che scendono devono essere di stagione. Ogni stagione ha il suo set di 2, 3, 4, 5, 6, 7 fiori, in funzione del livello di difficoltà. Poi faremo anche arene in posti del mondo differenti, dove fiori e stagioni sono funzione del posto del mondo." Il massimo è poi sceso a 6.
+The user's goal: "the falling blossoms must be seasonal. Each season has its set of 2, 3, 4, 5, 6, 7 blossoms, depending on the difficulty level. Then we will also make arenas in different places of the world, where blossoms and seasons depend on the place in the world." The maximum later came down to 6.
 
-Questo piano sostituisce "fiori dal mondo", che teneva un giardino fisso per tutta la partita. Si costruisce sopra i fiori vettoriali dell'ADR 0010 e del piano `vector-animations.md`: un fiore è un insieme di dati del rig, non una tavola dipinta.
+This plan replaces "flowers of the world", which kept a fixed garden for the whole game. It builds on the vector blossoms of ADR 0010 and of the plan `vector-animations.md`: a blossom is a set of rig data, not a painted sheet.
 
-**In sintesi.**
+**In short.**
 
-- Il core vede solo 6 **posti** astratti. Quale fiore occupa un posto lo decide il catalogo, in base all'arena e alla stagione mostrata.
-- Ogni posto ha un **colore fisso** in tutte le stagioni e in tutte le arene. Il colore dice al giocatore quali fiori si uniscono; la forma racconta la stagione.
-- Al **cambio di stagione** ogni fiore del campo diventa il fiore dello stesso posto nella stagione nuova, con un'onda di vento.
-- La **difficoltà** ha due impostazioni separate: quanti fiori sono in gioco (da 2 a 6) e la velocità di discesa (5 livelli).
-- Le **arene** sono luoghi del mondo con le loro stagioni, da 2 a 6, e i loro fiori. La prima è il giardino giapponese di oggi.
+- The core sees only 6 abstract **slots**. Which blossom fills a slot is decided by the catalogue, based on the arena and the season shown.
+- Every slot has a **fixed colour** in all seasons and in all arenas. The colour tells the player which blossoms join together; the shape tells the season.
+- At the **season change** every blossom in the field becomes the blossom of the same slot in the new season, with a wave of wind.
+- The **difficulty** has two separate settings: how many blossoms are in play (from 2 to 6) and the falling speed (5 levels).
+- The **arenas** are places in the world with their seasons, from 2 to 6, and their blossoms. The first is today's Japanese garden.
 
-## 1. Decisioni prese
+## 1. Decisions taken
 
-Tutte dell'11 dicembre 2026.
+All from 11 December 2026.
 
-| Tema | Decisione |
+| Topic | Decision |
 | --- | --- |
-| Fiori per stagione | da 2 a 6, scelti dal giocatore; il massimo è 6, non 7 |
-| Colori dei posti | rosa, cremisi, viola, giallo, blu, bianco. Il blu sostituisce la menta della giada: i fiori menta veri sono pochi e si confondono con il verde degli sfondi. La lavanda si sposta verso il viola per restare distinta dal blu. L'arancio è tolto |
-| Pezzi di stagione | ammessi anche pezzi che non sono fiori, come foglie e bacche, per l'inverno e la stagione secca |
-| Fiori legati al lutto | higanbana e crisantemo restano nel catalogo giapponese, disegnati come botanica e senza contesto funebre |
-| Difficoltà | due impostazioni indipendenti nel menu: numero di fiori e velocità |
-| Ordine di entrata | giallo, blu, cremisi, bianco, rosa, viola (sezione 2) |
+| Blossoms per season | from 2 to 6, chosen by the player; the maximum is 6, not 7 |
+| Slot colours | pink, crimson, violet, yellow, blue, white. Blue replaces the mint of the jade: real mint flowers are few and get confused with the green of the backgrounds. Lavender shifts towards violet to stay distinct from blue. Orange is removed |
+| Seasonal pieces | pieces that are not flowers, such as leaves and berries, are also allowed, for winter and the dry season |
+| Flowers tied to mourning | higanbana and chrysanthemum stay in the Japanese catalogue, drawn as botany and without funeral context |
+| Difficulty | two independent settings in the menu: number of blossoms and speed |
+| Order of entry | yellow, blue, crimson, white, pink, violet (section 2) |
 
-## 2. Il concetto
+## 2. The concept
 
-### Posti, colori e ordine di entrata
+### Slots, colours and order of entry
 
-Il core sceglie già i fiori di ogni coppia tra i primi N tipi della lista (`Varieties::active`). Con N fiori si gioca con i primi N posti. Ogni prefisso della lista, da 2 a 6, deve quindi essere leggibile da solo.
+The core already chooses the blossoms of each pair among the first N varieties of the list (`Varieties::active`). With N blossoms the game is played with the first N slots. Every prefix of the list, from 2 to 6, must therefore be legible on its own.
 
-L'ordine di entrata:
+The order of entry:
 
-| Posto | Colore | Perché in questa posizione |
+| Slot | Colour | Why in this position |
 | --- | --- | --- |
-| 1 | giallo | chiaro e caldo |
-| 2 | blu | opposto al giallo per tinta e luminosità; giallo e blu restano distinti anche per chi non distingue rosso e verde |
-| 3 | cremisi | scuro e caldo, lontano da entrambi |
-| 4 | bianco | il più chiaro, neutro |
-| 5 | rosa | tra il bianco e il cremisi: si distingue per tinta e luminosità, entra quando il giocatore è già esperto |
-| 6 | viola | il più vicino agli altri, al blu e al rosa: entra per ultimo, solo al livello più difficile |
+| 1 | yellow | light and warm |
+| 2 | blue | opposite to yellow in hue and lightness; yellow and blue stay distinct even for people who cannot tell red from green |
+| 3 | crimson | dark and warm, far from both |
+| 4 | white | the lightest, neutral |
+| 5 | pink | between white and crimson: it stands out by hue and lightness, it enters when the player is already experienced |
+| 6 | violet | the closest to the others, to blue and pink: it enters last, only at the hardest level |
 
-Oggi la partita parte con sakura, camelia, glicine e forsizia e aggiunge la giada. Con questo ordine la partita a 4 fiori diventa giallo, blu, cremisi e bianco.
+Today the game starts with sakura, camellia, wisteria and forsythia and adds the jade. With this order the 4-blossom game becomes yellow, blue, crimson and white.
 
-### Il cambio di stagione
+### The season change
 
-Se i fiori posati restassero quelli della stagione vecchia, nel campo convivrebbero due set, fino a 12 tipi. Per evitarlo:
+If the landed blossoms stayed those of the old season, two sets would live together in the field, up to 12 varieties. To avoid this:
 
-- **Nel core** non cambia nulla: un posto resta lo stesso posto.
-- **A schermo** un'onda di vento attraversa il campo da sinistra a destra in circa 40 tick. Ogni fiore si chiude a bocciolo (apertura e scala scendono), cambia forma, e si riapre come fiore della stagione nuova, con un ritardo per colonna.
-- **Il colore del posto non cambia**, quindi i gruppi già quasi completi restano riconoscibili durante tutta l'onda.
-- **Le anteprime e la coppia in discesa** cambiano con la stessa onda.
+- **In the core** nothing changes: a slot stays the same slot.
+- **On screen** a wave of wind crosses the field from left to right in about 40 ticks. Every blossom closes into a bud (opening and scale go down), changes shape, and reopens as a blossom of the new season, with a delay per column.
+- **The slot colour does not change**, so the groups that are already nearly complete stay recognisable throughout the wave.
+- **The previews and the falling pair** change with the same wave.
 
-La trasformazione usa l'apertura dei petali e la scala del piano `vector-animations.md`. Alla scena serve solo sapere, per ogni fiore e per le anteprime, se disegnare la stagione nuova o la precedente (ADR 0018).
+The transformation uses the petal opening and the scale of the plan `vector-animations.md`. The scene only needs to know, for every blossom and for the previews, whether to draw the new season or the previous one (ADR 0018).
 
-### La difficoltà
+### The difficulty
 
-| Impostazione | Valori | Nelle regole |
+| Setting | Values | In the rules |
 | --- | --- | --- |
-| Fiori in gioco | da 2 a 6 | `Varieties { initial: N, max: N, add_one_every_seasons: 0 }`. Il numero resta fisso per tutta la partita |
-| Velocità | 5 livelli, da "brezza" a "tempesta" | un preset di `Speed`: velocità iniziale, velocità massima, passo e ritmo dell'accelerazione. Il livello 3 è la velocità di oggi (48 tick per riga all'inizio, 12 al massimo) |
+| Blossoms in play | from 2 to 6 | `Varieties { initial: N, max: N, add_one_every_seasons: 0 }`. The number stays fixed for the whole game |
+| Speed | 5 levels, from "breeze" to "storm" | a preset of `Speed`: initial speed, maximum speed, step and pace of the acceleration. Level 3 is today's speed (48 ticks per row at the start, 12 at most) |
 
-Le due impostazioni sono indipendenti: 25 combinazioni, tutte valide per `Rules::validate`. Il punteggio per ora non dipende dalla difficoltà; se un giorno si confronteranno i punteggi tra giocatori servirà un moltiplicatore.
+The two settings are independent: 25 combinations, all valid for `Rules::validate`. For now the score does not depend on the difficulty; if one day scores are compared between players a multiplier will be needed.
 
-### Le regole di leggibilità di ogni set
+### The legibility rules of every set
 
-Valgono per ogni stagione di ogni arena. Il catalogo le verifica nei test (sezione 5).
+They apply to every season of every arena. The catalogue checks them in its tests (section 5).
 
-1. **6 sagome diverse per stagione**, prese da una tassonomia fissa:
+1. **6 different silhouettes per season**, taken from a fixed taxonomy:
 
-   | Sagoma | Esempi |
+   | Silhouette | Examples |
    | --- | --- |
-   | stella tonda: 5 petali larghi, piatta | ciliegio, susino |
-   | rosetta piena: petali a strati | camelia, peonia |
-   | grappolo o spiga | glicine, lavanda |
-   | stella appuntita: petali stretti | forsizia |
-   | campana pendula | mughetto |
-   | trombetta: corona al centro di una stella | narciso |
-   | coppa: da 4 a 6 petali raccolti | loto, tulipano |
-   | disco raggiato: cuore grande e raggi | girasole, cosmo |
-   | pompon: sfera di fiorellini | ortensia, crisantemo a pompon |
-   | forma unica: al massimo una per stagione | higanbana, iris, ciclamino |
-   | pezzo di stagione: foglia o bacche | acero, nanten |
+   | round star: 5 broad petals, flat | cherry, Japanese apricot |
+   | full rosette: layered petals | camellia, peony |
+   | cluster or spike | wisteria, lavender |
+   | pointed star: narrow petals | forsythia |
+   | hanging bell | lily of the valley |
+   | trumpet: corona in the centre of a star | narcissus |
+   | cup: from 4 to 6 gathered petals | lotus, tulip |
+   | rayed disc: large heart and rays | sunflower, cosmos |
+   | pompon: sphere of florets | hydrangea, pompon chrysanthemum |
+   | unique shape: at most one per season | higanbana, iris, cyclamen |
+   | seasonal piece: leaf or berries | maple, nanten |
 
-2. **Colori distinti anche senza colori.** Il colore del posto è una famiglia, non un solo valore: ogni fiore ha la sua sfumatura, ma resta nella famiglia. In scala di grigi e nelle simulazioni di protanopia, deuteranopia e tritanopia ([Machado, Oliveira e Fernandes, 2009](https://www.inf.ufrgs.br/~oliveira/pubs_files/CVD_Simulation/CVD_Simulation.html)) ogni coppia di posti resta sopra una distanza minima.
-3. **Ogni prefisso è leggibile:** i primi 2, 3, 4, 5 e 6 posti di ogni stagione rispettano le regole 1 e 2 da soli.
-4. **Uno stile solo:** forme vettoriali con le pennellate dello shader (ADR 0010). Cambia la botanica, non la direzione artistica.
-5. **Originalità:** fiori veri disegnati nello stile di HiraHira, senza riferimenti a personaggi o forme di altri giochi del genere.
+2. **Colours distinct even without colour.** The slot colour is a family, not a single value: every blossom has its own shade, but stays in the family. In greyscale and in the simulations of protanopia, deuteranopia and tritanopia ([Machado, Oliveira and Fernandes, 2009](https://www.inf.ufrgs.br/~oliveira/pubs_files/CVD_Simulation/CVD_Simulation.html)) every pair of slots stays above a minimum distance.
+3. **Every prefix is legible:** the first 2, 3, 4, 5 and 6 slots of every season follow rules 1 and 2 on their own.
+4. **A single style:** vector shapes with the shader's brush strokes (ADR 0010). The botany changes, not the art direction.
+5. **Originality:** real flowers drawn in the HiraHira style, without references to characters or shapes from other games of the genre.
 
-## 3. Il catalogo del giardino giapponese
+## 3. The Japanese garden catalogue
 
-La prima arena è il giardino giapponese di oggi, con le sue 4 stagioni. Il clima di riferimento è quello di Kyoto e Tokyo.
+The first arena is today's Japanese garden, with its 4 seasons. The reference climate is that of Kyoto and Tokyo.
 
-Ricerca dell'11 dicembre 2026. Ogni stagione elenca i posti nell'ordine di entrata. I "kigo" sono le parole di stagione della poesia giapponese: dicono a quale stagione la tradizione associa un fiore.
+Research of 11 December 2026. Every season lists the slots in order of entry. The "kigo" are the season words of Japanese poetry: they say which season tradition associates a flower with.
 
-#### Primavera
+#### Spring
 
-| Posto | Fiore | Specie | Fioritura | Sagoma | Note |
+| Slot | Flower | Species | Flowering | Silhouette | Notes |
 | --- | --- | --- | --- | --- | --- |
-| giallo | [rengyō](https://ja.wikipedia.org/wiki/レンギョウ), forsizia | *Forsythia suspensa* | marzo–aprile | stella appuntita, 4 lobi profondi | il fiore di oggi |
-| blu | [nemofila](https://ja.wikipedia.org/wiki/ネモフィラ) | *Nemophila menziesii* | aprile | coppa | originaria della California, ma ormai un'immagine della primavera giapponese |
-| cremisi | [botan](https://ja.wikipedia.org/wiki/ボタン_(植物)), peonia arborea | *Paeonia suffruticosa* | aprile–maggio | rosetta piena | si disegna la forma doppia; come kigo è d'estate |
-| bianco | [asebi](https://ja.wikipedia.org/wiki/アセビ) | *Pieris japonica* | marzo–maggio | campana pendula | autoctona, kigo di primavera, legata a Nara. Poche campanelle grandi, per non confonderla con il grappolo del glicine |
-| rosa | [sakura](https://ja.wikipedia.org/wiki/ソメイヨシノ) Somei-yoshino | *Prunus × yedoensis* | fine marzo–aprile | stella tonda | il fiore di oggi |
-| viola | [fuji](https://ja.wikipedia.org/wiki/フジ_(植物)), glicine | *Wisteria floribunda* | aprile–giugno | grappolo | il fiore di oggi, con il colore spostato verso il viola |
+| yellow | [rengyō](https://ja.wikipedia.org/wiki/レンギョウ), forsythia | *Forsythia suspensa* | March–April | pointed star, 4 deep lobes | today's blossom |
+| blue | [nemophila](https://ja.wikipedia.org/wiki/ネモフィラ) | *Nemophila menziesii* | April | cup | native to California, but by now an image of the Japanese spring |
+| crimson | [botan](https://ja.wikipedia.org/wiki/ボタン_(植物)), tree peony | *Paeonia suffruticosa* | April–May | full rosette | the double form is drawn; as a kigo it belongs to summer |
+| white | [asebi](https://ja.wikipedia.org/wiki/アセビ) | *Pieris japonica* | March–May | hanging bell | native, spring kigo, tied to Nara. A few large bells, so as not to confuse it with the wisteria's cluster |
+| pink | [sakura](https://ja.wikipedia.org/wiki/ソメイヨシノ) Somei-yoshino | *Prunus × yedoensis* | late March–April | round star | today's blossom |
+| violet | [fuji](https://ja.wikipedia.org/wiki/フジ_(植物)), wisteria | *Wisteria floribunda* | April–June | cluster | today's blossom, with the colour shifted towards violet |
 
-#### Estate
+#### Summer
 
-| Posto | Fiore | Specie | Fioritura | Sagoma | Note |
+| Slot | Flower | Species | Flowering | Silhouette | Notes |
 | --- | --- | --- | --- | --- | --- |
-| giallo | [himawari](https://ja.wikipedia.org/wiki/ヒマワリ), girasole | *Helianthus annuus* | estate–inizio autunno | disco raggiato | originario del Nord America |
-| blu | [ajisai](https://ja.wikipedia.org/wiki/アジサイ), ortensia | *Hydrangea macrophylla* | giugno–luglio | pompon | è blu nei terreni acidi e rosa negli altri: si disegna blu |
-| cremisi | [sarusuberi](https://ja.wikipedia.org/wiki/サルスベリ), lagerstroemia | *Lagerstroemia indica* | luglio–ottobre | grappolo, a pannocchia | — |
-| bianco | [kuchinashi](https://ja.wikipedia.org/wiki/クチナシ), gardenia | *Gardenia jasminoides* | giugno–luglio | rosetta piena | in natura ha 6 lobi: si disegna la forma doppia (yae) |
-| rosa | [hasu](https://ja.wikipedia.org/wiki/ハス), loto | *Nelumbo nucifera* | luglio–agosto | coppa | — |
-| viola | [hanashōbu](https://ja.wikipedia.org/wiki/ハナショウブ), iris giapponese | *Iris ensata* | giugno | forma unica | — |
+| yellow | [himawari](https://ja.wikipedia.org/wiki/ヒマワリ), sunflower | *Helianthus annuus* | summer–early autumn | rayed disc | native to North America |
+| blue | [ajisai](https://ja.wikipedia.org/wiki/アジサイ), hydrangea | *Hydrangea macrophylla* | June–July | pompon | it is blue in acid soils and pink in the others: it is drawn blue |
+| crimson | [sarusuberi](https://ja.wikipedia.org/wiki/サルスベリ), crape myrtle | *Lagerstroemia indica* | July–October | cluster, as a panicle | — |
+| white | [kuchinashi](https://ja.wikipedia.org/wiki/クチナシ), gardenia | *Gardenia jasminoides* | June–July | full rosette | in nature it has 6 lobes: the double form (yae) is drawn |
+| pink | [hasu](https://ja.wikipedia.org/wiki/ハス), lotus | *Nelumbo nucifera* | July–August | cup | — |
+| violet | [hanashōbu](https://ja.wikipedia.org/wiki/ハナショウブ), Japanese iris | *Iris ensata* | June | unique shape | — |
 
-#### Autunno
+#### Autumn
 
-| Posto | Fiore | Specie | Fioritura | Sagoma | Note |
+| Slot | Flower | Species | Flowering | Silhouette | Notes |
 | --- | --- | --- | --- | --- | --- |
-| giallo | [kiku](https://ja.wikipedia.org/wiki/キク), crisantemo | *Chrysanthemum × morifolium* | autunno | pompon | botanica, senza contesto funebre |
-| blu | [rindō](https://ja.wikipedia.org/wiki/リンドウ), genziana | *Gentiana scabra* | settembre–novembre | campana rivolta in alto | — |
-| cremisi | [higanbana](https://ja.wikipedia.org/wiki/ヒガンバナ), giglio ragno rosso | *Lycoris radiata* | metà settembre | forma unica | botanica, senza contesto funebre |
-| bianco | [shūmeigiku](https://ja.wikipedia.org/wiki/シュウメイギク), anemone giapponese | *Anemone hupehensis* var. *japonica* | autunno | stella tonda | la forma base è rosso-viola; la bianca è una varietà diffusa |
-| rosa | [kosumosu](https://ja.wikipedia.org/wiki/コスモス), cosmo | *Cosmos bipinnatus* | autunno | disco raggiato | originario delle Americhe |
-| viola | [hagi](https://ja.wikipedia.org/wiki/ハギ), lespedeza | *Lespedeza* | luglio–ottobre | grappolo | — |
+| yellow | [kiku](https://ja.wikipedia.org/wiki/キク), chrysanthemum | *Chrysanthemum × morifolium* | autumn | pompon | botany, without funeral context |
+| blue | [rindō](https://ja.wikipedia.org/wiki/リンドウ), gentian | *Gentiana scabra* | September–November | upward-facing bell | — |
+| crimson | [higanbana](https://ja.wikipedia.org/wiki/ヒガンバナ), red spider lily | *Lycoris radiata* | mid-September | unique shape | botany, without funeral context |
+| white | [shūmeigiku](https://ja.wikipedia.org/wiki/シュウメイギク), Japanese anemone | *Anemone hupehensis* var. *japonica* | autumn | round star | the basic form is red-violet; the white one is a widespread variety |
+| pink | [kosumosu](https://ja.wikipedia.org/wiki/コスモス), cosmos | *Cosmos bipinnatus* | autumn | rayed disc | native to the Americas |
+| violet | [hagi](https://ja.wikipedia.org/wiki/ハギ), bush clover | *Lespedeza* | July–October | cluster | — |
 
-#### Inverno
+#### Winter
 
-Pochi fiori aprono davvero tra dicembre e febbraio: due posti sono pezzi di stagione e alcuni fiori sono di fine inverno.
+Few flowers really open between December and February: two slots are seasonal pieces and some flowers belong to late winter.
 
-| Posto | Fiore | Specie | Fioritura | Sagoma | Note |
+| Slot | Flower | Species | Flowering | Silhouette | Notes |
 | --- | --- | --- | --- | --- | --- |
-| giallo | [fukujusō](https://www.nishi.or.jp/kotsu/kankyo/hanatomidori/shokubutsuen/hanadayori/2018hanadayori/hanagoyomi-winter.html) | *Adonis ramosa* | gennaio–marzo | coppa | fiore del Capodanno |
-| blu | [ryū no tama](https://ja.wikipedia.org/wiki/ジャノヒゲ): le bacche del ryū no hige | *Ophiopogon japonicus* | inverno | pezzo di stagione: grappolo di bacche | kigo d'inverno, tappezzante comune nei giardini; i mesi di maturazione sono da verificare |
-| cremisi | [kantsubaki](https://ja.wikipedia.org/wiki/サザンカ), camelia d'inverno, per esempio 'Shishigashira' | *Camellia sasanqua* × *japonica* | dicembre–febbraio ([calendario](https://www.nishi.or.jp/kotsu/kankyo/hanatomidori/shokubutsuen/hanadayori/2018hanadayori/hanagoyomi-winter.html)) | rosetta piena | kigo d'inverno; la *Camellia japonica* fiorisce da febbraio ad aprile ed è kigo di primavera |
-| bianco | [suisen](https://www.nishi.or.jp/kotsu/kankyo/hanatomidori/shokubutsuen/hanadayori/2018hanadayori/hanagoyomi-winter.html), narciso | *Narcissus tazetta* var. *chinensis* | fine dicembre–marzo | trombetta | — |
-| rosa | [ume](https://ja.wikipedia.org/wiki/ウメ), susino | *Prunus mume* | gennaio–marzo; a Tokyo i primi fiori tra fine gennaio e inizio febbraio | stella tonda | — |
-| viola | [habotan](https://ja.wikipedia.org/wiki/ハボタン), cavolo ornamentale | *Brassica oleracea* var. *acephala* | le foglie si colorano con il freddo | pezzo di stagione: rosetta di foglie, forma unica | kigo d'inverno, selezionato in Giappone nel periodo Edo, usato per il Capodanno |
+| yellow | [fukujusō](https://www.nishi.or.jp/kotsu/kankyo/hanatomidori/shokubutsuen/hanadayori/2018hanadayori/hanagoyomi-winter.html) | *Adonis ramosa* | January–March | cup | New Year flower |
+| blue | [ryū no tama](https://ja.wikipedia.org/wiki/ジャノヒゲ): the berries of the ryū no hige | *Ophiopogon japonicus* | winter | seasonal piece: cluster of berries | winter kigo, a common ground cover in gardens; the ripening months are still to be checked |
+| crimson | [kantsubaki](https://ja.wikipedia.org/wiki/サザンカ), winter camellia, for example 'Shishigashira' | *Camellia sasanqua* × *japonica* | December–February ([calendar](https://www.nishi.or.jp/kotsu/kankyo/hanatomidori/shokubutsuen/hanadayori/2018hanadayori/hanagoyomi-winter.html)) | full rosette | winter kigo; *Camellia japonica* flowers from February to April and is a spring kigo |
+| white | [suisen](https://www.nishi.or.jp/kotsu/kankyo/hanatomidori/shokubutsuen/hanadayori/2018hanadayori/hanagoyomi-winter.html), narcissus | *Narcissus tazetta* var. *chinensis* | late December–March | trumpet | — |
+| pink | [ume](https://ja.wikipedia.org/wiki/ウメ), Japanese apricot | *Prunus mume* | January–March; in Tokyo the first flowers between late January and early February | round star | — |
+| violet | [habotan](https://ja.wikipedia.org/wiki/ハボタン), ornamental cabbage | *Brassica oleracea* var. *acephala* | the leaves colour with the cold | seasonal piece: rosette of leaves, unique shape | winter kigo, bred in Japan in the Edo period, used for the New Year |
 
-#### Scartati dopo la verifica
+#### Discarded after checking
 
-| Fiore | Motivo |
+| Flower | Reason |
 | --- | --- |
-| suzuran, mughetto giapponese | fiorisce a maggio–giugno ed è poco tipico dei giardini di Kyoto e Tokyo ([Convallaria majalis](https://en.wikipedia.org/wiki/Convallaria_majalis)) |
-| ciclamino | mediterraneo, arrivato in Giappone in era Meiji; come kigo è di primavera ([シクラメン](https://ja.wikipedia.org/wiki/シクラメン)) |
-| yukiwarisō | fiorisce a fine marzo–aprile ed è quasi sempre bianco sul versante del Pacifico ([ミスミソウ](https://ja.wikipedia.org/wiki/ミスミソウ)) |
-| tsubaki, *Camellia japonica* | fiorisce da febbraio ad aprile ed è kigo di primavera ([ヤブツバキ](https://ja.wikipedia.org/wiki/ヤブツバキ)): l'inverno usa la kantsubaki |
+| suzuran, Japanese lily of the valley | it flowers in May–June and is not typical of the gardens of Kyoto and Tokyo ([Convallaria majalis](https://en.wikipedia.org/wiki/Convallaria_majalis)) |
+| cyclamen | Mediterranean, arrived in Japan in the Meiji era; as a kigo it belongs to spring ([シクラメン](https://ja.wikipedia.org/wiki/シクラメン)) |
+| yukiwarisō | it flowers in late March–April and is almost always white on the Pacific side ([ミスミソウ](https://ja.wikipedia.org/wiki/ミスミソウ)) |
+| tsubaki, *Camellia japonica* | it flowers from February to April and is a spring kigo ([ヤブツバキ](https://ja.wikipedia.org/wiki/ヤブツバキ)): winter uses the kantsubaki |
 
-In ogni stagione le 6 sagome sono diverse, e lo restano in ogni prefisso.
+In every season the 6 silhouettes are different, and they stay so in every prefix.
 
-Le fonti valgono per la stagione di fioritura e il colore. I disegni restano stilizzati, ma stagione, colore e forma dei petali devono essere giusti.
+The sources hold for the flowering season and the colour. The drawings stay stylised, but season, colour and petal shape must be right.
 
-Note per il disegno, dal piano precedente:
+Drawing notes, from the previous plan:
 
-- in Giappone la camelia (anche la kantsubaki) che cade intera ricorda una testa mozzata ([Camellia japonica](https://en.wikipedia.org/wiki/Camellia_japonica)): nel vento si disperde in petali, non cade intera;
-- il ciliegio fu usato dalla propaganda militarista nella seconda guerra mondiale ([Cherry blossom](https://en.wikipedia.org/wiki/Cherry_blossom)): niente immagini belliche;
-- higanbana e crisantemo restano botanica: niente tombe, incenso o contesto funebre.
+- in Japan a camellia (the kantsubaki too) that falls whole recalls a severed head ([Camellia japonica](https://en.wikipedia.org/wiki/Camellia_japonica)): in the wind it scatters into petals, it does not fall whole;
+- the cherry blossom was used by militarist propaganda in the Second World War ([Cherry blossom](https://en.wikipedia.org/wiki/Cherry_blossom)): no war imagery;
+- higanbana and chrysanthemum stay botany: no graves, incense or funeral context.
 
-## 4. Le arene
+## 4. The arenas
 
-Un'arena è un luogo del mondo. Porta con sé:
+An arena is a place in the world. It brings with it:
 
-- le sue stagioni, da 2 a 6: 4 nei climi temperati, secca e piovosa ai tropici, le 6 *ṛtu* della tradizione indiana; nell'emisfero australe sono sfasate di sei mesi;
-- per ogni stagione: 6 fiori o pezzi di stagione, uno per colore, con le regole della sezione 2;
-- per ogni stagione: lo sfondo, la tinta della luce, le particelle (petali, foglie, neve, pioggia monsonica) e la tonalità della musica. L'audio cambia già tonalità con la stagione (ADR 0008);
-- la stagione iniziale: quella vera del luogo nel giorno in cui si gioca. Un 11 dicembre Kyoto è in inverno e Città del Capo in estate.
+- its seasons, from 2 to 6: 4 in temperate climates, dry and rainy in the tropics, the 6 *ṛtu* of the Indian tradition; in the southern hemisphere they are shifted by six months;
+- for every season: 6 flowers or seasonal pieces, one per colour, with the rules of section 2;
+- for every season: the background, the tint of the light, the particles (petals, leaves, snow, monsoon rain) and the key of the music. The audio already changes key with the season (ADR 0008);
+- the starting season: the real one of the place on the day the game is played. On 11 December Kyoto is in winter and Cape Town in summer.
 
-La scelta dell'arena avviene da un atlante a punti: continenti stilizzati, niente bandiere né confini.
+The arena is chosen from a dot atlas: stylised continents, no flags or borders.
 
-### Materiale di partenza
+### Starting material
 
-Il piano precedente aveva già ricercato, con le fonti, un fiore emblematico per stagione in 7 regioni. Non bastano per 6 posti per stagione, ma sono il punto di partenza di ogni arena:
+The previous plan had already researched, with sources, one emblematic flower per season in 7 regions. They are not enough for 6 slots per season, but they are the starting point of every arena:
 
-| Arena | Fiori già ricercati |
+| Arena | Flowers already researched |
 | --- | --- |
-| Mediterraneo | mandorlo, papavero, lavanda, ciclamino, ginestra |
-| Europa del Nord e centrale | bucaneve, narciso, fiordaliso, brugo, tulipano |
-| Africa australe | protea regale, dimorfoteca, agapanto, kniphofia, strelitzia |
-| Asia meridionale e sud-orientale | sampaguita, cassia fistula, loto, ninfea blu, ibisco |
-| Australia e Polinesia | acacia dorata, waratah, campanula reale, epacris, tiare |
-| Nord America | lupino del Texas, trillium bianco, girasole, dalia, stella di Natale |
-| Sud America | ipê giallo, cattleya, Victoria amazonica, copihue, passiflora |
+| Mediterranean | almond, poppy, lavender, cyclamen, broom |
+| Northern and Central Europe | snowdrop, narcissus, cornflower, heather, tulip |
+| Southern Africa | king protea, Cape daisy, agapanthus, kniphofia, strelitzia |
+| South and South-East Asia | sampaguita, cassia fistula, lotus, blue water lily, hibiscus |
+| Australia and Polynesia | golden wattle, waratah, royal bluebell, epacris, tiare |
+| North America | Texas bluebonnet, white trillium, sunflower, dahlia, poinsettia |
+| South America | yellow ipê, cattleya, Victoria amazonica, copihue, passion flower |
 
-Ogni arena si completa in una PR sua, con ricerca e fonti, e passa una revisione da parte di qualcuno della regione prima dell'uscita.
+Every arena is completed in its own PR, with research and sources, and goes through a review by someone from the region before release.
 
-Per il Mediterraneo c'è già il brief dei quattro dipinti, con le fonti: `assets/art/mediterranean-brief.md`. È un uliveto a terrazze sul mare. La ricerca ha corretto un'idea di partenza: il ciclamino selvatico più diffuso, *Cyclamen hederifolium*, fiorisce da fine estate all'autunno, non d'inverno.
+For the Mediterranean there is already the brief of the four paintings, with sources: `assets/art/mediterranean-brief.md`. It is a terraced olive grove by the sea. The research corrected an initial idea: the most widespread wild cyclamen, *Cyclamen hederifolium*, flowers from late summer into autumn, not in winter.
 
-### Fiori da maneggiare con cura nelle altre arene
+### Flowers to handle with care in the other arenas
 
-La decisione sul lutto riguarda il giardino giapponese. Per le altre arene restano le cautele già ricercate:
+The decision on mourning concerns the Japanese garden. For the other arenas the cautions already researched remain:
 
-| Fiore | Cautela |
+| Flower | Caution |
 | --- | --- |
-| Giglio fiammante *Gloriosa superba* | velenoso, protetto in Zimbabwe, simbolo delle Tigri Tamil ([Gloriosa superba](https://en.wikipedia.org/wiki/Gloriosa_superba)): escluso |
-| Patujú *Heliconia rostrata* | la sua bandiera è un simbolo politico in Bolivia ([bandiera del patujú](https://en.wikipedia.org/wiki/Flag_of_the_patujú_flower)): escluso, per la Bolivia la cantuta |
-| Loto blu egizio *Nymphaea caerulea* | psicoattivo, illegale in alcuni paesi ([Nymphaea caerulea](https://en.wikipedia.org/wiki/Nymphaea_caerulea)): escluso |
-| Calla *Zantedeschia aethiopica* | distintivo repubblicano irlandese ([Easter Lily](https://en.wikipedia.org/wiki/Easter_Lily_(badge))): escluso |
-| Papavero | simbolo dei caduti nel Commonwealth: si disegna come fiore di campo, mai come la spilla |
-| Fiordaliso | simbolo pangermanista in Austria: si associa solo all'Estonia |
-| Tulipano rosso | simbolo dei martiri in Iran: mai associato all'Iran |
-| Loto | simbolo di un partito in India: niente etichetta "fiore nazionale dell'India" |
-| Girasole | simbolo della resistenza ucraina dal 2022: si presenta come fiore nativo del Nord America |
-| Rosa rossa | simbolo socialista e laburista ([Fist and rose](https://en.wikipedia.org/wiki/Fist_and_rose)) |
-| Frangipani, cempasúchil | fiori dei cimiteri e dei morti in Asia sud-orientale e in Messico |
+| Flame lily *Gloriosa superba* | poisonous, protected in Zimbabwe, symbol of the Tamil Tigers ([Gloriosa superba](https://en.wikipedia.org/wiki/Gloriosa_superba)): excluded |
+| Patujú *Heliconia rostrata* | its flag is a political symbol in Bolivia ([patujú flag](https://en.wikipedia.org/wiki/Flag_of_the_patujú_flower)): excluded, for Bolivia the cantuta |
+| Egyptian blue lotus *Nymphaea caerulea* | psychoactive, illegal in some countries ([Nymphaea caerulea](https://en.wikipedia.org/wiki/Nymphaea_caerulea)): excluded |
+| Calla *Zantedeschia aethiopica* | Irish republican badge ([Easter Lily](https://en.wikipedia.org/wiki/Easter_Lily_(badge))): excluded |
+| Poppy | symbol of the fallen in the Commonwealth: drawn as a field flower, never as the pin |
+| Cornflower | pan-German symbol in Austria: associated only with Estonia |
+| Red tulip | symbol of the martyrs in Iran: never associated with Iran |
+| Lotus | symbol of a party in India: no "national flower of India" label |
+| Sunflower | symbol of the Ukrainian resistance since 2022: presented as a flower native to North America |
+| Red rose | socialist and labour symbol ([Fist and rose](https://en.wikipedia.org/wiki/Fist_and_rose)) |
+| Frangipani, cempasúchil | flowers of cemeteries and of the dead in South-East Asia and in Mexico |
 
-## 5. Architettura
+## 5. Architecture
 
-### Principio: la regola non conosce la pelle
+### Principle: the rule does not know the skin
 
-| Strato | Cosa sa | Cosa non sa |
+| Layer | What it knows | What it does not know |
 | --- | --- | --- |
-| `hirahira_core` | 6 posti astratti, quanti sono in gioco, quante stagioni sono passate | quali fiori, quale arena, quale stagione si vede |
-| `hirahira_garden` (nuovo) | il catalogo: arene, stagioni, fiori, colori, sagome, dati del rig, fonti | come si disegna un fiore |
-| `hirahira_game` | l'arena della sessione, la stagione mostrata, quale fiore disegnare per ogni posto, il cambio di stagione, le impostazioni | la GPU, i file |
-| `hirahira_render`, `hirahira_audio` | come si disegna un rig e come suona una stagione | le regole |
-| `hirahira` (composition root) | dove si salvano le impostazioni su ogni piattaforma, il menu | — |
+| `hirahira_core` | 6 abstract slots, how many are in play, how many seasons have passed | which blossoms, which arena, which season is shown |
+| `hirahira_garden` (new) | the catalogue: arenas, seasons, flowers, colours, silhouettes, rig data, sources | how a blossom is drawn |
+| `hirahira_game` | the arena of the session, the season shown, which blossom to draw for every slot, the season change, the settings | the GPU, the files |
+| `hirahira_render`, `hirahira_audio` | how a rig is drawn and how a season sounds | the rules |
+| `hirahira` (composition root) | where the settings are saved on every platform, the menu | — |
 
-Arena e stagione mostrata non entrano mai nel core: le partite restano "regole + seme + pulsanti", e il determinismo è intatto.
+Arena and season shown never enter the core: games stay "rules + seed + buttons", and determinism is intact.
 
-### Modifiche per crate
+### Changes per crate
 
 **`hirahira_core`**
 
-- `Blossom` diventa `Variety`, con 6 valori ordinali; `Cell::Blossom(Variety)` resta. `Rules::validate` accetta fino a 6 tipi.
-- Il linguaggio dei test del campo passa da `s c w f j` a lettere neutre.
-- Con le regole di oggi la partita di riferimento resta identica.
-- Con le arene `Season` è uscita dal core (passo 6, ADR 0022): il core conta le stagioni passate, e la presentazione mostra `arena.seasons[(iniziale + passate) % numero]`.
+- `Blossom` becomes `Variety`, with 6 ordinal values; `Cell::Blossom(Variety)` stays. `Rules::validate` accepts up to 6 varieties.
+- The language of the field tests moves from `s c w f j` to neutral letters.
+- With today's rules the reference game stays identical.
+- With the arenas `Season` has left the core (step 6, ADR 0022): the core counts the seasons that have passed, and the presentation shows `arena.seasons[(initial + passed) % count]`.
 
-**`hirahira_garden` (nuovo crate)**
+**`hirahira_garden` (new crate)**
 
-- `no_std`, senza allocazioni, dati `const`; dipende solo da `hirahira_core`.
-- `Arena`, `SeasonSet` (6 fiori nell'ordine dei posti, sfondo, tinta, particelle), `Flower` (nome, specie, sagoma, colori, dati del rig, fonte), `Silhouette`.
-- I dati del rig (forme dei petali, numero, strati, centro) stanno qui; il tassellatore e lo shader restano nel renderer. Il passo 3 del piano `vector-animations.md` mette quindi i 5 fiori di oggi nel formato del catalogo.
-- I test verificano le regole di leggibilità: sagome diverse, distanza dei colori anche nelle simulazioni di daltonismo, prefissi leggibili, colori del posto nella famiglia giusta.
+- `no_std`, without allocations, `const` data; it depends only on `hirahira_core`.
+- `Arena`, `SeasonSet` (6 blossoms in slot order, background, tint, particles), `Flower` (name, species, silhouette, colours, rig data, source), `Silhouette`.
+- The rig data (petal shapes, number, layers, centre) lives here; the tessellator and the shader stay in the renderer. Step 3 of the plan `vector-animations.md` therefore puts today's 5 blossoms into the catalogue format.
+- The tests check the legibility rules: different silhouettes, colour distance in the colour-blindness simulations too, legible prefixes, slot colours in the right family.
 
 **`hirahira_game`**
 
 - `Session::new(rules, seed, arena, start_season)`.
-- Il presenter traduce ogni posto nel fiore della stagione mostrata e anima il cambio di stagione.
-- Le impostazioni (`Settings`: fiori, velocità, arena) producono le `Rules` della partita.
-- Nuova porta `SettingsStore`, con `load` e `save`, per ricordare le scelte.
+- The presenter translates every slot into the blossom of the season shown and animates the season change.
+- The settings (`Settings`: blossoms, speed, arena) produce the `Rules` of the game.
+- New port `SettingsStore`, with `load` and `save`, to remember the choices.
 
 **`hirahira` (composition root)**
 
-- Lo schermo del menu prima della partita.
-- Gli adapter di `SettingsStore`: un file nella cartella dell'applicazione su macOS, `localStorage` nel browser. Il browser richiede `web-sys` come dipendenza diretta: c'è già tra le dipendenze di wgpu e winit, ma va aggiunto all'ADR 0006.
+- The menu screen before the game.
+- The `SettingsStore` adapters: a file in the application folder on macOS, `localStorage` in the browser. The browser requires `web-sys` as a direct dependency: it is already among the dependencies of wgpu and winit, but it must be added to ADR 0006.
 
-### ADR nuove
+### New ADRs
 
-| ADR | Decisione |
+| ADR | Decision |
 | --- | --- |
-| 0011 Posti astratti nel core | il core conosce 6 tipi senza nome; fiori, colori e arene stanno fuori, e non entrano mai nelle regole né negli input |
-| 0012 Catalogo in codice | `hirahira_garden` è l'unica fonte di verità per fiori, stagioni e arene, con le regole di leggibilità come test |
-| 0013 Impostazioni e salvataggio | difficoltà in due impostazioni; porta `SettingsStore` con un adapter per piattaforma |
+| 0011 Abstract slots in the core | the core knows 6 nameless varieties; blossoms, colours and arenas stay outside, and never enter the rules or the inputs |
+| 0012 Catalogue in code | `hirahira_garden` is the single source of truth for blossoms, seasons and arenas, with the legibility rules as tests |
+| 0013 Settings and saving | difficulty in two settings; `SettingsStore` port with one adapter per platform |
 
-## 6. Il menu
+## 6. The menu
 
-All'inizio il gioco non disegnava testo, quindi il menu parlava solo per immagini. Ora ogni riga ha il nome e il valore scritti in inglese, con le lettere di EB Garamond (ADR 0021), e le immagini restano sotto, come illustrazione. Si usa con la tastiera, con il mouse o al tocco.
+At first the game drew no text, so the menu spoke only through pictures. Now every row has its name and value written in English, with the letters of EB Garamond (ADR 0021), and the pictures stay below, as an illustration. It is used with the keyboard, with the mouse or by touch.
 
-| Riga | Cosa mostra | Come si sceglie |
+| Row | What it shows | How it is chosen |
 | --- | --- | --- |
-| Fiori | la fila dei 6 fiori della stagione; quelli in gioco sono aperti e illuminati, gli altri chiusi a bocciolo | frecce sinistra e destra, da 2 a 6 |
-| Velocità | un petalo che cade lungo una colonna, più o meno in fretta, e da 1 a 5 foglie | frecce sinistra e destra |
-| Arena (Garden) | l'atlante a punti, solo con più di un'arena | frecce sinistra e destra, o un punto dell'atlante |
-| Suoni d'ambiente | un uccellino sul ramo, che si addormenta quando sono spenti (ADR 0014) | frecce sinistra e destra, o invio |
-| Suono | solo il valore, On o Off: come M | frecce sinistra e destra, o invio |
-| Gioca | una coppia di fiori che scende | invio |
+| Blossoms | the line of the season's 6 blossoms; those in play are open and lit, the others closed into buds | left and right arrows, from 2 to 6 |
+| Speed | a petal falling down a column, more or less quickly, and from 1 to 5 leaves | left and right arrows |
+| Arena (Garden) | the dot atlas, only with more than one arena | left and right arrows, or a dot of the atlas |
+| Ambient sounds | a little bird on the branch, which falls asleep when they are off (ADR 0014) | left and right arrows, or Enter |
+| Sound | only the value, On or Off: like M | left and right arrows, or Enter |
+| Play | a pair of blossoms coming down | Enter |
 
-Le scelte si salvano subito e tornano alla partita successiva.
+The choices are saved immediately and come back in the next game.
 
-**Com'è fatto (passo 5).**
+**How it is made (step 5).**
 
-- Il menu è un secondo rotolo appeso davanti alla partita in pausa, nello stile dell'ADR 0016: seta, bastone, rullo e cordino del campo, e al posto del campo una carta washi. Si srotola dall'alto quando si apre e si arrotola quando si chiude.
-- In alto il titolo, HiraHira, tenue. Le righe, dall'alto: Blossoms, Pace, Ambience, Sound, Play. Con più di un'arena c'è anche Garden, tra Pace e Ambience (passo 6).
-- La riga scelta ha le parole piene, mentre quelle delle altre righe sono sbiadite, i segni ‹ › attorno al valore, una velatura appena tinta del colore del cordino e, a sinistra, il fiorellino della stagione del divisore, che scivola da una riga all'altra. I fiori della riga scelta fremono e prendono un filo di luce; le foglie ondeggiano.
-- I fiori in gioco si aprono e quelli fuori si chiudono a bocciolo piano, con il rig dei fiori.
-- Il petalo cade lungo la sua colonna come cadrebbe una coppia di quel livello per due righe e mezza: alla velocità di sempre in 2 secondi.
-- L'uccellino è un mejiro. Si addormenta in un paio di secondi: si fa una palla di piume più grigia, con la testa girata sotto l'ala, niente canto, e dietro di lui sorge una falce di luna.
-- La carta si stringe attorno alle immagini; mentre il menu è aperto la tavoletta svanisce quasi del tutto. Su un telefono in verticale il rotolo cresce fino a quasi tutta la larghezza.
-- La coppia di "gioca" entra dall'alto della sua colonna e si posa; ogni volta sono due fiori diversi tra quelli in gioco.
-- Il menu compare all'avvio, sulla riga "gioca": basta un invio per giocare. Esc lo apre durante la partita, sempre sulla riga "gioca", e lo richiude.
-- Al tocco si tocca direttamente la scelta, un segno ‹ › o un valore, e un tocco lungo apre il menu durante la partita. Con il mouse il passaggio sceglie la riga e il clic fa ciò che fa un tocco (ADR 0020).
-- Lo stato sta in `hirahira_game::Menu`, puro e testato, con il tocco; il disegno nel modulo `menu` del renderer.
+- The menu is a second scroll hung in front of the paused game, in the style of ADR 0016: silk, rod, roller and cord of the field, and washi paper in place of the field. It unrolls from the top when it opens and rolls up when it closes.
+- At the top the title, HiraHira, faint. The rows, from the top: Blossoms, Pace, Ambience, Sound, Play. With more than one arena there is also Garden, between Pace and Ambience (step 6).
+- The chosen row has solid words, while those of the other rows are faded, the ‹ › signs around the value, a glaze faintly tinted in the colour of the cord and, on the left, the divider's small blossom of the season, which slides from one row to the next. The blossoms of the chosen row shiver and catch a thread of light; the leaves sway.
+- The blossoms in play open and those out of play slowly close into buds, with the blossom rig.
+- The petal falls down its column as a pair of that level would fall for two and a half rows: at the usual speed in 2 seconds.
+- The little bird is a mejiro. It falls asleep in a couple of seconds: it becomes a greyer ball of feathers, with its head turned under the wing, no song, and a crescent moon rises behind it.
+- The paper is tight around the pictures; while the menu is open the tablet almost entirely fades away. On a phone in portrait the scroll grows to almost the full width.
+- The pair of "play" enters from the top of its column and lands; each time it is two different blossoms among those in play.
+- The menu appears at startup, on the "play" row: a single Enter is enough to play. Esc opens it during the game, always on the "play" row, and closes it again.
+- By touch you tap the choice directly, a ‹ › sign or a value, and a long press opens the menu during the game. With the mouse, hovering chooses the row and a click does what a tap does (ADR 0020).
+- The state lives in `hirahira_game::Menu`, pure and tested, with touch; the drawing in the renderer's `menu` module.
 
 ## 7. Roadmap
 
-Ogni passo è una PR che passa il quality gate dell'ADR 0005. I passi si intrecciano con quelli del piano `vector-animations.md` (indicati come "AV").
+Every step is a PR that passes the quality gate of ADR 0005. The steps interweave with those of the plan `vector-animations.md` (marked as "AV").
 
-| # | PR | Dipende da | Contenuto | Criteri di accettazione |
+| # | PR | Depends on | Content | Acceptance criteria |
 | --- | --- | --- | --- | --- |
-| 1 | Posti astratti | — | `Blossom` → `Variety` a 6 valori, DSL dei test, ADR 0011 | partita di riferimento identica; snapshot identico |
-| 2 | Catalogo | AV 3 | `hirahira_garden` con il giardino giapponese, 4 stagioni × 6 fiori, regole di leggibilità come test; ADR 0012 | test delle regole sul catalogo; snapshot delle 4 stagioni approvato dall'utente |
-| 3 | Cambio di stagione | 2, AV 4 | il presenter disegna i fiori della stagione e anima la trasformazione | test del presenter; snapshot del cambio approvato |
-| 4 | Impostazioni | 1 | `Settings` → `Rules`, 5 preset di velocità, porta `SettingsStore` e adapter; ADR 0013 | 25 combinazioni valide; impostazioni che sopravvivono al riavvio su macOS e nel browser |
-| 5 | Menu | 4, AV 3 | lo schermo delle scelte senza testo | test del menu nel livello applicazione; prova a mano su macOS e nel browser |
-| 6 | Arene | 3 | `Season` fuori dal core, arena nel catalogo, stagione iniziale reale, atlante | test della stagione iniziale per emisfero; partita di riferimento identica |
-| poi | Un'arena per PR | 6 | 6 fiori per stagione, sfondi, tinte, particelle, musica, fonti | regole di leggibilità passate; revisione culturale; snapshot approvato |
+| 1 | Abstract slots | — | `Blossom` → `Variety` with 6 values, test DSL, ADR 0011 | identical reference game; identical snapshot |
+| 2 | Catalogue | AV 3 | `hirahira_garden` with the Japanese garden, 4 seasons × 6 blossoms, legibility rules as tests; ADR 0012 | rule tests on the catalogue; snapshot of the 4 seasons approved by the user |
+| 3 | Season change | 2, AV 4 | the presenter draws the season's blossoms and animates the transformation | presenter tests; snapshot of the change approved |
+| 4 | Settings | 1 | `Settings` → `Rules`, 5 speed presets, `SettingsStore` port and adapters; ADR 0013 | 25 valid combinations; settings that survive a restart on macOS and in the browser |
+| 5 | Menu | 4, AV 3 | the choice screen without text | menu tests in the application layer; manual test on macOS and in the browser |
+| 6 | Arenas | 3 | `Season` out of the core, arena in the catalogue, real starting season, atlas | starting-season tests per hemisphere; identical reference game |
+| then | One arena per PR | 6 | 6 blossoms per season, backgrounds, tints, particles, music, sources | legibility rules passed; cultural review; snapshot approved |
 
-**Stato.** Il passo 1 è in #13, il 4 in #15, il 2 nella PR "Catalogo", il 5 nella PR "Menu". Nel passo 2:
+**Status.** Step 1 is in #13, step 4 in #15, step 2 in the "Catalogue" PR, step 5 in the "Menu" PR. In step 2:
 
-- `hirahira_garden` contiene il giardino giapponese della sezione 3, con un rig disegnato per ognuno dei 24 fiori, e i dati del rig spostati dal renderer (ADR 0012);
-- le soglie delle regole di leggibilità sono: almeno 14 in Oklab × 100 a colori normali, almeno 7 nelle tre simulazioni di Machado e almeno 6 di luminosità, per ogni coppia di posti di ogni prefisso;
-- il renderer disegna il fiore della stagione mostrata;
-- la luce della stagione e il colore dei petali in volo vengono dal catalogo; gli sfondi restano nel renderer finché l'arena è una sola.
+- `hirahira_garden` contains the Japanese garden of section 3, with a rig drawn for each of the 24 blossoms, and the rig data moved from the renderer (ADR 0012);
+- the thresholds of the legibility rules are: at least 14 in Oklab × 100 with normal colour vision, at least 7 in the three Machado simulations and at least 6 in lightness, for every pair of slots of every prefix;
+- the renderer draws the blossom of the season shown;
+- the light of the season and the colour of the flying petals come from the catalogue; the backgrounds stay in the renderer as long as there is only one arena.
 
-Il passo 3 è nella PR "Cambio di stagione" (ADR 0018):
+Step 3 is in the "Season change" PR (ADR 0018):
 
-- l'onda parte con la sfumatura di sfondo e musica e attraversa il campo in 40 tick, poi la tavoletta;
-- ogni fiore si chiude a bocciolo in 14 tick, cambia forma e si riapre in 24, e non torna mai alla stagione vecchia, nemmeno se la coppia corre più veloce del vento o un fiore cade;
-- circa un fiore su tre lascia un petalo della stagione che finisce; ciò che vola al cambio resta della stagione vecchia;
-- in pausa l'onda si ferma; l'esempio `season` salva i frame di ogni cambio.
+- the wave starts with the background and music fade and crosses the field in 40 ticks, then the tablet;
+- every blossom closes into a bud in 14 ticks, changes shape and reopens in 24, and never goes back to the old season, not even if the pair runs faster than the wind or a blossom falls;
+- about one blossom in three drops a petal of the ending season; what is flying at the change stays in the old season;
+- in pause the wave stops; the `season` example saves the frames of every change.
 
-Il passo 6 è nella PR "Arene" (ADR 0022):
+Step 6 is in the "Arenas" PR (ADR 0022):
 
-- `Season` è uscita dal core, che conta solo le stagioni passate: la partita di riferimento è identica, con 20 stagioni passate;
-- `hirahira_garden::Season` è un'arena e una delle sue stagioni. Ogni stagione del catalogo porta il mese in cui comincia, il dipinto con il suo colore medio, i colori del rotolo e il profilo sonoro: renderer e audio non hanno più tabelle per stagione;
-- la partita comincia nella stagione vera di oggi: ogni stagione dichiara il suo mese d'inizio, invece di una regola per emisfero, così valgono anche 2, 3 o 6 stagioni lunghe diversamente. La data è in UTC, dall'orologio della piattaforma;
-- i dipinti si trovano con il nome del catalogo: su macOS uno script di build include ogni QOI di `assets/build`, nel browser si pubblicano tutti i WebP e si scaricano quelli dell'arena scelta;
-- il menu ha la riga Garden con l'atlante a punti solo con più di un'arena: con una il menu è identico a prima. L'arena si salva con la sua chiave, e una chiave sconosciuta riporta al giardino giapponese;
-- le particelle sono ancora i petali dei fiori della stagione; i profili sonori restano i quattro dell'ADR 0014.
+- `Season` has left the core, which only counts the seasons that have passed: the reference game is identical, with 20 seasons passed;
+- `hirahira_garden::Season` is an arena and one of its seasons. Every season of the catalogue carries the month in which it begins, the painting with its average colour, the scroll colours and the sound profile: renderer and audio no longer have per-season tables;
+- the game starts in today's real season: every season declares its starting month, instead of a rule per hemisphere, so 2, 3 or 6 seasons of different length also work. The date is in UTC, from the platform clock;
+- the paintings are found by their catalogue name: on macOS a build script includes every QOI in `assets/build`, in the browser all the WebP files are published and those of the chosen arena are downloaded;
+- the menu has the Garden row with the dot atlas only with more than one arena: with one the menu is identical to before. The arena is saved with its key, and an unknown key brings back the Japanese garden;
+- the particles are still the petals of the season's blossoms; the sound profiles remain the four of ADR 0014.
 
-## 8. Rischi e punti aperti
+## 8. Risks and open points
 
-| Tema | Nota |
+| Topic | Note |
 | --- | --- |
-| Reimparare le forme a ogni stagione | il colore del posto non cambia mai; l'onda di trasformazione mostra a quale fiore nuovo corrisponde ogni posto |
-| Inverno blu | i fiori blu d'inverno sono rari: il giardino giapponese usa le bacche del ryū no tama, un pezzo di stagione (sezione 3) |
-| Quantità di contenuto | circa 180 fiori per 8 arene: fattibile solo perché un fiore è un insieme di dati |
-| Punteggio e difficoltà | nessun moltiplicatore per ora; da decidere prima di confrontare punteggi tra giocatori |
-| Revisione culturale | per ogni arena, qualcuno della regione prima dell'uscita |
+| Relearning the shapes every season | the slot colour never changes; the transformation wave shows which new blossom each slot corresponds to |
+| Blue winter | blue flowers in winter are rare: the Japanese garden uses the berries of the ryū no tama, a seasonal piece (section 3) |
+| Amount of content | about 180 blossoms for 8 arenas: feasible only because a blossom is a set of data |
+| Score and difficulty | no multiplier for now; to be decided before comparing scores between players |
+| Cultural review | for every arena, someone from the region before release |

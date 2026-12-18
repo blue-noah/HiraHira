@@ -1,42 +1,42 @@
-# 18. Il cambio di stagione è un'onda di vento
+# 18. The season change is a wave of wind
 
-## Stato
+## Status
 
-Accettata. Estende l'ADR 0012.
+Accepted. Extends ADR 0012.
 
-## Contesto
+## Context
 
-Con il catalogo (ADR 0012) il renderer disegna il fiore della stagione mostrata. Al cambio di stagione i fiori del campo, la coppia e le anteprime cambiavano tutti nello stesso frame, mentre sfondo e musica sfumano in 2 secondi (ADR 0014, 0017). Il piano `seasonal-blossoms.md` chiede un passaggio che mostri a quale fiore nuovo corrisponde ogni posto, senza che i gruppi quasi completi si confondano.
+With the catalogue (ADR 0012) the renderer draws the blossom of the season shown. At the season change the blossoms in the field, the pair and the previews all changed in the same frame, while background and music fade over 2 seconds (ADR 0014, 0017). The plan `seasonal-blossoms.md` asks for a transition that shows which new blossom each slot corresponds to, without the nearly complete groups getting confused.
 
-## Decisione
+## Decision
 
-- **Il core non cambia.** Un posto resta lo stesso posto; l'onda è solo presentazione.
-- **L'onda parte con la sfumatura.** Comincia nel tick dell'evento `SeasonChanged`, lo stesso in cui partono la sfumatura dello sfondo e quella della musica. Un vento attraversa il campo da sinistra a destra in 40 tick; poi raggiunge, alla stessa velocità, le due sedi della tavoletta, a circa 7,8 e 9,1 celle dal bordo sinistro del campo.
-- **Ogni fiore cambia quando il vento lo tocca** (`motion::morph`):
-  - in 14 tick si chiude a bocciolo: l'apertura dei petali scende da 1 a 0 e la scala da 1 a 0,7;
-  - chiuso, cambia forma;
-  - in 24 tick si riapre come il fiore dello stesso posto nella stagione nuova, con un piccolo rimbalzo.
+- **The core does not change.** A slot stays the same slot; the wave is presentation only.
+- **The wave starts with the fade.** It begins in the tick of the `SeasonChanged` event, the same one in which the background fade and the music fade start. A wind crosses the field from left to right in 40 ticks; then it reaches, at the same speed, the two seats of the tablet, at about 7.8 and 9.1 cells from the left edge of the field.
+- **Every blossom changes when the wind touches it** (`motion::morph`):
+  - in 14 ticks it closes into a bud: the petal opening goes down from 1 to 0 and the scale from 1 to 0.7;
+  - closed, it changes shape;
+  - in 24 ticks it reopens as the blossom of the same slot in the new season, with a small bounce.
 
-  Il bocciolo resta grande il 70% del fiore, e il posto ha la stessa famiglia di colore in tutte le stagioni (ADR 0012): il colore si legge per tutta l'onda.
-- **Un fiore non torna mai indietro.** Il vento tocca un fiore una volta sola:
-  - un fiore posato, quando il vento arriva alla sua colonna;
-  - la coppia, la prima volta che il vento la raggiunge, anche se poi si sposta più veloce del vento;
-  - quando la coppia si posa, le sue celle ricordano quel momento, e i fiori che cadono lo portano con sé.
-- **La scena dice quale fiore disegnare.** Apertura e scala ci sono già: il presenter moltiplica `Bloom::open` e la scala di ogni sprite. Manca solo quale stagione disegnare, e `Background` ha già la stagione precedente. Per questo:
-  - `Sprite::previous` dice al renderer di disegnare il fiore, la sagoma o il petalo di `Background::previous` invece che di `Background::season`;
-  - le anteprime non sono sprite, quindi la scena porta per ognuna delle due sedi un `Morph`: stagione precedente o no, apertura e scala (`Scene::preview_morph`).
+  The bud stays 70% the size of the blossom, and the slot has the same colour family in all seasons (ADR 0012): the colour reads throughout the wave.
+- **A blossom never goes back.** The wind touches a blossom only once:
+  - a landed blossom, when the wind reaches its column;
+  - the pair, the first time the wind reaches it, even if it then moves faster than the wind;
+  - when the pair lands, its cells remember that moment, and the falling blossoms carry it with them.
+- **The scene says which blossom to draw.** Opening and scale are already there: the presenter multiplies `Bloom::open` and the scale of each sprite. Only which season to draw is missing, and `Background` already has the previous season. For this:
+  - `Sprite::previous` tells the renderer to draw the blossom, the silhouette or the petal of `Background::previous` instead of `Background::season`;
+  - the previews are not sprites, so the scene carries a `Morph` for each of the two seats: previous season or not, opening and scale (`Scene::preview_morph`).
 
-  Le alternative scartate:
-  - una stagione dentro `Image::Blossom` toccava tutte le immagini e ogni `match`;
-  - calcolare l'onda nel renderer a partire da `Background::mix` portava logica e curve fuori da `hirahira_game`.
-- **Un soffio di petali.** Quando il vento tocca un fiore, circa uno su tre lascia andare un petalo della stagione che finisce, più piccolo e più lento di quelli della raffica (`Particles::shed`).
-- **Ciò che vola resta della stagione che finisce.** I fiori e i petali ancora in volo al cambio di stagione restano della stagione vecchia (`Particles::retire`); prima cambiavano forma in volo.
-- **In pausa l'onda si ferma.** Conta i tick della partita, che in pausa non avanzano (`Session::set_paused`).
-- **Responsabilità.** Le curve sono in `motion.rs`; la memoria dell'onda è nel modulo `presenter::wave`. Il renderer sceglie solo la stagione da disegnare.
+  The alternatives discarded:
+  - a season inside `Image::Blossom` touched all the images and every `match`;
+  - computing the wave in the renderer from `Background::mix` moved logic and curves out of `hirahira_game`.
+- **A puff of petals.** When the wind touches a blossom, about one in three lets go of a petal of the ending season, smaller and slower than those of the gust (`Particles::shed`).
+- **What is flying stays in the ending season.** The blossoms and petals still in flight at the season change stay in the old season (`Particles::retire`); before, they changed shape in flight.
+- **In pause the wave stops.** It counts the game ticks, which do not advance in pause (`Session::set_paused`).
+- **Responsibilities.** The curves are in `motion.rs`; the memory of the wave is in the `presenter::wave` module. The renderer only chooses the season to draw.
 
-## Conseguenze
+## Consequences
 
-- Chi costruisce una `Scene` a mano (esempi, test, il menu) aggiunge `preview_morph: [Morph::DONE; 2]`.
-- L'onda finisce in 99 tick, prima dei 120 della sfumatura: `Background::previous` è ancora la stagione che finisce.
-- Le sedi della tavoletta sono due costanti del presenter: se la disposizione cambia molto, vanno aggiornate. Cambiano solo i tempi dell'onda.
-- L'esempio `season` gioca la partita automatica con una stagione per catena e salva otto frame per ogni cambio, per approvare l'onda senza giocare.
+- Whoever builds a `Scene` by hand (examples, tests, the menu) adds `preview_morph: [Morph::DONE; 2]`.
+- The wave ends in 99 ticks, before the 120 of the fade: `Background::previous` is still the ending season.
+- The seats of the tablet are two constants of the presenter: if the layout changes a lot, they must be updated. Only the timing of the wave changes.
+- The `season` example plays the automatic game with one season per chain and saves eight frames for every change, to approve the wave without playing.

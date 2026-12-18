@@ -1,33 +1,33 @@
-# 15. Pubblicazione web su Cloudflare Pages
+# 15. Web publishing on Cloudflare Pages
 
-## Stato
+## Status
 
-Accettata.
+Accepted.
 
-## Contesto
+## Context
 
-La versione per il browser deve essere raggiungibile da subito e da chiunque, all'indirizzo `hirahira.keepcalm.fun`. Il dominio `keepcalm.fun` è dell'autore e ha già il DNS su Cloudflare. Il repository è privato, quindi GitHub Pages richiederebbe un piano a pagamento.
+The browser version must be reachable right away and by anyone, at `hirahira.keepcalm.fun`. The `keepcalm.fun` domain belongs to the author and already has its DNS on Cloudflare. The repository is private, so GitHub Pages would require a paid plan.
 
-## Decisione
+## Decision
 
-- La versione per il browser si pubblica su **Cloudflare Pages**, nel progetto `hirahira`, con il dominio personalizzato `hirahira.keepcalm.fun`.
-- Pubblica il workflow `deploy`, che parte dopo ogni CI verde di un push su `main`. Non ricompila niente: prende il pacchetto `hirahira-web` prodotto e verificato dal job `web` della CI, cioè proprio quello che la CI ha controllato. Se l'unione non tocca niente della versione per il browser, la CI non la ricompila e il workflow non pubblica niente: online resta quella di prima, che è identica.
-- Il sito ha due pagine, entrambe in `web/site` e copiate in `web/dist` da `scripts/build-web.sh`:
-  - `/` è la presentazione in inglese, indicizzabile, con il manuale e i 24 fiori;
-  - `/play` è il gioco, escluso dall'indice con `noindex`.
+- The browser version is published on **Cloudflare Pages**, in the `hirahira` project, with the custom domain `hirahira.keepcalm.fun`.
+- The `deploy` workflow publishes it; it starts after every green CI run of a push to `main`. It rebuilds nothing: it takes the `hirahira-web` package produced and verified by the CI `web` job, that is exactly what CI has checked. If the merge touches nothing of the browser version, CI does not rebuild it and the workflow publishes nothing: the previous one stays online, and it is identical.
+- The site has two pages, both in `web/site` and copied into `web/dist` by `scripts/build-web.sh`:
+  - `/` is the presentation in English, indexable, with the manual and the 24 blossoms;
+  - `/play` is the game, excluded from the index with `noindex`.
 
-  Completano il sito `robots.txt`, `sitemap.xml` e i dati strutturati schema.org (`VideoGame`).
-- Le credenziali sono due segreti del repository, `CLOUDFLARE_API_TOKEN` (con il solo permesso Cloudflare Pages: Edit) e `CLOUDFLARE_ACCOUNT_ID`. Finché mancano, il workflow avvisa e non pubblica.
-- Il resto del dominio non si tocca:
-  - `keepcalm.fun` resta libero per altri giochi o per una pagina di presentazione;
-  - `www` resta il vecchio sito;
-  - la posta resta su register.it.
+  `robots.txt`, `sitemap.xml` and the schema.org structured data (`VideoGame`) complete the site.
+- The credentials are two repository secrets, `CLOUDFLARE_API_TOKEN` (with only the Cloudflare Pages: Edit permission) and `CLOUDFLARE_ACCOUNT_ID`. While they are missing, the workflow warns and does not publish.
+- The rest of the domain is not touched:
+  - `keepcalm.fun` stays free for other games or for a presentation page;
+  - `www` stays the old site;
+  - email stays on register.it.
 
-- **Versione della build.** `hirahira.js` e `hirahira_bg.wasm` vanno sempre in coppia, perché i nomi che il JS chiama nel wasm cambiano a ogni build. `scripts/build-web.sh` li mette in `/v/<impronta>/`, dove l'impronta sono i primi 12 caratteri dello SHA-256 dei due file, e scrive quell'indirizzo nella pagina del gioco, `play.html`.
-- **Cache.** `web/_headers` lascia in cache per un anno i file in `/v/` e chiede di ricontrollare solo la pagina. Prima un browser poteva tenere per 4 ore il JS vecchio, unirlo al wasm nuovo e fermarsi con un `TypeError`.
+- **Build version.** `hirahira.js` and `hirahira_bg.wasm` always go as a pair, because the names the JS calls in the wasm change with every build. `scripts/build-web.sh` puts them in `/v/<fingerprint>/`, where the fingerprint is the first 12 characters of the SHA-256 of the two files, and writes that address into the game page, `play.html`.
+- **Cache.** `web/_headers` keeps the files in `/v/` in cache for a year and asks to revalidate only the page. Before, a browser could keep the old JS for 4 hours, combine it with the new wasm and stop with a `TypeError`.
 
-## Conseguenze
+## Consequences
 
-- Ogni unione in `main` arriva online in pochi minuti, anche se è a metà di un lavoro: `main` deve restare sempre giocabile.
-- Il gioco è pubblico fin da ora.
-- Cambiare hosting vuol dire cambiare solo il passo di pubblicazione: il pacchetto resta lo stesso.
+- Every merge into `main` goes online within a few minutes, even if it is halfway through a piece of work: `main` must always stay playable.
+- The game is public from now on.
+- Changing hosting means changing only the publishing step: the package stays the same.

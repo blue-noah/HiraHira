@@ -1,49 +1,49 @@
-# 16. Campo e pannello come kakejiku ed ema
+# 16. Field and panel as kakejiku and ema
 
-## Stato
+## Status
 
-Accettata. Estende l'ADR 0010.
+Accepted. Extends ADR 0010.
 
-## Contesto
+## Context
 
-Il campo e il pannello erano due rettangoli neri al 30% con le cifre a sette segmenti in bianco: funzionavano, ma sembravano un prototipo accanto ai fiori dipinti e agli sfondi. Serviva una veste con dettagli tenui ed eleganti, che non sembrasse fatta di righe rette ma non distraesse dai fiori.
+The field and the panel were two black rectangles at 30% with white seven-segment digits: they worked, but they looked like a prototype next to the painted blossoms and the backgrounds. They needed a dress with subtle, elegant details, one that did not look made of straight lines but did not distract from the blossoms.
 
-Sono state proposte quattro direzioni:
+Four directions were proposed:
 
-- **Kasumi:** foschia sfocata attorno al campo;
-- **Sumi:** cornice a pennello di gesso;
-- **Kumiko:** telaio di legno a incastri;
-- **Kakejiku ed ema:** rotolo appeso e tavoletta votiva.
+- **Kasumi:** blurred mist around the field;
+- **Sumi:** chalk brush frame;
+- **Kumiko:** interlocking wooden lattice;
+- **Kakejiku and ema:** hanging scroll and votive tablet.
 
-La quarta è la più ricca, e quindi la più rischiosa: seta e tavoletta possono tirare l'occhio fuori dal campo. È quella scelta, con un vincolo: i fiori devono leggersi almeno come prima.
+The fourth is the richest, and so the riskiest: silk and tablet can draw the eye out of the field. It is the one chosen, with a constraint: the blossoms must read at least as well as before.
 
-## Decisione
+## Decision
 
-- **Il campo è un rotolo appeso (kakejiku).**
-  - Una seta velata del colore della stagione gira attorno al campo: più alta sopra, dove fa da cielo e schiarisce verso i fiori, più bassa sotto.
-  - Nella seta c'è un motivo a contrasto molto basso, diverso per stagione: asanoha in primavera, seigaiha in estate, shippō in autunno, kikkō in inverno.
-  - Sopra e sotto il campo corrono due strisce d'oro opaco, con un filetto sottile attorno.
-  - In alto c'è un bastone laccato con il cordino, in basso un rullo con i pomoli.
-- **Dentro il campo c'è solo un velo.** È un'ombra appena tinta, un po' più densa verso gli orli, con i fili delle colonne al 5%. Nulla dietro i fiori è più contrastato dei fiori.
-- **La riga nascosta si sfuma.** Una foschia del colore del cielo, alta 0,3 celle, scende dalla striscia dorata sopra i fiori. La coppia che entra emerge dalla seta invece di spuntare da una riga dritta. La foschia si ferma prima del centro dei fiori della riga più alta.
-- **Il pannello è una tavoletta votiva (ema).**
-  - È di legno venato, con il tettuccio e il cordino annodato.
-  - È alta 4,6 celle invece di 6.
-  - Le prossime due coppie stanno ciascuna nel suo incavo; la seconda è più piccola.
-  - Un divisore a pennello porta un fiorellino della stagione.
-  - Il punteggio ha cifre calligrafiche a inchiostro.
-- **Tutto è procedurale, senza immagini nuove (come l'ADR 0010).**
-  - Seta, motivi, strisce, bastone, rullo, velo, tavoletta, incavi e foschia sono quadrilateri riempiti da un nuovo shader a campi di distanza (`mount.wgsl`). La trama della seta e le venature del legno vengono dalla texture a pennellate che c'è già.
-  - Cordini, nodo, divisore e cifre sono tratti di pennello: due forme nuove (la goccia del pennello e il pezzo di cordino), tassellate all'avvio. Le disegna la pipeline dei petali, con le stesse pennellate e lo stesso bordo da acquerello.
-  - Le cifre restano a sette segmenti, perché si riconoscono subito, ma ogni segmento è un tratto con l'attacco pieno e l'uscita affilata.
-- **Responsabilità.** Il modulo `mount` del renderer decide posizioni, colori e parametri; lo shader disegna. Le scelte di stagione vengono da `Background`: la seta, il motivo, il cordino e il velo da `season` e `previous`, che si sfumano con `mix` durante il cambio; il legno prende la `tint` della scena, come i fiori.
+- **The field is a hanging scroll (kakejiku).**
+  - A veiled silk in the colour of the season runs around the field: taller above, where it acts as sky and lightens towards the blossoms, shorter below.
+  - In the silk there is a very low-contrast pattern, different for each season: asanoha in spring, seigaiha in summer, shippō in autumn, kikkō in winter.
+  - Above and below the field run two strips of matt gold, with a thin fillet around them.
+  - At the top there is a lacquered rod with the cord, at the bottom a roller with the knobs.
+- **Inside the field there is only a veil.** It is a faintly tinted shadow, a little denser towards the edges, with the column threads at 5%. Nothing behind the blossoms has more contrast than the blossoms.
+- **The hidden row fades out.** A sky-coloured mist, 0.3 cells tall, comes down from the gold strip above the blossoms. The incoming pair emerges from the silk instead of popping out of a straight line. The mist stops before the centre of the blossoms in the top row.
+- **The panel is a votive tablet (ema).**
+  - It is made of grained wood, with the little roof and the knotted cord.
+  - It is 4.6 cells tall instead of 6.
+  - The next two pairs each sit in their own hollow; the second is smaller.
+  - A brushed divider carries a small blossom of the season.
+  - The score has calligraphic ink digits.
+- **Everything is procedural, with no new images (like ADR 0010).**
+  - Silk, patterns, strips, rod, roller, veil, tablet, hollows and mist are quads filled by a new distance-field shader (`mount.wgsl`). The weave of the silk and the grain of the wood come from the brush-stroke texture that already exists.
+  - Cords, knot, divider and digits are brush strokes: two new shapes (the brush drop and the piece of cord), tessellated at startup. The petal pipeline draws them, with the same brush strokes and the same watercolour edge.
+  - The digits stay seven-segment, because they are recognised at once, but every segment is a stroke with a full start and a sharp exit.
+- **Responsibilities.** The renderer's `mount` module decides positions, colours and parameters; the shader draws. The seasonal choices come from `Background`: the silk, the pattern, the cord and the veil from `season` and `previous`, which blend with `mix` during the change; the wood takes the scene's `tint`, like the blossoms.
 
-## Conseguenze
+## Consequences
 
-- **Leggibilità.** Il contrasto medio tra i fiori e ciò che hanno dietro è uguale o un po' più alto di prima nelle quattro stagioni, e il fondo del campo è più calmo: meno variazione di luce e meno trama.
-- **Disegno.** Il renderer ha una terza pipeline, una sola chiamata per tutti gli ornamenti. Lo shader è lungo, ma ogni parte è una funzione piccola e indipendente.
-- **Stagioni.** Una stagione nuova, o un'arena, porta i suoi colori e il suo motivo; un motivo nuovo è una funzione di distanza in più nello shader.
-- **Test.** La parte pura (posizioni, colori, sfumature tra stagioni, tratti, cifre) è coperta dai test. Lo shader si controlla con l'esempio `snapshot`, come le altre pipeline (ADR 0005).
-- **Menu.** Il menu (ADR 0013) è un secondo rotolo appeso davanti alla partita, con la stessa seta, lo stesso bastone, lo stesso rullo e lo stesso cordino. Al posto del campo c'è una carta washi (un genere in più di `mount.wgsl`), dove i nomi e i valori sono scritti a inchiostro con le lettere di EB Garamond (ADR 0021), e fiori, foglie, ramo e uccellino sono dipinti con i rig e i tratti di pennello. La riga scelta ha una velatura appena tinta del colore del cordino e il fiorellino del divisore a sinistra. Il rotolo si srotola dall'alto quando il menu si apre e si arrotola quando si chiude. Mentre è aperto la tavoletta svanisce quasi del tutto, perché il rotolo non la tagli a metà (ADR 0020).
-- **Spazio.** Il rotolo occupa il margine attorno al campo: i pomoli stanno nella mezza cella che la disposizione lascia ai lati, anche quando la finestra è stretta.
-- **In verticale.** Su uno schermo alto e stretto la tavoletta sta sopra il campo, e il rotolo pende dal fondo della tavoletta invece che da un chiodo sopra la finestra (ADR 0019).
+- **Legibility.** The average contrast between the blossoms and what is behind them is equal to or a little higher than before in all four seasons, and the background of the field is calmer: less variation in light and less texture.
+- **Drawing.** The renderer has a third pipeline, a single call for all the ornaments. The shader is long, but every part is a small, independent function.
+- **Seasons.** A new season, or an arena, brings its own colours and its own pattern; a new pattern is one more distance function in the shader.
+- **Tests.** The pure part (positions, colours, blends between seasons, strokes, digits) is covered by tests. The shader is checked with the `snapshot` example, like the other pipelines (ADR 0005).
+- **Menu.** The menu (ADR 0013) is a second scroll hung in front of the game, with the same silk, the same rod, the same roller and the same cord. In place of the field there is washi paper (one more kind in `mount.wgsl`), where the names and values are written in ink with the letters of EB Garamond (ADR 0021), and blossoms, leaves, branch and little bird are painted with the rigs and the brush strokes. The chosen row has a glaze faintly tinted in the colour of the cord and the divider's small blossom on the left. The scroll unrolls from the top when the menu opens and rolls up when it closes. While it is open the tablet almost entirely fades away, so that the scroll does not cut it in half (ADR 0020).
+- **Space.** The scroll takes up the margin around the field: the knobs sit in the half cell that the layout leaves at the sides, even when the window is narrow.
+- **Portrait.** On a tall, narrow screen the tablet sits above the field, and the scroll hangs from the bottom of the tablet instead of from a nail above the window (ADR 0019).

@@ -1,34 +1,34 @@
-# 9. Versione per browser in WebAssembly
+# 9. Browser version in WebAssembly
 
-## Stato
+## Status
 
-Accettata. Il 15 dicembre 2026 il ripiego su WebGL 2 è stato tolto: nel browser c'è solo WebGPU (ADR 0023).
+Accepted. On 15 December 2026 the WebGL 2 fallback was removed: in the browser there is only WebGPU (ADR 0023).
 
-## Contesto
+## Context
 
-Dopo macOS il gioco deve girare nel browser, senza installare niente.
+After macOS the game must run in the browser, without installing anything.
 
-## Decisione
+## Decision
 
-- La stessa app (crate `hirahira`) compila per `wasm32-unknown-unknown`. Le differenze tra piattaforme stanno solo in `platform.rs`:
-  - orologio;
-  - seme;
-  - attributi della finestra: nel browser un canvas aggiunto alla pagina, che riceve i tasti senza far scorrere la pagina;
-  - avvio del disegno e del ciclo degli eventi;
-  - impostazioni (ADR 0013) e sfondi: inclusi su macOS, scaricati a parte nel browser (ADR 0017).
-- Il disegno è asincrono (`Renderer::new` è `async`): nel browser la GPU risponde più tardi e il disegno arriva al ciclo degli eventi come evento utente; su macOS si aspetta con `block_on`.
-- wgpu usa WebGPU. Fino al 15 dicembre 2026 ripiegava su WebGL 2 quando il browser non offriva una GPU WebGPU; ora senza WebGPU la pagina spiega che cosa serve, invece del gioco (ADR 0023).
-- L'audio passa da Web Audio (cpal) e parte al primo tasto premuto, o quando il primo dito si alza (ADR 0019), come richiedono i browser.
-- Sul web servono `wasm-bindgen`, `wasm-bindgen-futures` e `web-time`. winit, wgpu e cpal li usano già.
-- `scripts/build-web.sh` compila con il profilo `web` e prepara `web/dist` con `index.html`, `_headers` e gli sfondi in `backgrounds/`. Il pacchetto si scarica a ogni visita, quindi si ottimizza per il peso:
-  - il profilo `web` usa `opt-level = "z"`, con LTO completa, una sola unità di compilazione e `panic = "abort"`, ma senza strip, che toglierebbe le sezioni lette da wasm-bindgen;
-  - dopo wasm-bindgen, `wasm-opt -Oz` di binaryen riduce il codice e toglie la sezione dei nomi. In locale è facoltativo, con un avviso se manca; in CI è obbligatorio (`HIRAHIRA_WASM_OPT=required`) e si installa dalla release ufficiale con la somma SHA-256;
-  - le funzionalità di wgpu sono le minime: `webgpu`, `wgsl` e `std`. Senza WebGL 2 non servono wgpu-core e naga (ADR 0023).
+- The same app (crate `hirahira`) compiles for `wasm32-unknown-unknown`. The differences between platforms are only in `platform.rs`:
+  - clock;
+  - seed;
+  - window attributes: in the browser a canvas added to the page, which receives the keys without scrolling the page;
+  - start of drawing and of the event loop;
+  - settings (ADR 0013) and backgrounds: included on macOS, downloaded separately in the browser (ADR 0017).
+- Drawing is asynchronous (`Renderer::new` is `async`): in the browser the GPU answers later and the renderer reaches the event loop as a user event; on macOS it is awaited with `block_on`.
+- wgpu uses WebGPU. Until 15 December 2026 it fell back to WebGL 2 when the browser did not offer a WebGPU GPU; now without WebGPU the page explains what is needed, instead of the game (ADR 0023).
+- Audio goes through Web Audio (cpal) and starts at the first key pressed, or when the first finger lifts (ADR 0019), as browsers require.
+- On the web `wasm-bindgen`, `wasm-bindgen-futures` and `web-time` are needed. winit, wgpu and cpal already use them.
+- `scripts/build-web.sh` builds with the `web` profile and prepares `web/dist` with `index.html`, `_headers` and the backgrounds in `backgrounds/`. The package is downloaded on every visit, so it is optimised for size:
+  - the `web` profile uses `opt-level = "z"`, with full LTO, a single codegen unit and `panic = "abort"`, but without strip, which would remove the sections read by wasm-bindgen;
+  - after wasm-bindgen, binaryen's `wasm-opt -Oz` shrinks the code and removes the names section. Locally it is optional, with a warning if it is missing; in CI it is mandatory (`HIRAHIRA_WASM_OPT=required`) and is installed from the official release with the SHA-256 checksum;
+  - the wgpu features are the minimum: `webgpu`, `wgsl` and `std`. Without WebGL 2, wgpu-core and naga are not needed (ADR 0023).
 
-## Conseguenze
+## Consequences
 
-- Una sola base di codice per macOS e browser.
-- Il wasm pesa circa 0,55 MB: 0,25 MB con gzip, 0,21 MB con brotli (ADR 0023). Con WebGL 2 pesava 2,17 MB, 0,91 MB e 0,72 MB; con gli sfondi inclusi 9,1 MB, 6,9 MB e 6,3 MB; prima di queste ottimizzazioni 11,4 MB, 7,4 MB e 6,5 MB.
-- Gli sfondi non sono nel wasm (ADR 0017): il primo caricamento, con il primo sfondo, pesa circa 0,33 MB con brotli d'inverno e 0,38 MB in primavera.
-- Con `opt-level = "z"` la build da zero del profilo `web` è più veloce. La fluidità dei fotogrammi nel browser resta da verificare giocando.
-- La CI controlla clippy per wasm e prepara il pacchetto a ogni PR.
+- A single code base for macOS and the browser.
+- The wasm weighs about 0.55 MB: 0.25 MB with gzip, 0.21 MB with brotli (ADR 0023). With WebGL 2 it weighed 2.17 MB, 0.91 MB and 0.72 MB; with the backgrounds included 9.1 MB, 6.9 MB and 6.3 MB; before these optimisations 11.4 MB, 7.4 MB and 6.5 MB.
+- The backgrounds are not in the wasm (ADR 0017): the first load, with the first background, weighs about 0.33 MB with brotli in winter and 0.38 MB in spring.
+- With `opt-level = "z"` the from-scratch build of the `web` profile is faster. The smoothness of the frames in the browser is still to be checked by playing.
+- CI checks clippy for wasm and prepares the package on every PR.
