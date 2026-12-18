@@ -154,6 +154,10 @@ GAME_ARGS ?=
 # The machine of game-run and game-demo: the A1200 with the 68030, or the stock one with
 # MACHINE=a1200-stock.toml.
 MACHINE ?= a1200.toml
+# How many emulated seconds game-demo waits for the reference game to end: 420 are enough on the
+# 68030, while the stock A1200 needs between 420 and 500 with Kickstart 3.1 and between 500 and
+# 600 with AROS (measured on 18 December 2026).
+DEMO_SECONDS ?= $(if $(findstring stock,$(MACHINE)),900,420)
 # The processor: the 68020 of the stock A1200. The same code runs on the 68030 of the
 # accelerators (a1200.toml), while code for the 68030 is not guaranteed on the 68020.
 GAME_CPU := M68020
@@ -195,7 +199,7 @@ game-run: game
 
 game-demo: game
 	"$(COPPERLINE)" $(KICKSTART) --config $(MACHINE) --noaudio --run-stack $(GAME_STACK) --run $(GAME)/HiraHira \
-		--run-args DEMO --screenshot-after 420 $(GAME)/demo-timeout.png --exit-on-return
+		--run-args DEMO --screenshot-after $(DEMO_SECONDS) $(GAME)/demo-timeout.png --exit-on-return
 
 # The disk: FFS, bootable, with the Startup-Sequence that sets the stack and starts the game. The
 # amitools (xdftool) come with uvx.
