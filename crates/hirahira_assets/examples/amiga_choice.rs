@@ -18,7 +18,7 @@
 //! riferimento non passa per nessuno dei filtri che si confrontano, e un pixel dello schermo è un
 //! quadrato pieno, come lo disegna l'Amiga.
 //!
-//! Scrive in `<uscita>` `scelte.md` e le tavole `prima-dopo-<stagione>.png`: il riferimento, la
+//! Scrive in `<uscita>` `choices.md` e le tavole `before-after-<stagione>.png`: il riferimento, la
 //! catena di prima e quella di ora, ingranditi al pixel, sopra il colore medio del campo. In
 //! `<uscita>/fogli` mette le sorgenti dei fogli di confronto (`fai.py`): per stagione
 //! `blossoms-<stagione>.png`, i modelli ridotti a 160 pixel per cella con l'area esatta e stretti
@@ -517,7 +517,7 @@ fn main() -> Result<()> {
             mask_rows.push(format!("| {season} | {} | {} |", rule.name(), mean.cell()));
         }
         writeln!(report, "- {season}: il filtro migliore per lo stadio finale è {}", FILTERS[best.1].name())?;
-        board(&rows_board, backing.colour).save(out.join(format!("prima-dopo-{season}.png")))?;
+        board(&rows_board, backing.colour).save(out.join(format!("before-after-{season}.png")))?;
         let _ = season_index;
 
         // La brina, una volta sola.
@@ -704,9 +704,9 @@ fn main() -> Result<()> {
         let new = measure(&built.join(format!("{name}.hhp"))).unwrap_or([f32::NAN; 2]);
         writeln!(report, "| {name} | {:.2} / {:.2} | {:.2} / {:.2} |", old[0], old[1], new[0], new[1])?;
     }
-    std::fs::write(out.join("scelte.md"), report)?;
+    std::fs::write(out.join("choices.md"), report)?;
     sheets(&art, &masters, &screens, &out.join("fogli"))?;
-    println!("{}", out.join("scelte.md").display());
+    println!("{}", out.join("choices.md").display());
     Ok(())
 }
 

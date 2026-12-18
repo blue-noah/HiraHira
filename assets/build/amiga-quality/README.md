@@ -1,6 +1,6 @@
 # Dove l'Amiga perde qualità
 
-Gli asset raster di HiraHira per l'Amiga 1200 nella migliore qualità che il nostro renderer sa dare, e tutti gli stadi della catena che li porta allo schermo hires, con le misure di quanto si perde a ogni passo. L'analisi e le proposte sono in [`docs/plans/qualita-amiga.md`](../../../docs/plans/qualita-amiga.md). Sono file generati: non modificarli a mano.
+Gli asset raster di HiraHira per l'Amiga 1200 nella migliore qualità che il nostro renderer sa dare, e tutti gli stadi della catena che li porta allo schermo hires, con le misure di quanto si perde a ogni passo. L'analisi e le proposte sono in [`docs/plans/amiga-quality.md`](../../../docs/plans/amiga-quality.md). Sono file generati: non modificarli a mano.
 
 Per rigenerarli, dalla radice del repository:
 
@@ -15,21 +15,21 @@ cargo run --release -p hirahira_assets --example amiga_quality -- assets/art ass
 cargo run --release -p hirahira_assets --example amiga_choice -- assets/art <prima> assets/build/amiga <uscita>
 ```
 
-Gli stessi file in ingresso danno gli stessi byte. `amiga_quality` ricostruisce la catena con le funzioni di `hirahira-assets amiga` e verifica che dia gli stessi file di `assets/build/amiga` (`misure.md`, sezione «Verifiche»); non li riscrive.
+Gli stessi file in ingresso danno gli stessi byte. `amiga_quality` ricostruisce la catena con le funzioni di `hirahira-assets amiga` e verifica che dia gli stessi file di `assets/build/amiga` (`measures.md`, sezione «Verifiche»); non li riscrive.
 
 ## Le cartelle
 
 | Cartella | Che cosa |
 |---|---|
 | `masters/` | I riferimenti in massima qualità, disegnati da `amiga_masters` con lo shader a pennellate del desktop. Non sono nel repository. |
-| `ideali/` | I riferimenti ideali alla misura finale: i modelli ridotti a celle di 40 con Lanczos, in colore pieno e con l'alfa. |
-| `stadi/<famiglia>/` | Ogni stadio come immagine, `NN-<stadio>.png`, e la mappa di calore della sua differenza dal riferimento, `NN-<stadio>-calore.png`. |
-| `tavole/` | Le tavole di confronto, ingrandite al pixel: gli stadi da sinistra a destra, e le mappe di calore. |
+| `ideals/` | I riferimenti ideali alla misura finale: i modelli ridotti a celle di 40 con Lanczos, in colore pieno e con l'alfa. |
+| `stages/<famiglia>/` | Ogni stadio come immagine, `NN-<stadio>.png`, e la mappa di calore della sua differenza dal riferimento, `NN-<stadio>-heat.png`. |
+| `boards/` | Le tavole di confronto, ingrandite al pixel: gli stadi da sinistra a destra, e le mappe di calore. |
 | `copperline/` | Catture dello schermo dell'Amiga in Copperline: non generate dal comando (sotto). |
-| `scelte/` | Le scelte della catena misurate da `amiga_choice`: `scelte.md` (filtri per famiglia, maschera, brina, cifre, dipinti e la catena di prima contro quella di ora, stadio per stadio) e `prima-dopo-<stagione>.png` (riferimento, prima, ora, ingranditi al pixel). La catena di prima è quella del commit `734b6da`: `<prima>/art-amiga` ne ha `assets/art/amiga`, `<prima>/build-amiga` ne ha `assets/build/amiga`. |
-| `misure.md`, `misure.csv` | Le misure di ogni stadio, la classifica dei passi e le tabelle per fiore, fotogramma e variante. |
+| `choices/` | Le scelte della catena misurate da `amiga_choice`: `choices.md` (filtri per famiglia, maschera, brina, cifre, dipinti e la catena di prima contro quella di ora, stadio per stadio) e `before-after-<stagione>.png` (riferimento, prima, ora, ingranditi al pixel). La catena di prima è quella del commit `734b6da`: `<prima>/art-amiga` ne ha `assets/art/amiga`, `<prima>/build-amiga` ne ha `assets/build/amiga`. |
+| `measures.md`, `measures.csv` | Le misure di ogni stadio, la classifica dei passi e le tabelle per fiore, fotogramma e variante. |
 
-**Che cosa non è nel repository.** Le cartelle `stadi/` (circa 29 MB) e `masters/` (39 MB) sono in `.gitignore`: i loro comandi le rifanno uguali byte per byte sulla stessa macchina. Nel repository restano le tavole (10 MB), gli ideali, le catture e le misure. Le tavole mostrano ogni stadio ingrandito accanto agli altri; quelle dei dipinti ne ingrandiscono le zone critiche, e `tavole/dipinto-garden-spring-intero.png` mostra uno schermo intero.
+**Che cosa non è nel repository.** Le cartelle `stages/` (circa 29 MB) e `masters/` (39 MB) sono in `.gitignore`: i loro comandi le rifanno uguali byte per byte sulla stessa macchina. Nel repository restano le tavole (10 MB), gli ideali, le catture e le misure. Le tavole mostrano ogni stadio ingrandito accanto agli altri; quelle dei dipinti ne ingrandiscono le zone critiche, e `boards/painting-garden-spring-whole.png` mostra uno schermo intero.
 
 ## I modelli in massima qualità
 
@@ -42,18 +42,18 @@ Tessere di 640 pixel, sedici volte la cella da 40 dello schermo, con la stessa g
 
 ## Le famiglie e gli stadi
 
-Il primo stadio, `00-ideale`, è il riferimento. Ogni stadio dopo si misura contro il riferimento e contro lo stadio da cui viene.
+Il primo stadio, `00-ideal`, è il riferimento. Ogni stadio dopo si misura contro il riferimento e contro lo stadio da cui viene.
 
 | Famiglia | Stadi |
 |---|---|
-| `fiori-<stagione>` | `00-ideale` rig del catalogo, Lanczos a 40 · `01-rig-amiga` rig semplificati, Lanczos a 40 · `02-box-da-640` filtro box invece di Lanczos · `03-modello` il modello da 1280 della catena, ridotto con il filtro della catena · `04-alfa` la maschera a 1 bit con le mezzetinte verso lo sfondo · `05-colori-fissi` la tavola sui 24 colori fissi · `06-contorno` il file `.hhs` · `07-banco-sprite` la coppia che cade nei 13 colori del banco, col compagno peggiore · `08-schermo` sul dipinto dello schermo |
-| `sboccio-<stagione>` | i fiori aperti: `00-ideale` · `01-contorno` quelli del campo · `02-sboccio-un-tipo` e `03-sboccio-due-tipi` negli 8 colori riservati |
-| `brina` | `00-ideale` · `01-box-da-640` · `02-modello` il modello da 1280 ridotto con il filtro della brina · `03-alfa-soglia` · `04-ritocco` i 3 toni di ghiaccio · `05-contorno` · `06-schermo` |
-| `brina-semplice` | gli stessi stadi per la brina semplice proposta, con le funzioni dell'esportatore; non è nel gioco |
-| `sagome` | `00-ideale` la sagoma del desktop · `01-quadrato` il quadrato di atterraggio dell'Amiga, una riga per stagione |
-| `cifre` | `00-ideale` i tratti a 448 pixel ridotti a 28 · `01-tre-toni` il file `digits.hhs` |
-| `montatura-<dipinto>` | kakejiku ed ema: `00-ideale` nei loro colori a 24 bit · `01-amiga` dopo il copper |
-| `dipinto-<dipinto>` | `00-ideale` ridotto a 640×512 con velo, ombre e montatura · `01-ridotto` senza velo · `02-amiga` il file `.hhp` · varianti, non nel gioco: `03-senza-retinatura`, `04-fs-piena`, `05-bayer`, `06-32-globali` |
+| `blossoms-<stagione>` | `00-ideal` rig del catalogo, Lanczos a 40 · `01-amiga-rig` rig semplificati, Lanczos a 40 · `02-box-from-640` filtro box invece di Lanczos · `03-master` il modello da 1280 della catena, ridotto con il filtro della catena · `04-alpha` la maschera a 1 bit con le mezzetinte verso lo sfondo · `05-fixed-colours` la tavola sui 24 colori fissi · `06-outline` il file `.hhs` · `07-sprite-bank` la coppia che cade nei 13 colori del banco, col compagno peggiore · `08-screen` sul dipinto dello schermo |
+| `bloom-<stagione>` | i fiori aperti: `00-ideal` · `01-outline` quelli del campo · `02-bloom-one-kind` e `03-bloom-two-kinds` negli 8 colori riservati |
+| `frost` | `00-ideal` · `01-box-from-640` · `02-master` il modello da 1280 ridotto con il filtro della brina · `03-alpha-threshold` · `04-retouch` i 3 toni di ghiaccio · `05-outline` · `06-screen` |
+| `frost-simple` | gli stessi stadi per la brina semplice proposta, con le funzioni dell'esportatore; non è nel gioco |
+| `ghosts` | `00-ideal` la sagoma del desktop · `01-square` il quadrato di atterraggio dell'Amiga, una riga per stagione |
+| `digits` | `00-ideal` i tratti a 448 pixel ridotti a 28 · `01-three-tones` il file `digits.hhs` |
+| `mount-<dipinto>` | kakejiku ed ema: `00-ideal` nei loro colori a 24 bit · `01-amiga` dopo il copper |
+| `painting-<dipinto>` | `00-ideal` ridotto a 640×512 con velo, ombre e montatura · `01-reduced` senza velo · `02-amiga` il file `.hhp` · varianti, non nel gioco: `03-no-dither`, `04-full-fs`, `05-bayer`, `06-32-global` |
 
 I fiori si misurano sopra il colore medio del velo della loro stagione, tranne lo stadio dello schermo, che sta sul dipinto vero, dalla riga 3 del campo.
 
@@ -67,7 +67,7 @@ I fiori si misurano sopra il colore medio del velo della loro stagione, tranne l
 
 ## Le catture di Copperline
 
-`copperline/demo-40s.png` e `demo-53s.png` sono lo schermo del gioco dopo 40 e 53 secondi della dimostrazione, sull'A1200 di `amiga/a1200.toml`, con `--native-screenshots`: l'eseguibile era quello del ramo `feat/amiga-hires` del 16 dicembre 2026, con gli asset di `assets/build/amiga`. Fuori da campo ed ema il dipinto coincide con lo stadio `02-amiga` di `dipinto-garden-summer` nel 99,7 % dei pixel. `*-coppia-8x.png` ingrandiscono la coppia che cade. Per rifarle:
+`copperline/demo-40s.png` e `demo-53s.png` sono lo schermo del gioco dopo 40 e 53 secondi della dimostrazione, sull'A1200 di `amiga/a1200.toml`, con `--native-screenshots`: l'eseguibile era quello del ramo `feat/amiga-hires` del 16 dicembre 2026, con gli asset di `assets/build/amiga`. Fuori da campo ed ema il dipinto coincide con lo stadio `02-amiga` di `painting-garden-summer` nel 99,7 % dei pixel. `*-pair-8x.png` ingrandiscono la coppia che cade. Per rifarle:
 
 ```sh
 copperline --config amiga/a1200.toml --noaudio --native-screenshots --run-stack 16384 \

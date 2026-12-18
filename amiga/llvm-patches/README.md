@@ -1,6 +1,6 @@
 # Le correzioni del backend m68k di LLVM
 
-Sette correzioni locali al backend m68k di LLVM. Le prime quattro sono state trovate con la prova di Rust del piano `docs/plans/porting-amiga.md`, sezione 8: con queste il core compilato per il 68030 gioca in Copperline la stessa partita del Mac. La quinta, la sesta e la settima sono venute fuori nel gioco, `amiga/hirahira-amiga`. Come deciso dall'utente, non vanno proposte a LLVM né a Rust: restano qui.
+Sette correzioni locali al backend m68k di LLVM. Le prime quattro sono state trovate con la prova di Rust del piano `docs/plans/amiga-port.md`, sezione 8: con queste il core compilato per il 68030 gioca in Copperline la stessa partita del Mac. La quinta, la sesta e la settima sono venute fuori nel gioco, `amiga/hirahira-amiga`. Come deciso dall'utente, non vanno proposte a LLVM né a Rust: restano qui.
 
 ## La base
 

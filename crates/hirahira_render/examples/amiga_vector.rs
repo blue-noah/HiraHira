@@ -1,5 +1,5 @@
 //! I fiori dell'Amiga nella loro versione vettoriale, per le tavole di confronto della qualità
-//! (`docs/plans/qualita-amiga.md`), e una brina più semplice da provare accanto a quella del gioco.
+//! (`docs/plans/amiga-quality.md`), e una brina più semplice da provare accanto a quella del gioco.
 //!
 //! Per ogni fiore delle quattro stagioni del giardino giapponese, per la brina e per la brina
 //! semplice ([`amiga::FROST_SIMPLE`]), in tutti i fotogrammi dei modelli (aperto, aperto per 2/3 e per 1/3,

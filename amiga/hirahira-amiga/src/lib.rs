@@ -1,4 +1,4 @@
-//! HiraHira per Amiga 1200 AGA, tutto in Rust (piano `docs/plans/porting-amiga.md`, decisione (c)).
+//! HiraHira per Amiga 1200 AGA, tutto in Rust (piano `docs/plans/amiga-port.md`, decisione (c)).
 //!
 //! Il core del gioco è `hirahira_core` così com'è; il resto parla con AmigaOS solo con le chiamate
 //! di sistema, scritte a mano in [`sys`]. Le parti senza sistema si provano anche sul Mac con

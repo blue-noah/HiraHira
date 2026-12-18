@@ -1,4 +1,4 @@
-# La macchina di riferimento del piano docs/plans/porting-amiga.md, per Copperline:
+# La macchina di riferimento del piano docs/plans/amiga-port.md, per Copperline:
 # A1200 PAL AGA con un'acceleratrice 68030 a 50 MHz, 2 MB di Chip RAM e 16 MB di Fast RAM
 # sulla scheda, senza FPU.
 #

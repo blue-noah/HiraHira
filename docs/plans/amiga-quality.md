@@ -2,9 +2,9 @@
 
 Richiesta dell'utente, 16 dicembre 2026: generare e conservare gli asset raster dell'Amiga partendo dal vettoriale in massima qualità, per vedere dove perdiamo qualità. Questo documento ricostruisce la catena di ogni famiglia di asset, misura ogni passo e propone che cosa si potrebbe migliorare. **Nessuna proposta è applicata al gioco: decide l'utente.**
 
-Le immagini, le misure e il comando per rifarle sono in [`assets/build/amiga-quality`](../../assets/build/amiga-quality/README.md). Le tabelle complete sono in [`misure.md`](../../assets/build/amiga-quality/misure.md).
+Le immagini, le misure e il comando per rifarle sono in [`assets/build/amiga-quality`](../../assets/build/amiga-quality/README.md). Le tabelle complete sono in [`measures.md`](../../assets/build/amiga-quality/measures.md).
 
-**Stato, 16 dicembre 2026.** L'utente ha chiesto di ripartire dal formato in massima qualità. La proposta 1 è applicata e superata: i modelli della catena sono ora di 1280 pixel, tondi, in luce lineare a 16 bit, e si riducono direttamente a 40 con il filtro che misura meglio per famiglia (`assets/build/amiga/README.md`). Applicate anche la maschera con le mezzetinte verso lo sfondo (4.3), il contorno nel colore scuro del posto e le cifre con il tono più vicino alla copertura (4.4, che resta a tre toni). La brina semplice (4.7) è pronta come scelta ma non scelta. Le misure qui sotto sono quelle di prima; quelle di adesso sono in `misure.md`, e il confronto prima e dopo, stadio per stadio, si rifà con l'esempio `amiga_choice`.
+**Stato, 16 dicembre 2026.** L'utente ha chiesto di ripartire dal formato in massima qualità. La proposta 1 è applicata e superata: i modelli della catena sono ora di 1280 pixel, tondi, in luce lineare a 16 bit, e si riducono direttamente a 40 con il filtro che misura meglio per famiglia (`assets/build/amiga/README.md`). Applicate anche la maschera con le mezzetinte verso lo sfondo (4.3), il contorno nel colore scuro del posto e le cifre con il tono più vicino alla copertura (4.4, che resta a tre toni). La brina semplice (4.7) è pronta come scelta ma non scelta. Le misure qui sotto sono quelle di prima; quelle di adesso sono in `measures.md`, e il confronto prima e dopo, stadio per stadio, si rifà con l'esempio `amiga_choice`.
 
 **In sintesi, prima.**
 
@@ -64,9 +64,9 @@ Ogni passo della catena, dal più costoso per la differenza dallo stadio di prim
 | 20 | Fiori: banco della coppia, 13 colori | 0,03 / 0,0 / 25,1 | +0,00 | |
 | 21 | Sboccio con un tipo | 0,01 / 0,0 / 16,6 | −0,00 | |
 
-Per i fiori, dall'ideale al file `.hhs`, la differenza media è di 5,3–7,7 ΔE per i fiori del catalogo. Per i semplificati è più alta: asebi 18,0, hagi 14,7, ryū no tama 12,6, fuji 11,5, higanbana 8,2. La tabella «I passi dei fiori, fiore per fiore» di `misure.md` la divide per passo.
+Per i fiori, dall'ideale al file `.hhs`, la differenza media è di 5,3–7,7 ΔE per i fiori del catalogo. Per i semplificati è più alta: asebi 18,0, hagi 14,7, ryū no tama 12,6, fuji 11,5, higanbana 8,2. La tabella «I passi dei fiori, fiore per fiore» di `measures.md` la divide per passo.
 
-![Fiori di primavera, dal rig allo schermo](../../assets/build/amiga-quality/tavole/fiori-spring-aperti.png)
+![Fiori di primavera, dal rig allo schermo](../../assets/build/amiga-quality/boards/blossoms-spring-open.png)
 
 ## 4. Le perdite più grandi
 
@@ -74,7 +74,7 @@ Per i fiori, dall'ideale al file `.hhs`, la differenza media è di 5,3–7,7 ΔE
 
 Il modello di `assets/art/amiga` si disegna direttamente a 160 pixel e si riduce con un box. Contro il modello a 640 ridotto allo stesso modo, perde in tutte le zone, non solo sugli orli: nella zona della sfumatura la differenza media sale da 1–2 a 3–5. Le mappe di calore hanno una linea scura in diagonale, e la differenza cambia segno attraversandola. Vuol dire che a 160 lo shader dà al fiore una luce diversa, non solo meno dettaglio. È probabilmente il riflesso o la scala della pennellata, che dipendono dalla misura in pixel; per saperlo con certezza va guardato lo shader. Questo passo pesa più dei colori fissi e dell'alfa messi insieme, ed è il più facile da togliere.
 
-Le immagini: `tavole/fiori-*-aperti.png`, nelle colonne «box da 640» e «modello 160», e `tavole/fiori-*-fotogrammi.png`.
+Le immagini: `boards/blossoms-*-open.png`, nelle colonne «box da 640» e «modello 160», e `boards/blossoms-*-frames.png`.
 
 ### 4.2 I 24 colori fissi (+0,4–0,5 ΔE in media, molto di più su alcuni fiori)
 
@@ -90,12 +90,12 @@ Il 65–70 % della perdita sta nella zona del bordo: l'orlo diventa a scalini. A
 
 ### 4.4 Le cifre a tre toni (9,2 ΔE, 100 % sul bordo)
 
-Il riferimento ha l'orlo sfumato; l'Amiga ha solo 3 inchiostri, 0–2. La forma delle cifre resta, perde la morbidezza dei tratti (`tavole/cifre.png`). Va letto con cautela: il ΔE punisce ogni scalino, anche quelli che un pixel artist metterebbe apposta.
+Il riferimento ha l'orlo sfumato; l'Amiga ha solo 3 inchiostri, 0–2. La forma delle cifre resta, perde la morbidezza dei tratti (`boards/digits.png`). Va letto con cautela: il ΔE punisce ogni scalino, anche quelli che un pixel artist metterebbe apposta.
 
 ### 4.5 I dipinti (1,0–1,8 ΔE da vicino, 0,5–1,0 da lontano)
 
 - **Il taglio e la riduzione** costano 1,0–1,6. Se ne va il 25 % dell'immagine, e il dettaglio fine si perde a 640×512. È inevitabile alla risoluzione dello schermo.
-- **La quantizzazione** costa il 73 % nelle sfumature, cioè cielo, foschia e velo. Nelle mappe di calore si vedono le righe dove il copper cambia serie. I rami sottili e i petali rosa sotto il velo perdono colore (`tavole/dipinto-*-zone.png`).
+- **La quantizzazione** costa il 73 % nelle sfumature, cioè cielo, foschia e velo. Nelle mappe di calore si vedono le righe dove il copper cambia serie. I rami sottili e i petali rosa sotto il velo perdono colore (`boards/painting-*-zones.png`).
 - **Le varianti** mostrano che la scelta attuale è la migliore tra quelle provate, una volta misurate da lontano, dove la retinatura si fonde:
 
 | Retinatura (spring) | Da vicino | Da lontano |
@@ -106,20 +106,20 @@ Il riferimento ha l'orlo sfumato; l'Amiga ha solo 3 inchiostri, 0–2. La forma 
 | FS a forza piena | 2,75 | 1,06 |
 | 32 colori globali, senza copper | 1,94 | 1,04 |
 
-Le altre stagioni danno lo stesso ordine (`tavole/dipinto-*-varianti.png`). Il copper rende circa il 20 % in meno di differenza rispetto a una palette sola.
+Le altre stagioni danno lo stesso ordine (`boards/painting-*-variants.png`). Il copper rende circa il 20 % in meno di differenza rispetto a una palette sola.
 
 ### 4.6 Quello che solo lo schermo vero mostra
 
 Le catture di Copperline sono in `copperline/`. L'eseguibile è del ramo `feat/amiga-hires`, la dimostrazione dopo 40 e 53 secondi, e confermano due cose:
 
 - **Il dipinto è quello simulato.** Fuori da campo ed ema coincide con lo stadio `02-amiga` nel 99,7 % dei pixel. Le differenze stanno nelle prime 4 righe e in 24 pixel in basso a destra, e non ne ho cercato la causa.
-- **I fiori in movimento appaiono a righe alterne.** Lo sono la coppia che cade, i fiori che si sciolgono e le pareti dei quadrati di atterraggio: una riga sì e una no lascia vedere il dipinto (`copperline/demo-53s-coppia-8x.png`). I fiori fermi nel campo sono interi. Sembra che il gioco disegni gli oggetti mobili in un solo semiquadro: sullo schermo interlacciato vero sfarfallerebbero a 25 Hz e perderebbero metà della risoluzione verticale. Questo passo non è nella catena degli asset, e ci sta lavorando l'altro ramo. Lo segnalo perché, quando c'è, costa più di ogni altro passo dei fiori. Va verificato su quel ramo.
+- **I fiori in movimento appaiono a righe alterne.** Lo sono la coppia che cade, i fiori che si sciolgono e le pareti dei quadrati di atterraggio: una riga sì e una no lascia vedere il dipinto (`copperline/demo-53s-pair-8x.png`). I fiori fermi nel campo sono interi. Sembra che il gioco disegni gli oggetti mobili in un solo semiquadro: sullo schermo interlacciato vero sfarfallerebbero a 25 Hz e perderebbero metà della risoluzione verticale. Questo passo non è nella catena degli asset, e ci sta lavorando l'altro ramo. Lo segnalo perché, quando c'è, costa più di ogni altro passo dei fiori. Va verificato su quel ramo.
 
 ### 4.7 Una brina più semplice
 
 La brina del gioco perde più dei fiori: il ritocco a 3 toni costa 5,6 ΔE dallo stadio di prima, e le pennellate e i cristalli piccoli non reggono a 40 pixel. Per provare un'alternativa c'è `FROST_SIMPLE`, nell'esempio `amiga` del renderer, accanto ai rig semplificati. Il gioco non la usa. È un bocciolo chiuso tra due petali grandi: quello a sinistra è nella luce, bianco di brina; quello a destra è in ombra, con la palla di ghiaccio e un cristallo grande. Ha quattro toni piatti, i tre del ghiaccio dell'Amiga e il bianco, e nessuna parte sotto i 4 pixel, a parte le punte del cristallo.
 
-`amiga_quality` la fa passare per la stessa catena (famiglia `brina-semplice`, `tavole/brina-semplice.png`).
+`amiga_quality` la fa passare per la stessa catena (famiglia `frost-simple`, `boards/frost-simple.png`).
 
 | Passo | Brina del gioco | Brina semplice |
 |---|--:|--:|

@@ -1,4 +1,4 @@
-# HiraHira per Amiga 1200 AGA (ADR 0024, piano docs/plans/porting-amiga.md).
+# HiraHira per Amiga 1200 AGA (ADR 0024, piano docs/plans/amiga-port.md).
 #
 #   make amiga    compila build/hello, un eseguibile Hunk, nel container del compilatore
 #   make run      lo avvia in Copperline, sull'A1200 con 030 di a1200.toml

@@ -1,6 +1,6 @@
 # Contributi al backend m68k di LLVM
 
-Gli errori del backend m68k di LLVM trovati portando HiraHira sull'Amiga 1200 (ADR 0024, `docs/plans/porting-amiga.md`). Li vogliamo proporre a LLVM in futuro.
+Gli errori del backend m68k di LLVM trovati portando HiraHira sull'Amiga 1200 (ADR 0024, `docs/plans/amiga-port.md`). Li vogliamo proporre a LLVM in futuro.
 
 **Per ora non si apre nessuna segnalazione e nessuna PR**, né verso LLVM né verso Rust: è una decisione dell'utente, che resta valida finché non dice di procedere.
 

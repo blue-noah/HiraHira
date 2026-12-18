@@ -55,7 +55,7 @@ Il profilo `web` ottimizza per il peso (`opt-level = "z"`). Il wasm pesa circa 0
 
 ## Amiga
 
-La versione per Amiga 1200 AGA con 030 è in `amiga/` (ADR 0024, piano `docs/plans/porting-amiga.md`), tutta in Rust. C'è la prima versione giocabile, `amiga/hirahira-amiga`, su disco ADF: il campo sul dipinto della stagione, con kakejiku ed ema, punteggio e prossime coppie, e il cambio di stagione; senza suono e senza menu. Si gioca con la tastiera, come sotto ma con le sole frecce per spostare, o con il joystick, dove il fuoco ruota; D accende e spegne il livello di debug, Esc esce. C'è ancora "hello AGA" del passo 2, in C. Servono:
+La versione per Amiga 1200 AGA con 030 è in `amiga/` (ADR 0024, piano `docs/plans/amiga-port.md`), tutta in Rust. C'è la prima versione giocabile, `amiga/hirahira-amiga`, su disco ADF: il campo sul dipinto della stagione, con kakejiku ed ema, punteggio e prossime coppie, e il cambio di stagione; senza suono e senza menu. Si gioca con la tastiera, come sotto ma con le sole frecce per spostare, o con il joystick, dove il fuoco ruota; D accende e spegne il livello di debug, Esc esce. C'è ancora "hello AGA" del passo 2, in C. Servono:
 
 - docker o podman: ld di GNU binutils per m68k è in un'immagine nostra, vlink e amiga-gcc di bebbo in un'immagine per amd64 fissata per digest;
 - il nostro llc, con le correzioni del backend m68k di LLVM: `amiga/llvm-patches/build-llc.sh`, circa 7 minuti la prima volta (`amiga/llvm-patches/README.md`);
