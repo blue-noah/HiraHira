@@ -88,6 +88,7 @@ Clean architecture as in the Rust game (ADR 0002). Correction after the choice o
 | `field` | the field's cells, composed by the CPU in chunky over the painting | on the Mac |
 | `formats` | the `.hhp` paintings, the `.hhs` sheets and the font metrics (since the `feat/amiga-hires` branch; before, ILBM and `.planes`) | on the Mac |
 | `unpack` | the LZ decoder of the paintings and the sheets, `no_std` and without `unsafe` | on the Mac, also from the encoder's tests in `hirahira_assets` |
+| `question` | the question before quitting (ADR 0026): Q, the answers, and the washi card below the ema, written at compile time from the font | on the Mac |
 | `planar` | the c2p: 16 chunky pixels into 8 words, one per plane, with merges | on the Mac, against the bit-by-bit loop |
 | `copper` | the copper program: the bands, the 24-bit colours, the sprites | on the Mac |
 | `sys` | the hand-written bindings: exec, graphics, intuition, dos, lowlevel and timer.device, with the library base and the LVO | only on the Amiga |
@@ -428,7 +429,7 @@ Step 8 no longer includes WHDLoad: with system calls only it is not needed.
 
 - `amiga/hirahira-amiga`: the game all in Rust, `make game`, `make game-run`, `make game-demo` and `make adf`. The ADF disk boots in Copperline with the AROS ROM: `copperline --config amiga/a1200.toml --floppy-speed 0 amiga/build/hirahira.adf`;
 - it plays: the pair descends, moves, rotates and drops fast; the flowers land, the groups bloom and vanish, with a simple animation (they turn and close); when the field is full the wave closes them from the top and the season changes, with the painting and the palette fading out and back in. The ema shows the score and the next two pairs;
-- keyboard (arrows, Z and X, also S; A and D no longer, below; W and Q no longer rotate since 18 December 2026, as on the desktop) and joystick with `ReadJoyPort` from lowlevel.library, or from the registers if it is missing: fire rotates. Esc exits cleanly, with 0;
+- keyboard (arrows, Z and X, also S; A and D no longer, below; W and Q no longer rotate since 18 December 2026, as on the desktop) and joystick with `ReadJoyPort` from lowlevel.library, or from the registers if it is missing: fire rotates. Esc exits cleanly, with 0; since 18 December 2026 Q pauses and asks "Quit HiraHira?" on a washi card below the ema, and Y, Q again or Return exit the same way (ADR 0026);
 - the starting season comes from the system date; an A1200 without a clock starts from 1 January 1978, so in winter;
 - no sound, no menu, no high scores, no pause: the core has no end of the game, and when the field is full play moves on to the next season, as on the other platforms.
 

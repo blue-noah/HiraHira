@@ -51,7 +51,7 @@ garden-spring -0.4
 | `digits.hhs` and `.metrics` | 620 and 60 | 12 : 1 |
 | `font-12.planes` and `font-18.planes`, with the `.metrics` | 32 856 and 70 008, plus 800 | not compressed |
 
-A raw painting is 640 × 512 = 327 680 bytes. Paintings, flowers and digits make about 710 KB: with about 120 KB of code they fit on an ADF (about 860 KB usable). The fonts, 104 KB in planes, are not loaded by the game today.
+A raw painting is 640 × 512 = 327 680 bytes. Paintings, flowers and digits make about 710 KB: with about 120 KB of code they fit on an ADF (about 860 KB usable). The fonts, 104 KB in planes, are not loaded by the game: it carries only the card of the question before quitting, written with the 18-pixel one at compile time and packed in 2.9 KB (ADR 0026).
 
 ## Screen and colours
 

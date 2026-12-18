@@ -55,7 +55,7 @@ The `web` profile optimises for size (`opt-level = "z"`). The wasm weighs about 
 
 ## Amiga
 
-The version for the Amiga 1200 AGA with 030 is in `amiga/` (ADR 0024, plan `docs/plans/amiga-port.md`), all in Rust. There is the first playable version, `amiga/hirahira-amiga`, on an ADF disk: the field on the season's painting, with kakejiku and ema, score and next pairs, and the season change; without sound and without a menu. You play with the keyboard, as below but with only the arrows to move, or with the joystick, where fire rotates; D turns the debug layer on and off, Esc quits. "hello AGA" from step 2, in C, is still there. It needs:
+The version for the Amiga 1200 AGA with 030 is in `amiga/` (ADR 0024, plan `docs/plans/amiga-port.md`), all in Rust. There is the first playable version, `amiga/hirahira-amiga`, on an ADF disk: the field on the season's painting, with kakejiku and ema, score and next pairs, and the season change; without sound and without a menu. You play with the keyboard, as below but with only the arrows to move, or with the joystick, where fire rotates; D turns the debug layer on and off, Q asks before quitting, on a washi card below the ema (Y or Return quit, N or Esc go back to the game), and Esc quits at once. "hello AGA" from step 2, in C, is still there. It needs:
 
 - docker or podman: GNU binutils' ld for m68k is in an image of our own, vlink and bebbo's amiga-gcc in an amd64 image pinned by digest;
 - our llc, with the fixes to LLVM's m68k backend: `amiga/llvm-patches/build-llc.sh`, about 7 minutes the first time (`amiga/llvm-patches/README.md`);

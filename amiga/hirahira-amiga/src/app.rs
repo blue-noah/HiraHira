@@ -35,6 +35,7 @@ use crate::look::{
 };
 use crate::petals::{self, Kind, Petals};
 use crate::planar;
+use crate::question::{self, Question};
 use crate::sprites::{
     self as sprite, BANK, Bank, Chain, Chunky, Content, Distances, Indexed, Origin, Placement, SPARE, Shape,
     Shown, Strip, Write, single_colours, visible,
@@ -124,13 +125,29 @@ const SCREEN_WORDS: usize = SCREEN / 16;
 const UNPACK_BUFFER: usize = SCREEN * display::HEIGHT as usize * blitter::DEPTH / 8;
 const _: () = assert!(UNPACK_BUFFER >= 3 * 65_536);
 
-/// The part of the chunky painting that the game reads again: under the debug panel, to put it
-/// back when the panel turns off. The rest of the painting lives only in the planes.
+/// The part of the chunky painting that the game reads again: under the debug panel and under the
+/// card of the question before quitting, to put it back when they go away. The rest of the
+/// painting lives only in the planes.
 struct Under;
 
 impl Under {
     const PANEL: usize = 0;
-    const SIZE: usize = overlay::WIDTH * overlay::HEIGHT;
+    const QUESTION: usize = Self::PANEL + overlay::WIDTH * overlay::HEIGHT;
+    const SIZE: usize = Self::QUESTION + question::WIDTH * question::HEIGHT;
+
+    /// Keeps in `under` what row `row` of the chunky painting has under the panel and the card.
+    fn keep(under: &mut [u8], row: usize, pixels: &[u8]) {
+        let areas = [
+            (Self::PANEL, overlay::CORNER, overlay::WIDTH, overlay::HEIGHT),
+            (Self::QUESTION, question::CORNER, question::WIDTH, question::HEIGHT),
+        ];
+        for (start, (x, y), width, height) in areas {
+            if (y..y + height).contains(&row) {
+                let at = start + (row - y) * width;
+                under[at..at + width].copy_from_slice(&pixels[x..x + width]);
+            }
+        }
+    }
 }
 
 /// The field images: the open and budding flowers of each place, the frost, then the six places
@@ -426,6 +443,10 @@ struct Canvas {
     /// The debug panel in chunky, and the buffers that do not show it as it is yet.
     debug_pixels: [u8; overlay::WIDTH * overlay::HEIGHT],
     debug_stale: [bool; 2],
+    /// The card of the question before quitting, or the painting going back in its place, and the
+    /// buffers that do not show it as it is yet.
+    question_pixels: [u8; question::WIDTH * question::HEIGHT],
+    question_stale: [bool; 2],
     composed: [Option<Stack>; field::CELLS],
     /// The sprites and cells of the frame being drawn, kept here so as not to copy them.
     frame_sprites: Sprites,
@@ -500,6 +521,38 @@ struct Canvas {
     light: Rgb,
     veil: Rgb,
     chains: Chains,
+}
+
+impl Canvas {
+    /// The debug panel and the card of the question, or the painting coming back in their place,
+    /// into buffer `back` if it does not have them yet: with the CPU while the blitter works
+    /// elsewhere.
+    fn write_panels(&mut self, display: &Display, back: usize) {
+        let panels = [
+            (
+                &self.debug_pixels[..],
+                &mut self.debug_stale[back],
+                overlay::CORNER,
+                overlay::WIDTH,
+                overlay::HEIGHT,
+            ),
+            (
+                &self.question_pixels[..],
+                &mut self.question_stale[back],
+                question::CORNER,
+                question::WIDTH,
+                question::HEIGHT,
+            ),
+        ];
+        for (pixels, stale, corner, width, height) in panels {
+            if *stale {
+                // SAFETY: the buffer is a BitMap with 6 planes.
+                let planes = unsafe { Planes::of(display.bit_map(back)) };
+                planes.write(pixels, width, corner, width / 16, height);
+                *stale = false;
+            }
+        }
+    }
 }
 
 /// A Canvas in allocated memory: too large for the stack.
@@ -876,6 +929,8 @@ struct World {
     draw_rest: Option<u32>,
     /// `BLTPRI` on for the blit queue (command line `NASTY`).
     nasty: bool,
+    /// The question before quitting: while it is asked the core does not tick.
+    question: Question,
     /// The debug layer, and the start of the previous loop, in EClock ticks.
     debug: Overlay,
     previous_begin: u32,
@@ -1046,6 +1101,7 @@ fn run(task: Ptr, arguments: Arguments) -> i32 {
                 deferred: false,
                 draw_rest: None,
                 nasty: arguments.nasty,
+                question: Question::default(),
                 debug: Overlay::NEW,
                 previous_begin: 0,
             };
@@ -1352,15 +1408,11 @@ impl World {
         // rewritten in full with the blitter.
         let buffer = unsafe { core::slice::from_raw_parts_mut(front.base as *mut u8, UNPACK_BUFFER) };
         let (field_x, field_y) = (usize::from(FIELD.x.cast_unsigned()), usize::from(FIELD.y.cast_unsigned()));
-        let (panel_x, panel_y) = overlay::CORNER;
         let mut sums = [0_u32; 3];
         let mut count = 0_u32;
         let _ = unpack_rows(painting.packed, buffer, SCREEN, |row, pixels| {
             planes.write(pixels, SCREEN, (0, row), SCREEN_WORDS, 1);
-            if (panel_y..panel_y + overlay::HEIGHT).contains(&row) {
-                let at = Under::PANEL + (row - panel_y) * overlay::WIDTH;
-                under[at..at + overlay::WIDTH].copy_from_slice(&pixels[panel_x..panel_x + overlay::WIDTH]);
-            }
+            Under::keep(under, row, pixels);
             if (field_y..field_y + field::HEIGHT).contains(&row) && (row - field_y) % 4 == 0 {
                 for x in (0..field::WIDTH).step_by(4) {
                     let rgb = colour_at(&painting, pixels[field_x + x], row);
@@ -1701,17 +1753,30 @@ impl World {
         }
     }
 
+    /// The keys pressed since the previous loop: D for the debug layer, Q and the answers for the
+    /// question, the rest for the controls. True if the game ends: Esc during the game, or yes to
+    /// the question.
+    fn read_keys(&mut self, display: &mut Display) -> bool {
+        while let Some(code) = display.next_key() {
+            if code == overlay::KEY {
+                self.toggle_debug();
+                continue;
+            }
+            match self.question.key(code) {
+                question::Step::Pass => self.controls.key(code),
+                question::Step::Asked => self.show_question(true),
+                question::Step::Resumed => self.show_question(false),
+                question::Step::Quit => return true,
+                question::Step::Ignored => {}
+            }
+        }
+        self.controls.quit()
+    }
+
     fn run_fields(&mut self, display: &mut Display, joystick: Option<LowLevel>) -> i32 {
         let frequency = self.timer.map_or(709_379, |timer| timer.read_e_clock().1);
         loop {
-            while let Some(code) = display.next_key() {
-                if code == overlay::KEY {
-                    self.toggle_debug();
-                } else {
-                    self.controls.key(code);
-                }
-            }
-            if self.controls.quit() {
+            if self.read_keys(display) {
                 return RETURN_OK;
             }
             let stick = joystick
@@ -1745,6 +1810,8 @@ impl World {
                 let (now, frequency) = timer.read_e_clock();
                 self.frames.passed(now, frequency / 50)
             });
+            // While the question is asked the game stands still: the fields go on, the core waits.
+            let fields = if self.question.is_open() { 0 } else { fields };
             for _ in 0..fields {
                 for _ in 0..self.pace.ticks() {
                     if let Some(result) = self.tick(buttons) {
@@ -2364,6 +2431,7 @@ impl World {
             self.redraw[back] = false;
             let canvas = self.canvas.get();
             canvas.debug_stale[back] = self.debug.mode != Mode::Off;
+            canvas.question_stale[back] = self.question.is_open();
         }
         let (under_field, under_ema) = self.under_surfaces();
         let surfaces = [display.surface(back), display.surface(1 - back)];
@@ -2447,20 +2515,21 @@ impl World {
             canvas.synced[back] = true;
         }
         display.queue().start();
-        // The debug panel, or the painting coming back in its place, with the CPU while the
-        // blitter works elsewhere.
-        if canvas.debug_stale[back] {
-            // SAFETY: the buffer is a BitMap with 6 planes.
-            let planes = unsafe { Planes::of(display.bit_map(back)) };
-            planes.write(
-                &canvas.debug_pixels,
-                overlay::WIDTH,
-                overlay::CORNER,
-                overlay::WIDTH / 16,
-                overlay::HEIGHT,
-            );
-            canvas.debug_stale[back] = false;
+        canvas.write_panels(display, back);
+    }
+
+    /// The question before quitting is asked, or answered no: the card is written, or the painting
+    /// goes back in its place, in both buffers. The held keys are forgotten, so that the pair does
+    /// not move by itself on the way back.
+    fn show_question(&mut self, shown: bool) {
+        self.controls.release_all();
+        let canvas = self.canvas.get();
+        if shown {
+            question::unpack(assets::card(), &mut canvas.question_pixels);
+        } else {
+            canvas.question_pixels.copy_from_slice(&self.under.read()[Under::QUESTION..Under::SIZE]);
         }
+        canvas.question_stale = [true; 2];
     }
 
     /// D: the debug layer moves to the next mode. When off, the panel goes back to the painting.
