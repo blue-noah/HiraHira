@@ -87,19 +87,14 @@ impl Position {
             .filter_map(move |(columns, rows)| self.offset(columns, rows))
     }
 
-    /// All the cells of the field, row by row from the bottom, from left to right.
+    /// All the cells of the field, row by row from the bottom, from left to right. Without
+    /// dividing an index by the columns: on the 68020 of the Amiga each division was a call.
     pub fn all() -> impl Iterator<Item = Self> {
-        (0..CELLS).map(Self::from_cell_index)
+        (0..ROWS).flat_map(|row| (0..COLUMNS).map(move |column| Self::new(Column(column), Row(row))))
     }
 
     pub(crate) const fn cell_index(self) -> usize {
         self.row.index() as usize * COLUMNS as usize + self.column.index() as usize
-    }
-
-    #[allow(clippy::cast_possible_truncation, reason = "the index is less than CELLS, which fits in a u8")]
-    const fn from_cell_index(index: usize) -> Self {
-        let columns = COLUMNS as usize;
-        Self::new(Column((index % columns) as u8), Row((index / columns) as u8))
     }
 }
 

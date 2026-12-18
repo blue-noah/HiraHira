@@ -74,12 +74,14 @@ impl Board {
     pub(crate) fn find_clears(&self, group_size: u8) -> Clears {
         let mut clears = Clears::default();
         let mut visited = CellMask::default();
+        // One stack for all the groups: each visit leaves it empty.
+        let mut pending = Stack::default();
         for start in Position::all() {
             if let Cell::Blossom(blossom) = self.cell(start)
                 && start.row.is_visible()
                 && !visited.contains(start)
             {
-                let group = self.group_from(start, blossom, &mut visited);
+                let group = self.group_from(start, blossom, &mut visited, &mut pending);
                 if group.len() >= group_size {
                     clears.add_group(blossom, &group);
                 }
@@ -95,9 +97,14 @@ impl Board {
         }
     }
 
-    fn group_from(&self, start: Position, blossom: Variety, visited: &mut CellMask) -> CellMask {
+    fn group_from(
+        &self,
+        start: Position,
+        blossom: Variety,
+        visited: &mut CellMask,
+        pending: &mut Stack,
+    ) -> CellMask {
         let mut group = CellMask::default();
-        let mut pending = Stack::default();
         visited.insert(start);
         pending.push(start);
         // Each cell enters the stack at most once: the loop has a definite bound.
@@ -131,15 +138,19 @@ impl Board {
     }
 }
 
-/// A set of cells of the field.
+/// A set of cells of the field, a bit per cell. Twelve bytes instead of one per cell: the mask
+/// travels in the phase, which on the Amiga is copied at every look.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct CellMask {
-    cells: [bool; CELLS],
+    words: [u32; MASK_WORDS],
 }
+
+/// The words of a mask, 32 cells each.
+const MASK_WORDS: usize = CELLS.div_ceil(32);
 
 impl Default for CellMask {
     fn default() -> Self {
-        Self { cells: [false; CELLS] }
+        Self { words: [0; MASK_WORDS] }
     }
 }
 
@@ -147,14 +158,15 @@ impl CellMask {
     /// True if the cell is in the set.
     #[must_use]
     pub const fn contains(&self, position: Position) -> bool {
-        self.cells[position.cell_index()]
+        let index = position.cell_index();
+        self.words[index / 32] & 1 << (index % 32) != 0
     }
 
     /// How many cells the set contains.
     #[must_use]
     #[allow(clippy::cast_possible_truncation, reason = "there are fewer than 256 cells")]
     pub fn len(&self) -> u8 {
-        self.cells.iter().filter(|cell| **cell).count() as u8
+        self.words.iter().map(|word| word.count_ones()).sum::<u32>() as u8
     }
 
     /// True if the set contains no cells.
@@ -164,12 +176,13 @@ impl CellMask {
     }
 
     pub(crate) fn insert(&mut self, position: Position) {
-        self.cells[position.cell_index()] = true;
+        let index = position.cell_index();
+        self.words[index / 32] |= 1 << (index % 32);
     }
 
     fn merge(&mut self, other: &Self) {
-        for (cell, other) in self.cells.iter_mut().zip(other.cells) {
-            *cell |= other;
+        for (word, other) in self.words.iter_mut().zip(other.words) {
+            *word |= other;
         }
     }
 }
