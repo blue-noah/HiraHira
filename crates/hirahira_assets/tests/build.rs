@@ -1,4 +1,4 @@
-//! Lo strumento da riga di comando, su sfondi sintetici.
+//! The command-line tool, on synthetic backgrounds.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -33,7 +33,7 @@ fn the_tool_writes_only_the_backgrounds() {
     assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
 
     let written = std::fs::read_dir(root.join("build")).unwrap().count();
-    assert_eq!(written, backgrounds().count(), "niente atlante: il resto è vettoriale");
+    assert_eq!(written, backgrounds().count(), "no atlas: the rest is vector");
     for name in backgrounds() {
         let background = image::open(root.join(format!("build/{name}.qoi"))).unwrap();
         assert_eq!((background.width(), background.height()), (BACKGROUND_WIDTH, BACKGROUND_HEIGHT));
@@ -45,7 +45,7 @@ fn the_tool_writes_only_the_backgrounds() {
 fn an_unwritable_output_is_reported() {
     let root = workspace("unwritable");
     art(&root);
-    std::fs::write(root.join("build"), b"un file, non una cartella").unwrap();
+    std::fs::write(root.join("build"), b"a file, not a folder").unwrap();
     let output = run(&[&root.join("art"), &root.join("build")]);
     assert!(!output.status.success());
     assert!(String::from_utf8_lossy(&output.stderr).contains("build"));

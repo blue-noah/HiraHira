@@ -1,5 +1,5 @@
-//! La musica: un tappeto di accordi lenti e una melodia che vaga nella scala della stagione, con
-//! il tempo e il timbro della stagione. È generativa, sempre diversa ma sempre tranquilla.
+//! The music: a bed of slow chords and a melody that wanders in the season's scale, with
+//! the season's tempo and timbre. It is generative, always different but always calm.
 
 use hirahira_garden::Sound;
 
@@ -7,11 +7,11 @@ use crate::notes::frequency;
 use crate::season::SeasonSound;
 use crate::voice::{Envelope, Note, Timbre};
 
-/// Battiti per accordo.
+/// Beats per chord.
 const BEATS_PER_CHORD: u32 = 8;
 const PAD_VOLUME: f32 = 0.07;
 
-/// Il compositore: a ogni battito decide che note suonare.
+/// The composer: on each beat it decides which notes to play.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Music {
     sound: SeasonSound,
@@ -27,7 +27,7 @@ impl Music {
         Self { sound, beat: 0, until_beat: 0.0, degree: middle(sound), random: seed | 1 }
     }
 
-    /// Cambia stagione: il prossimo accordo è già nella nuova tonalità, con il nuovo tempo.
+    /// Changes season: the next chord is already in the new key, with the new tempo.
     pub(crate) fn set_season(&mut self, season: Sound) {
         self.sound = SeasonSound::of(season);
         self.degree = middle(self.sound);
@@ -35,12 +35,12 @@ impl Music {
         self.until_beat = 0.0;
     }
 
-    /// Il suono della stagione in corso.
+    /// The sound of the current season.
     pub(crate) const fn sound(&self) -> SeasonSound {
         self.sound
     }
 
-    /// Avanza di `step` secondi: le note da cominciare, al massimo un accordo e una melodia.
+    /// Advances by `step` seconds: the notes to start, at most one chord and one melody note.
     pub(crate) fn advance(&mut self, step: f32) -> [Option<Note>; 4] {
         let mut notes = [None; 4];
         self.until_beat -= step;
@@ -73,7 +73,7 @@ impl Music {
         })
     }
 
-    /// Un passo di una passeggiata casuale tra i gradi della scala, senza salti grandi.
+    /// A step of a random walk through the scale degrees, without large leaps.
     fn melody(&mut self) -> Note {
         let step = i32::try_from(self.next() % 5).unwrap_or(2) - 2;
         let (low, high) = self.sound.melody_range;
@@ -98,7 +98,7 @@ impl Music {
     }
 }
 
-/// Il grado a metà dell'estensione della melodia: da lì comincia a vagare.
+/// The degree halfway through the melody's range: it starts wandering from there.
 const fn middle(sound: SeasonSound) -> i32 {
     let (low, high) = sound.melody_range;
     i32::midpoint(low, high)
@@ -109,7 +109,7 @@ mod tests {
     use super::*;
     use crate::notes::Key;
 
-    /// Le note suonate in `seconds` secondi.
+    /// The notes played in `seconds` seconds.
     fn listen(music: &mut Music, seconds: f32) -> Vec<Note> {
         let mut heard = Vec::new();
         let step = 0.01;
@@ -136,7 +136,7 @@ mod tests {
         let mut music = Music::new(Sound::Summer, 9);
         let heard = listen(&mut music, 60.0);
         let chords = heard.iter().filter(|note| note.timbre == Timbre::Pad).count() / 3;
-        assert_eq!(chords, 9, "66 battiti in un minuto, un accordo ogni 8");
+        assert_eq!(chords, 9, "66 beats in a minute, one chord every 8");
         let melody: Vec<_> = heard.iter().filter(|note| note.timbre != Timbre::Pad).collect();
         let count = melody.len();
         assert!((20..=45).contains(&count), "{count}");

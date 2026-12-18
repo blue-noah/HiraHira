@@ -1,26 +1,26 @@
-//! Il menu (piano `seasonal-blossoms.md`, sezione 6): ogni riga ha il suo nome e il suo valore
-//! scritti in inglese, e sotto un'immagine che lo illustra (ADR 0021). Si usa con la tastiera, con
-//! il mouse o toccandolo.
+//! The menu (plan `seasonal-blossoms.md`, section 6): every row has its name and its value written in
+//! English, and below them a picture that illustrates it (ADR 0021). It is used with the keyboard, with
+//! the mouse or by touching it.
 //!
-//! In alto il titolo; poi le righe, dall'alto:
+//! At the top the title; then the rows, from the top:
 //!
-//! - **Blossoms**: quanti fiori sono in gioco; sotto, i sei fiori della stagione, aperti quelli in
-//!   gioco e chiusi a bocciolo gli altri;
-//! - **Pace**: il nome della velocità; sotto, un petalo che cade lungo una colonna, più o meno in
-//!   fretta, e da una a cinque foglie;
-//! - **Garden**: l'arena, solo quando il catalogo ne ha più di una; sotto, l'atlante a punti, con
-//!   un punto per arena e quello scelto acceso (ADR 0022);
-//! - **Ambience**: i suoni d'ambiente accesi o spenti; sotto, un uccellino sul ramo, che si
-//!   addormenta quando sono spenti (ADR 0014);
-//! - **Sound**: il suono acceso o spento;
-//! - **Play**: comincia o riprende la partita; accanto, una coppia di fiori che scende.
+//! - **Blossoms**: how many blossoms are in play; below, the season's six blossoms, open those in
+//!   play and the others closed as buds;
+//! - **Pace**: the name of the speed; below, a petal falling along a column, more or less quickly,
+//!   and from one to five leaves;
+//! - **Garden**: the arena, only when the catalogue has more than one; below, the dotted atlas, with
+//!   one dot per arena and the chosen one lit (ADR 0022);
+//! - **Ambience**: the ambient sounds on or off; below, a little bird on the branch, which falls
+//!   asleep when they are off (ADR 0014);
+//! - **Sound**: the sound on or off;
+//! - **Play**: starts or resumes the game; beside it, a pair of blossoms coming down.
 //!
-//! Qui stanno le scelte, la riga scelta e le transizioni; il menu dice cosa disegnare in
-//! [`MenuView`], in celle dal centro della carta con y verso l'alto. Dove e come lo dice il
-//! renderer, che non sa niente di tasti; l'app collega i tasti, il mouse e i tocchi e salva le
-//! scelte (ADR 0013, ADR 0020). Un tocco, o un clic, arriva già in celle della carta: quale riga e
-//! quale parola o immagine tocca si decide qui, con le stesse misure con cui il menu dice dove
-//! disegnarle.
+//! Here live the choices, the chosen row and the transitions; the menu says what to draw in
+//! [`MenuView`], in cells from the centre of the paper with y upwards. Where and how is up to the
+//! renderer, which knows nothing about keys; the app wires up the keys, the mouse and the touches and
+//! saves the choices (ADR 0013, ADR 0020). A touch, or a click, already arrives in cells of the paper:
+//! which row and which word or picture it touches is decided here, with the same measurements the
+//! menu uses to say where to draw them.
 
 use core::f32::consts::TAU;
 use core::time::Duration;
@@ -33,52 +33,52 @@ use crate::scene::{Bloom, Image, Sprite, Tint};
 use crate::session::TICK;
 use crate::settings::{Pace, Settings};
 
-/// Un tasto del menu.
+/// A menu key.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Press {
-    /// La riga sopra.
+    /// The row above.
     Up,
-    /// La riga sotto.
+    /// The row below.
     Down,
-    /// Meno: meno fiori, più piano, l'arena più a ovest, l'ambiente o il suono acceso o spento.
+    /// Less: fewer blossoms, slower, the arena further west, the ambience or the sound on or off.
     Left,
-    /// Di più: più fiori, più in fretta, l'arena più a est, l'ambiente o il suono acceso o spento.
+    /// More: more blossoms, faster, the arena further east, the ambience or the sound on or off.
     Right,
-    /// Invio o spazio: sulla riga "Play" avvia, sull'ambiente o sul suono lo accende o lo spegne.
+    /// Enter or space: on the "Play" row it starts, on the ambience or the sound it turns it on or off.
     Confirm,
-    /// Esc: torna alla partita.
+    /// Esc: goes back to the game.
     Back,
 }
 
-/// Una riga del menu, dall'alto.
+/// A menu row, from the top.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Row {
-    /// Quanti fiori sono in gioco.
+    /// How many blossoms are in play.
     Blossoms,
-    /// Quanto in fretta scendono.
+    /// How quickly they come down.
     Pace,
-    /// L'arena: c'è solo se il catalogo ne ha più di una.
+    /// The arena: present only if the catalogue has more than one.
     Garden,
-    /// I suoni d'ambiente.
+    /// The ambient sounds.
     Ambience,
-    /// Il suono.
+    /// The sound.
     Sound,
-    /// Comincia o riprende la partita.
+    /// Starts or resumes the game.
     Play,
 }
 
 impl Row {
-    /// Tutte le righe, dall'alto. Con una sola arena la riga [`Row::Garden`] non si vede.
+    /// All the rows, from the top. With a single arena the [`Row::Garden`] row is not shown.
     pub const ALL: [Self; 6] =
         [Self::Blossoms, Self::Pace, Self::Garden, Self::Ambience, Self::Sound, Self::Play];
 
-    /// La posizione della riga in [`Row::ALL`].
+    /// The position of the row in [`Row::ALL`].
     #[must_use]
     pub const fn index(self) -> usize {
         self as usize
     }
 
-    /// Il nome della riga, scritto a sinistra.
+    /// The name of the row, written on the left.
     #[must_use]
     pub const fn label(self) -> &'static str {
         match self {
@@ -92,68 +92,68 @@ impl Row {
     }
 }
 
-/// Un valore di una delle righe `rows`, anche a metà strada tra due: `index` 0 è la prima in alto.
+/// A value of one of the rows `rows`, also halfway between two: `index` 0 is the first at the top.
 fn between_rows(rows: &[Row], index: f32, value: impl Fn(Row) -> f32) -> f32 {
     let last = rows.len() - 1;
-    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "tra 0 e l'ultima riga")]
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "between 0 and the last row")]
     let low = (index.max(0.0).floor() as usize).min(last);
     let high = (low + 1).min(last);
     let t = (index - f32::from(u8::try_from(low).unwrap_or(0))).clamp(0.0, 1.0);
     between((value(rows[low]), value(rows[high])), t)
 }
 
-/// La disposizione della carta: le righe che si vedono e dove stanno. Senza atlante è quella di
-/// sempre; con l'atlante, quando le arene sono più di una, la riga [`Row::Garden`] entra sotto la
-/// velocità e la carta si allunga: le righe sopra salgono, quelle sotto scendono.
+/// The layout of the paper: the rows that are shown and where they are. Without the atlas it is the
+/// usual one; with the atlas, when there is more than one arena, the [`Row::Garden`] row goes in below
+/// the speed and the paper grows longer: the rows above move up, those below move down.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Sheet {
     atlas: bool,
 }
 
 impl Sheet {
-    /// La carta con una sola arena: cinque righe, senza atlante.
+    /// The paper with a single arena: five rows, without the atlas.
     pub const PLAIN: Self = Self { atlas: false };
-    /// La carta con più arene: sei righe, con l'atlante.
+    /// The paper with several arenas: six rows, with the atlas.
     pub const ATLAS: Self = Self { atlas: true };
 
-    /// La carta per un catalogo con `arenas` arene.
+    /// The paper for a catalogue with `arenas` arenas.
     #[must_use]
     pub const fn for_arenas(arenas: usize) -> Self {
         Self { atlas: arenas > 1 }
     }
 
-    /// La carta ha la riga dell'atlante.
+    /// The paper has the atlas row.
     #[must_use]
     pub const fn has_atlas(self) -> bool {
         self.atlas
     }
 
-    /// Le righe che si vedono, dall'alto.
+    /// The rows that are shown, from the top.
     #[must_use]
     pub const fn rows(self) -> &'static [Row] {
         if self.atlas { &Row::ALL } else { &PLAIN_ROWS }
     }
 
-    /// La carta: un rotolo alto, con il titolo e le righe una sotto l'altra.
+    /// The paper: a tall scroll, with the title and the rows one below the other.
     #[must_use]
     pub const fn paper(self) -> Area {
         Area { half_height: PAPER_HALF_HEIGHT + self.lift(), ..PAPER }
     }
 
-    /// Il centro della riga del titolo, in verticale.
+    /// The vertical centre of the title row.
     #[must_use]
     pub const fn title_y(self) -> f32 {
         TITLE_Y + self.lift()
     }
 
-    /// Il centro della riga di testo, in celle dal centro della carta.
+    /// The centre of the text row, in cells from the centre of the paper.
     #[must_use]
     pub const fn y(self, row: Row) -> f32 {
         PLACES[row.index()].0 + self.shift(row)
     }
 
-    /// Tutta la riga, con la sua immagine: dove la sceglie il mouse o un tocco. Le righe si
-    /// toccano una con l'altra e vanno da un bordo all'altro della carta.
+    /// The whole row, with its picture: where the mouse or a touch chooses it. The rows touch one
+    /// another and run from one edge of the paper to the other.
     #[must_use]
     pub const fn band(self, row: Row) -> Area {
         let (_, top, bottom) = PLACES[row.index()];
@@ -166,30 +166,30 @@ impl Sheet {
         }
     }
 
-    /// La colonna lungo cui cade il petalo della velocità.
+    /// The column along which the speed petal falls.
     #[must_use]
     pub const fn pace_column(self) -> Area {
         Area { y: PACE_Y + self.shift(Row::Pace), ..PACE_COLUMN }
     }
 
-    /// La colonna dove scende la coppia di "Play", al posto del valore.
+    /// The column where the "Play" pair comes down, in place of the value.
     #[must_use]
     pub const fn play_column(self) -> Area {
         Area { y: self.y(Row::Play), ..PLAY_COLUMN }
     }
 
-    /// Dove sta l'atlante, sotto le parole della riga [`Row::Garden`].
+    /// Where the atlas is, below the words of the [`Row::Garden`] row.
     #[must_use]
     pub const fn atlas(self) -> Area {
         ATLAS
     }
 
-    /// Quanto la carta con l'atlante si allunga sopra e sotto.
+    /// How much the paper with the atlas grows above and below.
     const fn lift(self) -> f32 {
         if self.atlas { GARDEN_HALF } else { 0.0 }
     }
 
-    /// Quanto sale o scende una riga per far posto all'atlante.
+    /// How much a row moves up or down to make room for the atlas.
     const fn shift(self, row: Row) -> f32 {
         let garden = Row::Garden.index();
         if !self.atlas || row.index() == garden {
@@ -201,61 +201,61 @@ impl Sheet {
         }
     }
 
-    /// La riga sopra `row`, ferma alla prima.
+    /// The row above `row`, stopping at the first.
     fn above(self, row: Row) -> Row {
         let rows = self.rows();
         rows[self.position(row).saturating_sub(1)]
     }
 
-    /// La riga sotto `row`, ferma all'ultima.
+    /// The row below `row`, stopping at the last.
     fn below(self, row: Row) -> Row {
         let rows = self.rows();
         rows[(self.position(row) + 1).min(rows.len() - 1)]
     }
 
-    /// Dove sta `row` tra le righe che si vedono, dall'alto.
+    /// Where `row` is among the rows that are shown, from the top.
     fn position(self, row: Row) -> usize {
         self.rows().iter().position(|other| *other == row).unwrap_or(0)
     }
 }
 
-/// Le righe della carta senza atlante.
+/// The rows of the paper without the atlas.
 const PLAIN_ROWS: [Row; 5] = [Row::Blossoms, Row::Pace, Row::Ambience, Row::Sound, Row::Play];
 
-/// Un punto dell'atlante: un'arena.
+/// An atlas dot: an arena.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Dot {
-    /// Il centro, in celle dal centro della carta.
+    /// The centre, in cells from the centre of the paper.
     pub x: f32,
-    /// Il centro, in verticale.
+    /// The centre, vertically.
     pub y: f32,
-    /// Quanto è acceso, da 0, un punto d'inchiostro tenue, a 1, l'arena scelta.
+    /// How lit it is, from 0, a faint ink dot, to 1, the chosen arena.
     pub lit: f32,
 }
 
-/// L'atlante a punti della riga [`Row::Garden`]: i continenti stilizzati, senza bandiere né
-/// confini, e un punto per arena. È una carta equirettangolare tagliata ai poli.
+/// The dotted atlas of the [`Row::Garden`] row: the stylised continents, without flags or borders,
+/// and one dot per arena. It is an equirectangular map cut off at the poles.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Atlas {
-    /// Dove sta, in celle dal centro della carta: da [`Atlas::WEST`] a [`Atlas::EAST`] in
-    /// orizzontale, da [`Atlas::NORTH`] a [`Atlas::SOUTH`] in verticale.
+    /// Where it is, in cells from the centre of the paper: from [`Atlas::WEST`] to [`Atlas::EAST`]
+    /// horizontally, from [`Atlas::NORTH`] to [`Atlas::SOUTH`] vertically.
     pub area: Area,
-    /// Un punto per arena, nell'ordine del catalogo.
+    /// One dot per arena, in catalogue order.
     pub dots: Vec<Dot>,
 }
 
 impl Atlas {
-    /// La longitudine del bordo sinistro.
+    /// The longitude of the left edge.
     pub const WEST: f32 = -180.0;
-    /// La longitudine del bordo destro.
+    /// The longitude of the right edge.
     pub const EAST: f32 = 180.0;
-    /// La latitudine del bordo in alto: sopra ci sono solo ghiacci.
+    /// The latitude of the top edge: above it there is only ice.
     pub const NORTH: f32 = 75.0;
-    /// La latitudine del bordo in basso: sotto c'è solo l'oceano australe.
+    /// The latitude of the bottom edge: below it there is only the Southern Ocean.
     pub const SOUTH: f32 = -60.0;
 
-    /// Il punto della carta, in celle dal suo centro, che sta a quella longitudine e latitudine
-    /// nell'atlante che occupa `area`.
+    /// The point of the paper, in cells from its centre, that lies at that longitude and latitude
+    /// in the atlas that occupies `area`.
     #[must_use]
     pub fn at(area: Area, longitude: f32, latitude: f32) -> (f32, f32) {
         let x = (longitude - Self::WEST) / (Self::EAST - Self::WEST);
@@ -264,148 +264,148 @@ impl Atlas {
     }
 }
 
-/// Che cosa chiede il menu dopo un tasto.
+/// What the menu asks for after a key.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Outcome {
-    /// Niente da fare fuori dal menu: è cambiata solo la riga scelta, o nulla.
+    /// Nothing to do outside the menu: only the chosen row changed, or nothing.
     Nothing,
-    /// Le scelte sono cambiate: vanno salvate subito.
+    /// The choices changed: they must be saved straight away.
     Changed(Settings),
-    /// Il menu si chiude.
+    /// The menu closes.
     Close(Exit),
 }
 
-/// Come si torna al gioco quando il menu si chiude.
+/// How the game resumes when the menu closes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Exit {
-    /// Le regole sono quelle di prima: la partita riprende da dove era.
+    /// The rules are the same as before: the game resumes from where it was.
     Resume,
-    /// Le scelte hanno cambiato le regole: comincia una partita nuova.
+    /// The choices changed the rules: a new game starts.
     NewGame,
 }
 
-/// Un rettangolo nella carta del menu, in celle dal suo centro, y verso l'alto.
+/// A rectangle in the menu paper, in cells from its centre, y upwards.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Area {
-    /// Il centro, in orizzontale.
+    /// The centre, horizontally.
     pub x: f32,
-    /// Il centro, in verticale.
+    /// The centre, vertically.
     pub y: f32,
-    /// Metà della larghezza.
+    /// Half the width.
     pub half_width: f32,
-    /// Metà dell'altezza.
+    /// Half the height.
     pub half_height: f32,
 }
 
 impl Area {
-    /// Vero se il punto (x, y) sta nell'area, bordo compreso.
+    /// True if the point (x, y) is in the area, edge included.
     #[must_use]
     pub fn contains(self, x: f32, y: f32) -> bool {
         (x - self.x).abs() <= self.half_width && (y - self.y).abs() <= self.half_height
     }
 }
 
-/// Una foglia della velocità: un tratto di pennello dalla base verso la punta.
+/// A speed leaf: a brush stroke from the base towards the tip.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Leaf {
-    /// La base, in celle dal centro della carta.
+    /// The base, in cells from the centre of the paper.
     pub x: f32,
-    /// La base, in verticale.
+    /// The base, vertically.
     pub y: f32,
-    /// La direzione della punta, in radianti in senso antiorario da destra.
+    /// The direction of the tip, in radians anticlockwise from the right.
     pub angle: f32,
-    /// Quanto è accesa, da 0, appena accennata, a 1, verde pieno.
+    /// How lit it is, from 0, barely sketched, to 1, full green.
     pub lit: f32,
 }
 
-/// L'uccellino dei suoni d'ambiente, sul suo ramo.
+/// The little bird of the ambient sounds, on its branch.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Bird {
-    /// Dove poggia le zampe sul ramo, in celle dal centro della carta.
+    /// Where it rests its feet on the branch, in cells from the centre of the paper.
     pub x: f32,
-    /// Dove poggia le zampe, in verticale.
+    /// Where it rests its feet, vertically.
     pub y: f32,
-    /// Quanto è sveglio, da 0, addormentato con la testa tra le piume, a 1, sveglio.
+    /// How awake it is, from 0, asleep with its head in its feathers, to 1, awake.
     pub awake: f32,
-    /// Il respiro: quanto si gonfiano le piume, attorno a 1.
+    /// The breath: how much the feathers puff up, around 1.
     pub breath: f32,
-    /// Il canto: quanto si vedono le linee del canto vicino al becco, da 0 a 1.
+    /// The song: how visible the song lines near the beak are, from 0 to 1.
     pub song: f32,
 }
 
-/// Il testo di una riga.
+/// The text of a row.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Line {
-    /// Il nome della riga, scritto a sinistra da [`MenuView::LABEL_X`].
+    /// The name of the row, written on the left starting at [`MenuView::LABEL_X`].
     pub label: &'static str,
-    /// Il valore, centrato su [`MenuView::VALUE_X`]; "Play" non ne ha.
+    /// The value, centred on [`MenuView::VALUE_X`]; "Play" has none.
     pub value: Option<&'static str>,
-    /// Il valore può scendere: a sinistra c'è il segno ‹.
+    /// The value can go down: on the left there is the ‹ sign.
     pub less: bool,
-    /// Il valore può salire: a destra c'è il segno ›.
+    /// The value can go up: on the right there is the › sign.
     pub more: bool,
 }
 
-/// Che cosa disegnare del menu in un frame. Le misure sono celle del campo dal centro della carta,
-/// con y verso l'alto.
+/// What to draw of the menu in a frame. Measurements are field cells from the centre of the paper,
+/// with y upwards.
 #[derive(Clone, Debug, PartialEq)]
 pub struct MenuView {
-    /// La disposizione della carta: quali righe si vedono e dove stanno.
+    /// The layout of the paper: which rows are shown and where they are.
     pub sheet: Sheet,
-    /// Quanto è srotolato, da 0, arrotolato sotto il bastone, a 1, aperto.
+    /// How unrolled it is, from 0, rolled up under the rod, to 1, open.
     pub unrolled: f32,
-    /// Dove sta il segno della riga scelta, in verticale: scorre da una riga di testo all'altra.
+    /// Where the chosen-row marker is, vertically: it slides from one text row to the next.
     pub chosen: f32,
-    /// La velatura della riga scelta: scorre e si allarga da una riga all'altra.
+    /// The wash of the chosen row: it slides and widens from one row to the next.
     pub wash: Area,
-    /// Quanto ogni riga è quella scelta, da 0 a 1, nell'ordine di [`Row::ALL`]: il suo testo è
-    /// pieno, quello delle altre sbiadito, e i segni ‹ › si vedono solo lì.
+    /// How much each row is the chosen one, from 0 to 1, in the order of [`Row::ALL`]: its text is
+    /// full, that of the others faded, and the ‹ › signs show only there.
     pub focus: [f32; 6],
-    /// Il testo di ogni riga, nell'ordine di [`Row::ALL`].
+    /// The text of every row, in the order of [`Row::ALL`].
     pub lines: [Line; 6],
-    /// I sei fiori della stagione, nell'ordine dei posti.
+    /// The season's six blossoms, in slot order.
     pub flowers: [Sprite; 6],
-    /// Il petalo che cade lungo la colonna della velocità.
+    /// The petal falling along the speed column.
     pub petal: Sprite,
-    /// La coppia che scende nella colonna di "gioca", satellite e perno: entra dall'orlo in alto
-    /// della colonna, e chi disegna la taglia lì.
+    /// The pair coming down in the "Play" column, satellite and pivot: it enters from the top edge
+    /// of the column, and whoever draws it clips it there.
     pub pair: [Sprite; 2],
-    /// Le cinque foglie della velocità.
+    /// The five speed leaves.
     pub leaves: [Leaf; 5],
-    /// L'uccellino.
+    /// The little bird.
     pub bird: Bird,
-    /// L'atlante delle arene, se ce n'è più di una.
+    /// The atlas of the arenas, if there is more than one.
     pub atlas: Option<Atlas>,
-    /// I secondi passati, per ciò che si muove da solo: il ramo, il segno della riga scelta.
+    /// The seconds elapsed, for what moves on its own: the branch, the chosen-row marker.
     pub time: f32,
 }
 
 impl MenuView {
-    /// Il titolo, in alto al centro.
+    /// The title, at the top in the centre.
     pub const TITLE: &'static str = "HiraHira";
-    /// Il segno della riga scelta, in orizzontale.
+    /// The chosen-row marker, horizontally.
     pub const MARKER_X: f32 = -2.42;
-    /// Dove comincia il nome di ogni riga.
+    /// Where the name of every row starts.
     pub const LABEL_X: f32 = -2.08;
-    /// Il centro del valore di ogni riga.
+    /// The centre of the value of every row.
     pub const VALUE_X: f32 = 1.45;
-    /// Il centro del segno ‹, a sinistra del valore.
+    /// The centre of the ‹ sign, to the left of the value.
     pub const LESS_X: f32 = 0.5;
-    /// Il centro del segno ›, a destra del valore.
+    /// The centre of the › sign, to the right of the value.
     pub const MORE_X: f32 = 2.4;
-    /// La lunghezza di una foglia della velocità.
+    /// The length of a speed leaf.
     pub const LEAF_LENGTH: f32 = 0.55;
 }
 
-/// La carta senza atlante, e il titolo.
+/// The paper without the atlas, and the title.
 const PAPER: Area = Area { x: 0.0, y: 0.0, half_width: 2.8, half_height: PAPER_HALF_HEIGHT };
 const PAPER_HALF_HEIGHT: f32 = 4.1;
 const TITLE_Y: f32 = 3.5;
-/// Quanto la riga dell'atlante allunga la carta, sopra e sotto il suo centro.
+/// How much the atlas row lengthens the paper, above and below its centre.
 const GARDEN_HALF: f32 = 1.15;
-/// Per ogni riga, nell'ordine di [`Row::ALL`]: il centro della riga di testo, e dove comincia e
-/// finisce tutta la riga, con l'immagine sotto il testo. In celle dal centro della carta senza
-/// atlante; la riga dell'atlante in quella con l'atlante, tra la velocità e l'ambiente.
+/// For every row, in the order of [`Row::ALL`]: the centre of the text row, and where the whole row
+/// starts and ends, with the picture below the text. In cells from the centre of the paper without
+/// the atlas; the atlas row in the one with the atlas, between the speed and the ambience.
 const PLACES: [(f32, f32, f32); 6] = [
     (2.6, 3.0, 1.35),
     (1.05, 1.35, -0.27),
@@ -414,11 +414,11 @@ const PLACES: [(f32, f32, f32); 6] = [
     (-2.25, -1.95, -2.7),
     (-3.15, -2.7, -3.9),
 ];
-/// Le colonne della velocità e di "Play", nella carta senza atlante.
+/// The speed and "Play" columns, in the paper without the atlas.
 const PACE_COLUMN: Area = Area { x: -1.62, y: PACE_Y, half_width: 0.25, half_height: 0.48 };
 const PLAY_COLUMN: Area = Area { x: MenuView::VALUE_X, y: PLACES[5].0, half_width: 0.34, half_height: 0.5 };
-/// L'atlante: largo quasi quanto la carta, alto quanto la sua parte di mondo, sotto le parole
-/// della sua riga.
+/// The atlas: almost as wide as the paper, as tall as its part of the world, below the words of its
+/// row.
 const ATLAS_HALF_WIDTH: f32 = 2.05;
 const ATLAS: Area = Area {
     x: 0.0,
@@ -427,121 +427,121 @@ const ATLAS: Area = Area {
     half_height: ATLAS_HALF_HEIGHT,
 };
 const ATLAS_HALF_HEIGHT: f32 = ATLAS_HALF_WIDTH * (Atlas::NORTH - Atlas::SOUTH) / (Atlas::EAST - Atlas::WEST);
-/// Quanto vicino a un punto dell'atlante si tocca per sceglierlo: un dito è grosso.
+/// How close to an atlas dot a touch must be to choose it: a finger is fat.
 const DOT_REACH: f32 = 0.4;
-/// Il punto dell'arena scelta si accende piano.
+/// The dot of the chosen arena lights up slowly.
 const DOT_RATE: f32 = 8.0;
-/// Le immagini sotto il testo: i fiori, la velocità e i piedi dell'uccellino.
+/// The pictures below the text: the blossoms, the speed and the little bird's feet.
 const FLOWERS_Y: f32 = 1.88;
 const PACE_Y: f32 = 0.22;
 const BIRD_Y: f32 = -1.62;
-/// Quanto è alta, dal suo centro, la parte di una riga dove stanno le parole.
+/// How tall, from its centre, the part of a row holding the words is.
 const WORDS_HALF: f32 = 0.32;
-/// Le aree dei segni ‹ ›, del valore tra i due e del nome: metà della larghezza.
+/// The areas of the ‹ › signs, of the value between them and of the name: half the width.
 const ARROW_HALF: f32 = 0.3;
 const VALUE_HALF: f32 = 0.65;
-/// Il centro delle immagini dell'uccellino, in orizzontale.
+/// The horizontal centre of the little bird's pictures.
 const CONTENT_X: f32 = 0.3;
-/// I valori scritti: quanti fiori, e acceso o spento.
+/// The written values: how many blossoms, and on or off.
 const COUNTS: [&str; 7] = ["0", "1", "2", "3", "4", "5", "6"];
 const ON: &str = "On";
 const OFF: &str = "Off";
-/// I sei fiori: il primo, la distanza tra due e la scala.
+/// The six blossoms: the first, the distance between two and the scale.
 const FLOWERS_X: f32 = -1.9;
 const FLOWERS_STEP: f32 = 0.76;
 const FLOWER_SCALE: f32 = 0.74;
-/// Un bocciolo è più piccolo e più spento di un fiore in gioco.
+/// A bud is smaller and duller than a blossom in play.
 const BUD_SCALE: f32 = 0.9;
 const BUD_OPACITY: f32 = 0.62;
-/// Quanto restano aperti i petali di un bocciolo: chiusi a coppa, ma si riconosce il fiore.
+/// How open the petals of a bud stay: closed into a cup, but the blossom is recognisable.
 const BUD_OPEN: f32 = 0.3;
-/// La luce dei fiori in gioco quando la loro riga è scelta.
+/// The light of the blossoms in play when their row is chosen.
 const FOCUS_LIGHT: f32 = 0.1;
-/// Il respiro dei fiori e delle piume.
+/// The breath of the blossoms and of the feathers.
 const BREATH: f32 = 0.025;
 const BREATH_HZ: f32 = 0.35;
-/// Le foglie della velocità: la prima, la distanza tra due e l'inclinazione, alternata sopra e
-/// sotto il rametto.
+/// The speed leaves: the first, the distance between two and the tilt, alternating above and below
+/// the twig.
 const LEAVES_X: f32 = -0.95;
 const LEAVES_STEP: f32 = 0.62;
 const LEAF_ANGLE: f32 = 0.75;
-/// Le foglie della riga scelta ondeggiano appena.
+/// The leaves of the chosen row sway slightly.
 const LEAF_SWAY: f32 = 0.08;
-/// Il petalo della velocità: cade come cadrebbe una coppia per questo numero di righe, poi
-/// ricomincia; la sua scala, e quanto ondeggia.
+/// The speed petal: it falls as a pair would fall over this number of rows, then starts again; its
+/// scale, and how much it sways.
 const FALL_ROWS: f32 = 2.5;
 const PETAL_SCALE: f32 = 0.55;
 const PETAL_SWING: f32 = 0.09;
-/// Il petalo ha il colore del quinto posto: il rosa.
+/// The petal has the colour of the fifth slot: pink.
 const PETAL_TINT: Variety = Variety::Fifth;
-/// L'uccellino: dove poggia sul ramo.
+/// The little bird: where it rests on the branch.
 const BIRD_X: f32 = CONTENT_X;
-/// Il canto: quante volte al secondo torna.
+/// The song: how many times per second it comes back.
 const SONG_HZ: f32 = 0.6;
-/// La coppia di "gioca": quanto ci mette a scendere e a posarsi, quanto resta posata, la scala.
+/// The "Play" pair: how long it takes to come down and land, how long it stays landed, the scale.
 const DROP_SECONDS: f32 = 2.4;
 const DROP_FALL: f32 = 0.7;
 const PAIR_SCALE: f32 = 0.5;
-/// Quanto il menu ci mette a srotolarsi, o ad arrotolarsi.
+/// How long the menu takes to unroll, or to roll up.
 const UNROLL_SECONDS: f32 = 0.55;
-/// Quanto in fretta le transizioni raggiungono la meta: la frazione per secondo, come una molla
-/// smorzata senza rimbalzo.
+/// How quickly the transitions reach their target: the fraction per second, like a damped spring
+/// without bounce.
 const MARKER_RATE: f32 = 14.0;
 const WASH_RATE: f32 = 14.0;
 const FOCUS_RATE: f32 = 10.0;
 const BLOOM_RATE: f32 = 7.0;
 const LEAF_RATE: f32 = 9.0;
-/// L'uccellino si addormenta piano e si sveglia un po' più in fretta.
+/// The little bird falls asleep slowly and wakes up a little more quickly.
 const SLEEP_RATE: f32 = 2.5;
-/// Dove si tocca l'uccellino, con il suo ramo vicino, e la coppia di "Play": un po' più larghi
-/// delle immagini, perché un dito è grosso.
+/// Where the little bird, with its nearby branch, and the "Play" pair are touched: a little wider
+/// than the pictures, because a finger is fat.
 const BIRD_AREA: Area = Area { x: BIRD_X + 0.15, y: BIRD_Y + 0.35, half_width: 0.9, half_height: 0.65 };
 const PLAY_AREA: Area = Area { x: MenuView::VALUE_X, y: PLACES[5].0, half_width: 0.8, half_height: 0.65 };
-/// Il tempo delle animazioni ricomincia dopo un minuto, come quello della partita.
+/// The animation time starts over after a minute, like the game's.
 const TIME_WRAP: f32 = 60.0;
 
-/// Il menu: le scelte, la riga scelta e le transizioni.
+/// The menu: the choices, the chosen row and the transitions.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Menu {
     settings: Settings,
-    /// Le arene tra cui scegliere: il catalogo, o uno di prova.
+    /// The arenas to choose from: the catalogue, or a test one.
     arenas: &'static [Arena],
     sheet: Sheet,
-    /// Le regole e l'arena della partita in corso: se all'uscita sono cambiate, ne comincia una
-    /// nuova.
+    /// The rules and the arena of the game in progress: if they have changed on exit, a new one
+    /// starts.
     playing: (Rules, usize),
     row: Row,
     open: bool,
-    /// Quanto è srotolato, da 0 a 1, senza la curva.
+    /// How unrolled it is, from 0 to 1, without the curve.
     shown: f32,
-    /// La riga del segno, contata dall'alto, anche a metà strada.
+    /// The row of the marker, counted from the top, also halfway.
     marker: f32,
-    /// La riga della velatura, contata dall'alto, anche a metà strada.
+    /// The row of the wash, counted from the top, also halfway.
     wash: f32,
     focus: [f32; 6],
     blossoms: [f32; 6],
     leaves: [f32; 5],
     awake: f32,
-    /// Quanto è acceso il punto di ogni arena.
+    /// How lit the dot of every arena is.
     dots: Vec<f32>,
-    /// A che punto della sua caduta è il petalo, da 0 a 1.
+    /// How far along its fall the petal is, from 0 to 1.
     fall: f32,
-    /// A che punto della sua discesa è la coppia, da 0 a 1, e quante ne sono scese.
+    /// How far along its descent the pair is, from 0 to 1, and how many have come down.
     drop: f32,
     drops: u8,
     time: f32,
 }
 
 impl Menu {
-    /// Il menu dell'avvio, aperto sulla riga "gioca", per una partita con queste scelte, tra le
-    /// arene del catalogo [`ARENAS`].
+    /// The start-up menu, open on the "Play" row, for a game with these choices, among the arenas
+    /// of the [`ARENAS`] catalogue.
     #[must_use]
     pub fn new(settings: Settings) -> Self {
         Self::with_arenas(settings, ARENAS)
     }
 
-    /// Il menu dell'avvio tra le arene `arenas`: con più di una c'è la riga dell'atlante. Un'arena
-    /// che non c'è diventa la prima.
+    /// The start-up menu among the arenas `arenas`: with more than one there is the atlas row. An
+    /// arena that does not exist becomes the first.
     #[must_use]
     pub fn with_arenas(settings: Settings, arenas: &'static [Arena]) -> Self {
         let arena = if settings.arena < arenas.len() { settings.arena } else { 0 };
@@ -570,31 +570,31 @@ impl Menu {
         menu
     }
 
-    /// Le scelte del giocatore.
+    /// The player's choices.
     #[must_use]
     pub const fn settings(&self) -> Settings {
         self.settings
     }
 
-    /// Il menu è aperto e riceve i tasti.
+    /// The menu is open and receives the keys.
     #[must_use]
     pub const fn is_open(&self) -> bool {
         self.open
     }
 
-    /// La riga scelta.
+    /// The chosen row.
     #[must_use]
     pub const fn row(&self) -> Row {
         self.row
     }
 
-    /// La disposizione della carta: dove il menu riceve i tocchi.
+    /// The layout of the paper: where the menu receives the touches.
     #[must_use]
     pub const fn sheet(&self) -> Sheet {
         self.sheet
     }
 
-    /// Apre il menu durante la partita, sulla riga "gioca": si srotola da capo.
+    /// Opens the menu during the game, on the "Play" row: it unrolls from the start.
     pub fn open(&mut self) {
         if !self.open {
             self.open = true;
@@ -603,13 +603,13 @@ impl Menu {
         }
     }
 
-    /// Accende o spegne il suono, anche a menu chiuso: è la scorciatoia M. Le regole non cambiano.
+    /// Turns the sound on or off, even with the menu closed: it is the M shortcut. The rules do not change.
     pub fn toggle_sound(&mut self) -> Settings {
         self.settings.sound = !self.settings.sound;
         self.settings
     }
 
-    /// Un tasto premuto: cambia la riga o una scelta, o chiude il menu. A menu chiuso non fa niente.
+    /// A key pressed: changes the row or a choice, or closes the menu. With the menu closed it does nothing.
     pub fn press(&mut self, press: Press) -> Outcome {
         if !self.open {
             return Outcome::Nothing;
@@ -650,15 +650,15 @@ impl Menu {
         Outcome::Changed(changed)
     }
 
-    /// Un tocco o un clic nella carta, in celle dal suo centro con y verso l'alto. Sceglie la riga
-    /// toccata e, se tocca una parola o un'immagine, fa ciò che vuol dire:
+    /// A touch or a click in the paper, in cells from its centre with y upwards. Chooses the touched
+    /// row and, if it touches a word or a picture, does what it means:
     ///
-    /// - i segni ‹ › fanno scendere o salire il valore, come le frecce;
-    /// - il valore accende o spegne l'ambiente o il suono; il nome o la coppia di "Play" avviano;
-    /// - un fiore diventa l'ultimo in gioco (almeno due), una foglia dà la sua velocità, un punto
-    ///   dell'atlante dà la sua arena, l'uccellino si sveglia o si addormenta.
+    /// - the ‹ › signs make the value go down or up, like the arrows;
+    /// - the value turns the ambience or the sound on or off; the name or the "Play" pair start;
+    /// - a blossom becomes the last in play (at least two), a leaf gives its speed, an atlas dot
+    ///   gives its arena, the little bird wakes up or falls asleep.
     ///
-    /// Fuori dalle righe, o a menu chiuso, non fa niente.
+    /// Outside the rows, or with the menu closed, it does nothing.
     pub fn tap(&mut self, x: f32, y: f32) -> Outcome {
         let Some(row) = self.row_at(x, y) else { return Outcome::Nothing };
         self.row = row;
@@ -666,13 +666,13 @@ impl Menu {
             return words(row, x).map_or(Outcome::Nothing, |press| self.press(press));
         }
         let settings = self.settings;
-        // Le immagini delle righe sotto l'atlante scendono con loro.
+        // The pictures of the rows below the atlas move down with them.
         let y = y - self.sheet.shift(row);
         let changed = match row {
             Row::Blossoms => nearest(x, FLOWERS_X, FLOWERS_STEP, 6)
                 .map_or(settings, |index| settings.with_blossoms(index + 1)),
             Row::Pace => {
-                // Una foglia si tocca a metà, non alla base.
+                // A leaf is touched in the middle, not at the base.
                 let middle = LEAVES_X + MenuView::LEAF_LENGTH / 2.0 * LEAF_ANGLE.cos();
                 nearest(x, middle, LEAVES_STEP, 5)
                     .and_then(|index| Pace::from_level(index + 1))
@@ -692,15 +692,15 @@ impl Menu {
         Outcome::Changed(changed)
     }
 
-    /// Il mouse passa sopra la carta, in celle dal suo centro: la riga sotto il puntatore diventa
-    /// quella scelta. Fuori dalle righe, o a menu chiuso, non cambia niente.
+    /// The mouse passes over the paper, in cells from its centre: the row under the pointer becomes
+    /// the chosen one. Outside the rows, or with the menu closed, nothing changes.
     pub fn hover(&mut self, x: f32, y: f32) {
         if let Some(row) = self.row_at(x, y) {
             self.row = row;
         }
     }
 
-    /// La riga nel punto (x, y) della carta, se il menu è aperto.
+    /// The row at the point (x, y) of the paper, if the menu is open.
     fn row_at(&self, x: f32, y: f32) -> Option<Row> {
         if !self.open || !self.sheet.paper().contains(x, y) {
             return None;
@@ -708,20 +708,20 @@ impl Menu {
         self.sheet.rows().iter().copied().find(|row| self.sheet.band(*row).contains(x, y))
     }
 
-    /// L'arena più vicina a ovest (`step` -1) o a est (1) di quella scelta, senza fare il giro
-    /// del mondo: le arene si ordinano per longitudine, e a parità per posizione nel catalogo.
+    /// The nearest arena to the west (`step` -1) or to the east (1) of the chosen one, without going
+    /// round the world: the arenas are ordered by longitude, and on a tie by catalogue position.
     fn neighbour(&self, step: isize) -> Option<usize> {
         let mut order: Vec<usize> = (0..self.arenas.len()).collect();
         order.sort_by(|&a, &b| {
             let (west, east) = (self.arenas[a].place.longitude, self.arenas[b].place.longitude);
             west.total_cmp(&east).then(a.cmp(&b))
         });
-        // L'arena scelta è sempre nel catalogo: `with_arenas` la riporta dentro.
+        // The chosen arena is always in the catalogue: `with_arenas` brings it back inside.
         let here = order.iter().position(|&arena| arena == self.settings.arena).unwrap_or_default();
         order.get(here.checked_add_signed(step)?).copied()
     }
 
-    /// L'arena il cui punto sull'atlante è il più vicino a (x, y), se è a portata di dito.
+    /// The arena whose atlas dot is nearest to (x, y), if it is within a finger's reach.
     fn dot_at(&self, x: f32, y: f32) -> Option<usize> {
         let map = self.sheet.atlas();
         let distance = |arena: &Arena| {
@@ -737,9 +737,9 @@ impl Menu {
             .map(|(index, _)| index)
     }
 
-    /// Fa passare `elapsed` di tempo reale: il menu si srotola o si arrotola, il segno scorre, i
-    /// fiori si aprono o si chiudono, le foglie si accendono, l'uccellino si sveglia o si addormenta,
-    /// il petalo cade e la coppia scende.
+    /// Lets `elapsed` of real time pass: the menu unrolls or rolls up, the marker slides, the
+    /// blossoms open or close, the leaves light up, the little bird wakes up or falls asleep, the
+    /// petal falls and the pair comes down.
     pub fn advance(&mut self, elapsed: Duration) {
         let seconds = elapsed.as_secs_f32();
         let step = seconds / UNROLL_SECONDS;
@@ -772,7 +772,7 @@ impl Menu {
         self.time = (self.time + seconds) % TIME_WRAP;
     }
 
-    /// Che cosa disegnare: niente se il menu è arrotolato del tutto.
+    /// What to draw: nothing if the menu is fully rolled up.
     #[must_use]
     pub fn view(&self) -> Option<MenuView> {
         if self.shown <= 0.0 {
@@ -801,7 +801,7 @@ impl Menu {
         })
     }
 
-    /// Chiude il menu: la partita riprende, o ne comincia una nuova se le regole sono cambiate.
+    /// Closes the menu: the game resumes, or a new one starts if the rules have changed.
     fn close(&mut self) -> Outcome {
         self.open = false;
         let playing = (self.settings.rules(), self.settings.arena);
@@ -810,7 +810,7 @@ impl Menu {
         Outcome::Close(exit)
     }
 
-    /// Porta subito ogni transizione alla sua meta: il menu che si apre non ha niente a metà.
+    /// Brings every transition to its target at once: the menu that opens has nothing halfway.
     fn settle(&mut self) {
         let targets = Targets::of(self.settings, self.sheet, self.row, self.arenas.len());
         self.marker = targets.marker;
@@ -822,8 +822,8 @@ impl Menu {
         self.dots = targets.dots;
     }
 
-    /// Il testo di una riga: il nome, il valore scritto e i segni ‹ › dove il valore può
-    /// cambiare.
+    /// The text of a row: the name, the written value and the ‹ › signs where the value can
+    /// change.
     fn line(&self, row: Row) -> Line {
         let settings = self.settings;
         let switch = |on: bool| Some(if on { ON } else { OFF });
@@ -847,7 +847,7 @@ impl Menu {
         Line { label: row.label(), value, less, more }
     }
 
-    /// I sei fiori della stagione in fila: aperti quelli in gioco, chiusi a bocciolo gli altri.
+    /// The season's six blossoms in a line: open those in play, the others closed as buds.
     fn flowers(&self) -> [Sprite; 6] {
         let focus = self.focus[Row::Blossoms.index()];
         let y = FLOWERS_Y + self.sheet.shift(Row::Blossoms);
@@ -869,7 +869,7 @@ impl Menu {
         })
     }
 
-    /// Il petalo che cade lungo la colonna, svanendo all'inizio e alla fine della caduta.
+    /// The petal falling along the column, fading at the start and at the end of the fall.
     fn petal(&self) -> Sprite {
         let column = self.sheet.pace_column();
         let top = column.y + column.half_height;
@@ -884,8 +884,8 @@ impl Menu {
         }
     }
 
-    /// La coppia di "Play": entra dall'alto della sua colonna, scende, si posa e svanisce; la volta
-    /// dopo sono altri due fiori tra quelli in gioco.
+    /// The "Play" pair: it enters from the top of its column, comes down, lands and fades; the next
+    /// time it is two other blossoms among those in play.
     fn pair(&self) -> [Sprite; 2] {
         let column = self.sheet.play_column();
         let count = self.settings.blossoms.clamp(Settings::FEWEST, Settings::MOST);
@@ -905,7 +905,7 @@ impl Menu {
         [flower(variety(1), pivot + PAIR_SCALE), flower(variety(0), pivot)]
     }
 
-    /// Le cinque foglie lungo il ramo, alternate sopra e sotto: accese quante il livello.
+    /// The five leaves along the branch, alternating above and below: as many lit as the level.
     fn leaf_row(&self) -> [Leaf; 5] {
         let focus = self.focus[Row::Pace.index()];
         let y = PACE_Y + self.sheet.shift(Row::Pace);
@@ -922,15 +922,15 @@ impl Menu {
         })
     }
 
-    /// L'uccellino: respira sempre, canta solo da sveglio.
+    /// The little bird: it always breathes, it sings only when awake.
     fn bird(&self) -> Bird {
         let breath = 1.0 + BREATH * 1.5 * (TAU * BREATH_HZ * self.time).sin();
         let song = self.awake * smoothstep(2.0 * (TAU * SONG_HZ * self.time).sin());
         Bird { x: BIRD_X, y: BIRD_Y + self.sheet.shift(Row::Ambience), awake: self.awake, breath, song }
     }
 
-    /// L'atlante, con il punto di ogni arena acceso quanto è scelta: solo se le arene sono più di
-    /// una.
+    /// The atlas, with the dot of every arena lit as much as it is chosen: only if there is more
+    /// than one arena.
     fn atlas(&self) -> Option<Atlas> {
         if !self.sheet.has_atlas() {
             return None;
@@ -949,7 +949,7 @@ impl Menu {
     }
 }
 
-/// Dove vanno le transizioni con queste scelte e questa riga.
+/// Where the transitions go with these choices and this row.
 struct Targets {
     marker: f32,
     focus: [f32; 6],
@@ -974,23 +974,23 @@ impl Targets {
     }
 }
 
-/// Quanto ci mette il petalo a cadere lungo la colonna: come una coppia di questo livello per
-/// [`FALL_ROWS`] righe, all'inizio della partita.
+/// How long the petal takes to fall along the column: like a pair of this level over [`FALL_ROWS`]
+/// rows, at the start of the game.
 fn fall_seconds(pace: Pace) -> f32 {
     f32::from(pace.speed().start_ticks_per_row) * FALL_ROWS * TICK.as_secs_f32()
 }
 
-/// Quale di `count` immagini in fila, la prima in `first` e le altre ogni `step`, è la più vicina a
-/// `x`: nessuna se `x` è oltre metà passo dalle due estreme.
+/// Which of `count` pictures in a line, the first at `first` and the others every `step`, is the
+/// nearest to `x`: none if `x` is more than half a step beyond the two ends.
 fn nearest(x: f32, first: f32, step: f32, count: u8) -> Option<u8> {
     let index = ((x - first) / step).round();
-    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "controllato prima")]
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "checked before")]
     (0.0..f32::from(count)).contains(&index).then_some(index as u8)
 }
 
-/// Che cosa vuol dire un tocco sulle parole di una riga, nel punto `x`: i segni ‹ › scendono e
-/// salgono, il valore conferma (accende o spegne); tutta la riga di "Play" avvia. Il nome delle
-/// altre righe la sceglie soltanto.
+/// What a touch on the words of a row means, at the point `x`: the ‹ › signs go down and up, the
+/// value confirms (turns on or off); the whole "Play" row starts. The name of the other rows only
+/// chooses it.
 fn words(row: Row, x: f32) -> Option<Press> {
     let near = |centre: f32, half: f32| (x - centre).abs() <= half;
     if row == Row::Play || near(MenuView::VALUE_X, VALUE_HALF) {
@@ -1004,12 +1004,12 @@ fn words(row: Row, x: f32) -> Option<Press> {
     }
 }
 
-/// Il livello più lento di questo, fermo alla brezza.
+/// The level slower than this one, stopping at the breeze.
 fn slower(pace: Pace) -> Pace {
     Pace::from_level(pace.level() - 1).unwrap_or(pace)
 }
 
-/// Il livello più veloce di questo, fermo alla tempesta.
+/// The level faster than this one, stopping at the storm.
 fn faster(pace: Pace) -> Pace {
     Pace::from_level(pace.level() + 1).unwrap_or(pace)
 }

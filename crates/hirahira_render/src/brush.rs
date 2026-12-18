@@ -1,23 +1,23 @@
-//! La texture a pennellate: tratti lunghi e grana su un grigio neutro, generati all'avvio da un seme
-//! fisso, senza file (ADR 0010). Lo shader dei petali la fonde in sovrapposizione con il colore:
-//! dove è più chiara del grigio schiarisce il petalo, dove è più scura lo scurisce.
+//! The brush-stroke texture: long strokes and grain on a neutral grey, generated at start-up from a
+//! fixed seed, with no file (ADR 0010). The petal shader blends it with the colour in overlay mode:
+//! where it is lighter than the grey it lightens the petal, where it is darker it darkens it.
 //!
-//! I tratti corrono in verticale, come i petali dalla base alla punta, e la texture si ripete senza
-//! cuciture: un tratto che esce da un lato rientra dall'altro.
+//! The strokes run vertically, like the petals from base to tip, and the texture repeats without
+//! seams: a stroke that leaves one side comes back in from the other.
 
-/// Il lato della texture, in pixel.
+/// The side of the texture, in pixels.
 pub const SIZE: usize = 256;
-/// Il grigio neutro: in sovrapposizione lascia il colore com'è.
+/// The neutral grey: in overlay mode it leaves the colour as it is.
 const NEUTRAL: f32 = 128.0;
 const SEED: u32 = 7;
 const STROKES: usize = 190;
-/// Quanto è forte la grana, in livelli di grigio da un estremo all'altro.
+/// How strong the grain is, in grey levels from one extreme to the other.
 const GRAIN: f32 = 22.0;
-/// In quanti tratti dritti si spezza una pennellata.
+/// How many straight segments a brush stroke is broken into.
 const STROKE_STEPS: u8 = 16;
 
-/// I livelli di grigio della texture, riga per riga, seguiti dalle sue versioni rimpicciolite fino
-/// a un pixel, perché da lontano i tratti si fondano invece di sfarfallare.
+/// The grey levels of the texture, row by row, followed by its scaled-down versions down to one
+/// pixel, so that from afar the strokes blend instead of flickering.
 #[must_use]
 pub fn texture() -> Vec<Vec<u8>> {
     let mut random = Random(SEED);
@@ -38,34 +38,34 @@ pub fn texture() -> Vec<Vec<u8>> {
     mipmaps(pixels, SIZE)
 }
 
-/// Una pennellata: una curva quadratica che scende di `length` piegandosi di `bend` a metà.
+/// A brush stroke: a quadratic curve that descends by `length`, bending by `bend` halfway.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Stroke {
     start: [f32; 2],
     bend: f32,
     length: f32,
     width: f32,
-    /// Il grigio verso cui spinge: bianco o nero.
+    /// The grey it pushes towards: white or black.
     target: f32,
-    /// Quanto spinge, da 0 a 1.
+    /// How hard it pushes, from 0 to 1.
     strength: f32,
 }
 
 impl Stroke {
-    /// Stende la pennellata sulla tela quadrata di lato `side`, rientrando dai lati opposti.
+    /// Lays the brush stroke on the square canvas of side `side`, coming back in from the opposite sides.
     #[allow(
         clippy::cast_possible_truncation,
         clippy::cast_possible_wrap,
         clippy::cast_sign_loss,
         clippy::cast_precision_loss,
-        reason = "pixel di una tela piccola"
+        reason = "pixels of a small canvas"
     )]
     fn paint(&self, canvas: &mut [f32], side: usize) {
         let [x, y] = self.start;
         let points: Vec<[f32; 2]> = (0..=STROKE_STEPS)
             .map(|step| {
                 let t = f32::from(step) / f32::from(STROKE_STEPS);
-                // Il punto di controllo sta a metà altezza, spostato di `bend`.
+                // The control point sits at half height, shifted by `bend`.
                 [x + 2.0 * t * (1.0 - t) * self.bend, y + t * self.length]
             })
             .collect();
@@ -100,8 +100,8 @@ fn polyline_distance(points: &[[f32; 2]], point: [f32; 2]) -> f32 {
         .fold(f32::MAX, f32::min)
 }
 
-/// La texture e le sue versioni a metà lato, fino a un pixel: ogni pixel è la media dei quattro
-/// sotto di lui.
+/// The texture and its versions at half the side, down to one pixel: each pixel is the average of
+/// the four below it.
 fn mipmaps(base: Vec<u8>, side: usize) -> Vec<Vec<u8>> {
     let mut levels = vec![base];
     let mut side = side;
@@ -123,23 +123,23 @@ fn mipmaps(base: Vec<u8>, side: usize) -> Vec<Vec<u8>> {
     levels
 }
 
-#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "limitato tra 0 e 255")]
+#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "clamped between 0 and 255")]
 fn grey(value: f32) -> u8 {
     value.round().clamp(0.0, 255.0) as u8
 }
 
-#[allow(clippy::cast_precision_loss, reason = "il lato è piccolo")]
+#[allow(clippy::cast_precision_loss, reason = "the side is small")]
 const fn size() -> f32 {
     SIZE as f32
 }
 
-/// Il generatore di Park e Miller, lo stesso della proposta approvata.
+/// The Park and Miller generator, the same as in the approved proposal.
 #[derive(Clone, Copy, Debug)]
 struct Random(u32);
 
 impl Random {
-    /// Un numero tra 0 e 1.
-    #[allow(clippy::cast_possible_truncation, clippy::cast_precision_loss, reason = "sotto 2³¹")]
+    /// A number between 0 and 1.
+    #[allow(clippy::cast_possible_truncation, clippy::cast_precision_loss, reason = "below 2³¹")]
     fn next(&mut self) -> f32 {
         self.0 = (u64::from(self.0) * 16_807 % 2_147_483_647) as u32;
         self.0 as f32 / 2_147_483_647.0

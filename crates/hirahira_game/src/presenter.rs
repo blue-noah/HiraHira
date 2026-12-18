@@ -1,6 +1,6 @@
-//! Traduce lo stato della partita in una scena, tenendo la memoria che serve alle animazioni:
-//! nascita e movimenti a molla della coppia, atterraggi con l'onda, steli che crescono, riflessi,
-//! carica del vento, fiori sfogliati, petali, cambio di stagione, ricaduta con gravità
+//! Turns the state of the game into a scene, keeping the memory the animations need: birth and
+//! spring moves of the pair, landings with the ripple, growing stems, shines, the wind's charge,
+//! peeling blossoms, petals, season change, settling under gravity
 //! (ADR 0010, 0018).
 
 mod fall;
@@ -23,67 +23,67 @@ mod wave;
 
 const CELLS: usize = COLUMNS as usize * ROWS as usize;
 const TICKS_PER_SECOND: f32 = 60.0;
-/// Quanto dura il passaggio da una stagione all'altra.
+/// How long the passage from one season to the next lasts.
 const SEASON_FADE_TICKS: u16 = 120;
-/// Quanto il vento sposta a destra la brina che porta via.
+/// How far to the right the wind moves the frost it carries away.
 const WIND_DRIFT: f32 = 0.35;
 
-/// La coppia nasce da un bocciolo: quanto è grande all'inizio e in quanti tick si apre.
+/// The pair is born from a bud: how big it is at the start and in how many ticks it opens.
 const BUD_SCALE: f32 = 0.55;
 const BIRTH_TICKS: f32 = 27.0;
-/// In quanti tick i petali della coppia si aprono dal bocciolo: come nella proposta approvata, un
-/// poco più della crescita, e quasi tutta l'apertura nei primi tick.
+/// In how many ticks the pair's petals open from the bud: as in the approved proposal, a little
+/// longer than the growth, with almost all of the opening in the first ticks.
 const OPEN_TICKS: f32 = 36.0;
-/// In quanti tick la coppia appena nata diventa opaca.
+/// In how many ticks the newborn pair becomes opaque.
 const FADE_IN_TICKS: f32 = 12.0;
-/// Il lampo di luce della nascita, che si spegne mentre la coppia si apre.
+/// The flash of light at birth, which fades while the pair opens.
 const BIRTH_FLASH: f32 = 0.3;
-/// La coppia in gioco ha una luce che respira tra questi due valori.
+/// The pair in play has a light that breathes between these two values.
 const ACTIVE_LIGHT: (f32, f32) = (0.07, 0.13);
 const ACTIVE_LIGHT_HZ: f32 = 1.1;
-/// In discesa ogni fiore dondola come una foglia, in controfase con l'altro.
+/// While falling each blossom swings like a leaf, in antiphase with the other.
 const FALL_SWING: f32 = 0.11;
 const FALL_SWING_HZ: f32 = 0.8;
 const SATELLITE_PHASE: f32 = 1.9;
-/// La coppia si inclina verso dove si sposta: radianti per ogni cella al secondo, e il massimo.
+/// The pair leans towards where it moves: radians for each cell per second, and the maximum.
 const LEAN: f32 = 0.04;
 const MAX_LEAN: f32 = 0.35;
-/// Quanto cresce la coppia mentre ruota di un quarto di giro.
+/// How much the pair grows while it turns a quarter turn.
 const TURN_GROWTH: f32 = 0.06;
-/// Nella discesa veloce i fiori si stirano e lasciano una scia di copie sempre più trasparenti.
+/// In the fast drop the blossoms stretch and leave a trail of ever more transparent copies.
 const DROP_STRETCH: (f32, f32) = (0.93, 1.12);
 const TRAIL: [f32; 3] = [0.35, 0.2, 0.1];
 const TRAIL_GAP: f32 = 0.35;
-/// La sagoma di atterraggio respira tra queste opacità, rispetto alla sua opacità piena.
+/// The landing silhouette breathes between these opacities, relative to its full opacity.
 const GHOST_BREATH: (f32, f32) = (0.67, 1.0);
 const GHOST_BREATH_HZ: f32 = 0.9;
 
-/// Un fiore che atterra si schiaccia e rimbalza; il colpo scende ai fiori sotto, più debole.
+/// A blossom that lands squashes and bounces; the knock passes down to the blossoms below, weaker.
 const LANDING: f32 = 0.2;
 const BOUNCE_TICKS: i16 = 36;
 const RIPPLE_DELAY_TICKS: i16 = 4;
 const RIPPLE_ROWS: i16 = 2;
-/// Quanto si allarga un fiore per ogni parte di altezza che perde.
+/// How much a blossom widens for each part of height it loses.
 const SQUASH_WIDENING: f32 = 0.7;
-/// Metà dell'altezza di un fiore, in celle: chi si schiaccia tiene ferma la base.
+/// Half the height of a blossom, in cells: whatever squashes keeps its base still.
 const HALF_HEIGHT: f32 = 0.35;
-/// In quanti tick cresce lo stelo tra due fiori uguali vicini.
+/// In how many ticks the stem between two equal neighbouring blossoms grows.
 const STEM_TICKS: f32 = 21.0;
 
-/// La parte della raffica in cui i fiori si caricano di luce prima di volare via: 10 tick su 36.
+/// The part of the gust in which the blossoms charge with light before flying away: 10 ticks of 36.
 const CHARGE: f32 = 10.0 / 36.0;
 const CHARGE_LIGHT: f32 = 0.42;
 const CHARGE_GROWTH: f32 = 0.12;
-/// Ogni tanto un riflesso di luce attraversa un fiore fermo scelto a caso: ogni quanti tick, e in
-/// quanti tick lo attraversa.
+/// Every so often a shine of light crosses a resting blossom picked at random: every how many
+/// ticks, and in how many ticks it crosses it.
 const SHINE_EVERY_TICKS: u32 = 150;
 const SHINE_TICKS: u16 = 54;
-/// Ogni anello della catena dopo il primo accende la carica di un quarto in più.
+/// Each link of the chain after the first lights the charge a quarter more.
 const CHAIN_LIGHT: f32 = 0.25;
-/// La luce si spegne mentre il fiore vola via: è spenta a questa parte della raffica.
+/// The light fades while the blossom flies away: it is out at this part of the gust.
 const CHARGE_FADE: f32 = 0.4;
 
-/// Dove si vede la coppia: il centro del fiore fisso e l'angolo dell'altro.
+/// Where the pair is seen: the centre of the fixed blossom and the angle of the other.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 struct PairPose {
     x: f32,
@@ -91,7 +91,7 @@ struct PairPose {
     angle: f32,
 }
 
-/// Il rimbalzo di un fiore: i tick dall'urto, negativi se il colpo deve ancora arrivare.
+/// The bounce of a blossom: the ticks since the impact, negative if the knock has yet to arrive.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 struct Bounce {
     ticks: i16,
@@ -103,37 +103,37 @@ impl Bounce {
         if self.ticks >= BOUNCE_TICKS { Self::default() } else { Self { ticks: self.ticks + 1, ..self } }
     }
 
-    /// Quanto è schiacciato il fiore, a `alpha` del tempo verso il prossimo tick.
+    /// How squashed the blossom is, at `alpha` of the way to the next tick.
     fn squash(self, alpha: f32) -> f32 {
         impulse((f32::from(self.ticks) + alpha) / TICKS_PER_SECOND, self.amplitude)
     }
 }
 
-/// Il riflesso in corso: la cella del fiore che attraversa e da quanti tick.
+/// The shine in progress: the cell of the blossom it crosses and for how many ticks.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Shine {
     cell: usize,
     ticks: u16,
 }
 
-/// La memoria delle animazioni, aggiornata a ogni tick.
+/// The memory of the animations, updated on every tick.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Presenter {
     ticks: u32,
-    /// Dove stava la coppia alla fine dell'ultimo tick, senza gli scostamenti.
+    /// Where the pair was at the end of the last tick, without the offsets.
     pair: Option<PairPose>,
-    /// Da quanti tick è in gioco la coppia: 1 nel tick in cui nasce.
+    /// For how many ticks the pair has been in play: 1 in the tick it is born.
     pair_ticks: u16,
     shift: Spring,
     turn: Spring,
     drop: f32,
     bounces: [Bounce; CELLS],
-    /// Da quanti tick c'è lo stelo verso destra (indici pari) o verso l'alto (dispari) di ogni cella.
+    /// For how many ticks each cell's stem to the right (even indices) or upwards (odd) has been there.
     stems: [u16; 2 * CELLS],
     shine: Option<Shine>,
     particles: Particles,
-    /// La stagione con cui è cominciata la partita: quella vera dell'arena, il giorno in cui si
-    /// gioca.
+    /// The season the game started with: the real one of the arena, on the day the game is
+    /// played.
     start: Season,
     season: Season,
     previous_season: Season,
@@ -143,7 +143,7 @@ pub(crate) struct Presenter {
 }
 
 impl Presenter {
-    /// La memoria di una partita che, nell'arena di `start`, è cominciata nella stagione `start`.
+    /// The memory of a game that, in the arena of `start`, started in the season `start`.
     pub(crate) fn new(game: &Game, start: Season) -> Self {
         let season = start.after(game.seasons_passed());
         Self {
@@ -166,7 +166,7 @@ impl Presenter {
         }
     }
 
-    /// Registra un tick: `before` e `phase` sono il campo e la fase prima del tick.
+    /// Records a tick: `before` and `phase` are the field and the phase before the tick.
     pub(crate) fn observe(&mut self, before: &Board, phase: Phase, game: &Game, events: &[Event]) {
         self.ticks = self.ticks.wrapping_add(1);
         self.season_ticks = self.season_ticks.saturating_add(1).min(SEASON_FADE_TICKS);
@@ -190,13 +190,13 @@ impl Presenter {
         self.wave.follow(before, phase, game, self.pair_ticks == 1, &mut self.particles);
     }
 
-    /// La stagione che si vede.
+    /// The season on show.
     pub(crate) const fn season(&self) -> Season {
         self.season
     }
 
-    /// La scena a `alpha` (da 0 a 1) del tempo tra questo tick e il prossimo.
-    /// `rest` sono i secondi passati in pausa, che fanno continuare piano respiro e ondeggiamento.
+    /// The scene at `alpha` (from 0 to 1) of the time between this tick and the next.
+    /// `rest` is the seconds spent paused, which keep breath and sway going gently.
     pub(crate) fn scene(&self, game: &Game, alpha: f32, rest: f32) -> Scene {
         let progress = game.progress();
         let step = ((f32::from(progress.elapsed) + alpha) / f32::from(progress.total)).clamp(0.0, 1.0);
@@ -237,7 +237,7 @@ impl Presenter {
         }
     }
 
-    /// Spostamenti e rotazioni della coppia non scattano: il disegno la raggiunge con una molla.
+    /// Moves and turns of the pair do not snap: the drawing catches up with it on a spring.
     fn follow_pair(&mut self, game: &Game) {
         let Phase::Playing(pair) = game.phase() else {
             self.pair = None;
@@ -262,7 +262,7 @@ impl Presenter {
         self.pair_ticks = self.pair_ticks.saturating_add(1);
     }
 
-    /// Un fiore rimbalza quando atterra: dalla coppia o dopo una caduta.
+    /// A blossom bounces when it lands: from the pair or after a fall.
     fn track_bounces(&mut self, before: &Board, phase: Phase, game: &Game, events: &[Event]) {
         let board = game.board();
         for position in Position::all() {
@@ -292,8 +292,8 @@ impl Presenter {
         }
     }
 
-    /// Il fiore in `position` atterra: rimbalza, e il colpo scende ai fiori sotto, in ritardo e
-    /// più debole, senza coprire un rimbalzo più forte già in corso.
+    /// The blossom in `position` lands: it bounces, and the knock passes down to the blossoms below,
+    /// later and weaker, without overriding a stronger bounce already in progress.
     fn land(&mut self, board: &Board, position: Position) {
         self.bounces[index(position)] = Bounce { ticks: 0, amplitude: LANDING };
         let mut below = position;
@@ -311,7 +311,7 @@ impl Presenter {
         }
     }
 
-    /// Ogni stelo ricorda da quanti tick c'è, per crescere quando nasce.
+    /// Each stem remembers for how many ticks it has been there, so it grows when it appears.
     fn grow_stems(&mut self, game: &Game) {
         let mut present = [false; 2 * CELLS];
         each_stem(game.board(), game.phase(), |position, upward| present[stem(position, upward)] = true);
@@ -320,7 +320,7 @@ impl Presenter {
         }
     }
 
-    /// Ogni tanto un riflesso attraversa un fiore fermo e visibile, scelto a caso.
+    /// Every so often a shine crosses a resting, visible blossom, picked at random.
     fn pass_shine(&mut self, game: &Game) {
         self.shine = self
             .shine
@@ -345,8 +345,8 @@ impl Presenter {
         }
     }
 
-    /// Quando una raffica finisce, i fiori e la brina che ha portato via continuano a sfogliarsi
-    /// fuori dal campo, allo stesso ritmo; la brina lascia anche stelline e gocce.
+    /// When a gust ends, the blossoms and the frost it carried away keep peeling outside the
+    /// field, at the same pace; frost also leaves sparkles and drops.
     fn blow_away(&mut self, before: &Board, phase: Phase, game: &Game) {
         let timing = game.rules().timing;
         let (blown, ticks): (&dyn Fn(Position) -> bool, u16) = match (phase, game.phase()) {
@@ -356,7 +356,7 @@ impl Presenter {
             (Phase::Sweeping, Phase::Spawning) => (&|_| true, timing.sweep_ticks),
             _ => return,
         };
-        // La raffica stacca i petali fino a `Bloom::DETACHED`: il volo finisce la sfoglia.
+        // The gust detaches the petals up to `Bloom::DETACHED`: the flight finishes the peeling.
         let gust = f32::from(ticks) * (1.0 - CHARGE);
         let life = gust * (1.0 - Bloom::DETACHED) / Bloom::DETACHED;
         for position in Position::all().filter(|position| position.row.is_visible() && blown(*position)) {
@@ -373,7 +373,7 @@ impl Presenter {
         }
     }
 
-    /// Gli steli tra fiori uguali vicini crescono dal centro quando i due si toccano.
+    /// The stems between equal neighbouring blossoms grow from the centre when the two touch.
     fn stem_sprites(&self, game: &Game, alpha: f32, sprites: &mut Vec<Sprite>) {
         each_stem(game.board(), game.phase(), |position, upward| {
             let (x, y) = centre(position);
@@ -397,21 +397,21 @@ impl Presenter {
         let y = self.fall.centre_y(game, position, alpha);
         let sprite = match board.cell(position) {
             Cell::Empty => return None,
-            // La brina sta ferma finché il vento non la sfoglia.
+            // Frost stays still until the wind peels it.
             Cell::Frost => Sprite::new(Image::Frost, x, y),
             Cell::Blossom(blossom) => self.resting(blossom, position, (x, y), time, alpha),
         };
         if is_blowing(phase, position) {
             let sprite = blown(sprite, step, game.chain());
-            // Nella riga nascosta i petali non volano: si vedrebbero sopra il campo.
+            // In the hidden row the petals do not fly: they would show above the field.
             let visible = position.row.is_visible();
             return Some(if visible { sprite } else { Sprite { bloom: Bloom::OPEN, ..sprite } });
         }
         Some(sprite)
     }
 
-    /// Un fiore posato con centro in (x, y): respira, ondeggia, freme, rimbalza quando atterra e ogni
-    /// tanto lo attraversa un riflesso.
+    /// A resting blossom centred at (x, y): it breathes, sways, flutters, bounces when it lands and
+    /// every so often a shine crosses it.
     fn resting(
         &self,
         blossom: Variety,
@@ -480,9 +480,9 @@ impl Presenter {
     }
 }
 
-/// Il fiore fermo `sprite` che il vento porta via: prima si carica di luce e si gonfia, poi i
-/// petali si staccano uno dopo l'altro, mentre la luce si spegne. Ogni anello della catena accende
-/// la carica di più. Respiro, ondeggiamento e fremito continuano.
+/// The resting blossom `sprite` that the wind carries away: first it charges with light and
+/// swells, then the petals come off one after the other, while the light fades. Each link of the
+/// chain lights the charge more. Breath, sway and flutter go on.
 fn blown(sprite: Sprite, step: f32, chain: u8) -> Sprite {
     let glow = CHARGE_LIGHT * (1.0 + CHAIN_LIGHT * f32::from(chain.saturating_sub(1)));
     let charge = step / CHARGE;
@@ -501,7 +501,7 @@ fn blown(sprite: Sprite, step: f32, chain: u8) -> Sprite {
     }
 }
 
-/// Il vento sta portando via la cella.
+/// The wind is carrying the cell away.
 fn is_blowing(phase: Phase, position: Position) -> bool {
     match phase {
         Phase::Clearing(mask) => mask.contains(position),
@@ -510,14 +510,14 @@ fn is_blowing(phase: Phase, position: Position) -> bool {
     }
 }
 
-/// La coppia scende veloce: il giocatore tiene premuto e c'è spazio sotto.
+/// The pair drops fast: the player is holding down and there is room below.
 fn is_dropping(game: &Game, pair: Pair) -> bool {
     let falling = can_fall(game.board(), pair.pivot(), pair.satellite())
         && can_fall(game.board(), pair.satellite(), pair.pivot());
     falling && game.progress().total == game.rules().timing.soft_drop_ticks_per_row
 }
 
-/// Dove si vede la coppia a questo avanzamento della discesa di una riga.
+/// Where the pair is seen at this progress of its descent by one row.
 fn pose(board: &Board, pair: Pair, step: f32) -> PairPose {
     let (x, y) = centre(pair.pivot());
     let falling =
@@ -529,8 +529,8 @@ fn can_fall(board: &Board, position: Position, partner: Position) -> bool {
     position.offset(0, -1).is_some_and(|below| below == partner || board.is_free(below))
 }
 
-/// Chiama `found` per ogni stelo tra fiori uguali vicini, fermi e visibili: verso destra o verso
-/// l'alto. Durante la raffica di fine stagione non ce ne sono.
+/// Calls `found` for each stem between equal neighbouring blossoms that are still and visible: to
+/// the right or upwards. During the end-of-season gust there are none.
 fn each_stem(board: &Board, phase: Phase, mut found: impl FnMut(Position, bool)) {
     if phase == Phase::Sweeping {
         return;
@@ -552,7 +552,7 @@ fn each_stem(board: &Board, phase: Phase, mut found: impl FnMut(Position, bool))
     }
 }
 
-/// Le sagome di dove atterrerà la coppia: respirano piano.
+/// The silhouettes of where the pair will land: they breathe gently.
 fn ghosts(board: &Board, pair: Pair, time: f32, sprites: &mut Vec<Sprite>) {
     let opacity = between(GHOST_BREATH, 0.5 + 0.5 * (TAU * GHOST_BREATH_HZ * time).sin());
     for landing in pair.landing(board) {

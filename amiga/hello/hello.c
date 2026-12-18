@@ -1,12 +1,12 @@
 /*
- * HiraHira per Amiga, passo 2 del piano `docs/plans/porting-amiga.md`: "hello AGA".
+ * HiraHira for Amiga, step 2 of the plan `docs/plans/porting-amiga.md`: "hello AGA".
  *
- * Apre uno schermo Intuition PAL lowres 320x256 a 256 colori AGA, ci copia un dipinto del
- * giardino ridotto a 192 colori, aspetta un tasto, un clic o il fuoco del joystick e torna al
- * Workbench. Usa solo le chiamate del sistema (ADR 0024): niente presa del sistema, il
- * multitasking resta attivo e l'uscita chiude quello che ha aperto, in ordine inverso.
+ * Opens a 320x256 PAL lowres Intuition screen with 256 AGA colours, copies onto it a garden
+ * painting reduced to 192 colours, waits for a key, a click or the joystick fire button and returns
+ * to the Workbench. It uses only system calls (ADR 0024): no system takeover, multitasking
+ * stays active and the exit closes what it opened, in reverse order.
  *
- * Codici di uscita: 0 se tutto va bene, 20 se mancano il chipset AGA, la memoria o lo schermo.
+ * Exit codes: 0 if all goes well, 20 if the AGA chipset, the memory or the screen is missing.
  */
 
 #include <exec/types.h>
@@ -36,14 +36,14 @@
 #define RETURN_OK 0
 #define RETURN_FAIL 20
 
-/* Il dipinto, incluso da garden.s: 256 colori RGB a 8 bit, poi 8 bitplane da 256 righe. */
+/* The painting, included by garden.s: 256 8-bit RGB colours, then 8 bitplanes of 256 rows. */
 extern const UBYTE garden[];
 
 struct GfxBase *GfxBase;
 struct IntuitionBase *IntuitionBase;
 struct Library *LowLevelBase;
 
-/* La palette per SA_Colors32: quanti colori e da quale, tre long per colore, uno zero. */
+/* The palette for SA_Colors32: how many colours and from which, three longs per colour, a zero. */
 static ULONG palette[1 + COLOURS * 3 + 1];
 
 static void fill_palette(void)
@@ -51,16 +51,16 @@ static void fill_palette(void)
     const UBYTE *rgb = garden;
     palette[0] = ((ULONG)COLOURS << 16) | 0;
     for (int i = 0; i < COLOURS * 3; i++) {
-        /* Il colore a 8 bit ripetuto su tutti i 32 bit, come vuole LoadRGB32. */
+        /* The 8-bit colour repeated over all 32 bits, as LoadRGB32 wants. */
         palette[1 + i] = (ULONG)rgb[i] * 0x01010101UL;
     }
     palette[1 + COLOURS * 3] = 0;
 }
 
 /*
- * Il chipset AGA acceso. Su un Workbench l'ha già fatto C:SetPatch all'avvio; la ROM AROS,
- * avviata senza disco di sistema come fa Copperline con --run, lascia il chipset in modo ECS.
- * SetChipRev è la funzione pubblica che SetPatch chiama: accende solo ciò che il chipset ha.
+ * The AGA chipset switched on. On a Workbench C:SetPatch has already done it at boot; the AROS ROM,
+ * booted without a system disk as Copperline does with --run, leaves the chipset in ECS mode.
+ * SetChipRev is the public function SetPatch calls: it switches on only what the chipset has.
  */
 static BOOL aga_enabled(void)
 {
@@ -71,8 +71,8 @@ static BOOL aga_enabled(void)
 }
 
 /*
- * Il modo PAL lowres esiste e arriva a 8 bitplane: lo chiediamo al database dei modi video
- * invece di guardare il chipset, così vale anche per la ROM AROS e, un giorno, per le schede RTG.
+ * The PAL lowres mode exists and goes up to 8 bitplanes: we ask the display mode database
+ * instead of looking at the chipset, so it also holds for the AROS ROM and, one day, for RTG cards.
  */
 static BOOL mode_has_256_colours(ULONG mode)
 {
@@ -83,7 +83,7 @@ static BOOL mode_has_256_colours(ULONG mode)
         && dimensions.MaxDepth >= DEPTH;
 }
 
-/* Il dipinto in una BitMap amica dello schermo, pronta per la blittata. */
+/* The painting in a BitMap that is a friend of the screen, ready for the blit. */
 static struct BitMap *load_painting(struct BitMap *friend)
 {
     struct BitMap *bitmap = AllocBitMap(WIDTH, HEIGHT, DEPTH, BMF_DISPLAYABLE, friend);
@@ -93,7 +93,7 @@ static struct BitMap *load_painting(struct BitMap *friend)
     const UBYTE *planes = garden + COLOURS * 3;
     for (int plane = 0; plane < DEPTH; plane++) {
         for (int y = 0; y < HEIGHT; y++) {
-            /* Planes e BytesPerRow valgono anche per le BitMap interlacciate. */
+            /* Planes and BytesPerRow also hold for interleaved BitMaps. */
             CopyMem((APTR)(planes + (plane * HEIGHT + y) * ROW_BYTES),
                     bitmap->Planes[plane] + y * bitmap->BytesPerRow, ROW_BYTES);
         }
@@ -101,18 +101,18 @@ static struct BitMap *load_painting(struct BitMap *friend)
     return bitmap;
 }
 
-/* Il fuoco del joystick nella porta 2: con lowlevel.library se c'è, altrimenti dal CIA-A. */
+/* The joystick fire button in port 2: with lowlevel.library if present, otherwise from the CIA-A. */
 static BOOL fire_pressed(void)
 {
     if (LowLevelBase != NULL) {
         return (ReadJoyPort(1) & JPF_BUTTON_RED) != 0;
     }
-    /* Solo lettura: il bit /FIR1 della porta A del CIA-A è basso quando il fuoco è premuto. */
+    /* Read only: the /FIR1 bit of the CIA-A's port A is low when fire is pressed. */
     volatile const struct CIA *ciaa = (volatile const struct CIA *)0xbfe001;
     return (ciaa->ciapra & CIAF_GAMEPORT1) == 0;
 }
 
-/* Aspetta il primo tasto, clic o fuoco premuto dopo l'apertura, un fotogramma alla volta. */
+/* Waits for the first key, click or fire pressed after opening, one frame at a time. */
 static void wait_for_input(struct Window *window)
 {
     BOOL fire_was_down = fire_pressed();
@@ -146,7 +146,7 @@ static int show(void)
         return RETURN_FAIL;
     }
     fill_palette();
-    /* Dietro gli altri schermi finché il dipinto non è al suo posto: niente lampi. */
+    /* Behind the other screens until the painting is in place: no flashes. */
     struct Screen *screen = OpenScreenTags(NULL,
         SA_DisplayID, MODE_ID,
         SA_Width, WIDTH, SA_Height, HEIGHT, SA_Depth, DEPTH,
@@ -161,7 +161,7 @@ static int show(void)
     }
     int result = RETURN_FAIL;
     struct BitMap *painting = load_painting(screen->RastPort.BitMap);
-    /* Il puntatore vuoto, una riga trasparente: controllo, dati e fine, in Chip RAM. */
+    /* The empty pointer, one transparent row: control, data and end, in Chip RAM. */
     UWORD *pointer = AllocMem(POINTER_BYTES, MEMF_CHIP | MEMF_CLEAR);
     struct Window *window = OpenWindowTags(NULL,
         WA_CustomScreen, (ULONG)screen,
@@ -188,7 +188,7 @@ static int show(void)
         FreeMem(pointer, POINTER_BYTES);
     }
     if (painting != NULL) {
-        /* La blittata deve essere finita prima di liberare la sorgente. */
+        /* The blit must be finished before freeing the source. */
         WaitBlit();
         FreeBitMap(painting);
     }
@@ -199,7 +199,7 @@ static int show(void)
 int main(void)
 {
     int result = RETURN_FAIL;
-    /* La versione 39 è AmigaOS 3.0, la prima con AGA, AllocBitMap e SA_Colors32. */
+    /* Version 39 is AmigaOS 3.0, the first with AGA, AllocBitMap and SA_Colors32. */
     GfxBase = (struct GfxBase *)OpenLibrary((CONST_STRPTR)"graphics.library", 39);
     IntuitionBase = (struct IntuitionBase *)OpenLibrary((CONST_STRPTR)"intuition.library", 39);
     LowLevelBase = OpenLibrary((CONST_STRPTR)"lowlevel.library", 40);

@@ -1,43 +1,43 @@
-//! Le impostazioni del giocatore (ADR 0013): quanti fiori sono in gioco, quanto in fretta
-//! scendono, in quale arena si gioca e l'audio. Producono le regole della partita e si ricordano
-//! tra una partita e l'altra attraverso la porta [`SettingsStore`].
+//! The player's settings (ADR 0013): how many blossoms are in play, how quickly they come down, in
+//! which arena the game is played and the audio. They produce the game rules and are remembered from
+//! one game to the next through the [`SettingsStore`] port.
 
 use hirahira_core::{Rules, Speed, Varieties, Variety};
 use hirahira_garden::ARENAS;
 
-/// Quanto in fretta scendono le coppie: cinque livelli, dalla brezza alla tempesta.
+/// How quickly the pairs come down: five levels, from the breeze to the storm.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Pace {
-    /// La più lenta.
+    /// The slowest.
     Breeze,
-    /// Lenta.
+    /// Slow.
     Gentle,
-    /// La velocità di sempre.
+    /// The usual speed.
     #[default]
     Steady,
-    /// Veloce.
+    /// Fast.
     Brisk,
-    /// La più veloce.
+    /// The fastest.
     Storm,
 }
 
 impl Pace {
-    /// Tutti i livelli, dal più lento.
+    /// All the levels, from the slowest.
     pub const ALL: [Self; 5] = [Self::Breeze, Self::Gentle, Self::Steady, Self::Brisk, Self::Storm];
 
-    /// Il livello, da 1 a 5.
+    /// The level, from 1 to 5.
     #[must_use]
     pub const fn level(self) -> u8 {
         self as u8 + 1
     }
 
-    /// Il livello `level`, da 1 a 5.
+    /// The level `level`, from 1 to 5.
     #[must_use]
     pub fn from_level(level: u8) -> Option<Self> {
         Self::ALL.get(usize::from(level.checked_sub(1)?)).copied()
     }
 
-    /// Il nome inglese del livello, come lo scrive il menu.
+    /// The English name of the level, as the menu writes it.
     #[must_use]
     pub const fn name(self) -> &'static str {
         match self {
@@ -49,13 +49,13 @@ impl Pace {
         }
     }
 
-    /// Il livello dopo questo; dopo la tempesta si torna alla brezza.
+    /// The level after this one; after the storm it goes back to the breeze.
     #[must_use]
     pub fn next(self) -> Self {
         Self::from_level(self.level() % 5 + 1).unwrap_or_default()
     }
 
-    /// La caduta automatica di questo livello: velocità iniziale, massima e accelerazione.
+    /// The automatic fall of this level: starting speed, top speed and acceleration.
     #[must_use]
     pub const fn speed(self) -> Speed {
         let (start, fastest, every) = match self {
@@ -74,20 +74,20 @@ impl Pace {
     }
 }
 
-/// Le scelte del giocatore.
+/// The player's choices.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Settings {
-    /// Quanti tipi di fiore sono in gioco, da [`Settings::FEWEST`] a [`Settings::MOST`]: le regole
-    /// lo riportano tra i due.
+    /// How many blossom varieties are in play, from [`Settings::FEWEST`] to [`Settings::MOST`]: the
+    /// rules bring it back between the two.
     pub blossoms: u8,
-    /// Quanto in fretta scendono.
+    /// How quickly they come down.
     pub pace: Pace,
-    /// Il suono è acceso.
+    /// The sound is on.
     pub sound: bool,
-    /// I suoni d'ambiente della stagione sono accesi.
+    /// The season's ambient sounds are on.
     pub ambience: bool,
-    /// L'arena, come posizione nel catalogo [`ARENAS`]: la prima è il giardino giapponese. Non
-    /// entra nelle regole: decide che cosa si vede e si sente (ADR 0022).
+    /// The arena, as a position in the [`ARENAS`] catalogue: the first is the Japanese garden. It
+    /// does not enter the rules: it decides what is seen and heard (ADR 0022).
     pub arena: usize,
 }
 
@@ -98,18 +98,18 @@ impl Default for Settings {
 }
 
 impl Settings {
-    /// Il minimo dei fiori in gioco.
+    /// The minimum number of blossoms in play.
     pub const FEWEST: u8 = 2;
-    /// Il massimo dei fiori in gioco.
+    /// The maximum number of blossoms in play.
     pub const MOST: u8 = Variety::COUNT;
 
-    /// Le stesse impostazioni con `count` fiori in gioco, portato tra il minimo e il massimo.
+    /// The same settings with `count` blossoms in play, brought between the minimum and the maximum.
     #[must_use]
     pub fn with_blossoms(self, count: u8) -> Self {
         Self { blossoms: count.clamp(Self::FEWEST, Self::MOST), ..self }
     }
 
-    /// Le regole della partita: i fiori restano gli stessi dall'inizio alla fine.
+    /// The game rules: the blossoms stay the same from start to finish.
     #[must_use]
     pub fn rules(self) -> Rules {
         let blossoms = self.blossoms.clamp(Self::FEWEST, Self::MOST);
@@ -117,10 +117,10 @@ impl Settings {
         Rules { varieties, speed: self.pace.speed(), ..Rules::default() }
     }
 
-    /// Le impostazioni in TOML, da salvare. Senza dipendenze (ADR 0006): scriviamo e leggiamo
-    /// solo il sottoinsieme che serve, chiavi semplici con numeri, valori veri o falsi e il nome
-    /// dell'arena tra virgolette. L'arena si salva con il suo nome nel catalogo, che non cambia
-    /// anche se le arene cambiano ordine.
+    /// The settings in TOML, to be saved. Without dependencies (ADR 0006): we write and read only
+    /// the subset we need, simple keys with numbers, true or false values and the arena name in
+    /// quotes. The arena is saved with its name in the catalogue, which does not change even if the
+    /// arenas change order.
     #[must_use]
     pub fn to_toml(self) -> String {
         let arena = ARENAS.get(self.arena).unwrap_or(&ARENAS[0]).key;
@@ -133,10 +133,10 @@ impl Settings {
         )
     }
 
-    /// Le impostazioni scritte da [`Settings::to_toml`]. Una chiave sconosciuta o un valore
-    /// fuori dai limiti lascia il valore predefinito: un file rovinato non impedisce di giocare.
-    /// Un'arena che il catalogo non ha torna al giardino giapponese. Un file di un'altra versione
-    /// si ignora.
+    /// The settings written by [`Settings::to_toml`]. An unknown key or an out-of-range value
+    /// leaves the default value: a damaged file does not stop anyone from playing. An arena the
+    /// catalogue does not have goes back to the Japanese garden. A file of another version is
+    /// ignored.
     #[must_use]
     pub fn from_toml(text: &str) -> Self {
         let mut settings = Self::default();
@@ -163,23 +163,23 @@ impl Settings {
     }
 }
 
-/// La posizione nel catalogo dell'arena scritta tra virgolette, se il catalogo la conosce.
+/// The catalogue position of the arena written in quotes, if the catalogue knows it.
 fn arena(value: &str) -> Option<usize> {
     let key = value.strip_prefix('"')?.strip_suffix('"')?;
     ARENAS.iter().position(|arena| arena.key == key)
 }
 
-/// Il commento in cima al file delle impostazioni.
-const HEADER: &str = "# Le impostazioni di HiraHira.";
-/// La versione del formato: cambia se cambiano le chiavi.
+/// The comment at the top of the settings file.
+const HEADER: &str = "# HiraHira settings.";
+/// The format version: it changes if the keys change.
 const VERSION: u8 = 1;
 
-/// Dove si ricordano le impostazioni: un file su macOS, lo spazio della pagina nel browser.
+/// Where the settings are remembered: a file on macOS, the page's storage in the browser.
 pub trait SettingsStore {
-    /// Le impostazioni salvate, o quelle predefinite se non ce ne sono.
+    /// The saved settings, or the default ones if there are none.
     fn load(&mut self) -> Settings;
 
-    /// Ricorda le impostazioni per la prossima volta. Se non si può, il gioco continua lo stesso.
+    /// Remembers the settings for next time. If it cannot, the game goes on all the same.
     fn save(&mut self, settings: Settings);
 }
 
@@ -187,7 +187,7 @@ pub trait SettingsStore {
 mod tests {
     use super::*;
 
-    /// Un archivio in memoria, come quelli veri ma senza file.
+    /// An in-memory store, like the real ones but without a file.
     #[derive(Default)]
     struct Memory(Option<String>);
 
@@ -207,7 +207,7 @@ mod tests {
         for blossoms in Settings::FEWEST..=Settings::MOST {
             for pace in Pace::ALL {
                 let rules = Settings { pace, ..Settings::default().with_blossoms(blossoms) }.rules();
-                assert_eq!(rules.validate(), Ok(()), "{blossoms} fiori, {pace:?}");
+                assert_eq!(rules.validate(), Ok(()), "{blossoms} blossoms, {pace:?}");
                 assert_eq!(
                     rules.varieties,
                     Varieties { initial: blossoms, max: blossoms, add_one_every_seasons: 0 }
@@ -254,13 +254,13 @@ mod tests {
         assert_eq!(Settings::default().with_blossoms(9).blossoms, 6);
         assert_eq!(Settings::default().with_blossoms(5).blossoms, 5);
         let wild = Settings { blossoms: 40, ..Settings::default() };
-        assert_eq!(wild.rules().varieties.max, 6, "le regole restano valide anche con un valore assurdo");
+        assert_eq!(wild.rules().varieties.max, 6, "the rules stay valid even with an absurd value");
     }
 
     #[test]
     fn settings_survive_a_save_and_a_load() {
         let mut store = Memory::default();
-        assert_eq!(store.load(), Settings::default(), "la prima volta valgono quelle predefinite");
+        assert_eq!(store.load(), Settings::default(), "the first time the defaults apply");
         let chosen = Settings {
             pace: Pace::Storm,
             sound: false,
@@ -271,20 +271,20 @@ mod tests {
         assert_eq!(store.load(), chosen);
         assert_eq!(
             chosen.to_toml(),
-            "# Le impostazioni di HiraHira.\nversion = 1\nblossoms = 6\npace = 5\nsound = false\nambience = false\narena = \"japanese-garden\"\n"
+            "# HiraHira settings.\nversion = 1\nblossoms = 6\npace = 5\nsound = false\nambience = false\narena = \"japanese-garden\"\n"
         );
     }
 
     #[test]
     fn the_arena_is_saved_by_its_lasting_name() {
-        assert_eq!(Settings::default().arena, 0, "si comincia nel giardino giapponese");
+        assert_eq!(Settings::default().arena, 0, "it starts in the Japanese garden");
         let text = Settings::default().to_toml();
         assert!(text.contains("arena = \"japanese-garden\""), "{text}");
         assert_eq!(Settings::from_toml(&text).arena, 0);
         let lost = Settings { arena: ARENAS.len(), ..Settings::default() };
         assert!(
             lost.to_toml().contains("arena = \"japanese-garden\""),
-            "un'arena che non c'è si salva come la prima"
+            "an arena that does not exist is saved as the first"
         );
     }
 
@@ -295,20 +295,20 @@ mod tests {
             assert_eq!(settings, Settings::default().with_blossoms(3), "arena = {value}");
         }
         let without = Settings::from_toml("version = 1\nblossoms = 5\n");
-        assert_eq!(without.arena, 0, "un file di prima delle arene resta valido");
+        assert_eq!(without.arena, 0, "a file from before the arenas stays valid");
         assert_eq!(without.blossoms, 5);
     }
 
     #[test]
     fn a_damaged_file_keeps_what_it_can_and_defaults_the_rest() {
-        let text = "version = 1\nblossoms = 9\npace=2 # lento\nsound = 7\n  ambience = false\ncolour = 3\nnonsense\nblossoms = \"x\"\n";
+        let text = "version = 1\nblossoms = 9\npace=2 # slow\nsound = 7\n  ambience = false\ncolour = 3\nnonsense\nblossoms = \"x\"\n";
         let settings = Settings::from_toml(text);
         assert_eq!(settings, Settings { pace: Pace::Gentle, ambience: false, ..Settings::default() });
-        assert_eq!(Settings::from_toml("pace = 5"), Settings::default(), "senza versione non si legge");
+        assert_eq!(Settings::from_toml("pace = 5"), Settings::default(), "without a version it is not read");
         assert_eq!(
             Settings::from_toml("version = 2\npace = 5"),
             Settings::default(),
-            "né con un'altra versione"
+            "nor with another version"
         );
         assert_eq!(Settings::from_toml(""), Settings::default());
         assert_eq!(Settings::from_toml("version = 1\npace = 0").pace, Pace::Steady);

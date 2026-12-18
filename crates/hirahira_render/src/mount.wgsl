@@ -1,25 +1,25 @@
-// La montatura del campo e la tavoletta del pannello (ADR 0016), e la carta del menu: un quadrilatero per parte,
-// riempito da campi di distanza in pixel. Tutto è tenue: dentro il campo e attorno ai fiori nulla
-// deve essere più contrastato dei fiori.
+// The mounting of the field and the tablet of the panel (ADR 0016), and the menu paper: one quad per
+// part, filled by distance fields in pixels. Everything is faint: inside the field and around the
+// blossoms nothing must have more contrast than the blossoms.
 
 struct Ornament {
     @location(0) centre: vec2<f32>,
     @location(1) half: vec2<f32>,
     @location(2) size: vec2<f32>,
-    // Il genere e il lato di una cella in pixel.
+    // The kind and the side of a cell in pixels.
     @location(3) kind_cell: vec2<f32>,
     @location(4) shape: vec4<f32>,
     @location(5) extra: vec4<f32>,
     @location(6) colour: vec4<f32>,
     @location(7) accent: vec4<f32>,
-    // Quanto spegnere il colore verso i grigi: in pausa.
-    // Quanto spegnere il colore verso i grigi, in pausa, e quanto si vede tutto.
+    // How much to fade the colour towards the greys: when paused.
+    // How much to fade the colour towards the greys, when paused, and how visible everything is.
     @location(8) grey_opacity: vec2<f32>,
 };
 
 struct Varying {
     @builtin(position) position: vec4<f32>,
-    // La posizione in pixel dal centro, y verso il basso.
+    // The position in pixels from the centre, y downwards.
     @location(0) local: vec2<f32>,
     @location(1) @interpolate(flat) kind_cell: vec2<f32>,
     @location(2) @interpolate(flat) shape: vec4<f32>,
@@ -48,25 +48,25 @@ fn vertex_main(@builtin(vertex_index) index: u32, ornament: Ornament) -> Varying
 @group(0) @binding(0) var brush_texture: texture_2d<f32>;
 @group(0) @binding(1) var brush_sampler: sampler;
 
-// L'ombra portata: un marrone quasi nero.
+// The drop shadow: an almost black brown.
 const SHADOW: vec3<f32> = vec3<f32>(0.08, 0.06, 0.05);
-// L'oro opaco delle strisce e dei filetti, scuro e chiaro.
+// The matt gold of the strips and the hairlines, dark and light.
 const GOLD_DEEP: vec3<f32> = vec3<f32>(0.62, 0.52, 0.36);
 const GOLD_LIGHT: vec3<f32> = vec3<f32>(0.86, 0.76, 0.55);
 const STRIP_OPACITY: f32 = 0.7;
 const HAIRLINE_OPACITY: f32 = 0.55;
-// Quanto si alzano le linee del motivo sulla seta.
+// How much the lines of the motif stand out on the silk.
 const MOTIF_CONTRAST: f32 = 0.33;
-// I fili delle colonne nel velo.
+// The column threads in the veil.
 const THREAD_OPACITY: f32 = 0.05;
-// La lacca del bastone e del rullo: in alto, a metà, in basso.
+// The lacquer of the rod and the roller: top, middle, bottom.
 const LACQUER_TOP: vec3<f32> = vec3<f32>(0.47, 0.36, 0.31);
 const LACQUER_MID: vec3<f32> = vec3<f32>(0.3, 0.22, 0.18);
 const LACQUER_BOTTOM: vec3<f32> = vec3<f32>(0.15, 0.09, 0.06);
-// Il metallo brunito dei pomoli.
+// The burnished metal of the knobs.
 const KNOB_TOP: vec3<f32> = vec3<f32>(0.74, 0.63, 0.43);
 const KNOB_BOTTOM: vec3<f32> = vec3<f32>(0.4, 0.31, 0.2);
-// Il legno in ombra: orlo della tavoletta e foro.
+// The shaded wood: edge of the tablet and hole.
 const WOOD_DARK: vec3<f32> = vec3<f32>(0.33, 0.24, 0.18);
 const WOOD_LIGHT: vec3<f32> = vec3<f32>(0.74, 0.62, 0.52);
 
@@ -74,8 +74,8 @@ const WOOD_LIGHT: vec3<f32> = vec3<f32>(0.74, 0.62, 0.52);
 fn fragment_main(in: Varying) -> @location(0) vec4<f32> {
     let p = in.local;
     let cell = in.kind_cell.y;
-    // Le pennellate danno la trama: alla seta in tondo, al legno allungate in orizzontale come le
-    // venature. Si campionano qui, prima di scegliere il genere.
+    // The brush strokes give the texture: round for the silk, stretched horizontally for the wood
+    // like the grain. They are sampled here, before choosing the kind.
     let weave = textureSample(brush_texture, brush_sampler, p / (1.7 * cell)).r - 0.5;
     let grain = textureSample(brush_texture, brush_sampler, vec2<f32>(p.y / (0.8 * cell), p.x / (5.0 * cell))).r - 0.5;
     var out: vec4<f32>;
@@ -89,13 +89,13 @@ fn fragment_main(in: Varying) -> @location(0) vec4<f32> {
         case 6u: { out = mist(in, p, weave); }
         default: { out = paper(in, p, cell, weave, grain); }
     }
-    // In pausa tutto si spegne verso i grigi, come lo sfondo e i fiori; il colore è premoltiplicato,
-    // quindi anche il suo grigio lo è.
+    // When paused everything fades towards the greys, like the background and the blossoms; the
+    // colour is premultiplied, so its grey is too.
     let grey = dot(out.rgb, vec3<f32>(0.2126, 0.7152, 0.0722));
     return vec4<f32>(mix(out.rgb, vec3<f32>(grey), in.grey.x), out.a) * in.grey.y;
 }
 
-// --- Strumenti -------------------------------------------------------------------------------
+// --- Tools -----------------------------------------------------------------------------------
 
 fn sd_box(p: vec2<f32>, half: vec2<f32>) -> f32 {
     let d = abs(p) - half;
@@ -113,30 +113,30 @@ fn segment(p: vec2<f32>, a: vec2<f32>, b: vec2<f32>) -> f32 {
     return length(pa - ba * h);
 }
 
-// Quanto un pixel è dentro una forma di cui `d` è la distanza dal bordo: un pixel di sfumatura.
+// How far a pixel is inside a shape whose distance from the edge is `d`: one pixel of fade.
 fn fill(d: f32) -> f32 {
     return clamp(0.5 - d, 0.0, 1.0);
 }
 
-// Una linea larga `width` pixel a distanza `d` dal suo asse.
+// A line `width` pixels wide at distance `d` from its axis.
 fn hairline(d: f32, width: f32) -> f32 {
     return clamp(0.5 * width + 0.5 - abs(d), 0.0, 1.0);
 }
 
-// Un colore con opacità sopra ciò che c'è già, tutto premoltiplicato.
+// A colour with opacity over what is already there, all premultiplied.
 fn over(below: vec4<f32>, colour: vec3<f32>, alpha: f32) -> vec4<f32> {
     return vec4<f32>(colour * alpha, alpha) + below * (1.0 - alpha);
 }
 
-// Un'ombra morbida della forma di distanza `d`, larga `blur`.
+// A soft shadow of the shape with distance `d`, `blur` wide.
 fn shadow(d: f32, blur: f32, strength: f32) -> vec4<f32> {
     let alpha = strength * (1.0 - smoothstep(-0.3 * blur, blur, d));
     return vec4<f32>(SHADOW * alpha, alpha);
 }
 
-// --- I motivi della seta: la distanza dalla linea più vicina, in pixel ----------------------
+// --- The silk motifs: the distance from the nearest line, in pixels -------------------------
 
-// Asanoha: una griglia di triangoli; da ogni vertice un raggio verso il centro del triangolo.
+// Asanoha: a grid of triangles; from every vertex a ray towards the centre of the triangle.
 fn asanoha(p: vec2<f32>, side: f32) -> f32 {
     let h = side * 0.8660254;
     let v = p.y / h;
@@ -158,7 +158,7 @@ fn asanoha(p: vec2<f32>, side: f32) -> f32 {
     return min(edges, rays);
 }
 
-// Seigaiha: file di cupole sfalsate, ognuna con quattro archi; quelle più in basso coprono le altre.
+// Seigaiha: rows of staggered domes, each with four arcs; the lower ones cover the others.
 fn seigaiha(p: vec2<f32>, radius: f32) -> f32 {
     let step = 0.5 * radius;
     let row = floor(p.y / step);
@@ -179,7 +179,7 @@ fn seigaiha(p: vec2<f32>, radius: f32) -> f32 {
     return 1e4;
 }
 
-// Shippō: cerchi su una griglia quadrata, ognuno passa per il centro dei quadrati vicini.
+// Shippō: circles on a square grid, each passing through the centre of the neighbouring squares.
 fn shippo(p: vec2<f32>, spacing: f32) -> f32 {
     let radius = spacing * 0.70710677;
     let base = floor(p / spacing) * spacing;
@@ -191,7 +191,7 @@ fn shippo(p: vec2<f32>, spacing: f32) -> f32 {
     return best;
 }
 
-// Un esagono con i lati piatti in alto e in basso; `apothem` è la distanza dei lati dal centro.
+// A hexagon with flat sides at the top and bottom; `apothem` is the distance of the sides from the centre.
 fn sd_hexagon(p: vec2<f32>, apothem: f32) -> f32 {
     let k = vec3<f32>(-0.8660254, 0.5, 0.57735027);
     var q = abs(p);
@@ -200,7 +200,7 @@ fn sd_hexagon(p: vec2<f32>, apothem: f32) -> f32 {
     return length(q) * sign(q.y);
 }
 
-// Kikkō: esagoni affiancati, ognuno con un esagono più piccolo dentro.
+// Kikkō: hexagons side by side, each with a smaller hexagon inside.
 fn kikko(p: vec2<f32>, radius: f32) -> f32 {
     let apothem = radius * 0.8660254;
     let column = round(p.x / (1.5 * radius));
@@ -231,10 +231,10 @@ fn motif(p: vec2<f32>, which: f32, cell: f32) -> f32 {
     return hairline(d, 0.8);
 }
 
-// --- Le parti ---------------------------------------------------------------------------------
+// --- The parts --------------------------------------------------------------------------------
 
-// La seta attorno al campo: ombra, seta velata con il motivo, il cielo che schiarisce verso il
-// campo, le strisce dorate sopra e sotto, i filetti.
+// The silk around the field: shadow, veiled silk with the motif, the sky that lightens towards the
+// field, the golden strips above and below, the hairlines.
 fn silk(in: Varying, p: vec2<f32>, cell: f32, weave: f32) -> vec4<f32> {
     let outer = in.shape.xy;
     let hole = in.shape.zw;
@@ -248,7 +248,7 @@ fn silk(in: Varying, p: vec2<f32>, cell: f32, weave: f32) -> vec4<f32> {
     let lines = mix(motif(p, in.extra.y, cell), motif(p, in.extra.z, cell), in.extra.w);
     var colour = in.colour.rgb * (1.0 + 0.07 * weave);
     colour = mix(colour, min(colour * 1.15 + 0.07, vec3<f32>(1.0)), lines * MOTIF_CONTRAST);
-    // Il cielo del rotolo: sopra il campo la seta schiarisce verso i fiori, come nebbia.
+    // The sky of the scroll: above the field the silk lightens towards the blossoms, like fog.
     let sky_top = -outer.y;
     let sky_bottom = in.extra.x - hole.y - strip;
     let rise = clamp((p.y - sky_top) / (sky_bottom - sky_top), 0.0, 1.0);
@@ -258,7 +258,7 @@ fn silk(in: Varying, p: vec2<f32>, cell: f32, weave: f32) -> vec4<f32> {
     let inside = fill(d_outer) * clamp(d_hole + 0.5, 0.0, 1.0);
     out = over(out, colour, in.colour.a * inside);
 
-    // Le strisce ichimonji: oro opaco con un broccato di puntini.
+    // The ichimonji strips: matt gold with a brocade of dots.
     let band = vec2<f32>(outer.x - 0.06 * cell, 0.5 * strip);
     let top = q.y + hole.y + 0.5 * strip;
     let bottom = q.y - hole.y - 0.5 * strip;
@@ -270,15 +270,15 @@ fn silk(in: Varying, p: vec2<f32>, cell: f32, weave: f32) -> vec4<f32> {
     let gold = mix(GOLD_DEEP, GOLD_LIGHT, 0.25 + 0.5 * brocade) * (1.0 + 0.1 * weave);
     out = over(out, gold, STRIP_OPACITY * cover);
 
-    // I filetti: attorno a campo e strisce, e appena dentro l'orlo della seta, più spento.
+    // The hairlines: around the field and the strips, and just inside the edge of the silk, dimmer.
     let frame = hairline(sd_box(q, hole + vec2<f32>(0.0, strip)), 1.0);
     out = over(out, GOLD_LIGHT, HAIRLINE_OPACITY * frame);
     out = over(out, GOLD_DEEP, 0.5 * HAIRLINE_OPACITY * hairline(d_outer + 0.5, 1.0));
     return out;
 }
 
-// Il velo dentro il campo: un'ombra tinta, più densa verso gli orli e sotto la seta, con i fili
-// delle colonne appena visibili.
+// The veil inside the field: a tinted shade, denser towards the edges and under the silk, with the
+// column threads barely visible.
 fn veil(in: Varying, p: vec2<f32>, cell: f32) -> vec4<f32> {
     let half = in.shape.xy;
     let inside = fill(sd_box(p, half));
@@ -293,7 +293,7 @@ fn veil(in: Varying, p: vec2<f32>, cell: f32) -> vec4<f32> {
     return out * inside;
 }
 
-// Il bastone e il rullo: una capsula laccata, con un riflesso lungo.
+// The rod and the roller: a lacquered capsule, with a long highlight.
 fn rod(in: Varying, p: vec2<f32>, cell: f32) -> vec4<f32> {
     let half = in.shape.xy;
     let radius = half.y;
@@ -305,7 +305,7 @@ fn rod(in: Varying, p: vec2<f32>, cell: f32) -> vec4<f32> {
     return over(out, colour, fill(sd_round_box(p, half, radius)));
 }
 
-// Un pomolo: metallo brunito, con il riflesso in alto.
+// A knob: burnished metal, with the highlight at the top.
 fn knob(in: Varying, p: vec2<f32>, cell: f32) -> vec4<f32> {
     let half = in.shape.xy;
     let radius = 0.6 * min(half.x, half.y);
@@ -317,28 +317,27 @@ fn knob(in: Varying, p: vec2<f32>, cell: f32) -> vec4<f32> {
     return over(out, WOOD_DARK, 0.4 * hairline(sd_round_box(p, half, radius) + 0.5, 0.8));
 }
 
-// La sagoma della tavoletta: un rettangolo con gli angoli in basso arrotondati sotto un tetto a
-// due falde.
+// The silhouette of the tablet: a rectangle with rounded bottom corners under a gabled roof.
 fn sd_ema(p: vec2<f32>, half: vec2<f32>, roof: f32, radius: f32) -> f32 {
     let normal = normalize(vec2<f32>(roof, half.x));
     let slope = dot(vec2<f32>(abs(p.x), p.y + half.y), vec2<f32>(normal.x, -normal.y));
     return max(sd_round_box(p, half, radius), slope);
 }
 
-// La tavoletta: ombra, legno venato, orlo scuro, tettuccio con il suo filo chiaro, il foro.
+// The tablet: shadow, grained wood, dark edge, little roof with its light trim, the hole.
 fn ema(in: Varying, p: vec2<f32>, cell: f32, grain: f32) -> vec4<f32> {
     let half = in.shape.xy;
     let roof = in.shape.z;
     let radius = in.shape.w;
     let d = sd_ema(p, half, roof, radius);
     var out = shadow(sd_ema(p - vec2<f32>(0.0, 0.04 * cell), half, roof, radius), 0.16 * cell, 0.32);
-    // Venature: le pennellate allungate e un'onda fine che ondeggia appena.
+    // Grain: the stretched brush strokes and a fine wave that undulates slightly.
     let wave = sin((p.y + 0.06 * cell * sin(p.x / (0.9 * cell))) * 6.2831853 / (0.085 * cell));
     let colour = in.colour.rgb * (1.0 + 0.2 * grain + 0.012 * wave);
     out = over(out, colour, in.colour.a * fill(d));
     out = over(out, WOOD_DARK, 0.35 * hairline(d + 0.5, 1.0));
 
-    // Il tettuccio: una fascia lungo le falde che sporge di poco oltre l'orlo.
+    // The little roof: a band along the slopes that juts out a little beyond the edge.
     let band = in.extra.y;
     let lip = 0.05 * cell;
     let normal = normalize(vec2<f32>(roof, half.x));
@@ -348,13 +347,13 @@ fn ema(in: Varying, p: vec2<f32>, cell: f32, grain: f32) -> vec4<f32> {
     out = over(out, in.accent.rgb * shade * (1.0 + 0.1 * grain), fill(cap));
     out = over(out, WOOD_LIGHT, 0.5 * fill(cap + 0.5) * hairline(slope + band, 0.8));
 
-    // Il foro del cordino.
+    // The hole for the cord.
     let hole = length(p - vec2<f32>(0.0, in.extra.x - half.y)) - 0.045 * cell;
     return over(out, WOOD_DARK * 0.6, 0.9 * fill(hole));
 }
 
-// Una sede incavata: il legno in ombra, più scuro sotto l'orlo in alto, con un filo di luce in
-// basso dove l'incavo risale.
+// A recessed seat: the shaded wood, darker under the top edge, with a thread of light at the
+// bottom where the recess rises again.
 fn niche(in: Varying, p: vec2<f32>, cell: f32, grain: f32) -> vec4<f32> {
     let half = in.shape.xy;
     let radius = in.shape.z;
@@ -366,7 +365,7 @@ fn niche(in: Varying, p: vec2<f32>, cell: f32, grain: f32) -> vec4<f32> {
     return over(out, WOOD_LIGHT, 0.45 * lower * hairline(d + 0.5, 1.0));
 }
 
-// La foschia della riga nascosta: densa contro le strisce dorate, svanisce scendendo nel campo.
+// The haze of the hidden row: dense against the golden strips, it fades going down into the field.
 fn mist(in: Varying, p: vec2<f32>, weave: f32) -> vec4<f32> {
     let half = in.shape.xy;
     let t = clamp((p.y + half.y) / (2.0 * half.y), 0.0, 1.0);
@@ -375,9 +374,9 @@ fn mist(in: Varying, p: vec2<f32>, weave: f32) -> vec4<f32> {
     return vec4<f32>(in.colour.rgb * alpha, alpha);
 }
 
-// La carta del menu (washi): avorio con le fibre, appena più scura verso l'orlo. Una velatura del
-// colore della stagione segna la riga scelta: una banda morbida, con l'orlo mosso dalle pennellate
-// come un acquerello, che svanisce verso i lati.
+// The menu paper (washi): ivory with fibres, slightly darker towards the edge. A wash of the
+// season's colour marks the chosen row: a soft band, with its edge ruffled by the brush strokes
+// like a watercolour, that fades towards the sides.
 fn paper(in: Varying, p: vec2<f32>, cell: f32, weave: f32, grain: f32) -> vec4<f32> {
     let half = in.shape.xy;
     let d = sd_box(p, half);

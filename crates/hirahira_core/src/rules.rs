@@ -1,136 +1,136 @@
-//! Le regole parametriche della partita. Le durate sono in tick: il gioco ne esegue 60 al secondo.
+//! The parametric rules of the game. Durations are in ticks: the game runs 60 of them per second.
 
 use crate::board::Clears;
 use crate::geometry::COLUMNS;
 use crate::variety::Variety;
 
-/// Tutte le regole di una partita. [`Rules::default`] è la partita rilassata dell'MVP.
+/// All the rules of a game. [`Rules::default`] is the relaxed game of the MVP.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Rules {
-    /// Quanti fiori uguali collegati formano un gruppo.
+    /// How many connected identical blossoms form a group.
     pub group_size: u8,
-    /// Quanti tipi di fiore sono in gioco.
+    /// How many blossom varieties are in play.
     pub varieties: Varieties,
-    /// La velocità della caduta automatica.
+    /// The speed of the automatic fall.
     pub speed: Speed,
-    /// Le durate delle fasi della partita.
+    /// The durations of the game's phases.
     pub timing: Timing,
-    /// La ripetizione dello spostamento a pulsante tenuto.
+    /// The repetition of the shift while a button is held.
     pub auto_repeat: AutoRepeat,
-    /// Quando cambia la stagione.
+    /// When the season changes.
     pub seasons: Seasons,
-    /// I boccioli con la brina nella partita in singolo.
+    /// The buds with frost in the single-player game.
     pub frost: Frost,
-    /// Il punteggio.
+    /// The score.
     pub scoring: Scoring,
 }
 
-/// Quanti tipi di fiore sono in gioco.
+/// How many blossom varieties are in play.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Varieties {
-    /// I tipi all'inizio della partita.
+    /// The varieties at the start of the game.
     pub initial: u8,
-    /// I tipi al massimo, fino a [`Variety::COUNT`].
+    /// The maximum varieties, up to [`Variety::COUNT`].
     pub max: u8,
-    /// Ogni quante stagioni entra un tipo in più; zero: mai.
+    /// Every how many seasons one more variety comes in; zero: never.
     pub add_one_every_seasons: u16,
 }
 
-/// La velocità della caduta automatica, in tick per riga.
+/// The speed of the automatic fall, in ticks per row.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Speed {
-    /// La velocità all'inizio.
+    /// The speed at the start.
     pub start_ticks_per_row: u16,
-    /// La velocità massima.
+    /// The maximum speed.
     pub fastest_ticks_per_row: u16,
-    /// Di quanto accelera a ogni passo.
+    /// How much it speeds up at each step.
     pub faster_by_ticks: u16,
-    /// Ogni quante coppie accelera; zero: mai.
+    /// Every how many pairs it speeds up; zero: never.
     pub every_pieces: u16,
 }
 
-/// Le durate delle fasi della partita.
+/// The durations of the game's phases.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Timing {
-    /// Tick per riga quando si scende più veloce.
+    /// Ticks per row when dropping faster.
     pub soft_drop_ticks_per_row: u16,
-    /// Tick in cui la coppia appoggiata si può ancora muovere prima di fermarsi.
+    /// Ticks in which the landed pair can still move before it stops.
     pub lock_delay_ticks: u16,
-    /// Quante volte uno spostamento o una rotazione rimanda il blocco della coppia appoggiata.
+    /// How many times a shift or a rotation postpones the lock of the landed pair.
     pub max_lock_resets: u8,
-    /// Tick per riga dei fiori che cadono dopo un blocco o una raffica.
+    /// Ticks per row of the blossoms that fall after a lock or a gust.
     pub settle_ticks_per_row: u16,
-    /// Durata di una raffica che porta via i fiori.
+    /// Duration of a gust that carries the blossoms away.
     pub clear_ticks: u16,
-    /// Durata della raffica che spazza il campo a fine stagione.
+    /// Duration of the gust that sweeps the field at the end of the season.
     pub sweep_ticks: u16,
 }
 
-/// La ripetizione dello spostamento a pulsante tenuto.
+/// The repetition of the shift while a button is held.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct AutoRepeat {
-    /// Tick prima della prima ripetizione.
+    /// Ticks before the first repetition.
     pub delay_ticks: u16,
-    /// Tick tra una ripetizione e l'altra.
+    /// Ticks between one repetition and the next.
     pub interval_ticks: u16,
 }
 
-/// Quando cambia la stagione, oltre che a campo pieno.
+/// When the season changes, besides when the field is full.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Seasons {
-    /// Ogni quante catene cambia la stagione; zero: solo a campo pieno.
+    /// Every how many chains the season changes; zero: only when the field is full.
     pub chains_per_season: u16,
 }
 
-/// I boccioli con la brina nella partita in singolo.
+/// The buds with frost in the single-player game.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Frost {
-    /// Se cadono.
+    /// Whether they fall.
     pub enabled: bool,
-    /// Ogni quante coppie cadono.
+    /// Every how many pairs they fall.
     pub every_pieces: u16,
-    /// Quanti ne cadono ogni volta, al massimo uno per colonna.
+    /// How many fall each time, at most one per column.
     pub count: u8,
 }
 
-/// Il punteggio di una raffica: fiori × punti per fiore × moltiplicatore. Il moltiplicatore somma i
-/// bonus di catena, di gruppo e di varietà, ed è almeno 1. Oltre la fine di una tabella vale
-/// l'ultimo valore.
+/// The score of a gust: blossoms × points per blossom × multiplier. The multiplier adds up the
+/// chain, group and variety bonuses, and is at least 1. Beyond the end of a table the last value
+/// applies.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Scoring {
-    /// Punti per fiore portato via.
+    /// Points per blossom carried away.
     pub points_per_blossom: u16,
-    /// Bonus per anello della catena, dal primo.
+    /// Bonus per link of the chain, from the first.
     pub chain_bonus: [u16; 12],
-    /// Bonus per gruppo, dalla grandezza minima in su.
+    /// Bonus per group, from the minimum size up.
     pub group_bonus: [u16; 8],
-    /// Bonus per tipi diversi nella stessa raffica, da uno in su.
+    /// Bonus for different varieties in the same gust, from one up.
     pub variety_bonus: [u16; 5],
 }
 
-/// Regole incoerenti.
+/// Inconsistent rules.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum RulesError {
-    /// Un gruppo deve avere almeno due fiori.
+    /// A group must have at least two blossoms.
     GroupTooSmall,
-    /// I tipi iniziali vanno da 1 al massimo, che non supera [`Variety::COUNT`].
+    /// The initial varieties go from 1 to the maximum, which does not exceed [`Variety::COUNT`].
     VarietiesOutOfRange,
-    /// La velocità massima deve essere almeno un tick e non più lenta di quella iniziale.
+    /// The maximum speed must be at least one tick and not slower than the initial one.
     SpeedOutOfRange,
-    /// Le durate per riga, delle raffiche e della ripetizione devono essere almeno un tick.
+    /// The durations per row, of the gusts and of the repetition must be at least one tick.
     ZeroDuration,
-    /// Cadono al massimo [`COLUMNS`] boccioli con la brina, e ogni almeno una coppia.
+    /// At most [`COLUMNS`] buds with frost fall, and every at least one pair.
     FrostOutOfRange,
 }
 
 impl core::fmt::Display for RulesError {
     fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         formatter.write_str(match self {
-            Self::GroupTooSmall => "un gruppo deve avere almeno due fiori",
-            Self::VarietiesOutOfRange => "tipi di fiore fuori dai limiti",
-            Self::SpeedOutOfRange => "velocità fuori dai limiti",
-            Self::ZeroDuration => "una durata è zero",
-            Self::FrostOutOfRange => "brina fuori dai limiti",
+            Self::GroupTooSmall => "a group must have at least two blossoms",
+            Self::VarietiesOutOfRange => "blossom varieties out of range",
+            Self::SpeedOutOfRange => "speed out of range",
+            Self::ZeroDuration => "a duration is zero",
+            Self::FrostOutOfRange => "frost out of range",
         })
     }
 }
@@ -170,11 +170,11 @@ impl Default for Rules {
 }
 
 impl Rules {
-    /// Controlla che le regole siano coerenti.
+    /// Checks that the rules are consistent.
     ///
     /// # Errors
     ///
-    /// Il primo [`RulesError`] trovato.
+    /// The first [`RulesError`] found.
     pub const fn validate(&self) -> Result<(), RulesError> {
         if self.group_size < 2 {
             return Err(RulesError::GroupTooSmall);
@@ -205,7 +205,7 @@ impl Rules {
 }
 
 impl Varieties {
-    /// Quanti tipi sono in gioco dopo `seasons_passed` stagioni.
+    /// How many varieties are in play after `seasons_passed` seasons.
     #[must_use]
     pub fn active(&self, seasons_passed: u16) -> u8 {
         let added = seasons_passed.checked_div(self.add_one_every_seasons).unwrap_or(0);
@@ -215,7 +215,7 @@ impl Varieties {
 }
 
 impl Speed {
-    /// Tick per riga della caduta automatica dopo `pieces` coppie.
+    /// Ticks per row of the automatic fall after `pieces` pairs.
     #[must_use]
     pub fn ticks_per_row(&self, pieces: u32) -> u16 {
         let steps = pieces.checked_div(u32::from(self.every_pieces)).unwrap_or(0);
@@ -226,7 +226,7 @@ impl Speed {
 }
 
 impl Frost {
-    /// Vero se dopo `pieces` coppie cadono i boccioli con la brina.
+    /// True if the buds with frost fall after `pieces` pairs.
     #[must_use]
     pub fn is_due(&self, pieces: u32) -> bool {
         self.enabled && self.every_pieces != 0 && pieces.is_multiple_of(u32::from(self.every_pieces))
@@ -263,11 +263,11 @@ mod tests {
     #[test]
     fn errors_explain_themselves() {
         let messages = [
-            (RulesError::GroupTooSmall, "un gruppo deve avere almeno due fiori"),
-            (RulesError::VarietiesOutOfRange, "tipi di fiore fuori dai limiti"),
-            (RulesError::SpeedOutOfRange, "velocità fuori dai limiti"),
-            (RulesError::ZeroDuration, "una durata è zero"),
-            (RulesError::FrostOutOfRange, "brina fuori dai limiti"),
+            (RulesError::GroupTooSmall, "a group must have at least two blossoms"),
+            (RulesError::VarietiesOutOfRange, "blossom varieties out of range"),
+            (RulesError::SpeedOutOfRange, "speed out of range"),
+            (RulesError::ZeroDuration, "a duration is zero"),
+            (RulesError::FrostOutOfRange, "frost out of range"),
         ];
         for (error, message) in messages {
             assert_eq!(error.to_string(), message);
@@ -392,7 +392,7 @@ mod tests {
     #[test]
     fn chain_group_and_variety_bonuses_add_up() {
         let clears = board(&["aaaaa", "bbbbe"]).find_clears(4);
-        // 9 fiori × 10 × (catena 16 + gruppi 2 + 0 + varietà 3)
+        // 9 blossoms × 10 × (chain 16 + groups 2 + 0 + variety 3)
         assert_eq!(scoring().points(&clears, 3, 4), 9 * 10 * 21);
     }
 
@@ -402,7 +402,7 @@ mod tests {
             "a.....", "a.....", "a.....", "a.....", "a.....", "a.....", "a.....", "a.....", "aaa...",
         ])
         .find_clears(4);
-        // 11 fiori: gruppo oltre la tabella (5), catena oltre la tabella (32)
+        // 11 blossoms: group beyond the table (5), chain beyond the table (32)
         assert_eq!(scoring().points(&clears, 20, 4), 11 * 10 * (32 + 5));
     }
 

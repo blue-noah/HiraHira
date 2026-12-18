@@ -1,8 +1,8 @@
-//! Le regole di HiraHira.
+//! The rules of HiraHira.
 //!
-//! Il core è deterministico: a parità di regole, seme e pulsanti premuti a ogni tick, la partita è
-//! identica su qualsiasi macchina. Non usa la libreria standard, non alloca memoria, non usa numeri in
-//! virgola mobile e non ha dipendenze (ADR 0003).
+//! The core is deterministic: given the same rules, seed and buttons pressed on each tick, the game is
+//! identical on any machine. It does not use the standard library, does not allocate memory, does not
+//! use floating-point numbers and has no dependencies (ADR 0003).
 
 #![cfg_attr(not(test), no_std)]
 

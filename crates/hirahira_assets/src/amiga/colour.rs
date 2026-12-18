@@ -1,47 +1,47 @@
-//! I colori: sRGB a 8 bit, luce lineare e Oklab, lo spazio in cui le distanze somigliano a quelle
-//! che vede l'occhio. Le riduzioni si fanno in luce lineare, le scelte dei colori in Oklab.
+//! Colours: 8-bit sRGB, linear light and Oklab, the space where distances resemble those the eye
+//! sees. Reductions are done in linear light, colour choices in Oklab.
 
-/// Un colore in sRGB a 8 bit per canale.
+/// A colour in sRGB with 8 bits per channel.
 pub type Rgb = [u8; 3];
 
-/// Un colore in Oklab: luminosità e due assi di tinta.
+/// A colour in Oklab: lightness and two hue axes.
 pub type Lab = [f32; 3];
 
-/// Il valore lineare di un canale sRGB da 0 a 1.
+/// The linear value of an sRGB channel from 0 to 1.
 #[must_use]
 pub fn to_linear(value: f32) -> f32 {
     if value <= 0.040_45 { value / 12.92 } else { ((value + 0.055) / 1.055).powf(2.4) }
 }
 
-/// Il canale sRGB da 0 a 1 di un valore lineare.
+/// The sRGB channel from 0 to 1 of a linear value.
 #[must_use]
 pub fn from_linear(value: f32) -> f32 {
     let value = value.clamp(0.0, 1.0);
     if value <= 0.003_130_8 { value * 12.92 } else { 1.055 * value.powf(1.0 / 2.4) - 0.055 }
 }
 
-/// Il colore a 8 bit in luce lineare.
+/// The 8-bit colour in linear light.
 #[must_use]
 pub fn linear(rgb: Rgb) -> [f32; 3] {
     rgb.map(|channel| to_linear(f32::from(channel) / 255.0))
 }
 
-/// Il colore in luce lineare a 8 bit, arrotondato.
+/// The colour in linear light as 8 bits, rounded.
 #[must_use]
 pub fn rgb(linear: [f32; 3]) -> Rgb {
     linear.map(|channel| byte(from_linear(channel)))
 }
 
-/// Un valore da 0 a 1 in un byte, arrotondato.
+/// A value from 0 to 1 in a byte, rounded.
 #[must_use]
-#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "tra 0 e 255")]
+#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "between 0 and 255")]
 pub fn byte(value: f32) -> u8 {
     (value.clamp(0.0, 1.0) * 255.0).round() as u8
 }
 
-/// Un colore in luce lineare in Oklab.
+/// A colour in linear light as Oklab.
 #[must_use]
-#[allow(clippy::many_single_char_names, reason = "i nomi delle formule di Oklab")]
+#[allow(clippy::many_single_char_names, reason = "the names of the Oklab formulas")]
 pub fn oklab([r, g, b]: [f32; 3]) -> Lab {
     let l = 0.412_221_46 * r + 0.536_332_55 * g + 0.051_445_995 * b;
     let m = 0.211_903_5 * r + 0.680_699_5 * g + 0.107_396_96 * b;
@@ -54,9 +54,9 @@ pub fn oklab([r, g, b]: [f32; 3]) -> Lab {
     ]
 }
 
-/// Un colore Oklab in luce lineare.
+/// An Oklab colour in linear light.
 #[must_use]
-#[allow(clippy::many_single_char_names, reason = "i nomi delle formule di Oklab")]
+#[allow(clippy::many_single_char_names, reason = "the names of the Oklab formulas")]
 pub fn from_oklab([lightness, a, b]: Lab) -> [f32; 3] {
     let l = lightness + 0.396_337_78 * a + 0.215_803_76 * b;
     let m = lightness - 0.105_561_346 * a - 0.063_854_17 * b;
@@ -69,27 +69,27 @@ pub fn from_oklab([lightness, a, b]: Lab) -> [f32; 3] {
     ]
 }
 
-/// Un colore a 8 bit in Oklab.
+/// An 8-bit colour as Oklab.
 #[must_use]
 pub fn lab(rgb: Rgb) -> Lab {
     oklab(linear(rgb))
 }
 
-/// Un colore Oklab a 8 bit.
+/// An Oklab colour as 8 bits.
 #[must_use]
 pub fn rgb_of(lab: Lab) -> Rgb {
     rgb(from_oklab(lab))
 }
 
-/// Il quadrato della distanza tra due colori Oklab.
+/// The square of the distance between two Oklab colours.
 #[must_use]
 pub fn distance(first: Lab, second: Lab) -> f32 {
     let [a, b, c] = [first[0] - second[0], first[1] - second[1], first[2] - second[2]];
     a * a + b * b + c * c
 }
 
-/// L'indice del colore di `palette` più vicino a `colour`; il primo, a parità. Zero se la
-/// tavolozza è vuota.
+/// The index of the colour in `palette` nearest to `colour`; the first one, on a tie. Zero if the
+/// palette is empty.
 #[must_use]
 pub fn nearest(palette: &[Lab], colour: Lab) -> usize {
     let mut best = (0, f32::INFINITY);
@@ -102,7 +102,7 @@ pub fn nearest(palette: &[Lab], colour: Lab) -> usize {
     best.0
 }
 
-/// Il colore tra `from` e `to`: `t` va da 0 a 1.
+/// The colour between `from` and `to`: `t` goes from 0 to 1.
 #[must_use]
 pub fn mix(from: Lab, to: Lab, t: f32) -> Lab {
     [0, 1, 2].map(|axis| from[axis] + (to[axis] - from[axis]) * t)
@@ -130,7 +130,7 @@ mod tests {
     fn dark_values_stay_on_the_straight_part_of_the_srgb_curve() {
         assert!((to_linear(0.02) - 0.02 / 12.92).abs() < 1e-7);
         assert!((from_linear(0.001) - 0.012_92).abs() < 1e-6);
-        assert!((from_linear(2.0) - 1.0).abs() < 1e-6, "la luce oltre il bianco resta bianca");
+        assert!((from_linear(2.0) - 1.0).abs() < 1e-6, "light beyond white stays white");
     }
 
     #[test]

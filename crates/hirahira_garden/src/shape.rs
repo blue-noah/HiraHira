@@ -1,24 +1,24 @@
-//! Le forme dei petali e delle parti del centro: contorni chiusi di curve di Bézier (ADR 0010).
+//! The shapes of the petals and of the centre parts: closed outlines of Bézier curves (ADR 0010).
 //!
-//! Ogni forma è stellata rispetto a un punto interno, il nucleo: ogni raggio che parte dal nucleo
-//! esce dal contorno una volta sola. Così il renderer la tassella con anelli verso il nucleo. Le
-//! forme dei petali hanno la base in (0, 0) e la punta verso (0, 1); quelle centrate stanno in un
-//! cerchio di raggio 1 attorno all'origine.
+//! Each shape is star-shaped with respect to an inner point, the kernel: every ray leaving the
+//! kernel crosses the outline only once. So the renderer tessellates it with rings towards the
+//! kernel. Petal shapes have their base at (0, 0) and their tip towards (0, 1); centred ones sit in
+//! a circle of radius 1 around the origin.
 
-/// Un punto, in unità del petalo: y verso l'alto.
+/// A point, in petal units: y goes up.
 pub type Point = [f32; 2];
 
-/// Un tratto del contorno, dal punto in cui finisce il precedente.
+/// A stretch of the outline, from the point where the previous one ends.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Segment {
-    /// Un segmento dritto fino al punto.
+    /// A straight segment up to the point.
     Line(Point),
-    /// Una curva di Bézier cubica: due punti di controllo e la fine.
+    /// A cubic Bézier curve: two control points and the end.
     Cubic(Point, Point, Point),
 }
 
 impl Segment {
-    /// Il punto in cui finisce il tratto.
+    /// The point where the stretch ends.
     #[must_use]
     pub const fn end(self) -> Point {
         match self {
@@ -27,62 +27,62 @@ impl Segment {
     }
 }
 
-/// Il contorno chiuso di una forma: torna al punto di partenza.
+/// The closed outline of a shape: it returns to the starting point.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Outline {
-    /// Il punto di partenza.
+    /// The starting point.
     pub start: Point,
-    /// I tratti, nell'ordine.
+    /// The stretches, in order.
     pub segments: &'static [Segment],
-    /// Il nucleo: un punto interno da cui si vede tutto il contorno.
+    /// The kernel: an inner point from which the whole outline is visible.
     pub kernel: Point,
-    /// L'altezza del colore della base e quella del colore della punta.
+    /// The height of the base colour and that of the tip colour.
     pub gradient: (f32, f32),
-    /// In quanti tratti dritti si spezza ogni curva.
+    /// Into how many straight stretches each curve is broken.
     pub steps: u8,
 }
 
-/// Le forme dei petali e delle parti del centro.
+/// The shapes of the petals and of the centre parts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Shape {
-    /// Il petalo del sakura, con la tacca in punta.
+    /// The sakura petal, with the notch at the tip.
     Notched,
-    /// Un petalo tondo, largo a metà.
+    /// A round petal, widest at the middle.
     Round,
-    /// Un petalo a nastro, lungo e largo quasi uguale fino alla punta tonda.
+    /// A ribbon petal, long and of almost even width up to the round tip.
     Ribbon,
-    /// Un petalo corto e carnoso, tondo con una punta appena accennata: le squame di una rosetta.
+    /// A short, fleshy petal, round with a barely hinted tip: the scales of a rosette.
     Scale,
-    /// Un fiorellino di un grappolo, quasi un uovo, centrato.
+    /// A floret of a cluster, almost an egg, centred.
     Floret,
-    /// Un cerchio di raggio 1, centrato.
+    /// A circle of radius 1, centred.
     Dot,
-    /// Un filo dalla base alla punta, largo 1.
+    /// A thread from the base to the tip, 1 wide.
     Filament,
-    /// Una foglia: appuntita alla base e in punta, larga a metà.
+    /// A leaf: pointed at the base and at the tip, widest at the middle.
     Leaf,
-    /// Una stellina a quattro punte, centrata, di raggio 1.
+    /// A small four-pointed star, centred, of radius 1.
     Star,
-    /// Un petalo a ventaglio: stretto alla base, largo e tondo in punta.
+    /// A fan petal: narrow at the base, wide and round at the tip.
     Fan,
-    /// Un petalo largo con l'orlo ondulato in tre lobi: peonia, foglie del cavolo.
+    /// A wide petal with a wavy edge in three lobes: peony, cabbage leaves.
     Ruffle,
-    /// Un petalo largo con tre denti in punta: il cosmo.
+    /// A wide petal with three teeth at the tip: the cosmos.
     Toothed,
-    /// Una campana vista di fianco, attaccata alla base, con la bocca svasata e cinque punte.
+    /// A bell seen from the side, attached at the base, with a flared mouth and five points.
     Bell,
-    /// Un'urna vista di fianco: pancia tonda e bocca stretta con un orlo minuto.
+    /// An urn seen from the side: a round belly and a narrow mouth with a tiny rim.
     Urn,
-    /// Un petalo ovale che finisce a punta: loto, iris, narciso.
+    /// An oval petal ending in a point: lotus, iris, daffodil.
     Pointed,
-    /// Un fiorellino a quattro lobi tondi, centrato: l'ortensia.
+    /// A floret with four round lobes, centred: the hydrangea.
     Quatrefoil,
-    /// Un fiorellino increspato a sei lobi, centrato: la lagerstroemia.
+    /// A ruffled six-lobed floret, centred: the crape myrtle.
     Crinkle,
 }
 
 impl Shape {
-    /// Tutte le forme, nell'ordine dei loro triangoli nel buffer della GPU.
+    /// All the shapes, in the order of their triangles in the GPU buffer.
     pub const ALL: [Self; 17] = [
         Self::Notched,
         Self::Round,
@@ -103,13 +103,13 @@ impl Shape {
         Self::Crinkle,
     ];
 
-    /// La posizione della forma in [`Shape::ALL`].
+    /// The position of the shape in [`Shape::ALL`].
     #[must_use]
     pub const fn index(self) -> usize {
         self as usize
     }
 
-    /// Il contorno della forma.
+    /// The outline of the shape.
     #[must_use]
     pub const fn outline(self) -> &'static Outline {
         match self {
@@ -134,12 +134,12 @@ impl Shape {
     }
 }
 
-/// Un petalo dalla base in (0, 0) alla punta in (0, 1), con il nucleo a metà.
+/// A petal from the base at (0, 0) to the tip at (0, 1), with the kernel halfway.
 const fn petal(segments: &'static [Segment], steps: u8) -> Outline {
     Outline { start: [0.0, 0.0], segments, kernel: [0.0, 0.5], gradient: (0.0, 1.0), steps }
 }
 
-/// Una forma centrata nell'origine, di raggio 1.
+/// A shape centred on the origin, of radius 1.
 const fn centred(start: Point, segments: &'static [Segment], steps: u8) -> Outline {
     Outline { start, segments, kernel: [0.0, 0.0], gradient: (-1.0, 1.0), steps }
 }
@@ -197,7 +197,7 @@ const FLORET: Outline = Outline {
     steps: 7,
 };
 
-/// Il cerchio con quattro curve: il punto di controllo sta a 0,5523 del raggio.
+/// The circle with four curves: the control point lies at 0.5523 of the radius.
 const ARC: f32 = 0.552_284_8;
 const DOT: Outline = centred(
     [0.0, -1.0],
@@ -229,7 +229,7 @@ const LEAF: Outline = petal(
     7,
 );
 
-/// La stellina: quattro punte unite da curve che passano vicino al centro.
+/// The small star: four points joined by curves that pass close to the centre.
 const STAR: Outline = centred(
     [0.0, 1.0],
     &[
@@ -351,7 +351,7 @@ const CRINKLE: Outline = centred(
 mod tests {
     use super::*;
 
-    /// Il contorno spezzato grossolanamente: le fini dei tratti e i punti a metà delle curve.
+    /// The outline roughly broken up: the ends of the stretches and the points along the curves.
     fn samples(outline: &Outline) -> Vec<Point> {
         let mut points = Vec::new();
         let mut pen = outline.start;
@@ -397,8 +397,8 @@ mod tests {
                 .collect();
             let positive = turns.iter().filter(|turn| **turn > 0.0).count();
             let negative = turns.iter().filter(|turn| **turn < 0.0).count();
-            assert!(positive == 0 || negative == 0, "{shape:?}: il contorno gira sempre nello stesso verso");
-            assert_eq!(positive + negative, turns.len(), "{shape:?}: nessun tratto punta al nucleo");
+            assert!(positive == 0 || negative == 0, "{shape:?}: the outline always turns the same way");
+            assert_eq!(positive + negative, turns.len(), "{shape:?}: no stretch points at the kernel");
         }
     }
 
@@ -419,9 +419,9 @@ mod tests {
             let outline = shape.outline();
             let centred = outline.kernel == [0.0, 0.0];
             let reach = samples(outline).iter().map(|point| point[0].hypot(point[1])).fold(0.0, f32::max);
-            assert!(reach <= 1.2, "{shape:?} sta nel suo cerchio: {reach}");
+            assert!(reach <= 1.2, "{shape:?} fits in its circle: {reach}");
             if !centred && shape != Shape::Floret {
-                assert!(outline.start[1] <= 0.0 && outline.gradient.0 <= 0.0, "{shape:?} parte dalla base");
+                assert!(outline.start[1] <= 0.0 && outline.gradient.0 <= 0.0, "{shape:?} starts at the base");
             }
         }
     }

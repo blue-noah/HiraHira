@@ -1,26 +1,26 @@
-//! Disegna il menu appeso davanti a una partita in pausa, in ogni stagione e con una riga scelta
-//! diversa, e il rotolo a metà mentre si srotola:
+//! Draws the menu hanging in front of a paused game, in every season and with a different row
+//! chosen, and the scroll halfway through unrolling:
 //!
-//! - `menu-spring.png`: Blossoms, con tre in gioco;
-//! - `menu-spring-pace.png`: Pace, alla tempesta: il segno › è appena accennato;
-//! - `menu-summer.png`: Pace, alla brezza;
+//! - `menu-spring.png`: Blossoms, with three in play;
+//! - `menu-spring-pace.png`: Pace, at storm: the › mark is barely sketched;
+//! - `menu-summer.png`: Pace, at breeze;
 //! - `menu-autumn.png`: Play;
-//! - `menu-winter.png`: Ambience, spenti: l'uccellino dorme;
-//! - `menu-winter-sound.png`: Sound, spento;
-//! - `menu-unrolling.png`: il rotolo a metà, con la tavoletta che sta svanendo;
-//! - `menu-portrait.png` (Blossoms) e `menu-portrait-winter.png` (Ambience, spenti): su un
-//!   telefono in verticale, 390 × 844 punti a 3 pixel per punto.
+//! - `menu-winter.png`: Ambience, off: the little bird is asleep;
+//! - `menu-winter-sound.png`: Sound, off;
+//! - `menu-unrolling.png`: the scroll halfway, with the tablet fading out;
+//! - `menu-portrait.png` (Blossoms) and `menu-portrait-winter.png` (Ambience, off): on a
+//!   phone held upright, 390 × 844 points at 3 pixels per point.
 //!
-//! E con un catalogo di prova di due arene, il giardino giapponese e un'isola nel Mediterraneo,
-//! la carta con la riga Garden e l'atlante (ADR 0022):
+//! And with a test catalogue of two arenas, the Japanese garden and an island in the Mediterranean,
+//! the map with the Garden row and the atlas (ADR 0022):
 //!
-//! - `menu-atlas.png`: Garden, sul Giappone, d'inverno;
-//! - `menu-atlas-sicily.png`: Garden, spostato a ovest sull'isola;
-//! - `menu-atlas-portrait.png`: Garden, sul telefono in verticale.
+//! - `menu-atlas.png`: Garden, on Japan, in winter;
+//! - `menu-atlas-sicily.png`: Garden, moved west onto the island;
+//! - `menu-atlas-portrait.png`: Garden, on the phone held upright.
 //!
-//! `cargo run --release -p hirahira_render --example menu -- <cartella> [larghezza altezza]`
+//! `cargo run --release -p hirahira_render --example menu -- <folder> [width height]`
 
-#[allow(dead_code, reason = "qui serve solo il giocatore automatico")]
+#[allow(dead_code, reason = "only the automatic player is needed here")]
 mod autoplay;
 
 use std::path::{Path, PathBuf};
@@ -30,7 +30,7 @@ use autoplay::player;
 use hirahira_game::{Background, Menu, Pace, Press, Session, Settings, TICK};
 use hirahira_garden::{ARENAS, Arena, JAPANESE_GARDEN, Place, Season};
 
-/// Il catalogo di prova: il giardino giapponese e un'isola nel Mediterraneo con le sue stagioni.
+/// The test catalogue: the Japanese garden and an island in the Mediterranean with its seasons.
 const TWO: &[Arena] = &[
     JAPANESE_GARDEN,
     Arena {
@@ -43,13 +43,13 @@ const TWO: &[Arena] = &[
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let arguments: Vec<String> = std::env::args().skip(1).collect();
-    let out = PathBuf::from(arguments.first().ok_or("manca la cartella")?);
+    let out = PathBuf::from(arguments.first().ok_or("missing folder")?);
     let width = arguments.get(1).map_or(Ok(2400), |value| value.parse())?;
     let height = arguments.get(2).map_or(Ok(1600), |value| value.parse())?;
     std::fs::create_dir_all(&out)?;
 
-    // Una partita giocata per un po', poi in pausa: il colore si è spento.
-    let first = Season::new(0, 0).ok_or("manca il giardino giapponese")?;
+    // A game played for a while, then paused: the colour has faded.
+    let first = Season::new(0, 0).ok_or("missing Japanese garden")?;
     let mut session = Session::new(Settings::default().rules(), 2026, first)?;
     for tick in 1..=60 * 40 {
         session.advance(TICK, player(&session, tick));
@@ -66,7 +66,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let portrait = (390 * 3, 844 * 3);
     let garden = [Press::Up, Press::Up, Press::Up];
     let west = [Press::Up, Press::Up, Press::Up, Press::Left];
-    let japan = |index| Season::new(0, index).ok_or("manca la stagione");
+    let japan = |index| Season::new(0, index).ok_or("missing season");
     let (spring, summer, autumn, winter) = (japan(0)?, japan(1)?, japan(2)?, japan(3)?);
     let shots: [Shot; 12] = [
         (spring, "spring", &blossoms, 3.4, wide, ARENAS),
@@ -105,8 +105,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
-/// Una foto: la stagione, il nome, i tasti premuti, i secondi lasciati passare, la finestra e le
-/// arene del catalogo.
+/// A shot: the season, the name, the keys pressed, the seconds let pass, the window and the
+/// arenas of the catalogue.
 type Shot<'a> = (Season, &'a str, &'a [Press], f32, (u32, u32), &'static [Arena]);
 
 fn save(path: &Path, pixels: &[u8], width: u32, height: u32) -> Result<(), Box<dyn std::error::Error>> {

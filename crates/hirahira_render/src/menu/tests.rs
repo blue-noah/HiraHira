@@ -1,4 +1,4 @@
-#![allow(clippy::float_cmp, reason = "i valori attesi sono calcolati con le stesse operazioni")]
+#![allow(clippy::float_cmp, reason = "the expected values are computed with the same operations")]
 
 use core::time::Duration;
 
@@ -10,13 +10,13 @@ use crate::font::GLYPHS;
 use crate::ink::Stroke;
 use crate::text::Line;
 
-/// Le stagioni del giardino giapponese.
+/// The seasons of the Japanese garden.
 const SPRING: Season = japan(0);
 const SUMMER: Season = japan(1);
 const AUTUMN: Season = japan(2);
 const WINTER: Season = japan(3);
 
-/// La stagione `index` del giardino giapponese.
+/// The season `index` of the Japanese garden.
 const fn japan(index: usize) -> Season {
     Season::new(0, index).unwrap()
 }
@@ -33,7 +33,7 @@ fn layout() -> Layout {
     Layout::new(1200, 800)
 }
 
-/// Il menu dell'avvio, srotolato, dopo questi tasti e il tempo di arrivare dove vanno.
+/// The start-up menu, unrolled, after these keys and the time to get where they lead.
 fn view(presses: &[Press]) -> MenuView {
     let mut menu = Menu::new(Settings::default());
     menu.advance(Duration::from_secs(1));
@@ -43,10 +43,10 @@ fn view(presses: &[Press]) -> MenuView {
     for _ in 0..60 {
         menu.advance(Duration::from_millis(50));
     }
-    menu.view().expect("il menu si vede")
+    menu.view().expect("the menu is visible")
 }
 
-/// La forma di un ornamento in pixel, senza il margine.
+/// The shape of an ornament in pixels, without the margin.
 fn shape(layout: &Layout, ornament: &Ornament) -> Rect {
     let window = layout.window;
     let x = (ornament.centre[0] + 1.0) * window.width / 2.0;
@@ -69,7 +69,7 @@ fn the_menu_is_a_scroll_with_paper_two_columns_and_its_rod_roller_and_knobs_in_f
     assert_eq!(kinds(&drawing.behind), [Kind::Silk, Kind::Paper, Kind::Niche, Kind::Niche]);
     assert_eq!(kinds(&drawing.front), [Kind::Rod, Kind::Rod, Kind::Knob, Kind::Knob]);
     assert!(drawing.cords.iter().all(|mark| mark.stroke == Stroke::Cord));
-    assert!(drawing.cords.iter().any(|mark| mark.to[1] < 0.0), "appeso a un chiodo sopra la finestra");
+    assert!(drawing.cords.iter().any(|mark| mark.to[1] < 0.0), "hung on a nail above the window");
 }
 
 #[test]
@@ -80,10 +80,10 @@ fn the_paper_hangs_in_the_middle_of_the_window_inside_the_silk() {
     assert!(close(paper.x + paper.width / 2.0, 600.0) && close(paper.y + paper.height / 2.0, 400.0));
     assert!(close(paper.width, 2.0 * Plan::PLAIN.paper().half_width * layout.cell));
     assert!(close(paper.height, 2.0 * Plan::PLAIN.paper().half_height * layout.cell));
-    assert_eq!(silk.shape[2..], [paper.width / 2.0, paper.height / 2.0], "il buco della seta è la carta");
+    assert_eq!(silk.shape[2..], [paper.width / 2.0, paper.height / 2.0], "the silk's hole is the paper");
     let outer = shape(&layout, &silk);
     assert!(outer.x < paper.x && outer.y < paper.y && outer.width > paper.width);
-    assert!(outer.y > 0.0 && outer.y + outer.height < layout.window.height, "sta nella finestra");
+    assert!(outer.y > 0.0 && outer.y + outer.height < layout.window.height, "it fits in the window");
 }
 
 #[test]
@@ -96,9 +96,9 @@ fn the_paper_takes_the_light_of_the_season_and_a_wash_marks_the_chosen_row() {
     let [red, green, blue] = cord(AUTUMN);
     assert_eq!(paper.accent, [red, green, blue, WASH_OPACITY]);
     let band = Plan::PLAIN.band(Row::Pace);
-    assert!(close(paper.extra[0], -band.y * layout.cell), "verso il basso dal centro della carta");
+    assert!(close(paper.extra[0], -band.y * layout.cell), "downwards from the centre of the paper");
     assert!(close(paper.extra[1], WASH_SHARE * band.half_height * layout.cell));
-    assert!(paper.extra[1] < band.half_height * layout.cell, "più bassa della riga");
+    assert!(paper.extra[1] < band.half_height * layout.cell, "lower than the row");
 }
 
 #[test]
@@ -127,8 +127,8 @@ fn the_scroll_unrolls_from_under_its_rod_and_everything_is_cut_where_the_roller_
     let [full, middle, none] = [&open, &half, &closed].map(|view| draw(&layout, &settled(SPRING), view));
     let roller = |drawing: &Drawing| shape(&layout, &drawing.front[1]);
     let rod = shape(&layout, &full.front[0]);
-    assert_eq!(rod, shape(&layout, &none.front[0]), "il bastone resta dov'è");
-    assert!(close(roller(&none).y, rod.y + rod.height), "arrotolato, il rullo sta sotto il bastone");
+    assert_eq!(rod, shape(&layout, &none.front[0]), "the rod stays where it is");
+    assert!(close(roller(&none).y, rod.y + rod.height), "rolled up, the roller sits below the rod");
     assert!(roller(&none).y < roller(&middle).y && roller(&middle).y < roller(&full).y);
     let paper = shape(&layout, &full.behind[1]);
     assert!(close(roller(&full).y, paper.y + paper.height + ROLLER_TOP * layout.cell));
@@ -160,8 +160,8 @@ fn flowers_are_cut_by_the_roller_and_the_petal_and_the_pair_by_their_columns_too
     assert_eq!(petal, open.petal);
     assert_eq!(position, at(open.petal.x, open.petal.y));
     let fall = shape(&layout, &drawing.behind[2]);
-    assert!(close(clip.y, fall.y) && close(clip.height, fall.height), "sopra e sotto, la sua colonna");
-    assert!(clip.x == drawing.reveal.x && clip.width == drawing.reveal.width, "ai lati, niente");
+    assert!(close(clip.y, fall.y) && close(clip.height, fall.height), "above and below, its column");
+    assert!(clip.x == drawing.reveal.x && clip.width == drawing.reveal.width, "at the sides, nothing");
     let column = shape(&layout, &drawing.behind[3]);
     for ((position, sprite, clip), expected) in drawing.sprites[7..].iter().zip(open.pair) {
         assert_eq!(*sprite, expected);
@@ -169,7 +169,7 @@ fn flowers_are_cut_by_the_roller_and_the_petal_and_the_pair_by_their_columns_too
         assert!(close(clip.y, column.y) && close(clip.height, column.height) && close(clip.x, column.x));
     }
     let rolled = draw(&layout, &settled(SPRING), &MenuView { unrolled: 0.2, ..open });
-    assert_eq!(rolled.sprites[8].2.height, 0.0, "finché il rullo non arriva alla colonna non si vede");
+    assert_eq!(rolled.sprites[8].2.height, 0.0, "until the roller reaches the column it is not visible");
 }
 
 #[test]
@@ -177,9 +177,9 @@ fn as_many_leaves_as_the_pace_are_green_the_others_barely_there() {
     let layout = layout();
     let drawing = draw(&layout, &settled(SPRING), &view(&[]));
     let leaves = &drawing.painted[1..6];
-    assert!(drawing.painted[0].body == BARK, "prima il rametto");
+    assert!(drawing.painted[0].body == BARK, "the twig first");
     let lit: Vec<bool> = leaves.iter().map(|leaf| leaf.body == LEAF_GREEN).collect();
-    assert_eq!(lit, [true, true, true, false, false], "la velocità di sempre ha tre foglie");
+    assert_eq!(lit, [true, true, true, false, false], "the usual speed has three leaves");
     assert!(leaves[0].opacity > leaves[4].opacity);
     assert_eq!(leaves[4].body, SHADE);
     for leaf in leaves {
@@ -189,7 +189,7 @@ fn as_many_leaves_as_the_pace_are_green_the_others_barely_there() {
     }
 }
 
-/// I tratti dell'uccellino: dopo il rametto, le foglie, il ramo con i rametti e le gemme.
+/// The little bird's strokes: after the twig, the leaves, the branch with the twigs and the buds.
 fn bird(drawing: &Drawing) -> &[Mark] {
     let flower = 6;
     &drawing.painted[6 + 5..drawing.painted.len() - flower]
@@ -201,7 +201,7 @@ fn the_branch_has_two_twigs_with_buds_in_the_colour_of_the_season() {
     let branch = &drawing.painted[6..11];
     assert!(branch[..3].iter().all(|mark| mark.body == BARK));
     assert!(branch[3..].iter().all(|mark| mark.body == cord(WINTER)));
-    assert!(branch[0].width > branch[1].width, "il ramo è più grosso dei rametti");
+    assert!(branch[0].width > branch[1].width, "the branch is thicker than the twigs");
 }
 
 #[test]
@@ -211,37 +211,34 @@ fn an_awake_bird_opens_its_eye_and_sings_while_a_sleeping_one_hides_its_head_und
     let asleep = view(&[Press::Up, Press::Up, Press::Left]);
     let [open, closed] = [&awake, &asleep].map(|view| draw(&layout, &settled(AUTUMN), view));
     let [open, closed] = [bird(&open), bird(&closed)];
-    assert_eq!(open.len(), closed.len(), "gli stessi tratti, accesi o spenti");
+    assert_eq!(open.len(), closed.len(), "the same strokes, on or off");
     let opacity = |marks: &[Mark], colour: [f32; 3]| -> f32 {
         marks.iter().filter(|mark| mark.body == colour).map(|mark| mark.opacity).sum()
     };
-    assert!(opacity(open, MOON) < 1e-3 && opacity(closed, MOON) > 1.0, "la luna sorge su chi dorme");
+    assert!(opacity(open, MOON) < 1e-3 && opacity(closed, MOON) > 1.0, "the moon rises over the sleeper");
     let ring = |marks: &[Mark]| marks.iter().filter(|mark| mark.body == EYE_RING).count();
-    assert_eq!(ring(open), ARC_PIECES as usize, "l'anello bianco del mejiro");
+    assert_eq!(ring(open), ARC_PIECES as usize, "the mejiro's white ring");
     assert_eq!(ring(closed), ARC_PIECES as usize);
-    assert!(
-        opacity(open, EYE_RING) > 1.0 && opacity(closed, EYE_RING) < 0.05,
-        "nel sonno l'occhio è nascosto"
-    );
-    assert!(opacity(open, INK) > opacity(closed, INK), "occhio, becco e canto si spengono nel sonno");
-    // Sveglio è verde oliva; addormentato le stesse piume sono più grigie, in una palla.
+    assert!(opacity(open, EYE_RING) > 1.0 && opacity(closed, EYE_RING) < 0.05, "in sleep the eye is hidden");
+    assert!(opacity(open, INK) > opacity(closed, INK), "eye, beak and song fade out in sleep");
+    // Awake it is olive green; asleep the same feathers are greyer, in a ball.
     assert!(opacity(open, OLIVE) > 1.0 && opacity(closed, OLIVE) < 0.05);
     let olive_grey = mix(OLIVE, SLEEP_GREY, SLEEP_GREYING);
-    assert!(opacity(closed, olive_grey) > 1.0 && opacity(open, olive_grey) < 0.05, "dormendo si fa grigio");
+    assert!(opacity(closed, olive_grey) > 1.0 && opacity(open, olive_grey) < 0.05, "sleeping it turns grey");
     let ball: Vec<&Mark> = closed
         .iter()
         .filter(|mark| mark.body == olive_grey && mark.stroke == Stroke::Cord && mark.opacity > 0.5)
         .collect();
     let widest = ball.iter().map(|mark| mark.width).fold(0.0, f32::max);
-    assert!(widest > 0.5 * BIRD_SCALE * layout.cell, "una palla di piume larga mezza cella");
+    assert!(widest > 0.5 * BIRD_SCALE * layout.cell, "a ball of feathers half a cell wide");
     for mark in ball.iter().filter(|mark| mark.width == widest) {
         let length = (mark.to[0] - mark.from[0]).hypot(mark.to[1] - mark.from[1]);
-        assert!((length - mark.width).abs() < 1e-3, "tonda: lunga quanto è larga");
+        assert!((length - mark.width).abs() < 1e-3, "round: as long as it is wide");
     }
     let moon: Vec<&Mark> = closed.iter().filter(|mark| mark.body == MOON).collect();
     assert_eq!(moon.len(), usize::from(MOON_PIECES) * ARC_PIECES as usize);
     let widest = moon.iter().map(|mark| mark.width).fold(0.0, f32::max);
-    assert!(moon[0].width < widest, "la falce si assottiglia alle punte");
+    assert!(moon[0].width < widest, "the crescent thins at the tips");
 }
 
 #[test]
@@ -254,9 +251,9 @@ fn a_small_flower_in_the_colour_of_the_season_marks_the_chosen_row_from_the_left
     assert!(flower[..5].iter().all(|petal| petal.body == cord(SUMMER)));
     for petal in &flower[..5] {
         let reach = (petal.to[0] - centre[0]).hypot(petal.to[1] - centre[1]);
-        assert!(reach < 0.1 * layout.cell, "ogni petalo finisce al cuore del fiorellino");
+        assert!(reach < 0.1 * layout.cell, "every petal ends at the heart of the little flower");
     }
-    assert!(close(flower[5].from[0], centre[0]), "il bottone d'oro sta al centro");
+    assert!(close(flower[5].from[0], centre[0]), "the golden button sits at the centre");
 }
 
 #[test]
@@ -282,19 +279,19 @@ fn on_a_wide_window_the_menu_has_the_cells_of_the_board() {
 
 #[test]
 fn on_a_phone_held_upright_the_menu_grows_to_fill_most_of_the_width_and_stays_centred() {
-    // Un iPhone in verticale: 390 × 844 punti, 3 pixel per punto.
+    // An iPhone in portrait: 390 × 844 points, 3 pixels per point.
     let layout = Layout::new(390 * 3, 844 * 3);
     assert!(layout.is_stacked());
     let grown = menu_layout(&layout, Plan::PLAIN);
-    assert!(grown.cell > 1.15 * layout.cell, "più grande delle celle del campo");
+    assert!(grown.cell > 1.15 * layout.cell, "larger than the field's cells");
     let drawing = draw(&layout, &settled(SPRING), &view(&[]));
     let window = layout.window;
     let paper = shape(&layout, &drawing.behind[1]);
     let centre = [paper.x + paper.width / 2.0, paper.y + paper.height / 2.0];
-    assert!(close(centre[0], window.width / 2.0) && close(centre[1], window.height / 2.0), "al centro");
+    assert!(close(centre[0], window.width / 2.0) && close(centre[1], window.height / 2.0), "at the centre");
     let outer = shape(&layout, &drawing.behind[0]);
-    assert!(outer.width < NARROW_SHARE * window.width, "ci sta, con un margine ai lati");
-    assert!(outer.width > 0.75 * window.width, "e prende quasi tutta la larghezza");
+    assert!(outer.width < NARROW_SHARE * window.width, "it fits, with a margin at the sides");
+    assert!(outer.width > 0.75 * window.width, "and takes almost the whole width");
     assert!(outer.y > 0.0 && outer.y + outer.height < window.height);
 }
 
@@ -318,23 +315,23 @@ fn a_disk_is_two_round_squares_turned_by_an_eighth() {
     let centre = sheet.at(0.0, 0.0);
     for mark in &marks {
         assert_eq!((mark.stroke, mark.body, mark.opacity), (Stroke::Cord, MOON, 0.7));
-        assert!(close(mark.width, layout.cell), "largo quanto il diametro");
+        assert!(close(mark.width, layout.cell), "as wide as the diameter");
         let middle = [f32::midpoint(mark.from[0], mark.to[0]), f32::midpoint(mark.from[1], mark.to[1])];
         assert!(close(middle[0], centre[0]) && close(middle[1], centre[1]));
         let length = (mark.to[0] - mark.from[0]).hypot(mark.to[1] - mark.from[1]);
-        assert!(close(length, layout.cell), "lungo quanto è largo");
+        assert!(close(length, layout.cell), "as long as it is wide");
     }
     let turn = |mark: &Mark| (mark.to[1] - mark.from[1]).atan2(mark.to[0] - mark.from[0]);
     assert!(close(turn(&marks[1]) - turn(&marks[0]), PI / 4.0));
 }
 
-/// Le lettere che il menu scrive, con il carattere di ognuna.
+/// The letters the menu writes, with the character of each.
 fn written(drawing: &Drawing) -> Vec<(char, Letter)> {
     drawing.letters.iter().map(|letter| (GLYPHS[letter.glyph].code, *letter)).collect()
 }
 
-/// Il testo scritto sulla linea di base `y`, da sinistra a destra, con l'opacità di ogni lettera: i
-/// segni ‹ ›, un po' più grandi, hanno la linea di base appena più in basso.
+/// The text written on the baseline `y`, from left to right, with the opacity of every letter: the
+/// ‹ › signs, a little larger, have their baseline slightly lower.
 fn line_at(drawing: &Drawing, y: f32) -> Vec<(char, f32)> {
     let mut letters: Vec<(char, Letter)> =
         written(drawing).into_iter().filter(|(_, letter)| (letter.origin[1] - y).abs() < 4.0).collect();
@@ -346,7 +343,7 @@ fn text_of(letters: &[(char, f32)]) -> String {
     letters.iter().map(|(code, _)| code).collect()
 }
 
-/// La linea di base, in pixel, di una riga di testo alto `size` celle centrata su `y` della carta.
+/// The baseline, in pixels, of a line of text `size` cells tall centred on `y` of the paper.
 fn baseline(layout: &Layout, y: f32, size: f32) -> f32 {
     400.0 - y * layout.cell + CAP_HEIGHT / UNITS_PER_EM / 2.0 * size * layout.cell
 }
@@ -360,7 +357,7 @@ fn the_title_is_written_faintly_in_the_middle_above_the_rows() {
     assert_eq!(codes, MenuView::TITLE);
     let size = TITLE_SIZE * layout.cell;
     let width = Line::new(MenuView::TITLE, TITLE_TRACKING).width * size;
-    assert!(close(title[0].origin[0], 600.0 - width / 2.0), "centrato");
+    assert!(close(title[0].origin[0], 600.0 - width / 2.0), "centred");
     assert!(
         title
             .iter()
@@ -385,7 +382,7 @@ fn every_row_writes_its_name_on_the_left_and_its_value_in_the_middle_of_the_sign
     let letters = written(&drawing);
     let first =
         |code: char| letters.iter().find(|(other, _)| *other == code).map(|(_, letter)| *letter).unwrap();
-    assert!(close(first('B').origin[0], 600.0 + MenuView::LABEL_X * layout.cell), "il nome comincia lì");
+    assert!(close(first('B').origin[0], 600.0 + MenuView::LABEL_X * layout.cell), "the name starts there");
     let size = TEXT_SIZE * layout.cell;
     let steady = Line::new("Steady", 0.0).width * size;
     assert!(close(first('S').origin[0], 600.0 + MenuView::VALUE_X * layout.cell - steady / 2.0));
@@ -405,7 +402,7 @@ fn the_chosen_row_is_written_in_full_ink_and_the_others_fade() {
         let expected = if row == Row::Pace { TEXT_FULL } else { TEXT_FADED };
         assert!(words.iter().all(|opacity| close(*opacity, expected)), "{row:?}: {words:?}");
     }
-    assert!(drawing.letters.iter().all(|letter| letter.colour == INK), "inchiostro");
+    assert!(drawing.letters.iter().all(|letter| letter.colour == INK), "ink");
 }
 
 #[test]
@@ -418,11 +415,11 @@ fn the_signs_frame_only_the_chosen_value_and_barely_show_at_the_end_of_the_scale
         .filter(|(code, _)| !code.is_ascii())
         .map(|(code, letter)| (code, letter.opacity))
         .collect();
-    assert_eq!(signs.len(), 2, "solo attorno al valore della riga scelta");
-    assert!(close(signs[0].1, SIGN_OPEN), "meno di sei si può");
-    assert!(close(signs[1].1, SIGN_SHUT), "più di sei no");
+    assert_eq!(signs.len(), 2, "only around the value of the chosen row");
+    assert!(close(signs[0].1, SIGN_OPEN), "less than six is allowed");
+    assert!(close(signs[1].1, SIGN_SHUT), "more than six is not");
     let play = draw(&layout, &settled(SPRING), &view(&[]));
-    assert!(written(&play).iter().all(|(code, _)| code.is_ascii()), "\"Play\" non ha valore né segni");
+    assert!(written(&play).iter().all(|(code, _)| code.is_ascii()), "\"Play\" has no value or signs");
 }
 
 #[test]
@@ -439,16 +436,16 @@ fn every_letter_stays_on_the_paper_and_is_cut_by_the_roller() {
     }
 }
 
-/// La distanza in pixel tra un punto e un riquadro: zero se ci sta dentro.
+/// The distance in pixels between a point and a box: zero if it lies inside.
 fn distance([x, y]: [f32; 2], rect: Rect) -> f32 {
     let dx = (rect.x - x).max(x - rect.x - rect.width).max(0.0);
     let dy = (rect.y - y).max(y - rect.y - rect.height).max(0.0);
     dx.hypot(dy)
 }
 
-/// Quanto l'inchiostro di un tratto resta lontano da un riquadro, in pixel: la sua forma va da
-/// `from` a `to` lungo il tratto e per `width` di traverso. Conta il contorno e la linea di mezzo,
-/// perché anche un riquadro tutto dentro la forma la tocca.
+/// How far the ink of a stroke stays from a box, in pixels: its shape goes from `from` to `to`
+/// along the stroke and `width` across. Both the outline and the middle line count, because a box
+/// entirely inside the shape touches it too.
 fn gap(mark: &Mark, rect: Rect) -> f32 {
     let along = [mark.to[0] - mark.from[0], mark.to[1] - mark.from[1]];
     let length = along[0].hypot(along[1]).max(1e-6);
@@ -464,7 +461,7 @@ fn gap(mark: &Mark, rect: Rect) -> f32 {
         .fold(f32::MAX, f32::min)
 }
 
-/// Il riquadro in pixel dell'inchiostro di una lettera, dai punti del suo contorno.
+/// The box in pixels of a letter's ink, from the points of its contour.
 fn letter_box(letter: &Letter) -> Option<Rect> {
     let points = GLYPHS[letter.glyph].contours.iter().flat_map(|contour| contour.iter());
     let points: Vec<[f32; 2]> = points
@@ -510,9 +507,9 @@ fn no_picture_touches_the_words_or_the_signs_awake_or_asleep_wide_or_upright() {
     let mut touching = Vec::new();
     for layout in [layout(), Layout::new(390 * 3, 844 * 3)] {
         let cell = menu_layout(&layout, Plan::PLAIN).cell;
-        // Un po' d'aria tra l'inchiostro delle parole e quello delle immagini.
+        // A little air between the ink of the words and that of the pictures.
         let air = 0.06 * cell;
-        // In più momenti: le foglie ondeggiano, l'uccellino respira, il petalo e la coppia cadono.
+        // At several moments: the leaves sway, the little bird breathes, the petal and the pair fall.
         for (presses, moment) in
             cases.iter().flat_map(|presses| (0..12_u64).map(move |moment| (presses, moment)))
         {
@@ -525,12 +522,12 @@ fn no_picture_touches_the_words_or_the_signs_awake_or_asleep_wide_or_upright() {
             for _ in 0..moment {
                 menu.advance(Duration::from_millis(230));
             }
-            let drawing = draw(&layout, &settled(WINTER), &menu.view().expect("il menu si vede"));
+            let drawing = draw(&layout, &settled(WINTER), &menu.view().expect("the menu is visible"));
             let words: Vec<Rect> = drawing.letters.iter().filter_map(letter_box).collect();
             for mark in drawing.painted.iter().filter(|mark| mark.opacity > 0.02) {
                 for word in &words {
                     if gap(mark, *word) <= air {
-                        touching.push(format!("{presses:?}: {mark:?} tocca {word:?}"));
+                        touching.push(format!("{presses:?}: {mark:?} touches {word:?}"));
                     }
                 }
             }
@@ -538,7 +535,7 @@ fn no_picture_touches_the_words_or_the_signs_awake_or_asleep_wide_or_upright() {
                 .sprites
                 .iter()
                 .map(|([x, y], sprite, clip)| {
-                    // Lo sprite, tagliato dove lo taglia il disegno.
+                    // The sprite, clipped where the drawing clips it.
                     let half = sprite.scale_x.max(sprite.scale_y) * cell / 2.0;
                     let (left, top) = ((x - half).max(clip.x), (y - half).max(clip.y));
                     let right = (x + half).min(clip.x + clip.width);
@@ -551,7 +548,7 @@ fn no_picture_touches_the_words_or_the_signs_awake_or_asleep_wide_or_upright() {
             for picture in &pictures {
                 for word in &words {
                     if overlap(*picture, *word, air) {
-                        touching.push(format!("{presses:?}: {picture:?} tocca {word:?}"));
+                        touching.push(format!("{presses:?}: {picture:?} touches {word:?}"));
                     }
                 }
             }
@@ -560,9 +557,9 @@ fn no_picture_touches_the_words_or_the_signs_awake_or_asleep_wide_or_upright() {
     assert!(touching.is_empty(), "{}", touching.join("\n"));
 }
 
-// --- L'atlante, con un catalogo di prova di due arene --------------------------------------------
+// --- The atlas, with a test catalogue of two arenas ----------------------------------------------
 
-/// Un'arena di prova nel Mediterraneo, con le stagioni del giardino giapponese.
+/// A test arena in the Mediterranean, with the seasons of the Japanese garden.
 const MEDITERRANEAN: hirahira_garden::Arena = hirahira_garden::Arena {
     key: "test-mediterranean",
     name: "Sicily",
@@ -571,23 +568,23 @@ const MEDITERRANEAN: hirahira_garden::Arena = hirahira_garden::Arena {
 };
 const TWO: &[hirahira_garden::Arena] = &[hirahira_garden::JAPANESE_GARDEN, MEDITERRANEAN];
 
-/// Il menu tra due arene, srotolato e fermo.
+/// The menu with two arenas, unrolled and still.
 fn atlas_view(settings: Settings) -> MenuView {
     let mut menu = Menu::with_arenas(settings, TWO);
     for _ in 0..60 {
         menu.advance(Duration::from_millis(50));
     }
-    menu.view().expect("il menu si vede")
+    menu.view().expect("the menu is visible")
 }
 
-/// I puntini della terra dell'atlante.
+/// The land dots of the atlas.
 fn land() -> usize {
     LAND.iter().map(|row| row.bytes().filter(|cell| *cell == b'#').count()).sum()
 }
 
 #[test]
 fn the_land_of_the_atlas_covers_the_world_from_the_arctic_to_the_southern_ocean_in_five_degrees() {
-    // 135 gradi di latitudine e 360 di longitudine, a celle di 5 gradi.
+    // 135 degrees of latitude and 360 of longitude, in cells of 5 degrees.
     assert_eq!(
         (Atlas::NORTH - Atlas::SOUTH, Atlas::EAST - Atlas::WEST),
         (27.0 * LAND_STEP, 72.0 * LAND_STEP)
@@ -596,8 +593,8 @@ fn the_land_of_the_atlas_covers_the_world_from_the_arctic_to_the_southern_ocean_
     assert!(LAND.iter().all(|row| row.len() == 72));
     assert!(LAND.iter().all(|row| row.bytes().all(|cell| cell == b'#' || cell == b'.')));
     let share = land() * 100 / (27 * 72);
-    assert!((25..45).contains(&share), "più mare che terra: {share}%");
-    // Kyoto, a 35° nord e 135,8° est, è sulla terra; il Pacifico all'equatore, a 150° ovest, no.
+    assert!((25..45).contains(&share), "more sea than land: {share}%");
+    // Kyoto, at 35° north and 135.8° east, is on land; the Pacific at the equator, at 150° west, is not.
     assert_eq!(LAND[(75 - 35) / 5].as_bytes()[(180 + 135) / 5], b'#');
     assert_eq!(LAND[75 / 5].as_bytes()[(180 - 150) / 5], b'.');
 }
@@ -610,8 +607,8 @@ fn with_a_single_arena_the_menu_paints_no_atlas() {
         let width = 2.0 * LAND_DOT * layout().cell;
         drawing.painted.iter().filter(|mark| mark.body == SHADE && close(mark.width, width)).count()
     };
-    assert_eq!(tiny(&plain), 0, "niente puntini di terra");
-    assert_eq!(tiny(&atlas), 2 * land(), "un tondo, di due segni, per ogni cella di terra");
+    assert_eq!(tiny(&plain), 0, "no land dots");
+    assert_eq!(tiny(&atlas), 2 * land(), "one disc, of two marks, for every land cell");
 }
 
 #[test]
@@ -640,10 +637,10 @@ fn the_atlas_lights_the_chosen_arena_as_a_little_flower_of_the_cord_colour() {
             .filter(|mark| near(dot, mark) && mark.body == INK && mark.opacity > 0.0)
             .count()
     };
-    assert_eq!(flower(&dots[0]), 5, "il Giappone, scelto, è un fiorellino di cinque petali");
+    assert_eq!(flower(&dots[0]), 5, "Japan, chosen, is a little five-petalled flower");
     assert_eq!(ink(&dots[0]), 0);
-    assert_eq!(flower(&dots[1]), 0, "il Mediterraneo è un punto d'inchiostro");
-    assert_eq!(ink(&dots[1]), 2, "un tondo di due segni");
+    assert_eq!(flower(&dots[1]), 0, "the Mediterranean is an ink dot");
+    assert_eq!(ink(&dots[1]), 2, "a disc of two marks");
 }
 
 #[test]
@@ -661,8 +658,8 @@ fn with_the_atlas_the_paper_is_taller_and_the_words_follow_their_rows() {
         let text = text_of(&line);
         assert!(text.starts_with(&expected[..4]), "{row:?}: {text}");
     }
-    // Su un telefono in verticale la carta più alta ci sta ancora, con le stesse celle; su uno
-    // schermo basso e stretto le celle si fanno più piccole perché ci stia.
+    // On a phone in portrait the taller paper still fits, with the same cells; on a short, narrow
+    // screen the cells get smaller so that it fits.
     let phone = Layout::new(390 * 3, 844 * 3);
     let tall = draw(&phone, &settled(SPRING), &view);
     let scroll = shape(&phone, &tall.behind[0]);
@@ -681,6 +678,6 @@ fn every_arena_name_fits_between_the_signs_of_its_value() {
     let room = (MenuView::MORE_X - MenuView::LESS_X) - Line::new("\u{203a}", 0.0).width * SIGN_SIZE;
     for arena in hirahira_garden::ARENAS.iter().chain(TWO) {
         let width = Line::new(arena.name, 0.0).width * TEXT_SIZE;
-        assert!(width < room, "{}: {width} su {room}", arena.name);
+        assert!(width < room, "{}: {width} of {room}", arena.name);
     }
 }

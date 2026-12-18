@@ -1,5 +1,5 @@
-; Il dipinto di hello.c, preparato da tools/background.py. Sta in una sezione dati qualsiasi,
-; quindi in Fast RAM se c'è: il programma lo copia in una BitMap di Chip RAM.
+; The painting of hello.c, prepared by tools/background.py. It sits in an ordinary data section,
+; so in Fast RAM if there is any: the program copies it into a Chip RAM BitMap.
 
 	section	data,data
 

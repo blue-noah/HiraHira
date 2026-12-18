@@ -1,59 +1,59 @@
-//! Il catalogo: arene, stagioni e fiori, con le regole di leggibilità del piano
-//! `seasonal-blossoms.md` verificate nei test (ADR 0012).
+//! The catalogue: arenas, seasons and blossoms, with the readability rules of the plan
+//! `seasonal-blossoms.md` checked in the tests (ADR 0012).
 
 use hirahira_core::Variety;
 
 use crate::japan;
 use crate::rig::{Rgb, Rig};
 
-/// Le sagome della tassonomia fissa: in ogni stagione i sei fiori ne hanno sei diverse.
+/// The silhouettes of the fixed taxonomy: in each season the six blossoms have six different ones.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Silhouette {
-    /// Stella tonda: cinque petali larghi, piatta. Ciliegio, susino.
+    /// Round star: five broad petals, flat. Cherry, plum.
     RoundStar,
-    /// Rosetta piena: petali a strati. Camelia, peonia.
+    /// Full rosette: layered petals. Camellia, peony.
     Rosette,
-    /// Grappolo o spiga. Glicine, lavanda.
+    /// Cluster or spike. Wisteria, lavender.
     Cluster,
-    /// Stella appuntita: petali stretti. Forsizia.
+    /// Pointed star: narrow petals. Forsythia.
     PointedStar,
-    /// Campana, pendula o rivolta in alto. Mughetto, genziana.
+    /// Bell, hanging or facing up. Lily of the valley, gentian.
     Bell,
-    /// Trombetta: corona al centro di una stella. Narciso.
+    /// Trumpet: a corona in the centre of a star. Daffodil.
     Trumpet,
-    /// Coppa: petali raccolti. Loto, tulipano.
+    /// Cup: gathered petals. Lotus, tulip.
     Cup,
-    /// Disco raggiato: cuore grande e raggi. Girasole, cosmo.
+    /// Rayed disc: a large heart and rays. Sunflower, cosmos.
     Rayed,
-    /// Pompon: sfera di fiorellini o di petali. Ortensia, crisantemo a pompon.
+    /// Pompon: a sphere of florets or of petals. Hydrangea, pompon chrysanthemum.
     Pompon,
-    /// Forma unica: al massimo una per stagione. Higanbana, iris.
+    /// Unique shape: at most one per season. Higanbana, iris.
     Unique,
-    /// Pezzo di stagione: foglie o bacche. Acero, nanten.
+    /// Season piece: leaves or berries. Maple, nanten.
     SeasonPiece,
 }
 
-/// La famiglia di colore di un posto: uguale in tutte le stagioni e in tutte le arene. Il colore
-/// dice quali fiori si uniscono; la forma racconta la stagione.
+/// The colour family of a slot: the same in all seasons and in all arenas. The colour says which
+/// blossoms join; the shape tells the season.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Family {
-    /// Giallo: chiaro e caldo.
+    /// Yellow: light and warm.
     Yellow,
-    /// Blu: opposto al giallo per tinta e luminosità.
+    /// Blue: opposite to yellow in hue and lightness.
     Blue,
-    /// Cremisi: scuro e caldo.
+    /// Crimson: dark and warm.
     Crimson,
-    /// Bianco: il più chiaro, neutro.
+    /// White: the lightest, neutral.
     White,
-    /// Rosa: tra il bianco e il cremisi.
+    /// Pink: between white and crimson.
     Pink,
-    /// Viola: il più vicino agli altri, entra per ultimo.
+    /// Violet: the closest to the others, it comes in last.
     Violet,
 }
 
 impl Family {
-    /// La famiglia di colore del posto, nell'ordine di entrata: giallo, blu, cremisi, bianco,
-    /// rosa, viola.
+    /// The colour family of the slot, in order of entry: yellow, blue, crimson, white, pink,
+    /// violet.
     #[must_use]
     pub const fn of(variety: Variety) -> Self {
         match variety {
@@ -67,132 +67,133 @@ impl Family {
     }
 }
 
-/// Un fiore, o un pezzo di stagione, del catalogo.
+/// A flower, or a season piece, of the catalogue.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Flower {
-    /// Il nome giapponese, traslitterato.
+    /// The Japanese name, transliterated.
     pub name: &'static str,
-    /// Il nome italiano.
+    /// The English common name.
     pub common: &'static str,
-    /// La specie botanica.
+    /// The botanical species.
     pub species: &'static str,
-    /// La sagoma nella tassonomia.
+    /// The silhouette in the taxonomy.
     pub silhouette: Silhouette,
-    /// La forma e i colori: il colore del posto è il corpo dei petali, `rig.palette.middle`.
+    /// The shape and the colours: the colour of the slot is the body of the petals, `rig.palette.middle`.
     pub rig: Rig,
-    /// Dove si verificano stagione di fioritura e colore.
+    /// Where the flowering season and the colour can be checked.
     pub source: &'static str,
 }
 
-/// Lo sfondo dipinto di una stagione (ADR 0017, ADR 0022): il nome del file, senza estensione,
-/// e il colore medio del dipinto, che si vede mentre il dipinto arriva. Su macOS il file è un
-/// QOI in `assets/build`, incluso nel programma; nel browser un WebP in `assets/build/web`,
-/// scaricato a parte.
+/// The painted background of a season (ADR 0017, ADR 0022): the file name, without extension,
+/// and the average colour of the painting, which shows while the painting arrives. On macOS the
+/// file is a QOI in `assets/build`, included in the program; in the browser a WebP in
+/// `assets/build/web`, downloaded separately.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Backdrop {
-    /// Il nome del file, senza estensione: per esempio `garden-spring`.
+    /// The file name, without extension: for example `garden-spring`.
     pub file: &'static str,
-    /// Il colore medio del dipinto, in sRGB da 0 a 1. Un test controlla che resti quello dei
-    /// pixel.
+    /// The average colour of the painting, in sRGB from 0 to 1. A test checks that it stays that of
+    /// the pixels.
     pub tone: [f32; 3],
 }
 
-/// Il motivo tessuto nella seta del rotolo (ADR 0016). Il numero è quello che legge lo shader.
+/// The pattern woven into the silk of the scroll (ADR 0016). The number is the one the shader reads.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Motif {
-    /// Foglie di canapa: triangoli divisi dai raggi verso il centro.
+    /// Hemp leaves: triangles divided by rays towards the centre.
     Asanoha = 0,
-    /// Onde del mare azzurro: archi concentrici a scaglie.
+    /// Waves of the blue sea: concentric arcs like scales.
     Seigaiha = 1,
-    /// I sette tesori: cerchi che si intrecciano.
+    /// The seven treasures: interlocking circles.
     Shippo = 2,
-    /// Il guscio della tartaruga: esagoni con un esagono dentro.
+    /// The tortoise shell: hexagons with a hexagon inside.
     Kikko = 3,
 }
 
-/// I colori e il motivo del rotolo in una stagione (ADR 0016).
+/// The colours and the pattern of the scroll in a season (ADR 0016).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Dress {
-    /// La seta della montatura.
+    /// The silk of the mounting.
     pub silk: Rgb,
-    /// La luce del cielo del rotolo e della foschia.
+    /// The light of the scroll's sky and of the haze.
     pub glow: Rgb,
-    /// Il cordino, il nodo e il fiorellino del divisore.
+    /// The cord, the knot and the small flower of the divider.
     pub cord: Rgb,
-    /// Il velo dentro il campo: un'ombra appena tinta.
+    /// The veil inside the field: a faintly tinted shadow.
     pub veil: Rgb,
-    /// Il motivo della seta.
+    /// The pattern of the silk.
     pub motif: Motif,
 }
 
-/// Come suona una stagione (ADR 0008, ADR 0014): tonalità, timbri e suoni d'ambiente. Per ora
-/// i suoni sono i quattro delle stagioni temperate; un'arena con stagioni diverse, come quella
-/// dei monsoni, ne aggiungerà di suoi.
+/// How a season sounds (ADR 0008, ADR 0014): key, timbres and ambient sounds. For now the sounds
+/// are the four of the temperate seasons; an arena with different seasons, like the monsoon one,
+/// will add its own.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Sound {
-    /// Koto e uccellini, in maggiore.
+    /// Koto and little birds, in major.
     Spring,
-    /// Flauto, fūrin e cicale, in maggiore.
+    /// Flute, fūrin and cicadas, in major.
     Summer,
-    /// Legni e grilli, in minore.
+    /// Woodwinds and crickets, in minor.
     Autumn,
-    /// Celesta, sonagli e neve, in minore.
+    /// Celesta, bells and snow, in minor.
     Winter,
 }
 
-/// Una stagione di un'arena: il mese in cui comincia, i sei fiori nell'ordine dei posti, la luce,
-/// lo sfondo, il rotolo e il suono. I petali che volano sono quelli dei suoi fiori.
+/// A season of an arena: the month in which it begins, the six blossoms in slot order, the light,
+/// the background, the scroll and the sound. The petals that fly are those of its blossoms.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SeasonSet {
-    /// Il nome della stagione, in inglese.
+    /// The name of the season, in English.
     pub name: &'static str,
-    /// Il mese in cui comincia nel luogo dell'arena, da 1, gennaio, a 12, dicembre: finisce
-    /// quando comincia la stagione dopo (ADR 0022).
+    /// The month in which it begins in the place of the arena, from 1, January, to 12, December: it
+    /// ends when the next season begins (ADR 0022).
     pub begins: u8,
-    /// I fiori, uno per posto, nell'ordine di [`Variety::ALL`].
+    /// The blossoms, one per slot, in the order of [`Variety::ALL`].
     pub flowers: [Flower; 6],
-    /// La luce della stagione, per cui moltiplicare il colore di fiori, petali e anteprime.
+    /// The light of the season, to multiply the colour of blossoms, petals and previews by.
     pub light: [f32; 3],
-    /// Lo sfondo dipinto.
+    /// The painted background.
     pub backdrop: Backdrop,
-    /// I colori e il motivo del rotolo.
+    /// The colours and the pattern of the scroll.
     pub dress: Dress,
-    /// La musica e i suoni d'ambiente.
+    /// The music and the ambient sounds.
     pub sound: Sound,
 }
 
 impl SeasonSet {
-    /// Il fiore che occupa il posto.
+    /// The blossom that fills the slot.
     #[must_use]
     pub const fn flower(&self, variety: Variety) -> &Flower {
         &self.flowers[variety.index() as usize]
     }
 }
 
-/// Un punto sull'atlante, in gradi: dove sta l'arena, all'incirca.
+/// A point on the atlas, in degrees: roughly where the arena is.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Place {
-    /// La longitudine, da -180 a ovest a 180 a est.
+    /// The longitude, from -180 in the west to 180 in the east.
     pub longitude: f32,
-    /// La latitudine, da -90 al polo sud a 90 al polo nord: sotto zero è l'emisfero australe.
+    /// The latitude, from -90 at the South Pole to 90 at the North Pole: below zero is the southern
+    /// hemisphere.
     pub latitude: f32,
 }
 
-/// Un luogo del mondo con le sue stagioni e i suoi fiori.
+/// A place in the world with its seasons and its blossoms.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Arena {
-    /// Il nome con cui si salva nelle impostazioni: non cambia mai.
+    /// The name it is saved under in the settings: it never changes.
     pub key: &'static str,
-    /// Il nome scritto nel menu, in inglese e breve.
+    /// The name written in the menu, in English and short.
     pub name: &'static str,
-    /// Dove sta sull'atlante del menu.
+    /// Where it is on the menu's atlas.
     pub place: Place,
-    /// Le stagioni, da 2 a 6, nell'ordine in cui si susseguono nell'anno.
+    /// The seasons, from 2 to 6, in the order in which they follow one another in the year.
     pub seasons: &'static [SeasonSet],
 }
 
-/// La prima arena: il giardino giapponese, con il clima di Kyoto e Tokyo. Le stagioni sono quelle
-/// meteorologiche dell'emisfero boreale: la primavera comincia a marzo, l'inverno a dicembre.
+/// The first arena: the Japanese garden, with the climate of Kyoto and Tokyo. The seasons are the
+/// meteorological ones of the northern hemisphere: spring begins in March, winter in December.
 pub const JAPANESE_GARDEN: Arena = Arena {
     key: "japanese-garden",
     name: "Japan",
@@ -200,7 +201,7 @@ pub const JAPANESE_GARDEN: Arena = Arena {
     seasons: &[japan::SPRING, japan::SUMMER, japan::AUTUMN, japan::WINTER],
 };
 
-/// Tutte le arene del catalogo; la prima è quella predefinita.
+/// All the arenas of the catalogue; the first is the default one.
 pub const ARENAS: &[Arena] = &[JAPANESE_GARDEN];
 
 #[cfg(test)]

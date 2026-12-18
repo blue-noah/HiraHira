@@ -1,20 +1,20 @@
-//! Le stagioni del catalogo per nome (ADR 0022): quale arena e quale delle sue stagioni. Il core
-//! conta solo le stagioni passate; la stagione che si vede è quella da cui la partita è partita,
-//! spostata di tante stagioni quante ne sono passate, in giro per l'anno dell'arena.
+//! The catalogue's seasons by name (ADR 0022): which arena and which of its seasons. The core
+//! counts only the seasons passed; the season on show is the one the game started from, moved on
+//! by as many seasons as have passed, round the arena's year.
 
 use hirahira_core::Variety;
 
 use crate::calendar::Date;
 use crate::catalogue::{ARENAS, Arena, Flower, SeasonSet};
 
-/// Una stagione di un'arena del catalogo [`ARENAS`].
+/// A season of an arena of the catalogue [`ARENAS`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Season {
     arena: u8,
     index: u8,
 }
 
-/// Dove comincia ogni arena tra le stagioni di tutto il catalogo, e in fondo quante sono.
+/// Where each arena starts among the seasons of the whole catalogue, and at the end how many there are.
 const fn first_slots() -> [usize; ARENAS.len() + 1] {
     let mut slots = [0; ARENAS.len() + 1];
     let mut arena = 0;
@@ -25,26 +25,26 @@ const fn first_slots() -> [usize; ARENAS.len() + 1] {
     slots
 }
 
-/// La posizione della prima stagione di ogni arena in [`Season::all`]; l'ultima è il totale.
+/// The position of the first season of each arena in [`Season::all`]; the last one is the total.
 const FIRST_SLOTS: [usize; ARENAS.len() + 1] = first_slots();
 
 impl Season {
-    /// Quante stagioni ha tutto il catalogo, arena dopo arena.
+    /// How many seasons the whole catalogue has, arena after arena.
     pub const COUNT: usize = FIRST_SLOTS[ARENAS.len()];
 
-    /// La stagione `index` dell'arena `arena`, contate da zero nel catalogo: `None` se non c'è.
+    /// The season `index` of the arena `arena`, counted from zero in the catalogue: `None` if absent.
     #[must_use]
     pub const fn new(arena: usize, index: usize) -> Option<Self> {
         if arena >= ARENAS.len() || index >= ARENAS[arena].seasons.len() {
             return None;
         }
-        #[allow(clippy::cast_possible_truncation, reason = "le arene e le stagioni sono poche")]
+        #[allow(clippy::cast_possible_truncation, reason = "there are few arenas and seasons")]
         let season = Self { arena: arena as u8, index: index as u8 };
         Some(season)
     }
 
-    /// La stagione del mondo reale nell'arena `arena` il giorno `date`: è quella con cui comincia
-    /// la partita. Un'arena che non c'è vale la prima del catalogo.
+    /// The real-world season in the arena `arena` on the day `date`: it is the one the game starts
+    /// with. An arena that does not exist counts as the first of the catalogue.
     #[must_use]
     pub fn on(arena: usize, date: Date) -> Self {
         let arena = if arena < ARENAS.len() { arena } else { 0 };
@@ -52,87 +52,87 @@ impl Season {
         Self::new(arena, index).unwrap_or(Self { arena: 0, index: 0 })
     }
 
-    /// Tutte le stagioni del catalogo, arena dopo arena, ognuna nell'ordine dell'anno.
+    /// All the seasons of the catalogue, arena after arena, each in the order of the year.
     pub fn all() -> impl Iterator<Item = Self> {
         (0..ARENAS.len()).flat_map(|arena| {
             (0..ARENAS[arena].seasons.len()).filter_map(move |index| Self::new(arena, index))
         })
     }
 
-    /// La posizione dell'arena nel catalogo.
+    /// The position of the arena in the catalogue.
     #[must_use]
     pub const fn arena_index(self) -> usize {
         self.arena as usize
     }
 
-    /// La posizione della stagione nell'anno della sua arena, da zero.
+    /// The position of the season in the year of its arena, from zero.
     #[must_use]
     pub const fn index(self) -> usize {
         self.index as usize
     }
 
-    /// L'arena.
+    /// The arena.
     #[must_use]
     pub const fn arena(self) -> &'static Arena {
         &ARENAS[self.arena as usize]
     }
 
-    /// I fiori, la luce, lo sfondo, il rotolo e il suono della stagione.
+    /// The blossoms, the light, the background, the scroll and the sound of the season.
     #[must_use]
     pub const fn set(self) -> &'static SeasonSet {
         &self.arena().seasons[self.index as usize]
     }
 
-    /// La stagione dopo `passed` cambi di stagione: l'anno dell'arena ricomincia dopo l'ultima.
+    /// The season after `passed` season changes: the arena's year starts over after the last one.
     #[must_use]
     pub const fn after(self, passed: u16) -> Self {
         let count = self.arena().seasons.len();
         let index = (self.index as usize + passed as usize % count) % count;
-        #[allow(clippy::cast_possible_truncation, reason = "meno delle stagioni dell'arena")]
+        #[allow(clippy::cast_possible_truncation, reason = "less than the arena's seasons")]
         let index = index as u8;
         Self { index, ..self }
     }
 
-    /// La posizione della stagione in [`Season::all`]: dove il renderer tiene il suo sfondo.
+    /// The position of the season in [`Season::all`]: where the renderer keeps its background.
     #[must_use]
     pub const fn slot(self) -> usize {
         FIRST_SLOTS[self.arena as usize] + self.index as usize
     }
 }
 
-/// Un fiore del catalogo, per nome: il posto che occupa in una stagione di un'arena. È quello che
-/// la scena chiede di disegnare.
+/// A blossom of the catalogue, by name: the slot it fills in a season of an arena. It is what the
+/// scene asks to draw.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Blossom {
-    /// La stagione mostrata.
+    /// The season shown.
     pub season: Season,
-    /// Il posto.
+    /// The slot.
     pub variety: Variety,
 }
 
 impl Blossom {
-    /// Quanti fiori ha il catalogo.
+    /// How many blossoms the catalogue has.
     pub const COUNT: usize = Season::COUNT * Variety::ALL.len();
 
-    /// Il fiore del posto nella stagione.
+    /// The blossom of the slot in the season.
     #[must_use]
     pub const fn new(season: Season, variety: Variety) -> Self {
         Self { season, variety }
     }
 
-    /// Tutti i fiori del catalogo, stagione per stagione come in [`Season::all`], nell'ordine dei
-    /// posti.
+    /// All the blossoms of the catalogue, season by season as in [`Season::all`], in slot
+    /// order.
     pub fn all() -> impl Iterator<Item = Self> {
         Season::all().flat_map(|season| Variety::ALL.into_iter().map(move |variety| Self { season, variety }))
     }
 
-    /// La posizione del fiore in [`Blossom::all`].
+    /// The position of the blossom in [`Blossom::all`].
     #[must_use]
     pub const fn index(self) -> usize {
         self.season.slot() * Variety::ALL.len() + self.variety.index() as usize
     }
 
-    /// I dati del fiore.
+    /// The blossom's data.
     #[must_use]
     pub const fn flower(self) -> &'static Flower {
         self.season.set().flower(self.variety)
@@ -147,8 +147,8 @@ mod tests {
     #[test]
     fn a_season_exists_only_inside_the_catalogue() {
         assert_eq!(Season::new(0, 3).map(Season::index), Some(3));
-        assert_eq!(Season::new(0, 4), None, "il giardino giapponese ha quattro stagioni");
-        assert_eq!(Season::new(ARENAS.len(), 0), None, "un'arena che non c'è");
+        assert_eq!(Season::new(0, 4), None, "the Japanese garden has four seasons");
+        assert_eq!(Season::new(ARENAS.len(), 0), None, "an arena that does not exist");
     }
 
     #[test]
@@ -156,7 +156,7 @@ mod tests {
         let all: Vec<Season> = Season::all().collect();
         assert_eq!(all.len(), Season::COUNT);
         assert_eq!(Season::COUNT, ARENAS.iter().map(|arena| arena.seasons.len()).sum::<usize>());
-        assert_eq!(first_slots(), FIRST_SLOTS, "la tabella si calcola anche mentre gira il test");
+        assert_eq!(first_slots(), FIRST_SLOTS, "the table is also computed while the test runs");
         for (slot, season) in all.iter().enumerate() {
             assert_eq!(season.slot(), slot);
             assert_eq!(season.set(), &season.arena().seasons[season.index()]);
@@ -169,9 +169,9 @@ mod tests {
         let winter = Season::new(0, 3).unwrap();
         assert_eq!(winter.set().name, "Winter");
         assert_eq!(winter.after(0), winter);
-        assert_eq!(winter.after(1).set().name, "Spring", "dopo l'inverno torna la primavera");
+        assert_eq!(winter.after(1).set().name, "Spring", "after winter spring comes back");
         assert_eq!(winter.after(2).set().name, "Summer");
-        assert_eq!(winter.after(4), winter, "un anno intero");
+        assert_eq!(winter.after(4), winter, "a whole year");
         assert_eq!(winter.after(u16::MAX).index(), (3 + usize::from(u16::MAX)) % 4);
     }
 
@@ -181,7 +181,7 @@ mod tests {
         assert_eq!(Season::on(0, december).set().name, "Winter");
         let may = Date { month: 5, ..december };
         assert_eq!(Season::on(0, may).set().name, "Spring");
-        assert_eq!(Season::on(ARENAS.len(), may), Season::on(0, may), "un'arena che non c'è vale la prima");
+        assert_eq!(Season::on(ARENAS.len(), may), Season::on(0, may), "a missing arena counts as the first");
     }
 
     #[test]

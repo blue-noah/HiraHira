@@ -1,24 +1,24 @@
-//! Il testo del gioco: lettere di EB Garamond, vettoriali come i fiori (ADR 0021).
+//! The game's text: EB Garamond letters, vector like the blossoms (ADR 0021).
 //!
-//! Il font non si legge mai nel gioco: `scripts/glyphs.py` ne ha copiato in [`crate::font`] i
-//! contorni dell'ASCII stampabile, come punti TrueType, e la crenatura. All'avvio ogni contorno si
-//! spezza in tratti dritti e si riempie di triangoli ([`crate::fill`]). Attorno a ogni contorno c'è
-//! una frangia: i suoi vertici interni si spostano di mezzo pixel verso il pieno e quelli esterni di
-//! mezzo pixel verso fuori, e la copertura sfuma dall'uno all'altro. Così l'orlo resta morbido e
-//! nitido a ogni misura, senza campionamento multiplo e senza texture.
+//! The font is never read in the game: `scripts/glyphs.py` has copied into [`crate::font`] the
+//! contours of printable ASCII, as TrueType points, and the kerning. At start-up every contour is
+//! broken into straight segments and filled with triangles ([`crate::fill`]). Around every contour
+//! there is a fringe: its inner vertices move half a pixel towards the fill and the outer ones half a
+//! pixel outwards, and the coverage fades from one to the other. So the edge stays soft and sharp at
+//! every size, without multisampling and without textures.
 
 use core::ops::Range;
 
 use crate::fill::{self, Point};
 use crate::font::{GLYPHS, KERNING, UNITS_PER_EM};
 
-/// Un punto di un contorno TrueType, in unità del font con y verso l'alto.
+/// A point of a TrueType contour, in font units with y upwards.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Node {
-    /// Sulla curva.
+    /// On the curve.
     On(i16, i16),
-    /// Il controllo di una curva quadratica. Tra due controlli di fila c'è un punto sulla curva a
-    /// metà strada.
+    /// The control of a quadratic curve. Between two controls in a row there is a point on the curve
+    /// halfway.
     Off(i16, i16),
 }
 
@@ -29,50 +29,50 @@ impl Node {
     }
 }
 
-/// Una lettera del font.
+/// A letter of the font.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Glyph {
-    /// Il carattere.
+    /// The character.
     pub code: char,
-    /// Di quanto avanza la penna dopo la lettera, in unità del font.
+    /// How far the pen advances after the letter, in font units.
     pub advance: u16,
-    /// I contorni chiusi.
+    /// The closed contours.
     pub contours: &'static [&'static [Node]],
 }
 
-/// Quanto può scostarsi da una curva il tratto dritto che la sostituisce, in em: un decimo di
-/// pixel con un em di 100 pixel.
+/// How far the straight segment that replaces a curve may stray from it, in em: a tenth of a
+/// pixel with an em of 100 pixels.
 const TOLERANCE: f32 = 0.001;
-/// Il massimo dei tratti in cui si spezza una curva.
+/// The most segments a curve is broken into.
 const MOST_STEPS: f32 = 16.0;
-/// Quanto può allungarsi lo spostamento di un vertice della frangia in un angolo acuto, in pixel
-/// per ogni mezzo pixel: oltre, l'angolo diventerebbe una spina.
+/// How far the shift of a fringe vertex may stretch in a sharp corner, in pixels for every half
+/// pixel: beyond that, the corner would become a spike.
 const MITER_LIMIT: f32 = 2.5;
 
-/// Il glifo del carattere, se il font lo conosce.
+/// The glyph of the character, if the font knows it.
 #[must_use]
 pub fn glyph(code: char) -> Option<usize> {
     GLYPHS.binary_search_by_key(&code, |glyph| glyph.code).ok()
 }
 
-/// Un vertice di una lettera, come lo legge lo shader del testo.
+/// A vertex of a letter, as the text shader reads it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct GlyphVertex {
-    /// La posizione sul contorno, in em dall'origine della lettera, y verso l'alto.
+    /// The position on the contour, in em from the letter's origin, y upwards.
     pub position: Point,
-    /// La direzione verso fuori dal pieno, lunga tanto che uno spostamento di un pixel la segua
-    /// tenendo i due lati dell'angolo a un pixel di distanza.
+    /// The direction outwards from the fill, long enough that a one-pixel shift along it keeps
+    /// both sides of the corner one pixel away.
     pub outward: Point,
-    /// La copertura: 1 sul lato interno della frangia, che si sposta di mezzo pixel verso il pieno;
-    /// 0 sul lato esterno, che si sposta di mezzo pixel verso fuori.
+    /// The coverage: 1 on the inner side of the fringe, which moves half a pixel towards the fill;
+    /// 0 on the outer side, which moves half a pixel outwards.
     pub coverage: f32,
 }
 
 impl GlyphVertex {
-    /// La dimensione di un vertice nel buffer della GPU.
+    /// The size of a vertex in the GPU buffer.
     pub const SIZE: usize = 5 * 4;
 
-    /// I byte da copiare nel buffer della GPU, nell'ordine dello shader.
+    /// The bytes to copy into the GPU buffer, in the shader's order.
     pub fn write(&self, out: &mut Vec<u8>) {
         for value in self.position.into_iter().chain(self.outward).chain([self.coverage]) {
             out.extend_from_slice(&value.to_le_bytes());
@@ -80,20 +80,20 @@ impl GlyphVertex {
     }
 }
 
-/// I triangoli di tutte le lettere in un solo buffer: gli indici di ogni lettera contano già i
-/// vertici di quelle prima, così ogni lettera si disegna senza spostare l'inizio dei vertici.
+/// The triangles of all the letters in a single buffer: the indices of every letter already count
+/// the vertices of the ones before, so every letter is drawn without moving the start of the vertices.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Letters {
-    /// I vertici di tutte le lettere.
+    /// The vertices of all the letters.
     pub vertices: Vec<GlyphVertex>,
-    /// Gli indici di tutte le lettere.
+    /// The indices of all the letters.
     pub indices: Vec<u32>,
-    /// Gli indici di ogni lettera, nell'ordine dei glifi del font: vuoti per lo spazio.
+    /// The indices of every letter, in the order of the font's glyphs: empty for the space.
     pub ranges: Vec<Range<u32>>,
 }
 
 impl Letters {
-    /// Tassella tutte le lettere del font.
+    /// Tessellates all the letters of the font.
     #[must_use]
     pub fn new() -> Self {
         let mut letters = Self::default();
@@ -109,7 +109,7 @@ impl Letters {
     }
 }
 
-/// I vertici e i triangoli di una lettera: il pieno e la frangia attorno a ogni contorno.
+/// The vertices and the triangles of a letter: the fill and the fringe around every contour.
 #[must_use]
 pub fn mesh(glyph: &Glyph) -> (Vec<GlyphVertex>, Vec<u32>) {
     let contours: Vec<Vec<Point>> = glyph.contours.iter().map(|contour| outline(contour)).collect();
@@ -139,8 +139,8 @@ pub fn mesh(glyph: &Glyph) -> (Vec<GlyphVertex>, Vec<u32>) {
     (inner, indices)
 }
 
-/// La direzione in cui spostare il vertice `point` per allontanare di uno i due lati che vi si
-/// incontrano, verso destra di chi percorre il contorno, cioè fuori dal pieno.
+/// The direction in which to move the vertex `point` to push the two sides that meet there one
+/// away, to the right of whoever travels along the contour, that is out of the fill.
 fn miter(before: Point, point: Point, after: Point) -> Point {
     let normal = |from: Point, to: Point| {
         let (dx, dy) = (to[0] - from[0], to[1] - from[1]);
@@ -149,7 +149,7 @@ fn miter(before: Point, point: Point, after: Point) -> Point {
     };
     let (first, second) = (normal(before, point), normal(point, after));
     let sum = [first[0] + second[0], first[1] + second[1]];
-    // Lungo la bisettrice, quanto basta perché ognuno dei due lati si sposti di uno.
+    // Along the bisector, as far as needed for each of the two sides to move by one.
     let along = 1.0 + first[0] * second[0] + first[1] * second[1];
     let miter = if along > 1e-3 { [sum[0] / along, sum[1] / along] } else { first };
     let length = miter[0].hypot(miter[1]);
@@ -157,8 +157,8 @@ fn miter(before: Point, point: Point, after: Point) -> Point {
     [miter[0] * shorten, miter[1] * shorten]
 }
 
-/// Un contorno TrueType spezzato in tratti dritti, in em: i punti in ordine, senza ripetere il
-/// primo e senza punti doppi.
+/// A TrueType contour broken into straight segments, in em: the points in order, without repeating
+/// the first and without duplicate points.
 #[must_use]
 pub fn outline(contour: &[Node]) -> Vec<Point> {
     if contour.is_empty() {
@@ -166,7 +166,7 @@ pub fn outline(contour: &[Node]) -> Vec<Point> {
     }
     let nodes: Vec<(bool, Point)> =
         contour.iter().map(|node| (matches!(node, Node::On(..)), node.point())).collect();
-    // Si parte da un punto sulla curva; se non ce ne sono, da metà dei primi due controlli.
+    // Start from a point on the curve; if there are none, from halfway between the first two controls.
     let nodes: Vec<(bool, Point)> = if let Some(start) = nodes.iter().position(|(on, _)| *on) {
         nodes[start..].iter().chain(&nodes[..start]).copied().collect()
     } else {
@@ -191,7 +191,7 @@ pub fn outline(contour: &[Node]) -> Vec<Point> {
             }
         }
     }
-    // L'ultimo punto è quello di chiusura, uguale al primo; il contorno poteva anche ripeterlo.
+    // The last point is the closing one, equal to the first; the contour could also have repeated it.
     points.pop();
     points.dedup();
     while points.len() > 1 && points.first() == points.last() {
@@ -200,12 +200,12 @@ pub fn outline(contour: &[Node]) -> Vec<Point> {
     points
 }
 
-/// Aggiunge i punti della curva quadratica da `start` (già presente) a `end`: tanti tratti quanti
-/// servono a restare entro [`TOLERANCE`].
+/// Adds the points of the quadratic curve from `start` (already present) to `end`: as many segments
+/// as needed to stay within [`TOLERANCE`].
 fn quadratic(points: &mut Vec<Point>, start: Point, control: Point, end: Point) {
     let bend = (start[0] - 2.0 * control[0] + end[0]).hypot(start[1] - 2.0 * control[1] + end[1]);
     let steps = (bend / (8.0 * TOLERANCE)).sqrt().ceil().clamp(1.0, MOST_STEPS);
-    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "tra 1 e 16")]
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "between 1 and 16")]
     let steps = steps as u8;
     for step in 1..=steps {
         let t = f32::from(step) / f32::from(steps);
@@ -219,19 +219,19 @@ fn midpoint(from: Point, to: Point) -> Point {
     [f32::midpoint(from[0], to[0]), f32::midpoint(from[1], to[1])]
 }
 
-/// Una riga di testo: per ogni carattere che si disegna, il glifo e dove comincia, in em
-/// dall'inizio della riga; e la larghezza.
+/// A line of text: for every character that is drawn, the glyph and where it starts, in em
+/// from the start of the line; and the width.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Line {
-    /// Il glifo di ogni lettera con un contorno, e la sua x in em.
+    /// The glyph of every letter with a contour, and its x in em.
     pub letters: Vec<(usize, f32)>,
-    /// Dall'inizio della prima lettera alla fine dell'ultima, in em.
+    /// From the start of the first letter to the end of the last, in em.
     pub width: f32,
 }
 
 impl Line {
-    /// Mette in fila le lettere di `text`, con la crenatura del font e `tracking` em in più tra
-    /// due lettere. I caratteri che il font non conosce si saltano.
+    /// Lines up the letters of `text`, with the font's kerning and `tracking` extra em between
+    /// two letters. Characters the font does not know are skipped.
     #[must_use]
     pub fn new(text: &str, tracking: f32) -> Self {
         let codes: Vec<char> = text.chars().filter(|code| glyph(*code).is_some()).collect();
@@ -253,53 +253,53 @@ impl Line {
     }
 }
 
-/// Di quanto si accorcia l'avanzamento di `first` davanti a `second`, in em.
+/// How much the advance of `first` shortens before `second`, in em.
 fn kerning(first: char, second: char) -> f32 {
     KERNING
         .binary_search_by(|(left, right, _)| (*left, *right).cmp(&(first, second)))
         .map_or(0.0, |at| f32::from(KERNING[at].2) / UNITS_PER_EM)
 }
 
-/// Una lettera sullo schermo.
+/// A letter on the screen.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Letter {
-    /// Il glifo, nell'ordine del font.
+    /// The glyph, in the font's order.
     pub glyph: usize,
-    /// L'origine della lettera sulla linea di base, in pixel.
+    /// The letter's origin on the baseline, in pixels.
     pub origin: [f32; 2],
-    /// Quanti pixel è alto un em.
+    /// How many pixels tall an em is.
     pub size: f32,
-    /// Il colore dell'inchiostro, in sRGB da 0 a 1.
+    /// The ink colour, in sRGB from 0 to 1.
     pub colour: [f32; 3],
-    /// L'opacità.
+    /// The opacity.
     pub opacity: f32,
 }
 
-/// Dove sta la riga rispetto al punto dato.
+/// Where the line sits relative to the given point.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Align {
-    /// Comincia lì.
+    /// It starts there.
     Start,
-    /// È centrata lì.
+    /// It is centred there.
     Centre,
 }
 
-/// Come si scrive una riga: quanti pixel è alto un em, quanto spazio in più tra le lettere in em,
-/// il colore e l'opacità.
+/// How a line is written: how many pixels tall an em is, how much extra space between the letters
+/// in em, the colour and the opacity.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Ink {
-    /// Quanti pixel è alto un em.
+    /// How many pixels tall an em is.
     pub size: f32,
-    /// Lo spazio in più tra due lettere, in em.
+    /// The extra space between two letters, in em.
     pub tracking: f32,
-    /// Il colore, in sRGB da 0 a 1.
+    /// The colour, in sRGB from 0 to 1.
     pub colour: [f32; 3],
-    /// L'opacità.
+    /// The opacity.
     pub opacity: f32,
 }
 
-/// Le lettere di `text` con la linea di base all'altezza `y` pixel, allineate a `x` come dice
-/// `align`.
+/// The letters of `text` with the baseline at height `y` pixels, aligned to `x` as `align`
+/// says.
 #[must_use]
 pub fn write(text: &str, [x, y]: [f32; 2], align: Align, ink: Ink) -> Vec<Letter> {
     let line = Line::new(text, ink.tracking);

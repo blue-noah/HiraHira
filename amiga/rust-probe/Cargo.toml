@@ -1,9 +1,9 @@
-# La prova di fattibilità di Rust sull'Amiga (piano docs/plans/porting-amiga.md, ADR 0024): un
-# eseguibile tutto in Rust, senza libnix, che gioca la partita di riferimento con il core e dice
-# se l'impronta è quella del Mac. Si lancia con `make rust-probe` dalla cartella amiga/.
+# The feasibility probe of Rust on the Amiga (plan docs/plans/porting-amiga.md, ADR 0024): an
+# executable entirely in Rust, without libnix, that plays the reference game with the core and says
+# whether the fingerprint matches the Mac's. It is run with `make rust-probe` from the amiga/ folder.
 [package]
 name = "hirahira_amiga_probe"
-description = "La partita di riferimento del core, tutta in Rust, su un Amiga emulato"
+description = "The core's reference game, entirely in Rust, on an emulated Amiga"
 version = "0.1.0"
 edition = "2024"
 publish = false

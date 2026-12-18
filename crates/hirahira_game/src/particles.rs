@@ -1,11 +1,11 @@
-//! Petali e stelline: decorazioni che vivono qualche secondo e non toccano la partita.
+//! Petals and sparkles: decorations that live a few seconds and do not touch the game.
 
 use hirahira_core::{Cell, Position, Variety};
 
 use crate::motion::{between, breath, flutter, sway};
 use crate::scene::{Bloom, Image, Sprite, Tint};
 
-/// Una decorazione in volo.
+/// A decoration in flight.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Particle {
     image: Image,
@@ -19,7 +19,7 @@ struct Particle {
     growth: f32,
     age: u16,
     life: u16,
-    /// Viene dalla stagione precedente (ADR 0018).
+    /// Comes from the previous season (ADR 0018).
     previous: bool,
 }
 
@@ -40,7 +40,7 @@ impl Particle {
         self.age < self.life
     }
 
-    /// Si dissolve nell'ultimo terzo della vita.
+    /// Fades out in the last third of its life.
     fn opacity(&self) -> f32 {
         let left = f32::from(self.life - self.age.min(self.life));
         (3.0 * left / f32::from(self.life)).min(1.0)
@@ -56,21 +56,21 @@ impl Particle {
     }
 }
 
-/// Un fiore, o un bocciolo con la brina, che il vento ha portato via dal campo: i suoi petali
-/// finiscono il volo. È il seguito del fiore della raffica, con la stessa grandezza e lo stesso
-/// movimento, così il passaggio non si vede.
+/// A blossom, or a bud with frost, that the wind has carried away from the field: its petals
+/// finish their flight. It continues the blossom of the gust, with the same size and the same
+/// motion, so the hand-over does not show.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Flight {
     image: Image,
-    /// La cella da cui è partito: dà la fase del respiro, dell'ondeggiamento e del fremito.
+    /// The cell it left from: it gives the phase of the breath, the sway and the flutter.
     position: Position,
     x: f32,
     y: f32,
     scale: f32,
     age: u16,
-    /// In quanti tick la sfoglia va da [`Bloom::DETACHED`] a 1.
+    /// In how many ticks the peel goes from [`Bloom::DETACHED`] to 1.
     life: f32,
-    /// È un fiore della stagione precedente (ADR 0018).
+    /// It is a blossom of the previous season (ADR 0018).
     previous: bool,
 }
 
@@ -83,7 +83,7 @@ impl Flight {
         let peel = between((Bloom::DETACHED, 1.0), ((f32::from(self.age) + alpha) / self.life).min(1.0));
         let sprite =
             Sprite { previous: self.previous, ..Sprite::new(self.image, self.x, self.y).scaled(self.scale) };
-        // La brina resta ferma come nel campo; i fiori continuano a respirare, ondeggiare e fremere.
+        // Frost stays still as in the field; blossoms keep breathing, swaying and fluttering.
         if self.image == Image::Frost {
             return Sprite { bloom: Bloom { peel, ..Bloom::OPEN }, ..sprite };
         }
@@ -95,16 +95,16 @@ impl Flight {
     }
 }
 
-/// Quanto il vento spinge i petali verso destra, a ogni tick.
+/// How much the wind pushes the petals to the right, on every tick.
 const WIND: f32 = 0.000_8;
-/// Quanto i petali scendono, a ogni tick.
+/// How much the petals sink, on every tick.
 const GRAVITY: f32 = 0.000_6;
 const PETALS_PER_CELL: u8 = 3;
 const PETAL_SHAPES: u32 = 3;
 const PETAL_LIFE: u16 = 100;
 const SPARKLE_LIFE: u16 = 24;
 
-/// Tutte le decorazioni in volo.
+/// All the decorations in flight.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Particles {
     items: Vec<Particle>,
@@ -119,7 +119,7 @@ impl Default for Particles {
 }
 
 impl Particles {
-    /// Il vento porta via la cella al centro (x, y): una stellina e qualche petalo.
+    /// The wind carries away the cell centred at (x, y): a sparkle and a few petals.
     pub(crate) fn burst(&mut self, cell: Cell, x: f32, y: f32) {
         let tint = match cell {
             Cell::Empty => return,
@@ -160,8 +160,8 @@ impl Particles {
         }
     }
 
-    /// Il vento ha portato via il fiore o la brina `image` della cella `position`, al centro (x, y)
-    /// e grande `scale`: i suoi petali finiscono di staccarsi e volano via in `life` tick.
+    /// The wind has carried away the blossom or frost `image` of the cell `position`, centred at
+    /// (x, y) and of size `scale`: its petals finish coming off and fly away in `life` ticks.
     pub(crate) fn blow(
         &mut self,
         image: Image,
@@ -173,8 +173,8 @@ impl Particles {
         self.flights.push(Flight { image, position, x, y, scale, age: 0, life, previous: false });
     }
 
-    /// Un fiore della stagione che finisce, al centro (x, y), lascia andare un petalo nel vento
-    /// che lo trasforma: più piccolo e più lento di quelli della raffica.
+    /// A blossom of the ending season, centred at (x, y), lets a petal go in the wind that
+    /// transforms it: smaller and slower than those of the gust.
     pub(crate) fn shed(&mut self, blossom: Variety, x: f32, y: f32) {
         let shape = u8::try_from(self.next() % PETAL_SHAPES).unwrap_or(0);
         let petal = Particle {
@@ -194,7 +194,7 @@ impl Particles {
         self.items.push(petal);
     }
 
-    /// La stagione è cambiata: i fiori e i petali ancora in volo restano della stagione che finisce.
+    /// The season has changed: the blossoms and petals still in flight stay of the ending season.
     pub(crate) fn retire(&mut self) {
         for particle in &mut self.items {
             particle.previous = true;
@@ -204,7 +204,7 @@ impl Particles {
         }
     }
 
-    /// Avanza di un tick e dimentica le decorazioni finite.
+    /// Advances by one tick and forgets the finished decorations.
     pub(crate) fn tick(&mut self) {
         for particle in &mut self.items {
             particle.tick();
@@ -216,20 +216,21 @@ impl Particles {
         self.flights.retain(Flight::is_alive);
     }
 
-    /// Le decorazioni da disegnare: prima i fiori che volano via, a `time` secondi e `alpha` del
-    /// tempo verso il prossimo tick, poi petali e stelline.
+    /// The decorations to draw: first the blossoms flying away, at `time` seconds and `alpha` of
+    /// the way to the next tick, then petals and sparkles.
     pub(crate) fn sprites(&self, time: f32, alpha: f32) -> impl Iterator<Item = Sprite> + '_ {
         let flights = self.flights.iter().map(move |flight| flight.sprite(time, alpha));
         flights.chain(self.items.iter().map(Particle::sprite))
     }
 
-    /// Quante decorazioni sono in volo.
+    /// How many decorations are in flight.
     #[cfg(test)]
     pub(crate) fn len(&self) -> usize {
         self.items.len()
     }
 
-    /// Un numero tra `low` e `high`: il caso dei petali è solo estetico, separato da quello della partita.
+    /// A number between `low` and `high`: the petals' randomness is purely aesthetic, separate from the
+    /// game's.
     fn between(&mut self, low: f32, high: f32) -> f32 {
         let unit = f32::from(u16::try_from(self.next() >> 16).unwrap_or(0)) / 65_536.0;
         low + (high - low) * unit
@@ -321,7 +322,7 @@ mod tests {
         let start = particles.sprites(1.0, 0.0).next().unwrap();
         assert_eq!(start.image, Image::Blossom(Variety::Second));
         assert!(close(start.x, 2.5) && close(start.y, 3.5));
-        assert!(close(start.bloom.peel, Bloom::DETACHED), "riparte da dove la raffica l'ha lasciato");
+        assert!(close(start.bloom.peel, Bloom::DETACHED), "it resumes from where the gust left it");
         assert!(close(start.scale_x, 1.12 * breath(1.0, at(2, 3))) && close(start.scale_y, start.scale_x));
         assert!(close(start.rotation, sway(1.0, at(2, 3))));
         assert_eq!(start.bloom.flutter, Some(flutter(1.0, at(2, 3))));
@@ -333,7 +334,7 @@ mod tests {
             particles.tick();
         }
         let last = particles.sprites(1.0, 1.0).next().unwrap();
-        assert!(close(last.bloom.peel, 1.0), "all'ultimo tick tutti i petali sono volati via");
+        assert!(close(last.bloom.peel, 1.0), "on the last tick all the petals have flown away");
         particles.tick();
         assert_eq!(particles.sprites(1.0, 0.0).count(), 0);
     }
@@ -345,7 +346,7 @@ mod tests {
         let start = particles.sprites(1.0, 0.0).next().unwrap();
         assert_eq!(start.image, Image::Frost);
         assert!(close(start.scale_x, 1.12) && close(start.scale_y, 1.12) && close(start.rotation, 0.0));
-        assert_eq!(start.bloom.flutter, None, "il ghiaccio non freme");
+        assert_eq!(start.bloom.flutter, None, "ice does not flutter");
         assert!(close(start.bloom.peel, Bloom::DETACHED));
     }
 
@@ -357,7 +358,7 @@ mod tests {
         assert_eq!(sprites.len(), 1);
         let petal = sprites[0];
         assert!(matches!(petal.image, Image::Petal(shape, Tint::Blossom(Variety::Second)) if shape < 3));
-        assert!(petal.previous, "è un petalo della stagione che finisce");
+        assert!(petal.previous, "it is a petal of the ending season");
         assert!((petal.x - 2.5).abs() <= 0.2 && (petal.y - 3.5).abs() <= 0.2);
         assert!((0.3..=0.42).contains(&petal.scale_x));
         assert!((0.015..=0.035).contains(&particles.items[0].speed_x));
@@ -374,7 +375,7 @@ mod tests {
         assert_eq!(
             particles.sprites(0.0, 0.0).filter(|sprite| !sprite.previous).count(),
             4,
-            "il resto è nuovo"
+            "the rest is new"
         );
     }
 
