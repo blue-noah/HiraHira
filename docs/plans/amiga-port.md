@@ -832,13 +832,45 @@ With AROS, on the stock A1200, during the season change the pair arrives late in
 
 The game's delay does not change: no step moves work from one field to the other.
 
+**Status, 19 December 2026: the stock A1200, fifth round**, branch `feat/amiga-a1200-5`, from a new profile of the calm on `7269eac` (Kickstart 3.1, frames 2850–3149). The first part is in main with PR #45; the change of the chains written ahead came after it. In the profile `prepare_pair` took 19 % of the processor, the ROM 13 %, `place_banks` with `plan_line` 13 %, the drawing 9 %, `Game::step` 8 % and `memcpy` 5.5 %. A count of the callers of `memcpy` found about 900 bytes copied per field, a third of them in every tick: the core's events (132 bytes) and the phase before and after the step (78 bytes each, with the mask of the cells). Of the ROM's 13 %, more than half is inside `WaitTOF`, before the task sleeps and after it wakes; most of the rest is `ReadEClock`, about 55 µs a call and about ten calls a field, most of them for the measures. The steps, each with its measures in the commit:
+
+- `make game-demo` waits 900 emulated seconds on the stock A1200 (`DEMO_SECONDS`): the reference game ends between 420 and 500 s with the Kickstart and between 500 and 600 s with AROS;
+- the events of a tick are read where the core keeps them, and a new gust is told by its event (`Cleared` or `SeasonOver`) instead of comparing the phase before and after;
+- the drawing borrows the field images and the squares, 240 bytes copied at every draw, and the commit sets the petals aside in place instead of copying all the writes;
+- **in the core**: `CellMask` keeps a bit per cell in three words, 12 bytes instead of 78; `Position::all` walks rows and columns instead of dividing each index, which on the 68020 was a call to the runtime; `find_clears` lends one stack to all the groups. The games do not change, step for step: fingerprint `8007f19c`, the core tests, 100 % coverage and the mutants as before;
+- when the vertical blank opens a field of the parity the chains are not ready for, they are redone only if the usual time of preparing them fits before the dummy row; otherwise the chains of the other parity are shown, and the pair with its banks moves by one line of the interlaced frame for that field, instead of staying a field behind ("crossed" in the report). On the 68030 they are still redone;
+- in the season change the whole chains of a variant the channel does not show are copied before the vertical blank, and after it only the pointer changes (`Write::Point`); the petals take the two variants in turn. Elsewhere copying ahead cost more than it saved, because it runs while the blitter draws.
+
+Tried and dropped:
+
+- copying the rows of the chains in blocks of a fixed size, to avoid a call to `memcpy` for each block: no difference. Building a chain costs the Chip RAM accesses, not the calls;
+- copying the whole chains ahead in every moment: in the calm 752 → 817 skipped fields.
+
+The measures, reference game, fingerprint `8007f19c` on both machines with both ROMs; "before" is `7269eac`, "after" is `1c1bb66`:
+
+| | 68030 Kickstart | 68030 AROS | Stock A1200 Kickstart | Stock A1200 AROS |
+| --- | --- | --- | --- | --- |
+| calm, skipped | 0 → 0 | 0 → 0 | 994 → 749 | 1172 → 976 |
+| calm, pair late | 0 → 0 | 0 → 0 | 31 → 0 | 42 → 0 |
+| calm, average and worst work | 2.7 and 13.9 → 2.6 and 13.6 ms | 2.8 and 14.0 → 2.7 and 13.8 ms | 10.0 and 71.6 → 9.5 and 71.8 ms | 10.4 and 73.0 → 9.9 and 72.2 ms |
+| bloom, average work | 5.8 → 5.6 ms | 5.8 → 5.7 ms | 26.0 → 22.9 ms | 26.3 → 23.4 ms |
+| petals, average work | 5.8 → 5.7 ms | 5.9 → 5.8 ms | 37.8 → 30.4 ms | 38.9 → 31.2 ms |
+| season change, skipped and pair late | 368 and 0 → 368 and 0 | 507 and 0 → 507 and 0 | 1537 and 8 → 1536 and 0 | 1613 and 286 → 1536 and 31 |
+| Free Chip RAM with the screen | 1 339 656 → 1 339 656 | 1 336 632 → 1 336 632 | 564 344 → 563 176 | 373 976 → 372 808 |
+
+Measured separately, the rounds of the calm with the Kickstart: the round that draws drops from 13.0 to 12.4 ms on average, the 90th percentile from 21 to 20 ms, above 19 ms from 18.7 to 14.9 % of cases. The parts, before and after: the ticks 1.33 → 1.02 ms, drawing 3.48 → 3.15, the chains after the vertical blank 1.37 → 1.33, the sprites of the next field 5.05 → 5.17, the colours 0.64 → 0.62, the wait for the blitter 1.02 → 0.99. The round that does not draw drops from 7.4 to 7.0 ms.
+
+**The 90th percentile is still 20 ms.** The rounds that draw above 19 ms are not spread out: two thirds of them fall in the first three rounds after a pair is born, when the new pair enters the field. There the sprites of the next field cost 11.7 ms instead of 5.2: the pair's chains are rewritten whole at every field while the top of the field cuts them, the plan of the banks changes with them, and the blitter, which in those rounds redraws about five cells, takes the Chip RAM from the processor. To get below 19 ms the pair should enter without rewriting its chains, for example with the control words written inside the chain above the first row shown, and the pointer moved to them. The swaying frames that are coming (a new image every few fields) make the same point: on the stock A1200 a new image of the pair costs a whole chain, about 2 ms.
+
+With AROS in the season change the task wakes up as late as 40 lines after the vertical blank, against about 10 with the Kickstart (measured on the beam after `WaitTOF`): the remaining 31 late pairs are among those. The interlace that repeats a parity does not come from a write to `VPOSW` (watched in Copperline: one write in the whole game, at frame 25 493), and its cause in AROS is still not known.
+
 **What remains**, besides steps 5–8:
 
 - the corrected step 1: llc in CI and the two fingerprint gates;
 - the 2 or 3 skipped fields of the calm on the 68030 at landing, since the squares are in the blitter: drawing the two new squares could be moved to the next round only in that round, but then they would not appear with the pair;
 - the worst case below 20 ms on the 68030: compose the cells with less work per line (the m68k backend saves many registers on the stack), or move the flowers that fall after a bloom onto the free sprites as well; measure with the data cache on as SetPatch leaves it on a real Kickstart; then the confirmation in WinUAE;
 - **on the hires screen** the calm without skips on the 68030 and the pair on time in the bloom and in the petals are there ("Kickstart 3.1 and our own buffer swap", above); what remains are the skips of the bloom, about 170 in a game, and the data cache to be measured on a real board;
-- on the stock A1200, `FMODE` and `BLTPRI` measured on a real machine (in Copperline `BLTPRI` does not help), and the calm without skips: the average is 10 ms, but the round that draws still goes over 19 ms in almost one case in five ("The stock A1200, fourth round", above); with AROS the late pair in the season change, when the interlace skips a field; the dual playfield, if the user chooses it;
+- on the stock A1200, `FMODE` and `BLTPRI` measured on a real machine (in Copperline `BLTPRI` does not help), and the calm without skips: the average is 10 ms, but the round that draws still goes over 19 ms in about one case in seven, above all while a new pair enters the field ("The stock A1200, fifth round", above); with AROS about 30 late pairs in the season change, where the task wakes up late; fewer `ReadEClock` calls per field; the dual playfield, if the user chooses it;
 - the painting change without the 0.44 s pause (0.9 s on the 68030, 2.2 s on the stock A1200, since 16 December 2026): the painting is now unpacked by lines, and the lines can be spread over the fields while the old one fades out;
 - the animations of step 5: the flowers that fall after a bloom, on sprites reused vertically or in the field if there are too many (the petals and the bloom with the palette are there, on the `feat/amiga-bloom` branch); at the end of the wave the discs in the tone of the veil stay for a few tenths of a second, until the cells are recomposed 4 at a time;
 - on the stock A1200, the images of the pair: there an image costs about 15 ms and no time is left to prepare them ahead, and the pair arrives late after the skips;
