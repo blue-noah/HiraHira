@@ -1,25 +1,25 @@
-//! Il menu appeso davanti al gioco (piano `fiori-di-stagione.md`, sezione 6): un secondo rotolo
-//! con la seta, il bastone, il rullo e il cordino del campo (ADR 0016), e al posto del campo una
-//! carta washi scritta a inchiostro e dipinta a pennello.
+//! The menu hung in front of the game (plan `seasonal-blossoms.md`, section 6): a second scroll
+//! with the silk, the rod, the roller and the cord of the field (ADR 0016), and in place of the
+//! field a washi paper written in ink and painted with a brush.
 //!
-//! Il menu dice che cosa mostrare ([`MenuView`], in celle dal centro della carta con y verso
-//! l'alto); qui si decide dove sta nella finestra e come si dipinge: il titolo, i nomi e i valori
-//! con le lettere di EB Garamond (ADR 0021), fiori e petali con i loro rig, foglie, ramo e
-//! uccellino con i tratti del pennello, il segno della riga scelta con il fiorellino della
-//! stagione del divisore. Il testo della riga scelta è pieno, quello delle altre sbiadito, e solo
-//! lì il valore ha ai lati i segni ‹ ›. La riga scelta ha anche una velatura appena tinta nella
-//! carta, disegnata dallo shader.
+//! The menu says what to show ([`MenuView`], in cells from the centre of the paper with y
+//! upwards); here it is decided where it sits in the window and how it is painted: the title, the
+//! names and the values with EB Garamond letters (ADR 0021), blossoms and petals with their rigs,
+//! leaves, branch and little bird with brush strokes, the marker of the chosen row with the
+//! divider's little seasonal flower. The text of the chosen row is full, that of the others faded,
+//! and only there does the value have the ‹ › signs at its sides. The chosen row also has a faintly
+//! tinted wash in the paper, drawn by the shader.
 //!
-//! Il rotolo si srotola dall'alto: chi disegna taglia la seta, la carta e ciò che c'è sopra
-//! all'altezza del rullo, che scende.
+//! The scroll unrolls from the top: whoever draws clips the silk, the paper and what is on it at
+//! the height of the roller, which descends.
 //!
-//! Le celle del menu sono quelle del campo; su un telefono in verticale, dove il campo ha celle
-//! piccole, crescono finché il rotolo prende quasi tutta la larghezza. [`paper_point`] fa il
-//! cammino inverso, per i tocchi.
+//! The menu cells are those of the field; on a phone in portrait, where the field has small cells,
+//! they grow until the scroll takes almost the whole width. [`paper_point`] goes the opposite way,
+//! for touches.
 //!
-//! Con più arene la carta ha anche l'atlante (ADR 0022): i continenti sono una trama di puntini
-//! d'inchiostro tenue, senza bandiere né confini, e ogni arena è un punto; quella scelta è un
-//! fiorellino del colore del cordino, come il segno della riga scelta.
+//! With more arenas the paper also has the atlas (ADR 0022): the continents are a texture of faint
+//! ink dots, with no flags or borders, and every arena is a dot; the chosen one is a little flower
+//! in the colour of the cord, like the marker of the chosen row.
 
 use core::f32::consts::{PI, TAU};
 
@@ -33,98 +33,101 @@ use crate::mount::{
 };
 use crate::text::{self, Align, Ink as Lettering, Letter};
 
-/// Tutto ciò che il menu disegna in un frame, nell'ordine.
+/// Everything the menu draws in a frame, in order.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Drawing {
-    /// La parte srotolata, in pixel: la seta, la carta e ciò che c'è sopra si tagliano qui.
+    /// The unrolled part, in pixels: the silk, the paper and what is on it are clipped here.
     pub reveal: Rect,
-    /// La seta, la carta e le due colonne incavate, da tagliare con `reveal`.
+    /// The silk, the paper and the two recessed columns, to clip with `reveal`.
     pub behind: Vec<Ornament>,
-    /// Il ramo, le foglie, l'uccellino e il segno della riga scelta, da tagliare con `reveal`.
+    /// The branch, the leaves, the little bird and the marker of the chosen row, to clip with `reveal`.
     pub painted: Vec<Mark>,
-    /// Il titolo, i nomi, i valori e i segni ‹ ›, da tagliare con `reveal`.
+    /// The title, the names, the values and the ‹ › signs, to clip with `reveal`.
     pub letters: Vec<Letter>,
-    /// I fiori, il petalo e la coppia: dove sta il centro in pixel, lo sprite e dove tagliarlo.
+    /// The blossoms, the petal and the pair: where the centre is in pixels, the sprite and where to
+    /// clip it.
     pub sprites: Vec<([f32; 2], Sprite, Rect)>,
-    /// Il bastone, il rullo e i pomoli, sopra tutto il resto.
+    /// The rod, the roller and the knobs, above everything else.
     pub front: Vec<Ornament>,
-    /// Il cordino da cui pende il rotolo.
+    /// The cord the scroll hangs from.
     pub cords: Vec<Mark>,
 }
 
-/// La carta: avorio caldo, quasi opaca. Prende la luce della stagione come il legno.
+/// The paper: warm ivory, almost opaque. It takes the season's light like the wood.
 const PAPER: [f32; 3] = [0.95, 0.92, 0.85];
 const PAPER_OPACITY: f32 = 0.97;
-/// La velatura della riga scelta: il colore del cordino, appena accennato, alta poco meno della
-/// riga.
+/// The wash of the chosen row: the colour of the cord, barely hinted, a little less tall than the
+/// row.
 const WASH_OPACITY: f32 = 0.13;
 const WASH_SHARE: f32 = 0.8;
-/// Il testo: quanto è alto un em, in celle; quanto è pieno l'inchiostro nella riga scelta e nelle
-/// altre.
+/// The text: how tall an em is, in cells; how full the ink is in the chosen row and in the
+/// others.
 const TEXT_SIZE: f32 = 0.46;
 const TEXT_FULL: f32 = 0.92;
 const TEXT_FADED: f32 = 0.4;
-/// I segni ‹ › della riga scelta, un po' più grandi del testo: pieni dove il valore può ancora
-/// cambiare, appena accennati alla fine della scala.
+/// The ‹ › signs of the chosen row, a little larger than the text: full where the value can still
+/// change, barely hinted at the end of the scale.
 const SIGN_SIZE: f32 = 0.54;
 const SIGN_OPEN: f32 = 0.85;
 const SIGN_SHUT: f32 = 0.18;
-/// Il titolo: più grande, con le lettere un po' distanziate, tenue.
+/// The title: larger, with the letters slightly spaced out, faint.
 const TITLE_SIZE: f32 = 0.64;
 const TITLE_TRACKING: f32 = 0.06;
 const TITLE_OPACITY: f32 = 0.5;
-/// Le colonne incavate nella carta: la carta in ombra.
+/// The columns recessed into the paper: the paper in shade.
 const SHADE: [f32; 3] = [0.7, 0.64, 0.55];
 const SHADE_OPACITY: f32 = 0.42;
 const COLUMN_RADIUS: f32 = 0.16;
-/// Le foglie: lunghe e larghe, in celle; verdi da accese, appena accennate da spente.
+/// The leaves: long and wide, in cells; green when lit, barely hinted when unlit.
 const LEAF_WIDTH: f32 = 0.15;
-/// Le foglie hanno meno pennellate dell'inchiostro: non sembrino rigate.
+/// The leaves have fewer brush strokes than the ink: they must not look striped.
 const LEAF_GRAIN: f32 = 0.25;
 const LEAF_GREEN: [f32; 3] = [0.38, 0.55, 0.27];
 const LEAF_DARK: [f32; 3] = [0.15, 0.29, 0.13];
 const LEAF_OPACITY: (f32, f32) = (0.4, 0.92);
-/// Il legno del ramo e dei rametti.
+/// The wood of the branch and the twigs.
 const BARK: [f32; 3] = [0.33, 0.24, 0.17];
 const BARK_DARK: [f32; 3] = [0.14, 0.1, 0.07];
-/// L'uccellino è un mejiro: verde oliva, il petto chiaro, l'anello bianco attorno all'occhio.
+/// The little bird is a mejiro: olive green, a light breast, the white ring around the eye.
 const OLIVE: [f32; 3] = [0.57, 0.61, 0.27];
 const OLIVE_DARK: [f32; 3] = [0.29, 0.33, 0.12];
 const WING: [f32; 3] = [0.43, 0.48, 0.2];
 const BELLY: [f32; 3] = [0.93, 0.89, 0.75];
 const BELLY_DARK: [f32; 3] = [0.74, 0.69, 0.53];
 const EYE_RING: [f32; 3] = [0.98, 0.97, 0.93];
-/// Addormentato il mejiro si fa più grigio, come una palla di piume nella sera.
+/// Asleep, the mejiro turns greyer, like a ball of feathers in the evening.
 const SLEEP_GREY: [f32; 3] = [0.52, 0.53, 0.5];
 const SLEEP_GREYING: f32 = 0.55;
-/// Il canto: quanto è scuro nel punto più forte.
+/// The song: how dark it is at its loudest point.
 const SONG_OPACITY: f32 = 0.55;
-/// Quanto è grande l'uccellino rispetto alle misure del disegno.
+/// How large the little bird is relative to the measures of the drawing.
 const BIRD_SCALE: f32 = 1.3;
-/// La luna di chi dorme: oro chiaro, tenue.
+/// The sleeper's moon: light gold, faint.
 const MOON: [f32; 3] = [0.86, 0.74, 0.45];
 const MOON_OPACITY: f32 = 0.8;
-/// La falce: da dove a dove gira, in radianti in senso orario sullo schermo, e in quanti pezzi.
+/// The crescent: from where to where it turns, in radians clockwise on the screen, and in how many
+/// pieces.
 const MOON_ARC: (f32, f32) = (-0.4 * PI, 0.6 * PI);
 const MOON_PIECES: u8 = 8;
-/// I pezzi di cordino di un arco.
+/// The cord pieces of an arc.
 const ARC_PIECES: u16 = 10;
-/// Il fiorellino che segna la riga scelta, più grande di quello del divisore.
+/// The little flower that marks the chosen row, larger than the divider's.
 const MARKER_SIZE: f32 = 1.35;
 
-/// Quanto è largo il rotolo del menu, in celle, con il rullo e i pomoli; e quanto è alto, con il
-/// bastone e il cordino, quando la carta non ha l'atlante.
+/// How wide the menu scroll is, in cells, with the roller and the knobs; and how tall it is, with
+/// the rod and the cord, when the paper has no atlas.
 const SCROLL_COLUMNS: f32 = 6.8;
 const SCROLL_ROWS: f32 = 10.4;
-/// L'atlante: i puntini della terra, tenui; il punto di un'arena, d'inchiostro; il fiorellino
-/// dell'arena scelta.
+/// The atlas: the land dots, faint; the dot of an arena, in ink; the little flower of the chosen
+/// arena.
 const LAND_DOT: f32 = 0.017;
 const LAND_OPACITY: f32 = 0.4;
 const ARENA_DOT: f32 = 0.055;
 const ARENA_OPACITY: f32 = 0.75;
 const ARENA_FLOWER: f32 = 1.05;
-/// La terra dell'atlante, in celle di 5 gradi: da 180° ovest a 180° est, da 75° nord a 60° sud.
-/// Disegnata a mano dalle coste, stilizzata: si riconoscono i continenti, non i paesi.
+/// The land of the atlas, in cells of 5 degrees: from 180° west to 180° east, from 75° north to
+/// 60° south. Drawn by hand from the coasts, stylised: the continents are recognisable, not the
+/// countries.
 const LAND: [&str; 27] = [
     "....####...###########..########...............#.##.#######.###..####.##",
     "########################.#########....##################################",
@@ -154,27 +157,27 @@ const LAND: [&str; 27] = [
     ".....................####...............................................",
     "........................................................................",
 ];
-/// Il lato di una cella della terra, in gradi.
+/// The side of a land cell, in degrees.
 const LAND_STEP: f32 = 5.0;
-/// Su un telefono in verticale il rotolo prende fino a questa parte della finestra.
+/// On a phone in portrait the scroll takes up to this share of the window.
 const NARROW_SHARE: f32 = 0.9;
 
-/// La disposizione con le celle del menu: quelle del campo, o più grandi quando la tavoletta sta
-/// sopra il campo e il rotolo, con le celle del campo, lascerebbe molto vuoto ai lati. La carta
-/// `plan` è più alta se ha l'atlante.
+/// The layout with the menu cells: those of the field, or larger when the tablet sits above the
+/// field and the scroll, with the field's cells, would leave a lot of empty space at the sides. The
+/// paper `plan` is taller if it has the atlas.
 pub(crate) fn menu_layout(layout: &Layout, plan: Plan) -> Layout {
     if !layout.is_stacked() {
         return *layout;
     }
     let window = layout.window;
-    // L'atlante allunga la carta, e il rotolo, sopra e sotto.
+    // The atlas lengthens the paper, and the scroll, above and below.
     let rows = SCROLL_ROWS + 2.0 * (plan.paper().half_height - Plan::PLAIN.paper().half_height);
     let fits = (window.width * NARROW_SHARE / SCROLL_COLUMNS).min(window.height * NARROW_SHARE / rows);
     Layout { cell: layout.cell.max(fits), ..*layout }
 }
 
-/// Il punto della carta `plan` del menu, in celle dal suo centro con y verso l'alto, che sta nel
-/// pixel (x, y) della finestra di `layout`: dove il menu riceve un tocco.
+/// The point of the menu paper `plan`, in cells from its centre with y upwards, that lies at the
+/// pixel (x, y) of the window of `layout`: where the menu receives a touch.
 #[must_use]
 pub fn paper_point(layout: &Layout, plan: Plan, x: f32, y: f32) -> (f32, f32) {
     let layout = menu_layout(layout, plan);
@@ -182,7 +185,7 @@ pub fn paper_point(layout: &Layout, plan: Plan, x: f32, y: f32) -> (f32, f32) {
     ((x - centre_x) / layout.cell, (centre_y - y) / layout.cell)
 }
 
-/// Che cosa disegna il menu `view` nella finestra di `layout`, con i colori della stagione.
+/// What the menu `view` draws in the window of `layout`, with the season's colours.
 #[must_use]
 pub fn draw(layout: &Layout, background: &Background, view: &MenuView) -> Drawing {
     let layout = &menu_layout(layout, view.sheet);
@@ -221,12 +224,12 @@ pub fn draw(layout: &Layout, background: &Background, view: &MenuView) -> Drawin
         colours.cord,
     ));
 
-    // Il petalo e la coppia si vedono solo dentro la loro colonna, e solo dove il rotolo è aperto.
+    // The petal and the pair are visible only inside their column, and only where the scroll is open.
     let hollow = |area| {
         let column = sheet.rect(area);
         Rect { height: (sheet.reveal.height - column.y).clamp(0.0, column.height), ..column }
     };
-    // Il petalo oscilla un poco: la colonna lo taglia sopra e sotto, non ai lati.
+    // The petal sways a little: the column clips it above and below, not at the sides.
     let fall = Rect { x: sheet.reveal.x, width: sheet.reveal.width, ..hollow(plan.pace_column()) };
     let mut sprites: Vec<([f32; 2], Sprite, Rect)> =
         view.flowers.iter().map(|sprite| (sheet.at(sprite.x, sprite.y), *sprite, sheet.reveal)).collect();
@@ -245,20 +248,20 @@ pub fn draw(layout: &Layout, background: &Background, view: &MenuView) -> Drawin
     }
 }
 
-/// Dove sta la carta nella finestra e quanto è srotolata.
+/// Where the paper sits in the window and how far it is unrolled.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Sheet {
-    /// Il centro della carta, in pixel.
+    /// The centre of the paper, in pixels.
     centre: [f32; 2],
     cell: f32,
-    /// Il bordo superiore del rullo, in pixel: scende mentre il rotolo si srotola.
+    /// The upper edge of the roller, in pixels: it descends while the scroll unrolls.
     roller: f32,
     reveal: Rect,
 }
 
 impl Sheet {
-    /// La carta al centro della finestra; il rullo parte da sotto il bastone e scende fino a sotto
-    /// la carta.
+    /// The paper at the centre of the window; the roller starts from below the rod and descends to
+    /// below the paper.
     fn new(layout: &Layout, view: &MenuView) -> Self {
         let window = layout.window;
         let cell = layout.cell;
@@ -272,23 +275,23 @@ impl Sheet {
         Self { centre, cell, roller, reveal }
     }
 
-    /// Il centro della carta: il centro della finestra.
+    /// The centre of the paper: the centre of the window.
     fn centre(layout: &Layout) -> [f32; 2] {
         [layout.window.width / 2.0, layout.window.height / 2.0]
     }
 
-    /// Il punto della finestra, in pixel, che corrisponde a (x, y) della carta.
+    /// The point of the window, in pixels, that corresponds to (x, y) of the paper.
     fn at(&self, x: f32, y: f32) -> [f32; 2] {
         [self.centre[0] + x * self.cell, self.centre[1] - y * self.cell]
     }
 
-    /// Il rettangolo della finestra, in pixel, che corrisponde a un'area della carta.
+    /// The rectangle of the window, in pixels, that corresponds to an area of the paper.
     fn rect(&self, area: Area) -> Rect {
         rect_at(self.centre, self.cell, area)
     }
 
-    /// Un tratto da (x, y) a (x, y) della carta, largo `width` celle, con il corpo `body`
-    /// e l'attacco `dark`.
+    /// A stroke from (x, y) to (x, y) of the paper, `width` cells wide, with the body `body`
+    /// and the start `dark`.
     fn stroke(&self, brush: &mut Brush, from: [f32; 2], to: [f32; 2], width: f32, colours: Ink) -> Mark {
         let (body, dark, opacity) = colours;
         let mark =
@@ -296,16 +299,16 @@ impl Sheet {
         Mark { dark, ..mark }
     }
 
-    /// La linea di base di una riga di testo alto `size` celle per em, centrata in altezza su (x, y)
-    /// della carta: a metà delle maiuscole.
+    /// The baseline of a line of text `size` cells per em tall, centred vertically on (x, y) of the
+    /// paper: halfway up the capitals.
     fn baseline(&self, x: f32, y: f32, size: f32) -> [f32; 2] {
         let [x, y] = self.at(x, y);
         [x, y + CAP_HEIGHT / UNITS_PER_EM / 2.0 * size * self.cell]
     }
 
-    /// Il testo: il titolo in alto, tenue; per ogni riga il nome e il valore, pieni nella riga
-    /// scelta e sbiaditi nelle altre; attorno al valore della riga scelta i segni ‹ ›, accennati
-    /// appena dove il valore è alla fine della scala.
+    /// The text: the title at the top, faint; for every row the name and the value, full in the
+    /// chosen row and faded in the others; around the value of the chosen row the ‹ › signs, barely
+    /// hinted where the value is at the end of the scale.
     fn words(&self, view: &MenuView) -> Vec<Letter> {
         let ink = |size: f32, opacity: f32| Lettering {
             size: size * self.cell,
@@ -341,7 +344,7 @@ impl Sheet {
         letters
     }
 
-    /// Le foglie della velocità lungo il loro rametto.
+    /// The speed leaves along their twig.
     fn leaves(&self, brush: &mut Brush, leaves: &[Leaf; 5]) -> Vec<Mark> {
         let (first, last) = (leaves[0], leaves[4]);
         let y = f32::midpoint(leaves[0].y, leaves[1].y);
@@ -367,7 +370,7 @@ impl Sheet {
         marks
     }
 
-    /// Il ramo dell'uccellino, con due rametti e due gemme del colore della stagione.
+    /// The little bird's branch, with two twigs and two buds in the season's colour.
     fn branch(&self, brush: &mut Brush, bird: Bird, bud: [f32; 3]) -> Vec<Mark> {
         let (x, y) = (bird.x, bird.y);
         let bark = (BARK, BARK_DARK, 0.85);
@@ -389,10 +392,10 @@ impl Sheet {
         marks
     }
 
-    /// L'uccellino, rivolto a sinistra: zampe, coda, corpo, petto, testa, ala, becco e occhio. Da
-    /// sveglio tiene la testa alta, ha l'occhio aperto e ogni tanto canta. Addormentato si fa una
-    /// palla di piume più grigia, con la testa girata sotto l'ala e la coda bassa, e sopra di lui
-    /// sorge una falce di luna.
+    /// The little bird, facing left: legs, tail, body, breast, head, wing, beak and eye. Awake, it
+    /// holds its head high, has its eye open and sings now and then. Asleep, it becomes a greyer
+    /// ball of feathers, with its head turned under the wing and the tail low, and above it a
+    /// crescent moon rises.
     fn bird(&self, brush: &mut Brush, bird: Bird, moon: [f32; 3]) -> Vec<Mark> {
         let (x, y) = (bird.x, bird.y);
         let size = BIRD_SCALE;
@@ -401,13 +404,13 @@ impl Sheet {
         let asleep = 1.0 - awake;
         let puff = bird.breath;
         let ink = (INK, INK, 0.9);
-        // Le parti di chi è sveglio si vedono quanto è sveglio, quelle di chi dorme il resto: il
-        // passaggio è una dissolvenza lenta tra le due sagome.
+        // The awake parts are as visible as the bird is awake, the sleeping ones the rest: the
+        // change is a slow cross-fade between the two silhouettes.
         let fade = |(body, dark, opacity): Ink, amount: f32| (body, dark, opacity * amount);
         let olive = (OLIVE, OLIVE_DARK, 0.95);
         let wing = (WING, OLIVE_DARK, 0.95);
         let belly = (BELLY, BELLY_DARK, 0.95);
-        // Chi dorme perde un po' del suo verde.
+        // The sleeper loses a little of its green.
         let grey = |(body, dark, opacity): Ink| {
             (mix(body, SLEEP_GREY, SLEEP_GREYING), mix(dark, SLEEP_GREY, SLEEP_GREYING), opacity * asleep)
         };
@@ -418,33 +421,33 @@ impl Sheet {
         let mut marks = vec![
             line(at(-0.03, 0.1), at(-0.05, -0.02), 0.028, ink),
             line(at(0.07, 0.1), at(0.06, -0.02), 0.028, ink),
-            // Sveglio: affusolato, la testa alta davanti.
+            // Awake: slender, the head high in front.
             line(at(0.27, 0.24), at(0.62, 0.15), 0.11, fade(wing, awake)),
             line(at(-0.17, 0.27), at(0.43, 0.2), 0.36 * puff, fade(olive, awake)),
             line(at(-0.13, 0.2), at(0.22, 0.13), 0.2 * puff, fade(belly, awake)),
             line(at(hx + 0.09, hy + 0.01), at(hx - 0.15, hy - 0.02), 0.25, fade(olive, awake)),
             line(at(-0.01, 0.33), at(0.39, 0.24), 0.17, fade(wing, awake)),
-            // Addormentato: la coda bassa, e una palla di piume con la testa girata sul dorso,
-            // nascosta sotto l'ala.
+            // Asleep: the tail low, and a ball of feathers with the head turned onto the back,
+            // hidden under the wing.
             line(at(0.3, 0.17), at(0.6, 0.04), 0.1, grey(wing)),
         ];
         let (body, dark, opacity) = grey(olive);
-        // La testa resta sotto il colmo della palla, perché la palla non salga fino alle parole.
+        // The head stays below the top of the ball, so that the ball does not rise up to the words.
         marks.extend(self.disk(at(0.19, 0.46), 0.14 * size, (mix(body, dark, 0.3), opacity)));
         marks.extend(self.disk(at(0.13, 0.33), 0.26 * size * puff, (body, opacity)));
         let (light, _, _) = grey(belly);
         marks.extend(self.disk(at(0.0, 0.25), 0.14 * size * puff, (light, opacity)));
         marks.push(line(at(-0.04, 0.42), at(0.42, 0.27), 0.2, grey(wing)));
-        // Il becco infilato tra le piume del dorso: ne spunta la punta, verso la coda.
+        // The beak tucked into the feathers of the back: its tip pokes out, towards the tail.
         marks.push(line(at(0.22, 0.52), at(0.33, 0.48), 0.04, (dark, dark, 0.9 * asleep)));
-        // Il becco e l'occhio si vedono solo da sveglio.
+        // The beak and the eye are visible only when awake.
         let beak = (INK, INK, 0.9 * awake);
         marks.push(line(at(hx - 0.12, hy - 0.01), at(hx - 0.23, hy - 0.03), 0.045, beak));
         let [ex, ey] = at(hx - 0.04, hy + 0.02);
         marks.extend(self.arc([ex, ey], 0.045 * size, (0.0, TAU), 0.022 * size, (EYE_RING, awake)));
         marks.push(line([ex + 0.013, ey], [ex - 0.013, ey], 0.05, (INK, INK, awake)));
 
-        // Il canto: tre trattini davanti al becco, che vanno e vengono.
+        // The song: three dashes in front of the beak, which come and go.
         let beak = at(hx - 0.23, hy - 0.03);
         for turn in [-0.45_f32, 0.0, 0.45] {
             let (dy, dx) = (PI + turn).sin_cos();
@@ -453,7 +456,7 @@ impl Sheet {
             marks.push(self.stroke(brush, from, to, 0.035 * size, (INK, INK, SONG_OPACITY * bird.song)));
         }
 
-        // La luna di chi dorme: una falce sottile dietro la coda, più spessa a metà.
+        // The sleeper's moon: a thin crescent behind the tail, thicker in the middle.
         let [mx, my] = at(1.1, 0.45);
         let glow = MOON_OPACITY * (1.0 - awake);
         for piece in 0..MOON_PIECES {
@@ -465,8 +468,8 @@ impl Sheet {
         marks
     }
 
-    /// L'atlante: la terra a puntini tenui, poi un punto d'inchiostro per ogni arena, che si fa
-    /// fiorellino del colore del cordino quanto più è l'arena scelta.
+    /// The atlas: the land in faint dots, then an ink dot for every arena, which turns into a little
+    /// flower in the colour of the cord the more it is the chosen arena.
     fn atlas(&self, brush: &mut Brush, atlas: &Atlas, cord: [f32; 3]) -> Vec<Mark> {
         let mut marks: Vec<Mark> = LAND
             .iter()
@@ -492,16 +495,16 @@ impl Sheet {
         marks
     }
 
-    /// Un tondo pieno con centro in (x, y) della carta e raggio in celle. Un pezzo di cordino lungo
-    /// quanto è largo è un quadrato dagli angoli molto tondi: due, uno girato di un ottavo di giro
-    /// sull'altro, fanno un tondo appena mosso, come le piume.
+    /// A filled disc with its centre at (x, y) of the paper and radius in cells. A cord piece as long
+    /// as it is wide is a square with very round corners: two, one turned an eighth of a turn on the
+    /// other, make a slightly ruffled disc, like feathers.
     fn disk(&self, centre: [f32; 2], radius: f32, (colour, opacity): ([f32; 3], f32)) -> Vec<Mark> {
         let [cx, cy] = self.at(centre[0], centre[1]);
         let radius = radius * self.cell;
         [0.0, PI / 4.0]
             .into_iter()
             .flat_map(|turn: f32| {
-                // Un pezzo di cordino è lungo il doppio del passo tra i suoi due punti.
+                // A cord piece is twice as long as the step between its two points.
                 let (dy, dx) = turn.sin_cos();
                 let along = |t: f32| [cx + radius * (t - 0.5) * dx, cy + radius * (t - 0.5) * dy];
                 ink::cord(along, 1, 2.0 * radius, colour)
@@ -510,8 +513,8 @@ impl Sheet {
             .collect()
     }
 
-    /// Un filo lungo un arco di cerchio con centro in (x, y) della carta: raggio e spessore in
-    /// celle, angoli in radianti in senso orario sullo schermo.
+    /// A thread along a circular arc with its centre at (x, y) of the paper: radius and thickness in
+    /// cells, angles in radians clockwise on the screen.
     fn arc(
         &self,
         centre: [f32; 2],
@@ -535,10 +538,10 @@ impl Sheet {
     }
 }
 
-/// Il colore del corpo, quello dell'attacco e l'opacità di un tratto.
+/// The body colour, the start colour and the opacity of a stroke.
 type Ink = ([f32; 3], [f32; 3], f32);
 
-/// L'area della carta con centro in `centre` pixel, in pixel.
+/// The area of the paper with its centre at `centre` pixels, in pixels.
 fn rect_at(centre: [f32; 2], cell: f32, area: Area) -> Rect {
     Rect {
         x: centre[0] + (area.x - area.half_width) * cell,
@@ -548,12 +551,12 @@ fn rect_at(centre: [f32; 2], cell: f32, area: Area) -> Rect {
     }
 }
 
-/// Un valore tra `low` e `high`: `t` va da 0 a 1.
+/// A value between `low` and `high`: `t` goes from 0 to 1.
 fn between((low, high): (f32, f32), t: f32) -> f32 {
     low + (high - low) * t
 }
 
-/// Un colore tra `from` e `to`: `t` va da 0 a 1.
+/// A colour between `from` and `to`: `t` goes from 0 to 1.
 fn mix(from: [f32; 3], to: [f32; 3], t: f32) -> [f32; 3] {
     core::array::from_fn(|channel| from[channel] + (to[channel] - from[channel]) * t)
 }

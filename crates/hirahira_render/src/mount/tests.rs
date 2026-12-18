@@ -1,4 +1,4 @@
-#![allow(clippy::float_cmp, reason = "i valori attesi sono calcolati con le stesse operazioni")]
+#![allow(clippy::float_cmp, reason = "the expected values are computed with the same operations")]
 
 use hirahira_garden::{Dress, Motif, Season};
 
@@ -10,12 +10,12 @@ const AUTUMN: Season = japan(2);
 const WINTER: Season = japan(3);
 const SEASONS: [Season; 4] = [SPRING, SUMMER, AUTUMN, WINTER];
 
-/// La stagione `index` del giardino giapponese.
+/// The season `index` of the Japanese garden.
 const fn japan(index: usize) -> Season {
     Season::new(0, index).unwrap()
 }
 
-/// I colori e il motivo del rotolo nella stagione, dal catalogo.
+/// The colours and the motif of the scroll in the season, from the catalogue.
 const fn dress(season: Season) -> Dress {
     season.set().dress
 }
@@ -32,7 +32,7 @@ fn layout() -> Layout {
     Layout::new(1200, 800)
 }
 
-/// La forma di un ornamento in pixel, senza il margine.
+/// The shape of an ornament in pixels, without the margin.
 fn shape(layout: &Layout, ornament: &Ornament) -> Rect {
     let window = layout.window;
     let x = (ornament.centre[0] + 1.0) * window.width / 2.0;
@@ -80,7 +80,7 @@ fn an_ornament_fills_exactly_its_slot_in_the_gpu_buffer() {
     assert_eq!(bytes.len(), Ornament::SIZE);
     let floats: Vec<f32> =
         bytes.chunks(4).map(|chunk| f32::from_le_bytes(chunk.try_into().unwrap())).collect();
-    // Il genere arriva allo shader come il suo numero: la foschia è il 6.
+    // The kind reaches the shader as its number: the haze is 6.
     let mut expected: Vec<f32> = (1..=26_u8).map(f32::from).collect();
     expected[6] = 6.0;
     assert_eq!(floats, expected);
@@ -96,8 +96,8 @@ fn an_ornament_covers_its_shape_and_a_margin_for_the_shadow() {
     assert!(close(ornament.centre[0], 250.0 / 600.0 - 1.0) && close(ornament.centre[1], 1.0 - 250.0 / 400.0));
     assert!(close(ornament.half[0], 160.0 / 600.0) && close(ornament.half[1], 60.0 / 400.0));
     assert_eq!(ornament.cell, layout.cell);
-    assert_eq!(ornament.grey, 0.0, "a colori finché non c'è la pausa");
-    assert_eq!(ornament.opacity, 1.0, "e si vede tutto");
+    assert_eq!(ornament.grey, 0.0, "in colour until there is a pause");
+    assert_eq!(ornament.opacity, 1.0, "and everything is visible");
     assert!(same(shape(&layout, &ornament), rect));
 }
 
@@ -111,7 +111,7 @@ fn every_season_dresses_the_scroll_in_its_own_silk_motif_and_cord() {
             assert_ne!(dress.silk, other.silk);
             assert_ne!(dress.cord, other.cord);
         }
-        // La seta è più scura della luce del cielo, il velo è quasi nero.
+        // The silk is darker than the light of the sky, the veil is almost black.
         let sum = |rgb: Rgb| rgb.iter().map(|&value| u16::from(value)).sum::<u16>();
         assert!(sum(dress.silk) < sum(dress.glow));
         assert!(sum(dress.veil) < 120);
@@ -161,11 +161,11 @@ fn the_silk_frames_the_board_with_a_sky_above_and_a_hem_below() {
     assert!(close(board.x - outer.x, MOUNT_SIDE * cell));
     assert!(close(board.y - outer.y, MOUNT_TOP * cell));
     assert!(close(outer.y + outer.height - board.y - board.height, MOUNT_BOTTOM * cell));
-    // Il buco della seta è il campo: stessa misura, spostato in basso perché il cielo è più alto.
+    // The hole in the silk is the field: same size, moved down because the sky is taller.
     assert_eq!(silk.shape[2..], [board.width / 2.0, board.height / 2.0]);
     assert!(close(silk.extra[0], (MOUNT_TOP - MOUNT_BOTTOM) / 2.0 * cell));
     assert_eq!(silk.extra[1..], [2.0, 2.0, 1.0]);
-    assert!(silk.size[0] > silk.shape[0], "c'è posto per l'ombra");
+    assert!(silk.size[0] > silk.shape[0], "there is room for the shadow");
     assert_eq!(silk.colour[3], SILK_OPACITY);
     assert_eq!(silk.colour[..3], dress(AUTUMN).silk.map(|value| f32::from(value) / 255.0));
 }
@@ -185,13 +185,13 @@ fn the_rod_hangs_above_the_silk_and_the_roller_with_its_knobs_weighs_below() {
     let layout = layout();
     let ornaments = behind(&layout, &settled(SPRING));
     let [silk, rod, roller, left, right] = [0, 2, 3, 4, 5].map(|index| shape(&layout, &ornaments[index]));
-    assert!(close(rod.y + rod.height, silk.y), "il bastone tiene la seta in alto");
+    assert!(close(rod.y + rod.height, silk.y), "the rod holds the silk at the top");
     assert!(rod.x < silk.x && rod.x + rod.width > silk.x + silk.width);
     let board_bottom = layout.board.y + layout.board.height;
-    assert!(roller.y > board_bottom && roller.y < silk.y + silk.height, "il rullo tiene il fondo della seta");
+    assert!(roller.y > board_bottom && roller.y < silk.y + silk.height, "the roller holds the silk's bottom");
     assert!(close(left.x + left.width, roller.x) && close(right.x, roller.x + roller.width));
     assert!(close(left.y + left.height / 2.0, roller.y + roller.height / 2.0));
-    // Tutto il rotolo sta nella finestra, anche quando la finestra è stretta.
+    // The whole scroll fits in the window, even when the window is narrow.
     for layout in [Layout::new(1200, 800), Layout::new(600, 1200), Layout::new(600, 400)] {
         let ornaments = behind(&layout, &settled(SPRING));
         let knobs = [4, 5].map(|index| shape(&layout, &ornaments[index]));
@@ -214,10 +214,10 @@ fn the_tablet_hangs_where_the_panel_is_with_two_niches_inside() {
     let niches = [7, 8].map(|index| shape(&layout, &ornaments[index]));
     for niche in niches {
         assert!(contains(tablet, niche));
-        assert!(niche.y > tablet.y + EMA_ROOF * layout.cell, "sotto il tettuccio");
+        assert!(niche.y > tablet.y + EMA_ROOF * layout.cell, "below the little roof");
     }
-    assert!(niches[0].height > niches[1].height, "la sede della prossima coppia è più grande");
-    assert!(close(niches[0].y + niches[0].height, niches[1].y + niches[1].height), "allineate in basso");
+    assert!(niches[0].height > niches[1].height, "the slot of the next pair is larger");
+    assert!(close(niches[0].y + niches[0].height, niches[1].y + niches[1].height), "aligned at the bottom");
     assert!(niches[0].x + niches[0].width < niches[1].x);
 }
 
@@ -236,8 +236,8 @@ fn each_pair_sits_in_its_niche_and_the_next_one_is_larger() {
     let slots = slots(&layout);
     assert!(slots[0].scale > slots[1].scale);
     for (slot, niche) in slots.iter().zip([7, 8].map(|index| shape(&layout, &ornaments[index]))) {
-        assert!(slot.satellite < slot.pivot, "il satellite sta sopra il perno");
-        assert!(close(slot.pivot - slot.satellite, slot.scale * layout.cell), "una cella della sua scala");
+        assert!(slot.satellite < slot.pivot, "the satellite sits above the pivot");
+        assert!(close(slot.pivot - slot.satellite, slot.scale * layout.cell), "one cell of its scale");
         let radius = 0.5 * slot.scale * layout.cell;
         let flowers = Rect {
             x: slot.x - radius,
@@ -245,7 +245,7 @@ fn each_pair_sits_in_its_niche_and_the_next_one_is_larger() {
             width: 2.0 * radius,
             height: slot.pivot - slot.satellite + 2.0 * radius,
         };
-        assert!(contains(niche, flowers), "{flowers:?} fuori da {niche:?}");
+        assert!(contains(niche, flowers), "{flowers:?} outside {niche:?}");
         assert!(close(slot.x, niche.x + niche.width / 2.0));
     }
 }
@@ -259,7 +259,7 @@ fn the_mist_lies_on_the_top_of_the_board_in_the_light_of_the_season() {
     let board = layout.board;
     assert!(close(area.x, board.x) && close(area.y, board.y) && close(area.width, board.width));
     assert!(close(area.height, MIST_DEPTH * layout.cell));
-    assert!(area.height < 0.5 * layout.cell, "non arriva al centro dei fiori della riga in alto");
+    assert!(area.height < 0.5 * layout.cell, "it does not reach the centre of the blossoms in the top row");
     assert_eq!(mist.colour[..3], dress(WINTER).glow.map(|value| f32::from(value) / 255.0));
     assert_eq!(mist.colour[3], MIST_OPACITY);
 }
@@ -284,8 +284,8 @@ fn both_cords_hang_from_a_nail_above_the_window_in_the_colour_of_the_season() {
         above.count()
     };
     let panel = layout.panel;
-    assert!(nails(layout.board.x, layout.board.x + layout.board.width) > 0, "il rotolo è appeso");
-    assert!(nails(panel.x, panel.x + panel.width) > 0, "la tavoletta è appesa");
+    assert!(nails(layout.board.x, layout.board.x + layout.board.width) > 0, "the scroll is hung");
+    assert!(nails(panel.x, panel.x + panel.width) > 0, "the tablet is hung");
 }
 
 #[test]
@@ -296,11 +296,11 @@ fn on_an_upright_phone_the_scroll_hangs_from_the_bottom_of_the_tablet() {
     let tablet = ema(&layout);
     let hook = [tablet.x + tablet.width / 2.0, tablet.y + tablet.height - HOOK_DEPTH * layout.cell];
     let cords = marks.iter().filter(|mark| mark.stroke == Stroke::Cord);
-    // Un pezzo di cordino sporge di mezzo passo oltre i suoi punti: il punto d'arrivo è a tre quarti.
+    // A piece of cord juts out half a step beyond its points: the end point is at three quarters.
     let end = |mark: &Mark, axis: usize| (3.0 * mark.to[axis] + mark.from[axis]) / 4.0;
     let hanging = cords.filter(|mark| close(end(mark, 0), hook[0]) && close(end(mark, 1), hook[1]));
-    assert_eq!(hanging.count(), 2, "i due capi del cordino del rotolo arrivano al fondo della tavoletta");
-    // Il cordino della tavoletta va ancora sopra la finestra.
+    assert_eq!(hanging.count(), 2, "the two ends of the scroll's cord reach the bottom of the tablet");
+    // The tablet's cord still goes above the window.
     let above = marks.iter().filter(|mark| mark.stroke == Stroke::Cord && mark.to[1] < 0.0);
     assert!(above.count() > 0);
 }
@@ -311,7 +311,7 @@ fn the_score_is_written_in_ink_inside_the_tablet_under_the_divider() {
     let count = |score| marks(&layout, &settled(SPRING), score).len();
     assert_eq!(count(88) - count(8), 7);
     let marks = marks(&layout, &settled(SPRING), 2026);
-    // Due, zero, due, sei: 5 + 6 + 5 + 6 tratti, gli ultimi.
+    // Two, zero, two, six: 5 + 6 + 5 + 6 strokes, the last ones.
     let digits = &marks[marks.len() - 22..];
     let tablet = ema(&layout);
     let divider = layout.panel.y + DIVIDER * layout.cell;
@@ -326,7 +326,7 @@ fn the_score_is_written_in_ink_inside_the_tablet_under_the_divider() {
         }
     }
     let seeds: Vec<f32> = digits.iter().map(|mark| mark.seed).collect();
-    assert!(seeds.windows(2).all(|pair| pair[0] != pair[1]), "ogni tratto ha le sue pennellate");
+    assert!(seeds.windows(2).all(|pair| pair[0] != pair[1]), "every stroke has its own brush strokes");
 }
 
 #[test]
@@ -340,13 +340,13 @@ fn the_divider_carries_a_small_flower_in_the_colour_of_the_season() {
     let centre = [layout.panel.x + layout.panel.width / 2.0, layout.panel.y + DIVIDER * layout.cell];
     for petal in petals {
         let reach = |[x, y]: [f32; 2]| (x - centre[0]).hypot(y - centre[1]);
-        assert!(reach(petal.from) > reach(petal.to), "il pennello parte dalla punta del petalo");
+        assert!(reach(petal.from) > reach(petal.to), "the brush starts from the tip of the petal");
     }
-    assert!(marks.iter().any(|mark| mark.body == GOLD), "con il bottone d'oro");
+    assert!(marks.iter().any(|mark| mark.body == GOLD), "with the golden button");
 }
 
-/// Tutti i segni a mano, come li disegna il frame: prima il cordino del rotolo, poi quelli della
-/// tavoletta.
+/// All the hand-drawn marks, as the frame draws them: first the scroll's cord, then those of the
+/// tablet.
 fn marks(layout: &Layout, background: &Background, score: u32) -> Vec<Mark> {
     let mut marks = scroll_marks(layout, background);
     marks.extend(tablet_marks(layout, background, score));

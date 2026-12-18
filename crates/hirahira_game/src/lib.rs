@@ -1,6 +1,6 @@
-//! L'applicazione di HiraHira: fa avanzare la partita a tick fissi e la traduce in una scena da
-//! disegnare, con le animazioni; riconosce i gesti sullo schermo e li traduce in pulsanti. Non sa
-//! niente di finestre, GPU o audio (ADR 0002).
+//! The HiraHira application: advances the game at fixed ticks and translates it into a scene to draw,
+//! with the animations; recognises on-screen gestures and translates them into buttons. Knows nothing
+//! about windows, GPU or audio (ADR 0002).
 
 mod gestures;
 mod menu;

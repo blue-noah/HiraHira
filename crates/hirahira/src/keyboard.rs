@@ -1,17 +1,17 @@
-//! Dai tasti premuti ai pulsanti della partita e ai tasti del menu.
+//! From the pressed keys to the buttons of the game and the keys of the menu.
 
 use hirahira_core::Buttons;
 use hirahira_game::Press;
 use winit::keyboard::KeyCode;
 
-/// I tasti tenuti premuti adesso.
+/// The keys held down right now.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Keyboard {
     held: Vec<KeyCode>,
 }
 
 impl Keyboard {
-    /// Un tasto è stato premuto o rilasciato.
+    /// A key was pressed or released.
     pub(crate) fn set(&mut self, key: KeyCode, pressed: bool) {
         self.held.retain(|held| *held != key);
         if pressed {
@@ -19,18 +19,18 @@ impl Keyboard {
         }
     }
 
-    /// Dimentica tutti i tasti, quando la finestra perde il fuoco.
+    /// Forgets all keys, when the window loses focus.
     pub(crate) fn release_all(&mut self) {
         self.held.clear();
     }
 
-    /// I pulsanti corrispondenti ai tasti tenuti premuti.
+    /// The buttons matching the keys held down.
     pub(crate) fn buttons(&self) -> Buttons {
         self.held.iter().filter_map(|key| button(*key)).fold(Buttons::NONE, Buttons::with)
     }
 }
 
-/// Frecce o WASD per muovere; su, X o W per girare in senso orario, Z o Q in senso antiorario.
+/// Arrows or WASD to move; up, X or W to rotate clockwise, Z or Q anticlockwise.
 const fn button(key: KeyCode) -> Option<Buttons> {
     match key {
         KeyCode::ArrowLeft | KeyCode::KeyA => Some(Buttons::LEFT),
@@ -42,8 +42,8 @@ const fn button(key: KeyCode) -> Option<Buttons> {
     }
 }
 
-/// Il tasto del menu: frecce o WASD per scegliere, invio o spazio per confermare, Esc per tornare
-/// alla partita.
+/// The menu key: arrows or WASD to choose, Enter or Space to confirm, Esc to go back
+/// to the game.
 pub(crate) const fn menu_press(key: KeyCode) -> Option<Press> {
     match key {
         KeyCode::ArrowUp | KeyCode::KeyW => Some(Press::Up),
@@ -126,6 +126,6 @@ mod tests {
         for (key, expected) in pairs {
             assert_eq!(menu_press(key), Some(expected), "{key:?}");
         }
-        assert_eq!(menu_press(KeyCode::KeyP), None, "la pausa non è un tasto del menu");
+        assert_eq!(menu_press(KeyCode::KeyP), None, "pause is not a menu key");
     }
 }

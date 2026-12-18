@@ -1,86 +1,86 @@
-//! Un fiore come dati: un rig, cioè corone di petali attorno a un centro (ADR 0010).
+//! A flower as data: a rig, that is whorls of petals around a centre (ADR 0010).
 //!
-//! Un rig non contiene codice: forme, numero e disposizione dei petali, colori. Il renderer lo
-//! espande nei petali da disegnare, ciascuno con la sua posa, e li tassella e colora lui.
+//! A rig contains no code: shapes, number and arrangement of the petals, colours. The renderer
+//! expands it into the petals to draw, each with its pose, and tessellates and colours them itself.
 //!
-//! Le unità sono quelle del fiore: un petalo lungo 1 arriva al bordo del fiore; y va verso l'alto.
-//! Gli angoli delle corone girano in senso orario da mezzogiorno, come i petali sul quadrante.
+//! The units are the flower's: a petal of length 1 reaches the edge of the flower; y goes up.
+//! The angles of the whorls turn clockwise from twelve o'clock, like petals on a clock face.
 
 use crate::shape::{Point, Shape};
 
-/// Un colore in sRGB a 8 bit per canale.
+/// A colour in sRGB with 8 bits per channel.
 pub type Rgb = [u8; 3];
 
-/// I tre colori di una sfumatura: la base, il corpo a poco meno di metà, la punta.
+/// The three colours of a gradient: the base, the body at a little under halfway, the tip.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Palette {
-    /// Il colore della base, il più scuro: scurisce anche il bordo.
+    /// The colour of the base, the darkest: it also darkens the edge.
     pub base: Rgb,
-    /// Il colore del corpo: il colore che si vede da lontano.
+    /// The colour of the body: the colour seen from afar.
     pub middle: Rgb,
-    /// Il colore della punta, il più chiaro.
+    /// The colour of the tip, the lightest.
     pub tip: Rgb,
 }
 
 impl Palette {
-    /// Un colore quasi uniforme che schiarisce appena verso la punta.
+    /// An almost uniform colour that lightens slightly towards the tip.
     #[must_use]
     pub const fn plain(colour: Rgb, lighter: Rgb) -> Self {
         Self { base: colour, middle: colour, tip: lighter }
     }
 }
 
-/// Come si colora una corona.
+/// How a whorl is coloured.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Fill {
-    /// Con i colori del fiore, le pennellate e il bordo da acquerello: sono i petali che il
-    /// vento porta via.
+    /// With the flower's colours, the brush strokes and the watercolour edge: these are the petals
+    /// the wind carries away.
     Petal,
-    /// Come un petalo, ma con colori suoi: foglie, sepali, bacche.
+    /// Like a petal, but with its own colours: leaves, sepals, berries.
     Painted(Palette),
-    /// Con colori suoi, lisci: stami, pistilli, dischi del centro. Restano al centro e svaniscono
-    /// mentre il vento sfoglia il fiore.
+    /// With its own smooth colours: stamens, pistils, centre discs. They stay in the centre and fade
+    /// while the wind peels the flower.
     Plain(Palette),
 }
 
 impl Fill {
-    /// Il vento la porta via come un petalo.
+    /// The wind carries it away like a petal.
     #[must_use]
     pub const fn is_petal(self) -> bool {
         !matches!(self, Self::Plain(_))
     }
 }
 
-/// Una corona: petali uguali, alla stessa distanza dal suo centro, distribuiti su un giro.
+/// A whorl: equal petals, at the same distance from its centre, spread around a circle.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Whorl {
-    /// La forma dei petali.
+    /// The shape of the petals.
     pub shape: Shape,
-    /// Il centro della corona, dal centro del fiore: quasi sempre il centro stesso; altrove per
-    /// le campanelle di un ramo, le bacche di un grappolo, le foglie di uno stelo.
+    /// The centre of the whorl, from the centre of the flower: almost always the centre itself;
+    /// elsewhere for the little bells of a branch, the berries of a cluster, the leaves of a stem.
     pub at: Point,
-    /// Quanti petali.
+    /// How many petals.
     pub count: u8,
-    /// Di quanto la corona è girata, in parti del passo tra due petali.
+    /// How far the whorl is turned, in fractions of the step between two petals.
     pub offset: f32,
-    /// Dove sta la base dei petali, dal centro della corona.
+    /// Where the base of the petals is, from the centre of the whorl.
     pub distance: f32,
-    /// La lunghezza dei petali.
+    /// The length of the petals.
     pub length: f32,
-    /// La larghezza dei petali, in parti della lunghezza.
+    /// The width of the petals, as a fraction of the length.
     pub width: f32,
-    /// Il colore.
+    /// The colour.
     pub fill: Fill,
 }
 
 impl Whorl {
-    /// Petali con i colori del fiore, attaccati al centro: si spostano con `distance` e `at`.
+    /// Petals with the flower's colours, attached to the centre: they move with `distance` and `at`.
     #[must_use]
     pub const fn petals(shape: Shape, count: u8, offset: f32, length: f32, width: f32) -> Self {
         Self { shape, at: [0.0, 0.0], count, offset, distance: 0.0, length, width, fill: Fill::Petal }
     }
 
-    /// Una parte del centro con colori suoi, lisci.
+    /// A part of the centre with its own smooth colours.
     #[must_use]
     pub const fn centre(
         shape: Shape,
@@ -102,28 +102,28 @@ impl Whorl {
         }
     }
 
-    /// Un elemento solo, con la base in `at`, girato di `turn` giri in senso orario da
-    /// mezzogiorno.
+    /// A single element, with its base at `at`, turned by `turn` turns clockwise from twelve
+    /// o'clock.
     #[must_use]
     pub const fn single(shape: Shape, at: Point, turn: f32, length: f32, width: f32, fill: Fill) -> Self {
         Self { shape, at, count: 1, offset: turn, distance: 0.0, length, width, fill }
     }
 }
 
-/// Un fiore: le corone, dalla più lontana, disegnata per prima, alla più vicina.
+/// A flower: the whorls, from the furthest, drawn first, to the nearest.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Rig {
-    /// I colori dei petali.
+    /// The colours of the petals.
     pub palette: Palette,
-    /// Le corone, nell'ordine in cui si disegnano.
+    /// The whorls, in the order they are drawn.
     pub whorls: &'static [Whorl],
 }
 
 impl Rig {
-    /// Gli elementi più numerosi che un rig può avere.
+    /// The most elements a rig can have.
     pub const MAX_ELEMENTS: usize = 48;
 
-    /// Quanti elementi ha il rig, in tutte le corone.
+    /// How many elements the rig has, across all whorls.
     #[must_use]
     pub fn elements(&self) -> usize {
         self.whorls.iter().map(|whorl| usize::from(whorl.count)).sum()

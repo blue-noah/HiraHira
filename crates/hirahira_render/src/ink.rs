@@ -1,34 +1,34 @@
-//! I segni a mano della cornice: cifre, cordini, nodo e divisore (ADR 0016).
+//! The hand-drawn marks of the frame: digits, cords, knot and divider (ADR 0016).
 //!
-//! Sono tratti di pennello con la stessa pipeline e la stessa texture a pennellate dei petali (ADR
-//! 0010): due forme tassellate all'avvio, una goccia che si assottiglia e un tratto di cordino,
-//! messe sullo schermo da un punto a un altro con lo spessore voluto.
+//! They are brush strokes with the same pipeline and the same brush-stroke texture as the petals (ADR
+//! 0010): two shapes tessellated at start-up, a drop that tapers and a piece of cord, placed on the
+//! screen from one point to another with the desired thickness.
 
 use crate::frame::Petal;
 use crate::layout::Layout;
 use crate::tessellate::{Outline, Polygon, Segment, polygon};
 
-/// La forma di un tratto.
+/// The shape of a stroke.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Stroke {
-    /// Il tratto del pennello: attacco tondo e pieno, corpo un po' più sottile, uscita affilata.
+    /// The brush stroke: a round, full start, a slightly thinner body, a sharp exit.
     Brush,
-    /// Un pezzo di cordino: largo uguale, con le estremità tonde, perché i pezzi si saldino.
+    /// A piece of cord: of even width, with round ends, so that the pieces join up.
     Cord,
 }
 
 impl Stroke {
-    /// Tutte le forme, nell'ordine dei loro triangoli nel buffer della GPU.
+    /// All the shapes, in the order of their triangles in the GPU buffer.
     pub const ALL: [Self; 2] = [Self::Brush, Self::Cord];
 
-    /// La posizione della forma in [`Stroke::ALL`].
+    /// The position of the shape in [`Stroke::ALL`].
     #[must_use]
     pub const fn index(self) -> usize {
         self as usize
     }
 
-    /// Il contorno della forma, pronto da tassellare: largo 1 nel punto più largo, lungo 1 dalla
-    /// partenza in (0, 0) all'arrivo in (0, 1).
+    /// The outline of the shape, ready to tessellate: 1 wide at its widest point, 1 long from the
+    /// start at (0, 0) to the end at (0, 1).
     #[must_use]
     pub fn polygon(self) -> Polygon {
         match self {
@@ -38,35 +38,35 @@ impl Stroke {
     }
 }
 
-/// Un tratto sullo schermo.
+/// A stroke on the screen.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Mark {
-    /// La forma.
+    /// The shape.
     pub stroke: Stroke,
-    /// Da dove parte, in pixel.
+    /// Where it starts, in pixels.
     pub from: [f32; 2],
-    /// Dove arriva, in pixel.
+    /// Where it ends, in pixels.
     pub to: [f32; 2],
-    /// Lo spessore nel punto più largo, in pixel.
+    /// The thickness at the widest point, in pixels.
     pub width: f32,
-    /// Il colore dell'attacco e del bordo, in sRGB da 0 a 1.
+    /// The colour of the start and of the rim, in sRGB from 0 to 1.
     pub dark: [f32; 3],
-    /// Il colore del corpo.
+    /// The colour of the body.
     pub body: [f32; 3],
-    /// L'opacità.
+    /// The opacity.
     pub opacity: f32,
-    /// Quanto si vedono le pennellate, da 0 a 1.
+    /// How much the brush strokes show, from 0 to 1.
     pub grain: f32,
-    /// Quanto si scurisce il bordo, da 0 a 1.
+    /// How much the rim darkens, from 0 to 1.
     pub rim: f32,
-    /// Il seme delle pennellate.
+    /// The seed of the brush strokes.
     pub seed: f32,
 }
 
 impl Mark {
-    /// Il petalo da disegnare. Le unità del fiore sono pixel con l'origine nell'angolo in alto a
-    /// sinistra della finestra e y verso l'alto: tutto il tratto sta in basso a destra
-    /// dell'origine, dove lo shader dei petali non aggiunge né luce né riflesso.
+    /// The petal to draw. The blossom's units are pixels with the origin in the top-left corner of
+    /// the window and y pointing up: the whole stroke lies below and to the right of the origin,
+    /// where the petal shader adds neither light nor shine.
     #[must_use]
     pub fn petal(&self, layout: &Layout) -> Petal {
         let window = layout.window;
@@ -90,11 +90,11 @@ impl Mark {
     }
 }
 
-/// Dove sta la banda del riflesso: lontana da ogni tratto.
+/// Where the shine band sits: far from every stroke.
 const NO_SHINE: f32 = -10.0;
 
-/// La goccia del pennello: l'attacco tondo, il corpo appena più stretto, l'uscita che si affila
-/// nell'ultimo terzo senza diventare un ago, un po' storta come la mano.
+/// The brush drop: the round start, the body just a little narrower, the exit that sharpens in the
+/// last third without becoming a needle, slightly crooked like the hand.
 const BRUSH: Outline = Outline {
     start: [0.0, 0.0],
     segments: &[
@@ -111,8 +111,8 @@ const BRUSH: Outline = Outline {
     steps: 8,
 };
 
-/// Il pezzo di cordino: una capsula larga 1, con le estremità tonde nel primo e nell'ultimo
-/// quarto.
+/// The piece of cord: a capsule 1 wide, with round ends in the first and in the last
+/// quarter.
 const CORD: Outline = Outline {
     start: [-0.5, 0.25],
     segments: &[
@@ -127,15 +127,15 @@ const CORD: Outline = Outline {
     steps: 6,
 };
 
-/// Un cordino lungo una curva: pezzi che si sovrappongono a metà delle estremità tonde, così il
-/// filo resta continuo. `curve` va da 0 a 1; `pieces` è quanti pezzi.
+/// A cord along a curve: pieces that overlap halfway through their round ends, so the thread
+/// stays continuous. `curve` goes from 0 to 1; `pieces` is how many pieces.
 pub fn cord(curve: impl Fn(f32) -> [f32; 2], pieces: u16, width: f32, colour: [f32; 3]) -> Vec<Mark> {
     let pieces = pieces.max(1);
     let points: Vec<[f32; 2]> = (0..=pieces).map(|step| curve(f32::from(step) / f32::from(pieces))).collect();
     points
         .windows(2)
         .map(|pair| {
-            // Le estremità tonde occupano un quarto per parte: il pezzo è lungo il doppio del passo.
+            // The round ends take up a quarter on each side: the piece is twice as long as the step.
             let [from, to] = [pair[0], pair[1]];
             let half = [(to[0] - from[0]) / 2.0, (to[1] - from[1]) / 2.0];
             Mark {
@@ -154,10 +154,10 @@ pub fn cord(curve: impl Fn(f32) -> [f32; 2], pieces: u16, width: f32, colour: [f
         .collect()
 }
 
-/// Quanto si vede la trama del cordino.
+/// How much the weave of the cord shows.
 const CORD_GRAIN: f32 = 0.35;
 
-/// Il punto di una curva di Bézier quadratica.
+/// The point of a quadratic Bézier curve.
 #[must_use]
 pub fn quadratic(start: [f32; 2], control: [f32; 2], end: [f32; 2], t: f32) -> [f32; 2] {
     let u = 1.0 - t;

@@ -1,5 +1,5 @@
-//! HiraHira per macOS e browser: la composition root collega sessione, finestra, tastiera, tocchi,
-//! disegno e audio (ADR 0002).
+//! HiraHira for macOS and the browser: the composition root wires together session, window, keyboard,
+//! touches, drawing and audio (ADR 0002).
 
 mod app;
 mod keyboard;

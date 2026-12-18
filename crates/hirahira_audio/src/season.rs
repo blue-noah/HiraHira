@@ -1,6 +1,6 @@
-//! Come suona ogni stagione: tonalità e tempo della musica, timbro della melodia, timbri degli
-//! effetti e suoni d'ambiente. Primavera di koto, estate di flauto e fūrin, autunno di legni,
-//! inverno di celesta e sonagli.
+//! How each season sounds: key and tempo of the music, timbre of the melody, timbres of the
+//! effects and ambient sounds. Spring of koto, summer of flute and fūrin, autumn of woodblocks,
+//! winter of celesta and bells.
 
 use hirahira_garden::Sound;
 
@@ -8,7 +8,7 @@ use crate::ambience::Ambience;
 use crate::notes::Key;
 use crate::voice::{Envelope, Timbre};
 
-/// Un modo di suonare una nota: il timbro, il volume e l'inviluppo.
+/// A way of playing a note: the timbre, the volume and the envelope.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Voicing {
     pub(crate) timbre: Timbre,
@@ -22,24 +22,24 @@ impl Voicing {
     }
 }
 
-/// Il suono di una stagione.
+/// The sound of a season.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct SeasonSound {
     pub(crate) key: Key,
-    /// Battiti al minuto.
+    /// Beats per minute.
     pub(crate) tempo: f32,
     pub(crate) melody: Voicing,
-    /// Probabilità su 256 che un battito abbia una nota della melodia.
+    /// Chance out of 256 that a beat has a melody note.
     pub(crate) melody_chance: u32,
-    /// I gradi della scala più basso e più alto della melodia.
+    /// The lowest and highest scale degrees of the melody.
     pub(crate) melody_range: (i32, i32),
-    /// La coppia che si posa, e a che frequenza.
+    /// The pair landing, and at what frequency.
     pub(crate) landing: (Voicing, f32),
-    /// L'arpeggio del vento che porta via un gruppo.
+    /// The arpeggio of the wind carrying a group away.
     pub(crate) bloom: Voicing,
-    /// L'accordo con cui comincia la stagione.
+    /// The chord the season begins with.
     pub(crate) chord: Voicing,
-    /// Se raffiche e cambi di stagione scuotono i sonagli.
+    /// Whether gusts and season changes shake the bells.
     pub(crate) jingles: bool,
     pub(crate) ambience: Ambience,
 }

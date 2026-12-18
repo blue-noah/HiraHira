@@ -2,22 +2,22 @@
 # requires-python = ">=3.11"
 # dependencies = ["pillow==12.0.0"]
 # ///
-"""Riduce un dipinto del giardino per lo schermo AGA dell'Amiga (piano `porting-amiga.md`).
+"""Scales down a garden painting for the Amiga's AGA screen (plan `porting-amiga.md`).
 
-Strumento provvisorio del passo 2: l'esportatore vero degli asset arriva al passo 3, in
-`hirahira_assets`. Prende il centro del dipinto in proporzione 5:4, lo riduce a 320×256, lo porta
-a 192 colori con la diffusione dell'errore di Floyd e Steinberg e scrive:
+Temporary tool of step 2: the real asset exporter arrives in step 3, in
+`hirahira_assets`. It takes the centre of the painting at a 5:4 ratio, scales it down to 320×256,
+brings it to 192 colours with Floyd–Steinberg error diffusion and writes:
 
-- 256 colori della palette, 3 byte ciascuno (rosso, verde, blu). I primi 192 sono del dipinto;
-  gli ultimi 64 restano neri, riservati a fiori e interfaccia;
-- 8 bitplane da 256 righe di 40 byte, uno dopo l'altro: il bit più alto di ogni byte è il pixel
-  più a sinistra, come nel chipset.
+- 256 palette colours, 3 bytes each (red, green, blue). The first 192 belong to the painting;
+  the last 64 stay black, reserved for blossoms and interface;
+- 8 bitplanes of 256 rows of 40 bytes, one after the other: the highest bit of each byte is the
+  leftmost pixel, as in the chipset.
 
-Con un terzo argomento salva anche l'immagine PNG a 320×256 che lo schermo deve mostrare:
-`make check` la confronta pixel per pixel con quello che Copperline vede, e serve a giudicare
-la qualità a 192 colori.
+With a third argument it also saves the 320×256 PNG image the screen must show:
+`make check` compares it pixel by pixel with what Copperline sees, and it helps to judge
+the quality at 192 colours.
 
-Uso, dalla radice del repository:
+Usage, from the repository root:
 
     uv run amiga/tools/background.py assets/art/backgrounds/garden-spring.jpeg \
         amiga/hello/garden-spring.bin amiga/hello/garden-spring.png
@@ -38,7 +38,7 @@ PALETTE_SIZE = 1 << DEPTH
 
 
 def reduce(source: Path) -> Image.Image:
-    """Il centro del dipinto in 5:4, ridotto a 320×256."""
+    """The centre of the painting at 5:4, scaled down to 320×256."""
     image = Image.open(source).convert("RGB")
     width, height = image.size
     crop = min(width, height * WIDTH // HEIGHT)
@@ -50,13 +50,13 @@ def reduce(source: Path) -> Image.Image:
 
 
 def quantize(image: Image.Image) -> Image.Image:
-    """192 colori scelti dal dipinto, poi la diffusione dell'errore verso quei colori."""
+    """192 colours chosen from the painting, then error diffusion towards those colours."""
     palette = image.quantize(PAINTING_COLOURS, method=Image.Quantize.MEDIANCUT)
     return image.quantize(palette=palette, dither=Image.Dither.FLOYDSTEINBERG)
 
 
 def planar(image: Image.Image) -> bytes:
-    """La palette di 256 colori e gli 8 bitplane, come li legge `hello.c`."""
+    """The 256-colour palette and the 8 bitplanes, as `hello.c` reads them."""
     colours = image.getpalette()[: PAINTING_COLOURS * 3]
     colours += [0] * (PALETTE_SIZE * 3 - len(colours))
     pixels = image.tobytes()

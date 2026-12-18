@@ -1,28 +1,28 @@
-# 2. Clean architecture a strati
+# 2. Layered clean architecture
 
-## Stato
+## Status
 
-Accettata
+Accepted
 
-## Contesto
+## Context
 
-Clean architecture e clean code sono requisiti di base del progetto. Le regole devono restare testabili senza finestra, GPU o audio, e riscrivibili per altre macchine.
+Clean architecture and clean code are basic requirements of the project. The rules must stay testable without a window, GPU or audio, and rewritable for other machines.
 
-## Decisione
+## Decision
 
-Il workspace è diviso in crate, con le dipendenze che puntano solo verso il centro:
+The workspace is split into crates, with dependencies pointing only towards the centre:
 
-| Crate | Ruolo |
+| Crate | Role |
 | --- | --- |
-| `hirahira_core` | dominio: regole, campo, coppie, catene, punteggio, stagioni |
-| `hirahira_game` | applicazione: sessione, scena e animazioni, sintesi audio, porte (trait) |
-| adapter | implementano le porte: `wgpu`, `winit`, `cpal` |
-| `hirahira` | binario, composition root: crea gli adapter e li collega |
+| `hirahira_core` | domain: rules, field, pairs, chains, score, seasons |
+| `hirahira_game` | application: session, scene and animations, audio synthesis, ports (traits) |
+| adapters | implement the ports: `wgpu`, `winit`, `cpal` |
+| `hirahira` | binary, composition root: creates the adapters and wires them together |
 
-Nel codice: tipi dedicati al posto dei numeri nudi (`Column`, `Row`, `Blossom`), funzioni piccole, niente stato globale, nel core nessun `panic` a runtime.
+In the code: dedicated types instead of bare numbers (`Column`, `Row`, `Blossom`), small functions, no global state, no runtime `panic` in the core.
 
-## Conseguenze
+## Consequences
 
-- Una regola nuova nasce sempre nel core, con i suoi test.
-- Gli adapter restano sottili: una decisione di gioco in un adapter è un difetto.
-- I crate vengono creati quando servono; oggi esiste solo `hirahira_core`.
+- A new rule is always born in the core, with its tests.
+- The adapters stay thin: a game decision in an adapter is a defect.
+- Crates are created when they are needed; today only `hirahira_core` exists.

@@ -1,6 +1,6 @@
 [package]
 name = "hirahira_audio"
-description = "L'audio di HiraHira: musica generativa ed effetti sintetizzati, in uscita con cpal"
+description = "HiraHira's audio: generative music and synthesised effects, output through cpal"
 version.workspace = true
 edition.workspace = true
 license-file.workspace = true
@@ -12,7 +12,7 @@ hirahira_core.workspace = true
 hirahira_garden.workspace = true
 cpal = { version = "0.18.2", default-features = false }
 
-# Sul web l'audio passa da Web Audio.
+# On the web the audio goes through Web Audio.
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 cpal = { version = "0.18.2", default-features = false, features = ["wasm-bindgen"] }
 

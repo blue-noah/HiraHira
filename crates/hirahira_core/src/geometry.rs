@@ -1,78 +1,78 @@
-//! Colonne, righe e posizioni del campo.
+//! Columns, rows and positions of the field.
 
-/// Colonne del campo.
+/// Columns of the field.
 pub const COLUMNS: u8 = 6;
-/// Righe visibili del campo: solo qui i fiori formano gruppi.
+/// Visible rows of the field: only here do blossoms form groups.
 pub const VISIBLE_ROWS: u8 = 12;
-/// Righe totali: quelle visibili più una nascosta in alto, da cui entrano i pezzi.
+/// Total rows: the visible ones plus a hidden one at the top, where the pieces come in.
 pub const ROWS: u8 = VISIBLE_ROWS + 1;
-/// Celle totali del campo.
+/// Total cells of the field.
 pub(crate) const CELLS: usize = COLUMNS as usize * ROWS as usize;
 
-/// Una colonna del campo, da 0 (sinistra) a [`COLUMNS`] - 1.
+/// A column of the field, from 0 (left) to [`COLUMNS`] - 1.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Column(u8);
 
 impl Column {
-    /// La colonna con questo indice, se esiste.
+    /// The column with this index, if it exists.
     #[must_use]
     pub const fn new(index: u8) -> Option<Self> {
         if index < COLUMNS { Some(Self(index)) } else { None }
     }
 
-    /// L'indice della colonna, da 0 (sinistra).
+    /// The index of the column, from 0 (left).
     #[must_use]
     pub const fn index(self) -> u8 {
         self.0
     }
 }
 
-/// Una riga del campo, da 0 (in basso) a [`ROWS`] - 1 (la riga nascosta).
+/// A row of the field, from 0 (bottom) to [`ROWS`] - 1 (the hidden row).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Row(u8);
 
 impl Row {
-    /// La riga visibile più alta, da cui entrano le coppie.
+    /// The highest visible row, where the pairs come in.
     pub const TOP_VISIBLE: Self = Self(VISIBLE_ROWS - 1);
-    /// La riga nascosta in alto.
+    /// The hidden row at the top.
     pub const HIDDEN: Self = Self(VISIBLE_ROWS);
 
-    /// La riga con questo indice, se esiste.
+    /// The row with this index, if it exists.
     #[must_use]
     pub const fn new(index: u8) -> Option<Self> {
         if index < ROWS { Some(Self(index)) } else { None }
     }
 
-    /// L'indice della riga, da 0 (in basso).
+    /// The index of the row, from 0 (bottom).
     #[must_use]
     pub const fn index(self) -> u8 {
         self.0
     }
 
-    /// Vero se la riga è visibile, falso per la riga nascosta in alto.
+    /// True if the row is visible, false for the hidden row at the top.
     #[must_use]
     pub const fn is_visible(self) -> bool {
         self.0 < VISIBLE_ROWS
     }
 }
 
-/// Una cella del campo.
+/// A cell of the field.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Position {
-    /// La colonna della cella.
+    /// The column of the cell.
     pub column: Column,
-    /// La riga della cella.
+    /// The row of the cell.
     pub row: Row,
 }
 
 impl Position {
-    /// La cella in questa colonna e riga.
+    /// The cell in this column and row.
     #[must_use]
     pub const fn new(column: Column, row: Row) -> Self {
         Self { column, row }
     }
 
-    /// La cella spostata di `columns` a destra e `rows` in alto, se resta dentro il campo.
+    /// The cell moved `columns` to the right and `rows` up, if it stays inside the field.
     #[must_use]
     pub fn offset(self, columns: i8, rows: i8) -> Option<Self> {
         let column = Column::new(shift(self.column.index(), columns)?)?;
@@ -80,14 +80,14 @@ impl Position {
         Some(Self::new(column, row))
     }
 
-    /// Le celle confinanti in orizzontale e verticale, dentro il campo.
+    /// The horizontally and vertically adjacent cells, inside the field.
     pub fn neighbours(self) -> impl Iterator<Item = Self> {
         [(0, 1), (1, 0), (0, -1), (-1, 0)]
             .into_iter()
             .filter_map(move |(columns, rows)| self.offset(columns, rows))
     }
 
-    /// Tutte le celle del campo, riga per riga dal basso, da sinistra a destra.
+    /// All the cells of the field, row by row from the bottom, from left to right.
     pub fn all() -> impl Iterator<Item = Self> {
         (0..CELLS).map(Self::from_cell_index)
     }
@@ -96,7 +96,7 @@ impl Position {
         self.row.index() as usize * COLUMNS as usize + self.column.index() as usize
     }
 
-    #[allow(clippy::cast_possible_truncation, reason = "l'indice è minore di CELLS, che sta in un u8")]
+    #[allow(clippy::cast_possible_truncation, reason = "the index is less than CELLS, which fits in a u8")]
     const fn from_cell_index(index: usize) -> Self {
         let columns = COLUMNS as usize;
         Self::new(Column((index % columns) as u8), Row((index / columns) as u8))

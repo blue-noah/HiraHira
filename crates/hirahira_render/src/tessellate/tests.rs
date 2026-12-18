@@ -1,4 +1,4 @@
-#![allow(clippy::float_cmp, reason = "i valori attesi sono esatti")]
+#![allow(clippy::float_cmp, reason = "the expected values are exact")]
 
 use super::*;
 
@@ -30,7 +30,7 @@ fn close(left: f32, right: f32) -> bool {
     (left - right).abs() < 1e-5
 }
 
-/// Il doppio dell'area con segno del triangolo: positiva se gira in senso antiorario.
+/// Twice the signed area of the triangle: positive if it turns anticlockwise.
 fn signed_area(mesh: &Mesh, triangle: &[u16]) -> f32 {
     let [a, b, c] = [0, 1, 2].map(|corner| mesh.vertices[usize::from(triangle[corner])].position);
     (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
@@ -50,7 +50,7 @@ fn curves_split_into_the_steps_of_their_outline_and_pass_through_their_ends() {
     let points = flatten(&LENS);
     assert_eq!(points.len(), 8);
     assert_eq!(points[4], [0.0, 1.0]);
-    // A metà curva la Bézier sta a tre quarti della distanza dai punti di controllo.
+    // Halfway along the curve the Bézier lies at three quarters of the distance towards the control points.
     assert!(close(points[2][0], -0.375) && close(points[2][1], 0.5));
 }
 
@@ -71,7 +71,7 @@ fn every_vertex_knows_its_distance_from_the_edge_and_its_height_in_the_gradient(
     let mesh = polygon(&SQUARE).tessellate();
     let outer = &mesh.vertices[..8];
     assert!(outer.iter().all(|vertex| vertex.edge == 0.0));
-    assert!(close(mesh.vertices[9].edge, 0.1), "il punto a metà del lato rientra di un decimo");
+    assert!(close(mesh.vertices[9].edge, 0.1), "the point halfway along the side sits a tenth inside");
     let centre = mesh.vertices.last().unwrap();
     assert!(close(centre.edge, 1.0) && close(centre.along, 0.5));
     assert_eq!(mesh.vertices[0].along, 0.0);
@@ -92,7 +92,7 @@ fn triangles_of_a_star_shaped_outline_never_fold_over() {
         let mesh = polygon(&outline).tessellate();
         let areas: Vec<f32> = mesh.indices.chunks(3).map(|triangle| signed_area(&mesh, triangle)).collect();
         let positive = areas.iter().filter(|area| **area > 0.0).count();
-        assert!(positive == 0 || positive == areas.len(), "tutti i triangoli girano nello stesso verso");
+        assert!(positive == 0 || positive == areas.len(), "all the triangles turn the same way");
     }
 }
 

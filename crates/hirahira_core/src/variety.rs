@@ -1,63 +1,63 @@
-//! I posti dei fiori e il contenuto di una cella (ADR 0011).
+//! The blossom slots and the content of a cell (ADR 0011).
 //!
-//! Il core non sa quali fiori cadono: conosce sei posti senza nome, nell'ordine in cui entrano in
-//! gioco. Quale fiore occupa un posto, e di che colore è, lo decide la presentazione in base alla
-//! stagione e all'arena.
+//! The core does not know which blossoms fall: it knows six unnamed slots, in the order in which they
+//! come into play. Which blossom fills a slot, and what colour it is, is decided by the presentation
+//! based on the season and the arena.
 
-/// Un posto: un tipo di fiore senza nome. Quattro fiori dello stesso posto collegati formano un
-/// gruppo.
+/// A slot: an unnamed variety of blossom. Four connected blossoms of the same slot form a
+/// group.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Variety {
-    /// Il primo posto: in gioco sempre.
+    /// The first slot: always in play.
     First,
-    /// Il secondo posto: in gioco sempre.
+    /// The second slot: always in play.
     Second,
-    /// Il terzo posto.
+    /// The third slot.
     Third,
-    /// Il quarto posto.
+    /// The fourth slot.
     Fourth,
-    /// Il quinto posto.
+    /// The fifth slot.
     Fifth,
-    /// Il sesto posto.
+    /// The sixth slot.
     Sixth,
 }
 
 impl Variety {
-    /// Tutti i posti, nell'ordine in cui entrano in gioco: con N tipi si gioca con i primi N.
+    /// All the slots, in the order in which they come into play: with N varieties the first N are played.
     pub const ALL: [Self; 6] =
         [Self::First, Self::Second, Self::Third, Self::Fourth, Self::Fifth, Self::Sixth];
 
-    /// Quanti posti esistono.
-    #[allow(clippy::cast_possible_truncation, reason = "i posti sono sei")]
+    /// How many slots exist.
+    #[allow(clippy::cast_possible_truncation, reason = "there are six slots")]
     pub const COUNT: u8 = Self::ALL.len() as u8;
 
-    /// Il fiore in questa posizione di [`Variety::ALL`], se esiste.
+    /// The blossom at this position of [`Variety::ALL`], if it exists.
     #[must_use]
     pub fn from_index(index: u8) -> Option<Self> {
         Self::ALL.get(usize::from(index)).copied()
     }
 
-    /// La posizione del fiore in [`Variety::ALL`].
+    /// The position of the blossom in [`Variety::ALL`].
     #[must_use]
     pub const fn index(self) -> u8 {
         self as u8
     }
 }
 
-/// Il contenuto di una cella del campo.
+/// The content of a cell of the field.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Cell {
-    /// Nessun fiore.
+    /// No blossom.
     #[default]
     Empty,
-    /// Un fiore.
+    /// A blossom.
     Blossom(Variety),
-    /// Un bocciolo con la brina: non forma gruppi e si scioglie quando accanto sparisce un gruppo.
+    /// A bud with frost: it forms no groups and thaws when a group next to it disappears.
     Frost,
 }
 
 impl Cell {
-    /// Vero se la cella è vuota.
+    /// True if the cell is empty.
     #[must_use]
     pub const fn is_empty(self) -> bool {
         matches!(self, Self::Empty)

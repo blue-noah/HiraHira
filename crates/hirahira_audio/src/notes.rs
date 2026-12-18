@@ -1,23 +1,23 @@
-//! Scale e accordi: ogni stagione ha la sua tonalità pentatonica.
+//! Scales and chords: each season has its own pentatonic key.
 
 use hirahira_garden::Sound;
 
-/// La frequenza in hertz di una nota MIDI (69 = la a 440 Hz).
+/// The frequency in hertz of a MIDI note (69 = A at 440 Hz).
 pub(crate) fn frequency(note: i32) -> f32 {
     let semitones = f32::from(i16::try_from(note - 69).unwrap_or(0));
     440.0 * (semitones / 12.0).exp2()
 }
 
-/// La tonalità di una stagione.
+/// The key of a season.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Key {
-    /// La tonica, come nota MIDI dell'ottava centrale.
+    /// The tonic, as a MIDI note of the middle octave.
     root: i32,
-    /// La scala pentatonica, in semitoni dalla tonica.
+    /// The pentatonic scale, in semitones from the tonic.
     scale: [i32; 5],
-    /// La giro di accordi: tonica di ogni accordo, in semitoni dalla tonica.
+    /// The chord progression: root of each chord, in semitones from the tonic.
     progression: [i32; 4],
-    /// Terza maggiore (4) o minore (3) degli accordi.
+    /// Major (4) or minor (3) third of the chords.
     third: i32,
 }
 
@@ -25,7 +25,7 @@ const MAJOR: [i32; 5] = [0, 2, 4, 7, 9];
 const MINOR: [i32; 5] = [0, 3, 5, 7, 10];
 
 impl Key {
-    /// Primavera in re, estate in sol, autunno in la minore, inverno in mi minore.
+    /// Spring in D, summer in G, autumn in A minor, winter in E minor.
     pub(crate) const fn of(season: Sound) -> Self {
         match season {
             Sound::Spring => Self { root: 62, scale: MAJOR, progression: [0, 9, 5, 7], third: 4 },
@@ -35,19 +35,19 @@ impl Key {
         }
     }
 
-    /// La nota del grado `degree` della scala (0 = tonica), salendo di ottava ogni cinque gradi.
+    /// The note of scale degree `degree` (0 = tonic), climbing an octave every five degrees.
     pub(crate) const fn degree(self, degree: i32) -> i32 {
         let octave = degree.div_euclid(5);
         self.root + 12 * octave + self.scale[degree.rem_euclid(5) as usize]
     }
 
-    /// La tonalità è minore.
+    /// The key is minor.
     #[cfg(test)]
     pub(crate) const fn is_minor(self) -> bool {
         self.third == 3
     }
 
-    /// Le tre note dell'accordo `bar` del giro, nell'ottava bassa.
+    /// The three notes of chord `bar` of the progression, in the low octave.
     pub(crate) const fn chord(self, bar: usize) -> [i32; 3] {
         let root = self.root - 12 + self.progression[bar % 4];
         [root, root + 7, root + 12 + self.third]

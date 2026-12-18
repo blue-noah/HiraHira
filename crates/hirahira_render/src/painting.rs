@@ -1,48 +1,49 @@
-//! I dipinti degli sfondi e la porta da cui arrivano (ADR 0017).
+//! The background paintings and the port they arrive through (ADR 0017).
 //!
-//! Su macOS i dipinti sono inclusi nel programma e arrivano tutti prima del primo frame; nel
-//! browser si scaricano a parte, uno dopo l'altro, e li decodifica il browser. Chi li porta è un
-//! adapter della porta [`Gallery`]; l'ordine in cui arrivano lo decide [`hang_in_order`], uguale
-//! per tutti.
+//! On macOS the paintings are bundled in the program and all arrive before the first frame; in the
+//! browser they are downloaded separately, one after the other, and the browser decodes them. What
+//! brings them is an adapter of the [`Gallery`] port; the order in which they arrive is decided by
+//! [`hang_in_order`], the same for everyone.
 
 use core::future::Future;
 
 use hirahira_garden::Season;
 
-/// Un'immagine RGBA a 8 bit per canale, riga per riga dall'alto.
+/// An RGBA image with 8 bits per channel, row by row from the top.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Image {
-    /// Larghezza in pixel.
+    /// Width in pixels.
     pub width: u32,
-    /// Altezza in pixel.
+    /// Height in pixels.
     pub height: u32,
-    /// I pixel, quattro byte ciascuno.
+    /// The pixels, four bytes each.
     pub pixels: Vec<u8>,
 }
 
-/// Il dipinto di uno sfondo, pronto da caricare sulla GPU.
+/// The painting of a background, ready to upload to the GPU.
 #[derive(Debug)]
 pub enum Painting {
-    /// Pixel già decodificati dal gioco: gli sfondi inclusi nel programma.
+    /// Pixels already decoded by the game: the backgrounds bundled in the program.
     Pixels(Image),
-    /// Un'immagine decodificata dal browser, che la GPU copia senza passare dal wasm.
+    /// An image decoded by the browser, which the GPU copies without going through the wasm.
     #[cfg(target_arch = "wasm32")]
     Bitmap(web_sys::ImageBitmap),
 }
 
-/// La porta degli sfondi dipinti: da qui arriva il dipinto di ogni stagione.
+/// The port of the painted backgrounds: the painting of every season arrives from here.
 pub trait Gallery {
-    /// Perché un dipinto non arriva.
+    /// Why a painting does not arrive.
     type Error;
 
-    /// Il dipinto della stagione `season`, quando è pronto: quello del suo sfondo nel catalogo,
-    /// [`hirahira_garden::Backdrop`].
+    /// The painting of the season `season`, when it is ready: the one of its background in the
+    /// catalogue, [`hirahira_garden::Backdrop`].
     fn painting(&self, season: Season) -> impl Future<Output = Result<Painting, Self::Error>>;
 }
 
-/// Chiede alla galleria i dipinti di tutte le stagioni dell'arena di `first`, uno alla volta e
-/// nell'ordine di [`loading_order`], e consegna ognuno a `deliver` appena arriva. Un dipinto che
-/// manca non ferma gli altri: `deliver` riceve l'errore e si passa alla stagione dopo.
+/// Asks the gallery for the paintings of all the seasons of the arena of `first`, one at a time and
+/// in the order of [`loading_order`], and hands each one to `deliver` as soon as it arrives. A
+/// missing painting does not stop the others: `deliver` receives the error and the next season
+/// follows.
 pub async fn hang_in_order<G: Gallery>(
     gallery: &G,
     first: Season,
@@ -51,8 +52,9 @@ pub async fn hang_in_order<G: Gallery>(
     hang(gallery, loading_order(first), deliver).await;
 }
 
-/// Come [`hang_in_order`], e poi le stagioni di tutte le altre arene del catalogo, arena dopo
-/// arena: su macOS i dipinti sono nel programma, e si appendono tutti prima del primo frame.
+/// Like [`hang_in_order`], and then the seasons of all the other arenas of the catalogue, arena
+/// after arena: on macOS the paintings are in the program, and they are all hung before the first
+/// frame.
 pub async fn hang_everything<G: Gallery>(
     gallery: &G,
     first: Season,
@@ -62,7 +64,7 @@ pub async fn hang_everything<G: Gallery>(
     hang(gallery, loading_order(first).chain(others), deliver).await;
 }
 
-/// Chiede i dipinti di `seasons`, uno alla volta, e consegna ognuno appena arriva.
+/// Asks for the paintings of `seasons`, one at a time, and hands each one over as soon as it arrives.
 async fn hang<G: Gallery>(
     gallery: &G,
     seasons: impl Iterator<Item = Season>,
@@ -73,8 +75,8 @@ async fn hang<G: Gallery>(
     }
 }
 
-/// L'ordine in cui arrivano gli sfondi di un'arena: prima quello della stagione `first`, con cui
-/// comincia la partita, poi le stagioni che seguono, nell'ordine in cui il giocatore le incontra.
+/// The order in which an arena's backgrounds arrive: first the one of the season `first`, in which
+/// the game starts, then the seasons that follow, in the order the player meets them.
 pub fn loading_order(first: Season) -> impl Iterator<Item = Season> {
     let count = first.arena().seasons.len();
     (0..count).map(move |passed| first.after(u16::try_from(passed).unwrap_or(0)))
@@ -87,12 +89,12 @@ mod tests {
     use super::*;
     use crate::block_on;
 
-    /// La stagione `index` del giardino giapponese: 0 è la primavera, 3 l'inverno.
+    /// The season `index` of the Japanese garden: 0 is spring, 3 winter.
     fn japan(index: usize) -> Season {
         Season::new(0, index).unwrap()
     }
 
-    /// Una galleria finta: ricorda cosa le si chiede e non ha l'autunno.
+    /// A fake gallery: it remembers what it is asked for and has no autumn.
     #[derive(Debug, Default)]
     struct Fake {
         asked: RefCell<Vec<Season>>,
@@ -105,7 +107,7 @@ mod tests {
             self.asked.borrow_mut().push(season);
             let index = u32::try_from(season.index()).unwrap();
             let painting = Painting::Pixels(Image { width: index, height: 1, pixels: Vec::new() });
-            core::future::ready(if season == japan(2) { Err("non c'è") } else { Ok(painting) })
+            core::future::ready(if season == japan(2) { Err("missing") } else { Ok(painting) })
         }
     }
 
@@ -125,8 +127,8 @@ mod tests {
         assert_eq!(*gallery.asked.borrow(), loading_order(japan(3)).collect::<Vec<_>>());
         assert_eq!(
             delivered,
-            [(japan(3), Ok(3)), (japan(0), Ok(0)), (japan(1), Ok(1)), (japan(2), Err("non c'è"))],
-            "ogni dipinto arriva con la sua stagione, anche quello che manca"
+            [(japan(3), Ok(3)), (japan(0), Ok(0)), (japan(1), Ok(1)), (japan(2), Err("missing"))],
+            "every painting arrives with its season, even the missing one"
         );
     }
 
@@ -146,7 +148,7 @@ mod tests {
         let mut delivered = Vec::new();
         block_on(hang_everything(&gallery, japan(3), |season, _| delivered.push(season)));
         assert_eq!(delivered[..4], loading_order(japan(3)).collect::<Vec<_>>());
-        assert_eq!(delivered.len(), Season::COUNT, "ogni stagione di ogni arena, una volta");
+        assert_eq!(delivered.len(), Season::COUNT, "every season of every arena, once");
         let mut slots: Vec<usize> = delivered.iter().map(|season| season.slot()).collect();
         slots.sort_unstable();
         assert_eq!(slots, (0..Season::COUNT).collect::<Vec<_>>());

@@ -1,12 +1,12 @@
-//! Generatore casuale deterministico: xorshift a 32 bit, facile da riscrivere su Amiga e MSX.
+//! Deterministic random generator: 32-bit xorshift, easy to rewrite on Amiga and MSX.
 
-/// Sequenza pseudo-casuale riproducibile a partire da un seme.
+/// Reproducible pseudo-random sequence starting from a seed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) struct Random {
     state: u32,
 }
 
-/// Lo stato zero resterebbe zero per sempre: un seme zero usa questo valore.
+/// A zero state would stay zero forever: a zero seed uses this value.
 const ZERO_SEED_REPLACEMENT: u32 = 0x9E37_79B9;
 
 impl Random {
@@ -23,8 +23,8 @@ impl Random {
         x
     }
 
-    /// Un numero da 0 a `bound` - 1; con `bound` zero restituisce zero.
-    #[allow(clippy::cast_possible_truncation, reason = "il resto è minore di bound, che è un u8")]
+    /// A number from 0 to `bound` - 1; with `bound` zero it returns zero.
+    #[allow(clippy::cast_possible_truncation, reason = "the remainder is less than bound, which is a u8")]
     pub(crate) const fn below(&mut self, bound: u8) -> u8 {
         if bound == 0 {
             return 0;

@@ -1,4 +1,4 @@
-# Solo licenze permissive, compatibili con la licenza proprietaria del gioco (ADR 0005).
+# Only permissive licences, compatible with the game's proprietary licence (ADR 0005).
 
 [advisories]
 ignore = []
@@ -19,11 +19,11 @@ allow = [
     "Unlicense",
 ]
 confidence-threshold = 0.9
-# La lista resta valida anche quando nessuna dipendenza usa una licenza ammessa.
+# The list stays valid even when no dependency uses an allowed licence.
 unused-allowed-license = "allow"
 
 [licenses.private]
-# I crate del workspace non si pubblicano: la loro licenza è il file LICENSE.
+# The workspace crates are not published: their licence is the LICENSE file.
 ignore = true
 
 [bans]

@@ -1,56 +1,56 @@
-//! Una voce: un suono che nasce, vive e si spegne. Le voci sono poche e riusate, senza allocare.
+//! A voice: a sound that is born, lives and dies away. Voices are few and reused, without allocating.
 
 use core::f32::consts::TAU;
 
-/// Il timbro di una voce.
+/// The timbre of a voice.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum Timbre {
-    /// Una corda pizzicata, come un koto: fondamentale e qualche armonica.
+    /// A plucked string, like a koto: fundamental and a few harmonics.
     Pluck,
-    /// Una campana: parziali non armoniche, coda lunga.
+    /// A bell: inharmonic partials, long tail.
     Bell,
-    /// Un tappeto morbido che sale e scende lentamente.
+    /// A soft pad that rises and falls slowly.
     Pad,
-    /// Un colpo sordo che scende di tono.
+    /// A dull thud that drops in pitch.
     Thump,
-    /// Il vento: rumore filtrato che si gonfia e si placa.
+    /// The wind: filtered noise that swells and subsides.
     Wind,
-    /// Una celesta: quasi una sinusoide, limpida, con un'ottava leggera.
+    /// A celesta: almost a sine wave, clear, with a light octave.
     Celesta,
-    /// Un fūrin, la campanella di vetro: due parziali appena stonate che battono tra loro.
+    /// A fūrin, the glass wind bell: two slightly detuned partials beating against each other.
     Glass,
-    /// Un legno percosso, come uno xilofono: parziali lontane che si spengono presto.
+    /// Struck wood, like a xylophone: widely spaced partials that die away quickly.
     Wood,
-    /// Un flauto: sinusoide con vibrato e un filo di fiato.
+    /// A flute: sine wave with vibrato and a wisp of breath.
     Flute,
-    /// Un cinguettio, o una goccia nell'acqua: un tono che sale di scatto.
+    /// A chirp, or a drop in water: a tone that jumps up.
     Chirp,
-    /// Un sonaglio: parziali acute non armoniche e un soffio di metallo.
+    /// A sleigh bell: high inharmonic partials and a hiss of metal.
     Jingle,
-    /// Un grillo: un tono acuto che trilla.
+    /// A cricket: a high tone that trills.
     Cricket,
-    /// Una cicala: un ronzio di rumore che pulsa alla frequenza della nota.
+    /// A cicada: a buzz of noise that pulses at the note's frequency.
     Cicada,
 }
 
-/// Come una voce sale e si spegne, in secondi.
+/// How a voice rises and dies away, in seconds.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Envelope {
-    /// Il tempo per arrivare al massimo.
+    /// The time to reach the peak.
     pub(crate) attack: f32,
-    /// Quanto resta al massimo prima di spegnersi (0 per i suoni percossi).
+    /// How long it stays at the peak before dying away (0 for struck sounds).
     pub(crate) hold: f32,
-    /// Il tempo in cui si riduce a circa un terzo, spegnendosi.
+    /// The time in which it drops to about a third, dying away.
     pub(crate) decay: f32,
 }
 
 impl Envelope {
-    /// Un suono percosso: sale in 3 millesimi e si spegne in `decay` secondi.
+    /// A struck sound: rises in 3 milliseconds and dies away in `decay` seconds.
     pub(crate) const fn struck(decay: f32) -> Self {
         Self { attack: 0.003, hold: 0.0, decay }
     }
 
-    /// Il volume dopo `time` secondi, tra 0 e 1.
+    /// The volume after `time` seconds, between 0 and 1.
     pub(crate) fn level(self, time: f32) -> f32 {
         if time < self.attack {
             return time / self.attack;
@@ -59,47 +59,47 @@ impl Envelope {
         if after <= 0.0 { 1.0 } else { (-after / self.decay).exp() }
     }
 
-    /// Quando la voce è ormai inudibile.
+    /// When the voice is no longer audible.
     pub(crate) fn length(self) -> f32 {
         self.attack + self.hold + SILENT_DECAYS * self.decay
     }
 }
 
-/// Dopo sette costanti di tempo il volume è sotto un millesimo.
+/// After seven time constants the volume is below a thousandth.
 const SILENT_DECAYS: f32 = 7.0;
-/// Un cinguettio sale di metà della sua frequenza in questo tempo, poi resta.
+/// A chirp rises by half its frequency in this time, then stays.
 const CHIRP_RISE: f32 = 0.5;
 const CHIRP_TIME: f32 = 0.05;
-/// Quante volte al secondo trilla un grillo.
+/// How many times per second a cricket trills.
 const CRICKET_TRILL: f32 = 28.0;
-/// La banda del ronzio di una cicala, in hertz.
+/// The band of a cicada's buzz, in hertz.
 const CICADA_HIGH: f32 = 7_000.0;
 const CICADA_LOW: f32 = 2_500.0;
 
-/// Un suono da suonare.
+/// A sound to play.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Note {
     pub(crate) timbre: Timbre,
     pub(crate) frequency: f32,
     pub(crate) volume: f32,
-    /// A sinistra -1, a destra 1.
+    /// Left -1, right 1.
     pub(crate) pan: f32,
     pub(crate) envelope: Envelope,
-    /// Quanto aspettare prima di cominciare, in secondi.
+    /// How long to wait before starting, in seconds.
     pub(crate) delay: f32,
 }
 
-/// Una voce che suona una nota.
+/// A voice playing a note.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Voice {
     note: Note,
-    /// Secondi dall'inizio della nota (negativi durante l'attesa).
+    /// Seconds since the start of the note (negative while waiting).
     time: f32,
     phase: f32,
     noise: u32,
     filtered: f32,
     low: f32,
-    /// Quando la voce ha cominciato a sfumare e in quanti secondi tace, se la si è congedata.
+    /// When the voice started fading and in how many seconds it falls silent, if it has been released.
     release: Option<(f32, f32)>,
 }
 
@@ -108,37 +108,37 @@ impl Voice {
         Self { note, time: -note.delay, phase: 0.0, noise: seed | 1, filtered: 0.0, low: 0.0, release: None }
     }
 
-    /// Da quanto suona, in secondi.
+    /// How long it has been playing, in seconds.
     pub(crate) const fn age(&self) -> f32 {
         self.time
     }
 
-    /// La frequenza della nota.
+    /// The frequency of the note.
     #[cfg(test)]
     pub(crate) const fn frequency(&self) -> f32 {
         self.note.frequency
     }
 
-    /// Il timbro della voce.
+    /// The timbre of the voice.
     pub(crate) const fn timbre(&self) -> Timbre {
         self.note.timbre
     }
 
-    /// Congeda la voce: sfuma fino a tacere in `seconds` secondi. Un secondo congedo non cambia
-    /// il primo.
+    /// Releases the voice: it fades to silence in `seconds` seconds. A second release does not change
+    /// the first.
     pub(crate) fn release(&mut self, seconds: f32) {
         if self.release.is_none() {
             self.release = Some((self.time.max(0.0), seconds.max(f32::EPSILON)));
         }
     }
 
-    /// La voce ha finito.
+    /// The voice has finished.
     pub(crate) fn is_done(&self) -> bool {
         let released = self.release.is_some_and(|(start, length)| self.time > start + length);
         released || self.time > self.note.envelope.length()
     }
 
-    /// Il prossimo campione stereo, avanzando di `step` secondi.
+    /// The next stereo sample, advancing by `step` seconds.
     pub(crate) fn next(&mut self, step: f32) -> (f32, f32) {
         let time = self.time;
         self.time += step;
@@ -178,19 +178,19 @@ impl Voice {
         let fade =
             self.release.map_or(1.0, |(start, length)| (1.0 - (time - start) / length).clamp(0.0, 1.0));
         let level = sample * note.volume * note.envelope.level(time) * fade;
-        // Pan a potenza costante semplificato.
+        // Simplified constant-power pan.
         let right = f32::midpoint(note.pan, 1.0);
         (level * (1.0 - right).sqrt(), level * right.sqrt())
     }
 
-    /// Una somma di sinusoidi su multipli (anche non interi) della frequenza.
+    /// A sum of sine waves at multiples (even non-integer ones) of the frequency.
     fn partials(&mut self, step: f32, frequency: f32, partials: &[(f32, f32)]) -> f32 {
         self.phase = (self.phase + frequency * step).fract();
         let total: f32 = partials.iter().map(|(_, weight)| weight).sum();
         partials.iter().map(|(ratio, weight)| weight * (TAU * self.phase * ratio).sin()).sum::<f32>() / total
     }
 
-    /// Rumore bianco, tra -1 e 1.
+    /// White noise, between -1 and 1.
     fn white(&mut self) -> f32 {
         self.noise ^= self.noise << 13;
         self.noise ^= self.noise >> 17;
@@ -198,7 +198,7 @@ impl Voice {
         f32::from(u16::try_from(self.noise >> 16).unwrap_or(0)) / 32_768.0 - 1.0
     }
 
-    /// Una sinusoide con vibrato e un filo di fiato.
+    /// A sine wave with vibrato and a wisp of breath.
     fn flute(&mut self, step: f32, time: f32, frequency: f32) -> f32 {
         let vibrato = 1.0 + 0.005 * (TAU * 5.0 * time).sin();
         let tone = self.partials(step, frequency * vibrato, &[(1.0, 1.0), (2.0, 0.12), (3.0, 0.05)]);
@@ -207,7 +207,7 @@ impl Voice {
         tone + 0.08 * self.filtered
     }
 
-    /// Parziali acute e il soffio del metallo: rumore senza i suoi bassi.
+    /// High partials and the hiss of metal: noise without its lows.
     fn jingle(&mut self, step: f32, frequency: f32) -> f32 {
         let ring = self.partials(step, frequency, &[(1.0, 1.0), (1.52, 0.7), (2.37, 0.5), (3.11, 0.3)]);
         let white = self.white();
@@ -215,7 +215,7 @@ impl Voice {
         ring + 0.25 * (white - self.filtered)
     }
 
-    /// Rumore stretto tra due filtri, a impulsi rapidi come i timpani di una cicala.
+    /// Noise narrowed between two filters, in rapid pulses like a cicada's tymbals.
     fn cicada(&mut self, step: f32, pulses: f32) -> f32 {
         let white = self.white();
         self.filtered += (1.0 - (-TAU * CICADA_HIGH * step).exp()) * (white - self.filtered);
@@ -225,7 +225,7 @@ impl Voice {
         (self.filtered - self.low) * pulse * 3.0
     }
 
-    /// Rumore bianco filtrato: il filtro si apre e si chiude come una raffica.
+    /// Filtered white noise: the filter opens and closes like a gust.
     fn wind(&mut self, time: f32) -> f32 {
         let white = self.white();
         let opening = 0.02 + 0.08 * (TAU * 0.4 * time).sin().abs();
@@ -271,7 +271,7 @@ pub(crate) mod tests {
         Note { envelope: Envelope { attack: 0.001, hold: 1.0, decay: 0.1 }, ..note(timbre) }
     }
 
-    /// Il picco e l'energia media di una voce suonata fino alla fine.
+    /// The peak and mean energy of a voice played to the end.
     pub(crate) fn play(mut voice: Voice) -> (f32, f32, usize) {
         let (mut peak, mut energy, mut samples) = (0.0_f32, 0.0, 0);
         while !voice.is_done() {
@@ -283,7 +283,7 @@ pub(crate) mod tests {
         (peak, energy / f32::from(u16::try_from(samples.min(60_000)).unwrap()), samples)
     }
 
-    /// Quante volte il suono passa per lo zero salendo, tra `from` e `from + seconds` secondi.
+    /// How many times the sound crosses zero going up, between `from` and `from + seconds` seconds.
     fn crossings(voice: &mut Voice, from: f32, seconds: f32) -> usize {
         let (mut count, mut last, mut time) = (0, 0.0, 0.0);
         while time < from + seconds {
@@ -312,7 +312,7 @@ pub(crate) mod tests {
     fn every_timbre_sounds_within_range_and_ends() {
         for timbre in ALL {
             let (peak, energy, samples) = play(Voice::new(note(timbre), 7));
-            assert!(peak > 0.01 && peak <= 0.5 + 1e-3, "{timbre:?}: picco {peak}");
+            assert!(peak > 0.01 && peak <= 0.5 + 1e-3, "{timbre:?}: peak {peak}");
             assert!(energy > 1e-6, "{timbre:?}");
             assert!(samples < 20_000, "{timbre:?}: {samples}");
         }
@@ -322,13 +322,13 @@ pub(crate) mod tests {
     fn a_chirp_rises_by_half_its_pitch_and_stays_there() {
         let start = crossings(&mut Voice::new(held(Timbre::Chirp), 1), 0.0, 0.01);
         let end = crossings(&mut Voice::new(held(Timbre::Chirp), 1), 0.2, 0.1);
-        assert!((4..=5).contains(&start), "all'inizio circa 440 Hz: {start} in 10 ms");
-        assert!((65..=67).contains(&end), "poi 660 Hz: {end} in 100 ms");
+        assert!((4..=5).contains(&start), "about 440 Hz at the start: {start} in 10 ms");
+        assert!((65..=67).contains(&end), "then 660 Hz: {end} in 100 ms");
     }
 
     #[test]
     fn a_cricket_trills_and_a_cicada_pulses() {
-        // Il trillo spegne il grillo 28 volte al secondo: a ogni spegnimento c'è quasi silenzio.
+        // The trill silences the cricket 28 times per second: each time it is almost silent.
         let mut cricket = Voice::new(held(Timbre::Cricket), 1);
         let levels: Vec<f32> = (0..4_800).map(|_| cricket.next(1.0 / RATE).0.abs()).collect();
         let quiet = levels.chunks(48).filter(|chunk| chunk.iter().all(|level| *level < 0.02)).count();
@@ -336,7 +336,7 @@ pub(crate) mod tests {
         let mut cicada = Voice::new(Note { frequency: 200.0, ..held(Timbre::Cicada) }, 3);
         let levels: Vec<f32> = (0..4_800).map(|_| cicada.next(1.0 / RATE).0.abs()).collect();
         let silent = levels.iter().filter(|level| **level < 1e-6).count();
-        assert!(silent > 1_500 && silent < 3_300, "tace fra un impulso e l'altro: {silent}");
+        assert!(silent > 1_500 && silent < 3_300, "silent between one pulse and the next: {silent}");
     }
 
     #[test]
@@ -354,9 +354,9 @@ pub(crate) mod tests {
                 *peak = peak.max(voice.next(1.0 / RATE).0.abs());
             }
         }
-        assert!(peaks[1] < peaks[0] * 0.6, "sfuma: {peaks:?}");
+        assert!(peaks[1] < peaks[0] * 0.6, "fades: {peaks:?}");
         voice.next(1.0 / RATE);
-        assert!(voice.is_done(), "tace dopo un decimo di secondo, non dopo cinque");
+        assert!(voice.is_done(), "silent after a tenth of a second, not after five");
         assert_eq!(voice.timbre(), Timbre::Pad);
         let mut waiting = Voice::new(Note { delay: 1.0, ..long }, 1);
         waiting.release(0.5);

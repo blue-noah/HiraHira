@@ -1,4 +1,4 @@
-//! La sessione: fa avanzare la partita a tick fissi seguendo il tempo reale.
+//! The session: advances the game at fixed ticks following real time.
 
 use core::time::Duration;
 
@@ -8,20 +8,20 @@ use hirahira_garden::Season;
 use crate::presenter::Presenter;
 use crate::scene::Scene;
 
-/// I tick della partita in un secondo.
+/// The game ticks in one second.
 pub const TICKS_PER_SECOND: u32 = 60;
-/// La durata di un tick.
+/// The duration of a tick.
 pub const TICK: Duration = Duration::from_nanos(1_000_000_000 / TICKS_PER_SECOND as u64);
-/// Dopo una pausa lunga (finestra nascosta, debugger) la partita non insegue il tempo perso.
+/// After a long pause (hidden window, debugger) the game does not chase the lost time.
 const MAX_LAG: Duration = Duration::from_millis(250);
-/// Quanto ci mette il colore a spegnersi in grigio, o a tornare, quando la pausa comincia o finisce.
+/// How long the colour takes to fade to grey, or to come back, when the pause starts or ends.
 const GREY_SECONDS: f32 = 0.5;
-/// In pausa respiro e ondeggiamento dei fiori continuano, più piano.
+/// While paused the blossoms' breathing and swaying go on, more slowly.
 const REST_PACE: f32 = 0.4;
-/// Il tempo della pausa ricomincia dopo un minuto, come il resto delle animazioni.
+/// The pause time starts over after a minute, like the rest of the animations.
 const REST_WRAP: f32 = 60.0;
 
-/// Una partita in corso, con le sue animazioni.
+/// A game in progress, with its animations.
 #[derive(Debug)]
 pub struct Session {
     game: Game,
@@ -29,20 +29,20 @@ pub struct Session {
     lag: Duration,
     events: Vec<Event>,
     paused: bool,
-    /// Quanto il colore si è spento, da 0 a 1.
+    /// How far the colour has faded, from 0 to 1.
     grey: f32,
-    /// I secondi delle animazioni passati in pausa, più lenti di quelli veri.
+    /// The animation seconds spent paused, slower than real ones.
     rest: f32,
 }
 
 impl Session {
-    /// Una nuova partita nell'arena di `start`, che comincia nella stagione `start`: di solito
-    /// quella vera dell'arena nel giorno in cui si gioca ([`Season::on`]). Arena e stagione non
-    /// entrano nel core: decidono solo che cosa si vede e si sente (ADR 0022).
+    /// A new game in the arena of `start`, starting in the season `start`: usually the arena's real
+    /// season on the day of play ([`Season::on`]). Arena and season do not enter the core: they only
+    /// decide what is seen and heard (ADR 0022).
     ///
     /// # Errors
     ///
-    /// Restituisce l'errore di [`Rules::validate`] se le regole sono incoerenti.
+    /// Returns the error of [`Rules::validate`] if the rules are inconsistent.
     pub fn new(rules: Rules, seed: u32, start: Season) -> Result<Self, RulesError> {
         let game = Game::new(rules, seed)?;
         let presenter = Presenter::new(&game, start);
@@ -57,25 +57,25 @@ impl Session {
         })
     }
 
-    /// Mette in pausa la partita o la fa riprendere.
+    /// Pauses or resumes the game.
     pub const fn set_paused(&mut self, paused: bool) {
         self.paused = paused;
     }
 
-    /// La partita è in pausa.
+    /// The game is paused.
     #[must_use]
     pub const fn is_paused(&self) -> bool {
         self.paused
     }
 
-    /// Fa passare `elapsed` di tempo reale con questi pulsanti premuti: esegue i tick dovuti. In
-    /// pausa la partita resta ferma, il colore si spegne in grigio e i fiori respirano piano.
+    /// Lets `elapsed` of real time pass with these buttons pressed: runs the ticks due. While paused
+    /// the game stands still, the colour fades to grey and the blossoms breathe slowly.
     pub fn advance(&mut self, elapsed: Duration, buttons: Buttons) {
         self.advance_with(elapsed, || buttons);
     }
 
-    /// Come [`Session::advance`], ma chiede i pulsanti a ogni tick: così una pressione breve, come
-    /// quella di un gesto, dura esattamente un tick anche quando un frame ne contiene molti.
+    /// Like [`Session::advance`], but asks for the buttons at every tick: so a short press, like that
+    /// of a gesture, lasts exactly one tick even when a frame contains many.
     pub fn advance_with(&mut self, elapsed: Duration, mut buttons: impl FnMut() -> Buttons) {
         self.events.clear();
         let seconds = elapsed.as_secs_f32();
@@ -94,31 +94,31 @@ impl Session {
         }
     }
 
-    /// Gli eventi dei tick eseguiti dall'ultimo [`Session::advance`], per suoni e vibrazioni.
+    /// The events of the ticks run since the last [`Session::advance`], for sounds and vibrations.
     #[must_use]
     pub fn events(&self) -> &[Event] {
         &self.events
     }
 
-    /// La partita.
+    /// The game.
     #[must_use]
     pub const fn game(&self) -> &Game {
         &self.game
     }
 
-    /// La stagione che si vede ora: dà la luce, lo sfondo, i fiori e la musica.
+    /// The season shown now: it gives the light, the background, the blossoms and the music.
     #[must_use]
     pub const fn season(&self) -> Season {
         self.presenter.season()
     }
 
-    /// La memoria delle animazioni, per i test del presenter.
+    /// The memory of the animations, for the presenter tests.
     #[cfg(test)]
     pub(crate) const fn presenter(&self) -> &Presenter {
         &self.presenter
     }
 
-    /// Cosa disegnare adesso, a metà strada tra l'ultimo tick e il prossimo.
+    /// What to draw now, partway between the last tick and the next.
     #[must_use]
     pub fn scene(&self) -> Scene {
         let scene = self.presenter.scene(&self.game, self.lag.as_secs_f32() / TICK.as_secs_f32(), self.rest);
@@ -210,14 +210,14 @@ mod tests {
         assert!(session.is_paused());
         for _ in 0..120 {
             session.advance(TICK, Buttons::SOFT_DROP);
-            assert!(session.events().is_empty(), "in pausa non succede niente");
+            assert!(session.events().is_empty(), "nothing happens while paused");
         }
         assert_eq!(session.game().board(), &board);
         assert_eq!(session.game().progress(), progress);
         session.set_paused(false);
         assert!(!session.is_paused());
         session.advance(TICK, Buttons::NONE);
-        assert_ne!(session.game().progress(), progress, "alla ripresa la partita va avanti");
+        assert_ne!(session.game().progress(), progress, "on resuming the game moves on");
     }
 
     #[test]
@@ -245,10 +245,10 @@ mod tests {
         session.advance(Duration::from_millis(900), Buttons::NONE);
         let later = session.scene();
         assert_eq!(still.sprites.len(), later.sprites.len());
-        assert_ne!(still.sprites, later.sprites, "il respiro continua");
+        assert_ne!(still.sprites, later.sprites, "the breathing goes on");
         for _ in 0..200 {
             session.advance(Duration::from_secs(1), Buttons::NONE);
         }
-        assert!(session.rest < REST_WRAP, "il tempo della pausa ricomincia dopo un minuto");
+        assert!(session.rest < REST_WRAP, "the pause time starts over after a minute");
     }
 }

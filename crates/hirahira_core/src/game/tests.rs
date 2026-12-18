@@ -51,11 +51,11 @@ fn idle(game: &mut Game, ticks: usize) -> Vec<Event> {
 fn playing(game: &Game) -> Pair {
     match game.phase() {
         Phase::Playing(pair) => pair,
-        other => panic!("la partita non è in gioco: {other:?}"),
+        other => panic!("the game is not in play: {other:?}"),
     }
 }
 
-/// Mette in gioco una coppia con il fiore fisso in questa cella e l'altro sopra.
+/// Puts a pair into play with the fixed blossom in this cell and the other above it.
 fn put(game: &mut Game, kinds: PairKinds, column: u8, row: u8) {
     let spawn = Pair::spawn_position();
     let columns = i8::try_from(column).unwrap() - i8::try_from(spawn.column.index()).unwrap();
@@ -214,7 +214,7 @@ fn four_blossoms_are_blown_away() {
     assert_eq!(step(&mut game, Buttons::NONE), [cleared]);
     assert_eq!(game.chain(), 1);
     assert_eq!(game.score(), 40);
-    let Phase::Clearing(mask) = game.phase() else { panic!("nessuna raffica") };
+    let Phase::Clearing(mask) = game.phase() else { panic!("no gust") };
     assert_eq!(mask.len(), 4);
     assert_eq!(game.progress(), Progress { elapsed: 0, total: 2 });
     assert_eq!(idle(&mut game, 2), []);
@@ -326,7 +326,7 @@ fn the_same_seed_and_buttons_replay_the_same_game() {
     };
     let first = replay();
     assert_eq!(first, replay());
-    // Partita di riferimento: se cambia, è cambiata una regola e va spiegato nella PR. Venti
-    // stagioni passate: prima che la stagione uscisse dal core (ADR 0022) era di nuovo primavera.
+    // Reference game: if it changes, a rule has changed and it must be explained in the PR. Twenty
+    // seasons passed: before the season moved out of the core (ADR 0022) it was spring again.
     assert_eq!((first.0, first.1, first.2), (1840, 455, 20));
 }

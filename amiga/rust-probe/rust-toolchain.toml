@@ -1,4 +1,4 @@
-# m68k-unknown-none-elf è tier 3: serve il nightly, con i sorgenti di core per -Z build-std.
+# m68k-unknown-none-elf is tier 3: it needs nightly, with the core sources for -Z build-std.
 [toolchain]
 channel = "nightly-2026-12-14"
 components = ["rust-src", "rustfmt", "clippy"]

@@ -1,27 +1,27 @@
-// Le lettere del testo (ADR 0021): la forma arriva dai vertici, tassellata all'avvio; il posto, la
-// misura e l'inchiostro arrivano dall'istanza. Ogni contorno ha una frangia larga un pixel: il lato
-// interno si sposta di mezzo pixel verso il pieno, quello esterno di mezzo pixel verso fuori, e la
-// copertura sfuma dall'uno all'altro.
+// The letters of the text (ADR 0021): the shape comes from the vertices, tessellated at start-up; the
+// place, the size and the ink come from the instance. Every contour has a fringe one pixel wide: the
+// inner side moves half a pixel towards the fill, the outer one half a pixel outwards, and the
+// coverage fades from one to the other.
 
 struct Vertex {
-    // La posizione in em dall'origine della lettera, y verso l'alto.
+    // The position in em from the letter's origin, y upwards.
     @location(0) position: vec2<f32>,
-    // Verso fuori dal pieno, lunga quanto serve per spostare di uno i due lati dell'angolo.
+    // Outwards from the fill, as long as needed to move both sides of the corner by one.
     @location(1) outward: vec2<f32>,
-    // 1 sul lato interno della frangia, 0 su quello esterno.
+    // 1 on the inner side of the fringe, 0 on the outer one.
     @location(2) coverage: f32,
 };
 
 struct Letter {
-    // L'origine sulla linea di base, in coordinate normalizzate del dispositivo.
+    // The origin on the baseline, in normalised device coordinates.
     @location(3) origin: vec2<f32>,
-    // Un em, in coordinate normalizzate, in orizzontale e in verticale.
+    // One em, in normalised coordinates, horizontally and vertically.
     @location(4) em: vec2<f32>,
-    // Un pixel, in coordinate normalizzate.
+    // One pixel, in normalised coordinates.
     @location(5) pixel: vec2<f32>,
-    // Il colore dell'inchiostro e l'opacità.
+    // The ink colour and the opacity.
     @location(6) ink: vec4<f32>,
-    // Quanto si vede la carta attraverso l'inchiostro, e lo scostamento della trama.
+    // How much the paper shows through the ink, and the offset of the grain.
     @location(7) grain: vec3<f32>,
 };
 
@@ -33,7 +33,7 @@ struct Varying {
     @location(3) grain: f32,
 };
 
-// La trama dell'inchiostro si ripete ogni tanti em: più fitta delle pennellate dei petali.
+// The ink grain repeats every this many em: finer than the brush strokes of the petals.
 const GRAIN_SPAN: f32 = 1.7;
 
 @vertex
@@ -54,7 +54,7 @@ fn vertex_main(vertex: Vertex, letter: Letter) -> Varying {
 
 @fragment
 fn fragment_main(in: Varying) -> @location(0) vec4<f32> {
-    // L'inchiostro sulla carta: dove la trama è chiara l'inchiostro è appena più leggero.
+    // The ink on the paper: where the grain is light the ink is slightly lighter.
     let fibre = textureSample(brush_texture, brush_sampler, in.paper).r;
     let alpha = in.ink.a * clamp(in.coverage, 0.0, 1.0) * (1.0 - in.grain * (1.0 - fibre));
     return vec4<f32>(in.ink.rgb * alpha, alpha);

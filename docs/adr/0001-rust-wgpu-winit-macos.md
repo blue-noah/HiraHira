@@ -1,20 +1,20 @@
-# 1. Rust, wgpu e winit; MVP solo su macOS
+# 1. Rust, wgpu and winit; MVP on macOS only
 
-## Stato
+## Status
 
-Accettata
+Accepted
 
-## Contesto
+## Context
 
-HiraHira deve arrivare su browser, App Store (iOS, iPadOS, macOS) e Steam, e in futuro su Amiga 1200 e MSX. Si sviluppa su Mac.
+HiraHira must reach the browser, the App Store (iOS, iPadOS, macOS) and Steam, and in the future the Amiga 1200 and MSX. Development happens on a Mac.
 
-## Decisione
+## Decision
 
-- Linguaggio Rust, toolchain fissata in `rust-toolchain.toml`.
-- Disegno con `wgpu`, finestra e input con `winit`, uscita audio con `cpal`.
-- L'MVP è un'app nativa per macOS; subito dopo il browser (ADR 0009). Le altre piattaforme arrivano dopo aver consolidato il gioco.
+- Rust as the language, with the toolchain pinned in `rust-toolchain.toml`.
+- Drawing with `wgpu`, window and input with `winit`, audio output with `cpal`.
+- The MVP is a native macOS app; the browser comes right after (ADR 0009). The other platforms arrive once the game is consolidated.
 
-## Conseguenze
+## Consequences
 
-- La CI compila il binario su macOS; i crate senza dipendenze di sistema si verificano su Linux, più economico.
-- Le differenze tra piattaforme restano negli adapter (ADR 0002): aggiungere una piattaforma non tocca le regole.
+- CI builds the binary on macOS; the crates without system dependencies are checked on Linux, which is cheaper.
+- Differences between platforms stay in the adapters (ADR 0002): adding a platform does not touch the rules.
