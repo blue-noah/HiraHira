@@ -1,162 +1,162 @@
-# Piano: dove l'Amiga perde qualità
+# Plan: where the Amiga loses quality
 
-Richiesta dell'utente, 16 dicembre 2026: generare e conservare gli asset raster dell'Amiga partendo dal vettoriale in massima qualità, per vedere dove perdiamo qualità. Questo documento ricostruisce la catena di ogni famiglia di asset, misura ogni passo e propone che cosa si potrebbe migliorare. **Nessuna proposta è applicata al gioco: decide l'utente.**
+The user's request, 16 December 2026: generate and keep the Amiga raster assets starting from the vector source at full quality, to see where we lose quality. This document rebuilds the chain of each asset family, measures each step and proposes what could be improved. **No proposal is applied to the game: the user decides.**
 
-Le immagini, le misure e il comando per rifarle sono in [`assets/build/amiga-quality`](../../assets/build/amiga-quality/README.md). Le tabelle complete sono in [`measures.md`](../../assets/build/amiga-quality/measures.md).
+The images, the measures and the command to redo them are in [`assets/build/amiga-quality`](../../assets/build/amiga-quality/README.md). The complete tables are in [`measures.md`](../../assets/build/amiga-quality/measures.md).
 
-**Stato, 16 dicembre 2026.** L'utente ha chiesto di ripartire dal formato in massima qualità. La proposta 1 è applicata e superata: i modelli della catena sono ora di 1280 pixel, tondi, in luce lineare a 16 bit, e si riducono direttamente a 40 con il filtro che misura meglio per famiglia (`assets/build/amiga/README.md`). Applicate anche la maschera con le mezzetinte verso lo sfondo (4.3), il contorno nel colore scuro del posto e le cifre con il tono più vicino alla copertura (4.4, che resta a tre toni). La brina semplice (4.7) è pronta come scelta ma non scelta. Le misure qui sotto sono quelle di prima; quelle di adesso sono in `measures.md`, e il confronto prima e dopo, stadio per stadio, si rifà con l'esempio `amiga_choice`.
+**Status, 16 December 2026.** The user asked to start again from the full-quality format. Proposal 1 is applied and superseded: the chain's masters are now 1280 pixels, round, in 16-bit linear light, and are reduced straight to 40 with the filter that measures best for each family (`assets/build/amiga/README.md`). Also applied: the mask with the halftones towards the background (4.3), the outline in the dark colour of the place, and the digits with the tone closest to the coverage (4.4, which stays at three tones). The simple frost (4.7) is ready as an option but not chosen. The measures below are the earlier ones; the current ones are in `measures.md`, and the before and after comparison, stage by stage, is redone with the `amiga_choice` example.
 
-**In sintesi, prima.**
+**In short, before.**
 
-- La catena dei fiori perde in tutto circa **6–8 ΔE** medi rispetto al riferimento ideale, una cella di 40 ridotta con Lanczos dal modello a 640. Circa un terzo di questa perdita è voluto: il contorno e i rig semplificati.
-- La perdita più grande che non abbiamo scelto è il **modello a 160**: +1,5–1,8 ΔE. Il resto si divide tra i **24 colori fissi**, che spengono i verdi, l'**alfa a soglia**, che fa l'orlo a scalini, e il **filtro box** (+0,4).
-- Per i fiori, i passi dopo il file `.hhs` quasi non costano: il banco della coppia, lo sboccio e lo schermo. Lo schermo a 24 bit non perde nulla.
-- Le **cifre** perdono 9 ΔE, tutto sugli orli, perché hanno tre toni.
-- I **dipinti** perdono poco: 1–1,8 ΔE da vicino, 0,5–1 da lontano. Floyd-Steinberg a metà forza è già la migliore delle retinature provate.
-- **Copperline** conferma che lo schermo è quello simulato. Ha però mostrato un difetto che la catena degli asset non vede: i fiori che si muovono compaiono a righe alterne (sezione 4).
+- The flower chain loses in all about **6–8 ΔE** on average against the ideal reference, a 40 cell reduced with Lanczos from the 640 master. About a third of this loss is intended: the outline and the simplified rigs.
+- The biggest loss we did not choose is the **160 master**: +1.5–1.8 ΔE. The rest is split between the **24 fixed colours**, which dull the greens, the **threshold alpha**, which makes the rim stepped, and the **box filter** (+0.4).
+- For the flowers, the steps after the `.hhs` file cost almost nothing: the pair's bank, the bloom and the screen. The 24-bit screen loses nothing.
+- The **digits** lose 9 ΔE, all on the edges, because they have three tones.
+- The **paintings** lose little: 1–1.8 ΔE up close, 0.5–1 from afar. Floyd-Steinberg at half strength is already the best of the ditherings tried.
+- **Copperline** confirms that the screen is the simulated one. It did, however, show a defect that the asset chain does not see: moving flowers appear on alternate rows (section 4).
 
-## 1. Come si misura
+## 1. How it is measured
 
-- **Il riferimento ideale.** Per i fiori, la brina e le sagome è il modello in massima qualità: lo shader a pennellate del desktop, incluso, disegnato a 1280, ridotto a 640 in luce lineare con l'alfa premoltiplicata, poi a 40 con Lanczos. Per le cifre sono i tratti a 448 pixel, ridotti di 16 volte. Per i dipinti è il 640×512 a colori pieni, con velo, ombre e montatura. Per la montatura sono i suoi colori a 24 bit.
-- **ΔE** è la distanza in Oklab × 100: circa 2 si vede appena tra due campiture vicine. Ogni stadio si misura contro l'ideale e contro lo stadio da cui viene. I fiori si misurano sopra il colore medio del velo della stagione.
-- **Le zone.** Ogni pixel del riferimento cade in una zona: bordo, dettaglio, sfumatura o piatto. Così si vede dove sta la perdita (definizioni nel README).
-- **Le prove.** `amiga_quality` rifà la catena con le funzioni dell'esportatore e controlla che ritrovi i file del gioco. Ritrova byte per byte i quattro `.hhs` e `digits.hhs`. Dei quattro `.hhp` ritrova la retinatura con 0 pixel diversi. Il comando non scrive nulla in `assets/build/amiga`: gli SHA-256 sono gli stessi prima e dopo.
+- **The ideal reference.** For the flowers, the frost and the ghosts it is the full-quality master: the desktop's brushstroke shader, included, drawn at 1280, reduced to 640 in linear light with premultiplied alpha, then to 40 with Lanczos. For the digits it is the strokes at 448 pixels, reduced 16 times. For the paintings it is the 640×512 in full colour, with veil, shadows and mount. For the mount it is its 24-bit colours.
+- **ΔE** is the distance in Oklab × 100: about 2 is barely visible between two neighbouring flat areas. Each stage is measured against the ideal and against the stage it comes from. The flowers are measured over the average colour of the season's veil.
+- **The zones.** Each pixel of the reference falls in a zone: edge, detail, gradient or flat. That shows where the loss is (definitions in the README).
+- **The checks.** `amiga_quality` redoes the chain with the exporter's functions and checks that it finds the game's files again. It finds the four `.hhs` and `digits.hhs` byte for byte. Of the four `.hhp` it finds the dithering with 0 different pixels. The command writes nothing in `assets/build/amiga`: the SHA-256 sums are the same before and after.
 
-## 2. Le catene
+## 2. The chains
 
-| Famiglia | Dal vettoriale allo schermo |
+| Family | From vector to screen |
 |---|---|
-| Fiori (aperto, 2/3, 1/3, bocciolo, girato 30° e 60°) | 1. rig: quelli del catalogo; asebi, fuji, higanbana, hagi e ryū no tama semplificati<br>2. shader a pennellate a 160 pixel, su nero e su bianco, da cui si ricava l'alfa (`assets/art/amiga/blossoms-*.png`)<br>3. `shrink`: box 4×4 in luce lineare fino a 40<br>4. alfa a soglia 0,5<br>5. il più vicino in Oklab tra i 24 colori fissi della stagione<br>6. contorno di 2 pixel → `.hhs`<br>7. a terra: playfield sul dipinto; in caduta: sprite, con la coppia ridotta a 13 colori da `choose_few` |
-| Sboccio | i fiori aperti del gruppo, ridotti a 8 colori da `choose_few`, poi animazione della palette |
-| Brina | rig FROST, poi gli stessi passi 2–4 dei fiori<br>`retouch`: 3 toni di ghiaccio e cristalli<br>contorno |
-| Sagome | sul desktop la sagoma del fiore; sull'Amiga un quadrato di 2 pixel, senza angoli, nel tono chiaro del fiore |
-| Cifre | tratti analitici, 8×8 campioni per pixel, tre livelli → inchiostri 0–2 |
-| Kakejiku ed ema | pixel art di `mount.rs`<br>inchiostro e carta sui colori fissi 0–2<br>il resto sul colore più vicino della riga del dipinto, senza retinatura |
-| Dipinti | JPEG 2720×1530<br>taglio 4:3 a 2040×1530<br>Lanczos3 in luce lineare a 640×512<br>velo e ombre<br>17 serie di 32 colori con il copper, Floyd-Steinberg a metà forza → `.hhp` |
+| Flowers (open, 2/3, 1/3, bud, turned 30° and 60°) | 1. rig: the catalogue's; asebi, fuji, higanbana, hagi and ryū no tama simplified<br>2. brushstroke shader at 160 pixels, on black and on white, from which the alpha is derived (`assets/art/amiga/blossoms-*.png`)<br>3. `shrink`: 4×4 box in linear light down to 40<br>4. alpha at threshold 0.5<br>5. the nearest in Oklab among the season's 24 fixed colours<br>6. 2-pixel outline → `.hhs`<br>7. landed: playfield on the painting; falling: sprites, with the pair reduced to 13 colours by `choose_few` |
+| Bloom | the open flowers of the group, reduced to 8 colours by `choose_few`, then palette animation |
+| Frost | FROST rig, then the same steps 2–4 as the flowers<br>`retouch`: 3 ice tones and crystals<br>outline |
+| Ghosts | on the desktop the flower's ghost; on the Amiga a 2-pixel square, without corners, in the flower's light tone |
+| Digits | analytic strokes, 8×8 samples per pixel, three levels → inks 0–2 |
+| Kakejiku and ema | pixel art from `mount.rs`<br>ink and paper on fixed colours 0–2<br>the rest on the nearest colour of the painting's row, without dithering |
+| Paintings | JPEG 2720×1530<br>4:3 crop to 2040×1530<br>Lanczos3 in linear light to 640×512<br>veil and shadows<br>17 sets of 32 colours with the copper, Floyd-Steinberg at half strength → `.hhp` |
 
-Lo schermo è hires interlacciato con colori a 24 bit (BPLCON3): né i registri né il copper perdono nulla.
+The screen is interlaced hires with 24-bit colours (BPLCON3): neither the registers nor the copper lose anything.
 
-## 3. La classifica
+## 3. The ranking
 
-Ogni passo della catena, dal più costoso per la differenza dallo stadio di prima. La colonna «Δ ideale» dice di quanto cresce la differenza dall'ideale. Le due misure possono essere lontane: un passo può nascondere la perdita di quello prima. Media / p95 / massimo.
+Each step of the chain, from the most expensive by the difference from the previous stage. The column "Δ ideal" says how much the difference from the ideal grows. The two measures can be far apart: a step can hide the loss of the one before. Mean / p95 / maximum.
 
-| # | Passo | ΔE dal precedente | Δ ideale | Voluto |
+| # | Step | ΔE from the previous | Δ ideal | Intended |
 |--:|---|--:|--:|---|
-| 1 | Sagome: quadrato al posto della sagoma | 15,35 / 38,8 / 48,5 | +15,35 | sì |
-| 2 | **Cifre: tre toni** | 9,18 / 31,9 / 40,9 | +9,18 | |
-| 3 | Brina: ritocco a 3 toni | 5,61 / 16,8 / 37,2 | +2,97 | sì |
-| 4 | Fiori: contorno | 3,25 / 33,9 / 45,4 | +2,14 | sì |
-| 5 | **Brina: modello a 160** | 2,97 / 5,8 / 6,9 | +2,48 | |
-| 6 | **Fiori: modello a 160** | 2,68 / 6,3 / 17,0 | +1,81 | |
-| 7 | Fiori: rig semplificati | 1,93 / 26,1 / 53,9 | +1,93 | sì |
-| 8 | **Fiori: 24 colori fissi** | 1,74 / 6,2 / 17,2 | +0,53 | |
-| 9 | **Dipinti: 32 colori per fascia, FS a metà** | 1,51 / 3,8 / 37,5 | +1,51 | |
-| 10 | Dipinti: taglio e riduzione a 640×512 | 1,34 / 5,0 / 48,7 | — | |
-| 11 | Brina: contorno | 1,27 / 10,8 / 10,8 | +0,99 | sì |
-| 12 | **Fiori: alfa a soglia** | 1,05 / 9,3 / 30,9 | +0,59 | |
-| 13 | Montatura: colori della riga | 0,74 / 3,6 / 11,5 | +0,74 | |
-| 14 | **Fiori: filtro box invece di Lanczos** | 0,69 / 2,3 / 28,9 | +0,54 | |
-| 15 | Brina: filtro box | 0,55 / 1,5 / 4,5 | +0,55 | |
-| 16 | Brina: alfa a soglia | 0,39 / 3,0 / 14,8 | +0,18 | |
-| 17 | Sboccio con due tipi | 0,36 / 0,0 / 36,0 | +0,13 | |
-| 18 | Fiori: sullo schermo, sul dipinto | 0,15 / 1,6 / 11,1 | +0,37 | |
-| 19 | Brina: sullo schermo | 0,08 / 0,8 / 2,3 | +0,39 | |
-| 20 | Fiori: banco della coppia, 13 colori | 0,03 / 0,0 / 25,1 | +0,00 | |
-| 21 | Sboccio con un tipo | 0,01 / 0,0 / 16,6 | −0,00 | |
+| 1 | Ghosts: square instead of the ghost | 15.35 / 38.8 / 48.5 | +15.35 | yes |
+| 2 | **Digits: three tones** | 9.18 / 31.9 / 40.9 | +9.18 | |
+| 3 | Frost: retouch to 3 tones | 5.61 / 16.8 / 37.2 | +2.97 | yes |
+| 4 | Flowers: outline | 3.25 / 33.9 / 45.4 | +2.14 | yes |
+| 5 | **Frost: 160 master** | 2.97 / 5.8 / 6.9 | +2.48 | |
+| 6 | **Flowers: 160 master** | 2.68 / 6.3 / 17.0 | +1.81 | |
+| 7 | Flowers: simplified rigs | 1.93 / 26.1 / 53.9 | +1.93 | yes |
+| 8 | **Flowers: 24 fixed colours** | 1.74 / 6.2 / 17.2 | +0.53 | |
+| 9 | **Paintings: 32 colours per band, FS at half** | 1.51 / 3.8 / 37.5 | +1.51 | |
+| 10 | Paintings: crop and reduction to 640×512 | 1.34 / 5.0 / 48.7 | — | |
+| 11 | Frost: outline | 1.27 / 10.8 / 10.8 | +0.99 | yes |
+| 12 | **Flowers: threshold alpha** | 1.05 / 9.3 / 30.9 | +0.59 | |
+| 13 | Mount: colours of the row | 0.74 / 3.6 / 11.5 | +0.74 | |
+| 14 | **Flowers: box filter instead of Lanczos** | 0.69 / 2.3 / 28.9 | +0.54 | |
+| 15 | Frost: box filter | 0.55 / 1.5 / 4.5 | +0.55 | |
+| 16 | Frost: threshold alpha | 0.39 / 3.0 / 14.8 | +0.18 | |
+| 17 | Bloom with two kinds | 0.36 / 0.0 / 36.0 | +0.13 | |
+| 18 | Flowers: on the screen, on the painting | 0.15 / 1.6 / 11.1 | +0.37 | |
+| 19 | Frost: on the screen | 0.08 / 0.8 / 2.3 | +0.39 | |
+| 20 | Flowers: pair bank, 13 colours | 0.03 / 0.0 / 25.1 | +0.00 | |
+| 21 | Bloom with one kind | 0.01 / 0.0 / 16.6 | −0.00 | |
 
-Per i fiori, dall'ideale al file `.hhs`, la differenza media è di 5,3–7,7 ΔE per i fiori del catalogo. Per i semplificati è più alta: asebi 18,0, hagi 14,7, ryū no tama 12,6, fuji 11,5, higanbana 8,2. La tabella «I passi dei fiori, fiore per fiore» di `measures.md` la divide per passo.
+For the flowers, from the ideal to the `.hhs` file, the mean difference is 5.3–7.7 ΔE for the catalogue flowers. For the simplified ones it is higher: asebi 18.0, hagi 14.7, ryū no tama 12.6, fuji 11.5, higanbana 8.2. The table "The flower steps, flower by flower" in `measures.md` splits it by step.
 
-![Fiori di primavera, dal rig allo schermo](../../assets/build/amiga-quality/boards/blossoms-spring-open.png)
+![Spring flowers, from the rig to the screen](../../assets/build/amiga-quality/boards/blossoms-spring-open.png)
 
-## 4. Le perdite più grandi
+## 4. The biggest losses
 
-### 4.1 Il modello a 160 (+1,5–1,8 ΔE per i fiori, +2,5 per la brina)
+### 4.1 The 160 master (+1.5–1.8 ΔE for the flowers, +2.5 for the frost)
 
-Il modello di `assets/art/amiga` si disegna direttamente a 160 pixel e si riduce con un box. Contro il modello a 640 ridotto allo stesso modo, perde in tutte le zone, non solo sugli orli: nella zona della sfumatura la differenza media sale da 1–2 a 3–5. Le mappe di calore hanno una linea scura in diagonale, e la differenza cambia segno attraversandola. Vuol dire che a 160 lo shader dà al fiore una luce diversa, non solo meno dettaglio. È probabilmente il riflesso o la scala della pennellata, che dipendono dalla misura in pixel; per saperlo con certezza va guardato lo shader. Questo passo pesa più dei colori fissi e dell'alfa messi insieme, ed è il più facile da togliere.
+The master in `assets/art/amiga` is drawn straight at 160 pixels and reduced with a box. Against the 640 master reduced the same way, it loses in all zones, not only on the rims: in the gradient zone the mean difference rises from 1–2 to 3–5. The heat maps have a dark diagonal line, and the difference changes sign across it. It means that at 160 the shader gives the flower a different light, not just less detail. It is probably the highlight or the scale of the brushstroke, which depend on the size in pixels; to know for sure, the shader needs to be looked at. This step weighs more than the fixed colours and the alpha put together, and it is the easiest to remove.
 
-Le immagini: `boards/blossoms-*-open.png`, nelle colonne «box da 640» e «modello 160», e `boards/blossoms-*-frames.png`.
+The images: `boards/blossoms-*-open.png`, in the columns "box from 640" and "master 160", and `boards/blossoms-*-frames.png`.
 
-### 4.2 I 24 colori fissi (+0,4–0,5 ΔE in media, molto di più su alcuni fiori)
+### 4.2 The 24 fixed colours (+0.4–0.5 ΔE on average, much more on some flowers)
 
-La media è bassa, ma il danno sta in pochi posti, e si vede:
+The average is low, but the damage is in a few places, and it shows:
 
-- Le foglie verdi di asebi e lo stelo di fuji diventano giallo-bruni. La palette della stagione è tagliata per i petali e non ha un verde.
-- I passi più cari, misurati dallo stadio di prima, sono ryū no tama (4,7), himawari (3,7), hagi (3,6) e hanashōbu (3,5).
-- Le sfumature dei petali diventano macchie: i colori unici scendono da circa 13.000 a 23.
+- The green leaves of asebi and the stem of fuji turn yellow-brown. The season's palette is cut for the petals and has no green.
+- The most expensive steps, measured from the previous stage, are ryū no tama (4.7), himawari (3.7), hagi (3.6) and hanashōbu (3.5).
+- The petal gradients become blotches: the unique colours drop from about 13,000 to 23.
 
-### 4.3 L'alfa a soglia (+0,4–0,7 ΔE, tutto sull'orlo)
+### 4.3 The threshold alpha (+0.4–0.7 ΔE, all on the rim)
 
-Il 65–70 % della perdita sta nella zona del bordo: l'orlo diventa a scalini. Allo schermo il passo costa poco, perché il contorno di 2 pixel copre l'orlo subito dopo. Conta di più per i fiori senza contorno chiaro e per la brina.
+65–70 % of the loss is in the edge zone: the rim becomes stepped. On the screen the step costs little, because the 2-pixel outline covers the rim right after. It matters more for the flowers without a light outline and for the frost.
 
-### 4.4 Le cifre a tre toni (9,2 ΔE, 100 % sul bordo)
+### 4.4 The three-tone digits (9.2 ΔE, 100 % on the edge)
 
-Il riferimento ha l'orlo sfumato; l'Amiga ha solo 3 inchiostri, 0–2. La forma delle cifre resta, perde la morbidezza dei tratti (`boards/digits.png`). Va letto con cautela: il ΔE punisce ogni scalino, anche quelli che un pixel artist metterebbe apposta.
+The reference has a soft rim; the Amiga has only 3 inks, 0–2. The shape of the digits stays, but they lose the softness of the strokes (`boards/digits.png`). It must be read with caution: ΔE punishes every step, even those a pixel artist would put there on purpose.
 
-### 4.5 I dipinti (1,0–1,8 ΔE da vicino, 0,5–1,0 da lontano)
+### 4.5 The paintings (1.0–1.8 ΔE up close, 0.5–1.0 from afar)
 
-- **Il taglio e la riduzione** costano 1,0–1,6. Se ne va il 25 % dell'immagine, e il dettaglio fine si perde a 640×512. È inevitabile alla risoluzione dello schermo.
-- **La quantizzazione** costa il 73 % nelle sfumature, cioè cielo, foschia e velo. Nelle mappe di calore si vedono le righe dove il copper cambia serie. I rami sottili e i petali rosa sotto il velo perdono colore (`boards/painting-*-zones.png`).
-- **Le varianti** mostrano che la scelta attuale è la migliore tra quelle provate, una volta misurate da lontano, dove la retinatura si fonde:
+- **The crop and the reduction** cost 1.0–1.6. 25 % of the image goes, and the fine detail is lost at 640×512. It is unavoidable at the screen's resolution.
+- **The quantisation** costs 73 % in the gradients, that is sky, haze and veil. In the heat maps you can see the rows where the copper changes set. The thin branches and the pink petals under the veil lose colour (`boards/painting-*-zones.png`).
+- **The variants** show that the current choice is the best among those tried, once measured from afar, where the dithering blends:
 
-| Retinatura (spring) | Da vicino | Da lontano |
+| Dithering (spring) | Up close | From afar |
 |---|--:|--:|
-| **Gioco: FS a metà forza, 32 colori per fascia** | 1,56 | **0,86** |
-| Nessuna retinatura | 1,51 | 0,97 |
-| Bayer 4×4 | 1,66 | 0,97 |
-| FS a forza piena | 2,75 | 1,06 |
-| 32 colori globali, senza copper | 1,94 | 1,04 |
+| **Game: FS at half strength, 32 colours per band** | 1.56 | **0.86** |
+| No dithering | 1.51 | 0.97 |
+| Bayer 4×4 | 1.66 | 0.97 |
+| FS at full strength | 2.75 | 1.06 |
+| 32 global colours, without copper | 1.94 | 1.04 |
 
-Le altre stagioni danno lo stesso ordine (`boards/painting-*-variants.png`). Il copper rende circa il 20 % in meno di differenza rispetto a una palette sola.
+The other seasons give the same order (`boards/painting-*-variants.png`). The copper gives about 20 % less difference than a single palette.
 
-### 4.6 Quello che solo lo schermo vero mostra
+### 4.6 What only the real screen shows
 
-Le catture di Copperline sono in `copperline/`. L'eseguibile è del ramo `feat/amiga-hires`, la dimostrazione dopo 40 e 53 secondi, e confermano due cose:
+The Copperline captures are in `copperline/`. The executable is from the branch `feat/amiga-hires`, the demo after 40 and 53 seconds, and they confirm two things:
 
-- **Il dipinto è quello simulato.** Fuori da campo ed ema coincide con lo stadio `02-amiga` nel 99,7 % dei pixel. Le differenze stanno nelle prime 4 righe e in 24 pixel in basso a destra, e non ne ho cercato la causa.
-- **I fiori in movimento appaiono a righe alterne.** Lo sono la coppia che cade, i fiori che si sciolgono e le pareti dei quadrati di atterraggio: una riga sì e una no lascia vedere il dipinto (`copperline/demo-53s-pair-8x.png`). I fiori fermi nel campo sono interi. Sembra che il gioco disegni gli oggetti mobili in un solo semiquadro: sullo schermo interlacciato vero sfarfallerebbero a 25 Hz e perderebbero metà della risoluzione verticale. Questo passo non è nella catena degli asset, e ci sta lavorando l'altro ramo. Lo segnalo perché, quando c'è, costa più di ogni altro passo dei fiori. Va verificato su quel ramo.
+- **The painting is the simulated one.** Outside the field and the ema it matches the `02-amiga` stage in 99.7 % of the pixels. The differences are in the first 4 rows and in 24 pixels at the bottom right, and I did not look for their cause.
+- **Moving flowers appear on alternate rows.** This is the case for the falling pair, the melting flowers and the walls of the landing squares: every other row lets the painting show through (`copperline/demo-53s-pair-8x.png`). The still flowers in the field are whole. It looks as if the game draws the moving objects in one field only: on a real interlaced screen they would flicker at 25 Hz and lose half the vertical resolution. This step is not in the asset chain, and the other branch is working on it. I point it out because, when it is there, it costs more than any other flower step. It has to be checked on that branch.
 
-### 4.7 Una brina più semplice
+### 4.7 A simpler frost
 
-La brina del gioco perde più dei fiori: il ritocco a 3 toni costa 5,6 ΔE dallo stadio di prima, e le pennellate e i cristalli piccoli non reggono a 40 pixel. Per provare un'alternativa c'è `FROST_SIMPLE`, nell'esempio `amiga` del renderer, accanto ai rig semplificati. Il gioco non la usa. È un bocciolo chiuso tra due petali grandi: quello a sinistra è nella luce, bianco di brina; quello a destra è in ombra, con la palla di ghiaccio e un cristallo grande. Ha quattro toni piatti, i tre del ghiaccio dell'Amiga e il bianco, e nessuna parte sotto i 4 pixel, a parte le punte del cristallo.
+The game's frost loses more than the flowers: the retouch to 3 tones costs 5.6 ΔE from the previous stage, and the brushstrokes and the small crystals do not hold up at 40 pixels. To try an alternative there is `FROST_SIMPLE`, in the renderer's `amiga` example, next to the simplified rigs. The game does not use it. It is a closed bud between two large petals: the one on the left is in the light, white with frost; the one on the right is in shadow, with the ice ball and a large crystal. It has four flat tones, the three of the Amiga's ice and white, and no part under 4 pixels, apart from the tips of the crystal.
 
-`amiga_quality` la fa passare per la stessa catena (famiglia `frost-simple`, `boards/frost-simple.png`).
+`amiga_quality` puts it through the same chain (family `frost-simple`, `boards/frost-simple.png`).
 
-| Passo | Brina del gioco | Brina semplice |
+| Step | Game frost | Simple frost |
 |---|--:|--:|
-| Modello a 160 (dal precedente) | 2,97 | 2,28 |
-| Ritocco a 3 toni (dal precedente) | 5,61 | 3,54 |
-| Ritocco: Δ ideale | +2,97 | +0,56 |
-| File `.hhs` contro il proprio ideale | 7,16 | 4,53 |
+| 160 master (from the previous) | 2.97 | 2.28 |
+| Retouch to 3 tones (from the previous) | 5.61 | 3.54 |
+| Retouch: Δ ideal | +2.97 | +0.56 |
+| `.hhs` file against its own ideal | 7.16 | 4.53 |
 
-Le due colonne hanno ciascuna il proprio riferimento ideale, quindi i numeri misurano quanto ogni rig sopravvive alla catena, non quale sia più bello.
+The two columns each have their own ideal reference, so the numbers measure how well each rig survives the chain, not which one is prettier.
 
-Due osservazioni:
+Two remarks:
 
-- Il ritocco del gioco sceglie i tre toni per luminosità smussata, e porta nel tono chiaro anche il bocciolo, che è nel tono medio. Il bocciolo e il petalo in luce diventano una macchia sola. Con un rig già a toni piatti converrebbe dare a ogni pixel il tono di ghiaccio più vicino.
-- Anche con forme piatte e senza pennellate, il modello a 160 costa 1,9 ΔE verso l'ideale. La perdita del modello a 160 non viene quindi solo dalle pennellate (sezione 4.1).
+- The game's retouch chooses the three tones by smoothed lightness, and it also brings the bud into the light tone, though it is in the mid tone. The bud and the lit petal become a single blotch. With a rig already in flat tones it would be better to give each pixel the nearest ice tone.
+- Even with flat shapes and no brushstrokes, the 160 master costs 1.9 ΔE towards the ideal. So the loss of the 160 master does not come only from the brushstrokes (section 4.1).
 
-## 5. Le proposte
+## 5. The proposals
 
-Il guadagno stimato è in ΔE medi verso l'ideale, sul totale dei fiori di circa 6–8. Le stime vengono dalle misure qui sopra. Nessuna è stata provata nel gioco.
+The estimated gain is in mean ΔE towards the ideal, out of a total for the flowers of about 6–8. The estimates come from the measures above. None has been tried in the game.
 
-| # | Proposta | Costo | Guadagno stimato |
+| # | Proposal | Cost | Estimated gain |
 |--:|---|---|---|
-| 1 | **Modelli a 160 dai modelli a 640.** L'esempio `amiga` disegnerebbe a 1280 e ridurrebbe in luce lineare, come fa già `amiga_masters`. Oppure si corregge nello shader la dipendenza dalla misura in pixel. | Basso: mezza giornata. L'esportazione passa da pochi secondi a circa 30, e tutti i `.hhs` cambiano. | **−1,5–1,8** per i fiori, −2,5 per la brina. È la più conveniente. |
-| 2 | **Lanczos invece del box** in `shrink`, in luce lineare, con l'alfa premoltiplicata. | Molto basso: poche righe e un test. | −0,4–0,5, con petali più nitidi. |
-| 3 | **Una palette per stagione che guardi i fiori interi.** Un verde riservato, o un peso per l'area di ogni fiore, così foglie e steli non spariscono. | Basso–medio: cambia `season_flowers`, gli stessi 18 posti. | Piccolo in media (−0,2), grande dove serve: asebi e fuji riprendono le foglie; −2–3 sui passi di ryū no tama, himawari e hagi. |
-| 4 | **Più colori per i fiori.** Oggi i fiori hanno 18 posti, lo sboccio 8 e i dipinti 32. Si potrebbero dare ai fiori 2–4 posti dei dipinti, passando a 28–30 per fascia. Lo sboccio non si tocca: serve all'animazione. | Medio: cambiano la mappa dei colori, il copper e il gioco. | −0,3–0,5 sui fiori. Costa ai dipinti una stima grezza di +0,1–0,2, da misurare. |
-| 5 | **Mezzi toni sull'orlo, verso il velo.** I pixel con alfa tra 0,25 e 0,75 prendono il colore fisso più vicino alla miscela tra fiore e colore medio del velo, invece di sparire o restare pieni. | Basso nell'esportatore. Il risultato però dipende dal dipinto sotto, che sotto il campo è velato e abbastanza uniforme. | −0,3–0,5 sull'orlo, dove il contorno non copre. Si vede soprattutto sulla brina e sulle sagome. |
-| 6 | **Retinatura ordinata o a diffusione nei dipinti.** | Nessuno da fare: le varianti misurate sono tutte peggiori della scelta attuale. | Nessuno. Si tiene FS a metà forza. |
-| 7 | **Ritocco a mano delle celle 40×40**, almeno dei fiori semplificati (asebi ha perso la seconda fila di campanelle) e dei boccioli. | Alto: 30 fiori × 6 fotogrammi × 4 stagioni, da rifare a ogni cambio di rig. | Il più grande in qualità percepita, non misurabile col ΔE. Conviene solo per pochi fiori, dopo le proposte 1–3. |
-| 8 | **Contorno.** Per i fiori bianchi, kuchinashi, shūmeigiku e suisen, il contorno costa 4–7 ΔE. Si potrebbe usare un tono di contorno più chiaro, o 1 pixel invece di 2. | Basso. | −1–2 su quei fiori, al prezzo di un po' di leggibilità sul dipinto. È una scelta di design. |
-| 9 | **Cifre a 4–5 toni**, prendendo i colori della carta e dell'inchiostro dalla riga dell'ema. Oppure cifre disegnate a mano a 28 pixel. | Medio. | Da −9 a circa −4 sul bordo delle cifre. La pixel art non migliora il ΔE ma può leggersi meglio. |
-| 10 | **I fiori in movimento su tutti e due i semiquadri** (sezione 4.6). | Da valutare sul ramo `feat/amiga-hires`: costa tempo di blitter. | Per i fiori che si muovono, ridà la metà delle righe. È il guadagno più visibile, se il difetto è confermato. |
-| 11 | **La brina semplice** al posto di `FROST` sull'Amiga, con il ritocco al tono di ghiaccio più vicino (sezione 4.7). | Basso: il rig è pronto; la regola del ritocco al tono più vicino va scritta. | Da 7,2 a circa 4,5 sulla brina; la forma si legge meglio a 40 pixel. La sceglie l'utente guardando le tavole. |
+| 1 | **160 masters from the 640 masters.** The `amiga` example would draw at 1280 and reduce in linear light, as `amiga_masters` already does. Or the dependency on the size in pixels is fixed in the shader. | Low: half a day. The export goes from a few seconds to about 30, and all the `.hhs` change. | **−1.5–1.8** for the flowers, −2.5 for the frost. It is the best value. |
+| 2 | **Lanczos instead of the box** in `shrink`, in linear light, with premultiplied alpha. | Very low: a few lines and a test. | −0.4–0.5, with sharper petals. |
+| 3 | **A palette per season that looks at the whole flowers.** A reserved green, or a weight for the area of each flower, so that leaves and stems do not disappear. | Low–medium: `season_flowers` changes, same 18 slots. | Small on average (−0.2), large where needed: asebi and fuji get their leaves back; −2–3 on the steps of ryū no tama, himawari and hagi. |
+| 4 | **More colours for the flowers.** Today the flowers have 18 slots, the bloom 8 and the paintings 32. The flowers could be given 2–4 of the paintings' slots, going to 28–30 per band. The bloom is not touched: it is needed for the animation. | Medium: the colour map, the copper and the game change. | −0.3–0.5 on the flowers. It costs the paintings a rough estimate of +0.1–0.2, to be measured. |
+| 5 | **Halftones on the rim, towards the veil.** The pixels with alpha between 0.25 and 0.75 take the fixed colour nearest to the mix of flower and average veil colour, instead of disappearing or staying solid. | Low in the exporter. The result, however, depends on the painting underneath, which under the field is veiled and fairly uniform. | −0.3–0.5 on the rim, where the outline does not cover. It shows mostly on the frost and on the ghosts. |
+| 6 | **Ordered or diffusion dithering in the paintings.** | Nothing to do: the measured variants are all worse than the current choice. | None. FS at half strength is kept. |
+| 7 | **Hand retouching of the 40×40 cells**, at least of the simplified flowers (asebi lost its second row of bells) and of the buds. | High: 30 flowers × 6 frames × 4 seasons, to redo at every rig change. | The largest in perceived quality, not measurable with ΔE. Worth it only for a few flowers, after proposals 1–3. |
+| 8 | **Outline.** For the white flowers, kuchinashi, shūmeigiku and suisen, the outline costs 4–7 ΔE. A lighter outline tone could be used, or 1 pixel instead of 2. | Low. | −1–2 on those flowers, at the price of some legibility on the painting. It is a design choice. |
+| 9 | **Digits with 4–5 tones**, taking the paper and ink colours from the ema's row. Or digits drawn by hand at 28 pixels. | Medium. | From −9 to about −4 on the edge of the digits. Pixel art does not improve ΔE but can read better. |
+| 10 | **Moving flowers on both fields** (section 4.6). | To be assessed on the branch `feat/amiga-hires`: it costs blitter time. | For the moving flowers, it gives back half the rows. It is the most visible gain, if the defect is confirmed. |
+| 11 | **The simple frost** instead of `FROST` on the Amiga, with the retouch to the nearest ice tone (section 4.7). | Low: the rig is ready; the rule of the retouch to the nearest tone has to be written. | From 7.2 to about 4.5 on the frost; the shape reads better at 40 pixels. The user chooses it by looking at the boards. |
 
-L'ordine consigliato per l'utente: **10** (prima verificare), **1**, **2**, **3**. Poi, se serve ancora, **11**, **5** e **8**. Le proposte 6 e 7 si possono lasciare.
+The recommended order for the user: **10** (check first), **1**, **2**, **3**. Then, if still needed, **11**, **5** and **8**. Proposals 6 and 7 can be left.
 
-## 6. Che cosa non copre
+## 6. What it does not cover
 
-- La misura vede le differenze di colore, non la forma percepita. Il contorno e i quadrati sono voluti, e il loro ΔE dice quanto costano, non se sono sbagliati.
-- I rig semplificati si misurano contro il catalogo: misurano quanto il fiore dell'Amiga è diverso da quello del desktop, non quanto è brutto.
-- Lo stadio dello schermo dei fiori è simulato dal codice, con i fiori sul dipinto quantizzato. Copperline conferma il dipinto, ma le catture non sono confrontate pixel per pixel con i fiori: sono in movimento e a righe alterne.
+- The measure sees colour differences, not perceived shape. The outline and the squares are intended, and their ΔE says how much they cost, not whether they are wrong.
+- The simplified rigs are measured against the catalogue: they measure how different the Amiga flower is from the desktop one, not how ugly it is.
+- The screen stage of the flowers is simulated by the code, with the flowers on the quantised painting. Copperline confirms the painting, but the captures are not compared pixel by pixel with the flowers: they are moving and on alternate rows.
