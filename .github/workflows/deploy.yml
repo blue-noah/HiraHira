@@ -1,8 +1,8 @@
 name: deploy
 
-# Pubblica la versione per il browser su Cloudflare Pages, all'indirizzo hirahira.keepcalm.fun,
-# dopo ogni CI verde su main (ADR 0015). Pubblica proprio il pacchetto che la CI ha compilato e
-# verificato nel job web, senza ricompilarlo.
+# Publishes the browser version on Cloudflare Pages, at hirahira.keepcalm.fun, after every green
+# CI run on main (ADR 0015). It publishes the very package the CI built and checked in the web
+# job, without building it again.
 on:
   workflow_run:
     workflows: [ci]
@@ -29,9 +29,9 @@ jobs:
     steps:
       - name: Missing secrets
         if: env.CONFIGURED != 'true'
-        run: echo "::warning::CLOUDFLARE_API_TOKEN o CLOUDFLARE_ACCOUNT_ID mancano nei segreti, nessuna pubblicazione"
-      # La CI compila la versione per il browser solo se cambia qualcosa che la riguarda: senza
-      # pacchetto non c'è niente di nuovo da pubblicare.
+        run: echo "::warning::CLOUDFLARE_API_TOKEN or CLOUDFLARE_ACCOUNT_ID is missing from the secrets, nothing published"
+      # The CI builds the browser version only when something it depends on changes: with no
+      # package there is nothing new to publish.
       - name: Web build in this run
         id: web
         if: env.CONFIGURED == 'true'
@@ -44,7 +44,7 @@ jobs:
             echo "present=true" >> "$GITHUB_OUTPUT"
           else
             echo "present=false" >> "$GITHUB_OUTPUT"
-            echo "La CI non ha ricompilato la versione per il browser: niente da pubblicare"
+            echo "The CI did not build the browser version: nothing to publish"
           fi
       - name: Download the web build
         if: steps.web.outputs.present == 'true'
@@ -61,6 +61,6 @@ jobs:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           wranglerVersion: "4.173.1"
-          # La prima volta il progetto non c'è ancora: lo crea, poi va avanti.
-          preCommands: wrangler pages project create hirahira --production-branch=main || echo "il progetto hirahira esiste già"
+          # The first time the project does not exist yet: create it, then go on.
+          preCommands: wrangler pages project create hirahira --production-branch=main || echo "the hirahira project already exists"
           command: pages deploy dist --project-name=hirahira --branch=main --commit-hash=${{ github.event.workflow_run.head_sha }}

@@ -4,8 +4,8 @@ on:
   push:
     branches: [main]
   pull_request:
-  # Una volta alla settimana tutto, qualunque cosa sia cambiata: nuovi avvisi di sicurezza per
-  # cargo deny, e la cache di main rinfrescata.
+  # Once a week everything, whatever changed: new security advisories for cargo deny, and a
+  # fresh cache on main.
   schedule:
     - cron: "0 5 * * 1"
   workflow_dispatch:
@@ -21,8 +21,9 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  # Quali parti del progetto cambiano: i job che non le riguardano non partono. Se cambiano la CI,
-  # il toolchain o le regole comuni, o se non c'è una base con cui confrontare, gira tutto.
+  # Which parts of the project change: the jobs that do not depend on them do not start. When the
+  # CI, the toolchain or the shared rules change, or there is no base to compare with, everything
+  # runs.
   changes:
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -60,7 +61,7 @@ jobs:
           has() {
             if [ "$everything" = true ] || grep -qE "$1" <<<"$files"; then echo true; else echo false; fi
           }
-          # Il programma per macOS e per il browser include i font e gli sfondi in assets/build.
+          # The macOS and browser programs embed the fonts and the backdrops in assets/build.
           rust='^(crates/|assets/fonts/|assets/build/web/|assets/build/[^/]+$)'
           {
             echo "rust=$(has "$rust")"
@@ -70,8 +71,8 @@ jobs:
             echo "deps=$(has '(^|/)Cargo\.(toml|lock)$|^deny\.toml$')"
           } | tee -a "$GITHUB_OUTPUT"
 
-  # Controlli che non eseguono niente: formato e clippy se cambia il codice Rust, licenze, avvisi
-  # di sicurezza e provenienza delle dipendenze (ADR 0006) se cambiano le dipendenze.
+  # Checks that run nothing: format and clippy when the Rust code changes; licenses, security
+  # advisories and sources of the dependencies (ADR 0006) when the dependencies change.
   lint:
     needs: changes
     if: needs.changes.outputs.rust == 'true' || needs.changes.outputs.deps == 'true'
@@ -87,18 +88,18 @@ jobs:
         if: env.RUST == 'true'
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          # Le cache delle PR non servono alle altre PR: si salvano solo su main.
+          # A pull request cannot read another pull request's cache: save it only on main.
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Audio headers
         if: env.RUST == 'true'
-        # cpal usa ALSA su Linux.
+        # cpal uses ALSA on Linux.
         run: sudo apt-get update -qq && sudo apt-get install -y -qq libasound2-dev
       - name: Format
         if: env.RUST == 'true'
         run: cargo fmt --all --check
       - name: Clippy
         if: env.RUST == 'true'
-        # Il binario usa winit, che su Linux non compila senza X11 o Wayland: lo verifica il job macos.
+        # The binary uses winit, which does not build on Linux without X11 or Wayland: the macos job checks it.
         run: cargo clippy --workspace --exclude hirahira --all-targets --locked -- -D warnings
       - name: Install cargo-deny
         if: env.DEPS == 'true'
@@ -109,8 +110,8 @@ jobs:
         if: env.DEPS == 'true'
         run: cargo deny --locked check
 
-  # Copertura al 100% di righe, regioni e funzioni (ADR 0005). Il codice che parla con GPU e
-  # finestra si verifica con l'esempio snapshot e giocando.
+  # 100% coverage of lines, regions and functions (ADR 0005). The code that talks to the GPU and
+  # the window is checked with the snapshot example and by playing.
   test:
     needs: changes
     if: needs.changes.outputs.rust == 'true'
@@ -122,10 +123,10 @@ jobs:
       - name: Rust cache
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          # Le cache delle PR non servono alle altre PR: si salvano solo su main.
+          # A pull request cannot read another pull request's cache: save it only on main.
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Audio headers
-        # cpal usa ALSA su Linux.
+        # cpal uses ALSA on Linux.
         run: sudo apt-get update -qq && sudo apt-get install -y -qq libasound2-dev
       - name: Install cargo-llvm-cov
         uses: taiki-e/install-action@ba5e746c23a7afe3397118297613968c6e2d46e6 # v2.90.16
@@ -137,8 +138,8 @@ jobs:
           --ignore-filename-regex '(hirahira_render/src/gpu\.rs|hirahira_audio/src/speaker\.rs|/examples/)'
           --fail-under-lines 100 --fail-under-regions 100 --fail-under-functions 100
 
-  # Nessun mutante sopravvissuto né in timeout nel core (ADR 0005). I mutanti si dividono in
-  # quattro parti che girano insieme; ogni parte prova prima il core senza mutanti.
+  # No surviving or timed-out mutants in the core (ADR 0005). The mutants are split into four
+  # shards that run at once; each shard first tests the core without mutants.
   mutants-core:
     name: mutants-core (${{ matrix.shard }}/4)
     needs: changes
@@ -155,7 +156,7 @@ jobs:
       - name: Rust cache
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          # Le cache delle PR non servono alle altre PR: si salvano solo su main.
+          # A pull request cannot read another pull request's cache: save it only on main.
           save-if: ${{ github.ref == 'refs/heads/main' && matrix.shard == 0 }}
       - name: Install cargo-mutants
         uses: taiki-e/install-action@ba5e746c23a7afe3397118297613968c6e2d46e6 # v2.90.16
@@ -164,7 +165,7 @@ jobs:
       - name: Mutation testing
         run: cargo mutants --package hirahira_core --no-shuffle --shard ${{ matrix.shard }}/4
 
-  # L'app per macOS: lint, test e build di release del binario (ADR 0001).
+  # The macOS app: lint, tests and a release build of the binary (ADR 0001).
   macos:
     needs: changes
     if: needs.changes.outputs.rust == 'true'
@@ -176,7 +177,7 @@ jobs:
       - name: Rust cache
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          # Le cache delle PR non servono alle altre PR: si salvano solo su main.
+          # A pull request cannot read another pull request's cache: save it only on main.
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Clippy
         run: cargo clippy --package hirahira --all-targets --locked -- -D warnings
@@ -185,7 +186,7 @@ jobs:
       - name: Release build
         run: cargo build --package hirahira --release --locked
 
-  # La versione per browser: lint per wasm e pacchetto pronto da servire (ADR 0009).
+  # The browser version: lint for wasm and a package ready to serve (ADR 0009).
   web:
     needs: changes
     if: needs.changes.outputs.web == 'true'
@@ -197,14 +198,14 @@ jobs:
       - name: Rust cache
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          # Le cache delle PR non servono alle altre PR: si salvano solo su main.
+          # A pull request cannot read another pull request's cache: save it only on main.
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Install wasm-bindgen
         uses: taiki-e/install-action@ba5e746c23a7afe3397118297613968c6e2d46e6 # v2.90.16
         with:
           tool: wasm-bindgen@0.2.130
       - name: Install wasm-opt
-        # binaryen non è tra gli strumenti di install-action: la release ufficiale, verificata.
+        # binaryen is not among install-action's tools: the official release, verified.
         env:
           BINARYEN: version_134.a
           SHA256: 1d36402f83ccef82f7d53ed5cc4a1f55b73b4e9e141e469397cdcdc33d46f6dd
@@ -229,9 +230,9 @@ jobs:
           path: web/dist
           retention-days: 7
 
-  # La versione per Amiga 1200 (ADR 0024): l'eseguibile Hunk si compila nell'immagine di
-  # amiga-gcc fissata per digest, poi si prova in Copperline senza finestra, con la ROM AROS: lo
-  # schermo deve mostrare il dipinto pixel per pixel e il programma deve uscire con 0 dopo un tasto.
+  # The Amiga 1200 version (ADR 0024): the Hunk executable is built in the amiga-gcc image pinned
+  # by digest, then run in Copperline without a window, with the AROS ROM: the screen must show the
+  # painting pixel for pixel, and the program must exit with 0 after a key.
   amiga:
     needs: changes
     if: needs.changes.outputs.amiga == 'true'
@@ -243,7 +244,7 @@ jobs:
       - name: Build
         run: make -C amiga amiga
       - name: Install Copperline
-        # La release ufficiale, verificata. Senza finestra non serve Vulkan, solo ALSA.
+        # The official release, verified. Without a window it needs no Vulkan, only ALSA.
         env:
           COPPERLINE: "1.4.0"
           SHA256: 5d648760ece5f9e3a1c2e8ce584e2446f730555477d663785d7135e505fd7e01
@@ -267,9 +268,9 @@ jobs:
             amiga/hello/*.diff.png
           retention-days: 7
 
-  # L'unico controllo obbligatorio su main: ogni job è passato, o non serviva perché non cambia
-  # niente di suo. Se il job changes fallisce, ci-ok fallisce: un job saltato per errore non passa.
-  # Un job nuovo va aggiunto anche qui, altrimenti il suo esito non blocca l'unione.
+  # The only required check on main: every job passed, or was not needed because nothing of its
+  # own changed. If the changes job fails, ci-ok fails: a job skipped by mistake does not pass.
+  # A new job must be added here too, or its result will not block the merge.
   ci-ok:
     if: always()
     needs: [changes, lint, test, mutants-core, macos, web, amiga]
