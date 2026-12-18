@@ -15,7 +15,7 @@ use core::hash::Hash;
 use hirahira_amiga_core::{
     BUTTONS_SEED, Fingerprint, REFERENCE_FINGERPRINT, SEED, TICKS, reference_buttons, seal,
 };
-use hirahira_core::{Buttons, Cell, Event, Game, Phase, Position, Rules, VISIBLE_ROWS};
+use hirahira_core::{Buttons, Cell, Event, Events, Game, Phase, Position, Rules, VISIBLE_ROWS};
 use hirahira_garden::{Date, Season};
 
 use crate::arguments::Arguments;
@@ -1899,22 +1899,28 @@ impl World {
             Some(demo) => reference_buttons(&mut demo.buttons),
             None => buttons,
         };
-        let before = self.game.phase();
-        let events = *self.game.step(buttons);
-        let after = self.game.phase();
-        if matches!(after, Phase::Clearing(_) | Phase::Sweeping) && after != before {
-            self.gusts = self.gusts.wrapping_add(1);
-        }
-        self.bloom_tick();
-        self.petals.tick();
+        // The events are read where the core keeps them, and a new gust is told by its event, as
+        // the core enters a gust only with `Cleared` or `SeasonOver`: copying the events and the
+        // phase before and after, with its mask of the cells, cost three memcpy per tick on the
+        // stock A1200.
+        let events: *const Events = self.game.step(buttons);
+        // SAFETY: the events stay in the game, which from here to the end of `observe` is only read.
+        let events = unsafe { &*events };
         let mut season_changed = false;
+        let mut gust = false;
         for event in events.iter() {
             season_changed |= event == Event::SeasonChanged;
+            gust |= matches!(event, Event::Cleared { .. } | Event::SeasonOver);
             if let Some(demo) = &mut self.demo {
                 event.hash(&mut demo.fingerprint);
             }
         }
         self.look.observe(events.iter(), &self.game);
+        if gust {
+            self.gusts = self.gusts.wrapping_add(1);
+        }
+        self.bloom_tick();
+        self.petals.tick();
         if season_changed {
             self.target = look::painting(self.start.after(self.game.seasons_passed()));
             if self.fade == Fade::Still && self.target != self.shown {
