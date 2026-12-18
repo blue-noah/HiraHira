@@ -141,7 +141,6 @@ jobs:
   # No surviving or timed-out mutants in the core (ADR 0005). The mutants are split into four
   # shards that run at once; each shard first tests the core without mutants.
   mutants-core:
-    name: mutants-core (${{ matrix.shard }}/4)
     needs: changes
     if: needs.changes.outputs.core == 'true'
     runs-on: ubuntu-latest

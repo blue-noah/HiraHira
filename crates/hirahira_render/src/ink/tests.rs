@@ -1,4 +1,4 @@
-#![allow(clippy::float_cmp, reason = "i valori attesi sono calcolati con le stesse operazioni")]
+#![allow(clippy::float_cmp, reason = "the expected values are computed with the same operations")]
 
 use super::*;
 
@@ -21,7 +21,7 @@ fn mark(from: [f32; 2], to: [f32; 2]) -> Mark {
     }
 }
 
-/// Dove va un punto della forma, in coordinate normalizzate del dispositivo.
+/// Where a point of the shape goes, in normalised device coordinates.
 fn screen(petal: &Petal, [x, y]: [f32; 2]) -> [f32; 2] {
     let flower = [
         petal.origin[0] + x * petal.x_axis[0] + y * petal.y_axis[0],
@@ -37,7 +37,7 @@ fn a_mark_puts_the_start_of_its_stroke_where_it_starts_and_the_end_where_it_ends
     let end = screen(&petal, [0.0, 1.0]);
     assert!(close(start[0], -0.8) && close(start[1], 0.6), "{start:?}");
     assert!(close(end[0], -0.8) && close(end[1], 0.2), "{end:?}");
-    // Largo 4 pixel di traverso, cioè 0,08 nelle coordinate del dispositivo.
+    // 4 pixels wide across, that is 0.08 in device coordinates.
     let side = screen(&petal, [1.0, 0.0]);
     assert!(close((side[0] - start[0]).abs(), 0.08) && close(side[1], start[1]));
 }
@@ -50,8 +50,9 @@ fn a_mark_carries_its_colours_without_light_or_shine() {
     assert_eq!(petal.tip, [0.4, 0.5, 0.6, 0.25]);
     assert_eq!(petal.light, [0.0; 3]);
     assert_eq!(petal.brush, [0.6, 0.3]);
-    assert!(petal.shine < -5.0, "il riflesso resta lontano");
-    // Tutto il tratto sta in basso a destra dell'origine del fiore, dove lo shader non schiarisce.
+    assert!(petal.shine < -5.0, "the shine stays far away");
+    // The whole stroke lies below and to the right of the blossom's origin, where the shader does not
+    // lighten.
     assert!(petal.origin[0] >= 0.0 && petal.origin[1] <= 0.0);
 }
 
@@ -70,8 +71,8 @@ fn every_stroke_is_one_wide_and_one_long_in_its_own_place_in_the_buffer() {
         let span = |values: &[f32]| {
             values.iter().copied().fold(f32::MIN, f32::max) - values.iter().copied().fold(f32::MAX, f32::min)
         };
-        assert!((span(&xs) - 1.0).abs() < 0.02, "{stroke:?} largo {}", span(&xs));
-        assert!((span(&ys) - 1.0).abs() < 0.04, "{stroke:?} lungo {}", span(&ys));
+        assert!((span(&xs) - 1.0).abs() < 0.02, "{stroke:?} wide {}", span(&xs));
+        assert!((span(&ys) - 1.0).abs() < 0.04, "{stroke:?} long {}", span(&ys));
         assert!(!polygon.tessellate().indices.is_empty());
     }
 }
@@ -97,7 +98,7 @@ fn a_cord_is_a_chain_of_round_pieces_that_overlap_along_its_curve() {
     assert!(close(marks[0].from[0], -1.0) && close(marks[0].to[0], 3.0));
     assert!(close(marks[4].to[0], 11.0));
     for pair in marks.windows(2) {
-        assert!(pair[1].from[0] < pair[0].to[0], "i pezzi si sovrappongono");
+        assert!(pair[1].from[0] < pair[0].to[0], "the pieces overlap");
     }
     assert_eq!(marks[2].body, [0.5, 0.25, 0.75]);
     assert_eq!(marks[2].width, 2.0);

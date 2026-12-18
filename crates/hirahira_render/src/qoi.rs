@@ -1,24 +1,24 @@
-//! Decodifica del formato QOI (<https://qoiformat.org>), in cui sono salvati gli sfondi inclusi
-//! nel programma per macOS.
+//! Decoding of the QOI format (<https://qoiformat.org>), in which the backgrounds bundled in the
+//! program for macOS are stored.
 
 use core::fmt;
 
 use crate::painting::Image;
 
-/// Il file non è un QOI valido.
+/// The file is not a valid QOI.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Error {
-    /// L'intestazione manca o non è QOI.
+    /// The header is missing or is not QOI.
     Header,
-    /// I dati finiscono prima dei pixel.
+    /// The data ends before the pixels do.
     Truncated,
 }
 
 impl fmt::Display for Error {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str(match self {
-            Self::Header => "intestazione QOI non valida",
-            Self::Truncated => "dati QOI troncati",
+            Self::Header => "invalid QOI header",
+            Self::Truncated => "truncated QOI data",
         })
     }
 }
@@ -35,11 +35,11 @@ const INDEX: u8 = 0b0000_0000;
 const DIFF: u8 = 0b0100_0000;
 const LUMA: u8 = 0b1000_0000;
 
-/// Decodifica un file QOI.
+/// Decodes a QOI file.
 ///
 /// # Errors
 ///
-/// [`Error::Header`] se il file non è QOI, [`Error::Truncated`] se finisce troppo presto.
+/// [`Error::Header`] if the file is not QOI, [`Error::Truncated`] if it ends too early.
 pub fn decode(data: &[u8]) -> Result<Image, Error> {
     let header = data.get(..HEADER).ok_or(Error::Header)?;
     if &header[..4] != MAGIC {
@@ -48,7 +48,7 @@ pub fn decode(data: &[u8]) -> Result<Image, Error> {
     let width = u32::from_be_bytes([header[4], header[5], header[6], header[7]]);
     let height = u32::from_be_bytes([header[8], header[9], header[10], header[11]]);
     let count = u64::from(width) * u64::from(height);
-    // Un'intestazione falsa non fa riservare più memoria di quanta ne servirebbe all'atlante.
+    // A fake header does not make it reserve more memory than the atlas would need.
     let mut pixels = Vec::with_capacity(usize::try_from(count.min(MAX_RESERVED)).unwrap_or(0) * 4);
     let mut bytes = data[HEADER..].iter().copied();
     let mut next = || bytes.next().ok_or(Error::Truncated);
@@ -77,7 +77,7 @@ pub fn decode(data: &[u8]) -> Result<Image, Error> {
                         pixel[1] = pixel[1].wrapping_add(green);
                         pixel[2] = pixel[2].wrapping_add(green.wrapping_sub(8).wrapping_add(other & 0x0F));
                     }
-                    _ => run = byte & 0x3F, // blocco RUN
+                    _ => run = byte & 0x3F, // RUN chunk
                 },
             }
             seen[hash(pixel)] = pixel;
@@ -96,7 +96,7 @@ fn hash([red, green, blue, alpha]: [u8; 4]) -> usize {
 mod tests {
     use super::*;
 
-    /// Codifica con la libreria di riferimento, solo nei test.
+    /// Encodes with the reference library, only in the tests.
     fn encode(width: u32, height: u32, pixels: &[u8]) -> Vec<u8> {
         let mut out = Vec::new();
         image::ImageEncoder::write_image(
@@ -110,7 +110,7 @@ mod tests {
         out
     }
 
-    /// Pixel che usano ogni tipo di blocco: ripetizioni, piccole differenze, luma, indice, RGB, RGBA.
+    /// Pixels that use every kind of chunk: runs, small differences, luma, index, RGB, RGBA.
     fn varied(width: u32, height: u32) -> Vec<u8> {
         let mut state = 0x1234_5678_u32;
         let mut pixels = Vec::new();
@@ -156,9 +156,9 @@ mod tests {
         assert_eq!(decode(&file), Err(Error::Truncated));
         let whole = encode(37, 23, &varied(37, 23));
         for end in HEADER..whole.len() - 8 {
-            assert_eq!(decode(&whole[..end]), Err(Error::Truncated), "tagliato a {end}");
+            assert_eq!(decode(&whole[..end]), Err(Error::Truncated), "cut at {end}");
         }
-        assert_eq!(Error::Header.to_string(), "intestazione QOI non valida");
-        assert_eq!(Error::Truncated.to_string(), "dati QOI troncati");
+        assert_eq!(Error::Header.to_string(), "invalid QOI header");
+        assert_eq!(Error::Truncated.to_string(), "truncated QOI data");
     }
 }

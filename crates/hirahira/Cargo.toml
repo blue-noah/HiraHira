@@ -15,14 +15,14 @@ hirahira_render.workspace = true
 hirahira_audio.workspace = true
 winit = { version = "0.30", default-features = false, features = ["rwh_06"] }
 
-# Sul web: avvio asincrono del disegno e orologio del browser.
+# On the web: asynchronous start of the drawing and the browser's clock.
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 wasm-bindgen = "0.2.130"
 wasm-bindgen-futures = "0.4"
 web-time = "1"
-# Le impostazioni si ricordano nel localStorage della pagina (ADR 0013); gli sfondi si scaricano
-# con fetch e li decodifica il browser con createImageBitmap (ADR 0017); se il gioco si ferma, un
-# evento lo dice alla pagina (ADR 0023).
+# The settings are remembered in the page's localStorage (ADR 0013); the backgrounds are downloaded
+# with fetch and the browser decodes them with createImageBitmap (ADR 0017); if the game stops, an
+# event tells the page (ADR 0023).
 web-sys = { version = "0.3.107", features = [
   "Blob",
   "CustomEvent",

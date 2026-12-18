@@ -1,37 +1,37 @@
-//! Il riempimento delle lettere: da contorni chiusi qualunque, con rientranze e buchi, ai
-//! triangoli (ADR 0021).
+//! The filling of the letters: from arbitrary closed contours, with indentations and holes, to
+//! triangles (ADR 0021).
 //!
-//! I contorni di un font non sono stellati come quelli dei petali (ADR 0010): la "o" ha un buco,
-//! la "s" si piega due volte. Si fa così:
+//! The contours of a font are not star-shaped like those of the petals (ADR 0010): the "o" has a
+//! hole, the "s" bends twice. This is how it is done:
 //!
-//! 1. la profondità di ogni contorno dice se è pieno o un buco: un contorno dentro un numero
-//!    dispari di altri è un buco (la regola pari-dispari, che per un font pulito dà lo stesso
-//!    risultato della regola del font);
-//! 2. i contorni pieni girano in senso antiorario e i buchi in senso orario: il pieno sta sempre a
-//!    sinistra di chi percorre il contorno;
-//! 3. ogni buco si unisce al contorno che lo contiene con un ponte, un segmento che non taglia
-//!    nessun lato, percorso all'andata e al ritorno;
-//! 4. dal poligono che ne viene si staccano uno alla volta le orecchie: tre vertici consecutivi
-//!    che girano a sinistra senza altri vertici dentro.
+//! 1. the depth of each contour says whether it is solid or a hole: a contour inside an odd number
+//!    of others is a hole (the even-odd rule, which for a clean font gives the same result as the
+//!    font's own rule);
+//! 2. solid contours turn anticlockwise and holes clockwise: the solid part is always on the left
+//!    of whoever travels along the contour;
+//! 3. each hole is joined to the contour that contains it by a bridge, a segment that cuts no
+//!    side, travelled there and back;
+//! 4. from the resulting polygon the ears are clipped off one at a time: three consecutive vertices
+//!    that turn left with no other vertices inside.
 
-/// Un punto, in em con y verso l'alto.
+/// A point, in em with y pointing up.
 pub type Point = [f32; 2];
 
-/// Sotto questa misura, in em al quadrato, tre punti sono in fila.
+/// Below this measure, in em squared, three points are in line.
 const FLAT: f32 = 1e-9;
 
-/// Contorni orientati e i triangoli che li riempiono.
+/// Oriented contours and the triangles that fill them.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Filled {
-    /// I contorni, con il pieno a sinistra di chi li percorre: in senso antiorario i pieni, in senso
-    /// orario i buchi.
+    /// The contours, with the solid part on the left of whoever travels along them: the solid ones
+    /// anticlockwise, the holes clockwise.
     pub contours: Vec<Vec<Point>>,
-    /// Tre indici per triangolo, nei punti di tutti i contorni presi uno dopo l'altro.
+    /// Three indices per triangle, into the points of all the contours taken one after the other.
     pub triangles: Vec<u32>,
 }
 
-/// Riempie i contorni chiusi con la regola pari-dispari. I contorni con meno di tre punti non
-/// chiudono niente e si tralasciano.
+/// Fills the closed contours with the even-odd rule. Contours with fewer than three points enclose
+/// nothing and are skipped.
 #[must_use]
 pub fn fill(contours: &[Vec<Point>]) -> Filled {
     let contours: Vec<&Vec<Point>> = contours.iter().filter(|contour| contour.len() >= 3).collect();
@@ -45,7 +45,7 @@ pub fn fill(contours: &[Vec<Point>]) -> Filled {
         .iter()
         .zip(&depths)
         .map(|(contour, depth)| {
-            // I pieni in senso antiorario (area positiva), i buchi in senso orario.
+            // The solid ones anticlockwise (positive area), the holes clockwise.
             let mut contour = (*contour).clone();
             if (area(&contour) > 0.0) != (depth % 2 == 0) {
                 contour.reverse();
@@ -69,7 +69,7 @@ pub fn fill(contours: &[Vec<Point>]) -> Filled {
             .filter(|hole| depths[*hole] == depth + 1 && contains(&oriented[outer], oriented[*hole][0]))
             .map(ring)
             .collect();
-        // I buchi più a destra per primi: il loro ponte non attraversa quelli ancora da unire.
+        // The rightmost holes first: their bridge does not cross those still to be joined.
         holes.sort_by(|left, right| rightmost(&points, right).total_cmp(&rightmost(&points, left)));
         let mut polygon = ring(outer);
         while !holes.is_empty() {
@@ -81,14 +81,14 @@ pub fn fill(contours: &[Vec<Point>]) -> Filled {
     Filled { contours: oriented, triangles }
 }
 
-/// L'area con segno del contorno: positiva se gira in senso antiorario.
+/// The signed area of the contour: positive if it turns anticlockwise.
 #[must_use]
 pub fn area(contour: &[Point]) -> f32 {
     let next = contour.iter().cycle().skip(1);
     contour.iter().zip(next).map(|(from, to)| from[0] * to[1] - to[0] * from[1]).sum::<f32>() / 2.0
 }
 
-/// Vero se il punto sta dentro il contorno, con la regola pari-dispari.
+/// True if the point lies inside the contour, with the even-odd rule.
 fn contains(contour: &[Point], [x, y]: Point) -> bool {
     let next = contour.iter().cycle().skip(1);
     contour
@@ -103,14 +103,14 @@ fn contains(contour: &[Point], [x, y]: Point) -> bool {
         == 1
 }
 
-/// La x più a destra di un anello di indici.
+/// The rightmost x of a ring of indices.
 fn rightmost(points: &[Point], ring: &[u32]) -> f32 {
     ring.iter().map(|index| points[*index as usize][0]).fold(f32::MIN, f32::max)
 }
 
-/// Il poligono con il buco unito da un ponte: dal suo vertice più a destra al vertice più vicino
-/// del poligono che si vede senza tagliare lati e passando nel pieno. Il ponte si percorre due
-/// volte, all'andata e al ritorno: `… P, M, (il buco), M, P …`.
+/// The polygon with the hole joined by a bridge: from its rightmost vertex to the nearest vertex of
+/// the polygon that can be seen without cutting sides and passing through the solid part. The bridge
+/// is travelled twice, there and back: `… P, M, (the hole), M, P …`.
 fn bridge(points: &[Point], polygon: &[u32], hole: &[u32], others: &[Vec<u32>]) -> Vec<u32> {
     let start = (0..hole.len())
         .max_by(|left, right| points[hole[*left] as usize][0].total_cmp(&points[hole[*right] as usize][0]))
@@ -121,7 +121,7 @@ fn bridge(points: &[Point], polygon: &[u32], hole: &[u32], others: &[Vec<u32>]) 
         let ([x, y], [mx, my]) = (at(index), at(from));
         (x - mx).hypot(y - my)
     };
-    // Un vertice già toccato da un ponte compare due volte: ci si attacca solo agli altri.
+    // A vertex already touched by a bridge appears twice: only the others are attached to.
     let mut candidates: Vec<usize> = (0..polygon.len())
         .filter(|position| polygon.iter().filter(|index| **index == polygon[*position]).count() == 1)
         .collect();
@@ -147,21 +147,21 @@ fn bridge(points: &[Point], polygon: &[u32], hole: &[u32], others: &[Vec<u32>]) 
     merged
 }
 
-/// Vero se i due segmenti si tagliano in un punto interno a entrambi: due segmenti che si toccano
-/// solo in un capo, come il ponte e i lati che partono dai suoi capi, non si tagliano.
+/// True if the two segments cross at a point inside both: two segments that touch only at an end,
+/// like the bridge and the sides that start from its ends, do not cross.
 fn crosses((a, b): (Point, Point), (c, d): (Point, Point)) -> bool {
     cross(a, b, c) * cross(a, b, d) < 0.0 && cross(c, d, a) * cross(c, d, b) < 0.0
 }
 
-/// Quanto gira a sinistra il cammino da `a` a `b` a `c`: il doppio dell'area con segno del
-/// triangolo.
+/// How much the path from `a` to `b` to `c` turns left: twice the signed area of the
+/// triangle.
 fn cross(a: Point, b: Point, c: Point) -> f32 {
     (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
 }
 
-/// Stacca le orecchie dal poligono in senso antiorario, finché resta un triangolo. Tre vertici in
-/// fila si tolgono senza triangolo. Se un poligono rovinato non ha più orecchie, dopo un giro a
-/// vuoto si stacca comunque il vertice a cui si è arrivati: si finisce sempre.
+/// Clips the ears off the anticlockwise polygon, until a triangle is left. Three vertices in line
+/// are removed without a triangle. If a broken polygon has no more ears, after a fruitless lap the
+/// vertex reached is clipped anyway: it always finishes.
 fn clip(points: &[Point], mut ring: Vec<u32>, triangles: &mut Vec<u32>) {
     let at = |index: u32| points[index as usize];
     let mut position = 0;
@@ -194,7 +194,7 @@ fn clip(points: &[Point], mut ring: Vec<u32>, triangles: &mut Vec<u32>) {
     }
 }
 
-/// Vero se il punto sta nel triangolo in senso antiorario, bordo compreso.
+/// True if the point lies in the anticlockwise triangle, edge included.
 fn inside_triangle(point: Point, (a, b, c): (Point, Point, Point)) -> bool {
     cross(a, b, point) >= 0.0 && cross(b, c, point) >= 0.0 && cross(c, a, point) >= 0.0
 }

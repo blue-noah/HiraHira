@@ -1,10 +1,10 @@
-//! Gioca la partita automatica di `snapshot`, con la stagione che cambia a ogni catena, e salva in
-//! PNG i frame dei primi cambi di stagione: l'onda di vento che trasforma i fiori (ADR 0018).
+//! Plays the automatic game of `snapshot`, with the season changing at every chain, and saves as
+//! PNG the frames of the first season changes: the wave of wind that transforms the blossoms (ADR 0018).
 //!
-//! `cargo run --release -p hirahira_render --example season -- <cartella> [larghezza altezza cambi]`
+//! `cargo run --release -p hirahira_render --example season -- <folder> [width height changes]`
 //!
-//! Per ogni cambio salva otto frame, dal tick del cambio a quando l'onda ha passato la tavoletta, e
-//! scrive sulla console quanti fiori ci sono nel campo.
+//! For each change it saves eight frames, from the tick of the change to when the wave has passed the
+//! tablet, and writes to the console how many blossoms are in the field.
 
 mod autoplay;
 
@@ -14,20 +14,20 @@ use autoplay::{phase_name, player};
 use hirahira_core::{Buttons, Cell, Event, Position, Rules, Seasons};
 use hirahira_game::{Session, TICK};
 
-/// I tick dal cambio di stagione in cui salvare un frame.
+/// The ticks from the season change at which to save a frame.
 const OFFSETS: [u32; 8] = [0, 10, 18, 26, 34, 44, 58, 90];
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let arguments: Vec<String> = std::env::args().skip(1).collect();
-    let out = PathBuf::from(arguments.first().ok_or("manca la cartella")?);
+    let out = PathBuf::from(arguments.first().ok_or("missing folder")?);
     let number = |index: usize, default: u32| arguments.get(index).map_or(Ok(default), |value| value.parse());
     let (width, height, changes) = (number(1, 1200)?, number(2, 800)?, number(3, 3)?);
     std::fs::create_dir_all(&out)?;
 
     let rules = Rules { seasons: Seasons { chains_per_season: 1 }, ..Rules::default() };
-    let spring = hirahira_garden::Season::new(0, 0).ok_or("manca il giardino giapponese")?;
+    let spring = hirahira_garden::Season::new(0, 0).ok_or("missing Japanese garden")?;
     let mut session = Session::new(rules, 2026, spring)?;
-    // Mezzo tick di anticipo: i frame cadono a metà tra due tick, come in una finestra vera.
+    // Half a tick ahead: the frames fall halfway between two ticks, as in a real window.
     session.advance(TICK / 2, Buttons::NONE);
     let mut current: Option<(u32, String)> = None;
     let mut seen = 0_u32;
@@ -44,7 +44,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 .filter(|position| matches!(session.game().board().cell(*position), Cell::Blossom(_)))
                 .count();
             let phase = phase_name(session.game().phase());
-            println!("tick {tick}: da {previous} a {season}, {blossoms} fiori nel campo, fase {phase}");
+            println!("tick {tick}: {previous} to {season}, {blossoms} blossoms in the field, phase {phase}");
             current = Some((tick, format!("{seen}-{previous}-{season}")));
         }
         let Some((start, name)) = &current else { continue };

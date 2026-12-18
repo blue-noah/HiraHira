@@ -1,6 +1,6 @@
-//! L'app con winit, la stessa su macOS e nel browser: inoltra i tasti al menu o alla sessione, il
-//! mouse e i tocchi al menu, salva le scelte, suona gli eventi e disegna a ogni frame. Le differenze tra piattaforme stanno
-//! in [`crate::platform`].
+//! The winit app, the same on macOS and in the browser: forwards the keys to the menu or to the session,
+//! the mouse and the touches to the menu, saves the choices, plays the events and draws every frame. The
+//! differences between platforms live in [`crate::platform`].
 
 use std::sync::Arc;
 
@@ -19,29 +19,29 @@ use crate::keyboard::{self, Keyboard};
 use crate::platform::{self, Instant, Store};
 use crate::touch::TouchScreen;
 
-/// Il volume della musica in pausa: si sente, lontana, senza silenzio di colpo.
+/// The music volume while paused: it can be heard, distant, with no sudden silence.
 const PAUSED_VOLUME: f32 = 0.25;
 
-/// Ciò che arriva al ciclo degli eventi quando è pronto.
+/// What reaches the event loop when it is ready.
 pub(crate) enum Ready {
-    /// Il disegno è pronto, o non si può fare. In una scatola, perché è molto più grande di un
-    /// dipinto.
+    /// The drawing is ready, or cannot be done. In a box, because it is much larger than a
+    /// painting.
     Renderer(Result<Box<Renderer>, hirahira_render::Error>),
-    /// È arrivato il dipinto dello sfondo di una stagione (ADR 0017).
+    /// The background painting of a season has arrived (ADR 0017).
     #[cfg_attr(
         not(target_arch = "wasm32"),
-        expect(dead_code, reason = "su macOS gli sfondi sono già appesi quando arriva il disegno")
+        expect(dead_code, reason = "on macOS the backgrounds are already hung when the drawing arrives")
     )]
     Background(Season, Painting),
 }
 
-/// Apre la finestra e gioca finché non viene chiusa.
+/// Opens the window and plays until it is closed.
 pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
     let seed = platform::seed();
     let mut store = Store::open();
     let settings = store.load();
-    // All'avvio c'è il menu: la partita aspetta in pausa, e il giardino si spegne mentre il menu si
-    // srotola. Comincia nella stagione vera di oggi nell'arena scelta (ADR 0022).
+    // At startup there is the menu: the game waits paused, and the garden dims while the menu
+    // unrolls. It starts in today's real season in the chosen arena (ADR 0022).
     let mut session = Session::new(settings.rules(), seed, Season::on(settings.arena, platform::today()))?;
     session.set_paused(true);
     let event_loop = EventLoop::<Ready>::with_user_event().build()?;
@@ -71,11 +71,11 @@ pub(crate) struct App {
     keyboard: Keyboard,
     touch: TouchScreen,
     speaker: Option<Speaker>,
-    /// Il menu, con le scelte del giocatore (ADR 0013).
+    /// The menu, with the player's choices (ADR 0013).
     menu: Menu,
-    /// Le arene di cui si sono già chiesti i dipinti.
+    /// The arenas whose paintings have already been requested.
     requested: Vec<usize>,
-    /// Dove sta il puntatore del mouse nella finestra, in pixel, se è sopra.
+    /// Where the mouse pointer is in the window, in pixels, if it is over it.
     cursor: Option<PhysicalPosition<f64>>,
     store: Store,
     window: Option<Arc<Window>>,
@@ -87,10 +87,10 @@ pub(crate) struct App {
 }
 
 impl App {
-    /// L'audio parte al primo tasto: i browser lo permettono solo dopo un gesto del giocatore.
+    /// The audio starts on the first key: browsers allow it only after a gesture of the player.
     fn start_audio(&mut self) {
         if self.speaker.is_none() {
-            // Senza audio si gioca lo stesso.
+            // Without audio the game goes on all the same.
             let sound = self.session.season().set().sound;
             self.speaker = Speaker::start(self.seed, sound).inspect_err(|error| platform::report(error)).ok();
             self.apply_audio();
@@ -102,7 +102,7 @@ impl App {
             let settings = self.menu.settings();
             let volume = match (settings.sound, self.session.is_paused()) {
                 (false, _) => 0.0,
-                // In pausa la musica resta, lontana.
+                // While paused the music stays, distant.
                 (true, true) => PAUSED_VOLUME,
                 (true, false) => 1.0,
             };
@@ -111,7 +111,7 @@ impl App {
         }
     }
 
-    /// Apre il menu: la partita va in pausa.
+    /// Opens the menu: the game pauses.
     fn open_menu(&mut self) {
         self.menu.open();
         self.session.set_paused(true);
@@ -119,8 +119,8 @@ impl App {
         self.apply_audio();
     }
 
-    /// Un tasto premuto con il menu aperto: le scelte cambiate si ricordano subito. M accende o
-    /// spegne il suono anche qui.
+    /// A key pressed with the menu open: changed choices are remembered at once. M switches the
+    /// sound on or off here too.
     fn menu_key(&mut self, key: KeyCode) {
         if key == KeyCode::KeyM {
             self.toggle_sound();
@@ -131,7 +131,7 @@ impl App {
         self.menu_outcome(outcome);
     }
 
-    /// Che cosa fare dopo un tasto o un tocco nel menu.
+    /// What to do after a key or a tap in the menu.
     fn menu_outcome(&mut self, outcome: Outcome) {
         match outcome {
             Outcome::Nothing => {}
@@ -143,9 +143,9 @@ impl App {
         }
     }
 
-    /// Il menu si è chiuso: comincia una partita nuova se le scelte hanno cambiato le regole o
-    /// l'arena, altrimenti riprende quella di prima. La partita nuova comincia nella stagione vera
-    /// di oggi; se l'arena è nuova se ne chiedono i dipinti, e la musica passa alla sua stagione.
+    /// The menu has closed: a new game starts if the choices changed the rules or the arena,
+    /// otherwise the previous one resumes. The new game starts in today's real season; if the
+    /// arena is new its paintings are requested, and the music moves to its season.
     fn leave_menu(&mut self, exit: Exit) {
         if exit == Exit::NewGame {
             let settings = self.menu.settings();
@@ -172,24 +172,24 @@ impl App {
         self.apply_audio();
     }
 
-    /// La scorciatoia M: il suono si accende o si spegne, e si ricorda.
+    /// The M shortcut: the sound switches on or off, and it is remembered.
     fn toggle_sound(&mut self) {
         let settings = self.menu.toggle_sound();
         self.store.save(settings);
         self.apply_audio();
     }
 
-    /// Il punto della carta del menu sotto il pixel `position` della finestra, in celle dal suo
-    /// centro.
+    /// The point of the menu paper under the pixel `position` of the window, in cells from its
+    /// centre.
     fn paper_point(&self, position: PhysicalPosition<f64>) -> Option<(f32, f32)> {
         let size = self.window.as_ref()?.inner_size();
-        #[allow(clippy::cast_possible_truncation, reason = "le finestre stanno comode in un f32")]
+        #[allow(clippy::cast_possible_truncation, reason = "windows fit comfortably in an f32")]
         let (x, y) = (position.x as f32, position.y as f32);
         Some(hirahira_render::paper_point(&Layout::new(size.width, size.height), self.menu.sheet(), x, y))
     }
 
-    /// Il mouse si è mosso: con il menu aperto la riga sotto il puntatore diventa quella scelta.
-    /// In partita il mouse non fa niente.
+    /// The mouse has moved: with the menu open the row under the pointer becomes the chosen one.
+    /// During a game the mouse does nothing.
     fn cursor_moved(&mut self, position: PhysicalPosition<f64>) {
         self.cursor = Some(position);
         if self.menu.is_open()
@@ -199,8 +199,8 @@ impl App {
         }
     }
 
-    /// Un clic con il tasto sinistro: nel menu fa ciò che fa un tocco nello stesso punto. È anche
-    /// il gesto che permette al browser di far partire l'audio.
+    /// A left-button click: in the menu it does what a tap at the same point does. It is also
+    /// the gesture that lets the browser start the audio.
     fn click(&mut self) {
         self.start_audio();
         if self.menu.is_open()
@@ -211,14 +211,14 @@ impl App {
         }
     }
 
-    /// Un dito sullo schermo (ADR 0019, ADR 0020). Con il menu aperto i tocchi vanno al menu, nel
-    /// punto dove si è alzato il dito. Se no, in pausa un tocco fa riprendere, e in partita i gesti
-    /// premono i pulsanti.
+    /// A finger on the screen (ADR 0019, ADR 0020). With the menu open the taps go to the menu, at
+    /// the point where the finger was lifted. Otherwise, while paused a tap resumes, and during a game
+    /// the gestures press the buttons.
     fn touch(&mut self, touch: &Touch) {
         let Some(window) = &self.window else { return };
         let size = window.inner_size();
         let gestures = self.touch.recognise(touch, size, window.scale_factor());
-        // L'audio parte quando il dito si alza: per i browser è quello il gesto che lo permette.
+        // The audio starts when the finger is lifted: for browsers that is the gesture that allows it.
         if touch.phase == TouchPhase::Ended {
             self.start_audio();
         }
@@ -238,8 +238,8 @@ impl App {
         }
     }
 
-    /// Un dito tenuto fermo a lungo apre il menu, come Esc: in partita il tocco con due dita
-    /// gira all'indietro, quindi per il menu serve un gesto che la partita non usa (ADR 0020).
+    /// A finger held still for long opens the menu, like Esc: during a game the two-finger tap
+    /// rotates backwards, so the menu needs a gesture the game does not use (ADR 0020).
     fn hold(&mut self) {
         if self.touch.hold() && !self.menu.is_open() {
             self.open_menu();
@@ -247,7 +247,7 @@ impl App {
         }
     }
 
-    /// Mette in pausa o fa riprendere, lasciando i tasti e i gesti tenuti.
+    /// Pauses or resumes, releasing the held keys and gestures.
     fn set_paused(&mut self, paused: bool) {
         self.session.set_paused(paused);
         self.keyboard.release_all();
@@ -265,19 +265,19 @@ impl App {
         let now = Instant::now();
         let elapsed = self.last.map_or_else(Default::default, |last| now - last);
         self.last = Some(now);
-        // Fuori fuoco la partita si ferma: è un gioco rilassante. In pausa la ferma la sessione.
+        // Out of focus the game stops: it is a relaxing game. While paused the session stops it.
         self.menu.advance(elapsed);
         self.hold();
         if self.focused {
-            // In pausa, da qualunque parte venga, i gesti non tengono niente per la ripresa.
+            // While paused, wherever the pause comes from, the gestures hold nothing for the resume.
             if self.session.is_paused() {
                 self.touch.release();
             }
-            // I gesti premono per un tick alla volta: si chiedono a ogni tick (ADR 0019).
+            // The gestures press for one tick at a time: they are asked for on every tick (ADR 0019).
             let (keyboard, touch) = (self.keyboard.buttons(), &mut self.touch);
             self.session.advance_with(elapsed, || keyboard.with(touch.tick()));
             if let Some(speaker) = &self.speaker {
-                // Dopo un cambio di stagione la sessione mostra già quella nuova.
+                // After a season change the session already shows the new one.
                 let sound = self.session.season().set().sound;
                 self.session
                     .events()
@@ -325,7 +325,7 @@ impl ApplicationHandler<Ready> for App {
             }
             Ready::Renderer(Err(error)) => self.fail(event_loop, error.into()),
             Ready::Background(season, painting) => {
-                // Gli sfondi si scaricano dopo che il disegno è pronto: il disegno c'è già.
+                // The backgrounds are downloaded after the drawing is ready: the drawing is already there.
                 if let Some(renderer) = &mut self.renderer {
                     renderer.hang(season, painting);
                 }
@@ -346,7 +346,7 @@ impl ApplicationHandler<Ready> for App {
                 self.keyboard.release_all();
                 self.touch.forget();
             }
-            // Quando la pagina va in background, o la finestra è nascosta, la partita si ferma.
+            // When the page goes to the background, or the window is hidden, the game stops.
             WindowEvent::Occluded(true) => self.set_paused(true),
             WindowEvent::Touch(touch) => self.touch(&touch),
             WindowEvent::CursorMoved { position, .. } => self.cursor_moved(position),
@@ -374,7 +374,7 @@ impl ApplicationHandler<Ready> for App {
                         KeyCode::Escape => return self.open_menu(),
                         KeyCode::KeyM => return self.toggle_sound(),
                         KeyCode::KeyP => {
-                            // I tasti tenuti non devono ripartire da soli alla ripresa.
+                            // Held keys must not start again by themselves on resume.
                             self.session.set_paused(!self.session.is_paused());
                             self.keyboard.release_all();
                             return self.apply_audio();

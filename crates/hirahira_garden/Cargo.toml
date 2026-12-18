@@ -1,6 +1,6 @@
 [package]
 name = "hirahira_garden"
-description = "Il catalogo dei fiori di HiraHira: arene, stagioni, fiori e i loro rig, senza dipendenze né allocazioni"
+description = "HiraHira's blossom catalogue: arenas, seasons, blossoms and their rigs, with no dependencies or allocations"
 version.workspace = true
 edition.workspace = true
 license-file.workspace = true

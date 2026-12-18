@@ -1,30 +1,30 @@
-//! Cosa deve suonare: un evento della partita diventa un segnale sonoro.
+//! What must sound: a game event becomes a sound cue.
 
 use hirahira_core::Event;
 use hirahira_garden::Sound;
 
-/// Un segnale per il sintetizzatore.
+/// A cue for the synthesiser.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Cue {
-    /// La coppia si è spostata.
+    /// The pair has shifted.
     Shift,
-    /// La coppia ha girato.
+    /// The pair has turned.
     Turn,
-    /// La coppia si è posata.
+    /// The pair has landed.
     Land,
-    /// Il vento porta via un gruppo: l'anello della catena, da 1.
+    /// The wind carries a group away: the link of the chain, from 1.
     Bloom(u8),
-    /// Sono arrivati boccioli con la brina.
+    /// Buds with frost have arrived.
     Frost,
-    /// Il campo è pieno: una raffica lo spazza.
+    /// The field is full: a gust sweeps it.
     Gust,
-    /// È cominciata una stagione: suona così.
+    /// A season has begun: it sounds like this.
     Season(Sound),
 }
 
 impl Cue {
-    /// Il segnale per questo evento, se ne ha uno. Il core dice solo che la stagione è cambiata:
-    /// `season` è il suono della stagione che ora si vede, scelto dalla presentazione (ADR 0022).
+    /// The cue for this event, if it has one. The core only says that the season has changed:
+    /// `season` is the sound of the season now on screen, chosen by the presentation (ADR 0022).
     #[must_use]
     pub const fn from_event(event: Event, season: Sound) -> Option<Self> {
         match event {

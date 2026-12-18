@@ -1,8 +1,8 @@
-//! L'audio di HiraHira (ADR 0008 e 0014): tutto è sintetizzato nel codice, niente campioni. Ogni
-//! stagione ha la sua musica, i suoi effetti e i suoi suoni d'ambiente.
+//! HiraHira's audio (ADR 0008 and 0014): everything is synthesised in code, no samples. Each
+//! season has its own music, its own effects and its own ambient sounds.
 //!
-//! [`Synth`] è puro e testato: riceve [`Cue`] e produce campioni. [`Speaker`] è l'adapter che
-//! lo fa suonare con cpal, verificato ascoltando.
+//! [`Synth`] is pure and tested: it receives [`Cue`]s and produces samples. [`Speaker`] is the adapter
+//! that plays it with cpal, verified by listening.
 
 mod ambience;
 mod cue;
