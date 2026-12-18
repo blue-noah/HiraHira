@@ -1,5 +1,5 @@
 //! Il giardino giapponese: 4 stagioni × 6 fiori, nell'ordine dei posti (giallo, blu, cremisi,
-//! bianco, rosa, viola). Fiori, sagome e fonti vengono dal piano `fiori-di-stagione.md`; i disegni
+//! bianco, rosa, viola). Fiori, sagome e fonti vengono dal piano `seasonal-blossoms.md`; i disegni
 //! sono stilizzati, ma stagione, colore e forma dei petali sono quelli veri.
 
 use crate::catalogue::{Backdrop, Dress, Flower, Motif, SeasonSet, Silhouette, Sound};

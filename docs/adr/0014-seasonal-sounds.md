@@ -6,7 +6,7 @@ Accettata. Estende l'ADR 0008.
 
 ## Contesto
 
-Con l'ADR 0008 tra una stagione e l'altra cambiava solo la tonalità: tempo, timbri ed effetti restavano uguali tutto l'anno. Il passaggio di stagione era brusco, mentre lo sfondo si dissolve in 2 secondi. Il giocatore deve riconoscere la stagione anche a orecchio, e i fiori di stagione (piano `fiori-di-stagione.md`) rendono le stagioni ancora più importanti.
+Con l'ADR 0008 tra una stagione e l'altra cambiava solo la tonalità: tempo, timbri ed effetti restavano uguali tutto l'anno. Il passaggio di stagione era brusco, mentre lo sfondo si dissolve in 2 secondi. Il giocatore deve riconoscere la stagione anche a orecchio, e i fiori di stagione (piano `seasonal-blossoms.md`) rendono le stagioni ancora più importanti.
 
 ## Decisione
 

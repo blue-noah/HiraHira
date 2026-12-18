@@ -6,7 +6,7 @@ Accettata. Completa l'ADR 0011 e modifica gli ADR 0007, 0012, 0013, 0014 e 0017.
 
 ## Contesto
 
-Un'arena è un luogo del mondo con le sue stagioni, da 2 a 6, e i suoi fiori (piano `fiori-di-stagione.md`, sezione 4). Fino a oggi il core aveva `Season`, con le quattro stagioni temperate, e la partita cominciava sempre in primavera. Il renderer conosceva i quattro dipinti per nome, i colori del rotolo stagione per stagione, e l'audio le quattro stagioni.
+Un'arena è un luogo del mondo con le sue stagioni, da 2 a 6, e i suoi fiori (piano `seasonal-blossoms.md`, sezione 4). Fino a oggi il core aveva `Season`, con le quattro stagioni temperate, e la partita cominciava sempre in primavera. Il renderer conosceva i quattro dipinti per nome, i colori del rotolo stagione per stagione, e l'audio le quattro stagioni.
 
 Per aggiungere un'arena servono tre cose:
 

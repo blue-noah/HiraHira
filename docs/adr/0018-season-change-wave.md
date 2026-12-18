@@ -6,7 +6,7 @@ Accettata. Estende l'ADR 0012.
 
 ## Contesto
 
-Con il catalogo (ADR 0012) il renderer disegna il fiore della stagione mostrata. Al cambio di stagione i fiori del campo, la coppia e le anteprime cambiavano tutti nello stesso frame, mentre sfondo e musica sfumano in 2 secondi (ADR 0014, 0017). Il piano `fiori-di-stagione.md` chiede un passaggio che mostri a quale fiore nuovo corrisponde ogni posto, senza che i gruppi quasi completi si confondano.
+Con il catalogo (ADR 0012) il renderer disegna il fiore della stagione mostrata. Al cambio di stagione i fiori del campo, la coppia e le anteprime cambiavano tutti nello stesso frame, mentre sfondo e musica sfumano in 2 secondi (ADR 0014, 0017). Il piano `seasonal-blossoms.md` chiede un passaggio che mostri a quale fiore nuovo corrisponde ogni posto, senza che i gruppi quasi completi si confondano.
 
 ## Decisione
 

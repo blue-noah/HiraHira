@@ -109,7 +109,7 @@ Questi elementi stanno sempre allo stesso posto. Cambiano solo foglie, fiori, fr
 
 ## 4. I colori dei fiori del gioco
 
-I posti hanno colori fissi: giallo, blu, cremisi, bianco, rosa, viola (piano `docs/plans/fiori-di-stagione.md`, sezione 2). Dietro il campo e la tavoletta non ci devono essere macchie grandi di questi colori saturi.
+I posti hanno colori fissi: giallo, blu, cremisi, bianco, rosa, viola (piano `docs/plans/seasonal-blossoms.md`, sezione 2). Dietro il campo e la tavoletta non ci devono essere macchie grandi di questi colori saturi.
 
 | Colore del gioco | Nel dipinto | Come tenerlo |
 | --- | --- | --- |
@@ -209,7 +209,7 @@ Il brief giapponese non usava immagini di riferimento: ogni sfondo era una gener
 2. **Estate, autunno, inverno.** In una conversazione nuova per ciascuna, allega l'immagine 1 e la primavera scelta come immagine 2. Poi incolla il prompt della stagione: chiede di tenere identici inquadratura, muretti, tronchi, pergola, orcio e vasca.
 3. **Correzioni.** Si fanno con modifiche brevi sul tentativo migliore, una per volta, con la frase che dice cosa resta uguale. È il metodo consigliato da Google [20]. Per esempio: "Make the poppies in the bottom-left corner smaller and fewer. Keep everything else unchanged."
 
-**I file.** Salva i dipinti scelti come `assets/art/backgrounds/mediterranean-<stagione>.jpeg`, con la stagione in inglese (`winter`, `spring`, `summer`, `autumn`), come quelli del giardino. Collegarli al gioco è un passo a parte della roadmap delle arene (piano `fiori-di-stagione.md`, sezione 7).
+**I file.** Salva i dipinti scelti come `assets/art/backgrounds/mediterranean-<stagione>.jpeg`, con la stagione in inglese (`winter`, `spring`, `summer`, `autumn`), come quelli del giardino. Collegarli al gioco è un passo a parte della roadmap delle arene (piano `seasonal-blossoms.md`, sezione 7).
 
 ## 7. I prompt
 
@@ -426,11 +426,11 @@ Per vedere il dipinto in partita:
 | Lavanda | La *L. angustifolia* fiorisce d'estate [15][16]; la *L. stoechas*, selvatica sulle coste, in primavera [16]. Il dipinto d'estate usa la prima, coltivata accanto all'orcio |
 | Erba secca d'estate | È dedotta dal clima [4][5], non da una fonte botanica sul colore |
 | Il clima di riferimento | Le medie sono di Palermo [5]; le date dell'arancia rossa sono siciliane [3]. Sulle coste più a nord, come la Liguria, le stagioni si spostano un po' più tardi |
-| Revisione culturale | Il piano chiede una revisione da parte di qualcuno della regione prima dell'uscita (`fiori-di-stagione.md`, sezione 4) |
+| Revisione culturale | Il piano chiede una revisione da parte di qualcuno della regione prima dell'uscita (`seasonal-blossoms.md`, sezione 4) |
 
 ## Fonti
 
-Ricerca del 15 dicembre 2026, nello stesso formato di `docs/fonti-fiori.md`: per ogni fonte, la frase che sostiene l'affermazione.
+Ricerca del 15 dicembre 2026, nello stesso formato di `docs/flower-sources.md`: per ogni fonte, la frase che sostiene l'affermazione.
 
 **[1] Mandorlo, *Prunus dulcis*: fioritura e foglie**
 
@@ -522,7 +522,7 @@ Ricerca del 15 dicembre 2026, nello stesso formato di `docs/fonti-fiori.md`: per
 - https://it.wikipedia.org/wiki/Papaver_rhoeas
   - "Fiorisce in primavera da aprile fino a metà luglio";
   - "cresce normalmente in campi e sui bordi di strade e ferrovie".
-- Cautela del piano (`fiori-di-stagione.md`, sezione 4): si disegna come fiore di campo, mai come la spilla dei caduti.
+- Cautela del piano (`seasonal-blossoms.md`, sezione 4): si disegna come fiore di campo, mai come la spilla dei caduti.
 
 **[12] Ginestra, *Spartium junceum***
 

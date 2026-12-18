@@ -6,7 +6,7 @@ Accettata.
 
 ## Contesto
 
-Il core conosce sei posti senza nome (ADR 0011). Quale fiore occupa un posto dipende dalla stagione mostrata e, più avanti, dall'arena (piano `fiori-di-stagione.md`): 4 stagioni × 6 fiori per ogni arena, ciascuno con la sua specie, la sua sagoma, i suoi colori e la sua fonte.
+Il core conosce sei posti senza nome (ADR 0011). Quale fiore occupa un posto dipende dalla stagione mostrata e, più avanti, dall'arena (piano `seasonal-blossoms.md`): 4 stagioni × 6 fiori per ogni arena, ciascuno con la sua specie, la sua sagoma, i suoi colori e la sua fonte.
 
 Questi dati devono rispettare regole di leggibilità precise: in ogni stagione sei sagome diverse, colori distinti anche in scala di grigi e per chi vede i colori in modo diverso, in ogni prefisso dei posti. Se le regole restano un documento, il primo fiore nuovo le può rompere senza che nessuno se ne accorga.
 

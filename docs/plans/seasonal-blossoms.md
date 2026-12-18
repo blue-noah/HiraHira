@@ -2,7 +2,7 @@
 
 Obiettivo dell'utente: "i fiori che scendono devono essere di stagione. Ogni stagione ha il suo set di 2, 3, 4, 5, 6, 7 fiori, in funzione del livello di difficoltà. Poi faremo anche arene in posti del mondo differenti, dove fiori e stagioni sono funzione del posto del mondo." Il massimo è poi sceso a 6.
 
-Questo piano sostituisce "fiori dal mondo", che teneva un giardino fisso per tutta la partita. Si costruisce sopra i fiori vettoriali dell'ADR 0010 e del piano `animazioni-vettoriali.md`: un fiore è un insieme di dati del rig, non una tavola dipinta.
+Questo piano sostituisce "fiori dal mondo", che teneva un giardino fisso per tutta la partita. Si costruisce sopra i fiori vettoriali dell'ADR 0010 e del piano `vector-animations.md`: un fiore è un insieme di dati del rig, non una tavola dipinta.
 
 **In sintesi.**
 
@@ -53,7 +53,7 @@ Se i fiori posati restassero quelli della stagione vecchia, nel campo convivrebb
 - **Il colore del posto non cambia**, quindi i gruppi già quasi completi restano riconoscibili durante tutta l'onda.
 - **Le anteprime e la coppia in discesa** cambiano con la stessa onda.
 
-La trasformazione usa l'apertura dei petali e la scala del piano `animazioni-vettoriali.md`. Alla scena serve solo sapere, per ogni fiore e per le anteprime, se disegnare la stagione nuova o la precedente (ADR 0018).
+La trasformazione usa l'apertura dei petali e la scala del piano `vector-animations.md`. Alla scena serve solo sapere, per ogni fiore e per le anteprime, se disegnare la stagione nuova o la precedente (ADR 0018).
 
 ### La difficoltà
 
@@ -187,7 +187,7 @@ Il piano precedente aveva già ricercato, con le fonti, un fiore emblematico per
 
 Ogni arena si completa in una PR sua, con ricerca e fonti, e passa una revisione da parte di qualcuno della regione prima dell'uscita.
 
-Per il Mediterraneo c'è già il brief dei quattro dipinti, con le fonti: `assets/art/mediterraneo-brief.md`. È un uliveto a terrazze sul mare. La ricerca ha corretto un'idea di partenza: il ciclamino selvatico più diffuso, *Cyclamen hederifolium*, fiorisce da fine estate all'autunno, non d'inverno.
+Per il Mediterraneo c'è già il brief dei quattro dipinti, con le fonti: `assets/art/mediterranean-brief.md`. È un uliveto a terrazze sul mare. La ricerca ha corretto un'idea di partenza: il ciclamino selvatico più diffuso, *Cyclamen hederifolium*, fiorisce da fine estate all'autunno, non d'inverno.
 
 ### Fiori da maneggiare con cura nelle altre arene
 
@@ -234,7 +234,7 @@ Arena e stagione mostrata non entrano mai nel core: le partite restano "regole +
 
 - `no_std`, senza allocazioni, dati `const`; dipende solo da `hirahira_core`.
 - `Arena`, `SeasonSet` (6 fiori nell'ordine dei posti, sfondo, tinta, particelle), `Flower` (nome, specie, sagoma, colori, dati del rig, fonte), `Silhouette`.
-- I dati del rig (forme dei petali, numero, strati, centro) stanno qui; il tassellatore e lo shader restano nel renderer. Il passo 3 del piano `animazioni-vettoriali.md` mette quindi i 5 fiori di oggi nel formato del catalogo.
+- I dati del rig (forme dei petali, numero, strati, centro) stanno qui; il tassellatore e lo shader restano nel renderer. Il passo 3 del piano `vector-animations.md` mette quindi i 5 fiori di oggi nel formato del catalogo.
 - I test verificano le regole di leggibilità: sagome diverse, distanza dei colori anche nelle simulazioni di daltonismo, prefissi leggibili, colori del posto nella famiglia giusta.
 
 **`hirahira_game`**
@@ -288,7 +288,7 @@ Le scelte si salvano subito e tornano alla partita successiva.
 
 ## 7. Roadmap
 
-Ogni passo è una PR che passa il quality gate dell'ADR 0005. I passi si intrecciano con quelli del piano `animazioni-vettoriali.md` (indicati come "AV").
+Ogni passo è una PR che passa il quality gate dell'ADR 0005. I passi si intrecciano con quelli del piano `vector-animations.md` (indicati come "AV").
 
 | # | PR | Dipende da | Contenuto | Criteri di accettazione |
 | --- | --- | --- | --- | --- |

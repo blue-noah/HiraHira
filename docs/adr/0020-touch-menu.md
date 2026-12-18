@@ -6,7 +6,7 @@ Accettata. Provata in Chromium con l'emulazione di un iPhone (390 × 844, eventi
 
 ## Contesto
 
-Il menu senza testo (ADR 0013, piano `fiori-di-stagione.md`, sezione 6) si usava solo da tastiera: su un telefono le impostazioni non si potevano cambiare. L'ADR 0019 proponeva di tradurre i gesti relativi in frecce, ma nel menu ogni scelta è già un'immagine: toccarla è più diretto che contare passi.
+Il menu senza testo (ADR 0013, piano `seasonal-blossoms.md`, sezione 6) si usava solo da tastiera: su un telefono le impostazioni non si potevano cambiare. L'ADR 0019 proponeva di tradurre i gesti relativi in frecce, ma nel menu ogni scelta è già un'immagine: toccarla è più diretto che contare passi.
 
 Per aprire il menu durante la partita serve un gesto che la partita non usa. Il tocco con due dita gira all'indietro, e un trascinamento sposta o fa scendere.
 

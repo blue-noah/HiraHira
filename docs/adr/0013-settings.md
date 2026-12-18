@@ -6,7 +6,7 @@ Accettata.
 
 ## Contesto
 
-Il giocatore deve poter scegliere la difficoltà, e le sue scelte devono restare tra una partita e l'altra, su macOS e nel browser (piano `fiori-di-stagione.md`). Le regole della partita sono parametriche (ADR 0004) e il core non deve sapere da dove vengono.
+Il giocatore deve poter scegliere la difficoltà, e le sue scelte devono restare tra una partita e l'altra, su macOS e nel browser (piano `seasonal-blossoms.md`). Le regole della partita sono parametriche (ADR 0004) e il core non deve sapere da dove vengono.
 
 ## Decisione
 
@@ -21,7 +21,7 @@ Il giocatore deve poter scegliere la difficoltà, e le sue scelte devono restare
   - nel browser il `localStorage` della pagina.
 - Il formato è TOML. Senza dipendenze (ADR 0006) scriviamo e leggiamo solo il sottoinsieme che serve: un commento, `version = 1`, chiavi semplici con numeri, `true`/`false` e, per l'arena, la sua chiave tra virgolette (`arena = "japanese-garden"`). Una chiave sconosciuta o un valore fuori dai limiti lascia il valore predefinito, un'altra versione si ignora: un file rovinato non impedisce mai di giocare.
 - Nel browser `web-sys` diventa una dipendenza diretta, con le sole funzioni `Storage` e `Window`. Era già tra le dipendenze di wgpu e winit.
-- Le impostazioni si cambiano nel menu (piano `fiori-di-stagione.md`, sezione 6), che compare all'avvio e si apre con Esc durante la partita, mettendola in pausa:
+- Le impostazioni si cambiano nel menu (piano `seasonal-blossoms.md`, sezione 6), che compare all'avvio e si apre con Esc durante la partita, mettendola in pausa:
   - le righe sono Blossoms, Pace, Ambience, Sound e Play, e Garden tra Pace e Ambience quando le arene sono più di una (ADR 0022), ognuna con il nome e il valore scritti in inglese e un'immagine sotto (ADR 0021); su e giù scelgono la riga, sinistra e destra cambiano il valore, invio o spazio su Play avviano e sull'ambiente o sul suono li accendono o li spengono, Esc torna alla partita;
   - con il mouse il passaggio sceglie la riga e il clic fa ciò che fa un tocco; su uno schermo touch si toccano i segni ‹ ›, il valore o l'immagine della scelta, e un tocco lungo apre il menu durante la partita (ADR 0020);
   - ogni scelta si salva subito con `SettingsStore`;

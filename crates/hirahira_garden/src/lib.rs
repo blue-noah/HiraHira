@@ -5,7 +5,7 @@
 //! descrizione: dati `const`, senza libreria standard e senza allocazioni. Il renderer dipende
 //! dal catalogo, non il contrario: qui ci sono le forme e i colori, là il tassellatore e lo shader.
 //!
-//! Le regole di leggibilità del piano `fiori-di-stagione.md` sono i test del catalogo: sagome
+//! Le regole di leggibilità del piano `seasonal-blossoms.md` sono i test del catalogo: sagome
 //! diverse e colori distinti, anche in scala di grigi e per chi vede i colori in modo diverso, in
 //! ogni prefisso dei posti.
 

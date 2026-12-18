@@ -1,4 +1,4 @@
-//! Le regole di leggibilità del piano `fiori-di-stagione.md`, sezione 2, verificate su ogni
+//! Le regole di leggibilità del piano `seasonal-blossoms.md`, sezione 2, verificate su ogni
 //! stagione di ogni arena e su ogni prefisso dei posti.
 
 use super::*;

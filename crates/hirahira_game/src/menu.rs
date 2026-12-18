@@ -1,4 +1,4 @@
-//! Il menu (piano `fiori-di-stagione.md`, sezione 6): ogni riga ha il suo nome e il suo valore
+//! Il menu (piano `seasonal-blossoms.md`, sezione 6): ogni riga ha il suo nome e il suo valore
 //! scritti in inglese, e sotto un'immagine che lo illustra (ADR 0021). Si usa con la tastiera, con
 //! il mouse o toccandolo.
 //!

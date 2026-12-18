@@ -1,5 +1,5 @@
 //! Il catalogo: arene, stagioni e fiori, con le regole di leggibilità del piano
-//! `fiori-di-stagione.md` verificate nei test (ADR 0012).
+//! `seasonal-blossoms.md` verificate nei test (ADR 0012).
 
 use hirahira_core::Variety;
 

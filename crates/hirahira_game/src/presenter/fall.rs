@@ -1,4 +1,4 @@
-//! La ricaduta con gravità (piano `animazioni-vettoriali`, sezione 5): dopo una raffica o un
+//! La ricaduta con gravità (piano `vector-animations`, sezione 5): dopo una raffica o un
 //! blocco i fiori sospesi scendono di una riga alla volta nel core, ma a schermo cadono con
 //! accelerazione costante per tutto il tragitto, arrivano insieme al core e fanno un piccolo salto.
 

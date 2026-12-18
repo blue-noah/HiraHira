@@ -6,7 +6,7 @@ Accettata.
 
 ## Contesto
 
-I fiori che cadono devono essere di stagione e, più avanti, dipendere dall'arena: ogni stagione di ogni luogo ha il suo set di fiori, da 2 a 6 secondo la difficoltà (piano `fiori-di-stagione.md`). Fino a oggi il core conosceva cinque fiori con il nome (sakura, camelia, glicine, forsizia, giada). Legare le regole a quei nomi avrebbe portato stagioni e arene dentro il core deterministico.
+I fiori che cadono devono essere di stagione e, più avanti, dipendere dall'arena: ogni stagione di ogni luogo ha il suo set di fiori, da 2 a 6 secondo la difficoltà (piano `seasonal-blossoms.md`). Fino a oggi il core conosceva cinque fiori con il nome (sakura, camelia, glicine, forsizia, giada). Legare le regole a quei nomi avrebbe portato stagioni e arene dentro il core deterministico.
 
 ## Decisione
 

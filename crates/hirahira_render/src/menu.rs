@@ -1,4 +1,4 @@
-//! Il menu appeso davanti al gioco (piano `fiori-di-stagione.md`, sezione 6): un secondo rotolo
+//! Il menu appeso davanti al gioco (piano `seasonal-blossoms.md`, sezione 6): un secondo rotolo
 //! con la seta, il bastone, il rullo e il cordino del campo (ADR 0016), e al posto del campo una
 //! carta washi scritta a inchiostro e dipinta a pennello.
 //!
