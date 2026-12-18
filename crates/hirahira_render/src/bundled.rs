@@ -51,7 +51,7 @@ mod tests {
             assert!(web.join(format!("{file}.webp")).is_file(), "{file}.webp is downloaded in the browser");
         }
         assert_eq!(Bundled::find("atlantis"), None);
-        assert_eq!(Error::Missing("atlantis").to_string(), "manca il dipinto atlantis");
+        assert_eq!(Error::Missing("atlantis").to_string(), "missing painting atlantis");
     }
 
     #[test]

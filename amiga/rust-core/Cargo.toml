@@ -1,4 +1,4 @@
-# Feasibility probe for step 2 (plan docs/plans/porting-amiga.md, ADR 0024): the HiraHira core,
+# Feasibility probe for step 2 (plan docs/plans/amiga-port.md, ADR 0024): the HiraHira core,
 # as it is, compiled for the 68030 and called from C on the Amiga.
 #
 # It is not in the game's workspace: for the 68030 it is compiled by amiga/rust-probe, with nightly

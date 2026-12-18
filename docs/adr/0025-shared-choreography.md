@@ -6,7 +6,7 @@ Proposed. Extends ADR 0005 and 0010, and moves the motion logic of ADR 0018 and 
 
 ## Context
 
-The Amiga 1200 port (ADR 0024, `docs/plans/porting-amiga.md`) worked as a stress test of the architecture.
+The Amiga 1200 port (ADR 0024, `docs/plans/amiga-port.md`) worked as a stress test of the architecture.
 
 **What held up:**
 - **The core:** `hirahira_core` is `no_std`, deterministic, without allocations and without floating point, and it ran on the 68030 as it is.

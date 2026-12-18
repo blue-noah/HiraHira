@@ -1,5 +1,5 @@
 /*
- * HiraHira for Amiga, step 2 of the plan `docs/plans/porting-amiga.md`: "hello AGA".
+ * HiraHira for Amiga, step 2 of the plan `docs/plans/amiga-port.md`: "hello AGA".
  *
  * Opens a 320x256 PAL lowres Intuition screen with 256 AGA colours, copies onto it a garden
  * painting reduced to 192 colours, waits for a key, a click or the joystick fire button and returns

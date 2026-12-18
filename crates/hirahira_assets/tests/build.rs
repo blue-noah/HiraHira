@@ -66,7 +66,7 @@ fn a_missing_background_is_reported() {
 fn wrong_arguments_print_the_usage() {
     let output = run(&[]);
     assert!(!output.status.success());
-    assert!(String::from_utf8_lossy(&output.stderr).contains("uso:"));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("usage:"));
 }
 
 #[test]
