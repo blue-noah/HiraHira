@@ -242,8 +242,24 @@ pub fn snapshot_with(
     width: u32,
     height: u32,
 ) -> Result<Vec<u8>, Error> {
+    snapshot_in(&crate::bundled::Bundled, scene, menu, width, height)
+}
+
+/// Come [`snapshot_with`], con i dipinti di `gallery` invece di quelli inclusi nel programma: per
+/// esempio un colore pieno, per staccare i fiori dallo sfondo (l'esempio `amiga`).
+///
+/// # Errors
+///
+/// Vedi [`Error`].
+#[cfg(not(target_arch = "wasm32"))]
+pub fn snapshot_in<G: crate::painting::Gallery<Error = Error>>(
+    gallery: &G,
+    scene: &Scene,
+    menu: Option<&MenuView>,
+    width: u32,
+    height: u32,
+) -> Result<Vec<u8>, Error> {
     use crate::block_on::block_on;
-    use crate::bundled::Bundled;
     use crate::painting::hang_everything;
 
     let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
@@ -255,7 +271,7 @@ pub fn snapshot_with(
     let mut painter = Painter::new(device, queue, format);
     let mut broken = None;
     let first = Season::new(0, 0).ok_or(Error::Unsupported)?;
-    block_on(hang_everything(&Bundled, first, |season, painting| match painting {
+    block_on(hang_everything(gallery, first, |season, painting| match painting {
         Ok(painting) => painter.hang(season, painting),
         Err(error) => broken = Some(error),
     }));

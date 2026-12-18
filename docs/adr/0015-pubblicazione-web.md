@@ -11,7 +11,7 @@ La versione per il browser deve essere raggiungibile da subito e da chiunque, al
 ## Decisione
 
 - La versione per il browser si pubblica su **Cloudflare Pages**, nel progetto `hirahira`, con il dominio personalizzato `hirahira.keepcalm.fun`.
-- Pubblica il workflow `deploy`, che parte dopo ogni CI verde di un push su `main`. Non ricompila niente: prende il pacchetto `hirahira-web` prodotto e verificato dal job `web` della CI, cioè proprio quello che la CI ha controllato.
+- Pubblica il workflow `deploy`, che parte dopo ogni CI verde di un push su `main`. Non ricompila niente: prende il pacchetto `hirahira-web` prodotto e verificato dal job `web` della CI, cioè proprio quello che la CI ha controllato. Se l'unione non tocca niente della versione per il browser, la CI non la ricompila e il workflow non pubblica niente: online resta quella di prima, che è identica.
 - Il sito ha due pagine, entrambe in `web/site` e copiate in `web/dist` da `scripts/build-web.sh`:
   - `/` è la presentazione in inglese, indicizzabile, con il manuale e i 24 fiori;
   - `/play` è il gioco, escluso dall'indice con `noindex`.
