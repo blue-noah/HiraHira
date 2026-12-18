@@ -37,13 +37,13 @@ pub use backdrop::{Backdrops, Layer, tone};
 pub use block_on::block_on;
 #[cfg(not(target_arch = "wasm32"))]
 pub use bundled::Bundled;
-pub use frame::{Batch, Draw, Frame, Instance, Petal, Print, Texture};
+pub use frame::{Batch, Draw, Frame, Instance, Petal, Print, Scrolls, Texture};
 pub use gpu::{Error, Renderer};
 #[cfg(not(target_arch = "wasm32"))]
 pub use gpu::{snapshot, snapshot_in, snapshot_with};
 pub use ink::Stroke;
 pub use layout::{Layout, Rect};
-pub use menu::{Drawing, paper_point};
+pub use menu::{Drawing, draw_question, paper_point, question_point};
 pub use mount::{Kind, Ornament};
 pub use painting::{Gallery, Image, Painting, hang_everything, hang_in_order, loading_order};
 pub use rig::{Affine, Form, Look, Placed, Rigs, Shape, catalogue, look, petals};

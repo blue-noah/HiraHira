@@ -1,7 +1,8 @@
-//! From the pressed keys to the buttons of the game and the keys of the menu.
+//! From the pressed keys to the buttons of the game, the keys of the menu and the answers to the
+//! question before quitting.
 
 use hirahira_core::Buttons;
-use hirahira_game::Press;
+use hirahira_game::{Answer, Press};
 use winit::keyboard::KeyCode;
 
 /// The keys held down right now.
@@ -39,6 +40,20 @@ const fn button(key: KeyCode) -> Option<Buttons> {
         KeyCode::ArrowDown | KeyCode::KeyS => Some(Buttons::SOFT_DROP),
         KeyCode::ArrowUp | KeyCode::KeyX => Some(Buttons::ROTATE_CLOCKWISE),
         KeyCode::KeyZ => Some(Buttons::ROTATE_COUNTER_CLOCKWISE),
+        _ => None,
+    }
+}
+
+/// The key that asks whether to quit, during the game and in the menu (ADR 0026). It does not
+/// rotate.
+pub(crate) const QUIT: KeyCode = KeyCode::KeyQ;
+
+/// The keys that answer the question straight away: Y, or Q pressed again, quit; N stays. Esc and
+/// Enter answer through [`menu_press`], like in the menu.
+pub(crate) const fn answer(key: KeyCode) -> Option<Answer> {
+    match key {
+        KeyCode::KeyY | QUIT => Some(Answer::Yes),
+        KeyCode::KeyN => Some(Answer::No),
         _ => None,
     }
 }
@@ -118,6 +133,23 @@ mod tests {
         keyboard.set(KeyCode::KeyW, true);
         keyboard.set(KeyCode::KeyQ, true);
         assert_eq!(keyboard.buttons(), Buttons::NONE);
+    }
+
+    #[test]
+    fn y_and_q_again_quit_and_n_stays() {
+        assert_eq!(QUIT, KeyCode::KeyQ);
+        assert_eq!(answer(KeyCode::KeyY), Some(Answer::Yes));
+        assert_eq!(answer(KeyCode::KeyQ), Some(Answer::Yes), "Q twice confirms");
+        assert_eq!(answer(KeyCode::KeyN), Some(Answer::No));
+        for other in [KeyCode::KeyZ, KeyCode::Escape, KeyCode::Enter, KeyCode::KeyM] {
+            assert_eq!(answer(other), None, "{other:?}");
+        }
+    }
+
+    #[test]
+    fn q_asks_and_no_longer_rotates() {
+        assert_eq!(button(QUIT), None);
+        assert_eq!(menu_press(QUIT), None, "in the menu it does not move the choice either");
     }
 
     #[test]

@@ -7,6 +7,7 @@ mod menu;
 mod motion;
 mod particles;
 mod presenter;
+mod question;
 mod scene;
 mod session;
 mod settings;
@@ -14,6 +15,7 @@ mod touch_pad;
 
 pub use gestures::{Direction, Finger, Gesture, Gestures, HOLD_TIME, TAP_SLOP, TAP_TIME, Touch};
 pub use menu::{Area, Atlas, Bird, Dot, Exit, Leaf, Line, Menu, MenuView, Outcome, Press, Row, Sheet};
+pub use question::{Answer, Question, QuestionView};
 pub use scene::{Background, Bloom, Image, Morph, Scene, Sprite, Tint};
 pub use session::{Session, TICK, TICKS_PER_SECOND};
 pub use settings::{Pace, Settings, SettingsStore};

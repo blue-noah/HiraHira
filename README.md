@@ -88,6 +88,7 @@ uv run amiga/tools/background.py assets/art/backgrounds/garden-spring.jpeg \
 | Open the menu, pausing | Esc |
 | Mute or unmute the audio | M |
 | Pause or resume | P |
+| Quit, after a question | Q |
 
 ## The menu
 
@@ -110,6 +111,9 @@ The game opens on the menu, a hanging scroll. The game starts in today's real se
 | Turn on or off, on the Ambience and Sound rows | Enter or space |
 | Go back to the game | Esc |
 | Mute or unmute the audio | M |
+| Quit, after a question | Q |
+
+Q asks "Quit HiraHira?" during the game and in the menu alike, on a small scroll with the rows Yes and No (ADR 0026). Y, Q again or Enter quit; N or Esc go back to where you were. On macOS the app closes, as when the window is closed; in the browser a page cannot close itself, so the landing page comes back. The arrows move the marker, and the mouse and a tap work as in the menu.
 
 With the mouse, on macOS and in the browser, hovering over a row chooses it and a click does what a touch at the same point does, as below. During play the mouse does nothing.
 
