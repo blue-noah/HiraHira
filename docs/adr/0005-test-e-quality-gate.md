@@ -26,4 +26,6 @@ I test sono scritti in stile BDD: il nome dice la regola, il corpo la situazione
 - Le soglie di fps, latenza e dimensione del binario si aggiungono dopo averle misurate sul primo prototipo; il dispositivo di riferimento è un Raspberry Pi.
 - Il codice che parla con GPU e finestra (`hirahira_render/src/gpu.rs`, crate `hirahira`) è escluso dalla copertura: resta sottile, e il disegno si controlla con l'esempio `snapshot`, che gioca una partita automatica e salva i frame in PNG senza aprire finestre:
   `cargo run --release -p hirahira_render --example snapshot -- <cartella>`.
+- La CI fa girare solo i controlli che riguardano i file cambiati: il mutation testing se cambia il core, lint, test e macOS se cambia il codice Rust, la versione per il browser e quella per l'Amiga se cambiano loro. Se cambiano la CI, il toolchain, `Cargo.toml`, `Cargo.lock` o le regole di lint e deny, gira tutto, e gira tutto anche una volta alla settimana. Su `main` l'unico controllo obbligatorio è il job `ci-ok`: passa se ogni job è passato o non serviva, e fallisce se qualcosa si è rotto, anche la scelta stessa dei job.
+- Il mutation testing del core si divide in quattro parti che girano insieme.
 - Un ciclo che un mutante potrebbe rendere infinito ha un limite esplicito, così il mutante viene catturato invece di andare in timeout.
