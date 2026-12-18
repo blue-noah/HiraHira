@@ -32,17 +32,17 @@ pub(super) fn rules() -> Rules {
     }
 }
 
-/// Regole in cui la coppia scende piano: c'è tempo di guardare le molle assestarsi.
+/// Rules in which the pair falls slowly: there is time to watch the springs settle.
 fn slow_rules() -> Rules {
     Rules { speed: Speed { start_ticks_per_row: 30, ..rules().speed }, ..rules() }
 }
 
-/// La stagione `index` del giardino giapponese: 0 è la primavera, 3 l'inverno.
+/// The season `index` of the Japanese garden: 0 is spring, 3 winter.
 pub(super) fn japan(index: usize) -> Season {
     Season::new(0, index).unwrap()
 }
 
-/// La luce della stagione, dal catalogo.
+/// The light of the season, from the catalogue.
 fn season_tint(season: Season) -> [f32; 3] {
     season.set().light
 }
@@ -55,7 +55,7 @@ pub(super) fn tick(session: &mut Session, buttons: Buttons) {
     session.advance(TICK, buttons);
 }
 
-/// Tiene premuti `buttons` finché `done` non è vera.
+/// Holds `buttons` down until `done` is true.
 pub(super) fn until(session: &mut Session, buttons: Buttons, done: impl Fn(&Session) -> bool) {
     for _ in 0..2_000 {
         if done(session) {
@@ -63,13 +63,13 @@ pub(super) fn until(session: &mut Session, buttons: Buttons, done: impl Fn(&Sess
         }
         tick(session, buttons);
     }
-    panic!("la partita non arriva dove serve");
+    panic!("the game does not get where it needs to");
 }
 
 fn pair(session: &Session) -> Pair {
     match session.game().phase() {
         Phase::Playing(pair) => pair,
-        other => panic!("nessuna coppia in gioco: {other:?}"),
+        other => panic!("no pair in play: {other:?}"),
     }
 }
 
@@ -77,7 +77,7 @@ fn playing(session: &Session) -> bool {
     matches!(session.game().phase(), Phase::Playing(_))
 }
 
-/// Porta la prossima coppia nella colonna, girata `turns` volte, e la lascia cadere.
+/// Brings the next pair to the column, turned `turns` times, and drops it.
 pub(super) fn drop_at(session: &mut Session, column: u8, turns: u8) {
     until(session, Buttons::NONE, playing);
     for _ in 0..turns {
@@ -107,9 +107,9 @@ fn count(scene: &Scene, image: impl Fn(Image) -> bool) -> usize {
     scene.sprites.iter().filter(|sprite| image(sprite.image)).count()
 }
 
-/// Gli ultimi due sprite: il fiore che ruota e quello fisso della coppia.
+/// The last two sprites: the turning blossom and the fixed one of the pair.
 fn pair_sprites(scene: &Scene) -> (Sprite, Sprite) {
-    let [.., satellite, pivot] = scene.sprites[..] else { panic!("la coppia non c'è") };
+    let [.., satellite, pivot] = scene.sprites[..] else { panic!("the pair is not there") };
     (satellite, pivot)
 }
 
@@ -120,8 +120,8 @@ fn expected_fall(session: &Session, alpha: f32) -> f32 {
 
 #[test]
 fn the_garden_shows_the_season_the_game_started_in_moved_on_by_the_seasons_passed() {
-    // Comincia d'inverno, come il giardino giapponese a dicembre: al primo cambio torna la
-    // primavera, perché l'anno dell'arena ricomincia.
+    // It starts in winter, like the Japanese garden in December: at the first change spring comes
+    // back, because the arena's year starts over.
     let mut session = Session::new(Rules { group_size: 99, ..rules() }, 7, japan(3)).unwrap();
     assert_eq!(session.season(), japan(3));
     assert_eq!(session.scene().background.season, japan(3));
@@ -131,7 +131,7 @@ fn the_garden_shows_the_season_the_game_started_in_moved_on_by_the_seasons_passe
         until(&mut session, Buttons::NONE, |session| session.events().contains(&Event::SeasonChanged));
         assert_eq!(session.game().seasons_passed(), passed);
         let shown = japan((3 + usize::from(passed)) % 4);
-        assert_eq!(session.season(), shown, "dopo {passed} stagioni");
+        assert_eq!(session.season(), shown, "after {passed} seasons");
         assert_eq!(session.scene().background.season, shown);
         assert_eq!(session.scene().background.previous, japan((2 + usize::from(passed)) % 4));
     }
@@ -212,7 +212,7 @@ fn a_rotation_swings_the_satellite_around_the_pivot() {
     let (satellite, pivot) = pair_sprites(&session.scene());
     let (dx, dy) = (satellite.x - pivot.x, satellite.y - pivot.y);
     assert!(close(dx.hypot(dy), 1.0));
-    assert!(dx > 0.1 && dy > 0.1, "a metà del giro: ({dx}, {dy})");
+    assert!(dx > 0.1 && dy > 0.1, "halfway through the turn: ({dx}, {dy})");
     for _ in 0..40 {
         tick(&mut session, Buttons::NONE);
     }
@@ -220,7 +220,7 @@ fn a_rotation_swings_the_satellite_around_the_pivot() {
     assert!(close(satellite.x - pivot.x, 1.0) && close(satellite.y, pivot.y));
 }
 
-/// Il fiore fermo più vicino a questo centro: chi è schiacciato scende un poco.
+/// The resting blossom nearest to this centre: one that is squashed goes down a little.
 fn resting_at(scene: &Scene, x: f32, y: f32) -> Sprite {
     scene
         .sprites
@@ -238,26 +238,26 @@ fn a_landed_pair_squashes_bounces_and_grows_a_stem() {
     session.advance(TICK / 2, Buttons::NONE);
     let landed = resting_at(&session.scene(), 2.5, 0.5);
     assert_eq!(landed.image, Image::Blossom(Variety::First));
-    assert!(landed.scale_y < landed.scale_x, "schiacciato: {landed:?}");
-    assert!(landed.bloom.open < 1.0 && landed.bloom.open >= 0.5, "i petali si chiudono a coppa: {landed:?}");
-    assert!(landed.y < 0.5, "la base resta ferma");
+    assert!(landed.scale_y < landed.scale_x, "squashed: {landed:?}");
+    assert!(landed.bloom.open < 1.0 && landed.bloom.open >= 0.5, "the petals cup closed: {landed:?}");
+    assert!(landed.y < 0.5, "the base stays still");
     let stem = session.scene().sprites.into_iter().find(|sprite| sprite.image == Image::Bridge).unwrap();
     assert!(close(stem.x, 2.5) && close(stem.y, 1.0) && close(stem.rotation, FRAC_PI_2));
-    assert!(stem.scale_x < 0.15, "lo stelo comincia a crescere: {}", stem.scale_x);
+    assert!(stem.scale_x < 0.15, "the stem starts to grow: {}", stem.scale_x);
 
     for _ in 0..12 {
         tick(&mut session, Buttons::NONE);
     }
     let stem = session.scene().sprites.into_iter().find(|sprite| sprite.image == Image::Bridge).unwrap();
-    assert!(stem.scale_x > 1.0, "lo stelo supera un poco la sua lunghezza: {}", stem.scale_x);
+    assert!(stem.scale_x > 1.0, "the stem overshoots its length a little: {}", stem.scale_x);
 
     for _ in 0..u16::try_from(BOUNCE_TICKS).unwrap() {
         tick(&mut session, Buttons::NONE);
     }
     let scene = session.scene();
     let rested = resting_at(&scene, 2.5, 0.5);
-    assert!(close(rested.scale_x, rested.scale_y), "a riposo respira e basta");
-    assert!(close(rested.bloom.open, 1.0), "e i petali si sono riaperti");
+    assert!(close(rested.scale_x, rested.scale_y), "at rest it just breathes");
+    assert!(close(rested.bloom.open, 1.0), "and the petals have opened again");
     assert!((rested.scale_x - 1.0).abs() <= 0.025 + 1e-4);
     assert!(!close(rested.rotation, 0.0) && rested.rotation.abs() < 0.1);
     let stem = scene.sprites.into_iter().find(|sprite| sprite.image == Image::Bridge).unwrap();
@@ -283,8 +283,8 @@ fn a_landing_ripples_down_to_the_blossoms_below() {
         }
         tick(&mut session, Buttons::NONE);
     }
-    assert!(lowest[3] > lowest[1] && lowest[1] > lowest[0], "l'onda si smorza scendendo: {lowest:?}");
-    assert!(lowest[0] > 1.01, "arriva fino in fondo: {lowest:?}");
+    assert!(lowest[3] > lowest[1] && lowest[1] > lowest[0], "the ripple fades going down: {lowest:?}");
+    assert!(lowest[0] > 1.01, "it reaches the bottom: {lowest:?}");
 }
 
 #[test]
@@ -294,15 +294,15 @@ fn a_new_pair_opens_from_a_bud_with_a_flash_of_light() {
     let (satellite, born) = pair_sprites(&session.scene());
     assert!(close(born.scale_x, BUD_SCALE) && close(born.opacity, 0.0));
     assert!(born.light > BIRTH_FLASH);
-    assert!(close(born.bloom.open, 0.0) && close(satellite.bloom.open, 0.0), "i petali sono chiusi");
+    assert!(close(born.bloom.open, 0.0) && close(satellite.bloom.open, 0.0), "the petals are closed");
     tick(&mut session, Buttons::LEFT);
     let (_, opening) = pair_sprites(&session.scene());
-    assert!(opening.bloom.open > 0.05 && opening.bloom.open < 0.2, "si aprono: {}", opening.bloom.open);
+    assert!(opening.bloom.open > 0.05 && opening.bloom.open < 0.2, "they open: {}", opening.bloom.open);
     for _ in 0..15 {
         tick(&mut session, Buttons::LEFT);
     }
     let (_, half) = pair_sprites(&session.scene());
-    assert!(half.bloom.open > 0.8 && half.bloom.open < 1.0, "quasi aperti: {}", half.bloom.open);
+    assert!(half.bloom.open > 0.8 && half.bloom.open < 1.0, "almost open: {}", half.bloom.open);
     for _ in 0..30 {
         tick(&mut session, Buttons::LEFT);
     }
@@ -310,7 +310,7 @@ fn a_new_pair_opens_from_a_bud_with_a_flash_of_light() {
     assert!(close(grown.scale_x, 1.0) && close(grown.opacity, 1.0));
     assert!(close(grown.bloom.open, 1.0) && close(grown.bloom.peel, 0.0) && grown.bloom.shine.is_none());
     let (pivot_phase, satellite_phase) = (grown.bloom.flutter.unwrap(), satellite.bloom.flutter.unwrap());
-    assert!(close(satellite_phase - pivot_phase, SATELLITE_PHASE), "i due fiori fremono sfasati");
+    assert!(close(satellite_phase - pivot_phase, SATELLITE_PHASE), "the two blossoms flutter out of phase");
     assert!(grown.light >= ACTIVE_LIGHT.0 - 1e-4 && grown.light <= ACTIVE_LIGHT.1 + 1e-4);
     assert!(grown.rotation.abs() <= FALL_SWING + 1e-4);
 }
@@ -323,7 +323,7 @@ fn a_shifting_pair_leans_towards_where_it_goes() {
     tick(&mut session, Buttons::RIGHT);
     tick(&mut session, Buttons::NONE);
     let (_, leaning) = pair_sprites(&session.scene());
-    assert!(leaning.rotation < still - 0.1, "si inclina a destra: {} → {}", still, leaning.rotation);
+    assert!(leaning.rotation < still - 0.1, "it leans to the right: {} → {}", still, leaning.rotation);
 }
 
 #[test]
@@ -358,7 +358,7 @@ fn a_soft_drop_stretches_the_pair_and_leaves_a_fading_trail() {
         .iter()
         .filter(|sprite| matches!(sprite.image, Image::Blossom(..)) && close(sprite.x, pivot.x))
         .collect();
-    assert!(copies.windows(2).all(|pair| pair[0].opacity <= pair[1].opacity), "dalla più chiara alla coppia");
+    assert!(copies.windows(2).all(|pair| pair[0].opacity <= pair[1].opacity), "faintest first, pair last");
     assert!(copies[0].opacity < copies[copies.len() - 1].opacity);
     assert!(copies.iter().all(|copy| copy.y >= pivot.y - 1e-4));
 }
@@ -395,7 +395,7 @@ fn a_split_pair_drops_its_loose_blossom_which_bounces_on_landing() {
     drop_at(&mut session, 2, 0);
     drop_at(&mut session, 2, 1);
     assert_eq!(session.game().phase(), Phase::Settling);
-    // Due righe in 2 × 2 tick, con la gravità: la ricaduta è provata a fondo in `fall`.
+    // Two rows in 2 × 2 ticks, with gravity: settling is tested thoroughly in `fall`.
     let loose = blossom_at(&session.scene(), 3.5, 2.5).unwrap();
     assert_eq!(loose.image, Image::Blossom(Variety::First));
     session.advance(TICK / 2, Buttons::NONE);
@@ -406,17 +406,17 @@ fn a_split_pair_drops_its_loose_blossom_which_bounces_on_landing() {
     until(&mut session, Buttons::NONE, |session| session.game().phase() != Phase::Settling);
     session.advance(TICK / 2, Buttons::NONE);
     let loose = resting_at(&session.scene(), 3.5, 0.5);
-    assert!(loose.scale_y < loose.scale_x, "anche il fiore sciolto si schiaccia: {loose:?}");
+    assert!(loose.scale_y < loose.scale_x, "the loose blossom squashes too: {loose:?}");
 }
 
-/// I fiori sul campo e quelli che volano via, in disegno.
+/// The blossoms on the field and those flying away, as drawn.
 fn blossoms(scene: &Scene) -> Vec<Sprite> {
     scene.sprites.iter().copied().filter(|sprite| matches!(sprite.image, Image::Blossom(_))).collect()
 }
 
 #[test]
 fn blown_blossoms_charge_then_peel_petal_after_petal_and_keep_flying_after_the_gust() {
-    // Una raffica lunga come nelle regole vere: quando finisce, il rimbalzo dell'atterraggio è finito.
+    // A gust as long as in the real rules: when it ends, the landing bounce is over.
     let mut session = session_with(Rules { timing: Timing { clear_ticks: 40, ..rules().timing }, ..rules() });
     drop_at(&mut session, 0, 0);
     drop_at(&mut session, 0, 0);
@@ -424,7 +424,7 @@ fn blown_blossoms_charge_then_peel_petal_after_petal_and_keep_flying_after_the_g
     until(&mut session, Buttons::NONE, |session| expected_fall(session, 0.0) > CHARGE * 0.8);
     let scene = session.scene();
     let charging: Vec<_> = scene.sprites.iter().filter(|sprite| sprite.light > 0.2).collect();
-    assert_eq!(charging.len(), 4, "prima si caricano di luce");
+    assert_eq!(charging.len(), 4, "first they charge with light");
     assert!(charging.iter().all(|sprite| close(sprite.x, 0.5) && sprite.scale_x > 1.0));
     assert!(charging.iter().all(|sprite| sprite.image == Image::Blossom(Variety::First)));
     assert!(charging.iter().all(|sprite| close(sprite.bloom.peel, 0.0) && sprite.bloom.flutter.is_some()));
@@ -434,11 +434,11 @@ fn blown_blossoms_charge_then_peel_petal_after_petal_and_keep_flying_after_the_g
     let gust = (expected_fall(&session, 0.0) - CHARGE) / (1.0 - CHARGE);
     let blown = blossoms(&session.scene());
     assert_eq!(blown.len(), 4);
-    assert!(blown.iter().all(|sprite| close(sprite.x, 0.5)), "il fiore resta, volano i petali");
+    assert!(blown.iter().all(|sprite| close(sprite.x, 0.5)), "the blossom stays, the petals fly");
     assert!(blown.iter().all(|sprite| close(sprite.bloom.peel, Bloom::DETACHED * gust)));
-    assert!(blown.iter().all(|sprite| sprite.light < CHARGE_LIGHT), "la luce si spegne in volo");
+    assert!(blown.iter().all(|sprite| sprite.light < CHARGE_LIGHT), "the light fades in flight");
 
-    // L'ultimo istante della raffica e il primo dopo sono lo stesso disegno.
+    // The last instant of the gust and the first one after are the same drawing.
     until(&mut session, Buttons::NONE, |session| {
         session.game().progress().elapsed + 1 == session.game().progress().total
     });
@@ -458,13 +458,9 @@ fn blown_blossoms_charge_then_peel_petal_after_petal_and_keep_flying_after_the_g
         assert!(close(after.bloom.peel, Bloom::DETACHED) && close(after.light, 0.0));
     }
     let scene = session.scene();
-    assert_eq!(
-        count(&scene, |image| matches!(image, Image::Petal(..) | Image::Sparkle)),
-        0,
-        "niente atlante"
-    );
+    assert_eq!(count(&scene, |image| matches!(image, Image::Petal(..) | Image::Sparkle)), 0, "no atlas");
 
-    // Il volo finisce la sfoglia allo stesso ritmo della raffica: 40 × 26/36 × 0,55/0,45 tick.
+    // The flight finishes the peeling at the same pace as the gust: 40 × 26/36 × 0.55/0.45 ticks.
     let peeling = |session: &Session| blossoms(&session.scene()).iter().any(|sprite| sprite.bloom.peel > 0.0);
     let mut flight = 0;
     while peeling(&session) {
@@ -497,7 +493,7 @@ fn a_blown_blossom_keeps_breathing_swaying_and_quivering_but_loses_its_shine() {
     assert!(close(charged.scale_x, 1.1 * (1.0 + CHARGE_GROWTH)) && close(charged.scale_y, 0.9 * 1.12));
     assert!(close(charged.rotation, 0.05) && charged.bloom.flutter == Some(3.0));
     assert!(charged.bloom.shine.is_none() && close(charged.bloom.peel, 0.0));
-    assert!(close(blown(still, 1.0, 1).bloom.peel, Bloom::DETACHED), "a fine raffica ogni petalo è partito");
+    assert!(close(blown(still, 1.0, 1).bloom.peel, Bloom::DETACHED), "every petal gone at gust end");
 }
 
 #[test]
@@ -508,7 +504,7 @@ fn resting_blossoms_quiver_out_of_step_with_their_neighbours() {
     let scene = session.scene();
     let (left, right) = (resting_at(&scene, 2.5, 0.5), resting_at(&scene, 3.5, 0.5));
     let (left, right) = (left.bloom.flutter.unwrap(), right.bloom.flutter.unwrap());
-    assert!(close(right - left, 1.7), "la fase della cella, come il respiro: {left} {right}");
+    assert!(close(right - left, 1.7), "the phase of the cell, like the breath: {left} {right}");
 }
 
 #[test]
@@ -523,7 +519,7 @@ fn now_and_then_a_shine_sweeps_across_one_resting_blossom() {
         blossoms(&session.scene()).into_iter().filter(|sprite| sprite.bloom.shine.is_some()).collect()
     };
     let start = shining(&session);
-    assert_eq!(start.len(), 1, "un fiore alla volta");
+    assert_eq!(start.len(), 1, "one blossom at a time");
     assert!(close(start[0].y, 0.5) && close(start[0].bloom.shine.unwrap(), 0.0));
     session.advance(TICK / 2, Buttons::NONE);
     let moving = shining(&session)[0];
@@ -532,7 +528,7 @@ fn now_and_then_a_shine_sweeps_across_one_resting_blossom() {
     for _ in 0..SHINE_TICKS {
         tick(&mut session, Buttons::NONE);
     }
-    assert!(shining(&session).is_empty(), "poi il campo torna quieto");
+    assert!(shining(&session).is_empty(), "then the field is quiet again");
     let picks: Vec<f32> = (0..8)
         .map(|_| {
             until(&mut session, Buttons::NONE, |session| {
@@ -543,7 +539,7 @@ fn now_and_then_a_shine_sweeps_across_one_resting_blossom() {
             x
         })
         .collect();
-    assert!(picks.iter().any(|x| !close(*x, picks[0])), "ogni volta un fiore diverso: {picks:?}");
+    assert!(picks.iter().any(|x| !close(*x, picks[0])), "a different blossom each time: {picks:?}");
 }
 
 #[test]
@@ -584,7 +580,7 @@ fn frost_bursts_into_petals_and_a_sparkle_when_the_gust_ends() {
     let flying =
         scene.sprites.iter().filter(|sprite| sprite.image == Image::Frost && sprite.bloom.peel > 0.0);
     let flying: Vec<_> = flying.collect();
-    assert_eq!(flying.len(), 2, "le squame di ghiaccio finiscono il volo");
+    assert_eq!(flying.len(), 2, "the ice scales finish their flight");
     assert!(flying.iter().all(|sprite| close(sprite.bloom.peel, Bloom::DETACHED)));
 }
 
@@ -596,7 +592,7 @@ fn every_season_has_its_own_light() {
     );
     assert!(tints.iter().flatten().all(|channel| *channel > 0.75 && *channel <= 1.0));
     let winter = season_tint(japan(3));
-    assert!(winter[2] > winter[0], "l'inverno è freddo");
+    assert!(winter[2] > winter[0], "winter is cold");
 }
 
 #[test]
@@ -613,7 +609,7 @@ fn frost_next_to_a_blown_group_melts() {
     drop_at(&mut session, 1, 0);
     until(&mut session, Buttons::NONE, |session| matches!(session.game().phase(), Phase::Clearing(_)));
     tick(&mut session, Buttons::NONE);
-    assert!(frost(&session).iter().filter(|sprite| sprite.light > 0.0).count() == 2, "si carica di luce");
+    assert!(frost(&session).iter().filter(|sprite| sprite.light > 0.0).count() == 2, "it charges with light");
     until(&mut session, Buttons::NONE, |session| frost(session).iter().any(|sprite| sprite.bloom.peel > 0.0));
     let melting = frost(&session);
     assert_eq!(melting.iter().filter(|sprite| sprite.bloom.peel > 0.0).count(), 2);
@@ -626,7 +622,7 @@ fn a_full_garden_is_swept_away_into_the_next_season() {
     until(&mut session, Buttons::SOFT_DROP, |session| session.game().phase() == Phase::Sweeping);
     tick(&mut session, Buttons::NONE);
     let scene = session.scene();
-    assert_eq!(count(&scene, |image| image == Image::Blossom(Variety::First)), 12, "la carica");
+    assert_eq!(count(&scene, |image| image == Image::Blossom(Variety::First)), 12, "the charge");
     tick(&mut session, Buttons::NONE);
     let scene = session.scene();
     assert_eq!(blossoms(&scene).iter().filter(|sprite| sprite.bloom.peel > 0.0).count(), 12);
@@ -639,13 +635,13 @@ fn a_full_garden_is_swept_away_into_the_next_season() {
     assert!(close(scene.background.mix, 0.0));
     assert!(same(scene.background.tint, season_tint(japan(0))));
     let flying = blossoms(&scene);
-    assert_eq!(flying.len(), 12, "i fiori della raffica finiscono di sfogliarsi");
+    assert_eq!(flying.len(), 12, "the blossoms of the gust finish peeling");
     assert!(flying.iter().all(|sprite| close(sprite.bloom.peel, Bloom::DETACHED)));
     let gust = f32::from(rules().timing.sweep_ticks) * (1.0 - CHARGE);
     tick(&mut session, Buttons::NONE);
     tick(&mut session, Buttons::NONE);
     let peel = blossoms(&session.scene()).iter().map(|sprite| sprite.bloom.peel).fold(0.0, f32::max);
-    assert!(close(peel, Bloom::DETACHED * (1.0 + 2.0 / gust)), "allo stesso ritmo della raffica: {peel}");
+    assert!(close(peel, Bloom::DETACHED * (1.0 + 2.0 / gust)), "at the same pace as the gust: {peel}");
 
     for _ in 0..SEASON_FADE_TICKS {
         tick(&mut session, Buttons::NONE);

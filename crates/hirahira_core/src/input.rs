@@ -1,57 +1,57 @@
-//! I pulsanti premuti a ogni tick e i comandi che ne derivano.
+//! The buttons pressed on each tick and the commands derived from them.
 
 use crate::pair::Rotation;
 use crate::rules::AutoRepeat;
 
-/// I pulsanti tenuti premuti durante un tick. Il core riceve solo questo: tastiera, gamepad e touch
-/// vengono tradotti in pulsanti fuori dal core.
+/// The buttons held down during a tick. The core receives only this: keyboard, gamepad and touch
+/// are translated into buttons outside the core.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct Buttons(u8);
 
 impl Buttons {
-    /// Nessun pulsante.
+    /// No button.
     pub const NONE: Self = Self(0);
-    /// Sposta a sinistra.
+    /// Shifts left.
     pub const LEFT: Self = Self(1);
-    /// Sposta a destra.
+    /// Shifts right.
     pub const RIGHT: Self = Self(1 << 1);
-    /// Ruota in senso orario.
+    /// Rotates clockwise.
     pub const ROTATE_CLOCKWISE: Self = Self(1 << 2);
-    /// Ruota in senso antiorario.
+    /// Rotates counter-clockwise.
     pub const ROTATE_COUNTER_CLOCKWISE: Self = Self(1 << 3);
-    /// Scende più veloce.
+    /// Drops faster.
     pub const SOFT_DROP: Self = Self(1 << 4);
 
-    /// I pulsanti codificati in un byte, per registrare e rigiocare le partite.
+    /// The buttons encoded in a byte, to record and replay games.
     #[must_use]
     pub const fn bits(self) -> u8 {
         self.0
     }
 
-    /// I pulsanti da un byte registrato; i bit sconosciuti sono ignorati.
+    /// The buttons from a recorded byte; unknown bits are ignored.
     #[must_use]
     pub const fn from_bits(bits: u8) -> Self {
         Self(bits & ALL_BITS)
     }
 
-    /// Questi pulsanti insieme a quelli di `other`.
+    /// These buttons together with those of `other`.
     #[must_use]
     pub const fn with(self, other: Self) -> Self {
         Self(self.0 | other.0)
     }
 
-    /// Vero se tutti i pulsanti di `other` sono premuti.
+    /// True if all the buttons of `other` are pressed.
     #[must_use]
     pub const fn contains(self, other: Self) -> bool {
         self.0 & other.0 == other.0
     }
 
-    /// I pulsanti premuti ora e non nel tick precedente.
+    /// The buttons pressed now and not in the previous tick.
     const fn pressed_since(self, previous: Self) -> Self {
         Self(self.0 & !previous.0)
     }
 
-    /// -1 a sinistra, 1 a destra, 0 se nessuno dei due o entrambi.
+    /// -1 left, 1 right, 0 if neither or both.
     const fn horizontal(self) -> i8 {
         match (self.contains(Self::LEFT), self.contains(Self::RIGHT)) {
             (true, false) => -1,
@@ -63,7 +63,7 @@ impl Buttons {
 
 const ALL_BITS: u8 = 0b1_1111;
 
-/// Cosa fare in questo tick.
+/// What to do in this tick.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Commands {
     pub(crate) shift: i8,
@@ -71,7 +71,7 @@ pub(crate) struct Commands {
     pub(crate) soft_drop: bool,
 }
 
-/// Ricorda i pulsanti del tick precedente per riconoscere le pressioni e ripetere gli spostamenti.
+/// Remembers the buttons of the previous tick to recognise presses and repeat shifts.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct InputTracker {
     previous: Buttons,
@@ -79,7 +79,7 @@ pub(crate) struct InputTracker {
 }
 
 impl InputTracker {
-    /// Vero se i pulsanti erano premuti nell'ultimo tick.
+    /// True if the buttons were pressed in the last tick.
     pub(crate) const fn is_held(self, buttons: Buttons) -> bool {
         self.previous.contains(buttons)
     }
@@ -94,7 +94,7 @@ impl InputTracker {
         commands
     }
 
-    /// Lo spostamento parte appena si preme, poi si ripete dopo un ritardo a intervalli regolari.
+    /// The shift starts as soon as the button is pressed, then repeats after a delay at regular intervals.
     fn shift(&mut self, now: Buttons, repeat: AutoRepeat) -> i8 {
         let direction = now.horizontal();
         if direction == 0 || direction != self.previous.horizontal() {

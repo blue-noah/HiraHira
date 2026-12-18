@@ -1,7 +1,7 @@
-# La toolchain della prova di Rust (piano docs/plans/porting-amiga.md): nativa, arm64 sul Mac e
-# amd64 in CI. Rust nightly fissato con rust-src, perché m68k-unknown-none-elf è tier 3 e serve
-# -Z build-std; ld di GNU binutils per m68k, per raccogliere gli oggetti ELF in uno solo.
-# Il passo da ELF a Hunk lo fa vlink, nell'immagine amiga-gcc del Makefile.
+# The toolchain of the Rust probe (plan docs/plans/porting-amiga.md): native, arm64 on the Mac and
+# amd64 in CI. Pinned Rust nightly with rust-src, because m68k-unknown-none-elf is tier 3 and needs
+# -Z build-std; GNU binutils ld for m68k, to gather the ELF objects into one.
+# The step from ELF to Hunk is done by vlink, in the Makefile's amiga-gcc image.
 FROM docker.io/library/debian:trixie-slim
 
 ARG RUST_TOOLCHAIN=nightly-2026-12-14

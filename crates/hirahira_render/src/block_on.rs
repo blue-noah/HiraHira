@@ -1,4 +1,4 @@
-//! Attende un future bloccando il thread: wgpu chiede l'adattatore e il dispositivo così.
+//! Awaits a future by blocking the thread: this is how wgpu requests the adapter and the device.
 
 use std::future::Future;
 use std::pin::pin;
@@ -14,8 +14,8 @@ impl Wake for Unpark {
     }
 }
 
-/// Il risultato di `future`, aspettandolo su questo thread. Non usarlo nel browser, dove il
-/// thread principale non può fermarsi.
+/// The result of `future`, awaiting it on this thread. Do not use it in the browser, where the
+/// main thread cannot stop.
 pub fn block_on<F: Future>(future: F) -> F::Output {
     let waker = Waker::from(Arc::new(Unpark(thread::current())));
     let mut context = Context::from_waker(&waker);
@@ -33,7 +33,7 @@ mod tests {
     use super::*;
     use std::sync::Mutex;
 
-    /// Un future che la prima volta non è pronto e si fa risvegliare da un altro thread.
+    /// A future that is not ready the first time and gets woken up by another thread.
     struct Later(Mutex<bool>);
 
     impl Future for &Later {

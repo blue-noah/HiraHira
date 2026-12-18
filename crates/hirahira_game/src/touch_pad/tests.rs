@@ -1,5 +1,5 @@
-//! Scenari dei pulsanti dei gesti: dato un gesto, quando passano i frame, allora il core vede
-//! pressioni e rilasci.
+//! Gesture button scenarios: given a gesture, when the frames pass, then the core sees presses and
+//! releases.
 
 use super::*;
 use crate::gestures::{Finger, Gestures, Touch};
@@ -7,7 +7,7 @@ use crate::session::{Session, TICK};
 use core::time::Duration;
 use hirahira_core::{Phase, Rules};
 
-/// I pulsanti dei prossimi `ticks` tick.
+/// The buttons of the next `ticks` ticks.
 fn frames(pad: &mut TouchPad, ticks: usize) -> Vec<Buttons> {
     (0..ticks).map(|_| pad.tick()).collect()
 }
@@ -18,10 +18,10 @@ const NONE: Buttons = Buttons::NONE;
 
 #[test]
 fn a_tap_presses_clockwise_for_one_tick() {
-    // Dato un tocco
+    // Given a tap
     let mut pad = TouchPad::default();
     pad.gesture(Gesture::Tap);
-    // Allora la rotazione in senso orario è premuta per un tick, poi rilasciata
+    // Then the clockwise rotation is pressed for one tick, then released
     assert_eq!(frames(&mut pad, 3), [Buttons::ROTATE_CLOCKWISE, NONE, NONE]);
 }
 
@@ -34,28 +34,28 @@ fn a_two_finger_tap_presses_counter_clockwise() {
 
 #[test]
 fn every_step_sideways_is_a_press_and_a_release_one_after_the_other() {
-    // Dati tre passi a sinistra arrivati nello stesso frame
+    // Given three steps left arriving in the same frame
     let mut pad = TouchPad::default();
     pad.gesture(Gesture::Drag(Direction::Left));
     for _ in 0..3 {
         pad.gesture(Gesture::Step(Direction::Left));
     }
     pad.gesture(Gesture::Step(Direction::Right));
-    // Allora il core li vede uno per volta, ognuno premuto e lasciato
+    // Then the core sees them one at a time, each pressed and released
     assert_eq!(frames(&mut pad, 9), [LEFT, NONE, LEFT, NONE, LEFT, NONE, RIGHT, NONE, NONE]);
 }
 
 #[test]
 fn dragging_down_drops_faster_until_the_finger_lifts() {
-    // Dato un trascinamento verso il basso
+    // Given a downward drag
     let mut pad = TouchPad::default();
     pad.gesture(Gesture::Drag(Direction::Down));
     pad.gesture(Gesture::Step(Direction::Down));
-    // Allora la discesa veloce resta premuta, anche insieme a un tocco
+    // Then the soft drop stays pressed, even together with a tap
     assert_eq!(frames(&mut pad, 2), [Buttons::SOFT_DROP; 2]);
     pad.gesture(Gesture::Tap);
     assert_eq!(pad.tick(), Buttons::SOFT_DROP.with(Buttons::ROTATE_CLOCKWISE));
-    // Quando il dito si alza, la discesa veloce finisce
+    // When the finger lifts, the soft drop ends
     pad.gesture(Gesture::Lift);
     assert_eq!(frames(&mut pad, 2), [NONE, NONE]);
 }
@@ -88,7 +88,7 @@ fn releasing_everything_forgets_held_and_waiting_presses() {
     assert_eq!(frames(&mut pad, 3), [NONE; 3]);
 }
 
-/// La colonna del perno della coppia in gioco, se c'è.
+/// The pivot column of the pair in play, if there is one.
 fn pivot_column(session: &Session) -> Option<u8> {
     match session.game().phase() {
         Phase::Playing(pair) => Some(pair.pivot().column.index()),
@@ -96,7 +96,7 @@ fn pivot_column(session: &Session) -> Option<u8> {
     }
 }
 
-/// Una partita con la coppia appena entrata, e la colonna del suo perno.
+/// A game with the pair just entered, and the column of its pivot.
 fn playing() -> (Session, u8) {
     let mut session = Session::new(Rules::default(), 7, hirahira_garden::Season::new(0, 0).unwrap()).unwrap();
     while pivot_column(&session).is_none() {
@@ -108,9 +108,9 @@ fn playing() -> (Session, u8) {
 
 #[test]
 fn a_finger_dragged_three_cells_moves_the_pair_three_columns_in_the_game() {
-    // Data una partita con la coppia appena entrata
+    // Given a game with the pair just entered
     let (mut session, start) = playing();
-    // Quando un dito scorre a destra di tre celle in pochi frame
+    // When a finger slides right by three cells in a few frames
     let (mut gestures, mut pad) = (Gestures::default(), TouchPad::default());
     let mut time = Duration::ZERO;
     for (finger, x) in
@@ -123,18 +123,18 @@ fn a_finger_dragged_three_cells_moves_the_pair_three_columns_in_the_game() {
         session.advance_with(TICK, || pad.tick());
     }
     session.advance_with(TICK * 6, || pad.tick());
-    // Allora la coppia è tre colonne più a destra
+    // Then the pair is three columns further right
     assert_eq!(pivot_column(&session), Some(start + 3));
 }
 
 #[test]
 fn a_slow_frame_moves_one_column_per_step_without_repeating() {
-    // Data una coppia in gioco e un passo a sinistra
+    // Given a pair in play and a step left
     let (mut session, start) = playing();
     let mut pad = TouchPad::default();
     pad.gesture(Gesture::Step(Direction::Left));
-    // Quando il frame dopo arriva tardi, con molti tick dentro
+    // When the next frame arrives late, with many ticks in it
     session.advance_with(Duration::from_millis(240), || pad.tick());
-    // Allora la coppia si sposta di una colonna sola: la ripetizione automatica non parte
+    // Then the pair moves by a single column: the auto-repeat does not start
     assert_eq!(pivot_column(&session), Some(start - 1));
 }

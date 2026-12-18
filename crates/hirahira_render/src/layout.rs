@@ -1,52 +1,52 @@
-//! Dove stanno campo e pannello nella finestra, in pixel con l'origine in alto a sinistra.
+//! Where the field and the panel sit in the window, in pixels with the origin at the top left.
 
 use hirahira_core::{COLUMNS, VISIBLE_ROWS};
 
-/// Un rettangolo in pixel.
+/// A rectangle in pixels.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Rect {
-    /// Il bordo sinistro.
+    /// The left edge.
     pub x: f32,
-    /// Il bordo superiore.
+    /// The top edge.
     pub y: f32,
-    /// La larghezza.
+    /// The width.
     pub width: f32,
-    /// L'altezza.
+    /// The height.
     pub height: f32,
 }
 
-/// La disposizione di un frame.
+/// The layout of a frame.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Layout {
-    /// La finestra.
+    /// The window.
     pub window: Rect,
-    /// Il lato di una cella del campo.
+    /// The side of a field cell.
     pub cell: f32,
-    /// Le righe visibili del campo.
+    /// The visible rows of the field.
     pub board: Rect,
-    /// Il pannello con le prossime coppie e i punti.
+    /// The panel with the next pairs and the points.
     pub panel: Rect,
 }
 
-/// Larghezza del gruppo campo + spazio + pannello, in celle.
+/// Width of the field + gap + panel group, in cells.
 const GROUP_COLUMNS: f32 = 6.0 + 0.8 + PANEL_COLUMNS;
 const PANEL_COLUMNS: f32 = 3.2;
-/// L'altezza del pannello, in celle: la tavoletta con le due sedi e il punteggio (ADR 0016).
+/// The height of the panel, in cells: the tablet with the two seats and the score (ADR 0016).
 const PANEL_ROWS: f32 = 4.6;
-/// Margine verticale complessivo, in celle.
+/// Total vertical margin, in cells.
 const MARGIN_ROWS: f32 = 1.6;
 const MARGIN_COLUMNS: f32 = 1.0;
-/// In colonna, tra il fondo della tavoletta e il campo, in celle: la seta sopra il campo, il bastone
-/// e il cordino del rotolo, appeso alla tavoletta.
+/// Stacked, between the bottom of the tablet and the field, in cells: the silk above the field, the
+/// rod and the cord of the scroll, hung from the tablet.
 const STACK_GAP: f32 = 1.3;
 
 impl Layout {
-    /// La disposizione per una finestra di `width` × `height` pixel: il gruppo è centrato e le
-    /// celle sono le più grandi che ci stanno.
+    /// The layout for a window of `width` × `height` pixels: the group is centred and the cells
+    /// are the largest that fit.
     ///
-    /// Di solito il pannello sta a destra del campo. In una finestra stretta e alta, come un
-    /// telefono in verticale, sta sopra il campo, se così le celle vengono più grandi: il rotolo
-    /// pende dalla tavoletta (ADR 0019).
+    /// Usually the panel sits to the right of the field. In a narrow, tall window, like a phone
+    /// held upright, it sits above the field, if that makes the cells larger: the scroll hangs
+    /// from the tablet (ADR 0019).
     #[must_use]
     pub fn new(width: u32, height: u32) -> Self {
         let (width, height) = (pixels(width), pixels(height));
@@ -63,7 +63,7 @@ impl Layout {
         }
     }
 
-    /// Il pannello a destra del campo.
+    /// The panel to the right of the field.
     fn side_by_side(window: Rect, cell: f32) -> Self {
         let rows = f32::from(VISIBLE_ROWS);
         let left = (window.width - GROUP_COLUMNS * cell) / 2.0;
@@ -78,7 +78,7 @@ impl Layout {
         Self { window, cell, board, panel }
     }
 
-    /// Il pannello sopra il campo, centrati sullo stesso asse.
+    /// The panel above the field, both centred on the same axis.
     fn stacked(window: Rect, cell: f32) -> Self {
         let rows = f32::from(VISIBLE_ROWS);
         let top = (window.height - (PANEL_ROWS + STACK_GAP + rows) * cell) / 2.0;
@@ -99,20 +99,20 @@ impl Layout {
         Self { window, cell, board, panel }
     }
 
-    /// Vero se il pannello sta sopra il campo invece che accanto.
+    /// True if the panel sits above the field instead of beside it.
     #[must_use]
     pub fn is_stacked(&self) -> bool {
         self.panel.y + self.panel.height <= self.board.y
     }
 
-    /// Il punto della finestra che corrisponde a (x, y) del campo, in celle dal basso a sinistra.
+    /// The window point that corresponds to (x, y) of the field, in cells from the bottom left.
     #[must_use]
     pub fn on_board(&self, x: f32, y: f32) -> (f32, f32) {
         (self.board.x + x * self.cell, self.board.y + self.board.height - y * self.cell)
     }
 }
 
-#[allow(clippy::cast_precision_loss, reason = "le finestre sono molto più piccole di 2^24 pixel")]
+#[allow(clippy::cast_precision_loss, reason = "windows are much smaller than 2^24 pixels")]
 fn pixels(value: u32) -> f32 {
     value.max(1) as f32
 }
@@ -151,14 +151,14 @@ mod tests {
         let layout = Layout::new(390, 844);
         assert!(layout.is_stacked());
         assert!(close(layout.cell, 844.0 / 19.5));
-        // Il campo è più grande che con il pannello accanto.
+        // The field is larger than with the panel beside it.
         assert!(layout.cell > 390.0 / 11.0);
-        // Tavoletta e campo stanno sullo stesso asse, al centro.
+        // Tablet and field sit on the same axis, in the centre.
         assert!(close(layout.board.x + layout.board.width / 2.0, 195.0));
         assert!(close(layout.panel.x + layout.panel.width / 2.0, 195.0));
         assert!(close(layout.panel.height, 4.6 * layout.cell));
         assert!(close(layout.board.y - layout.panel.y - layout.panel.height, 1.3 * layout.cell));
-        // Il gruppo è centrato in verticale.
+        // The group is centred vertically.
         let bottom = layout.window.height - layout.board.y - layout.board.height;
         assert!(close(layout.panel.y, bottom));
     }
@@ -173,7 +173,7 @@ mod tests {
 
     #[test]
     fn a_window_barely_taller_than_wide_keeps_the_panel_beside_when_cells_are_larger() {
-        // Su un tablet in verticale il pannello accanto lascia le celle più grandi.
+        // On a tablet held upright the panel beside the field leaves the cells larger.
         let layout = Layout::new(768, 1024);
         assert!(!layout.is_stacked());
         assert!(close(layout.cell, 768.0 / 11.0));

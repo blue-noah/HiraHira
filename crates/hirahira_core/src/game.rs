@@ -1,4 +1,4 @@
-//! La partita: una macchina a stati che avanza di un tick alla volta.
+//! The game: a state machine that advances one tick at a time.
 
 use crate::board::{Board, CellMask};
 use crate::events::{Event, Events};
@@ -9,34 +9,34 @@ use crate::random::Random;
 use crate::rules::{Rules, RulesError};
 use crate::variety::{Cell, Variety};
 
-/// La fase della partita.
+/// The phase of the game.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Phase {
-    /// Al prossimo tick entra una nuova coppia.
+    /// On the next tick a new pair comes in.
     Spawning,
-    /// Il giocatore controlla la coppia.
+    /// The player controls the pair.
     Playing(Pair),
-    /// I fiori sospesi stanno cadendo.
+    /// The floating blossoms are falling.
     Settling,
-    /// Una raffica sta portando via queste celle.
+    /// A gust is carrying these cells away.
     Clearing(CellMask),
-    /// Il campo è pieno: una raffica lo spazza e la stagione finisce.
+    /// The field is full: a gust sweeps it and the season ends.
     Sweeping,
 }
 
-/// L'avanzamento del passo in corso, per animare tra un tick e l'altro.
+/// The progress of the current step, to animate between one tick and the next.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Progress {
-    /// Tick trascorsi.
+    /// Ticks elapsed.
     pub elapsed: u16,
-    /// Tick totali del passo.
+    /// Total ticks of the step.
     pub total: u16,
 }
 
-/// Le coppie in attesa: la prossima e quelle visibili in anteprima.
+/// The waiting pairs: the next one and those visible in the preview.
 const QUEUE_LEN: usize = 3;
 
-/// Una partita senza fine in singolo.
+/// An endless single-player game.
 #[derive(Clone, Debug)]
 pub struct Game {
     rules: Rules,
@@ -58,11 +58,11 @@ pub struct Game {
 }
 
 impl Game {
-    /// Una nuova partita con queste regole; il seme decide la sequenza dei fiori.
+    /// A new game with these rules; the seed decides the sequence of blossoms.
     ///
     /// # Errors
     ///
-    /// [`RulesError`] se le regole sono incoerenti.
+    /// [`RulesError`] if the rules are inconsistent.
     pub fn new(rules: Rules, seed: u32) -> Result<Self, RulesError> {
         rules.validate()?;
         let mut random = Random::new(seed);
@@ -88,7 +88,7 @@ impl Game {
         })
     }
 
-    /// Avanza di un tick con questi pulsanti premuti e restituisce ciò che è successo.
+    /// Advances one tick with these buttons pressed and returns what happened.
     pub fn step(&mut self, buttons: Buttons) -> &Events {
         self.events.clear();
         let commands = self.input.commands(buttons, self.rules.auto_repeat);
@@ -102,63 +102,63 @@ impl Game {
         &self.events
     }
 
-    /// Le regole della partita.
+    /// The rules of the game.
     #[must_use]
     pub const fn rules(&self) -> &Rules {
         &self.rules
     }
 
-    /// Il campo.
+    /// The field.
     #[must_use]
     pub const fn board(&self) -> &Board {
         &self.board
     }
 
-    /// La fase in corso.
+    /// The current phase.
     #[must_use]
     pub const fn phase(&self) -> Phase {
         self.phase
     }
 
-    /// Le prossime coppie, la prima è quella che entrerà.
+    /// The next pairs; the first is the one that will come in.
     #[must_use]
     pub const fn next_pairs(&self) -> &[PairKinds] {
         &self.queue
     }
 
-    /// Il punteggio.
+    /// The score.
     #[must_use]
     pub const fn score(&self) -> u32 {
         self.score
     }
 
-    /// Quante stagioni sono passate dall'inizio della partita. Il core non sa quale stagione si
-    /// vede: la sceglie la presentazione, dall'arena e da questo conto (ADR 0022).
+    /// How many seasons have passed since the start of the game. The core does not know which season
+    /// is shown: the presentation chooses it, from the arena and from this count (ADR 0022).
     #[must_use]
     pub const fn seasons_passed(&self) -> u16 {
         self.seasons_passed
     }
 
-    /// L'anello della catena in corso, zero se non c'è catena.
+    /// The link of the current chain, zero if there is no chain.
     #[must_use]
     pub const fn chain(&self) -> u8 {
         self.chain
     }
 
-    /// Le coppie bloccate dall'inizio della partita.
+    /// The pairs locked since the start of the game.
     #[must_use]
     pub const fn pieces(&self) -> u32 {
         self.pieces
     }
 
-    /// Quanti tipi di fiore sono in gioco ora.
+    /// How many blossom varieties are in play now.
     #[must_use]
     pub fn varieties(&self) -> u8 {
         self.rules.varieties.active(self.seasons_passed)
     }
 
-    /// L'avanzamento del passo in corso: la discesa della coppia di una riga, la caduta dei fiori
-    /// di una riga, la raffica.
+    /// The progress of the current step: the pair's descent by one row, the blossoms' fall
+    /// by one row, the gust.
     #[must_use]
     pub fn progress(&self) -> Progress {
         let timing = self.rules.timing;
@@ -295,7 +295,7 @@ impl Game {
         }
     }
 
-    /// Mette i boccioli con la brina nella riga nascosta, in colonne libere a caso.
+    /// Puts the buds with frost in the hidden row, in random free columns.
     fn drop_frost(&mut self) -> u8 {
         let mut dropped = 0;
         for _ in 0..self.rules.frost.count {
@@ -367,7 +367,7 @@ fn free_hidden_columns(board: &Board) -> [Option<Column>; COLUMN_SLOTS] {
     free
 }
 
-#[allow(clippy::cast_possible_truncation, reason = "le colonne sono sei")]
+#[allow(clippy::cast_possible_truncation, reason = "there are six columns")]
 fn count(columns: &[Option<Column>]) -> u8 {
     columns.iter().flatten().count() as u8
 }

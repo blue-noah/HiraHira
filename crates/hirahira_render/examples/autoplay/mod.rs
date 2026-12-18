@@ -1,9 +1,9 @@
-//! Il giocatore automatico degli esempi: gioca sempre la stessa partita, per confrontare i frame.
+//! The examples' automatic player: it always plays the same game, so that frames can be compared.
 
 use hirahira_core::{Buttons, Phase};
 use hirahira_game::Session;
 
-/// Sposta ogni coppia verso una colonna che cambia, la gira ogni tanto e la lascia cadere.
+/// Moves each pair towards a changing column, rotates it now and then and lets it drop.
 pub fn player(session: &Session, tick: u32) -> Buttons {
     let Phase::Playing(pair) = session.game().phase() else { return Buttons::NONE };
     if !tick.is_multiple_of(4) {

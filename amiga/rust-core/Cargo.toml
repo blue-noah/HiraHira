@@ -1,12 +1,12 @@
-# Prova di fattibilità del passo 2 (piano docs/plans/porting-amiga.md, ADR 0024): il core di
-# HiraHira, così com'è, compilato per il 68030 e chiamato da C sull'Amiga.
+# Feasibility probe for step 2 (plan docs/plans/porting-amiga.md, ADR 0024): the HiraHira core,
+# as it is, compiled for the 68030 and called from C on the Amiga.
 #
-# Non è nel workspace del gioco: per il 68030 lo compila amiga/rust-probe, con il nightly e il
-# target tier 3 m68k-unknown-none-elf, e non deve toccare il gate dell'ADR 0005. Sul Mac:
-# `cargo test` verifica l'impronta, `cargo run --example reference` la stampa.
+# It is not in the game's workspace: for the 68030 it is compiled by amiga/rust-probe, with nightly
+# and the tier 3 target m68k-unknown-none-elf, and it must not touch the gate of ADR 0005. On the Mac:
+# `cargo test` checks the fingerprint, `cargo run --example reference` prints it.
 [package]
 name = "hirahira_amiga_core"
-description = "Il core di HiraHira per l'Amiga: la partita di riferimento come funzione C"
+description = "HiraHira's core for the Amiga: the reference game as a C function"
 version = "0.1.0"
 edition = "2024"
 publish = false

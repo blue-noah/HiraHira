@@ -1,5 +1,5 @@
-//! Registra 45 secondi per stagione in file WAV, per ascoltare musica, effetti e suoni d'ambiente
-//! senza giocare: atterraggi, spostamenti, una catena di tre raffiche e il vento del campo pieno.
+//! Records 45 seconds per season to WAV files, to listen to music, effects and ambient sounds
+//! without playing: landings, shifts, a chain of three gusts and the wind of the full field.
 //!
 //! `cargo run --release -p hirahira_audio --example listen -- <cartella>`
 
@@ -13,7 +13,7 @@ use hirahira_garden::Sound;
 const RATE: u32 = 48_000;
 const SECONDS: u32 = 45;
 
-/// Quando suona ogni segnale, in decimi di secondo dall'inizio.
+/// When each cue sounds, in tenths of a second from the start.
 const SCRIPT: [(u32, Cue); 12] = [
     (20, Cue::Land),
     (35, Cue::Shift),
@@ -30,7 +30,7 @@ const SCRIPT: [(u32, Cue); 12] = [
 ];
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let out = PathBuf::from(std::env::args().nth(1).ok_or("manca la cartella")?);
+    let out = PathBuf::from(std::env::args().nth(1).ok_or("missing folder")?);
     std::fs::create_dir_all(&out)?;
     for (index, season) in
         [Sound::Spring, Sound::Summer, Sound::Autumn, Sound::Winter].into_iter().enumerate()
@@ -55,7 +55,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
-/// Un WAV a 16 bit, stereo.
+/// A 16-bit stereo WAV.
 fn write_wav(path: &PathBuf, samples: &[f32]) -> std::io::Result<()> {
     let mut file = BufWriter::new(File::create(path)?);
     let data = u32::try_from(samples.len() * 2).unwrap_or(u32::MAX);
@@ -72,7 +72,7 @@ fn write_wav(path: &PathBuf, samples: &[f32]) -> std::io::Result<()> {
     file.write_all(b"data")?;
     file.write_all(&data.to_le_bytes())?;
     for sample in samples {
-        #[allow(clippy::cast_possible_truncation, reason = "il campione è già tra -1 e 1")]
+        #[allow(clippy::cast_possible_truncation, reason = "the sample is already between -1 and 1")]
         let value = (sample.clamp(-1.0, 1.0) * f32::from(i16::MAX)) as i16;
         file.write_all(&value.to_le_bytes())?;
     }

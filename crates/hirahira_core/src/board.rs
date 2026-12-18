@@ -1,9 +1,9 @@
-//! Il campo: le celle, la gravità e la ricerca dei gruppi.
+//! The field: the cells, gravity and the search for groups.
 
 use crate::geometry::{CELLS, Position};
 use crate::variety::{Cell, Variety};
 
-/// Il campo di gioco, [`COLUMNS`](crate::COLUMNS) × [`ROWS`](crate::ROWS) celle.
+/// The play field, [`COLUMNS`](crate::COLUMNS) × [`ROWS`](crate::ROWS) cells.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Board {
     cells: [Cell; CELLS],
@@ -16,31 +16,31 @@ impl Default for Board {
 }
 
 impl Board {
-    /// Un campo vuoto.
+    /// An empty field.
     #[must_use]
     pub const fn empty() -> Self {
         Self { cells: [Cell::Empty; CELLS] }
     }
 
-    /// Il contenuto di una cella.
+    /// The content of a cell.
     #[must_use]
     pub const fn cell(&self, position: Position) -> Cell {
         self.cells[position.cell_index()]
     }
 
-    /// Vero se la cella è vuota.
+    /// True if the cell is empty.
     #[must_use]
     pub const fn is_free(&self, position: Position) -> bool {
         self.cell(position).is_empty()
     }
 
-    /// Vero se il campo non contiene niente.
+    /// True if the field contains nothing.
     #[must_use]
     pub fn is_empty(&self) -> bool {
         self.cells.iter().all(|cell| cell.is_empty())
     }
 
-    /// Vero se la cella contiene qualcosa e quella sotto è vuota.
+    /// True if the cell contains something and the one below is empty.
     #[must_use]
     pub fn is_floating(&self, position: Position) -> bool {
         !self.is_free(position) && position.offset(0, -1).is_some_and(|below| self.is_free(below))
@@ -54,7 +54,7 @@ impl Board {
         *self = Self::empty();
     }
 
-    /// Fa scendere di una riga tutto ciò che è sospeso. Vero se qualcosa si è mosso.
+    /// Drops everything that is floating by one row. True if something moved.
     pub(crate) fn drop_one_row(&mut self) -> bool {
         let mut moved = false;
         for position in Position::all() {
@@ -69,8 +69,8 @@ impl Board {
         moved
     }
 
-    /// I fiori da portare via: i gruppi di almeno `group_size` fiori uguali collegati nelle righe
-    /// visibili, più i boccioli con la brina che li toccano.
+    /// The blossoms to carry away: the groups of at least `group_size` connected identical blossoms in
+    /// the visible rows, plus the buds with frost that touch them.
     pub(crate) fn find_clears(&self, group_size: u8) -> Clears {
         let mut clears = Clears::default();
         let mut visited = CellMask::default();
@@ -100,7 +100,7 @@ impl Board {
         let mut pending = Stack::default();
         visited.insert(start);
         pending.push(start);
-        // Ogni cella entra nella pila al più una volta: il ciclo ha un limite certo.
+        // Each cell enters the stack at most once: the loop has a definite bound.
         for _ in 0..CELLS {
             let Some(position) = pending.pop() else { break };
             group.insert(position);
@@ -131,7 +131,7 @@ impl Board {
     }
 }
 
-/// Un insieme di celle del campo.
+/// A set of cells of the field.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct CellMask {
     cells: [bool; CELLS],
@@ -144,20 +144,20 @@ impl Default for CellMask {
 }
 
 impl CellMask {
-    /// Vero se la cella è nell'insieme.
+    /// True if the cell is in the set.
     #[must_use]
     pub const fn contains(&self, position: Position) -> bool {
         self.cells[position.cell_index()]
     }
 
-    /// Quante celle contiene l'insieme.
+    /// How many cells the set contains.
     #[must_use]
-    #[allow(clippy::cast_possible_truncation, reason = "le celle sono meno di 256")]
+    #[allow(clippy::cast_possible_truncation, reason = "there are fewer than 256 cells")]
     pub fn len(&self) -> u8 {
         self.cells.iter().filter(|cell| **cell).count() as u8
     }
 
-    /// Vero se l'insieme non contiene celle.
+    /// True if the set contains no cells.
     #[must_use]
     pub fn is_empty(&self) -> bool {
         self.len() == 0
@@ -174,7 +174,7 @@ impl CellMask {
     }
 }
 
-/// Esito della ricerca dei gruppi: le celle da portare via e i dati per il punteggio.
+/// Outcome of the search for groups: the cells to carry away and the data for the score.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Clears {
     pub(crate) mask: CellMask,
@@ -185,8 +185,8 @@ pub(crate) struct Clears {
 }
 
 impl Clears {
-    /// Quanti tipi di fiore diversi vengono portati via.
-    #[allow(clippy::cast_possible_truncation, reason = "i tipi sono al massimo cinque")]
+    /// How many different blossom varieties are carried away.
+    #[allow(clippy::cast_possible_truncation, reason = "there are at most five varieties")]
     pub(crate) const fn kinds(&self) -> u8 {
         self.kinds.count_ones() as u8
     }
@@ -199,14 +199,14 @@ impl Clears {
     }
 }
 
-/// Le grandezze dei gruppi portati via in una raffica.
+/// The sizes of the groups carried away in a gust.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct GroupSizes {
     sizes: [u8; MAX_GROUPS],
     len: usize,
 }
 
-/// Più gruppi che celle non possono esistere.
+/// There cannot be more groups than cells.
 const MAX_GROUPS: usize = CELLS;
 
 impl Default for GroupSizes {
@@ -228,7 +228,7 @@ impl GroupSizes {
     }
 }
 
-/// Una pila di celle a capacità fissa, per visitare un gruppo senza allocare.
+/// A fixed-capacity stack of cells, to visit a group without allocating.
 struct Stack {
     positions: [Option<Position>; CELLS],
     len: usize,
@@ -259,8 +259,8 @@ pub(crate) mod tests {
     use super::*;
     use crate::geometry::{COLUMNS, ROWS, at};
 
-    /// Un campo descritto riga per riga dall'alto, come si vede: `.` vuoto, `#` brina, da `a` a
-    /// `f` i sei posti dei fiori.
+    /// A field described row by row from the top, as it looks: `.` empty, `#` frost, from `a` to
+    /// `f` the six blossom slots.
     pub(crate) fn board(rows: &[&str]) -> Board {
         let mut board = Board::empty();
         for (from_top, line) in rows.iter().enumerate() {
@@ -273,7 +273,7 @@ pub(crate) mod tests {
                         let index = u8::try_from(u32::from(symbol) - u32::from('a')).unwrap();
                         Cell::Blossom(Variety::from_index(index).unwrap())
                     }
-                    other => panic!("simbolo sconosciuto {other}"),
+                    other => panic!("unknown symbol {other}"),
                 };
                 board.set(at(u8::try_from(column).unwrap(), row), cell);
             }
@@ -290,7 +290,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    #[should_panic(expected = "simbolo sconosciuto")]
+    #[should_panic(expected = "unknown symbol")]
     fn the_board_helper_refuses_unknown_symbols() {
         board(&["x"]);
     }

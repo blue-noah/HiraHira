@@ -10,14 +10,14 @@
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <style>
     html { height: 100%; background: #1d2a22; overflow: hidden; overscroll-behavior: none; }
-    /* La tela riempie lo schermo tranne la tacca e la barra della home (safe area). */
+    /* The canvas fills the screen except the notch and the home bar (safe area). */
     body {
       position: fixed; inset: 0; margin: 0; box-sizing: border-box; overflow: hidden;
       padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
       -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
       -webkit-tap-highlight-color: transparent;
     }
-    /* I gesti sono del gioco: niente scorrimento, zoom o menu del tocco lungo sulla tela. */
+    /* The gestures belong to the game: no scrolling, zoom or long-press menu on the canvas. */
     canvas { display: block; width: 100%; height: 100%; outline: none; touch-action: none; }
     .hint {
       position: fixed; left: 50%; bottom: calc(env(safe-area-inset-bottom) + 1.2rem); transform: translateX(-50%);
@@ -25,7 +25,7 @@
       padding: 0.4rem 0.9rem; border-radius: 999px; pointer-events: none; white-space: nowrap;
       transition: opacity 1s;
     }
-    /* Sugli schermi touch i tasti non servono: un aiuto ai gesti, piccolo e tenue. */
+    /* On touch screens the keys are not needed: a guide to the gestures, small and faint. */
     #gestures { display: none; gap: 0.9rem; font-size: 12px; opacity: 0.7; background: rgb(0 0 0 / 0.25); }
     #gestures span { display: inline-flex; align-items: center; gap: 0.3rem; }
     #gestures svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
@@ -40,7 +40,7 @@
       opacity: 0.55; transition: opacity 0.3s;
     }
     #home:hover, #home:focus-visible { opacity: 1; }
-    /* Senza WebGPU il gioco non parte: al suo posto un biglietto, con i colori della home page. */
+    /* Without WebGPU the game does not start: in its place a card, in the home page's colours. */
     #unsupported:not([hidden]) {
       position: fixed; inset: 0; overflow: auto; display: grid; place-items: center;
       padding: calc(env(safe-area-inset-top) + 1.5rem) calc(env(safe-area-inset-right) + 1.5rem)
@@ -86,7 +86,7 @@
   <script type="module">
     import init from "./hirahira.js";
 
-    // Senza WebGPU il gioco non parte (ADR 0023): la pagina lo dice invece di restare vuota.
+    // Without WebGPU the game does not start (ADR 0023): the page says so instead of staying empty.
     function unsupported(reason, title, text) {
       console.warn(`HiraHira: ${reason}`);
       document.querySelectorAll("canvas, .hint, #home").forEach(element => element.remove());
@@ -95,7 +95,7 @@
       document.getElementById("unsupported").hidden = false;
     }
 
-    // Un adattatore WebGPU, o il motivo per cui non c'è.
+    // A WebGPU adapter, or the reason there is none.
     async function missingWebGpu() {
       if (!navigator.gpu) return "WebGPU is not available in this browser";
       try {
@@ -105,7 +105,7 @@
       }
     }
 
-    // Anche dentro il gioco la GPU può mancare: il wasm lo dice con l'evento hirahira-halt.
+    // The GPU can go missing inside the game too: the wasm says so with the hirahira-halt event.
     addEventListener("hirahira-halt", event => unsupported(event.detail));
 
     const missing = await missingWebGpu();
@@ -114,7 +114,7 @@
     } else {
       try {
         await init();
-        // Il canvas creato dal gioco riceve subito i tasti.
+        // The canvas created by the game receives the keys at once.
         document.querySelector("canvas")?.focus();
         setTimeout(() => document.querySelectorAll(".hint").forEach(hint => hint.style.opacity = 0), 9000);
       } catch (error) {

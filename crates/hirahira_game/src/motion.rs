@@ -1,5 +1,5 @@
-//! Piccole funzioni di movimento: angoli, ondeggiamento, respiro, fremito, molle, colpi smorzati,
-//! curve di ingresso, apertura dei petali, caduta con gravità e rimbalzo.
+//! Small motion functions: angles, sway, breath, flutter, springs, damped knocks, easing curves,
+//! petal opening, fall under gravity and rebound.
 
 use core::f32::consts::{FRAC_PI_2, PI, TAU};
 
@@ -7,7 +7,7 @@ use hirahira_core::{Orientation, Position};
 
 use crate::scene::Morph;
 
-/// L'angolo del fiore che ruota attorno a quello fisso, in radianti in senso antiorario da destra.
+/// The angle of the blossom that turns around the fixed one, in radians counter-clockwise from the right.
 pub(crate) const fn angle(orientation: Orientation) -> f32 {
     match orientation {
         Orientation::Right => 0.0,
@@ -17,29 +17,29 @@ pub(crate) const fn angle(orientation: Orientation) -> f32 {
     }
 }
 
-/// La rotazione più breve per passare da un angolo all'altro, tra -π e π.
+/// The shortest turn from one angle to the other, between -π and π.
 pub(crate) fn shortest_turn(from: f32, to: f32) -> f32 {
     let turn = (to - from).rem_euclid(TAU);
     if turn > PI { turn - TAU } else { turn }
 }
 
-/// Quanto ondeggia un fiore fermo in questa cella, in radianti: ogni cella ha la sua fase.
+/// How much a resting blossom in this cell sways, in radians: each cell has its own phase.
 pub(crate) fn sway(time: f32, position: Position) -> f32 {
     SWAY_AMPLITUDE * (time * SWAY_SPEED + phase(position)).sin()
 }
 
-/// La grandezza di un fiore che respira in questa cella, attorno a 1.
+/// The size of a blossom breathing in this cell, around 1.
 pub(crate) fn breath(time: f32, position: Position) -> f32 {
     1.0 + BREATH_AMPLITUDE * (TAU * BREATH_HZ * time + phase(position)).sin()
 }
 
-/// La fase del fremito dei petali di un fiore fermo in questa cella, in secondi: lo stesso tempo e
-/// la stessa fase del respiro e dell'ondeggiamento, così il fiore si muove tutto insieme.
+/// The phase of the petal flutter of a resting blossom in this cell, in seconds: the same time and
+/// the same phase as the breath and the sway, so the blossom moves all together.
 pub(crate) fn flutter(time: f32, position: Position) -> f32 {
     time + phase(position)
 }
 
-/// La fase di una cella: celle vicine non si muovono all'unisono.
+/// The phase of a cell: neighbouring cells do not move in unison.
 fn phase(position: Position) -> f32 {
     f32::from(position.column.index()) * 1.7 + f32::from(position.row.index()) * 0.9
 }
@@ -49,18 +49,18 @@ const SWAY_SPEED: f32 = 1.6;
 const BREATH_AMPLITUDE: f32 = 0.025;
 const BREATH_HZ: f32 = 0.35;
 
-/// Un valore tra `low` e `high`: `t` va da 0 a 1.
+/// A value between `low` and `high`: `t` goes from 0 to 1.
 pub(crate) fn between((low, high): (f32, f32), t: f32) -> f32 {
     low + (high - low) * t
 }
 
-/// Da 0 a 1 con partenza e arrivo morbidi; fuori dall'intervallo resta a 0 o a 1.
+/// From 0 to 1 with a soft start and a soft end; outside the range it stays at 0 or 1.
 pub(crate) fn smoothstep(t: f32) -> f32 {
     let t = t.clamp(0.0, 1.0);
     t * t * (3.0 - 2.0 * t)
 }
 
-/// Da 0 a 1 superando di poco la meta prima di tornarci, come un piccolo rimbalzo.
+/// From 0 to 1, overshooting the target slightly before coming back to it, like a small bounce.
 pub(crate) fn back_out(t: f32) -> f32 {
     let u = t.clamp(0.0, 1.0) - 1.0;
     1.0 + (BACK + 1.0) * u * u * u + BACK * u * u
@@ -68,23 +68,23 @@ pub(crate) fn back_out(t: f32) -> f32 {
 
 const BACK: f32 = 1.7;
 
-/// Da 0 a 1, veloce all'inizio e morbido all'arrivo.
+/// From 0 to 1, fast at the start and soft at the end.
 pub(crate) fn ease_out(t: f32) -> f32 {
     let u = 1.0 - t.clamp(0.0, 1.0);
     1.0 - u * u * u
 }
 
-/// Quanto restano aperti i petali di un fiore schiacciato di `squash`: si chiudono a coppa mentre il
-/// fiore si abbassa e si riaprono quando torna su, senza chiudersi mai più di metà.
+/// How open the petals of a blossom squashed by `squash` stay: they cup closed while the blossom
+/// sinks and open again when it comes back up, never closing more than halfway.
 pub(crate) fn cup(squash: f32) -> f32 {
     (1.0 - CUP * squash.max(0.0)).clamp(0.5, 1.0)
 }
 
 const CUP: f32 = 1.5;
 
-/// Un fiore che cambia stagione, `t` tick dopo che il vento lo ha raggiunto. Prima resta il fiore
-/// della stagione vecchia, aperto; poi si chiude a bocciolo e rimpicciolisce; chiuso, cambia
-/// forma; infine si riapre come fiore della stagione nuova, con un piccolo rimbalzo.
+/// A blossom changing season, `t` ticks after the wind has reached it. First it stays the open
+/// blossom of the old season; then it closes into a bud and shrinks; closed, it changes shape;
+/// finally it reopens as the blossom of the new season, with a small bounce.
 pub(crate) fn morph(t: f32) -> Morph {
     if t < 0.0 {
         return Morph { previous: true, ..Morph::DONE };
@@ -100,16 +100,16 @@ pub(crate) fn morph(t: f32) -> Morph {
     Morph { previous: false, open: ease_out(reopened), scale: between((MORPH_BUD, 1.0), back_out(reopened)) }
 }
 
-/// Quanto dura il cambio di forma di un fiore, dall'arrivo del vento alla fine del rimbalzo.
+/// How long a blossom's change of shape lasts, from the arrival of the wind to the end of the bounce.
 pub(crate) const MORPH_TICKS: f32 = MORPH_CLOSE_TICKS + MORPH_OPEN_TICKS;
-/// In quanti tick il fiore si chiude, e in quanti si riapre: si chiude più in fretta, come al
-/// passaggio di una folata, e si riapre piano.
+/// In how many ticks the blossom closes, and in how many it reopens: it closes faster, as when a
+/// gust passes, and reopens slowly.
 const MORPH_CLOSE_TICKS: f32 = 14.0;
 const MORPH_OPEN_TICKS: f32 = 24.0;
-/// Quanto è grande il bocciolo, rispetto al fiore: abbastanza da mostrare sempre il colore del posto.
+/// How big the bud is, relative to the blossom: big enough to always show the colour of the slot.
 const MORPH_BUD: f32 = 0.7;
 
-/// Un numero che sembra a caso, sempre lo stesso per lo stesso seme: per le scelte solo estetiche.
+/// A number that looks random, always the same for the same seed: for purely aesthetic choices.
 pub(crate) const fn scatter(seed: u32) -> u32 {
     let mut value = seed.wrapping_mul(0x9E37_79B9) ^ 0x85EB_CA6B;
     value ^= value >> 15;
@@ -117,7 +117,7 @@ pub(crate) const fn scatter(seed: u32) -> u32 {
     value ^ (value >> 12)
 }
 
-/// Un colpo smorzato, `t` secondi dopo l'urto: sale subito, oscilla e si spegne. Zero prima.
+/// A damped knock, `t` seconds after the impact: it rises at once, rings and dies away. Zero before.
 pub(crate) fn impulse(t: f32, amplitude: f32) -> f32 {
     if t < 0.0 {
         return 0.0;
@@ -128,32 +128,32 @@ pub(crate) fn impulse(t: f32, amplitude: f32) -> f32 {
 const IMPULSE_FREQUENCY: f32 = 20.0;
 const IMPULSE_DECAY: f32 = 6.5;
 
-/// Quante righe ha percorso un fiore che cade di `rows` righe con accelerazione costante, a `t`
-/// (da 0 a 1) del tempo della caduta: `rows × t²`. Parte fermo e arriva alla velocità più alta;
-/// fuori dall'intervallo resta alla partenza o all'arrivo.
+/// How many rows a blossom falling `rows` rows with constant acceleration has covered, at `t`
+/// (from 0 to 1) of the fall time: `rows × t²`. It starts still and lands at its highest speed;
+/// outside the range it stays at the start or at the landing.
 pub(crate) fn gravity(rows: f32, t: f32) -> f32 {
     let t = t.clamp(0.0, 1.0);
     rows * t * t
 }
 
-/// Quanto si solleva un fiore arrivato da una caduta, `t` secondi dopo l'arrivo: il colpo smorzato
-/// di [`impulse`] prima lo schiaccia, poi lo fa saltare un poco e si spegne. Non scende mai sotto
-/// il punto d'arrivo; il salto più alto è circa 0,23 × `height`.
+/// How far a blossom that has landed from a fall lifts, `t` seconds after landing: the damped knock
+/// of [`impulse`] first squashes it, then makes it hop a little and dies away. It never goes below
+/// the landing point; the highest hop is about 0.23 × `height`.
 pub(crate) fn rebound(t: f32, height: f32) -> f32 {
     (-impulse(t, height)).max(0.0)
 }
 
-/// Una molla smorzata che riporta un valore a zero, superandolo di circa un decimo.
+/// A damped spring that brings a value back to zero, overshooting it by about a tenth.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) struct Spring {
-    /// Quanto manca a zero.
+    /// How far it is from zero.
     pub(crate) value: f32,
-    /// Quanto cambia il valore in un secondo.
+    /// How much the value changes in a second.
     pub(crate) velocity: f32,
 }
 
 impl Spring {
-    /// La molla dopo un tick. A riposo si ferma esattamente a zero.
+    /// The spring after a tick. At rest it stops at exactly zero.
     pub(crate) fn tick(self) -> Self {
         let velocity = self.velocity - (STIFFNESS * self.value + DAMPING * self.velocity) / TICKS_PER_SECOND;
         let value = self.value + velocity / TICKS_PER_SECOND;
@@ -165,13 +165,13 @@ impl Spring {
     }
 }
 
-/// Pulsazione di 22 radianti al secondo e smorzamento 0,6 del critico: si assesta in circa 18 tick.
+/// Angular frequency of 22 radians per second and damping 0.6 of critical: it settles in about 18 ticks.
 const STIFFNESS: f32 = 484.0;
 const DAMPING: f32 = 26.4;
 const SNAP_SPEED: f32 = 0.01;
 const TICKS_PER_SECOND: f32 = 60.0;
 
-/// Riduce un valore verso zero a ogni tick, per spostamenti e rotazioni morbidi.
+/// Reduces a value towards zero on every tick, for smooth moves and turns.
 pub(crate) fn settle_towards_zero(value: f32) -> f32 {
     let next = value * EASING;
     if next.abs() < SNAP { 0.0 } else { next }
@@ -244,21 +244,21 @@ pub(crate) mod tests {
         let peak = (0..=100)
             .map(|step| back_out(f32::from(u8::try_from(step).unwrap()) / 100.0))
             .fold(0.0, f32::max);
-        assert!(peak > 1.05 && peak < 1.15, "picco {peak}");
+        assert!(peak > 1.05 && peak < 1.15, "peak {peak}");
     }
 
     #[test]
     fn ease_out_starts_fast_and_lands_softly_on_one() {
         assert!(close(ease_out(-1.0), 0.0) && close(ease_out(1.0), 1.0) && close(ease_out(2.0), 1.0));
         assert!(close(ease_out(0.5), 0.875));
-        assert!(ease_out(0.1) > 0.25, "parte veloce");
+        assert!(ease_out(0.1) > 0.25, "starts fast");
     }
 
     #[test]
     fn a_squashed_blossom_cups_its_petals_but_never_more_than_half() {
         assert!(close(cup(0.0), 1.0));
         assert!(close(cup(0.1), 0.85));
-        assert!(close(cup(-0.1), 1.0), "quando rimbalza in alto i petali restano aperti");
+        assert!(close(cup(-0.1), 1.0), "when it bounces up the petals stay open");
         assert!(close(cup(0.9), 0.5));
     }
 
@@ -285,7 +285,7 @@ pub(crate) mod tests {
             })
             .map(|morph| morph.scale)
             .fold(0.0, f32::max);
-        assert!(peak > 1.02 && peak < 1.06, "rimbalzo {peak}");
+        assert!(peak > 1.02 && peak < 1.06, "bounce {peak}");
         assert_eq!(morph(MORPH_TICKS), Morph::DONE);
         assert_eq!(morph(MORPH_TICKS + 100.0), Morph::DONE);
     }
@@ -317,8 +317,8 @@ pub(crate) mod tests {
     fn an_impulse_starts_at_once_rings_and_dies_away() {
         assert!(close(impulse(-0.1, 1.0), 0.0) && close(impulse(0.0, 1.0), 0.0));
         let peak = impulse(core::f32::consts::FRAC_PI_2 / 20.0, 0.2);
-        assert!(peak > 0.1 && peak < 0.2, "picco {peak}");
-        assert!(impulse(0.2, 0.2) < 0.0, "rimbalza oltre il riposo");
+        assert!(peak > 0.1 && peak < 0.2, "peak {peak}");
+        assert!(impulse(0.2, 0.2) < 0.0, "it swings past rest");
         assert!(impulse(0.6, 0.2).abs() < 0.01);
         assert!(close(impulse(0.1, 0.4), 2.0 * impulse(0.1, 0.2)));
     }
@@ -327,24 +327,24 @@ pub(crate) mod tests {
     fn gravity_starts_still_speeds_up_all_the_way_and_lands_on_the_last_row() {
         assert!(close(gravity(4.0, 0.0), 0.0) && close(gravity(4.0, 1.0), 4.0));
         assert!(close(gravity(4.0, -1.0), 0.0) && close(gravity(4.0, 2.0), 4.0));
-        assert!(close(gravity(2.0, 0.5), 0.5), "a metà tempo un quarto della strada");
+        assert!(close(gravity(2.0, 0.5), 0.5), "at half time a quarter of the way");
         let steps: Vec<f32> = (0_u8..=20).map(|step| gravity(3.0, f32::from(step) / 20.0)).collect();
         let gaps: Vec<f32> = steps.windows(2).map(|pair| pair[1] - pair[0]).collect();
-        assert!(gaps.iter().all(|gap| *gap > 0.0), "scende sempre: {steps:?}");
-        assert!(gaps.windows(2).all(|pair| pair[1] > pair[0]), "sempre più veloce: {gaps:?}");
+        assert!(gaps.iter().all(|gap| *gap > 0.0), "always goes down: {steps:?}");
+        assert!(gaps.windows(2).all(|pair| pair[1] > pair[0]), "ever faster: {gaps:?}");
     }
 
     #[test]
     fn a_rebound_squashes_first_then_hops_a_little_and_dies_away() {
         assert!(close(rebound(-0.1, 1.0), 0.0) && close(rebound(0.0, 1.0), 0.0));
-        assert!(close(rebound(0.1, 1.0), 0.0), "prima si schiaccia, non salta");
+        assert!(close(rebound(0.1, 1.0), 0.0), "first it squashes, it does not hop");
         let samples: Vec<f32> = (0_u8..=60).map(|tick| rebound(f32::from(tick) / 60.0, 1.0)).collect();
-        assert!(samples.iter().all(|lift| *lift >= 0.0), "mai sotto l'arrivo");
+        assert!(samples.iter().all(|lift| *lift >= 0.0), "never below the landing");
         let peak = samples.iter().copied().fold(0.0, f32::max);
-        assert!(peak > 0.2 && peak < 0.25, "picco {peak}");
-        assert!(close(rebound(0.4, 1.0), 0.0), "dopo 24 tick è di nuovo giù");
+        assert!(peak > 0.2 && peak < 0.25, "peak {peak}");
+        assert!(close(rebound(0.4, 1.0), 0.0), "after 24 ticks it is down again");
         let later = (27_u8..=120).map(|tick| rebound(f32::from(tick) / 60.0, 1.0)).fold(0.0, f32::max);
-        assert!(later < 0.04, "i salti dopo il primo si spengono: {later}");
+        assert!(later < 0.04, "the hops after the first die away: {later}");
         assert!(close(rebound(0.22, 0.5), 0.5 * rebound(0.22, 1.0)));
     }
 
@@ -356,12 +356,12 @@ pub(crate) mod tests {
             spring = spring.tick();
             lowest = lowest.min(spring.value);
         }
-        assert!(lowest < -0.05 && lowest > -0.15, "sovraelongazione {lowest}");
+        assert!(lowest < -0.05 && lowest > -0.15, "overshoot {lowest}");
         assert_eq!(spring, Spring::default());
         let first = Spring { value: 1.0, velocity: 0.0 }.tick();
         assert!(first.value < 1.0 && first.velocity < 0.0);
         let moving = Spring { value: 0.0, velocity: 1.0 }.tick();
-        assert!(moving.value > 0.0, "una molla veloce non si ferma sullo zero");
+        assert!(moving.value > 0.0, "a fast spring does not stop on zero");
     }
 
     #[test]
