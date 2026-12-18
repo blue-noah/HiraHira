@@ -1,32 +1,33 @@
-//! I fiori dell'Amiga nella loro versione vettoriale, per le tavole di confronto della qualità
-//! (`docs/plans/amiga-quality.md`), e una brina più semplice da provare accanto a quella del gioco.
+//! The Amiga's flowers in their vector version, for the quality comparison boards
+//! (`docs/plans/amiga-quality.md`), and a simpler frost to try next to the game's.
 //!
-//! Per ogni fiore delle quattro stagioni del giardino giapponese, per la brina e per la brina
-//! semplice ([`amiga::FROST_SIMPLE`]), in tutti i fotogrammi dei modelli (aperto, aperto per 2/3 e per 1/3,
-//! bocciolo, girato di 30° e di 60°), scrive in `<uscita>`:
+//! For every flower of the four seasons of the Japanese garden, for the frost and for the simple
+//! frost ([`amiga::FROST_SIMPLE`]), in all the masters' frames (open, open by 2/3 and by 1/3, bud,
+//! turned by 30° and by 60°), writes into `<out>`:
 //!
-//! - `svg/<gruppo>/<fiore>/<fotogramma>.svg`: i petali del rig come curve di Bézier, nelle pose del
-//!   renderer, con la sfumatura base, corpo e punta dello shader, il bordo da acquerello e la luce da
-//!   in alto a sinistra. **Le pennellate dello shader del desktop non ci sono**: sono una texture,
-//!   e un SVG non la porta. La luce è un bianco trasparente che si somma con `mix-blend-mode:
-//!   plus-lighter`, come nello shader; chi non conosce il modo lo stende sopra, appena più tenue.
-//! - `png-1024/<gruppo>/<fiore>/<fotogramma>.png`: lo stesso fiore disegnato dal renderer, con le
-//!   pennellate, in una tessera di 1024 pixel con l'alfa: il vettoriale reso grande.
-//! - `brina-160.png` e `brina-semplice-160.png`: le due brine come i vecchi modelli da 160 pixel
-//!   di `assets/art/amiga`, in tessere di 160 pixel con l'alfa, aperte.
-//! - `index.json`: una voce per fiore e fotogramma, con la stagione, il posto, il nome, il rig
-//!   (`catalogo`, `amiga` o `brina`) e i percorsi.
+//! - `svg/<group>/<flower>/<frame>.svg`: the rig's petals as Bézier curves, in the renderer's
+//!   poses, with the shader's base, body and tip gradient, the watercolour edge and the light from
+//!   the top left. **The brush strokes of the desktop shader are not there**: they are a texture,
+//!   and an SVG does not carry it. The light is a transparent white added with `mix-blend-mode:
+//!   plus-lighter`, as in the shader; a viewer that does not know the mode lays it on top, a
+//!   little fainter.
+//! - `png-1024/<group>/<flower>/<frame>.png`: the same flower drawn by the renderer, with the
+//!   brush strokes, in a 1024-pixel tile with alpha: the vector version made large.
+//! - `frost-160.png` and `frost-simple-160.png`: the two frosts like the old 160-pixel masters of
+//!   `assets/art/amiga`, in 160-pixel tiles with alpha, open.
+//! - `index.json`: one entry per flower and frame, with the season, the place, the name, the rig
+//!   (`catalogue`, `amiga` or `frost`) and the paths.
 //!
-//! La geometria è quella dei vecchi modelli di 160 pixel dell'esempio `amiga`, che ora disegna
-//! modelli tondi da 1280 e stringe riducendo: la tessera è di 160 unità,
-//! il fiore sta al centro, stretto di 15/16 in orizzontale nelle sue unità, prima di girare, e
-//! lascia il posto al contorno. Per i fiori che l'Amiga semplifica ([`amiga::small`]) ci sono
-//! tutti e due i rig: quello del catalogo, del desktop, e quello dell'Amiga.
+//! The geometry is that of the old 160-pixel masters of the `amiga` example, which now draws round
+//! masters at 1280 and squeezes while reducing: the tile is 160 units, the flower sits in the
+//! centre, squeezed by 15/16 horizontally in its own units, before turning, and leaves room for
+//! the outline. For the flowers the Amiga simplifies ([`amiga::small`]) there are both rigs: the
+//! catalogue's, the desktop's, and the Amiga's.
 //!
-//! `cargo run --release -p hirahira_render --example amiga_vector -- <uscita>`
+//! `cargo run --release -p hirahira_render --example amiga_vector -- <out>`
 
 #[path = "amiga_masters.rs"]
-#[allow(dead_code, reason = "dei modelli serve solo il disegno delle tessere")]
+#[allow(dead_code, reason = "of the masters only the drawing of the tiles is needed")]
 mod masters;
 
 use std::fmt::Write as _;
@@ -39,26 +40,27 @@ use hirahira_render::{Affine, Look, Rigs};
 
 use masters::{FRAMES, Frame, Tile, amiga};
 
-/// Il lato della tessera, in unità dell'SVG: quello dei modelli di `assets/art/amiga`.
+/// The side of the tile, in SVG units: that of the masters in `assets/art/amiga`.
 const TILE: f32 = 160.0;
-/// Il lato della tessera disegnata dal renderer per riferimento.
+/// The side of the tile drawn by the renderer for reference.
 const LARGE: u32 = 1024;
-/// Il raggio del fiore nella tessera: `FLOWER_RADIUS` del renderer per la tessera, con il posto
-/// per il contorno.
+/// The radius of the flower in the tile: the renderer's `FLOWER_RADIUS` for the tile, with room
+/// for the outline.
 const RADIUS: f32 = 0.47 * TILE * amiga::ROOM;
-/// I nomi dei fotogrammi, nell'ordine di [`FRAMES`].
-const FRAME_NAMES: [&str; 6] = ["aperto", "aperto-2-3", "aperto-1-3", "bocciolo", "girato-30", "girato-60"];
+/// The names of the frames, in the order of [`FRAMES`].
+const FRAME_NAMES: [&str; 6] = ["open", "open-2-3", "open-1-3", "bud", "turned-30", "turned-60"];
 
-/// Dallo shader dei petali (`petal.wgsl`): dove la sfumatura passa dalla base al corpo, la luce da
-/// in alto a sinistra e il bordo da acquerello.
+/// From the petal shader (`petal.wgsl`): where the gradient passes from the base to the body, the
+/// light from the top left and the watercolour edge.
 const MIDDLE: f32 = 0.45;
 const HIGHLIGHT: f32 = 0.16;
-/// Il bordo che si scurisce verso la base, in tre fasce dall'esterno: metà larghezza in unità del
-/// petalo e opacità. Approssimano la fascia tenue (0,28 che si spegne in 0,08) e la riga scura
-/// (0,65 fino a 0,014, spenta a 0,035): mescolate una sull'altra danno 0,24 a 0,02 e 0,65 sull'orlo.
+/// The edge that darkens towards the base, in three bands from the outside: half width in petal
+/// units and opacity. They approximate the faint band (0.28 fading out by 0.08) and the dark line
+/// (0.65 up to 0.014, gone by 0.035): blended one over the other they give 0.24 at 0.02 and 0.65
+/// on the rim.
 const RIM: [(f32, f32); 3] = [(0.08, 0.044), (0.04, 0.2), (0.0245, 0.542)];
 
-/// Un fiore da esportare: dove va, con che rig e con quali colori dei petali.
+/// A flower to export: where it goes, with which rig and with which petal colours.
 struct Entry {
     group: String,
     slug: String,
@@ -68,22 +70,22 @@ struct Entry {
     kind: &'static str,
     rig: &'static Rig,
     petals: Palette,
-    /// Come lo disegna il renderer: l'immagine e i rig che le danno forma.
+    /// How the renderer draws it: the image and the rigs that give it its shape.
     image: Image,
     rigs: Rigs,
     season_value: Season,
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let out = PathBuf::from(std::env::args().nth(1).ok_or("manca la cartella")?);
+    let out = PathBuf::from(std::env::args().nth(1).ok_or("missing folder")?);
     std::fs::create_dir_all(&out)?;
     let entries = entries();
     let mut index = String::from(
-        "{\n  \"nota\": \"Rig del renderer in SVG, nella geometria dei modelli di 160 pixel (stretti di \
-         15/16, col posto per il contorno). Ci sono la sfumatura base/corpo/punta, il bordo da acquerello \
-         e la luce da in alto a sinistra (mix-blend-mode plus-lighter). Non ci sono le pennellate dello \
-         shader del desktop, che sono una texture: le ha solo png_1024, disegnato dal renderer.\",\n  \
-         \"voci\": [\n",
+        "{\n  \"note\": \"The renderer's rigs as SVG, in the geometry of the 160-pixel masters (squeezed by \
+         15/16, with room for the outline). They have the base/body/tip gradient, the watercolour edge \
+         and the light from the top left (mix-blend-mode plus-lighter). They do not have the brush strokes \
+         of the desktop shader, which are a texture: only png_1024, drawn by the renderer, has them.\",\n  \
+         \"entries\": [\n",
     );
     let mut first = true;
     for entry in &entries {
@@ -98,8 +100,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             let slot = entry.slot.map_or_else(|| "null".to_owned(), |slot| slot.to_string());
             write!(
                 index,
-                "    {{\"stagione\": \"{}\", \"posto\": {slot}, \"fiore\": \"{}\", \"rig\": \"{}\", \
-                 \"fotogramma\": \"{frame_name}\", \"svg\": \"{svg_path}\", \"png_1024\": \"{png_path}\"}}",
+                "    {{\"season\": \"{}\", \"place\": {slot}, \"flower\": \"{}\", \"rig\": \"{}\", \
+                 \"frame\": \"{frame_name}\", \"svg\": \"{svg_path}\", \"png_1024\": \"{png_path}\"}}",
                 entry.season, entry.name, entry.kind
             )?;
         }
@@ -111,8 +113,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
-/// I fiori da esportare: per ogni stagione i sei del catalogo, poi quelli che l'Amiga semplifica,
-/// poi la brina e la brina semplice.
+/// The flowers to export: for every season the six of the catalogue, then those the Amiga
+/// simplifies, then the frost and the simple frost.
 fn entries() -> Vec<Entry> {
     let mut entries = Vec::new();
     let seasons: Vec<Season> = Season::all().filter(|season| season.arena_index() == 0).collect();
@@ -122,7 +124,7 @@ fn entries() -> Vec<Entry> {
             let blossom = Blossom::new(*season, variety);
             let name = blossom.flower().name.to_owned();
             let kinds: [(&'static str, Rigs); 2] =
-                [("catalogo", hirahira_render::catalogue), ("amiga", amiga::small)];
+                [("catalogue", hirahira_render::catalogue), ("amiga", amiga::small)];
             for (kind, rigs) in kinds {
                 let rig = rigs(blossom);
                 if kind == "amiga" && core::ptr::eq::<Rig>(rig, hirahira_render::catalogue(blossom)) {
@@ -148,15 +150,15 @@ fn entries() -> Vec<Entry> {
     let first = seasons[0];
     let Look::Rig(frost, palette) = hirahira_render::look(Image::Frost, first, hirahira_render::catalogue)
     else {
-        unreachable!("la brina è un rig");
+        unreachable!("the frost is a rig");
     };
     entries.push(Entry {
-        group: "brina".to_owned(),
-        slug: "brina".to_owned(),
-        season: "tutte".to_owned(),
+        group: "frost".to_owned(),
+        slug: "frost".to_owned(),
+        season: "all".to_owned(),
         slot: None,
-        name: "brina".to_owned(),
-        kind: "brina",
+        name: "frost".to_owned(),
+        kind: "frost",
         rig: frost,
         petals: palette,
         image: Image::Frost,
@@ -164,12 +166,12 @@ fn entries() -> Vec<Entry> {
         season_value: first,
     });
     entries.push(Entry {
-        group: "brina".to_owned(),
-        slug: "brina-semplice".to_owned(),
-        season: "tutte".to_owned(),
+        group: "frost".to_owned(),
+        slug: "frost-simple".to_owned(),
+        season: "all".to_owned(),
         slot: None,
-        name: "brina semplice".to_owned(),
-        kind: "brina",
+        name: "simple frost".to_owned(),
+        kind: "frost",
         rig: &amiga::FROST_SIMPLE,
         petals: amiga::FROST_SIMPLE.palette,
         image: Image::Blossom(Variety::First),
@@ -179,7 +181,7 @@ fn entries() -> Vec<Entry> {
     entries
 }
 
-/// Il nome senza accenti e senza spazi, per i percorsi.
+/// The name without accents and without spaces, for the paths.
 fn slug(name: &str) -> String {
     name.chars()
         .map(|letter| match letter {
@@ -194,9 +196,9 @@ fn slug(name: &str) -> String {
         .collect()
 }
 
-/// Dalle unità del fiore a quelle della tessera, per il fotogramma: stretto di 15/16, girato, poi
-/// grande [`RADIUS`] con y verso il basso, al centro della tessera. Come lo sprite dell'esempio
-/// `amiga`: la stretta viene prima della rotazione.
+/// From the flower's units to the tile's, for the frame: squeezed by 15/16, turned, then
+/// [`RADIUS`] large with y down, in the centre of the tile. Like the sprite of the `amiga`
+/// example: the squeeze comes before the rotation.
 fn tile_transform(frame: Frame) -> Affine {
     Affine::translation(TILE / 2.0, TILE / 2.0)
         .then(Affine::scale(RADIUS, -RADIUS))
@@ -204,19 +206,19 @@ fn tile_transform(frame: Frame) -> Affine {
         .then(Affine::scale(amiga::PAL_SQUEEZE, 1.0))
 }
 
-/// L'SVG di un fiore in un fotogramma.
+/// The SVG of a flower in a frame.
 fn svg(entry: &Entry, frame: Frame, frame_name: &str) -> String {
     let tile = tile_transform(frame);
     let mut defs = String::new();
     let mut body = String::new();
-    // La luce da in alto a sinistra, nelle unità della tessera: 0 dove `toward` vale -0,99, il
-    // massimo dove vale 1,41, lungo la diagonale. È un bianco trasparente: sommato con
-    // `plus-lighter` aggiunge al colore proprio la luce dello shader; chi non conosce il modo lo
-    // stende sopra, e il fiore schiarisce appena meno.
+    // The light from the top left, in tile units: 0 where `toward` is -0.99, the maximum where it
+    // is 1.41, along the diagonal. It is a transparent white: added with `plus-lighter` it adds
+    // exactly the shader's light to the colour; a viewer that does not know the mode lays it on
+    // top, and the flower lightens a little less.
     let at = |toward: f32| TILE / 2.0 - RADIUS * toward / core::f32::consts::SQRT_2;
     let _ = writeln!(
         defs,
-        "<linearGradient id=\"luce\" gradientUnits=\"userSpaceOnUse\" x1=\"{0:.3}\" y1=\"{0:.3}\" \
+        "<linearGradient id=\"light\" gradientUnits=\"userSpaceOnUse\" x1=\"{0:.3}\" y1=\"{0:.3}\" \
          x2=\"{1:.3}\" y2=\"{1:.3}\"><stop offset=\"0\" stop-color=\"#fff\" stop-opacity=\"0\"/>\
          <stop offset=\"1\" stop-color=\"#fff\" stop-opacity=\"{HIGHLIGHT}\"/></linearGradient>",
         at(-0.99),
@@ -277,20 +279,20 @@ fn svg(entry: &Entry, frame: Frame, frame_name: &str) -> String {
         let _ = writeln!(
             body,
             "  <g clip-path=\"url(#c{number})\" style=\"mix-blend-mode:plus-lighter\"><rect width=\"{TILE}\" \
-             height=\"{TILE}\" fill=\"url(#luce)\"/></g>\n</g>"
+             height=\"{TILE}\" fill=\"url(#light)\"/></g>\n</g>"
         );
     }
     format!(
         "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{TILE}\" height=\"{TILE}\" viewBox=\"0 0 {TILE} {TILE}\">\n\
          <title>{} ({}), {frame_name}</title>\n\
-         <desc>Rig del renderer di HiraHira nella geometria dei modelli Amiga da 160 pixel. Senza le pennellate \
-         dello shader del desktop: sono una texture e non stanno in un SVG.</desc>\n\
+         <desc>HiraHira's renderer rig in the geometry of the 160-pixel Amiga masters. Without the brush \
+         strokes of the desktop shader: they are a texture and do not fit in an SVG.</desc>\n\
          <defs>\n{defs}</defs>\n{body}</svg>\n",
         entry.name, entry.kind
     )
 }
 
-/// Il contorno come dati di un percorso SVG, in unità del petalo.
+/// The outline as SVG path data, in petal units.
 fn path(start: [f32; 2], segments: &[Segment]) -> String {
     let mut data = format!("M{:.4} {:.4}", start[0], start[1]);
     for segment in segments {
@@ -323,7 +325,7 @@ fn write_file(path: &Path, bytes: &[u8]) -> Result<(), Box<dyn std::error::Error
     Ok(())
 }
 
-/// Ogni fiore in ogni fotogramma, disegnato dal renderer in tessere di [`LARGE`] pixel.
+/// Every flower in every frame, drawn by the renderer in tiles of [`LARGE`] pixels.
 fn render_large(out: &Path, entries: &[Entry]) -> Result<(), Box<dyn std::error::Error>> {
     let window = masters::window(LARGE);
     for entry in entries {
@@ -340,19 +342,19 @@ fn render_large(out: &Path, entries: &[Entry]) -> Result<(), Box<dyn std::error:
     Ok(())
 }
 
-/// Le due brine aperte come i vecchi modelli di `assets/art/amiga`: tessere di 160 pixel,
-/// disegnate a quella misura.
+/// The two open frosts like the old masters of `assets/art/amiga`: 160-pixel tiles, drawn at
+/// that size.
 #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "160")]
 fn render_small(out: &Path) -> Result<(), Box<dyn std::error::Error>> {
     let side = TILE as u32;
     let window = masters::window(side);
-    let season = Season::all().next().ok_or("nessuna stagione")?;
+    let season = Season::all().next().ok_or("no season")?;
     let open = [Tile { image: Image::Frost, frame: FRAMES[0], column: 0, row: 0 }];
     let frost = masters::draw_at(season, hirahira_render::catalogue, &open, window, (side, 1))?;
-    save(&out.join("brina-160.png"), &frost[0], side)?;
+    save(&out.join("frost-160.png"), &frost[0], side)?;
     let open = [Tile { image: Image::Blossom(Variety::First), frame: FRAMES[0], column: 0, row: 0 }];
     let simple = masters::draw_at(season, amiga::frost_simple, &open, window, (side, 1))?;
-    save(&out.join("brina-semplice-160.png"), &simple[0], side)?;
+    save(&out.join("frost-simple-160.png"), &simple[0], side)?;
     Ok(())
 }
 

@@ -1,4 +1,4 @@
-#![allow(clippy::float_cmp, reason = "i valori attesi sono calcolati con le stesse operazioni")]
+#![allow(clippy::float_cmp, reason = "the expected values are computed with the same operations")]
 
 use super::*;
 
@@ -67,17 +67,17 @@ use hirahira_game::{Background, Bloom, Morph, Tint};
 
 use crate::rig::Shape;
 
-/// Le stagioni del giardino giapponese.
+/// The seasons of the Japanese garden.
 const SPRING: Season = japan(0);
 const AUTUMN: Season = japan(2);
 const WINTER: Season = japan(3);
 
-/// La stagione `index` del giardino giapponese.
+/// Season `index` of the Japanese garden.
 const fn japan(index: usize) -> Season {
     Season::new(0, index).unwrap()
 }
 
-/// In primavera: la forsizia sotto e il sakura sopra.
+/// In spring: the forsythia below and the sakura above.
 const SAKURA_PAIR: PairKinds = PairKinds { pivot: Variety::First, satellite: Variety::Fifth };
 
 fn close(left: f32, right: f32) -> bool {
@@ -112,7 +112,7 @@ fn petals_of(frame: &Frame, batch: &Batch) -> Vec<Petal> {
     frame.petals[batch.instances.start as usize..batch.instances.end as usize].to_vec()
 }
 
-/// I petali disegnati con il ritaglio del campo.
+/// The petals drawn with the field's clip.
 fn board_petals(frame: &Frame) -> Vec<Petal> {
     let board =
         frame.batches.iter().filter(|batch| matches!(batch.draw, Draw::Petals(_)) && batch.clip.is_some());
@@ -131,15 +131,15 @@ fn rig_elements(rig: &Rig) -> usize {
     rig.elements()
 }
 
-/// Il rig dell'immagine in primavera, la stagione delle scene di questi test.
+/// The image's rig in spring, the season of the scenes in these tests.
 fn image_rig(image: Image) -> &'static Rig {
     match rig::look(image, SPRING, rig::catalogue) {
         Look::Rig(rig, _) => rig,
-        Look::Silhouette(_) => panic!("una sagoma non ha rig"),
+        Look::Silhouette(_) => panic!("a silhouette has no rig"),
     }
 }
 
-/// I petali disegnati senza ritaglio, sopra a tutto.
+/// The petals drawn without a clip, above everything.
 fn loose_petals(frame: &Frame) -> Vec<Petal> {
     let loose =
         frame.batches.iter().filter(|batch| matches!(batch.draw, Draw::Petals(_)) && batch.clip.is_none());
@@ -178,11 +178,11 @@ fn a_settled_season_draws_the_garden_the_scroll_its_ink_the_board_the_mist_and_t
     assert_eq!(total(|draw| matches!(draw, Draw::Sprites(_))), frame.instances.len());
     assert_eq!(total(|draw| matches!(draw, Draw::Petals(_) | Draw::Ink(_))), frame.petals.len());
     assert_eq!(total(|draw| matches!(draw, Draw::Ornaments)), frame.ornaments.len());
-    // Il rotolo e la tavoletta sotto i fiori, la foschia sopra.
+    // The scroll and the tablet under the flowers, the mist above.
     let background = scene(Vec::new()).background;
     assert_eq!(frame.ornaments.len(), mount::behind(&layout(), &background).len() + 1);
     assert_eq!(frame.ornaments.last(), Some(&mount::mist(&layout(), &background)));
-    // I segni a mano, lo stelo e le anteprime: due forsizie e due sakura vettoriali.
+    // The hand-drawn marks, the stem and the previews: two vector forsythias and two vector sakura.
     let marks = mount::scroll_marks(&layout(), &background).len()
         + mount::tablet_marks(&layout(), &background, 8).len();
     let preview = 2 * elements(Variety::First) + 2 * elements(Variety::Fifth);
@@ -199,7 +199,7 @@ fn a_changing_season_fades_the_new_garden_over_the_old() {
     assert_eq!(frame.batches[1].draw, Draw::Sprites(Texture::Background(SPRING)));
     assert_eq!(frame.instances[0].colour, [1.0; 4]);
     assert_eq!(frame.instances[1].colour, [0.25; 4]);
-    assert!(draws(&frame).iter().all(|(_, clipped)| !clipped), "nessuno sprite, nessun gruppo del campo");
+    assert!(draws(&frame).iter().all(|(_, clipped)| !clipped), "no sprites, no field batch");
 }
 
 #[test]
@@ -236,7 +236,7 @@ fn a_quarter_turn_swaps_the_axes() {
     let flat = board_petals(&Frame::new(&scene(vec![turned]), &layout()))[0];
     turned.rotation = FRAC_PI_2;
     let stem = board_petals(&Frame::new(&scene(vec![turned]), &layout()))[0];
-    // Lo stelo punta a destra; girato di un quarto punta in alto.
+    // The stem points right; turned a quarter it points up.
     assert!(flat.y_axis[0] > 0.0 && close(flat.y_axis[1], 0.0));
     assert!(close(stem.y_axis[0], 0.0) && close(stem.y_axis[1], flat.y_axis[0]));
 }
@@ -251,7 +251,7 @@ fn a_ghost_is_one_faint_silhouette_as_large_as_its_blossom() {
     assert_eq!((board.draw, board.instances.len()), (Draw::Petals(Form::Silhouette(nemophila)), 1));
     let silhouette = frame.petals[board.instances.start as usize];
     let flower = board_petals(&frame)[1];
-    assert_eq!(silhouette.radius, flower.radius, "grande quanto il fiore");
+    assert_eq!(silhouette.radius, flower.radius, "as big as the flower");
     assert_eq!(
         (silhouette.x_axis, silhouette.y_axis, silhouette.origin),
         ([1.0, 0.0], [0.0, 1.0], [0.0, 0.0])
@@ -262,7 +262,7 @@ fn a_ghost_is_one_faint_silhouette_as_large_as_its_blossom() {
         [rgb(palette.base)[0], rgb(palette.base)[1], rgb(palette.base)[2], GHOST_OPACITY * 0.5]
     );
     assert_eq!(silhouette.middle[..3], rgb(palette.middle));
-    assert_eq!(silhouette.tip[..3], rgb(palette.middle), "un colore solo, con il bordo della base");
+    assert_eq!(silhouette.tip[..3], rgb(palette.middle), "a single colour, with the edge of the base");
     assert_eq!(
         (silhouette.middle[3], silhouette.tip[3], silhouette.shine),
         (GHOST_BRUSH, EDGE_STRENGTH, NO_SHINE)
@@ -279,14 +279,14 @@ fn flying_petals_take_the_colours_of_their_blossom_outside_the_board_clip() {
     assert_eq!(
         overlay.iter().map(|batch| (batch.draw, batch.clip, batch.instances.len())).collect::<Vec<_>>(),
         [(petal(Shape::Leaf), None, 1), (petal(Shape::Round), None, 1)],
-        "le forme oltre l'ultima tengono l'ultima"
+        "shapes past the last one keep the last one"
     );
     let [blossom, frost] = [0, 1].map(|batch| frame.petals[overlay[batch].instances.start as usize]);
     let palette = image_rig(Image::Blossom(Variety::Third)).palette;
     assert_eq!(blossom.base, [rgb(palette.base)[0], rgb(palette.base)[1], rgb(palette.base)[2], 0.5]);
     assert_eq!(blossom.tip[..3], rgb(palette.tip));
     assert_eq!(frost.middle[..3], rgb(image_rig(Image::Frost).palette.middle));
-    // Il petalo è centrato sul suo sprite: la sua metà sta nel centro.
+    // The petal is centred on its sprite: its middle is at the centre.
     let middle =
         Affine { x_axis: blossom.x_axis, y_axis: blossom.y_axis, origin: blossom.origin }.apply([0.0, 0.5]);
     assert!(close(middle[0], 0.0) && close(middle[1], 0.0));
@@ -300,7 +300,7 @@ fn a_sparkle_is_a_burst_of_plain_stars_over_everything() {
     let preview = 2 * elements(Variety::First) + 2 * elements(Variety::Fifth);
     assert_eq!(stars.len(), preview + sparkle);
     let stars = &stars[preview..];
-    assert!(stars.iter().all(|star| star.middle[3] == 0.0 && star.tip[3] == 0.0), "lisce, senza bordo");
+    assert!(stars.iter().all(|star| star.middle[3] == 0.0 && star.tip[3] == 0.0), "smooth, without an edge");
     assert!(frame.batches.iter().any(|batch| batch.draw == petal(Shape::Star) && batch.clip.is_none()));
 }
 
@@ -309,7 +309,7 @@ fn the_wind_peels_frost_like_a_blossom() {
     let still = board_petals(&Frame::new(&scene(vec![sprite(Image::Frost, 2.5, 2.5)]), &layout()));
     let peeled = Sprite { bloom: Bloom { peel: 0.3, ..Bloom::OPEN }, ..sprite(Image::Frost, 2.5, 2.5) };
     let frame = Frame::new(&scene(vec![peeled]), &layout());
-    assert!(board_petals(&frame).is_empty(), "mentre si sfoglia vola sopra a tutto");
+    assert!(board_petals(&frame).is_empty(), "while it is stripped it flies above everything");
     let preview = 2 * elements(Variety::First) + 2 * elements(Variety::Fifth);
     let flying = &loose_petals(&frame)[preview..];
     assert!(flying.iter().zip(&still).any(|(petal, rest)| petal.origin[0] > rest.origin[0] + 0.5));
@@ -335,7 +335,7 @@ fn the_preview_shows_the_next_pair_larger_than_the_one_after() {
     let size = |petal: &Petal| petal.x_axis[0];
     assert_eq!(petals.len(), 2 * flower);
     assert!(size(&petals[flower]) > 0.0);
-    assert!(close(size(&petals[0]) * 0.7 / 0.9, size(&petals[flower])), "la coppia dopo è più piccola");
+    assert!(close(size(&petals[0]) * 0.7 / 0.9, size(&petals[flower])), "the pair after it is smaller");
     assert_eq!(
         petals[0].base[..3],
         image_rig(Image::Blossom(Variety::First)).palette.base.map(|value| f32::from(value) / 255.0)
@@ -344,7 +344,7 @@ fn the_preview_shows_the_next_pair_larger_than_the_one_after() {
         petals[forsythia].base[..3],
         image_rig(Image::Blossom(Variety::Fifth)).palette.base.map(|value| f32::from(value) / 255.0)
     );
-    assert!(petals[forsythia].centre[1] > petals[0].centre[1], "il secondo fiore sta sopra");
+    assert!(petals[forsythia].centre[1] > petals[0].centre[1], "the second flower is above");
 }
 
 #[test]
@@ -401,10 +401,10 @@ fn a_blossom_becomes_the_petals_of_its_rig_in_order_inside_the_board() {
     assert!(
         close(petals[0].radius[0], radius * 2.0 / 1600.0) && close(petals[0].radius[1], radius * 2.0 / 900.0)
     );
-    // Il primo petalo punta in alto.
+    // The first petal points up.
     assert!(close(petals[0].y_axis[0], 0.0) && close(petals[0].y_axis[1], 1.0));
     let seeds: Vec<[f32; 2]> = petals.iter().map(|petal| petal.brush).collect();
-    assert_ne!(seeds[0], seeds[1], "ogni petalo ha le sue pennellate");
+    assert_ne!(seeds[0], seeds[1], "each petal has its own brush strokes");
 }
 
 #[test]
@@ -418,7 +418,7 @@ fn petals_get_the_brush_and_the_rim_while_the_centre_stays_smooth() {
 
 #[test]
 fn painted_leaves_get_the_brush_and_the_rim_in_their_own_colours() {
-    // L'asebi ha le foglie dipinte, verdi, sopra alle campanelle bianche.
+    // The asebi has painted leaves, green, above the white bells.
     let petals = board_petals(&Frame::new(&scene(vec![blossom(Variety::Fourth, 1.0, 1.0)]), &layout()));
     let Fill::Painted(leaf) = image_rig(Image::Blossom(Variety::Fourth)).whorls[0].fill else { panic!() };
     assert_eq!(petals[0].middle[..3], rgb(leaf.middle));
@@ -438,7 +438,7 @@ fn a_blossom_turns_stretches_and_takes_the_tint_of_its_sprite_and_season() {
     let mut autumn = scene(vec![turned]);
     autumn.background.tint = [0.5, 1.0, 1.0];
     let petals = board_petals(&Frame::new(&autumn, &layout()));
-    // Schiacciato a metà altezza, poi girato di un quarto: la punta del primo petalo va a sinistra.
+    // Squashed to half height, then turned a quarter: the tip of the first petal goes left.
     assert!(close(petals[0].y_axis[0], -0.5) && close(petals[0].y_axis[1], 0.0));
     let [red, green, blue] =
         image_rig(Image::Blossom(Variety::Second)).palette.tip.map(|value| f32::from(value) / 255.0);
@@ -451,7 +451,7 @@ fn a_blossom_the_wind_peels_flies_over_everything_outside_the_board() {
     let peeled = |peel| Sprite { bloom: Bloom { peel, ..Bloom::OPEN }, ..blossom(Variety::Fifth, 5.5, 1.0) };
     let frame = Frame::new(&scene(vec![peeled(0.0), peeled(0.3), peeled(1.0)]), &layout);
     let whole = elements(Variety::Fifth);
-    assert_eq!(board_petals(&frame).len(), whole, "il fiore intatto resta nel campo");
+    assert_eq!(board_petals(&frame).len(), whole, "the intact flower stays in the field");
     let loose: Vec<Petal> = frame
         .batches
         .iter()
@@ -462,12 +462,12 @@ fn a_blossom_the_wind_peels_flies_over_everything_outside_the_board() {
     assert_eq!(
         loose.len(),
         preview + whole,
-        "l'anteprima, il fiore che si sfoglia e niente del fiore volato via"
+        "the preview, the flower being stripped and nothing of the flower that flew away"
     );
-    assert!(loose.iter().all(|petal| petal.base[3] > 0.0), "i petali svaniti non si disegnano");
+    assert!(loose.iter().all(|petal| petal.base[3] > 0.0), "faded petals are not drawn");
     let right_edge = (layout.board.x + layout.board.width) / layout.window.width * 2.0 - 1.0;
     let beyond = |petal: &Petal| petal.centre[0] + petal.origin[0] * petal.radius[0] > right_edge;
-    assert!(loose.iter().any(beyond), "i petali in volo escono dal campo senza essere tagliati");
+    assert!(loose.iter().any(beyond), "flying petals leave the field without being clipped");
 }
 
 #[test]
@@ -479,14 +479,14 @@ fn a_shine_crosses_only_the_petals_of_its_blossom() {
     assert!(shine(None).iter().all(|petal| petal.shine == NO_SHINE));
     let start = shine(Some(0.0));
     assert!(start[..5].iter().all(|petal| close(petal.shine, SHINE_PATH.0)));
-    assert!(start[5..].iter().all(|petal| petal.shine == NO_SHINE), "il centro resta in ombra");
+    assert!(start[5..].iter().all(|petal| petal.shine == NO_SHINE), "the centre stays in shadow");
     assert!(shine(Some(1.0))[..5].iter().all(|petal| close(petal.shine, SHINE_PATH.1)));
     assert!(shine(Some(0.5))[..5].iter().all(|petal| close(petal.shine, 0.5)));
 }
 
 #[test]
 fn neighbouring_blossoms_of_the_same_shape_share_one_draw() {
-    // Il crisantemo d'autunno è fatto solo di squame.
+    // The autumn chrysanthemum is made only of scales.
     let sprites = vec![blossom(Variety::First, 0.5, 0.5), blossom(Variety::First, 1.5, 0.5)];
     let mut autumn = scene(sprites);
     autumn.background.season = AUTUMN;
@@ -509,33 +509,33 @@ fn a_paused_scene_fades_every_colour_towards_its_grey() {
     let grey = Frame::new(&Scene { grey: 1.0, ..scene(sprites.clone()) }, &layout);
     let half = Frame::new(&Scene { grey: 0.5, ..scene(sprites) }, &layout);
     assert!(coloured.instances.iter().all(|instance| instance.grey == 0.0));
-    assert!(grey.instances.iter().all(|instance| instance.grey == 1.0), "lo sfondo si spegne nello shader");
+    assert!(grey.instances.iter().all(|instance| instance.grey == 1.0), "the backdrop fades in the shader");
     assert!(coloured.ornaments.iter().all(|ornament| ornament.grey == 0.0));
-    assert!(grey.ornaments.iter().all(|ornament| ornament.grey == 1.0), "anche il rotolo, nel suo shader");
+    assert!(grey.ornaments.iter().all(|ornament| ornament.grey == 1.0), "the scroll too, in its shader");
     let spread = |colour: [f32; 4]| {
         let [red, green, blue, _] = colour;
         red.max(green).max(blue) - red.min(green).min(blue)
     };
     let colourful = coloured.petals.iter().map(|petal| spread(petal.middle)).fold(0.0, f32::max);
-    assert!(colourful > 0.2, "il fiore ha colore");
+    assert!(colourful > 0.2, "the flower has colour");
     for petal in &grey.petals {
         for colour in
             [petal.base, petal.middle, petal.tip, [petal.light[0], petal.light[1], petal.light[2], 0.0]]
         {
-            assert!(spread(colour) < 1e-5, "in pausa è tutto grigio");
+            assert!(spread(colour) < 1e-5, "when paused everything is grey");
         }
     }
     let halfway = half.petals.iter().map(|petal| spread(petal.middle)).fold(0.0, f32::max);
-    assert!((halfway - colourful / 2.0).abs() < 1e-4, "a metà il colore è dimezzato");
+    assert!((halfway - colourful / 2.0).abs() < 1e-4, "halfway the colour is halved");
     let alpha = |frame: &Frame| frame.petals.iter().map(|petal| petal.base[3]).collect::<Vec<_>>();
-    assert_eq!(alpha(&coloured), alpha(&grey), "l'opacità non cambia");
+    assert_eq!(alpha(&coloured), alpha(&grey), "the opacity does not change");
 }
 
-/// Il menu dell'avvio, srotolato del tutto.
+/// The start menu, fully unrolled.
 fn menu_view() -> hirahira_game::MenuView {
     let mut menu = hirahira_game::Menu::new(hirahira_game::Settings::default());
     menu.advance(core::time::Duration::from_secs(1));
-    menu.view().expect("il menu si vede")
+    menu.view().expect("the menu is visible")
 }
 
 #[test]
@@ -556,27 +556,27 @@ fn the_menu_hangs_in_front_of_the_paused_scene_in_full_colour() {
     let view = menu_view();
     let alone = Frame::new(&paused, &layout);
     let frame = Frame::with_menu(&paused, &layout, &Backdrops::HUNG, Some(&view));
-    assert_eq!(frame.batches[..alone.batches.len()], alone.batches[..], "prima la scena, com'era");
+    assert_eq!(frame.batches[..alone.batches.len()], alone.batches[..], "first the scene, as it was");
     let drawing = menu::draw(&layout, &paused.background, &view);
     let menu_batches = &frame.batches[alone.batches.len()..];
     let start = u32::try_from(alone.ornaments.len()).unwrap();
     let behind = u32::try_from(drawing.behind.len()).unwrap();
     let expected =
         Batch { draw: Draw::Ornaments, clip: Some(drawing.reveal), instances: start..start + behind };
-    assert_eq!(menu_batches[0], expected, "seta, carta e colonne, tagliate dal rullo");
+    assert_eq!(menu_batches[0], expected, "silk, paper and columns, cut by the roller");
     let ornaments = &frame.ornaments[alone.ornaments.len()..];
     assert_eq!(ornaments.len(), drawing.behind.len() + drawing.front.len());
-    assert!(ornaments.iter().all(|ornament| ornament.grey == 0.0), "il menu non è in pausa");
+    assert!(ornaments.iter().all(|ornament| ornament.grey == 0.0), "the menu is not paused");
     let last = menu_batches.last().unwrap();
-    assert_eq!((last.draw, last.clip), (Draw::Ink(Stroke::Cord), None), "per ultimo il cordino, intero");
+    assert_eq!((last.draw, last.clip), (Draw::Ink(Stroke::Cord), None), "the cord last, whole");
     let front = menu_batches.iter().rev().find(|batch| batch.draw == Draw::Ornaments).unwrap();
-    assert_eq!(front.clip, None, "bastone e rullo non si tagliano");
+    assert_eq!(front.clip, None, "rod and roller are not clipped");
     let flowers: Vec<&Batch> =
         menu_batches.iter().filter(|batch| matches!(batch.draw, Draw::Petals(_))).collect();
-    assert!(flowers.iter().all(|batch| batch.clip.is_some()), "fiori, petalo e coppia si tagliano");
+    assert!(flowers.iter().all(|batch| batch.clip.is_some()), "flowers, petal and pair are clipped");
     let menu_petals = &frame.petals[alone.petals.len()..];
     let tinted = menu_petals.iter().filter(|petal| petal.base[0] != petal.base[1]).count();
-    assert!(tinted > 0, "a colori");
+    assert!(tinted > 0, "in colour");
 }
 
 #[test]
@@ -598,15 +598,15 @@ fn the_flowers_of_the_menu_take_the_light_of_the_season() {
     );
 }
 
-/// Il rig di un fiore in una stagione.
+/// A flower's rig in a season.
 fn rig_in(blossom: Variety, season: Season) -> &'static Rig {
     match rig::look(Image::Blossom(blossom), season, rig::catalogue) {
         Look::Rig(rig, _) => rig,
-        Look::Silhouette(_) => panic!("un fiore ha un rig"),
+        Look::Silhouette(_) => panic!("a flower has a rig"),
     }
 }
 
-/// Una scena a metà del cambio dall'inverno alla primavera.
+/// A scene halfway through the change from winter to spring.
 fn changing(sprites: Vec<Sprite>) -> Scene {
     let background = Background { mix: 0.3, ..scene(Vec::new()).background };
     Scene { background, ..scene(sprites) }
@@ -646,10 +646,10 @@ fn the_ema_closes_and_changes_its_flowers_with_the_wave() {
     let petals = loose_petals(&frame);
     let old = rig_in(Variety::First, WINTER).elements() + rig_in(Variety::Fifth, WINTER).elements();
     let new = elements(Variety::First) + elements(Variety::Fifth);
-    assert_eq!(petals.len(), old + new, "la prima sede è ancora d'inverno, la seconda già di primavera");
+    assert_eq!(petals.len(), old + new, "the first slot is still winter, the second already spring");
     let still = loose_petals(&Frame::new(&scene(Vec::new()), &layout()));
     let centre = |petal: &Petal| petal.centre;
-    assert_eq!(centre(&petals[0]), centre(&still[0]), "il bocciolo resta nella sua sede");
+    assert_eq!(centre(&petals[0]), centre(&still[0]), "the bud stays in its slot");
     let ema = |morph: Morph| {
         loose_petals(&Frame::new(
             &Scene { preview_morph: [morph, Morph::DONE], ..scene(Vec::new()) },
@@ -657,9 +657,9 @@ fn the_ema_closes_and_changes_its_flowers_with_the_wave() {
         ))
     };
     let small = ema(Morph { scale: 0.6, ..Morph::DONE });
-    assert!(close(small[0].x_axis[0], 0.6 * still[0].x_axis[0]), "più piccolo");
+    assert!(close(small[0].x_axis[0], 0.6 * still[0].x_axis[0]), "smaller");
     assert!(close(small[0].y_axis[1], 0.6 * still[0].y_axis[1]));
-    assert_ne!(ema(Morph { open: 0.0, ..Morph::DONE }), still, "chiuso a bocciolo");
+    assert_ne!(ema(Morph { open: 0.0, ..Morph::DONE }), still, "closed into a bud");
 }
 
 #[test]
@@ -671,7 +671,7 @@ fn the_tablet_almost_vanishes_while_the_menu_unrolls_and_comes_back_as_it_rolls_
     let half = hirahira_game::MenuView { unrolled: 0.5, ..open.clone() };
     let frames =
         [None, Some(&half), Some(&open)].map(|view| Frame::with_menu(&scene, &layout, &backdrops, view));
-    // Gli ornamenti della tavoletta: il legno e le due sedi, prima di quelli del menu.
+    // The tablet's ornaments: the wood and the two slots, before the menu's.
     let tablet = |frame: &Frame| -> Vec<f32> {
         frame
             .ornaments
@@ -682,13 +682,13 @@ fn the_tablet_almost_vanishes_while_the_menu_unrolls_and_comes_back_as_it_rolls_
             .collect()
     };
     let [whole, halfway, gone] = frames.each_ref().map(tablet);
-    assert!(whole.iter().all(|opacity| *opacity == 1.0), "senza menu la tavoletta si vede tutta");
+    assert!(whole.iter().all(|opacity| *opacity == 1.0), "without a menu the tablet shows fully");
     assert!(halfway.iter().all(|opacity| close(*opacity, 1.0 - (1.0 - TABLET_UNDER_MENU) / 2.0)));
-    assert!(gone.iter().all(|opacity| close(*opacity, TABLET_UNDER_MENU)), "quasi svanita");
+    assert!(gone.iter().all(|opacity| close(*opacity, TABLET_UNDER_MENU)), "almost faded");
     let silk =
         |frame: &Frame| frame.ornaments.iter().find(|ornament| ornament.kind == Kind::Silk).unwrap().opacity;
-    assert_eq!(silk(&frames[2]), 1.0, "il rotolo del campo resta");
-    // Le anteprime e il punteggio svaniscono con lei; il cordino del rotolo no.
+    assert_eq!(silk(&frames[2]), 1.0, "the field scroll stays");
+    // The previews and the score fade with it; the scroll's cord does not.
     let petals = |frame: &Frame, draw: Draw| -> Vec<f32> {
         let batch = frame.batches.iter().find(|batch| batch.draw == draw).unwrap();
         petals_of(frame, batch).iter().map(|petal| petal.base[3]).collect()
@@ -696,7 +696,7 @@ fn the_tablet_almost_vanishes_while_the_menu_unrolls_and_comes_back_as_it_rolls_
     let (cords, brush) =
         (petals(&frames[0], Draw::Ink(Stroke::Cord)), petals(&frames[2], Draw::Ink(Stroke::Cord)));
     let scroll = mount::scroll_marks(&layout, &scene.background).len();
-    assert_eq!(cords[..scroll], brush[..scroll], "il cordino del rotolo non svanisce");
+    assert_eq!(cords[..scroll], brush[..scroll], "the scroll's cord does not fade");
     assert!(
         brush[scroll..]
             .iter()
@@ -725,28 +725,28 @@ fn the_words_of_the_menu_are_letters_in_ink_cut_by_the_roller() {
     let letters: Vec<&Batch> =
         frame.batches.iter().filter(|batch| matches!(batch.draw, Draw::Letter(_))).collect();
     assert_eq!(letters.iter().map(|batch| batch.instances.len()).sum::<usize>(), frame.prints.len());
-    assert!(letters.iter().all(|batch| batch.clip == Some(drawing.reveal)), "tagliate dal rullo");
-    assert_eq!(letters[0].draw, Draw::Letter(drawing.letters[0].glyph), "ogni lettera con il suo glifo");
+    assert!(letters.iter().all(|batch| batch.clip == Some(drawing.reveal)), "cut by the roller");
+    assert_eq!(letters[0].draw, Draw::Letter(drawing.letters[0].glyph), "each letter with its glyph");
     let window = layout.window;
     let (x, y) = (2.0 / window.width, 2.0 / window.height);
     for (print, letter) in frame.prints.iter().zip(&drawing.letters) {
         assert!(close(print.origin[0], letter.origin[0] * x - 1.0));
         assert!(close(print.origin[1], 1.0 - letter.origin[1] * y));
         assert!(close(print.em[0], letter.size * x) && close(print.em[1], letter.size * y));
-        assert_eq!(print.pixel, [x, y], "la frangia è larga un pixel");
+        assert_eq!(print.pixel, [x, y], "the fringe is one pixel wide");
         let [red, green, blue] = letter.colour;
         assert_eq!(print.ink, [red, green, blue, letter.opacity]);
         assert_eq!(print.grain[0], LETTER_GRAIN);
     }
     let seeds: Vec<[f32; 2]> = frame.prints.iter().map(|print| [print.grain[1], print.grain[2]]).collect();
-    assert_ne!(seeds[0], seeds[1], "ogni lettera ha la sua trama");
-    // Le lettere stanno sulla carta e sotto i fiori del menu.
+    assert_ne!(seeds[0], seeds[1], "each letter has its own grain");
+    // The letters sit on the paper and under the menu's flowers.
     let first_letter = frame.batches.iter().position(|batch| matches!(batch.draw, Draw::Letter(_))).unwrap();
     let first_flower = frame.batches.iter().rposition(|batch| matches!(batch.draw, Draw::Petals(_))).unwrap();
     assert!(first_letter < first_flower);
 }
 
-/// Tutti i fiori con il rig della forsizia, che ha quattro nastri lunghi e un puntino.
+/// Every flower with the forsythia's rig, which has four long ribbons and a dot.
 fn only_forsythia(_: Blossom) -> &'static Rig {
     &Blossom::new(SPRING, Variety::First).flower().rig
 }
@@ -758,14 +758,14 @@ fn a_tool_draws_the_board_the_tablet_and_the_ghosts_with_the_rigs_it_gives() {
     let scene = scene(vec![sakura, ghost]);
     let drawn = Frame::with_rigs(&scene, &layout(), &Backdrops::HUNG, None, only_forsythia);
     let forsythia = rig_elements(only_forsythia(Blossom::new(SPRING, Variety::Fifth)));
-    // Sul campo un fiore e una sagoma.
+    // On the field a flower and a silhouette.
     assert_eq!(board_petals(&drawn).len(), forsythia + 1);
     let usual = Frame::with_menu(&scene, &layout(), &Backdrops::HUNG, None);
     assert_eq!(board_petals(&usual).len(), elements(Variety::Fifth) + 1);
-    // Nella tavoletta le due coppie di forsizia e sakura diventano quattro forsizie.
+    // On the tablet the two pairs of forsythia and sakura become four forsythias.
     let tablet = |frame: &Frame| frame.petals.len() - board_petals(frame).len();
     assert_eq!(tablet(&drawn) + 2 * elements(Variety::Fifth), tablet(&usual) + 2 * forsythia);
     let yellow = rgb(only_forsythia(Blossom::new(SPRING, Variety::Second)).palette.middle);
     let shadow = board_petals(&drawn).into_iter().last().unwrap();
-    assert_eq!(&shadow.tip[..3], &yellow[..], "la sagoma prende i colori del rig dato");
+    assert_eq!(&shadow.tip[..3], &yellow[..], "the silhouette takes the colours of the given rig");
 }

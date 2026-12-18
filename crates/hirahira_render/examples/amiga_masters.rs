@@ -1,29 +1,29 @@
-//! I fiori del catalogo in massima qualità, per misurare dove l'Amiga perde qualità (l'esempio
-//! `amiga_quality` di `hirahira_assets`, `assets/build/amiga-quality/README.md`).
+//! The catalogue flowers at full quality, to measure where the Amiga loses quality (the
+//! `amiga_quality` example of `hirahira_assets`, `assets/build/amiga-quality/README.md`).
 //!
-//! Come i modelli dell'esempio `amiga`, ma in tessere di [`SIDE`] pixel, sedici volte la cella da
-//! 40 dello schermo hires, e con i rig del desktop: è il riferimento ideale. Ogni fiore si disegna
-//! con lo shader a pennellate da solo, grande [`SUPER`] volte la tessera, su un dipinto nero e su
-//! uno bianco: dalla differenza esce l'alfa ([`amiga::unmix`]); poi si riduce di [`SUPER`] facendo
-//! la media in luce lineare con l'alfa premoltiplicata. Le tessere sono **tonde**, come i modelli
-//! dell'esempio `amiga`: la stretta di 15/16 dei pixel PAL si fa riducendo alla cella. sRGB a 8
-//! bit, alfa non premoltiplicata. Scrive in `<uscita>`:
+//! Like the masters of the `amiga` example, but in tiles of [`SIDE`] pixels, sixteen times the
+//! 40-pixel cell of the hires screen, and with the desktop's rigs: it is the ideal reference. Each
+//! flower is drawn on its own with the brush stroke shader, [`SUPER`] times the tile, on a black
+//! painting and on a white one: the alpha comes from the difference ([`amiga::unmix`]); then it
+//! is reduced by [`SUPER`] by averaging in linear light with premultiplied alpha. The tiles are
+//! **round**, like the masters of the `amiga` example: the 15/16 squeeze of the PAL pixels is done
+//! while reducing to the cell. 8-bit sRGB, straight alpha. Writes into `<out>`:
 //!
-//! - `blossoms-<stagione>-catalogue.png`: i fiori del catalogo, quelli del desktop, nella tavola
-//!   dei modelli: una colonna per posto e una riga per fotogramma (aperto, aperto per 2/3 e per
-//!   1/3, bocciolo, girato di 30° e di 60°); l'ultima riga ha solo la brina, e solo nella prima
-//!   stagione, perché è uguale in tutte;
-//! - `blossoms-<stagione>-amiga.png`: i fiori con i rig semplificati per l'Amiga
-//!   ([`amiga::small`]), solo per le stagioni che ne hanno: le altre tessere sono vuote;
-//! - `ghosts-<stagione>.png`: le sagome di atterraggio del desktop, una per posto, in una riga;
-//! - `frost-simple-catalogue.png`: la brina semplice ([`amiga::FROST_SIMPLE`]).
+//! - `blossoms-<season>-catalogue.png`: the catalogue flowers, the desktop's, in the masters
+//!   sheet: one column per place and one row per frame (open, open by 2/3 and by 1/3, bud, turned
+//!   by 30° and by 60°); the last row has only the frost, and only in the first season, because
+//!   it is the same in all of them;
+//! - `blossoms-<season>-amiga.png`: the flowers with the rigs simplified for the Amiga
+//!   ([`amiga::small`]), only for the seasons that have any: the other tiles are empty;
+//! - `ghosts-<season>.png`: the desktop's landing ghosts, one per place, in a row;
+//! - `frost-simple-catalogue.png`: the simple frost ([`amiga::FROST_SIMPLE`]).
 //!
 //! `cargo run --release -p hirahira_render --example amiga_masters -- assets/build/amiga-quality/masters`
 //!
-//! Tutto è deterministico: lo stesso renderer dà gli stessi byte.
+//! Everything is deterministic: the same renderer gives the same bytes.
 
 #[path = "amiga.rs"]
-#[allow(dead_code, reason = "di amiga.rs servono i rig, il disegno e lo stacco dell'alfa")]
+#[allow(dead_code, reason = "of amiga.rs only the rigs, the drawing and the alpha extraction are needed")]
 pub(crate) mod amiga;
 
 use std::path::{Path, PathBuf};
@@ -33,17 +33,17 @@ use hirahira_game::Image;
 use hirahira_garden::{Blossom, Rig, Season};
 use hirahira_render::Rigs;
 
-#[allow(unused_imports, reason = "`Frame` serve ad `amiga_vector`, che include questo file")]
+#[allow(unused_imports, reason = "`Frame` is needed by `amiga_vector`, which includes this file")]
 pub(crate) use amiga::{FRAMES, Frame, Tile, window};
 
-/// Il lato di una tessera del riferimento: sedici volte la cella dell'Amiga.
+/// The side of a reference tile: sixteen times the Amiga cell.
 const SIDE: u32 = 16 * amiga::CELL;
-/// Di quanto si disegna più grande, prima di ridurre.
+/// How much larger it is drawn, before reducing.
 const SUPER: u32 = 2;
-/// Il lato di una tessera come la disegna la GPU.
+/// The side of a tile as the GPU draws it.
 const DRAWN: u32 = SIDE * SUPER;
 
-/// Una tavola in costruzione: RGBA a 8 bit, l'alfa non premoltiplicata.
+/// A sheet being built: 8-bit RGBA, straight alpha.
 struct Sheet {
     columns: u32,
     pixels: Vec<u8>,
@@ -86,7 +86,7 @@ impl Sheet {
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let out = PathBuf::from(std::env::args().nth(1).ok_or("manca la cartella")?);
+    let out = PathBuf::from(std::env::args().nth(1).ok_or("missing folder")?);
     std::fs::create_dir_all(&out)?;
     let (width, height) = window(DRAWN);
     for (index, season) in Season::all().filter(|season| season.arena_index() == 0).enumerate() {
@@ -106,7 +106,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             sheet.put(tile.column, tile.row, pixels);
         }
         sheet.save(&out.join(format!("blossoms-{name}-catalogue.png")))?;
-        // I fiori semplificati per l'Amiga: solo quelli che cambiano.
+        // The flowers simplified for the Amiga: only those that change.
         let simplified: Vec<Tile> = tiles
             .iter()
             .copied()
@@ -137,8 +137,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         sheet.save(&out.join(format!("ghosts-{name}.png")))?;
     }
-    // La brina semplice, una proposta che il gioco usa solo se la si sceglie.
-    let season = Season::all().next().ok_or("nessuna stagione")?;
+    // The simple frost, a proposal the game uses only if it is chosen.
+    let season = Season::all().next().ok_or("no season")?;
     let open = [Tile { image: Image::Blossom(Variety::First), frame: FRAMES[0], column: 0, row: 0 }];
     let master = draw(season, amiga::frost_simple, &open, (width, height))?;
     let mut sheet = Sheet::new(1, 1);
@@ -147,8 +147,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
-/// Le tessere `tiles` della stagione, disegnate con i rig `rigs`, due per istantanea: RGBA a 8
-/// bit di [`SIDE`] pixel per lato, tonde, l'alfa non premoltiplicata.
+/// The season's tiles `tiles`, drawn with the rigs `rigs`, two per snapshot: 8-bit RGBA of
+/// [`SIDE`] pixels a side, round, straight alpha.
 fn draw(
     season: Season,
     rigs: Rigs,
@@ -159,9 +159,9 @@ fn draw(
     Ok(drawn.iter().map(|tile| straight(tile)).collect())
 }
 
-/// Come [`draw`], con tessere di `side` pixel disegnate `factor` volte più grandi e strette di
-/// 15/16 prima di girarle, come i vecchi modelli da 160 pixel (per `amiga_vector`).
-#[allow(dead_code, reason = "lo usa `amiga_vector`, che include questo file")]
+/// Like [`draw`], with tiles of `side` pixels drawn `factor` times larger and squeezed by 15/16
+/// before turning them, like the old 160-pixel masters (for `amiga_vector`).
+#[allow(dead_code, reason = "used by `amiga_vector`, which includes this file")]
 pub(crate) fn draw_at(
     season: Season,
     rigs: Rigs,
@@ -173,8 +173,7 @@ pub(crate) fn draw_at(
     Ok(drawn.iter().map(|tile| straight(tile)).collect())
 }
 
-/// Una tessera in luce lineare con l'alfa premoltiplicata in sRGB a 8 bit con l'alfa non
-/// premoltiplicata.
+/// A tile in linear light with premultiplied alpha into 8-bit sRGB with straight alpha.
 fn straight(tile: &[amiga::Linear]) -> Vec<u8> {
     let mut pixels = Vec::with_capacity(tile.len() * 4);
     for pixel in tile {
@@ -196,7 +195,7 @@ fn from_linear(value: f32) -> f32 {
     if value <= 0.003_130_8 { value * 12.92 } else { 1.055 * value.powf(1.0 / 2.4) - 0.055 }
 }
 
-#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "tra 0 e 255")]
+#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "between 0 and 255")]
 fn byte(value: f32) -> u8 {
     (value.clamp(0.0, 1.0) * 255.0).round() as u8
 }

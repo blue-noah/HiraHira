@@ -1,6 +1,6 @@
-//! Traduce una scena in istanze pronte per la GPU: quadrilateri per gli sfondi, ornamenti per il
-//! rotolo e la tavoletta (ADR 0016), petali per fiori e segni a mano (ADR 0010), lettere per il
-//! testo del menu (ADR 0021), raggruppati per disegno e ritaglio nell'ordine della scena.
+//! Translates a scene into instances ready for the GPU: quads for the backdrops, ornaments for the
+//! scroll and the tablet (ADR 0016), petals for flowers and hand-drawn marks (ADR 0010), letters
+//! for the menu text (ADR 0021), grouped by drawing and clip in the order of the scene.
 
 use core::ops::Range;
 
@@ -15,31 +15,31 @@ use crate::mount::{self, Kind, Ornament};
 use crate::rig::{self, Affine, Form, Look, Rigs};
 use crate::text::Letter;
 
-/// Un quadrilatero di sfondo, in coordinate normalizzate del dispositivo (da -1 a 1,
-/// y verso l'alto).
+/// A backdrop quad, in normalised device coordinates (from -1 to 1,
+/// y up).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Instance {
-    /// Il centro.
+    /// The centre.
     pub centre: [f32; 2],
-    /// Metà del lato orizzontale dell'immagine, ruotato.
+    /// Half of the image's horizontal side, rotated.
     pub axis_x: [f32; 2],
-    /// Metà del lato verticale dell'immagine (verso l'alto), ruotato.
+    /// Half of the image's vertical side (upwards), rotated.
     pub axis_y: [f32; 2],
-    /// L'angolo in alto a sinistra nella texture.
+    /// The top left corner in the texture.
     pub uv_min: [f32; 2],
-    /// L'angolo in basso a destra nella texture.
+    /// The bottom right corner in the texture.
     pub uv_max: [f32; 2],
-    /// Il colore per cui moltiplicare la texture, premoltiplicato.
+    /// The colour to multiply the texture by, premultiplied.
     pub colour: [f32; 4],
-    /// Quanto spegnere il colore verso i grigi, da 0 a 1.
+    /// How far to fade the colour towards grey, from 0 to 1.
     pub grey: f32,
 }
 
 impl Instance {
-    /// La dimensione di un'istanza nel buffer della GPU.
+    /// The size of an instance in the GPU buffer.
     pub const SIZE: usize = 15 * 4;
 
-    /// I byte da copiare nel buffer della GPU, nell'ordine dello shader.
+    /// The bytes to copy into the GPU buffer, in the shader's order.
     pub fn write(&self, out: &mut Vec<u8>) {
         let floats = [self.centre, self.axis_x, self.axis_y, self.uv_min, self.uv_max]
             .into_iter()
@@ -52,49 +52,49 @@ impl Instance {
     }
 }
 
-/// Le texture del gioco.
+/// The game's textures.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Texture {
-    /// Lo sfondo di una stagione.
+    /// A season's backdrop.
     Background(Season),
-    /// Un pixel bianco, tinto dal colore dell'istanza: il colore medio di uno sfondo che non è
-    /// ancora arrivato (ADR 0017).
+    /// A white pixel, tinted by the instance's colour: the average colour of a backdrop that has
+    /// not arrived yet (ADR 0017).
     Tone,
 }
 
-/// Un petalo di un'immagine vettoriale, con la sua forma già nel buffer dei vertici.
+/// A petal of a vector image, with its shape already in the vertex buffer.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Petal {
-    /// Dove va il vettore (1, 0) del petalo, in unità del fiore allineate allo schermo.
+    /// Where the petal's vector (1, 0) goes, in flower units aligned with the screen.
     pub x_axis: [f32; 2],
-    /// Dove va il vettore (0, 1) del petalo.
+    /// Where the petal's vector (0, 1) goes.
     pub y_axis: [f32; 2],
-    /// Dove va la base del petalo, dal centro del fiore.
+    /// Where the petal's base goes, from the flower's centre.
     pub origin: [f32; 2],
-    /// Il centro del fiore, in coordinate normalizzate del dispositivo.
+    /// The flower's centre, in normalised device coordinates.
     pub centre: [f32; 2],
-    /// Un'unità del fiore in coordinate normalizzate, in orizzontale e in verticale.
+    /// One flower unit in normalised coordinates, horizontally and vertically.
     pub radius: [f32; 2],
-    /// Il colore della base e l'opacità.
+    /// The colour of the base and the opacity.
     pub base: [f32; 4],
-    /// Il colore del corpo e la forza delle pennellate.
+    /// The colour of the body and the strength of the brush strokes.
     pub middle: [f32; 4],
-    /// Il colore della punta e la forza del bordo da acquerello.
+    /// The colour of the tip and the strength of the watercolour edge.
     pub tip: [f32; 4],
-    /// La luce da sommare dove il petalo è opaco, già moltiplicata per l'opacità.
+    /// The light to add where the petal is opaque, already multiplied by the opacity.
     pub light: [f32; 3],
-    /// Lo scostamento delle pennellate, perché ogni petalo abbia le sue.
+    /// The offset of the brush strokes, so that each petal has its own.
     pub brush: [f32; 2],
-    /// Dove passa il riflesso di luce: il centro della banda lungo la diagonale del fiore, da 0 in
-    /// alto a sinistra a 1 in basso a destra. Lontano dal fiore se non c'è.
+    /// Where the light's glint passes: the centre of the band along the flower's diagonal, from 0
+    /// at the top left to 1 at the bottom right. Far from the flower if there is none.
     pub shine: f32,
 }
 
 impl Petal {
-    /// La dimensione di un petalo nel buffer della GPU.
+    /// The size of a petal in the GPU buffer.
     pub const SIZE: usize = 28 * 4;
 
-    /// I byte da copiare nel buffer della GPU, nell'ordine dello shader.
+    /// The bytes to copy into the GPU buffer, in the shader's order.
     pub fn write(&self, out: &mut Vec<u8>) {
         let floats = [self.x_axis, self.y_axis, self.origin, self.centre, self.radius]
             .into_iter()
@@ -111,26 +111,26 @@ impl Petal {
     }
 }
 
-/// Una lettera del testo, con la sua forma già nel buffer dei vertici.
+/// A letter of the text, with its shape already in the vertex buffer.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Print {
-    /// L'origine della lettera sulla linea di base, in coordinate normalizzate del dispositivo.
+    /// The letter's origin on the baseline, in normalised device coordinates.
     pub origin: [f32; 2],
-    /// Un em in coordinate normalizzate, in orizzontale e in verticale.
+    /// One em in normalised coordinates, horizontally and vertically.
     pub em: [f32; 2],
-    /// Un pixel in coordinate normalizzate: la frangia dell'orlo è larga un pixel.
+    /// One pixel in normalised coordinates: the fringe of the edge is one pixel wide.
     pub pixel: [f32; 2],
-    /// Il colore dell'inchiostro e l'opacità.
+    /// The colour of the ink and the opacity.
     pub ink: [f32; 4],
-    /// Quanto si vede la carta attraverso l'inchiostro, e lo scostamento della trama.
+    /// How much the paper shows through the ink, and the offset of the grain.
     pub grain: [f32; 3],
 }
 
 impl Print {
-    /// La dimensione di una lettera nel buffer della GPU.
+    /// The size of a letter in the GPU buffer.
     pub const SIZE: usize = 13 * 4;
 
-    /// I byte da copiare nel buffer della GPU, nell'ordine dello shader.
+    /// The bytes to copy into the GPU buffer, in the shader's order.
     pub fn write(&self, out: &mut Vec<u8>) {
         let floats =
             [self.origin, self.em, self.pixel].into_iter().flatten().chain(self.ink).chain(self.grain);
@@ -140,48 +140,48 @@ impl Print {
     }
 }
 
-/// Come si disegna un gruppo.
+/// How a batch is drawn.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Draw {
-    /// Quadrilateri con una texture, da [`Frame::instances`].
+    /// Quads with a texture, from [`Frame::instances`].
     Sprites(Texture),
-    /// Petali con una forma, da [`Frame::petals`].
+    /// Petals with a shape, from [`Frame::petals`].
     Petals(Form),
-    /// Le parti del rotolo e della tavoletta, da [`Frame::ornaments`].
+    /// The parts of the scroll and the tablet, from [`Frame::ornaments`].
     Ornaments,
-    /// Tratti a mano con una forma, da [`Frame::petals`].
+    /// Hand-drawn strokes with a shape, from [`Frame::petals`].
     Ink(Stroke),
-    /// Lettere con un glifo del font, da [`Frame::prints`].
+    /// Letters with a glyph of the font, from [`Frame::prints`].
     Letter(usize),
 }
 
-/// Un gruppo di istanze disegnate allo stesso modo e con lo stesso ritaglio.
+/// A batch of instances drawn the same way and with the same clip.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Batch {
-    /// Come si disegna.
+    /// How it is drawn.
     pub draw: Draw,
-    /// Il ritaglio in pixel, se c'è.
+    /// The clip in pixels, if any.
     pub clip: Option<Rect>,
-    /// Le istanze del gruppo.
+    /// The batch's instances.
     pub instances: Range<u32>,
 }
 
-/// Tutto ciò che la GPU deve disegnare in un frame.
+/// Everything the GPU has to draw in a frame.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Frame {
-    /// I quadrilateri di tutti i gruppi.
+    /// The quads of all the batches.
     pub instances: Vec<Instance>,
-    /// I petali e i tratti a mano di tutti i gruppi.
+    /// The petals and the hand-drawn strokes of all the batches.
     pub petals: Vec<Petal>,
-    /// Le parti del rotolo e della tavoletta di tutti i gruppi.
+    /// The parts of the scroll and the tablet of all the batches.
     pub ornaments: Vec<Ornament>,
-    /// Le lettere di tutti i gruppi.
+    /// The letters of all the batches.
     pub prints: Vec<Print>,
-    /// I gruppi, nell'ordine in cui disegnarli.
+    /// The batches, in the order to draw them.
     pub batches: Vec<Batch>,
 }
 
-/// Come dipingere un quadrilatero: la texture, la porzione di texture e il colore.
+/// How to paint a quad: the texture, the part of the texture and the colour.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Paint {
     texture: Texture,
@@ -189,44 +189,45 @@ struct Paint {
     colour: [f32; 4],
 }
 
-/// La luce che si somma alle immagini: un bianco caldo.
+/// The light added to the images: a warm white.
 const LIGHT: [f32; 3] = [1.0, 0.94, 0.89];
-/// Quanto si vede la tavoletta dietro il menu srotolato del tutto: quasi niente.
+/// How much the tablet shows behind the fully unrolled menu: almost nothing.
 const TABLET_UNDER_MENU: f32 = 0.06;
-/// La sagoma di atterraggio è appena accennata, con pennellate leggere.
+/// The landing ghost is barely hinted, with light brush strokes.
 const GHOST_OPACITY: f32 = 0.3;
 const GHOST_BRUSH: f32 = 0.35;
-/// Il rapporto larghezza / altezza degli sfondi.
+/// The width / height ratio of the backdrops.
 const BACKGROUND_ASPECT: f32 = 16.0 / 9.0;
-/// Il raggio di un'immagine vettoriale, in celle: un petalo lungo 1 arriva fin qui.
+/// The radius of a vector image, in cells: a petal of length 1 reaches this far.
 const FLOWER_RADIUS: f32 = 0.47;
-/// Quanto si vedono le pennellate sui petali, da 0 a 1.
+/// How much the brush strokes show on the petals, from 0 to 1.
 const BRUSH_STRENGTH: f32 = 0.75;
-/// Quanto è scuro il bordo da acquerello dei petali, da 0 a 1.
+/// How dark the petals' watercolour edge is, from 0 to 1.
 const EDGE_STRENGTH: f32 = 1.0;
-/// La banda del riflesso entra prima del fiore ed esce dopo: dove sta all'inizio e alla fine.
+/// The glint band enters before the flower and leaves after it: where it is at the start and at
+/// the end.
 const SHINE_PATH: (f32, f32) = (-0.2, 1.2);
-/// Dove sta la banda quando non c'è riflesso: lontana da ogni petalo.
+/// Where the band is when there is no glint: far from every petal.
 const NO_SHINE: f32 = -10.0;
-/// Quanto si vede la carta attraverso l'inchiostro delle lettere, da 0 a 1.
+/// How much the paper shows through the letters' ink, from 0 to 1.
 const LETTER_GRAIN: f32 = 0.25;
 
 impl Frame {
-    /// Il frame della scena con questa disposizione, con tutti i dipinti degli sfondi appesi.
+    /// The frame of the scene with this layout, with all the backdrop paintings hung.
     #[must_use]
     pub fn new(scene: &Scene, layout: &Layout) -> Self {
         Self::with_backdrops(scene, layout, &Backdrops::HUNG)
     }
 
-    /// Il frame della scena con questa disposizione, mentre i dipinti degli sfondi arrivano
+    /// The frame of the scene with this layout, while the backdrop paintings arrive
     /// (ADR 0017).
     #[must_use]
     pub fn with_backdrops(scene: &Scene, layout: &Layout, backdrops: &Backdrops) -> Self {
         Self::scene(scene, layout, backdrops, 1.0, rig::catalogue)
     }
 
-    /// Il frame della scena, con la tavoletta che si vede quanto dice `tablet`, da 0 a 1, e i
-    /// fiori disegnati con i rig di `rigs`.
+    /// The frame of the scene, with the tablet showing as much as `tablet` says, from 0 to 1, and
+    /// the flowers drawn with the rigs of `rigs`.
     fn scene(scene: &Scene, layout: &Layout, backdrops: &Backdrops, tablet: f32, rigs: Rigs) -> Self {
         let mut frame = Self::default();
         let background = scene.background;
@@ -246,8 +247,8 @@ impl Frame {
             frame.mark(layout, &Mark { opacity: mark.opacity * tablet, ..mark }, None);
         }
 
-        // I fiori sono quelli della stagione mostrata; durante l'onda del cambio di stagione quelli
-        // che il vento non ha ancora trasformato sono della stagione precedente (ADR 0018).
+        // The flowers are those of the season shown; during the season change wave those the wind
+        // has not transformed yet belong to the previous season (ADR 0018).
         let season = background.tint;
         let lit = |sprite: &Sprite| Sprite { tint: multiply(sprite.tint, season), ..*sprite };
         for sprite in scene.sprites.iter().filter(|sprite| !is_loose(sprite)) {
@@ -267,16 +268,17 @@ impl Frame {
         frame
     }
 
-    /// Il frame della scena con il menu appeso davanti, se c'è. Il menu non si spegne in grigio:
-    /// è la partita dietro di lui a essere in pausa. Mentre il menu si srotola la tavoletta svanisce
-    /// quasi del tutto, perché il rotolo non la tagli a metà; torna mentre si arrotola.
+    /// The frame of the scene with the menu hung in front, if there is one. The menu does not fade
+    /// to grey: it is the game behind it that is paused. While the menu unrolls the tablet fades
+    /// almost completely, so that the scroll does not cut it in half; it comes back while the menu
+    /// rolls up.
     #[must_use]
     pub fn with_menu(scene: &Scene, layout: &Layout, backdrops: &Backdrops, menu: Option<&MenuView>) -> Self {
         Self::with_rigs(scene, layout, backdrops, menu, rig::catalogue)
     }
 
-    /// Come [`Frame::with_menu`], con i fiori disegnati con i rig di `rigs` invece di quelli del
-    /// catalogo: il gioco non lo usa, gli strumenti sì.
+    /// Like [`Frame::with_menu`], with the flowers drawn with the rigs of `rigs` instead of the
+    /// catalogue's: the game does not use it, the tools do.
     #[must_use]
     pub fn with_rigs(
         scene: &Scene,
@@ -293,11 +295,11 @@ impl Frame {
         frame
     }
 
-    /// Il rotolo del menu: la seta, la carta e ciò che vi è dipinto, tagliati dove arriva il rullo;
-    /// poi bastone, rullo e cordino.
+    /// The menu scroll: the silk, the paper and what is painted on it, cut where the roller
+    /// reaches; then rod, roller and cord.
     fn menu(&mut self, layout: &Layout, background: &Background, view: &MenuView, rigs: Rigs) {
         let drawing = menu::draw(layout, background, view);
-        // I fiori del menu hanno le sue celle, che su un telefono sono più grandi di quelle del campo.
+        // The menu's flowers have its own cells, which on a phone are larger than the field's.
         let layout = &menu::menu_layout(layout, view.sheet);
         let reveal = Some(drawing.reveal);
         for ornament in drawing.behind {
@@ -322,8 +324,8 @@ impl Frame {
         }
     }
 
-    /// Spegne il colore di tutto verso i grigi: lo sfondo e il rotolo negli shader, i petali e i
-    /// tratti a mano qui.
+    /// Fades the colour of everything towards grey: the backdrop and the scroll in the shaders,
+    /// the petals and the hand-drawn strokes here.
     fn fade_to_grey(&mut self, amount: f32) {
         if amount <= 0.0 {
             return;
@@ -344,8 +346,8 @@ impl Frame {
         }
     }
 
-    /// L'ultima istanza aggiunta entra nel gruppo in corso, se si disegna allo stesso modo, o ne
-    /// apre uno nuovo.
+    /// The last instance added joins the current batch, if it is drawn the same way, or opens a
+    /// new one.
     fn extend(&mut self, draw: Draw, clip: Option<Rect>) {
         let count = match draw {
             Draw::Sprites(_) => self.instances.len(),
@@ -360,8 +362,8 @@ impl Frame {
         }
     }
 
-    /// Lo sfondo copre tutta la finestra, tagliando ciò che avanza: il colore medio della stagione
-    /// finché il dipinto non c'è, poi il dipinto.
+    /// The backdrop covers the whole window, cutting off what is left over: the season's average
+    /// colour until the painting is there, then the painting.
     fn background(&mut self, layout: &Layout, layer: Layer, season: Season) {
         let window = layout.window;
         let centre = (window.width / 2.0, window.height / 2.0);
@@ -396,7 +398,7 @@ impl Frame {
         self.extend(Draw::Ink(mark.stroke), clip);
     }
 
-    /// Una lettera, con la trama della carta che cambia da una lettera all'altra.
+    /// A letter, with the paper grain changing from one letter to the next.
     fn letter(&mut self, layout: &Layout, letter: &Letter, clip: Option<Rect>) {
         let window = layout.window;
         let (scale_x, scale_y) = (2.0 / window.width, 2.0 / window.height);
@@ -416,8 +418,9 @@ impl Frame {
         self.image(layout, drawn, layout.on_board(sprite.x, sprite.y), sprite, clip);
     }
 
-    /// Lo sprite con il centro in pixel: la sua posizione sul campo non conta. Ogni immagine è
-    /// vettoriale: i petali del suo rig o la sagoma di un fiore, nella stagione e con i rig dati.
+    /// The sprite with its centre in pixels: its position on the field does not matter. Every
+    /// image is a vector image: the petals of its rig or a flower's silhouette, in the given season
+    /// and with the given rigs.
     fn image(
         &mut self,
         layout: &Layout,
@@ -441,8 +444,8 @@ impl Frame {
         }
     }
 
-    /// I petali di un rig nelle pose dello stato dei petali, con la scala, la rotazione,
-    /// l'opacità, la luce e la tinta dello sprite.
+    /// The petals of a rig in the poses of the petals' state, with the sprite's scale, rotation,
+    /// opacity, light and tint.
     fn rig(&mut self, place: &Place, sprite: &Sprite, rig: &'static Rig, petals: Palette) {
         let shine = sprite.bloom.shine.map_or(NO_SHINE, |shine| between(SHINE_PATH, shine));
         for placed in rig::petals(rig, sprite.bloom) {
@@ -476,8 +479,8 @@ impl Frame {
         }
     }
 
-    /// La sagoma di un fiore: una forma sola, del colore del corpo dei suoi petali, con il bordo
-    /// della base, appena accennata.
+    /// A flower's silhouette: a single shape, in the body colour of its petals, with the edge of
+    /// the base, barely hinted.
     fn silhouette(&mut self, place: &Place, sprite: &Sprite, palette: Palette, blossom: Blossom) {
         let Palette { base, middle, .. } = palette;
         let opacity = GHOST_OPACITY * sprite.opacity;
@@ -497,8 +500,8 @@ impl Frame {
         self.extend(Draw::Petals(Form::Silhouette(blossom)), place.clip);
     }
 
-    /// Le prossime due coppie nelle loro sedi della tavoletta, in verticale come entreranno, nella
-    /// fase dell'onda del cambio di stagione che la scena dice per ogni sede.
+    /// The next two pairs in their slots on the tablet, vertical as they will enter, in the phase
+    /// of the season change wave that the scene gives for each slot.
     fn preview(&mut self, layout: &Layout, scene: &Scene, (tint, opacity): ([f32; 3], f32), rigs: Rigs) {
         let slots = scene.preview.into_iter().zip(scene.preview_morph).zip(mount::slots(layout));
         for ((pair, morph), slot) in slots {
@@ -512,7 +515,7 @@ impl Frame {
         }
     }
 
-    /// Un quadrilatero dritto, dato in pixel con il centro e metà dei lati.
+    /// An upright quad, given in pixels by its centre and half its sides.
     fn quad(
         &mut self,
         layout: &Layout,
@@ -536,9 +539,9 @@ impl Frame {
     }
 }
 
-/// Dove e come si disegna un'immagine: la trasformazione del fiore allineata allo schermo, il
-/// centro e il raggio in coordinate normalizzate, la luce già moltiplicata per l'opacità, il
-/// ritaglio.
+/// Where and how an image is drawn: the flower's transformation aligned with the screen, the
+/// centre and the radius in normalised coordinates, the light already multiplied by the opacity,
+/// the clip.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Place {
     flower: Affine,
@@ -548,17 +551,18 @@ struct Place {
     clip: Option<Rect>,
 }
 
-/// Il colore con i primi tre valori spenti di `amount` verso il loro grigio, il quarto com'è.
+/// The colour with its first three values faded by `amount` towards their grey, the fourth as it
+/// is.
 fn greyed([red, green, blue, extra]: [f32; 4], amount: f32) -> [f32; 4] {
     let grey = LUMA[0] * red + LUMA[1] * green + LUMA[2] * blue;
     let towards = |value: f32| value + (grey - value) * amount;
     [towards(red), towards(green), towards(blue), extra]
 }
 
-/// Il peso di rosso, verde e blu nella luminosità (Rec. 709), lo stesso di `shader.wgsl`.
+/// The weight of red, green and blue in the luminance (Rec. 709), the same as in `shader.wgsl`.
 const LUMA: [f32; 3] = [0.2126, 0.7152, 0.0722];
 
-/// Il colore sRGB moltiplicato per la tinta, con il quarto valore `extra`.
+/// The sRGB colour multiplied by the tint, with `extra` as the fourth value.
 fn tinted(rgb: Rgb, tint: [f32; 3], extra: f32) -> [f32; 4] {
     let [red, green, blue] = multiply(rgb.map(|value| f32::from(value) / 255.0), tint);
     [red, green, blue, extra]
@@ -568,18 +572,18 @@ fn multiply(left: [f32; 3], right: [f32; 3]) -> [f32; 3] {
     [left[0] * right[0], left[1] * right[1], left[2] * right[2]]
 }
 
-/// La stagione di cui disegnare un'immagine: quella precedente se l'onda del cambio di stagione
-/// non l'ha ancora trasformata.
+/// The season to draw an image of: the previous one if the season change wave has not
+/// transformed it yet.
 const fn shown(background: &Background, previous: bool) -> Season {
     if previous { background.previous } else { background.season }
 }
 
-/// Le decorazioni e i fiori che il vento sfoglia volano sopra tutto, anche fuori dal campo.
+/// The decorations and the flowers the wind strips fly above everything, even outside the field.
 fn is_loose(sprite: &Sprite) -> bool {
     matches!(sprite.image, Image::Petal(..) | Image::Sparkle) || sprite.bloom.peel > 0.0
 }
 
-/// Un valore tra `low` e `high`: `t` va da 0 a 1.
+/// A value between `low` and `high`: `t` goes from 0 to 1.
 fn between((low, high): (f32, f32), t: f32) -> f32 {
     low + (high - low) * t
 }
