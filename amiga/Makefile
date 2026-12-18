@@ -1,47 +1,47 @@
-# HiraHira per Amiga 1200 AGA (ADR 0024, piano docs/plans/amiga-port.md).
+# HiraHira for the Amiga 1200 AGA (ADR 0024, plan docs/plans/amiga-port.md).
 #
-#   make amiga    compila build/hello, un eseguibile Hunk, nel container del compilatore
-#   make run      lo avvia in Copperline, sull'A1200 con 030 di a1200.toml
-#   make check    lo avvia in Copperline senza finestra, con la ROM AROS: confronta lo schermo
-#                 pixel per pixel con hello/garden-spring.png, preme spazio e controlla che il
-#                 programma esca con 0. Se non esce, alla fine c'è build/timeout.png
-#   make rust-probe  la prova di Rust: il core compilato per il 68030 gioca la partita di
-#                 riferimento in Copperline; esce con 0 solo se l'impronta è quella del Mac
-#   make rust-probe-patched  la stessa prova, con il nostro llc corretto (llvm-patches/)
-#   make game     compila il gioco, build/game/HiraHira, tutto in Rust con il nostro llc
-#   make game-run lo avvia in Copperline; GAME_ARGS=DEMO lo fa giocare da solo, e con
-#                 GAME_ARGS="DEMO WINTER" comincia in inverno (o SPRING, SUMMER, AUTUMN)
-#   make game-demo  senza finestra: la dimostrazione gioca la partita di riferimento e il gioco
-#                 esce con 0 solo se l'impronta è quella del Mac
-#   make adf      il disco avviabile build/hirahira.adf, con il gioco nella Startup-Sequence
-#   make clean    toglie build/
+#   make amiga    builds build/hello, a Hunk executable, in the compiler container
+#   make run      starts it in Copperline, on the A1200 with the 030 of a1200.toml
+#   make check    starts it in Copperline without a window, with the AROS ROM: compares the screen
+#                 pixel by pixel with hello/garden-spring.png, presses space and checks that the
+#                 program exits with 0. If it does not exit, build/timeout.png is there at the end
+#   make rust-probe  the Rust probe: the core built for the 68030 plays the reference game in
+#                 Copperline; exits with 0 only if the fingerprint is the Mac's
+#   make rust-probe-patched  the same probe, with our patched llc (llvm-patches/)
+#   make game     builds the game, build/game/HiraHira, all in Rust with our llc
+#   make game-run starts it in Copperline; GAME_ARGS=DEMO makes it play by itself, and with
+#                 GAME_ARGS="DEMO WINTER" it starts in winter (or SPRING, SUMMER, AUTUMN)
+#   make game-demo  without a window: the demo plays the reference game and the game exits
+#                 with 0 only if the fingerprint is the Mac's
+#   make adf      the bootable disk build/hirahira.adf, with the game in the Startup-Sequence
+#   make clean    removes build/
 #
-# Fuori dal container `make amiga` lancia docker o podman con l'immagine fissata per digest e,
-# dentro, rilancia se stesso. In CI il job gira già nell'immagine, e compila direttamente.
+# Outside the container `make amiga` runs docker or podman with the image pinned by digest and,
+# inside, runs itself again. In CI the job already runs in the image, and builds directly.
 
-# amiga-gcc di bebbo (Stefan Franke), GCC 16.2, nella build di AmigaPorts impacchettata da
-# Stefan Reinauer: con vasm, vlink, l'NDK 3.2 e gli amitools. Solo linux/amd64.
+# bebbo's (Stefan Franke) amiga-gcc, GCC 16.2, in the AmigaPorts build packaged by
+# Stefan Reinauer: with vasm, vlink, the NDK 3.2 and the amitools. linux/amd64 only.
 IMAGE := docker.io/stefanreinauer/amiga-gcc:gcc-v16.2-20261201@sha256:865f6c777afee2047d99f5b590034ff36c350c54bf4db1318add1aad452344b6
 
 BUILD := build
 CC := m68k-amigaos-gcc
 VASM := vasmm68k_mot
 
-# C99 con le estensioni GNU che servono agli header dell'NDK; 68020 come l'A1200 di serie,
-# ottimizzato per il 68030 della macchina di riferimento. libnix, senza ixemul.
+# C99 with the GNU extensions the NDK headers need; 68020 like the stock A1200,
+# tuned for the 68030 of the reference machine. libnix, without ixemul.
 CFLAGS := -std=gnu99 -Os -m68020 -mtune=68030 -Wall -Wextra -Werror -noixemul
 LDFLAGS := -noixemul
 VASMFLAGS := -quiet -Fhunk -m68020 -I hello
 
 CONTAINER ?= $(shell command -v docker 2>/dev/null || command -v podman 2>/dev/null)
-# Con docker i file scritti nel volume sarebbero di root: si entra con l'utente di chi compila.
-# podman senza root lo fa già da sé.
+# With docker the files written in the volume would belong to root: enter as the user who builds.
+# Rootless podman already does it by itself.
 CONTAINER_USER := $(if $(findstring docker,$(notdir $(CONTAINER))),--user $(shell id -u):$(shell id -g))
 COPPERLINE ?= $(shell command -v copperline 2>/dev/null || echo /Applications/Copperline.app/Contents/MacOS/copperline)
-# La Kickstart per Copperline: vuota, parte la ROM AROS inclusa; altrimenti il percorso di una
-# Kickstart 3.1 o 3.2 per A1200, che arriva solo dall'ambiente (KICKSTART=... make game-demo).
-# La ROM è coperta da copyright e il suo percorso è personale: né l'una né l'altro vanno nel
-# repository. La Kickstart 3.1 è il riferimento delle misure, AROS deve continuare a bastare.
+# The Kickstart for Copperline: empty, the included AROS ROM boots; otherwise the path of a
+# Kickstart 3.1 or 3.2 for the A1200, which comes only from the environment (KICKSTART=... make game-demo).
+# The ROM is under copyright and its path is personal: neither goes into the repository.
+# Kickstart 3.1 is the reference for measurements, AROS must keep being enough.
 KICKSTART ?=
 
 .PHONY: amiga run check rust-probe rust-probe-patched game game-run game-demo adf clean
@@ -65,7 +65,7 @@ $(BUILD):
 else
 
 amiga:
-	@test -n "$(CONTAINER)" || { echo "serve docker o podman (README, sezione Amiga)"; exit 1; }
+	@test -n "$(CONTAINER)" || { echo "docker or podman is needed (README, Amiga section)"; exit 1; }
 	$(CONTAINER) run --rm --platform linux/amd64 $(CONTAINER_USER) -v "$(CURDIR):/work" -w /work \
 		$(IMAGE) make amiga
 
@@ -79,10 +79,10 @@ check: amiga
 		--expect-screenshot 25 hello/garden-spring.png --press-after 26 space \
 		--screenshot-after 60 $(BUILD)/timeout.png --exit-on-return
 
-# La prova di Rust (passo 2 del piano). rustc gira nativo in un'immagine nostra, arm64 o amd64:
-# l'immagine amiga-gcc esiste solo per amd64, e sul Mac rustc emulato da qemu va in crash.
-# ld di binutils raccoglie gli oggetti ELF in uno solo, con codice e costanti nella stessa
-# sezione (rust-probe/one-hunk.ld); vlink, dall'immagine amiga-gcc, ne fa un eseguibile Hunk.
+# The Rust probe (step 2 of the plan). rustc runs natively in an image of ours, arm64 or amd64:
+# the amiga-gcc image exists only for amd64, and on the Mac rustc emulated by qemu crashes.
+# binutils ld gathers the ELF objects into one, with code and constants in the same
+# section (rust-probe/one-hunk.ld); vlink, from the amiga-gcc image, makes a Hunk executable of it.
 RUST_IMAGE := hirahira-amiga-rust
 RUST_TARGET := m68k-unknown-none-elf
 RUST_LIB := $(BUILD)/rust-target/$(RUST_TARGET)/release/libhirahira_amiga_probe.a
@@ -100,11 +100,11 @@ rust-probe:
 	"$(COPPERLINE)" $(KICKSTART) --config a1200.toml --noaudio --run $(BUILD)/rust-probe \
 		--screenshot-after 120 $(BUILD)/rust-timeout.png --exit-on-return
 
-# La stessa prova con il backend m68k corretto da noi (llvm-patches/README.md). rustc, nativo
-# sull'host dove si è costruito llc, compila con -C save-temps: ne restano il bitcode del modulo
-# dopo la LTO e quello di compiler_builtins, che dalla LTO resta fuori. Li compila il nostro llc,
-# con le opzioni che rustc dà al suo LLVM; poi ld e vlink nei container, come sopra.
-# RUST_OPT_LEVEL sceglie l'opt-level del profilo release: 2 come Cargo.toml, oppure s, z, 1, 3.
+# The same probe with the m68k backend patched by us (llvm-patches/README.md). rustc, native
+# on the host where llc was built, compiles with -C save-temps: what remains is the module's
+# bitcode after LTO and the bitcode of compiler_builtins, which stays out of LTO. Our llc compiles
+# them, with the options rustc gives its LLVM; then ld and vlink in the containers, as above.
+# RUST_OPT_LEVEL picks the opt-level of the release profile: 2 like Cargo.toml, or s, z, 1, 3.
 LLVM_M68K ?= $(HOME)/.cache/hirahira/llvm-m68k
 LLC ?= $(LLVM_M68K)/build/bin/llc
 RUST_OPT_LEVEL ?= 2
@@ -115,7 +115,7 @@ LLC_FLAGS := $(LLC_OPT) -mcpu=M68030 -filetype=obj -relocation-model=static -fun
 PATCHED := $(BUILD)/rust-patched
 
 rust-probe-patched:
-	@test -x "$(LLC)" || { echo "manca il nostro llc in $(LLC): llvm-patches/README.md"; exit 1; }
+	@test -x "$(LLC)" || { echo "our llc is missing in $(LLC): llvm-patches/README.md"; exit 1; }
 	rm -rf $(PATCHED) && mkdir -p $(PATCHED)
 	cd rust-probe && CARGO_TARGET_DIR="$(CURDIR)/$(PATCHED)/target" \
 		CARGO_PROFILE_RELEASE_OPT_LEVEL=$(RUST_OPT_LEVEL) \
@@ -136,38 +136,38 @@ rust-probe-patched:
 	"$(COPPERLINE)" $(KICKSTART) --config a1200.toml --noaudio --run $(PATCHED)/rust-probe \
 		--screenshot-after 120 $(PATCHED)/timeout.png --exit-on-return
 
-# Il gioco (passi 1 e 2 della roadmap con la decisione (c)): la stessa catena della prova, con
-# in più call.s, assemblato da GNU as, e gli asset in un hunk di dati loro (hirahira-amiga/game.ld).
+# The game (steps 1 and 2 of the roadmap with decision (c)): the same chain as the probe, plus
+# call.s, assembled by GNU as, and the assets in a data hunk of their own (hirahira-amiga/game.ld).
 GAME := $(BUILD)/game
-# L'opt-level del gioco: 3, come hirahira-amiga/Cargo.toml. Sull'A1200 di serie la calma salta
-# un quarto di semiquadri in meno che con 2, sul 68030 non va peggio; l'eseguibile pesa 34 KB in
-# più.
+# The game's opt-level: 3, like hirahira-amiga/Cargo.toml. On the stock A1200 the calm skips
+# a quarter fewer fields than with 2, on the 68030 it is no worse; the executable weighs 34 KB
+# more.
 GAME_OPT_LEVEL ?= 3
-# Il target di Cargo, uno per opt-level: llc prende il bitcode più recente, e Cargo non riscrive
-# quello di un opt-level già compilato. In un target solo, tornando a un opt-level di prima, llc
-# avrebbe preso senza dirlo il bitcode dell'altro.
+# The Cargo target, one per opt-level: llc takes the most recent bitcode, and Cargo does not
+# rewrite that of an opt-level already compiled. In a single target, going back to an earlier
+# opt-level, llc would silently have taken the other one's bitcode.
 GAME_TARGET := $(GAME)/target-o$(GAME_OPT_LEVEL)
 GAME_RELEASE := $(GAME_TARGET)/$(RUST_TARGET)/release/build
-# La pila: 16 KB, come chiede il gioco (hirahira-amiga/src/app.rs).
+# The stack: 16 KB, as the game asks (hirahira-amiga/src/app.rs).
 GAME_STACK := 16384
 GAME_ARGS ?=
-# La macchina di game-run e game-demo: l'A1200 con il 68030, o quella di serie con
+# The machine of game-run and game-demo: the A1200 with the 68030, or the stock one with
 # MACHINE=a1200-stock.toml.
 MACHINE ?= a1200.toml
-# Il processore: il 68020 dell'A1200 di serie. Lo stesso codice gira sul 68030 delle
-# acceleratrici (a1200.toml), mentre quello per il 68030 non è garantito sul 68020.
+# The processor: the 68020 of the stock A1200. The same code runs on the 68030 of the
+# accelerators (a1200.toml), while code for the 68030 is not guaranteed on the 68020.
 GAME_CPU := M68020
-# Il modello di codice "large": indirizzi assoluti a 32 bit per i dati (hirahira-amiga/game.ld).
+# The "large" code model: absolute 32-bit addresses for data (hirahira-amiga/game.ld).
 GAME_LLC_FLAGS := $(filter-out -mcpu=% -O%,$(LLC_FLAGS)) -O$(or $(filter 0 1 3,$(GAME_OPT_LEVEL)),2) \
 	-mcpu=$(GAME_CPU) -code-model=large
 
-# Gli asset delle stagioni, accanto all'eseguibile in HiraHira.dat: per ogni stagione, in
-# quest'ordine, il dipinto, la tavola dei fiori e i fiori per gli sprite (hirahira-amiga/src/assets.rs).
+# The season assets, next to the executable in HiraHira.dat: for each season, in this order,
+# the painting, the flower sheet and the flowers for the sprites (hirahira-amiga/src/assets.rs).
 AMIGA_ASSETS := ../assets/build/amiga
 SEASONS := spring summer autumn winter
 
 game:
-	@test -x "$(LLC)" || { echo "manca il nostro llc in $(LLC): llvm-patches/README.md"; exit 1; }
+	@test -x "$(LLC)" || { echo "our llc is missing in $(LLC): llvm-patches/README.md"; exit 1; }
 	mkdir -p $(GAME)/obj
 	cd hirahira-amiga && CARGO_TARGET_DIR="$(CURDIR)/$(GAME_TARGET)" \
 		CARGO_PROFILE_RELEASE_OPT_LEVEL=$(GAME_OPT_LEVEL) \
@@ -197,8 +197,8 @@ game-demo: game
 	"$(COPPERLINE)" $(KICKSTART) --config $(MACHINE) --noaudio --run-stack $(GAME_STACK) --run $(GAME)/HiraHira \
 		--run-args DEMO --screenshot-after 420 $(GAME)/demo-timeout.png --exit-on-return
 
-# Il disco: FFS, avviabile, con la Startup-Sequence che dà la pila e lancia il gioco. Gli
-# amitools (xdftool) arrivano con uvx.
+# The disk: FFS, bootable, with the Startup-Sequence that sets the stack and starts the game. The
+# amitools (xdftool) come with uvx.
 adf: game
 	printf 'Stack $(GAME_STACK)\nHiraHira\n' > $(GAME)/startup-sequence
 	rm -f $(BUILD)/hirahira.adf

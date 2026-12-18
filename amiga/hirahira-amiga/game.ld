@@ -1,8 +1,8 @@
-/* L'eseguibile del gioco. Il gioco si compila con il modello di codice "large": ogni dato si
-   indirizza con un indirizzo assoluto a 32 bit, che AmigaDOS riloca al caricamento, e non con un
-   offset a 16 bit dal PC come nel modello "small" della prova di Rust. Così codice, dati, bss e
-   asset possono stare in hunk separati, e il codice può superare i 32 KB. _start va per primo,
-   perché AmigaDOS comincia dal primo byte del primo hunk. */
+/* The game executable. The game is compiled with the "large" code model: every datum is
+   addressed with an absolute 32-bit address, which AmigaDOS relocates at load time, and not with
+   a 16-bit offset from the PC as in the "small" model of the Rust probe. So code, data, bss and
+   assets can sit in separate hunks, and the code can exceed 32 KB. _start goes first, because
+   AmigaDOS starts from the first byte of the first hunk. */
 SECTIONS {
   .text : { *(.text._start) *(.text .text.*) *(.rodata .rodata.*) }
   .data : { *(.data .data.*) }

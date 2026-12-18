@@ -1,13 +1,13 @@
-# Gli asset generati di HiraHira (ADR 0007, assets/build/amiga/README.md). Tutto gira in locale.
+# HiraHira's generated assets (ADR 0007, assets/build/amiga/README.md). Everything runs locally.
 #
-#   make assets        rifà in ordine i modelli in massima qualità, le riduzioni e i file dell'Amiga,
-#                      e gli sfondi del desktop; FROST=simple sceglie la brina semplice
-#   make masters       solo i modelli dei fiori e i font, con l'impronta dei modelli (serve la GPU)
-#   make amiga-assets  solo gli asset, dai modelli che ci sono
-#   make assets-check  rifà tutto in una cartella temporanea e dice quali file generati non
-#                      corrispondono più a rig, dipinti e codice; esce con 1 se qualcosa è cambiato
+#   make assets        redoes in order the full-quality masters, the reductions and the Amiga files,
+#                      and the desktop backgrounds; FROST=simple picks the simple frost
+#   make masters       only the flower masters and the fonts, with the masters' fingerprint (needs the GPU)
+#   make amiga-assets  only the assets, from the masters that are there
+#   make assets-check  redoes everything in a temporary folder and says which generated files no
+#                      longer match rigs, paintings and code; exits with 1 if something changed
 #
-# Il gioco per Amiga si compila con amiga/Makefile.
+# The Amiga game is built with amiga/Makefile.
 
 .PHONY: assets masters amiga-assets assets-check
 

@@ -1,11 +1,11 @@
-# HiraHira per Amiga 1200 AGA, tutto in Rust (piano docs/plans/amiga-port.md, decisione (c),
-# ADR 0024): il core del gioco così com'è, con binding scritti a mano ad AmigaOS. Fuori dal
-# workspace, come rust-core e rust-probe: per il 68030 compila con il nightly, il target tier 3
-# m68k-unknown-none-elf e il nostro llc corretto (`make game` dalla cartella amiga/). Sul Mac,
-# `cargo test` prova le parti che non toccano il sistema: formati degli asset, tempi, tasti.
+# HiraHira for the Amiga 1200 AGA, all in Rust (plan docs/plans/amiga-port.md, decision (c),
+# ADR 0024): the game core as it is, with hand-written bindings to AmigaOS. Outside the
+# workspace, like rust-core and rust-probe: for the 68030 it builds with the nightly, the tier 3
+# target m68k-unknown-none-elf and our patched llc (`make game` from the amiga/ folder). On the
+# Mac, `cargo test` tests the parts that do not touch the system: asset formats, timing, keys.
 [package]
 name = "hirahira_amiga"
-description = "HiraHira per Amiga 1200 AGA, tutto in Rust con le chiamate di AmigaOS"
+description = "HiraHira for the Amiga 1200 AGA, all in Rust with AmigaOS calls"
 version = "0.1.0"
 edition = "2024"
 publish = false
@@ -18,12 +18,12 @@ crate-type = ["staticlib"]
 hirahira_core = { path = "../../crates/hirahira_core" }
 hirahira_garden = { path = "../../crates/hirahira_garden" }
 
-# La partita di riferimento e la sua impronta, per la dimostrazione; il panic handler.
+# The reference game and its fingerprint, for the demo; the panic handler.
 [target.'cfg(target_arch = "m68k")'.dependencies]
 hirahira_amiga_core = { path = "../rust-core" }
 
-# Come il workspace (ADR 0005), con due eccezioni: la prosa italiana nomina AmigaOS, ByteRun1 e
-# simili senza backtick, e i binding ad AmigaOS hanno bisogno di unsafe.
+# Like the workspace (ADR 0005), with two exceptions: the prose names AmigaOS, ByteRun1 and the
+# like without backticks, and the AmigaOS bindings need unsafe.
 [lints.rust]
 missing_debug_implementations = "warn"
 

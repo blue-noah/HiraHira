@@ -3,5 +3,5 @@
 .DS_Store
 /web/dist
 
-# I modelli dei fiori dell'Amiga in massima qualità: si rifanno con `make masters`, ne resta l'impronta
+# The full-quality masters of the Amiga flowers: `make masters` redraws them, their fingerprint stays
 /assets/art/amiga/masters/
