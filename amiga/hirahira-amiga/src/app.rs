@@ -1519,7 +1519,6 @@ impl World {
         // runs, when the game waits for the vertical blank or the blitter, every field.
         let task = exec::this_task();
         let priority = exec::set_task_pri(task, GAME_PRIORITY);
-        self.take_bare(&mut display);
         let result = self.run_fields(&mut display, joystick);
         self.release_bare();
         let _ = exec::set_task_pri(task, priority);
@@ -2120,8 +2119,12 @@ impl World {
             }
             self.release_banks(display);
             // The coming season, if it is arriving from disk: one step of the reading.
+            // The bare machine starts when the coming season has been read: the system reads it.
             if !crate::bare::active() {
                 self.loader.poll();
+                if self.loader.idle() {
+                    self.take_bare(display);
+                }
             }
             let ticked = self.eclock();
             let (mut drawn, mut coloured) = (ticked, ticked);
@@ -2292,9 +2295,6 @@ impl World {
                     return;
                 }
                 self.paint(display);
-                if bare {
-                    self.take_bare(display);
-                }
                 // The new painting is in both buffers, with nothing on top.
                 let canvas = self.canvas.get();
                 canvas.drawn.repaint();

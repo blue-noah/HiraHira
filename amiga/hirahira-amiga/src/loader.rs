@@ -221,6 +221,12 @@ impl Loader {
         Ok(self.bytes())
     }
 
+    /// True if nothing is being read.
+    #[must_use]
+    pub fn idle(&self) -> bool {
+        self.reader.step() == Step::Idle
+    }
+
     /// Starts reading season `season`, if it is not there already and nothing else is being read.
     pub fn start(&mut self, season: usize) {
         if self.reader.step() != Step::Idle || self.season == Some(season) {

@@ -207,6 +207,7 @@ mod machine {
     /// Takes the machine: false, and nothing changes, if the system lists are not where expected.
     pub fn take(gfx: Ptr, starts: [*mut u16; 2], palette: &[u16; 2 * super::COLOURS], now: u32) -> bool {
         let Some(lists) = lists(gfx, starts) else {
+            request(false);
             return false;
         };
         // SAFETY: Supervisor() with our function, which only reads the VBR.
