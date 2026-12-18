@@ -1,11 +1,11 @@
-//! Come si disegna un rig (ADR 0010): dai dati del catalogo ai petali, ciascuno con la sua posa.
+//! How a rig is drawn (ADR 0010): from the catalogue data to the petals, each in its own pose.
 //!
-//! I fiori, con le loro forme e i loro colori, stanno nel catalogo (`hirahira_garden`, ADR 0012).
-//! Qui ci sono il resto delle immagini della scena, anch'esse rig: steli, boccioli con la brina,
-//! stelline e petali in volo; e la sagoma di atterraggio, che è il contorno del rig del suo fiore.
+//! The flowers, with their shapes and colours, live in the catalogue (`hirahira_garden`, ADR 0012).
+//! Here are the rest of the scene's images, rigs as well: stems, buds with frost, little stars and
+//! flying petals; and the landing ghost, which is the outline of its flower's rig.
 //!
-//! Le unità sono quelle del fiore: un petalo lungo 1 arriva al bordo del fiore; y va verso l'alto.
-//! Gli angoli delle corone girano in senso orario da mezzogiorno, come i petali sul quadrante.
+//! The units are the flower's: a petal of length 1 reaches the edge of the flower; y goes up.
+//! The angles of the whorls turn clockwise from twelve o'clock, like the petals on the dial.
 
 use core::f32::consts::{PI, TAU};
 
@@ -15,30 +15,41 @@ use hirahira_garden::{Blossom, Fill, Palette, Point, Rig, Season, Whorl};
 
 use crate::tessellate::{Polygon, flatten, polygon};
 
-/// Come si disegna un'immagine della scena.
+/// How an image of the scene is drawn.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Look {
-    /// I petali di un rig, con questi colori al posto dei suoi: i petali in volo prendono quelli
-    /// del fiore da cui vengono.
+    /// The petals of a rig, with these colours in place of its own: flying petals take those of
+    /// the flower they come from.
     Rig(&'static Rig, Palette),
-    /// La sagoma piatta di un fiore del catalogo.
+    /// The flat silhouette of a catalogue flower.
     Silhouette(Blossom),
 }
 
-/// Come si disegna l'immagine nella stagione mostrata: un posto diventa il suo fiore di stagione.
+/// The rig a catalogue flower is drawn with. The game always uses [`catalogue`]; a tool can give
+/// its own, like the `amiga` example for the Amiga's small flowers.
+pub type Rigs = fn(Blossom) -> &'static Rig;
+
+/// The flower's rig in the catalogue.
 #[must_use]
-pub fn look(image: Image, season: Season) -> Look {
+pub const fn catalogue(blossom: Blossom) -> &'static Rig {
+    &blossom.flower().rig
+}
+
+/// How the image is drawn in the season shown: a place becomes its flower of the season, with the
+/// rig that `rigs` gives it.
+#[must_use]
+pub fn look(image: Image, season: Season, rigs: Rigs) -> Look {
     let plain = |rig: &'static Rig| Look::Rig(rig, rig.palette);
     let flower = |variety| Blossom::new(season, variety);
     match image {
-        Image::Blossom(variety) => plain(&flower(variety).flower().rig),
+        Image::Blossom(variety) => plain(rigs(flower(variety))),
         Image::Ghost(variety) => Look::Silhouette(flower(variety)),
         Image::Bridge => plain(&BRIDGE),
         Image::Frost => plain(&FROST),
         Image::Sparkle => plain(&SPARKLE),
         Image::Petal(shape, tint) => {
             let palette = match tint {
-                Tint::Blossom(variety) => flower(variety).flower().rig.palette,
+                Tint::Blossom(variety) => rigs(flower(variety)).palette,
                 Tint::Frost => FROST.palette,
             };
             Look::Rig(&PETALS[usize::from(shape).min(PETALS.len() - 1)], palette)
@@ -46,22 +57,23 @@ pub fn look(image: Image, season: Season) -> Look {
     }
 }
 
-/// Una forma tassellata nel buffer della GPU: quella di un petalo o la sagoma di un fiore.
+/// A tessellated form in the GPU buffer: a petal's shape or a flower's silhouette.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Form {
-    /// La forma di un petalo.
+    /// The shape of a petal.
     Shape(Shape),
-    /// La sagoma di un fiore del catalogo.
+    /// The silhouette of a catalogue flower.
     Silhouette(Blossom),
 }
 
 impl Form {
-    /// Tutte le forme, nell'ordine dei loro triangoli nel buffer: prima i petali, poi le sagome.
+    /// All the forms, in the order of their triangles in the buffer: first the petals, then the
+    /// silhouettes.
     pub fn all() -> impl Iterator<Item = Self> {
         Shape::ALL.into_iter().map(Self::Shape).chain(Blossom::all().map(Self::Silhouette))
     }
 
-    /// La posizione della forma in [`Form::all`].
+    /// The form's position in [`Form::all`].
     #[must_use]
     pub const fn index(self) -> usize {
         match self {
@@ -70,25 +82,27 @@ impl Form {
         }
     }
 
-    /// Il contorno della forma, pronto da tassellare.
+    /// The form's outline, ready to tessellate: a flower's silhouette is that of the rig that
+    /// `rigs` gives it.
     #[must_use]
-    pub fn polygon(self) -> Polygon {
+    pub fn polygon(self, rigs: Rigs) -> Polygon {
         match self {
             Self::Shape(shape) => polygon(shape.outline()),
-            Self::Silhouette(blossom) => silhouette(&blossom.flower().rig),
+            Self::Silhouette(blossom) => silhouette(rigs(blossom)),
         }
     }
 }
 
-/// In quante direzioni si misura la sagoma di un fiore.
+/// In how many directions a flower's silhouette is measured.
 const RAYS: u16 = 120;
-/// Dove nessun elemento copre una direzione, la sagoma resta comunque attorno al centro.
+/// Where no element covers a direction, the silhouette still stays around the centre.
 const SILHOUETTE_CORE: f32 = 0.05;
-/// La sagoma ha un colore solo: la sfumatura comincia e finisce sotto di lei.
+/// The silhouette has a single colour: the gradient starts and ends below it.
 const FLAT: (f32, f32) = (-3.0, -2.0);
 
-/// La sagoma del fiore aperto e fermo: in ogni direzione dal centro, il punto più lontano che un
-/// suo elemento copre. È stellata rispetto al centro, quindi si tassella come un petalo.
+/// The silhouette of the open, still flower: in every direction from the centre, the farthest
+/// point one of its elements covers. It is star-shaped around the centre, so it tessellates like a
+/// petal.
 #[must_use]
 pub fn silhouette(rig: &'static Rig) -> Polygon {
     let outlines: Vec<Vec<Point>> = petals(rig, Bloom::OPEN)
@@ -112,8 +126,8 @@ pub fn silhouette(rig: &'static Rig) -> Polygon {
     Polygon { points, kernel: [0.0, 0.0], gradient: FLAT }
 }
 
-/// Dove il raggio dal centro nella direzione `direction` attraversa il segmento: la distanza dal
-/// centro, se lo attraversa.
+/// Where the ray from the centre in the direction `direction` crosses the segment: the distance
+/// from the centre, if it crosses it.
 fn crossing(direction: Point, from: Point, to: Point) -> Option<f32> {
     let cross = |a: Point, b: Point| a[0] * b[1] - a[1] * b[0];
     let side = [to[0] - from[0], to[1] - from[1]];
@@ -126,41 +140,41 @@ fn crossing(direction: Point, from: Point, to: Point) -> Option<f32> {
     (distance >= 0.0 && (0.0..=1.0).contains(&along)).then_some(distance)
 }
 
-/// Una trasformazione affine del piano: `[x, y]` va in `[a x + c y + e, b x + d y + f]`.
+/// An affine transformation of the plane: `[x, y]` goes to `[a x + c y + e, b x + d y + f]`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Affine {
-    /// Dove va il vettore (1, 0).
+    /// Where the vector (1, 0) goes.
     pub x_axis: [f32; 2],
-    /// Dove va il vettore (0, 1).
+    /// Where the vector (0, 1) goes.
     pub y_axis: [f32; 2],
-    /// Dove va l'origine.
+    /// Where the origin goes.
     pub origin: [f32; 2],
 }
 
 impl Affine {
-    /// La trasformazione che lascia tutto com'è.
+    /// The transformation that leaves everything as it is.
     pub const IDENTITY: Self = Self { x_axis: [1.0, 0.0], y_axis: [0.0, 1.0], origin: [0.0, 0.0] };
 
-    /// Lo spostamento di (x, y).
+    /// The translation by (x, y).
     #[must_use]
     pub const fn translation(x: f32, y: f32) -> Self {
         Self { origin: [x, y], ..Self::IDENTITY }
     }
 
-    /// L'allargamento di `x` in orizzontale e di `y` in verticale.
+    /// The scaling by `x` horizontally and by `y` vertically.
     #[must_use]
     pub const fn scale(x: f32, y: f32) -> Self {
         Self { x_axis: [x, 0.0], y_axis: [0.0, y], origin: [0.0, 0.0] }
     }
 
-    /// La rotazione di `angle` radianti in senso antiorario.
+    /// The rotation by `angle` radians anticlockwise.
     #[must_use]
     pub fn rotation(angle: f32) -> Self {
         let (sin, cos) = angle.sin_cos();
         Self { x_axis: [cos, sin], y_axis: [-sin, cos], origin: [0.0, 0.0] }
     }
 
-    /// Prima `inner`, poi questa trasformazione.
+    /// First `inner`, then this transformation.
     #[must_use]
     pub fn then(self, inner: Self) -> Self {
         Self {
@@ -170,7 +184,7 @@ impl Affine {
         }
     }
 
-    /// Dove va il punto.
+    /// Where the point goes.
     #[must_use]
     pub fn apply(self, [x, y]: [f32; 2]) -> [f32; 2] {
         let [dx, dy] = self.vector([x, y]);
@@ -182,28 +196,28 @@ impl Affine {
     }
 }
 
-/// Lo scostamento di un petalo dalla sua posizione di riposo, in unità del fiore.
+/// A petal's departure from its rest position, in flower units.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PetalPose {
-    /// Lo spostamento.
+    /// The offset.
     pub offset: [f32; 2],
-    /// La rotazione attorno al centro del fiore, in radianti in senso orario.
+    /// The rotation around the flower's centre, in radians clockwise.
     pub turn: f32,
-    /// In che parte della sua distanza dal centro sta la base del petalo.
+    /// At what part of its distance from the centre the petal's base lies.
     pub reach: f32,
-    /// L'allargamento del petalo nelle sue unità: una larghezza negativa lo ribalta.
+    /// The petal's scaling in its own units: a negative width flips it.
     pub scale: [f32; 2],
-    /// L'opacità, da 0 a 1.
+    /// The opacity, from 0 to 1.
     pub opacity: f32,
 }
 
 impl PetalPose {
-    /// Il petalo a riposo.
+    /// The petal at rest.
     pub const REST: Self =
         Self { offset: [0.0, 0.0], turn: 0.0, reach: 1.0, scale: [1.0, 1.0], opacity: 1.0 };
 
-    /// Il petalo `seed` del fiore, che il vento stacca al turno `rank`: aperto, fremente e
-    /// sfogliato come dice `bloom`.
+    /// The flower's petal `seed`, which the wind detaches at turn `rank`: open, quivering and
+    /// stripped as `bloom` says.
     #[must_use]
     pub fn of(bloom: Bloom, rank: f32, seed: u16) -> Self {
         let open = bloom.open.clamp(0.0, 1.0);
@@ -223,8 +237,8 @@ impl PetalPose {
         }
     }
 
-    /// Una parte del centro: si stringe con i petali quando il fiore si chiude e svanisce mentre il
-    /// vento lo sfoglia.
+    /// A part of the centre: it shrinks with the petals when the flower closes and fades while the
+    /// wind strips it.
     #[must_use]
     pub fn centre(bloom: Bloom) -> Self {
         let size = between(CUP_CENTRE, bloom.open.clamp(0.0, 1.0));
@@ -232,8 +246,8 @@ impl PetalPose {
         Self { reach: size, scale: [size, size], opacity, ..Self::REST }
     }
 
-    /// Il petalo che il vento porta via: si stacca quando `peel` supera il suo turno (`rank`, da 0
-    /// per il più a destra a 1), poi vola a destra a spirale, si ribalta e svanisce.
+    /// The petal the wind carries away: it detaches when `peel` passes its turn (`rank`, from 0 for
+    /// the rightmost to 1), then flies to the right in a spiral, flips over and fades.
     #[must_use]
     pub fn peeled(peel: f32, rank: f32, seed: u16) -> Self {
         let flight = ((peel - Bloom::DETACHED * rank) / (1.0 - Bloom::DETACHED)).clamp(0.0, 1.0);
@@ -254,39 +268,39 @@ impl PetalPose {
     }
 }
 
-/// Un valore tra `low` e `high`: `t` va da 0 a 1.
+/// A value between `low` and `high`: `t` goes from 0 to 1.
 fn between((low, high): (f32, f32), t: f32) -> f32 {
     low + (high - low) * t
 }
 
-/// Il centro sparisce quando la sfoglia arriva a questa parte.
+/// The centre disappears when the stripping reaches this part.
 const CENTRE_FADE: f32 = 1.0 / 1.8;
-/// Da chiuso ad aperto, come nella proposta approvata: la distanza dei petali dal centro, la loro
-/// larghezza e lunghezza, la grandezza del centro.
+/// From closed to open, as in the approved proposal: the petals' distance from the centre, their
+/// width and length, the size of the centre.
 const CUP_REACH: (f32, f32) = (0.7, 1.0);
 const CUP_WIDTH: (f32, f32) = (0.75, 1.0);
 const CUP_LENGTH: (f32, f32) = (0.45, 1.0);
 const CUP_CENTRE: (f32, f32) = (0.6, 1.0);
-/// Il fremito: quanto gira ogni petalo, in radianti, e quanto si allunga.
+/// The quiver: how much each petal turns, in radians, and how much it stretches.
 const QUIVER: f32 = 0.045;
 const QUIVER_STRETCH: f32 = 0.03;
 
-/// Un petalo pronto da disegnare.
+/// A petal ready to draw.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Placed {
-    /// La forma.
+    /// The shape.
     pub shape: Shape,
-    /// Dalle unità del petalo a quelle del fiore.
+    /// From the petal's units to the flower's.
     pub transform: Affine,
-    /// Il colore.
+    /// The colour.
     pub fill: Fill,
-    /// L'opacità, da 0 a 1.
+    /// The opacity, from 0 to 1.
     pub opacity: f32,
-    /// Un numero diverso per ogni petalo del fiore, per variare le pennellate.
+    /// A different number for each petal of the flower, to vary the brush strokes.
     pub seed: u16,
 }
 
-/// I petali del fiore, nell'ordine in cui disegnarli, ciascuno nella posa che `bloom` gli dà.
+/// The flower's petals, in the order to draw them, each in the pose `bloom` gives it.
 pub fn petals(rig: &'static Rig, bloom: Bloom) -> impl Iterator<Item = Placed> {
     let ranks = ranks(rig);
     elements(rig).enumerate().map(move |(seed, (whorl, angle))| {
@@ -305,7 +319,7 @@ pub fn petals(rig: &'static Rig, bloom: Bloom) -> impl Iterator<Item = Placed> {
     })
 }
 
-/// Ogni elemento del fiore con la sua corona e il suo angolo, in senso orario da mezzogiorno.
+/// Every element of the flower with its whorl and its angle, clockwise from twelve o'clock.
 fn elements(rig: &'static Rig) -> impl Iterator<Item = (&'static Whorl, f32)> + Clone {
     rig.whorls.iter().flat_map(|whorl| {
         (0..whorl.count)
@@ -313,13 +327,13 @@ fn elements(rig: &'static Rig) -> impl Iterator<Item = (&'static Whorl, f32)> + 
     })
 }
 
-/// In che ordine il vento stacca i petali: prima quelli più a destra.
+/// In what order the wind detaches the petals: the rightmost first.
 fn ranks(rig: &'static Rig) -> Ranks {
     let mut keys = [f32::MIN; MAX_ELEMENTS];
     let mut petals = 0;
     for (key, (whorl, angle)) in keys.iter_mut().zip(elements(rig)) {
         if whorl.fill.is_petal() {
-            // Una corona attaccata al centro conta come se arrivasse al bordo.
+            // A whorl attached to the centre counts as if it reached the edge.
             let reach = if whorl.distance > 0.0 { whorl.distance } else { 1.0 };
             *key = whorl.at[0] + angle.sin() * reach;
             petals += 1;
@@ -328,10 +342,10 @@ fn ranks(rig: &'static Rig) -> Ranks {
     Ranks { keys, petals }
 }
 
-/// Gli elementi più numerosi che un fiore può avere.
+/// The most elements a flower can have.
 const MAX_ELEMENTS: usize = Rig::MAX_ELEMENTS;
 
-/// I turni dei petali nella sfoglia.
+/// The petals' turns in the stripping.
 #[derive(Clone, Copy, Debug)]
 struct Ranks {
     keys: [f32; MAX_ELEMENTS],
@@ -339,7 +353,7 @@ struct Ranks {
 }
 
 impl Ranks {
-    /// Il turno del petalo, da 0 per il più a destra a 1 per il più a sinistra.
+    /// The petal's turn, from 0 for the rightmost to 1 for the leftmost.
     fn rank(&self, seed: u16) -> f32 {
         let index = usize::from(seed).min(MAX_ELEMENTS - 1);
         let key = self.keys[index];
@@ -354,7 +368,7 @@ impl Ranks {
     }
 }
 
-/// Un numero tra 0 e 1 che sembra a caso, sempre lo stesso per lo stesso seme.
+/// A number between 0 and 1 that looks random, always the same for the same seed.
 #[must_use]
 pub fn hash(seed: u16) -> f32 {
     let mut value = u32::from(seed).wrapping_mul(0x9E37_79B9) ^ 0x85EB_CA6B;
@@ -364,8 +378,8 @@ pub fn hash(seed: u16) -> f32 {
     f32::from(u16::try_from(value >> 16).unwrap_or(u16::MAX)) / 65536.0
 }
 
-/// Lo stelo tra due fiori uguali vicini: un filo verde da un centro all'altro, sotto i fiori, con
-/// due foglie che spuntano nel mezzo, una verso l'alto e una verso il basso.
+/// The stem between two equal neighbouring flowers: a green thread from one centre to the other,
+/// under the flowers, with two leaves sprouting in the middle, one up and one down.
 const BRIDGE: Rig = Rig {
     palette: Palette { base: [46, 106, 40], middle: [92, 164, 68], tip: [164, 212, 116] },
     whorls: &[
@@ -378,9 +392,9 @@ const BRIDGE: Rig = Rig {
     ],
 };
 
-/// Un bocciolo chiuso coperto di brina, visto di fianco: una palla di ghiaccio grigia alla base e
-/// bianca di brina in cima, con i petali chiusi davanti e qualche cristallo. Il vento lo sfoglia
-/// come un fiore.
+/// A closed bud covered in frost, seen from the side: a ball of ice, grey at the base and white
+/// with frost at the top, with the closed petals in front and a few crystals. The wind strips it
+/// like a flower.
 const FROST: Rig = Rig {
     palette: Palette { base: [78, 98, 114], middle: [140, 162, 178], tip: [232, 240, 247] },
     whorls: &[
@@ -397,7 +411,7 @@ const FROST: Rig = Rig {
 
 const CRYSTAL: Palette = Palette::plain([246, 250, 255], [255, 255, 255]);
 
-/// Uno scoppio di stelline di grandezze diverse e qualche puntino.
+/// A burst of little stars of different sizes and a few dots.
 const SPARKLE: Rig = Rig {
     palette: CRYSTAL,
     whorls: &[
@@ -412,8 +426,8 @@ const SPARKLE: Rig = Rig {
     ],
 };
 
-/// I petali che volano: un petalo solo, centrato, con la tacca, a punta o tondo. I colori arrivano
-/// dal fiore da cui viene.
+/// The flying petals: a single petal, centred, notched, pointed or round. The colours come from
+/// the flower it comes from.
 const PETALS: [Rig; 3] = [
     Rig {
         palette: FROST.palette,

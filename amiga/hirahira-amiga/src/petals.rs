@@ -1,0 +1,392 @@
+//! The petals the wind carries away when a group blooms, on the even sprite 6: small, in
+//! three colours, with pixels twice as big as in lowres, reused vertically with the DMA chain ([`crate::sprites::Chain`]). The motion is
+//! the desktop's (`hirahira_game`, `particles.rs`), in fixed point and measured in cells: they
+//! start with a push to the right and a little upwards, the wind carries them to the right and
+//! gravity makes them fall slowly; on top of that they sway sideways and spin, with four
+//! drawings, and at the end of their life they become small.
+//!
+//! **The colours.** A single sprite has three colours, slots 4 × (n / 2) + 1–3 of the even bank
+//! (224–239, [`crate::sprites::SPARE`]): the channel has the petals of one kind of flower, or of
+//! the frost, in its tones (`app.rs`). With the hires screen the other channels serve the pair,
+//! or stay free for later: if a new group is of another kind, the earlier petals end.
+//!
+//! **The chains.** The petals of a channel are sorted from the top and joined into pieces: two
+//! petals close together vertically share a piece if together they are at most 64 pixels wide,
+//! otherwise the second one is not shown for that frame. Between one piece and the next there is
+//! at least one blank line, in which the DMA reads the control words of the next piece.
+
+use core::ops::Range;
+
+use crate::look::{FLOWER, SCREEN_HEIGHT, SCREEN_WIDTH};
+use crate::motion::{PIXEL, TURN, sine};
+use crate::sprites::{Chunky, FIRST_ROW, WIDTH};
+
+/// The channel of the petals: an even sprite, with the colours of the even bank.
+pub const CHANNELS: [usize; 1] = [6];
+/// The most petals in flight.
+pub const MAX: usize = 16;
+/// The lines of the petal image of a channel: all the petals one below the other.
+pub const STRIP_LINES: usize = MAX * LINES;
+/// The most pieces of a channel.
+pub const SEGMENTS: usize = MAX;
+
+/// The drawings of a spinning petal, and the small one at the end: `1` the body, `2` the light,
+/// `3` the shadow. With pixels [`SCALE`] times as big, about a third of a cell as on the desktop;
+/// at most [`WIDE`] wide and at most [`TALL`] tall, in screen pixels.
+pub const ART: [&[&str]; FRAMES] = [
+    &[".1122..", "111122.", "1111113", ".13333."],
+    &["..122", ".1122", "11113", "1113.", ".33.."],
+    &["1112222", ".33333."],
+    &["221..", "2211.", "31111", ".3111", "..33."],
+    &["12", "13"],
+];
+/// A piece of the chain: the corner, the line below the last one, and which petals, one bit per
+/// petal.
+type Piece = ((i16, i16), i16, u32);
+
+/// The drawings.
+pub const FRAMES: usize = 5;
+/// How big a pixel of the drawings is, in screen pixels.
+pub const SCALE: usize = 2;
+/// The width and the height of a petal, at most.
+pub const WIDE: i16 = 7 * 2;
+/// The height.
+pub const TALL: i16 = 5 * 2;
+const _: () = assert!(WIDE as usize == 7 * SCALE && TALL as usize == 5 * SCALE);
+#[allow(clippy::cast_sign_loss, reason = "positive")]
+const LINES: usize = TALL as usize;
+
+/// The life of a petal, in ticks: a little more than the 100 of the desktop, because it falls
+/// more slowly.
+const LIFE: u16 = 110;
+/// The last ticks, in which the petal is small.
+const SMALL: u16 = 24;
+/// A hundredth of a flower (40 pixels) per tick, in 1/256 of a pixel: the unit of the desktop's
+/// speeds.
+const HUNDREDTH: i32 = FLOWER as i32 * PIXEL / 100;
+/// The wind and the gravity of the desktop: 0.0008 and 0.0006 cells per tick at every tick.
+const WIND: i32 = HUNDREDTH * 8 / 100;
+const GRAVITY: i32 = HUNDREDTH * 6 / 100;
+/// The fastest fall: slow, 0.02 cells per tick.
+const FALL: i32 = 2 * HUNDREDTH;
+/// The sideways sway: a seventh of a cell, one cycle in 64 ticks.
+const SWAY: i32 = FLOWER as i32 / 7;
+const SWAY_SPEED: i32 = TURN / 64;
+
+/// What the petals of a channel are made of.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    /// The flower of the place.
+    Blossom(u8),
+    /// The frost.
+    Frost,
+}
+
+/// A petal in flight, in 1/256 of a pixel on the screen.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Petal {
+    x: i32,
+    y: i32,
+    speed_x: i32,
+    speed_y: i32,
+    age: u16,
+    phase: i32,
+    spin: u16,
+    channel: usize,
+}
+
+impl Petal {
+    /// The top left corner at this moment, in pixels, and the drawing.
+    fn look(&self) -> ((i16, i16), usize) {
+        let sway = SWAY * sine(self.phase + i32::from(self.age) * SWAY_SPEED) / 16_384;
+        let x = self.x / PIXEL + sway - i32::from(WIDE) / 2;
+        let y = self.y / PIXEL - i32::from(TALL) / 2;
+        let frame = if LIFE - self.age <= SMALL {
+            FRAMES - 1
+        } else {
+            (usize::from(self.age * self.spin / 64) + usize::try_from(self.phase).unwrap_or(0)) % (FRAMES - 1)
+        };
+        ((i16::try_from(x).unwrap_or(i16::MAX), i16::try_from(y).unwrap_or(i16::MAX)), frame)
+    }
+}
+
+/// A piece of the chain of a channel: the corner on the screen and the lines of the image.
+pub type Segment = ((i16, i16), Range<usize>);
+
+/// All the petals in flight.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Petals {
+    items: [Option<Petal>; MAX],
+    kinds: [Option<Kind>; CHANNELS.len()],
+    random: u32,
+}
+
+impl Petals {
+    /// No petals.
+    pub const NEW: Self = Self { items: [None; MAX], kinds: [None; CHANNELS.len()], random: 0x2545_F491 };
+
+    /// The kind of the petals of channel `channel`.
+    #[must_use]
+    pub fn kind(&self, channel: usize) -> Option<Kind> {
+        self.kinds.get(channel).copied().flatten()
+    }
+
+    /// The channel for the petals of `kind`: if it has petals of another kind, those end. Also
+    /// true if the colours of the channel change.
+    pub fn claim(&mut self, kind: Kind) -> (usize, bool) {
+        if self.kinds[0] == Some(kind) {
+            return (0, false);
+        }
+        self.items = [None; MAX];
+        self.kinds[0] = Some(kind);
+        (0, true)
+    }
+
+    /// A new petal on channel `channel`, around the centre `(x, y)` of a cell, in pixels: nothing
+    /// if there are already [`MAX`].
+    pub fn spawn(&mut self, channel: usize, (x, y): (i16, i16)) {
+        let Some(slot) = self.items.iter().position(Option::is_none) else {
+            return;
+        };
+        let spread = i32::from(FLOWER) * PIXEL * 3 / 10;
+        let petal = Petal {
+            x: i32::from(x) * PIXEL + self.between(-spread, spread),
+            y: i32::from(y) * PIXEL + self.between(-spread, spread),
+            speed_x: self.between(HUNDREDTH, 5 * HUNDREDTH),
+            speed_y: -self.between(0, 3 * HUNDREDTH),
+            age: 0,
+            phase: self.between(0, TURN),
+            spin: u16::try_from(self.between(8, 24)).unwrap_or(16),
+            channel: channel.min(CHANNELS.len() - 1),
+        };
+        self.items[slot] = Some(petal);
+    }
+
+    /// One tick: they move, and the old ones or those off the screen end.
+    pub fn tick(&mut self) {
+        for slot in &mut self.items {
+            let Some(petal) = slot else {
+                continue;
+            };
+            petal.age += 1;
+            petal.x += petal.speed_x;
+            petal.y += petal.speed_y;
+            petal.speed_x += WIND;
+            petal.speed_y = (petal.speed_y + GRAVITY).min(FALL);
+            let gone =
+                petal.x >= i32::from(SCREEN_WIDTH) * PIXEL || petal.y >= i32::from(SCREEN_HEIGHT) * PIXEL;
+            if petal.age >= LIFE || gone {
+                *slot = None;
+            }
+        }
+    }
+
+    /// True if there are no petals in flight.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.items.iter().all(Option::is_none)
+    }
+
+    /// The petals of channel `channel` at this moment: puts them one below the other in `strip`,
+    /// with their drawings, and writes the pieces of the chain into `segments`, from the top.
+    /// Gives how many pieces.
+    pub fn layout<const H: usize>(
+        &self,
+        channel: usize,
+        strip: &mut Chunky<64, H>,
+        segments: &mut [Option<Segment>; SEGMENTS],
+    ) -> usize {
+        // The visible petals of the channel, from the top.
+        let mut shown: [Option<((i16, i16), usize)>; MAX] = [None; MAX];
+        let mut count = 0;
+        for petal in self.items.iter().flatten().filter(|petal| petal.channel == channel) {
+            let ((x, y), frame) = petal.look();
+            if x >= 0 && y >= FIRST_ROW && y + TALL <= SCREEN_HEIGHT {
+                shown[count] = Some(((x, y), frame));
+                count += 1;
+            }
+        }
+        let shown = &mut shown[..count];
+        shown.sort_unstable_by_key(|petal| petal.map(|((_, y), _)| y));
+        // The pieces: the corner, the line below the last one, and which petals.
+        let mut pieces: [Option<Piece>; SEGMENTS] = [None; SEGMENTS];
+        let mut used = 0_usize;
+        for (index, &((x, y), _)) in shown.iter().flatten().enumerate() {
+            let bit = 1 << index;
+            match used.checked_sub(1).and_then(|last| pieces[last].as_mut()) {
+                // Far enough below the previous piece: a new one, after a blank line in both
+                // fields.
+                Some((_, bottom, _)) if y >= *bottom + 4 => {}
+                Some(((left, _), bottom, members)) => {
+                    let right = shown.iter().flatten().enumerate().filter(|(at, _)| *members >> at & 1 == 1);
+                    let right = right.map(|(_, ((x, _), _))| *x + WIDE).max().unwrap_or(*left).max(x + WIDE);
+                    if right - (*left).min(x) <= WIDTH {
+                        *left = (*left).min(x);
+                        *bottom = (*bottom).max(y + TALL);
+                        *members |= bit;
+                    }
+                    continue;
+                }
+                None => {}
+            }
+            if let Some(piece) = pieces.get_mut(used) {
+                *piece = Some(((x, y), y + TALL, bit));
+                used += 1;
+            }
+        }
+        let lines: usize = pieces
+            .iter()
+            .flatten()
+            .map(|((_, top), bottom, _)| usize::try_from(bottom - top).unwrap_or(0))
+            .sum();
+        strip.clear(lines);
+        let mut start = 0;
+        *segments = [const { None }; SEGMENTS];
+        for (segment, ((left, top), bottom, members)) in segments.iter_mut().zip(pieces.iter().flatten()) {
+            for (_, &((x, y), frame)) in
+                shown.iter().flatten().enumerate().filter(|(at, _)| members >> at & 1 == 1)
+            {
+                let column = usize::try_from(x - left).unwrap_or(0);
+                let line = i32::try_from(start).unwrap_or(0) + i32::from(y - top);
+                strip.art(ART[frame], column, usize::try_from(line).unwrap_or(0), SCALE);
+            }
+            let height = usize::try_from(bottom - top).unwrap_or(0);
+            *segment = Some(((*left, *top), start..start + height));
+            start += height;
+        }
+        used
+    }
+
+    /// A number between `low` and `high`: the randomness of the petals is only cosmetic, separate
+    /// from that of the game.
+    fn between(&mut self, low: i32, high: i32) -> i32 {
+        self.random ^= self.random << 13;
+        self.random ^= self.random >> 17;
+        self.random ^= self.random << 5;
+        let span = u32::try_from(high - low).unwrap_or(0).max(1);
+        low + i32::try_from((self.random >> 8) % span).unwrap_or(0)
+    }
+}
+
+impl Default for Petals {
+    fn default() -> Self {
+        Self::NEW
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::look::{CELL_HEIGHT, CELL_WIDTH, FIELD};
+
+    fn centre() -> (i16, i16) {
+        (FIELD.x + CELL_WIDTH / 2, FIELD.y + 5 * CELL_HEIGHT + CELL_HEIGHT / 2)
+    }
+
+    #[test]
+    fn a_petal_drifts_right_with_the_wind_falls_slowly_and_ends() {
+        let mut petals = Petals::NEW;
+        petals.spawn(0, centre());
+        let start = petals.items[0].unwrap();
+        let mut lowest = start.y;
+        for _ in 0..60 {
+            petals.tick();
+            lowest = lowest.max(petals.items[0].unwrap().y);
+        }
+        let later = petals.items[0].unwrap();
+        assert!(later.x > start.x + 10 * PIXEL, "the wind carries it to the right");
+        assert!(later.speed_y > 0 && later.speed_y <= FALL, "it falls, slowly");
+        assert!(later.y < start.y + 2 * i32::from(FLOWER) * PIXEL, "it does not drop like a stone");
+        for _ in 60..LIFE {
+            petals.tick();
+        }
+        assert!(petals.is_empty(), "after its life it ends");
+    }
+
+    #[test]
+    fn a_petal_sways_spins_and_ends_small() {
+        let mut petals = Petals::NEW;
+        petals.spawn(0, centre());
+        let mut frames = [false; FRAMES];
+        let mut xs = Vec::new();
+        for _ in 0..LIFE - 1 {
+            petals.tick();
+            let ((x, _), frame) = petals.items[0].unwrap().look();
+            frames[frame] = true;
+            xs.push(i32::from(x) - petals.items[0].unwrap().x / PIXEL);
+        }
+        assert_eq!(frames, [true; FRAMES], "it spins through all the drawings, and at the end it is small");
+        let (low, high) = (xs.iter().min().unwrap(), xs.iter().max().unwrap());
+        assert!(high - low >= SWAY, "it sways: {low} {high}");
+    }
+
+    #[test]
+    fn petals_leaving_the_screen_end() {
+        let mut petals = Petals::NEW;
+        petals.spawn(1, (SCREEN_WIDTH - 1, FIELD.y + CELL_HEIGHT));
+        for _ in 0..30 {
+            petals.tick();
+        }
+        assert!(petals.is_empty());
+    }
+
+    #[test]
+    fn there_are_at_most_sixteen_petals() {
+        let mut petals = Petals::NEW;
+        for _ in 0..40 {
+            petals.spawn(0, centre());
+        }
+        assert_eq!(petals.items.iter().flatten().count(), MAX);
+    }
+
+    #[test]
+    fn a_kind_keeps_the_channel_and_a_new_one_ends_the_petals_of_the_old() {
+        let mut petals = Petals::NEW;
+        assert_eq!(petals.claim(Kind::Blossom(2)), (0, true));
+        assert_eq!(petals.claim(Kind::Blossom(2)), (0, false));
+        petals.spawn(0, centre());
+        petals.spawn(3, centre());
+        assert_eq!(petals.items.iter().flatten().filter(|petal| petal.channel == 0).count(), 2);
+        assert_eq!(petals.claim(Kind::Frost), (0, true));
+        assert!(petals.is_empty());
+        assert_eq!(petals.kind(0), Some(Kind::Frost));
+        assert_eq!(petals.kind(7), None);
+    }
+
+    #[test]
+    fn petals_close_together_share_a_piece_and_far_ones_get_their_own_after_a_blank_line() {
+        let mut petals = Petals::NEW;
+        let place = |petals: &mut Petals, slot: usize, x: i16, y: i16| {
+            // Phase zero: the sine is zero and it does not sway.
+            let petal = Petal {
+                x: i32::from(x + WIDE / 2) * PIXEL,
+                y: i32::from(y + TALL / 2) * PIXEL,
+                speed_x: 0,
+                speed_y: 0,
+                age: 0,
+                phase: 0,
+                spin: 0,
+                channel: 0,
+            };
+            petals.items[slot] = Some(petal);
+        };
+        place(&mut petals, 0, 200, 100);
+        place(&mut petals, 1, 240, 104);
+        place(&mut petals, 2, 200, 100 + TALL);
+        place(&mut petals, 3, 600, 108);
+        place(&mut petals, 4, 200, 400);
+        let mut strip = Chunky::<64, STRIP_LINES>::EMPTY;
+        let mut segments = [const { None }; SEGMENTS];
+        assert_eq!(petals.layout(0, &mut strip, &mut segments), 2);
+        // The first two in the same piece; the third touches the piece but fits; the fourth is
+        // too far to the right and is not shown for now; the fifth has its own piece.
+        let (corner, lines) = segments[0].clone().unwrap();
+        assert_eq!(corner, (200, 100));
+        assert_eq!(lines, 0..usize::try_from(2 * TALL).unwrap());
+        let (corner, lines) = segments[1].clone().unwrap();
+        assert_eq!((corner, lines.len()), ((200, 400), LINES));
+        assert_eq!(strip.height, lines.end);
+        assert!(strip.lines[0].iter().any(|pixel| *pixel != 0), "the drawing of the first petal");
+        assert!(petals.layout(1, &mut strip, &mut segments) == 0 && segments[0].is_none());
+    }
+}

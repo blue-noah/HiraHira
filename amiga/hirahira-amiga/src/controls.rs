@@ -1,0 +1,342 @@
+//! Time and controls: 6 ticks every 5 frames, the keys and the joystick as the core's buttons.
+
+use hirahira_core::Buttons;
+
+/// The core advances at 60 ticks a second and the PAL screen at 50 frames: one per frame and two
+/// in the fifth, 60 ticks in 50 frames (plan, section 3).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Pace {
+    frame: u8,
+}
+
+impl Pace {
+    /// The ticks of the next frame.
+    pub const fn ticks(&mut self) -> u8 {
+        self.frame = (self.frame + 1) % 5;
+        if self.frame == 0 { 2 } else { 1 }
+    }
+
+    /// By how many fifths of a tick the frame's real time is ahead of the ticks done, after
+    /// [`Pace::ticks`]: 1, 2, 3, 4 and 0 in the five frames. The ticks done are 1, 2, 3, 4 and 6,
+    /// the real time 1.2, 2.4, 3.6, 4.8 and 6: with the fifths the pair falls by an equal stretch
+    /// every frame.
+    #[must_use]
+    pub const fn fifths(&self) -> u8 {
+        self.frame
+    }
+}
+
+/// How many video frames have passed from one loop to the next, from the EClock: if the drawing
+/// does not fit in a frame, the core still does the ticks of the real time. Every loop starts
+/// after a vblank, so rounding is enough, without carrying remainders: the period estimated from
+/// the EClock is never exact, and an accumulated remainder would sooner or later count one frame
+/// too many. At most three at a time: after a long pause, such as the painting change, the game
+/// does not jump ahead.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Frames {
+    last: Option<u32>,
+}
+
+impl Frames {
+    /// The most frames counted in one loop.
+    pub const MAX: u32 = 3;
+
+    /// The frames passed until `now`, in EClock ticks, with `period` ticks per frame: rounded, at
+    /// least one and at most [`Frames::MAX`].
+    pub fn passed(&mut self, now: u32, period: u32) -> u32 {
+        let period = period.max(1);
+        let Some(last) = self.last.replace(now) else {
+            return 1;
+        };
+        let elapsed = now.wrapping_sub(last);
+        (elapsed.saturating_add(period / 2) / period).clamp(1, Self::MAX)
+    }
+}
+
+/// A key of the Amiga keyboard, by raw code.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Key {
+    Left,
+    Right,
+    Clockwise,
+    CounterClockwise,
+    Drop,
+    Quit,
+}
+
+/// The key of a raw code, without the release bit.
+const fn key(code: u8) -> Option<Key> {
+    match code {
+        // Not A and D: D belongs to the debug layer. W, S and Q stay, without their partners.
+        0x4F => Some(Key::Left),                    // ←
+        0x4E => Some(Key::Right),                   // →
+        0x4C | 0x32 | 0x11 => Some(Key::Clockwise), // ↑, X and W
+        0x31 | 0x10 => Some(Key::CounterClockwise), // Z and Q
+        0x4D | 0x21 => Some(Key::Drop),             // ↓ and S
+        0x45 => Some(Key::Quit),                    // Esc
+        _ => None,
+    }
+}
+
+/// The release bit in the raw codes.
+const RELEASE: u16 = 0x80;
+
+/// The keys held down, from the `IDCMP_RAWKEY` events, and the joystick read every frame.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Controls {
+    /// One bit per raw code: the key is down. A bit and not a counter, because the keyboard's
+    /// auto-repeat sends several presses for a single release.
+    down: u128,
+    quit: bool,
+}
+
+/// The raw codes of an action, as bits of [`Controls::down`].
+const fn codes(wanted: Key) -> u128 {
+    let mut mask = 0;
+    let mut code = 0;
+    while code < 128 {
+        if let Some(found) = key(code)
+            && found as u8 == wanted as u8
+        {
+            mask |= 1 << code;
+        }
+        code += 1;
+    }
+    mask
+}
+
+impl Controls {
+    /// A keyboard event: the raw code, with the release bit.
+    pub fn key(&mut self, code: u16) {
+        let Some(raw) = u8::try_from(code & !RELEASE).ok().filter(|raw| key(*raw).is_some()) else {
+            return;
+        };
+        if code & RELEASE == 0 {
+            self.down |= 1 << raw;
+            self.quit |= key(raw) == Some(Key::Quit);
+        } else {
+            self.down &= !(1 << raw);
+        }
+    }
+
+    /// Forgets the keys held, for example when the window loses the keyboard.
+    pub const fn release_all(&mut self) {
+        self.down = 0;
+    }
+
+    /// True after Esc.
+    #[must_use]
+    pub const fn quit(&self) -> bool {
+        self.quit
+    }
+
+    /// The core's buttons, with the joystick bits of `ReadJoyPort` (zero if there is none).
+    #[must_use]
+    pub fn buttons(&self, joystick: Joystick) -> Buttons {
+        // The codes of each action are counted at compile time: here, every field, the loop over
+        // the 128 codes with the 128-bit masks cost the 68020 a few thousandths of a second.
+        const LEFT: u128 = codes(Key::Left);
+        const RIGHT: u128 = codes(Key::Right);
+        const CLOCKWISE: u128 = codes(Key::Clockwise);
+        const COUNTER_CLOCKWISE: u128 = codes(Key::CounterClockwise);
+        const DROP: u128 = codes(Key::Drop);
+        let pressed = |codes: u128| self.down & codes != 0;
+        let mut buttons = Buttons::NONE;
+        if pressed(LEFT) || joystick.left {
+            buttons = buttons.with(Buttons::LEFT);
+        }
+        if pressed(RIGHT) || joystick.right {
+            buttons = buttons.with(Buttons::RIGHT);
+        }
+        if pressed(CLOCKWISE) || joystick.fire || joystick.up {
+            buttons = buttons.with(Buttons::ROTATE_CLOCKWISE);
+        }
+        if pressed(COUNTER_CLOCKWISE) || joystick.blue {
+            buttons = buttons.with(Buttons::ROTATE_COUNTER_CLOCKWISE);
+        }
+        if pressed(DROP) || joystick.down {
+            buttons = buttons.with(Buttons::SOFT_DROP);
+        }
+        buttons
+    }
+}
+
+/// The joystick, or the CD32 pad, in port 2.
+#[allow(clippy::struct_excessive_bools, reason = "one bit per direction and button, like the hardware")]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Joystick {
+    /// Left.
+    pub left: bool,
+    /// Right.
+    pub right: bool,
+    /// Up: turns clockwise, like ↑.
+    pub up: bool,
+    /// Down: falls faster.
+    pub down: bool,
+    /// Fire, or the pad's red button: turns clockwise.
+    pub fire: bool,
+    /// The CD32 pad's blue button: turns counter-clockwise.
+    pub blue: bool,
+}
+
+impl Joystick {
+    /// From the bits of `ReadJoyPort` of lowlevel.library: only joystick and pad, not the mouse.
+    #[must_use]
+    pub const fn from_port(bits: u32) -> Self {
+        let kind = bits & 0xF000_0000;
+        if kind != 1 << 28 && kind != 3 << 28 {
+            return Self::NONE;
+        }
+        Self {
+            left: bits & 1 << 1 != 0,
+            right: bits & 1 != 0,
+            up: bits & 1 << 3 != 0,
+            down: bits & 1 << 2 != 0,
+            fire: bits & 1 << 22 != 0,
+            blue: bits & 1 << 23 != 0,
+        }
+    }
+
+    /// From the registers, without lowlevel.library: `JOY1DAT` and the /FIR1 bit of CIA-A port A,
+    /// low when fire is pressed.
+    #[must_use]
+    pub const fn from_registers(joy1dat: u16, ciaa_pra: u8) -> Self {
+        let right = joy1dat & 1 << 1 != 0;
+        let left = joy1dat & 1 << 9 != 0;
+        let x1 = joy1dat & 1 << 1 != 0;
+        let y1 = joy1dat & 1 << 9 != 0;
+        let x0 = joy1dat & 1 != 0;
+        let y0 = joy1dat & 1 << 8 != 0;
+        Self { left, right, up: y1 ^ y0, down: x1 ^ x0, fire: ciaa_pra & 1 << 7 == 0, blue: false }
+    }
+
+    /// No controller.
+    pub const NONE: Self =
+        Self { left: false, right: false, up: false, down: false, fire: false, blue: false };
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn d_is_left_to_the_debug_layer_and_a_moves_nothing() {
+        let mut controls = Controls::default();
+        controls.key(0x22);
+        controls.key(0x20);
+        assert_eq!(controls, Controls::default());
+        assert_eq!(controls.buttons(Joystick::NONE), Buttons::NONE);
+    }
+
+    #[test]
+    fn frames_follow_the_clock() {
+        let mut frames = Frames::default();
+        assert_eq!(frames.passed(1000, 100), 1);
+        // On time, a little early and a little late: one frame.
+        assert_eq!(frames.passed(1100, 100), 1);
+        assert_eq!(frames.passed(1197, 100), 1);
+        assert_eq!(frames.passed(1300, 100), 1);
+        // Two frames, even with an estimated period a little short.
+        assert_eq!(frames.passed(1504, 100), 2);
+        // A long pause counts at most three.
+        assert_eq!(frames.passed(5000, 100), Frames::MAX);
+        // The EClock wrapping from 0xFFFF_FFFF to zero.
+        let mut frames = Frames::default();
+        frames.passed(u32::MAX - 49, 100);
+        assert_eq!(frames.passed(150, 100), 2);
+    }
+
+    #[test]
+    fn six_ticks_go_in_every_five_frames() {
+        let mut pace = Pace::default();
+        let ticks: Vec<u8> = (0..10).map(|_| pace.ticks()).collect();
+        assert_eq!(ticks, [1, 1, 1, 1, 2, 1, 1, 1, 1, 2]);
+        assert_eq!(ticks.iter().map(|&t| u32::from(t)).sum::<u32>(), 12);
+    }
+
+    #[test]
+    fn arrows_and_letters_press_the_buttons_until_released() {
+        let mut controls = Controls::default();
+        controls.key(0x4F);
+        controls.key(0x31);
+        assert_eq!(controls.buttons(Joystick::NONE), Buttons::LEFT.with(Buttons::ROTATE_COUNTER_CLOCKWISE));
+        controls.key(0x4F | 0x80);
+        controls.key(0x31 | 0x80);
+        controls.key(0x32);
+        controls.key(0x21);
+        controls.key(0x4E);
+        assert_eq!(
+            controls.buttons(Joystick::NONE),
+            Buttons::RIGHT.with(Buttons::ROTATE_CLOCKWISE).with(Buttons::SOFT_DROP)
+        );
+        controls.release_all();
+        assert_eq!(controls.buttons(Joystick::NONE), Buttons::NONE);
+    }
+
+    #[test]
+    fn two_keys_for_the_same_button_release_together() {
+        let mut controls = Controls::default();
+        controls.key(0x4D);
+        controls.key(0x21);
+        controls.key(0x4D | 0x80);
+        assert_eq!(controls.buttons(Joystick::NONE), Buttons::SOFT_DROP);
+        controls.key(0x21 | 0x80);
+        controls.key(0x21 | 0x80);
+        assert_eq!(controls.buttons(Joystick::NONE), Buttons::NONE);
+    }
+
+    #[test]
+    fn a_key_held_until_it_repeats_is_released_by_one_release() {
+        let mut controls = Controls::default();
+        // ↓ held: auto-repeat sends more presses, then a single release.
+        for _ in 0..5 {
+            controls.key(0x4D);
+        }
+        assert_eq!(controls.buttons(Joystick::NONE), Buttons::SOFT_DROP);
+        controls.key(0x4D | 0x80);
+        assert_eq!(controls.buttons(Joystick::NONE), Buttons::NONE);
+    }
+
+    #[test]
+    fn escape_quits_and_other_keys_do_nothing() {
+        let mut controls = Controls::default();
+        controls.key(0x40);
+        controls.key(0x1FF);
+        assert!(!controls.quit());
+        assert_eq!(controls.buttons(Joystick::NONE), Buttons::NONE);
+        controls.key(0x45);
+        assert!(controls.quit());
+    }
+
+    #[test]
+    fn the_joystick_moves_drops_and_fire_turns_clockwise() {
+        let stick = Joystick::from_port(3 << 28 | 1 << 1 | 1 << 2 | 1 << 22);
+        assert_eq!(
+            Controls::default().buttons(stick),
+            Buttons::LEFT.with(Buttons::ROTATE_CLOCKWISE).with(Buttons::SOFT_DROP)
+        );
+        let pad = Joystick::from_port(1 << 28 | 1 | 1 << 3 | 1 << 23);
+        assert_eq!(
+            Controls::default().buttons(pad),
+            Buttons::RIGHT.with(Buttons::ROTATE_CLOCKWISE).with(Buttons::ROTATE_COUNTER_CLOCKWISE)
+        );
+    }
+
+    #[test]
+    fn a_mouse_or_an_empty_port_is_not_a_joystick() {
+        assert_eq!(Joystick::from_port(2 << 28 | 0xFF), Joystick::NONE);
+        assert_eq!(Joystick::from_port(0x00FF_FFFF), Joystick::NONE);
+    }
+
+    #[test]
+    fn the_registers_give_directions_and_fire() {
+        // Right: bit 1; left: bit 9; down: bit 1 xor bit 0; up: bit 9 xor bit 8.
+        let only = |bits| Controls::default().buttons(Joystick::from_registers(bits, 0xFF));
+        assert_eq!(only(0b11), Buttons::RIGHT);
+        assert_eq!(only(0b11 << 8), Buttons::LEFT);
+        assert_eq!(only(0b01), Buttons::SOFT_DROP);
+        assert_eq!(only(0b01 << 8), Buttons::ROTATE_CLOCKWISE);
+        assert!(Joystick::from_registers(0, 0x7F).fire);
+        assert_eq!(Joystick::from_registers(0, 0xFF), Joystick::NONE);
+    }
+}

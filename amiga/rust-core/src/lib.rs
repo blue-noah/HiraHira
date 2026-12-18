@@ -1,8 +1,9 @@
-//! La partita di riferimento del core di HiraHira come funzione C, per l'Amiga.
+//! The reference game of the HiraHira core as a C function, for the Amiga.
 //!
-//! È la stessa partita del test `the_same_seed_and_buttons_replay_the_same_game` del core: seme
-//! 2026, 20 000 tick, pulsanti da uno xorshift a 32 bit con seme 11. L'impronta riassume campo,
-//! eventi, punteggio e coppie: se sul 68030 vale quanto sul Mac, le due partite sono identiche.
+//! It is the same game as the core's test `the_same_seed_and_buttons_replay_the_same_game`: seed
+//! 2026, 20 000 ticks, buttons from a 32-bit xorshift with seed 11. The fingerprint sums up field,
+//! events, score and pairs: if on the 68030 it is the same as on the Mac, the two games are
+//! identical.
 
 #![cfg_attr(target_arch = "m68k", no_std)]
 
@@ -10,17 +11,17 @@ use core::hash::{Hash, Hasher};
 
 use hirahira_core::{Buttons, COLUMNS, Column, Game, Position, ROWS, Row, Rules};
 
-/// Il seme della partita di riferimento.
+/// The seed of the reference game.
 pub const SEED: u32 = 2026;
-/// I tick della partita di riferimento: 5 minuti e mezzo a 60 tick al secondo.
+/// The ticks of the reference game: five and a half minutes at 60 ticks a second.
 pub const TICKS: u32 = 20_000;
-/// L'impronta della partita di riferimento giocata dal core sul Mac: l'Amiga deve ritrovarla.
+/// The fingerprint of the reference game played by the core on the Mac: the Amiga must find it again.
 pub const REFERENCE_FINGERPRINT: u32 = 0x8007_F19C;
-/// Il seme dei pulsanti premuti a caso.
-const BUTTONS_SEED: u32 = 11;
+/// The seed of the buttons pressed at random.
+pub const BUTTONS_SEED: u32 = 11;
 
-/// FNV-1a a 32 bit, uguale su ogni macchina: ogni intero entra come 8 byte little-endian, anche
-/// `usize` e `isize`, che sul 68030 sono a 32 bit e sul Mac a 64.
+/// 32-bit FNV-1a, the same on every machine: every integer goes in as 8 little-endian bytes, even
+/// `usize` and `isize`, which are 32 bits on the 68030 and 64 on the Mac.
 #[derive(Debug)]
 pub struct Fingerprint(u32);
 
@@ -28,7 +29,7 @@ impl Fingerprint {
     const OFFSET: u32 = 0x811C_9DC5;
     const PRIME: u32 = 0x0100_0193;
 
-    /// Un'impronta vuota.
+    /// An empty fingerprint.
     #[must_use]
     pub const fn new() -> Self {
         Self(Self::OFFSET)
@@ -78,13 +79,13 @@ impl Hasher for Fingerprint {
         self.mix(value as u64);
     }
 
-    #[allow(clippy::cast_sign_loss, reason = "conta il valore dei bit, esteso con il segno a 64")]
+    #[allow(clippy::cast_sign_loss, reason = "what counts is the value of the bits, sign-extended to 64")]
     fn write_isize(&mut self, value: isize) {
         self.mix(value as i64 as u64);
     }
 }
 
-/// Lo xorshift a 32 bit del core, per i pulsanti.
+/// The core's 32-bit xorshift, for the buttons.
 const fn next(state: &mut u32) -> u32 {
     let mut x = *state;
     x ^= x << 13;
@@ -94,22 +95,38 @@ const fn next(state: &mut u32) -> u32 {
     x
 }
 
-/// Gioca la partita di riferimento e ne restituisce l'impronta.
+/// The buttons of the next tick of the reference game: `state` starts from [`BUTTONS_SEED`]. The
+/// game's demo on the Amiga uses them too.
+pub const fn reference_buttons(state: &mut u32) -> Buttons {
+    Buttons::from_bits(next(state).to_le_bytes()[0])
+}
+
+/// Plays the reference game and returns its fingerprint.
 ///
 /// # Panics
 ///
-/// Mai: le regole di default sono valide.
+/// Never: the default rules are valid.
 #[must_use]
 pub fn reference_game() -> u32 {
-    let mut game = Game::new(Rules::default(), SEED).expect("le regole di default sono valide");
+    let mut game = Game::new(Rules::default(), SEED).expect("the default rules are valid");
     let mut buttons = BUTTONS_SEED;
     let mut fingerprint = Fingerprint::new();
     for _ in 0..TICKS {
-        let pressed = Buttons::from_bits(next(&mut buttons).to_le_bytes()[0]);
-        for event in game.step(pressed).iter() {
+        for event in game.step(reference_buttons(&mut buttons)).iter() {
             event.hash(&mut fingerprint);
         }
     }
+    seal(&game, fingerprint)
+}
+
+/// Seals the fingerprint of a game with the field, the score and the pairs: after the events of
+/// all the ticks, as [`reference_game`] does.
+///
+/// # Panics
+///
+/// Never: the columns and rows are those of the field.
+#[must_use]
+pub fn seal(game: &Game, mut fingerprint: Fingerprint) -> u32 {
     for column in 0..COLUMNS {
         for row in 0..ROWS {
             let position = Position::new(Column::new(column).unwrap(), Row::new(row).unwrap());
@@ -121,15 +138,15 @@ pub fn reference_game() -> u32 {
     fingerprint.0
 }
 
-/// La partita di riferimento per il C: `ULONG hirahira_reference_game(void)`.
+/// The reference game for C: `ULONG hirahira_reference_game(void)`.
 #[cfg(target_arch = "m68k")]
 #[unsafe(no_mangle)]
 pub extern "C" fn hirahira_reference_game() -> u32 {
     reference_game()
 }
 
-/// Il `abort` che compiler_builtins chiama in funzioni che il core non usa: il linker vuole
-/// trovarlo anche se poi le scarta.
+/// The `abort` that compiler_builtins calls in functions the core does not use: the linker wants
+/// to find it even though it then discards them.
 #[cfg(target_arch = "m68k")]
 #[unsafe(no_mangle)]
 pub extern "C" fn abort() -> ! {

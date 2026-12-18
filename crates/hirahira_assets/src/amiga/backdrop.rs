@@ -1,157 +1,293 @@
-//! I dipinti sullo schermo dell'Amiga: interi, in 16:9, con le bande sopra e sotto.
+//! The paintings on the Amiga screen: at full height, with the veil under the field and the mount
+//! of the field and of the ema already painted on top.
 //!
-//! Lo schermo PAL lowres è 320 × 256 e riempie un 4:3, quindi un pixel è largo 16/15 della sua
-//! altezza. Un dipinto 16:9 largo 320 pixel è alto `320 × 9/16 × 16/15 = 192` righe: restano due
-//! bande di 32 righe, del nero caldo [`BAND`](super::palette::BAND). Il dipinto si riduce in luce
-//! lineare con Lanczos, poi si riduce a 192 colori suoi, in ordine di luminosità.
+//! The PAL hires interlaced screen is 640 × 512 and fills a 4:3: a pixel is 16/15 of its height
+//! wide. A painting is cropped to the screen's 4:3 ([`crop`]): a 16:9 loses an eighth on each
+//! side, one already in 4:3 stays whole. The crop sits in the centre, or shifted towards one side
+//! for the paintings that ask for it. Then it is reduced to 640 × 512 in linear light with
+//! Lanczos: the horizontal stretch already accounts for the wide pixels.
+//!
+//! Before its colours are reduced, the painting receives what the desktop game puts over it and
+//! what costs nothing here if it is already in the pixels:
+//!
+//! - **the field veil** ([`veil`]), like `veil` in `mount.wgsl`: the season's veil colour spread
+//!   over it, denser in the corners and along the rims, which darkens the garden and dulls its
+//!   colours, so the flowers stand out;
+//! - **the drop shadow** of kakejiku and ema ([`Mount::shadow`]).
+//!
+//! Then the mount goes on top ([`targets`]), and painting and mount are quantized together with
+//! the copper ([`copper`](super::copper)): ink and paper stay the fixed colours 0–2, the rest of
+//! the mount (silk, gold, wood, lacquer) takes the painting colours of its row.
 
-use image::imageops::{self, FilterType};
-use image::{Rgb32FImage, RgbImage};
+use hirahira_garden::Dress;
+use image::RgbImage;
 
-use super::colour::{Lab, Rgb, oklab, rgb_of, to_linear};
-use super::dither::{Dither, remap};
-use super::ilbm::{PAL_LORES, Picture};
-use super::palette::{BAND, PAINTING, PAINTING_START};
-use super::quantize::palette;
+use super::colour::{Rgb, from_linear, lab, oklab, to_linear};
+use super::copper::{Painting, Target, quantize};
+use super::layout::{CELL_HEIGHT, FIELD, SCREEN_HEIGHT as HEIGHT, SCREEN_WIDTH as WIDTH};
+use super::mount::{Mount, mount};
+use super::palette::{interface, on_screen};
+use super::resample::{Filter, Linear, Mapping, convolve};
 
-/// La larghezza dello schermo.
-pub const SCREEN_WIDTH: u16 = 320;
-/// L'altezza dello schermo PAL.
-pub const SCREEN_HEIGHT: u16 = 256;
-/// Quanto è largo un pixel PAL lowres rispetto alla sua altezza: (4/3) / (320/256).
+/// The width of the screen.
+pub const SCREEN_WIDTH: u16 = WIDTH.cast_unsigned();
+/// The height of the PAL screen.
+pub const SCREEN_HEIGHT: u16 = HEIGHT.cast_unsigned();
+/// How wide a PAL hires interlaced pixel is compared with its height: (4/3) / (640/512).
 pub const PIXEL_ASPECT: f32 = 16.0 / 15.0;
-/// I giri di k-means dopo il median cut.
-pub const ROUNDS: usize = 12;
-/// La retinatura dei dipinti: Floyd–Steinberg a metà forza.
-pub const DITHER: Dither = Dither::Diffusion(0.5);
+/// The opacity of the veil, like the renderer's `VEIL_OPACITY`.
+pub const VEIL_OPACITY: f32 = 0.38;
 
-/// Le righe che il dipinto occupa sullo schermo, largo quanto lo schermo e con il suo aspetto.
+/// The rectangle of the `width` × `height` painting that fills the screen: x, y, width, height.
+/// The sides are cropped if the painting is wider than the screen's 4:3, top and bottom if it is
+/// taller. `shift`, from −1 to 1, moves the crop from the centre towards the left or the top (−1)
+/// or towards the right or the bottom (1).
 #[must_use]
 #[allow(
     clippy::cast_precision_loss,
     clippy::cast_possible_truncation,
     clippy::cast_sign_loss,
-    reason = "misure piccole"
+    reason = "image measurements"
 )]
-pub fn rows(width: u32, height: u32) -> u16 {
-    let rows = f32::from(SCREEN_WIDTH) * height as f32 / width.max(1) as f32 * PIXEL_ASPECT;
-    (rows.round() as u16).clamp(1, SCREEN_HEIGHT)
+pub fn crop(width: u32, height: u32, shift: f32) -> (u32, u32, u32, u32) {
+    let aspect = f32::from(SCREEN_WIDTH) * PIXEL_ASPECT / f32::from(SCREEN_HEIGHT);
+    let (width, height) = (width.max(1), height.max(1));
+    let place = |room: u32| ((room as f32 / 2.0) * (1.0 + shift.clamp(-1.0, 1.0))).round() as u32;
+    let wide = (height as f32 * aspect).round() as u32;
+    if wide < width {
+        return (place(width - wide), 0, wide, height);
+    }
+    let tall = ((width as f32 / aspect).round() as u32).min(height);
+    (0, place(height - tall), width, tall)
 }
 
-/// Il dipinto ridotto a `width` × `height` pixel, in luce lineare, con Lanczos.
+/// The filter that reduces the paintings to the screen.
+pub const FILTER: Filter = Filter::Lanczos3;
+
+/// The painting cropped and reduced to the screen, in linear light, with the filter [`FILTER`].
 #[must_use]
-pub fn reduce(image: &RgbImage, width: u32, height: u32) -> Vec<[f32; 3]> {
-    let linear = Rgb32FImage::from_fn(image.width(), image.height(), |x, y| {
-        image::Rgb(image.get_pixel(x, y).0.map(|channel| to_linear(f32::from(channel) / 255.0)))
-    });
-    let reduced = imageops::resize(&linear, width, height, FilterType::Lanczos3);
-    reduced.pixels().map(|pixel| pixel.0.map(|channel| channel.clamp(0.0, 1.0))).collect()
+pub fn reduce(image: &RgbImage, shift: f32) -> Vec<[f32; 3]> {
+    reduce_with(image, shift, FILTER)
 }
 
-/// Un dipinto ridotto a colori indicizzati: i colori in ordine di luminosità e gli indici dei
-/// pixel, da 0.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Indexed {
-    /// I colori, al più [`PAINTING`].
-    pub colours: Vec<Rgb>,
-    /// L'indice di ogni pixel nei colori.
-    pub pixels: Vec<u8>,
-}
-
-/// Il dipinto `linear`, largo `width`, in al più `count` colori, con la retinatura `dither`.
+/// The painting cropped and reduced to the screen, in linear light, with the filter `filter`: the
+/// step differs horizontally and vertically, because the pixels are 16/15 wide.
 #[must_use]
-pub fn index(linear: &[[f32; 3]], width: usize, count: usize, dither: Dither) -> Indexed {
-    let colours: Vec<Lab> = linear.iter().map(|pixel| oklab(*pixel)).collect();
-    let chosen = palette(&colours, count, ROUNDS);
-    let pixels = remap(&colours, width, &chosen, dither);
-    Indexed { colours: chosen.iter().map(|colour| rgb_of(*colour)).collect(), pixels }
+#[allow(clippy::cast_precision_loss, reason = "image measurements")]
+pub fn reduce_with(image: &RgbImage, shift: f32, filter: Filter) -> Vec<[f32; 3]> {
+    let (left, top, width, height) = crop(image.width(), image.height(), shift);
+    let cut: Vec<Linear> = (top..top + height)
+        .flat_map(|row| (left..left + width).map(move |column| (column, row)))
+        .map(|(column, row)| {
+            let [r, g, b] =
+                image.get_pixel(column, row).0.map(|channel| to_linear(f32::from(channel) / 255.0));
+            [r, g, b, 1.0]
+        })
+        .collect();
+    let (screen_width, screen_height) = (usize::from(SCREEN_WIDTH), usize::from(SCREEN_HEIGHT));
+    let mapping = Mapping {
+        step: [width as f32 / screen_width as f32, height as f32 / screen_height as f32],
+        shift: [0.0, 0.0],
+    };
+    // The alpha is full inside the painting: at the edges the filter reaches outside, so divide by the alpha.
+    convolve(&cut, width as usize, (screen_width, screen_height), mapping, filter)
+        .into_iter()
+        .map(|[r, g, b, alpha]| [r, g, b].map(|channel| (channel / alpha.max(f32::EPSILON)).clamp(0.0, 1.0)))
+        .collect()
 }
 
-/// Lo schermo del dipinto: i colori `fixed` e quelli del dipinto da [`PAINTING_START`], il
-/// dipinto al centro e le bande sopra e sotto.
+/// How dense the veil is at pixel `(x, y)` of the field: like `veil` in `mount.wgsl`, denser
+/// towards the corners and in the band along the rims. Zero outside the field.
 #[must_use]
-pub fn screen(fixed: &[Rgb], painting: &Indexed) -> Picture {
+pub fn veil(x: i16, y: i16) -> f32 {
+    if !FIELD.contains(x, y) {
+        return 0.0;
+    }
+    let half = [f32::from(FIELD.width) / 2.0, f32::from(FIELD.height) / 2.0];
+    let p = [
+        f32::from(x) + 0.5 - f32::from(FIELD.x) - half[0],
+        f32::from(y) + 0.5 - f32::from(FIELD.y) - half[1],
+    ];
+    let depth = (half[0] - p[0].abs()).min(half[1] - p[1].abs());
+    let corner = smoothstep(0.4, 1.45, (p[0] / half[0]).hypot(p[1] / half[1]));
+    let rim = 1.0 - smoothstep(0.0, 0.35 * f32::from(CELL_HEIGHT), depth);
+    VEIL_OPACITY * (0.92 + 0.3 * corner) + 0.1 * rim
+}
+
+fn smoothstep(from: f32, to: f32, value: f32) -> f32 {
+    let t = ((value - from) / (to - from)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+/// Spreads over the painting `linear` the veil of colour `tint` and the drop shadow of the mount,
+/// in sRGB like the renderer's blends.
+#[must_use]
+pub fn shade(linear: &[[f32; 3]], mount: &Mount, tint: Rgb) -> Vec<[f32; 3]> {
+    const SHADOW: [f32; 3] = [0.08, 0.06, 0.05];
+    let tint = tint.map(|channel| f32::from(channel) / 255.0);
     let width = usize::from(SCREEN_WIDTH);
-    let height = painting.pixels.len() / width;
-    let top = (usize::from(SCREEN_HEIGHT) - height) / 2;
-    let mut colours = fixed.to_vec();
-    colours.resize(usize::from(PAINTING_START), [0; 3]);
-    colours.extend(&painting.colours);
-    colours.resize(usize::from(PAINTING_START) + PAINTING, [0; 3]);
-    let mut pixels = vec![BAND; width * usize::from(SCREEN_HEIGHT)];
-    for (at, &pixel) in painting.pixels.iter().enumerate() {
-        pixels[top * width + at] = PAINTING_START + pixel;
-    }
-    Picture {
-        width: SCREEN_WIDTH,
-        height: SCREEN_HEIGHT,
-        depth: 8,
-        colours,
-        pixels,
-        transparent: None,
-        mode: PAL_LORES,
-    }
+    linear
+        .iter()
+        .enumerate()
+        .map(|(at, pixel)| {
+            let (x, y) = (i16::try_from(at % width).unwrap_or(0), i16::try_from(at / width).unwrap_or(0));
+            let veil = veil(x, y);
+            let shadow = mount.shadow.get(at).copied().unwrap_or(0.0);
+            core::array::from_fn(|channel| {
+                let mut value = from_linear(pixel[channel]);
+                value += (tint[channel] - value) * veil;
+                value += (SHADOW[channel] - value) * shadow;
+                to_linear(value)
+            })
+        })
+        .collect()
 }
 
-/// Il dipinto pronto per lo schermo: ridotto, a [`PAINTING`] colori, con le bande.
+/// What each screen pixel wants: the painting `linear` where it shows, the mount where it
+/// covers, with its colours `colours` ([`interface`]); ink and paper on the fixed colours.
 #[must_use]
-pub fn backdrop(image: &RgbImage, fixed: &[Rgb], dither: Dither) -> Picture {
-    let height = rows(image.width(), image.height());
-    let linear = reduce(image, u32::from(SCREEN_WIDTH), u32::from(height));
-    screen(fixed, &index(&linear, usize::from(SCREEN_WIDTH), PAINTING, dither))
+pub fn targets(linear: &[[f32; 3]], mount: &Mount, colours: &[Rgb]) -> Vec<Target> {
+    linear
+        .iter()
+        .zip(&mount.pixels)
+        .map(|(pixel, covered)| match covered {
+            None => Target::Painted(oklab(*pixel)),
+            Some(index) => on_screen(*index)
+                .map_or_else(|| Target::Mount(lab(colours[usize::from(*index)])), Target::Fixed),
+        })
+        .collect()
+}
+
+/// The painting on the screen before its colours: cropped with the shift `shift`, reduced and
+/// veiled with the colour of the dress `dress`, in linear light.
+#[must_use]
+pub fn screen(image: &RgbImage, shift: f32, dress: &Dress) -> Vec<[f32; 3]> {
+    shade(&reduce(image, shift), &mount(), dress.veil)
+}
+
+/// The painting `screen` ([`screen`]) ready for the screen: with the mount in the colours of the
+/// season of the dress `dress`, quantized with the copper ([`quantize`]) beside the fixed colours
+/// `statics`.
+#[must_use]
+pub fn quantized(screen: &[[f32; 3]], dress: &Dress, statics: Vec<Rgb>) -> Painting {
+    quantize(&targets(screen, &mount(), &interface(dress)), statics)
+}
+
+/// The painting ready for the screen: [`screen`] and then [`quantized`].
+#[must_use]
+pub fn backdrop(image: &RgbImage, shift: f32, dress: &Dress, statics: Vec<Rgb>) -> Painting {
+    quantized(&screen(image, shift, dress), dress, statics)
+}
+
+/// The crop shifts, from a text with one line `<painting> <shift>` per painting; empty lines
+/// and those starting with `#` do not count.
+///
+/// # Errors
+///
+/// A line cannot be read, or the shift is not between −1 and 1.
+pub fn shifts(text: &str) -> Result<Vec<(String, f32)>, &'static str> {
+    let mut shifts = Vec::new();
+    for line in text.lines().map(str::trim).filter(|line| !line.is_empty() && !line.starts_with('#')) {
+        let fields: Vec<&str> = line.split_whitespace().collect();
+        let [name, shift] = fields.as_slice() else { return Err("invalid line: <painting> <shift>") };
+        let shift: f32 = shift.parse().map_err(|_| "invalid shift")?;
+        if !(-1.0..=1.0).contains(&shift) {
+            return Err("the shift goes from -1 to 1");
+        }
+        shifts.push(((*name).to_owned(), shift));
+    }
+    Ok(shifts)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::amiga::colour::rgb;
-    use crate::amiga::ilbm::{decode, encode};
+    use crate::amiga::colour::{Lab, rgb};
+    use crate::amiga::layout::{EMA, LABEL, SILK};
+    use crate::amiga::palette::{PAINTING_START, STATIC, first_dress, screen_inks};
 
     #[test]
-    fn a_sixteen_by_nine_painting_takes_192_rows_of_a_pal_screen() {
-        assert_eq!(rows(2720, 1530), 192);
-        assert_eq!(rows(1920, 1080), 192);
-        assert_eq!(rows(4, 3), 256, "un 4:3 riempie lo schermo");
-        assert_eq!(rows(1, 10), 256, "mai oltre lo schermo");
+    fn a_wide_painting_loses_its_sides_and_a_tall_one_its_top_and_bottom() {
+        assert_eq!(crop(1920, 1080, 0.0), (240, 0, 1440, 1080), "an eighth on each side");
+        assert_eq!(crop(1920, 1080, -1.0), (0, 0, 1440, 1080));
+        assert_eq!(crop(1920, 1080, 1.0), (480, 0, 1440, 1080));
+        assert_eq!(crop(1920, 1080, 7.0), (480, 0, 1440, 1080), "never past the edge");
+        assert_eq!(crop(1024, 768, 0.5), (0, 0, 1024, 768), "a 4:3 stays whole");
+        assert_eq!(crop(300, 600, 0.0), (0, 188, 300, 225));
+        assert_eq!(crop(300, 600, -1.0), (0, 0, 300, 225));
+        assert_eq!(crop(0, 0, 0.0), (0, 0, 1, 1));
     }
 
     #[test]
-    fn the_reduction_keeps_a_flat_colour() {
+    fn the_reduction_fills_the_screen_and_keeps_a_flat_colour() {
         let image = RgbImage::from_pixel(64, 36, image::Rgb([200, 120, 40]));
-        let reduced = reduce(&image, 32, 18);
-        assert_eq!(reduced.len(), 32 * 18);
+        let reduced = reduce(&image, 0.0);
+        assert_eq!(reduced.len(), 640 * 512);
         assert!(reduced.iter().all(|pixel| rgb(*pixel) == [200, 120, 40]));
     }
 
     #[test]
-    fn a_painting_is_centred_between_two_bands_with_its_colours_after_the_fixed_ones() {
-        let image = RgbImage::from_fn(160, 90, |x, _| {
-            if x < 80 { image::Rgb([30, 60, 90]) } else { image::Rgb([220, 200, 160]) }
-        });
-        let fixed = vec![[1, 2, 3]; 64];
-        let picture = backdrop(&image, &fixed, DITHER);
-        assert_eq!((picture.width, picture.height, picture.depth), (320, 256, 8));
-        assert_eq!(picture.colours.len(), 256);
-        assert_eq!(picture.colours[0], [1, 2, 3]);
-        let row = |y: usize| &picture.pixels[y * 320..(y + 1) * 320];
-        assert!(row(31).iter().all(|&pixel| pixel == BAND));
-        assert!(row(224).iter().all(|&pixel| pixel == BAND));
-        assert!(row(32).iter().chain(row(223)).all(|&pixel| pixel >= PAINTING_START));
-        let dark = usize::from(row(100)[10]);
-        let light = usize::from(row(100)[300]);
-        assert_eq!(picture.colours[dark], [30, 60, 90]);
-        assert_eq!(picture.colours[light], [220, 200, 160]);
-        assert!(dark < light, "i colori del dipinto vanno dal più scuro");
-        assert_eq!(decode(&encode(&picture)), Ok(picture));
+    fn the_veil_is_denser_at_the_corners_and_along_the_rim_and_absent_outside() {
+        let centre = veil(FIELD.x + FIELD.width / 2, FIELD.y + FIELD.height / 2);
+        assert!((centre - VEIL_OPACITY * 0.92).abs() < 0.01, "{centre}");
+        let side = veil(FIELD.x + 2, FIELD.y + FIELD.height / 2);
+        let corner = veil(FIELD.x, FIELD.y);
+        assert!(side > centre + 0.05 && corner > side, "{side} {corner}");
+        assert!(veil(FIELD.x - 1, FIELD.y).abs() < f32::EPSILON);
+        assert!(veil(FIELD.x, FIELD.bottom()).abs() < f32::EPSILON);
     }
 
     #[test]
-    fn fewer_fixed_or_painting_colours_are_padded_with_black() {
-        let painting = Indexed { colours: vec![[9, 9, 9]], pixels: vec![0; 320 * 192] };
-        let picture = screen(&[[1, 1, 1]], &painting);
-        assert_eq!(picture.colours.len(), 256);
-        assert_eq!(picture.colours[1], [0, 0, 0]);
-        assert_eq!(picture.colours[64], [9, 9, 9]);
-        assert_eq!(picture.colours[255], [0, 0, 0]);
+    fn the_veil_darkens_and_dulls_the_field_and_the_shadow_darkens_beside_the_mount() {
+        let red = [0.6, 0.05, 0.05];
+        let mount = mount();
+        let shaded = shade(&vec![red; 640 * 512], &mount, [38, 25, 25]);
+        let at =
+            |x: i16, y: i16| oklab(shaded[usize::try_from(y).unwrap() * 640 + usize::try_from(x).unwrap()]);
+        let (open, veiled) = (oklab(red), at(FIELD.x + 60, FIELD.y + 120));
+        assert!(veiled[0] < open[0] - 0.08, "darker: {veiled:?}");
+        let chroma = |colour: Lab| colour[1].hypot(colour[2]);
+        assert!(chroma(veiled) < chroma(open) * 0.8, "duller");
+        assert!(at(SILK.right(), 100)[0] < open[0] - 0.05, "the shadow of the silk");
+        let far = at(20, 100);
+        assert!((0..3).all(|axis| (far[axis] - open[axis]).abs() < 1e-4), "far away, nothing");
+    }
+
+    #[test]
+    fn a_painting_fills_the_screen_under_its_mount_with_the_copper_colours() {
+        let image = RgbImage::from_fn(160, 90, |x, _| {
+            if x < 80 { image::Rgb([30, 60, 90]) } else { image::Rgb([220, 200, 160]) }
+        });
+        let statics: Vec<Rgb> = screen_inks().into_iter().chain([[1, 2, 3]; STATIC - 3]).collect();
+        let painting = backdrop(&image, 0.0, &first_dress(), statics);
+        assert_eq!(painting.pixels.len(), 640 * 512);
+        let pixel =
+            |x: i16, y: i16| painting.pixels[usize::try_from(y).unwrap() * 640 + usize::try_from(x).unwrap()];
+        let colour = |x: i16, y: i16| painting.colours(usize::try_from(y).unwrap())[usize::from(pixel(x, y))];
+        assert!(pixel(0, 0) >= PAINTING_START && pixel(639, 511) >= PAINTING_START, "no bands");
+        assert!(pixel(FIELD.x - 1, 100) >= PAINTING_START, "the gold is a painting colour");
+        assert!(pixel(EMA.x + 30, EMA.y + 60) >= PAINTING_START, "the wood too");
+        let paper = (LABEL.y + 4..LABEL.bottom() - 4)
+            .flat_map(|y| (LABEL.x + 4..LABEL.right() - 4).map(move |x| (x, y)))
+            .filter(|&(x, y)| pixel(x, y) == 2)
+            .count();
+        assert!(paper > 1000, "the paper is colour 2: {paper}");
+        let dark = colour(20, 240);
+        let light = colour(620, 240);
+        assert!(dark[2] < 130 && light[0] > 180, "{dark:?} {light:?}");
+        let veiled = colour(FIELD.x + 120, 240);
+        assert!(lab(veiled)[0] < lab([220, 200, 160])[0] - 0.05, "the veil darkens: {veiled:?}");
+    }
+
+    #[test]
+    fn the_shifts_are_read_line_by_line() {
+        let text = "# comment\n\ngarden-spring -0.25\n  garden-winter 1  \n";
+        assert_eq!(
+            shifts(text),
+            Ok(vec![("garden-spring".to_owned(), -0.25), ("garden-winter".to_owned(), 1.0)])
+        );
+        assert_eq!(shifts("garden"), Err("invalid line: <painting> <shift>"));
+        assert_eq!(shifts("garden x"), Err("invalid shift"));
+        assert_eq!(shifts("garden 1.5"), Err("the shift goes from -1 to 1"));
     }
 }

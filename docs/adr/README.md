@@ -25,5 +25,5 @@
 | [0021](0021-in-game-text.md) | Text in the game: vector letters from EB Garamond |
 | [0022](0022-arenas-and-real-season.md) | The arenas, and the season the game starts with |
 | [0023](0023-webgpu-only.md) | WebGPU only in the browser |
-| [0024](0024-amiga.md) | Amiga 1200: C with system calls, 320×256 in 256 colours, Copperline |
+| [0024](0024-amiga.md) | Amiga 1200: Rust with system calls, 640×512 interlaced at 64 colours with the copper, Copperline |
 | [0025](0025-shared-choreography.md) | A shared choreography, without floating point, and the reference games |

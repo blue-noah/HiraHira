@@ -1,4 +1,4 @@
-# The feasibility probe of Rust on the Amiga (plan docs/plans/porting-amiga.md, ADR 0024): an
+# The feasibility probe of Rust on the Amiga (plan docs/plans/amiga-port.md, ADR 0024): an
 # executable entirely in Rust, without libnix, that plays the reference game with the core and says
 # whether the fingerprint matches the Mac's. It is run with `make rust-probe` from the amiga/ folder.
 [package]

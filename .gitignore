@@ -2,3 +2,6 @@
 /mutants.out*
 .DS_Store
 /web/dist
+
+# The full-quality masters of the Amiga flowers: `make masters` redraws them, their fingerprint stays
+/assets/art/amiga/masters/

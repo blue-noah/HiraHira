@@ -1,0 +1,880 @@
+# Plan: HiraHira on an expanded Amiga 1200
+
+The user's goal: bring HiraHira to an expanded Amiga 1200, with the same games as the other platforms. The plan was approved on 15 December 2026 and then corrected on three points, decided with the user the same day: Copperline as the main emulator, operating system calls only, and a Rust probe on m68k. After the probe the user chose option (c), everything in Rust (section 8). The technical choices are in ADR 0024.
+
+**In short.**
+
+- **The machine:** A1200 PAL AGA, Kickstart 3.1 or 3.2, 2 MB of Chip RAM, a 68030 accelerator at 50 MHz with 16 MB of Fast RAM, no FPU.
+- **The code:** everything in Rust, `no_std`, for `m68k-unknown-none-elf`, compiled by our llc with the fixes to the m68k backend. It uses only the calls of AmigaOS, Intuition and graphics.library, without taking over the system, with hand-written bindings.
+- **The screen:** 640×512 PAL hires interlaced, 50 fields per second, 64 AGA colours with the copper reloading the painting's colours in bands. The painting fills the screen: of the 16:9 the centre is kept in 4:3. The field is 240×480 pixels, with 40×40 cells, inside the kakejiku; the ema is on the right. Kakejiku, ema and the veil under the field are painted into the painting. The earlier 320×256 with 256 colours stays on the `feat/amiga-bloom` branch and is no longer a goal (section 2).
+- **The games:** the core runs at 60 ticks per second and the screen at 50 frames: 6 ticks are advanced every 5 frames.
+- **The tests:** Copperline, on the Mac and in CI, with the AROS ROM; since 16 December 2026 the measurements with a real Kickstart 3.1, which does not go into the repository; WinUAE as the second reference; a real A1200 at the end.
+- **Rust:** the probe of step 2 compiled the core for the 68030, but LLVM's m68k backend generated wrong code. With four fixes of our own to the backend the core plays the same game as the Mac, and the user chose everything in Rust. The game found two more (section 8).
+- **The status:** the first playable version, on an ADF disk, is in `amiga/hirahira-amiga` (section 10).
+
+## 1. Decisions taken
+
+All from 15 December 2026.
+
+| Topic | Decision |
+| --- | --- |
+| Reference machine | A1200 PAL AGA, Kickstart 3.1 or 3.2, 2 MB of Chip RAM, 68030 at 50 MHz with 16 MB of Fast RAM, FPU not required |
+| Language | Rust, `no_std`, for `m68k-unknown-none-elf` with our llc: option (c) of section 8, chosen by the user after the probe. C, with bebbo's `m68k-amigaos-gcc`, remains the way out if the backend were wrong in a way that cannot be worked around |
+| System | system calls only (section 4); no system takeover and no WHDLoad |
+| Screen | **640×512 PAL hires interlaced, 6 bitplanes, 64 colours with the copper; 40×40 cells, a 240×480 field from (128, 16)**, the user's choice on the `feat/amiga-hires` branch (section 2, "The hires screen"). Before: 320×256 PAL lowres, 50 Hz, 8 bitplanes, double buffer; the painting full screen, cropped to 4:3; 20×20 pixel cells, a 120×240 field with 8 rows above and below (corrected twice the same day: for a few hours 16×16 cells with the whole 16:9 painting between two black bands, then 20×20 full screen again, the user's choice) |
+| Palette | **64 colours: 0–2 ink and paper, 3–23 the season's flowers, 24–31 the bloom, 32–63 two groups of the painting reloaded by the copper every 32 rows; the sprites in 224–255** (section 2). Before: 64 fixed colours for flowers and interface at indices 0–63, 160 for the season's painting in 64–223, 16 for the game in 224–239 (the bloom, the petals, the pointer) and 16 for the pair on the sprites in 240–255 (corrected twice: the painting had 192, then 176 with the sprites, 160 with the bloom) |
+| What moves | the falling pair and the bloom's petals are on the hardware sprites, 64 pixels wide; the settled flowers and, since 16 December 2026, the squares of where the pair will land stay in the field, drawn by the blitter, and the bloom is done by the palette (section 4, "The hardware sprites" and "The bloom") |
+| Emulators | Copperline for every day and for CI, WinUAE as the second reference, then a real A1200 |
+| Rust | probe done at step 2, failed because of LLVM's m68k backend; succeeded with our corrected llc (section 8). Everything in Rust chosen: the core is not rewritten |
+| Excluded | the portrait layout and touch |
+
+## 2. The machine and the screen
+
+### The machine
+
+- **A1200 PAL with the AGA chipset.** The PAL screen runs at 50 Hz.
+- **Kickstart 3.1 or 3.2.** For the tests there is also the AROS ROM included in Copperline: with it "hello AGA" already works.
+- **2 MB of Chip RAM**, the memory the chipset and Paula see.
+- **A 68030 accelerator at 50 MHz with 16 MB of Fast RAM**, like a Blizzard 1230. The 68030 is needed by the game, not by the core: the core in Rust, even when badly compiled, plays 20 000 ticks in less than one emulated second (section 8). The FPU is not needed: everything works with integers and fixed point only.
+
+### The screen
+
+- **320×256 PAL lowres with 8 bitplanes**, that is 256 colours from a 24-bit palette.
+- **The painting fills the screen.** A PAL lowres pixel is `(4/3) / (320/256) = 16/15` of its height wide: 320×256 pixels fill a 4:3 monitor. Of the 16:9 painting the central part in 4:3 is kept, the full height; the crop can be moved painting by painting, or a painting already in 4:3 can be given (`assets/build/amiga/README.md`). Correction of 15 December 2026: before, the whole 16:9 fitted in 320×192, between two black bands of 32 rows.
+- **The cells are 20×20 pixels:** the field of 6×12 visible cells measures 120×240 pixels, from x = 64, on a word, and from row 8 to 247. Around it is the kakejiku, on the right the ema with the niches of the next pairs and the score. The layout is in a single file, `crates/hirahira_assets/src/amiga/layout.rs`, which the asset tool and the game share.
+- **Kakejiku, ema and veil are in the painting.** `hirahira-assets` paints them in the fixed colours: the herringbone silk in the season's three tones with the gold trim, the lacquered rods with the knobs, the grained wooden ema with its roof, the carved niches and the washi paper; under the field the desktop's veil, darkened and dampened with the same formula, before the painting is reduced to 160 colours. They cost the game nothing: only the four colours of the season, silk and cord, come from the painting, and the game blends them at the season change.
+- **The flowers** have a one-pixel outline in the darkest tone of their colour family, taken from the fixed palette, only on the right and below, like a shadow: with the veil under the field that is enough, and the flower stays lighter. The three variants, all around, right and below, none, are compared in the images of 15 December; it is changed with `Outline::CHOSEN`. The flowers with fine shapes have simplified masters for the Amiga only.
+- **Double buffer** with `AllocScreenBuffer` and `ChangeScreenBuffer`, which exist since AmigaOS 3.0. The vertical blank is awaited with `WaitTOF`.
+- **The palette:**
+  - the first 64, from 0 to 63, are fixed: the colour families of the 6 places (yellow, blue, crimson, white, pink, violet) with their shades, plus black, ink, paper, wood, lacquer and gold; only the four of the season, silk and cord, change with the painting;
+  - the 160 from 64 to 223 belong to the painting of the season shown;
+  - the 16 from 224 to 239 belong to the game, the even sprite bank: the seven reserved colours of the bloom, the three of the pointer and the three of each of the two petal channels;
+  - the last 16, from 240 to 255, are the odd sprite bank: colour 240 is the transparent one, the other 15 are the colours of the falling pair, chosen from the fixed ones at every new pair. The painting leaves all 32 black. The indices are in `assets/build/amiga/README.md`.
+- **The paintings** are cropped to 4:3, reduced to 320×256 and brought to 160 colours with error diffusion. Corrections: before they were 192, up to 255, then 176 with the sprites; the 16 taken away for the bloom cost little, because the paintings have large areas of similar colour and error diffusion recomposes them. The previews of the four seasons of the garden are to be approved (section 11).
+
+### The hires screen
+
+The user's choice of 15 December 2026, on the `feat/amiga-hires` branch, born from `feat/amiga-bloom`. The 320×256 lowres with 256 colours described above **is no longer a goal**: it stays on the `feat/amiga-bloom` branch, with its measurements (section 10).
+
+- **640×512 PAL hires interlaced, 6 bitplanes.** The pixel is 16/15 of its height wide as in lowres: the painting still fills the screen, cropped to 4:3. The screen is opened with `PAL_MONITOR_ID | HIRESLACE_KEY` (`0x00029004`).
+- **Cells 48 wide and 40 high, flowers of 40×40** (before, cells of 40×40, until 16 December 2026): the field of 6×12 cells is 288×480 pixels from (128, 16), the flower 4 pixels inside the cell, the ema 140×188 from x = 442. All in `layout.rs`.
+- **The flowers' outline** is 2 pixels, on the shadow side, right and below.
+- **The colours are 64**, with the copper:
+  - 0–2 ink, two-thirds ink and paper; 3–20 the 18 colours of the season's flowers; 21–23 the three ice tones of the frost, the same in every season; 24–31 the bloom;
+  - 32–47 group A and 48–63 group B of the painting. The screen is divided into 16 bands of 32 rows; the painting has 17 sets of 16 colours. At the top A ← set 1 and B ← set 0 are loaded; at the start of band *b*, from 1 to 15, the copper reloads the group of *b* with set *b* + 1, in 4 rows in which that group is not used. Each set lives for two bands, and each band sees 32 colours of the painting;
+  - the 24-bit colours go through `BPLCON3`: first the bank and the high 4 bits of each colour, then `LOCT` and the low 4;
+  - the sprites read the banks from 224 and from 240 (`BPLCON4` = `0x00EF`): their 32 colours do not touch the screen.
+- **The converter** (`crates/hirahira_assets/src/amiga/copper.rs`) chooses the sets with a grouped k-means, each for the two bands in which it lives, and dithers with Floyd and Steinberg at half strength in Oklab, among the colours valid row by row. Kakejiku, ema and veil are not dithered.
+- **The copper program** is 723 instructions: a `WAIT` and the pointers and the dummy row of the 7 sprite channels; `BPLCON4`; the first two sets, the bloom colours and those of the sprites; then, for 15 bands, a `WAIT` and the 16 colours of the group to reload, in two passes. With the AROS ROM the `UCopList` cannot hold it: AROS copies it into the tail of the BitMap's copper list, which has room for fewer than 570 instructions counting those of the bitplanes, and overruns it (in Copperline the memory got corrupted). The `UCopList` therefore holds only a jump, `COP2LC` and `COPJMP2`, to one of the game's two copper lists, in Chip RAM, which end with the end of the frame. The system rewrites `COP2LC` at every vertical blank, so the jump starts again at every frame.
+- **Two lists, for colours without tearing.** When the colours change, for a fade or the bloom, the game writes the list that is not shown and changes the value of the jump in the `UCopList`; the system reads it again at every `ChangeScreenBuffer`, and the new colours arrive all together with the new buffer. So the fade acts on all 64 colours and on all bands, and no band is left halfway. At startup the game compares the list with the program, word by word: 0 differences.
+- **The paintings are chunky**, one byte per pixel, compressed with an LZ of our own (section 5); at the season change they are decompressed row by row into a 64 KB ring, each row is converted to planes in the hidden buffer with a merge c2p (`planar.rs`), and the blitter copies the screen into the other buffer, with the screen off.
+
+## 3. Time
+
+- The core advances at **60 ticks per second**, the screen at **50 frames per second**. To keep the games identical to the other platforms, **6 ticks are advanced every 5 frames**: one per frame and two in the fifth. That makes 60 ticks in 50 frames.
+- The buttons are read once per frame and count for all the ticks of that frame, as on the other platforms when a frame carries more ticks.
+- The presenter's animations follow the frames, not the ticks, with springs and gravity in 16.16 fixed point.
+
+## 4. Architecture
+
+Clean architecture as in the Rust game (ADR 0002). Correction after the choice of Rust: no core in C. The game is the `amiga/hirahira-amiga` crate, outside the workspace, which uses `hirahira_core` and `hirahira_garden` as they are:
+
+| Module | What it does | Where it is tested |
+| --- | --- | --- |
+| `controls` | raw keys and joystick become the core's `Buttons`; 6 ticks every 5 frames; the frames passed, from the EClock | on the Mac, `cargo test` |
+| `look` | what to draw: positions and frames of the flowers, ghosts, previews, the decorations of kakejiku and ema | on the Mac, also with the reference game |
+| `motion` | the pair to the pixel, frame by frame: falling, sliding and rotating with the desktop's springs, in fixed point | on the Mac |
+| `sprites` | the hardware sprites without calls: the bank's 15 colours, the flowers in its places, the 64-wide images and the data chains the DMA reads | on the Mac |
+| `field` | the field's cells, composed by the CPU in chunky over the painting | on the Mac |
+| `formats` | the `.hhp` paintings, the `.hhs` sheets and the font metrics (since the `feat/amiga-hires` branch; before, ILBM and `.planes`) | on the Mac |
+| `unpack` | the LZ decoder of the paintings and the sheets, `no_std` and without `unsafe` | on the Mac, also from the encoder's tests in `hirahira_assets` |
+| `planar` | the c2p: 16 chunky pixels into 8 words, one per plane, with merges | on the Mac, against the bit-by-bit loop |
+| `copper` | the copper program: the bands, the 24-bit colours, the sprites | on the Mac |
+| `sys` | the hand-written bindings: exec, graphics, intuition, dos, lowlevel and timer.device, with the library base and the LVO | only on the Amiga |
+| `display`, `app`, `assets` | screen and double buffer, the game loop, the assets in the executable | only on the Amiga |
+
+The calls go through `src/call.s`: a GNU assembler function that loads d0–d7 and a0–a5 from a structure, puts the base in a6 and jumps to the LVO. `_start` is there, without libnix. Audio, menu and settings, which will come, will have their own modules.
+
+### System calls only
+
+The game uses the operating system instead of programming the chipset directly:
+
+- **The screen:** a 320×256 Intuition screen with 256 colours, opened with `OpenScreenTags`.
+- **The double buffer:** `AllocScreenBuffer` and `ChangeScreenBuffer`, with `WaitTOF`.
+- **The drawing:** `BltBitMap` to redraw the whole screen from the painting after the season change. The field's cells and the parts of the ema that change were composed by the CPU (correction of step 4, below); on the hires screen with 6 interleaved planes the blitter does them again, with a queue of `QBlit` in parallel with the CPU (section 10, "The blitter").
+- **The palette:** season blends and the pause grey with `LoadRGB32` and `SetRGB32`.
+- **The copper gradients**, if they are needed, only with a system `UCopList` (`CWAIT`, `CMOVE`), without touching the registers.
+- **The hardware sprites:** `GetSprite`, the 64-wide `pointerclass` pointer and a `UCopList`; the data chains are written by the game in Chip RAM, because `ChangeExtSpriteA` does not hold up with the AROS ROM (below, "The hardware sprites").
+- **The input:** keyboard and mouse from IDCMP, joystick and CD32 pad with `ReadJoyPort` of lowlevel.library. The library is on the Workbench 3.1 disk, not in the ROM: if it is missing, the fire button is read from CIA-A, without writing.
+- **The AGA chipset:** if it is not on, `SetChipRev(SETCHIPREV_BEST)` is called, as C:SetPatch does at startup. With the AROS ROM without a system disk it is needed: without it, a screen with 6 to 8 bitplanes appears black.
+
+**Advantages.**
+
+- It also runs on the A4000, on AmigaOS 3.2, in the emulators with the AROS ROM and with modern accelerators.
+- One day it could open a screen on an RTG graphics card, with Picasso96 or CyberGraphX, with paintings in more colours. Not now, but `gfx/` must allow it: it asks the display database for the video mode, instead of taking the chipset for granted.
+- Multitasking stays active, the exit is clean by construction and WHDLoad is not needed.
+- Much less assembler, perhaps none.
+
+**Risks.**
+
+- System calls cost more than direct access. It is measured at step 4, on the 030 profile at 50 MHz, with the worst case: a burst with many flowers and particles.
+- If the 50 frames per second do not hold there, direct access is used only in the hot spots, always in a clean way: for example the blits with `OwnBlitter` and `QBlit`.
+
+**Measured at step 4.** With 8 bitplanes in lowres the chipset leaves little of the Chip RAM bus to the blitter and the CPU. In Copperline, on the 68030 at 50 MHz with the AROS ROM:
+
+- restoring the field and the ema from the painting every frame with `BltBitMap` cost 16 ms, and 16 flowers with `BltMaskBitMapRastPort` another 24 ms: 48 ms per frame, against the 20 of the budget;
+- now the CPU keeps the composed field in Fast RAM, in planes, and composes in it only the changed cells, from the painting and from the flowers cut out there; then it writes to Chip RAM the cells changed since the last time that buffer was drawn. The cells are 20 pixels: a cell's row always fits in a long word that starts on a word, shifted by 0, 4, 8 or 12 bits, and is written with a single 32-bit write per row and plane. In the same way the niches and the paper of the ema are recomposed when previews or score change, and only the changed rows are written: `BltMaskBitMapRastPort` is no longer used. No direct access to the chipset.
+- what is in a cell stays abstract, a stack of sprites (`field.rs`): with the hardware sprites, below, only the settled flowers stay in the composed field.
+
+### The hardware sprites
+
+Since 15 December 2026 the falling pair and the squares of where it will land no longer go through the composed field: they are on the AGA sprites, 64 pixels wide. So the pair falls smoothly, one pixel at a time, slides sideways and rotates as on the desktop, without recomposing cells. With the bloom the petals are on the sprites too.
+
+| Channel | Bank | What |
+| --- | --- | --- |
+| 0 | even, 225–227 | Intuition's pointer, empty |
+| 1 | odd | free: on its own it would read three colours of the pair |
+| 2 and 3, attached | odd, 241–255 | the falling pair: one image of 64 × 40 rows with the two flowers, the pivot above the other |
+| 4 | even, 233–235 | the petals of the kind of flower with the most cells in the bloom |
+| 5 | odd, 249–251 | the landing squares: one piece if they are close, two if not, reusing the channel lower down |
+| 6 | even, 237–239 | the petals of the second kind |
+| 7 | odd | free, like 1 |
+
+**The colours.** `BPLCON4` gives each half of the sprites its own bank: the even channels read the one from 224, the odd ones and the attached ones the one from 240. A sprite on its own uses three colours of its bank, channel *n* the colours 4 × (*n* / 2) + 1, + 2 and + 3. In the pair's bank 240 is the transparent one. At every new pair 15 colours are chosen among the 64 fixed ones: all those of the seven frames of the two places, and if there are more than 15 the least used is merged with the nearest, weighting green more, until 15 remain. The distances between the 64 fixed colours are computed once per painting: choosing costs a fifth. The two flowers of the pair therefore always come from their own colour families, with the outline and the leaves. The light tone of each of the two flowers is then put in places 9 and 10 of the bank, the ones channel 5 reads on its own: so the landing squares take the colour of their flower without one more bank, and the pair does not change, because its pixels follow the place. The bank of the pair that comes next is prepared two flowers per frame while the other falls, and is shown as soon as there is no pair: on the 68020 all together they cost 80 ms. Only the bank's 16 colours are loaded, with `LoadRGB32`, twice, once per buffer; the same for the game's bank, from 224, when the colours of the bloom or of the petals change.
+
+**The landing squares** are an outline with the corners removed, as big as an open flower, in the light tone of the family of the flower that lands: they read well on the veil. They took the place of the checkered ghosts, which the user did not want. On the hires screen, since 16 December 2026, they are no longer on the sprites: the blitter draws them in the field (below, "The sprites on the hires screen").
+
+**The bloom.** The cells of a group that blooms are redrawn once, in the seven reserved colours of the game's bank (224, 228–232, 236: those no even sprite reads); then the animation is palette only. The seven colours are chosen as for the pair, among those of the group's open flowers; the seven go first towards the light, the warm white of the paper tinted a quarter with the season's light silk, for 10/36 of the burst, stronger at every link of the chain, and then towards the middle tone of the veil under the field, up to 35/36. When the core removes the flowers, each cell is recomposed once with the painting. Only one group at a time has the colours: if another arrives while the cells of the earlier one have not yet gone back to the painting, it waits, and its cells stay open flowers. Preparing it costs about 27 ms on the 68030: it is done over three or four frames, and the flash shrinks into the time that remains. The changed cells are recomposed at most 4 per frame, first those of the game, from the bottom, then those that go back to the painting, then those that enter the bloom, from the top, like a wave: the core does not wait, only the drawing is delayed.
+
+**The petals.** When the bloom's charge ends, the two kinds of flower with the most cells take a channel each, 4 and 6, with their three tones, body, light and shadow, in the game's colours; the frost uses the greys. One or two petals leave per cell, at most 16 in all, of 7 × 5 pixels in five drawings that turn. They go with the wind to the right, sway and fall slowly, as on the desktop, for a little over 2 s. Each channel is reused vertically: the petals sorted by row become pieces of the chain, and a petal that does not fit in the piece, at most 64 pixels wide, skips that frame.
+
+**What the system does and what it does not.** Tested in Copperline with the AROS ROM:
+
+- `GetSprite` reserves channels 2–6, as the system asks, and `FreeSprite` gives them back at exit;
+- the 64-pixel width is set by the system: the empty pointer is a `pointerclass` object 64 wide (`POINTERA_WordWidth` 4), and from there Intuition writes the sprite bits in `FMODE` for the whole screen. Without `pointerclass` it goes back to the `SetPointer` pointer, and the pair to the composed field. Not with Kickstart 3.1: there `FMODE` stays `$3`, and the sprite bits are written by our copper list (section 10, "The blitter squares");
+- `VideoControl` with `VTAG_SPEVEN_BASE_SET` at 224 and `VTAG_SPODD_BASE_SET` at 240 is called, for the real Kickstarts; the AROS ROM records it but does not apply it, and the bank is also set by the `UCopList` with a `CMOVE` of `BPLCON4`;
+- the sprite data no: with the AROS ROM `AllocSpriteDataA` gives an `ExtSprite` without data and does not accept `SPRITEA_Attached`, and `ChangeExtSpriteA` with that sprite hangs the machine a few frames later. The data chains, with the control words, are written by the game in its own Chip RAM, 4 KB per channel;
+- the channel pointers are set by a `UCopList` on the screen's ViewPort, which the system merges into the copper lists of both buffers: at the start of the screen `CMOVE` of `SPRxPT` to the chain and of `SPRxPOS` and `SPRxCTL` for a dummy row, row 2. The dummy row is needed: the DMA reads the control words in the vertical blank, before the copper reaches the ViewPort, and only this way does it read new ones. After that, the DMA follows the chain on its own;
+- the chains are prepared in Fast RAM with the frame, and copied to Chip RAM, only the changed words, right after the buffer swap, together with the field that goes on the screen. If the beam, read with `VBeamPos`, is already inside the field, the next vertical blank is awaited. On the 68030 it never happens; on the stock A1200 about once every 12 frames.
+
+The screen's `HSTART` and `VSTART`, 128 and 44, are measured in Copperline: the `DxOffset` and `DyOffset` words of the ViewPort and of the View are zero with the AROS ROM. With a real Kickstart they have to be checked again.
+
+**The sprites on the hires screen** (`feat/amiga-hires` branch). The sprites are hires (`SPRES` in the copper list), 64 screen pixels wide, and the screen is interlaced: a field shows only the even rows or only the odd ones. Each chain is therefore prepared for the coming field, with the rows of its parity, and the parity is read from `VPOSR` (the `LOF` bit) right after `WaitTOF`; if the field is not the expected one, the chains are redone. The pair is 80 pixels wide when it is sideways: two pairs of attached channels, a strip of 128 pixels.
+
+| Channel | Bank | What |
+| --- | --- | --- |
+| 0 | even, 225–227 | Intuition's pointer, empty |
+| 2 and 3, 4 and 5, attached | odd: the flower's bank, 64–175, or 241–255 | the falling pair: the 15 colours of each flower's bank, or of the merged bank |
+| 6 | even, 237–239 | the bloom's petals, with the three tones of the kind of flower with the most cells |
+| 1 and 7 | odd | free, for one more layer |
+
+The choice: the two attached pairs are needed by the pair 80 pixels wide; channel 6 remains for the petals, one only instead of two as in lowres. Until 16 December 2026 channels 1 and 7 carried the two landing squares: on their own they read places 1–3 and 13–15 of the pair's bank, so the light tones were there and the pair had 13 colours. Now the squares are in the field, drawn by the blitter, and the pair has all 15 colours of its bank.
+
+**The squares in the field.** The landing cell is always empty: under it there is only the painting, already in planes in Chip RAM. The square is one more content of the empty cell, in the logic of the changed cells and of the double buffer (`blitter::Square`, `Field::cell`). On the cell's two whole words a single cookie-cut blit, D = A·B + ¬A·C, writes square and painting together, all 6 planes: A is the mask, B the solid colour, C the painting in Chip RAM, not the screen. The third word is shared with the neighbouring cell: there C must be the screen, to leave the neighbour's pixels, and the cell is put back from the painting with the usual masked copy, then the square on top, with a one-word blit. Three blits in all, 3600 blitter cycles per cell against the 4560 of a flower. It is erased with the copy of the cell from the painting, like an empty cell. The mask is there twice, for the even and for the odd columns, shifted by 8 pixels; the colour is a solid block per place, in the light tone of the flower taken from the colours of the field's flowers (3–23): the mask gives the shape, so one block serves both columns. In Chip RAM they are 8.6 KB; the two chains of channels 1 and 7 that are no longer needed were 8 KB.
+
+The shape is the one from before: horizontal sides of 2 rows, one per field, so that they do not flicker with interlace, and vertical sides of 2 hires pixels. Two hires pixels are as wide as one lowres pixel, that is as two interlaced rows are high (an interlaced PAL hires pixel is 16/15 of its height wide): the outline has the same thickness on all sides. A single pixel, 35 ns, frays into the colour of the nearby painting on an RGB monitor or a television and almost disappears in the light areas of the veil; three would make it heavier than the horizontal sides.
+
+The square is updated with the field, at 25 Hz. The cells where a square appears or goes away are composed first, before the other changed cells and within the same limit of 6 per frame (`field::advance`): so the square appears in the first frame drawn after the tick in which the pair changes column or lands. The bloom uses the screen's colours 24–31, no longer those of the sprites. The core always runs at 60 ticks per second, 6 ticks every 5 fields; the composed field is redrawn at 25 Hz, every other field, and the sprites move at every field.
+
+### The settings
+
+The settings are written in the same TOML format, version 1, as the Rust game (ADR 0013). Correction to the approved plan: as system programs do, they are read from `ENV:HiraHira.prefs`, the copy in RAM that AmigaDOS makes at startup, and saved in `ENV:` and in `ENVARC:HiraHira.prefs`, which survives a reboot.
+
+## 5. Assets and memory
+
+The assets are generated from the existing Rust, with a new binary in `hirahira_assets` (step 3):
+
+- **The flowers:** 6 places for each season, 7 frames each of 20×20 pixels, with the outline, in 8 bitplanes with the mask.
+- **The backgrounds:** cropped to 4:3, reduced to 320×256, with kakejiku, ema and veil painted on top, and brought to 160 colours with error diffusion, after the 64 fixed colours; the last 32 are left to the game and to the sprites.
+- **The score digits:** seven brush strokes as on the desktop, 14 pixels high.
+- **The font:** EB Garamond as a bitmap. With the SIL Open Font License, the licence goes with the disk (ADR 0021).
+- **The audio:** 8-bit samples, at about 16 kHz; the music rearranged for 4 channels.
+
+The provisional converter of step 2, `amiga/tools/background.py`, already makes the backgrounds: 768 bytes of palette and 8 bitplanes of 40×256 bytes, 82 688 bytes in all.
+
+**The memory.** In Chip RAM there is only the data the chipset must read:
+
+| What | How much |
+| --- | --- |
+| two 320×256 screens with 8 bitplanes | 160 KB |
+| the painting of the season shown, to redraw the background after the season change | 80 KB |
+| the flowers of the season shown: 6 × 16 frames, 2 bytes × 16 rows × 8 bitplanes plus the mask | about 27 KB |
+| during the wave of the season change, also the flowers of the incoming season | about 27 KB |
+| the audio samples, which Paula reads from Chip RAM | to be settled at step 6 |
+
+Everything else is in Fast RAM: the code, the other paintings and the flowers of the other seasons, compressed or not. They are copied to Chip RAM at the season change.
+
+**In the game, inside the executable.** The assets of `assets/build/amiga` go into the executable with `include_bytes!`, in a section of their own: the four garden paintings in compressed ILBM, with kakejiku and ema already painted, the four flower sheets and the score digits with their metrics. They are 377 KB, and the executable weighs 435. The choice, against loading them from disk:
+
+- **pro:** a single file, which starts the same from the CLI, from the Workbench and from the ADF disk, with no paths or assigns; no dos.library code to read and check files; AmigaOS loads it all at startup, in Fast RAM if there is any; the season change does not wait for the floppy, which reads about 20 KB per second;
+- **con:** the paintings of all the seasons are in memory even though one is seen. They are 296 KB: little on 16 MB of Fast RAM, an eighth of the 2 MB of a stock A1200;
+- **when to change:** with the other arenas, or with paintings for RTG, the paintings will go on disk and be read at the season change, while the screen is off.
+
+The memory today: in Chip RAM the two screen buffers, the painting with kakejiku and ema and the chains of the five sprite channels, about 260 KB. In Fast RAM, besides the executable, about 195 KB (estimate: they were 160 before the bloom): the painting under the field and under the parts of the ema that change, the composed field and ema, the flowers of the season shown and the digits, cut out row by row, the open flowers in the bloom's colours, the squares, the table of the distances between the 64 fixed colours (16 KB), and for the sprites the same flowers colour by colour, those of two pairs in the places of their bank, the petals and the chains to copy.
+
+**On the hires screen** (`feat/amiga-hires` branch) the assets change format:
+
+- **the paintings** are `.hhp`: 640×512, one byte per pixel, compressed with an LZ of our own on bytes and nibbles, with the 24 fixed colours and the copper's 17 sets of 16 in the header. The encoder is `crates/hirahira_assets/src/amiga/pack.rs`, with optimal parsing over the matches found; the decoder is `amiga/hirahira-amiga/src/unpack.rs`, `no_std`, without `unsafe` and without allocations, tested by the encoder's tests through `#[path]`. The four of the garden weigh from 114 to 142 KB, from 2.3 to 2.9 times less than the 320 KB in chunky;
+- **the flower sheets** are `.hhs`, compressed chunky: 7 columns × 6 rows of cells of 40 (the side of a flower), the six frames of the six places and the frost, about 10 KB per season; the digits too, 620 bytes;
+- **the frost** is redrawn from the desktop's `FROST` rig, reduced from 160 to 40 pixels, in the three ice tones, 21–23, the same in every season, with the outline in the shadow;
+- the executable weighs 678 KB and the ADF disk uses 675 KiB of 880 for it: 204 KiB remain.
+
+At the season change the game decompresses the painting row by row into a ring of 103 rows, inside the composed field, and converts each row to planes in the hidden buffer; the blitter then copies the screen into the other buffer. In chunky only the parts of the painting under the field, the ema that changes and the debug panel remain, about 141 KB; there is no longer a planar background. In Chip RAM: two 640×512 buffers with 6 planes, 480 KB, plus the sprite chains, two per channel, and the two copper lists. On the stock A1200 everything is in Chip RAM, executable included: after the screen about 20 KB remain (correction of 15 December 2026: before, the planar background and the whole painting in chunky, 566 KB, and there the screen did not open).
+
+**From disk, since 16 December 2026.** The season assets are no longer in the executable: `make game` lines up in `HiraHira.dat`, season by season, the `.hhp` painting, the `.hhs` flower sheet and the `.hhb` banks; in the executable remain the digits and their metrics, and the sizes of the pieces to find them in the file. The game keeps a single season, in a buffer as big as the biggest one, and of the painting shown it keeps the header with the colours apart. The first season is read before opening the screen; the next one is read while playing, with asynchronous dos.library packets (`ACTION_SEEK` and `ACTION_READ` on the file's port, one step per field), and at the season change the game waits for it only if it has not arrived yet. From the floppy at true speed, in Copperline: the first season in 7.2 s with Kickstart 3.1 and 7.8 s with AROS, about 22 KB/s; the others always arrived before the change, wait 0. The painting is decompressed in assembler (`hirahira_unpack` in `call.s`) into a sliding buffer, the screen buffer that is not shown while the screen is off: the LZ window is 64 KB, and when the buffer is full only the last 64 KB are kept. The executable weighs 168 KB and `HiraHira.dat` 638 KB; the ADF disk holds them. On the stock A1200, with the screen open, 628 KB of Chip RAM remain with Kickstart 3.1 and 438 KB with AROS.
+
+## 6. Audio
+
+Paula has 4 8-bit channels: 3 for the music and 1 for the effects. The options, in order of preference:
+
+| Option | What it does | Costs |
+| --- | --- | --- |
+| `audio.device` | the system device: the 4 channels are allocated and the samples sent with `CMD_WRITE` | almost no CPU, because Paula plays on its own with DMA. The music has to be sequenced by us, note by note, with I/O requests and a timer: more code and a precision of about one frame |
+| AHI | the audio system that also works with sound cards | it mixes on the CPU: on the 68030 it costs part of the time the drawing needs. The licence has to be checked before using it |
+| Frank Wille's ptplayer | a ProTracker player in assembler, with the effects on a chosen channel | public domain. It writes Paula's registers, so it is used only after allocating the 4 channels with `audio.device`, the clean way to take them. Only if `audio.device` is not enough |
+
+The music is rearranged for 4 channels, one of the risks of section 11.
+
+## 7. Emulators and tests
+
+### Copperline, the main emulator
+
+[Copperline](https://github.com/CopperlineHQ/Copperline) is an Amiga emulator written in Rust, licensed GPL-3.0-or-later. Checked on 15 December 2026 on the official repository:
+
+- **The version:** 1.4.0, from 12 December 2026. The project started in June 2026 and has a release every week or two.
+- **The accuracy:** it emulates OCS, ECS and AGA at the colour clock. It has profiles from the A1000 to the A4000, and for the A1200 the 68030, the frequency and the RAM of the accelerator can be chosen. `amiga/a1200.toml` describes the reference machine; the frequency becomes 49.66 MHz, the nearest multiple of the colour clock.
+- **The ROM:** it starts with the included AROS ROM, with no files to obtain.
+- **Installing on the Mac:**
+  - with Homebrew, `brew tap copperlinehq/copperline https://github.com/CopperlineHQ/Copperline`, `brew trust copperlinehq/copperline`, `brew install copperline`. The formula builds from source, with Rust;
+  - or the universal `.dmg` disk image of the release. It is not signed by Apple, so Gatekeeper rejects it if it comes from a browser. On this Mac 1.4.0 is installed in `/Applications`, fetched with `gh` and checked against the release's SHA-256 sums.
+- **The command line:** `--run` starts an executable from the build folder. `--exit-on-return` ends when the program exits and returns its exit code. `--expect-screenshot` with `--native-screenshots` compares the screen at 320×256, pixel by pixel. Everything works without a window, so in CI. The result does not depend on the machine: the screen of "hello AGA" captured on the Mac and on Linux is identical.
+
+**Automatic tests.** Copperline is deterministic: the same actions give the same run. There are two ways:
+
+- **The traces.** A test build of the game writes, for every tick, the fingerprint of state and events to WinUAE's debug port, at `$BFFF00`. Copperline prints it on the host's console, and CI compares it with the trace of the Rust core. So the identity test of step 1 also runs on the emulated 68030, and checks the compiler too. On a real Amiga those addresses are CIA-B registers: it writes only if the uaelib trap at `$F0FF60` is there, which exists only in emulators.
+- **The inputs.** The input scripts (`--script`, `--joy-after`, `--press-after`) and the recording (`--record-input`) press keys and joystick at precise emulated instants. With `--expect-screenshot` they check whole games, menu included. They are needed from step 4 on.
+
+**The website.** Copperline has a "publishing kit" that makes a single HTML page with the emulator in WebAssembly, the AROS ROM and the game's disk. The Amiga version could therefore run on the website. Three conditions:
+
+- the game must work with the AROS ROM: the real Kickstarts cannot be redistributed. With system calls only it is already so for "hello AGA";
+- the page must carry Copperline's GPL licence and the link to the sources, and the APL licence of the AROS ROM. The game stays a separate program, loaded as a disk;
+- the page's weight and the speed in phone browsers have to be measured.
+
+To be decided after step 8.
+
+### WinUAE, the second reference
+
+WinUAE is the historical reference for accuracy, with a debugger and profiling. Since 6.1.0 of 8 December 2026 there is also a native application for macOS on Apple Silicon, in the release of `reinauer/WinUAE` on GitHub. It serves to confirm on a second emulator what is seen in Copperline, which is young: the timings of step 4 and the audio of step 6.
+
+### The real hardware
+
+The final test, at step 8, on an A1200 with an 030.
+
+### Discarded
+
+| Emulator | Why |
+| --- | --- |
+| Amiberry | the plan's first choice; it runs on macOS and is installed on this Mac (8.3.0), but Copperline adds the test without a window |
+| FS-UAE | active (3.2.35 stable, 5.0 in testing in December 2026), but it adds nothing to Copperline and WinUAE |
+| vAmiga | it emulates the A500, A1000 and A2000, with OCS and ECS: no AGA |
+
+## 8. The Rust probe
+
+HiraHira's core is already `no_std`, without allocations and without dependencies. If it compiled correctly for the 68030, it would not have to be rewritten in C and determinism would be guaranteed by construction. The probe of step 2 checks this.
+
+### How it is made
+
+- **`amiga/rust-core`:** a crate outside the workspace that uses `hirahira_core` as it is. It plays the reference game of the test `the_same_seed_and_buttons_replay_the_same_game`, with seed 2026, 20 000 ticks and the buttons from an xorshift with seed 11. It computes from it an FNV-1a fingerprint of events, field, score and pairs, the same on every machine: every integer goes in as 8 little-endian bytes. On the Mac the fingerprint is `8007f19c`, and a test checks it.
+- **`amiga/rust-probe`:** an executable all in Rust, without libnix, that plays the game and says whether the fingerprint is the Mac's.
+- **The toolchain:**
+  - Rust nightly of 13 December 2026, with LLVM 23.1.7, target `m68k-unknown-none-elf` (tier 3), `-C target-cpu=M68030`, `-Z build-std=core,compiler_builtins` and `compiler-builtins-mem`;
+  - rustc runs natively in an image of our own, `amiga/rust-probe/Containerfile`, arm64 on the Mac and amd64 in CI. The amiga-gcc image exists only for amd64, and on the Mac rustc emulated by qemu crashes;
+  - GNU binutils ld for m68k gathers the objects into a single relocatable ELF, with code and constants in the same section and without the unreachable sections (`rust-probe/one-hunk.ld`, `--gc-sections`). It is needed because the backend addresses `.rodata` with 16-bit PC-relative offsets, which in the Hunk format do not cross from one hunk to another;
+  - vlink, from the amiga-gcc image, turns it into a Hunk executable.
+- `make rust-probe` does everything and launches the executable in Copperline.
+
+### The result with the nightly's LLVM
+
+- **It compiles and links:** a Hunk executable of 10 KB, against the 87 KB of "hello AGA", which are almost all the painting.
+- **It is fast:** the game of 20 000 ticks, that is 5 and a half minutes of play, takes about 0.9 emulated seconds on the 68030 at 50 MHz. Less than a thousandth of the time it represents. The figure is indicative: it was measured with the wrong code, and was not measured again with the right one.
+- **But it plays another game:** the fingerprint is `367c0065` instead of `8007f19c`. With different `opt-level`s it changes, on the core from before the arenas: `s` gave another wrong fingerprint, 1 did not finish, `z` panicked, 0 did not link because the code exceeds the 16-bit branches.
+
+### Why: errors in LLVM's m68k backend
+
+Bisecting leads to the field geometry: `Position::offset` uses `u8::checked_add_signed`, and in certain loops the sum is wrong. The minimal case, in `rust-probe/src/lib.rs`:
+
+```rust
+for index in 0..=2u8 {
+    for by in -1..=1i8 {
+        let sum = black_box(index).checked_add_signed(black_box(by)).map_or(0xFFFF, u32::from);
+        // sum is 0xFFFFFFFF for 0 - 1 and the index itself for 1 - 1 and 2 - 1: 3 sums of 9 wrong
+    }
+}
+```
+
+The generated code shows the first two errors:
+
+```text
+addb  %sp@(14),%d6     ; the sum
+scs   %d4              ; the carry
+cmpib #0,%d3
+smi   %d3
+eorb  %d4,%d3          ; the flags say whether the sum is valid...
+movel %a0,%d3          ; ...but this copy changes them: MOVE to a data register writes N and Z
+bnes  ...              ; and the branch reads the flags of the copy
+```
+
+1. **The flags.** The backend inserts a register copy, `move.l %a0,%d3`, between the instruction that sets the flags and the conditional branch. On the 68000 a `move` to a data register writes the N and Z flags, so the branch decides on the copy and not on the comparison. The backend does not consider the copy a write of the flags register, so any pass after register allocation can put it there.
+2. **The constant.** `0xFFFF` goes into an address register with `movea.w #-1`, which sign-extends it: it becomes `0xFFFFFFFF`.
+
+With these two fixed, the 9 sums come out right again but the fingerprint stays wrong. Two more errors, found by bisecting the game tick by tick:
+
+3. **The division.** 32-bit `divu.l` and `divs.l` are encoded as `divul` and `divsl`, with two registers: the quotient and the remainder. If they differ, the CPU writes the remainder into the second. The backend leaves it at zero, so a division with the quotient outside d0 wipes d0. The assembler text is right: the error is visible only in the object, and GNU objdump shows it (`divull %d7,%d0,%d6`).
+4. **The lost index.** The address of an object on the stack plus a register becomes the address of the object: the register is lost in the choice of the addressing mode. It hit compiler-builtins' `memcpy` with unaligned sources, which wrote two bytes of zeros: the state of the random generator lost its high 16 bits at the game's first copy.
+
+A fifth, seen and not fixed: `and.l #65535, %aN`, an instruction that does not exist, which the encoder silently turns into an AND on the data register with the same number. It appears only in compiler-builtins functions for `f16` and complex numbers, which do not enter the probe.
+
+None can be worked around in our code: the first happens in any `select` lowered as a branch, the fourth in any address on the stack plus a register. As decided with the user, no reports or PRs are opened towards LLVM or Rust.
+
+### The probe with our llc
+
+The four fixes are patches of our own, in `amiga/llvm-patches/`, with tests in LLVM's style: each fails with the nightly's LLVM and passes with the patches, and all 175 tests of the m68k backend pass. The README explains the base, how to apply them and how to build.
+
+- **Without recompiling rustc.** rustc compiles with `-C save-temps`, which leaves the bitcode; our llc compiles it, with the options rustc gives its own LLVM; then ld and vlink as before. With the original llc this chain gives the same code as rustc, function by function. `make rust-probe-patched` does everything.
+- **llc** is the nightly's LLVM 23.1.7, with only the M68k target, Release with assertions. On the Mac with M4: 6 minutes and 53 seconds the first time, about 5 seconds after a change to the backend; 2.8 GB of sources and 771 MB of build, outside the repository, in `~/.cache/hirahira/llvm-m68k`.
+- **The result:** the reference game gives `8007f19c`, the same fingerprint as the Mac, and the 9 sums are right. It holds for all the `opt-level`s tried, with an executable of 13 KB:
+
+| `opt-level` | Fingerprint | Wrong sums |
+| --- | --- | --- |
+| 2, the one in `Cargo.toml` | `8007f19c` | 0 of 9 |
+| 3 | `8007f19c` | 0 of 9 |
+| `s` | `8007f19c` | 0 of 9 |
+| `z` | `8007f19c` | 0 of 9 |
+| 1 | `8007f19c` | 0 of 9 |
+
+The probe's criterion is therefore met. A risk remains: five errors in a small core say the backend has others, and the platform code (graphics, system calls, inline assembler) will touch parts the probe did not touch. That is why the fingerprint in Copperline must be kept as a gate in CI.
+
+**In CI**, llc is not there yet. Two ways, with estimated costs: an image with llc already compiled, rebuilt only when the patches change, or the Actions cache with the key made from the commit and the patches. On a standard 2-core runner the build probably takes from 1 to 2 hours, once for every change of the patches; llc weighs 83 MB. The repository is private, so those minutes count against the Actions quota.
+
+### The options
+
+| Option | What | Status |
+| --- | --- | --- |
+| (a) all in C | the core rewritten in C, with the trace test; platform, graphics and audio in C with system calls | possible, but no longer needed because of the compiler: it costs a second code base to keep identical |
+| (b) core in Rust | the core crate as a static library, with platform, graphics and audio in C | the core compiles correctly with our llc. Mixed linking remains open: bebbo's ld crashes on rustc's ELF archive (an assertion in `bfd/amigaos.c` and a segmentation fault), and vlink rejects some Hunk objects of the image's libnix and libgcc (`Misplaced HUNK_END`, `Misplaced HUNK_ABSRELOC32`) |
+| (c) all in Rust | hand-written bindings to the AmigaOS libraries: library base and LVO offset, calls in inline assembler or with small vasm stubs | **recommended**. The core compiles correctly with our llc; the rest of the chain is proven: `_start` without libnix, a Hunk executable of 13 KB, ld and vlink |
+
+**Recommendation:** (c), all in Rust, which is also the user's stated goal. It avoids mixed linking, which in (b) remains to be solved, and avoids the second code base of (a). The conditions:
+
+- llc with our patches enters CI, with an image or with the cache, and `make rust-probe-patched` becomes a check of the `amiga` job;
+- every new backend error is fixed with a patch and a test in `amiga/llvm-patches/`, like these four;
+- at every new nightly the patches are applied again on its LLVM;
+- if the backend got things wrong too often in the platform code, we go back to (a): C remains the way out.
+
+**The user's decision, 15 December 2026: (c), all in Rust**, with our llc. C remains the way out only if the backend were wrong in a way that cannot be worked around. Step 1 of the roadmap changes: no longer the core in C, but llc in CI and the fingerprint gate (section 10).
+
+### The game in Rust
+
+The first playable version is the `amiga/hirahira-amiga` crate (section 4), compiled with the same chain as the probe: rustc with `-C save-temps`, our llc, ld and vlink. Two differences:
+
+- **The "large" code model.** The game's code exceeds 32 KB, and with the "small" model the backend addresses every datum with a 16-bit `lea (sym,%pc)`: vlink rejects the out-of-range references (`Error 25: 16bit R_PC reference out of range`). With `-code-model=large` data is addressed with `move.l #sym`, a 32-bit absolute relocation that the Hunk format can move: code, data and assets can be in separate hunks (`hirahira-amiga/game.ld`).
+- **`call.s`.** A GNU assembler function, assembled by `m68k-linux-gnu-as`, calls the libraries: it loads d0–d7 and a0–a5 from a structure, puts the base in a6 and jumps to the LVO. `_start` is there.
+
+The demo (`HiraHira DEMO`, `make game-demo`) plays the reference game with the whole game, screen and drawing included, and gives `8007f19c`: the same core, in the same executable as the game. With `HiraHira DEMO SUMMER` (or `SPRING`, `AUTUMN`, `WINTER`; `make game-run GAME_ARGS="DEMO WINTER"`) the demo starts in that season of the garden, for screenshots: only the painting changes, the game and the fingerprint stay the same.
+
+**Two new backend errors**, the sixth and the seventh, found by the game and fixed like the first four, with a patch and a test in `amiga/llvm-patches/`:
+
+6. **The carry read from X** (patch 0005). `(select (x == 0), y, -1)` becomes an OR with a mask made from the carry of `cmp x, 1`, and the mask was `subx d,d`. SUBX reads the X flag, but CMP and TST do not write it: the mask came from the carry left by an earlier addition. `u32::try_from(u64).unwrap_or(u32::MAX)` gave `u32::MAX` for small values. Now it is `scs` plus `ext`, which read C.
+7. **The MOVEMs merged in the wrong order** (patch 0006). The pass that merges register saves to neighbouring stack slots into a single MOVEM added a register below the chain if it was lower than the highest one, not lower than all of them. MOVEM writes in register order from the lowest address, so two values swapped slots: the base of intuition.library came back as another value and the game jumped to `0 - 612`.
+
+Neither of the two could be worked around reliably in our code, and neither asked for going back to C: each is a fix of a few lines in the backend. With seven patches the 177 tests of the backend pass, and `make rust-probe-patched` still gives `8007f19c`. The seventh came from the falling pair: the turning flower stayed out of its column, because the angle read from the earlier pose was wrong.
+
+**Our own linker.** The user proposed replacing vlink with a linker written by us in Rust, from m68k ELF to Hunk, to have a Rust-only image, native on arm64 and amd64. It makes sense: the vlink sources can no longer be downloaded from the authors' site and the image that contains it exists only for amd64. But linking is not the problem: the ld and vlink chain already does it. The linker is written when (b) or (c) is chosen, as the first job. It will have to handle `HUNK_HEADER`, `HUNK_CODE`, `HUNK_DATA`, `HUNK_BSS`, `HUNK_RELOC32` and `HUNK_END`, the relocations `R_68K_32`, `R_68K_PC16` and `R_68K_PC32`, code and constants in the same hunk and the collection of unreachable sections.
+
+## 9. Toolchain
+
+- **The C image:** `docker.io/stefanreinauer/amiga-gcc:gcc-v16.2-20261201`, pinned by digest. It contains bebbo's amiga-gcc with GCC 16.2, in the AmigaPorts build, vasm, vlink, the NDK 3.2 and the amitools. It weighs about 1 GB and exists only for amd64: on the Mac it runs emulated, and for compiling C that is enough.
+- **The licences** are in ADR 0024. Two corrections:
+  - vasm and vlink, in the licence of November 2026, are no longer limited to non-commercial use: use is free, but distributing modified versions and using them to train machine learning models is forbidden;
+  - their sources can no longer be downloaded from the authors' site: the links give 404 and they can only be taken from the image.
+- **bebbo's repository:** it moved from GitHub, where it no longer is, to Codeberg and to `franke.ms/git`.
+- **The Rust probe image:** about 950 MB, native.
+
+## 10. Roadmap
+
+Each step is a PR.
+
+| # | PR | Content | Acceptance criteria |
+| --- | --- | --- | --- |
+| 1 | llc in CI and the fingerprint gate | Corrected after the choice of Rust: no core in C. llc with our patches enters CI, through an image or the cache (section 8), and `make rust-probe-patched` and `make game-demo` become checks of the `amiga` job | in CI the fingerprint `8007f19c` on the emulated 68030, from the probe and from the game |
+| 2 | Toolchain and "hello AGA" | pinned image, `make amiga`, a 320×256 screen with 256 colours and a painting, waiting for a key or the fire button, clean exit; CI job; Rust probe | Hunk executable; in CI the screen identical pixel for pixel and the exit with 0 in Copperline with the AROS ROM |
+| 3 | Asset exporter | new binary in `hirahira_assets`: flowers, backgrounds, fonts, audio | regenerable and identical assets |
+| 4 | Playable field | AmigaOS bindings in Rust, session, 6 ticks every 5 frames, drawing the field with double buffering, ADF disk | 50 frames per second on the 030 profile in the worst case, measured in Copperline and in WinUAE |
+| 5 | Animations | fixed-point presenter, season change wave, palette blends | tests with input scripts and expected screens |
+| 6 | Audio | `audio.device`, 3-channel music and effects on 1 | listening approved by the user |
+| 7 | Menu and settings | the menu in English, `ENV:` and `ENVARC:` | settings that persist after the emulator restarts |
+| 8 | Distribution | LHA archive and HDF disk; the test on a real A1200 | a complete game on the hardware |
+
+**Status.** Step 2 is in the PR "Toolchain and hello AGA":
+
+- `amiga/Makefile` with `make amiga`, `make run`, `make check` and `make rust-probe`;
+- `amiga/hello/hello.c` opens the screen, shows the spring painting in 192 colours and returns to the Workbench or the shell on a key, a click or the joystick fire button. Tested in Copperline with the AROS ROM: the screen is identical pixel for pixel to the converter's image, and the exit is clean;
+- the CI `amiga` job compiles in the image and runs the same test in Copperline;
+- the Rust probe is in section 8.
+
+Step 8 no longer includes WHDLoad: with system calls only it is not needed.
+
+**Status, 15 December 2026: the first playable version.** On the local branch `feat/amiga-port`, not yet in a PR, there is decision (c) and the bulk of step 4:
+
+- `amiga/hirahira-amiga`: the game all in Rust, `make game`, `make game-run`, `make game-demo` and `make adf`. The ADF disk boots in Copperline with the AROS ROM: `copperline --config amiga/a1200.toml --floppy-speed 0 amiga/build/hirahira.adf`;
+- it plays: the pair descends, moves, rotates and drops fast; the flowers land, the groups bloom and vanish, with a simple animation (they turn and close); when the field is full the wave closes them from the top and the season changes, with the painting and the palette fading out and back in. The ema shows the score and the next two pairs;
+- keyboard (arrows, Z and X, also W, S and Q; A and D no longer, below) and joystick with `ReadJoyPort` from lowlevel.library, or from the registers if it is missing: fire rotates. Esc exits cleanly, with 0;
+- the starting season comes from the system date; an A1200 without a clock starts from 1 January 1978, so in winter;
+- no sound, no menu, no high scores, no pause: the core has no end of the game, and when the field is full play moves on to the next season, as on the other platforms.
+
+**The measures**, in Copperline 1.4.0 with the AROS ROM, which leaves the 68030 data cache off. The game measures every frame with the EClock and writes the measures to the emulator console:
+
+| Machine | Average work per frame | Worst while the flowers bloom | Late frames | Painting change |
+| --- | --- | --- | --- | --- |
+| A1200 with 68030 at 50 MHz and Fast RAM, whole reference game (344 s) | 7.5 ms | 39.9 ms | 4.4 % | 0.42 s, with the screen off |
+| the same, the first 120 s | 6.9 ms | 35.3 ms | 2.9 % | 0.42 s |
+| stock A1200, 68EC020 at 14 MHz, Chip RAM only, 120 s | 50.2 ms | 172 ms | all: about 12 frames per second | 1.83 s |
+
+Measures of 15 December 2026, with 20-pixel cells, the full-screen painting and the ema composed by the CPU. With 16-pixel cells they were, in the same order: 5.8 ms, 30.8 ms and 6.8 %; 5.4 ms, 27.9 ms and 5.1 %; on the stock A1200 33.6 ms, 112 ms and about 19 frames per second. The bigger cells cost: each cell has 400 pixels instead of 256, and its row fits in a long word instead of a word. There are fewer late frames than before because the ema no longer uses `BltMaskBitMapRastPort`, which cost more than a millisecond per flower or digit.
+
+On the 68030 the 50 frames per second hold almost always: the budget is 20 ms, and the average work uses little more than a third of it. The frames that overrun are those in which many cells change together, that is the big blooms, the drops after a bloom and the end-of-season wave: composing a cell costs about 0.9 ms and writing it into a buffer about 0.5 ms. On the stock A1200 the game runs at about 12 frames per second; the game's time stays right, because on each round the core runs the ticks of the frames that really passed, measured with the EClock, up to three.
+
+**Status, 15 December 2026: the hardware sprites.** On the local branch `feat/amiga-sprites` the falling pair and the ghosts are on sprites (section 4): the pair descends one pixel at a time, slides sideways with the bounce of the spring and rotates through the diagonal, as on the desktop (`motion.rs`). The reference game still gives `8007f19c`. The same measures, with the sprites:
+
+| Machine | Average work per frame | Worst while the flowers bloom | Late frames | Worst frame |
+| --- | --- | --- | --- | --- |
+| 68030, whole reference game | 7.6 ms (was 7.5) | 38.4 ms (was 39.9) | 4.7 % (was 4.4) | 0.56 s (was 0.42), at the painting change |
+| 68030, the first 120 s | 7.1 ms (was 6.9) | 34.2 ms (was 35.3) | 3.7 % (was 2.9) | 0.56 s (was 0.42) |
+| stock A1200, 120 s | 56.7 ms (was 50.2) | 157 ms (was 172) | all: about 11 frames per second (was 12) | 2.5 s (was 1.8) |
+
+Blooms cost less, because the pair no longer dirties the field cells. What costs more is the pair on the sprites at every frame, 5–6 ms on the stock A1200 and less than 1 ms on the 68030, and loading the 16 colours of the bank at every pair, twice: these are the extra late frames on the 68030. At the season change the 42 flowers of the season are converted colour by colour, less than 80 ms on the 68030, with the screen off: pixel by pixel it was 200. On the stock A1200 the chains are copied into Chip RAM while the beam is already in the field about once every 12 frames, and then the game waits one frame.
+
+**Status, 15 December 2026: the bloom with the palette.** On the local branch `feat/amiga-bloom` the bloom no longer recomposes the cells at every step of the animation: it redraws them once in the seven reserved colours, and the flash and the fade into the veil are palette only; the changed cells are recomposed at most 4 per frame; the petals fly on sprites 4 and 6, and the landing squares on 5 (section 4). The reference game still gives `8007f19c`. The measures, before and after, and with the bloom switched off entirely (the flowers stay open until they vanish) as a reference:
+
+| Machine | Average work | Worst while they bloom | Worst without painting change | Over 20 ms | Late, of which while they bloom | Frames per second |
+| --- | --- | --- | --- | --- | --- | --- |
+| 68030, whole game, before | 7.6 ms | 38.4 ms | 38.4 ms | 296 | 749, 315 | 46.0 |
+| 68030, whole game, without bloom | 6.8 ms | 22.3 ms | 28.5 ms | 118 | 460, 22 | 46.8 |
+| 68030, whole game, after | 8.0 ms | 27.3 ms | 28.4 ms | 296 | 693, 94 | 45.8 |
+| 68030, 120 s, before | 7.1 ms | 34.2 ms | 34.2 ms | 73 | 203, 88 | 46.9 |
+| 68030, 120 s, after | 7.7 ms | 24.1 ms | 28.0 ms | 68 | 184, 27 | 46.8 |
+| stock A1200, 120 s, before | 56.7 ms | 157 ms | 176 ms | all | all | 11.5 |
+| stock A1200, 120 s, without bloom | 48.3 ms | 97 ms | 190 ms | all | all | 12.8 |
+| stock A1200, 120 s, after | 63.3 ms | 124 ms | 190 ms | all | all | 10.3 |
+
+On the 68030 the late frames while the flowers bloom are a third of what they were, and the worst without a painting change, 28 ms, is the one that is there even without the bloom: a frame that catches up several core ticks at once, or the pair's bank converted all at once when it is not ready (about 20 ms). The bloom alone now costs at most 7–8 ms in a frame. The average work rises by about 0.5 ms: the petals, the five sprite chains and the bloom checked at every frame. On the stock A1200 blooms cost less, but the average work rises by 12 %: the petals and the extra chains are paid at every frame, and there a frame is already three times the budget.
+
+**Status, 15 December 2026: the hires screen.** On the local branch `feat/amiga-hires`, born from `feat/amiga-bloom`, the game is on 640×512 interlaced with 64 colours with the copper (section 2, "The hires screen"): 40-pixel cells, the compressed chunky paintings, the interlaced hires sprites, the bloom in colours 24–31, the redrawn frost. The lowres stays on `feat/amiga-bloom` and is no longer a goal. The reference game still gives `8007f19c`, and the copper list is equal to the program (0 differences). The measures, over the whole game, on the 68030 at 50 MHz in Copperline with the AROS ROM, data cache off:
+
+| Measure | Value |
+| --- | --- |
+| rounds of the main loop per second (one round per video field, the goal is 50) | 24.9; the game field is redrawn every other round, about 12.5 times per second |
+| average work per round, including the painting changes | 26.1 ms; over 20 ms in 4487 rounds out of 10 039 |
+| fields skipped, sprites arrived late, chains redone for the wrong parity | 4857, 2741, 3580 |
+| worst without a painting change | 105 ms |
+| drawing the field and the ema, average (including the full redraws at the season change) | 23.6 ms |
+| colours in the copper list and in the palette, when they change | 3.1 ms on average, 10.9 at most |
+| sprites per field: pair, squares, petals | 9.9 ms on average: 3.8, 2.6 and 1.6; at most 44 ms |
+| painting change, with the screen off | decompression from 1.24 s (winter) to 1.53 s (summer), c2p 0.19 s |
+| stack used | 8.3 KB of 16 |
+| executable, ADF disk | 678 KB; the ADF uses 675 KiB of 880 |
+
+The game is playable and the play is right, because the core runs the ticks of the time that really passed, but it does not hold 50 fields per second: half of the fields are skipped, and the pair moves about 25 times per second instead of 50. The cost is almost all in the code that LLVM's m68k backend generates: it keeps constants and variables on the stack and reloads them, and with the data cache off every access costs. The c2p in Rust cost 0.6 s for the painting; rewritten in assembler in `call.s` (`hirahira_c2p16` and `hirahira_c2p_row`), 0.19 s, and the rounds per second went from 21.2 to 24.9.
+
+Found and fixed during the work:
+
+- **the overrun stack:** the copper program is about 6 KB, and the game kept three copies of it on the stack to rebuild it, plus two word lists of 3 KB: with 16 KB of stack it wrote below it, into the tail of the assets hunk, right on the digits. Now the program is rebuilt in place (`Program::rebuild`, `Program::EMPTY`) and the words are written straight into Chip RAM. The game measures the stack it uses: 8.3 KB;
+- **the `UCopList` too long** for the AROS ROM (section 2): it now jumps to the game's lists;
+- **the decoder**: the short copies, nearly all of them, byte by byte instead of calling `memmove`.
+
+**Status, 15 December 2026: pushing the A1200.** On the same branch, after the user tried the hires. The goal: the calm moments at 50 fields per second, and the 68020 of the stock A1200 as the machine on which we decide whether an optimisation is worth it.
+
+- **The debug layer, D.** One key cycles through: off, numbers, numbers and colour bar. It was F10 before, because D moved right; then the user chose D and removed A and D from moving, which stays on the arrows. W, S and Q stay as before, without their companions: W turns, S descends, Q turns backwards. The numbers sit in a 160×64 panel below the ema, from (400, 216), with fixed paper and ink (colours 1 and 2), and are redone twice a second: updates and fields per second, ms per field, average and worst, skipped fields, late sprites, stack, moment (calm, bloom, petals, change) and the cost of each part (core, drawing, sprites, colours). Below the ema the panel covers painting only: it touches neither the field nor the parts of the ema that change, and rewriting it, 160×64 pixels twice a second, adds to the drawing only when it changes. The bar writes `COLOR00` at the start of each part, but waits for the end of the lines in which the copper loads colours into another bank (`Program::banked_lines`), so it never changes a colour of the painting; the system resets colour 0 at every frame. When off, the layer costs one comparison per field. The report on the console, at exit, splits every measure by moment.
+- **The 68020.** The game is compiled for the 68020 (`target-cpu=M68020`, `GAME_CPU` in the `Makefile`), and runs the same on the 68030. `amiga/a1200-stock.toml` is the Copperline profile of the stock A1200: 68EC020 at 14 MHz and 2 MB of Chip RAM, without Fast RAM. `make game-run MACHINE=a1200-stock.toml` and `make game-demo MACHINE=…` choose the machine.
+- **The Chip RAM of the stock A1200.** Before, the game did not open the screen: after loading, 1.1 MB of Chip RAM is left, and the game wanted 1.4. Now:
+  - the painting is no longer kept whole in chunky (320 KB) nor in a third bitmap (246 KB): it is decompressed row by row into a ring of 103 rows (64.4 KB, more than the format's 64 KB window), inside the composed field that is recomposed anyway; each row is converted to planes in the hidden buffer, and the blitter copies the screen into the other buffer, with the screen off. Only the parts under the field, under the changing ema and under the debug panel stay in chunky (about 141 KB);
+  - on the stock A1200: 1.13 MB free at start, 0.61 MB before the screen, about 20 KB with the screen open. The executable is 685 KB: 118 of code and 567 of assets, of which 526 are the four garden paintings;
+  - the painting change costs more: decompressing by rows with the c2p of each row, 2.1–2.3 s on the 68030 (it was 1.5 + 0.2), about 6 s on the stock A1200, with the screen off;
+  - with the AROS ROM and little memory, `OpenScreen` and `AllocScreenBuffer` freed the same block twice ("Memory freed twice", `FreeMem` called by the ROM) and then the machine stopped: it happened only before this work, when the memory was not enough, and it belongs to the AROS ROM.
+- **The sprites: two variants per channel.** Each channel has two chains in Chip RAM, one for the even lines and one for the odd lines of the interlaced field. If a piece moves without a new image, only the two control words are written, and the channel pointer in the two copper lists when the variant changes: 4 bytes instead of the whole chain (`sprites::Shown`, `Write`, `Display::commit`). The landing squares redo the image when the flower changes, not when they move.
+- **The pair: one flower per sprite pair.** Before, the pair was a 128-pixel image on sprites 2–5, redone at every step of a rotation or a slide: 13 ms on the 68030 and 64 ms on the 68020. Now the pivot is on sprites 2 and 3, in front, and the satellite on 4 and 5, each with its own position: turning and sliding write only the control words.
+- **The copper colours on their own.** The bloom, the pair's bank and the petal colours touch only colours that the copper loads; they no longer reread the painting nor reload the 256 colours of the system palette twice.
+- **The 68030 data cache** is switched on with `CacheControl` for the duration of the game and put back as it was at exit. Copperline does not model its timings: the measures do not change, the gain will show on a real board.
+- **`FMODE`**: the game looks in the View's copper lists (`LOFCprList` and `SHFCprList`) for the value the system writes, and prints it in the report. With the AROS ROM it is not there: its video driver writes the register elsewhere, and Copperline does not show the chipset registers from the command line. With 6 hires planes it must be at least 32 bits, otherwise the screen would not show; whether it is 64 bits remains to be measured, with a real Kickstart or in WinUAE. Updated on 16 December: the game reads `FMODE` from the lists of the ViewPort's `DspIns`, which the AROS ROM fills too. With AROS it is `$F`: 64-bit bitplanes and 64-wide sprites. With Kickstart 3.1 it is `$3`, 16-wide sprites. Corrected on 16 December: I had written that on screen the sprites stayed 64 wide, but with the Kickstart they did not show at all. The DMA read the 64-bit chains as empty pieces, and the pair, the squares and the petals were missing, without errors or jumps in the measures. Now our list writes `FMODE` at the top with the system's bitplane bits and those of 64-wide sprites (`Program::widen_sprites`), only if the system leaves them off: with AROS it stays a `NO-OP`.
+
+The measures, in Copperline 1.4.0 with the AROS ROM, 60 s on the 68030 and 90 s on the stock A1200 from the start of the demo. Work, drawing, colours and sprites in ms per field shown, average, and the worst for work; "before" is the branch at the start of the work, compiled for the 68030 (on the stock A1200: the first game that opened the screen, with the same row-by-row painting):
+
+| Machine, moment | Fields shown | Skipped | Late sprites | Average / worst work | Drawing | Colours | Sprites |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 68030, calm, before | 826 | 428 | 198 | 17.4 / 74.0 | 10.9 | 4.3 | 8.8 |
+| 68030, calm, after | 1015 | 250 | 27 | 11.9 / 63.7 | 9.5 | 3.8 | 4.0 |
+| 68030, bloom, before | 291 | 178 | 100 | 18.0 / 64.1 | 14.6 | 11.2 | 4.4 |
+| 68030, bloom, after | 308 | 176 | 95 | 18.9 / 69.6 | 14.3 | 8.5 | 4.4 |
+| 68030, petals, before | 254 | 222 | 100 | 25.5 / 84.6 | 12.7 | 4.3 | 15.8 |
+| 68030, petals, after | 295 | 183 | 142 | 22.1 / 74.6 | 10.9 | 3.8 | 10.2 |
+| stock A1200, calm, before | 237 | 378 | 148 | 111.6 / 319.5 | 62.7 | 22.4 | 56.5 |
+| stock A1200, calm, after | 248 | 373 | 116 | 72.8 / 276.4 | 56.5 | 15.7 | 27.2 |
+| stock A1200, bloom, before | 125 | 199 | 58 | 104.3 / 355.4 | 77.6 | 54.4 | 23.4 |
+| stock A1200, bloom, after | 151 | 239 | 64 | 96.8 / 392.1 | 84.7 | 31.1 | 22.9 |
+| stock A1200, petals, before | 103 | 206 | 84 | 187.2 / 398.1 | 65.9 | 21.6 | 107.6 |
+| stock A1200, petals, after | 100 | 200 | 83 | 134.0 / 343.0 | 64.5 | 15.4 | 65.7 |
+
+The whole reference game on the 68030 still gives `8007f19c`, before and after; "before" here is already compiled for the 68020, with the debug layer:
+
+| Moment | Fields shown | Skipped | Late sprites | Average / worst work |
+| --- | --- | --- | --- | --- |
+| calm, before | 6577 | 3327 | 1455 | 18.2 / 78.1 |
+| calm, after | 8359 | 1968 | 180 | 11.7 / 70.2 |
+| bloom, before | 1488 | 1094 | 448 | 23.8 / 83.6 |
+| bloom, after | 1571 | 1012 | 508 | 20.8 / 77.1 |
+| petals, before | 869 | 685 | 335 | 26.9 / 94.8 |
+| petals, after | 983 | 576 | 406 | 22.0 / 81.7 |
+| season change, before | 1155 | 1471 | 439 | — |
+| season change, after | 1158 | 1039 | 251 | — |
+
+On the stock A1200 the whole game also gives `8007f19c`, but it does not finish in 900 emulated seconds: the core catches up at most three fields per round, and with rounds of 75–140 ms the game there runs slower than real time. After the work, over the whole game: in the calm 3844 fields shown and 5532 skipped, 1634 late sprites, average work 72.2 ms and worst 297; in the bloom 104.6 ms, in the petals 126.3.
+
+In the calm on the 68030 the late sprites went from 198 to 27 in a minute and the average work from 17.4 to 11.9 ms, under the budget of 20; the skipped fields remain, because drawing the field, 9.5 ms on average, adds to sprites and colours and, in the fields in which cells change, goes over 20 ms. On the stock A1200 the average work of the calm dropped by a third, but it is still almost four times the budget: drawing weighs more than everything else together. The timing probes, removed before the commits, said where: on the 68020 a recomposed ema costs 25 ms, composing the changed cells 10 ms and writing them 15 ms, and at every field the cell stacks 3.6 ms, the list of changed cells 3.7 ms and the field's sprites 4.7 ms.
+
+**The proposals**, for big changes that the user must decide. The first three, the blitter for the cells, the blitter with the mask and the interleaved bitplanes, were approved and done ("The blitter", below); the others remain proposals.
+
+- **The blitter for the cells.** Today each changed cell is composed in Fast RAM, or in Chip RAM on the stock A1200, and written with the c2p into both buffers: two c2p per cell. The blitter can copy the cell from the buffer just shown to the hidden one (6 planes, 40×40: about 6 × 40 × 3 words), in parallel with the CPU, which meanwhile prepares the sprites; a `QBlit` or a wait for the blitter before the buffer swap. On the stock A1200 it removes half the cost of writing the cells; with `BLTPRI` on, the blitter steals all the free Chip RAM cycles from the CPU, and there the CPU reads its code from Chip RAM: to be measured, with and without. The same goes for restoring the painting under the debug panel and for the ema digits.
+- **The blitter with the mask (cookie-cut)** for the flowers: it needs the flowers in planes with their mask, in Chip RAM (about 42 flowers × 7 frames × 1.2 KB per plane), and the Chip RAM of the stock A1200 has no room for them. With the paintings read from disk (below) it has.
+- **Interleaved bitplanes for the whole screen.** The rows of the 6 planes one after the other (modulo = 5 rows): a blit with the mask covers the 6 planes in a single operation instead of six, and the CPU writes a cell with a single advancing pointer. Costs: the exporter writes the paintings already in interleaved planes, or the row c2p writes in the new order (`planar.rs`, the c2p in assembler, `Planes::write`); with `AllocBitMap` and `BMF_INTERLEAVED` the screen stays the system's; the copper does not change, the plane pointers are written by the system. It is the prerequisite of the two proposals above.
+- **Dual playfield.** AGA hires interlaced with 2 × 4 planes: behind, the painting and the veil; in front, the field, the pair in the field, the ema and the numbers.
+  - The colours: playfield 2 chooses its bank with `PF2OF` in `BPLCON3` (for example 16 colours from 16 to 31), playfield 1 uses 0–15, with 0 transparent; the sprites stay on 224–255 with `BPLCON4`. The copper reloads the 16 colours of the painting by bands, as today, but each band sees 16 of them instead of 32, plus the fixed ones; in front, 15 colours and transparent, for the flowers of one season, the paper and the ink: today the flowers have 18 of them plus the 3 of the frost, so it would need one colour family fewer, or colours that change by bands in front too.
+  - The gain: the painting is no longer restored under the cells or under the ema, and the veil is not redrawn; a cell that empties is a cell of zeros in the front planes. The field and the ema can move over the painting (parallax) by changing only the pointers or the scroll of a playfield.
+  - The DMA cost: hires at 640 pixels is 160 colour cycles per line. With `FMODE` = 3 (64 bits) a plane costs 10 cycles per line: 6 planes 60 cycles, 8 planes 80; 100 cycles instead of 80 are left to the CPU and the blitter, 20 % fewer in the screen lines. With `FMODE` at 32 bits a plane costs 20 cycles: 6 planes 120, 8 planes all 160, which cannot be done. Dual playfield with 8 planes therefore needs `FMODE` = 3, and on the stock A1200, where the CPU also reads its code from Chip RAM, it slows down everything else; with 4 + 3 planes (7) the cycles are 70, and 7 colours are left in front.
+  - The veil: today it is in the painting, in the band's colours. Behind a dual playfield it is kept in the painting (it costs only band colours, as now), or it is made in front with a dither of a simulated semi-transparent colour, which with 15 colours costs one of them.
+  - The quality: a static preview of spring, made with the real exporter, 16 colours per band of 32 lines and the same dither as today, beside the current painting, is in `doppio/confronto-intero.png` and `doppio/confronto-zoom.png` among the delivered files. The pinks of the tree and the veil are a little flatter, the rest almost the same. The simulation is optimistic: it does not remove the 4 reload lines of each band.
+  - The mixed variants: dual playfield only in the bands of the field, changing `BPLCON0` from the copper (the field takes up almost the whole height, so it helps little); or the painting in 6 planes as it is and the field on a third plane of reused sprites, which AGA does not have.
+- **The paintings from disk.** The four garden paintings are 526 KB of the 685 of the executable, in Chip RAM on the stock A1200. Reading them from disk at the season change frees about 390 KB of Chip RAM, as much as the flowers in planes with the mask need; it costs a few seconds of floppy with the screen off, or less from a hard disk.
+- **`FMODE` and `BLTPRI`**: `FMODE` is read with a real Kickstart (above); `BLTPRI` is measured with the cells copied by the blitter. If the system leaves `FMODE` at 32 bits, the 6 planes take 120 of the 160 cycles of each line, and writing it at 64 bits from our copper would free 60 of them for the CPU of the stock A1200, which there also reads its code: it is the first measure to take on a real machine.
+
+**Status, 15 December 2026: the blitter.** On the same branch, after the user approved the first three proposals above. The others, dual playfield and the paintings from disk, remain proposals.
+
+- **The debug layer with D.** A and D no longer move the pair, the arrows remain; D cycles through the debug layer. W turns, S descends and Q turns backwards, as before: they remain without their WASD companions.
+- **Interleaved bitplanes.** The screen opens with `SA_Interleaved`: in a row the 6 planes are one after the other, 480 bytes per row. Nothing else needed touching: the system writes the modulo into the copper list itself, the c2p writes through `BytesPerRow` and the BitMap's plane pointers, and the exporter and the decompression work on chunky rows, which do not see the plane layout. At opening, the game checks that the two buffers really are interleaved. The captures of the field and the ema are identical pixel for pixel to before.
+- **The field with the blitter.** A changed cell is copied from the shown buffer, if it is already there as it is, or redone: the painting under the field, in planes in Chip RAM, then a blit with the mask (cookie-cut, D = A·B + ¬A·C) for each flower of the stack, on all 6 planes together. Copies of whole words read only A (two cycles per word instead of four): a cell is two and a half whole words, 8 cycles per line of a plane instead of 12. The ema is split into two parts, the niches with the previews and the paper with the score, which are redone one at a time; the digits are images with the mask, with one extra word for the shift. The blitter model in `blitter.rs` performs the same blits on the Mac, and the tests compare them with the field composed in chunky as before.
+- **CPU and blitter together.** The blits of a frame go into a queue (`blits.rs`) and to the system with a single `QBlit`: the node's routine (`call.s`) starts the next blit in the blitter interrupt, and the cleanup sends a signal to the task. Meanwhile the CPU writes the colours and prepares the sprites of the next field, and waits for the signal with `Wait` only before the buffer swap: no busy waiting.
+- **The Chip RAM.** The chunky painting under the field and under the ema, the composed field and the ema image are gone; in their place, the planar painting under the field (86 KB) and under the ema, and the masked images of the open and budding flowers, of the frost and of the flowers carried away (25 images of 2.8 KB) and of the digits. The other frames, birth and rotation, belong to the pair only, on the sprites. The decompression ring sits in the shown buffer, black while the painting is drawn. On the stock A1200, with the screen open, 103 KB of Chip RAM are left instead of 26.
+- **Lighter sprites.** In the calm the slow fields were those in which the pair or the landing squares had a new image: up to 10 and 14 ms on the 68030. The flower now goes from indexed pixels to planes with one c2p call per row, without the chunky image, and the landing square is a fixed bit mask put into the planes of its colour. The petals' round uses the same per-row c2p.
+- **The bloom one step per frame**: the colours, then the images of the flowers carried away, only of the kinds in the burst, one per frame: the start of a bloom cost up to 80 ms on the 68030. The lines in which the copper loads another bank are recounted only when the program changes, not when only the colour values change: the bloom colours cost half.
+- **The pair to half a pixel.** The pair that slides or turns moves by half a hires pixel, 35 ns, the finest step of AGA sprites (the `SH0` bit of `SPRxCTL`), that is a quarter of a lowres pixel. Vertically the lines are already the half lines of the interlaced field. I did not add more rotation frames: each one asks for one more row in each season's flower sheet (11 KB in chunky, in Chip RAM on the stock A1200) and one more conversion per flower at every rotation, exactly where the sprites cost most.
+- **`BLTPRI`** is switched on with the `NASTY` argument for the duration of the queue, and switched off at the end.
+
+The measures over the whole reference game, in Copperline with the AROS ROM; "before" is the branch before this work (the same games as "Pushing the A1200"). Work, drawing, colours, sprites and blit wait in ms, average; drawing, colours and the wait in the rounds that draw, one in two:
+
+| Machine, moment | Fields shown | Skipped | Late sprites | Average / worst work | Drawing | Colours | Sprites | Blit wait |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 68030, calm, before | 8359 | 1968 | 180 | 11.7 / 70.2 | 9.6 | 3.8 | 3.9 | — |
+| 68030, calm, after | 10 404 | 122 | 34 | 7.1 / 30.4 | 3.8 | 0.3 | 2.1 | 4.1 |
+| 68030, bloom, before | 1571 | 1012 | 508 | 20.8 / 77.1 | 15.9 | 8.8 | 4.9 | — |
+| 68030, bloom, after | 2058 | 435 | 198 | 11.8 / 36.6 | 6.9 | 2.3 | 3.4 | 4.5 |
+| 68030, petals, before | 983 | 576 | 406 | 22.0 / 81.7 | 13.1 | 3.9 | 9.3 | — |
+| 68030, petals, after | 1442 | 254 | 245 | 12.6 / 40.5 | 4.1 | 0.3 | 6.3 | 3.5 |
+| stock A1200, calm, before | 3844 | 5532 | 1634 | 72.2 / 297.0 | 61.2 | 15.7 | 24.8 | — |
+| stock A1200, calm, after | 4048 | 5313 | 1740 | 40.4 / 112.5 | 19.6 | 2.8 | 15.0 | 11.6 |
+| stock A1200, bloom, before | 1101 | 1692 | 427 | 104.6 / 454.5 | 97.6 | 33.1 | 23.9 | — |
+| stock A1200, bloom, after | 1173 | 1542 | 338 | 53.3 / 178.4 | 43.5 | 8.8 | 11.2 | 11.7 |
+| stock A1200, petals, before | 464 | 904 | 320 | 126.3 / 423.2 | 73.2 | 16.0 | 54.7 | — |
+| stock A1200, petals, after | 517 | 952 | 355 | 78.4 / 186.5 | 21.3 | 3.1 | 36.3 | 11.9 |
+
+The game gives `8007f19c` on both machines.
+
+"Colours", before, included the buffer swap; after, the swap is in the blit wait. On the 68030, in the calm, the skipped fields went from 1968 to 122 (1.2 % of those of the calm) and the late sprites from 180 to 34; in a minute from the start of the demo, 5 skipped out of 1289. It is not yet "without skips": the worst rounds, up to 30 ms, are those in which a pair lands and in the same round the ema, the bank and the sprite images change. In the bloom and the petals the late sprites remain, 198 and 245: they arrive late when the round before has overrun the field, and the pair with them. To keep it always on time, the pair would have to be written before everything else even when the chains are redone in a hurry, or the petals would need a ceiling of work per field.
+
+Where the time goes on the stock A1200, in the calm, in a round that draws (ms): core ticks 8.2; the drawing, that is the cell stacks, the changed cells and the choice of blits, 19.6; the colours 2.8; the sprites 15.0; the blit wait 11.6. The blitter works while the CPU does colours and sprites, but there the CPU reads its code from Chip RAM and the two share the same cycles, already few with 6 hires planes: the wait remains, even after 18 ms of colours and sprites. The average work of the calm dropped from 72.2 to 40.4 ms, twice the budget of 20.
+
+`BLTPRI` on the stock A1200, in the same game, on (`NASTY`) and off:
+
+| Moment | Average / worst work, off | on | Drawing, off / on | Blit wait, off / on |
+| --- | --- | --- | --- | --- |
+| calm | 40.4 / 112.5 | 41.3 / 129.0 | 19.6 / 22.2 | 11.6 / 11.5 |
+| bloom | 53.3 / 178.4 | 53.8 / 164.8 | 43.5 / 44.9 | 11.7 / 11.5 |
+| petals | 78.4 / 186.5 | 79.2 / 189.3 | 21.3 / 24.6 | 11.9 / 11.8 |
+
+When on, the blitter does not finish earlier by enough to matter, and the CPU, which works in Chip RAM, slows down: it stays off.
+
+Found during the work: backend error 10 (section 8) comes back with a store into an element of a `static mut` array; the timing probes, removed before the commits, worked around it with a pointer passed through `core::hint::black_box`. It is not a new error.
+
+**Status, 16 December 2026: Kickstart 3.1 and our own buffer swap.** On the same branch. The user decided to stay on the single playfield: dual playfield remains a comparison on the branch `feat/amiga-dual`. The reference for the measures becomes a real Kickstart 3.1 (40.068 for A1200), and the AROS ROM must keep being enough.
+
+- **The ROM outside the repository.** The Kickstart is under copyright and its path is personal: it is neither in the files nor in the commits. `make` takes it from the `KICKSTART` environment variable, empty by default, and passes it to Copperline as the ROM (`KICKSTART=... make game-demo`); Copperline also accepts it on the command line. `a1200.toml` no longer has the `rom` line to fill in. The configurations with the ROM used for the measures stay outside the repository.
+- **What changes with Kickstart 3.1.** The screen, the copper, the sprites, the blitter with `QBlit` and the play work without touching the game, and the fingerprint is `8007f19c` on both machines. One error, though: `ChangeScreenBuffer` changes the bitplane pointers in the system lists but does not copy the `UCopList` into them again, as the AROS ROM does, so the jump to our list never changed, and new colours reached the screen only when the shown list was rewritten, once in two (seen in a capture of the chipset registers with `--waveform`). Our own buffer swap, below, fixes it.
+- **`ChangeScreenBuffer` costs with the AROS ROM, not with the Kickstart.** The wait before the swap, with the blit queue, is 4.1 ms in the calm on the 68030 and 11.6 on the stock A1200 with AROS, 1.1 and 1.3 with the Kickstart; with our swap it drops to 1.1 and 1.5 with AROS and stays the same with the Kickstart. So the swap cost about 3 ms on the 68030 and 10 on the stock A1200 with AROS, and almost nothing with the Kickstart: this confirms the hypothesis that the AROS ROM rebuilds the copper lists at every swap.
+- **The buffer swap from the copper lists.** The game no longer calls `ChangeScreenBuffer` (`hooks.rs`, `Display::swap`). The ViewPort's `DspIns` says where its instructions begin in the list of the long field and in that of the short one (`CopLStart`, `CopSStart`): there the game finds the `MOVE`s of the six bitplane pointers and those of the jump to our list, and to swap buffers it rewrites their values, 14 words per list. Each list keeps its own line, the short field's one lower: the parity is right even if a round skips a field. First the game waits for the blit queue, and it writes outside the lines in which the copper reads those `MOVE`s (from line 40 to 44 with AROS, from 41 to 44 with the Kickstart): the buffer arrives whole with the next field, or with this one if the copper has not read them yet, and the previous buffer is redrawn after the vertical blank. If the system rebuilds its lists, for example when bringing the screen to the front, the game notices and finds the places again. The search is a pure function with its tests on the Mac. The AROS ROM does not fill the View's `LOFCprList` and `SHFCprList`, but it fills the `DspIns`: `FMODE` is now read from there too, and it is `$F` with AROS and `$3` with the Kickstart.
+- **Why not in our list**, as the brief asked: the copper reaches it at the first line of the screen, at about colour clock 20, and the bitplanes start fetching at `DDFSTRT`, `$38`. Twelve `MOVE`s take 96 (measured: 8 colour clocks per `MOVE`): the first line would start from the system's pointers, and the others would inherit the offset. The system lists write the pointers one line earlier, and there are already two of them, one per field.
+- **The calm without skips on the 68030.** The slow rounds of the calm were three things together. The birth and the rotation of the pair redid the images of the two flowers at every frame, 7.4 ms on the 68030: now, once the bank is chosen, all the frames of the two flowers are converted ahead, one per round and only if it fits in the field, and birth and turning copy them. When a pair lands, the core ticks take 8 to 11 ms: that round hands the frame on to the next round, only once, if the drawing usually fits in the field (on the 68030 yes, on the stock A1200 no). After a skipped field the chains of the pair and the squares are prepared and written before the petals, which cost more: the pair no longer arrives late with them. "Late" now counts only the pair and the squares.
+
+The same reference game, whole, with the same executable as before this work, with the AROS ROM and with Kickstart 3.1. Work in ms per field shown, average and worst; "wait" is the wait for the blit queue with the buffer swap, in the rounds that draw:
+
+| Machine, moment | Shown, AROS / Kickstart | Skipped | Late | Average / worst work, AROS | Kickstart | Wait, AROS / Kickstart |
+| --- | --- | --- | --- | --- | --- | --- |
+| 68030, calm | 10 404 / 10 756 | 122 / 25 | 34 / 2 | 7.1 / 30.4 | 5.5 / 26.2 | 4.1 / 1.1 |
+| 68030, bloom | 2058 / 2335 | 435 / 171 | 198 / 69 | 11.8 / 36.6 | 9.8 / 30.5 | 4.5 / 1.3 |
+| 68030, petals | 1442 / 1565 | 254 / 111 | 245 / 108 | 12.6 / 40.5 | 10.3 / 36.8 | 3.5 / 0.4 |
+| 68030, painting change | 1157 / 1157 | 794 / 546 | 308 / 324 | 75.2 | 72.4 | 5.8 / 2.7 |
+| stock A1200, calm | 4048 / 4498 | 5313 / 4858 | 1740 / 1396 | 40.4 / 112.5 | 32.6 / 132.9 | 11.6 / 1.3 |
+| stock A1200, bloom | 1173 / 1170 | 1542 / 1527 | 338 / 164 | 53.3 / 178.4 | 46.1 / 182.9 | 11.7 / 1.3 |
+| stock A1200, petals | 517 / 528 | 952 / 982 | 355 / 322 | 78.4 / 186.5 | 70.5 / 173.4 | 11.9 / 1.3 |
+| stock A1200, painting change | 1159 / 1161 | 1961 / 1941 | 760 / 693 | 191.1 | 182.0 | 12.1 / 2.1 |
+
+The new painting is decompressed and converted in 2.41 s on the 68030 with both ROMs, and copied into the other buffer in 182–186 ms; on the stock A1200 the report's counter saturates at 6.06 s, so it takes at least that long. Free Chip RAM with the screen open on the stock A1200: 102 928 bytes with AROS, 293 192 with the Kickstart; on the 68030 almost the same, 1.36 MB. With the Kickstart neither "Corrupt memory list" nor "Memory freed twice" appears in the report; with AROS they had already stopped appearing before. With the Kickstart `DIWSTRT` is `$2C81`, the sprite origin the game already used, 128 and 44. Corrected on 16 December: here I had written that the pair fell correctly with the Kickstart too, as seen in the captures. It was not true: with the Kickstart the sprites did not show (above, "`FMODE`"), and the captures I had looked at were with AROS. The measures of this section with the Kickstart hold for the CPU's work, which wrote the chains anyway, not for the sprite DMA.
+
+Before and after this work, in the same game, with the two ROMs:
+
+| Machine, ROM, moment | Shown, before / after | Skipped | Late | Average / worst work, before | after | Wait, before / after |
+| --- | --- | --- | --- | --- | --- | --- |
+| 68030, Kickstart, calm | 10 756 / 10 801 | 25 / 0 | 2 / 0 | 5.5 / 26.2 | 5.8 / 16.5 | 1.1 / 0.8 |
+| 68030, Kickstart, bloom | 2335 / 2339 | 171 / 171 | 69 / 0 | 9.8 / 30.5 | 10.5 / 33.1 | 1.3 / 1.2 |
+| 68030, Kickstart, petals | 1565 / 1658 | 111 / 16 | 108 / 0 | 10.3 / 36.8 | 10.0 / 35.8 | 0.4 / 0.4 |
+| 68030, AROS, calm | 10 404 / 10 767 | 122 / 0 | 34 / 0 | 7.1 / 30.4 | 5.9 / 16.5 | 4.1 / 0.9 |
+| 68030, AROS, bloom | 2058 / 2334 | 435 / 175 | 198 / 0 | 11.8 / 36.6 | 10.6 / 31.1 | 4.5 / 1.2 |
+| 68030, AROS, petals | 1442 / 1648 | 254 / 27 | 245 / 3 | 12.6 / 40.5 | 10.2 / 35.0 | 3.5 / 0.4 |
+| stock A1200, Kickstart, calm | 4498 / 4482 | 4858 / 4883 | 1396 / 1353 | 32.6 / 132.9 | 34.0 / 135.5 | 1.3 / 1.5 |
+| stock A1200, Kickstart, bloom | 1170 / 1173 | 1527 / 1543 | 164 / 10 | 46.1 / 182.9 | 47.6 / 174.4 | 1.3 / 1.4 |
+| stock A1200, Kickstart, petals | 528 / 509 | 982 / 954 | 322 / 180 | 70.5 / 173.4 | 71.0 / 173.5 | 1.3 / 1.4 |
+| stock A1200, AROS, calm | 4048 / 4405 | 5313 / 4859 | 1740 / 1839 | 40.4 / 112.5 | 35.0 / 137.4 | 11.6 / 1.5 |
+| stock A1200, AROS, bloom | 1173 / 1177 | 1542 / 1546 | 338 / 217 | 53.3 / 178.4 | 49.4 / 191.4 | 11.7 / 1.5 |
+| stock A1200, AROS, petals | 517 / 533 | 952 / 1008 | 355 / 242 | 78.4 / 186.5 | 73.4 / 179.0 | 11.9 / 1.5 |
+
+The game gives `8007f19c` on both machines with both ROMs. On the 68030, in the calm, the skipped fields are 0 out of about 10 800 with both ROMs, and the worst round is 16.5 ms; the pair is never late in the calm and in the bloom, and in the petals 3 times with AROS. In the bloom the skips remain, about 170: there the worst round is drawing the cells in the bloom colours, up to 17 ms. On the stock A1200 the work stays above 30 ms: with the Kickstart our own buffer swap changes almost nothing, with AROS it removes 10 ms of waiting, but the spare fields go to the pair, which is redone after the skips. The pair there still arrives late, because the whole round overruns the field. Free Chip RAM on the stock A1200 drops by 24 KB, to 78 552 bytes with AROS and 268 816 with the Kickstart: 15 KB are the pair's images prepared ahead.
+
+**Status, 16 December 2026: the blitter squares.** On the same branch, at the user's request. The landing squares move from sprites 1 and 7 into the field, drawn by the blitter (section 4, "The squares in the field"), the pair gets all 15 colours of its bank, and channels 1 and 7 stay free for the next step: the per-flower colour banks and one more layer. A fix along the way: with Kickstart 3.1 the sprites could not be seen, because the system leaves `FMODE` at `$3`, 16-pixel-wide sprites, and the DMA read our 64-bit chains as empty pieces; now our list writes the wide-sprite bits at the top (section 2, "`FMODE`").
+
+- **Colour: a mask and a solid block, not one image per tone.** The two ways measured: a 6-plane image for each tone (14 places, 14 × 1440 bytes, one blit per cell as for a flower) or a single mask with the colour set plane by plane (one blit per plane, 12 in all, with the logic function writing one or zero where the mask is). A test in the game, 20 repetitions of 2 cells, gives per cell: square with the mask and the solid block 1.36 ms on the 68030 and 1.94 on the stock A1200 with the Kickstart (1.39 and 2.10 with AROS); a flower 1.67 and 2.31; the copy from the painting alone 0.71 and 1.09; the square plane by plane 1.66 and 3.66 (1.75 and 4.33 with AROS). The mask with the solid block costs the same as the plane-by-plane way in memory, 8.6 KB, and less than half the time on the stock A1200, where every extra blit costs a wait for the blitter.
+- **The thickness.** The vertical sides stay 2 hires pixels wide (section 4).
+- **When it appears.** The cells of the squares are composed first in the round that follows the tick in which the pair changes column or lands. From the tick to the field that shows it, over the whole game, on the 68030 with the Kickstart: 1 field 1092 times, 2 1953 times, 3 179 times, 4 or more 98 times; with AROS nearly the same. One or two fields is the step of the field at 25 Hz; three or more are the rounds in which the landing pushes the frame to the next round, as for the pair. On the stock A1200 almost always 4 or more, because there the round takes longer than a field.
+- **The alternate lines** that the quality agent saw in Copperline, squares and flowers with every other line missing: this is not an error in the parity of the chains. Copperline's native captures weave two fields into one frame, and if the pair or a square moves between the two, both positions show on alternate lines. In the fields taken one by one, with both ROMs, the still pair is whole in two fields in a row, and the blitter squares are the same in both. The only real defect found is the Kickstart one, above.
+
+The whole reference game, before and after, on both machines with both ROMs. Work in ms per field, average and worst:
+
+| Machine, ROM, moment | Shown, before / after | Skipped | Late | Work, before | Work, after |
+| --- | --- | --- | --- | --- | --- |
+| 68030, Kickstart, calm | 10 807 / 10 853 | 0 / 2 | 0 / 0 | 5.8 / 16.5 | 5.8 / 19.3 |
+| 68030, Kickstart, bloom | 2336 / 2341 | 173 / 172 | 0 / 0 | 10.5 / 30.8 | 10.4 / 30.6 |
+| 68030, Kickstart, petals | 1656 / 1656 | 19 / 19 | 0 / 0 | 10.1 / 35.0 | 9.8 / 32.9 |
+| 68030, AROS, calm | 10 756 / 10 801 | 0 / 3 | 0 / 0 | 6.0 / 16.6 | 5.9 / 20.0 |
+| 68030, AROS, bloom | 2331 / 2336 | 179 / 175 | 0 / 0 | 10.6 / 31.4 | 10.6 / 31.2 |
+| 68030, AROS, petals | 1649 / 1650 | 27 / 24 | 2 / 0 | 10.2 / 38.5 | 10.0 / 32.9 |
+| Stock A1200, Kickstart, calm | 4473 / 4591 | 4874 / 4742 | 1360 / 1157 | 34.3 / 136.4 | 31.5 / 129.9 |
+| Stock A1200, Kickstart, bloom | 1170 / 1168 | 1553 / 1542 | 15 / 8 | 48.6 / 186.0 | 47.8 / 166.8 |
+| Stock A1200, Kickstart, petals | 513 / 546 | 961 / 1025 | 175 / 163 | 72.3 / 175.8 | 69.3 / 163.1 |
+| Stock A1200, AROS, calm | 4448 / 4585 | 4899 / 4803 | 1784 / 1778 | 35.3 / 135.7 | 32.5 / 132.5 |
+| Stock A1200, AROS, bloom | 1152 / 1170 | 1519 / 1540 | 210 / 203 | 49.7 / 188.1 | 49.7 / 155.2 |
+| Stock A1200, AROS, petals | 524 / 513 | 997 / 978 | 236 / 213 | 74.9 / 181.1 | 71.1 / 175.3 |
+
+"Before" is the game with the `FMODE` fix and the squares still on sprites. The game gives `8007f19c` on both machines with both ROMs. On the stock A1200 the average work drops by 2–3 ms in the calm, because the chains of two channels are no longer written every field, and the pair is late less often. On the 68030 the calm now has 2 or 3 skipped fields out of about 10 800, and the worst round rises from 16.5 to 19–20 ms: it is the landing, which now in the same round redraws the two flowers that came to rest, erases the two old squares and draws the two new ones, about 4 ms more of blitter. Free Chip RAM with the screen: 448 bytes less on the 68030; on the stock A1200 7 KB more, 85 448 bytes with AROS and 275 712 with the Kickstart, because the chains of channels 1 and 7 weighed more than the masks.
+
+**Status, 16 December 2026: the flowers that vanished at the season change.** The user, on the ADF with the squares, with Kickstart 3.1 on the 68030: after a season change the pairs came to rest on cells that looked empty. The core was right (`8007f19c`): the flowers were there in the game but not on the screen. The cause: the new painting is written into both buffers, but only the buffer being redrawn forgot what it had on it; the other one claimed it still had its cells, and every cell that stayed the same was copied from there, that is from the bare painting, then the second buffer copied the first. The same for the ema. It came from drawing with the blitter (`181bbfd`): the earlier game, which composed the cells with the CPU, did not have it, as seen in the captures after the second season change of the reference game with both ROMs. Now both buffers forget cells and ema when the painting is written (`blitter::Buffers`, with its test).
+
+**Status, 16 December 2026: the per-flower colour banks, the exporter.** `hirahira-assets` writes `sprites-<season>.hhb`: for the six flowers and the frost, 15 24-bit colours chosen with k-means in Oklab over all the frames of the flower, and the frames already in the four planes of the attached sprites, compressed (`banks.rs`, about 15 KB per season). The flowers come from a single function, `banks::flowers`, which for now takes the reduced cells from `blossoms.rs`, with the outline in the darkest colour of the flower. The other assets come out the same byte for byte. The game does not read them yet.
+
+**Status, 16 December 2026: the per-flower banks in the game.** On the same branch, from the design approved by the user.
+
+- **The banks in the copper.** After the last band of the field the list loads the season's 7 banks into colours 64–175 (`BPLCON3` banks 2–5, without the transparent ones), once per field: they are needed only by the sprites in the field, and the registers keep them until the next field. The list grows from about 800 to about 1100 instructions (`MAX_INSTRUCTIONS`).
+- **The pair's bank** is `OSPRM` in `BPLCON4`: 4 + the flower kind. At the top of the list and at the start of each band there is a wait with a `MOVE BPLCON4` (`SPLITS`, 18 places); every field the game rewrites only those words in both lists (`Program::split_banks`, `Display::poke`). Two equal flowers: one bank. Two different flowers one above the other: the upper bank from the top, and the lower one from the first line of the lower flower, with the parity of the field's line (`sprites::pair_banks`). If that line falls in the lines where the band reloads its colours, the switch comes after the reload: a few top lines of the lower flower can still have the upper bank. I have not seen it in the captures and have not measured it.
+- **Two different flowers on the same lines** (the horizontal pair, and halfway through a rotation) take fallback (b): the earlier merged bank of 240, chosen with `Bank::choose` when a pair of two kinds is born, with the frames converted colour by colour. It is the only moment the game chooses colours during play, and it happens often: in the reference game 61 % of the fields with the pair (on the 68030 4295 out of 7069), 378 pairs. In the three fields before the merged bank is ready the pair takes the pivot's bank (about 60 fields on the 68030, 106–137 on the stock A1200). The mid-line switch (a), with the pair standing still, has not been tried.
+- **The images.** `sprites-<season>.hhb` has one compressed stream per frame; at the season change the game loads the 7 banks, and unpacks only the frame the pair shows, when it changes (960 bytes, about 2300 times in a game). All the flowers unpacked at the season change, 40 KB in the Canvas, which on the stock A1200 is Chip RAM, did not fit with the AROS ROM (correction of 16 December 2026: it is not `OpenScreen` freeing a block twice; with the AROS ROM in Copperline every `AllocMem` that finds no room ends with the warning "Memory freed twice", even one of 3 MB with memory almost all free, and the list of free blocks was consistent just before); a whole flower at a time made the calm skip 400 fields on the 68030.
+- **The bloom colours** rewrote the whole copper list at every step, and the longer list doubled the skipped fields of the bloom on the 68030: now, if only the colours of the bloom and of the game's bank change, only their words are written in the list that is not shown.
+- **The new assets** of the `feat/amiga-qualita` branch are merged: the banks are chosen on the full-colour cells of `cells/blossoms-<season>.png`, as they are in the file, with the mask, the halftones and the outline of the field's flowers.
+
+The measures, reference game, fingerprint `8007f19c` on both machines with both ROMs, 0 differences in the copper; before is `cefbaf9`, with the merged bank for every pair:
+
+| | 68030 Kickstart | 68030 AROS | Stock A1200 Kickstart | Stock A1200 AROS |
+| --- | --- | --- | --- | --- |
+| calm, skipped | 6 → 17 | 6 → 19 | 4825 → 4976 | 4934 → 5085 |
+| calm, pair late | 0 → 0 | 0 → 0 | 1161 → 1465 | 1697 → 1782 |
+| calm, average and worst work | 6.2 and 20.2 → 7.9 and 26.2 ms | 6.4 and 20.6 → 8.0 and 26.3 ms | 33.6 and 107.6 → 39.7 and 112.5 ms | 35.0 and 129.1 → 41.2 and 132.0 ms |
+| bloom, skipped | 199 → 189 | 212 → 210 | 1525 → 1551 | 1537 → 1561 |
+| season change, skipped; painting | 491 → 766; 2.57 s | 608 → 802; 2.58 s | 1893 → 1960; 6.25 s | 1918 → 1989; 6.25 s |
+| Free Chip RAM with the screen | 1 364 048 → 1 361 648 | 1 361 024 → 1 358 624 | 273 224 → 244 248 | 82 960 → 53 976 |
+
+In the calm the pair costs about 1.5 ms more per field on the 68030: the frame unpacked when it changes and the `BPLCON4` words. On the stock A1200 Chip RAM drops by 29 KB: the 70 KB of the four `sprites-*.hhb` are in the executable, which there is in Chip RAM, minus the converted frames that are no longer needed.
+
+**Status, 16 December 2026: the mid-line bank, branch `feat/amiga-celle48`.** Trial approved by the user, in four steps.
+
+- **Step 1, the mid-line switch.** A `MOVE BPLCON4` after a mid-line wait switches the `OSPRM` bank for the rest of the line even with attached 64-pixel-wide sprites, with both ROMs. The point: the `MOVE` writes 4 colour clocks after the wait, and the new bank shows from hires pixel `4 × at − 248` (`copper::SWITCH_ORIGIN`). The first measure, on three switches only, gave `4 × at − 256`: 8 pixels too many, later seen in the captures as a piece of the right flower with the bank of the left one. The right measure comes from Copperline's VCD capture of the registers (`--waveform`), compared with the screen of the same field.
+- **Step 2, the 48-pixel-wide cells** (`f35e390`): between two neighbouring flowers at least 9 empty pixels remain (section 2).
+- **Step 3, the banks line by line.** The exporter saves, for every line of every frame, the first and the last pixel drawn (`sprites-*.hhb` version 2, 77 407 bytes in all, before 70 025). The game makes one plan per field (`sprites::plan`): the left bank at the start of every line, and on lines with two different flowers the switch on a point of the 8-pixel grid in the gap between them, at least one pixel from both. Switches that do not fit in the fixed places of the list (the start of each band, and three places inside the reload) go into blocks in a separate Chip RAM area, in a 64 KB page; each place jumps with `COP2LC`/`COPJMP2` to its block or to the return, and the game changes only the low half of the jump. The blocks are written before the vertical blank in the area the copper does not read; after it the words of the fixed places and the jumps remain. Three errors found in the captures and fixed: the return of the block before beam line 256 skipped the wait for line 255, and the copper reloaded bands 14 and 15 at once (`Program::resume`); the point 8 pixels further right (step 1); and with late chains the sprites stay the old ones for one field, while the new banks arrived at once: now they wait for the beam to pass the pair (`World::release_banks`).
+- **Step 4, removing the merged bank: not done.** Lines without a point remain: open flowers or flowers turned by 30° and 60° that touch or leave less than one free colour clock, halfway through a rotation. Over all poses (6 frames, 360°, 32 half pixels, the 30 pairs of different kinds, 4 seasons, 2 parities: 16 588 800 poses) 74 384 have at least one line without a point, at most 6 lines; never with frames 1–3 (bud, one third, two thirds), most often between 40° and 70° and between 110° and 140°. Side by side and still (frames 0–3) there is always a point; the frame turned by 60° placed at 0° does not, in autumn for kinds 2 and 5 at 2 half pixels out of 32. When a line has no point the pair takes the merged bank, if it is ready.
+
+The measures, reference game, fingerprint `8007f19c` on both machines with both ROMs, 0 differences in the copper; "before" is `9ce28dc`:
+
+| | 68030 Kickstart | 68030 AROS | Stock A1200 Kickstart | Stock A1200 AROS |
+| --- | --- | --- | --- | --- |
+| fields with the merged bank | 4295 → 43 | 4239 → 44 | 2380 → 16 | 2322 → 22 |
+| merged bank not ready | 61 → 2 | 59 → 1 | 106 → 1 | 137 → 0 |
+| calm, skipped (pair late) | 17 (0) → 21 (19) | 19 (0) → 26 (22) | 4976 (1465) → 4886 (1461) | 5085 (1782) → 4984 (1751) |
+| calm, average and worst work | 7.9 and 26.2 → 7.1 and 25.1 ms | 8.0 and 26.3 → 7.2 and 25.2 ms | 39.7 and 112.5 → 41.5 and 175.4 ms | 41.2 and 132.0 → 43.2 and 180.9 ms |
+| bloom, skipped | 189 → 116 | 210 → 148 | 1551 → 1542 | 1561 → 1558 |
+| petals, skipped | 84 → 40 | 101 → 47 | 959 → 1018 | 969 → 950 |
+| season change, skipped | 766 → 809 | 802 → 846 | 1960 → 2035 | 1989 → 2068 |
+| Free Chip RAM with the screen | 1 361 648 → 1 339 656 | 1 358 624 → 1 336 632 | 244 248 → 211 496 | 53 976 → 21 120 |
+
+The copper: the list grows from 961 to 1087 instructions (2178 words); each place executes 6 more for the jump and the return, and the switches in the blocks average 5.9 per field with the pair on the 68030, at most 36. No switch arrives late by the count of copper time. On the 68030 the calm has 19–22 fields with the pair late, before 0: after a skipped field the plan is redone before the chains; the wrong bank does not show, because the banks wait for the chains. On the stock A1200 Chip RAM drops by another 27 KB, the larger executable (assets and code) and the jumps, 3.3 KB; the worst work of the calm rises by 50–63 ms.
+
+**Status, 16 December 2026: the stock A1200**, same branch. Optimisations for the 68EC020 at 14 MHz with only 2 MB of Chip RAM, measured before choosing, starting from the largest cost; the 48-pixel cells and the merged bank stay as they are. The steps, each with its measures in the commit:
+
+- debug timings above 6.06 s were clipped there (`micros` saturated): the season changes of the stock A1200 lasted up to 15 s;
+- the assets from disk ("From disk", section 5), with the sheet of frames already planar at the season change and the World no longer built on the stack;
+- the sprite lines copied four words at a time, and written to Chip RAM a long at a time;
+- unpacking in assembler, in a sliding buffer;
+- no copies every field of the sprite list, the cell stacks and the bank plan;
+- our own `memcpy` and `memset` in `call.s`, a long at a time, instead of the weak ones of compiler_builtins: on m68k a `u32` is aligned to 2, and those almost always copied by bytes or by misaligned words. On their own they were about a fifth of the calm on the 68020;
+- the cell stacks compared with a long code per layer: the layers are all bytes, and the backend read and compared them a byte at a time, with a call per cell.
+
+The measures, reference game, fingerprint `8007f19c` on both machines with both ROMs; "before" is `b64f42a` with the corrected measures, "after" is `d32ccbb`. The work also counts the waits, the WaitTOF before drawing and the blitter at the end:
+
+| | 68030 Kickstart | 68030 AROS | Stock A1200 Kickstart | Stock A1200 AROS |
+| --- | --- | --- | --- | --- |
+| calm, skipped (pair late) | 10 (10) → 0 (0) | 19 (19) → 0 (0) | 4817 (1494) → 3985 (1124) | 4901 (1844) → 4201 (1722) |
+| calm, average and worst work | 7.1 and 25.1 → 4.2 and 18.4 ms | 7.2 and 25.3 → 4.3 and 18.6 ms | 41.1 and 181.2 → 21.4 and 99.1 ms | 43.1 and 181.1 → 22.6 and 103.8 ms |
+| bloom, average work | 10.2 → 7.6 ms | 10.3 → 7.7 ms | 49.5 → 38.6 ms | 50.8 → 39.7 ms |
+| petals, average work | 11.0 → 7.5 ms | 11.2 → 7.6 ms | 78.6 → 52.2 ms | 79.0 → 53.9 ms |
+| season change, worst | 3.5 → 1.8 s | 3.5 → 1.8 s | 15.4 → 5.5 s | 15.6 → 5.6 s |
+| painting, unpacking and c2p | 2.36 → 0.91 s | 2.37 → 0.92 s | 10.9 → 2.2 s | 11.1 → 2.3 s |
+| Free Chip RAM with the screen | 1 339 656 → 1 339 656 | 1 336 632 → 1 336 632 | 212 216 → 628 248 | 21 848 → 437 880 |
+
+The calm of the stock A1200 stays above the 20 ms of a field, and still skips about four fields in ten (before, five): the game draws one field in two, and the round that draws, on the CPU, costs more than a field. In the profile of the calm, after these steps, drawing (sprites of the field, cell stacks, comparison with what is there) and preparing the pair (bank plan, chains) are the largest costs, then the core and the ROM. Between two builds with the same code and the data moved, the average calm changed by 1 ms: smaller differences between two steps are not reliable.
+
+**Status, 17 December 2026: the stock A1200, second round**, same branch, from a new profile of the calm (Kickstart 3.1, frames 2850–3149: drawing a quarter of the CPU, preparing the pair a sixth, `memcpy` an eleventh). The steps, each with its measures in the commit:
+
+- the cell stacks straight from the game (`look::field_cells`, `field::stack_cell`), without the sprite list with screen coordinates from which the cell of each sprite was found again: two thirds of the drawing on the 68020. The list keeps only the ema previews; a test plays 20 000 ticks and compares the two ways at every tick;
+- the stacks cleared and compared in place: copied by value they went through `memcpy`, more than a millisecond per draw;
+- the 15 banks of the pairs of two kinds chosen at the season change, instead of at every new pair in the round that draws; the pair reads the frames where they were unpacked, without copying them;
+- if the round ends after the vertical blank, the chains for the awaited field are built while waiting: they used to be redone after the vertical blank, before the chains, and nearly all those fields arrived late;
+- the task at priority 21 during play (ADR 0024).
+
+Tried and dropped: a cache of the field's sprites per scene with a key of events and phases (outside the game 56 % of ticks, it redid 7594 draws out of 7994), and a cache of the bank plan shifted by lines (the pair changes column or half pixel almost every field, and the switch points lie on an 8-pixel grid: 100 hits out of 6250). The noise from the code layout, measured by moving `_start` by 8, 20 and 50 `NOP`s: about 0.1 ms on the average calm.
+
+The measures, reference game, fingerprint `8007f19c` on both machines with both ROMs; "before" is `cb34b0a`, "after" is `cbbe24c`:
+
+| | 68030 Kickstart | 68030 AROS | Stock A1200 Kickstart | Stock A1200 AROS |
+| --- | --- | --- | --- | --- |
+| calm, skipped | 0 → 0 | 0 → 0 | 3985 → 2549 | 4201 → 2742 |
+| calm, pair late | 0 → 0 | 0 → 0 | 1124 → 495 | 1722 → 616 |
+| calm, average and worst work | 4.2 and 18.4 → 3.6 and 16.9 ms | 4.3 and 18.6 → 3.7 and 17.2 ms | 21.4 and 99.1 → 15.0 and 92.1 ms | 22.6 and 103.8 → 15.8 and 95.2 ms |
+| bloom, average work | 7.6 → 6.8 ms | 7.7 → 6.9 ms | 38.6 → 33.0 ms | 39.7 → 33.2 ms |
+| petals, average work | 7.5 → 6.8 ms | 7.6 → 6.9 ms | 52.2 → 43.5 ms | 53.9 → 44.8 ms |
+| Free Chip RAM with the screen | 1 339 656 → 1 339 656 | 1 336 632 → 1 336 632 | 628 248 → 625 512 | 437 880 → 435 144 |
+
+The average calm of the stock A1200 is below 20 ms, but it still skips about one field in four: the round that draws costs about 21 ms (the ticks 6, drawing 7.5, the sprites of the next field 5, the colours and the wait for the blitter 2–3), the one that does not draw about 11. The late pair remains almost only in the fields after a skip in which the round ends too close to the vertical blank to redo the chains first. To stop skipping, the work of the round that draws has to be split between the two fields, or another three or four milliseconds have to come off it.
+
+**Status, 17 December 2026: the stock A1200, third round**, same branch, from a new profile of the calm on `c4e1322` (Kickstart 3.1, frames 2850–3149). In the heaviest fields, about 33 ms, the weight was preparing the pair (12–14 ms, more than half in the bank plan) and writing the banks into the copper (4–7 ms), more than drawing. The plan cost 4.1 ms per call on average, up to 11: about 140 µs per line for 28 lines. On the 68020 of the stock A1200 instructions and data are all in Chip RAM, and a long loop costs almost nothing but the reads. The steps, each with its measures in the commit:
+
+- the plan looks at the two flowers as two "lanes", the image line going down by two per line, without iterators: 4.1 → 2.8 ms per call;
+- the cell stacks are redone only if the game's cells change (`look::CellsKey`: the field, the cells of the burst, the arrival squares); `field::advance` says how many cells it carried and how many remain, and a buffer that already has the composed cells is not gone over again. In the reference game the cells change in 63 % of the draws of the calm: the gain is in the bloom, −3 ms;
+- the plan looks line by line only where two flowers of different banks are on the same lines; elsewhere it jumps from one edge of a flower to the next, because between two edges only the first line with a flower and the last matter: 2.8 → 1.6 ms per call. A test compares the plan with the earlier one on 100 000 random pairs, also with empty lines inside the flowers.
+
+Tried and dropped:
+
+- a cache of the plans shifted by even lines and by grid columns: one hit in five, and copying the plans cost more than it saved;
+- a plan that is not inline: slower;
+- splitting the drawing between the two fields: in the field that does not draw, after the buffer swap, the back buffer took the cells already composed, which do not change there, and the next draw did only the new ones. The field without drawing rose by 1.8 ms, the one that draws fell by only 0.8, and the delays grew: on the stock A1200 blitter and CPU share the same Chip RAM, and moving the blits does not remove work.
+
+The game's delay does not change: no step moves work from one field to the other.
+
+The measures, reference game, fingerprint `8007f19c` on both machines with both ROMs; "before" is `c4e1322`, "after" is `5fc9ea4`:
+
+| | 68030 Kickstart | 68030 AROS | Stock A1200 Kickstart | Stock A1200 AROS |
+| --- | --- | --- | --- | --- |
+| calm, skipped | 0 → 0 | 0 → 0 | 2549 → 2064 | 2742 → 2199 |
+| calm, pair late | 0 → 0 | 0 → 0 | 495 → 129 | 616 → 180 |
+| calm, average and worst work | 3.6 and 16.9 → 3.3 and 16.6 ms | 3.7 and 17.2 → 3.5 and 16.8 ms | 15.0 and 92.1 → 13.5 and 88.1 ms | 15.8 and 95.2 → 14.0 and 88.9 ms |
+| bloom, average work | 6.8 → 6.3 ms | 6.9 → 6.4 ms | 33.0 → 29.7 ms | 33.2 → 30.3 ms |
+| petals, average work | 6.8 → 6.5 ms | 6.9 → 6.6 ms | 43.5 → 44.1 ms | 44.8 → 45.1 ms |
+| Free Chip RAM with the screen | 1 339 656 → 1 339 656 | 1 336 632 → 1 336 632 | 625 512 → 622 584 | 435 144 → 432 216 |
+
+Measured separately, the rounds of the calm with the Kickstart, with the times of the parts: the field that does not draw above 19 ms drops from 16 to 7 % (median 4 ms, 90th percentile from 26 to 16 ms), the one that draws stays above 19 ms in 44 % of cases (median 16 ms, 90th percentile from 32 to 28 ms). The round that draws costs 18.6 ms on average: drawing 6.9, the sprites of the next field 5.2, the ticks 2.0, the chains after the vertical blank 1.8, the wait for the blitter 1.4, the colours 1.1. To stop skipping, another 4–5 ms must come off the round that draws, above all in drawing the cells that change and in the pair's banks (`Program::pair` and `write_pair`, about 2 ms per field). The core has not been touched.
+
+**Status, 17 December 2026: the stock A1200, fourth round**, same branch, from a new profile of the calm on `e948ea2` (Kickstart 3.1, frames 2850–3149). The round that draws cost 17.6 ms on average: drawing 6.7, the sprites of the next field 5.4, the ticks 1.9, the chains after the vertical blank 1.4, the wait for the blitter 1.2, the colours 0.8. In the drawing the weight was the cell stacks, all redone when anything changed, the comparison of all 78 cells and the ema redrawn every round; outside the drawing `memcmp` from `compiler_builtins`, about 14 instructions per byte, and `amiga_call`, which at every system call clears and loads a block of fourteen registers. The steps, each with its measures in the commit:
+
+- the beam and the EClock read without the register block: `VPOSR` and `VHPOSR` directly, the EClock with `hirahira_read_eclock` in `call.s`;
+- the cell stacks are redone only where the cell's byte in the game changes, plus the cells of the pair's outlines (`field::Cells`, which takes the place of `look::CellsKey`). A test plays 20 000 random ticks and at every tick compares the stacks with the ones rebuilt from scratch;
+- the drawing compares only the cells marked as changed, for each of the two buffers;
+- the ema and the arrival squares are redone only if the score or the next two pairs change;
+- `memcmp` and `bcmp` in assembler, a long at a time. Not with `CMPM`: with that instruction Copperline stopped emulated time halfway through the game, and the 68030 did not finish;
+- the system calls of every field (`WaitTOF`, `QBlit`, `Wait`, `Forbid`, `GetMsg`, `ReadJoyPort` and the others that use at most d0, d1, a0 and a1) go through `hirahira_call4`, which saves only a6;
+- the game is built with `opt-level` 3 instead of 2 (`GAME_OPT_LEVEL` in the `Makefile`; the probe stays at 2). The executable grows from 167 to 201 KB, free Chip RAM drops by 33 KB; on the stock A1200 the calm skips a quarter fewer fields. The Cargo target is now one per `opt-level`: llc takes the most recent bitcode, and going back to an `opt-level` already built it silently took the other one's;
+- if another vertical blank passes while the chains are prepared before the vertical blank, they are prepared once more: before, they were redone after the vertical blank, and the pair arrived late. In the petals the late pair is halved.
+
+Tried and dropped:
+
+- reading the game cell by cell at every draw, instead of comparing the bytes: slower, 6.7 → 8.2 ms in the drawing;
+- `opt-level` `s`: the executable weighs 147 KB, but the calm skips 1799 fields instead of 1234;
+- functions and loops aligned to 4 bytes (llc's `--align-all-functions=2 --align-loops=4`): no difference beyond the noise.
+
+**The noise from the code layout is larger than stated in the second round.** Moving `_start` by 8, 20 or 50 `NOP`s moves the code by a multiple of 4 bytes, and changes little. With a shift of 2 bytes modulo 4 the calm of the stock A1200 changes by about 25 skipped fields out of 1000–1400 and by about 10 late pairs. The game at `opt-level` 3 was measured with five layouts: 943–971 skipped with the Kickstart and 1138–1161 with AROS, against 1234–1282 and 1404–1446 at `opt-level` 2 with four layouts. Differences between two steps smaller than these are not reliable.
+
+The measures, reference game, fingerprint `8007f19c` on both machines with both ROMs; "before" is `e948ea2`, "after" is `5f6b4df`:
+
+| | 68030 Kickstart | 68030 AROS | Stock A1200 Kickstart | Stock A1200 AROS |
+| --- | --- | --- | --- | --- |
+| calm, skipped | 0 → 0 | 0 → 0 | 2064 → 940 | 2199 → 1160 |
+| calm, pair late | 0 → 0 | 0 → 0 | 129 → 24 | 180 → 46 |
+| calm, average and worst work | 3.3 and 16.6 → 2.7 and 13.9 ms | 3.5 and 16.8 → 2.8 and 13.9 ms | 13.5 and 88.1 → 10.0 and 71.7 ms | 14.0 and 88.9 → 10.4 and 72.6 ms |
+| bloom, average work | 6.3 → 5.8 ms | 6.4 → 5.8 ms | 29.7 → 25.9 ms | 30.3 → 26.4 ms |
+| petals, average work | 6.5 → 5.8 ms | 6.6 → 5.9 ms | 44.1 → 36.8 ms | 45.1 → 38.8 ms |
+| season change, skipped and pair late | 620 and 0 → 366 and 0 | 661 and 0 → 501 and 0 | 1665 and 157 → 1530 and 11 | 1701 and 221 → 1610 and 291 |
+| Free Chip RAM with the screen | 1 339 656 → 1 339 656 | 1 336 632 → 1 336 632 | 622 584 → 591 776 | 432 216 → 401 408 |
+
+Measured separately, the rounds of the calm with the Kickstart, with the times of the parts (the measures start from the first step, which changes how the EClock is read): the round that draws drops from 17.6 to 12.9 ms on average, the median from 16 to 12 ms, the 90th percentile from 27 to 20 ms; above 19 ms from 41.5 to 18.4 % of cases. The parts, before and after: drawing 6.7 → 3.4 ms, the sprites of the next field 5.4 → 5.0, the chains after the vertical blank 1.4 → 1.4, the ticks 1.9 → 1.3, the wait for the blitter 1.2 → 1.0, the colours 0.8 → 0.6. The round that does not draw drops from 8.3 to 7.5 ms. The average is below the 15 ms of the goal, the 90th percentile is not: to bring it below 19 ms another 1–2 ms must come off the heaviest rounds, where many cells change together, a pair lands, and the core does its longest ticks (`Game::step` up to 23 ms). The core has not been touched.
+
+With AROS, on the stock A1200, during the season change the pair arrives late in about 290 fields out of 1160 (before 221; with `opt-level` 3 without the last step, 316). It does not come from the game's work. In 319 of the 1158 fields of the change the wait for the vertical blank ends in a field of the same parity as the one before: the long-short sequence of the interlace skips a step, and the ready chains are for the wrong parity. With the Kickstart it happens 3 times, with AROS on the 68030 once. Only 123 of those 319 come after a `LoadRGB32` of the game: the cause in AROS has not been found. The delay is one field, only during the fade between two seasons.
+
+The game's delay does not change: no step moves work from one field to the other.
+
+**What remains**, besides steps 5–8:
+
+- the corrected step 1: llc in CI and the two fingerprint gates;
+- the 2 or 3 skipped fields of the calm on the 68030 at landing, since the squares are in the blitter: drawing the two new squares could be moved to the next round only in that round, but then they would not appear with the pair;
+- the worst case below 20 ms on the 68030: compose the cells with less work per line (the m68k backend saves many registers on the stack), or move the flowers that fall after a bloom onto the free sprites as well; measure with the data cache on as SetPatch leaves it on a real Kickstart; then the confirmation in WinUAE;
+- **on the hires screen** the calm without skips on the 68030 and the pair on time in the bloom and in the petals are there ("Kickstart 3.1 and our own buffer swap", above); what remains are the skips of the bloom, about 170 in a game, and the data cache to be measured on a real board;
+- on the stock A1200, `FMODE` and `BLTPRI` measured on a real machine (in Copperline `BLTPRI` does not help), and the calm without skips: the average is 10 ms, but the round that draws still goes over 19 ms in almost one case in five ("The stock A1200, fourth round", above); with AROS the late pair in the season change, when the interlace skips a field; the dual playfield, if the user chooses it;
+- the painting change without the 0.44 s pause (0.9 s on the 68030, 2.2 s on the stock A1200, since 16 December 2026): the painting is now unpacked by lines, and the lines can be spread over the fields while the old one fades out;
+- the animations of step 5: the flowers that fall after a bloom, on sprites reused vertically or in the field if there are too many (the petals and the bloom with the palette are there, on the `feat/amiga-bloom` branch); at the end of the wave the discs in the tone of the veil stay for a few tenths of a second, until the cells are recomposed 4 at a time;
+- on the stock A1200, the images of the pair: there an image costs about 15 ms and no time is left to prepare them ahead, and the pair arrives late after the skips;
+- the sprites with Kickstart 3.1: `HSTART` and `VSTART` are the same as with AROS and the sprites fall in the right place; still to try are `VideoControl` for the bank and `ChangeExtSpriteA`, to write less by hand, and whether with the Kickstart the `UCopList` holds the whole copper program without the jump (with AROS it does not, and the game must work with both);
+- the per-flower banks: the mid-line switch in WinUAE and on a real machine (measured only in Copperline); the lines without a point, which keep the merged bank (removing the fallback would need wider cells, or narrower open flowers); the late pair after a skipped field on the 68030, since the plan is redone before the chains;
+- audio, menu, pause and settings (steps 6 and 7).
+
+## 11. Risks and open points
+
+| Topic | Note |
+| --- | --- |
+| Minimum expansion | measured at step 4: a stock A1200 plays, at about 12 frames per second with the 20-pixel cells, 11 with the sprites, and with the right game time (section 10). On the hires screen the game is built for the 68020 and on the stock A1200 it opens the screen with about 100 KB of Chip RAM free; with the blitter the work of the calm is about 40 ms per field, twice the budget, and there the game runs slower than real time ("The blitter"). Optimisations are decided on the 68020 |
+| Cost of drawing | on the hires screen the game runs at about 25 rounds per second instead of 50, with the field at 12.5 (section 10): the code of the m68k backend is slow with the data cache off; the c2p is already in assembler. Before, measured at step 4: with 8 bitplanes the blitter was not enough, and the CPU composed the field (section 4); on the hires screen with 6 interleaved planes the blitter does the cells and the ema, in parallel with the CPU (section 10, "The blitter"). Big blooms and the end-of-season wave stay above 20 ms, up to 40 ms with the 20-pixel cells |
+| 160-colour paintings | to be approved: the previews of the four seasons were generated with the converter of step 2. On the hires screen the paintings have 32 colours per band with the copper: spring in Copperline is the same, pixel for pixel, as the converted painting, and nearly the same as the studio preview |
+| 4-channel music | needs rearranging: 3 channels for the music and 1 for the effects |
+| A second code base | there is none any more: with the choice of Rust the core is the same as on the other platforms |
+| Rust on m68k | the nightly's LLVM backend gets things wrong; with our seven patches the probe and the game pass (section 8). The game found three new ones: more will come, and the fingerprint in Copperline is the gate. The patches have to be reapplied at every nightly |
+| The AROS ROM | the reference is now Kickstart 3.1, and the game must work with both (section 10, "Kickstart 3.1 and our own buffer swap"). With AROS `ChangeScreenBuffer` cost 3 ms per field on the 68030 and 10 on the stock A1200, with the Kickstart it did not copy the `UCopList` again: the game now swaps buffers itself in the system's copper lists. Two behaviours seen with the AROS ROM and worked around in the game, perhaps no longer needed without `ChangeScreenBuffer` but not retried: the second buffer of the screen was born with a black copper list, and `LoadRGB32` changes only the list of the buffer shown. The palette is therefore loaded twice after the full steps of the fades. For the sprites, four more: `ChangeExtSpriteA` locks up the machine, `AllocSpriteDataA` gives neither data nor attached sprites, `VideoControl` does not apply the sprite bank, and `DxOffset` and `DyOffset` are zero; the sprites are therefore done with a `UCopList` and chains written by the game (section 4). With little Chip RAM `OpenScreen` and `AllocScreenBuffer` free the same block twice and the machine stops; the game now leaves enough memory. `FMODE` is not in the View's lists, but it is in those of the ViewPort's `DspIns` |
+| Copperline is young | born in June 2026: the important measures are confirmed in WinUAE |
+| The ROM | to play with a real Kickstart you need a bought ROM, for example with Cloanto's Amiga Forever. Neither the ROM nor its path go into the repository: `make` takes it from the `KICKSTART` environment variable |
+
+## 12. Checks and corrections against the approved plan
+
+Checked on the web on 15 December 2026:
+
+| Claim | Outcome |
+| --- | --- |
+| bebbo's `m68k-amigaos-gcc` | right. The repository moved from GitHub to Codeberg and to `franke.ms/git`; the image used contains the AmigaPorts build with GCC 16.2 |
+| Rust: no AmigaOS target, experimental m68k backend, Hunk format | right: there is only `m68k-unknown-none-elf`, tier 3; the probe and the game found seven backend errors, six fixed by us |
+| Frank Wille's ptplayer, public domain | right: version 6.4 of 26 June 2024 on Aminet, "released into the public domain", with a C header |
+| vasm and vlink with a non-commercial licence | **corrected**: the November 2026 licence allows free use, forbids modified versions and training models; the sources can no longer be downloaded from the authors' site |
+| vAmiga: A500 only, without AGA | **partly corrected**: it emulates the A500, A1000 and A2000, with OCS and ECS; no AGA |
+| FS-UAE: little developed | **corrected**: it is active, with 3.2.35 stable and 5.0 in testing in December 2026 |
+| WinUAE for accuracy, debugger and profiling | right; in addition, since 6.1.0 it runs natively on macOS for Apple Silicon |
+| Amiberry for everyday use | replaced by Copperline at the user's suggestion; Amiberry is also available through Homebrew (`brew install --cask amiberry`, 8.5.0) |
+| settings in `ENVARC:HiraHira.prefs` | **corrected**: they are read from `ENV:` and saved to `ENV:` and to `ENVARC:` |
+| 6 ticks every 5 frames | right: 50 × 6 / 5 = 60 |
+| reference game with seed 2026 and 20 000 ticks | right: it is the core's test `the_same_seed_and_buttons_replay_the_same_game`, with the buttons from the xorshift with seed 11 |
+| field of 120×240 pixels with 20×20 cells | **corrected** on the `feat/amiga-hires` branch: 240×480 with 40×40 cells, on 640×512 interlaced. Right before: 6 columns × 12 visible rows, with the full-screen painting cropped to 4:3. For a few hours, with the whole 16:9 painting between the bands, the cells were 16×16 and the field 96×192 |
+| WHDLoad at step 8 | removed: with system calls only it is not needed |

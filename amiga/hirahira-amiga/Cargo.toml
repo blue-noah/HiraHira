@@ -1,0 +1,44 @@
+# HiraHira for the Amiga 1200 AGA, all in Rust (plan docs/plans/amiga-port.md, decision (c),
+# ADR 0024): the game core as it is, with hand-written bindings to AmigaOS. Outside the
+# workspace, like rust-core and rust-probe: for the 68030 it builds with the nightly, the tier 3
+# target m68k-unknown-none-elf and our patched llc (`make game` from the amiga/ folder). On the
+# Mac, `cargo test` tests the parts that do not touch the system: asset formats, timing, keys.
+[package]
+name = "hirahira_amiga"
+description = "HiraHira for the Amiga 1200 AGA, all in Rust with AmigaOS calls"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license-file = "../../LICENSE"
+
+[lib]
+crate-type = ["staticlib"]
+
+[dependencies]
+hirahira_core = { path = "../../crates/hirahira_core" }
+hirahira_garden = { path = "../../crates/hirahira_garden" }
+
+# The reference game and its fingerprint, for the demo; the panic handler.
+[target.'cfg(target_arch = "m68k")'.dependencies]
+hirahira_amiga_core = { path = "../rust-core" }
+
+# Like the workspace (ADR 0005), with two exceptions: the prose names AmigaOS, ByteRun1 and the
+# like without backticks, and the AmigaOS bindings need unsafe.
+[lints.rust]
+missing_debug_implementations = "warn"
+
+[lints.clippy]
+pedantic = { level = "warn", priority = -1 }
+doc_markdown = "allow"
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+debug = false
+
+[profile.dev]
+panic = "abort"
+
+[workspace]

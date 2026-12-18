@@ -1,4 +1,4 @@
-//! La parte che parla con la GPU: superficie, texture, pipeline, disegno dei gruppi.
+//! The part that talks to the GPU: surface, textures, pipelines, drawing of the batches.
 
 use core::fmt;
 use core::time::Duration;
@@ -15,59 +15,59 @@ use crate::mount::Ornament;
 use crate::painting::{Image, Painting};
 #[cfg(not(target_arch = "wasm32"))]
 use crate::qoi;
-use crate::rig::Form;
+use crate::rig::{Form, Rigs};
 use crate::tessellate::{Library, Vertex};
 use crate::text::{GlyphVertex, Letters};
 
-/// Le istanze che il buffer contiene all'inizio; cresce se serve.
+/// The instances the buffer holds at the start; it grows if needed.
 const INITIAL_INSTANCES: usize = 1024;
-/// I petali che il buffer contiene all'inizio; cresce se serve.
+/// The petals the buffer holds at the start; it grows if needed.
 const INITIAL_PETALS: usize = 4096;
-/// Gli ornamenti che il buffer contiene all'inizio; cresce se serve.
+/// The ornaments the buffer holds at the start; it grows if needed.
 const INITIAL_ORNAMENTS: usize = 16;
-/// Le lettere che il buffer contiene all'inizio; cresce se serve.
+/// The letters the buffer holds at the start; it grows if needed.
 const INITIAL_PRINTS: usize = 128;
 
-/// Non si riesce a preparare il disegno.
+/// The drawing cannot be prepared.
 #[derive(Debug)]
 pub enum Error {
-    /// La finestra non accetta una superficie.
+    /// The window does not accept a surface.
     Surface(wgpu::CreateSurfaceError),
-    /// Nessuna GPU adatta.
+    /// No suitable GPU.
     Adapter(wgpu::RequestAdapterError),
-    /// La GPU rifiuta il dispositivo.
+    /// The GPU refuses the device.
     Device(wgpu::RequestDeviceError),
-    /// Un asset incluso è rovinato.
+    /// A bundled asset is damaged.
     #[cfg(not(target_arch = "wasm32"))]
     Asset(qoi::Error),
-    /// Il catalogo nomina un dipinto che il programma non ha.
+    /// The catalogue names a painting the program does not have.
     #[cfg(not(target_arch = "wasm32"))]
     Missing(&'static str),
-    /// La superficie non è compatibile con la GPU.
+    /// The surface is not compatible with the GPU.
     Unsupported,
-    /// L'immagine disegnata non si rilegge.
+    /// The drawn image cannot be read back.
     Readback,
 }
 
 impl fmt::Display for Error {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Surface(error) => write!(formatter, "superficie: {error}"),
+            Self::Surface(error) => write!(formatter, "surface: {error}"),
             Self::Adapter(error) => write!(formatter, "GPU: {error}"),
-            Self::Device(error) => write!(formatter, "dispositivo: {error}"),
+            Self::Device(error) => write!(formatter, "device: {error}"),
             #[cfg(not(target_arch = "wasm32"))]
             Self::Asset(error) => write!(formatter, "asset: {error}"),
             #[cfg(not(target_arch = "wasm32"))]
-            Self::Missing(file) => write!(formatter, "manca il dipinto {file}"),
-            Self::Unsupported => formatter.write_str("superficie non compatibile con la GPU"),
-            Self::Readback => formatter.write_str("immagine disegnata non leggibile"),
+            Self::Missing(file) => write!(formatter, "missing painting {file}"),
+            Self::Unsupported => formatter.write_str("surface not compatible with the GPU"),
+            Self::Readback => formatter.write_str("drawn image not readable"),
         }
     }
 }
 
 impl std::error::Error for Error {}
 
-/// Disegna le scene in una finestra.
+/// Draws the scenes in a window.
 #[derive(Debug)]
 pub struct Renderer {
     surface: wgpu::Surface<'static>,
@@ -75,18 +75,19 @@ pub struct Renderer {
     painter: Painter,
 }
 
-/// Dispositivo, texture e pipeline: disegna una scena in una qualunque texture.
+/// Device, textures and pipelines: draws a scene into any texture.
 #[derive(Debug)]
 struct Painter {
     device: wgpu::Device,
     queue: wgpu::Queue,
     pipeline: wgpu::RenderPipeline,
-    /// Il layout dei gruppi con un'immagine e il suo campionatore, per appendere i dipinti.
+    /// The layout of the bind groups with an image and its sampler, to hang the paintings.
     images: wgpu::BindGroupLayout,
     sampler: wgpu::Sampler,
-    /// Un pixel bianco, per il colore degli sfondi che non sono ancora arrivati.
+    /// A white pixel, for the colour of the backdrops that have not arrived yet.
     tone: wgpu::BindGroup,
-    /// Il dipinto di ogni stagione del catalogo, nell'ordine di [`Season::all`], se è arrivato.
+    /// The painting of each season of the catalogue, in the order of [`Season::all`], if it has
+    /// arrived.
     backgrounds: Vec<Option<wgpu::BindGroup>>,
     backdrops: Backdrops,
     instances: wgpu::Buffer,
@@ -94,22 +95,24 @@ struct Painter {
     petals: Petals,
     ornaments: Ornaments,
     prints: Prints,
+    /// The flowers' rigs: the catalogue's, except in the tools.
+    rigs: Rigs,
 }
 
-/// Le lettere del testo (ADR 0021): le forme tassellate di tutto il font, la pipeline e il buffer
-/// delle lettere. Usa la texture delle pennellate per la trama della carta.
+/// The text's letters (ADR 0021): the tessellated shapes of the whole font, the pipeline and the
+/// letters' buffer. Uses the brush stroke texture for the paper grain.
 #[derive(Debug)]
 struct Prints {
     pipeline: wgpu::RenderPipeline,
     vertices: wgpu::Buffer,
     indices: wgpu::Buffer,
-    /// Gli indici di ogni glifo, nell'ordine del font.
+    /// The indices of each glyph, in the font's order.
     ranges: Vec<core::ops::Range<u32>>,
     instances: wgpu::Buffer,
     bytes: Vec<u8>,
 }
 
-/// La pipeline del rotolo e della tavoletta, con il suo buffer: usa la texture delle pennellate.
+/// The pipeline of the scroll and the tablet, with its buffer: uses the brush stroke texture.
 #[derive(Debug)]
 struct Ornaments {
     pipeline: wgpu::RenderPipeline,
@@ -117,36 +120,38 @@ struct Ornaments {
     bytes: Vec<u8>,
 }
 
-/// Tutto ciò che serve per disegnare le immagini vettoriali: le forme tassellate, le pennellate, la
-/// pipeline e il buffer dei petali.
+/// Everything needed to draw the vector images: the tessellated shapes, the brush strokes, the
+/// pipeline and the petals' buffer.
 #[derive(Debug)]
 struct Petals {
     pipeline: wgpu::RenderPipeline,
     brush: wgpu::BindGroup,
     vertices: wgpu::Buffer,
     indices: wgpu::Buffer,
-    /// Gli indici di ogni forma, nell'ordine di [`Form::all`] e poi di [`Stroke::ALL`].
+    /// The indices of each shape, in the order of [`Form::all`] and then of [`Stroke::ALL`].
     shapes: Vec<core::ops::Range<u32>>,
-    /// Dove cominciano i tratti a mano in `shapes`.
+    /// Where the hand-drawn strokes start in `shapes`.
     strokes: usize,
     instances: wgpu::Buffer,
     bytes: Vec<u8>,
 }
 
 impl Renderer {
-    /// Prepara il disegno nella finestra `target`, grande `width` × `height` pixel. È asincrono
-    /// perché nel browser la GPU risponde più tardi; altrove basta [`block_on`](crate::block_on).
-    /// Gli sfondi non ci sono ancora: si appendono con [`Renderer::hang`] (ADR 0017).
+    /// Prepares the drawing in the window `target`, `width` × `height` pixels in size. It is
+    /// asynchronous because in the browser the GPU answers later; elsewhere
+    /// [`block_on`](crate::block_on) is enough. The backdrops are not there yet: they are hung
+    /// with [`Renderer::hang`] (ADR 0017).
     ///
     /// # Errors
     ///
-    /// Vedi [`Error`].
+    /// See [`Error`].
     pub async fn new(
         target: impl Into<wgpu::SurfaceTarget<'static>>,
         width: u32,
         height: u32,
     ) -> Result<Self, Error> {
-        // Nel browser c'è solo WebGPU (ADR 0023): senza, la superficie o l'adattatore non arrivano.
+        // In the browser there is only WebGPU (ADR 0023): without it, the surface or the adapter
+        // does not arrive.
         let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
         let surface = instance.create_surface(target).map_err(Error::Surface)?;
         let adapter = instance
@@ -161,8 +166,8 @@ impl Renderer {
             adapter.request_device(&device_descriptor(&adapter)).await.map_err(Error::Device)?;
         let mut config =
             surface.get_default_config(&adapter, width.max(1), height.max(1)).ok_or(Error::Unsupported)?;
-        // Colori e fusione restano nello spazio sRGB, come le tavole su cui è premoltiplicato l'alfa:
-        // si sceglie un formato non sRGB, se la superficie ne offre uno.
+        // Colours and blending stay in the sRGB space, like the sheets whose alpha is premultiplied:
+        // a non-sRGB format is chosen, if the surface offers one.
         let formats = surface.get_capabilities(&adapter).formats;
         if let Some(plain) = formats.iter().find(|format| format.remove_srgb_suffix() == **format) {
             config.format = *plain;
@@ -171,17 +176,17 @@ impl Renderer {
         config.present_mode = wgpu::PresentMode::AutoVsync;
         config.desired_maximum_frame_latency = 2;
         surface.configure(&device, &config);
-        let painter = Painter::new(device, queue, config.format);
+        let painter = Painter::new(device, queue, config.format, crate::rig::catalogue);
         Ok(Self { surface, config, painter })
     }
 
-    /// Appende il dipinto dello sfondo di `season`. Se il suo colore si è già visto, il dipinto
-    /// sfuma sopra il colore; altrimenti compare subito.
+    /// Hangs the backdrop painting of `season`. If its colour has already been seen, the painting
+    /// fades in over the colour; otherwise it appears at once.
     pub fn hang(&mut self, season: Season, painting: Painting) {
         self.painter.hang(season, painting);
     }
 
-    /// La finestra ha cambiato dimensione.
+    /// The window has changed size.
     pub fn resize(&mut self, width: u32, height: u32) {
         if width > 0 && height > 0 {
             self.config.width = width;
@@ -190,13 +195,13 @@ impl Renderer {
         }
     }
 
-    /// Disegna la scena e la presenta. `elapsed` è il tempo dal frame precedente, per le
-    /// sfumature degli sfondi che arrivano.
+    /// Draws the scene and presents it. `elapsed` is the time since the previous frame, for the
+    /// fades of the backdrops that arrive.
     pub fn render(&mut self, scene: &Scene, elapsed: Duration) {
         self.render_with(scene, None, elapsed);
     }
 
-    /// Disegna la scena con il menu appeso davanti, se c'è, e la presenta.
+    /// Draws the scene with the menu hung in front, if there is one, and presents it.
     pub fn render_with(&mut self, scene: &Scene, menu: Option<&MenuView>, elapsed: Duration) {
         self.painter.backdrops.advance(elapsed);
         self.painter.backdrops.look(&scene.background);
@@ -219,22 +224,22 @@ impl Renderer {
     }
 }
 
-/// Disegna la scena in un'immagine RGBA di `width` × `height` pixel, senza finestra, con gli
-/// sfondi inclusi nel programma: per controllare il disegno da uno strumento o da un test.
+/// Draws the scene into an RGBA image of `width` × `height` pixels, without a window, with the
+/// backdrops bundled with the program: to check the drawing from a tool or a test.
 ///
 /// # Errors
 ///
-/// Vedi [`Error`].
+/// See [`Error`].
 #[cfg(not(target_arch = "wasm32"))]
 pub fn snapshot(scene: &Scene, width: u32, height: u32) -> Result<Vec<u8>, Error> {
     snapshot_with(scene, None, width, height)
 }
 
-/// Come [`snapshot`], con il menu appeso davanti alla scena, se c'è.
+/// Like [`snapshot`], with the menu hung in front of the scene, if there is one.
 ///
 /// # Errors
 ///
-/// Vedi [`Error`].
+/// See [`Error`].
 #[cfg(not(target_arch = "wasm32"))]
 pub fn snapshot_with(
     scene: &Scene,
@@ -242,18 +247,20 @@ pub fn snapshot_with(
     width: u32,
     height: u32,
 ) -> Result<Vec<u8>, Error> {
-    snapshot_in(&crate::bundled::Bundled, scene, menu, width, height)
+    snapshot_in((&crate::bundled::Bundled, crate::rig::catalogue), scene, menu, width, height)
 }
 
-/// Come [`snapshot_with`], con i dipinti di `gallery` invece di quelli inclusi nel programma: per
-/// esempio un colore pieno, per staccare i fiori dallo sfondo (l'esempio `amiga`).
+/// Like [`snapshot_with`], with the paintings of `gallery` instead of those bundled with the
+/// program and the flowers drawn with the rigs of `rigs` instead of the catalogue's: for example
+/// on a solid colour, to lift the flowers off the backdrop, and simplified for the Amiga's small
+/// cells (the `amiga` example).
 ///
 /// # Errors
 ///
-/// Vedi [`Error`].
+/// See [`Error`].
 #[cfg(not(target_arch = "wasm32"))]
 pub fn snapshot_in<G: crate::painting::Gallery<Error = Error>>(
-    gallery: &G,
+    (gallery, rigs): (&G, Rigs),
     scene: &Scene,
     menu: Option<&MenuView>,
     width: u32,
@@ -268,7 +275,7 @@ pub fn snapshot_in<G: crate::painting::Gallery<Error = Error>>(
     let (device, queue) =
         block_on(adapter.request_device(&device_descriptor(&adapter))).map_err(Error::Device)?;
     let format = wgpu::TextureFormat::Rgba8Unorm;
-    let mut painter = Painter::new(device, queue, format);
+    let mut painter = Painter::new(device, queue, format, rigs);
     let mut broken = None;
     let first = Season::new(0, 0).ok_or(Error::Unsupported)?;
     block_on(hang_everything(gallery, first, |season, painting| match painting {
@@ -280,7 +287,7 @@ pub fn snapshot_in<G: crate::painting::Gallery<Error = Error>>(
     }
     let size = wgpu::Extent3d { width, height, depth_or_array_layers: 1 };
     let target = painter.device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("istantanea"),
+        label: Some("snapshot"),
         size,
         mip_level_count: 1,
         sample_count: 1,
@@ -293,7 +300,7 @@ pub fn snapshot_in<G: crate::painting::Gallery<Error = Error>>(
     painter.paint(scene, menu, &target.create_view(&wgpu::TextureViewDescriptor::default()), width, height);
     let row = (4 * width).next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
     let readback = painter.device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some("lettura"),
+        label: Some("readback"),
         size: u64::from(row * height),
         usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
         mapped_at_creation: false,
@@ -319,9 +326,9 @@ pub fn snapshot_in<G: crate::painting::Gallery<Error = Error>>(
 }
 
 impl Painter {
-    fn new(device: wgpu::Device, queue: wgpu::Queue, format: wgpu::TextureFormat) -> Self {
+    fn new(device: wgpu::Device, queue: wgpu::Queue, format: wgpu::TextureFormat, rigs: Rigs) -> Self {
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("immagine"),
+            label: Some("image"),
             entries: &[
                 wgpu::BindGroupLayoutEntry {
                     binding: 0,
@@ -342,13 +349,13 @@ impl Painter {
             ],
         });
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
-            label: Some("lineare"),
+            label: Some("linear"),
             mag_filter: wgpu::FilterMode::Linear,
             min_filter: wgpu::FilterMode::Linear,
             ..Default::default()
         });
-        let white = upload(&device, &queue, &Image { width: 1, height: 1, pixels: vec![255; 4] }, "colore");
-        let tone = image_group(&device, &layout, &sampler, &white, "colore");
+        let white = upload(&device, &queue, &Image { width: 1, height: 1, pixels: vec![255; 4] }, "colour");
+        let tone = image_group(&device, &layout, &sampler, &white, "colour");
 
         let shader = device.create_shader_module(wgpu::include_wgsl!("shader.wgsl"));
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -393,7 +400,7 @@ impl Painter {
             cache: None,
         });
         let instances = instance_buffer(&device, INITIAL_INSTANCES, Instance::SIZE);
-        let petals = Petals::new(&device, &queue, &layout, format);
+        let petals = Petals::new(&device, &queue, &layout, (format, rigs));
         let ornaments = Ornaments::new(&device, &layout, format);
         let prints = Prints::new(&device, &queue, &layout, format);
         Self {
@@ -410,16 +417,17 @@ impl Painter {
             petals,
             ornaments,
             prints,
+            rigs,
         }
     }
 
     fn hang(&mut self, season: Season, painting: Painting) {
         let view = match painting {
-            Painting::Pixels(image) => upload(&self.device, &self.queue, &image, "sfondo"),
+            Painting::Pixels(image) => upload(&self.device, &self.queue, &image, "backdrop"),
             #[cfg(target_arch = "wasm32")]
-            Painting::Bitmap(bitmap) => upload_bitmap(&self.device, &self.queue, bitmap, "sfondo"),
+            Painting::Bitmap(bitmap) => upload_bitmap(&self.device, &self.queue, bitmap, "backdrop"),
         };
-        let group = image_group(&self.device, &self.images, &self.sampler, &view, "sfondo");
+        let group = image_group(&self.device, &self.images, &self.sampler, &view, "backdrop");
         self.backgrounds[season.slot()] = Some(group);
         self.backdrops.hang(season);
     }
@@ -433,7 +441,7 @@ impl Painter {
         height: u32,
     ) {
         let layout = Layout::new(width, height);
-        let frame = Frame::with_menu(scene, &layout, &self.backdrops, menu);
+        let frame = Frame::with_rigs(scene, &layout, &self.backdrops, menu, self.rigs);
         self.upload_instances(&frame);
         let mut encoder = self.device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
         {
@@ -472,7 +480,7 @@ impl Painter {
                     Draw::Sprites(texture) => {
                         let group = match texture {
                             Texture::Tone => &self.tone,
-                            // Il frame chiede un dipinto solo se è arrivato.
+                            // The frame asks for a painting only if it has arrived.
                             Texture::Background(season) => match &self.backgrounds[season.slot()] {
                                 Some(group) => group,
                                 None => continue,
@@ -567,14 +575,13 @@ impl Prints {
         for vertex in &letters.vertices {
             vertex.write(&mut bytes);
         }
-        let vertices = filled_buffer(device, queue, "lettere", &bytes, wgpu::BufferUsages::VERTEX);
+        let vertices = filled_buffer(device, queue, "letters", &bytes, wgpu::BufferUsages::VERTEX);
         let indices: Vec<u8> = letters.indices.iter().flat_map(|index| index.to_le_bytes()).collect();
-        let indices =
-            filled_buffer(device, queue, "indici delle lettere", &indices, wgpu::BufferUsages::INDEX);
+        let indices = filled_buffer(device, queue, "letter indices", &indices, wgpu::BufferUsages::INDEX);
 
         let shader = device.create_shader_module(wgpu::include_wgsl!("glyph.wgsl"));
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("lettere"),
+            label: Some("letters"),
             bind_group_layouts: &[Some(layout)],
             immediate_size: 0,
         });
@@ -583,7 +590,7 @@ impl Prints {
             3 => Float32x2, 4 => Float32x2, 5 => Float32x2, 6 => Float32x4, 7 => Float32x3
         ];
         let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("lettere"),
+            label: Some("letters"),
             layout: Some(&pipeline_layout),
             vertex: wgpu::VertexState {
                 module: &shader,
@@ -633,7 +640,7 @@ impl Ornaments {
     fn new(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, format: wgpu::TextureFormat) -> Self {
         let shader = device.create_shader_module(wgpu::include_wgsl!("mount.wgsl"));
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("ornamenti"),
+            label: Some("ornaments"),
             bind_group_layouts: &[Some(layout)],
             immediate_size: 0,
         });
@@ -642,7 +649,7 @@ impl Ornaments {
             4 => Float32x4, 5 => Float32x4, 6 => Float32x4, 7 => Float32x4, 8 => Float32x2
         ];
         let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("ornamenti"),
+            label: Some("ornaments"),
             layout: Some(&pipeline_layout),
             vertex: wgpu::VertexState {
                 module: &shader,
@@ -682,7 +689,7 @@ impl Ornaments {
 }
 
 impl Petals {
-    /// Disegna le istanze `instances` con la forma numero `shape` del buffer.
+    /// Draws the instances `instances` with shape number `shape` of the buffer.
     fn draw(&self, pass: &mut wgpu::RenderPass<'_>, shape: usize, instances: core::ops::Range<u32>) {
         pass.set_pipeline(&self.pipeline);
         pass.set_vertex_buffer(0, self.vertices.slice(..));
@@ -696,26 +703,26 @@ impl Petals {
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         layout: &wgpu::BindGroupLayout,
-        format: wgpu::TextureFormat,
+        (format, rigs): (wgpu::TextureFormat, Rigs),
     ) -> Self {
         let strokes = Form::all().count();
-        let polygons = Form::all().map(Form::polygon).chain(Stroke::ALL.map(Stroke::polygon));
+        let polygons = Form::all().map(|form| form.polygon(rigs)).chain(Stroke::ALL.map(Stroke::polygon));
         let library = Library::new(polygons.map(|polygon| polygon.tessellate()));
         let mut bytes = Vec::with_capacity(library.vertices.len() * Vertex::SIZE);
         for vertex in &library.vertices {
             vertex.write(&mut bytes);
         }
-        let vertices = filled_buffer(device, queue, "forme", &bytes, wgpu::BufferUsages::VERTEX);
+        let vertices = filled_buffer(device, queue, "shapes", &bytes, wgpu::BufferUsages::VERTEX);
         let mut indices: Vec<u8> = library.indices.iter().flat_map(|index| index.to_le_bytes()).collect();
-        // Le copie nei buffer vanno a multipli di 4 byte.
+        // Copies into the buffers go in multiples of 4 bytes.
         indices.resize(indices.len().next_multiple_of(4), 0);
-        let indices = filled_buffer(device, queue, "indici delle forme", &indices, wgpu::BufferUsages::INDEX);
+        let indices = filled_buffer(device, queue, "shape indices", &indices, wgpu::BufferUsages::INDEX);
 
         let brush = brush_group(device, queue, layout);
 
         let shader = device.create_shader_module(wgpu::include_wgsl!("petal.wgsl"));
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("petali"),
+            label: Some("petals"),
             bind_group_layouts: &[Some(layout)],
             immediate_size: 0,
         });
@@ -726,7 +733,7 @@ impl Petals {
             12 => Float32
         ];
         let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("petali"),
+            label: Some("petals"),
             layout: Some(&pipeline_layout),
             vertex: wgpu::VertexState {
                 module: &shader,
@@ -774,7 +781,7 @@ impl Petals {
     }
 }
 
-/// La texture a pennellate, con tutte le sue versioni rimpicciolite, ripetuta all'infinito.
+/// The brush stroke texture, with all its smaller versions, repeated endlessly.
 fn brush_group(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
@@ -783,7 +790,7 @@ fn brush_group(
     let levels = brush::texture();
     let side = u32::try_from(brush::SIZE).unwrap_or(1);
     let texture = device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("pennellate"),
+        label: Some("brush strokes"),
         size: wgpu::Extent3d { width: side, height: side, depth_or_array_layers: 1 },
         mip_level_count: u32::try_from(levels.len()).unwrap_or(1),
         sample_count: 1,
@@ -809,7 +816,7 @@ fn brush_group(
     }
     let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
     let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
-        label: Some("pennellate"),
+        label: Some("brush strokes"),
         address_mode_u: wgpu::AddressMode::Repeat,
         address_mode_v: wgpu::AddressMode::Repeat,
         mag_filter: wgpu::FilterMode::Linear,
@@ -818,7 +825,7 @@ fn brush_group(
         ..Default::default()
     });
     device.create_bind_group(&wgpu::BindGroupDescriptor {
-        label: Some("pennellate"),
+        label: Some("brush strokes"),
         layout,
         entries: &[
             wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&view) },
@@ -844,8 +851,8 @@ fn filled_buffer(
     buffer
 }
 
-/// Il gioco chiede poco: bastano i limiti che ogni GPU WebGPU garantisce, alzati alla risoluzione
-/// che la GPU permette.
+/// The game asks for little: the limits every WebGPU GPU guarantees are enough, raised to the
+/// resolution the GPU allows.
 fn device_descriptor(adapter: &wgpu::Adapter) -> wgpu::DeviceDescriptor<'static> {
     wgpu::DeviceDescriptor {
         required_limits: wgpu::Limits::default().using_resolution(adapter.limits()),
@@ -855,7 +862,7 @@ fn device_descriptor(adapter: &wgpu::Adapter) -> wgpu::DeviceDescriptor<'static>
 
 fn instance_buffer(device: &wgpu::Device, count: usize, size: usize) -> wgpu::Buffer {
     device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some("istanze"),
+        label: Some("instances"),
         size: (count * size) as u64,
         usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
         mapped_at_creation: false,
@@ -901,9 +908,9 @@ fn upload(device: &wgpu::Device, queue: &wgpu::Queue, image: &Image, label: &str
     texture.create_view(&wgpu::TextureViewDescriptor::default())
 }
 
-/// Un'immagine decodificata dal browser va sulla GPU senza passare dal wasm: la copia la fa il
-/// browser, tutta, dritta e con l'alfa com'è. La texture deve poter essere anche destinazione di
-/// disegno, come vuole WebGPU per queste copie.
+/// An image decoded by the browser goes to the GPU without passing through the wasm: the browser
+/// makes the copy, whole, upright and with the alpha as it is. The texture must also be usable as
+/// a render target, as WebGPU requires for these copies.
 #[cfg(target_arch = "wasm32")]
 fn upload_bitmap(
     device: &wgpu::Device,
@@ -944,7 +951,7 @@ fn upload_bitmap(
     texture.create_view(&wgpu::TextureViewDescriptor::default())
 }
 
-#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "limitato alla finestra")]
+#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "limited to the window")]
 fn clamp(value: f32, limit: u32) -> u32 {
     (value.max(0.0) as u32).min(limit)
 }

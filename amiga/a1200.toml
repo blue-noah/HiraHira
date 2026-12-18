@@ -1,24 +1,23 @@
-# La macchina di riferimento del piano docs/plans/porting-amiga.md, per Copperline:
-# A1200 PAL AGA con un'acceleratrice 68030 a 50 MHz, 2 MB di Chip RAM e 16 MB di Fast RAM
-# sulla scheda, senza FPU.
+# The reference machine of the plan docs/plans/amiga-port.md, for Copperline:
+# A1200 PAL AGA with a 68030 accelerator at 50 MHz, 2 MB of Chip RAM and 16 MB of Fast RAM
+# on the board, no FPU.
 #
-# Senza `rom` parte la ROM AROS inclusa in Copperline. Con una Kickstart 3.1 o 3.2 per A1200,
-# comprata per esempio con Amiga Forever di Cloanto, togliere il commento e scriverne il
-# percorso; oppure passarla sulla riga di comando: copperline --config a1200.toml KICK.ROM.
-# Il file della ROM non va nel repository.
-# rom = "kickstart-a1200-3.2.rom"
+# Without a ROM, the AROS ROM included in Copperline boots. A Kickstart 3.1 or 3.2 for the A1200,
+# bought for example with Cloanto's Amiga Forever, is passed on the command line,
+# copperline --config a1200.toml KICK.ROM, or with make: KICKSTART=... make game-demo. Neither the
+# ROM nor its path goes into the repository: so that it is not written here, this file has no `rom`.
 
 [machine]
 profile = "A1200"
 
 [cpu]
 model = "68030"
-# Copperline arrotonda al multiplo del colour clock più vicino: 49,66 MHz.
+# Copperline rounds to the nearest multiple of the colour clock: 49.66 MHz.
 clock_mhz = 50.0
 
 [memory]
 chip = "2M"
-# La RAM dell'acceleratrice, a $08000000 come su una Blizzard 1230.
+# The accelerator's RAM, at $08000000 as on a Blizzard 1230.
 accelerator = "16M"
 
 [chipset]

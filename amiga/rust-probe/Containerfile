@@ -1,4 +1,4 @@
-# The toolchain of the Rust probe (plan docs/plans/porting-amiga.md): native, arm64 on the Mac and
+# The toolchain of the Rust probe (plan docs/plans/amiga-port.md): native, arm64 on the Mac and
 # amd64 in CI. Pinned Rust nightly with rust-src, because m68k-unknown-none-elf is tier 3 and needs
 # -Z build-std; GNU binutils ld for m68k, to gather the ELF objects into one.
 # The step from ELF to Hunk is done by vlink, in the Makefile's amiga-gcc image.

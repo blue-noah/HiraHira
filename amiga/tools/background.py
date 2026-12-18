@@ -2,7 +2,7 @@
 # requires-python = ">=3.11"
 # dependencies = ["pillow==12.0.0"]
 # ///
-"""Scales down a garden painting for the Amiga's AGA screen (plan `porting-amiga.md`).
+"""Scales down a garden painting for the Amiga's AGA screen (plan `amiga-port.md`).
 
 Temporary tool of step 2: the real asset exporter arrives in step 3, in
 `hirahira_assets`. It takes the centre of the painting at a 5:4 ratio, scales it down to 320×256,

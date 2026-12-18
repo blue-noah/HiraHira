@@ -1,0 +1,19 @@
+# The stock A1200 for Copperline: 68EC020 at 14 MHz, 2 MB of Chip RAM and nothing else, no
+# Fast RAM and no FPU. Everything, code, data and stack, sits in Chip RAM and shares the bus with
+# the bitplane, sprite, copper and blitter DMA. The game must be enough here too: measurements are
+# taken on this machine and on the one with the 68030 in a1200.toml (docs/plans/amiga-port.md).
+#
+# For the ROM, what a1200.toml says applies.
+
+[machine]
+profile = "A1200"
+
+[cpu]
+model = "68EC020"
+
+[memory]
+chip = "2M"
+
+[chipset]
+revision = "AGA"
+video = "PAL"

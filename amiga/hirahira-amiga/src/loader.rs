@@ -1,0 +1,238 @@
+//! The season assets from disk: the painting, the flower sheet and the flowers for the sprites of
+//! one season, read from `HiraHira.dat` next to the executable ([`crate::assets`]).
+//!
+//! In the executable the four paintings and their sheets weighed 640 KB, and on the stock A1200,
+//! without Fast RAM, they all sat in Chip RAM: with the screen open, 21 KB were left free. Now
+//! there is a single block, as large as the largest season, which holds one season at a time: the
+//! one to paint and, as soon as it is painted, the next one, read while the game runs.
+//!
+//! Reading the next one does not stop the game: the AmigaDOS packets, `ACTION_SEEK` and then
+//! `ACTION_READ`, are sent to the file's handler without waiting for the reply, and every field
+//! the game looks whether it has arrived ([`Loader::poll`]). The handler and trackdisk.device work
+//! in their own tasks, and the game keeps almost all the CPU. Only at the start, or if the season
+//! comes before it has been read, does the game wait ([`Loader::wait`]).
+//!
+//! After the block, the head of the painting on screen, with its sizes and its colours: it serves
+//! the whole season, even when the next season is already arriving in the block
+//! ([`Loader::keep_head`]).
+
+use crate::assets;
+use crate::sys::dos::Dos;
+use crate::sys::{Ptr, exec, offsets, peek32, poke16, poke32};
+
+const ACTION_READ: u32 = 82;
+const ACTION_SEEK: u32 = 1008;
+const OFFSET_BEGINNING: u32 = u32::MAX;
+/// The size of the message in the packet, for `mn_Length`.
+#[allow(clippy::cast_possible_truncation, reason = "68 bytes")]
+const MESSAGE_LENGTH: u16 = offsets::STANDARD_PACKET_SIZE as u16;
+/// The bytes of the head of a painting, sizes and colours without the pixels: 912 in the garden paintings.
+const HEAD_BYTES: u32 = 1024;
+/// Where, in the head, the size of the packed pixels is.
+const PACKED_AT: usize = 20;
+
+/// What the packet does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Step {
+    /// Nothing in flight.
+    Idle,
+    /// Moves to the start of the season.
+    Seek,
+    /// Reads the season.
+    Read,
+}
+
+/// The open data file, the packet and the season block.
+pub struct Loader {
+    dos: Dos,
+    file: u32,
+    port: Ptr,
+    packet: Ptr,
+    buffer: Ptr,
+    size: u32,
+    step: Step,
+    /// The season in the block, or on its way, and whether all of it has arrived.
+    season: Option<usize>,
+    ready: bool,
+}
+
+/// Why the seasons cannot be read.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Problem {
+    /// The file, or the memory, is missing.
+    Open,
+    /// The file is short or broken.
+    Read,
+}
+
+impl Loader {
+    /// Opens `HiraHira.dat` in the executable's folder and prepares the block, in the memory there
+    /// is: Fast RAM if there is some, otherwise Chip RAM.
+    pub fn open(dos: Dos) -> Result<Self, Problem> {
+        let mut loader = Self {
+            dos,
+            file: dos.open_old(b"PROGDIR:HiraHira.dat\0"),
+            port: exec::create_msg_port(),
+            packet: exec::alloc_mem(offsets::STANDARD_PACKET_SIZE, exec::MEMF_PUBLIC | exec::MEMF_CLEAR),
+            buffer: core::ptr::null_mut(),
+            size: assets::SEASON_BYTES,
+            step: Step::Idle,
+            season: None,
+            ready: false,
+        };
+        loader.buffer = exec::alloc_mem(loader.size + HEAD_BYTES, exec::MEMF_PUBLIC | exec::MEMF_CLEAR);
+        if loader.file == 0 || loader.port.is_null() || loader.packet.is_null() || loader.buffer.is_null() {
+            return Err(Problem::Open);
+        }
+        Ok(loader)
+    }
+
+    /// Season `season`, all of it in the block: the one arriving, or read now.
+    pub fn wait(&mut self, season: usize) -> Result<&[u8], Problem> {
+        if self.season != Some(season) {
+            self.finish();
+            self.start(season);
+        }
+        while !self.ready {
+            if self.step == Step::Idle {
+                return Err(Problem::Read);
+            }
+            // SAFETY: our port, with the packet in flight.
+            unsafe { exec::wait_port(self.port) };
+            self.poll();
+        }
+        Ok(self.bytes())
+    }
+
+    /// Starts reading season `season`, if it is not there already and nothing else is being read.
+    pub fn start(&mut self, season: usize) {
+        if self.step != Step::Idle || self.season == Some(season) {
+            return;
+        }
+        self.season = Some(season);
+        self.ready = false;
+        self.send(Step::Seek, assets::season_offset(season), OFFSET_BEGINNING);
+    }
+
+    /// If the packet has come back, the next step.
+    pub fn poll(&mut self) {
+        if self.step == Step::Idle {
+            return;
+        }
+        // SAFETY: our port; only our packet arrives there.
+        if unsafe { exec::get_msg(self.port) }.is_null() {
+            return;
+        }
+        // SAFETY: the packet has come back: it is ours again.
+        let result = unsafe { peek32(self.packet, offsets::PACKET_RES1) };
+        let season = self.season.unwrap_or(0);
+        match self.step {
+            Step::Seek if result != u32::MAX => {
+                self.send(Step::Read, self.buffer as u32, assets::season_bytes(season));
+            }
+            Step::Read if result == assets::season_bytes(season) => {
+                self.step = Step::Idle;
+                self.ready = true;
+            }
+            _ => {
+                self.step = Step::Idle;
+                self.season = None;
+            }
+        }
+    }
+
+    /// Waits for the packet in flight to come back, without starting anything else.
+    fn finish(&mut self) {
+        while self.step != Step::Idle {
+            // SAFETY: our port, with the packet in flight.
+            unsafe { exec::wait_port(self.port) };
+            self.poll();
+        }
+    }
+
+    /// Sends the packet for step `step`, with the two arguments after the file.
+    fn send(&mut self, step: Step, second: u32, third: u32) {
+        let packet = self.packet;
+        // SAFETY: the file is open: from the BPTR the FileHandle, with the handler's port and its
+        // argument; the packet is ours and not in flight.
+        unsafe {
+            let handle = (self.file << 2) as Ptr;
+            let handler = peek32(handle, offsets::FILE_HANDLE_TYPE) as Ptr;
+            poke32(packet, offsets::MESSAGE_NAME, packet.add(offsets::PACKET) as u32);
+            poke32(packet, offsets::MESSAGE_REPLY_PORT, self.port as u32);
+            poke16(packet, offsets::MESSAGE_LENGTH, MESSAGE_LENGTH);
+            poke32(packet, offsets::PACKET_LINK, packet as u32);
+            poke32(packet, offsets::PACKET_PORT, self.port as u32);
+            let action = if step == Step::Seek { ACTION_SEEK } else { ACTION_READ };
+            poke32(packet, offsets::PACKET_TYPE, action);
+            poke32(packet, offsets::PACKET_ARG1, peek32(handle, offsets::FILE_HANDLE_ARG1));
+            poke32(packet, offsets::PACKET_ARG2, second);
+            poke32(packet, offsets::PACKET_ARG3, third);
+            self.step = step;
+            exec::put_msg(handler, packet);
+        }
+    }
+
+    /// The bytes of the season in the block, without tying them to the loader's borrow.
+    ///
+    /// # Safety
+    ///
+    /// The season has arrived ([`Loader::wait`]) and the bytes are no longer used after the next
+    /// [`Loader::start`] or [`Loader::wait`], which write into the block.
+    pub unsafe fn season(&self) -> &'static [u8] {
+        let bytes = self.bytes();
+        // SAFETY: the block lives as long as the loader; the caller promises the rest.
+        unsafe { core::slice::from_raw_parts(bytes.as_ptr(), bytes.len()) }
+    }
+
+    /// Copies the first `length` bytes of the season, the head of its painting, after the block,
+    /// with the size of the pixels set to zero: the pixels do not come with it. False if the head
+    /// does not fit.
+    pub fn keep_head(&mut self, length: usize) -> bool {
+        if length > HEAD_BYTES as usize || length < PACKED_AT + 4 || self.bytes().len() < length {
+            return false;
+        }
+        // SAFETY: the block is ours, `size` long plus the head, and no packet writes into it: the
+        // season has arrived and has at least `length` bytes.
+        unsafe {
+            let head = self.buffer.add(self.size as usize);
+            core::ptr::copy_nonoverlapping(self.buffer, head, length);
+            head.add(PACKED_AT).cast::<[u8; 4]>().write([0; 4]);
+        }
+        true
+    }
+
+    /// The head of the painting on screen, from [`Loader::keep_head`].
+    #[must_use]
+    pub fn head(&self) -> &[u8] {
+        // SAFETY: the head after the block, ours; the packets write only into the block.
+        unsafe { core::slice::from_raw_parts(self.buffer.add(self.size as usize), HEAD_BYTES as usize) }
+    }
+
+    fn bytes(&self) -> &[u8] {
+        let length = self.season.map_or(0, assets::season_bytes);
+        // SAFETY: the block is ours, `size` long, and no packet writes into it.
+        unsafe { core::slice::from_raw_parts(self.buffer, length.min(self.size) as usize) }
+    }
+}
+
+impl Drop for Loader {
+    fn drop(&mut self) {
+        self.finish();
+        // SAFETY: all ours, no packet in flight.
+        unsafe {
+            if self.file != 0 {
+                self.dos.close(self.file);
+            }
+            if !self.buffer.is_null() {
+                exec::free_mem(self.buffer, self.size + HEAD_BYTES);
+            }
+            if !self.packet.is_null() {
+                exec::free_mem(self.packet, offsets::STANDARD_PACKET_SIZE);
+            }
+            if !self.port.is_null() {
+                exec::delete_msg_port(self.port);
+            }
+        }
+    }
+}
