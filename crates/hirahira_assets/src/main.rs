@@ -1,7 +1,7 @@
-//! `hirahira-assets <cartella art> <cartella di uscita>`: rigenera gli sfondi.
+//! `hirahira-assets <art folder> <output folder>`: regenerates the backgrounds.
 //!
-//! `hirahira-assets amiga <cartella art> <cartella di uscita> [--frost retouched|simple]`: rigenera
-//! gli asset dell'Amiga.
+//! `hirahira-assets amiga <art folder> <output folder> [--frost retouched|simple]`: regenerates
+//! the Amiga assets.
 
 use std::path::Path;
 use std::process::ExitCode;
@@ -20,7 +20,7 @@ fn main() -> ExitCode {
         }
         _ => {
             eprintln!(
-                "uso: hirahira-assets [amiga] <cartella art> <cartella di uscita> [--frost retouched|simple]"
+                "usage: hirahira-assets [amiga] <art folder> <output folder> [--frost retouched|simple]"
             );
             return ExitCode::FAILURE;
         }

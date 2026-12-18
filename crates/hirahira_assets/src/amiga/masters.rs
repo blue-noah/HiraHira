@@ -1,19 +1,18 @@
-//! I modelli dei fiori in massima qualità, la sorgente di fiori e brina: li disegna l'esempio
-//! `amiga` di `hirahira_render` in `<art>/amiga/masters`, e qui si leggono e si riducono alla cella.
+//! The full-quality flower masters, the source of flowers and frost: the `amiga` example of
+//! `hirahira_render` draws them in `<art>/amiga/masters`, and here they are read and reduced to the cell.
 //!
-//! La cartella ha un'intestazione, `masters.txt` ([`Manifest`]), e una tessera quadrata per file,
-//! tonda (non stretta per i pixel PAL), in PNG RGBA a 16 bit in luce lineare con l'alfa
-//! premoltiplicata:
+//! The folder has a manifest, `masters.txt` ([`Manifest`]), and one square tile per file, round
+//! (not squeezed for the PAL pixels), in 16-bit RGBA PNG in linear light with premultiplied
+//! alpha:
 //!
-//! - `<stagione>/<fotogramma>-<posto>.png`: i sei posti nei sei fotogrammi della tavola (0 aperto,
-//!   1 aperto per 2/3, 2 per 1/3, 3 bocciolo, 4 girato di 30°, 5 di 60°);
-//! - `frost.png`: il bocciolo con la brina, uguale in tutte le stagioni;
-//! - `frost-simple.png`: la brina semplice, se la si sceglie ([`Frost::Simple`]).
+//! - `<season>/<frame>-<place>.png`: the six places in the six frames of the sheet (0 open,
+//!   1 open by 2/3, 2 by 1/3, 3 bud, 4 turned by 30°, 5 by 60°);
+//! - `frost.png`: the bud with the frost, the same in every season;
+//! - `frost-simple.png`: the simple frost, if it is chosen ([`Frost::Simple`]).
 //!
-//! Una tessera rappresenta una cella dello schermo: la sua altezza va nelle 40 righe della cella,
-//! la sua larghezza in 40 pixel larghi 16/15 ([`mapping`]). Così la riduzione stringe il fiore di
-//! 15/16 in orizzontale nella stessa passata, lungo l'orizzontale dello schermo anche nei
-//! fotogrammi girati.
+//! A tile stands for a screen cell: its height goes into the 40 rows of the cell, its width into
+//! 40 pixels that are 16/15 wide ([`mapping`]). So the reduction squeezes the flower by 15/16
+//! horizontally in the same pass, along the screen's horizontal even in the turned frames.
 
 use std::path::{Path, PathBuf};
 
@@ -22,32 +21,32 @@ use super::blossoms::{FRAMES, SLOTS, Shrunk};
 use super::resample::{Filter, Linear, Mapping, resample};
 use super::{Error, seasons};
 
-/// Il nome del formato, nella prima riga utile di `masters.txt`.
+/// The name of the format, in the first useful line of `masters.txt`.
 pub const FORMAT: &str = "hirahira-amiga-masters";
-/// La versione del formato che si sa leggere.
+/// The version of the format that can be read.
 pub const VERSION: u32 = 1;
-/// La codifica dei pixel che si sa leggere.
+/// The pixel encoding that can be read.
 pub const PIXELS: &str = "png rgba16 linear premultiplied";
-/// Il nome dell'intestazione nella cartella dei modelli.
+/// The name of the manifest in the masters folder.
 pub const MANIFEST: &str = "masters.txt";
 
-/// L'intestazione dei modelli: il lato delle tessere e di quanto si sono disegnate più grandi.
+/// The manifest of the masters: the side of the tiles and how much larger they were drawn.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Manifest {
-    /// Il lato di una tessera, in pixel.
+    /// The side of a tile, in pixels.
     pub tile: u32,
-    /// Di quanto si è disegnato più grande prima di ridurre alla tessera.
+    /// How much larger it was drawn before being reduced to the tile.
     pub supersampling: u32,
 }
 
 impl Manifest {
-    /// L'intestazione dal testo di `masters.txt`: righe `<chiave> <valore>`, con `#` per i
-    /// commenti. Servono `format`, `tile`, `supersampling` e `pixels`.
+    /// The manifest from the text of `masters.txt`: lines `<key> <value>`, with `#` for comments.
+    /// `format`, `tile`, `supersampling` and `pixels` are required.
     ///
     /// # Errors
     ///
-    /// Il formato non è [`FORMAT`] alla versione [`VERSION`], i pixel non sono [`PIXELS`], o una
-    /// misura manca o non è un numero positivo.
+    /// The format is not [`FORMAT`] at version [`VERSION`], the pixels are not [`PIXELS`], or a
+    /// measurement is missing or is not a positive number.
     pub fn parse(text: &str) -> Result<Self, &'static str> {
         let value = |key: &str| {
             text.lines()
@@ -57,36 +56,36 @@ impl Manifest {
                 .map(str::trim)
         };
         if value("format") != Some(&format!("{FORMAT} {VERSION}")) {
-            return Err("non è l'intestazione dei modelli alla versione 1: rifalli con `make masters`");
+            return Err("not the masters manifest at version 1: redo them with `make masters`");
         }
         if value("pixels") != Some(PIXELS) {
-            return Err("i pixel non sono in PNG RGBA a 16 bit in luce lineare premoltiplicata");
+            return Err("the pixels are not 16-bit RGBA PNG in premultiplied linear light");
         }
         let number =
             |key: &str| value(key).and_then(|text| text.parse::<u32>().ok()).filter(|&value| value > 0);
         let (Some(tile), Some(supersampling)) = (number("tile"), number("supersampling")) else {
-            return Err("mancano il lato della tessera o il supercampionamento");
+            return Err("the tile side or the supersampling is missing");
         };
         Ok(Self { tile, supersampling })
     }
 }
 
-/// Quale brina va nella tavola.
+/// Which frost goes into the sheet.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Frost {
-    /// La brina del gioco, `Image::Frost`, ritoccata perché si legga in una cella piccola
+    /// The game's frost, `Image::Frost`, retouched so that it reads in a small cell
     /// ([`retouch`](super::blossoms::retouch)).
     #[default]
     Retouched,
-    /// La brina semplice, `FROST_SIMPLE` dell'esempio `amiga`: pochi toni piatti, già quelli del
-    /// ghiaccio, e niente ritocco.
+    /// The simple frost, `FROST_SIMPLE` of the `amiga` example: a few flat tones, already those of
+    /// the ice, and no retouching.
     Simple,
 }
 
 impl Frost {
-    /// Il filtro con cui il suo modello si riduce alla cella: quello che misura meglio per lei
-    /// (`amiga_choice`). La brina ritoccata perde meno con Lanczos, quella semplice, a toni piatti,
-    /// con l'area esatta e poco contrasto.
+    /// The filter its master is reduced to the cell with: the one that measures best for it
+    /// (`amiga_choice`). The retouched frost loses least with Lanczos, the simple one, with flat
+    /// tones, with the exact area and a little contrast.
     #[must_use]
     pub const fn filter(self) -> Filter {
         match self {
@@ -95,7 +94,7 @@ impl Frost {
         }
     }
 
-    /// La brina da un nome: `retouched` o `simple`.
+    /// The frost from a name: `retouched` or `simple`.
     #[must_use]
     pub fn named(name: &str) -> Option<Self> {
         match name {
@@ -106,37 +105,38 @@ impl Frost {
     }
 }
 
-/// La cartella dei modelli, con la sua intestazione già letta.
+/// The masters folder, with its manifest already read.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Masters {
     folder: PathBuf,
-    /// L'intestazione.
+    /// The manifest.
     pub manifest: Manifest,
 }
 
 impl Masters {
-    /// Apre la cartella dei modelli `folder` e ne legge l'intestazione.
+    /// Opens the masters folder `folder` and reads its manifest.
     ///
     /// # Errors
     ///
-    /// L'intestazione manca (i modelli non ci sono: si fanno con `make masters`) o non è valida.
+    /// The manifest is missing (the masters are not there: they are made with `make masters`) or
+    /// is not valid.
     pub fn open(folder: &Path) -> Result<Self, Error> {
         let path = folder.join(MANIFEST);
         if !path.exists() {
-            return Err(Error::Data(path, "mancano i modelli dei fiori: falli con `make masters`"));
+            return Err(Error::Data(path, "the flower masters are missing: make them with `make masters`"));
         }
         let text = std::fs::read_to_string(&path).map_err(|source| Error::Io(path.clone(), source))?;
         let manifest = Manifest::parse(&text).map_err(|problem| Error::Data(path, problem))?;
         Ok(Self { folder: folder.to_path_buf(), manifest })
     }
 
-    /// Il percorso della tessera del posto `slot` nel fotogramma `frame` della stagione `season`.
+    /// The path of the tile of place `slot` in frame `frame` of season `season`.
     #[must_use]
     pub fn blossom_path(&self, season: &str, frame: u16, slot: u16) -> PathBuf {
         self.folder.join(season).join(format!("{frame}-{slot}.png"))
     }
 
-    /// Il percorso della tessera della brina scelta.
+    /// The path of the tile of the chosen frost.
     #[must_use]
     pub fn frost_path(&self, frost: Frost) -> PathBuf {
         self.folder.join(match frost {
@@ -145,29 +145,29 @@ impl Masters {
         })
     }
 
-    /// Una tessera, in luce lineare con l'alfa premoltiplicata.
+    /// A tile, in linear light with premultiplied alpha.
     ///
     /// # Errors
     ///
-    /// La tessera manca, non si decodifica, non è a 16 bit o non è del lato dell'intestazione.
+    /// The tile is missing, does not decode, is not 16-bit or is not of the manifest's side.
     pub fn tile(&self, path: &Path) -> Result<Vec<Linear>, Error> {
         let image = image::open(path).map_err(|source| Error::Image(path.into(), source))?;
         let image::DynamicImage::ImageRgba16(image) = image else {
-            return Err(Error::Data(path.into(), "la tessera non è RGBA a 16 bit"));
+            return Err(Error::Data(path.into(), "the tile is not 16-bit RGBA"));
         };
         if image.width() != self.manifest.tile || image.height() != self.manifest.tile {
-            return Err(Error::Data(path.into(), "la tessera non è del lato scritto in masters.txt"));
+            return Err(Error::Data(path.into(), "the tile is not of the side written in masters.txt"));
         }
         Ok(image.pixels().map(|pixel| pixel.0.map(|channel| f32::from(channel) / 65535.0)).collect())
     }
 
-    /// I modelli di ogni stagione ridotti a celle di `cell` pixel con il filtro `filter`, nella
-    /// disposizione di [`Shrunk`]: una colonna per posto, una riga per fotogramma, e nell'ultima
-    /// riga, nella prima colonna, la brina `frost` ridotta con il suo filtro ([`Frost::filter`]).
+    /// The masters of each season reduced to cells of `cell` pixels with the filter `filter`, in
+    /// the layout of [`Shrunk`]: one column per place, one row per frame, and in the last row, in
+    /// the first column, the frost `frost` reduced with its own filter ([`Frost::filter`]).
     ///
     /// # Errors
     ///
-    /// Una tessera manca o non è come deve essere.
+    /// A tile is missing or is not as it should be.
     pub fn shrink(&self, cell: u16, filter: Filter, frost: Frost) -> Result<Vec<(String, Shrunk)>, Error> {
         let reduced_frost =
             shrink_tile(&self.tile(&self.frost_path(frost))?, self.manifest.tile, cell, frost.filter());
@@ -196,16 +196,16 @@ impl Masters {
     }
 }
 
-/// Come una tessera di lato `tile` va in una cella di `cell` righe: in verticale `tile / cell`
-/// pixel della tessera per riga, in orizzontale 16/15 di più, perché i pixel PAL sono larghi.
+/// How a tile of side `tile` goes into a cell of `cell` rows: vertically `tile / cell` tile
+/// pixels per row, horizontally 16/15 more, because the PAL pixels are wide.
 #[must_use]
-#[allow(clippy::cast_precision_loss, reason = "misure di immagini")]
+#[allow(clippy::cast_precision_loss, reason = "image measurements")]
 pub fn mapping(tile: u32, cell: u16) -> Mapping {
     let step = tile as f32 / f32::from(cell);
     Mapping { step: [step * PIXEL_ASPECT, step], shift: [0.0, 0.0] }
 }
 
-/// Una tessera di lato `tile` ridotta a una cella di `cell` pixel con il filtro `filter`.
+/// A tile of side `tile` reduced to a cell of `cell` pixels with the filter `filter`.
 #[must_use]
 pub fn shrink_tile(pixels: &[Linear], tile: u32, cell: u16, filter: Filter) -> Vec<Linear> {
     let side = usize::from(cell);
@@ -216,31 +216,31 @@ pub fn shrink_tile(pixels: &[Linear], tile: u32, cell: u16, filter: Filter) -> V
 mod tests {
     use super::*;
 
-    const GOOD: &str = "# commento\nformat hirahira-amiga-masters 1\ntile 80\nsupersampling 2\n\
+    const GOOD: &str = "# comment\nformat hirahira-amiga-masters 1\ntile 80\nsupersampling 2\n\
                         pixels png rgba16 linear premultiplied\n";
 
     #[test]
     fn the_manifest_reads_and_refuses_what_it_does_not_know() {
         assert_eq!(Manifest::parse(GOOD), Ok(Manifest { tile: 80, supersampling: 2 }));
-        assert!(Manifest::parse(&GOOD.replace("masters 1", "masters 2")).unwrap_err().contains("versione"));
-        assert!(Manifest::parse(&GOOD.replace("rgba16", "rgba8")).unwrap_err().contains("16 bit"));
-        assert!(Manifest::parse(&GOOD.replace("tile 80", "tile 0")).unwrap_err().contains("lato"));
-        assert!(Manifest::parse(&GOOD.replace("supersampling 2", "")).unwrap_err().contains("lato"));
-        assert!(Manifest::parse("# format hirahira-amiga-masters 1\n").is_err(), "un commento non conta");
+        assert!(Manifest::parse(&GOOD.replace("masters 1", "masters 2")).unwrap_err().contains("version"));
+        assert!(Manifest::parse(&GOOD.replace("rgba16", "rgba8")).unwrap_err().contains("16-bit"));
+        assert!(Manifest::parse(&GOOD.replace("tile 80", "tile 0")).unwrap_err().contains("side"));
+        assert!(Manifest::parse(&GOOD.replace("supersampling 2", "")).unwrap_err().contains("side"));
+        assert!(Manifest::parse("# format hirahira-amiga-masters 1\n").is_err(), "a comment does not count");
     }
 
     #[test]
     fn frost_names() {
         assert_eq!(Frost::named("simple"), Some(Frost::Simple));
         assert_eq!(Frost::named("retouched"), Some(Frost::Retouched));
-        assert_eq!(Frost::named("altro"), None);
+        assert_eq!(Frost::named("other"), None);
         assert_eq!(Frost::default(), Frost::Retouched);
     }
 
     #[test]
-    #[allow(clippy::cast_precision_loss, reason = "pixel di una tessera piccola")]
+    #[allow(clippy::cast_precision_loss, reason = "pixels of a small tile")]
     fn a_round_disc_becomes_fifteen_sixteenths_as_wide_as_it_is_tall() {
-        // Un disco pieno di raggio 32 in una tessera di 80, ridotto a una cella di 20.
+        // A full disc of radius 32 in a tile of 80, reduced to a cell of 20.
         let tile = 80_u32;
         let pixels: Vec<Linear> = (0..tile * tile)
             .map(|at| {

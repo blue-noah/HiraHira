@@ -1,33 +1,34 @@
-//! Il codificatore LZ degli asset dell'Amiga: dipinti `.hhp` e tavole `.hhs`.
+//! The LZ encoder of the Amiga assets: `.hhp` paintings and `.hhs` sheets.
 //!
-//! Il formato è descritto con il decodificatore, `amiga/hirahira-amiga/src/unpack.rs`: a byte e
-//! nibble come LZ4 e LZSA2, copie da 2 byte, distanze corte in un nibble o un byte, la distanza
-//! ripetuta senza byte e la fine scritta nel flusso. Il 68030 lo decodifica senza moltiplicazioni
-//! né bit da spostare uno alla volta.
+//! The format is described with the decoder, `amiga/hirahira-amiga/src/unpack.rs`: byte and
+//! nibble based like LZ4 and LZSA2, copies from 2 bytes, short distances in a nibble or a byte, the
+//! repeated distance without bytes and the end written in the stream. The 68030 decodes it without
+//! multiplications or bits to shift one at a time.
 //!
-//! La scelta delle sequenze è ottima rispetto alle copie trovate: si cercano le copie con catene
-//! di hash su due byte ([`DEPTH`] candidati per posizione, distanza fino a [`WINDOW`]), poi una
-//! programmazione dinamica in avanti tiene per ogni posizione i [`ARRIVALS`] arrivi più economici,
-//! in bit, con distanze ripetute diverse: così vede quando conviene ripetere una distanza. Le
-//! copie lunghe almeno [`LONG`] si prendono intere, e le posizioni che coprono non cercano copie.
+//! The choice of sequences is optimal with respect to the copies found: the copies are searched
+//! with hash chains on two bytes ([`DEPTH`] candidates per position, distance up to [`WINDOW`]),
+//! then a forward dynamic programming keeps for each position the [`ARRIVALS`] cheapest arrivals,
+//! in bits, with different repeated distances: so it sees when repeating a distance pays off.
+//! Copies at least [`LONG`] long are taken whole, and the positions they cover do not search for
+//! copies.
 
-/// La distanza più grande.
+/// The largest distance.
 pub const WINDOW: usize = 65_536;
-/// I candidati che si guardano in ogni catena.
+/// The candidates looked at in each chain.
 pub const DEPTH: usize = 96;
-/// La lunghezza da cui una copia si prende intera.
+/// The length from which a copy is taken whole.
 pub const LONG: usize = 64;
-/// Gli arrivi tenuti per ogni posizione.
+/// The arrivals kept for each position.
 pub const ARRIVALS: usize = 4;
-/// La copia più lunga: la parola di 16 bit.
+/// The longest copy: the 16-bit word.
 const MAX_LENGTH: usize = 65_535;
-/// La copia più corta.
+/// The shortest copy.
 const MIN_LENGTH: usize = 2;
-/// I letterali più lunghi di una sequenza: la parola di 16 bit.
+/// The longest literals of a sequence: the 16-bit word.
 const MAX_LITERALS: usize = 65_535;
 
-/// Un modo di arrivare a una posizione: quanto costa, la distanza da ripetere, i letterali ancora
-/// da scrivere, e da dove si viene (posizione, arrivo, lunghezza della copia; 0 per un letterale).
+/// A way of arriving at a position: what it costs, the distance to repeat, the literals still to
+/// write, and where it comes from (position, arrival, length of the copy; 0 for a literal).
 #[derive(Clone, Copy, Debug)]
 struct Arrival {
     cost: u32,
@@ -38,7 +39,7 @@ struct Arrival {
     length: u32,
 }
 
-/// I bit in più per `count` letterali.
+/// The extra bits for `count` literals.
 const fn literal_bits(count: usize) -> u32 {
     if count < 3 {
         0
@@ -51,7 +52,7 @@ const fn literal_bits(count: usize) -> u32 {
     }
 }
 
-/// I bit in più per una copia lunga `length`.
+/// The extra bits for a copy `length` long.
 const fn length_bits(length: usize) -> u32 {
     if length < 9 {
         0
@@ -64,7 +65,7 @@ const fn length_bits(length: usize) -> u32 {
     }
 }
 
-/// I bit della distanza `distance`, se la distanza ripetuta è `repeat`.
+/// The bits of the distance `distance`, if the repeated distance is `repeat`.
 const fn distance_bits(distance: usize, repeat: usize) -> u32 {
     if distance == repeat {
         0
@@ -79,15 +80,15 @@ const fn distance_bits(distance: usize, repeat: usize) -> u32 {
     }
 }
 
-/// Quanto sono uguali `data[at..]` e `data[at - distance..]`, fino a `limit`.
+/// How far `data[at..]` and `data[at - distance..]` are equal, up to `limit`.
 fn common(data: &[u8], at: usize, distance: usize, limit: usize) -> usize {
     let end = (at + limit).min(data.len());
     (at..end).take_while(|&next| data[next] == data[next - distance]).count()
 }
 
-/// La lunghezza della copia alla distanza `distance` in `at`. `ends` ricorda per ogni distanza
-/// dove finisce l'ultima copia trovata: le posizioni vanno in avanti, e dentro una copia la fine
-/// è la stessa, così una corsa lunga si misura una volta sola.
+/// The length of the copy at distance `distance` at `at`. `ends` remembers for each distance
+/// where the last copy found ends: the positions go forward, and inside a copy the end is the
+/// same, so a long run is measured only once.
 fn repeat_length(
     data: &[u8],
     at: usize,
@@ -105,8 +106,8 @@ fn repeat_length(
     (end - at).min(MAX_LENGTH)
 }
 
-/// Le copie possibili in ogni posizione: per ogni lunghezza nuova, la distanza più corta che la
-/// raggiunge, in ordine di lunghezza.
+/// The possible copies at each position: for each new length, the shortest distance that reaches
+/// it, in order of length.
 fn matches(data: &[u8]) -> Vec<Vec<(usize, usize)>> {
     let mut heads = vec![usize::MAX; 1 << 16];
     let mut previous = vec![usize::MAX; data.len()];
@@ -139,8 +140,8 @@ fn matches(data: &[u8]) -> Vec<Vec<(usize, usize)>> {
     found
 }
 
-/// Mette l'arrivo `new` tra quelli di una posizione, se è tra i più economici: uno solo per
-/// distanza ripetuta, in ordine di costo.
+/// Puts the arrival `new` among those of a position, if it is among the cheapest: only one per
+/// repeated distance, in order of cost.
 fn arrive(arrivals: &mut Vec<Arrival>, new: Arrival) {
     if let Some(same) = arrivals.iter().position(|arrival| arrival.distance == new.distance) {
         if arrivals[same].cost <= new.cost {
@@ -157,15 +158,15 @@ fn arrive(arrivals: &mut Vec<Arrival>, new: Arrival) {
     arrivals.insert(place, new);
 }
 
-/// Un passo della scelta: letterale (`length` 0) o copia.
+/// A step of the choice: literal (`length` 0) or copy.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Step {
     length: usize,
     distance: usize,
 }
 
-/// I passi più economici per `data`.
-#[allow(clippy::cast_possible_truncation, reason = "posizioni e lunghezze stanno in u32")]
+/// The cheapest steps for `data`.
+#[allow(clippy::cast_possible_truncation, reason = "positions and lengths fit in u32")]
 fn parse(data: &[u8]) -> Vec<Step> {
     let found = matches(data);
     let mut ends = std::collections::HashMap::new();
@@ -231,7 +232,7 @@ fn parse(data: &[u8]) -> Vec<Step> {
     steps
 }
 
-/// Il flusso in uscita, con il posto del nibble che aspetta la sua metà bassa.
+/// The output stream, with the place of the nibble waiting for its low half.
 struct Output {
     bytes: Vec<u8>,
     held: Option<usize>,
@@ -256,7 +257,7 @@ impl Output {
         self.bytes.extend(u16::try_from(value).unwrap_or(u16::MAX).to_be_bytes());
     }
 
-    /// Un numero esteso a partire da `base`: nibble, byte o parola.
+    /// A number extended starting from `base`: nibble, byte or word.
     fn extended(&mut self, value: usize, base: usize) {
         if value < base + 15 {
             self.nibble(value - base);
@@ -271,8 +272,9 @@ impl Output {
         }
     }
 
-    /// Una sequenza: i letterali `literals`, poi la copia `length` alla distanza `distance`, con la
-    /// distanza ripetuta `repeat`. Se `length` è 0 è la fine del flusso, se è 1 non c'è copia.
+    /// A sequence: the literals `literals`, then the copy `length` at distance `distance`, with the
+    /// repeated distance `repeat`. If `length` is 0 it is the end of the stream, if it is 1 there is
+    /// no copy.
     fn sequence(&mut self, literals: &[u8], length: usize, distance: usize, repeat: usize) {
         let kind = match distance {
             _ if length < MIN_LENGTH || distance == repeat => 0b111,
@@ -282,7 +284,7 @@ impl Output {
             _ => 0b110,
         };
         let count = literals.len();
-        // Senza copia, la lunghezza è sempre «di più»: 7.
+        // Without a copy, the length is always "more": 7.
         let short = if length < MIN_LENGTH { 7 } else { (length - MIN_LENGTH).min(7) };
         let token = kind << 5 | count.min(3) << 3 | short;
         self.byte(token);
@@ -312,7 +314,7 @@ impl Output {
     }
 }
 
-/// `data` compresso: il flusso che `unpack` riporta a `data`.
+/// `data` packed: the stream that `unpack` brings back to `data`.
 #[must_use]
 pub fn pack(data: &[u8]) -> Vec<u8> {
     let mut output = Output { bytes: Vec::new(), held: None };
@@ -344,28 +346,28 @@ mod tests {
     use super::unpack::{unpack, unpack_rows};
     use super::*;
 
-    /// Codifica, decodifica e controlla che torni uguale; dice quanti byte pesa.
+    /// Encodes, decodes and checks that it comes back the same; says how many bytes it weighs.
     fn round_trip(data: &[u8]) -> usize {
         let packed = pack(data);
         let mut out = vec![0xAA; data.len()];
         assert_eq!(unpack(&packed, &mut out), Some(data.len()));
         assert_eq!(out, data);
-        assert_eq!(by_rows(&packed, 64, ROWS_BUFFER), Some(data.to_vec()), "riga per riga");
+        assert_eq!(by_rows(&packed, 64, ROWS_BUFFER), Some(data.to_vec()), "row by row");
         packed.len()
     }
 
-    /// Un buffer per [`unpack_rows`] che basta sempre: 64 KB di finestra, la sequenza più lunga,
-    /// 65 535 letterali e una copia di 65 535 byte, e qualche riga.
+    /// A buffer for [`unpack_rows`] that is always enough: 64 KB of window, the longest sequence,
+    /// 65 535 literals and a copy of 65 535 bytes, and a few rows.
     const ROWS_BUFFER: usize = 3 * 65_536 + 64 * 4;
 
-    /// Decodifica riga per riga con un buffer di `buffer` byte e righe di `row`: le righe in
-    /// ordine, attaccate, o nulla.
+    /// Decodes row by row with a buffer of `buffer` bytes and rows of `row`: the rows in order,
+    /// joined, or nothing.
     fn by_rows(packed: &[u8], row: usize, buffer: usize) -> Option<Vec<u8>> {
         let mut buffer = vec![0x55; buffer];
         let mut out = Vec::new();
         let mut next = 0;
         let written = unpack_rows(packed, &mut buffer, row, |index, bytes| {
-            assert_eq!(index, next, "le righe arrivano in ordine");
+            assert_eq!(index, next, "the rows arrive in order");
             next += 1;
             out.extend_from_slice(bytes);
         })?;
@@ -377,18 +379,18 @@ mod tests {
     fn rows_need_a_buffer_longer_than_the_window_and_every_sequence() {
         let data = [noise(300, 256, 1), noise(300, 256, 1)].concat();
         let packed = pack(&data);
-        assert_eq!(by_rows(&packed, 0, 4), None, "righe vuote");
-        assert_eq!(by_rows(&packed, 16, 0), None, "buffer vuoto");
-        assert_eq!(by_rows(&packed, 7, 7 * 99).map(|out| out == data), Some(true), "tutto nel buffer");
-        assert_eq!(by_rows(&packed, 16, 30), None, "il buffer non tiene una sequenza");
-        assert_eq!(by_rows(&packed, 16, 16 * 8), None, "la copia viene da più indietro del buffer");
-        assert_eq!(by_rows(&packed[..packed.len() - 1], 64, ROWS_BUFFER), None, "il flusso finisce prima");
+        assert_eq!(by_rows(&packed, 0, 4), None, "empty rows");
+        assert_eq!(by_rows(&packed, 16, 0), None, "empty buffer");
+        assert_eq!(by_rows(&packed, 7, 7 * 99).map(|out| out == data), Some(true), "all in the buffer");
+        assert_eq!(by_rows(&packed, 16, 30), None, "the buffer does not hold a sequence");
+        assert_eq!(by_rows(&packed, 16, 16 * 8), None, "the copy comes from further back than the buffer");
+        assert_eq!(by_rows(&packed[..packed.len() - 1], 64, ROWS_BUFFER), None, "the stream ends early");
     }
 
     #[test]
     fn rows_longer_than_the_buffer_move_the_window_back_and_go_on() {
-        // 300 KB di rumore poco vario, con copie a ogni distanza fino a 64 KB, in righe dispari:
-        // il buffer di poco più di due finestre si sposta più volte.
+        // 300 KB of low-variety noise, with copies at every distance up to 64 KB, in odd rows:
+        // the buffer of a little more than two windows moves several times.
         let mut data = noise(300_000, 6, 3);
         for at in (70_000..300_000).step_by(9_001) {
             let back = at - 65_536 + at % 7;
@@ -399,12 +401,12 @@ mod tests {
         assert_eq!(
             by_rows(&packed, 641, 65_536 + 641).map(|out| out == data),
             Some(true),
-            "una riga alla volta"
+            "one row at a time"
         );
-        assert_eq!(by_rows(&packed, 641, 65_536), None, "il buffer tiene solo la finestra");
+        assert_eq!(by_rows(&packed, 641, 65_536), None, "the buffer holds only the window");
     }
 
-    /// Byte pseudocasuali da `0` a `range - 1`, sempre gli stessi.
+    /// Pseudo-random bytes from `0` to `range - 1`, always the same.
     fn noise(length: usize, range: u32, seed: u32) -> Vec<u8> {
         let mut state = seed.wrapping_mul(2_654_435_761) | 1;
         (0..length)
@@ -435,7 +437,7 @@ mod tests {
 
     #[test]
     fn more_than_a_word_of_literals_is_split_into_sequences_without_copies() {
-        // Una sequenza di de Bruijn: ogni coppia di byte compare una volta sola, niente copie.
+        // A de Bruijn sequence: each pair of bytes appears only once, no copies.
         let mut data = Vec::new();
         let byte = |value: u16| u8::try_from(value).unwrap();
         for first in 0..256_u16 {
@@ -456,12 +458,12 @@ mod tests {
             let size = round_trip(&vec![7; length]);
             assert!(size < 16 + length / 10_000, "{length}: {size}");
         }
-        assert!(round_trip(&b"abababababababababababab".repeat(40)) < 20, "una copia a distanza 2");
+        assert!(round_trip(&b"abababababababababababab".repeat(40)) < 20, "a copy at distance 2");
     }
 
     #[test]
     fn every_kind_of_distance_and_the_repeated_one_come_back() {
-        // Un blocco casuale ripetuto a ogni distanza: corta, media, lunga e oltre 8704.
+        // A random block repeated at every distance: short, medium, long and beyond 8704.
         for gap in [5, 31, 32, 33, 200, 511, 512, 513, 700, 8704, 8705, 30_000, 65_536] {
             let block = noise(40, 256, u32::try_from(gap).unwrap());
             let mut data = block.clone();
@@ -470,7 +472,7 @@ mod tests {
             data.truncate(gap + 40);
             round_trip(&data);
         }
-        // La stessa distanza due volte con un letterale diverso in mezzo: la seconda è ripetuta.
+        // The same distance twice with a different literal in between: the second is repeated.
         let mut data = noise(300, 256, 5);
         let copy: Vec<u8> = data[..300].to_vec();
         data.extend(&copy[..100]);
@@ -482,7 +484,7 @@ mod tests {
 
     #[test]
     fn dithered_pixels_pack_well() {
-        // Quattro colori retinati a caso in righe da 640 che si somigliano: come un dipinto.
+        // Four colours dithered at random in rows of 640 that look alike: like a painting.
         let row = noise(640, 4, 11);
         let mut data = Vec::new();
         for line in 0..64 {
@@ -495,7 +497,7 @@ mod tests {
             data.extend(next);
         }
         let (size, length) = (round_trip(&data), data.len());
-        assert!(size < length / 3, "{size} di {length}");
+        assert!(size < length / 3, "{size} of {length}");
     }
 
     #[test]
@@ -504,23 +506,23 @@ mod tests {
         let packed = pack(&data);
         let mut out = vec![0; data.len()];
         for cut in 0..packed.len() {
-            assert_eq!(unpack(&packed[..cut], &mut out), None, "tagliato a {cut}");
-            assert_eq!(by_rows(&packed[..cut], 8, 8 * 64), None, "riga per riga, tagliato a {cut}");
+            assert_eq!(unpack(&packed[..cut], &mut out), None, "cut at {cut}");
+            assert_eq!(by_rows(&packed[..cut], 8, 8 * 64), None, "row by row, cut at {cut}");
         }
-        assert_eq!(unpack(&packed, &mut out[..data.len() - 1]), None, "non ci sta");
-        assert_eq!(unpack(&pack(b"abc"), &mut [0; 2]), None, "i letterali non ci stanno");
-        // Una copia prima dell'inizio: niente letterali, copia di 2 a distanza 1.
+        assert_eq!(unpack(&packed, &mut out[..data.len() - 1]), None, "does not fit");
+        assert_eq!(unpack(&pack(b"abc"), &mut [0; 2]), None, "the literals do not fit");
+        // A copy before the start: no literals, copy of 2 at distance 1.
         assert_eq!(unpack(&[0b0000_0000, 0x00], &mut [0; 4]), None);
         assert_eq!(by_rows(&[0b0000_0000, 0x00], 4, 16), None);
-        // Una distanza ripetuta prima di ogni copia.
+        // A repeated distance before any copy.
         assert_eq!(unpack(&[0b1110_1000, b'a', 0x00], &mut [0; 4]), None);
         assert_eq!(by_rows(&[0b1110_1000, b'a', 0x00], 4, 16), None);
-        // Il flusso finisce dove serve la distanza, di ogni tipo.
+        // The stream ends where the distance is needed, of every kind.
         for stream in
             [&[0b0000_0000][..], &[0b0100_0000], &[0b1000_0000], &[0b1000_0000, 0], &[0b1100_0000, 0]]
         {
             assert_eq!(unpack(stream, &mut [0; 4]), None, "{stream:?}");
-            assert_eq!(by_rows(stream, 4, 16), None, "riga per riga, {stream:?}");
+            assert_eq!(by_rows(stream, 4, 16), None, "row by row, {stream:?}");
         }
     }
 

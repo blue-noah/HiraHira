@@ -1,22 +1,22 @@
-//! Dove gli asset dell'Amiga perdono qualità: ricostruisce, stadio per stadio, la catena che porta
-//! ogni asset dalla sorgente allo schermo hires, con le stesse funzioni di `hirahira-assets amiga`,
-//! e misura ogni passo contro il riferimento ideale e contro lo stadio di prima.
+//! Where the Amiga assets lose quality: rebuilds, stage by stage, the chain that takes
+//! each asset from the source to the hires screen, with the same functions as `hirahira-assets amiga`,
+//! and measures each step against the ideal reference and against the stage before.
 //!
 //! `cargo run --release -p hirahira_assets --example amiga_quality -- assets/art assets/build/amiga
 //! assets/build/amiga-quality`
 //!
-//! Legge i modelli in massima qualità da `<uscita>/masters`, che disegna l'esempio
-//! `amiga_masters` di `hirahira_render`, gli asset scritti in `<asset amiga>` (per verificare che
-//! la catena ricostruita dia gli stessi byte) e scrive in `<uscita>`:
+//! Reads the full-quality masters from `<out>/masters`, which the example
+//! `amiga_masters` of `hirahira_render` draws, the assets written in `<amiga assets>` (to check that
+//! the rebuilt chain gives the same bytes) and writes into `<out>`:
 //!
-//! - `ideals/`: i riferimenti ideali alla misura finale, in colore pieno e con l'alfa;
-//! - `stages/<famiglia>/`: ogni stadio come immagine, e la mappa di calore della sua differenza
-//!   dal riferimento;
-//! - `boards/`: le tavole di confronto, ingrandite al pixel;
-//! - `measures.md` e `measures.csv`: le misure di ogni stadio e la classifica dei passi.
+//! - `ideals/`: the ideal references at the final size, in full colour and with the alpha;
+//! - `stages/<family>/`: each stage as an image, and the heat map of its difference
+//!   from the reference;
+//! - `boards/`: the comparison boards, enlarged to the pixel;
+//! - `measures.md` and `measures.csv`: the measures of each stage and the ranking of the steps.
 //!
-//! I nomi, gli stadi e le misure sono spiegati in `assets/build/amiga-quality/README.md`. Tutto è
-//! deterministico: gli stessi file in ingresso danno gli stessi byte.
+//! The names, the stages and the measures are explained in `assets/build/amiga-quality/README.md`.
+//! Everything is deterministic: the same input files give the same bytes.
 
 #![allow(
     clippy::cast_possible_truncation,
@@ -24,7 +24,7 @@
     clippy::cast_precision_loss,
     clippy::cast_possible_wrap,
     clippy::too_many_lines,
-    reason = "misure e coordinate di immagini piccole; un esempio che si legge dall'alto in basso"
+    reason = "measures and coordinates of small images; an example read from top to bottom"
 )]
 
 use std::fmt::Write as _;
@@ -52,39 +52,38 @@ use image::imageops::FilterType;
 use image::{RgbImage, RgbaImage};
 
 #[path = "../../../amiga/hirahira-amiga/src/unpack.rs"]
-#[allow(dead_code, reason = "qui basta unpack: unpack_rows serve al gioco e si prova in pack.rs")]
+#[allow(dead_code, reason = "unpack is enough here: unpack_rows is for the game and is tested in pack.rs")]
 mod unpack;
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
 const WIDTH: usize = SCREEN_WIDTH as usize;
 const HEIGHT: usize = SCREEN_HEIGHT as usize;
-/// Il lato di una cella dei fiori.
+/// The side of a flower cell.
 const SIDE: usize = BLOSSOM_CELL as usize;
-/// Il lato di una tessera dei modelli in massima qualità: sedici celle.
+/// The side of a tile of the full-quality masters: sixteen cells.
 const MASTER: u32 = 16 * BLOSSOM_CELL as u32;
-/// Le righe della tavola dei fiori: i sei fotogrammi.
+/// The rows of the flower sheet: the six frames.
 const FRAMES: usize = 6;
-/// I nomi dei fotogrammi, per le tabelle.
-const FRAME_NAMES: [&str; FRAMES] =
-    ["aperto", "aperto 2/3", "aperto 1/3", "bocciolo", "girato 30°", "girato 60°"];
-/// I colori della coppia nel banco degli sprite (`PAIR_SLOTS` di `sprites.rs`).
+/// The frame names, for the tables.
+const FRAME_NAMES: [&str; FRAMES] = ["open", "open 2/3", "open 1/3", "bud", "turned 30°", "turned 60°"];
+/// The colours of the pair in the sprite bank (`PAIR_SLOTS` in `sprites.rs`).
 const PAIR_SLOTS: usize = 13;
-/// I colori riservati dello sboccio (`BLOOM_COUNT` di `copper.rs` del gioco).
+/// The reserved bloom colours (`BLOOM_COUNT` in the game's `copper.rs`).
 const BLOOM_SLOTS: usize = 8;
-/// La parte dei pixel da cui un colore conta per i toni di un fiore (`tones_of` di `app.rs`).
+/// The share of pixels from which a colour counts for the tones of a flower (`tones_of` in `app.rs`).
 const TONE_SHARE: u32 = 3;
-/// La riga del campo da cui si mettono i fiori sul dipinto per lo stadio dello schermo.
+/// The field row from which the flowers are put on the painting for the screen stage.
 const SCREEN_ROW: usize = 3;
-/// L'alfa da cui un pixel conta nelle misure.
+/// The alpha from which a pixel counts in the measures.
 const COUNTED: f32 = 0.01;
-/// La matrice di Bayer 4 × 4, per la retinatura ordinata.
+/// The 4 × 4 Bayer matrix, for ordered dithering.
 const BAYER: [[u8; 4]; 4] = [[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]];
 
 // ---------------------------------------------------------------------------------------------
-// Le immagini
+// Images
 
-/// Un'immagine in luce lineare con l'alfa premoltiplicata.
+/// An image in linear light with premultiplied alpha.
 #[derive(Clone, Debug, PartialEq)]
 struct Picture {
     width: usize,
@@ -103,7 +102,7 @@ impl Picture {
         Self { width, height, pixels }
     }
 
-    /// Da sRGB a 8 bit con l'alfa non premoltiplicata.
+    /// From 8-bit sRGB with the alpha not premultiplied.
     fn from_rgba(image: &RgbaImage) -> Self {
         let pixels = image
             .pixels()
@@ -125,7 +124,7 @@ impl Picture {
         self.pixels.iter().zip(under).map(|(pixel, under)| over(*pixel, *under)).collect()
     }
 
-    /// sRGB a 8 bit con l'alfa non premoltiplicata, per salvarla.
+    /// 8-bit sRGB with the alpha not premultiplied, to save it.
     fn rgba(&self) -> RgbaImage {
         let pixels = self
             .pixels
@@ -157,13 +156,13 @@ impl Picture {
         }
     }
 
-    /// Una tessera tonda ridotta di `factor` con l'area esatta, stretta di 15/16 come le celle.
+    /// A round tile reduced by `factor` with the exact area, narrowed by 15/16 like the cells.
     fn boxed(&self, factor: usize) -> Self {
         self.squeezed(factor, Filter::Area)
     }
 
-    /// Una tessera tonda ridotta di `factor` con il filtro `filter`, stretta di 15/16 come le
-    /// celle ([`shrink_tile`]).
+    /// A round tile reduced by `factor` with the filter `filter`, narrowed by 15/16 like the
+    /// cells ([`shrink_tile`]).
     fn squeezed(&self, factor: usize, filter: Filter) -> Self {
         let side = self.width / factor;
         let pixels = shrink_tile(&self.pixels, self.width as u32, side as u16, filter);
@@ -225,38 +224,38 @@ fn save_rgb(path: &Path, image: &RgbImage) -> Result<()> {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Le famiglie, gli stadi e le misure
+// Families, stages and measures
 
-/// Uno stadio della catena di una famiglia.
+/// A stage of a family's chain.
 struct Stage {
-    /// Il nome del file, con il numero dello stadio.
+    /// The file name, with the stage number.
     slug: String,
-    /// L'etichetta nelle tavole, corta.
+    /// The label on the boards, short.
     label: String,
-    /// Che cosa fa questo passo, per le tabelle.
+    /// What this step does, for the tables.
     what: String,
     picture: Picture,
-    /// Lo sfondo su cui si vede lo stadio.
+    /// The background the stage is seen on.
     under: Vec<[f32; 3]>,
-    /// Lo sfondo su cui si vede il riferimento quando lo si confronta con questo stadio.
+    /// The background the reference is seen on when it is compared with this stage.
     ideal_under: Vec<[f32; 3]>,
-    /// Lo stadio di prima, se c'è.
+    /// The stage before, if any.
     previous: Option<usize>,
-    /// Vero per i passi della catena vera, falso per le varianti che si propongono.
+    /// True for the steps of the real chain, false for the proposed variants.
     chain: bool,
-    /// Vero per i passi voluti: cambiano l'immagine apposta (il velo, il contorno, il ritocco).
+    /// True for the intended steps: they change the image on purpose (the veil, the outline, the retouch).
     deliberate: bool,
 }
 
-/// Una famiglia di asset: gli stadi, il primo è il riferimento ideale.
+/// A family of assets: the stages, the first is the ideal reference.
 struct Family {
     name: String,
     title: String,
     stages: Vec<Stage>,
-    /// I pixel che contano nelle misure; se manca, quelli che hanno alfa in qualche stadio.
+    /// The pixels that count in the measures; if missing, those that have alpha in some stage.
     counted: Option<Vec<bool>>,
-    /// Le tavole: nome, ingrandimento, stadi da mostrare, stadi di cui mostrare la mappa di
-    /// calore e i ritagli (nome, x, y, larghezza, altezza).
+    /// The boards: name, enlargement, stages to show, stages whose heat map to show
+    /// and the crops (name, x, y, width, height).
     boards: Vec<Board>,
 }
 
@@ -268,7 +267,7 @@ struct Board {
     crops: Vec<(String, [usize; 4])>,
 }
 
-/// Le misure di uno stadio.
+/// The measures of a stage.
 #[derive(Clone)]
 struct Measure {
     family: String,
@@ -277,7 +276,7 @@ struct Measure {
     what: String,
     ideal: Summary,
     previous: Option<Summary>,
-    /// Di quanto cresce la differenza media dal riferimento rispetto allo stadio di prima.
+    /// How much the mean difference from the reference grows compared with the stage before.
     marginal: Option<f32>,
     colours: usize,
     zones: [ZoneLoss; 4],
@@ -306,7 +305,7 @@ fn stage(
     }
 }
 
-/// Misura gli stadi di una famiglia, ne scrive le immagini e le tavole.
+/// Measures the stages of a family, writes their images and boards.
 fn analyse(family: &Family, out: &Path) -> Result<Vec<Measure>> {
     let ideal = &family.stages[0];
     let width = ideal.picture.width;
@@ -385,9 +384,9 @@ const INK: Rgb = [232, 228, 218];
 const DIM: Rgb = [150, 146, 140];
 const BACK: Rgb = [28, 27, 26];
 
-/// Una tavola: in alto il titolo e la scala del calore, poi per ogni ritaglio una riga con gli
-/// stadi da sinistra a destra e le mappe di calore, ciascuno con la differenza media dal
-/// riferimento nel ritaglio.
+/// A board: at the top the title and the heat scale, then for each crop a row with the
+/// stages from left to right and the heat maps, each with the mean difference from the
+/// reference in the crop.
 fn draw_board(
     family: &Family,
     board: &Board,
@@ -407,7 +406,7 @@ fn draw_board(
             board
                 .heats
                 .iter()
-                .map(|&index| (format!("calore {}", family.stages[index].label), None, Some(index))),
+                .map(|&index| (format!("heat {}", family.stages[index].label), None, Some(index))),
         )
         .collect();
     let tile_width = board.crops.iter().map(|(_, [_, _, w, _])| *w as u32 * scale).max().unwrap_or(0);
@@ -423,11 +422,11 @@ fn draw_board(
     let image_height = title_height + 7 * label + gap + row_heights.iter().sum::<u32>();
     let mut image = RgbImage::from_pixel(image_width.max(600), image_height, image::Rgb(BACK));
     write(&mut image, (gap, gap), &family.title, 3, INK);
-    // La scala del calore.
+    // The heat scale.
     let mut x = gap;
     let y = gap + 7 * 3 + gap;
-    write(&mut image, (x, y), "calore: ΔE oklab x100", label, DIM);
-    x += text_width("calore: ΔE oklab x100 ", label);
+    write(&mut image, (x, y), "heat: ΔE oklab x100", label, DIM);
+    x += text_width("heat: ΔE oklab x100 ", label);
     for (value, colour) in HEAT {
         for dy in 0..7 * label {
             for dx in 0..7 * label {
@@ -439,7 +438,7 @@ fn draw_board(
         write(&mut image, (x, y), &text, label, DIM);
         x += text_width(&text, label) + 10;
     }
-    // Le intestazioni delle colonne.
+    // The column headers.
     let mut y = title_height;
     for (index, (name, _, _)) in columns.iter().enumerate() {
         write(&mut image, (gap + index as u32 * (column_width + gap), y), name, label, INK);
@@ -471,7 +470,7 @@ fn draw_board(
                 }
             }
             let caption = if source == 0 && stage.is_some() {
-                "riferimento".to_owned()
+                "reference".to_owned()
             } else {
                 format!("ΔE {:.1}", total.0 / total.1.max(1) as f32)
             };
@@ -483,9 +482,9 @@ fn draw_board(
 }
 
 // ---------------------------------------------------------------------------------------------
-// Le sorgenti
+// Sources
 
-/// Un dipinto riletto da un `.hhp`: i colori 0–23, gli insiemi e gli indici.
+/// A painting read back from a `.hhp`: colours 0–23, the sets and the indices.
 struct Hhp {
     statics: Vec<Rgb>,
     sets: Vec<Vec<Rgb>>,
@@ -504,7 +503,7 @@ impl Hhp {
     fn read(path: &Path) -> Result<Self> {
         let file = std::fs::read(path)?;
         if &file[..4] != b"HHPN" || word(&file, 4) != 1 {
-            return Err(format!("{}: non è un HHPN 1", path.display()).into());
+            return Err(format!("{}: not an HHPN 1", path.display()).into());
         }
         let colour = |at: usize| [file[at], file[at + 1], file[at + 2]];
         let statics = (0..24).map(|index| colour(24 + 3 * index)).collect();
@@ -513,7 +512,7 @@ impl Hhp {
             .collect();
         let mut pixels = vec![0; WIDTH * HEIGHT];
         if unpack::unpack(&file[912..912 + long(&file, 20)], &mut pixels) != Some(pixels.len()) {
-            return Err(format!("{}: il flusso non si decodifica", path.display()).into());
+            return Err(format!("{}: the stream does not decode", path.display()).into());
         }
         Ok(Self { statics, sets, pixels })
     }
@@ -532,7 +531,7 @@ impl Hhp {
     }
 }
 
-/// La tessera (`column`, `row`) di un modello in massima qualità.
+/// The tile (`column`, `row`) of a full-quality master.
 fn tile(master: &RgbaImage, column: u32, row: u32) -> Picture {
     let cut = image::imageops::crop_imm(master, column * MASTER, row * MASTER, MASTER, MASTER).to_image();
     Picture::from_rgba(&cut)
@@ -542,14 +541,14 @@ fn has_alpha(picture: &Picture) -> bool {
     picture.pixels.iter().any(|pixel| pixel[3] > 0.0)
 }
 
-/// Il dipinto di una stagione, a colori pieni: ridotto, con il velo e l'ombra, e la montatura.
+/// A season's painting, in full colour: reduced, with the veil and the shadow, and the mount.
 struct Screen {
     name: String,
-    /// Il dipinto tagliato, a piena risoluzione, in luce lineare, e le sue misure.
+    /// The cropped painting, at full resolution, in linear light, and its size.
     cut: (Vec<[f32; 3]>, usize, usize),
-    /// Il taglio nel dipinto originale: x, y, larghezza, altezza, e le misure dell'originale.
+    /// The crop in the original painting: x, y, width, height, and the size of the original.
     crop: ([u32; 4], (u32, u32)),
-    /// I colori unici del dipinto originale.
+    /// The unique colours of the original painting.
     original_colours: usize,
     reduced: Vec<[f32; 3]>,
     shaded: Vec<[f32; 3]>,
@@ -559,8 +558,8 @@ struct Screen {
 }
 
 impl Screen {
-    /// Il colore che il riferimento vuole in ogni pixel: il dipinto con il velo, la montatura nei
-    /// suoi colori, inchiostro e carta nei colori fissi.
+    /// The colour the reference wants in each pixel: the painting with the veil, the mount in its
+    /// own colours, ink and paper in the fixed colours.
     fn ideal(&self) -> Vec<[f32; 3]> {
         self.targets
             .iter()
@@ -573,7 +572,7 @@ impl Screen {
             .collect()
     }
 
-    /// Il colore medio del velo sopra il campo, in luce lineare: lo sfondo dei fiori nelle misure.
+    /// The mean colour of the veil over the field, in linear light: the flowers' background in the measures.
     fn veil(&self) -> [f32; 3] {
         let mut sum = [0.0_f64; 3];
         let mut count = 0.0;
@@ -595,19 +594,19 @@ impl Screen {
 fn main() -> Result<()> {
     let arguments: Vec<String> = std::env::args().skip(1).collect();
     let [art, build, out] = arguments.as_slice() else {
-        return Err("uso: amiga_quality <art> <asset amiga> <uscita>".into());
+        return Err("usage: amiga_quality <art> <amiga assets> <out>".into());
     };
     let (art, build, out) = (PathBuf::from(art), PathBuf::from(build), PathBuf::from(out));
     let masters_dir = out.join("masters");
     let mut measures = Vec::new();
     let mut notes = String::new();
 
-    // Le sorgenti dei fiori: i modelli da 1280 ridotti come fa l'esportatore.
+    // The flower sources: the 1280 masters reduced as the exporter does.
     let masters = Masters::open(&art.join("amiga").join("masters"))?;
     let models = masters.shrink(BLOSSOM_CELL, BLOSSOM_FILTER, Frost::Retouched)?;
     let frost_tones = blossoms::retouch(&models[0].1.frost(), BLOSSOM_CELL);
 
-    // I dipinti: ridotti, velati, con la montatura, e quelli scritti.
+    // The paintings: reduced, veiled, with the mount, and the written ones.
     let shifts = shifts(&art)?;
     let mount = mount();
     let mut screens = Vec::new();
@@ -642,8 +641,8 @@ fn main() -> Result<()> {
             hhp,
         });
     }
-    // Le celle a pieno colore sopra il campo della stagione, i loro colori fissi e le tavole,
-    // verificate contro i file scritti.
+    // The full-colour cells over the season's field, their fixed colours and the sheets,
+    // checked against the written files.
     let backings: Vec<Backing> = seasons()
         .iter()
         .map(|season| {
@@ -662,8 +661,8 @@ fn main() -> Result<()> {
         let same = std::fs::read(build.join(format!("blossoms-{season}.hhs")))? == sheet.chunky();
         writeln!(
             notes,
-            "- `blossoms-{season}.hhs` ricostruito dalla catena: {}",
-            if same { "uguale byte per byte" } else { "DIVERSO" }
+            "- `blossoms-{season}.hhs` rebuilt by the chain: {}",
+            if same { "identical byte for byte" } else { "DIFFERENT" }
         )?;
         sheets.push(sheet);
     }
@@ -672,7 +671,7 @@ fn main() -> Result<()> {
     }
     let screen_of = |season: &str| screens.iter().find(|screen| screen.name == format!("garden-{season}"));
 
-    // I fiori, stagione per stagione.
+    // The flowers, season by season.
     let mut ideals = Vec::new();
     let mut frame_rows: Vec<(String, [[f32; FRAMES]; 3])> = Vec::new();
     let mut slot_rows: Vec<String> = Vec::new();
@@ -680,7 +679,7 @@ fn main() -> Result<()> {
     let mut step_rows: Vec<String> = Vec::new();
     let mut variant_rows: Vec<String> = Vec::new();
     for (index, (season, cells)) in models.iter().enumerate() {
-        let screen = screen_of(season).ok_or("manca il dipinto della stagione")?;
+        let screen = screen_of(season).ok_or("the season's painting is missing")?;
         let catalogue =
             image::open(masters_dir.join(format!("blossoms-{season}-catalogue.png")))?.into_rgba8();
         let amiga = image::open(masters_dir.join(format!("blossoms-{season}-amiga.png")))
@@ -707,8 +706,8 @@ fn main() -> Result<()> {
             ideals.push(("frost".to_owned(), tile(&catalogue, 0, 6).lanczos(16)));
         }
         let model = shrunk_picture(cells).crop(0, 0, size, size);
-        // Le celle a pieno colore senza il contorno: la maschera decisa sullo sfondo, le
-        // mezzetinte.
+        // The full-colour cells without the outline: the mask decided on the background, the
+        // halftones.
         let full = &cells_all[index].1;
         let flower_at = |at: usize| match full.pixels[(at / size) * full.width() + at % size] {
             Pixel::Flower(colour) => Some(colour),
@@ -746,7 +745,7 @@ fn main() -> Result<()> {
                 })
                 .collect(),
         };
-        // Il banco degli sprite: per ogni posto, con ogni compagno, i 13 colori della coppia.
+        // The sprite bank: for each place, with each partner, the 13 colours of the pair.
         let shifted: Vec<Rgb> = std::iter::once([0; 3])
             .chain(statics[index].iter().copied())
             .chain(std::iter::repeat_n([0; 3], 64 - 25))
@@ -831,7 +830,7 @@ fn main() -> Result<()> {
                 worst.0,
                 names[worst.1]
             ));
-            // Lo sboccio: i fiori aperti del gruppo in 8 colori, da soli e con un altro tipo.
+            // The bloom: the group's open flowers in 8 colours, alone and with another kind.
             let alone = merge(&usage(slot, 0..1), BLOOM_SLOTS, distance);
             let alone_pixels = remap(slot, 0..1, &alone);
             let mut worst_pair = (0.0_f32, 0, Vec::new());
@@ -861,7 +860,7 @@ fn main() -> Result<()> {
                 names[worst_pair.1]
             ));
         }
-        // Lo schermo: i fiori sopra il dipinto dello schermo, dalla riga SCREEN_ROW del campo.
+        // The screen: the flowers over the screen painting, from field row SCREEN_ROW.
         let (left, top) = (FIELD.x as usize, FIELD.y as usize + SCREEN_ROW * SIDE);
         let region = |colours: &[[f32; 3]]| -> Vec<[f32; 3]> {
             (0..size * size).map(|at| colours[(top + at / size) * WIDTH + left + at % size]).collect()
@@ -870,8 +869,8 @@ fn main() -> Result<()> {
         let full = region(&screen.shaded);
         let mut on_screen = stage(
             "08-screen",
-            "schermo",
-            "sul dipinto dello schermo, con i colori del copper",
+            "screen",
+            "on the screen painting, with the copper colours",
             outlined.clone(),
             &region(&amiga_screen),
             Some(6),
@@ -879,8 +878,8 @@ fn main() -> Result<()> {
         on_screen.ideal_under = full;
         let mut outline_stage = stage(
             "06-outline",
-            "contorno",
-            "contorno di 2 pixel a destra e sotto (il file `.hhs`)",
+            "outline",
+            "2-pixel outline on the right and below (the `.hhs` file)",
             outlined.clone(),
             &under,
             Some(5),
@@ -888,8 +887,8 @@ fn main() -> Result<()> {
         outline_stage.deliberate = true;
         let mut simplified = stage(
             "01-amiga-rig",
-            "rig amiga",
-            "rig semplificati per l'Amiga (5 fiori), Lanczos a 40",
+            "amiga rig",
+            "rigs simplified for the Amiga (5 flowers), Lanczos to 40",
             simple,
             &under,
             Some(0),
@@ -897,46 +896,53 @@ fn main() -> Result<()> {
         simplified.deliberate = true;
         let bank_stage = stage(
             "07-sprite-bank",
-            "banco sprite",
-            "la coppia che cade: 13 colori del banco degli sprite, col compagno peggiore",
+            "sprite bank",
+            "the falling pair: 13 colours of the sprite bank, with the worst partner",
             banked,
             &under,
             Some(6),
         );
         let family = Family {
             name: format!("blossoms-{season}"),
-            title: format!("Fiori, {season}: dal rig allo schermo"),
+            title: format!("Flowers, {season}: from the rig to the screen"),
             stages: vec![
                 stage(
                     "00-ideal",
-                    "ideale",
-                    "rig del catalogo a 640 px con le pennellate, Lanczos a 40",
+                    "ideal",
+                    "catalogue rig at 640 px with the brush strokes, Lanczos to 40",
                     ideal.clone(),
                     &under,
                     None,
                 ),
                 simplified,
-                stage("02-box-from-640", "box da 640", "filtro box invece di Lanczos", boxed, &under, Some(1)),
+                stage(
+                    "02-box-from-640",
+                    "box from 640",
+                    "box filter instead of Lanczos",
+                    boxed,
+                    &under,
+                    Some(1),
+                ),
                 stage(
                     "03-master",
-                    "modello 1280",
-                    "modello a 1280 px con 4 campioni per pixel, ridotto a 40 col filtro della catena",
+                    "master 1280",
+                    "master at 1280 px with 4 samples per pixel, reduced to 40 with the chain's filter",
                     model,
                     &under,
                     Some(2),
                 ),
                 stage(
                     "04-alpha",
-                    "alfa a 1 bit",
-                    "alfa a 1 bit decisa sullo sfondo, con le mezzetinte verso lo sfondo",
+                    "1-bit alpha",
+                    "1-bit alpha decided on the background, with halftones towards the background",
                     threshold,
                     &under,
                     Some(3),
                 ),
                 stage(
                     "05-fixed-colours",
-                    "24 colori fissi",
-                    "colore più vicino in Oklab tra i 24 fissi della stagione",
+                    "24 fixed colours",
+                    "nearest colour in Oklab among the season's 24 fixed ones",
                     fixed,
                     &under,
                     Some(4),
@@ -961,15 +967,12 @@ fn main() -> Result<()> {
                     scale: 4,
                     stages: vec![0, 3, 6],
                     heats: vec![6],
-                    crops: vec![(
-                        "righe: aperto, 2/3, 1/3, bocciolo, 30°, 60°".to_owned(),
-                        [0, 0, size, size],
-                    )],
+                    crops: vec![("rows: open, 2/3, 1/3, bud, 30°, 60°".to_owned(), [0, 0, size, size])],
                 },
             ],
         };
         let found = analyse(&family, &out)?;
-        // Per fiore: la differenza di ogni passo dallo stadio di prima, su tutti i fotogrammi.
+        // Per flower: the difference of each step from the stage before, over all the frames.
         let seen: Vec<Vec<Lab>> =
             family.stages.iter().map(|stage| labs(&stage.picture.composite(&under))).collect();
         for (slot, name) in names.iter().enumerate().take(6) {
@@ -995,7 +998,7 @@ fn main() -> Result<()> {
                 step(0, 6),
             ));
         }
-        // Per fotogramma: la differenza media dal riferimento di tre stadi.
+        // Per frame: the mean difference from the reference of three stages.
         let ideal_lab = labs(&ideal.composite(&under));
         let mut rows = [[0.0_f32; FRAMES]; 3];
         for (which, picture) in
@@ -1015,26 +1018,26 @@ fn main() -> Result<()> {
         frame_rows.push((season.clone(), rows));
         measures.extend(found);
         ideals.push((format!("blossoms-{season}"), ideal.clone()));
-        // Lo sboccio.
+        // The bloom.
         let open = |picture: &Picture| picture.crop(0, 0, size, SIDE);
         let bloom_under = vec![screen.veil(); size * SIDE];
         let alone = stage(
             "02-bloom-one-kind",
-            "sboccio 1 tipo",
-            "i fiori aperti di un tipo negli 8 colori dello sboccio",
+            "bloom 1 kind",
+            "the open flowers of one kind in the 8 bloom colours",
             bloom_alone,
             &bloom_under,
             Some(1),
         );
         let family = Family {
             name: format!("bloom-{season}"),
-            title: format!("Sboccio, {season}: i fiori aperti negli 8 colori riservati"),
+            title: format!("Bloom, {season}: the open flowers in the 8 reserved colours"),
             stages: vec![
-                stage("00-ideal", "ideale", "rig del catalogo, aperto", open(&ideal), &bloom_under, None),
+                stage("00-ideal", "ideal", "catalogue rig, open", open(&ideal), &bloom_under, None),
                 stage(
                     "01-outline",
-                    "nel campo",
-                    "il fiore aperto del file `.hhs`",
+                    "in the field",
+                    "the open flower of the `.hhs` file",
                     open(&outlined),
                     &bloom_under,
                     None,
@@ -1042,8 +1045,8 @@ fn main() -> Result<()> {
                 alone,
                 stage(
                     "03-bloom-two-kinds",
-                    "sboccio 2 tipi",
-                    "due tipi negli 8 colori, col compagno peggiore",
+                    "bloom 2 kinds",
+                    "two kinds in the 8 colours, with the worst partner",
                     bloom_pair,
                     &bloom_under,
                     Some(1),
@@ -1063,13 +1066,13 @@ fn main() -> Result<()> {
         measures.extend(analyse(&family, &out)?);
     }
 
-    // La brina del gioco e la brina semplice proposta: stessa catena.
+    // The game's frost and the proposed simple frost: same chain.
     let spring = &models[0];
     let catalogue =
         image::open(masters_dir.join(format!("blossoms-{}-catalogue.png", spring.0)))?.into_rgba8();
     let mut frosts = vec![(
         "frost".to_owned(),
-        "Brina: dal rig FROST allo schermo".to_owned(),
+        "Frost: from the FROST rig to the screen".to_owned(),
         "rig FROST",
         tile(&catalogue, 0, 6),
         spring.1.frost(),
@@ -1085,7 +1088,7 @@ fn main() -> Result<()> {
         let outlined = simple[0].1.cells(&tones, &backings[0]).sheet(&palette);
         frosts.push((
             "frost-simple".to_owned(),
-            "Brina semplice (proposta, `--frost simple`): dal rig semplice allo schermo".to_owned(),
+            "Simple frost (proposal, `--frost simple`): from the simple rig to the screen".to_owned(),
             "rig FROST_SIMPLE",
             Picture::from_rgba(&image::open(&simple_master)?.into_rgba8()),
             frost,
@@ -1094,7 +1097,7 @@ fn main() -> Result<()> {
         ));
     }
     for (name, title, rig_name, master, frost, tones, sheet) in frosts {
-        let screen = screen_of(&spring.0).ok_or("manca il dipinto della primavera")?;
+        let screen = screen_of(&spring.0).ok_or("the spring painting is missing")?;
         let under = vec![screen.veil(); SIDE * SIDE];
         let model = Picture { width: SIDE, height: SIDE, pixels: frost };
         let threshold = threshold_picture(&model);
@@ -1128,8 +1131,8 @@ fn main() -> Result<()> {
         };
         let mut on_screen = stage(
             "06-screen",
-            "schermo",
-            "sul dipinto dello schermo",
+            "screen",
+            "on the screen painting",
             outlined.clone(),
             &region(&screen.hhp.screen()),
             Some(5),
@@ -1137,8 +1140,8 @@ fn main() -> Result<()> {
         on_screen.ideal_under = region(&screen.shaded);
         let mut retouch = stage(
             "04-retouch",
-            "ritocco 3 toni",
-            "ritocco: luminosità smussata, 3 toni di ghiaccio, cristalli bianchi",
+            "3-tone retouch",
+            "retouch: smoothed lightness, 3 ice tones, white crystals",
             retouched,
             &under,
             Some(3),
@@ -1146,8 +1149,8 @@ fn main() -> Result<()> {
         retouch.deliberate = true;
         let mut outline_stage = stage(
             "05-outline",
-            "contorno",
-            "contorno nell'ombra (il file `.hhs`)",
+            "outline",
+            "outline in the shadow (the `.hhs` file)",
             outlined,
             &under,
             Some(4),
@@ -1159,29 +1162,29 @@ fn main() -> Result<()> {
             stages: vec![
                 stage(
                     "00-ideal",
-                    "ideale",
-                    &format!("{rig_name} a 640 px, Lanczos a 40"),
+                    "ideal",
+                    &format!("{rig_name} at 640 px, Lanczos to 40"),
                     master.lanczos(16),
                     &under,
                     None,
                 ),
                 stage(
                     "01-box-from-640",
-                    "box da 640",
-                    "filtro box invece di Lanczos",
+                    "box from 640",
+                    "box filter instead of Lanczos",
                     master.boxed(16),
                     &under,
                     Some(0),
                 ),
                 stage(
                     "02-master",
-                    "modello 1280",
-                    "modello a 1280 px, ridotto a 40 col filtro della brina",
+                    "master 1280",
+                    "master at 1280 px, reduced to 40 with the frost filter",
                     model,
                     &under,
                     Some(1),
                 ),
-                stage("03-alpha-threshold", "alfa a soglia", "alfa a 1 bit", threshold, &under, Some(2)),
+                stage("03-alpha-threshold", "threshold alpha", "1-bit alpha", threshold, &under, Some(2)),
                 retouch,
                 outline_stage,
                 on_screen,
@@ -1192,27 +1195,27 @@ fn main() -> Result<()> {
                 scale: 8,
                 stages: (0..7).collect(),
                 heats: vec![3, 4, 6],
-                crops: vec![("bocciolo con la brina".to_owned(), [0, 0, SIDE, SIDE])],
+                crops: vec![("bud with the frost".to_owned(), [0, 0, SIDE, SIDE])],
             }],
         };
         measures.extend(analyse(&family, &out)?);
     }
 
-    // Le sagome di atterraggio: il desktop le disegna come sagome velate, l'Amiga come quadrati
-    // nel tono chiaro del fiore.
+    // The landing ghosts: the desktop draws them as veiled ghosts, the Amiga as squares
+    // in the flower's light tone.
     {
         let size = 6 * SIDE;
         let mut ideal = Picture::empty(size, 4 * SIDE);
         let mut square = Picture::empty(size, 4 * SIDE);
         let mut under = vec![[0.0; 3]; size * 4 * SIDE];
         for (index, (season, _)) in models.iter().enumerate() {
-            let screen = screen_of(season).ok_or("manca un dipinto")?;
+            let screen = screen_of(season).ok_or("a painting is missing")?;
             let ghosts = image::open(masters_dir.join(format!("ghosts-{season}.png")))?.into_rgba8();
             let sheet = &sheets[index];
             let sheet_width = usize::from(sheet.width());
             for slot in 0..6 {
                 ideal.paste(slot * SIDE, index * SIDE, &tile(&ghosts, slot as u32, 0).lanczos(16));
-                // Il tono chiaro: tra i colori di almeno il 3 % dei pixel aperti, il più luminoso.
+                // The light tone: among the colours of at least 3 % of the open pixels, the lightest.
                 let mut counts = [0_u32; 24];
                 for y in 0..SIDE {
                     for x in slot * SIDE..(slot + 1) * SIDE {
@@ -1241,8 +1244,8 @@ fn main() -> Result<()> {
         }
         let mut amiga = stage(
             "01-square",
-            "quadrato amiga",
-            "quadrato di 2 pixel nel tono chiaro del fiore, sullo sprite",
+            "amiga square",
+            "2-pixel square in the flower's light tone, on the sprite",
             square,
             &under,
             Some(0),
@@ -1250,12 +1253,12 @@ fn main() -> Result<()> {
         amiga.deliberate = true;
         let family = Family {
             name: "ghosts".to_owned(),
-            title: "Sagome di atterraggio: desktop e Amiga".to_owned(),
+            title: "Landing ghosts: desktop and Amiga".to_owned(),
             stages: vec![
                 stage(
                     "00-ideal",
-                    "sagoma desktop",
-                    "sagoma del desktop a 640 px, Lanczos a 40",
+                    "desktop ghost",
+                    "desktop ghost at 640 px, Lanczos to 40",
                     ideal,
                     &under,
                     None,
@@ -1278,17 +1281,17 @@ fn main() -> Result<()> {
         measures.extend(analyse(&family, &out)?);
     }
 
-    // Le cifre: i tratti a pennello in grande, poi i tre toni dell'inchiostro.
+    // The digits: the brush strokes in large, then the three ink tones.
     {
         let height = hirahira_assets::amiga::layout::DIGIT_HEIGHT.cast_unsigned();
         let small = digits::sheet(height);
-        // In grande con il margine in proporzione: la cella grande è la piccola × 16.
+        // In large with the margin in proportion: the large cell is the small one × 16.
         let big = digits::padded(height * 16, 2 * 16);
         let written = std::fs::read(build.join("digits.hhs"))?;
         writeln!(
             notes,
-            "- `digits.hhs` ricostruito dalla catena: {}",
-            if written == small.chunky() { "uguale byte per byte" } else { "DIVERSO" }
+            "- `digits.hhs` rebuilt by the chain: {}",
+            if written == small.chunky() { "identical byte for byte" } else { "DIFFERENT" }
         )?;
         let inks = screen_inks();
         let (cell, big_cell) = (usize::from(small.cell.0), usize::from(big.cell.0));
@@ -1326,20 +1329,20 @@ fn main() -> Result<()> {
         let under = vec![linear(inks[2]); width * rows];
         let family = Family {
             name: "digits".to_owned(),
-            title: "Cifre del punteggio: tratti a pennello e tre toni".to_owned(),
+            title: "Score digits: brush strokes and three tones".to_owned(),
             stages: vec![
                 stage(
                     "00-ideal",
-                    "ideale",
-                    "tratti campionati a 448 px, ridotti a 28 (copertura piena)",
+                    "ideal",
+                    "strokes sampled at 448 px, reduced to 28 (full coverage)",
                     ideal,
                     &under,
                     None,
                 ),
                 stage(
                     "01-three-tones",
-                    "tre toni",
-                    "copertura in 3 livelli sui colori fissi 0–2 (il file `.hhs`)",
+                    "three tones",
+                    "coverage in 3 levels on the fixed colours 0–2 (the `.hhs` file)",
                     toned,
                     &under,
                     Some(0),
@@ -1360,7 +1363,7 @@ fn main() -> Result<()> {
         measures.extend(analyse(&family, &out)?);
     }
 
-    // Kakejiku ed ema, e i dipinti.
+    // Kakejiku and ema, and the paintings.
     let mut painting_rows = Vec::new();
     for screen in &screens {
         let ideal_colours = screen.ideal();
@@ -1378,12 +1381,12 @@ fn main() -> Result<()> {
         let under = screen.shaded.clone();
         let family = Family {
             name: format!("mount-{}", screen.name),
-            title: format!("Kakejiku ed ema, {}: colori della montatura e copper", screen.name),
+            title: format!("Kakejiku and ema, {}: mount colours and copper", screen.name),
             stages: vec![
                 stage(
                     "00-ideal",
-                    "ideale",
-                    "montatura nei suoi 24 colori, a 24 bit",
+                    "ideal",
+                    "mount in its 24 colours, at 24 bits",
                     only(&ideal_colours),
                     &under,
                     None,
@@ -1391,7 +1394,7 @@ fn main() -> Result<()> {
                 stage(
                     "01-amiga",
                     "amiga",
-                    "inchiostro e carta sui fissi 0–2, il resto sul colore più vicino della riga",
+                    "ink and paper on the fixed 0–2, the rest on the nearest colour of the line",
                     only(&amiga_colours),
                     &under,
                     Some(0),
@@ -1408,14 +1411,14 @@ fn main() -> Result<()> {
                         "ema".to_owned(),
                         [EMA.x as usize, EMA.y as usize, EMA.width as usize, EMA.height as usize],
                     ),
-                    ("bastone e seta".to_owned(), [100, 0, 160, 64]),
-                    ("rullo e pomolo".to_owned(), [96, 448, 160, 64]),
+                    ("rod and silk".to_owned(), [100, 0, 160, 64]),
+                    ("roller and knob".to_owned(), [96, 448, 160, 64]),
                 ],
             }],
         };
         measures.extend(analyse(&family, &out)?);
 
-        // Il dipinto: la retinatura del gioco e le varianti, con gli stessi insiemi del copper.
+        // The painting: the game's dithering and the variants, with the same copper sets.
         let painted: Vec<bool> =
             screen.targets.iter().map(|target| matches!(target, Target::Painted(_))).collect();
         let sets = copper::sets(&screen.targets);
@@ -1432,7 +1435,7 @@ fn main() -> Result<()> {
         let mismatches = game.iter().zip(&amiga_colours).filter(|(a, b)| rgb(**a) != rgb(**b)).count();
         writeln!(
             notes,
-            "- `{}.hhp`: la retinatura ricostruita dà {mismatches} pixel diversi dal file",
+            "- `{}.hhp`: the rebuilt dithering gives {mismatches} pixels different from the file",
             screen.name
         )?;
         let none = dither(&screen.targets, &screen.statics, &banded, Dither::None);
@@ -1445,8 +1448,8 @@ fn main() -> Result<()> {
         let black = vec![[0.0; 3]; WIDTH * HEIGHT];
         let mut reduced = stage(
             "01-reduced",
-            "ridotto",
-            "640×512 a colori pieni, senza velo (Lanczos in luce lineare)",
+            "reduced",
+            "640×512 in full colour, without the veil (Lanczos in linear light)",
             opaque(&screen.reduced),
             &black,
             None,
@@ -1460,8 +1463,8 @@ fn main() -> Result<()> {
         let stages = vec![
             stage(
                 "00-ideal",
-                "ideale",
-                "ridotto con velo, ombre e montatura, a colori pieni",
+                "ideal",
+                "reduced with veil, shadows and mount, in full colour",
                 opaque(&ideal_colours),
                 &black,
                 None,
@@ -1470,40 +1473,40 @@ fn main() -> Result<()> {
             stage(
                 "02-amiga",
                 "amiga",
-                "32 colori per fascia dal copper, Floyd-Steinberg a metà forza (il file `.hhp`)",
+                "32 colours per band from the copper, Floyd-Steinberg at half strength (the `.hhp` file)",
                 opaque(&amiga_colours),
                 &black,
                 Some(0),
             ),
             variant(
                 "03-no-dither",
-                "senza retinatura",
-                "variante: gli stessi colori, il più vicino senza retinatura",
+                "no dither",
+                "variant: the same colours, the nearest without dithering",
                 &none,
             ),
-            variant("04-full-fs", "fs piena", "variante: Floyd-Steinberg a forza piena", &full),
+            variant("04-full-fs", "full fs", "variant: Floyd-Steinberg at full strength", &full),
             variant(
                 "05-bayer",
                 "bayer 4x4",
-                "variante: retinatura ordinata di Bayer 4×4 tra i due colori più vicini",
+                "variant: 4×4 Bayer ordered dithering between the two nearest colours",
                 &bayer,
             ),
             variant(
                 "06-32-global",
-                "32 globali",
-                "variante: 32 colori per tutto lo schermo, senza copper, FS a metà",
+                "32 global",
+                "variant: 32 colours for the whole screen, without copper, FS at half",
                 &flat,
             ),
         ];
         let crops = vec![
-            ("cielo e rami, in alto a destra".to_owned(), [536, 0, 104, 128]),
-            ("chioma, in alto a sinistra".to_owned(), [0, 0, 120, 128]),
-            ("velo, angolo del campo".to_owned(), [128, 368, 120, 128]),
-            ("terra, in basso a destra".to_owned(), [400, 300, 160, 128]),
+            ("sky and branches, top right".to_owned(), [536, 0, 104, 128]),
+            ("crown, top left".to_owned(), [0, 0, 120, 128]),
+            ("veil, corner of the field".to_owned(), [128, 368, 120, 128]),
+            ("ground, bottom right".to_owned(), [400, 300, 160, 128]),
         ];
         let family = Family {
             name: format!("painting-{}", screen.name),
-            title: format!("Dipinto {}: dal JPEG allo schermo", screen.name),
+            title: format!("Painting {}: from the JPEG to the screen", screen.name),
             stages,
             counted: Some(painted.clone()),
             boards: [
@@ -1523,18 +1526,18 @@ fn main() -> Result<()> {
                 },
             ]
             .into_iter()
-            // Lo schermo intero, una volta sola: le immagini intere degli altri sono negli stadi.
+            // The whole screen, only once: the whole images of the others are in the stages.
             .chain((screen.name == "garden-spring").then(|| Board {
                 name: format!("painting-{}-whole", screen.name),
                 scale: 1,
                 stages: vec![0, 2],
                 heats: vec![2, 3],
-                crops: vec![("schermo intero, 640x512".to_owned(), [0, 0, WIDTH, HEIGHT])],
+                crops: vec![("whole screen, 640x512".to_owned(), [0, 0, WIDTH, HEIGHT])],
             }))
             .collect(),
         };
         let mut found = analyse(&family, &out)?;
-        // Le varianti viste da vicino, pixel per pixel, e da lontano, sfocate: la retinatura si fonde.
+        // The variants seen from near, pixel by pixel, and from far, blurred: the dithering blends.
         let far_ideal = labs(&blur(&ideal_colours, WIDTH));
         for index in 2..family.stages.len() {
             let colours = family.stages[index].picture.composite(&black);
@@ -1557,7 +1560,7 @@ fn main() -> Result<()> {
                 screen.name, family.stages[index].label, near.mean, near.p95, far.mean, far.p95
             ));
         }
-        // La perdita della riduzione: il dipinto ridotto, ingrandito di nuovo, contro il taglio.
+        // The loss of the reduction: the reduced painting, enlarged again, against the crop.
         let (cut, cut_width, cut_height) = &screen.cut;
         let enlarged = resize(
             &screen.reduced,
@@ -1573,7 +1576,7 @@ fn main() -> Result<()> {
         let [x, y, w, h] = screen.crop.0;
         let (ow, oh) = screen.crop.1;
         painting_rows.push(format!(
-            "| {} | {ow}×{oh} | {w}×{h} da x = {x}, y = {y}: resta il {:.0} % | {} | {} | {:.2} / {:.1} / {:.1} |",
+            "| {} | {ow}×{oh} | {w}×{h} from x = {x}, y = {y}: {:.0} % kept | {} | {} | {:.2} / {:.1} / {:.1} |",
             screen.name,
             100.0 * f64::from(w * h) / f64::from(ow * oh),
             screen.original_colours,
@@ -1587,8 +1590,8 @@ fn main() -> Result<()> {
             Measure {
                 family: format!("painting-{}", screen.name),
                 slug: "crop-and-reduce".to_owned(),
-                label: "riduzione a 640×512".to_owned(),
-                what: format!("taglio 4:3 a {w}×{h} e riduzione a 640×512: il ridotto, ingrandito di nuovo, contro il taglio"),
+                label: "reduction to 640×512".to_owned(),
+                what: format!("4:3 crop to {w}×{h} and reduction to 640×512: the reduced one, enlarged again, against the crop"),
                 ideal: summary(lost.iter().copied()),
                 previous: Some(summary(lost.iter().copied())),
                 marginal: None,
@@ -1601,7 +1604,7 @@ fn main() -> Result<()> {
         measures.extend(found);
     }
 
-    // I riferimenti ideali alla misura finale.
+    // The ideal references at the final size.
     for (name, picture) in &ideals {
         save_rgba(&out.join("ideals").join(format!("{name}.png")), &picture.rgba())?;
     }
@@ -1613,13 +1616,13 @@ fn main() -> Result<()> {
     Ok(())
 }
 
-/// Il modello ridotto come immagine: 6 posti × 7 righe di celle.
+/// The reduced master as an image: 6 places × 7 rows of cells.
 fn shrunk_picture(cells: &Shrunk) -> Picture {
     let width = usize::from(cells.cell) * 6;
     Picture { width, height: cells.pixels.len() / width, pixels: cells.pixels.clone() }
 }
 
-/// L'alfa a soglia: pieno dove copre almeno metà, con il colore senza alfa; vuoto altrove.
+/// The threshold alpha: solid where it covers at least half, with the colour without alpha; empty elsewhere.
 fn threshold_picture(picture: &Picture) -> Picture {
     Picture {
         width: picture.width,
@@ -1638,8 +1641,8 @@ fn threshold_picture(picture: &Picture) -> Picture {
     }
 }
 
-/// Il quadrato di atterraggio del gioco (`outline` di `look.rs`): contorno di 2 pixel senza gli
-/// angoli, alto 36 dalla riga 2 e largo 34 dalla colonna 3.
+/// The game's landing square (`outline` in `look.rs`): a 2-pixel outline without the
+/// corners, 36 high from row 2 and 34 wide from column 3.
 fn landing(x: usize, y: usize) -> bool {
     const HEIGHT: usize = SIDE * 9 / 10;
     const WIDTH: usize = (HEIGHT * 15 + 8) / 16;
@@ -1656,19 +1659,19 @@ fn landing(x: usize, y: usize) -> bool {
     (side || end) && !(side && end)
 }
 
-/// Come si retina un dipinto.
+/// How a painting is dithered.
 #[derive(Clone, Copy)]
 enum Dither {
-    /// Il colore più vicino.
+    /// The nearest colour.
     None,
-    /// Floyd–Steinberg a serpentina in Oklab, con la forza data, come `copper::quantize`.
+    /// Serpentine Floyd–Steinberg in Oklab, with the given strength, like `copper::quantize`.
     Diffusion(f32),
-    /// Bayer 4 × 4 tra i due colori più vicini.
+    /// 4 × 4 Bayer between the two nearest colours.
     Bayer,
 }
 
-/// I colori dello schermo per i bersagli `targets`, con la tavolozza `palette` di ogni riga:
-/// come `copper::quantize`, ma con la retinatura `mode`.
+/// The screen colours for the targets `targets`, with the palette `palette` of each line:
+/// like `copper::quantize`, but with the dithering `mode`.
 fn dither(
     targets: &[Target],
     statics: &[Rgb],
@@ -1752,8 +1755,8 @@ fn dither(
     out
 }
 
-/// 32 colori per tutto lo schermo, come sceglie il copper ma senza fasce: median cut e k-means,
-/// arrotondati a 24 bit.
+/// 32 colours for the whole screen, as the copper chooses but without bands: median cut and k-means,
+/// rounded to 24 bits.
 fn global_palette(targets: &[Target]) -> Vec<Lab> {
     let samples: Vec<Lab> = targets
         .iter()
@@ -1787,13 +1790,13 @@ fn report(
     paintings: &[String],
 ) -> String {
     let mut text = String::from(
-        "# Misure della qualità sull'Amiga\n\nGenerato da `cargo run --release -p hirahira_assets --example amiga_quality`: non modificarlo a mano. Il README spiega stadi e misure. ΔE è la distanza in Oklab × 100 (circa 2: appena visibile); le medie sono sui pixel che contano (i fiori e il loro orlo, il dipinto senza la montatura, la montatura da sola).\n\n",
+        "# Quality measures on the Amiga\n\nGenerated by `cargo run --release -p hirahira_assets --example amiga_quality`: do not edit it by hand. The README explains stages and measures. ΔE is the distance in Oklab × 100 (about 2: just visible); the means are over the pixels that count (the flowers and their rim, the painting without the mount, the mount alone).\n\n",
     );
-    text.push_str("## Verifiche\n\n");
+    text.push_str("## Checks\n\n");
     text.push_str(notes);
-    text.push_str("\n## La classifica per passo\n\nOgni passo della catena vera, con le stagioni e i dipinti insieme, dal più costoso per la differenza media dallo stadio di prima (media delle famiglie; il p95 e il massimo sono i più alti). Δ ideale: di quanto cresce, in media, la differenza dal riferimento ideale. Le perdite non si sommano: un passo può nascondere quella di prima.\n\n| # | passo | famiglie | ΔE dal precedente (media / p95 / max) | Δ ideale | voluto |\n|--:|---|--:|--:|--:|---|\n");
+    text.push_str("\n## The ranking by step\n\nEach step of the real chain, with the seasons and the paintings together, from the most costly by the mean difference from the stage before (mean of the families; the p95 and the maximum are the highest). Δ ideal: how much, on average, the difference from the ideal reference grows. The losses do not add up: a step can hide the one before.\n\n| # | step | families | ΔE from the previous (mean / p95 / max) | Δ ideal | intended |\n|--:|---|--:|--:|--:|---|\n");
     let mut steps: Vec<(String, Vec<&Measure>)> = Vec::new();
-    // La brina semplice è una proposta, non un passo del gioco: resta nella sua tabella.
+    // The simple frost is a proposal, not a step of the game: it stays in its own table.
     let proposal = |measure: &&Measure| measure.family.starts_with("frost-simple");
     for measure in
         measures.iter().filter(|measure| measure.chain && measure.previous.is_some()).filter(|m| !proposal(m))
@@ -1826,14 +1829,14 @@ fn report(
             } else {
                 format!("{:+.2}", marginal.iter().sum::<f32>() / marginal.len() as f32)
             },
-            if list[0].deliberate { "sì" } else { "" }
+            if list[0].deliberate { "yes" } else { "" }
         );
     }
-    text.push_str("\n## La classifica dei passi, famiglia per famiglia\n\nOgni passo della catena vera, dal più costoso per la differenza media dallo stadio di prima; Δ ideale: di quanto cresce la differenza media dal riferimento ideale. «Voluto» segna i passi che cambiano l'immagine apposta. Le zone dicono quanta parte della differenza dal riferimento sta sui bordi, nei dettagli piccoli, nelle sfumature e nelle campiture piatte (tra parentesi la media nella zona).\n\n");
+    text.push_str("\n## The ranking of the steps, family by family\n\nEach step of the real chain, from the most costly by the mean difference from the stage before; Δ ideal: how much the mean difference from the ideal reference grows. \"Intended\" marks the steps that change the image on purpose. The zones say how much of the difference from the reference lies on the edges, in the small details, in the gradients and in the flat areas (in brackets the mean in the zone).\n\n");
     let zone_header = ZONES.map(Zone::name).join(" | ");
     let _ = writeln!(
         text,
-        "| # | famiglia | passo | Δ ideale | ΔE dal precedente (media / p95 / max) | ΔE dall'ideale | colori | {zone_header} | voluto |"
+        "| # | family | step | Δ ideal | ΔE from the previous (mean / p95 / max) | ΔE from the ideal | colours | {zone_header} | intended |"
     );
     text.push_str("|--:|---|---|--:|--:|--:|--:|--:|--:|--:|--:|---|\n");
     let mut ranked: Vec<&Measure> =
@@ -1857,24 +1860,24 @@ fn report(
             measure.ideal.mean,
             measure.colours,
             zone_cells(&measure.zones),
-            if measure.deliberate { "sì" } else { "" }
+            if measure.deliberate { "yes" } else { "" }
         );
     }
-    text.push_str("\n## Le famiglie, stadio per stadio\n");
+    text.push_str("\n## The families, stage by stage\n");
     let mut family = String::new();
     for measure in measures {
         if measure.family != family {
             family.clone_from(&measure.family);
             let _ = write!(
                 text,
-                "\n### {family}\n\n| stadio | che cosa | ΔE dall'ideale (media / p95 / max) | ΔE dal precedente | Δ ideale | colori | {zone_header} |\n|---|---|--:|--:|--:|--:|--:|--:|--:|--:|\n"
+                "\n### {family}\n\n| stage | what | ΔE from the ideal (mean / p95 / max) | ΔE from the previous | Δ ideal | colours | {zone_header} |\n|---|---|--:|--:|--:|--:|--:|--:|--:|--:|\n"
             );
         }
         let _ = writeln!(
             text,
             "| `{}`{} | {} | {:.2} / {:.1} / {:.1} | {} | {} | {} | {} |",
             measure.slug,
-            if measure.chain { "" } else { " (variante)" },
+            if measure.chain { "" } else { " (variant)" },
             measure.what,
             measure.ideal.mean,
             measure.ideal.p95,
@@ -1885,26 +1888,26 @@ fn report(
             zone_cells(&measure.zones),
         );
     }
-    text.push_str("\n## I fiori per fotogramma\n\nLa differenza media dal riferimento ideale, per riga della tavola.\n\n| stagione | stadio | ");
+    text.push_str("\n## The flowers by frame\n\nThe mean difference from the ideal reference, by row of the sheet.\n\n| season | stage | ");
     text.push_str(&FRAME_NAMES.join(" | "));
     text.push_str(" |\n|---|---|--:|--:|--:|--:|--:|--:|\n");
     for (season, rows) in frames {
-        for (name, values) in ["alfa a soglia", "24 colori fissi", "contorno"].iter().zip(rows) {
+        for (name, values) in ["threshold alpha", "24 fixed colours", "outline"].iter().zip(rows) {
             let cells: Vec<String> = values.iter().map(|value| format!("{value:.2}")).collect();
             let _ = writeln!(text, "| {season} | {name} | {} |", cells.join(" | "));
         }
     }
-    text.push_str("\n## Il banco degli sprite, per fiore\n\nLa coppia che cade ha 13 colori: quelli dei due fiori, tutti i fotogrammi, e i meno usati si fondono nel più vicino. Per ogni fiore, con ognuno dei 6 compagni possibili (anche se stesso): quanti colori usa la coppia, la differenza media dal fiore del campo e quella con il compagno peggiore.\n\n| stagione | posto | fiore | colori della coppia | ΔE medio | ΔE peggiore (compagno) |\n|---|--:|---|--:|--:|--:|\n");
+    text.push_str("\n## The sprite bank, by flower\n\nThe falling pair has 13 colours: those of the two flowers, all the frames, and the least used merge into the nearest. For each flower, with each of the 6 possible partners (itself included): how many colours the pair uses, the mean difference from the field flower and the one with the worst partner.\n\n| season | place | flower | pair colours | mean ΔE | worst ΔE (partner) |\n|---|--:|---|--:|--:|--:|\n");
     for line in slots {
         text.push_str(line);
         text.push('\n');
     }
-    text.push_str("\n## Lo sboccio, per fiore\n\nI fiori aperti del gruppo negli 8 colori riservati: da soli, e con il secondo tipo peggiore.\n\n| stagione | posto | fiore | ΔE un tipo | ΔE due tipi (compagno) |\n|---|--:|---|--:|--:|\n");
+    text.push_str("\n## The bloom, by flower\n\nThe group's open flowers in the 8 reserved colours: alone, and with the worst second kind.\n\n| season | place | flower | ΔE one kind | ΔE two kinds (partner) |\n|---|--:|---|--:|--:|\n");
     for line in blooms {
         text.push_str(line);
         text.push('\n');
     }
-    text.push_str("\n## Il taglio e la riduzione dei dipinti\n\nIl dipinto ridotto a 640×512, ingrandito di nuovo con Lanczos, contro il taglio a piena risoluzione: la differenza è il dettaglio che lo schermo non può tenere.\n\n| dipinto | originale | taglio 4:3 | colori dell'originale | colori del ridotto | ΔE media / p95 / max |\n|---|---|---|--:|--:|--:|\n");
+    text.push_str("\n## The crop and the reduction of the paintings\n\nThe painting reduced to 640×512, enlarged again with Lanczos, against the crop at full resolution: the difference is the detail the screen cannot hold.\n\n| painting | original | 4:3 crop | colours of the original | colours of the reduced | ΔE mean / p95 / max |\n|---|---|---|--:|--:|--:|\n");
     for line in paintings {
         text.push_str(line);
         text.push('\n');
@@ -1914,13 +1917,13 @@ fn report(
 
 fn extra(steps: &[String], variants: &[String]) -> String {
     let mut text = String::from(
-        "\n## I passi dei fiori, fiore per fiore\n\nLa differenza media di ogni passo dallo stadio di prima, sui sei fotogrammi del fiore; l'ultima colonna è il totale, dal riferimento ideale al file `.hhs`.\n\n| stagione | posto | fiore | rig amiga | modello 1280 | alfa a 1 bit | 24 colori fissi | contorno | ideale → `.hhs` |\n|---|--:|---|--:|--:|--:|--:|--:|--:|\n",
+        "\n## The flower steps, flower by flower\n\nThe mean difference of each step from the stage before, over the six frames of the flower; the last column is the total, from the ideal reference to the `.hhs` file.\n\n| season | place | flower | amiga rig | master 1280 | 1-bit alpha | 24 fixed colours | outline | ideal → `.hhs` |\n|---|--:|---|--:|--:|--:|--:|--:|--:|\n",
     );
     for line in steps {
         text.push_str(line);
         text.push('\n');
     }
-    text.push_str("\n## Le varianti dei dipinti, da vicino e da lontano\n\nDa vicino: la differenza pixel per pixel dal riferimento, che punisce ogni punto della retinatura. Da lontano: tutte e due le immagini sfocate con il nucleo 1 4 6 4 1, come le vede l'occhio a distanza di gioco, dove la retinatura si fonde e restano le fasce e i colori sbagliati. Media / p95, sui pixel del dipinto.\n\n| dipinto | stadio | da vicino | da lontano |\n|---|---|--:|--:|\n");
+    text.push_str("\n## The painting variants, from near and from far\n\nFrom near: the pixel-by-pixel difference from the reference, which punishes every dot of the dithering. From far: both images blurred with the kernel 1 4 6 4 1, as the eye sees them at playing distance, where the dithering blends and the bands and the wrong colours remain. Mean / p95, over the painting's pixels.\n\n| painting | stage | from near | from far |\n|---|---|--:|--:|\n");
     for line in variants {
         text.push_str(line);
         text.push('\n');
@@ -1930,10 +1933,10 @@ fn extra(steps: &[String], variants: &[String]) -> String {
 
 fn csv(measures: &[Measure]) -> String {
     let mut text = String::from(
-        "famiglia,stadio,catena,voluto,ideale_media,ideale_p95,ideale_max,precedente_media,precedente_p95,precedente_max,delta_ideale,colori",
+        "family,stage,chain,intended,ideal_mean,ideal_p95,ideal_max,previous_mean,previous_p95,previous_max,delta_ideal,colours",
     );
     for zone in ZONES {
-        let _ = write!(text, ",{0}_pixel,{0}_errore,{0}_media", zone.name());
+        let _ = write!(text, ",{0}_pixels,{0}_error,{0}_mean", zone.name());
     }
     text.push('\n');
     for measure in measures {

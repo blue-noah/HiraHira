@@ -1,100 +1,100 @@
-//! I colori dello schermo dell'Amiga e quelli della montatura.
+//! The colours of the Amiga screen and those of the mount.
 //!
-//! **Lo schermo** è hires interlacciato a 6 piani, 64 colori, e il copper ne ricarica 32 lungo lo
-//! schermo ([`copper`](super::copper)):
+//! **The screen** is hires interlaced with 6 planes, 64 colours, and the copper reloads 32 of them
+//! down the screen ([`copper`](super::copper)):
 //!
-//! | indici | colori |
-//! |--------|--------|
-//! | 0–2    | l'inchiostro pieno, l'inchiostro a 2/3 sulla carta, la carta washi: cifre, lettere e montatura |
-//! | 3–20   | i 18 colori dei fiori della stagione ([`season_flowers`]) |
-//! | 21–23  | il ghiaccio della brina, uguale in tutte le stagioni ([`ICE`]) |
-//! | 24–31  | dello sboccio: li scrive il gioco, nel file sono neri |
-//! | 32–47  | il gruppo A del dipinto |
-//! | 48–63  | il gruppo B del dipinto |
+//! | indices | colours |
+//! |---------|---------|
+//! | 0–2     | the full ink, the ink at 2/3 on the paper, the washi paper: digits, letters and mount |
+//! | 3–20    | the 18 flower colours of the season ([`season_flowers`]) |
+//! | 21–23   | the ice of the frost, the same in all seasons ([`ICE`]) |
+//! | 24–31   | of the bloom: the game writes them, in the file they are black |
+//! | 32–47   | group A of the painting |
+//! | 48–63   | group B of the painting |
 //!
-//! Gli sprite usano i banchi 224–239 e 240–255, fuori dai 64 dei piani: li carica il gioco.
+//! The sprites use banks 224–239 and 240–255, outside the 64 of the planes: the game loads them.
 //!
-//! **La montatura**, kakejiku ed ema ([`mount`](super::mount)), si disegna con i colori di
-//! [`interface`]: legno, lacca, seta e cordino della stagione, carta e inchiostro. Sono i colori
-//! che *vuole*: l'inchiostro e la carta restano 0–2, il resto si quantizza insieme al dipinto nei
-//! colori del copper della sua riga. Gli indici della montatura:
+//! **The mount**, kakejiku and ema ([`mount`](super::mount)), is drawn with the colours of
+//! [`interface`]: wood, lacquer, silk and cord of the season, paper and ink. They are the colours
+//! it *wants*: the ink and the paper stay 0–2, the rest is quantized together with the painting in
+//! the copper colours of its row. The indices of the mount:
 //!
-//! | indici | colori |
-//! |--------|--------|
-//! | 0      | il nero caldo del bordo |
-//! | 1–4    | l'inchiostro: scuro, pieno, 2/3 e 1/3 sulla carta |
-//! | 5–7    | la carta washi: carta, fibra in ombra, fibra chiara |
-//! | 8–13   | il legno: scuro (orli e venature), tetto, nicchia, legno, legno chiaro, oro |
-//! | 14–15  | la lacca dei bastoni: chiara e media; la scura è l'inchiostro pieno |
-//! | 16–19  | il puntatore, che la montatura non usa |
-//! | 20–23  | la stagione: seta chiara, seta, seta in ombra, cordino |
+//! | indices | colours |
+//! |---------|---------|
+//! | 0       | the warm black of the border |
+//! | 1–4     | the ink: dark, full, 2/3 and 1/3 on the paper |
+//! | 5–7     | the washi paper: paper, fibre in shadow, light fibre |
+//! | 8–13    | the wood: dark (rims and grain), roof, niche, wood, light wood, gold |
+//! | 14–15   | the lacquer of the rods: light and medium; the dark one is the full ink |
+//! | 16–19   | the pointer, which the mount does not use |
+//! | 20–23   | the season: light silk, silk, silk in shadow, cord |
 
 use hirahira_garden::{Dress, JAPANESE_GARDEN};
 
 use super::colour::{Lab, Rgb, lab, mix, rgb_of};
 use super::quantize::{Group, median_cut, refine_groups};
 
-/// I colori dello schermo.
+/// The colours of the screen.
 pub const SCREEN: usize = 64;
-/// L'inchiostro pieno sullo schermo.
+/// The full ink on the screen.
 pub const SCREEN_INK: u8 = 0;
-/// L'inchiostro a 2/3 sulla carta, sullo schermo.
+/// The ink at 2/3 on the paper, on the screen.
 pub const SCREEN_INK_LIGHT: u8 = 1;
-/// La carta sullo schermo.
+/// The paper on the screen.
 pub const SCREEN_PAPER: u8 = 2;
-/// Il primo colore dei fiori sullo schermo.
+/// The first flower colour on the screen.
 pub const FLOWERS_START: u8 = 3;
-/// I colori dei fiori, ghiaccio compreso.
+/// The flower colours, ice included.
 pub const FLOWERS: usize = 21;
-/// Il ghiaccio della brina, gli ultimi tre colori dei fiori, uguali in tutte le stagioni perché la
-/// brina cade in ogni stagione: bianco, azzurro pallido e l'ombra grigio-azzurra scura. Anche i
-/// fiori li usano.
+/// The ice of the frost, the last three flower colours, the same in all seasons because the frost
+/// falls in every season: white, pale blue and the dark grey-blue shadow. The flowers use them
+/// too.
 pub const ICE: [Rgb; 3] = [[236, 244, 250], [176, 204, 228], [88, 112, 140]];
-/// Il primo colore del ghiaccio sullo schermo.
+/// The first ice colour on the screen.
 pub const ICE_START: u8 = 21;
-/// I colori fissi del file: inchiostro, carta e fiori, 0–23.
+/// The fixed colours of the file: ink, paper and flowers, 0–23.
 pub const STATIC: usize = 24;
-/// Il primo colore dello sboccio.
+/// The first colour of the bloom.
 pub const BLOOM_START: u8 = 24;
-/// Il primo colore del dipinto: il gruppo A, poi il B.
+/// The first colour of the painting: group A, then B.
 pub const PAINTING_START: u8 = 32;
-/// I toni per posto da cui partono i colori dei fiori.
+/// The tones per place the flower colours start from.
 pub const PER_SLOT: usize = 3;
-/// I giri di k-means.
+/// The k-means rounds.
 pub const ROUNDS: usize = 12;
-/// Gli inchiostri del testo sullo schermo, per l'inchiostro scuro, pieno, a 2/3 e a 1/3 della
-/// montatura: il colore più vicino tra 0–2.
+/// The text inks on the screen, for the mount's dark, full, 2/3 and 1/3 ink: the nearest colour
+/// among 0–2.
 pub const TEXT_INKS: [u8; 4] = [SCREEN_INK, SCREEN_INK, SCREEN_INK_LIGHT, SCREEN_PAPER];
 
-/// Il nero caldo del bordo dello schermo.
+/// The warm black of the screen border.
 pub const BLACK: u8 = 0;
-/// L'inchiostro scuro della montatura.
+/// The dark ink of the mount.
 pub const INK_DARK: u8 = 1;
-/// L'inchiostro pieno, 2/3 e 1/3 sulla carta, della montatura.
+/// The full, 2/3 and 1/3 ink on the paper, of the mount.
 pub const INK: [u8; 3] = [2, 3, 4];
-/// La carta washi.
+/// The washi paper.
 pub const PAPER: u8 = 5;
-/// Le fibre della carta in ombra.
+/// The fibres of the paper in shadow.
 pub const PAPER_SHADE: u8 = 6;
-/// Le fibre chiare della carta.
+/// The light fibres of the paper.
 pub const PAPER_LIGHT: u8 = 7;
-/// Il legno scuro: orli, venature, ombra in cima alle nicchie.
+/// The dark wood: rims, grain, shadow at the top of the niches.
 pub const WOOD_DARK: u8 = 8;
-/// Il tetto dell'ema e la parte in ombra dei pomoli.
+/// The roof of the ema and the shaded part of the knobs.
 pub const ROOF: u8 = 9;
-/// Il fondo delle nicchie, incise nel legno.
+/// The floor of the niches, carved in the wood.
 pub const NICHE: u8 = 10;
-/// Il legno dell'ema.
+/// The wood of the ema.
 pub const WOOD: u8 = 11;
-/// Il legno chiaro: venature e luce sull'orlo basso delle nicchie.
+/// The light wood: grain and light on the bottom rim of the niches.
 pub const WOOD_LIGHT: u8 = 12;
-/// L'oro opaco: il filetto attorno al campo e la luce dei pomoli.
+/// The matt gold: the hairline around the field and the light of the knobs.
 pub const GOLD: u8 = 13;
-/// La lacca dei bastoni, chiara e media.
+/// The lacquer of the rods, light and medium.
 pub const LACQUER: [u8; 2] = [14, 15];
-/// La seta della stagione: chiara, piena, in ombra.
+/// The silk of the season: light, full, in shadow.
 pub const SILK: [u8; 3] = [20, 21, 22];
-/// Il cordino della stagione.
+/// The cord of the season.
 pub const CORD: u8 = 23;
 
 const BLACK_RGB: Rgb = [24, 19, 16];
@@ -102,16 +102,16 @@ const INK_DARK_RGB: Rgb = [18, 13, 10];
 const INK_FULL: Rgb = [38, 28, 23];
 const PAPER_RGB: Rgb = [242, 235, 217];
 const PAPER_FIBRES: [Rgb; 2] = [[221, 209, 186], [251, 248, 238]];
-/// Il legno come sul desktop (`mount.rs` del renderer): scuro, tetto, nicchia (il legno in ombra
-/// velato sul legno), legno, legno chiaro, oro.
+/// The wood as on the desktop (`mount.rs` of the renderer): dark, roof, niche (the wood in shadow
+/// veiled over the wood), wood, light wood, gold.
 const WOODS: [Rgb; 6] =
     [[84, 61, 46], [115, 82, 64], [146, 123, 102], [179, 158, 133], [206, 188, 163], [209, 181, 115]];
-/// La lacca del bastone e del rullo, in alto e a metà.
+/// The lacquer of the rod and the roller, at the top and in the middle.
 const LACQUERS: [Rgb; 2] = [[120, 92, 79], [77, 56, 46]];
-/// L'ombra della seta: un marrone quasi nero, come l'ombra portata del desktop.
+/// The shadow of the silk: an almost black brown, like the desktop's drop shadow.
 const SHADOW: Rgb = [20, 15, 13];
 
-/// I 24 colori della montatura, con quelli della stagione di `dress`.
+/// The 24 colours of the mount, with those of the season of `dress`.
 #[must_use]
 pub fn interface(dress: &Dress) -> Vec<Rgb> {
     let ink = |share: f32| rgb_of(mix(lab(PAPER_RGB), lab(INK_FULL), share));
@@ -119,22 +119,22 @@ pub fn interface(dress: &Dress) -> Vec<Rgb> {
     colours.extend(PAPER_FIBRES);
     colours.extend(WOODS);
     colours.extend(LACQUERS);
-    // Il puntatore, che la montatura non usa.
+    // The pointer, which the mount does not use.
     colours.extend([BLACK_RGB, INK_FULL, dress.cord, PAPER_RGB]);
     colours.extend(season(dress));
     colours
 }
 
-/// I quattro colori della stagione: la seta schiarita verso la luce del cielo, la seta, la seta in
-/// ombra e il cordino.
+/// The four colours of the season: the silk lightened towards the light of the sky, the silk, the
+/// silk in shadow and the cord.
 #[must_use]
 pub fn season(dress: &Dress) -> [Rgb; 4] {
     let silk = lab(dress.silk);
     [rgb_of(mix(silk, lab(dress.glow), 0.45)), dress.silk, rgb_of(mix(silk, lab(SHADOW), 0.2)), dress.cord]
 }
 
-/// Lo schermo per i colori della montatura `index`: 0–2 per inchiostro pieno, inchiostro a 2/3
-/// e carta, `None` per gli altri, che si quantizzano con il dipinto.
+/// The screen colour for the mount colour `index`: 0–2 for full ink, ink at 2/3 and paper,
+/// `None` for the others, which are quantized with the painting.
 #[must_use]
 pub const fn on_screen(index: u8) -> Option<u8> {
     match index {
@@ -145,17 +145,17 @@ pub const fn on_screen(index: u8) -> Option<u8> {
     }
 }
 
-/// I colori dello schermo 0–2: l'inchiostro pieno, l'inchiostro a 2/3 e la carta, uguali in tutte
-/// le stagioni.
+/// The screen colours 0–2: the full ink, the ink at 2/3 and the paper, the same in all
+/// seasons.
 #[must_use]
 pub fn screen_inks() -> [Rgb; 3] {
     let interface = interface(&first_dress());
     [INK[0], INK[1], PAPER].map(|index| interface[usize::from(index)])
 }
 
-/// I 21 colori dei fiori di una stagione, in Oklab e già a 24 bit: [`PER_SLOT`] toni per posto
-/// con il median cut sui pixel di quel posto (`slots`), rifiniti con un k-means su tutti i pixel
-/// in cui inchiostro, carta e ghiaccio ([`ICE`]) restano fermi; poi il ghiaccio, ultimo.
+/// The 21 flower colours of a season, in Oklab and already at 24 bits: [`PER_SLOT`] tones per
+/// place with the median cut on the pixels of that place (`slots`), refined with a k-means on all
+/// the pixels in which ink, paper and ice ([`ICE`]) stay fixed; then the ice, last.
 #[must_use]
 pub fn season_flowers(slots: &[Vec<Lab>]) -> Vec<Lab> {
     let fixed: Vec<Lab> = screen_inks().into_iter().chain(ICE).map(lab).collect();
@@ -175,7 +175,7 @@ pub fn season_flowers(slots: &[Vec<Lab>]) -> Vec<Lab> {
     flowers
 }
 
-/// Il vestito della prima stagione del giardino: per le tavole, che non dipendono dalla stagione.
+/// The dress of the garden's first season: for the sheets, which do not depend on the season.
 #[must_use]
 pub fn first_dress() -> Dress {
     JAPANESE_GARDEN.seasons[0].dress
@@ -232,7 +232,7 @@ mod tests {
 
     #[test]
     fn the_season_flowers_are_tones_of_each_slot_and_the_ice_last() {
-        // Sei posti di due colori ciascuno.
+        // Six places of two colours each.
         let slots: Vec<Vec<Lab>> = (0..6_u8)
             .map(|slot| {
                 let hue = lab([40 * slot, 200 - 30 * slot, 90]);
@@ -243,10 +243,10 @@ mod tests {
         let flowers = season_flowers(&slots);
         assert_eq!(flowers.len(), FLOWERS);
         let close = |colour: Lab| flowers.iter().any(|flower| distance(*flower, colour) < 1e-4);
-        assert!(slots.iter().flatten().all(|colour| close(*colour)), "ogni tono ha il suo colore");
+        assert!(slots.iter().flatten().all(|colour| close(*colour)), "each tone has its colour");
         let ice: Vec<Rgb> = flowers[FLOWERS - 3..].iter().map(|colour| rgb_of(*colour)).collect();
-        assert_eq!(ice, ICE, "il ghiaccio è uguale in ogni stagione");
-        assert!(flowers.iter().all(|colour| distance(lab(rgb_of(*colour)), *colour) < 1e-12), "a 24 bit");
+        assert_eq!(ice, ICE, "the ice is the same in every season");
+        assert!(flowers.iter().all(|colour| distance(lab(rgb_of(*colour)), *colour) < 1e-12), "at 24 bits");
         assert_eq!(usize::from(ICE_START), usize::from(FLOWERS_START) + FLOWERS - 3);
     }
 

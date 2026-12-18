@@ -1,22 +1,22 @@
-//! Le anteprime degli asset dell'Amiga, rilette dai file scritti (`.hhp`, `.hhs`, `.metrics`) e
-//! decodificate con il decodificatore del gioco, come le vedrebbe lo schermo:
+//! Previews of the Amiga assets, read back from the written files (`.hhp`, `.hhs`, `.metrics`) and
+//! decoded with the game's decoder, as the screen would show them:
 //!
-//! - `<dipinto>.png`: lo schermo hires 640 × 512, con i colori del copper riga per riga, il campo
-//!   pieno per metà (la scena di `board.json`), una brina, le anteprime nelle nicchie e il
-//!   punteggio 640. Il mediterraneo ha i fiori della primavera;
-//! - `<dipinto>-4x3.png`: lo stesso come su un monitor PAL 4:3, con i pixel larghi 16/15;
-//! - `brina-<stagione>.png`: sul velo del campo, i sei fiori aperti, la brina di prima (il bocciolo
-//!   bianco della primavera in grigi neutri) e quella di adesso, 6×.
+//! - `<painting>.png`: the hires 640 × 512 screen, with the copper colours line by line, the field
+//!   half full (the scene of `board.json`), a frost, the previews in the niches and the
+//!   score 640. The Mediterranean one has the spring flowers;
+//! - `<painting>-4x3.png`: the same as on a 4:3 PAL monitor, with pixels 16/15 wide;
+//! - `frost-<season>.png`: on the field's veil, the six open flowers, the old frost (the white
+//!   spring bud in neutral greys) and the current one, 6×.
 //!
-//! `cargo run --release -p hirahira_assets --example amiga_preview -- <art> <asset amiga>
-//! <board.json> <uscita>`
+//! `cargo run --release -p hirahira_assets --example amiga_preview -- <art> <amiga assets>
+//! <board.json> <out>`
 
 #![allow(
     clippy::cast_possible_truncation,
     clippy::cast_sign_loss,
     clippy::cast_precision_loss,
     clippy::cast_possible_wrap,
-    reason = "coordinate di anteprime piccole"
+    reason = "coordinates of small previews"
 )]
 
 use std::path::{Path, PathBuf};
@@ -31,7 +31,7 @@ use image::RgbImage;
 use image::imageops::{self, FilterType};
 
 #[path = "../../../amiga/hirahira-amiga/src/unpack.rs"]
-#[allow(dead_code, reason = "qui basta unpack: unpack_rows serve al gioco e si prova in pack.rs")]
+#[allow(dead_code, reason = "unpack is enough here: unpack_rows is for the game and is tested in pack.rs")]
 mod unpack;
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
@@ -47,7 +47,7 @@ fn long(bytes: &[u8], at: usize) -> usize {
     u32::from_be_bytes([bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]]) as usize
 }
 
-/// Un dipinto riletto: i colori 0–23, gli insiemi e gli indici.
+/// A painting read back: colours 0–23, the sets and the indices.
 struct Painting {
     statics: Vec<Rgb>,
     sets: Vec<Vec<Rgb>>,
@@ -58,7 +58,7 @@ impl Painting {
     fn read(path: &Path) -> Result<Self> {
         let file = std::fs::read(path)?;
         if &file[..4] != b"HHPN" || word(&file, 4) != 1 {
-            return Err(format!("{}: non è un HHPN 1", path.display()).into());
+            return Err(format!("{}: not an HHPN 1", path.display()).into());
         }
         let colour = |at: usize| [file[at], file[at + 1], file[at + 2]];
         let statics = (0..24).map(|index| colour(24 + 3 * index)).collect();
@@ -68,12 +68,12 @@ impl Painting {
         let mut pixels = vec![0; WIDTH * HEIGHT];
         let length = long(&file, 20);
         if unpack::unpack(&file[912..912 + length], &mut pixels) != Some(pixels.len()) {
-            return Err(format!("{}: il flusso non si decodifica", path.display()).into());
+            return Err(format!("{}: the stream does not decode", path.display()).into());
         }
         Ok(Self { statics, sets, pixels })
     }
 
-    /// I 64 colori della riga `y`.
+    /// The 64 colours of line `y`.
     fn colours(&self, y: usize) -> Vec<Rgb> {
         let mut colours = self.statics.clone();
         colours.resize(32, [0; 3]);
@@ -84,7 +84,7 @@ impl Painting {
     }
 }
 
-/// Una tavola riletta: la cella, le colonne e gli indici (0xFF trasparente).
+/// A sheet read back: the cell, the columns and the indices (0xFF transparent).
 struct Sheet {
     cell: (usize, usize),
     columns: usize,
@@ -95,17 +95,17 @@ impl Sheet {
     fn read(path: &Path) -> Result<Self> {
         let file = std::fs::read(path)?;
         if &file[..4] != b"HHSH" || word(&file, 4) != 1 {
-            return Err(format!("{}: non è un HHSH 1", path.display()).into());
+            return Err(format!("{}: not an HHSH 1", path.display()).into());
         }
         let (cell, columns, rows) = ((word(&file, 6), word(&file, 8)), word(&file, 10), word(&file, 12));
         let mut pixels = vec![0; cell.0 * columns * cell.1 * rows];
         if unpack::unpack(&file[20..20 + long(&file, 16)], &mut pixels) != Some(pixels.len()) {
-            return Err(format!("{}: il flusso non si decodifica", path.display()).into());
+            return Err(format!("{}: the stream does not decode", path.display()).into());
         }
         Ok(Self { cell, columns, pixels })
     }
 
-    /// Incolla la cella (`column`, `row`) con l'angolo in (`x`, `y`) negli indici `screen`.
+    /// Pastes cell (`column`, `row`) with its corner at (`x`, `y`) into the indices `screen`.
     fn paste(&self, screen: &mut [Option<u8>], column: usize, row: usize, x: usize, y: usize) {
         let width = self.cell.0 * self.columns;
         for dy in 0..self.cell.1 {
@@ -119,18 +119,18 @@ impl Sheet {
     }
 }
 
-/// La scena della primavera di `board.json`: le celle (posto, fotogramma) dall'alto e le
-/// anteprime. Due celle senza fotogramma prendono il viola aperto, le sagome si tolgono.
-/// Le celle del campo, riga per riga, con il posto e il fotogramma.
+/// The spring scene of `board.json`: the cells (place, frame) from the top and the
+/// previews. Two cells without a frame take the open violet, the ghosts are dropped.
+/// The field cells, row by row, with the place and the frame.
 type Board = Vec<Vec<Option<(usize, usize)>>>;
-/// Le due anteprime, ognuna con il fiore di sopra e quello di sotto.
+/// The two previews, each with the upper and the lower flower.
 type Previews = Vec<[(usize, usize); 2]>;
 
 fn scene(path: &Path) -> Result<(Board, Previews)> {
     let text = std::fs::read_to_string(path)?;
-    let spring = &text[text.find("\"spring\"").ok_or("manca spring")?..];
+    let spring = &text[text.find("\"spring\"").ok_or("spring is missing")?..];
     let numbers = |from: &str| -> Result<Vec<Option<usize>>> {
-        let start = spring.find(from).ok_or("manca una chiave")? + from.len();
+        let start = spring.find(from).ok_or("a key is missing")? + from.len();
         let mut values = Vec::new();
         let mut token = String::new();
         for character in spring[start..].chars() {
@@ -170,7 +170,7 @@ fn scene(path: &Path) -> Result<(Board, Previews)> {
     Ok((board, previews))
 }
 
-/// Lo schermo composto: dipinto, fiori, una brina, anteprime e punteggio.
+/// The composed screen: painting, flowers, a frost, previews and score.
 fn compose(
     painting: &Painting,
     blossoms: &Sheet,
@@ -189,7 +189,7 @@ fn compose(
             }
         }
     }
-    // Una brina in una cella vuota.
+    // A frost in an empty cell.
     blossoms.paste(&mut screen, usize::from(COLUMNS) - 1, usize::from(BUD), left + 5 * wide, top + 3 * high);
     for ((x, y), pair) in PREVIEWS.iter().zip(previews) {
         for (at, (slot, frame)) in pair.iter().enumerate() {
@@ -212,14 +212,14 @@ fn compose(
     })
 }
 
-/// Lo schermo come su un monitor 4:3: ingrandito a pixel pieni, poi ridotto a 1280 × 960.
+/// The screen as on a 4:3 monitor: enlarged to whole pixels, then reduced to 1280 × 960.
 fn four_by_three(screen: &RgbImage) -> RgbImage {
     let big = imageops::resize(screen, screen.width() * 4, screen.height() * 4, FilterType::Nearest);
     imageops::resize(&big, 1280, 960, FilterType::Triangle)
 }
 
-/// La brina di prima: il bocciolo bianco del posto 3 della primavera in grigi neutri, sui colori
-/// della stagione, con il contorno, tolto da una tavola fatta apposta.
+/// The old frost: the white bud of spring place 3 in neutral greys, on the colours
+/// of the season, with the outline, taken from a sheet made on purpose.
 fn old_frost(art: &Path, colours: &[Lab]) -> Result<Vec<Option<u8>>> {
     let masters = Masters::open(&art.join("amiga").join("masters"))?;
     let all = masters.shrink(BLOSSOM_CELL, BLOSSOM_FILTER, Frost::Retouched)?;
@@ -245,7 +245,7 @@ fn old_frost(art: &Path, colours: &[Lab]) -> Result<Vec<Option<u8>>> {
         .collect())
 }
 
-/// Sul velo: i sei fiori aperti, la brina di prima e quella di adesso, ingranditi `scale` volte.
+/// On the veil: the six open flowers, the old frost and the current one, enlarged `scale` times.
 fn frost_strip(painting: &Painting, blossoms: &Sheet, old: &[Option<u8>], scale: u32) -> RgbImage {
     let cell = FLOWER as usize;
     let (left, top) = (FIELD.x as usize + 2, FIELD.y as usize + 6 * cell);
@@ -253,7 +253,7 @@ fn frost_strip(painting: &Painting, blossoms: &Sheet, old: &[Option<u8>], scale:
     let strip = RgbImage::from_fn(width as u32, cell as u32, |x, y| {
         let (x, y) = (x as usize, y as usize);
         let (tile, dx) = (x / (cell + 4), x % (cell + 4));
-        // Il dipinto velato dietro, preso dal campo, a pezzi larghi quanto il campo.
+        // The veiled painting behind, taken from the field, in pieces as wide as the field.
         let (sx, sy) = (left + (x % (FIELD.width as usize - 4)), top + y);
         let colours = painting.colours(sy);
         let under = colours[usize::from(painting.pixels[sy * WIDTH + sx])];
@@ -280,7 +280,7 @@ fn frost_strip(painting: &Painting, blossoms: &Sheet, old: &[Option<u8>], scale:
 fn main() -> Result<()> {
     let arguments: Vec<PathBuf> = std::env::args().skip(1).map(PathBuf::from).collect();
     let [art, assets, board, out] = arguments.as_slice() else {
-        return Err("uso: amiga_preview <art> <asset amiga> <board.json> <uscita>".into());
+        return Err("usage: amiga_preview <art> <amiga assets> <board.json> <out>".into());
     };
     std::fs::create_dir_all(out)?;
     let (board, previews) = scene(board)?;
@@ -302,7 +302,7 @@ fn main() -> Result<()> {
         if name == format!("garden-{season}") {
             let colours: Vec<Lab> = painting.statics.iter().map(|colour| lab(*colour)).collect();
             let old = old_frost(art, &colours)?;
-            frost_strip(&painting, &blossoms, &old, 6).save(out.join(format!("brina-{season}.png")))?;
+            frost_strip(&painting, &blossoms, &old, 6).save(out.join(format!("frost-{season}.png")))?;
         }
         println!("{name}");
     }

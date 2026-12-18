@@ -1,118 +1,118 @@
-//! La disposizione dello schermo dell'Amiga: il campo, il kakejiku attorno e l'ema accanto.
+//! The layout of the Amiga screen: the field, the kakejiku around it and the ema beside it.
 //!
-//! Il file è uno solo per due crate: `hirahira_assets` ci disegna kakejiku ed ema nel dipinto, e
-//! il gioco (`amiga/hirahira-amiga`, che lo include con `#[path]`) ci mette fiori, anteprime e
-//! punteggio. Per questo usa solo `core`, e numeri interi in pixel dello schermo.
+//! The file is one for two crates: `hirahira_assets` draws kakejiku and ema into the painting with
+//! it, and the game (`amiga/hirahira-amiga`, which includes it with `#[path]`) places flowers,
+//! previews and score with it. That is why it uses only `core`, and integers in screen pixels.
 //!
-//! Lo schermo è hires interlacciato PAL, 640 × 512: ha lo stesso rapporto di 320 × 256, quindi un
-//! pixel è largo 16/15 della sua altezza e il dipinto riempie un monitor 4:3. Le celle sono larghe
-//! 48 pixel e alte 40, e il fiore, 40 × 40, sta al centro, con 4 pixel vuoti per lato
-//! ([`FLOWER_INSET`]): così tra due fiori affiancati c'è sempre spazio per un cambio di banco
-//! degli sprite a metà riga, sulla griglia di 8 pixel del copper. Il campo di 6 × 12 celle misura
-//! 288 × 480, con 16 righe sopra e sotto per la seta e i bastoni del kakejiku; l'ema sta a destra,
-//! come nel gioco desktop. Il campo comincia a x = 128, su una parola, e ogni cella sta in tre
-//! parole intere ([`FIELD`]).
+//! The screen is PAL hires interlaced, 640 × 512: it has the same ratio as 320 × 256, so a pixel
+//! is 16/15 of its height wide and the painting fills a 4:3 monitor. The cells are 48 pixels wide
+//! and 40 tall, and the flower, 40 × 40, sits in the centre, with 4 empty pixels on each side
+//! ([`FLOWER_INSET`]): so between two flowers side by side there is always room for a mid-line
+//! sprite bank switch, on the copper's 8-pixel grid. The field of 6 × 12 cells measures
+//! 288 × 480, with 16 rows above and below for the silk and the rods of the kakejiku; the ema is
+//! on the right, as in the desktop game. The field starts at x = 128, on a word, and each cell
+//! sits in three whole words ([`FIELD`]).
 //!
-//! Le misure della lores 320 × 256 con le celle di 20 pixel, del 15 dicembre 2026, si ritrovano
-//! raddoppiate: i filetti sono di due pixel, così in interlacciato una riga sola non sfarfalla.
+//! The measurements of the 320 × 256 lores with 20-pixel cells, of 15 December 2026, are found
+//! here doubled: the hairlines are two pixels, so that in interlace a single line does not flicker.
 
-/// Un rettangolo in pixel dello schermo.
+/// A rectangle in screen pixels.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Rect {
-    /// La x a sinistra.
+    /// The x on the left.
     pub x: i16,
-    /// La y in alto.
+    /// The y at the top.
     pub y: i16,
-    /// Larghezza.
+    /// Width.
     pub width: i16,
-    /// Altezza.
+    /// Height.
     pub height: i16,
 }
 
 impl Rect {
-    /// La x subito dopo il bordo destro.
+    /// The x just past the right edge.
     #[must_use]
     pub const fn right(&self) -> i16 {
         self.x + self.width
     }
 
-    /// La y subito sotto il bordo inferiore.
+    /// The y just below the bottom edge.
     #[must_use]
     pub const fn bottom(&self) -> i16 {
         self.y + self.height
     }
 
-    /// Vero se il punto sta dentro.
+    /// True if the point is inside.
     #[must_use]
     pub const fn contains(&self, x: i16, y: i16) -> bool {
         x >= self.x && x < self.right() && y >= self.y && y < self.bottom()
     }
 }
 
-/// La larghezza dello schermo.
+/// The width of the screen.
 pub const SCREEN_WIDTH: i16 = 640;
-/// L'altezza dello schermo PAL interlacciato.
+/// The height of the PAL interlaced screen.
 pub const SCREEN_HEIGHT: i16 = 512;
 
-/// Lo spessore dei filetti e degli orli: due pixel, due righe di quadro, una per semiquadro.
+/// The thickness of the hairlines and the rims: two pixels, two frame rows, one per field.
 pub const LINE: i16 = 2;
-/// La larghezza di una cella del campo: tre parole.
+/// The width of a field cell: three words.
 pub const CELL_WIDTH: i16 = 48;
-/// L'altezza di una cella del campo.
+/// The height of a field cell.
 pub const CELL_HEIGHT: i16 = 40;
-/// Il lato di un fiore, nelle celle, negli sprite e nelle anteprime.
+/// The side of a flower, in the cells, in the sprites and in the previews.
 pub const FLOWER: i16 = 40;
-/// Di quanti pixel il fiore sta a destra dell'orlo sinistro della sua cella: al centro.
+/// How many pixels the flower sits to the right of the left rim of its cell: in the centre.
 pub const FLOWER_INSET: i16 = (CELL_WIDTH - FLOWER) / 2;
-/// Il campo: 6 × 12 celle, con 16 righe sopra e sotto.
+/// The field: 6 × 12 cells, with 16 rows above and below.
 pub const FIELD: Rect = Rect { x: 128, y: 16, width: 6 * CELL_WIDTH, height: 12 * CELL_HEIGHT };
 
-/// Il filetto d'oro attorno al campo, largo due pixel: il bordo esterno.
+/// The gold hairline around the field, two pixels wide: the outer edge.
 pub const HAIRLINE: Rect = grow(FIELD, LINE, LINE);
-/// La seta del kakejiku: il bordo esterno. Tra il filetto e il bordo, 10 pixel ai lati e 6 sopra
-/// e sotto.
+/// The silk of the kakejiku: the outer edge. Between the hairline and the edge, 10 pixels on the
+/// sides and 6 above and below.
 pub const SILK: Rect = grow(HAIRLINE, 10, 6);
-/// Il bastone in alto, laccato: sporge di due pixel dalla seta e arriva in cima allo schermo.
+/// The rod at the top, lacquered: it sticks out two pixels from the silk and reaches the top of the screen.
 pub const ROD: Rect = Rect { x: SILK.x - LINE, y: 0, width: SILK.width + 2 * LINE, height: SILK.y };
-/// Il rullo in basso, laccato come il bastone, fino in fondo allo schermo.
+/// The roller at the bottom, lacquered like the rod, down to the bottom of the screen.
 pub const ROLLER: Rect = Rect {
     x: SILK.x - LINE,
     y: SILK.bottom(),
     width: SILK.width + 2 * LINE,
     height: SCREEN_HEIGHT - SILK.bottom(),
 };
-/// I pomoli alle estremità del rullo.
+/// The knobs at the ends of the roller.
 pub const KNOBS: [Rect; 2] = [
     Rect { x: ROLLER.x - 8, y: ROLLER.y, width: 8, height: ROLLER.height },
     Rect { x: ROLLER.right(), y: ROLLER.y, width: 8, height: ROLLER.height },
 ];
 
-/// L'ema, dalla punta del tetto al fondo, come sul desktop.
+/// The ema, from the tip of the roof to the bottom, as on the desktop.
 pub const EMA: Rect = Rect { x: FIELD.right() + 26, y: FIELD.y, width: 140, height: 188 };
-/// L'altezza del tetto a due falde, dalla punta alla gronda.
+/// The height of the gabled roof, from the tip to the eaves.
 pub const EMA_ROOF: i16 = 22;
-/// Il foro del cordino: il centro.
+/// The hole for the cord: the centre.
 pub const EMA_HOLE: (i16, i16) = (EMA.x + EMA.width / 2, EMA.y + 14);
-/// Le nicchie incise per le prossime due coppie: la prima più in alto, la seconda più in basso,
-/// come le sedi del desktop. Ognuna ha due celle e quattro pixel d'orlo per lato, due d'ombra e
-/// due di luce. Le anteprime cominciano a 8 e a 0 bit da una parola: la riga di un fiore sta in tre
-/// parole, come nel campo.
+/// The carved niches for the next two pairs: the first higher, the second lower, like the
+/// desktop's seats. Each has two cells and four pixels of rim on each side, two of shadow and two
+/// of light. The previews start 8 and 0 bits from a word: a flower row sits in three words, as in
+/// the field.
 pub const NICHES: [Rect; 2] = [
     Rect { x: EMA.x + 10, y: EMA.y + EMA_ROOF + 8, width: FLOWER + 4 * LINE, height: 2 * FLOWER + 4 * LINE },
     Rect { x: EMA.x + 82, y: EMA.y + EMA_ROOF + 16, width: FLOWER + 4 * LINE, height: 2 * FLOWER + 4 * LINE },
 ];
-/// Dove sta la cella del fiore di sopra di ogni anteprima; quello di sotto è una cella più giù.
+/// Where the cell of the upper flower of each preview sits; the lower one is one cell further down.
 pub const PREVIEWS: [(i16, i16); 2] =
     [(NICHES[0].x + 2 * LINE, NICHES[0].y + 2 * LINE), (NICHES[1].x + 2 * LINE, NICHES[1].y + 2 * LINE)];
-/// La carta washi del punteggio.
+/// The washi paper of the score.
 pub const LABEL: Rect = Rect { x: EMA.x + 8, y: NICHES[1].bottom() + 8, width: EMA.width - 16, height: 36 };
-/// L'altezza delle cifre del punteggio, a pennello.
+/// The height of the brushed score digits.
 pub const DIGIT_HEIGHT: i16 = 28;
-/// Il punteggio: il centro della riga e la cima delle cifre.
+/// The score: the centre of the line and the top of the digits.
 pub const SCORE: (i16, i16) = (LABEL.x + LABEL.width / 2, LABEL.y + (LABEL.height - DIGIT_HEIGHT) / 2);
-/// Le parti dell'ema che cambiano, le nicchie e la carta, da ricomporre quando cambiano anteprime o
-/// punteggio: allargate a parole, dalla x = 448 alla 576, otto parole che sono quattro parole
-/// lunghe.
+/// The parts of the ema that change, the niches and the paper, to recompose when the previews or
+/// the score change: widened to words, from x = 448 to 576, eight words that are four long
+/// words.
 pub const EMA_CHANGING: Rect = Rect {
     x: LABEL.x / 16 * 16,
     y: NICHES[0].y,
@@ -120,7 +120,7 @@ pub const EMA_CHANGING: Rect = Rect {
     height: LABEL.bottom() - NICHES[0].y,
 };
 
-/// Il rettangolo allargato di `side` pixel a sinistra e a destra e di `end` sopra e sotto.
+/// The rectangle widened by `side` pixels on the left and right and by `end` above and below.
 #[must_use]
 pub const fn grow(rect: Rect, side: i16, end: i16) -> Rect {
     Rect { x: rect.x - side, y: rect.y - end, width: rect.width + 2 * side, height: rect.height + 2 * end }
@@ -142,7 +142,7 @@ mod tests {
         assert_eq!((FIELD.x, FIELD.y, FIELD.width, FIELD.height), (128, 16, 288, 480));
         assert_eq!(SCREEN_HEIGHT - FIELD.bottom(), 16);
         assert_eq!(FIELD.x % 16, 0);
-        // Ogni colonna comincia su una parola, e il fiore 4 pixel più in là.
+        // Each column starts on a word, and the flower 4 pixels further on.
         assert!((0..6).all(|column| (FIELD.x + column * CELL_WIDTH) % 16 == 0));
         assert_eq!((FLOWER, FLOWER_INSET, CELL_HEIGHT), (40, 4, 40));
     }
@@ -172,10 +172,10 @@ mod tests {
         for (x, y) in PREVIEWS {
             let pair = Rect { x, y, width: FLOWER, height: 2 * FLOWER };
             assert!(NICHES.iter().any(|niche| inside(pair, *niche)));
-            assert!((x - EMA_CHANGING.x) % 16 + FLOWER <= 48, "la riga sta in tre parole");
+            assert!((x - EMA_CHANGING.x) % 16 + FLOWER <= 48, "the row fits in three words");
         }
         assert_eq!((EMA_CHANGING.x, EMA_CHANGING.right()), (448, 576));
-        assert_eq!(EMA_CHANGING.width % 32, 0, "parole lunghe intere");
+        assert_eq!(EMA_CHANGING.width % 32, 0, "whole long words");
         assert!(inside(LABEL, EMA) && inside(LABEL, EMA_CHANGING));
         assert!(SCORE.1 >= LABEL.y && SCORE.1 + DIGIT_HEIGHT <= LABEL.bottom());
         assert!(LABEL.contains(SCORE.0, SCORE.1));

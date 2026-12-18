@@ -1,164 +1,164 @@
-# Le scelte della catena dell'Amiga, misurate
+# The choices of the Amiga chain, measured
 
-Misure di `amiga_choice`: ΔE (Oklab × 100) visto da vicino / da lontano (sfocatura di 0,5 e 1,5 pixel dello schermo), contro il modello in massima qualità, sopra il campo velato del dipinto della stagione.
+Measures by `amiga_choice`: ΔE (Oklab × 100) seen from near / from far (blur of 0.5 and 1.5 screen pixels), against the full-quality master, over the veiled field of the season's painting.
 
-- spring: il filtro migliore per lo stadio finale è area+contrasto 0.50
-- summer: il filtro migliore per lo stadio finale è lanczos3
-- autumn: il filtro migliore per lo stadio finale è area+contrasto 0.25
-- winter: il filtro migliore per lo stadio finale è area+contrasto 0.50
+- spring: the best filter for the final stage is area+contrast 0.50
+- summer: the best filter for the final stage is lanczos3
+- autumn: the best filter for the final stage is area+contrast 0.25
+- winter: the best filter for the final stage is area+contrast 0.50
 
-## Fiori: i filtri di riduzione
+## Flowers: the reduction filters
 
-Media delle quattro stagioni. Riduzione: la cella con l'alfa vera; finale: la maschera della catena, le mezzetinte e i 24 colori fissi scelti per quel filtro, senza contorno.
+Mean of the four seasons. Reduction: the cell with the true alpha; final: the chain's mask, the halftones and the 24 fixed colours chosen for that filter, without the outline.
 
-| filtro | riduzione | finale |
+| filter | reduction | final |
 |---|---|---|
 | area | 0.40 / 0.10 | 1.03 / 0.66 |
 | lanczos3 | 0.37 / 0.14 | 1.00 / 0.66 |
 | mitchell | 0.49 / 0.13 | 1.08 / 0.70 |
-| area+contrasto 0.25 | 0.32 / 0.09 | 0.99 / 0.64 |
-| area+contrasto 0.50 | 0.32 / 0.14 | 0.99 / 0.65 |
-| area+contrasto 0.75 | 0.38 / 0.21 | 1.01 / 0.69 |
-| area+contrasto 1.00 | 0.47 / 0.28 | 1.04 / 0.72 |
+| area+contrast 0.25 | 0.32 / 0.09 | 0.99 / 0.64 |
+| area+contrast 0.50 | 0.32 / 0.14 | 0.99 / 0.65 |
+| area+contrast 0.75 | 0.38 / 0.21 | 1.01 / 0.69 |
+| area+contrast 1.00 | 0.47 / 0.28 | 1.04 / 0.72 |
 
-## Fiori: la maschera a un bit
+## Flowers: the one-bit mask
 
-Con il filtro della catena, senza i 24 colori.
+With the chain's filter, without the 24 colours.
 
-| stagione | regola | vicino / lontano |
+| season | rule | near / far |
 |---|---|---|
-| spring | soglia a 0.50, colore senza l'alfa | 0.40 / 0.18 |
-| spring | soglia a 0.50, mezzetinte verso lo sfondo | 0.35 / 0.15 |
-| spring | soglia a 0.45, mezzetinte verso lo sfondo | 0.34 / 0.13 |
-| spring | soglia a 0.40, mezzetinte verso lo sfondo | 0.34 / 0.13 |
-| spring | soglia a 0.35, mezzetinte verso lo sfondo | 0.33 / 0.13 |
-| spring | soglia a 0.30, mezzetinte verso lo sfondo | 0.34 / 0.13 |
-| spring | soglia a 0.25, mezzetinte verso lo sfondo | 0.34 / 0.14 |
-| summer | soglia a 0.50, colore senza l'alfa | 0.50 / 0.24 |
-| summer | soglia a 0.50, mezzetinte verso lo sfondo | 0.42 / 0.18 |
-| summer | soglia a 0.45, mezzetinte verso lo sfondo | 0.40 / 0.16 |
-| summer | soglia a 0.40, mezzetinte verso lo sfondo | 0.40 / 0.15 |
-| summer | soglia a 0.35, mezzetinte verso lo sfondo | 0.40 / 0.15 |
-| summer | soglia a 0.30, mezzetinte verso lo sfondo | 0.40 / 0.15 |
-| summer | soglia a 0.25, mezzetinte verso lo sfondo | 0.41 / 0.16 |
-| autumn | soglia a 0.50, colore senza l'alfa | 0.47 / 0.23 |
-| autumn | soglia a 0.50, mezzetinte verso lo sfondo | 0.39 / 0.19 |
-| autumn | soglia a 0.45, mezzetinte verso lo sfondo | 0.37 / 0.16 |
-| autumn | soglia a 0.40, mezzetinte verso lo sfondo | 0.36 / 0.15 |
-| autumn | soglia a 0.35, mezzetinte verso lo sfondo | 0.36 / 0.14 |
-| autumn | soglia a 0.30, mezzetinte verso lo sfondo | 0.36 / 0.14 |
-| autumn | soglia a 0.25, mezzetinte verso lo sfondo | 0.36 / 0.15 |
-| winter | soglia a 0.50, colore senza l'alfa | 0.35 / 0.14 |
-| winter | soglia a 0.50, mezzetinte verso lo sfondo | 0.31 / 0.13 |
-| winter | soglia a 0.45, mezzetinte verso lo sfondo | 0.30 / 0.11 |
-| winter | soglia a 0.40, mezzetinte verso lo sfondo | 0.30 / 0.10 |
-| winter | soglia a 0.35, mezzetinte verso lo sfondo | 0.29 / 0.10 |
-| winter | soglia a 0.30, mezzetinte verso lo sfondo | 0.29 / 0.09 |
-| winter | soglia a 0.25, mezzetinte verso lo sfondo | 0.29 / 0.09 |
+| spring | threshold at 0.50, colour without the alpha | 0.40 / 0.18 |
+| spring | threshold at 0.50, halftones towards the background | 0.35 / 0.15 |
+| spring | threshold at 0.45, halftones towards the background | 0.34 / 0.13 |
+| spring | threshold at 0.40, halftones towards the background | 0.34 / 0.13 |
+| spring | threshold at 0.35, halftones towards the background | 0.33 / 0.13 |
+| spring | threshold at 0.30, halftones towards the background | 0.34 / 0.13 |
+| spring | threshold at 0.25, halftones towards the background | 0.34 / 0.14 |
+| summer | threshold at 0.50, colour without the alpha | 0.50 / 0.24 |
+| summer | threshold at 0.50, halftones towards the background | 0.42 / 0.18 |
+| summer | threshold at 0.45, halftones towards the background | 0.40 / 0.16 |
+| summer | threshold at 0.40, halftones towards the background | 0.40 / 0.15 |
+| summer | threshold at 0.35, halftones towards the background | 0.40 / 0.15 |
+| summer | threshold at 0.30, halftones towards the background | 0.40 / 0.15 |
+| summer | threshold at 0.25, halftones towards the background | 0.41 / 0.16 |
+| autumn | threshold at 0.50, colour without the alpha | 0.47 / 0.23 |
+| autumn | threshold at 0.50, halftones towards the background | 0.39 / 0.19 |
+| autumn | threshold at 0.45, halftones towards the background | 0.37 / 0.16 |
+| autumn | threshold at 0.40, halftones towards the background | 0.36 / 0.15 |
+| autumn | threshold at 0.35, halftones towards the background | 0.36 / 0.14 |
+| autumn | threshold at 0.30, halftones towards the background | 0.36 / 0.14 |
+| autumn | threshold at 0.25, halftones towards the background | 0.36 / 0.15 |
+| winter | threshold at 0.50, colour without the alpha | 0.35 / 0.14 |
+| winter | threshold at 0.50, halftones towards the background | 0.31 / 0.13 |
+| winter | threshold at 0.45, halftones towards the background | 0.30 / 0.11 |
+| winter | threshold at 0.40, halftones towards the background | 0.30 / 0.10 |
+| winter | threshold at 0.35, halftones towards the background | 0.29 / 0.10 |
+| winter | threshold at 0.30, halftones towards the background | 0.29 / 0.09 |
+| winter | threshold at 0.25, halftones towards the background | 0.29 / 0.09 |
 
-## Fiori: prima e dopo, stadio per stadio
+## Flowers: before and after, stage by stage
 
-Il contorno è voluto: aggiunge un'ombra che il modello non ha, e lo stadio con il contorno si allontana dal modello di proposito.
+The outline is intended: it adds a shadow the master does not have, and the stage with the outline moves away from the master on purpose.
 
-| stagione | stadio | vicino / lontano |
+| season | stage | near / far |
 |---|---|---|
-| spring | prima: modello da 160, box a 40 | 1.44 / 1.30 |
-| spring | prima: soglia a 0,5 | 1.51 / 1.33 |
-| spring | prima: 24 colori fissi | 1.67 / 1.43 |
-| spring | prima: `.hhs` con il contorno | 2.52 / 2.17 |
-| spring | ora: modello da 1280, filtro della catena | 0.30 / 0.09 |
-| spring | ora: maschera da 0,35, mezzetinte verso lo sfondo | 0.33 / 0.13 |
-| spring | ora: 24 colori fissi | 0.97 / 0.65 |
-| spring | ora: `.hhs` con il contorno | 1.84 / 1.35 |
-| summer | prima: modello da 160, box a 40 | 1.57 / 1.40 |
-| summer | prima: soglia a 0,5 | 1.69 / 1.45 |
-| summer | prima: 24 colori fissi | 1.89 / 1.59 |
-| summer | prima: `.hhs` con il contorno | 3.10 / 2.73 |
-| summer | ora: modello da 1280, filtro della catena | 0.37 / 0.11 |
-| summer | ora: maschera da 0,35, mezzetinte verso lo sfondo | 0.40 / 0.15 |
-| summer | ora: 24 colori fissi | 1.11 / 0.71 |
-| summer | ora: `.hhs` con il contorno | 2.23 / 1.67 |
-| autumn | prima: modello da 160, box a 40 | 1.41 / 1.28 |
-| autumn | prima: soglia a 0,5 | 1.53 / 1.33 |
-| autumn | prima: 24 colori fissi | 1.67 / 1.44 |
-| autumn | prima: `.hhs` con il contorno | 3.16 / 2.85 |
-| autumn | ora: modello da 1280, filtro della catena | 0.33 / 0.11 |
-| autumn | ora: maschera da 0,35, mezzetinte verso lo sfondo | 0.36 / 0.14 |
-| autumn | ora: 24 colori fissi | 0.93 / 0.60 |
-| autumn | ora: `.hhs` con il contorno | 2.28 / 1.75 |
-| winter | prima: modello da 160, box a 40 | 1.34 / 1.19 |
-| winter | prima: soglia a 0,5 | 1.38 / 1.21 |
-| winter | prima: 24 colori fissi | 1.55 / 1.31 |
-| winter | prima: `.hhs` con il contorno | 2.50 / 2.15 |
-| winter | ora: modello da 1280, filtro della catena | 0.27 / 0.07 |
-| winter | ora: maschera da 0,35, mezzetinte verso lo sfondo | 0.29 / 0.10 |
-| winter | ora: 24 colori fissi | 0.96 / 0.62 |
-| winter | ora: `.hhs` con il contorno | 1.87 / 1.36 |
+| spring | before: 160 master, box to 40 | 1.44 / 1.30 |
+| spring | before: threshold at 0.5 | 1.51 / 1.33 |
+| spring | before: 24 fixed colours | 1.67 / 1.43 |
+| spring | before: `.hhs` with the outline | 2.52 / 2.17 |
+| spring | now: 1280 master, chain filter | 0.30 / 0.09 |
+| spring | now: mask from 0.35, halftones towards the background | 0.33 / 0.13 |
+| spring | now: 24 fixed colours | 0.97 / 0.65 |
+| spring | now: `.hhs` with the outline | 1.84 / 1.35 |
+| summer | before: 160 master, box to 40 | 1.57 / 1.40 |
+| summer | before: threshold at 0.5 | 1.69 / 1.45 |
+| summer | before: 24 fixed colours | 1.89 / 1.59 |
+| summer | before: `.hhs` with the outline | 3.10 / 2.73 |
+| summer | now: 1280 master, chain filter | 0.37 / 0.11 |
+| summer | now: mask from 0.35, halftones towards the background | 0.40 / 0.15 |
+| summer | now: 24 fixed colours | 1.11 / 0.71 |
+| summer | now: `.hhs` with the outline | 2.23 / 1.67 |
+| autumn | before: 160 master, box to 40 | 1.41 / 1.28 |
+| autumn | before: threshold at 0.5 | 1.53 / 1.33 |
+| autumn | before: 24 fixed colours | 1.67 / 1.44 |
+| autumn | before: `.hhs` with the outline | 3.16 / 2.85 |
+| autumn | now: 1280 master, chain filter | 0.33 / 0.11 |
+| autumn | now: mask from 0.35, halftones towards the background | 0.36 / 0.14 |
+| autumn | now: 24 fixed colours | 0.93 / 0.60 |
+| autumn | now: `.hhs` with the outline | 2.28 / 1.75 |
+| winter | before: 160 master, box to 40 | 1.34 / 1.19 |
+| winter | before: threshold at 0.5 | 1.38 / 1.21 |
+| winter | before: 24 fixed colours | 1.55 / 1.31 |
+| winter | before: `.hhs` with the outline | 2.50 / 2.15 |
+| winter | now: 1280 master, chain filter | 0.27 / 0.07 |
+| winter | now: mask from 0.35, halftones towards the background | 0.29 / 0.10 |
+| winter | now: 24 fixed colours | 0.96 / 0.62 |
+| winter | now: `.hhs` with the outline | 1.87 / 1.36 |
 
-## Brina
+## Frost
 
-Una cella, sopra il campo della primavera.
+One cell, over the spring field.
 
-| stadio | contro `FROST` | contro `FROST_SIMPLE` |
+| stage | against `FROST` | against `FROST_SIMPLE` |
 |---|---|---|
-| prima: modello da 160, box a 40 | 1.84 / 1.77 | |
-| prima: ritocco | 2.80 / 2.30 | |
-| ora, area: riduzione / ritocco | 0.42 / 0.11 / 2.38 / 1.65 | |
-| ora, area: brina semplice, riduzione / toni del ghiaccio | 9.29 / 8.35 | 0.43 / 0.14 / 1.20 / 0.89 |
-| ora, lanczos3: riduzione / ritocco | 0.36 / 0.11 / 2.38 / 1.63 | |
-| ora, lanczos3: brina semplice, riduzione / toni del ghiaccio | 9.35 / 8.35 | 0.39 / 0.15 / 1.23 / 0.94 |
-| ora, mitchell: riduzione / ritocco | 0.51 / 0.13 / 2.36 / 1.67 | |
-| ora, mitchell: brina semplice, riduzione / toni del ghiaccio | 9.36 / 8.40 | 0.53 / 0.17 / 1.25 / 0.93 |
-| ora, area+contrasto 0.25: riduzione / ritocco | 0.32 / 0.09 / 2.46 / 1.75 | |
-| ora, area+contrasto 0.25: brina semplice, riduzione / toni del ghiaccio | 9.29 / 8.30 | 0.34 / 0.11 / 1.20 / 0.88 |
-| ora, area+contrasto 0.50: riduzione / ritocco | 0.32 / 0.12 / 2.63 / 1.99 | |
-| ora, area+contrasto 0.50: brina semplice, riduzione / toni del ghiaccio | 9.30 / 8.30 | 0.36 / 0.15 / 1.22 / 0.91 |
-| ora, area+contrasto 0.75: riduzione / ritocco | 0.38 / 0.17 / 2.75 / 2.15 | |
-| ora, area+contrasto 0.75: brina semplice, riduzione / toni del ghiaccio | 9.29 / 8.26 | 0.45 / 0.22 / 1.24 / 0.93 |
-| ora, area+contrasto 1.00: riduzione / ritocco | 0.48 / 0.23 / 3.09 / 2.59 | |
-| ora, area+contrasto 1.00: brina semplice, riduzione / toni del ghiaccio | 9.29 / 8.26 | 0.55 / 0.28 / 1.24 / 0.94 |
+| before: 160 master, box to 40 | 1.84 / 1.77 | |
+| before: retouch | 2.80 / 2.30 | |
+| now, area: reduction / retouch | 0.42 / 0.11 / 2.38 / 1.65 | |
+| now, area: simple frost, reduction / ice tones | 9.29 / 8.35 | 0.43 / 0.14 / 1.20 / 0.89 |
+| now, lanczos3: reduction / retouch | 0.36 / 0.11 / 2.38 / 1.63 | |
+| now, lanczos3: simple frost, reduction / ice tones | 9.35 / 8.35 | 0.39 / 0.15 / 1.23 / 0.94 |
+| now, mitchell: reduction / retouch | 0.51 / 0.13 / 2.36 / 1.67 | |
+| now, mitchell: simple frost, reduction / ice tones | 9.36 / 8.40 | 0.53 / 0.17 / 1.25 / 0.93 |
+| now, area+contrast 0.25: reduction / retouch | 0.32 / 0.09 / 2.46 / 1.75 | |
+| now, area+contrast 0.25: simple frost, reduction / ice tones | 9.29 / 8.30 | 0.34 / 0.11 / 1.20 / 0.88 |
+| now, area+contrast 0.50: reduction / retouch | 0.32 / 0.12 / 2.63 / 1.99 | |
+| now, area+contrast 0.50: simple frost, reduction / ice tones | 9.30 / 8.30 | 0.36 / 0.15 / 1.22 / 0.91 |
+| now, area+contrast 0.75: reduction / retouch | 0.38 / 0.17 / 2.75 / 2.15 | |
+| now, area+contrast 0.75: simple frost, reduction / ice tones | 9.29 / 8.26 | 0.45 / 0.22 / 1.24 / 0.93 |
+| now, area+contrast 1.00: reduction / retouch | 0.48 / 0.23 / 3.09 / 2.59 | |
+| now, area+contrast 1.00: simple frost, reduction / ice tones | 9.29 / 8.26 | 0.55 / 0.28 / 1.24 / 0.94 |
 
-## Cifre
+## Digits
 
-La tavola delle dieci cifre sulla carta dell'ema, contro la copertura vera a 8 × 8 campioni, sfocata di 0,5 e 1,5 pixel.
+The sheet of the ten digits on the ema's paper, against the true coverage at 8 × 8 samples, blurred by 0.5 and 1.5 pixels.
 
-| toni | vicino / lontano |
+| tones | near / far |
 |---|---|
-| prima: soglie fisse a 3/4, 9/20 e 1/5 | 3.22 / 1.51 |
-| ora: il tono più vicino all'inchiostro sulla carta | 2.22 / 1.31 |
+| before: fixed thresholds at 3/4, 9/20 and 1/5 | 3.22 / 1.51 |
+| now: the tone nearest to the ink on the paper | 2.22 / 1.31 |
 
-## Dipinti: i filtri di riduzione
+## Paintings: the reduction filters
 
-Il taglio della sorgente in luce lineare contro lo schermo ridotto, ingrandito al pixel alla misura della sorgente; tutti e due sfocati di 1 e 3 pixel dello schermo. Prima del velo e dei colori.
+The crop of the source in linear light against the reduced screen, enlarged to the pixel at the size of the source; both blurred by 1 and 3 screen pixels. Before the veil and the colours.
 
-| dipinto | filtro | vicino / lontano |
+| painting | filter | near / far |
 |---|---|---|
 | garden-autumn | area | 0.41 / 0.18 |
 | garden-autumn | lanczos3 | 0.39 / 0.18 |
 | garden-autumn | mitchell | 0.42 / 0.18 |
-| garden-autumn | area+contrasto 0.25 | 0.39 / 0.18 |
-| garden-autumn | area+contrasto 0.50 | 0.40 / 0.18 |
+| garden-autumn | area+contrast 0.25 | 0.39 / 0.18 |
+| garden-autumn | area+contrast 0.50 | 0.40 / 0.18 |
 | garden-spring | area | 0.35 / 0.15 |
 | garden-spring | lanczos3 | 0.33 / 0.15 |
 | garden-spring | mitchell | 0.36 / 0.15 |
-| garden-spring | area+contrasto 0.25 | 0.33 / 0.15 |
-| garden-spring | area+contrasto 0.50 | 0.34 / 0.15 |
+| garden-spring | area+contrast 0.25 | 0.33 / 0.15 |
+| garden-spring | area+contrast 0.50 | 0.34 / 0.15 |
 | garden-summer | area | 0.43 / 0.18 |
 | garden-summer | lanczos3 | 0.40 / 0.18 |
 | garden-summer | mitchell | 0.44 / 0.18 |
-| garden-summer | area+contrasto 0.25 | 0.40 / 0.18 |
-| garden-summer | area+contrasto 0.50 | 0.41 / 0.18 |
+| garden-summer | area+contrast 0.25 | 0.40 / 0.18 |
+| garden-summer | area+contrast 0.50 | 0.41 / 0.18 |
 | garden-winter | area | 0.29 / 0.13 |
 | garden-winter | lanczos3 | 0.27 / 0.13 |
 | garden-winter | mitchell | 0.29 / 0.13 |
-| garden-winter | area+contrasto 0.25 | 0.27 / 0.13 |
-| garden-winter | area+contrasto 0.50 | 0.28 / 0.13 |
+| garden-winter | area+contrast 0.25 | 0.27 / 0.13 |
+| garden-winter | area+contrast 0.50 | 0.28 / 0.13 |
 
-## Dipinti: il file `.hhp`, prima e dopo
+## Paintings: the `.hhp` file, before and after
 
-Lo schermo decodificato contro il dipinto ridotto e velato (prima dei colori), fuori dalla montatura, sfocati di 0,5 e 1,5 pixel.
+The decoded screen against the reduced and veiled painting (before the colours), outside the mount, blurred by 0.5 and 1.5 pixels.
 
-| dipinto | prima | ora |
+| painting | before | now |
 |---|---|---|
 | garden-autumn | 1.33 / 0.98 | 1.33 / 0.98 |
 | garden-spring | 1.20 / 0.91 | 1.20 / 0.91 |

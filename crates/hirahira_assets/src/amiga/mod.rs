@@ -1,29 +1,28 @@
-//! Gli asset dell'Amiga 1200 AGA: `hirahira-assets amiga <art> <uscita>`.
+//! The Amiga 1200 AGA assets: `hirahira-assets amiga <art> <out>`.
 //!
-//! Lo schermo è hires interlacciato PAL, 640 × 512 a 6 piani e 64 colori, e il copper ne
-//! ricarica 32 a fasce ([`palette`], [`copper`]); è disposto come dice [`layout`]. Lo strumento
-//! scrive in `<uscita>`:
+//! The screen is PAL hires interlaced, 640 × 512 with 6 planes and 64 colours, and the copper
+//! reloads 32 of them in bands ([`palette`], [`copper`]); it is laid out as [`layout`] says. The
+//! tool writes in `<out>`:
 //!
-//! - `<dipinto>.hhp`: ogni dipinto di `<art>/backgrounds`, a tutto schermo, con il velo sotto il
-//!   campo e sopra il kakejiku e l'ema, quantizzati insieme sui colori del copper, in chunky
-//!   compresso ([`backdrop`], [`mount`], [`copper`], [`pack`]). I colori 3–23 sono i fiori della
-//!   stagione del dipinto (`garden-autumn` → autunno; la prima stagione se il nome non ne dice
-//!   una). Se in `<art>/amiga` c'è `<dipinto>.png` o `<dipinto>.jpeg`, per esempio una versione
-//!   già in 4:3, si usa quella; `<art>/amiga/crop.txt` sposta il taglio di un dipinto
+//! - `<painting>.hhp`: each painting of `<art>/backgrounds`, full screen, with the veil under the
+//!   field and the kakejiku and the ema on top, quantized together on the copper colours, in
+//!   packed chunky ([`backdrop`], [`mount`], [`copper`], [`pack`]). Colours 3–23 are the flowers
+//!   of the painting's season (`garden-autumn` → autumn; the first season if the name does not
+//!   name one). If `<art>/amiga` has `<painting>.png` or `<painting>.jpeg`, for example a version
+//!   already in 4:3, that one is used; `<art>/amiga/crop.txt` shifts the crop of a painting
 //!   ([`backdrop::shifts`]);
-//! - `blossoms-<stagione>.hhs`: i fiori del giardino giapponese, dai modelli in massima qualità di
-//!   `<art>/amiga/masters` ([`masters`]) ridotti direttamente alla cella di 40 pixel
-//!   ([`resample`]), sui colori 0–23 della stagione, con il contorno e la brina ([`blossoms`],
-//!   [`planar`]);
-//! - `cells/blossoms-<stagione>.png`: le stesse celle prima della scelta dei colori, a pieno colore
-//!   con la maschera ([`blossoms::Cells`]): il passaggio intermedio da cui si possono scegliere
-//!   altri colori, per esempio i banchi di ogni fiore;
-//! - `sprites-<stagione>.hhb`: gli stessi fiori per gli sprite, letti dalle celle di `cells/`,
-//!   ognuno con il suo banco di 15 colori a 24 bit e i fotogrammi a piani, compressi ([`banks`]);
-//! - `digits.hhs` e `.metrics`: le cifre del punteggio, a pennello ([`digits`]);
-//! - `font-<misura>.planes` e `.metrics`: EB Garamond in due misure ([`font`]).
+//! - `blossoms-<season>.hhs`: the flowers of the Japanese garden, from the full-quality masters of
+//!   `<art>/amiga/masters` ([`masters`]) reduced straight to the 40-pixel cell ([`resample`]), on
+//!   the season's colours 0–23, with the outline and the frost ([`blossoms`], [`planar`]);
+//! - `cells/blossoms-<season>.png`: the same cells before the choice of colours, at full colour
+//!   with the mask ([`blossoms::Cells`]): the intermediate step from which other colours can be
+//!   chosen, for example the banks of each flower;
+//! - `sprites-<season>.hhb`: the same flowers for the sprites, read from the cells of `cells/`,
+//!   each with its bank of 15 24-bit colours and the planar frames, packed ([`banks`]);
+//! - `digits.hhs` and `.metrics`: the brushed score digits ([`digits`]);
+//! - `font-<size>.planes` and `.metrics`: EB Garamond in two sizes ([`font`]).
 //!
-//! Tutto è deterministico: gli stessi file in ingresso danno gli stessi byte.
+//! Everything is deterministic: the same input files give the same bytes.
 
 pub mod backdrop;
 pub mod banks;
@@ -53,19 +52,19 @@ use self::colour::{Lab, Rgb, lab, rgb_of};
 use self::masters::{Frost, Masters};
 use self::resample::Filter;
 
-/// Il lato delle celle dei fiori: 40 pixel, il lato di un fiore nel campo ([`layout::FLOWER`]).
+/// The side of the flower cells: 40 pixels, the side of a flower in the field ([`layout::FLOWER`]).
 pub const BLOSSOM_CELL: u16 = layout::FLOWER.cast_unsigned();
-/// Le misure del font, in pixel per em.
+/// The font sizes, in pixels per em.
 pub const FONT_SIZES: [u16; 2] = [12, 18];
 
-/// Un errore nel preparare gli asset dell'Amiga.
+/// An error while preparing the Amiga assets.
 #[derive(Debug)]
 pub enum Error {
-    /// Un file o una cartella non si legge o non si scrive.
+    /// A file or a folder cannot be read or written.
     Io(PathBuf, std::io::Error),
-    /// Un'immagine non si decodifica.
+    /// An image does not decode.
     Image(PathBuf, ImageError),
-    /// Un modello o un testo non è come deve essere.
+    /// A master or a text is not as it should be.
     Data(PathBuf, &'static str),
 }
 
@@ -81,48 +80,48 @@ impl fmt::Display for Error {
 
 impl std::error::Error for Error {}
 
-/// I nomi delle stagioni del giardino giapponese, come nei file: `spring`, `summer`...
+/// The names of the Japanese garden's seasons, as in the files: `spring`, `summer`...
 #[must_use]
 pub fn seasons() -> Vec<String> {
     JAPANESE_GARDEN.seasons.iter().map(|season| season.name.to_lowercase()).collect()
 }
 
-/// Il filtro con cui i modelli dei fiori si riducono alla cella: l'area esatta con un quarto di
-/// maschera di contrasto, il migliore nelle misure di `amiga_choice`. La brina ha il suo
+/// The filter the flower masters are reduced to the cell with: the exact area with a quarter of
+/// unsharp mask, the best in the measures of `amiga_choice`. The frost has its own
 /// ([`Frost::filter`]).
 pub const BLOSSOM_FILTER: Filter = Filter::Sharpened(0.25);
 
-/// Le scelte del comando `amiga`.
+/// The options of the `amiga` command.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Options {
-    /// Quale brina va nelle tavole dei fiori.
+    /// Which frost goes into the flower sheets.
     pub frost: Frost,
 }
 
 impl Options {
-    /// Le scelte dagli argomenti dopo le cartelle: niente, o `--frost retouched` o
+    /// The options from the arguments after the folders: nothing, or `--frost retouched` or
     /// `--frost simple`.
     ///
     /// # Errors
     ///
-    /// Un argomento che non si conosce.
+    /// An unknown argument.
     pub fn parse(arguments: &[String]) -> Result<Self, &'static str> {
         match arguments {
             [] => Ok(Self::default()),
             [flag, name] if flag == "--frost" => {
-                Frost::named(name).map(|frost| Self { frost }).ok_or("--frost vuole retouched o simple")
+                Frost::named(name).map(|frost| Self { frost }).ok_or("--frost wants retouched or simple")
             }
-            _ => Err("l'unica scelta è --frost retouched|simple"),
+            _ => Err("the only option is --frost retouched|simple"),
         }
     }
 }
 
-/// Le celle a pieno colore di ogni stagione dai modelli di `<art>/amiga/masters`, sopra lo sfondo
-/// della stagione `backings` (nell'ordine di [`seasons`]), con la brina `frost`.
+/// The full-colour cells of each season from the masters of `<art>/amiga/masters`, over the
+/// season's background `backings` (in the order of [`seasons`]), with the frost `frost`.
 ///
 /// # Errors
 ///
-/// I modelli mancano o non sono come devono essere.
+/// The masters are missing or are not as they should be.
 pub fn blossom_cells(art: &Path, backings: &[Backing], frost: Frost) -> Result<Vec<(String, Cells)>, Error> {
     let masters = Masters::open(&art.join("amiga").join("masters"))?;
     let shrunk = masters.shrink(BLOSSOM_CELL, BLOSSOM_FILTER, frost)?;
@@ -138,9 +137,9 @@ pub fn blossom_cells(art: &Path, backings: &[Backing], frost: Frost) -> Result<V
         .collect())
 }
 
-/// I colori fissi 0–23 di ogni stagione, nell'ordine di `cells`: inchiostro e carta, poi i 21
-/// colori dei fiori, ghiaccio compreso ([`palette::season_flowers`]), scelti sulle celle a pieno
-/// colore della stagione.
+/// The fixed colours 0–23 of each season, in the order of `cells`: ink and paper, then the 21
+/// flower colours, ice included ([`palette::season_flowers`]), chosen on the season's full-colour
+/// cells.
 #[must_use]
 pub fn statics(cells: &[(String, Cells)]) -> Vec<Vec<Rgb>> {
     cells
@@ -152,15 +151,15 @@ pub fn statics(cells: &[(String, Cells)]) -> Vec<Vec<Rgb>> {
         .collect()
 }
 
-/// Il posto della stagione del dipinto `name` tra le stagioni del giardino: quella con cui il nome
-/// finisce, o la prima.
+/// The place of the season of painting `name` among the garden's seasons: the one the name ends
+/// with, or the first.
 #[must_use]
 pub fn season_of(name: &str) -> usize {
     seasons().iter().position(|season| name.ends_with(&format!("-{season}"))).unwrap_or(0)
 }
 
-/// Il vestito della stagione del catalogo che ha il dipinto `name`; quello della prima stagione
-/// del giardino se il dipinto non è nel catalogo.
+/// The dress of the catalogue season that has the painting `name`; that of the garden's first
+/// season if the painting is not in the catalogue.
 #[must_use]
 pub fn dress(name: &str) -> Dress {
     Season::all()
@@ -168,23 +167,23 @@ pub fn dress(name: &str) -> Dress {
         .map_or_else(palette::first_dress, |season| season.set().dress)
 }
 
-/// Il dipinto `name` da usare sull'Amiga: la versione di `<art>/amiga` se c'è, in PNG o JPEG,
-/// altrimenti `path`.
+/// The painting `name` to use on the Amiga: the version in `<art>/amiga` if there is one, in PNG
+/// or JPEG, otherwise `path`.
 ///
 /// # Errors
 ///
-/// Il dipinto non si legge.
+/// The painting cannot be read.
 pub fn painting(art: &Path, name: &str, path: &Path) -> Result<RgbImage, Error> {
     let own = ["png", "jpeg"].map(|extension| art.join("amiga").join(format!("{name}.{extension}")));
     let chosen = own.iter().find(|candidate| candidate.exists()).map_or(path, PathBuf::as_path);
     Ok(image::open(chosen).map_err(|source| Error::Image(chosen.into(), source))?.into_rgb8())
 }
 
-/// Gli spostamenti del taglio da `<art>/amiga/crop.txt`, se c'è.
+/// The crop shifts from `<art>/amiga/crop.txt`, if it is there.
 ///
 /// # Errors
 ///
-/// Il file c'è ma non si legge.
+/// The file is there but cannot be read.
 pub fn shifts(art: &Path) -> Result<Vec<(String, f32)>, Error> {
     let path = art.join("amiga").join("crop.txt");
     if !path.exists() {
@@ -194,11 +193,11 @@ pub fn shifts(art: &Path) -> Result<Vec<(String, f32)>, Error> {
     backdrop::shifts(&text).map_err(|problem| Error::Data(path, problem))
 }
 
-/// I dipinti di `<art>/backgrounds`, in ordine di nome.
+/// The paintings of `<art>/backgrounds`, in name order.
 ///
 /// # Errors
 ///
-/// La cartella non si legge.
+/// The folder cannot be read.
 pub fn paintings(art: &Path) -> Result<Vec<PathBuf>, Error> {
     let folder = art.join("backgrounds");
     let entries = std::fs::read_dir(&folder).map_err(|source| Error::Io(folder.clone(), source))?;
@@ -211,15 +210,15 @@ pub fn paintings(art: &Path) -> Result<Vec<PathBuf>, Error> {
     Ok(paintings)
 }
 
-/// Legge dipinti e modelli da `art` e scrive gli asset dell'Amiga in `out`, con le scelte
+/// Reads paintings and masters from `art` and writes the Amiga assets in `out`, with the options
 /// `options`.
 ///
 /// # Errors
 ///
-/// Un file manca, non si decodifica o non si scrive.
+/// A file is missing, does not decode or cannot be written.
 pub fn build(art: &Path, out: &Path, options: Options) -> Result<(), Error> {
     std::fs::create_dir_all(out.join("cells")).map_err(|source| Error::Io(out.into(), source))?;
-    // I dipinti ridotti e velati, prima dei fiori: il campo velato è lo sfondo dei fiori.
+    // The reduced and veiled paintings, before the flowers: the veiled field is the flowers' background.
     let shifts = shifts(art)?;
     let mut screens = Vec::new();
     for path in paintings(art)? {
@@ -244,7 +243,7 @@ pub fn build(art: &Path, out: &Path, options: Options) -> Result<(), Error> {
     for ((season, cells), statics) in cells.iter().zip(&statics) {
         let colours: Vec<Lab> = statics.iter().map(|colour| lab(*colour)).collect();
         let image = cells.image();
-        // I banchi degli sprite dalle celle come sono nel file intermedio, a 8 bit.
+        // The sprite banks from the cells as they are in the intermediate file, at 8 bits.
         let read = Cells::from_image(&image, BLOSSOM_CELL);
         let banked: Vec<_> = banks::flowers(read.as_ref().unwrap_or(cells)).iter().map(banks::bank).collect();
         let path = out.join("cells").join(format!("blossoms-{season}.png"));
@@ -272,7 +271,7 @@ pub fn build(art: &Path, out: &Path, options: Options) -> Result<(), Error> {
         write(&out.join(format!("font-{size}.planes")), &letters.encode())?;
         write(&out.join(format!("font-{size}.metrics")), &font::encode(&metrics, &letters))?;
     }
-    // I dipinti per ultimi: la quantizzazione è il lavoro più lungo.
+    // The paintings last: the quantization is the longest work.
     for (name, screen, dress) in &screens {
         let painting = backdrop::quantized(screen, dress, statics[season_of(name)].clone());
         write(&out.join(format!("{name}.hhp")), &painting.encode())?;

@@ -1,34 +1,33 @@
-//! I banchi di colore per fiore: per ogni fiore di una stagione, i sei posti e la brina, 15
-//! colori a 24 bit scelti solo per lui, e i suoi fotogrammi già a piani per gli sprite uniti.
+//! The colour banks per flower: for each flower of a season, the six places and the frost, 15
+//! 24-bit colours chosen for it alone, and its frames already planar for the attached sprites.
 //!
-//! Il gioco li carica al cambio di stagione: i 7 banchi nei colori 64–175 della lista del copper,
-//! 16 colori l'uno con il trasparente, e le immagini decompresse in memoria. Mentre si gioca non
-//! sceglie colori e non converte niente: una coppia nuova cambia solo i puntatori delle immagini e
-//! il banco che `BPLCON4` dà agli sprite, riga per riga.
+//! The game loads them at the season change: the 7 banks in colours 64–175 of the copper list,
+//! 16 colours each with the transparent one, and the images unpacked in memory. While playing it
+//! chooses no colours and converts nothing: a new pair changes only the image pointers and the
+//! bank that `BPLCON4` gives the sprites, line by line.
 //!
-//! **I colori** si scelgono con il k-means in Oklab ([`quantize::palette`]) su tutti i pixel che
-//! si disegnano nei sei fotogrammi del fiore, contorno compreso, pesati per quante volte compaiono:
-//! un colore che copre molti pixel tira a sé un centro. Ogni colore si arrotonda a 24 bit, come i
-//! registri AGA, e ogni pixel prende il colore del banco più vicino.
+//! **The colours** are chosen with k-means in Oklab ([`quantize::palette`]) over all the pixels
+//! drawn in the flower's six frames, outline included, weighted by how often they appear: a
+//! colour that covers many pixels pulls a centre towards itself. Each colour is rounded to 24
+//! bits, like the AGA registers, and each pixel takes the nearest colour of the bank.
 //!
-//! **I fiori** arrivano da una sola funzione, [`flowers`], dalle celle a pieno colore della
-//! stagione ([`Cells`], il file intermedio `cells/blossoms-<stagione>.png`): 40 × 40, con la
-//! maschera, le mezzetinte dell'orlo e il contorno già decisi. È il confine con la riduzione dei
-//! modelli, che può cambiare senza toccare la scelta dei colori.
+//! **The flowers** come from a single function, [`flowers`], from the season's full-colour cells
+//! ([`Cells`], the intermediate file `cells/blossoms-<season>.png`): 40 × 40, with the mask, the
+//! halftones of the rim and the outline already decided. It is the boundary with the reduction of
+//! the masters, which can change without touching the choice of colours.
 //!
-//! **Il file** `sprites-<stagione>.hhb` ([`encode`]): `HHBK`, la versione, 2, il lato di una
-//! cella, i fiori, i fotogrammi per fiore e le parole per piano di una riga, a 16 bit big-endian;
-//! poi i 15 colori RGB di ogni banco; poi, fiore dopo fiore e fotogramma dopo fotogramma, la
-//! lunghezza a 16 bit e il flusso LZ ([`pack`]) del fotogramma: a piani, per ogni riga i quattro
-//! piani, ognuno di [`WORDS`] parole, e dopo i piani gli estremi di ogni riga ([`extents`]). Il
-//! piano 0 e l'1 vanno allo sprite pari della coppia unita, il 2 e il 3 al dispari. Un flusso per
-//! fotogramma perché il gioco decomprime solo il fotogramma che mostra: tutti i fiori insieme non
-//! stanno nella Chip RAM di un A1200 di serie, e un fiore intero alla volta salta semiquadri sul
-//! 68030.
+//! **The file** `sprites-<season>.hhb` ([`encode`]): `HHBK`, the version, 2, the side of a cell,
+//! the flowers, the frames per flower and the words per plane of a row, as 16-bit big-endian;
+//! then the 15 RGB colours of each bank; then, flower after flower and frame after frame, the
+//! 16-bit length and the LZ stream ([`pack`]) of the frame: planar, for each row the four planes,
+//! each of [`WORDS`] words, and after the planes the extents of each row ([`extents`]). Planes 0
+//! and 1 go to the even sprite of the attached pair, 2 and 3 to the odd one. One stream per frame
+//! because the game unpacks only the frame it shows: all the flowers together do not fit in the
+//! Chip RAM of a stock A1200, and a whole flower at a time skips fields on the 68030.
 //!
-//! **Gli estremi** di una riga sono il primo e l'ultimo pixel che si disegnano, contorno compreso:
-//! con loro il gioco sceglie, riga per riga, dove il copper cambia il banco degli sprite tra i due
-//! fiori della coppia che stanno sulle stesse righe. Una riga vuota ha il primo dopo l'ultimo,
+//! **The extents** of a row are the first and the last pixel drawn, outline included: with them
+//! the game chooses, line by line, where the copper switches the sprite bank between the two
+//! flowers of the pair that sit on the same lines. An empty row has the first after the last,
 //! [`EMPTY_ROW`].
 
 use super::blossoms::{COLUMNS, Cells, Pixel, ROWS};
@@ -36,45 +35,45 @@ use super::colour::{Lab, Rgb, lab, nearest, rgb_of};
 use super::pack::pack;
 use super::quantize;
 
-/// I colori di un banco, oltre al trasparente.
+/// The colours of a bank, besides the transparent one.
 pub const COLOURS: usize = 15;
-/// I fiori di una stagione: i sei posti e la brina.
+/// The flowers of a season: the six places and the frost.
 pub const FLOWERS: usize = COLUMNS as usize;
-/// I fotogrammi di un fiore: aperto, aperto per 2/3 e per 1/3, bocciolo, girato di 30° e di 60°.
-/// La brina ha solo il bocciolo; gli altri suoi fotogrammi sono vuoti.
+/// The frames of a flower: open, open by 2/3 and by 1/3, bud, turned by 30° and by 60°.
+/// The frost has only the bud; its other frames are empty.
 pub const FRAMES: usize = ROWS as usize;
-/// Le parole di un piano in una riga di un fotogramma.
+/// The words of a plane in a row of a frame.
 pub const WORDS: usize = 3;
-/// I piani degli sprite uniti.
+/// The planes of the attached sprites.
 pub const PLANES: usize = 4;
-/// I giri del k-means dopo il median cut.
+/// The k-means rounds after the median cut.
 pub const ROUNDS: usize = 12;
-/// La versione del file: la 2 ha gli estremi delle righe nei flussi.
+/// The file version: 2 has the row extents in the streams.
 pub const VERSION: u16 = 2;
-/// Gli estremi di una riga vuota: il primo dopo l'ultimo.
+/// The extents of an empty row: the first after the last.
 pub const EMPTY_ROW: [u8; 2] = [0xFF, 0];
 
-/// Un fiore a piena profondità di colore: [`FRAMES`] fotogrammi di `side` × `side` pixel, riga
-/// per riga, `None` dove non si disegna.
+/// A flower at full colour depth: [`FRAMES`] frames of `side` × `side` pixels, row by row,
+/// `None` where nothing is drawn.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Flower {
-    /// Il lato di un fotogramma.
+    /// The side of a frame.
     pub side: usize,
-    /// I fotogrammi.
+    /// The frames.
     pub frames: Vec<Vec<Option<Lab>>>,
 }
 
-/// Un fiore nel suo banco: i colori e i fotogrammi con il posto nel banco, 0 il trasparente.
+/// A flower in its bank: the colours and the frames with the slot in the bank, 0 the transparent one.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Banked {
-    /// I colori, dal più scuro; meno di [`COLOURS`] se il fiore ne ha meno.
+    /// The colours, darkest first; fewer than [`COLOURS`] if the flower has fewer.
     pub colours: Vec<Rgb>,
-    /// I fotogrammi: per ogni pixel il posto nel banco, da 1 a 15, o 0.
+    /// The frames: for each pixel the slot in the bank, from 1 to 15, or 0.
     pub frames: Vec<Vec<u8>>,
 }
 
-/// I fiori della stagione di `cells`, a piena profondità di colore: i sei posti e la brina, una
-/// colonna l'uno, fiore e contorno come sono nelle celle.
+/// The flowers of the season of `cells`, at full colour depth: the six places and the frost, one
+/// column each, flower and outline as they are in the cells.
 #[must_use]
 pub fn flowers(cells: &Cells) -> Vec<Flower> {
     let side = usize::from(cells.cell);
@@ -88,7 +87,7 @@ pub fn flowers(cells: &Cells) -> Vec<Flower> {
         .collect()
 }
 
-/// Il banco di `flower`: al più [`COLOURS`] colori a 24 bit, e ogni pixel nel più vicino.
+/// The bank of `flower`: at most [`COLOURS`] 24-bit colours, and each pixel in the nearest one.
 #[must_use]
 pub fn bank(flower: &Flower) -> Banked {
     let shown: Vec<Lab> = flower.frames.iter().flatten().flatten().copied().collect();
@@ -108,8 +107,8 @@ pub fn bank(flower: &Flower) -> Banked {
     Banked { colours, frames }
 }
 
-/// I piani di un fotogramma di lato `side`, per gli sprite uniti: per ogni riga i [`PLANES`]
-/// piani, ognuno di [`WORDS`] parole big-endian, il pixel più a sinistra nel bit alto.
+/// The planes of a frame of side `side`, for the attached sprites: for each row the [`PLANES`]
+/// planes, each of [`WORDS`] big-endian words, the leftmost pixel in the high bit.
 #[must_use]
 pub fn planes(frame: &[u8], side: usize) -> Vec<u8> {
     let mut bytes = Vec::with_capacity(side * PLANES * WORDS * 2);
@@ -128,8 +127,8 @@ pub fn planes(frame: &[u8], side: usize) -> Vec<u8> {
     bytes
 }
 
-/// Gli estremi di ogni riga di un fotogramma di lato `side`: il primo e l'ultimo pixel che si
-/// disegnano, o [`EMPTY_ROW`].
+/// The extents of each row of a frame of side `side`: the first and the last pixel drawn, or
+/// [`EMPTY_ROW`].
 #[must_use]
 pub fn extents(frame: &[u8], side: usize) -> Vec<u8> {
     frame
@@ -147,7 +146,7 @@ pub fn extents(frame: &[u8], side: usize) -> Vec<u8> {
         .collect()
 }
 
-/// Il file `.hhb` dei fiori `banked`, di lato `side`.
+/// The `.hhb` file of the flowers `banked`, of side `side`.
 #[must_use]
 pub fn encode(banked: &[Banked], side: usize) -> Vec<u8> {
     let mut file = b"HHBK".to_vec();
@@ -177,8 +176,8 @@ mod tests {
     use super::super::pack::unpack::unpack;
     use super::*;
 
-    /// Celle di lato `side`: in ogni cella dei posti un quadrato nel colore della colonna, con il
-    /// contorno a destra; nella colonna della brina solo il bocciolo.
+    /// Cells of side `side`: in each cell of the places a square in the column's colour, with the
+    /// outline on the right; in the frost column only the bud.
     fn cells(side: u16) -> Cells {
         let mut cells = Cells::new(side);
         let (cell, width) = (usize::from(side), cells.width());
@@ -188,7 +187,7 @@ mod tests {
             if column == usize::from(COLUMNS) - 1 && y / cell != usize::from(BUD) {
                 continue;
             }
-            #[allow(clippy::cast_precision_loss, reason = "piccoli indici")]
+            #[allow(clippy::cast_precision_loss, reason = "small indices")]
             let shade = (column as f32 + 1.0) / 8.0 + (inside.0 % 3) as f32 / 40.0;
             if (2..cell - 3).contains(&inside.1) {
                 if (2..cell - 3).contains(&inside.0) {
@@ -207,12 +206,12 @@ mod tests {
         assert_eq!(flowers.len(), FLOWERS);
         assert!(flowers.iter().all(|flower| flower.frames.len() == FRAMES && flower.side == 8));
         let frame = &flowers[0].frames[0];
-        assert!(frame[2 * 8 + 1].is_none(), "fuori dal fiore");
-        assert_eq!(frame[2 * 8 + 2], Some([0.175, 0.1, -0.05]), "il fiore");
-        assert_eq!(frame[2 * 8 + 5], Some([0.1, 0.0, 0.0]), "il contorno");
+        assert!(frame[2 * 8 + 1].is_none(), "outside the flower");
+        assert_eq!(frame[2 * 8 + 2], Some([0.175, 0.1, -0.05]), "the flower");
+        assert_eq!(frame[2 * 8 + 5], Some([0.1, 0.0, 0.0]), "the outline");
         let frosted = &flowers[FLOWERS - 1];
-        assert!(frosted.frames[usize::from(BUD)].iter().any(Option::is_some), "il bocciolo della brina");
-        assert!(frosted.frames[0].iter().all(Option::is_none), "la brina ha solo il bocciolo");
+        assert!(frosted.frames[usize::from(BUD)].iter().any(Option::is_some), "the frost's bud");
+        assert!(frosted.frames[0].iter().all(Option::is_none), "the frost has only the bud");
     }
 
     #[test]
@@ -243,12 +242,12 @@ mod tests {
             }
         }
         let other = bank(&flowers[5]);
-        assert_ne!(banked.colours, other.colours, "ogni fiore ha i suoi colori");
+        assert_ne!(banked.colours, other.colours, "each flower has its own colours");
     }
 
     #[test]
     fn many_colours_are_reduced_to_fifteen() {
-        #[allow(clippy::cast_precision_loss, reason = "piccoli indici")]
+        #[allow(clippy::cast_precision_loss, reason = "small indices")]
         let frame: Vec<Option<Lab>> = (0..64).map(|at| Some([at as f32 / 64.0, 0.05, -0.05])).collect();
         let banked = bank(&Flower { side: 8, frames: vec![frame; FRAMES] });
         assert_eq!(banked.colours.len(), COLOURS);
@@ -291,7 +290,7 @@ mod tests {
             file[4..14].chunks(2).map(|pair| u16::from_be_bytes([pair[0], pair[1]])).collect();
         assert_eq!(words, [2, 2, 2, 6, 3]);
         assert_eq!(&file[14..20], &[1, 2, 3, 4, 5, 6]);
-        assert!(file[20..14 + 2 * 45].iter().all(|byte| *byte == 0), "i posti liberi sono neri");
+        assert!(file[20..14 + 2 * 45].iter().all(|byte| *byte == 0), "the free slots are black");
         let mut at = 14 + 2 * 45;
         for frame in banked.iter().flat_map(|flower| &flower.frames) {
             let length = usize::from(u16::from_be_bytes([file[at], file[at + 1]]));
@@ -299,7 +298,7 @@ mod tests {
             assert_eq!(
                 unpack(&file[at + 2..at + 2 + length], &mut raw),
                 Some(raw.len()),
-                "un flusso per fotogramma"
+                "one stream per frame"
             );
             let (planes_of, ends) = raw.split_at(2 * PLANES * WORDS * 2);
             assert_eq!(planes_of, planes(frame, 2));

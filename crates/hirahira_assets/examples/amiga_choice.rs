@@ -1,37 +1,37 @@
-//! Le scelte della catena dell'Amiga, misurate: quale filtro riduce meglio i modelli alla cella,
-//! come decidere l'alfa a un bit, quali toni per le cifre, quale filtro per i dipinti; e la catena
-//! di prima contro quella di ora, stadio per stadio e famiglia per famiglia.
+//! The choices of the Amiga chain, measured: which filter best reduces the masters to the cell,
+//! how to decide the one-bit alpha, which tones for the digits, which filter for the paintings; and the
+//! old chain against the current one, stage by stage and family by family.
 //!
-//! `cargo run --release -p hirahira_assets --example amiga_choice -- assets/art <prima> assets/build/amiga
-//! <uscita>`
+//! `cargo run --release -p hirahira_assets --example amiga_choice -- assets/art <before> assets/build/amiga
+//! <out>`
 //!
-//! `<prima>` ha la catena di prima: `art-amiga/` con i modelli da 160 pixel
-//! (`blossoms-<stagione>.png`) e `build-amiga/` con i file che ne uscivano. La catena di ora si
-//! rifà qui dai modelli di `<art>/amiga/masters` con le funzioni di `hirahira-assets amiga`, e i
-//! file che ne escono si leggono dalla terza cartella.
+//! `<before>` has the old chain: `art-amiga/` with the 160-pixel masters
+//! (`blossoms-<season>.png`) and `build-amiga/` with the files that came out of it. The current
+//! chain is redone here from the masters in `<art>/amiga/masters` with the functions of
+//! `hirahira-assets amiga`, and the files that come out of it are read from the third folder.
 //!
-//! **La misura** è quella dell'occhio ([`Seen`]): il fiore come lo vede chi guarda, sopra il campo
-//! velato del dipinto della stagione, in quattro celle diverse del campo, sfocato da una gaussiana
-//! di mezzo pixel (vicino) e di un pixel e mezzo (lontano) dello schermo, contro il modello in
-//! massima qualità ridotto a 160 pixel per cella (quattro volte la cella) e sfocato allo stesso
-//! modo. Il ΔE è in Oklab × 100, la media su tutti i pixel della cella. Non c'è circolarità: il
-//! riferimento non passa per nessuno dei filtri che si confrontano, e un pixel dello schermo è un
-//! quadrato pieno, come lo disegna l'Amiga.
+//! **The measure** is the eye's ([`Seen`]): the flower as the viewer sees it, over the veiled field
+//! of the season's painting, in four different cells of the field, blurred by a Gaussian
+//! of half a screen pixel (near) and of one and a half screen pixels (far), against the full-quality
+//! master reduced to 160 pixels per cell (four times the cell) and blurred the same
+//! way. ΔE is in Oklab × 100, the mean over all the pixels of the cell. There is no circularity: the
+//! reference goes through none of the filters being compared, and a screen pixel is a
+//! solid square, as the Amiga draws it.
 //!
-//! Scrive in `<uscita>` `choices.md` e le tavole `before-after-<stagione>.png`: il riferimento, la
-//! catena di prima e quella di ora, ingranditi al pixel, sopra il colore medio del campo. In
-//! `<uscita>/fogli` mette le sorgenti dei fogli di confronto (`fai.py`): per stagione
-//! `blossoms-<stagione>.png`, i modelli ridotti a 160 pixel per cella con l'area esatta e stretti
-//! di 15/16 (6 × 7 tessere, la brina nella prima della riga 6), e `blossoms-<stagione>-40.png`, le
-//! celle a pieno colore della catena nella stessa disposizione, con la brina in (0, 6) e la brina
-//! semplice in (1, 6); e `frost-simple-160.png`.
+//! Writes into `<out>` `choices.md` and the boards `before-after-<season>.png`: the reference, the
+//! old chain and the current one, enlarged to the pixel, over the mean colour of the field. In
+//! `<out>/sheets` it puts the sources of the comparison sheets (`fai.py`): per season
+//! `blossoms-<season>.png`, the masters reduced to 160 pixels per cell with the exact area and narrowed
+//! by 15/16 (6 × 7 tiles, the frost in the first of row 6), and `blossoms-<season>-40.png`, the
+//! full-colour cells of the chain in the same layout, with the frost at (0, 6) and the simple
+//! frost at (1, 6); and `frost-simple-160.png`.
 
 #![allow(
     clippy::cast_possible_truncation,
     clippy::cast_sign_loss,
     clippy::cast_precision_loss,
     clippy::too_many_lines,
-    reason = "misure e coordinate di immagini piccole; un esempio che si legge dall'alto in basso"
+    reason = "measures and coordinates of small images; an example read from top to bottom"
 )]
 
 use std::fmt::Write as _;
@@ -56,22 +56,22 @@ use hirahira_assets::amiga::{
 use image::{RgbImage, RgbaImage};
 
 #[path = "../../../amiga/hirahira-amiga/src/unpack.rs"]
-#[allow(dead_code, reason = "qui basta unpack: unpack_rows serve al gioco e si prova in pack.rs")]
+#[allow(dead_code, reason = "unpack is enough here: unpack_rows is for the game and is tested in pack.rs")]
 mod unpack;
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
 const CELL: usize = BLOSSOM_CELL as usize;
-/// Quante volte la cella è più fine nel riferimento.
+/// How many times finer the cell is in the reference.
 const FINE: usize = 4;
 const BIG: usize = CELL * FINE;
 const WIDTH: usize = SCREEN_WIDTH as usize;
 const HEIGHT: usize = SCREEN_HEIGHT as usize;
-/// Le sfocature dell'occhio, in pixel del riferimento: mezzo pixel e un pixel e mezzo dello schermo.
+/// The eye's blurs, in reference pixels: half a screen pixel and one and a half screen pixels.
 const SIGMAS: [f32; 2] = [0.5 * FINE as f32, 1.5 * FINE as f32];
-/// Le celle del campo (colonna, riga) che fanno da sfondo.
+/// The field cells (column, row) used as backgrounds.
 const UNDER: [(usize, usize); 4] = [(0, 1), (5, 4), (2, 7), (3, 11)];
-/// I filtri da confrontare.
+/// The filters to compare.
 const FILTERS: [Filter; 7] = [
     Filter::Area,
     Filter::Lanczos3,
@@ -82,8 +82,8 @@ const FILTERS: [Filter; 7] = [
     Filter::Sharpened(1.0),
 ];
 
-/// Una regola per la maschera a un bit, da confrontare: si disegna da questa copertura, con il
-/// colore senza l'alfa o con le mezzetinte verso lo sfondo medio.
+/// A rule for the one-bit mask, to compare: a pixel is drawn from this coverage, with the
+/// colour without the alpha or with halftones towards the mean background.
 #[derive(Clone, Copy)]
 struct Rule(f32, bool);
 
@@ -101,8 +101,8 @@ impl Rule {
     fn name(self) -> String {
         let Self(share, mixed) = self;
         format!(
-            "soglia a {share:.2}, {}",
-            if mixed { "mezzetinte verso lo sfondo" } else { "colore senza l'alfa" }
+            "threshold at {share:.2}, {}",
+            if mixed { "halftones towards the background" } else { "colour without the alpha" }
         )
     }
 
@@ -122,8 +122,8 @@ impl Rule {
     }
 }
 
-/// Il riferimento di una cella sopra i suoi sfondi, già sfocato: per ogni sfondo e ogni sfocatura,
-/// i colori Oklab dei pixel fini.
+/// The reference of a cell over its backgrounds, already blurred: for each background and each blur,
+/// the Oklab colours of the fine pixels.
 struct Seen {
     ideal: Vec<[Vec<Lab>; 2]>,
     under: Vec<Vec<[f32; 3]>>,
@@ -142,7 +142,7 @@ impl Seen {
         Self { ideal, under: under.to_vec() }
     }
 
-    /// La differenza vicino e lontano di una cella dello schermo, premoltiplicata.
+    /// The near and far difference of a screen cell, premultiplied.
     fn loss(&self, cell: &[Linear]) -> [f32; 2] {
         let mut total = [0.0; 2];
         for (ideal, patch) in self.ideal.iter().zip(&self.under) {
@@ -159,12 +159,12 @@ impl Seen {
     }
 }
 
-/// Il pixel della cella da cui viene il pixel fine `at`.
+/// The cell pixel the fine pixel `at` comes from.
 const fn up(at: usize) -> usize {
     (at / BIG / FINE) * CELL + (at % BIG) / FINE
 }
 
-/// Una media di coppie vicino/lontano.
+/// A mean of near/far pairs.
 #[derive(Clone, Copy, Default)]
 struct Mean {
     sum: [f32; 2],
@@ -188,7 +188,7 @@ impl Mean {
     }
 }
 
-/// Una sola misura come testo.
+/// A single measure as text.
 fn one(value: [f32; 2]) -> String {
     let mut mean = Mean::default();
     mean.add(value);
@@ -199,13 +199,13 @@ fn opaque(colour: [f32; 3]) -> Linear {
     [colour[0], colour[1], colour[2], 1.0]
 }
 
-/// Una cella a pieno colore come pixel premoltiplicati.
+/// A full-colour cell as premultiplied pixels.
 fn decided(pixels: &[Pixel]) -> Vec<Linear> {
     pixels.iter().map(|pixel| pixel.colour().map_or([0.0; 4], |colour| opaque(from_oklab(colour)))).collect()
 }
 
-/// La cella (`slot`, `frame`) delle celle a pieno colore sui colori `colours`, come nella tavola
-/// ([`Cells::sheet`]), senza il contorno.
+/// The cell (`slot`, `frame`) of the full-colour cells on the colours `colours`, as in the sheet
+/// ([`Cells::sheet`]), without the outline.
 fn on(cells: &Cells, colours: &[Lab], slot: usize, frame: usize) -> Vec<Linear> {
     let sheet = cells.sheet(colours);
     let width = cells.width();
@@ -220,7 +220,7 @@ fn on(cells: &Cells, colours: &[Lab], slot: usize, frame: usize) -> Vec<Linear> 
         .collect()
 }
 
-/// La cella senza il contorno.
+/// The cell without the outline.
 fn flower_only(pixels: &[Pixel]) -> Vec<Pixel> {
     pixels
         .iter()
@@ -228,18 +228,18 @@ fn flower_only(pixels: &[Pixel]) -> Vec<Pixel> {
         .collect()
 }
 
-/// Una tavola `.hhs` letta: cella, colonne e indici (0xFF trasparente).
+/// A `.hhs` sheet read back: cell, columns and indices (0xFF transparent).
 fn read_hhs(path: &Path) -> Result<(usize, usize, Vec<u8>)> {
     let file = std::fs::read(path)?;
     let word = |at: usize| usize::from(u16::from_be_bytes([file[at], file[at + 1]]));
     let (cell, columns, rows) = (word(6), word(10), word(12));
     let mut pixels = vec![0; cell * columns * cell * rows];
     let length = u32::from_be_bytes([file[16], file[17], file[18], file[19]]) as usize;
-    unpack::unpack(&file[20..20 + length], &mut pixels).ok_or("la tavola non si decodifica")?;
+    unpack::unpack(&file[20..20 + length], &mut pixels).ok_or("the sheet does not decode")?;
     Ok((cell, columns, pixels))
 }
 
-/// Un dipinto `.hhp` letto: i 24 colori fissi e lo schermo in luce lineare.
+/// A `.hhp` painting read back: the 24 fixed colours and the screen in linear light.
 fn read_hhp(path: &Path) -> Result<(Vec<Rgb>, Vec<[f32; 3]>)> {
     let file = std::fs::read(path)?;
     let word = |at: usize| usize::from(u16::from_be_bytes([file[at], file[at + 1]]));
@@ -249,7 +249,7 @@ fn read_hhp(path: &Path) -> Result<(Vec<Rgb>, Vec<[f32; 3]>)> {
         (0..word(14)).map(|set| (0..16).map(|index| colour(96 + 3 * (16 * set + index))).collect()).collect();
     let length = u32::from_be_bytes([file[20], file[21], file[22], file[23]]) as usize;
     let mut pixels = vec![0; WIDTH * HEIGHT];
-    unpack::unpack(&file[912..912 + length], &mut pixels).ok_or("il dipinto non si decodifica")?;
+    unpack::unpack(&file[912..912 + length], &mut pixels).ok_or("the painting does not decode")?;
     let screen = (0..WIDTH * HEIGHT)
         .map(|at| {
             let index = usize::from(pixels[at]);
@@ -264,7 +264,7 @@ fn read_hhp(path: &Path) -> Result<(Vec<Rgb>, Vec<[f32; 3]>)> {
     Ok((statics, screen))
 }
 
-/// La cella (`column`, `row`) di una tavola `.hhs` sui colori `statics`.
+/// The cell (`column`, `row`) of a `.hhs` sheet on the colours `statics`.
 fn hhs_cell(sheet: &(usize, usize, Vec<u8>), statics: &[Rgb], column: usize, row: usize) -> Vec<Linear> {
     let (cell, columns, pixels) = sheet;
     let width = cell * columns;
@@ -276,8 +276,8 @@ fn hhs_cell(sheet: &(usize, usize, Vec<u8>), statics: &[Rgb], column: usize, row
         .collect()
 }
 
-/// La tessera (`column`, `row`) di un modello da 160 pixel di prima, ridotta a 40 con la media
-/// come faceva `shrink`.
+/// The tile (`column`, `row`) of an old 160-pixel master, reduced to 40 with the mean
+/// as `shrink` did.
 fn old_shrink(model: &RgbaImage, column: u32, row: u32) -> Vec<Linear> {
     let mut pixels = Vec::with_capacity(CELL * CELL);
     for y in 0..CELL as u32 {
@@ -300,7 +300,7 @@ fn old_shrink(model: &RgbaImage, column: u32, row: u32) -> Vec<Linear> {
     pixels
 }
 
-/// La soglia a metà di prima, con il colore senza l'alfa.
+/// The old threshold at one half, with the colour without the alpha.
 fn threshold(pixels: &[Linear]) -> Vec<Linear> {
     pixels
         .iter()
@@ -313,7 +313,7 @@ fn threshold(pixels: &[Linear]) -> Vec<Linear> {
         .collect()
 }
 
-/// I pixel premoltiplicati sui colori `colours`, il più vicino in Oklab.
+/// The premultiplied pixels on the colours `colours`, the nearest in Oklab.
 fn quantized(pixels: &[Linear], colours: &[Lab]) -> Vec<Linear> {
     pixels
         .iter()
@@ -326,7 +326,7 @@ fn quantized(pixels: &[Linear], colours: &[Lab]) -> Vec<Linear> {
         .collect()
 }
 
-/// Lo sfondo del campo della stagione nelle celle [`UNDER`].
+/// The season's field background in the cells [`UNDER`].
 fn patches(screen: &[[f32; 3]]) -> Vec<Vec<[f32; 3]>> {
     UNDER
         .iter()
@@ -338,7 +338,7 @@ fn patches(screen: &[[f32; 3]]) -> Vec<Vec<[f32; 3]>> {
         .collect()
 }
 
-/// Una tavola di confronto: righe di celle ingrandite di [`FINE`], sopra il colore `under`.
+/// A comparison board: rows of cells enlarged by [`FINE`], over the colour `under`.
 fn board(rows: &[Vec<Vec<Linear>>], under: [f32; 3]) -> RgbImage {
     let gap = 8;
     let columns = rows.iter().map(Vec::len).max().unwrap_or(0);
@@ -369,19 +369,19 @@ fn board(rows: &[Vec<Vec<Linear>>], under: [f32; 3]) -> RgbImage {
 fn main() -> Result<()> {
     let arguments: Vec<String> = std::env::args().skip(1).collect();
     let [art, before, built, out] = arguments.as_slice() else {
-        return Err("uso: amiga_choice <art> <prima> <asset amiga> <uscita>".into());
+        return Err("usage: amiga_choice <art> <before> <amiga assets> <out>".into());
     };
     let (art, before, built, out) =
         (PathBuf::from(art), PathBuf::from(before), PathBuf::from(built), PathBuf::from(out));
     std::fs::create_dir_all(&out)?;
-    let mut report = String::from("# Le scelte della catena dell'Amiga, misurate\n\n");
+    let mut report = String::from("# The choices of the Amiga chain, measured\n\n");
     writeln!(
         report,
-        "Misure di `amiga_choice`: ΔE (Oklab × 100) visto da vicino / da lontano (sfocatura di 0,5 e 1,5 pixel \
-         dello schermo), contro il modello in massima qualità, sopra il campo velato del dipinto della stagione.\n"
+        "Measures by `amiga_choice`: ΔE (Oklab × 100) seen from near / from far (blur of 0.5 and 1.5 screen \
+         pixels), against the full-quality master, over the veiled field of the season's painting.\n"
     )?;
 
-    // I dipinti, prima dei fiori: il campo velato è lo sfondo.
+    // The paintings, before the flowers: the veiled field is the background.
     let shifts = shifts(&art)?;
     let mut screens = Vec::new();
     for path in paintings(&art)? {
@@ -393,7 +393,7 @@ fn main() -> Result<()> {
     let masters = Masters::open(&art.join("amiga").join("masters"))?;
     let tile = masters.manifest.tile;
 
-    // I filtri dei fiori, stadio della riduzione (alfa vera) e stadio finale (maschera e 24 colori).
+    // The flower filters, reduction stage (true alpha) and final stage (mask and 24 colours).
     let mut filter_rows = vec![(Mean::default(), Mean::default()); FILTERS.len()];
     let mut stage_rows: Vec<String> = Vec::new();
     let mut mask_rows: Vec<String> = Vec::new();
@@ -402,7 +402,7 @@ fn main() -> Result<()> {
         let (_, image, shift) = screens
             .iter()
             .find(|(name, ..)| *name == format!("garden-{season}"))
-            .ok_or("manca il dipinto della stagione")?;
+            .ok_or("the season's painting is missing")?;
         let screen = backdrop::screen(image, *shift, &dress(&format!("garden-{season}")));
         let backing = Backing::field(&screen);
         let under = patches(&screen);
@@ -412,7 +412,7 @@ fn main() -> Result<()> {
         let (old_statics, _) = read_hhp(&before.join("build-amiga").join(format!("garden-{season}.hhp")))?;
         let old_colours: Vec<Lab> = old_statics.iter().map(|colour| lab(*colour)).collect();
 
-        // I riferimenti e le riduzioni con ogni filtro.
+        // The references and the reductions with each filter.
         let mut seen = Vec::new();
         let mut reduced: Vec<Vec<Vec<Linear>>> = vec![Vec::new(); FILTERS.len()];
         for frame in 0..6_u16 {
@@ -425,7 +425,7 @@ fn main() -> Result<()> {
                 }
             }
         }
-        // Le celle a pieno colore con ogni filtro: maschera, mezzetinte e contorno.
+        // The full-colour cells with each filter: mask, halftones and outline.
         let full_cells = |cells: &[Vec<Linear>]| -> Cells {
             let side = CELL * 6;
             let mut pixels = vec![[0.0; 4]; side * CELL * 7];
@@ -455,7 +455,7 @@ fn main() -> Result<()> {
             eprintln!("{season} {} {} {}", FILTERS[index].name(), stage.cell(), fin.cell());
         }
 
-        // Prima e dopo, stadio per stadio, con il filtro della catena.
+        // Before and after, stage by stage, with the chain's filter.
         let chosen =
             FILTERS.iter().position(|filter| *filter == hirahira_assets::amiga::BLOSSOM_FILTER).unwrap_or(0);
         let full = full_cells(&reduced[chosen]);
@@ -485,7 +485,7 @@ fn main() -> Result<()> {
                 _ => on(&full, &colours, slot, frame),
             };
             stages[7].add(view.loss(&new_final));
-            // Le regole della maschera, sulla stessa riduzione.
+            // The mask rules, on the same reduction.
             for (index, rule) in RULES.iter().enumerate() {
                 masks[index].add(view.loss(&rule.apply(new, &backing)));
             }
@@ -501,14 +501,14 @@ fn main() -> Result<()> {
             }
         }
         let names = [
-            "prima: modello da 160, box a 40",
-            "prima: soglia a 0,5",
-            "prima: 24 colori fissi",
-            "prima: `.hhs` con il contorno",
-            "ora: modello da 1280, filtro della catena",
-            "ora: maschera da 0,35, mezzetinte verso lo sfondo",
-            "ora: 24 colori fissi",
-            "ora: `.hhs` con il contorno",
+            "before: 160 master, box to 40",
+            "before: threshold at 0.5",
+            "before: 24 fixed colours",
+            "before: `.hhs` with the outline",
+            "now: 1280 master, chain filter",
+            "now: mask from 0.35, halftones towards the background",
+            "now: 24 fixed colours",
+            "now: `.hhs` with the outline",
         ];
         for (name, mean) in names.iter().zip(&stages) {
             stage_rows.push(format!("| {season} | {name} | {} |", mean.cell()));
@@ -516,11 +516,11 @@ fn main() -> Result<()> {
         for (rule, mean) in RULES.iter().zip(&masks) {
             mask_rows.push(format!("| {season} | {} | {} |", rule.name(), mean.cell()));
         }
-        writeln!(report, "- {season}: il filtro migliore per lo stadio finale è {}", FILTERS[best.1].name())?;
+        writeln!(report, "- {season}: the best filter for the final stage is {}", FILTERS[best.1].name())?;
         board(&rows_board, backing.colour).save(out.join(format!("before-after-{season}.png")))?;
         let _ = season_index;
 
-        // La brina, una volta sola.
+        // The frost, only once.
         if season_index == 0 {
             let master = masters.tile(&masters.frost_path(Frost::Retouched))?;
             let view = Seen::new(&shrink_tile(&master, tile, BIG as u16, Filter::Area), &under);
@@ -532,13 +532,13 @@ fn main() -> Result<()> {
             let tones = |tones: &[Option<Lab>]| -> Vec<Linear> {
                 tones.iter().map(|tone| tone.map_or([0.0; 4], |colour| opaque(from_oklab(colour)))).collect()
             };
-            writeln!(frost_report, "| stadio | contro `FROST` | contro `FROST_SIMPLE` |\n|---|---|---|")?;
-            writeln!(frost_report, "| prima: modello da 160, box a 40 | {} | |", {
+            writeln!(frost_report, "| stage | against `FROST` | against `FROST_SIMPLE` |\n|---|---|---|")?;
+            writeln!(frost_report, "| before: 160 master, box to 40 | {} | |", {
                 let mut m = Mean::default();
                 m.add(view.loss(&old));
                 m.cell()
             })?;
-            writeln!(frost_report, "| prima: ritocco | {} | |", {
+            writeln!(frost_report, "| before: retouch | {} | |", {
                 let mut m = Mean::default();
                 m.add(view.loss(&tones(&old_tones)));
                 m.cell()
@@ -555,14 +555,14 @@ fn main() -> Result<()> {
                 let plain_frost_cell = one(view.loss(&plain));
                 writeln!(
                     frost_report,
-                    "| ora, {}: riduzione / ritocco | {} / {} | |",
+                    "| now, {}: reduction / retouch | {} / {} | |",
                     filter.name(),
                     reduced_cell,
                     retouched_cell
                 )?;
                 writeln!(
                     frost_report,
-                    "| ora, {}: brina semplice, riduzione / toni del ghiaccio | {} | {} / {} |",
+                    "| now, {}: simple frost, reduction / ice tones | {} | {} / {} |",
                     filter.name(),
                     plain_frost_cell,
                     simple_cell,
@@ -574,28 +574,28 @@ fn main() -> Result<()> {
     }
     writeln!(
         report,
-        "\n## Fiori: i filtri di riduzione\n\nMedia delle quattro stagioni. Riduzione: la cella con l'alfa vera; finale: la maschera della catena, le mezzetinte e i 24 colori fissi scelti per quel filtro, senza contorno.\n\n| filtro | riduzione | finale |\n|---|---|---|"
+        "\n## Flowers: the reduction filters\n\nMean of the four seasons. Reduction: the cell with the true alpha; final: the chain's mask, the halftones and the 24 fixed colours chosen for that filter, without the outline.\n\n| filter | reduction | final |\n|---|---|---|"
     )?;
     for (filter, (stage, fin)) in FILTERS.iter().zip(&filter_rows) {
         writeln!(report, "| {} | {} | {} |", filter.name(), stage.cell(), fin.cell())?;
     }
     writeln!(
         report,
-        "\n## Fiori: la maschera a un bit\n\nCon il filtro della catena, senza i 24 colori.\n\n| stagione | regola | vicino / lontano |\n|---|---|---|"
+        "\n## Flowers: the one-bit mask\n\nWith the chain's filter, without the 24 colours.\n\n| season | rule | near / far |\n|---|---|---|"
     )?;
     for row in &mask_rows {
         writeln!(report, "{row}")?;
     }
     writeln!(
         report,
-        "\n## Fiori: prima e dopo, stadio per stadio\n\nIl contorno è voluto: aggiunge un'ombra che il modello non ha, e lo stadio con il contorno si allontana dal modello di proposito.\n\n| stagione | stadio | vicino / lontano |\n|---|---|---|"
+        "\n## Flowers: before and after, stage by stage\n\nThe outline is intended: it adds a shadow the master does not have, and the stage with the outline moves away from the master on purpose.\n\n| season | stage | near / far |\n|---|---|---|"
     )?;
     for row in &stage_rows {
         writeln!(report, "{row}")?;
     }
-    writeln!(report, "\n## Brina\n\nUna cella, sopra il campo della primavera.\n\n{frost_report}")?;
+    writeln!(report, "\n## Frost\n\nOne cell, over the spring field.\n\n{frost_report}")?;
 
-    // Le cifre: le soglie fisse di prima contro il tono più vicino, sulla carta.
+    // The digits: the old fixed thresholds against the nearest tone, on the paper.
     let height = DIGIT_HEIGHT as u16;
     let coverage = digits::coverage(height, 2);
     let inks = screen_inks();
@@ -631,14 +631,14 @@ fn main() -> Result<()> {
     let (o, n) = (digit_loss(&old), digit_loss(&new));
     writeln!(
         report,
-        "## Cifre\n\nLa tavola delle dieci cifre sulla carta dell'ema, contro la copertura vera a 8 × 8 campioni, sfocata di 0,5 e 1,5 pixel.\n\n| toni | vicino / lontano |\n|---|---|\n| prima: soglie fisse a 3/4, 9/20 e 1/5 | {:.2} / {:.2} |\n| ora: il tono più vicino all'inchiostro sulla carta | {:.2} / {:.2} |\n",
+        "## Digits\n\nThe sheet of the ten digits on the ema's paper, against the true coverage at 8 × 8 samples, blurred by 0.5 and 1.5 pixels.\n\n| tones | near / far |\n|---|---|\n| before: fixed thresholds at 3/4, 9/20 and 1/5 | {:.2} / {:.2} |\n| now: the tone nearest to the ink on the paper | {:.2} / {:.2} |\n",
         o[0], o[1], n[0], n[1]
     )?;
 
-    // I dipinti: i filtri dalla sorgente, contro la sorgente sfocata.
+    // The paintings: the filters from the source, against the blurred source.
     writeln!(
         report,
-        "## Dipinti: i filtri di riduzione\n\nIl taglio della sorgente in luce lineare contro lo schermo ridotto, ingrandito al pixel alla misura della sorgente; tutti e due sfocati di 1 e 3 pixel dello schermo. Prima del velo e dei colori.\n\n| dipinto | filtro | vicino / lontano |\n|---|---|---|"
+        "## Paintings: the reduction filters\n\nThe crop of the source in linear light against the reduced screen, enlarged to the pixel at the size of the source; both blurred by 1 and 3 screen pixels. Before the veil and the colours.\n\n| painting | filter | near / far |\n|---|---|---|"
     )?;
     let painting_filters =
         [Filter::Area, Filter::Lanczos3, Filter::Mitchell, Filter::Sharpened(0.25), Filter::Sharpened(0.5)];
@@ -676,11 +676,11 @@ fn main() -> Result<()> {
             eprintln!("{name} {} {losses:?}", filter.name());
         }
     }
-    // I dipinti scritti, prima e dopo: lo schermo decodificato contro il dipinto velato, fuori
-    // dalla montatura.
+    // The written paintings, before and after: the decoded screen against the veiled painting, outside
+    // the mount.
     writeln!(
         report,
-        "\n## Dipinti: il file `.hhp`, prima e dopo\n\nLo schermo decodificato contro il dipinto ridotto e velato (prima dei colori), fuori dalla montatura, sfocati di 0,5 e 1,5 pixel.\n\n| dipinto | prima | ora |\n|---|---|---|"
+        "\n## Paintings: the `.hhp` file, before and after\n\nThe decoded screen against the reduced and veiled painting (before the colours), outside the mount, blurred by 0.5 and 1.5 pixels.\n\n| painting | before | now |\n|---|---|---|"
     )?;
     let mount = mount();
     for (name, image, shift) in &screens {
@@ -705,12 +705,12 @@ fn main() -> Result<()> {
         writeln!(report, "| {name} | {:.2} / {:.2} | {:.2} / {:.2} |", old[0], old[1], new[0], new[1])?;
     }
     std::fs::write(out.join("choices.md"), report)?;
-    sheets(&art, &masters, &screens, &out.join("fogli"))?;
+    sheets(&art, &masters, &screens, &out.join("sheets"))?;
     println!("{}", out.join("choices.md").display());
     Ok(())
 }
 
-/// Un pixel premoltiplicato in sRGB a 8 bit con l'alfa non premoltiplicata.
+/// A premultiplied pixel in 8-bit sRGB with the alpha not premultiplied.
 fn straight(pixel: Linear) -> [u8; 4] {
     if pixel[3] < 0.5 / 255.0 {
         return [0; 4];
@@ -719,7 +719,7 @@ fn straight(pixel: Linear) -> [u8; 4] {
     [r, g, b, (pixel[3] * 255.0).round() as u8]
 }
 
-/// Le sorgenti dei fogli di confronto in `out` (vedi l'intestazione).
+/// The sources of the comparison sheets in `out` (see the header).
 fn sheets(art: &Path, masters: &Masters, screens: &[(String, RgbImage, f32)], out: &Path) -> Result<()> {
     std::fs::create_dir_all(out)?;
     let tile = masters.manifest.tile;

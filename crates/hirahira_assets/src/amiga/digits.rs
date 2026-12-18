@@ -1,31 +1,31 @@
-//! Le cifre del punteggio dell'ema, a pennello come sul desktop.
+//! The digits of the ema's score, brushed as on the desktop.
 //!
-//! La forma è quella di `digits.rs` del renderer (ADR 0016): sette segmenti, ognuno un tratto di
-//! pennello che parte da un capo e arriva all'altro, che si sovrappongono negli angoli, con la
-//! cifra che pende appena a destra e gli orizzontali che salgono. Qui ogni tratto è una
-//! pennellata che si assottiglia verso la fine, campionata 8 × 8 volte per pixel e stretta di
-//! 15/16 in orizzontale come il font. Ogni pixel prende, tra i tre colori fissi dello schermo
-//! (inchiostro, inchiostro a 2/3 e carta, [`screen_inks`]), il più vicino in Oklab all'inchiostro
-//! steso sulla carta per la sua copertura, in luce lineare ([`tone`]): così le soglie tra i toni
-//! cadono dove l'occhio vede metà strada, non a coperture fisse. Sullo schermo l'attacco scuro del
-//! pennello del desktop è lo stesso inchiostro pieno: i colori fissi per il testo sono solo tre.
+//! The shape is that of the renderer's `digits.rs` (ADR 0016): seven segments, each a brush
+//! stroke that starts at one end and reaches the other, overlapping at the corners, with the digit
+//! leaning slightly to the right and the horizontals rising. Here each stroke is a brush stroke
+//! that thins towards its end, sampled 8 × 8 times per pixel and squeezed by 15/16 horizontally
+//! like the font. Each pixel takes, among the three fixed screen colours (ink, ink at 2/3 and
+//! paper, [`screen_inks`]), the one nearest in Oklab to the ink spread on the paper by its
+//! coverage, in linear light ([`tone`]): so the thresholds between the tones fall where the eye
+//! sees halfway, not at fixed coverages. On the screen the dark attack of the desktop brush is the
+//! same full ink: there are only three fixed colours for text.
 //!
-//! Le cifre si scrivono in una tavola `.hhs` di 10 celle in una riga, dalla `0` alla `9`, e in un
-//! `.metrics` come quello del font ([`font`](super::font)), con il primo carattere `0` e 10
-//! caratteri. La linea di base è il fondo delle cifre.
+//! The digits are written in a `.hhs` sheet of 10 cells in one row, from `0` to `9`, and in a
+//! `.metrics` like the font's ([`font`](super::font)), with first character `0` and 10
+//! characters. The baseline is the bottom of the digits.
 
 use super::colour::{Lab, lab, linear, nearest, oklab};
 use super::font::LEVELS;
 use super::palette::{SCREEN_INK, SCREEN_INK_LIGHT, SCREEN_PAPER, screen_inks};
 use super::planar::Sheet;
 
-/// I segmenti accesi per ogni cifra: a (alto), b, c (destra), d (basso), e, f (sinistra), g (centro).
+/// The lit segments of each digit: a (top), b, c (right), d (bottom), e, f (left), g (centre).
 const DIGITS: [u8; 10] = [
     0b011_1111, 0b000_0110, 0b101_1011, 0b100_1111, 0b110_0110, 0b110_1101, 0b111_1101, 0b000_0111,
     0b111_1111, 0b110_1111,
 ];
-/// Dove parte e dove arriva ogni segmento nel quadrato della cifra, nell'ordine a, b, c, d, e, f,
-/// g: da sinistra a destra e dall'alto in basso, come si scrive.
+/// Where each segment starts and ends in the digit's square, in the order a, b, c, d, e, f, g:
+/// from left to right and from top to bottom, as one writes.
 const SEGMENTS: [([f32; 2], [f32; 2]); 7] = [
     ([0.0, 0.0], [1.0, 0.0]),
     ([1.0, 0.0], [1.0, 0.5]),
@@ -35,28 +35,28 @@ const SEGMENTS: [([f32; 2], [f32; 2]); 7] = [
     ([0.0, 0.0], [0.0, 0.5]),
     ([0.0, 0.5], [1.0, 0.5]),
 ];
-/// Larghezza di una cifra rispetto all'altezza.
+/// Width of a digit relative to the height.
 const WIDTH: f32 = 0.5;
-/// Spazio tra le cifre rispetto all'altezza.
+/// Space between the digits relative to the height.
 const GAP: f32 = 0.34;
-/// Di quanto la cifra pende a destra in cima, rispetto all'altezza.
+/// How much the digit leans to the right at the top, relative to the height.
 const SKEW: f32 = 0.06;
-/// Di quanto i tratti si allungano a ogni capo, rispetto all'altezza.
+/// How much the strokes extend at each end, relative to the height.
 const OVERLAP: f32 = 0.03;
-/// Di quanto i tratti orizzontali salgono verso destra, rispetto all'altezza.
+/// How much the horizontal strokes rise towards the right, relative to the height.
 const RISE: f32 = 0.035;
-/// Lo spessore dei tratti orizzontali e verticali, rispetto all'altezza.
+/// The thickness of the horizontal and vertical strokes, relative to the height.
 const STROKES: [f32; 2] = [0.12, 0.16];
-/// Di quanto si assottiglia il pennello alla fine del tratto.
+/// How much the brush thins at the end of the stroke.
 const TAPER: f32 = 0.55;
-/// I pixel PAL sono larghi: le cifre si stringono di 15/16.
+/// PAL pixels are wide: the digits are squeezed by 15/16.
 const SQUEEZE: f32 = 15.0 / 16.0;
-/// Il margine attorno alla cifra nella cella.
+/// The margin around the digit in the cell.
 const PAD: u16 = 2;
-/// I campioni per lato di un pixel.
+/// The samples per side of a pixel.
 const SAMPLES: u16 = 8;
 
-/// Un tratto: da dove a dove, e quanto è largo all'inizio.
+/// A stroke: from where to where, and how wide it is at the start.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Stroke {
     from: [f32; 2],
@@ -65,7 +65,7 @@ struct Stroke {
 }
 
 impl Stroke {
-    /// Dove il punto cade lungo il tratto, da 0 a 1, se la pennellata lo copre.
+    /// Where the point falls along the stroke, from 0 to 1, if the brush stroke covers it.
     fn covers(&self, point: [f32; 2]) -> Option<f32> {
         let along = [self.to[0] - self.from[0], self.to[1] - self.from[1]];
         let offset = [point[0] - self.from[0], point[1] - self.from[1]];
@@ -77,7 +77,7 @@ impl Stroke {
     }
 }
 
-/// I tratti della cifra `digit` alta `height` pixel, con l'angolo in alto a sinistra in `corner`.
+/// The strokes of digit `digit`, `height` pixels tall, with the top left corner at `corner`.
 fn strokes(digit: usize, corner: [f32; 2], height: f32) -> Vec<Stroke> {
     let place = |[x, y]: [f32; 2]| {
         [corner[0] + (x * WIDTH + (1.0 - y) * SKEW) * height * SQUEEZE, corner[1] + y * height]
@@ -102,35 +102,35 @@ fn strokes(digit: usize, corner: [f32; 2], height: f32) -> Vec<Stroke> {
     strokes
 }
 
-/// La larghezza e l'altezza di una cella per cifre alte `height`.
+/// The width and height of a cell for digits `height` tall.
 #[must_use]
 pub fn cell(height: u16) -> (u16, u16) {
     padded_cell(height, PAD)
 }
 
-/// La cella per cifre alte `height` con il margine `pad`.
+/// The cell for digits `height` tall with the margin `pad`.
 fn padded_cell(height: u16, pad: u16) -> (u16, u16) {
     let ink = (WIDTH + SKEW + STROKES[1]) * f32::from(height) * SQUEEZE;
-    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "misure piccole")]
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "small measurements")]
     let width = ink.ceil() as u16 + 2 * pad;
     (width, height + 2 * pad)
 }
 
-/// L'avanzamento da una cifra alla successiva, in pixel.
+/// The advance from one digit to the next, in pixels.
 #[must_use]
 pub fn advance(height: u16) -> f32 {
     (WIDTH + GAP) * f32::from(height) * SQUEEZE
 }
 
-/// La tavola delle dieci cifre alte `height` pixel, nei toni di [`tone`].
+/// The sheet of the ten digits, `height` pixels tall, in the tones of [`tone`].
 #[must_use]
 pub fn sheet(height: u16) -> Sheet {
     padded(height, PAD)
 }
 
-/// Il colore dello schermo di un pixel coperto per `coverage` dall'inchiostro, se si disegna: il
-/// più vicino tra inchiostro, inchiostro a 2/3 e carta all'inchiostro steso sulla carta. La carta
-/// si disegna, come un alone, solo da una copertura di 1/5 ([`LEVELS`]); sotto il pixel è vuoto.
+/// The screen colour of a pixel covered by ink for `coverage`, if it is drawn: the nearest of
+/// ink, ink at 2/3 and paper to the ink spread on the paper. The paper is drawn, as a halo, only
+/// from a coverage of 1/5 ([`LEVELS`]); below that the pixel is empty.
 #[must_use]
 pub fn tone(coverage: f32) -> Option<u8> {
     let inks = screen_inks();
@@ -145,8 +145,8 @@ pub fn tone(coverage: f32) -> Option<u8> {
     }
 }
 
-/// Come [`sheet`], con il margine `pad` attorno alla cifra invece di [`PAD`]: in grande, con un
-/// margine in proporzione, i tratti non escono dalla cella (il riferimento di `amiga_quality`).
+/// Like [`sheet`], with the margin `pad` around the digit instead of [`PAD`]: at a large size,
+/// with a proportional margin, the strokes do not leave the cell (the reference of `amiga_quality`).
 #[must_use]
 pub fn padded(height: u16, pad: u16) -> Sheet {
     let coverage = coverage(height, pad);
@@ -161,8 +161,8 @@ pub fn padded(height: u16, pad: u16) -> Sheet {
     sheet
 }
 
-/// La copertura dell'inchiostro di ogni pixel della tavola delle cifre alte `height` con il
-/// margine `pad`, da 0 a 1, con [`SAMPLES`] × [`SAMPLES`] campioni per pixel.
+/// The ink coverage of each pixel of the sheet of digits `height` tall with the margin `pad`,
+/// from 0 to 1, with [`SAMPLES`] × [`SAMPLES`] samples per pixel.
 #[must_use]
 pub fn coverage(height: u16, pad: u16) -> Vec<f32> {
     let (width, cell_height) = padded_cell(height, pad);
@@ -183,7 +183,7 @@ pub fn coverage(height: u16, pad: u16) -> Vec<f32> {
                         strokes.iter().any(|stroke| stroke.covers(point).is_some())
                     })
                     .count();
-                #[allow(clippy::cast_precision_loss, reason = "64 campioni")]
+                #[allow(clippy::cast_precision_loss, reason = "64 samples")]
                 let share = inside as f32 / f32::from(SAMPLES * SAMPLES);
                 coverage[usize::from(y) * row + left + usize::from(x)] = share;
             }
@@ -192,16 +192,16 @@ pub fn coverage(height: u16, pad: u16) -> Vec<f32> {
     coverage
 }
 
-/// Il file `.metrics` delle cifre: come quello del font, con il primo carattere `0`, dieci
-/// caratteri in una riga, la penna a [`PAD`] e la linea di base sul fondo delle cifre; per ogni
-/// cifra l'avanzamento e la larghezza dell'inchiostro dal bordo sinistro della cella.
+/// The `.metrics` file of the digits: like the font's, with first character `0`, ten characters
+/// in one row, the pen at [`PAD`] and the baseline at the bottom of the digits; for each digit the
+/// advance and the width of the ink from the left edge of the cell.
 #[must_use]
 pub fn encode(sheet: &Sheet, height: u16) -> Vec<u8> {
     let mut file = b"HHFM".to_vec();
     for value in [1, u16::from(b'0'), 10, sheet.cell.0, sheet.cell.1, 10, PAD, PAD + height] {
         file.extend_from_slice(&value.to_be_bytes());
     }
-    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "avanzamenti piccoli")]
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "small advances")]
     let sixteenths = (advance(height) * 16.0).round() as u16;
     let (row, width) = (usize::from(sheet.width()), usize::from(sheet.cell.0));
     for digit in 0..10 {
@@ -237,7 +237,7 @@ mod tests {
     fn a_stroke_tapers_towards_its_end() {
         let stroke = Stroke { from: [0.0, 0.0], to: [10.0, 0.0], width: 2.0 };
         assert_eq!(stroke.covers([0.0, 0.9]), Some(0.0));
-        assert_eq!(stroke.covers([10.0, 0.9]), None, "alla fine è più sottile");
+        assert_eq!(stroke.covers([10.0, 0.9]), None, "at the end it is thinner");
         assert_eq!(stroke.covers([5.0, 3.0]), None);
         let dot = Stroke { from: [1.0, 1.0], to: [1.0, 1.0], width: 2.0 };
         assert_eq!(dot.covers([1.5, 1.0]), Some(0.0));
@@ -247,7 +247,7 @@ mod tests {
     fn the_tones_follow_the_coverage_where_the_eye_sees_halfway() {
         assert_eq!(tone(1.0), Some(SCREEN_INK));
         assert_eq!(tone(0.0), None);
-        assert_eq!(tone(0.25), Some(SCREEN_PAPER), "l'alone di carta");
+        assert_eq!(tone(0.25), Some(SCREEN_PAPER), "the paper halo");
         let light = (0..=100_u8)
             .map(|share| f32::from(share) / 100.0)
             .filter(|&share| tone(share) == Some(SCREEN_INK_LIGHT));
@@ -275,7 +275,7 @@ mod tests {
             assert!(eight.contains(&tone), "{tone} in {eight:?}");
         }
         assert!(tones(1).len() < tones(8).len());
-        // Nessun inchiostro tocca il bordo della cella.
+        // No ink touches the edge of the cell.
         for y in 0..height {
             assert!(!sheet.mask[y * row] && !sheet.mask[y * row + width - 1]);
         }
@@ -300,10 +300,10 @@ mod tests {
         assert_eq!(word(&file, 6), u16::from(b'0'));
         assert_eq!((word(&file, 8), word(&file, 14)), (10, 10));
         assert_eq!((word(&file, 16), word(&file, 18)), (PAD, PAD + 14));
-        assert_eq!(word(&file, 20), 176, "0,84 × 14 × 15/16 = 11,025 pixel");
+        assert_eq!(word(&file, 20), 176, "0.84 × 14 × 15/16 = 11.025 pixels");
         assert!((advance(14) - 11.025).abs() < 1e-3);
         let ink = |digit: usize| word(&file, 22 + 4 * digit);
         assert!(ink(8) > PAD + 6 && ink(8) < sheet.cell.0);
-        assert!(ink(1) >= ink(7) - 1, "l'uno sta a destra come il sette");
+        assert!(ink(1) >= ink(7) - 1, "the one sits on the right like the seven");
     }
 }

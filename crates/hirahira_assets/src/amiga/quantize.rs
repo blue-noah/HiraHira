@@ -1,12 +1,12 @@
-//! La tavolozza di un'immagine: median cut in Oklab, poi qualche giro di k-means.
+//! The palette of an image: median cut in Oklab, then a few rounds of k-means.
 //!
-//! Il median cut divide sempre la scatola di colori con l'errore più grande, lungo l'asse in cui
-//! i colori variano di più, a metà dei colori: dà una tavolozza buona e deterministica. Il k-means
-//! la rifinisce, spostando ogni colore nel baricentro dei pixel che gli sono più vicini.
+//! The median cut always splits the colour box with the largest error, along the axis on which
+//! the colours vary most, at the middle of the colours: it gives a good and deterministic palette.
+//! The k-means refines it, moving each colour to the centroid of the pixels nearest to it.
 
 use super::colour::{Lab, distance, nearest};
 
-/// Una scatola del median cut: i colori che contiene, la loro media e l'errore quadratico.
+/// A median cut box: the colours it contains, their mean and the squared error.
 struct Bucket {
     members: Vec<Lab>,
     mean: Lab,
@@ -20,7 +20,7 @@ impl Bucket {
         Self { members, mean, error }
     }
 
-    /// L'asse in cui i colori variano di più.
+    /// The axis on which the colours vary most.
     fn widest_axis(&self) -> usize {
         let spread = |axis: usize| -> f32 {
             self.members.iter().map(|colour| (colour[axis] - self.mean[axis]).powi(2)).sum()
@@ -36,7 +36,7 @@ impl Bucket {
     }
 }
 
-#[allow(clippy::cast_precision_loss, reason = "molti meno di 2^24 colori")]
+#[allow(clippy::cast_precision_loss, reason = "far fewer than 2^24 colours")]
 fn mean(colours: &[Lab]) -> Lab {
     let mut sum = [0.0_f64; 3];
     for colour in colours {
@@ -45,12 +45,12 @@ fn mean(colours: &[Lab]) -> Lab {
         }
     }
     let count = colours.len().max(1) as f64;
-    #[allow(clippy::cast_possible_truncation, reason = "torna a f32")]
+    #[allow(clippy::cast_possible_truncation, reason = "back to f32")]
     sum.map(|value| (value / count) as f32)
 }
 
-/// Al più `count` colori che rappresentano `colours`, con il median cut: meno se i colori diversi
-/// sono meno.
+/// At most `count` colours that represent `colours`, with the median cut: fewer if there are
+/// fewer different colours.
 #[must_use]
 pub fn median_cut(colours: &[Lab], count: usize) -> Vec<Lab> {
     if colours.is_empty() || count == 0 {
@@ -77,8 +77,8 @@ pub fn median_cut(colours: &[Lab], count: usize) -> Vec<Lab> {
     buckets.iter().map(|bucket| bucket.mean).collect()
 }
 
-/// I colori `centres` dopo `rounds` giri di k-means sui colori `colours`. Un centro che resta
-/// senza colori non si muove.
+/// The colours `centres` after `rounds` rounds of k-means on the colours `colours`. A centre left
+/// without colours does not move.
 #[must_use]
 pub fn refine(colours: &[Lab], mut centres: Vec<Lab>, rounds: usize) -> Vec<Lab> {
     for _ in 0..rounds {
@@ -93,7 +93,7 @@ pub fn refine(colours: &[Lab], mut centres: Vec<Lab>, rounds: usize) -> Vec<Lab>
         }
         for ((centre, sum), count) in centres.iter_mut().zip(sums).zip(counts) {
             if count > 0 {
-                #[allow(clippy::cast_possible_truncation, reason = "torna a f32")]
+                #[allow(clippy::cast_possible_truncation, reason = "back to f32")]
                 let moved = sum.map(|value| (value / f64::from(count)) as f32);
                 *centre = moved;
             }
@@ -102,20 +102,20 @@ pub fn refine(colours: &[Lab], mut centres: Vec<Lab>, rounds: usize) -> Vec<Lab>
     centres
 }
 
-/// Un gruppo di colori per [`refine_groups`]: i colori, quanto pesa ognuno e quali centri può
-/// prendere.
+/// A group of colours for [`refine_groups`]: the colours, how much each weighs and which centres
+/// it can take.
 #[derive(Clone, Copy, Debug)]
 pub struct Group<'a> {
-    /// I colori.
+    /// The colours.
     pub colours: &'a [Lab],
-    /// Il peso di ogni colore.
+    /// The weight of each colour.
     pub weight: f32,
-    /// Vero per i centri che i colori del gruppo possono prendere.
+    /// True for the centres the colours of the group can take.
     pub allowed: &'a [bool],
 }
 
-/// L'indice del centro più vicino a `colour` tra quelli `allowed`; il primo, a parità. Zero se
-/// nessuno è ammesso.
+/// The index of the centre nearest to `colour` among those `allowed`; the first, on a tie. Zero
+/// if none is allowed.
 #[must_use]
 pub fn nearest_allowed(centres: &[Lab], allowed: &[bool], colour: Lab) -> usize {
     let (mut best, mut closest) = (0, f32::INFINITY);
@@ -128,9 +128,9 @@ pub fn nearest_allowed(centres: &[Lab], allowed: &[bool], colour: Lab) -> usize 
     best
 }
 
-/// I centri `centres` dopo `rounds` giri di k-means a gruppi: ogni colore va al centro più vicino
-/// tra quelli che il suo gruppo può prendere, con il peso del gruppo; si muovono solo i centri
-/// `free` che hanno ricevuto qualche colore.
+/// The centres `centres` after `rounds` rounds of grouped k-means: each colour goes to the nearest
+/// centre among those its group can take, with the group's weight; only the `free` centres that
+/// received some colour move.
 #[must_use]
 pub fn refine_groups(groups: &[Group<'_>], mut centres: Vec<Lab>, free: &[bool], rounds: usize) -> Vec<Lab> {
     for _ in 0..rounds {
@@ -148,7 +148,7 @@ pub fn refine_groups(groups: &[Group<'_>], mut centres: Vec<Lab>, free: &[bool],
         }
         for (((centre, sum), weight), free) in centres.iter_mut().zip(sums).zip(weights).zip(free) {
             if *free && weight > 0.0 {
-                #[allow(clippy::cast_possible_truncation, reason = "torna a f32")]
+                #[allow(clippy::cast_possible_truncation, reason = "back to f32")]
                 let moved = sum.map(|value| (value / weight) as f32);
                 *centre = moved;
             }
@@ -157,8 +157,8 @@ pub fn refine_groups(groups: &[Group<'_>], mut centres: Vec<Lab>, free: &[bool],
     centres
 }
 
-/// La tavolozza di al più `count` colori per `colours`: median cut e `rounds` giri di k-means,
-/// in ordine di luminosità, dal più scuro.
+/// The palette of at most `count` colours for `colours`: median cut and `rounds` rounds of
+/// k-means, in order of lightness, from the darkest.
 #[must_use]
 pub fn palette(colours: &[Lab], count: usize, rounds: usize) -> Vec<Lab> {
     let mut palette = refine(colours, median_cut(colours, count), rounds);
@@ -166,7 +166,7 @@ pub fn palette(colours: &[Lab], count: usize, rounds: usize) -> Vec<Lab> {
     palette
 }
 
-/// Mette i colori in ordine di luminosità, dal più scuro; a parità, per tinta.
+/// Puts the colours in order of lightness, from the darkest; on a tie, by hue.
 pub fn by_lightness(palette: &mut [Lab]) {
     palette.sort_by(|first, second| {
         first[0]
@@ -188,7 +188,7 @@ mod tests {
         let palette = palette(&colours, 2, 3);
         assert_eq!(palette.len(), 2);
         assert!(palette.contains(&red) && palette.contains(&blue));
-        assert!(palette[0][0] <= palette[1][0], "dal più scuro");
+        assert!(palette[0][0] <= palette[1][0], "from the darkest");
     }
 
     #[test]
@@ -201,7 +201,7 @@ mod tests {
 
     #[test]
     fn the_cut_follows_the_axis_where_colours_vary_most() {
-        // Luminosità, poi il verde-rosso, poi il blu-giallo.
+        // Lightness, then green-red, then blue-yellow.
         let greys = [lab([0, 0, 0]), lab([255, 255, 255])];
         let reds = [lab([120, 120, 120]), [lab([120, 120, 120])[0], 0.2, 0.0]];
         let blues = [lab([120, 120, 120]), [lab([120, 120, 120])[0], 0.0, 0.2]];
@@ -235,10 +235,10 @@ mod tests {
             Group { colours: &far, weight: 0.5, allowed: &[false, false, true] },
         ];
         let moved = refine_groups(&groups, centres, &[false, true, true], 3);
-        assert!(distance(moved[0], [0.0, 0.0, 0.0]) < 1e-12, "fermo");
-        assert!(distance(moved[1], [1.0, 0.0, 0.0]) < 1e-12, "libero ma senza colori");
-        assert!((moved[2][0] - 0.8).abs() < 1e-6, "il chiaro può prendere solo il terzo");
-        assert_eq!(nearest_allowed(&[dark, light], &[false, false], dark), 0, "nessuno ammesso");
+        assert!(distance(moved[0], [0.0, 0.0, 0.0]) < 1e-12, "still");
+        assert!(distance(moved[1], [1.0, 0.0, 0.0]) < 1e-12, "free but without colours");
+        assert!((moved[2][0] - 0.8).abs() < 1e-6, "the light one can take only the third");
+        assert_eq!(nearest_allowed(&[dark, light], &[false, false], dark), 0, "none allowed");
         assert_eq!(nearest_allowed(&[dark, light], &[false, true], dark), 1);
     }
 

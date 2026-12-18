@@ -1,27 +1,27 @@
-//! I colori del dipinto con il copper: 32 per fascia di righe, scelti per tutte le fasce insieme.
+//! The painting colours with the copper: 32 per band of rows, chosen for all the bands together.
 //!
-//! Lo schermo ha 64 colori. I 24 fissi del file sono inchiostro, carta e fiori, 8 sono dello
-//! sboccio; i 32 del dipinto stanno in due gruppi da [`GROUP`], A (32–47) e B (48–63), che il
-//! copper del gioco ricarica a turno ogni [`BAND_ROWS`] righe di quadro. Ogni gruppo vive due
-//! fasce e ogni fascia vede 32 colori del dipinto: in tutto [`SETS`] insiemi da 16 colori.
+//! The screen has 64 colours. The file's 24 fixed ones are ink, paper and flowers, 8 belong to
+//! the bloom; the painting's 32 sit in two groups of [`GROUP`], A (32–47) and B (48–63), which the
+//! game's copper reloads in turn every [`BAND_ROWS`] frame rows. Each group lives for two bands
+//! and each band sees 32 painting colours: [`SETS`] sets of 16 colours in all.
 //!
-//! - L'insieme 0 vive solo nella fascia 0, nel posto B.
-//! - L'insieme k ≥ 1 si carica all'inizio della fascia k − 1, nel posto A se k − 1 è pari e B se
-//!   è dispari ([`slot`]), e vive nelle fasce k − 1 e k.
-//! - In cima allo schermo si caricano A ← insieme 1 e B ← insieme 0; nella fascia b, da 1 a 15, si
-//!   ricarica il posto di b con l'insieme b + 1. Nelle prime [`LOAD_ROWS`] righe della fascia il
-//!   copper sta ancora scrivendo quel posto: lì non si usa ([`row`]).
+//! - Set 0 lives only in band 0, in slot B.
+//! - Set k ≥ 1 is loaded at the start of band k − 1, in slot A if k − 1 is even and B if it is
+//!   odd ([`slot`]), and lives in bands k − 1 and k.
+//! - At the top of the screen A ← set 1 and B ← set 0 are loaded; in band b, from 1 to 15, the
+//!   slot of b is reloaded with set b + 1. In the first [`LOAD_ROWS`] rows of the band the copper
+//!   is still writing that slot: it is not used there ([`row`]).
 //!
-//! **La scelta**: l'insieme 0 è il median cut della fascia 0. Poi, fascia per fascia, l'insieme
-//! nuovo b + 1 si sceglie con un k-means a gruppi ([`refine_groups`]): i pixel della fascia b, tolte
-//! le righe di ricarica, possono prendere l'insieme b (già fermo) e il nuovo; quelli della fascia
-//! dopo, con peso ½, solo il nuovo, perché l'insieme b lì non c'è più. Così ogni insieme serve
-//! bene le due fasce in cui vive. Ogni colore si arrotonda a 24 bit, come i registri AGA.
+//! **The choice**: set 0 is the median cut of band 0. Then, band by band, the new set b + 1 is
+//! chosen with a grouped k-means ([`refine_groups`]): the pixels of band b, without the reload
+//! rows, can take set b (already fixed) and the new one; those of the next band, with weight ½,
+//! only the new one, because set b is no longer there. So each set serves well the two bands it
+//! lives in. Each colour is rounded to 24 bits, like the AGA registers.
 //!
-//! **La retinatura** è Floyd–Steinberg a serpentina a metà forza ([`STRENGTH`]), in Oklab: ogni
-//! pixel del dipinto sceglie tra i colori validi alla sua riga, mai tra 0–31. La montatura non si
-//! retina: inchiostro e carta restano 0–2, gli altri suoi pixel prendono il colore più vicino tra
-//! quelli della riga, e contano nella scelta dei colori come il dipinto.
+//! **The dithering** is serpentine Floyd–Steinberg at half strength ([`STRENGTH`]), in Oklab: each
+//! painting pixel chooses among the colours valid at its row, never among 0–31. The mount is not
+//! dithered: ink and paper stay 0–2, its other pixels take the nearest colour among those of the
+//! row, and count in the choice of the colours like the painting.
 
 use super::colour::{Lab, Rgb, lab, nearest, rgb_of};
 use super::layout::{SCREEN_HEIGHT, SCREEN_WIDTH};
@@ -29,29 +29,29 @@ use super::pack::pack;
 use super::palette::{PAINTING_START, ROUNDS, STATIC};
 use super::quantize::{Group, median_cut, refine_groups};
 
-/// Le righe di quadro di una fascia.
+/// The frame rows of a band.
 pub const BAND_ROWS: usize = 32;
-/// Le righe in cima a una fascia in cui il copper ricarica un gruppo.
+/// The rows at the top of a band in which the copper reloads a group.
 pub const LOAD_ROWS: usize = 4;
-/// Le fasce dello schermo.
+/// The bands of the screen.
 pub const BANDS: usize = HEIGHT / BAND_ROWS;
-/// Gli insiemi di colori del dipinto: uno in più delle fasce.
+/// The painting's colour sets: one more than the bands.
 pub const SETS: usize = BANDS + 1;
-/// I colori di un gruppo.
+/// The colours of a group.
 pub const GROUP: usize = 16;
-/// La forza della retinatura.
+/// The strength of the dithering.
 pub const STRENGTH: f32 = 0.5;
 
 const WIDTH: usize = SCREEN_WIDTH.cast_unsigned() as usize;
 const HEIGHT: usize = SCREEN_HEIGHT.cast_unsigned() as usize;
 
-/// Il posto dell'insieme `set`: 0 per A, 1 per B.
+/// The slot of set `set`: 0 for A, 1 for B.
 #[must_use]
 pub const fn slot(set: usize) -> usize {
     if set == 0 { 1 } else { (set - 1) % 2 }
 }
 
-/// Gli insiemi nei posti A e B alla riga `y`, e il posto che il copper sta ricaricando, se c'è.
+/// The sets in slots A and B at row `y`, and the slot the copper is reloading, if any.
 #[must_use]
 pub const fn row(y: usize) -> ([usize; 2], Option<usize>) {
     let band = y / BAND_ROWS;
@@ -62,31 +62,31 @@ pub const fn row(y: usize) -> ([usize; 2], Option<usize>) {
     (sets, if loading { Some(slot(band + 1)) } else { None })
 }
 
-/// Che cosa vuole un pixel dello schermo.
+/// What a screen pixel wants.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Target {
-    /// Il dipinto, da retinare: il colore in Oklab.
+    /// The painting, to be dithered: the colour in Oklab.
     Painted(Lab),
-    /// La montatura, sul colore più vicino della riga: il colore in Oklab.
+    /// The mount, on the nearest colour of the row: the colour in Oklab.
     Mount(Lab),
-    /// Un colore fisso dello schermo: inchiostro o carta.
+    /// A fixed screen colour: ink or paper.
     Fixed(u8),
 }
 
-/// Un dipinto pronto per lo schermo.
+/// A painting ready for the screen.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Painting {
-    /// I colori 0–23: inchiostro, carta e fiori.
+    /// Colours 0–23: ink, paper and flowers.
     pub statics: Vec<Rgb>,
-    /// Gli insiemi di colori del dipinto, [`SETS`] da [`GROUP`].
+    /// The painting's colour sets, [`SETS`] of [`GROUP`].
     pub sets: Vec<Vec<Rgb>>,
-    /// L'indice di ogni pixel, da 0 a 63, riga per riga.
+    /// The index of each pixel, from 0 to 63, row by row.
     pub pixels: Vec<u8>,
 }
 
 impl Painting {
-    /// I 64 colori dello schermo alla riga `y`: nelle righe di ricarica, il posto che si ricarica
-    /// ha già l'insieme nuovo. Lo sboccio è nero.
+    /// The 64 screen colours at row `y`: in the reload rows, the slot being reloaded already has
+    /// the new set. The bloom is black.
     #[must_use]
     pub fn colours(&self, y: usize) -> Vec<Rgb> {
         let mut colours = self.statics.clone();
@@ -97,12 +97,12 @@ impl Painting {
         colours
     }
 
-    /// Il file `.hhp`.
+    /// The `.hhp` file.
     #[must_use]
     pub fn encode(&self) -> Vec<u8> {
         let stream = pack(&self.pixels);
         let mut file = b"HHPN".to_vec();
-        #[allow(clippy::cast_possible_truncation, reason = "costanti piccole")]
+        #[allow(clippy::cast_possible_truncation, reason = "small constants")]
         let header = [
             1,
             WIDTH as u16,
@@ -124,7 +124,7 @@ impl Painting {
     }
 }
 
-/// I colori `colours` arrotondati a 24 bit, e completati a [`GROUP`] con l'ultimo (o il nero).
+/// The colours `colours` rounded to 24 bits, and padded to [`GROUP`] with the last one (or black).
 fn group(colours: Vec<Lab>) -> Vec<Lab> {
     let mut colours: Vec<Lab> = colours.into_iter().map(|colour| lab(rgb_of(colour))).collect();
     let last = colours.last().copied().unwrap_or([0.0; 3]);
@@ -132,7 +132,7 @@ fn group(colours: Vec<Lab>) -> Vec<Lab> {
     colours
 }
 
-/// I colori dei pixel del dipinto e della montatura nelle righe `rows`.
+/// The colours of the painting and mount pixels in the rows `rows`.
 fn samples(targets: &[Target], rows: core::ops::Range<usize>) -> Vec<Lab> {
     targets[rows.start * WIDTH..rows.end * WIDTH]
         .iter()
@@ -143,7 +143,7 @@ fn samples(targets: &[Target], rows: core::ops::Range<usize>) -> Vec<Lab> {
         .collect()
 }
 
-/// Gli insiemi di colori per lo schermo `targets`, in Oklab, già a 24 bit.
+/// The colour sets for the screen `targets`, in Oklab, already at 24 bits.
 #[must_use]
 pub fn sets(targets: &[Target]) -> Vec<Vec<Lab>> {
     let mut sets = vec![group(median_cut(&samples(targets, 0..BAND_ROWS), GROUP))];
@@ -169,15 +169,15 @@ pub fn sets(targets: &[Target]) -> Vec<Vec<Lab>> {
     sets
 }
 
-/// Lo schermo `targets`, largo [`SCREEN_WIDTH`], con i colori fissi `statics` (0–23).
+/// The screen `targets`, [`SCREEN_WIDTH`] wide, with the fixed colours `statics` (0–23).
 ///
 /// # Panics
 ///
-/// Se `targets` non copre lo schermo o i colori fissi non sono [`STATIC`].
+/// If `targets` does not cover the screen or the fixed colours are not [`STATIC`].
 #[must_use]
 pub fn quantize(targets: &[Target], statics: Vec<Rgb>) -> Painting {
-    assert_eq!(targets.len(), WIDTH * HEIGHT, "un pixel per punto dello schermo");
-    assert_eq!(statics.len(), STATIC, "i colori fissi sono {STATIC}");
+    assert_eq!(targets.len(), WIDTH * HEIGHT, "one pixel per screen dot");
+    assert_eq!(statics.len(), STATIC, "there are {STATIC} fixed colours");
     let sets = sets(targets);
     let mut work: Vec<Lab> = targets
         .iter()
@@ -244,23 +244,23 @@ mod tests {
     #[test]
     fn the_sets_take_turns_in_the_two_slots_band_after_band() {
         assert_eq!((0..5).map(slot).collect::<Vec<_>>(), [1, 0, 1, 0, 1]);
-        assert_eq!(row(0), ([1, 0], None), "in cima A ← 1 e B ← 0");
+        assert_eq!(row(0), ([1, 0], None), "at the top A ← 1 and B ← 0");
         assert_eq!(row(31), ([1, 0], None));
-        assert_eq!(row(32), ([1, 2], Some(1)), "la fascia 1 ricarica B con l'insieme 2");
+        assert_eq!(row(32), ([1, 2], Some(1)), "band 1 reloads B with set 2");
         assert_eq!(row(35), ([1, 2], Some(1)));
         assert_eq!(row(36), ([1, 2], None));
-        assert_eq!(row(64), ([3, 2], Some(0)), "la fascia 2 ricarica A con l'insieme 3");
+        assert_eq!(row(64), ([3, 2], Some(0)), "band 2 reloads A with set 3");
         assert_eq!(row(511), ([15, 16], None));
         assert_eq!((BANDS, SETS), (16, 17));
     }
 
-    /// Uno schermo che sfuma dal rosso in alto al blu in basso, con una striscia di montatura e
-    /// una di inchiostro.
+    /// A screen that fades from red at the top to blue at the bottom, with a strip of mount and
+    /// one of ink.
     fn targets() -> Vec<Target> {
         (0..WIDTH * HEIGHT)
             .map(|at| {
                 let (x, y) = (at % WIDTH, at / WIDTH);
-                #[allow(clippy::cast_possible_truncation, reason = "pochi valori")]
+                #[allow(clippy::cast_possible_truncation, reason = "few values")]
                 let fade = (y * 255 / (HEIGHT - 1)) as u8;
                 let shade = u8::try_from(x % 64).unwrap();
                 match x {
@@ -283,22 +283,22 @@ mod tests {
             for x in 0..WIDTH {
                 let pixel = painting.pixels[y * WIDTH + x];
                 if x < 8 {
-                    assert_eq!(pixel, 2, "la carta resta fissa");
+                    assert_eq!(pixel, 2, "the paper stays fixed");
                     continue;
                 }
                 assert!(pixel >= PAINTING_START && usize::from(pixel) < SCREEN, "{x} {y}: {pixel}");
                 let place = usize::from(pixel - PAINTING_START) / GROUP;
-                assert_ne!(Some(place), loading, "{x} {y}: un posto che si sta ricaricando");
+                assert_ne!(Some(place), loading, "{x} {y}: a slot being reloaded");
             }
         }
-        // I colori seguono la sfumatura: rosso in alto, blu in basso.
+        // The colours follow the fade: red at the top, blue at the bottom.
         let colour = |x: usize, y: usize| painting.colours(y)[usize::from(painting.pixels[y * WIDTH + x])];
-        assert!(colour(300, 2)[0] > 200 && colour(300, 509)[2] > 200, "rosso in alto, blu in basso");
-        // La montatura sta sul colore più vicino, senza retinatura.
+        assert!(colour(300, 2)[0] > 200 && colour(300, 509)[2] > 200, "red at the top, blue at the bottom");
+        // The mount sits on the nearest colour, without dithering.
         let gold = colour(12, 300);
         assert!(gold.iter().zip([200, 170, 90]).all(|(got, want)| got.abs_diff(want) < 24), "{gold:?}");
         assert_eq!(painting.colours(0).len(), SCREEN);
-        assert_eq!(painting.colours(0)[24..32], [[0; 3]; 8], "lo sboccio è nero");
+        assert_eq!(painting.colours(0)[24..32], [[0; 3]; 8], "the bloom is black");
     }
 
     #[test]
@@ -329,17 +329,17 @@ mod tests {
         let chosen = sets(&flat);
         assert!(chosen.iter().flatten().all(|colour| (colour[0] - grey[0]).abs() < 1e-3));
         let empty = vec![Target::Fixed(0); WIDTH * HEIGHT];
-        assert!(sets(&empty).iter().flatten().all(|colour| rgb_of(*colour) == [0; 3]), "senza pixel, nero");
+        assert!(sets(&empty).iter().flatten().all(|colour| rgb_of(*colour) == [0; 3]), "no pixels, black");
     }
 
     #[test]
-    #[should_panic(expected = "i colori fissi sono 24")]
+    #[should_panic(expected = "there are 24 fixed colours")]
     fn the_wrong_number_of_fixed_colours_is_refused() {
         let _ = quantize(&targets(), vec![[0; 3]; 3]);
     }
 
     #[test]
-    #[should_panic(expected = "un pixel per punto dello schermo")]
+    #[should_panic(expected = "one pixel per screen dot")]
     fn a_screen_of_the_wrong_size_is_refused() {
         let _ = quantize(&[], vec![[0; 3]; STATIC]);
     }

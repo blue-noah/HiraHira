@@ -1,4 +1,4 @@
-famiglia,stadio,catena,voluto,ideale_media,ideale_p95,ideale_max,precedente_media,precedente_p95,precedente_max,delta_ideale,colori,bordo_pixel,bordo_errore,bordo_media,dettaglio_pixel,dettaglio_errore,dettaglio_media,sfumatura_pixel,sfumatura_errore,sfumatura_media,piatto_pixel,piatto_errore,piatto_media
+family,stage,chain,intended,ideal_mean,ideal_p95,ideal_max,previous_mean,previous_p95,previous_max,delta_ideal,colours,edge_pixels,edge_error,edge_mean,detail_pixels,detail_error,detail_mean,gradient_pixels,gradient_error,gradient_mean,flat_pixels,flat_error,flat_mean
 blossoms-spring,00-ideal,true,false,0.000,0.000,0.000,0.000,0.000,0.000,,19877,0.5201,0.0000,0.000,0.0391,0.0000,0.000,0.3905,0.0000,0.000,0.0504,0.0000,0.000
 blossoms-spring,01-amiga-rig,true,true,3.668,26.069,51.233,3.668,26.069,51.233,3.668,19958,0.5201,0.7394,5.215,0.0391,0.0047,0.443,0.3905,0.2091,1.964,0.0504,0.0468,3.410
 blossoms-spring,02-box-from-640,true,false,4.086,25.572,49.633,0.655,1.931,30.140,0.418,16945,0.5201,0.7208,5.664,0.0391,0.0121,1.270,0.3905,0.2245,2.350,0.0504,0.0425,3.451

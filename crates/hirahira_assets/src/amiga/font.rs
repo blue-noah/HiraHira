@@ -1,93 +1,93 @@
-//! Il font del menu dell'Amiga: EB Garamond, solo l'ASCII stampabile, sui colori fissi 0–2.
+//! The font of the Amiga menu: EB Garamond, printable ASCII only, on the fixed colours 0–2.
 //!
-//! Il modello lo scrive l'esempio `amiga` di `hirahira_render`: una griglia di 16 × 6 celle, dallo
-//! spazio alla tilde, con la copertura di ogni pixel da 0 a 255, e un testo con l'origine della
-//! penna nella cella e l'avanzamento di ogni lettera. Qui la copertura diventa tre toni di
-//! inchiostro, pensati per la carta washi, ognuno sul colore più vicino tra i tre fissi dello
-//! schermo ([`TEXT_INKS`]: il tono a 1/3 cade sulla carta), e la maschera.
+//! The master is written by the `amiga` example of `hirahira_render`: a grid of 16 × 6 cells, from
+//! space to tilde, with the coverage of each pixel from 0 to 255, and a text with the pen origin
+//! in the cell and the advance of each letter. Here the coverage becomes three ink tones, meant
+//! for the washi paper, each on the nearest of the three fixed screen colours ([`TEXT_INKS`]: the
+//! tone at 1/3 falls on the paper), and the mask.
 //!
-//! Il file `.metrics`, tutti i numeri a 16 bit big-endian:
+//! The `.metrics` file, all numbers 16-bit big-endian:
 //!
-//! | byte | contenuto |
-//! |------|-----------|
+//! | byte | content |
+//! |------|---------|
 //! | 0    | `HHFM` |
-//! | 4    | versione, 1 |
-//! | 6    | il primo carattere, 32, e quanti sono, 95 |
-//! | 10   | larghezza e altezza di una cella, colonne della griglia, 16 |
-//! | 16   | la x della penna nella cella e la riga della linea di base |
-//! | 20   | per ogni carattere: l'avanzamento in sedicesimi di pixel e la larghezza dell'inchiostro dal bordo sinistro della cella |
+//! | 4    | version, 1 |
+//! | 6    | the first character, 32, and how many there are, 95 |
+//! | 10   | width and height of a cell, columns of the grid, 16 |
+//! | 16   | the x of the pen in the cell and the row of the baseline |
+//! | 20   | for each character: the advance in sixteenths of a pixel and the width of the ink from the left edge of the cell |
 //!
-//! La lettera del carattere `c` sta nella cella `c − 32`, colonna `(c − 32) % 16`, riga
-//! `(c − 32) / 16`; si disegna con l'angolo della cella a `penna − origine`.
+//! The letter of character `c` sits in cell `c − 32`, column `(c − 32) % 16`, row
+//! `(c − 32) / 16`; it is drawn with the cell's corner at `pen − origin`.
 
 use image::GrayImage;
 
 use super::palette::TEXT_INKS;
 use super::planar::Sheet;
 
-/// Il primo carattere: lo spazio.
+/// The first character: the space.
 pub const FIRST: u8 = 0x20;
-/// I caratteri: fino alla tilde.
+/// The characters: up to the tilde.
 pub const COUNT: u8 = 95;
-/// Le colonne della griglia.
+/// The columns of the grid.
 pub const COLUMNS: u16 = 16;
-/// Le righe della griglia.
+/// The rows of the grid.
 pub const ROWS: u16 = 6;
-/// Le coperture da cui un pixel prende l'inchiostro pieno, a 2/3 e a 1/3; sotto l'ultima resta
-/// trasparente.
+/// The coverages from which a pixel takes the full ink, the ink at 2/3 and at 1/3; below the last
+/// one it stays transparent.
 pub const LEVELS: [u8; 3] = [191, 115, 51];
 
-/// L'origine della penna nella cella e l'avanzamento di ogni carattere, in pixel.
+/// The pen origin in the cell and the advance of each character, in pixels.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Metrics {
-    /// La x della penna nella cella.
+    /// The x of the pen in the cell.
     pub origin: u16,
-    /// La riga della linea di base nella cella.
+    /// The row of the baseline in the cell.
     pub baseline: u16,
-    /// L'avanzamento di ogni carattere dallo spazio alla tilde.
+    /// The advance of each character from the space to the tilde.
     pub advances: Vec<f32>,
 }
 
-/// Legge il testo del modello: una riga `origin <x> <linea di base>`, poi una riga
-/// `<codice> <avanzamento>` per carattere, in ordine.
+/// Reads the master's text: a line `origin <x> <baseline>`, then a line `<code> <advance>` per
+/// character, in order.
 ///
 /// # Errors
 ///
-/// Una riga non si legge, o mancano dei caratteri.
+/// A line cannot be read, or some characters are missing.
 pub fn metrics(text: &str) -> Result<Metrics, &'static str> {
     let mut lines = text.lines();
     let origin: Vec<&str> = lines.next().unwrap_or_default().split_whitespace().collect();
-    let [_, x, baseline] = origin.as_slice() else { return Err("manca la riga origin") };
-    let origin = x.parse().map_err(|_| "origine non valida")?;
-    let baseline = baseline.parse().map_err(|_| "linea di base non valida")?;
+    let [_, x, baseline] = origin.as_slice() else { return Err("the origin line is missing") };
+    let origin = x.parse().map_err(|_| "invalid origin")?;
+    let baseline = baseline.parse().map_err(|_| "invalid baseline")?;
     let mut advances = Vec::new();
     for (line, code) in lines.zip(FIRST..FIRST + COUNT) {
         let fields: Vec<&str> = line.split_whitespace().collect();
-        let [number, advance] = fields.as_slice() else { return Err("riga di un carattere non valida") };
+        let [number, advance] = fields.as_slice() else { return Err("invalid character line") };
         if number.parse::<u8>() != Ok(code) {
-            return Err("caratteri fuori ordine");
+            return Err("characters out of order");
         }
-        advances.push(advance.parse().map_err(|_| "avanzamento non valido")?);
+        advances.push(advance.parse().map_err(|_| "invalid advance")?);
     }
     if advances.len() != usize::from(COUNT) {
-        return Err("mancano dei caratteri");
+        return Err("some characters are missing");
     }
     Ok(Metrics { origin, baseline, advances })
 }
 
-/// La tavola delle lettere: inchiostro in tre toni dove la copertura arriva a [`LEVELS`].
+/// The sheet of the letters: ink in three tones where the coverage reaches [`LEVELS`].
 ///
 /// # Errors
 ///
-/// Il modello non è una griglia di 16 × 6 celle.
+/// The master is not a grid of 16 × 6 cells.
 pub fn sheet(master: &GrayImage) -> Result<Sheet, &'static str> {
     let (width, height) = (master.width(), master.height());
     if width == 0 || height == 0 || width % u32::from(COLUMNS) != 0 || height % u32::from(ROWS) != 0 {
-        return Err("il modello non è una griglia di 16 × 6 celle");
+        return Err("the master is not a grid of 16 × 6 cells");
     }
     let cell = (
-        u16::try_from(width / u32::from(COLUMNS)).map_err(|_| "celle troppo grandi")?,
-        u16::try_from(height / u32::from(ROWS)).map_err(|_| "celle troppo grandi")?,
+        u16::try_from(width / u32::from(COLUMNS)).map_err(|_| "cells too large")?,
+        u16::try_from(height / u32::from(ROWS)).map_err(|_| "cells too large")?,
     );
     let mut sheet = Sheet::new(cell, (COLUMNS, ROWS));
     for (at, pixel) in master.pixels().enumerate() {
@@ -99,7 +99,7 @@ pub fn sheet(master: &GrayImage) -> Result<Sheet, &'static str> {
     Ok(sheet)
 }
 
-/// Il file `.metrics` del font.
+/// The `.metrics` file of the font.
 #[must_use]
 pub fn encode(metrics: &Metrics, sheet: &Sheet) -> Vec<u8> {
     let mut file = b"HHFM".to_vec();
@@ -124,7 +124,7 @@ pub fn encode(metrics: &Metrics, sheet: &Sheet) -> Vec<u8> {
             .filter(|x| (0..cell_height).any(|y| sheet.mask[(top + y) * width + left + x]))
             .max()
             .map_or(0, |x| x + 1);
-        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "avanzamenti piccoli")]
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "small advances")]
         let sixteenths = (advance * 16.0).round().clamp(0.0, f32::from(u16::MAX)) as u16;
         file.extend_from_slice(&sixteenths.to_be_bytes());
         file.extend_from_slice(&u16::try_from(ink).unwrap_or(u16::MAX).to_be_bytes());
@@ -157,13 +157,13 @@ mod tests {
     #[test]
     fn a_broken_metrics_text_is_reported() {
         let cases = [
-            ("", "manca la riga origin"),
-            ("origin x 1", "origine non valida"),
-            ("origin 1 y", "linea di base non valida"),
-            ("origin 1 1\n32", "riga di un carattere non valida"),
-            ("origin 1 1\n33 1", "caratteri fuori ordine"),
-            ("origin 1 1\n32 z", "avanzamento non valido"),
-            ("origin 1 1\n32 1", "mancano dei caratteri"),
+            ("", "the origin line is missing"),
+            ("origin x 1", "invalid origin"),
+            ("origin 1 y", "invalid baseline"),
+            ("origin 1 1\n32", "invalid character line"),
+            ("origin 1 1\n33 1", "characters out of order"),
+            ("origin 1 1\n32 z", "invalid advance"),
+            ("origin 1 1\n32 1", "some characters are missing"),
         ];
         for (text, error) in cases {
             assert_eq!(metrics(text), Err(error), "{text:?}");
@@ -175,18 +175,18 @@ mod tests {
         let master = GrayImage::from_fn(32, 12, |x, _| image::Luma([[255, 150, 80, 20][(x % 4) as usize]]));
         let sheet = sheet(&master).unwrap();
         assert_eq!((sheet.cell, sheet.grid), ((2, 2), (16, 6)));
-        assert_eq!(&sheet.pixels[0..4], &[0, 1, 2, 0], "il tono a 1/3 cade sulla carta");
+        assert_eq!(&sheet.pixels[0..4], &[0, 1, 2, 0], "the tone at 1/3 falls on the paper");
         assert_eq!(&sheet.mask[0..4], &[true, true, true, false]);
     }
 
     #[test]
     fn a_master_that_is_not_a_grid_is_refused() {
-        let error = Err("il modello non è una griglia di 16 × 6 celle");
+        let error = Err("the master is not a grid of 16 × 6 cells");
         assert_eq!(sheet(&GrayImage::new(30, 12)), error);
         assert_eq!(sheet(&GrayImage::new(32, 13)), error);
         assert_eq!(sheet(&GrayImage::new(0, 0)), error);
-        assert_eq!(sheet(&GrayImage::new(16 * 70_000, 6)), Err("celle troppo grandi"));
-        assert_eq!(sheet(&GrayImage::new(16, 6 * 70_000)), Err("celle troppo grandi"));
+        assert_eq!(sheet(&GrayImage::new(16 * 70_000, 6)), Err("cells too large"));
+        assert_eq!(sheet(&GrayImage::new(16, 6 * 70_000)), Err("cells too large"));
     }
 
     #[test]
@@ -200,7 +200,7 @@ mod tests {
         assert_eq!(&file[0..4], b"HHFM");
         assert_eq!(&words[0..8], &[1, 32, 95, 4, 4, 16, 2, 17]);
         assert_eq!(words.len(), 8 + 2 * 95);
-        assert_eq!(&words[8..10], &[72, 2], "lo spazio avanza 4,5 pixel; l'inchiostro arriva alla colonna 1");
-        assert_eq!(words[11], 0, "la seconda cella è vuota");
+        assert_eq!(&words[8..10], &[72, 2], "the space advances 4.5 pixels; the ink reaches column 1");
+        assert_eq!(words[11], 0, "the second cell is empty");
     }
 }

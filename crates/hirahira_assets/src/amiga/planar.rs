@@ -1,49 +1,49 @@
-//! I piani dell'Amiga: un'immagine indicizzata divisa in piani di bit, uno per bit dell'indice,
-//! e il file grezzo delle tavole con la maschera, pronto per `BltMaskBitMapRastPort`.
+//! The Amiga planes: an indexed image split into bitplanes, one per bit of the index, and the raw
+//! file of the sheets with the mask, ready for `BltMaskBitMapRastPort`.
 //!
-//! Il file `.planes`, tutti i numeri a 16 bit big-endian:
+//! The `.planes` file, all numbers 16-bit big-endian:
 //!
-//! | byte | contenuto |
-//! |------|-----------|
+//! | byte | content |
+//! |------|---------|
 //! | 0    | `HHPL` |
-//! | 4    | versione, 1 |
-//! | 6    | larghezza e altezza della tavola, in pixel |
-//! | 10   | byte per riga di un piano: pari, come vuole il blitter |
-//! | 12   | piani, 8 |
-//! | 14   | larghezza e altezza di una cella, in pixel |
-//! | 18   | colonne e righe di celle |
-//! | 22   | zero, perché i piani comincino su una parola lunga |
-//! | 24   | i piani, dal bit 0 al bit 7, ognuno di `byte per riga × altezza` byte, riga per riga |
-//! | ...  | la maschera, un piano come gli altri: 1 dove il pixel si disegna |
+//! | 4    | version, 1 |
+//! | 6    | width and height of the sheet, in pixels |
+//! | 10   | bytes per row of a plane: even, as the blitter wants |
+//! | 12   | planes, 8 |
+//! | 14   | width and height of a cell, in pixels |
+//! | 18   | columns and rows of cells |
+//! | 22   | zero, so that the planes start on a long word |
+//! | 24   | the planes, from bit 0 to bit 7, each of `bytes per row × height` bytes, row by row |
+//! | ...  | the mask, a plane like the others: 1 where the pixel is drawn |
 //!
-//! Un piano è grande quanto una `BitMap` di `InitBitMap` con quella larghezza: il gioco carica il
-//! file in chip RAM e punta `Planes[0..8]` ai piani e la maschera di `BltMaskBitMapRastPort`
-//! all'ultimo.
+//! A plane is as large as a `BitMap` from `InitBitMap` with that width: the game loads the file
+//! into chip RAM and points `Planes[0..8]` at the planes and the mask of `BltMaskBitMapRastPort`
+//! at the last one.
 //!
-//! Il file `.hhs`, una tavola in chunky compressa ([`pack`]), i numeri big-endian:
+//! The `.hhs` file, a sheet in packed chunky ([`pack`]), numbers big-endian:
 //!
-//! | byte | contenuto |
-//! |------|-----------|
+//! | byte | content |
+//! |------|---------|
 //! | 0    | `HHSH` |
-//! | 4    | u16: versione, 1 |
-//! | 6    | u16: larghezza e altezza di una cella, in pixel |
-//! | 10   | u16: colonne e righe di celle |
+//! | 4    | u16: version, 1 |
+//! | 6    | u16: width and height of a cell, in pixels |
+//! | 10   | u16: columns and rows of cells |
 //! | 14   | u16: zero |
-//! | 16   | u32: i byte del flusso LZ |
-//! | 20   | il flusso LZ degli indici, un byte per pixel, riga per riga della tavola intera; 0xFF dove non si disegna |
+//! | 16   | u32: the bytes of the LZ stream |
+//! | 20   | the LZ stream of the indices, one byte per pixel, row by row of the whole sheet; 0xFF where nothing is drawn |
 
 use super::pack::pack;
 
-/// L'indice dei pixel trasparenti nel file `.hhs`.
+/// The index of the transparent pixels in the `.hhs` file.
 pub const TRANSPARENT: u8 = 0xFF;
 
-/// I byte di una riga di un piano largo `width` pixel: un numero pari, a parole di 16 bit.
+/// The bytes of a row of a plane `width` pixels wide: an even number, in 16-bit words.
 #[must_use]
 pub fn row_bytes(width: usize) -> usize {
     width.div_ceil(16) * 2
 }
 
-/// I piani di un'immagine indicizzata, uno dopo l'altro dal bit 0, riga per riga.
+/// The planes of an indexed image, one after the other from bit 0, row by row.
 #[must_use]
 pub fn to_planes(pixels: &[u8], width: usize, height: usize, depth: u8) -> Vec<u8> {
     let stride = row_bytes(width);
@@ -59,7 +59,7 @@ pub fn to_planes(pixels: &[u8], width: usize, height: usize, depth: u8) -> Vec<u
     planes
 }
 
-/// Gli indici dei pixel dai piani: il contrario di [`to_planes`].
+/// The pixel indices from the planes: the reverse of [`to_planes`].
 #[must_use]
 pub fn to_chunky(planes: &[u8], width: usize, height: usize, depth: u8) -> Vec<u8> {
     let stride = row_bytes(width);
@@ -74,40 +74,40 @@ pub fn to_chunky(planes: &[u8], width: usize, height: usize, depth: u8) -> Vec<u
     pixels
 }
 
-/// Una tavola di celle uguali: fotogrammi dei fiori o lettere.
+/// A sheet of equal cells: flower frames or letters.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Sheet {
-    /// La larghezza e l'altezza di una cella, in pixel.
+    /// The width and height of a cell, in pixels.
     pub cell: (u16, u16),
-    /// Le colonne e le righe di celle.
+    /// The columns and rows of cells.
     pub grid: (u16, u16),
-    /// Gli indici dei pixel della tavola, riga per riga.
+    /// The pixel indices of the sheet, row by row.
     pub pixels: Vec<u8>,
-    /// Vero dove il pixel si disegna.
+    /// True where the pixel is drawn.
     pub mask: Vec<bool>,
 }
 
 impl Sheet {
-    /// Una tavola vuota: tutti i pixel all'indice 0 e trasparenti.
+    /// An empty sheet: all pixels at index 0 and transparent.
     #[must_use]
     pub fn new(cell: (u16, u16), grid: (u16, u16)) -> Self {
         let size = usize::from(cell.0 * grid.0) * usize::from(cell.1 * grid.1);
         Self { cell, grid, pixels: vec![0; size], mask: vec![false; size] }
     }
 
-    /// La larghezza della tavola, in pixel.
+    /// The width of the sheet, in pixels.
     #[must_use]
     pub fn width(&self) -> u16 {
         self.cell.0 * self.grid.0
     }
 
-    /// L'altezza della tavola, in pixel.
+    /// The height of the sheet, in pixels.
     #[must_use]
     pub fn height(&self) -> u16 {
         self.cell.1 * self.grid.1
     }
 
-    /// Il file `.hhs` della tavola: gli indici, e [`TRANSPARENT`] fuori dalla maschera.
+    /// The `.hhs` file of the sheet: the indices, and [`TRANSPARENT`] outside the mask.
     #[must_use]
     pub fn chunky(&self) -> Vec<u8> {
         let pixels: Vec<u8> = self
@@ -126,7 +126,7 @@ impl Sheet {
         file
     }
 
-    /// Il file `.planes` della tavola, a 8 piani.
+    /// The `.planes` file of the sheet, with 8 planes.
     #[must_use]
     pub fn encode(&self) -> Vec<u8> {
         let (width, height) = (usize::from(self.width()), usize::from(self.height()));
@@ -158,7 +158,7 @@ mod tests {
 
     #[test]
     fn each_bit_of_an_index_goes_to_its_plane() {
-        // Due pixel: 0b101 e 0b010, in una riga di una parola.
+        // Two pixels: 0b101 and 0b010, in a row of one word.
         let planes = to_planes(&[0b101, 0b010], 2, 1, 3);
         assert_eq!(planes, [0b1000_0000, 0, 0b0100_0000, 0, 0b1000_0000, 0]);
         assert_eq!(to_chunky(&planes, 2, 1, 3), [0b101, 0b010]);
@@ -185,11 +185,11 @@ mod tests {
         let plane = 6 * 20;
         assert_eq!(file.len(), 24 + 9 * plane);
         for bit in 0..8 {
-            assert_eq!(file[24 + bit * plane], 0x80, "il bit {bit} del primo pixel");
+            assert_eq!(file[24 + bit * plane], 0x80, "bit {bit} of the first pixel");
         }
         let mask = &file[24 + 8 * plane..];
         assert_eq!(mask[0], 0x80);
-        assert_eq!(mask[4], 0x01, "l'ultimo pixel della prima riga");
+        assert_eq!(mask[4], 0x01, "the last pixel of the first row");
     }
 
     #[test]
@@ -207,6 +207,6 @@ mod tests {
         assert_eq!(file.len(), 20 + usize::try_from(length).unwrap());
         let mut pixels = [0; 12];
         assert_eq!(crate::amiga::pack::unpack::unpack(&file[20..], &mut pixels), Some(12));
-        assert_eq!(pixels[..3], [5, TRANSPARENT, TRANSPARENT], "fuori dalla maschera è trasparente");
+        assert_eq!(pixels[..3], [5, TRANSPARENT, TRANSPARENT], "outside the mask it is transparent");
     }
 }

@@ -1,33 +1,33 @@
-//! I fiori dell'Amiga: dai modelli in massima qualità ([`masters`](super::masters)) alle celle a
-//! pieno colore con la maschera ([`Cells`]), e da quelle a tavole sui colori 0–23 dello schermo.
+//! The Amiga flowers: from the full-quality masters ([`masters`](super::masters)) to the
+//! full-colour cells with the mask ([`Cells`]), and from those to sheets on the screen colours 0–23.
 //!
-//! Le celle ridotte ([`Shrunk`]) hanno una colonna per posto e una riga per fotogramma
-//! ([`FRAMES`]), in luce lineare con l'alfa premoltiplicata. L'ultima riga ha solo la prima cella:
-//! il bocciolo con la brina, uguale in tutte le stagioni.
+//! The reduced cells ([`Shrunk`]) have one column per place and one row per frame ([`FRAMES`]),
+//! in linear light with premultiplied alpha. The last row has only the first cell: the bud with
+//! the frost, the same in every season.
 //!
-//! **Le celle a pieno colore** ([`Shrunk::cells`]) sono il passaggio intermedio stabile, da cui si
-//! scelgono i colori: per ogni pixel, vuoto, fiore o contorno, e il suo colore a 24 bit.
+//! **The full-colour cells** ([`Shrunk::cells`]) are the stable intermediate step the colours are
+//! chosen from: for each pixel, empty, flower or outline, and its 24-bit colour.
 //!
-//! - **La maschera**: un pixel si disegna se il fiore lo copre almeno per [`COVERED`], poco più di
-//!   un terzo. La soglia viene dalle misure di `amiga_choice`: con le mezzetinte, sotto metà la
-//!   silhouette somiglia di più al modello, e tra 0,3 e 0,4 la differenza vista cambia di un
-//!   centesimo; una regola che pesa la copertura contro il colore del fiore e lo scarto del campo
-//!   non fa meglio.
-//! - **Le mezzetinte dell'orlo**: un pixel disegnato prende il colore del fiore sopra lo sfondo
-//!   che avrà sotto ([`Backing`]), il colore medio del campo velato del dipinto della stagione:
-//!   `colore · α + sfondo · (1 − α)`, come lo sfumerebbe lo shader.
-//! - **Il contorno**, un'ombra portata di [`OUTLINE`] pixel sul lato in ombra, a destra e sotto,
-//!   stacca il fiore dal dipinto anche dove il dipinto ha lo stesso colore. È la copertura del
-//!   fiore spostata a destra e in basso ([`SHADOW`]), decisa come il fiore, nel colore scuro del
-//!   posto: la media del [`OUTLINE_SHARE`] più scuro dei suoi pixel in tutti i fotogrammi, con le
-//!   mezzetinte verso lo sfondo come il fiore. La brina ha il contorno nel suo tono più scuro, senza
-//!   mezzetinte: resta tutta di ghiaccio, uguale in ogni stagione.
+//! - **The mask**: a pixel is drawn if the flower covers it by at least [`COVERED`], a little
+//!   more than a third. The threshold comes from the measures of `amiga_choice`: with the
+//!   halftones, below half the silhouette looks more like the master, and between 0.3 and 0.4 the
+//!   seen difference changes by a hundredth; a rule that weighs the coverage against the flower
+//!   colour and the field's deviation does no better.
+//! - **The halftones of the rim**: a drawn pixel takes the colour of the flower over the
+//!   background it will have underneath ([`Backing`]), the mean colour of the veiled field of the
+//!   season's painting: `colour · α + background · (1 − α)`, as the shader would blend it.
+//! - **The outline**, a drop shadow of [`OUTLINE`] pixels on the shaded side, right and below,
+//!   sets the flower apart from the painting even where the painting has the same colour. It is
+//!   the flower's coverage shifted right and down ([`SHADOW`]), decided like the flower, in the
+//!   dark colour of the place: the mean of the darkest [`OUTLINE_SHARE`] of its pixels in all the
+//!   frames, with the halftones towards the background like the flower. The frost has its outline
+//!   in its darkest tone, without halftones: it stays all ice, the same in every season.
 //!
-//! La tavola di una stagione ([`Cells::sheet`]) ha [`COLUMNS`] × [`ROWS`] celle: le colonne 0–5 sono
-//! i posti, le righe i fotogrammi (aperto, aperto per 2/3 e per 1/3, bocciolo, girato di 30° e di
-//! 60°). La colonna 6 ha solo la cella della riga 3: la brina, ritoccata perché si legga a colpo
-//! d'occhio ([`retouch`]), o la brina semplice ([`plain_frost`]), sui toni del ghiaccio. Ogni pixel
-//! prende il colore più vicino in Oklab.
+//! The sheet of a season ([`Cells::sheet`]) has [`COLUMNS`] × [`ROWS`] cells: columns 0–5 are the
+//! places, the rows the frames (open, open by 2/3 and by 1/3, bud, turned by 30° and by 60°).
+//! Column 6 has only the cell of row 3: the frost, retouched so that it reads at a glance
+//! ([`retouch`]), or the simple frost ([`plain_frost`]), on the ice tones. Each pixel takes the
+//! nearest colour in Oklab.
 
 use image::RgbaImage;
 
@@ -36,52 +36,52 @@ use super::layout::{FIELD, SCREEN_WIDTH};
 use super::palette::ICE;
 use super::planar::Sheet;
 
-/// Le colonne di un modello: i sei posti.
+/// The columns of a master: the six places.
 pub const SLOTS: u16 = 6;
-/// Le righe di un modello: aperto, aperto per due terzi e per un terzo, bocciolo, girato di 30° e
-/// di 60°, e la riga della brina.
+/// The rows of a master: open, open by two thirds and by one third, bud, turned by 30° and by
+/// 60°, and the frost row.
 pub const FRAMES: u16 = 7;
-/// Le colonne di una tavola: i sei posti e la brina.
+/// The columns of a sheet: the six places and the frost.
 pub const COLUMNS: u16 = SLOTS + 1;
-/// Le righe di una tavola: i fotogrammi senza la riga della brina.
+/// The rows of a sheet: the frames without the frost row.
 pub const ROWS: u16 = FRAMES - 1;
-/// La riga del bocciolo, dove la tavola tiene la brina.
+/// The bud row, where the sheet keeps the frost.
 pub const BUD: u16 = 3;
-/// I toni della brina, dal più scuro: l'ombra grigio-azzurra, l'azzurro pallido e il bianco, il
-/// ghiaccio della tavolozza ([`ICE`]), uguale in ogni stagione.
+/// The frost tones, darkest first: the grey-blue shadow, the pale blue and the white, the ice of
+/// the palette ([`ICE`]), the same in every season.
 pub const FROST_TONES: [Rgb; 3] = [ICE[2], ICE[1], ICE[0]];
-/// Dove passa la brina da un tono al successivo, sulla luminosità stirata da 0 a 1 tra il 2 % più
-/// scuro e il 2 % più chiaro dei suoi pixel.
+/// Where the frost passes from one tone to the next, on the lightness stretched from 0 to 1
+/// between the darkest 2 % and the lightest 2 % of its pixels.
 pub const FROST_STEPS: [f32; 2] = [0.3, 0.72];
-/// Di quanto un pixel della brina deve essere più chiaro dei vicini per essere un cristallo.
+/// How much lighter than its neighbours a frost pixel must be to be a crystal.
 pub const CRYSTAL: f32 = 0.05;
-/// Di quanto un pixel della brina deve essere più scuro dei vicini per essere un solco tra i
-/// petali, un tono più scuro.
+/// How much darker than its neighbours a frost pixel must be to be a groove between the petals,
+/// one tone darker.
 pub const GROOVE: f32 = 0.025;
-/// La copertura da cui un pixel della brina si disegna.
+/// The coverage from which a frost pixel is drawn.
 pub const SHOWN: f32 = 0.5;
-/// La copertura da cui un pixel del fiore o del contorno si disegna, con le mezzetinte.
+/// The coverage from which a pixel of the flower or of the outline is drawn, with the halftones.
 pub const COVERED: f32 = 0.35;
-/// I pixel del contorno, a destra e sotto.
+/// The pixels of the outline, right and below.
 pub const OUTLINE: usize = 2;
-/// Gli spostamenti della copertura che fanno il contorno: fino a [`OUTLINE`] pixel a destra e in
-/// basso, come due passate di un pixel.
+/// The shifts of the coverage that make the outline: up to [`OUTLINE`] pixels right and down,
+/// like two passes of one pixel.
 pub const SHADOW: [(usize, usize); 5] = [(1, 0), (0, 1), (2, 0), (1, 1), (0, 2)];
-/// La parte più scura dei pixel di un posto da cui viene il colore del contorno.
+/// The darkest share of a place's pixels the outline colour comes from.
 pub const OUTLINE_SHARE: f32 = 0.03;
-/// La parte dei pixel del contorno di un posto da cui un colore è del contorno, nella tavola.
+/// The share of a place's outline pixels from which a colour belongs to the outline, in the sheet.
 pub const COMMON: f32 = 0.1;
-/// L'alfa di un pixel del fiore nell'immagine delle celle ([`Cells::image`]).
+/// The alpha of a flower pixel in the cells image ([`Cells::image`]).
 pub const FLOWER_ALPHA: u8 = 255;
-/// L'alfa di un pixel del contorno nell'immagine delle celle.
+/// The alpha of an outline pixel in the cells image.
 pub const OUTLINE_ALPHA: u8 = 128;
-/// I modelli ridotti alla cella: luce lineare con l'alfa premoltiplicata, [`SLOTS`] celle per riga
-/// e [`FRAMES`] righe, la brina nella prima cella dell'ultima.
+/// The masters reduced to the cell: linear light with premultiplied alpha, [`SLOTS`] cells per row
+/// and [`FRAMES`] rows, the frost in the first cell of the last one.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Shrunk {
-    /// Il lato di una cella.
+    /// The side of a cell.
     pub cell: u16,
-    /// I pixel, riga per riga: rosso, verde, blu e alfa.
+    /// The pixels, row by row: red, green, blue and alpha.
     pub pixels: Vec<[f32; 4]>,
 }
 
@@ -90,7 +90,7 @@ impl Shrunk {
         usize::from(self.cell * SLOTS)
     }
 
-    /// I pixel di una cella, riga per riga.
+    /// The pixels of a cell, row by row.
     #[must_use]
     pub fn cell(&self, slot: u16, frame: u16) -> Vec<[f32; 4]> {
         let (cell, width) = (usize::from(self.cell), self.width());
@@ -98,14 +98,14 @@ impl Shrunk {
         (top..top + cell).flat_map(|y| (left..left + cell).map(move |x| self.pixels[y * width + x])).collect()
     }
 
-    /// La tessera della brina, ridotta: la prima della riga della brina.
+    /// The frost tile, reduced: the first of the frost row.
     #[must_use]
     pub fn frost(&self) -> Vec<[f32; 4]> {
         self.cell(0, FRAMES - 1)
     }
 
-    /// Le celle a pieno colore sopra lo sfondo `backing`, con la brina `frost` già decisa
-    /// ([`retouch`] o [`plain_frost`]) nella colonna [`SLOTS`], riga [`BUD`].
+    /// The full-colour cells over the background `backing`, with the frost `frost` already decided
+    /// ([`retouch`] or [`plain_frost`]) in column [`SLOTS`], row [`BUD`].
     #[must_use]
     pub fn cells(&self, frost: &[Option<Lab>], backing: &Backing) -> Cells {
         let cell = usize::from(self.cell);
@@ -140,31 +140,31 @@ impl Shrunk {
     }
 }
 
-/// Lo sfondo che i fiori hanno sotto, nel campo: il colore medio, in luce lineare.
+/// The background the flowers have underneath, in the field: the mean colour, in linear light.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Backing {
-    /// Il colore medio, in luce lineare.
+    /// The mean colour, in linear light.
     pub colour: [f32; 3],
 }
 
 impl Backing {
-    /// Uno sfondo di un colore solo: quando non si conosce il dipinto.
+    /// A background of a single colour: when the painting is not known.
     #[must_use]
     pub fn plain(colour: Rgb) -> Self {
         Self { colour: linear(colour) }
     }
 
-    /// Lo sfondo del campo dello schermo `screen`, 640 × 512 in luce lineare (il dipinto velato):
-    /// la media dei pixel del campo.
+    /// The background of the field of the screen `screen`, 640 × 512 in linear light (the veiled
+    /// painting): the mean of the field's pixels.
     #[must_use]
-    #[allow(clippy::cast_precision_loss, clippy::cast_possible_truncation, reason = "medie di pixel")]
+    #[allow(clippy::cast_precision_loss, clippy::cast_possible_truncation, reason = "pixel means")]
     pub fn field(screen: &[[f32; 3]]) -> Self {
         let width = usize::from(SCREEN_WIDTH.cast_unsigned());
         let pixels: Vec<[f32; 3]> = (FIELD.y..FIELD.bottom())
             .flat_map(|y| (FIELD.x..FIELD.right()).map(move |x| (x, y)))
             .map(|(x, y)| screen[usize::from(y.cast_unsigned()) * width + usize::from(x.cast_unsigned())])
             .collect();
-        // In f64: con 138 240 pixel la somma in f32 perde la quarta cifra.
+        // In f64: with 138 240 pixels the sum in f32 loses the fourth digit.
         let count = pixels.len() as f64;
         Self {
             colour: core::array::from_fn(|channel| {
@@ -173,22 +173,22 @@ impl Backing {
         }
     }
 
-    /// Il colore medio in Oklab.
+    /// The mean colour in Oklab.
     #[must_use]
     pub fn lab(&self) -> Lab {
         oklab(self.colour)
     }
 }
 
-/// Il pixel premoltiplicato sopra lo sfondo `under`, in luce lineare.
+/// The premultiplied pixel over the background `under`, in linear light.
 #[must_use]
 pub fn composite([r, g, b, alpha]: [f32; 4], under: [f32; 3]) -> [f32; 3] {
     let rest = 1.0 - alpha;
     [r + under[0] * rest, g + under[1] * rest, b + under[2] * rest]
 }
 
-/// Il colore del contorno di un posto, in luce lineare: la media del [`OUTLINE_SHARE`] più scuro
-/// dei suoi pixel che si vedono (quelli coperti almeno per [`SHOWN`]).
+/// The outline colour of a place, in linear light: the mean of the darkest [`OUTLINE_SHARE`] of
+/// its visible pixels (those covered by at least [`SHOWN`]).
 fn shade<'a>(pixels: impl Iterator<Item = &'a [f32; 4]>, backing: &Backing) -> [f32; 3] {
     let mut seen: Vec<(f32, [f32; 3])> = pixels
         .filter(|pixel| pixel[3] >= SHOWN)
@@ -205,18 +205,18 @@ fn shade<'a>(pixels: impl Iterator<Item = &'a [f32; 4]>, backing: &Backing) -> [
         clippy::cast_possible_truncation,
         clippy::cast_sign_loss,
         clippy::cast_precision_loss,
-        reason = "conteggi"
+        reason = "counts"
     )]
     let take = ((seen.len() as f32 * OUTLINE_SHARE).ceil() as usize).clamp(1, seen.len());
-    #[allow(clippy::cast_precision_loss, reason = "conteggi")]
+    #[allow(clippy::cast_precision_loss, reason = "counts")]
     let count = take as f32;
     core::array::from_fn(|channel| seen[..take].iter().map(|(_, plain)| plain[channel]).sum::<f32>() / count)
 }
 
-/// Il contorno attorno al fiore `flower` di una cella di lato `cell` con le coperture `pixels`:
-/// dove il fiore non c'è, la copertura spostata di [`SHADOW`] nel colore `shade`. Con lo sfondo
-/// `under` si decide come il fiore, da [`COVERED`] e con le mezzetinte; senza, da [`SHOWN`] e
-/// nel colore pieno.
+/// The outline around the flower `flower` of a cell of side `cell` with the coverages `pixels`:
+/// where the flower is not, the coverage shifted by [`SHADOW`] in the colour `shade`. With the
+/// background `under` it is decided like the flower, from [`COVERED`] and with the halftones;
+/// without, from [`SHOWN`] and in the full colour.
 fn with_shadow(
     mut flower: Vec<Pixel>,
     pixels: &[[f32; 4]],
@@ -246,19 +246,19 @@ fn with_shadow(
     flower
 }
 
-/// Un pixel delle celle a pieno colore.
+/// A pixel of the full-colour cells.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Pixel {
-    /// Trasparente: si vede il dipinto.
+    /// Transparent: the painting shows.
     Empty,
-    /// Il fiore, in Oklab.
+    /// The flower, in Oklab.
     Flower(Lab),
-    /// Il contorno, in Oklab.
+    /// The outline, in Oklab.
     Outline(Lab),
 }
 
 impl Pixel {
-    /// Il colore, se il pixel si disegna.
+    /// The colour, if the pixel is drawn.
     #[must_use]
     pub const fn colour(self) -> Option<Lab> {
         match self {
@@ -268,25 +268,25 @@ impl Pixel {
     }
 }
 
-/// Le celle a pieno colore di una stagione: [`COLUMNS`] × [`ROWS`] celle quadrate, il passaggio da
-/// cui si scelgono i colori (i 24 fissi dello schermo, o i banchi di un fiore).
+/// The full-colour cells of a season: [`COLUMNS`] × [`ROWS`] square cells, the step the colours
+/// are chosen from (the 24 fixed ones of the screen, or the banks of a flower).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Cells {
-    /// Il lato di una cella.
+    /// The side of a cell.
     pub cell: u16,
-    /// I pixel, riga per riga, larghi [`COLUMNS`] celle.
+    /// The pixels, row by row, [`COLUMNS`] cells wide.
     pub pixels: Vec<Pixel>,
 }
 
 impl Cells {
-    /// Celle vuote di lato `cell`.
+    /// Empty cells of side `cell`.
     #[must_use]
     pub fn new(cell: u16) -> Self {
         let side = usize::from(cell);
         Self { cell, pixels: vec![Pixel::Empty; side * side * usize::from(COLUMNS) * usize::from(ROWS)] }
     }
 
-    /// La larghezza in pixel.
+    /// The width in pixels.
     #[must_use]
     pub fn width(&self) -> usize {
         usize::from(self.cell) * usize::from(COLUMNS)
@@ -300,7 +300,7 @@ impl Cells {
         }
     }
 
-    /// I pixel della cella nella colonna `column` e nella riga `row`, riga per riga.
+    /// The pixels of the cell in column `column` and row `row`, row by row.
     #[must_use]
     pub fn cell(&self, column: u16, row: u16) -> Vec<Pixel> {
         let (cell, width) = (usize::from(self.cell), self.width());
@@ -308,8 +308,8 @@ impl Cells {
         (top..top + cell).flat_map(|y| (left..left + cell).map(move |x| self.pixels[y * width + x])).collect()
     }
 
-    /// I colori che si disegnano, posto per posto, in tutti i fotogrammi, contorno compreso: da qui
-    /// si scelgono i colori dei fiori della stagione.
+    /// The colours that are drawn, place by place, in all the frames, outline included: the
+    /// colours of the season's flowers are chosen from here.
     #[must_use]
     pub fn samples(&self) -> Vec<Vec<Lab>> {
         (0..SLOTS)
@@ -317,13 +317,13 @@ impl Cells {
             .collect()
     }
 
-    /// La tavola sui colori `colours` (0–23 dello schermo): ogni pixel che si disegna prende il
-    /// colore più vicino in Oklab. I pixel del fiore sull'orlo, quelli con un vicino vuoto o di
-    /// contorno, lo scelgono solo tra i colori del loro posto: quelli che sono i più vicini per un pixel
-    /// interno del fiore, in uno dei suoi fotogrammi. Il contorno anche tra quelli che sono i più
-    /// vicini per almeno il [`COMMON`] dei pixel del contorno del posto. Così una mezzatinta dell'orlo che cade vicino
-    /// al colore di un altro fiore non lo prende, e il fiore non si macchia di punti d'un altro
-    /// colore; un dettaglio piccolo dentro il fiore, come gli stami, resta.
+    /// The sheet on the colours `colours` (0–23 of the screen): each drawn pixel takes the nearest
+    /// colour in Oklab. The flower pixels on the rim, those with an empty or outline neighbour,
+    /// choose it only among the colours of their place: those that are the nearest for an inner
+    /// pixel of the flower, in one of its frames. The outline also among those that are the
+    /// nearest for at least [`COMMON`] of the place's outline pixels. So a halftone of the rim that
+    /// falls near the colour of another flower does not take it, and the flower is not stained with
+    /// dots of another colour; a small detail inside the flower, like the stamens, stays.
     #[must_use]
     pub fn sheet(&self, colours: &[Lab]) -> Sheet {
         let mut sheet = Sheet::new((self.cell, self.cell), (COLUMNS, ROWS));
@@ -342,7 +342,7 @@ impl Cells {
         for column in 0..usize::from(COLUMNS) {
             let places: Vec<usize> =
                 (0..self.pixels.len()).filter(|at| at % width / cell == column).collect();
-            // Quante volte ogni colore è il più vicino, per i pixel interni e per il contorno.
+            // How many times each colour is the nearest, for the inner pixels and for the outline.
             let mut inside = vec![0_usize; colours.len()];
             let mut shadow = vec![0_usize; colours.len()];
             for at in places.iter().copied() {
@@ -353,7 +353,7 @@ impl Cells {
                 }
             }
             let shadows: usize = shadow.iter().sum();
-            #[allow(clippy::cast_precision_loss, reason = "conteggi piccoli")]
+            #[allow(clippy::cast_precision_loss, reason = "small counts")]
             let common = |count: usize| count > 0 && count as f32 >= COMMON * shadows as f32;
             let flower: Vec<usize> = (0..colours.len()).filter(|index| inside[*index] > 0).collect();
             let outline: Vec<usize> =
@@ -380,13 +380,13 @@ impl Cells {
         sheet
     }
 
-    /// Le celle come immagine RGBA a 8 bit, il file intermedio `cells/blossoms-<stagione>.png`:
-    /// il colore in sRGB, l'alfa [`FLOWER_ALPHA`] per il fiore, [`OUTLINE_ALPHA`] per il contorno,
-    /// 0 dove è vuoto.
+    /// The cells as an 8-bit RGBA image, the intermediate file `cells/blossoms-<season>.png`:
+    /// the colour in sRGB, the alpha [`FLOWER_ALPHA`] for the flower, [`OUTLINE_ALPHA`] for the
+    /// outline, 0 where it is empty.
     #[must_use]
     pub fn image(&self) -> RgbaImage {
         let width = self.width();
-        #[allow(clippy::cast_possible_truncation, reason = "tavole piccole")]
+        #[allow(clippy::cast_possible_truncation, reason = "small sheets")]
         let (columns, rows) = (width as u32, (self.pixels.len() / width.max(1)) as u32);
         RgbaImage::from_fn(columns, rows, |x, y| {
             let pixel = self.pixels[y as usize * width + x as usize];
@@ -400,16 +400,16 @@ impl Cells {
         })
     }
 
-    /// Le celle di lato `cell` dall'immagine di [`Cells::image`].
+    /// The cells of side `cell` from the image of [`Cells::image`].
     ///
     /// # Errors
     ///
-    /// L'immagine non è di [`COLUMNS`] × [`ROWS`] celle di lato `cell`, o ha un'alfa che non è
-    /// 0, [`OUTLINE_ALPHA`] o [`FLOWER_ALPHA`].
+    /// The image is not [`COLUMNS`] × [`ROWS`] cells of side `cell`, or it has an alpha that is
+    /// not 0, [`OUTLINE_ALPHA`] or [`FLOWER_ALPHA`].
     pub fn from_image(image: &RgbaImage, cell: u16) -> Result<Self, &'static str> {
         let side = u32::from(cell);
         if image.width() != side * u32::from(COLUMNS) || image.height() != side * u32::from(ROWS) {
-            return Err("le celle non sono 7 × 6 del lato dato");
+            return Err("the cells are not 7 × 6 of the given side");
         }
         let pixels = image
             .pixels()
@@ -419,7 +419,7 @@ impl Cells {
                     0 => Ok(Pixel::Empty),
                     FLOWER_ALPHA => Ok(Pixel::Flower(lab([r, g, b]))),
                     OUTLINE_ALPHA => Ok(Pixel::Outline(lab([r, g, b]))),
-                    _ => Err("un'alfa che non è vuoto, contorno o fiore"),
+                    _ => Err("an alpha that is not empty, outline or flower"),
                 }
             })
             .collect::<Result<_, _>>()?;
@@ -427,28 +427,29 @@ impl Cells {
     }
 }
 
-/// Il colore di un pixel senza l'alfa, in Oklab.
+/// The colour of a pixel without the alpha, in Oklab.
 fn colour([r, g, b, alpha]: [f32; 4]) -> Lab {
     oklab([r, g, b].map(|channel| (channel / alpha.max(f32::EPSILON)).clamp(0.0, 1.0)))
 }
 
-/// La brina `frost`, una cella di lato `cell`, ritoccata perché si legga a colpo d'occhio: la
-/// luminosità si smussa sui vicini, così le venature fini del modello non diventano rumore, si
-/// stira da 0 a 1 tra il 2 % più scuro e il 2 % più chiaro, e prende i [`FROST_TONES`] ai passi
-/// [`FROST_STEPS`]. Un pixel più chiaro dei suoi vicini di [`CRYSTAL`] è un cristallo, bianco; uno
-/// più scuro di [`GROOVE`] è un solco tra i petali chiusi, un tono più scuro.
+/// The frost `frost`, a cell of side `cell`, retouched so that it reads at a glance: the
+/// lightness is smoothed over the neighbours, so the fine veins of the master do not become
+/// noise, it is stretched from 0 to 1 between the darkest 2 % and the lightest 2 %, and it takes
+/// the [`FROST_TONES`] at the steps [`FROST_STEPS`]. A pixel lighter than its neighbours by
+/// [`CRYSTAL`] is a crystal, white; one darker by [`GROOVE`] is a groove between the closed
+/// petals, one tone darker.
 #[must_use]
 #[allow(
     clippy::cast_precision_loss,
     clippy::cast_possible_truncation,
     clippy::cast_sign_loss,
-    reason = "indici e medie di pochi pixel"
+    reason = "indices and means of a few pixels"
 )]
 pub fn retouch(frost: &[[f32; 4]], cell: u16) -> Vec<Option<Lab>> {
     let width = usize::from(cell);
     let lightness: Vec<Option<f32>> =
         frost.iter().map(|pixel| (pixel[3] >= SHOWN).then(|| colour(*pixel)[0])).collect();
-    // La media dei vicini che si disegnano, con il pixel stesso o senza.
+    // The mean of the neighbours that are drawn, with or without the pixel itself.
     let around = |at: usize, with_centre: bool| -> f32 {
         let (x, y) = (at % width, at / width);
         let mut values = Vec::new();
@@ -488,16 +489,16 @@ pub fn retouch(frost: &[[f32; 4]], cell: u16) -> Vec<Option<Lab>> {
         .collect()
 }
 
-/// La brina semplice `frost`, una cella di lato `cell`: ogni pixel coperto almeno per [`SHOWN`]
-/// prende il tono del ghiaccio più vicino ([`FROST_TONES`]), senza ritocco: i suoi toni sono già
-/// quelli.
+/// The simple frost `frost`, a cell of side `cell`: each pixel covered by at least [`SHOWN`]
+/// takes the nearest ice tone ([`FROST_TONES`]), without retouching: its tones are already
+/// those.
 #[must_use]
 pub fn plain_frost(frost: &[[f32; 4]]) -> Vec<Option<Lab>> {
     let tones = FROST_TONES.map(lab);
     frost.iter().map(|pixel| (pixel[3] >= SHOWN).then(|| tones[nearest(&tones, colour(*pixel))])).collect()
 }
 
-/// Il colore di un pixel premoltiplicato sopra lo sfondo `under`, in sRGB: per le anteprime.
+/// The colour of a premultiplied pixel over the background `under`, in sRGB: for the previews.
 #[must_use]
 pub fn over([r, g, b, alpha]: [f32; 4], under: Rgb) -> Rgb {
     let under = under.map(|channel| to_linear(f32::from(channel) / 255.0));
@@ -510,8 +511,8 @@ mod tests {
     use super::*;
     use crate::amiga::colour::{lab, rgb_of};
 
-    /// Celle ridotte di lato `cell`: in ogni cella un quadrato pieno da `cell / 4` a `3 cell / 4`
-    /// del colore lineare `colour`, con un orlo coperto per metà a destra; la brina come il fiore.
+    /// Reduced cells of side `cell`: in each cell a full square from `cell / 4` to `3 cell / 4` of
+    /// the linear colour `colour`, with a rim half covered on the right; the frost like the flower.
     fn shrunk(cell: u16, colour: [f32; 3]) -> Shrunk {
         let side = usize::from(cell);
         let width = side * usize::from(SLOTS);
@@ -532,11 +533,11 @@ mod tests {
         Shrunk { cell, pixels }
     }
 
-    /// Tre colori: un rosso scuro, un rosso chiaro e un grigio.
+    /// Three colours: a dark red, a light red and a grey.
     const FLOWER: Pixel = Pixel::Flower([0.0; 3]);
     const OUTLINED: Pixel = Pixel::Outline([0.0; 3]);
 
-    /// Se due pixel sono dello stesso tipo, senza rami che i test non percorrono.
+    /// Whether two pixels are of the same kind, without branches the tests do not walk.
     fn same_kind(first: Pixel, second: Pixel) -> bool {
         std::mem::discriminant(&first) == std::mem::discriminant(&second)
     }
@@ -555,20 +556,20 @@ mod tests {
         assert_eq!(cells.pixels.len(), 56 * 48);
         let at = |x: usize, y: usize| cells.pixels[y * 56 + x];
         assert_eq!(at(3, 3), Pixel::Flower(oklab(RED)));
-        // L'orlo coperto per 0,4 si disegna, a metà strada verso lo sfondo.
+        // The rim covered by 0.4 is drawn, halfway towards the background.
         assert!(same_kind(at(6, 3), FLOWER));
         let edge = at(6, 3).colour().unwrap_or_default();
         assert!(edge[0] < oklab(RED)[0] && delta(edge, oklab(RED)) > 5.0);
-        // L'ombra: a destra dell'orlo e sotto il fiore, non a sinistra, non sopra.
+        // The shadow: right of the rim and below the flower, not on the left, not above.
         assert!(same_kind(at(7, 3), OUTLINED));
         assert!(same_kind(at(3, 6), OUTLINED) & same_kind(at(3, 7), OUTLINED));
         assert_eq!((at(1, 3), at(3, 1)), (Pixel::Empty, Pixel::Empty));
-        assert_eq!(at(8, 3), Pixel::Empty, "l'ombra resta nella sua cella");
-        // La brina nella colonna 6, riga 3, con l'ombra nel tono più scuro, piena.
+        assert_eq!(at(8, 3), Pixel::Empty, "the shadow stays in its cell");
+        // The frost in column 6, row 3, with the shadow in the darkest tone, full.
         assert!(same_kind(at(6 * 8 + 3, 3 * 8 + 3), FLOWER));
         assert!(same_kind(at(6 * 8 + 3, 3 * 8 + 6), OUTLINED));
         assert_eq!(at(6 * 8 + 3, 3), Pixel::Empty);
-        // Una brina vuota non ha ombra.
+        // An empty frost has no shadow.
         let empty = shrunk.cells(&[None; 64], &Backing::plain(UNDER));
         assert!(empty.cell(6, 3).iter().all(|pixel| *pixel == Pixel::Empty));
     }
@@ -580,14 +581,14 @@ mod tests {
     #[test]
     fn the_shadow_takes_the_darkest_tones_of_its_slot() {
         let mut shrunk = shrunk(8, RED);
-        // Nella prima cella un pixel scurissimo: è meno del 3 % dei pixel del posto, ma il più
-        // scuro, e conta.
+        // In the first cell a very dark pixel: it is less than 3 % of the place's pixels, but the
+        // darkest, and it counts.
         shrunk.pixels[3 * 48 + 3] = [0.01, 0.0, 0.0, 1.0];
         let cells = shrunk.cells(&[], &Backing::plain(UNDER));
         assert!(same_kind(cells.pixels[3 * 56 + 7], OUTLINED));
         let shadow = cells.pixels[3 * 56 + 7].colour().unwrap_or_default();
         assert!(shadow[0] < oklab(RED)[0] - 0.03, "{shadow:?}");
-        // Un posto vuoto non ha né fiore né ombra.
+        // An empty place has neither flower nor shadow.
         let blank = Shrunk { cell: 4, pixels: vec![[0.0; 4]; 24 * 28] }.cells(&[], &Backing::plain(UNDER));
         assert!(blank.pixels.iter().all(|pixel| *pixel == Pixel::Empty));
     }
@@ -598,7 +599,7 @@ mod tests {
         let cells = shrunk.cells(&retouch(&shrunk.frost(), 8), &Backing::plain(UNDER));
         let sheet = cells.sheet(&colours());
         assert_eq!((sheet.cell, sheet.grid), ((8, 8), (7, 6)));
-        assert_eq!((sheet.mask[3 * 56 + 3], sheet.pixels[3 * 56 + 3]), (true, 1), "il rosso chiaro");
+        assert_eq!((sheet.mask[3 * 56 + 3], sheet.pixels[3 * 56 + 3]), (true, 1), "the light red");
         assert!(!sheet.mask[0]);
         assert_eq!(
             sheet.mask.iter().filter(|shown| **shown).count(),
@@ -610,15 +611,15 @@ mod tests {
     fn an_edge_takes_only_the_colours_of_its_slot_and_the_inside_keeps_its_details() {
         let mut cells = Cells::new(8);
         let mut pixels = vec![Pixel::Flower(lab([225, 125, 120])); 64];
-        // Un grigio sull'orlo e un rosso scuro dentro, in mezzo al rosso chiaro.
+        // A grey on the rim and a dark red inside, in the middle of the light red.
         pixels[0] = Pixel::Flower(lab([150, 150, 150]));
         pixels[3 * 8 + 3] = Pixel::Flower(lab([90, 10, 10]));
         cells.put(0, 0, &pixels);
-        // Un posto fatto solo d'orlo sceglie tra tutti i colori.
+        // A place made only of rim chooses among all the colours.
         cells.put(1, 0, &[Pixel::Flower(lab([150, 150, 150]))]);
         let sheet = cells.sheet(&colours());
-        assert_eq!(sheet.pixels[0], 1, "il grigio dell'orlo prende il rosso chiaro del posto");
-        assert_eq!(sheet.pixels[3 * 56 + 3], 0, "il dettaglio dentro resta");
+        assert_eq!(sheet.pixels[0], 1, "the grey of the rim takes the light red of the place");
+        assert_eq!(sheet.pixels[3 * 56 + 3], 0, "the detail inside stays");
         assert_eq!(sheet.pixels[8], 2);
     }
 
@@ -627,7 +628,7 @@ mod tests {
         let mut cells = Cells::new(8);
         let mut pixels = vec![Pixel::Flower(lab([225, 125, 120])); 64];
         pixels[48..].fill(Pixel::Outline(lab([90, 10, 10])));
-        // Un solo pixel del contorno cade sul grigio: è raro, prende il colore più vicino del posto.
+        // A single outline pixel falls on the grey: it is rare, it takes the nearest colour of the place.
         pixels[63] = Pixel::Outline(lab([150, 150, 150]));
         cells.put(0, 0, &pixels);
         let sheet = cells.sheet(&colours());
@@ -658,14 +659,14 @@ mod tests {
         let again = Cells::from_image(&image, 8).unwrap();
         assert_eq!(again.sheet(&colours()), cells.sheet(&colours()));
         assert!(same_kind(again.pixels[3 * 56 + 7], OUTLINED));
-        assert_eq!(Cells::from_image(&image, 4), Err("le celle non sono 7 × 6 del lato dato"));
+        assert_eq!(Cells::from_image(&image, 4), Err("the cells are not 7 × 6 of the given side"));
         assert_eq!(
             Cells::from_image(&RgbaImage::new(56, 40), 8),
-            Err("le celle non sono 7 × 6 del lato dato")
+            Err("the cells are not 7 × 6 of the given side")
         );
         let mut odd = image;
         odd.put_pixel(0, 0, image::Rgba([1, 2, 3, 7]));
-        assert_eq!(Cells::from_image(&odd, 8), Err("un'alfa che non è vuoto, contorno o fiore"));
+        assert_eq!(Cells::from_image(&odd, 8), Err("an alpha that is not empty, outline or flower"));
     }
 
     #[test]
@@ -701,24 +702,24 @@ mod tests {
 
     #[test]
     fn the_frost_is_retouched_into_the_ice_tones_with_crystals() {
-        // Una cella di 10 × 10: una sfumatura dal buio in alto al chiaro in basso, in grigi, un
-        // punto chiaro a metà e un pixel vuoto.
+        // A 10 × 10 cell: a gradient from dark at the top to light at the bottom, in greys, a
+        // light dot halfway and an empty pixel.
         let grey = |lightness: f32| {
             let linear = lightness.powi(3);
             [linear, linear, linear, 1.0]
         };
-        #[allow(clippy::cast_precision_loss, reason = "pochi valori")]
+        #[allow(clippy::cast_precision_loss, reason = "few values")]
         let mut frost: Vec<[f32; 4]> = (0..100).map(|at| grey(0.3 + 0.07 * (at / 10) as f32)).collect();
         frost[54] = grey(0.85);
         frost[99][3] = 0.0;
         let tones = retouch(&frost, 10);
         let tone =
             |at: usize| tones[at].map(|colour| FROST_TONES.iter().position(|tone| *tone == rgb_of(colour)));
-        assert_eq!(tone(5), Some(Some(0)), "il più scuro è l'ombra, anche nel solco in cima");
+        assert_eq!(tone(5), Some(Some(0)), "the darkest is the shadow, even in the groove at the top");
         assert_eq!(tone(25), Some(Some(0)));
-        assert_eq!(tone(57), Some(Some(1)), "accanto al cristallo il tono resta");
+        assert_eq!(tone(57), Some(Some(1)), "next to the crystal the tone stays");
         assert_eq!(tone(95), Some(Some(2)));
-        assert_eq!(tone(54), Some(Some(2)), "il cristallo");
+        assert_eq!(tone(54), Some(Some(2)), "the crystal");
         assert_eq!(tones[99], None);
         assert_eq!(FROST_TONES, [ICE[2], ICE[1], ICE[0]]);
         assert!(retouch(&[[0.0; 4]], 1)[0].is_none());

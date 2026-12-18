@@ -1,19 +1,21 @@
-//! Il kakejiku e l'ema, disegnati una volta per tutte nel dipinto con i colori fissi.
+//! The kakejiku and the ema, drawn once and for all into the painting with the fixed colours.
 //!
-//! Come la montatura del gioco desktop (`mount.rs` e `mount.wgsl` del renderer), ma a pixel: sono
-//! immagini fisse dentro il dipinto, che non costano nessun lavoro durante il gioco. La forma è la
-//! stessa per tutti i dipinti, sullo schermo hires con filetti e orli di [`LINE`] pixel; i colori
-//! sono quelli della montatura con la seta e il cordino della stagione del dipinto
-//! ([`palette`](super::palette)), e si quantizzano con il dipinto.
+//! Like the desktop game's mount (`mount.rs` and `mount.wgsl` of the renderer), but in pixels:
+//! they are fixed images inside the painting, which cost no work during the game. The shape is the
+//! same for all the paintings, on the hires screen with hairlines and rims of [`LINE`] pixels; the
+//! colours are those of the mount with the silk and the cord of the painting's season
+//! ([`palette`](super::palette)), and they are quantized with the painting.
 //!
-//! - **Il kakejiku**: la seta attorno al campo, con una trama a spina di pesce in tre toni della
-//!   stagione e l'orlo in ombra; il filetto d'oro attorno al campo; il bastone in alto e il rullo in
-//!   basso, laccati con la luce in alto e l'ombra sotto; i pomoli del rullo, d'oro brunito.
-//! - **L'ema**: il legno venato, il tetto a due falde con il suo filo di luce, il cordino con il
-//!   nodo, due nicchie incise (ombra sull'orlo in alto e a sinistra, luce in basso e a destra) e la
-//!   carta washi del punteggio, con le fibre e qualche fibra del colore della stagione.
+//! - **The kakejiku**: the silk around the field, with a herringbone weave in three tones of the
+//!   season and the rim in shadow; the gold hairline around the field; the rod at the top and the
+//!   roller at the bottom, lacquered with the light above and the shadow below; the roller's
+//!   knobs, in burnished gold.
+//! - **The ema**: the grained wood, the gabled roof with its thread of light, the cord with the
+//!   knot, two carved niches (shadow on the rim at the top and on the left, light at the bottom
+//!   and on the right) and the washi paper of the score, with its fibres and a few fibres in the
+//!   season's colour.
 //!
-//! Sotto le due cose il dipinto riceve un'ombra portata, in basso a destra ([`Mount::shadow`]).
+//! Under both the painting receives a drop shadow, at the bottom right ([`Mount::shadow`]).
 
 use super::layout::{
     EMA, EMA_HOLE, EMA_ROOF, FIELD, HAIRLINE, KNOBS, LABEL, LINE, NICHES, ROD, ROLLER, Rect, SCREEN_HEIGHT,
@@ -24,21 +26,21 @@ use super::palette::{
     WOOD_DARK, WOOD_LIGHT,
 };
 
-/// Quanto scurisce l'ombra portata subito sotto le parti, e un pixel più in là.
+/// How much the drop shadow darkens right under the parts, and one pixel further.
 pub const SHADOW: [f32; 2] = [0.34, 0.16];
 
-/// La montatura sullo schermo: i pixel che copre, con il loro colore fisso, e l'ombra portata
-/// sul dipinto, da 0 a 1, dove non copre.
+/// The mount on the screen: the pixels it covers, with their fixed colour, and the drop shadow on
+/// the painting, from 0 to 1, where it does not cover.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Mount {
-    /// Il colore di ogni pixel coperto, riga per riga; `None` dove si vede il dipinto.
+    /// The colour of each covered pixel, row by row; `None` where the painting shows.
     pub pixels: Vec<Option<u8>>,
-    /// Quanto è in ombra il dipinto in ogni pixel non coperto.
+    /// How much the painting is in shadow in each uncovered pixel.
     pub shadow: Vec<f32>,
 }
 
 impl Mount {
-    /// Il colore del pixel `(x, y)`, se coperto.
+    /// The colour of pixel `(x, y)`, if covered.
     #[must_use]
     pub fn at(&self, x: i16, y: i16) -> Option<u8> {
         index(x, y).and_then(|at| self.pixels[at])
@@ -61,7 +63,7 @@ impl Mount {
     }
 }
 
-/// La posizione del pixel nell'elenco, se sta sullo schermo.
+/// The position of the pixel in the list, if it is on the screen.
 fn index(x: i16, y: i16) -> Option<usize> {
     let inside = (0..SCREEN_WIDTH).contains(&x) && (0..SCREEN_HEIGHT).contains(&y);
     inside.then(|| usize::try_from(y).unwrap_or(0) * width() + usize::try_from(x).unwrap_or(0))
@@ -71,7 +73,7 @@ const fn width() -> usize {
     SCREEN_WIDTH as usize
 }
 
-/// Un numero tra 0 e 1 che dipende solo dal pixel e dal seme: la grana, sempre la stessa.
+/// A number between 0 and 1 that depends only on the pixel and the seed: the grain, always the same.
 #[must_use]
 pub fn grain(x: i16, y: i16, seed: u32) -> f32 {
     let mut value = u32::from(x.cast_unsigned()).wrapping_mul(0x9E37_79B1)
@@ -80,12 +82,12 @@ pub fn grain(x: i16, y: i16, seed: u32) -> f32 {
     value ^= value >> 15;
     value = value.wrapping_mul(0x2C1B_3C6D);
     value ^= value >> 12;
-    #[allow(clippy::cast_precision_loss, reason = "24 bit, esatti in f32")]
+    #[allow(clippy::cast_precision_loss, reason = "24 bits, exact in f32")]
     let unit = (value >> 8) as f32 / 16_777_216.0;
     unit
 }
 
-/// Il kakejiku e l'ema.
+/// The kakejiku and the ema.
 #[must_use]
 pub fn mount() -> Mount {
     let size = width() * usize::try_from(SCREEN_HEIGHT).unwrap_or(0);
@@ -96,15 +98,15 @@ pub fn mount() -> Mount {
     mount
 }
 
-/// Vero se `(column, row)` sta nell'angolo smussato di un rettangolo `width` × `height`: a meno
-/// di [`LINE`] passi dall'angolo, contando in orizzontale e in verticale.
+/// True if `(column, row)` is in the bevelled corner of a `width` × `height` rectangle: less than
+/// [`LINE`] steps from the corner, counting horizontally and vertically.
 const fn corner(column: i16, row: i16, width: i16, height: i16) -> bool {
     let across = if column < width - column - 1 { column } else { width - column - 1 };
     let down = if row < height - row - 1 { row } else { height - row - 1 };
     across + down < LINE
 }
 
-/// La seta, il filetto, il bastone, il rullo e i pomoli.
+/// The silk, the hairline, the rod, the roller and the knobs.
 fn scroll(mount: &mut Mount) {
     mount.fill(SILK, |x, y| (!HAIRLINE.contains(x, y)).then(|| silk(x, y)));
     mount.fill(HAIRLINE, |x, y| (!FIELD.contains(x, y)).then_some(GOLD));
@@ -133,8 +135,8 @@ fn scroll(mount: &mut Mount) {
     }
 }
 
-/// La seta in `(x, y)`: una spina di pesce di fili chiari e pieni che cambia verso ogni 6 righe,
-/// con un filo chiaro ogni 4 pixel; in ombra l'orlo esterno, largo [`LINE`], e sotto il bastone.
+/// The silk at `(x, y)`: a herringbone of light and full threads that changes direction every 6
+/// rows, with a light thread every 4 pixels; in shadow the outer rim, [`LINE`] wide, and under the rod.
 fn silk(x: i16, y: i16) -> u8 {
     let [light, full, shade] = SILK_TONES;
     let outer = x < SILK.x + LINE - 1 || x > SILK.right() - LINE || y >= SILK.bottom() - LINE;
@@ -151,8 +153,8 @@ fn silk(x: i16, y: i16) -> u8 {
     }
 }
 
-/// La lacca della riga `row` di un bastone alto `height`: chiara in alto, media, scura sotto; alle
-/// estremità un tono più scura.
+/// The lacquer of row `row` of a rod `height` tall: light at the top, medium, dark below; at the
+/// ends one tone darker.
 fn lacquer(row: i16, height: i16, end: bool) -> u8 {
     let [light, middle] = LACQUER;
     let tones = [light, light, middle, INK[0]];
@@ -160,8 +162,8 @@ fn lacquer(row: i16, height: i16, end: bool) -> u8 {
     tones[if end { (tone + 1).min(3) } else { tone }]
 }
 
-/// Vero se il pixel sta nella sagoma dell'ema: un rettangolo sotto un tetto a due falde, con gli
-/// angoli in basso smussati.
+/// True if the pixel is in the ema's silhouette: a rectangle under a gabled roof, with the bottom
+/// corners bevelled.
 fn in_ema(x: i16, y: i16) -> bool {
     if !EMA.contains(x, y) {
         return false;
@@ -171,14 +173,14 @@ fn in_ema(x: i16, y: i16) -> bool {
     roof_depth(x, y) >= 0.0 && !rounded
 }
 
-/// Quanto il pixel sta sotto la falda del tetto, in pixel: negativo sopra il tetto.
+/// How far the pixel is below the slope of the roof, in pixels: negative above the roof.
 fn roof_depth(x: i16, y: i16) -> f32 {
     let half = f32::from(EMA.width) / 2.0;
     let across = (f32::from(x) + 0.5 - f32::from(EMA.x) - half).abs();
     f32::from(y) + 0.5 - f32::from(EMA.y) - across * f32::from(EMA_ROOF) / half
 }
 
-/// L'ema: legno venato, orlo scuro, tetto, nicchie, carta e cordino.
+/// The ema: grained wood, dark rim, roof, niches, paper and cord.
 fn ema(mount: &mut Mount) {
     let line = f32::from(LINE);
     mount.fill(grow(EMA, LINE, 0), |x, y| {
@@ -202,7 +204,7 @@ fn ema(mount: &mut Mount) {
     for niche in NICHES {
         engrave(mount, niche);
     }
-    // L'ombra della carta sul legno, sotto e a destra, poi la carta.
+    // The paper's shadow on the wood, below and on the right, then the paper.
     let below = Rect { x: LABEL.x + LINE, y: LABEL.bottom(), width: LABEL.width, height: LINE };
     let beside = Rect { x: LABEL.right(), y: LABEL.y + LINE, width: LINE, height: LABEL.height };
     mount.fill(below, |_, _| Some(NICHE));
@@ -211,8 +213,8 @@ fn ema(mount: &mut Mount) {
     cord(mount);
 }
 
-/// Il legno in `(x, y)`: venature quasi orizzontali che ondeggiano, chiare e scure, con l'onda
-/// 1,45 volte più lunga in pixel della lores e le pagliuzze pixel per pixel.
+/// The wood at `(x, y)`: nearly horizontal grain lines that wave, light and dark, with the wave
+/// 1.45 times longer in pixels than the lores one and the flecks pixel by pixel.
 fn wood(x: i16, y: i16) -> u8 {
     let fleck = grain(x, y, 3);
     let (x, y) = (f32::from(x) / 1.45, f32::from(y) / 1.45);
@@ -226,9 +228,9 @@ fn wood(x: i16, y: i16) -> u8 {
     }
 }
 
-/// Una nicchia incisa nel legno: il fondo in ombra, l'orlo scuro in alto e a sinistra dove la luce
-/// non arriva, un filo di luce in basso e a destra dove l'incavo risale, larghi [`LINE`]. Gli
-/// angoli sono smussati.
+/// A niche carved in the wood: the floor in shadow, the rim dark at the top and on the left where
+/// the light does not reach, a thread of light at the bottom and on the right where the hollow
+/// rises again, [`LINE`] wide. The corners are bevelled.
 fn engrave(mount: &mut Mount, niche: Rect) {
     mount.fill(niche, |x, y| {
         let (column, row) = (x - niche.x, y - niche.y);
@@ -250,8 +252,8 @@ fn engrave(mount: &mut Mount, niche: Rect) {
     });
 }
 
-/// La carta washi in `(x, y)`: fibre lunghe in ombra e chiare, qualche fibra della stagione,
-/// l'orlo sfrangiato.
+/// The washi paper at `(x, y)`: long fibres in shadow and light, a few fibres of the season, the
+/// frayed rim.
 fn washi(x: i16, y: i16) -> Option<u8> {
     let edge =
         x < LABEL.x + LINE || x >= LABEL.right() - LINE || y < LABEL.y + LINE || y >= LABEL.bottom() - LINE;
@@ -259,8 +261,8 @@ fn washi(x: i16, y: i16) -> Option<u8> {
     if rim && grain(x, y, 5) < 0.3 {
         return None;
     }
-    // Le fibre vanno in orizzontale: tratti di 5 pixel, e un pixel prende la fibra anche da quello
-    // due più in là.
+    // The fibres run horizontally: strokes of 5 pixels, and a pixel also takes the fibre from the
+    // one two pixels further on.
     let fibre = |x: i16| grain(x.div_euclid(5), y, 6);
     let strand = fibre(x).max(fibre(x + 2));
     Some(if strand > 0.988 {
@@ -276,9 +278,9 @@ fn washi(x: i16, y: i16) -> Option<u8> {
     })
 }
 
-/// Il cordino dell'ema: due capi larghi [`LINE`] dalla cima dello schermo al foro, che si
-/// allargano verso l'alto, e il fiocco sul foro, due anelli ellittici e due code.
-#[allow(clippy::cast_possible_truncation, reason = "pochi pixel")]
+/// The ema's cord: two strands [`LINE`] wide from the top of the screen to the hole, which widen
+/// towards the top, and the bow on the hole, two elliptical loops and two tails.
+#[allow(clippy::cast_possible_truncation, reason = "few pixels")]
 fn cord(mount: &mut Mount) {
     let (x, y) = EMA_HOLE;
     let line = f32::from(LINE);
@@ -289,7 +291,7 @@ fn cord(mount: &mut Mount) {
             mount.set(x + spread + dx, row, CORD);
         }
     }
-    // Il fiocco, in unità di LINE pixel, centrato sul foro.
+    // The bow, in units of LINE pixels, centred on the hole.
     let (centre_x, centre_y) = (f32::from(x), f32::from(y) + 0.5 * line);
     for py in (y - 3 * LINE)..(y + 5 * LINE) {
         for px in (x - 6 * LINE)..(x + 6 * LINE) {
@@ -297,7 +299,7 @@ fn cord(mount: &mut Mount) {
             let ring = |centre: f32| (((u - centre) / 1.9).powi(2) + (v / 1.35).powi(2)).sqrt();
             let on_ring = |centre: f32| (0.55..=1.05).contains(&ring(centre));
             let knot = u.abs() < 0.9 && v.abs() < 0.8;
-            // Una coda dal nodo in giù, da `from` verso `to`.
+            // A tail from the knot down, from `from` towards `to`.
             let tail = |from: f32, to: f32| {
                 (0.5..3.6).contains(&v) && (u - (from + (to - from) * (v - 0.5) / 3.0)).abs() < 0.55
             };
@@ -308,8 +310,8 @@ fn cord(mount: &mut Mount) {
     }
 }
 
-/// L'ombra portata: dove la montatura copre, il dipinto [`LINE`] pixel a destra e due volte tanto
-/// sotto è in ombra, e un poco anche un altro passo più in là. L'ombra copre tutto lo spostamento.
+/// The drop shadow: where the mount covers, the painting [`LINE`] pixels to the right and twice as
+/// much below is in shadow, and a little also one more step further. The shadow covers the whole shift.
 fn cast_shadow(mount: &mut Mount) {
     for (strength, (dx, dy)) in SHADOW.into_iter().zip([(LINE, 2 * LINE), (2 * LINE, 3 * LINE)]) {
         for y in 0..SCREEN_HEIGHT {
@@ -327,7 +329,7 @@ fn cast_shadow(mount: &mut Mount) {
             }
         }
     }
-    // Dentro il campo l'ombra non c'è: lì c'è il velo.
+    // Inside the field there is no shadow: the veil is there.
     let field = (FIELD.y..FIELD.bottom()).flat_map(|y| (FIELD.x..FIELD.right()).map(move |x| (x, y)));
     for at in field.filter_map(|(x, y)| index(x, y)) {
         mount.shadow[at] = 0.0;
@@ -348,7 +350,7 @@ mod tests {
         }
         assert_eq!(mount.at(FIELD.x - 1, FIELD.y + 10), Some(GOLD));
         assert_eq!(mount.at(FIELD.right(), FIELD.bottom()), Some(GOLD));
-        assert_eq!(mount.at(-1, 0), None, "fuori dallo schermo");
+        assert_eq!(mount.at(-1, 0), None, "off the screen");
     }
 
     #[test]
@@ -365,7 +367,7 @@ mod tests {
             }
         }
         assert!(seen.iter().all(|count| *count > 20), "{seen:?}");
-        assert!(seen[1] > seen[0] && seen[1] > seen[2], "il tono pieno prevale: {seen:?}");
+        assert!(seen[1] > seen[0] && seen[1] > seen[2], "the full tone prevails: {seen:?}");
     }
 
     #[test]
@@ -375,13 +377,13 @@ mod tests {
         assert_eq!(mount.at(middle, 0), Some(LACQUER[0]));
         assert_eq!(mount.at(middle, ROD.bottom() - 1), Some(INK[0]));
         assert_eq!(mount.at(middle, ROLLER.y), Some(LACQUER[0]));
-        assert_eq!(mount.at(ROD.x, 0), None, "l'angolo è arrotondato");
-        assert_eq!(mount.at(ROD.x, 1), None, "smussato di due pixel");
-        assert_eq!(mount.at(ROD.x, 2), Some(LACQUER[1]), "l'estremità è più scura");
+        assert_eq!(mount.at(ROD.x, 0), None, "the corner is rounded");
+        assert_eq!(mount.at(ROD.x, 1), None, "bevelled by two pixels");
+        assert_eq!(mount.at(ROD.x, 2), Some(LACQUER[1]), "the end is darker");
         assert_eq!(mount.at(KNOBS[0].x + 2, KNOBS[0].y), Some(GOLD));
         assert_eq!(mount.at(KNOBS[0].x + 1, KNOBS[0].y), None);
         assert_eq!(mount.at(KNOBS[1].x + 3, KNOBS[1].bottom() - 1), Some(WOOD_DARK));
-        assert_eq!(lacquer(0, 0, false), LACQUER[0], "un bastone vuoto non divide per zero");
+        assert_eq!(lacquer(0, 0, false), LACQUER[0], "an empty rod does not divide by zero");
     }
 
     #[test]
@@ -397,12 +399,12 @@ mod tests {
     fn the_ema_has_a_roof_a_grained_body_and_a_dark_edge() {
         let mount = mount();
         let centre = EMA.x + EMA.width / 2;
-        assert_eq!(mount.at(centre + 1, EMA.y), Some(CORD), "il cordino passa accanto alla punta");
-        assert_eq!(mount.at(centre, EMA.y), Some(ROOF), "la punta del tetto");
-        assert_eq!(mount.at(EMA.x, EMA.y), None, "sopra la falda si vede il dipinto");
-        assert_eq!(mount.at(EMA.x - 1, EMA.y + EMA_ROOF), Some(ROOF), "la gronda sporge");
-        assert_eq!(mount.at(EMA.x, EMA.bottom() - 1), None, "l'angolo in basso è arrotondato");
-        assert_eq!(mount.at(EMA.x, EMA.bottom() - 2), None, "smussato di due pixel");
+        assert_eq!(mount.at(centre + 1, EMA.y), Some(CORD), "the cord passes beside the tip");
+        assert_eq!(mount.at(centre, EMA.y), Some(ROOF), "the tip of the roof");
+        assert_eq!(mount.at(EMA.x, EMA.y), None, "above the slope the painting shows");
+        assert_eq!(mount.at(EMA.x - 1, EMA.y + EMA_ROOF), Some(ROOF), "the eaves stick out");
+        assert_eq!(mount.at(EMA.x, EMA.bottom() - 1), None, "the bottom corner is rounded");
+        assert_eq!(mount.at(EMA.x, EMA.bottom() - 2), None, "bevelled by two pixels");
         assert_eq!(mount.at(EMA.x + 1, EMA.bottom() - 3), Some(WOOD_DARK));
         let body = Rect { x: EMA.x + 1, y: LABEL.bottom() + 2, width: EMA.width - 2, height: 5 };
         let mut tones = std::collections::BTreeSet::new();
@@ -421,7 +423,7 @@ mod tests {
             assert_eq!(mount.at(niche.right() - 1, niche.y + 5), Some(WOOD_LIGHT));
             let floor = mount.at(middle, niche.y + niche.height / 2);
             assert!([Some(NICHE), Some(WOOD)].contains(&floor));
-            assert_ne!(mount.at(niche.x, niche.y), Some(WOOD_DARK), "l'angolo è smussato");
+            assert_ne!(mount.at(niche.x, niche.y), Some(WOOD_DARK), "the corner is bevelled");
         }
     }
 
@@ -435,19 +437,19 @@ mod tests {
         }
         let frayed = (LABEL.x..LABEL.right()).filter(|&x| mount.at(x, LABEL.y) != Some(PAPER)).count();
         assert!(frayed > 0);
-        assert_eq!(mount.at(LABEL.x + 3, LABEL.bottom()), Some(NICHE), "l'ombra sotto la carta");
+        assert_eq!(mount.at(LABEL.x + 3, LABEL.bottom()), Some(NICHE), "the shadow under the paper");
     }
 
     #[test]
     fn the_cord_hangs_from_the_top_of_the_screen_to_a_bow() {
         let mount = mount();
         let (x, y) = EMA_HOLE;
-        assert_eq!(mount.at(x - 5, 0), Some(CORD), "in cima i capi sono più larghi");
+        assert_eq!(mount.at(x - 5, 0), Some(CORD), "at the top the strands are wider");
         assert_eq!(mount.at(x + 4, 0), Some(CORD));
         assert_eq!(mount.at(x, 0), None);
         assert_eq!(mount.at(x - 2, y - 1), Some(CORD));
-        assert_eq!(mount.at(x - 8, y + 1), Some(CORD), "un anello del fiocco");
-        assert_ne!(mount.at(x - 4, y + 1), Some(CORD), "il buco dell'anello");
+        assert_eq!(mount.at(x - 8, y + 1), Some(CORD), "a loop of the bow");
+        assert_ne!(mount.at(x - 4, y + 1), Some(CORD), "the hole of the loop");
     }
 
     #[test]
@@ -455,10 +457,10 @@ mod tests {
         let mount = mount();
         let at = |x: i16, y: i16| mount.shadow[index(x, y).unwrap()];
         assert!((at(SILK.right(), 100) - SHADOW[0]).abs() < f32::EPSILON);
-        assert!((at(SILK.right() + 1, 100) - SHADOW[0]).abs() < f32::EPSILON, "larga due pixel");
+        assert!((at(SILK.right() + 1, 100) - SHADOW[0]).abs() < f32::EPSILON, "two pixels wide");
         assert!((at(SILK.right() + 2, 100) - SHADOW[1]).abs() < f32::EPSILON);
         assert!((at(EMA.x + 10, EMA.bottom() + 1) - SHADOW[0]).abs() < f32::EPSILON);
-        assert!(at(SILK.x - 2, 100).abs() < f32::EPSILON, "a sinistra niente");
+        assert!(at(SILK.x - 2, 100).abs() < f32::EPSILON, "on the left nothing");
         assert!(at(FIELD.x + 1, FIELD.y + 1).abs() < f32::EPSILON);
     }
 

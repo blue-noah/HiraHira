@@ -1,94 +1,94 @@
-//! Le misure della qualità: quanto un'immagine dell'Amiga si allontana dal riferimento ideale, e
-//! dove. Le usa l'esempio `amiga_quality` (`assets/build/amiga-quality/README.md`).
+//! The quality measures: how far an Amiga image strays from the ideal reference, and where. The
+//! `amiga_quality` example uses them (`assets/build/amiga-quality/README.md`).
 //!
-//! - **La differenza** è il ΔE in Oklab moltiplicato per 100 ([`delta_e`]): la distanza euclidea
-//!   tra due colori, che somiglia a quella che vede l'occhio. Una differenza di circa 2 è appena
-//!   visibile tra due campiture accostate.
-//! - **Le zone** ([`zones`]) dicono dove sta la perdita: l'orlo di una forma o un salto di colore,
-//!   un dettaglio piccolo, una sfumatura, una campitura piatta.
-//! - **Le tavole** si leggono con le etichette di un font a pixel di 5 × 7 ([`write`]) e le mappe
-//!   di calore della differenza ([`heat`]).
-//! - **I banchi** dello sboccio e degli sprite fondono i colori meno usati con il più vicino, come
-//!   fa il gioco ([`merge`]).
+//! - **The difference** is the ΔE in Oklab multiplied by 100 ([`delta_e`]): the Euclidean distance
+//!   between two colours, which resembles the one the eye sees. A difference of about 2 is just
+//!   visible between two flat areas side by side.
+//! - **The zones** ([`zones`]) say where the loss is: the rim of a shape or a jump in colour, a
+//!   small detail, a gradient, a flat area.
+//! - **The sheets** are read with the labels of a 5 × 7 pixel font ([`write`]) and the heat maps
+//!   of the difference ([`heat`]).
+//! - **The banks** of the bloom and of the sprites merge the least used colours into the nearest,
+//!   as the game does ([`merge`]).
 
 use image::imageops::{self, FilterType};
 use image::{Rgb32FImage, RgbImage, Rgba32FImage};
 
 use super::colour::{Lab, Rgb};
 
-/// Un pixel in luce lineare con l'alfa premoltiplicata: rosso, verde, blu e alfa.
+/// A pixel in linear light with premultiplied alpha: red, green, blue and alpha.
 pub type Linear = [f32; 4];
 
-/// Le zone in cui si divide un'immagine per dire dove sta la perdita.
+/// The zones an image is divided into to say where the loss is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Zone {
-    /// L'orlo di una forma, o un salto netto di colore.
+    /// The rim of a shape, or a sharp jump in colour.
     Edge,
-    /// Un dettaglio piccolo: un pixel che si stacca dai vicini.
+    /// A small detail: a pixel that stands out from its neighbours.
     Detail,
-    /// Una sfumatura: il colore cambia piano.
+    /// A gradient: the colour changes slowly.
     Gradient,
-    /// Una campitura piatta.
+    /// A flat area.
     Flat,
 }
 
-/// Le zone, nell'ordine delle tabelle.
+/// The zones, in the order of the tables.
 pub const ZONES: [Zone; 4] = [Zone::Edge, Zone::Detail, Zone::Gradient, Zone::Flat];
 
 impl Zone {
-    /// Il nome della zona, per le tabelle.
+    /// The name of the zone, for the tables.
     #[must_use]
     pub const fn name(self) -> &'static str {
         match self {
-            Self::Edge => "bordo",
-            Self::Detail => "dettaglio",
-            Self::Gradient => "sfumatura",
-            Self::Flat => "piatto",
+            Self::Edge => "edge",
+            Self::Detail => "detail",
+            Self::Gradient => "gradient",
+            Self::Flat => "flat",
         }
     }
 }
 
-/// Il salto di colore tra due pixel vicini, in ΔE, da cui un pixel è sull'orlo.
+/// The colour jump between two neighbouring pixels, in ΔE, from which a pixel is on the rim.
 pub const EDGE: f32 = 12.0;
-/// Di quanto un pixel si deve staccare dalla media dei vicini, in ΔE, per essere un dettaglio.
+/// How much a pixel must stand out from the mean of its neighbours, in ΔE, to be a detail.
 pub const DETAIL: f32 = 4.0;
-/// Il cambio di colore tra vicini, in ΔE, da cui una zona non è più piatta ma sfumata.
+/// The colour change between neighbours, in ΔE, from which a zone is no longer flat but graded.
 pub const GRADIENT: f32 = 0.6;
-/// L'alfa sotto cui un pixel è trasparente e sopra 1 − `CLEAR` pieno: in mezzo è sull'orlo.
+/// The alpha below which a pixel is transparent and above 1 − `CLEAR` full: in between it is on the rim.
 pub const CLEAR: f32 = 0.02;
 
-/// La differenza tra due colori Oklab, × 100.
+/// The difference between two Oklab colours, × 100.
 #[must_use]
 pub fn delta_e(first: Lab, second: Lab) -> f32 {
     super::colour::distance(first, second).sqrt() * 100.0
 }
 
-/// Le differenze pixel per pixel tra due immagini Oklab della stessa misura.
+/// The pixel-by-pixel differences between two Oklab images of the same size.
 #[must_use]
 pub fn deltas(first: &[Lab], second: &[Lab]) -> Vec<f32> {
     first.iter().zip(second).map(|(a, b)| delta_e(*a, *b)).collect()
 }
 
-/// Media, 95° percentile e massimo di un insieme di differenze.
+/// Mean, 95th percentile and maximum of a set of differences.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Summary {
-    /// Quanti valori.
+    /// How many values.
     pub count: usize,
-    /// La media.
+    /// The mean.
     pub mean: f32,
-    /// Il valore sotto cui sta il 95 % dei valori.
+    /// The value below which 95 % of the values lie.
     pub p95: f32,
-    /// Il massimo.
+    /// The maximum.
     pub max: f32,
 }
 
-/// Il riassunto delle differenze `values`; tutto zero se non ce ne sono.
+/// The summary of the differences `values`; all zero if there are none.
 #[must_use]
 #[allow(
     clippy::cast_precision_loss,
     clippy::cast_possible_truncation,
     clippy::cast_sign_loss,
-    reason = "medie e indici di immagini"
+    reason = "means and indices of images"
 )]
 pub fn summary(values: impl IntoIterator<Item = f32>) -> Summary {
     let mut sorted: Vec<f32> = values.into_iter().collect();
@@ -102,13 +102,13 @@ pub fn summary(values: impl IntoIterator<Item = f32>) -> Summary {
     Summary { count, mean, p95, max: sorted[count - 1] }
 }
 
-/// La zona di ogni pixel di un'immagine `lab` larga `width`, con l'alfa `alpha` (1 per le
-/// immagini piene): sull'orlo se l'alfa è a metà, se un vicino è dall'altra parte della soglia di
-/// ½, o se il colore salta di [`EDGE`] verso un vicino; poi un dettaglio se si stacca dalla
-/// media dei vicini di [`DETAIL`]; una sfumatura se cambia di [`GRADIENT`]; piatto il resto. I
-/// vicini sono gli otto attorno, dentro l'immagine.
+/// The zone of each pixel of an image `lab` `width` wide, with the alpha `alpha` (1 for full
+/// images): on the rim if the alpha is halfway, if a neighbour is on the other side of the ½
+/// threshold, or if the colour jumps by [`EDGE`] towards a neighbour; then a detail if it stands
+/// out from the mean of the neighbours by [`DETAIL`]; a gradient if it changes by [`GRADIENT`];
+/// flat the rest. The neighbours are the eight around it, inside the image.
 #[must_use]
-#[allow(clippy::cast_precision_loss, reason = "al più otto vicini")]
+#[allow(clippy::cast_precision_loss, reason = "at most eight neighbours")]
 pub fn zones(lab: &[Lab], alpha: &[f32], width: usize) -> Vec<Zone> {
     let height = lab.len() / width.max(1);
     let shown = |at: usize| alpha[at] >= 0.5;
@@ -143,20 +143,20 @@ pub fn zones(lab: &[Lab], alpha: &[f32], width: usize) -> Vec<Zone> {
         .collect()
 }
 
-/// La perdita in una zona.
+/// The loss in a zone.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct ZoneLoss {
-    /// La parte dei pixel che sta nella zona.
+    /// The share of the pixels that lie in the zone.
     pub pixels: f32,
-    /// La differenza media nella zona.
+    /// The mean difference in the zone.
     pub mean: f32,
-    /// La parte della differenza totale che sta nella zona.
+    /// The share of the total difference that lies in the zone.
     pub error: f32,
 }
 
-/// La perdita `deltas` divisa per le zone `zones`, nell'ordine di [`ZONES`], solo dove `counted`.
+/// The loss `deltas` split by the zones `zones`, in the order of [`ZONES`], only where `counted`.
 #[must_use]
-#[allow(clippy::cast_precision_loss, reason = "conteggi di pixel")]
+#[allow(clippy::cast_precision_loss, reason = "pixel counts")]
 pub fn by_zone(deltas: &[f32], zones: &[Zone], counted: &[bool]) -> [ZoneLoss; 4] {
     let total: f32 =
         deltas.iter().zip(counted).filter(|(_, counted)| **counted).map(|(delta, _)| delta).sum();
@@ -178,7 +178,7 @@ pub fn by_zone(deltas: &[f32], zones: &[Zone], counted: &[bool]) -> [ZoneLoss; 4
     })
 }
 
-/// Quanti colori diversi ci sono tra `colours`.
+/// How many different colours there are among `colours`.
 #[must_use]
 pub fn unique<T: Ord + Copy>(colours: impl IntoIterator<Item = T>) -> usize {
     let mut seen: Vec<T> = colours.into_iter().collect();
@@ -187,7 +187,7 @@ pub fn unique<T: Ord + Copy>(colours: impl IntoIterator<Item = T>) -> usize {
     seen.len()
 }
 
-/// I punti della scala della mappa di calore: la differenza e il suo colore.
+/// The points of the heat map scale: the difference and its colour.
 pub const HEAT: [(f32, Rgb); 6] = [
     (0.0, [0, 0, 0]),
     (1.0, [20, 24, 70]),
@@ -197,10 +197,10 @@ pub const HEAT: [(f32, Rgb); 6] = [
     (24.0, [255, 245, 190]),
 ];
 
-/// Il colore della differenza `delta` nella mappa di calore: nero se uguale, poi blu, viola,
-/// arancio e bianco caldo da 24 in su.
+/// The colour of the difference `delta` in the heat map: black if equal, then blue, purple,
+/// orange and warm white from 24 up.
 #[must_use]
-#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "tra 0 e 255")]
+#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "between 0 and 255")]
 pub fn heat(delta: f32) -> Rgb {
     let delta = delta.max(0.0);
     for pair in HEAT.windows(2) {
@@ -216,15 +216,15 @@ pub fn heat(delta: f32) -> Rgb {
     HEAT[HEAT.len() - 1].1
 }
 
-/// Il pixel `pixel` sopra il colore pieno `under`, tutti e due in luce lineare.
+/// The pixel `pixel` over the full colour `under`, both in linear light.
 #[must_use]
 pub fn over(pixel: Linear, under: [f32; 3]) -> [f32; 3] {
     [0, 1, 2].map(|channel| pixel[channel] + under[channel] * (1.0 - pixel[3]))
 }
 
-/// Un'immagine `width` × `height` in luce lineare con l'alfa premoltiplicata ridotta di `factor`
-/// con il filtro `filter`; ogni pixel resta con l'alfa tra 0 e 1 e il colore tra 0 e l'alfa, anche
-/// dove Lanczos va oltre.
+/// A `width` × `height` image in linear light with premultiplied alpha reduced by `factor` with
+/// the filter `filter`; each pixel keeps its alpha between 0 and 1 and its colour between 0 and the
+/// alpha, even where Lanczos overshoots.
 #[must_use]
 pub fn reduce(pixels: &[Linear], width: u32, height: u32, factor: u32, filter: FilterType) -> Vec<Linear> {
     let at = |x: u32, y: u32| pixels[(y * width + x) as usize];
@@ -240,7 +240,7 @@ pub fn reduce(pixels: &[Linear], width: u32, height: u32, factor: u32, filter: F
         .collect()
 }
 
-/// Un'immagine piena in luce lineare ingrandita o ridotta a `size` con il filtro `filter`.
+/// A full image in linear light enlarged or reduced to `size` with the filter `filter`.
 #[must_use]
 pub fn resize(
     pixels: &[[f32; 3]],
@@ -253,9 +253,9 @@ pub fn resize(
     resized.pixels().map(|pixel| pixel.0.map(|value| value.clamp(0.0, 1.0))).collect()
 }
 
-/// L'immagine piena `pixels`, larga `width`, sfocata con il nucleo binomiale 1 4 6 4 1 in
-/// orizzontale e in verticale, in luce lineare: come la vede l'occhio da lontano, dove la
-/// retinatura si fonde. Agli orli il pixel si ripete.
+/// The full image `pixels`, `width` wide, blurred with the binomial kernel 1 4 6 4 1
+/// horizontally and vertically, in linear light: as the eye sees it from afar, where the
+/// dithering melts together. At the edges the pixel repeats.
 #[must_use]
 pub fn blur(pixels: &[[f32; 3]], width: usize) -> Vec<[f32; 3]> {
     const KERNEL: [f32; 5] = [1.0 / 16.0, 4.0 / 16.0, 6.0 / 16.0, 4.0 / 16.0, 1.0 / 16.0];
@@ -283,10 +283,10 @@ pub fn blur(pixels: &[[f32; 3]], width: usize) -> Vec<[f32; 3]> {
     pass(&pass(pixels, true), false)
 }
 
-/// A ogni colore usato da `usage` pixel, il colore in cui finisce se ne restano al più `slots`:
-/// come `Bank::choose_few` degli sprite del gioco, si fonde il meno usato (e tra quelli il più
-/// alto) nel più vicino ancora vivo per `distance` (e tra quelli il più basso), finché ne restano
-/// `slots`. Il colore 0, il trasparente, non conta e resta 0.
+/// For each colour used by `usage` pixels, the colour it ends up in if at most `slots` remain:
+/// like `Bank::choose_few` of the game's sprites, the least used (and among those the highest) is
+/// merged into the nearest still alive by `distance` (and among those the lowest), until `slots`
+/// remain. Colour 0, the transparent one, does not count and stays 0.
 #[must_use]
 pub fn merge(usage: &[u32], slots: usize, distance: impl Fn(usize, usize) -> u32) -> Vec<usize> {
     let mut usage = usage.to_vec();
@@ -310,7 +310,7 @@ pub fn merge(usage: &[u32], slots: usize, distance: impl Fn(usize, usize) -> u32
     target
 }
 
-/// La distanza tra due colori come la pesa il gioco per i banchi: il verde conta di più.
+/// The distance between two colours as the game weighs it for the banks: green counts more.
 #[must_use]
 pub fn game_distance(first: Rgb, second: Rgb) -> u32 {
     [2, 4, 3]
@@ -320,7 +320,7 @@ pub fn game_distance(first: Rgb, second: Rgb) -> u32 {
         .sum()
 }
 
-/// Le righe di ogni lettera del font a pixel, 5 × 7, dal bit 4 a sinistra.
+/// The rows of each letter of the pixel font, 5 × 7, from bit 4 on the left.
 const GLYPHS: [(char, [u8; 7]); 50] = [
     ('A', [0b01110, 0b10001, 0b10001, 0b11111, 0b10001, 0b10001, 0b10001]),
     ('B', [0b11110, 0b10001, 0b10001, 0b11110, 0b10001, 0b10001, 0b11110]),
@@ -374,7 +374,7 @@ const GLYPHS: [(char, [u8; 7]); 50] = [
     ('?', [0b01110, 0b10001, 0b00001, 0b00010, 0b00100, 0, 0b00100]),
 ];
 
-/// La lettera del font per il carattere `character`: maiuscola, senza accento; `?` se manca.
+/// The font letter for the character `character`: upper case, without accent; `?` if missing.
 fn glyph(character: char) -> [u8; 7] {
     let plain = match character {
         'à' | 'á' | 'ā' => 'a',
@@ -390,14 +390,14 @@ fn glyph(character: char) -> [u8; 7] {
     GLYPHS.iter().find(|(letter, _)| *letter == plain).map_or(GLYPHS[GLYPHS.len() - 1].1, |(_, rows)| *rows)
 }
 
-/// La larghezza in pixel del testo `text` scritto con lettere ingrandite `scale` volte.
+/// The width in pixels of the text `text` written with letters enlarged `scale` times.
 #[must_use]
 pub fn text_width(text: &str, scale: u32) -> u32 {
     u32::try_from(text.chars().count()).unwrap_or(u32::MAX).saturating_mul(6 * scale)
 }
 
-/// Scrive `text` nell'immagine dall'angolo `(x, y)`, con il font a pixel ingrandito `scale` volte
-/// nel colore `colour`. Quello che esce dall'immagine non si scrive.
+/// Writes `text` into the image from the corner `(x, y)`, with the pixel font enlarged `scale`
+/// times in the colour `colour`. What falls outside the image is not written.
 pub fn write(image: &mut RgbImage, (x, y): (u32, u32), text: &str, scale: u32, colour: Rgb) {
     for (index, character) in (0_u32..).zip(text.chars()) {
         let rows = glyph(character);
@@ -437,12 +437,12 @@ mod tests {
         assert!((summary.mean - 50.5).abs() < 1e-4);
         assert!((summary.p95 - 95.0).abs() < 1e-4);
         assert!((summary.max - 100.0).abs() < 1e-4);
-        assert_eq!(super::summary(Vec::new()), Summary::default(), "la stessa istanza della media");
+        assert_eq!(super::summary(Vec::new()), Summary::default(), "the same instance as the mean");
     }
 
     #[test]
     fn the_zones_tell_the_rim_a_small_detail_a_gradient_and_a_flat_field() {
-        // 6 × 3: a sinistra piatto, poi una sfumatura lenta, un punto chiaro e un salto netto.
+        // 6 × 3: flat on the left, then a slow gradient, a light dot and a sharp jump.
         let width = 6;
         let mut lab = vec![[0.5, 0.0, 0.0]; 18];
         for y in 0..3 {
@@ -454,19 +454,19 @@ mod tests {
         let zones = zones(&lab, &alpha, width);
         assert_eq!(zones[0], Zone::Flat);
         assert_eq!(zones[2], Zone::Gradient);
-        assert_eq!(zones[5], Zone::Edge, "il salto");
-        assert_eq!(zones[4], Zone::Edge, "accanto al salto");
+        assert_eq!(zones[5], Zone::Edge, "the jump");
+        assert_eq!(zones[4], Zone::Edge, "next to the jump");
         let mut dotted = vec![[0.5, 0.0, 0.0]; 9];
         dotted[4] = [0.56, 0.0, 0.0];
         assert_eq!(super::zones(&dotted, &[1.0; 9], 3)[4], Zone::Detail);
-        // L'alfa: a metà è orlo, e anche dove un vicino passa la soglia.
+        // The alpha: halfway is rim, and also where a neighbour crosses the threshold.
         let mut half = [1.0; 9];
         half[0] = 0.4;
         let flat = vec![[0.5, 0.0, 0.0]; 9];
         let rim = super::zones(&flat, &half, 3);
         assert_eq!((rim[0], rim[4], rim[8]), (Zone::Edge, Zone::Edge, Zone::Flat));
-        assert_eq!(Zone::Edge.name(), "bordo");
-        assert_eq!(ZONES.map(Zone::name), ["bordo", "dettaglio", "sfumatura", "piatto"]);
+        assert_eq!(Zone::Edge.name(), "edge");
+        assert_eq!(ZONES.map(Zone::name), ["edge", "detail", "gradient", "flat"]);
     }
 
     #[test]
@@ -478,7 +478,7 @@ mod tests {
         assert!((losses[0].error - 0.5).abs() < 1e-6);
         assert!(
             losses[1].pixels.abs() + losses[1].mean.abs() + losses[1].error.abs() < 1e-9,
-            "il dettaglio non conta"
+            "the detail does not count"
         );
         assert!((losses[3].mean - 2.0).abs() < 1e-6 && (losses[3].error - 0.5).abs() < 1e-6);
         assert!(by_zone(&[0.0], &[Zone::Flat], &[true])[3].error.abs() < 1e-9);
@@ -513,7 +513,7 @@ mod tests {
         for pixel in &reduced {
             assert!((pixel[0] - 0.5).abs() < 1e-5 && (pixel[3] - 0.5).abs() < 1e-5);
         }
-        // Lanczos va oltre ai salti: si riporta dentro.
+        // Lanczos overshoots at jumps: it is brought back inside.
         let step: Vec<Linear> = (0..64).map(|at| if at % 8 < 4 { [0.0; 4] } else { [1.0; 4] }).collect();
         let sharp = reduce(&step, 8, 8, 2, FilterType::Lanczos3);
         assert!(sharp.iter().all(|pixel| pixel[3] <= 1.0 && pixel[0] <= pixel[3] && pixel[0] >= 0.0));
@@ -535,14 +535,14 @@ mod tests {
 
     #[test]
     fn the_rare_colours_melt_into_the_nearest_until_few_remain() {
-        // I colori 1, 2, 3 e 4, tutti su una retta: 1 e 2 vicini, 4 lontano.
+        // Colours 1, 2, 3 and 4, all on a line: 1 and 2 close, 4 far.
         let rgb: [Rgb; 5] = [[0, 0, 0], [100, 100, 100], [104, 104, 104], [200, 200, 200], [250, 250, 250]];
         let distance = |a: usize, b: usize| game_distance(rgb[a], rgb[b]);
         let target = merge(&[50, 40, 1, 30, 20], 2, distance);
-        // Il 2 (il meno usato) va nell'1, poi il 4 nel 3.
+        // 2 (the least used) goes into 1, then 4 into 3.
         assert_eq!(target, vec![0, 1, 1, 3, 3]);
-        assert_eq!(merge(&[0, 5, 5], 4, distance), vec![0, 1, 2], "già pochi");
-        // A parità d'uso si fonde il più alto, nel più vicino e a parità nel più basso.
+        assert_eq!(merge(&[0, 5, 5], 4, distance), vec![0, 1, 2], "already few");
+        // With equal use the highest is merged, into the nearest and with a tie into the lowest.
         let target = merge(&[0, 5, 5, 5], 2, |_, _| 1);
         assert_eq!(target, vec![0, 1, 2, 1]);
         assert!(merge(&[], 1, distance).is_empty());
@@ -553,7 +553,7 @@ mod tests {
     fn the_pixel_font_writes_inside_the_image() {
         let mut image = RgbImage::new(40, 10);
         write(&mut image, (0, 0), "Aè?~", 1, [255, 0, 0]);
-        assert_eq!(image.get_pixel(1, 0).0, [255, 0, 0], "la A in cima");
+        assert_eq!(image.get_pixel(1, 0).0, [255, 0, 0], "the A at the top");
         assert_eq!(image.get_pixel(0, 0).0, [0, 0, 0]);
         assert_eq!(glyph('è'), glyph('E'));
         assert_eq!(glyph('~'), glyph('?'));
@@ -562,7 +562,7 @@ mod tests {
             assert_ne!(glyph(character), glyph('?'), "{character}");
         }
         write(&mut image, (36, 8), "W", 2, [0, 255, 0]);
-        assert_eq!(image.get_pixel(37, 9).0, [0, 255, 0], "fuori dall'immagine non scrive");
+        assert_eq!(image.get_pixel(37, 9).0, [0, 255, 0], "outside the image it does not write");
         assert_eq!(text_width("ab", 2), 24);
     }
 }
