@@ -64,7 +64,7 @@ The user's choice of 15 December 2026, which replaces the 320×256 lowres at 256
 
 ### The hardware sprites
 
-The sprites are hires (`SPRES`), 64 pixels wide, and the screen is interlaced: each data chain is prepared for the coming field, with the even or odd rows of the image, and the game reads the parity from `VPOSR`. The core stays at 60 ticks per second, 6 ticks every 5 fields; the field changes at 25 Hz, once every two fields, the sprites every field. The pair moves by half a hires pixel horizontally, 35 ns with the `SH0` bit of `SPRxCTL`, and by one screen row, half a field row, vertically.
+The sprites are hires (`SPRES`), 64 pixels wide, and the screen is interlaced: each data chain is prepared for the coming field, with the even or odd rows of the image, and the game reads the parity from `VPOSR`. The core stays at 60 ticks per second, 6 ticks every 5 fields; the field changes at 25 Hz, once every two fields, the sprites every field. The pair moves by half a hires pixel horizontally, 35 ns with the `SH0` bit of `SPRxCTL`, and by one screen row, half a field row, vertically. If a field opens with the other parity (a skipped field, or the interlace that repeats a parity with AROS) and redoing the chains does not fit before the dummy row, which on the stock A1200 never does, the chains ready for the other parity are shown: for that field the pair and its banks sit one row of the interlaced frame off, instead of a field late (19 December 2026). In the season change the whole chains go into the variant the channel does not show before the vertical blank, and after it only the pointer changes.
 
 | Channel | Bank | What |
 | --- | --- | --- |
