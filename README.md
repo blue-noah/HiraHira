@@ -82,8 +82,8 @@ uv run amiga/tools/background.py assets/art/backgrounds/garden-spring.jpeg \
 | Action | Keys |
 | --- | --- |
 | Move | ← → or A D |
-| Rotate clockwise | ↑, X or W |
-| Rotate anticlockwise | Z or Q |
+| Rotate clockwise | ↑ or X |
+| Rotate anticlockwise | Z |
 | Drop faster | ↓ or S |
 | Open the menu, pausing | Esc |
 | Mute or unmute the audio | M |

@@ -30,14 +30,15 @@ impl Keyboard {
     }
 }
 
-/// Arrows or WASD to move; up, X or W to rotate clockwise, Z or Q anticlockwise.
+/// Left and right or A and D to move, down or S to drop faster; up or X to rotate clockwise, Z
+/// anticlockwise. W rotates no more: in the menu it only goes up.
 const fn button(key: KeyCode) -> Option<Buttons> {
     match key {
         KeyCode::ArrowLeft | KeyCode::KeyA => Some(Buttons::LEFT),
         KeyCode::ArrowRight | KeyCode::KeyD => Some(Buttons::RIGHT),
         KeyCode::ArrowDown | KeyCode::KeyS => Some(Buttons::SOFT_DROP),
-        KeyCode::ArrowUp | KeyCode::KeyX | KeyCode::KeyW => Some(Buttons::ROTATE_CLOCKWISE),
-        KeyCode::KeyZ | KeyCode::KeyQ => Some(Buttons::ROTATE_COUNTER_CLOCKWISE),
+        KeyCode::ArrowUp | KeyCode::KeyX => Some(Buttons::ROTATE_CLOCKWISE),
+        KeyCode::KeyZ => Some(Buttons::ROTATE_COUNTER_CLOCKWISE),
         _ => None,
     }
 }
@@ -98,13 +99,25 @@ mod tests {
             (KeyCode::ArrowDown, Buttons::SOFT_DROP),
             (KeyCode::KeyS, Buttons::SOFT_DROP),
             (KeyCode::ArrowUp, Buttons::ROTATE_CLOCKWISE),
-            (KeyCode::KeyW, Buttons::ROTATE_CLOCKWISE),
+            (KeyCode::KeyX, Buttons::ROTATE_CLOCKWISE),
             (KeyCode::KeyZ, Buttons::ROTATE_COUNTER_CLOCKWISE),
-            (KeyCode::KeyQ, Buttons::ROTATE_COUNTER_CLOCKWISE),
         ];
         for (key, expected) in pairs {
             assert_eq!(button(key), Some(expected), "{key:?}");
         }
+    }
+
+    #[test]
+    fn up_and_x_rotate_clockwise_z_anticlockwise_and_w_and_q_do_not_rotate() {
+        assert_eq!(button(KeyCode::ArrowUp), Some(Buttons::ROTATE_CLOCKWISE));
+        assert_eq!(button(KeyCode::KeyX), Some(Buttons::ROTATE_CLOCKWISE));
+        assert_eq!(button(KeyCode::KeyZ), Some(Buttons::ROTATE_COUNTER_CLOCKWISE));
+        assert_eq!(button(KeyCode::KeyW), None, "W only goes up in the menu");
+        assert_eq!(button(KeyCode::KeyQ), None);
+        let mut keyboard = Keyboard::default();
+        keyboard.set(KeyCode::KeyW, true);
+        keyboard.set(KeyCode::KeyQ, true);
+        assert_eq!(keyboard.buttons(), Buttons::NONE);
     }
 
     #[test]
