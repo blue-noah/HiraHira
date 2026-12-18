@@ -3,6 +3,7 @@
 //! gestures and translates them into buttons. Knows nothing about windows, GPU or audio (ADR 0002).
 
 mod gestures;
+mod high_scores;
 mod menu;
 mod motion;
 mod particles;
@@ -15,6 +16,7 @@ mod title;
 mod touch_pad;
 
 pub use gestures::{Direction, Finger, Gesture, Gestures, HOLD_TIME, TAP_SLOP, TAP_TIME, Touch};
+pub use high_scores::{Entry, HighScores, INITIALS, Initials, InitialsEntry, LETTERS, ROWS, Table};
 pub use menu::{Area, Atlas, Bird, Dot, Exit, Leaf, Line, Menu, MenuView, Outcome, Press, Row, Sheet};
 pub use question::{Answer, Question, QuestionView};
 pub use scene::{Background, Bloom, Image, Morph, Scene, Sprite, Tint};
