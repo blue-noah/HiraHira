@@ -15,10 +15,11 @@
 //!   `<art>/amiga/masters` ([`masters`]) reduced straight to the 40-pixel cell ([`resample`]), on
 //!   the season's colours 0–23, with the outline and the frost ([`blossoms`], [`planar`]);
 //! - `cells/blossoms-<season>.png`: the same cells before the choice of colours, at full colour
-//!   with the mask ([`blossoms::Cells`]): the intermediate step from which other colours can be
-//!   chosen, for example the banks of each flower;
+//!   with the mask ([`blossoms::Cells`]), and below them the sway frames: the intermediate step from
+//!   which other colours can be chosen, for example the banks of each flower;
 //! - `sprites-<season>.hhb`: the same flowers for the sprites, read from the cells of `cells/`,
-//!   each with its bank of 15 24-bit colours and the planar frames, packed ([`banks`]);
+//!   each with its bank of 15 24-bit colours and the planar frames, packed, and after them the
+//!   sway frames of the falling pair ([`banks`]);
 //! - `digits.hhs` and `.metrics`: the brushed score digits ([`digits`]);
 //! - `font-<size>.planes` and `.metrics`: EB Garamond in two sizes ([`font`]).
 //!
@@ -116,14 +117,18 @@ impl Options {
     }
 }
 
-/// The full-colour cells of each season from the masters of `<art>/amiga/masters`, over the
-/// season's background `backings` (in the order of [`seasons`]), with the frost `frost`.
+/// The full-colour cells of each season from the masters `masters` (those of
+/// [`masters_folder`]), over the season's background `backings` (in the order of [`seasons`]),
+/// with the frost `frost`.
 ///
 /// # Errors
 ///
-/// The masters are missing or are not as they should be.
-pub fn blossom_cells(art: &Path, backings: &[Backing], frost: Frost) -> Result<Vec<(String, Cells)>, Error> {
-    let masters = Masters::open(&art.join("amiga").join("masters"))?;
+/// A master is missing or is not as it should be.
+pub fn blossom_cells(
+    masters: &Masters,
+    backings: &[Backing],
+    frost: Frost,
+) -> Result<Vec<(String, Cells)>, Error> {
     let shrunk = masters.shrink(BLOSSOM_CELL, BLOSSOM_FILTER, frost)?;
     let frost_cell = shrunk.first().map(|(_, cells)| cells.frost()).unwrap_or_default();
     let tones = match frost {
@@ -135,6 +140,12 @@ pub fn blossom_cells(art: &Path, backings: &[Backing], frost: Frost) -> Result<V
         .zip(backings)
         .map(|((season, cells), backing)| (season, cells.cells(&tones, backing)))
         .collect())
+}
+
+/// The folder of the flower masters: `<art>/amiga/masters`.
+#[must_use]
+pub fn masters_folder(art: &Path) -> PathBuf {
+    art.join("amiga").join("masters")
 }
 
 /// The fixed colours 0–23 of each season, in the order of `cells`: ink and paper, then the 21
@@ -238,7 +249,9 @@ pub fn build(art: &Path, out: &Path, options: Options) -> Result<(), Error> {
                 .map_or_else(|| Backing::plain(set.dress.veil), |(_, screen, _)| Backing::field(screen))
         })
         .collect();
-    let cells = blossom_cells(art, &backings, options.frost)?;
+    let masters = Masters::open(&masters_folder(art))?;
+    let cells = blossom_cells(&masters, &backings, options.frost)?;
+    let sway = &masters.manifest.sway;
     let statics = statics(&cells);
     for ((season, cells), statics) in cells.iter().zip(&statics) {
         let colours: Vec<Lab> = statics.iter().map(|colour| lab(*colour)).collect();
@@ -250,7 +263,7 @@ pub fn build(art: &Path, out: &Path, options: Options) -> Result<(), Error> {
         image.save(&path).map_err(|source| Error::Image(path.clone(), source))?;
         let files = [
             (format!("blossoms-{season}.hhs"), cells.sheet(&colours).chunky()),
-            (format!("sprites-{season}.hhb"), banks::encode(&banked, usize::from(BLOSSOM_CELL))),
+            (format!("sprites-{season}.hhb"), banks::encode(&banked, usize::from(BLOSSOM_CELL), sway)),
         ];
         for (name, bytes) in files {
             write(&out.join(name), &bytes)?;

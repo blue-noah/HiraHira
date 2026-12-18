@@ -39,12 +39,13 @@ fn master_tile(path: &Path, blue: u16) {
     image.save(path).unwrap();
 }
 
-/// The fake flower masters in `<art>/amiga/masters`, with the header.
+/// The fake flower masters in `<art>/amiga/masters`, with the header: the six frames of the sheet
+/// and two sway frames.
 fn masters(root: &Path) {
     let folder = root.join("art/amiga/masters");
     for (index, season) in seasons().iter().enumerate() {
         std::fs::create_dir_all(folder.join(season)).unwrap();
-        for frame in 0..6 {
+        for frame in 0..8 {
             for slot in 0..6 {
                 let blue = u16::try_from(index * 10_000 + slot * 1_000 + frame * 300).unwrap();
                 master_tile(&folder.join(season).join(format!("{frame}-{slot}.png")), blue);
@@ -55,7 +56,10 @@ fn masters(root: &Path) {
     master_tile(&folder.join("frost-simple.png"), 50_000);
     std::fs::write(
         folder.join("masters.txt"),
-        format!("format hirahira-amiga-masters 1\ntile {TILE}\nsupersampling 1\npixels png rgba16 linear premultiplied\n"),
+        format!(
+            "format hirahira-amiga-masters 2\ntile {TILE}\nsupersampling 1\n\
+             pixels png rgba16 linear premultiplied\nsway -3 3\n"
+        ),
     )
     .unwrap();
 }
@@ -159,18 +163,33 @@ fn sheet(build: &Path, name: &str) -> ((usize, usize), (usize, usize), Vec<u8>) 
 /// in the centre, the left colour with the crop all the way to the left.
 const BETWEEN: (i16, i16) = (440, 300);
 
-/// The flowers for the sprites of each season: the header, one stream per frame, and row 20 of
-/// the first frame of the first flower in the bank's colours.
+/// The flowers for the sprites of each season: the header, one stream per frame, the sway frames
+/// at the end, and row 20 of the first frame of the first flower in the bank's colours.
 fn sprites_read_back(build: &Path) {
     for season in seasons() {
         let file = std::fs::read(build.join(format!("sprites-{season}.hhb"))).unwrap();
         let header: Vec<usize> = (4..14).step_by(2).map(|at| word(&file, at)).collect();
-        assert_eq!((&file[..4], header.as_slice()), (&b"HHBK"[..], &[2, 40, 7, 6, 3][..]));
+        assert_eq!((&file[..4], header.as_slice()), (&b"HHBK"[..], &[3, 40, 7, 6, 3][..]));
         let colours = 14 + 7 * 15 * 3;
         let mut planes = vec![0; 40 * 4 * 3 * 2 + 40 * 2];
         let first = word(&file, colours);
         assert_eq!(unpack::unpack(&file[colours + 2..colours + 2 + first], &mut planes), Some(planes.len()));
-        let at = (0..7 * 6).fold(colours, |at, _| at + 2 + word(&file, at));
+        let sway = (0..7 * 6).fold(colours, |at, _| at + 2 + word(&file, at));
+        assert_eq!(&file[sway..sway + 6], &[0, 2, 0xFF, 0xFD, 0, 3], "two sway frames, -3° and 3°");
+        let mut turned = vec![0; planes.len()];
+        let at = (0..7 * 2).fold(sway + 6, |at, frame| {
+            let stream = &file[at + 2..at + 2 + word(&file, at)];
+            assert_eq!(unpack::unpack(stream, &mut turned), Some(turned.len()));
+            // The fake masters are not turned: the sway frames of the places have the rows of the
+            // open flower; the frost does not sway, its rows are empty.
+            let rows = &turned[40 * 4 * 3 * 2..];
+            if frame < 6 * 2 {
+                assert_eq!(rows, &planes[40 * 4 * 3 * 2..], "flower {}, sway frame {}", frame / 2, frame % 2);
+            } else {
+                assert!(rows.chunks(2).all(|ends| ends == [0xFF, 0]), "the frost's sway frame {}", frame % 2);
+            }
+            at + 2 + stream.len()
+        });
         assert_eq!(file.len(), at, "one stream per frame");
         // The master's rectangle goes from 5 to 34: row 20 of the first frame has pixels 5–36,
         // outline included, in a colour of the bank, never the transparent one, like the cells of `cells/`.
@@ -245,7 +264,7 @@ fn the_amiga_command_writes_paintings_blossoms_sprites_digits_and_fonts_that_rea
         assert!(pixels[31 * row + 20] < 24 && pixels[32 * row + 20] == 0xFF, "and below");
         // The full-colour cells: the flower full, the outline at half, the rest empty.
         let image = image::open(build.join(format!("cells/blossoms-{season}.png"))).unwrap().into_rgba8();
-        assert_eq!(image.dimensions(), (280, 240));
+        assert_eq!(image.dimensions(), (280, 320), "the sheet's six frames and the two sway frames");
         assert_eq!(
             [image.get_pixel(20, 20).0[3], image.get_pixel(35, 20).0[3], image.get_pixel(0, 0).0[3]],
             [255, 128, 0]
@@ -335,10 +354,10 @@ fn a_missing_or_misshapen_blossom_master_is_reported() {
         "version",
         |root| {
             let path = root.join("art/amiga/masters/masters.txt");
-            let text = std::fs::read_to_string(&path).unwrap().replace("masters 1", "masters 9");
+            let text = std::fs::read_to_string(&path).unwrap().replace("masters 2", "masters 9");
             std::fs::write(path, text).unwrap();
         },
-        &["masters.txt", "version 1"],
+        &["masters.txt", "version 2"],
     );
     broken(
         "unreadable-manifest",
@@ -353,6 +372,11 @@ fn a_missing_or_misshapen_blossom_master_is_reported() {
         "master",
         |root| std::fs::remove_file(root.join("art/amiga/masters/summer/2-4.png")).unwrap(),
         &["summer/2-4.png"],
+    );
+    broken(
+        "sway",
+        |root| std::fs::remove_file(root.join("art/amiga/masters/winter/7-5.png")).unwrap(),
+        &["winter/7-5.png"],
     );
     broken(
         "depth",

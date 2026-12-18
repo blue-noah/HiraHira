@@ -169,6 +169,14 @@ GAME_LLC_FLAGS := $(filter-out -mcpu=% -O%,$(LLC_FLAGS)) -O$(or $(filter 0 1 3,$
 # the painting, the flower sheet and the flowers for the sprites (hirahira-amiga/src/assets.rs).
 AMIGA_ASSETS := ../assets/build/amiga
 SEASONS := spring summer autumn winter
+# Of the flowers for the sprites, the bytes before the sway frames (Banks::sheet_bytes in
+# hirahira-amiga/src/formats.rs), from the decimal bytes of the .hhb: the header, the 7 banks of
+# 15 colours and the streams of the frames of every flower, each with its 16-bit length. The game
+# does not use the sway frames yet, and with them HiraHira.dat would not fit on the disk.
+SHEET_BYTES := awk '{ for (i = 1; i <= NF; i++) b[n++] = $$i } END { \
+	flowers = b[8] * 256 + b[9]; at = 14 + flowers * 45; \
+	for (s = 0; s < flowers * (b[10] * 256 + b[11]); s++) at += 2 + b[at] * 256 + b[at + 1]; \
+	print at }'
 
 game:
 	@test -x "$(LLC)" || { echo "our llc is missing in $(LLC): llvm-patches/README.md"; exit 1; }
@@ -189,8 +197,11 @@ game:
 			-o $(GAME)/game.elf $(GAME)/obj/call.o $(GAME)/obj/game.o $(GAME)/obj/builtins.o'
 	$(CONTAINER) run --rm --platform linux/amd64 $(CONTAINER_USER) -v "$(CURDIR):/work" -w /work \
 		$(IMAGE) vlink -bamigahunk -Bstatic -s -o $(GAME)/HiraHira $(GAME)/game.elf
-	cat $(foreach season,$(SEASONS),$(addprefix $(AMIGA_ASSETS)/,garden-$(season).hhp \
-		blossoms-$(season).hhs sprites-$(season).hhb)) > $(GAME)/HiraHira.dat
+	for season in $(SEASONS); do \
+		sprites=$(AMIGA_ASSETS)/sprites-$$season.hhb; \
+		cat $(AMIGA_ASSETS)/garden-$$season.hhp $(AMIGA_ASSETS)/blossoms-$$season.hhs && \
+		head -c $$(od -An -v -tu1 $$sprites | $(SHEET_BYTES)) $$sprites || exit 1; \
+	done > $(GAME)/HiraHira.dat
 	@ls -l $(GAME)/HiraHira $(GAME)/HiraHira.dat
 
 game-run: game

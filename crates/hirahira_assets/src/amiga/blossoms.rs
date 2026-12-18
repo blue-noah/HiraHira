@@ -2,8 +2,9 @@
 //! full-colour cells with the mask ([`Cells`]), and from those to sheets on the screen colours 0–23.
 //!
 //! The reduced cells ([`Shrunk`]) have one column per place and one row per frame ([`FRAMES`]),
-//! in linear light with premultiplied alpha. The last row has only the first cell: the bud with
-//! the frost, the same in every season.
+//! in linear light with premultiplied alpha. The frost row, the seventh, has only the first cell:
+//! the bud with the frost, the same in every season. After it come the sway frames, if the masters
+//! have them: the open flower turned by small angles, for the falling pair.
 //!
 //! **The full-colour cells** ([`Shrunk::cells`]) are the stable intermediate step the colours are
 //! chosen from: for each pixel, empty, flower or outline, and its 24-bit colour.
@@ -19,12 +20,17 @@
 //! - **The outline**, a drop shadow of [`OUTLINE`] pixels on the shaded side, right and below,
 //!   sets the flower apart from the painting even where the painting has the same colour. It is
 //!   the flower's coverage shifted right and down ([`SHADOW`]), decided like the flower, in the
-//!   dark colour of the place: the mean of the darkest [`OUTLINE_SHARE`] of its pixels in all the
-//!   frames, with the halftones towards the background like the flower. The frost has its outline
-//!   in its darkest tone, without halftones: it stays all ice, the same in every season.
+//!   dark colour of the place: the mean of the darkest [`OUTLINE_SHARE`] of its pixels in the six
+//!   frames of the sheet, with the halftones towards the background like the flower. The frost has
+//!   its outline in its darkest tone, without halftones: it stays all ice, the same in every season.
+//!
+//! The full-colour cells have the [`ROWS`] frames of the sheet and then the sway frames, decided in
+//! the same way, with the outline colour of the sheet's frames: so the sway frames change nothing
+//! in the sheet's frames, in the screen colours or in the banks.
 //!
 //! The sheet of a season ([`Cells::sheet`]) has [`COLUMNS`] × [`ROWS`] cells: columns 0–5 are the
-//! places, the rows the frames (open, open by 2/3 and by 1/3, bud, turned by 30° and by 60°).
+//! places, the rows the frames (open, open by 2/3 and by 1/3, bud, turned by 30° and by 60°); the
+//! sway frames belong only to the sprites, and are not in it.
 //! Column 6 has only the cell of row 3: the frost, retouched so that it reads at a glance
 //! ([`retouch`]), or the simple frost ([`plain_frost`]), on the ice tones. Each pixel takes the
 //! nearest colour in Oklab.
@@ -76,7 +82,7 @@ pub const FLOWER_ALPHA: u8 = 255;
 /// The alpha of an outline pixel in the cells image.
 pub const OUTLINE_ALPHA: u8 = 128;
 /// The masters reduced to the cell: linear light with premultiplied alpha, [`SLOTS`] cells per row
-/// and [`FRAMES`] rows, the frost in the first cell of the last one.
+/// and [`FRAMES`] rows, the frost in the first cell of the last one, then a row per sway frame.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Shrunk {
     /// The side of a cell.
@@ -104,17 +110,26 @@ impl Shrunk {
         self.cell(0, FRAMES - 1)
     }
 
+    /// How many sway frames there are, after the frost row.
+    #[must_use]
+    pub fn sway(&self) -> u16 {
+        let row = self.width() * usize::from(self.cell);
+        u16::try_from(self.pixels.len() / row.max(1)).unwrap_or(FRAMES).saturating_sub(FRAMES)
+    }
+
     /// The full-colour cells over the background `backing`, with the frost `frost` already decided
     /// ([`retouch`] or [`plain_frost`]) in column [`SLOTS`], row [`BUD`].
     #[must_use]
     pub fn cells(&self, frost: &[Option<Lab>], backing: &Backing) -> Cells {
         let cell = usize::from(self.cell);
-        let mut cells = Cells::new(self.cell);
+        let sway = self.sway();
+        let mut cells = Cells::with_rows(self.cell, ROWS + sway);
         let under = backing.colour;
         for slot in 0..SLOTS {
             let frames: Vec<Vec<[f32; 4]>> = (0..ROWS).map(|frame| self.cell(slot, frame)).collect();
             let shade = shade(frames.iter().flatten(), backing);
-            for (frame, pixels) in (0..ROWS).zip(&frames) {
+            let swaying: Vec<Vec<[f32; 4]>> = (0..sway).map(|turn| self.cell(slot, FRAMES + turn)).collect();
+            for (frame, pixels) in (0..ROWS + sway).zip(frames.iter().chain(&swaying)) {
                 let flower: Vec<Pixel> = pixels
                     .iter()
                     .map(|pixel| {
@@ -268,8 +283,9 @@ impl Pixel {
     }
 }
 
-/// The full-colour cells of a season: [`COLUMNS`] × [`ROWS`] square cells, the step the colours
-/// are chosen from (the 24 fixed ones of the screen, or the banks of a flower).
+/// The full-colour cells of a season: [`COLUMNS`] × [`ROWS`] square cells, and then a row of
+/// cells per sway frame; the step the colours are chosen from (the 24 fixed ones of the screen,
+/// or the banks of a flower).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Cells {
     /// The side of a cell.
@@ -279,11 +295,24 @@ pub struct Cells {
 }
 
 impl Cells {
-    /// Empty cells of side `cell`.
+    /// Empty cells of side `cell`, without sway frames.
     #[must_use]
     pub fn new(cell: u16) -> Self {
+        Self::with_rows(cell, ROWS)
+    }
+
+    /// Empty cells of side `cell`, `rows` rows of cells.
+    #[must_use]
+    pub fn with_rows(cell: u16, rows: u16) -> Self {
         let side = usize::from(cell);
-        Self { cell, pixels: vec![Pixel::Empty; side * side * usize::from(COLUMNS) * usize::from(ROWS)] }
+        Self { cell, pixels: vec![Pixel::Empty; side * side * usize::from(COLUMNS) * usize::from(rows)] }
+    }
+
+    /// The rows of cells: the [`ROWS`] of the sheet and the sway frames.
+    #[must_use]
+    pub fn rows(&self) -> u16 {
+        let row = self.width() * usize::from(self.cell);
+        u16::try_from(self.pixels.len() / row.max(1)).unwrap_or(0)
     }
 
     /// The width in pixels.
@@ -308,7 +337,7 @@ impl Cells {
         (top..top + cell).flat_map(|y| (left..left + cell).map(move |x| self.pixels[y * width + x])).collect()
     }
 
-    /// The colours that are drawn, place by place, in all the frames, outline included: the
+    /// The colours that are drawn, place by place, in the sheet's frames, outline included: the
     /// colours of the season's flowers are chosen from here.
     #[must_use]
     pub fn samples(&self) -> Vec<Vec<Lab>> {
@@ -324,14 +353,17 @@ impl Cells {
     /// nearest for at least [`COMMON`] of the place's outline pixels. So a halftone of the rim that
     /// falls near the colour of another flower does not take it, and the flower is not stained with
     /// dots of another colour; a small detail inside the flower, like the stamens, stays.
+    ///
+    /// The sway frames are not in the sheet.
     #[must_use]
     pub fn sheet(&self, colours: &[Lab]) -> Sheet {
         let mut sheet = Sheet::new((self.cell, self.cell), (COLUMNS, ROWS));
         let (cell, width) = (usize::from(self.cell), self.width());
-        let height = self.pixels.len() / width;
+        let height = cell * usize::from(ROWS);
+        let pixels = &self.pixels[..width * height];
         let inner = |at: usize| {
             let (x, y) = (at % width, at / width);
-            let flower = |other: usize| matches!(self.pixels[other], Pixel::Flower(_));
+            let flower = |other: usize| matches!(pixels[other], Pixel::Flower(_));
             flower(at)
                 && x % cell > 0
                 && x % cell + 1 < cell
@@ -340,13 +372,12 @@ impl Cells {
                 && [at - 1, at + 1, at - width, at + width].into_iter().all(flower)
         };
         for column in 0..usize::from(COLUMNS) {
-            let places: Vec<usize> =
-                (0..self.pixels.len()).filter(|at| at % width / cell == column).collect();
+            let places: Vec<usize> = (0..pixels.len()).filter(|at| at % width / cell == column).collect();
             // How many times each colour is the nearest, for the inner pixels and for the outline.
             let mut inside = vec![0_usize; colours.len()];
             let mut shadow = vec![0_usize; colours.len()];
             for at in places.iter().copied() {
-                match self.pixels[at] {
+                match pixels[at] {
                     Pixel::Flower(colour) if inner(at) => inside[nearest(colours, colour)] += 1,
                     Pixel::Outline(colour) => shadow[nearest(colours, colour)] += 1,
                     _ => {}
@@ -359,13 +390,13 @@ impl Cells {
             let outline: Vec<usize> =
                 (0..colours.len()).filter(|index| inside[*index] > 0 || common(shadow[*index])).collect();
             for at in places {
-                let allowed = match self.pixels[at] {
+                let allowed = match pixels[at] {
                     Pixel::Empty => continue,
                     Pixel::Flower(_) if inner(at) => None,
                     Pixel::Flower(_) => Some(&flower),
                     Pixel::Outline(_) => Some(&outline),
                 };
-                let colour = self.pixels[at].colour().unwrap_or_default();
+                let colour = pixels[at].colour().unwrap_or_default();
                 let index = match allowed {
                     Some(allowed) if !allowed.is_empty() => {
                         let choices: Vec<Lab> = allowed.iter().map(|index| colours[*index]).collect();
@@ -404,12 +435,15 @@ impl Cells {
     ///
     /// # Errors
     ///
-    /// The image is not [`COLUMNS`] × [`ROWS`] cells of side `cell`, or it has an alpha that is
-    /// not 0, [`OUTLINE_ALPHA`] or [`FLOWER_ALPHA`].
+    /// The image is not [`COLUMNS`] cells wide and at least [`ROWS`] tall, whole cells of side
+    /// `cell`, or it has an alpha that is not 0, [`OUTLINE_ALPHA`] or [`FLOWER_ALPHA`].
     pub fn from_image(image: &RgbaImage, cell: u16) -> Result<Self, &'static str> {
         let side = u32::from(cell);
-        if image.width() != side * u32::from(COLUMNS) || image.height() != side * u32::from(ROWS) {
-            return Err("the cells are not 7 × 6 of the given side");
+        if image.width() != side * u32::from(COLUMNS)
+            || image.height() < side * u32::from(ROWS)
+            || !image.height().is_multiple_of(side)
+        {
+            return Err("the cells are not 7 × 6 or more of the given side");
         }
         let pixels = image
             .pixels()
@@ -531,6 +565,42 @@ mod tests {
             })
             .collect();
         Shrunk { cell, pixels }
+    }
+
+    /// Like [`shrunk`], with `sway` sway frames after the frost row: in each a single pixel of the
+    /// flower, at the top left of the square.
+    fn swaying(cell: u16, colour: [f32; 3], sway: u16) -> Shrunk {
+        let mut shrunk = shrunk(cell, colour);
+        let (side, width) = (usize::from(cell), usize::from(cell * SLOTS));
+        let start = shrunk.pixels.len();
+        shrunk.pixels.resize(start + width * side * usize::from(sway), [0.0; 4]);
+        for row in 0..usize::from(sway) {
+            for slot in 0..usize::from(SLOTS) {
+                let at = start + (row * side + side / 4) * width + slot * side + side / 4;
+                shrunk.pixels[at] = [colour[0], colour[1], colour[2], 1.0];
+            }
+        }
+        shrunk
+    }
+
+    #[test]
+    fn the_sway_frames_come_after_the_sheets_with_the_same_outline_and_stay_out_of_the_sheet() {
+        let (plain, swaying) = (shrunk(8, RED), swaying(8, RED, 2));
+        assert_eq!((plain.sway(), swaying.sway()), (0, 2));
+        assert_eq!(swaying.frost(), plain.frost());
+        let frost = retouch(&plain.frost(), 8);
+        let (before, after) =
+            (plain.cells(&frost, &Backing::plain(UNDER)), swaying.cells(&frost, &Backing::plain(UNDER)));
+        assert_eq!((before.rows(), after.rows()), (ROWS, ROWS + 2));
+        assert_eq!(after.pixels[..before.pixels.len()], before.pixels[..], "the sheet's frames are the same");
+        let turned = after.cell(1, ROWS + 1);
+        assert_eq!(turned[2 * 8 + 2], Pixel::Flower(oklab(RED)));
+        let outline = before.cell(1, 0)[6 * 8 + 3];
+        assert_eq!((turned[3 * 8 + 3], turned[2 * 8 + 4]), (outline, outline), "the outline of the place");
+        assert!(after.cell(SLOTS, ROWS).iter().all(|pixel| *pixel == Pixel::Empty), "no frost");
+        assert_eq!(after.samples(), before.samples(), "the colours come from the sheet's frames");
+        assert_eq!(after.sheet(&colours()), before.sheet(&colours()));
+        assert_eq!(Cells::new(8).rows(), ROWS);
     }
 
     /// Three colours: a dark red, a light red and a grey.
@@ -659,11 +729,11 @@ mod tests {
         let again = Cells::from_image(&image, 8).unwrap();
         assert_eq!(again.sheet(&colours()), cells.sheet(&colours()));
         assert!(same_kind(again.pixels[3 * 56 + 7], OUTLINED));
-        assert_eq!(Cells::from_image(&image, 4), Err("the cells are not 7 × 6 of the given side"));
-        assert_eq!(
-            Cells::from_image(&RgbaImage::new(56, 40), 8),
-            Err("the cells are not 7 × 6 of the given side")
-        );
+        let wrong = Err("the cells are not 7 × 6 or more of the given side");
+        assert_eq!(Cells::from_image(&image, 4), wrong);
+        assert_eq!(Cells::from_image(&RgbaImage::new(56, 40), 8), wrong);
+        assert_eq!(Cells::from_image(&RgbaImage::new(56, 52), 8), wrong);
+        assert_eq!(Cells::from_image(&RgbaImage::new(56, 64), 8).map(|cells| cells.rows()), Ok(8));
         let mut odd = image;
         odd.put_pixel(0, 0, image::Rgba([1, 2, 3, 7]));
         assert_eq!(Cells::from_image(&odd, 8), Err("an alpha that is not empty, outline or flower"));

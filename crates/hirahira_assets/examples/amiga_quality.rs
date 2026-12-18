@@ -652,7 +652,7 @@ fn main() -> Result<()> {
                 .map_or(Backing::plain([60, 70, 50]), |screen| Backing::field(&screen.shaded))
         })
         .collect();
-    let cells_all = blossom_cells(&art, &backings, Frost::Retouched)?;
+    let cells_all = blossom_cells(&masters, &backings, Frost::Retouched)?;
     let statics = statics(&cells_all);
     let mut sheets = Vec::new();
     for ((season, cells), colours) in cells_all.iter().zip(&statics) {

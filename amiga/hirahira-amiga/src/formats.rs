@@ -137,13 +137,15 @@ impl<'a> Sheet<'a> {
 /// The flowers for a season's sprites, `.hhb`: for each flower a bank of 15 colours and the
 /// frames already in the four planes of the attached sprites, compressed, each with the extents of
 /// its rows after the planes: the first and the last pixel drawn, `$FF` and 0 in an empty row.
+/// After them, at the end of the file, version 3 has the sway frames: the game does not read them
+/// ([`crate::assets::parts`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Banks<'a> {
     /// The side of a frame.
     pub side: u16,
     /// The flowers.
     pub flowers: u16,
-    /// The frames of a flower.
+    /// The frames of a flower, before the sway frames.
     pub frames: u16,
     /// The words of a plane in a row.
     pub words: u16,
@@ -158,10 +160,11 @@ impl<'a> Banks<'a> {
     /// The colours of a bank, besides transparent.
     pub const COLOURS: usize = 15;
 
-    /// Reads a `.hhb`: none if it is not a version 2 `HHBK` with all its bytes.
+    /// Reads a `.hhb`: none if it is not a version 3 `HHBK` with all the frames before the sway
+    /// frames.
     #[must_use]
     pub fn parse(file: &'a [u8]) -> Option<Self> {
-        if file.get(0..4)? != b"HHBK" || word(file, 4)? != 2 {
+        if file.get(0..4)? != b"HHBK" || word(file, 4)? != 3 {
             return None;
         }
         let flowers = word(file, 8)?;
@@ -176,6 +179,25 @@ impl<'a> Banks<'a> {
         };
         let last = usize::from(banks.frames).checked_sub(1)?;
         banks.packed(usize::from(flowers).checked_sub(1)?, last).map(|_| banks)
+    }
+
+    /// How many bytes of the `.hhb` `file` come before its sway frames: the header, the banks and
+    /// the streams of the frames of every flower, as many as the header says. At compile time,
+    /// on a whole file: it fails to compile if the file is short.
+    #[must_use]
+    #[allow(clippy::cast_possible_truncation, reason = "files of a few tens of KB")]
+    pub const fn sheet_bytes(file: &[u8]) -> u32 {
+        const fn be_word(file: &[u8], at: usize) -> usize {
+            (file[at] as usize) << 8 | file[at + 1] as usize
+        }
+        let (flowers, frames) = (be_word(file, 8), be_word(file, 10));
+        let mut at = 14 + flowers * Self::COLOURS * 3;
+        let mut stream = 0;
+        while stream < flowers * frames {
+            at += 2 + be_word(file, at);
+            stream += 1;
+        }
+        at as u32
     }
 
     /// The compressed stream of frame `frame` of flower `flower`: none if it is not all there.
@@ -290,7 +312,7 @@ mod tests {
     #[test]
     fn a_banks_file_gives_its_colours_and_the_size_of_its_planes() {
         let mut file = b"HHBK".to_vec();
-        for value in [2_u16, 40, 2, 2, 3] {
+        for value in [3_u16, 40, 2, 2, 3] {
             file.extend(value.to_be_bytes());
         }
         file.extend((0..2 * 45).map(|index| u8::try_from(index).unwrap()));
@@ -306,11 +328,37 @@ mod tests {
         assert_eq!((banks.packed(1, 1), banks.packed(2, 0)), (Some(&[4, 4, 4][..]), None));
         assert_eq!(banks.bytes(), 40 * 4 * 3 * 2);
         assert!(Banks::parse(&file[..file.len() - 1]).is_none());
-        file[5] = 1;
-        assert!(Banks::parse(&file).is_none(), "version 1 has no extents");
+        let sheet = file.len();
+        file.extend([0, 1, 0xFF, 0xFD, 0, 1, 8, 0, 1, 9]);
+        assert_eq!(Banks::sheet_bytes(&file), u32::try_from(sheet).unwrap(), "the sway frames come after");
+        assert_eq!(
+            Banks::parse(&file[..sheet]),
+            Banks::parse(&file).map(|banks| Banks { streams: &banks.streams[..sheet - 14 - 90], ..banks })
+        );
         file[5] = 2;
+        assert!(Banks::parse(&file).is_none(), "version 2 is from before the sway frames");
+        file[5] = 3;
         file[3] = b'X';
         assert!(Banks::parse(&file).is_none());
+    }
+
+    #[test]
+    fn the_seasons_banks_are_read_up_to_the_sway_frames() {
+        for season in ["spring", "summer", "autumn", "winter"] {
+            let path =
+                format!("{}/../../assets/build/amiga/sprites-{season}.hhb", env!("CARGO_MANIFEST_DIR"));
+            let file = std::fs::read(path).unwrap();
+            let sheet = usize::try_from(Banks::sheet_bytes(&file)).unwrap();
+            let banks = Banks::parse(&file[..sheet]).unwrap();
+            assert_eq!((banks.flowers, banks.frames), (7, 6), "{season}");
+            let last = banks.packed(6, 5).unwrap();
+            assert_eq!(last.as_ptr_range().end, file[..sheet].as_ptr_range().end, "{season}");
+            let sway = usize::from(word(&file, sheet).unwrap());
+            assert!(
+                sway > 0 && file.len() > sheet + 2 + 2 * sway + 7 * sway * 2,
+                "{season}: {sway} sway frames"
+            );
+        }
     }
 
     fn painting() -> Vec<u8> {

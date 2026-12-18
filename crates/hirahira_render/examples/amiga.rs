@@ -10,11 +10,12 @@
 //!   turned frames are squeezed along the screen's horizontal too. They leave room for the outline
 //!   as before: 36 pixels tall out of 40 once reduced. In `masters/`:
 //!   - `masters.txt`, the header: the format and its version, the tile side, the supersampling,
-//!     the pixel encoding;
+//!     the pixel encoding and the angles of the sway frames;
 //!   - `<season>/<frame>-<place>.png`, the six flowers of each season of the Japanese garden in
-//!     six frames (0 open, 1 open by 2/3, 2 by 1/3, 3 bud, 4 turned by 30°, 5 by 60°), with the
-//!     rigs for the Amiga: the fine shapes that get lost in small cells are simplified into rigs
-//!     made on purpose ([`small`]), which the desktop does not use;
+//!     six frames (0 open, 1 open by 2/3, 2 by 1/3, 3 bud, 4 turned by 30°, 5 by 60°) and then,
+//!     from frame 6, the open flower turned by each angle of [`SWAY`], with the rigs for the
+//!     Amiga: the fine shapes that get lost in small cells are simplified into rigs made on
+//!     purpose ([`small`]), which the desktop does not use;
 //!   - `frost.png`, the bud with frost (`Image::Frost`), the same in every season, and
 //!     `frost-simple.png`, the simple frost ([`FROST_SIMPLE`]), a proposal the game does not use
 //!     unless it is chosen.
@@ -60,8 +61,9 @@ pub(crate) const SIDE: u32 = 32 * CELL;
 /// How much larger it is drawn, before reducing: four samples per pixel, on top of the shader's
 /// soft edge.
 pub(crate) const SUPER: u32 = 2;
-/// The version of the masters format, in `masters.txt`: `hirahira_assets` reads it.
-const MASTERS_VERSION: u32 = 1;
+/// The version of the masters format, in `masters.txt`: `hirahira_assets` reads it. Version 2
+/// adds the sway frames after the first six.
+const MASTERS_VERSION: u32 = 2;
 /// The font sizes, in pixels per em.
 const FONT_SIZES: [u32; 2] = [12, 18];
 /// Sides of the samples per pixel of the letters.
@@ -98,6 +100,19 @@ pub(crate) const FRAMES: [Frame; 6] = [
     Frame { open: 1.0, turn: 60.0 },
 ];
 
+/// The sway frames, after the game's six: the open flower turned by these angles, in degrees,
+/// the same way and around the same centre as frames 4 and 5 (a positive angle turns clockwise
+/// on the screen). The falling pair sways like a leaf and leans towards where it moves, as on the
+/// desktop: there the angle reaches about 26° either way. Steps of 3° while it only sways, a rim
+/// pixel each, up to 5° where it also leans; the bud has none. The measures are in
+/// `assets/build/amiga/README.md`.
+pub(crate) const SWAY: [i16; 12] = [-25, -20, -15, -10, -6, -3, 3, 6, 10, 15, 20, 25];
+
+/// The frames of the masters: the game's six, then the sway frames.
+pub(crate) fn master_frames() -> impl Iterator<Item = Frame> {
+    FRAMES.into_iter().chain(SWAY.map(|turn| Frame { open: 1.0, turn: f32::from(turn) }))
+}
+
 /// A tile to draw: the image, the frame and where it goes on the sheet.
 #[derive(Clone, Copy)]
 pub(crate) struct Tile {
@@ -130,7 +145,7 @@ fn masters(out: &Path) -> Result<(), Box<dyn std::error::Error>> {
         let folder = out.join(&name);
         std::fs::create_dir_all(&folder)?;
         let mut tiles = Vec::new();
-        for (row, frame) in (0_u32..).zip(FRAMES) {
+        for (row, frame) in (0_u32..).zip(master_frames()) {
             for (column, variety) in (0_u32..).zip(Variety::ALL) {
                 tiles.push(Tile { image: Image::Blossom(variety), frame, column, row });
             }
@@ -146,13 +161,16 @@ fn masters(out: &Path) -> Result<(), Box<dyn std::error::Error>> {
     let simple = [Tile { image: Image::Blossom(Variety::First), ..open[0] }];
     let simple = draw_linear(season, frost_simple, &simple, window, (SIDE, SUPER), 1.0)?;
     save_master(&out.join("frost-simple.png"), &simple[0], SIDE)?;
+    let sway: Vec<String> = SWAY.iter().map(ToString::to_string).collect();
     let manifest = format!(
-        "# I modelli dei fiori dell'Amiga: l'esempio `amiga` di `hirahira_render` li disegna,\n\
-         # `hirahira_assets::amiga::masters` li legge.\n\
+        "# The masters of the Amiga flowers: the `amiga` example of `hirahira_render` draws them,\n\
+         # `hirahira_assets::amiga::masters` reads them.\n\
          format hirahira-amiga-masters {MASTERS_VERSION}\n\
          tile {SIDE}\n\
          supersampling {SUPER}\n\
-         pixels png rgba16 linear premultiplied\n"
+         pixels png rgba16 linear premultiplied\n\
+         sway {}\n",
+        sway.join(" ")
     );
     std::fs::write(out.join("masters.txt"), manifest)?;
     println!("{}", out.join("masters.txt").display());

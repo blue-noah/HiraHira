@@ -9,21 +9,29 @@
 //! **The colours** are chosen with k-means in Oklab ([`quantize::palette`]) over all the pixels
 //! drawn in the flower's six frames, outline included, weighted by how often they appear: a
 //! colour that covers many pixels pulls a centre towards itself. Each colour is rounded to 24
-//! bits, like the AGA registers, and each pixel takes the nearest colour of the bank.
+//! bits, like the AGA registers, and each pixel takes the nearest colour of the bank, in the sway
+//! frames too: they are the open flower turned a little, with its colours, and so they change
+//! neither the bank nor the six frames.
 //!
 //! **The flowers** come from a single function, [`flowers`], from the season's full-colour cells
 //! ([`Cells`], the intermediate file `cells/blossoms-<season>.png`): 40 × 40, with the mask, the
 //! halftones of the rim and the outline already decided. It is the boundary with the reduction of
 //! the masters, which can change without touching the choice of colours.
 //!
-//! **The file** `sprites-<season>.hhb` ([`encode`]): `HHBK`, the version, 2, the side of a cell,
-//! the flowers, the frames per flower and the words per plane of a row, as 16-bit big-endian;
-//! then the 15 RGB colours of each bank; then, flower after flower and frame after frame, the
-//! 16-bit length and the LZ stream ([`pack`]) of the frame: planar, for each row the four planes,
-//! each of [`WORDS`] words, and after the planes the extents of each row ([`extents`]). Planes 0
-//! and 1 go to the even sprite of the attached pair, 2 and 3 to the odd one. One stream per frame
-//! because the game unpacks only the frame it shows: all the flowers together do not fit in the
-//! Chip RAM of a stock A1200, and a whole flower at a time skips fields on the 68030.
+//! **The file** `sprites-<season>.hhb` ([`encode`]): `HHBK`, the version, [`VERSION`], the side
+//! of a cell, the flowers, the frames per flower ([`FRAMES`]) and the words per plane of a row, as
+//! 16-bit big-endian; then the 15 RGB colours of each bank; then, flower after flower and frame
+//! after frame, the 16-bit length and the LZ stream ([`pack`]) of the frame: planar, for each row
+//! the four planes, each of [`WORDS`] words, and after the planes the extents of each row
+//! ([`extents`]). Planes 0 and 1 go to the even sprite of the attached pair, 2 and 3 to the odd
+//! one. One stream per frame, so that the game can unpack each frame on its own.
+//!
+//! **The sway frames** come after all that, so the frames before them stay where they were in
+//! version 2, and a game that does not use them reads the file only up to there: the 16-bit number
+//! of sway frames per flower, the angle of each one, in degrees, as a signed 16-bit word (positive
+//! turns clockwise on the screen, like frames 4 and 5), and then their streams, flower after
+//! flower and angle after angle, as above. The frost does not fall with the pair: its sway frames
+//! are empty.
 //!
 //! **The extents** of a row are the first and the last pixel drawn, outline included: with them
 //! the game chooses, line by line, where the copper switches the sprite bank between the two
@@ -39,8 +47,8 @@ use super::quantize;
 pub const COLOURS: usize = 15;
 /// The flowers of a season: the six places and the frost.
 pub const FLOWERS: usize = COLUMNS as usize;
-/// The frames of a flower: open, open by 2/3 and by 1/3, bud, turned by 30° and by 60°.
-/// The frost has only the bud; its other frames are empty.
+/// The frames of a flower before the sway frames: open, open by 2/3 and by 1/3, bud, turned by
+/// 30° and by 60°. The frost has only the bud; its other frames are empty.
 pub const FRAMES: usize = ROWS as usize;
 /// The words of a plane in a row of a frame.
 pub const WORDS: usize = 3;
@@ -48,13 +56,13 @@ pub const WORDS: usize = 3;
 pub const PLANES: usize = 4;
 /// The k-means rounds after the median cut.
 pub const ROUNDS: usize = 12;
-/// The file version: 2 has the row extents in the streams.
-pub const VERSION: u16 = 2;
+/// The file version: 2 has the row extents in the streams, 3 the sway frames at the end.
+pub const VERSION: u16 = 3;
 /// The extents of an empty row: the first after the last.
 pub const EMPTY_ROW: [u8; 2] = [0xFF, 0];
 
 /// A flower at full colour depth: [`FRAMES`] frames of `side` × `side` pixels, row by row,
-/// `None` where nothing is drawn.
+/// `None` where nothing is drawn, and then the sway frames.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Flower {
     /// The side of a frame.
@@ -73,13 +81,14 @@ pub struct Banked {
 }
 
 /// The flowers of the season of `cells`, at full colour depth: the six places and the frost, one
-/// column each, flower and outline as they are in the cells.
+/// column each, flower and outline as they are in the cells, with all their rows, the sway frames
+/// too.
 #[must_use]
 pub fn flowers(cells: &Cells) -> Vec<Flower> {
     let side = usize::from(cells.cell);
     (0..COLUMNS)
         .map(|column| {
-            let frames = (0..ROWS)
+            let frames = (0..cells.rows())
                 .map(|row| cells.cell(column, row).into_iter().map(Pixel::colour).collect())
                 .collect();
             Flower { side, frames }
@@ -87,10 +96,11 @@ pub fn flowers(cells: &Cells) -> Vec<Flower> {
         .collect()
 }
 
-/// The bank of `flower`: at most [`COLOURS`] 24-bit colours, and each pixel in the nearest one.
+/// The bank of `flower`: at most [`COLOURS`] 24-bit colours, chosen on its first [`FRAMES`]
+/// frames, and each pixel of every frame in the nearest one.
 #[must_use]
 pub fn bank(flower: &Flower) -> Banked {
-    let shown: Vec<Lab> = flower.frames.iter().flatten().flatten().copied().collect();
+    let shown: Vec<Lab> = flower.frames.iter().take(FRAMES).flatten().flatten().copied().collect();
     let mut colours: Vec<Rgb> = quantize::palette(&shown, COLOURS, ROUNDS).into_iter().map(rgb_of).collect();
     colours.dedup();
     let labs: Vec<Lab> = colours.iter().map(|colour| lab(*colour)).collect();
@@ -146,9 +156,10 @@ pub fn extents(frame: &[u8], side: usize) -> Vec<u8> {
         .collect()
 }
 
-/// The `.hhb` file of the flowers `banked`, of side `side`.
+/// The `.hhb` file of the flowers `banked`, of side `side`, with the sway frames turned by
+/// `sway`, in degrees: those after the first [`FRAMES`] of each flower, empty if it lacks them.
 #[must_use]
-pub fn encode(banked: &[Banked], side: usize) -> Vec<u8> {
+pub fn encode(banked: &[Banked], side: usize, sway: &[i16]) -> Vec<u8> {
     let mut file = b"HHBK".to_vec();
     let count = |value: usize| u16::try_from(value).unwrap_or(u16::MAX);
     for value in [VERSION, count(side), count(banked.len()), count(FRAMES), count(WORDS)] {
@@ -159,14 +170,32 @@ pub fn encode(banked: &[Banked], side: usize) -> Vec<u8> {
             file.extend_from_slice(&flower.colours.get(slot).copied().unwrap_or_default());
         }
     }
-    for frame in banked.iter().flat_map(|flower| &flower.frames) {
-        let mut raw = planes(frame, side);
-        raw.extend(extents(frame, side));
-        let stream = pack(&raw);
-        file.extend(u16::try_from(stream.len()).unwrap_or(u16::MAX).to_be_bytes());
-        file.extend(stream);
+    let empty = vec![0; side * side];
+    for flower in banked {
+        for index in 0..FRAMES {
+            push_frame(&mut file, flower.frames.get(index).unwrap_or(&empty), side);
+        }
+    }
+    file.extend(count(sway.len()).to_be_bytes());
+    for angle in sway {
+        file.extend(angle.to_be_bytes());
+    }
+    for flower in banked {
+        for index in FRAMES..FRAMES + sway.len() {
+            push_frame(&mut file, flower.frames.get(index).unwrap_or(&empty), side);
+        }
     }
     file
+}
+
+/// Adds to `file` the stream of frame `frame`, of side `side`: its 16-bit length, then the
+/// planes and the row extents, packed.
+fn push_frame(file: &mut Vec<u8>, frame: &[u8], side: usize) {
+    let mut raw = planes(frame, side);
+    raw.extend(extents(frame, side));
+    let stream = pack(&raw);
+    file.extend(u16::try_from(stream.len()).unwrap_or(u16::MAX).to_be_bytes());
+    file.extend(stream);
 }
 
 #[cfg(test)]
@@ -212,6 +241,8 @@ mod tests {
         let frosted = &flowers[FLOWERS - 1];
         assert!(frosted.frames[usize::from(BUD)].iter().any(Option::is_some), "the frost's bud");
         assert!(frosted.frames[0].iter().all(Option::is_none), "the frost has only the bud");
+        let swaying = super::flowers(&Cells::with_rows(8, ROWS + 2));
+        assert!(swaying.iter().all(|flower| flower.frames.len() == FRAMES + 2), "and the sway frames");
     }
 
     #[test]
@@ -278,33 +309,61 @@ mod tests {
         assert_eq!(extents(&frame, 4), [1, 3, 0xFF, 0, 0xFF, 0, 0, 0]);
     }
 
+    /// The stream at `at` in `file`, unpacked for a frame of side 2: the planes and the extents,
+    /// and where the next stream starts.
+    fn stream(file: &[u8], at: usize) -> (Vec<u8>, usize) {
+        let length = usize::from(u16::from_be_bytes([file[at], file[at + 1]]));
+        let mut raw = vec![0xAA; 2 * PLANES * WORDS * 2 + 2 * 2];
+        assert_eq!(unpack(&file[at + 2..at + 2 + length], &mut raw), Some(raw.len()), "one stream per frame");
+        (raw, at + 2 + length)
+    }
+
     #[test]
     fn the_file_has_the_header_the_banks_and_the_packed_planes_with_the_extents() {
+        let turned = |pixel: u8| vec![pixel, 0, 0, pixel];
+        let mut sheet_and_sway = vec![vec![1, 2, 0, 1]; FRAMES];
+        sheet_and_sway.extend([turned(1), turned(2)]);
         let banked = vec![
-            Banked { colours: vec![[1, 2, 3], [4, 5, 6]], frames: vec![vec![1, 2, 0, 1]; FRAMES] },
+            Banked { colours: vec![[1, 2, 3], [4, 5, 6]], frames: sheet_and_sway },
             Banked { colours: vec![], frames: vec![vec![0; 4]; FRAMES] },
         ];
-        let file = encode(&banked, 2);
+        let file = encode(&banked, 2, &[-3, 6]);
         assert_eq!(&file[..4], b"HHBK");
         let words: Vec<u16> =
             file[4..14].chunks(2).map(|pair| u16::from_be_bytes([pair[0], pair[1]])).collect();
-        assert_eq!(words, [2, 2, 2, 6, 3]);
+        assert_eq!(words, [3, 2, 2, 6, 3]);
         assert_eq!(&file[14..20], &[1, 2, 3, 4, 5, 6]);
         assert!(file[20..14 + 2 * 45].iter().all(|byte| *byte == 0), "the free slots are black");
+        // The sheet's frames, as in version 2.
         let mut at = 14 + 2 * 45;
-        for frame in banked.iter().flat_map(|flower| &flower.frames) {
-            let length = usize::from(u16::from_be_bytes([file[at], file[at + 1]]));
-            let mut raw = vec![0xAA; 2 * PLANES * WORDS * 2 + 2 * 2];
-            assert_eq!(
-                unpack(&file[at + 2..at + 2 + length], &mut raw),
-                Some(raw.len()),
-                "one stream per frame"
-            );
+        for frame in banked.iter().flat_map(|flower| &flower.frames[..FRAMES]) {
+            let (raw, next) = stream(&file, at);
             let (planes_of, ends) = raw.split_at(2 * PLANES * WORDS * 2);
             assert_eq!(planes_of, planes(frame, 2));
             assert_eq!(ends, extents(frame, 2));
-            at += 2 + length;
+            at = next;
+        }
+        // The sway frames: how many, their angles, then flower after flower; those the flower
+        // lacks are empty.
+        assert_eq!(&file[at..at + 6], &[0, 2, 0xFF, 0xFD, 0, 6]);
+        at += 6;
+        for frame in [turned(1), turned(2), vec![0; 4], vec![0; 4]] {
+            let (raw, next) = stream(&file, at);
+            assert_eq!(raw, [planes(&frame, 2), extents(&frame, 2)].concat());
+            at = next;
         }
         assert_eq!(file.len(), at);
+    }
+
+    #[test]
+    fn the_bank_is_chosen_on_the_sheets_frames_and_the_sway_frames_take_it() {
+        let red = Some([0.6, 0.2, 0.1]);
+        let flower = Flower { side: 2, frames: vec![vec![red, None, None, red]; FRAMES] };
+        let mut swaying = flower.clone();
+        swaying.frames.push(vec![None, Some([0.62, 0.19, 0.1]), Some([0.3, -0.1, 0.0]), None]);
+        let (banked, swayed) = (bank(&flower), bank(&swaying));
+        assert_eq!(banked.colours, swayed.colours, "the sway frames do not change the bank");
+        assert_eq!(swayed.frames[..FRAMES], banked.frames[..]);
+        assert_eq!(swayed.frames[FRAMES], [0, 1, 1, 0], "they take the nearest of its colours");
     }
 }
