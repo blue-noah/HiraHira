@@ -1854,7 +1854,10 @@ impl World {
             self.petal_wait = self.petal_wait.saturating_sub(1);
             self.bar(display, overlay::bar::SPRITES);
             self.release_banks(display);
-            self.prepare_sprites(parity ^ 1, display);
+            // Only in the season change, and only if this field's chains did not arrive late: then
+            // the channels would still show the previous variants.
+            let ahead = self.fade != Fade::Still && !late;
+            self.prepare_sprites(parity ^ 1, display, ahead);
             self.prepared = Some(parity ^ 1);
             let prepared = self.eclock();
             if drawing {
@@ -2225,17 +2228,32 @@ impl World {
                 return;
             }
             self.release_banks(display);
-            self.prepare_sprites(next, display);
+            let ahead = self.fade != Fade::Still;
+            self.prepare_sprites(next, display, ahead);
             self.prepared = Some(next);
         }
     }
 
     /// The sprite chains for field `parity`: the falling pair, to the pixel, the squares and the
     /// petals.
-    fn prepare_sprites(&mut self, parity: u8, display: &mut Display) {
+    /// If `ahead`, the whole chains for a variant not shown are written at once, and after the
+    /// vertical blank only their pointers change: less to do before the sprites start. It pays
+    /// only in the season change, where with AROS the task wakes up as late as 40 lines after the
+    /// vertical blank. Elsewhere, on the stock A1200, copying ahead costs more than it saves:
+    /// it runs while the blitter draws, and some chains are copied again after a skipped field.
+    fn prepare_sprites(&mut self, parity: u8, display: &mut Display, ahead: bool) {
         self.prepare_pair(parity);
         self.place_banks(display);
         self.prepare_petals(parity);
+        if ahead {
+            let canvas = self.canvas.get();
+            for (index, (write, shown)) in canvas.writes.iter_mut().zip(&mut canvas.shown).enumerate() {
+                if let Some(variant) = shown.ahead(write) {
+                    display.write_ahead(index, variant, &canvas.chains[index]);
+                    *write = shown.written_ahead(write);
+                }
+            }
+        }
     }
 
     /// Puts the pair's banks prepared by [`World::prepare_pair`] into the copper program, and their
@@ -2443,7 +2461,9 @@ impl World {
                 chain.segment(origin, corner, &canvas.petal_strip, lines, parity, 0, false);
             }
             chain.end();
-            canvas.writes[PETALS] = Write::Full { variant: 0, content: None, control: (0, 0) };
+            // In turn in the two variants: the one not shown can be written before the vertical blank.
+            let variant = canvas.shown[PETALS].hidden_variant();
+            canvas.writes[PETALS] = Write::Full { variant, content: None, control: (0, 0) };
         } else {
             canvas.writes[PETALS] = canvas.shown[PETALS].plan(None, Content { image: 0, lines: (0, 0) });
         }

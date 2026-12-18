@@ -660,23 +660,9 @@ impl Display {
                         words.add(12).write_volatile(ctl);
                     }
                 }
-                Write::Full { .. } => {
-                    // Two words per write: half the Chip RAM accesses, which on the stock A1200 the
-                    // CPU shares with the screen DMA.
-                    let source = chain.words();
-                    let pairs = source.as_chunks::<2>().0;
-                    #[allow(clippy::cast_ptr_alignment, reason = "the variants start on 8 bytes")]
-                    let longs = words.cast::<u32>();
-                    for (at, &[high, low]) in pairs.iter().enumerate() {
-                        // SAFETY: the variant is in our Chip RAM, CHAIN_WORDS words long.
-                        unsafe { longs.add(at).write_volatile(u32::from(high) << 16 | u32::from(low)) };
-                    }
-                    if let Some(&last) = source.get(2 * pairs.len()) {
-                        // SAFETY: as above, the last word of an odd chain.
-                        unsafe { words.add(2 * pairs.len()).write_volatile(last) };
-                    }
-                }
-                Write::Keep | Write::Empty => {}
+                // SAFETY: the variant is in our Chip RAM, CHAIN_WORDS words long.
+                Write::Full { .. } => unsafe { copy_chain(words, chain) },
+                Write::Keep | Write::Empty | Write::Point { .. } => {}
             }
             if sprites.pointed[index] != target {
                 sprites.pointed[index] = target;
@@ -693,6 +679,20 @@ impl Display {
         let beam = Self::beam();
         let dummy = u32::from(sprites.origin.v) + u32::try_from(DUMMY_LINE).unwrap_or(0);
         (dummy..300).contains(&beam)
+    }
+
+    /// Writes chain `chain` of channel `index` into its variant `variant` before the vertical
+    /// blank, while the channel shows the other one ([`crate::sprites::Shown::ahead`]): after the
+    /// vertical blank only its pointer changes.
+    pub fn write_ahead(&mut self, index: usize, variant: u8, chain: &Chain<CHAIN_WORDS>) {
+        let Some(sprites) = &self.sprites else {
+            return;
+        };
+        #[allow(clippy::cast_ptr_alignment, reason = "AllocMem aligns to 8 bytes, the chains to 8")]
+        let words = sprites.chain(index, Target::Variant(variant)).cast::<u16>();
+        // SAFETY: the variant is in our Chip RAM, CHAIN_WORDS words long, and the DMA does not
+        // read it in this field.
+        unsafe { copy_chain(words, chain) };
     }
 
     /// The lines the beam has left before the dummy row of the sprites, after which the chains no
@@ -1271,4 +1271,25 @@ fn aga(gfx: Graphics) -> bool {
     let written = unsafe { gfx.get_dimensions(handle, buffer, 128, MODE) };
     // SAFETY: MaxDepth is in the bytes written.
     written > 18 && u32::from(unsafe { peek16(buffer, 16) }) >= DEPTH
+}
+
+/// Copies chain `chain` to `words`, two words per write: half the Chip RAM accesses, which on the
+/// stock A1200 the CPU shares with the screen DMA.
+///
+/// # Safety
+///
+/// `words` is a variant of ours in Chip RAM, CHAIN_WORDS words long, aligned to 4 bytes.
+unsafe fn copy_chain(words: *mut u16, chain: &Chain<CHAIN_WORDS>) {
+    let source = chain.words();
+    let pairs = source.as_chunks::<2>().0;
+    #[allow(clippy::cast_ptr_alignment, reason = "the variants start on 8 bytes")]
+    let longs = words.cast::<u32>();
+    for (at, &[high, low]) in pairs.iter().enumerate() {
+        // SAFETY: the caller guarantees the variant.
+        unsafe { longs.add(at).write_volatile(u32::from(high) << 16 | u32::from(low)) };
+    }
+    if let Some(&last) = source.get(2 * pairs.len()) {
+        // SAFETY: as above, the last word of an odd chain.
+        unsafe { words.add(2 * pairs.len()).write_volatile(last) };
+    }
 }

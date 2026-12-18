@@ -514,6 +514,12 @@ pub enum Write {
         /// `SPRxPOS` and `SPRxCTL`.
         control: (u16, u16),
     },
+    /// Only the pointer, to the variant, whose chain was written before the vertical blank
+    /// ([`Shown::written_ahead`]).
+    Point {
+        /// The variant.
+        variant: u8,
+    },
     /// The whole chain, prepared in our memory, in the variant.
     Full {
         /// The variant.
@@ -532,7 +538,9 @@ impl Write {
         match *self {
             Self::Keep => None,
             Self::Empty => Some(Target::Empty),
-            Self::Control { variant, .. } | Self::Full { variant, .. } => Some(Target::Variant(variant)),
+            Self::Control { variant, .. } | Self::Point { variant } | Self::Full { variant, .. } => {
+                Some(Target::Variant(variant))
+            }
         }
     }
 }
@@ -569,6 +577,37 @@ impl Shown {
         }
     }
 
+    /// The variant that `write` can be written into before the vertical blank, while the channel
+    /// shows the other one: the DMA does not read it in this field. Nothing for the variant shown,
+    /// or for a write that is not a whole chain.
+    #[must_use]
+    pub fn ahead(&self, write: &Write) -> Option<u8> {
+        match *write {
+            Write::Full { variant, .. } if self.target != Target::Variant(variant) => Some(variant),
+            _ => None,
+        }
+    }
+
+    /// Remembers whole chain `write`, written into its variant before the vertical blank: the
+    /// variant holds it from now, the channel points to it after the vertical blank with
+    /// [`Write::Point`], which this returns.
+    pub fn written_ahead(&mut self, write: &Write) -> Write {
+        let Write::Full { variant, content, control } = *write else {
+            return *write;
+        };
+        let index = usize::from(variant & 1);
+        self.contents[index] = content;
+        self.controls[index] = control;
+        Write::Point { variant }
+    }
+
+    /// The variant for a chain that changes every field: the one not shown, so that it can be
+    /// written before the vertical blank.
+    #[must_use]
+    pub fn hidden_variant(&self) -> u8 {
+        u8::from(self.target == Target::Variant(0))
+    }
+
     /// Remembers the write just made.
     pub fn apply(&mut self, write: &Write) {
         match *write {
@@ -578,6 +617,7 @@ impl Shown {
                 self.controls[usize::from(variant & 1)] = control;
                 self.target = Target::Variant(variant);
             }
+            Write::Point { variant } => self.target = Target::Variant(variant),
             Write::Full { variant, content, control } => {
                 let index = usize::from(variant & 1);
                 self.contents[index] = content;
@@ -1340,6 +1380,40 @@ mod tests {
             Shown::NEW.plan(Some(&shifted), Content { image: 1, lines: (0, 40) }).target(),
             Some(Target::Variant(0))
         );
+    }
+
+    #[test]
+    fn a_whole_chain_for_the_variant_not_shown_is_written_ahead_and_then_only_pointed_at() {
+        let content = Content { image: 1, lines: (0, 40) };
+        let at = |top| Placement::of(Origin::PAL, (64, top), 0..40, 0, false).unwrap();
+        let mut shown = Shown::NEW;
+        let first = shown.plan(Some(&at(40)), content);
+        assert_eq!(shown.ahead(&first), None, "variant 0 is the one shown");
+        shown.apply(&first);
+        let other = shown.plan(Some(&at(41)), content);
+        assert_eq!(shown.ahead(&other), Some(1));
+        let point = shown.written_ahead(&other);
+        assert_eq!(point, Write::Point { variant: 1 });
+        assert_eq!(point.target(), Some(Target::Variant(1)));
+        // Before the pointer moves the variant already holds the chain: a new plan only moves it.
+        assert_eq!(
+            shown.plan(Some(&at(41)), content),
+            Write::Control { variant: 1, control: at(41).control }
+        );
+        shown.apply(&point);
+        assert_eq!(shown.plan(Some(&at(41)), content), Write::Keep);
+        assert_eq!(shown.ahead(&Write::Control { variant: 0, control: (0, 0) }), None);
+        assert_eq!(shown.written_ahead(&Write::Keep), Write::Keep);
+    }
+
+    #[test]
+    fn a_chain_that_changes_every_field_takes_the_variant_not_shown() {
+        let mut shown = Shown::NEW;
+        assert_eq!(shown.hidden_variant(), 1);
+        shown.apply(&Write::Point { variant: 1 });
+        assert_eq!(shown.hidden_variant(), 0);
+        shown.apply(&Write::Empty);
+        assert_eq!(shown.hidden_variant(), 0);
     }
 
     #[test]
