@@ -68,7 +68,8 @@ struct Flight {
     y: f32,
     scale: f32,
     age: u16,
-    /// In how many ticks the peel goes from [`Bloom::DETACHED`] to 1.
+    /// The peel when the gust left it, and in how many ticks it goes from there to 1.
+    from: f32,
     life: f32,
     /// It is a blossom of the previous season (ADR 0018).
     previous: bool,
@@ -80,7 +81,7 @@ impl Flight {
     }
 
     fn sprite(&self, time: f32, alpha: f32) -> Sprite {
-        let peel = between((Bloom::DETACHED, 1.0), ((f32::from(self.age) + alpha) / self.life).min(1.0));
+        let peel = between((self.from, 1.0), ((f32::from(self.age) + alpha) / self.life).min(1.0));
         let sprite =
             Sprite { previous: self.previous, ..Sprite::new(self.image, self.x, self.y).scaled(self.scale) };
         // Frost stays still as in the field; blossoms keep breathing, swaying and fluttering.
@@ -161,16 +162,17 @@ impl Particles {
     }
 
     /// The wind has carried away the blossom or frost `image` of the cell `position`, centred at
-    /// (x, y) and of size `scale`: its petals finish coming off and fly away in `life` ticks.
+    /// (x, y), of size `scale` and stripped as far as the peel `from`: its petals finish coming off
+    /// and fly away in `life` ticks.
     pub(crate) fn blow(
         &mut self,
         image: Image,
         position: Position,
         (x, y): (f32, f32),
-        scale: f32,
+        (scale, from): (f32, f32),
         life: f32,
     ) {
-        self.flights.push(Flight { image, position, x, y, scale, age: 0, life, previous: false });
+        self.flights.push(Flight { image, position, x, y, scale, age: 0, from, life, previous: false });
     }
 
     /// A blossom of the ending season, centred at (x, y), lets a petal go in the wind that
@@ -318,7 +320,7 @@ mod tests {
     #[test]
     fn a_blown_blossom_keeps_flying_from_where_the_gust_left_it_until_it_is_gone() {
         let mut particles = Particles::default();
-        particles.blow(Image::Blossom(Variety::Second), at(2, 3), (2.5, 3.5), 1.12, 4.0);
+        particles.blow(Image::Blossom(Variety::Second), at(2, 3), (2.5, 3.5), (1.12, Bloom::DETACHED), 4.0);
         let start = particles.sprites(1.0, 0.0).next().unwrap();
         assert_eq!(start.image, Image::Blossom(Variety::Second));
         assert!(close(start.x, 2.5) && close(start.y, 3.5));
@@ -342,7 +344,7 @@ mod tests {
     #[test]
     fn blown_frost_keeps_still_while_its_scales_fly_away() {
         let mut particles = Particles::default();
-        particles.blow(Image::Frost, at(2, 3), (2.5, 3.5), 1.12, 4.0);
+        particles.blow(Image::Frost, at(2, 3), (2.5, 3.5), (1.12, Bloom::DETACHED), 4.0);
         let start = particles.sprites(1.0, 0.0).next().unwrap();
         assert_eq!(start.image, Image::Frost);
         assert!(close(start.scale_x, 1.12) && close(start.scale_y, 1.12) && close(start.rotation, 0.0));
@@ -367,7 +369,7 @@ mod tests {
     #[test]
     fn what_is_still_flying_when_the_season_changes_stays_of_the_old_season() {
         let mut particles = burst(Cell::Blossom(Variety::First));
-        particles.blow(Image::Blossom(Variety::Second), at(2, 3), (2.5, 3.5), 1.12, 4.0);
+        particles.blow(Image::Blossom(Variety::Second), at(2, 3), (2.5, 3.5), (1.12, Bloom::DETACHED), 4.0);
         assert!(particles.sprites(0.0, 0.0).all(|sprite| !sprite.previous));
         particles.retire();
         assert!(particles.sprites(0.0, 0.0).all(|sprite| sprite.previous));

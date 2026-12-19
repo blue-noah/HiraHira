@@ -414,14 +414,38 @@ fn blossoms(scene: &Scene) -> Vec<Sprite> {
     scene.sprites.iter().copied().filter(|sprite| matches!(sprite.image, Image::Blossom(_))).collect()
 }
 
+/// Rules with the gusts of the real game.
+fn real_gusts() -> Rules {
+    let real = Rules::default().timing;
+    Rules {
+        timing: Timing { clear_ticks: real.clear_ticks, sweep_ticks: real.sweep_ticks, ..rules().timing },
+        ..rules()
+    }
+}
+
+/// The blossom drawn in the cell (0, `row`), resting or blown.
+fn in_column_zero(session: &Session, row: u8) -> Sprite {
+    let y = f32::from(row) + 0.5;
+    blossoms(&session.scene())
+        .into_iter()
+        .find(|sprite| close(sprite.x, 0.5) && (sprite.y - y).abs() < 0.2)
+        .unwrap()
+}
+
+/// Until `ticks` ticks of the gust in progress have gone by.
+fn into_gust(session: &mut Session, ticks: u16) {
+    until(session, Buttons::NONE, |session| session.game().progress().elapsed == ticks);
+}
+
 #[test]
-fn blown_blossoms_charge_then_peel_petal_after_petal_and_keep_flying_after_the_gust() {
-    // A gust as long as in the real rules: when it ends, the landing bounce is over.
-    let mut session = session_with(Rules { timing: Timing { clear_ticks: 40, ..rules().timing }, ..rules() });
+fn a_group_lights_up_together_then_bursts_one_blossom_after_the_other_from_the_last_to_land() {
+    // Given four blossoms in a column, the top two landed last,
+    let mut session = session_with(real_gusts());
     drop_at(&mut session, 0, 0);
     drop_at(&mut session, 0, 0);
     until(&mut session, Buttons::NONE, |session| matches!(session.game().phase(), Phase::Clearing(_)));
-    until(&mut session, Buttons::NONE, |session| expected_fall(session, 0.0) > CHARGE * 0.8);
+    // when the wind comes, at first they all charge with light and swell together,
+    into_gust(&mut session, 5);
     let scene = session.scene();
     let charging: Vec<_> = scene.sprites.iter().filter(|sprite| sprite.light > 0.2).collect();
     assert_eq!(charging.len(), 4, "first they charge with light");
@@ -430,13 +454,21 @@ fn blown_blossoms_charge_then_peel_petal_after_petal_and_keep_flying_after_the_g
     assert!(charging.iter().all(|sprite| close(sprite.bloom.peel, 0.0) && sprite.bloom.flutter.is_some()));
     assert_eq!(count(&scene, |image| image == Image::Bridge), 0);
 
-    until(&mut session, Buttons::NONE, |session| expected_fall(session, 0.0) > CHARGE);
-    let gust = (expected_fall(&session, 0.0) - CHARGE) / (1.0 - CHARGE);
-    let blown = blossoms(&session.scene());
-    assert_eq!(blown.len(), 4);
-    assert!(blown.iter().all(|sprite| close(sprite.x, 0.5)), "the blossom stays, the petals fly");
-    assert!(blown.iter().all(|sprite| close(sprite.bloom.peel, Bloom::DETACHED * gust)));
-    assert!(blown.iter().all(|sprite| sprite.light < CHARGE_LIGHT), "the light fades in flight");
+    // then they burst one after the other: first the lower of the last pair, where the group was
+    // completed, then its neighbours, the lower first, and the farthest last, 4 ticks apart, each
+    // letting go of its petals in 18 ticks.
+    let pace = GustPace::of(36);
+    into_gust(&mut session, 12);
+    let peel = |session: &Session, row| in_column_zero(session, row).bloom.peel;
+    let expected = |start: f32| (Bloom::DETACHED * (12.0 - start) / f32::from(pace.burst)).max(0.0);
+    for (row, start) in [(2, 6.0), (1, 10.0), (3, 14.0), (0, 18.0)] {
+        assert!(close(peel(&session, row), expected(start)), "row {row}: {}", peel(&session, row));
+    }
+    assert!(
+        in_column_zero(&session, 2).light < in_column_zero(&session, 3).light,
+        "the light fades in flight"
+    );
+    assert!(in_column_zero(&session, 2).x > 0.4, "the blossom stays, the petals fly");
 
     // The last instant of the gust and the first one after are the same drawing.
     until(&mut session, Buttons::NONE, |session| {
@@ -455,29 +487,100 @@ fn blown_blossoms_charge_then_peel_petal_after_petal_and_keep_flying_after_the_g
         assert!((after.scale_x - before.scale_x).abs() < 1e-3);
         assert!((after.rotation - before.rotation).abs() < 1e-3);
         assert!((after.bloom.peel - before.bloom.peel).abs() < 1e-3, "{before:?} → {after:?}");
-        assert!(close(after.bloom.peel, Bloom::DETACHED) && close(after.light, 0.0));
+        assert!(after.bloom.peel >= Bloom::DETACHED - 1e-4, "every petal has come off as the gust ends");
+        assert!(close(after.light, 0.0) && close(before.light, 0.0));
     }
     let scene = session.scene();
     assert_eq!(count(&scene, |image| matches!(image, Image::Petal(..) | Image::Sparkle)), 0, "no atlas");
 
-    // The flight finishes the peeling at the same pace as the gust: 40 × 26/36 × 0.55/0.45 ticks.
+    // The flights finish at the same pace: the last blossom in 18 × 0.55/0.45 = 22 ticks, and one
+    // more for the tick it reaches the end; before the cascade it took 32, so the clear is over
+    // sooner too.
     let peeling = |session: &Session| blossoms(&session.scene()).iter().any(|sprite| sprite.bloom.peel > 0.0);
     let mut flight = 0;
     while peeling(&session) {
         tick(&mut session, Buttons::NONE);
         flight += 1;
     }
-    assert_eq!(flight, 36);
+    assert_eq!(flight, 23);
+}
+
+#[test]
+fn the_cascade_looks_the_same_at_any_frame_rate() {
+    let start = || {
+        let mut session = session_with(real_gusts());
+        drop_at(&mut session, 0, 0);
+        drop_at(&mut session, 0, 0);
+        until(&mut session, Buttons::NONE, |session| matches!(session.game().phase(), Phase::Clearing(_)));
+        session
+    };
+    // Given the same gust drawn at 144 frames per second and at 60,
+    let (mut fast, mut slow) = (start(), start());
+    let frame = Duration::from_nanos(1_000_000_000 / 144);
+    for _ in 0..36 {
+        fast.advance(frame, Buttons::NONE);
+    }
+    for _ in 0..15 {
+        tick(&mut slow, Buttons::NONE);
+    }
+    // a quarter of a second later the blossoms are the same, petal by petal.
+    let (fast, slow) = (blossoms(&fast.scene()), blossoms(&slow.scene()));
+    assert_eq!(fast.len(), slow.len());
+    assert!(fast.iter().any(|sprite| sprite.bloom.peel > 0.0));
+    for (fast, slow) in fast.iter().zip(&slow) {
+        assert!((fast.bloom.peel - slow.bloom.peel).abs() < 1e-4, "{fast:?} {slow:?}");
+        assert!((fast.light - slow.light).abs() < 1e-4);
+    }
+}
+
+#[test]
+fn the_sweep_bursts_as_a_wave_of_wind_with_few_blossoms_at_a_time() {
+    // Given a column filled to the top and the sweep of the real game,
+    let mut session = session_with(Rules { group_size: 99, ..real_gusts() });
+    until(&mut session, Buttons::SOFT_DROP, |session| session.game().phase() == Phase::Sweeping);
+    let visible = |sprite: &Sprite| sprite.y < f32::from(hirahira_core::VISIBLE_ROWS);
+    let field = blossoms(&session.scene()).into_iter().filter(visible).count();
+    assert_eq!(field, 12);
+    // when the wind crosses it,
+    let mut burst: Vec<u32> = Vec::new();
+    let mut most_in_a_tick = 0;
+    for tick_of_sweep in 0..90 {
+        let scene = session.scene();
+        let mut new = 0;
+        for sprite in blossoms(&scene).into_iter().filter(|sprite| visible(sprite) && sprite.bloom.peel > 0.0)
+        {
+            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "rows of the field")]
+            let row = sprite.y as u32;
+            if !burst.contains(&row) {
+                burst.push(row);
+                new += 1;
+            }
+        }
+        most_in_a_tick = most_in_a_tick.max(new);
+        if tick_of_sweep < 89 {
+            tick(&mut session, Buttons::NONE);
+        }
+    }
+    // every blossom bursts, exactly once, from the top down,
+    assert_eq!(burst, (0..12).rev().collect::<Vec<_>>());
+    // and never two in the same tick: before the cascade the twelve burst together.
+    assert_eq!(most_in_a_tick, 1);
+    // In the middle of the field the wind passes early: when the sweep ends, every petal of
+    // the column has already flown away, and nothing is left to fly on.
+    until(&mut session, Buttons::NONE, |session| session.events().contains(&Event::SeasonChanged));
+    assert!(blossoms(&session.scene()).iter().all(|sprite| close(sprite.bloom.peel, 0.0)));
 }
 
 #[test]
 fn every_link_of_a_chain_charges_brighter() {
     let still = Sprite::new(Image::Blossom(Variety::First), 0.5, 0.5);
-    let first = blown(still, CHARGE * 0.99, 1);
-    let third = blown(still, CHARGE * 0.99, 3);
+    let pace = GustPace::of(36);
+    let burst = (Burst { light: 0, start: 6 }, pace);
+    let first = blown(still, 5.9, burst, 1);
+    let third = blown(still, 5.9, burst, 3);
     assert!(third.light > first.light * 1.4, "{} → {}", first.light, third.light);
-    assert!(blown(still, CHARGE * 0.99, 9).light <= 1.0);
-    assert!(close(blown(still, 1.0, 3).light, 0.0));
+    assert!(blown(still, 5.9, burst, 9).light <= 1.0);
+    assert!(close(blown(still, 24.0, burst, 3).light, 0.0));
 }
 
 #[test]
@@ -489,11 +592,97 @@ fn a_blown_blossom_keeps_breathing_swaying_and_quivering_but_loses_its_shine() {
         bloom: Bloom { flutter: Some(3.0), shine: Some(0.5), ..Bloom::OPEN },
         ..Sprite::new(Image::Blossom(Variety::First), 0.5, 0.5)
     };
-    let charged = blown(still, CHARGE, 1);
+    let burst = (Burst { light: 0, start: 6 }, GustPace::of(36));
+    let charged = blown(still, 6.0, burst, 1);
     assert!(close(charged.scale_x, 1.1 * (1.0 + CHARGE_GROWTH)) && close(charged.scale_y, 0.9 * 1.12));
     assert!(close(charged.rotation, 0.05) && charged.bloom.flutter == Some(3.0));
     assert!(charged.bloom.shine.is_none() && close(charged.bloom.peel, 0.0));
-    assert!(close(blown(still, 1.0, 1).bloom.peel, Bloom::DETACHED), "every petal gone at gust end");
+    assert!(
+        close(blown(still, 24.0, burst, 1).bloom.peel, Bloom::DETACHED),
+        "every petal gone after its burst"
+    );
+    assert!(close(blown(still, 200.0, burst, 1).bloom.peel, 1.0), "and never beyond");
+}
+
+#[test]
+fn a_blossom_the_wind_has_not_reached_yet_rests() {
+    let still = Sprite::new(Image::Blossom(Variety::First), 0.5, 0.5);
+    let waiting = (Burst { light: 20, start: 26 }, GustPace::of(36));
+    assert_eq!(blown(still, 19.5, waiting, 1), still);
+    assert!(blown(still, 20.5, waiting, 1).light > 0.0);
+    let instant = (Burst { light: 0, start: 0 }, GustPace::of(4));
+    assert!(close(blown(still, 0.0, instant, 1).light, CHARGE_LIGHT), "with no charge, at once");
+}
+
+#[test]
+fn the_reference_game_is_the_same_with_the_cascade() {
+    // The reference game of ADR 0025: seed 2026, 20 000 ticks, buttons from a xorshift with seed
+    // 11, played here by a session with all its animations. The cascade is only drawing: the core
+    // leaves the fingerprint 8007f19c, the same as on the Amiga.
+    let mut session = Session::new(Rules::default(), 2026, japan(0)).unwrap();
+    let mut state: u32 = 11;
+    let mut fingerprint = Fingerprint(0x811C_9DC5);
+    for _ in 0..20_000 {
+        state ^= state << 13;
+        state ^= state >> 17;
+        state ^= state << 5;
+        session.advance(TICK, Buttons::from_bits(state.to_le_bytes()[0]));
+        for event in session.events() {
+            core::hash::Hash::hash(event, &mut fingerprint);
+        }
+    }
+    // The field column by column, then score and pieces, as `seal` does.
+    for column in 0..COLUMNS {
+        for row in 0..ROWS {
+            let position = Position::new(Column::new(column).unwrap(), Row::new(row).unwrap());
+            core::hash::Hash::hash(&session.game().board().cell(position), &mut fingerprint);
+        }
+    }
+    core::hash::Hasher::write_u32(&mut fingerprint, session.game().score());
+    core::hash::Hasher::write_u32(&mut fingerprint, session.game().pieces());
+    assert_eq!(core::hash::Hasher::finish(&fingerprint), 0x8007_F19C);
+}
+
+#[test]
+fn the_fingerprint_takes_bytes_like_any_other_integer() {
+    let (mut bytes, mut integer) = (Fingerprint(1), Fingerprint(1));
+    core::hash::Hasher::write(&mut bytes, &[7, 9]);
+    core::hash::Hasher::write_u8(&mut integer, 7);
+    core::hash::Hasher::write_u64(&mut integer, 9);
+    assert_eq!(bytes.0, integer.0);
+}
+
+/// 32-bit FNV-1a, every integer as 8 little-endian bytes, as in `amiga/rust-core`.
+struct Fingerprint(u32);
+
+impl core::hash::Hasher for Fingerprint {
+    fn finish(&self) -> u64 {
+        u64::from(self.0)
+    }
+
+    fn write(&mut self, bytes: &[u8]) {
+        for byte in bytes {
+            self.write_u64(u64::from(*byte));
+        }
+    }
+
+    fn write_u64(&mut self, value: u64) {
+        for byte in value.to_le_bytes() {
+            self.0 = (self.0 ^ u32::from(byte)).wrapping_mul(0x0100_0193);
+        }
+    }
+
+    fn write_u8(&mut self, value: u8) {
+        self.write_u64(u64::from(value));
+    }
+
+    fn write_u32(&mut self, value: u32) {
+        self.write_u64(u64::from(value));
+    }
+
+    fn write_isize(&mut self, value: isize) {
+        self.write_u64(i64::try_from(value).unwrap().cast_unsigned());
+    }
 }
 
 #[test]
@@ -567,7 +756,7 @@ fn a_blown_blossom_in_the_hidden_row_does_not_peel_above_the_garden() {
 }
 
 #[test]
-fn frost_bursts_into_petals_and_a_sparkle_when_the_gust_ends() {
+fn frost_bursts_into_petals_and_a_sparkle_at_its_turn_in_the_cascade() {
     let frost = Frost { enabled: true, every_pieces: 1, count: 6 };
     let mut session = session_with(Rules { group_size: 3, frost, ..rules() });
     drop_at(&mut session, 0, 0);
@@ -581,7 +770,7 @@ fn frost_bursts_into_petals_and_a_sparkle_when_the_gust_ends() {
         scene.sprites.iter().filter(|sprite| sprite.image == Image::Frost && sprite.bloom.peel > 0.0);
     let flying: Vec<_> = flying.collect();
     assert_eq!(flying.len(), 2, "the ice scales finish their flight");
-    assert!(flying.iter().all(|sprite| close(sprite.bloom.peel, Bloom::DETACHED)));
+    assert!(flying.iter().all(|sprite| sprite.bloom.peel >= Bloom::DETACHED - 1e-4));
 }
 
 #[test]
@@ -610,7 +799,8 @@ fn frost_next_to_a_blown_group_melts() {
     until(&mut session, Buttons::NONE, |session| matches!(session.game().phase(), Phase::Clearing(_)));
     tick(&mut session, Buttons::NONE);
     assert!(frost(&session).iter().filter(|sprite| sprite.light > 0.0).count() == 2, "it charges with light");
-    until(&mut session, Buttons::NONE, |session| frost(session).iter().any(|sprite| sprite.bloom.peel > 0.0));
+    let melting = |session: &Session| frost(session).iter().filter(|sprite| sprite.bloom.peel > 0.0).count();
+    until(&mut session, Buttons::NONE, |session| melting(session) == 2);
     let melting = frost(&session);
     assert_eq!(melting.iter().filter(|sprite| sprite.bloom.peel > 0.0).count(), 2);
     assert_eq!(melting.iter().filter(|sprite| sprite.bloom == Bloom::OPEN).count(), 4);
@@ -636,12 +826,15 @@ fn a_full_garden_is_swept_away_into_the_next_season() {
     assert!(same(scene.background.tint, season_tint(japan(0))));
     let flying = blossoms(&scene);
     assert_eq!(flying.len(), 12, "the blossoms of the gust finish peeling");
-    assert!(flying.iter().all(|sprite| close(sprite.bloom.peel, Bloom::DETACHED)));
-    let gust = f32::from(rules().timing.sweep_ticks) * (1.0 - CHARGE);
+    assert!(flying.iter().all(|sprite| sprite.bloom.peel >= Bloom::DETACHED - 1e-4));
+    let most = |session: &Session| {
+        blossoms(&session.scene()).iter().map(|sprite| sprite.bloom.peel).fold(0.0, f32::max)
+    };
+    let before = most(&session);
     tick(&mut session, Buttons::NONE);
-    tick(&mut session, Buttons::NONE);
-    let peel = blossoms(&session.scene()).iter().map(|sprite| sprite.bloom.peel).fold(0.0, f32::max);
-    assert!(close(peel, Bloom::DETACHED * (1.0 + 2.0 / gust)), "at the same pace as the gust: {peel}");
+    let burst = f32::from(GustPace::of(rules().timing.clear_ticks).burst);
+    let peel = most(&session);
+    assert!(close(peel, before + Bloom::DETACHED / burst), "at the same pace as the gust: {peel}");
 
     for _ in 0..SEASON_FADE_TICKS {
         tick(&mut session, Buttons::NONE);

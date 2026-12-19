@@ -2,6 +2,7 @@
 //! fixed ticks and translates it into a scene to draw, with the animations; recognises on-screen
 //! gestures and translates them into buttons. Knows nothing about windows, GPU or audio (ADR 0002).
 
+mod cascade;
 mod gestures;
 mod high_scores;
 mod menu;
@@ -16,6 +17,7 @@ mod settings;
 mod title;
 mod touch_pad;
 
+pub use cascade::{Burst, Cascade, GustPace};
 pub use gestures::{Direction, Finger, Gesture, Gestures, HOLD_TIME, TAP_SLOP, TAP_TIME, Touch};
 pub use high_scores::{
     Entry, HighScores, INITIALS, Initials, InitialsEntry, LETTERS, ROWS, ScoresStore, Table,
