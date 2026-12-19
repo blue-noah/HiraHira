@@ -325,6 +325,28 @@ pub fn time_ponds(
     Ok(times)
 }
 
+/// How long the GPU takes to draw each of the `scenes` in turn, at `width` × `height` pixels,
+/// waiting for every frame to be finished: to measure the cost of the game's animations, such as
+/// the petals of a chain. Returns the time of every frame, the first one, which prepares the
+/// pipelines, included.
+///
+/// # Errors
+///
+/// See [`Error`].
+#[cfg(not(target_arch = "wasm32"))]
+pub fn time_scenes(scenes: &[Scene], width: u32, height: u32) -> Result<Vec<Duration>, Error> {
+    let (mut painter, target) = offscreen((&crate::bundled::Bundled, crate::rig::catalogue), width, height)?;
+    let view = target.create_view(&wgpu::TextureViewDescriptor::default());
+    let mut times = Vec::with_capacity(scenes.len());
+    for scene in scenes {
+        let start = std::time::Instant::now();
+        painter.paint(scene, None, (None, None, None), &view, width, height);
+        let _ = painter.device.poll(wgpu::PollType::Wait { submission_index: None, timeout: None });
+        times.push(start.elapsed());
+    }
+    Ok(times)
+}
+
 /// A painter with every painting of `gallery` hung, and a texture of `width` × `height` pixels to
 /// paint in and read back.
 #[cfg(not(target_arch = "wasm32"))]
