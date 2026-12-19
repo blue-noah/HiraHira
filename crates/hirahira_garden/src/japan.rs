@@ -136,7 +136,11 @@ const ASEBI: Flower = Flower {
     source: "https://ja.wikipedia.org/wiki/アセビ",
 };
 
-const SAKURA_STAMEN: Palette = Palette::plain([206, 92, 132], [226, 118, 156]);
+/// The stamens of the Somei-yoshino: their filaments, and the centre of the flower, redden as it
+/// ages.
+const SAKURA_STAMEN: Palette = Palette::plain([190, 52, 96], [212, 82, 122]);
+/// The anthers, pale yellow.
+const SAKURA_ANTHER: Palette = Palette::plain([238, 210, 140], [250, 230, 170]);
 
 const SAKURA: Flower = Flower {
     name: "sakura",
@@ -144,14 +148,15 @@ const SAKURA: Flower = Flower {
     species: "Prunus × yedoensis ‘Somei-yoshino’",
     silhouette: Silhouette::RoundStar,
     rig: Rig {
-        palette: Palette { base: [206, 92, 138], middle: [232, 152, 186], tip: [255, 206, 226] },
+        // Almost white at full bloom, only blushed, with the base of the petals rosy.
+        palette: Palette { base: [204, 88, 132], middle: [230, 162, 188], tip: [255, 244, 247] },
         whorls: &[
             Whorl::petals(Shape::Notched, 5, 0.0, 1.0, 0.74),
             specks(Shape::Filament, 5, 0.16, 0.0, 0.32, 0.11, SAKURA_STAMEN),
             specks(Shape::Filament, 4, 0.66, 0.0, 0.25, 0.14, SAKURA_STAMEN),
-            specks(Shape::Dot, 5, 0.16, 0.32, 0.045, 1.0, SAKURA_STAMEN),
-            specks(Shape::Dot, 4, 0.66, 0.25, 0.045, 1.0, SAKURA_STAMEN),
-            Whorl::centre(Shape::Dot, 1, 0.0, 0.08, 1.0, SAKURA_STAMEN),
+            specks(Shape::Dot, 5, 0.16, 0.32, 0.045, 1.0, SAKURA_ANTHER),
+            specks(Shape::Dot, 4, 0.66, 0.25, 0.045, 1.0, SAKURA_ANTHER),
+            Whorl::centre(Shape::Dot, 1, 0.0, 0.08, 1.0, Palette::plain([168, 34, 74], [190, 52, 92])),
         ],
     },
     source: "https://ja.wikipedia.org/wiki/ソメイヨシノ",
@@ -482,18 +487,27 @@ const HAGI: Flower = Flower {
     rig: Rig {
         palette: Palette { base: [109, 32, 115], middle: [162, 84, 167], tip: [200, 136, 204] },
         whorls: &[
-            // An arching branch with small round leaves and small flame-shaped flowers along the
-            // whole arch, right and left, tilted towards the tip.
+            // An arching branch with small flame-shaped flowers along the whole arch, right and
+            // left, tilted towards the tip, and trifoliate leaves.
             Whorl::single(Shape::Filament, [-0.8, -0.95], 0.039, 0.697, 0.05, Fill::Plain(HAGI_STEM)),
             Whorl::single(Shape::Filament, [-0.63, -0.274], 0.089, 0.488, 0.05, Fill::Plain(HAGI_STEM)),
             Whorl::single(Shape::Filament, [-0.37, 0.139], 0.158, 0.381, 0.05, Fill::Plain(HAGI_STEM)),
             Whorl::single(Shape::Filament, [-0.05, 0.346], 0.23, 0.404, 0.05, Fill::Plain(HAGI_STEM)),
             Whorl::single(Shape::Filament, [0.351, 0.398], 0.288, 0.617, 0.05, Fill::Plain(HAGI_STEM)),
-            painted(Shape::Round, [-0.722, -0.553], 0.241, 0.42, 0.66, LEAF),
-            painted(Shape::Round, [-0.537, -0.086], -0.117, 0.42, 0.66, LEAF),
-            painted(Shape::Round, [-0.272, 0.225], 0.346, 0.4, 0.66, LEAF),
-            painted(Shape::Round, [0.118, 0.388], 0.026, 0.36, 0.66, LEAF),
-            painted(Shape::Round, [0.554, 0.371], 0.481, 0.32, 0.66, LEAF),
+            // Three leaves, each of three round leaflets, the terminal one the largest, on stalks
+            // that reach under the arch; the leaflets come before their stalks.
+            painted(Shape::Round, [-0.525, -0.596], 0.16, 0.238, 0.6, LEAF),
+            painted(Shape::Round, [-0.525, -0.596], 0.5, 0.238, 0.6, LEAF),
+            painted(Shape::Round, [-0.525, -0.596], 0.33, 0.34, 0.6, LEAF),
+            painted(Shape::Round, [-0.147, -0.146], 0.26, 0.224, 0.6, LEAF),
+            painted(Shape::Round, [-0.147, -0.146], 0.6, 0.224, 0.6, LEAF),
+            painted(Shape::Round, [-0.147, -0.146], 0.43, 0.32, 0.6, LEAF),
+            painted(Shape::Round, [0.339, 0.046], 0.38, 0.21, 0.6, LEAF),
+            painted(Shape::Round, [0.339, 0.046], 0.72, 0.21, 0.6, LEAF),
+            painted(Shape::Round, [0.339, 0.046], 0.55, 0.3, 0.6, LEAF),
+            Whorl::single(Shape::Filament, [-0.7, -0.5], 0.33, 0.2, 0.04, Fill::Plain(HAGI_STEM)),
+            Whorl::single(Shape::Filament, [-0.3, 0.18], 0.43, 0.36, 0.04, Fill::Plain(HAGI_STEM)),
+            Whorl::single(Shape::Filament, [0.45, 0.388], 0.55, 0.36, 0.04, Fill::Plain(HAGI_STEM)),
             one(Shape::Pointed, [-0.765, -0.743], 0.161, 0.319, 0.66),
             one(Shape::Pointed, [-0.765, -0.743], -0.099, 0.319, 0.66),
             one(Shape::Pointed, [-0.67, -0.38], 0.233, 0.354, 0.66),
@@ -628,16 +642,16 @@ const SUISEN: Flower = Flower {
         whorls: &[
             Whorl::petals(Shape::Pointed, 3, 0.5, 0.9, 0.7),
             Whorl::petals(Shape::Pointed, 3, 0.0, 0.95, 0.7),
-            // The small yellow corona in the centre of the white star.
+            // The small corona in the centre of the white star: a deep yellow cup, darker inside.
             painted(
                 Shape::Dot,
                 [0.0, 0.0],
                 0.0,
                 0.3,
                 1.0,
-                Palette { base: [226, 150, 20], middle: [250, 196, 48], tip: [255, 226, 120] },
+                Palette { base: [222, 160, 0], middle: [248, 200, 24], tip: [255, 224, 92] },
             ),
-            dot([0.0, 0.0], 0.17, Palette::plain([232, 132, 22], [244, 160, 40])),
+            dot([0.0, 0.0], 0.17, Palette::plain([220, 160, 0], [234, 180, 14])),
             specks(Shape::Dot, 3, 0.0, 0.07, 0.035, 1.0, Palette::plain([250, 214, 90], [255, 232, 140])),
         ],
     },

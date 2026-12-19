@@ -544,14 +544,16 @@ const HAGI_CATALOGUE: &Rig = flower(2, 5);
 const HAGI_STEM: Palette = colours(HAGI_CATALOGUE, 0);
 const HAGI_LEAF: Palette = colours(HAGI_CATALOGUE, 5);
 
-/// The hagi: a short branch with two leaves and, at the top, a dense cluster of large florets.
+/// The hagi: a short branch with a trifoliate leaf and, at the top, a dense cluster of large
+/// florets.
 static HAGI: Rig = Rig {
     palette: HAGI_CATALOGUE.palette,
     whorls: &[
         plain(Shape::Filament, [-0.7, -0.9], 0.08, 0.8, 0.12, HAGI_STEM),
         plain(Shape::Filament, [-0.58, -0.12], 0.16, 0.5, 0.18, HAGI_STEM),
-        painted(Shape::Round, [-0.66, -0.55], 0.3, 0.56, 0.75, HAGI_LEAF),
-        painted(Shape::Round, [-0.56, -0.3], -0.15, 0.52, 0.75, HAGI_LEAF),
+        painted(Shape::Round, [-0.62, -0.5], 0.08, 0.46, 0.58, HAGI_LEAF),
+        painted(Shape::Round, [-0.62, -0.5], 0.56, 0.46, 0.58, HAGI_LEAF),
+        painted(Shape::Round, [-0.62, -0.5], 0.32, 0.62, 0.58, HAGI_LEAF),
         one(Shape::Pointed, [-0.44, 0.24], -0.05, 0.5, 0.7),
         one(Shape::Pointed, [-0.44, 0.24], 0.25, 0.5, 0.7),
         one(Shape::Pointed, [-0.2, 0.36], 0.0, 0.52, 0.7),

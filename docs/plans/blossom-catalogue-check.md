@@ -27,7 +27,7 @@ The writing of the site from the catalogue had brought back five scientific name
 | nemofira | ネモフィラ | nemophila | *Nemophila menziesii* | April – May | ok: WCVP, WFO; YList's standard name is ルリカラクサ | ok | ok | ok: five petals, white eye with dark dots |
 | botan | 牡丹 | tree peony | *Paeonia* × *suffruticosa* | April – May | **corrected** (×): WCVP | ok | ok | ok: crimson double |
 | asebi | 馬酔木 | Japanese andromeda | *Pieris japonica* | March – May | ok | ok: ja.wikipedia 3–5月 | ok | ok: white urns on a hanging cluster |
-| sakura | 桜 | Somei-yoshino cherry | *Prunus* × *yedoensis* ‘Somei-yoshino’ | late March – April | **corrected** (cultivar added): WCVP, WFO, YList | ok: JMA 24 March Tokyo, 26 March Kyoto | ok | ok, see the proposals |
+| sakura | 桜 | Somei-yoshino cherry | *Prunus* × *yedoensis* ‘Somei-yoshino’ | late March – April | **corrected** (cultivar added): WCVP, WFO, YList | ok: JMA 24 March Tokyo, 26 March Kyoto | ok | **redrawn**: paler petals, rosy centre and stamens, see the pictures |
 | fuji | 藤 | wisteria | *Wisteria floribunda* | April – May | ok | ok: JMA のだふじ 19 April Tokyo, 18 April Kyoto | ok | ok: hanging raceme |
 | himawari | 向日葵 | sunflower | *Helianthus annuus* | July – September | ok | ok | ok | ok |
 | ajisai | 紫陽花 | hydrangea | *Hydrangea macrophylla* | June – July | ok | ok: JMA, 2026 Tokyo 1 June, Kyoto 28 May | ok | ok: florets of four sepals, blue |
@@ -40,11 +40,11 @@ The writing of the site from the catalogue had brought back five scientific name
 | higanbana | 彼岸花 | red spider lily | *Lycoris radiata* | mid to late September | ok | ok | ok | ok: narrow tepals, long red stamens |
 | shūmeigiku | 秋明菊 | Japanese anemone | *Eriocapitella japonica* | September – October | **corrected** (genus): WCVP, WFO | ok | **corrected** | ok after the description's correction, see below |
 | kosumosu | コスモス | cosmos | *Cosmos bipinnatus* | September – October | ok | ok | ok | ok: eight toothed rays |
-| hagi | 萩 | bush clover | *Lespedeza* (genus) | July – October | ok | ok: overlaps September–October; JMA ヤマハギ 11 August Tokyo, 26 August Kyoto | ok | ok: arching branch of pea flowers |
+| hagi | 萩 | bush clover | *Lespedeza* (genus) | July – October | ok | ok: overlaps September–October; JMA ヤマハギ 11 August Tokyo, 26 August Kyoto | ok | **redrawn**: trifoliate leaves, see the pictures |
 | fukujusō | 福寿草 | pheasant's eye | *Adonis ramosa* | January – March | ok: WCVP, WFO, YList | ok | ok | ok: glossy yellow cup |
 | ryū no tama | 竜の玉 | mondo grass berries | *Ophiopogon japonicus* | November – February | ok | **corrected** (was "Winter") | ok | ok: deep blue seeds among the leaves |
 | kantsubaki | 寒椿 | winter camellia | *Camellia hiemalis* | December – February | **corrected**: WCVP, WFO | ok | ok | ok: semi-double red |
-| suisen | 水仙 | Chinese sacred lily | *Narcissus tazetta* subsp. *chinensis* | late December – February | **corrected** (rank): WCVP, WFO | ok | ok | ok, see the proposals |
+| suisen | 水仙 | Chinese sacred lily | *Narcissus tazetta* subsp. *chinensis* | late December – February | **corrected** (rank): WCVP, WFO | ok | ok | **redrawn**: deep yellow cup, see the pictures |
 | ume | 梅 | Japanese apricot | *Prunus mume* | January – March | ok | ok: JMA 22 January Tokyo, 22 February Kyoto | ok | ok: five round petals, many stamens |
 | habotan | 葉牡丹 | ornamental kale | *Brassica oleracea* (Acephala Group) | December – February | **corrected**: WCVP | ok, the months of the coloured leaves | ok | ok: rosette of leaves, green outside, purple inside |
 
@@ -99,12 +99,15 @@ Every other claim of the descriptions was reread against the sources in `docs/fl
 
 ## The pictures
 
-No rig had a clear factual error, so no rig changed and the Amiga bitmaps are untouched. What a closer look found, as proposals only:
+No rig had a clear factual error. What a closer look found was first written down as proposals; on 19 December 2026 the ones on sakura, suisen and hagi were carried out on the rigs, as botanical corrections that keep the brush strokes, the outline and the proportions. The site's pictures (`make site`) and the Amiga sheets, banks and sway frames (`make assets`) were made again from the new rigs.
 
-- **sakura.** Somei-yoshino opens pale pink and turns almost white at full bloom (ja.wikipedia: 「咲き始めは淡紅色で、満開になると白色に近づく」, `https://ja.wikipedia.org/wiki/ソメイヨシノ`); the rig is a clearer pink. The slot's colour is pink, and a paler blossom would come close to the white slot: a question of legibility, not of botany.
-- **suisen.** The centre has an orange dot inside the yellow corona. The corona of the Japanese suisen is a deep yellow cup (Britannica on Kotobank: 「濃黄色の杯形の副花冠」, `https://kotobank.jp/word/スイセン-753248`), so the orange reads as its depth and is not an error; a deeper yellow would be closer still. The six white tepals are right (「白色の花被片は6枚」).
+- **sakura: done.** Somei-yoshino opens pale pink and turns almost white at full bloom (ja.wikipedia: 「咲き始めは淡紅色で、満開になると白色に近づく」 and 「萼筒は紅色」, `https://ja.wikipedia.org/wiki/ソメイヨシノ`); before the petals fall, their base, the stamens and the pistil redden (Weathernews, after 勝木俊雄『桜の科学』: 「開花後のソメイヨシノの花弁の色は白に近く淡紅色です。ところが、散る間際になると、花弁や雄しべ、雌しべの基部(花の中心部)が赤くなってきます」, `https://weathernews.jp/news/202504/020135/`). The rig was a clear pink, with the stamens in the petals' colour.
+  - The petals now fade from a rosy base to an almost white tip (`[255, 244, 247]` instead of `[255, 206, 226]`), and their body is a little lighter and less saturated (`[230, 162, 188]` instead of `[232, 152, 186]`).
+  - The filaments and the centre are a deeper rose red, the anthers pale yellow.
+  - The body could not go lighter: it is the colour the readability rules compare (plan `seasonal-blossoms.md`, section 2), and a lighter pink would come too close to the yellow slot, forsythia, in greyscale and for tritanopia. The paleness is in the outer half of the petals, which is most of what is seen; the pink stays clearly apart from the asebi's white.
+- **suisen: done.** The corona of the Japanese suisen is a deep yellow cup (Britannica on Kotobank: 「濃黄色の杯形の副花冠」, `https://kotobank.jp/word/スイセン-753248`); the rig had an orange dot inside a yellow-orange corona. The corona is now deep yellow (`[248, 200, 24]` in its body) and its inside a darker golden yellow instead of orange. The six white tepals were already right (「白色の花被片は6枚」) and are unchanged.
 - **shūmeigiku.** If one day the white slot takes another autumn flower, the true shūmeigiku could be drawn: double, with 20 or more narrow rosy purple sepals. Today it would leave the white family.
-- **hagi.** The leaves are drawn single and round; the hagi has leaves of three leaflets (ja.wikipedia: 「葉は3出複葉」, `https://ja.wikipedia.org/wiki/ハギ`). At the size of a cell the difference does not show.
+- **hagi: done.** The leaves were drawn single and round and mostly hidden behind the flowers; the hagi has leaves of three leaflets (ja.wikipedia: 「葉は3出複葉」, `https://ja.wikipedia.org/wiki/ハギ`), broadly elliptic (botanic.jp on ヤマハギ: 「小葉は広楕円形から広卵形」, `https://botanic.jp/plants-ya/yahagi.htm`). The five round leaves became three trifoliate leaves, each with a larger terminal leaflet between two lateral ones, on stalks that reach into the space under the arch, so that they show at the size of a cell too. The Amiga's simplified hagi (`small` in the `amiga` example of `hirahira_render`) has a trifoliate leaf instead of its two round ones.
 - **fuji.** The florets are drawn as small fans; the real ones are the pea flowers of the legume family. A stylisation, legible as wisteria.
 - **The title screen** (ADR 0028) puts a lotus bud on a lily pad: in nature the lotus raises its own round leaves above the water, and the floating pads are those of the water lily. It is not part of the catalogue.
 
