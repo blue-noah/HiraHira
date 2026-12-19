@@ -114,6 +114,11 @@
         --color-focus-on-night: oklch(95.4% 0.013 82);
         --color-shadow: oklch(30% 0.03 60);
         --color-shade: oklch(0% 0 0);
+        --color-koi-white: oklch(95% 0.012 80);
+        --color-koi-red: oklch(56% 0.19 30);
+        --color-pad: oklch(55% 0.1 145);
+        --color-pad-vein: oklch(70% 0.09 140);
+        --color-ripple: oklch(88% 0.06 190);
         --color-season-spring: oklch(50% 0.14 2);
         --color-season-summer: oklch(47% 0.1 140);
         --color-season-autumn: oklch(49% 0.13 45);
@@ -381,6 +386,46 @@
         /* The card rises and fades in as it opens. */
         .blossom-card { transition: opacity 0.25s, translate 0.25s; }
         @starting-style { .blossom-card:popover-open { opacity: 0; translate: 0 1rem; } }
+      }
+    }
+
+    /* Printing the landing page gives the manual on A4: how to play, the controls, the menu and the
+       blossoms with their cards, in black on white; without the navigation, the buttons and the
+       paintings. */
+    @layer print {
+      @media print {
+        @page { size: A4; margin: 14mm 14mm 16mm; }
+        :root { --color-surface: white; --color-surface-raised: white; --color-surface-muted: white; }
+        body { font-size: 10pt; line-height: 1.45; }
+        .skip-link, header.top, footer, .hero figure, .hero .button, .hero .meta, .button, .cta-band,
+        #about, #seasons, .pond figure, .blossom, .blossom-card .close, .faq { display: none !important; }
+        section { padding: 0 0 6mm; break-inside: auto; }
+        section + section { border-top: 0; }
+        .wrap { width: auto; }
+        .hero { padding-top: 0; }
+        .hero h1 { font-size: 24pt; }
+        h2 { font-size: 18pt; break-after: avoid; margin-top: 4mm; }
+        h3, caption, .season-head { break-after: avoid; }
+        .lead { font-size: 10.5pt; }
+        .two, .pond { display: block; margin-top: 4mm; }
+        .pond table, .two > div { margin-top: 4mm; }
+        tr, li { break-inside: avoid; }
+        #flowers { break-before: page; }
+        .season { margin-top: 5mm; }
+        .season-head h3 { font-size: 14pt; }
+        .blossoms { display: grid; grid-template-columns: 1fr 1fr; gap: 3mm 5mm; }
+        .rise { animation: none !important; }
+        .blossom-card {
+          display: block !important; position: static; inset: auto; margin: 0; width: auto; max-height: none;
+          padding: 3mm; overflow: visible; box-shadow: none; border-width: 0.3mm; border-top-width: 1mm;
+          break-inside: avoid; translate: none; opacity: 1;
+          & .card { grid-template-columns: 18mm 1fr; gap: 1mm 3mm; }
+          & img { width: 18mm; height: 18mm; }
+          & h4 { font-size: 13pt; padding: 0; }
+          & .en, & p { font-size: 8.5pt; }
+          & .bloom { border: 0.2mm solid currentColor; background: none; }
+        }
+        a { color: inherit; text-decoration: none; }
       }
     }
   </style>
@@ -1076,17 +1121,19 @@
 <footer>
   <div class="wrap">
     <span>© 2026 HiraHira · keepcalm.fun</span>
-    <span>Made with Rust and WebGPU · All rights reserved</span>
+    <span>Made with Rust and WebGPU · <a href="/status">Can this browser play it?</a></span>
     <span>Set in EB Garamond, by Georg Duffner and Octavio Pardo, under the <a href="/licenses/EBGaramond-OFL.txt">SIL Open Font License</a></span>
   </div>
 </footer>
 
 <script>
-  // A link in the phone menu closes it, so that the section it leads to is not covered.
+  // A link in the phone menu closes it, so that the section it leads to is not covered. Before
+  // printing, the blossoms' pictures load, so the printed cards have them.
   const menu = document.getElementById("site-menu");
   menu.addEventListener("click", event => {
     if (event.target.closest("a") && menu.matches(":popover-open")) menu.hidePopover();
   });
+  addEventListener("beforeprint", () => document.querySelectorAll("img[loading=lazy]").forEach(image => image.loading = "eager"));
 </script>
 
 </body>

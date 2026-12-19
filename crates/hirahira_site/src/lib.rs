@@ -15,6 +15,7 @@
 pub mod controls;
 pub mod notes;
 pub mod pages;
+pub mod status;
 pub mod svg;
 pub mod text;
 
@@ -65,10 +66,10 @@ struct Fingerprints(Vec<(String, String)>);
 
 impl Addresses for Fingerprints {
     fn address(&self, path: &str) -> String {
-        let Some((_, fingerprint)) = self.0.iter().find(|(known, _)| known == path) else {
-            panic!("{path} is linked but not fingerprinted")
-        };
-        format!("/{path}?v={fingerprint}")
+        match self.0.iter().find(|(known, _)| known == path) {
+            Some((_, fingerprint)) => format!("/{path}?v={fingerprint}"),
+            None => panic!("{path} is linked but not fingerprinted"),
+        }
     }
 }
 
@@ -95,6 +96,8 @@ pub fn generate(site: &Path) -> Result<Vec<File>, Error> {
     let addresses = Fingerprints(fingerprints);
     files.push(File { path: "index.html".into(), bytes: pages::index(&addresses).into_bytes() });
     files.push(File { path: "play.html".into(), bytes: pages::play(&addresses).into_bytes() });
+    files.push(File { path: "status.html".into(), bytes: pages::status(&addresses).into_bytes() });
+    files.push(File { path: "404.html".into(), bytes: pages::not_found(&addresses).into_bytes() });
     Ok(files)
 }
 
@@ -165,6 +168,8 @@ mod tests {
     #[test]
     #[should_panic(expected = "img/x.webp is linked but not fingerprinted")]
     fn a_page_cannot_link_a_file_without_its_fingerprint() {
-        let _ = Fingerprints(Vec::new()).address("img/x.webp");
+        let fingerprints = Fingerprints(vec![("img/y.webp".into(), "0123".into())]);
+        assert_eq!(fingerprints.address("img/y.webp"), "/img/y.webp?v=0123");
+        let _ = fingerprints.address("img/x.webp");
     }
 }

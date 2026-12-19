@@ -291,14 +291,13 @@ pub fn index(addresses: &impl Addresses) -> String {
         .map(|season| format!("\"https://hirahira.keepcalm.fun/{}\"", season_images(season)[1]))
         .collect::<Vec<_>>()
         .join(", ");
-    let header = fill(HEADER, &[]);
     let css = style(&[&tokens(addresses), SITE, include_str!("../templates/landing.css")]);
     fill(
         include_str!("../templates/index.html"),
         &[
             ("css", &css),
             ("view_transition", VIEW_TRANSITION),
-            ("header", header.trim_end()),
+            ("header", HEADER.trim_end()),
             ("footer", FOOTER.trim_end()),
             ("og_image", &addresses.address(OG_IMAGE)),
             ("font", &addresses.address(FONT)),
@@ -327,6 +326,37 @@ pub fn index(addresses: &impl Addresses) -> String {
             ("families", &prose(&families)),
             ("season_figures", &season_figures(addresses)),
             ("season_blossoms", &season_blossoms(addresses)),
+        ],
+    )
+}
+
+/// The Web Platform Status page.
+#[must_use]
+pub fn status(addresses: &impl Addresses) -> String {
+    let css = style(&[&tokens(addresses), SITE, include_str!("../templates/status.css")]);
+    fill(
+        include_str!("../templates/status.html"),
+        &[
+            ("css", &css),
+            ("view_transition", VIEW_TRANSITION),
+            ("header", HEADER.trim_end()),
+            ("footer", FOOTER.trim_end()),
+            ("rows", &crate::status::rows()),
+        ],
+    )
+}
+
+/// The page for any path that leads nowhere, served with status 404.
+#[must_use]
+pub fn not_found(addresses: &impl Addresses) -> String {
+    let css = style(&[&tokens(addresses), SITE, include_str!("../templates/404.css")]);
+    fill(
+        include_str!("../templates/404.html"),
+        &[
+            ("css", &css),
+            ("view_transition", VIEW_TRANSITION),
+            ("header", HEADER.trim_end()),
+            ("footer", FOOTER.trim_end()),
         ],
     )
 }
@@ -402,7 +432,7 @@ mod tests {
 
     #[test]
     fn every_image_has_its_size_and_its_description() {
-        for page in [index(&Plain), play(&Plain)] {
+        for page in [index(&Plain), play(&Plain), status(&Plain), not_found(&Plain)] {
             for image in page.split("<img ").skip(1) {
                 let tag = &image[..image.find('>').unwrap()];
                 assert!(tag.contains(" width=\"") && tag.contains(" height=\""), "{tag}");
@@ -417,6 +447,22 @@ mod tests {
         assert!(page.contains("Pond: ↑ ↓ choose · Enter confirm · Game: ← → move"), "{page}");
         assert!(page.contains("M sound · Q quit</div>"));
         assert_eq!(page.matches("<span><svg").count(), 5);
+    }
+
+    #[test]
+    fn every_page_but_the_game_has_a_skip_link_landmarks_and_one_heading() {
+        for page in [index(&Plain), status(&Plain), not_found(&Plain)] {
+            assert!(page.contains("<a class=\"skip-link\" href=\"#main\">"));
+            assert!(
+                page.contains("<header class=\"top\">")
+                    && page.contains("<main id=\"main\"")
+                    && page.contains("<footer>")
+            );
+            assert_eq!(page.matches("<h1").count(), 1);
+            assert!(page.contains("@view-transition { navigation: auto; }"));
+        }
+        assert!(status(&Plain).contains("data-check=\"webgpu\""));
+        assert!(not_found(&Plain).contains("This path leads to an empty pond"));
     }
 
     #[test]

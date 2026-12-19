@@ -60,6 +60,11 @@
         --color-focus-on-night: oklch(95.4% 0.013 82);
         --color-shadow: oklch(30% 0.03 60);
         --color-shade: oklch(0% 0 0);
+        --color-koi-white: oklch(95% 0.012 80);
+        --color-koi-red: oklch(56% 0.19 30);
+        --color-pad: oklch(55% 0.1 145);
+        --color-pad-vein: oklch(70% 0.09 140);
+        --color-ripple: oklch(88% 0.06 190);
         --color-season-spring: oklch(50% 0.14 2);
         --color-season-summer: oklch(47% 0.1 140);
         --color-season-autumn: oklch(49% 0.13 45);
@@ -128,11 +133,13 @@
         margin: 0.3em 0 0.5em; font: 400 clamp(1.8rem, 5.5vw, 2.3rem)/1.2 var(--serif); font-synthesis: none;
       }
       #unsupported p { margin: 0 0 1em; color: var(--color-text-secondary); }
-      #unsupported a {
-        display: inline-block; margin-top: 0.6rem; padding: 0.7rem 1.5rem; border-radius: 999px;
+      #unsupported .ways { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 0.8rem 1.4rem; margin: 0.6rem 0 0; }
+      #unsupported a.quiet { color: var(--color-accent-strong); }
+      #unsupported a:not(.quiet) {
+        display: inline-block; padding: 0.7rem 1.5rem; border-radius: 999px;
         background: var(--color-accent); color: var(--color-on-accent); font-weight: 600; text-decoration: none;
       }
-      #unsupported a:hover, #unsupported a:focus-visible { background: var(--color-accent-strong); }
+      #unsupported a:not(.quiet):hover, #unsupported a:not(.quiet):focus-visible { background: var(--color-accent-strong); }
     }
   </style>
 </head>
@@ -152,12 +159,10 @@
       <h1 id="unsupported-title">This garden needs WebGPU</h1>
       <p id="unsupported-text">HiraHira paints its blossoms with WebGPU, and this browser does not offer it.
         Open the game in Chrome or Edge, in Safari 26 or later, or in Firefox where WebGPU is turned on.</p>
-      <a href="/">Back to HiraHira</a>
+      <p class="ways"><a href="/status">See what this browser is missing</a> <a class="quiet" href="/">Back to HiraHira</a></p>
     </article>
   </main>
   <script type="module">
-    import init from "./hirahira.js";
-
     // Without WebGPU the game does not start (ADR 0023): the page says so instead of staying empty.
     function unsupported(reason, title, text) {
       console.warn(`HiraHira: ${reason}`);
@@ -185,6 +190,8 @@
       unsupported(missing);
     } else {
       try {
+        // The game's code is fetched only when it can run: without WebGPU nothing is downloaded.
+        const { default: init } = await import("./hirahira.js");
         await init();
         // The canvas created by the game receives the keys at once.
         document.querySelector("canvas")?.focus();

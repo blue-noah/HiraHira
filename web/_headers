@@ -11,6 +11,12 @@
   Cache-Control: no-cache
 /play.html
   Cache-Control: no-cache
+/status
+  Cache-Control: no-cache
+/status.html
+  Cache-Control: no-cache
+/404.html
+  Cache-Control: no-cache
 /v/*
   Cache-Control: public, max-age=31536000, immutable
 # The backgrounds (ADR 0017) carry in their address a version derived from their content (?v=…): a

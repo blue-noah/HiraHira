@@ -25,12 +25,10 @@
       <h1 id="unsupported-title">This garden needs WebGPU</h1>
       <p id="unsupported-text">HiraHira paints its blossoms with WebGPU, and this browser does not offer it.
         Open the game in Chrome or Edge, in Safari 26 or later, or in Firefox where WebGPU is turned on.</p>
-      <a href="/">Back to HiraHira</a>
+      <p class="ways"><a href="/status">See what this browser is missing</a> <a class="quiet" href="/">Back to HiraHira</a></p>
     </article>
   </main>
   <script type="module">
-    import init from "./hirahira.js";
-
     // Without WebGPU the game does not start (ADR 0023): the page says so instead of staying empty.
     function unsupported(reason, title, text) {
       console.warn(`HiraHira: ${reason}`);
@@ -58,6 +56,8 @@
       unsupported(missing);
     } else {
       try {
+        // The game's code is fetched only when it can run: without WebGPU nothing is downloaded.
+        const { default: init } = await import("./hirahira.js");
         await init();
         // The canvas created by the game receives the keys at once.
         document.querySelector("canvas")?.focus();
