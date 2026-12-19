@@ -25,6 +25,7 @@
   <meta name="twitter:description" content="Match blossoms, start chain reactions and drift through the four seasons of a Japanese garden.">
   <meta name="twitter:image" content="https://hirahira.keepcalm.fun/img/og-image.jpg">
 
+  <link rel="preload" as="font" href="/fonts/eb-garamond-latin.woff2" type="font/woff2" crossorigin>
   <link rel="preload" as="image" href="/img/spring.webp" type="image/webp">
 
   <script type="application/ld+json">
@@ -67,6 +68,27 @@
   </script>
 
   <style>
+    /* EB Garamond, the game's font (ADR 0021), subset to Latin by scripts/site-fonts.sh, for the
+       headings only: one weight, so nothing is synthesised. It is preloaded, and font-display: swap
+       never hides the text while it arrives. In the meantime a local serif scaled to Garamond's
+       width and height stands in, so the swap barely moves the layout. */
+    @font-face {
+      font-family: "EB Garamond";
+      font-style: normal;
+      font-weight: 400;
+      font-display: swap;
+      src: url("/fonts/eb-garamond-latin.woff2") format("woff2");
+      unicode-range: U+0000-00FF, U+0131, U+014C-014D, U+0152-0153, U+016A-016B, U+02BB-02BC, U+02C6,
+        U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2212, U+2215, U+FEFF, U+FFFD;
+    }
+    @font-face {
+      font-family: "EB Garamond fallback";
+      src: local("Times New Roman"), local("TimesNewRomanPSMT");
+      size-adjust: 94%;
+      ascent-override: 107%;
+      descent-override: 32%;
+      line-gap-override: 0%;
+    }
     :root {
       --color-surface: oklch(95.4% 0.013 82);
       --color-surface-muted: oklch(91.8% 0.022 83);
@@ -84,7 +106,7 @@
       --color-season-summer: oklch(47% 0.1 140);
       --color-season-autumn: oklch(49% 0.13 45);
       --color-season-winter: oklch(47% 0.06 252);
-      --serif: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif;
+      --serif: "EB Garamond", "EB Garamond fallback", Georgia, serif;
       --sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
     }
     * { box-sizing: border-box; }
@@ -108,9 +130,9 @@
     .skip-link:focus-visible { translate: 0 0; outline-offset: 2px; }
     img { max-width: 100%; height: auto; display: block; }
     a { color: var(--color-accent-strong); }
-    h1, h2, h3 { font-family: var(--serif); font-weight: 600; line-height: 1.2; color: var(--color-text-primary); }
-    h2 { font-size: clamp(1.7rem, 3vw, 2.3rem); margin: 0 0 0.4em; }
-    h3 { font-size: 1.25rem; margin: 0 0 0.3em; }
+    h1, h2, h3, h4 { font-family: var(--serif); font-weight: 400; font-synthesis: none; line-height: 1.2; color: var(--color-text-primary); }
+    h2 { font-size: clamp(1.9rem, 3.4vw, 2.6rem); margin: 0 0 0.4em; }
+    h3 { font-size: 1.45rem; margin: 0 0 0.3em; }
     .wrap { width: min(1120px, 100% - 2.5rem); margin-inline: auto; }
     section { padding: clamp(3rem, 7vw, 5.5rem) 0; }
     section + section { border-top: 1px solid var(--color-border); }
@@ -118,7 +140,7 @@
 
     header.top { position: sticky; top: 0; z-index: 10; background: color-mix(in oklch, var(--color-surface), transparent 10%); backdrop-filter: blur(8px); border-bottom: 1px solid var(--color-border); }
     header.top .wrap { display: flex; align-items: center; gap: 1rem; min-height: 3.5rem; }
-    header.top .brand { font-family: var(--serif); font-size: 1.3rem; font-weight: 600; color: var(--color-text-primary); text-decoration: none; margin-right: auto; }
+    header.top .brand { font-family: var(--serif); font-size: 1.45rem; font-weight: 400; color: var(--color-text-primary); text-decoration: none; margin-right: auto; }
     header.top .brand span { color: var(--color-accent-text); }
     /* The links: in a row on wide screens; on phones in a menu that opens from its button. The menu
        is a native popover: Esc and a tap outside close it, and the focus goes back to the button. */
@@ -170,7 +192,7 @@
     .steps li::before {
       content: counter(step); position: absolute; left: 0; top: 0.05rem;
       width: 2.1rem; height: 2.1rem; border-radius: 50%; background: var(--color-surface-muted); border: 1px solid var(--color-border);
-      display: grid; place-items: center; font-family: var(--serif); font-weight: 600; color: var(--color-accent);
+      display: grid; place-items: center; font-family: var(--serif); font-weight: 400; color: var(--color-accent);
     }
     .two { display: grid; grid-template-columns: 1fr 1fr; gap: 2.5rem; margin-top: 2.5rem; }
     @media (max-width: 880px) { .two { grid-template-columns: 1fr; } }
@@ -197,7 +219,7 @@
     .flowers { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 1.3rem; }
     .flower { display: grid; grid-template-columns: 104px 1fr; gap: 1rem; background: var(--color-surface-raised); border: 1px solid var(--color-border); border-radius: 12px; padding: 1rem; }
     .flower img { width: 104px; height: 104px; border-radius: 10px; }
-    .flower h4 { margin: 0; font-family: var(--serif); font-size: 1.2rem; }
+    .flower h4 { margin: 0; font-size: 1.35rem; }
     .flower h4 .kanji { font-weight: 400; color: var(--color-text-secondary); margin-left: 0.35rem; font-size: 1rem; }
     .flower .en { margin: 0.1rem 0 0.35rem; font-size: 0.9rem; color: var(--color-text-secondary); }
     .flower .en i { white-space: nowrap; }
@@ -207,7 +229,7 @@
     @media (max-width: 420px) { .flowers { grid-template-columns: 1fr; } .flower { grid-template-columns: 80px 1fr; } .flower img { width: 80px; height: 80px; } }
 
     .faq dl { margin: 2rem 0 0; display: grid; gap: 1.4rem; max-width: 50rem; }
-    .faq dt { font-family: var(--serif); font-weight: 600; font-size: 1.15rem; }
+    .faq dt { font-family: var(--serif); font-size: 1.3rem; }
     .faq dd { margin: 0.3rem 0 0; color: var(--color-text-secondary); }
 
     .cta-band { text-align: center; background: var(--color-surface-muted); }

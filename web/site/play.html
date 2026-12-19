@@ -9,6 +9,27 @@
   <link rel="canonical" href="https://hirahira.keepcalm.fun/">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <style>
+    /* EB Garamond, the game's font (ADR 0021), subset to Latin by scripts/site-fonts.sh, for the
+       headings only: one weight, so nothing is synthesised. It is preloaded, and font-display: swap
+       never hides the text while it arrives. In the meantime a local serif scaled to Garamond's
+       width and height stands in, so the swap barely moves the layout. */
+    @font-face {
+      font-family: "EB Garamond";
+      font-style: normal;
+      font-weight: 400;
+      font-display: swap;
+      src: url("/fonts/eb-garamond-latin.woff2") format("woff2");
+      unicode-range: U+0000-00FF, U+0131, U+014C-014D, U+0152-0153, U+016A-016B, U+02BB-02BC, U+02C6,
+        U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2212, U+2215, U+FEFF, U+FFFD;
+    }
+    @font-face {
+      font-family: "EB Garamond fallback";
+      src: local("Times New Roman"), local("TimesNewRomanPSMT");
+      size-adjust: 94%;
+      ascent-override: 107%;
+      descent-override: 32%;
+      line-gap-override: 0%;
+    }
     :root {
       --color-surface: oklch(95.4% 0.013 82);
       --color-surface-night: oklch(27% 0.023 157);
@@ -75,7 +96,7 @@
     }
     #unsupported .kana { margin: 0; color: var(--color-accent-text); letter-spacing: 0.3em; font-size: 0.95rem; }
     #unsupported h1 {
-      margin: 0.3em 0 0.5em; font: 600 clamp(1.6rem, 5vw, 2rem)/1.2 "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif;
+      margin: 0.3em 0 0.5em; font: 400 clamp(1.8rem, 5.5vw, 2.3rem)/1.2 "EB Garamond", "EB Garamond fallback", Georgia, serif;
     }
     #unsupported p { margin: 0 0 1em; color: var(--color-text-secondary); }
     #unsupported a {
