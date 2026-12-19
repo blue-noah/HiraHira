@@ -1,0 +1,329 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Play HiraHira on an emulated Amiga 1200</title>
+  <meta name="description" content="HiraHira for the Amiga 1200, played in the browser in Copperline, an Amiga emulator compiled to WebAssembly, with the free AROS ROM.">
+  <link rel="canonical" href="https://amiga.hirahira.keepcalm.fun/play">
+  <meta name="robots" content="noindex, follow">
+  <meta name="theme-color" content="#f4efe6">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <!-- Pages of the site cross-fade into each other. The rule must sit inline in the <head>: Chrome
+       ignores it from a stylesheet that arrives later. Not for those who ask for less motion. -->
+  <style>
+    @media (prefers-reduced-motion: no-preference) {
+      @view-transition { navigation: auto; }
+    }
+  </style>
+  <style>
+    /* EB Garamond, the game's font (ADR 0021), subset to Latin by scripts/site-fonts.sh, for the
+       headings only: one weight, so nothing is synthesised. The landing page preloads it, and
+       font-display: swap never hides the text while it arrives. Until then a local serif scaled to
+       Garamond's width and height stands in, so the swap barely moves the layout. */
+    @font-face {
+      font-family: "EB Garamond";
+      font-style: normal;
+      font-weight: 400;
+      font-display: swap;
+      src: url("/fonts/eb-garamond-latin.woff2?v=8e56d6151896") format("woff2");
+      unicode-range: U+0000-00FF, U+0131, U+014C-014D, U+0152-0153, U+016A-016B, U+02BB-02BC, U+02C6,
+        U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2212, U+2215, U+FEFF, U+FFFD;
+    }
+    @font-face {
+      font-family: "EB Garamond fallback";
+      src: local("Times New Roman"), local("TimesNewRomanPSMT");
+      size-adjust: 94%;
+      ascent-override: 107%;
+      descent-override: 32%;
+      line-gap-override: 0%;
+    }
+    /* The order of the layers: later layers win, whatever the specificity. */
+    @layer tokens, base, layout, components, motion, print;
+
+    @layer tokens {
+      :root {
+        --color-surface: oklch(95.4% 0.013 82);
+        --color-surface-muted: oklch(91.8% 0.022 83);
+        --color-surface-raised: oklch(98% 0.009 85);
+        --color-surface-night: oklch(27% 0.023 157);
+        --color-pond-deep: oklch(24.5% 0.035 215);
+        --color-pond-light: oklch(33% 0.045 205);
+        --color-text-primary: oklch(28.7% 0.008 75);
+        --color-text-secondary: oklch(46% 0.016 78);
+        --color-text-on-night: oklch(95.4% 0.013 82);
+        --color-border: oklch(85.2% 0.03 83);
+        --color-accent: oklch(55.6% 0.147 11);
+        --color-accent-strong: oklch(47% 0.128 10);
+        --color-accent-text: oklch(50% 0.15 11);
+        --color-on-accent: oklch(100% 0 0);
+        --color-focus: oklch(47% 0.128 10);
+        --color-focus-on-night: oklch(95.4% 0.013 82);
+        --color-shadow: oklch(30% 0.03 60);
+        --color-shade: oklch(0% 0 0);
+        --color-koi-white: oklch(95% 0.012 80);
+        --color-koi-red: oklch(56% 0.19 30);
+        --color-pad: oklch(55% 0.1 145);
+        --color-pad-vein: oklch(70% 0.09 140);
+        --color-ripple: oklch(88% 0.06 190);
+        --color-season-spring: oklch(50% 0.14 2);
+        --color-season-summer: oklch(47% 0.1 140);
+        --color-season-autumn: oklch(49% 0.13 45);
+        --color-season-winter: oklch(47% 0.06 252);
+        --color-feedback-success: oklch(48% 0.11 150);
+        --color-feedback-error: oklch(50% 0.16 25);
+        --color-feedback-warning: oklch(52% 0.11 75);
+        --serif: "EB Garamond", "EB Garamond fallback", Georgia, serif;
+        --sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+        --japanese: "Hiragino Mincho ProN", "Yu Mincho", "Noto Serif JP", serif;
+      }
+    }
+    @layer base {
+      * { box-sizing: border-box; }
+      html { scroll-padding-top: 4.5rem; }
+      /* Smooth scrolling to the sections only for those who do not ask for less motion. */
+      @media (prefers-reduced-motion: no-preference) { html { scroll-behavior: smooth; } }
+      body {
+        margin: 0; background: var(--color-surface); color: var(--color-text-primary);
+        font: 17px/1.65 var(--sans);
+        -webkit-font-smoothing: antialiased;
+      }
+      /* A visible ring on everything that takes the focus from the keyboard. */
+      :focus-visible { outline: 3px solid var(--color-focus); outline-offset: 3px; border-radius: 4px; }
+      main:focus { outline: none; }
+      img { max-width: 100%; height: auto; display: block; }
+      a { color: var(--color-accent-strong); }
+      [lang="ja"] { font-family: var(--japanese); }
+      h1, h2, h3, h4 {
+        font-family: var(--serif); font-weight: 400; font-synthesis: none; line-height: 1.2;
+        color: var(--color-text-primary); text-wrap: balance;
+      }
+      h2 { font-size: clamp(1.9rem, 3.4vw, 2.6rem); margin: 0 0 0.4em; }
+      h3 { font-size: 1.45rem; margin: 0 0 0.3em; }
+      p, li, dd, td { text-wrap: pretty; }
+      kbd {
+        font: 600 0.85rem/1 var(--sans); background: var(--color-surface-raised); border: 1px solid var(--color-border);
+        border-bottom-width: 2px; border-radius: 6px; padding: 0.2rem 0.45rem; margin: 0 0.1rem; white-space: nowrap;
+      }
+    }
+
+    @layer layout {
+      .wrap { width: min(1120px, 100% - 2.5rem); margin-inline: auto; }
+      section {
+        padding: clamp(3rem, 7vw, 5.5rem) 0;
+        & + section { border-top: 1px solid var(--color-border); }
+      }
+      .lead { font-size: 1.15rem; color: var(--color-text-secondary); max-width: 46rem; }
+    }
+
+    @layer components {
+      .skip-link {
+        position: absolute; left: 1rem; top: 0; z-index: 100; translate: 0 -120%;
+        background: var(--color-text-primary); color: var(--color-surface); padding: 0.6rem 1rem;
+        border-radius: 0 0 8px 8px; font-weight: 600; text-decoration: none;
+        &:focus-visible { translate: 0 0; outline-offset: 2px; }
+      }
+
+      header.top {
+        position: sticky; top: 0; z-index: 10; border-bottom: 1px solid var(--color-border);
+        background: color-mix(in oklch, var(--color-surface), transparent 10%); backdrop-filter: blur(8px);
+        & .wrap { display: flex; align-items: center; gap: 1rem; min-height: 3.5rem; }
+      }
+      .brand {
+        font-family: var(--serif); font-size: 1.45rem; color: var(--color-text-primary); text-decoration: none;
+        margin-right: auto;
+        & span { color: var(--color-accent-text); }
+      }
+
+      /* The links: in a row on wide screens; on phones in a menu that opens from its button. The
+         menu is a native popover: Esc and a tap outside close it, and the focus goes back to the
+         button. */
+      .menu-button {
+        display: none; align-items: center; gap: 0.4rem; min-height: 2.75rem; padding: 0 0.9rem;
+        font: inherit; font-size: 0.95rem; color: var(--color-text-primary); background: transparent;
+        border: 1px solid var(--color-border); border-radius: 999px; cursor: pointer;
+        & svg { width: 1.1rem; height: 1.1rem; }
+      }
+      #site-menu {
+        display: flex; gap: 0.3rem; margin: 0; padding: 0; list-style: none; position: static; inset: auto;
+        border: 0; background: none; overflow: visible; color: inherit;
+        & a {
+          display: inline-flex; align-items: center; min-height: 2.75rem; padding: 0 0.6rem; border-radius: 6px;
+          color: var(--color-text-secondary); text-decoration: none; font-size: 0.95rem;
+          &:hover { color: var(--color-text-primary); }
+        }
+      }
+      @media (max-width: 720px) {
+        .menu-button { display: inline-flex; }
+        #site-menu:not(:popover-open) { display: none; }
+        #site-menu:popover-open {
+          position: fixed; inset: 3.6rem 0.8rem auto auto; display: grid; gap: 0; min-width: 12rem;
+          padding: 0.5rem; background: var(--color-surface-raised); border: 1px solid var(--color-border);
+          border-radius: 12px; box-shadow: 0 18px 40px color-mix(in oklch, var(--color-shadow), transparent 75%);
+          & a { padding: 0 0.9rem; font-size: 1.05rem; color: var(--color-text-primary); }
+        }
+      }
+
+      .button {
+        display: inline-flex; align-items: center; gap: 0.6rem;
+        background: var(--color-accent); color: var(--color-on-accent); text-decoration: none; font-weight: 600;
+        padding: 0.95rem 1.7rem; border-radius: 999px; font-size: 1.1rem;
+        box-shadow: 0 6px 18px color-mix(in oklch, var(--color-accent), transparent 72%);
+        &:hover { background: var(--color-accent-strong); }
+        &:focus-visible { outline-offset: 4px; border-radius: 999px; }
+        &.small { padding: 0.5rem 1.1rem; font-size: 0.95rem; box-shadow: none; min-height: 2.75rem; }
+        & svg { width: 1.1em; height: 1.1em; }
+      }
+
+      footer {
+        padding: 2.5rem 0; font-size: 0.88rem; color: var(--color-text-secondary); border-top: 1px solid var(--color-border);
+        & .wrap { display: flex; flex-wrap: wrap; gap: 0.6rem 1.6rem; justify-content: space-between; }
+      }
+    }
+
+    @layer motion {
+      @media (prefers-reduced-motion: no-preference) {
+        .button { transition: background 0.2s, transform 0.2s; }
+        .button:hover { transform: translateY(-1px); }
+        /* Content below the fold rises into place as it scrolls in: the timeline is the scroll, not
+           the clock. Where scroll-driven animations are missing, nothing moves and nothing hides. */
+        @supports (animation-timeline: view()) {
+          .rise {
+            animation: rise linear both;
+            animation-timeline: view();
+            animation-range: entry 0% entry 80%;
+          }
+        }
+      }
+      @keyframes rise {
+        from { opacity: 0; translate: 0 1.5rem; }
+      }
+    }
+    /* The Amiga site: what its pages share on top of the main site's stylesheet. */
+    @layer base {
+      code, pre { font: 0.9em/1.5 ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
+      code { overflow-wrap: anywhere; }
+      pre {
+        margin: 0.8rem 0 0; padding: 0.8rem 1rem; overflow-x: auto; white-space: pre;
+        background: var(--color-surface-muted); border: 1px solid var(--color-border); border-radius: 8px;
+        & code { overflow-wrap: normal; }
+      }
+    }
+
+    @layer components {
+      .brand small {
+        font-family: var(--sans); font-size: 0.8rem; letter-spacing: 0.04em; color: var(--color-text-secondary);
+        margin-left: 0.2rem; white-space: nowrap;
+      }
+      @media (max-width: 420px) { .brand small { display: none; } }
+      .button.quiet {
+        background: transparent; color: var(--color-accent-strong); box-shadow: none;
+        border: 1px solid var(--color-accent-strong); padding-block: calc(0.95rem - 1px);
+        &:hover { background: var(--color-surface-raised); }
+      }
+      .note { font-size: 0.92rem; color: var(--color-text-secondary); margin-top: 1rem; }
+    }
+    @layer layout {
+      section > .wrap { container: section / inline-size; }
+      .player { padding-top: clamp(1.5rem, 4vw, 2.5rem); }
+    }
+
+    @layer components {
+      .player {
+        & h1 { font-size: clamp(2rem, 4.5vw, 3rem); margin: 0 0 0.3em; }
+        & .lead { margin-top: 0; }
+      }
+      /* The player is Copperline's own page: the picture, and its buttons below it. */
+      .screen {
+        margin-top: 1.5rem; border-radius: 12px; overflow: hidden; background: var(--color-surface-night);
+        box-shadow: 0 18px 50px color-mix(in oklch, var(--color-shadow), transparent 78%);
+        & iframe { display: block; width: 100%; height: min(calc(100dvh - 4.5rem), 75cqi + 4rem); min-height: 20rem; border: 0; }
+      }
+      table { width: 100%; border-collapse: collapse; font-size: 0.97rem; }
+      caption { text-align: left; font-family: var(--serif); font-size: 1.45rem; line-height: 1.2; margin-bottom: 0.4rem; }
+      th, td { text-align: left; padding: 0.55rem 0.6rem; border-bottom: 1px solid var(--color-border); vertical-align: top; }
+      thead th { font-weight: 600; color: var(--color-text-secondary); font-size: 0.85rem; text-transform: uppercase; letter-spacing: 0.06em; }
+      tbody th { font-weight: 400; }
+      /* On a phone the player's buttons wrap to four rows below the picture. */
+      @container section (max-width: 560px) {
+        .screen iframe { height: min(calc(100dvh - 4.5rem), 75cqi + 10rem); }
+        .manual table { & thead { display: none; } & tr { display: grid; padding: 0.5rem 0; border-bottom: 1px solid var(--color-border); } & th, & td { border: 0; padding: 0.15rem 0.2rem; } & td:empty { display: none; } & tbody th { font-weight: 600; } }
+      }
+    }
+  </style>
+</head>
+<body>
+
+<a class="skip-link" href="#main">Skip to content</a>
+
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="/">Hira<span>Hira</span> <small>for the Amiga 1200</small></a>
+    <nav aria-label="Main">
+      <button class="menu-button" type="button" popovertarget="site-menu">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M4 7h16M4 12h16M4 17h16"/></svg>Menu</button>
+      <ul id="site-menu" popover>
+        <li><a href="/#about">The Amiga version</a></li>
+        <li><a href="/#requirements">Requirements</a></li>
+        <li><a href="/#download">Download</a></li>
+        <li><a href="/#run">How to run it</a></li>
+        <li><a href="https://hirahira.keepcalm.fun/">Main site</a></li>
+      </ul>
+    </nav>
+    <a class="button small" href="/play">Play</a>
+  </div>
+</header>
+
+<main id="main" tabindex="-1">
+  <section class="player">
+    <div class="wrap">
+      <h1>HiraHira on an emulated Amiga 1200</h1>
+      <p class="lead">Press Start: an A1200 with the free AROS ROM boots disk 1 from <code>DF0:</code>, with disk 2 in <code>DF1:</code>, and the game begins in the season of the emulated Amiga's clock. Click the picture to give it the keyboard; <kbd>Shift</kbd> <kbd>Esc</kbd> takes the keyboard back.</p>
+      <div class="screen">
+        <iframe src="/player/hirahira.html" title="HiraHira in Copperline, an emulated Amiga 1200" allow="fullscreen; autoplay; gamepad" allowfullscreen></iframe>
+      </div>
+      <p class="note">The emulator is <a href="https://github.com/CopperlineHQ/Copperline">Copperline</a>, free software under the GNU GPL 3.0 or later, compiled to WebAssembly: its About box names the exact source it was built from. The ROM is AROS, under the AROS Public License. They run in this page, nothing is installed, and the game keeps nothing. It needs a recent Chrome, Edge, Firefox or Safari and a fast computer; if the picture stutters, the Amiga version also runs on a real A1200 or in an emulator on your computer (<a href="/#run">how</a>).</p>
+    </div>
+  </section>
+
+  <section class="keys">
+    <div class="wrap">
+      <div class="manual">
+        <table>
+          <caption>Controls</caption>
+          <thead><tr><th scope="col">Action</th><th scope="col">Keys</th><th scope="col">Joystick</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">Move left / right</th><td><kbd>←</kbd> <kbd>→</kbd></td><td>Left / right</td></tr>
+            <tr><th scope="row">Rotate clockwise</th><td><kbd>↑</kbd> or <kbd>X</kbd></td><td>Fire, or up</td></tr>
+            <tr><th scope="row">Rotate anticlockwise</th><td><kbd>Z</kbd></td><td>The blue button of a CD32 pad</td></tr>
+            <tr><th scope="row">Drop faster</th><td><kbd>↓</kbd> or <kbd>S</kbd></td><td>Down</td></tr>
+            <tr><th scope="row">Quit, after a question: a washi card below the ema asks, Y, Q or Return to leave, N or Esc to stay</th><td><kbd>Q</kbd></td><td></td></tr>
+            <tr><th scope="row">Quit at once</th><td><kbd>Esc</kbd></td><td></td></tr>
+            <tr><th scope="row">The debug layer: the time each field takes, for the curious; again to change or hide it</th><td><kbd>D</kbd></td><td></td></tr>
+          </tbody>
+        </table>
+        <p class="note">Esc and Q leave the game as they would on an Amiga, back to the AROS shell: Reset, under the picture, starts it again.</p>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <span>© 2026 HiraHira · keepcalm.fun</span>
+    <span>The original plays in your browser at <a href="https://hirahira.keepcalm.fun/">hirahira.keepcalm.fun</a></span>
+    <span>Made with Rust for the 68020 · Played here in <a href="https://github.com/CopperlineHQ/Copperline">Copperline</a></span>
+    <span>Set in EB Garamond, by Georg Duffner and Octavio Pardo, under the <a href="/licenses/EBGaramond-OFL.txt">SIL Open Font License</a></span>
+  </div>
+</footer>
+
+<script>
+  // A link in the phone menu closes it, so that the section it leads to is not covered.
+  const menu = document.getElementById("site-menu");
+  menu.addEventListener("click", event => {
+    if (event.target.closest("a") && menu.matches(":popover-open")) menu.hidePopover();
+  });
+</script>
+
+</body>
+</html>

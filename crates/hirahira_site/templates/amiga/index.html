@@ -1,0 +1,241 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>HiraHira for the Amiga 1200: a calm falling-blossom puzzle game on AGA</title>
+  <meta name="description" content="HiraHira, the calm falling-blossom puzzle game, for the Amiga 1200 with AGA: 640×512 interlaced, 64 colours and the copper, hardware sprites, two floppy disks. Free to download, or play it here in an emulator.">
+  <link rel="canonical" href="https://amiga.hirahira.keepcalm.fun/">
+  <meta name="robots" content="index, follow, max-image-preview:large">
+  <meta name="theme-color" content="#f4efe6">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+{{view_transition}}
+
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="HiraHira">
+  <meta property="og:title" content="HiraHira for the Amiga 1200">
+  <meta property="og:description" content="The calm falling-blossom puzzle game on AGA: 640×512 interlaced, 64 colours and the copper, hardware sprites, two floppy disks.">
+  <meta property="og:url" content="https://amiga.hirahira.keepcalm.fun/">
+  <meta property="og:image" content="https://amiga.hirahira.keepcalm.fun{{og_image}}">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="HiraHira on the Amiga 1200 in spring, captured in Copperline: blossoms falling into the field in front of a painted cherry tree.">
+  <meta property="og:locale" content="en_GB">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="HiraHira for the Amiga 1200">
+  <meta name="twitter:description" content="The calm falling-blossom puzzle game on AGA, on two floppy disks.">
+  <meta name="twitter:image" content="https://amiga.hirahira.keepcalm.fun{{og_image}}">
+
+  <link rel="preload" as="font" href="{{font}}" type="font/woff2" crossorigin>
+  <link rel="preload" as="image" href="{{hero}}" imagesrcset="{{hero_srcset}}" imagesizes="{{hero_sizes}}" fetchpriority="high">
+
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "WebSite",
+        "@id": "https://amiga.hirahira.keepcalm.fun/#website",
+        "url": "https://amiga.hirahira.keepcalm.fun/",
+        "name": "HiraHira for the Amiga 1200",
+        "inLanguage": "en"
+      },
+      {
+        "@type": "VideoGame",
+        "@id": "https://amiga.hirahira.keepcalm.fun/#game",
+        "name": "HiraHira for the Amiga 1200",
+        "url": "https://amiga.hirahira.keepcalm.fun/",
+        "sameAs": "https://hirahira.keepcalm.fun/",
+        "description": "A relaxing falling-block puzzle game set in a Japanese garden, for the Amiga 1200 with the AGA chipset. Match {{group}} blossoms of the same kind, start chain reactions and drift through the {{season_count}} seasons.",
+        "genre": ["Puzzle", "Casual", "Falling-block puzzle"],
+        "gamePlatform": "Amiga 1200 (AGA)",
+        "operatingSystem": "AmigaOS 3.1 or later, or AROS",
+        "playMode": "SinglePlayer",
+        "numberOfPlayers": { "@type": "QuantitativeValue", "value": 1 },
+        "inLanguage": "en",
+        "isAccessibleForFree": true,
+        "offers": { "@type": "Offer", "price": "0", "priceCurrency": "EUR" },
+        "image": "https://amiga.hirahira.keepcalm.fun/img/og-amiga.jpg",
+        "screenshot": [{{screenshots}}]
+      }
+    ]
+  }
+  </script>
+
+  <style>
+{{css}}
+  </style>
+</head>
+<body>
+
+{{header}}
+
+<main id="main" tabindex="-1">
+
+  <section class="hero">
+    <div class="wrap">
+      <div>
+        <h1><span class="kana" lang="ja">ひらひら</span>HiraHira for the Amiga 1200</h1>
+        <p class="lead">The calm falling-blossom puzzle game, made again for the AGA chipset: a painted Japanese garden in 640×512 interlaced, the copper changing its colours band by band, and the falling pair on hardware sprites. Two floppy disks, free.</p>
+        <p class="actions">
+          <a class="button" href="#download">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>
+            Download the disks</a>
+          <a class="button quiet" href="/play">Play it here, emulated</a>
+        </p>
+        <p class="meta">Amiga 1200 or any AGA Amiga, 68020 or better, 2 MB of Chip RAM · Kickstart 3.1 or the free AROS ROM · Also for macOS and the browser at <a href="https://hirahira.keepcalm.fun/">hirahira.keepcalm.fun</a></p>
+      </div>
+      <figure>
+        <img src="{{hero}}" srcset="{{hero_srcset}}" sizes="{{hero_sizes}}" width="716" height="540" alt="HiraHira on the Amiga 1200 in spring, captured in Copperline: a pink and a blue blossom fall towards two outlined squares where they will land, above stacked blue, pink, yellow and white blossoms, in front of a painted garden with a stone lantern and cherry trees; on the right, the wooden ema with the next pairs and the score, 500." fetchpriority="high">
+      </figure>
+    </div>
+  </section>
+
+  <section id="about">
+    <div class="wrap">
+      <h2>The Amiga version</h2>
+      <p class="lead">The same game as on the desktop and in the browser: a field {{columns}} columns wide and {{rows}} rows tall, pairs of blossoms drifting down, {{group}} of a kind to clear them, chains, frost and the {{season_count}} seasons of a Japanese garden. The rules are the same Rust code, compiled for the 68020: the same seed and the same moves give the same game, to the last blossom.</p>
+      <div class="points">
+        <div class="rise"><h3>Hires, interlaced</h3><p>A 640×512 PAL screen with six bitplanes, 50 fields a second. Each season is a painting, the kakejiku scroll and the ema tablet painted in.</p></div>
+        <div class="rise"><h3>64 colours and the copper</h3><p>64 colours at 24 bits through AGA, and the copper reloads half the painting's colours every 32 lines, so the garden shows far more than 64 at once.</p></div>
+        <div class="rise"><h3>Hardware sprites</h3><p>The falling pair is four attached 64-pixel sprites, each flower with its own bank of 15 colours, switched by the copper in the middle of a line. The petals of a bloom fly on another sprite.</p></div>
+{{system_card}}
+        <div class="rise"><h3>Two disks</h3><p>Disk 1 boots and plays alone. Disk 2, optional, holds extra animation: with it the falling pair sways and leans as it drifts, as on the desktop.</p></div>
+{{sound_card}}
+      </div>
+    </div>
+  </section>
+
+  <section id="seasons">
+    <div class="wrap">
+      <h2>The garden through the year</h2>
+      <p class="lead">The {{season_count}} seasons, as the Amiga shows them: real captures from Copperline, the emulator the game is made and tested in, on an A1200 with a 68030. Each season has its painting and six blossoms, {{blossom_count}} blossoms in all.</p>
+      <div class="seasons-grid">
+{{season_figures}}
+      </div>
+    </div>
+  </section>
+
+  <section id="requirements">
+    <div class="wrap">
+      <h2>What it needs</h2>
+      <div class="manual">
+        <table>
+          <caption>The machine</caption>
+          <tbody>
+            <tr><th scope="row">Computer</th><td>An Amiga 1200, or another Amiga with the AGA chipset. The screen is PAL.</td></tr>
+            <tr><th scope="row">Processor</th><td>A 68020 or better. The stock A1200, with its 68EC020 at 14 MHz, plays it; a 68030 accelerator plays it more smoothly.</td></tr>
+            <tr><th scope="row">Memory</th><td>2 MB of Chip RAM. Fast RAM helps: the game and its data move out of the Chip RAM the chipset shares, and the processor runs faster.</td></tr>
+            <tr><th scope="row">ROM</th><td>Kickstart 3.1 or later, or the free AROS ROM.</td></tr>
+            <tr><th scope="row">Drives</th><td>The internal drive for disk 1. Disk 2 needs a second drive, <code>DF1:</code>, or a hard disk (below).</td></tr>
+            <tr><th scope="row">Display</th><td>A monitor or television that shows a 15 kHz PAL interlaced picture. Interlace flickers a little on thin horizontal lines; a flicker fixer or scandoubler smooths it.</td></tr>
+            <tr><th scope="row">Controls</th><td>The keyboard, or a joystick in port 2. A CD32 pad's blue button rotates the other way.</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="manual">
+        <table>
+          <caption>Controls</caption>
+          <thead><tr><th scope="col">Action</th><th scope="col">Keys</th><th scope="col">Joystick</th></tr></thead>
+          <tbody>
+{{control_rows}}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <section id="download">
+    <div class="wrap">
+      <h2>Download</h2>
+      <p class="lead">Two ADF images of 880 KiB double-density floppies, built from the game's source by the same automated run that publishes this page.</p>
+      <div class="disks">
+{{disks}}
+      </div>
+      <p class="note">To check a download, compare its SHA-256 with the one above: <code>shasum -a 256 hirahira.adf</code> on macOS, <code>sha256sum hirahira.adf</code> on Linux, <code>Get-FileHash hirahira.adf</code> in Windows PowerShell. The checksums are also in <a href="{{sums}}">SHA256SUMS</a>, which <code>sha256sum -c SHA256SUMS</code> reads.</p>
+    </div>
+  </section>
+
+  <section id="run">
+    <div class="wrap">
+      <h2>How to run it</h2>
+      <p class="lead">On a real Amiga or in an emulator, with your own Kickstart 3.1 or with AROS, the free replacement that needs nothing else.</p>
+
+      <div class="ways">
+        <article class="rise">
+          <h3>On a real Amiga 1200</h3>
+          <ol>
+            <li>Write <code>hirahira.adf</code> to a double-density floppy, for example with a Greaseweazle from a modern computer, or copy the ADFs to a USB stick for a Gotek drive.</li>
+            <li>Put disk 1 in <code>DF0:</code> and switch on: it boots straight into the game.</li>
+            <li>With an external drive, put disk 2 in <code>DF1:</code>; the game finds it by itself once the first season has loaded.</li>
+          </ol>
+          <p class="note">With only the internal drive, disk 2 can still be used from a hard disk: copy <code>HiraHira</code> and <code>HiraHira.dat</code> from disk 1 and <code>HiraHira.ext</code> from disk 2 into one drawer, then start it from a Shell with <code>Stack 16384</code> and <code>HiraHira</code>. The game never asks to swap disks.</p>
+        </article>
+
+        <article class="rise">
+          <h3>WinUAE</h3>
+          <p>On Windows, and natively on Apple Silicon Macs. <a href="https://www.winuae.net/">winuae.net</a></p>
+          <ol>
+            <li>In Quickstart choose the A1200 with its default configuration.</li>
+            <li>In ROM, pick your Kickstart 3.1 ROM; without one, WinUAE boots its built-in AROS replacement.</li>
+            <li>In Floppy drives, put <code>hirahira.adf</code> in DF0: and <code>hirahira-extra.adf</code> in DF1:, then Start.</li>
+          </ol>
+        </article>
+
+        <article class="rise">
+          <h3>FS-UAE</h3>
+          <p>On macOS, Linux and Windows. <a href="https://fs-uae.net/">fs-uae.net</a></p>
+          <ol>
+            <li>Choose the Amiga 1200 model.</li>
+            <li>Give it your Kickstart 3.1 ROM, or set Kickstart to Internal for its built-in AROS.</li>
+            <li>Insert <code>hirahira.adf</code> in drive 0 and <code>hirahira-extra.adf</code> in drive 1.</li>
+          </ol>
+          <pre><code>amiga_model = A1200
+floppy_drive_0 = hirahira.adf
+floppy_drive_1 = hirahira-extra.adf</code></pre>
+        </article>
+
+        <article class="rise">
+          <h3>Amiberry</h3>
+          <p>On Linux, macOS and the Raspberry Pi. <a href="https://amiberry.com/">amiberry.com</a></p>
+          <ol>
+            <li>In Quickstart choose the A1200.</li>
+            <li>Select your Kickstart 3.1 ROM; without one, Amiberry falls back to AROS.</li>
+            <li>Insert <code>hirahira.adf</code> in DF0: and <code>hirahira-extra.adf</code> in DF1:, then Start.</li>
+          </ol>
+        </article>
+
+        <article class="rise">
+          <h3>Copperline</h3>
+          <p>The emulator the game is made and tested in, on macOS, Linux and Windows; it boots its bundled AROS ROM. <a href="https://github.com/CopperlineHQ/Copperline">github.com/CopperlineHQ/Copperline</a></p>
+          <pre><code>copperline --model A1200 --floppy-drives 2 \
+  --insert-disk-after 0 DF1 hirahira-extra.adf \
+  hirahira.adf</code></pre>
+          <p class="note">To boot your Kickstart 3.1 instead, add the ROM's file to the command line.</p>
+        </article>
+
+        <article class="rise">
+          <h3>Kickstart or AROS</h3>
+          <p>The game is tested with both. <a href="https://aros.sourceforge.io/">AROS</a> is a free, open-source replacement for the Kickstart, and the emulators above include it. The Kickstart ROMs are still under copyright: if you want them, buy them from their rights holders, with Cloanto's <a href="https://www.amigaforever.com/">Amiga Forever</a> or from <a href="https://www.hyperion-entertainment.com/">Hyperion Entertainment</a>, or read them from your own Amiga.</p>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <section id="browser" class="cta-band">
+    <div class="wrap">
+      <h2>Play it here, in the browser</h2>
+      <p>An emulated Amiga 1200 with the free AROS ROM and both disks, in Copperline compiled to WebAssembly. It needs a fast computer and a keyboard; the download is about 6 MB, and the machine takes about a minute to boot and load the game from its floppies.</p>
+      <a class="button" href="/play">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M8 5.5v13l10.5-6.5z"/></svg>
+        Play HiraHira on an emulated A1200</a>
+      <p class="small">Or play the original, with the menu, the title pond and touch, at <a href="https://hirahira.keepcalm.fun/">hirahira.keepcalm.fun</a>.</p>
+    </div>
+  </section>
+
+</main>
+
+{{footer}}
+
+</body>
+</html>

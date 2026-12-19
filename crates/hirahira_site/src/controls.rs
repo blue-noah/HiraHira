@@ -2,6 +2,10 @@
 //! game page and the printed manual are all written from here. The keys themselves live in the app
 //! (`crates/hirahira/src/keyboard.rs` and `app.rs`); a test checks that every key named here is
 //! still one the app reads, so a key cannot disappear from the game and stay on the site.
+//!
+//! The Amiga 1200 version reads its own keys, by raw key code (`amiga/hirahira-amiga/src`): they
+//! are in [`AMIGA`], with the joystick, and a test checks them against the Amiga game's sources in
+//! the same way.
 
 /// A key, as it is printed on the keyboard.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -52,6 +56,34 @@ impl Key {
             Self::Escape => "Escape".into(),
             Self::Enter => "Enter".into(),
             Self::Space => "Space".into(),
+        }
+    }
+
+    /// The Amiga keyboard's raw key code, as the Amiga game reads it from `IDCMP_RAWKEY`.
+    ///
+    /// # Panics
+    ///
+    /// A letter the site never names for the Amiga: a mistake in [`AMIGA`], caught by its tests.
+    #[must_use]
+    pub fn amiga_code(self) -> u8 {
+        match self {
+            Self::Left => 0x4F,
+            Self::Right => 0x4E,
+            Self::Up => 0x4C,
+            Self::Down => 0x4D,
+            Self::Escape => 0x45,
+            Self::Enter => 0x44,
+            Self::Space => 0x40,
+            Self::Letter(letter) => match letter {
+                'Q' => 0x10,
+                'Y' => 0x15,
+                'S' => 0x21,
+                'D' => 0x22,
+                'Z' => 0x31,
+                'X' => 0x32,
+                'N' => 0x36,
+                _ => panic!("no Amiga raw code for the letter {letter}"),
+            },
         }
     }
 }
@@ -237,12 +269,53 @@ pub const MENU: &[Control] = &[
     },
 ];
 
+/// An action of the Amiga 1200 version, with its keys and the joystick in port 2.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AmigaControl {
+    /// What it does, in a few words.
+    pub action: &'static str,
+    /// The keys: each group is one way, its keys together.
+    pub keys: &'static [&'static [Key]],
+    /// With the joystick, or the CD32 pad; empty when the joystick does not do it.
+    pub joystick: &'static str,
+}
+
+/// On the Amiga 1200 (`amiga/hirahira-amiga/src/controls.rs`, `question.rs` and `debug.rs`): the
+/// game, without the menu and the pond of the other versions. A and D do not move the pair there,
+/// because D belongs to the debug layer.
+pub const AMIGA: &[AmigaControl] = &[
+    AmigaControl { action: "Move left / right", keys: &[&[Left, Right]], joystick: "Left / right" },
+    AmigaControl { action: "Rotate clockwise", keys: &[&[Up], &[Letter('X')]], joystick: "Fire, or up" },
+    AmigaControl {
+        action: "Rotate anticlockwise",
+        keys: &[&[Letter('Z')]],
+        joystick: "The blue button of a CD32 pad",
+    },
+    AmigaControl { action: "Drop faster", keys: &[&[Down], &[Letter('S')]], joystick: "Down" },
+    AmigaControl {
+        action: "Quit, after a question: a washi card below the ema asks, Y, Q or Return to leave, N or \
+                 Esc to stay",
+        keys: &[&[Letter('Q')]],
+        joystick: "",
+    },
+    AmigaControl { action: "Quit at once", keys: &[&[Escape]], joystick: "" },
+    AmigaControl {
+        action: "The debug layer: the time each field takes, for the curious; again to change or hide it",
+        keys: &[&[Letter('D')]],
+        joystick: "",
+    },
+];
+
 /// The keys of a control in HTML, each in a `<kbd>`, the ways joined by "or".
 #[must_use]
 pub fn keys_html(control: &Control) -> String {
-    control
-        .keys
-        .iter()
+    ways_html(control.keys)
+}
+
+/// Ways of pressing keys in HTML, each key in a `<kbd>`, the ways joined by "or".
+#[must_use]
+pub fn ways_html(keys: &[&[Key]]) -> String {
+    keys.iter()
         .map(|way| way.iter().map(|key| format!("<kbd>{}</kbd>", key.label())).collect::<Vec<_>>().join(" "))
         .collect::<Vec<_>>()
         .join(" or ")
@@ -301,6 +374,34 @@ mod tests {
                 assert!(APP.iter().any(|source| source.contains(&code)), "{}: {code}", control.action);
             }
         }
+    }
+
+    /// The Amiga game's key handling: the raw codes it reads are written in these files.
+    const AMIGA_GAME: [&str; 3] = [
+        include_str!("../../../amiga/hirahira-amiga/src/controls.rs"),
+        include_str!("../../../amiga/hirahira-amiga/src/question.rs"),
+        include_str!("../../../amiga/hirahira-amiga/src/debug.rs"),
+    ];
+
+    #[test]
+    fn every_amiga_key_named_on_the_site_is_one_the_amiga_game_reads() {
+        for control in AMIGA {
+            for key in control.keys.iter().flat_map(|way| way.iter()) {
+                let code = format!("0x{:02X}", key.amiga_code());
+                assert!(AMIGA_GAME.iter().any(|source| source.contains(&code)), "{}: {code}", control.action);
+            }
+        }
+        // The answers to the question, named in its action.
+        for key in [Letter('Y'), Letter('N'), Enter] {
+            assert!(AMIGA_GAME[1].contains(&format!("0x{:02X}", key.amiga_code())), "{key:?}");
+        }
+        assert_eq!(Space.amiga_code(), 0x40);
+    }
+
+    #[test]
+    #[should_panic(expected = "no Amiga raw code for the letter W")]
+    fn a_letter_without_an_amiga_code_is_a_mistake() {
+        let _ = Letter('W').amiga_code();
     }
 
     #[test]

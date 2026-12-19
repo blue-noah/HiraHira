@@ -1,0 +1,24 @@
+# The manifest of the Amiga site's player (plan docs/plans/site.md, section 5): Copperline's
+# tools/publish-web packs the emulator compiled to WebAssembly, the AROS ROM and both disks into one
+# HTML page, web/amiga-dist/player/hirahira.html. scripts/build-amiga-site.sh copies it next to
+# disk 1, as the packer wants.
+
+[game]
+title = "HiraHira"
+id = "hirahira-amiga"
+
+[payload]
+adf = "hirahira.adf"
+
+[machine]
+# The stock A1200 profile: 68EC020 at 14 MHz and 2 MB of Chip RAM, the machine the game is measured
+# on (ADR 0024).
+model = "A1200"
+
+[display]
+shader = "none"
+bezel = "off"
+fullscreen = false
+
+[features]
+save_states = false

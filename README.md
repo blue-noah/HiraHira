@@ -45,11 +45,13 @@ cargo deny check
 cargo run --release -p hirahira_assets -- assets/art assets/build   # regenerates the backgrounds for macOS
 ./scripts/build-web-backgrounds.sh            # regenerates the backgrounds for the browser (needs magick)
 uv run scripts/glyphs.py                      # regenerates the menu letters from EB Garamond (ADR 0021)
-make site                                     # rewrites the website's pages and blossom pictures in web/site
-make site-check                               # fails if web/site is not what the generator writes, as in CI
-npm ci --prefix web/smoke && node web/smoke/smoke.mjs   # the website's smoke test in Chromium
+make site                                     # rewrites the website's pages and blossom pictures in web/site, and the Amiga site in web/amiga
+make site-check                               # fails if web/site or web/amiga is not what the generator writes, as in CI
+npm ci --prefix web/smoke && node web/smoke/smoke.mjs   # the smoke test of both websites in Chromium
 ./scripts/site-fonts.sh                       # the website's EB Garamond subset (needs uv)
 ./scripts/site-images.sh                      # the website's smaller paintings and the pond picture (needs magick)
+./scripts/amiga-site-images.sh                # the Amiga site's captures, from the game in Copperline (needs magick)
+scripts/build-amiga-site.sh amiga/build <Copperline checkout>   # the Amiga site to publish, with the disks and the player
 ```
 
 ## In the browser
@@ -76,6 +78,8 @@ The website in `web/site` is plain HTML and CSS, with a few lines of script, and
 ## Amiga
 
 The version for the Amiga 1200 AGA with 030 is in `amiga/` (ADR 0024, plan `docs/plans/amiga-port.md`), all in Rust. There is the first playable version, `amiga/hirahira-amiga`, on an ADF disk: the field on the season's painting, with kakejiku and ema, score and next pairs, and the season change; without sound and without a menu. You play with the keyboard, as below but with only the arrows to move, or with the joystick, where fire rotates; D turns the debug layer on and off, Q asks before quitting, on a washi card below the ema (Y or Return quit, N or Esc go back to the game), and Esc quits at once. While you play, the game stops the rest of the system and drives the chipset itself, giving the machine back at every season change and when it quits (ADR 0030); `HiraHira SYSTEM` from the CLI keeps the system running all the time, as before. "hello AGA" from step 2, in C, is still there.
+
+The Amiga version has its own site, <https://amiga.hirahira.keepcalm.fun>, with both disks, their checksums, how to run them and a player in the browser, Copperline compiled to WebAssembly; the CI builds the disks and the deploy publishes them (plan `docs/plans/site.md`, section 5).
 
 The game comes on two disks. **Disk 1**, `hirahira.adf`, boots and plays alone. **Disk 2**, `hirahira-extra.adf` (volume `HiraHiraExtra`), is optional and holds extra animation frames: today the sway and the lean of the falling pair, as on the desktop. The game looks for it once the first season has arrived, next to the executable and then in any drive, without asking for it; if it is not there, the game plays as with disk 1 alone. Disk 1 stays in its drive, because the game reads the seasons from it while you play, and the game never asks to swap disks: on an A1200 with only the internal drive, disk 2 can be used only by copying the game to the hard disk, `HiraHira`, `HiraHira.dat` and `HiraHira.ext` (the file of disk 2) in the same drawer. With an external drive, disk 2 goes in DF1:. It needs:
 

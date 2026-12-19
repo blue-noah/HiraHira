@@ -134,3 +134,122 @@ fn a_site_never_written_misses_every_page_and_picture() {
     assert!(report.contains("cargo run -p hirahira_site --"), "{report}");
     std::fs::remove_dir_all(root).unwrap();
 }
+
+/// The main site's linked files and icon, and an Amiga site's captures, filled with stand-ins.
+fn sites(name: &str) -> (PathBuf, PathBuf) {
+    let root = site(name);
+    std::fs::write(root.join("favicon.svg"), b"<svg/>").unwrap();
+    let amiga = root.join("amiga");
+    for path in hirahira_site::amiga::linked_files().into_iter().filter(|path| !path.starts_with("fonts/")) {
+        let file = amiga.join(path);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(file, b"stand-in").unwrap();
+    }
+    (root, amiga)
+}
+
+fn run_with(arguments: &[&Path]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_hirahira-site")).args(arguments).output().unwrap()
+}
+
+#[test]
+fn the_tool_writes_and_checks_the_amiga_site_too() {
+    let (root, amiga) = sites("amiga");
+    let written = run_with(&[&root, &amiga]);
+    assert!(written.status.success(), "{}", text(&written.stderr));
+    let listed = text(&written.stdout);
+    for page in ["index.html", "play.html", "404.html", "fonts/eb-garamond-latin.woff2", "favicon.svg"] {
+        assert!(listed.contains(&format!("{}/{page}", amiga.display())), "{page}: {listed}");
+    }
+    assert_eq!(std::fs::read(amiga.join("favicon.svg")).unwrap(), b"<svg/>", "the main site's icon");
+    let index = std::fs::read_to_string(amiga.join("index.html")).unwrap();
+    assert!(index.contains("/img/amiga-spring.webp?v="), "fingerprinted addresses");
+    assert!(index.contains("/fonts/eb-garamond-latin.woff2?v="), "the main site's font");
+
+    let check = Path::new("--check");
+    assert!(run_with(&[check, &root, &amiga]).status.success());
+    std::fs::write(amiga.join("play.html"), "edited by hand").unwrap();
+    let checked = run_with(&[check, &root, &amiga]);
+    assert!(!checked.status.success());
+    let report = text(&checked.stderr);
+    assert!(report.contains(&format!("{}/play.html differs", amiga.display())), "{report}");
+    assert!(report.contains(&format!("-- {} {}", root.display(), amiga.display())), "{report}");
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn with_the_disks_the_amiga_site_carries_their_checksums() {
+    let (root, amiga) = sites("disks");
+    let disks = root.join("disks");
+    std::fs::create_dir_all(&disks).unwrap();
+    std::fs::write(disks.join("hirahira.adf"), b"abc").unwrap();
+    std::fs::write(disks.join("hirahira-extra.adf"), b"").unwrap();
+    let written = run_with(&[Path::new("--disks"), &disks, &root, &amiga]);
+    assert!(written.status.success(), "{}", text(&written.stderr));
+    let sums = std::fs::read_to_string(amiga.join("disks/SHA256SUMS")).unwrap();
+    assert_eq!(
+        sums,
+        "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad  hirahira.adf\n\
+         e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  hirahira-extra.adf\n"
+    );
+    let index = std::fs::read_to_string(amiga.join("index.html")).unwrap();
+    assert!(index.contains("<code class=\"sum\">ba7816bf"), "the checksum on the page");
+    assert!(index.contains("<dd>3 bytes (880 KiB)</dd>"), "the size of the file");
+
+    std::fs::remove_file(disks.join("hirahira-extra.adf")).unwrap();
+    let missing = run_with(&[Path::new("--disks"), &disks, &root, &amiga]);
+    assert!(!missing.status.success() && text(&missing.stderr).contains("hirahira-extra.adf"));
+    std::fs::rename(disks.join("hirahira.adf"), disks.join("hirahira-extra.adf")).unwrap();
+    let missing = run_with(&[Path::new("--disks"), &disks, &root, &amiga]);
+    assert!(!missing.status.success() && text(&missing.stderr).contains("hirahira.adf"));
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn a_missing_file_of_the_amiga_site_is_reported() {
+    let (root, amiga) = sites("amiga-missing");
+    std::fs::remove_file(amiga.join("img/amiga-winter.webp")).unwrap();
+    let output = run_with(&[&root, &amiga]);
+    assert!(!output.status.success() && text(&output.stderr).contains("amiga-winter.webp"));
+    std::fs::remove_dir_all(root).unwrap();
+
+    let (root, amiga) = sites("amiga-icon");
+    std::fs::remove_file(root.join("favicon.svg")).unwrap();
+    let output = run_with(&[&root, &amiga]);
+    assert!(!output.status.success() && text(&output.stderr).contains("favicon.svg"));
+    std::fs::remove_dir_all(root).unwrap();
+
+    // A page of the Amiga site is a folder.
+    let (root, amiga) = sites("amiga-page");
+    std::fs::create_dir_all(amiga.join("index.html")).unwrap();
+    let output = run_with(&[&root, &amiga]);
+    assert!(!output.status.success() && text(&output.stderr).contains("index.html"));
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn flags_in_the_wrong_place_print_the_usage() {
+    for arguments in [
+        &["--check"][..],
+        &["--check", "--check", "a"][..],
+        &["--check", "--disks", "d", "a", "b"][..],
+        &["--disks", "d", "a"][..],
+        &["--disks", "--d", "a", "b"][..],
+        &["--disks", "d", "--a", "b"][..],
+        &["--disks", "d", "a", "--b"][..],
+        &["a", "--b"][..],
+        &["--a", "b"][..],
+    ] {
+        let output = Command::new(env!("CARGO_BIN_EXE_hirahira-site")).args(arguments).output().unwrap();
+        assert!(!output.status.success(), "{arguments:?}");
+        assert!(text(&output.stderr).contains("hirahira-site --disks <adf folder>"), "{arguments:?}");
+    }
+}
+
+#[test]
+fn the_committed_amiga_site_is_what_the_generator_writes() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let files = hirahira_site::generate_amiga(&root.join("web/site"), &root.join("web/amiga"), None).unwrap();
+    let differences = hirahira_site::check_files(&root.join("web/amiga"), &files);
+    assert!(differences.is_empty(), "run  make site:\n{}", differences.join("\n"));
+}
