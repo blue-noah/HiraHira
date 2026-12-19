@@ -13,7 +13,10 @@
 #                 GAME_ARGS="DEMO WINTER" it starts in winter (or SPRING, SUMMER, AUTUMN)
 #   make game-demo  without a window: the demo plays the reference game and the game exits
 #                 with 0 only if the fingerprint is the Mac's
-#   make adf      the bootable disk build/hirahira.adf, with the game in the Startup-Sequence
+#   make adf      the bootable disk build/hirahira.adf, with the game in the Startup-Sequence, and
+#                 the optional second disk build/hirahira-extra.adf, volume HiraHiraExtra, with the
+#                 extras: in DF1 the falling pair sways
+#   EXTRAS=0      make game, game-run and game-demo without the extras next to the executable
 #   make clean    removes build/
 #
 # Outside the container `make amiga` runs docker or podman with the image pinned by digest and,
@@ -169,14 +172,10 @@ GAME_LLC_FLAGS := $(filter-out -mcpu=% -O%,$(LLC_FLAGS)) -O$(or $(filter 0 1 3,$
 # the painting, the flower sheet and the flowers for the sprites (hirahira-amiga/src/assets.rs).
 AMIGA_ASSETS := ../assets/build/amiga
 SEASONS := spring summer autumn winter
-# Of the flowers for the sprites, the bytes before the sway frames (Banks::sheet_bytes in
-# hirahira-amiga/src/formats.rs), from the decimal bytes of the .hhb: the header, the 7 banks of
-# 15 colours and the streams of the frames of every flower, each with its 16-bit length. The game
-# does not use the sway frames yet, and with them HiraHira.dat would not fit on the disk.
-SHEET_BYTES := awk '{ for (i = 1; i <= NF; i++) b[n++] = $$i } END { \
-	flowers = b[8] * 256 + b[9]; at = 14 + flowers * 45; \
-	for (s = 0; s < flowers * (b[10] * 256 + b[11]); s++) at += 2 + b[at] * 256 + b[at + 1]; \
-	print at }'
+# The extras of the optional second disk, HiraHira.ext (hirahira-amiga/src/extras.rs): the sway
+# frames of the falling pair, season by season. make game puts a copy next to the executable, where
+# the game looks first, unless EXTRAS=0: then the game plays as with disk 1 alone.
+EXTRAS ?= 1
 
 game:
 	@test -x "$(LLC)" || { echo "our llc is missing in $(LLC): llvm-patches/README.md"; exit 1; }
@@ -197,12 +196,11 @@ game:
 			-o $(GAME)/game.elf $(GAME)/obj/call.o $(GAME)/obj/game.o $(GAME)/obj/builtins.o'
 	$(CONTAINER) run --rm --platform linux/amd64 $(CONTAINER_USER) -v "$(CURDIR):/work" -w /work \
 		$(IMAGE) vlink -bamigahunk -Bstatic -s -o $(GAME)/HiraHira $(GAME)/game.elf
-	for season in $(SEASONS); do \
-		sprites=$(AMIGA_ASSETS)/sprites-$$season.hhb; \
-		cat $(AMIGA_ASSETS)/garden-$$season.hhp $(AMIGA_ASSETS)/blossoms-$$season.hhs && \
-		head -c $$(od -An -v -tu1 $$sprites | $(SHEET_BYTES)) $$sprites || exit 1; \
-	done > $(GAME)/HiraHira.dat
-	@ls -l $(GAME)/HiraHira $(GAME)/HiraHira.dat
+	cat $(foreach season,$(SEASONS),$(addprefix $(AMIGA_ASSETS)/,garden-$(season).hhp \
+		blossoms-$(season).hhs sprites-$(season).hhb)) > $(GAME)/HiraHira.dat
+	rm -f $(GAME)/HiraHira.ext
+	$(if $(filter 1,$(EXTRAS)),cp $(AMIGA_ASSETS)/extras.hhx $(GAME)/HiraHira.ext)
+	@ls -l $(GAME)/HiraHira $(GAME)/HiraHira.dat $(if $(filter 1,$(EXTRAS)),$(GAME)/HiraHira.ext)
 
 game-run: game
 	"$(COPPERLINE)" $(KICKSTART) --config $(MACHINE) --run-stack $(GAME_STACK) --run $(GAME)/HiraHira \
@@ -212,15 +210,19 @@ game-demo: game
 	"$(COPPERLINE)" $(KICKSTART) --config $(MACHINE) --noaudio --run-stack $(GAME_STACK) --run $(GAME)/HiraHira \
 		--run-args DEMO --screenshot-after $(DEMO_SECONDS) $(GAME)/demo-timeout.png --exit-on-return
 
-# The disk: FFS, bootable, with the Startup-Sequence that sets the stack and starts the game. The
-# amitools (xdftool) come with uvx.
+# The disks. Disk 1: FFS, bootable, with the Startup-Sequence that sets the stack and starts the
+# game; it plays alone. Disk 2, optional: the FFS volume HiraHiraExtra with the extras, which the
+# game finds in any drive, DF1: for example (README, Amiga section). The amitools (xdftool) come
+# with uvx.
 adf: game
 	printf 'Stack $(GAME_STACK)\nHiraHira\n' > $(GAME)/startup-sequence
-	rm -f $(BUILD)/hirahira.adf
+	rm -f $(BUILD)/hirahira.adf $(BUILD)/hirahira-extra.adf
 	uvx --from amitools xdftool $(BUILD)/hirahira.adf create + format HiraHira ffs + boot install \
 		+ makedir S + write $(GAME)/startup-sequence S/Startup-Sequence + write $(GAME)/HiraHira HiraHira \
 		+ write $(GAME)/HiraHira.dat HiraHira.dat
-	@ls -l $(BUILD)/hirahira.adf
+	uvx --from amitools xdftool $(BUILD)/hirahira-extra.adf create + format HiraHiraExtra ffs \
+		+ write $(AMIGA_ASSETS)/extras.hhx HiraHira.ext
+	@ls -l $(BUILD)/hirahira.adf $(BUILD)/hirahira-extra.adf
 
 clean:
 	rm -rf $(BUILD)

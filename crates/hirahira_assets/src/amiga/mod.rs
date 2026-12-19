@@ -18,8 +18,10 @@
 //!   with the mask ([`blossoms::Cells`]), and below them the sway frames: the intermediate step from
 //!   which other colours can be chosen, for example the banks of each flower;
 //! - `sprites-<season>.hhb`: the same flowers for the sprites, read from the cells of `cells/`,
-//!   each with its bank of 15 24-bit colours and the planar frames, packed, and after them the
-//!   sway frames of the falling pair ([`banks`]);
+//!   each with its bank of 15 24-bit colours and the planar frames, packed ([`banks`]);
+//! - `extras.hhx`: the extras of the optional second disk, `HiraHira.ext` on the disk
+//!   `HiraHiraExtra`, with a table of contents by season and kind of section ([`extras`]): today the
+//!   sway frames of the falling pair, in the banks of the `.hhb` ([`banks::sway`]);
 //! - `digits.hhs` and `.metrics`: the brushed score digits ([`digits`]);
 //! - `font-<size>.planes` and `.metrics`: EB Garamond in two sizes ([`font`]).
 //!
@@ -31,6 +33,7 @@ pub mod blossoms;
 pub mod colour;
 pub mod copper;
 pub mod digits;
+pub mod extras;
 pub mod font;
 pub mod layout;
 pub mod masters;
@@ -253,7 +256,8 @@ pub fn build(art: &Path, out: &Path, options: Options) -> Result<(), Error> {
     let cells = blossom_cells(&masters, &backings, options.frost)?;
     let sway = &masters.manifest.sway;
     let statics = statics(&cells);
-    for ((season, cells), statics) in cells.iter().zip(&statics) {
+    let mut sections = Vec::new();
+    for (index, ((season, cells), statics)) in (0..).zip(cells.iter().zip(&statics)) {
         let colours: Vec<Lab> = statics.iter().map(|colour| lab(*colour)).collect();
         let image = cells.image();
         // The sprite banks from the cells as they are in the intermediate file, at 8 bits.
@@ -261,14 +265,23 @@ pub fn build(art: &Path, out: &Path, options: Options) -> Result<(), Error> {
         let banked: Vec<_> = banks::flowers(read.as_ref().unwrap_or(cells)).iter().map(banks::bank).collect();
         let path = out.join("cells").join(format!("blossoms-{season}.png"));
         image.save(&path).map_err(|source| Error::Image(path.clone(), source))?;
+        let side = usize::from(BLOSSOM_CELL);
+        let sprites = banks::encode(&banked, side);
+        sections.push(extras::Section {
+            season: index,
+            kind: extras::SWAY,
+            base: extras::fingerprint(&sprites),
+            bytes: banks::sway(&banked, side, sway),
+        });
         let files = [
             (format!("blossoms-{season}.hhs"), cells.sheet(&colours).chunky()),
-            (format!("sprites-{season}.hhb"), banks::encode(&banked, usize::from(BLOSSOM_CELL), sway)),
+            (format!("sprites-{season}.hhb"), sprites),
         ];
         for (name, bytes) in files {
             write(&out.join(name), &bytes)?;
         }
     }
+    write(&out.join("extras.hhx"), &extras::encode(&sections))?;
     let height = layout::DIGIT_HEIGHT.cast_unsigned();
     let numbers = digits::sheet(height);
     write(&out.join("digits.hhs"), &numbers.chunky())?;

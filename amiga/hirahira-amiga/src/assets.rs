@@ -6,16 +6,12 @@
 //!
 //! The Makefile writes `HiraHira.dat`, lining up for each season, from spring to winter, the
 //! painting, the flower sheet and the flowers for the sprites. Their sizes are read here at compile
-//! time, from the same files: the bytes do not go into the executable. Of the flowers for the
-//! sprites only the part before the sway frames goes into `HiraHira.dat`
-//! ([`Banks::sheet_bytes`]): the game does not use them yet, and with them the file would not fit
-//! on the disk.
+//! time, from the same files: the bytes do not go into the executable.
 //!
 //! The digits and the card are in a section of their own, `.assets`, which becomes a data hunk
 //! separate from the code's (`game.ld`). The code names them with absolute addresses, thanks to the
 //! "large" code model.
 
-use crate::formats::Banks;
 use crate::question;
 
 macro_rules! asset {
@@ -33,13 +29,6 @@ macro_rules! size {
     };
 }
 
-/// The size of the flowers for the sprites in `HiraHira.dat`: the `.hhb` without its sway frames.
-macro_rules! sprites {
-    ($file:literal) => {
-        Banks::sheet_bytes(include_bytes!(concat!("../../../assets/build/amiga/", $file)))
-    };
-}
-
 asset!(DIGITS, "digits.hhs");
 asset!(METRICS, "digits.metrics");
 
@@ -52,13 +41,13 @@ static CARD: [u8; question::PACKED] = question::packed_card(&question::Font::new
 ));
 
 /// The sizes of the parts of each season in `HiraHira.dat`, in their order: the painting, the
-/// flower sheet, the flowers for the sprites without the sway frames.
+/// flower sheet, the flowers for the sprites.
 #[allow(clippy::cast_possible_truncation, reason = "assets of a few hundred KB")]
 const PARTS: [[u32; 3]; 4] = [
-    [size!("garden-spring.hhp"), size!("blossoms-spring.hhs"), sprites!("sprites-spring.hhb")],
-    [size!("garden-summer.hhp"), size!("blossoms-summer.hhs"), sprites!("sprites-summer.hhb")],
-    [size!("garden-autumn.hhp"), size!("blossoms-autumn.hhs"), sprites!("sprites-autumn.hhb")],
-    [size!("garden-winter.hhp"), size!("blossoms-winter.hhs"), sprites!("sprites-winter.hhb")],
+    [size!("garden-spring.hhp"), size!("blossoms-spring.hhs"), size!("sprites-spring.hhb")],
+    [size!("garden-summer.hhp"), size!("blossoms-summer.hhs"), size!("sprites-summer.hhb")],
+    [size!("garden-autumn.hhp"), size!("blossoms-autumn.hhs"), size!("sprites-autumn.hhb")],
+    [size!("garden-winter.hhp"), size!("blossoms-winter.hhs"), size!("sprites-winter.hhb")],
 ];
 
 /// The bytes of season `season`, from 0, spring, to 3, winter.

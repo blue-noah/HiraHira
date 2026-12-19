@@ -47,11 +47,12 @@ garden-spring -0.4
 | `garden-winter.hhp` | 110 437 | 2.97 : 1 |
 | `mediterranean-spring.hhp` | 148 161 | 2.23 : 1 |
 | `blossoms-<season>.hhs`, four | 11 071–11 859, 45 566 in all | 5.7–6.1 : 1 |
-| `sprites-<season>.hhb`, four | 65 503–68 103, 265 719 in all; 19 125–19 743 before the sway frames | 2.0 : 1; the sway frames 1.6 : 1 |
+| `sprites-<season>.hhb`, four | 19 125–19 743, 77 407 in all | 2.0 : 1 |
+| `extras.hhx`, the sway frames of the four seasons | 188 408: sections of 46 191–48 366 | 1.6 : 1 |
 | `digits.hhs` and `.metrics` | 620 and 60 | 12 : 1 |
 | `font-12.planes` and `font-18.planes`, with the `.metrics` | 32 856 and 70 008, plus 800 | not compressed |
 
-A raw painting is 640 × 512 = 327 680 bytes. Paintings, flowers and digits make about 710 KB without the sway frames: with the executable they fit on an ADF (about 860 KB usable). The sway frames, 188 312 bytes for the four seasons, would not fit as well: `make game` leaves them out of `HiraHira.dat`. The fonts, 104 KB in planes, are not loaded by the game: it carries only the card of the question before quitting, written with the 18-pixel one at compile time and packed in 2.9 KB (ADR 0026).
+A raw painting is 640 × 512 = 327 680 bytes. Paintings, flowers and digits make about 710 KB: with the executable they fit on an ADF (about 860 KB usable), the first disk, which plays alone. The sway frames, 188 312 bytes for the four seasons, would not fit as well: they are in `extras.hhx`, which goes on the optional second disk (`amiga/build/hirahira-extra.adf`, volume `HiraHiraExtra`, as `HiraHira.ext`), with about 690 KB left there for what comes next. The fonts, 104 KB in planes, are not loaded by the game: it carries only the card of the question before quitting, written with the 18-pixel one at compile time and packed in 2.9 KB (ADR 0026).
 
 ## Screen and colours
 
@@ -67,7 +68,7 @@ A raw painting is 640 × 512 = 327 680 bytes. Paintings, flowers and digits make
 - **In the sheet** each pixel takes the nearest colour in Oklab; those on the rim, with an empty or outline neighbour, only among the colours of their place, those that are the nearest for an inner pixel of the flower; the outline also among those that are the nearest for at least 10 % of the place's outline. That way a halftone that falls near the colour of another flower does not take it, and the small details inside the flower, like the stamens, remain.
 - **The frost** is the cell in column 6, row 3, of every sheet, the same in all seasons, and the game uses it as it is. The master is the desktop's `FROST` rig drawn by the renderer: a closed bud covered in frost, with the ice ball at the base, the closed petals in front and a few crystals. At 40 × 40 it is retouched (`retouch` in `blossoms.rs`): the lightness is smoothed over the neighbours, stretched between the darkest 2 % and the lightest 2 % and takes three ice tones, blue-grey shadow, pale blue and white; the grooves between the petals go down a tone, the crystals are white; the 2-pixel outline is in the shadow, solid, without halftones. **The simple frost** (`FROST_SIMPLE` of the `amiga` example, a few flat tones already in ice) is ready but not chosen: `make assets FROST=simple`, or `hirahira-assets amiga … --frost simple`, puts it in place of the retouched frost; each pixel takes the nearest ice tone, without retouching.
 - **The flowers for the sprites** (`sprites-<season>.hhb`, `banks.rs`): the same flowers, read from the full-colour cells of `cells/` as they are in the file, each with its own bank of 15 colours at 24 bits, chosen with k-means in Oklab over its six frames, and the frames in the four planes of the attached sprites, 3 words per plane and row, with the first and the last drawn pixel of each row, compressed with one stream per frame: the game loads the 7 banks into the copper at the season change and unpacks the six frames of every flower.
-- **The sway frames**, after the six, are for the falling pair, which on the desktop sways like a leaf, ±6.3° at 0.8 Hz, the two flowers out of phase, and leans up to 20° towards where it moves: about ±26° in all. They are the open flower turned by ±3°, ±6°, ±10°, ±15°, ±20° and ±25°, the same way and around the same centre as the frames turned by 30° and 60°, with the outline colour of the six frames and the same bank, so they change nothing in them. A pixel on the rim, about 20 pixels from the centre, moves by a pixel every 3°: the steps are 3° where the pair only sways, and up to 5° where it also leans, and two neighbouring frames always differ, on average by 44–73 pixels of the silhouette out of about 860. The bud has none: it lasts less than a second while it opens, and turning it by 6° changes 21 pixels of its silhouette on average, against 161 for the step from the bud to the flower open by a third. The game does not use them yet.
+- **The sway frames**, after the six in the masters and in the cells, are for the falling pair, which on the desktop sways like a leaf, ±6.3° at 0.8 Hz, the two flowers out of phase, and leans up to 20° towards where it moves: about ±26° in all. They are the open flower turned by ±3°, ±6°, ±10°, ±15°, ±20° and ±25°, the same way and around the same centre as the frames turned by 30° and 60°, with the outline colour of the six frames and the same bank, so they change nothing in them. They are not in the `.hhb` but in `extras.hhx`, for the second disk. A pixel on the rim, about 20 pixels from the centre, moves by a pixel every 3°: the steps are 3° where the pair only sways, and up to 5° where it also leans, and two neighbouring frames always differ, on average by 44–73 pixels of the silhouette out of about 860. The bud has none: it lasts less than a second while it opens, and turning it by 6° changes 21 pixels of its silhouette on average, against 161 for the step from the bud to the flower open by a third. The game uses them when it finds the second disk.
 - **The score** is in seven-stroke brush digits, as on the desktop, 28 pixels high, in colours 0–2 (`digits.rs`). Each pixel takes, among ink, ink at 2/3 and paper, the one nearest in Oklab to the ink laid on the paper for its coverage in linear light; the paper is drawn as a halo from 1/5 coverage. More tones on the rim would need more fixed colours for the text: 3–31 belong to flowers, ice and bloom, and changing them touches the game.
 
 | Indices | Colours |
@@ -128,17 +129,35 @@ All numbers are big-endian.
   | Byte | Content |
   |------|-----------|
   | 0 | `HHBK` |
-  | 4 | u16: version, 3 |
+  | 4 | u16: version, 2 |
   | 6 | u16: the side of a frame, 40 |
   | 8 | u16: flowers, 7: the six places and the frost |
-  | 10 | u16: frames per flower before the sway frames, 6 |
+  | 10 | u16: frames per flower, 6 |
   | 12 | u16: words per plane in a row, 3 |
   | 14 | the banks, 15 RGB colours per flower: 315 bytes |
   | 329 | flower after flower and frame after frame, a u16 length and the LZ stream of the frame: row after row the four planes, then the first and the last drawn pixel of each row, `$FF` and 0 if it is empty |
-  | | u16: the sway frames per flower, 12; then the angle of each, s16 degrees, positive clockwise |
-  | | flower after flower and angle after angle, the streams of the sway frames, as above; the frost's are empty |
+- `extras.hhx`: **the extras of the optional second disk** (`extras.rs`, reader `amiga/hirahira-amiga/src/formats.rs` and `extras.rs`), a container with a table of contents, by season and kind of section.
 
-  Up to the sway frames the file is as at version 2: the game reads only that part.
+  | Byte | Content |
+  |------|-----------|
+  | 0 | `HHEX` |
+  | 4 | u16: version, 1 |
+  | 6 | u16: the entries of the table, 4 today |
+  | 8 | the entries, 16 bytes each: u16 season (0 spring … 3 winter), u16 kind, u32 base, u32 offset of the section from the start of the file, u32 its length |
+  | | the sections, one after the other, in the order of the table |
+
+  **The kinds**: 1 is the sway frames of the falling pair. A reader skips the kinds it does not know, so a new kind does not break the games already on the disks; the version changes only if the header or the entries change shape. **The base** is the 32-bit FNV-1a fingerprint of the file of the first disk the section was made for, for the sway frames the season's `.hhb`, whose banks give them their colours: the game compares it with the fingerprint of its own `.hhb`, taken when it is compiled, and a section made for other banks is not used.
+
+  The sway section, kind 1:
+
+  | Byte | Content |
+  |------|-----------|
+  | 0 | u16: the side of a frame, 40 |
+  | 2 | u16: flowers, 7, as in the `.hhb` |
+  | 4 | u16: words per plane in a row, 3 |
+  | 6 | u16: angles, 12 |
+  | 8 | the angle of each, s16 degrees, positive clockwise on the screen like frames 4 and 5: −25, −20, −15, −10, −6, −3, 3, 6, 10, 15, 20, 25 |
+  | 32 | flower after flower and angle after angle, a u16 length and the LZ stream of the frame, as in the `.hhb`; the frost's are empty |
 - `digits.metrics`: like the font's (below), with first character `0`, ten characters, ten columns.
 - `font-<size>.planes` and `.metrics`: EB Garamond, printable ASCII, em of 12 and 18 pixels, ink in three tones on colours 0–2 (the 1/3 tone falls on the paper). The glyph of character `c` is in cell `c − 32` of a 16-column grid. The `.planes`, in 16-bit words: `HHPL`, version, width and height of the sheet, bytes per row of a plane (even), planes (8), width and height of a cell, columns and rows, zero; then the 8 planes from bit 0 and the mask. The `.metrics`: `HHFM`, version, first character (32), how many (95), width and height of the cell, columns (16), x of the pen in the cell, row of the baseline; then per character the advance in sixteenths of a pixel and the width of the ink. No kerning.
 

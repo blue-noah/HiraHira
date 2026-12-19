@@ -26,12 +26,9 @@
 //! ([`extents`]). Planes 0 and 1 go to the even sprite of the attached pair, 2 and 3 to the odd
 //! one. One stream per frame, so that the game can unpack each frame on its own.
 //!
-//! **The sway frames** come after all that, so the frames before them stay where they were in
-//! version 2, and a game that does not use them reads the file only up to there: the 16-bit number
-//! of sway frames per flower, the angle of each one, in degrees, as a signed 16-bit word (positive
-//! turns clockwise on the screen, like frames 4 and 5), and then their streams, flower after
-//! flower and angle after angle, as above. The frost does not fall with the pair: its sway frames
-//! are empty.
+//! **The sway frames** of the falling pair are not in this file: they are the open flower turned a
+//! little, and they go into the extras of the optional second disk ([`sway`],
+//! [`super::extras`]), with the same bank and the same streams as here.
 //!
 //! **The extents** of a row are the first and the last pixel drawn, outline included: with them
 //! the game chooses, line by line, where the copper switches the sprite bank between the two
@@ -56,13 +53,13 @@ pub const WORDS: usize = 3;
 pub const PLANES: usize = 4;
 /// The k-means rounds after the median cut.
 pub const ROUNDS: usize = 12;
-/// The file version: 2 has the row extents in the streams, 3 the sway frames at the end.
-pub const VERSION: u16 = 3;
+/// The file version: 2 has the row extents in the streams.
+pub const VERSION: u16 = 2;
 /// The extents of an empty row: the first after the last.
 pub const EMPTY_ROW: [u8; 2] = [0xFF, 0];
 
 /// A flower at full colour depth: [`FRAMES`] frames of `side` × `side` pixels, row by row,
-/// `None` where nothing is drawn, and then the sway frames.
+/// `None` where nothing is drawn, and then the sway frames, if the cells have them.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Flower {
     /// The side of a frame.
@@ -156,12 +153,11 @@ pub fn extents(frame: &[u8], side: usize) -> Vec<u8> {
         .collect()
 }
 
-/// The `.hhb` file of the flowers `banked`, of side `side`, with the sway frames turned by
-/// `sway`, in degrees: those after the first [`FRAMES`] of each flower, empty if it lacks them.
+/// The `.hhb` file of the flowers `banked`, of side `side`: their banks and their first
+/// [`FRAMES`] frames, empty if a flower lacks them.
 #[must_use]
-pub fn encode(banked: &[Banked], side: usize, sway: &[i16]) -> Vec<u8> {
+pub fn encode(banked: &[Banked], side: usize) -> Vec<u8> {
     let mut file = b"HHBK".to_vec();
-    let count = |value: usize| u16::try_from(value).unwrap_or(u16::MAX);
     for value in [VERSION, count(side), count(banked.len()), count(FRAMES), count(WORDS)] {
         file.extend_from_slice(&value.to_be_bytes());
     }
@@ -176,16 +172,36 @@ pub fn encode(banked: &[Banked], side: usize, sway: &[i16]) -> Vec<u8> {
             push_frame(&mut file, flower.frames.get(index).unwrap_or(&empty), side);
         }
     }
-    file.extend(count(sway.len()).to_be_bytes());
-    for angle in sway {
-        file.extend(angle.to_be_bytes());
+    file
+}
+
+/// The sway frames of the flowers `banked`, of side `side`, turned by `angles`, in degrees: the
+/// section of the extras file ([`super::extras`]). The side, the flowers, the words per plane of
+/// a row and the number of angles, as 16-bit big-endian; the angles as signed 16-bit words,
+/// positive clockwise on the screen like frames 4 and 5; then flower after flower and angle after
+/// angle the stream of the frame, as in the `.hhb`: those after the first [`FRAMES`] of each
+/// flower, empty if it lacks them, as the frost does.
+#[must_use]
+pub fn sway(banked: &[Banked], side: usize, angles: &[i16]) -> Vec<u8> {
+    let mut section = Vec::new();
+    for value in [count(side), count(banked.len()), count(WORDS), count(angles.len())] {
+        section.extend_from_slice(&value.to_be_bytes());
     }
+    for angle in angles {
+        section.extend(angle.to_be_bytes());
+    }
+    let empty = vec![0; side * side];
     for flower in banked {
-        for index in FRAMES..FRAMES + sway.len() {
-            push_frame(&mut file, flower.frames.get(index).unwrap_or(&empty), side);
+        for index in FRAMES..FRAMES + angles.len() {
+            push_frame(&mut section, flower.frames.get(index).unwrap_or(&empty), side);
         }
     }
-    file
+    section
+}
+
+/// A count as a 16-bit word, saturated.
+fn count(value: usize) -> u16 {
+    u16::try_from(value).unwrap_or(u16::MAX)
 }
 
 /// Adds to `file` the stream of frame `frame`, of side `side`: its 16-bit length, then the
@@ -327,14 +343,13 @@ mod tests {
             Banked { colours: vec![[1, 2, 3], [4, 5, 6]], frames: sheet_and_sway },
             Banked { colours: vec![], frames: vec![vec![0; 4]; FRAMES] },
         ];
-        let file = encode(&banked, 2, &[-3, 6]);
+        let file = encode(&banked, 2);
         assert_eq!(&file[..4], b"HHBK");
         let words: Vec<u16> =
             file[4..14].chunks(2).map(|pair| u16::from_be_bytes([pair[0], pair[1]])).collect();
-        assert_eq!(words, [3, 2, 2, 6, 3]);
+        assert_eq!(words, [2, 2, 2, 6, 3]);
         assert_eq!(&file[14..20], &[1, 2, 3, 4, 5, 6]);
         assert!(file[20..14 + 2 * 45].iter().all(|byte| *byte == 0), "the free slots are black");
-        // The sheet's frames, as in version 2.
         let mut at = 14 + 2 * 45;
         for frame in banked.iter().flat_map(|flower| &flower.frames[..FRAMES]) {
             let (raw, next) = stream(&file, at);
@@ -343,16 +358,18 @@ mod tests {
             assert_eq!(ends, extents(frame, 2));
             at = next;
         }
-        // The sway frames: how many, their angles, then flower after flower; those the flower
-        // lacks are empty.
-        assert_eq!(&file[at..at + 6], &[0, 2, 0xFF, 0xFD, 0, 6]);
-        at += 6;
+        assert_eq!(file.len(), at, "the sway frames are not in the file");
+        // The sway section: side, flowers, words and angles, the angles, then flower after flower;
+        // the frames the flower lacks are empty.
+        let section = sway(&banked, 2, &[-3, 6]);
+        assert_eq!(&section[..12], &[0, 2, 0, 2, 0, 3, 0, 2, 0xFF, 0xFD, 0, 6]);
+        let mut at = 12;
         for frame in [turned(1), turned(2), vec![0; 4], vec![0; 4]] {
-            let (raw, next) = stream(&file, at);
+            let (raw, next) = stream(&section, at);
             assert_eq!(raw, [planes(&frame, 2), extents(&frame, 2)].concat());
             at = next;
         }
-        assert_eq!(file.len(), at);
+        assert_eq!(section.len(), at);
     }
 
     #[test]

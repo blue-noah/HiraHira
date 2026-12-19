@@ -1,7 +1,9 @@
 //! The formats of the assets in `assets/build/amiga` (the folder's README): `.hhp` for the
-//! paintings, `.hhs` for the flower and digit sheets, `.metrics` for the digit metrics. The pixels
-//! are chunky, one byte each, compressed with the LZ format of [`crate::unpack`]. Read only,
-//! without allocating: the functions return views on the embedded bytes.
+//! paintings, `.hhs` for the flower and digit sheets, `.hhb` for the flowers of the sprites,
+//! `.metrics` for the digit metrics, and the extras of the second disk, `HiraHira.ext`
+//! ([`Extras`]). The pixels are chunky, one byte each, or planar for the sprites, compressed with
+//! the LZ format of [`crate::unpack`]. Read only, without allocating: the functions return views
+//! on the bytes.
 
 /// Reads a big-endian 16-bit integer.
 fn word(data: &[u8], at: usize) -> Option<u16> {
@@ -136,16 +138,15 @@ impl<'a> Sheet<'a> {
 
 /// The flowers for a season's sprites, `.hhb`: for each flower a bank of 15 colours and the
 /// frames already in the four planes of the attached sprites, compressed, each with the extents of
-/// its rows after the planes: the first and the last pixel drawn, `$FF` and 0 in an empty row.
-/// After them, at the end of the file, version 3 has the sway frames: the game does not read them
-/// ([`crate::assets::parts`]).
+/// its rows after the planes: the first and the last pixel drawn, `$FF` and 0 in an empty row. The
+/// sway frames of the falling pair are in the extras of the second disk ([`Sway`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Banks<'a> {
     /// The side of a frame.
     pub side: u16,
     /// The flowers.
     pub flowers: u16,
-    /// The frames of a flower, before the sway frames.
+    /// The frames of a flower.
     pub frames: u16,
     /// The words of a plane in a row.
     pub words: u16,
@@ -160,11 +161,10 @@ impl<'a> Banks<'a> {
     /// The colours of a bank, besides transparent.
     pub const COLOURS: usize = 15;
 
-    /// Reads a `.hhb`: none if it is not a version 3 `HHBK` with all the frames before the sway
-    /// frames.
+    /// Reads a `.hhb`: none if it is not a version 2 `HHBK` with all its frames.
     #[must_use]
     pub fn parse(file: &'a [u8]) -> Option<Self> {
-        if file.get(0..4)? != b"HHBK" || word(file, 4)? != 3 {
+        if file.get(0..4)? != b"HHBK" || word(file, 4)? != 2 {
             return None;
         }
         let flowers = word(file, 8)?;
@@ -181,34 +181,10 @@ impl<'a> Banks<'a> {
         banks.packed(usize::from(flowers).checked_sub(1)?, last).map(|_| banks)
     }
 
-    /// How many bytes of the `.hhb` `file` come before its sway frames: the header, the banks and
-    /// the streams of the frames of every flower, as many as the header says. At compile time,
-    /// on a whole file: it fails to compile if the file is short.
-    #[must_use]
-    #[allow(clippy::cast_possible_truncation, reason = "files of a few tens of KB")]
-    pub const fn sheet_bytes(file: &[u8]) -> u32 {
-        const fn be_word(file: &[u8], at: usize) -> usize {
-            (file[at] as usize) << 8 | file[at + 1] as usize
-        }
-        let (flowers, frames) = (be_word(file, 8), be_word(file, 10));
-        let mut at = 14 + flowers * Self::COLOURS * 3;
-        let mut stream = 0;
-        while stream < flowers * frames {
-            at += 2 + be_word(file, at);
-            stream += 1;
-        }
-        at as u32
-    }
-
     /// The compressed stream of frame `frame` of flower `flower`: none if it is not all there.
     #[must_use]
     pub fn packed(&self, flower: usize, frame: usize) -> Option<&'a [u8]> {
-        let mut at = 0;
-        for _ in 0..flower * usize::from(self.frames) + frame {
-            at += 2 + usize::from(word(self.streams, at)?);
-        }
-        let length = usize::from(word(self.streams, at)?);
-        self.streams.get(at + 2..at + 2 + length)
+        stream(self.streams, flower * usize::from(self.frames) + frame)
     }
 
     /// Colour `slot`, from 0 to 14, of the bank of flower `flower`; black outside.
@@ -226,6 +202,169 @@ impl<'a> Banks<'a> {
     #[must_use]
     pub const fn bytes(&self) -> usize {
         self.side as usize * 4 * self.words as usize * 2
+    }
+}
+
+/// Stream `index` of `streams`, each with its 16-bit length in front: none if it is not all there.
+fn stream(streams: &[u8], index: usize) -> Option<&[u8]> {
+    let mut at = 0;
+    for _ in 0..index {
+        at += 2 + usize::from(word(streams, at)?);
+    }
+    let length = usize::from(word(streams, at)?);
+    streams.get(at + 2..at + 2 + length)
+}
+
+/// The extras of the optional second disk, `HiraHira.ext` (`extras.rs` in
+/// `crates/hirahira_assets/src/amiga`): `HHEX`, the version, [`Extras::VERSION`], and the number of
+/// entries, as 16-bit big-endian, then the table of contents, an [`Entry`] of
+/// [`Extras::ENTRY`] bytes for each section, then the sections. The game reads the head and the
+/// table first, and then only the sections it knows, season by season ([`Entry`]); the kinds it
+/// does not know it skips, so the second disk can grow without breaking the games already out.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Extras {
+    /// The entries of the table.
+    pub entries: u16,
+}
+
+impl Extras {
+    /// The version of the container.
+    pub const VERSION: u16 = 1;
+    /// The bytes of the head, before the table.
+    pub const HEAD: usize = 8;
+    /// The bytes of an entry.
+    pub const ENTRY: usize = 16;
+    /// The most entries the game reads: four seasons and many kinds.
+    pub const MOST: u16 = 64;
+
+    /// Reads the head: none if it is not a version 1 `HHEX`, or if the table is too long.
+    #[must_use]
+    pub fn parse(head: &[u8]) -> Option<Self> {
+        if head.get(0..4)? != b"HHEX" || word(head, 4)? != Self::VERSION {
+            return None;
+        }
+        let entries = word(head, 6)?;
+        (entries <= Self::MOST).then_some(Self { entries })
+    }
+
+    /// The bytes of the head and the table.
+    #[must_use]
+    pub const fn table_bytes(&self) -> usize {
+        Self::HEAD + Self::ENTRY * self.entries as usize
+    }
+
+    /// Entry `index` of the table, from `file`, which starts with the head and the table.
+    #[must_use]
+    pub fn entry(&self, file: &[u8], index: usize) -> Option<Entry> {
+        if index >= usize::from(self.entries) {
+            return None;
+        }
+        let at = Self::HEAD + Self::ENTRY * index;
+        Some(Entry {
+            season: word(file, at)?,
+            kind: word(file, at + 2)?,
+            base: long(file, at + 4)?,
+            offset: long(file, at + 8)?,
+            length: long(file, at + 12)?,
+        })
+    }
+}
+
+/// An entry of the table of the extras: the season, the kind of section, the fingerprint of the
+/// file of the first disk it was made for, and where the section is in the file.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Entry {
+    /// The season, 0 spring to 3 winter.
+    pub season: u16,
+    /// The kind: [`Entry::SWAY`], or one the game does not know and skips.
+    pub kind: u16,
+    /// The 32-bit FNV-1a fingerprint ([`fingerprint`]) of the file of the first disk the section
+    /// belongs to: for the sway frames, the season's `.hhb`.
+    pub base: u32,
+    /// Where the section starts, from the start of the file.
+    pub offset: u32,
+    /// Its bytes.
+    pub length: u32,
+}
+
+impl Entry {
+    /// The sway frames of the falling pair ([`Sway`]).
+    pub const SWAY: u16 = 1;
+}
+
+/// The 32-bit FNV-1a fingerprint of `bytes`, at compile time too: the base of a section of the
+/// extras.
+#[must_use]
+pub const fn fingerprint(bytes: &[u8]) -> u32 {
+    let mut hash = 0x811C_9DC5_u32;
+    let mut at = 0;
+    while at < bytes.len() {
+        hash = (hash ^ bytes[at] as u32).wrapping_mul(0x0100_0193);
+        at += 1;
+    }
+    hash
+}
+
+/// The sway frames of a season, a section of the extras: the open flower of each of the seven
+/// kinds turned by a few angles, in the bank of the season's `.hhb` ([`Banks`]). The side of a
+/// frame, the flowers, the words of a plane in a row and the angles, as 16-bit big-endian; the
+/// angles, in degrees, signed, positive clockwise on the screen like frames 4 and 5; then flower
+/// after flower and angle after angle the stream of the frame, with its 16-bit length in front, as
+/// in the `.hhb`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Sway<'a> {
+    /// The side of a frame.
+    pub side: u16,
+    /// The flowers.
+    pub flowers: u16,
+    /// The words of a plane in a row.
+    pub words: u16,
+    /// The angles, as signed 16-bit big-endian words.
+    angles: &'a [u8],
+    /// The compressed frames.
+    streams: &'a [u8],
+}
+
+impl<'a> Sway<'a> {
+    /// The most angles the game keeps.
+    pub const MOST: usize = 16;
+
+    /// Reads a section: none if it is short or has more than [`Sway::MOST`] angles.
+    #[must_use]
+    pub fn parse(section: &'a [u8]) -> Option<Self> {
+        let count = usize::from(word(section, 6)?);
+        if count > Self::MOST {
+            return None;
+        }
+        let sway = Self {
+            side: word(section, 0)?,
+            flowers: word(section, 2)?,
+            words: word(section, 4)?,
+            angles: section.get(8..8 + 2 * count)?,
+            streams: section.get(8 + 2 * count..)?,
+        };
+        Some(sway)
+    }
+
+    /// How many angles.
+    #[must_use]
+    pub const fn count(&self) -> usize {
+        self.angles.len() / 2
+    }
+
+    /// Angle `index`, in degrees, positive clockwise; 0 outside.
+    #[must_use]
+    pub fn angle(&self, index: usize) -> i16 {
+        word(self.angles, 2 * index).map_or(0, u16::cast_signed)
+    }
+
+    /// The compressed stream of flower `flower` turned by angle `index`: none if it is not all there.
+    #[must_use]
+    pub fn packed(&self, flower: usize, index: usize) -> Option<&'a [u8]> {
+        if index >= self.count() {
+            return None;
+        }
+        stream(self.streams, flower * self.count() + index)
     }
 }
 
@@ -312,7 +451,7 @@ mod tests {
     #[test]
     fn a_banks_file_gives_its_colours_and_the_size_of_its_planes() {
         let mut file = b"HHBK".to_vec();
-        for value in [3_u16, 40, 2, 2, 3] {
+        for value in [2_u16, 40, 2, 2, 3] {
             file.extend(value.to_be_bytes());
         }
         file.extend((0..2 * 45).map(|index| u8::try_from(index).unwrap()));
@@ -328,36 +467,121 @@ mod tests {
         assert_eq!((banks.packed(1, 1), banks.packed(2, 0)), (Some(&[4, 4, 4][..]), None));
         assert_eq!(banks.bytes(), 40 * 4 * 3 * 2);
         assert!(Banks::parse(&file[..file.len() - 1]).is_none());
-        let sheet = file.len();
-        file.extend([0, 1, 0xFF, 0xFD, 0, 1, 8, 0, 1, 9]);
-        assert_eq!(Banks::sheet_bytes(&file), u32::try_from(sheet).unwrap(), "the sway frames come after");
-        assert_eq!(
-            Banks::parse(&file[..sheet]),
-            Banks::parse(&file).map(|banks| Banks { streams: &banks.streams[..sheet - 14 - 90], ..banks })
-        );
-        file[5] = 2;
-        assert!(Banks::parse(&file).is_none(), "version 2 is from before the sway frames");
         file[5] = 3;
+        assert!(Banks::parse(&file).is_none(), "version 3 had the sway frames at the end");
+        file[5] = 2;
         file[3] = b'X';
         assert!(Banks::parse(&file).is_none());
     }
 
+    fn assets(name: &str) -> Vec<u8> {
+        std::fs::read(format!("{}/../../assets/build/amiga/{name}", env!("CARGO_MANIFEST_DIR"))).unwrap()
+    }
+
     #[test]
-    fn the_seasons_banks_are_read_up_to_the_sway_frames() {
+    fn the_seasons_banks_have_seven_flowers_of_six_frames() {
         for season in ["spring", "summer", "autumn", "winter"] {
-            let path =
-                format!("{}/../../assets/build/amiga/sprites-{season}.hhb", env!("CARGO_MANIFEST_DIR"));
-            let file = std::fs::read(path).unwrap();
-            let sheet = usize::try_from(Banks::sheet_bytes(&file)).unwrap();
-            let banks = Banks::parse(&file[..sheet]).unwrap();
+            let file = assets(&format!("sprites-{season}.hhb"));
+            let banks = Banks::parse(&file).unwrap();
             assert_eq!((banks.flowers, banks.frames), (7, 6), "{season}");
             let last = banks.packed(6, 5).unwrap();
-            assert_eq!(last.as_ptr_range().end, file[..sheet].as_ptr_range().end, "{season}");
-            let sway = usize::from(word(&file, sheet).unwrap());
-            assert!(
-                sway > 0 && file.len() > sheet + 2 + 2 * sway + 7 * sway * 2,
-                "{season}: {sway} sway frames"
-            );
+            assert_eq!(last.as_ptr_range().end, file.as_ptr_range().end, "{season}");
+        }
+    }
+
+    /// An extras file with two sections: a sway section for spring and one of a kind unknown.
+    fn extras() -> Vec<u8> {
+        let mut sway = Vec::new();
+        for value in [2_u16, 2, 3, 2, (-3_i16).cast_unsigned(), 6] {
+            sway.extend(value.to_be_bytes());
+        }
+        for stream in [&[1_u8][..], &[2, 2], &[], &[4]] {
+            sway.extend(u16::try_from(stream.len()).unwrap().to_be_bytes());
+            sway.extend(stream);
+        }
+        let mut file = b"HHEX\0\x01\0\x02".to_vec();
+        let table = 8 + 2 * 16;
+        for (season, kind, base, offset, length) in
+            [(0_u16, 1_u16, 0xCAFE_F00D_u32, table, sway.len()), (2, 77, 0, table + sway.len(), 3)]
+        {
+            file.extend(season.to_be_bytes());
+            file.extend(kind.to_be_bytes());
+            file.extend(base.to_be_bytes());
+            file.extend(u32::try_from(offset).unwrap().to_be_bytes());
+            file.extend(u32::try_from(length).unwrap().to_be_bytes());
+        }
+        file.extend(sway);
+        file.extend([9, 9, 9]);
+        file
+    }
+
+    #[test]
+    fn the_extras_have_a_table_of_their_sections() {
+        let file = extras();
+        let head = Extras::parse(&file).unwrap();
+        assert_eq!((head.entries, head.table_bytes()), (2, 40));
+        let first = head.entry(&file, 0).unwrap();
+        assert_eq!(first, Entry { season: 0, kind: Entry::SWAY, base: 0xCAFE_F00D, offset: 40, length: 24 });
+        let second = head.entry(&file, 1).unwrap();
+        assert_eq!((second.season, second.kind, second.offset, second.length), (2, 77, 64, 3));
+        assert_eq!(head.entry(&file, 2), None);
+        assert_eq!(head.entry(&file[..30], 1), None, "a short table");
+        let mut other = file.clone();
+        other[5] = 2;
+        assert_eq!(Extras::parse(&other), None, "another version");
+        other[5] = 1;
+        other[6..8].copy_from_slice(&65_u16.to_be_bytes());
+        assert_eq!(Extras::parse(&other), None, "too many entries");
+        assert_eq!(Extras::parse(b"HHBK\0\x01\0\x01"), None);
+    }
+
+    #[test]
+    fn a_sway_section_has_its_angles_and_one_stream_per_flower_and_angle() {
+        let file = extras();
+        let sway = Sway::parse(&file[40..64]).unwrap();
+        assert_eq!((sway.side, sway.flowers, sway.words, sway.count()), (2, 2, 3, 2));
+        assert_eq!((sway.angle(0), sway.angle(1), sway.angle(2)), (-3, 6, 0));
+        assert_eq!((sway.packed(0, 0), sway.packed(0, 1)), (Some(&[1][..]), Some(&[2, 2][..])));
+        assert_eq!((sway.packed(1, 0), sway.packed(1, 1)), (Some(&[][..]), Some(&[4][..])));
+        assert_eq!((sway.packed(0, 2), sway.packed(2, 0)), (None, None));
+        assert_eq!(Sway::parse(&file[40..45]), None, "short");
+        let mut many = file[40..64].to_vec();
+        many[6..8].copy_from_slice(&17_u16.to_be_bytes());
+        assert_eq!(Sway::parse(&many), None, "too many angles");
+    }
+
+    #[test]
+    fn the_fingerprint_is_fnv_1a_at_compile_time_too() {
+        const EMPTY: u32 = fingerprint(b"");
+        assert_eq!(
+            (EMPTY, fingerprint(b"a"), fingerprint(b"foobar")),
+            (0x811C_9DC5, 0xE40C_292C, 0xBF9C_F968)
+        );
+    }
+
+    /// The extras of the build: four sway sections, one per season, each made for the season's
+    /// `.hhb` as it is, with twelve angles for the seven flowers, every frame unpacking whole.
+    #[test]
+    fn the_extras_of_the_build_have_the_sway_frames_of_every_season() {
+        let file = assets("extras.hhx");
+        let head = Extras::parse(&file).unwrap();
+        assert_eq!(head.entries, 4);
+        for (index, season) in ["spring", "summer", "autumn", "winter"].into_iter().enumerate() {
+            let entry = head.entry(&file, index).unwrap();
+            assert_eq!((usize::from(entry.season), entry.kind), (index, Entry::SWAY));
+            assert_eq!(entry.base, fingerprint(&assets(&format!("sprites-{season}.hhb"))), "{season}");
+            let at = usize::try_from(entry.offset).unwrap();
+            let sway = Sway::parse(&file[at..at + usize::try_from(entry.length).unwrap()]).unwrap();
+            let angles: Vec<i16> = (0..sway.count()).map(|angle| sway.angle(angle)).collect();
+            assert_eq!(angles, [-25, -20, -15, -10, -6, -3, 3, 6, 10, 15, 20, 25]);
+            assert_eq!((sway.side, sway.flowers, sway.words), (40, 7, 3));
+            for flower in 0..7 {
+                for angle in 0..12 {
+                    let mut raw = [0_u8; 40 * 4 * 3 * 2 + 80];
+                    let packed = sway.packed(flower, angle).unwrap();
+                    assert_eq!(crate::unpack::unpack(packed, &mut raw), Some(raw.len()), "{season}");
+                }
+            }
         }
     }
 

@@ -7,7 +7,7 @@ use std::process::{Command, Output};
 
 use hirahira_assets::amiga::copper::row;
 use hirahira_assets::amiga::layout::{EMA, FIELD, LABEL};
-use hirahira_assets::amiga::seasons;
+use hirahira_assets::amiga::{extras, seasons};
 use image::{GrayImage, ImageBuffer, Rgb, RgbImage, Rgba, RgbaImage};
 
 #[path = "../../../amiga/hirahira-amiga/src/unpack.rs"]
@@ -163,22 +163,32 @@ fn sheet(build: &Path, name: &str) -> ((usize, usize), (usize, usize), Vec<u8>) 
 /// in the centre, the left colour with the crop all the way to the left.
 const BETWEEN: (i16, i16) = (440, 300);
 
-/// The flowers for the sprites of each season: the header, one stream per frame, the sway frames
-/// at the end, and row 20 of the first frame of the first flower in the bank's colours.
+/// The flowers for the sprites of each season: the header, one stream per frame, and row 20 of
+/// the first frame of the first flower in the bank's colours; then the sway frames in the extras.
 fn sprites_read_back(build: &Path) {
-    for season in seasons() {
+    let extras = std::fs::read(build.join("extras.hhx")).unwrap();
+    assert_eq!(&extras[..8], b"HHEX\0\x01\0\x04", "one section per season");
+    for (index, season) in seasons().iter().enumerate() {
         let file = std::fs::read(build.join(format!("sprites-{season}.hhb"))).unwrap();
         let header: Vec<usize> = (4..14).step_by(2).map(|at| word(&file, at)).collect();
-        assert_eq!((&file[..4], header.as_slice()), (&b"HHBK"[..], &[3, 40, 7, 6, 3][..]));
+        assert_eq!((&file[..4], header.as_slice()), (&b"HHBK"[..], &[2, 40, 7, 6, 3][..]));
         let colours = 14 + 7 * 15 * 3;
         let mut planes = vec![0; 40 * 4 * 3 * 2 + 40 * 2];
         let first = word(&file, colours);
         assert_eq!(unpack::unpack(&file[colours + 2..colours + 2 + first], &mut planes), Some(planes.len()));
-        let sway = (0..7 * 6).fold(colours, |at, _| at + 2 + word(&file, at));
-        assert_eq!(&file[sway..sway + 6], &[0, 2, 0xFF, 0xFD, 0, 3], "two sway frames, -3° and 3°");
+        let end = (0..7 * 6).fold(colours, |at, _| at + 2 + word(&file, at));
+        assert_eq!(file.len(), end, "one stream per frame, and no sway frames");
+        // The season's entry in the extras: the sway kind, made for this very `.hhb`.
+        let entry = &extras[8 + 16 * index..8 + 16 * (index + 1)];
+        assert_eq!((word(entry, 0), word(entry, 2)), (index, 1));
+        assert_eq!(u32::try_from(long(entry, 4)).unwrap(), extras::fingerprint(&file), "{season}");
+        let (offset, length) = (long(entry, 8), long(entry, 12));
+        let sway = &extras[offset..offset + length];
+        let header: Vec<usize> = (0..12).step_by(2).map(|at| word(sway, at)).collect();
+        assert_eq!(header, [40, 7, 3, 2, 0xFFFD, 3], "two sway frames, -3° and 3°");
         let mut turned = vec![0; planes.len()];
-        let at = (0..7 * 2).fold(sway + 6, |at, frame| {
-            let stream = &file[at + 2..at + 2 + word(&file, at)];
+        let at = (0..7 * 2).fold(12, |at, frame| {
+            let stream = &sway[at + 2..at + 2 + word(sway, at)];
             assert_eq!(unpack::unpack(stream, &mut turned), Some(turned.len()));
             // The fake masters are not turned: the sway frames of the places have the rows of the
             // open flower; the frost does not sway, its rows are empty.
@@ -190,7 +200,10 @@ fn sprites_read_back(build: &Path) {
             }
             at + 2 + stream.len()
         });
-        assert_eq!(file.len(), at, "one stream per frame");
+        assert_eq!(sway.len(), at, "one stream per frame");
+        if index == 3 {
+            assert_eq!(extras.len(), offset + length, "the sections end the file");
+        }
         // The master's rectangle goes from 5 to 34: row 20 of the first frame has pixels 5–36,
         // outline included, in a colour of the bank, never the transparent one, like the cells of `cells/`.
         let pixel = |x: usize| -> u8 {
@@ -221,7 +234,7 @@ fn the_amiga_command_writes_paintings_blossoms_sprites_digits_and_fonts_that_rea
         .filter(|name| name != "cells")
         .collect();
     written.sort();
-    assert_eq!(written.len(), 2 + 4 + 4 + 2 + 2 * 2, "{written:?}");
+    assert_eq!(written.len(), 2 + 4 + 4 + 2 + 2 * 2 + 1, "{written:?}");
     let cells: Vec<String> = seasons().iter().map(|season| format!("cells/blossoms-{season}.png")).collect();
 
     for name in ["garden-winter", "sea"] {
@@ -486,6 +499,7 @@ fn an_output_that_cannot_be_written_is_reported() {
         },
         &["build"],
     );
+    broken("extras", |root| std::fs::create_dir_all(root.join("build/extras.hhx")).unwrap(), &["extras.hhx"]);
     broken(
         "digits-sheet",
         |root| std::fs::create_dir_all(root.join("build/digits.hhs")).unwrap(),
