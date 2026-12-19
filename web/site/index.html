@@ -507,6 +507,8 @@
             <tr><th scope="row">Drop faster</th><td><kbd>↓</kbd> or <kbd>S</kbd></td><td>Drag down and hold</td></tr>
             <tr><th scope="row">Open the menu, or go back to the game</th><td><kbd>Esc</kbd></td><td>Touch and hold still for a moment</td></tr>
             <tr><th scope="row">Pause and resume: the garden fades to grey and keeps breathing</th><td><kbd>P</kbd></td><td>Pauses by itself when you leave the page; tap to resume</td></tr>
+            <tr><th scope="row">When a season enters the high scores, change the letter of your initials</th><td><kbd>↑</kbd> <kbd>↓</kbd> or <kbd>W</kbd> <kbd>S</kbd></td><td>Swipe up or down</td></tr>
+            <tr><th scope="row">Go on to the next letter, or back; Enter on the third writes them, and Enter again plays on</th><td><kbd>→</kbd> <kbd>Enter</kbd> or <kbd>←</kbd> <kbd>Esc</kbd></td><td>Tap to go on</td></tr>
             <tr><th scope="row">Sound on / off</th><td><kbd>M</kbd></td><td></td></tr>
             <tr><th scope="row">Quit: a small scroll asks first, Y or Enter to leave, N or Esc to stay; you come back to the landing page</th><td><kbd>Q</kbd></td><td></td></tr>
           </tbody>
@@ -539,7 +541,7 @@
   <section id="pond">
     <div class="wrap">
       <h2>The title pond</h2>
-      <p class="lead">The game opens on a koi pond at dusk. Three petals float on the water: <strong>Play</strong> starts the game, <strong>Settings</strong> unrolls the menu in front of the pond and <strong>Quit</strong> asks before leaving. The chosen petal glows in slow ripples, and a koi swims over to nudge it.</p>
+      <p class="lead">The game opens on a koi pond at dusk. Four petals float on the water: <strong>Play</strong> starts the game, <strong>Settings</strong> unrolls the menu in front of the pond, <strong>Scores</strong> unrolls the best seasons, one table for each number of blossoms and <strong>Quit</strong> asks before leaving. The chosen petal glows in slow ripples, and a koi swims over to nudge it.</p>
       <div class="pond">
         <figure>
           <img src="/img/pond.webp?v=b8fd59fa3fed" srcset="/img/pond-480.webp?v=7c8d050e170c 480w, /img/pond.webp?v=b8fd59fa3fed 960w" sizes="(max-width: 880px) calc(100vw - 2.5rem), 600px" width="960" height="540" loading="lazy" alt="The title screen: a deep teal koi pond with lily pads, drifting sakura petals and the word HiraHira, with three large petals floating on the water, Play, Settings and Quit, and koi swimming beneath them.">
@@ -550,8 +552,9 @@
           <thead><tr><th scope="col">Action</th><th scope="col">Keys</th><th scope="col">Mouse or touch</th></tr></thead>
           <tbody>
             <tr><th scope="row">Choose a petal</th><td><kbd>↑</kbd> <kbd>↓</kbd> or <kbd>W</kbd> <kbd>S</kbd> or <kbd>←</kbd> <kbd>→</kbd></td><td>Point at it</td></tr>
-            <tr><th scope="row">Take the chosen petal: Play, Settings or Quit</th><td><kbd>Enter</kbd> or <kbd>Space</kbd></td><td>Click it, or tap it</td></tr>
-            <tr><th scope="row">Back from the settings to the pond</th><td><kbd>Esc</kbd></td><td></td></tr>
+            <tr><th scope="row">Take the chosen petal: Play, Settings, Scores or Quit</th><td><kbd>Enter</kbd> or <kbd>Space</kbd></td><td>Click it, or tap it</td></tr>
+            <tr><th scope="row">In the scores, turn to the table for fewer or more blossoms</th><td><kbd>←</kbd> <kbd>→</kbd> or <kbd>A</kbd> <kbd>D</kbd></td><td>Click the ‹ ›, or tap them, or swipe sideways</td></tr>
+            <tr><th scope="row">Back from the settings or the scores to the pond</th><td><kbd>Esc</kbd></td><td></td></tr>
             <tr><th scope="row">Sound on / off</th><td><kbd>M</kbd></td><td></td></tr>
             <tr><th scope="row">Quit: a small scroll asks first, Y or Enter to leave, N or Esc to stay; you come back to the landing page</th><td><kbd>Q</kbd></td><td></td></tr>
           </tbody>
@@ -1097,7 +1100,7 @@
         <dt>Which browsers does it work in?</dt>
         <dd>Any browser with WebGPU: recent versions of Chrome and Edge, Safari 26 or later on Mac, iPhone and iPad, and Firefox where WebGPU is turned on. Older browsers that lack WebGPU cannot run the game. On phones and tablets you play with gestures and tap the petals and the menu.</dd>
         <dt>Can I lose?</dt>
-        <dd>Not really. When the board fills to the top, the wind sweeps it clean and the next season begins. Your score keeps growing; only the garden starts again.</dd>
+        <dd>Not really. When the board fills to the top, the wind sweeps it clean and the next season begins. What you scored since the last sweep is final: if it is among the ten best for your number of blossoms, you type three initials first, as on the old arcade cabinets. The best one is always beside your score, as <em>HI</em>, and the Scores petal on the pond shows the tables.</dd>
         <dt>Why do I hear no sound?</dt>
         <dd>Browsers only allow sound after you interact with the page: press any key or tap the screen once the game has loaded. <kbd>M</kbd>, or the Sound row of the menu, turns all sound on and off; the Ambience row, with its sleeping bird, turns off only the ambience.</dd>
         <dt>What does “hira hira” mean?</dt>
