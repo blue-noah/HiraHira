@@ -1,0 +1,19 @@
+@layer components {
+  .lost {
+    min-height: calc(100dvh - 3.6rem - 6rem); display: grid; align-items: center;
+    & .wrap { display: grid; grid-template-columns: minmax(0, 20rem) 1fr; gap: clamp(1.5rem, 5vw, 4rem); align-items: center; }
+    & h1 { font-size: clamp(2rem, 4.5vw, 3.1rem); margin: 0 0 0.4em; }
+    & .ways { display: flex; flex-wrap: wrap; align-items: center; gap: 1rem 1.6rem; margin-top: 2rem; }
+    & .quiet { text-underline-offset: 0.2em; }
+  }
+  @media (max-width: 640px) { .lost .wrap { grid-template-columns: 1fr; } }
+  /* A system requester of AmigaOS 3, drawn in the site's colours. */
+  .requester {
+    background: var(--color-surface-raised); border: 2px solid var(--color-text-primary); border-radius: 4px;
+    box-shadow: 6px 6px 0 var(--color-border); font: 0.95rem/1.5 ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    & p { margin: 0; padding: 0.9rem 1rem; text-align: center; }
+    & .bar { padding: 0.3rem 0.6rem; text-align: left; color: var(--color-surface); background: var(--color-text-primary); }
+    & .choices { display: flex; justify-content: space-between; padding-top: 0; }
+    & .choices span { border: 2px solid var(--color-text-primary); padding: 0.15rem 0.8rem; border-radius: 3px; }
+  }
+}

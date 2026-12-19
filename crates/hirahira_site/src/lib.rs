@@ -11,10 +11,15 @@
 //!
 //! The files the pages link to carry a fingerprint of their content in their address (`?v=…`), so
 //! they can be cached for a year (`web/_headers`).
+//!
+//! The same generator writes the Amiga 1200 site, `web/amiga` ([`amiga`]), with the main site's
+//! font, colours and stylesheet.
 
+pub mod amiga;
 pub mod controls;
 pub mod notes;
 pub mod pages;
+pub mod sha256;
 pub mod status;
 pub mod svg;
 pub mod text;
@@ -101,6 +106,57 @@ pub fn generate(site: &Path) -> Result<Vec<File>, Error> {
     Ok(files)
 }
 
+/// The Amiga site's files the pages link to, from the Amiga site's folder `amiga`, except the font,
+/// which is the main site's, from `site`.
+fn amiga_fingerprints(site: &Path, amiga: &Path) -> Result<Fingerprints, Error> {
+    let mut fingerprints = Vec::new();
+    for path in amiga::linked_files() {
+        let full = if path == pages::FONT { site.join(&path) } else { amiga.join(&path) };
+        let bytes = std::fs::read(&full).map_err(Error::at(&full))?;
+        fingerprints.push((path, text::fingerprint(&bytes)));
+    }
+    Ok(Fingerprints(fingerprints))
+}
+
+/// Every file the generator writes into the Amiga site's folder `amiga`: the pages, and the main
+/// site's font and icon, copied from `site`. With `disks`, the folder of the two ADFs built by
+/// `amiga/Makefile`, the pages carry their sizes and checksums and `disks/SHA256SUMS` lists them.
+///
+/// # Errors
+///
+/// A file the pages link to, a file copied from the main site or a disk cannot be read.
+pub fn generate_amiga(site: &Path, amiga: &Path, disks: Option<&Path>) -> Result<Vec<File>, Error> {
+    let addresses = amiga_fingerprints(site, amiga)?;
+    let mut files = Vec::new();
+    for path in [pages::FONT, "favicon.svg"] {
+        let full = site.join(path);
+        files.push(File { path: path.into(), bytes: std::fs::read(&full).map_err(Error::at(&full))? });
+    }
+    let built = match disks {
+        Some(folder) => {
+            let [first, second] = amiga::DISK_SET.map(|disk| {
+                let full = folder.join(disk.file);
+                let bytes = std::fs::read(&full).map_err(Error::at(&full))?;
+                Ok::<_, Error>(amiga::Built { bytes: bytes.len() as u64, sha256: sha256::hex(&bytes) })
+            });
+            let built = [first?, second?];
+            files.push(File {
+                path: format!("{}/{}", amiga::DISKS, amiga::SUMS),
+                bytes: amiga::sums(&built).into_bytes(),
+            });
+            Some(built)
+        }
+        None => None,
+    };
+    files.push(File {
+        path: "index.html".into(),
+        bytes: amiga::index(&addresses, built.as_ref()).into_bytes(),
+    });
+    files.push(File { path: "play.html".into(), bytes: amiga::play(&addresses).into_bytes() });
+    files.push(File { path: "404.html".into(), bytes: amiga::not_found(&addresses).into_bytes() });
+    Ok(files)
+}
+
 /// The files in the owned folder that the generator does not write.
 fn leftovers(site: &Path, files: &[File]) -> Vec<String> {
     let Ok(entries) = std::fs::read_dir(site.join(OWNED)) else { return Vec::new() };
@@ -120,9 +176,18 @@ fn leftovers(site: &Path, files: &[File]) -> Vec<String> {
 ///
 /// A file cannot be read, written or removed.
 pub fn write(site: &Path) -> Result<Vec<String>, Error> {
-    let files = generate(site)?;
+    write_files(site, &generate(site)?)
+}
+
+/// Writes `files` into `folder` and removes what is left over in its owned folder, if it has one.
+/// Returns the paths of the files that changed, were written or were removed.
+///
+/// # Errors
+///
+/// A file cannot be written or removed.
+pub fn write_files(site: &Path, files: &[File]) -> Result<Vec<String>, Error> {
     let mut changed = Vec::new();
-    for file in &files {
+    for file in files {
         let path = site.join(&file.path);
         if std::fs::read(&path).ok().as_deref() != Some(file.bytes.as_slice()) {
             let folder = path.parent().unwrap_or(site);
@@ -131,7 +196,7 @@ pub fn write(site: &Path) -> Result<Vec<String>, Error> {
             changed.push(file.path.clone());
         }
     }
-    for leftover in leftovers(site, &files) {
+    for leftover in leftovers(site, files) {
         let path = site.join(&leftover);
         std::fs::remove_file(&path).map_err(Error::at(&path))?;
         changed.push(leftover);
@@ -146,19 +211,25 @@ pub fn write(site: &Path) -> Result<Vec<String>, Error> {
 ///
 /// A file the pages link to cannot be read.
 pub fn check(site: &Path) -> Result<Vec<String>, Error> {
-    let files = generate(site)?;
+    Ok(check_files(site, &generate(site)?))
+}
+
+/// The differences between the files in `site` and `files`: files that differ, are missing or are
+/// left over in the owned folder. Empty when the folder is up to date.
+#[must_use]
+pub fn check_files(site: &Path, files: &[File]) -> Vec<String> {
     let mut differences = Vec::new();
-    for file in &files {
+    for file in files {
         match std::fs::read(site.join(&file.path)) {
             Ok(bytes) if bytes == file.bytes => {}
             Ok(_) => differences.push(format!("{} differs from what the generator writes", file.path)),
             Err(_) => differences.push(format!("{} is missing", file.path)),
         }
     }
-    for leftover in leftovers(site, &files) {
+    for leftover in leftovers(site, files) {
         differences.push(format!("{leftover} is not written by the generator"));
     }
-    Ok(differences)
+    differences
 }
 
 #[cfg(test)]

@@ -15,16 +15,16 @@ pub trait Addresses {
 }
 
 /// The stylesheets every page shares: the font and the colours.
-const TOKENS: &str = include_str!("../templates/tokens.css");
+pub(crate) const TOKENS: &str = include_str!("../templates/tokens.css");
 /// The stylesheet of the content pages: the landing page, the status page and the 404.
-const SITE: &str = include_str!("../templates/site.css");
+pub(crate) const SITE: &str = include_str!("../templates/site.css");
 const HEADER: &str = include_str!("../templates/header.html");
 const FOOTER: &str = include_str!("../templates/footer.html");
 /// The cross-document view transition, inline in every page's `<head>`.
-const VIEW_TRANSITION: &str = include_str!("../templates/view-transition.html");
+pub(crate) const VIEW_TRANSITION: &str = include_str!("../templates/view-transition.html");
 
 /// The stylesheet with every line indented for the `<style>` element of the page.
-fn style(sheets: &[&str]) -> String {
+pub(crate) fn style(sheets: &[&str]) -> String {
     sheets
         .iter()
         .flat_map(|sheet| sheet.lines())
