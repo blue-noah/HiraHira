@@ -79,11 +79,14 @@ pub enum Shape {
     Quatrefoil,
     /// A ruffled six-lobed floret, centred: the crape myrtle.
     Crinkle,
+    /// A pea flower seen from the front: the keel between the wings at the base, the round
+    /// standard, heart-shaped at its base, towards the tip. The wisteria.
+    Pea,
 }
 
 impl Shape {
     /// All the shapes, in the order of their triangles in the GPU buffer.
-    pub const ALL: [Self; 17] = [
+    pub const ALL: [Self; 18] = [
         Self::Notched,
         Self::Round,
         Self::Ribbon,
@@ -101,6 +104,7 @@ impl Shape {
         Self::Pointed,
         Self::Quatrefoil,
         Self::Crinkle,
+        Self::Pea,
     ];
 
     /// The position of the shape in [`Shape::ALL`].
@@ -130,6 +134,7 @@ impl Shape {
             Self::Pointed => &POINTED,
             Self::Quatrefoil => &QUATREFOIL,
             Self::Crinkle => &CRINKLE,
+            Self::Pea => &PEA,
         }
     }
 }
@@ -346,6 +351,26 @@ const CRINKLE: Outline = centred(
     ],
     5,
 );
+
+/// The keel and the wings narrow to the base; the waist marks the heart-shaped base of the
+/// standard, which ends in a slight point. The kernel sits just above the waist, so that it sees
+/// both lobes.
+const PEA: Outline = Outline {
+    kernel: [0.0, 0.52],
+    ..petal(
+        &[
+            Segment::Cubic([-0.12, 0.0], [-0.3, 0.14], [-0.3, 0.34]),
+            Segment::Cubic([-0.3, 0.43], [-0.25, 0.48], [-0.18, 0.5]),
+            Segment::Cubic([-0.44, 0.5], [-0.58, 0.94], [-0.26, 0.99]),
+            Segment::Cubic([-0.13, 1.01], [-0.05, 1.0], [0.0, 1.04]),
+            Segment::Cubic([0.05, 1.0], [0.13, 1.01], [0.26, 0.99]),
+            Segment::Cubic([0.58, 0.94], [0.44, 0.5], [0.18, 0.5]),
+            Segment::Cubic([0.25, 0.48], [0.3, 0.43], [0.3, 0.34]),
+            Segment::Cubic([0.3, 0.14], [0.12, 0.0], [0.0, 0.0]),
+        ],
+        7,
+    )
+};
 
 #[cfg(test)]
 mod tests {
