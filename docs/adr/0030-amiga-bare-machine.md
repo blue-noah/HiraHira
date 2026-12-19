@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed on 19 December 2026 for the Amiga 1200 (`amiga/hirahira-amiga`), on the branch `feat/amiga-bare`. Revises ADR 0024, "The operating system" and the rejected alternative "Programming the chipset directly".
+Accepted on 19 December 2026 for the Amiga 1200 (`amiga/hirahira-amiga`). Revises ADR 0024, "The operating system" and the rejected alternative "Programming the chipset directly".
 
 ## Context
 
