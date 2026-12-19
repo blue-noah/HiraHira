@@ -188,7 +188,7 @@ fn the_koi_bend_into_their_turns_and_their_tails_beat() {
 }
 
 #[test]
-fn no_koi_ever_swims_under_the_title() {
+fn no_koi_ever_swims_under_the_title_or_the_hint() {
     for stage in [Stage::WIDE, PHONE, Stage::new(1200, 1200), Stage::new(640, 400)] {
         let mut title = Title::new(stage);
         for step in 0..(120 * 4) {
@@ -197,12 +197,17 @@ fn no_koi_ever_swims_under_the_title() {
                 title.press(if step % 80 == 0 { Press::Down } else { Press::Up });
             }
             let pond = view(&title);
-            let calm = pond.plan.calm;
+            let (calm, band) = (pond.plan.calm, pond.plan.hint_band);
             for fish in &pond.koi {
                 for (x, y) in body(fish) {
                     assert!(
                         !calm.contains(x, y),
                         "{:?} under the title at ({x}, {y}) in {stage:?}",
+                        fish.breed
+                    );
+                    assert!(
+                        !band.contains(x, y),
+                        "{:?} under the hint at ({x}, {y}) in {stage:?}",
                         fish.breed
                     );
                 }
@@ -502,4 +507,39 @@ fn the_hash_spreads_its_seeds_between_zero_and_one() {
     let mean = values.iter().sum::<f32>() / 1000.0;
     assert!((mean - 0.5).abs() < 0.05, "{mean}");
     assert_eq!(hash(42), hash(42));
+}
+
+#[test]
+fn the_hint_is_large_enough_to_read_in_every_window_and_clear_of_the_pads() {
+    for stage in [Stage::WIDE, Stage::new(2880, 1800), PHONE, Stage::new(1200, 1200), Stage::new(1200, 1000)]
+    {
+        let plan = Plan::new(stage, 3);
+        let (hint, band) = (plan.hint, plan.hint_band);
+        assert!(hint.size >= HINT_SMALLEST, "{} in {stage:?}", hint.size);
+        assert!(hint.size * stage.unit() >= 0.02 * stage.width.min(stage.height) - 1e-3, "{stage:?}");
+        assert!(band.y - band.half_height > -stage.half_height(), "inside the window: {stage:?}");
+        assert!(band.half_width < stage.half_width(), "the line fits across: {stage:?}");
+        assert!(band.contains(hint.x, hint.y), "the band holds the baseline");
+        for pad in &plan.pads {
+            let (dx, dy) =
+                ((pad.x.abs() - band.half_width).max(0.0), (pad.y - band.y).abs() - band.half_height);
+            assert!(dx.hypot(dy.max(0.0)) > pad.radius, "{pad:?} over the hint in {stage:?}");
+        }
+    }
+    assert!(Plan::new(PHONE, 3).hint.size > Plan::new(Stage::WIDE, 3).hint.size, "larger on a phone");
+    assert_eq!(Plan::new(Stage::new(1200, 1200), 3).hint.size, HINT_SMALLEST, "never smaller than this");
+}
+
+#[test]
+fn the_floor_keeps_the_koi_above_the_hint_and_falls_beside_it() {
+    let stage = Stage::WIDE;
+    let plan = Plan::new(stage, 3);
+    let band = plan.hint_band;
+    let over = plan.floor(stage, 0.0, 0.2);
+    assert!(close(over, band.y + band.half_height + CALM_MARGIN + 0.2));
+    let beside = plan.floor(stage, band.half_width + 0.2 + CALM_MARGIN + CEILING_BLEND, 0.2);
+    assert!(close(beside, -stage.half_height() - 0.2), "beside the hint down to the bottom");
+    let passing = plan.floor(stage, band.half_width + 0.2 + CALM_MARGIN + CEILING_BLEND / 2.0, 0.2);
+    assert!(passing < over && passing > beside, "a smooth passage");
+    assert!(plan.floor(stage, 0.0, 0.5) < plan.ceiling(stage, 0.0, 0.5), "room to swim between the two");
 }

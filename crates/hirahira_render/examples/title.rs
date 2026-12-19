@@ -10,9 +10,11 @@
 //! - `title-leaving-*.png`: the transition into the game, the petals sinking and the water fading
 //!   into the garden.
 //!
-//! With `--time` it also measures how long the GPU takes to draw the pond, frame by frame.
+//! With `--time` it also measures how long the GPU takes to draw the pond, frame by frame. With
+//! `--hint` it draws only the hint at the bottom: `hint-<width>x<height>.png` in four windows, and
+//! `hint-koi.png` at the moment a koi comes closest to it in two minutes.
 //!
-//! `cargo run --release -p hirahira_render --example title -- <folder> [width height] [--time]`
+//! `cargo run --release -p hirahira_render --example title -- <folder> [width height] [--time | --hint]`
 
 use std::path::PathBuf;
 use std::time::Duration;
@@ -48,6 +50,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
     let wide = (width, height);
     let stage = Stage::new(width, height);
+
+    if arguments.iter().any(|argument| argument == "--hint") {
+        return hint(&out, &save);
+    }
 
     // The pond at a few moments.
     let mut title = Title::new(stage);
@@ -156,4 +162,41 @@ fn measure(
         at(100).as_secs_f64() * 1e3,
     );
     Ok(())
+}
+
+type Save<'a> =
+    dyn Fn(&str, (u32, u32), &Title, Option<&Menu>) -> Result<(), Box<dyn std::error::Error>> + 'a;
+
+/// The hint at the bottom in four windows, and at the moment a koi comes closest to it.
+fn hint(_: &std::path::Path, save: &Save<'_>) -> Result<(), Box<dyn std::error::Error>> {
+    for size in [(1920, 1080), (2880, 1800), (1170, 2532), (1200, 1200)] {
+        let mut title = Title::new(Stage::new(size.0, size.1));
+        advance(&mut title, 10.0);
+        save(&format!("hint-{}x{}", size.0, size.1), size, &title, None)?;
+    }
+    let stage = Stage::new(1920, 1080);
+    let mut title = Title::new(stage);
+    let (mut closest, mut when) = (f32::MAX, 0.0);
+    let mut clock = 0.0;
+    while clock < 120.0 {
+        advance(&mut title, 0.25);
+        clock += 0.25;
+        let view = title.view().ok_or("no pond")?;
+        let hint = view.plan.hint;
+        for fish in &view.koi {
+            let (sin, cos) = fish.heading.sin_cos();
+            for step in 0..=10_u8 {
+                let u = f32::from(step) / 10.0;
+                let (x, y) = (fish.x - u * fish.length * cos, fish.y - u * fish.length * sin);
+                let gap = (x.abs() - 0.45).max(0.0).hypot((y - hint.y).abs());
+                if gap < closest {
+                    (closest, when) = (gap, clock);
+                }
+            }
+        }
+    }
+    println!("a koi comes within {closest:.3} pond units of the hint, at {when} s");
+    let mut title = Title::new(stage);
+    advance(&mut title, when);
+    save("hint-koi", (1920, 1080), &title, None)
 }
