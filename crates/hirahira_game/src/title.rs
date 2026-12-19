@@ -6,7 +6,7 @@
 //! The chosen petal is brighter and sits in slow concentric ripple rings; a koi, the guide, swims
 //! to it and nudges it, so the petal bobs. When the choice changes the rings glide to the new
 //! petal and the guide turns towards it. The other koi wander along smooth closed paths, and no koi
-//! ever swims under the title.
+//! ever swims under the title or the hint.
 //!
 //! Here live the choice, the motion and the transitions, and they are deterministic: the same
 //! times in give the same poses out. The guide is steered in fixed steps, so that it does not
@@ -171,6 +171,9 @@ pub struct Plan {
     pub subtitle: Words,
     /// The hint at the bottom.
     pub hint: Words,
+    /// The band of the hint, from below its descenders to above its capitals and a little beyond
+    /// its ends: no koi swims under it, no petal falls on it, and a soft shade lies behind it.
+    pub hint_band: Area,
     /// The calm water around the title, the line below it and the seal: no koi swims under it, no
     /// petal falls on it.
     pub calm: Area,
@@ -194,6 +197,8 @@ impl Plan {
     pub const SUBTITLE: &'static str = "a falling-blossom puzzle";
     /// The text of the hint at the bottom.
     pub const HINT: &'static str = "Arrows to choose \u{b7} Enter to play \u{b7} Q to quit";
+    /// The width of the hint, in its ems, as wide as the renderer writes it, or a little wider.
+    pub const HINT_WIDTH: f32 = 17.3;
 
     /// The layout of the pond in `stage` with `count` petals in the menu, at most four.
     #[must_use]
@@ -215,11 +220,20 @@ impl Plan {
             })
             .collect();
         let bed = pads[design.bed];
+        // The hint stays legible when the box is scaled down: it never gets smaller than this.
+        let hint_size = (design.hint.size * scale).max(HINT_SMALLEST);
+        let hint = Words { x: 0.0, y: -half_height + HINT_LIFT * hint_size, size: hint_size };
         Self {
             scale,
             title: words(design.title),
             subtitle: words(design.subtitle),
-            hint: Words { y: -half_height + HINT_LIFT * scale, ..words(design.hint) },
+            hint,
+            hint_band: Area {
+                x: hint.x,
+                y: hint.y + HINT_BAND.0 * hint_size,
+                half_width: (Self::HINT_WIDTH / 2.0 + HINT_BAND.2) * hint_size,
+                half_height: HINT_BAND.1 * hint_size,
+            },
             calm: Area {
                 x: calm.x * scale,
                 y: calm.y * scale,
@@ -251,6 +265,18 @@ impl Plan {
         between((low, high), smoothstep(beyond / CEILING_BLEND))
     }
 
+    /// The lowest a koi whose points are at most `reach` from its middle can have its middle, at
+    /// `x`: above the band of the hint if any of it could pass over it, down to the bottom of the
+    /// window elsewhere, with a smooth passage between the two.
+    #[must_use]
+    pub fn floor(&self, stage: Stage, x: f32, reach: f32) -> f32 {
+        let band = self.hint_band;
+        let high = band.y + band.half_height + CALM_MARGIN + reach;
+        let low = -stage.half_height() - reach;
+        let beyond = (x - band.x).abs() - (band.half_width + reach + CALM_MARGIN);
+        between((high, low), smoothstep(beyond / CEILING_BLEND))
+    }
+
     /// The choice whose petal is at the point (x, y), if any: a little wider than the petal,
     /// because a finger is thick.
     #[must_use]
@@ -274,10 +300,9 @@ impl Plan {
             ..self.calm
         };
         let hint = Area {
-            x: 0.0,
-            y: self.hint.y,
-            half_width: HINT_HALF_WIDTH * self.scale + room,
-            half_height: HINT_HALF_HEIGHT * self.scale + room,
+            half_width: self.hint_band.half_width + room,
+            half_height: self.hint_band.half_height + room,
+            ..self.hint_band
         };
         let inside = x.abs() <= stage.half_width() - room && y.abs() <= stage.half_height() - room;
         let petals = self.slots.iter().all(|slot| (x - slot.x).hypot(y - slot.y) > self.petal + room);
@@ -327,7 +352,7 @@ const WIDE: Design = Design {
     half_height: 1.0,
     title: Words { x: 0.0, y: 0.56, size: 0.34 },
     subtitle: Words { x: 0.0, y: 0.41, size: 0.075 },
-    hint: Words { x: 0.0, y: 0.0, size: 0.046 },
+    hint: Words { x: 0.0, y: 0.0, size: 0.056 },
     calm: Area { x: 0.0, y: 0.615, half_width: 0.86, half_height: 0.245 },
     three: [
         Slot { x: -0.52, y: -0.1, angle: 0.16 },
@@ -388,7 +413,7 @@ const TALL: Design = Design {
     half_height: 2.16,
     title: Words { x: 0.0, y: 1.6, size: 0.34 },
     subtitle: Words { x: 0.0, y: 1.45, size: 0.075 },
-    hint: Words { x: 0.0, y: 0.0, size: 0.046 },
+    hint: Words { x: 0.0, y: 0.0, size: 0.062 },
     calm: Area { x: 0.0, y: 1.655, half_width: 0.86, half_height: 0.245 },
     three: [
         Slot { x: -0.27, y: 0.82, angle: 0.14 },
@@ -402,8 +427,8 @@ const TALL: Design = Design {
         Slot { x: 0.27, y: -1.34, angle: -0.1 },
     ],
     pads: [
-        Pad { x: -0.88, y: -1.55, radius: 0.27, notch: 0.75, seed: 1.0 },
-        Pad { x: -0.74, y: -1.9, radius: 0.27, notch: 2.4, seed: 2.0 },
+        Pad { x: -0.9, y: -1.42, radius: 0.27, notch: 0.75, seed: 1.0 },
+        Pad { x: -0.84, y: -1.74, radius: 0.25, notch: 2.4, seed: 2.0 },
         Pad { x: 0.9, y: 0.96, radius: 0.26, notch: -2.3, seed: 3.0 },
         Pad { x: 0.98, y: 0.56, radius: 0.19, notch: 3.5, seed: 4.0 },
     ],
@@ -450,11 +475,14 @@ const PETAL_WIDTH: f32 = 0.7;
 const LABEL: f32 = 0.105;
 /// A tap or a pointer chooses a petal a little beyond its edge.
 const TAP_REACH: f32 = 1.12;
-/// The baseline of the hint, above the bottom of the window.
-const HINT_LIFT: f32 = 0.085;
-/// The hint's area, about its baseline: no petal falls on it.
-const HINT_HALF_WIDTH: f32 = 0.45;
-const HINT_HALF_HEIGHT: f32 = 0.06;
+/// The baseline of the hint above the bottom of the window, in its ems.
+const HINT_LIFT: f32 = 1.7;
+/// The smallest em of the hint, in pond units: 2% of the shorter side of the window, 24 pixels
+/// in a window 1200 pixels tall.
+const HINT_SMALLEST: f32 = 0.04;
+/// The band of the hint, in its ems: how far its middle is above the baseline, half its height,
+/// and how far it reaches beyond the ends of the line.
+const HINT_BAND: (f32, f32, f32) = (0.25, 0.65, 0.6);
 /// The lotus: its radius, and where it rests on its pad, in radii of the pad from its centre.
 const LOTUS: f32 = 0.085;
 const LOTUS_ON_PAD: (f32, f32) = (0.18, 0.22);
@@ -1007,6 +1035,10 @@ impl Title {
         let middle_y = guide.y - 0.5 * length * guide.heading.sin();
         let ceiling = self.plan.ceiling(self.stage, middle_x, REACH * length);
         guide.y -= (middle_y - ceiling).max(0.0);
+        // Nor over the hint: the middle stays above the floor.
+        let middle_y = guide.y - 0.5 * length * guide.heading.sin();
+        let floor = self.plan.floor(self.stage, middle_x, REACH * length);
+        guide.y += (floor - middle_y).max(0.0);
         // Close enough to the petal: it nudges it, and the petal bobs.
         let touch = (guide.x - slot.x).hypot(guide.y - slot.y);
         if touch <= BUMP * scale && self.time - guide.nudged >= COOLDOWN {
@@ -1033,7 +1065,8 @@ impl Title {
         }
     }
 
-    /// A koi that wanders along its path, slipping smoothly below the calm water.
+    /// A koi that wanders along its path, slipping smoothly below the calm water and above the
+    /// hint.
     fn wanderer(&self, path: &Path) -> Fish {
         let scale = self.plan.scale;
         let length = path.length * scale;
@@ -1041,7 +1074,9 @@ impl Title {
             let angle = TAU * time / path.period + path.phase;
             let x = (path.centre.0 + path.radius.0 * angle.sin()) * scale;
             let y = (path.centre.1 + path.radius.1 * (path.ratio * angle + 0.9).sin()) * scale;
-            (x, soft_min(y, self.plan.ceiling(self.stage, x, REACH * length), SOFTNESS * scale))
+            let (reach, softness) = (REACH * length, SOFTNESS * scale);
+            let below = soft_min(y, self.plan.ceiling(self.stage, x, reach), softness);
+            (x, -soft_min(-below, -self.plan.floor(self.stage, x, reach), softness))
         };
         let lag = 0.05;
         let (before, here, after) = (at(self.time - lag), at(self.time), at(self.time + lag));

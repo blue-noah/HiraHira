@@ -109,12 +109,13 @@ const PAPER: [f32; 3] = [0.945, 0.91, 0.855];
 const PLUM: [f32; 3] = [0.34, 0.16, 0.22];
 /// How visible the line below the title and the hint are, compared with the title.
 const SUBTITLE_OPACITY: f32 = 0.78;
-const HINT_OPACITY: f32 = 0.42;
+/// The hint is nearly as clear as the title: it must be read, on the darkest water of the pond.
+const HINT_OPACITY: f32 = 0.9;
 /// The extra space between the letters, in em: the title, the line below it, the hint, the
 /// petals.
 const TITLE_TRACKING: f32 = 0.04;
 const SUBTITLE_TRACKING: f32 = 0.08;
-const HINT_TRACKING: f32 = 0.06;
+const HINT_TRACKING: f32 = 0.02;
 const LABEL_TRACKING: f32 = 0.02;
 /// The ink of a petal's word, resting and chosen.
 const LABEL_INK: (f32, f32) = (0.74, 0.92);
@@ -123,6 +124,11 @@ const LABEL_INK: (f32, f32) = (0.74, 0.92);
 pub const SEAL_SIDE: f32 = 0.36;
 /// How far the seal is from the end of the title, in ems of the title.
 pub const SEAL_GAP: f32 = 0.16;
+/// The soft shade behind the hint, which keeps the caustics from lighting the water under it: how
+/// far it reaches beyond the band, how soft it is and how dark.
+const HINT_SHADE: (f32, f32) = (1.15, 2.6);
+const HINT_SHADE_SOFT: f32 = 0.9;
+const HINT_SHADE_OPACITY: f32 = 0.55;
 /// The caustics' strength.
 const CAUSTICS: f32 = 1.0;
 /// The quad of a koi, in its lengths: from the tip of the tail to just beyond the head, and how
@@ -169,6 +175,7 @@ pub fn draw(window: Rect, view: &PondView) -> Drawing {
         under.push(koi(&place, fish, index, presence, false));
     }
     under.extend(view.rings.iter().map(|ring| ripple(&place, ring, presence)));
+    under.push(hint_shade(&place, &view.plan, view.words * presence));
     for pad in &view.plan.pads {
         under.push(place.shade((pad.x, pad.y), (pad.radius, pad.radius), 0.0, PAD_SHADE * presence));
         under.push(lily(&place, pad, presence));
@@ -301,6 +308,18 @@ fn koi(place: &Place, fish: &Fish, index: usize, presence: f32, shadow: bool) ->
 #[allow(clippy::cast_precision_loss, reason = "four varieties")]
 fn breed(fish: &Fish) -> f32 {
     fish.breed.index() as f32
+}
+
+/// A soft pool of shade behind the hint, as wide as the line: no bar, no edge.
+fn hint_shade(place: &Place, plan: &Plan, opacity: f32) -> Figure {
+    let band = plan.hint_band;
+    let size = (band.half_width * HINT_SHADE.0, band.half_height * HINT_SHADE.1);
+    let room = 1.0 + 2.0 * HINT_SHADE_SOFT;
+    Figure {
+        a: [HINT_SHADE_SOFT, 0.0, 0.0, 0.0],
+        c: [0.0, 0.0, 0.0, HINT_SHADE_OPACITY * opacity],
+        ..place.figure(((band.x, band.y), 0.0, size), ([-room, -room], [room, room]), Motif::Shade)
+    }
 }
 
 fn ripple(place: &Place, ring: &Ring, presence: f32) -> Figure {

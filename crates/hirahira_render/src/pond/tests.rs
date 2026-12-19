@@ -75,6 +75,7 @@ fn the_pond_is_drawn_in_layers_from_the_water_up() {
     expected.extend([Motif::Shadow].repeat(koi));
     expected.extend([Motif::Koi].repeat(koi));
     expected.extend([Motif::Ring].repeat(view.rings.len()));
+    expected.push(Motif::Shade);
     expected.extend([Motif::Shade, Motif::Pad].repeat(view.plan.pads.len()));
     expected.push(Motif::Lotus);
     expected.extend([Motif::Shade, Motif::Petal].repeat(view.drifts.len() + view.floaters.len()));
@@ -218,4 +219,30 @@ fn as_the_pond_fades_everything_in_it_fades_with_it() {
     let ring = Ring { x: 0.0, y: 0.0, radius: 0.0, opacity: 1.0 };
     let tiny = ripple(&Place { stage: Stage::WIDE }, &ring, 0.5);
     assert!(tiny.a[0].is_finite() && tiny.c[3] == 0.5, "a ring just born is not infinitely thick");
+}
+
+#[test]
+fn the_hint_is_written_clearly_with_its_ends_inside_its_band() {
+    let line = text::Line::new(Plan::HINT, HINT_TRACKING);
+    assert!(line.width <= Plan::HINT_WIDTH, "{} ems, the band allows {}", line.width, Plan::HINT_WIDTH);
+    assert!(line.width > Plan::HINT_WIDTH - 0.5, "the band is not much wider than the line: {}", line.width);
+    // Normal letter spacing, and nearly as clear as the title.
+    const { assert!(HINT_TRACKING <= 0.02 && HINT_OPACITY >= 0.9) };
+}
+
+#[test]
+fn a_soft_shade_lies_behind_the_hint_and_fades_with_the_words() {
+    let view = pond(Stage::WIDE, 6.0);
+    let place = Place { stage: Stage::WIDE };
+    let drawing = draw(WINDOW, &view);
+    let rings = view.rings.len();
+    let shade = drawing.under[1 + 2 * view.koi.len() + rings];
+    assert_eq!(shade, hint_shade(&place, &view.plan, 1.0), "over the ripples, under the pads and petals");
+    let band = view.plan.hint_band;
+    let unit = Stage::WIDE.unit();
+    assert!((shade.centre[1] - band.y * 2.0 * unit / 1080.0).abs() < 1e-6, "centred on the band");
+    assert!(shade.axis_x[0] * 1920.0 / 2.0 > band.half_width * unit, "wider than the line");
+    assert_eq!(shade.c[3], HINT_SHADE_OPACITY);
+    let quiet = PondView { words: 0.5, ..view };
+    assert_eq!(draw(WINDOW, &quiet).under[1 + 2 * quiet.koi.len() + rings].c[3], HINT_SHADE_OPACITY * 0.5);
 }
