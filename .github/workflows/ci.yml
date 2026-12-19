@@ -358,10 +358,15 @@ jobs:
           cd "$RUNNER_TEMP" && ./copperline.AppImage --appimage-extract > /dev/null
       - name: The reference game
         # Without a window, with the AROS ROM: the game plays the reference game and exits with 0
-        # only if its fingerprint is the Mac's.
-        run: make -C amiga game-demo LLC="$LLC" COPPERLINE="$RUNNER_TEMP/squashfs-root/AppRun"
+        # only if its fingerprint is the Mac's. The game is linked in two images: the amiga-gcc
+        # one pinned by digest, as in the amiga job, and our own toolchain image, built from
+        # amiga/rust-probe/Containerfile. docker build reads only a Dockerfile, podman build a
+        # Containerfile too: so podman, which the runner has, rootless.
+        run: >-
+          make -C amiga game-demo CONTAINER=podman LLC="$LLC"
+          COPPERLINE="$RUNNER_TEMP/squashfs-root/AppRun"
       - name: The disks
-        run: make -C amiga adf LLC="$LLC"
+        run: make -C amiga adf CONTAINER=podman LLC="$LLC"
       - name: Copperline's source
         run: |
           git clone -q --depth 1 --branch "v$COPPERLINE" https://github.com/CopperlineHQ/Copperline.git "$RUNNER_TEMP/copperline"
