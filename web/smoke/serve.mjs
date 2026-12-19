@@ -1,0 +1,79 @@
+// A static server that answers like Cloudflare Pages (ADR 0015): `/play` serves `play.html`,
+// `/play.html` redirects to `/play`, and a path that matches no file gets `404.html` with status
+// 404, or, when there is no `404.html`, `index.html` with status 200, as Pages does for a
+// single-page application. Text is compressed with brotli, as Pages does, so that what Lighthouse
+// measures is close to what visitors download.
+//
+// Usage: node web/smoke/serve.mjs <folder> [port]
+import { createServer } from 'node:http';
+import { readFile, stat } from 'node:fs/promises';
+import { extname, join, normalize, resolve } from 'node:path';
+import { brotliCompressSync } from 'node:zlib';
+import { fileURLToPath } from 'node:url';
+
+const TYPES = {
+  '.html': 'text/html; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.mjs': 'text/javascript; charset=utf-8',
+  '.json': 'application/json',
+  '.svg': 'image/svg+xml',
+  '.wasm': 'application/wasm',
+  '.webp': 'image/webp',
+  '.jpg': 'image/jpeg',
+  '.png': 'image/png',
+  '.woff2': 'font/woff2',
+  '.txt': 'text/plain; charset=utf-8',
+  '.xml': 'application/xml'
+};
+const COMPRESSED = new Set(['.html', '.css', '.js', '.mjs', '.json', '.svg', '.wasm', '.txt', '.xml']);
+
+async function isFile(path) {
+  try {
+    return (await stat(path)).isFile();
+  } catch {
+    return false;
+  }
+}
+
+// The file a path is served from and its status, or the address to redirect to.
+async function resolvePath(root, pathname) {
+  const clean = normalize(decodeURIComponent(pathname)).replace(/^(\.\.[/\\])+/, '');
+  const direct = join(root, clean);
+  if (clean.endsWith('/') && (await isFile(join(direct, 'index.html')))) {
+    return { file: join(direct, 'index.html'), status: 200 };
+  }
+  if (clean.endsWith('.html')) return { redirect: clean.replace(/(index)?\.html$/, '') || '/' };
+  if (await isFile(direct)) return { file: direct, status: 200 };
+  if (await isFile(`${direct}.html`)) return { file: `${direct}.html`, status: 200 };
+  if (await isFile(join(root, '404.html'))) return { file: join(root, '404.html'), status: 404 };
+  return { file: join(root, 'index.html'), status: 200 };
+}
+
+// Serves `folder` on `port` (0: any free port) and resolves with the server once it listens.
+export function serve(folder, port = 0) {
+  const root = resolve(folder);
+  const server = createServer(async (request, response) => {
+    const { pathname } = new URL(request.url, 'http://localhost');
+    const found = await resolvePath(root, pathname);
+    if (found.redirect !== undefined) {
+      response.writeHead(308, { location: found.redirect }).end();
+      return;
+    }
+    let body = await readFile(found.file);
+    const extension = extname(found.file);
+    const headers = { 'content-type': TYPES[extension] ?? 'application/octet-stream' };
+    if (COMPRESSED.has(extension) && /\bbr\b/.test(request.headers['accept-encoding'] ?? '')) {
+      body = brotliCompressSync(body);
+      headers['content-encoding'] = 'br';
+    }
+    response.writeHead(found.status, headers).end(body);
+  });
+  return new Promise((done) => server.listen(port, '127.0.0.1', () => done(server)));
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  const folder = process.argv[2] ?? 'web/site';
+  const server = await serve(folder, Number(process.argv[3] ?? 8080));
+  console.log(`serving ${folder} on http://127.0.0.1:${server.address().port}`);
+}

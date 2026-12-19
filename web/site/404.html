@@ -1,0 +1,312 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>An empty pond: page not found · HiraHira</title>
+  <meta name="description" content="This page is not here. Only a koi, circling an empty pond.">
+  <meta name="robots" content="noindex, follow">
+  <meta name="theme-color" content="#f4efe6">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <!-- Pages of the site cross-fade into each other. The rule must sit inline in the <head>: Chrome
+       ignores it from a stylesheet that arrives later. Not for those who ask for less motion. -->
+  <style>
+    @media (prefers-reduced-motion: no-preference) {
+      @view-transition { navigation: auto; }
+    }
+  </style>
+  <style>
+    /* EB Garamond, the game's font (ADR 0021), subset to Latin by scripts/site-fonts.sh, for the
+       headings only: one weight, so nothing is synthesised. The landing page preloads it, and
+       font-display: swap never hides the text while it arrives. Until then a local serif scaled to
+       Garamond's width and height stands in, so the swap barely moves the layout. */
+    @font-face {
+      font-family: "EB Garamond";
+      font-style: normal;
+      font-weight: 400;
+      font-display: swap;
+      src: url("/fonts/eb-garamond-latin.woff2?v=8e56d6151896") format("woff2");
+      unicode-range: U+0000-00FF, U+0131, U+014C-014D, U+0152-0153, U+016A-016B, U+02BB-02BC, U+02C6,
+        U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2212, U+2215, U+FEFF, U+FFFD;
+    }
+    @font-face {
+      font-family: "EB Garamond fallback";
+      src: local("Times New Roman"), local("TimesNewRomanPSMT");
+      size-adjust: 94%;
+      ascent-override: 107%;
+      descent-override: 32%;
+      line-gap-override: 0%;
+    }
+    /* The order of the layers: later layers win, whatever the specificity. */
+    @layer tokens, base, layout, components, motion, print;
+
+    @layer tokens {
+      :root {
+        --color-surface: oklch(95.4% 0.013 82);
+        --color-surface-muted: oklch(91.8% 0.022 83);
+        --color-surface-raised: oklch(98% 0.009 85);
+        --color-surface-night: oklch(27% 0.023 157);
+        --color-pond-deep: oklch(24.5% 0.035 215);
+        --color-pond-light: oklch(33% 0.045 205);
+        --color-text-primary: oklch(28.7% 0.008 75);
+        --color-text-secondary: oklch(46% 0.016 78);
+        --color-text-on-night: oklch(95.4% 0.013 82);
+        --color-border: oklch(85.2% 0.03 83);
+        --color-accent: oklch(55.6% 0.147 11);
+        --color-accent-strong: oklch(47% 0.128 10);
+        --color-accent-text: oklch(50% 0.15 11);
+        --color-on-accent: oklch(100% 0 0);
+        --color-focus: oklch(47% 0.128 10);
+        --color-focus-on-night: oklch(95.4% 0.013 82);
+        --color-shadow: oklch(30% 0.03 60);
+        --color-shade: oklch(0% 0 0);
+        --color-koi-white: oklch(95% 0.012 80);
+        --color-koi-red: oklch(56% 0.19 30);
+        --color-pad: oklch(55% 0.1 145);
+        --color-pad-vein: oklch(70% 0.09 140);
+        --color-ripple: oklch(88% 0.06 190);
+        --color-season-spring: oklch(50% 0.14 2);
+        --color-season-summer: oklch(47% 0.1 140);
+        --color-season-autumn: oklch(49% 0.13 45);
+        --color-season-winter: oklch(47% 0.06 252);
+        --color-feedback-success: oklch(48% 0.11 150);
+        --color-feedback-error: oklch(50% 0.16 25);
+        --color-feedback-warning: oklch(52% 0.11 75);
+        --serif: "EB Garamond", "EB Garamond fallback", Georgia, serif;
+        --sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+        --japanese: "Hiragino Mincho ProN", "Yu Mincho", "Noto Serif JP", serif;
+      }
+    }
+    @layer base {
+      * { box-sizing: border-box; }
+      html { scroll-padding-top: 4.5rem; }
+      /* Smooth scrolling to the sections only for those who do not ask for less motion. */
+      @media (prefers-reduced-motion: no-preference) { html { scroll-behavior: smooth; } }
+      body {
+        margin: 0; background: var(--color-surface); color: var(--color-text-primary);
+        font: 17px/1.65 var(--sans);
+        -webkit-font-smoothing: antialiased;
+      }
+      /* A visible ring on everything that takes the focus from the keyboard. */
+      :focus-visible { outline: 3px solid var(--color-focus); outline-offset: 3px; border-radius: 4px; }
+      main:focus { outline: none; }
+      img { max-width: 100%; height: auto; display: block; }
+      a { color: var(--color-accent-strong); }
+      [lang="ja"] { font-family: var(--japanese); }
+      h1, h2, h3, h4 {
+        font-family: var(--serif); font-weight: 400; font-synthesis: none; line-height: 1.2;
+        color: var(--color-text-primary); text-wrap: balance;
+      }
+      h2 { font-size: clamp(1.9rem, 3.4vw, 2.6rem); margin: 0 0 0.4em; }
+      h3 { font-size: 1.45rem; margin: 0 0 0.3em; }
+      p, li, dd, td { text-wrap: pretty; }
+      kbd {
+        font: 600 0.85rem/1 var(--sans); background: var(--color-surface-raised); border: 1px solid var(--color-border);
+        border-bottom-width: 2px; border-radius: 6px; padding: 0.2rem 0.45rem; margin: 0 0.1rem; white-space: nowrap;
+      }
+    }
+
+    @layer layout {
+      .wrap { width: min(1120px, 100% - 2.5rem); margin-inline: auto; }
+      section {
+        padding: clamp(3rem, 7vw, 5.5rem) 0;
+        & + section { border-top: 1px solid var(--color-border); }
+      }
+      .lead { font-size: 1.15rem; color: var(--color-text-secondary); max-width: 46rem; }
+    }
+
+    @layer components {
+      .skip-link {
+        position: absolute; left: 1rem; top: 0; z-index: 100; translate: 0 -120%;
+        background: var(--color-text-primary); color: var(--color-surface); padding: 0.6rem 1rem;
+        border-radius: 0 0 8px 8px; font-weight: 600; text-decoration: none;
+        &:focus-visible { translate: 0 0; outline-offset: 2px; }
+      }
+
+      header.top {
+        position: sticky; top: 0; z-index: 10; border-bottom: 1px solid var(--color-border);
+        background: color-mix(in oklch, var(--color-surface), transparent 10%); backdrop-filter: blur(8px);
+        & .wrap { display: flex; align-items: center; gap: 1rem; min-height: 3.5rem; }
+      }
+      .brand {
+        font-family: var(--serif); font-size: 1.45rem; color: var(--color-text-primary); text-decoration: none;
+        margin-right: auto;
+        & span { color: var(--color-accent-text); }
+      }
+
+      /* The links: in a row on wide screens; on phones in a menu that opens from its button. The
+         menu is a native popover: Esc and a tap outside close it, and the focus goes back to the
+         button. */
+      .menu-button {
+        display: none; align-items: center; gap: 0.4rem; min-height: 2.75rem; padding: 0 0.9rem;
+        font: inherit; font-size: 0.95rem; color: var(--color-text-primary); background: transparent;
+        border: 1px solid var(--color-border); border-radius: 999px; cursor: pointer;
+        & svg { width: 1.1rem; height: 1.1rem; }
+      }
+      #site-menu {
+        display: flex; gap: 0.3rem; margin: 0; padding: 0; list-style: none; position: static; inset: auto;
+        border: 0; background: none; overflow: visible; color: inherit;
+        & a {
+          display: inline-flex; align-items: center; min-height: 2.75rem; padding: 0 0.6rem; border-radius: 6px;
+          color: var(--color-text-secondary); text-decoration: none; font-size: 0.95rem;
+          &:hover { color: var(--color-text-primary); }
+        }
+      }
+      @media (max-width: 720px) {
+        .menu-button { display: inline-flex; }
+        #site-menu:not(:popover-open) { display: none; }
+        #site-menu:popover-open {
+          position: fixed; inset: 3.6rem 0.8rem auto auto; display: grid; gap: 0; min-width: 12rem;
+          padding: 0.5rem; background: var(--color-surface-raised); border: 1px solid var(--color-border);
+          border-radius: 12px; box-shadow: 0 18px 40px color-mix(in oklch, var(--color-shadow), transparent 75%);
+          & a { padding: 0 0.9rem; font-size: 1.05rem; color: var(--color-text-primary); }
+        }
+      }
+
+      .button {
+        display: inline-flex; align-items: center; gap: 0.6rem;
+        background: var(--color-accent); color: var(--color-on-accent); text-decoration: none; font-weight: 600;
+        padding: 0.95rem 1.7rem; border-radius: 999px; font-size: 1.1rem;
+        box-shadow: 0 6px 18px color-mix(in oklch, var(--color-accent), transparent 72%);
+        &:hover { background: var(--color-accent-strong); }
+        &:focus-visible { outline-offset: 4px; border-radius: 999px; }
+        &.small { padding: 0.5rem 1.1rem; font-size: 0.95rem; box-shadow: none; min-height: 2.75rem; }
+        & svg { width: 1.1em; height: 1.1em; }
+      }
+
+      footer {
+        padding: 2.5rem 0; font-size: 0.88rem; color: var(--color-text-secondary); border-top: 1px solid var(--color-border);
+        & .wrap { display: flex; flex-wrap: wrap; gap: 0.6rem 1.6rem; justify-content: space-between; }
+      }
+    }
+
+    @layer motion {
+      @media (prefers-reduced-motion: no-preference) {
+        .button { transition: background 0.2s, transform 0.2s; }
+        .button:hover { transform: translateY(-1px); }
+        /* Content below the fold rises into place as it scrolls in: the timeline is the scroll, not
+           the clock. Where scroll-driven animations are missing, nothing moves and nothing hides. */
+        @supports (animation-timeline: view()) {
+          .rise {
+            animation: rise linear both;
+            animation-timeline: view();
+            animation-range: entry 0% entry 80%;
+          }
+        }
+      }
+      @keyframes rise {
+        from { opacity: 0; translate: 0 1.5rem; }
+      }
+    }
+    @layer components {
+      .lost {
+        min-height: calc(100dvh - 3.6rem - 6rem); display: grid; align-items: center;
+        background: radial-gradient(circle at 30% 20%, var(--color-pond-light), var(--color-pond-deep) 70%);
+        color: var(--color-text-on-night);
+        & .wrap { display: grid; grid-template-columns: minmax(0, 18rem) 1fr; gap: clamp(1.5rem, 5vw, 4rem); align-items: center; container: lost / inline-size; }
+        & h1 { color: var(--color-text-on-night); font-size: clamp(2.2rem, 5vw, 3.4rem); margin: 0 0 0.4em; }
+        & .kana { margin: 0 0 0.6rem; letter-spacing: 0.3em; color: var(--color-ripple); }
+        & .lead { color: var(--color-text-on-night); }
+        & .ways { display: flex; flex-wrap: wrap; align-items: center; gap: 1rem 1.6rem; margin-top: 2rem; }
+        & .quiet { color: var(--color-text-on-night); text-underline-offset: 0.2em; }
+        & :focus-visible { outline-color: var(--color-focus-on-night); }
+      }
+      @media (max-width: 640px) { .lost .wrap { grid-template-columns: 1fr; } .lost .empty-pond { width: min(14rem, 70%); } }
+      .empty-pond {
+        width: 100%; height: auto;
+        & .water { fill: var(--color-pond-deep); stroke: color-mix(in oklch, var(--color-ripple), transparent 70%); stroke-width: 1.2; }
+        & .ripple { fill: none; stroke: color-mix(in oklch, var(--color-ripple), transparent 82%); stroke-width: 0.8; }
+        & .pad path { fill: var(--color-pad); }
+        & .pad .vein { fill: none; stroke: var(--color-pad-vein); stroke-width: 0.7; stroke-linecap: round; }
+        & .body { fill: var(--color-koi-white); }
+        & .patch { fill: var(--color-koi-red); }
+        & .fin { fill: color-mix(in oklch, var(--color-koi-white), transparent 45%); }
+        & .swim { transform-origin: 100px 100px; }
+      }
+    }
+
+    @layer motion {
+      /* The koi circles the pond; for those who ask for less motion, it rests. */
+      @media (prefers-reduced-motion: no-preference) {
+        .empty-pond .swim { animation: circle 24s linear infinite; }
+      }
+      @keyframes circle { to { rotate: 1turn; } }
+    }
+  </style>
+</head>
+<body>
+
+<a class="skip-link" href="#main">Skip to content</a>
+
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="/">Hira<span>Hira</span></a>
+    <nav aria-label="Main">
+      <button class="menu-button" type="button" popovertarget="site-menu">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M4 7h16M4 12h16M4 17h16"/></svg>Menu</button>
+      <ul id="site-menu" popover>
+        <li><a href="/#how-to-play">How to play</a></li>
+        <li><a href="/#pond">The pond</a></li>
+        <li><a href="/#seasons">Seasons</a></li>
+        <li><a href="/#flowers">Flowers</a></li>
+        <li><a href="/#faq">FAQ</a></li>
+      </ul>
+    </nav>
+    <a class="button small" href="/play">Play</a>
+  </div>
+</header>
+
+<main id="main" tabindex="-1">
+  <section class="lost">
+    <div class="wrap">
+      <svg class="empty-pond" viewBox="0 0 200 200" role="img" aria-label="A koi circling alone in an empty pond, by a lily pad.">
+        <circle class="water" cx="100" cy="100" r="96"/>
+        <circle class="ripple" cx="100" cy="100" r="60"/>
+        <circle class="ripple" cx="100" cy="100" r="78"/>
+        <g class="pad" transform="translate(138 140) rotate(-30)">
+          <path d="M0 0L22 -6A23 23 0 1 0 22 6Z"/>
+          <path class="vein" d="M0 0L-20 -10M0 0L-22 4M0 0L-8 20M0 0L10 20M0 0L-10 -20M0 0L8 -21"/>
+        </g>
+        <g class="swim">
+          <g class="koi" transform="translate(100 40) rotate(90) scale(0.62)">
+            <path class="fin" d="M0 26C6 32 12 40 10 47C5 43 2 39 0 37C-2 39 -5 43 -10 47C-12 40 -6 32 0 26Z"/>
+            <path class="fin" d="M9 -10C18 -8 23 -2 21 3C16 -1 11 -3 9 -6ZM-9 -10C-18 -8 -23 -2 -21 3C-16 -1 -11 -3 -9 -6Z"/>
+            <path class="body" d="M0 -31C9 -29 12 -14 11 0C10 12 6 22 0 31C-6 22 -10 12 -11 0C-12 -14 -9 -29 0 -31Z"/>
+            <ellipse class="patch" cx="0" cy="-20" rx="6" ry="7"/>
+            <path class="patch" d="M-9 -2C-4 -9 6 -7 9 2C6 11 -4 13 -10 6Z"/>
+          </g>
+        </g>
+      </svg>
+      <div>
+        <p class="kana" lang="ja">からっぽ</p>
+        <h1>This path leads to an empty pond</h1>
+        <p class="lead">The page you were looking for is not here, or it has drifted away like a petal. Only a koi remains, circling.</p>
+        <p class="ways">
+          <a class="button" href="/">Back to the garden</a>
+          <a class="quiet" href="/play">Or play HiraHira</a>
+        </p>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <span>© 2026 HiraHira · keepcalm.fun</span>
+    <span>Made with Rust and WebGPU · <a href="/status">Can this browser play it?</a></span>
+    <span>Set in EB Garamond, by Georg Duffner and Octavio Pardo, under the <a href="/licenses/EBGaramond-OFL.txt">SIL Open Font License</a></span>
+  </div>
+</footer>
+
+<script>
+  // A link in the phone menu closes it, so that the section it leads to is not covered. Before
+  // printing, the blossoms' pictures load, so the printed cards have them.
+  const menu = document.getElementById("site-menu");
+  menu.addEventListener("click", event => {
+    if (event.target.closest("a") && menu.matches(":popover-open")) menu.hidePopover();
+  });
+  addEventListener("beforeprint", () => document.querySelectorAll("img[loading=lazy]").forEach(image => image.loading = "eager"));
+</script>
+
+</body>
+</html>

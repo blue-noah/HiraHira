@@ -1,0 +1,228 @@
+// The site's smoke test (docs/plans/site.md): serves `web/site` the way Cloudflare Pages does and
+// checks every page in Chromium. Each check names the requirement it measures.
+//
+// Usage: npm ci --prefix web/smoke && node web/smoke/smoke.mjs [site folder]
+import { chromium } from 'playwright';
+import { serve } from './serve.mjs';
+
+const folder = process.argv[2] ?? new URL('../site', import.meta.url).pathname;
+const server = await serve(folder);
+const origin = `http://127.0.0.1:${server.address().port}`;
+const browser = await chromium.launch();
+const failures = [];
+let passed = 0;
+
+function check(name, condition, detail = '') {
+  if (condition) {
+    passed += 1;
+  } else {
+    failures.push(detail ? `${name}: ${detail}` : name);
+  }
+}
+
+// Opens `path` in a fresh page and collects its errors: uncaught exceptions and console errors,
+// except the one Chromium logs for the document itself when it answers 404.
+async function open(context, path) {
+  const page = await context.newPage();
+  const errors = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  page.on('console', (message) => {
+    const own404 = message.text().includes('status of 404') && message.location().url === `${origin}${path}`;
+    if (message.type() === 'error' && !own404) errors.push(message.text());
+  });
+  const response = await page.goto(`${origin}${path}`, { waitUntil: 'load' });
+  return { page, errors, response };
+}
+
+// A3, A4: one <h1>, no skipped heading level, and the landmarks.
+async function structure(page) {
+  return page.evaluate(() => {
+    const levels = [...document.querySelectorAll('h1, h2, h3, h4, h5, h6')].map((h) => Number(h.tagName[1]));
+    const skipped = levels.some((level, index) => index > 0 && level > levels[index - 1] + 1);
+    return {
+      h1: levels.filter((level) => level === 1).length,
+      skipped,
+      landmarks: ['header', 'header nav', 'main', 'footer'].every((selector) => document.querySelector(selector)),
+      mains: document.querySelectorAll('main').length,
+    };
+  });
+}
+
+// L1: nothing wider than the window.
+function overflows(page) {
+  return page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth);
+}
+
+// K1: the first Tab shows the skip link, and Enter on it moves the focus into <main>.
+async function skipLink(page, label) {
+  await page.keyboard.press('Tab');
+  const first = await page.evaluate(() => {
+    const element = document.activeElement;
+    const box = element.getBoundingClientRect();
+    return { skip: element.matches('.skip-link'), visible: box.top >= 0 && box.height > 0 };
+  });
+  check(`${label}: the first Tab lands on the skip link (K1)`, first.skip && first.visible, JSON.stringify(first));
+  if (!first.skip) return;
+  await page.keyboard.press('Enter');
+  const inMain = await page.evaluate(() => Boolean(document.activeElement.closest('main')));
+  check(`${label}: Enter on the skip link moves the focus into <main> (K1)`, inMain);
+}
+
+// Runs one part of the test: an exception fails that part, and the others still run.
+async function part({ title, options }, body) {
+  const context = await browser.newContext(options);
+  context.setDefaultTimeout(5000);
+  try {
+    await body(context);
+  } catch (error) {
+    failures.push(`${title}: ${error.message.split('\n')[0]}`);
+  } finally {
+    await context.close();
+  }
+}
+
+const started = performance.now();
+try {
+  // The landing page, at 1280 px.
+  await part({ title: '/ at 1280 px', options: { viewport: { width: 1280, height: 900 } } }, async (context) => {
+    const { page, errors, response } = await open(context, '/');
+    check('/ answers 200', response.status() === 200, String(response.status()));
+    const shape = await structure(page);
+    check('/ has one <h1> and no skipped heading level (A3)', shape.h1 === 1 && !shape.skipped, JSON.stringify(shape));
+    check('/ has the landmarks (A4)', shape.landmarks && shape.mains === 1);
+    check('/ does not scroll sideways at 1280 px (L1)', !(await overflows(page)));
+    check('/ shows the navigation links at 1280 px', await page.isVisible('#site-menu a[href="/#flowers"]'));
+    const images = await page.evaluate(() => {
+      const all = [...document.querySelectorAll('main img')];
+      const hero = document.querySelector('.hero img');
+      return {
+        hero: hero?.getAttribute('fetchpriority') === 'high' && !hero.hasAttribute('loading'),
+        lazy: all.filter((image) => image !== hero).every((image) => image.loading === 'lazy'),
+        sized: all.every((image) => image.getAttribute('width') && image.getAttribute('height')),
+      };
+    });
+    check('/ loads the hero first and every other image lazily (P10)', images.hero && images.lazy, JSON.stringify(images));
+    check('/ gives every image its size (P11)', images.sized);
+    await skipLink(page, '/');
+
+    // K4: a blossom card opens with Enter and closes with Esc, giving the focus back.
+    const blossom = page.locator('button.blossom').first();
+    await blossom.focus();
+    await page.keyboard.press('Enter');
+    const card = page.locator('.blossom-card:popover-open');
+    check('/ opens a blossom card with Enter (K4)', (await card.count()) === 1);
+    await page.keyboard.press('Escape');
+    check('/ closes the blossom card with Esc (K4)', (await card.count()) === 0);
+    check('/ gives the focus back to the blossom (K4)', await blossom.evaluate((element) => element === document.activeElement));
+
+    // The way to the game.
+    const play = page.locator('header a[href="/play"]');
+    check('/ links to /play from the header', (await play.count()) === 1);
+    check('/ has no console or script errors (C3)', errors.length === 0, errors.join(' | '));
+  });
+
+  // The landing page on a phone, 390 px.
+  const phone = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true };
+  await part({ title: '/ at 390 px', options: phone }, async (context) => {
+    const { page, errors } = await open(context, '/');
+    check('/ does not scroll sideways at 390 px (L1)', !(await overflows(page)));
+    check('/ hides the links behind the menu button at 390 px (L2)', !(await page.isVisible('#site-menu a[href="/#flowers"]')));
+    const button = page.locator('.menu-button');
+    check('/ shows the menu button at 390 px (L2)', await button.isVisible());
+    const target = await button.boundingBox();
+    check('/ menu button is at least 44 px tall (L3)', target && target.height >= 44, JSON.stringify(target));
+    await button.focus();
+    await page.keyboard.press('Enter');
+    check('/ opens the phone menu with Enter (K3)', await page.isVisible('#site-menu a[href="/#flowers"]'));
+    await page.keyboard.press('Escape');
+    check('/ closes the phone menu with Esc (K3)', !(await page.isVisible('#site-menu a[href="/#flowers"]')));
+    check('/ gives the focus back to the menu button (K3)', await button.evaluate((element) => element === document.activeElement));
+    await button.click();
+    await page.click('#site-menu a[href="/#flowers"]');
+    check('/ closes the phone menu when a link is followed', !(await page.isVisible('#site-menu a[href="/#flowers"]')));
+    check('/ at 390 px has no console or script errors (C3)', errors.length === 0, errors.join(' | '));
+  });
+
+  // M1: with reduced motion nothing animates, not even while scrolling.
+  await part({ title: '/ with reduced motion', options: { viewport: { width: 1280, height: 900 }, reducedMotion: 'reduce' } }, async (context) => {
+    const { page } = await open(context, '/');
+    await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight / 2));
+    const running = await page.evaluate(() => document.getAnimations().length);
+    const smooth = await page.evaluate(() => getComputedStyle(document.documentElement).scrollBehavior);
+    check('/ with reduced motion runs no animation (M1)', running === 0, `${running} animations`);
+    check('/ with reduced motion does not scroll smoothly (M1, M2)', smooth !== 'smooth', smooth);
+  });
+
+  // The game page without WebGPU: the card, the way to /status, and no game code downloaded.
+  await part({ title: '/play without WebGPU', options: { viewport: { width: 390, height: 844 } } }, async (context) => {
+    await context.addInitScript(() => {
+      Object.defineProperty(Navigator.prototype, 'gpu', { get: () => undefined, configurable: true });
+    });
+    const requests = [];
+    context.on('request', (request) => requests.push(new URL(request.url()).pathname));
+    const { page, errors, response } = await open(context, '/play');
+    check('/play answers 200', response.status() === 200, String(response.status()));
+    await page.waitForSelector('#unsupported:not([hidden])', { timeout: 5000 }).catch(() => {});
+    check('/play without WebGPU shows the card (C4)', await page.isVisible('#unsupported'));
+    check('/play without WebGPU links to /status (C4)', await page.isVisible('#unsupported a[href="/status"]'));
+    check(
+      '/play without WebGPU downloads no game code (P13)',
+      !requests.some((path) => /hirahira(_bg)?\.(js|wasm)$/.test(path)),
+      requests.join(' '),
+    );
+    check('/play has no console or script errors (C3)', errors.length === 0, errors.join(' | '));
+    await page.click('#unsupported a[href="/status"]');
+    await page.waitForURL(`${origin}/status`);
+    check('/play card leads to /status', new URL(page.url()).pathname === '/status');
+  });
+
+  // The status page fills in every check, whatever this browser has.
+  for (const gpu of [true, false]) {
+    const label = gpu ? '/status' : '/status without WebGPU';
+    await part({ title: label, options: { viewport: { width: 1280, height: 900 } } }, async (context) => {
+    if (!gpu) {
+      await context.addInitScript(() => {
+        Object.defineProperty(Navigator.prototype, 'gpu', { get: () => undefined, configurable: true });
+      });
+    }
+    const { page, errors, response } = await open(context, '/status');
+    check(`${label} answers 200`, response.status() === 200, String(response.status()));
+    await page.waitForSelector('html[data-checked]', { timeout: 15000 }).catch(() => {});
+    const state = await page.evaluate(() => ({
+      rows: [...document.querySelectorAll('[data-check]')].map((row) => `${row.dataset.check}=${row.dataset.state}`),
+      verdict: document.querySelector('.verdict').dataset.verdict,
+      webgpu: document.querySelector('[data-check="webgpu"]').dataset.state,
+    }));
+    check(`${label} fills in every check (C5)`, state.rows.length > 0 && state.rows.every((row) => !row.endsWith('=checking')), state.rows.join(' '));
+    check(`${label} gives a verdict (C5)`, state.verdict !== 'checking', state.verdict);
+    if (!gpu) {
+      check(`${label} says WebGPU is missing and the game cannot start`, state.webgpu === 'missing' && state.verdict === 'missing', JSON.stringify(state));
+    }
+    const shape = await structure(page);
+    check(`${label} has one <h1>, no skipped level and the landmarks (A3, A4)`, shape.h1 === 1 && !shape.skipped && shape.landmarks, JSON.stringify(shape));
+    if (gpu) await skipLink(page, label);
+    check(`${label} has no console or script errors (C3)`, errors.length === 0, errors.join(' | '));
+    });
+  }
+
+  // An unknown path: the empty pond, with status 404 and a way home.
+  await part({ title: 'an unknown path', options: { viewport: { width: 390, height: 844 } } }, async (context) => {
+    const { page, errors, response } = await open(context, '/no/such/page');
+    check('an unknown path answers 404 (S4)', response.status() === 404, String(response.status()));
+    check('an unknown path shows the empty pond', (await page.textContent('h1')).includes('empty pond'));
+    check('the empty pond leads home', await page.isVisible('main a[href="/"]'));
+    check('the empty pond does not scroll sideways at 390 px (L1)', !(await overflows(page)));
+    const shape = await structure(page);
+    check('the empty pond has one <h1> and the landmarks (A3, A4)', shape.h1 === 1 && shape.landmarks, JSON.stringify(shape));
+    await skipLink(page, 'the empty pond');
+    check('the empty pond has no console or script errors (C3)', errors.length === 0, errors.join(' | '));
+  });
+} finally {
+  await browser.close();
+  server.close();
+}
+
+const seconds = ((performance.now() - started) / 1000).toFixed(1);
+for (const failure of failures) console.error(`FAIL ${failure}`);
+console.log(`${passed} passed, ${failures.length} failed in ${seconds} s`);
+process.exitCode = failures.length ? 1 : 0;

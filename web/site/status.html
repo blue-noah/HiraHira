@@ -1,0 +1,506 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Can this browser play HiraHira? Web Platform Status</title>
+  <meta name="description" content="A live check of what HiraHira needs from your browser: WebGPU, the graphics adapter, Web Audio and local storage, with what to do when something is missing.">
+  <meta name="robots" content="noindex, follow">
+  <link rel="canonical" href="https://hirahira.keepcalm.fun/status">
+  <meta name="theme-color" content="#f4efe6">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <!-- Pages of the site cross-fade into each other. The rule must sit inline in the <head>: Chrome
+       ignores it from a stylesheet that arrives later. Not for those who ask for less motion. -->
+  <style>
+    @media (prefers-reduced-motion: no-preference) {
+      @view-transition { navigation: auto; }
+    }
+  </style>
+  <style>
+    /* EB Garamond, the game's font (ADR 0021), subset to Latin by scripts/site-fonts.sh, for the
+       headings only: one weight, so nothing is synthesised. The landing page preloads it, and
+       font-display: swap never hides the text while it arrives. Until then a local serif scaled to
+       Garamond's width and height stands in, so the swap barely moves the layout. */
+    @font-face {
+      font-family: "EB Garamond";
+      font-style: normal;
+      font-weight: 400;
+      font-display: swap;
+      src: url("/fonts/eb-garamond-latin.woff2?v=8e56d6151896") format("woff2");
+      unicode-range: U+0000-00FF, U+0131, U+014C-014D, U+0152-0153, U+016A-016B, U+02BB-02BC, U+02C6,
+        U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2212, U+2215, U+FEFF, U+FFFD;
+    }
+    @font-face {
+      font-family: "EB Garamond fallback";
+      src: local("Times New Roman"), local("TimesNewRomanPSMT");
+      size-adjust: 94%;
+      ascent-override: 107%;
+      descent-override: 32%;
+      line-gap-override: 0%;
+    }
+    /* The order of the layers: later layers win, whatever the specificity. */
+    @layer tokens, base, layout, components, motion, print;
+
+    @layer tokens {
+      :root {
+        --color-surface: oklch(95.4% 0.013 82);
+        --color-surface-muted: oklch(91.8% 0.022 83);
+        --color-surface-raised: oklch(98% 0.009 85);
+        --color-surface-night: oklch(27% 0.023 157);
+        --color-pond-deep: oklch(24.5% 0.035 215);
+        --color-pond-light: oklch(33% 0.045 205);
+        --color-text-primary: oklch(28.7% 0.008 75);
+        --color-text-secondary: oklch(46% 0.016 78);
+        --color-text-on-night: oklch(95.4% 0.013 82);
+        --color-border: oklch(85.2% 0.03 83);
+        --color-accent: oklch(55.6% 0.147 11);
+        --color-accent-strong: oklch(47% 0.128 10);
+        --color-accent-text: oklch(50% 0.15 11);
+        --color-on-accent: oklch(100% 0 0);
+        --color-focus: oklch(47% 0.128 10);
+        --color-focus-on-night: oklch(95.4% 0.013 82);
+        --color-shadow: oklch(30% 0.03 60);
+        --color-shade: oklch(0% 0 0);
+        --color-koi-white: oklch(95% 0.012 80);
+        --color-koi-red: oklch(56% 0.19 30);
+        --color-pad: oklch(55% 0.1 145);
+        --color-pad-vein: oklch(70% 0.09 140);
+        --color-ripple: oklch(88% 0.06 190);
+        --color-season-spring: oklch(50% 0.14 2);
+        --color-season-summer: oklch(47% 0.1 140);
+        --color-season-autumn: oklch(49% 0.13 45);
+        --color-season-winter: oklch(47% 0.06 252);
+        --color-feedback-success: oklch(48% 0.11 150);
+        --color-feedback-error: oklch(50% 0.16 25);
+        --color-feedback-warning: oklch(52% 0.11 75);
+        --serif: "EB Garamond", "EB Garamond fallback", Georgia, serif;
+        --sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+        --japanese: "Hiragino Mincho ProN", "Yu Mincho", "Noto Serif JP", serif;
+      }
+    }
+    @layer base {
+      * { box-sizing: border-box; }
+      html { scroll-padding-top: 4.5rem; }
+      /* Smooth scrolling to the sections only for those who do not ask for less motion. */
+      @media (prefers-reduced-motion: no-preference) { html { scroll-behavior: smooth; } }
+      body {
+        margin: 0; background: var(--color-surface); color: var(--color-text-primary);
+        font: 17px/1.65 var(--sans);
+        -webkit-font-smoothing: antialiased;
+      }
+      /* A visible ring on everything that takes the focus from the keyboard. */
+      :focus-visible { outline: 3px solid var(--color-focus); outline-offset: 3px; border-radius: 4px; }
+      main:focus { outline: none; }
+      img { max-width: 100%; height: auto; display: block; }
+      a { color: var(--color-accent-strong); }
+      [lang="ja"] { font-family: var(--japanese); }
+      h1, h2, h3, h4 {
+        font-family: var(--serif); font-weight: 400; font-synthesis: none; line-height: 1.2;
+        color: var(--color-text-primary); text-wrap: balance;
+      }
+      h2 { font-size: clamp(1.9rem, 3.4vw, 2.6rem); margin: 0 0 0.4em; }
+      h3 { font-size: 1.45rem; margin: 0 0 0.3em; }
+      p, li, dd, td { text-wrap: pretty; }
+      kbd {
+        font: 600 0.85rem/1 var(--sans); background: var(--color-surface-raised); border: 1px solid var(--color-border);
+        border-bottom-width: 2px; border-radius: 6px; padding: 0.2rem 0.45rem; margin: 0 0.1rem; white-space: nowrap;
+      }
+    }
+
+    @layer layout {
+      .wrap { width: min(1120px, 100% - 2.5rem); margin-inline: auto; }
+      section {
+        padding: clamp(3rem, 7vw, 5.5rem) 0;
+        & + section { border-top: 1px solid var(--color-border); }
+      }
+      .lead { font-size: 1.15rem; color: var(--color-text-secondary); max-width: 46rem; }
+    }
+
+    @layer components {
+      .skip-link {
+        position: absolute; left: 1rem; top: 0; z-index: 100; translate: 0 -120%;
+        background: var(--color-text-primary); color: var(--color-surface); padding: 0.6rem 1rem;
+        border-radius: 0 0 8px 8px; font-weight: 600; text-decoration: none;
+        &:focus-visible { translate: 0 0; outline-offset: 2px; }
+      }
+
+      header.top {
+        position: sticky; top: 0; z-index: 10; border-bottom: 1px solid var(--color-border);
+        background: color-mix(in oklch, var(--color-surface), transparent 10%); backdrop-filter: blur(8px);
+        & .wrap { display: flex; align-items: center; gap: 1rem; min-height: 3.5rem; }
+      }
+      .brand {
+        font-family: var(--serif); font-size: 1.45rem; color: var(--color-text-primary); text-decoration: none;
+        margin-right: auto;
+        & span { color: var(--color-accent-text); }
+      }
+
+      /* The links: in a row on wide screens; on phones in a menu that opens from its button. The
+         menu is a native popover: Esc and a tap outside close it, and the focus goes back to the
+         button. */
+      .menu-button {
+        display: none; align-items: center; gap: 0.4rem; min-height: 2.75rem; padding: 0 0.9rem;
+        font: inherit; font-size: 0.95rem; color: var(--color-text-primary); background: transparent;
+        border: 1px solid var(--color-border); border-radius: 999px; cursor: pointer;
+        & svg { width: 1.1rem; height: 1.1rem; }
+      }
+      #site-menu {
+        display: flex; gap: 0.3rem; margin: 0; padding: 0; list-style: none; position: static; inset: auto;
+        border: 0; background: none; overflow: visible; color: inherit;
+        & a {
+          display: inline-flex; align-items: center; min-height: 2.75rem; padding: 0 0.6rem; border-radius: 6px;
+          color: var(--color-text-secondary); text-decoration: none; font-size: 0.95rem;
+          &:hover { color: var(--color-text-primary); }
+        }
+      }
+      @media (max-width: 720px) {
+        .menu-button { display: inline-flex; }
+        #site-menu:not(:popover-open) { display: none; }
+        #site-menu:popover-open {
+          position: fixed; inset: 3.6rem 0.8rem auto auto; display: grid; gap: 0; min-width: 12rem;
+          padding: 0.5rem; background: var(--color-surface-raised); border: 1px solid var(--color-border);
+          border-radius: 12px; box-shadow: 0 18px 40px color-mix(in oklch, var(--color-shadow), transparent 75%);
+          & a { padding: 0 0.9rem; font-size: 1.05rem; color: var(--color-text-primary); }
+        }
+      }
+
+      .button {
+        display: inline-flex; align-items: center; gap: 0.6rem;
+        background: var(--color-accent); color: var(--color-on-accent); text-decoration: none; font-weight: 600;
+        padding: 0.95rem 1.7rem; border-radius: 999px; font-size: 1.1rem;
+        box-shadow: 0 6px 18px color-mix(in oklch, var(--color-accent), transparent 72%);
+        &:hover { background: var(--color-accent-strong); }
+        &:focus-visible { outline-offset: 4px; border-radius: 999px; }
+        &.small { padding: 0.5rem 1.1rem; font-size: 0.95rem; box-shadow: none; min-height: 2.75rem; }
+        & svg { width: 1.1em; height: 1.1em; }
+      }
+
+      footer {
+        padding: 2.5rem 0; font-size: 0.88rem; color: var(--color-text-secondary); border-top: 1px solid var(--color-border);
+        & .wrap { display: flex; flex-wrap: wrap; gap: 0.6rem 1.6rem; justify-content: space-between; }
+      }
+    }
+
+    @layer motion {
+      @media (prefers-reduced-motion: no-preference) {
+        .button { transition: background 0.2s, transform 0.2s; }
+        .button:hover { transform: translateY(-1px); }
+        /* Content below the fold rises into place as it scrolls in: the timeline is the scroll, not
+           the clock. Where scroll-driven animations are missing, nothing moves and nothing hides. */
+        @supports (animation-timeline: view()) {
+          .rise {
+            animation: rise linear both;
+            animation-timeline: view();
+            animation-range: entry 0% entry 80%;
+          }
+        }
+      }
+      @keyframes rise {
+        from { opacity: 0; translate: 0 1.5rem; }
+      }
+    }
+    @layer components {
+      .status h1 { font-size: clamp(2.3rem, 5vw, 3.4rem); margin: 0 0 0.3em; }
+      .verdict {
+        margin: 1.6rem 0 0; padding: 1rem 1.2rem; border-radius: 12px; font-weight: 600; max-width: 46rem;
+        border: 1px solid var(--color-border); background: var(--color-surface-raised);
+        border-left: 6px solid var(--state, var(--color-border));
+        &[data-verdict="ok"] { --state: var(--color-feedback-success); }
+        &[data-verdict="partial"] { --state: var(--color-feedback-warning); }
+        &[data-verdict="missing"] { --state: var(--color-feedback-error); }
+      }
+      .actions { margin: 1.4rem 0 3rem; }
+      .checks { list-style: none; margin: 1.2rem 0 0; padding: 0; display: grid; gap: 1rem; container: checks / inline-size; }
+      .check {
+        padding: 1.1rem 1.3rem; border: 1px solid var(--color-border); border-radius: 12px; background: var(--color-surface-raised);
+        &[data-state="ok"] { --state: var(--color-feedback-success); }
+        &[data-state="missing"] { --state: var(--color-feedback-error); }
+        &[data-state="absent"] { --state: var(--color-text-secondary); }
+        & .check-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.4rem 1rem; }
+        & h3 { margin: 0; font-size: 1.45rem; }
+        & .need {
+          font: 600 0.75rem/1 var(--sans); letter-spacing: 0.06em; text-transform: uppercase; color: var(--color-text-secondary);
+          margin-left: 0.4rem; vertical-align: middle;
+        }
+        & .badge {
+          font-weight: 600; font-size: 0.9rem; padding: 0.2rem 0.7rem; border-radius: 999px;
+          color: var(--state, var(--color-text-secondary)); border: 1px solid currentColor;
+        }
+        & .why { margin: 0.5rem 0 0; color: var(--color-text-secondary); }
+        & .fix { margin: 0.6rem 0 0; padding-left: 0.8rem; border-left: 3px solid var(--state); }
+        & .details { display: grid; grid-template-columns: max-content 1fr; gap: 0.2rem 1rem; margin: 0.8rem 0 0; font-size: 0.92rem; }
+        & .details[hidden] { display: none; }
+        & dt { color: var(--color-text-secondary); }
+        & dd { margin: 0; overflow-wrap: anywhere; }
+      }
+      @container checks (max-width: 420px) { .check .details { grid-template-columns: 1fr; } .check dd { margin-bottom: 0.4rem; } }
+      code { font-size: 0.9em; overflow-wrap: anywhere; }
+    }
+  </style>
+</head>
+<body>
+
+<a class="skip-link" href="#main">Skip to content</a>
+
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="/">Hira<span>Hira</span></a>
+    <nav aria-label="Main">
+      <button class="menu-button" type="button" popovertarget="site-menu">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M4 7h16M4 12h16M4 17h16"/></svg>Menu</button>
+      <ul id="site-menu" popover>
+        <li><a href="/#how-to-play">How to play</a></li>
+        <li><a href="/#pond">The pond</a></li>
+        <li><a href="/#seasons">Seasons</a></li>
+        <li><a href="/#flowers">Flowers</a></li>
+        <li><a href="/#faq">FAQ</a></li>
+      </ul>
+    </nav>
+    <a class="button small" href="/play">Play</a>
+  </div>
+</header>
+
+<main id="main" tabindex="-1">
+  <section class="status">
+    <div class="wrap">
+      <h1>Can this browser play HiraHira?</h1>
+      <p class="lead">This page checks, right now and in this browser, what the game needs. Nothing is sent anywhere: the checks run on your device.</p>
+      <p class="verdict" data-verdict="checking" role="status" aria-live="polite">Checking this browser…</p>
+      <noscript><p class="verdict" data-verdict="missing">The checks need JavaScript, and so does the game: turn JavaScript on for this site.</p></noscript>
+      <p class="actions"><a class="button" href="/play">Play HiraHira</a></p>
+
+      <h2>What the game needs</h2>
+      <ul class="checks">
+        <li class="check" data-check="secure-context" data-need="Game" data-state="checking">
+          <div class="check-head">
+            <h3>Secure connection <span class="need">required</span></h3>
+            <span class="badge" role="status">Checking…</span>
+          </div>
+          <p class="why">WebGPU only works on pages served over HTTPS, or from this computer.</p>
+          <dl class="details" hidden></dl>
+          <p class="fix" hidden>Open the game from its own secure address: <a href="https://hirahira.keepcalm.fun/play">play HiraHira</a>.</p>
+        </li>
+        <li class="check" data-check="webassembly" data-need="Game" data-state="checking">
+          <div class="check-head">
+            <h3>WebAssembly <span class="need">required</span></h3>
+            <span class="badge" role="status">Checking…</span>
+          </div>
+          <p class="why">The game is written in Rust and runs in the browser as WebAssembly.</p>
+          <dl class="details" hidden></dl>
+          <p class="fix" hidden>Every current browser has it: update yours, and check that no security setting or policy turns it off.</p>
+        </li>
+        <li class="check" data-check="webgpu" data-need="Game" data-state="checking">
+          <div class="check-head">
+            <h3>WebGPU <span class="need">required</span></h3>
+            <span class="badge" role="status">Checking…</span>
+          </div>
+          <p class="why">Every blossom, petal and koi is drawn on the graphics card with WebGPU.</p>
+          <dl class="details" hidden></dl>
+          <p class="fix" hidden>Use Chrome or Edge, Safari 26 or later on Mac, iPhone and iPad, or Firefox where WebGPU is turned on. In Chrome on Linux it may still need the <code>chrome://flags/#enable-unsafe-webgpu</code> flag.</p>
+        </li>
+        <li class="check" data-check="adapter" data-need="Game" data-state="checking">
+          <div class="check-head">
+            <h3>Graphics adapter <span class="need">required</span></h3>
+            <span class="badge" role="status">Checking…</span>
+          </div>
+          <p class="why">WebGPU has to find a graphics card, or a software stand-in, to draw on.</p>
+          <dl class="details" hidden></dl>
+          <p class="fix" hidden>Turn on hardware acceleration in the browser's settings and update the graphics drivers. In Chrome, <code>chrome://gpu</code> tells why WebGPU is off.</p>
+        </li>
+        <li class="check" data-check="device" data-need="Game" data-state="checking">
+          <div class="check-head">
+            <h3>Graphics device <span class="need">required</span></h3>
+            <span class="badge" role="status">Checking…</span>
+          </div>
+          <p class="why">The game asks for no optional feature and only the limits every WebGPU device guarantees.</p>
+          <dl class="details" hidden></dl>
+          <p class="fix" hidden>Close other tabs or apps that use the graphics card, then reload; if it persists, restart the browser.</p>
+        </li>
+        <li class="check" data-check="image-bitmap" data-need="Game" data-state="checking">
+          <div class="check-head">
+            <h3>Image decoding in the background <span class="need">required</span></h3>
+            <span class="badge" role="status">Checking…</span>
+          </div>
+          <p class="why">The painted gardens arrive after the game starts and the browser decodes them with <code>createImageBitmap</code>.</p>
+          <dl class="details" hidden></dl>
+          <p class="fix" hidden>Update your browser.</p>
+        </li>
+        <li class="check" data-check="audio" data-need="Part" data-state="checking">
+          <div class="check-head">
+            <h3>Web Audio <span class="need">recommended</span></h3>
+            <span class="badge" role="status">Checking…</span>
+          </div>
+          <p class="why">The music, the effects and the ambience are synthesised by the game and played through Web Audio.</p>
+          <dl class="details" hidden></dl>
+          <p class="fix" hidden>Without it the game plays in silence. Update your browser, or allow sound for this site.</p>
+        </li>
+        <li class="check" data-check="storage" data-need="Part" data-state="checking">
+          <div class="check-head">
+            <h3>Local storage <span class="need">recommended</span></h3>
+            <span class="badge" role="status">Checking…</span>
+          </div>
+          <p class="why">Your choices in the menu are saved in the page's local storage and come back next time.</p>
+          <dl class="details" hidden></dl>
+          <p class="fix" hidden>Without it your choices last until the page closes. Allow this site to store data, or leave private browsing.</p>
+        </li>
+        <li class="check" data-check="audio-worklet" data-need="No" data-state="checking">
+          <div class="check-head">
+            <h3>AudioWorklet <span class="need">not used</span></h3>
+            <span class="badge" role="status">Checking…</span>
+          </div>
+          <p class="why">The game's sound uses plain Web Audio buffers, so it does not need AudioWorklet.</p>
+          <dl class="details" hidden></dl>
+          <p class="fix" hidden>Nothing to do.</p>
+        </li>
+        <li class="check" data-check="gamepad" data-need="No" data-state="checking">
+          <div class="check-head">
+            <h3>Gamepad <span class="need">not used</span></h3>
+            <span class="badge" role="status">Checking…</span>
+          </div>
+          <p class="why">HiraHira plays with the keyboard, the mouse or a touch screen; it does not read gamepads yet.</p>
+          <dl class="details" hidden></dl>
+          <p class="fix" hidden>Nothing to do.</p>
+        </li>
+      </ul>
+      <p class="note">If a check says “missing” and you think it should not, the page <code>chrome://gpu</code> in Chrome and Edge, or <code>about:support</code> in Firefox, tells more about the graphics card.</p>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <span>© 2026 HiraHira · keepcalm.fun</span>
+    <span>Made with Rust and WebGPU · <a href="/status">Can this browser play it?</a></span>
+    <span>Set in EB Garamond, by Georg Duffner and Octavio Pardo, under the <a href="/licenses/EBGaramond-OFL.txt">SIL Open Font License</a></span>
+  </div>
+</footer>
+
+<script>
+  // A link in the phone menu closes it, so that the section it leads to is not covered. Before
+  // printing, the blossoms' pictures load, so the printed cards have them.
+  const menu = document.getElementById("site-menu");
+  menu.addEventListener("click", event => {
+    if (event.target.closest("a") && menu.matches(":popover-open")) menu.hidePopover();
+  });
+  addEventListener("beforeprint", () => document.querySelectorAll("img[loading=lazy]").forEach(image => image.loading = "eager"));
+</script>
+
+<script type="module">
+  // Each probe returns { ok, details?, note? }: ok says whether the feature is there; details are
+  // shown as a list; note replaces the text of the badge. A probe that throws counts as missing.
+  const probes = {
+    "secure-context": async () => ({ ok: window.isSecureContext }),
+    "webassembly": async () => ({
+      ok: typeof WebAssembly === "object" && WebAssembly.validate(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0])),
+    }),
+    "webgpu": async () => ({ ok: "gpu" in navigator && Boolean(navigator.gpu) }),
+    "adapter": async () => {
+      const adapter = await adapterOnce();
+      if (!adapter) return { ok: false };
+      const info = adapter.info ?? {};
+      return {
+        ok: true,
+        details: {
+          "Vendor": info.vendor || "not told",
+          "Architecture": info.architecture || "not told",
+          "Description": info.description || info.device || "not told",
+          "Software stand-in": (info.isFallbackAdapter ?? adapter.isFallbackAdapter) ? "yes: drawing will be slow" : "no",
+        },
+      };
+    },
+    "device": async () => {
+      const adapter = await adapterOnce();
+      if (!adapter) return { ok: false };
+      const device = await adapter.requestDevice();
+      const limits = adapter.limits;
+      const features = [...adapter.features].sort();
+      device.destroy();
+      return {
+        ok: true,
+        details: {
+          "Largest texture": `${limits.maxTextureDimension2D} px`,
+          "Largest buffer": `${Math.round(limits.maxBufferSize / 1048576)} MiB`,
+          "Bind groups": limits.maxBindGroups,
+          "Vertex buffers": limits.maxVertexBuffers,
+          "Optional features": features.length ? features.join(", ") : "none",
+        },
+      };
+    },
+    "image-bitmap": async () => {
+      // A one-pixel WebP, the format of the paintings.
+      const pixel = "UklGRhoAAABXRUJQVlA4TA0AAAAvAAAAEAcQERGIiP4HAA==";
+      const bytes = Uint8Array.from(atob(pixel), character => character.charCodeAt(0));
+      const bitmap = await createImageBitmap(new Blob([bytes], { type: "image/webp" }));
+      const ok = bitmap.width === 1;
+      bitmap.close();
+      return { ok };
+    },
+    // Only the constructors are checked: starting an audio context would wake the audio system for
+    // nothing, and browsers keep it silent until a tap or a key anyway.
+    "audio": async () => ({
+      ok: typeof (window.AudioContext ?? window.webkitAudioContext) === "function"
+        && typeof AudioBufferSourceNode === "function",
+    }),
+    "storage": async () => {
+      const key = "hirahira-status-probe";
+      localStorage.setItem(key, "1");
+      const ok = localStorage.getItem(key) === "1";
+      localStorage.removeItem(key);
+      return { ok };
+    },
+    "audio-worklet": async () => ({ ok: typeof AudioWorkletNode === "function" }),
+    "gamepad": async () => ({ ok: typeof navigator.getGamepads === "function" }),
+  };
+
+  // The adapter is asked for once and shared by the probes that need it.
+  let adapterPromise;
+  function adapterOnce() {
+    adapterPromise ??= navigator.gpu
+      ? navigator.gpu.requestAdapter({ powerPreference: "low-power" })
+      : Promise.resolve(null);
+    return adapterPromise;
+  }
+
+  const results = [];
+  for (const row of document.querySelectorAll("[data-check]")) {
+    let result;
+    try {
+      result = await probes[row.dataset.check]();
+    } catch (error) {
+      result = { ok: false, details: { "Error": String(error.message ?? error) } };
+    }
+    const need = row.dataset.need;
+    const state = result.ok ? "ok" : need === "No" ? "absent" : "missing";
+    row.dataset.state = state;
+    row.querySelector(".badge").textContent =
+      state === "ok" ? "Available" : state === "absent" ? "Not available" : "Missing";
+    if (result.details) {
+      const list = row.querySelector(".details");
+      for (const [term, value] of Object.entries(result.details)) {
+        list.append(Object.assign(document.createElement("dt"), { textContent: term }));
+        list.append(Object.assign(document.createElement("dd"), { textContent: String(value) }));
+      }
+      list.hidden = false;
+    }
+    row.querySelector(".fix").hidden = state !== "missing";
+    results.push({ name: row.querySelector("h3").firstChild.textContent.trim(), need, state });
+  }
+
+  const blocking = results.filter(result => result.state === "missing" && result.need === "Game");
+  const partial = results.filter(result => result.state === "missing" && result.need === "Part");
+  const verdict = document.querySelector(".verdict");
+  if (blocking.length) {
+    verdict.dataset.verdict = "missing";
+    verdict.textContent = `HiraHira cannot start in this browser: ${blocking.map(result => result.name).join(", ")} missing. See below for what to do.`;
+  } else if (partial.length) {
+    verdict.dataset.verdict = "partial";
+    verdict.textContent = `HiraHira will play here, without ${partial.map(result => result.name.toLowerCase()).join(" and ")}.`;
+  } else {
+    verdict.dataset.verdict = "ok";
+    verdict.textContent = "This browser has everything HiraHira needs.";
+  }
+  document.documentElement.dataset.checked = "true";
+</script>
+
+</body>
+</html>

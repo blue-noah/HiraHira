@@ -1,0 +1,34 @@
+@layer components {
+  .lost {
+    min-height: calc(100dvh - 3.6rem - 6rem); display: grid; align-items: center;
+    background: radial-gradient(circle at 30% 20%, var(--color-pond-light), var(--color-pond-deep) 70%);
+    color: var(--color-text-on-night);
+    & .wrap { display: grid; grid-template-columns: minmax(0, 18rem) 1fr; gap: clamp(1.5rem, 5vw, 4rem); align-items: center; container: lost / inline-size; }
+    & h1 { color: var(--color-text-on-night); font-size: clamp(2.2rem, 5vw, 3.4rem); margin: 0 0 0.4em; }
+    & .kana { margin: 0 0 0.6rem; letter-spacing: 0.3em; color: var(--color-ripple); }
+    & .lead { color: var(--color-text-on-night); }
+    & .ways { display: flex; flex-wrap: wrap; align-items: center; gap: 1rem 1.6rem; margin-top: 2rem; }
+    & .quiet { color: var(--color-text-on-night); text-underline-offset: 0.2em; }
+    & :focus-visible { outline-color: var(--color-focus-on-night); }
+  }
+  @media (max-width: 640px) { .lost .wrap { grid-template-columns: 1fr; } .lost .empty-pond { width: min(14rem, 70%); } }
+  .empty-pond {
+    width: 100%; height: auto;
+    & .water { fill: var(--color-pond-deep); stroke: color-mix(in oklch, var(--color-ripple), transparent 70%); stroke-width: 1.2; }
+    & .ripple { fill: none; stroke: color-mix(in oklch, var(--color-ripple), transparent 82%); stroke-width: 0.8; }
+    & .pad path { fill: var(--color-pad); }
+    & .pad .vein { fill: none; stroke: var(--color-pad-vein); stroke-width: 0.7; stroke-linecap: round; }
+    & .body { fill: var(--color-koi-white); }
+    & .patch { fill: var(--color-koi-red); }
+    & .fin { fill: color-mix(in oklch, var(--color-koi-white), transparent 45%); }
+    & .swim { transform-origin: 100px 100px; }
+  }
+}
+
+@layer motion {
+  /* The koi circles the pond; for those who ask for less motion, it rests. */
+  @media (prefers-reduced-motion: no-preference) {
+    .empty-pond .swim { animation: circle 24s linear infinite; }
+  }
+  @keyframes circle { to { rotate: 1turn; } }
+}

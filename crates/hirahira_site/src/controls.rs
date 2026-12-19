@@ -1,0 +1,315 @@
+//! The controls, the one place the site describes them: the landing page's tables, the hint on the
+//! game page and the printed manual are all written from here. The keys themselves live in the app
+//! (`crates/hirahira/src/keyboard.rs` and `app.rs`); a test checks that every key named here is
+//! still one the app reads, so a key cannot disappear from the game and stay on the site.
+
+/// A key, as it is printed on the keyboard.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Key {
+    /// ←
+    Left,
+    /// →
+    Right,
+    /// ↑
+    Up,
+    /// ↓
+    Down,
+    /// A letter key.
+    Letter(char),
+    /// Esc.
+    Escape,
+    /// Enter, or Return.
+    Enter,
+    /// The space bar.
+    Space,
+}
+
+impl Key {
+    /// The key's label, as on the keycap.
+    #[must_use]
+    pub fn label(self) -> String {
+        match self {
+            Self::Left => "←".into(),
+            Self::Right => "→".into(),
+            Self::Up => "↑".into(),
+            Self::Down => "↓".into(),
+            Self::Letter(letter) => letter.to_string(),
+            Self::Escape => "Esc".into(),
+            Self::Enter => "Enter".into(),
+            Self::Space => "Space".into(),
+        }
+    }
+
+    /// The name the app gives the key: winit's `KeyCode`.
+    #[must_use]
+    pub fn code(self) -> String {
+        match self {
+            Self::Left => "ArrowLeft".into(),
+            Self::Right => "ArrowRight".into(),
+            Self::Up => "ArrowUp".into(),
+            Self::Down => "ArrowDown".into(),
+            Self::Letter(letter) => format!("Key{letter}"),
+            Self::Escape => "Escape".into(),
+            Self::Enter => "Enter".into(),
+            Self::Space => "Space".into(),
+        }
+    }
+}
+
+/// An action and the ways to do it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Control {
+    /// What it does, in a few words.
+    pub action: &'static str,
+    /// The keys: each group is one way, its keys together, like "← →" or "A D".
+    pub keys: &'static [&'static [Key]],
+    /// With the mouse, if it does anything.
+    pub mouse: &'static str,
+    /// On a touch screen, if it can be done there.
+    pub touch: &'static str,
+    /// The word for it in the hint on the game page; empty when the hint leaves it out.
+    pub hint: &'static str,
+    /// The drawing of its gesture in the touch guide of the game page, SVG in a 16 × 16 box;
+    /// empty when the guide leaves it out.
+    pub icon: &'static str,
+}
+
+use Key::{Down, Enter, Escape, Left, Letter, Right, Space, Up};
+
+/// On the title pond (ADR 0028).
+pub const POND: &[Control] = &[
+    Control {
+        action: "Choose a petal",
+        keys: &[&[Up, Down], &[Letter('W'), Letter('S')], &[Left, Right]],
+        mouse: "Point at it",
+        touch: "",
+        hint: "choose",
+        icon: "",
+    },
+    Control {
+        action: "Take the chosen petal: Play, Settings or Quit",
+        keys: &[&[Enter], &[Space]],
+        mouse: "Click it",
+        touch: "Tap it",
+        hint: "confirm",
+        icon: "",
+    },
+    Control {
+        action: "Back from the settings to the pond",
+        keys: &[&[Escape]],
+        mouse: "",
+        touch: "",
+        hint: "",
+        icon: "",
+    },
+];
+
+/// During a game (ADR 0019 for the gestures, ADR 0026 for Q).
+pub const GAME: &[Control] = &[
+    Control {
+        action: "Move left / right",
+        keys: &[&[Left, Right], &[Letter('A'), Letter('D')]],
+        mouse: "",
+        touch: "Drag sideways: one column for each cell your finger travels",
+        hint: "move",
+        icon: r#"<path d="M2 8h12M5 5 2 8l3 3M11 5l3 3-3 3"/>"#,
+    },
+    Control {
+        action: "Rotate clockwise",
+        keys: &[&[Up], &[Letter('X')]],
+        mouse: "",
+        touch: "Tap anywhere",
+        hint: "rotate",
+        icon: r#"<circle cx="8" cy="8" r="3"/>"#,
+    },
+    Control {
+        action: "Rotate anticlockwise",
+        keys: &[&[Letter('Z')]],
+        mouse: "",
+        touch: "Tap with two fingers",
+        hint: "rotate back",
+        icon: r#"<circle cx="5" cy="8" r="2.4"/><circle cx="11" cy="8" r="2.4"/>"#,
+    },
+    Control {
+        action: "Drop faster",
+        keys: &[&[Down], &[Letter('S')]],
+        mouse: "",
+        touch: "Drag down and hold",
+        hint: "drop faster",
+        icon: r#"<path d="M8 2v12M5 11l3 3 3-3"/>"#,
+    },
+    Control {
+        action: "Open the menu, or go back to the game",
+        keys: &[&[Escape]],
+        mouse: "",
+        touch: "Touch and hold still for a moment",
+        hint: "menu",
+        icon: r#"<circle cx="8" cy="8" r="2"/><circle cx="8" cy="8" r="5.5" stroke-dasharray="2 2"/>"#,
+    },
+    Control {
+        action: "Pause and resume: the garden fades to grey and keeps breathing",
+        keys: &[&[Letter('P')]],
+        mouse: "",
+        touch: "Pauses by itself when you leave the page; tap to resume",
+        hint: "pause",
+        icon: "",
+    },
+];
+
+/// Everywhere: on the pond, in the menu and during a game.
+pub const EVERYWHERE: &[Control] = &[
+    Control {
+        action: "Sound on / off",
+        keys: &[&[Letter('M')]],
+        mouse: "",
+        touch: "",
+        hint: "sound",
+        icon: "",
+    },
+    Control {
+        action: "Quit: a small scroll asks first, Y or Enter to leave, N or Esc to stay; you come back to \
+                 the landing page",
+        keys: &[&[Letter('Q')]],
+        mouse: "",
+        touch: "",
+        hint: "quit",
+        icon: "",
+    },
+];
+
+/// In the menu, the hanging scroll.
+pub const MENU: &[Control] = &[
+    Control {
+        action: "Choose a row",
+        keys: &[&[Up, Down], &[Letter('W'), Letter('S')]],
+        mouse: "Point at it",
+        touch: "",
+        hint: "",
+        icon: "",
+    },
+    Control {
+        action: "Change its value",
+        keys: &[&[Left, Right], &[Letter('A'), Letter('D')]],
+        mouse: "Click what you want",
+        touch: "Tap what you want, or the ‹ › beside a value",
+        hint: "",
+        icon: "",
+    },
+    Control {
+        action: "Play, from the Play row; switch Ambience or Sound",
+        keys: &[&[Enter], &[Space]],
+        mouse: "Click it",
+        touch: "Tap it",
+        hint: "",
+        icon: "",
+    },
+    Control {
+        action: "Go back to the game, or to the pond",
+        keys: &[&[Escape]],
+        mouse: "",
+        touch: "",
+        hint: "",
+        icon: "",
+    },
+];
+
+/// The keys of a control in HTML, each in a `<kbd>`, the ways joined by "or".
+#[must_use]
+pub fn keys_html(control: &Control) -> String {
+    control
+        .keys
+        .iter()
+        .map(|way| way.iter().map(|key| format!("<kbd>{}</kbd>", key.label())).collect::<Vec<_>>().join(" "))
+        .collect::<Vec<_>>()
+        .join(" or ")
+}
+
+/// The touch guide of the game page: the drawing and the word of every control that has a gesture,
+/// and the gestures in words for screen readers.
+#[must_use]
+pub fn gestures(controls: &[Control]) -> (String, String) {
+    let shown: Vec<&Control> = controls.iter().filter(|control| !control.icon.is_empty()).collect();
+    let items = shown
+        .iter()
+        .map(|control| {
+            format!(
+                "    <span><svg viewBox=\"0 0 16 16\" aria-hidden=\"true\">{}</svg>{}</span>",
+                control.icon, control.hint
+            )
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    let label = shown
+        .iter()
+        .map(|control| format!("{}: {}", control.hint, control.touch))
+        .collect::<Vec<_>>()
+        .join("; ");
+    (items, label)
+}
+
+/// The hint on the game page: the first way of every control that has a word for it.
+#[must_use]
+pub fn hint(controls: &[Control]) -> String {
+    controls
+        .iter()
+        .filter(|control| !control.hint.is_empty())
+        .map(|control| {
+            let keys: Vec<String> = control.keys[0].iter().map(|key| key.label()).collect();
+            format!("{} {}", keys.join(" "), control.hint)
+        })
+        .collect::<Vec<_>>()
+        .join(" · ")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The app's key handling: the keys the game reads are named in these two files.
+    const APP: [&str; 2] =
+        [include_str!("../../hirahira/src/keyboard.rs"), include_str!("../../hirahira/src/app.rs")];
+
+    #[test]
+    fn every_key_named_on_the_site_is_one_the_app_reads() {
+        for control in POND.iter().chain(GAME).chain(EVERYWHERE).chain(MENU) {
+            for key in control.keys.iter().flat_map(|way| way.iter()) {
+                let code = format!("KeyCode::{}", key.code());
+                assert!(APP.iter().any(|source| source.contains(&code)), "{}: {code}", control.action);
+            }
+        }
+    }
+
+    #[test]
+    fn keys_are_labelled_like_their_keycaps() {
+        let labels: Vec<String> = [Left, Right, Up, Down, Letter('Q'), Escape, Enter, Space]
+            .iter()
+            .map(|key| key.label())
+            .collect();
+        assert_eq!(labels, ["←", "→", "↑", "↓", "Q", "Esc", "Enter", "Space"]);
+        let codes: Vec<String> =
+            [Left, Right, Up, Down, Letter('Q'), Escape, Enter, Space].iter().map(|key| key.code()).collect();
+        assert_eq!(
+            codes,
+            ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "KeyQ", "Escape", "Enter", "Space"]
+        );
+    }
+
+    #[test]
+    fn keys_are_written_as_kbd_and_ways_joined_by_or() {
+        assert_eq!(keys_html(&GAME[0]), "<kbd>←</kbd> <kbd>→</kbd> or <kbd>A</kbd> <kbd>D</kbd>");
+    }
+
+    #[test]
+    fn the_touch_guide_draws_every_gesture_and_says_it_in_words() {
+        let (items, label) = gestures(GAME);
+        assert_eq!(items.matches("<svg").count(), 5, "pause has no gesture to draw");
+        assert!(label.starts_with("move: Drag sideways"), "{label}");
+        assert!(label.ends_with("menu: Touch and hold still for a moment"), "{label}");
+    }
+
+    #[test]
+    fn the_hint_names_the_first_way_of_every_control_with_a_word() {
+        assert_eq!(hint(POND), "↑ ↓ choose · Enter confirm");
+        assert_eq!(hint(EVERYWHERE), "M sound · Q quit");
+    }
+}

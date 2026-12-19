@@ -1,0 +1,13 @@
+{
+  "name": "hirahira-site-smoke",
+  "private": true,
+  "description": "The website's smoke test in Chromium: see docs/plans/site.md.",
+  "type": "module",
+  "scripts": {
+    "test": "node smoke.mjs",
+    "serve": "node serve.mjs ../site"
+  },
+  "devDependencies": {
+    "playwright": "1.66.1"
+  }
+}
