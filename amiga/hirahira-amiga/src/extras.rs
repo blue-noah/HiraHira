@@ -1,5 +1,5 @@
 //! The extras of the optional second disk, `HiraHira.ext` ([`crate::formats::Extras`]): today the
-//! sway frames of the falling pair ([`crate::sway`]).
+//! sway frames of the falling pair ([`crate::sway`]) and the sounds ([`crate::paula`]).
 //!
 //! **Where.** After the first season of disk 1 has arrived, the game looks for the file next to the
 //! executable, `PROGDIR:`, as on a hard disk where both disks are copied into the same drawer, and
@@ -7,7 +7,8 @@
 //! looks, the process's requesters are off (`pr_WindowPtr` at -1, then put back): without the disk
 //! AmigaDOS does not ask for it, the file is simply not there, and the game plays as with disk 1
 //! alone. Then it reads the head and the table, a few hundred bytes, and keeps the sections it
-//! knows whose base is the fingerprint of its own `.hhb` of that season.
+//! knows whose base is the fingerprint of its own `.hhb` of that season. The sounds, about 7 KB,
+//! it reads at once, before the screen opens: without the second disk the game is silent.
 //!
 //! **When.** A season's section is read while the game runs, like the seasons of disk 1
 //! ([`crate::loader`]): at the season change the game asks for the new season's, and it arrives a
@@ -84,6 +85,9 @@ pub struct Extras {
     quiet: Quiet,
     /// Where the file was found: 0 next to the executable, 1 on the volume.
     pub place: u32,
+    /// The sounds, read at once, until [`Extras::free_sounds`].
+    sounds: Ptr,
+    sounds_size: u32,
 }
 
 impl Extras {
@@ -111,9 +115,13 @@ impl Extras {
         let table = table.get(..usize::try_from(read).ok()?)?;
         let head = Head::parse(table)?;
         let mut sections = [None; 4];
+        let mut sounds = None;
         for index in 0..usize::from(head.entries) {
             let entry = head.entry(table, index)?;
             let season = usize::from(entry.season);
+            if entry.kind == Entry::SOUNDS && entry.length <= MOST_BYTES {
+                sounds = Some(entry);
+            }
             if entry.kind == Entry::SWAY
                 && season < 4
                 && entry.base == assets::banks_print(season)
@@ -133,7 +141,7 @@ impl Extras {
             unsafe { exec::free_mem(buffer, size) };
             return None;
         }
-        Some(Self {
+        let mut extras = Self {
             reader,
             sections,
             buffer,
@@ -145,7 +153,55 @@ impl Extras {
             flying: None,
             quiet: Quiet::new(),
             place,
-        })
+            sounds: core::ptr::null_mut(),
+            sounds_size: 0,
+        };
+        if let Some(entry) = sounds {
+            extras.read_sounds(dos, file, entry);
+        }
+        Some(extras)
+    }
+
+    /// The sounds' section, read at once, with no packet in flight yet.
+    #[optimize(size)]
+    fn read_sounds(&mut self, dos: Dos, file: u32, entry: Entry) {
+        let block = exec::alloc_mem(entry.length, exec::MEMF_PUBLIC);
+        if block.is_null() {
+            return;
+        }
+        // SAFETY: the file is ours, with no packet in flight; the block holds the section.
+        let read = unsafe {
+            if dos.seek(file, entry.offset) == u32::MAX {
+                u32::MAX
+            } else {
+                dos.read(file, block, entry.length)
+            }
+        };
+        if read == entry.length {
+            self.sounds = block;
+            self.sounds_size = entry.length;
+        } else {
+            // SAFETY: just allocated, with this size.
+            unsafe { exec::free_mem(block, entry.length) };
+        }
+    }
+
+    /// The sounds, `sounds.hha`, if they were read.
+    #[must_use]
+    pub fn sounds(&self) -> Option<&[u8]> {
+        // SAFETY: the block is ours, read whole, until `free_sounds`, which needs the borrow.
+        (!self.sounds.is_null())
+            .then(|| unsafe { core::slice::from_raw_parts(self.sounds, self.sounds_size as usize) })
+    }
+
+    /// The sounds' block given back, once Paula has them.
+    #[optimize(size)]
+    pub fn free_sounds(&mut self) {
+        if !self.sounds.is_null() {
+            // SAFETY: ours, with this size; nothing borrows it any longer.
+            unsafe { exec::free_mem(self.sounds, self.sounds_size) };
+            self.sounds = core::ptr::null_mut();
+        }
     }
 
     /// True if a packet is in flight.
@@ -238,5 +294,6 @@ impl Drop for Extras {
             exec::free_mem(self.buffer, self.size);
             exec::free_mem(self.images, self.images_size);
         }
+        self.free_sounds();
     }
 }

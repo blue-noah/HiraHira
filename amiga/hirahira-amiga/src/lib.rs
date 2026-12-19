@@ -23,6 +23,7 @@ pub mod motion;
 pub mod petals;
 pub mod planar;
 pub mod question;
+pub mod sound;
 pub mod sprites;
 pub mod sway;
 pub mod unpack;
@@ -39,5 +40,7 @@ mod display;
 mod extras;
 #[cfg(target_arch = "m68k")]
 mod loader;
+#[cfg(target_arch = "m68k")]
+mod paula;
 #[cfg(target_arch = "m68k")]
 pub mod sys;

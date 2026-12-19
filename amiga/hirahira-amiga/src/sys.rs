@@ -968,6 +968,21 @@ pub mod dos {
             self.call(-42, &mut regs)
         }
 
+        /// `Seek(file, position, OFFSET_BEGINNING)`: the position before, or -1 on an error.
+        ///
+        /// # Safety
+        ///
+        /// `file` comes from [`Dos::open_old`], with no packets in flight.
+        #[must_use]
+        pub unsafe fn seek(self, file: u32, position: u32) -> u32 {
+            const OFFSET_BEGINNING: u32 = u32::MAX;
+            let mut regs = Regs::default();
+            regs.d[1] = file;
+            regs.d[2] = position;
+            regs.d[3] = OFFSET_BEGINNING;
+            self.call(-66, &mut regs)
+        }
+
         /// `Close(file)`.
         ///
         /// # Safety

@@ -615,6 +615,7 @@ hirahira_bare_level3:
 	movem.l	%d0-%d1/%a0-%a3,-(%sp)
 	lea	0xDFF000,%a0
 	lea	hirahira_bare,%a3
+	suba.l	%a2,%a2			| set at the vertical blank, for the sound
 	move.w	0x1E(%a0),%d0		| INTREQR
 	and.w	0x1C(%a0),%d0		| enabled ones only
 	btst	#5,%d0			| VERTB
@@ -627,6 +628,7 @@ hirahira_bare_level3:
 	bmi.s	2f
 	move.l	BARE_SHF(%a3),%d1
 2:	move.l	%d1,0x84(%a0)		| COP2LC
+	lea	1.w,%a2			| the sound after the blitter: Paula's registers can wait
 1:	btst	#6,%d0			| BLIT
 	beq.s	3f
 	move.w	#0x0040,0x9C(%a0)
@@ -641,7 +643,10 @@ hirahira_bare_level3:
 	bra.s	3f
 4:	clr.l	BARE_NODE(%a3)
 	move.l	#1,BARE_DONE(%a3)
-3:	movem.l	(%sp)+,%d0-%d1/%a0-%a3
+3:	move.l	%a2,%d1			| a vertical blank: the sound's (audio.s)
+	beq.s	5f
+	jsr	hirahira_audio_blank
+5:	movem.l	(%sp)+,%d0-%d1/%a0-%a3
 	rte
 
 | The keyboard, in place of keyboard.device's handler while the game has the machine:
