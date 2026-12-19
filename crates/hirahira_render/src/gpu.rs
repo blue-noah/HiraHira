@@ -211,11 +211,11 @@ impl Renderer {
     /// Draws the scene and presents it. `elapsed` is the time since the previous frame, for the
     /// fades of the backdrops that arrive.
     pub fn render(&mut self, scene: &Scene, elapsed: Duration) {
-        self.render_with(scene, (None, None), elapsed);
+        self.render_with(scene, (None, None, None), elapsed);
     }
 
-    /// Draws the scene with the menu and the question before quitting hung in front, if there are,
-    /// and presents it.
+    /// Draws the scene with the menu, the scores and the question before quitting hung in front, if
+    /// there are, and presents it.
     pub fn render_with(&mut self, scene: &Scene, scrolls: Scrolls<'_>, elapsed: Duration) {
         self.render_pond(scene, None, scrolls, elapsed);
     }
@@ -258,10 +258,11 @@ impl Renderer {
 /// See [`Error`].
 #[cfg(not(target_arch = "wasm32"))]
 pub fn snapshot(scene: &Scene, width: u32, height: u32) -> Result<Vec<u8>, Error> {
-    snapshot_with(scene, (None, None), width, height)
+    snapshot_with(scene, (None, None, None), width, height)
 }
 
-/// Like [`snapshot`], with the menu and the question hung in front of the scene, if there are.
+/// Like [`snapshot`], with the menu, the scores and the question hung in front of the scene, if
+/// there are.
 ///
 /// # Errors
 ///
@@ -317,7 +318,7 @@ pub fn time_ponds(
     let mut times = Vec::with_capacity(ponds.len());
     for pond in ponds {
         let start = std::time::Instant::now();
-        painter.paint(scene, Some(pond), (None, None), &view, width, height);
+        painter.paint(scene, Some(pond), (None, None, None), &view, width, height);
         let _ = painter.device.poll(wgpu::PollType::Wait { submission_index: None, timeout: None });
         times.push(start.elapsed());
     }

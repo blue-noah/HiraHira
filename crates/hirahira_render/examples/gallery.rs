@@ -27,6 +27,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         preview: [PairKinds { pivot: Variety::First, satellite: Variety::Second }; 2],
         preview_morph: [Morph::DONE; 2],
         score: 0,
+        best: None,
         chain: 0,
         grey: 0.0,
     };

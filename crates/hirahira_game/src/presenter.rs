@@ -232,6 +232,7 @@ impl Presenter {
             preview: [next[0], next[1]],
             preview_morph: self.wave.preview(alpha),
             score: game.score(),
+            best: None,
             chain: game.chain(),
             grey: 0.0,
         }

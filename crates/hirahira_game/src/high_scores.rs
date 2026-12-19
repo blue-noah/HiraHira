@@ -100,6 +100,12 @@ impl HighScores {
         &mut self.tables[index(blossoms)]
     }
 
+    /// The row a season with `score` would take in the table for `blossoms`, if it enters.
+    #[must_use]
+    pub fn rank(&self, blossoms: u8, score: u32) -> Option<usize> {
+        self.table(blossoms).rank(score)
+    }
+
     /// The tables in TOML, to be saved, in the subset the settings use (ADR 0013): one array of
     /// strings per number of blossoms, each string the initials and the score.
     #[must_use]
@@ -144,6 +150,16 @@ impl HighScores {
     }
 }
 
+/// Where the high scores are remembered, beside the settings: a file on macOS, the page's storage
+/// in the browser.
+pub trait ScoresStore {
+    /// The saved tables, or empty ones if there are none or the file cannot be read.
+    fn load_scores(&mut self) -> HighScores;
+
+    /// Remembers the tables for next time. If it cannot, the game goes on all the same.
+    fn save_scores(&mut self, scores: &HighScores);
+}
+
 /// The row written as `"ABC 1234"`, if it is one.
 fn entry(text: &str) -> Option<Entry> {
     let inner = text.trim().strip_prefix('"')?.strip_suffix('"')?;
@@ -181,6 +197,12 @@ impl InitialsEntry {
     #[must_use]
     pub const fn cursor(&self) -> usize {
         self.cursor
+    }
+
+    /// The letter in place `place`, from 0, as its position in [`LETTERS`].
+    #[must_use]
+    pub const fn letter(&self, place: usize) -> usize {
+        self.letters[place]
     }
 
     /// The initials as they are now.
@@ -331,6 +353,59 @@ mod tests {
         typing.press(Press::Right);
         typing.press(Press::Right);
         assert_eq!(typing.press(Press::Confirm), Some(initials("BAA")));
+    }
+
+    /// An in-memory store, like the real ones but without a file.
+    #[derive(Default)]
+    struct Memory(Option<String>);
+
+    impl ScoresStore for Memory {
+        fn load_scores(&mut self) -> HighScores {
+            self.0.as_deref().map_or_else(HighScores::default, HighScores::from_toml)
+        }
+
+        fn save_scores(&mut self, scores: &HighScores) {
+            self.0 = Some(scores.to_toml());
+        }
+    }
+
+    #[test]
+    fn the_tables_survive_a_store_and_a_damaged_store_gives_what_it_can() {
+        // Given a store with nothing in it
+        let mut store = Memory::default();
+        assert_eq!(store.load_scores(), HighScores::default(), "nothing saved: empty tables");
+        // When tables for three and five blossoms are saved
+        let mut scores = HighScores::default();
+        scores.table_mut(3).insert(row("DG.", 1200));
+        scores.table_mut(5).insert(row("ZZZ", 40));
+        store.save_scores(&scores);
+        // Then they come back as they were
+        assert_eq!(store.load_scores(), scores);
+        // And a store whose text was damaged gives back the good rows, or nothing, without failing
+        store.0 = store.0.map(|text| text.replace("ZZZ 40", "zz 40"));
+        assert_eq!(store.load_scores().table(3).best(), 1200);
+        assert_eq!(store.load_scores().table(5).best(), 0);
+        store.0 = Some("\u{0}garbage".to_owned());
+        assert_eq!(store.load_scores(), HighScores::default());
+    }
+
+    #[test]
+    fn the_tables_say_where_a_season_would_go_for_each_number_of_blossoms() {
+        let mut scores = HighScores::default();
+        scores.table_mut(4).insert(row("TOP", 500));
+        assert_eq!(scores.rank(4, 600), Some(0));
+        assert_eq!(scores.rank(4, 500), Some(1), "an equal score goes below");
+        assert_eq!(scores.rank(2, 1), Some(0), "another table");
+        assert_eq!(scores.rank(4, 0), None);
+    }
+
+    #[test]
+    fn the_letters_being_typed_can_be_read_one_by_one() {
+        let mut typing = InitialsEntry::default();
+        typing.press(Press::Up);
+        typing.press(Press::Right);
+        typing.press(Press::Down);
+        assert_eq!((typing.letter(0), typing.letter(1), typing.letter(2)), (1, LETTERS.len() - 1, 0));
     }
 
     #[test]

@@ -5,7 +5,7 @@
 
 use core::ops::Range;
 
-use hirahira_game::{Background, Bloom, Image, MenuView, PondView, QuestionView, Scene, Sprite};
+use hirahira_game::{Background, Bloom, Image, MenuView, PondView, QuestionView, Scene, ScoresView, Sprite};
 use hirahira_garden::{Blossom, Fill, Palette, Rgb, Rig, Season};
 
 use crate::backdrop::{Backdrops, Layer};
@@ -15,11 +15,12 @@ use crate::menu;
 use crate::mount::{self, Kind, Ornament};
 use crate::pond::{self, Figure};
 use crate::rig::{self, Affine, Form, Look, Rigs};
+use crate::scores;
 use crate::text::Letter;
 
-/// The scrolls hung in front of the game, if there are: the menu, and the question before quitting
-/// in front of it (ADR 0026).
-pub type Scrolls<'a> = (Option<&'a MenuView>, Option<&'a QuestionView>);
+/// The scrolls hung in front of the game, if there are: the menu, the tables of the high scores
+/// (ADR 0027), and the question before quitting in front of them (ADR 0026).
+pub type Scrolls<'a> = (Option<&'a MenuView>, Option<&'a ScoresView>, Option<&'a QuestionView>);
 
 /// A backdrop quad, in normalised device coordinates (from -1 to 1,
 /// y up).
@@ -258,6 +259,9 @@ impl Frame {
         for mark in mount::tablet_marks(layout, &background, scene.score) {
             frame.mark(layout, &Mark { opacity: mark.opacity * tablet, ..mark }, None);
         }
+        for letter in scene.best.map(|best| mount::tablet_letters(layout, best)).unwrap_or_default() {
+            frame.letter(layout, &Letter { opacity: letter.opacity * tablet, ..letter }, None);
+        }
 
         // The flowers are those of the season shown; during the season change wave those the wind
         // has not transformed yet belong to the previous season (ADR 0018).
@@ -286,19 +290,19 @@ impl Frame {
     /// rolls up.
     #[must_use]
     pub fn with_menu(scene: &Scene, layout: &Layout, backdrops: &Backdrops, menu: Option<&MenuView>) -> Self {
-        Self::with_rigs(scene, layout, backdrops, (menu, None), rig::catalogue)
+        Self::with_rigs(scene, layout, backdrops, (menu, None, None), rig::catalogue)
     }
 
-    /// Like [`Frame::with_menu`], with the question before quitting hung in front of everything, if
-    /// it is asked (ADR 0026).
+    /// Like [`Frame::with_menu`], with the tables of the high scores (ADR 0027) and the question
+    /// before quitting hung in front of everything, if they are shown (ADR 0026).
     #[must_use]
     pub fn with_question(
         scene: &Scene,
         layout: &Layout,
         backdrops: &Backdrops,
-        (menu, question): Scrolls<'_>,
+        scrolls: Scrolls<'_>,
     ) -> Self {
-        Self::with_rigs(scene, layout, backdrops, (menu, question), rig::catalogue)
+        Self::with_rigs(scene, layout, backdrops, scrolls, rig::catalogue)
     }
 
     /// Like [`Frame::with_question`], with the flowers drawn with the rigs of `rigs` instead of the
@@ -324,12 +328,13 @@ impl Frame {
         layout: &Layout,
         backdrops: &Backdrops,
         pond: Option<&PondView>,
-        (menu, question): Scrolls<'_>,
+        (menu, scores, question): Scrolls<'_>,
         rigs: Rigs,
     ) -> Self {
         let unrolled = menu
             .map(|view| view.unrolled)
             .into_iter()
+            .chain(scores.map(|view| view.unrolled))
             .chain(question.map(|view| view.unrolled))
             .fold(0.0_f32, f32::max)
             .clamp(0.0, 1.0);
@@ -347,11 +352,15 @@ impl Frame {
             let drawing = menu::draw(layout, &scene.background, view);
             frame.hang(&menu::menu_layout(layout, view.sheet), &scene.background, drawing, rigs);
         }
+        if let Some(view) = scores {
+            let drawing = scores::draw_scores(layout, &scene.background, view);
+            frame.hang(&menu::question_layout(layout), &scene.background, drawing, rigs);
+        }
         if let Some(view) = question {
             let mut drawing = menu::draw_question(layout, &scene.background, view);
-            // In front of the menu it rests on the menu's paper without its cord, which would cross
-            // the menu's title.
-            if menu.is_some() {
+            // In front of the menu, or of the scores, it rests on their paper without its cord,
+            // which would cross their title.
+            if menu.is_some() || scores.is_some() {
                 drawing.cords.clear();
             }
             frame.hang(&menu::question_layout(layout), &scene.background, drawing, rigs);

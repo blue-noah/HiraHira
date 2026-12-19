@@ -62,6 +62,7 @@ fn scene(season: Season, sprites: Vec<Sprite>) -> Scene {
         ],
         preview_morph: [Morph::DONE; 2],
         score: 0,
+        best: None,
         chain: 0,
         grey: 0.0,
     }

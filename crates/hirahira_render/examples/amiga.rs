@@ -239,7 +239,7 @@ pub(crate) fn draw_linear(
         hirahira_render::snapshot_in(
             (&Plain(shade), rigs),
             &scene(season, sprites),
-            (None, None),
+            (None, None, None),
             width,
             height,
         )
@@ -343,6 +343,7 @@ pub(crate) fn scene(season: Season, sprites: Vec<Sprite>) -> Scene {
         preview: [PairKinds { pivot: Variety::First, satellite: Variety::Second }; 2],
         preview_morph: [Morph::DONE; 2],
         score: 0,
+        best: None,
         chain: 0,
         grey: 0.0,
     }

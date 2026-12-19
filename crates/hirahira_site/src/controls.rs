@@ -87,7 +87,7 @@ pub const POND: &[Control] = &[
         icon: "",
     },
     Control {
-        action: "Take the chosen petal: Play, Settings or Quit",
+        action: "Take the chosen petal: Play, Settings, Scores or Quit",
         keys: &[&[Enter], &[Space]],
         mouse: "Click it",
         touch: "Tap it",
@@ -95,7 +95,15 @@ pub const POND: &[Control] = &[
         icon: "",
     },
     Control {
-        action: "Back from the settings to the pond",
+        action: "In the scores, turn to the table for fewer or more blossoms",
+        keys: &[&[Left, Right], &[Letter('A'), Letter('D')]],
+        mouse: "Click the \u{2039} \u{203a}",
+        touch: "Tap them, or swipe sideways",
+        hint: "",
+        icon: "",
+    },
+    Control {
+        action: "Back from the settings or the scores to the pond",
         keys: &[&[Escape]],
         mouse: "",
         touch: "",
@@ -152,6 +160,22 @@ pub const GAME: &[Control] = &[
         mouse: "",
         touch: "Pauses by itself when you leave the page; tap to resume",
         hint: "pause",
+        icon: "",
+    },
+    Control {
+        action: "When a season enters the high scores, change the letter of your initials",
+        keys: &[&[Up, Down], &[Letter('W'), Letter('S')]],
+        mouse: "",
+        touch: "Swipe up or down",
+        hint: "",
+        icon: "",
+    },
+    Control {
+        action: "Go on to the next letter, or back; Enter on the third writes them, and Enter again plays on",
+        keys: &[&[Right, Enter], &[Left, Escape]],
+        mouse: "Click to go on",
+        touch: "Tap to go on",
+        hint: "",
         icon: "",
     },
 ];

@@ -1,7 +1,8 @@
-//! What must sound: a game event, or an event of the title screen, becomes a sound cue.
+//! What must sound: a game event, or an event of the title screen or of the scroll of the high
+//! scores, becomes a sound cue.
 
 use hirahira_core::Event;
-use hirahira_game::TitleEvent;
+use hirahira_game::{ScoresEvent, Settings, TitleEvent};
 use hirahira_garden::Sound;
 
 /// A cue for the synthesiser.
@@ -33,6 +34,11 @@ pub enum Cue {
     Splash(f32),
     /// The game starts: the pond swells while it fades, and the season's music and ambience come in.
     Leave,
+    /// A season has entered the table of the high scores: the paper unrolls under a short rising
+    /// phrase of the koto (ADR 0027).
+    Honour,
+    /// Another letter of the initials: a soft pluck, its pitch set by the letter, from 0 for A.
+    Letter(u8),
 }
 
 impl Cue {
@@ -59,9 +65,26 @@ impl From<TitleEvent> for Cue {
         match event {
             TitleEvent::Chosen(choice) => Self::Choose(u8::try_from(choice.index()).unwrap_or(u8::MAX)),
             TitleEvent::Confirmed(_) => Self::Confirm,
-            TitleEvent::SettingsOpened | TitleEvent::SettingsClosed => Self::Rustle,
+            TitleEvent::SettingsOpened
+            | TitleEvent::SettingsClosed
+            | TitleEvent::ScoresOpened
+            | TitleEvent::ScoresClosed => Self::Rustle,
             TitleEvent::Leaving => Self::Leave,
             TitleEvent::Splash { pan } => Self::Splash(pan),
+        }
+    }
+}
+
+impl From<ScoresEvent> for Cue {
+    /// The cue for an event of the scroll of the high scores: every one has its sound, all light.
+    fn from(event: ScoresEvent) -> Self {
+        match event {
+            ScoresEvent::Opened | ScoresEvent::Closed => Self::Rustle,
+            ScoresEvent::Honoured => Self::Honour,
+            ScoresEvent::Letter(letter) => Self::Letter(letter),
+            ScoresEvent::Moved(place) => Self::Choose(place),
+            ScoresEvent::Written => Self::Confirm,
+            ScoresEvent::Table(blossoms) => Self::Choose(blossoms.saturating_sub(Settings::FEWEST)),
         }
     }
 }
@@ -95,13 +118,33 @@ mod tests {
     fn every_event_of_the_title_screen_has_its_cue() {
         let cases = [
             (TitleEvent::Chosen(Choice::Play), Cue::Choose(0)),
-            (TitleEvent::Chosen(Choice::Quit), Cue::Choose(2)),
+            (TitleEvent::Chosen(Choice::Scores), Cue::Choose(2)),
+            (TitleEvent::Chosen(Choice::Quit), Cue::Choose(3)),
             (TitleEvent::Confirmed(Choice::Settings), Cue::Confirm),
             (TitleEvent::Confirmed(Choice::Play), Cue::Confirm),
             (TitleEvent::SettingsOpened, Cue::Rustle),
             (TitleEvent::SettingsClosed, Cue::Rustle),
+            (TitleEvent::ScoresOpened, Cue::Rustle),
+            (TitleEvent::ScoresClosed, Cue::Rustle),
             (TitleEvent::Leaving, Cue::Leave),
             (TitleEvent::Splash { pan: -0.4 }, Cue::Splash(-0.4)),
+        ];
+        for (event, cue) in cases {
+            assert_eq!(Cue::from(event), cue, "{event:?}");
+        }
+    }
+
+    #[test]
+    fn every_event_of_the_scores_has_its_cue() {
+        let cases = [
+            (ScoresEvent::Opened, Cue::Rustle),
+            (ScoresEvent::Closed, Cue::Rustle),
+            (ScoresEvent::Honoured, Cue::Honour),
+            (ScoresEvent::Letter(3), Cue::Letter(3)),
+            (ScoresEvent::Moved(2), Cue::Choose(2)),
+            (ScoresEvent::Written, Cue::Confirm),
+            (ScoresEvent::Table(2), Cue::Choose(0)),
+            (ScoresEvent::Table(6), Cue::Choose(4)),
         ];
         for (event, cue) in cases {
             assert_eq!(Cue::from(event), cue, "{event:?}");

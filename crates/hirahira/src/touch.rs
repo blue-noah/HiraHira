@@ -2,12 +2,27 @@
 //! `hirahira_game`; here pixels are converted to points and every finger is given its time.
 
 use hirahira_core::Buttons;
-use hirahira_game::{Finger, Gesture, Gestures, Touch, TouchPad};
+use hirahira_game::{Direction, Finger, Gesture, Gestures, Press, Touch, TouchPad};
 use hirahira_render::Layout;
 use winit::dpi::PhysicalSize;
 use winit::event::TouchPhase;
 
 use crate::platform::Instant;
+
+/// The key a gesture presses on the scroll of the high scores (ADR 0027): a swipe up or down
+/// changes the letter, one at every cell the finger travels; sideways it moves along the letters,
+/// or turns the tables from the title screen. A tap is handled where it lands.
+pub(crate) const fn scores_press(gesture: Gesture) -> Option<Press> {
+    match gesture {
+        Gesture::Drag(direction) | Gesture::Step(direction) => Some(match direction {
+            Direction::Up => Press::Up,
+            Direction::Down => Press::Down,
+            Direction::Left => Press::Left,
+            Direction::Right => Press::Right,
+        }),
+        Gesture::Tap | Gesture::TwoFingerTap | Gesture::Lift | Gesture::Hold => None,
+    }
+}
 
 /// The fingers on the screen and the buttons they press.
 #[derive(Debug)]
@@ -77,5 +92,28 @@ impl TouchScreen {
     pub(crate) fn forget(&mut self) {
         self.gestures.reset();
         self.pad.release_all();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn on_the_scores_swipes_press_the_arrows_and_the_rest_presses_nothing() {
+        let cases = [
+            (Gesture::Drag(Direction::Up), Some(Press::Up)),
+            (Gesture::Step(Direction::Up), Some(Press::Up)),
+            (Gesture::Step(Direction::Down), Some(Press::Down)),
+            (Gesture::Drag(Direction::Left), Some(Press::Left)),
+            (Gesture::Step(Direction::Right), Some(Press::Right)),
+            (Gesture::Tap, None),
+            (Gesture::TwoFingerTap, None),
+            (Gesture::Lift, None),
+            (Gesture::Hold, None),
+        ];
+        for (gesture, press) in cases {
+            assert_eq!(scores_press(gesture), press, "{gesture:?}");
+        }
     }
 }
