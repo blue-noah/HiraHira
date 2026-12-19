@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed on 19 December 2026, on macOS and in the browser. Extends ADR 0008, 0014 and 0028.
+Accepted on 19 December 2026, on macOS and in the browser. Extends ADR 0008, 0014 and 0028.
 
 ## Context
 
