@@ -6,6 +6,8 @@ This document collects the sources for the facts written in `web/site/index.html
 - **corrected**, because it was inaccurate;
 - **removed**, because no reliable source confirms it.
 
+Since the site is written by `crates/hirahira_site`, the names and species come from the catalogue in `crates/hirahira_garden/src/japan.rs` and the kanji, months and descriptions from `crates/hirahira_site/src/notes.rs`. Both were checked again on 19 December 2026: the table and the corrections of that check are in `docs/plans/blossom-catalogue-check.md`, and the entries below carry its corrections. The English common names on the generated site are the catalogue's, which are sometimes the name of the genus where the hand-written page had the species ("Forsythia" for "Weeping forsythia", "Pheasant's eye" for "Amur adonis"): both are attested, and the entries below keep the names this check found.
+
 Some claims were kept as **tradition**: the sources report them as a popular explanation or as one among several hypotheses. On the page they are worded accordingly ("is said to", "traditionally credited", "one explanation is", "may explain").
 
 ## How to read the sources
@@ -25,6 +27,8 @@ Some claims were kept as **tradition**: the sources report them as a popular exp
 - The rainy season starts in June. In Kantō–Kōshin the 梅雨入り falls on average around 7 June (1991–2020 average).
   - https://www.data.jma.go.jp/cpd/baiu/kako_baiu09.html
 - Spring, from March (forsythia) to May (wisteria): see the entries for Rengyō and Fuji.
+- Autumn, from the bush clover and spider lilies of September: the game's autumn begins on 1 September. The JMA normal (1991–2020) for the first flowers of ヤマハギ is 11 August in Tokyo and 26 August in Kyoto; for the higanbana see its entry.
+  - https://www.data.jma.go.jp/sakura/data/pdf/008.pdf
 
 **Corrected**
 
@@ -37,6 +41,8 @@ Some claims were kept as **tradition**: the sources report them as a popular exp
   - the ryū no tama seeds went from "cobalt-blue" to "deep blue";
   - the winter camellia went from "crimson" to "red";
   - the description of the spring image now says "filling the board" instead of "stacked in a column", which did not match the image.
+
+- Autumn: "From the autumn equinox" became "From the bush clover and spider lilies of September" (19 December 2026). The game's autumn begins on 1 September, three weeks before the equinox.
 
 **Removed**
 
@@ -357,7 +363,7 @@ The JSON-LD (`VideoGame`) describes only the game and contains no botanical or h
   - https://kotobank.jp/word/%E8%8F%8A%E8%8A%B1%E7%B4%8B-472955
 - "trained over a whole season" became "grown and trained for a whole year", as the sources say ("一年かけて").
 
-### Rindō 竜胆 · *Gentiana scabra* · September–November
+### Rindō 竜胆 · *Gentiana scabra* var. *buergeri* · September–November
 
 **Kept**
 
@@ -374,6 +380,10 @@ The JSON-LD (`VideoGame`) describes only the game and contains no botanical or h
 
 **Corrected**
 
+- Scientific name (19 December 2026): *Gentiana scabra* became *Gentiana scabra* var. *buergeri*, the Japanese リンドウ. The variety is accepted by the WCVP and by the WFO, and is YList's standard name for リンドウ (FOJ 7003).
+  - WCVP via GBIF: https://api.gbif.org/v1/species/search?datasetKey=f382f0ce-323a-4091-bb9f-add557f3a9a2&q=Gentiana%20scabra%20var.%20buergeri
+  - WFO Plant List 2026-06 via ChecklistBank: https://api.checklistbank.org/dataset/2004/match/nameusage?q=Gentiana%20scabra%20var.%20buergeri
+  - http://ylist.info/ylist_detail_display.php?pass=7003
 - "Deep blue" became "Blue-violet" (青紫色).
 - "close when clouds pass" became "close again when the sky turns grey".
 - "bitterer than bear's gall, as the saying went" became "one explanation is…". It is not a documented saying.
@@ -416,6 +426,10 @@ The JSON-LD (`VideoGame`) describes only the game and contains no botanical or h
   - WCVP via GBIF
 - "It grew wild around Kibune" became "Long ago it came from China and ran wild; it was common around Kibune". It is a plant that came from China and went wild, not a native one.
 - "a popular garden variety" became "a garden variety": "popular" is not verified.
+- 19 December 2026: "it is an anemone" became "it is no chrysanthemum but a Japanese anemone, of the buttercup family", because the accepted genus is now *Eriocapitella*, not *Anemone*. The catalogue had gone back to *Anemone hupehensis* var. *japonica* when the site began to be written from it: it is *Eriocapitella japonica* again, without the synonym.
+- 19 December 2026: "the white form drawn here is a garden variety" became "the white form with few sepals drawn here is one of the garden hybrids sold under its name". The plant itself is double, with many pale red-purple petal-like sepals; white flowers with few sepals belong to hybrids with other species, which have confused the name.
+  - https://ja.wikipedia.org/wiki/シュウメイギク (「多数の赤紫色の花弁状の萼片」, 「他種との交配品種が市販されるようになり、弁数が少ない品種や白色の品種が多く栽培されて名称の混乱が見られる」)
+  - https://kotobank.jp/word/%E7%A7%8B%E6%98%8E%E8%8F%8A-527721 (Nihon Kokugo Daijiten: 「淡紅紫色で、径約五センチメートルの八重咲きの花」)
 
 ### Kosumosu コスモス · *Cosmos bipinnatus* · September–October
 
@@ -466,7 +480,7 @@ The JSON-LD (`VideoGame`) describes only the game and contains no botanical or h
 
 **Kept**
 
-- *A. ramosa* Franch. is the accepted name of the Japanese fukujusō; *A. amurensis* was a name misapplied to it. The English name "Amur adonis" is used for this plant by the NDL too.
+- *A. ramosa* Franch. is the accepted name of the Japanese fukujusō; *A. amurensis* was a name misapplied to it. The NDL calls it "pheasant's eye (Amur adonis)", the catalogue's "pheasant's eye" included.
   - https://hosho.ees.hokudai.ac.jp/tsuyu/top/plt/buttercup/adonis/ram.html
   - https://www.ndl.go.jp/en/nature/21
 - The name means "fortune and long life". Since the early Edo period it has been a New Year flower (other name: 元日草).
@@ -485,7 +499,7 @@ The JSON-LD (`VideoGame`) describes only the game and contains no botanical or h
 - "a welcome refuge for the first insects" became "drawing the first insects of the year". The "refuge" is not documented.
 - "it is a classic decoration" became "since the Edo period it has been a classic flower for the New Year".
 
-### Ryū no tama 竜の玉 · *Ophiopogon japonicus* · winter
+### Ryū no tama 竜の玉 · *Ophiopogon japonicus* · November–February
 
 **Kept**
 
@@ -505,6 +519,9 @@ The JSON-LD (`VideoGame`) describes only the game and contains no botanical or h
 
 - "cobalt-blue" became "deep blue" (濃青紫色, るり色).
 - "a winter game for children" became "children have long played with them". That it is a winter game is not documented.
+- 19 December 2026: the period "Winter" became "November – February". The seeds are ripe in November and 竜の玉 is a winter kigo; that they stay blue through February rests on gardeners' sites, not on a reference work.
+  - Kotobank (Shōgakukan Zukan NEO: 「果実の時期 / 11月」)
+  - https://ja.wikipedia.org/wiki/ジャノヒゲ (「青紫の果実は「龍の玉」と呼ばれ冬の季語」)
 
 ### Kantsubaki 寒椿 · *Camellia hiemalis* · December–February
 
@@ -520,7 +537,7 @@ The JSON-LD (`VideoGame`) describes only the game and contains no botanical or h
 
 **Corrected**
 
-- The scientific name "*Camellia sasanqua* × *japonica*" is not a valid name. The WCVP accepts *Camellia hiemalis* Nakai; the FFPRI treats it as a sasanqua cultivar.
+- The scientific name "*Camellia sasanqua* × *japonica*" is not a valid name. The WCVP accepts *Camellia hiemalis* Nakai; the FFPRI treats it as a sasanqua cultivar, and so does the YList, whose standard name for カンツバキ is *Camellia sasanqua* 'Shishigashira' (FOJ 23664). The WFO accepts *C. hiemalis* too (19 December 2026).
 - "bright crimson" became "deep pink to red" (濃桃色ないし紅色).
 
 **Removed**

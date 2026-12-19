@@ -101,10 +101,10 @@ Research of 11 December 2026. Every season lists the slots in order of entry. Th
 | --- | --- | --- | --- | --- | --- |
 | yellow | [rengyō](https://ja.wikipedia.org/wiki/レンギョウ), forsythia | *Forsythia suspensa* | March–April | pointed star, 4 deep lobes | today's blossom |
 | blue | [nemophila](https://ja.wikipedia.org/wiki/ネモフィラ) | *Nemophila menziesii* | April | cup | native to California, but by now an image of the Japanese spring |
-| crimson | [botan](https://ja.wikipedia.org/wiki/ボタン_(植物)), tree peony | *Paeonia suffruticosa* | April–May | full rosette | the double form is drawn; as a kigo it belongs to summer |
+| crimson | [botan](https://ja.wikipedia.org/wiki/ボタン_(植物)), tree peony | *Paeonia* × *suffruticosa* | April–May | full rosette | the double form is drawn; as a kigo it belongs to summer |
 | white | [asebi](https://ja.wikipedia.org/wiki/アセビ) | *Pieris japonica* | March–May | hanging bell | native, spring kigo, tied to Nara. A few large bells, so as not to confuse it with the wisteria's cluster |
 | pink | [sakura](https://ja.wikipedia.org/wiki/ソメイヨシノ) Somei-yoshino | *Prunus × yedoensis* | late March–April | round star | today's blossom |
-| violet | [fuji](https://ja.wikipedia.org/wiki/フジ_(植物)), wisteria | *Wisteria floribunda* | April–June | cluster | today's blossom, with the colour shifted towards violet |
+| violet | [fuji](https://ja.wikipedia.org/wiki/フジ_(植物)), wisteria | *Wisteria floribunda* | April–May | cluster | today's blossom, with the colour shifted towards violet |
 
 #### Summer
 
@@ -122,9 +122,9 @@ Research of 11 December 2026. Every season lists the slots in order of entry. Th
 | Slot | Flower | Species | Flowering | Silhouette | Notes |
 | --- | --- | --- | --- | --- | --- |
 | yellow | [kiku](https://ja.wikipedia.org/wiki/キク), chrysanthemum | *Chrysanthemum × morifolium* | autumn | pompon | botany, without funeral context |
-| blue | [rindō](https://ja.wikipedia.org/wiki/リンドウ), gentian | *Gentiana scabra* | September–November | upward-facing bell | — |
+| blue | [rindō](https://ja.wikipedia.org/wiki/リンドウ), gentian | *Gentiana scabra* var. *buergeri* | September–November | upward-facing bell | — |
 | crimson | [higanbana](https://ja.wikipedia.org/wiki/ヒガンバナ), red spider lily | *Lycoris radiata* | mid-September | unique shape | botany, without funeral context |
-| white | [shūmeigiku](https://ja.wikipedia.org/wiki/シュウメイギク), Japanese anemone | *Anemone hupehensis* var. *japonica* | autumn | round star | the basic form is red-violet; the white one is a widespread variety |
+| white | [shūmeigiku](https://ja.wikipedia.org/wiki/シュウメイギク), Japanese anemone | *Eriocapitella japonica* | autumn | round star | the basic form is red-violet and double; the white one with few sepals is a garden hybrid sold under its name |
 | pink | [kosumosu](https://ja.wikipedia.org/wiki/コスモス), cosmos | *Cosmos bipinnatus* | autumn | rayed disc | native to the Americas |
 | violet | [hagi](https://ja.wikipedia.org/wiki/ハギ), bush clover | *Lespedeza* | July–October | cluster | — |
 
@@ -135,11 +135,11 @@ Few flowers really open between December and February: two slots are seasonal pi
 | Slot | Flower | Species | Flowering | Silhouette | Notes |
 | --- | --- | --- | --- | --- | --- |
 | yellow | [fukujusō](https://www.nishi.or.jp/kotsu/kankyo/hanatomidori/shokubutsuen/hanadayori/2018hanadayori/hanagoyomi-winter.html) | *Adonis ramosa* | January–March | cup | New Year flower |
-| blue | [ryū no tama](https://ja.wikipedia.org/wiki/ジャノヒゲ): the berries of the ryū no hige | *Ophiopogon japonicus* | winter | seasonal piece: cluster of berries | winter kigo, a common ground cover in gardens; the ripening months are still to be checked |
-| crimson | [kantsubaki](https://ja.wikipedia.org/wiki/サザンカ), winter camellia, for example 'Shishigashira' | *Camellia sasanqua* × *japonica* | December–February ([calendar](https://www.nishi.or.jp/kotsu/kankyo/hanatomidori/shokubutsuen/hanadayori/2018hanadayori/hanagoyomi-winter.html)) | full rosette | winter kigo; *Camellia japonica* flowers from February to April and is a spring kigo |
-| white | [suisen](https://www.nishi.or.jp/kotsu/kankyo/hanatomidori/shokubutsuen/hanadayori/2018hanadayori/hanagoyomi-winter.html), narcissus | *Narcissus tazetta* var. *chinensis* | late December–March | trumpet | — |
+| blue | [ryū no tama](https://ja.wikipedia.org/wiki/ジャノヒゲ): the berries of the ryū no hige | *Ophiopogon japonicus* | November–February | seasonal piece: cluster of berries | winter kigo, a common ground cover in gardens; ripe in November |
+| crimson | [kantsubaki](https://ja.wikipedia.org/wiki/サザンカ), winter camellia, for example 'Shishigashira' | *Camellia hiemalis* | December–February ([calendar](https://www.nishi.or.jp/kotsu/kankyo/hanatomidori/shokubutsuen/hanadayori/2018hanadayori/hanagoyomi-winter.html)) | full rosette | winter kigo; *Camellia japonica* flowers from February to April and is a spring kigo |
+| white | [suisen](https://www.nishi.or.jp/kotsu/kankyo/hanatomidori/shokubutsuen/hanadayori/2018hanadayori/hanagoyomi-winter.html), narcissus | *Narcissus tazetta* subsp. *chinensis* | late December–February | trumpet | — |
 | pink | [ume](https://ja.wikipedia.org/wiki/ウメ), Japanese apricot | *Prunus mume* | January–March; in Tokyo the first flowers between late January and early February | round star | — |
-| violet | [habotan](https://ja.wikipedia.org/wiki/ハボタン), ornamental cabbage | *Brassica oleracea* var. *acephala* | the leaves colour with the cold | seasonal piece: rosette of leaves, unique shape | winter kigo, bred in Japan in the Edo period, used for the New Year |
+| violet | [habotan](https://ja.wikipedia.org/wiki/ハボタン), ornamental cabbage | *Brassica oleracea* (Acephala Group) | the leaves colour with the cold | seasonal piece: rosette of leaves, unique shape | winter kigo, bred in Japan in the Edo period, used for the New Year |
 
 #### Discarded after checking
 
@@ -151,6 +151,8 @@ Few flowers really open between December and February: two slots are seasonal pi
 | tsubaki, *Camellia japonica* | it flowers from February to April and is a spring kigo ([ヤブツバキ](https://ja.wikipedia.org/wiki/ヤブツバキ)): winter uses the kantsubaki |
 
 In every season the 6 silhouettes are different, and they stay so in every prefix.
+
+The names and the flowering periods of these tables were checked again on 19 December 2026 (`blossom-catalogue-check.md`).
 
 The sources hold for the flowering season and the colour. The drawings stay stylised, but season, colour and petal shape must be right.
 
