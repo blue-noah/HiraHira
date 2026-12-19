@@ -90,9 +90,21 @@ uv run amiga/tools/background.py assets/art/backgrounds/garden-spring.jpeg \
 | Pause or resume | P |
 | Quit, after a question | Q |
 
+## The title screen
+
+The game opens on the title screen, a koi pond seen from above at dusk (ADR 0028). The choices are three large petals floating on the water: Play starts the game, Settings opens the menu in front of the pond, and Quit asks before quitting, like Q. The chosen petal is brighter, in slow ripple rings, and a koi swims to it and nudges it.
+
+| On the title screen | Keys |
+| --- | --- |
+| Choose the petal | ↑ ↓ or W S, or ← → |
+| Confirm it | Enter or space, or a click or a tap on the petal |
+| Back from the settings | Esc |
+| Mute or unmute the audio | M |
+| Quit, after a question | Q |
+
 ## The menu
 
-The game opens on the menu, a hanging scroll. The game starts in today's real season at the arena's location: in December the Japanese garden is in winter (ADR 0022). Each row has its name and value written in English, and an image below. The chosen row has full-strength words, the little flower in the margin and the ‹ › marks around the value; the others are faded.
+Settings on the title screen opens the menu, a hanging scroll, and during the game Esc opens it too. The game starts in today's real season at the arena's location: in December the Japanese garden is in winter (ADR 0022). Each row has its name and value written in English, and an image below. The chosen row has full-strength words, the little flower in the margin and the ‹ › marks around the value; the others are faded.
 
 | Row | Values | What it shows |
 | --- | --- | --- |
@@ -109,11 +121,11 @@ The game opens on the menu, a hanging scroll. The game starts in today's real se
 | Change the choice | ← → or A D; on Garden, the nearest arena to the west or to the east |
 | Play, from the Play row | Enter or space |
 | Turn on or off, on the Ambience and Sound rows | Enter or space |
-| Go back to the game | Esc |
+| Go back to the game, or to the pond | Esc |
 | Mute or unmute the audio | M |
 | Quit, after a question | Q |
 
-Q asks "Quit HiraHira?" during the game and in the menu alike, on a small scroll with the rows Yes and No (ADR 0026). Y, Q again or Enter quit; N or Esc go back to where you were. On macOS the app closes, as when the window is closed; in the browser a page cannot close itself, so the landing page comes back. The arrows move the marker, and the mouse and a tap work as in the menu.
+Q asks "Quit HiraHira?" during the game, in the menu and on the title screen alike, on a small scroll with the rows Yes and No (ADR 0026). Y, Q again or Enter quit; N or Esc go back to where you were. On macOS the app closes, as when the window is closed; in the browser a page cannot close itself, so the landing page comes back. The arrows move the marker, and the mouse and a tap work as in the menu.
 
 With the mouse, on macOS and in the browser, hovering over a row chooses it and a click does what a touch at the same point does, as below. During play the mouse does nothing.
 
