@@ -319,11 +319,14 @@ jobs:
       # The emulator of the player: the release the amiga job installs, and the commit of its tag.
       COPPERLINE: "1.4.0"
       COPPERLINE_COMMIT: 730b0d0b3293a80870d5fd07b849055ee673960a
-      LLC: ${{ github.workspace }}/../llvm-m68k/build/bin/llc
-      LLVM_M68K: ${{ github.workspace }}/../llvm-m68k
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Where our llc lives
+        # Outside the checkout, in the runner's temporary folder: the cache takes no path with "..".
+        run: |
+          echo "LLVM_M68K=$RUNNER_TEMP/llvm-m68k" >> "$GITHUB_ENV"
+          echo "LLC=$RUNNER_TEMP/llvm-m68k/build/bin/llc" >> "$GITHUB_ENV"
       - name: Our llc from the cache
         id: llc
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
