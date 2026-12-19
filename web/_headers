@@ -18,3 +18,10 @@
 # next.
 /backgrounds/*
   Cache-Control: public, max-age=31536000, immutable
+# The site's fonts and images (plan docs/plans/site.md): the pages link them with a fingerprint of
+# their content in the address (?v=…), written by the generator (crates/hirahira_site), so a new
+# version has a new address.
+/fonts/*
+  Cache-Control: public, max-age=31536000, immutable
+/img/*
+  Cache-Control: public, max-age=31536000, immutable

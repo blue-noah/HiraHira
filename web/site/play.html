@@ -10,15 +10,15 @@
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <style>
     /* EB Garamond, the game's font (ADR 0021), subset to Latin by scripts/site-fonts.sh, for the
-       headings only: one weight, so nothing is synthesised. It is preloaded, and font-display: swap
-       never hides the text while it arrives. In the meantime a local serif scaled to Garamond's
-       width and height stands in, so the swap barely moves the layout. */
+       headings only: one weight, so nothing is synthesised. The landing page preloads it, and
+       font-display: swap never hides the text while it arrives. Until then a local serif scaled to
+       Garamond's width and height stands in, so the swap barely moves the layout. */
     @font-face {
       font-family: "EB Garamond";
       font-style: normal;
       font-weight: 400;
       font-display: swap;
-      src: url("/fonts/eb-garamond-latin.woff2") format("woff2");
+      src: url("/fonts/eb-garamond-latin.woff2?v=8e56d6151896") format("woff2");
       unicode-range: U+0000-00FF, U+0131, U+014C-014D, U+0152-0153, U+016A-016B, U+02BB-02BC, U+02C6,
         U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2212, U+2215, U+FEFF, U+FFFD;
     }
@@ -32,17 +32,33 @@
     }
     :root {
       --color-surface: oklch(95.4% 0.013 82);
+      --color-surface-muted: oklch(91.8% 0.022 83);
+      --color-surface-raised: oklch(98% 0.009 85);
       --color-surface-night: oklch(27% 0.023 157);
+      --color-pond-deep: oklch(24.5% 0.035 215);
+      --color-pond-light: oklch(33% 0.045 205);
       --color-text-primary: oklch(28.7% 0.008 75);
       --color-text-secondary: oklch(46% 0.016 78);
       --color-text-on-night: oklch(95.4% 0.013 82);
+      --color-border: oklch(85.2% 0.03 83);
       --color-accent: oklch(55.6% 0.147 11);
       --color-accent-strong: oklch(47% 0.128 10);
       --color-accent-text: oklch(50% 0.15 11);
       --color-on-accent: oklch(100% 0 0);
-      --color-shade: oklch(0% 0 0);
-      --color-focus-on-night: oklch(95.4% 0.013 82);
       --color-focus: oklch(47% 0.128 10);
+      --color-focus-on-night: oklch(95.4% 0.013 82);
+      --color-shadow: oklch(30% 0.03 60);
+      --color-shade: oklch(0% 0 0);
+      --color-season-spring: oklch(50% 0.14 2);
+      --color-season-summer: oklch(47% 0.1 140);
+      --color-season-autumn: oklch(49% 0.13 45);
+      --color-season-winter: oklch(47% 0.06 252);
+      --color-feedback-success: oklch(48% 0.11 150);
+      --color-feedback-error: oklch(50% 0.16 25);
+      --color-feedback-warning: oklch(52% 0.11 75);
+      --serif: "EB Garamond", "EB Garamond fallback", Georgia, serif;
+      --sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      --japanese: "Hiragino Mincho ProN", "Yu Mincho", "Noto Serif JP", serif;
     }
     html { height: 100%; background: var(--color-surface-night); overflow: hidden; overscroll-behavior: none; }
     /* The canvas fills the screen except the notch and the home bar (safe area). */
@@ -56,7 +72,7 @@
     canvas { display: block; width: 100%; height: 100%; outline: none; touch-action: none; }
     .hint {
       position: fixed; left: 50%; bottom: calc(env(safe-area-inset-bottom) + 1.2rem); transform: translateX(-50%);
-      font: 15px/1.4 system-ui, sans-serif; color: var(--color-text-on-night); background: color-mix(in oklch, var(--color-shade), transparent 65%);
+      font: 15px/1.4 var(--sans); color: var(--color-text-on-night); background: color-mix(in oklch, var(--color-shade), transparent 65%);
       padding: 0.4rem 0.9rem; border-radius: 999px; pointer-events: none; white-space: nowrap;
     }
     @media (prefers-reduced-motion: no-preference) {
@@ -72,7 +88,7 @@
     }
     #home {
       position: fixed; left: calc(env(safe-area-inset-left) + 1rem); top: calc(env(safe-area-inset-top) + 1rem);
-      font: 14px/1 system-ui, sans-serif; color: var(--color-text-on-night);
+      font: 14px/1 var(--sans); color: var(--color-text-on-night);
       background: color-mix(in oklch, var(--color-shade), transparent 70%); padding: 0.45rem 0.8rem; border-radius: 999px; text-decoration: none;
       opacity: 0.55;
     }
@@ -92,11 +108,11 @@
     #unsupported article {
       max-width: 30rem; padding: 2.2rem 2.4rem; border-radius: 14px; text-align: center;
       background: var(--color-surface); color: var(--color-text-primary); box-shadow: 0 18px 50px color-mix(in oklch, var(--color-shade), transparent 65%);
-      font: 17px/1.65 system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      font: 17px/1.65 var(--sans);
     }
     #unsupported .kana { margin: 0; color: var(--color-accent-text); letter-spacing: 0.3em; font-size: 0.95rem; }
     #unsupported h1 {
-      margin: 0.3em 0 0.5em; font: 400 clamp(1.8rem, 5.5vw, 2.3rem)/1.2 "EB Garamond", "EB Garamond fallback", Georgia, serif;
+      margin: 0.3em 0 0.5em; font: 400 clamp(1.8rem, 5.5vw, 2.3rem)/1.2 var(--serif); font-synthesis: none;
     }
     #unsupported p { margin: 0 0 1em; color: var(--color-text-secondary); }
     #unsupported a {
@@ -108,13 +124,13 @@
 </head>
 <body>
   <a id="home" href="/">← HiraHira</a>
-  <div id="hint" class="hint">Menu: ↑ ↓ ← → or the mouse choose, Enter or click play · Game: ← → move · ↑ X / Z rotate · ↓ drop faster · Esc menu · P pause · M sound · Q quit</div>
-  <div id="gestures" class="hint" aria-label="Drag sideways to move, tap to rotate, tap with two fingers to rotate back, drag down and hold to drop faster, touch and hold still for the menu">
-    <span><svg viewBox="0 0 16 16"><path d="M2 8h12M5 5 2 8l3 3M11 5l3 3-3 3"/></svg>move</span>
-    <span><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="3"/></svg>rotate</span>
-    <span><svg viewBox="0 0 16 16"><circle cx="5" cy="8" r="2.4"/><circle cx="11" cy="8" r="2.4"/></svg>back</span>
-    <span><svg viewBox="0 0 16 16"><path d="M8 2v12M5 11l3 3 3-3"/></svg>faster</span>
-    <span><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="2"/><circle cx="8" cy="8" r="5.5" stroke-dasharray="2 2"/></svg>menu</span>
+  <div id="hint" class="hint">Pond: ↑ ↓ choose · Enter confirm · Game: ← → move · ↑ rotate · Z rotate back · ↓ drop faster · Esc menu · P pause · M sound · Q quit</div>
+  <div id="gestures" class="hint" aria-label="move: Drag sideways: one column for each cell your finger travels; rotate: Tap anywhere; rotate back: Tap with two fingers; drop faster: Drag down and hold; menu: Touch and hold still for a moment">
+    <span><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 8h12M5 5 2 8l3 3M11 5l3 3-3 3"/></svg>move</span>
+    <span><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="3"/></svg>rotate</span>
+    <span><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="5" cy="8" r="2.4"/><circle cx="11" cy="8" r="2.4"/></svg>rotate back</span>
+    <span><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2v12M5 11l3 3 3-3"/></svg>drop faster</span>
+    <span><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="2"/><circle cx="8" cy="8" r="5.5" stroke-dasharray="2 2"/></svg>menu</span>
   </div>
   <main id="unsupported" hidden>
     <article>

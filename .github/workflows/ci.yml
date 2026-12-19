@@ -32,6 +32,7 @@ jobs:
       core: ${{ steps.paths.outputs.core }}
       web: ${{ steps.paths.outputs.web }}
       amiga: ${{ steps.paths.outputs.amiga }}
+      site: ${{ steps.paths.outputs.site }}
       deps: ${{ steps.paths.outputs.deps }}
     steps:
       - name: Checkout
@@ -68,6 +69,8 @@ jobs:
             echo "core=$(has '^crates/hirahira_core/')"
             echo "web=$(has "$rust|^web/|^scripts/build-web\.sh$")"
             echo "amiga=$(has '^amiga/')"
+            # The pages are written from the game's data and describe the app's keys.
+            echo "site=$(has '^web/site/|^web/smoke/|^web/_headers$|^crates/hirahira_(site|core|game|garden)/|^crates/hirahira/src/(app|keyboard)\.rs$|^Makefile$')"
             echo "deps=$(has '(^|/)Cargo\.(toml|lock)$|^deny\.toml$')"
           } | tee -a "$GITHUB_OUTPUT"
 
@@ -229,6 +232,24 @@ jobs:
           path: web/dist
           retention-days: 7
 
+  # The website (plan docs/plans/site.md): the committed pages must be what the generator writes
+  # from the templates and the game's data.
+  site:
+    needs: changes
+    if: needs.changes.outputs.site == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Rust cache
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          # A pull request cannot read another pull request's cache: save it only on main.
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Pages up to date
+        run: make site-check
+
   # The Amiga 1200 version (ADR 0024): the Hunk executable is built in the amiga-gcc image pinned
   # by digest, then run in Copperline without a window, with the AROS ROM: the screen must show the
   # painting pixel for pixel, and the program must exit with 0 after a key.
@@ -272,7 +293,7 @@ jobs:
   # A new job must be added here too, or its result will not block the merge.
   ci-ok:
     if: always()
-    needs: [changes, lint, test, mutants-core, macos, web, amiga]
+    needs: [changes, lint, test, mutants-core, macos, web, site, amiga]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

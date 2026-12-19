@@ -15,7 +15,7 @@
   <meta property="og:title" content="HiraHira: a calm falling-blossom puzzle game">
   <meta property="og:description" content="Match blossoms, start chain reactions and drift through the four seasons of a Japanese garden. Free in your browser.">
   <meta property="og:url" content="https://hirahira.keepcalm.fun/">
-  <meta property="og:image" content="https://hirahira.keepcalm.fun/img/og-image.jpg">
+  <meta property="og:image" content="https://hirahira.keepcalm.fun/img/og-image.jpg?v=f5fd86dd796f">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
   <meta property="og:image:alt" content="A HiraHira board full of spring blossoms in front of a painted cherry tree.">
@@ -23,10 +23,10 @@
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="HiraHira: a calm falling-blossom puzzle game">
   <meta name="twitter:description" content="Match blossoms, start chain reactions and drift through the four seasons of a Japanese garden.">
-  <meta name="twitter:image" content="https://hirahira.keepcalm.fun/img/og-image.jpg">
+  <meta name="twitter:image" content="https://hirahira.keepcalm.fun/img/og-image.jpg?v=f5fd86dd796f">
 
-  <link rel="preload" as="font" href="/fonts/eb-garamond-latin.woff2" type="font/woff2" crossorigin>
-  <link rel="preload" as="image" href="/img/spring.webp" type="image/webp">
+  <link rel="preload" as="font" href="/fonts/eb-garamond-latin.woff2?v=8e56d6151896" type="font/woff2" crossorigin>
+  <link rel="preload" as="image" href="/img/spring.webp?v=23b0366c5832" imagesrcset="/img/spring-480.webp?v=46a310c94888 480w, /img/spring.webp?v=23b0366c5832 960w" imagesizes="(max-width: 880px) calc(100vw - 2.5rem), 600px" fetchpriority="high">
 
   <script type="application/ld+json">
   {
@@ -55,12 +55,7 @@
         "isAccessibleForFree": true,
         "offers": { "@type": "Offer", "price": "0", "priceCurrency": "EUR" },
         "image": "https://hirahira.keepcalm.fun/img/og-image.jpg",
-        "screenshot": [
-          "https://hirahira.keepcalm.fun/img/spring.webp",
-          "https://hirahira.keepcalm.fun/img/summer.webp",
-          "https://hirahira.keepcalm.fun/img/autumn.webp",
-          "https://hirahira.keepcalm.fun/img/winter.webp"
-        ],
+        "screenshot": ["https://hirahira.keepcalm.fun/img/spring.webp", "https://hirahira.keepcalm.fun/img/summer.webp", "https://hirahira.keepcalm.fun/img/autumn.webp", "https://hirahira.keepcalm.fun/img/winter.webp"],
         "potentialAction": { "@type": "PlayAction", "target": "https://hirahira.keepcalm.fun/play" }
       }
     ]
@@ -69,15 +64,15 @@
 
   <style>
     /* EB Garamond, the game's font (ADR 0021), subset to Latin by scripts/site-fonts.sh, for the
-       headings only: one weight, so nothing is synthesised. It is preloaded, and font-display: swap
-       never hides the text while it arrives. In the meantime a local serif scaled to Garamond's
-       width and height stands in, so the swap barely moves the layout. */
+       headings only: one weight, so nothing is synthesised. The landing page preloads it, and
+       font-display: swap never hides the text while it arrives. Until then a local serif scaled to
+       Garamond's width and height stands in, so the swap barely moves the layout. */
     @font-face {
       font-family: "EB Garamond";
       font-style: normal;
       font-weight: 400;
       font-display: swap;
-      src: url("/fonts/eb-garamond-latin.woff2") format("woff2");
+      src: url("/fonts/eb-garamond-latin.woff2?v=8e56d6151896") format("woff2");
       unicode-range: U+0000-00FF, U+0131, U+014C-014D, U+0152-0153, U+016A-016B, U+02BB-02BC, U+02C6,
         U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2212, U+2215, U+FEFF, U+FFFD;
     }
@@ -93,21 +88,31 @@
       --color-surface: oklch(95.4% 0.013 82);
       --color-surface-muted: oklch(91.8% 0.022 83);
       --color-surface-raised: oklch(98% 0.009 85);
+      --color-surface-night: oklch(27% 0.023 157);
+      --color-pond-deep: oklch(24.5% 0.035 215);
+      --color-pond-light: oklch(33% 0.045 205);
       --color-text-primary: oklch(28.7% 0.008 75);
       --color-text-secondary: oklch(46% 0.016 78);
+      --color-text-on-night: oklch(95.4% 0.013 82);
       --color-border: oklch(85.2% 0.03 83);
       --color-accent: oklch(55.6% 0.147 11);
       --color-accent-strong: oklch(47% 0.128 10);
       --color-accent-text: oklch(50% 0.15 11);
       --color-on-accent: oklch(100% 0 0);
       --color-focus: oklch(47% 0.128 10);
+      --color-focus-on-night: oklch(95.4% 0.013 82);
       --color-shadow: oklch(30% 0.03 60);
+      --color-shade: oklch(0% 0 0);
       --color-season-spring: oklch(50% 0.14 2);
       --color-season-summer: oklch(47% 0.1 140);
       --color-season-autumn: oklch(49% 0.13 45);
       --color-season-winter: oklch(47% 0.06 252);
+      --color-feedback-success: oklch(48% 0.11 150);
+      --color-feedback-error: oklch(50% 0.16 25);
+      --color-feedback-warning: oklch(52% 0.11 75);
       --serif: "EB Garamond", "EB Garamond fallback", Georgia, serif;
       --sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      --japanese: "Hiragino Mincho ProN", "Yu Mincho", "Noto Serif JP", serif;
     }
     * { box-sizing: border-box; }
     /* Smooth scrolling to the sections only for those who do not ask for less motion. */
@@ -130,6 +135,7 @@
     .skip-link:focus-visible { translate: 0 0; outline-offset: 2px; }
     img { max-width: 100%; height: auto; display: block; }
     a { color: var(--color-accent-strong); }
+    [lang="ja"] { font-family: var(--japanese); }
     h1, h2, h3, h4 { font-family: var(--serif); font-weight: 400; font-synthesis: none; line-height: 1.2; color: var(--color-text-primary); }
     h2 { font-size: clamp(1.9rem, 3.4vw, 2.6rem); margin: 0 0 0.4em; }
     h3 { font-size: 1.45rem; margin: 0 0 0.3em; }
@@ -140,8 +146,8 @@
 
     header.top { position: sticky; top: 0; z-index: 10; background: color-mix(in oklch, var(--color-surface), transparent 10%); backdrop-filter: blur(8px); border-bottom: 1px solid var(--color-border); }
     header.top .wrap { display: flex; align-items: center; gap: 1rem; min-height: 3.5rem; }
-    header.top .brand { font-family: var(--serif); font-size: 1.45rem; font-weight: 400; color: var(--color-text-primary); text-decoration: none; margin-right: auto; }
-    header.top .brand span { color: var(--color-accent-text); }
+    .brand { font-family: var(--serif); font-size: 1.45rem; color: var(--color-text-primary); text-decoration: none; margin-right: auto; }
+    .brand span { color: var(--color-accent-text); }
     /* The links: in a row on wide screens; on phones in a menu that opens from its button. The menu
        is a native popover: Esc and a tap outside close it, and the focus goes back to the button. */
     .menu-button {
@@ -168,17 +174,23 @@
       display: inline-flex; align-items: center; gap: 0.6rem;
       background: var(--color-accent); color: var(--color-on-accent); text-decoration: none; font-weight: 600;
       padding: 0.95rem 1.7rem; border-radius: 999px; font-size: 1.1rem;
-      box-shadow: 0 6px 18px color-mix(in oklch, var(--color-accent), transparent 72%); transition: background 0.2s, transform 0.2s;
+      box-shadow: 0 6px 18px color-mix(in oklch, var(--color-accent), transparent 72%);
     }
-    .button:hover { background: var(--color-accent-strong); transform: translateY(-1px); }
-    .button.small { padding: 0.5rem 1.1rem; font-size: 0.95rem; box-shadow: none; }
+    .button:hover { background: var(--color-accent-strong); }
+    .button.small { padding: 0.5rem 1.1rem; font-size: 0.95rem; box-shadow: none; min-height: 2.75rem; }
     .button svg { width: 1.1em; height: 1.1em; }
+    @media (prefers-reduced-motion: no-preference) {
+      .button { transition: background 0.2s, transform 0.2s; }
+      .button:hover { transform: translateY(-1px); }
+    }
 
+    footer { padding: 2.5rem 0; font-size: 0.88rem; color: var(--color-text-secondary); border-top: 1px solid var(--color-border); }
+    footer .wrap { display: flex; flex-wrap: wrap; gap: 0.6rem 1.6rem; justify-content: space-between; }
     .hero { padding-top: clamp(2.5rem, 6vw, 4.5rem); }
     .hero .wrap { display: grid; grid-template-columns: 1fr 1.15fr; gap: clamp(2rem, 5vw, 4rem); align-items: center; }
     @media (max-width: 880px) { .hero .wrap { grid-template-columns: 1fr; } }
-    .hero h1 { font-size: clamp(2.4rem, 5.5vw, 3.8rem); margin: 0 0 0.3em; }
-    .hero h1 .kana { display: block; font-size: 0.42em; letter-spacing: 0.3em; color: var(--color-accent-text); font-weight: 500; margin-bottom: 0.6em; }
+    .hero h1 { font-size: clamp(2.6rem, 6vw, 4.2rem); margin: 0 0 0.3em; }
+    .hero h1 .kana { display: block; font-size: 0.4em; letter-spacing: 0.3em; color: var(--color-accent-text); margin-bottom: 0.6em; }
     .hero .meta { margin-top: 1.1rem; font-size: 0.92rem; color: var(--color-text-secondary); }
     .hero figure { margin: 0; }
     .hero img { border-radius: 14px; box-shadow: 0 18px 50px color-mix(in oklch, var(--color-shadow), transparent 78%); }
@@ -192,40 +204,48 @@
     .steps li::before {
       content: counter(step); position: absolute; left: 0; top: 0.05rem;
       width: 2.1rem; height: 2.1rem; border-radius: 50%; background: var(--color-surface-muted); border: 1px solid var(--color-border);
-      display: grid; place-items: center; font-family: var(--serif); font-weight: 400; color: var(--color-accent);
+      display: grid; place-items: center; font-family: var(--serif); font-size: 1.15rem; color: var(--color-accent-text);
     }
     .two { display: grid; grid-template-columns: 1fr 1fr; gap: 2.5rem; margin-top: 2.5rem; }
     @media (max-width: 880px) { .two { grid-template-columns: 1fr; } }
+    .manual { margin-top: 2.5rem; }
     table { width: 100%; border-collapse: collapse; font-size: 0.97rem; }
+    caption { text-align: left; font-family: var(--serif); font-size: 1.45rem; line-height: 1.2; margin-bottom: 0.4rem; }
     th, td { text-align: left; padding: 0.55rem 0.6rem; border-bottom: 1px solid var(--color-border); vertical-align: top; }
-    th { font-weight: 600; color: var(--color-text-secondary); font-size: 0.85rem; text-transform: uppercase; letter-spacing: 0.06em; }
+    thead th { font-weight: 600; color: var(--color-text-secondary); font-size: 0.85rem; text-transform: uppercase; letter-spacing: 0.06em; }
+    tbody th { font-weight: 400; }
     kbd {
       font: 600 0.85rem/1 var(--sans); background: var(--color-surface-raised); border: 1px solid var(--color-border); border-bottom-width: 2px;
       border-radius: 6px; padding: 0.2rem 0.45rem; margin: 0 0.1rem; white-space: nowrap;
     }
     .note { font-size: 0.92rem; color: var(--color-text-secondary); margin-top: 1rem; }
 
+    .pond { display: grid; grid-template-columns: 1.1fr 1fr; gap: clamp(1.5rem, 4vw, 3rem); align-items: start; margin-top: 2.5rem; }
+    @media (max-width: 880px) { .pond { grid-template-columns: 1fr; } }
+    .pond figure { margin: 0; }
+    .pond img { border-radius: 12px; aspect-ratio: 16 / 9; object-fit: cover; background: var(--color-pond-deep); }
+    .pond figcaption { margin-top: 0.6rem; font-size: 0.92rem; color: var(--color-text-secondary); }
+
     .seasons-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 1.4rem; margin-top: 2rem; }
     .seasons-grid figure { margin: 0; }
     .seasons-grid img { border-radius: 10px; aspect-ratio: 3 / 2; object-fit: cover; }
     .seasons-grid figcaption { margin-top: 0.6rem; font-size: 0.95rem; color: var(--color-text-secondary); }
-    .seasons-grid figcaption strong { color: var(--color-text-primary); font-family: var(--serif); font-size: 1.1rem; display: block; }
+    .seasons-grid figcaption strong { color: var(--color-text-primary); font-family: var(--serif); font-weight: 400; font-size: 1.25rem; display: block; }
 
     .season { margin-top: 3.2rem; }
     .season-head { display: flex; align-items: baseline; gap: 0.8rem; flex-wrap: wrap; border-bottom: 2px solid var(--tone); padding-bottom: 0.5rem; margin-bottom: 1.6rem; }
-    .season-head h3 { font-size: 1.7rem; margin: 0; }
+    .season-head h3 { font-size: 1.9rem; margin: 0; }
     .season-head .jp { color: var(--tone); font-size: 1.3rem; }
     .season-head p { margin: 0; color: var(--color-text-secondary); flex-basis: 100%; }
     .flowers { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 1.3rem; }
     .flower { display: grid; grid-template-columns: 104px 1fr; gap: 1rem; background: var(--color-surface-raised); border: 1px solid var(--color-border); border-radius: 12px; padding: 1rem; }
-    .flower img { width: 104px; height: 104px; border-radius: 10px; }
-    .flower h4 { margin: 0; font-size: 1.35rem; }
-    .flower h4 .kanji { font-weight: 400; color: var(--color-text-secondary); margin-left: 0.35rem; font-size: 1rem; }
+    .flower img { width: 104px; height: 104px; }
+    .flower h4 { margin: 0; font-size: 1.4rem; }
+    .flower h4 .kanji { color: var(--color-text-secondary); margin-left: 0.35rem; font-size: 1rem; }
     .flower .en { margin: 0.1rem 0 0.35rem; font-size: 0.9rem; color: var(--color-text-secondary); }
     .flower .en i { white-space: nowrap; }
     .flower .bloom { display: inline-block; font-size: 0.8rem; font-weight: 600; letter-spacing: 0.03em; color: var(--tone); background: color-mix(in oklch, var(--tone) 12%, transparent); padding: 0.15rem 0.55rem; border-radius: 999px; margin-bottom: 0.45rem; }
     .flower p { margin: 0; font-size: 0.95rem; }
-    .slot { font-size: 0.78rem; color: var(--color-text-secondary); }
     @media (max-width: 420px) { .flowers { grid-template-columns: 1fr; } .flower { grid-template-columns: 80px 1fr; } .flower img { width: 80px; height: 80px; } }
 
     .faq dl { margin: 2rem 0 0; display: grid; gap: 1.4rem; max-width: 50rem; }
@@ -234,9 +254,6 @@
 
     .cta-band { text-align: center; background: var(--color-surface-muted); }
     .cta-band p { color: var(--color-text-secondary); margin: 0 auto 1.6rem; max-width: 36rem; }
-
-    footer { padding: 2.5rem 0; font-size: 0.88rem; color: var(--color-text-secondary); border-top: 1px solid var(--color-border); }
-    footer .wrap { display: flex; flex-wrap: wrap; gap: 0.6rem 1.6rem; justify-content: space-between; }
   </style>
 </head>
 <body>
@@ -250,10 +267,11 @@
       <button class="menu-button" type="button" popovertarget="site-menu">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M4 7h16M4 12h16M4 17h16"/></svg>Menu</button>
       <ul id="site-menu" popover>
-        <li><a href="#how-to-play">How to play</a></li>
-        <li><a href="#seasons">Seasons</a></li>
-        <li><a href="#flowers">Flowers</a></li>
-        <li><a href="#faq">FAQ</a></li>
+        <li><a href="/#how-to-play">How to play</a></li>
+        <li><a href="/#pond">The pond</a></li>
+        <li><a href="/#seasons">Seasons</a></li>
+        <li><a href="/#flowers">Flowers</a></li>
+        <li><a href="/#faq">FAQ</a></li>
       </ul>
     </nav>
     <a class="button small" href="/play">Play</a>
@@ -270,10 +288,10 @@
         <p><a class="button" href="/play">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M8 5.5v13l10.5-6.5z"/></svg>
           Play free in your browser</a></p>
-        <p class="meta">No download, no sign-up. Keyboard or touch screen · Browser with WebGPU.</p>
+        <p class="meta">No download, no sign-up. Keyboard, mouse or touch screen · Browser with WebGPU.</p>
       </div>
       <figure>
-        <img src="/img/spring.webp" width="960" height="640" alt="The HiraHira board in spring: forsythia, nemophila, peonies, Japanese andromeda, cherry blossoms and wisteria filling the board, in front of a painted garden with a stone lantern and a cherry tree." fetchpriority="high">
+        <img src="/img/spring.webp?v=23b0366c5832" srcset="/img/spring-480.webp?v=46a310c94888 480w, /img/spring.webp?v=23b0366c5832 960w" sizes="(max-width: 880px) calc(100vw - 2.5rem), 600px" width="960" height="640" alt="The HiraHira board in spring: forsythia, nemophila, peonies, Japanese andromeda, cherry blossoms and wisteria filling the board, in front of a painted garden with a stone lantern and a cherry tree." fetchpriority="high">
       </figure>
     </div>
   </section>
@@ -281,7 +299,7 @@
   <section id="about">
     <div class="wrap">
       <h2>What is HiraHira?</h2>
-      <p class="lead"><span lang="ja">Hira hira</span> (ひらひら) is a Japanese word for the way light, thin things flutter, like petals drifting down. HiraHira is a falling-block puzzle game in the tradition of match-four puzzlers, made to be played slowly: hand-drawn vector flowers, a painted garden that changes with the seasons, and generative music that follows your play.</p>
+      <p class="lead"><span lang="ja">Hira hira</span> (<span lang="ja">ひらひら</span>) is a Japanese word for the way light, thin things flutter, like petals drifting down. HiraHira is a falling-block puzzle game in the tradition of match-four puzzlers, made to be played slowly: hand-drawn vector flowers, a painted garden that changes with the seasons, and generative music that follows your play.</p>
       <div class="points">
         <div><h3>Relaxing by design</h3><p>There is no game over. When the field fills up, a gust of wind sweeps it clean and a new season begins.</p></div>
         <div><h3>Easy to learn, deep to master</h3><p>Matching four is simple. Planning chains, where one clear sets off the next, is where the craft begins.</p></div>
@@ -300,42 +318,25 @@
         <li><strong>Move and rotate the pair</strong> before it lands. Soft drop it when you know where it belongs.</li>
         <li><strong>Connect four or more blossoms of the same kind</strong>, side by side or stacked, and they scatter in the wind.</li>
         <li><strong>Blossoms above fall</strong> into the gaps. If they form a new group, that is a <em>chain</em>, and every link scores more than the last.</li>
-        <li><strong>Watch for frosted buds.</strong> Every few pairs, icy buds drop in. They never match, but they melt when a group clears right next to them.</li>
+        <li><strong>Watch for frosted buds.</strong> Every 15 pairs, icy buds drop in. They never match, but they melt when a group clears right next to them.</li>
         <li><strong>The seasons turn.</strong> After ten clears (a whole chain counts as one) the garden moves on to the next season, with new flowers, colours and sounds. If the field fills to the top, a gust sweeps it and the next season begins.</li>
       </ol>
 
-      <div class="two">
-        <div>
-          <h3>Controls</h3>
-          <table>
-            <thead><tr><th>Action</th><th>Keys</th><th>Touch</th></tr></thead>
-            <tbody>
-              <tr><td>Move left / right</td><td><kbd>←</kbd> <kbd>→</kbd> or <kbd>A</kbd> <kbd>D</kbd></td><td>Drag sideways: one column for each cell your finger travels</td></tr>
-              <tr><td>Rotate clockwise</td><td><kbd>↑</kbd> or <kbd>X</kbd></td><td>Tap anywhere</td></tr>
-              <tr><td>Rotate anticlockwise</td><td><kbd>Z</kbd></td><td>Tap with two fingers</td></tr>
-              <tr><td>Drop faster</td><td><kbd>↓</kbd> or <kbd>S</kbd></td><td>Drag down and hold</td></tr>
-              <tr><td>Open the menu, or go back to the game</td><td><kbd>Esc</kbd></td><td>Touch and hold still for a moment</td></tr>
-              <tr><td>Sound on / off</td><td><kbd>M</kbd></td><td></td></tr>
-              <tr><td>Pause and resume: the garden fades to grey and keeps breathing</td><td><kbd>P</kbd></td><td>Pauses by itself when you leave the page; tap to resume</td></tr>
-              <tr><td>Quit: a small scroll asks first, <kbd>Y</kbd> or <kbd>Enter</kbd> to leave, <kbd>N</kbd> or <kbd>Esc</kbd> to stay; you come back to this page</td><td><kbd>Q</kbd></td><td></td></tr>
-            </tbody>
-          </table>
-        </div>
-        <div>
-          <h3>The menu</h3>
-          <p>The game opens on a hanging scroll, written in ink. Each row has its name, its value and a picture beneath:</p>
-          <table>
-            <thead><tr><th>Row</th><th>What it shows</th><th>Touch</th></tr></thead>
-            <tbody>
-              <tr><td><strong>Blossoms</strong> in play, from 2 (gentle) to 6 (demanding)</td><td>the six flowers of the season, open if in play, closed buds if not</td><td>Tap a flower: it becomes the last in play</td></tr>
-              <tr><td><strong>Pace</strong>, five levels from <em>Breeze</em> to <em>Storm</em></td><td>a petal falling down a column, and one to five leaves</td><td>Tap a leaf</td></tr>
-              <tr><td><strong>Ambience</strong> on / off</td><td>a little bird on a branch, asleep when the ambience is off</td><td>Tap the bird or the value</td></tr>
-              <tr><td><strong>Sound</strong> on / off, like <kbd>M</kbd></td><td></td><td>Tap the value</td></tr>
-              <tr><td><strong>Play</strong></td><td>a pair of blossoms dropping</td><td>Tap the word or the pair</td></tr>
-            </tbody>
-          </table>
-          <p class="note"><kbd>↑</kbd> <kbd>↓</kbd> choose a row, <kbd>←</kbd> <kbd>→</kbd> change it, <kbd>Enter</kbd> or <kbd>Space</kbd> on Play plays, <kbd>Esc</kbd> goes back to the game. With a mouse, point at a row to choose it and click what you want. On a touch screen, tap what you want, or the ‹ › beside a value; touch and hold still for a moment during a game to open the menu. Changing the blossoms or the pace starts a new game. Your choices are remembered the next time you play.</p>
-        </div>
+      <div class="manual">
+        <table>
+          <caption>Controls in the game</caption>
+          <thead><tr><th scope="col">Action</th><th scope="col">Keys</th><th scope="col">Touch</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">Move left / right</th><td><kbd>←</kbd> <kbd>→</kbd> or <kbd>A</kbd> <kbd>D</kbd></td><td>Drag sideways: one column for each cell your finger travels</td></tr>
+            <tr><th scope="row">Rotate clockwise</th><td><kbd>↑</kbd> or <kbd>X</kbd></td><td>Tap anywhere</td></tr>
+            <tr><th scope="row">Rotate anticlockwise</th><td><kbd>Z</kbd></td><td>Tap with two fingers</td></tr>
+            <tr><th scope="row">Drop faster</th><td><kbd>↓</kbd> or <kbd>S</kbd></td><td>Drag down and hold</td></tr>
+            <tr><th scope="row">Open the menu, or go back to the game</th><td><kbd>Esc</kbd></td><td>Touch and hold still for a moment</td></tr>
+            <tr><th scope="row">Pause and resume: the garden fades to grey and keeps breathing</th><td><kbd>P</kbd></td><td>Pauses by itself when you leave the page; tap to resume</td></tr>
+            <tr><th scope="row">Sound on / off</th><td><kbd>M</kbd></td><td></td></tr>
+            <tr><th scope="row">Quit: a small scroll asks first, Y or Enter to leave, N or Esc to stay; you come back to the landing page</th><td><kbd>Q</kbd></td><td></td></tr>
+          </tbody>
+        </table>
       </div>
 
       <div class="two">
@@ -358,20 +359,59 @@
           </ul>
         </div>
       </div>
+    </div>
+  </section>
 
-      <p style="margin-top:2.5rem"><a class="button" href="/play">Start a game</a></p>
+  <section id="pond">
+    <div class="wrap">
+      <h2>The title pond</h2>
+      <p class="lead">The game opens on a koi pond at dusk. Three petals float on the water: <strong>Play</strong> starts the game, <strong>Settings</strong> unrolls the menu in front of the pond and <strong>Quit</strong> asks before leaving. The chosen petal glows in slow ripples, and a koi swims over to nudge it.</p>
+      <div class="pond">
+        <figure>
+          <img src="/img/pond.webp?v=b8fd59fa3fed" srcset="/img/pond-480.webp?v=7c8d050e170c 480w, /img/pond.webp?v=b8fd59fa3fed 960w" sizes="(max-width: 880px) calc(100vw - 2.5rem), 600px" width="960" height="540" loading="lazy" alt="The title screen: a deep teal koi pond with lily pads, drifting sakura petals and the word HiraHira, with three large petals floating on the water, Play, Settings and Quit, and koi swimming beneath them.">
+          <figcaption>The pond is drawn by the game as it runs: no image is downloaded for it.</figcaption>
+        </figure>
+        <table>
+          <caption>On the pond</caption>
+          <thead><tr><th scope="col">Action</th><th scope="col">Keys</th><th scope="col">Mouse or touch</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">Choose a petal</th><td><kbd>↑</kbd> <kbd>↓</kbd> or <kbd>W</kbd> <kbd>S</kbd> or <kbd>←</kbd> <kbd>→</kbd></td><td>Point at it</td></tr>
+            <tr><th scope="row">Take the chosen petal: Play, Settings or Quit</th><td><kbd>Enter</kbd> or <kbd>Space</kbd></td><td>Click it, or tap it</td></tr>
+            <tr><th scope="row">Back from the settings to the pond</th><td><kbd>Esc</kbd></td><td></td></tr>
+            <tr><th scope="row">Sound on / off</th><td><kbd>M</kbd></td><td></td></tr>
+            <tr><th scope="row">Quit: a small scroll asks first, Y or Enter to leave, N or Esc to stay; you come back to the landing page</th><td><kbd>Q</kbd></td><td></td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="manual">
+        <table>
+          <caption>The menu</caption>
+          <thead><tr><th scope="col">Row</th><th scope="col">What it shows</th><th scope="col">Touch</th></tr></thead>
+          <tbody>
+            <tr><th scope="row"><strong>Blossoms</strong> in play, from 2 (gentle) to 6 (demanding)</th><td>the six flowers of the season, open if in play, closed buds if not</td><td>Tap a flower: it becomes the last in play</td></tr>
+            <tr><th scope="row"><strong>Pace</strong>, five levels from <em>Breeze</em> to <em>Storm</em></th><td>a petal falling down a column, and one to five leaves</td><td>Tap a leaf</td></tr>
+            <tr><th scope="row"><strong>Ambience</strong> on / off</th><td>a little bird on a branch, asleep when the ambience is off</td><td>Tap the bird or the value</td></tr>
+            <tr><th scope="row"><strong>Sound</strong> on / off, like <kbd>M</kbd></th><td></td><td>Tap the value</td></tr>
+            <tr><th scope="row"><strong>Play</strong></th><td>a pair of blossoms dropping</td><td>Tap the word or the pair</td></tr>
+          </tbody>
+        </table>
+        <p class="note">Settings on the pond unrolls the menu, a hanging scroll written in ink; during a game <kbd>Esc</kbd> opens it too, and pauses. In the menu, <kbd>↑</kbd> <kbd>↓</kbd> or <kbd>W</kbd> <kbd>S</kbd>: choose a row; <kbd>←</kbd> <kbd>→</kbd> or <kbd>A</kbd> <kbd>D</kbd>: change its value; <kbd>Enter</kbd> or <kbd>Space</kbd>: play, from the Play row; switch Ambience or Sound; <kbd>Esc</kbd>: go back to the game, or to the pond. Changing the blossoms or the pace starts a new game. Your choices are remembered the next time you play.</p>
+      </div>
+
+      <p><a class="button" href="/play">Start a game</a></p>
     </div>
   </section>
 
   <section id="seasons">
     <div class="wrap">
       <h2>Four seasons in a Japanese garden</h2>
-      <p class="lead">The garden behind the board changes with the season, and so do the flowers, the light and the music. Spring plays in a bright major key; winter turns to a soft minor, with sleigh-like bells as the snow begins.</p>
+      <p class="lead">The garden behind the board changes with the season, and so do the flowers, the light and the music. The game starts in today's real season: in December the garden is in winter. Spring plays in a bright major key; winter turns to a soft minor, with sleigh-like bells as the snow begins.</p>
       <div class="seasons-grid">
-        <figure><img src="/img/spring.webp" width="960" height="640" loading="lazy" alt="HiraHira in spring, with cherry trees and a stone lantern."><figcaption><strong>Spring · 春 haru</strong>Cherry blossom, wisteria and birdsong.</figcaption></figure>
-        <figure><img src="/img/summer.webp" width="960" height="640" loading="lazy" alt="HiraHira in summer, with green trees and a pond."><figcaption><strong>Summer · 夏 natsu</strong>Lotus, hydrangea and the hum of cicadas.</figcaption></figure>
-        <figure><img src="/img/autumn.webp" width="960" height="640" loading="lazy" alt="HiraHira in autumn, with red maples."><figcaption><strong>Autumn · 秋 aki</strong>Chrysanthemum, cosmos and crickets at dusk.</figcaption></figure>
-        <figure><img src="/img/winter.webp" width="960" height="640" loading="lazy" alt="HiraHira in winter, with snow on the garden."><figcaption><strong>Winter · 冬 fuyu</strong>Plum, narcissus and wind over the snow.</figcaption></figure>
+        <figure><img src="/img/spring.webp?v=23b0366c5832" srcset="/img/spring-480.webp?v=46a310c94888 480w, /img/spring.webp?v=23b0366c5832 960w" sizes="(max-width: 600px) calc(100vw - 2.5rem), (max-width: 1160px) calc(50vw - 2rem), 270px" width="960" height="640" loading="lazy" alt="HiraHira in spring, with cherry trees and a stone lantern."><figcaption><strong>Spring · <span lang="ja">春</span> haru</strong>Cherry blossom, wisteria and birdsong.</figcaption></figure>
+        <figure><img src="/img/summer.webp?v=1685f46ef5e6" srcset="/img/summer-480.webp?v=8f61ff625b78 480w, /img/summer.webp?v=1685f46ef5e6 960w" sizes="(max-width: 600px) calc(100vw - 2.5rem), (max-width: 1160px) calc(50vw - 2rem), 270px" width="960" height="640" loading="lazy" alt="HiraHira in summer, with green trees and a pond."><figcaption><strong>Summer · <span lang="ja">夏</span> natsu</strong>Lotus, hydrangea and the hum of cicadas.</figcaption></figure>
+        <figure><img src="/img/autumn.webp?v=1f17683a4cb6" srcset="/img/autumn-480.webp?v=f9fdf5042751 480w, /img/autumn.webp?v=1f17683a4cb6 960w" sizes="(max-width: 600px) calc(100vw - 2.5rem), (max-width: 1160px) calc(50vw - 2rem), 270px" width="960" height="640" loading="lazy" alt="HiraHira in autumn, with red maples."><figcaption><strong>Autumn · <span lang="ja">秋</span> aki</strong>Chrysanthemum, cosmos and crickets at dusk.</figcaption></figure>
+        <figure><img src="/img/winter.webp?v=896138e61134" srcset="/img/winter-480.webp?v=2d8f9a8761ee 480w, /img/winter.webp?v=896138e61134 960w" sizes="(max-width: 600px) calc(100vw - 2.5rem), (max-width: 1160px) calc(50vw - 2rem), 270px" width="960" height="640" loading="lazy" alt="HiraHira in winter, with snow on the garden."><figcaption><strong>Winter · <span lang="ja">冬</span> fuyu</strong>Plum, narcissus and wind over the snow.</figcaption></figure>
       </div>
     </div>
   </section>
@@ -379,8 +419,7 @@
   <section id="flowers">
     <div class="wrap">
       <h2>The flowers of HiraHira</h2>
-      <p class="lead">Every flower in the game is a real plant grown in Japan, drawn in the season it is at its best. Each season has six, always in the same order of colour: yellow, blue, crimson, white, pink and purple. With fewer kinds in play, the first ones in that order are used.</p>
-
+      <p class="lead">Every flower in the game is a real plant grown in Japan, drawn in the season it is at its best. Each season has six, always in the same order of colour: yellow, blue, crimson, white, pink and violet. With fewer kinds in play, the first ones in that order are used.</p>
       <div class="season" style="--tone: var(--color-season-spring)">
         <div class="season-head">
           <h3>Spring</h3><span class="jp" lang="ja">春</span>
@@ -388,34 +427,34 @@
         </div>
         <div class="flowers">
           <article class="flower">
-            <img src="/img/flowers/rengyo.webp" width="240" height="240" loading="lazy" alt="Yellow four-lobed forsythia flower.">
+            <img src="/img/flowers/rengyo.svg?v=5a7ace79f72a" width="104" height="104" loading="lazy" alt="Yellow four-lobed forsythia flower.">
             <div>
               <h4>Rengyō <span class="kanji" lang="ja">連翹</span></h4>
-              <p class="en">Weeping forsythia · <i>Forsythia suspensa</i></p>
+              <p class="en">Forsythia · <i>Forsythia suspensa</i></p>
               <span class="bloom">March – April</span>
               <p>Bright yellow, four-lobed flowers that cover the bare branches before the leaves appear: one of the first signals that spring has arrived. It came to Japan from China long ago, prized both as a garden shrub and in traditional medicine.</p>
             </div>
           </article>
           <article class="flower">
-            <img src="/img/flowers/nemophila.webp" width="240" height="240" loading="lazy" alt="Sky-blue nemophila flower with a white, speckled eye.">
+            <img src="/img/flowers/nemofira.svg?v=79cdf97c9784" width="104" height="104" loading="lazy" alt="Sky-blue nemophila flower with a white, speckled eye.">
             <div>
               <h4>Nemofira <span class="kanji" lang="ja">ネモフィラ</span></h4>
-              <p class="en">Baby blue eyes · <i>Nemophila menziesii</i></p>
+              <p class="en">Nemophila · <i>Nemophila menziesii</i></p>
               <span class="bloom">April – May</span>
               <p>A small wildflower from California and western North America, with sky-blue petals and a white, speckled eye. In Japan it is best known from Hitachi Seaside Park in Ibaraki, where it turns Miharashi Hill entirely blue in mid to late April.</p>
             </div>
           </article>
           <article class="flower">
-            <img src="/img/flowers/botan.webp" width="240" height="240" loading="lazy" alt="Full, crimson double tree peony.">
+            <img src="/img/flowers/botan.svg?v=16f5925aff44" width="104" height="104" loading="lazy" alt="Full, crimson double tree peony.">
             <div>
               <h4>Botan <span class="kanji" lang="ja">牡丹</span></h4>
-              <p class="en">Tree peony · <i>Paeonia × suffruticosa</i></p>
+              <p class="en">Tree peony · <i>Paeonia suffruticosa</i></p>
               <span class="bloom">April – May</span>
               <p>Known in China as the “king of flowers”, the tree peony arrived from China more than a thousand years ago and became a classic motif of kimono and painted sliding doors. Temples such as Hase-dera in Nara Prefecture are famous for their peony gardens.</p>
             </div>
           </article>
           <article class="flower">
-            <img src="/img/flowers/asebi.webp" width="240" height="240" loading="lazy" alt="Hanging white bell-shaped flowers of Japanese andromeda.">
+            <img src="/img/flowers/asebi.svg?v=7f3650117dad" width="104" height="104" loading="lazy" alt="Hanging white bell-shaped flowers of Japanese andromeda.">
             <div>
               <h4>Asebi <span class="kanji" lang="ja">馬酔木</span></h4>
               <p class="en">Japanese andromeda · <i>Pieris japonica</i></p>
@@ -424,19 +463,19 @@
             </div>
           </article>
           <article class="flower">
-            <img src="/img/flowers/sakura.webp" width="240" height="240" loading="lazy" alt="Pink five-petalled cherry blossom.">
+            <img src="/img/flowers/sakura.svg?v=b322116dc23a" width="104" height="104" loading="lazy" alt="Pink five-petalled cherry blossom.">
             <div>
               <h4>Sakura <span class="kanji" lang="ja">桜</span></h4>
-              <p class="en">Cherry blossom, Somei-yoshino · <i>Prunus × yedoensis</i> ‘Somei-yoshino’</p>
+              <p class="en">Somei-yoshino cherry · <i>Prunus</i> × <i>yedoensis</i></p>
               <span class="bloom">Late March – April</span>
               <p>Often called the national flower of Japan, though none is official. Somei-yoshino, the most planted cherry, is traditionally credited to the gardeners of Somei village, now part of Tokyo, around the end of the Edo period. Its peak lasts only about a week, and the whole country follows the “cherry blossom front” on the news to plan <i>hanami</i>, picnics under the trees.</p>
             </div>
           </article>
           <article class="flower">
-            <img src="/img/flowers/fuji.webp" width="240" height="240" loading="lazy" alt="Long hanging cluster of purple wisteria.">
+            <img src="/img/flowers/fuji.svg?v=37eee9e0472f" width="104" height="104" loading="lazy" alt="Long hanging cluster of purple wisteria.">
             <div>
               <h4>Fuji <span class="kanji" lang="ja">藤</span></h4>
-              <p class="en">Japanese wisteria · <i>Wisteria floribunda</i></p>
+              <p class="en">Wisteria · <i>Wisteria floribunda</i></p>
               <span class="bloom">April – May</span>
               <p>A native climbing vine with fragrant clusters that, in some varieties, hang longer than a metre. It is trained over wooden trellises, <i>fujidana</i>, to form shady canopies of hanging flowers; the great wisteria of Ashikaga Flower Park, dating back to the 1860s, draws crowds every spring.</p>
             </div>
@@ -451,7 +490,7 @@
         </div>
         <div class="flowers">
           <article class="flower">
-            <img src="/img/flowers/himawari.webp" width="240" height="240" loading="lazy" alt="Sunflower with yellow rays and a brown centre.">
+            <img src="/img/flowers/himawari.svg?v=e9bcc54637dd" width="104" height="104" loading="lazy" alt="Sunflower with yellow rays and a brown centre.">
             <div>
               <h4>Himawari <span class="kanji" lang="ja">向日葵</span></h4>
               <p class="en">Sunflower · <i>Helianthus annuus</i></p>
@@ -460,7 +499,7 @@
             </div>
           </article>
           <article class="flower">
-            <img src="/img/flowers/ajisai.webp" width="240" height="240" loading="lazy" alt="Round blue hydrangea flower head.">
+            <img src="/img/flowers/ajisai.svg?v=b2e303d35369" width="104" height="104" loading="lazy" alt="Round blue hydrangea flower head.">
             <div>
               <h4>Ajisai <span class="kanji" lang="ja">紫陽花</span></h4>
               <p class="en">Hydrangea · <i>Hydrangea macrophylla</i></p>
@@ -469,7 +508,7 @@
             </div>
           </article>
           <article class="flower">
-            <img src="/img/flowers/sarusuberi.webp" width="240" height="240" loading="lazy" alt="Upright crimson cluster of crape myrtle flowers.">
+            <img src="/img/flowers/sarusuberi.svg?v=6c138150283d" width="104" height="104" loading="lazy" alt="Upright crimson cluster of crape myrtle flowers.">
             <div>
               <h4>Sarusuberi <span class="kanji" lang="ja">百日紅</span></h4>
               <p class="en">Crape myrtle · <i>Lagerstroemia indica</i></p>
@@ -478,7 +517,7 @@
             </div>
           </article>
           <article class="flower">
-            <img src="/img/flowers/kuchinashi.webp" width="240" height="240" loading="lazy" alt="Creamy white double gardenia.">
+            <img src="/img/flowers/kuchinashi.svg?v=1ba309148283" width="104" height="104" loading="lazy" alt="Creamy white double gardenia.">
             <div>
               <h4>Kuchinashi <span class="kanji" lang="ja">梔子</span></h4>
               <p class="en">Gardenia · <i>Gardenia jasminoides</i></p>
@@ -487,16 +526,16 @@
             </div>
           </article>
           <article class="flower">
-            <img src="/img/flowers/hasu.webp" width="240" height="240" loading="lazy" alt="Pink lotus flower seen from the side.">
+            <img src="/img/flowers/hasu.svg?v=00735de3e5c1" width="104" height="104" loading="lazy" alt="Pink lotus flower seen from the side.">
             <div>
               <h4>Hasu <span class="kanji" lang="ja">蓮</span></h4>
-              <p class="en">Sacred lotus · <i>Nelumbo nucifera</i></p>
+              <p class="en">Lotus · <i>Nelumbo nucifera</i></p>
               <span class="bloom">July – August</span>
               <p>Rising spotless from muddy ponds, the lotus is a symbol of purity in Buddhism. Each flower lasts about four days, opening at dawn and closing again by midday, so lotus ponds are best visited early in the morning.</p>
             </div>
           </article>
           <article class="flower">
-            <img src="/img/flowers/hanashobu.webp" width="240" height="240" loading="lazy" alt="Purple Japanese iris with yellow markings.">
+            <img src="/img/flowers/hanashobu.svg?v=9f99357ce9a5" width="104" height="104" loading="lazy" alt="Purple Japanese iris with yellow markings.">
             <div>
               <h4>Hanashōbu <span class="kanji" lang="ja">花菖蒲</span></h4>
               <p class="en">Japanese iris · <i>Iris ensata</i></p>
@@ -514,25 +553,25 @@
         </div>
         <div class="flowers">
           <article class="flower">
-            <img src="/img/flowers/kiku.webp" width="240" height="240" loading="lazy" alt="Round golden chrysanthemum.">
+            <img src="/img/flowers/kiku.svg?v=1427c586eccb" width="104" height="104" loading="lazy" alt="Round golden chrysanthemum.">
             <div>
               <h4>Kiku <span class="kanji" lang="ja">菊</span></h4>
-              <p class="en">Chrysanthemum · <i>Chrysanthemum × morifolium</i></p>
+              <p class="en">Chrysanthemum · <i>Chrysanthemum</i> × <i>morifolium</i></p>
               <span class="bloom">October – November</span>
               <p>The flower of autumn and of the imperial house, whose crest is a sixteen-petalled double chrysanthemum. Growers still compete at autumn chrysanthemum shows with blooms grown and trained for a whole year.</p>
             </div>
           </article>
           <article class="flower">
-            <img src="/img/flowers/rindo.webp" width="240" height="240" loading="lazy" alt="Three upright blue gentian bells.">
+            <img src="/img/flowers/rindo.svg?v=bfdebec207c5" width="104" height="104" loading="lazy" alt="Three upright blue gentian bells.">
             <div>
               <h4>Rindō <span class="kanji" lang="ja">竜胆</span></h4>
-              <p class="en">Japanese gentian · <i>Gentiana scabra</i></p>
+              <p class="en">Gentian · <i>Gentiana scabra</i></p>
               <span class="bloom">September – November</span>
               <p>Blue-violet bells that open in the sun and close again when the sky turns grey. The name, “dragon’s gall”, comes from the Chinese name of its bitter root, used in traditional medicine: one explanation is that its bitterness was likened to a dragon’s gall rather than a bear’s.</p>
             </div>
           </article>
           <article class="flower">
-            <img src="/img/flowers/higanbana.webp" width="240" height="240" loading="lazy" alt="Red spider lily with long curling stamens.">
+            <img src="/img/flowers/higanbana.svg?v=751ab7b2091c" width="104" height="104" loading="lazy" alt="Red spider lily with long curling stamens.">
             <div>
               <h4>Higanbana <span class="kanji" lang="ja">彼岸花</span></h4>
               <p class="en">Red spider lily · <i>Lycoris radiata</i></p>
@@ -541,25 +580,25 @@
             </div>
           </article>
           <article class="flower">
-            <img src="/img/flowers/shumeigiku.webp" width="240" height="240" loading="lazy" alt="White Japanese anemone with a yellow centre.">
+            <img src="/img/flowers/shumeigiku.svg?v=4c13c146d6b0" width="104" height="104" loading="lazy" alt="White Japanese anemone with a yellow centre.">
             <div>
               <h4>Shūmeigiku <span class="kanji" lang="ja">秋明菊</span></h4>
-              <p class="en">Japanese anemone · <i>Eriocapitella japonica</i> (syn. <i>Anemone hupehensis</i> var. <i>japonica</i>)</p>
+              <p class="en">Japanese anemone · <i>Anemone hupehensis</i> var. <i>japonica</i></p>
               <span class="bloom">September – October</span>
               <p>Despite its name, “autumn-bright chrysanthemum”, it is an anemone. Long ago it came from China and ran wild; it was common around Kibune, north of Kyoto, and is also called <i>kibunegiku</i>. The original is rosy purple; the white form drawn here is a garden variety.</p>
             </div>
           </article>
           <article class="flower">
-            <img src="/img/flowers/kosumosu.webp" width="240" height="240" loading="lazy" alt="Pink cosmos flower with a golden centre.">
+            <img src="/img/flowers/kosumosu.svg?v=6dc5a8e8adbb" width="104" height="104" loading="lazy" alt="Pink cosmos flower with a golden centre.">
             <div>
               <h4>Kosumosu <span class="kanji" lang="ja">コスモス</span></h4>
-              <p class="en">Garden cosmos · <i>Cosmos bipinnatus</i></p>
+              <p class="en">Cosmos · <i>Cosmos bipinnatus</i></p>
               <span class="bloom">September – October</span>
               <p>A Mexican flower that reached Japan in the late 19th century and is also called <i>akizakura</i>, “autumn cherry blossom”. Whole hillsides of swaying cosmos are a favourite autumn outing.</p>
             </div>
           </article>
           <article class="flower">
-            <img src="/img/flowers/hagi.webp" width="240" height="240" loading="lazy" alt="Arching branch of small purple bush clover flowers.">
+            <img src="/img/flowers/hagi.svg?v=75a8f7a643f4" width="104" height="104" loading="lazy" alt="Arching branch of small purple bush clover flowers.">
             <div>
               <h4>Hagi <span class="kanji" lang="ja">萩</span></h4>
               <p class="en">Bush clover · <i>Lespedeza</i></p>
@@ -577,16 +616,16 @@
         </div>
         <div class="flowers">
           <article class="flower">
-            <img src="/img/flowers/fukujuso.webp" width="240" height="240" loading="lazy" alt="Cup-shaped yellow Amur adonis flower.">
+            <img src="/img/flowers/fukujuso.svg?v=7a0431f3b9d5" width="104" height="104" loading="lazy" alt="Cup-shaped yellow adonis flower.">
             <div>
               <h4>Fukujusō <span class="kanji" lang="ja">福寿草</span></h4>
-              <p class="en">Amur adonis · <i>Adonis ramosa</i></p>
+              <p class="en">Pheasant's eye · <i>Adonis ramosa</i></p>
               <span class="bloom">January – March</span>
               <p>Its name means “fortune and long life”, and since the Edo period it has been a classic flower for the New Year. The glossy golden cups open only in sunshine and turn to follow it, warming their centre and drawing the first insects of the year.</p>
             </div>
           </article>
           <article class="flower">
-            <img src="/img/flowers/ryu-no-tama.webp" width="240" height="240" loading="lazy" alt="Cluster of deep blue mondo grass berries among thin leaves.">
+            <img src="/img/flowers/ryu-no-tama.svg?v=fff31d0f422b" width="104" height="104" loading="lazy" alt="Cluster of deep blue mondo grass berries among thin leaves.">
             <div>
               <h4>Ryū no tama <span class="kanji" lang="ja">竜の玉</span></h4>
               <p class="en">Mondo grass berries · <i>Ophiopogon japonicus</i></p>
@@ -595,25 +634,25 @@
             </div>
           </article>
           <article class="flower">
-            <img src="/img/flowers/kantsubaki.webp" width="240" height="240" loading="lazy" alt="Full red winter camellia.">
+            <img src="/img/flowers/kantsubaki.svg?v=88019c922cfb" width="104" height="104" loading="lazy" alt="Full red winter camellia.">
             <div>
               <h4>Kantsubaki <span class="kanji" lang="ja">寒椿</span></h4>
-              <p class="en">Winter camellia · <i>Camellia hiemalis</i></p>
+              <p class="en">Winter camellia · <i>Camellia sasanqua</i> × <i>japonica</i></p>
               <span class="bloom">December – February</span>
               <p>A low camellia that blooms in the coldest months, deep pink to red against the snow. Unlike the spring camellia, it lets its petals fall one by one, like the sasanqua.</p>
             </div>
           </article>
           <article class="flower">
-            <img src="/img/flowers/suisen.webp" width="240" height="240" loading="lazy" alt="White narcissus with a golden cup.">
+            <img src="/img/flowers/suisen.svg?v=bbef7edd6638" width="104" height="104" loading="lazy" alt="White narcissus with a golden cup.">
             <div>
               <h4>Suisen <span class="kanji" lang="ja">水仙</span></h4>
-              <p class="en">Chinese sacred narcissus · <i>Narcissus tazetta</i> subsp. <i>chinensis</i></p>
+              <p class="en">Chinese sacred lily · <i>Narcissus tazetta</i> var. <i>chinensis</i></p>
               <span class="bloom">Late December – February</span>
               <p>Fragrant white stars with a golden cup. Brought from China long ago, it now grows wild on coasts such as Echizen in Fukui and Awaji Island, where whole steep slopes bloom in midwinter.</p>
             </div>
           </article>
           <article class="flower">
-            <img src="/img/flowers/ume.webp" width="240" height="240" loading="lazy" alt="Pink plum blossom with fine stamens.">
+            <img src="/img/flowers/ume.svg?v=be6ba9a28e61" width="104" height="104" loading="lazy" alt="Pink plum blossom with fine stamens.">
             <div>
               <h4>Ume <span class="kanji" lang="ja">梅</span></h4>
               <p class="en">Japanese apricot · <i>Prunus mume</i></p>
@@ -622,10 +661,10 @@
             </div>
           </article>
           <article class="flower">
-            <img src="/img/flowers/habotan.webp" width="240" height="240" loading="lazy" alt="Ornamental cabbage rosette, purple in the centre and green outside.">
+            <img src="/img/flowers/habotan.svg?v=64db6d4c31d7" width="104" height="104" loading="lazy" alt="Ornamental cabbage rosette, purple in the centre and green outside.">
             <div>
               <h4>Habotan <span class="kanji" lang="ja">葉牡丹</span></h4>
-              <p class="en">Ornamental cabbage · <i>Brassica oleracea</i> (Acephala Group)</p>
+              <p class="en">Ornamental kale · <i>Brassica oleracea</i> var. <i>acephala</i></p>
               <span class="bloom">December – February</span>
               <p>“Leaf peony”: a leafy cabbage that reached Japan in the Edo period and was bred there for its rosette, whose centre turns white, pink or purple as the nights grow colder. It brightens gardens and flower arrangements for the New Year.</p>
             </div>
@@ -642,7 +681,7 @@
         <dt>Is HiraHira free?</dt>
         <dd>Yes. It runs in your browser, with no download, no account and no ads.</dd>
         <dt>Which browsers does it work in?</dt>
-        <dd>Any browser with WebGPU: recent versions of Chrome and Edge, Safari 26 or later on Mac, iPhone and iPad, and Firefox where WebGPU is turned on. Older browsers that lack WebGPU cannot run the game. On phones and tablets you play with gestures and tap the menu to change the settings.</dd>
+        <dd>Any browser with WebGPU: recent versions of Chrome and Edge, Safari 26 or later on Mac, iPhone and iPad, and Firefox where WebGPU is turned on. Older browsers that lack WebGPU cannot run the game. On phones and tablets you play with gestures and tap the petals and the menu.</dd>
         <dt>Can I lose?</dt>
         <dd>Not really. When the board fills to the top, the wind sweeps it clean and the next season begins. Your score keeps growing; only the garden starts again.</dd>
         <dt>Why do I hear no sound?</dt>
@@ -669,7 +708,7 @@
   <div class="wrap">
     <span>© 2026 HiraHira · keepcalm.fun</span>
     <span>Made with Rust and WebGPU · All rights reserved</span>
-    <span>The menu is set in EB Garamond, by Georg Duffner and Octavio Pardo, under the <a href="/licenses/EBGaramond-OFL.txt">SIL Open Font License</a></span>
+    <span>Set in EB Garamond, by Georg Duffner and Octavio Pardo, under the <a href="/licenses/EBGaramond-OFL.txt">SIL Open Font License</a></span>
   </div>
 </footer>
 
