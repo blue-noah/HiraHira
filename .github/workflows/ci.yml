@@ -233,7 +233,7 @@ jobs:
           retention-days: 7
 
   # The website (plan docs/plans/site.md): the committed pages must be what the generator writes
-  # from the templates and the game's data.
+  # from the templates and the game's data, and they must pass the smoke test in Chromium.
   site:
     needs: changes
     if: needs.changes.outputs.site == 'true'
@@ -249,6 +249,14 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Pages up to date
         run: make site-check
+      # The runner's own Node is enough: Playwright's version is pinned by the lockfile, and only
+      # the headless shell of Chromium is installed, with the system libraries it needs.
+      - name: Install the smoke test
+        run: |
+          npm ci --prefix web/smoke --no-audit --no-fund
+          npx --prefix web/smoke playwright install --with-deps --only-shell chromium
+      - name: Smoke test
+        run: node web/smoke/smoke.mjs web/site
 
   # The Amiga 1200 version (ADR 0024): the Hunk executable is built in the amiga-gcc image pinned
   # by digest, then run in Copperline without a window, with the AROS ROM: the screen must show the
