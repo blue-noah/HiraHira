@@ -1,6 +1,6 @@
-//! The HiraHira application: advances the game at fixed ticks and translates it into a scene to draw,
-//! with the animations; recognises on-screen gestures and translates them into buttons. Knows nothing
-//! about windows, GPU or audio (ADR 0002).
+//! The HiraHira application: opens on the title screen, the pond (ADR 0028); advances the game at
+//! fixed ticks and translates it into a scene to draw, with the animations; recognises on-screen
+//! gestures and translates them into buttons. Knows nothing about windows, GPU or audio (ADR 0002).
 
 mod gestures;
 mod menu;
@@ -11,6 +11,7 @@ mod question;
 mod scene;
 mod session;
 mod settings;
+mod title;
 mod touch_pad;
 
 pub use gestures::{Direction, Finger, Gesture, Gestures, HOLD_TIME, TAP_SLOP, TAP_TIME, Touch};
@@ -19,4 +20,7 @@ pub use question::{Answer, Question, QuestionView};
 pub use scene::{Background, Bloom, Image, Morph, Scene, Sprite, Tint};
 pub use session::{Session, TICK, TICKS_PER_SECOND};
 pub use settings::{Pace, Settings, SettingsStore};
+pub use title::{
+    Breed, Choice, Drift, Fish, Floater, Lotus, Pad, Plan, PondView, Ring, Slot, Stage, Title, Words,
+};
 pub use touch_pad::TouchPad;
