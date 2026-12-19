@@ -17,11 +17,6 @@ use crate::sys::graphics::{self, Graphics};
 use crate::sys::intuition::{self, Intuition};
 use crate::sys::{Ptr, offsets, peek8, peek16, peek32, poke32};
 
-unsafe extern "C" {
-    /// `call.s`: `longs` long words from `source` to `destination`.
-    fn hirahira_copy_longs(destination: *mut u32, source: *const u32, longs: u32);
-}
-
 /// Width of the screen.
 pub const WIDTH: u32 = 640;
 /// Height of the screen.
@@ -73,12 +68,6 @@ impl Palette {
     fn as_ptr(&self) -> *const u32 {
         self.table.as_ptr()
     }
-
-    /// The `LoadRGB32` table.
-    #[must_use]
-    pub const fn table(&self) -> &[u32] {
-        &self.table
-    }
 }
 
 impl Default for Palette {
@@ -116,6 +105,8 @@ pub struct Display {
     banked: [u32; copper::BANKED_LINES / 32],
     /// The blit queue of the frame: [`Display::swap`] waits for it.
     queue: Option<Queue>,
+    /// The keys held down: the game takes the machine only with none ([`crate::bare`]).
+    held: crate::bare::Held,
 }
 
 /// A copper list of the system: where it starts, and its places.
@@ -316,6 +307,7 @@ impl Display {
             shown: false,
             banked: [u32::MAX; copper::BANKED_LINES / 32],
             queue: None,
+            held: crate::bare::Held::default(),
         };
         if !display.open_all(palette, program) {
             return Err(Problem::NoScreen);
@@ -1062,11 +1054,25 @@ impl Display {
         Some(beam >= window.start)
     }
 
-    /// The next raw keyboard code, with the release bit; nothing if there are none.
+    /// The next raw keyboard code, with the release bit; nothing if there are none. First those
+    /// the game's interrupt read while it had the machine ([`crate::bare`]), then, with the system,
+    /// Intuition's. The repeats of a key held down are left out: the keys count as held from the
+    /// press to the release, and on the bare machine there are none.
     pub fn next_key(&mut self) -> Option<u16> {
-        if crate::bare::active() {
-            return crate::bare::next_key();
-        }
+        let code = crate::bare::next_key()
+            .or_else(|| if crate::bare::active() { None } else { self.intuition_key() })?;
+        self.held.key(code);
+        Some(code)
+    }
+
+    /// True if no key is held down, as far as the game has seen.
+    #[must_use]
+    pub const fn no_key_held(&self) -> bool {
+        self.held.none()
+    }
+
+    /// The next `RAWKEY` code of the window, without the repeats.
+    fn intuition_key(&self) -> Option<u16> {
         // SAFETY: the window is open.
         let port = unsafe { peek32(self.window, offsets::WINDOW_USER_PORT) as Ptr };
         loop {
@@ -1076,11 +1082,16 @@ impl Display {
                 return None;
             }
             // SAFETY: an IntuiMessage just received: it is read and replied to.
-            let (class, code) =
-                unsafe { (peek32(message, offsets::MESSAGE_CLASS), peek16(message, offsets::MESSAGE_CODE)) };
+            let (class, code, qualifier) = unsafe {
+                (
+                    peek32(message, offsets::MESSAGE_CLASS),
+                    peek16(message, offsets::MESSAGE_CODE),
+                    peek16(message, offsets::MESSAGE_QUALIFIER),
+                )
+            };
             // SAFETY: the message is no longer used.
             unsafe { exec::reply_msg(message) };
-            if class == intuition::IDCMP_RAWKEY {
+            if class == intuition::IDCMP_RAWKEY && qualifier & intuition::IEQUALIFIER_REPEAT == 0 {
                 return Some(code);
             }
         }
@@ -1316,8 +1327,12 @@ fn aga(gfx: Graphics) -> bool {
 unsafe fn copy_chain(words: *mut u16, chain: &Chain<CHAIN_WORDS>) {
     let source = chain.words();
     let pairs = source.as_chunks::<2>().0;
-    // SAFETY: the caller guarantees the variant; `call.s` copies a long at a time.
-    unsafe { hirahira_copy_longs(words.cast(), source.as_ptr().cast(), u32::try_from(pairs.len()).unwrap_or(0)) };
+    #[allow(clippy::cast_ptr_alignment, reason = "the variants start on 8 bytes")]
+    let longs = words.cast::<u32>();
+    for (at, &[high, low]) in pairs.iter().enumerate() {
+        // SAFETY: the caller guarantees the variant.
+        unsafe { longs.add(at).write_volatile(u32::from(high) << 16 | u32::from(low)) };
+    }
     if let Some(&last) = source.get(2 * pairs.len()) {
         // SAFETY: as above, the last word of an odd chain.
         unsafe { words.add(2 * pairs.len()).write_volatile(last) };

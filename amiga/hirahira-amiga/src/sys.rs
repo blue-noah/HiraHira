@@ -132,6 +132,8 @@ pub mod offsets {
     pub const MESSAGE_CLASS: usize = 20;
     /// `struct IntuiMessage`: the key code.
     pub const MESSAGE_CODE: usize = 24;
+    /// `struct IntuiMessage`: the qualifier, with `IEQUALIFIER_REPEAT` for the keyboard's repeats.
+    pub const MESSAGE_QUALIFIER: usize = 26;
     /// `struct ScreenBuffer`: the BitMap.
     pub const BUFFER_BIT_MAP: usize = 0;
     /// `struct BitMap`: bytes per row.
@@ -337,6 +339,12 @@ pub mod exec {
         exec(-384, &mut regs);
     }
 
+    /// `OpenResource(name)`: the resource, or null.
+    #[must_use]
+    pub fn open_resource(name: &[u8]) -> Ptr {
+        exec4(-498, [0, 0, 0, reg(name.as_ptr())]) as Ptr
+    }
+
     /// `Forbid()`: no task switches until the exit, to reply to the Workbench.
     pub fn forbid() {
         exec4(-132, [0; 4]);
@@ -539,9 +547,6 @@ pub mod graphics {
         ///
         /// `view_port` is valid and `table` is a `LoadRGB32` table ending with a zero.
         pub unsafe fn load_rgb32(self, view_port: Ptr, table: *const u32) {
-            // Also on the bare machine ([`crate::bare`]): the system's copper lists load the
-            // screen's colours at every field, and only LoadRGB32 rewrites them there. It does not
-            // wait for anything, and the calm does not call it.
             let mut regs = Regs::default();
             regs.a[0] = reg(view_port);
             regs.a[1] = reg(table);
@@ -741,6 +746,8 @@ pub mod intuition {
     pub const POINTERXRESN_LORES: u32 = 5;
     /// `IDCMP_RAWKEY`.
     pub const IDCMP_RAWKEY: u32 = 0x0400;
+    /// `IEQUALIFIER_REPEAT`: the key is held down and the keyboard repeats it.
+    pub const IEQUALIFIER_REPEAT: u16 = 0x0200;
     /// `SB_SCREEN_BITMAP`: the buffer with the screen's BitMap.
     pub const SB_SCREEN_BITMAP: u32 = 1;
 
@@ -1019,6 +1026,32 @@ pub mod lowlevel {
             // SAFETY: the library is open for the whole life of the value; the port goes in d0.
             unsafe { call4(self.0, -30, [port, 0, 0, 0]) }
         }
+    }
+}
+
+/// ciaa.resource: who serves the interrupts of CIA-A, one bit of its ICR at a time.
+pub mod cia {
+    use super::{Ptr, call4, reg};
+
+    /// `AddICRVector(resource, bit, interrupt)`: the interrupt serves the bit, if it is free;
+    /// otherwise nothing changes and the interrupt that serves it comes back.
+    ///
+    /// # Safety
+    ///
+    /// `resource` is ciaa.resource and `interrupt` a `struct Interrupt` that lives while it serves.
+    pub unsafe fn add_icr_vector(resource: Ptr, bit: u32, interrupt: Ptr) -> Ptr {
+        // SAFETY: the caller guarantees it; the bit in d0, the interrupt in a1.
+        unsafe { call4(resource, -6, [bit, 0, 0, reg(interrupt)]) as Ptr }
+    }
+
+    /// `RemICRVector(resource, bit, interrupt)`: the interrupt no longer serves the bit.
+    ///
+    /// # Safety
+    ///
+    /// As for [`add_icr_vector`], with `interrupt` the one that serves the bit.
+    pub unsafe fn rem_icr_vector(resource: Ptr, bit: u32, interrupt: Ptr) {
+        // SAFETY: as above.
+        unsafe { call4(resource, -12, [bit, 0, 0, reg(interrupt)]) };
     }
 }
 

@@ -258,7 +258,8 @@ pub unsafe extern "C" fn hirahira_main(arguments: *const u8, length: u32) -> i32
     } else {
         Arguments::default()
     };
-    crate::bare::request(arguments.bare);
+    crate::bare::request(!arguments.system);
+    hirahira_amiga_core::on_panic(rescue);
     let result = run(task, arguments);
     if !startup.is_null() {
         exec::forbid();
@@ -266,6 +267,13 @@ pub unsafe extern "C" fn hirahira_main(arguments: *const u8, length: u32) -> i32
         unsafe { exec::reply_msg(startup) };
     }
     result
+}
+
+/// After a panic: the machine back to the system, if the game had it, and the game's task asleep
+/// for good. The system goes on, with the game's screen in front until it is flipped away.
+fn rescue() {
+    crate::bare::rescue();
+    let _ = exec::wait(0);
 }
 
 /// The open libraries, closed in reverse order.
@@ -941,6 +949,21 @@ struct Stats {
     /// The work of the calm loops, in milliseconds, those that draw and those that do not: for the
     /// median and the 90th percentile.
     calm_rounds: [[u32; ROUND_MS]; 2],
+    /// The bare machine's bookkeeping.
+    bare: BareStats,
+}
+
+/// The bare machine's bookkeeping ([`crate::bare`]).
+#[derive(Clone, Copy, Default)]
+struct BareStats {
+    /// The loops played with the machine taken, per moment.
+    loops: [u32; 4],
+    /// When the reads that follow a painting started, in EClock ticks, until they are over; then
+    /// how long they took, in ms: the most and the sum, and how many.
+    reads_from: Option<u32>,
+    reads_most: u32,
+    reads_total: u32,
+    reads: u32,
 }
 
 /// The milliseconds of the histogram of the loops: the last one holds those above.
@@ -1520,7 +1543,7 @@ impl World {
         let task = exec::this_task();
         let priority = exec::set_task_pri(task, GAME_PRIORITY);
         let result = self.run_fields(&mut display, joystick);
-        self.release_bare();
+        self.release_bare(&mut display);
         let _ = exec::set_task_pri(task, priority);
         if self.unreadable {
             drop(display);
@@ -1536,24 +1559,61 @@ impl World {
         result
     }
 
-    /// Stops the system, if the command line asks for it ([`crate::bare`]).
-    fn take_bare(&mut self, display: &mut Display) {
-        if !crate::bare::requested() {
-            return;
+    /// After the core's ticks: one step of the reading from disk, then the machine to the game in
+    /// the calm and back to the system for the season change. True if a key read meanwhile ends
+    /// the game.
+    fn steer_bare(&mut self, display: &mut Display) -> bool {
+        self.loader.poll();
+        self.reads_over();
+        if self.fade != Fade::Still {
+            self.release_bare(display);
+            return false;
+        }
+        self.take_bare(display)
+    }
+
+    /// Takes the machine ([`crate::bare`]), if the game may: with the colours still, no key held
+    /// down and no read from disk in flight. True if a key read meanwhile ends the game.
+    fn take_bare(&mut self, display: &mut Display) -> bool {
+        if crate::bare::active()
+            || !crate::bare::requested()
+            || self.fade != Fade::Still
+            || !display.no_key_held()
+            || self.loader.reading()
+        {
+            return false;
         }
         display.queue().wait();
         self.gfx.wait_blit();
-        let mut palette = [0; 2 * crate::bare::COLOURS];
-        crate::bare::convert(self.colours.palette.table(), &mut palette);
+        exec::forbid();
+        // After Forbid() Intuition sends no more keys: the ones that came meanwhile are read now,
+        // and if one of them is still held down the system keeps the machine.
+        if self.read_keys(display) {
+            exec::permit();
+            return true;
+        }
         let now = self.eclock();
-        let taken = crate::bare::take(self.gfx.0, display.system_lists(), &palette, now);
-        debug::print(b"bare machine: %ld\n\0", &[u32::from(taken)]);
+        // SAFETY: inside Forbid, with the blit queue empty and the keys read.
+        let taken =
+            display.no_key_held() && unsafe { crate::bare::take(self.gfx.0, display.system_lists(), now) };
+        if taken {
+            debug::print(b"bare: taken at %ld ms\n\0", &[self.micros(now) / 1000]);
+        } else {
+            exec::permit();
+        }
+        false
     }
 
-    /// Gives the system back the machine, if it was stopped.
-    fn release_bare(&self) {
+    /// Gives the system back the machine, if the game has it: after the blit queue, which the
+    /// game's interrupt runs.
+    fn release_bare(&self, display: &mut Display) {
+        if !crate::bare::active() {
+            return;
+        }
+        display.queue().wait();
         let timer = self.timer;
         crate::bare::release(move || timer.map_or(0, |timer| timer.raw_e_clock().0));
+        debug::print(b"bare: given back at %ld ms\n\0", &[self.micros(self.eclock()) / 1000]);
     }
 
     fn eclock(&self) -> u32 {
@@ -1677,6 +1737,23 @@ impl World {
             extras.start(self.shown);
         }
         self.canvas.get().swaying.season = None;
+        self.stats.bare.reads_from = Some(self.eclock());
+    }
+
+    /// If the reads that followed the painting are over: how long they took.
+    fn reads_over(&mut self) {
+        let Some(from) = self.stats.bare.reads_from else {
+            return;
+        };
+        if self.loader.reading() {
+            return;
+        }
+        let ms = self.micros(self.eclock().wrapping_sub(from)) / 1000;
+        let bare = &mut self.stats.bare;
+        bare.reads_from = None;
+        bare.reads_most = bare.reads_most.max(ms);
+        bare.reads_total = bare.reads_total.saturating_add(ms);
+        bare.reads += 1;
     }
 
     /// Looks for the extras of the second disk, after the first season of disk 1 has arrived, and
@@ -2015,6 +2092,7 @@ impl World {
 
     /// The measures of a loop: in the game's moment, and in the panel if it is on.
     fn record(&mut self, sample: &Sample, (reprepared, crossed): (bool, bool), begin: u32, frequency: u32) {
+        self.stats.bare.loops[self.moment() as usize] += u32::from(crate::bare::active());
         let moment = &mut self.stats.moments[self.moment() as usize];
         moment.fields += 1;
         moment.skipped += sample.skipped;
@@ -2118,13 +2196,8 @@ impl World {
                 }
             }
             self.release_banks(display);
-            // The coming season, if it is arriving from disk: one step of the reading.
-            // The bare machine starts when the coming season has been read: the system reads it.
-            if !crate::bare::active() {
-                self.loader.poll();
-                if self.loader.idle() {
-                    self.take_bare(display);
-                }
+            if self.steer_bare(display) {
+                return RETURN_OK;
             }
             let ticked = self.eclock();
             let (mut drawn, mut coloured) = (ticked, ticked);
@@ -2285,11 +2358,7 @@ impl World {
             Fade::Out(_) => {
                 self.shown = self.target;
                 // The season is read and painted with the system.
-                let bare = crate::bare::active();
-                if bare {
-                    display.queue().wait();
-                    self.release_bare();
-                }
+                self.release_bare(display);
                 if !self.bring_season() {
                     self.unreadable = true;
                     return;
@@ -2973,6 +3042,15 @@ impl World {
         debug::print(
             b"sway: frames unpacked %ld, flowers shown swaying %ld; pieces of the pair without a chain %ld\n\0",
             &[canvas.swaying.unpacked, canvas.swaying.shown, canvas.direct],
+        );
+        let bare = &stats.bare;
+        debug::print(
+            b"bare: loops calm %ld, bloom %ld, petals %ld, change %ld; taken %ld\n\0",
+            &[bare.loops[0], bare.loops[1], bare.loops[2], bare.loops[3], crate::bare::taken()],
+        );
+        debug::print(
+            b"bare: reads after a painting %ld, average %ld ms, most %ld ms\n\0",
+            &[bare.reads, bare.reads_total / bare.reads.max(1), bare.reads_most],
         );
     }
 }

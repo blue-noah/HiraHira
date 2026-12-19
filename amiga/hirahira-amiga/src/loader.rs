@@ -221,10 +221,11 @@ impl Loader {
         Ok(self.bytes())
     }
 
-    /// True if nothing is being read.
+    /// True if a packet is in flight, of the seasons or of the extras: until it comes back the
+    /// game keeps the system, which reads ([`crate::bare`]).
     #[must_use]
-    pub fn idle(&self) -> bool {
-        self.reader.step() == Step::Idle
+    pub fn reading(&self) -> bool {
+        self.reader.step() != Step::Idle || self.extras.as_ref().is_some_and(Extras::reading)
     }
 
     /// Starts reading season `season`, if it is not there already and nothing else is being read.
