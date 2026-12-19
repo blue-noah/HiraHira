@@ -83,7 +83,7 @@ const NEMOPHILA: Flower = Flower {
 const BOTAN: Flower = Flower {
     name: "botan",
     common: "tree peony",
-    species: "Paeonia suffruticosa",
+    species: "Paeonia × suffruticosa",
     silhouette: Silhouette::Rosette,
     rig: Rig {
         palette: Palette { base: [114, 0, 29], middle: [173, 5, 73], tip: [214, 104, 134] },
@@ -141,7 +141,7 @@ const SAKURA_STAMEN: Palette = Palette::plain([206, 92, 132], [226, 118, 156]);
 const SAKURA: Flower = Flower {
     name: "sakura",
     common: "Somei-yoshino cherry",
-    species: "Prunus × yedoensis",
+    species: "Prunus × yedoensis ‘Somei-yoshino’",
     silhouette: Silhouette::RoundStar,
     rig: Rig {
         palette: Palette { base: [206, 92, 138], middle: [232, 152, 186], tip: [255, 206, 226] },
@@ -401,7 +401,7 @@ const KIKU: Flower = Flower {
 const RINDO: Flower = Flower {
     name: "rindō",
     common: "gentian",
-    species: "Gentiana scabra",
+    species: "Gentiana scabra var. buergeri",
     silhouette: Silhouette::Bell,
     rig: Rig {
         palette: Palette { base: [44, 86, 168], middle: [92, 138, 225], tip: [143, 177, 240] },
@@ -442,7 +442,7 @@ const HIGANBANA: Flower = Flower {
 const SHUMEIGIKU: Flower = Flower {
     name: "shūmeigiku",
     common: "Japanese anemone",
-    species: "Anemone hupehensis var. japonica",
+    species: "Eriocapitella japonica",
     silhouette: Silhouette::RoundStar,
     rig: Rig {
         palette: Palette { base: [192, 186, 191], middle: [248, 241, 247], tip: [253, 248, 252] },
@@ -602,7 +602,7 @@ const RYU_NO_TAMA: Flower = Flower {
 const KANTSUBAKI: Flower = Flower {
     name: "kantsubaki",
     common: "winter camellia",
-    species: "Camellia sasanqua × japonica",
+    species: "Camellia hiemalis",
     silhouette: Silhouette::Rosette,
     rig: Rig {
         palette: Palette { base: [112, 0, 0], middle: [172, 0, 47], tip: [222, 96, 110] },
@@ -621,7 +621,7 @@ const KANTSUBAKI: Flower = Flower {
 const SUISEN: Flower = Flower {
     name: "suisen",
     common: "Chinese sacred lily",
-    species: "Narcissus tazetta var. chinensis",
+    species: "Narcissus tazetta subsp. chinensis",
     silhouette: Silhouette::Trumpet,
     rig: Rig {
         palette: Palette { base: [191, 190, 181], middle: [247, 245, 236], tip: [255, 255, 250] },
@@ -666,7 +666,7 @@ const UME: Flower = Flower {
 const HABOTAN: Flower = Flower {
     name: "habotan",
     common: "ornamental kale",
-    species: "Brassica oleracea var. acephala",
+    species: "Brassica oleracea (Acephala Group)",
     silhouette: Silhouette::Unique,
     rig: Rig {
         palette: Palette { base: [99, 30, 118], middle: [150, 82, 171], tip: [208, 162, 216] },
@@ -689,8 +689,8 @@ const HABOTAN: Flower = Flower {
     source: "https://ja.wikipedia.org/wiki/ハボタン",
 };
 
-/// Winter: pheasant's eye, mondo grass berries, winter camellia, daffodil, plum, ornamental
-/// cabbage.
+/// Winter: pheasant's eye, mondo grass berries, winter camellia, narcissus, plum, ornamental
+/// kale.
 pub const WINTER: SeasonSet = SeasonSet {
     name: "Winter",
     begins: 12,

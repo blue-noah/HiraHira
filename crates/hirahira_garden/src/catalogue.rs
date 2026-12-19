@@ -74,7 +74,8 @@ pub struct Flower {
     pub name: &'static str,
     /// The English common name.
     pub common: &'static str,
-    /// The botanical species.
+    /// The accepted botanical name (POWO, WFO), with the cultivar in quotes or the cultivar group in
+    /// brackets when the blossom is one of them.
     pub species: &'static str,
     /// The silhouette in the taxonomy.
     pub silhouette: Silhouette,

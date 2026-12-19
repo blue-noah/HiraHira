@@ -85,26 +85,33 @@ pub fn slug(name: &str) -> String {
         .collect()
 }
 
-/// A botanical name in italics, except the ranks and the hybrid sign: "Narcissus tazetta var.
-/// chinensis" becomes `<i>Narcissus tazetta</i> var. <i>chinensis</i>`.
+/// A botanical name in italics, except the ranks, the hybrid signs, the cultivar names in quotes and
+/// the cultivar groups in brackets: "Narcissus tazetta var. chinensis" becomes `<i>Narcissus
+/// tazetta</i> var. <i>chinensis</i>`, and "Brassica oleracea (Acephala Group)" becomes
+/// `<i>Brassica oleracea</i> (Acephala Group)`.
 #[must_use]
 pub fn species(name: &str) -> String {
-    let plain = |word: &str| matches!(word, "×" | "var." | "subsp." | "f." | "cv.");
+    let rank = |word: &str| matches!(word, "×" | "var." | "subsp." | "f." | "cv.");
     let mut out = String::new();
     let mut italic = false;
+    // Inside a cultivar name, ‘Somei-yoshino’, or a cultivar group, (Acephala Group).
+    let mut cultivar = false;
     for (index, word) in name.split(' ').enumerate() {
-        if plain(word) && italic {
+        cultivar = cultivar || word.starts_with(['‘', '(']);
+        let plain = cultivar || rank(word);
+        if plain && italic {
             out.push_str("</i>");
             italic = false;
         }
         if index > 0 {
             out.push(' ');
         }
-        if !plain(word) && !italic {
+        if !plain && !italic {
             out.push_str("<i>");
             italic = true;
         }
         out.push_str(&escape(word));
+        cultivar = cultivar && !word.ends_with(['’', ')']);
     }
     if italic {
         out.push_str("</i>");
@@ -195,6 +202,18 @@ mod tests {
             "<i>Narcissus tazetta</i> var. <i>chinensis</i>"
         );
         assert_eq!(species("× Hybrid"), "× <i>Hybrid</i>");
+        assert_eq!(
+            species("Prunus × yedoensis ‘Somei-yoshino’"),
+            "<i>Prunus</i> × <i>yedoensis</i> ‘Somei-yoshino’"
+        );
+        assert_eq!(
+            species("Brassica oleracea (Acephala Group)"),
+            "<i>Brassica oleracea</i> (Acephala Group)"
+        );
+        assert_eq!(
+            species("Camellia ‘Shishi gashira’ japonica"),
+            "<i>Camellia</i> ‘Shishi gashira’ <i>japonica</i>"
+        );
         assert_eq!(species("Iris ensata subsp."), "<i>Iris ensata</i> subsp.");
     }
 

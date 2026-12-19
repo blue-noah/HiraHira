@@ -184,6 +184,23 @@ fn every_rig_fits_the_renderer_and_has_petals_for_the_wind() {
 }
 
 #[test]
+fn every_botanical_name_is_written_as_the_codes_write_it() {
+    for set in seasons() {
+        for flower in &set.flowers {
+            let species = flower.species;
+            let genus = species.split(' ').next().unwrap_or_default();
+            assert!(genus.chars().next().is_some_and(char::is_uppercase), "{species}: the genus first");
+            // A hybrid has the multiplication sign with a space on each side, never a letter x; a
+            // cultivar has curly quotes, ‘Somei-yoshino’.
+            assert!(!species.contains(" x "), "{species}: × for a hybrid");
+            assert_eq!(species.matches('×').count(), species.matches(" × ").count(), "{species}");
+            assert!(!species.contains(['\'', '"']), "{species}: curly quotes for a cultivar");
+            assert_eq!(species.matches('‘').count(), species.matches('’').count(), "{species}");
+        }
+    }
+}
+
+#[test]
 fn every_arena_has_from_two_to_six_seasons_that_begin_in_turn_through_the_year() {
     for arena in ARENAS {
         assert!((2..=6).contains(&arena.seasons.len()), "{}", arena.name);

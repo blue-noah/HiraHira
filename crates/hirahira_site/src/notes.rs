@@ -70,7 +70,7 @@ pub const SEASONS: &[SeasonNote] = &[
         name: "Autumn",
         kanji: "秋",
         reading: "aki",
-        span: "From the autumn equinox to the late blooms of November.",
+        span: "From the bush clover and spider lilies of September to the late blooms of November.",
         caption: "Chrysanthemum, cosmos and crickets at dusk.",
         picture: "HiraHira in autumn, with red maples.",
     },
@@ -235,10 +235,11 @@ pub const FLOWERS: &[FlowerNote] = &[
         name: "shūmeigiku",
         kanji: "秋明菊",
         months: "September – October",
-        about: "Despite its name, “autumn-bright chrysanthemum”, it is an anemone. Long ago it came from \
-                China and ran wild; it was common around Kibune, north of Kyoto, and is also called \
-                <i>kibunegiku</i>. The original is rosy purple; the white form drawn here is a garden \
-                variety.",
+        about: "Despite its name, “autumn-bright chrysanthemum”, it is no chrysanthemum but a Japanese \
+                anemone, of the buttercup family. Long ago it came from China and ran wild; it was common \
+                around Kibune, north of Kyoto, and is also called <i>kibunegiku</i>. The original is rosy \
+                purple and double, with many petal-like sepals; the white form with few sepals drawn here \
+                is one of the garden hybrids sold under its name.",
         picture: "White Japanese anemone with a yellow centre.",
     },
     FlowerNote {
@@ -272,7 +273,7 @@ pub const FLOWERS: &[FlowerNote] = &[
     FlowerNote {
         name: "ryū no tama",
         kanji: "竜の玉",
-        months: "Winter",
+        months: "November – February",
         about: "“Dragon’s jewels”: deep blue berries hidden in the low tufts of mondo grass, <i>ryū no \
                 hige</i> or “dragon’s beard”, a common ground cover in Japanese gardens. Strictly they are \
                 bare seeds, and thrown hard at the ground they bounce: children have long played with them.",
@@ -317,9 +318,89 @@ pub const FLOWERS: &[FlowerNote] = &[
 
 #[cfg(test)]
 mod tests {
-    use hirahira_garden::{ARENAS, Season};
+    use hirahira_garden::{ARENAS, Date, Season};
 
     use super::*;
+
+    const MONTHS: [&str; 12] = [
+        "January",
+        "February",
+        "March",
+        "April",
+        "May",
+        "June",
+        "July",
+        "August",
+        "September",
+        "October",
+        "November",
+        "December",
+    ];
+
+    /// The words a flowering period may use besides the months: "Late March – April", "Mid to late
+    /// September".
+    const QUALIFIERS: [&str; 7] = ["Early", "Mid", "Late", "early", "mid", "late", "to"];
+
+    /// The months named in a flowering period, from 1, January, in the order they are written.
+    fn named_months(period: &str) -> Vec<u8> {
+        period
+            .split(|character: char| !character.is_alphabetic())
+            .filter_map(|word| MONTHS.iter().position(|month| *month == word))
+            .map(|index| u8::try_from(index + 1).expect("twelve months"))
+            .collect()
+    }
+
+    /// Every month of the flowering period, from the first named to the last, across the new year if
+    /// the period runs through it: "November – February" is 11, 12, 1 and 2.
+    fn flowering_months(period: &str) -> Vec<u8> {
+        let named = named_months(period);
+        let (first, last) = (named[0], named[named.len() - 1]);
+        let length = (last + 12 - first) % 12 + 1;
+        (0..length).map(|step| (first - 1 + step) % 12 + 1).collect()
+    }
+
+    /// The months in which the season is the one in progress in its arena.
+    fn season_months(season: Season) -> Vec<u8> {
+        (1..=12)
+            .filter(|&month| Season::on(season.arena_index(), Date { year: 2026, month, day: 1 }) == season)
+            .collect()
+    }
+
+    #[test]
+    fn a_flowering_period_runs_from_its_first_month_to_its_last_across_the_new_year() {
+        assert_eq!(flowering_months("Late March – April"), [3, 4]);
+        assert_eq!(flowering_months("Mid to late September"), [9]);
+        assert_eq!(flowering_months("November – February"), [11, 12, 1, 2]);
+        assert_eq!(season_months(Season::new(0, 3).expect("winter")), [1, 2, 12]);
+    }
+
+    #[test]
+    fn every_flowering_period_is_written_with_months_and_a_few_qualifiers() {
+        for note in FLOWERS {
+            assert!(!named_months(note.months).is_empty(), "{}: {}", note.name, note.months);
+            for word in note.months.split(|character: char| !character.is_alphabetic()) {
+                assert!(
+                    word.is_empty() || MONTHS.contains(&word) || QUALIFIERS.contains(&word),
+                    "{}: {word} in {}",
+                    note.name,
+                    note.months
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn every_blossom_is_at_its_best_in_at_least_one_month_of_its_season() {
+        for season in Season::all() {
+            let (set, months) = (season.set(), season_months(season));
+            for blossom in &set.flowers {
+                let (name, period) = (blossom.name, flower(blossom.name).expect("its note").months);
+                let shared =
+                    flowering_months(period).into_iter().filter(|month| months.contains(month)).count();
+                assert!(shared > 0, "{name} ({period}) is not in {}: {months:?}", set.name);
+            }
+        }
+    }
 
     #[test]
     fn every_blossom_of_the_catalogue_has_its_note_and_every_note_its_blossom() {
