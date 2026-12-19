@@ -17,6 +17,7 @@
 //! ([`Loader::keep_head`]).
 
 use crate::assets;
+use crate::extras::Extras;
 use crate::sys::dos::Dos;
 use crate::sys::{Ptr, exec, offsets, peek32, poke16, poke32};
 
@@ -33,121 +34,85 @@ const PACKED_AT: usize = 20;
 
 /// What the packet does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Step {
+pub enum Step {
     /// Nothing in flight.
     Idle,
-    /// Moves to the start of the season.
+    /// Moves to the start of what is read.
     Seek,
-    /// Reads the season.
+    /// Reads.
     Read,
 }
 
-/// The open data file, the packet and the season block.
-pub struct Loader {
+/// An open file read without waiting: a packet at a time, `ACTION_SEEK` and then `ACTION_READ`,
+/// sent to the file's handler, and looked for every field ([`Reader::poll`]). The seasons of the
+/// first disk ([`Loader`]) and the extras of the second ([`crate::extras`]) use it.
+pub struct Reader {
     dos: Dos,
     file: u32,
     port: Ptr,
     packet: Ptr,
-    buffer: Ptr,
-    size: u32,
     step: Step,
-    /// The season in the block, or on its way, and whether all of it has arrived.
-    season: Option<usize>,
-    ready: bool,
 }
 
-/// Why the seasons cannot be read.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Problem {
-    /// The file, or the memory, is missing.
-    Open,
-    /// The file is short or broken.
-    Read,
-}
-
-impl Loader {
-    /// Opens `HiraHira.dat` in the executable's folder and prepares the block, in the memory there
-    /// is: Fast RAM if there is some, otherwise Chip RAM.
-    pub fn open(dos: Dos) -> Result<Self, Problem> {
-        let mut loader = Self {
+impl Reader {
+    /// The reader of open file `file`, which from now on is its own: none if the port or the
+    /// packet are missing, and then the file is closed.
+    pub fn new(dos: Dos, file: u32) -> Option<Self> {
+        let reader = Self {
             dos,
-            file: dos.open_old(b"PROGDIR:HiraHira.dat\0"),
+            file,
             port: exec::create_msg_port(),
             packet: exec::alloc_mem(offsets::STANDARD_PACKET_SIZE, exec::MEMF_PUBLIC | exec::MEMF_CLEAR),
-            buffer: core::ptr::null_mut(),
-            size: assets::SEASON_BYTES,
             step: Step::Idle,
-            season: None,
-            ready: false,
         };
-        loader.buffer = exec::alloc_mem(loader.size + HEAD_BYTES, exec::MEMF_PUBLIC | exec::MEMF_CLEAR);
-        if loader.file == 0 || loader.port.is_null() || loader.packet.is_null() || loader.buffer.is_null() {
-            return Err(Problem::Open);
-        }
-        Ok(loader)
+        (reader.file != 0 && !reader.port.is_null() && !reader.packet.is_null()).then_some(reader)
     }
 
-    /// Season `season`, all of it in the block: the one arriving, or read now.
-    pub fn wait(&mut self, season: usize) -> Result<&[u8], Problem> {
-        if self.season != Some(season) {
-            self.finish();
-            self.start(season);
-        }
-        while !self.ready {
-            if self.step == Step::Idle {
-                return Err(Problem::Read);
-            }
-            // SAFETY: our port, with the packet in flight.
-            unsafe { exec::wait_port(self.port) };
-            self.poll();
-        }
-        Ok(self.bytes())
+    /// What is in flight.
+    #[must_use]
+    pub const fn step(&self) -> Step {
+        self.step
     }
 
-    /// Starts reading season `season`, if it is not there already and nothing else is being read.
-    pub fn start(&mut self, season: usize) {
-        if self.step != Step::Idle || self.season == Some(season) {
-            return;
-        }
-        self.season = Some(season);
-        self.ready = false;
-        self.send(Step::Seek, assets::season_offset(season), OFFSET_BEGINNING);
+    /// Moves to byte `offset` of the file from its start.
+    pub fn seek(&mut self, offset: u32) {
+        self.send(Step::Seek, offset, OFFSET_BEGINNING);
     }
 
-    /// If the packet has come back, the next step.
-    pub fn poll(&mut self) {
+    /// Reads `length` bytes into `buffer`.
+    ///
+    /// # Safety
+    ///
+    /// `buffer` holds `length` bytes and is not touched until the packet comes back.
+    pub unsafe fn read(&mut self, buffer: Ptr, length: u32) {
+        self.send(Step::Read, buffer as u32, length);
+    }
+
+    /// If the packet has come back: the step it made and its result, and nothing is in flight.
+    pub fn poll(&mut self) -> Option<(Step, u32)> {
         if self.step == Step::Idle {
-            return;
+            return None;
         }
         // SAFETY: our port; only our packet arrives there.
         if unsafe { exec::get_msg(self.port) }.is_null() {
-            return;
+            return None;
         }
         // SAFETY: the packet has come back: it is ours again.
         let result = unsafe { peek32(self.packet, offsets::PACKET_RES1) };
-        let season = self.season.unwrap_or(0);
-        match self.step {
-            Step::Seek if result != u32::MAX => {
-                self.send(Step::Read, self.buffer as u32, assets::season_bytes(season));
-            }
-            Step::Read if result == assets::season_bytes(season) => {
-                self.step = Step::Idle;
-                self.ready = true;
-            }
-            _ => {
-                self.step = Step::Idle;
-                self.season = None;
-            }
-        }
+        let step = core::mem::replace(&mut self.step, Step::Idle);
+        Some((step, result))
     }
 
-    /// Waits for the packet in flight to come back, without starting anything else.
-    fn finish(&mut self) {
+    /// Waits for the packet in flight, if there is one: the step it made and its result.
+    pub fn wait(&mut self) -> Option<(Step, u32)> {
         while self.step != Step::Idle {
+            if let Some(done) = self.poll() {
+                return Some(done);
+            }
             // SAFETY: our port, with the packet in flight.
             unsafe { exec::wait_port(self.port) };
-            self.poll();
         }
+        None
     }
 
     /// Sends the packet for step `step`, with the two arguments after the file.
@@ -170,6 +135,126 @@ impl Loader {
             poke32(packet, offsets::PACKET_ARG3, third);
             self.step = step;
             exec::put_msg(handler, packet);
+        }
+    }
+}
+
+impl Drop for Reader {
+    fn drop(&mut self) {
+        let _ = self.wait();
+        // SAFETY: all ours, no packet in flight.
+        unsafe {
+            if self.file != 0 {
+                self.dos.close(self.file);
+            }
+            if !self.packet.is_null() {
+                exec::free_mem(self.packet, offsets::STANDARD_PACKET_SIZE);
+            }
+            if !self.port.is_null() {
+                exec::delete_msg_port(self.port);
+            }
+        }
+    }
+}
+
+/// The data file, read with [`Reader`], and the season block; and the extras of the second disk,
+/// if they were found ([`Loader::find_extras`]).
+pub struct Loader {
+    reader: Reader,
+    extras: Option<Extras>,
+    buffer: Ptr,
+    size: u32,
+    /// The season in the block, or on its way, and whether all of it has arrived.
+    season: Option<usize>,
+    ready: bool,
+}
+
+/// Why the seasons cannot be read.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Problem {
+    /// The file, or the memory, is missing.
+    Open,
+    /// The file is short or broken.
+    Read,
+}
+
+impl Loader {
+    /// Opens `HiraHira.dat` in the executable's folder and prepares the block, in the memory there
+    /// is: Fast RAM if there is some, otherwise Chip RAM.
+    pub fn open(dos: Dos) -> Result<Self, Problem> {
+        let file = dos.open_old(b"PROGDIR:HiraHira.dat\0");
+        let reader = Reader::new(dos, file).ok_or(Problem::Open)?;
+        let size = assets::SEASON_BYTES;
+        let buffer = exec::alloc_mem(size + HEAD_BYTES, exec::MEMF_PUBLIC | exec::MEMF_CLEAR);
+        if buffer.is_null() {
+            return Err(Problem::Open);
+        }
+        Ok(Self { reader, extras: None, buffer, size, season: None, ready: false })
+    }
+
+    /// Looks for the extras of the second disk ([`crate::extras`]), with `images` bytes of Chip
+    /// RAM for their frames: after the first season of disk 1 has arrived.
+    pub fn find_extras(&mut self, images: u32) -> Option<&mut Extras> {
+        self.extras = Extras::find(self.reader.dos, images);
+        self.extras.as_mut()
+    }
+
+    /// The extras of the second disk, if they were found.
+    pub const fn extras(&mut self) -> Option<&mut Extras> {
+        self.extras.as_mut()
+    }
+
+    /// Season `season`, all of it in the block: the one arriving, or read now.
+    pub fn wait(&mut self, season: usize) -> Result<&[u8], Problem> {
+        if self.season != Some(season) {
+            self.finish();
+            self.start(season);
+        }
+        while !self.ready {
+            if self.reader.step() == Step::Idle {
+                return Err(Problem::Read);
+            }
+            if let Some(done) = self.reader.wait() {
+                self.next(done);
+            }
+        }
+        Ok(self.bytes())
+    }
+
+    /// Starts reading season `season`, if it is not there already and nothing else is being read.
+    pub fn start(&mut self, season: usize) {
+        if self.reader.step() != Step::Idle || self.season == Some(season) {
+            return;
+        }
+        self.season = Some(season);
+        self.ready = false;
+        self.reader.seek(assets::season_offset(season));
+    }
+
+    /// If the packet has come back, the next step.
+    pub fn poll(&mut self) {
+        if let Some(done) = self.reader.poll() {
+            self.next(done);
+        }
+    }
+
+    /// After step `step` with result `result`: the read after the seek, or the season arrived.
+    fn next(&mut self, (step, result): (Step, u32)) {
+        let season = self.season.unwrap_or(0);
+        match step {
+            Step::Seek if result != u32::MAX => {
+                // SAFETY: the block holds the largest season and is not read until it arrives.
+                unsafe { self.reader.read(self.buffer, assets::season_bytes(season)) };
+            }
+            Step::Read if result == assets::season_bytes(season) => self.ready = true,
+            _ => self.season = None,
+        }
+    }
+
+    /// Waits for the packet in flight to come back, without starting anything else.
+    fn finish(&mut self) {
+        while let Some(done) = self.reader.wait() {
+            self.next(done);
         }
     }
 
@@ -219,20 +304,7 @@ impl Loader {
 impl Drop for Loader {
     fn drop(&mut self) {
         self.finish();
-        // SAFETY: all ours, no packet in flight.
-        unsafe {
-            if self.file != 0 {
-                self.dos.close(self.file);
-            }
-            if !self.buffer.is_null() {
-                exec::free_mem(self.buffer, self.size + HEAD_BYTES);
-            }
-            if !self.packet.is_null() {
-                exec::free_mem(self.packet, offsets::STANDARD_PACKET_SIZE);
-            }
-            if !self.port.is_null() {
-                exec::delete_msg_port(self.port);
-            }
-        }
+        // SAFETY: ours, no packet in flight: the reader closes the file after this.
+        unsafe { exec::free_mem(self.buffer, self.size + HEAD_BYTES) };
     }
 }

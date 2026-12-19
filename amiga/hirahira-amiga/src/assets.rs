@@ -6,12 +6,15 @@
 //!
 //! The Makefile writes `HiraHira.dat`, lining up for each season, from spring to winter, the
 //! painting, the flower sheet and the flowers for the sprites. Their sizes are read here at compile
-//! time, from the same files: the bytes do not go into the executable.
+//! time, from the same files: the bytes do not go into the executable. So is the fingerprint of
+//! each season's flowers for the sprites ([`banks_print`]): the extras of the second disk name the
+//! one their sway frames were made for ([`crate::extras`]).
 //!
 //! The digits and the card are in a section of their own, `.assets`, which becomes a data hunk
 //! separate from the code's (`game.ld`). The code names them with absolute addresses, thanks to the
 //! "large" code model.
 
+use crate::formats::fingerprint;
 use crate::question;
 
 macro_rules! asset {
@@ -26,6 +29,13 @@ macro_rules! asset {
 macro_rules! size {
     ($file:literal) => {
         include_bytes!(concat!("../../../assets/build/amiga/", $file)).len() as u32
+    };
+}
+
+/// The fingerprint of an asset of `HiraHira.dat`.
+macro_rules! print {
+    ($file:literal) => {
+        fingerprint(include_bytes!(concat!("../../../assets/build/amiga/", $file)))
     };
 }
 
@@ -49,6 +59,20 @@ const PARTS: [[u32; 3]; 4] = [
     [size!("garden-autumn.hhp"), size!("blossoms-autumn.hhs"), size!("sprites-autumn.hhb")],
     [size!("garden-winter.hhp"), size!("blossoms-winter.hhs"), size!("sprites-winter.hhb")],
 ];
+
+/// The fingerprints of the flowers for the sprites of each season, the `.hhb`.
+const BANKS_PRINTS: [u32; 4] = [
+    print!("sprites-spring.hhb"),
+    print!("sprites-summer.hhb"),
+    print!("sprites-autumn.hhb"),
+    print!("sprites-winter.hhb"),
+];
+
+/// The fingerprint of the flowers for the sprites of season `season` ([`fingerprint`]).
+#[must_use]
+pub const fn banks_print(season: usize) -> u32 {
+    BANKS_PRINTS[season % 4]
+}
 
 /// The bytes of season `season`, from 0, spring, to 3, winter.
 #[must_use]

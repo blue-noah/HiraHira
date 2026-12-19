@@ -14,6 +14,7 @@ use hirahira_core::{Board, Cell, Event, Game, Phase, Position, VISIBLE_ROWS};
 use hirahira_garden::Season;
 
 use crate::motion::{Follow, PairPlace};
+use crate::sway;
 
 #[path = "../../../crates/hirahira_assets/src/amiga/layout.rs"]
 pub mod layout;
@@ -178,18 +179,21 @@ pub struct Look {
     born: u16,
     turned: u16,
     follow: Follow,
+    /// The ticks seen, the clock of the swing.
+    ticks: u32,
 }
 
 impl Look {
     /// A memory that animates nothing.
     #[must_use]
     pub const fn new() -> Self {
-        Self { born: BIRTH_TICKS, turned: TURN_TICKS, follow: Follow::NEW }
+        Self { born: BIRTH_TICKS, turned: TURN_TICKS, follow: Follow::NEW, ticks: 0 }
     }
 
     /// A tick gone by, with its events and the game after the tick.
     pub fn observe(&mut self, events: impl Iterator<Item = Event>, game: &Game) {
         self.follow.observe(game);
+        self.ticks = self.ticks.wrapping_add(1);
         self.born = self.born.saturating_add(1);
         self.turned = self.turned.saturating_add(1);
         for event in events {
@@ -219,10 +223,18 @@ impl Look {
     }
 
     /// The falling pair in this frame, `fifths` fifths of a tick after the last tick, to the
-    /// pixel, and its frame: nothing if there is none.
+    /// pixel, and its frame: nothing if there is none. Its flowers sway and lean only when open
+    /// ([`crate::sway`]).
     #[must_use]
     pub fn pair(&self, game: &Game, fifths: u8) -> Option<(PairPlace, Frame)> {
-        Some((self.follow.place(game, fifths)?, self.pair_frame()))
+        let mut place = self.follow.place(game, fifths)?;
+        let frame = self.pair_frame();
+        if frame == Frame::Open {
+            let clock = self.ticks.wrapping_mul(5).wrapping_add(u32::from(fifths.min(4)));
+            let velocity = self.follow.velocity();
+            place.sway = (sway::angle(clock, velocity, false), sway::angle(clock, velocity, true));
+        }
+        Some((place, frame))
     }
 
     /// The sprites of the field and of the previews for the game as it is now, with the squares
@@ -389,6 +401,40 @@ mod tests {
             look.observe(core::iter::empty(), &game());
         }
         assert_eq!(look.pair_frame(), Frame::Open);
+    }
+
+    #[test]
+    fn the_open_pair_sways_out_of_phase_and_leans_after_a_shift() {
+        let mut game = game();
+        let mut look = Look::new();
+        while !matches!(game.phase(), Phase::Playing(_)) {
+            let events = *game.step(Buttons::NONE);
+            look.observe(events.iter(), &game);
+        }
+        let (place, frame) = look.pair(&game, 0).unwrap();
+        assert_eq!((frame, place.sway), (Frame::Bud, (0, 0)), "the bud does not sway");
+        let mut swings = Vec::new();
+        for _ in 0..80 {
+            let events = *game.step(Buttons::NONE);
+            look.observe(events.iter(), &game);
+            if let Some((place, Frame::Open)) = look.pair(&game, 2) {
+                swings.push(place.sway);
+            }
+        }
+        assert!(swings.iter().all(|(pivot, satellite)| pivot.abs() <= 63 && satellite.abs() <= 63));
+        assert!(swings.iter().any(|(pivot, _)| *pivot > 50) && swings.iter().any(|(pivot, _)| *pivot < -50));
+        assert!(swings.iter().any(|(pivot, satellite)| pivot != satellite), "out of phase");
+        let events = *game.step(Buttons::RIGHT);
+        look.observe(events.iter(), &game);
+        let leans: Vec<i32> = (0..6)
+            .filter_map(|_| {
+                let events = *game.step(Buttons::NONE);
+                look.observe(events.iter(), &game);
+                look.pair(&game, 0)
+                    .map(|(place, _)| i32::from(place.sway.0) - sway::swing(look.ticks * 5, false))
+            })
+            .collect();
+        assert!(leans.iter().all(|lean| *lean > 0), "clockwise, towards the right: {leans:?}");
     }
 
     #[test]

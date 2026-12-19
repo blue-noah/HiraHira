@@ -664,19 +664,25 @@ impl Program {
         lines
     }
 
-    /// Points channel `channel`, in the order of [`Self::rebuild`], at the chain at `address`: the
-    /// two instructions changed and their new values, to rewrite in the real lists.
-    pub fn point(&mut self, channel: usize, address: u32) -> [(u16, u16); 2] {
+    /// Points channel `channel`, in the order of [`Self::rebuild`], at the data at `address`, with
+    /// control words `control`: those of the dummy row for a chain, those of the piece for an
+    /// image read where it is ([`crate::sprites::Write::Direct`]). The instructions that change,
+    /// and their new values, to rewrite in the real lists: the others stay as they are.
+    pub fn place(&mut self, channel: usize, address: u32, (pos, ctl): (u16, u16)) -> [Option<(u16, u16)>; 4] {
         #[allow(clippy::cast_possible_truncation, reason = "the two halves of the address")]
-        let halves = [(address >> 16) as u16, address as u16];
+        let values = [(address >> 16) as u16, address as u16, pos, ctl];
         // After the wait, the slots of `FMODE` and `BPLCON4`.
         let first = 3 + 4 * channel;
-        core::array::from_fn(|half| {
-            let at = u16::try_from(first + half).unwrap_or(u16::MAX);
-            if let Some(Instruction::Move { value, .. }) = self.instructions.get_mut(first + half) {
-                *value = halves[half];
+        core::array::from_fn(|word| {
+            let at = u16::try_from(first + word).unwrap_or(u16::MAX);
+            match self.instructions.get_mut(first + word) {
+                Some(Instruction::Move { value, .. }) if *value == values[word] => None,
+                Some(Instruction::Move { value, .. }) => {
+                    *value = values[word];
+                    Some((at, values[word]))
+                }
+                _ => Some((at, values[word])),
             }
-            (at, halves[half])
         })
     }
 
@@ -1013,10 +1019,11 @@ mod tests {
     }
 
     #[test]
-    fn a_channel_points_to_another_chain_with_its_two_moves() {
+    fn a_channel_points_elsewhere_with_its_moves_only_those_that_change() {
         let mut program = Program::new(&channels());
-        let changed = program.point(1, 0x0004_5678);
-        assert_eq!(changed, [(7, 0x0004), (8, 0x5678)]);
+        let dummy = (program.value(9), program.value(10));
+        let changed = program.place(1, 0x0004_5678, dummy);
+        assert_eq!(changed, [Some((7, 0x0004)), Some((8, 0x5678)), None, None]);
         assert_eq!(
             program.instructions()[7..9],
             [
@@ -1025,8 +1032,12 @@ mod tests {
             ]
         );
         assert_eq!(program.value(3), 0x0012, "the other channel does not change");
+        // An image read where it is: the control words of the piece, from the copper.
+        let changed = program.place(1, 0x0004_9000, (0x3C40, 0x5002));
+        assert_eq!(changed, [None, Some((8, 0x9000)), Some((9, 0x3C40)), Some((10, 0x5002))]);
+        assert_eq!(program.place(1, 0x0004_9000, (0x3C40, 0x5002)), [None; 4], "nothing changes");
         let mut empty = Program::EMPTY;
-        assert_eq!(empty.point(0, 1), [(3, 0), (4, 1)], "without instructions, only the values");
+        assert_eq!(empty.place(0, 1, (2, 3)), [Some((3, 0)), Some((4, 1)), Some((5, 2)), Some((6, 3))]);
     }
 
     #[test]

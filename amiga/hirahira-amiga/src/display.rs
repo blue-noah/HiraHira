@@ -185,7 +185,10 @@ const CUSTOM: u32 = 0x00DF_F000;
 ///   its top row; each channel therefore has two chains in Chip RAM, one per variant. Right after
 ///   the vertical blank ([`Display::commit`]) each channel gets the whole chain written if the
 ///   image changes, only the two control words if the piece moves, and the channel pointer in the
-///   two copper lists if the variant changes.
+///   two copper lists if the variant changes. The falling pair has no chain at all if it can:
+///   its images are in Chip RAM as the DMA reads them, and the copper points the channel at the
+///   first row of the piece and writes its control words ([`crate::sprites::Write::Direct`]): a
+///   new image, a newborn pair, a sway frame or a move cost four words in the two lists.
 /// - **The pair's banks**: the row-by-row `BPLCON4` changes that do not fit in the fixed slots of
 ///   the list go into blocks outside the list ([`crate::copper`]), in separate Chip RAM, all in
 ///   one 64 KB page ([`Jumps`]): each entry always jumps, to its block or to its return, and the
@@ -209,8 +212,12 @@ struct Sprites {
     /// Which of the two lists have the whole current program, besides the screen colours: only in
     /// those is rewriting the screen colours enough.
     whole: [bool; 2],
-    /// Where each channel points: the empty chain or one of its two variants.
-    pointed: [Target; CHANNELS],
+    /// Where each channel points in the copper lists, and the control words written there: the
+    /// empty chain or one of its two variants, with the dummy row, or an image of the pair with
+    /// the control words of its piece.
+    aimed: [(u32, (u16, u16)); CHANNELS],
+    /// The control words of the dummy row.
+    dummy: (u16, u16),
     /// The pair's jumps.
     jumps: Jumps,
 }
@@ -224,6 +231,15 @@ struct Jumps {
     memory: Ptr,
     /// The area of blocks of each list that the entries jump into now.
     area: [usize; 2],
+}
+
+/// The chain of channel `index` for `target` in the Chip RAM of the sprites at `memory`: an image
+/// read where it is has none, and gets the empty one.
+fn sprites_chain(memory: Ptr, index: usize, target: Target) -> Ptr {
+    memory.wrapping_add(match target {
+        Target::Empty | Target::Direct => EMPTY_AT,
+        Target::Variant(variant) => SPRITES_HEAD + (index * 2 + usize::from(variant & 1)) * CHAIN_WORDS * 2,
+    })
 }
 
 /// The words of an entry's return: `COP2LCH`, `COP2LCL` and `COPJMP2`.
@@ -466,9 +482,14 @@ impl Display {
             instructions: core::ptr::null_mut(),
             current: 0,
             whole: [false; 2],
-            pointed: [Target::Variant(0); CHANNELS],
+            aimed: [(0, (0, 0)); CHANNELS],
+            dummy: (0, 0),
             jumps: Jumps { memory: jumps, area: [0; 2] },
         };
+        sprites.dummy = sprites.origin.control(0, DUMMY_LINE, 1, false);
+        for (index, aimed) in sprites.aimed.iter_mut().enumerate() {
+            *aimed = (sprites_chain(memory, index, Target::Variant(0)) as u32, sprites.dummy);
+        }
         if jumps.is_null() {
             sprites.release(self.gfx);
             return None;
@@ -487,11 +508,10 @@ impl Display {
             sprites.release(self.gfx);
             return None;
         }
-        let dummy = sprites.origin.control(0, DUMMY_LINE, 1, false);
         let channels: [Channel; CHANNELS] = core::array::from_fn(|index| Channel {
             number: u16::try_from(NUMBERS[index]).unwrap_or(0),
-            chain: sprites.chain(index, Target::Variant(0)) as u32,
-            control: dummy,
+            chain: sprites.aimed[index].0,
+            control: sprites.dummy,
         });
         // The colours go back to black: the game puts them back, reloading them after opening the screen.
         program.rebuild(&channels);
@@ -652,21 +672,26 @@ impl Display {
             };
             #[allow(clippy::cast_ptr_alignment, reason = "AllocMem aligns to 8 bytes, the chains to 8")]
             let words = sprites.chain(index, target).cast::<u16>();
-            match *write {
+            let aim = match *write {
+                Write::Direct { address, control } => (address, control),
                 Write::Control { control: (pos, ctl), .. } => {
                     // SAFETY: the control words of the first piece, after the dummy row.
                     unsafe {
                         words.add(8).write_volatile(pos);
                         words.add(12).write_volatile(ctl);
                     }
+                    (words as u32, sprites.dummy)
                 }
-                // SAFETY: the variant is in our Chip RAM, CHAIN_WORDS words long.
-                Write::Full { .. } => unsafe { copy_chain(words, chain) },
-                Write::Keep | Write::Empty | Write::Point { .. } => {}
-            }
-            if sprites.pointed[index] != target {
-                sprites.pointed[index] = target;
-                for (at, value) in program.point(index, words as u32) {
+                Write::Full { .. } => {
+                    // SAFETY: the variant is in our Chip RAM, CHAIN_WORDS words long.
+                    unsafe { copy_chain(words, chain) };
+                    (words as u32, sprites.dummy)
+                }
+                Write::Keep | Write::Empty | Write::Point { .. } => (words as u32, sprites.dummy),
+            };
+            if sprites.aimed[index] != aim {
+                sprites.aimed[index] = aim;
+                for (at, value) in program.place(index, aim.0, aim.1).into_iter().flatten() {
                     for list in 0..2 {
                         #[allow(clippy::cast_ptr_alignment, reason = "AllocMem aligns to 8 bytes")]
                         let list = sprites.list(list).cast::<u16>();
@@ -1112,12 +1137,7 @@ impl SystemList {
 impl Sprites {
     /// Chain `target` of channel `index`, in Chip RAM.
     fn chain(&self, index: usize, target: Target) -> Ptr {
-        self.memory.wrapping_add(match target {
-            Target::Empty => EMPTY_AT,
-            Target::Variant(variant) => {
-                SPRITES_HEAD + (index * 2 + usize::from(variant & 1)) * CHAIN_WORDS * 2
-            }
-        })
+        sprites_chain(self.memory, index, target)
     }
 
     /// Our copper list `index`, in Chip RAM, after the chains.

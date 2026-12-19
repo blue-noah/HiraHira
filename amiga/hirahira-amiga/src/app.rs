@@ -37,9 +37,10 @@ use crate::petals::{self, Kind, Petals};
 use crate::planar;
 use crate::question::{self, Question};
 use crate::sprites::{
-    self as sprite, BANK, Bank, Chain, Chunky, Content, Distances, Indexed, Origin, Placement, SPARE, Shape,
-    Shown, Strip, Write, single_colours, visible,
+    self as sprite, BANK, Bank, Chain, Chunky, Content, Distances, IMAGE_BYTES, IMAGE_WORDS, Indexed, Origin,
+    Placement, SPARE, Shape, Shown, Strip, Write, fill_image, image_word, single_colours, visible,
 };
+use crate::sway::{self, Slots};
 use crate::sys::dos::Dos;
 use crate::sys::graphics::{self, Graphics};
 use crate::sys::intuition::Intuition;
@@ -158,6 +159,10 @@ const COOKIES: usize = BLOSSOMS + 1 + KINDS;
 const FIELD_FRAMES: [Frame; 2] = [Frame::Open, Frame::Bud];
 /// The frames of a season already planar: all those of all the places.
 const FLOWER_FRAMES: usize = PLACES * FRAMES;
+/// The sway frames kept for each kind of flower, at most: the angles of the second disk.
+const SWAY_ANGLES: usize = 12;
+/// The sway frames kept, already planar ([`sway::Slots`]).
+const SWAY_IMAGES: usize = sway::KINDS * SWAY_ANGLES;
 /// How long after the vertical blank a loop that should draw passes the frame to the next loop,
 /// in thousandths of a second: on the 68030 the ticks usually end within 3 ms, and when a pair
 /// lands they take from 8 to 11.
@@ -420,11 +425,13 @@ type EmaKey = (u32, [Option<(u8, u8)>; 2]);
 /// change with every new pair, and the paper with the score. They are redone one at a time.
 const EMA_PARTS: [(i16, i16); 2] = [(EMA_CHANGING.y, LABEL.y), (LABEL.y, EMA_CHANGING.bottom())];
 
-/// A flower of the pair as it is drawn in its image: the place and the frame.
+/// A flower of the pair as it is drawn in its image: the place, the frame and, for the open flower,
+/// the sway frame: 0 for none, otherwise the index of the image among the sway frames plus one.
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct Flower {
     place: u8,
     frame: Frame,
+    sway: u8,
 }
 
 /// The parts of the ema that change, in chunky.
@@ -488,8 +495,11 @@ struct Canvas {
     /// The two flowers of the pair, the pivot and the satellite, each in two attached sprites 64
     /// wide and with its own position: turning and sliding change only the control words.
     flowers: [Option<(Flower, bool)>; 2],
-    /// The frame already planar of each flower of the pair in `frames`, if it is not in the merged bank.
-    flower_frames: [Option<usize>; 2],
+    /// Where the image of each flower of the pair is in Chip RAM, among the frames already planar
+    /// or the sway frames, if it is not in the merged bank.
+    flower_at: [Option<u32>; 2],
+    /// The pieces of the pair read where they are, without a chain, for the measures.
+    direct: u32,
     /// The images of the flowers in the merged bank.
     flower_strips: [Strip<4, SIDE>; 2],
     /// How many times the pair has taken a frame already planar, for the measures.
@@ -503,11 +513,17 @@ struct Canvas {
     committed: bool,
     placed: copper::Placed,
     pending: PairWrite,
-    /// All the season's frames already planar, in the flowers' banks, with the row extents,
-    /// unpacked once at the season change ([`Canvas::unpack_frames`]): the pair copies them.
-    /// Unpacking them when they were needed took a third of the stock A1200's CPU.
-    frames: [Strip<4, SIDE>; FLOWER_FRAMES],
+    /// All the season's frames already planar, in the flowers' banks, in Chip RAM at `frames_at`
+    /// as the DMA reads them ([`sprite::fill_image`]), with the row extents here, unpacked once at
+    /// the season change ([`Canvas::unpack_frames`]). Unpacking them when they were needed took a
+    /// third of the stock A1200's CPU.
+    frames_at: u32,
     frame_extents: [[[u8; 2]; SIDE]; FLOWER_FRAMES],
+    /// The sway frames already planar, in Chip RAM at `sway_at` (0 without the second disk), with
+    /// their row extents: [`SWAY_ANGLES`] for each place of [`sway::Slots`].
+    sway_at: u32,
+    sway_extents: [[[u8; 2]; SIDE]; SWAY_IMAGES],
+    swaying: Swaying,
     /// The sprite images: a new number for every new image, and those of the pair.
     /// What is in Chip RAM for each channel, and what to write there.
     images: u32,
@@ -557,40 +573,43 @@ impl Canvas {
     }
 }
 
-/// A Canvas in allocated memory: too large for the stack.
-struct CanvasMemory(*mut Canvas);
+/// A Canvas in allocated memory, too large for the stack, and its images of the pair in Chip RAM
+/// ([`Canvas::unpack_frames`]).
+struct CanvasMemory(
+    *mut Canvas,
+    #[expect(dead_code, reason = "kept as long as the canvas points into it")] Block,
+);
 
-/// The frame `flower` already planar, in the slots of the flower's bank ([`Banks`]), in `strip`,
-/// and its row extents in `extents`; empty if it is missing.
-fn unpack_flower(
-    (place, row): (usize, usize),
-    banks: Option<&Banks>,
-    strip: &mut Strip<4, SIDE>,
-    extents: &mut [[u8; 2]; SIDE],
-) {
+/// Unpacks stream `packed` of a frame already planar, in the slots of the flower's bank
+/// ([`Banks`]), into image `image` in Chip RAM ([`sprite::fill_image`]), and its row extents into
+/// `extents`; empty if it is missing.
+///
+/// # Safety
+///
+/// `image` is ours, [`IMAGE_BYTES`] long, aligned to 8 bytes, and the DMA does not read it.
+unsafe fn unpack_image(packed: Option<&[u8]>, image: u32, extents: &mut [[u8; 2]; SIDE]) {
     let mut bytes = [0_u8; FRAME_BYTES + EXTENT_BYTES];
-    let packed = banks.and_then(|banks| banks.packed(place, row));
     if packed.and_then(|packed| unpack(packed, &mut bytes)).is_none() {
-        bytes[FRAME_BYTES..].fill(0);
+        bytes.fill(0);
     }
     for (extent, pair) in extents.iter_mut().zip(bytes[FRAME_BYTES..].as_chunks::<2>().0) {
         *extent = *pair;
     }
-    strip.height = SIDE;
-    for (line, row) in strip.lines.iter_mut().zip(bytes.as_chunks::<{ 4 * BANKED_WORDS * 2 }>().0) {
-        for (plane, words) in line.iter_mut().zip(row.as_chunks::<{ BANKED_WORDS * 2 }>().0) {
-            for (word, pair) in plane.iter_mut().zip(words.as_chunks::<2>().0) {
-                *word = u16::from_be_bytes(*pair);
-            }
-            plane[BANKED_WORDS..].fill(0);
-        }
-    }
+    // SAFETY: as the caller promises.
+    let image = unsafe { core::slice::from_raw_parts_mut(image as *mut u16, IMAGE_WORDS) };
+    fill_image(&bytes[..FRAME_BYTES], BANKED_WORDS, image);
 }
 
 impl Canvas {
     /// The image of flower `index` of the pair, the pivot or the satellite, redone only when the
     /// place, the frame or the bank changes: the flower's own bank, copied from the flowers already
     /// planar, or if `merged` the pair's merged bank.
+    ///
+    /// Inlined into [`World::prepare_pair`], as before the sway: as a function of its own, the
+    /// merged bank, the heaviest image, took 2 ms more on the 68030, and the petals skipped a field
+    /// or two in the reference game.
+    #[allow(clippy::inline_always, reason = "on the 68030 the merged bank took 2 ms more")]
+    #[inline(always)]
     fn flower_image(&mut self, index: usize, flower: Flower, merged: bool, sheet: &[u8]) {
         if self.flowers[index] == Some((flower, merged)) {
             return;
@@ -599,12 +618,16 @@ impl Canvas {
             // The merged bank: only in a field with a line without a point, rarely.
             let indexed = self.indexed(sheet, flower);
             self.flower_strips[index].flower(&indexed, &self.bank);
-            self.flower_frames[index] = None;
+            self.flower_at[index] = None;
+        } else if flower.sway > 0 && self.sway_at != 0 {
+            let image = usize::from(flower.sway - 1) % SWAY_IMAGES;
+            self.flower_at[index] = Some(offset(self.sway_at, image * IMAGE_BYTES));
+            self.extents[index] = self.sway_extents[image];
         } else {
             // The frame stays where it is: copying it went through `memcpy` with every new frame.
             let frame = usize::from(flower.place) % PLACES * FRAMES + frame_row(flower.frame);
             self.unpacked += 1;
-            self.flower_frames[index] = Some(frame);
+            self.flower_at[index] = Some(offset(self.frames_at, frame * IMAGE_BYTES));
             self.extents[index] = self.frame_extents[frame];
         }
         self.flowers[index] = Some((flower, merged));
@@ -612,12 +635,62 @@ impl Canvas {
         self.flower_images[index] = self.images;
     }
 
-    /// Unpacks all the season's frames already planar, from `banks`.
+    /// Unpacks all the season's frames already planar, from `banks`. The pair no longer shows the
+    /// ones it showed.
     fn unpack_frames(&mut self, banks: Option<&Banks>) {
-        for (index, (strip, extents)) in self.frames.iter_mut().zip(&mut self.frame_extents).enumerate() {
-            unpack_flower((index / FRAMES, index % FRAMES), banks, strip, extents);
+        for (index, extents) in self.frame_extents.iter_mut().enumerate() {
+            let packed = banks.and_then(|banks| banks.packed(index / FRAMES, index % FRAMES));
+            let image = offset(self.frames_at, index * IMAGE_BYTES);
+            // SAFETY: the block of the frames, which the pair does not show in the season change.
+            unsafe { unpack_image(packed, image, extents) };
         }
+        self.flowers = [None; 2];
     }
+
+    /// What to write for flower `flower` of the pair, the odd sprite of the two if `odd`, to show
+    /// it at `placement`, rows `lines`: if it can, the image read where it is, in Chip RAM, and
+    /// only the copper changes (true); otherwise the chain, as for the other sprites.
+    fn pair_write(
+        &mut self,
+        flower: usize,
+        odd: bool,
+        placement: Option<&Placement>,
+        lines: (u16, u16),
+    ) -> bool {
+        let channel = PAIR + 2 * flower + usize::from(odd);
+        let at = self.flower_at[flower];
+        let direct = placement.zip(at).and_then(|(placement, at)| {
+            let word = image_word(placement, odd)?;
+            Some(Write::Direct { address: offset(at, 2 * word), control: placement.control })
+        });
+        if let Some(direct) = direct {
+            self.writes[channel] = direct;
+            return true;
+        }
+        let content = Content { image: self.flower_images[flower], lines };
+        let write = self.shown[channel].plan(placement, content);
+        if let (Write::Full { .. }, Some(placement)) = (write, placement) {
+            let chain = &mut self.chains[channel];
+            chain.begin();
+            match at {
+                Some(at) => {
+                    // SAFETY: an image of ours in Chip RAM, IMAGE_WORDS long.
+                    let image = unsafe { core::slice::from_raw_parts(at as *const u16, IMAGE_WORDS) };
+                    chain.put_image(placement, image, odd);
+                }
+                None => chain.put(placement, &self.flower_strips[flower], 0, odd),
+            }
+            chain.end();
+        }
+        self.writes[channel] = write;
+        false
+    }
+}
+
+/// Address `base` plus `bytes`: in the blocks of the images, smaller than 64 KB.
+#[allow(clippy::cast_possible_truncation, reason = "less than 64 KB")]
+const fn offset(base: u32, bytes: usize) -> u32 {
+    base + bytes as u32
 }
 
 impl Canvas {
@@ -647,6 +720,7 @@ impl CanvasMemory {
 
     #[allow(clippy::cast_ptr_alignment, reason = "AllocMem aligns to 8 bytes")]
     fn new() -> Option<Self> {
+        let images = Block::new(FLOWER_FRAMES * IMAGE_BYTES, exec::MEMF_CHIP)?;
         let memory = exec::alloc_mem(Self::SIZE, exec::MEMF_PUBLIC | exec::MEMF_CLEAR).cast::<Canvas>();
         if memory.is_null() {
             return None;
@@ -661,7 +735,9 @@ impl CanvasMemory {
             core::ptr::addr_of_mut!((*memory).ema).write(Buffers::UNKNOWN);
             core::ptr::addr_of_mut!((*memory).ema_from).write(None);
             core::ptr::addr_of_mut!((*memory).bank_for).write(None);
-            core::ptr::addr_of_mut!((*memory).flower_frames).write([None; 2]);
+            core::ptr::addr_of_mut!((*memory).flower_at).write([None; 2]);
+            core::ptr::addr_of_mut!((*memory).swaying).write(Swaying::NONE);
+            core::ptr::addr_of_mut!((*memory).frames_at).write(images.memory as u32);
             core::ptr::addr_of_mut!((*memory).flowers).write([None; 2]);
             core::ptr::addr_of_mut!((*memory).plan).write(copper::Plan::EMPTY);
             core::ptr::addr_of_mut!((*memory).written).write(copper::Plan::EMPTY);
@@ -684,12 +760,17 @@ impl CanvasMemory {
                 Chain::init(core::ptr::addr_of_mut!((*memory).chains[index]));
             }
         }
-        Some(Self(memory))
+        Some(Self(memory, images))
     }
 
     fn get(&mut self) -> &mut Canvas {
         // SAFETY: allocated and written by `new`, ours until `drop`.
         unsafe { &mut *self.0 }
+    }
+
+    fn read(&self) -> &Canvas {
+        // SAFETY: as in `get`.
+        unsafe { &*self.0 }
     }
 }
 
@@ -768,8 +849,56 @@ impl Colours {
 }
 
 /// A flower of the pair as it is seen: the corner in the field, the rows of the image, the half
-/// pixel, the kind and the frame.
-type Seen = ((i16, i16), core::ops::Range<usize>, bool, u8, Frame);
+/// pixel, and the flower.
+type Seen = ((i16, i16), core::ops::Range<usize>, bool, Flower);
+
+/// The sway frames of the second disk ([`crate::extras`]): which ones are unpacked, of which
+/// season, in which order; for the measures, how many were unpacked and how many flowers of the
+/// pair were shown with one.
+#[derive(Clone, Copy)]
+struct Swaying {
+    slots: Slots,
+    season: Option<usize>,
+    angles: [i16; sway::MOST],
+    count: usize,
+    order: [usize; sway::MOST],
+    unpacked: u32,
+    shown: u32,
+    /// How long unpacking a frame usually lasts, in EClock ticks: an average.
+    cost: u32,
+}
+
+impl Swaying {
+    /// Without the second disk.
+    const NONE: Self = Self {
+        slots: Slots::NEW,
+        season: None,
+        angles: [0; sway::MOST],
+        count: 0,
+        order: [0; sway::MOST],
+        unpacked: 0,
+        shown: 0,
+        cost: 0,
+    };
+}
+
+/// The sway frames ready, for choosing those of the pair ([`sway::nearest`]).
+#[derive(Clone, Copy)]
+struct SwayChoice {
+    slots: Slots,
+    angles: [i16; sway::MOST],
+    count: usize,
+}
+
+impl SwayChoice {
+    /// The sway frame of kind `kind` nearest to `tenths` of a degree, among those unpacked, as
+    /// the index of its image: none if the open flower is nearer.
+    fn image(&self, kind: u8, tenths: i16) -> Option<u8> {
+        let slot = self.slots.slot(kind)?;
+        let angle = sway::nearest(tenths, &self.angles[..self.count], self.slots.ready(kind))?;
+        u8::try_from(slot * SWAY_ANGLES + angle).ok()
+    }
+}
 
 /// How the pair took its colours, in prepared fields, and how many pairs had the merged bank: the
 /// fallback, the only moment when colours are chosen during the game.
@@ -808,6 +937,26 @@ struct Stats {
     copper_wrong: u32,
     /// The measures per moment of the game: calm, bloom, petals, season change.
     moments: [Moment; 4],
+    /// The work of the calm loops, in milliseconds, those that draw and those that do not: for the
+    /// median and the 90th percentile.
+    calm_rounds: [[u32; ROUND_MS]; 2],
+}
+
+/// The milliseconds of the histogram of the loops: the last one holds those above.
+const ROUND_MS: usize = 32;
+
+/// The millisecond under which `share` thousandths of the loops of histogram `rounds` fall.
+#[inline(never)]
+fn percentile(rounds: &[u32], share: u32) -> u32 {
+    let total: u32 = rounds.iter().sum();
+    let mut seen = 0;
+    for (ms, count) in rounds.iter().enumerate() {
+        seen += count;
+        if seen * 1000 >= total * share {
+            return u32::try_from(ms).unwrap_or(0);
+        }
+    }
+    0
 }
 
 /// The measures of a moment of the game, loop by loop.
@@ -1300,6 +1449,7 @@ impl World {
             say(b"HiraHira cannot read HiraHira.dat.\n\0");
             return RETURN_FAIL;
         }
+        self.find_extras();
         self.colours.level = 0;
         self.load_colours();
         memory_report(b"chip free before the screen %ld, largest %ld\n\0");
@@ -1500,6 +1650,115 @@ impl World {
         // The block is free: the coming season arrives while the game runs.
         let next = look::painting(self.start.after(self.game.seasons_passed().saturating_add(1)));
         self.loader.start(next);
+        // The sway frames of the new season, from the second disk: until they arrive, none.
+        if let Some(extras) = self.loader.extras() {
+            extras.start(self.shown);
+        }
+        self.canvas.get().swaying.season = None;
+    }
+
+    /// Looks for the extras of the second disk, after the first season of disk 1 has arrived, and
+    /// with them takes the Chip RAM of the sway frames: without one or the other the game plays as
+    /// with disk 1 alone.
+    #[inline(never)]
+    fn find_extras(&mut self) {
+        let Some(extras) = self.loader.find_extras(offset(0, SWAY_IMAGES * IMAGE_BYTES)) else {
+            debug::print(b"extras: none\n\0", &[]);
+            return;
+        };
+        let (images, bytes) = extras.images();
+        debug::print(
+            b"extras: found in place %ld, section block %ld bytes, sway frames %ld bytes of Chip RAM\n\0",
+            &[extras.place, extras.size(), bytes],
+        );
+        self.canvas.get().sway_at = images;
+    }
+
+    /// The sway frames of the season, if they have arrived: what [`World::prepare_pair`] needs to
+    /// choose among them.
+    fn sway_ready(&self) -> Option<SwayChoice> {
+        let swaying = &self.canvas.read().swaying;
+        (swaying.season == Some(self.shown)).then_some(SwayChoice {
+            slots: swaying.slots,
+            angles: swaying.angles,
+            count: swaying.count.min(SWAY_ANGLES),
+        })
+    }
+
+    /// One step of the sway frames, at the end of every loop: the reading from the second disk,
+    /// the places of the kinds of the pair and of the next one, and one frame unpacked, if a place
+    /// is not shown, the loop did not draw and, started at `begin`, still has the time for it
+    /// before the next field. On the stock A1200 a frame costs a few milliseconds, and unpacking
+    /// one in every loop that does not draw added several hundred skipped fields to the calm.
+    #[inline(never)]
+    fn sway_step(&mut self, drawing: bool, begin: u32, frequency: u32) {
+        let Some(extras) = self.loader.extras() else {
+            return;
+        };
+        let canvas = self.canvas.get();
+        let swaying = &mut canvas.swaying;
+        extras.poll();
+        let Some(section) = extras.sway(self.shown) else {
+            return;
+        };
+        if swaying.season != Some(self.shown) {
+            if usize::from(section.side) != SIDE || usize::from(section.words) != BANKED_WORDS {
+                return;
+            }
+            swaying.season = Some(self.shown);
+            swaying.slots = Slots::NEW;
+            swaying.angles = core::array::from_fn(|index| section.angle(index));
+            swaying.count = section.count().min(sway::MOST);
+            sway::order(&swaying.angles[..swaying.count], &mut swaying.order);
+            debug::print(
+                b"extras: the sway frames of painting %ld have arrived\n\0",
+                &[u32::try_from(self.shown).unwrap_or(0)],
+            );
+        }
+        let pair = match self.game.phase() {
+            Phase::Playing(pair) => Some(pair.kinds()),
+            _ => None,
+        };
+        let next = self.game.next_pairs().first().copied();
+        let wanted = [
+            pair.map(|kinds| kinds.pivot.index()),
+            pair.map(|kinds| kinds.satellite.index()),
+            next.map(|kinds| kinds.pivot.index()),
+            next.map(|kinds| kinds.satellite.index()),
+        ];
+        swaying.slots.assign(wanted);
+        let start = self.timer.map_or(0, |timer| timer.read_e_clock().0);
+        let spare = (frequency / 50) * 4 / 5;
+        if drawing || start.wrapping_sub(begin).saturating_add(swaying.cost) > spare {
+            return;
+        }
+        let order = &swaying.order[..swaying.count];
+        let Some((slot, kind, angle)) = swaying.slots.next(wanted, order) else {
+            return;
+        };
+        let first = offset(canvas.sway_at, slot * SWAY_ANGLES * IMAGE_BYTES);
+        let shown = |at: &Option<u32>| {
+            at.is_some_and(|at| (first..offset(first, SWAY_ANGLES * IMAGE_BYTES)).contains(&at))
+        };
+        if canvas.flower_at.iter().any(shown) {
+            // The place still has the frames of a flower shown: later.
+            return;
+        }
+        if angle < SWAY_ANGLES {
+            let index = slot * SWAY_ANGLES + angle;
+            // SAFETY: the place is not shown, nor chosen until the frame is unpacked.
+            unsafe {
+                unpack_image(
+                    section.packed(usize::from(kind), angle),
+                    offset(canvas.sway_at, index * IMAGE_BYTES),
+                    &mut canvas.sway_extents[index],
+                );
+            }
+            swaying.unpacked += 1;
+            let cost = self.timer.map_or(0, |timer| timer.read_e_clock().0).wrapping_sub(start);
+            swaying.cost = (swaying.cost.saturating_mul(7).saturating_add(cost) / 8).max(1);
+        }
+        swaying.slots.done(slot, angle);
     }
 
     /// Season `shown` in the block, read if needed, and the head of its painting in the colours.
@@ -1747,6 +2006,11 @@ impl World {
             moment.colours.add(sample.colours);
         }
         moment.sprites.add(sample.sprites);
+        if self.moment() == Moments::Calm {
+            let ms = usize::try_from(sample.work / 1000).unwrap_or(ROUND_MS).min(ROUND_MS - 1);
+            self.stats.calm_rounds[usize::from(sample.draw.is_none())][ms] += 1;
+        }
+        let moment = &mut self.stats.moments[self.moment() as usize];
         if let Some(blits) = sample.blits {
             moment.blits.add(blits);
         }
@@ -1864,6 +2128,8 @@ impl World {
                 self.bar(display, overlay::bar::BLITS);
                 display.swap();
             }
+            // The sway frames last, in the time left before the next field.
+            self.sway_step(drawing, begin, frequency);
             let end = self.eclock();
             let cost = prepared.wrapping_sub(coloured);
             self.sprites_cost = self.sprites_cost.saturating_mul(7).saturating_add(cost) / 8;
@@ -2369,36 +2635,46 @@ impl World {
             _ => {}
         }
         let ready = self.merged_wait == 0 && now.is_some() && self.canvas.get().bank_for == now;
+        let sway = self.sway_ready();
         let canvas = self.canvas.get();
         let origin = Origin::PAL;
         // Where each flower is seen: the pivot in sprites 2 and 3, in front, the satellite in 4 and 5.
         let placed: [Option<Seen>; 2] = core::array::from_fn(|flower| {
             pair.and_then(|(place, frame)| {
-                let (corner, kind, half) = if flower == 0 {
-                    (place.pivot, place.kinds.pivot, place.halves.0)
+                let (corner, kind, half, tenths) = if flower == 0 {
+                    (place.pivot, place.kinds.pivot, place.halves.0, place.sway.0)
                 } else {
-                    (place.satellite, place.kinds.satellite, place.halves.1)
+                    (place.satellite, place.kinds.satellite, place.halves.1, place.sway.1)
                 };
-                visible(corner, SIDE).map(|(corner, lines)| (corner, lines, half, kind.index(), frame))
+                let kind = kind.index();
+                let swayed =
+                    if frame == Frame::Open { sway.and_then(|sway| sway.image(kind, tenths)) } else { None };
+                let flower = Flower { place: kind, frame, sway: swayed.map_or(0, |image| image + 1) };
+                visible(corner, SIDE).map(|(corner, lines)| (corner, lines, half, flower))
             })
         });
         let sheet = self.sheet.read();
         // The row extents of the flowers: they come with the image in the flower's bank, which
         // is made only for a new flower; the one in the merged bank has the same extents.
         for (flower, seen) in placed.iter().enumerate() {
-            if let Some((_, _, _, kind, frame)) = seen {
-                let flower_of = Flower { place: *kind, frame: *frame };
-                if canvas.flowers[flower].map(|(held, _)| held) != Some(flower_of) {
-                    canvas.flower_image(flower, flower_of, false, sheet);
+            if let Some((_, _, _, flower_of)) = seen {
+                canvas.swaying.shown += u32::from(flower_of.sway > 0);
+                // The merged bank shows the open flower without sway: while it lasts, a new sway
+                // angle would only make it again at every field.
+                let unswayed = Flower { sway: 0, ..*flower_of };
+                let held = canvas.flowers[flower]
+                    .is_some_and(|(held, merged)| held == *flower_of || merged && held == unswayed);
+                if !held {
+                    canvas.flower_image(flower, *flower_of, false, sheet);
                 }
             }
         }
         let shapes: [Option<Shape>; 2] = core::array::from_fn(|flower| {
-            placed[flower].as_ref().map(|(corner, lines, half, kind, _)| Shape {
+            placed[flower].as_ref().map(|(corner, lines, half, flower_of)| Shape {
                 corner: (corner.0, corner.1 - i16::try_from(lines.start).unwrap_or(0)),
                 rows: (lines.start, lines.end),
                 half: *half,
-                bank: copper::flower_bplcon4(usize::from(*kind) % PLACES),
+                bank: copper::flower_bplcon4(usize::from(flower_of.place) % PLACES),
                 extents: &canvas.extents[flower],
             })
         });
@@ -2420,29 +2696,19 @@ impl World {
             counts.mid_line += u32::from(plan.changes().iter().any(|change| change.at > 0));
         }
         for (flower, placed) in placed.into_iter().enumerate() {
-            let placed = placed.map(|(corner, lines, half, kind, frame)| {
-                canvas.flower_image(flower, Flower { place: kind, frame }, fused, sheet);
+            let placed = placed.map(|(corner, lines, half, flower_of)| {
+                // The merged bank has no sway frames: the open flower.
+                let flower_of = if fused { Flower { sway: 0, ..flower_of } } else { flower_of };
+                canvas.flower_image(flower, flower_of, fused, sheet);
                 (corner, lines, half)
             });
             for odd in [false, true] {
-                let channel = PAIR + 2 * flower + usize::from(odd);
                 let placement = placed.as_ref().and_then(|(corner, lines, half)| {
                     Placement::of(origin, *corner, lines.clone(), parity, odd)
                         .map(|piece| piece.shifted(*half))
                 });
                 let lines = placed.as_ref().map_or((0, 0), |(_, lines, _)| span(lines));
-                let content = Content { image: canvas.flower_images[flower], lines };
-                let write = canvas.shown[channel].plan(placement.as_ref(), content);
-                if let (Write::Full { .. }, Some(placement)) = (write, &placement) {
-                    let chain = &mut canvas.chains[channel];
-                    chain.begin();
-                    let strip = canvas.flower_frames[flower]
-                        .and_then(|frame| canvas.frames.get(frame))
-                        .unwrap_or(&canvas.flower_strips[flower]);
-                    chain.put(placement, strip, 0, odd);
-                    chain.end();
-                }
-                canvas.writes[channel] = write;
+                canvas.direct += u32::from(canvas.pair_write(flower, odd, placement.as_ref(), lines));
             }
         }
     }
@@ -2621,11 +2887,13 @@ impl World {
     }
 
     /// The speed measures, on the emulator's console.
+    #[inline(never)]
     fn report(&self) {
         if self.timer.is_none() {
             return;
         }
         let stats = &self.stats;
+        let canvas = self.canvas.read();
         // SAFETY: our task, with the stack marked at the start.
         let used = unsafe { stack::used(exec::this_task()) };
         debug::print(b"stack used %ld of %ld\n\0", &[used, STACK]);
@@ -2658,6 +2926,19 @@ impl World {
                 ],
             );
         }
+        for (rounds, name) in stats.calm_rounds.iter().zip([
+            &b"calm loop that draws: %ld, median %ld ms, 90th percentile %ld, above 19 ms %ld per mille\n\0"[..],
+            b"calm loop that does not draw: %ld, median %ld ms, 90th percentile %ld, above 19 ms %ld per mille\n\0",
+        ]) {
+            let total: u32 = rounds.iter().sum();
+            let slow: u32 = rounds[19..].iter().sum();
+            let shares = [total, percentile(rounds, 500), percentile(rounds, 900), slow * 1000 / total.max(1)];
+            debug::print(name, &shares);
+        }
+        debug::print(
+            b"sway: frames unpacked %ld, flowers shown swaying %ld; pieces of the pair without a chain %ld\n\0",
+            &[canvas.swaying.unpacked, canvas.swaying.shown, canvas.direct],
+        );
     }
 }
 

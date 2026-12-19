@@ -139,6 +139,9 @@ pub struct PairPlace {
     pub satellite: (i16, i16),
     /// Half a pixel more to the right, for the pivot and the satellite.
     pub halves: (bool, bool),
+    /// The angle of the pivot and of the satellite, in tenths of a degree clockwise: the sway and
+    /// the lean ([`crate::sway`]), filled in by [`crate::look::Look::pair`].
+    pub sway: (i16, i16),
 }
 
 impl Follow {
@@ -192,7 +195,20 @@ impl Follow {
         let around = (x + reach.0 * cosine(turn) / 16_384, y - reach.1 * sine(turn) / 16_384);
         let (pivot, pivot_half) = pixels(x, y);
         let (satellite, satellite_half) = pixels(around.0, around.1);
-        Some(PairPlace { kinds: pair.kinds(), pivot, satellite, halves: (pivot_half, satellite_half) })
+        Some(PairPlace {
+            kinds: pair.kinds(),
+            pivot,
+            satellite,
+            halves: (pivot_half, satellite_half),
+            sway: (0, 0),
+        })
+    }
+
+    /// How fast the drawing catches up with a shift, in 1/256 of a pixel per second, rightwards
+    /// if positive: the pair leans with it ([`crate::sway::lean`]).
+    #[must_use]
+    pub const fn velocity(&self) -> i32 {
+        self.shift.velocity
     }
 }
 

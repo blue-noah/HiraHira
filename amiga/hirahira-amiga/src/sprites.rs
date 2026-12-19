@@ -498,6 +498,8 @@ pub enum Target {
     Empty,
     /// One of the two variants of its chain.
     Variant(u8),
+    /// The rows of an image of the pair, read where they are ([`Write::Direct`]).
+    Direct,
 }
 
 /// What to write into Chip RAM for a channel, after the vertical blank.
@@ -520,6 +522,16 @@ pub enum Write {
         /// The variant.
         variant: u8,
     },
+    /// No chain: the copper points the channel at the first row of the piece in an image
+    /// ([`image_word`]) and writes the piece's control words itself, so a new image, a piece
+    /// cut by the top of the field or one that moves costs only the four words in the copper
+    /// lists.
+    Direct {
+        /// The address of the first row.
+        address: u32,
+        /// `SPRxPOS` and `SPRxCTL`.
+        control: (u16, u16),
+    },
     /// The whole chain, prepared in our memory, in the variant.
     Full {
         /// The variant.
@@ -538,6 +550,7 @@ impl Write {
         match *self {
             Self::Keep => None,
             Self::Empty => Some(Target::Empty),
+            Self::Direct { .. } => Some(Target::Direct),
             Self::Control { variant, .. } | Self::Point { variant } | Self::Full { variant, .. } => {
                 Some(Target::Variant(variant))
             }
@@ -613,6 +626,7 @@ impl Shown {
         match *write {
             Write::Keep => {}
             Write::Empty => self.target = Target::Empty,
+            Write::Direct { .. } => self.target = Target::Direct,
             Write::Control { variant, control } => {
                 self.controls[usize::from(variant & 1)] = control;
                 self.target = Target::Variant(variant);
@@ -729,6 +743,25 @@ impl<const N: usize> Chain<N> {
         self.cursor = end;
     }
 
+    /// Adds piece `placement` of image `image` ([`fill_image`]), for the odd sprite if `odd`: like
+    /// [`Self::put`], with the rows already as the DMA reads them, one after the other.
+    pub fn put_image(&mut self, placement: &Placement, image: &[u16], odd: bool) {
+        let count = i16::try_from(placement.count).unwrap_or(i16::MAX);
+        if placement.line <= self.below || self.cursor + LINE_WORDS * (placement.count + 2) > N {
+            return;
+        }
+        let from = body_at(placement.from, odd) + (placement.from >> 1) * LINE_WORDS;
+        let Some(rows) = image.get(from..from + LINE_WORDS * placement.count) else {
+            return;
+        };
+        self.control(placement.control);
+        self.below = placement.line + count;
+        let start = self.cursor;
+        self.words[start..start + rows.len()].copy_from_slice(rows);
+        self.cursor = start + rows.len();
+    }
+
+    /// Ends the chain: control words at zero.
     pub fn end(&mut self) {
         self.control((0, 0));
     }
@@ -748,6 +781,56 @@ pub fn visible(corner: (i16, i16), height: usize) -> Option<((i16, i16), core::o
     let skip = usize::try_from(top - corner.1).unwrap_or(0);
     let bottom = usize::try_from(FIELD.bottom() - corner.1).unwrap_or(0).min(height);
     (skip < bottom).then_some(((corner.0, corner.1.max(top)), skip..bottom))
+}
+
+/// The rows of a frame of the pair that one field shows: one in two.
+pub const BODY_ROWS: usize = SIDE.div_ceil(2);
+/// The words of a body: the rows of a frame that one field shows, for one sprite of the attached
+/// two, [`LINE_WORDS`] each as the DMA reads them, then the end, control words at zero.
+pub const BODY_WORDS: usize = (BODY_ROWS + 1) * LINE_WORDS;
+/// The words of an image of the pair in Chip RAM: four bodies, for the even and the odd rows of
+/// the frame and for the even and the odd sprite of the attached two ([`body_at`]).
+pub const IMAGE_WORDS: usize = 4 * BODY_WORDS;
+/// The bytes of an image of the pair.
+pub const IMAGE_BYTES: usize = 2 * IMAGE_WORDS;
+
+/// Where the body of the rows of parity `parity` for the odd sprite, if `odd`, starts in an image,
+/// in words.
+#[must_use]
+pub const fn body_at(parity: usize, odd: bool) -> usize {
+    (2 * (parity & 1) + odd as usize) * BODY_WORDS
+}
+
+/// Writes into `image`, [`IMAGE_WORDS`] long, the bodies of the frame `raw`, unpacked as in the
+/// `.hhb`: for each row the four planes, `words` big-endian words each. Planes 0 and 1 go to the
+/// even sprite, 2 and 3 to the odd one; each plane becomes four words, the rest at zero.
+pub fn fill_image(raw: &[u8], words: usize, image: &mut [u16]) {
+    image.fill(0);
+    let words = words.min(4);
+    for row in 0..SIDE {
+        for plane in 0..4 {
+            let at = body_at(row, plane >= 2) + (row >> 1) * LINE_WORDS + (plane & 1) * 4;
+            for word in 0..words {
+                let from = ((row * 4 + plane) * words + word) * 2;
+                if let (Some(slot), Some(&[high, low])) = (image.get_mut(at + word), raw.get(from..from + 2))
+                {
+                    *slot = u16::from_be_bytes([high, low]);
+                }
+            }
+        }
+    }
+}
+
+/// The word of an image where the channel can start reading piece `placement` of the frame, for
+/// the odd sprite if `odd`: the body of the parity of its first row, from that row. Nothing if the
+/// piece stops before the last row of its parity, cut below: after it the DMA would not find the
+/// end.
+#[must_use]
+pub const fn image_word(placement: &Placement, odd: bool) -> Option<usize> {
+    if placement.from + 2 * placement.count < SIDE {
+        return None;
+    }
+    Some(body_at(placement.from, odd) + (placement.from >> 1) * LINE_WORDS)
 }
 
 /// A flower of the pair in a field, for its banks down the screen.
@@ -1341,6 +1424,74 @@ mod tests {
         assert_eq!((words[16], words[24], words[32]), (11, 13, 15));
     }
 
+    /// A frame as unpacked from the `.hhb`, with a different word everywhere, and the same frame
+    /// as a strip.
+    fn frame() -> (Vec<u8>, Strip<4, SIDE>) {
+        let mut raw = Vec::new();
+        let mut strip = Strip::<4, SIDE>::EMPTY;
+        strip.height = SIDE;
+        for (row, line) in strip.lines.iter_mut().enumerate() {
+            for (plane, words) in line.iter_mut().enumerate() {
+                for (word, value) in words.iter_mut().enumerate().take(3) {
+                    *value = u16::try_from(1000 * row + 10 * plane + word + 1).unwrap();
+                    raw.extend(value.to_be_bytes());
+                }
+            }
+        }
+        (raw, strip)
+    }
+
+    #[test]
+    fn an_image_holds_the_rows_of_each_field_and_sprite_as_the_dma_reads_them_then_the_end() {
+        let (raw, strip) = frame();
+        let mut image = [0xAAAA_u16; IMAGE_WORDS];
+        fill_image(&raw, 3, &mut image);
+        assert_eq!(IMAGE_BYTES, 4 * (20 + 1) * 8 * 2);
+        for parity in 0..2 {
+            for odd in [false, true] {
+                let body = &image[body_at(parity, odd)..body_at(parity, odd) + BODY_WORDS];
+                assert_eq!(body[BODY_WORDS - 8..], [0; 8], "the end");
+                let planes = if odd { 2 } else { 0 };
+                let row = 2 * 7 + parity;
+                assert_eq!(
+                    body[7 * 8..8 * 8],
+                    [strip.lines[row][planes], strip.lines[row][planes + 1]].concat()
+                );
+            }
+        }
+        // For every piece that reaches the last row, the same chain as from the strip, and the
+        // channel can read it where it is.
+        for top in 30..34 {
+            for skip in 0..5 {
+                for parity in 0..2 {
+                    for odd in [false, true] {
+                        let placement =
+                            Placement::of(Origin::PAL, (12, top), skip..SIDE, parity, odd).unwrap();
+                        let (mut from_strip, mut from_image) = (Chain::<400>::EMPTY, Chain::<400>::EMPTY);
+                        from_strip.put(&placement, &strip, 0, odd);
+                        from_image.put_image(&placement, &image, odd);
+                        assert_eq!(from_strip.words(), from_image.words());
+                        let at = image_word(&placement, odd).unwrap();
+                        assert_eq!(image[at..at + 8 * placement.count], from_strip.words()[16..]);
+                        assert_eq!(image[at + 8 * placement.count..][..8], [0; 8], "then the end");
+                    }
+                }
+            }
+        }
+        // Cut below, the DMA would not find the end: the chain is needed.
+        let cut = Placement::of(Origin::PAL, (12, 30), 0..SIDE - 2, 0, false).unwrap();
+        assert_eq!(image_word(&cut, false), None);
+        let mut chain = Chain::<400>::EMPTY;
+        chain.put_image(&cut, &image, false);
+        assert_eq!(chain.words().len(), 16 + 8 * 19);
+        let mut full = Chain::<24>::EMPTY;
+        full.put_image(&cut, &image, false);
+        assert_eq!(full.words().len(), 8, "no room");
+        let mut short = Chain::<400>::EMPTY;
+        short.put_image(&cut, &image[..100], false);
+        assert_eq!(short.words().len(), 8, "an image too short");
+    }
+
     #[test]
     fn a_chain_keeps_an_empty_line_between_pieces_and_never_overflows() {
         let mut strip = Strip::<4, 4>::EMPTY;
@@ -1414,6 +1565,24 @@ mod tests {
         assert_eq!(shown.hidden_variant(), 0);
         shown.apply(&Write::Empty);
         assert_eq!(shown.hidden_variant(), 0);
+    }
+
+    #[test]
+    fn a_direct_piece_leaves_the_variants_as_they_are_and_points_elsewhere() {
+        let mut shown = Shown::NEW;
+        let content = Content { image: 3, lines: (0, 40) };
+        let placement = Placement::of(Origin::PAL, (10, 40), 0..40, 0, false).unwrap();
+        let full = shown.plan(Some(&placement), content);
+        shown.apply(&full);
+        let direct = Write::Direct { address: 0x1234, control: (1, 2) };
+        assert_eq!(direct.target(), Some(Target::Direct));
+        shown.apply(&direct);
+        assert_eq!(
+            shown.plan(Some(&placement), content),
+            Write::Control { variant: 0, control: placement.control },
+            "back to the chain, which still has its rows: the pointer goes back to it"
+        );
+        assert_eq!(shown.plan(None, content), Write::Empty);
     }
 
     #[test]
