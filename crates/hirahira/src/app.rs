@@ -13,7 +13,7 @@
 
 use std::sync::Arc;
 
-use hirahira_audio::{Cue, Speaker};
+use hirahira_audio::{Cue, Place, Speaker};
 use hirahira_game::{
     Answer, Choice, Exit, Gesture, Menu, Outcome, Press, Question, Row, Session, SettingsStore, Stage, Title,
 };
@@ -109,12 +109,16 @@ pub(crate) struct App {
 }
 
 impl App {
-    /// The audio starts on the first key: browsers allow it only after a gesture of the player.
+    /// The audio starts on the first key: browsers allow it only after a gesture of the player. On
+    /// the title screen it starts with the pond (ADR 0029).
     fn start_audio(&mut self) {
         if self.speaker.is_none() {
             // Without audio the game goes on all the same.
             let sound = self.session.season().set().sound;
-            self.speaker = Speaker::start(self.seed, sound).inspect_err(|error| platform::report(error)).ok();
+            let place =
+                if self.title.is_shown() && !self.title.is_leaving() { Place::Pond } else { Place::Garden };
+            self.speaker =
+                Speaker::start(self.seed, sound, place).inspect_err(|error| platform::report(error)).ok();
             self.apply_audio();
         }
     }
@@ -122,7 +126,9 @@ impl App {
     fn apply_audio(&self) {
         if let Some(speaker) = &self.speaker {
             let settings = self.menu.settings();
-            let volume = match (settings.sound, self.session.is_paused()) {
+            // The pond is not a pause: its sounds are quiet by themselves.
+            let paused = self.session.is_paused() && !self.title.is_shown();
+            let volume = match (settings.sound, paused) {
                 (false, _) => 0.0,
                 // While paused the music stays, distant.
                 (true, true) => PAUSED_VOLUME,
@@ -427,6 +433,12 @@ impl App {
         // The pond has faded into the garden: the game starts.
         if self.title.advance(elapsed) {
             self.set_paused(false);
+        }
+        // What happened on the pond sounds, like the events of the game.
+        for event in self.title.take_events() {
+            if let Some(speaker) = &self.speaker {
+                speaker.cue(Cue::from(event));
+            }
         }
         // Behind the title screen the game waits still: the garden does not dim, and it shows as
         // it is when the pond fades.

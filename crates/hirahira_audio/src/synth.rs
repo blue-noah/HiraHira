@@ -1,5 +1,6 @@
 //! The synthesiser: mixes the season's music, effects and ambient sounds, adds a light echo
-//! and limits the volume.
+//! and limits the volume. On the title screen it plays the pond instead of the music and the
+//! ambience, until the game starts and the one fades into the other (ADR 0029).
 
 use hirahira_garden::Sound;
 
@@ -7,13 +8,15 @@ use crate::ambience::Nature;
 use crate::cue::Cue;
 use crate::music::Music;
 use crate::notes::frequency;
+use crate::pond::Pond;
 use crate::season::{SeasonSound, Voicing};
 use crate::voice::{Envelope, Note, Timbre, Voice};
 
 /// The most voices that play together, for music and effects.
 const VOICES: usize = 32;
-/// The ambience voices: kept apart, so the ambience never steals a voice from the music.
-const AMBIENT_VOICES: usize = 8;
+/// The ambience voices: kept apart, so the ambience never steals a voice from the music. The pond
+/// needs the most: its swells of water, a koi and a distant drop.
+const AMBIENT_VOICES: usize = 10;
 /// In how many seconds the pad and ambience of the ending season fade: as long as the background.
 const SEASON_FADE: f32 = 2.0;
 /// In how many seconds the ambience falls silent when it is switched off.
@@ -26,6 +29,39 @@ const ECHO_DELAY: f32 = 0.37;
 const ECHO_FEEDBACK: f32 = 0.35;
 const ECHO_MIX: f32 = 0.3;
 const MASTER: f32 = 0.8;
+/// The drops of the petals of the title screen: the scale degree of each petal, from the first,
+/// where it sits between the speakers, and how loud.
+const PLIP_DEGREES: [i32; 4] = [8, 7, 6, 5];
+const PLIP_PANS: [f32; 4] = [-0.15, 0.0, 0.15, 0.05];
+const PLIP_VOLUME: f32 = 0.026;
+/// A drop closer than this to the last one is not played, and one closer than the calm is softer:
+/// a sweep of the pointer, or keys pressed in a hurry, never rattle.
+const PLIP_GAP: f32 = 0.07;
+const PLIP_CALM: f32 = 0.3;
+/// How loud the koto of a confirmed petal is, the paper of the settings and the drop of a small
+/// petal.
+const CONFIRM_VOLUME: f32 = 0.021;
+const RUSTLE_VOLUME: f32 = 0.05;
+const SPLASH_VOLUME: f32 = 0.014;
+/// How long the koto of a confirmed petal rings, in seconds.
+const CONFIRM_RING: f32 = 0.5;
+/// The start of the game: the pond's music fades in as long as the title screen takes to dissolve,
+/// its water a little longer; the game's first chord comes after a second, while they fade.
+const LEAVE_FADE: f32 = 1.9;
+const WATER_FADE: f32 = 2.5;
+const MUSIC_AFTER: f32 = 1.0;
+/// The swell of the start: a soft chord and a breath of water that rise with the dissolve.
+const SWELL: Envelope = Envelope { attack: 0.9, hold: 0.3, decay: 0.5 };
+const SWELL_VOLUME: f32 = 0.026;
+
+/// Where the player is: the music and the ambience depend on it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Place {
+    /// The title screen: the pond, its water and its slow music (ADR 0028, 0029).
+    Pond,
+    /// The game: the season's music and ambient sounds.
+    Garden,
+}
 
 /// Produces the game's samples. Reserves its memory on creation and then never allocates again: it
 /// can run in the audio thread.
@@ -41,6 +77,10 @@ pub struct Synth {
     echo_at: usize,
     volume: f32,
     seed: u32,
+    /// The pond, while the title screen is shown.
+    pond: Option<Pond>,
+    /// The seconds since the last drop of a petal, up to the calm.
+    since_plip: f32,
 }
 
 impl Synth {
@@ -67,7 +107,23 @@ impl Synth {
             echo_at: 0,
             volume: 1.0,
             seed: seed | 1,
+            pond: None,
+            since_plip: PLIP_CALM,
         }
+    }
+
+    /// The same synthesiser, starting in `place`: on the pond it plays the pond's water and music,
+    /// in the key and with the timbres of its season, until [`Cue::Leave`].
+    #[must_use]
+    pub fn at(mut self, place: Place) -> Self {
+        self.pond = (place == Place::Pond).then(|| Pond::new(self.seed.rotate_left(8)));
+        self
+    }
+
+    /// Where the player is.
+    #[must_use]
+    pub const fn place(&self) -> Place {
+        if self.pond.is_some() { Place::Pond } else { Place::Garden }
     }
 
     /// The master volume, from 0 (muted) to 1.
@@ -146,18 +202,120 @@ impl Synth {
                 }
             }
             Cue::Season(season) => self.change_season(season),
+            Cue::Choose(petal) => self.plip(petal),
+            Cue::Confirm => {
+                for (degree, volume, delay) in [(3, 0.7, 0.0), (5, 1.0, 0.03)] {
+                    self.play(Note {
+                        timbre: Timbre::Pluck,
+                        frequency: frequency(key.degree(degree)),
+                        volume: CONFIRM_VOLUME * volume,
+                        pan: 0.0,
+                        envelope: Envelope::struck(CONFIRM_RING),
+                        delay,
+                    });
+                }
+            }
+            Cue::Rustle => {
+                for (from, delay) in [(2_400.0, 0.0), (3_200.0, 0.11)] {
+                    self.play(Note {
+                        timbre: Timbre::Paper,
+                        frequency: from,
+                        volume: RUSTLE_VOLUME,
+                        pan: 0.1,
+                        envelope: Envelope { attack: 0.05, hold: 0.1, decay: 0.08 },
+                        delay,
+                    });
+                }
+            }
+            Cue::Splash(pan) => self.splash(pan),
+            Cue::Leave => self.leave_pond(),
         }
     }
 
-    /// The season changes: the old pad and ambience fade while the new chord comes in.
+    /// Another petal is chosen: a drop with its own pitch. Drops too close together are softer,
+    /// or not played at all.
+    fn plip(&mut self, petal: u8) {
+        if self.since_plip < PLIP_GAP {
+            return;
+        }
+        let calm = self.since_plip / PLIP_CALM;
+        self.since_plip = 0.0;
+        let petal = usize::from(petal).min(PLIP_DEGREES.len() - 1);
+        let key = self.music.sound().key;
+        self.play(Note {
+            timbre: Timbre::Drop,
+            frequency: frequency(key.degree(PLIP_DEGREES[petal])),
+            volume: PLIP_VOLUME * (0.4 + 0.6 * calm),
+            pan: PLIP_PANS[petal],
+            envelope: Envelope::struck(0.07),
+            delay: 0.0,
+        });
+    }
+
+    /// A small petal touches the water: a light, high drop, never twice the same, and sometimes a
+    /// second, smaller one.
+    fn splash(&mut self, pan: f32) {
+        let pitch = 1_100.0 + f32::from(u16::try_from(self.random() % 600).unwrap_or(0));
+        let drop = Note {
+            timbre: Timbre::Drop,
+            frequency: pitch,
+            volume: SPLASH_VOLUME,
+            pan: pan.clamp(-1.0, 1.0) * 0.8,
+            envelope: Envelope::struck(0.05),
+            delay: 0.0,
+        };
+        self.play(drop);
+        if self.random().is_multiple_of(2) {
+            let delay = 0.06 + f32::from(u8::try_from(self.random() % 7).unwrap_or(0)) / 100.0;
+            self.play(Note { frequency: pitch * 1.25, volume: SPLASH_VOLUME * 0.6, delay, ..drop });
+        }
+    }
+
+    /// The game starts: the pond fades while a soft chord and a breath of water rise with the
+    /// dissolve; the season's music comes in with its first chord a second later, and its ambience
+    /// after its usual wait. Nothing stops at once, so nothing clicks. In the game it does nothing.
+    fn leave_pond(&mut self) {
+        if self.pond.take().is_none() {
+            return;
+        }
+        self.voices.iter_mut().flatten().for_each(|voice| voice.release(LEAVE_FADE));
+        self.ambient.iter_mut().flatten().for_each(|voice| voice.release(WATER_FADE));
+        let sound = self.music.sound();
+        for (degree, pan) in [(0, -0.4), (2, -0.1), (4, 0.1), (5, 0.4)] {
+            self.play(Note {
+                timbre: Timbre::Pad,
+                frequency: frequency(sound.key.degree(degree)),
+                volume: SWELL_VOLUME,
+                pan,
+                envelope: SWELL,
+                delay: 0.0,
+            });
+        }
+        self.play(Note {
+            timbre: Timbre::Water,
+            frequency: 900.0,
+            volume: 2.0 * SWELL_VOLUME,
+            pan: 0.0,
+            envelope: SWELL,
+            delay: 0.0,
+        });
+        self.music.wait(MUSIC_AFTER);
+        self.nature.set(sound.ambience);
+    }
+
+    /// The season changes: the old pad and ambience fade while the new chord comes in. On the pond
+    /// only its key and timbres change, for its music and for the game that will follow.
     fn change_season(&mut self, season: Sound) {
         for voice in self.voices.iter_mut().flatten().filter(|voice| voice.timbre() == Timbre::Pad) {
             voice.release(SEASON_FADE);
         }
-        self.ambient.iter_mut().flatten().for_each(|voice| voice.release(SEASON_FADE));
         self.music.set_season(season);
         let sound = self.music.sound();
         self.nature.set(sound.ambience);
+        if self.pond.is_some() {
+            return;
+        }
+        self.ambient.iter_mut().flatten().for_each(|voice| voice.release(SEASON_FADE));
         for degree in [0, 2, 4] {
             self.play(voiced(sound.chord, frequency(sound.key.degree(degree)), 0.0, 0.0));
         }
@@ -205,14 +363,14 @@ impl Synth {
 
     fn next(&mut self) -> (f32, f32) {
         let step = self.step;
-        for note in self.music.advance(step).into_iter().flatten() {
-            self.play(note);
-        }
-        let ambient = self.nature.advance(step);
-        if self.ambience {
-            for note in ambient.into_iter().flatten() {
-                self.play_ambient(note);
-            }
+        self.since_plip = (self.since_plip + step).min(PLIP_CALM);
+        let sound = self.music.sound();
+        if let Some(pond) = &mut self.pond {
+            let (music, water) = pond.advance(step, sound);
+            self.music_and_ambience(&music, &water);
+        } else {
+            let (music, ambient) = (self.music.advance(step), self.nature.advance(step));
+            self.music_and_ambience(&music, &ambient);
         }
         let (mut left, mut right) = (0.0, 0.0);
         for slot in self.voices.iter_mut().chain(self.ambient.iter_mut()) {
@@ -231,6 +389,18 @@ impl Synth {
         self.echo_at = (self.echo_at + 1) % self.echo.len();
         let gain = MASTER * self.volume;
         (soft_clip((left + ECHO_MIX * echo_left) * gain), soft_clip((right + ECHO_MIX * echo_right) * gain))
+    }
+
+    /// Plays the notes of the music and, if it is on, those of the ambience.
+    fn music_and_ambience(&mut self, music: &[Option<Note>], ambient: &[Option<Note>]) {
+        for note in music.iter().flatten() {
+            self.play(*note);
+        }
+        if self.ambience {
+            for note in ambient.iter().flatten() {
+                self.play_ambient(*note);
+            }
+        }
     }
 
     /// Puts the note in a free voice, or in place of the oldest one.
@@ -284,6 +454,7 @@ fn soft_clip(sample: f32) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::music::Music;
     use crate::season::tests::SEASONS;
 
     const RATE: u32 = 48_000;
@@ -593,5 +764,335 @@ mod tests {
     fn odd_sample_rates_are_clamped() {
         assert!((Synth::new(1, 1, Sound::Spring).step - 1.0 / 8_000.0).abs() < 1e-9);
         assert!((Synth::new(1_000_000, 1, Sound::Spring).step - 1.0 / 65_535.0).abs() < 1e-9);
+    }
+
+    /// Renders `seconds` seconds in stereo.
+    fn render(synth: &mut Synth, seconds: f32) -> Vec<f32> {
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "short durations")]
+        let mut out = vec![0.0; (seconds * 48_000.0) as usize * 2];
+        synth.render(&mut out, 2);
+        out
+    }
+
+    /// The peak and the RMS level of `samples`, in decibels below full scale.
+    fn levels(samples: &[f32]) -> (f32, f32) {
+        let peak = samples.iter().fold(0.0_f32, |peak, sample| peak.max(sample.abs()));
+        let count = f32::from(u16::try_from(samples.len() / 1_000).unwrap()) * 1_000.0;
+        let rms = (samples.iter().map(|sample| sample * sample).sum::<f32>() / count).sqrt();
+        (20.0 * peak.log10(), 20.0 * rms.log10())
+    }
+
+    /// What a cue alone sounds like in `season`, over a second: no music, no ambience.
+    fn effect(season: Sound, cue: Cue) -> (f32, f32) {
+        let mut synth = quiet_in(season);
+        synth.music.wait(1.0e6);
+        synth.set_ambience(false);
+        synth.echo.fill((0.0, 0.0));
+        synth.cue(cue);
+        levels(&render(&mut synth, 1.0))
+    }
+
+    #[test]
+    fn the_title_effects_are_softer_than_the_games() {
+        for season in SEASONS {
+            // Given the game's shift, its softest and most frequent sound, and its landing
+            let shift = effect(season, Cue::Shift);
+            let land = effect(season, Cue::Land);
+            // Then the drops of the petals and the paper of the settings are softer than the shift,
+            // in peak and in RMS
+            for cue in [Cue::Choose(0), Cue::Choose(1), Cue::Choose(2), Cue::Splash(0.0), Cue::Rustle] {
+                let (peak, rms) = effect(season, cue);
+                assert!(peak < shift.0 && rms < shift.1, "{season:?} {cue:?}: {peak} {rms} {shift:?}");
+            }
+            // And the koto of a confirmation is softer than the landing
+            let (peak, rms) = effect(season, Cue::Confirm);
+            assert!(peak < land.0 && rms < land.1, "{season:?}: {peak} {rms} {land:?}");
+        }
+    }
+
+    #[test]
+    fn the_pond_is_much_quieter_than_the_garden() {
+        for season in SEASONS {
+            // Given twenty seconds of the pond and of the game, in the same season
+            let pond = levels(&render_at(&mut Synth::new(8_000, 7, season).at(Place::Pond), 8_000, 20.0));
+            let garden = levels(&render_at(&mut Synth::new(8_000, 7, season), 8_000, 20.0));
+            // Then the pond is softer by several decibels, in peak and in RMS
+            assert!(pond.0 < garden.0 - 3.0, "{season:?}: peak {pond:?} {garden:?}");
+            assert!(pond.1 < garden.1 - 6.0, "{season:?}: rms {pond:?} {garden:?}");
+        }
+    }
+
+    /// Renders `seconds` seconds in stereo at `rate` samples per second.
+    fn render_at(synth: &mut Synth, rate: u16, seconds: f32) -> Vec<f32> {
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "short durations")]
+        let mut out = vec![0.0; (seconds * f32::from(rate)) as usize * 2];
+        synth.render(&mut out, 2);
+        out
+    }
+
+    /// The timbres heard in `seconds` seconds, looking every twentieth: every sound of the pond
+    /// lasts longer than that.
+    fn timbres_heard(synth: &mut Synth, seconds: u16) -> Vec<Timbre> {
+        let mut heard = Vec::new();
+        for _ in 0..seconds * 20 {
+            render_at(synth, 8_000, 0.05);
+            for voice in synth.voices.iter().chain(synth.ambient.iter()).flatten() {
+                if !heard.contains(&voice.timbre()) {
+                    heard.push(voice.timbre());
+                }
+            }
+        }
+        heard
+    }
+
+    #[test]
+    fn on_the_pond_water_and_slow_music_play_instead_of_the_game() {
+        // Given a synthesiser that starts on the pond, in spring
+        let mut synth = Synth::new(8_000, 3, Sound::Spring).at(Place::Pond);
+        assert_eq!(synth.place(), Place::Pond);
+        // When half a minute passes
+        let heard = timbres_heard(&mut synth, 30);
+        // Then water, the koto, the bamboo flute, the drone and a koi are heard
+        for timbre in [Timbre::Water, Timbre::Pluck, Timbre::Breath, Timbre::Pad, Timbre::Drop] {
+            assert!(heard.contains(&timbre), "{timbre:?} in {heard:?}");
+        }
+        // And neither the game's music nor its little birds: they wait for the game
+        assert_eq!(synth.music, Music::new(Sound::Spring, 3));
+        assert!(!heard.contains(&Timbre::Chirp));
+        // And a synthesiser that starts in the garden plays the game at once
+        let garden = Synth::new(8_000, 3, Sound::Spring).at(Place::Garden);
+        assert_eq!(garden.place(), Place::Garden);
+    }
+
+    #[test]
+    fn the_pond_rings_no_bells_and_takes_the_season_of_the_game() {
+        for season in SEASONS {
+            // Given the pond in a season, for half a minute
+            let mut synth = Synth::new(8_000, 5, season).at(Place::Pond);
+            let heard = timbres_heard(&mut synth, 30);
+            // Then no bell ever rings, and its plucked notes have the season's timbre
+            assert!(!heard.contains(&Timbre::Bell) && !heard.contains(&Timbre::Jingle), "{season:?}");
+            assert!(heard.contains(&SeasonSound::of(season).melody.timbre), "{season:?}");
+            // And only winter has the celesta
+            assert_eq!(heard.contains(&Timbre::Celesta), season == Sound::Winter, "{season:?}");
+        }
+    }
+
+    #[test]
+    fn a_new_arena_retunes_the_pond_without_a_chord() {
+        // Given the pond in spring, with its drone
+        let mut synth = Synth::new(RATE, 3, Sound::Spring).at(Place::Pond);
+        listen(&mut synth, 1.0);
+        let before = synth.sounding();
+        // When the settings choose an arena that starts in winter
+        synth.cue(Cue::Season(Sound::Winter));
+        // Then no chord and no bells sound, the drone fades, and the pond is in E minor
+        assert_eq!(synth.sounding(), before);
+        assert_eq!(jingles(&synth), 0);
+        assert_eq!(synth.place(), Place::Pond);
+        assert_eq!(synth.music.sound(), SeasonSound::of(Sound::Winter));
+        listen(&mut synth, SEASON_FADE + 0.1);
+        let timbres: Vec<Timbre> = synth.voices.iter().flatten().map(Voice::timbre).collect();
+        assert!(!timbres.contains(&Timbre::Pad), "the drone has faded");
+    }
+
+    #[test]
+    fn every_title_cue_makes_a_light_sound() {
+        for cue in
+            [Cue::Choose(0), Cue::Choose(9), Cue::Confirm, Cue::Rustle, Cue::Splash(0.5), Cue::Splash(-4.0)]
+        {
+            // Given a quiet synthesiser
+            let mut synth = quiet();
+            // When the cue sounds
+            synth.cue(cue);
+            // Then a voice plays, and it is heard, softly
+            assert!(synth.sounding() > 0, "{cue:?}");
+            let (peak, _) = listen(&mut synth, 0.3);
+            assert!(peak > 0.002 && peak < 0.05, "{cue:?}: peak {peak}");
+        }
+    }
+
+    #[test]
+    fn each_petal_drops_at_its_own_pitch() {
+        let pitch = |petal| {
+            let mut synth = quiet();
+            synth.cue(Cue::Choose(petal));
+            let drop = *synth.voices.iter().flatten().next().unwrap();
+            assert_eq!(drop.timbre(), Timbre::Drop);
+            drop.frequency()
+        };
+        let pitches = [0, 1, 2, 3].map(pitch);
+        assert!(pitches.windows(2).all(|pair| pair[0] > pair[1]), "from the first petal down: {pitches:?}");
+        assert!((pitch(200) - pitches[3]).abs() < 1e-3, "beyond the fourth petal it goes no lower");
+    }
+
+    #[test]
+    fn drops_in_a_hurry_are_softer_or_not_played() {
+        // Given a quiet synthesiser
+        let mut synth = quiet();
+        let drops = |synth: &Synth| -> Vec<f32> {
+            synth
+                .voices
+                .iter()
+                .flatten()
+                .filter(|voice| voice.timbre() == Timbre::Drop)
+                .map(Voice::volume)
+                .collect()
+        };
+        // When the choice changes twenty times in two tenths of a second
+        for petal in 0..20 {
+            synth.cue(Cue::Choose(petal % 3));
+            listen(&mut synth, 0.01);
+        }
+        // Then only a few drops are played, and after the first they are softer
+        let hurried = drops(&synth);
+        assert!((2..=3).contains(&hurried.len()), "{hurried:?}");
+        assert!((hurried[0] - PLIP_VOLUME).abs() < 1e-6);
+        assert!(hurried[1..].iter().all(|volume| *volume < 0.75 * PLIP_VOLUME), "{hurried:?}");
+        // And after a calm moment a drop is played at its full volume again
+        synth.voices.fill(None);
+        listen(&mut synth, PLIP_CALM);
+        synth.cue(Cue::Choose(1));
+        assert_eq!(drops(&synth), [PLIP_VOLUME]);
+    }
+
+    /// The largest jump between one stereo sample and the next.
+    fn largest_jump(samples: &[f32]) -> f32 {
+        samples.chunks(2).zip(samples.chunks(2).skip(1)).fold(0.0_f32, |jump, (before, after)| {
+            jump.max((after[0] - before[0]).abs()).max((after[1] - before[1]).abs())
+        })
+    }
+
+    /// Plays `seconds` seconds one sample at a time, and checks that every voice that ends, or is
+    /// replaced, was already silent: a voice cut while it sounds would click.
+    fn assert_nothing_stops_at_once(synth: &mut Synth, seconds: f32) {
+        let mut frame = [0.0; 2];
+        let mut time = 0.0;
+        while time < seconds {
+            let before: Vec<Option<(f32, f32)>> = synth
+                .voices
+                .iter()
+                .chain(&synth.ambient)
+                .map(|voice| voice.map(|voice| (voice.age(), voice.level())))
+                .collect();
+            synth.render(&mut frame, 2);
+            let after = synth.voices.iter().chain(&synth.ambient).map(|voice| voice.map(|voice| voice.age()));
+            for (was, now) in before.into_iter().zip(after) {
+                if let Some((age, level)) = was
+                    && now.is_none_or(|now| now < age)
+                {
+                    assert!(level < 1e-4, "a voice stopped at {level} after {time} s");
+                }
+            }
+            time += synth.step;
+        }
+    }
+
+    #[test]
+    fn the_pond_never_cuts_a_sound_short() {
+        // Given the pond for a minute, with its water, its koi and its music
+        let mut synth = Synth::new(8_000, 17, Sound::Summer).at(Place::Pond);
+        // Then every sound fades out by itself: none is replaced while it can be heard
+        assert_nothing_stops_at_once(&mut synth, 60.0);
+    }
+
+    /// The RMS level of the quietest tenth of a second.
+    fn quietest_tenth(samples: &[f32], rate: u16) -> f32 {
+        let tenth = usize::from(rate / 10) * 2;
+        samples
+            .chunks_exact(tenth)
+            .map(|chunk| {
+                (chunk.iter().map(|sample| sample * sample).sum::<f32>() / f32::from(rate / 5)).sqrt()
+            })
+            .fold(f32::MAX, f32::min)
+    }
+
+    #[test]
+    fn leaving_the_pond_fades_into_the_game_without_a_gap_or_a_click() {
+        for (season, ambience) in
+            [(Sound::Spring, true), (Sound::Summer, true), (Sound::Autumn, false), (Sound::Winter, true)]
+        {
+            // Given the pond, with or without the ambience, after a while
+            let mut synth = Synth::new(16_000, 11, season).at(Place::Pond);
+            synth.set_ambience(ambience);
+            let pond = render_at(&mut synth, 16_000, 8.0);
+            // When Play is confirmed and the game starts
+            synth.cue(Cue::Confirm);
+            synth.cue(Cue::Leave);
+            assert_eq!(synth.place(), Place::Garden);
+            let mut after = render_at(&mut synth, 16_000, 0.01);
+            // Then the first sample follows the last one of the pond, with no larger jump than the
+            // pond made in its last tenth of a second
+            let seam = (after[0] - pond[pond.len() - 2]).abs().max((after[1] - pond[pond.len() - 1]).abs());
+            let usual = largest_jump(&pond[pond.len() - 3_200..]);
+            assert!(seam <= usual, "{season:?}: {seam} against {usual}");
+            // And no voice stops while it can still be heard: everything fades
+            assert_nothing_stops_at_once(&mut synth, WATER_FADE + 0.5);
+            // And there is never a silent moment between the one and the other
+            after.extend(render_at(&mut synth, 16_000, 5.0));
+            let quietest = quietest_tenth(&after, 16_000);
+            assert!(quietest > 0.001, "{season:?}: {quietest}");
+            // And the game's music has come in, its chord in the season's key
+            let chord = crate::notes::Key::of(season).chord(0).map(frequency);
+            assert!(
+                chord.iter().all(|pitch| synth
+                    .voices
+                    .iter()
+                    .flatten()
+                    .any(|voice| (voice.frequency() - pitch).abs() < 1e-3)),
+                "{season:?}"
+            );
+            let ambient: Vec<Timbre> = synth.ambient.iter().flatten().map(Voice::timbre).collect();
+            assert!(!ambient.contains(&Timbre::Water), "the water has gone");
+        }
+    }
+
+    #[test]
+    fn leaving_twice_or_from_the_game_changes_nothing() {
+        let mut synth = quiet();
+        synth.cue(Cue::Leave);
+        assert_eq!(synth.sounding(), 0, "in the game there is no pond to leave");
+        let mut synth = Synth::new(RATE, 3, Sound::Spring).at(Place::Pond);
+        synth.cue(Cue::Leave);
+        let swelling = synth.sounding();
+        synth.cue(Cue::Leave);
+        assert_eq!(synth.sounding(), swelling);
+    }
+
+    #[test]
+    fn sound_off_silences_the_pond_and_its_effects() {
+        // Given the pond with the sound off
+        let mut synth = Synth::new(RATE, 3, Sound::Winter).at(Place::Pond);
+        synth.set_volume(0.0);
+        // When the petals are chosen and confirmed, a petal splashes and the game starts
+        for cue in [Cue::Choose(1), Cue::Rustle, Cue::Splash(0.2), Cue::Confirm, Cue::Leave] {
+            synth.cue(cue);
+            // Then nothing at all is heard
+            assert_eq!(listen(&mut synth, 1.0), (0.0, 0.0), "{cue:?}");
+        }
+    }
+
+    #[test]
+    fn ambience_off_takes_the_water_away_and_keeps_the_music_and_the_effects() {
+        // Given the pond with the ambience off
+        let mut synth = Synth::new(8_000, 3, Sound::Autumn).at(Place::Pond);
+        synth.set_ambience(false);
+        // Then in half a minute no water and no koi are heard, but the music is
+        let heard = timbres_heard(&mut synth, 30);
+        assert!(synth.ambient.iter().all(Option::is_none));
+        assert!(!heard.contains(&Timbre::Water) && !heard.contains(&Timbre::Drop), "{heard:?}");
+        assert!(
+            heard.contains(&Timbre::Pluck) && heard.contains(&Timbre::Breath) && heard.contains(&Timbre::Pad)
+        );
+        // And the effects still sound
+        synth.cue(Cue::Splash(0.0));
+        assert!(synth.voices.iter().flatten().any(|voice| voice.timbre() == Timbre::Drop));
+        // And switched on again, the water comes back
+        synth.set_ambience(true);
+        assert!(timbres_heard(&mut synth, 10).contains(&Timbre::Water));
+        // And switched off, it fades quickly
+        synth.set_ambience(false);
+        listen(&mut synth, AMBIENCE_FADE + 0.01);
+        assert!(synth.ambient.iter().all(Option::is_none));
     }
 }

@@ -561,6 +561,7 @@ version = "0.1.0"
 dependencies = [
  "cpal",
  "hirahira_core",
+ "hirahira_game",
  "hirahira_garden",
 ]
 

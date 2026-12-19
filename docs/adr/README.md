@@ -29,3 +29,4 @@
 | [0025](0025-shared-choreography.md) | A shared choreography, without floating point, and the reference games |
 | [0026](0026-quit-key.md) | Q asks before quitting |
 | [0028](0028-title-screen-pond.md) | The title screen: the pond |
+| [0029](0029-pond-sounds.md) | The sounds of the pond |

@@ -35,6 +35,11 @@ impl Music {
         self.until_beat = 0.0;
     }
 
+    /// The first beat comes only after `seconds` seconds: the music starts then, with a chord.
+    pub(crate) const fn wait(&mut self, seconds: f32) {
+        self.until_beat = seconds;
+    }
+
     /// The sound of the current season.
     pub(crate) const fn sound(&self) -> SeasonSound {
         self.sound

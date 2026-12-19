@@ -31,6 +31,16 @@ pub(crate) enum Timbre {
     Cricket,
     /// A cicada: a buzz of noise that pulses at the note's frequency.
     Cicada,
+    /// Calm water: noise through a filter that opens and closes slowly, never quite the same. The
+    /// note's frequency is where the filter sits.
+    Water,
+    /// A drop falling into the water, a "plip": a pure tone whose pitch springs up at once.
+    Drop,
+    /// A breathy bamboo flute, like a shakuhachi: the pitch bends up into the note, the breath is
+    /// heard at the start and the vibrato comes late.
+    Breath,
+    /// Paper unrolling: crackles of high noise. The note's frequency is where the noise begins.
+    Paper,
 }
 
 /// How a voice rises and dies away, in seconds.
@@ -72,6 +82,24 @@ const CHIRP_RISE: f32 = 0.5;
 const CHIRP_TIME: f32 = 0.05;
 /// How many times per second a cricket trills.
 const CRICKET_TRILL: f32 = 28.0;
+/// The water's filter sways with two slow waves and the water laps with a third: their rates, in
+/// hertz per hertz of the filter, so that every swell moves at its own pace.
+const WATER_SWAY: (f32, f32) = (1.0 / 4_000.0, 1.0 / 1_700.0);
+const WATER_LAP: f32 = 1.0 / 900.0;
+/// Below this the water has no rumble, in hertz; and how much it is raised to be heard.
+const WATER_FLOOR: f32 = 90.0;
+const WATER_GAIN: f32 = 3.0;
+/// A drop springs up by this much of its pitch, in about this many seconds.
+const DROP_RISE: f32 = 0.5;
+const DROP_TIME: f32 = 0.012;
+/// The bamboo flute: how far below the note it starts and in how many seconds it reaches it, how
+/// long the vibrato takes to come, and how long the breath of the attack lasts.
+const BREATH_BEND: f32 = 0.03;
+const BREATH_BEND_TIME: f32 = 0.18;
+const BREATH_VIBRATO_TIME: f32 = 1.2;
+const BREATH_CHIFF: f32 = 0.15;
+/// How many crackles per second the paper makes.
+const PAPER_CRACKLES: f32 = 260.0;
 /// The band of a cicada's buzz, in hertz.
 const CICADA_HIGH: f32 = 7_000.0;
 const CICADA_LOW: f32 = 2_500.0;
@@ -117,6 +145,21 @@ impl Voice {
     #[cfg(test)]
     pub(crate) const fn frequency(&self) -> f32 {
         self.note.frequency
+    }
+
+    /// How loud the voice is now: its volume through the envelope and the release.
+    #[cfg(test)]
+    pub(crate) fn level(&self) -> f32 {
+        let time = self.time.max(0.0);
+        let fade =
+            self.release.map_or(1.0, |(start, length)| (1.0 - (time - start) / length).clamp(0.0, 1.0));
+        self.note.volume * self.note.envelope.level(time) * fade
+    }
+
+    /// The volume of the note.
+    #[cfg(test)]
+    pub(crate) const fn volume(&self) -> f32 {
+        self.note.volume
     }
 
     /// The timbre of the voice.
@@ -174,6 +217,13 @@ impl Voice {
                 trill * self.partials(step, note.frequency, &[(1.0, 1.0), (2.0, 0.2)])
             }
             Timbre::Cicada => self.cicada(step, note.frequency),
+            Timbre::Water => self.water(step, time, note.frequency),
+            Timbre::Drop => {
+                let rise = 1.0 + DROP_RISE * (1.0 - (-time / DROP_TIME).exp());
+                self.partials(step, note.frequency * rise, &[(1.0, 1.0)])
+            }
+            Timbre::Breath => self.breath(step, time, note.frequency),
+            Timbre::Paper => self.paper(step, note.frequency),
         };
         let fade =
             self.release.map_or(1.0, |(start, length)| (1.0 - (time - start) / length).clamp(0.0, 1.0));
@@ -225,6 +275,45 @@ impl Voice {
         (self.filtered - self.low) * pulse * 3.0
     }
 
+    /// Calm water: noise between a low filter that sways slowly and a floor without rumble, that
+    /// laps gently. The rates come from the filter, so two swells never move together.
+    fn water(&mut self, step: f32, time: f32, filter: f32) -> f32 {
+        let white = self.white();
+        let sway = 1.0
+            + 0.45 * (TAU * filter * WATER_SWAY.0 * time).sin()
+            + 0.2 * (TAU * filter * WATER_SWAY.1 * time + 1.3).sin();
+        self.filtered += (1.0 - (-TAU * filter * sway * step).exp()) * (white - self.filtered);
+        self.low += (1.0 - (-TAU * WATER_FLOOR * step).exp()) * (self.filtered - self.low);
+        let lap = 0.8 + 0.2 * (TAU * filter * WATER_LAP * time).sin();
+        ((self.filtered - self.low) * lap * WATER_GAIN).clamp(-1.0, 1.0)
+    }
+
+    /// A bamboo flute: the tone bends up into the note, the breath is heard most at the start, the
+    /// vibrato grows late.
+    fn breath(&mut self, step: f32, time: f32, frequency: f32) -> f32 {
+        let bend = 1.0 - BREATH_BEND * (-time / BREATH_BEND_TIME).exp();
+        let vibrato = 1.0 + 0.006 * (time / BREATH_VIBRATO_TIME).min(1.0) * (TAU * 4.8 * time).sin();
+        let tone = self.partials(step, frequency * bend * vibrato, &[(1.0, 1.0), (2.0, 0.25), (3.0, 0.06)]);
+        let white = self.white();
+        self.filtered += (1.0 - (-TAU * 3.0 * frequency * step).exp()) * (white - self.filtered);
+        self.low += (1.0 - (-TAU * 0.5 * frequency * step).exp()) * (self.filtered - self.low);
+        let breath = (self.filtered - self.low) * (0.3 + 0.7 * (-time / BREATH_CHIFF).exp());
+        0.85 * tone + 0.6 * breath
+    }
+
+    /// Paper: high noise, in crackles that change loudness a few hundred times a second.
+    fn paper(&mut self, step: f32, from: f32) -> f32 {
+        let white = self.white();
+        self.filtered += (1.0 - (-TAU * from * step).exp()) * (white - self.filtered);
+        self.phase += PAPER_CRACKLES * step;
+        if self.phase >= 1.0 {
+            self.phase -= 1.0;
+            let unit = f32::midpoint(self.white(), 1.0);
+            self.low = 0.15 + 0.85 * unit * unit;
+        }
+        0.5 * (white - self.filtered) * self.low
+    }
+
     /// Filtered white noise: the filter opens and closes like a gust.
     fn wind(&mut self, time: f32) -> f32 {
         let white = self.white();
@@ -240,7 +329,7 @@ pub(crate) mod tests {
 
     pub(crate) const RATE: f32 = 48_000.0;
 
-    pub(crate) const ALL: [Timbre; 13] = [
+    pub(crate) const ALL: [Timbre; 17] = [
         Timbre::Pluck,
         Timbre::Bell,
         Timbre::Pad,
@@ -254,6 +343,10 @@ pub(crate) mod tests {
         Timbre::Jingle,
         Timbre::Cricket,
         Timbre::Cicada,
+        Timbre::Water,
+        Timbre::Drop,
+        Timbre::Breath,
+        Timbre::Paper,
     ];
 
     pub(crate) fn note(timbre: Timbre) -> Note {
