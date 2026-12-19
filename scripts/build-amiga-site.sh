@@ -1,0 +1,41 @@
+#!/usr/bin/env zsh
+# Builds the Amiga 1200 site for publishing in web/amiga-dist (plan docs/plans/site.md, section 5):
+# the committed pages of web/amiga, written again with the sizes and SHA-256 checksums of the two
+# disks, the disks themselves with SHA256SUMS, and the player, Copperline's single-file web page
+# with the AROS ROM and both disks inside.
+#
+# Usage: scripts/build-amiga-site.sh <folder with hirahira.adf and hirahira-extra.adf> <Copperline checkout>
+#
+# The disks come from `make -C amiga adf`; the Copperline checkout is the tagged release the CI
+# pins, whose tools/publish-web builds the emulator for wasm32-unknown-unknown with wasm-bindgen
+# and, if it is installed, wasm-opt. It needs Python 3.11 or later ($PYTHON, python3 by default).
+set -euo pipefail
+
+root=${0:A:h:h}
+disks=${1:?the folder of the disks}
+disks=${disks:A}
+copperline=${2:?the Copperline checkout}
+copperline=${copperline:A}
+out=$root/web/amiga-dist
+python=${PYTHON:-python3}
+
+rm -rf $out
+cp -R $root/web/amiga/. $out/
+mkdir -p $out/disks $out/player $out/licenses
+cp $disks/hirahira.adf $disks/hirahira-extra.adf $out/disks/
+cp $root/assets/fonts/OFL.txt $out/licenses/EBGaramond-OFL.txt
+
+# The pages again, now with the disks: their sizes and checksums, and disks/SHA256SUMS.
+cargo run -q --locked -p hirahira_site --manifest-path $root/Cargo.toml -- \
+  --disks $out/disks $root/web/site $out > /dev/null
+(cd $out/disks && sha256sum -c SHA256SUMS 2>/dev/null || shasum -a 256 -c SHA256SUMS)
+
+# The player. The packer takes disk 1 from beside the manifest.
+work=$(mktemp -d)
+trap 'rm -rf $work' EXIT
+cp $root/scripts/amiga-player.toml $work/hirahira.toml
+cp $out/disks/hirahira.adf $work/
+(cd $copperline && $python tools/publish-web --manifest $work/hirahira.toml \
+  --disk $out/disks/hirahira-extra.adf --drives 2 --joystick off --out $out/player/hirahira.html)
+
+print "ready in $out: $(( $(wc -c < $out/player/hirahira.html) / 1024 )) KiB of player; serve it with  node web/smoke/serve.mjs $out"

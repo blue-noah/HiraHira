@@ -32,6 +32,7 @@ jobs:
       core: ${{ steps.paths.outputs.core }}
       web: ${{ steps.paths.outputs.web }}
       amiga: ${{ steps.paths.outputs.amiga }}
+      amiga-site: ${{ steps.paths.outputs.amiga-site }}
       site: ${{ steps.paths.outputs.site }}
       deps: ${{ steps.paths.outputs.deps }}
     steps:
@@ -69,8 +70,12 @@ jobs:
             echo "core=$(has '^crates/hirahira_core/')"
             echo "web=$(has "$rust|^web/|^scripts/build-web\.sh$")"
             echo "amiga=$(has '^amiga/')"
-            # The pages are written from the game's data and describe the app's keys.
-            echo "site=$(has '^web/site/|^web/smoke/|^web/_headers$|^crates/hirahira_(site|core|game|garden)/|^crates/hirahira/src/(app|keyboard)\.rs$|^Makefile$')"
+            # The Amiga site carries the disks and the player, built from the game: any change to
+            # the game, the pages, their data, the font or the build publishes it again.
+            echo "amiga-site=$(has '^amiga/|^web/amiga/|^crates/hirahira_(site|core|game|garden)/|^web/site/(fonts/|favicon\.svg$)|^scripts/(build-amiga-site\.sh|amiga-player\.toml)$')"
+            # The pages are written from the game's data and describe the app's keys, and the
+            # Amiga game's.
+            echo "site=$(has '^web/site/|^web/amiga/|^web/smoke/|^web/_headers$|^crates/hirahira_(site|core|game|garden)/|^crates/hirahira/src/(app|keyboard)\.rs$|^amiga/hirahira-amiga/src/(controls|question|debug)\.rs$|^Makefile$')"
             echo "deps=$(has '(^|/)Cargo\.(toml|lock)$|^deny\.toml$')"
           } | tee -a "$GITHUB_OUTPUT"
 
@@ -249,6 +254,10 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Pages up to date
         run: make site-check
+      # The generator's tests read the keys of the app and of the Amiga game, which can change
+      # without any Rust of the workspace changing.
+      - name: The generator's tests
+        run: cargo test --locked -p hirahira_site
       # The runner's own Node is enough: Playwright's version is pinned by the lockfile, and only
       # the headless shell of Chromium is installed, with the system libraries it needs.
       - name: Install the smoke test
@@ -256,7 +265,7 @@ jobs:
           npm ci --prefix web/smoke --no-audit --no-fund
           npx --prefix web/smoke playwright install --with-deps --only-shell chromium
       - name: Smoke test
-        run: node web/smoke/smoke.mjs web/site
+        run: node web/smoke/smoke.mjs web/site web/amiga
 
   # The Amiga 1200 version (ADR 0024): the Hunk executable is built in the amiga-gcc image pinned
   # by digest, then run in Copperline without a window, with the AROS ROM: the screen must show the
@@ -296,12 +305,121 @@ jobs:
             amiga/hello/*.diff.png
           retention-days: 7
 
+  # The Amiga site to publish (plan docs/plans/site.md, section 5): the game built with our llc
+  # (amiga/llvm-patches), the reference game in Copperline, the two disks, and the site with their
+  # checksums and the player, Copperline compiled to WebAssembly with the AROS ROM and both disks.
+  # The deploy workflow publishes this very artifact at amiga.hirahira.keepcalm.fun.
+  amiga-site:
+    needs: changes
+    if: needs.changes.outputs.amiga-site == 'true'
+    runs-on: ubuntu-latest
+    # The first build of llc takes the most; then it comes from the cache.
+    timeout-minutes: 150
+    env:
+      # The emulator of the player: the release the amiga job installs, and the commit of its tag.
+      COPPERLINE: "1.4.0"
+      COPPERLINE_COMMIT: 730b0d0b3293a80870d5fd07b849055ee673960a
+      LLC: ${{ github.workspace }}/../llvm-m68k/build/bin/llc
+      LLVM_M68K: ${{ github.workspace }}/../llvm-m68k
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Our llc from the cache
+        id: llc
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.LLC }}
+          key: llc-${{ runner.os }}-${{ hashFiles('amiga/llvm-patches/*.patch', 'amiga/llvm-patches/build-llc.sh') }}
+      - name: Build our llc
+        if: steps.llc.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq zsh cmake ninja-build
+          amiga/llvm-patches/build-llc.sh
+          rm -rf "$LLVM_M68K/src"
+      - name: Save llc in the cache
+        if: steps.llc.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.LLC }}
+          key: ${{ steps.llc.outputs.cache-primary-key }}
+      - name: Install uv
+        # The amitools that write the disks run with uvx.
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - name: Install Copperline
+        # The official release, verified, as in the amiga job.
+        env:
+          SHA256: 5d648760ece5f9e3a1c2e8ce584e2446f730555477d663785d7135e505fd7e01
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq libasound2t64
+          curl -sSfL -o "$RUNNER_TEMP/copperline.AppImage" \
+            "https://github.com/CopperlineHQ/Copperline/releases/download/v$COPPERLINE/Copperline-$COPPERLINE-x86_64.AppImage"
+          echo "$SHA256  $RUNNER_TEMP/copperline.AppImage" | sha256sum --check
+          chmod +x "$RUNNER_TEMP/copperline.AppImage"
+          cd "$RUNNER_TEMP" && ./copperline.AppImage --appimage-extract > /dev/null
+      - name: The reference game
+        # Without a window, with the AROS ROM: the game plays the reference game and exits with 0
+        # only if its fingerprint is the Mac's.
+        run: make -C amiga game-demo LLC="$LLC" COPPERLINE="$RUNNER_TEMP/squashfs-root/AppRun"
+      - name: The disks
+        run: make -C amiga adf LLC="$LLC"
+      - name: Copperline's source
+        run: |
+          git clone -q --depth 1 --branch "v$COPPERLINE" https://github.com/CopperlineHQ/Copperline.git "$RUNNER_TEMP/copperline"
+          test "$(git -C "$RUNNER_TEMP/copperline" rev-parse HEAD)" = "$COPPERLINE_COMMIT"
+      - name: Copperline's build from the cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/copperline/target
+          key: copperline-web-${{ env.COPPERLINE_COMMIT }}-1.97.1
+      - name: Install wasm-bindgen
+        # The version Copperline pins in crates/copperline-web/Cargo.toml.
+        uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
+        with:
+          tool: wasm-bindgen@0.2.130
+      - name: Install wasm-opt
+        env:
+          BINARYEN: version_134.a
+          SHA256: 1d36402f83ccef82f7d53ed5cc4a1f55b73b4e9e141e469397cdcdc33d46f6dd
+        run: |
+          curl -sSfL -o "$RUNNER_TEMP/binaryen.tar.gz" \
+            "https://github.com/WebAssembly/binaryen/releases/download/$BINARYEN/binaryen-$BINARYEN-x86_64-linux.tar.gz"
+          echo "$SHA256  $RUNNER_TEMP/binaryen.tar.gz" | sha256sum --check
+          tar -xzf "$RUNNER_TEMP/binaryen.tar.gz" -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/binaryen-$BINARYEN/bin" >> "$GITHUB_PATH"
+      - name: Install zsh
+        run: sudo apt-get install -y -qq zsh
+      - name: The site, with the disks and the player
+        env:
+          # Copperline has no toolchain file: it builds with ours, which has the wasm target.
+          RUSTUP_TOOLCHAIN: "1.97.1"
+        run: |
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target wasm32-unknown-unknown
+          scripts/build-amiga-site.sh amiga/build "$RUNNER_TEMP/copperline"
+      - name: Check the player
+        # Copperline's own check of a packed page, with Node alone: Start boots the machine, and
+        # after 40 emulated seconds the picture must have colours. After the default 20 the
+        # floppy is still loading and the picture is one colour; at 40 the game is on screen.
+        run: node "$RUNNER_TEMP/copperline/tools/check-web-kit.mjs" web/amiga-dist/player/hirahira.html --seconds 40
+      - name: Upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: hirahira-amiga-site
+          path: web/amiga-dist
+          retention-days: 7
+      - name: Screenshots
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: hirahira-amiga-site-screens
+          path: amiga/build/game/*.png
+          retention-days: 7
+
   # The only required check on main: every job passed, or was not needed because nothing of its
   # own changed. If the changes job fails, ci-ok fails: a job skipped by mistake does not pass.
   # A new job must be added here too, or its result will not block the merge.
   ci-ok:
     if: always()
-    needs: [changes, lint, test, mutants-core, macos, web, site, amiga]
+    needs: [changes, lint, test, mutants-core, macos, web, site, amiga, amiga-site]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
