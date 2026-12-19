@@ -40,9 +40,20 @@ pub const ART: [&[&str]; FRAMES] = [
     &["221..", "2211.", "31111", ".3111", "..33."],
     &["12", "13"],
 ];
-/// A piece of the chain: the corner, the line below the last one, and which petals, one bit per
-/// petal.
-type Piece = ((i16, i16), i16, u32);
+/// A piece of the chain, on the screen: its left and right edges, its top line and the line below
+/// the last one; and its first line in the strip.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Piece {
+    left: i16,
+    right: i16,
+    top: i16,
+    bottom: i16,
+    start: usize,
+}
+
+impl Piece {
+    const EMPTY: Self = Self { left: 0, right: 0, top: 0, bottom: 0, start: 0 };
+}
 
 /// The drawings.
 pub const FRAMES: usize = 5;
@@ -62,6 +73,16 @@ const LINES: usize = TALL as usize;
 /// pixel by pixel into a chunky image and converting all of it at every field cost more than the
 /// rest of the petals.
 const PLANES: [[[u16; 2]; LINES]; FRAMES] = planes_of(ART);
+/// The screen rows of each drawing.
+const HEIGHTS: [usize; FRAMES] = {
+    let mut heights = [0; FRAMES];
+    let mut frame = 0;
+    while frame < FRAMES {
+        heights[frame] = ART[frame].len() * SCALE;
+        frame += 1;
+    }
+    heights
+};
 
 /// The words of [`PLANES`] from the drawings.
 #[allow(clippy::cast_possible_truncation, reason = "bits 15 down to 2: a petal is 14 pixels wide")]
@@ -96,23 +117,29 @@ const fn planes_of(art: [&[&str]; FRAMES]) -> [[[u16; 2]; LINES]; FRAMES] {
 
 /// Puts drawing `frame` into the planes of `strip` with its corner at pixel `column` of row
 /// `line`, over what is there, as the chunky drawing converted would: the pixels outside are lost.
-#[allow(clippy::cast_possible_truncation, reason = "the two halves of a long word")]
 fn draw<const H: usize>(strip: &mut Strip<4, H>, frame: usize, column: usize, line: usize) {
     let (word, shift) = (column / 16, column % 16);
-    let rows = strip.lines[..strip.height].iter_mut().skip(line);
-    for (row, drawn) in rows.zip(&PLANES[frame]) {
-        let mask = (u32::from(drawn[0] | drawn[1]) << 16) >> shift;
-        if mask == 0 {
-            continue;
-        }
-        for (words, &bits) in row.iter_mut().zip(drawn) {
-            let bits = (u32::from(bits) << 16) >> shift;
-            for (at, half) in [(word, 16), (word + 1, 0)] {
-                if let Some(target) = words.get_mut(at) {
-                    *target = *target & !((mask >> half) as u16) | (bits >> half) as u16;
-                }
-            }
-        }
+    let end = (line + HEIGHTS[frame]).min(strip.height);
+    let Some(rows) = strip.lines.get_mut(line..end) else {
+        return;
+    };
+    for (row, &[low, high]) in rows.iter_mut().zip(&PLANES[frame]) {
+        let mask = (u32::from(low | high) << 16) >> shift;
+        let [plane_0, plane_1, ..] = row;
+        put(plane_0, word, (u32::from(low) << 16) >> shift, mask);
+        put(plane_1, word, (u32::from(high) << 16) >> shift, mask);
+    }
+}
+
+/// Puts the 32 bits `bits` into `words` from word `at`, only where `mask` has its bits.
+#[allow(clippy::cast_possible_truncation, reason = "the two halves of a long word")]
+#[inline]
+fn put(words: &mut [u16; 4], at: usize, bits: u32, mask: u32) {
+    if let Some(word) = words.get_mut(at) {
+        *word = *word & !((mask >> 16) as u16) | (bits >> 16) as u16;
+    }
+    if let Some(word) = words.get_mut(at + 1) {
+        *word = *word & !(mask as u16) | bits as u16;
     }
 }
 
@@ -164,7 +191,10 @@ impl Petal {
         let frame = if LIFE - self.age <= SMALL {
             FRAMES - 1
         } else {
-            (usize::from(self.age * self.spin / 64) + usize::try_from(self.phase).unwrap_or(0)) % (FRAMES - 1)
+            // In 32 bits: the 16-bit product, widened, ended up in an address register, where the m68k
+            // backend widens it with an AND that does not exist (`amiga/llvm-patches/README.md`).
+            let turns = u32::from(self.age) * u32::from(self.spin) / 64;
+            (usize::try_from(turns).unwrap_or(0) + usize::try_from(self.phase).unwrap_or(0)) % (FRAMES - 1)
         };
         ((i16::try_from(x).unwrap_or(i16::MAX), i16::try_from(y).unwrap_or(i16::MAX)), frame)
     }
@@ -177,13 +207,16 @@ pub type Segment = ((i16, i16), Range<usize>);
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Petals {
     items: [Option<Petal>; MAX],
+    /// How many items are petals: with none, as most of the time, a tick does not look at them.
+    live: usize,
     kinds: [Option<Kind>; CHANNELS.len()],
     random: u32,
 }
 
 impl Petals {
     /// No petals.
-    pub const NEW: Self = Self { items: [None; MAX], kinds: [None; CHANNELS.len()], random: 0x2545_F491 };
+    pub const NEW: Self =
+        Self { items: [None; MAX], live: 0, kinds: [None; CHANNELS.len()], random: 0x2545_F491 };
 
     /// The kind of the petals of channel `channel`.
     #[must_use]
@@ -198,6 +231,7 @@ impl Petals {
             return (0, false);
         }
         self.items = [None; MAX];
+        self.live = 0;
         self.kinds[0] = Some(kind);
         (0, true)
     }
@@ -220,10 +254,14 @@ impl Petals {
             channel: channel.min(CHANNELS.len() - 1),
         };
         self.items[slot] = Some(petal);
+        self.live += 1;
     }
 
     /// One tick: they move, and the old ones or those off the screen end.
     pub fn tick(&mut self) {
+        if self.live == 0 {
+            return;
+        }
         for slot in &mut self.items {
             let Some(petal) = slot else {
                 continue;
@@ -237,14 +275,15 @@ impl Petals {
                 petal.x >= i32::from(SCREEN_WIDTH) * PIXEL || petal.y >= i32::from(SCREEN_HEIGHT) * PIXEL;
             if petal.age >= LIFE || gone {
                 *slot = None;
+                self.live -= 1;
             }
         }
     }
 
     /// True if there are no petals in flight.
     #[must_use]
-    pub fn is_empty(&self) -> bool {
-        self.items.iter().all(Option::is_none)
+    pub const fn is_empty(&self) -> bool {
+        self.live == 0
     }
 
     /// The petals of channel `channel` at this moment: puts them one below the other in planes 0
@@ -258,65 +297,60 @@ impl Petals {
         segments: &mut [Option<Segment>; SEGMENTS],
     ) -> usize {
         // The visible petals of the channel, from the top.
-        let mut shown: [Option<((i16, i16), usize)>; MAX] = [None; MAX];
+        let mut shown = [((0_i16, 0_i16), 0_usize); MAX];
         let mut count = 0;
         for petal in self.items.iter().flatten().filter(|petal| petal.channel == channel) {
             let ((x, y), frame) = petal.look();
             if x >= 0 && y >= FIRST_ROW && y + TALL <= SCREEN_HEIGHT {
-                shown[count] = Some(((x, y), frame));
+                shown[count] = ((x, y), frame);
                 count += 1;
             }
         }
         let shown = &mut shown[..count];
-        shown.sort_unstable_by_key(|petal| petal.map(|((_, y), _)| y));
-        // The pieces: the corner, the line below the last one, and which petals.
-        let mut pieces: [Option<Piece>; SEGMENTS] = [None; SEGMENTS];
+        shown.sort_unstable_by_key(|((_, y), _)| *y);
+        // The pieces, and the piece of each petal shown: none if there is no room for it.
+        let mut pieces = [Piece::EMPTY; SEGMENTS];
+        let mut piece_of = [usize::MAX; MAX];
         let mut used = 0_usize;
-        for (index, &((x, y), _)) in shown.iter().flatten().enumerate() {
-            let bit = 1 << index;
-            match used.checked_sub(1).and_then(|last| pieces[last].as_mut()) {
+        for (&((x, y), _), piece_of) in shown.iter().zip(&mut piece_of) {
+            if let Some(last) = used.checked_sub(1) {
+                let piece = &mut pieces[last];
                 // Far enough below the previous piece: a new one, after a blank line in both
                 // fields.
-                Some((_, bottom, _)) if y >= *bottom + 4 => {}
-                Some(((left, _), bottom, members)) => {
-                    let right = shown.iter().flatten().enumerate().filter(|(at, _)| *members >> at & 1 == 1);
-                    let right = right.map(|(_, ((x, _), _))| *x + WIDE).max().unwrap_or(*left).max(x + WIDE);
-                    if right - (*left).min(x) <= WIDTH {
-                        *left = (*left).min(x);
-                        *bottom = (*bottom).max(y + TALL);
-                        *members |= bit;
+                if y < piece.bottom + 4 {
+                    let (left, right) = (piece.left.min(x), piece.right.max(x + WIDE));
+                    if right - left <= WIDTH {
+                        *piece = Piece { left, right, bottom: piece.bottom.max(y + TALL), ..*piece };
+                        *piece_of = last;
                     }
                     continue;
                 }
-                None => {}
             }
             if let Some(piece) = pieces.get_mut(used) {
-                *piece = Some(((x, y), y + TALL, bit));
+                *piece = Piece { left: x, top: y, bottom: y + TALL, right: x + WIDE, start: 0 };
+                *piece_of = used;
                 used += 1;
             }
         }
-        let lines: usize = pieces
-            .iter()
-            .flatten()
-            .map(|((_, top), bottom, _)| usize::try_from(bottom - top).unwrap_or(0))
-            .sum();
-        strip.height = lines.min(H);
+        let mut start = 0;
+        *segments = [const { None }; SEGMENTS];
+        for (segment, piece) in segments.iter_mut().zip(&mut pieces[..used]) {
+            let height = usize::try_from(piece.bottom - piece.top).unwrap_or(0);
+            piece.start = start;
+            *segment = Some(((piece.left, piece.top), start..start + height));
+            start += height;
+        }
+        strip.height = start.min(H);
         for row in &mut strip.lines[..strip.height] {
             row[0] = [0; 4];
             row[1] = [0; 4];
         }
-        let mut start = 0;
-        *segments = [const { None }; SEGMENTS];
-        for (segment, ((left, top), bottom, members)) in segments.iter_mut().zip(pieces.iter().flatten()) {
-            for (_, &((x, y), frame)) in
-                shown.iter().flatten().enumerate().filter(|(at, _)| members >> at & 1 == 1)
-            {
-                let column = usize::try_from(x - left).unwrap_or(0);
-                draw(strip, frame, column, start + usize::try_from(y - top).unwrap_or(0));
+        // From the top, as the pieces: where two petals overlap, the lower one is in front.
+        for (&((x, y), frame), &piece) in shown.iter().zip(&piece_of) {
+            if let Some(piece) = pieces.get(piece) {
+                let column = usize::try_from(x - piece.left).unwrap_or(0);
+                draw(strip, frame, column, piece.start + usize::try_from(y - piece.top).unwrap_or(0));
             }
-            let height = usize::try_from(bottom - top).unwrap_or(0);
-            *segment = Some(((*left, *top), start..start + height));
-            start += height;
         }
         used
     }
@@ -484,5 +518,89 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// The petals of channel `channel` laid out as before the planes: through a chunky strip,
+    /// with the pieces found again for every petal.
+    fn chunky_layout(
+        petals: &Petals,
+        channel: usize,
+    ) -> (Strip<4, STRIP_LINES>, [Option<Segment>; SEGMENTS]) {
+        use crate::sprites::Chunky;
+        let mut shown: Vec<((i16, i16), usize)> = petals
+            .items
+            .iter()
+            .flatten()
+            .filter(|petal| petal.channel == channel)
+            .map(Petal::look)
+            .filter(|((x, y), _)| *x >= 0 && *y >= FIRST_ROW && *y + TALL <= SCREEN_HEIGHT)
+            .collect();
+        shown.sort_by_key(|((_, y), _)| *y);
+        let mut pieces: Vec<((i16, i16), i16, u32)> = Vec::new();
+        for (index, &((x, y), _)) in shown.iter().enumerate() {
+            match pieces.last_mut() {
+                Some((_, bottom, _)) if y >= *bottom + 4 => {}
+                Some(((left, _), bottom, members)) => {
+                    let right = shown.iter().enumerate().filter(|(at, _)| *members >> at & 1 == 1);
+                    let right = right.map(|(_, ((x, _), _))| *x + WIDE).max().unwrap().max(x + WIDE);
+                    if right - (*left).min(x) <= WIDTH {
+                        *left = (*left).min(x);
+                        *bottom = (*bottom).max(y + TALL);
+                        *members |= 1 << index;
+                    }
+                    continue;
+                }
+                None => {}
+            }
+            if pieces.len() < SEGMENTS {
+                pieces.push(((x, y), y + TALL, 1 << index));
+            }
+        }
+        let mut chunky = Chunky::<64, STRIP_LINES>::EMPTY;
+        chunky.clear(pieces.iter().map(|((_, top), bottom, _)| usize::try_from(bottom - top).unwrap()).sum());
+        let mut segments = [const { None }; SEGMENTS];
+        let mut start = 0;
+        for (segment, ((left, top), bottom, members)) in segments.iter_mut().zip(&pieces) {
+            for (_, ((x, y), frame)) in shown.iter().enumerate().filter(|(at, _)| members >> at & 1 == 1) {
+                let line = start + usize::try_from(y - top).unwrap();
+                chunky.art(ART[*frame], usize::try_from(x - left).unwrap(), line, SCALE);
+            }
+            let height = usize::try_from(bottom - top).unwrap();
+            *segment = Some(((*left, *top), start..start + height));
+            start += height;
+        }
+        let mut strip = Strip::EMPTY;
+        strip.convert(&chunky);
+        (strip, segments)
+    }
+
+    #[test]
+    fn the_petals_are_laid_out_as_through_the_chunky() {
+        let mut petals = Petals::NEW;
+        let mut compared = 0;
+        for round in 0..400 {
+            if round % 3 == 0 {
+                let x = FIELD.x + CELL_WIDTH * i16::try_from(round % 7).unwrap();
+                let y = FIELD.y + CELL_HEIGHT * i16::try_from(round % 11 + 1).unwrap();
+                petals.spawn(0, (x, y));
+            }
+            petals.tick();
+            let mut ys: Vec<i16> = petals.items.iter().flatten().map(|petal| petal.look().0.1).collect();
+            ys.sort_unstable();
+            ys.dedup();
+            if ys.len() != petals.items.iter().flatten().count() {
+                // Two petals on the same line: the order between them is not defined.
+                continue;
+            }
+            let mut strip = Strip::<4, STRIP_LINES>::EMPTY;
+            let mut segments = [const { None }; SEGMENTS];
+            petals.layout(0, &mut strip, &mut segments);
+            let (expected, expected_segments) = chunky_layout(&petals, 0);
+            assert_eq!(segments, expected_segments, "round {round}");
+            assert_eq!(strip.height, expected.height, "round {round}");
+            assert_eq!(strip.lines[..strip.height], expected.lines[..strip.height], "round {round}");
+            compared += 1;
+        }
+        assert!(compared > 200, "{compared}");
     }
 }
