@@ -37,7 +37,7 @@ use crate::petals::{self, Kind, Petals};
 use crate::planar;
 use crate::question::{self, Question};
 use crate::sprites::{
-    self as sprite, BANK, Bank, Chain, Chunky, Content, Distances, IMAGE_BYTES, IMAGE_WORDS, Indexed, Origin,
+    self as sprite, BANK, Bank, Chain, Content, Distances, IMAGE_BYTES, IMAGE_WORDS, Indexed, Origin,
     Placement, SPARE, Shape, Shown, Strip, Write, fill_image, image_word, single_colours, visible,
 };
 use crate::sway::{self, Slots};
@@ -539,7 +539,6 @@ struct Canvas {
     flower_images: [u32; 2],
     shown: [Shown; CHANNELS],
     writes: [Write; CHANNELS],
-    petal_chunky: Chunky<64, { petals::STRIP_LINES }>,
     petal_strip: Strip<4, { petals::STRIP_LINES }>,
     petal_segments: [Option<petals::Segment>; petals::SEGMENTS],
     /// The bloom colour table: from fixed colour to reserved colour.
@@ -2825,8 +2824,7 @@ impl World {
         if self.petal_wait == 0 && !self.petals.is_empty() {
             let chain = &mut canvas.chains[PETALS];
             chain.begin();
-            let _ = self.petals.layout(0, &mut canvas.petal_chunky, &mut canvas.petal_segments);
-            canvas.petal_strip.convert(&canvas.petal_chunky);
+            let _ = self.petals.layout(0, &mut canvas.petal_strip, &mut canvas.petal_segments);
             for (corner, lines) in canvas.petal_segments.iter().flatten().cloned() {
                 chain.segment(origin, corner, &canvas.petal_strip, lines, parity, 0, false);
             }

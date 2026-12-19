@@ -19,7 +19,7 @@ use core::ops::Range;
 
 use crate::look::{FLOWER, SCREEN_HEIGHT, SCREEN_WIDTH};
 use crate::motion::{PIXEL, TURN, sine};
-use crate::sprites::{Chunky, FIRST_ROW, WIDTH};
+use crate::sprites::{FIRST_ROW, Strip, WIDTH};
 
 /// The channel of the petals: an even sprite, with the colours of the even bank.
 pub const CHANNELS: [usize; 1] = [6];
@@ -55,6 +55,66 @@ pub const TALL: i16 = 5 * 2;
 const _: () = assert!(WIDE as usize == 7 * SCALE && TALL as usize == 5 * SCALE);
 #[allow(clippy::cast_sign_loss, reason = "positive")]
 const LINES: usize = TALL as usize;
+
+/// The drawings as the sprite reads them, made when compiling: for each screen row of a drawing
+/// the words of planes 0 and 1, its leftmost pixel in the highest bit. [`Petals::layout`] puts
+/// them straight into the planes of the strip, shifted and masked: on the stock A1200 drawing
+/// pixel by pixel into a chunky image and converting all of it at every field cost more than the
+/// rest of the petals.
+const PLANES: [[[u16; 2]; LINES]; FRAMES] = planes_of(ART);
+
+/// The words of [`PLANES`] from the drawings.
+#[allow(clippy::cast_possible_truncation, reason = "bits 15 down to 2: a petal is 14 pixels wide")]
+const fn planes_of(art: [&[&str]; FRAMES]) -> [[[u16; 2]; LINES]; FRAMES] {
+    let mut planes = [[[0; 2]; LINES]; FRAMES];
+    let mut frame = 0;
+    while frame < FRAMES {
+        let mut row = 0;
+        while row < art[frame].len() {
+            let pixels = art[frame][row].as_bytes();
+            let mut column = 0;
+            while column < pixels.len() {
+                let value = pixels[column].wrapping_sub(b'0');
+                if matches!(value, 1..=3) {
+                    let mut at = 0;
+                    while at < SCALE * SCALE {
+                        let line = row * SCALE + at / SCALE;
+                        let bit = 15 - (column * SCALE + at % SCALE);
+                        planes[frame][line][0] |= ((value & 1) as u16) << bit;
+                        planes[frame][line][1] |= ((value >> 1) as u16) << bit;
+                        at += 1;
+                    }
+                }
+                column += 1;
+            }
+            row += 1;
+        }
+        frame += 1;
+    }
+    planes
+}
+
+/// Puts drawing `frame` into the planes of `strip` with its corner at pixel `column` of row
+/// `line`, over what is there, as the chunky drawing converted would: the pixels outside are lost.
+#[allow(clippy::cast_possible_truncation, reason = "the two halves of a long word")]
+fn draw<const H: usize>(strip: &mut Strip<4, H>, frame: usize, column: usize, line: usize) {
+    let (word, shift) = (column / 16, column % 16);
+    let rows = strip.lines[..strip.height].iter_mut().skip(line);
+    for (row, drawn) in rows.zip(&PLANES[frame]) {
+        let mask = (u32::from(drawn[0] | drawn[1]) << 16) >> shift;
+        if mask == 0 {
+            continue;
+        }
+        for (words, &bits) in row.iter_mut().zip(drawn) {
+            let bits = (u32::from(bits) << 16) >> shift;
+            for (at, half) in [(word, 16), (word + 1, 0)] {
+                if let Some(target) = words.get_mut(at) {
+                    *target = *target & !((mask >> half) as u16) | (bits >> half) as u16;
+                }
+            }
+        }
+    }
+}
 
 /// The life of a petal, in ticks: a little more than the 100 of the desktop, because it falls
 /// more slowly.
@@ -187,13 +247,14 @@ impl Petals {
         self.items.iter().all(Option::is_none)
     }
 
-    /// The petals of channel `channel` at this moment: puts them one below the other in `strip`,
-    /// with their drawings, and writes the pieces of the chain into `segments`, from the top.
-    /// Gives how many pieces.
+    /// The petals of channel `channel` at this moment: puts them one below the other in planes 0
+    /// and 1 of `strip`, 64 pixels wide, with their drawings, and writes the pieces of the chain
+    /// into `segments`, from the top. Gives how many pieces. Planes 2 and 3 are not touched: a
+    /// single sprite does not read them.
     pub fn layout<const H: usize>(
         &self,
         channel: usize,
-        strip: &mut Chunky<64, H>,
+        strip: &mut Strip<4, H>,
         segments: &mut [Option<Segment>; SEGMENTS],
     ) -> usize {
         // The visible petals of the channel, from the top.
@@ -239,7 +300,11 @@ impl Petals {
             .flatten()
             .map(|((_, top), bottom, _)| usize::try_from(bottom - top).unwrap_or(0))
             .sum();
-        strip.clear(lines);
+        strip.height = lines.min(H);
+        for row in &mut strip.lines[..strip.height] {
+            row[0] = [0; 4];
+            row[1] = [0; 4];
+        }
         let mut start = 0;
         *segments = [const { None }; SEGMENTS];
         for (segment, ((left, top), bottom, members)) in segments.iter_mut().zip(pieces.iter().flatten()) {
@@ -247,8 +312,7 @@ impl Petals {
                 shown.iter().flatten().enumerate().filter(|(at, _)| members >> at & 1 == 1)
             {
                 let column = usize::try_from(x - left).unwrap_or(0);
-                let line = i32::try_from(start).unwrap_or(0) + i32::from(y - top);
-                strip.art(ART[frame], column, usize::try_from(line).unwrap_or(0), SCALE);
+                draw(strip, frame, column, start + usize::try_from(y - top).unwrap_or(0));
             }
             let height = usize::try_from(bottom - top).unwrap_or(0);
             *segment = Some(((*left, *top), start..start + height));
@@ -375,7 +439,7 @@ mod tests {
         place(&mut petals, 2, 200, 100 + TALL);
         place(&mut petals, 3, 600, 108);
         place(&mut petals, 4, 200, 400);
-        let mut strip = Chunky::<64, STRIP_LINES>::EMPTY;
+        let mut strip = Strip::<4, STRIP_LINES>::EMPTY;
         let mut segments = [const { None }; SEGMENTS];
         assert_eq!(petals.layout(0, &mut strip, &mut segments), 2);
         // The first two in the same piece; the third touches the piece but fits; the fourth is
@@ -386,7 +450,39 @@ mod tests {
         let (corner, lines) = segments[1].clone().unwrap();
         assert_eq!((corner, lines.len()), ((200, 400), LINES));
         assert_eq!(strip.height, lines.end);
-        assert!(strip.lines[0].iter().any(|pixel| *pixel != 0), "the drawing of the first petal");
+        assert!(
+            strip.lines[0][..2].iter().flatten().any(|word| *word != 0),
+            "the drawing of the first petal"
+        );
         assert!(petals.layout(1, &mut strip, &mut segments) == 0 && segments[0].is_none());
+    }
+
+    #[test]
+    fn a_drawing_goes_straight_to_planes_as_through_the_chunky() {
+        use crate::sprites::Chunky;
+        const ROWS: usize = 2 * LINES;
+        let mut random = 0x1234_5678_u32;
+        for (frame, art) in ART.iter().enumerate() {
+            for column in 0..=usize::try_from(WIDTH - WIDE).unwrap() {
+                for line in [0, 3, LINES + 5] {
+                    // Under the drawing, pixels already there in the colours of a single sprite.
+                    let mut chunky = Chunky::<64, ROWS>::EMPTY;
+                    chunky.clear(ROWS - 1);
+                    for pixel in chunky.lines.iter_mut().take(ROWS - 1).flatten() {
+                        random ^= random << 13;
+                        random ^= random >> 17;
+                        random ^= random << 5;
+                        *pixel = u8::try_from(random % 4).unwrap();
+                    }
+                    let mut planes = Strip::<4, ROWS>::EMPTY;
+                    planes.convert(&chunky);
+                    draw(&mut planes, frame, column, line);
+                    chunky.art(art, column, line, SCALE);
+                    let mut expected = Strip::<4, ROWS>::EMPTY;
+                    expected.convert(&chunky);
+                    assert_eq!(planes, expected, "drawing {frame} at {column}, {line}");
+                }
+            }
+        }
     }
 }
