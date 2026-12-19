@@ -37,6 +37,8 @@ struct Count {
     alive: u32,
     /// Released by the wind in this frame.
     born: u32,
+    /// Of those in flight, the loose petals of the particles, which are not on a flower.
+    loose: u32,
 }
 
 /// A stretch of the game: a chain, from its first gust, or a sweep, from the full field.
@@ -154,8 +156,8 @@ fn report(survey: &Survey, first_clear: &Stretch, longest: &Stretch, first_sweep
         stretches.iter().map(|stretch| pick(stretch.peak)).max().unwrap_or(0)
     };
     println!(
-        "petals in flight in one frame, at most: {} (released in one frame: {})",
-        survey.overall.alive, survey.overall.born
+        "petals in flight in one frame, at most: {} (released in one frame: {}; loose: {})",
+        survey.overall.alive, survey.overall.born, survey.overall.loose
     );
     println!(
         "chains: {}; the largest peak of any chain {} in flight, {} released in one frame",
@@ -257,6 +259,7 @@ const fn peak(left: Count, right: Count) -> Count {
     Count {
         alive: if left.alive > right.alive { left.alive } else { right.alive },
         born: if left.born > right.born { left.born } else { right.born },
+        loose: if left.loose > right.loose { left.loose } else { right.loose },
     }
 }
 
@@ -307,7 +310,7 @@ impl Counter {
         born += loose.saturating_sub(self.loose);
         self.detached = detached;
         self.loose = loose;
-        Count { alive, born }
+        Count { alive, born, loose }
     }
 }
 
