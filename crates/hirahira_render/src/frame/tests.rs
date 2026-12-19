@@ -825,3 +825,33 @@ fn the_tablet_fades_as_much_as_the_more_unrolled_scroll() {
     let both = Frame::with_question(&scene, &layout, &Backdrops::HUNG, (Some(&half), Some(&half_question)));
     assert!(close(tablet(&both), 1.0 - (1.0 - TABLET_UNDER_MENU) / 2.0), "the menu is more unrolled");
 }
+
+#[test]
+fn the_pond_covers_the_garden_until_it_fades_into_it() {
+    use hirahira_game::{Press, Stage, Title};
+
+    let layout = layout();
+    let scene = scene(vec![sprite(Image::Bridge, 1.0, 0.5)]);
+    let mut title = Title::new(Stage::new(1600, 900));
+    title.advance(core::time::Duration::from_secs(4));
+    let covering = title.view().unwrap();
+    let frame =
+        Frame::with_pond(&scene, &layout, &Backdrops::HUNG, Some(&covering), (None, None), rig::catalogue);
+    assert!(frame.instances.is_empty() && frame.petals.is_empty(), "the garden is not drawn under the pond");
+    assert!(!frame.figures.is_empty());
+    assert!(
+        draws(&frame).iter().all(|(draw, clip)| matches!(draw, Draw::Figures | Draw::Letter(_)) && !clip)
+    );
+    assert!(frame.prints.iter().all(|print| print.grain[0] == POND_GRAIN));
+    title.press(Press::Confirm);
+    title.advance(core::time::Duration::from_secs(1));
+    let fading = title.view().unwrap();
+    let frame =
+        Frame::with_pond(&scene, &layout, &Backdrops::HUNG, Some(&fading), (None, None), rig::catalogue);
+    assert!(!frame.instances.is_empty(), "the garden shows through");
+    let last = frame.batches.last().unwrap();
+    assert_eq!(last.draw, Draw::Figures, "the pond in front of it");
+    let plain = Frame::with_pond(&scene, &layout, &Backdrops::HUNG, None, (None, None), rig::catalogue);
+    assert_eq!(plain, Frame::with_rigs(&scene, &layout, &Backdrops::HUNG, (None, None), rig::catalogue));
+    assert!(plain.figures.is_empty());
+}

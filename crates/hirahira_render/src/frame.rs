@@ -1,10 +1,11 @@
 //! Translates a scene into instances ready for the GPU: quads for the backdrops, ornaments for the
 //! scroll and the tablet (ADR 0016), petals for flowers and hand-drawn marks (ADR 0010), letters
-//! for the menu text (ADR 0021), grouped by drawing and clip in the order of the scene.
+//! for the menu text (ADR 0021), figures for the title screen's pond (ADR 0028), grouped by drawing
+//! and clip in the order of the scene.
 
 use core::ops::Range;
 
-use hirahira_game::{Background, Bloom, Image, MenuView, QuestionView, Scene, Sprite};
+use hirahira_game::{Background, Bloom, Image, MenuView, PondView, QuestionView, Scene, Sprite};
 use hirahira_garden::{Blossom, Fill, Palette, Rgb, Rig, Season};
 
 use crate::backdrop::{Backdrops, Layer};
@@ -12,6 +13,7 @@ use crate::ink::{Mark, Stroke};
 use crate::layout::{Layout, Rect};
 use crate::menu;
 use crate::mount::{self, Kind, Ornament};
+use crate::pond::{self, Figure};
 use crate::rig::{self, Affine, Form, Look, Rigs};
 use crate::text::Letter;
 
@@ -157,6 +159,8 @@ pub enum Draw {
     Ink(Stroke),
     /// Letters with a glyph of the font, from [`Frame::prints`].
     Letter(usize),
+    /// The figures of the pond, from [`Frame::figures`].
+    Figures,
 }
 
 /// A batch of instances drawn the same way and with the same clip.
@@ -181,6 +185,8 @@ pub struct Frame {
     pub ornaments: Vec<Ornament>,
     /// The letters of all the batches.
     pub prints: Vec<Print>,
+    /// The figures of the pond of all the batches.
+    pub figures: Vec<Figure>,
     /// The batches, in the order to draw them.
     pub batches: Vec<Batch>,
 }
@@ -215,6 +221,8 @@ const SHINE_PATH: (f32, f32) = (-0.2, 1.2);
 const NO_SHINE: f32 = -10.0;
 /// How much the paper shows through the letters' ink, from 0 to 1.
 const LETTER_GRAIN: f32 = 0.25;
+/// The words on the pond are cleaner: only a hint of grain.
+const POND_GRAIN: f32 = 0.06;
 
 impl Frame {
     /// The frame of the scene with this layout, with all the backdrop paintings hung.
@@ -301,6 +309,21 @@ impl Frame {
         scene: &Scene,
         layout: &Layout,
         backdrops: &Backdrops,
+        scrolls: Scrolls<'_>,
+        rigs: Rigs,
+    ) -> Self {
+        Self::with_pond(scene, layout, backdrops, None, scrolls, rigs)
+    }
+
+    /// Like [`Frame::with_rigs`], with the title screen's pond in front of the game, if it is shown
+    /// (ADR 0028), and the scrolls in front of the pond. While the pond covers the window the game
+    /// is not drawn; while it fades into the garden, the game shows through.
+    #[must_use]
+    pub fn with_pond(
+        scene: &Scene,
+        layout: &Layout,
+        backdrops: &Backdrops,
+        pond: Option<&PondView>,
         (menu, question): Scrolls<'_>,
         rigs: Rigs,
     ) -> Self {
@@ -311,7 +334,14 @@ impl Frame {
             .fold(0.0_f32, f32::max)
             .clamp(0.0, 1.0);
         let tablet = 1.0 - (1.0 - TABLET_UNDER_MENU) * unrolled;
-        let mut frame = Self::scene(scene, layout, backdrops, tablet, rigs);
+        let mut frame = if pond.is_some_and(PondView::covers) {
+            Self::default()
+        } else {
+            Self::scene(scene, layout, backdrops, tablet, rigs)
+        };
+        if let Some(view) = pond {
+            frame.pond(layout, view);
+        }
         if let Some(view) = menu {
             // The menu's flowers have its own cells, which on a phone are larger than the field's.
             let drawing = menu::draw(layout, &scene.background, view);
@@ -327,6 +357,26 @@ impl Frame {
             frame.hang(&menu::question_layout(layout), &scene.background, drawing, rigs);
         }
         frame
+    }
+
+    /// The pond of the title screen: the water and what is on it and under it, the words, the seal
+    /// and the veil.
+    fn pond(&mut self, layout: &Layout, view: &PondView) {
+        let drawing = pond::draw(layout.window, view);
+        for figure in drawing.under {
+            self.figure(figure);
+        }
+        for letter in &drawing.letters {
+            self.print(layout, letter, None, POND_GRAIN);
+        }
+        for figure in drawing.over {
+            self.figure(figure);
+        }
+    }
+
+    fn figure(&mut self, figure: Figure) {
+        self.figures.push(figure);
+        self.extend(Draw::Figures, None);
     }
 
     /// A scroll in front of the game, the menu or the question, with the cells of its `layout`: the
@@ -386,6 +436,7 @@ impl Frame {
             Draw::Petals(_) | Draw::Ink(_) => self.petals.len(),
             Draw::Ornaments => self.ornaments.len(),
             Draw::Letter(_) => self.prints.len(),
+            Draw::Figures => self.figures.len(),
         };
         let end = u32::try_from(count).unwrap_or(u32::MAX);
         match self.batches.last_mut() {
@@ -432,6 +483,11 @@ impl Frame {
 
     /// A letter, with the paper grain changing from one letter to the next.
     fn letter(&mut self, layout: &Layout, letter: &Letter, clip: Option<Rect>) {
+        self.print(layout, letter, clip, LETTER_GRAIN);
+    }
+
+    /// A letter with `grain` of the paper showing through its ink.
+    fn print(&mut self, layout: &Layout, letter: &Letter, clip: Option<Rect>, grain: f32) {
         let window = layout.window;
         let (scale_x, scale_y) = (2.0 / window.width, 2.0 / window.height);
         let [x, y] = letter.origin;
@@ -441,7 +497,7 @@ impl Frame {
             em: [letter.size * scale_x, letter.size * scale_y],
             pixel: [scale_x, scale_y],
             ink: [red, green, blue, letter.opacity],
-            grain: [LETTER_GRAIN, (x / letter.size.max(1.0)).fract(), (y / letter.size.max(1.0)).fract()],
+            grain: [grain, (x / letter.size.max(1.0)).fract(), (y / letter.size.max(1.0)).fract()],
         });
         self.extend(Draw::Letter(letter.glyph), clip);
     }
