@@ -201,7 +201,7 @@ The provisional converter of step 2, `amiga/tools/background.py`, already makes 
 | the painting of the season shown, to redraw the background after the season change | 80 KB |
 | the flowers of the season shown: 6 × 16 frames, 2 bytes × 16 rows × 8 bitplanes plus the mask | about 27 KB |
 | during the wave of the season change, also the flowers of the incoming season | about 27 KB |
-| the audio samples, which Paula reads from Chip RAM | to be settled at step 6 |
+| the audio samples, which Paula reads from Chip RAM | 12 424 bytes, the whole `sounds.hha` unpacked, since step 6 (ADR 0031) |
 
 Everything else is in Fast RAM: the code, the other paintings and the flowers of the other seasons, compressed or not. They are copied to Chip RAM at the season change.
 
@@ -237,6 +237,8 @@ Paula has 4 8-bit channels: 3 for the music and 1 for the effects. The options, 
 | Frank Wille's ptplayer | a ProTracker player in assembler, with the effects on a chosen channel | public domain. It writes Paula's registers, so it is used only after allocating the 4 channels with `audio.device`, the clean way to take them. Only if `audio.device` is not enough |
 
 The music is rearranged for 4 channels, one of the risks of section 11.
+
+**Accepted at step 6, 19 December 2026 (ADR 0031):** `audio.device` only to take the four channels; then the game writes Paula's registers itself, from its loop after the sprites' chains or, if the loop has not, at the vertical blank, from exec's chain or from its own interrupt on the bare machine, with no I/O requests and no timer. Paula plays looped instruments drawn from the desktop's timbres; the game plays the desktop's composer note for note, and its cues and ambience. Channels 0 and 1 the chords, 2 the melody, 3 the effects, which also take the others when they are quiet. No AHI, no mixing on the processor, no ptplayer. The sound is on disk 2: without it the game is silent. The measures are in "Status, 19 December 2026: the sound" (section 10).
 
 ## 7. Emulators and tests
 
@@ -414,7 +416,7 @@ Each step is a PR.
 | 3 | Asset exporter | new binary in `hirahira_assets`: flowers, backgrounds, fonts, audio | regenerable and identical assets |
 | 4 | Playable field | AmigaOS bindings in Rust, session, 6 ticks every 5 frames, drawing the field with double buffering, ADF disk | 50 frames per second on the 030 profile in the worst case, measured in Copperline and in WinUAE |
 | 5 | Animations | fixed-point presenter, season change wave, palette blends | tests with input scripts and expected screens |
-| 6 | Audio | `audio.device`, 3-channel music and effects on 1 | listening approved by the user |
+| 6 | Audio | `audio.device`, 3-channel music and effects on 1 | the recordings checked by measurement against the desktop's (the user does not listen before merging) |
 | 7 | Menu and settings | the menu in English, `ENV:` and `ENVARC:` | settings that persist after the emulator restarts |
 | 8 | Distribution | LHA archive and HDF disk; the test on a real A1200 | a complete game on the hardware |
 
@@ -433,7 +435,7 @@ Step 8 no longer includes WHDLoad: with system calls only it is not needed.
 - it plays: the pair descends, moves, rotates and drops fast; the flowers land, the groups bloom and vanish, with a simple animation (they turn and close); when the field is full the wave closes them from the top and the season changes, with the painting and the palette fading out and back in. The ema shows the score and the next two pairs;
 - keyboard (arrows, Z and X, also S; A and D no longer, below; W and Q no longer rotate since 18 December 2026, as on the desktop) and joystick with `ReadJoyPort` from lowlevel.library, or from the registers if it is missing: fire rotates. Esc exits cleanly, with 0; since 18 December 2026 Q pauses and asks "Quit HiraHira?" on a washi card below the ema, and Y, Q again or Return exit the same way (ADR 0026);
 - the starting season comes from the system date; an A1200 without a clock starts from 1 January 1978, so in winter;
-- no sound, no menu, no high scores, no pause: the core has no end of the game, and when the field is full play moves on to the next season, as on the other platforms.
+- no sound (since step 6 there is, ADR 0031), no menu, no high scores, no pause: the core has no end of the game, and when the field is full play moves on to the next season, as on the other platforms.
 
 **The measures**, in Copperline 1.4.0 with the AROS ROM, which leaves the 68030 data cache off. The game measures every frame with the EClock and writes the measures to the emulator console:
 
@@ -1062,6 +1064,79 @@ From a hard disk the reads of a season end within 0.4 s of its painting and the 
 
 **The exits, in Copperline.** With the Kickstart 3.1 and with AROS on the stock A1200, the same build: Q opens the question over the bare machine, N goes back to the game, which still reads keys (Esc 8 s later quits), Y quits with 0, Esc quits with 0, `SYSTEM` never takes the machine and quits with 0 too. A key held from before the moment of taking it delays the take until it is released (taken at 10.9 s instead of 8.1 with the Kickstart). Booted from a disk whose Startup-Sequence runs `HiraHira` and then `echo`: Esc in the game, then `dir` typed in the CLI: the CLI is whole, shows the `echo` and the `dir` typed, so the display and keyboard.device are back. Before the `COP1LC` fix the same test showed the scrambled screen.
 
+**Status, 19 December 2026: the sound**, branch `feat/amiga-audio`, on `c2947f9` (ADR 0031, accepted, step 6).
+
+**What it is.** The desktop's music, effects and ambience on Paula's four channels, without mixing on the processor: looped instruments drawn from the desktop's timbres, the desktop's composer note for note, its cues and its nature as tapes. `sounds.hha`, 7 547 bytes packed and 12 424 in Chip RAM, is a section of the extras on disk 2: disk 1 has no room for it, and **without disk 2 the game is silent**. M turns the sound off and on; while the question before quitting is open the sound goes on at a quarter of its volume. The bloom is the desktop's since the cascade (ADR 0032) for a group of four blossoms, a note for each, as on the Amiga they burst together.
+
+**Who does what at each field.** The engine moves on in the game's loop, by the fields passed since the last time: in the calm at the end of every loop, by as many as the time left in the field allows, measured with the EClock with a quarter of the field to spare, and by one when it is 9 fields behind; at the end of every loop in the season change, three at most. Right after putting the sprites' chains in place the loop writes Paula's registers, if the engine has changed anything. The vertical blank counts the fields: with the system a server on exec's chain, on the bare machine a `jsr` from the game's level 3 interrupt, after the blitter's part. While the loop waits for that blank to put its chains in place, the interrupt only counts it, in a few instructions and without saving a register. Otherwise it writes the registers if the loop has not done it in the field before, and from 10 fields behind it moves the engine on by itself, one field per blank, so that the music goes on while the system holds the machine for a read. While the season change is on the screen the ambience waits. Each instrument plays no faster than it needs, at the lowest rate that blurs none of its notes by more than 1 % of their energy beyond Paula's fastest rate; a note that fades ends below volume 1. What runs at every field is in assembler, `audio.s`: the notes (`hirahira_notes`, the same as `Note::field`, with the common case in a loop of 200 bytes that stays in the 68020's cache) and the registers (the same as `Engine::registers`), both checked against the Rust on the Amiga, side by side, by measurement: the notes the same in 25 374 fields out of 25 374, the registers in 19 707 out of 19 707 (on the second round's code; the third round changed the assembler only in when it runs and in the level at which a note ends, the same as the Rust's).
+
+**The measures**, in Copperline from a hard disk (`--run`), the reference game of 900 s with `DEMO`, main `c2947f9` (with #59, which made the game's Rust faster) → this branch:
+
+| | stock, Kickstart, disk 1 | stock, Kickstart, disks 1 and 2 | stock, AROS, disk 1 | stock, AROS, disks 1 and 2 |
+| --- | --- | --- | --- | --- |
+| fingerprint | `8007f19c`, `8007f19c` | `8007f19c`, `8007f19c` | `8007f19c`, `8007f19c` | `8007f19c`, `8007f19c` |
+| sound | none, none | none, plays | none, none | none, plays |
+| calm, skipped fields | 142 → 146 | 208 → 284 | 147 → 159 | 219 → 285 |
+| calm, pair late | 0 → 0 | 0 → 0 | 0 → 0 | 0 → 0 |
+| calm, round that draws, 90th percentile | 17 → 17 ms | 18 → 18 ms | 17 → 17 ms | 18 → 18 ms |
+| calm, round that draws, above 19 ms | 2.8 → 2.8 % | 4.3 → 6.2 % | 2.8 → 3.0 % | 4.6 → 6.0 % |
+| calm, round that does not draw, median | 5 → 5 ms | 10 → 11 ms | 5 → 5 ms | 10 → 11 ms |
+| bloom, skipped fields | 594 → 598 | 610 → 627 | 596 → 600 | 613 → 628 |
+| petals, skipped fields | 273 → 274 | 295 → 345 | 274 → 279 | 296 → 338 |
+| bloom and petals, pair late | 0, 0 → 0, 0 | 0, 0 → 0, 0 | 0, 0 → 0, 0 | 0, 0 → 0, 0 |
+| season change, skipped fields, pair late | 1 287, 0 → 1 287, 0 | 1 305, 0 → 1 401, 0 | 1 298, 9 → 1 307, 5 | 1 333, 3 → 1 451, 6 |
+| free Chip RAM with the screen | 542 160 → 531 768 | 429 312 → 405 712 | 351 720 → 341 328 | 238 872 → 215 656 |
+
+| | 68030, Kickstart, disks 1 and 2 | 68030, AROS, disks 1 and 2 |
+| --- | --- | --- |
+| fingerprint | `8007f19c`, `8007f19c` | `8007f19c`, `8007f19c` |
+| calm, bloom and petals, skipped fields | 0, 0, 0 → 0, 0, 0 | 0, 0, 0 → 0, 0, 0 |
+| calm, round that draws, 90th percentile | 6 → 6 ms | 6 → 6 ms |
+| season change, skipped fields | 332 → 362 | 485 → 498 |
+| free Chip RAM with the screen | 1 226 760 → 1 214 336 | 1 223 736 → 1 211 304 |
+
+**The cost, as it is accepted.** The budget aimed at for step 6 was about 30 skipped fields more in the calm of the stock A1200 than without sound. With both disks the calm skips 76 more with the Kickstart and 66 more with AROS; with disk 1 alone, the sound's code without its bank, 4 and 12. Before #59 the third round ended at 441 and 472 against main's 378 and 386 (`9fb67ef`), 63 and 86 more: #59 lowered the calm with and without sound by about the same number of fields, so the cost of the sound stayed about the same while the calm it is measured against is now lower. The petals skip about 45 fields more and the season change about 100 more with both disks; with AROS the change has 6 late pairs against 3 in main (48 at the end of the second round). No pair is late in the calm, the bloom or the petals. The free Chip RAM of the stock A1200 with AROS and both disks stays above 200 000 bytes. ADR 0031 is accepted with this cost; bringing it down is an open item ("What remains", below).
+
+**The third round**, one lever at a time, each on top of the one before, stock A1200 with both disks, on main `9fb67ef` (378 and 386 in the calm, 4 late pairs with AROS); disk 1 alone measured where marked:
+
+| | end of the second round | each instrument at its own rate | notes end below volume 1 | interrupt only counts while the loop waits | ambience waits during the season change on the screen | short interrupts and loop hooks | catch-up in any loop by the time left (this branch) |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| calm, skipped, Kickstart | 461 | 467 | 458 | 457 | 452 | 452 | 441 |
+| calm, skipped, AROS | 467 | 473 | 474 | 469 | 476 | 479 | 472 |
+| season change, pair late, AROS | 48 | 39 | 33 | 13 | 7 | 6 | 4 |
+| disk 1 alone, calm, Kickstart and AROS (main 257, 266) | 294, 312 | | | | | 281, 268 | 275, 279 |
+| calm, bloom and petals, pair late | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+
+- **Each instrument at its own rate.** The exporter finds, for each instrument, the lowest rate at which no note, a semitone apart, has more than 1 % of its energy blurred beyond what Paula's fastest rate blurs: lost above the Nyquist frequency of its variant, or in the images that the steps between samples put at the rate less each harmonic. Paula then reads fewer words: per line, on a host model of the four seasons' music and ambience, 1.44, 1.48, 0.85 and 1.22 before, 1.09, 0.99, 0.79 and 0.96 after, and 1.00, 0.87, 0.70 and 0.86 with the next lever. Per instrument, rate at the highest note and energy blurred, mean over the range: the spring pad (147–330 Hz) 21 096 → 10 548 samples a second, 0.10 → 0.37 %; the winter pad (110–262 Hz) 13 395 → 6 698, 0.15 → 0.36 %; the pluck 25 088, 0.31 → 0.34 %; the thump 11 520 → 5 760, 0.01 → 0.02 %; the chords of the cues (pluck, glass, wood, celesta), the flute, the cricket, the bell, the chirp, the glass, the wood, the celesta and the jingle unchanged, their highest notes already below the new rates. In the calm it gave nothing measurable on its own, within the noise; the bank grew by 384 bytes of samples, as the low variants are longer.
+- **Notes end below volume 1**, where Paula would still read their loop at volume 0: lossless, as the volume written is the level times the master volume over 1 024.
+- **The interrupt only counts the blank while the loop waits for it**: the loop writes the registers and moves the engine on after its chains. Most of the late pairs of the change went with it, 33 → 13.
+- **The ambience waits while the season change is on the screen** (a command of the game, `paula::calm`), and goes on when the new painting has come in: without the ambience at all, a build made only to measure had 2 late pairs with AROS, so the ambience's notes during the paint made most of them. Holding it for 300 fields after the change, instead, gave 17.
+- **Short interrupts and loop hooks.** With disk 1 alone, silent, the build before skipped 287 fields against main's 257; without the call at each blank 274, and without the loop's hooks too 261: the call, with its registers saved, and the hooks cost about 26 fields with the sound off. Now both interrupts return after a few instructions when the sound is off or the loop waits, the loop's flag is cleared by the registers' write, and the loop does not look at the sound when it is off.
+- **Catch-up in any loop by the time left.** The engine now moves on in any loop of the calm, drawing or not, as long as it ends with a quarter of the field to spare, and by one field when it is 9 behind, instead of from 8 behind back to 6; the interrupt catches up less.
+- **Tried and left out**: the notes' state laid out for one read per field (the notes the same as the Rust's in 25 278 fields out of 25 278, but the engine 198.5 EClock ticks a field against 186: slower; 454 and 466 in the calm); functions and blocks aligned on 4 bytes (main 377 and 376, the branch 455 and 458: no effect, while moving the code by 2 bytes changes the calm by about 9 fields); the ambience held 300 fields after the change (455, 472, 17 late pairs). **Not tried**: a coarser grid of the notes, every other field: the engine is bound by its instructions and its accesses per field, the first round's sequencer every other field cost more to catch up, and laying out the notes for fewer accesses did not help.
+- **Where the fields go now**, with a counter in the calm of the Kickstart, on the build before the last rebase: of 11 180 loops, 1 453 ran past their field, and only 47 of them (22 that draw) would have ended in time without the sound's own time in the loop, which ran in 6 003 of them. So most of what is left is not the engine's time but Paula's DMA in the lines the game draws, and the game's accesses to Chip RAM around it; reading 30 % fewer words a line did not show in the calm.
+
+**The attempts of the first two rounds**, one after the other, each on top of the one before, stock A1200 with both disks, against main `03e6676`; the noise of a build, from the layout of the code alone, is about 15 fields in the calm:
+
+| | first version | engine moved on only when a note or an event is due | registers written only when something changed | notes in assembler | events looked at only when due | vertical blank and registers in assembler | catch-up by the time left in the field | registers written by the loop after the chains | notes loop of 200 bytes, in the cache | no catch-up in the interrupt while the loop waits; 3 fields a loop in the change | forced catch-up back to 6 behind (end of the second round) |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| calm, skipped, Kickstart (main 378) | 619 | 592 | 565 | 558 | 558 | 478 | 465 | 449 | 454 | 460 | 461 |
+| calm, skipped, AROS (main 386) | 604 | 588 | 554 | 576 | 579 | 486 | 462 | 452 | 458 | 489 | 467 |
+| calm, pair late, Kickstart and AROS | 0, 2 | 0, 0 | 0, 0 | 0, 0 | 0, 0 | 0, 0 | 0, 0 | 0, 1 | 0, 1 | 0, 0 | 0, 0 |
+| petals, pair late, Kickstart and AROS | 0, 0 | 0, 0 | 0, 0 | 0, 0 | 0, 0 | 0, 0 | 16, 17 | 16, 20 | 17, 16 | 0, 0 | 0, 0 |
+| season change, pair late, AROS (main 4) | 90 | 86 | 113 | 126 | 130 | 34 | 33 | 36 | 34 | 49 | 48 |
+| engine, EClock ticks a field | 355 | | | | 166 | | | 190 | 181 | | |
+
+Tried and left out: the sequencer moved on every other field (420 ticks a field instead of 355, more work to catch up); the rare paths of the notes split out in Rust (380 instead of 355); the interrupt saving fewer registers (475 and 480 in the calm, no gain); every sample at half its rate, which saves about 12 to 24 fields in the calm (453 and 458 against 465 and 462) but takes away what is above 3.5 kHz, 2 to 4 % of the desktop's energy.
+
+**Where the fields went** at the end of the first round, with builds made only to measure, Kickstart and AROS in the calm: the sound's code and bank in Chip RAM, with the sound never opened, 396 and 402 (main 378 and 386), and a season change without late pairs; the engine stopped, the bank loaded, 415 and 419; without Paula's DMA 441 and 448 against 458 and 477, and 504 and 511 against 558 and 579 on an older build: Paula reads the samples from Chip RAM in the lines the game draws, about two words a line with three or four channels on; every period doubled, half the reads, 534 and 557 against 558 and 579; without the registers written 440 and 437. Late pairs in the season change with AROS: none with the code alone, 5 with the engine stopped, 36 without the DMA, 13 without the registers: they come from the engine's time in the loops of the change; why only with AROS was not found. On the stock A1200 every instruction and every access to data comes from Chip RAM, about 20 cycles each, so the engine is bound by its accesses to the notes more than by its code.
+
+**The handovers**, on this branch, with counters of the vertical blanks, of who moved the engine on and of the interlace field of each blank (`VPOSR`), in the reference game: on the stock A1200 with the Kickstart 23 881 blanks in 23 895 fields of the EClock, through the handovers between the system and the bare machine, the reads of disks 1 and 2 and four season changes; the engine moved on 17 389 times in the game's loop and 6 491 in the interrupt, once per blank: the music goes on across the reads, while the system holds the machine. With AROS 23 997 in 24 012, 17 391 and 6 605. The 68030 18 527 in 18 538 with the Kickstart, 16 795 and 1 731, and 18 525 in 18 536 with AROS, 16 798 and 1 726. The interlace field: on the bare machine no two blanks in a row have the same, 0 in 14 104 with the Kickstart and 8 in 14 044 with AROS, 0 on the 68030; with the system the same field comes twice now and then, 15 times in all with the Kickstart, 574 with AROS, 5 and 8 on the 68030, while the system holds the machine, and the count of the blanks stays the same.
+
+**Sizes.** The executable is 243 524 bytes, 10 640 more than main; disk 1 keeps 2.5 KiB free, five blocks (xdftool; 13 KiB in main). `HiraHira.ext` is 195 769 bytes, 7 563 more; disk 2 keeps 683 KiB free. Room on disk 1 can be made by crunching the executable, which `gzip -9` packs into 107 966 bytes, at the cost of unpacking it at the start, or by moving part of `HiraHira.dat`, 638 162 bytes, to disk 2, which would then be needed for that part too.
+
+**The recordings**, in the scratchpad of the work and not in the repository: the four seasons and the effects channel on the 68030 with the Kickstart, side by side with the desktop's rendering of the same reference game, checked by measurement (the notes' pitches, the composer's beats, the levels). Those of the end of the second round had the same spectrum second by second as those of the first version, at a median correlation of 0.991 to 0.997 per season. Those of this branch, against those of the end of the second round: the energy above 3.5 kHz grows from 0.7–0.8 % to 0.9–1.4 % of the whole, the images of the steps of the slower rates (the desktop has 1.8–4.0 %); the spectrum second by second correlates at a median of 0.85 to 0.94 per season, with the images and the bloom's new notes (ADR 0032); the long-term spectrum below 8 kHz is 3.1 to 4.4 dB from the desktop's, recorded before the cascade, against 3.9 to 5.3. They were not checked by ear.
+
 **What remains**, besides steps 5–8:
 
 - the corrected step 1: llc in CI and the two fingerprint gates;
@@ -1076,7 +1151,8 @@ From a hard disk the reads of a season end within 0.4 s of its painting and the 
 - the sprites with Kickstart 3.1: `HSTART` and `VSTART` are the same as with AROS and the sprites fall in the right place; still to try are `VideoControl` for the bank and `ChangeExtSpriteA`, to write less by hand, and whether with the Kickstart the `UCopList` holds the whole copper program without the jump (with AROS it does not, and the game must work with both);
 - the per-flower banks: the mid-line switch in WinUAE and on a real machine (measured only in Copperline); the lines without a point, which keep the merged bank (removing the fallback would need wider cells, or narrower open flowers); the late pair after a skipped field on the 68030, since the plan is redone before the chains;
 - the bare machine on a real A1200: the start from the Workbench (not tried: there is no Workbench disk in the tests), the keyboard's handshake with a real keyboard, the floppy at its true speed with disk 2, where the reads of a season take a good part of it and the game keeps the system meanwhile ("The bare machine", above);
-- audio, menu, pause and settings (steps 6 and 7).
+- the cost of the sound on the stock A1200, an open item of ADR 0031, accepted with it: the calm skips 76 fields more than without with the Kickstart and 66 with AROS, against about 30 aimed at, the petals about 45 more and the season change about 100, and with AROS the change has 6 late pairs against 3 ("Status, 19 December 2026: the sound", above). What is left is mostly Paula's DMA in the lines the game draws, not the engine's time: ways to try are fewer channels playing in the calm (the ambience on the effects' channel only, or the pads held by one channel), lower rates for the pads where 1 % more blur is acceptable, and a real A1200 to see whether Copperline's Chip RAM timing is the real one;
+- menu, pause and settings (step 7).
 
 ## 11. Risks and open points
 
