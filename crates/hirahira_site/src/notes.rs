@@ -134,7 +134,7 @@ pub const FLOWERS: &[FlowerNote] = &[
                 Tokyo, around the end of the Edo period. Its peak lasts only about a week, and the whole \
                 country follows the “cherry blossom front” on the news to plan <i>hanami</i>, picnics under \
                 the trees.",
-        picture: "Pink five-petalled cherry blossom.",
+        picture: "Pale pink five-petalled cherry blossom with a rosy centre.",
     },
     FlowerNote {
         name: "fuji",
@@ -258,7 +258,7 @@ pub const FLOWERS: &[FlowerNote] = &[
         about: "Arching branches covered in small reddish-purple flowers. One of the Seven Flowers of \
                 Autumn, it is the plant most often sung in the Man’yōshū, Japan’s oldest surviving \
                 anthology of <i>waka</i> poetry.",
-        picture: "Arching branch of small purple bush clover flowers.",
+        picture: "Arching branch of small purple bush clover flowers, with leaves of three leaflets.",
     },
     // Winter
     FlowerNote {
@@ -294,7 +294,7 @@ pub const FLOWERS: &[FlowerNote] = &[
         about: "Fragrant white stars with a golden cup. Brought from China long ago, it now grows wild on \
                 coasts such as Echizen in Fukui and Awaji Island, where whole steep slopes bloom in \
                 midwinter.",
-        picture: "White narcissus with a golden cup.",
+        picture: "White narcissus with a deep yellow cup.",
     },
     FlowerNote {
         name: "ume",
