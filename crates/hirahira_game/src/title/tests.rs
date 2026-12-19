@@ -543,3 +543,116 @@ fn the_floor_keeps_the_koi_above_the_hint_and_falls_beside_it() {
     assert!(passing < over && passing > beside, "a smooth passage");
     assert!(plan.floor(stage, 0.0, 0.5) < plan.ceiling(stage, 0.0, 0.5), "room to swim between the two");
 }
+
+#[test]
+fn choosing_and_confirming_petals_are_told_as_events() {
+    // Given the pond, with Play chosen
+    let mut title = Title::new(Stage::WIDE);
+    // When the arrows go down twice, up once, and again up against the end
+    title.press(Press::Down);
+    title.press(Press::Down);
+    title.press(Press::Up);
+    title.press(Press::Up);
+    title.press(Press::Up);
+    // Then every change of choice is an event, and pressing against the end is not
+    assert_eq!(
+        title.take_events(),
+        [
+            TitleEvent::Chosen(Choice::Settings),
+            TitleEvent::Chosen(Choice::Quit),
+            TitleEvent::Chosen(Choice::Settings),
+            TitleEvent::Chosen(Choice::Play),
+        ]
+    );
+    assert!(title.take_events().is_empty(), "taken once");
+    // And confirming Quit says only that it was confirmed: the app asks the question
+    let quit = title.plan().slots[Choice::Quit.index()];
+    title.hover(quit.x, quit.y);
+    title.hover(quit.x, quit.y);
+    title.press(Press::Confirm);
+    assert_eq!(title.take_events(), [TitleEvent::Chosen(Choice::Quit), TitleEvent::Confirmed(Choice::Quit)]);
+}
+
+#[test]
+fn the_settings_opening_and_closing_and_the_game_starting_are_events() {
+    // Given the pond
+    let mut title = Title::new(Stage::WIDE);
+    // When Settings is tapped, Esc goes back, and Enter on Play starts the game
+    let settings = title.plan().slots[Choice::Settings.index()];
+    title.tap(settings.x, settings.y);
+    title.back();
+    title.back();
+    title.press(Press::Up);
+    title.press(Press::Confirm);
+    title.leave();
+    // Then each is told once, in order
+    assert_eq!(
+        title.take_events(),
+        [
+            TitleEvent::Chosen(Choice::Settings),
+            TitleEvent::Confirmed(Choice::Settings),
+            TitleEvent::SettingsOpened,
+            TitleEvent::SettingsClosed,
+            TitleEvent::Chosen(Choice::Play),
+            TitleEvent::Confirmed(Choice::Play),
+            TitleEvent::Leaving,
+        ]
+    );
+    // And the Play row of the settings starts the game too
+    let mut title = Title::new(Stage::WIDE);
+    title.press(Press::Down);
+    title.press(Press::Confirm);
+    title.take_events();
+    title.leave();
+    assert_eq!(title.take_events(), [TitleEvent::Leaving]);
+}
+
+/// The splashes told in `seconds` seconds at 60 frames per second, each with the moment it was
+/// told, and whether in that frame a fresh splash ring had just appeared at the same place.
+fn splashes(title: &mut Title, seconds: f32) -> Vec<(f32, f32, bool)> {
+    let mut told = Vec::new();
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "a few minutes of frames")]
+    let frames = (seconds * 60.0).round() as u32;
+    for frame in 0..frames {
+        run(title, 1.0 / 60.0);
+        let pond = view(title);
+        for event in title.take_events() {
+            if let TitleEvent::Splash { pan } = event {
+                let x = pan * pond.stage.half_width();
+                // Only a splash ring just born is this opaque: those of the small petals are fainter.
+                let fresh = pond.rings.iter().any(|ring| close(ring.x, x) && ring.opacity > 0.44);
+                told.push((f32::from(u16::try_from(frame).unwrap()) / 60.0, pan, fresh));
+            }
+        }
+    }
+    told
+}
+
+#[test]
+fn a_small_petal_touching_the_water_is_an_event_in_time_with_its_rings() {
+    // Given the pond for two minutes
+    let mut title = Title::new(Stage::WIDE);
+    let told = splashes(&mut title, 120.0);
+    // Then a splash is told now and then
+    assert!((8..=40).contains(&told.len()), "{} splashes in two minutes", told.len());
+    // And each in the frame where its first ring appears, where the petal touched the water
+    assert!(told.iter().all(|(_, _, fresh)| *fresh), "{told:?}");
+    // And it says where across the window, inside it
+    assert!(told.iter().all(|(_, pan, _)| (-1.0..=1.0).contains(pan)));
+    assert!(told.iter().any(|(_, pan, _)| *pan < -0.2) && told.iter().any(|(_, pan, _)| *pan > 0.2));
+}
+
+#[test]
+fn the_petals_already_on_the_water_and_those_with_no_free_water_make_no_splash() {
+    // Given the pond as it opens: the small petals already afloat have landed before
+    let mut title = Title::new(Stage::WIDE);
+    run(&mut title, 0.5);
+    assert!(title.take_events().is_empty());
+    // Given no free water anywhere
+    title.plan.calm = Area { x: 0.0, y: 0.0, half_width: 10.0, half_height: 10.0 };
+    // Then no petal falls, and no splash is told
+    for _ in 0..240 {
+        title.advance(Duration::from_millis(250));
+    }
+    assert!(title.take_events().is_empty());
+}
