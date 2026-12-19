@@ -146,6 +146,8 @@ pub mod offsets {
     pub const PROCESS_MSG_PORT: usize = 92;
     /// `struct Process`: the CLI, zero if the program starts from the Workbench.
     pub const PROCESS_CLI: usize = 172;
+    /// `pr_WindowPtr`: where the process's requesters go; -1 for none.
+    pub const PROCESS_WINDOW_PTR: usize = 184;
     /// `struct IORequest`: the open device.
     pub const IO_DEVICE: usize = 20;
     /// `struct timerequest`: how big it is.
@@ -927,6 +929,20 @@ pub mod dos {
             regs.d[1] = reg(name.as_ptr());
             regs.d[2] = MODE_OLDFILE;
             self.call(-30, &mut regs)
+        }
+
+        /// `Read(file, buffer, length)`: the bytes read, or -1 on an error.
+        ///
+        /// # Safety
+        ///
+        /// `file` comes from [`Dos::open_old`], with no packets in flight, and `buffer` holds
+        /// `length` bytes.
+        pub unsafe fn read(self, file: u32, buffer: *mut u8, length: u32) -> u32 {
+            let mut regs = Regs::default();
+            regs.d[1] = file;
+            regs.d[2] = reg(buffer);
+            regs.d[3] = length;
+            self.call(-42, &mut regs)
         }
 
         /// `Close(file)`.

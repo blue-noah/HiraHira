@@ -23,6 +23,7 @@ pub mod petals;
 pub mod planar;
 pub mod question;
 pub mod sprites;
+pub mod sway;
 pub mod unpack;
 
 #[cfg(target_arch = "m68k")]
@@ -33,6 +34,8 @@ mod assets;
 mod blits;
 #[cfg(target_arch = "m68k")]
 mod display;
+#[cfg(target_arch = "m68k")]
+mod extras;
 #[cfg(target_arch = "m68k")]
 mod loader;
 #[cfg(target_arch = "m68k")]

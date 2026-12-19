@@ -3,7 +3,7 @@
 # assets/build/amiga/README.md). Used from `make`:
 #
 #   assets.sh masters   draws the Amiga flower masters in assets/art/amiga/masters (outside the
-#                       repository, hundreds of MB) and the fonts in assets/art/amiga, and writes
+#                       repository, about 1.3 GB) and the fonts in assets/art/amiga, and writes
 #                       the masters' fingerprint in assets/art/amiga/masters.sha256; needs the GPU
 #   assets.sh build     from the masters and the paintings, the Amiga assets in assets/build/amiga and
 #                       the desktop backgrounds in assets/build; FROST=simple picks the simple frost

@@ -705,7 +705,7 @@ fn main() -> Result<()> {
         writeln!(report, "| {name} | {:.2} / {:.2} | {:.2} / {:.2} |", old[0], old[1], new[0], new[1])?;
     }
     std::fs::write(out.join("choices.md"), report)?;
-    sheets(&art, &masters, &screens, &out.join("sheets"))?;
+    sheets(&masters, &screens, &out.join("sheets"))?;
     println!("{}", out.join("choices.md").display());
     Ok(())
 }
@@ -720,7 +720,7 @@ fn straight(pixel: Linear) -> [u8; 4] {
 }
 
 /// The sources of the comparison sheets in `out` (see the header).
-fn sheets(art: &Path, masters: &Masters, screens: &[(String, RgbImage, f32)], out: &Path) -> Result<()> {
+fn sheets(masters: &Masters, screens: &[(String, RgbImage, f32)], out: &Path) -> Result<()> {
     std::fs::create_dir_all(out)?;
     let tile = masters.manifest.tile;
     let side = BIG as u32;
@@ -741,8 +741,8 @@ fn sheets(art: &Path, masters: &Masters, screens: &[(String, RgbImage, f32)], ou
                 })
         })
         .collect();
-    let retouched = blossom_cells(art, &backings, Frost::Retouched)?;
-    let simple = blossom_cells(art, &backings, Frost::Simple)?;
+    let retouched = blossom_cells(masters, &backings, Frost::Retouched)?;
+    let simple = blossom_cells(masters, &backings, Frost::Simple)?;
     let frost =
         shrink_tile(&masters.tile(&masters.frost_path(Frost::Retouched))?, tile, BIG as u16, Filter::Area);
     let frost_simple =

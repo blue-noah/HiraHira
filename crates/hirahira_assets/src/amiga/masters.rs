@@ -6,7 +6,8 @@
 //! alpha:
 //!
 //! - `<season>/<frame>-<place>.png`: the six places in the six frames of the sheet (0 open,
-//!   1 open by 2/3, 2 by 1/3, 3 bud, 4 turned by 30°, 5 by 60°);
+//!   1 open by 2/3, 2 by 1/3, 3 bud, 4 turned by 30°, 5 by 60°) and then, from frame 6, in the
+//!   sway frames: the open flower turned by each angle of the manifest's `sway` line, in order;
 //! - `frost.png`: the bud with the frost, the same in every season;
 //! - `frost-simple.png`: the simple frost, if it is chosen ([`Frost::Simple`]).
 //!
@@ -23,40 +24,48 @@ use super::{Error, seasons};
 
 /// The name of the format, in the first useful line of `masters.txt`.
 pub const FORMAT: &str = "hirahira-amiga-masters";
-/// The version of the format that can be read.
-pub const VERSION: u32 = 1;
+/// The version of the format that can be read: 2 has the sway frames.
+pub const VERSION: u32 = 2;
 /// The pixel encoding that can be read.
 pub const PIXELS: &str = "png rgba16 linear premultiplied";
 /// The name of the manifest in the masters folder.
 pub const MANIFEST: &str = "masters.txt";
 
-/// The manifest of the masters: the side of the tiles and how much larger they were drawn.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// The manifest of the masters: the side of the tiles, how much larger they were drawn and the
+/// angles of the sway frames.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Manifest {
     /// The side of a tile, in pixels.
     pub tile: u32,
     /// How much larger it was drawn before being reduced to the tile.
     pub supersampling: u32,
+    /// The sway frames, after the six of the sheet: how far each turns the open flower, in
+    /// degrees, the same way as frames 4 and 5 (clockwise on the screen).
+    pub sway: Vec<i16>,
 }
 
 impl Manifest {
     /// The manifest from the text of `masters.txt`: lines `<key> <value>`, with `#` for comments.
-    /// `format`, `tile`, `supersampling` and `pixels` are required.
+    /// `format`, `tile`, `supersampling`, `pixels` and `sway` are required; `sway` has the angles
+    /// separated by spaces, and can have none.
     ///
     /// # Errors
     ///
-    /// The format is not [`FORMAT`] at version [`VERSION`], the pixels are not [`PIXELS`], or a
-    /// measurement is missing or is not a positive number.
+    /// The format is not [`FORMAT`] at version [`VERSION`], the pixels are not [`PIXELS`], a
+    /// measurement is missing or is not a positive number, or the sway angles are missing or are
+    /// not whole degrees.
     pub fn parse(text: &str) -> Result<Self, &'static str> {
         let value = |key: &str| {
             text.lines()
                 .map(str::trim)
                 .filter(|line| !line.starts_with('#'))
-                .find_map(|line| line.strip_prefix(key).and_then(|rest| rest.strip_prefix(' ')))
+                .find_map(|line| {
+                    line.strip_prefix(key).filter(|rest| rest.is_empty() || rest.starts_with(' '))
+                })
                 .map(str::trim)
         };
         if value("format") != Some(&format!("{FORMAT} {VERSION}")) {
-            return Err("not the masters manifest at version 1: redo them with `make masters`");
+            return Err("not the masters manifest at version 2: redo them with `make masters`");
         }
         if value("pixels") != Some(PIXELS) {
             return Err("the pixels are not 16-bit RGBA PNG in premultiplied linear light");
@@ -66,7 +75,12 @@ impl Manifest {
         let (Some(tile), Some(supersampling)) = (number("tile"), number("supersampling")) else {
             return Err("the tile side or the supersampling is missing");
         };
-        Ok(Self { tile, supersampling })
+        let sway = value("sway")
+            .ok_or("the sway angles are missing")?
+            .split_whitespace()
+            .map(|angle| angle.parse::<i16>().map_err(|_| "a sway angle is not whole degrees"))
+            .collect::<Result<_, _>>()?;
+        Ok(Self { tile, supersampling, sway })
     }
 }
 
@@ -162,8 +176,9 @@ impl Masters {
     }
 
     /// The masters of each season reduced to cells of `cell` pixels with the filter `filter`, in
-    /// the layout of [`Shrunk`]: one column per place, one row per frame, and in the last row, in
-    /// the first column, the frost `frost` reduced with its own filter ([`Frost::filter`]).
+    /// the layout of [`Shrunk`]: one column per place, one row per frame, in the frost row, in the
+    /// first column, the frost `frost` reduced with its own filter ([`Frost::filter`]), and after
+    /// it one row per sway frame.
     ///
     /// # Errors
     ///
@@ -175,7 +190,8 @@ impl Masters {
         for season in seasons() {
             let side = usize::from(cell);
             let width = side * usize::from(SLOTS);
-            let mut pixels = vec![[0.0; 4]; width * side * usize::from(FRAMES)];
+            let rows = usize::from(FRAMES) + self.manifest.sway.len();
+            let mut pixels = vec![[0.0; 4]; width * side * rows];
             let mut put = |slot: u16, frame: u16, cell_pixels: &[Linear]| {
                 for (at, pixel) in cell_pixels.iter().enumerate() {
                     let (x, y) =
@@ -183,10 +199,14 @@ impl Masters {
                     pixels[y * width + x] = *pixel;
                 }
             };
-            for frame in 0..FRAMES - 1 {
+            // The masters' frames: the sheet's, then the sway frames, after the frost row.
+            let frames = (0..FRAMES - 1)
+                .map(|frame| (frame, frame))
+                .chain((FRAMES..).zip(FRAMES - 1..).take(self.manifest.sway.len()));
+            for (row, frame) in frames {
                 for slot in 0..SLOTS {
                     let tile = self.tile(&self.blossom_path(&season, frame, slot))?;
-                    put(slot, frame, &shrink_tile(&tile, self.manifest.tile, cell, filter));
+                    put(slot, row, &shrink_tile(&tile, self.manifest.tile, cell, filter));
                 }
             }
             put(0, FRAMES - 1, &reduced_frost);
@@ -216,17 +236,24 @@ pub fn shrink_tile(pixels: &[Linear], tile: u32, cell: u16, filter: Filter) -> V
 mod tests {
     use super::*;
 
-    const GOOD: &str = "# comment\nformat hirahira-amiga-masters 1\ntile 80\nsupersampling 2\n\
-                        pixels png rgba16 linear premultiplied\n";
+    const GOOD: &str = "# comment\nformat hirahira-amiga-masters 2\ntile 80\nsupersampling 2\n\
+                        pixels png rgba16 linear premultiplied\nsway -6 3\n";
 
     #[test]
     fn the_manifest_reads_and_refuses_what_it_does_not_know() {
-        assert_eq!(Manifest::parse(GOOD), Ok(Manifest { tile: 80, supersampling: 2 }));
-        assert!(Manifest::parse(&GOOD.replace("masters 1", "masters 2")).unwrap_err().contains("version"));
+        assert_eq!(Manifest::parse(GOOD), Ok(Manifest { tile: 80, supersampling: 2, sway: vec![-6, 3] }));
+        assert_eq!(
+            Manifest::parse(&GOOD.replace("sway -6 3", "sway")).map(|manifest| manifest.sway),
+            Ok(vec![])
+        );
+        assert!(Manifest::parse(&GOOD.replace("masters 2", "masters 1")).unwrap_err().contains("version"));
         assert!(Manifest::parse(&GOOD.replace("rgba16", "rgba8")).unwrap_err().contains("16-bit"));
         assert!(Manifest::parse(&GOOD.replace("tile 80", "tile 0")).unwrap_err().contains("side"));
         assert!(Manifest::parse(&GOOD.replace("supersampling 2", "")).unwrap_err().contains("side"));
-        assert!(Manifest::parse("# format hirahira-amiga-masters 1\n").is_err(), "a comment does not count");
+        assert!(Manifest::parse(&GOOD.replace("sway -6 3", "")).unwrap_err().contains("sway"));
+        assert!(Manifest::parse(&GOOD.replace("sway -6 3", "swaying 3")).unwrap_err().contains("sway"));
+        assert!(Manifest::parse(&GOOD.replace("-6", "-6.5")).unwrap_err().contains("whole degrees"));
+        assert!(Manifest::parse("# format hirahira-amiga-masters 2\n").is_err(), "a comment does not count");
     }
 
     #[test]
