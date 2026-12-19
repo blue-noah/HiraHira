@@ -10,12 +10,20 @@
 //! Q asks whether to quit, during the game and in the menu alike (ADR 0026): the game pauses and a
 //! small scroll hangs in front of everything. Yes quits by the way of the platform
 //! ([`crate::quit`]); no takes everything back to where it was.
+//!
+//! The high scores (ADR 0027): when the field fills and the season enters the table for its
+//! blossoms, the game pauses before the sweep and the scroll of the scores unrolls for the
+//! initials; once they are written, Enter rolls it up and the sweep goes on. On the pond the
+//! Scores petal unrolls the same scroll to read the tables. They are saved beside the settings,
+//! and the best of the current table is the "HI" beside the score.
 
 use std::sync::Arc;
 
 use hirahira_audio::{Cue, Place, Speaker};
+use hirahira_core::Event;
 use hirahira_game::{
-    Answer, Choice, Exit, Gesture, Menu, Outcome, Press, Question, Row, Session, SettingsStore, Stage, Title,
+    Answer, Back, Choice, Exit, Gesture, Menu, Outcome, Press, Question, Row, Scores, ScoresOutcome,
+    ScoresStore, Session, SettingsStore, Stage, Title,
 };
 use hirahira_garden::Season;
 use hirahira_render::{Layout, Painting, Renderer};
@@ -29,7 +37,7 @@ use winit::window::{Window, WindowId};
 use crate::keyboard::{self, Keyboard};
 use crate::platform::{self, Instant, Store};
 use crate::quit::WayOut;
-use crate::touch::TouchScreen;
+use crate::touch::{self, TouchScreen};
 
 /// The music volume while paused: it can be heard, distant, with no sudden silence.
 const PAUSED_VOLUME: f32 = 0.25;
@@ -56,6 +64,9 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
     // starts in today's real season in the chosen arena (ADR 0022).
     let mut session = Session::new(settings.rules(), seed, Season::on(settings.arena, platform::today()))?;
     session.set_paused(true);
+    // A damaged file gives what it can, or empty tables: it never stops the game (ADR 0027).
+    let scores = Scores::new(store.load_scores());
+    session.set_best(scores.best(session.blossoms()));
     let event_loop = EventLoop::<Ready>::with_user_event().build()?;
     let app = App {
         session,
@@ -68,6 +79,8 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
         title: Title::new(Stage::WIDE),
         question: Question::default(),
         paused_before_question: false,
+        scores,
+        held_gust: false,
         requested: vec![settings.arena],
         cursor: None,
         store,
@@ -95,6 +108,10 @@ pub(crate) struct App {
     question: Question,
     /// The game was already paused when the question was asked: if the answer is no, it stays so.
     paused_before_question: bool,
+    /// The scroll of the high scores, with the tables (ADR 0027).
+    scores: Scores,
+    /// The gust of the sweep waits with it, while the initials are typed.
+    held_gust: bool,
     /// The arenas whose paintings have already been requested.
     requested: Vec<usize>,
     /// Where the mouse pointer is in the window, in pixels, if it is over it.
@@ -126,8 +143,9 @@ impl App {
     fn apply_audio(&self) {
         if let Some(speaker) = &self.speaker {
             let settings = self.menu.settings();
-            // The pond is not a pause: its sounds are quiet by themselves.
-            let paused = self.session.is_paused() && !self.title.is_shown();
+            // The pond is not a pause: its sounds are quiet by themselves. Nor are the initials:
+            // the music and their light sounds are heard as in play.
+            let paused = self.session.is_paused() && !self.title.is_shown() && !self.scores.is_open();
             let volume = match (settings.sound, paused) {
                 (false, _) => 0.0,
                 // While paused the music stays, distant.
@@ -182,7 +200,8 @@ impl App {
 
     /// What to do after a petal of the title screen has been confirmed: Play has already started
     /// the transition into the game, Settings unrolls the menu on its first row in front of the
-    /// pond, and Quit asks the question before quitting, like Q.
+    /// pond, Scores the tables of the high scores on the table of the blossoms in play, and Quit
+    /// asks the question before quitting, like Q.
     fn chosen(&mut self, choice: Choice) {
         match choice {
             Choice::Play => {}
@@ -190,8 +209,62 @@ impl App {
                 self.menu.open_on(Row::Blossoms);
                 self.keyboard.release_all();
             }
+            Choice::Scores => {
+                self.scores.browse(self.session.blossoms());
+                self.keyboard.release_all();
+            }
             Choice::Quit => self.ask_quit(),
         }
+    }
+
+    /// A key pressed with the scroll of the scores open: the arrows, Enter and Esc as the scroll
+    /// says (ADR 0027). M switches the sound on or off here too.
+    fn scores_key(&mut self, key: KeyCode) {
+        if key == KeyCode::KeyM {
+            self.toggle_sound();
+            return;
+        }
+        if let Some(press) = keyboard::menu_press(key) {
+            let outcome = self.scores.press(press);
+            self.scores_outcome(outcome);
+        }
+    }
+
+    /// What to do after a key or a tap on the scroll of the scores: written initials are saved at
+    /// once and give the new "HI"; when it rolls up, the pond listens again, or the game resumes
+    /// and the sweep, with its gust, goes on.
+    fn scores_outcome(&mut self, outcome: ScoresOutcome) {
+        match outcome {
+            ScoresOutcome::Nothing => {}
+            ScoresOutcome::Written => self.save_scores(),
+            ScoresOutcome::Closed(Back::Pond) => {
+                self.title.back();
+                self.keyboard.release_all();
+            }
+            ScoresOutcome::Closed(Back::Game) => {
+                self.set_paused(false);
+                if std::mem::take(&mut self.held_gust)
+                    && let Some(speaker) = &self.speaker
+                {
+                    speaker.cue(Cue::Gust);
+                }
+            }
+        }
+    }
+
+    /// The tables have changed: they are saved, and the "HI" follows them.
+    fn save_scores(&mut self) {
+        self.store.save_scores(self.scores.tables());
+        self.session.set_best(self.scores.best(self.session.blossoms()));
+    }
+
+    /// The point of the paper of the scores under the pixel `position` of the window, in cells from
+    /// its centre.
+    fn scores_point(&self, position: PhysicalPosition<f64>) -> Option<(f32, f32)> {
+        let size = self.window.as_ref()?.inner_size();
+        #[allow(clippy::cast_possible_truncation, reason = "windows fit comfortably in an f32")]
+        let (x, y) = (position.x as f32, position.y as f32);
+        Some(hirahira_render::scores_point(&Layout::new(size.width, size.height), x, y))
     }
 
     /// The point of the pond under the pixel `position` of the window.
@@ -246,6 +319,7 @@ impl App {
                     }
                     self.session = session;
                     self.session.set_paused(true);
+                    self.session.set_best(self.scores.best(self.session.blossoms()));
                 }
                 Err(error) => platform::report(&error),
             }
@@ -277,14 +351,20 @@ impl App {
         self.answered(event_loop, answer);
     }
 
-    /// What to do after an answer: yes quits; no goes back to the menu, or to the game as it was,
-    /// paused only if it already was.
+    /// What to do after an answer: yes quits, keeping a season whose initials were being typed
+    /// with the letters as they are; no goes back to the menu, or to the scores, or to the game as
+    /// it was, paused only if it already was.
     fn answered(&mut self, event_loop: &ActiveEventLoop, answer: Option<Answer>) {
         match answer {
-            Some(Answer::Yes) => match platform::WAY_OUT {
-                WayOut::Close => event_loop.exit(),
-                WayOut::Visit(address) => platform::visit(address),
-            },
+            Some(Answer::Yes) => {
+                if self.scores.write_now() {
+                    self.save_scores();
+                }
+                match platform::WAY_OUT {
+                    WayOut::Close => event_loop.exit(),
+                    WayOut::Visit(address) => platform::visit(address),
+                }
+            }
             Some(Answer::No) if !self.menu.is_open() => self.set_paused(self.paused_before_question),
             Some(Answer::No) | None => {}
         }
@@ -324,6 +404,8 @@ impl App {
             if let Some((x, y)) = self.question_point(position) {
                 self.question.hover(x, y);
             }
+        } else if self.scores.is_open() {
+            // The scroll of the scores has no rows to choose with the pointer.
         } else if self.menu.is_open() {
             if let Some((x, y)) = self.paper_point(position) {
                 self.menu.hover(x, y);
@@ -341,6 +423,11 @@ impl App {
             let answer = self.cursor.and_then(|position| self.question_point(position));
             let answer = answer.and_then(|(x, y)| self.question.tap(x, y));
             self.answered(event_loop, answer);
+        } else if self.scores.is_open() {
+            if let Some((x, y)) = self.cursor.and_then(|position| self.scores_point(position)) {
+                let outcome = self.scores.tap(x, y);
+                self.scores_outcome(outcome);
+            }
         } else if self.menu.is_open() {
             if let Some((x, y)) = self.cursor.and_then(|position| self.paper_point(position)) {
                 let outcome = self.menu.tap(x, y);
@@ -372,6 +459,16 @@ impl App {
                     let answer = answer.and_then(|(x, y)| self.question.tap(x, y));
                     self.answered(event_loop, answer);
                 }
+            } else if self.scores.is_open() {
+                // Swipes up and down change the letter, sideways they move along; a tap goes on.
+                let outcome = if gesture == Gesture::Tap {
+                    self.scores_point(touch.location).map(|(x, y)| self.scores.tap(x, y))
+                } else {
+                    touch::scores_press(gesture).map(|press| self.scores.press(press))
+                };
+                if let Some(outcome) = outcome {
+                    self.scores_outcome(outcome);
+                }
             } else if self.menu.is_open() {
                 if gesture == Gesture::Tap
                     && let Some((x, y)) = self.paper_point(touch.location)
@@ -398,7 +495,12 @@ impl App {
     /// rotates backwards, so the menu needs a gesture the game does not use (ADR 0020). On the
     /// title screen the menu is the Settings petal.
     fn hold(&mut self) {
-        if self.touch.hold() && !self.menu.is_open() && !self.question.is_open() && !self.title.is_shown() {
+        if self.touch.hold()
+            && !self.menu.is_open()
+            && !self.question.is_open()
+            && !self.scores.is_open()
+            && !self.title.is_shown()
+        {
             self.open_menu();
             self.touch.release();
         }
@@ -425,6 +527,7 @@ impl App {
         // Out of focus the game stops: it is a relaxing game. While paused the session stops it.
         self.menu.advance(elapsed);
         self.question.advance(elapsed);
+        self.scores.advance(elapsed);
         self.hold();
         if let Some(window) = &self.window {
             let size = window.inner_size();
@@ -450,20 +553,39 @@ impl App {
             // The gestures press for one tick at a time: they are asked for on every tick (ADR 0019).
             let (keyboard, touch) = (self.keyboard.buttons(), &mut self.touch);
             self.session.advance_with(elapsed, || keyboard.with(touch.tick()));
+            // The field has filled: if the season enters its table, the sweep waits for the initials,
+            // and its gust with it (ADR 0027).
+            let blossoms = self.session.blossoms();
+            let held = self
+                .session
+                .finished_season()
+                .is_some_and(|points| self.scores.season_over(blossoms, points));
+            if held {
+                self.held_gust = true;
+                self.set_paused(true);
+            }
             if let Some(speaker) = &self.speaker {
                 // After a season change the session already shows the new one.
                 let sound = self.session.season().set().sound;
                 self.session
                     .events()
                     .iter()
+                    .filter(|event| !(held && **event == Event::SeasonOver))
                     .filter_map(|event| Cue::from_event(*event, sound))
                     .for_each(|cue| speaker.cue(cue));
             }
         }
+        // What happened on the scroll of the scores sounds too, lightly.
+        for event in self.scores.take_events() {
+            if let Some(speaker) = &self.speaker {
+                speaker.cue(Cue::from(event));
+            }
+        }
         if let (Some(window), Some(renderer)) = (&self.window, &mut self.renderer) {
             window.pre_present_notify();
-            let (pond, scrolls) = (self.title.view(), (self.menu.view(), self.question.view()));
-            let scrolls = (scrolls.0.as_ref(), scrolls.1.as_ref());
+            let (pond, scrolls) =
+                (self.title.view(), (self.menu.view(), self.scores.view(), self.question.view()));
+            let scrolls = (scrolls.0.as_ref(), scrolls.1.as_ref(), scrolls.2.as_ref());
             renderer.render_pond(&self.session.scene(), pond.as_ref(), scrolls, elapsed);
             window.request_redraw();
         }
@@ -545,9 +667,15 @@ impl ApplicationHandler<Ready> for App {
                     }
                     return;
                 }
-                // Q asks the same question in the menu and during the game.
+                // Q asks the same question in the menu, over the scores and during the game.
                 if pressed && key == keyboard::QUIT {
                     return self.ask_quit();
+                }
+                if self.scores.is_open() {
+                    if pressed {
+                        self.scores_key(key);
+                    }
+                    return;
                 }
                 if self.menu.is_open() {
                     if pressed {

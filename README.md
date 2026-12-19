@@ -35,6 +35,7 @@ cargo run --release -p hirahira_render --example gallery -- /tmp/board.png   # a
 cargo run --release -p hirahira_render --example catalogue -- /tmp/catalogue  # the flowers of every season, in the field and enlarged
 cargo run --release -p hirahira_render --example menu -- /tmp/menu       # the menu in every season, and with two test arenas
 cargo run --release -p hirahira_render --example season -- /tmp/seasons    # the wave of the season changes, eight frames per change
+cargo run --release -p hirahira_render --example scores -- /tmp/scores     # the high scores: the Scores petal, the tables, the HI, the initials
 cargo run --release -p hirahira_audio --example listen -- /tmp/sounds       # 45 s per season as WAV
 cargo test                                   # tests
 cargo llvm-cov --workspace --exclude hirahira --ignore-filename-regex '(gpu\.rs|speaker\.rs|/examples/)'   # coverage (100%)
@@ -115,13 +116,14 @@ uv run amiga/tools/background.py assets/art/backgrounds/garden-spring.jpeg \
 
 ## The title screen
 
-The game opens on the title screen, a koi pond seen from above at dusk (ADR 0028). The choices are three large petals floating on the water: Play starts the game, Settings opens the menu in front of the pond, and Quit asks before quitting, like Q. The chosen petal is brighter, in slow ripple rings, and a koi swims to it and nudges it.
+The game opens on the title screen, a koi pond seen from above at dusk (ADR 0028). The choices are four large petals floating on the water: Play starts the game, Settings opens the menu in front of the pond, Scores shows the high scores, and Quit asks before quitting, like Q. The chosen petal is brighter, in slow ripple rings, and a koi swims to it and nudges it.
 
 | On the title screen | Keys |
 | --- | --- |
 | Choose the petal | ↑ ↓ or W S, or ← → |
 | Confirm it | Enter or space, or a click or a tap on the petal |
-| Back from the settings | Esc |
+| In the scores, the table for fewer or more blossoms | ← → or A D, or a click or a tap on ‹ ›, or a swipe sideways |
+| Back from the settings or the scores | Esc |
 | Mute or unmute the audio | M |
 | Quit, after a question | Q |
 
@@ -168,6 +170,19 @@ On a touch screen, like an iPhone, you play with relative gestures over the whol
 In the menu you touch the choice directly (ADR 0020): the ‹ › marks change the value, the value of Ambience or Sound turns them on or off, a flower becomes the last one in play, a leaf gives its speed, the little bird wakes up or falls asleep, a point on the atlas chooses its arena, Play or its pair start the game.
 
 With the phone upright the tablet sits above the field, and the scroll hangs from it.
+
+## High scores
+
+As on the old arcade cabinets, the ten best seasons are kept with three initials, one table for each number of blossoms, from 2 to 6 (ADR 0027). A season runs from an empty field to a full one: the tablet shows its points, and "HI" below them is the best of the table for the blossoms in play. When the field fills and the season enters its table, the game pauses before the sweep and a scroll unrolls with the table, the season's row already in its place, for the initials. Once they are written, the row stays lit until Enter, and then the sweep goes on. A score equal to one already there goes below it. On the title screen the Scores petal shows the tables.
+
+| Typing the initials | Keys | Touch |
+| --- | --- | --- |
+| Change the letter: A–Z, full stop, space | ↑ ↓ or W S | swipe up or down |
+| Next letter; on the third, write them | → or Enter | tap |
+| Previous letter | ← or Esc | |
+| Play on, after writing them | Enter or Esc | tap |
+
+Q during the initials asks before quitting, as everywhere; yes keeps the season with the initials as they are. The tables are saved beside the settings: in `~/Library/Application Support/HiraHira/scores.toml` on macOS, in the page's local storage in the browser. A damaged file never stops the game: what can be read is kept. On the Amiga there are no high scores yet.
 
 ## License
 

@@ -156,6 +156,7 @@ pub const fn choice_text(choice: Choice) -> &'static str {
     match choice {
         Choice::Play => "starts the game",
         Choice::Settings => "unrolls the menu in front of the pond",
+        Choice::Scores => "unrolls the best seasons, one table for each number of blossoms",
         Choice::Quit => "asks before leaving",
     }
 }
@@ -483,7 +484,8 @@ mod tests {
     fn the_pointer_column_joins_mouse_and_touch() {
         assert_eq!(pointer(&POND[0]), "Point at it");
         assert_eq!(pointer(&POND[1]), "Click it, or tap it");
-        assert_eq!(pointer(&POND[2]), "");
+        assert_eq!(pointer(&POND[2]), "Click the \u{2039} \u{203a}, or tap them, or swipe sideways");
+        assert_eq!(pointer(&POND[3]), "");
         assert_eq!(pointer(&GAME[0]), GAME[0].touch);
     }
 }

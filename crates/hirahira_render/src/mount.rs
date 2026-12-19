@@ -4,7 +4,8 @@
 //! The surfaces (silk with the season's motif, golden strips, rod, roller and knobs, field veil,
 //! tablet, preview slots, haze) are quads filled by a distance-field shader, `mount.wgsl`: here
 //! only their places, colours and parameters are decided. The hand-drawn marks (cords, knot,
-//! divider, digits) are strokes of [`ink`].
+//! divider, digits) are strokes of [`ink`]. Below the score, the "HI" of the high scores (ADR 0027)
+//! is written in EB Garamond, small and faint.
 //!
 //! Everything is faint on purpose: the blossoms remain the most contrasted thing on the screen. The
 //! sizes are in field cells.
@@ -14,6 +15,7 @@ use hirahira_game::Background;
 use crate::digits;
 use crate::ink::{self, Mark, Stroke};
 use crate::layout::{Layout, Rect};
+use crate::text::{self, Align, Ink, Letter};
 use hirahira_garden::Rgb;
 
 /// A quad of the mounting, filled by the shader according to its [`Kind`].
@@ -211,6 +213,12 @@ const NICHE_RADIUS: f32 = 0.2;
 const DIVIDER: f32 = 3.2;
 const SCORE_TOP: f32 = 3.45;
 const SCORE_HEIGHT: f32 = 0.62;
+/// The "HI" below the score: its baseline from the top of the panel, how tall an em is, the space
+/// between the letters and how full the ink is.
+const HI_BASELINE: f32 = 4.42;
+const HI_SIZE: f32 = 0.3;
+const HI_TRACKING: f32 = 0.04;
+const HI_OPACITY: f32 = 0.62;
 
 /// The cords: thickness, and how far above the window they are knotted.
 const CORD_WIDTH: f32 = 0.028;
@@ -399,6 +407,15 @@ pub fn tablet_marks(layout: &Layout, background: &Background, score: u32) -> Vec
         marks.push(brush.stroke(line.from, line.to, width, INK, INK_OPACITY));
     }
     marks
+}
+
+/// The "HI" below the score: the best season of the table for the blossoms in play (ADR 0027).
+#[must_use]
+pub fn tablet_letters(layout: &Layout, best: u32) -> Vec<Letter> {
+    let (cell, panel) = (layout.cell, layout.panel);
+    let ink = Ink { size: HI_SIZE * cell, tracking: HI_TRACKING, colour: INK, opacity: HI_OPACITY };
+    let place = [panel.x + panel.width / 2.0, panel.y + HI_BASELINE * cell];
+    text::write(&format!("HI {best}"), place, Align::Centre, ink)
 }
 
 /// The brush of the ink marks: every stroke has its own brush strokes.

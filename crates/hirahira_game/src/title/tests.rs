@@ -62,7 +62,7 @@ fn the_pond_opens_with_play_chosen_and_comes_out_of_the_dark() {
     assert_eq!(pond.koi.iter().map(|fish| fish.breed.index()).collect::<Vec<_>>(), [0, 1, 2, 3]);
     assert_eq!(
         pond.floaters.iter().map(|floater| floater.label).collect::<Vec<_>>(),
-        ["Play", "Settings", "Quit"]
+        ["Play", "Settings", "Scores", "Quit"]
     );
 }
 
@@ -74,13 +74,15 @@ fn the_arrows_choose_the_petal_and_stop_at_the_ends() {
     assert_eq!(title.press(Press::Down), None);
     assert_eq!(title.choice(), Choice::Settings);
     title.press(Press::Right);
+    assert_eq!(title.choice(), Choice::Scores);
+    title.press(Press::Down);
     assert_eq!(title.choice(), Choice::Quit);
     title.press(Press::Down);
     assert_eq!(title.choice(), Choice::Quit, "the last petal is the end");
     title.press(Press::Left);
-    assert_eq!(title.choice(), Choice::Settings);
+    assert_eq!(title.choice(), Choice::Scores);
     title.press(Press::Back);
-    assert_eq!(title.choice(), Choice::Settings, "back does nothing on the pond");
+    assert_eq!(title.choice(), Choice::Scores, "back does nothing on the pond");
     assert!(title.is_listening());
 }
 
@@ -143,11 +145,11 @@ fn when_the_choice_changes_the_guide_turns_and_swims_to_the_new_petal() {
         run(&mut title, 1.0 / 60.0);
         aimed = aimed.min(aim(&title));
     }
-    assert!(aimed < 0.4, "within three seconds it heads for Quit: {aimed}");
+    assert!(aimed < 0.4, "within three seconds it heads for Scores: {aimed}");
     let mut nearest = f32::MAX;
     for _ in 0..(10 * 60) {
         run(&mut title, 1.0 / 60.0);
-        nearest = nearest.min(guide_from(&title, Choice::Quit));
+        nearest = nearest.min(guide_from(&title, Choice::Scores));
     }
     assert!(nearest <= BUMP * title.plan().scale, "and reaches it: {nearest}");
 }
@@ -311,6 +313,54 @@ fn settings_dims_the_pond_behind_the_menu_and_back_brings_it_back() {
 }
 
 #[test]
+fn the_scores_petal_dims_the_pond_behind_the_tables_and_back_brings_it_back() {
+    // Given the pond, with the Scores petal chosen
+    let mut title = Title::new(Stage::WIDE);
+    run(&mut title, 3.0);
+    title.press(Press::Down);
+    title.press(Press::Down);
+    title.take_events();
+    // When it is confirmed
+    assert_eq!(title.press(Press::Confirm), Some(Choice::Scores));
+    // Then the pond dims behind the tables, as behind the settings, and the keys do not reach it
+    assert!(title.is_shown() && !title.is_listening() && !title.is_leaving());
+    run(&mut title, 2.0);
+    let behind = view(&title);
+    assert!(close(behind.veil, SETTINGS_VEIL), "it dims: {}", behind.veil);
+    assert!(behind.words < 0.01);
+    assert_eq!(title.press(Press::Up), None);
+    let play = title.plan().slots[Choice::Play.index()];
+    assert_eq!(title.tap(play.x, play.y), None, "nor the taps");
+    title.leave();
+    assert!(!title.is_leaving(), "the game does not start from the tables");
+    // And back brings the pond back, with each step told for the sounds
+    title.back();
+    assert!(title.is_listening());
+    assert_eq!(title.choice(), Choice::Scores, "the petal stays chosen");
+    run(&mut title, 2.0);
+    assert!(view(&title).veil < 0.01);
+    let events: Vec<TitleEvent> =
+        title.take_events().into_iter().filter(|event| !matches!(event, TitleEvent::Splash { .. })).collect();
+    assert_eq!(
+        events,
+        [TitleEvent::Confirmed(Choice::Scores), TitleEvent::ScoresOpened, TitleEvent::ScoresClosed]
+    );
+}
+
+#[test]
+fn back_does_nothing_once_the_pond_is_leaving_or_gone() {
+    let mut title = Title::new(Stage::WIDE);
+    title.leave();
+    title.take_events();
+    title.back();
+    assert!(title.is_leaving());
+    run(&mut title, LEAVE_SECONDS + 0.1);
+    title.back();
+    assert!(!title.is_shown());
+    assert!(title.take_events().iter().all(|event| matches!(event, TitleEvent::Splash { .. })));
+}
+
+#[test]
 fn the_game_can_start_from_the_settings() {
     let mut title = Title::new(Stage::WIDE);
     title.press(Press::Down);
@@ -325,6 +375,7 @@ fn the_game_can_start_from_the_settings() {
 #[test]
 fn quit_is_confirmed_and_the_pond_stays_for_the_question() {
     let mut title = Title::new(Stage::WIDE);
+    title.press(Press::Down);
     title.press(Press::Down);
     title.press(Press::Down);
     assert_eq!(title.press(Press::Confirm), Some(Choice::Quit));
@@ -476,10 +527,10 @@ fn a_new_window_size_moves_the_layout_and_keeps_the_koi() {
     run(&mut title, 4.0);
     let before = view(&title).koi[0];
     title.set_stage(Stage::WIDE);
-    assert_eq!(title.plan(), &Plan::new(Stage::WIDE, 3), "the same size changes nothing");
+    assert_eq!(title.plan(), &Plan::new(Stage::WIDE, 4), "the same size changes nothing");
     title.set_stage(PHONE);
     assert_eq!(title.stage(), PHONE);
-    assert_eq!(title.plan(), &Plan::new(PHONE, 3));
+    assert_eq!(title.plan(), &Plan::new(PHONE, 4));
     let after = view(&title).koi[0];
     assert_eq!((before.x, before.y), (after.x, after.y), "the guide is where it was");
     run(&mut title, 1.0);
@@ -487,8 +538,8 @@ fn a_new_window_size_moves_the_layout_and_keeps_the_koi() {
 
 #[test]
 fn the_choices_have_their_order_and_their_words() {
-    assert_eq!(Choice::ALL.map(Choice::index), [0, 1, 2]);
-    assert_eq!(Choice::ALL.map(Choice::label), ["Play", "Settings", "Quit"]);
+    assert_eq!(Choice::ALL.map(Choice::index), [0, 1, 2, 3]);
+    assert_eq!(Choice::ALL.map(Choice::label), ["Play", "Settings", "Scores", "Quit"]);
     assert_eq!(Breed::Showa.index(), 3);
 }
 
@@ -559,7 +610,7 @@ fn choosing_and_confirming_petals_are_told_as_events() {
         title.take_events(),
         [
             TitleEvent::Chosen(Choice::Settings),
-            TitleEvent::Chosen(Choice::Quit),
+            TitleEvent::Chosen(Choice::Scores),
             TitleEvent::Chosen(Choice::Settings),
             TitleEvent::Chosen(Choice::Play),
         ]

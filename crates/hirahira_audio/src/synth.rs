@@ -45,6 +45,17 @@ const RUSTLE_VOLUME: f32 = 0.05;
 const SPLASH_VOLUME: f32 = 0.014;
 /// How long the koto of a confirmed petal rings, in seconds.
 const CONFIRM_RING: f32 = 0.5;
+/// A season in the high scores: the degrees of the koto's rising phrase, how far apart its notes
+/// are, in seconds, and how loud: softer than the koto of a confirmation, since it has four notes.
+const HONOUR_DEGREES: [i32; 4] = [0, 2, 4, 7];
+const HONOUR_STEP: f32 = 0.16;
+const HONOUR_VOLUME: f32 = 0.011;
+/// The pluck of a letter of the initials: from this degree upwards, one per letter, through two
+/// octaves of the scale; how loud and how long it rings.
+const LETTER_DEGREE: i32 = 7;
+const LETTER_DEGREES: u8 = 14;
+const LETTER_VOLUME: f32 = 0.022;
+const LETTER_RING: f32 = 0.09;
 /// The start of the game: the pond's music fades in as long as the title screen takes to dissolve,
 /// its water a little longer; the game's first chord comes after a second, while they fade.
 const LEAVE_FADE: f32 = 1.9;
@@ -229,6 +240,32 @@ impl Synth {
             }
             Cue::Splash(pan) => self.splash(pan),
             Cue::Leave => self.leave_pond(),
+            Cue::Honour => self.honour(),
+            Cue::Letter(letter) => self.play(Note {
+                timbre: Timbre::Pluck,
+                frequency: frequency(key.degree(LETTER_DEGREE + i32::from(letter % LETTER_DEGREES))),
+                volume: LETTER_VOLUME,
+                pan: 0.0,
+                envelope: Envelope::struck(LETTER_RING),
+                delay: 0.0,
+            }),
+        }
+    }
+
+    /// A season has entered the high scores: the paper unrolls, and the koto climbs the season's
+    /// chord to its octave, more softly than the koto of a confirmation.
+    fn honour(&mut self) {
+        self.cue(Cue::Rustle);
+        let key = self.music.sound().key;
+        for (step, degree) in (0_u8..).zip(HONOUR_DEGREES) {
+            self.play(Note {
+                timbre: Timbre::Pluck,
+                frequency: frequency(key.degree(degree)),
+                volume: HONOUR_VOLUME,
+                pan: 0.0,
+                envelope: Envelope::struck(CONFIRM_RING),
+                delay: HONOUR_STEP * f32::from(step),
+            });
         }
     }
 
@@ -800,13 +837,25 @@ mod tests {
             let land = effect(season, Cue::Land);
             // Then the drops of the petals and the paper of the settings are softer than the shift,
             // in peak and in RMS
-            for cue in [Cue::Choose(0), Cue::Choose(1), Cue::Choose(2), Cue::Splash(0.0), Cue::Rustle] {
+            for cue in [
+                Cue::Choose(0),
+                Cue::Choose(1),
+                Cue::Choose(2),
+                Cue::Choose(3),
+                Cue::Splash(0.0),
+                Cue::Rustle,
+                Cue::Letter(0),
+                Cue::Letter(27),
+            ] {
                 let (peak, rms) = effect(season, cue);
                 assert!(peak < shift.0 && rms < shift.1, "{season:?} {cue:?}: {peak} {rms} {shift:?}");
             }
-            // And the koto of a confirmation is softer than the landing
-            let (peak, rms) = effect(season, Cue::Confirm);
-            assert!(peak < land.0 && rms < land.1, "{season:?}: {peak} {rms} {land:?}");
+            // And the koto of a confirmation, and the phrase of a season in the high scores, are
+            // softer than the landing
+            for cue in [Cue::Confirm, Cue::Honour] {
+                let (peak, rms) = effect(season, cue);
+                assert!(peak < land.0 && rms < land.1, "{season:?} {cue:?}: {peak} {rms} {land:?}");
+            }
         }
     }
 

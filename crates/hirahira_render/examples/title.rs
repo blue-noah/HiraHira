@@ -4,8 +4,8 @@
 //! - `title-wide-*.png`: the pond at a few moments, in the window of the command line;
 //! - `title-portrait-*.png`: on a phone held upright, 390 × 844 points at 3 pixels per point;
 //! - `title-square.png`: in a window as wide as it is tall;
-//! - `title-play.png`, `title-settings.png`, `title-quit.png`: each petal chosen, after the guide
-//!   koi has had time to reach it;
+//! - `title-play.png`, `title-settings.png`, `title-scores.png`, `title-quit.png`: each petal
+//!   chosen, after the guide koi has had time to reach it;
 //! - `title-menu.png`: the settings, the menu in front of the dimmed pond;
 //! - `title-leaving-*.png`: the transition into the game, the petals sinking and the water fading
 //!   into the garden.
@@ -42,7 +42,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
      -> Result<(), Box<dyn std::error::Error>> {
         let view = title.view();
         let menu = menu.and_then(Menu::view);
-        let pixels = hirahira_render::snapshot_pond(&scene, view.as_ref(), (menu.as_ref(), None), w, h)?;
+        let pixels =
+            hirahira_render::snapshot_pond(&scene, view.as_ref(), (menu.as_ref(), None, None), w, h)?;
         let path = out.join(format!("{name}.png"));
         image::save_buffer(&path, &pixels, w, h, image::ExtendedColorType::Rgba8)?;
         println!("{}", path.display());
@@ -80,7 +81,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     for (name, presses) in [
         ("title-play", &[][..]),
         ("title-settings", &[Press::Down][..]),
-        ("title-quit", &[Press::Down, Press::Down][..]),
+        ("title-scores", &[Press::Down, Press::Down][..]),
+        ("title-quit", &[Press::Down, Press::Down, Press::Down][..]),
     ] {
         let mut title = Title::new(stage);
         advance(&mut title, 4.0);

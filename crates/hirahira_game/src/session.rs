@@ -1,4 +1,9 @@
 //! The session: advances the game at fixed ticks following real time.
+//!
+//! It also keeps the score of the season in progress, for the high scores (ADR 0027): a season, here,
+//! runs from an empty field to a full one. When the field fills, the core says
+//! [`Event::SeasonOver`]: the season's points are final, and the session stops ticking for that
+//! frame, so that whoever wants to can hold the sweep while the initials are typed.
 
 use core::time::Duration;
 
@@ -33,6 +38,14 @@ pub struct Session {
     grey: f32,
     /// The animation seconds spent paused, slower than real ones.
     rest: f32,
+    /// The game's score when the season in progress began: at the start, or after the last sweep.
+    season_start: u32,
+    /// The field is being swept: the next season starts from this score.
+    sweeping: Option<u32>,
+    /// The points of the season that ended in the last [`Session::advance`], if one did.
+    finished: Option<u32>,
+    /// The best season of the table for this number of blossoms: the "HI".
+    best: u32,
 }
 
 impl Session {
@@ -54,6 +67,10 @@ impl Session {
             paused: false,
             grey: 0.0,
             rest: 0.0,
+            season_start: 0,
+            sweeping: None,
+            finished: None,
+            best: 0,
         })
     }
 
@@ -75,9 +92,12 @@ impl Session {
     }
 
     /// Like [`Session::advance`], but asks for the buttons at every tick: so a short press, like that
-    /// of a gesture, lasts exactly one tick even when a frame contains many.
+    /// of a gesture, lasts exactly one tick even when a frame contains many. After the tick that ends
+    /// a season ([`Session::finished_season`]) no other tick runs in the same call: the time left
+    /// waits for the next one.
     pub fn advance_with(&mut self, elapsed: Duration, mut buttons: impl FnMut() -> Buttons) {
         self.events.clear();
+        self.finished = None;
         let seconds = elapsed.as_secs_f32();
         let towards = if self.paused { 1.0 } else { 0.0 };
         let fade = seconds / GREY_SECONDS;
@@ -88,10 +108,35 @@ impl Session {
             return;
         }
         self.lag = (self.lag + elapsed).min(MAX_LAG);
-        while self.lag >= TICK {
+        while self.lag >= TICK && self.finished.is_none() {
             self.lag -= TICK;
             self.tick(buttons());
         }
+    }
+
+    /// The points of the season that ended in the last [`Session::advance`], when the field
+    /// filled: the score at [`Event::SeasonOver`] minus the score when the season began.
+    #[must_use]
+    pub const fn finished_season(&self) -> Option<u32> {
+        self.finished
+    }
+
+    /// The points of the season in progress. While the field is swept they are still those of the
+    /// season that has just ended; the next season starts from zero.
+    #[must_use]
+    pub const fn season_points(&self) -> u32 {
+        self.game.score().saturating_sub(self.season_start)
+    }
+
+    /// How many blossom varieties are in play: it chooses the table of the high scores.
+    #[must_use]
+    pub fn blossoms(&self) -> u8 {
+        self.game.varieties()
+    }
+
+    /// The best season of the table for this number of blossoms, for the "HI" beside the score.
+    pub const fn set_best(&mut self, best: u32) {
+        self.best = best;
     }
 
     /// The events of the ticks run since the last [`Session::advance`], for sounds and vibrations.
@@ -122,7 +167,8 @@ impl Session {
     #[must_use]
     pub fn scene(&self) -> Scene {
         let scene = self.presenter.scene(&self.game, self.lag.as_secs_f32() / TICK.as_secs_f32(), self.rest);
-        Scene { grey: self.grey, ..scene }
+        let score = self.season_points();
+        Scene { grey: self.grey, score, best: Some(self.best.max(score)), ..scene }
     }
 
     fn tick(&mut self, buttons: Buttons) {
@@ -131,6 +177,21 @@ impl Session {
         let start = self.events.len();
         self.events.extend(self.game.step(buttons).iter());
         self.presenter.observe(&before, phase, &self.game, &self.events[start..]);
+        let score = self.game.score();
+        for event in &self.events[start..] {
+            match event {
+                Event::SeasonOver => {
+                    self.finished = Some(score.saturating_sub(self.season_start));
+                    self.sweeping = Some(score);
+                }
+                Event::SeasonChanged => {
+                    if let Some(swept) = self.sweeping.take() {
+                        self.season_start = swept;
+                    }
+                }
+                _ => {}
+            }
+        }
     }
 }
 
@@ -234,6 +295,111 @@ mod tests {
         assert!((session.scene().grey - 0.5).abs() < 1e-3);
         session.advance(Duration::from_secs(1), Buttons::NONE);
         assert!(session.scene().grey.abs() < f32::EPSILON);
+    }
+
+    /// Plays with the pairs dropped where they come in, until a season ends: returns its points
+    /// and the game's score at that moment.
+    fn until_the_field_fills(session: &mut Session) -> (u32, u32) {
+        (0..20_000)
+            .find_map(|_| {
+                session.advance(TICK, Buttons::SOFT_DROP);
+                session.finished_season().map(|points| (points, session.game().score()))
+            })
+            .expect("the field fills")
+    }
+
+    fn with_blossoms(blossoms: u8, seed: u32) -> Session {
+        let rules = crate::Settings::default().with_blossoms(blossoms).rules();
+        Session::new(rules, seed, spring()).unwrap()
+    }
+
+    #[test]
+    fn a_season_ends_when_the_field_fills_with_the_points_since_the_last_sweep() {
+        // Given a game with two blossoms, where groups form often
+        let mut session = with_blossoms(2, 3);
+        assert_eq!(session.blossoms(), 2);
+        // When the field fills a first time
+        let (first, score) = until_the_field_fills(&mut session);
+        // Then the season's points are the whole score, and the core has just said SeasonOver
+        assert_eq!(first, score);
+        assert!(first > 0, "with two blossoms some groups form");
+        assert!(session.events().contains(&Event::SeasonOver));
+        assert_eq!(session.scene().score, first, "the ema shows the season's points through the sweep");
+        // And when the field fills again
+        let (second, total) = until_the_field_fills(&mut session);
+        // Then the second season counts only its own points
+        assert_eq!(second, total - score);
+        assert_eq!(session.season_points(), second);
+    }
+
+    #[test]
+    fn the_tick_that_ends_a_season_is_the_last_of_its_frame_and_the_next_season_starts_at_zero() {
+        // Given a game whose field has just filled
+        let mut session = with_blossoms(2, 3);
+        until_the_field_fills(&mut session);
+        // When long frames pass until the sweep ends
+        let swept = (0..100).any(|_| {
+            session.advance(TICK * 10, Buttons::NONE);
+            assert_eq!(session.finished_season(), None, "said once");
+            session.events().contains(&Event::SeasonChanged)
+        });
+        // Then the new season starts from nothing
+        assert!(swept);
+        assert_eq!(session.season_points(), 0);
+        assert_eq!(session.scene().score, 0);
+    }
+
+    #[test]
+    fn a_frame_stops_at_the_end_of_the_season() {
+        // Given two games with the same seed, played up to the tick before the field fills
+        let mut steady = with_blossoms(3, 11);
+        let mut ticks = 0;
+        while steady.finished_season().is_none() {
+            steady.advance(TICK, Buttons::SOFT_DROP);
+            ticks += 1;
+        }
+        let mut late = with_blossoms(3, 11);
+        for _ in 1..ticks {
+            late.advance(TICK, Buttons::SOFT_DROP);
+        }
+        // When the last tick comes in a frame that holds five
+        late.advance(TICK * 5, Buttons::SOFT_DROP);
+        // Then the frame stops at the end of the season: the sweep has not moved on
+        assert!(late.finished_season().is_some());
+        assert_eq!(late.game().progress(), steady.game().progress());
+        assert_eq!(late.game().board(), steady.game().board());
+    }
+
+    #[test]
+    fn a_season_turned_by_the_chains_keeps_counting_towards_the_same_row() {
+        // Given a game where a season turns after every chain, without a sweep
+        let mut rules = crate::Settings::default().with_blossoms(2).rules();
+        rules.seasons.chains_per_season = 1;
+        let mut session = Session::new(rules, 5, spring()).unwrap();
+        // When a season turns before the field has filled
+        let mut turned = false;
+        while !turned {
+            session.advance(TICK, Buttons::SOFT_DROP);
+            assert_eq!(session.finished_season(), None, "the field fills only later");
+            turned = session.events().contains(&Event::SeasonChanged);
+        }
+        // Then the points go on adding up from the start of the game
+        assert!(session.game().score() > 0);
+        assert_eq!(session.season_points(), session.game().score());
+    }
+
+    #[test]
+    fn the_hi_beside_the_score_is_the_best_of_the_table_or_the_season_once_beyond_it() {
+        // Given a game whose table for its blossoms has 10 000 as its best
+        let mut session = with_blossoms(2, 3);
+        assert_eq!(session.scene().best, Some(0), "an empty table: the HI starts at nothing");
+        session.set_best(10_000);
+        // Then the HI shows 10 000 while the season is below it
+        assert_eq!(session.scene().best, Some(10_000));
+        // And when the season goes beyond it, the HI follows the season, as on the cabinets
+        let (points, _) = until_the_field_fills(&mut session);
+        session.set_best(points - 1);
+        assert_eq!(session.scene().best, Some(points));
     }
 
     #[test]

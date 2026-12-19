@@ -1,12 +1,12 @@
 //! What differs between macOS and the browser: clock, today's date, seed, window, start of the drawing
-//! and of the event loop, settings and background gallery (ADR 0017).
+//! and of the event loop, settings, high scores and background gallery (ADR 0017).
 
 #[cfg(not(target_arch = "wasm32"))]
 mod native {
     use std::sync::Arc;
     use std::time::{SystemTime, UNIX_EPOCH};
 
-    use hirahira_game::{Settings, SettingsStore};
+    use hirahira_game::{HighScores, ScoresStore, Settings, SettingsStore};
     use hirahira_garden::{Date, Season};
     use hirahira_render::{Bundled, Renderer, block_on, hang_everything};
     use winit::dpi::LogicalSize;
@@ -82,37 +82,59 @@ mod native {
         report(error);
     }
 
-    /// The settings in `~/Library/Application Support/HiraHira/settings.toml`.
+    /// The settings in `~/Library/Application Support/HiraHira/settings.toml`, and the high scores
+    /// beside them in `scores.toml` (ADR 0027).
     pub(crate) struct Store {
-        path: Option<std::path::PathBuf>,
+        folder: Option<std::path::PathBuf>,
     }
 
     impl Store {
         pub(crate) fn open() -> Self {
-            let path = std::env::var_os("HOME").map(|home| {
-                std::path::PathBuf::from(home).join("Library/Application Support/HiraHira/settings.toml")
-            });
-            Self { path }
-        }
-    }
-
-    impl SettingsStore for Store {
-        fn load(&mut self) -> Settings {
-            let text = self.path.as_ref().and_then(|path| std::fs::read_to_string(path).ok());
-            text.map_or_else(Settings::default, |text| Settings::from_toml(&text))
+            let folder = std::env::var_os("HOME")
+                .map(|home| std::path::PathBuf::from(home).join("Library/Application Support/HiraHira"));
+            Self { folder }
         }
 
-        fn save(&mut self, settings: Settings) {
-            let Some(path) = &self.path else { return };
-            let written = path
-                .parent()
-                .map_or(Ok(()), std::fs::create_dir_all)
-                .and_then(|()| std::fs::write(path, settings.to_toml()));
+        /// The text of the file `name` in the folder, if it can be read.
+        fn read(&self, name: &str) -> Option<String> {
+            self.folder.as_ref().and_then(|folder| std::fs::read_to_string(folder.join(name)).ok())
+        }
+
+        /// Writes `text` in the file `name`, making the folder if needed. If it cannot, it says
+        /// why and the game goes on.
+        fn write(&self, name: &str, text: &str) {
+            let Some(folder) = &self.folder else { return };
+            let written =
+                std::fs::create_dir_all(folder).and_then(|()| std::fs::write(folder.join(name), text));
             if let Err(error) = written {
                 report(&error);
             }
         }
     }
+
+    impl SettingsStore for Store {
+        fn load(&mut self) -> Settings {
+            self.read(SETTINGS).map_or_else(Settings::default, |text| Settings::from_toml(&text))
+        }
+
+        fn save(&mut self, settings: Settings) {
+            self.write(SETTINGS, &settings.to_toml());
+        }
+    }
+
+    impl ScoresStore for Store {
+        fn load_scores(&mut self) -> HighScores {
+            self.read(SCORES).map_or_else(HighScores::default, |text| HighScores::from_toml(&text))
+        }
+
+        fn save_scores(&mut self, scores: &HighScores) {
+            self.write(SCORES, &scores.to_toml());
+        }
+    }
+
+    /// The files in the folder.
+    const SETTINGS: &str = "settings.toml";
+    const SCORES: &str = "scores.toml";
 
     #[cfg(test)]
     mod tests {
@@ -123,17 +145,52 @@ mod native {
         #[test]
         fn settings_survive_a_restart_in_a_file() {
             let folder = std::env::temp_dir().join(format!("hirahira-settings-{}", std::process::id()));
-            let path = folder.join("new/settings.toml");
-            let mut store = Store { path: Some(path.clone()) };
+            let path = folder.join("new");
+            let mut store = Store { folder: Some(path.clone()) };
             assert_eq!(store.load(), Settings::default(), "without a file the defaults apply");
             let chosen =
                 Settings { pace: Pace::Breeze, sound: false, ..Settings::default().with_blossoms(3) };
             store.save(chosen);
-            assert_eq!(Store { path: Some(path) }.load(), chosen, "a new store reads the file again");
+            assert!(path.join("settings.toml").exists());
+            assert_eq!(Store { folder: Some(path) }.load(), chosen, "a new store reads the file again");
             let _ = std::fs::remove_dir_all(folder);
-            let mut nowhere = Store { path: None };
+            let mut nowhere = Store { folder: None };
             nowhere.save(chosen);
             assert_eq!(nowhere.load(), Settings::default());
+        }
+
+        #[test]
+        fn the_high_scores_survive_a_restart_in_a_file_beside_the_settings() {
+            // Given a store in a new folder, with the settings already saved
+            let folder = std::env::temp_dir().join(format!("hirahira-scores-{}", std::process::id()));
+            let mut store = Store { folder: Some(folder.clone()) };
+            store.save(Settings::default().with_blossoms(5));
+            assert_eq!(store.load_scores(), HighScores::default(), "without a file the tables are empty");
+            // When a season is written in the table for five blossoms
+            let mut scores = HighScores::default();
+            let initials = hirahira_game::Initials::new("DG.").unwrap();
+            scores.table_mut(5).insert(hirahira_game::Entry { initials, score: 1200 });
+            store.save_scores(&scores);
+            // Then it is in scores.toml beside settings.toml, and a new store reads it again
+            assert!(folder.join("scores.toml").exists() && folder.join("settings.toml").exists());
+            let mut again = Store { folder: Some(folder.clone()) };
+            assert_eq!(again.load_scores(), scores);
+            assert_eq!(again.load().blossoms, 5, "the settings are untouched");
+            // And a damaged file gives what it can, without stopping anyone from playing
+            let text = std::fs::read_to_string(folder.join("scores.toml")).unwrap();
+            std::fs::write(folder.join("scores.toml"), text.replace("1200", "lots")).unwrap();
+            assert_eq!(again.load_scores(), HighScores::default());
+            std::fs::write(folder.join("scores.toml"), [0xFF, 0xFE, 0x00]).unwrap();
+            assert_eq!(again.load_scores(), HighScores::default(), "not even text");
+            let _ = std::fs::remove_dir_all(folder);
+            // And a store that cannot write says why and goes on
+            let blocked = std::env::temp_dir().join(format!("hirahira-blocked-{}", std::process::id()));
+            std::fs::write(&blocked, "a file where the folder should be").unwrap();
+            let mut nowhere = Store { folder: Some(blocked.clone()) };
+            nowhere.save_scores(&scores);
+            assert_eq!(nowhere.load_scores(), HighScores::default());
+            let _ = std::fs::remove_file(blocked);
+            Store { folder: None }.save_scores(&scores);
         }
     }
 }
@@ -142,7 +199,7 @@ mod native {
 mod web {
     use std::sync::Arc;
 
-    use hirahira_game::{Settings, SettingsStore};
+    use hirahira_game::{HighScores, ScoresStore, Settings, SettingsStore};
     use hirahira_garden::{Date, Season};
     use hirahira_render::{Gallery, Painting, Renderer, hang_in_order};
     use wasm_bindgen::{JsCast, JsValue};
@@ -281,10 +338,11 @@ mod web {
         }
     }
 
-    /// The settings key in the page's storage.
+    /// The settings key in the page's storage, and the high scores' beside it (ADR 0027).
     const KEY: &str = "hirahira-settings";
+    const SCORES_KEY: &str = "hirahira-scores";
 
-    /// The settings in the page's `localStorage`.
+    /// The settings and the high scores in the page's `localStorage`.
     pub(crate) struct Store {
         storage: Option<web_sys::Storage>,
     }
@@ -306,6 +364,21 @@ mod web {
                 && storage.set_item(KEY, &settings.to_toml()).is_err()
             {
                 console_error(&JsValue::from_str("HiraHira: settings not saved"));
+            }
+        }
+    }
+
+    impl ScoresStore for Store {
+        fn load_scores(&mut self) -> HighScores {
+            let text = self.storage.as_ref().and_then(|storage| storage.get_item(SCORES_KEY).ok().flatten());
+            text.map_or_else(HighScores::default, |text| HighScores::from_toml(&text))
+        }
+
+        fn save_scores(&mut self, scores: &HighScores) {
+            if let Some(storage) = &self.storage
+                && storage.set_item(SCORES_KEY, &scores.to_toml()).is_err()
+            {
+                console_error(&JsValue::from_str("HiraHira: high scores not saved"));
             }
         }
     }

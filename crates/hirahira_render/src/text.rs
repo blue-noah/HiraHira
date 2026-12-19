@@ -282,6 +282,8 @@ pub enum Align {
     Start,
     /// It is centred there.
     Centre,
+    /// It ends there.
+    End,
 }
 
 /// How a line is written: how many pixels tall an em is, how much extra space between the letters
@@ -306,6 +308,7 @@ pub fn write(text: &str, [x, y]: [f32; 2], align: Align, ink: Ink) -> Vec<Letter
     let left = match align {
         Align::Start => x,
         Align::Centre => x - line.width * ink.size / 2.0,
+        Align::End => x - line.width * ink.size,
     };
     line.letters
         .iter()

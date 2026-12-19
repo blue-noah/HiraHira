@@ -1,7 +1,7 @@
 //! The title screen, "the pond" (ADR 0028): the game opens on a koi pond seen from above. Under
 //! the surface three or four koi swim slowly; on the surface there are lily pads, a lotus bud and
 //! small sakura petals that drift, and now and then one falls onto the water. The choices are large
-//! floating petals: Play, Settings and Quit.
+//! floating petals: Play, Settings, Scores and Quit.
 //!
 //! The chosen petal is brighter and sits in slow concentric ripple rings; a koi, the guide, swims
 //! to it and nudges it, so the petal bobs. When the choice changes the rings glide to the new
@@ -27,13 +27,15 @@ pub enum Choice {
     Play,
     /// The settings of the menu, in front of the pond.
     Settings,
+    /// The tables of the high scores, in front of the pond (ADR 0027).
+    Scores,
     /// Asks whether to quit, like Q (ADR 0026).
     Quit,
 }
 
 impl Choice {
     /// The choices, in order: the first is chosen at the start.
-    pub const ALL: [Self; 3] = [Self::Play, Self::Settings, Self::Quit];
+    pub const ALL: [Self; 4] = [Self::Play, Self::Settings, Self::Scores, Self::Quit];
 
     /// The position of the choice in [`Choice::ALL`].
     #[must_use]
@@ -47,6 +49,7 @@ impl Choice {
         match self {
             Self::Play => "Play",
             Self::Settings => "Settings",
+            Self::Scores => "Scores",
             Self::Quit => "Quit",
         }
     }
@@ -623,6 +626,10 @@ pub enum TitleEvent {
     SettingsOpened,
     /// Back from the settings to the pond.
     SettingsClosed,
+    /// The tables of the high scores have unrolled in front of the pond.
+    ScoresOpened,
+    /// Back from the tables to the pond.
+    ScoresClosed,
     /// The game is starting: the pond fades into the garden.
     Leaving,
     /// A small petal has touched the water, at `pan` across the window: -1 at the left edge, 1 at
@@ -675,6 +682,8 @@ enum Phase {
     Pond,
     /// Behind the settings: it dims and does not receive anything.
     Settings,
+    /// Behind the tables of the high scores, in the same way.
+    Scores,
     /// The game is starting: how many seconds since.
     Leaving(f32),
     /// The game has started.
@@ -732,11 +741,11 @@ pub struct Title {
     pending: f32,
     guide: Guide,
     /// How much each petal is the chosen one.
-    glow: [f32; 3],
+    glow: [f32; CHOICES],
     /// Where the rings of the chosen petal are centred: they glide from one petal to the next.
     rings: (f32, f32),
     /// The last nudge of every petal.
-    nudges: [Option<Nudge>; 3],
+    nudges: [Option<Nudge>; CHOICES],
     /// How dimmed the pond is behind the settings.
     veil: f32,
     /// What has happened since the app last took the events.
@@ -745,6 +754,8 @@ pub struct Title {
     splashed: [u32; DRIFTS as usize],
 }
 
+/// How many petals the menu has.
+const CHOICES: usize = Choice::ALL.len();
 /// The guide is steered in steps of this many seconds.
 const STEP: f32 = 1.0 / 120.0;
 /// The pond comes out of the dark in this many seconds.
@@ -847,9 +858,9 @@ impl Title {
             time: 0.0,
             pending: 0.0,
             guide,
-            glow: [1.0, 0.0, 0.0],
+            glow: core::array::from_fn(|index| if index == 0 { 1.0 } else { 0.0 }),
             rings: (first.x, first.y),
-            nudges: [None; 3],
+            nudges: [None; CHOICES],
             veil: 0.0,
             events: Vec::new(),
             splashed: [0; DRIFTS as usize],
@@ -944,12 +955,15 @@ impl Title {
         }
     }
 
-    /// Back from the settings: the pond listens again.
+    /// Back from the settings, or from the tables of the high scores: the pond listens again.
     pub fn back(&mut self) {
-        if self.phase == Phase::Settings {
-            self.phase = Phase::Pond;
-            self.events.push(TitleEvent::SettingsClosed);
-        }
+        let event = match self.phase {
+            Phase::Settings => TitleEvent::SettingsClosed,
+            Phase::Scores => TitleEvent::ScoresClosed,
+            Phase::Pond | Phase::Leaving(_) | Phase::Gone => return,
+        };
+        self.phase = Phase::Pond;
+        self.events.push(event);
     }
 
     /// The game starts, from the pond or from the settings in front of it.
@@ -981,7 +995,8 @@ impl Title {
         let slot = self.plan.slots[self.choice.index()];
         approach(&mut self.rings.0, slot.x, RING_RATE);
         approach(&mut self.rings.1, slot.y, RING_RATE);
-        approach(&mut self.veil, if self.phase == Phase::Settings { 1.0 } else { 0.0 }, VEIL_RATE);
+        let aside = matches!(self.phase, Phase::Settings | Phase::Scores);
+        approach(&mut self.veil, if aside { 1.0 } else { 0.0 }, VEIL_RATE);
         self.pending += seconds;
         while self.pending >= STEP {
             self.pending -= STEP;
@@ -1006,7 +1021,7 @@ impl Title {
         let leaving = match self.phase {
             Phase::Gone => return None,
             Phase::Leaving(since) => since / LEAVE_SECONDS,
-            Phase::Pond | Phase::Settings => 0.0,
+            Phase::Pond | Phase::Settings | Phase::Scores => 0.0,
         };
         let dawn = smoothstep(self.time / DAWN_SECONDS);
         let mut koi = vec![self.guide_fish()];
@@ -1051,6 +1066,10 @@ impl Title {
             Choice::Settings => {
                 self.phase = Phase::Settings;
                 self.events.push(TitleEvent::SettingsOpened);
+            }
+            Choice::Scores => {
+                self.phase = Phase::Scores;
+                self.events.push(TitleEvent::ScoresOpened);
             }
             Choice::Quit => {}
         }

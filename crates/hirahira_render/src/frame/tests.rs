@@ -95,6 +95,7 @@ fn scene(sprites: Vec<Sprite>) -> Scene {
         preview: [SAKURA_PAIR, SAKURA_PAIR],
         preview_morph: [Morph::DONE; 2],
         score: 8,
+        best: None,
         chain: 0,
         grey: 0.0,
     }
@@ -756,7 +757,7 @@ fn a_tool_draws_the_board_the_tablet_and_the_ghosts_with_the_rigs_it_gives() {
     let sakura = blossom(Variety::Fifth, 1.5, 0.5);
     let ghost = sprite(Image::Ghost(Variety::Second), 2.5, 0.5);
     let scene = scene(vec![sakura, ghost]);
-    let drawn = Frame::with_rigs(&scene, &layout(), &Backdrops::HUNG, (None, None), only_forsythia);
+    let drawn = Frame::with_rigs(&scene, &layout(), &Backdrops::HUNG, (None, None, None), only_forsythia);
     let forsythia = rig_elements(only_forsythia(Blossom::new(SPRING, Variety::Fifth)));
     // On the field a flower and a silhouette.
     assert_eq!(board_petals(&drawn).len(), forsythia + 1);
@@ -782,7 +783,7 @@ fn without_a_question_the_frame_is_the_one_with_the_menu() {
     let scene = scene(vec![blossom(Variety::First, 0.5, 0.5)]);
     let (layout, backdrops, menu) = (layout(), Backdrops::HUNG, menu_view());
     assert_eq!(
-        Frame::with_question(&scene, &layout, &backdrops, (Some(&menu), None)),
+        Frame::with_question(&scene, &layout, &backdrops, (Some(&menu), None, None)),
         Frame::with_menu(&scene, &layout, &backdrops, Some(&menu))
     );
 }
@@ -793,7 +794,8 @@ fn the_question_rests_in_front_of_the_menu_without_its_cord() {
     let paused = Scene { grey: 1.0, ..scene(vec![blossom(Variety::First, 0.5, 0.5)]) };
     let (menu, question) = (menu_view(), question_view());
     let behind = Frame::with_menu(&paused, &layout, &Backdrops::HUNG, Some(&menu));
-    let frame = Frame::with_question(&paused, &layout, &Backdrops::HUNG, (Some(&menu), Some(&question)));
+    let frame =
+        Frame::with_question(&paused, &layout, &Backdrops::HUNG, (Some(&menu), None, Some(&question)));
     assert_eq!(frame.batches[..behind.batches.len()], behind.batches[..], "first the menu, as it was");
     let drawing = menu::draw_question(&layout, &paused.background, &question);
     let added = &frame.batches[behind.batches.len()..];
@@ -804,9 +806,61 @@ fn the_question_rests_in_front_of_the_menu_without_its_cord() {
     assert_eq!(letters, drawing.letters.len(), "the question and its two answers");
     let last = added.last().unwrap();
     assert_eq!((last.draw, last.clip), (Draw::Ornaments, None), "rod and roller last, no cord");
-    let alone = Frame::with_question(&paused, &layout, &Backdrops::HUNG, (None, Some(&question)));
+    let alone = Frame::with_question(&paused, &layout, &Backdrops::HUNG, (None, None, Some(&question)));
     let last = alone.batches.last().unwrap();
     assert_eq!((last.draw, last.clip), (Draw::Ink(Stroke::Cord), None), "alone it hangs from its cord");
+}
+
+fn scores_view() -> hirahira_game::ScoresView {
+    let mut scores = hirahira_game::Scores::new(hirahira_game::HighScores::default());
+    scores.season_over(4, 1200);
+    scores.advance(core::time::Duration::from_secs(1));
+    scores.view().expect("the scores are visible")
+}
+
+#[test]
+fn the_scores_hang_in_front_of_the_game_and_the_question_rests_on_them_without_its_cord() {
+    // Given a paused game whose season has just entered its table
+    let layout = layout();
+    let paused = Scene { grey: 1.0, ..scene(vec![blossom(Variety::First, 0.5, 0.5)]) };
+    let (scores, question) = (scores_view(), question_view());
+    // When the scores are hung in front of it
+    let behind = Frame::with_question(&paused, &layout, &Backdrops::HUNG, (None, None, None));
+    let frame = Frame::with_question(&paused, &layout, &Backdrops::HUNG, (None, Some(&scores), None));
+    // Then the game is drawn first, then the scroll, clipped where it is unrolled, with its cord
+    let drawing = scores::draw_scores(&layout, &paused.background, &scores);
+    let added = &frame.batches[behind.batches.len()..];
+    assert_eq!((added[0].draw, added[0].clip), (Draw::Ornaments, Some(drawing.reveal)), "silk and paper");
+    assert_eq!(frame.prints.len() - behind.prints.len(), drawing.letters.len());
+    let last = frame.batches.last().unwrap();
+    assert_eq!((last.draw, last.clip), (Draw::Ink(Stroke::Cord), None), "it hangs from its cord");
+    let ema = frame.ornaments.iter().find(|ornament| ornament.kind == Kind::Ema).unwrap();
+    assert!(close(ema.opacity, TABLET_UNDER_MENU), "the tablet fades behind it, as behind the menu");
+    // And Q in front of them rests on their paper, without its cord
+    let both =
+        Frame::with_question(&paused, &layout, &Backdrops::HUNG, (None, Some(&scores), Some(&question)));
+    let last = both.batches.last().unwrap();
+    assert_eq!((last.draw, last.clip), (Draw::Ornaments, None), "rod and roller last, no cord");
+}
+
+#[test]
+fn the_hi_is_written_below_the_score_and_fades_with_the_tablet() {
+    // Given a scene with a best of 12840
+    let layout = layout();
+    let with_best = Scene { best: Some(12_840), ..scene(Vec::new()) };
+    // Then "HI 12840" is written on the tablet, in ink, below the score
+    let frame = Frame::new(&with_best, &layout);
+    let plain = Frame::new(&scene(Vec::new()), &layout);
+    assert_eq!(frame.prints.len() - plain.prints.len(), "HI12840".len(), "a space has no letter");
+    let panel = layout.panel;
+    let bottom = 1.0 - 2.0 * (panel.y + panel.height) / layout.window.height;
+    let top = 1.0 - 2.0 * (panel.y + 4.0 * layout.cell) / layout.window.height;
+    assert!(frame.prints.iter().all(|print| print.origin[1] > bottom && print.origin[1] < top));
+    // And it fades with the tablet behind a scroll
+    let menu = menu_view();
+    let hidden = Frame::with_menu(&with_best, &layout, &Backdrops::HUNG, Some(&menu));
+    let opacity = hidden.prints.first().unwrap().ink[3];
+    assert!(opacity < 0.1, "{opacity}");
 }
 
 #[test]
@@ -819,10 +873,11 @@ fn the_tablet_fades_as_much_as_the_more_unrolled_scroll() {
         let ema = frame.ornaments.iter().find(|ornament| ornament.kind == Kind::Ema).unwrap();
         ema.opacity
     };
-    let alone = Frame::with_question(&scene, &layout, &Backdrops::HUNG, (None, Some(&question)));
+    let alone = Frame::with_question(&scene, &layout, &Backdrops::HUNG, (None, None, Some(&question)));
     assert!(close(tablet(&alone), TABLET_UNDER_MENU), "the question alone fades it like the menu");
     let half_question = hirahira_game::QuestionView { unrolled: 0.25, ..question };
-    let both = Frame::with_question(&scene, &layout, &Backdrops::HUNG, (Some(&half), Some(&half_question)));
+    let both =
+        Frame::with_question(&scene, &layout, &Backdrops::HUNG, (Some(&half), None, Some(&half_question)));
     assert!(close(tablet(&both), 1.0 - (1.0 - TABLET_UNDER_MENU) / 2.0), "the menu is more unrolled");
 }
 
@@ -835,8 +890,14 @@ fn the_pond_covers_the_garden_until_it_fades_into_it() {
     let mut title = Title::new(Stage::new(1600, 900));
     title.advance(core::time::Duration::from_secs(4));
     let covering = title.view().unwrap();
-    let frame =
-        Frame::with_pond(&scene, &layout, &Backdrops::HUNG, Some(&covering), (None, None), rig::catalogue);
+    let frame = Frame::with_pond(
+        &scene,
+        &layout,
+        &Backdrops::HUNG,
+        Some(&covering),
+        (None, None, None),
+        rig::catalogue,
+    );
     assert!(frame.instances.is_empty() && frame.petals.is_empty(), "the garden is not drawn under the pond");
     assert!(!frame.figures.is_empty());
     assert!(
@@ -846,12 +907,21 @@ fn the_pond_covers_the_garden_until_it_fades_into_it() {
     title.press(Press::Confirm);
     title.advance(core::time::Duration::from_secs(1));
     let fading = title.view().unwrap();
-    let frame =
-        Frame::with_pond(&scene, &layout, &Backdrops::HUNG, Some(&fading), (None, None), rig::catalogue);
+    let frame = Frame::with_pond(
+        &scene,
+        &layout,
+        &Backdrops::HUNG,
+        Some(&fading),
+        (None, None, None),
+        rig::catalogue,
+    );
     assert!(!frame.instances.is_empty(), "the garden shows through");
     let last = frame.batches.last().unwrap();
     assert_eq!(last.draw, Draw::Figures, "the pond in front of it");
-    let plain = Frame::with_pond(&scene, &layout, &Backdrops::HUNG, None, (None, None), rig::catalogue);
-    assert_eq!(plain, Frame::with_rigs(&scene, &layout, &Backdrops::HUNG, (None, None), rig::catalogue));
+    let plain = Frame::with_pond(&scene, &layout, &Backdrops::HUNG, None, (None, None, None), rig::catalogue);
+    assert_eq!(
+        plain,
+        Frame::with_rigs(&scene, &layout, &Backdrops::HUNG, (None, None, None), rig::catalogue)
+    );
     assert!(plain.figures.is_empty());
 }

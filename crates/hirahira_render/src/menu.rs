@@ -23,7 +23,8 @@
 //!
 //! The question before quitting (ADR 0026) is a smaller scroll of the same kind, hung in front of
 //! the game or of the menu: the question at the top, and the "Yes" and "No" rows with the marker and
-//! the wash of the menu's rows.
+//! the wash of the menu's rows. The tables of the high scores (ADR 0027, [`crate::scores`]) are
+//! written on a paper as large as the menu's.
 
 use core::f32::consts::{PI, TAU};
 
@@ -68,18 +69,18 @@ const WASH_OPACITY: f32 = 0.13;
 const WASH_SHARE: f32 = 0.8;
 /// The text: how tall an em is, in cells; how full the ink is in the chosen row and in the
 /// others.
-const TEXT_SIZE: f32 = 0.46;
-const TEXT_FULL: f32 = 0.92;
-const TEXT_FADED: f32 = 0.4;
+pub(crate) const TEXT_SIZE: f32 = 0.46;
+pub(crate) const TEXT_FULL: f32 = 0.92;
+pub(crate) const TEXT_FADED: f32 = 0.4;
 /// The ‹ › signs of the chosen row, a little larger than the text: full where the value can still
 /// change, barely hinted at the end of the scale.
-const SIGN_SIZE: f32 = 0.54;
-const SIGN_OPEN: f32 = 0.85;
+pub(crate) const SIGN_SIZE: f32 = 0.54;
+pub(crate) const SIGN_OPEN: f32 = 0.85;
 const SIGN_SHUT: f32 = 0.18;
 /// The title: larger, with the letters slightly spaced out, faint.
-const TITLE_SIZE: f32 = 0.64;
-const TITLE_TRACKING: f32 = 0.06;
-const TITLE_OPACITY: f32 = 0.5;
+pub(crate) const TITLE_SIZE: f32 = 0.64;
+pub(crate) const TITLE_TRACKING: f32 = 0.06;
+pub(crate) const TITLE_OPACITY: f32 = 0.5;
 /// The question: as large as the menu's text, a little larger, in full ink.
 const QUESTION_SIZE: f32 = 0.54;
 /// The columns recessed into the paper: the paper in shade.
@@ -120,7 +121,7 @@ const MOON_PIECES: u8 = 8;
 /// The cord pieces of an arc.
 const ARC_PIECES: u16 = 10;
 /// The little flower that marks the chosen row, larger than the divider's.
-const MARKER_SIZE: f32 = 1.35;
+pub(crate) const MARKER_SIZE: f32 = 1.35;
 
 /// How wide the menu scroll is, in cells, with the roller and the knobs; and how tall it is, with
 /// the rod and the cord, when the paper has no atlas.
@@ -312,19 +313,19 @@ pub fn draw(layout: &Layout, background: &Background, view: &MenuView) -> Drawin
 
 /// Where the paper sits in the window and how far it is unrolled.
 #[derive(Clone, Copy, Debug, PartialEq)]
-struct Sheet {
+pub(crate) struct Sheet {
     /// The centre of the paper, in pixels.
     centre: [f32; 2],
     cell: f32,
     /// The upper edge of the roller, in pixels: it descends while the scroll unrolls.
-    roller: f32,
-    reveal: Rect,
+    pub(crate) roller: f32,
+    pub(crate) reveal: Rect,
 }
 
 impl Sheet {
     /// The paper at the centre of the window, `unrolled` from 0 to 1; the roller starts from below
     /// the rod and descends to below the paper.
-    fn new(layout: &Layout, paper: Area, unrolled: f32) -> Self {
+    pub(crate) fn new(layout: &Layout, paper: Area, unrolled: f32) -> Self {
         let window = layout.window;
         let cell = layout.cell;
         let centre = Self::centre(layout);
@@ -343,7 +344,7 @@ impl Sheet {
 
     /// The washi paper `paper`, with the faint wash of the chosen row `wash` in the colour of the
     /// cord.
-    fn paper(&self, layout: &Layout, colours: &Colours, paper: Area, wash: Area) -> Ornament {
+    pub(crate) fn paper(&self, layout: &Layout, colours: &Colours, paper: Area, wash: Area) -> Ornament {
         let mut ornament = Ornament::new(layout, Kind::Paper, self.rect(paper), 0.0);
         ornament.colour = with(multiply(PAPER, colours.tint), PAPER_OPACITY);
         ornament.accent = with(colours.cord, WASH_OPACITY);
@@ -353,12 +354,12 @@ impl Sheet {
     }
 
     /// The point of the window, in pixels, that corresponds to (x, y) of the paper.
-    fn at(&self, x: f32, y: f32) -> [f32; 2] {
+    pub(crate) fn at(&self, x: f32, y: f32) -> [f32; 2] {
         [self.centre[0] + x * self.cell, self.centre[1] - y * self.cell]
     }
 
     /// The rectangle of the window, in pixels, that corresponds to an area of the paper.
-    fn rect(&self, area: Area) -> Rect {
+    pub(crate) fn rect(&self, area: Area) -> Rect {
         rect_at(self.centre, self.cell, area)
     }
 
@@ -373,7 +374,7 @@ impl Sheet {
 
     /// The baseline of a line of text `size` cells per em tall, centred vertically on (x, y) of the
     /// paper: halfway up the capitals.
-    fn baseline(&self, x: f32, y: f32, size: f32) -> [f32; 2] {
+    pub(crate) fn baseline(&self, x: f32, y: f32, size: f32) -> [f32; 2] {
         let [x, y] = self.at(x, y);
         [x, y + CAP_HEIGHT / UNITS_PER_EM / 2.0 * size * self.cell]
     }

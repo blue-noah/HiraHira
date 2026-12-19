@@ -175,6 +175,8 @@ fn writing_places_the_letters_on_the_baseline_from_the_start_or_around_the_centr
     let centred = write("Pace", [100.0, 50.0], Align::Centre, ink);
     assert!(close(centred[0].origin[0], 100.0 - width / 2.0));
     assert_eq!(centred[2].glyph, glyph('c').unwrap());
+    let ended = write("Pace", [100.0, 50.0], Align::End, ink);
+    assert!(close(ended[0].origin[0], 100.0 - width), "a line can end at a point, like a column of figures");
 }
 
 #[test]
