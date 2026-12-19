@@ -38,21 +38,24 @@ pub const ADF_BYTES: u64 = 80 * 2 * 11 * 512;
 pub struct Game {
     /// Paula plays music and effects.
     pub sound: bool,
-    /// The game takes the whole machine while playing, and gives the system back at the season
-    /// change and on exit; otherwise it plays through the system, with multitasking on.
+    /// The game takes the whole machine while playing, and gives it back to the system to read
+    /// from disk, at the season change and on exit (ADR 0030); otherwise it plays through the
+    /// system, with multitasking on.
     pub bare: bool,
 }
 
 /// The Amiga game as the pages describe it.
-pub const GAME: Game = Game { sound: false, bare: false };
+pub const GAME: Game = Game { sound: false, bare: true };
 
 /// The card about how the game uses the system.
 #[must_use]
 pub const fn system_card(game: Game) -> &'static str {
     if game.bare {
-        "        <div class=\"rise\"><h3>The whole machine</h3><p>While you play, the copper, the blitter and the sprites \
-         are the game's alone and the system rests; it is given back at the season change and when you quit, \
-         so the game leaves cleanly, on Kickstart 3.1 and on AROS alike.</p></div>"
+        "        <div class=\"rise\"><h3>The whole machine</h3><p>While you play, the system stands still and the game \
+         drives the copper and the blitter by itself. It gives the machine back to read from disk, at each \
+         season change and whenever you quit, so it still starts from the Workbench and leaves cleanly, on \
+         Kickstart 3.1 and on AROS alike. <code>HiraHira SYSTEM</code>, from a Shell, keeps the system \
+         running all the time.</p></div>"
     } else {
         "        <div class=\"rise\"><h3>The blitter, the friendly way</h3><p>The blitter redraws only the cells that \
          changed, through the system: multitasking stays on, the game exits cleanly, and it runs on Kickstart 3.1 \
@@ -352,7 +355,8 @@ mod tests {
         let full = Game { sound: true, bare: true };
         assert!(system_card(plain).contains("multitasking stays on"));
         assert!(
-            system_card(full).contains("the system rests") && !system_card(full).contains("multitasking")
+            system_card(full).contains("the system stands still")
+                && !system_card(full).contains("multitasking")
         );
         assert!(sound_card(plain).contains("no sound"));
         assert!(sound_card(full).contains("Paula") && !sound_card(full).contains("no sound"));
