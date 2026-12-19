@@ -8,6 +8,7 @@ The website is the landing page `/` and the game page `/play`, published at <htt
 - The site works with the keyboard alone, with reduced motion and on a phone, and it reaches AA contrast.
 - The platform does the work instead of JavaScript: popovers, view transitions, scroll-driven animations, container queries.
 - A smoke test in real Chromium runs in CI on every change to the site; a check fails CI when the committed pages differ from what the generator writes.
+- The Amiga 1200 version has a site of its own, <https://amiga.hirahira.keepcalm.fun>, written by the same generator and held to the same floor, with the two disks and a player in the browser (section 5).
 
 ## 1. Pages
 
@@ -113,10 +114,37 @@ Measured with Lighthouse, mobile preset (simulated Moto G Power, slow 4G, 4× CP
 - **Blossom images.** Each blossom is drawn from its rig: every element is the shape's Bézier outline, placed with the same pose the renderer gives the open flower at rest, and filled with the three-colour gradient of the shader (base, body at 45%, tip) and its darker rim, under the season's light. The brush texture of the shader is not reproduced: an SVG filter for it would cost more to paint than the images weigh.
 - **Fonts.** EB Garamond Regular, the game's font (ADR 0021), subset to Latin with the macron vowels of the romanised names, as WOFF2, by `scripts/site-fonts.sh` with `pyftsubset` run through `uvx`. Headings only: the body text stays in the system sans-serif, so one weight is enough and nothing is synthesised.
 - **Platform features.** Cross-document view transitions declared inline in each page's `<head>`; native `popover` with `popovertarget` for the phone menu and the blossom cards; `animation-timeline: view()` under `prefers-reduced-motion: no-preference`; `@layer`, nesting, container queries, `text-wrap: balance` and `pretty`. Each is a progressive enhancement: without it the page still works and shows everything.
-- **Smoke test.** `web/smoke/smoke.mjs`, with Playwright pinned in `web/smoke/package-lock.json`, serves `web/site` the way Cloudflare Pages does (pretty URLs, `404.html` with status 404) and checks the pages in Chromium.
+- **Smoke test.** `web/smoke/smoke.mjs`, with Playwright pinned in `web/smoke/package-lock.json`, serves `web/site` and `web/amiga` the way Cloudflare Pages does (pretty URLs, `404.html` with status 404) and checks the pages in Chromium.
 
 ## 4. Out of scope
 
 - Translations: the site is in English, like the game.
 - Analytics and cookies: there are none, and none are planned.
 - A service worker or offline play.
+
+## 5. The Amiga site
+
+The Amiga 1200 version (ADR 0024) is presented at <https://amiga.hirahira.keepcalm.fun>, on a Cloudflare Pages project of its own, `hirahira-amiga`. The main site links to it from its footer and its questions.
+
+| Page | Path | Purpose | Indexed |
+| --- | --- | --- | --- |
+| Landing | `/` | what the Amiga version is, captures of the four seasons, what it needs, the controls, the two disks with their sizes and SHA-256, how to run it on a real A1200, in WinUAE, FS-UAE, Amiberry and Copperline, with Kickstart 3.1 or AROS | yes |
+| Player | `/play` | the game in Copperline, in the browser, in a frame, with the controls | no (`noindex`) |
+| Not found | any other path | an AmigaOS requester asking for the missing volume, served with status 404 | no (`noindex`) |
+
+**The same generator, the same floor.** `crates/hirahira_site/src/amiga.rs` writes `web/amiga` with the templates in `crates/hirahira_site/templates/amiga`, on top of the main site's tokens and stylesheet; the font and the icon are copied from `web/site`, so they cannot drift. The seasons and their blossoms come from the catalogue, the field and the rules from the core, the keys from `controls::AMIGA`, whose test checks every raw key code against the Amiga game's sources. `make site` and `make site-check` cover both sites; the smoke test checks both, with the requirements of section 2 that apply: one `<h1>`, landmarks, skip link, no sideways scroll at 390 and 1280 px, the phone menu, reduced motion, sized and described images, the 404. The captures are real, taken in Copperline by `scripts/amiga-site-images.sh`.
+
+**The disks are those of the commit published.** The CI's `amiga-site` job builds our llc (amiga/llvm-patches, kept in the Actions cache by the hash of the patches), plays the reference game with `make -C amiga game-demo` (the fingerprint must be the Mac's), builds the disks with `make -C amiga adf`, and `scripts/build-amiga-site.sh` writes the site to publish in `web/amiga-dist`: the pages again with the disks' sizes and SHA-256 (`hirahira-site --disks`, which also writes `disks/SHA256SUMS`), the disks, and the player. The `deploy` workflow publishes that artifact, from the CI run of the same commit, as it does with the browser version: no disk is committed, none is built twice. The committed pages, written without the disks, point to `SHA256SUMS` instead of the checksums.
+
+**The player.** Candidates, checked on 19 December 2026:
+
+| Emulator | AGA and 68020 | Boots without a Kickstart | Licence, hosting | Upkeep | Size | HiraHira |
+| --- | --- | --- | --- | --- | --- | --- |
+| **Copperline 1.4.0, web player kit** (`tools/publish-web`) | yes: the A1200 profile, 68EC020 and 2 MB of Chip RAM | yes, its bundled AROS ROM; the kit's A1200 is vetted against it | GPL-3.0-or-later; the page names the source and the commit in its About box and carries the licences of Copperline and AROS (APL 1.1) | releases every week or two | one HTML file with everything inside: 5.6 MB with both disks, 4.3 MB compressed | the emulator the game is made and tested in: see below |
+| vAmigaWeb 6.0.1 | AGA since August 2026 (Lisa incomplete), A1200 preset with a 68020 | yes, AROS ROMs inside | GPL-3.0, a whole web app to host or link | active | an app of several files | as an A1200 with AGA and AROS, disk 1 loaded: the screen stayed grey for 60 s in headless Chromium; not pursued |
+| SAE, Scripted Amiga Emulator | AGA since 0.9.0 (2016) | AROS | GPL | no release since 2019 | JavaScript, slow | not tried: unmaintained |
+| PUAE (libretro) in EmulatorJS | yes | built-in AROS | GPL-2.0 core, GPL-3.0 frontend | active | a core of several MB and the frontend | not tried: Copperline does the same with the emulator we already trust |
+
+The choice is Copperline's kit: the emulator of every test of the Amiga game, one self-contained file that needs no server configuration, built in CI from the tagged release the `amiga` job already installs (1.4.0, commit `730b0d0`), with the AROS ROM and both disks inside. The page `/play` frames it, so that the site's header, the controls and the notices stay around it; the frame is the kit's own page, so the emulator stays a separate program, as ADR 0024 requires, and the CI checks it with Copperline's `tools/check-web-kit.mjs`.
+
+**The domain.** The deploy creates the project on its first run, like `hirahira`, and then runs `scripts/cloudflare-pages-domain.sh`, which attaches `amiga.hirahira.keepcalm.fun` to the project and adds its proxied CNAME to `hirahira-amiga.pages.dev`, once. Without the permissions (Pages edit, Zone read, DNS edit), it emits a warning with the step to do by hand and the deploy stays green.
