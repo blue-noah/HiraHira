@@ -319,7 +319,7 @@ mod machine {
             }
             (*state).lists = lists;
             (*state).base = now;
-            (*state).base_lines = beam_lines();
+            (*state).base_lines = beam_lines(state);
             (*state).taken += 1;
             keys_to_game();
             hirahira_bare_on();
@@ -377,9 +377,11 @@ mod machine {
     /// counted and the line of this one.
     #[must_use]
     pub fn clock() -> u32 {
+        // The state's address once: through `black_box` each time it goes through the stack.
+        let state = state();
         // SAFETY: words of our state, written only by `take`.
-        let (base, base_lines) = unsafe { ((*state()).base, (*state()).base_lines) };
-        base.wrapping_add(super::ticks(beam_lines().wrapping_sub(base_lines)))
+        let (base, base_lines) = unsafe { ((*state).base, (*state).base_lines) };
+        base.wrapping_add(super::ticks(beam_lines(state).wrapping_sub(base_lines)))
     }
 
     /// The EClock of the system, `raw`, moved by what the bare machine has added.
@@ -391,7 +393,9 @@ mod machine {
 
     /// The beam lines since the start: the fields counted and the line of this one. A vertical
     /// blank not yet served counts already.
-    fn beam_lines() -> u32 {
+    fn beam_lines(state: *const State) -> u32 {
+        // SAFETY: a word of our state, written by the interrupt.
+        let fields = || unsafe { read_volatile(addr_of!((*state).fields)) };
         loop {
             let before = fields();
             // SAFETY: VPOSR, VHPOSR and INTREQR, read only.
