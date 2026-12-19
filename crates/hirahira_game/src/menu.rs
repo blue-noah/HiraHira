@@ -533,14 +533,14 @@ pub struct Menu {
 }
 
 impl Menu {
-    /// The start-up menu, open on the "Play" row, for a game with these choices, among the arenas
+    /// The menu, open on the "Play" row, for a game with these choices, among the arenas
     /// of the [`ARENAS`] catalogue.
     #[must_use]
     pub fn new(settings: Settings) -> Self {
         Self::with_arenas(settings, ARENAS)
     }
 
-    /// The start-up menu among the arenas `arenas`: with more than one there is the atlas row. An
+    /// The menu, open, among the arenas `arenas`: with more than one there is the atlas row. An
     /// arena that does not exist becomes the first.
     #[must_use]
     pub fn with_arenas(settings: Settings, arenas: &'static [Arena]) -> Self {
@@ -570,6 +570,13 @@ impl Menu {
         menu
     }
 
+    /// The menu closed and rolled up, for a game with these choices: the game opens on the title
+    /// screen (ADR 0028), and the menu unrolls only when the settings are asked for.
+    #[must_use]
+    pub fn closed(settings: Settings) -> Self {
+        Self { open: false, ..Self::new(settings) }
+    }
+
     /// The player's choices.
     #[must_use]
     pub const fn settings(&self) -> Settings {
@@ -596,9 +603,15 @@ impl Menu {
 
     /// Opens the menu during the game, on the "Play" row: it unrolls from the start.
     pub fn open(&mut self) {
+        self.open_on(Row::Play);
+    }
+
+    /// Opens the menu on `row`, or on "Play" if the paper does not show that row: it unrolls from
+    /// the start. From the title screen the settings open on the first row (ADR 0028).
+    pub fn open_on(&mut self, row: Row) {
         if !self.open {
             self.open = true;
-            self.row = Row::Play;
+            self.row = if self.sheet.rows().contains(&row) { row } else { Row::Play };
             self.settle();
         }
     }

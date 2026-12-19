@@ -876,3 +876,34 @@ fn an_arena_the_catalogue_does_not_have_becomes_the_first() {
     let chosen = Settings { arena: 1, ..Settings::default() };
     assert_eq!(Menu::with_arenas(chosen, TWO).settings(), chosen);
 }
+
+#[test]
+fn behind_the_title_screen_the_menu_starts_rolled_up_and_receives_no_keys() {
+    let mut menu = Menu::closed(Settings::default());
+    assert!(!menu.is_open());
+    menu.advance(Duration::from_secs(1));
+    assert_eq!(menu.view(), None, "nothing hangs in front of the pond");
+    assert_eq!(menu.press(Press::Down), Outcome::Nothing);
+}
+
+#[test]
+fn the_settings_of_the_title_screen_open_on_the_first_row_and_close_with_back() {
+    let mut menu = Menu::closed(Settings::default());
+    menu.open_on(Row::Blossoms);
+    assert!(menu.is_open());
+    assert_eq!(menu.row(), Row::Blossoms);
+    settle(&mut menu);
+    assert_eq!(view(&menu).chosen, menu.sheet().y(Row::Blossoms), "the marker is already on the row");
+    menu.open_on(Row::Sound);
+    assert_eq!(menu.row(), Row::Blossoms, "an open menu stays on its row");
+    menu.press(Press::Right);
+    assert_eq!(menu.press(Press::Back), Outcome::Close(Exit::NewGame), "one more blossom: a new game");
+}
+
+#[test]
+fn a_row_the_paper_does_not_show_opens_the_menu_on_play() {
+    let mut menu = Menu::with_arenas(Settings::default(), &[hirahira_garden::JAPANESE_GARDEN]);
+    menu.press(Press::Back);
+    menu.open_on(Row::Garden);
+    assert_eq!(menu.row(), Row::Play, "with one arena there is no atlas row");
+}

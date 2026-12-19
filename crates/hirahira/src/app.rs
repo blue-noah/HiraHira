@@ -1,7 +1,11 @@
 //! The winit app, the same on macOS and in the browser: forwards the keys to the question before
-//! quitting, to the menu or to the session, the mouse and the touches to the question or the menu,
-//! saves the choices, plays the events and draws every frame. The differences between platforms live
-//! in [`crate::platform`].
+//! quitting, to the menu, to the title screen or to the session, the mouse and the touches to the
+//! question, the menu or the title screen, saves the choices, plays the events and draws every
+//! frame. The differences between platforms live in [`crate::platform`].
+//!
+//! The game opens on the title screen, the pond (ADR 0028): Play starts the game, Settings unrolls
+//! the menu in front of the pond and Quit asks the question before quitting, like Q. The session
+//! waits paused, and still, until the pond has faded into the garden.
 //!
 //! Q asks whether to quit, during the game and in the menu alike (ADR 0026): the game pauses and a
 //! small scroll hangs in front of everything. Yes quits by the way of the platform
@@ -10,7 +14,9 @@
 use std::sync::Arc;
 
 use hirahira_audio::{Cue, Speaker};
-use hirahira_game::{Answer, Exit, Gesture, Menu, Outcome, Question, Session, SettingsStore};
+use hirahira_game::{
+    Answer, Choice, Exit, Gesture, Menu, Outcome, Press, Question, Row, Session, SettingsStore, Stage, Title,
+};
 use hirahira_garden::Season;
 use hirahira_render::{Layout, Painting, Renderer};
 use winit::application::ApplicationHandler;
@@ -46,8 +52,8 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
     let seed = platform::seed();
     let mut store = Store::open();
     let settings = store.load();
-    // At startup there is the menu: the game waits paused, and the garden dims while the menu
-    // unrolls. It starts in today's real season in the chosen arena (ADR 0022).
+    // At startup there is the title screen: the game waits paused behind the pond (ADR 0028). It
+    // starts in today's real season in the chosen arena (ADR 0022).
     let mut session = Session::new(settings.rules(), seed, Season::on(settings.arena, platform::today()))?;
     session.set_paused(true);
     let event_loop = EventLoop::<Ready>::with_user_event().build()?;
@@ -57,7 +63,9 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
         keyboard: Keyboard::default(),
         touch: TouchScreen::default(),
         speaker: None,
-        menu: Menu::new(settings),
+        menu: Menu::closed(settings),
+        // The pond follows the window from the first frame.
+        title: Title::new(Stage::WIDE),
         question: Question::default(),
         paused_before_question: false,
         requested: vec![settings.arena],
@@ -81,6 +89,8 @@ pub(crate) struct App {
     speaker: Option<Speaker>,
     /// The menu, with the player's choices (ADR 0013).
     menu: Menu,
+    /// The title screen, the pond, until the game starts (ADR 0028).
+    title: Title,
     /// The question before quitting (ADR 0026).
     question: Question,
     /// The game was already paused when the question was asked: if the answer is no, it stays so.
@@ -140,7 +150,50 @@ impl App {
         }
         let Some(press) = keyboard::menu_press(key) else { return };
         let outcome = self.menu.press(press);
+        // From the title screen Esc goes back to the pond; the "Play" row starts the game.
+        if let (Outcome::Close(exit), Press::Back) = (outcome, press)
+            && self.title.is_shown()
+        {
+            self.new_game_if(exit);
+            self.title.back();
+            self.keyboard.release_all();
+            return;
+        }
         self.menu_outcome(outcome);
+    }
+
+    /// A key pressed on the title screen: the arrows choose a petal, Enter or Space confirm it. M
+    /// switches the sound on or off here too; Esc and P do nothing, there is no game to pause.
+    fn title_key(&mut self, key: KeyCode) {
+        if key == KeyCode::KeyM {
+            self.toggle_sound();
+            return;
+        }
+        if let Some(choice) = keyboard::menu_press(key).and_then(|press| self.title.press(press)) {
+            self.chosen(choice);
+        }
+    }
+
+    /// What to do after a petal of the title screen has been confirmed: Play has already started
+    /// the transition into the game, Settings unrolls the menu on its first row in front of the
+    /// pond, and Quit asks the question before quitting, like Q.
+    fn chosen(&mut self, choice: Choice) {
+        match choice {
+            Choice::Play => {}
+            Choice::Settings => {
+                self.menu.open_on(Row::Blossoms);
+                self.keyboard.release_all();
+            }
+            Choice::Quit => self.ask_quit(),
+        }
+    }
+
+    /// The point of the pond under the pixel `position` of the window.
+    fn pond_point(&self, position: PhysicalPosition<f64>) -> Option<(f32, f32)> {
+        let size = self.window.as_ref()?.inner_size();
+        #[allow(clippy::cast_possible_truncation, reason = "windows fit comfortably in an f32")]
+        let (x, y) = (position.x as f32, position.y as f32);
+        Some(Stage::new(size.width, size.height).point(x, y))
     }
 
     /// What to do after a key or a tap in the menu.
@@ -156,9 +209,24 @@ impl App {
     }
 
     /// The menu has closed: a new game starts if the choices changed the rules or the arena,
-    /// otherwise the previous one resumes. The new game starts in today's real season; if the
-    /// arena is new its paintings are requested, and the music moves to its season.
+    /// otherwise the previous one resumes. In front of the title screen the closing menu starts
+    /// the game: the pond fades into the garden first.
     fn leave_menu(&mut self, exit: Exit) {
+        self.new_game_if(exit);
+        if self.title.is_shown() {
+            self.title.leave();
+            self.keyboard.release_all();
+            return;
+        }
+        self.session.set_paused(false);
+        self.keyboard.release_all();
+        self.apply_audio();
+    }
+
+    /// A new game, paused, if the menu closed with choices that changed the rules or the arena. It
+    /// starts in today's real season; if the arena is new its paintings are requested, and the
+    /// music moves to its season.
+    fn new_game_if(&mut self, exit: Exit) {
         if exit == Exit::NewGame {
             let settings = self.menu.settings();
             let start = Season::on(settings.arena, platform::today());
@@ -171,6 +239,7 @@ impl App {
                         speaker.cue(Cue::Season(sound));
                     }
                     self.session = session;
+                    self.session.set_paused(true);
                 }
                 Err(error) => platform::report(&error),
             }
@@ -179,9 +248,6 @@ impl App {
                 platform::request_paintings(&self.proxy, start);
             }
         }
-        self.session.set_paused(false);
-        self.keyboard.release_all();
-        self.apply_audio();
     }
 
     /// Q: the game pauses and the question is asked, in front of the game or of the menu.
@@ -244,17 +310,20 @@ impl App {
     }
 
     /// The mouse has moved: with the question asked, or the menu open, the row under the pointer
-    /// becomes the chosen one. During a game the mouse does nothing.
+    /// becomes the chosen one; on the title screen, the petal under it. During a game the mouse
+    /// does nothing.
     fn cursor_moved(&mut self, position: PhysicalPosition<f64>) {
         self.cursor = Some(position);
         if self.question.is_open() {
             if let Some((x, y)) = self.question_point(position) {
                 self.question.hover(x, y);
             }
-        } else if self.menu.is_open()
-            && let Some((x, y)) = self.paper_point(position)
-        {
-            self.menu.hover(x, y);
+        } else if self.menu.is_open() {
+            if let Some((x, y)) = self.paper_point(position) {
+                self.menu.hover(x, y);
+            }
+        } else if let Some((x, y)) = self.pond_point(position) {
+            self.title.hover(x, y);
         }
     }
 
@@ -266,17 +335,22 @@ impl App {
             let answer = self.cursor.and_then(|position| self.question_point(position));
             let answer = answer.and_then(|(x, y)| self.question.tap(x, y));
             self.answered(event_loop, answer);
-        } else if self.menu.is_open()
-            && let Some((x, y)) = self.cursor.and_then(|position| self.paper_point(position))
+        } else if self.menu.is_open() {
+            if let Some((x, y)) = self.cursor.and_then(|position| self.paper_point(position)) {
+                let outcome = self.menu.tap(x, y);
+                self.menu_outcome(outcome);
+            }
+        } else if let Some(choice) =
+            self.cursor.and_then(|position| self.pond_point(position)).and_then(|(x, y)| self.title.tap(x, y))
         {
-            let outcome = self.menu.tap(x, y);
-            self.menu_outcome(outcome);
+            self.chosen(choice);
         }
     }
 
     /// A finger on the screen (ADR 0019, ADR 0020). With the question asked the taps answer it, and
-    /// with the menu open they go to the menu, at the point where the finger was lifted. Otherwise,
-    /// while paused a tap resumes, and during a game the gestures press the buttons.
+    /// with the menu open, or on the title screen, they go to the menu or to the petals, at the
+    /// point where the finger was lifted. Otherwise, while paused a tap resumes, and during a game
+    /// the gestures press the buttons.
     fn touch(&mut self, event_loop: &ActiveEventLoop, touch: &Touch) {
         let Some(window) = &self.window else { return };
         let size = window.inner_size();
@@ -299,6 +373,13 @@ impl App {
                     let outcome = self.menu.tap(x, y);
                     self.menu_outcome(outcome);
                 }
+            } else if self.title.is_shown() {
+                if gesture == Gesture::Tap
+                    && let Some(choice) =
+                        self.pond_point(touch.location).and_then(|(x, y)| self.title.tap(x, y))
+                {
+                    self.chosen(choice);
+                }
             } else if !self.session.is_paused() {
                 self.touch.play(gesture);
             } else if matches!(gesture, Gesture::Tap | Gesture::TwoFingerTap) {
@@ -308,9 +389,10 @@ impl App {
     }
 
     /// A finger held still for long opens the menu, like Esc: during a game the two-finger tap
-    /// rotates backwards, so the menu needs a gesture the game does not use (ADR 0020).
+    /// rotates backwards, so the menu needs a gesture the game does not use (ADR 0020). On the
+    /// title screen the menu is the Settings petal.
     fn hold(&mut self) {
-        if self.touch.hold() && !self.menu.is_open() && !self.question.is_open() {
+        if self.touch.hold() && !self.menu.is_open() && !self.question.is_open() && !self.title.is_shown() {
             self.open_menu();
             self.touch.release();
         }
@@ -338,7 +420,17 @@ impl App {
         self.menu.advance(elapsed);
         self.question.advance(elapsed);
         self.hold();
-        if self.focused {
+        if let Some(window) = &self.window {
+            let size = window.inner_size();
+            self.title.set_stage(Stage::new(size.width, size.height));
+        }
+        // The pond has faded into the garden: the game starts.
+        if self.title.advance(elapsed) {
+            self.set_paused(false);
+        }
+        // Behind the title screen the game waits still: the garden does not dim, and it shows as
+        // it is when the pond fades.
+        if self.focused && !self.title.is_shown() {
             // While paused, wherever the pause comes from, the gestures hold nothing for the resume.
             if self.session.is_paused() {
                 self.touch.release();
@@ -358,8 +450,9 @@ impl App {
         }
         if let (Some(window), Some(renderer)) = (&self.window, &mut self.renderer) {
             window.pre_present_notify();
-            let scrolls = (self.menu.view(), self.question.view());
-            renderer.render_with(&self.session.scene(), (scrolls.0.as_ref(), scrolls.1.as_ref()), elapsed);
+            let (pond, scrolls) = (self.title.view(), (self.menu.view(), self.question.view()));
+            let scrolls = (scrolls.0.as_ref(), scrolls.1.as_ref());
+            renderer.render_pond(&self.session.scene(), pond.as_ref(), scrolls, elapsed);
             window.request_redraw();
         }
     }
@@ -447,6 +540,12 @@ impl ApplicationHandler<Ready> for App {
                 if self.menu.is_open() {
                     if pressed {
                         self.menu_key(key);
+                    }
+                    return;
+                }
+                if self.title.is_shown() {
+                    if pressed {
+                        self.title_key(key);
                     }
                     return;
                 }

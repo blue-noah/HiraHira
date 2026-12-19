@@ -28,3 +28,4 @@
 | [0024](0024-amiga.md) | Amiga 1200: Rust with system calls, 640×512 interlaced at 64 colours with the copper, Copperline |
 | [0025](0025-shared-choreography.md) | A shared choreography, without floating point, and the reference games |
 | [0026](0026-quit-key.md) | Q asks before quitting |
+| [0028](0028-title-screen-pond.md) | The title screen: the pond |

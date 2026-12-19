@@ -3,7 +3,7 @@
 use core::fmt;
 use core::time::Duration;
 
-use hirahira_game::Scene;
+use hirahira_game::{PondView, Scene};
 use hirahira_garden::Season;
 
 use crate::backdrop::Backdrops;
@@ -13,6 +13,7 @@ use crate::ink::Stroke;
 use crate::layout::Layout;
 use crate::mount::Ornament;
 use crate::painting::{Image, Painting};
+use crate::pond::Figure;
 #[cfg(not(target_arch = "wasm32"))]
 use crate::qoi;
 use crate::rig::{Form, Rigs};
@@ -27,6 +28,8 @@ const INITIAL_PETALS: usize = 4096;
 const INITIAL_ORNAMENTS: usize = 16;
 /// The letters the buffer holds at the start; it grows if needed.
 const INITIAL_PRINTS: usize = 128;
+/// The figures of the pond the buffer holds at the start; it grows if needed.
+const INITIAL_FIGURES: usize = 64;
 
 /// The drawing cannot be prepared.
 #[derive(Debug)]
@@ -95,6 +98,7 @@ struct Painter {
     petals: Petals,
     ornaments: Ornaments,
     prints: Prints,
+    figures: Figures,
     /// The flowers' rigs: the catalogue's, except in the tools.
     rigs: Rigs,
 }
@@ -108,6 +112,15 @@ struct Prints {
     indices: wgpu::Buffer,
     /// The indices of each glyph, in the font's order.
     ranges: Vec<core::ops::Range<u32>>,
+    instances: wgpu::Buffer,
+    bytes: Vec<u8>,
+}
+
+/// The pipeline of the pond of the title screen (ADR 0028), with its buffer: uses the brush stroke
+/// texture for the grain.
+#[derive(Debug)]
+struct Figures {
+    pipeline: wgpu::RenderPipeline,
     instances: wgpu::Buffer,
     bytes: Vec<u8>,
 }
@@ -204,6 +217,18 @@ impl Renderer {
     /// Draws the scene with the menu and the question before quitting hung in front, if there are,
     /// and presents it.
     pub fn render_with(&mut self, scene: &Scene, scrolls: Scrolls<'_>, elapsed: Duration) {
+        self.render_pond(scene, None, scrolls, elapsed);
+    }
+
+    /// Draws the scene with the title screen's pond in front of it, if it is shown, and the
+    /// scrolls in front of everything, and presents it (ADR 0028).
+    pub fn render_pond(
+        &mut self,
+        scene: &Scene,
+        pond: Option<&PondView>,
+        scrolls: Scrolls<'_>,
+        elapsed: Duration,
+    ) {
         self.painter.backdrops.advance(elapsed);
         self.painter.backdrops.look(&scene.background);
         let texture = match self.surface.get_current_texture() {
@@ -220,7 +245,7 @@ impl Renderer {
             _ => return,
         };
         let view = texture.texture.create_view(&wgpu::TextureViewDescriptor::default());
-        self.painter.paint(scene, scrolls, &view, self.config.width, self.config.height);
+        self.painter.paint(scene, pond, scrolls, &view, self.config.width, self.config.height);
         self.painter.queue.present(texture);
     }
 }
@@ -246,22 +271,67 @@ pub fn snapshot_with(scene: &Scene, scrolls: Scrolls<'_>, width: u32, height: u3
     snapshot_in((&crate::bundled::Bundled, crate::rig::catalogue), scene, scrolls, width, height)
 }
 
-/// Like [`snapshot_with`], with the paintings of `gallery` instead of those bundled with the
-/// program and the flowers drawn with the rigs of `rigs` instead of the catalogue's: for example
-/// on a solid colour, to lift the flowers off the backdrop, and simplified for the Amiga's small
-/// cells (the `amiga` example).
+/// Like [`snapshot_with`], with the title screen's pond in front of the scene, if it is shown
+/// (ADR 0028).
 ///
 /// # Errors
 ///
 /// See [`Error`].
 #[cfg(not(target_arch = "wasm32"))]
-pub fn snapshot_in<G: crate::painting::Gallery<Error = Error>>(
-    (gallery, rigs): (&G, Rigs),
+pub fn snapshot_pond(
     scene: &Scene,
+    pond: Option<&PondView>,
     scrolls: Scrolls<'_>,
     width: u32,
     height: u32,
 ) -> Result<Vec<u8>, Error> {
+    let (painter, target) = offscreen((&crate::bundled::Bundled, crate::rig::catalogue), width, height)?;
+    let mut painter = painter;
+    painter.paint(
+        scene,
+        pond,
+        scrolls,
+        &target.create_view(&wgpu::TextureViewDescriptor::default()),
+        width,
+        height,
+    );
+    read_back(&painter, &target, width, height)
+}
+
+/// How long the GPU takes to draw each of the `ponds` in turn in front of the scene, at `width` ×
+/// `height` pixels, waiting for every frame to be finished: to measure the cost of the title
+/// screen. Returns the time of every frame, the first one, which prepares the pipelines, included.
+///
+/// # Errors
+///
+/// See [`Error`].
+#[cfg(not(target_arch = "wasm32"))]
+pub fn time_ponds(
+    scene: &Scene,
+    ponds: &[PondView],
+    width: u32,
+    height: u32,
+) -> Result<Vec<Duration>, Error> {
+    let (mut painter, target) = offscreen((&crate::bundled::Bundled, crate::rig::catalogue), width, height)?;
+    let view = target.create_view(&wgpu::TextureViewDescriptor::default());
+    let mut times = Vec::with_capacity(ponds.len());
+    for pond in ponds {
+        let start = std::time::Instant::now();
+        painter.paint(scene, Some(pond), (None, None), &view, width, height);
+        let _ = painter.device.poll(wgpu::PollType::Wait { submission_index: None, timeout: None });
+        times.push(start.elapsed());
+    }
+    Ok(times)
+}
+
+/// A painter with every painting of `gallery` hung, and a texture of `width` × `height` pixels to
+/// paint in and read back.
+#[cfg(not(target_arch = "wasm32"))]
+fn offscreen<G: crate::painting::Gallery<Error = Error>>(
+    (gallery, rigs): (&G, Rigs),
+    width: u32,
+    height: u32,
+) -> Result<(Painter, wgpu::Texture), Error> {
     use crate::block_on::block_on;
     use crate::painting::hang_everything;
 
@@ -281,10 +351,9 @@ pub fn snapshot_in<G: crate::painting::Gallery<Error = Error>>(
     if let Some(error) = broken {
         return Err(error);
     }
-    let size = wgpu::Extent3d { width, height, depth_or_array_layers: 1 };
     let target = painter.device.create_texture(&wgpu::TextureDescriptor {
         label: Some("snapshot"),
-        size,
+        size: wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
         mip_level_count: 1,
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
@@ -293,13 +362,13 @@ pub fn snapshot_in<G: crate::painting::Gallery<Error = Error>>(
         view_formats: &[],
         texture_binding_view_dimension: None,
     });
-    painter.paint(
-        scene,
-        scrolls,
-        &target.create_view(&wgpu::TextureViewDescriptor::default()),
-        width,
-        height,
-    );
+    Ok((painter, target))
+}
+
+/// The pixels painted in `target`, row after row, in RGBA.
+#[cfg(not(target_arch = "wasm32"))]
+fn read_back(painter: &Painter, target: &wgpu::Texture, width: u32, height: u32) -> Result<Vec<u8>, Error> {
+    let size = wgpu::Extent3d { width, height, depth_or_array_layers: 1 };
     let row = (4 * width).next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
     let readback = painter.device.create_buffer(&wgpu::BufferDescriptor {
         label: Some("readback"),
@@ -325,6 +394,34 @@ pub fn snapshot_in<G: crate::painting::Gallery<Error = Error>>(
         pixels.extend_from_slice(&line[..(4 * width) as usize]);
     }
     Ok(pixels)
+}
+
+/// Like [`snapshot_with`], with the paintings of `gallery` instead of those bundled with the
+/// program and the flowers drawn with the rigs of `rigs` instead of the catalogue's: for example
+/// on a solid colour, to lift the flowers off the backdrop, and simplified for the Amiga's small
+/// cells (the `amiga` example).
+///
+/// # Errors
+///
+/// See [`Error`].
+#[cfg(not(target_arch = "wasm32"))]
+pub fn snapshot_in<G: crate::painting::Gallery<Error = Error>>(
+    drawn: (&G, Rigs),
+    scene: &Scene,
+    scrolls: Scrolls<'_>,
+    width: u32,
+    height: u32,
+) -> Result<Vec<u8>, Error> {
+    let (mut painter, target) = offscreen(drawn, width, height)?;
+    painter.paint(
+        scene,
+        None,
+        scrolls,
+        &target.create_view(&wgpu::TextureViewDescriptor::default()),
+        width,
+        height,
+    );
+    read_back(&painter, &target, width, height)
 }
 
 impl Painter {
@@ -405,6 +502,7 @@ impl Painter {
         let petals = Petals::new(&device, &queue, &layout, (format, rigs));
         let ornaments = Ornaments::new(&device, &layout, format);
         let prints = Prints::new(&device, &queue, &layout, format);
+        let figures = Figures::new(&device, &layout, format);
         Self {
             device,
             queue,
@@ -419,6 +517,7 @@ impl Painter {
             petals,
             ornaments,
             prints,
+            figures,
             rigs,
         }
     }
@@ -437,13 +536,14 @@ impl Painter {
     fn paint(
         &mut self,
         scene: &Scene,
+        pond: Option<&PondView>,
         scrolls: Scrolls<'_>,
         view: &wgpu::TextureView,
         width: u32,
         height: u32,
     ) {
         let layout = Layout::new(width, height);
-        let frame = Frame::with_rigs(scene, &layout, &self.backdrops, scrolls, self.rigs);
+        let frame = Frame::with_pond(scene, &layout, &self.backdrops, pond, scrolls, self.rigs);
         self.upload_instances(&frame);
         let mut encoder = self.device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
         {
@@ -513,6 +613,12 @@ impl Painter {
                         pass.set_bind_group(0, &self.petals.brush, &[]);
                         pass.draw_indexed(prints.ranges[glyph].clone(), 0, batch.instances.clone());
                     }
+                    Draw::Figures => {
+                        pass.set_pipeline(&self.figures.pipeline);
+                        pass.set_vertex_buffer(0, self.figures.instances.slice(..));
+                        pass.set_bind_group(0, &self.petals.brush, &[]);
+                        pass.draw(0..4, batch.instances.clone());
+                    }
                 }
             }
         }
@@ -562,6 +668,69 @@ impl Painter {
             prints.instances = instance_buffer(&self.device, needed.next_power_of_two(), Print::SIZE);
         }
         self.queue.write_buffer(&prints.instances, 0, &prints.bytes);
+
+        let figures = &mut self.figures;
+        figures.bytes.clear();
+        for figure in &frame.figures {
+            figure.write(&mut figures.bytes);
+        }
+        let needed = frame.figures.len();
+        if (needed * Figure::SIZE) as u64 > figures.instances.size() {
+            figures.instances = instance_buffer(&self.device, needed.next_power_of_two(), Figure::SIZE);
+        }
+        self.queue.write_buffer(&figures.instances, 0, &figures.bytes);
+    }
+}
+
+impl Figures {
+    fn new(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, format: wgpu::TextureFormat) -> Self {
+        let shader = device.create_shader_module(wgpu::include_wgsl!("pond.wgsl"));
+        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("pond"),
+            bind_group_layouts: &[Some(layout)],
+            immediate_size: 0,
+        });
+        let attributes = wgpu::vertex_attr_array![
+            0 => Float32x2, 1 => Float32x2, 2 => Float32x2, 3 => Float32x2, 4 => Float32x2,
+            5 => Float32x4, 6 => Float32x4, 7 => Float32x4, 8 => Uint32
+        ];
+        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("pond"),
+            layout: Some(&pipeline_layout),
+            vertex: wgpu::VertexState {
+                module: &shader,
+                entry_point: Some("vertex_main"),
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+                buffers: &[Some(wgpu::VertexBufferLayout {
+                    array_stride: Figure::SIZE as u64,
+                    step_mode: wgpu::VertexStepMode::Instance,
+                    attributes: &attributes,
+                })],
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &shader,
+                entry_point: Some("fragment_main"),
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format,
+                    blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+            }),
+            primitive: wgpu::PrimitiveState {
+                topology: wgpu::PrimitiveTopology::TriangleStrip,
+                ..Default::default()
+            },
+            depth_stencil: None,
+            multisample: wgpu::MultisampleState::default(),
+            multiview_mask: None,
+            cache: None,
+        });
+        Self {
+            pipeline,
+            instances: instance_buffer(device, INITIAL_FIGURES, Figure::SIZE),
+            bytes: Vec::new(),
+        }
     }
 }
 

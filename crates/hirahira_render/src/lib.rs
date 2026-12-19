@@ -1,7 +1,8 @@
 //! HiraHira's drawing with wgpu: an adapter that turns a [`Scene`] into pixels (ADR 0002).
 //!
 //! The pure part (layout, quads, digits, QOI, image rigs, ghosts, tessellator, brush strokes,
-//! scroll and tablet, menu, text letters, arrival order and backdrop fading) is tested; the part
+//! scroll and tablet, menu, text letters, the pond of the title screen, arrival order and backdrop
+//! fading) is tested; the part
 //! that talks to the GPU lives in [`gpu`] and is checked by playing and with the `snapshot`
 //! example.
 //!
@@ -27,6 +28,7 @@ mod layout;
 mod menu;
 mod mount;
 mod painting;
+mod pond;
 #[cfg(not(target_arch = "wasm32"))]
 mod qoi;
 mod rig;
@@ -40,11 +42,12 @@ pub use bundled::Bundled;
 pub use frame::{Batch, Draw, Frame, Instance, Petal, Print, Scrolls, Texture};
 pub use gpu::{Error, Renderer};
 #[cfg(not(target_arch = "wasm32"))]
-pub use gpu::{snapshot, snapshot_in, snapshot_with};
+pub use gpu::{snapshot, snapshot_in, snapshot_pond, snapshot_with, time_ponds};
 pub use ink::Stroke;
 pub use layout::{Layout, Rect};
 pub use menu::{Drawing, draw_question, paper_point, question_point};
 pub use mount::{Kind, Ornament};
 pub use painting::{Gallery, Image, Painting, hang_everything, hang_in_order, loading_order};
+pub use pond::{Drawing as PondDrawing, Figure, Motif, draw as draw_pond, seal_place};
 pub use rig::{Affine, Form, Look, Placed, Rigs, Shape, catalogue, look, petals};
 pub use text::{Align, GlyphVertex, Ink, Letter, Letters, Line};
