@@ -34,7 +34,7 @@ Measured with Lighthouse, mobile preset (simulated Moto G Power, slow 4G, 4× CP
 | P3 | Cumulative Layout Shift on every page | < 0.1 |
 | P4 | Total Blocking Time on every page | < 200 ms |
 | P5 | No render-blocking request: the CSS is inline, the only script on `/` is inline and small | 0 render-blocking resources |
-| P6 | HTML of `/`, uncompressed | ≤ 60 KB |
+| P6 | HTML of `/`, with its inline CSS and the 24 blossom cards: compressed with brotli, as Pages serves it, and uncompressed | ≤ 20 KB brotli, ≤ 80 KB uncompressed |
 | P7 | Fonts: one file, the Latin subset of EB Garamond Regular, WOFF2 | ≤ 40 KB |
 | P8 | Blossom images: vector, from the game's rigs | ≤ 8 KB each, ≤ 120 KB for all 24 |
 | P9 | The season paintings come in two widths and the browser picks one (`srcset`, `sizes`) | 480 and 960 px wide |

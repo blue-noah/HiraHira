@@ -20,6 +20,8 @@ const TOKENS: &str = include_str!("../templates/tokens.css");
 const SITE: &str = include_str!("../templates/site.css");
 const HEADER: &str = include_str!("../templates/header.html");
 const FOOTER: &str = include_str!("../templates/footer.html");
+/// The cross-document view transition, inline in every page's `<head>`.
+const VIEW_TRANSITION: &str = include_str!("../templates/view-transition.html");
 
 /// The stylesheet with every line indented for the `<style>` element of the page.
 fn style(sheets: &[&str]) -> String {
@@ -175,7 +177,7 @@ fn season_figures(addresses: &impl Addresses) -> String {
             let note = notes::season(season.name).expect("every season has its note");
             let [small, large] = season_images(season).map(|path| addresses.address(&path));
             format!(
-                "        <figure><img src=\"{large}\" srcset=\"{small} 480w, {large} 960w\" sizes=\"(max-width: 600px) calc(100vw - 2.5rem), (max-width: 1160px) calc(50vw - 2rem), 270px\" width=\"960\" height=\"640\" loading=\"lazy\" alt=\"{}\"><figcaption><strong>{} · <span lang=\"ja\">{}</span> {}</strong>{}</figcaption></figure>",
+                "        <figure class=\"rise\"><img src=\"{large}\" srcset=\"{small} 480w, {large} 960w\" sizes=\"(max-width: 600px) calc(100vw - 2.5rem), (max-width: 1160px) calc(50vw - 2rem), 270px\" width=\"960\" height=\"640\" loading=\"lazy\" alt=\"{}\"><figcaption><strong>{} · <span lang=\"ja\">{}</span> {}</strong>{}</figcaption></figure>",
                 escape(note.picture),
                 season.name,
                 note.kanji,
@@ -187,7 +189,7 @@ fn season_figures(addresses: &impl Addresses) -> String {
         .join("\n")
 }
 
-/// The blossoms of every season, as cards.
+/// The blossoms of every season: a button for each, which opens its card as a native popover.
 fn season_blossoms(addresses: &impl Addresses) -> String {
     seasons()
         .iter()
@@ -198,24 +200,35 @@ fn season_blossoms(addresses: &impl Addresses) -> String {
                 .iter()
                 .map(|flower| {
                     let about = notes::flower(flower.name).expect("every blossom has its note");
+                    let id = format!("blossom-{}", slug(flower.name));
+                    let picture = addresses.address(&blossom_file(flower));
+                    let name = capitalised(flower.name);
                     format!(
-                        "          <article class=\"flower\">
-            <img src=\"{}\" width=\"104\" height=\"104\" loading=\"lazy\" alt=\"{}\">
-            <div>
-              <h4>{} <span class=\"kanji\" lang=\"ja\">{}</span></h4>
-              <p class=\"en\">{} · {}</p>
-              <span class=\"bloom\">{}</span>
-              <p>{}</p>
-            </div>
-          </article>",
-                        addresses.address(&blossom_file(flower)),
-                        escape(about.picture),
-                        capitalised(flower.name),
-                        about.kanji,
-                        escape(&capitalised(flower.common)),
-                        species(flower.species),
-                        about.months,
-                        about.about
+                        "          <li class=\"rise\">
+            <button type=\"button\" class=\"blossom\" popovertarget=\"{id}\">
+              <img src=\"{picture}\" width=\"88\" height=\"88\" loading=\"lazy\" alt=\"\">
+              <span class=\"name\">{name}</span>
+              <span class=\"kanji\" lang=\"ja\">{kanji}</span>
+            </button>
+            <article id=\"{id}\" class=\"blossom-card\" popover aria-labelledby=\"{id}-name\">
+              <div class=\"card\">
+                <img src=\"{picture}\" width=\"120\" height=\"120\" loading=\"lazy\" alt=\"{alt}\">
+                <div>
+                  <h4 id=\"{id}-name\">{name} <span class=\"kanji\" lang=\"ja\">{kanji}</span></h4>
+                  <p class=\"en\">{common} · {species}</p>
+                  <span class=\"bloom\">{months}</span>
+                  <p>{about}</p>
+                </div>
+              </div>
+              <button type=\"button\" class=\"close\" popovertarget=\"{id}\" popovertargetaction=\"hide\" aria-label=\"Close {name}\">×</button>
+            </article>
+          </li>",
+                        kanji = about.kanji,
+                        alt = escape(about.picture),
+                        common = escape(&capitalised(flower.common)),
+                        species = species(flower.species),
+                        months = about.months,
+                        about = about.about
                     )
                 })
                 .collect::<Vec<_>>()
@@ -226,9 +239,9 @@ fn season_blossoms(addresses: &impl Addresses) -> String {
           <h3>{}</h3><span class=\"jp\" lang=\"ja\">{}</span>
           <p>{}</p>
         </div>
-        <div class=\"flowers\">
+        <ul class=\"blossoms\">
 {cards}
-        </div>
+        </ul>
       </div>",
                 season.name.to_ascii_lowercase(),
                 season.name,
@@ -284,6 +297,7 @@ pub fn index(addresses: &impl Addresses) -> String {
         include_str!("../templates/index.html"),
         &[
             ("css", &css),
+            ("view_transition", VIEW_TRANSITION),
             ("header", header.trim_end()),
             ("footer", FOOTER.trim_end()),
             ("og_image", &addresses.address(OG_IMAGE)),
@@ -330,7 +344,13 @@ pub fn play(addresses: &impl Addresses) -> String {
     let css = style(&[&tokens(addresses), include_str!("../templates/play.css")]);
     fill(
         include_str!("../templates/play.html"),
-        &[("css", &css), ("hint", &hint), ("gestures", &gestures), ("gestures_label", &label)],
+        &[
+            ("css", &css),
+            ("view_transition", VIEW_TRANSITION),
+            ("hint", &hint),
+            ("gestures", &gestures),
+            ("gestures_label", &label),
+        ],
     )
 }
 
@@ -355,7 +375,8 @@ mod tests {
             assert!(page.contains(&format!("src=\"/{}\"", blossom_file(flower))), "{}", flower.name);
             assert!(page.contains(note.kanji) && page.contains(&capitalised(flower.name)), "{}", flower.name);
         }
-        assert_eq!(page.matches("<article class=\"flower\">").count(), 24);
+        assert_eq!(page.matches("class=\"blossom\" popovertarget=").count(), 24);
+        assert_eq!(page.matches("class=\"blossom-card\" popover ").count(), 24);
     }
 
     #[test]
