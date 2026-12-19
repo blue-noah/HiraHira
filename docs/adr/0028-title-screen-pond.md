@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted on 19 December 2026, on macOS and in the browser. The Amiga 1200 keeps opening on the game for now: see the last section.
+Accepted on 19 December 2026, on macOS and in the browser. The Amiga 1200 keeps opening on the game for now: see the last section. ADR 0029 gives the pond its sounds.
 
 ## Context
 

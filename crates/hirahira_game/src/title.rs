@@ -612,6 +612,27 @@ pub struct Floater {
     pub ink: f32,
 }
 
+/// Something that happened on the title screen, for the sounds of the pond (ADR 0029).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum TitleEvent {
+    /// Another petal has become the chosen one.
+    Chosen(Choice),
+    /// The chosen petal has been confirmed.
+    Confirmed(Choice),
+    /// The settings have unrolled in front of the pond.
+    SettingsOpened,
+    /// Back from the settings to the pond.
+    SettingsClosed,
+    /// The game is starting: the pond fades into the garden.
+    Leaving,
+    /// A small petal has touched the water, at `pan` across the window: -1 at the left edge, 1 at
+    /// the right one.
+    Splash {
+        /// Where across the window, from -1 to 1.
+        pan: f32,
+    },
+}
+
 /// What to draw of the pond in a frame, in pond units.
 #[derive(Clone, Debug, PartialEq)]
 pub struct PondView {
@@ -718,6 +739,10 @@ pub struct Title {
     nudges: [Option<Nudge>; 3],
     /// How dimmed the pond is behind the settings.
     veil: f32,
+    /// What has happened since the app last took the events.
+    events: Vec<TitleEvent>,
+    /// The last cycle in which each small petal touched the water.
+    splashed: [u32; DRIFTS as usize],
 }
 
 /// The guide is steered in steps of this many seconds.
@@ -826,7 +851,19 @@ impl Title {
             rings: (first.x, first.y),
             nudges: [None; 3],
             veil: 0.0,
+            events: Vec::new(),
+            splashed: [0; DRIFTS as usize],
         }
+        .with_landed_petals()
+    }
+
+    /// The small petals already on the water when the pond opens have touched it before: they make
+    /// no splash.
+    fn with_landed_petals(mut self) -> Self {
+        for index in 0..DRIFTS {
+            self.splashed[usize::from(index)] = self.cycle(index).2;
+        }
+        self
     }
 
     /// The window has a new size: the layout follows it, and the koi stay where they are in the
@@ -911,6 +948,7 @@ impl Title {
     pub fn back(&mut self) {
         if self.phase == Phase::Settings {
             self.phase = Phase::Pond;
+            self.events.push(TitleEvent::SettingsClosed);
         }
     }
 
@@ -918,7 +956,14 @@ impl Title {
     pub fn leave(&mut self) {
         if matches!(self.phase, Phase::Pond | Phase::Settings) {
             self.phase = Phase::Leaving(0.0);
+            self.events.push(TitleEvent::Leaving);
         }
+    }
+
+    /// What has happened since the last call, in order: the choices, the confirmations, the
+    /// settings, the start of the game and the petals that touched the water.
+    pub fn take_events(&mut self) -> Vec<TitleEvent> {
+        core::mem::take(&mut self.events)
     }
 
     /// Lets `elapsed` of real time pass. True at the moment the transition into the game ends.
@@ -942,6 +987,7 @@ impl Title {
             self.pending -= STEP;
             self.time += STEP;
             self.steer();
+            self.splashes();
         }
         if let Phase::Leaving(since) = self.phase {
             let since = since + seconds;
@@ -993,17 +1039,52 @@ impl Title {
         if choice != self.choice {
             self.choice = choice;
             self.guide.approaching = true;
+            self.events.push(TitleEvent::Chosen(choice));
         }
     }
 
     /// Confirms the chosen petal.
     fn confirm(&mut self) -> Choice {
+        self.events.push(TitleEvent::Confirmed(self.choice));
         match self.choice {
-            Choice::Play => self.phase = Phase::Leaving(0.0),
-            Choice::Settings => self.phase = Phase::Settings,
+            Choice::Play => self.leave(),
+            Choice::Settings => {
+                self.phase = Phase::Settings;
+                self.events.push(TitleEvent::SettingsOpened);
+            }
             Choice::Quit => {}
         }
         self.choice
+    }
+
+    /// The small petals that have touched the water since the last fixed step, as events: the
+    /// moment their splash of rings begins. Each cycle of a petal touches the water once at most.
+    fn splashes(&mut self) {
+        for index in 0..DRIFTS {
+            let (period, age, cycle) = self.cycle(index);
+            let slot = usize::from(index);
+            if age < FALL_SECONDS || self.splashed[slot] == cycle {
+                continue;
+            }
+            self.splashed[slot] = cycle;
+            let seed = drift_seed(index, cycle);
+            let direction = TAU * hash(seed + 2);
+            if let Some((x, _)) = self.landing(seed, direction, DRIFT_SPEED * self.plan.scale * period) {
+                let pan = (x / self.stage.half_width()).clamp(-1.0, 1.0);
+                self.events.push(TitleEvent::Splash { pan });
+            }
+        }
+    }
+
+    /// Where the small petal `index` is in its cycles: the seconds of a cycle, its age in the
+    /// current one and which one it is.
+    fn cycle(&self, index: u8) -> (f32, f32, u32) {
+        let number = f32::from(index);
+        let period = DRIFT_PERIOD.0 + DRIFT_PERIOD.1 * number;
+        let clock = self.time + DRIFT_OFFSET.0 + DRIFT_OFFSET.1 * number;
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "a small count of cycles")]
+        let cycle = (clock / period).floor() as u32;
+        (period, clock.rem_euclid(period), cycle)
     }
 
     /// One fixed step of the guide: it aims at a point on a circle around the chosen petal, a
@@ -1121,12 +1202,8 @@ impl Title {
     /// drifts slowly, turning, and sinks at the end; in the next cycle it falls somewhere else.
     fn drift(&self, index: u8) -> (Drift, Vec<Ring>) {
         let number = f32::from(index);
-        let period = DRIFT_PERIOD.0 + DRIFT_PERIOD.1 * number;
-        let clock = self.time + DRIFT_OFFSET.0 + DRIFT_OFFSET.1 * number;
-        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "a small count of cycles")]
-        let cycle = (clock / period).floor() as u32;
-        let age = clock.rem_euclid(period);
-        let seed = u32::from(index) * 7919 + cycle * 104_729;
+        let (period, age, cycle) = self.cycle(index);
+        let seed = drift_seed(index, cycle);
         let scale = self.plan.scale;
         let size = (DRIFT_SIZE.0 + DRIFT_SIZE.1 * hash(seed + 1)) * scale;
         let direction = TAU * hash(seed + 2);
@@ -1219,6 +1296,11 @@ impl Title {
             ink: (1.0 - smoothstep(leaving / 0.25)) * (1.0 - 0.5 * self.veil),
         }
     }
+}
+
+/// The seed of cycle `cycle` of the small petal `index`: it says where the petal falls.
+fn drift_seed(index: u8, cycle: u32) -> u32 {
+    u32::from(index) * 7919 + cycle * 104_729
 }
 
 /// The smaller of `a` and `b`, with a soft passage `softness` wide: never larger than either.

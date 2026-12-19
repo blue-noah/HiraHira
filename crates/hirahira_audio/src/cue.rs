@@ -1,10 +1,11 @@
-//! What must sound: a game event becomes a sound cue.
+//! What must sound: a game event, or an event of the title screen, becomes a sound cue.
 
 use hirahira_core::Event;
+use hirahira_game::TitleEvent;
 use hirahira_garden::Sound;
 
 /// A cue for the synthesiser.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Cue {
     /// The pair has shifted.
     Shift,
@@ -18,8 +19,20 @@ pub enum Cue {
     Frost,
     /// The field is full: a gust sweeps it.
     Gust,
-    /// A season has begun: it sounds like this.
+    /// A season has begun: it sounds like this. On the pond it only changes the key of its music,
+    /// and of the game that will follow.
     Season(Sound),
+    /// Another petal of the title screen is chosen: a small drop, its pitch set by the petal,
+    /// counted from 0.
+    Choose(u8),
+    /// The chosen petal is confirmed: a koto note.
+    Confirm,
+    /// The scroll of the settings unrolls in front of the pond, or rolls up: paper rustles.
+    Rustle,
+    /// A small petal touches the water, at `pan` from -1, left, to 1, right: a light drop.
+    Splash(f32),
+    /// The game starts: the pond swells while it fades, and the season's music and ambience come in.
+    Leave,
 }
 
 impl Cue {
@@ -40,8 +53,23 @@ impl Cue {
     }
 }
 
+impl From<TitleEvent> for Cue {
+    /// The cue for an event of the title screen: every one has its sound.
+    fn from(event: TitleEvent) -> Self {
+        match event {
+            TitleEvent::Chosen(choice) => Self::Choose(u8::try_from(choice.index()).unwrap_or(u8::MAX)),
+            TitleEvent::Confirmed(_) => Self::Confirm,
+            TitleEvent::SettingsOpened | TitleEvent::SettingsClosed => Self::Rustle,
+            TitleEvent::Leaving => Self::Leave,
+            TitleEvent::Splash { pan } => Self::Splash(pan),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    use hirahira_game::Choice;
+
     use super::*;
 
     #[test]
@@ -60,6 +88,23 @@ mod tests {
         ];
         for (event, cue) in cases {
             assert_eq!(Cue::from_event(event, Sound::Autumn), cue, "{event:?}");
+        }
+    }
+
+    #[test]
+    fn every_event_of_the_title_screen_has_its_cue() {
+        let cases = [
+            (TitleEvent::Chosen(Choice::Play), Cue::Choose(0)),
+            (TitleEvent::Chosen(Choice::Quit), Cue::Choose(2)),
+            (TitleEvent::Confirmed(Choice::Settings), Cue::Confirm),
+            (TitleEvent::Confirmed(Choice::Play), Cue::Confirm),
+            (TitleEvent::SettingsOpened, Cue::Rustle),
+            (TitleEvent::SettingsClosed, Cue::Rustle),
+            (TitleEvent::Leaving, Cue::Leave),
+            (TitleEvent::Splash { pan: -0.4 }, Cue::Splash(-0.4)),
+        ];
+        for (event, cue) in cases {
+            assert_eq!(Cue::from(event), cue, "{event:?}");
         }
     }
 }

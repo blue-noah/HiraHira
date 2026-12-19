@@ -10,6 +10,7 @@ rust-version.workspace = true
 [dependencies]
 hirahira_core.workspace = true
 hirahira_garden.workspace = true
+hirahira_game.workspace = true
 cpal = { version = "0.18.2", default-features = false }
 
 # On the web the audio goes through Web Audio.

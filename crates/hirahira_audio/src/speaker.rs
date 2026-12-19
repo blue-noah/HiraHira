@@ -8,7 +8,7 @@ use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use hirahira_garden::Sound;
 
 use crate::cue::Cue;
-use crate::synth::Synth;
+use crate::synth::{Place, Synth};
 
 /// The audio does not start.
 #[derive(Debug)]
@@ -52,12 +52,13 @@ impl fmt::Debug for Speaker {
 }
 
 impl Speaker {
-    /// Opens the default audio output and starts playing the music of season `season`.
+    /// Opens the default audio output and starts playing in `place`: the pond of the title screen
+    /// or the garden of the game, in season `season`.
     ///
     /// # Errors
     ///
     /// See [`Error`].
-    pub fn start(seed: u32, season: Sound) -> Result<Self, Error> {
+    pub fn start(seed: u32, season: Sound, place: Place) -> Result<Self, Error> {
         let device = cpal::default_host().default_output_device().ok_or(Error::NoDevice)?;
         let supported = device.default_output_config().map_err(Error::Backend)?;
         if supported.sample_format() != cpal::SampleFormat::F32 {
@@ -65,7 +66,7 @@ impl Speaker {
         }
         let config = supported.config();
         let channels = usize::from(config.channels);
-        let mut synth = Synth::new(config.sample_rate, seed, season);
+        let mut synth = Synth::new(config.sample_rate, seed, season).at(place);
         let (commands, received): (Sender<Command>, Receiver<Command>) = channel();
         let stream = device
             .build_output_stream(

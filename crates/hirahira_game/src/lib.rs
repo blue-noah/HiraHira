@@ -21,6 +21,7 @@ pub use scene::{Background, Bloom, Image, Morph, Scene, Sprite, Tint};
 pub use session::{Session, TICK, TICKS_PER_SECOND};
 pub use settings::{Pace, Settings, SettingsStore};
 pub use title::{
-    Breed, Choice, Drift, Fish, Floater, Lotus, Pad, Plan, PondView, Ring, Slot, Stage, Title, Words,
+    Breed, Choice, Drift, Fish, Floater, Lotus, Pad, Plan, PondView, Ring, Slot, Stage, Title, TitleEvent,
+    Words,
 };
 pub use touch_pad::TouchPad;
