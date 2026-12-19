@@ -21,7 +21,9 @@
 //!   each with its bank of 15 24-bit colours and the planar frames, packed ([`banks`]);
 //! - `extras.hhx`: the extras of the optional second disk, `HiraHira.ext` on the disk
 //!   `HiraHiraExtra`, with a table of contents by season and kind of section ([`extras`]): today the
-//!   sway frames of the falling pair, in the banks of the `.hhb` ([`banks::sway`]);
+//!   sway frames of the falling pair, in the banks of the `.hhb` ([`banks::sway`]), and the sounds;
+//! - `sounds.hha`: the music, the effects, the ambience and their instruments, played by Paula
+//!   ([`sounds`]), which go into `extras.hhx` whole;
 //! - `digits.hhs` and `.metrics`: the brushed score digits ([`digits`]);
 //! - `font-<size>.planes` and `.metrics`: EB Garamond in two sizes ([`font`]).
 //!
@@ -44,6 +46,7 @@ pub mod planar;
 pub mod quality;
 pub mod quantize;
 pub mod resample;
+pub mod sounds;
 
 use std::fmt;
 use std::path::{Path, PathBuf};
@@ -281,6 +284,9 @@ pub fn build(art: &Path, out: &Path, options: Options) -> Result<(), Error> {
             write(&out.join(name), &bytes)?;
         }
     }
+    let sounds = sounds::sounds().file;
+    write(&out.join("sounds.hha"), &sounds)?;
+    sections.push(extras::Section { season: 0, kind: extras::SOUNDS, base: 0, bytes: sounds });
     write(&out.join("extras.hhx"), &extras::encode(&sections))?;
     let height = layout::DIGIT_HEIGHT.cast_unsigned();
     let numbers = digits::sheet(height);

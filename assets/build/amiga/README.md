@@ -48,11 +48,12 @@ garden-spring -0.4
 | `mediterranean-spring.hhp` | 148 161 | 2.23 : 1 |
 | `blossoms-<season>.hhs`, four | 11 071–11 859, 45 566 in all | 5.7–6.1 : 1 |
 | `sprites-<season>.hhb`, four | 19 125–19 743, 77 407 in all | 2.0 : 1 |
-| `extras.hhx`, the sway frames of the four seasons | 188 408: sections of 46 191–48 366 | 1.6 : 1 |
+| `extras.hhx`, the sway frames of the four seasons and the sounds | 195 769: sections of 46 118–48 164, and 7 547 | 1.6 : 1 |
 | `digits.hhs` and `.metrics` | 620 and 60 | 12 : 1 |
+| `sounds.hha`, the music, the effects, the ambience and their instruments | 7 547: 12 424 unpacked, 5 844 of samples | 1.6 : 1 |
 | `font-12.planes` and `font-18.planes`, with the `.metrics` | 32 856 and 70 008, plus 800 | not compressed |
 
-A raw painting is 640 × 512 = 327 680 bytes. Paintings, flowers and digits make about 710 KB: with the executable they fit on an ADF (about 860 KB usable), the first disk, which plays alone. The sway frames, 188 312 bytes for the four seasons, would not fit as well: they are in `extras.hhx`, which goes on the optional second disk (`amiga/build/hirahira-extra.adf`, volume `HiraHiraExtra`, as `HiraHira.ext`), with about 690 KB left there for what comes next. The fonts, 104 KB in planes, are not loaded by the game: it carries only the card of the question before quitting, written with the 18-pixel one at compile time and packed in 2.9 KB (ADR 0026).
+A raw painting is 640 × 512 = 327 680 bytes. Paintings, flowers and digits make about 710 KB: with the executable they fit on an ADF (about 860 KB usable), the first disk, which plays alone. The sway frames, 188 312 bytes for the four seasons, would not fit as well: they are in `extras.hhx`, which goes on the optional second disk (`amiga/build/hirahira-extra.adf`, volume `HiraHiraExtra`, as `HiraHira.ext`), with about 690 KB left there for what comes next. The sounds, `sounds.hha`, go whole into `extras.hhx`, on the second disk (ADR 0031): the first disk has no room left for them. The fonts, 104 KB in planes, are not loaded by the game: it carries only the card of the question before quitting, written with the 18-pixel one at compile time and packed in 2.9 KB (ADR 0026).
 
 ## Screen and colours
 
@@ -142,11 +143,11 @@ All numbers are big-endian.
   |------|-----------|
   | 0 | `HHEX` |
   | 4 | u16: version, 1 |
-  | 6 | u16: the entries of the table, 4 today |
+  | 6 | u16: the entries of the table, 5 today |
   | 8 | the entries, 16 bytes each: u16 season (0 spring … 3 winter), u16 kind, u32 base, u32 offset of the section from the start of the file, u32 its length |
   | | the sections, one after the other, in the order of the table |
 
-  **The kinds**: 1 is the sway frames of the falling pair. A reader skips the kinds it does not know, so a new kind does not break the games already on the disks; the version changes only if the header or the entries change shape. **The base** is the 32-bit FNV-1a fingerprint of the file of the first disk the section was made for, for the sway frames the season's `.hhb`, whose banks give them their colours: the game compares it with the fingerprint of its own `.hhb`, taken when it is compiled, and a section made for other banks is not used.
+  **The kinds**: 1 is the sway frames of the falling pair, 2 the sounds, `sounds.hha` as it is, in a single entry with season 0 and base 0, as they were made for no file of the first disk. A reader skips the kinds it does not know, so a new kind does not break the games already on the disks; the version changes only if the header or the entries change shape. **The base** is the 32-bit FNV-1a fingerprint of the file of the first disk the section was made for, for the sway frames the season's `.hhb`, whose banks give them their colours: the game compares it with the fingerprint of its own `.hhb`, taken when it is compiled, and a section made for other banks is not used.
 
   The sway section, kind 1:
 
@@ -158,6 +159,18 @@ All numbers are big-endian.
   | 6 | u16: angles, 12 |
   | 8 | the angle of each, s16 degrees, positive clockwise on the screen like frames 4 and 5: −25, −20, −15, −10, −6, −3, 3, 6, 10, 15, 20, 25 |
   | 32 | flower after flower and angle after angle, a u16 length and the LZ stream of the frame, as in the `.hhb`; the frost's are empty |
+- `sounds.hha`: **the sounds** (`sounds.rs`, which describes the format in full; engine `amiga/hirahira-amiga/src/sound.rs`, ADR 0031), which go whole into `extras.hhx` as kind 2: u32 the bytes unpacked, then the LZ stream of the file.
+
+  | Byte | Content |
+  |------|-----------|
+  | 0 | `HHAU` |
+  | 4 | u16: version, 1 |
+  | 6 | u16: instruments |
+  | 8 | u32: where the samples start, and u32 their bytes |
+  | 16 | the instruments, 34 bytes each: u32 offset of the samples, u16 bytes of the longest loop, u8 variants (each half as long), u8 flags (1: the tremolo is a beating), u16 periods of the note in the loop, u16 vibrato depth and rate, u16 tremolo depth and rate, 7 u16 of pitch glide, u16 the shortest starting period |
+  | | the four seasons, 132 bytes each: tempo, beats per chord, melody chance and range, the MIDI note of 24 degrees and of the 4 chords' roots, the tone of the pads and of the melody, the offsets of 14 cue programs, the offset and bytes of the ambience tape |
+  | | the programs and the tapes: tones of 16 bytes (instrument, delay, attack, volume, hold, decay, frequency) |
+  | | the samples, signed 8-bit |
 - `digits.metrics`: like the font's (below), with first character `0`, ten characters, ten columns.
 - `font-<size>.planes` and `.metrics`: EB Garamond, printable ASCII, em of 12 and 18 pixels, ink in three tones on colours 0–2 (the 1/3 tone falls on the paper). The glyph of character `c` is in cell `c − 32` of a 16-column grid. The `.planes`, in 16-bit words: `HHPL`, version, width and height of the sheet, bytes per row of a plane (even), planes (8), width and height of a cell, columns and rows, zero; then the 8 planes from bit 0 and the mask. The `.metrics`: `HHFM`, version, first character (32), how many (95), width and height of the cell, columns (16), x of the pen in the cell, row of the baseline; then per character the advance in sixteenths of a pixel and the width of the ink. No kerning.
 
