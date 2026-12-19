@@ -12,10 +12,10 @@ fn advance(code: char) -> f32 {
 }
 
 #[test]
-fn the_font_knows_printable_ascii_and_the_two_angle_quotes_in_order() {
+fn the_font_knows_printable_ascii_the_middle_dot_and_the_two_angle_quotes_in_order() {
     let codes: Vec<char> = GLYPHS.iter().map(|glyph| glyph.code).collect();
     let mut expected: Vec<char> = (' '..='~').collect();
-    expected.extend(['\u{2039}', '\u{203a}']);
+    expected.extend(['\u{b7}', '\u{2039}', '\u{203a}']);
     assert_eq!(codes, expected);
     assert_eq!(glyph('A'), Some(33));
     assert_eq!(glyph('é'), None);

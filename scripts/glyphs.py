@@ -5,8 +5,8 @@
 """Regenerates the glyphs of the game's text from the font (ADR 0021).
 
 Reads `assets/fonts/EBGaramond-Regular.ttf` and writes `crates/hirahira_render/src/font.rs`: for
-every printable ASCII character, plus the two marks ‹ ›, the advance and the outlines as TrueType
-points (on the curve or control points), in font units; then the kerning pairs of the GPOS
+every printable ASCII character, plus the middle dot · and the two marks ‹ ›, the advance and the
+outlines as TrueType points (on the curve or control points), in font units; then the kerning pairs of the GPOS
 `kern` feature between these characters. The game does not read the font: it tessellates the
 outlines at startup.
 
@@ -28,8 +28,9 @@ from fontTools.ttLib import TTFont
 ROOT = Path(__file__).resolve().parent.parent
 FONT = ROOT / "assets/fonts/EBGaramond-Regular.ttf"
 OUT = ROOT / "crates/hirahira_render/src/font.rs"
-# Printable ASCII and the two single angle quotation marks, for the menu arrows.
-CHARACTERS = [chr(code) for code in range(0x20, 0x7F)] + ["‹", "›"]
+# Printable ASCII, the middle dot for the hint of the title screen, and the two single angle
+# quotation marks, for the menu arrows.
+CHARACTERS = [chr(code) for code in range(0x20, 0x7F)] + ["·", "‹", "›"]
 
 
 def contours(font: TTFont, name: str) -> list[list[tuple[bool, int, int]]]:
