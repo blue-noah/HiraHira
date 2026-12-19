@@ -14,8 +14,14 @@ pub enum Cue {
     Turn,
     /// The pair has landed.
     Land,
-    /// The wind carries a group away: the link of the chain, from 1.
-    Bloom(u8),
+    /// The wind carries a group away: one soft note for each blossom as it bursts, in the
+    /// cascade of the clear (ADR 0032).
+    Bloom {
+        /// The link of the chain, from 1.
+        chain: u8,
+        /// How many cells the gust carries away, blossoms and frost.
+        cells: u8,
+    },
     /// Buds with frost have arrived.
     Frost,
     /// The field is full: a gust sweeps it.
@@ -50,7 +56,9 @@ impl Cue {
             Event::PairShifted => Some(Self::Shift),
             Event::PairRotated => Some(Self::Turn),
             Event::PairLocked => Some(Self::Land),
-            Event::Cleared { chain, .. } => Some(Self::Bloom(chain)),
+            Event::Cleared { chain, blossoms, frost, .. } => {
+                Some(Self::Bloom { chain, cells: blossoms.saturating_add(frost) })
+            }
             Event::FrostDropped { .. } => Some(Self::Frost),
             Event::SeasonOver => Some(Self::Gust),
             Event::SeasonChanged => Some(Self::Season(season)),
@@ -101,7 +109,10 @@ mod tests {
             (Event::PairShifted, Some(Cue::Shift)),
             (Event::PairRotated, Some(Cue::Turn)),
             (Event::PairLocked, Some(Cue::Land)),
-            (Event::Cleared { chain: 3, blossoms: 4, frost: 0, points: 10 }, Some(Cue::Bloom(3))),
+            (
+                Event::Cleared { chain: 3, blossoms: 4, frost: 2, points: 10 },
+                Some(Cue::Bloom { chain: 3, cells: 6 }),
+            ),
             (Event::FrostDropped { count: 2 }, Some(Cue::Frost)),
             (Event::SeasonOver, Some(Cue::Gust)),
             (Event::SeasonChanged, Some(Cue::Season(Sound::Autumn))),

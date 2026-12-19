@@ -2,6 +2,8 @@
 //! and limits the volume. On the title screen it plays the pond instead of the music and the
 //! ambience, until the game starts and the one fades into the other (ADR 0029).
 
+use hirahira_core::Rules;
+use hirahira_game::GustPace;
 use hirahira_garden::Sound;
 
 use crate::ambience::Nature;
@@ -64,6 +66,13 @@ const MUSIC_AFTER: f32 = 1.0;
 /// The swell of the start: a soft chord and a breath of water that rise with the dissolve.
 const SWELL: Envelope = Envelope { attack: 0.9, hold: 0.3, decay: 0.5 };
 const SWELL_VOLUME: f32 = 0.026;
+
+/// The notes of a clear (ADR 0032): at most so many, never closer than so many ticks, as soft as
+/// this part of the season's bloom voicing, and spread so far across the stereo field.
+const BLOOM_NOTES: i32 = 4;
+const BLOOM_GAP_TICKS: u16 = 4;
+const BLOOM_SOFTER: f32 = 0.75;
+const BLOOM_PAN: f32 = 0.3;
 
 /// Where the player is: the music and the ambience depend on it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -175,18 +184,7 @@ impl Synth {
                 let (voicing, pitch) = sound.landing;
                 self.play(voiced(voicing, pitch, 0.0, 0.0));
             }
-            Cue::Bloom(chain) => {
-                // Each link of the chain climbs a little.
-                let start = 5 + 2 * i32::from(chain.clamp(1, 8) - 1);
-                for (index, pan) in [-0.3, 0.0, 0.3].into_iter().enumerate() {
-                    let offset = i32::try_from(index).unwrap_or(0);
-                    let delay = 0.09 * f32::from(u8::try_from(index).unwrap_or(0));
-                    self.play(voiced(sound.bloom, frequency(key.degree(start + offset)), pan, delay));
-                }
-                if sound.jingles {
-                    self.jingle(0.03, -0.4, 0.4);
-                }
-            }
+            Cue::Bloom { chain, cells } => self.bloom(chain, cells),
             Cue::Frost => {
                 for (index, degree) in [13, 15, 17].into_iter().enumerate() {
                     self.play(Note {
@@ -249,6 +247,32 @@ impl Synth {
                 envelope: Envelope::struck(LETTER_RING),
                 delay: 0.0,
             }),
+        }
+    }
+
+    /// The wind carries a group away: as each blossom bursts in the cascade (ADR 0032), a soft
+    /// note, each a step higher, from left to right. Each link of the chain climbs a little. Notes
+    /// closer than [`BLOOM_GAP_TICKS`] to the last one are not played, and no more than
+    /// [`BLOOM_NOTES`]: a large group never rattles.
+    fn bloom(&mut self, chain: u8, cells: u8) {
+        let sound = self.music.sound();
+        let start = 5 + 2 * i32::from(chain.clamp(1, 8) - 1);
+        let pace = GustPace::of(Rules::default().timing.clear_ticks);
+        let count = u16::from(cells.max(1));
+        let mut last: Option<u16> = None;
+        let mut notes = 0;
+        for (order, tick) in (0_u16..).zip(pace.moments(count)) {
+            if notes == BLOOM_NOTES || last.is_some_and(|last| tick < last + BLOOM_GAP_TICKS) {
+                continue;
+            }
+            last = Some(tick);
+            let pan = BLOOM_PAN * (2.0 * f32::from(order) / f32::from((count - 1).max(1)) - 1.0);
+            let note = voiced(sound.bloom, frequency(sound.key.degree(start + notes)), pan, seconds(tick));
+            self.play(Note { volume: note.volume * BLOOM_SOFTER, ..note });
+            notes += 1;
+        }
+        if sound.jingles {
+            self.jingle(0.03, -0.4, 0.4);
         }
     }
 
@@ -482,6 +506,11 @@ const fn voiced(voicing: Voicing, frequency: f32, pan: f32, delay: f32) -> Note 
     Note { timbre: voicing.timbre, frequency, volume: voicing.volume, pan, envelope: voicing.envelope, delay }
 }
 
+/// The seconds of `ticks` game ticks.
+fn seconds(ticks: u16) -> f32 {
+    f32::from(ticks) / 60.0
+}
+
 /// Saturates softly instead of clipping: stays between -1 and 1.
 fn soft_clip(sample: f32) -> f32 {
     let sample = sample.clamp(-3.0, 3.0);
@@ -528,8 +557,8 @@ mod tests {
             Cue::Shift,
             Cue::Turn,
             Cue::Land,
-            Cue::Bloom(1),
-            Cue::Bloom(9),
+            Cue::Bloom { chain: 1, cells: 4 },
+            Cue::Bloom { chain: 9, cells: 4 },
             Cue::Frost,
             Cue::Gust,
             Cue::Season(Sound::Winter),
@@ -547,11 +576,84 @@ mod tests {
     fn longer_chains_ring_higher() {
         let highest = |chain| {
             let mut synth = quiet();
-            synth.cue(Cue::Bloom(chain));
+            synth.cue(Cue::Bloom { chain, cells: 4 });
             synth.voices.iter().flatten().map(Voice::frequency).fold(0.0_f32, f32::max)
         };
         assert!(highest(2) > highest(1));
         assert!((highest(8) - highest(12)).abs() < 1e-3, "beyond the eighth link it climbs no further");
+    }
+
+    /// The notes of a clear of `cells` cells in spring, without bells: when each starts, in
+    /// seconds, its pitch and where it sits between the speakers.
+    fn bloom_notes(cells: u8) -> Vec<(f32, f32, f32)> {
+        let mut synth = quiet();
+        synth.cue(Cue::Bloom { chain: 1, cells });
+        let mut notes: Vec<(f32, f32, f32)> = synth
+            .voices
+            .iter()
+            .flatten()
+            .map(|voice| (-voice.age(), voice.frequency(), voice.pan()))
+            .collect();
+        notes.sort_by(|left, right| left.0.total_cmp(&right.0));
+        notes
+    }
+
+    #[test]
+    fn each_blossom_of_a_small_clear_sounds_a_soft_note_as_it_bursts() {
+        // Given a clear of four blossoms, when its cue sounds,
+        let notes = bloom_notes(4);
+        // then there is one note per blossom, at the moments of the cascade,
+        let pace = GustPace::of(Rules::default().timing.clear_ticks);
+        let moments: Vec<f32> = pace.moments(4).map(seconds).collect();
+        assert_eq!(notes.len(), 4);
+        for ((start, _, _), moment) in notes.iter().zip(&moments) {
+            assert!((start - moment).abs() < 1e-4, "{notes:?} {moments:?}");
+        }
+        // each a step higher than the last, from left to right.
+        assert!(notes.windows(2).all(|pair| pair[1].1 > pair[0].1 && pair[1].2 > pair[0].2), "{notes:?}");
+        assert!((notes[0].2 + BLOOM_PAN).abs() < 1e-4 && (notes[3].2 - BLOOM_PAN).abs() < 1e-4);
+    }
+
+    #[test]
+    fn a_large_clear_never_rattles() {
+        // Given clears from one cell to the whole field, the notes are at most four and never
+        // closer than the gap.
+        for cells in 1..=78 {
+            let notes = bloom_notes(cells);
+            assert!(!notes.is_empty() && notes.len() <= 4, "{cells}: {notes:?}");
+            let gap = seconds(BLOOM_GAP_TICKS) - 1e-4;
+            assert!(notes.windows(2).all(|pair| pair[1].0 - pair[0].0 >= gap), "{cells}: {notes:?}");
+        }
+    }
+
+    #[test]
+    fn the_notes_of_a_clear_are_softer_than_the_old_three_note_bloom() {
+        // The bloom before the cascade: three notes of the season's voicing, 0.09 s apart.
+        let old = |season| {
+            let mut synth = quiet_in(season);
+            let sound = synth.music.sound();
+            for (index, pan) in [-0.3, 0.0, 0.3].into_iter().enumerate() {
+                let step = u8::try_from(index).unwrap();
+                let pitch = frequency(sound.key.degree(5 + i32::from(step)));
+                synth.play(voiced(sound.bloom, pitch, pan, 0.09 * f32::from(step)));
+            }
+            listen(&mut synth, 1.5)
+        };
+        for season in SEASONS {
+            let (old_peak, old_energy) = old(season);
+            for cells in [4, 6, 9, 16, 40] {
+                let mut synth = quiet_in(season);
+                synth.cue(Cue::Bloom { chain: 1, cells });
+                synth.voices.iter_mut().for_each(|voice| {
+                    if voice.as_ref().is_some_and(|voice| voice.timbre() == Timbre::Jingle) {
+                        *voice = None;
+                    }
+                });
+                let (peak, energy) = listen(&mut synth, 1.5);
+                assert!(peak <= old_peak, "{season:?} {cells}: peak {peak} > {old_peak}");
+                assert!(energy <= old_energy, "{season:?} {cells}: energy {energy} > {old_energy}");
+            }
+        }
     }
 
     #[test]
@@ -584,7 +686,9 @@ mod tests {
     #[test]
     fn only_winter_rewards_with_sleigh_bells() {
         for season in SEASONS {
-            for cue in [Cue::Bloom(2), Cue::Gust, Cue::Season(season), Cue::Land, Cue::Shift] {
+            for cue in
+                [Cue::Bloom { chain: 2, cells: 4 }, Cue::Gust, Cue::Season(season), Cue::Land, Cue::Shift]
+            {
                 let mut synth = quiet_in(season);
                 synth.cue(cue);
                 let shaken = season == Sound::Winter && !matches!(cue, Cue::Land | Cue::Shift);
@@ -617,7 +721,7 @@ mod tests {
         let mut timbres = Vec::new();
         for season in SEASONS {
             let mut synth = quiet_in(season);
-            synth.cue(Cue::Bloom(1));
+            synth.cue(Cue::Bloom { chain: 1, cells: 4 });
             let bloom = synth
                 .voices
                 .iter()
@@ -735,7 +839,7 @@ mod tests {
     fn muting_silences_everything() {
         let mut synth = Synth::new(RATE, 3, Sound::Spring);
         synth.set_volume(0.0);
-        synth.cue(Cue::Bloom(3));
+        synth.cue(Cue::Bloom { chain: 3, cells: 4 });
         assert_eq!(listen(&mut synth, 1.0), (0.0, 0.0));
         synth.set_volume(7.0);
         assert!((synth.volume - 1.0).abs() < f32::EPSILON);

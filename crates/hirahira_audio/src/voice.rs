@@ -147,6 +147,12 @@ impl Voice {
         self.note.frequency
     }
 
+    /// Where the note sits between the speakers.
+    #[cfg(test)]
+    pub(crate) const fn pan(&self) -> f32 {
+        self.note.pan
+    }
+
     /// How loud the voice is now: its volume through the envelope and the release.
     #[cfg(test)]
     pub(crate) fn level(&self) -> f32 {
