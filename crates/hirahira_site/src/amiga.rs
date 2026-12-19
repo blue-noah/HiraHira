@@ -45,7 +45,7 @@ pub struct Game {
 }
 
 /// The Amiga game as the pages describe it.
-pub const GAME: Game = Game { sound: false, bare: true };
+pub const GAME: Game = Game { sound: true, bare: true };
 
 /// The card about how the game uses the system.
 #[must_use]
@@ -67,8 +67,9 @@ pub const fn system_card(game: Game) -> &'static str {
 #[must_use]
 pub const fn sound_card(game: Game) -> &'static str {
     if game.sound {
-        "        <div class=\"rise\"><h3>Paula sound</h3><p>Music and sound effects on Paula's four channels. Still to \
-         come: the menu; the game starts straight into the season of the Amiga's clock.</p></div>"
+        "        <div class=\"rise\"><h3>Paula sound</h3><p>The desktop's music, effects and ambience on Paula's four \
+         channels, from disk 2: without it the game is silent. Still to come: the menu; the game starts straight \
+         into the season of the Amiga's clock.</p></div>"
     } else {
         "        <div class=\"rise\"><h3>Still to come</h3><p>This first Amiga version has no sound and no menu yet: it \
          starts straight into the season of the Amiga's clock.</p></div>"
@@ -101,9 +102,10 @@ pub const DISK_SET: [Disk; 2] = [
         file: "hirahira-extra.adf",
         volume: "HiraHiraExtra",
         title: "Disk 2, the extras",
-        about: "Optional. Extra animation frames: the falling pair sways and leans as it drifts down, as on \
-                the desktop. The game finds it in any drive, <code>DF1:</code> for example, without asking \
-                for it; without it, the pair falls straight.",
+        about: "Optional. The sound, Paula's instruments and the seasons' music, and extra animation frames: \
+                the falling pair sways and leans as it drifts down, as on the desktop. The game finds it in any \
+                drive, <code>DF1:</code> for example, without asking for it; without it, the game is silent and \
+                the pair falls straight.",
     },
 ];
 
