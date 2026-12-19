@@ -75,7 +75,7 @@ The website in `web/site` is plain HTML and CSS, with a few lines of script, and
 
 ## Amiga
 
-The version for the Amiga 1200 AGA with 030 is in `amiga/` (ADR 0024, plan `docs/plans/amiga-port.md`), all in Rust. There is the first playable version, `amiga/hirahira-amiga`, on an ADF disk: the field on the season's painting, with kakejiku and ema, score and next pairs, and the season change; without sound and without a menu. You play with the keyboard, as below but with only the arrows to move, or with the joystick, where fire rotates; D turns the debug layer on and off, Q asks before quitting, on a washi card below the ema (Y or Return quit, N or Esc go back to the game), and Esc quits at once. "hello AGA" from step 2, in C, is still there.
+The version for the Amiga 1200 AGA with 030 is in `amiga/` (ADR 0024, plan `docs/plans/amiga-port.md`), all in Rust. There is the first playable version, `amiga/hirahira-amiga`, on an ADF disk: the field on the season's painting, with kakejiku and ema, score and next pairs, and the season change; without sound and without a menu. You play with the keyboard, as below but with only the arrows to move, or with the joystick, where fire rotates; D turns the debug layer on and off, Q asks before quitting, on a washi card below the ema (Y or Return quit, N or Esc go back to the game), and Esc quits at once. While you play, the game stops the rest of the system and drives the chipset itself, giving the machine back at every season change and when it quits (ADR 0030); `HiraHira SYSTEM` from the CLI keeps the system running all the time, as before. "hello AGA" from step 2, in C, is still there.
 
 The game comes on two disks. **Disk 1**, `hirahira.adf`, boots and plays alone. **Disk 2**, `hirahira-extra.adf` (volume `HiraHiraExtra`), is optional and holds extra animation frames: today the sway and the lean of the falling pair, as on the desktop. The game looks for it once the first season has arrived, next to the executable and then in any drive, without asking for it; if it is not there, the game plays as with disk 1 alone. Disk 1 stays in its drive, because the game reads the seasons from it while you play, and the game never asks to swap disks: on an A1200 with only the internal drive, disk 2 can be used only by copying the game to the hard disk, `HiraHira`, `HiraHira.dat` and `HiraHira.ext` (the file of disk 2) in the same drawer. With an external drive, disk 2 goes in DF1:. It needs:
 
@@ -91,7 +91,7 @@ make -C amiga check        # windowless: screen equal to the painting, pixel by 
 make -C amiga rust-probe   # the Rust probe on m68k: it fails today, because of LLVM's backend
 make -C amiga rust-probe-patched  # the same probe with our llc (amiga/llvm-patches): it passes
 make -C amiga game         # the game, amiga/build/game/HiraHira; EXTRAS=0 leaves out the file of disk 2
-make -C amiga game-run     # starts it in Copperline; GAME_ARGS=DEMO makes it play by itself
+make -C amiga game-run     # starts it in Copperline; GAME_ARGS=DEMO makes it play by itself, GAME_ARGS=SYSTEM keeps the system
 make -C amiga game-demo    # windowless: the game plays the reference game, exits with 0 if the fingerprint matches
 make -C amiga adf          # the bootable disk amiga/build/hirahira.adf and the optional amiga/build/hirahira-extra.adf
 copperline --config amiga/a1200.toml --floppy-speed 0 amiga/build/hirahira.adf   # starts it from disk 1 alone

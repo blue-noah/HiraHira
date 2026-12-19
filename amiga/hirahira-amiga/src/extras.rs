@@ -148,6 +148,12 @@ impl Extras {
         })
     }
 
+    /// True if a packet is in flight.
+    #[must_use]
+    pub fn reading(&self) -> bool {
+        self.reader.step() != Step::Idle
+    }
+
     /// The bytes of the block.
     #[must_use]
     pub const fn size(&self) -> u32 {

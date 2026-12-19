@@ -153,9 +153,25 @@ pub extern "C" fn abort() -> ! {
     loop {}
 }
 
+/// What the program does after a panic, before it stops for good: none, or the function given
+/// to [`on_panic`].
+#[cfg(target_arch = "m68k")]
+static mut RESCUE: Option<fn()> = None;
+
+/// Gives `rescue` to the panic handler: the game hands the machine back to the system with it.
+#[cfg(target_arch = "m68k")]
+pub fn on_panic(rescue: fn()) {
+    // SAFETY: a word written at the start, read only by the panic handler.
+    unsafe { core::ptr::addr_of_mut!(RESCUE).write_volatile(Some(rescue)) };
+}
+
 #[cfg(target_arch = "m68k")]
 #[panic_handler]
 fn panic(_: &core::panic::PanicInfo) -> ! {
+    // SAFETY: as in `on_panic`.
+    if let Some(rescue) = unsafe { core::ptr::addr_of!(RESCUE).read_volatile() } {
+        rescue();
+    }
     loop {}
 }
 

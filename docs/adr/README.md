@@ -31,3 +31,4 @@
 | [0027](0027-arcade-high-scores.md) | High scores, as on the old arcade cabinets |
 | [0028](0028-title-screen-pond.md) | The title screen: the pond |
 | [0029](0029-pond-sounds.md) | The sounds of the pond |
+| [0030](0030-amiga-bare-machine.md) | The bare machine on the Amiga |

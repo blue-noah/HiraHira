@@ -953,6 +953,115 @@ The choice: **(a)**. It uses the machinery of the changed cells that is already 
 
 The choice: **(a)**, with the frames unpacked one at a time like the sway frames; the stock A1200 can drop the shine in the seasons in which the calm is already late, since it is decoration.
 
+**Status, 19 December 2026: the bare machine**, branch `feat/amiga-bare`, on `59c1588`, from the experiment of the local branch `exp/amiga-bare-asm` (ADR 0030, proposed).
+
+**What it is.** By default, in the calm moments of a season, the game takes the machine from the system inside `Forbid`: its own level 3 interrupt counts the vertical blanks, points `COP2LC` at the system list of the field and runs the blit queue; its own handler of the keyboard's serial port, through ciaa.resource, fills a ring of keys; the time comes from the beam. The levels 2 and 6 stay the system's. It gives the machine back at every season change and on every exit. `HiraHira SYSTEM` keeps the system, as before (`bare.rs`, `call.s`, `app.rs`: `steer_bare`, `take_bare`, `release_bare`).
+
+**From the experiment to the default.**
+
+- The experiment wrote `COP1LC` at every vertical blank. The system never writes it after booting: it is `copinit`, which sets the sprites, waits for line 12 and jumps to `COP2LC`, the register the system's server changes. After quitting, the CLI the game was started from showed scrambled lines and the pair's sprites, with both ROMs, because the copper still started from the game's list. Now the game writes `COP2LC`, and `COP1LC` is never touched.
+- The experiment had its own level 2 interrupt. Now levels 2 and 6 stay the system's, and only the keyboard's interrupt is swapped with `AddICRVector` and `RemICRVector`, so the CIA timers and anything on the expansion port are served.
+- The machine is taken only with no key held down, and IDCMP's repeats are left out: if the system saw a press and not the release, input.device would repeat the key for good.
+- The machine is not taken while a read is in flight, from disk 1 or from disk 2 (`Loader::reading`). Handing it back at quiet moments during the reads instead (a temporary `HANDBACK`) was measured and dropped: below.
+- A panic gives the machine back before the task goes to sleep (`hirahira_amiga_core::on_panic`).
+- The two copies in 68020 assembly, the rows of a sprite piece into its chain and the chain into Chip RAM, do not pay on main's paths, where the pair reads its frames where they are: stock A1200 from the ADF at turbo speed without disk 2, 349 skipped fields in the calm with them and 330 without with the Kickstart, 854 and 848 with AROS. They are not kept.
+
+**The disk.** Three options, measured on the stock A1200 from the floppies at the speed of a real drive (`--floppy-speed 100`) with disk 2 in DF1:
+
+- **A, chosen: the system keeps the machine while a read is in flight.** The reference game ends with both ROMs; the reads that follow a painting last 12.7 s on average with the Kickstart and 14.9 s with AROS (16.6 and 18.2 at most), and meanwhile the game plays with the system: the bare machine has 18 % of the calm with the Kickstart and 10 % with AROS. Without disk 2 the reads last 10.4 and 11.0 s, and the bare machine has 32 % and 30 %.
+- **B: everything read at the season change, with the screen dark.** Not built: the same reads would keep the screen dark for 10 to 18 s at every season.
+- **C: the machine taken anyway and handed back at quiet moments while a read is in flight**, the rest of any field with more than 6 ms to spare and a field at least every 25 loops (a temporary `HANDBACK` argument, on the build before the `COP1LC` fix). With the Kickstart the calm skipped 714 fields, against 698 with A in the same build and 643 in main, and the reads after a painting slowed to 15.4 s on average and 27.4 at most. With AROS, after the ninth painting the screen went dark for the season change and the game never came back: the season was never read, as in the experiment before `d942464`. Dropped.
+
+In the reference game a season lasts about a minute: the longer a season lasts, the larger the bare machine's share of the calm from a real drive. From a folder of the Mac mounted as a disk (Copperline's `--run`), which reads like a hard disk, it has 99 % of the calm; from the floppies at turbo speed 68–83 %.
+
+**The measures.** The reference game booted from `hirahira.adf` (Startup-Sequence `HiraHira DEMO`), with and without `hirahira-extra.adf` in DF1:, at turbo speed and at the speed of a real drive; "main" is `59c1588`, "bare" is `eea16db` before its last touch, which changed only two debug messages. Fingerprint `8007f19c` in every run.
+
+Stock A1200, Kickstart 3.1, from the floppies, main → bare:
+
+| | turbo, disk 1 | turbo, disks 1 and 2 | real drive, disk 1 | real drive, disks 1 and 2 |
+| --- | --- | --- | --- | --- |
+| fingerprint | `8007f19c`, `8007f19c` | `8007f19c`, `8007f19c` | `8007f19c`, `8007f19c` | `8007f19c`, `8007f19c` |
+| calm, skipped fields | 472 → 345 | 639 → 471 | 514 → 531 | 643 → 679 |
+| calm, pair late | 0 → 0 | 1 → 0 | 0 → 2 | 0 → 0 |
+| round that draws, 90th percentile | 18 → 18 ms | 18 → 18 ms | 18 → 18 ms | 18 → 19 ms |
+| round that draws, above 19 ms | 5.7 → 5.0 % | 8.3 → 7.8 % | 6.3 → 7.1 % | 9.1 → 11.0 % |
+| season change, pair late | 0 → 0 | 0 → 0 | 0 → 0 | 0 → 0 |
+| free Chip RAM with the screen | 567 424 → 561 536 | 427 120 → 421 232 | 567 424 → 561 536 | 426 608 → 420 720 |
+| calm played bare | 83 % | 78 % | 32 % | 18 % |
+| reads after a painting, average and most | 3.6 and 5.8 s | 4.2 and 6.5 s | 10.4 and 13.0 s | 12.7 and 16.6 s |
+
+Stock A1200, AROS, from the floppies, main → bare:
+
+| | turbo, disk 1 | turbo, disks 1 and 2 | real drive, disk 1 | real drive, disks 1 and 2 |
+| --- | --- | --- | --- | --- |
+| fingerprint | `8007f19c`, `8007f19c` | `8007f19c`, `8007f19c` | `8007f19c`, `8007f19c` | `8007f19c`, `8007f19c` |
+| calm, skipped fields | 1 108 → 836 | 1 422 → 1 219 | 1 039 → 999 | 1 242 → 1 252 |
+| calm, pair late | 1 → 2 | 1 → 1 | 0 → 2 | 3 → 0 |
+| round that draws, 90th percentile | 21 → 20 ms | 27 → 27 ms | 20 → 21 ms | 22 → 22 ms |
+| round that draws, above 19 ms | 17.6 → 12.5 % | 24.7 → 20.6 % | 17.0 → 16.4 % | 21.1 → 21.7 % |
+| season change, pair late | 16 → 18 | 14 → 24 | 7 → 15 | 12 → 21 |
+| free Chip RAM with the screen | 355 288 → 349 328 | 213 320 → 207 360 | 355 288 → 349 328 | 213 320 → 207 360 |
+| calm played bare | 79 % | 68 % | 30 % | 10 % |
+| reads after a painting, average and most | 4.5 and 6.2 s | 6.0 and 8.5 s | 11.0 and 14.0 s | 14.9 and 18.2 s |
+
+68030, Kickstart 3.1, from the floppies, main → bare:
+
+| | turbo, disk 1 | turbo, disks 1 and 2 | real drive, disk 1 | real drive, disks 1 and 2 |
+| --- | --- | --- | --- | --- |
+| fingerprint | `8007f19c`, `8007f19c` | `8007f19c`, `8007f19c` | `8007f19c`, `8007f19c` | `8007f19c`, `8007f19c` |
+| calm, skipped fields | 0 → 0 | 0 → 0 | 0 → 0 | 0 → 0 |
+| calm, pair late | 0 → 0 | 0 → 0 | 0 → 0 | 0 → 0 |
+| round that draws, 90th percentile | 6 → 6 ms | 6 → 6 ms | 6 → 6 ms | 6 → 6 ms |
+| round that draws, above 19 ms | 0.0 → 0.0 % | 0.0 → 0.0 % | 0.0 → 0.0 % | 0.0 → 0.0 % |
+| season change, pair late | 0 → 0 | 0 → 0 | 0 → 0 | 0 → 0 |
+| free Chip RAM with the screen | 1 291 272 → 1 291 272 | 1 210 832 → 1 210 832 | 1 291 272 → 1 291 272 | 1 210 832 → 1 210 832 |
+| calm played bare | 94 % | 93 % | 40 % | 28 % |
+| reads after a painting, average and most | 1.3 and 1.6 s | 1.4 and 1.7 s | 8.1 and 9.0 s | 10.0 and 11.2 s |
+
+68030, AROS, from the floppies, main → bare:
+
+| | turbo, disk 1 | turbo, disks 1 and 2 | real drive, disk 1 | real drive, disks 1 and 2 |
+| --- | --- | --- | --- | --- |
+| fingerprint | `8007f19c`, `8007f19c` | `8007f19c`, `8007f19c` | `8007f19c`, `8007f19c` | `8007f19c`, `8007f19c` |
+| calm, skipped fields | 5 → 6 | 10 → 10 | 5 → 6 | 5 → 0 |
+| calm, pair late | 0 → 0 | 0 → 0 | 0 → 0 | 0 → 0 |
+| round that draws, 90th percentile | 6 → 6 ms | 7 → 7 ms | 7 → 7 ms | 7 → 7 ms |
+| round that draws, above 19 ms | 0.1 → 0.1 % | 0.2 → 0.2 % | 0.1 → 0.1 % | 0.0 → 0.0 % |
+| season change, pair late | 0 → 0 | 0 → 0 | 0 → 0 | 0 → 0 |
+| free Chip RAM with the screen | 1 287 224 → 1 287 224 | 1 222 712 → 1 222 712 | 1 287 224 → 1 287 224 | 1 222 712 → 1 222 712 |
+| calm played bare | 92 % | 86 % | 41 % | 24 % |
+| reads after a painting, average and most | 1.6 and 1.9 s | 2.4 and 2.7 s | 7.9 and 8.7 s | 10.7 and 11.8 s |
+
+"Calm played bare" is the share of the calm's rounds played with the machine taken; "reads after a painting" is how long, after each painting, the next season of disk 1 and the season's extras of disk 2 took to arrive, while the game played with the system. On the 68030 the calm skipped no fields already, and nothing changes. On the stock A1200 the bare machine pays where the reads end early, at turbo speed: with the Kickstart 472 → 345 skipped fields with disk 1 alone and 639 → 471 with disk 2, with AROS 1 108 → 836 and 1 422 → 1 219. At a real drive's speed the reads cover most of a season of the reference game, and the skipped fields stay those of main, within the noise of a few dozen fields between runs. With AROS the pairs late in the season change go from 7–16 to 15–24 out of about 1 530 fields: the change itself is played with the system, as in main, and the cause is not yet known. With the Kickstart they stay at 0. Free Chip RAM goes down by 5 888 bytes on the stock A1200, the executable's growth.
+
+The same comparison with the method of the earlier rounds, `make game-demo`: the game in a folder of the Mac mounted as a disk (Copperline's `--run`), which reads the seasons like a hard disk, "main" `59c1588` and "bare" `eea16db`; "disks 1 and 2" is `HiraHira.ext` in the same folder. main's figures are those of "The second disk and the swaying pair", above, to the field.
+
+| | Stock A1200, Kickstart, disk 1 | Stock A1200, Kickstart, disks 1 and 2 | Stock A1200, AROS, disk 1 | Stock A1200, AROS, disks 1 and 2 |
+| --- | --- | --- | --- | --- |
+| fingerprint | `8007f19c`, `8007f19c` | `8007f19c`, `8007f19c` | `8007f19c`, `8007f19c` | `8007f19c`, `8007f19c` |
+| calm, skipped fields | 433 → 257 | 621 → 378 | 720 → 256 | 841 → 386 |
+| calm, pair late | 0 → 0 | 0 → 0 | 2 → 0 | 1 → 0 |
+| round that draws, 90th percentile | 18 → 18 ms | 18 → 18 ms | 19 → 18 ms | 20 → 18 ms |
+| round that draws, above 19 ms | 5.4 → 3.9 % | 7.8 → 6.7 % | 10.9 → 4.1 % | 13.7 → 6.8 % |
+| season change, pair late | 0 → 0 | 0 → 0 | 2 → 3 | 2 → 4 |
+| free Chip RAM with the screen | 536 016 → 529 936 | 422 968 → 416 888 | 345 648 → 339 496 | 232 600 → 226 448 |
+| calm played bare | 99 % | 99 % | 99 % | 99 % |
+
+| | 68030, Kickstart, disk 1 | 68030, Kickstart, disks 1 and 2 | 68030, AROS, disk 1 | 68030, AROS, disks 1 and 2 |
+| --- | --- | --- | --- | --- |
+| fingerprint | `8007f19c`, `8007f19c` | `8007f19c`, `8007f19c` | `8007f19c`, `8007f19c` | `8007f19c`, `8007f19c` |
+| calm, skipped fields | 0 → 0 | 0 → 0 | 0 → 0 | 0 → 0 |
+| calm, pair late | 0 → 0 | 0 → 0 | 0 → 0 | 0 → 0 |
+| round that draws, 90th percentile | 6 → 6 ms | 6 → 6 ms | 6 → 6 ms | 6 → 6 ms |
+| round that draws, above 19 ms | 0.0 → 0.0 % | 0.0 → 0.0 % | 0.0 → 0.0 % | 0.0 → 0.0 % |
+| season change, pair late | 0 → 0 | 0 → 0 | 0 → 0 | 0 → 0 |
+| free Chip RAM with the screen | 1 291 272 → 1 291 272 | 1 226 760 → 1 226 760 | 1 288 248 → 1 288 248 | 1 223 736 → 1 223 736 |
+| calm played bare | 99 % | 99 % | 99 % | 99 % |
+
+From a hard disk the reads of a season end within 0.4 s of its painting and the bare machine has 99 % of the calm. On the stock A1200 the calm loses 39–41 % of its skipped fields with the Kickstart and 54–64 % with AROS, which is no longer behind the Kickstart: 433 → 257 and 621 → 378, 720 → 256 and 841 → 386. The round that draws goes over 19 ms in 3.9–6.8 % of cases instead of 5.4–13.7 %, and no pair arrives late in the calm. The executable is 235 000 bytes, 6 544 more than in main; disk 1 keeps 11 264 bytes free.
+
+**The exits, in Copperline.** With the Kickstart 3.1 and with AROS on the stock A1200, the same build: Q opens the question over the bare machine, N goes back to the game, which still reads keys (Esc 8 s later quits), Y quits with 0, Esc quits with 0, `SYSTEM` never takes the machine and quits with 0 too. A key held from before the moment of taking it delays the take until it is released (taken at 10.9 s instead of 8.1 with the Kickstart). Booted from a disk whose Startup-Sequence runs `HiraHira` and then `echo`: Esc in the game, then `dir` typed in the CLI: the CLI is whole, shows the `echo` and the `dir` typed, so the display and keyboard.device are back. Before the `COP1LC` fix the same test showed the scrambled screen.
+
 **What remains**, besides steps 5–8:
 
 - the corrected step 1: llc in CI and the two fingerprint gates;
@@ -966,6 +1075,7 @@ The choice: **(a)**, with the frames unpacked one at a time like the sway frames
 - the second disk on a real machine: `pr_WindowPtr` at −1 while looking for `HiraHiraExtra:`, a disk taken out of DF1: during play, and the speed of a real drive while DF0: reads the next season; then the frames of the resting flowers and the stems on the same disk ("Future design: the resting flowers and the stems on disk 2", above);
 - the sprites with Kickstart 3.1: `HSTART` and `VSTART` are the same as with AROS and the sprites fall in the right place; still to try are `VideoControl` for the bank and `ChangeExtSpriteA`, to write less by hand, and whether with the Kickstart the `UCopList` holds the whole copper program without the jump (with AROS it does not, and the game must work with both);
 - the per-flower banks: the mid-line switch in WinUAE and on a real machine (measured only in Copperline); the lines without a point, which keep the merged bank (removing the fallback would need wider cells, or narrower open flowers); the late pair after a skipped field on the 68030, since the plan is redone before the chains;
+- the bare machine on a real A1200: the start from the Workbench (not tried: there is no Workbench disk in the tests), the keyboard's handshake with a real keyboard, the floppy at its true speed with disk 2, where the reads of a season take a good part of it and the game keeps the system meanwhile ("The bare machine", above);
 - audio, menu, pause and settings (steps 6 and 7).
 
 ## 11. Risks and open points
@@ -979,6 +1089,7 @@ The choice: **(a)**, with the frames unpacked one at a time like the sway frames
 | A second code base | there is none any more: with the choice of Rust the core is the same as on the other platforms |
 | Rust on m68k | the nightly's LLVM backend gets things wrong; with our seven patches the probe and the game pass (section 8). The game found three new ones: more will come, and the fingerprint in Copperline is the gate. The patches have to be reapplied at every nightly |
 | The AROS ROM | the reference is now Kickstart 3.1, and the game must work with both (section 10, "Kickstart 3.1 and our own buffer swap"). With AROS `ChangeScreenBuffer` cost 3 ms per field on the 68030 and 10 on the stock A1200, with the Kickstart it did not copy the `UCopList` again: the game now swaps buffers itself in the system's copper lists. Two behaviours seen with the AROS ROM and worked around in the game, perhaps no longer needed without `ChangeScreenBuffer` but not retried: the second buffer of the screen was born with a black copper list, and `LoadRGB32` changes only the list of the buffer shown. The palette is therefore loaded twice after the full steps of the fades. For the sprites, four more: `ChangeExtSpriteA` locks up the machine, `AllocSpriteDataA` gives neither data nor attached sprites, `VideoControl` does not apply the sprite bank, and `DxOffset` and `DyOffset` are zero; the sprites are therefore done with a `UCopList` and chains written by the game (section 4). With little Chip RAM `OpenScreen` and `AllocScreenBuffer` free the same block twice and the machine stops; the game now leaves enough memory. `FMODE` is not in the View's lists, but it is in those of the ViewPort's `DspIns` |
+| The bare machine | the game takes the machine from the system in the calm (ADR 0030): the exit is written by hand, and a mistake there leaves the system without its interrupts or its keyboard. Every exit was tried in Copperline with both ROMs, including going back to the CLI and typing in it; the start from the Workbench and a real machine are still to be tried. `HiraHira SYSTEM` is the way back to system calls only |
 | Copperline is young | born in June 2026: the important measures are confirmed in WinUAE |
 | The ROM | to play with a real Kickstart you need a bought ROM, for example with Cloanto's Amiga Forever. Neither the ROM nor its path go into the repository: `make` takes it from the `KICKSTART` environment variable |
 

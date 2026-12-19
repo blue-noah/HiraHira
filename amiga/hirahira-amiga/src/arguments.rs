@@ -1,7 +1,8 @@
 //! The command line: `HiraHira DEMO` plays the reference game by itself, and with `SPRING`,
 //! `SUMMER`, `AUTUMN` or `WINTER` the demo starts in that season of the garden. The season changes
-//! only the painting: the game and its fingerprint stay the same. `NASTY` turns on `BLTPRI` for
-//! the blitter, to measure its effect.
+//! only the painting: the game and its fingerprint stay the same. `SYSTEM` keeps the system
+//! running while the game plays, instead of the bare machine ([`crate::bare`]). `NASTY` turns on
+//! `BLTPRI` for the blitter, to measure its effect.
 
 use hirahira_garden::Date;
 
@@ -14,6 +15,9 @@ pub struct Arguments {
     pub season: u8,
     /// `NASTY`: the blitter with `BLTPRI` on, to measure it.
     pub nasty: bool,
+    /// `SYSTEM`: the system keeps the machine while the game plays, without the bare machine
+    /// ([`crate::bare`]).
+    pub system: bool,
 }
 
 /// The season words, in the garden's order.
@@ -27,6 +31,7 @@ impl Arguments {
         for word in line.split(u8::is_ascii_whitespace).filter(|word| !word.is_empty()) {
             arguments.demo |= word.eq_ignore_ascii_case(b"DEMO");
             arguments.nasty |= word.eq_ignore_ascii_case(b"NASTY");
+            arguments.system |= word.eq_ignore_ascii_case(b"SYSTEM");
             if let Some(season) = SEASONS.iter().position(|season| word.eq_ignore_ascii_case(season)) {
                 arguments.season = u8::try_from(season).unwrap_or(0);
             }
@@ -55,7 +60,7 @@ mod tests {
     #[test]
     fn demo_alone_starts_in_spring() {
         let arguments = Arguments::parse(b"DEMO\n");
-        assert_eq!(arguments, Arguments { demo: true, season: 0, nasty: false });
+        assert_eq!(arguments, Arguments { demo: true, season: 0, nasty: false, system: false });
         assert_eq!(Season::on(0, arguments.start()).set().name, "Spring");
     }
 
@@ -71,8 +76,15 @@ mod tests {
     }
 
     #[test]
-    fn nasty_turns_on_the_blitter_priority() {
-        assert_eq!(Arguments::parse(b"DEMO NASTY"), Arguments { demo: true, season: 0, nasty: true });
+    fn nasty_turns_on_the_blitter_priority_and_system_keeps_the_system() {
+        assert_eq!(
+            Arguments::parse(b"DEMO NASTY"),
+            Arguments { demo: true, season: 0, nasty: true, system: false }
+        );
+        assert_eq!(
+            Arguments::parse(b"demo system"),
+            Arguments { demo: true, season: 0, nasty: false, system: true }
+        );
     }
 
     #[test]

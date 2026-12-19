@@ -105,6 +105,8 @@ pub struct Display {
     banked: [u32; copper::BANKED_LINES / 32],
     /// The blit queue of the frame: [`Display::swap`] waits for it.
     queue: Option<Queue>,
+    /// The keys held down: the game takes the machine only with none ([`crate::bare`]).
+    held: crate::bare::Held,
 }
 
 /// A copper list of the system: where it starts, and its places.
@@ -305,6 +307,7 @@ impl Display {
             shown: false,
             banked: [u32::MAX; copper::BANKED_LINES / 32],
             queue: None,
+            held: crate::bare::Held::default(),
         };
         if !display.open_all(palette, program) {
             return Err(Problem::NoScreen);
@@ -958,7 +961,7 @@ impl Display {
     /// long field and of the short one: `CopLStart` and `CopSStart` of its `DspIns`. The View's
     /// lists (`LOFCprList`) are not filled by the AROS ROM; these are, as with the Kickstart. Only
     /// with the screen in front: before that the system has not written them.
-    fn system_lists(&self) -> [*mut u16; 2] {
+    pub fn system_lists(&self) -> [*mut u16; 2] {
         if !self.shown {
             return [core::ptr::null_mut(); 2];
         }
@@ -1051,8 +1054,25 @@ impl Display {
         Some(beam >= window.start)
     }
 
-    /// The next raw keyboard code, with the release bit; nothing if there are none.
+    /// The next raw keyboard code, with the release bit; nothing if there are none. First those
+    /// the game's interrupt read while it had the machine ([`crate::bare`]), then, with the system,
+    /// Intuition's. The repeats of a key held down are left out: the keys count as held from the
+    /// press to the release, and on the bare machine there are none.
     pub fn next_key(&mut self) -> Option<u16> {
+        let code = crate::bare::next_key()
+            .or_else(|| if crate::bare::active() { None } else { self.intuition_key() })?;
+        self.held.key(code);
+        Some(code)
+    }
+
+    /// True if no key is held down, as far as the game has seen.
+    #[must_use]
+    pub const fn no_key_held(&self) -> bool {
+        self.held.none()
+    }
+
+    /// The next `RAWKEY` code of the window, without the repeats.
+    fn intuition_key(&self) -> Option<u16> {
         // SAFETY: the window is open.
         let port = unsafe { peek32(self.window, offsets::WINDOW_USER_PORT) as Ptr };
         loop {
@@ -1062,11 +1082,16 @@ impl Display {
                 return None;
             }
             // SAFETY: an IntuiMessage just received: it is read and replied to.
-            let (class, code) =
-                unsafe { (peek32(message, offsets::MESSAGE_CLASS), peek16(message, offsets::MESSAGE_CODE)) };
+            let (class, code, qualifier) = unsafe {
+                (
+                    peek32(message, offsets::MESSAGE_CLASS),
+                    peek16(message, offsets::MESSAGE_CODE),
+                    peek16(message, offsets::MESSAGE_QUALIFIER),
+                )
+            };
             // SAFETY: the message is no longer used.
             unsafe { exec::reply_msg(message) };
-            if class == intuition::IDCMP_RAWKEY {
+            if class == intuition::IDCMP_RAWKEY && qualifier & intuition::IEQUALIFIER_REPEAT == 0 {
                 return Some(code);
             }
         }

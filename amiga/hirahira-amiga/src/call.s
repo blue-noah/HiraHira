@@ -531,3 +531,190 @@ memset:
 	move.l	(%sp)+,%d2
 	move.l	4(%sp),%d0
 	rts
+
+| The bare machine (bare.rs): while the game plays, the system's tasks stand still and the game
+| drives the vertical blank, the copper and the blitter on its own, with its level 3 interrupt.
+| The levels 2 and 6 stay the system's, for its timers on the CIAs and the expansion boards; of
+| them only the keyboard's serial port comes to the game, through ciaa.resource. The others wait
+| until the system has the machine again. The state is `hirahira_bare`, a `bare::State`; the
+| offsets follow it, and a test in bare.rs checks them:
+	.set	BARE_FIELDS,4
+	.set	BARE_LOF,8
+	.set	BARE_SHF,12
+	.set	BARE_NODE,16
+	.set	BARE_DONE,20
+	.set	BARE_HEAD,24
+	.set	BARE_KEYS,32
+	.set	BARE_INTENA,64
+	.set	BARE_VBR,68
+	.set	BARE_LEVEL3,72
+
+| u32 hirahira_bare_vbr(void): the vector base, read in supervisor mode with Supervisor().
+	.section .text.hirahira_bare,"ax",@progbits
+	.globl	hirahira_bare_vbr
+hirahira_bare_vbr:
+	movem.l	%a5-%a6,-(%sp)
+	move.l	4.w,%a6
+	lea	1f(%pc),%a5
+	jsr	-30(%a6)		| Supervisor
+	movem.l	(%sp)+,%a5-%a6
+	rts
+1:	movec	%vbr,%d0
+	rte
+
+| void hirahira_bare_on(void): our level 3 interrupt in place of the system's, with the vertical
+| blank and the blitter; PORTS and EXTER as the system had them; the others off until
+| hirahira_bare_off, their requests kept. The caller has called Forbid() and filled the lists and
+| the vector base.
+	.globl	hirahira_bare_on
+hirahira_bare_on:
+	movem.l	%a0-%a2,-(%sp)
+	lea	0xDFF000,%a0
+	lea	hirahira_bare,%a1
+	moveq	#0,%d0
+	move.w	0x1C(%a0),%d0		| INTENAR
+	move.l	%d0,BARE_INTENA(%a1)
+	move.w	#0x7FFF,0x9A(%a0)	| every interrupt off
+	move.l	BARE_VBR(%a1),%a2
+	move.l	0x6C(%a2),BARE_LEVEL3(%a1)
+	move.l	#hirahira_bare_level3,0x6C(%a2)
+	move.w	#0x0070,0x9C(%a0)	| forget COPER, VERTB and BLIT requests
+	move.w	#0x0070,0x9C(%a0)
+	clr.l	BARE_NODE(%a1)
+	move.l	#1,BARE_DONE(%a1)
+	move.l	#1,(%a1)		| active
+	and.w	#0x2008,%d0		| EXTER and PORTS, if they were on
+	or.w	#0xC060,%d0		| and ours, VERTB and BLIT
+	move.w	%d0,0x9A(%a0)
+	movem.l	(%sp)+,%a0-%a2
+	rts
+
+| void hirahira_bare_off(void): our interrupt off, the system's vector and interrupts back. The
+| caller then calls Permit().
+	.globl	hirahira_bare_off
+hirahira_bare_off:
+	movem.l	%a0-%a2,-(%sp)
+	lea	0xDFF000,%a0
+	lea	hirahira_bare,%a1
+	move.w	#0x7FFF,0x9A(%a0)
+	move.l	BARE_VBR(%a1),%a2
+	move.l	BARE_LEVEL3(%a1),0x6C(%a2)
+	clr.l	(%a1)
+	move.l	BARE_INTENA(%a1),%d0
+	or.w	#0x8000,%d0
+	move.w	%d0,0x9A(%a0)
+	movem.l	(%sp)+,%a0-%a2
+	rts
+
+| Level 3: the vertical blank and the blitter. At the vertical blank COP2LC gets the list of the
+| field that begins, as the system's server does when interlaced: the copper restarts from COP1LC,
+| the system's copinit, which sets the sprites, waits for line 12 and jumps to COP2LC. COP1LC is
+| never written: the system does not write it again either. At the end of a blit the next blit of
+| the queue starts.
+hirahira_bare_level3:
+	movem.l	%d0-%d1/%a0-%a3,-(%sp)
+	lea	0xDFF000,%a0
+	lea	hirahira_bare,%a3
+	move.w	0x1E(%a0),%d0		| INTREQR
+	and.w	0x1C(%a0),%d0		| enabled ones only
+	btst	#5,%d0			| VERTB
+	beq.s	1f
+	move.w	#0x0020,0x9C(%a0)
+	move.w	#0x0020,0x9C(%a0)
+	addq.l	#1,BARE_FIELDS(%a3)
+	move.l	BARE_LOF(%a3),%d1
+	tst.w	4(%a0)			| VPOSR: LOF in bit 15
+	bmi.s	2f
+	move.l	BARE_SHF(%a3),%d1
+2:	move.l	%d1,0x84(%a0)		| COP2LC
+1:	btst	#6,%d0			| BLIT
+	beq.s	3f
+	move.w	#0x0040,0x9C(%a0)
+	move.w	#0x0040,0x9C(%a0)
+	move.l	BARE_NODE(%a3),%d1
+	beq.s	3f
+	move.l	%d1,%a1
+	move.l	18(%a1),%d1		| the next blit
+	cmp.l	22(%a1),%d1		| the end
+	beq.s	4f
+	bsr	hirahira_blit_next
+	bra.s	3f
+4:	clr.l	BARE_NODE(%a3)
+	move.l	#1,BARE_DONE(%a3)
+3:	movem.l	(%sp)+,%d0-%d1/%a0-%a3
+	rte
+
+| The keyboard, in place of keyboard.device's handler while the game has the machine:
+| ciaa.resource calls it for the serial port of CIA-A, with a1 the state. The code goes into the
+| ring like the RAWKEY of Intuition, bit 7 set when released; the line is held low for at least
+| two beam lines, the handshake the keyboard waits for.
+	.globl	hirahira_bare_key
+hirahira_bare_key:
+	move.l	%d2,-(%sp)
+	lea	0xDFF000,%a0
+	move.b	0xBFEC01,%d0		| SDR
+	bset	#6,0xBFEE01		| CRA: serial output, the line low
+	not.b	%d0
+	ror.b	#1,%d0
+	move.l	BARE_HEAD(%a1),%d1
+	move.b	%d0,BARE_KEYS(%a1,%d1.l)
+	addq.l	#1,%d1
+	moveq	#31,%d2
+	and.l	%d2,%d1
+	move.l	%d1,BARE_HEAD(%a1)
+	moveq	#2,%d2
+1:	move.b	6(%a0),%d1		| VHPOSR: the line
+2:	cmp.b	6(%a0),%d1
+	beq.s	2b
+	dbra	%d2,1b
+	bclr	#6,0xBFEE01		| the line back up
+	move.l	(%sp)+,%d2
+	moveq	#0,%d0
+	rts
+
+| void hirahira_bare_qblit(Node *node): runs the queue of a QBlit node without the system: the
+| first blit now, the others from the blitter interrupt, then BARE_DONE.
+	.globl	hirahira_bare_qblit
+hirahira_bare_qblit:
+	movem.l	%a0-%a1,-(%sp)
+	lea	hirahira_bare,%a1
+	clr.l	BARE_DONE(%a1)
+	lea	0xDFF000,%a0
+	tst.w	2(%a0)			| DMACONR, once more for the old Agnus
+1:	btst	#6,2(%a0)		| BBUSY
+	bne.s	1b
+	move.l	4+8(%sp),%a1		| the node
+	lea	hirahira_bare,%a0
+	move.l	%a1,BARE_NODE(%a0)
+	lea	0xDFF000,%a0
+	| The blitter interrupt waits until the node has moved on: a short blit could end before.
+	move.w	#0x0040,0x9A(%a0)
+	bsr	hirahira_blit_next
+	move.w	#0x8040,0x9A(%a0)
+	movem.l	(%sp)+,%a0-%a1
+	rts
+
+| void hirahira_bare_wait_field(void) and void hirahira_bare_wait_done(void): the waits of the
+| bare machine, for the next vertical blank and for the end of the blit queue. Between two looks
+| at the state the CPU turns in a loop of its instruction cache, about 20 µs, without touching
+| the bus that the blitter and the screen use.
+	.section .text.hirahira_bare,"ax",@progbits
+	.globl	hirahira_bare_wait_field
+hirahira_bare_wait_field:
+	lea	hirahira_bare,%a0
+	move.l	BARE_FIELDS(%a0),%d0
+1:	moveq	#39,%d1
+2:	dbra	%d1,2b
+	cmp.l	BARE_FIELDS(%a0),%d0
+	beq.s	1b
+	rts
+
+	.globl	hirahira_bare_wait_done
+hirahira_bare_wait_done:
+	lea	hirahira_bare,%a0
+1:	tst.l	BARE_DONE(%a0)
+	bne.s	3f
+	moveq	#39,%d1
+2:	dbra	%d1,2b
+	bra.s	1b
+3:	rts
