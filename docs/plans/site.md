@@ -59,7 +59,7 @@ Measured with Lighthouse, mobile preset (simulated Moto G Power, slow 4G, 4× CP
 
 | # | Requirement | Measure |
 | --- | --- | --- |
-| K1 | The first Tab on every page shows a skip link; Enter on it moves the focus into `<main>` | smoke test |
+| K1 | The first Tab on every page with a navigation shows a skip link; Enter on it moves the focus into `<main>`. `/play` has no navigation to skip: the game's canvas takes the focus as soon as it starts | smoke test |
 | K2 | Every interactive element shows a visible focus ring with `:focus-visible`, at least 2 px, contrast ≥ 3:1 with the background | in the stylesheet |
 | K3 | The navigation menu on phones opens and closes with the keyboard (Enter, Esc) and returns the focus to its button | native `popover` |
 | K4 | Every blossom card opens with Enter or Space and closes with Esc or its close button | native `popover`, smoke test |
