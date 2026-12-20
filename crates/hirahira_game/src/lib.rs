@@ -14,6 +14,7 @@ mod scene;
 mod scores;
 mod session;
 mod settings;
+pub mod stats;
 mod title;
 mod touch_pad;
 
