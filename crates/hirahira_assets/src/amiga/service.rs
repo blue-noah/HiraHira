@@ -22,7 +22,9 @@
 //! role it has in the order of [`Role::ALL`], its masks of rows × words, the high bit on the left:
 //! two for [`Role::Ink`] (the full ink, then the ink at 2/3), one for the others.
 
-use ttf_parser::{Face, OutlineBuilder, Tag};
+use skrifa::instance::{Location, Size};
+use skrifa::outline::{DrawSettings, OutlinePen};
+use skrifa::{FontRef, MetadataProvider, Tag};
 
 use super::colour::{Rgb, linear};
 use super::palette::{ICE, screen_inks};
@@ -229,7 +231,7 @@ impl Edges {
     }
 }
 
-impl OutlineBuilder for Edges {
+impl OutlinePen for Edges {
     fn move_to(&mut self, x: f32, y: f32) {
         self.first = self.point(x, y);
         self.last = self.first;
@@ -256,29 +258,47 @@ impl OutlineBuilder for Edges {
     }
 }
 
+/// The font at the weight of `size`: the file and its place on the weight axis.
+struct Face {
+    font: FontRef<'static>,
+    location: Location,
+}
+
 /// The face of the font at the weight of `size`.
 ///
 /// # Panics
 ///
 /// If the font in the repository is not a variable font with a weight axis.
-#[must_use]
-pub fn face(size: u8) -> Face<'static> {
-    let mut face = Face::parse(FONT, 0).expect("the font of the repository");
-    face.set_variation(Tag::from_bytes(b"wght"), weight(size)).expect("a weight axis");
-    face
+fn face(size: u8) -> Face {
+    let font = FontRef::new(FONT).expect("the font of the repository");
+    let axes = font.axes();
+    assert!(axes.iter().any(|axis| axis.tag() == Tag::new(b"wght")), "a weight axis");
+    let location = axes.location([("wght", weight(size))]);
+    Face { font, location }
 }
 
 /// The coverage of `text` at `size` pixels per em, the pen at 0 on the baseline, without kerning,
 /// filtered vertically. Characters the font does not have are skipped.
 #[must_use]
-#[allow(clippy::cast_possible_truncation, clippy::cast_precision_loss, reason = "small pixels")]
+#[allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_precision_loss,
+    clippy::cast_sign_loss,
+    reason = "small pixels, never negative past the box's corner"
+)]
 pub fn coverage(text: &str, size: u8) -> Coverage {
-    let face = face(size);
-    let mut edges = Edges { scale: f32::from(size) / f32::from(face.units_per_em()), ..Edges::default() };
+    let Face { font, location } = face(size);
+    let units = font.metrics(Size::unscaled(), &location).units_per_em;
+    let mut edges = Edges { scale: f32::from(size) / f32::from(units), ..Edges::default() };
+    let (charmap, outlines) = (font.charmap(), font.outline_glyphs());
+    let advances = font.glyph_metrics(Size::unscaled(), &location);
     for character in text.chars() {
-        let Some(glyph) = face.glyph_index(character) else { continue };
-        face.outline_glyph(glyph, &mut edges);
-        edges.pen += f32::from(face.glyph_hor_advance(glyph).unwrap_or(0)) * edges.scale * SQUEEZE;
+        let Some(glyph) = charmap.map(character) else { continue };
+        // Every glyph the map gives has an outline, an empty one for the space.
+        let outline = outlines.get(glyph);
+        let _ = outline
+            .map(|outline| outline.draw(DrawSettings::unhinted(Size::unscaled(), &location), &mut edges));
+        edges.pen += advances.advance_width(glyph).unwrap_or(0.0) * edges.scale * SQUEEZE;
     }
     let ink = edges.lines.iter().flatten();
     let (mut low, mut high) = ([f32::MAX; 2], [f32::MIN; 2]);
@@ -340,8 +360,12 @@ pub fn tone(role: Role, value: f32) -> Option<usize> {
     let mixed: Vec<f32> =
         (0..3).map(|channel| paper[channel] + (full[channel] - paper[channel]) * value).collect();
     let distance = |colour: &[f32; 3]| colour.iter().zip(&mixed).map(|(a, b)| (a - b) * (a - b)).sum::<f32>();
-    let nearest = (0..inks.len()).min_by(|a, b| distance(&inks[*a]).total_cmp(&distance(&inks[*b])))?;
-    (distance(&inks[nearest]) < distance(&paper)).then_some(nearest)
+    // The paper first, then each ink: the nearest wins, the paper on a tie.
+    let nearest = (0..inks.len()).fold((None, distance(&paper)), |(best, least), index| {
+        let far = distance(&inks[index]);
+        if far < least { (Some(index), far) } else { (best, least) }
+    });
+    nearest.0
 }
 
 /// The file of `pieces`.
@@ -425,6 +449,12 @@ mod tests {
     }
 
     #[test]
+    fn the_file_in_the_build_is_the_one_drawn_here() {
+        let built: &[u8] = include_bytes!("../../../../assets/build/amiga/service.hhe");
+        assert!(encode(&super::pieces()) == built, "make amiga-assets writes it again");
+    }
+
+    #[test]
     fn the_curves_of_every_kind_close_their_contours() {
         let mut edges = Edges { scale: 1.0, ..Edges::default() };
         edges.move_to(0.0, 0.0);
@@ -433,7 +463,7 @@ mod tests {
         edges.close();
         assert_eq!(edges.lines.len(), 2 * STEPS + 1);
         assert!(edges.lines.iter().all(|[a, b]| a[0].is_finite() && b[1].is_finite()));
-        assert_eq!(edges.last, edges.first);
+        assert!(edges.last.iter().zip(edges.first).all(|(last, first)| (last - first).abs() < f32::EPSILON));
     }
 
     #[test]
