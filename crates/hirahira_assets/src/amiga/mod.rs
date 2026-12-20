@@ -34,6 +34,7 @@ pub mod banks;
 pub mod blossoms;
 pub mod colour;
 pub mod copper;
+pub mod crunch;
 pub mod digits;
 pub mod extras;
 pub mod font;

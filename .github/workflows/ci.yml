@@ -359,6 +359,10 @@ jobs:
           echo "$SHA256  $RUNNER_TEMP/copperline.AppImage" | sha256sum --check
           chmod +x "$RUNNER_TEMP/copperline.AppImage"
           cd "$RUNNER_TEMP" && ./copperline.AppImage --appimage-extract > /dev/null
+      - name: The stable toolchain
+        # The crunch of the executable runs hirahira-assets, built with the workspace's toolchain;
+        # the game itself builds with the nightly of amiga/hirahira-amiga.
+        run: rustup toolchain install 1.97.1 --profile minimal
       - name: The reference game
         # Without a window, with the AROS ROM: the game plays the reference game and exits with 0
         # only if its fingerprint is the Mac's. The game is linked in two images: the amiga-gcc
