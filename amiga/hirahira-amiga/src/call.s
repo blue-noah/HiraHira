@@ -361,7 +361,13 @@ memset:
 	cmpi.l	#16,%d1
 	bcs.s	.Lmemset_bytes
 	andi.l	#0xff,%d0
-	mulu.l	#0x01010101,%d0		| the byte in all four
+	beq.s	.Lmemset_align		| zero is already in all four bytes
+	move.w	%d0,%d2			| the byte in all four, without a multiplication
+	lsl.w	#8,%d0
+	or.w	%d2,%d0
+	move.w	%d0,%d2
+	swap	%d0
+	move.w	%d2,%d0
 .Lmemset_align:
 	move.w	%a1,%d2
 	andi.w	#3,%d2
