@@ -49,9 +49,7 @@
 	bra.s	.Lextended_done\@
 .Lextended_word\@:
 	moveq	#0,%d1
-	move.b	(%a0)+,%d1
-	lsl.w	#8,%d1
-	move.b	(%a0)+,%d1
+	move.w	(%a0)+,%d1		| big-endian, at any address
 .Lextended_done\@:
 	.endm
 
@@ -137,10 +135,8 @@ hirahira_unpack:
 	bra.s	.Lcopy
 .Lfar:
 	bne.s	.Lrepeat
-	moveq	#0,%d4			| 110: word + 1
-	move.b	(%a0)+,%d4
-	lsl.w	#8,%d4
-	move.b	(%a0)+,%d4
+	moveq	#0,%d4			| 110: word + 1, at any address
+	move.w	(%a0)+,%d4
 	addq.l	#1,%d4
 	bra.s	.Lcopy
 .Lrepeat:				| 111: the previous distance, if any
