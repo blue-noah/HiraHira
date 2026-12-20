@@ -1,6 +1,7 @@
 //! The pages: each template filled with the game's data and the site's notes.
 
 use hirahira_core::{COLUMNS, Rules, VISIBLE_ROWS, Variety};
+use hirahira_game::stats;
 use hirahira_game::{Choice, Pace, Row, Settings};
 use hirahira_garden::{ARENAS, Family, Flower, JAPANESE_GARDEN, SeasonSet};
 
@@ -44,6 +45,51 @@ pub const FONT: &str = "fonts/eb-garamond-latin.woff2";
 pub const OG_IMAGE: &str = "img/og-image.jpg";
 /// The title pond, at two widths.
 pub const POND_IMAGES: [&str; 2] = ["img/pond-480.webp", "img/pond.webp"];
+/// The script of the anonymous statistics (ADR 0034), the same on both sites.
+pub const STATS: &str = "stats.js";
+
+/// A list of texts as a JSON array, for the script: the lists have only plain words.
+fn json_list<'a>(items: impl IntoIterator<Item = &'a str>) -> String {
+    let quoted: Vec<String> =
+        items.into_iter().map(|item| format!("\"{}\"", item.replace('"', "\\\""))).collect();
+    format!("[{}]", quoted.join(","))
+}
+
+/// The script of the anonymous statistics (ADR 0034), with the game's own lists and limits: the
+/// page sends exactly what the game and the endpoint expect.
+#[must_use]
+pub fn stats_script() -> String {
+    let number = |value: u16| value.to_string();
+    fill(
+        include_str!("../templates/stats.js"),
+        &[
+            ("schema", &stats::SCHEMA.to_string()),
+            ("version", env!("CARGO_PKG_VERSION")),
+            ("unknown", stats::UNKNOWN),
+            ("most_minutes", &number(stats::MOST_MINUTES)),
+            ("most_seasons", &number(stats::MOST_SEASONS.into())),
+            ("most_major", &number(stats::MOST_MAJOR)),
+            ("arch_length", &stats::ARCH_LENGTH.to_string()),
+            ("score_bands", &json_list(stats::SCORE_BANDS)),
+            ("fps_bands", &json_list(stats::FPS_BANDS)),
+            ("screen_bands", &json_list(stats::SCREEN_BANDS)),
+            ("gpu_vendors", &json_list(stats::GPU_VENDORS)),
+            ("browsers", &json_list(stats::BROWSERS)),
+            ("systems", &json_list(stats::SYSTEMS)),
+            ("fields", &json_list(stats::FIELDS.map(|(key, _)| key))),
+        ],
+    )
+}
+
+/// The fields of the statistics, as the items of a list: each with what it says.
+fn statistics_fields() -> String {
+    stats::FIELDS
+        .iter()
+        .skip(1)
+        .map(|(key, what)| format!("          <li><code>{key}</code>: {}</li>", escape(what)))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
 
 /// The seasons on the site: those of the Japanese garden, the arena the site presents.
 fn seasons() -> &'static [SeasonSet] {
@@ -336,6 +382,8 @@ pub fn index(addresses: &impl Addresses) -> String {
             ("families", &prose(&families)),
             ("season_figures", &season_figures(addresses)),
             ("season_blossoms", &season_blossoms(addresses)),
+            ("statistics_fields", &statistics_fields()),
+            ("most_minutes", &stats::MOST_MINUTES.to_string()),
         ],
     )
 }
@@ -390,6 +438,7 @@ pub fn play(addresses: &impl Addresses) -> String {
             ("hint", &hint),
             ("gestures", &gestures),
             ("gestures_label", &label),
+            ("stats", &addresses.address(STATS)),
         ],
     )
 }
@@ -438,6 +487,60 @@ mod tests {
         assert!(menu_rows(2).contains(&Row::Garden));
         assert!(row_cells(Row::Garden)[0].contains("<strong>Garden</strong>"));
         assert!(!index(&Plain).contains("<strong>Garden</strong>"), "one arena today");
+    }
+
+    #[test]
+    fn the_statistics_script_and_the_endpoint_share_the_games_lists() {
+        let script = stats_script();
+        let endpoint = include_str!("../../../web/cloudflare/functions/api/stats.js");
+        let lists = [
+            ("SCORE_BANDS", json_list(stats::SCORE_BANDS)),
+            ("FPS_BANDS", json_list(stats::FPS_BANDS)),
+            ("SCREEN_BANDS", json_list(stats::SCREEN_BANDS)),
+            ("GPU_VENDORS", json_list(stats::GPU_VENDORS)),
+            ("BROWSERS", json_list(stats::BROWSERS)),
+            ("SYSTEMS", json_list(stats::SYSTEMS)),
+            ("FIELDS", json_list(stats::FIELDS.map(|(key, _)| key))),
+            ("SCHEMA", stats::SCHEMA.to_string()),
+            ("MOST_MINUTES", stats::MOST_MINUTES.to_string()),
+            ("MOST_SEASONS", stats::MOST_SEASONS.to_string()),
+            ("MOST_MAJOR", stats::MOST_MAJOR.to_string()),
+            ("UNKNOWN", format!("\"{}\"", stats::UNKNOWN)),
+        ];
+        for (name, value) in lists {
+            let line = format!("export const {name} = {value};");
+            assert!(script.contains(&line), "the script: {line}");
+            assert!(endpoint.contains(&line), "the endpoint: {line}");
+        }
+        assert!(script.contains(&format!("export const VERSION = \"{}\";", env!("CARGO_PKG_VERSION"))));
+        assert!(
+            endpoint.contains(&format!("{{0,{}}}", stats::ARCH_LENGTH - 1)),
+            "the same architecture length"
+        );
+        assert_eq!(json_list(["a\"b"]), "[\"a\\\"b\"]");
+    }
+
+    #[test]
+    fn the_landing_page_says_what_the_statistics_send_and_what_they_never_do() {
+        let page = index(&Plain);
+        for (key, what) in stats::FIELDS.iter().skip(1) {
+            assert!(page.contains(&format!("<li><code>{key}</code>: {}</li>", escape(what))), "{key}");
+        }
+        assert!(page.contains("<section id=\"statistics\">"));
+        assert!(page.contains("Do Not Track</em> or <em>Global Privacy Control</em>, nothing is sent"));
+        assert!(page.contains("Games longer than 600 minutes count as 600"));
+        assert!(page.contains("Your IP address"));
+        assert!(page.contains("href=\"/#statistics\""), "the footer leads there");
+    }
+
+    #[test]
+    fn the_browser_menu_has_no_statistics_row_and_the_game_page_loads_the_script() {
+        assert!(!menu_rows(1).contains(&Row::Statistics) && !menu_rows(2).contains(&Row::Statistics));
+        assert!(row_cells(Row::Statistics)[0].contains("only in the Mac app"));
+        assert!(!index(&Plain).contains("<strong>Statistics</strong> on / off"));
+        let page = play(&Plain);
+        assert!(page.contains("(await import(\"/stats.js\")).watchGames(window, gpuInfo);"), "{page}");
+        assert!(page.contains("gpuInfo = adapter?.info ?? null;"));
     }
 
     #[test]

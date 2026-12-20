@@ -74,8 +74,8 @@ jobs:
             # the game, the pages, their data, the font or the build publishes it again.
             echo "amiga-site=$(has '^amiga/|^web/amiga/|^crates/hirahira_(site|core|game|garden)/|^web/site/(fonts/|favicon\.svg$)|^scripts/(build-amiga-site\.sh|amiga-player\.toml)$')"
             # The pages are written from the game's data and describe the app's keys, and the
-            # Amiga game's.
-            echo "site=$(has '^web/site/|^web/amiga/|^web/smoke/|^web/_headers$|^crates/hirahira_(site|core|game|garden)/|^crates/hirahira/src/(app|keyboard)\.rs$|^amiga/hirahira-amiga/src/(controls|question|debug)\.rs$|^Makefile$')"
+            # Amiga game's; the statistics' script and endpoint share the game's lists (ADR 0034).
+            echo "site=$(has '^web/site/|^web/amiga/|^web/smoke/|^web/stats/|^web/cloudflare/|^web/_headers$|^crates/hirahira_(site|core|game|garden)/|^crates/hirahira/src/(app|keyboard)\.rs$|^amiga/hirahira-amiga/src/(controls|question|debug)\.rs$|^Makefile$')"
             echo "deps=$(has '(^|/)Cargo\.(toml|lock)$|^deny\.toml$')"
           } | tee -a "$GITHUB_OUTPUT"
 
@@ -258,6 +258,10 @@ jobs:
       # without any Rust of the workspace changing.
       - name: The generator's tests
         run: cargo test --locked -p hirahira_site
+      # The statistics' page script and Pages Function (ADR 0034), with Node's own test runner and
+      # a mock of the Analytics Engine binding: no dependencies.
+      - name: The statistics' tests
+        run: node --test web/stats/client.test.mjs web/stats/endpoint.test.mjs
       # The runner's own Node is enough: Playwright's version is pinned by the lockfile, and only
       # the headless shell of Chromium is installed, with the system libraries it needs.
       - name: Install the smoke test

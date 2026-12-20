@@ -14,6 +14,9 @@
 //!
 //! The same generator writes the Amiga 1200 site, `web/amiga` ([`amiga`]), with the main site's
 //! font, colours and stylesheet.
+//!
+//! Both sites get the script of the anonymous statistics, `stats.js` ([`pages::stats_script`]),
+//! written with the game's own lists (ADR 0034).
 
 pub mod amiga;
 pub mod controls;
@@ -92,6 +95,9 @@ pub fn generate(site: &Path) -> Result<Vec<File>, Error> {
         fingerprints.push((path, text::fingerprint(&bytes)));
     }
     let mut files = Vec::new();
+    let script = pages::stats_script().into_bytes();
+    fingerprints.push((pages::STATS.to_owned(), text::fingerprint(&script)));
+    files.push(File { path: pages::STATS.into(), bytes: script });
     for (season, flower) in pages::blossoms() {
         let svg = svg::blossom(&flower.rig, season.light, BLOSSOM_SIZE).into_bytes();
         let path = pages::blossom_file(flower);
@@ -130,8 +136,13 @@ fn amiga_fingerprints(site: &Path, amiga: &Path) -> Result<(Fingerprints, Vec<u8
 ///
 /// A file the pages link to or a disk cannot be read.
 pub fn generate_amiga(site: &Path, amiga: &Path, disks: Option<&Path>) -> Result<Vec<File>, Error> {
-    let (addresses, font) = amiga_fingerprints(site, amiga)?;
-    let mut files = vec![File { path: pages::FONT.into(), bytes: font }];
+    let (mut addresses, font) = amiga_fingerprints(site, amiga)?;
+    let script = pages::stats_script().into_bytes();
+    addresses.0.push((pages::STATS.to_owned(), text::fingerprint(&script)));
+    let mut files = vec![
+        File { path: pages::STATS.into(), bytes: script },
+        File { path: pages::FONT.into(), bytes: font },
+    ];
     let built = match disks {
         Some(folder) => {
             let [first, second] = amiga::DISK_SET.map(|disk| {
