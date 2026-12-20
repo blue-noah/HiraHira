@@ -601,21 +601,26 @@ impl Painter {
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
+            // A batch drawn like the one before sets again neither the pipeline, nor the
+            // buffers, nor the image, nor the clip: in the browser every call crosses into
+            // JavaScript.
+            let mut bound = Bound::default();
             for batch in &frame.batches {
-                match batch.clip {
+                let scissor = match batch.clip {
                     Some(clip) => {
                         let (x, y) = (clamp(clip.x, width), clamp(clip.y, height));
                         let right = clamp(clip.x + clip.width, width);
                         let bottom = clamp(clip.y + clip.height, height);
-                        pass.set_scissor_rect(
-                            x,
-                            y,
-                            right.saturating_sub(x).max(1),
-                            bottom.saturating_sub(y).max(1),
-                        );
+                        [x, y, right.saturating_sub(x).max(1), bottom.saturating_sub(y).max(1)]
                     }
-                    None => pass.set_scissor_rect(0, 0, width, height),
+                    None => [0, 0, width, height],
+                };
+                if bound.scissor != Some(scissor) {
+                    let [x, y, w, h] = scissor;
+                    pass.set_scissor_rect(x, y, w, h);
+                    bound.scissor = Some(scissor);
                 }
+                let instances = batch.instances.clone();
                 match batch.draw {
                     Draw::Sprites(texture) => {
                         let group = match texture {
@@ -626,36 +631,44 @@ impl Painter {
                                 None => continue,
                             },
                         };
-                        pass.set_pipeline(&self.pipeline);
-                        pass.set_vertex_buffer(0, self.instances.slice(..));
-                        pass.set_bind_group(0, group, &[]);
-                        pass.draw(0..4, batch.instances.clone());
+                        if bound.switch(Pipe::Sprites) {
+                            pass.set_pipeline(&self.pipeline);
+                            pass.set_vertex_buffer(0, self.instances.slice(..));
+                        }
+                        bound.image(&mut pass, group);
+                        pass.draw(0..4, instances);
                     }
-                    Draw::Petals(form) => self.petals.draw(&mut pass, form.index(), batch.instances.clone()),
+                    Draw::Petals(form) => self.petals.draw(&mut pass, &mut bound, form.index(), instances),
                     Draw::Ink(stroke) => {
                         let shape = self.petals.strokes + stroke.index();
-                        self.petals.draw(&mut pass, shape, batch.instances.clone());
+                        self.petals.draw(&mut pass, &mut bound, shape, instances);
                     }
                     Draw::Ornaments => {
-                        pass.set_pipeline(&self.ornaments.pipeline);
-                        pass.set_vertex_buffer(0, self.ornaments.instances.slice(..));
-                        pass.set_bind_group(0, &self.petals.brush, &[]);
-                        pass.draw(0..4, batch.instances.clone());
+                        if bound.switch(Pipe::Ornaments) {
+                            pass.set_pipeline(&self.ornaments.pipeline);
+                            pass.set_vertex_buffer(0, self.ornaments.instances.slice(..));
+                        }
+                        bound.image(&mut pass, &self.petals.brush);
+                        pass.draw(0..4, instances);
                     }
                     Draw::Letter(glyph) => {
                         let prints = &self.prints;
-                        pass.set_pipeline(&prints.pipeline);
-                        pass.set_vertex_buffer(0, prints.vertices.slice(..));
-                        pass.set_vertex_buffer(1, prints.instances.slice(..));
-                        pass.set_index_buffer(prints.indices.slice(..), wgpu::IndexFormat::Uint32);
-                        pass.set_bind_group(0, &self.petals.brush, &[]);
-                        pass.draw_indexed(prints.ranges[glyph].clone(), 0, batch.instances.clone());
+                        if bound.switch(Pipe::Letters) {
+                            pass.set_pipeline(&prints.pipeline);
+                            pass.set_vertex_buffer(0, prints.vertices.slice(..));
+                            pass.set_vertex_buffer(1, prints.instances.slice(..));
+                            pass.set_index_buffer(prints.indices.slice(..), wgpu::IndexFormat::Uint32);
+                        }
+                        bound.image(&mut pass, &self.petals.brush);
+                        pass.draw_indexed(prints.ranges[glyph].clone(), 0, instances);
                     }
                     Draw::Figures => {
-                        pass.set_pipeline(&self.figures.pipeline);
-                        pass.set_vertex_buffer(0, self.figures.instances.slice(..));
-                        pass.set_bind_group(0, &self.petals.brush, &[]);
-                        pass.draw(0..4, batch.instances.clone());
+                        if bound.switch(Pipe::Figures) {
+                            pass.set_pipeline(&self.figures.pipeline);
+                            pass.set_vertex_buffer(0, self.figures.instances.slice(..));
+                        }
+                        bound.image(&mut pass, &self.petals.brush);
+                        pass.draw(0..4, instances);
                     }
                 }
             }
@@ -898,14 +911,60 @@ impl Ornaments {
     }
 }
 
+/// A pipeline with its vertex and index buffers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Pipe {
+    Sprites,
+    Petals,
+    Ornaments,
+    Letters,
+    Figures,
+}
+
+/// What a render pass has bound: the pipeline with its buffers, the image of group 0 and the clip.
+/// Every pipeline reads group 0 with the same layout, so the image stays bound when the pipeline
+/// changes.
+#[derive(Debug, Default)]
+struct Bound<'a> {
+    pipe: Option<Pipe>,
+    image: Option<&'a wgpu::BindGroup>,
+    scissor: Option<[u32; 4]>,
+}
+
+impl<'a> Bound<'a> {
+    /// Whether `pipe` must be set: true if another one is bound.
+    fn switch(&mut self, pipe: Pipe) -> bool {
+        let changed = self.pipe != Some(pipe);
+        self.pipe = Some(pipe);
+        changed
+    }
+
+    /// Binds `image` as group 0, if it is not bound already.
+    fn image(&mut self, pass: &mut wgpu::RenderPass<'_>, image: &'a wgpu::BindGroup) {
+        if !self.image.is_some_and(|bound| core::ptr::eq(bound, image)) {
+            pass.set_bind_group(0, image, &[]);
+            self.image = Some(image);
+        }
+    }
+}
+
 impl Petals {
-    /// Draws the instances `instances` with shape number `shape` of the buffer.
-    fn draw(&self, pass: &mut wgpu::RenderPass<'_>, shape: usize, instances: core::ops::Range<u32>) {
-        pass.set_pipeline(&self.pipeline);
-        pass.set_vertex_buffer(0, self.vertices.slice(..));
-        pass.set_vertex_buffer(1, self.instances.slice(..));
-        pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint16);
-        pass.set_bind_group(0, &self.brush, &[]);
+    /// Draws the instances `instances` with shape number `shape` of the buffer, setting only what
+    /// the pass does not have bound yet.
+    fn draw<'a>(
+        &'a self,
+        pass: &mut wgpu::RenderPass<'_>,
+        bound: &mut Bound<'a>,
+        shape: usize,
+        instances: core::ops::Range<u32>,
+    ) {
+        if bound.switch(Pipe::Petals) {
+            pass.set_pipeline(&self.pipeline);
+            pass.set_vertex_buffer(0, self.vertices.slice(..));
+            pass.set_vertex_buffer(1, self.instances.slice(..));
+            pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint16);
+        }
+        bound.image(pass, &self.brush);
         pass.draw_indexed(self.shapes[shape].clone(), 0, instances);
     }
 
