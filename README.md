@@ -32,7 +32,7 @@ You can play in the browser at <https://hirahira.keepcalm.fun/play>, with WebGPU
 ```sh
 cargo run --release -p hirahira              # play on macOS
 ./scripts/build-web.sh && python3 -m http.server -d web/dist 8080   # play in the browser, locally
-cargo run --release -p hirahira_render --example snapshot -- /tmp/frames   # frames as PNG
+cargo run --release -p hirahira_render --example snapshot -- /tmp/frames   # frames as PNG; then width, height, season and blossoms
 cargo run --release -p hirahira_render --example gallery -- /tmp/board.png   # all the vector images, large
 cargo run --release -p hirahira_render --example catalogue -- /tmp/catalogue  # the flowers of every season, in the field and enlarged
 cargo run --release -p hirahira_render --example menu -- /tmp/menu       # the menu in every season, and with two test arenas
@@ -53,7 +53,7 @@ npm ci --prefix web/smoke && node web/smoke/smoke.mjs   # the smoke test of both
 node --test web/stats/client.test.mjs web/stats/endpoint.test.mjs   # the statistics' script and endpoint (ADR 0034)
 scripts/stats-query.sh days                   # the anonymous statistics: days, minutes, gpus, platforms or SQL (token in the environment)
 ./scripts/site-fonts.sh                       # the website's EB Garamond subset (needs uv)
-./scripts/site-images.sh                      # the website's smaller paintings and the pond picture (needs magick)
+./scripts/site-images.sh                      # the website's season captures, social picture and pond, from the game (needs magick and the GPU)
 ./scripts/amiga-site-images.sh                # the Amiga site's captures, from the game in Copperline (needs magick)
 scripts/build-amiga-site.sh amiga/build <Copperline checkout>   # the Amiga site to publish, with the disks and the player
 ```
