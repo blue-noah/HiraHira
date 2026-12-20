@@ -1,0 +1,151 @@
+// The tests of the statistics endpoint (web/cloudflare/functions/api/stats.js, ADR 0034), with a
+// mock of the Analytics Engine binding. Usage: node --test web/stats/*.test.mjs
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import { DESKTOP, load } from "./load.mjs";
+
+const endpoint = await load("cloudflare/functions/api/stats.js");
+
+/// A binding that remembers what it is asked to write.
+function binding() {
+  const written = [];
+  return { written, writeDataPoint: point => written.push(point) };
+}
+
+/// A request to the endpoint, by default a beacon from the main site.
+function request(body, headers = {}, method = "POST") {
+  const init = {
+    method,
+    headers: { "Content-Type": "text/plain;charset=UTF-8", Origin: "https://hirahira.keepcalm.fun", ...headers },
+  };
+  if (method === "POST") init.body = body;
+  return new Request("https://hirahira.keepcalm.fun/api/stats", init);
+}
+
+async function post(body, headers, env = { STATS: binding() }) {
+  const response = await endpoint.onRequest({ request: request(body, headers), env });
+  return { status: response.status, written: env.STATS?.written ?? [], response };
+}
+
+test("a valid event is written and answered with 204 and no body", async () => {
+  const { status, written, response } = await post(DESKTOP);
+  assert.equal(status, 204);
+  assert.equal(await response.text(), "");
+  assert.equal(response.headers.get("Cache-Control"), "no-store");
+  assert.deepEqual(written, [
+    {
+      indexes: ["desktop"],
+      blobs: ["desktop", "0.1.0", "1000-9999", "50-69", "apple", "m2", "1280-1919", "none", "macos"],
+      doubles: [13, 3, 0, 15, 1],
+    },
+  ]);
+});
+
+test("the desktop app, without an Origin, and the Amiga site may send; other sites may not", async () => {
+  const noOrigin = new Request("https://hirahira.keepcalm.fun/api/stats", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: DESKTOP,
+  });
+  const env = { STATS: binding() };
+  assert.equal((await endpoint.onRequest({ request: noOrigin, env })).status, 204);
+  assert.equal(env.STATS.written.length, 1);
+  assert.equal((await post(DESKTOP, { Origin: "https://amiga.hirahira.keepcalm.fun" })).status, 204);
+  const elsewhere = await post(DESKTOP, { Origin: "https://example.com" });
+  assert.deepEqual([elsewhere.status, elsewhere.written.length], [403, 0]);
+});
+
+test("only POST is answered", async () => {
+  for (const method of ["GET", "PUT", "DELETE", "OPTIONS"]) {
+    const response = await endpoint.onRequest({ request: request(null, {}, method), env: { STATS: binding() } });
+    assert.equal(response.status, 405, method);
+    assert.equal(response.headers.get("Allow"), "POST");
+  }
+});
+
+test("Do Not Track and Global Privacy Control are answered as written, and nothing is written", async () => {
+  for (const header of [{ DNT: "1" }, { "Sec-GPC": "1" }]) {
+    const { status, written } = await post(DESKTOP, header);
+    assert.deepEqual([status, written.length], [204, 0], JSON.stringify(header));
+  }
+  assert.equal((await post(DESKTOP, { DNT: "0" })).written.length, 1, "DNT: 0 asks for nothing");
+});
+
+test("other content types and large bodies are refused", async () => {
+  assert.equal((await post(DESKTOP, { "Content-Type": "application/x-www-form-urlencoded" })).status, 415);
+  assert.equal((await post(DESKTOP, { "Content-Type": "" })).status, 415);
+  const large = DESKTOP.replace("}", `,"pad":"${"x".repeat(2000)}"}`);
+  assert.equal((await post(large)).status, 413);
+  assert.equal((await post(DESKTOP, { "Content-Length": "5000" })).status, 413);
+  assert.equal((await post(DESKTOP, { "Content-Length": "lots" })).status, 413);
+});
+
+test("anything but the exact schema is refused with 400, and nothing is written", async () => {
+  const event = JSON.parse(DESKTOP);
+  const changed = (key, value) => JSON.stringify({ ...event, [key]: value });
+  const without = key => JSON.stringify(Object.fromEntries(Object.entries(event).filter(([other]) => other !== key)));
+  const bad = [
+    "",
+    "not json",
+    "[]",
+    "null",
+    "42",
+    JSON.stringify({ ...event, ip: "203.0.113.7" }),
+    JSON.stringify({ ...event, user_agent: "Mozilla/5.0" }),
+    ...endpoint.FIELDS.map(without),
+    changed("v", 2),
+    changed("platform", "amiga"),
+    changed("version", "1.2"),
+    changed("version", "1.2.3-beta"),
+    changed("minutes", -1),
+    changed("minutes", 601),
+    changed("minutes", 1.5),
+    changed("minutes", "3"),
+    changed("seasons", 100),
+    changed("score", "1234"),
+    changed("fps", "60"),
+    changed("gpu_vendor", "Apple"),
+    changed("gpu_vendor", "acme"),
+    changed("gpu_arch", "Apple M2 Pro"),
+    changed("gpu_arch", "a".repeat(25)),
+    changed("gpu_arch", "-m2"),
+    changed("screen", "1512x982"),
+    changed("browser", "netscape"),
+    changed("browser_major", 1000),
+    changed("os", "beos"),
+    changed("os_major", null),
+  ];
+  for (const body of bad) {
+    const { status, written } = await post(body);
+    assert.deepEqual([status, written.length], [400, 0], body);
+  }
+});
+
+test("the unknown values, empty GPU fields and the edges of the ranges are accepted", () => {
+  const event = JSON.parse(DESKTOP);
+  const good = [
+    { ...event, platform: "amiga-web", seasons: 0, score: "unknown", fps: "unknown", gpu_vendor: "", gpu_arch: "" },
+    { ...event, platform: "web", minutes: 0, screen: "unknown", browser: "firefox", browser_major: 999 },
+    { ...event, minutes: 600, seasons: 99, gpu_arch: "a".repeat(24), os_major: 0 },
+  ];
+  for (const value of good) assert.notEqual(endpoint.validate(JSON.stringify(value)), null, JSON.stringify(value));
+  assert.equal(endpoint.validate(42), null, "only text");
+});
+
+test("without the binding the endpoint says so, after checking the event", async () => {
+  assert.equal((await post(DESKTOP, {}, {})).status, 503);
+  assert.equal((await post("{}", {}, {})).status, 400);
+});
+
+test("nothing of the request but the event's fields reaches the data point", async () => {
+  const headers = { "CF-Connecting-IP": "203.0.113.7", "User-Agent": "Mozilla/5.0 (Secret) Firefox/133.0", Cookie: "id=42" };
+  const { written } = await post(DESKTOP, headers);
+  const stored = JSON.stringify(written);
+  for (const value of ["203.0.113.7", "Mozilla", "Secret", "id=42"]) assert.ok(!stored.includes(value), value);
+});
+
+test("the lists are those of the game", () => {
+  assert.deepEqual(endpoint.FIELDS, Object.keys(JSON.parse(DESKTOP)));
+  assert.deepEqual(endpoint.PLATFORMS, ["web", "desktop", "amiga-web"]);
+});

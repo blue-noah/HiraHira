@@ -16,6 +16,11 @@
 //! initials; once they are written, Enter rolls it up and the sweep goes on. On the pond the
 //! Scores petal unrolls the same scroll to read the tables. They are saved beside the settings,
 //! and the best of the current table is the "HI" beside the score.
+//!
+//! The anonymous statistics (ADR 0034): the frames of the game in play are tallied, and its coarse
+//! summary is reported when it changes and when the game ends, with a new game, with Yes to the
+//! question or when the app closes. In the browser the page receives it and sends it; the desktop
+//! app sends the end of the game only if the player has turned the statistics on in the menu.
 
 use std::sync::Arc;
 
@@ -37,6 +42,7 @@ use winit::window::{Window, WindowId};
 use crate::keyboard::{self, Keyboard};
 use crate::platform::{self, Instant, Store};
 use crate::quit::WayOut;
+use crate::statistics::Tally;
 use crate::touch::{self, TouchScreen};
 
 /// The music volume while paused: it can be heard, distant, with no sudden silence.
@@ -68,13 +74,20 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
     let scores = Scores::new(store.load_scores());
     session.set_best(scores.best(session.blossoms()));
     let event_loop = EventLoop::<Ready>::with_user_event().build()?;
+    // Only the desktop app asks before sending statistics: it has the menu row (ADR 0034).
+    let menu = if platform::ASKS_FOR_STATISTICS {
+        Menu::closed(settings).with_statistics()
+    } else {
+        Menu::closed(settings)
+    };
     let app = App {
         session,
         seed,
         keyboard: Keyboard::default(),
         touch: TouchScreen::default(),
         speaker: None,
-        menu: Menu::closed(settings),
+        menu,
+        tally: Tally::default(),
         // The pond follows the window from the first frame.
         title: Title::new(Stage::WIDE),
         question: Question::default(),
@@ -102,6 +115,8 @@ pub(crate) struct App {
     speaker: Option<Speaker>,
     /// The menu, with the player's choices (ADR 0013).
     menu: Menu,
+    /// The tally of the game in progress for the anonymous statistics (ADR 0034).
+    tally: Tally,
     /// The title screen, the pond, until the game starts (ADR 0028).
     title: Title,
     /// The question before quitting (ADR 0026).
@@ -307,6 +322,8 @@ impl App {
     /// music moves to its season.
     fn new_game_if(&mut self, exit: Exit) {
         if exit == Exit::NewGame {
+            self.report_play(true);
+            self.tally.next_game();
             let settings = self.menu.settings();
             let start = Season::on(settings.arena, platform::today());
             match Session::new(settings.rules(), platform::seed(), start) {
@@ -360,6 +377,7 @@ impl App {
                 if self.scores.write_now() {
                     self.save_scores();
                 }
+                self.report_play(true);
                 match platform::WAY_OUT {
                     WayOut::Close => event_loop.exit(),
                     WayOut::Visit(address) => platform::visit(address),
@@ -514,6 +532,16 @@ impl App {
         self.apply_audio();
     }
 
+    /// Reports the game in progress for the anonymous statistics, if there is something new to say
+    /// (ADR 0034): to the page in the browser, which sends it; on the desktop only its end, and
+    /// only if the player has turned the statistics on.
+    fn report_play(&mut self, ended: bool) {
+        if let Some(said) = self.tally.report(&self.session, ended) {
+            let opted_in = self.menu.settings().statistics;
+            platform::report_play(said, opted_in, self.renderer.as_ref(), self.window.as_deref());
+        }
+    }
+
     fn fail(&mut self, event_loop: &ActiveEventLoop, error: Box<dyn std::error::Error>) {
         platform::halt(error.as_ref());
         self.error = Some(error);
@@ -552,7 +580,13 @@ impl App {
             }
             // The gestures press for one tick at a time: they are asked for on every tick (ADR 0019).
             let (keyboard, touch) = (self.keyboard.buttons(), &mut self.touch);
+            let playing = !self.session.is_paused();
             self.session.advance_with(elapsed, || keyboard.with(touch.tick()));
+            // Only the frames of the game in play count for the frame rate (ADR 0034).
+            if playing {
+                self.tally.frame(elapsed);
+                self.report_play(false);
+            }
             // The field has filled: if the season enters its table, the sweep waits for the initials,
             // and its gust with it (ADR 0027).
             let blossoms = self.session.blossoms();
@@ -593,6 +627,11 @@ impl App {
 }
 
 impl ApplicationHandler<Ready> for App {
+    /// However the app closes, the game in progress has ended (ADR 0034).
+    fn exiting(&mut self, _: &ActiveEventLoop) {
+        self.report_play(true);
+    }
+
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
         if self.window.is_some() {
             return;

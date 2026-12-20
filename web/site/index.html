@@ -1114,6 +1114,37 @@
     </div>
   </section>
 
+  <section id="statistics">
+    <div class="wrap">
+      <h2>Statistics</h2>
+      <p class="lead">To learn how long games last and which machines play them, the game sends one small anonymous note when a game ends, or when you leave the page. It has no cookie and no identifier: two games of yours cannot be linked, and nothing is stored in your browser for it.</p>
+      <h3>What the note says</h3>
+      <ul>
+          <li><code>platform</code>: web, desktop or amiga-web</li>
+          <li><code>version</code>: the game's version</li>
+          <li><code>minutes</code>: how long the game was played, rounded to whole minutes</li>
+          <li><code>seasons</code>: how many seasons the game reached</li>
+          <li><code>score</code>: the score, as a band such as 1000-9999</li>
+          <li><code>fps</code>: the median frame rate, as a band such as 50-69</li>
+          <li><code>gpu_vendor</code>: the GPU's maker, such as apple or nvidia</li>
+          <li><code>gpu_arch</code>: the GPU's architecture, such as rdna-3, never its full name</li>
+          <li><code>screen</code>: the screen's long side, as a band such as 1280-1919</li>
+          <li><code>browser</code>: the browser's family, such as firefox</li>
+          <li><code>browser_major</code>: the browser's major version</li>
+          <li><code>os</code>: the system's family, such as macos</li>
+          <li><code>os_major</code>: the system's major version, when it is known</li>
+      </ul>
+      <p>Games longer than 600 minutes count as 600. The Amiga site sends only how long its play page was open.</p>
+      <h3>What it never says</h3>
+      <ul>
+        <li>Your IP address: the server reads the note and keeps only its fields.</li>
+        <li>Your browser's full User-Agent, or your GPU's full name: only the families and major versions above.</li>
+        <li>Your initials, your high scores or your settings.</li>
+      </ul>
+      <p>If your browser sends <em>Do Not Track</em> or <em>Global Privacy Control</em>, nothing is sent. The Mac app sends nothing unless you turn on <strong>Statistics</strong> in its menu. The notes are kept for three months, in Cloudflare Workers Analytics Engine; visits to these pages are counted by Cloudflare Web Analytics, which uses no cookies.</p>
+    </div>
+  </section>
+
   <section class="cta-band">
     <div class="wrap">
       <h2>Ready for a quiet moment?</h2>
@@ -1130,7 +1161,7 @@
   <div class="wrap">
     <span>© 2026 HiraHira · keepcalm.fun</span>
     <span>Made with Rust and WebGPU · <a href="/status">Can this browser play it?</a></span>
-    <span>Also on the <a href="https://amiga.hirahira.keepcalm.fun/">Amiga 1200</a></span>
+    <span>Also on the <a href="https://amiga.hirahira.keepcalm.fun/">Amiga 1200</a> · <a href="/#statistics">Anonymous statistics</a></span>
     <span>Set in EB Garamond, by Georg Duffner and Octavio Pardo, under the <a href="/licenses/EBGaramond-OFL.txt">SIL Open Font License</a></span>
   </div>
 </footer>
