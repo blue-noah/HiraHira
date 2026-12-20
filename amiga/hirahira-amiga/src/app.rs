@@ -593,9 +593,9 @@ struct Canvas {
     cookies: [Cookie; COOKIES],
     squares: [Square; PLACES],
     digit_cookies: [Cookie; DIGITS],
-    /// The card of the question before quitting, or the painting going back in its place, and the
-    /// buffers that do not show it as it is yet.
-    question_pixels: [u8; question::WIDTH * question::HEIGHT],
+    /// Whether the card of the question before quitting is shown, or the painting goes back in its
+    /// place ([`Under`]), and the buffers that do not show it as it is yet.
+    question_card: bool,
     question_stale: [bool; 2],
     composed: [Option<Stack>; field::CELLS],
     /// The sprites and cells of the frame being drawn, kept here so as not to copy them.
@@ -687,17 +687,28 @@ impl Canvas {
     /// The service ema and the card of the question, or the painting coming back in place of the
     /// card, into buffer `back` if it does not have them yet: with the CPU while the blitter works
     /// elsewhere. Of the tablet only what changed ([`Tablet::copy`]).
-    fn write_panels(&mut self, display: &Display, back: usize, tablet: Option<&mut OpenTablet>) {
+    fn write_panels(
+        &mut self,
+        display: &Display,
+        back: usize,
+        tablet: Option<&mut OpenTablet>,
+        under: &[u8],
+    ) {
         // SAFETY: the buffer is a BitMap with 6 planes.
         let planes = unsafe { Planes::of(display.bit_map(back)) };
         if self.question_stale[back] {
-            planes.write(
-                &self.question_pixels,
-                question::WIDTH,
-                question::CORNER,
-                question::WIDTH / 16,
-                question::HEIGHT,
-            );
+            let (x, y) = question::CORNER;
+            if self.question_card {
+                // The card a row at a time, from its packed bytes.
+                let mut row = [0; question::WIDTH];
+                for line in 0..question::HEIGHT {
+                    question::unpack_row(assets::card(), line, &mut row);
+                    planes.write(&row, question::WIDTH, (x, y + line), question::WIDTH / 16, 1);
+                }
+            } else {
+                let painting = under.get(Under::QUESTION..Under::SIZE).unwrap_or(&[]);
+                planes.write(painting, question::WIDTH, (x, y), question::WIDTH / 16, question::HEIGHT);
+            }
             self.question_stale[back] = false;
         }
         if let Some(open) = tablet {
@@ -3732,7 +3743,7 @@ impl World {
             canvas.synced[back] = true;
         }
         display.queue().start();
-        canvas.write_panels(display, back, self.tablet.as_mut());
+        canvas.write_panels(display, back, self.tablet.as_mut(), self.under.read());
     }
 
     /// The question before quitting is asked, or answered no: the card is written, or the painting
@@ -3742,11 +3753,7 @@ impl World {
         paula::pause(shown);
         self.controls.release_all();
         let canvas = self.canvas.get();
-        if shown {
-            question::unpack(assets::card(), &mut canvas.question_pixels);
-        } else {
-            canvas.question_pixels.copy_from_slice(&self.under.read()[Under::QUESTION..Under::SIZE]);
-        }
+        canvas.question_card = shown;
         canvas.question_stale = [true; 2];
     }
 
