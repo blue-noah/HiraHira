@@ -174,6 +174,27 @@ static mut SERVER: Interrupt = Interrupt {
     code: hirahira_audio_server,
 };
 
+/// The sound, from [`start`] until [`stop`]: only the game's task touches it.
+static mut SOUND: Option<Sound> = None;
+
+/// Takes Paula and starts the music, as [`Sound::open`] says: true if it plays.
+#[optimize(size)]
+pub fn start(file: &[u8], seed: u32, season: Season) -> bool {
+    let sound = Sound::open(file, seed, season);
+    let on = sound.is_some();
+    // SAFETY: only the game's task touches it, and the sound is opened once.
+    // Through an address register, as `shared`.
+    drop(unsafe { ptr::replace(core::hint::black_box(&raw mut SOUND), sound) });
+    on
+}
+
+/// Gives Paula back, if the game has it.
+#[optimize(size)]
+pub fn stop() {
+    // SAFETY: only the game's task touches it.
+    drop(unsafe { ptr::replace(core::hint::black_box(&raw mut SOUND), None) });
+}
+
 /// The sound, from [`Sound::open`] until it is dropped.
 #[derive(Debug)]
 pub struct Sound {
@@ -220,8 +241,11 @@ impl Sound {
         }
         let shared = shared();
         // SAFETY: the interrupt is not running yet: the game alone touches the state, still as the
-        // executable was loaded, all zeros: the game opens the sound once.
+        // executable was loaded but for the ring and the volume: the game opens the sound once,
+        // when the sounds have arrived from the second disk, while it plays.
         unsafe {
+            // The cues of before are gone; the volume, muted or paused meanwhile, stays.
+            (*shared).tail = (*shared).head;
             (*shared).engine.seed(seed);
             (*shared).engine.start(&parsed, sound::season(season.set().sound));
             (*shared).bank = bank as u32;
@@ -234,6 +258,7 @@ impl Sound {
             sound.filter_off = before & FILTER_OFF != 0;
             ptr::write_volatile(port, before | FILTER_OFF);
         }
+        master();
         Some(sound)
     }
 

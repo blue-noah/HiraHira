@@ -1481,14 +1481,6 @@ impl World {
             return RETURN_FAIL;
         }
         self.find_extras();
-        // The music starts with the season; in the demo always the same.
-        let seed = if self.demo.is_some() { SEED } else { self.eclock() };
-        let sound = self.loader.extras().and_then(|extras| {
-            let sound = extras.sounds().and_then(|file| paula::Sound::open(file, seed, self.start));
-            extras.free_sounds();
-            sound
-        });
-        debug::print(b"sound %ld\n\0", &[u32::from(sound.is_some())]);
         self.colours.level = 0;
         self.load_colours();
         memory_report(b"chip free before the screen %ld, largest %ld\n\0");
@@ -1559,7 +1551,7 @@ impl World {
         let priority = exec::set_task_pri(task, GAME_PRIORITY);
         let result = self.run_fields(&mut display, joystick);
         self.release_bare(&mut display);
-        drop(sound);
+        paula::stop();
         let _ = exec::set_task_pri(task, priority);
         if self.unreadable {
             drop(display);
@@ -1844,6 +1836,25 @@ impl World {
         }
     }
 
+    /// Paula, with the sounds just arrived from the second disk, while the system runs: the music
+    /// starts with the season shown; in the demo always the same. The loop that does it is longer
+    /// by the bank unpacked, a few hundredths of a second, once.
+    #[inline(never)]
+    #[optimize(size)]
+    fn open_sound(&mut self) {
+        let seed = if self.demo.is_some() { SEED } else { self.eclock() };
+        let season = self.start.after(self.game.seasons_passed());
+        let Some(extras) = self.loader.extras() else {
+            return;
+        };
+        let on = extras.sounds().is_some_and(|file| paula::start(file, seed, season));
+        extras.free_sounds();
+        if on && self.fade != Fade::Still {
+            paula::calm(false);
+        }
+        debug::print(b"sound %ld\n\0", &[u32::from(on)]);
+    }
+
     /// One step of the sway frames, at the end of every loop: the reading from the second disk,
     /// the places of the kinds of the pair and of the next one, and one frame unpacked, if a place
     /// is not shown, the loop did not draw and, started at `begin`, still has the time for it
@@ -1854,9 +1865,16 @@ impl World {
         let Some(extras) = self.loader.extras() else {
             return;
         };
+        extras.poll();
+        if extras.sounds().is_some() && !crate::bare::active() {
+            self.open_sound();
+            return;
+        }
+        let Some(extras) = self.loader.extras() else {
+            return;
+        };
         let canvas = self.canvas.get();
         let swaying = &mut canvas.swaying;
-        extras.poll();
         let Some(section) = extras.sway(self.shown) else {
             return;
         };
