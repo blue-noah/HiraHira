@@ -207,6 +207,28 @@ impl Loader {
         self.extras.as_mut()
     }
 
+    /// Reads `buffer.len()` bytes of `HiraHira.dat` from byte `offset` into `buffer`, from a second
+    /// handle of the file, waiting for them: the season on its way goes on arriving. False if they
+    /// cannot be read. For the words of the service ema ([`assets::SERVICE_OFFSET`]), with the
+    /// system running.
+    pub fn read_at(&self, offset: u32, buffer: &mut [u8]) -> bool {
+        let dos = self.reader.dos;
+        let Some(mut reader) = Reader::new(dos, dos.open_old(b"PROGDIR:HiraHira.dat\0")) else {
+            return false;
+        };
+        let Ok(length) = u32::try_from(buffer.len()) else {
+            return false;
+        };
+        reader.seek(offset);
+        if !matches!(reader.wait(), Some((Step::Seek, result)) if result != u32::MAX) {
+            return false;
+        }
+        // SAFETY: `buffer` holds `length` bytes and is ours until the packet comes back, which is
+        // waited for here.
+        unsafe { reader.read(buffer.as_mut_ptr(), length) };
+        matches!(reader.wait(), Some((Step::Read, result)) if result == length)
+    }
+
     /// The extras of the second disk, if they were found.
     pub const fn extras(&mut self) -> Option<&mut Extras> {
         self.extras.as_mut()

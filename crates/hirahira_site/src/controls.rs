@@ -300,7 +300,7 @@ pub const AMIGA: &[AmigaControl] = &[
     },
     AmigaControl { action: "Quit at once", keys: &[&[Escape]], joystick: "" },
     AmigaControl {
-        action: "The debug layer: the time each field takes, for the curious; again to change or hide it",
+        action: "The service ema, for the curious: what each field costs; again for its second page, or to hide it",
         keys: &[&[Letter('D')]],
         joystick: "",
     },

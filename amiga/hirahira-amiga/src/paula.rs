@@ -52,6 +52,7 @@ pub const KEY: u16 = 0x37;
 /// The chipset registers.
 const CUSTOM: usize = 0x00DF_F000;
 const DMACON: usize = 0x096;
+const DMACONR: usize = 0x002;
 /// CIA-A's port A: bit 1 is the power LED and the filter, off when set.
 const CIAA_PRA: usize = 0x00BF_E001;
 const FILTER_OFF: u8 = 1 << 1;
@@ -509,6 +510,14 @@ pub fn advance(fields: u32) {
         }
         ptr::write_volatile(&raw mut (*shared).busy, false);
     }
+}
+
+/// The voices Paula is playing: the audio DMA channels on, in `DMACONR`.
+#[must_use]
+pub fn voices() -> u32 {
+    // SAFETY: DMACONR can be read on any Amiga, without side effects.
+    let bits = unsafe { ptr::read_volatile((CUSTOM + DMACONR) as *const u16) };
+    (bits & 0x000F).count_ones()
 }
 
 /// The game's loop waits for the vertical blank, to put its chains in place right after: then the

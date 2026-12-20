@@ -348,9 +348,6 @@ pub struct Slots {
     pub low: u16,
 }
 
-/// The field rows of [`Program::banked_lines`].
-pub const BANKED_LINES: usize = 320;
-
 /// The instructions, at most.
 pub const MAX_INSTRUCTIONS: usize = 1100;
 
@@ -626,42 +623,6 @@ impl Program {
                 *slot = value;
             }
         }
-    }
-
-    /// The field rows, from the first of the ViewPort, in which `BPLCON3` can have a bank other
-    /// than the first, or `LOCT`: there a CPU write to `COLOR00` would change another colour. One
-    /// bit per row, up to [`BANKED_LINES`]; each row has at most `moves_per_line` copper
-    /// instructions, and the row before is marked too.
-    #[must_use]
-    pub fn banked_lines(&self, moves_per_line: u16) -> [u32; BANKED_LINES / 32] {
-        let mut lines = [0; BANKED_LINES / 32];
-        let mut mark = |line: u16| {
-            if let Some(word) = lines.get_mut(usize::from(line) / 32) {
-                *word |= 1 << (line % 32);
-            }
-        };
-        let (mut line, mut moves, mut banked) = (0, 0, false);
-        for instruction in self.instructions() {
-            match *instruction {
-                Instruction::Wait { line: next, .. } => (line, moves) = (next, 0),
-                Instruction::Jump { .. } => moves += 1,
-                Instruction::Move { register, value } => {
-                    let now = line + moves / moves_per_line.max(1);
-                    moves += 1;
-                    if banked {
-                        mark(now);
-                    }
-                    if register == registers::BPLCON3 {
-                        banked = value != BPLCON3_BASE;
-                        if banked {
-                            mark(now.saturating_sub(1));
-                            mark(now);
-                        }
-                    }
-                }
-            }
-        }
-        lines
     }
 
     /// Points channel `channel`, in the order of [`Self::rebuild`], at the data at `address`, with
@@ -993,29 +954,6 @@ mod tests {
             Channel { number: 2, chain: 0x0012_3456, control: (0x2E40, 0x2F00) },
             Channel { number: 7, chain: 0x0001_0008, control: (1, 2) },
         ]
-    }
-
-    #[test]
-    fn the_lines_with_another_bank_are_those_of_the_colour_loads() {
-        let program = Program::new(&channels());
-        let lines = program.banked_lines(16);
-        let banked = |line: usize| lines[line / 32] >> (line % 32) & 1 == 1;
-        // At the top the colours are loaded, then each band from its first row.
-        assert!(banked(0) && banked(1));
-        let band = BAND_ROWS / 2;
-        for start in (1..BANDS - 1).map(|band_index| band_index * band) {
-            assert!(banked(start), "the band of row {start}");
-            assert!(!banked(start + band / 2), "halfway through the band of row {start}");
-        }
-        assert!(banked(usize::from(FLOWER_LINE)), "the flower banks");
-        assert!(!banked(usize::from(FLOWER_LINE) + 40), "at the end of the field");
-        // With few instructions per row, the loads last longer.
-        let slow = program.banked_lines(1);
-        assert!(
-            slow.iter().map(|word| word.count_ones()).sum::<u32>()
-                > lines.iter().map(|word| word.count_ones()).sum()
-        );
-        assert_eq!(Program::new(&[]).banked_lines(0).len(), BANKED_LINES / 32);
     }
 
     #[test]

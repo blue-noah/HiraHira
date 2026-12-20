@@ -25,7 +25,8 @@
 //! - `sounds.hha`: the music, the effects, the ambience and their instruments, played by Paula
 //!   ([`sounds`]), which go into `extras.hhx` whole;
 //! - `digits.hhs` and `.metrics`: the brushed score digits ([`digits`]);
-//! - `font-<size>.planes` and `.metrics`: EB Garamond in two sizes ([`font`]).
+//! - `font-<size>.planes` and `.metrics`: EB Garamond in two sizes ([`font`]);
+//! - `service.hhe`: the words and digits of the service ema, the debug tablet ([`service`]).
 //!
 //! Everything is deterministic: the same input files give the same bytes.
 
@@ -47,6 +48,7 @@ pub mod planar;
 pub mod quality;
 pub mod quantize;
 pub mod resample;
+pub mod service;
 pub mod sounds;
 
 use std::fmt;
@@ -304,6 +306,7 @@ pub fn build(art: &Path, out: &Path, options: Options) -> Result<(), Error> {
         write(&out.join(format!("font-{size}.planes")), &letters.encode())?;
         write(&out.join(format!("font-{size}.metrics")), &font::encode(&metrics, &letters))?;
     }
+    write(&out.join("service.hhe"), &service::encode(&service::pieces()))?;
     // The paintings last: the quantization is the longest work.
     for (name, screen, dress) in &screens {
         let painting = backdrop::quantized(screen, dress, statics[season_of(name)].clone());

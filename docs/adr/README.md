@@ -35,3 +35,4 @@
 | [0031](0031-amiga-sound.md) | The sound of the Amiga: the desktop's music on Paula, with looped instruments |
 | [0032](0032-petal-cascade.md) | The blossoms of a gust burst one after the other |
 | [0033](0033-amiga-loading-card.md) | The Amiga shows a washi card while it loads and changes season |
+| [0035](0035-amiga-service-ema.md) | The Amiga shows its measures on a washi service ema |

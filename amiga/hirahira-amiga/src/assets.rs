@@ -9,7 +9,8 @@
 //! painting, the flower sheet and the flowers for the sprites. Their sizes are read here at compile
 //! time, from the same files: the bytes do not go into the executable. So is the fingerprint of
 //! each season's flowers for the sprites ([`banks_print`]): the extras of the second disk name the
-//! one their sway frames were made for ([`crate::extras`]).
+//! one their sway frames were made for ([`crate::extras`]). After the four seasons come the words
+//! of the service ema ([`crate::service`]), read only when D opens it ([`SERVICE_OFFSET`]).
 //!
 //! The digits and the card are in a section of their own, `.assets`, which becomes a data hunk
 //! separate from the code's (`game.ld`). The code names them with absolute addresses, thanks to the
@@ -93,6 +94,14 @@ pub const fn season_offset(season: usize) -> u32 {
     }
     offset
 }
+
+/// Where the words and figures of the service ema ([`crate::service`]) start in `HiraHira.dat`:
+/// after the four seasons.
+pub const SERVICE_OFFSET: u32 = season_offset(3) + season_bytes(3);
+
+/// The bytes of the words and figures of the service ema.
+#[allow(clippy::cast_possible_truncation, reason = "11 KB")]
+pub const SERVICE_BYTES: u32 = size!("service.hhe");
 
 /// The bytes of the largest season: the block that holds them all, one at a time.
 pub const SEASON_BYTES: u32 = {

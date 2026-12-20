@@ -239,7 +239,9 @@ fn the_amiga_command_writes_paintings_blossoms_sprites_digits_and_fonts_that_rea
         .filter(|name| name != "cells")
         .collect();
     written.sort();
-    assert_eq!(written.len(), 2 + 4 + 4 + 2 + 2 * 2 + 1 + 1, "{written:?}");
+    assert_eq!(written.len(), 2 + 4 + 4 + 2 + 2 * 2 + 1 + 1 + 1, "{written:?}");
+    let service = std::fs::read(build.join("service.hhe")).unwrap();
+    assert_eq!(&service[..6], b"HHSE\0\x01", "the words of the service ema");
     let cells: Vec<String> = seasons().iter().map(|season| format!("cells/blossoms-{season}.png")).collect();
 
     for name in ["garden-winter", "sea"] {
@@ -506,6 +508,11 @@ fn an_output_that_cannot_be_written_is_reported() {
     );
     broken("extras", |root| std::fs::create_dir_all(root.join("build/extras.hhx")).unwrap(), &["extras.hhx"]);
     broken("sounds", |root| std::fs::create_dir_all(root.join("build/sounds.hha")).unwrap(), &["sounds.hha"]);
+    broken(
+        "service",
+        |root| std::fs::create_dir_all(root.join("build/service.hhe")).unwrap(),
+        &["service.hhe"],
+    );
     broken(
         "digits-sheet",
         |root| std::fs::create_dir_all(root.join("build/digits.hhs")).unwrap(),

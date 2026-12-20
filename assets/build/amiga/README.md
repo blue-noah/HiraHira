@@ -52,8 +52,9 @@ garden-spring -0.4
 | `digits.hhs` and `.metrics` | 620 and 60 | 12 : 1 |
 | `sounds.hha`, the music, the effects, the ambience and their instruments | 7 547: 12 424 unpacked, 5 844 of samples | 1.6 : 1 |
 | `font-12.planes` and `font-18.planes`, with the `.metrics` | 32 856 and 70 008, plus 800 | not compressed |
+| `service.hhe`, the words and figures of the service ema | 11 186 | not compressed |
 
-A raw painting is 640 × 512 = 327 680 bytes. Paintings, flowers and digits make about 710 KB: with the executable they fit on an ADF (about 860 KB usable), the first disk, which plays alone. The sway frames, 188 312 bytes for the four seasons, would not fit as well: they are in `extras.hhx`, which goes on the optional second disk (`amiga/build/hirahira-extra.adf`, volume `HiraHiraExtra`, as `HiraHira.ext`), with about 690 KB left there for what comes next. The sounds, `sounds.hha`, go whole into `extras.hhx`, on the second disk (ADR 0031): the first disk has no room left for them. The fonts, 104 KB in planes, are not loaded by the game: it carries only the card of the question before quitting, written with the 18-pixel one at compile time and packed in 2.9 KB (ADR 0026).
+A raw painting is 640 × 512 = 327 680 bytes. Paintings, flowers and digits make about 710 KB: with the executable they fit on an ADF (about 860 KB usable), the first disk, which plays alone. The sway frames, 188 312 bytes for the four seasons, would not fit as well: they are in `extras.hhx`, which goes on the optional second disk (`amiga/build/hirahira-extra.adf`, volume `HiraHiraExtra`, as `HiraHira.ext`), with about 690 KB left there for what comes next. The sounds, `sounds.hha`, go whole into `extras.hhx`, on the second disk (ADR 0031): the first disk has no room left for them. The fonts, 104 KB in planes, are not loaded by the game: it carries only the card of the question before quitting, written with the 18-pixel one at compile time and packed in 2.9 KB (ADR 0026), and reads the words of the service ema, `service.hhe`, 11 KB drawn from the variable font, from `HiraHira.dat` only when D opens it (ADR 0035).
 
 ## Screen and colours
 
@@ -171,6 +172,14 @@ All numbers are big-endian.
   | | the four seasons, 132 bytes each: tempo, beats per chord, melody chance and range, the MIDI note of 24 degrees and of the 4 chords' roots, the tone of the pads and of the melody, the offsets of 14 cue programs, the offset and bytes of the ambience tape |
   | | the programs and the tapes: tones of 16 bytes (instrument, delay, attack, volume, hold, decay, frequency) |
   | | the samples, signed 8-bit |
+- `service.hhe`: **the words and figures of the service ema** (`service.rs`, reader `amiga/hirahira-amiga/src/service.rs`, ADR 0035), which `make game` puts at the end of `HiraHira.dat`, after the seasons, and the game reads only when D opens the ema: 84 pieces, each a word or a figure at one size, drawn from `assets/fonts/EBGaramond-wght.ttf` at its `wght` instance with 8 × 8 samples per pixel, a 15/16 squeeze, the [1, 6, 1]/8 vertical filter and the nearest colour in linear light; weight 600 up to 14 pixels, 500 at 16–18, 400 from 24. The figures are at 38, 18, 16 and 14 pixels, the words at 16 and 14.
+
+  | Byte | Content |
+  |------|-----------|
+  | 0 | `HHSE` |
+  | 4 | u16: version, 1 |
+  | 6 | u16: pieces |
+  | 8 | the pieces, one after the other: u8 size in pixels, u8 colours (1 ink, 2 faded ink, 4 warning), u16 advance in sixteenths of a pixel, s16 left and s16 top of the box from the pen on the baseline, u16 words per row, u16 rows, u8 length and the text in UTF-8, a zero to an even byte; then a mask of rows × words big-endian u16 per colour, in that order, the ink with two: the full ink, then the ink at 2/3 (colour 1) |
 - `digits.metrics`: like the font's (below), with first character `0`, ten characters, ten columns.
 - `font-<size>.planes` and `.metrics`: EB Garamond, printable ASCII, em of 12 and 18 pixels, ink in three tones on colours 0–2 (the 1/3 tone falls on the paper). The glyph of character `c` is in cell `c − 32` of a 16-column grid. The `.planes`, in 16-bit words: `HHPL`, version, width and height of the sheet, bytes per row of a plane (even), planes (8), width and height of a cell, columns and rows, zero; then the 8 planes from bit 0 and the mask. The `.metrics`: `HHFM`, version, first character (32), how many (95), width and height of the cell, columns (16), x of the pen in the cell, row of the baseline; then per character the advance in sixteenths of a pixel and the width of the ink. No kerning.
 
