@@ -284,7 +284,7 @@
       <div class="screen">
         <iframe src="/player/hirahira.html" title="HiraHira in Copperline, an emulated Amiga 1200" allow="fullscreen; autoplay; gamepad" allowfullscreen></iframe>
       </div>
-      <p class="note">The emulator is <a href="https://github.com/CopperlineHQ/Copperline">Copperline</a>, free software under the GNU GPL 3.0 or later, compiled to WebAssembly: its About box names the exact source it was built from. The ROM is AROS, under the AROS Public License. They run in this page, nothing is installed, and the game keeps nothing. It needs a recent Chrome, Edge, Firefox or Safari and a fast computer; if the picture stutters, the Amiga version also runs on a real A1200 or in an emulator on your computer (<a href="/#run">how</a>).</p>
+      <p class="note">The emulator is <a href="https://github.com/CopperlineHQ/Copperline">Copperline</a>, free software under the GNU GPL 3.0 or later, compiled to WebAssembly: its About box names the exact source it was built from. The ROM is AROS, under the AROS Public License. They run in this page, nothing is installed, and the game keeps nothing; the page sends one anonymous note of how long it was open (<a href="https://hirahira.keepcalm.fun/#statistics">what it says</a>), and none with Do Not Track or Global Privacy Control. It needs a recent Chrome, Edge, Firefox or Safari and a fast computer; if the picture stutters, the Amiga version also runs on a real A1200 or in an emulator on your computer (<a href="/#run">how</a>).</p>
     </div>
   </section>
 
@@ -313,7 +313,7 @@
 <footer>
   <div class="wrap">
     <span>© 2026 HiraHira · keepcalm.fun</span>
-    <span>The original plays in your browser at <a href="https://hirahira.keepcalm.fun/">hirahira.keepcalm.fun</a></span>
+    <span>The original plays in your browser at <a href="https://hirahira.keepcalm.fun/">hirahira.keepcalm.fun</a> · <a href="https://hirahira.keepcalm.fun/#statistics">Anonymous statistics</a></span>
     <span>Made with Rust for the 68020 · Played here in <a href="https://github.com/CopperlineHQ/Copperline">Copperline</a></span>
     <span>Set in EB Garamond, by Georg Duffner and Octavio Pardo, under the <a href="/licenses/EBGaramond-OFL.txt">SIL Open Font License</a></span>
   </div>
@@ -327,5 +327,10 @@
   });
 </script>
 
+<script type="module">
+  // The emulator has no network: only the time this page was open is sent, once, anonymously, and
+  // nothing with Do Not Track or Global Privacy Control (ADR 0034).
+  import("/stats.js?v=813461873d33").then(({ watchPage }) => watchPage(window, "amiga-web")).catch(() => {});
+</script>
 </body>
 </html>

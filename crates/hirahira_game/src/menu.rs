@@ -13,6 +13,7 @@
 //! - **Ambience**: the ambient sounds on or off; below, a little bird on the branch, which falls
 //!   asleep when they are off (ADR 0014);
 //! - **Sound**: the sound on or off;
+//! - **Statistics**: anonymous statistics on or off, only in the desktop app (ADR 0034);
 //! - **Play**: starts or resumes the game; beside it, a pair of blossoms coming down.
 //!
 //! Here live the choices, the chosen row and the transitions; the menu says what to draw in
@@ -63,14 +64,17 @@ pub enum Row {
     Ambience,
     /// The sound.
     Sound,
+    /// Anonymous statistics: present only in the desktop app (ADR 0034).
+    Statistics,
     /// Starts or resumes the game.
     Play,
 }
 
 impl Row {
-    /// All the rows, from the top. With a single arena the [`Row::Garden`] row is not shown.
-    pub const ALL: [Self; 6] =
-        [Self::Blossoms, Self::Pace, Self::Garden, Self::Ambience, Self::Sound, Self::Play];
+    /// All the rows, from the top. With a single arena the [`Row::Garden`] row is not shown, and
+    /// the [`Row::Statistics`] row only in the desktop app.
+    pub const ALL: [Self; 7] =
+        [Self::Blossoms, Self::Pace, Self::Garden, Self::Ambience, Self::Sound, Self::Statistics, Self::Play];
 
     /// The position of the row in [`Row::ALL`].
     #[must_use]
@@ -87,6 +91,7 @@ impl Row {
             Self::Garden => "Garden",
             Self::Ambience => "Ambience",
             Self::Sound => "Sound",
+            Self::Statistics => "Statistics",
             Self::Play => "Play",
         }
     }
@@ -104,22 +109,30 @@ fn between_rows(rows: &[Row], index: f32, value: impl Fn(Row) -> f32) -> f32 {
 
 /// The layout of the paper: the rows that are shown and where they are. Without the atlas it is the
 /// usual one; with the atlas, when there is more than one arena, the [`Row::Garden`] row goes in below
-/// the speed and the paper grows longer: the rows above move up, those below move down.
+/// the speed and the paper grows longer: the rows above move up, those below move down. The
+/// [`Row::Statistics`] row of the desktop app goes in above "Play" in the same way (ADR 0034).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Sheet {
     atlas: bool,
+    statistics: bool,
 }
 
 impl Sheet {
     /// The paper with a single arena: five rows, without the atlas.
-    pub const PLAIN: Self = Self { atlas: false };
+    pub const PLAIN: Self = Self { atlas: false, statistics: false };
     /// The paper with several arenas: six rows, with the atlas.
-    pub const ATLAS: Self = Self { atlas: true };
+    pub const ATLAS: Self = Self { atlas: true, statistics: false };
 
     /// The paper for a catalogue with `arenas` arenas.
     #[must_use]
     pub const fn for_arenas(arenas: usize) -> Self {
-        Self { atlas: arenas > 1 }
+        Self { atlas: arenas > 1, statistics: false }
+    }
+
+    /// The same paper with the [`Row::Statistics`] row, as the desktop app shows it.
+    #[must_use]
+    pub const fn with_statistics(self) -> Self {
+        Self { statistics: true, ..self }
     }
 
     /// The paper has the atlas row.
@@ -128,10 +141,21 @@ impl Sheet {
         self.atlas
     }
 
+    /// The paper has the statistics row.
+    #[must_use]
+    pub const fn has_statistics(self) -> bool {
+        self.statistics
+    }
+
     /// The rows that are shown, from the top.
     #[must_use]
     pub const fn rows(self) -> &'static [Row] {
-        if self.atlas { &Row::ALL } else { &PLAIN_ROWS }
+        match (self.atlas, self.statistics) {
+            (false, false) => &PLAIN_ROWS,
+            (true, false) => &ATLAS_ROWS,
+            (false, true) => &STATISTICS_ROWS,
+            (true, true) => &Row::ALL,
+        }
     }
 
     /// The paper: a tall scroll, with the title and the rows one below the other.
@@ -181,24 +205,20 @@ impl Sheet {
     /// Where the atlas is, below the words of the [`Row::Garden`] row.
     #[must_use]
     pub const fn atlas(self) -> Area {
-        ATLAS
+        Area { y: ATLAS.y + self.shift(Row::Garden), ..ATLAS }
     }
 
-    /// How much the paper with the atlas grows above and below.
+    /// How much the paper with the atlas, or with the statistics, grows above and below.
     const fn lift(self) -> f32 {
-        if self.atlas { GARDEN_HALF } else { 0.0 }
+        let garden = if self.atlas { GARDEN_HALF } else { 0.0 };
+        let statistics = if self.statistics { STATISTICS_HALF } else { 0.0 };
+        garden + statistics
     }
 
-    /// How much a row moves up or down to make room for the atlas.
+    /// How much a row moves up or down to make room for the atlas and for the statistics.
     const fn shift(self, row: Row) -> f32 {
-        let garden = Row::Garden.index();
-        if !self.atlas || row.index() == garden {
-            0.0
-        } else if row.index() < garden {
-            GARDEN_HALF
-        } else {
-            -GARDEN_HALF
-        }
+        make_room(self.atlas, Row::Garden, GARDEN_HALF, row)
+            + make_room(self.statistics, Row::Statistics, STATISTICS_HALF, row)
     }
 
     /// The row above `row`, stopping at the first.
@@ -219,8 +239,23 @@ impl Sheet {
     }
 }
 
-/// The rows of the paper without the atlas.
+/// How much a row moves to make room for the row `room`, `half` above and below it, if it is
+/// `shown`: the rows above move up, those below move down, the row itself stays.
+const fn make_room(shown: bool, room: Row, half: f32, row: Row) -> f32 {
+    if !shown || row.index() == room.index() {
+        0.0
+    } else if row.index() < room.index() {
+        half
+    } else {
+        -half
+    }
+}
+
+/// The rows of the paper without the atlas, with the atlas, and with the statistics.
 const PLAIN_ROWS: [Row; 5] = [Row::Blossoms, Row::Pace, Row::Ambience, Row::Sound, Row::Play];
+const ATLAS_ROWS: [Row; 6] = [Row::Blossoms, Row::Pace, Row::Garden, Row::Ambience, Row::Sound, Row::Play];
+const STATISTICS_ROWS: [Row; 6] =
+    [Row::Blossoms, Row::Pace, Row::Ambience, Row::Sound, Row::Statistics, Row::Play];
 
 /// An atlas dot: an arena.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -360,9 +395,9 @@ pub struct MenuView {
     pub wash: Area,
     /// How much each row is the chosen one, from 0 to 1, in the order of [`Row::ALL`]: its text is
     /// full, that of the others faded, and the ‹ › signs show only there.
-    pub focus: [f32; 6],
+    pub focus: [f32; 7],
     /// The text of every row, in the order of [`Row::ALL`].
-    pub lines: [Line; 6],
+    pub lines: [Line; 7],
     /// The season's six blossoms, in slot order.
     pub flowers: [Sprite; 6],
     /// The petal falling along the speed column.
@@ -403,20 +438,26 @@ const PAPER_HALF_HEIGHT: f32 = 4.1;
 const TITLE_Y: f32 = 3.5;
 /// How much the atlas row lengthens the paper, above and below its centre.
 const GARDEN_HALF: f32 = 1.15;
+/// How much the statistics row lengthens the paper, above and below its centre: it has only words,
+/// like the sound's.
+const STATISTICS_HALF: f32 = 0.375;
 /// For every row, in the order of [`Row::ALL`]: the centre of the text row, and where the whole row
 /// starts and ends, with the picture below the text. In cells from the centre of the paper without
-/// the atlas; the atlas row in the one with the atlas, between the speed and the ambience.
-const PLACES: [(f32, f32, f32); 6] = [
+/// the atlas and the statistics; the atlas row in the one with the atlas, between the speed and the
+/// ambience, and the statistics row in the one with the statistics, between the sound and "Play".
+const PLACES: [(f32, f32, f32); 7] = [
     (2.6, 3.0, 1.35),
     (1.05, 1.35, -0.27),
     (-0.27 + GARDEN_HALF - 0.4, -0.27 + GARDEN_HALF, -0.27 - GARDEN_HALF),
     (-0.5, -0.27, -1.95),
     (-2.25, -1.95, -2.7),
+    (-2.7 + STATISTICS_HALF - 0.3, -2.7 + STATISTICS_HALF, -2.7 - STATISTICS_HALF),
     (-3.15, -2.7, -3.9),
 ];
 /// The speed and "Play" columns, in the paper without the atlas.
 const PACE_COLUMN: Area = Area { x: -1.62, y: PACE_Y, half_width: 0.25, half_height: 0.48 };
-const PLAY_COLUMN: Area = Area { x: MenuView::VALUE_X, y: PLACES[5].0, half_width: 0.34, half_height: 0.5 };
+const PLAY_COLUMN: Area =
+    Area { x: MenuView::VALUE_X, y: PLACES[Row::Play.index()].0, half_width: 0.34, half_height: 0.5 };
 /// The atlas: almost as wide as the paper, as tall as its part of the world, below the words of its
 /// row.
 const ATLAS_HALF_WIDTH: f32 = 2.05;
@@ -496,7 +537,8 @@ const SLEEP_RATE: f32 = 2.5;
 /// Where the little bird, with its nearby branch, and the "Play" pair are touched: a little wider
 /// than the pictures, because a finger is fat.
 const BIRD_AREA: Area = Area { x: BIRD_X + 0.15, y: BIRD_Y + 0.35, half_width: 0.9, half_height: 0.65 };
-const PLAY_AREA: Area = Area { x: MenuView::VALUE_X, y: PLACES[5].0, half_width: 0.8, half_height: 0.65 };
+const PLAY_AREA: Area =
+    Area { x: MenuView::VALUE_X, y: PLACES[Row::Play.index()].0, half_width: 0.8, half_height: 0.65 };
 /// The animation time starts over after a minute, like the game's.
 const TIME_WRAP: f32 = 60.0;
 
@@ -518,7 +560,7 @@ pub struct Menu {
     marker: f32,
     /// The row of the wash, counted from the top, also halfway.
     wash: f32,
-    focus: [f32; 6],
+    focus: [f32; 7],
     blossoms: [f32; 6],
     leaves: [f32; 5],
     awake: f32,
@@ -556,7 +598,7 @@ impl Menu {
             shown: 0.0,
             marker: 0.0,
             wash: 0.0,
-            focus: [0.0; 6],
+            focus: [0.0; 7],
             blossoms: [0.0; 6],
             leaves: [0.0; 5],
             awake: 0.0,
@@ -575,6 +617,14 @@ impl Menu {
     #[must_use]
     pub fn closed(settings: Settings) -> Self {
         Self { open: false, ..Self::new(settings) }
+    }
+
+    /// The same menu with the [`Row::Statistics`] row, as the desktop app shows it (ADR 0034).
+    #[must_use]
+    pub fn with_statistics(self) -> Self {
+        let mut menu = Self { sheet: self.sheet.with_statistics(), ..self };
+        menu.settle();
+        menu
     }
 
     /// The player's choices.
@@ -654,6 +704,9 @@ impl Menu {
             (Press::Left | Press::Right | Press::Confirm, Row::Sound) => {
                 Settings { sound: !settings.sound, ..settings }
             }
+            (Press::Left | Press::Right | Press::Confirm, Row::Statistics) => {
+                Settings { statistics: !settings.statistics, ..settings }
+            }
             (Press::Left | Press::Right | Press::Confirm, _) => settings,
         };
         if changed == settings {
@@ -696,7 +749,7 @@ impl Menu {
                 Settings { ambience: !settings.ambience, ..settings }
             }
             Row::Play if PLAY_AREA.contains(x, y) => return self.close(),
-            Row::Ambience | Row::Sound | Row::Play => settings,
+            Row::Ambience | Row::Sound | Row::Statistics | Row::Play => settings,
         };
         if changed == settings {
             return Outcome::Nothing;
@@ -734,9 +787,10 @@ impl Menu {
         order.get(here.checked_add_signed(step)?).copied()
     }
 
-    /// The arena whose atlas dot is nearest to (x, y), if it is within a finger's reach.
+    /// The arena whose atlas dot is nearest to (x, y), if it is within a finger's reach: the point
+    /// is already brought back to where the row would be without the others' room.
     fn dot_at(&self, x: f32, y: f32) -> Option<usize> {
-        let map = self.sheet.atlas();
+        let map = ATLAS;
         let distance = |arena: &Arena| {
             let (dot_x, dot_y) = Atlas::at(map, arena.place.longitude, arena.place.latitude);
             (dot_x - x).hypot(dot_y - y)
@@ -855,6 +909,7 @@ impl Menu {
             }
             Row::Ambience => (switch(settings.ambience), true, true),
             Row::Sound => (switch(settings.sound), true, true),
+            Row::Statistics => (switch(settings.statistics), true, true),
             Row::Play => (None, false, false),
         };
         Line { label: row.label(), value, less, more }
@@ -965,7 +1020,7 @@ impl Menu {
 /// Where the transitions go with these choices and this row.
 struct Targets {
     marker: f32,
-    focus: [f32; 6],
+    focus: [f32; 7],
     blossoms: [f32; 6],
     leaves: [f32; 5],
     awake: f32,

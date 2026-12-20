@@ -311,6 +311,7 @@ pub fn play(addresses: &impl Addresses) -> String {
             ("footer", FOOTER.trim_end()),
             ("player", PLAYER),
             ("control_rows", &control_rows()),
+            ("stats", &addresses.address(crate::pages::STATS)),
         ],
     )
 }
@@ -420,6 +421,7 @@ mod tests {
             assert!(
                 [
                     "https://hirahira.keepcalm.fun/",
+                    "https://hirahira.keepcalm.fun/#statistics",
                     "https://amiga.hirahira.keepcalm.fun/",
                     "https://www.amigaforever.com/",
                     "https://www.hyperion-entertainment.com/",

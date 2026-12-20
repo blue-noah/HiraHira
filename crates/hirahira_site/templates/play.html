@@ -41,11 +41,15 @@
       document.getElementById("unsupported").hidden = false;
     }
 
-    // A WebGPU adapter, or the reason there is none.
+    // A WebGPU adapter, or the reason there is none. Only its vendor and architecture go into the
+    // anonymous statistics (ADR 0034).
+    let gpuInfo = null;
     async function missingWebGpu() {
       if (!navigator.gpu) return "WebGPU is not available in this browser";
       try {
-        return await navigator.gpu.requestAdapter({ powerPreference: "low-power" }) ? null : "WebGPU offers no GPU adapter";
+        const adapter = await navigator.gpu.requestAdapter({ powerPreference: "low-power" });
+        gpuInfo = adapter?.info ?? null;
+        return adapter ? null : "WebGPU offers no GPU adapter";
       } catch (error) {
         return `WebGPU adapter request failed: ${error}`;
       }
@@ -58,6 +62,13 @@
     if (missing) {
       unsupported(missing);
     } else {
+      // One anonymous note per game, and none with Do Not Track or Global Privacy Control (ADR
+      // 0034): without the script the game plays all the same.
+      try {
+        (await import("{{stats}}")).watchGames(window, gpuInfo);
+      } catch (error) {
+        console.warn(`HiraHira: no statistics: ${error}`);
+      }
       try {
         // The game's code is fetched only when it can run: without WebGPU nothing is downloaded.
         const { default: init } = await import("./hirahira.js");

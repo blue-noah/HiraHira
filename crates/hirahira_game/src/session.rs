@@ -46,6 +46,10 @@ pub struct Session {
     finished: Option<u32>,
     /// The best season of the table for this number of blossoms: the "HI".
     best: u32,
+    /// The ticks run, that is the time played without pauses, for the statistics (ADR 0034).
+    ticks: u64,
+    /// The seasons the game has reached, the first included.
+    seasons: u32,
 }
 
 impl Session {
@@ -71,6 +75,8 @@ impl Session {
             sweeping: None,
             finished: None,
             best: 0,
+            ticks: 0,
+            seasons: 1,
         })
     }
 
@@ -128,6 +134,19 @@ impl Session {
         self.game.score().saturating_sub(self.season_start)
     }
 
+    /// The time played, without pauses: the ticks run, for the statistics (ADR 0034).
+    #[must_use]
+    pub fn played(&self) -> Duration {
+        TICK.saturating_mul(u32::try_from(self.ticks).unwrap_or(u32::MAX))
+    }
+
+    /// How many seasons the game has reached, the first included: every change of season counts,
+    /// with a sweep or after the clears.
+    #[must_use]
+    pub const fn seasons(&self) -> u32 {
+        self.seasons
+    }
+
     /// How many blossom varieties are in play: it chooses the table of the high scores.
     #[must_use]
     pub fn blossoms(&self) -> u8 {
@@ -175,6 +194,7 @@ impl Session {
         let before = self.game.board().clone();
         let phase = self.game.phase();
         let start = self.events.len();
+        self.ticks += 1;
         self.events.extend(self.game.step(buttons).iter());
         self.presenter.observe(&before, phase, &self.game, &self.events[start..]);
         let score = self.game.score();
@@ -185,6 +205,7 @@ impl Session {
                     self.sweeping = Some(score);
                 }
                 Event::SeasonChanged => {
+                    self.seasons = self.seasons.saturating_add(1);
                     if let Some(swept) = self.sweeping.take() {
                         self.season_start = swept;
                     }
@@ -386,6 +407,30 @@ mod tests {
         // Then the points go on adding up from the start of the game
         assert!(session.game().score() > 0);
         assert_eq!(session.season_points(), session.game().score());
+    }
+
+    #[test]
+    fn the_session_counts_the_time_played_without_pauses_and_the_seasons_reached() {
+        // Given a new game
+        let mut session = with_blossoms(2, 3);
+        assert_eq!((session.played(), session.seasons()), (Duration::ZERO, 1), "the first season counts");
+        // When a second passes, frame by frame, then another one while paused
+        for _ in 0..60 {
+            session.advance(TICK, Buttons::NONE);
+        }
+        session.set_paused(true);
+        session.advance(Duration::from_secs(1), Buttons::NONE);
+        // Then only the played second counts
+        assert_eq!(session.played(), TICK * 60);
+        // And when the field fills and the sweep brings the next season
+        session.set_paused(false);
+        until_the_field_fills(&mut session);
+        while !session.events().contains(&Event::SeasonChanged) {
+            session.advance(TICK, Buttons::NONE);
+        }
+        // Then the game has reached two seasons
+        assert_eq!(session.seasons(), 2);
+        assert!(session.played() > Duration::from_secs(1));
     }
 
     #[test]

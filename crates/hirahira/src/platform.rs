@@ -1,12 +1,13 @@
 //! What differs between macOS and the browser: clock, today's date, seed, window, start of the drawing
-//! and of the event loop, settings, high scores and background gallery (ADR 0017).
+//! and of the event loop, settings, high scores, background gallery (ADR 0017) and where the
+//! anonymous statistics go (ADR 0034).
 
 #[cfg(not(target_arch = "wasm32"))]
 mod native {
     use std::sync::Arc;
     use std::time::{SystemTime, UNIX_EPOCH};
 
-    use hirahira_game::{HighScores, ScoresStore, Settings, SettingsStore};
+    use hirahira_game::{HighScores, ScoresStore, Settings, SettingsStore, stats};
     use hirahira_garden::{Date, Season};
     use hirahira_render::{Bundled, Renderer, block_on, hang_everything};
     use winit::dpi::LogicalSize;
@@ -15,8 +16,79 @@ mod native {
 
     use crate::app::{App, Ready};
     use crate::quit::{WayOut, way_out};
+    use crate::statistics::{Said, VERSION};
 
     pub(crate) use std::time::Instant;
+
+    /// The desktop app sends statistics only if the player turns them on in the menu (ADR 0034).
+    pub(crate) const ASKS_FOR_STATISTICS: bool = true;
+
+    /// Where the events go: the website's endpoint, over HTTPS (ADR 0034).
+    const ENDPOINT: &str = "https://hirahira.keepcalm.fun/api/stats";
+
+    /// The end of a game, if the player has turned the statistics on: the whole event, with the
+    /// GPU's vendor and generation, the band of the screen and the system's major version, goes
+    /// to the endpoint (ADR 0034). The reports while the game goes on stay here.
+    pub(crate) fn report_play(
+        said: Said,
+        opted_in: bool,
+        renderer: Option<&Renderer>,
+        window: Option<&Window>,
+    ) {
+        if !said.ended || !opted_in {
+            return;
+        }
+        let (name, vendor) = renderer.map_or(("", 0), Renderer::adapter);
+        let screen = window.and_then(Window::current_monitor).map_or(stats::UNKNOWN, |monitor| {
+            let size = monitor.size().to_logical::<f64>(monitor.scale_factor());
+            #[allow(
+                clippy::cast_possible_truncation,
+                clippy::cast_sign_loss,
+                reason = "screens are a few thousand points"
+            )]
+            stats::screen_band(size.width as u32, size.height as u32)
+        });
+        let os_major = if std::env::consts::OS == "macos" {
+            std::fs::read_to_string("/System/Library/CoreServices/SystemVersion.plist")
+                .map_or(0, |plist| stats::macos_major(&plist))
+        } else {
+            0
+        };
+        let report = stats::Report {
+            play: said.play,
+            host: stats::Host {
+                platform: stats::Platform::Desktop,
+                version: VERSION,
+                gpu: stats::Gpu::from_adapter(name, vendor),
+                screen,
+                browser: "none",
+                browser_major: 0,
+                os: stats::system_family(std::env::consts::OS),
+                os_major,
+            },
+        };
+        send(&report.to_json());
+    }
+
+    /// Sends an event with the system's curl, which macOS always has: HTTPS with the system's
+    /// certificates, and not a single new dependency (ADR 0006, ADR 0034). It runs on its own, so a
+    /// slow network never holds the game, nor the app that is closing; if it fails, nothing is
+    /// retried.
+    fn send(json: &str) {
+        let spawned = std::process::Command::new("/usr/bin/curl")
+            .args(["--silent", "--max-time", "10", "--proto", "=https", "--user-agent", "HiraHira"])
+            .args(["--header", "Content-Type: application/json", "--data-binary", json, ENDPOINT])
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn();
+        match spawned {
+            Ok(mut child) => {
+                std::thread::spawn(move || child.wait());
+            }
+            Err(error) => report(&error),
+        }
+    }
 
     /// On macOS the audio can start right away.
     pub(crate) const AUDIO_NEEDS_GESTURE: bool = false;
@@ -210,8 +282,27 @@ mod web {
 
     use crate::app::{App, Ready};
     use crate::quit::{WayOut, way_out};
+    use crate::statistics::{Said, VERSION};
 
     pub(crate) use web_time::Instant;
+
+    /// In the browser there is no menu row: the page sends the statistics unless Do Not Track or
+    /// Global Privacy Control is set (ADR 0034).
+    pub(crate) const ASKS_FOR_STATISTICS: bool = false;
+
+    /// The game's part of the statistics goes to the page as a `hirahira-play` event, whose detail
+    /// is the JSON of [`hirahira_game::stats::Play::to_page`]: the page adds the browser, the
+    /// system, the screen and the GPU, and sends it once per game, at its end or when the page is
+    /// hidden (ADR 0034). The settings' switch is the desktop app's: here it does not count.
+    pub(crate) fn report_play(said: Said, _: bool, _: Option<&Renderer>, _: Option<&Window>) {
+        let init = web_sys::CustomEventInit::new();
+        init.set_detail(&JsValue::from_str(&said.play.to_page(VERSION, said.game, said.ended)));
+        if let Some(window) = web_sys::window()
+            && let Ok(event) = web_sys::CustomEvent::new_with_event_init_dict("hirahira-play", &init)
+        {
+            let _ = window.dispatch_event(&event);
+        }
+    }
 
     /// Browsers start the audio only after a gesture of the player.
     pub(crate) const AUDIO_NEEDS_GESTURE: bool = true;

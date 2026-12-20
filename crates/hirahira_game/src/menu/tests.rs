@@ -53,7 +53,7 @@ fn at_start_the_menu_is_open_on_play_and_unrolls_from_under_its_rod() {
     assert_eq!(view(&menu).unrolled, 1.0);
     assert_eq!(view(&menu).chosen, Sheet::PLAIN.y(Row::Play), "the marker is already on the chosen row");
     assert_eq!(view(&menu).wash, Sheet::PLAIN.band(Row::Play), "and so is the wash");
-    assert_eq!(view(&menu).focus, [0.0, 0.0, 0.0, 0.0, 0.0, 1.0]);
+    assert_eq!(view(&menu).focus, [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0]);
 }
 
 #[test]
@@ -73,11 +73,25 @@ fn up_and_down_choose_the_row_and_stop_at_the_ends() {
 
 #[test]
 fn the_rows_follow_one_another_under_the_title_and_each_has_its_line_of_words_on_top() {
-    assert_eq!(Row::ALL.map(Row::index), [0, 1, 2, 3, 4, 5]);
-    assert_eq!(Row::ALL.map(Row::label), ["Blossoms", "Pace", "Garden", "Ambience", "Sound", "Play"]);
+    assert_eq!(Row::ALL.map(Row::index), [0, 1, 2, 3, 4, 5, 6]);
+    assert_eq!(
+        Row::ALL.map(Row::label),
+        ["Blossoms", "Pace", "Garden", "Ambience", "Sound", "Statistics", "Play"]
+    );
     assert_eq!(Sheet::PLAIN.rows(), [Row::Blossoms, Row::Pace, Row::Ambience, Row::Sound, Row::Play]);
-    assert_eq!(Sheet::ATLAS.rows(), Row::ALL, "with the atlas the arena row is below the speed");
-    for sheet in [Sheet::PLAIN, Sheet::ATLAS] {
+    assert_eq!(
+        Sheet::ATLAS.rows(),
+        [Row::Blossoms, Row::Pace, Row::Garden, Row::Ambience, Row::Sound, Row::Play],
+        "with the atlas the arena row is below the speed"
+    );
+    assert_eq!(
+        Sheet::PLAIN.with_statistics().rows(),
+        [Row::Blossoms, Row::Pace, Row::Ambience, Row::Sound, Row::Statistics, Row::Play],
+        "the desktop app's statistics are above Play"
+    );
+    assert_eq!(Sheet::ATLAS.with_statistics().rows(), Row::ALL);
+    for sheet in [Sheet::PLAIN, Sheet::ATLAS, Sheet::PLAIN.with_statistics(), Sheet::ATLAS.with_statistics()]
+    {
         let paper = sheet.paper();
         let bands: Vec<Area> = sheet.rows().iter().map(|row| sheet.band(*row)).collect();
         let top = |area: Area| area.y + area.half_height;
@@ -139,6 +153,7 @@ fn every_row_writes_its_name_and_its_value_with_signs_where_the_value_can_change
             line("Garden", Some("Japan"), false, false),
             line("Ambience", Some("Off"), true, true),
             line("Sound", Some("On"), true, true),
+            line("Statistics", Some("Off"), true, true),
             line("Play", None, false, false),
         ]
     );
@@ -147,6 +162,96 @@ fn every_row_writes_its_name_and_its_value_with_signs_where_the_value_can_change
     let storm = menu(Settings { pace: Pace::Storm, ..Settings::default() });
     assert_eq!(view(&storm).lines[1], line("Pace", Some("Storm"), true, false));
     assert_eq!(view(&menu(Settings::default())).lines[1].value, Some("Steady"));
+}
+
+#[test]
+fn the_statistics_row_lengthens_the_paper_and_moves_the_other_rows_apart_by_the_same_amount() {
+    // Given the paper without and with the statistics, with and without the atlas
+    for plain in [Sheet::PLAIN, Sheet::ATLAS] {
+        let more = plain.with_statistics();
+        assert!(!plain.has_statistics() && more.has_statistics());
+        assert_eq!(more.has_atlas(), plain.has_atlas());
+        let lift = more.paper().half_height - plain.paper().half_height;
+        // Then the paper grows by the height of a row of words, half above and half below
+        assert!(close(lift, STATISTICS_HALF));
+        assert!(close(more.title_y() - plain.title_y(), lift), "the title moves up");
+        for row in [Row::Blossoms, Row::Pace, Row::Garden, Row::Ambience, Row::Sound] {
+            assert!(close(more.y(row) - plain.y(row), lift), "{row:?} moves up");
+        }
+        assert!(close(plain.y(Row::Play) - more.y(Row::Play), lift), "Play moves down");
+        assert!(close(more.pace_column().y - plain.pace_column().y, lift));
+        assert!(close(plain.play_column().y - more.play_column().y, lift));
+        assert!(close(more.atlas().y - plain.atlas().y, lift), "the atlas moves up with its row");
+        // And the statistics row is as tall as the sound's, between it and Play
+        let (sound, statistics) = (more.band(Row::Sound), more.band(Row::Statistics));
+        assert!(close(statistics.half_height, sound.half_height));
+        assert!(close(more.band(Row::Sound).y - sound.y, 0.0));
+        assert!(close(
+            sound.y - more.band(Row::Play).y,
+            sound.half_height + more.band(Row::Play).half_height + 2.0 * STATISTICS_HALF
+        ));
+    }
+}
+
+#[test]
+fn the_desktop_menu_turns_the_statistics_on_and_off_from_its_row() {
+    // Given the desktop app's menu, opened on the statistics row
+    let mut menu = Menu::closed(Settings::default()).with_statistics();
+    assert!(menu.sheet().has_statistics());
+    menu.open_on(Row::Statistics);
+    menu.advance(Duration::from_secs(1));
+    assert_eq!(menu.row(), Row::Statistics);
+    assert_eq!(view(&menu).chosen, menu.sheet().y(Row::Statistics), "the marker is already there");
+    // When the player presses right, left or Enter
+    let on = Settings { statistics: true, ..Settings::default() };
+    assert_eq!(menu.press(Press::Right), Outcome::Changed(on));
+    assert_eq!(view(&menu).lines[Row::Statistics.index()].value, Some("On"));
+    assert_eq!(menu.press(Press::Left), Outcome::Changed(Settings::default()));
+    assert_eq!(menu.press(Press::Confirm), Outcome::Changed(on));
+    // Then the statistics switch, without changing the rules
+    assert_eq!(menu.press(Press::Back), Outcome::Close(Exit::Resume));
+    // And on the paper of the browser the row is not there
+    let mut browser = Menu::closed(Settings::default());
+    browser.open_on(Row::Statistics);
+    assert_eq!(browser.row(), Row::Play);
+    browser.press(Press::Up);
+    assert_eq!(browser.row(), Row::Sound, "from Play up to the sound");
+}
+
+#[test]
+fn a_tap_on_the_value_of_the_statistics_switches_them() {
+    let mut menu = Menu::new(Settings::default()).with_statistics();
+    menu.advance(Duration::from_secs(1));
+    let sheet = menu.sheet();
+    let y = sheet.y(Row::Statistics);
+    assert_eq!(
+        menu.tap(MenuView::VALUE_X, y),
+        Outcome::Changed(Settings { statistics: true, ..Settings::default() })
+    );
+    assert_eq!(menu.row(), Row::Statistics);
+    assert_eq!(menu.tap(MenuView::LABEL_X, y), Outcome::Nothing, "the name only chooses the row");
+    let band = sheet.band(Row::Statistics);
+    assert_eq!(
+        menu.tap(0.0, band.y - band.half_height + 0.05),
+        Outcome::Nothing,
+        "below the words there is no picture"
+    );
+    // The pictures of the other rows are where they are drawn.
+    let play = sheet.play_column();
+    assert!(matches!(menu.tap(play.x, play.y), Outcome::Close(_)), "the Play pair moved down with its row");
+}
+
+#[test]
+fn with_the_atlas_and_the_statistics_a_dot_is_touched_where_it_is_drawn() {
+    // Given a menu with two arenas and the statistics row
+    let mut menu = Menu::with_arenas(Settings::default(), TWO).with_statistics();
+    menu.advance(Duration::from_secs(1));
+    let atlas = view(&menu).atlas.expect("two arenas");
+    // When the dot of the second arena is touched where it is drawn
+    let dot = atlas.dots[1];
+    let outcome = menu.tap(dot.x, dot.y);
+    // Then the second arena is chosen
+    assert_eq!(outcome, Outcome::Changed(Settings { arena: 1, ..Settings::default() }));
 }
 
 #[test]

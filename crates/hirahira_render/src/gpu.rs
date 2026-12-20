@@ -76,6 +76,9 @@ pub struct Renderer {
     surface: wgpu::Surface<'static>,
     config: wgpu::SurfaceConfiguration,
     painter: Painter,
+    /// What the driver says of the GPU: the desktop app keeps only its vendor and generation for
+    /// the anonymous statistics (ADR 0034).
+    adapter: wgpu::AdapterInfo,
 }
 
 /// Device, textures and pipelines: draws a scene into any texture.
@@ -190,7 +193,15 @@ impl Renderer {
         config.desired_maximum_frame_latency = 2;
         surface.configure(&device, &config);
         let painter = Painter::new(device, queue, config.format, crate::rig::catalogue);
-        Ok(Self { surface, config, painter })
+        Ok(Self { surface, config, painter, adapter: adapter.get_info() })
+    }
+
+    /// The GPU's name and PCI vendor, as the driver gives them; the vendor is 0 when the driver
+    /// has none, as with Metal. In the browser the name is empty or a description: the page reads
+    /// the vendor and the architecture from WebGPU itself (ADR 0034).
+    #[must_use]
+    pub fn adapter(&self) -> (&str, u32) {
+        (&self.adapter.name, self.adapter.vendor)
     }
 
     /// Hangs the backdrop painting of `season`. If its colour has already been seen, the painting

@@ -222,6 +222,25 @@
     </div>
   </section>
 
+  <section id="statistics">
+    <div class="wrap">
+      <h2>Statistics</h2>
+      <p class="lead">To learn how long games last and which machines play them, the game sends one small anonymous note when a game ends, or when you leave the page. It has no cookie and no identifier: two games of yours cannot be linked, and nothing is stored in your browser for it.</p>
+      <h3>What the note says</h3>
+      <ul>
+{{statistics_fields}}
+      </ul>
+      <p>Games longer than {{most_minutes}} minutes count as {{most_minutes}}. The Amiga site sends only how long its play page was open.</p>
+      <h3>What it never says</h3>
+      <ul>
+        <li>Your IP address: the server reads the note and keeps only its fields.</li>
+        <li>Your browser's full User-Agent, or your GPU's full name: only the families and major versions above.</li>
+        <li>Your initials, your high scores or your settings.</li>
+      </ul>
+      <p>If your browser sends <em>Do Not Track</em> or <em>Global Privacy Control</em>, nothing is sent. The Mac app sends nothing unless you turn on <strong>Statistics</strong> in its menu. The notes are kept for three months, in Cloudflare Workers Analytics Engine; visits to these pages are counted by Cloudflare Web Analytics, which uses no cookies.</p>
+    </div>
+  </section>
+
   <section class="cta-band">
     <div class="wrap">
       <h2>Ready for a quiet moment?</h2>

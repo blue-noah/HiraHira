@@ -1,0 +1,15 @@
+# The hirahira Cloudflare Pages project (ADR 0015, ADR 0034). The deploy workflow runs
+# `wrangler pages deploy dist` from this folder, with the browser package downloaded into ./dist:
+# wrangler uploads ./functions with it, and this file binds the Function to Analytics Engine.
+#
+# With this file the configuration lives here, not in the dashboard: the dashboard shows the
+# bindings, but no longer edits them.
+name = "hirahira"
+pages_build_output_dir = "./dist"
+compatibility_date = "2026-06-01"
+
+# The anonymous play statistics (functions/api/stats.js). The dataset is created by the first
+# event written to it; its rows are kept for three months.
+[[analytics_engine_datasets]]
+binding = "STATS"
+dataset = "hirahira_plays"
