@@ -88,11 +88,9 @@ hirahira_audio_server:
 | loop has not written Paula's registers in the field before (hirahira_audio_write), the
 | registers. Right after the blank the game puts the chains of the sprites in place, before
 | the beam reaches them: while its loop keeps up, it writes the registers itself after them, and
-| the interrupt stays short. d0-d4 and a0-a2 are free.
+| the interrupt stays short. Both callers have found the sound on and the loop not waiting, with
+| the shared state in a0. d0-d4 and a0-a2 are free.
 .Ltick:
-	lea	hirahira_shared,%a0
-	tst.b	ON(%a0)
-	beq	.Ldone
 	addq.l	#1,BLANKS(%a0)
 	tst.b	BUSY(%a0)
 	bne	.Ldone
