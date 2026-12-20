@@ -12,7 +12,7 @@ hirahira_core.workspace = true
 hirahira_game.workspace = true
 hirahira_garden.workspace = true
 hirahira_render.workspace = true
-hirahira_audio.workspace = true
+hirahira_audio = { workspace = true, features = ["speaker"] }
 winit = { version = "0.30", default-features = false, features = ["rwh_06"] }
 
 # On the web: asynchronous start of the drawing and the browser's clock.
