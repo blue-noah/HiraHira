@@ -9,6 +9,7 @@ use hirahira_game::{Background, Bloom, Image, MenuView, PondView, QuestionView, 
 use hirahira_garden::{Blossom, Fill, Palette, Rgb, Rig, Season};
 
 use crate::backdrop::{Backdrops, Layer};
+use crate::bytes;
 use crate::ink::{Mark, Stroke};
 use crate::layout::{Layout, Rect};
 use crate::menu;
@@ -48,14 +49,9 @@ impl Instance {
 
     /// The bytes to copy into the GPU buffer, in the shader's order.
     pub fn write(&self, out: &mut Vec<u8>) {
-        let floats = [self.centre, self.axis_x, self.axis_y, self.uv_min, self.uv_max]
-            .into_iter()
-            .flatten()
-            .chain(self.colour)
-            .chain([self.grey]);
-        for value in floats {
-            out.extend_from_slice(&value.to_le_bytes());
-        }
+        let ([cx, cy], [xx, xy], [yx, yy]) = (self.centre, self.axis_x, self.axis_y);
+        let ([u0, v0], [u1, v1], [r, g, b, a]) = (self.uv_min, self.uv_max, self.colour);
+        bytes::put(out, [cx, cy, xx, xy, yx, yy, u0, v0, u1, v1, r, g, b, a, self.grey]);
     }
 }
 
@@ -103,18 +99,17 @@ impl Petal {
 
     /// The bytes to copy into the GPU buffer, in the shader's order.
     pub fn write(&self, out: &mut Vec<u8>) {
-        let floats = [self.x_axis, self.y_axis, self.origin, self.centre, self.radius]
-            .into_iter()
-            .flatten()
-            .chain(self.base)
-            .chain(self.middle)
-            .chain(self.tip)
-            .chain(self.light)
-            .chain(self.brush)
-            .chain([self.shine]);
-        for value in floats {
-            out.extend_from_slice(&value.to_le_bytes());
-        }
+        let ([xx, xy], [yx, yy], [ox, oy]) = (self.x_axis, self.y_axis, self.origin);
+        let ([cx, cy], [rx, ry]) = (self.centre, self.radius);
+        let ([b0, b1, b2, b3], [m0, m1, m2, m3], [t0, t1, t2, t3]) = (self.base, self.middle, self.tip);
+        let ([l0, l1, l2], [s0, s1]) = (self.light, self.brush);
+        bytes::put(
+            out,
+            [
+                xx, xy, yx, yy, ox, oy, cx, cy, rx, ry, b0, b1, b2, b3, m0, m1, m2, m3, t0, t1, t2, t3, l0,
+                l1, l2, s0, s1, self.shine,
+            ],
+        );
     }
 }
 
@@ -139,11 +134,9 @@ impl Print {
 
     /// The bytes to copy into the GPU buffer, in the shader's order.
     pub fn write(&self, out: &mut Vec<u8>) {
-        let floats =
-            [self.origin, self.em, self.pixel].into_iter().flatten().chain(self.ink).chain(self.grain);
-        for value in floats {
-            out.extend_from_slice(&value.to_le_bytes());
-        }
+        let ([ox, oy], [ex, ey], [px, py]) = (self.origin, self.em, self.pixel);
+        let ([r, g, b, a], [g0, g1, g2]) = (self.ink, self.grain);
+        bytes::put(out, [ox, oy, ex, ey, px, py, r, g, b, a, g0, g1, g2]);
     }
 }
 

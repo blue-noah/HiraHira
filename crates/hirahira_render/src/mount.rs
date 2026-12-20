@@ -12,6 +12,7 @@
 
 use hirahira_game::Background;
 
+use crate::bytes;
 use crate::digits;
 use crate::ink::{self, Mark, Stroke};
 use crate::layout::{Layout, Rect};
@@ -77,17 +78,41 @@ impl Ornament {
 
     /// The bytes to copy into the GPU buffer, in the shader's order.
     pub fn write(&self, out: &mut Vec<u8>) {
-        let floats = [self.centre, self.half, self.size, [f32::from(self.kind as u8), self.cell]]
-            .into_iter()
-            .flatten()
-            .chain(self.shape)
-            .chain(self.extra)
-            .chain(self.colour)
-            .chain(self.accent)
-            .chain([self.grey, self.opacity]);
-        for value in floats {
-            out.extend_from_slice(&value.to_le_bytes());
-        }
+        let ([cx, cy], [hx, hy], [sx, sy]) = (self.centre, self.half, self.size);
+        let ([p0, p1, p2, p3], [e0, e1, e2, e3]) = (self.shape, self.extra);
+        let ([c0, c1, c2, c3], [a0, a1, a2, a3]) = (self.colour, self.accent);
+        let kind = f32::from(self.kind as u8);
+        bytes::put(
+            out,
+            [
+                cx,
+                cy,
+                hx,
+                hy,
+                sx,
+                sy,
+                kind,
+                self.cell,
+                p0,
+                p1,
+                p2,
+                p3,
+                e0,
+                e1,
+                e2,
+                e3,
+                c0,
+                c1,
+                c2,
+                c3,
+                a0,
+                a1,
+                a2,
+                a3,
+                self.grey,
+                self.opacity,
+            ],
+        );
     }
 
     /// An ornament of kind `kind` for the shape `rect`, with a margin `pad` for shadows and bleeds.

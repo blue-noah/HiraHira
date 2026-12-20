@@ -74,9 +74,8 @@ impl GlyphVertex {
 
     /// The bytes to copy into the GPU buffer, in the shader's order.
     pub fn write(&self, out: &mut Vec<u8>) {
-        for value in self.position.into_iter().chain(self.outward).chain([self.coverage]) {
-            out.extend_from_slice(&value.to_le_bytes());
-        }
+        let ([x, y], [ox, oy]) = (self.position, self.outward);
+        crate::bytes::put(out, [x, y, ox, oy, self.coverage]);
     }
 }
 

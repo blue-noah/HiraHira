@@ -12,6 +12,7 @@
 
 use hirahira_game::{Drift, Fish, Floater, Lotus, Pad, Plan, PondView, Ring, Stage};
 
+use crate::bytes;
 use crate::font::CAP_HEIGHT;
 use crate::font::UNITS_PER_EM;
 use crate::layout::Rect;
@@ -79,16 +80,15 @@ impl Figure {
 
     /// The bytes to copy into the GPU buffer, in the shader's order.
     pub fn write(&self, out: &mut Vec<u8>) {
-        let floats = [self.centre, self.axis_x, self.axis_y, self.low, self.high]
-            .into_iter()
-            .flatten()
-            .chain(self.a)
-            .chain(self.b)
-            .chain(self.c);
-        for value in floats {
-            out.extend_from_slice(&value.to_le_bytes());
-        }
-        out.extend_from_slice(&self.motif.code().to_le_bytes());
+        let ([cx, cy], [xx, xy], [yx, yy]) = (self.centre, self.axis_x, self.axis_y);
+        let ([lx, ly], [hx, hy]) = (self.low, self.high);
+        let ([a0, a1, a2, a3], [b0, b1, b2, b3], [c0, c1, c2, c3]) = (self.a, self.b, self.c);
+        // The motif is a whole number: its bits go as they are, in the place of a float.
+        let motif = f32::from_bits(self.motif.code());
+        bytes::put(
+            out,
+            [cx, cy, xx, xy, yx, yy, lx, ly, hx, hy, a0, a1, a2, a3, b0, b1, b2, b3, c0, c1, c2, c3, motif],
+        );
     }
 }
 
