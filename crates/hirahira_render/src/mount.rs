@@ -252,9 +252,10 @@ pub(crate) const CORD_TOP: f32 = 0.2;
 /// How far above the bottom of the tablet the scroll's cord is tied, when it hangs from it.
 const HOOK_DEPTH: f32 = 0.05;
 
-/// The parts of the scroll and of the tablet below the blossoms, in the order to draw them.
+/// The parts of the scroll and of the tablet below the blossoms, in the order to draw them: the
+/// silk, the veil, the rod, the roller and its two knobs, the tablet and its two niches.
 #[must_use]
-pub fn behind(layout: &Layout, background: &Background) -> Vec<Ornament> {
+pub fn behind(layout: &Layout, background: &Background) -> [Ornament; 9] {
     let colours = Colours::of(background);
     let cell = layout.cell;
     let board = layout.board;
@@ -267,7 +268,6 @@ pub fn behind(layout: &Layout, background: &Background) -> Vec<Ornament> {
     let roller_top = board.y + board.height + ROLLER_TOP * cell;
     let [silk, rod, roller, left, right] = scroll(layout, &colours, board, roller_top);
     let small = SMALL_PAD * cell;
-    let mut ornaments = vec![silk, veil, rod, roller, left, right];
 
     let tint = colours.tint;
     let mut ema = Ornament::new(layout, Kind::Ema, ema(layout), EMA_PAD * cell);
@@ -275,16 +275,15 @@ pub fn behind(layout: &Layout, background: &Background) -> Vec<Ornament> {
     ema.extra = [EMA_HOLE * cell, EMA_BAND * cell, 0.0, 0.0];
     ema.colour = with(multiply(WOOD, tint), WOOD_OPACITY);
     ema.accent = with(multiply(ROOF, tint), 1.0);
-    ornaments.push(ema);
-    for (_, [x, y, width, height]) in SLOTS {
+    let [first, second] = SLOTS.map(|(_, [x, y, width, height])| {
         let (left, top) = slots_origin(layout);
         let rect = Rect { x: left + x * cell, y: top + y * cell, width: width * cell, height: height * cell };
         let mut niche = Ornament::new(layout, Kind::Niche, rect, small);
         niche.shape[2] = NICHE_RADIUS * cell;
         niche.colour = with(multiply(NICHE, tint), NICHE_OPACITY);
-        ornaments.push(niche);
-    }
-    ornaments
+        niche
+    });
+    [silk, veil, rod, roller, left, right, ema, first, second]
 }
 
 /// A scroll hung around `hole`: the silk with the motif, the sky and the golden strips, the rod at
@@ -366,8 +365,7 @@ pub fn slots(layout: &Layout) -> [Slot; 2] {
 
 /// The scroll's cord: to a nail above the window. When the tablet sits above the field, the scroll
 /// hangs from the bottom of the tablet.
-#[must_use]
-pub fn scroll_marks(layout: &Layout, background: &Background) -> Vec<Mark> {
+pub fn scroll_marks(layout: &Layout, background: &Background) -> impl Iterator<Item = Mark> {
     let cell = layout.cell;
     let tablet = ema(layout);
     let hook =
@@ -375,13 +373,11 @@ pub fn scroll_marks(layout: &Layout, background: &Background) -> Vec<Mark> {
     hanging_cord(layout, around(layout.board, cell), hook, Colours::of(background).cord)
 }
 
-/// The hand-drawn marks of the tablet: the cord and the knot, the divider with the season's little
-/// flower and the score. First the cords, then the brush strokes.
-#[must_use]
-pub fn tablet_marks(layout: &Layout, background: &Background, score: u32) -> Vec<Mark> {
+/// The hand-drawn marks of the tablet, given one by one to `mark`: the cord and the knot, the
+/// divider with the season's little flower and the score. First the cords, then the brush strokes.
+pub fn tablet_marks(layout: &Layout, background: &Background, score: u32, mut mark: impl FnMut(Mark)) {
     let colours = Colours::of(background);
     let cell = layout.cell;
-    let mut marks = Vec::new();
     let tablet = ema(layout);
 
     // The tablet's cord, from the hole in the same way.
@@ -390,12 +386,8 @@ pub fn tablet_marks(layout: &Layout, background: &Background, score: u32) -> Vec
         let start = [hole[0] + side * 0.03 * cell, hole[1]];
         let control = [hole[0] + side * 0.1 * cell, tablet.y - 0.2 * cell];
         let end = [hole[0] + side * 0.04 * cell, -CORD_TOP * cell];
-        marks.extend(ink::cord(
-            |t| ink::quadratic(start, control, end, t),
-            16,
-            CORD_WIDTH * cell,
-            colours.cord,
-        ));
+        ink::cord(|t| ink::quadratic(start, control, end, t), 16, CORD_WIDTH * cell, colours.cord)
+            .for_each(&mut mark);
     }
 
     // The knot: two loops, two tails and the tight knot in the middle.
@@ -408,39 +400,39 @@ pub fn tablet_marks(layout: &Layout, background: &Background, score: u32) -> Vec
             let (x, y) = (x * 0.17 * cell, y * 0.08 * cell);
             [centre[0] + x * cos - y * sin, centre[1] + x * sin + y * cos]
         };
-        marks.extend(ink::cord(loop_at, 20, width, colours.cord));
+        ink::cord(loop_at, 20, width, colours.cord).for_each(&mut mark);
         let start = [hole[0] + side * 0.04 * cell, hole[1] + 0.06 * cell];
         let control = [hole[0] + side * 0.1 * cell, hole[1] + 0.18 * cell];
         let end = [hole[0] + side * 0.16 * cell, hole[1] + 0.28 * cell];
-        marks.extend(ink::cord(|t| ink::quadratic(start, control, end, t), 8, width, colours.cord));
+        ink::cord(|t| ink::quadratic(start, control, end, t), 8, width, colours.cord).for_each(&mut mark);
     }
     let knot = [hole[0], hole[1] - 0.05 * cell];
-    marks.extend(ink::cord(|t| [knot[0], knot[1] + t * 0.11 * cell], 1, 0.1 * cell, colours.cord));
+    ink::cord(|t| [knot[0], knot[1] + t * 0.11 * cell], 1, 0.1 * cell, colours.cord).for_each(&mut mark);
 
     // The divider: two brush strokes that move away from a little flower of the season.
     let panel = layout.panel;
     let (x, y) = (panel.x + panel.width / 2.0, panel.y + DIVIDER * cell);
     let mut brush = Brush::default();
-    marks.push(brush.stroke([x - 0.95 * cell, y + 0.02 * cell], [x - 0.27 * cell, y], 0.05 * cell, INK, 0.7));
-    marks.push(brush.stroke([x + 0.27 * cell, y], [x + 0.95 * cell, y - 0.02 * cell], 0.05 * cell, INK, 0.7));
-    marks.extend(little_flower(&mut brush, [x, y], cell, colours.cord));
+    mark(brush.stroke([x - 0.95 * cell, y + 0.02 * cell], [x - 0.27 * cell, y], 0.05 * cell, INK, 0.7));
+    mark(brush.stroke([x + 0.27 * cell, y], [x + 0.95 * cell, y - 0.02 * cell], 0.05 * cell, INK, 0.7));
+    little_flower(&mut brush, [x, y], cell, colours.cord).into_iter().for_each(&mut mark);
 
     // The score, by brush.
     let height = SCORE_HEIGHT * cell;
-    for line in digits::lines(score, (x, panel.y + SCORE_TOP * cell), height) {
+    digits::lines(score, (x, panel.y + SCORE_TOP * cell), height, |line| {
         let width = if line.across { 0.15 } else { 0.2 } * height;
-        marks.push(brush.stroke(line.from, line.to, width, INK, INK_OPACITY));
-    }
-    marks
+        mark(brush.stroke(line.from, line.to, width, INK, INK_OPACITY));
+    });
 }
 
-/// The "HI" below the score: the best season of the table for the blossoms in play (ADR 0027).
-#[must_use]
-pub fn tablet_letters(layout: &Layout, best: u32) -> Vec<Letter> {
+/// The "HI" below the score, given letter by letter to `letter`: the best season of the table for
+/// the blossoms in play (ADR 0027).
+pub fn tablet_letters(layout: &Layout, best: u32, letter: impl FnMut(Letter)) {
     let (cell, panel) = (layout.cell, layout.panel);
     let ink = Ink { size: HI_SIZE * cell, tracking: HI_TRACKING, colour: INK, opacity: HI_OPACITY };
     let place = [panel.x + panel.width / 2.0, panel.y + HI_BASELINE * cell];
-    text::write(&format!("HI {best}"), place, Align::Centre, ink)
+    let text = "HI ".chars().chain(digits::decimal(best).map(|digit| char::from(b'0' + digit)));
+    text::write_each(text, place, Align::Centre, ink, letter);
 }
 
 /// The brush of the ink marks: every stroke has its own brush strokes.
@@ -477,35 +469,34 @@ impl Brush {
 
 /// A little five-petalled flower of colour `colour`, with the golden button, centred on `centre`:
 /// every petal is a stroke that starts from the tip.
-pub(crate) fn little_flower(brush: &mut Brush, [x, y]: [f32; 2], cell: f32, colour: [f32; 3]) -> Vec<Mark> {
-    let mut marks: Vec<Mark> = (0..5_u8)
-        .map(|petal| {
-            let angle = f32::from(petal) * core::f32::consts::TAU / 5.0;
-            let (dx, dy) = (angle.sin(), -angle.cos());
-            let tip = [x + dx * 0.14 * cell, y + dy * 0.14 * cell];
-            let heart = [x + dx * 0.035 * cell, y + dy * 0.035 * cell];
-            Mark { dark: colour, ..brush.stroke(tip, heart, 0.11 * cell, colour, 0.85) }
-        })
-        .collect();
+pub(crate) fn little_flower(brush: &mut Brush, [x, y]: [f32; 2], cell: f32, colour: [f32; 3]) -> [Mark; 6] {
+    let [first, second, third, fourth, fifth] = [0_u8, 1, 2, 3, 4].map(|petal| {
+        let angle = f32::from(petal) * core::f32::consts::TAU / 5.0;
+        let (dx, dy) = (angle.sin(), -angle.cos());
+        let tip = [x + dx * 0.14 * cell, y + dy * 0.14 * cell];
+        let heart = [x + dx * 0.035 * cell, y + dy * 0.035 * cell];
+        Mark { dark: colour, ..brush.stroke(tip, heart, 0.11 * cell, colour, 0.85) }
+    });
     let button = brush.stroke([x, y - 0.02 * cell], [x, y + 0.02 * cell], 0.04 * cell, GOLD, 0.95);
-    marks.push(Mark { dark: GOLD, ..button });
-    marks
+    [first, second, third, fourth, fifth, Mark { dark: GOLD, ..button }]
 }
 
 /// The cord of a scroll whose silk is in `outer`: two ends from the rod to a nail at height
 /// `hook`, in pixels.
-pub(crate) fn hanging_cord(layout: &Layout, outer: Rect, hook: f32, colour: [f32; 3]) -> Vec<Mark> {
+pub(crate) fn hanging_cord(
+    layout: &Layout,
+    outer: Rect,
+    hook: f32,
+    colour: [f32; 3],
+) -> impl Iterator<Item = Mark> {
     let cell = layout.cell;
     let rod_top = outer.y - ROD_HEIGHT * cell;
     let nail = [outer.x + outer.width / 2.0, hook];
-    [0.22, 0.78]
-        .into_iter()
-        .flat_map(|share| {
-            let start = [outer.x + outer.width * share, rod_top];
-            let control = [start[0] + (nail[0] - start[0]) * 0.55, rod_top + (nail[1] - rod_top) * 0.35];
-            ink::cord(|t| ink::quadratic(start, control, nail, t), 24, CORD_WIDTH * cell, colour)
-        })
-        .collect()
+    [0.22, 0.78].into_iter().flat_map(move |share| {
+        let start = [outer.x + outer.width * share, rod_top];
+        let control = [start[0] + (nail[0] - start[0]) * 0.55, rod_top + (nail[1] - rod_top) * 0.35];
+        ink::cord(move |t| ink::quadratic(start, control, nail, t), 24, CORD_WIDTH * cell, colour)
+    })
 }
 
 /// The silk around `hole`, without the shadow: taller above, where it acts as the sky.

@@ -224,7 +224,8 @@ pub fn draw_question(layout: &Layout, background: &Background, view: &QuestionVi
         sheet.at(QuestionView::MARKER_X, view.chosen),
         MARKER_SIZE * cell,
         colours.cord,
-    );
+    )
+    .to_vec();
     let ink = |size: f32, opacity: f32| Lettering { size: size * cell, tracking: 0.0, colour: INK, opacity };
     let mut letters = text::write(
         QuestionView::TITLE,
@@ -248,7 +249,7 @@ pub fn draw_question(layout: &Layout, background: &Background, view: &QuestionVi
         letters,
         sprites: Vec::new(),
         front: vec![rod, roller, left, right],
-        cords: mount::hanging_cord(layout, outer, -mount::CORD_TOP * cell, colours.cord),
+        cords: mount::hanging_cord(layout, outer, -mount::CORD_TOP * cell, colours.cord).collect(),
     }
 }
 
@@ -307,7 +308,7 @@ pub fn draw(layout: &Layout, background: &Background, view: &MenuView) -> Drawin
         letters: sheet.words(view),
         sprites,
         front: vec![rod, roller, left, right],
-        cords: mount::hanging_cord(layout, outer, -mount::CORD_TOP * cell, colours.cord),
+        cords: mount::hanging_cord(layout, outer, -mount::CORD_TOP * cell, colours.cord).collect(),
     }
 }
 
@@ -579,7 +580,7 @@ impl Sheet {
             .flat_map(|turn: f32| {
                 // A cord piece is twice as long as the step between its two points.
                 let (dy, dx) = turn.sin_cos();
-                let along = |t: f32| [cx + radius * (t - 0.5) * dx, cy + radius * (t - 0.5) * dy];
+                let along = move |t: f32| [cx + radius * (t - 0.5) * dx, cy + radius * (t - 0.5) * dy];
                 ink::cord(along, 1, 2.0 * radius, colour)
             })
             .map(|mark| Mark { opacity, ..mark })
@@ -607,7 +608,7 @@ impl Sheet {
             width * self.cell,
             colour,
         );
-        pieces.into_iter().map(|mark| Mark { opacity, ..mark }).collect()
+        pieces.map(|mark| Mark { opacity, ..mark }).collect()
     }
 }
 

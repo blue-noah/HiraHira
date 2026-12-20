@@ -104,6 +104,8 @@ struct Painter {
     figures: Figures,
     /// The flowers' rigs: the catalogue's, except in the tools.
     rigs: Rigs,
+    /// The last frame drawn: refilled frame after frame, it keeps the room of its lists.
+    frame: Frame,
 }
 
 /// The text's letters (ADR 0021): the tessellated shapes of the whole font, the pipeline and the
@@ -553,6 +555,7 @@ impl Painter {
             prints,
             figures,
             rigs,
+            frame: Frame::default(),
         }
     }
 
@@ -577,7 +580,8 @@ impl Painter {
         height: u32,
     ) {
         let layout = Layout::new(width, height);
-        let frame = Frame::with_pond(scene, &layout, &self.backdrops, pond, scrolls, self.rigs);
+        let mut frame = core::mem::take(&mut self.frame);
+        frame.refill(scene, &layout, &self.backdrops, pond, scrolls, self.rigs);
         self.upload_instances(&frame);
         let mut encoder = self.device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
         {
@@ -657,6 +661,7 @@ impl Painter {
             }
         }
         self.queue.submit([encoder.finish()]);
+        self.frame = frame;
     }
 
     fn upload_instances(&mut self, frame: &Frame) {

@@ -229,13 +229,15 @@ impl Frame {
     /// (ADR 0017).
     #[must_use]
     pub fn with_backdrops(scene: &Scene, layout: &Layout, backdrops: &Backdrops) -> Self {
-        Self::scene(scene, layout, backdrops, 1.0, rig::catalogue)
+        let mut frame = Self::default();
+        frame.scene(scene, layout, backdrops, 1.0, rig::catalogue);
+        frame
     }
 
-    /// The frame of the scene, with the tablet showing as much as `tablet` says, from 0 to 1, and
-    /// the flowers drawn with the rigs of `rigs`.
-    fn scene(scene: &Scene, layout: &Layout, backdrops: &Backdrops, tablet: f32, rigs: Rigs) -> Self {
-        let mut frame = Self::default();
+    /// Adds the scene, with the tablet showing as much as `tablet` says, from 0 to 1, and the
+    /// flowers drawn with the rigs of `rigs`.
+    fn scene(&mut self, scene: &Scene, layout: &Layout, backdrops: &Backdrops, tablet: f32, rigs: Rigs) {
+        let frame = self;
         let background = scene.background;
         if background.mix < 1.0 {
             frame.background(layout, backdrops.layer(background.previous, 1.0), background.previous);
@@ -249,11 +251,13 @@ impl Frame {
         for mark in mount::scroll_marks(layout, &background) {
             frame.mark(layout, &mark, None);
         }
-        for mark in mount::tablet_marks(layout, &background, scene.score) {
+        mount::tablet_marks(layout, &background, scene.score, |mark| {
             frame.mark(layout, &Mark { opacity: mark.opacity * tablet, ..mark }, None);
-        }
-        for letter in scene.best.map(|best| mount::tablet_letters(layout, best)).unwrap_or_default() {
-            frame.letter(layout, &Letter { opacity: letter.opacity * tablet, ..letter }, None);
+        });
+        if let Some(best) = scene.best {
+            mount::tablet_letters(layout, best, |letter| {
+                frame.letter(layout, &Letter { opacity: letter.opacity * tablet, ..letter }, None);
+            });
         }
 
         // The flowers are those of the season shown; during the season change wave those the wind
@@ -274,7 +278,6 @@ impl Frame {
             frame.sprite(layout, (shown(&background, sprite.previous), rigs), &lit(sprite), None);
         }
         frame.fade_to_grey(scene.grey);
-        frame
     }
 
     /// The frame of the scene with the menu hung in front, if there is one. The menu does not fade
@@ -321,9 +324,32 @@ impl Frame {
         layout: &Layout,
         backdrops: &Backdrops,
         pond: Option<&PondView>,
-        (menu, scores, question): Scrolls<'_>,
+        scrolls: Scrolls<'_>,
         rigs: Rigs,
     ) -> Self {
+        let mut frame = Self::default();
+        frame.refill(scene, layout, backdrops, pond, scrolls, rigs);
+        frame
+    }
+
+    /// Empties the frame and fills it again as [`Frame::with_pond`] would: the lists keep the room
+    /// they had, so that frame after frame nothing is allocated.
+    pub fn refill(
+        &mut self,
+        scene: &Scene,
+        layout: &Layout,
+        backdrops: &Backdrops,
+        pond: Option<&PondView>,
+        (menu, scores, question): Scrolls<'_>,
+        rigs: Rigs,
+    ) {
+        let frame = self;
+        frame.instances.clear();
+        frame.petals.clear();
+        frame.ornaments.clear();
+        frame.prints.clear();
+        frame.figures.clear();
+        frame.batches.clear();
         let unrolled = menu
             .map(|view| view.unrolled)
             .into_iter()
@@ -332,11 +358,9 @@ impl Frame {
             .fold(0.0_f32, f32::max)
             .clamp(0.0, 1.0);
         let tablet = 1.0 - (1.0 - TABLET_UNDER_MENU) * unrolled;
-        let mut frame = if pond.is_some_and(PondView::covers) {
-            Self::default()
-        } else {
-            Self::scene(scene, layout, backdrops, tablet, rigs)
-        };
+        if !pond.is_some_and(PondView::covers) {
+            frame.scene(scene, layout, backdrops, tablet, rigs);
+        }
         if let Some(view) = pond {
             frame.pond(layout, view);
         }
@@ -358,7 +382,6 @@ impl Frame {
             }
             frame.hang(&menu::question_layout(layout), &scene.background, drawing, rigs);
         }
-        frame
     }
 
     /// The pond of the title screen: the water and what is on it and under it, the words, the seal

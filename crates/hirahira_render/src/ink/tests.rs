@@ -92,7 +92,7 @@ fn the_brush_is_fuller_at_the_start_than_at_the_end() {
 
 #[test]
 fn a_cord_is_a_chain_of_round_pieces_that_overlap_along_its_curve() {
-    let marks = cord(|t| [10.0 * t, 0.0], 5, 2.0, [0.5, 0.25, 0.75]);
+    let marks: Vec<Mark> = cord(|t| [10.0 * t, 0.0], 5, 2.0, [0.5, 0.25, 0.75]).collect();
     assert_eq!(marks.len(), 5);
     assert!(marks.iter().all(|mark| mark.stroke == Stroke::Cord && mark.opacity == 1.0 && mark.rim == 0.0));
     assert!(close(marks[0].from[0], -1.0) && close(marks[0].to[0], 3.0));
@@ -106,7 +106,7 @@ fn a_cord_is_a_chain_of_round_pieces_that_overlap_along_its_curve() {
 
 #[test]
 fn a_cord_has_at_least_one_piece() {
-    assert_eq!(cord(|t| [t, t], 0, 1.0, [0.0; 3]).len(), 1);
+    assert_eq!(cord(|t| [t, t], 0, 1.0, [0.0; 3]).count(), 1);
 }
 
 #[test]

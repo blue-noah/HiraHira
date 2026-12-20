@@ -348,7 +348,7 @@ fn the_divider_carries_a_small_flower_in_the_colour_of_the_season() {
 /// All the hand-drawn marks, as the frame draws them: first the scroll's cord, then those of the
 /// tablet.
 fn marks(layout: &Layout, background: &Background, score: u32) -> Vec<Mark> {
-    let mut marks = scroll_marks(layout, background);
-    marks.extend(tablet_marks(layout, background, score));
+    let mut marks: Vec<Mark> = scroll_marks(layout, background).collect();
+    tablet_marks(layout, background, score, |mark| marks.push(mark));
     marks
 }
