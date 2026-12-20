@@ -1,6 +1,7 @@
 //! The player's settings (ADR 0013): how many blossoms are in play, how quickly they come down, in
-//! which arena the game is played and the audio. They produce the game rules and are remembered from
-//! one game to the next through the [`SettingsStore`] port.
+//! which arena the game is played, the audio and, in the desktop app, whether anonymous statistics
+//! are sent (ADR 0034). They produce the game rules and are remembered from one game to the next
+//! through the [`SettingsStore`] port.
 
 use hirahira_core::{Rules, Speed, Varieties, Variety};
 use hirahira_garden::ARENAS;
@@ -89,11 +90,14 @@ pub struct Settings {
     /// The arena, as a position in the [`ARENAS`] catalogue: the first is the Japanese garden. It
     /// does not enter the rules: it decides what is seen and heard (ADR 0022).
     pub arena: usize,
+    /// The desktop app sends anonymous statistics at the end of a game (ADR 0034). Off until the
+    /// player turns it on; it does not enter the rules, and the browser does not use it.
+    pub statistics: bool,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { blossoms: 4, pace: Pace::Steady, sound: true, ambience: true, arena: 0 }
+        Self { blossoms: 4, pace: Pace::Steady, sound: true, ambience: true, arena: 0, statistics: false }
     }
 }
 
@@ -120,16 +124,18 @@ impl Settings {
     /// The settings in TOML, to be saved. Without dependencies (ADR 0006): we write and read only
     /// the subset we need, simple keys with numbers, true or false values and the arena name in
     /// quotes. The arena is saved with its name in the catalogue, which does not change even if the
-    /// arenas change order.
+    /// arenas change order. A file written before the statistics has no `statistics` key: it reads
+    /// as off, so the version stays the same.
     #[must_use]
     pub fn to_toml(self) -> String {
         let arena = ARENAS.get(self.arena).unwrap_or(&ARENAS[0]).key;
         format!(
-            "{HEADER}\nversion = {VERSION}\nblossoms = {}\npace = {}\nsound = {}\nambience = {}\narena = \"{arena}\"\n",
+            "{HEADER}\nversion = {VERSION}\nblossoms = {}\npace = {}\nsound = {}\nambience = {}\narena = \"{arena}\"\nstatistics = {}\n",
             self.blossoms,
             self.pace.level(),
             self.sound,
             self.ambience,
+            self.statistics,
         )
     }
 
@@ -155,6 +161,7 @@ impl Settings {
                 ("pace", Ok(number), _) => settings.pace = Pace::from_level(number).unwrap_or(settings.pace),
                 ("sound", _, Ok(on)) => settings.sound = on,
                 ("ambience", _, Ok(on)) => settings.ambience = on,
+                ("statistics", _, Ok(on)) => settings.statistics = on,
                 ("arena", _, _) => settings.arena = arena(value).unwrap_or(settings.arena),
                 _ => {}
             }
@@ -271,8 +278,24 @@ mod tests {
         assert_eq!(store.load(), chosen);
         assert_eq!(
             chosen.to_toml(),
-            "# HiraHira settings.\nversion = 1\nblossoms = 6\npace = 5\nsound = false\nambience = false\narena = \"japanese-garden\"\n"
+            "# HiraHira settings.\nversion = 1\nblossoms = 6\npace = 5\nsound = false\nambience = false\narena = \"japanese-garden\"\nstatistics = false\n"
         );
+    }
+
+    #[test]
+    fn statistics_are_off_until_the_player_turns_them_on() {
+        // Given the default settings, and a file written before the statistics existed
+        let old = "version = 1\nblossoms = 3\n";
+        // Then the statistics are off in both
+        assert!(!Settings::default().statistics);
+        assert!(!Settings::from_toml(old).statistics);
+        // And once turned on they survive a save and a load, without changing the rules
+        let on = Settings { statistics: true, ..Settings::default() };
+        assert!(on.to_toml().contains("statistics = true\n"));
+        assert_eq!(Settings::from_toml(&on.to_toml()), on);
+        assert_eq!(on.rules(), Settings::default().rules());
+        // And a damaged value leaves them off
+        assert!(!Settings::from_toml("version = 1\nstatistics = yes\n").statistics);
     }
 
     #[test]

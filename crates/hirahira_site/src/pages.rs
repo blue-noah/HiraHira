@@ -140,14 +140,23 @@ pub fn row_cells(row: Row) -> [String; 3] {
             "Tap the bird or the value".into(),
         ],
         Row::Sound => [format!("{label} on / off, like <kbd>M</kbd>"), String::new(), "Tap the value".into()],
+        Row::Statistics => [
+            format!("{label} on / off, only in the Mac app: off until you turn it on"),
+            String::new(),
+            "Tap the value".into(),
+        ],
         Row::Play => [label, "a pair of blossoms dropping".into(), "Tap the word or the pair".into()],
     }
 }
 
-/// The rows of the menu the game shows: the Garden row only when there is more than one arena.
+/// The rows of the menu the browser game shows: the Garden row only when there is more than one
+/// arena, and never the Statistics row, which is the desktop app's.
 #[must_use]
 pub fn menu_rows(arenas: usize) -> Vec<Row> {
-    Row::ALL.into_iter().filter(|row| *row != Row::Garden || arenas > 1).collect()
+    Row::ALL
+        .into_iter()
+        .filter(|row| (*row != Row::Garden || arenas > 1) && *row != Row::Statistics)
+        .collect()
 }
 
 /// What a choice of the title pond does.

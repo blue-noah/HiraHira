@@ -675,6 +675,38 @@ fn with_the_atlas_the_paper_is_taller_and_the_words_follow_their_rows() {
 }
 
 #[test]
+fn the_desktop_menu_writes_the_statistics_row_above_play_on_a_taller_paper() {
+    // Given the desktop app's menu, with the statistics row chosen
+    let layout = layout();
+    let mut menu = Menu::new(Settings::default()).with_statistics();
+    menu.advance(Duration::from_secs(1));
+    menu.press(Press::Up);
+    for _ in 0..60 {
+        menu.advance(Duration::from_millis(50));
+    }
+    let view = menu.view().expect("the menu is visible");
+    let sheet = Plan::PLAIN.with_statistics();
+    assert_eq!(view.sheet, sheet);
+    // When it is drawn
+    let drawing = draw(&layout, &settled(SPRING), &view);
+    let plain = draw(&layout, &settled(SPRING), &self::view(&[]));
+    // Then the paper is taller by the room of the row
+    let (short, tall) = (shape(&layout, &plain.behind[1]), shape(&layout, &drawing.behind[1]));
+    let lift = sheet.paper().half_height - Plan::PLAIN.paper().half_height;
+    assert!(close(tall.height - short.height, 2.0 * lift * layout.cell));
+    // And every row writes its words where it is, the statistics with their value between the signs
+    let expected = ["Blossoms4", "Pace", "AmbienceOn", "SoundOn", "Statistics\u{2039}Off\u{203a}", "Play"];
+    for (row, expected) in sheet.rows().iter().zip(expected) {
+        let line = line_at(&drawing, baseline(&layout, sheet.y(*row), TEXT_SIZE));
+        assert!(text_of(&line).starts_with(expected), "{row:?}: {}", text_of(&line));
+    }
+    // And the name ends before the sign of the value
+    let name = Line::new(Row::Statistics.label(), 0.0).width * TEXT_SIZE;
+    let sign = Line::new("\u{2039}", 0.0).width * SIGN_SIZE;
+    assert!(MenuView::LABEL_X + name < MenuView::LESS_X - sign / 2.0, "{name}");
+}
+
+#[test]
 fn every_arena_name_fits_between_the_signs_of_its_value() {
     let room = (MenuView::MORE_X - MenuView::LESS_X) - Line::new("\u{203a}", 0.0).width * SIGN_SIZE;
     for arena in hirahira_garden::ARENAS.iter().chain(TWO) {
