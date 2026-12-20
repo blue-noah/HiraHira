@@ -1219,6 +1219,15 @@ The measures are in ADR 0035. Closed, the fingerprint is `8007f19c` on the four 
 
 The measures are in ADR 0036. The music starts 1.2 s after the code with Kickstart 3.1 on the stock A1200 (0.5 s with AROS, 0.8 and 0.4 s on the 68030), the loader 0.7 to 1.7 s after it; the game's picture comes later than in main, by 4.1 s with the Kickstart and 5.9 s with AROS on the stock A1200 and about 3 s on the 68030, see the consequences there.
 
+**Status, 20 December 2026: the living colours**, branch `feat/amiga-living-colours`, on `0301d68` (ADR 0037, accepted).
+
+- **The breathing light.** A wave of light of ±3 % runs down the painting's colour sets, a period of 10.24 s and a wavelength of two screens, each channel moved by 1/256 a step, tinted by the season (`living.rs`). The copper instructions do not change: the values of the painting's colours are rewritten in both lists, only the words that change, at most two sets a field.
+- **The table** of 17 sets × 17 levels × 16 colours, the two copper words of each, 19.6 KB with the levels, is made with the painting once the loader has closed, in memory of its own that goes back before the loader opens again; `copper::Program::value_words` gives the places of the words in the real lists.
+- **Who writes.** The game's loop, as it starts waiting for the vertical blank, serves the next field; the vertical blank (our level 3 on the bare machine, an exec server with the system) counts the fields and serves them only after 10 without the loop. A set is not written while the beam is within 4 lines of its reload rows. While the game rewrites a list it holds them, and puts the living words back after. The fades and the loader stop the wave; the fades multiply its colours as shown.
+- **The flowing water**, colour cycling on 4 reserved colours per band: a mock-up only, with its notes in ADR 0037.
+
+The measures are in ADR 0037. The calm of the stock A1200 skips 28 fields more with the Kickstart and 30 with AROS, out of about 10 250; the bloom, the petals and the season change as in main; on the 68030 nothing in play. The season change is 0.32 s longer on the stock A1200. With the loader open 10.7 KB less Chip RAM is free, the code. The work is about 0.4 ms a field served on the stock A1200, 0.11–0.15 on the 68030, almost all while the loop waits.
+
 **What remains**, besides steps 5–8:
 
 - the corrected step 1: llc in CI and the two fingerprint gates;
@@ -1236,6 +1245,7 @@ The measures are in ADR 0036. The music starts 1.2 s after the code with Kicksta
 - the cost of the sound on the stock A1200, an open item of ADR 0031, accepted with it: the calm skips 76 fields more than without with the Kickstart and 66 with AROS, against about 30 aimed at, the petals about 45 more and the season change about 100, and with AROS the change has 6 late pairs against 3 ("Status, 19 December 2026: the sound", above). What is left is mostly Paula's DMA in the lines the game draws, not the engine's time: ways to try are fewer channels playing in the calm (the ambience on the effects' channel only, or the pads held by one channel), lower rates for the pads where 1 % more blur is acceptable, and a real A1200 to see whether Copperline's Chip RAM timing is the real one;
 - the service ema on the stock A1200: with it open the calm skips twice the fields or more (ADR 0035);
 - the loader on the stock A1200: from the floppies the game's picture comes 4.1 s later than in main with the Kickstart and 5.9 s with AROS, of which about 1.5 s the larger executable, the sound file read first, 0.7 s opening the loader and 1.3 s its painting and fades; with AROS the season's read takes 2.2 s longer, not from the blitter (the same with no bobs), the task's priority (the same at −1) or the theme (the same without `HiraHira.snd`): perhaps the filesystem's buffers, with 34 KB of Chip RAM left while the loader is open. To be found, then measured on a real machine;
+- the living colours (ADR 0037): their time on the stock A1200, 0.4 ms a field served instead of the 0.1 aimed at, most of it probably waiting for the bus, to be understood on a real machine; the flowing water, after its own decision;
 - menu, pause and settings (step 7).
 
 ## 11. Risks and open points
