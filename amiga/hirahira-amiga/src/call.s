@@ -263,7 +263,8 @@ hirahira_blit_done:
 |
 | In place of the one in compiler_builtins, which is weak: on m68k a u32 is aligned to 2, and it
 | nearly always copied bytes or shifted words. The 68020 reads and writes longs at any address:
-| the destination is aligned to 4, then 16 bytes per loop, then the bytes that remain.
+| the destination is aligned to 4, then 16 bytes per loop, then the longs and the bytes that
+| remain; below 16 bytes, the longs and the bytes at once.
 	.section .text.memcpy,"ax",@progbits
 	.globl	memcpy
 memcpy:
@@ -271,7 +272,7 @@ memcpy:
 	move.l	8(%sp),%a0		| src
 	move.l	12(%sp),%d1		| n
 	cmpi.l	#16,%d1
-	bcs.s	.Lmemcpy_bytes
+	bcs.s	.Lmemcpy_short
 .Lmemcpy_align:
 	move.w	%a1,%d0
 	andi.w	#3,%d0
@@ -292,12 +293,20 @@ memcpy:
 .Lmemcpy_next:
 	subq.l	#1,%d0
 	bcc.s	.Lmemcpy_loop
-.Lmemcpy_bytes:
+.Lmemcpy_short:				| below 16: the longs first, at any address, then the bytes
+	move.w	%d1,%d0
+	lsr.w	#2,%d0
+	bra.s	.Lmemcpy_short_next
+.Lmemcpy_short_long:
+	move.l	(%a0)+,(%a1)+
+.Lmemcpy_short_next:
+	dbra	%d0,.Lmemcpy_short_long
+	andi.w	#3,%d1
 	bra.s	.Lmemcpy_byte_next
 .Lmemcpy_byte:
 	move.b	(%a0)+,(%a1)+
 .Lmemcpy_byte_next:
-	dbra	%d1,.Lmemcpy_byte		| here n is below 16
+	dbra	%d1,.Lmemcpy_byte		| here n is below 4
 	move.l	4(%sp),%d0
 	rts
 
@@ -305,9 +314,9 @@ memcpy:
 |
 | In place of the ones in compiler_builtins, weak as well: they compared bytes with fourteen
 | instructions each, and the draw compares the core's field this way, 78 bytes, every frame.
-| Here four bytes per comparison, then the bytes that remain; where a long differs, its bytes
-| tell which comes first. Without CMPM: with CMPM Copperline's emulation stopped halfway through
-| the game.
+| Here sixteen bytes per turn, four per comparison, then the longs and the bytes that remain;
+| where a long differs, its bytes tell which comes first. Without CMPM: with CMPM Copperline's
+| emulation stopped halfway through the game.
 	.section .text.memcmp,"ax",@progbits
 	.globl	memcmp
 	.globl	bcmp
@@ -316,6 +325,26 @@ bcmp:
 	move.l	4(%sp),%a0		| a
 	move.l	8(%sp),%a1		| b
 	move.l	12(%sp),%d1		| n
+	lsr.l	#4,%d1
+	bra.s	.Lmemcmp_next16
+.Lmemcmp_loop16:
+	move.l	(%a0)+,%d0
+	cmp.l	(%a1)+,%d0
+	bne.s	.Lmemcmp_differ
+	move.l	(%a0)+,%d0
+	cmp.l	(%a1)+,%d0
+	bne.s	.Lmemcmp_differ
+	move.l	(%a0)+,%d0
+	cmp.l	(%a1)+,%d0
+	bne.s	.Lmemcmp_differ
+	move.l	(%a0)+,%d0
+	cmp.l	(%a1)+,%d0
+	bne.s	.Lmemcmp_differ
+.Lmemcmp_next16:
+	subq.l	#1,%d1
+	bcc.s	.Lmemcmp_loop16
+	moveq	#15,%d1
+	and.l	12(%sp),%d1		| the bytes left, below 16
 	bra.s	.Lmemcmp_next
 .Lmemcmp_loop:
 	move.l	(%a0)+,%d0
