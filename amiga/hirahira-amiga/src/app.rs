@@ -1982,6 +1982,7 @@ impl World {
         paula::begin(self.start.after(self.game.seasons_passed()));
         let shown = display.show();
         self.stamp(b"start: shown at %ld ms\n\0");
+        memory_report(b"chip free in play %ld, largest %ld\n\0");
         if shown.is_err() {
             drop(display);
             say(b"HiraHira cannot find its bitplanes in the copper lists of the system.\n\0");
@@ -3064,6 +3065,7 @@ impl World {
                     (fubuki.estimate.paint_fields, fubuki.estimate.after_rows) = (rows, after);
                 }
                 self.stamp(b"change: loader open at %ld ms\n\0");
+                memory_report(b"chip free at the change %ld, largest %ld\n\0");
                 if !self.bring_season(fubuki.as_mut()) {
                     self.unreadable = true;
                     return;
@@ -3081,6 +3083,7 @@ impl World {
                 }
                 self.breathe();
                 self.stamp(b"change: painted at %ld ms\n\0");
+                memory_report(b"chip free in play %ld, largest %ld\n\0");
                 // The new painting is in both buffers, with nothing on top.
                 let canvas = self.canvas.get();
                 canvas.drawn.repaint();
@@ -3792,6 +3795,7 @@ impl World {
                         open.get().keep(service::CORNER.1 + row, &planes);
                     }
                     self.tablet = Some(open);
+                    memory_report(b"chip free with the service ema %ld, largest %ld\n\0");
                     // The chains copied while it was closed are not counted.
                     let _ = display.take_copies();
                 }
