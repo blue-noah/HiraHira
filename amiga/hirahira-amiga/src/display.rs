@@ -335,6 +335,9 @@ impl Display {
         }
         if let Some(sprites) = &display.sprites {
             display.shown_list = sprites.list(sprites.current) as u32;
+            // The living colours write the painting's words into both lists from the vertical
+            // blank ([`crate::living`]).
+            crate::living::attach([sprites.list(0), sprites.list(1)], sprites.origin.v, program);
         }
         Ok(display)
     }
@@ -589,7 +592,12 @@ impl Display {
                 }
             });
         } else {
+            // While the game writes the whole list the living colours leave both alone, then go
+            // back into it at the levels they show ([`crate::living`]).
+            crate::living::hold(true);
             sprites.write_list(back, program);
+            crate::living::restore(sprites.list(back));
+            crate::living::hold(false);
             // The other list still has the previous program, if this one changed.
             sprites.whole[1 - back] &= values_only;
             sprites.whole[back] = true;
@@ -1085,6 +1093,8 @@ impl Display {
 
 impl Drop for Display {
     fn drop(&mut self) {
+        // No more living colours in our lists, before they are freed.
+        crate::living::detach();
         // The queued blits finish before everything else.
         self.queue = None;
         // Before freeing the buffers, the screen goes back to the first, the system's one, and the

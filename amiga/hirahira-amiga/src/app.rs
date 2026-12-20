@@ -1595,9 +1595,11 @@ fn data_cache(before: Option<u32>) -> u32 {
 }
 
 /// Waits for the next vertical blank, with the sound told ([`paula::waiting`]); [`paula::write`],
-/// after the chains, tells it the wait is over.
+/// after the chains, tells it the wait is over. Before waiting, the living colours of the next
+/// field, in the time the loop would spend waiting ([`crate::living::ahead`]).
 fn wait_field(display: &mut Display) {
     paula::waiting();
+    crate::living::ahead();
     display.wait_field();
 }
 
@@ -1947,6 +1949,7 @@ impl World {
             fubuki.finish();
         }
         drop(fubuki);
+        self.breathe();
         self.reserve_extras();
         // The season's music takes over from the theme at its next chord.
         paula::begin(self.start.after(self.game.seasons_passed()));
@@ -2599,6 +2602,14 @@ impl World {
         self.colours.dirty = true;
     }
 
+    /// The table of the breathing light of the painting shown (ADR 0037), once the loader has
+    /// closed: it stands still until the fade in is over.
+    fn breathe(&self) {
+        if let Some(painting) = Painting::parse(self.loader.head()) {
+            crate::living::prepare(&painting, self.shown);
+        }
+    }
+
     /// Puts the colours, at the fade's light, into the copper program and into the palette.
     fn load_colours(&mut self) {
         let Some(painting) = Painting::parse(self.loader.head()) else {
@@ -2610,28 +2621,42 @@ impl World {
         for (slot, rgb) in all.iter_mut().zip(&colours.screen) {
             *slot = *rgb;
         }
+        // The painting's colours as the living colours show them, at the levels they have now,
+        // so that the fade multiplies the animated value (ADR 0037).
+        let breathing =
+            |set, index| crate::living::colour(set, index).unwrap_or_else(|| painting.colour(set, index));
         // The first band, in the system palette: the copper reloads it the same at the top.
         for (slot, set) in copper::sets_in_band(0).into_iter().enumerate() {
             for index in 0..copper::GROUP {
-                all[copper::colour_of(slot, index)] = painting.colour(set, index);
+                all[copper::colour_of(slot, index)] = breathing(set, index);
             }
         }
         colours.palette.fill(&all, level, colours.veil);
         let light = Veil::new(colours.veil, level);
         for set in 0..copper::SETS {
             for index in 0..copper::GROUP {
-                colours
-                    .program
-                    .set(Colour::Painting { set, index }, light.apply(painting.colour(set, index)));
+                colours.program.set(Colour::Painting { set, index }, light.apply(breathing(set, index)));
             }
         }
         colours.copper_colours(true);
+    }
+
+    /// Shows the back buffer; the living colours run again, or go on running, if the list it brings
+    /// is at full light.
+    fn swap(&self, display: &mut Display) {
+        display.swap();
+        crate::living::run(self.colours.level == 16);
     }
 
     /// If the colours changed, brings them into the `UCopList` and into the system palette: they
     /// reach the screen with the next buffer swap.
     fn flush_colours(&mut self, display: &mut Display) {
         if self.colours.dirty {
+            // In a fade the living colours stand still, before its first list is written; they
+            // start again once the list at full light is on screen, after the swap.
+            if self.colours.level != 16 {
+                crate::living::run(false);
+            }
             self.load_colours();
             display.recolour(&self.colours.program, false);
             self.colours.dirty = false;
@@ -2844,7 +2869,7 @@ impl World {
             self.prepared = Some(parity ^ 1);
             let prepared = self.eclock();
             if drawing {
-                display.swap();
+                self.swap(display);
             }
             stamps.swapped = self.mark(measuring);
             // The sound and the sway frames last, in the time left before the next field.
@@ -2976,7 +3001,9 @@ impl World {
                 self.colours.level = 0;
                 self.load_colours();
                 display.load(&self.colours.palette);
-                // The season is read and painted with the system.
+                // The season is read and painted with the system; the table of the breathing light
+                // gives its memory to the loader.
+                crate::living::release();
                 self.release_bare(display);
                 // The loader of the new season, in front while it is read and painted, if the game
                 // has to wait for the disk, or if the work takes long enough to be worth it and the
@@ -3017,6 +3044,7 @@ impl World {
                         debug::print(b"change: the screen came back without its copper\n\0", &[]);
                     }
                 }
+                self.breathe();
                 self.stamp(b"change: painted at %ld ms\n\0");
                 // The new painting is in both buffers, with nothing on top.
                 let canvas = self.canvas.get();
@@ -3769,6 +3797,22 @@ impl World {
         let canvas = self.canvas.read();
         debug::print(b"stack used %ld of %ld\n\0", &[stack::used(), STACK]);
         debug::print(b"copper mismatches %ld\n\0", &[stats.copper_wrong]);
+        // The living colours: a colour clock is 281.94 ns.
+        let (fields, by, [written, deferred]) = crate::living::measures();
+        let nanos = |clocks: u32, count: u32| {
+            u32::try_from(u64::from(clocks) * 28_194 / 100 / u64::from(count.max(1))).unwrap_or(u32::MAX)
+        };
+        let all = by[0][1].saturating_add(by[1][1]);
+        debug::print(
+            b"living: fields %ld, %ld ns a field on average; sets written %ld, deferred %ld\n\0",
+            &[fields, nanos(all, fields), written, deferred],
+        );
+        for ([served, clocks, most], name) in by.into_iter().zip([
+            &b"living: by the interrupt %ld fields, %ld ns each on average, %ld ns at most\n\0"[..],
+            b"living: by the loop %ld fields, %ld ns each on average, %ld ns at most\n\0",
+        ]) {
+            debug::print(name, &[served, nanos(clocks, served), nanos(most, 1)]);
+        }
         for (index, moment) in stats.moments.iter().enumerate() {
             let name: &[u8] = match index {
                 0 => b"calm   %ld fields, skipped %ld, late %ld, reprepared %ld, crossed %ld\n\0",

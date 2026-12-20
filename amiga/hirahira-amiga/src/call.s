@@ -12,6 +12,7 @@
 |   executable (stub.s) has it too.
 | - memcpy, memset and memcmp: they replace the weak ones of compiler_builtins, and work a long
 |   at a time.
+| - the bare machine's level 3 interrupt, and the vertical blank of the living colours, at the end.
 
 	.section .text._start,"ax",@progbits
 	.globl	_start
@@ -538,8 +539,9 @@ hirahira_bare_level3:
 	bra.s	3f
 4:	clr.l	BARE_NODE(%a3)
 	move.l	#1,BARE_DONE(%a3)
-3:	move.l	%a2,%d1			| a vertical blank: the sound's (audio.s)
+3:	move.l	%a2,%d1			| a vertical blank: the living colours', then the sound's (audio.s)
 	beq.s	5f
+	jsr	hirahira_living_blank
 	jsr	hirahira_audio_blank
 5:	movem.l	(%sp)+,%d0-%d1/%a0-%a3
 	rte
@@ -618,3 +620,69 @@ hirahira_bare_wait_done:
 2:	dbra	%d1,2b
 	bra.s	1b
 3:	rts
+
+| The living colours (living.rs): at each vertical blank the field is counted. The game's loop
+| serves the next field as it starts waiting for the blank; if the wave runs and the loop has not
+| served one for LIVING_BEHIND fields, hirahira_living_field serves this one. The state is
+| `hirahira_living`, a `living::Shared`, whose offsets living.rs checks.
+	.set	LIVING_SERVED,4
+	.set	LIVING_ON,8
+	.set	LIVING_BEHIND,10
+
+| hirahira_living_blank: from our level 3 on the bare machine, which keeps d0-d1/a0-a3, and from
+| the server below. Changes d0, d1, a0 and a1, as the Rust function it calls.
+	.section .text.hirahira_living,"ax",@progbits
+	.globl	hirahira_living_blank
+hirahira_living_blank:
+	lea	hirahira_living,%a0
+	addq.l	#1,(%a0)		| the field counted
+	tst.b	LIVING_ON(%a0)
+	beq.s	1f
+	move.l	(%a0),%d0		| the fields since the last served: -1 if the loop served ahead
+	sub.l	LIVING_SERVED(%a0),%d0
+	cmp.l	#LIVING_BEHIND,%d0
+	blt.s	1f
+	jmp	hirahira_living_field
+1:	rts
+
+| hirahira_living_server: the server on exec's vertical blank chain while the system runs. exec lets
+| it change d0, d1, a0, a1, a5 and a6, and wants the Z flag set at the end.
+	.globl	hirahira_living_server
+hirahira_living_server:
+	bsr.s	hirahira_living_blank
+	moveq	#0,%d0
+	rts
+
+| hirahira_living_set(old, new, places, list0, list1): the words of a colour set that differ
+| between two levels of the table (old and new, 16 longs: the high word of the colour, then the
+| low one), written into both copper lists at their places (16 pairs of word indexes, below
+| 32768). The same as living::Change::words, in a loop that fits the 68020's 256-byte cache: on
+| the stock A1200 the code is in Chip RAM.
+	.globl	hirahira_living_set
+hirahira_living_set:
+	movem.l	%d2/%d4/%a2-%a4,-(%sp)
+	movem.l	24(%sp),%a0-%a4
+	moveq	#15,%d4
+1:	move.l	(%a0)+,%d0
+	move.l	(%a1)+,%d1
+	eor.l	%d1,%d0			| what changes
+	beq.s	3f
+	move.l	(%a2),%d2		| the place of the high word, and of the low one
+	swap	%d0
+	tst.w	%d0
+	beq.s	2f
+	swap	%d1
+	swap	%d2
+	move.w	%d1,(%a3,%d2.w*2)
+	move.w	%d1,(%a4,%d2.w*2)
+	swap	%d1
+	swap	%d2
+2:	swap	%d0
+	tst.w	%d0
+	beq.s	3f
+	move.w	%d1,(%a3,%d2.w*2)
+	move.w	%d1,(%a4,%d2.w*2)
+3:	addq.l	#4,%a2
+	dbra	%d4,1b
+	movem.l	(%sp)+,%d2/%d4/%a2-%a4
+	rts
