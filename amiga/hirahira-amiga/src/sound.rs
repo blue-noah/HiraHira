@@ -1320,6 +1320,36 @@ mod tests {
     }
 
     #[test]
+    fn what_the_assembler_multiplies_fits_in_words() {
+        // `hirahira_notes` multiplies the level by the decay, by the master volume and by the
+        // tremolo with mulu.w, and steps the phases as words: all of them stay below 65 536.
+        let bytes = bytes();
+        let bank = Bank::parse(&bytes).unwrap();
+        let word = u32::from(u16::MAX);
+        for season in 0..4 {
+            let mut engine = Engine::new(u32::from(season) + 1);
+            engine.start(&bank, season);
+            for field in 0..6_000_u32 {
+                if field % 37 == 0 {
+                    engine.command(&bank, Command::Cue(u8::try_from(field / 37 % 14).unwrap()));
+                }
+                if field % 500 == 250 {
+                    engine.command(&bank, Command::Master(u8::try_from(field / 500 % 5).unwrap()));
+                }
+                if field == 3_000 {
+                    engine.command(&bank, Command::Season((season + 1) % 4));
+                }
+                engine.advance(&bank);
+                assert!(4 - engine.quiet <= 4);
+                for note in &engine.notes {
+                    assert!(note.level <= word && note.peak <= word && note.decay <= word);
+                    assert!(note.tremolo[0] <= word && note.vibrato[2] <= word && note.tremolo[2] <= word);
+                }
+            }
+        }
+    }
+
+    #[test]
     fn every_field_writes_samples_and_periods_paula_can_play() {
         let bytes = bytes();
         let bank = Bank::parse(&bytes).unwrap();

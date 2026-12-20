@@ -232,7 +232,7 @@ hirahira_notes:
 	move.l	LEVEL(%a0),%d1
 	move.b	STAGE(%a0),%d2
 	bne.s	1f
-	mulu.l	DECAY(%a0),%d1		| Decay: level * decay >> 16
+	mulu.w	DECAY+2(%a0),%d1	| Decay: level * decay >> 16, both below 65 536
 	clr.w	%d1
 	swap	%d1
 .Lsilent:
@@ -265,7 +265,7 @@ hirahira_notes:
 	moveq	#0,%d3			| the volume, while the DMA starts or is on
 	cmp.b	#2,DMA(%a0)
 	bcs.s	2f
-	mulu.l	%d7,%d2
+	mulu.w	%d7,%d2			| the level below 65 536, the master volume at most 4
 	moveq	#10,%d3
 	lsr.l	%d3,%d2
 	moveq	#64,%d3
@@ -367,11 +367,11 @@ hirahira_notes:
 	move.l	0(%a2,%d4.w*4),%d4
 	moveq	#127,%d5
 	add.l	%d5,%d4
-	mulu.l	%d4,%d3
+	mulu.w	%d4,%d3			| the depth below 65 536, 127 + sine at most 254
 	lsr.l	#8,%d3
-	move.l	#65536,%d4
-	sub.l	%d3,%d4
-	mulu.l	%d4,%d2
-	clr.w	%d2
-	swap	%d2
+	mulu.w	%d2,%d3			| level * (65536 - x) >> 16 is level - ceil(level * x / 65536),
+	add.l	#65535,%d3		| with words only: x is at most 65 279
+	clr.w	%d3
+	swap	%d3
+	sub.l	%d3,%d2
 	bra	.Lout
