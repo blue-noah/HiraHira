@@ -100,7 +100,7 @@ pub const fn season_offset(season: usize) -> u32 {
 pub const SERVICE_OFFSET: u32 = season_offset(3) + season_bytes(3);
 
 /// The bytes of the words and figures of the service ema.
-#[allow(clippy::cast_possible_truncation, reason = "11 KB")]
+#[allow(clippy::cast_possible_truncation, reason = "8 KB")]
 pub const SERVICE_BYTES: u32 = size!("service.hhe");
 
 /// The bytes of the largest season: the block that holds them all, one at a time.

@@ -15,7 +15,6 @@
 //! characters. The baseline is the bottom of the digits.
 
 use super::colour::{Lab, lab, linear, nearest, oklab};
-use super::font::LEVELS;
 use super::palette::{SCREEN_INK, SCREEN_INK_LIGHT, SCREEN_PAPER, screen_inks};
 use super::planar::Sheet;
 
@@ -55,6 +54,8 @@ const SQUEEZE: f32 = 15.0 / 16.0;
 const PAD: u16 = 2;
 /// The samples per side of a pixel.
 const SAMPLES: u16 = 8;
+/// The coverage, in 255ths, from which a pixel whose nearest tone is the paper is drawn, as a halo.
+const HALO: u8 = 51;
 
 /// A stroke: from where to where, and how wide it is at the start.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -130,7 +131,7 @@ pub fn sheet(height: u16) -> Sheet {
 
 /// The screen colour of a pixel covered by ink for `coverage`, if it is drawn: the nearest of
 /// ink, ink at 2/3 and paper to the ink spread on the paper. The paper is drawn, as a halo, only
-/// from a coverage of 1/5 ([`LEVELS`]); below that the pixel is empty.
+/// from a coverage of 1/5 ([`HALO`]); below that the pixel is empty.
 #[must_use]
 pub fn tone(coverage: f32) -> Option<u8> {
     let inks = screen_inks();
@@ -141,7 +142,7 @@ pub fn tone(coverage: f32) -> Option<u8> {
     match nearest(&choices, oklab(stained)) {
         0 => Some(SCREEN_INK),
         1 => Some(SCREEN_INK_LIGHT),
-        _ => (coverage * 255.0 >= f32::from(LEVELS[2])).then_some(SCREEN_PAPER),
+        _ => (coverage * 255.0 >= f32::from(HALO)).then_some(SCREEN_PAPER),
     }
 }
 

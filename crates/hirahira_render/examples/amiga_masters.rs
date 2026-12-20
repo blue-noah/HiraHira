@@ -40,6 +40,9 @@ pub(crate) use amiga::{FRAMES, Frame, Tile, window};
 const SIDE: u32 = 16 * amiga::CELL;
 /// How much larger it is drawn, before reducing.
 const SUPER: u32 = 2;
+/// The ratio between height and width of an interlaced PAL hires pixel on a 4:3 screen:
+/// 640 × 512 pixels fill a 4:3, so a pixel is (4/3) / (640/512) = 16/15 of its height wide.
+pub(crate) const PAL_SQUEEZE: f32 = 15.0 / 16.0;
 /// The side of a tile as the GPU draws it.
 const DRAWN: u32 = SIDE * SUPER;
 
@@ -169,7 +172,7 @@ pub(crate) fn draw_at(
     window: (u32, u32),
     (side, factor): (u32, u32),
 ) -> Result<Vec<Vec<u8>>, Box<dyn std::error::Error>> {
-    let drawn = amiga::draw_linear(season, rigs, tiles, window, (side, factor), amiga::PAL_SQUEEZE)?;
+    let drawn = amiga::draw_linear(season, rigs, tiles, window, (side, factor), PAL_SQUEEZE)?;
     Ok(drawn.iter().map(|tile| straight(tile)).collect())
 }
 

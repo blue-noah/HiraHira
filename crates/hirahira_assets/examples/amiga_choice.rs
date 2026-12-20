@@ -41,7 +41,6 @@ use hirahira_assets::amiga::blossoms::{self, Backing, Cells, Pixel, composite};
 use hirahira_assets::amiga::colour::{Lab, Rgb, from_oklab, lab, linear, nearest, oklab, rgb};
 use hirahira_assets::amiga::copper::{GROUP, row};
 use hirahira_assets::amiga::digits;
-use hirahira_assets::amiga::font::LEVELS;
 use hirahira_assets::amiga::layout::{
     CELL_HEIGHT, CELL_WIDTH, DIGIT_HEIGHT, FIELD, FLOWER_INSET, SCREEN_HEIGHT, SCREEN_WIDTH,
 };
@@ -366,6 +365,10 @@ fn board(rows: &[Vec<Vec<Linear>>], under: [f32; 3]) -> RgbImage {
     image
 }
 
+/// The fixed thresholds the font and the digits had before, full ink, ink at 2/3 and at 1/3, in
+/// 255ths of coverage: the digits' report compares them with the nearest tone.
+const OLD_LEVELS: [u8; 3] = [191, 115, 51];
+
 fn main() -> Result<()> {
     let arguments: Vec<String> = std::env::args().skip(1).collect();
     let [art, before, built, out] = arguments.as_slice() else {
@@ -611,7 +614,7 @@ fn main() -> Result<()> {
         .iter()
         .map(|share| {
             let value = (share * 255.0).round() as u16;
-            LEVELS
+            OLD_LEVELS
                 .iter()
                 .position(|level| value >= u16::from(*level))
                 .map_or(paper, |level| linear(inks[usize::from(TEXT_INKS[level + 1])]))

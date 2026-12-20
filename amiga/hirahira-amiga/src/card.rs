@@ -270,9 +270,10 @@ pub fn words(seconds: u32, line: &mut [u8; 20]) -> &[u8] {
 /// The letters of the line of the time left, in [`ALPHABET`]'s order.
 pub const ALPHABET: &[u8] = b"0123456789abcdemnostu ";
 
-/// The width and height of a letter's slot in [`LETTERS`].
+/// The width and height of a letter's slot in [`LETTERS`]: tall enough for the old-style
+/// figures, which go below the baseline.
 pub const SLOT: usize = 16;
-pub const SLOT_HEIGHT: usize = 16;
+pub const SLOT_HEIGHT: usize = 17;
 
 /// A packed chunky picture: four pixels per byte, two bits each from the high ones, the tones of
 /// [`question::draw`] with [`NOTHING`] where nothing is drawn.
@@ -361,13 +362,14 @@ pub static TITLES: [(Packed<TITLE_BYTES>, usize); 5] = titles(&Font::new(
     include_bytes!("../../../assets/build/amiga/font-18.metrics"),
 ));
 
-/// The alphabet of the time left with the 12-pixel font.
+/// The alphabet of the time left with the 14-pixel font.
 pub static LETTERS: (Packed<LETTERS_BYTES>, [u8; ALPHABET.len()]) = letters(&Font::new(
-    include_bytes!("../../../assets/build/amiga/font-12.planes"),
-    include_bytes!("../../../assets/build/amiga/font-12.metrics"),
+    include_bytes!("../../../assets/build/amiga/font-14.planes"),
+    include_bytes!("../../../assets/build/amiga/font-14.metrics"),
 ));
 
-/// The colour of a tone of the fonts on the card: full ink, the rest faded.
+/// The colour of a tone of the fonts on the card: full ink, the rest faded. The fonts draw only
+/// the two inks: the paper, tone 2, is never in them.
 #[must_use]
 pub const fn ink(tone: u8) -> Option<u8> {
     match tone {

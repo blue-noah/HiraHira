@@ -3,8 +3,8 @@
 # assets/build/amiga/README.md). Used from `make`:
 #
 #   assets.sh masters   draws the Amiga flower masters in assets/art/amiga/masters (outside the
-#                       repository, about 1.3 GB) and the fonts in assets/art/amiga, and writes
-#                       the masters' fingerprint in assets/art/amiga/masters.sha256; needs the GPU
+#                       repository, about 1.3 GB) and writes their fingerprint in
+#                       assets/art/amiga/masters.sha256; needs the GPU
 #   assets.sh build     from the masters and the paintings, the Amiga assets in assets/build/amiga and
 #                       the desktop backgrounds in assets/build; FROST=simple picks the simple frost
 #   assets.sh check     redoes everything in a temporary folder and says which generated files no
@@ -24,7 +24,7 @@ fingerprint() {
   (cd $1 && find masters -type f | LC_ALL=C sort | xargs shasum -a 256)
 }
 
-# The masters and the fonts in $1.
+# The masters in $1.
 draw() {
   print "drawing the masters in $1"
   cargo run --release -q -p hirahira_render --example amiga -- $1 >/dev/null
@@ -63,9 +63,6 @@ case ${1:-} in
     draw $tmp/art/amiga
     export_assets $tmp/art $tmp/build/amiga $tmp/build
     changed=()
-    for file in $art/font-*(N); do
-      cmp -s $file $tmp/art/amiga/${file:t} || changed+=($file)
-    done
     fingerprint $tmp/art/amiga | cmp -s - $art/masters.sha256 || changed+=($art/masters.sha256)
     for file in $tmp/build/amiga/**/*(.N) $tmp/build/*.qoi(N); do
       kept=assets/build/${file#$tmp/build/}
