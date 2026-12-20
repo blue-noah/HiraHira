@@ -4,7 +4,8 @@
 //! calls, written by hand in [`sys`]. The parts without the system are also tested on the Mac with
 //! `cargo test`: the asset formats ([`formats`]), timing and controls ([`controls`]), the command
 //! line ([`arguments`]), what is seen ([`look`]), the composed field ([`field`]), the bloom with
-//! the palette ([`bloom`]), the petals ([`petals`]) and the question before quitting ([`question`]).
+//! the palette ([`bloom`]), the petals ([`petals`]), the question before quitting ([`question`]) and the
+//! breathing light of the painting ([`living`]).
 
 #![cfg_attr(target_arch = "m68k", no_std)]
 
@@ -26,6 +27,7 @@ pub mod debug;
 pub mod field;
 pub mod formats;
 pub mod hooks;
+pub mod living;
 pub mod look;
 pub mod motion;
 pub mod petals;

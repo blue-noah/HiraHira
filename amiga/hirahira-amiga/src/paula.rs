@@ -323,7 +323,7 @@ impl Drop for Sound {
 ///
 /// `interrupt` is a server that stays until [`rem_int_server`].
 #[optimize(size)]
-unsafe fn add_int_server(interrupt: Ptr) {
+pub(crate) unsafe fn add_int_server(interrupt: Ptr) {
     // SAFETY: as the caller guarantees.
     unsafe { hirahira_call4(exec::base(), -168, INTB_VERTB, 0, 0, interrupt as u32) };
 }
@@ -334,7 +334,7 @@ unsafe fn add_int_server(interrupt: Ptr) {
 ///
 /// `interrupt` was added with [`add_int_server`].
 #[optimize(size)]
-unsafe fn rem_int_server(interrupt: Ptr) {
+pub(crate) unsafe fn rem_int_server(interrupt: Ptr) {
     // SAFETY: as the caller guarantees.
     unsafe { hirahira_call4(exec::base(), -174, INTB_VERTB, 0, 0, interrupt as u32) };
 }

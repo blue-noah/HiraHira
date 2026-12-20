@@ -42,7 +42,9 @@
 //!
 //! **Fades** change the values of the instructions, not the instructions: [`Program::colour`] says
 //! which instructions carry a colour, and the game rewrites them in the list that is not on
-//! screen, then swaps them ([`crate::display`]). That way no band is left half done.
+//! screen, then swaps them ([`crate::display`]). That way no band is left half done. The living
+//! colours ([`crate::living`]) change the values of the painting's colours too, from the vertical
+//! blank and in both lists, where [`Program::value_words`] says.
 
 /// The frame rows of a band.
 pub const BAND_ROWS: usize = 32;
@@ -848,6 +850,14 @@ impl Program {
         }
     }
 
+    /// The words of the real list, with the screen starting at beam line `top`, that hold the
+    /// values of colour `colour`: the high bits and the low bits. The living colours
+    /// ([`crate::living`]) rewrite them from the vertical blank, without the rest of the list.
+    pub fn value_words(&mut self, top: u16, colour: Colour) -> Option<(usize, usize)> {
+        let slots = self.colour(colour)?;
+        Some((self.word(top, slots.high) + 1, self.word(top, slots.low) + 1))
+    }
+
     /// The value of instruction `at`, to rewrite it in the real list.
     #[must_use]
     pub fn value(&self, at: u16) -> u16 {
@@ -1301,6 +1311,21 @@ mod tests {
         other.copy_colours(&program);
         let slots = other.colour(Colour::Painting { set: 5, index: 3 }).unwrap();
         assert_eq!((other.value(slots.high), other.value(slots.low)), (0x0ACE, 0x0BDF));
+    }
+
+    #[test]
+    fn the_value_words_of_a_colour_are_where_the_real_list_has_its_values_around_line_255() {
+        let mut program = Program::new(&channels());
+        for (set, rgb) in [(0, [0x12, 0x34, 0x56]), (9, [0xAB, 0xCD, 0xEF]), (16, [1, 2, 3])] {
+            program.set(Colour::Painting { set, index: 15 }, rgb);
+            for top in [44, 20] {
+                let mut list = [0_u16; LIST_WORDS];
+                raw(&program, top, 0, |at, word| list[at] = word);
+                let (high, low) = program.value_words(top, Colour::Painting { set, index: 15 }).unwrap();
+                assert_eq!((list[high], list[low]), split(rgb), "set {set}, screen at {top}");
+            }
+        }
+        assert_eq!(program.value_words(44, Colour::Painting { set: SETS, index: 0 }), None);
     }
 
     #[test]
