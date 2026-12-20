@@ -45,4 +45,4 @@ A clear is visually over sooner: the last petal of a group of four leaves the sc
 - Within a single clear the peak of petals in flight falls only a little: the petals of a blossom still fly 22 ticks, so most of a group is still in the air when the last blossom bursts. What falls a lot is how many are born in the same frame, and the sweep.
 - Each blossom now lets go of its petals in 18 ticks instead of 26: the petals fly a little faster, a burst rather than a slow peel. The sweep, which used to peel slowly over 65 ticks, now passes as a wave at the pace of a clear.
 - `Cue::Bloom` carries the number of cells as well as the link: `Cue::Bloom { chain, cells }`. The audio uses the pace of the default rules, which are the only ones the game plays.
-- The Amiga follows the same rule: `GustPace`, `Cascade` and the origin of a clear, with the same tests.
+- The Amiga follows the same rule: `GustPace`, `Cascade` and the origin of a clear, with the same tests, compiling `cascade.rs` itself (ADR 0033).

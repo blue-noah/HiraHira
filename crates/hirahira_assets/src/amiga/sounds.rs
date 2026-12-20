@@ -90,7 +90,8 @@ pub const BENDS: usize = 6;
 /// The cues of every season.
 pub const CUES: usize = 14;
 /// The blossoms of the bloom's cue: the desktop plays a note as each one bursts (ADR 0032), and the
-/// Amiga, whose blossoms burst together, plays the notes of the smallest group, four.
+/// Amiga, whose cues are made here, plays the notes of the smallest group, four, at that group's
+/// pace whatever the size of the group, while its blossoms burst in the same cascade (ADR 0033).
 pub const BLOOM_CELLS: u8 = 4;
 /// The cues in the order of the programs: shift, turn, land, frost, gust, season, then the eight
 /// links of a chain; the links beyond the eighth climb no further.
