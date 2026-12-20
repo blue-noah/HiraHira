@@ -126,6 +126,37 @@ hirahira_read_eclock:
 	merge	%d3, %d2, %d6, #4
 	.endm
 
+| The 16 pixels from (a0)+ converted for 6 planes only, with fewer swaps than convert16: plane k
+| in d3 low, d1 low, d3 high, d1 high, d2 low, d2 high, for k from 0 to 5; bits 6 and 7 of the
+| pixels are dropped. d5 holds $0000CCCC, d6 $0F0F0F0F; d0 is lost. In bit coordinates, as in
+| planar.rs: pixel p (4 bits) and bit k (3 bits) start in long word p3 p2 at ~p1 ~p0 k2 k1 k0.
+	.macro	convert6
+	move.l	(%a0)+,%d0
+	move.l	(%a0)+,%d1
+	move.l	(%a0)+,%d2
+	move.l	(%a0)+,%d3
+	| p2 with k2, between neighbouring long words: planes 4 to 7 in d0 and d2, at ~p1 ~p0 ~p2 k1
+	| k0, planes 0 to 3 in d1 and d3.
+	merge	%d1, %d0, %d6, #4
+	merge	%d3, %d2, %d6, #4
+	| Planes 6 and 7 out, where k1 is 1: planes 4 and 5 of d0 go there in d2, which then holds
+	| all the bits it needs at ~p1 ~p0 ~p2 ~p3 k0.
+	and.l	#0x33333333,%d0
+	and.l	#0x33333333,%d2
+	lsl.l	#2,%d0
+	or.l	%d0,%d2
+	| Inside d2, three swaps: to ~p3 ~p0 ~p2 ~p1 k0, ~p3 k0 ~p2 ~p1 ~p0, k0 ~p3 ~p2 ~p1 ~p0.
+	delta	%d2, %d5, %d7
+	delta	%d2, #0x00aa00aa, #7
+	delta	%d2, #0x0000ff00, #8
+	| Planes 0 to 3, at ~p1 ~p0 ~p2 k1 k0 in long word p3: inside each to k1 ~p0 ~p2 ~p1 k0, then
+	| p3 to the place of ~p0 and k0 to the place of p3, between d1 and d3, reversed.
+	delta	%d1, %d5, %d7
+	delta	%d3, %d5, %d7
+	merge	%d3, %d1, #0x00ff00ff, #8
+	merge	%d3, %d1, #0x55555555, #1
+	.endm
+
 | void hirahira_c2p16(const u8 *pixels, u16 *planes): the 8 words, one per plane.
 	.section .text.hirahira_c2p16,"ax",@progbits
 	.globl	hirahira_c2p16
@@ -164,15 +195,18 @@ hirahira_c2p_row:
 	swap	%d7
 	move.w	#14,%d7
 	movem.l	(%a6),%a1-%a6
-1:	convert16
+	move.l	#0x0000cccc,%d5
+	move.l	#0x0f0f0f0f,%d6
+1:	convert6
 	move.w	%d3,(%a1)+
 	move.w	%d1,(%a2)+
+	move.w	%d2,(%a5)+
 	swap	%d3
 	swap	%d1
+	swap	%d2
 	move.w	%d3,(%a3)+
 	move.w	%d1,(%a4)+
-	move.w	%d2,(%a5)+
-	move.w	%d0,(%a6)+
+	move.w	%d2,(%a6)+
 	sub.l	#0x10000,%d7
 	bcc	1b
 2:	movem.l	(%sp)+,%d2-%d7/%a2-%a6

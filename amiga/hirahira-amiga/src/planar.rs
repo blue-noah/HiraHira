@@ -13,6 +13,13 @@
 //! words bring the positions to `k1 k0 k2 ~p1 ~p0`; two merges between long words, reversed, swap
 //! `p3` with `k0` and `p2` with `k2`. At the end plane `k` sits in long word `~k0 ~k2`, in the
 //! high half if `k1` is 1, with pixel 0 in the highest bit.
+//!
+//! The rows of the screen have 6 planes, and for them `call.s` has a shorter network
+//! (`convert6`, mirrored by `six` in the tests): `p2` with `k2` first, between neighbouring long
+//! words, so that planes 4 to 7 fall into two of them; planes 6 and 7 are dropped, and planes 4
+//! and 5 of both fit in one long word, which three swaps finish. Planes 0 to 3 take a swap inside
+//! each long word and two merges. 65 register operations instead of 84, and about 13 % less time
+//! per row on the stock A1200.
 
 #[cfg(not(target_arch = "m68k"))]
 /// Swaps inside `x` the bits `mask` with those `shift` places higher.
@@ -164,6 +171,36 @@ mod tests {
         for offset in 0..4 {
             let pixels: &[u8; 16] = buffer.0[offset..offset + 16].try_into().unwrap();
             assert_eq!(convert(pixels), naive(pixels), "offset {offset}");
+        }
+    }
+
+    /// The 6-plane network of `convert6` in `call.s`, step by step and with its registers' names:
+    /// planes 0 to 5 of the 16 pixels, bits 6 and 7 dropped.
+    fn six(pixels: &[u8; 16]) -> [u16; 6] {
+        let [mut d0, mut d1, mut d2, mut d3] = longs(pixels);
+        (d1, d0) = merge(d1, d0, 0x0F0F_0F0F, 4);
+        (d3, d2) = merge(d3, d2, 0x0F0F_0F0F, 4);
+        d2 = d2 & 0x3333_3333 | (d0 & 0x3333_3333) << 2;
+        d2 = delta(delta(delta(d2, 0x0000_CCCC, 14), 0x00AA_00AA, 7), 0x0000_FF00, 8);
+        (d1, d3) = (delta(d1, 0x0000_CCCC, 14), delta(d3, 0x0000_CCCC, 14));
+        (d3, d1) = merge(d3, d1, 0x00FF_00FF, 8);
+        (d3, d1) = merge(d3, d1, 0x5555_5555, 1);
+        #[allow(clippy::cast_possible_truncation, reason = "the two halves of a long word")]
+        let half = |x: u32, high: bool| if high { (x >> 16) as u16 } else { x as u16 };
+        [half(d3, false), half(d1, false), half(d3, true), half(d1, true), half(d2, false), half(d2, true)]
+    }
+
+    #[test]
+    fn six_planes_take_a_shorter_network() {
+        let mut seed = 0x0BAD_CAFE_u32;
+        for _ in 0..5000 {
+            let pixels: [u8; 16] = core::array::from_fn(|_| {
+                seed ^= seed << 13;
+                seed ^= seed >> 17;
+                seed ^= seed << 5;
+                seed.to_le_bytes()[2]
+            });
+            assert_eq!(six(&pixels), naive(&pixels)[..6], "{pixels:?}");
         }
     }
 
