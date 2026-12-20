@@ -12,7 +12,7 @@ pub mod arguments;
 pub mod bare;
 pub mod blitter;
 pub mod bloom;
-pub mod card;
+pub mod fubuki;
 /// The desktop game's files that the Amiga follows as they are.
 #[path = "../../../crates/hirahira_game/src"]
 pub mod game {

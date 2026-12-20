@@ -58,7 +58,7 @@ impl Palette {
     /// towards the washi `veil`.
     pub fn fill(&mut self, rgb: &[[u8; 3]; COLOURS], level: u32, veil: [u8; 3]) {
         self.table[0] = u32::try_from(COLOURS).unwrap_or(0) << 16;
-        let light = crate::card::Veil::new(veil, level);
+        let light = crate::fubuki::Veil::new(veil, level);
         for (slots, colour) in self.table[1..].as_chunks_mut::<3>().0.iter_mut().zip(rgb) {
             let colour = light.apply(*colour);
             for (slot, &byte) in slots.iter_mut().zip(&colour) {
@@ -858,7 +858,7 @@ impl Display {
         if self.sprites.is_none() || self.placed() { Ok(()) } else { Err(Problem::Copper) }
     }
 
-    /// Intuition, for the loading card in front of the screen ([`crate::card`]).
+    /// Intuition, for the loader in front of the screen ([`crate::fubuki`]).
     #[must_use]
     pub const fn intuition(&self) -> Intuition {
         self.intuition

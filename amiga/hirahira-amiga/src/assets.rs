@@ -1,6 +1,7 @@
-//! The assets: in the executable only the score digits, packed ([`crate::unpack`]), and the card
-//! of the question before quitting, written at compile time with the fonts ([`question::card`]);
-//! the sounds are on the second disk ([`crate::extras`]);
+//! The assets: in the executable only the score digits, packed ([`crate::unpack`]), the loader's
+//! pictures and tables, `loader.hhl` ([`crate::fubuki`]), and the card of the question before
+//! quitting, written at compile time with the fonts ([`question::card`]);
+//! the sounds and the loader's theme are in `HiraHira.snd` on disk 1 ([`crate::loader`]);
 //! those of the seasons, the garden paintings with the kakejiku and ema already painted in, the
 //! flower sheets and the flowers for the sprites with their banks, are in `HiraHira.dat`, next to
 //! the executable, and are read one season at a time ([`crate::loader`]).
@@ -12,7 +13,7 @@
 //! one their sway frames were made for ([`crate::extras`]). After the four seasons come the words
 //! of the service ema ([`crate::service`]), read only when D opens it ([`SERVICE_OFFSET`]).
 //!
-//! The digits and the card are in a section of their own, `.assets`, which becomes a data hunk
+//! The digits, the loader and the card are in a section of their own, `.assets`, which becomes a data hunk
 //! separate from the code's (`game.ld`). The code names them with absolute addresses, thanks to the
 //! "large" code model.
 
@@ -43,6 +44,7 @@ macro_rules! print {
 
 asset!(DIGITS, "digits.hhs");
 asset!(METRICS, "digits.metrics");
+asset!(LOADER, "loader.hhl");
 
 /// The card of the question before quitting, written at compile time with the 18-pixel font of the
 /// assets and packed ([`question::packed_card`]): the font does not go into the executable.
@@ -135,6 +137,12 @@ pub fn digits() -> &'static [u8] {
 #[must_use]
 pub fn metrics() -> &'static [u8] {
     &METRICS
+}
+
+/// The loader's pictures, shapes, colours and tables, `loader.hhl` ([`crate::fubuki`]).
+#[must_use]
+pub fn loader() -> &'static [u8] {
+    &LOADER
 }
 
 /// The card of the question before quitting, packed.

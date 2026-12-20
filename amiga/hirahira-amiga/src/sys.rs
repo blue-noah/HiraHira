@@ -192,6 +192,15 @@ pub mod exec {
         unsafe { core::ptr::read_volatile(4 as *const Ptr) }
     }
 
+    /// True with a 68030 or later, from `AttnFlags` of ExecBase: the stock A1200 has a 68020.
+    #[must_use]
+    pub fn has_68030() -> bool {
+        const ATTN_FLAGS: usize = 296;
+        const AFF_68030: u16 = 1 << 2;
+        // SAFETY: ExecBase is always there.
+        unsafe { super::peek16(base(), ATTN_FLAGS) & AFF_68030 != 0 }
+    }
+
     /// The version of exec.library: 51 with the AROS ROM, at most 47 with a Kickstart.
     #[must_use]
     pub fn version() -> u32 {
@@ -243,6 +252,17 @@ pub mod exec {
 
     /// The largest free block, for [`avail_mem`].
     pub const MEMF_LARGEST: u32 = 1 << 17;
+
+    /// `AllocMem(size, flags)` only if a block that big is free: null otherwise, without asking.
+    /// With AROS an `AllocMem` that fails calls the low-memory handlers, and one of them frees a
+    /// block twice: the system stops with an alert. What may not fit is allocated through here.
+    #[must_use]
+    pub fn alloc_if_free(size: u32, flags: u32) -> Ptr {
+        if avail_mem(flags & !MEMF_CLEAR | MEMF_LARGEST) < size {
+            return core::ptr::null_mut();
+        }
+        alloc_mem(size, flags)
+    }
 
     /// `AvailMem(flags)`: the free memory of that kind, or the largest block.
     #[must_use]
@@ -481,6 +501,19 @@ pub mod graphics {
             unsafe { call4(self.0, -270, [0; 4]) };
         }
 
+        /// `OwnBlitter()`: the blitter is ours until [`Graphics::disown_blitter`]; it waits for the
+        /// others, such as `trackdisk.device`, which decodes the tracks with it on Kickstart 3.1.
+        pub fn own_blitter(self) {
+            // SAFETY: as above; no arguments.
+            unsafe { call4(self.0, -456, [0; 4]) };
+        }
+
+        /// `DisownBlitter()`: gives the blitter back.
+        pub fn disown_blitter(self) {
+            // SAFETY: as above; no arguments.
+            unsafe { call4(self.0, -462, [0; 4]) };
+        }
+
         /// `WaitBlit()`: waits for the blitter to finish.
         pub fn wait_blit(self) {
             if crate::bare::active() {
@@ -698,6 +731,8 @@ pub mod intuition {
     pub const SA_TITLE: u32 = SA + 0x08;
     /// `SA_Type`.
     pub const SA_TYPE: u32 = SA + 0x0D;
+    /// `SA_BitMap`: the screen shows our own BitMap.
+    pub const SA_BIT_MAP: u32 = SA + 0x0E;
     /// `SA_DisplayID`.
     pub const SA_DISPLAY_ID: u32 = SA + 0x12;
     /// `SA_ShowTitle`.

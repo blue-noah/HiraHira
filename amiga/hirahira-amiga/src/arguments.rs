@@ -2,8 +2,8 @@
 //! `SUMMER`, `AUTUMN` or `WINTER` the demo starts in that season of the garden. The season changes
 //! only the painting: the game and its fingerprint stay the same. `SYSTEM` keeps the system
 //! running while the game plays, instead of the bare machine ([`crate::bare`]). `NASTY` turns on
-//! `BLTPRI` for the blitter, to measure its effect. `PLAIN` leaves out the washi card while the
-//! game loads and changes season ([`crate::card`]), to measure what it costs.
+//! `BLTPRI` for the blitter, to measure its effect. `PLAIN` leaves out the loader, Hana-fubuki,
+//! while the game loads and changes season ([`crate::fubuki`]), to measure what it costs.
 
 use hirahira_garden::Date;
 
@@ -20,7 +20,7 @@ pub struct Arguments {
     /// `SYSTEM`: the system keeps the machine while the game plays, without the bare machine
     /// ([`crate::bare`]).
     pub system: bool,
-    /// `PLAIN`: no card while the game loads and changes season.
+    /// `PLAIN`: no loader while the game loads and changes season.
     pub plain: bool,
 }
 

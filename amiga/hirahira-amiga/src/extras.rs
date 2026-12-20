@@ -1,5 +1,6 @@
 //! The extras of the optional second disk, `HiraHira.ext` ([`crate::formats::Extras`]): today the
-//! sway frames of the falling pair ([`crate::sway`]) and the sounds ([`crate::paula`]).
+//! sway frames of the falling pair ([`crate::sway`]). The sounds were here until they moved to the
+//! first disk (ADR 0036): a section of their kind is skipped.
 //!
 //! **Where.** After the first season of disk 1 has arrived, the game looks for the file next to the
 //! executable, `PROGDIR:`, as on a hard disk where both disks are copied into the same drawer, and
@@ -7,10 +8,10 @@
 //! looks, the process's requesters are off (`pr_WindowPtr` at -1, then put back): without the disk
 //! AmigaDOS does not ask for it, the file is simply not there, and the game plays as with disk 1
 //! alone. Then it reads the head and the table, a few hundred bytes, and keeps the sections it
-//! knows whose base is the fingerprint of its own `.hhb` of that season. The sounds, about 7 KB,
-//! it starts reading at once, while the screen opens, and they come first: the game opens Paula
-//! when they have arrived, a few seconds later from the floppy. Without the second disk the game is
-//! silent.
+//! knows whose base is the fingerprint of its own `.hhb` of that season.
+//!
+//! **Memory.** The table is read while the loader is open, the two blocks are taken only when it
+//! has closed ([`Extras::reserve`]): until then it needs the memory (ADR 0036).
 //!
 //! **When.** A season's section is read while the game runs, like the seasons of disk 1
 //! ([`crate::loader`]): at the season change the game asks for the new season's, and it arrives a
@@ -36,8 +37,6 @@ const PLACES: [&[u8]; 2] = [b"PROGDIR:HiraHira.ext\0", b"HiraHiraExtra:HiraHira.
 const TABLE_BYTES: usize = Head::HEAD + Head::ENTRY * Head::MOST as usize;
 /// The most bytes of a section: more than the 47 KB of the sway frames of a season.
 const MOST_BYTES: u32 = 256 * 1024;
-/// What is being read when it is not a season's sway frames: the sounds.
-const SOUNDS: usize = 4;
 
 /// The requesters of the game's process, off while the extras are being looked for or read.
 struct Quiet {
@@ -89,17 +88,12 @@ pub struct Extras {
     quiet: Quiet,
     /// Where the file was found: 0 next to the executable, 1 on the volume.
     pub place: u32,
-    /// The sounds' section and their block, until [`Extras::free_sounds`]; whether all of it has
-    /// arrived.
-    sounds_entry: Option<Entry>,
-    sounds: Ptr,
-    sounds_arrived: bool,
 }
 
 impl Extras {
-    /// Looks for the extras and reads their table, and takes `images` bytes of Chip RAM for the
-    /// frames: none if they are not there, are of another version, have no section for this
-    /// game's seasons, or there is no memory for the blocks.
+    /// Looks for the extras and reads their table; the frames will take `images` bytes of Chip RAM
+    /// ([`Extras::reserve`]): none if they are not there, are of another version or have no
+    /// section for this game's seasons.
     pub fn find(dos: Dos, images: u32) -> Option<Self> {
         let mut quiet = Quiet::new();
         quiet.on();
@@ -121,13 +115,9 @@ impl Extras {
         let table = table.get(..usize::try_from(read).ok()?)?;
         let head = Head::parse(table)?;
         let mut sections = [None; 4];
-        let mut sounds = None;
         for index in 0..usize::from(head.entries) {
             let entry = head.entry(table, index)?;
             let season = usize::from(entry.season);
-            if entry.kind == Entry::SOUNDS && entry.length <= MOST_BYTES {
-                sounds = Some(entry);
-            }
             if entry.kind == Entry::SWAY
                 && season < 4
                 && entry.base == assets::banks_print(season)
@@ -137,66 +127,43 @@ impl Extras {
             }
         }
         let size = sections.iter().flatten().map(|entry| entry.length).max()?;
-        let buffer = exec::alloc_mem(size, exec::MEMF_PUBLIC);
-        if buffer.is_null() {
-            return None;
-        }
-        let images = exec::alloc_mem(images_size, exec::MEMF_CHIP | exec::MEMF_CLEAR);
-        if images.is_null() {
-            // SAFETY: just allocated, with this size.
-            unsafe { exec::free_mem(buffer, size) };
-            return None;
-        }
-        let mut extras = Self {
+        Some(Self {
             reader,
             sections,
-            buffer,
+            buffer: core::ptr::null_mut(),
             size,
-            images,
+            images: core::ptr::null_mut(),
             images_size,
             season: None,
             ready: false,
             flying: None,
             quiet: Quiet::new(),
             place,
-            sounds_entry: sounds,
-            sounds: core::ptr::null_mut(),
-            sounds_arrived: false,
-        };
-        // The sounds first, while the game opens its screen: they arrive while it plays.
-        if let Some(entry) = sounds {
-            extras.sounds = exec::alloc_mem(entry.length, exec::MEMF_PUBLIC);
-            extras.send();
+        })
+    }
+
+    /// Takes the block for a season's section and the Chip RAM for the frames, if they are free:
+    /// after the loader has closed, which needs the memory while it is open (ADR 0036). Then the
+    /// season asked for meanwhile is read. False, and nothing taken, if they are not free.
+    pub fn reserve(&mut self) -> bool {
+        if !self.buffer.is_null() {
+            return true;
         }
-        Some(extras)
-    }
-
-    /// The sounds, `sounds.hha`, once they have all arrived.
-    #[must_use]
-    pub fn sounds(&self) -> Option<&[u8]> {
-        let entry = self.sounds_entry?;
-        // SAFETY: the block is ours, read whole, until `free_sounds`, which needs the borrow.
-        (self.sounds_arrived && !self.sounds.is_null())
-            .then(|| unsafe { core::slice::from_raw_parts(self.sounds, entry.length as usize) })
-    }
-
-    /// The sounds' block given back, once Paula has them, or if they cannot be read: none comes
-    /// after.
-    #[optimize(size)]
-    pub fn free_sounds(&mut self) {
-        if let Some(entry) = self.sounds_entry.take()
-            && !self.sounds.is_null()
-            && self.flying != Some(SOUNDS)
-        {
-            // SAFETY: ours, with this size, and no packet reads into it; nothing borrows it.
-            unsafe { exec::free_mem(self.sounds, entry.length) };
-            self.sounds = core::ptr::null_mut();
+        let buffer = exec::alloc_if_free(self.size, exec::MEMF_PUBLIC);
+        if buffer.is_null() {
+            return false;
         }
-    }
-
-    /// The section of what `wanted` stands for: a season's sway frames, or the sounds.
-    fn entry(&self, wanted: usize) -> Option<Entry> {
-        if wanted == SOUNDS { self.sounds_entry } else { self.sections.get(wanted).copied().flatten() }
+        let images = exec::alloc_if_free(self.images_size, exec::MEMF_CHIP | exec::MEMF_CLEAR);
+        if images.is_null() {
+            // SAFETY: just allocated, with this size.
+            unsafe { exec::free_mem(buffer, self.size) };
+            return false;
+        }
+        (self.buffer, self.images) = (buffer, images);
+        if self.reader.step() == Step::Idle {
+            self.send();
+        }
+        true
     }
 
     /// True if a packet is in flight.
@@ -228,57 +195,37 @@ impl Extras {
         }
     }
 
-    /// The first packet of what is wanted: the sounds, until they have arrived, then the season's
-    /// sway frames, if it has a section.
+    /// The first packet of the season's sway frames, if it has a section and the block is there.
     fn send(&mut self) {
-        let sounds = !self.sounds.is_null() && !self.sounds_arrived && self.sounds_entry.is_some();
-        let wanted = if sounds { Some(SOUNDS) } else { self.season };
-        let Some(entry) = wanted.and_then(|wanted| self.entry(wanted)) else {
+        if self.buffer.is_null() {
+            return;
+        }
+        let Some(entry) = self.season.and_then(|season| self.sections[season]) else {
             return;
         };
         self.quiet.on();
-        self.flying = wanted;
+        self.flying = self.season;
         self.reader.seek(entry.offset);
     }
 
-    /// If the packet has come back, the next step: the read after the seek, the sounds or the
-    /// season arrived, or the season asked for meanwhile.
+    /// If the packet has come back, the next step: the read after the seek, the season arrived,
+    /// or the season asked for meanwhile.
     #[inline(never)]
     pub fn poll(&mut self) {
         let Some((step, result)) = self.reader.poll() else {
             return;
         };
-        if self.flying == Some(SOUNDS) {
-            match self.sounds_entry {
-                Some(entry) if step == Step::Seek && result != u32::MAX => {
-                    // SAFETY: the block holds the section and is not read until it arrives.
-                    unsafe { self.reader.read(self.sounds, entry.length) };
-                }
-                Some(entry) if step == Step::Read && result == entry.length => self.sounds_arrived = true,
-                // A read error, or a short file: no sound.
-                _ => {
-                    self.flying = None;
-                    self.free_sounds();
-                }
+        let entry = self.season.and_then(|season| self.sections[season]);
+        match entry {
+            // The season changed while the packet was in flight: start again for the new one.
+            Some(_) if self.flying != self.season => self.send(),
+            Some(entry) if step == Step::Seek && result != u32::MAX => {
+                // SAFETY: the block holds the largest section and is not read until it arrives.
+                unsafe { self.reader.read(self.buffer, entry.length) };
             }
-            // Then the season's sway frames, if the game has asked for them.
-            if self.reader.step() == Step::Idle {
-                self.flying = None;
-                self.send();
-            }
-        } else {
-            let entry = self.season.and_then(|season| self.sections[season]);
-            match entry {
-                // The season changed while the packet was in flight: start again for the new one.
-                Some(_) if self.flying != self.season => self.send(),
-                Some(entry) if step == Step::Seek && result != u32::MAX => {
-                    // SAFETY: the block holds the largest section and is not read until it arrives.
-                    unsafe { self.reader.read(self.buffer, entry.length) };
-                }
-                Some(entry) if step == Step::Read && result == entry.length => self.ready = true,
-                // A read error, or a short file: the disk is gone. No more sway.
-                _ => self.season = None,
-            }
+            Some(entry) if step == Step::Read && result == entry.length => self.ready = true,
+            // A read error, or a short file: the disk is gone. No more sway.
+            _ => self.season = None,
         }
         if self.reader.step() == Step::Idle {
             self.flying = None;
@@ -307,12 +254,13 @@ impl Drop for Extras {
         let _ = self.reader.wait();
         self.flying = None;
         self.quiet.off();
-        // SAFETY: ours, no packet in flight: the reader closes the file after this. The game no
-        // longer shows the frames: the display is closed before.
+        // SAFETY: ours, if taken, no packet in flight: the reader closes the file after this. The
+        // game no longer shows the frames: the display is closed before.
         unsafe {
-            exec::free_mem(self.buffer, self.size);
-            exec::free_mem(self.images, self.images_size);
+            if !self.buffer.is_null() {
+                exec::free_mem(self.buffer, self.size);
+                exec::free_mem(self.images, self.images_size);
+            }
         }
-        self.free_sounds();
     }
 }

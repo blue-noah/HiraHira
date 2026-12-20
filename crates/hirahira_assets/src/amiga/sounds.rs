@@ -1,4 +1,5 @@
-//! The sounds of the Amiga 1200 (ADR 0031): `sounds.hha`, a section of the extras on disk 2.
+//! The sounds of the Amiga 1200 (ADR 0031, ADR 0036): `sounds.hha`, on the first disk next to the
+//! executable as `HiraHira.snd`, the first file the game reads: the loader's theme plays from it.
 //!
 //! Paula plays four 8-bit channels, each a sample in Chip RAM at its own rate and volume, with no
 //! mixing on the processor. The game plays the desktop's own music and effects
@@ -43,7 +44,7 @@
 //! | 6 | u16: the instruments |
 //! | 8 | u32: where the samples start, and u32 their bytes |
 //! | 16 | the instruments, [`INSTRUMENT`] bytes each |
-//! | | the four seasons, [`SEASON`] bytes each, spring first |
+//! | | the four seasons, spring first, then the loader's theme: [`RECORDS`] of [`SEASON`] bytes |
 //! | | the programs of the cues and the samples |
 //!
 //! An **instrument**: u32 offset of its samples from their start; u16 bytes of the first variant;
@@ -60,7 +61,8 @@
 //! u16 the decay, what the level is multiplied by at each field, in 1/65 536; u16 0; u32 the
 //! frequency, in 1/16 Hz.
 //!
-//! A **season**: u16 tempo in hundredths of a beat per minute; u8 beats per chord; u8 the chance out
+//! A **season**, or the **theme** (whose cues 0–9 are the bells of the loader's tenths and whose
+//! ambience is the wind): u16 tempo in hundredths of a beat per minute; u8 beats per chord; u8 the chance out
 //! of 256 of a melody note; i8 the lowest and i8 the highest degree of the melody; [`DEGREES`] u8,
 //! the MIDI note of each degree; 4 u8, the lowest MIDI note of each chord; u16 0; the tone of the
 //! chords and that of the melody, without frequency; [`CUES`] u32, where the program of each cue is
@@ -78,7 +80,7 @@ use hirahira_garden::Sound;
 use super::pack::pack;
 
 /// The format's version.
-pub const VERSION: u16 = 1;
+pub const VERSION: u16 = 2;
 /// The bytes of an instrument.
 pub const INSTRUMENT: usize = 34;
 /// The bytes of a tone.
@@ -114,6 +116,8 @@ pub const CUE_ORDER: [Cue; CUES] = [
 ];
 /// The seasons, in the order of the file.
 pub const SEASONS: [Sound; 4] = [Sound::Spring, Sound::Summer, Sound::Autumn, Sound::Winter];
+/// The records of the file: the four seasons, then the loader's theme ([`export::theme`]).
+pub const RECORDS: usize = SEASONS.len() + 1;
 /// Paula's clock on a PAL machine, in hertz: a period of `p` plays `PAULA / p` samples a second.
 pub const PAULA: u32 = 3_546_895;
 /// The shortest period Paula plays with DMA.
@@ -658,16 +662,14 @@ fn ambience(season: Sound, band: &mut Band) -> Vec<u8> {
     bytes
 }
 
-/// The season record of `season`, without the places of its programs, with the instruments of
-/// `band`.
+/// The record of `music`, without the places of its programs, with the instruments of `band`.
 #[allow(
     clippy::cast_possible_truncation,
     clippy::cast_precision_loss,
     clippy::cast_sign_loss,
     reason = "tempos and notes are small"
 )]
-fn season(season: Sound, band: &mut Band) -> Vec<u8> {
-    let music = export::music(season);
+fn record(music: &export::Music, band: &mut Band) -> Vec<u8> {
     let lowest = music.chords[0][0];
     let chord = music.chords[0].iter().map(|note| u8::try_from(note - lowest).unwrap_or(0)).collect();
     let pad = Voicing { timbre: music.pad.timbre, chord };
@@ -701,7 +703,7 @@ pub fn sounds() -> Sounds {
     let mut programs = Vec::new();
     let mut ambiences = Vec::new();
     for sound in SEASONS {
-        records.push(season(sound, &mut band));
+        records.push(record(&export::music(sound), &mut band));
         let cues: Vec<Vec<u8>> = CUE_ORDER
             .iter()
             .map(|cue| {
@@ -712,9 +714,28 @@ pub fn sounds() -> Sounds {
         programs.push(cues);
         ambiences.push(ambience(sound, &mut band));
     }
+    // The theme: its cues are the bells of the tenths of the work, the others silent; its ambience
+    // the wind.
+    records.push(record(&export::theme(), &mut band));
+    programs.push(
+        (0..CUES)
+            .map(|cue| {
+                let bell = if cue < export::THEME_BELLS { export::theme_bell(cue) } else { Vec::new() };
+                band.program(&bell)
+            })
+            .collect(),
+    );
+    let mut wind = Vec::new();
+    let mut last = 0;
+    for (look, tones) in export::theme_wind(TAPE_SECONDS / 2.0, 1.0 / FIELDS) {
+        wind.extend(u16::try_from(look - last).unwrap_or(u16::MAX).to_be_bytes());
+        wind.extend(band.program(&tones));
+        last = look;
+    }
+    ambiences.push(wind);
     let instruments = band.instruments();
     let mut tail: Vec<u8> = Vec::new();
-    let start = 16 + INSTRUMENT * instruments.len() + SEASON * SEASONS.len();
+    let start = 16 + INSTRUMENT * instruments.len() + SEASON * RECORDS;
     for ((record, cues), ambience) in records.iter_mut().zip(&programs).zip(&ambiences) {
         for program in cues {
             record.extend(u32::try_from(start + tail.len()).unwrap_or(0).to_be_bytes());
@@ -872,7 +893,7 @@ mod tests {
         let mut unpacked = vec![0; raw.len()];
         assert_eq!(unpack(&sounds.file[4..], &mut unpacked), Some(raw.len()));
         assert_eq!(&unpacked, raw);
-        assert_eq!(&raw[..6], b"HHAU\0\x01");
+        assert_eq!(&raw[..6], b"HHAU\0\x02");
         let instruments = word(raw, 6);
         let (samples, bytes) = (long(raw, 8), long(raw, 12));
         assert_eq!(samples + bytes, raw.len());
@@ -885,25 +906,28 @@ mod tests {
             assert!(word(raw, at + 32) >= SHORTEST as usize);
         }
         let tones = |at: usize| (0..word(raw, at)).map(move |index| at + 2 + TONE * index);
-        for (index, season) in SEASONS.into_iter().enumerate() {
+        let musics = SEASONS.map(export::music).into_iter().chain([export::theme()]);
+        for (index, music) in musics.enumerate() {
+            let season = SEASONS.get(index);
             let record = 16 + INSTRUMENT * instruments + SEASON * index;
-            let music = export::music(season);
             assert_eq!(word(raw, record), (music.tempo * 100.0).round() as usize);
             assert_eq!(
                 raw[record + 30..record + 34],
                 music.chords.map(|chord| u8::try_from(chord[0]).unwrap())
             );
             // Every chord has the shape of the first: one instrument plays them all.
-            assert!(
-                music.chords.iter().all(|chord| chord.map(|note| note - chord[0])
-                    == [0, 7, music.chords[0][2] - music.chords[0][0]])
-            );
+            assert!(music.chords.iter().all(|chord| chord.map(|note| note - chord[0])
+                == [0, music.chords[0][1] - music.chords[0][0], music.chords[0][2] - music.chords[0][0]]));
             for tone in [record + 36, record + 52] {
                 assert!(usize::from(raw[tone]) < instruments);
             }
             for cue in 0..CUES {
                 let program = long(raw, record + 68 + 4 * cue);
-                assert!(word(raw, program) > 0, "{season:?} cue {cue}");
+                assert_eq!(
+                    word(raw, program) > 0,
+                    season.is_some() || cue < export::THEME_BELLS,
+                    "{season:?} {cue}"
+                );
                 assert!(tones(program).all(|tone| usize::from(raw[tone]) < instruments));
             }
             let (tape, length) = (long(raw, record + 124), long(raw, record + 128));

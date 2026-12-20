@@ -22,13 +22,13 @@ use crate::arguments::Arguments;
 use crate::assets;
 use crate::blitter::{self, Blit, Buffers, Cookie, Image, Source, Spot, Square, Surface};
 use crate::bloom::{self, Rgb};
-use crate::card::{self, Card, Veil};
 use crate::controls::{Controls, Frames, Joystick, Pace};
 use crate::copper::{self, Colour, Program};
 use crate::debug::{self as overlay, Mode, Overlay, PARTS, Part as Cost, Sample, State};
 use crate::display::{self, CHANNELS, Chains, Display, PAIR, PETALS, Palette};
 use crate::field::{self, CELL_WORDS, COLUMNS, GAME_CELLS, SIDE, Stack, Tile, Wind};
 use crate::formats::{Banks, FIXED, Metrics, Painting, Sheet};
+use crate::fubuki::{self, Fubuki, Veil};
 use crate::game::cascade::Cascade;
 use crate::loader::Loader;
 use crate::look::{
@@ -936,7 +936,7 @@ struct Colours {
     /// The flower banks, 64–175, one per flower of the season.
     flowers: [Rgb; copper::FLOWER_COUNT],
     /// How bright everything is, in sixteenths: the rest of the way the colours are the washi of
-    /// `veil`, which the game fades out to and in from ([`card::toward`]).
+    /// `veil`, which the game fades out to and in from ([`fubuki::toward`]).
     level: u32,
     veil: Rgb,
     /// The copper program, with the colour values.
@@ -960,7 +960,7 @@ impl Colours {
         sprites: [[0; 3]; copper::SPRITE_COUNT],
         flowers: [[0; 3]; copper::FLOWER_COUNT],
         level: 16,
-        veil: card::WASHI[0],
+        veil: fubuki::WASHI[0],
         program: Program::EMPTY,
         palette: Palette::new(),
         dirty: true,
@@ -1345,7 +1345,7 @@ struct World {
     draw_rest: Option<u32>,
     /// `BLTPRI` on for the blit queue (command line `NASTY`).
     nasty: bool,
-    /// `PLAIN`: no washi card while loading and at the season change.
+    /// `PLAIN`: no Hana-fubuki loader while loading and at the season change.
     plain: bool,
     /// The question before quitting: while it is asked the core does not tick.
     question: Question,
@@ -1544,20 +1544,20 @@ fn position_of(index: usize) -> Option<Position> {
     Some(Position::new(Column::new(column)?, Row::new(row)?))
 }
 
-/// Row `row` of the painting is being painted: the card, if there is one, hears of it.
-fn painted(card: Option<&mut Card>, row: usize) {
-    if let Some(card) = card {
-        card.painted(u32::try_from(row).unwrap_or(0), display::HEIGHT);
+/// Row `row` of the painting is being painted: the loader, if there is one, hears of it.
+fn painted(fubuki: Option<&mut Fubuki>, row: usize) {
+    if let Some(fubuki) = fubuki {
+        fubuki.painted(u32::try_from(row).unwrap_or(0), display::HEIGHT);
     }
 }
 
-/// The fields of work, at least, for which the season change shows the card: 3 s.
-const CARD_FIELDS: u32 = 150;
+/// The fields of work, at least, for which the season change shows the loader: 3 s.
+const LOADER_FIELDS: u32 = 150;
 
-/// A step of the card, if there is one and its time has come ([`Card::pulse`]).
-fn pulse(card: &mut Option<&mut Card>) {
-    if let Some(card) = card {
-        card.pulse();
+/// A step of the loader, if there is one and its time has come ([`Fubuki::pulse`]).
+fn pulse(fubuki: &mut Option<&mut Fubuki>) {
+    if let Some(fubuki) = fubuki {
+        fubuki.pulse();
     }
 }
 
@@ -1582,12 +1582,7 @@ fn machine() -> Machine {
 /// work after them: 2.9 s and 3 s on the 68020 of the stock A1200, 1.2 s and 0.7 s from the
 /// 68030 on, measured in Copperline (ADR 0033).
 fn paint_fields() -> (u32, u32) {
-    /// `AttnFlags` of ExecBase, and its bit for the 68030.
-    const ATTN_FLAGS: usize = 296;
-    const AFF_68030: u16 = 1 << 2;
-    // SAFETY: ExecBase is always there.
-    let flags = unsafe { peek16(exec::base(), ATTN_FLAGS) };
-    if flags & AFF_68030 == 0 { (145, 150) } else { (58, 34) }
+    if exec::has_68030() { (58, 34) } else { (145, 150) }
 }
 
 #[allow(clippy::cast_ptr_alignment, reason = "AllocMem aligns to 8 bytes")]
@@ -1634,6 +1629,8 @@ fn run(task: Ptr, arguments: Arguments) -> i32 {
     let joystick = (!libraries.lowlevel.is_null()).then_some(LowLevel(libraries.lowlevel));
     let mut timer_device = TimerDevice { request: [0; offsets::TIME_REQUEST_SIZE / 4], open: false };
     let timer = timer_device.open();
+    let clock = timer.map_or((0, 709_379), Timer::read_e_clock);
+    debug::print(b"start: the code from %ld ms\n\0", &[micros(clock.0, clock.1) / 1000]);
     let Some(Ok(loader)) = dos.map(Loader::open) else {
         say(b"HiraHira cannot open HiraHira.dat next to it.\n\0");
         return RETURN_FAIL;
@@ -1650,6 +1647,14 @@ fn run(task: Ptr, arguments: Arguments) -> i32 {
     // the one asked for.
     let start = if demo { Season::on(0, arguments.start()) } else { today(dos) };
     let seed = if demo { SEED } else { seed(dos, timer) };
+    // The sounds before anything else, from the first disk: the loader's theme plays while the
+    // first season is read (ADR 0036).
+    let sound = loader.start_sounds(seed);
+    let clock = timer.map_or((0, 709_379), Timer::read_e_clock);
+    debug::print(
+        b"sound %ld, the theme from %ld ms\n\0",
+        &[u32::from(sound), micros(clock.0, clock.1) / 1000],
+    );
     let canvas = CanvasMemory::new();
     let blocks = (
         Block::new(Under::SIZE, exec::MEMF_PUBLIC),
@@ -1693,6 +1698,8 @@ fn run(task: Ptr, arguments: Arguments) -> i32 {
         }
     };
     data_cache(Some(cache));
+    // Paula goes back, if the game did not get to play.
+    paula::stop();
     // SAFETY: allocated above with this size.
     unsafe { exec::free_mem(memory.cast(), size) };
     drop(timer_device);
@@ -1879,9 +1886,9 @@ fn micros(ticks: u32, frequency: u32) -> u32 {
 impl World {
     fn play(&mut self, intuition: Intuition, joystick: Option<LowLevel>, say: &dyn Fn(&[u8])) -> i32 {
         // The screen opens first, all washi, the pointer too, before the painting's colours are
-        // read: the card opens after it and comes to the front, so that with AROS the chips are
-        // set up for the card, the screen opened last.
-        self.colours.veil = card::WASHI[self.shown % 4];
+        // read: the loader opens after it and comes to the front, so that with AROS the chips are
+        // set up for the loader, the screen opened last.
+        self.colours.veil = fubuki::WASHI[self.shown % 4];
         self.colours.level = 0;
         self.colours.palette.fill(&[[0; 3]; display::COLOURS], 0, self.colours.veil);
         memory_report(b"chip free before the screen %ld, largest %ld\n\0");
@@ -1893,20 +1900,8 @@ impl World {
             self.nasty,
         ) {
             Ok(display) => display,
-            Err(display::Problem::NoAga) => {
-                say(b"HiraHira needs the AGA chipset.\n\0");
-                return RETURN_FAIL;
-            }
-            Err(display::Problem::NoScreen) => {
-                say(b"HiraHira cannot open a 640x512 interlaced screen with 64 colours.\n\0");
-                return RETURN_FAIL;
-            }
-            Err(display::Problem::Copper) => {
-                say(b"HiraHira cannot find its bitplanes in the copper lists of the system.\n\0");
-                return RETURN_FAIL;
-            }
-            Err(display::Problem::Blitter) => {
-                say(b"HiraHira needs an interleaved screen and memory for its blits.\n\0");
+            Err(problem) => {
+                say(display_problem(problem));
                 return RETURN_FAIL;
             }
         };
@@ -1917,27 +1912,28 @@ impl World {
         }
         memory_report(b"chip free with the screen %ld, largest %ld\n\0");
         self.chip_free = exec::avail_mem(exec::MEMF_CHIP);
-        // The loading card, in front while the season is read and painted (ADR 0033).
-        let mut card = (!self.plain).then(|| Card::open(self.gfx, intuition, self.shown, 0, true)).flatten();
-        if let Some(card) = &mut card {
-            (card.estimate.paint_fields, card.estimate.after_rows) = paint_fields();
+        // The loader, Hana-fubuki, in front while the season is read and painted (ADR 0036).
+        let mut fubuki =
+            (!self.plain).then(|| Fubuki::open(self.gfx, intuition, self.timer, self.shown, 0)).flatten();
+        if let Some(fubuki) = &mut fubuki {
+            (fubuki.estimate.paint_fields, fubuki.estimate.after_rows) = paint_fields();
         }
-        self.stamp(b"start: card open at %ld ms\n\0");
-        if !self.bring_season(card.as_mut()) {
-            drop(card);
+        self.stamp(b"start: loader open at %ld ms\n\0");
+        if !self.bring_season(fubuki.as_mut()) {
+            drop(fubuki);
             drop(display);
             say(b"HiraHira cannot read HiraHira.dat.\n\0");
             return RETURN_FAIL;
         }
         self.find_extras();
         self.stamp(b"start: season read, extras found at %ld ms\n\0");
-        memory_report(b"chip free with the screen and the card %ld, largest %ld\n\0");
+        memory_report(b"chip free with the screen and the loader %ld, largest %ld\n\0");
         // `Display::open` has made the copper program with black colours: now the season's, at
         // level 0, all the washi.
         self.load_colours();
         self.colours.dirty = true;
         self.stats.copper_wrong = display.copper_mismatches(&self.colours.program);
-        self.paint(&mut display, card.as_mut());
+        self.paint(&mut display, fubuki.as_mut());
         // The first frame ready in both buffers before showing the screen, still the washi; then
         // it fades in.
         for _ in 0..2 {
@@ -1947,10 +1943,13 @@ impl World {
             display.swap();
         }
         self.stamp(b"start: painted and drawn at %ld ms\n\0");
-        if let Some(card) = &mut card {
-            card.finish();
+        if let Some(fubuki) = &mut fubuki {
+            fubuki.finish();
         }
-        drop(card);
+        drop(fubuki);
+        self.reserve_extras();
+        // The season's music takes over from the theme at its next chord.
+        paula::begin(self.start.after(self.game.seasons_passed()));
         let shown = display.show();
         self.stamp(b"start: shown at %ld ms\n\0");
         if shown.is_err() {
@@ -2073,7 +2072,7 @@ impl World {
     /// under the field and under the ema into the game's Chip RAM; of the chunky only the part under
     /// the card of the question is kept, and the planes under the service ema. The veil is the average colour of the painting under the field, one
     /// pixel in four, taken while the rows go by.
-    fn paint(&mut self, display: &mut Display, mut card: Option<&mut Card>) {
+    fn paint(&mut self, display: &mut Display, mut fubuki: Option<&mut Fubuki>) {
         // SAFETY: season `shown` is in the block, brought by `bring_season`, and nothing else
         // arrives in the block until `start`, at the end, when its bytes are no longer needed.
         let season = unsafe { self.loader.season() };
@@ -2094,7 +2093,7 @@ impl World {
         let mut sums = [0_u32; 3];
         let mut count = 0_u32;
         let _ = unpack_rows(painting.packed, buffer, SCREEN, |row, pixels| {
-            painted(card.as_deref_mut(), row);
+            painted(fubuki.as_deref_mut(), row);
             planes.write(pixels, SCREEN, (0, row), SCREEN_WORDS, 1);
             Under::keep(under, row, pixels, (tablet.as_deref_mut(), &planes));
             if (field_y..field_y + field::HEIGHT).contains(&row) && (row - field_y) % 4 == 0 {
@@ -2172,8 +2171,8 @@ impl World {
         if let Some(sheet) = Sheet::parse(assets::digits()) {
             let _ = unpack(sheet.packed, self.digits.bytes());
         }
-        pulse(&mut card);
-        self.capture(&painting, &mut card);
+        pulse(&mut fubuki);
+        self.capture(&painting, &mut fubuki);
         // The block is free: the coming season arrives while the game runs.
         let next = look::painting(self.start.after(self.game.seasons_passed().saturating_add(1)));
         self.loader.start(next);
@@ -2211,12 +2210,24 @@ impl World {
             debug::print(b"extras: none\n\0", &[]);
             return;
         };
-        let (images, bytes) = extras.images();
+        let (_, bytes) = extras.images();
         debug::print(
             b"extras: found in place %ld, section block %ld bytes, sway frames %ld bytes of Chip RAM\n\0",
             &[extras.place, extras.size(), bytes],
         );
-        self.canvas.get().sway_at = images;
+    }
+
+    /// The memory of the extras, once the loader has closed: from then on their frames are read.
+    fn reserve_extras(&mut self) {
+        let Some(extras) = self.loader.extras() else {
+            return;
+        };
+        if extras.reserve() {
+            let (images, _) = extras.images();
+            self.canvas.get().sway_at = images;
+        } else {
+            debug::print(b"extras: no memory for the sway frames\n\0", &[]);
+        }
     }
 
     /// The sway frames of the season, if they have arrived: what [`World::prepare_pair`] needs to
@@ -2283,25 +2294,6 @@ impl World {
         }
     }
 
-    /// Paula, with the sounds just arrived from the second disk, while the system runs: the music
-    /// starts with the season shown; in the demo always the same. The loop that does it is longer
-    /// by the bank unpacked, a few hundredths of a second, once.
-    #[inline(never)]
-    #[optimize(size)]
-    fn open_sound(&mut self) {
-        let seed = if self.demo.is_some() { SEED } else { self.eclock() };
-        let season = self.start.after(self.game.seasons_passed());
-        let Some(extras) = self.loader.extras() else {
-            return;
-        };
-        let on = extras.sounds().is_some_and(|file| paula::start(file, seed, season));
-        extras.free_sounds();
-        if on && self.fade != Fade::Still {
-            paula::calm(false);
-        }
-        debug::print(b"sound %ld\n\0", &[u32::from(on)]);
-    }
-
     /// One step of the sway frames, at the end of every loop: the reading from the second disk,
     /// the places of the kinds of the pair and of the next one, and one frame unpacked, if a place
     /// is not shown, the loop did not draw and, started at `begin`, still has the time for it
@@ -2313,13 +2305,6 @@ impl World {
             return;
         };
         extras.poll();
-        if extras.sounds().is_some() && !crate::bare::active() {
-            self.open_sound();
-            return;
-        }
-        let Some(extras) = self.loader.extras() else {
-            return;
-        };
         let canvas = self.canvas.get();
         let swaying = &mut canvas.swaying;
         let Some(section) = extras.sway(self.shown) else {
@@ -2387,9 +2372,9 @@ impl World {
 
     /// Season `shown` in the block, read if needed, and the head of its painting in the colours.
     /// False if it cannot be read.
-    fn bring_season(&mut self, card: Option<&mut Card>) -> bool {
-        if let Some(card) = card {
-            let from = card.estimate.fields;
+    fn bring_season(&mut self, fubuki: Option<&mut Fubuki>) -> bool {
+        if let Some(fubuki) = fubuki {
+            let from = fubuki.estimate.fields;
             // When the pieces arrived, and how many bytes then: from the second, the speed of the
             // disk, without the wait for the first bytes; the rest arrives in one packet, at that
             // speed.
@@ -2399,7 +2384,7 @@ impl World {
                     Ok(true) => break,
                     Ok(false) => {
                         let (arrived, total) = self.loader.progress();
-                        let now = card.estimate.fields;
+                        let now = fubuki.estimate.fields;
                         match pieces {
                             [None, _] if arrived > 0 => pieces[0] = Some((now, arrived)),
                             [Some((_, first)), None] if arrived > first => pieces[1] = Some((now, arrived)),
@@ -2407,24 +2392,25 @@ impl World {
                         }
                         if let [Some((at, first)), Some((then, second))] = pieces {
                             let rate = (second - first, (then - at).max(1));
-                            card.estimate.rate = Some(rate);
+                            fubuki.estimate.rate = Some(rate);
                             let guess = second + (now - then) * rate.0 / rate.1;
                             let guess = guess.min(total - 1);
-                            card.estimate.read = (guess, total - guess);
+                            fubuki.estimate.read = (guess, total - guess);
                         } else {
-                            card.estimate.read = (arrived, total - arrived);
+                            fubuki.estimate.read = (arrived, total - arrived);
                         }
                         self.gfx.wait_tof();
-                        card.tick(card.estimate.progress());
+                        let progress = fubuki.estimate.progress();
+                        fubuki.tick(progress);
                     }
                     Err(_) => return false,
                 }
             }
             let (arrived, _) = self.loader.progress();
-            card.estimate.read = (arrived, 0);
+            fubuki.estimate.read = (arrived, 0);
             debug::print(
-                b"card: read %ld bytes in %ld fields\n\0",
-                &[arrived, card.estimate.fields.saturating_sub(from)],
+                b"loader: read %ld bytes in %ld fields\n\0",
+                &[arrived, fubuki.estimate.fields.saturating_sub(from)],
             );
         }
         let Ok(season) = self.loader.wait(self.shown) else {
@@ -2552,7 +2538,7 @@ impl World {
 
     /// The painting's colours and what the game derives from the season: the flowers colour by
     /// colour for the sprites, the tones of each kind, the light and the veil for the bloom.
-    fn capture(&mut self, painting: &Painting, card: &mut Option<&mut Card>) {
+    fn capture(&mut self, painting: &Painting, fubuki: &mut Option<&mut Fubuki>) {
         let canvas = self.canvas.get();
         let stride = canvas.stride;
         canvas.composed.fill(None);
@@ -2570,7 +2556,7 @@ impl World {
         canvas.usage = [[0; 64]; PLACES];
         canvas.open_usage = [[0; 64]; KINDS];
         for index in 0..PLACES * FRAMES {
-            pulse(card);
+            pulse(fubuki);
             let (place, frame) = (index % PLACES, index / PLACES);
             let indexed = Indexed::of(cell(place, frame), stride);
             indexed.count(&mut canvas.usage[place]);
@@ -2583,7 +2569,7 @@ impl World {
         // order that does not matter.
         for pivot in 0..PLACES {
             for satellite in pivot + 1..PLACES {
-                pulse(card);
+                pulse(fubuki);
                 let mut usage = canvas.usage[pivot];
                 for (count, more) in usage.iter_mut().zip(&canvas.usage[satellite]) {
                     *count += more;
@@ -2600,12 +2586,12 @@ impl World {
         canvas.bank_for = None;
         canvas.flowers = [None; 2];
         self.bloom = None;
-        pulse(card);
+        pulse(fubuki);
         self.build_cookies(0..BLOSSOMS + 1);
-        pulse(card);
+        pulse(fubuki);
         self.build_squares();
         self.build_digits();
-        pulse(card);
+        pulse(fubuki);
         // The colours: the fixed ones, and the band sets in the copper.
         for (index, rgb) in self.colours.screen.iter_mut().take(FIXED).enumerate() {
             *rgb = painting.fixed(index);
@@ -2945,7 +2931,7 @@ impl World {
             self.target = look::painting(self.start.after(self.game.seasons_passed()));
             if self.fade == Fade::Still && self.target != self.shown {
                 paula::calm(false);
-                self.colours.veil = card::WASHI[self.target % 4];
+                self.colours.veil = fubuki::WASHI[self.target % 4];
                 self.fade = Fade::Out(0);
                 self.stamp(b"change: fade out from %ld ms\n\0");
             }
@@ -2992,30 +2978,41 @@ impl World {
                 display.load(&self.colours.palette);
                 // The season is read and painted with the system.
                 self.release_bare(display);
-                // The card of the new season, in front while it is read and painted, if that takes
-                // long enough to be worth it: not on the 68030, where the season has arrived and
-                // is painted in under 2 s. Without it, or without Chip RAM for it, the washi alone.
+                // The loader of the new season, in front while it is read and painted, if the game
+                // has to wait for the disk, or if the work takes long enough to be worth it and the
+                // loader costs it little: not on the 68030, where the season is painted in under
+                // 2 s, nor on the stock A1200, where opening and closing the loader would make the
+                // change 1.9 s longer than with the washi alone (ADR 0036). Without it, or without
+                // Chip RAM for it, the washi alone.
                 let (rows, after) = paint_fields();
-                let long =
-                    rows + after >= CARD_FIELDS || !matches!(self.loader.arrived(self.shown), Ok(true));
-                let mut card = (!self.plain && long)
-                    .then(|| Card::open(self.gfx, display.intuition(), self.shown, 1 + self.shown % 4, false))
+                let long = !matches!(self.loader.arrived(self.shown), Ok(true))
+                    || exec::has_68030() && rows + after >= LOADER_FIELDS;
+                let mut fubuki = (!self.plain && long)
+                    .then(|| {
+                        Fubuki::open(
+                            self.gfx,
+                            display.intuition(),
+                            self.timer,
+                            self.shown,
+                            1 + self.shown % 4,
+                        )
+                    })
                     .flatten();
-                if let Some(card) = &mut card {
-                    (card.estimate.paint_fields, card.estimate.after_rows) = (rows, after);
+                if let Some(fubuki) = &mut fubuki {
+                    (fubuki.estimate.paint_fields, fubuki.estimate.after_rows) = (rows, after);
                 }
-                self.stamp(b"change: card open at %ld ms\n\0");
-                if !self.bring_season(card.as_mut()) {
+                self.stamp(b"change: loader open at %ld ms\n\0");
+                if !self.bring_season(fubuki.as_mut()) {
                     self.unreadable = true;
                     return;
                 }
-                self.paint(display, card.as_mut());
+                self.paint(display, fubuki.as_mut());
                 self.stamp(b"change: work done at %ld ms\n\0");
-                if let Some(mut card) = card {
-                    card.finish();
+                if let Some(mut fubuki) = fubuki {
+                    fubuki.finish();
                     // Closed before the screen comes back to the front: closing it remakes the
                     // system's lists, and the places for the buffers with them.
-                    drop(card);
+                    drop(fubuki);
                     if display.show().is_err() {
                         debug::print(b"change: the screen came back without its copper\n\0", &[]);
                     }
@@ -3936,5 +3933,19 @@ fn read_registers() -> Joystick {
         let joy1dat = core::ptr::read_volatile(0x00DF_F00C as *const u16);
         let ciaa = core::ptr::read_volatile(0x00BF_E001 as *const u8);
         Joystick::from_registers(joy1dat, ciaa)
+    }
+}
+
+/// What the player reads when the game's screen cannot be opened.
+fn display_problem(problem: display::Problem) -> &'static [u8] {
+    match problem {
+        display::Problem::NoAga => b"HiraHira needs the AGA chipset.\n\0",
+        display::Problem::NoScreen => {
+            b"HiraHira cannot open a 640x512 interlaced screen with 64 colours.\n\0"
+        }
+        display::Problem::Copper => {
+            b"HiraHira cannot find its bitplanes in the copper lists of the system.\n\0"
+        }
+        display::Problem::Blitter => b"HiraHira needs an interleaved screen and memory for its blits.\n\0",
     }
 }

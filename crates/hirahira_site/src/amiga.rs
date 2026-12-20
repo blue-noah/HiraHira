@@ -68,8 +68,8 @@ pub const fn system_card(game: Game) -> &'static str {
 pub const fn sound_card(game: Game) -> &'static str {
     if game.sound {
         "        <div class=\"rise\"><h3>Paula sound</h3><p>The desktop's music, effects and ambience on Paula's four \
-         channels, from disk 2: without it the game is silent. Still to come: the menu; the game starts straight \
-         into the season of the Amiga's clock.</p></div>"
+         channels, from disk 1: a theme of its own plays while the game loads, then the season's music takes over. \
+         Still to come: the menu; the game starts straight into the season of the Amiga's clock.</p></div>"
     } else {
         "        <div class=\"rise\"><h3>Still to come</h3><p>This first Amiga version has no sound and no menu yet: it \
          starts straight into the season of the Amiga's clock.</p></div>"
@@ -95,17 +95,16 @@ pub const DISK_SET: [Disk; 2] = [
         file: "hirahira.adf",
         volume: "HiraHira",
         title: "Disk 1, the game",
-        about: "Bootable. The game and the four seasons' paintings and flowers: it plays alone. Keep it in \
+        about: "Bootable. The game, its sounds and the four seasons' paintings and flowers: it plays alone. Keep it in \
                 <code>DF0:</code> while you play, because the game reads the next season from it.",
     },
     Disk {
         file: "hirahira-extra.adf",
         volume: "HiraHiraExtra",
         title: "Disk 2, the extras",
-        about: "Optional. The sound, Paula's instruments and the seasons' music, and extra animation frames: \
-                the falling pair sways and leans as it drifts down, as on the desktop. The game finds it in any \
-                drive, <code>DF1:</code> for example, without asking for it; without it, the game is silent and \
-                the pair falls straight.",
+        about: "Optional. Extra animation frames: the falling pair sways and leans as it drifts down, as on the \
+                desktop. The game finds it in any drive, <code>DF1:</code> for example, without asking for it; \
+                without it, the pair falls straight.",
     },
 ];
 

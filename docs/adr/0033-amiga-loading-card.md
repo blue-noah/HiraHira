@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted on 20 December 2026, for the Amiga 1200. Extends ADR 0024, 0030, 0031 and 0032. Checked in Copperline on the stock A1200 and on the A1200 with 030, each with Kickstart 3.1 and with AROS; not on a real machine, and the start from the Workbench was not tried.
+Accepted on 20 December 2026, for the Amiga 1200. Extends ADR 0024, 0030, 0031 and 0032. The card and its plucked notes are superseded by ADR 0036, Hana-fubuki; the crunched executable, the estimate, the fades to the washi and the cascade stay. Checked in Copperline on the stock A1200 and on the A1200 with 030, each with Kickstart 3.1 and with AROS; not on a real machine, and the start from the Workbench was not tried.
 
 ## Context
 
