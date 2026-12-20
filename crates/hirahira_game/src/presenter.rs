@@ -1,15 +1,18 @@
 //! Turns the state of the game into a scene, keeping the memory the animations need: birth and
 //! spring moves of the pair, landings with the ripple, growing stems, shines, the wind's charge,
-//! peeling blossoms, petals, season change, settling under gravity
-//! (ADR 0010, 0018).
+//! blossoms that burst one after the other, petals, season change, settling under gravity
+//! (ADR 0010, 0018, 0032).
 
 mod fall;
 
 use core::f32::consts::{FRAC_PI_2, TAU};
 
-use hirahira_core::{Board, COLUMNS, Cell, Event, Game, Pair, Phase, Position, ROWS, Variety};
+use hirahira_core::{
+    Board, COLUMNS, Cell, CellMask, Column, Event, Game, Pair, Phase, Position, ROWS, Row, Variety,
+};
 use hirahira_garden::Season;
 
+use crate::cascade::{Burst, Cascade, GustPace};
 use crate::motion::{
     Spring, angle, back_out, between, breath, cup, ease_out, flutter, impulse, scatter, settle_towards_zero,
     shortest_turn, smoothstep, sway,
@@ -22,6 +25,8 @@ use wave::Wave;
 mod wave;
 
 const CELLS: usize = COLUMNS as usize * ROWS as usize;
+/// The cell at the bottom left of the field.
+const BOTTOM_LEFT: Position = Position::new(Column::new(0).unwrap(), Row::new(0).unwrap());
 const TICKS_PER_SECOND: f32 = 60.0;
 /// How long the passage from one season to the next lasts.
 const SEASON_FADE_TICKS: u16 = 120;
@@ -70,8 +75,7 @@ const HALF_HEIGHT: f32 = 0.35;
 /// In how many ticks the stem between two equal neighbouring blossoms grows.
 const STEM_TICKS: f32 = 21.0;
 
-/// The part of the gust in which the blossoms charge with light before flying away: 10 ticks of 36.
-const CHARGE: f32 = 10.0 / 36.0;
+/// How much the blossoms charge with light, and swell, before they burst (ADR 0032).
 const CHARGE_LIGHT: f32 = 0.42;
 const CHARGE_GROWTH: f32 = 0.12;
 /// Every so often a shine of light crosses a resting blossom picked at random: every how many
@@ -80,7 +84,7 @@ const SHINE_EVERY_TICKS: u32 = 150;
 const SHINE_TICKS: u16 = 54;
 /// Each link of the chain after the first lights the charge a quarter more.
 const CHAIN_LIGHT: f32 = 0.25;
-/// The light fades while the blossom flies away: it is out at this part of the gust.
+/// The light fades while the blossom lets go of its petals: it is out at this part of the burst.
 const CHARGE_FADE: f32 = 0.4;
 
 /// Where the pair is seen: the centre of the fixed blossom and the angle of the other.
@@ -140,6 +144,11 @@ pub(crate) struct Presenter {
     season_ticks: u16,
     wave: Wave,
     fall: Fall,
+    /// When each cell of the gust in progress lights up and bursts.
+    cascade: Cascade,
+    /// The tick at which a blossom last landed in each cell: the last one to land completes the
+    /// group, and the cascade starts from it.
+    landed: [u32; CELLS],
 }
 
 impl Presenter {
@@ -163,6 +172,8 @@ impl Presenter {
             season_ticks: SEASON_FADE_TICKS,
             wave: Wave::default(),
             fall: Fall::default(),
+            cascade: Cascade::default(),
+            landed: [0; CELLS],
         }
     }
 
@@ -177,6 +188,8 @@ impl Presenter {
         self.grow_stems(game);
         self.pass_shine(game);
         self.blow_away(before, phase, game);
+        self.start_gust(phase, game);
+        self.burst_frost(game);
         self.fall.observe(before, phase, game, events);
         for event in events {
             if *event == Event::SeasonChanged {
@@ -208,7 +221,7 @@ impl Presenter {
             ghosts(game.board(), pair, time, &mut sprites);
         }
         for position in Position::all() {
-            if let Some(sprite) = self.cell_sprite(game, position, step, time, alpha) {
+            if let Some(sprite) = self.cell_sprite(game, position, time, alpha) {
                 sprites.push(self.wave.cell(sprite, position, alpha));
             }
         }
@@ -297,6 +310,7 @@ impl Presenter {
     /// later and weaker, without overriding a stronger bounce already in progress.
     fn land(&mut self, board: &Board, position: Position) {
         self.bounces[index(position)] = Bounce { ticks: 0, amplitude: LANDING };
+        self.landed[index(position)] = self.ticks;
         let mut below = position;
         let mut amplitude = LANDING;
         for rows in 1..=RIPPLE_ROWS {
@@ -347,7 +361,7 @@ impl Presenter {
     }
 
     /// When a gust ends, the blossoms and the frost it carried away keep peeling outside the
-    /// field, at the same pace; frost also leaves sparkles and drops.
+    /// field, each from where its own burst has got to and at the same pace.
     fn blow_away(&mut self, before: &Board, phase: Phase, game: &Game) {
         let timing = game.rules().timing;
         let (blown, ticks): (&dyn Fn(Position) -> bool, u16) = match (phase, game.phase()) {
@@ -357,20 +371,64 @@ impl Presenter {
             (Phase::Sweeping, Phase::Spawning) => (&|_| true, timing.sweep_ticks),
             _ => return,
         };
-        // The gust detaches the petals up to `Bloom::DETACHED`: the flight finishes the peeling.
-        let gust = f32::from(ticks) * (1.0 - CHARGE);
-        let life = gust * (1.0 - Bloom::DETACHED) / Bloom::DETACHED;
+        let burst = f32::from(self.cascade.pace().burst.max(1));
         for position in Position::all().filter(|position| position.row.is_visible() && blown(*position)) {
-            let (x, y) = centre(position);
             let image = match before.cell(position) {
                 Cell::Empty => continue,
                 Cell::Blossom(blossom) => Image::Blossom(blossom),
-                Cell::Frost => {
-                    self.particles.burst(Cell::Frost, x + WIND_DRIFT, y);
-                    Image::Frost
-                }
+                Cell::Frost => Image::Frost,
             };
-            self.particles.blow(image, position, (x, y), 1.0 + CHARGE_GROWTH, life);
+            let start = f32::from(self.cascade.burst(position).start);
+            let peel = (Bloom::DETACHED * (f32::from(ticks) - start) / burst).clamp(0.0, 1.0);
+            if peel < 1.0 {
+                let life = (1.0 - peel) * burst / Bloom::DETACHED;
+                self.particles.blow(image, position, centre(position), (1.0 + CHARGE_GROWTH, peel), life);
+            }
+        }
+    }
+
+    /// A gust begins: the cascade says when each of its cells lights up and bursts. A clear
+    /// starts from the cell that completed the group, the sweep from the top left.
+    fn start_gust(&mut self, phase: Phase, game: &Game) {
+        let timing = game.rules().timing;
+        self.cascade = match (phase, game.phase()) {
+            (Phase::Clearing(_), _) | (Phase::Sweeping, Phase::Sweeping) => return,
+            (_, Phase::Clearing(mask)) => {
+                let cells = Position::all().filter(|position| mask.contains(*position));
+                Cascade::clear(cells, self.origin(&mask), timing.clear_ticks)
+            }
+            (_, Phase::Sweeping) => Cascade::sweep(timing.sweep_ticks, timing.clear_ticks),
+            _ => return,
+        };
+    }
+
+    /// The cell of `mask` where a blossom landed last; between cells where blossoms landed together,
+    /// or never, the lowest on the left.
+    fn origin(&self, mask: &CellMask) -> Position {
+        let mut origin = None;
+        for position in Position::all().filter(|position| mask.contains(*position)) {
+            let later = |origin: Position| self.landed[index(position)] > self.landed[index(origin)];
+            if origin.is_none_or(later) {
+                origin = Some(position);
+            }
+        }
+        origin.unwrap_or(BOTTOM_LEFT)
+    }
+
+    /// Frost that bursts lets go of a sparkle and a few scales of ice, which the wind carries away.
+    fn burst_frost(&mut self, game: &Game) {
+        if !matches!(game.phase(), Phase::Clearing(_) | Phase::Sweeping) {
+            return;
+        }
+        let now = game.progress().elapsed;
+        for position in Position::all().filter(|position| position.row.is_visible()) {
+            if game.board().cell(position) == Cell::Frost
+                && is_blowing(game.phase(), position)
+                && self.cascade.burst(position).start == now
+            {
+                let (x, y) = centre(position);
+                self.particles.burst(Cell::Frost, x + WIND_DRIFT, y);
+            }
         }
     }
 
@@ -385,14 +443,7 @@ impl Presenter {
         });
     }
 
-    fn cell_sprite(
-        &self,
-        game: &Game,
-        position: Position,
-        step: f32,
-        time: f32,
-        alpha: f32,
-    ) -> Option<Sprite> {
+    fn cell_sprite(&self, game: &Game, position: Position, time: f32, alpha: f32) -> Option<Sprite> {
         let (board, phase) = (game.board(), game.phase());
         let (x, _) = centre(position);
         let y = self.fall.centre_y(game, position, alpha);
@@ -403,7 +454,9 @@ impl Presenter {
             Cell::Blossom(blossom) => self.resting(blossom, position, (x, y), time, alpha),
         };
         if is_blowing(phase, position) {
-            let sprite = blown(sprite, step, game.chain());
+            let ticks = f32::from(game.progress().elapsed) + alpha;
+            let burst = self.cascade.burst(position);
+            let sprite = blown(sprite, ticks, (burst, self.cascade.pace()), game.chain());
             // In the hidden row the petals do not fly: they would show above the field.
             let visible = position.row.is_visible();
             return Some(if visible { sprite } else { Sprite { bloom: Bloom::OPEN, ..sprite } });
@@ -481,23 +534,29 @@ impl Presenter {
     }
 }
 
-/// The resting blossom `sprite` that the wind carries away: first it charges with light and
-/// swells, then the petals come off one after the other, while the light fades. Each link of the
-/// chain lights the charge more. Breath, sway and flutter go on.
-fn blown(sprite: Sprite, step: f32, chain: u8) -> Sprite {
+/// The resting blossom `sprite` that the wind carries away, `ticks` after the gust began: when the
+/// wind reaches it, it charges with light and swells; at its turn in the cascade the petals come
+/// off one after the other, while the light fades. Each link of the chain lights the charge more.
+/// Breath, sway and flutter go on.
+fn blown(sprite: Sprite, ticks: f32, (burst, pace): (Burst, GustPace), chain: u8) -> Sprite {
+    let lit = ticks - f32::from(burst.light);
+    if lit < 0.0 {
+        // The wind of the sweep has not reached it yet.
+        return sprite;
+    }
     let glow = CHARGE_LIGHT * (1.0 + CHAIN_LIGHT * f32::from(chain.saturating_sub(1)));
-    let charge = step / CHARGE;
-    let gust = ((step - CHARGE) / (1.0 - CHARGE)).max(0.0);
-    let (growth, light) = if charge < 1.0 {
-        (CHARGE_GROWTH * back_out(charge), glow * smoothstep(charge))
+    let charge = if pace.charge == 0 { 1.0 } else { (lit / f32::from(pace.charge)).min(1.0) };
+    let flight = (ticks - f32::from(burst.start)) / f32::from(pace.burst.max(1));
+    let (growth, light, peel) = if flight < 0.0 {
+        (CHARGE_GROWTH * back_out(charge), glow * smoothstep(charge), 0.0)
     } else {
-        (CHARGE_GROWTH, glow * (1.0 - gust / CHARGE_FADE).max(0.0))
+        (CHARGE_GROWTH, glow * (1.0 - flight / CHARGE_FADE).max(0.0), (Bloom::DETACHED * flight).min(1.0))
     };
     Sprite {
         scale_x: sprite.scale_x * (1.0 + growth),
         scale_y: sprite.scale_y * (1.0 + growth),
         light: light.min(1.0),
-        bloom: Bloom { peel: Bloom::DETACHED * gust, shine: None, ..sprite.bloom },
+        bloom: Bloom { peel, shine: None, ..sprite.bloom },
         ..sprite
     }
 }
