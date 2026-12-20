@@ -2,7 +2,7 @@
 //! ([`crate::service`]). D turns it on and off in turn: off, page 1, page 2, off again. Here are
 //! the measures and what they become on the tablet, without system calls, tested on the Mac.
 //!
-//! **What is measured** (ADR 0034):
+//! **What is measured** (ADR 0035):
 //!
 //! - **fps**: the game's loops per second, out of 50. Each loop waits for the vertical blank, puts
 //!   the sprites' chains in place, moves the core on and prepares the next field: it is a new frame

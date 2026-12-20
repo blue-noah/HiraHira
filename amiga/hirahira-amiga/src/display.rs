@@ -653,7 +653,7 @@ impl Display {
                 Write::Full { .. } => {
                     // SAFETY: the variant is in our Chip RAM, CHAIN_WORDS words long.
                     unsafe { copy_chain(words, chain) };
-                    self.copies += 1;
+                    self.copies = self.copies.wrapping_add(1);
                     (words as u32, sprites.dummy)
                 }
                 Write::Keep | Write::Empty | Write::Point { .. } => (words as u32, sprites.dummy),
@@ -682,7 +682,7 @@ impl Display {
         let Some(sprites) = &self.sprites else {
             return;
         };
-        self.copies += 1;
+        self.copies = self.copies.wrapping_add(1);
         #[allow(clippy::cast_ptr_alignment, reason = "AllocMem aligns to 8 bytes, the chains to 8")]
         let words = sprites.chain(index, Target::Variant(variant)).cast::<u16>();
         // SAFETY: the variant is in our Chip RAM, CHAIN_WORDS words long, and the DMA does not

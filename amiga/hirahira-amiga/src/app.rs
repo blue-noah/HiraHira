@@ -171,31 +171,56 @@ struct Open {
     band: u32,
 }
 
-/// The memory of the service ema, taken when D opens it and given back when it closes: closed,
-/// the tablet costs no memory.
-struct OpenTablet(*mut Open);
+/// The memory of the service ema, taken when D opens it and given back when it closes: the
+/// tablet, and apart the words of `service.hhe`, which its pieces point into. Closed, the tablet
+/// costs no memory.
+struct OpenTablet {
+    open: *mut Open,
+    words: Ptr,
+}
 
 impl OpenTablet {
     #[allow(clippy::cast_possible_truncation, reason = "about 30 KB")]
     const SIZE: u32 = core::mem::size_of::<Open>() as u32;
 
-    /// Cleared memory: a closed tablet ([`Tablet`]), zeros under it, no pieces.
+    /// Cleared memory: a closed tablet ([`Tablet`]), zeros under it, no pieces; and the words read
+    /// from `HiraHira.dat` with `loader`. None if the memory or the words are missing.
     #[allow(clippy::cast_ptr_alignment, reason = "AllocMem aligns to 8 bytes")]
-    fn new() -> Option<Self> {
-        let memory = exec::alloc_mem(Self::SIZE, exec::MEMF_PUBLIC | exec::MEMF_CLEAR).cast::<Open>();
-        (!memory.is_null()).then_some(Self(memory))
+    fn new(loader: &Loader) -> Option<Self> {
+        let open = exec::alloc_mem(Self::SIZE, exec::MEMF_PUBLIC | exec::MEMF_CLEAR).cast::<Open>();
+        let words = exec::alloc_mem(assets::SERVICE_BYTES, exec::MEMF_PUBLIC);
+        let mut tablet = Self { open, words };
+        if open.is_null() || words.is_null() {
+            return None;
+        }
+        // SAFETY: allocated above, SERVICE_BYTES long, ours until `drop`; written only here.
+        let words: &'static mut [u8] =
+            unsafe { core::slice::from_raw_parts_mut(words, assets::SERVICE_BYTES as usize) };
+        if !loader.read_at(assets::SERVICE_OFFSET, words) {
+            return None;
+        }
+        let pieces = tablet.get().pieces.insert(ServicePieces::new(words));
+        pieces.read().then_some(tablet)
     }
 
     fn get(&mut self) -> &mut Open {
         // SAFETY: allocated by `new`, all zeros a valid Open, ours until `drop`.
-        unsafe { &mut *self.0 }
+        unsafe { &mut *self.open }
     }
 }
 
 impl Drop for OpenTablet {
     fn drop(&mut self) {
-        // SAFETY: allocated by `new` with this size.
-        unsafe { exec::free_mem(self.0.cast(), Self::SIZE) };
+        // SAFETY: allocated by `new` with these sizes, if at all; the pieces pointing into the
+        // words go with the tablet.
+        unsafe {
+            if !self.open.is_null() {
+                exec::free_mem(self.open.cast(), Self::SIZE);
+            }
+            if !self.words.is_null() {
+                exec::free_mem(self.words, assets::SERVICE_BYTES);
+            }
+        }
     }
 }
 
@@ -1075,7 +1100,7 @@ struct BareStats {
 }
 
 /// One loop, in µs, for the report on the console: the parts as they were before the service ema
-/// (ADR 0034), so that the measures can be compared with those of before.
+/// (ADR 0035), so that the measures can be compared with those of before.
 #[derive(Clone, Copy)]
 struct Round {
     /// The whole work, from the vertical blank.
@@ -2667,6 +2692,23 @@ impl World {
         }
     }
 
+    /// The service ema's part of a loop, out of the loop's code: closed, the loop pays only for the
+    /// test that leads here.
+    #[cold]
+    #[inline(never)]
+    #[optimize(size)]
+    fn serve(
+        &mut self,
+        display: &mut Display,
+        (stamps, points): (&Stamps, &Points),
+        (begin, frequency): (u32, u32),
+        late: bool,
+    ) {
+        let copies = display.take_copies();
+        self.tablet_step(begin, frequency);
+        self.measure(&stamps.parts(points, frequency, copies, late), begin, frequency);
+    }
+
     /// A loop for the service ema, which started at `begin`: twice a second its values change.
     fn measure(&mut self, sample: &Sample, begin: u32, frequency: u32) {
         if !self.debug.record(sample, begin.wrapping_sub(self.previous_begin), frequency) {
@@ -2680,14 +2722,6 @@ impl World {
             stack: stack::used(),
         };
         self.debug.finish(&state, frequency);
-        let values = &self.debug.values;
-        if values.moment == overlay::Moment::Change {
-            let [game, draw, sprites, colours, sound] = values.parts;
-            debug::print(
-                b"service: change, %ld per s, work %ld, game %ld draw %ld sprites %ld colours %ld sound %ld other %ld (0.1 ms)\n\0",
-                &[values.fps, values.average, game, draw, sprites, colours, sound, values.other()],
-            );
-        }
         if let Some(open) = &mut self.tablet {
             open.get().tablet.update(&self.debug.values);
         }
@@ -2839,10 +2873,8 @@ impl World {
                 self.draw_rest = Some(self.draw_rest.map_or(rest, |average| (average * 7 + rest) / 8));
             }
             self.record(&round, (reprepared, crossed));
-            let copies = display.take_copies();
             if measuring {
-                self.tablet_step(begin, frequency);
-                self.measure(&stamps.parts(&points, frequency, copies, late), begin, frequency);
+                self.serve(display, (&stamps, &points), (begin, frequency), late);
             }
             self.previous_begin = begin;
         }
@@ -3673,6 +3705,9 @@ impl World {
     /// off, the painting goes back in its place in both buffers. The memory of the tablet is taken
     /// and given back with the system: the machine goes back to it, and the game takes it again
     /// in the next calm field ([`World::steer_bare`]).
+    #[cold]
+    #[inline(never)]
+    #[optimize(size)]
     fn toggle_debug(&mut self, display: &mut Display) {
         self.debug.press();
         match self.debug.mode {
@@ -3690,13 +3725,10 @@ impl World {
                 let from = mark(self.timer, true);
                 if self.tablet.is_none() {
                     self.release_bare(display);
-                    let Some(mut open) = OpenTablet::new() else {
+                    let Some(mut open) = OpenTablet::new(&self.loader) else {
+                        self.debug.mode = Mode::Off;
                         return;
                     };
-                    let pieces = open.get().pieces.insert(ServicePieces::new(assets::service()));
-                    if !pieces.read() {
-                        return;
-                    }
                     // SAFETY: the buffer on screen is a BitMap with 6 planes; under the tablet
                     // both buffers have the painting alone.
                     let planes = unsafe { Planes::of(display.bit_map(1 - display.back())) };
@@ -3704,6 +3736,8 @@ impl World {
                         open.get().keep(service::CORNER.1 + row, &planes);
                     }
                     self.tablet = Some(open);
+                    // The chains copied while it was closed are not counted.
+                    let _ = display.take_copies();
                 }
                 if let Some(open) = &mut self.tablet {
                     open.get().tablet.open(page, &self.debug.values);

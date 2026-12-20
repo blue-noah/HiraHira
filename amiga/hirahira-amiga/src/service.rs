@@ -1,4 +1,4 @@
-//! The service ema: the debug tablet (ADR 0034). A washi tablet like the card of the question
+//! The service ema: the debug tablet (ADR 0035). A washi tablet like the card of the question
 //! before quitting, 192 × 136 below it, with the measures of [`crate::debug`] in EB Garamond:
 //! page 1 with the few numbers that matter, big, page 2 with the detail.
 //!
