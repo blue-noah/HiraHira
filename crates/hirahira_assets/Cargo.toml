@@ -16,6 +16,8 @@ path = "src/main.rs"
 hirahira_audio.workspace = true
 hirahira_garden.workspace = true
 image = { version = "0.25.10", default-features = false, features = ["jpeg", "png", "qoi"] }
+# The outlines of the variable EB Garamond, for the service ema (`amiga::service`).
+ttf-parser = { version = "0.25.1", default-features = false, features = ["std", "variable-fonts"] }
 
 [lints]
 workspace = true
