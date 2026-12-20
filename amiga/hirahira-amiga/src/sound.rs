@@ -755,10 +755,24 @@ fn fields(notes: &mut [Note; 4], bank: &Bank, master: u32) -> bool {
     unsafe { hirahira_notes(notes.as_mut_ptr(), bank.bytes.as_ptr(), master) != 0 }
 }
 
-/// The sine of the vibrato and the tremolo, for `hirahira_notes`.
+/// The sine of the vibrato and the tremolo, for `hirahira_notes`: already in long words, which
+/// `muls.l` reads as they are, aligned to 4 for a single access each.
+#[cfg(target_arch = "m68k")]
+#[repr(C, align(4))]
+struct Longs([i32; 32]);
+
 #[cfg(target_arch = "m68k")]
 #[unsafe(no_mangle)]
-static HIRAHIRA_SINE: [i8; 32] = SINE;
+#[allow(clippy::cast_lossless, reason = "i32::from is not const")]
+static HIRAHIRA_SINE: Longs = {
+    let mut longs = [0; 32];
+    let mut at = 0;
+    while at < longs.len() {
+        longs[at] = SINE[at] as i32;
+        at += 1;
+    }
+    Longs(longs)
+};
 
 /// A note of `tone` at `frequency`, in 1/16 Hz, played by `priority`.
 #[optimize(size)]

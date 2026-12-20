@@ -334,21 +334,16 @@ hirahira_notes:
 	bra	.Lvibrato
 .Lswing:
 	move.l	VIBRATO(%a0),%d2	| the vibrato: period * depth >> 16 * sine / 128
-	move.l	VIBRATO+8(%a0),%d3
-	move.l	%d3,%d4
-	add.l	VIBRATO+4(%a0),%d4
-	and.l	#0xFFFF,%d4
-	move.l	%d4,VIBRATO+8(%a0)
+	move.w	VIBRATO+10(%a0),%d3	| the phase is below 65 536: its low word, and the step's,
+	move.w	%d3,%d4			| added modulo 65 536
+	add.w	VIBRATO+6(%a0),%d4
+	move.w	%d4,VIBRATO+10(%a0)
 	mulu.l	%d1,%d2
 	clr.w	%d2
 	swap	%d2
-	moveq	#11,%d4
-	lsr.l	%d4,%d3
-	moveq	#31,%d4
-	and.l	%d4,%d3
-	move.b	0(%a2,%d3.l),%d3
-	extb.l	%d3
-	muls.l	%d3,%d2
+	rol.w	#5,%d3			| phase >> 11
+	and.w	#31,%d3
+	muls.l	0(%a2,%d3.w*4),%d2
 	bpl.s	1f
 	add.l	#127,%d2		| toward zero, as Rust divides
 1:	asr.l	#7,%d2
@@ -363,17 +358,13 @@ hirahira_notes:
 	bra	.Ltremolo
 .Lbeat:
 	move.l	TREMOLO(%a0),%d3	| the tremolo: level * (65536 - depth * (127 + sine) >> 8) >> 16
-	move.l	TREMOLO+8(%a0),%d4
-	move.l	%d4,%d5
-	add.l	TREMOLO+4(%a0),%d5
-	and.l	#0xFFFF,%d5
-	move.l	%d5,TREMOLO+8(%a0)
-	moveq	#11,%d5
-	lsr.l	%d5,%d4
-	moveq	#31,%d5
-	and.l	%d5,%d4
-	move.b	0(%a2,%d4.l),%d4
-	extb.l	%d4
+	move.w	TREMOLO+10(%a0),%d4	| the phase, as the vibrato's
+	move.w	%d4,%d5
+	add.w	TREMOLO+6(%a0),%d5
+	move.w	%d5,TREMOLO+10(%a0)
+	rol.w	#5,%d4
+	and.w	#31,%d4
+	move.l	0(%a2,%d4.w*4),%d4
 	moveq	#127,%d5
 	add.l	%d5,%d4
 	mulu.l	%d4,%d3
