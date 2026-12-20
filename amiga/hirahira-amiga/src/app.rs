@@ -276,6 +276,9 @@ const REPREPARE_MARGIN: u32 = 8;
 const BLOSSOMS: usize = PLACES * FIELD_FRAMES.len();
 /// The score digits.
 const DIGITS: usize = 10;
+/// The bytes of a season's flower sheet, in chunky: the six places and the frost, in columns of
+/// cells, and the six frames, in rows.
+const SHEET_BYTES: usize = (PLACES + 1) * SIDE * FRAMES * SIDE;
 
 /// In Chip RAM, for the blitter, in interleaved planes: the painting under the field and under the
 /// parts of the ema that change, then the field images with their masks, then the landing squares:
@@ -1313,15 +1316,14 @@ struct World {
     redraw: [bool; 2],
     colours: Colours,
     /// Of the chunky painting only the part the game reads again is kept ([`Under`]). Then the
-    /// flower sheet and the digit sheet, in chunky; the painting under the field and the ema and
-    /// the field images, planar in Chip RAM ([`Planar`]); the digit images, also in Chip RAM, with
-    /// their size in words and rows.
+    /// flower sheet, in chunky; the painting under the field and the ema and the field images,
+    /// planar in Chip RAM ([`Planar`]); the digit images, also in Chip RAM, with their size in
+    /// words and rows, made once from the digit sheet ([`World::build_digits`]).
     under: Block,
     planar: Block,
     glyphs: Block,
     glyph: (usize, usize),
     sheet: Block,
-    digits: Block,
     /// The seasons from disk, one at a time, with the colours of the painting on screen.
     loader: Loader,
     /// True if a season could not be read: the game ends.
@@ -1459,7 +1461,6 @@ struct Pieces {
     glyphs: Block,
     glyph: (usize, usize),
     sheet: Block,
-    digits: Block,
     loader: Loader,
     canvas: CanvasMemory,
     demo: bool,
@@ -1487,7 +1488,6 @@ unsafe fn place(memory: *mut World, pieces: Pieces) {
         glyphs,
         glyph,
         sheet,
-        digits,
         loader,
         canvas,
         demo,
@@ -1515,7 +1515,6 @@ unsafe fn place(memory: *mut World, pieces: Pieces) {
         addr_of_mut!((*memory).glyphs).write(glyphs);
         addr_of_mut!((*memory).glyph).write(glyph);
         addr_of_mut!((*memory).sheet).write(sheet);
-        addr_of_mut!((*memory).digits).write(digits);
         addr_of_mut!((*memory).loader).write(loader);
         addr_of_mut!((*memory).unreadable).write(false);
         addr_of_mut!((*memory).canvas).write(canvas);
@@ -1669,15 +1668,11 @@ fn run(task: Ptr, arguments: Arguments) -> i32 {
         &[u32::from(sound), micros(clock.0, clock.1) / 1000],
     );
     let canvas = CanvasMemory::new();
-    let blocks = (
-        Block::new(Under::SIZE, exec::MEMF_PUBLIC),
-        Block::new(64 * 1024 + 4096, exec::MEMF_PUBLIC),
-        Block::new(16 * 1024, exec::MEMF_PUBLIC),
-    );
+    let blocks = (Block::new(Under::SIZE, exec::MEMF_PUBLIC), Block::new(SHEET_BYTES, exec::MEMF_PUBLIC));
     let (glyph, chip) = chip_blocks();
     let cache = data_cache(None);
     let result = match (Game::new(Rules::default(), seed), canvas, blocks, chip) {
-        (Ok(game), Some(canvas), (Some(under), Some(sheet), Some(digits)), (Some(planar), Some(glyphs))) => {
+        (Ok(game), Some(canvas), (Some(under), Some(sheet)), (Some(planar), Some(glyphs))) => {
             let pieces = Pieces {
                 gfx,
                 timer,
@@ -1688,7 +1683,6 @@ fn run(task: Ptr, arguments: Arguments) -> i32 {
                 glyphs,
                 glyph,
                 sheet,
-                digits,
                 loader,
                 canvas,
                 demo,
@@ -1904,6 +1898,7 @@ impl World {
         self.colours.veil = fubuki::WASHI[self.shown % 4];
         self.colours.level = 0;
         self.colours.palette.fill(&[[0; 3]; display::COLOURS], 0, self.colours.veil);
+        self.build_digits();
         memory_report(b"chip free before the screen %ld, largest %ld\n\0");
         let mut display = match Display::open(
             self.gfx,
@@ -2182,9 +2177,6 @@ impl World {
         // The flowers for the sprites: all the frames already planar, unpacked once for the
         // season.
         self.canvas.get().unpack_frames(banks.as_ref());
-        if let Some(sheet) = Sheet::parse(assets::digits()) {
-            let _ = unpack(sheet.packed, self.digits.bytes());
-        }
         pulse(&mut fubuki);
         self.capture(&painting, &mut fubuki);
         // The block is free: the coming season arrives while the game runs.
@@ -2512,13 +2504,21 @@ impl World {
         }
     }
 
-    /// The digit images, from the digit sheet, in Chip RAM.
+    /// The digit images, from the digit sheet, in Chip RAM: once, at the start, the same in every
+    /// season. The sheet is unpacked into memory of its own, given back at once.
+    #[optimize(size)]
     fn build_digits(&mut self) {
         let (Some(metrics), Some(sheet)) =
             (Metrics::parse(assets::metrics()), Sheet::parse(assets::digits()))
         else {
             return;
         };
+        let Some(mut digits) = Block::new(sheet.pixels(), exec::MEMF_PUBLIC) else {
+            return;
+        };
+        if unpack(sheet.packed, digits.bytes()).is_none() {
+            return;
+        }
         let (words, rows) = self.glyph;
         let cell = (usize::from(metrics.cell.0), usize::from(metrics.cell.1));
         let bytes = Cookie::bytes(words, rows);
@@ -2529,7 +2529,7 @@ impl World {
                 continue;
             };
             let at = usize::from(cy) * sheet.width() + usize::from(cx);
-            let pixels = self.digits.read().get(at..).unwrap_or(&[]);
+            let pixels = digits.read().get(at..).unwrap_or(&[]);
             // SAFETY: the block has room for DIGITS images with masks; the blitter does not read it.
             let (image, mask) = unsafe {
                 (
@@ -2604,7 +2604,6 @@ impl World {
         self.build_cookies(0..BLOSSOMS + 1);
         pulse(fubuki);
         self.build_squares();
-        self.build_digits();
         pulse(fubuki);
         // The colours: the fixed ones, and the band sets in the copper.
         for (index, rgb) in self.colours.screen.iter_mut().take(FIXED).enumerate() {
