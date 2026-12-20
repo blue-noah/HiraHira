@@ -400,6 +400,18 @@ impl<'a> Season<'a> {
     /// The section in `bytes`, if it is whole.
     #[must_use]
     pub fn parse(bytes: &'a [u8]) -> Option<Self> {
+        let mut season = Self {
+            bytes,
+            bobs: [[Shape::default(); BOB_FRAMES]; BOB_CLASSES],
+            sprites: [[Shape::default(); SPRITE_FRAMES]; SPRITE_CLASSES],
+            stamps: [[Shape::default(); STAMP_TURNS]; STAMP_SIZES],
+        };
+        season.read(bytes).then_some(season)
+    }
+
+    /// Reads the section in `bytes` into this season, in place: the loader's is in its state, and
+    /// a season built on the stack took a kilobyte of it. False if the section is not whole.
+    pub fn read(&mut self, bytes: &'a [u8]) -> bool {
         let mut at = PALETTE;
         let mut next = |row_bytes: usize| -> Option<Shape> {
             let (width, height) = (usize::from(*bytes.get(at)?), usize::from(*bytes.get(at + 1)?));
@@ -407,22 +419,17 @@ impl<'a> Season<'a> {
             at += 2 + row_bytes * height;
             (at <= bytes.len()).then_some(shape)
         };
-        let mut season = Self {
-            bytes,
-            bobs: [[Shape::default(); BOB_FRAMES]; BOB_CLASSES],
-            sprites: [[Shape::default(); SPRITE_FRAMES]; SPRITE_CLASSES],
-            stamps: [[Shape::default(); STAMP_TURNS]; STAMP_SIZES],
-        };
-        for shape in season.bobs.iter_mut().flatten() {
-            *shape = next(2)?;
+        self.bytes = bytes;
+        let shapes = (self.bobs.iter_mut().flatten().map(|shape| (shape, 2)))
+            .chain(self.sprites.iter_mut().flatten().map(|shape| (shape, 8)))
+            .chain(self.stamps.iter_mut().flatten().map(|shape| (shape, 2)));
+        for (shape, row_bytes) in shapes {
+            let Some(read) = next(row_bytes) else {
+                return false;
+            };
+            *shape = read;
         }
-        for shape in season.sprites.iter_mut().flatten() {
-            *shape = next(8)?;
-        }
-        for shape in season.stamps.iter_mut().flatten() {
-            *shape = next(2)?;
-        }
-        Some(season)
+        true
     }
 
     /// Colour `index` of the palette's bytes.
@@ -573,13 +580,21 @@ impl Storm {
             flights: [None; FLIGHTS],
             next_slot: 0,
             field: 0,
-            random: seed | 1,
+            random: 0,
         };
-        for _ in 0..PETALS {
-            let z = NEAR + 200 + storm.next() % (FAR - NEAR - 200);
-            storm.spawn(common, z);
-        }
+        storm.reset(common, seed);
         storm
+    }
+
+    /// Makes this storm a full one from seed `seed`, as [`Storm::new`] does, in place: the
+    /// loader's is in its state, and a storm built on the stack took 2.4 KB of it.
+    pub fn reset(&mut self, common: &Common, seed: u32) {
+        (self.most, self.count, self.next_slot, self.field, self.random) = (PETALS, 0, 0, 0, seed | 1);
+        self.flights.fill(None);
+        for _ in 0..PETALS {
+            let z = NEAR + 200 + self.next() % (FAR - NEAR - 200);
+            self.spawn(common, z);
+        }
     }
 
     fn next(&mut self) -> u32 {
@@ -911,6 +926,14 @@ const FOGS: u16 = 17;
 /// Writes the copper list with every colour the paper's top, through `put(at, word)`; `fmode` is
 /// the system's, with 32-pixel sprites added, and `chains` where the channels start.
 pub fn build(fmode: u16, chains: &[u32; CHANNELS], put: impl FnMut(usize, u16)) -> Layout {
+    let mut layout = Layout { sprites: 0, constants: (0, 0), lines: [0; HEIGHT], words: 0 };
+    build_into(fmode, chains, put, &mut layout);
+    layout
+}
+
+/// Writes the copper list as [`build`] does, and its places into `layout`, in place: the loader's
+/// is in its state, and the kilobyte of its lines no longer goes through the stack.
+pub fn build_into(fmode: u16, chains: &[u32; CHANNELS], put: impl FnMut(usize, u16), layout: &mut Layout) {
     let mut list = Writer { at: 0, put };
     list.write(registers::FMODE, sprite_fmode(fmode));
     list.write(registers::BPLCON4, BPLCON4);
@@ -937,8 +960,7 @@ pub fn build(fmode: u16, chains: &[u32; CHANNELS], put: impl FnMut(usize, u16)) 
             list.write(registers::COLOR00 + 2 * (colour % 32), 0);
         }
     }
-    let mut lines = [0; HEIGHT];
-    for (y, line) in lines.iter_mut().enumerate() {
+    for (y, line) in layout.lines.iter_mut().enumerate() {
         if y > 0 {
             let beam = ORIGIN_V as usize + y - 1;
             if beam == 256 {
@@ -969,7 +991,7 @@ pub fn build(fmode: u16, chains: &[u32; CHANNELS], put: impl FnMut(usize, u16)) 
     }
     list.write(registers::BPLCON3, BPLCON3);
     list.raw(0xFFFF, 0xFFFE);
-    Layout { sprites, constants: (constants[0], constants[1]), lines, words: list.at }
+    (layout.sprites, layout.constants, layout.words) = (sprites, (constants[0], constants[1]), list.at);
 }
 
 /// Writes a copper list word by word.

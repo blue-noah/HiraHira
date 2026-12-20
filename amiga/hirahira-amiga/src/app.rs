@@ -850,7 +850,10 @@ impl CanvasMemory {
     #[allow(clippy::cast_possible_truncation, reason = "a few hundred KB")]
     const SIZE: u32 = core::mem::size_of::<Canvas>() as u32;
 
+    /// Out of line: the values it writes pass through its frame, which would otherwise stay on
+    /// the stack under the whole game, in `run`'s.
     #[allow(clippy::cast_ptr_alignment, reason = "AllocMem aligns to 8 bytes")]
+    #[inline(never)]
     #[optimize(size)]
     fn new() -> Option<Self> {
         let images = Block::new(FLOWER_FRAMES * IMAGE_BYTES, exec::MEMF_CHIP)?;
@@ -1909,21 +1912,19 @@ impl World {
         self.colours.palette.fill(&[[0; 3]; display::COLOURS], 0, self.colours.veil);
         self.build_digits();
         memory_report(b"chip free before the screen %ld, largest %ld\n\0");
-        let mut display = match Display::open(
-            self.gfx,
-            intuition,
-            &self.colours.palette,
-            &mut self.colours.program,
-            self.nasty,
-        ) {
+        // The display stays where `Display::open` wrote it, in its `Result`: moved out, its
+        // kilobyte was on the stack two and three times over.
+        let mut opened =
+            Display::open(self.gfx, intuition, &self.colours.palette, &mut self.colours.program, self.nasty);
+        let display = match &mut opened {
             Ok(display) => display,
             Err(problem) => {
-                say(display_problem(problem));
+                say(display_problem(*problem));
                 return RETURN_FAIL;
             }
         };
         if !display.has_sprites() {
-            drop(display);
+            drop(opened);
             say(b"HiraHira needs sprites 2 to 6.\n\0");
             return RETURN_FAIL;
         }
@@ -1939,7 +1940,7 @@ impl World {
         self.stamp(b"start: loader open at %ld ms\n\0");
         if !self.bring_season(fubuki.as_mut()) {
             drop(fubuki);
-            drop(display);
+            drop(opened);
             say(b"HiraHira cannot read HiraHira.dat.\n\0");
             return RETURN_FAIL;
         }
@@ -1954,13 +1955,13 @@ impl World {
         self.load_colours();
         self.colours.dirty = true;
         self.stats.copper_wrong = display.copper_mismatches(&self.colours.program);
-        self.paint(&mut display, fubuki.as_mut());
+        self.paint(display, fubuki.as_mut());
         // The first frame ready in both buffers before showing the screen, still the washi; then
         // it fades in.
         for _ in 0..2 {
             display.wait_safe();
-            self.draw(&mut display);
-            self.flush_colours(&mut display);
+            self.draw(display);
+            self.flush_colours(display);
             display.swap();
         }
         self.stamp(b"start: painted and drawn at %ld ms\n\0");
@@ -1978,7 +1979,7 @@ impl World {
         self.stamp(b"start: shown at %ld ms\n\0");
         memory_report(b"chip free in play %ld, largest %ld\n\0");
         if shown.is_err() {
-            drop(display);
+            drop(opened);
             say(b"HiraHira cannot find its bitplanes in the copper lists of the system.\n\0");
             return RETURN_FAIL;
         }
@@ -1998,12 +1999,12 @@ impl World {
         // runs, when the game waits for the vertical blank or the blitter, every field.
         let task = exec::this_task();
         let priority = exec::set_task_pri(task, GAME_PRIORITY);
-        let result = self.run_fields(&mut display, joystick);
-        self.release_bare(&mut display);
+        let result = self.run_fields(display, joystick);
+        self.release_bare(display);
         paula::stop();
         let _ = exec::set_task_pri(task, priority);
         if self.unreadable {
-            drop(display);
+            drop(opened);
             say(b"HiraHira cannot read HiraHira.dat.\n\0");
             return RETURN_FAIL;
         }
@@ -2012,7 +2013,7 @@ impl World {
         for _ in 0..10 {
             self.gfx.wait_tof();
         }
-        drop(display);
+        drop(opened);
         result
     }
 
