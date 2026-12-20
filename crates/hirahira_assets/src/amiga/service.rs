@@ -1,12 +1,13 @@
 //! The words and digits of the service ema, the Amiga's debug tablet: EB Garamond pre-rendered
 //! here, so that the game carries neither the font nor a rasteriser.
 //!
-//! **The letters** come from the variable EB Garamond (`assets/fonts/EBGaramond-wght.ttf`, OFL),
-//! at a weight that grows as the size shrinks: 600 up to 14 px, 500 at 16 and 18 px, 400 from 24
-//! px ([`weight`]). The outlines are filled with 8 × 8 samples per pixel, squeezed by 15/16 like
-//! every Amiga asset, the coverage is filtered vertically with [1, 6, 1] / 8, so that no detail is
-//! one line tall and flickers when interlaced, and each pixel takes the nearest of the tablet's
-//! colours in linear light ([`Role`]). Nothing is smaller than 14 px.
+//! **The letters** are drawn by [`font`](super::font), like the fonts of the assets: the variable
+//! EB Garamond (`assets/fonts/EBGaramond-wght.ttf`, OFL) at the weight of each size, 600 up to 14
+//! px, 500 at 16 and 18 px, 400 from 24 px ([`font::weight`]), filled with 8 × 8 samples per pixel,
+//! squeezed by 15/16 like every Amiga asset and filtered vertically with [1, 6, 1] / 8, so that no
+//! detail is one line tall and flickers when interlaced. Each pixel takes the ink tone whose share
+//! of ink is nearest to its coverage, and a role of one colour draws where the ink draws
+//! ([`tone`]). Nothing is smaller than 14 px.
 //!
 //! **The file** `service.hhe`, all numbers big-endian:
 //!
@@ -22,33 +23,10 @@
 //! role it has in the order of [`Role::ALL`], its masks of rows × words, the high bit on the left:
 //! two for [`Role::Ink`] (the full ink, then the ink at 2/3), one for the others.
 
-use skrifa::instance::{Location, Size};
-use skrifa::outline::{DrawSettings, OutlinePen};
-use skrifa::{FontRef, MetadataProvider, Tag};
+use super::font::{self, Font, Style};
 
-use super::colour::{Rgb, linear};
-use super::palette::{ICE, screen_inks};
-
-/// The variable font, with its weight axis.
-pub const FONT: &[u8] = include_bytes!("../../../../assets/fonts/EBGaramond-wght.ttf");
-/// The squeeze of the PAL hires pixel, 16/15 as wide as it is tall.
-const SQUEEZE: f32 = 15.0 / 16.0;
-/// Sides of the samples per pixel.
-const SAMPLES: usize = 8;
-/// Steps of a curve, flattened.
-const STEPS: usize = 12;
 /// The smallest size: below it the letters of a hires screen fall apart.
 pub const SMALLEST: u8 = 14;
-
-/// The weight of the letters at `size` pixels per em.
-#[must_use]
-pub const fn weight(size: u8) -> f32 {
-    match size {
-        0..=14 => 600.0,
-        15..=18 => 500.0,
-        _ => 400.0,
-    }
-}
 
 /// How a piece is written on the washi paper, with which of the tablet's colours.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -75,13 +53,13 @@ impl Role {
         }
     }
 
-    /// The colours of the role, beside the paper: those its masks write.
-    fn inks(self) -> Vec<Rgb> {
-        let [ink, faded, _] = screen_inks();
+    /// The masks of the role: two for [`Role::Ink`], the full ink and the ink at 2/3, one for the
+    /// others.
+    #[must_use]
+    pub const fn masks(self) -> usize {
         match self {
-            Self::Ink => vec![ink, faded],
-            Self::Faded => vec![faded],
-            Self::Warning => vec![ICE[2]],
+            Self::Ink => 2,
+            Self::Faded | Self::Warning => 1,
         }
     }
 }
@@ -170,7 +148,7 @@ pub fn pieces() -> Vec<Piece> {
     pieces
 }
 
-/// The coverage of a line of text, from 0 to 1, in a box that holds all its ink.
+/// The coverage of a line of text, from 0 to 1, in a box that holds every pixel a role draws.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Coverage {
     /// The left of the box from the pen.
@@ -187,185 +165,49 @@ pub struct Coverage {
     pub advance: f32,
 }
 
-/// The edges of the outlines, in pixels.
-#[derive(Default)]
-struct Edges {
-    lines: Vec<[[f32; 2]; 2]>,
-    scale: f32,
-    pen: f32,
-    first: [f32; 2],
-    last: [f32; 2],
-}
-
-impl Edges {
-    fn point(&self, x: f32, y: f32) -> [f32; 2] {
-        [self.pen + x * self.scale * SQUEEZE, -y * self.scale]
-    }
-
-    fn to(&mut self, point: [f32; 2]) {
-        self.lines.push([self.last, point]);
-        self.last = point;
-    }
-
-    /// The curve through `controls` to `end`, flattened: quadratic with one control, cubic with two.
-    fn curve(&mut self, controls: &[[f32; 2]], end: [f32; 2]) {
-        let start = self.last;
-        for step in 1..=STEPS {
-            #[allow(clippy::cast_precision_loss, reason = "a dozen steps")]
-            let t = step as f32 / STEPS as f32;
-            let mut points: Vec<[f32; 2]> =
-                [start].into_iter().chain(controls.iter().copied()).chain([end]).collect();
-            while points.len() > 1 {
-                points = points
-                    .windows(2)
-                    .map(|pair| {
-                        [
-                            pair[0][0] + (pair[1][0] - pair[0][0]) * t,
-                            pair[0][1] + (pair[1][1] - pair[0][1]) * t,
-                        ]
-                    })
-                    .collect();
-            }
-            self.to(points[0]);
-        }
-    }
-}
-
-impl OutlinePen for Edges {
-    fn move_to(&mut self, x: f32, y: f32) {
-        self.first = self.point(x, y);
-        self.last = self.first;
-    }
-
-    fn line_to(&mut self, x: f32, y: f32) {
-        let point = self.point(x, y);
-        self.to(point);
-    }
-
-    fn quad_to(&mut self, x1: f32, y1: f32, x: f32, y: f32) {
-        let (control, end) = (self.point(x1, y1), self.point(x, y));
-        self.curve(&[control], end);
-    }
-
-    fn curve_to(&mut self, x1: f32, y1: f32, x2: f32, y2: f32, x: f32, y: f32) {
-        let (first, second, end) = (self.point(x1, y1), self.point(x2, y2), self.point(x, y));
-        self.curve(&[first, second], end);
-    }
-
-    fn close(&mut self) {
-        let first = self.first;
-        self.to(first);
-    }
-}
-
-/// The font at the weight of `size`: the file and its place on the weight axis.
-struct Face {
-    font: FontRef<'static>,
-    location: Location,
-}
-
-/// The face of the font at the weight of `size`.
-///
-/// # Panics
-///
-/// If the font in the repository is not a variable font with a weight axis.
-fn face(size: u8) -> Face {
-    let font = FontRef::new(FONT).expect("the font of the repository");
-    let axes = font.axes();
-    assert!(axes.iter().any(|axis| axis.tag() == Tag::new(b"wght")), "a weight axis");
-    let location = axes.location([("wght", weight(size))]);
-    Face { font, location }
-}
-
 /// The coverage of `text` at `size` pixels per em, the pen at 0 on the baseline, without kerning,
-/// filtered vertically. Characters the font does not have are skipped.
+/// filtered vertically ([`font::line`], [`font::Coverage::soften`]). Characters the font does not
+/// have are skipped.
 #[must_use]
-#[allow(
-    clippy::cast_possible_truncation,
-    clippy::cast_precision_loss,
-    clippy::cast_sign_loss,
-    reason = "small pixels, never negative past the box's corner"
-)]
 pub fn coverage(text: &str, size: u8) -> Coverage {
-    let Face { font, location } = face(size);
-    let units = font.metrics(Size::unscaled(), &location).units_per_em;
-    let mut edges = Edges { scale: f32::from(size) / f32::from(units), ..Edges::default() };
-    let (charmap, outlines) = (font.charmap(), font.outline_glyphs());
-    let advances = font.glyph_metrics(Size::unscaled(), &location);
-    for character in text.chars() {
-        let Some(glyph) = charmap.map(character) else { continue };
-        // Every glyph the map gives has an outline, an empty one for the space.
-        let outline = outlines.get(glyph);
-        let _ = outline
-            .map(|outline| outline.draw(DrawSettings::unhinted(Size::unscaled(), &location), &mut edges));
-        edges.pen += advances.advance_width(glyph).unwrap_or(0.0) * edges.scale * SQUEEZE;
+    let font = Font::garamond(Style::new(u16::from(size)));
+    let line = font::line(&font, text).soften();
+    let advance = text.chars().map(|character| font.advance(character)).sum();
+    let ((_, _), (origin, baseline)) = font.style().cell();
+    // The pixels some role draws: the ink at 2/3 is the lightest.
+    let drawn =
+        |x: usize, y: usize| font::tone(line.values[y * line.width + x], font::SCREEN_TONES).is_some();
+    let columns: Vec<usize> = (0..line.width).filter(|&x| (0..line.height).any(|y| drawn(x, y))).collect();
+    let rows: Vec<usize> = (0..line.height).filter(|&y| (0..line.width).any(|x| drawn(x, y))).collect();
+    let (Some((&x0, &x1)), Some((&y0, &y1))) =
+        (columns.first().zip(columns.last()), rows.first().zip(rows.last()))
+    else {
+        return Coverage { left: 0, top: 0, width: 0, height: 0, values: Vec::new(), advance };
+    };
+    let values =
+        (y0..=y1).flat_map(|y| line.values[y * line.width + x0..=y * line.width + x1].to_vec()).collect();
+    let place = |at: usize, from: u16| i16::try_from(at).unwrap_or(i16::MAX) - from.cast_signed();
+    Coverage {
+        left: place(x0, origin),
+        top: place(y0, baseline),
+        width: x1 + 1 - x0,
+        height: y1 + 1 - y0,
+        values,
+        advance,
     }
-    let ink = edges.lines.iter().flatten();
-    let (mut low, mut high) = ([f32::MAX; 2], [f32::MIN; 2]);
-    for point in ink {
-        for axis in 0..2 {
-            low[axis] = low[axis].min(point[axis]);
-            high[axis] = high[axis].max(point[axis]);
-        }
-    }
-    if edges.lines.is_empty() {
-        return Coverage { left: 0, top: 0, width: 0, height: 0, values: Vec::new(), advance: edges.pen };
-    }
-    // One row more above and below for the filter.
-    let (left, top) = (low[0].floor() as i16, low[1].floor() as i16 - 1);
-    let width = (high[0].ceil() - f32::from(left)) as usize + 1;
-    let height = (high[1].ceil() - f32::from(top)) as usize + 2;
-    let mut hits = vec![0_u32; width * height];
-    for row in 0..height * SAMPLES {
-        let y = f32::from(top) + (row as f32 + 0.5) / SAMPLES as f32;
-        let mut crossings: Vec<(f32, i32)> = edges
-            .lines
-            .iter()
-            .filter(|[a, b]| (a[1] <= y) != (b[1] <= y))
-            .map(|[a, b]| {
-                (a[0] + (y - a[1]) / (b[1] - a[1]) * (b[0] - a[0]), if b[1] > a[1] { 1 } else { -1 })
-            })
-            .collect();
-        crossings.sort_by(|a, b| a.0.total_cmp(&b.0));
-        let mut winding = 0;
-        for pair in crossings.windows(2) {
-            winding += pair[0].1;
-            if winding == 0 {
-                continue;
-            }
-            // The samples at (s + 0.5) / 8 from the box's left, inside the span.
-            let from = ((pair[0].0 - f32::from(left)) * SAMPLES as f32 - 0.5).ceil().max(0.0) as usize;
-            let to = ((pair[1].0 - f32::from(left)) * SAMPLES as f32 - 0.5).ceil().max(0.0) as usize;
-            for sample in from..to.min(width * SAMPLES) {
-                hits[row / SAMPLES * width + sample / SAMPLES] += 1;
-            }
-        }
-    }
-    let raw: Vec<f32> = hits.iter().map(|&hit| hit as f32 / (SAMPLES * SAMPLES) as f32).collect();
-    let at = |x: usize, y: Option<usize>| y.filter(|&y| y < height).map_or(0.0, |y| raw[y * width + x]);
-    let values = (0..height)
-        .flat_map(|y| (0..width).map(move |x| (x, y)))
-        .map(|(x, y)| (at(x, y.checked_sub(1)) + 6.0 * at(x, Some(y)) + at(x, Some(y + 1))) / 8.0)
-        .collect();
-    Coverage { left, top, width, height, values, advance: edges.pen }
 }
 
-/// Which colour of `role` a pixel takes at coverage `value`: none for the paper, or the index in
-/// [`Role::inks`]; the nearest in linear light to the ink mixed with the paper.
+/// Which mask of `role` a pixel at coverage `value` goes into, or none for the paper. The ink
+/// takes the tone whose share of ink is nearest ([`font::tone`]): the full ink from 3/4, the ink at
+/// 2/3 from 1/4. A role of one colour draws where the ink draws, so that a faded or dark ice word
+/// keeps the thin strokes, the bar of the e and the foot of the 2, that a threshold of 1/2 loses.
 #[must_use]
 pub fn tone(role: Role, value: f32) -> Option<usize> {
-    let paper = linear(screen_inks()[2]);
-    let inks: Vec<[f32; 3]> = role.inks().into_iter().map(linear).collect();
-    let full = *inks.first().unwrap_or(&paper);
-    let mixed: Vec<f32> =
-        (0..3).map(|channel| paper[channel] + (full[channel] - paper[channel]) * value).collect();
-    let distance = |colour: &[f32; 3]| colour.iter().zip(&mixed).map(|(a, b)| (a - b) * (a - b)).sum::<f32>();
-    // The paper first, then each ink: the nearest wins, the paper on a tie.
-    let nearest = (0..inks.len()).fold((None, distance(&paper)), |(best, least), index| {
-        let far = distance(&inks[index]);
-        if far < least { (Some(index), far) } else { (best, least) }
-    });
-    nearest.0
+    let ink = font::tone(value, font::SCREEN_TONES).map(usize::from);
+    match role {
+        Role::Ink => ink,
+        Role::Faded | Role::Warning => ink.map(|_| 0),
+    }
 }
 
 /// The file of `pieces`.
@@ -392,7 +234,7 @@ pub fn encode(pieces: &[Piece]) -> Vec<u8> {
             file.push(0);
         }
         for role in Role::ALL.into_iter().filter(|role| piece.roles & role.bit() != 0) {
-            for ink in 0..role.inks().len() {
+            for ink in 0..role.masks() {
                 for y in 0..coverage.height {
                     for word in 0..words {
                         let mut bits = 0_u16;
@@ -421,23 +263,24 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_weight_grows_as_the_size_shrinks() {
-        assert!((weight(14) - 600.0).abs() < f32::EPSILON);
-        assert!((weight(16) - 500.0).abs() < f32::EPSILON);
-        assert!((weight(18) - 500.0).abs() < f32::EPSILON);
-        assert!((weight(38) - 400.0).abs() < f32::EPSILON);
+    fn nothing_is_smaller_than_fourteen_pixels_and_drawn_at_the_weight_of_its_size() {
         assert!(pieces().iter().all(|piece| piece.size >= SMALLEST));
+        let semibold = coverage("H", 14);
+        let regular = font::line(&Font::garamond(Style { weight: 400, ..Style::new(14) }), "H").soften();
+        let ink = |values: &[f32]| values.iter().sum::<f32>();
+        assert!(ink(&semibold.values) > ink(&regular.values) + 1.0, "600 at 14 px, heavier than 400");
     }
 
     #[test]
-    fn the_figures_are_tabular_and_ink_lies_inside_the_box() {
+    fn the_figures_are_tabular_and_the_box_holds_every_pixel_drawn() {
         let widths: Vec<f32> = (0..10).map(|digit| coverage(&digit.to_string(), 38).advance).collect();
         assert!(widths.iter().all(|width| (width - widths[0]).abs() < 0.01), "{widths:?}");
         let one = coverage("1", 18);
         assert!(one.top < -10 && one.left >= 0, "above the baseline: {one:?}");
-        let rows: Vec<f32> =
-            (0..one.height).map(|y| one.values[y * one.width..(y + 1) * one.width].iter().sum()).collect();
-        assert!(rows[0] > 0.0 && rows[0] < 1.0, "the filter spreads ink to the row above");
+        assert_eq!(one.values.len(), one.width * one.height);
+        let drawn = |row: &[f32]| row.iter().any(|&value| tone(Role::Ink, value).is_some());
+        let rows: Vec<&[f32]> = one.values.chunks(one.width).collect();
+        assert!(drawn(rows[0]) && drawn(rows[one.height - 1]), "no empty row at the top or the bottom");
         assert!(one.values.iter().all(|value| (0.0..=1.0).contains(value)));
         let empty = coverage(" ", 14);
         assert_eq!((empty.width, empty.height), (0, 0));
@@ -449,31 +292,40 @@ mod tests {
     }
 
     #[test]
+    fn the_foot_of_the_two_and_the_bar_of_the_e_are_drawn_in_every_role() {
+        // The foot of the 2 is its lowest row; the bar of the e a row inside it.
+        for (text, rows) in [("2", 8..9), ("e", 1..6)] {
+            let piece = coverage(text, SMALLEST);
+            assert_eq!(piece.height, rows.end.max(7), "{text}: {piece:?}");
+            for role in Role::ALL {
+                let widest = (rows.clone())
+                    .map(|row| {
+                        let values = &piece.values[row * piece.width..(row + 1) * piece.width];
+                        values.iter().filter(|&&value| tone(role, value).is_some()).count()
+                    })
+                    .max();
+                assert!(widest >= Some(piece.width - 1), "{text} in {role:?}: {widest:?} of {}", piece.width);
+            }
+        }
+    }
+
+    #[test]
     fn the_file_in_the_build_is_the_one_drawn_here() {
         let built: &[u8] = include_bytes!("../../../../assets/build/amiga/service.hhe");
         assert!(encode(&super::pieces()) == built, "make amiga-assets writes it again");
     }
 
     #[test]
-    fn the_curves_of_every_kind_close_their_contours() {
-        let mut edges = Edges { scale: 1.0, ..Edges::default() };
-        edges.move_to(0.0, 0.0);
-        edges.curve_to(0.0, 10.0, 10.0, 10.0, 10.0, 0.0);
-        edges.quad_to(5.0, -5.0, 0.0, 0.0);
-        edges.close();
-        assert_eq!(edges.lines.len(), 2 * STEPS + 1);
-        assert!(edges.lines.iter().all(|[a, b]| a[0].is_finite() && b[1].is_finite()));
-        assert!(edges.last.iter().zip(edges.first).all(|(last, first)| (last - first).abs() < f32::EPSILON));
-    }
-
-    #[test]
-    fn each_role_takes_its_nearest_colour() {
+    fn each_role_takes_its_tone_and_one_colour_draws_where_the_ink_draws() {
         assert_eq!(tone(Role::Ink, 0.0), None);
         assert_eq!(tone(Role::Ink, 1.0), Some(0));
         assert_eq!(tone(Role::Ink, 0.6), Some(1));
+        assert_eq!(tone(Role::Ink, 0.2), None);
         assert_eq!(tone(Role::Faded, 1.0), Some(0));
+        assert_eq!(tone(Role::Faded, 0.3), Some(0));
         assert_eq!(tone(Role::Faded, 0.1), None);
         assert_eq!(tone(Role::Warning, 0.9), Some(0));
+        assert_eq!(Role::ALL.map(Role::masks), [2, 1, 1]);
         assert_eq!((Role::Ink.bit(), Role::Faded.bit(), Role::Warning.bit()), (INK, FADED, WARNING));
     }
 
