@@ -15,19 +15,21 @@ use core::hash::Hash;
 use hirahira_amiga_core::{
     BUTTONS_SEED, Fingerprint, REFERENCE_FINGERPRINT, SEED, TICKS, reference_buttons, seal,
 };
-use hirahira_core::{Buttons, Cell, Event, Events, Game, Phase, Position, Rules, VISIBLE_ROWS};
+use hirahira_core::{Buttons, Cell, Column, Event, Events, Game, Phase, Position, Row, Rules, VISIBLE_ROWS};
 use hirahira_garden::{Date, Season};
 
 use crate::arguments::Arguments;
 use crate::assets;
 use crate::blitter::{self, Blit, Buffers, Cookie, Image, Source, Spot, Square, Surface};
 use crate::bloom::{self, Rgb};
+use crate::card::{self, Card, Veil};
 use crate::controls::{Controls, Frames, Joystick, Pace};
 use crate::copper::{self, Colour, Program};
 use crate::debug::{self as overlay, Mode, Overlay, Sample, State};
 use crate::display::{self, CHANNELS, Chains, Display, PAIR, PETALS, Palette};
-use crate::field::{self, CELL_WORDS, COLUMNS, SIDE, Stack, Tile};
+use crate::field::{self, CELL_WORDS, COLUMNS, GAME_CELLS, SIDE, Stack, Tile, Wind};
 use crate::formats::{Banks, FIXED, Metrics, Painting, Sheet};
+use crate::game::cascade::Cascade;
 use crate::loader::Loader;
 use crate::look::{
     self, CELL_HEIGHT, CELL_WIDTH, DIGIT_HEIGHT, EMA_CHANGING, FIELD, Frame, LABEL, Look, Placed, SCORE,
@@ -59,7 +61,7 @@ const RETURN_FAIL: i32 = 20;
 const STACK: u32 = 16 * 1024;
 
 /// The frames of the season change: the painting fades out, changes, fades back in.
-const FADE_FRAMES: u32 = 12;
+const FADE_FRAMES: u32 = 8;
 
 /// The flower places and the frames of a sheet; the frost is in the column after the places.
 const PLACES: usize = 6;
@@ -472,6 +474,8 @@ struct Canvas {
     frame_stacks: [Stack; field::CELLS],
     /// What is in `frame_stacks`, to redo only the stacks that change.
     cells: field::Cells,
+    /// When each cell of the bloom's gust lights up and bursts (ADR 0032).
+    cascade: Cascade,
     /// Whether `composed` is already like `frame_stacks`, and the cells that may not be.
     settled: bool,
     unsettled: [bool; field::CELLS],
@@ -740,6 +744,7 @@ impl CanvasMemory {
             core::ptr::addr_of_mut!((*memory).frame_sprites).write(Sprites::new());
             fill(core::ptr::addr_of_mut!((*memory).frame_stacks), Stack::EMPTY);
             core::ptr::addr_of_mut!((*memory).cells).write(field::Cells::NEW);
+            core::ptr::addr_of_mut!((*memory).cascade).write(Cascade::default());
             core::ptr::addr_of_mut!((*memory).drawn).write(Buffers::UNKNOWN);
             core::ptr::addr_of_mut!((*memory).ema).write(Buffers::UNKNOWN);
             core::ptr::addr_of_mut!((*memory).ema_from).write(None);
@@ -811,8 +816,10 @@ struct Colours {
     sprites: [Rgb; copper::SPRITE_COUNT],
     /// The flower banks, 64–175, one per flower of the season.
     flowers: [Rgb; copper::FLOWER_COUNT],
-    /// How bright everything is, in sixteenths.
+    /// How bright everything is, in sixteenths: the rest of the way the colours are the washi of
+    /// `veil`, which the game fades out to and in from ([`card::toward`]).
     level: u32,
+    veil: Rgb,
     /// The copper program, with the colour values.
     program: Program,
     palette: Palette,
@@ -834,6 +841,7 @@ impl Colours {
         sprites: [[0; 3]; copper::SPRITE_COUNT],
         flowers: [[0; 3]; copper::FLOWER_COUNT],
         level: 16,
+        veil: card::WASHI[0],
         program: Program::EMPTY,
         palette: Palette::new(),
         dirty: true,
@@ -844,15 +852,16 @@ impl Colours {
     /// In the program, the colours that only the copper loads: the bloom, the sprite banks and, if
     /// `flowers`, those of the flowers.
     fn copper_colours(&mut self, flowers: bool) {
+        let light = Veil::new(self.veil, self.level);
         for index in copper::BLOOM_FIRST..copper::BLOOM_FIRST + copper::BLOOM_COUNT {
-            self.program.set(Colour::Screen(index), dim(self.screen[index], self.level));
+            self.program.set(Colour::Screen(index), light.apply(self.screen[index]));
         }
         for (offset, rgb) in self.sprites.iter().enumerate() {
-            self.program.set(Colour::Screen(copper::SPRITE_FIRST + offset), dim(*rgb, self.level));
+            self.program.set(Colour::Screen(copper::SPRITE_FIRST + offset), light.apply(*rgb));
         }
         // The flower banks change only with the painting and the light, which rewrite the whole list.
         for (offset, rgb) in self.flowers.iter().enumerate().filter(|_| flowers) {
-            self.program.set(Colour::Screen(copper::FLOWER_FIRST + offset), dim(*rgb, self.level));
+            self.program.set(Colour::Screen(copper::FLOWER_FIRST + offset), light.apply(*rgb));
         }
     }
 }
@@ -951,6 +960,8 @@ struct Stats {
     calm_rounds: [[u32; ROUND_MS]; 2],
     /// The bare machine's bookkeeping.
     bare: BareStats,
+    /// The most petals in flight at once.
+    petals_most: usize,
 }
 
 /// The bare machine's bookkeeping ([`crate::bare`]).
@@ -1055,6 +1066,7 @@ impl Part {
 }
 
 /// The whole game, in our own memory: the CLI stack stays small.
+#[allow(clippy::struct_excessive_bools, reason = "switches of the command line and states apart")]
 struct World {
     gfx: Graphics,
     timer: Option<Timer>,
@@ -1109,6 +1121,8 @@ struct World {
     draw_rest: Option<u32>,
     /// `BLTPRI` on for the blit queue (command line `NASTY`).
     nasty: bool,
+    /// `PLAIN`: no washi card while loading and at the season change.
+    plain: bool,
     /// The question before quitting: while it is asked the core does not tick.
     question: Question,
     /// The debug layer, and the start of the previous loop, in EClock ticks.
@@ -1133,7 +1147,14 @@ struct BloomRun {
     counts: [u8; KINDS],
     /// How far the preparation has got, one step per frame.
     step: Step,
-    petals_done: bool,
+    /// When the last blossom bursts, in ticks of the gust: the flash holds until then.
+    last: u16,
+    /// The petals each cell lets go of when it bursts, and the ticks of the gust up to which they
+    /// have been let go.
+    petals: [u8; field::CELLS],
+    petals_until: u16,
+    /// The sprite channel of the petals, once they have their colours.
+    channel: Option<usize>,
 }
 
 /// The steps of preparing the bloom.
@@ -1160,13 +1181,23 @@ impl BloomRun {
             kinds: [0; field::CELLS],
             counts: [0; KINDS],
             step: Step::Scan,
-            petals_done: false,
+            last: 0,
+            petals: [0; field::CELLS],
+            petals_until: 0,
+            channel: None,
         }
     }
 
-    /// The bloom's time since it was ready, and how long it lasts from there.
-    fn timeline(&self) -> (u16, u16) {
-        (self.ticks.saturating_sub(self.ready_at), self.total.saturating_sub(self.ready_at).max(1))
+    /// The bloom's time since it was ready, with the charge of its cascade, and how long it lasts
+    /// from there.
+    fn glow(&self, charge: u16) -> bloom::Glow {
+        let from = |ticks: u16| ticks.saturating_sub(self.ready_at);
+        bloom::Glow {
+            ticks: from(self.ticks),
+            charge: from(charge),
+            hold: from(self.last),
+            total: from(self.total).max(1),
+        }
     }
 }
 
@@ -1178,6 +1209,135 @@ struct Demo {
     buttons: u32,
     ticks: u32,
     fingerprint: Fingerprint,
+}
+
+/// What `run` makes for the World.
+struct Pieces {
+    gfx: Graphics,
+    timer: Option<Timer>,
+    game: Game,
+    start: Season,
+    under: Block,
+    planar: Block,
+    glyphs: Block,
+    glyph: (usize, usize),
+    sheet: Block,
+    digits: Block,
+    loader: Loader,
+    canvas: CanvasMemory,
+    demo: bool,
+    nasty: bool,
+    plain: bool,
+}
+
+/// Writes the World into `memory`, from `pieces`. Apart from `run`: the World, with its 10 KB of
+/// colours, is built on the stack before it is written, and here that room is given back before
+/// the game plays, which a stack of 16 KB needs.
+///
+/// # Safety
+///
+/// `memory` is as large as a World, ours and not in use.
+#[inline(never)]
+unsafe fn place(memory: *mut World, pieces: Pieces) {
+    let Pieces {
+        gfx,
+        timer,
+        game,
+        start,
+        under,
+        planar,
+        glyphs,
+        glyph,
+        sheet,
+        digits,
+        loader,
+        canvas,
+        demo,
+        nasty,
+        plain,
+    } = pieces;
+    let shown = look::painting(start);
+    let world = World {
+        gfx,
+        timer,
+        game,
+        look: Look::new(),
+        pace: Pace::default(),
+        frames: Frames::default(),
+        controls: Controls::default(),
+        start,
+        shown,
+        target: shown,
+        fade: Fade::Still,
+        redraw: [true; 2],
+        colours: Colours::NEW,
+        under,
+        planar,
+        glyphs,
+        glyph,
+        sheet,
+        digits,
+        loader,
+        unreadable: false,
+        canvas,
+        stats: Stats::default(),
+        demo: demo.then(|| Demo { buttons: BUTTONS_SEED, ticks: 0, fingerprint: Fingerprint::new() }),
+        gusts: 0,
+        bloom: None,
+        bloom_shown: [[0; 3]; bloom::COUNT],
+        petals: Petals::NEW,
+        merged_wait: 0,
+        merges: Merges::default(),
+        petal_wait: 0,
+        prepared: None,
+        sprites_cost: 0,
+        field_count: 0,
+        deferred: false,
+        draw_rest: None,
+        nasty,
+        plain,
+        question: Question::default(),
+        debug: Overlay::NEW,
+        previous_begin: 0,
+    };
+    // SAFETY: as the caller guarantees.
+    unsafe { memory.write(world) };
+}
+
+/// The position in the core of visible cell `index`, counted from the top left as the stacks.
+fn position_of(index: usize) -> Option<Position> {
+    let row = VISIBLE_ROWS.checked_sub(1 + u8::try_from(index / COLUMNS).ok()?)?;
+    let column = u8::try_from(index % COLUMNS).ok()?;
+    Some(Position::new(Column::new(column)?, Row::new(row)?))
+}
+
+/// Row `row` of the painting is being painted: the card, if there is one, hears of it.
+fn painted(card: Option<&mut Card>, row: usize) {
+    if let Some(card) = card {
+        card.painted(u32::try_from(row).unwrap_or(0), display::HEIGHT);
+    }
+}
+
+/// The fields of work, at least, for which the season change shows the card: 3 s.
+const CARD_FIELDS: u32 = 150;
+
+/// A step of the card, if there is one and its time has come ([`Card::pulse`]).
+fn pulse(card: &mut Option<&mut Card>) {
+    if let Some(card) = card {
+        card.pulse();
+    }
+}
+
+/// How many fields the rows of a painting take on this machine, before they are measured, and the
+/// work after them: 2.9 s and 3 s on the 68020 of the stock A1200, 1.2 s and 0.7 s from the
+/// 68030 on, measured in Copperline (ADR 0033).
+fn paint_fields() -> (u32, u32) {
+    /// `AttnFlags` of ExecBase, and its bit for the 68030.
+    const ATTN_FLAGS: usize = 296;
+    const AFF_68030: u16 = 1 << 2;
+    // SAFETY: ExecBase is always there.
+    let flags = unsafe { peek16(exec::base(), ATTN_FLAGS) };
+    if flags & AFF_68030 == 0 { (145, 150) } else { (58, 34) }
 }
 
 #[allow(clippy::cast_ptr_alignment, reason = "AllocMem aligns to 8 bytes")]
@@ -1250,21 +1410,11 @@ fn run(task: Ptr, arguments: Arguments) -> i32 {
     let cache = data_cache(None);
     let result = match (Game::new(Rules::default(), seed), canvas, blocks, chip) {
         (Ok(game), Some(canvas), (Some(under), Some(sheet), Some(digits)), (Some(planar), Some(glyphs))) => {
-            let shown = look::painting(start);
-            let world = World {
+            let pieces = Pieces {
                 gfx,
                 timer,
                 game,
-                look: Look::new(),
-                pace: Pace::default(),
-                frames: Frames::default(),
-                controls: Controls::default(),
                 start,
-                shown,
-                target: shown,
-                fade: Fade::Still,
-                redraw: [true; 2],
-                colours: Colours::NEW,
                 under,
                 planar,
                 glyphs,
@@ -1272,29 +1422,13 @@ fn run(task: Ptr, arguments: Arguments) -> i32 {
                 sheet,
                 digits,
                 loader,
-                unreadable: false,
                 canvas,
-                stats: Stats::default(),
-                demo: demo.then(|| Demo { buttons: BUTTONS_SEED, ticks: 0, fingerprint: Fingerprint::new() }),
-                gusts: 0,
-                bloom: None,
-                bloom_shown: [[0; 3]; bloom::COUNT],
-                petals: Petals::NEW,
-                merged_wait: 0,
-                merges: Merges::default(),
-                petal_wait: 0,
-                prepared: None,
-                sprites_cost: 0,
-                field_count: 0,
-                deferred: false,
-                draw_rest: None,
+                demo,
                 nasty: arguments.nasty,
-                question: Question::default(),
-                debug: Overlay::NEW,
-                previous_begin: 0,
+                plain: arguments.plain,
             };
             // SAFETY: our memory, as large as a World.
-            unsafe { memory.write(world) };
+            unsafe { place(memory, pieces) };
             // SAFETY: just written.
             let world = unsafe { &mut *memory };
             let result = world.play(intuition, joystick, &say);
@@ -1469,20 +1603,14 @@ fn micros(ticks: u32, frequency: u32) -> u32 {
     (ticks / per_milli).saturating_mul(1000) + ticks % per_milli * 1000 / per_milli
 }
 
-/// The colour `rgb` at `level` sixteenths.
-fn dim(rgb: Rgb, level: u32) -> Rgb {
-    rgb.map(|value| u8::try_from(u32::from(value) * level.min(16) / 16).unwrap_or(u8::MAX))
-}
-
 impl World {
     fn play(&mut self, intuition: Intuition, joystick: Option<LowLevel>, say: &dyn Fn(&[u8])) -> i32 {
-        if !self.bring_season() {
-            say(b"HiraHira cannot read HiraHira.dat.\n\0");
-            return RETURN_FAIL;
-        }
-        self.find_extras();
+        // The screen opens first, all washi, the pointer too, before the painting's colours are
+        // read: the card opens after it and comes to the front, so that with AROS the chips are
+        // set up for the card, the screen opened last.
+        self.colours.veil = card::WASHI[self.shown % 4];
         self.colours.level = 0;
-        self.load_colours();
+        self.colours.palette.fill(&[[0; 3]; display::COLOURS], 0, self.colours.veil);
         memory_report(b"chip free before the screen %ld, largest %ld\n\0");
         let mut display = match Display::open(
             self.gfx,
@@ -1515,20 +1643,43 @@ impl World {
             return RETURN_FAIL;
         }
         memory_report(b"chip free with the screen %ld, largest %ld\n\0");
-        // `Display::open` has remade the copper program with black colours.
+        // The loading card, in front while the season is read and painted (ADR 0033).
+        let mut card = (!self.plain).then(|| Card::open(self.gfx, intuition, self.shown, 0, true)).flatten();
+        if let Some(card) = &mut card {
+            (card.estimate.paint_fields, card.estimate.after_rows) = paint_fields();
+        }
+        self.stamp(b"start: card open at %ld ms\n\0");
+        if !self.bring_season(card.as_mut()) {
+            drop(card);
+            drop(display);
+            say(b"HiraHira cannot read HiraHira.dat.\n\0");
+            return RETURN_FAIL;
+        }
+        self.find_extras();
+        self.stamp(b"start: season read, extras found at %ld ms\n\0");
+        memory_report(b"chip free with the screen and the card %ld, largest %ld\n\0");
+        // `Display::open` has made the copper program with black colours: now the season's, at
+        // level 0, all the washi.
         self.load_colours();
         self.colours.dirty = true;
         self.stats.copper_wrong = display.copper_mismatches(&self.colours.program);
-        self.paint(&mut display);
-        // The first frame ready in both buffers before showing the screen, still dark; then it
-        // fades in.
+        self.paint(&mut display, card.as_mut());
+        // The first frame ready in both buffers before showing the screen, still the washi; then
+        // it fades in.
         for _ in 0..2 {
             display.wait_safe();
             self.draw(&mut display);
             self.flush_colours(&mut display);
             display.swap();
         }
-        if display.show().is_err() {
+        self.stamp(b"start: painted and drawn at %ld ms\n\0");
+        if let Some(card) = &mut card {
+            card.finish();
+        }
+        drop(card);
+        let shown = display.show();
+        self.stamp(b"start: shown at %ld ms\n\0");
+        if shown.is_err() {
             drop(display);
             say(b"HiraHira cannot find its bitplanes in the copper lists of the system.\n\0");
             return RETURN_FAIL;
@@ -1628,6 +1779,11 @@ impl World {
         self.timer.map_or(0, |timer| timer.read_e_clock().0)
     }
 
+    /// The time, in ms from the EClock's start, on the emulator's console with `format`.
+    fn stamp(&self, format: &'static [u8]) {
+        debug::print(format, &[self.micros(self.eclock()) / 1000]);
+    }
+
     fn micros(&self, ticks: u32) -> u32 {
         micros(ticks, self.timer.map_or(709_379, |timer| timer.read_e_clock().1))
     }
@@ -1638,7 +1794,7 @@ impl World {
     /// under the field and under the ema into the game's Chip RAM; of the chunky only the part under
     /// the debug panel is kept. The veil is the average colour of the painting under the field, one
     /// pixel in four, taken while the rows go by.
-    fn paint(&mut self, display: &mut Display) {
+    fn paint(&mut self, display: &mut Display, mut card: Option<&mut Card>) {
         // SAFETY: season `shown` is in the block, brought by `bring_season`, and nothing else
         // arrives in the block until `start`, at the end, when its bytes are no longer needed.
         let season = unsafe { self.loader.season() };
@@ -1659,6 +1815,7 @@ impl World {
         let mut sums = [0_u32; 3];
         let mut count = 0_u32;
         let _ = unpack_rows(painting.packed, buffer, SCREEN, |row, pixels| {
+            painted(card.as_deref_mut(), row);
             planes.write(pixels, SCREEN, (0, row), SCREEN_WORDS, 1);
             Under::keep(under, row, pixels);
             if (field_y..field_y + field::HEIGHT).contains(&row) && (row - field_y) % 4 == 0 {
@@ -1736,7 +1893,8 @@ impl World {
         if let Some(sheet) = Sheet::parse(assets::digits()) {
             let _ = unpack(sheet.packed, self.digits.bytes());
         }
-        self.capture(&painting);
+        pulse(&mut card);
+        self.capture(&painting, &mut card);
         // The block is free: the coming season arrives while the game runs.
         let next = look::painting(self.start.after(self.game.seasons_passed().saturating_add(1)));
         self.loader.start(next);
@@ -1940,7 +2098,46 @@ impl World {
 
     /// Season `shown` in the block, read if needed, and the head of its painting in the colours.
     /// False if it cannot be read.
-    fn bring_season(&mut self) -> bool {
+    fn bring_season(&mut self, card: Option<&mut Card>) -> bool {
+        if let Some(card) = card {
+            let from = card.estimate.fields;
+            // When the pieces arrived, and how many bytes then: from the second, the speed of the
+            // disk, without the wait for the first bytes; the rest arrives in one packet, at that
+            // speed.
+            let mut pieces: [Option<(u32, u32)>; 2] = [None; 2];
+            loop {
+                match self.loader.arrived(self.shown) {
+                    Ok(true) => break,
+                    Ok(false) => {
+                        let (arrived, total) = self.loader.progress();
+                        let now = card.estimate.fields;
+                        match pieces {
+                            [None, _] if arrived > 0 => pieces[0] = Some((now, arrived)),
+                            [Some((_, first)), None] if arrived > first => pieces[1] = Some((now, arrived)),
+                            _ => {}
+                        }
+                        if let [Some((at, first)), Some((then, second))] = pieces {
+                            let rate = (second - first, (then - at).max(1));
+                            card.estimate.rate = Some(rate);
+                            let guess = second + (now - then) * rate.0 / rate.1;
+                            let guess = guess.min(total - 1);
+                            card.estimate.read = (guess, total - guess);
+                        } else {
+                            card.estimate.read = (arrived, total - arrived);
+                        }
+                        self.gfx.wait_tof();
+                        card.tick(card.estimate.progress());
+                    }
+                    Err(_) => return false,
+                }
+            }
+            let (arrived, _) = self.loader.progress();
+            card.estimate.read = (arrived, 0);
+            debug::print(
+                b"card: read %ld bytes in %ld fields\n\0",
+                &[arrived, card.estimate.fields.saturating_sub(from)],
+            );
+        }
         let Ok(season) = self.loader.wait(self.shown) else {
             return false;
         };
@@ -2066,7 +2263,7 @@ impl World {
 
     /// The painting's colours and what the game derives from the season: the flowers colour by
     /// colour for the sprites, the tones of each kind, the light and the veil for the bloom.
-    fn capture(&mut self, painting: &Painting) {
+    fn capture(&mut self, painting: &Painting, card: &mut Option<&mut Card>) {
         let canvas = self.canvas.get();
         let stride = canvas.stride;
         canvas.composed.fill(None);
@@ -2084,6 +2281,7 @@ impl World {
         canvas.usage = [[0; 64]; PLACES];
         canvas.open_usage = [[0; 64]; KINDS];
         for index in 0..PLACES * FRAMES {
+            pulse(card);
             let (place, frame) = (index % PLACES, index / PLACES);
             let indexed = Indexed::of(cell(place, frame), stride);
             indexed.count(&mut canvas.usage[place]);
@@ -2096,6 +2294,7 @@ impl World {
         // order that does not matter.
         for pivot in 0..PLACES {
             for satellite in pivot + 1..PLACES {
+                pulse(card);
                 let mut usage = canvas.usage[pivot];
                 for (count, more) in usage.iter_mut().zip(&canvas.usage[satellite]) {
                     *count += more;
@@ -2112,9 +2311,12 @@ impl World {
         canvas.bank_for = None;
         canvas.flowers = [None; 2];
         self.bloom = None;
+        pulse(card);
         self.build_cookies(0..BLOSSOMS + 1);
+        pulse(card);
         self.build_squares();
         self.build_digits();
+        pulse(card);
         // The colours: the fixed ones, and the band sets in the copper.
         for (index, rgb) in self.colours.screen.iter_mut().take(FIXED).enumerate() {
             *rgb = painting.fixed(index);
@@ -2139,10 +2341,13 @@ impl World {
                 all[copper::colour_of(slot, index)] = painting.colour(set, index);
             }
         }
-        colours.palette.fill(&all, level);
+        colours.palette.fill(&all, level, colours.veil);
+        let light = Veil::new(colours.veil, level);
         for set in 0..copper::SETS {
             for index in 0..copper::GROUP {
-                colours.program.set(Colour::Painting { set, index }, dim(painting.colour(set, index), level));
+                colours
+                    .program
+                    .set(Colour::Painting { set, index }, light.apply(painting.colour(set, index)));
             }
         }
         colours.copper_colours(true);
@@ -2162,7 +2367,11 @@ impl World {
             display.recolour(&self.colours.program, true);
             self.colours.copper = false;
         }
-        if self.colours.loads > 0 {
+        // Where `LoadRGB32` remakes the system lists, as with AROS, for a field the screen shows
+        // one colour alone, grey in a fade to the washi: in a fade only the copper changes
+        // the colours, and the system palette follows at its ends.
+        let fading = display.remakes() && !matches!(self.colours.level, 0 | 16);
+        if self.colours.loads > 0 && !fading {
             display.load(&self.colours.palette);
             self.colours.loads -= 1;
         }
@@ -2404,7 +2613,9 @@ impl World {
             self.target = look::painting(self.start.after(self.game.seasons_passed()));
             if self.fade == Fade::Still && self.target != self.shown {
                 paula::calm(false);
+                self.colours.veil = card::WASHI[self.target % 4];
                 self.fade = Fade::Out(0);
+                self.stamp(b"change: fade out from %ld ms\n\0");
             }
         }
         let demo = self.demo.as_mut()?;
@@ -2442,13 +2653,42 @@ impl World {
             }
             Fade::Out(_) => {
                 self.shown = self.target;
+                self.stamp(b"change: faded out at %ld ms\n\0");
+                // The system palette all washi, before a screen opens over it.
+                self.colours.level = 0;
+                self.load_colours();
+                display.load(&self.colours.palette);
                 // The season is read and painted with the system.
                 self.release_bare(display);
-                if !self.bring_season() {
+                // The card of the new season, in front while it is read and painted, if that takes
+                // long enough to be worth it: not on the 68030, where the season has arrived and
+                // is painted in under 2 s. Without it, or without Chip RAM for it, the washi alone.
+                let (rows, after) = paint_fields();
+                let long =
+                    rows + after >= CARD_FIELDS || !matches!(self.loader.arrived(self.shown), Ok(true));
+                let mut card = (!self.plain && long)
+                    .then(|| Card::open(self.gfx, display.intuition(), self.shown, 1 + self.shown % 4, false))
+                    .flatten();
+                if let Some(card) = &mut card {
+                    (card.estimate.paint_fields, card.estimate.after_rows) = (rows, after);
+                }
+                self.stamp(b"change: card open at %ld ms\n\0");
+                if !self.bring_season(card.as_mut()) {
                     self.unreadable = true;
                     return;
                 }
-                self.paint(display);
+                self.paint(display, card.as_mut());
+                self.stamp(b"change: work done at %ld ms\n\0");
+                if let Some(mut card) = card {
+                    card.finish();
+                    // Closed before the screen comes back to the front: closing it remakes the
+                    // system's lists, and the places for the buffers with them.
+                    drop(card);
+                    if display.show().is_err() {
+                        debug::print(b"change: the screen came back without its copper\n\0", &[]);
+                    }
+                }
+                self.stamp(b"change: painted at %ld ms\n\0");
                 // The new painting is in both buffers, with nothing on top.
                 let canvas = self.canvas.get();
                 canvas.drawn.repaint();
@@ -2459,13 +2699,17 @@ impl World {
                 Fade::Dark(0)
             }
             Fade::Dark(frame) if frame < 2 => Fade::Dark(frame + 1),
-            Fade::Dark(_) => Fade::In(0),
+            Fade::Dark(_) => {
+                self.stamp(b"change: fade in from %ld ms\n\0");
+                Fade::In(0)
+            }
             Fade::In(frame) if frame < FADE_FRAMES => {
                 self.colours.level = ((frame + 1) * 16 / FADE_FRAMES).min(16);
                 self.colours.dirty = true;
                 Fade::In(frame + 1)
             }
             Fade::In(_) => {
+                self.stamp(b"change: faded in at %ld ms\n\0");
                 if self.target == self.shown {
                     paula::calm(true);
                     Fade::Still
@@ -2476,21 +2720,26 @@ impl World {
         };
     }
 
-    /// A tick of the bloom: its time, and the petals when the charge ends.
+    /// A tick of the bloom: its time, the core's from the start of the gust, and the petals of the
+    /// cells that burst.
     fn bloom_tick(&mut self) {
+        if self.bloom.is_none() {
+            return;
+        }
         let gust = self.gust();
+        let elapsed = self.game.progress().elapsed;
         let Some(run) = &mut self.bloom else {
             return;
         };
-        run.ticks = run.ticks.saturating_add(1).min(run.total);
-        let (ticks, total) = run.timeline();
-        let charged = run.ready && ticks >= total * 10 / 36;
-        if !charged || run.petals_done || Some(run.gust) != gust {
+        if Some(run.gust) != gust {
+            // The gust is over: the colours still fade towards the veil.
+            run.ticks = run.ticks.saturating_add(1).min(run.total);
             return;
         }
-        run.petals_done = true;
-        let run = *run;
-        self.blow_petals(&run);
+        run.ticks = elapsed.min(run.total);
+        if run.step != Step::Scan && run.ticks >= run.petals_until {
+            self.blow_petals();
+        }
     }
 
     /// The gust or wave in progress in the core, if any.
@@ -2498,33 +2747,67 @@ impl World {
         matches!(self.game.phase(), Phase::Clearing(_) | Phase::Sweeping).then_some(self.gusts)
     }
 
-    /// The petals of a bloom: of the kind with the most cells, a few per cell, with its colours on
-    /// sprite 6.
-    fn blow_petals(&mut self, run: &BloomRun) {
+    /// Which cells of a bloom let go of petals, and how many: of the kind with the most cells, two
+    /// per cell, one if there are many cells, and with many more cells only some, evenly, so
+    /// that they are never more than [`petals::MAX`].
+    fn choose_petals(run: &mut BloomRun) {
         let Some(most) = (0..KINDS).filter(|&kind| run.counts[kind] > 0).max_by_key(|&kind| run.counts[kind])
         else {
             return;
         };
         let cells = usize::from(run.counts[most]);
-        let kind = if most == PLACES { Kind::Frost } else { Kind::Blossom(u8::try_from(most).unwrap_or(0)) };
-        let (channel, recoloured) = self.petals.claim(kind);
-        let canvas = self.canvas.get();
-        if recoloured {
-            let first = SPARE + single_colours(petals::CHANNELS[channel]) - copper::SPRITE_FIRST;
-            let [light, body, shadow] = canvas.tones[most];
-            for (offset, tone) in [body, light, shadow].into_iter().enumerate() {
-                self.colours.sprites[first + offset] = canvas.shifted[usize::from(tone) + 1];
-            }
-            self.colours.copper = true;
-            self.petal_wait = 4;
-        }
-        // Two petals per cell, one if there are many cells.
-        let each = if cells * 2 <= petals::MAX { 2 } else { 1 };
-        let stride = (cells * each).div_ceil(petals::MAX).max(1);
+        let each: u8 = if cells * 2 <= petals::MAX { 2 } else { 1 };
+        let stride = (cells * usize::from(each)).div_ceil(petals::MAX).max(1);
         let wanted = u8::try_from(most + 1).unwrap_or(0);
-        let cells = run.kinds.iter().enumerate().filter(|(_, kind)| **kind == wanted).map(|(index, _)| index);
-        for index in cells.step_by(stride) {
+        let chosen =
+            run.kinds.iter().enumerate().filter(|(_, kind)| **kind == wanted).map(|(index, _)| index);
+        for index in chosen.step_by(stride) {
+            run.petals[index] = each;
+        }
+    }
+
+    /// The petals of the cells of the bloom that burst since the last time, following the cascade,
+    /// on sprite 6 with the colours of the kind with the most cells, given at the first.
+    fn blow_petals(&mut self) {
+        let Some(run) = &mut self.bloom else {
+            return;
+        };
+        let (from, to) = (run.petals_until, run.ticks);
+        run.petals_until = to + 1;
+        let channel = if let Some(channel) = run.channel {
+            channel
+        } else {
+            let Some(most) =
+                (0..KINDS).filter(|&kind| run.counts[kind] > 0).max_by_key(|&kind| run.counts[kind])
+            else {
+                return;
+            };
+            let kind =
+                if most == PLACES { Kind::Frost } else { Kind::Blossom(u8::try_from(most).unwrap_or(0)) };
+            let (channel, recoloured) = self.petals.claim(kind);
+            if recoloured {
+                let canvas = self.canvas.get();
+                let first = SPARE + single_colours(petals::CHANNELS[channel]) - copper::SPRITE_FIRST;
+                let [light, body, shadow] = canvas.tones[most];
+                for (offset, tone) in [body, light, shadow].into_iter().enumerate() {
+                    self.colours.sprites[first + offset] = canvas.shifted[usize::from(tone) + 1];
+                }
+                self.colours.copper = true;
+                self.petal_wait = 4;
+            }
+            run.channel = Some(channel);
+            channel
+        };
+        let cascade = &self.canvas.get().cascade;
+        for (index, &each) in run.petals.iter().enumerate().filter(|(_, each)| **each > 0) {
             let (row, column) = (index / COLUMNS, index % COLUMNS);
+            let Some(position) = position_of(index) else {
+                continue;
+            };
+            let start = cascade.burst(position).start;
+            if start < from || start > to {
+                continue;
+            }
             let centre = (
                 FIELD.x + i16::try_from(column).unwrap_or(0) * CELL_WIDTH + CELL_WIDTH / 2,
                 FIELD.y + i16::try_from(row).unwrap_or(0) * CELL_HEIGHT + CELL_HEIGHT / 2,
@@ -2533,6 +2816,33 @@ impl World {
                 self.petals.spawn(channel, centre);
             }
         }
+        self.stats.petals_most = self.stats.petals_most.max(self.petals.live());
+    }
+
+    /// How each core cell the wind carries away is drawn at this moment of the bloom: at rest
+    /// until the wind reaches it and the colours of the bloom are ready, lit up until it bursts,
+    /// then gone. Without a bloom of the gust in progress the gust's cells stay at rest.
+    fn winds(&self, gust: Option<u32>) -> [Wind; GAME_CELLS] {
+        let mut winds = [Wind::Rest; GAME_CELLS];
+        let Some(run) = self.bloom.as_ref().filter(|run| gust.is_some() && Some(run.gust) == gust) else {
+            return winds;
+        };
+        // Only the cells with a flower the wind carries away: the others are drawn as they are.
+        for (index, _) in run.kinds.iter().enumerate().filter(|(_, kind)| **kind > 0) {
+            let Some(position) = position_of(index) else {
+                continue;
+            };
+            let at = usize::from(position.row.index()) * COLUMNS + usize::from(position.column.index());
+            let burst = self.canvas.read().cascade.burst(position);
+            winds[at] = if run.ticks >= burst.start {
+                Wind::Gone
+            } else if run.ready && run.ticks >= burst.light {
+                Wind::Lit
+            } else {
+                Wind::Rest
+            };
+        }
+        winds
     }
 
     /// This frame's bloom: the previous one ends when no cell has its colours any more, one starts
@@ -2572,8 +2882,8 @@ impl World {
             return;
         };
         let canvas = self.canvas.get();
-        let shades =
-            run.start.map(|start| bloom::shade(start, canvas.light, canvas.veil, run.timeline(), run.chain));
+        let glow = run.glow(canvas.cascade.pace().charge);
+        let shades = run.start.map(|start| bloom::shade(start, canvas.light, canvas.veil, glow, run.chain));
         if shades != self.bloom_shown {
             for (&slot, &rgb) in bloom::SLOTS.iter().zip(&shades) {
                 self.colours.screen[slot] = rgb;
@@ -2604,6 +2914,25 @@ impl World {
                     u8::try_from(kind + 1).unwrap_or(0);
                 run.counts[kind] += 1;
             }
+            // When each cell lights up and bursts: a clear from where a flower arrived last, the
+            // wave from the top left.
+            let timing = self.game.rules().timing;
+            let canvas = self.canvas.get();
+            canvas.cascade = match phase {
+                Phase::Clearing(mask) => canvas.cells.origin(&mask).map_or_else(Cascade::default, |origin| {
+                    Cascade::clear(
+                        Position::all().filter(|position| mask.contains(*position)),
+                        origin,
+                        timing.clear_ticks,
+                    )
+                }),
+                _ => Cascade::sweep(timing.sweep_ticks, timing.clear_ticks),
+            };
+            run.last =
+                run.kinds.iter().enumerate().filter(|(_, kind)| **kind > 0).fold(0, |last, (index, _)| {
+                    position_of(index).map_or(last, |position| last.max(canvas.cascade.burst(position).start))
+                });
+            Self::choose_petals(run);
             run.step = Step::Map;
             return;
         }
@@ -2967,13 +3296,13 @@ impl World {
         }
         self.update_bloom();
         let gust = self.gust();
+        // The flowers the wind blows away, cell by cell as the cascade says.
+        let winds = self.winds(gust);
         let canvas = self.canvas.get();
-        // Until the bloom has its colours, the flowers the wind blows away stay as they are.
-        let unblown = gust.is_some() && self.bloom.is_none_or(|run| Some(run.gust) != gust || !run.ready);
         // The cell stacks straight from the game, without the sprite list: in the field, without
         // the pair, every sprite stays still in its cell. Only those that change are redone
         // ([`field::Cells`]).
-        if canvas.cells.update(&self.game, unblown, &mut canvas.frame_stacks, &mut canvas.unsettled) {
+        if canvas.cells.update(&self.game, &winds, &mut canvas.frame_stacks, &mut canvas.unsettled) {
             canvas.settled = false;
         }
         if !canvas.settled {
@@ -3125,6 +3454,10 @@ impl World {
             let shares = [total, percentile(rounds, 500), percentile(rounds, 900), slow * 1000 / total.max(1)];
             debug::print(name, &shares);
         }
+        debug::print(
+            b"petals: most in flight %ld\n\0",
+            &[u32::try_from(stats.petals_most).unwrap_or(u32::MAX)],
+        );
         debug::print(
             b"sway: frames unpacked %ld, flowers shown swaying %ld; pieces of the pair without a chain %ld\n\0",
             &[canvas.swaying.unpacked, canvas.swaying.shown, canvas.direct],

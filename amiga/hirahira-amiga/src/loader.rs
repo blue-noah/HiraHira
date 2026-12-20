@@ -167,7 +167,15 @@ pub struct Loader {
     /// The season in the block, or on its way, and whether all of it has arrived.
     season: Option<usize>,
     ready: bool,
+    /// How many of its bytes have arrived: two pieces first ([`PIECES`]), from whose arrivals the
+    /// loading card tells how fast the disk reads without the wait for the first bytes, then all
+    /// the rest with one packet, as fast as one read of the whole: smaller pieces cost a turn of
+    /// the floppy each.
+    arrived: u32,
 }
+
+/// The bytes of the first two pieces of a season: under a second each from a floppy.
+const PIECES: [u32; 2] = [8 * 1024, 16 * 1024];
 
 /// Why the seasons cannot be read.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -189,7 +197,7 @@ impl Loader {
         if buffer.is_null() {
             return Err(Problem::Open);
         }
-        Ok(Self { reader, extras: None, buffer, size, season: None, ready: false })
+        Ok(Self { reader, extras: None, buffer, size, season: None, ready: false, arrived: 0 })
     }
 
     /// Looks for the extras of the second disk ([`crate::extras`]), with `images` bytes of Chip
@@ -221,6 +229,30 @@ impl Loader {
         Ok(self.bytes())
     }
 
+    /// Whether season `season` has all arrived, reading it if it is not on its way: false while it
+    /// arrives, without waiting.
+    ///
+    /// # Errors
+    ///
+    /// [`Problem::Read`] if it cannot be read.
+    pub fn arrived(&mut self, season: usize) -> Result<bool, Problem> {
+        if self.season != Some(season) {
+            self.finish();
+            self.start(season);
+        }
+        self.poll();
+        if !self.ready && self.reader.step() == Step::Idle {
+            return Err(Problem::Read);
+        }
+        Ok(self.ready)
+    }
+
+    /// The bytes of the season on its way that have arrived, and how many it has.
+    #[must_use]
+    pub fn progress(&self) -> (u32, u32) {
+        (self.arrived, self.season.map_or(0, assets::season_bytes))
+    }
+
     /// True if a packet is in flight, of the seasons or of the extras: until it comes back the
     /// game keeps the system, which reads ([`crate::bare`]).
     #[must_use]
@@ -235,6 +267,7 @@ impl Loader {
         }
         self.season = Some(season);
         self.ready = false;
+        self.arrived = 0;
         self.reader.seek(assets::season_offset(season));
     }
 
@@ -245,17 +278,43 @@ impl Loader {
         }
     }
 
-    /// After step `step` with result `result`: the read after the seek, or the season arrived.
+    /// The piece to read after `arrived` bytes of `total`: the two small ones, then the rest.
+    const fn piece(arrived: u32, total: u32) -> u32 {
+        let piece = if arrived == 0 {
+            PIECES[0]
+        } else if arrived == PIECES[0] {
+            PIECES[1]
+        } else {
+            total
+        };
+        if piece < total - arrived { piece } else { total - arrived }
+    }
+
+    /// After step `step` with result `result`: the pieces after the seek, one after the other, or
+    /// the season arrived.
     fn next(&mut self, (step, result): (Step, u32)) {
         let season = self.season.unwrap_or(0);
+        let total = assets::season_bytes(season);
+        let piece = Self::piece(self.arrived, total);
         match step {
-            Step::Seek if result != u32::MAX => {
-                // SAFETY: the block holds the largest season and is not read until it arrives.
-                unsafe { self.reader.read(self.buffer, assets::season_bytes(season)) };
+            Step::Seek if result != u32::MAX => self.read_piece(piece),
+            Step::Read if result == piece => {
+                self.arrived += piece;
+                if self.arrived == total {
+                    self.ready = true;
+                } else {
+                    self.read_piece(Self::piece(self.arrived, total));
+                }
             }
-            Step::Read if result == assets::season_bytes(season) => self.ready = true,
             _ => self.season = None,
         }
+    }
+
+    /// Reads the next `length` bytes of the season, after those arrived.
+    fn read_piece(&mut self, length: u32) {
+        // SAFETY: the block holds the largest season and is not read until it arrives; the piece
+        // ends inside the season.
+        unsafe { self.reader.read(self.buffer.add(self.arrived as usize), length) };
     }
 
     /// Waits for the packet in flight to come back, without starting anything else.

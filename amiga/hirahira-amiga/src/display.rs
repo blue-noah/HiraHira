@@ -54,12 +54,15 @@ impl Palette {
         Self { table: [0; 1 + COLOURS * 3 + 1] }
     }
 
-    /// All the colours, from RGB bytes, at `level` sixteenths (16: full).
-    pub fn fill(&mut self, rgb: &[[u8; 3]; COLOURS], level: u32) {
+    /// All the colours, from RGB bytes, at `level` sixteenths (16: full), the rest of the way
+    /// towards the washi `veil`.
+    pub fn fill(&mut self, rgb: &[[u8; 3]; COLOURS], level: u32, veil: [u8; 3]) {
         self.table[0] = u32::try_from(COLOURS).unwrap_or(0) << 16;
+        let light = crate::card::Veil::new(veil, level);
         for (slots, colour) in self.table[1..].as_chunks_mut::<3>().0.iter_mut().zip(rgb) {
-            for (slot, &byte) in slots.iter_mut().zip(colour) {
-                *slot = (u32::from(byte) * level.min(16) / 16) * 0x0101_0101;
+            let colour = light.apply(*colour);
+            for (slot, &byte) in slots.iter_mut().zip(&colour) {
+                *slot = u32::from(byte) * 0x0101_0101;
             }
         }
         self.table[1 + COLOURS * 3] = 0;
@@ -107,6 +110,9 @@ pub struct Display {
     queue: Option<Queue>,
     /// The keys held down: the game takes the machine only with none ([`crate::bare`]).
     held: crate::bare::Held,
+    /// True with the AROS ROM, where loading the palette remakes the system lists: for a field
+    /// the screen shows one colour alone.
+    remakes: bool,
 }
 
 /// A copper list of the system: where it starts, and its places.
@@ -307,6 +313,7 @@ impl Display {
             shown: false,
             banked: [u32::MAX; copper::BANKED_LINES / 32],
             queue: None,
+            remakes: crate::sys::exec::version() >= 50,
             held: crate::bare::Held::default(),
         };
         if !display.open_all(palette, program) {
@@ -886,6 +893,12 @@ impl Display {
         if self.sprites.is_none() || self.placed() { Ok(()) } else { Err(Problem::Copper) }
     }
 
+    /// Intuition, for the loading card in front of the screen ([`crate::card`]).
+    #[must_use]
+    pub const fn intuition(&self) -> Intuition {
+        self.intuition
+    }
+
     /// The BitMap of buffer `index`.
     #[must_use]
     pub fn bit_map(&self, index: usize) -> Ptr {
@@ -919,6 +932,13 @@ impl Display {
         // SAFETY: the screen is open and the palette ends with a zero.
         unsafe { self.gfx.load_rgb32(self.screen.add(offsets::SCREEN_VIEW_PORT), palette.as_ptr()) };
         self.keep();
+    }
+
+    /// True if loading the palette remakes the system lists, as with the AROS ROM, whose exec is
+    /// version 51.
+    #[must_use]
+    pub const fn remakes(&self) -> bool {
+        self.remakes
     }
 
     /// Waits until the back buffer is no longer on screen.

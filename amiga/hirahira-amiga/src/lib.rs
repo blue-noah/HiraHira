@@ -12,6 +12,14 @@ pub mod arguments;
 pub mod bare;
 pub mod blitter;
 pub mod bloom;
+pub mod card;
+/// The desktop game's files that the Amiga follows as they are.
+#[path = "../../../crates/hirahira_game/src"]
+pub mod game {
+    /// The cascade of a gust (ADR 0032): when each blossom lights up and bursts, the desktop's own
+    /// file with its tests.
+    pub mod cascade;
+}
 pub mod controls;
 pub mod copper;
 pub mod debug;

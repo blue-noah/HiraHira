@@ -280,6 +280,12 @@ impl Petals {
         }
     }
 
+    /// How many petals are in flight.
+    #[must_use]
+    pub const fn live(&self) -> usize {
+        self.live
+    }
+
     /// True if there are no petals in flight.
     #[must_use]
     pub const fn is_empty(&self) -> bool {
