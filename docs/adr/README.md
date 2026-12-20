@@ -37,3 +37,4 @@
 | [0033](0033-amiga-loading-card.md) | The Amiga shows a washi card while it loads and changes season |
 | [0034](0034-anonymous-play-statistics.md) | Anonymous play statistics, without cookies |
 | [0035](0035-amiga-service-ema.md) | The Amiga shows its measures on a washi service ema |
+| [0036](0036-amiga-hana-fubuki.md) | Hana-fubuki: the Amiga's loader, with its own theme from the first disk |
