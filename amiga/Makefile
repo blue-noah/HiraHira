@@ -9,7 +9,9 @@
 #                 Copperline; exits with 0 only if the fingerprint is the Mac's
 #   make rust-probe-patched  the same probe, with our patched llc (llvm-patches/)
 #   make game     builds the game, build/game/HiraHira, all in Rust with our llc, crunched: a stub
-#                 (hirahira-amiga/src/stub.s) unpacks it when it starts (CRUNCH=0: not crunched)
+#                 (hirahira-amiga/src/stub.s) unpacks it when it starts (CRUNCH=0: not crunched).
+#                 It fails if llc's assembly has an instruction that does not exist on an address
+#                 register with one as its destination (tools/check-asm.sh)
 #   make game-run starts it in Copperline; GAME_ARGS=DEMO makes it play by itself, and with
 #                 GAME_ARGS="DEMO WINTER" it starts in winter (or SPRING, SUMMER, AUTUMN)
 #   make game-demo  without a window: the demo plays the reference game and the game exits
@@ -168,6 +170,10 @@ GAME_CPU := M68020
 # The "large" code model: absolute 32-bit addresses for data (hirahira-amiga/game.ld).
 GAME_LLC_FLAGS := $(filter-out -mcpu=% -O%,$(LLC_FLAGS)) -O$(or $(filter 0 1 3,$(GAME_OPT_LEVEL)),2) \
 	-mcpu=$(GAME_CPU) -code-model=large
+# The same code as text, only for tools/check-asm.sh: an AND or an EXT on an address register does
+# not exist, and the encoder silently writes it on the data register with the same number, so
+# only the text shows it (llvm-patches/README.md, patch 0008). A second llc run costs about 2 s.
+GAME_LLC_ASM_FLAGS := $(filter-out -filetype=%,$(GAME_LLC_FLAGS)) -filetype=asm
 
 # The crunched executable (crates/hirahira_assets/src/amiga/crunch.rs): the stub, assembled on its
 # own and copied out as raw bytes, and the game packed with the LZ of the assets; the stub unpacks
@@ -196,6 +202,11 @@ game:
 		$$(ls -t $(GAME_RELEASE)/hirahira_amiga/*/out/*.rcgu.o.rcgu.bc | head -1)
 	"$(LLC)" $(GAME_LLC_FLAGS) -o $(GAME)/obj/builtins.o \
 		$$(ls -t $(GAME_RELEASE)/compiler_builtins/*/out/*.rcgu.bc | grep -v no-opt | head -1)
+	"$(LLC)" $(GAME_LLC_ASM_FLAGS) -o $(GAME)/obj/game.s \
+		$$(ls -t $(GAME_RELEASE)/hirahira_amiga/*/out/*.rcgu.o.rcgu.bc | head -1)
+	"$(LLC)" $(GAME_LLC_ASM_FLAGS) -o $(GAME)/obj/builtins.s \
+		$$(ls -t $(GAME_RELEASE)/compiler_builtins/*/out/*.rcgu.bc | grep -v no-opt | head -1)
+	tools/check-asm.sh $(GAME)/obj/game.s $(GAME)/obj/builtins.s
 	$(CONTAINER) build -q -t $(RUST_IMAGE) rust-probe
 	$(CONTAINER) run --rm $(CONTAINER_USER) -v "$(CURDIR):/work" -w /work $(RUST_IMAGE) sh -c '\
 		m68k-linux-gnu-as -m68020 -o $(GAME)/obj/call.o hirahira-amiga/src/call.s && \
