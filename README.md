@@ -32,7 +32,7 @@ You can play in the browser at <https://hirahira.keepcalm.fun/play>, with WebGPU
 ```sh
 cargo run --release -p hirahira              # play on macOS
 ./scripts/build-web.sh && python3 -m http.server -d web/dist 8080   # play in the browser, locally
-cargo run --release -p hirahira_render --example snapshot -- /tmp/frames   # frames as PNG; then width, height, season and blossoms
+cargo run --release -p hirahira_render --example snapshot -- /tmp/frames   # frames as PNG; then width, height, season, blossoms and one tick
 cargo run --release -p hirahira_render --example gallery -- /tmp/board.png   # all the vector images, large
 cargo run --release -p hirahira_render --example catalogue -- /tmp/catalogue  # the flowers of every season, in the field and enlarged
 cargo run --release -p hirahira_render --example menu -- /tmp/menu       # the menu in every season, and with two test arenas
