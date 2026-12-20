@@ -28,7 +28,7 @@ The writing of the site from the catalogue had brought back five scientific name
 | botan | 牡丹 | tree peony | *Paeonia* × *suffruticosa* | April – May | **corrected** (×): WCVP | ok | ok | ok: crimson double |
 | asebi | 馬酔木 | Japanese andromeda | *Pieris japonica* | March – May | ok | ok: ja.wikipedia 3–5月 | ok | ok: white urns on a hanging cluster |
 | sakura | 桜 | Somei-yoshino cherry | *Prunus* × *yedoensis* ‘Somei-yoshino’ | late March – April | **corrected** (cultivar added): WCVP, WFO, YList | ok: JMA 24 March Tokyo, 26 March Kyoto | ok | **redrawn**: paler petals, rosy centre and stamens, see the pictures |
-| fuji | 藤 | wisteria | *Wisteria floribunda* | April – May | ok | ok: JMA のだふじ 19 April Tokyo, 18 April Kyoto | ok | ok: hanging raceme |
+| fuji | 藤 | wisteria | *Wisteria floribunda* | April – May | ok | ok: JMA のだふじ 19 April Tokyo, 18 April Kyoto | ok | **redrawn**: pea-shaped florets, see the pictures |
 | himawari | 向日葵 | sunflower | *Helianthus annuus* | July – September | ok | ok | ok | ok |
 | ajisai | 紫陽花 | hydrangea | *Hydrangea macrophylla* | June – July | ok | ok: JMA, 2026 Tokyo 1 June, Kyoto 28 May | ok | ok: florets of four sepals, blue |
 | sarusuberi | 百日紅 | crape myrtle | *Lagerstroemia indica* | July – September | ok | ok | ok | ok: upright panicle of crinkled flowers |
@@ -99,7 +99,7 @@ Every other claim of the descriptions was reread against the sources in `docs/fl
 
 ## The pictures
 
-No rig had a clear factual error. What a closer look found was first written down as proposals; on 19 December 2026 the ones on sakura, suisen and hagi were carried out on the rigs, as botanical corrections that keep the brush strokes, the outline and the proportions. The site's pictures (`make site`) and the Amiga sheets, banks and sway frames (`make assets`) were made again from the new rigs.
+No rig had a clear factual error. What a closer look found was first written down as proposals; on 19 December 2026 the ones on sakura, suisen, hagi and fuji were carried out on the rigs, as botanical corrections that keep the brush strokes, the outline and the proportions. The site's pictures (`make site`) and the Amiga sheets, banks and sway frames (`make assets`) were made again from the new rigs.
 
 - **sakura: done.** Somei-yoshino opens pale pink and turns almost white at full bloom (ja.wikipedia: 「咲き始めは淡紅色で、満開になると白色に近づく」 and 「萼筒は紅色」, `https://ja.wikipedia.org/wiki/ソメイヨシノ`); before the petals fall, their base, the stamens and the pistil redden (Weathernews, after 勝木俊雄『桜の科学』: 「開花後のソメイヨシノの花弁の色は白に近く淡紅色です。ところが、散る間際になると、花弁や雄しべ、雌しべの基部(花の中心部)が赤くなってきます」, `https://weathernews.jp/news/202504/020135/`). The rig was a clear pink, with the stamens in the petals' colour.
   - The petals now fade from a rosy base to an almost white tip (`[255, 244, 247]` instead of `[255, 206, 226]`), and their body is a little lighter and less saturated (`[230, 162, 188]` instead of `[232, 152, 186]`).
@@ -108,7 +108,11 @@ No rig had a clear factual error. What a closer look found was first written dow
 - **suisen: done.** The corona of the Japanese suisen is a deep yellow cup (Britannica on Kotobank: 「濃黄色の杯形の副花冠」, `https://kotobank.jp/word/スイセン-753248`); the rig had an orange dot inside a yellow-orange corona. The corona is now deep yellow (`[248, 200, 24]` in its body) and its inside a darker golden yellow instead of orange. The six white tepals were already right (「白色の花被片は6枚」) and are unchanged.
 - **shūmeigiku.** If one day the white slot takes another autumn flower, the true shūmeigiku could be drawn: double, with 20 or more narrow rosy purple sepals. Today it would leave the white family.
 - **hagi: done.** The leaves were drawn single and round and mostly hidden behind the flowers; the hagi has leaves of three leaflets (ja.wikipedia: 「葉は3出複葉」, `https://ja.wikipedia.org/wiki/ハギ`), broadly elliptic (botanic.jp on ヤマハギ: 「小葉は広楕円形から広卵形」, `https://botanic.jp/plants-ya/yahagi.htm`). The five round leaves became three trifoliate leaves, each with a larger terminal leaflet between two lateral ones, on stalks that reach into the space under the arch, so that they show at the size of a cell too. The Amiga's simplified hagi (`small` in the `amiga` example of `hirahira_render`) has a trifoliate leaf instead of its two round ones.
-- **fuji.** The florets are drawn as small fans; the real ones are the pea flowers of the legume family. A stylisation, legible as wisteria.
+- **fuji: done.** The florets were drawn as small fans; the real ones are the pea flowers of the legume family: a nearly round standard, heart-shaped at its base and with a slightly projecting tip, above the wings and the keel, which are about as long as each other (ja.wikipedia: 「旗弁（上側の立っている花弁）はほぼ円形をしており、径10 - 13 mm、先端がわずかに突き出しており、基部は心形となっていて」 and 「翼弁(側面にある花弁)は竜骨弁(下面のボート状で中に雄蕊や雌蘂を納める花弁)とほぼ長さが同じ」, `https://ja.wikipedia.org/wiki/フジ_(植物)`). The raceme hangs and opens from its base towards the tip (「開花はその花序のつけ根側から先端に向かって咲いていく」).
+  - A new petal shape, `Shape::Pea`, draws the floret from the front: the keel between the wings at the base, the waist of the standard's heart-shaped base, the round standard with its slight point at the tip.
+  - The florets stand upright on the hanging raceme, standard above and keel below, so the petal's gradient puts the darker violet on the keel and wings and the lighter one on the standard; the side florets lean their keels outwards. The raceme keeps its seven knots of three florets, its taper and its colours; the small floret at its tip is now a closed bud.
+  - The Amiga's simplified wisteria has the same florets, in its five larger knots.
+  - In its own commit, so that it can be dropped if the florets do not read well at the small sizes.
 - **The title screen** (ADR 0028) puts a lotus bud on a lily pad: in nature the lotus raises its own round leaves above the water, and the floating pads are those of the water lily. It is not part of the catalogue.
 
 ## Not verified
@@ -117,4 +121,4 @@ No rig had a clear factual error. What a closer look found was first written dow
 - The end of the ryū no tama period, February: only gardeners' sites say the seeds stay blue through the winter.
 - The English names of the catalogue were not compared with an authority on common names: they were checked to be attested and to name the right plant.
 - The pictures were compared with the botanical descriptions of the sources, not with photographs side by side.
-- The title-screen remark and the pea flowers of the wisteria are general botany, written without a source: they change nothing.
+- The title-screen remark is general botany, written without a source: it changes nothing.
