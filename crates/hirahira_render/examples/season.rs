@@ -1,4 +1,4 @@
-//! Plays the automatic game of `snapshot`, with the season changing at every chain, and saves as
+//! Plays the automatic game of `autoplay`, with the season changing at every chain, and saves as
 //! PNG the frames of the first season changes: the wave of wind that transforms the blossoms (ADR 0018).
 //!
 //! `cargo run --release -p hirahira_render --example season -- <folder> [width height changes]`
