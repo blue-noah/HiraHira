@@ -31,6 +31,7 @@ pub mod motion;
 pub mod petals;
 pub mod planar;
 pub mod question;
+pub mod service;
 pub mod sound;
 pub mod sprites;
 pub mod sway;

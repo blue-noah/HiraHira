@@ -1,5 +1,6 @@
-//! The assets: in the executable only the score digits, packed ([`crate::unpack`]), and the card
-//! of the question before quitting, written at compile time with the fonts ([`question::card`]);
+//! The assets: in the executable only the score digits, packed ([`crate::unpack`]), the card
+//! of the question before quitting, written at compile time with the fonts ([`question::card`]),
+//! and the words of the service ema ([`crate::service`]);
 //! the sounds are on the second disk ([`crate::extras`]);
 //! those of the seasons, the garden paintings with the kakejiku and ema already painted in, the
 //! flower sheets and the flowers for the sprites with their banks, are in `HiraHira.dat`, next to
@@ -50,6 +51,14 @@ static CARD: [u8; question::PACKED] = question::packed_card(&question::Font::new
     include_bytes!("../../../assets/build/amiga/font-18.planes"),
     include_bytes!("../../../assets/build/amiga/font-18.metrics"),
 ));
+
+asset!(SERVICE, "service.hhe");
+
+/// The words and figures of the service ema ([`crate::service`]).
+#[must_use]
+pub fn service() -> &'static [u8] {
+    &SERVICE
+}
 
 /// The sizes of the parts of each season in `HiraHira.dat`, in their order: the painting, the
 /// flower sheet, the flowers for the sprites.

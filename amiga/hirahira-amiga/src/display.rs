@@ -103,9 +103,8 @@ pub struct Display {
     old_shown: bool,
     /// True after [`Display::show`].
     shown: bool,
-    /// The field rows, from the first of the ViewPort, in which the copper loads colours into
-    /// another bank: there the debug bar does not write `COLOR00`.
-    banked: [u32; copper::BANKED_LINES / 32],
+    /// The chains copied into Chip RAM since [`Display::take_copies`], for the service ema.
+    copies: u32,
     /// The blit queue of the frame: [`Display::swap`] waits for it.
     queue: Option<Queue>,
     /// The keys held down: the game takes the machine only with none ([`crate::bare`]).
@@ -126,12 +125,6 @@ struct SystemList {
 const SYSTEM_MAX_INSTRUCTIONS: usize = 4096;
 /// How far a system pointer can be from the plane: two interleaved rows.
 const SYSTEM_REACH: u32 = 2 * WIDTH / 8 * DEPTH;
-
-/// The rows before the ViewPort in which the system list loads the colours.
-const SYSTEM_LOADS: u16 = 16;
-/// The copper instructions per row, at most, with 6 hires planes: an underestimate, so that the
-/// rows of the loads are more.
-const MOVES_PER_LINE: u16 = 12;
 
 /// The empty pointer from before `pointerclass`: control, one transparent row and end, in Chip
 /// RAM.
@@ -311,7 +304,7 @@ impl Display {
             shown_list: 0,
             old_shown: false,
             shown: false,
-            banked: [u32::MAX; copper::BANKED_LINES / 32],
+            copies: 0,
             queue: None,
             remakes: crate::sys::exec::version() >= 50,
             held: crate::bare::Held::default(),
@@ -609,41 +602,6 @@ impl Display {
             unsafe { copins.write_volatile(u16::try_from(value).unwrap_or(0)) };
         }
         sprites.current = back;
-        if !values_only {
-            self.banked = program.banked_lines(MOVES_PER_LINE);
-        }
-    }
-
-    /// The debug bar: writes `rgb`, 12-bit `0RGB`, into `COLOR00`, as soon as the copper is not
-    /// loading colours into another bank, which would change another colour. The system list puts
-    /// the real colour back at the top of every field.
-    pub fn bar(&self, rgb: u16) {
-        // Without sprites there is neither our list nor the table of rows.
-        let Some(sprites) = &self.sprites else {
-            return;
-        };
-        let top = sprites.origin.v;
-        loop {
-            // SAFETY: VPOSR and VHPOSR can be read on any Amiga, without side effects.
-            let (high, low) = unsafe {
-                (
-                    core::ptr::read_volatile((CUSTOM + 4) as *const u16),
-                    core::ptr::read_volatile((CUSTOM + 6) as *const u16),
-                )
-            };
-            let line = (high & 1) << 8 | low >> 8;
-            let banked = match line.checked_sub(top) {
-                None => line + SYSTEM_LOADS >= top,
-                Some(line) => {
-                    self.banked.get(usize::from(line) / 32).is_none_or(|word| word >> (line % 32) & 1 == 1)
-                }
-            };
-            if !banked {
-                break;
-            }
-        }
-        // SAFETY: COLOR00, with bank 0 and LOCT off in this row.
-        unsafe { core::ptr::write_volatile((CUSTOM + 0x180) as *mut u16, rgb) };
     }
 
     /// The value of `FMODE` (`$1FC`) that the system writes in its copper lists, if it writes it:
@@ -695,6 +653,7 @@ impl Display {
                 Write::Full { .. } => {
                     // SAFETY: the variant is in our Chip RAM, CHAIN_WORDS words long.
                     unsafe { copy_chain(words, chain) };
+                    self.copies += 1;
                     (words as u32, sprites.dummy)
                 }
                 Write::Keep | Write::Empty | Write::Point { .. } => (words as u32, sprites.dummy),
@@ -723,11 +682,17 @@ impl Display {
         let Some(sprites) = &self.sprites else {
             return;
         };
+        self.copies += 1;
         #[allow(clippy::cast_ptr_alignment, reason = "AllocMem aligns to 8 bytes, the chains to 8")]
         let words = sprites.chain(index, Target::Variant(variant)).cast::<u16>();
         // SAFETY: the variant is in our Chip RAM, CHAIN_WORDS words long, and the DMA does not
         // read it in this field.
         unsafe { copy_chain(words, chain) };
+    }
+
+    /// The chains copied into Chip RAM since the last call.
+    pub fn take_copies(&mut self) -> u32 {
+        core::mem::take(&mut self.copies)
     }
 
     /// The lines the beam has left before the dummy row of the sprites, after which the chains no

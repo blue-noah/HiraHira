@@ -5,9 +5,8 @@
 //!
 //! The card is written at compile time with the font of the assets, and packed: the game unpacks
 //! it when the question is asked and puts it into the planes of the two buffers with the CPU, like
-//! the debug panel; when the answer is no, the
-//! painting below goes back in its place. While the game plays it costs nothing: only the check
-//! of a flag. Here are the keys, the layout and the card, without system calls, tested on the Mac.
+//! the service ema below it (`service.rs`); when the answer is no, the painting below goes back in
+//! its place. While the game plays it costs nothing: only the check of a flag. Here are the keys, the layout and the card, without system calls, tested on the Mac.
 
 /// The raw code of Q, which no longer turns the pair (`controls.rs`).
 pub const KEY: u16 = 0x10;
@@ -90,7 +89,7 @@ impl Question {
 pub const WIDTH: usize = 160;
 /// The card's height: even, so that its rims are two rows, one per field.
 pub const HEIGHT: usize = 72;
-/// The top left corner: below the ema and centred on it, below the debug panel, on a word.
+/// The top left corner: below the ema and centred on it, above the service ema, on a word.
 pub const CORNER: (usize, usize) = (432, 296);
 
 /// The fixed colours of the card: ink at 2/3 and the washi paper, the same in every band and
@@ -427,11 +426,10 @@ mod tests {
         assert!(x >= SILK.right(), "right of the kakejiku: the pair's sprites never pass over it");
         assert!(y >= EMA.bottom() && x + width <= SCREEN_WIDTH && y + height <= SCREEN_HEIGHT);
         assert_eq!(x + width / 2, EMA.x + EMA.width / 2, "centred under the ema");
-        let (panel_x, panel_y) = crate::debug::CORNER;
-        let below = y >= i16::try_from(panel_y + crate::debug::HEIGHT).unwrap();
+        let (tablet_x, tablet_y) = crate::service::CORNER;
         assert!(
-            below || x >= i16::try_from(panel_x + crate::debug::WIDTH).unwrap(),
-            "clear of the debug panel"
+            y + height <= i16::try_from(tablet_y).unwrap() && x == i16::try_from(tablet_x).unwrap(),
+            "above the service ema, aligned with it"
         );
     }
 
