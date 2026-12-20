@@ -118,6 +118,7 @@ hirahira_audio_server:
 	moveq	#0,%d2			| the channels off
 	moveq	#0,%d3			| the channels on
 	moveq	#1,%d0			| this channel's bit
+	moveq	#3,%d4			| the channels left
 2:	move.b	DMA(%a1),%d1
 	subq.b	#1,%d1
 	bne.s	3f
@@ -138,18 +139,16 @@ hirahira_audio_server:
 	clr.b	DMA(%a1)
 5:	lea	NOTE(%a1),%a1
 	add.w	%d0,%d0
-	cmp.w	#16,%d0
-	bne.s	2b
+	dbra	%d4,2b
 	tst.w	%d2
 	beq.s	6f
 	move.w	%d2,0x96(%a2)		| DMACON: off
 6:	move.l	BANK(%a0),%d4
 	lea	ENGINE(%a0),%a1
 	lea	0xA0(%a2),%a2		| AUD0LC
-	moveq	#1,%d0
-7:	move.w	%d2,%d1
-	and.w	%d0,%d1
-	beq.s	9f
+	moveq	#3,%d0			| the channels left
+7:	lsr.w	#1,%d2			| this channel's bit of the channels off
+	bcc.s	9f
 	cmp.b	#2,DMA(%a1)		| off because struck: its loop, its first period, silent
 	bne.s	9f
 	tst.w	WORDS(%a1)
@@ -174,9 +173,7 @@ hirahira_audio_server:
 13:	move.w	OUT+2(%a1),8(%a2)
 12:	lea	NOTE(%a1),%a1
 	lea	16(%a2),%a2
-	add.w	%d0,%d0
-	cmp.w	#16,%d0
-	bne.s	7b
+	dbra	%d0,7b
 	tst.w	%d3
 	beq.s	.Ldone
 	or.w	#0x8000,%d3
