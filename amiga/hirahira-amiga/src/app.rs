@@ -2798,19 +2798,19 @@ impl World {
             counts.split += u32::from(plan.len > 1);
             counts.mid_line += u32::from(plan.changes().iter().any(|change| change.at > 0));
         }
-        for (flower, placed) in placed.into_iter().enumerate() {
-            let placed = placed.map(|(corner, lines, half, flower_of)| {
+        // By reference: moved out of the array, the flowers went through the stack word by word.
+        for (flower, placed) in placed.iter().enumerate() {
+            if let Some((_, _, _, flower_of)) = placed {
                 // The merged bank has no sway frames: the open flower.
-                let flower_of = if fused { Flower { sway: 0, ..flower_of } } else { flower_of };
+                let flower_of = if fused { Flower { sway: 0, ..*flower_of } } else { *flower_of };
                 canvas.flower_image(flower, flower_of, fused, sheet);
-                (corner, lines, half)
-            });
+            }
+            let lines = placed.as_ref().map_or((0, 0), |(_, lines, _, _)| span(lines));
             for odd in [false, true] {
-                let placement = placed.as_ref().and_then(|(corner, lines, half)| {
+                let placement = placed.as_ref().and_then(|(corner, lines, half, _)| {
                     Placement::of(origin, *corner, lines.clone(), parity, odd)
                         .map(|piece| piece.shifted(*half))
                 });
-                let lines = placed.as_ref().map_or((0, 0), |(_, lines, _)| span(lines));
                 canvas.direct += u32::from(canvas.pair_write(flower, odd, placement.as_ref(), lines));
             }
         }
