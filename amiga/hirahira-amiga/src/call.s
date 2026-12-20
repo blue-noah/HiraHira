@@ -76,7 +76,8 @@ hirahira_read_eclock:
 | The c2p, from chunky to planes, like planar::convert in Rust: 16 pixels, one byte each, read as
 | four long words, become one word per plane. LLVM's m68k backend keeps the shift constants on
 | the stack and reloads their values on every loop; here they all sit in registers: a, b, c, d
-| in d0-d3, d4 as scratch, the masks in d5 and d6, the shift by 14 in d7.
+| in d0-d3, d4 as scratch, the masks in d5 and d6, the shift by 14 in d7, which the caller sets:
+| lsr.l with a register counts modulo 64, so the high word of d7 is free.
 
 | Swaps inside \x the bits of the mask \mask with those \shift places higher.
 	.macro	delta x, mask, shift
@@ -109,7 +110,6 @@ hirahira_read_eclock:
 	move.l	(%a0)+,%d3
 	move.l	#0x0000cccc,%d5
 	move.l	#0x00aa00aa,%d6
-	moveq	#14,%d7
 	delta	%d0, %d5, %d7
 	delta	%d0, %d6, #7
 	delta	%d1, %d5, %d7
@@ -133,6 +133,7 @@ hirahira_c2p16:
 	movem.l	%d2-%d7,-(%sp)		| 6 registers: 24 bytes
 	move.l	28(%sp),%a0		| pixels
 	move.l	32(%sp),%a1		| planes
+	moveq	#14,%d7
 	convert16
 	move.w	%d3,(%a1)+
 	move.w	%d1,(%a1)+
@@ -156,10 +157,12 @@ hirahira_c2p16:
 hirahira_c2p_row:
 	movem.l	%d2-%d7/%a2-%a6,-(%sp)	| 11 registers: 44 bytes
 	move.l	48(%sp),%a0		| pixels
-	move.l	52(%sp),%d0		| groups
+	move.l	52(%sp),%d7		| groups
 	move.l	56(%sp),%a6		| planes
-	move.l	%d0,-(%sp)		| the counter, on the stack: every register is in use
 	beq	2f
+	subq.l	#1,%d7			| the counter in the high word of d7, the shift by 14 in the low
+	swap	%d7
+	move.w	#14,%d7
 	movem.l	(%a6),%a1-%a6
 1:	convert16
 	move.w	%d3,(%a1)+
@@ -170,10 +173,9 @@ hirahira_c2p_row:
 	move.w	%d1,(%a4)+
 	move.w	%d2,(%a5)+
 	move.w	%d0,(%a6)+
-	subq.l	#1,(%sp)
-	bne	1b
-2:	addq.l	#4,%sp
-	movem.l	(%sp)+,%d2-%d7/%a2-%a6
+	sub.l	#0x10000,%d7
+	bcc	1b
+2:	movem.l	(%sp)+,%d2-%d7/%a2-%a6
 	rts
 
 | The blit queue, for QBlit of graphics.library. The node is a struct bltnode (18 bytes) followed
