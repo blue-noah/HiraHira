@@ -864,16 +864,19 @@ impl CanvasMemory {
             fill(core::ptr::addr_of_mut!((*memory).frame_stacks), Stack::EMPTY);
             core::ptr::addr_of_mut!((*memory).cells).write(field::Cells::NEW);
             core::ptr::addr_of_mut!((*memory).cascade).write(Cascade::default());
-            core::ptr::addr_of_mut!((*memory).drawn).write(Buffers::UNKNOWN);
-            core::ptr::addr_of_mut!((*memory).ema).write(Buffers::UNKNOWN);
+            // Buffers::UNKNOWN slot by slot: as one value it is a constant of 3.4 KB.
+            for buffer in 0..2 {
+                fill(core::ptr::addr_of_mut!((*memory).drawn.shown[buffer]), None);
+                fill(core::ptr::addr_of_mut!((*memory).ema.shown[buffer]), None);
+            }
             core::ptr::addr_of_mut!((*memory).ema_from).write(None);
             core::ptr::addr_of_mut!((*memory).bank_for).write(None);
             core::ptr::addr_of_mut!((*memory).flower_at).write([None; 2]);
             core::ptr::addr_of_mut!((*memory).swaying).write(Swaying::NONE);
             core::ptr::addr_of_mut!((*memory).frames_at).write(images.memory as u32);
             core::ptr::addr_of_mut!((*memory).flowers).write([None; 2]);
-            core::ptr::addr_of_mut!((*memory).plan).write(copper::Plan::EMPTY);
-            core::ptr::addr_of_mut!((*memory).written).write(copper::Plan::EMPTY);
+            copper::Plan::place(core::ptr::addr_of_mut!((*memory).plan));
+            copper::Plan::place(core::ptr::addr_of_mut!((*memory).written));
             core::ptr::addr_of_mut!((*memory).committed).write(false);
             core::ptr::addr_of_mut!((*memory).pending).write(PairWrite {
                 words: [(0, 0); PAIR_WORDS],
@@ -953,20 +956,24 @@ struct Colours {
 }
 
 impl Colours {
-    /// All black, at full light, to be loaded. A constant, copied from the data into the World:
-    /// built on the stack, with its 10 KB, it filled it almost entirely.
-    const NEW: Self = Self {
-        screen: [[0; 3]; 32],
-        sprites: [[0; 3]; copper::SPRITE_COUNT],
-        flowers: [[0; 3]; copper::FLOWER_COUNT],
-        level: 16,
-        veil: fubuki::WASHI[0],
-        program: Program::EMPTY,
-        palette: Palette::new(),
-        dirty: true,
-        copper: false,
-        loads: 2,
-    };
+    /// All black, at full light, to be loaded, written into `colours`, which is cleared: the
+    /// colours, the program ([`Program::EMPTY`] is all zeros) and the palette stay at zero, and
+    /// only the rest is written. A constant of 10 KB in the executable before.
+    ///
+    /// # Safety
+    ///
+    /// `colours` is valid for writing and cleared.
+    unsafe fn place(colours: *mut Self) {
+        use core::ptr::addr_of_mut;
+        // SAFETY: as the caller guarantees; zero is a valid value of every field not written.
+        unsafe {
+            addr_of_mut!((*colours).level).write(16);
+            addr_of_mut!((*colours).veil).write(fubuki::WASHI[0]);
+            addr_of_mut!((*colours).dirty).write(true);
+            addr_of_mut!((*colours).copper).write(false);
+            addr_of_mut!((*colours).loads).write(2);
+        }
+    }
 
     /// In the program, the colours that only the copper loads: the bloom, the sprite banks and, if
     /// `flowers`, those of the flowers.
@@ -1460,15 +1467,16 @@ struct Pieces {
     plain: bool,
 }
 
-/// Writes the World into `memory`, from `pieces`. Apart from `run`: the World, with its 10 KB of
-/// colours, is built on the stack before it is written, and here that room is given back before
-/// the game plays, which a stack of 16 KB needs.
+/// Writes the World into `memory`, from `pieces`, field by field: the colours, with their 10 KB,
+/// are mostly zeros, which the cleared memory already has ([`Colours::place`]). As one value the
+/// World was built on the stack first, and its colours were a 10 KB constant in the executable.
 ///
 /// # Safety
 ///
-/// `memory` is as large as a World, ours and not in use.
+/// `memory` is as large as a World, cleared, ours and not in use.
 #[inline(never)]
 unsafe fn place(memory: *mut World, pieces: Pieces) {
+    use core::ptr::addr_of_mut;
     let Pieces {
         gfx,
         timer,
@@ -1487,54 +1495,57 @@ unsafe fn place(memory: *mut World, pieces: Pieces) {
         plain,
     } = pieces;
     let shown = look::painting(start);
-    let world = World {
-        gfx,
-        timer,
-        game,
-        look: Look::new(),
-        pace: Pace::default(),
-        frames: Frames::default(),
-        controls: Controls::default(),
-        start,
-        shown,
-        target: shown,
-        fade: Fade::Still,
-        redraw: [true; 2],
-        colours: Colours::NEW,
-        under,
-        planar,
-        glyphs,
-        glyph,
-        sheet,
-        digits,
-        loader,
-        unreadable: false,
-        canvas,
-        stats: Stats::default(),
-        demo: demo.then(|| Demo { buttons: BUTTONS_SEED, ticks: 0, fingerprint: Fingerprint::new() }),
-        gusts: 0,
-        bloom: None,
-        bloom_shown: [[0; 3]; bloom::COUNT],
-        petals: Petals::NEW,
-        merged_wait: 0,
-        merges: Merges::default(),
-        petal_wait: 0,
-        prepared: None,
-        sprites_cost: 0,
-        field_count: 0,
-        deferred: false,
-        draw_rest: None,
-        nasty,
-        plain,
-        question: Question::default(),
-        debug: Overlay::NEW,
-        previous_begin: 0,
-        machine: machine(),
-        chip_free: exec::avail_mem(exec::MEMF_CHIP),
-        tablet: None,
-    };
-    // SAFETY: as the caller guarantees.
-    unsafe { memory.write(world) };
+    // SAFETY: as the caller guarantees; every field is written, the colours by `Colours::place`.
+    unsafe {
+        addr_of_mut!((*memory).gfx).write(gfx);
+        addr_of_mut!((*memory).timer).write(timer);
+        addr_of_mut!((*memory).game).write(game);
+        addr_of_mut!((*memory).look).write(Look::new());
+        addr_of_mut!((*memory).pace).write(Pace::default());
+        addr_of_mut!((*memory).frames).write(Frames::default());
+        addr_of_mut!((*memory).controls).write(Controls::default());
+        addr_of_mut!((*memory).start).write(start);
+        addr_of_mut!((*memory).shown).write(shown);
+        addr_of_mut!((*memory).target).write(shown);
+        addr_of_mut!((*memory).fade).write(Fade::Still);
+        addr_of_mut!((*memory).redraw).write([true; 2]);
+        Colours::place(addr_of_mut!((*memory).colours));
+        addr_of_mut!((*memory).under).write(under);
+        addr_of_mut!((*memory).planar).write(planar);
+        addr_of_mut!((*memory).glyphs).write(glyphs);
+        addr_of_mut!((*memory).glyph).write(glyph);
+        addr_of_mut!((*memory).sheet).write(sheet);
+        addr_of_mut!((*memory).digits).write(digits);
+        addr_of_mut!((*memory).loader).write(loader);
+        addr_of_mut!((*memory).unreadable).write(false);
+        addr_of_mut!((*memory).canvas).write(canvas);
+        addr_of_mut!((*memory).stats).write(Stats::default());
+        addr_of_mut!((*memory).demo).write(demo.then(|| Demo {
+            buttons: BUTTONS_SEED,
+            ticks: 0,
+            fingerprint: Fingerprint::new(),
+        }));
+        addr_of_mut!((*memory).gusts).write(0);
+        addr_of_mut!((*memory).bloom).write(None);
+        addr_of_mut!((*memory).bloom_shown).write([[0; 3]; bloom::COUNT]);
+        addr_of_mut!((*memory).petals).write(Petals::NEW);
+        addr_of_mut!((*memory).merged_wait).write(0);
+        addr_of_mut!((*memory).merges).write(Merges::default());
+        addr_of_mut!((*memory).petal_wait).write(0);
+        addr_of_mut!((*memory).prepared).write(None);
+        addr_of_mut!((*memory).sprites_cost).write(0);
+        addr_of_mut!((*memory).field_count).write(0);
+        addr_of_mut!((*memory).deferred).write(false);
+        addr_of_mut!((*memory).draw_rest).write(None);
+        addr_of_mut!((*memory).nasty).write(nasty);
+        addr_of_mut!((*memory).plain).write(plain);
+        addr_of_mut!((*memory).question).write(Question::default());
+        addr_of_mut!((*memory).debug).write(Overlay::NEW);
+        addr_of_mut!((*memory).previous_begin).write(0);
+        addr_of_mut!((*memory).machine).write(machine());
+        addr_of_mut!((*memory).chip_free).write(exec::avail_mem(exec::MEMF_CHIP));
+        addr_of_mut!((*memory).tablet).write(None);
+    }
 }
 
 /// The position in the core of visible cell `index`, counted from the top left as the stacks.

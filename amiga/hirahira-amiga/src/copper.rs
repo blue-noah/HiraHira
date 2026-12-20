@@ -247,6 +247,17 @@ impl Plan {
         blind: 0,
     };
 
+    /// Writes [`Plan::EMPTY`] into `plan`, which is cleared: only what is not zero. As one value it
+    /// is a constant of half a kilobyte, copied.
+    ///
+    /// # Safety
+    ///
+    /// `plan` is valid for writing and cleared.
+    pub const unsafe fn place(plan: *mut Self) {
+        // SAFETY: as the caller guarantees; zero is a valid value of every other field.
+        unsafe { core::ptr::addr_of_mut!((*plan).lines).write((1, 0)) };
+    }
+
     /// A single bank, `value`, in rows `lines`.
     #[must_use]
     pub const fn single(lines: (u16, u16), value: u16) -> Self {
@@ -1045,6 +1056,17 @@ mod tests {
 
     fn change(line: u16, at: u8, value: u16) -> Change {
         Change { line, at, value, limit: 600 }
+    }
+
+    #[test]
+    fn a_plan_placed_in_cleared_memory_is_the_empty_plan() {
+        let mut memory = core::mem::MaybeUninit::<Plan>::zeroed();
+        // SAFETY: cleared, as `place` wants; then every field has a value.
+        let plan = unsafe {
+            Plan::place(memory.as_mut_ptr());
+            memory.assume_init()
+        };
+        assert_eq!(plan, Plan::EMPTY);
     }
 
     #[test]
