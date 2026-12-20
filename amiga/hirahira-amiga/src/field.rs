@@ -136,8 +136,22 @@ const fn unblown(sprite: Sprite) -> Sprite {
     }
 }
 
+/// How a flower the wind carries away is drawn, in the cascade of its gust (ADR 0032): the same
+/// for the other cells, which it does not touch.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Wind {
+    /// Still at rest and in its own colours: the wind has not reached it yet, or the colours of
+    /// the bloom are not ready.
+    #[default]
+    Rest,
+    /// Lit up, in the colours of the bloom.
+    Lit,
+    /// Burst into petals: the painting shows through.
+    Gone,
+}
+
 /// The cells of the core's field, including those of the hidden row.
-const GAME_CELLS: usize = hirahira_core::COLUMNS as usize * hirahira_core::ROWS as usize;
+pub const GAME_CELLS: usize = hirahira_core::COLUMNS as usize * hirahira_core::ROWS as usize;
 
 const _: () = assert!(
     size_of::<Cell>() == 1 && size_of::<Board>() == GAME_CELLS && hirahira_core::COLUMNS as usize == COLUMNS
@@ -152,9 +166,9 @@ fn bytes(board: &Board) -> &[u8; GAME_CELLS] {
     unsafe { &*core::ptr::from_ref(board).cast::<[u8; GAME_CELLS]>() }
 }
 
-/// The stacks of the game's cells ([`crate::look::field_cells`] with [`stack_cell`], and with
-/// [`Stack::unblown`] until the bloom has its colours) kept in step: only those of the core cells
-/// that change and of the landing squares that move are rebuilt. On the stock A1200 reading the
+/// The stacks of the game's cells ([`crate::look::field_cells`] with [`stack_cell`], and the
+/// flowers the wind carries away as their [`Wind`] says) kept in step: only those of the core
+/// cells that change and of the landing squares that move are rebuilt. On the stock A1200 reading the
 /// game cell by cell cost 2 ms, and the cells changed in two draws out of three, often only for
 /// the squares that follow the pair.
 #[derive(Clone, Copy, Debug)]
@@ -166,8 +180,12 @@ pub struct Cells {
     /// The cells the wind carries away, if the phase has them, and whether it is the wave
     /// sweeping the field.
     wind: (Option<CellMask>, bool),
-    /// Whether the blown flowers stay at rest.
-    unblown: bool,
+    /// How each core cell the wind carries away is drawn.
+    winds: [Wind; GAME_CELLS],
+    /// When a flower last arrived in each core cell, in [`Cells::update`] calls that found the
+    /// field changed: the cell that completed a group is where a clear starts.
+    landed: [u32; GAME_CELLS],
+    changes: u32,
     /// The falling pair, and the landing squares that are seen: the core cell and the layer. The
     /// squares depend only on the pair and the field, and finding them cost as much as rebuilding
     /// a stack.
@@ -181,18 +199,20 @@ impl Cells {
         known: false,
         board: [0; GAME_CELLS],
         wind: (None, false),
-        unblown: false,
+        winds: [Wind::Rest; GAME_CELLS],
+        landed: [0; GAME_CELLS],
+        changes: 0,
         pair: None,
         outlines: [None; 2],
     };
 
-    /// Brings `stacks`, which were those of the last call, to the game `game`, with the blown
-    /// flowers at rest if `unblown`, and marks the rebuilt stacks in `pending`. True if there is
-    /// any.
+    /// Brings `stacks`, which were those of the last call, to the game `game`, with the flowers
+    /// the wind carries away as `winds` says, core cell by core cell, and marks the rebuilt stacks
+    /// in `pending`. True if there is any.
     pub fn update(
         &mut self,
         game: &Game,
-        unblown: bool,
+        winds: &[Wind; GAME_CELLS],
         stacks: &mut [Stack; CELLS],
         pending: &mut [bool; CELLS],
     ) -> bool {
@@ -215,19 +235,27 @@ impl Cells {
                 outline.map(|(sprite, position)| (game_index(position), Layer { sprite, dy: 0 }))
             })
         };
-        let all = !self.known || wind != self.wind || unblown != self.unblown;
+        let all = !self.known || wind != self.wind;
         let moved = outlines != self.outlines;
-        if !all && !moved && same_board {
+        let same_winds = *winds == self.winds;
+        if !all && !moved && same_board && same_winds {
             self.pair = pair;
             return false;
         }
         let mut restack = |at: usize| {
-            if let Some(index) = restack(game, &phase, unblown, &outlines, at, stacks) {
+            if let Some(index) = restack(game, &phase, winds[at], &outlines, at, stacks) {
                 pending[index] = true;
             }
         };
+        if !same_board {
+            self.changes = self.changes.wrapping_add(1);
+        }
         for at in 0..ROWS * COLUMNS {
-            if all || board[at] != self.board[at] {
+            let arrived = !same_board && board[at] != self.board[at];
+            if arrived {
+                self.landed[at] = self.changes;
+            }
+            if all || arrived || (!same_winds && winds[at] != self.winds[at]) {
                 restack(at);
             }
         }
@@ -236,8 +264,29 @@ impl Cells {
                 restack(at);
             }
         }
-        *self = Self { known: true, board: *board, wind, unblown, pair, outlines };
+        self.known = true;
+        self.board = *board;
+        self.wind = wind;
+        self.winds = *winds;
+        self.pair = pair;
+        self.outlines = outlines;
         true
+    }
+
+    /// The cell of `mask` where a flower arrived last, as the desktop's presenter finds where a
+    /// clear starts; between cells where flowers arrived together the lowest on the left. None if
+    /// the mask is empty.
+    #[must_use]
+    pub fn origin(&self, mask: &CellMask) -> Option<Position> {
+        let mut origin: Option<Position> = None;
+        for position in Position::all().filter(|position| mask.contains(*position)) {
+            let later =
+                |origin: Position| self.landed[game_index(position)] > self.landed[game_index(origin)];
+            if origin.is_none_or(later) {
+                origin = Some(position);
+            }
+        }
+        origin
     }
 }
 
@@ -246,7 +295,7 @@ impl Cells {
 fn restack(
     game: &Game,
     phase: &Phase,
-    unblown: bool,
+    wind: Wind,
     outlines: &[Option<(usize, Layer)>; 2],
     at: usize,
     stacks: &mut [Stack; CELLS],
@@ -257,8 +306,14 @@ fn restack(
     let index = index(position)?;
     let stack = stacks.get_mut(index)?;
     stack.clear();
-    if let Some(sprite) = crate::look::settled(phase, position, game.board().cell(position)) {
-        stack.push(Layer { sprite: if unblown { self::unblown(sprite) } else { sprite }, dy: 0 });
+    match crate::look::settled(phase, position, game.board().cell(position)) {
+        Some(sprite @ Sprite::Blown { .. }) => match wind {
+            Wind::Rest => stack.push(Layer { sprite: unblown(sprite), dy: 0 }),
+            Wind::Lit => stack.push(Layer { sprite, dy: 0 }),
+            Wind::Gone => {}
+        },
+        Some(sprite) => stack.push(Layer { sprite, dy: 0 }),
+        None => {}
     }
     for &(_, layer) in outlines.iter().flatten().filter(|(index, _)| *index == at) {
         stack.push(layer);
@@ -574,20 +629,28 @@ mod tests {
         let moves =
             [Buttons::NONE, Buttons::LEFT, Buttons::RIGHT, Buttons::ROTATE_CLOCKWISE, Buttons::SOFT_DROP];
         let (mut random, mut cells, mut kept) = (54_321_u32, Cells::NEW, [Stack::EMPTY; CELLS]);
-        let (mut different, mut still, mut blown) = (0, 0, 0);
+        let (mut different, mut still, mut blown, mut origins) = (0, 0, 0, 0);
         for _ in 0..20_000 {
             random = random.wrapping_mul(1_103_515_245).wrapping_add(12_345);
             game.step(moves[(random >> 16) as usize % moves.len()]);
-            let unblown = random >> 30 == 0;
+            // Each cell at rest, lit or gone, the same for many ticks in a row.
+            let winds: [Wind; GAME_CELLS] = core::array::from_fn(|at| {
+                [Wind::Rest, Wind::Lit, Wind::Gone][(random >> 28) as usize * (at + 1) % 7 % 3]
+            });
             blown += usize::from(matches!(game.phase(), Phase::Clearing(_) | Phase::Sweeping));
             let mut rebuilt = [Stack::EMPTY; CELLS];
-            field_cells(&game, |sprite, position| stack_cell(&mut rebuilt, sprite, position));
-            if unblown {
-                rebuilt = rebuilt.map(Stack::unblown);
-            }
+            field_cells(&game, |sprite, position| {
+                let at = game_index(position);
+                let sprite = match (sprite, winds[at]) {
+                    (Sprite::Blown { .. }, Wind::Gone) => return,
+                    (Sprite::Blown { .. }, Wind::Rest) => unblown(sprite),
+                    _ => sprite,
+                };
+                stack_cell(&mut rebuilt, sprite, position);
+            });
             let before = kept;
             let mut pending = [false; CELLS];
-            let changed = cells.update(&game, unblown, &mut kept, &mut pending);
+            let changed = cells.update(&game, &winds, &mut kept, &mut pending);
             assert_eq!(kept, rebuilt);
             assert!(changed || kept == before, "stacks changed without saying so");
             for (index, (now, was)) in kept.iter().zip(&before).enumerate() {
@@ -595,7 +658,22 @@ mod tests {
             }
             different += usize::from(changed);
             still += usize::from(!changed);
+            // A clear starts where a flower arrived last.
+            if let Phase::Clearing(mask) = game.phase() {
+                let origin = cells.origin(&mask).unwrap();
+                let landed = |position: Position| cells.landed[game_index(position)];
+                assert!(mask.contains(origin));
+                assert!(
+                    Position::all()
+                        .filter(|position| mask.contains(*position))
+                        .all(|p| landed(p) <= landed(origin))
+                );
+                origins +=
+                    usize::from(Some(origin) != Position::all().find(|position| mask.contains(*position)));
+            }
         }
+        assert!(origins > 10, "clears that do not start from the first cell: {origins}");
+        assert_eq!(Cells::NEW.origin(&CellMask::default()), None);
         assert!(
             different > 1000 && still > 1000 && blown > 100,
             "changed {different}, still {still}, bursts {blown}"

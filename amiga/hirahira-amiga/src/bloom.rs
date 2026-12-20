@@ -11,10 +11,12 @@
 //! present, are reduced to eight like those of the pair ([`Bank::choose_few`]): the first frame
 //! of the bloom is the flower as it was, with a few tones merged, and the flash starts from there.
 //!
-//! **Time.** The flash and the fade follow the core's ticks from when the colours are ready: the
-//! charge for 10/36 of the burst, as on the desktop, and the fade up to 35/36: it reaches the veil
-//! when the core removes the flowers, without stopping earlier. Stronger at
-//! every link of the chain. Only one group at a time: if the previous one still has cells in the
+//! **Time.** The flash and the fade follow the core's ticks from when the colours are ready, with
+//! the cascade of the gust (ADR 0032, [`crate::game::cascade`]): the flash rises in the charge,
+//! stays while the blossoms burst one after the other, each giving the painting back its cell as
+//! it lets go of its petals, and the colours fade towards the veil only after the last one,
+//! reaching it at 35/36 of the gust, when the core removes the flowers. Stronger at every link of
+//! the chain. Only one group at a time: if the previous one still has cells in the
 //! reserved colours, the next one stays still in its own colours until they are freed (`app.rs`).
 
 use crate::copper::{BLOOM_COUNT, BLOOM_FIRST};
@@ -77,20 +79,38 @@ const FLASH: u32 = 150;
 const FLASH_PER_LINK: u32 = 25;
 const FLASH_MAX: u32 = 220;
 
-/// The colour of a reserved colour that starts from `start`, after `ticks` ticks out of `total`
-/// of the burst, at link `chain` of the chain: towards `light`, then towards `veil`.
+/// The time of a bloom, in the core's ticks from when its colours are ready.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Glow {
+    /// The ticks passed.
+    pub ticks: u16,
+    /// When the flash is at its peak: the charge of the cascade.
+    pub charge: u16,
+    /// Until when it stays there: the last blossom's burst.
+    pub hold: u16,
+    /// How long the gust lasts.
+    pub total: u16,
+}
+
+/// The colour of a reserved colour that starts from `start`, at time `glow` of the bloom, at link
+/// `chain` of the chain: towards `light` in the charge, held there while the blossoms burst, then
+/// towards `veil`.
 #[must_use]
-pub fn shade(start: Rgb, light: Rgb, veil: Rgb, (ticks, total): (u16, u16), chain: u8) -> Rgb {
-    let total = u32::from(total.max(1));
-    let ticks = u32::from(ticks).min(total);
-    let charge = (total * 10 / 36).max(1);
-    let fade = (total * 35 / 36).max(charge + 1);
+pub fn shade(start: Rgb, light: Rgb, veil: Rgb, glow: Glow, chain: u8) -> Rgb {
+    let total = u32::from(glow.total.max(1));
+    let ticks = u32::from(glow.ticks).min(total);
+    let charge = u32::from(glow.charge).clamp(1, total);
+    let hold = u32::from(glow.hold).clamp(charge, total);
+    let fade = (total * 35 / 36).max(hold + 1);
     let flash = (FLASH + FLASH_PER_LINK * u32::from(chain.saturating_sub(1))).min(FLASH_MAX);
     if ticks < charge {
         return mix(start, light, flash * smooth(ticks * 256 / charge) / 256);
     }
     let peak = mix(start, light, flash);
-    mix(peak, veil, smooth(((ticks - charge) * 256 / (fade - charge)).min(256)))
+    if ticks <= hold {
+        return peak;
+    }
+    mix(peak, veil, smooth(((ticks - hold) * 256 / (fade - hold)).min(256)))
 }
 
 /// The smooth curve 3t² − 2t³, in 1/256.
@@ -136,21 +156,32 @@ mod tests {
     }
 
     #[test]
-    fn the_bloom_starts_from_the_blossom_flashes_and_fades_into_the_veil() {
+    fn the_bloom_starts_from_the_blossom_flashes_holds_while_they_burst_and_fades_into_the_veil() {
         let (start, light, veil) = ([200, 40, 80], [250, 245, 235], [90, 100, 80]);
-        assert_eq!(shade(start, light, veil, (0, 36), 1), start, "the first frame is the flower");
-        let peak = shade(start, light, veil, (10, 36), 1);
+        // A clear of 36 ticks: charge 6, the last burst at 18.
+        let at =
+            |ticks, chain| shade(start, light, veil, Glow { ticks, charge: 6, hold: 18, total: 36 }, chain);
+        assert_eq!(at(0, 1), start, "the first frame is the flower");
+        let rising = at(3, 1);
+        let peak = at(6, 1);
+        assert!(rising[1] > start[1] && rising[1] < peak[1], "it rises: {rising:?}");
         assert!(peak[1] > 150 && peak[1] < light[1], "towards the light, not all the way: {peak:?}");
-        let middle = shade(start, light, veil, (20, 36), 1);
-        assert!(middle[1] < peak[1] && middle[1] > veil[1], "it fades: {middle:?}");
-        assert_ne!(shade(start, light, veil, (30, 36), 1), veil, "it fades until the end");
-        assert_eq!(shade(start, light, veil, (35, 36), 1), veil);
-        assert_eq!(shade(start, light, veil, (99, 36), 1), veil, "and the veil stays");
-        let chained = shade(start, light, veil, (10, 36), 4);
-        assert!(chained[1] > peak[1], "more light at every link: {chained:?}");
-        // The wave too, which lasts 90 ticks.
-        assert_eq!(shade(start, light, veil, (88, 90), 1), veil);
-        assert_eq!(shade(start, light, veil, (0, 0), 1), start);
+        assert_eq!(at(12, 1), peak, "held while the blossoms burst");
+        assert_eq!(at(18, 1), peak);
+        let middle = at(26, 1);
+        assert!(middle[1] < peak[1] && middle[1] > veil[1], "then it fades: {middle:?}");
+        assert_ne!(at(33, 1), veil, "it fades until the end");
+        assert_eq!(at(35, 1), veil);
+        assert_eq!(at(99, 1), veil, "and the veil stays");
+        assert!(at(6, 4)[1] > peak[1], "more light at every link");
+        // The wave, which lasts 90 ticks and bursts its last blossom at 72.
+        let wave = |ticks| shade(start, light, veil, Glow { ticks, charge: 6, hold: 72, total: 90 }, 1);
+        assert_eq!(wave(72), peak);
+        assert_eq!(wave(88), veil);
+        // Colours ready late, or a gust of nothing.
+        let late = Glow { ticks: 0, charge: 0, hold: 0, total: 0 };
+        assert_eq!(shade(start, light, veil, late, 1), start);
+        assert_eq!(shade(start, light, veil, Glow { ticks: 1, ..late }, 1), mix(start, light, FLASH));
     }
 
     #[test]

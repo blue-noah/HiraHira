@@ -192,6 +192,14 @@ pub mod exec {
         unsafe { core::ptr::read_volatile(4 as *const Ptr) }
     }
 
+    /// The version of exec.library: 51 with the AROS ROM, at most 47 with a Kickstart.
+    #[must_use]
+    pub fn version() -> u32 {
+        #[allow(clippy::cast_ptr_alignment, reason = "exec's base sits on a long word")]
+        // SAFETY: lib_Version, a word of the library node, always there.
+        u32::from(unsafe { base().cast::<u16>().add(10).read_volatile() })
+    }
+
     fn exec(offset: i32, regs: &mut Regs) -> u32 {
         // SAFETY: exec is always open; every function below passes its arguments.
         unsafe { call(base(), offset, regs) }

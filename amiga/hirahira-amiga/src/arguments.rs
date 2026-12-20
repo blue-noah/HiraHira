@@ -2,12 +2,14 @@
 //! `SUMMER`, `AUTUMN` or `WINTER` the demo starts in that season of the garden. The season changes
 //! only the painting: the game and its fingerprint stay the same. `SYSTEM` keeps the system
 //! running while the game plays, instead of the bare machine ([`crate::bare`]). `NASTY` turns on
-//! `BLTPRI` for the blitter, to measure its effect.
+//! `BLTPRI` for the blitter, to measure its effect. `PLAIN` leaves out the washi card while the
+//! game loads and changes season ([`crate::card`]), to measure what it costs.
 
 use hirahira_garden::Date;
 
 /// What the command line asks for.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[allow(clippy::struct_excessive_bools, reason = "one switch per word of the command line")]
 pub struct Arguments {
     /// True if the game must play the reference game by itself.
     pub demo: bool,
@@ -18,6 +20,8 @@ pub struct Arguments {
     /// `SYSTEM`: the system keeps the machine while the game plays, without the bare machine
     /// ([`crate::bare`]).
     pub system: bool,
+    /// `PLAIN`: no card while the game loads and changes season.
+    pub plain: bool,
 }
 
 /// The season words, in the garden's order.
@@ -32,6 +36,7 @@ impl Arguments {
             arguments.demo |= word.eq_ignore_ascii_case(b"DEMO");
             arguments.nasty |= word.eq_ignore_ascii_case(b"NASTY");
             arguments.system |= word.eq_ignore_ascii_case(b"SYSTEM");
+            arguments.plain |= word.eq_ignore_ascii_case(b"PLAIN");
             if let Some(season) = SEASONS.iter().position(|season| word.eq_ignore_ascii_case(season)) {
                 arguments.season = u8::try_from(season).unwrap_or(0);
             }
@@ -60,7 +65,7 @@ mod tests {
     #[test]
     fn demo_alone_starts_in_spring() {
         let arguments = Arguments::parse(b"DEMO\n");
-        assert_eq!(arguments, Arguments { demo: true, season: 0, nasty: false, system: false });
+        assert_eq!(arguments, Arguments { demo: true, season: 0, nasty: false, system: false, plain: false });
         assert_eq!(Season::on(0, arguments.start()).set().name, "Spring");
     }
 
@@ -79,12 +84,13 @@ mod tests {
     fn nasty_turns_on_the_blitter_priority_and_system_keeps_the_system() {
         assert_eq!(
             Arguments::parse(b"DEMO NASTY"),
-            Arguments { demo: true, season: 0, nasty: true, system: false }
+            Arguments { demo: true, season: 0, nasty: true, system: false, plain: false }
         );
         assert_eq!(
             Arguments::parse(b"demo system"),
-            Arguments { demo: true, season: 0, nasty: false, system: true }
+            Arguments { demo: true, season: 0, nasty: false, system: true, plain: false }
         );
+        assert!(Arguments::parse(b"plain").plain);
     }
 
     #[test]

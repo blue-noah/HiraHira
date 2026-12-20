@@ -535,3 +535,30 @@ fn three_arguments_without_the_amiga_command_print_the_usage() {
     assert!(!output.status.success());
     assert!(stderr(&output).contains("usage: hirahira-assets [amiga]"));
 }
+
+#[test]
+fn crunch_writes_the_crunched_executable_and_says_what_is_wrong() {
+    let root = std::env::temp_dir().join(format!("hirahira-amiga-crunch-{}", std::process::id()));
+    std::fs::create_dir_all(&root).unwrap();
+    let path = |name: &str| root.join(name).to_str().unwrap().to_owned();
+    let longs = |words: &[u32]| words.iter().flat_map(|word| word.to_be_bytes()).collect::<Vec<_>>();
+    std::fs::write(path("stub"), [0x4E, 0x71, 0x4E, 0x75]).unwrap();
+    std::fs::write(path("game"), longs(&[0x3F3, 0, 1, 0, 0, 1, 0x3E9, 1, 0x4E75_4E75, 0x3F2])).unwrap();
+    let run = |arguments: &[String]| {
+        Command::new(env!("CARGO_BIN_EXE_hirahira-assets")).arg("crunch").args(arguments).output().unwrap()
+    };
+    let output = run(&[path("stub"), path("game"), path("out")]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    assert!(String::from_utf8_lossy(&output.stdout).contains("bytes, crunched"));
+    let crunched = std::fs::read(path("out")).unwrap();
+    assert_eq!(hirahira_assets::amiga::crunch::parse(&crunched).unwrap().len(), 2);
+    let missing = run(&[path("none"), path("game"), path("out")]);
+    assert!(!missing.status.success() && stderr(&missing).contains("none"));
+    let no_game = run(&[path("stub"), path("nothing"), path("out")]);
+    assert!(!no_game.status.success() && stderr(&no_game).contains("nothing"));
+    let broken = run(&[path("stub"), path("stub"), path("out")]);
+    assert!(stderr(&broken).contains("not a Hunk executable"));
+    let unwritable = run(&[path("stub"), path("game"), root.join("no/out").to_str().unwrap().to_owned()]);
+    assert!(stderr(&unwritable).contains("no/out"));
+    std::fs::remove_dir_all(&root).unwrap();
+}

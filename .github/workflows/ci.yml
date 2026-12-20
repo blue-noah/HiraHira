@@ -359,6 +359,10 @@ jobs:
           echo "$SHA256  $RUNNER_TEMP/copperline.AppImage" | sha256sum --check
           chmod +x "$RUNNER_TEMP/copperline.AppImage"
           cd "$RUNNER_TEMP" && ./copperline.AppImage --appimage-extract > /dev/null
+      - name: The stable toolchain
+        # The crunch of the executable runs hirahira-assets, built with the workspace's toolchain;
+        # the game itself builds with the nightly of amiga/hirahira-amiga.
+        run: rustup toolchain install 1.97.1 --profile minimal
       - name: The reference game
         # Without a window, with the AROS ROM: the game plays the reference game and exits with 0
         # only if its fingerprint is the Mac's. The game is linked in two images: the amiga-gcc
@@ -406,8 +410,9 @@ jobs:
       - name: Check the player
         # Copperline's own check of a packed page, with Node alone: Start boots the machine, and
         # after 40 emulated seconds the picture must have colours. After the default 20 the
-        # floppy is still loading and the picture is one colour; at 40 the game is on screen.
-        run: node "$RUNNER_TEMP/copperline/tools/check-web-kit.mjs" web/amiga-dist/player/hirahira.html --seconds 40
+        # floppy is still loading and the loading card is on screen, with its 8 colours (ADR
+        # 0033); at 40 the game's painting is, with hundreds: at least 32 tells them apart.
+        run: node "$RUNNER_TEMP/copperline/tools/check-web-kit.mjs" web/amiga-dist/player/hirahira.html --seconds 40 --min-colours 32
       - name: Upload
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

@@ -34,3 +34,4 @@
 | [0030](0030-amiga-bare-machine.md) | The bare machine on the Amiga |
 | [0031](0031-amiga-sound.md) | The sound of the Amiga: the desktop's music on Paula, with looped instruments |
 | [0032](0032-petal-cascade.md) | The blossoms of a gust burst one after the other |
+| [0033](0033-amiga-loading-card.md) | The Amiga shows a washi card while it loads and changes season |

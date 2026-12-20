@@ -8,7 +8,8 @@
 #   make rust-probe  the Rust probe: the core built for the 68030 plays the reference game in
 #                 Copperline; exits with 0 only if the fingerprint is the Mac's
 #   make rust-probe-patched  the same probe, with our patched llc (llvm-patches/)
-#   make game     builds the game, build/game/HiraHira, all in Rust with our llc
+#   make game     builds the game, build/game/HiraHira, all in Rust with our llc, crunched: a stub
+#                 (hirahira-amiga/src/stub.s) unpacks it when it starts (CRUNCH=0: not crunched)
 #   make game-run starts it in Copperline; GAME_ARGS=DEMO makes it play by itself, and with
 #                 GAME_ARGS="DEMO WINTER" it starts in winter (or SPRING, SUMMER, AUTUMN)
 #   make game-demo  without a window: the demo plays the reference game and the game exits
@@ -168,6 +169,12 @@ GAME_CPU := M68020
 GAME_LLC_FLAGS := $(filter-out -mcpu=% -O%,$(LLC_FLAGS)) -O$(or $(filter 0 1 3,$(GAME_OPT_LEVEL)),2) \
 	-mcpu=$(GAME_CPU) -code-model=large
 
+# The crunched executable (crates/hirahira_assets/src/amiga/crunch.rs): the stub, assembled on its
+# own and copied out as raw bytes, and the game packed with the LZ of the assets; the stub unpacks
+# it into memory when it starts. With CRUNCH=0 the executable stays as vlink writes it.
+CRUNCH ?= 1
+CRUNCHER := cargo run -q --locked --release --manifest-path ../Cargo.toml -p hirahira_assets --
+
 # The season assets, next to the executable in HiraHira.dat: for each season, in this order,
 # the painting, the flower sheet and the flowers for the sprites (hirahira-amiga/src/assets.rs).
 AMIGA_ASSETS := ../assets/build/amiga
@@ -193,10 +200,17 @@ game:
 	$(CONTAINER) run --rm $(CONTAINER_USER) -v "$(CURDIR):/work" -w /work $(RUST_IMAGE) sh -c '\
 		m68k-linux-gnu-as -m68020 -o $(GAME)/obj/call.o hirahira-amiga/src/call.s && \
 		m68k-linux-gnu-as -m68020 -o $(GAME)/obj/audio.o hirahira-amiga/src/audio.s && \
+		m68k-linux-gnu-as -m68020 -o $(GAME)/obj/unpack.o hirahira-amiga/src/unpack.s && \
 		m68k-linux-gnu-ld -r -T hirahira-amiga/game.ld --gc-sections -e _start \
-			-o $(GAME)/game.elf $(GAME)/obj/call.o $(GAME)/obj/audio.o $(GAME)/obj/game.o $(GAME)/obj/builtins.o'
+			-o $(GAME)/game.elf $(GAME)/obj/call.o $(GAME)/obj/audio.o $(GAME)/obj/unpack.o \
+			$(GAME)/obj/game.o $(GAME)/obj/builtins.o && \
+		m68k-linux-gnu-as -m68020 -I hirahira-amiga/src -o $(GAME)/obj/stub.o hirahira-amiga/src/stub.s && \
+		m68k-linux-gnu-ld -T hirahira-amiga/stub.ld -o $(GAME)/obj/stub.elf $(GAME)/obj/stub.o && \
+		m68k-linux-gnu-objcopy -O binary $(GAME)/obj/stub.elf $(GAME)/stub.bin'
 	$(CONTAINER) run --rm --platform linux/amd64 $(CONTAINER_USER) -v "$(CURDIR):/work" -w /work \
-		$(IMAGE) vlink -bamigahunk -Bstatic -s -o $(GAME)/HiraHira $(GAME)/game.elf
+		$(IMAGE) vlink -bamigahunk -Bstatic -s -o $(GAME)/HiraHira.unpacked $(GAME)/game.elf
+	$(if $(filter 1,$(CRUNCH)),$(CRUNCHER) crunch $(GAME)/stub.bin $(GAME)/HiraHira.unpacked $(GAME)/HiraHira,\
+		cp $(GAME)/HiraHira.unpacked $(GAME)/HiraHira)
 	cat $(foreach season,$(SEASONS),$(addprefix $(AMIGA_ASSETS)/,garden-$(season).hhp \
 		blossoms-$(season).hhs sprites-$(season).hhb)) > $(GAME)/HiraHira.dat
 	rm -f $(GAME)/HiraHira.ext

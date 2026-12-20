@@ -4,7 +4,7 @@
 //! `#[path]` to test the round trip: that is why it uses only `core`, does not allocate, and has
 //! no `unsafe` code outside the Amiga.
 //!
-//! On the Amiga the sequences are decoded by the assembler of `call.s` (`hirahira_unpack`), which
+//! On the Amiga the sequences are decoded by the assembler of `unpack.s` (`hirahira_unpack`), which
 //! does the same as [`Decoder::step`] below. On the stock A1200 the code sits in Chip RAM, and the
 //! 68020 reads only tight loops from its 256-byte cache: the Rust decoder, with all its checks,
 //! cost about 3000 cycles per sequence, and a painting 11 seconds.
@@ -179,7 +179,7 @@ impl<'a> Decoder<'a> {
         Ok(())
     }
 
-    /// The same round, with the assembler of `call.s`.
+    /// The same round, with the assembler of `unpack.s`.
     #[cfg(target_arch = "m68k")]
     fn step(&mut self, out: &mut [u8], written: &mut usize) -> Step {
         let range = out.as_mut_ptr_range();
@@ -207,7 +207,7 @@ impl<'a> Decoder<'a> {
     }
 }
 
-/// The state of the assembler decoder, in this order (`call.s`).
+/// The state of the assembler decoder, in this order (`unpack.s`).
 #[cfg(target_arch = "m68k")]
 #[repr(C)]
 struct State {

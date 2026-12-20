@@ -181,6 +181,61 @@ impl<'a> Font<'a> {
     }
 }
 
+/// Where [`draw`] writes nothing.
+pub const NOTHING: u8 = 3;
+
+/// Writes `text` with `font` into the chunky `pixels`, `width` pixels wide, from the pen `left`
+/// with the top of the cells at `top`: the font's tones as they are, 0 for full ink to 2 for a
+/// third; the rest is left as it is. The pen after the text, in sixteenths of a pixel. For the
+/// loading card ([`crate::card`]), at compile time.
+#[must_use]
+pub const fn draw(
+    pixels: &mut [u8],
+    width: usize,
+    font: &Font,
+    text: &[u8],
+    left: usize,
+    top: usize,
+) -> usize {
+    let height = pixels.len() / width;
+    let (cell_width, cell_height) = font.cell();
+    let mut pen = left * 16;
+    let mut at = 0;
+    while at < text.len() {
+        if let Some(((sheet_x, sheet_y), advance)) = font.glyph(text[at]) {
+            let corner = ((pen + 8) / 16).wrapping_sub(font.origin());
+            let mut y = 0;
+            while y < cell_height {
+                let mut x = 0;
+                while x < cell_width {
+                    let (column, row) = (corner.wrapping_add(x), top + y);
+                    if let Some(tone) = font.pixel(sheet_x + x, sheet_y + y)
+                        && column < width
+                        && row < height
+                    {
+                        pixels[row * width + column] = tone;
+                    }
+                    x += 1;
+                }
+                y += 1;
+            }
+            pen += advance;
+        }
+        at += 1;
+    }
+    pen
+}
+
+/// How far the pen moves for `character`, in sixteenths of a pixel: 0 if the font does not have
+/// it.
+#[must_use]
+pub const fn advance(font: &Font, character: u8) -> usize {
+    match font.glyph(character) {
+        Some((_, advance)) => advance,
+        None => 0,
+    }
+}
+
 /// The card in chunky, `WIDTH` × `HEIGHT`: the washi paper with its rim, "Quit HiraHira?" in the
 /// font, and below "Y Yes" on the left and "N No" on the right, the keys
 /// in faded ink.
