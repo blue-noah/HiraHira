@@ -107,31 +107,31 @@ pub fn generate(site: &Path) -> Result<Vec<File>, Error> {
 }
 
 /// The Amiga site's files the pages link to, from the Amiga site's folder `amiga`, except the font,
-/// which is the main site's, from `site`.
-fn amiga_fingerprints(site: &Path, amiga: &Path) -> Result<Fingerprints, Error> {
+/// which is the main site's, from `site`; with the font's bytes, which the Amiga site gets a copy of.
+fn amiga_fingerprints(site: &Path, amiga: &Path) -> Result<(Fingerprints, Vec<u8>), Error> {
     let mut fingerprints = Vec::new();
+    let mut font = Vec::new();
     for path in amiga::linked_files() {
         let full = if path == pages::FONT { site.join(&path) } else { amiga.join(&path) };
         let bytes = std::fs::read(&full).map_err(Error::at(&full))?;
-        fingerprints.push((path, text::fingerprint(&bytes)));
+        fingerprints.push((path.clone(), text::fingerprint(&bytes)));
+        if path == pages::FONT {
+            font = bytes;
+        }
     }
-    Ok(Fingerprints(fingerprints))
+    Ok((Fingerprints(fingerprints), font))
 }
 
 /// Every file the generator writes into the Amiga site's folder `amiga`: the pages, and the main
-/// site's font and icon, copied from `site`. With `disks`, the folder of the two ADFs built by
+/// site's font, copied from `site`; the icons are the Amiga site's own, its blossom in pixel art. With `disks`, the folder of the two ADFs built by
 /// `amiga/Makefile`, the pages carry their sizes and checksums and `disks/SHA256SUMS` lists them.
 ///
 /// # Errors
 ///
-/// A file the pages link to, a file copied from the main site or a disk cannot be read.
+/// A file the pages link to or a disk cannot be read.
 pub fn generate_amiga(site: &Path, amiga: &Path, disks: Option<&Path>) -> Result<Vec<File>, Error> {
-    let addresses = amiga_fingerprints(site, amiga)?;
-    let mut files = Vec::new();
-    for path in [pages::FONT, "favicon.svg"] {
-        let full = site.join(path);
-        files.push(File { path: path.into(), bytes: std::fs::read(&full).map_err(Error::at(&full))? });
-    }
+    let (addresses, font) = amiga_fingerprints(site, amiga)?;
+    let mut files = vec![File { path: pages::FONT.into(), bytes: font }];
     let built = match disks {
         Some(folder) => {
             let [first, second] = amiga::DISK_SET.map(|disk| {
