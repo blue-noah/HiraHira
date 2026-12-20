@@ -135,11 +135,12 @@ fn a_site_never_written_misses_every_page_and_picture() {
     std::fs::remove_dir_all(root).unwrap();
 }
 
-/// The main site's linked files and icon, and an Amiga site's captures, filled with stand-ins.
+/// The main site's linked files, and an Amiga site's captures and own icon, filled with stand-ins.
 fn sites(name: &str) -> (PathBuf, PathBuf) {
     let root = site(name);
-    std::fs::write(root.join("favicon.svg"), b"<svg/>").unwrap();
     let amiga = root.join("amiga");
+    std::fs::create_dir_all(&amiga).unwrap();
+    std::fs::write(amiga.join("favicon.svg"), b"<svg>amiga</svg>").unwrap();
     for path in hirahira_site::amiga::linked_files().into_iter().filter(|path| !path.starts_with("fonts/")) {
         let file = amiga.join(path);
         std::fs::create_dir_all(file.parent().unwrap()).unwrap();
@@ -158,10 +159,15 @@ fn the_tool_writes_and_checks_the_amiga_site_too() {
     let written = run_with(&[&root, &amiga]);
     assert!(written.status.success(), "{}", text(&written.stderr));
     let listed = text(&written.stdout);
-    for page in ["index.html", "play.html", "404.html", "fonts/eb-garamond-latin.woff2", "favicon.svg"] {
+    for page in ["index.html", "play.html", "404.html", "fonts/eb-garamond-latin.woff2"] {
         assert!(listed.contains(&format!("{}/{page}", amiga.display())), "{page}: {listed}");
     }
-    assert_eq!(std::fs::read(amiga.join("favicon.svg")).unwrap(), b"<svg/>", "the main site's icon");
+    assert!(!listed.contains("favicon.svg"), "the icons are not the generator's: {listed}");
+    assert_eq!(
+        std::fs::read(amiga.join("favicon.svg")).unwrap(),
+        b"<svg>amiga</svg>",
+        "the Amiga site's own icon"
+    );
     let index = std::fs::read_to_string(amiga.join("index.html")).unwrap();
     assert!(index.contains("/img/amiga-spring.webp?v="), "fingerprinted addresses");
     assert!(index.contains("/fonts/eb-garamond-latin.woff2?v="), "the main site's font");
@@ -213,10 +219,10 @@ fn a_missing_file_of_the_amiga_site_is_reported() {
     assert!(!output.status.success() && text(&output.stderr).contains("amiga-winter.webp"));
     std::fs::remove_dir_all(root).unwrap();
 
-    let (root, amiga) = sites("amiga-icon");
-    std::fs::remove_file(root.join("favicon.svg")).unwrap();
+    let (root, amiga) = sites("amiga-font");
+    std::fs::remove_file(root.join("fonts/eb-garamond-latin.woff2")).unwrap();
     let output = run_with(&[&root, &amiga]);
-    assert!(!output.status.success() && text(&output.stderr).contains("favicon.svg"));
+    assert!(!output.status.success() && text(&output.stderr).contains("eb-garamond-latin.woff2"));
     std::fs::remove_dir_all(root).unwrap();
 
     // A page of the Amiga site is a folder.
