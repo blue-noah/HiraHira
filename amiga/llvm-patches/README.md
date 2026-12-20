@@ -1,6 +1,6 @@
 # The fixes to LLVM's m68k backend
 
-Seven local fixes to LLVM's m68k backend. The first four were found with the Rust probe of the plan `docs/plans/amiga-port.md`, section 8: with them the core compiled for the 68030 plays in Copperline the same game as on the Mac. The fifth, the sixth and the seventh turned up in the game, `amiga/hirahira-amiga`. As the user decided, they are not to be proposed to LLVM or to Rust: they stay here.
+Eight local fixes to LLVM's m68k backend. The first four were found with the Rust probe of the plan `docs/plans/amiga-port.md`, section 8: with them the core compiled for the 68030 plays in Copperline the same game as on the Mac. The fifth, the sixth, the seventh and the eighth turned up in the game, `amiga/hirahira-amiga`. As the user decided, they are not to be proposed to LLVM or to Rust: they stay here.
 
 ## The base
 
@@ -20,14 +20,13 @@ When the nightly is updated, look up the new commit (`rustc +nightly-... -vV` gi
 | `0005` | `(select (x == 0), y, -1)` becomes an OR with a mask taken from the carry of `cmp x, 1`, and the mask was made with `subx d,d`. SUBX reads X, but CMP and TST do not write it: the mask came from the carry left by an earlier addition. It hit `u32::try_from(u64).unwrap_or(u32::MAX)` in the game. Now it is `scs` plus `ext`, which read C | `Control/setcc-carry-after-cmp.ll` |
 | `0006` | The pass that merges the MOVEMs on the stack put a register in the slot below the chain if it was lower than the highest register of the chain, not lower than all of them: with d2 at 4(sp) and d6 at 8(sp), d5 at 0(sp) became `movem.l %d2/%d5-%d6,(0,%sp)`, which writes d2 at 0 and d5 at 4. In the game the intuition.library base was reloaded from the slot of another value | two new cases in `CollapseMOVEM.mir` |
 | `0007` | An i32 `store` of a zero-extended i16 load became a memory-to-memory `move.l`: the MOVE mm patterns accept any non-indexed load, and `isSafeStoreLoad` only looked at the chains. The `move.l` reads the two bytes after the i16 and, big-endian, puts the i16 in the high half. In the game the pair's angle, 256 in a table of i16, came back as 0x01000000: the turning flower stayed out of its column while the pair came down. Now the fold is refused if the load extends | `Data/store-of-extending-load.ll` |
+| `0008` | `and.l #65535, %aN` and `ext.l %aN`, which do not exist: ANDI and EXT work only on data registers, and the encoder silently writes the data register with the same number, so the object and its disassembly look right. The pseudos that widen an i16 to i32, `MOVZXd32d16` and `MOVSXd32d16`, had an XR32 destination, so the register allocator could give them an address register, and their expansion after allocation puts the AND or the EXT on the destination. The address kept the high half of what was in the register, and the data register with the same number had its own high half rewritten. In the game it was in `World::draw`, twice, and in `World::prepare_pair`, after #59 moved the petals' spin to 32 bits to avoid it; in compiler-builtins in the `f16` and complex number functions. Now both pseudos have a DR32 destination, like the 8-bit ones: a value wanted in an address register is copied there after the widening. The machine verifier rejected the old code too | `Data/extend-i16-into-address-register.ll`; corrected the expectations of `register-spills.ll`, which contained the same error |
 
 0001 saves CCR on the stack around the copy, with `move.w %ccr,-(%sp)` and `move.w (%sp)+,%ccr`, only if CCR is live after the copy and the destination is a data register. It is the simplest fix that is right in every case: making COPY declare that it writes CCR would touch all of codegen, and moving the copy is not always possible. It costs 2 instructions where it is needed, which is rarely.
 
-Every new test fails with the nightly's LLVM and passes with the patches. With the patches all 177 backend tests pass (`CodeGen/M68k`, `MC/M68k`, `MC/Disassembler/M68k`), the new ones included.
+Every new test fails with the nightly's LLVM and passes with the patches. With the patches all 178 backend tests pass (`CodeGen/M68k`, `MC/M68k`, `MC/Disassembler/M68k`), the new ones included.
 
-One error seen and not fixed: `and.l #65535, %aN`, which does not exist (ANDI does not work on address registers) and which the encoder silently turns into an AND on the data register with the same number. It shows up only in compiler-builtins functions for `f16` and complex numbers, which do not go into the probe.
-
-Another of the same kind, seen on 15 December 2026 in a measurement probe: `ext.l %a0`, which does not exist (EXT works only on data registers) and becomes `ext.l %d0`, for a sign-extended i16 that ended up in an address register. In the game without probes it does not show up: you check it by searching the assembly for `ext`, `and`, `or`, `eor`, `not` and `neg` with an address register as the destination.
+`make -C amiga game` fails if llc's assembly still has an instruction of that kind: `amiga/tools/check-asm.sh` looks in the text, the only place where it shows, for `and`, `or`, `eor`, `not`, `neg`, `ext`, `clr`, `swap`, the shifts and rotations, the multiplications and the divisions with an address register as their destination.
 
 Another one, seen on 15 December 2026 in the game and not fixed: with the small code model, rustc's, instruction selection stops with `Cannot select: store` on an in-memory add at a PC-relative address, `x[1] += y` with `x` static. The 68000 never writes to a PC-relative address, and the backend tries to merge the load, the add and the store into an `add.l` to memory. It is rustc that stops, not `llc`, which uses the large model and goes through the address register. The minimal case:
 
@@ -84,9 +83,4 @@ Everything stays outside the repository, in `~/.cache`.
 
 ## In CI
 
-Not today: llc does not go into CI. Two possible ways, with estimated and not measured costs:
-
-- **An image with llc already built.** A separate job, started only when the patches change, builds llc and publishes an image to GitHub's registry; the `amiga` job uses it for `make rust-probe-patched`. On a standard 2-core runner the build probably takes 1 to 2 hours. llc weighs 83 MB, about 25 MB compressed.
-- **The Actions cache.** The job builds llc only if it is missing from the cache, with the key made from the commit and the patches. Same time the first time, then a few seconds to download it.
-
-The repository is private, so the Actions minutes are paid beyond the plan's quota. One llc build at each change of the patches is a small thing; at each push it is not, and that is why the image or the cache is needed.
+The `amiga-site` job of `.github/workflows/ci.yml` builds llc with `build-llc.sh` and keeps it in the Actions cache, with the key made from the hash of the patches and of `build-llc.sh`: a new or changed patch builds it again, 26 to 27 minutes on a standard runner (19 December 2026), then a few seconds to download it. A pull request saves its own entry, which main cannot read: after the merge main builds it once more. The job then builds the game with it, so `tools/check-asm.sh` runs there too, plays the reference game and builds the disks.

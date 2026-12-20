@@ -24,25 +24,25 @@ The technical details, the minimal cases and the way to build `llc` are in `amig
 | 5 | `0005-M68k-Read-the-carry-with-scs-not-subx-for-SETCC_CARR.patch` | `SETCC_CARRY` | The mask from the carry is made with `subx d,d`, which reads X, but CMP and TST do not write X. Now `scs` plus `ext` | `Control/setcc-carry-after-cmp.ll` | `u32::try_from(u64).unwrap_or(u32::MAX)` |
 | 6 | `0006-M68k-Collapse-a-MOVEM-downwards-only-below-every-reg.patch` | CollapseMOVEM pass | A register goes below the chain if it is lower than the highest one, instead of lower than all of them: the saved values get swapped | two cases in `CollapseMOVEM.mir` | wrong intuition.library base, jump to 0-612 |
 | 7 | `0007-M68k-Do-not-fold-an-extending-load-into-a-memory-mov.patch` | `isSafeStoreLoad`, MOVE mm pattern | An i32 `store` of an extended i16 becomes a memory-to-memory `move.l`: it reads 2 bytes too many and, big-endian, puts the i16 in the high half | `Data/store-of-extending-load.ll` | pair out of its column: angle 256 becomes 0x01000000 |
+| 8 | `0008-M68k-Widen-i16-to-i32-only-into-data-registers.patch` | `MOVZXd32d16` and `MOVSXd32d16` in `M68kInstrData.td` | `and.l #65535, %aN` and `ext.l %aN`: the pseudos that widen an i16 had an XR32 destination, and their expansion after register allocation puts ANDI or EXT, which exist only on data registers, on it. The encoder silently writes the data register with the same number. Fixed with a DR32 destination; this is also error 9 below | `Data/extend-i16-into-address-register.ll`; expectations of `register-spills.ll` corrected | `World::draw` and `World::prepare_pair` in the game, compiler-builtins `f16` and complex number functions |
 
-With the seven patches all 177 backend tests pass (`CodeGen/M68k`, `MC/M68k`, `MC/Disassembler/M68k`).
+With the eight patches all 178 backend tests pass (`CodeGen/M68k`, `MC/M68k`, `MC/Disassembler/M68k`).
 
 ## Found and not fixed
 
 | # | Error | Where it shows up | Idea for the fix |
 | --- | --- | --- | --- |
-| 8 | `and.l #imm, %aN`: ANDI does not exist on address registers, and the encoder silently turns it into an AND on `%dN` | compiler-builtins `f16` and complex number functions | exclude address registers from the logical patterns with an immediate, or go through a data register |
-| 9 | `ext.l %a0`: EXT exists only on data registers, and it becomes `ext.l %d0` | a sign-extended i16 that ended up in an address register, only in debug code | same family as 8: register classes too wide in the patterns |
+| 9 | `ext.l %a0`: EXT exists only on data registers, and it becomes `ext.l %d0` | a sign-extended i16 that ended up in an address register, only in debug code | fixed by patch 8: the same pseudo, `MOVSXd32d16`, with the same wrong class |
 | 10 | `Cannot select: store` for an in-memory add at a PC-relative address (`x[1] += y`, with `x` static), with rustc's small code model; a plain store is enough too, `x[8] = y` (15 December 2026, 68020) | measurement probes; worked around with `black_box` | forbid the PC-relative form as a destination in the patterns that read and write memory |
 
-Errors 8 and 9 are instructions that do not exist and that the encoder accepts anyway. It is worth also proposing a check in the encoder that rejects an address register where the instruction wants a data register: it would have found both at once.
+Errors 8 and 9 are instructions that do not exist and that the encoder accepts anyway. It is worth also proposing a check in the encoder that rejects an address register where the instruction wants a data register: it would have found both at once. The machine verifier (`-verify-machineinstrs`) finds them too, but on the game it stops earlier, on a byte spilled with `movem.w` (`MOVM16mp_P` with a DR8 register, in `hirahira_amiga_core::seal` and in the upstream test `register-spills.ll`): another class too wide, not yet looked into.
 
-To look for them in our code: in the final assembly, `ext`, `and`, `or`, `eor`, `not` and `neg` with an address register as the destination.
+To look for them in our code: `make -C amiga game` runs `amiga/tools/check-asm.sh` on llc's assembly, which fails on `and`, `or`, `eor`, `not`, `neg`, `ext` and the other data-register-only instructions with an address register as the destination.
 
 ## Before contributing
 
 1. Redo the patches on the mainline LLVM of the moment, not on Rust's fork, and check whether someone has already fixed them.
 2. One PR per error, each with its lit test, which must fail before and pass after.
-3. For 8, 9 and 10, write the minimal IR case and the fix first.
+3. For 10, write the minimal IR case and the fix first.
 4. Check LLVM's contribution rules: reviewers of the M68k backend, message format, any use of artificial intelligence tools.
 5. When the fixes reach a Rust nightly, remove our patches one at a time, always checking the fingerprint of the reference game.

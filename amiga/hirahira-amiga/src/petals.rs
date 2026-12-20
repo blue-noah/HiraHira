@@ -192,7 +192,8 @@ impl Petal {
             FRAMES - 1
         } else {
             // In 32 bits: the 16-bit product, widened, ended up in an address register, where the m68k
-            // backend widens it with an AND that does not exist (`amiga/llvm-patches/README.md`).
+            // backend widened it with an AND that does not exist, before patch 0008
+            // (`amiga/llvm-patches/README.md`). Kept: it costs nothing.
             let turns = u32::from(self.age) * u32::from(self.spin) / 64;
             (usize::try_from(turns).unwrap_or(0) + usize::try_from(self.phase).unwrap_or(0)) % (FRAMES - 1)
         };
