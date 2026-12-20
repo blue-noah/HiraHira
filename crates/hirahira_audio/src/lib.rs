@@ -7,6 +7,7 @@
 
 mod ambience;
 mod cue;
+pub mod export;
 mod music;
 mod notes;
 mod pond;
@@ -18,3 +19,4 @@ mod voice;
 pub use cue::Cue;
 pub use speaker::{Error, Speaker};
 pub use synth::{Place, Synth};
+pub use voice::Timbre;

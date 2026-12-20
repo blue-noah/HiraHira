@@ -290,6 +290,8 @@ pub struct Entry {
 impl Entry {
     /// The sway frames of the falling pair ([`Sway`]).
     pub const SWAY: u16 = 1;
+    /// The sounds, `sounds.hha` whole ([`crate::sound`]): one section, in spring's entry.
+    pub const SOUNDS: u16 = 2;
 }
 
 /// The 32-bit FNV-1a fingerprint of `bytes`, at compile time too: the base of a section of the
@@ -560,12 +562,17 @@ mod tests {
     }
 
     /// The extras of the build: four sway sections, one per season, each made for the season's
-    /// `.hhb` as it is, with twelve angles for the seven flowers, every frame unpacking whole.
+    /// `.hhb` as it is, with twelve angles for the seven flowers, every frame unpacking whole; then
+    /// the sounds, `sounds.hha` as it is.
     #[test]
     fn the_extras_of_the_build_have_the_sway_frames_of_every_season() {
         let file = assets("extras.hhx");
         let head = Extras::parse(&file).unwrap();
-        assert_eq!(head.entries, 4);
+        assert_eq!(head.entries, 5);
+        let sounds = head.entry(&file, 4).unwrap();
+        assert_eq!((sounds.season, sounds.kind, sounds.base), (0, Entry::SOUNDS, 0));
+        let at = usize::try_from(sounds.offset).unwrap();
+        assert_eq!(file[at..at + usize::try_from(sounds.length).unwrap()], assets("sounds.hha"));
         for (index, season) in ["spring", "summer", "autumn", "winter"].into_iter().enumerate() {
             let entry = head.entry(&file, index).unwrap();
             assert_eq!((usize::from(entry.season), entry.kind), (index, Entry::SWAY));

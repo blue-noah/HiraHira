@@ -32,4 +32,5 @@
 | [0028](0028-title-screen-pond.md) | The title screen: the pond |
 | [0029](0029-pond-sounds.md) | The sounds of the pond |
 | [0030](0030-amiga-bare-machine.md) | The bare machine on the Amiga |
+| [0031](0031-amiga-sound.md) | The sound of the Amiga: the desktop's music on Paula, with looped instruments |
 | [0032](0032-petal-cascade.md) | The blossoms of a gust burst one after the other |

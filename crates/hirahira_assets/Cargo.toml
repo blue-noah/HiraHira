@@ -13,6 +13,7 @@ path = "src/main.rs"
 
 # Build tool: it may use libraries, the game may not (ADR 0006).
 [dependencies]
+hirahira_audio.workspace = true
 hirahira_garden.workspace = true
 image = { version = "0.25.10", default-features = false, features = ["jpeg", "png", "qoi"] }
 

@@ -16,7 +16,7 @@
 //!
 //! **The kinds** say what a section holds; a reader skips the kinds it does not know, so a new
 //! kind does not break the games already on the disks, and the version changes only if the header
-//! or the entries change shape. [`SWAY`] is the first kind.
+//! or the entries change shape. [`SWAY`] is the first kind, [`SOUNDS`] the second.
 //!
 //! **The base** is the fingerprint ([`fingerprint`], 32-bit FNV-1a) of the file of the first disk
 //! that the section was made for: for the sway frames, the season's `sprites-<season>.hhb`, whose
@@ -31,6 +31,9 @@ pub const HEADER: usize = 8;
 pub const ENTRY: usize = 16;
 /// The kind of the sway frames of the falling pair: the section of [`super::banks::sway`].
 pub const SWAY: u16 = 1;
+/// The kind of the sounds, `sounds.hha` whole ([`super::sounds`]): one section, in the entry of
+/// spring, with base 0, as it belongs to no file of the first disk.
+pub const SOUNDS: u16 = 2;
 
 /// A section of the extras: the season, the kind, the fingerprint of the file of the first disk it
 /// was made for, and its bytes.

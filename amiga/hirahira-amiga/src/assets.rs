@@ -1,5 +1,6 @@
 //! The assets: in the executable only the score digits, packed ([`crate::unpack`]), and the card
 //! of the question before quitting, written at compile time with the fonts ([`question::card`]);
+//! the sounds are on the second disk ([`crate::extras`]);
 //! those of the seasons, the garden paintings with the kakejiku and ema already painted in, the
 //! flower sheets and the flowers for the sprites with their banks, are in `HiraHira.dat`, next to
 //! the executable, and are read one season at a time ([`crate::loader`]).

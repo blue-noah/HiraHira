@@ -3,8 +3,8 @@
 use core::f32::consts::TAU;
 
 /// The timbre of a voice.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) enum Timbre {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Timbre {
     /// A plucked string, like a koto: fundamental and a few harmonics.
     Pluck,
     /// A bell: inharmonic partials, long tail.
@@ -41,6 +41,49 @@ pub(crate) enum Timbre {
     Breath,
     /// Paper unrolling: crackles of high noise. The note's frequency is where the noise begins.
     Paper,
+}
+
+impl Timbre {
+    /// The partials of the timbre's tone: the ratio of each to the note's frequency, and its
+    /// weight. Wind, cicada, water and paper are noise, without a tone of their own.
+    #[must_use]
+    pub const fn partials(self) -> &'static [(f32, f32)] {
+        match self {
+            Self::Pluck => &[(1.0, 1.0), (2.0, 0.35), (3.0, 0.12)],
+            Self::Bell => &[(1.0, 1.0), (2.76, 0.4), (5.4, 0.18)],
+            Self::Pad => &[(1.0, 1.0), (2.0, 0.2), (3.0, 0.08)],
+            Self::Thump | Self::Drop => &[(1.0, 1.0)],
+            Self::Celesta => &[(1.0, 1.0), (2.0, 0.06), (4.0, 0.1)],
+            Self::Glass => &[(1.0, 1.0), (1.006, 0.9), (2.71, 0.35), (5.2, 0.12)],
+            Self::Wood => &[(1.0, 1.0), (3.9, 0.35), (9.6, 0.1)],
+            Self::Flute => &[(1.0, 1.0), (2.0, 0.12), (3.0, 0.05)],
+            Self::Chirp => &[(1.0, 1.0), (2.0, 0.1)],
+            Self::Jingle => &[(1.0, 1.0), (1.52, 0.7), (2.37, 0.5), (3.11, 0.3)],
+            Self::Cricket => &[(1.0, 1.0), (2.0, 0.2)],
+            Self::Breath => &[(1.0, 1.0), (2.0, 0.25), (3.0, 0.06)],
+            Self::Wind | Self::Cicada | Self::Water | Self::Paper => &[],
+        }
+    }
+
+    /// How the pitch moves: what the note's frequency is multiplied by after `time` seconds. The
+    /// bamboo flute bends inside its own voice ([`Voice::next`]).
+    #[must_use]
+    pub fn bend(self, time: f32) -> f32 {
+        match self {
+            Self::Pad => 1.0 + 0.003 * (TAU * 4.5 * time).sin(),
+            Self::Thump => 1.0 + 1.5 * (-time / 0.03).exp(),
+            Self::Flute => 1.0 + 0.005 * (TAU * 5.0 * time).sin(),
+            Self::Chirp => 1.0 + CHIRP_RISE * (time / CHIRP_TIME).min(1.0),
+            Self::Drop => 1.0 + DROP_RISE * (1.0 - (-time / DROP_TIME).exp()),
+            _ => 1.0,
+        }
+    }
+
+    /// How the loudness moves on top of the envelope after `time` seconds: the cricket's trill.
+    #[must_use]
+    pub fn swell(self, time: f32) -> f32 {
+        if self == Self::Cricket { 0.5 + 0.5 * (TAU * CRICKET_TRILL * time).sin() } else { 1.0 }
+    }
 }
 
 /// How a voice rises and dies away, in seconds.
@@ -173,6 +216,11 @@ impl Voice {
         self.note.timbre
     }
 
+    /// The note it plays.
+    pub(crate) const fn note(&self) -> Note {
+        self.note
+    }
+
     /// Releases the voice: it fades to silence in `seconds` seconds. A second release does not change
     /// the first.
     pub(crate) fn release(&mut self, seconds: f32) {
@@ -195,41 +243,19 @@ impl Voice {
             return (0.0, 0.0);
         }
         let note = self.note;
+        let frequency = note.frequency * note.timbre.bend(time);
         let sample = match note.timbre {
-            Timbre::Pluck => self.partials(step, note.frequency, &[(1.0, 1.0), (2.0, 0.35), (3.0, 0.12)]),
-            Timbre::Bell => self.partials(step, note.frequency, &[(1.0, 1.0), (2.76, 0.4), (5.4, 0.18)]),
-            Timbre::Pad => {
-                let vibrato = 1.0 + 0.003 * (TAU * 4.5 * time).sin();
-                self.partials(step, note.frequency * vibrato, &[(1.0, 1.0), (2.0, 0.2), (3.0, 0.08)])
-            }
-            Timbre::Thump => {
-                let fall = 1.0 + 1.5 * (-time / 0.03).exp();
-                self.partials(step, note.frequency * fall, &[(1.0, 1.0)])
-            }
             Timbre::Wind => self.wind(time),
-            Timbre::Celesta => self.partials(step, note.frequency, &[(1.0, 1.0), (2.0, 0.06), (4.0, 0.1)]),
-            Timbre::Glass => {
-                self.partials(step, note.frequency, &[(1.0, 1.0), (1.006, 0.9), (2.71, 0.35), (5.2, 0.12)])
-            }
-            Timbre::Wood => self.partials(step, note.frequency, &[(1.0, 1.0), (3.9, 0.35), (9.6, 0.1)]),
-            Timbre::Flute => self.flute(step, time, note.frequency),
-            Timbre::Chirp => {
-                let rise = 1.0 + CHIRP_RISE * (time / CHIRP_TIME).min(1.0);
-                self.partials(step, note.frequency * rise, &[(1.0, 1.0), (2.0, 0.1)])
-            }
-            Timbre::Jingle => self.jingle(step, note.frequency),
+            Timbre::Flute => self.flute(step, frequency),
+            Timbre::Jingle => self.jingle(step, frequency),
             Timbre::Cricket => {
-                let trill = 0.5 + 0.5 * (TAU * CRICKET_TRILL * time).sin();
-                trill * self.partials(step, note.frequency, &[(1.0, 1.0), (2.0, 0.2)])
+                note.timbre.swell(time) * self.partials(step, frequency, note.timbre.partials())
             }
             Timbre::Cicada => self.cicada(step, note.frequency),
             Timbre::Water => self.water(step, time, note.frequency),
-            Timbre::Drop => {
-                let rise = 1.0 + DROP_RISE * (1.0 - (-time / DROP_TIME).exp());
-                self.partials(step, note.frequency * rise, &[(1.0, 1.0)])
-            }
             Timbre::Breath => self.breath(step, time, note.frequency),
             Timbre::Paper => self.paper(step, note.frequency),
+            tonal => self.partials(step, frequency, tonal.partials()),
         };
         let fade =
             self.release.map_or(1.0, |(start, length)| (1.0 - (time - start) / length).clamp(0.0, 1.0));
@@ -254,10 +280,9 @@ impl Voice {
         f32::from(u16::try_from(self.noise >> 16).unwrap_or(0)) / 32_768.0 - 1.0
     }
 
-    /// A sine wave with vibrato and a wisp of breath.
-    fn flute(&mut self, step: f32, time: f32, frequency: f32) -> f32 {
-        let vibrato = 1.0 + 0.005 * (TAU * 5.0 * time).sin();
-        let tone = self.partials(step, frequency * vibrato, &[(1.0, 1.0), (2.0, 0.12), (3.0, 0.05)]);
+    /// A sine wave, its vibrato already in `frequency`, and a wisp of breath.
+    fn flute(&mut self, step: f32, frequency: f32) -> f32 {
+        let tone = self.partials(step, frequency, Timbre::Flute.partials());
         let white = self.white();
         self.filtered += 0.2 * (white - self.filtered);
         tone + 0.08 * self.filtered
@@ -265,7 +290,7 @@ impl Voice {
 
     /// High partials and the hiss of metal: noise without its lows.
     fn jingle(&mut self, step: f32, frequency: f32) -> f32 {
-        let ring = self.partials(step, frequency, &[(1.0, 1.0), (1.52, 0.7), (2.37, 0.5), (3.11, 0.3)]);
+        let ring = self.partials(step, frequency, Timbre::Jingle.partials());
         let white = self.white();
         self.filtered += 0.3 * (white - self.filtered);
         ring + 0.25 * (white - self.filtered)
@@ -299,7 +324,7 @@ impl Voice {
     fn breath(&mut self, step: f32, time: f32, frequency: f32) -> f32 {
         let bend = 1.0 - BREATH_BEND * (-time / BREATH_BEND_TIME).exp();
         let vibrato = 1.0 + 0.006 * (time / BREATH_VIBRATO_TIME).min(1.0) * (TAU * 4.8 * time).sin();
-        let tone = self.partials(step, frequency * bend * vibrato, &[(1.0, 1.0), (2.0, 0.25), (3.0, 0.06)]);
+        let tone = self.partials(step, frequency * bend * vibrato, Timbre::Breath.partials());
         let white = self.white();
         self.filtered += (1.0 - (-TAU * 3.0 * frequency * step).exp()) * (white - self.filtered);
         self.low += (1.0 - (-TAU * 0.5 * frequency * step).exp()) * (self.filtered - self.low);

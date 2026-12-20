@@ -33,6 +33,7 @@ use crate::look::{
     self, CELL_HEIGHT, CELL_WIDTH, DIGIT_HEIGHT, EMA_CHANGING, FIELD, Frame, LABEL, Look, Placed, SCORE,
     Sprite, Sprites,
 };
+use crate::paula;
 use crate::petals::{self, Kind, Petals};
 use crate::planar;
 use crate::question::{self, Question};
@@ -1188,6 +1189,13 @@ fn data_cache(before: Option<u32>) -> u32 {
     exec::cache_control(before.unwrap_or(bits), bits)
 }
 
+/// Waits for the next vertical blank, with the sound told ([`paula::waiting`]); [`paula::write`],
+/// after the chains, tells it the wait is over.
+fn wait_field(display: &mut Display) {
+    paula::waiting();
+    display.wait_field();
+}
+
 /// The free Chip RAM and the largest block, on the emulator's console.
 fn memory_report(format: &'static [u8]) {
     debug::print(
@@ -1543,6 +1551,7 @@ impl World {
         let priority = exec::set_task_pri(task, GAME_PRIORITY);
         let result = self.run_fields(&mut display, joystick);
         self.release_bare(&mut display);
+        paula::stop();
         let _ = exec::set_task_pri(task, priority);
         if self.unreadable {
             drop(display);
@@ -1783,6 +1792,69 @@ impl World {
         })
     }
 
+    /// The time left before the next field: first the sound, which must keep its time
+    /// ([`World::sound_step`]), then the sway frames ([`World::sway_step`]).
+    fn spare_time(&mut self, drawing: bool, (begin, prepared): (u32, u32), frequency: u32) {
+        if paula::on() {
+            self.sound_step(drawing, (begin, prepared), frequency);
+        }
+        self.sway_step(drawing, begin, frequency);
+    }
+
+    /// The sound moved on by the fields passed ([`paula::advance`]), at the end of a loop, by as many
+    /// as, started at `begin` and with its sprites prepared at `prepared`, it still has the time for
+    /// before the next field; in the season change; or by one if the sound is about to fall behind.
+    /// Without sound it is not called.
+    #[inline(never)]
+    #[optimize(size)]
+    fn sound_step(&mut self, drawing: bool, (begin, prepared): (u32, u32), frequency: u32) {
+        let behind = paula::behind_now();
+        if behind == 0 {
+            return;
+        }
+        // In the calm, only in the time left before the next field, with a quarter of it to spare:
+        // a loop that ran past the field because of the sound skipped a field; one field when it is
+        // about to fall so far behind that the interrupt would move it on. In the season change
+        // every loop draws: the sound goes on at the end of each, three fields at most, rather than
+        // in the interrupt, where it would delay the task.
+        let fields = if self.fade == Fade::Still {
+            let spare = ((frequency / 50) * 3 / 4).saturating_sub(prepared.wrapping_sub(begin));
+            let fields = behind.min(spare / paula::cost().max(1));
+            if fields > 0 {
+                fields
+            } else if behind >= paula::FALLBACK - 1 {
+                1
+            } else {
+                return;
+            }
+        } else {
+            behind.min(3)
+        };
+        paula::advance(fields);
+        if !drawing {
+            paula::cost_was(self.eclock().wrapping_sub(prepared) / fields);
+        }
+    }
+
+    /// Paula, with the sounds just arrived from the second disk, while the system runs: the music
+    /// starts with the season shown; in the demo always the same. The loop that does it is longer
+    /// by the bank unpacked, a few hundredths of a second, once.
+    #[inline(never)]
+    #[optimize(size)]
+    fn open_sound(&mut self) {
+        let seed = if self.demo.is_some() { SEED } else { self.eclock() };
+        let season = self.start.after(self.game.seasons_passed());
+        let Some(extras) = self.loader.extras() else {
+            return;
+        };
+        let on = extras.sounds().is_some_and(|file| paula::start(file, seed, season));
+        extras.free_sounds();
+        if on && self.fade != Fade::Still {
+            paula::calm(false);
+        }
+        debug::print(b"sound %ld\n\0", &[u32::from(on)]);
+    }
+
     /// One step of the sway frames, at the end of every loop: the reading from the second disk,
     /// the places of the kinds of the pair and of the next one, and one frame unpacked, if a place
     /// is not shown, the loop did not draw and, started at `begin`, still has the time for it
@@ -1793,9 +1865,16 @@ impl World {
         let Some(extras) = self.loader.extras() else {
             return;
         };
+        extras.poll();
+        if extras.sounds().is_some() && !crate::bare::active() {
+            self.open_sound();
+            return;
+        }
+        let Some(extras) = self.loader.extras() else {
+            return;
+        };
         let canvas = self.canvas.get();
         let swaying = &mut canvas.swaying;
-        extras.poll();
         let Some(section) = extras.sway(self.shown) else {
             return;
         };
@@ -2125,13 +2204,17 @@ impl World {
         }
     }
 
-    /// The keys pressed since the previous loop: D for the debug layer, Q and the answers for the
-    /// question, the rest for the controls. True if the game ends: Esc during the game, or yes to
-    /// the question.
+    /// The keys pressed since the previous loop: D for the debug layer, M for the sound, Q and the
+    /// answers for the question, the rest for the controls. True if the game ends: Esc during the
+    /// game, or yes to the question.
     fn read_keys(&mut self, display: &mut Display) -> bool {
         while let Some(code) = display.next_key() {
             if code == overlay::KEY {
                 self.toggle_debug();
+                continue;
+            }
+            if code == paula::KEY {
+                paula::toggle();
                 continue;
             }
             match self.question.key(code) {
@@ -2156,7 +2239,7 @@ impl World {
                 .map_or_else(read_registers, |joystick| Joystick::from_port(joystick.read_joy_port(1)));
             let buttons = self.controls.buttons(stick);
             self.prepare_late(display);
-            display.wait_field();
+            wait_field(display);
             let begin = self.eclock();
             self.bar(display, overlay::bar::COMMIT);
             let parity = Display::parity();
@@ -2176,6 +2259,7 @@ impl World {
             let mut petals = [Write::Keep; CHANNELS];
             petals[PETALS] = canvas.writes[PETALS];
             let _ = display.commit(&petals, &canvas.chains, &mut self.colours.program);
+            paula::write();
             for (shown, write) in canvas.shown.iter_mut().zip(&canvas.writes) {
                 shown.apply(write);
             }
@@ -2229,8 +2313,8 @@ impl World {
                 self.bar(display, overlay::bar::BLITS);
                 display.swap();
             }
-            // The sway frames last, in the time left before the next field.
-            self.sway_step(drawing, begin, frequency);
+            // The sound and the sway frames last, in the time left before the next field.
+            self.spare_time(drawing, (begin, prepared), frequency);
             let end = self.eclock();
             let cost = prepared.wrapping_sub(coloured);
             self.sprites_cost = self.sprites_cost.saturating_mul(7).saturating_add(cost) / 8;
@@ -2305,6 +2389,7 @@ impl World {
         for event in events.iter() {
             season_changed |= event == Event::SeasonChanged;
             gust |= matches!(event, Event::Cleared { .. } | Event::SeasonOver);
+            paula::event(event, self.start.after(self.game.seasons_passed()));
             if let Some(demo) = &mut self.demo {
                 event.hash(&mut demo.fingerprint);
             }
@@ -2318,6 +2403,7 @@ impl World {
         if season_changed {
             self.target = look::painting(self.start.after(self.game.seasons_passed()));
             if self.fade == Fade::Still && self.target != self.shown {
+                paula::calm(false);
                 self.fade = Fade::Out(0);
             }
         }
@@ -2381,6 +2467,7 @@ impl World {
             }
             Fade::In(_) => {
                 if self.target == self.shown {
+                    paula::calm(true);
                     Fade::Still
                 } else {
                     Fade::Out(0)
@@ -2941,6 +3028,7 @@ impl World {
     /// goes back in its place, in both buffers. The held keys are forgotten, so that the pair does
     /// not move by itself on the way back.
     fn show_question(&mut self, shown: bool) {
+        paula::pause(shown);
         self.controls.release_all();
         let canvas = self.canvas.get();
         if shown {

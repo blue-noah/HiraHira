@@ -192,8 +192,9 @@ game:
 	$(CONTAINER) build -q -t $(RUST_IMAGE) rust-probe
 	$(CONTAINER) run --rm $(CONTAINER_USER) -v "$(CURDIR):/work" -w /work $(RUST_IMAGE) sh -c '\
 		m68k-linux-gnu-as -m68020 -o $(GAME)/obj/call.o hirahira-amiga/src/call.s && \
+		m68k-linux-gnu-as -m68020 -o $(GAME)/obj/audio.o hirahira-amiga/src/audio.s && \
 		m68k-linux-gnu-ld -r -T hirahira-amiga/game.ld --gc-sections -e _start \
-			-o $(GAME)/game.elf $(GAME)/obj/call.o $(GAME)/obj/game.o $(GAME)/obj/builtins.o'
+			-o $(GAME)/game.elf $(GAME)/obj/call.o $(GAME)/obj/audio.o $(GAME)/obj/game.o $(GAME)/obj/builtins.o'
 	$(CONTAINER) run --rm --platform linux/amd64 $(CONTAINER_USER) -v "$(CURDIR):/work" -w /work \
 		$(IMAGE) vlink -bamigahunk -Bstatic -s -o $(GAME)/HiraHira $(GAME)/game.elf
 	cat $(foreach season,$(SEASONS),$(addprefix $(AMIGA_ASSETS)/,garden-$(season).hhp \

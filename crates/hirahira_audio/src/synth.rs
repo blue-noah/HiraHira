@@ -478,6 +478,12 @@ impl Synth {
         self.ambient[slot] = Some(voice);
     }
 
+    /// The notes the voices for music and effects are playing: after a cue on a new synthesiser,
+    /// the notes of that cue ([`crate::export`]).
+    pub(crate) fn notes(&self) -> impl Iterator<Item = Note> + '_ {
+        self.voices.iter().flatten().map(Voice::note)
+    }
+
     fn random(&mut self) -> u32 {
         self.seed = self.seed.wrapping_mul(747_796_405).wrapping_add(2_891_336_453);
         self.seed >> 8
