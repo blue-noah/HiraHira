@@ -131,34 +131,97 @@ const UNPACK_BUFFER: usize = SCREEN * display::HEIGHT as usize * blitter::DEPTH 
 const _: () = assert!(UNPACK_BUFFER >= 3 * 65_536);
 
 /// The part of the painting that the game reads again, to put it back when what covers it goes
-/// away: in chunky under the card of the question before quitting, in planes under the service
-/// ema, its six planes row by row. The rest of the painting lives only in the planes.
+/// away: in chunky under the card of the question before quitting. The rest of the painting lives
+/// only in the planes; the service ema keeps its own ([`OpenTablet`]).
 struct Under;
 
 impl Under {
     const QUESTION: usize = 0;
-    const TABLET: usize = Self::QUESTION + question::WIDTH * question::HEIGHT;
-    const SIZE: usize = Self::TABLET + service::WORDS * 2 * display::DEPTH as usize * service::HEIGHT;
+    const SIZE: usize = Self::QUESTION + question::WIDTH * question::HEIGHT;
 
-    /// Keeps in `under` what row `row` of the painting has under the card, from its chunky
-    /// `pixels`, and under the service ema, from `planes`, where the row is already written.
-    fn keep(under: &mut [u8], row: usize, pixels: &[u8], planes: &Planes) {
+    /// Keeps in `under` what row `row` of the chunky painting has under the card, and in the
+    /// service ema, if it is open, what its planes have under it.
+    fn keep(
+        under: &mut [u8],
+        row: usize,
+        pixels: &[u8],
+        (tablet, planes): (Option<&mut OpenTablet>, &Planes),
+    ) {
         let ((x, y), width) = (question::CORNER, question::WIDTH);
         if (y..y + question::HEIGHT).contains(&row) {
             let at = Self::QUESTION + (row - y) * width;
             under[at..at + width].copy_from_slice(&pixels[x..x + width]);
         }
+        if let Some(open) = tablet {
+            open.get().keep(row, planes);
+        }
+    }
+}
+
+/// The bytes of the painting under the service ema: its six planes, row by row.
+const UNDER_TABLET: usize = service::WORDS * 2 * display::DEPTH as usize * service::HEIGHT;
+
+/// The service ema while it is open: its image, the painting under it, and its words.
+struct Open {
+    tablet: Tablet,
+    under: [u8; UNDER_TABLET],
+    /// None in the cleared memory, until they are read.
+    pieces: Option<ServicePieces<'static>>,
+    /// What a band of rows costs at most, of late, in EClock ticks ([`World::tablet_step`]).
+    band: u32,
+}
+
+/// The memory of the service ema, taken when D opens it and given back when it closes: closed,
+/// the tablet costs no memory.
+struct OpenTablet(*mut Open);
+
+impl OpenTablet {
+    #[allow(clippy::cast_possible_truncation, reason = "about 30 KB")]
+    const SIZE: u32 = core::mem::size_of::<Open>() as u32;
+
+    /// Cleared memory: a closed tablet ([`Tablet`]), zeros under it, no pieces.
+    #[allow(clippy::cast_ptr_alignment, reason = "AllocMem aligns to 8 bytes")]
+    fn new() -> Option<Self> {
+        let memory = exec::alloc_mem(Self::SIZE, exec::MEMF_PUBLIC | exec::MEMF_CLEAR).cast::<Open>();
+        (!memory.is_null()).then_some(Self(memory))
+    }
+
+    fn get(&mut self) -> &mut Open {
+        // SAFETY: allocated by `new`, all zeros a valid Open, ours until `drop`.
+        unsafe { &mut *self.0 }
+    }
+}
+
+impl Drop for OpenTablet {
+    fn drop(&mut self) {
+        // SAFETY: allocated by `new` with this size.
+        unsafe { exec::free_mem(self.0.cast(), Self::SIZE) };
+    }
+}
+
+impl Open {
+    /// The words of plane `plane` of row `row` under the tablet, in `under`.
+    const fn row(plane: usize, row: usize) -> core::ops::Range<usize> {
+        let at = (row * display::DEPTH as usize + plane) * service::WORDS * 2;
+        at..at + service::WORDS * 2
+    }
+
+    /// Keeps row `row` of the screen, if the tablet covers it, from `planes`.
+    fn keep(&mut self, row: usize, planes: &Planes) {
         if let Some(row) = row.checked_sub(service::CORNER.1).filter(|&row| row < service::HEIGHT) {
             for plane in 0..display::DEPTH as usize {
-                planes.take(plane, row, &mut under[Self::tablet_row(plane, row)]);
+                planes.take(plane, row, &mut self.under[Self::row(plane, row)]);
             }
         }
     }
 
-    /// The words of plane `plane` of row `row` under the tablet, in `under`.
-    const fn tablet_row(plane: usize, row: usize) -> core::ops::Range<usize> {
-        let at = Self::TABLET + (row * display::DEPTH as usize + plane) * service::WORDS * 2;
-        at..at + service::WORDS * 2
+    /// Puts the painting back under the tablet, in `planes`.
+    fn restore(&self, planes: &Planes) {
+        for row in 0..service::HEIGHT {
+            for plane in 0..display::DEPTH as usize {
+                planes.put(plane, row, 0, &self.under[Self::row(plane, row)]);
+            }
+        }
     }
 }
 
@@ -501,10 +564,6 @@ struct Canvas {
     cookies: [Cookie; COOKIES],
     squares: [Square; PLACES],
     digit_cookies: [Cookie; DIGITS],
-    /// The service ema, all zeros while closed, and the buffers that have yet to take back the
-    /// painting under it.
-    tablet: Tablet,
-    tablet_gone: [bool; 2],
     /// The card of the question before quitting, or the painting going back in its place, and the
     /// buffers that do not show it as it is yet.
     question_pixels: [u8; question::WIDTH * question::HEIGHT],
@@ -596,10 +655,10 @@ struct Canvas {
 }
 
 impl Canvas {
-    /// The service ema and the card of the question, or the painting coming back in their place,
-    /// into buffer `back` if it does not have them yet: with the CPU while the blitter works
+    /// The service ema and the card of the question, or the painting coming back in place of the
+    /// card, into buffer `back` if it does not have them yet: with the CPU while the blitter works
     /// elsewhere. Of the tablet only what changed ([`Tablet::copy`]).
-    fn write_panels(&mut self, display: &Display, back: usize, under: &[u8]) {
+    fn write_panels(&mut self, display: &Display, back: usize, tablet: Option<&mut OpenTablet>) {
         // SAFETY: the buffer is a BitMap with 6 planes.
         let planes = unsafe { Planes::of(display.bit_map(back)) };
         if self.question_stale[back] {
@@ -612,16 +671,11 @@ impl Canvas {
             );
             self.question_stale[back] = false;
         }
-        if self.tablet_gone[back] {
-            for row in 0..service::HEIGHT {
-                for plane in 0..display::DEPTH as usize {
-                    planes.put(plane, row, 0, &under[Under::tablet_row(plane, row)]);
-                }
+        if let Some(open) = tablet {
+            let tablet = &mut open.get().tablet;
+            if tablet.stale(back) {
+                tablet.copy(back, |(plane, row, word, words)| planes.put_words(plane, row, word, words));
             }
-            self.tablet_gone[back] = false;
-        }
-        if self.tablet.stale(back) {
-            self.tablet.copy(back, |(plane, row, word, words)| planes.put_words(plane, row, word, words));
         }
     }
 }
@@ -1118,6 +1172,10 @@ fn mark(timer: Option<Timer>, measuring: bool) -> u32 {
     }
 }
 
+/// The ms after the start of a loop by which the service ema has finished drawing: the field lasts
+/// 20.
+const TABLET_UNTIL: u32 = 18;
+
 /// The milliseconds of the histogram of the loops: the last one holds those above.
 const ROUND_MS: usize = 32;
 
@@ -1269,11 +1327,12 @@ struct World {
     /// The debug layer, and the start of the previous loop, in EClock ticks.
     debug: Overlay,
     previous_begin: u32,
-    /// The words of the service ema, the machine it names and the free Chip RAM, in bytes, measured
-    /// when the system has the machine: with the screen open and after every season painted.
-    service: Option<ServicePieces<'static>>,
+    /// The machine the service ema names and the free Chip RAM, in bytes, measured when the
+    /// system has the machine: with the screen open and after every season painted.
     machine: Machine,
     chip_free: u32,
+    /// The service ema, while it is open.
+    tablet: Option<OpenTablet>,
 }
 
 /// A bloom: which gust or wave of the core it belongs to, how many ticks ago it started and how
@@ -1445,9 +1504,9 @@ unsafe fn place(memory: *mut World, pieces: Pieces) {
         question: Question::default(),
         debug: Overlay::NEW,
         previous_begin: 0,
-        service: ServicePieces::parse(assets::service()),
         machine: machine(),
         chip_free: exec::avail_mem(exec::MEMF_CHIP),
+        tablet: None,
     };
     // SAFETY: as the caller guarantees.
     unsafe { memory.write(world) };
@@ -2001,7 +2060,7 @@ impl World {
         let back = display.bit_map(display.back());
         // SAFETY: the buffer is a 640 × 512 BitMap with 6 planes.
         let planes = unsafe { Planes::of(back) };
-        let under = self.under.bytes();
+        let (under, mut tablet) = (self.under.bytes(), self.tablet.as_mut());
         let front = display.surface(1 - display.back());
         // SAFETY: the buffer on screen, black, contiguous because interleaved; at the end it is
         // rewritten in full with the blitter.
@@ -2012,7 +2071,7 @@ impl World {
         let _ = unpack_rows(painting.packed, buffer, SCREEN, |row, pixels| {
             painted(card.as_deref_mut(), row);
             planes.write(pixels, SCREEN, (0, row), SCREEN_WORDS, 1);
-            Under::keep(under, row, pixels, &planes);
+            Under::keep(under, row, pixels, (tablet.as_deref_mut(), &planes));
             if (field_y..field_y + field::HEIGHT).contains(&row) && (row - field_y) % 4 == 0 {
                 for x in (0..field::WIDTH).step_by(4) {
                     let rgb = colour_at(&painting, pixels[field_x + x], row);
@@ -2621,11 +2680,40 @@ impl World {
             stack: stack::used(),
         };
         self.debug.finish(&state, frequency);
-        let (pieces, machine) = (self.service, self.machine);
-        if let Some(pieces) = &pieces {
-            let from = self.eclock();
-            self.canvas.get().tablet.update(pieces, &self.debug.values, machine);
-            self.stats.tablet_update.add(micros(self.eclock().wrapping_sub(from), frequency));
+        let values = &self.debug.values;
+        if values.moment == overlay::Moment::Change {
+            let [game, draw, sprites, colours, sound] = values.parts;
+            debug::print(
+                b"service: change, %ld per s, work %ld, game %ld draw %ld sprites %ld colours %ld sound %ld other %ld (0.1 ms)\n\0",
+                &[values.fps, values.average, game, draw, sprites, colours, sound, values.other()],
+            );
+        }
+        if let Some(open) = &mut self.tablet {
+            open.get().tablet.update(&self.debug.values);
+        }
+    }
+
+    /// The service ema draws what waits, its page or the slots whose values changed, a band of
+    /// rows at a time, with what the loop that started at `begin` leaves of the field: a band
+    /// starts only if, at the cost of the dearest of late, it ends [`TABLET_UNTIL`] ms after the
+    /// start at the latest. On the stock A1200 a band costs a few ms, on the 68030 about one.
+    fn tablet_step(&mut self, begin: u32, frequency: u32) {
+        let until = frequency / 1000 * TABLET_UNTIL;
+        if let Some(open) = &mut self.tablet
+            && let Open { tablet, pieces: Some(pieces), band, .. } = open.get()
+        {
+            loop {
+                let from = mark(self.timer, true);
+                if from.wrapping_sub(begin).saturating_add(*band) >= until
+                    || !tablet.step(pieces, self.machine)
+                {
+                    break;
+                }
+                let cost = mark(self.timer, true).wrapping_sub(from);
+                // The dearest band, forgotten slowly.
+                *band = cost.max(*band - *band / 8);
+                self.stats.tablet_update.add(micros(cost, frequency));
+            }
         }
     }
 
@@ -2635,7 +2723,7 @@ impl World {
     fn read_keys(&mut self, display: &mut Display) -> bool {
         while let Some(code) = display.next_key() {
             if code == overlay::KEY {
-                self.toggle_debug();
+                self.toggle_debug(display);
                 continue;
             }
             if code == paula::KEY {
@@ -2753,6 +2841,7 @@ impl World {
             self.record(&round, (reprepared, crossed));
             let copies = display.take_copies();
             if measuring {
+                self.tablet_step(begin, frequency);
                 self.measure(&stamps.parts(&points, frequency, copies, late), begin, frequency);
             }
             self.previous_begin = begin;
@@ -3475,9 +3564,10 @@ impl World {
             // cells and ema are already forgotten in both: here all the cells are redone, without
             // a limit, and the panel.
             self.redraw[back] = false;
-            let canvas = self.canvas.get();
-            canvas.tablet.repaint(back);
-            canvas.question_stale[back] = self.question.is_open();
+            if let Some(open) = &mut self.tablet {
+                open.get().tablet.repaint(back);
+            }
+            self.canvas.get().question_stale[back] = self.question.is_open();
         }
         let (under_field, under_ema) = self.under_surfaces();
         let surfaces = [display.surface(back), display.surface(1 - back)];
@@ -3561,7 +3651,7 @@ impl World {
             canvas.synced[back] = true;
         }
         display.queue().start();
-        canvas.write_panels(display, back, self.under.read());
+        canvas.write_panels(display, back, self.tablet.as_mut());
     }
 
     /// The question before quitting is asked, or answered no: the card is written, or the painting
@@ -3580,22 +3670,44 @@ impl World {
     }
 
     /// D: the debug layer moves to the next mode, and the service ema opens on its page; when
-    /// off, the painting goes back in its place.
-    fn toggle_debug(&mut self) {
+    /// off, the painting goes back in its place in both buffers. The memory of the tablet is taken
+    /// and given back with the system: the machine goes back to it, and the game takes it again
+    /// in the next calm field ([`World::steer_bare`]).
+    fn toggle_debug(&mut self, display: &mut Display) {
         self.debug.press();
-        let (pieces, machine) = (self.service, self.machine);
-        let canvas = self.canvas.get();
-        match (self.debug.mode, &pieces) {
-            (Mode::Off, _) | (_, None) => {
-                if canvas.tablet.is_open() {
-                    canvas.tablet.close();
-                    canvas.tablet_gone = [true; 2];
+        match self.debug.mode {
+            Mode::Off => {
+                if let Some(mut open) = self.tablet.take() {
+                    for buffer in 0..2 {
+                        // SAFETY: the buffer is a BitMap with 6 planes.
+                        open.get().restore(&unsafe { Planes::of(display.bit_map(buffer)) });
+                    }
+                    self.release_bare(display);
+                    drop(open);
                 }
             }
-            (page, Some(pieces)) => {
+            page => {
                 let from = mark(self.timer, true);
-                canvas.tablet.open(pieces, page, &self.debug.values, machine);
-                canvas.tablet_gone = [false; 2];
+                if self.tablet.is_none() {
+                    self.release_bare(display);
+                    let Some(mut open) = OpenTablet::new() else {
+                        return;
+                    };
+                    let pieces = open.get().pieces.insert(ServicePieces::new(assets::service()));
+                    if !pieces.read() {
+                        return;
+                    }
+                    // SAFETY: the buffer on screen is a BitMap with 6 planes; under the tablet
+                    // both buffers have the painting alone.
+                    let planes = unsafe { Planes::of(display.bit_map(1 - display.back())) };
+                    for row in 0..service::HEIGHT {
+                        open.get().keep(service::CORNER.1 + row, &planes);
+                    }
+                    self.tablet = Some(open);
+                }
+                if let Some(open) = &mut self.tablet {
+                    open.get().tablet.open(page, &self.debug.values);
+                }
                 let ticks = mark(self.timer, true).wrapping_sub(from);
                 let frequency = self.timer.map_or(709_379, |timer| timer.read_e_clock().1);
                 self.stats.tablet_open.add(micros(ticks, frequency));
@@ -3664,7 +3776,7 @@ impl World {
             debug::print(name, &shares);
         }
         debug::print(
-            b"service ema: pages %ld, drawn in %ld us, at most %ld; values %ld times, in %ld us, at most %ld\n\0",
+            b"service ema: opened %ld times, in %ld us, at most %ld; bands %ld, drawn in %ld us, at most %ld\n\0",
             &[
                 stats.tablet_open.count,
                 stats.tablet_open.average(),

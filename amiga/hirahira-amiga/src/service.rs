@@ -43,6 +43,8 @@ const RIM: i32 = 2;
 const BUDGET: u32 = 200;
 /// The ms gauge of page 1 reaches 40 ms; the bar of page 2 at least as much.
 const SCALE: u32 = 400;
+/// The rows drawn at a time ([`Tablet::step`]).
+const BAND: i32 = 4;
 
 /// The pieces of `service.hhe`, in the order of `hirahira_assets::amiga::service::pieces`.
 pub mod piece {
@@ -178,11 +180,28 @@ struct Glyph<'a> {
     masks: &'a [u8],
 }
 
-/// The pieces of `service.hhe`: where each one is in the file.
-#[derive(Clone, Copy, Debug)]
+/// What drawing a piece needs, read once from the file.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct Info {
+    /// The advance, in sixteenths of a pixel.
+    advance: i16,
+    left: i16,
+    top: i16,
+    words: u8,
+    rows: u8,
+    roles: u8,
+    /// Where it starts in the file, and where its first mask does.
+    at: u32,
+    masks: u32,
+}
+
+/// The pieces of `service.hhe`: where each one is in the file, and what drawing it needs. About
+/// 1.7 KB: the game keeps them with the tablet, in the memory it takes while open, and not on
+/// its stack.
+#[derive(Debug)]
 pub struct Pieces<'a> {
     file: &'a [u8],
-    at: [u32; piece::COUNT],
+    info: [Info; piece::COUNT],
 }
 
 fn word(file: &[u8], at: usize) -> Option<u16> {
@@ -193,25 +212,53 @@ impl<'a> Pieces<'a> {
     /// The pieces of a version 1 file with [`piece::COUNT`] of them, if it is one.
     #[must_use]
     pub fn parse(file: &'a [u8]) -> Option<Self> {
+        let mut pieces = Self::new(file);
+        pieces.read().then_some(pieces)
+    }
+
+    /// The file `file`, not read yet ([`Pieces::read`]).
+    #[must_use]
+    pub const fn new(file: &'a [u8]) -> Self {
+        const NONE: Info = Info { advance: 0, left: 0, top: 0, words: 0, rows: 0, roles: 0, at: 0, masks: 0 };
+        Self { file, info: [NONE; piece::COUNT] }
+    }
+
+    /// Reads where each piece is, in place: true if the file is version 1 with [`piece::COUNT`]
+    /// pieces.
+    pub fn read(&mut self) -> bool {
+        self.read_all().is_some()
+    }
+
+    fn read_all(&mut self) -> Option<()> {
+        let file = self.file;
         if file.get(..4)? != b"HHSE" || word(file, 4)? != 1 || usize::from(word(file, 6)?) != piece::COUNT {
             return None;
         }
-        let mut pieces = Self { file, at: [0; piece::COUNT] };
         let mut at = 8;
         for index in 0..piece::COUNT {
-            pieces.at[index] = u32::try_from(at).ok()?;
-            let glyph = pieces.glyph(index)?;
+            self.info[index].at = u32::try_from(at).ok()?;
+            let glyph = self.glyph(index)?;
             let masks =
                 (0..3).filter(|bit| glyph.roles >> bit & 1 == 1).count() + usize::from(glyph.roles & 1);
-            at =
-                glyph.masks.as_ptr() as usize - file.as_ptr() as usize + masks * glyph.words * glyph.rows * 2;
+            let start = glyph.masks.as_ptr() as usize - file.as_ptr() as usize;
+            self.info[index] = Info {
+                advance: i16::try_from(glyph.advance).ok()?,
+                left: i16::try_from(glyph.left).ok()?,
+                top: i16::try_from(glyph.top).ok()?,
+                words: u8::try_from(glyph.words).ok()?,
+                rows: u8::try_from(glyph.rows).ok()?,
+                roles: glyph.roles,
+                at: u32::try_from(at).ok()?,
+                masks: u32::try_from(start).ok()?,
+            };
+            at = start + masks * glyph.words * glyph.rows * 2;
         }
-        (at == file.len()).then_some(pieces)
+        (at == file.len()).then_some(())
     }
 
     fn glyph(&self, index: usize) -> Option<Glyph<'a>> {
         let file = self.file;
-        let at = *self.at.get(index)? as usize;
+        let at = self.info.get(index)?.at as usize;
         let number = |offset: usize| word(file, at + offset);
         let length = usize::from(*file.get(at + 12)?);
         let text = file.get(at + 13..at + 13 + length)?;
@@ -230,9 +277,20 @@ impl<'a> Pieces<'a> {
 
     /// The advance of piece `index`, in sixteenths of a pixel.
     fn advance(&self, index: usize) -> i32 {
-        self.glyph(index).map_or(0, |glyph| glyph.advance)
+        self.info.get(index).map_or(0, |info| i32::from(info.advance))
     }
 }
+
+/// The `n` leftmost bits of a word, for `n` from 0 to 16.
+const LEFT_BITS: [u16; 17] = {
+    let mut bits = [0; 17];
+    let mut count = 1;
+    while count <= 16 {
+        bits[count] = bits[count - 1] | 0x8000 >> (count - 1);
+        count += 1;
+    }
+    bits
+};
 
 /// A rectangle of the tablet, from `x0, y0` included to `x1, y1` excluded.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -256,15 +314,12 @@ impl Rect {
     }
 
     /// The bits of word `word` of a row inside the rectangle.
+    #[allow(clippy::cast_sign_loss, reason = "clamped")]
     fn bits(&self, word: usize) -> u16 {
         #[allow(clippy::cast_possible_wrap, clippy::cast_possible_truncation, reason = "12 words")]
         let first = 16 * word as i32;
         let (from, to) = ((self.x0 - first).clamp(0, 16), (self.x1 - first).clamp(0, 16));
-        if from >= to {
-            return 0;
-        }
-        let ones = |count: i32| if count >= 16 { u16::MAX } else { !(u16::MAX >> count) };
-        ones(to) & !ones(from)
+        LEFT_BITS[to as usize] & !LEFT_BITS[from as usize]
     }
 
     /// The words the rectangle touches.
@@ -285,8 +340,9 @@ impl Rect {
 pub struct Image {
     /// The planes, row by row.
     pub planes: [[[u16; WORDS]; HEIGHT]; 3],
-    /// Where drawing is allowed.
+    /// Where drawing is allowed, and the bits of each word of a row inside it.
     clip: Rect,
+    clip_bits: [u16; WORDS],
     /// The warning colour was written.
     warned: bool,
 }
@@ -296,8 +352,20 @@ impl Image {
     pub const PAPER: Self = Self {
         planes: [[[0; WORDS]; HEIGHT], [[u16::MAX; WORDS]; HEIGHT], [[0; WORDS]; HEIGHT]],
         clip: Rect::ALL,
+        clip_bits: [u16::MAX; WORDS],
         warned: false,
     };
+
+    /// Drawing is allowed only inside `clip` from now on.
+    fn clip(&mut self, clip: Rect) {
+        if self.clip == clip {
+            return;
+        }
+        self.clip = clip;
+        for (word, bits) in self.clip_bits.iter_mut().enumerate() {
+            *bits = clip.bits(word);
+        }
+    }
 
     /// The colour of pixel (x, y), for the tests and the previews.
     #[must_use]
@@ -311,91 +379,104 @@ impl Image {
         }
     }
 
-    /// Colour `colour` on the bits `bits` of word `word` of row `y`, inside the clip.
-    fn put(&mut self, y: i32, word: usize, bits: u16, colour: Colour) {
-        if y < self.clip.y0 || y >= self.clip.y1 || word >= WORDS {
-            return;
-        }
-        let bits = bits & self.clip.bits(word);
-        #[allow(clippy::cast_sign_loss, reason = "inside the clip")]
-        let y = y as usize;
-        let [zero, one, warning] = &mut self.planes;
-        let (zero, one, warning) = (&mut zero[y][word], &mut one[y][word], &mut warning[y][word]);
-        let (set_zero, set_one) = match colour {
-            Colour::Ink => (false, false),
-            Colour::Faded => (true, false),
-            Colour::Paper => (false, true),
-            Colour::Warning => (true, true),
-        };
-        *zero = if set_zero { *zero | bits } else { *zero & !bits };
-        *one = if set_one { *one | bits } else { *one & !bits };
-        if colour == Colour::Warning {
-            *warning |= bits;
-            self.warned |= bits != 0;
-        } else {
-            *warning &= !bits;
+    /// Colours the bits `bits` of word `word` of row `y` with `sets` ([`sets`]).
+    #[inline]
+    fn paint(&mut self, y: usize, word: usize, bits: u16, sets: [u16; 3]) {
+        if y < HEIGHT && word < WORDS {
+            let [zero, one, warning] = &mut self.planes;
+            zero[y][word] = zero[y][word] & !bits | bits & sets[0];
+            one[y][word] = one[y][word] & !bits | bits & sets[1];
+            warning[y][word] = warning[y][word] & !bits | bits & sets[2];
         }
     }
 
-    /// A rectangle in `colour`, every other column from its left if `striped`.
+    /// A rectangle in `colour`, every other column from its left if `striped`, inside the clip.
+    #[allow(clippy::cast_sign_loss, reason = "inside the clip")]
     fn rect(&mut self, rect: Rect, colour: Colour, striped: bool) {
-        let rect = Rect::new(rect.x0.max(0), rect.y0, rect.x1, rect.y1);
-        if rect.x0 >= rect.x1 {
+        let clip = self.clip;
+        // The columns of the same parity as the rectangle's left edge.
+        let pattern = match (striped, rect.x0 % 2 == 0) {
+            (false, _) => u16::MAX,
+            (true, true) => 0xAAAA,
+            (true, false) => 0x5555,
+        };
+        let rect =
+            Rect::new(rect.x0.max(clip.x0), rect.y0.max(clip.y0), rect.x1.min(clip.x1), rect.y1.min(clip.y1));
+        if rect.x0 >= rect.x1 || rect.y0 >= rect.y1 {
             return;
         }
-        // The columns of the same parity as the left edge.
-        let pattern = if rect.x0 % 2 == 0 { 0xAAAA } else { 0x5555 };
-        for y in rect.y0..rect.y1 {
-            for word in rect.words() {
-                let bits = rect.bits(word) & if striped { pattern } else { u16::MAX };
-                self.put(y, word, bits, colour);
+        let sets = sets(colour);
+        self.warned |= colour == Colour::Warning;
+        for word in rect.words() {
+            let bits = rect.bits(word) & pattern;
+            for y in rect.rows() {
+                self.paint(y, word, bits, sets);
             }
         }
     }
 
-    /// Piece `index` in role `role` with its pen at `x` on the baseline `baseline`.
-    #[allow(
-        clippy::cast_sign_loss,
-        clippy::cast_possible_wrap,
-        clippy::cast_possible_truncation,
-        reason = "small"
-    )]
+    /// Piece `index` in role `role` with its pen at `x` on the baseline `baseline`: only its rows
+    /// and words inside the clip.
+    #[allow(clippy::cast_sign_loss, reason = "inside the clip")]
     fn piece(&mut self, pieces: &Pieces, index: usize, role: Role, x: i32, baseline: i32) {
-        let Some(glyph) = pieces.glyph(index) else { return };
-        if glyph.roles & role.bit() == 0 {
+        let Some(info) = pieces.info.get(index) else { return };
+        if info.roles & role.bit() == 0 {
             return;
         }
-        let size = glyph.words * glyph.rows * 2;
+        let (words, rows) = (usize::from(info.words), i32::from(info.rows));
+        let (left, top) = (x + i32::from(info.left), baseline + i32::from(info.top));
+        #[allow(clippy::cast_possible_wrap, clippy::cast_possible_truncation, reason = "a few words")]
+        let right = left + 16 * words as i32 + 16;
+        if left < 0 || !Rect::new(left, top, right, top + rows).meets(&self.clip) {
+            return;
+        }
+        let (from, to) = ((self.clip.y0 - top).max(0), (self.clip.y1 - top).min(rows));
+        let (start, shift) = ((left / 16) as usize, (left % 16) as u32);
+        let size = words * usize::from(info.rows) * 2;
+        // The masks of the roles before this one come first.
         let mut first = 0;
         for bit in [Role::Ink, Role::Faded, Role::Warning] {
             if bit == role {
                 break;
             }
-            if glyph.roles & bit.bit() != 0 {
+            if info.roles & bit.bit() != 0 {
                 first += bit.masks().len();
             }
         }
-        let (left, top) = (x + glyph.left, baseline + glyph.top);
-        if left < 0 {
-            return;
-        }
-        let (start, shift) = ((left / 16) as usize, (left % 16) as u32);
-        for (index, &colour) in role.masks().iter().enumerate() {
-            let mask = &glyph.masks[(first + index) * size..];
-            for row in 0..glyph.rows {
-                for column in 0..glyph.words {
-                    let bits = word(mask, 2 * (row * glyph.words + column)).unwrap_or(0);
-                    if bits == 0 {
-                        continue;
-                    }
-                    let y = top + row as i32;
-                    self.put(y, start + column, bits >> shift, colour);
-                    if shift > 0 {
-                        self.put(y, start + column + 1, bits << (16 - shift), colour);
+        for (at, &colour) in role.masks().iter().enumerate() {
+            let sets = sets(colour);
+            self.warned |= colour == Colour::Warning;
+            let offset = info.masks as usize + (first + at) * size;
+            let Some(mask) = pieces.file.get(offset..offset + size) else { return };
+            for row in from..to {
+                let y = (top + row) as usize;
+                let line = &mask[row as usize * words * 2..][..words * 2];
+                // Each word of the mask, shifted, with what the one before carries over.
+                let mut carry = 0_u16;
+                for column in 0..=words {
+                    let bits = line
+                        .get(2 * column..2 * column + 2)
+                        .map_or(0, |pair| u16::from_be_bytes([pair[0], pair[1]]));
+                    let word = start + column;
+                    let Some(&clip) = self.clip_bits.get(word) else { break };
+                    let out = (carry | bits >> shift) & clip;
+                    carry = if shift > 0 { bits << (16 - shift) } else { 0 };
+                    if out != 0 {
+                        self.paint(y, word, out, sets);
                     }
                 }
             }
         }
+    }
+}
+
+/// The words a colour writes into planes 0 and 1 and into the warning, all ones or none.
+const fn sets(colour: Colour) -> [u16; 3] {
+    match colour {
+        Colour::Ink => [0, 0, 0],
+        Colour::Faded => [u16::MAX, 0, 0],
+        Colour::Paper => [0, u16::MAX, 0],
+        Colour::Warning => [u16::MAX; 3],
     }
 }
 
@@ -584,6 +665,11 @@ impl Painter<'_, '_> {
         self.image.rect(rect, colour, false);
     }
 
+    /// True if rows `y0..y1` meet the clip: what lies elsewhere is not even laid out.
+    const fn near(&self, y0: i32, y1: i32) -> bool {
+        y0 < self.image.clip.y1 && self.image.clip.y0 < y1
+    }
+
     /// The fill of part `kind`, [`FILLS`] or the outline.
     fn fill(&mut self, kind: usize, rect: Rect) {
         if rect.x1 <= rect.x0 {
@@ -618,28 +704,47 @@ impl Painter<'_, '_> {
         let digits = self.figures(piece::FIGURES_38, 2);
         let number_end = LEFT - 1 + digits / 16;
         let label = number_end + 5;
-        let fps = Run::EMPTY.number(piece::FIGURES_38, values.fps, false, Role::ink(values.fps < 50));
-        self.run(fps, number_end, 42, Anchor::Right);
-        self.run(Run::EMPTY.with(piece::FPS, Role::Ink), label, 27, Anchor::Left);
-        self.run(Run::EMPTY.with(piece::OF_50, Role::Faded), label, 42, Anchor::Left);
-        let moment = piece::MOMENTS + values.moment as usize;
-        self.run(Run::EMPTY.with(moment, Role::Ink), RIGHT, 27, Anchor::Right);
-        self.run(Run::EMPTY.with(piece::MOMENT, Role::Faded), RIGHT, 42, Anchor::Right);
-        self.run(Run::EMPTY.with(piece::MS_PER_FIELD, Role::Faded), LEFT, 64, Anchor::Left);
+        if self.near(2, 54) {
+            let fps = Run::EMPTY.number(piece::FIGURES_38, values.fps, false, Role::ink(values.fps < 50));
+            self.run(fps, number_end, 42, Anchor::Right);
+            self.run(Run::EMPTY.with(piece::FPS, Role::Ink), label, 27, Anchor::Left);
+            self.run(Run::EMPTY.with(piece::OF_50, Role::Faded), label, 42, Anchor::Left);
+            let moment = piece::MOMENTS + values.moment as usize;
+            self.run(Run::EMPTY.with(moment, Role::Ink), RIGHT, 27, Anchor::Right);
+            self.run(Run::EMPTY.with(piece::MOMENT, Role::Faded), RIGHT, 42, Anchor::Right);
+        }
+        if self.near(48, 70) {
+            self.run(Run::EMPTY.with(piece::MS_PER_FIELD, Role::Faded), LEFT, 64, Anchor::Left);
+        }
         let limit = self.gauge(LEFT, RIGHT - 6, 72, values);
-        self.run(Run::EMPTY.with(piece::TWENTY, Role::Faded), limit, 97, Anchor::Centre);
-        let average =
-            Run::EMPTY.number(piece::FIGURES_18, values.average, true, Role::ink(values.average > BUDGET));
-        self.run(average.with(piece::AVERAGE, Role::Faded), LEFT, 112, Anchor::Left);
-        let worst = Run::EMPTY.with(piece::WORST, Role::Faded);
-        self.run(worst.number(piece::FIGURES_16, values.worst, true, Role::Ink), RIGHT, 112, Anchor::Right);
-        self.run(Run::EMPTY.with(piece::SKIPPED, Role::Faded), LEFT, 127, Anchor::Left);
-        self.run(
-            Run::EMPTY.number(piece::FIGURES_16, values.skipped, false, Role::Ink),
-            RIGHT,
-            127,
-            Anchor::Right,
-        );
+        if self.near(81, 103) {
+            self.run(Run::EMPTY.with(piece::TWENTY, Role::Faded), limit, 97, Anchor::Centre);
+        }
+        if self.near(94, 118) {
+            let average = Run::EMPTY.number(
+                piece::FIGURES_18,
+                values.average,
+                true,
+                Role::ink(values.average > BUDGET),
+            );
+            self.run(average.with(piece::AVERAGE, Role::Faded), LEFT, 112, Anchor::Left);
+            let worst = Run::EMPTY.with(piece::WORST, Role::Faded);
+            self.run(
+                worst.number(piece::FIGURES_16, values.worst, true, Role::Ink),
+                RIGHT,
+                112,
+                Anchor::Right,
+            );
+        }
+        if self.near(111, 133) {
+            self.run(Run::EMPTY.with(piece::SKIPPED, Role::Faded), LEFT, 127, Anchor::Left);
+            self.run(
+                Run::EMPTY.number(piece::FIGURES_16, values.skipped, false, Role::Ink),
+                RIGHT,
+                127,
+                Anchor::Right,
+            );
+        }
     }
 
     /// The ms gauge, from 0 to 40: the average as the bar, the worst as a tick as tall as the bar,
@@ -650,6 +755,9 @@ impl Painter<'_, '_> {
             x0 + ((value.min(SCALE) * (x1 - x0).cast_unsigned() + SCALE / 2) / SCALE).cast_signed()
         };
         let (average, limit) = (at(values.average), at(BUDGET));
+        if !self.near(y - 5, y + 15) {
+            return limit;
+        }
         self.rect(Rect::new(x0, y + 4, x1, y + 6), Colour::Faded);
         self.rect(Rect::new(x0, y, average.min(limit), y + 10), Colour::Ink);
         if average > limit {
@@ -674,31 +782,38 @@ impl Painter<'_, '_> {
     #[allow(clippy::cast_possible_wrap, clippy::cast_possible_truncation, reason = "small numbers")]
     fn second(&mut self, values: &Values, machine: Machine) {
         let over = values.average > BUDGET;
-        self.run(Run::EMPTY.with(piece::COST, Role::Faded), LEFT, 15, Anchor::Left);
-        let total = Run::EMPTY.number(piece::FIGURES_14, values.average, true, Role::ink(over));
-        self.run(total.with(piece::OF_20, Role::Faded), RIGHT, 15, Anchor::Right);
+        if self.near(0, 21) {
+            self.run(Run::EMPTY.with(piece::COST, Role::Faded), LEFT, 15, Anchor::Left);
+            let total = Run::EMPTY.number(piece::FIGURES_14, values.average, true, Role::ink(over));
+            self.run(total.with(piece::OF_20, Role::Faded), RIGHT, 15, Anchor::Right);
+        }
         // The stacked bar, on 40 ms or the total if more; the limit is the notch.
         let y = 21;
-        let scale = values.average.max(SCALE);
-        let at = |value: u32| LEFT + ((value * (RIGHT - LEFT) as u32 + scale / 2) / scale) as i32;
-        let mut sum = 0;
-        for (kind, part) in values.parts.iter().enumerate() {
-            let a = at(sum);
-            sum += part;
-            let b = at(sum);
-            self.fill(kind, Rect::new(a, y, if b - a >= 3 { b - 1 } else { b }, y + 10));
+        if self.near(y - 3, y + 13) {
+            let scale = values.average.max(SCALE);
+            let at = |value: u32| LEFT + ((value * (RIGHT - LEFT) as u32 + scale / 2) / scale) as i32;
+            let mut sum = 0;
+            for (kind, part) in values.parts.iter().enumerate() {
+                let a = at(sum);
+                sum += part;
+                let b = at(sum);
+                self.fill(kind, Rect::new(a, y, if b - a >= 3 { b - 1 } else { b }, y + 10));
+            }
+            if values.other() > 0 {
+                // "Altro": the time no part claims.
+                self.rect(Rect::new(at(sum), y + 4, at(sum + values.other()), y + 6), Colour::Faded);
+            }
+            let limit = at(BUDGET);
+            let notch = if over { Colour::Warning } else { Colour::Ink };
+            self.rect(Rect::new(limit - 1, y - 3, limit + 1, y + 13), notch);
         }
-        if values.other() > 0 {
-            // "Altro": the time no part claims.
-            self.rect(Rect::new(at(sum), y + 4, at(sum + values.other()), y + 6), Colour::Faded);
-        }
-        let limit = at(BUDGET);
-        let notch = if over { Colour::Warning } else { Colour::Ink };
-        self.rect(Rect::new(limit - 1, y - 3, limit + 1, y + 13), notch);
         let column = (RIGHT - LEFT - 12) / 2;
         for row in 0..=PARTS {
             let x = LEFT + (row / 3) as i32 * (column + 12);
             let baseline = 47 + (row % 3) as i32 * 13;
+            if !self.near(baseline - 13, baseline + 5) {
+                continue;
+            }
             if row < PARTS {
                 self.fill(row, Rect::new(x, baseline - 8, x + 8, baseline));
             } else {
@@ -713,6 +828,37 @@ impl Painter<'_, '_> {
                 Anchor::Right,
             );
         }
+        if self.near(75, 93) {
+            self.sprites(values);
+        }
+        if self.near(89, 107) {
+            let flight = Run::EMPTY.with(piece::IN_FLIGHT, Role::Faded);
+            let flight = flight
+                .number(piece::FIGURES_14, values.petals, false, Role::Ink)
+                .with(piece::OF_16, Role::Faded);
+            self.run(flight, LEFT, 102, Anchor::Left);
+            let voices = Run::EMPTY.with(piece::PAULA, Role::Faded);
+            let voices = voices
+                .number(piece::FIGURES_14, values.voices, false, Role::Ink)
+                .with(piece::OF_4, Role::Faded);
+            self.run(voices, RIGHT, 102, Anchor::Right);
+        }
+        if self.near(103, 121) {
+            let chip = Run::EMPTY.with(piece::CHIP, Role::Faded);
+            let chip =
+                chip.number(piece::FIGURES_14, values.chip, false, Role::Ink).with(piece::KB, Role::Faded);
+            self.run(chip, LEFT, 116, Anchor::Left);
+            let stack = Run::EMPTY.with(piece::STACK, Role::Faded);
+            let stack = stack.number(piece::FIGURES_14, (values.stack + 5) / 10, false, Role::Ink);
+            self.run(stack.with(piece::OF_16, Role::Faded), RIGHT, 116, Anchor::Right);
+        }
+        if self.near(117, 135) {
+            self.machine(machine);
+        }
+    }
+
+    /// The line of the sprites: the channels, the chains copied, the late ones.
+    fn sprites(&mut self, values: &Values) {
         self.run(Run::EMPTY.with(piece::PARTS + 2, Role::Faded), LEFT, 88, Anchor::Left);
         let channels =
             Run::EMPTY.number(piece::FIGURES_14, 6, false, Role::Ink).with(piece::SLASH, Role::Ink);
@@ -723,20 +869,11 @@ impl Painter<'_, '_> {
             .with(piece::LATE, Role::Faded);
         let late = copies.number(piece::FIGURES_14, values.late, false, Role::ink(values.late > 0));
         self.run(late, RIGHT, 88, Anchor::Right);
-        let flight = Run::EMPTY.with(piece::IN_FLIGHT, Role::Faded);
-        let flight =
-            flight.number(piece::FIGURES_14, values.petals, false, Role::Ink).with(piece::OF_16, Role::Faded);
-        self.run(flight, LEFT, 102, Anchor::Left);
-        let voices = Run::EMPTY.with(piece::PAULA, Role::Faded);
-        let voices =
-            voices.number(piece::FIGURES_14, values.voices, false, Role::Ink).with(piece::OF_4, Role::Faded);
-        self.run(voices, RIGHT, 102, Anchor::Right);
-        let chip = Run::EMPTY.with(piece::CHIP, Role::Faded);
-        let chip = chip.number(piece::FIGURES_14, values.chip, false, Role::Ink).with(piece::KB, Role::Faded);
-        self.run(chip, LEFT, 116, Anchor::Left);
-        let stack = Run::EMPTY.with(piece::STACK, Role::Faded);
-        let stack = stack.number(piece::FIGURES_14, (values.stack + 5) / 10, false, Role::Ink);
-        self.run(stack.with(piece::OF_16, Role::Faded), RIGHT, 116, Anchor::Right);
+    }
+
+    /// The line of the machine: processor, ROM, screen.
+    #[allow(clippy::cast_possible_wrap, clippy::cast_possible_truncation, reason = "192")]
+    fn machine(&mut self, machine: Machine) {
         let line = Run::EMPTY
             .with(piece::CPUS + usize::from(machine.cpu % 5), Role::Faded)
             .with(piece::SEPARATOR, Role::Faded);
@@ -754,7 +891,7 @@ impl Painter<'_, '_> {
 
 /// Draws `page` with `values` into `image`, inside `clip`, on paper with the rim.
 fn draw(image: &mut Image, pieces: &Pieces, page: Mode, values: &Values, machine: Machine, clip: Rect) {
-    image.clip = clip;
+    image.clip(clip);
     image.rect(clip, Colour::Paper, false);
     let mut painter = Painter { image, pieces };
     #[allow(clippy::cast_possible_wrap, clippy::cast_possible_truncation, reason = "the tablet")]
@@ -764,7 +901,18 @@ fn draw(image: &mut Image, pieces: &Pieces, page: Mode, values: &Values, machine
         Mode::First => painter.first(values),
         Mode::Second => painter.second(values, machine),
     }
-    image.clip = Rect::ALL;
+    image.clip(Rect::ALL);
+}
+
+/// What the tablet is drawing, a band of [`BAND`] rows at a time: the whole page, or a slot.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Work {
+    /// Nothing: the first variant, so that zeros are nothing.
+    Idle,
+    /// The page, from row `row`.
+    Page { row: i32 },
+    /// Slot `bit`, from row `row`.
+    Slot { bit: u32, row: i32 },
 }
 
 /// What a buffer has to take from the image.
@@ -788,6 +936,9 @@ pub struct Tablet {
     values: Values,
     /// The slots with the warning colour in the image.
     warned: u16,
+    /// The slots whose values changed, still to be drawn ([`Tablet::step`]).
+    pending: u16,
+    work: Work,
     stale: [Stale; 2],
 }
 
@@ -805,55 +956,82 @@ impl Tablet {
         page: Mode::Off,
         values: Values::NEW,
         warned: 0,
+        pending: 0,
+        work: Work::Idle,
         stale: [Stale::NONE; 2],
     };
 
-    /// Opens `page` with `values`: the whole image, for both buffers.
-    pub fn open(&mut self, pieces: &Pieces, page: Mode, values: &Values, machine: Machine) {
+    /// Opens `page` with `values`: the whole image is drawn by [`Tablet::step`], and both buffers
+    /// take it when it is done.
+    pub fn open(&mut self, page: Mode, values: &Values) {
         self.page = page;
         self.values = *values;
         self.warned = 0;
-        draw(&mut self.image, pieces, page, values, machine, Rect::ALL);
-        for (bit, (_, rect)) in slots(page).iter().enumerate() {
-            if self.has_warning(*rect) {
-                self.warned |= 1 << bit;
-            }
-        }
-        self.stale = [Stale { whole: true, slots: 0, warned: 0 }; 2];
+        self.pending = 0;
+        self.stale = [Stale::NONE; 2];
+        self.work = if page == Mode::Off { Work::Idle } else { Work::Page { row: 0 } };
     }
 
-    /// The new values: the slots that change are drawn again, for both buffers.
-    pub fn update(&mut self, pieces: &Pieces, values: &Values, machine: Machine) {
-        for (bit, &(slot, rect)) in slots(self.page).iter().enumerate() {
-            if key(slot, values) == key(slot, &self.values) {
-                continue;
+    /// The new values: the slots that change are to be drawn again ([`Tablet::step`]).
+    pub fn update(&mut self, values: &Values) {
+        for (bit, &(slot, _)) in slots(self.page).iter().enumerate() {
+            if key(slot, values) != key(slot, &self.values) {
+                self.pending |= 1 << bit;
             }
-            self.image.warned = false;
-            draw(&mut self.image, pieces, self.page, values, machine, rect);
+        }
+        self.values = *values;
+    }
+
+    /// Draws [`BAND`] rows of what is waiting: the page being opened, or a slot whose values
+    /// changed, which both buffers take when it is whole. A little at a time, so that the work
+    /// fits in what the loops leave of each field. True if something was drawn.
+    pub fn step(&mut self, pieces: &Pieces, machine: Machine) -> bool {
+        if self.work == Work::Idle && self.pending != 0 {
+            let bit = self.pending.trailing_zeros();
+            self.pending &= !(1 << bit);
+            if let Some(&(_, rect)) = slots(self.page).get(bit as usize) {
+                self.image.warned = false;
+                self.work = Work::Slot { bit, row: rect.y0 };
+            }
+        }
+        #[allow(clippy::cast_possible_wrap, clippy::cast_possible_truncation, reason = "the tablet")]
+        let (area, row) = match self.work {
+            Work::Idle => return false,
+            Work::Page { row } => (Rect::ALL, row),
+            Work::Slot { bit, row } => {
+                (slots(self.page).get(bit as usize).map_or(Rect::ALL, |slot| slot.1), row)
+            }
+        };
+        let band = Rect::new(area.x0, row, area.x1, (row + BAND).min(area.y1));
+        draw(&mut self.image, pieces, self.page, &self.values, machine, band);
+        if band.y1 < area.y1 {
+            self.work = match self.work {
+                Work::Slot { bit, .. } => Work::Slot { bit, row: band.y1 },
+                _ => Work::Page { row: band.y1 },
+            };
+            return true;
+        }
+        if let Work::Slot { bit, .. } = self.work {
             let warned = if self.image.warned { 1 << bit } else { 0 };
             self.warned = self.warned & !(1 << bit) | warned;
             for stale in &mut self.stale {
                 stale.slots |= 1 << bit;
             }
+        } else {
+            for (bit, (_, rect)) in slots(self.page).iter().enumerate() {
+                if self.has_warning(*rect) {
+                    self.warned |= 1 << bit;
+                }
+            }
+            self.stale = [Stale { whole: true, slots: 0, warned: 0 }; 2];
         }
-        self.values = *values;
-    }
-
-    /// True if a page is open.
-    #[must_use]
-    pub fn is_open(&self) -> bool {
-        self.page != Mode::Off
-    }
-
-    /// Closes the tablet: nothing more to copy. The painting under it is the game's to put back.
-    pub fn close(&mut self) {
-        self.page = Mode::Off;
-        self.stale = [Stale::NONE; 2];
+        self.work = Work::Idle;
+        true
     }
 
     /// Buffer `buffer` has been painted over: it takes the whole page again, if one is open.
     pub fn repaint(&mut self, buffer: usize) {
-        if self.page != Mode::Off {
+        if self.page != Mode::Off && !matches!(self.work, Work::Page { .. }) {
             self.stale[buffer & 1] = Stale { whole: true, slots: 0, warned: 0 };
         }
     }
@@ -968,6 +1146,12 @@ mod tests {
         "68060",
     ];
 
+    /// The new values, and every slot drawn.
+    fn settle(tablet: &mut Tablet, pieces: &Pieces, values: &Values, machine: Machine) {
+        tablet.update(values);
+        while tablet.step(pieces, machine) {}
+    }
+
     fn pieces() -> Pieces<'static> {
         Pieces::parse(FILE).expect("service.hhe")
     }
@@ -1005,7 +1189,8 @@ mod tests {
 
     fn page(page: Mode, values: &Values) -> Tablet {
         let mut tablet = Tablet::NEW;
-        tablet.open(&pieces(), page, values, STOCK);
+        tablet.open(page, values);
+        while tablet.step(&pieces(), STOCK) {}
         tablet
     }
 
@@ -1116,7 +1301,7 @@ mod tests {
         tablet.copy(1, |_| {});
         // Only the skipped fields change: their slot, in planes 0 and 1.
         let values = Values { skipped: 80, ..CALM };
-        tablet.update(&pieces, &values, STOCK);
+        settle(&mut tablet, &pieces, &values, STOCK);
         assert!(tablet.stale(0) && tablet.stale(1));
         let mut written = Vec::new();
         tablet.copy(0, |(plane, y, word, words)| written.push((plane, y, word, words.len())));
@@ -1126,33 +1311,61 @@ mod tests {
         assert_eq!(tablet.image.planes, page(Mode::First, &values).image.planes, "as if drawn whole");
         // The fps at 50: the warning goes, its planes are written once more, then no longer.
         let fast = Values { fps: 50, ..values };
-        tablet.update(&pieces, &fast, STOCK);
+        settle(&mut tablet, &pieces, &fast, STOCK);
         let mut planes = Vec::new();
         tablet.copy(0, |(plane, ..)| planes.push(plane));
         assert!(planes.contains(&2) && planes.contains(&4));
-        tablet.update(&pieces, &Values { fps: 49, ..fast }, STOCK);
-        tablet.update(&pieces, &Values { fps: 50, ..fast }, STOCK);
+        settle(&mut tablet, &pieces, &Values { fps: 49, ..fast }, STOCK);
+        settle(&mut tablet, &pieces, &Values { fps: 50, ..fast }, STOCK);
         let mut again = Vec::new();
         tablet.copy(1, |(plane, ..)| again.push(plane));
         assert!(again.contains(&2), "buffer 1 still had the warning");
-        tablet.update(&pieces, &Values { fps: 48, ..fast }, STOCK);
-        tablet.update(&pieces, &Values { fps: 47, ..fast }, STOCK);
+        settle(&mut tablet, &pieces, &Values { fps: 48, ..fast }, STOCK);
+        settle(&mut tablet, &pieces, &Values { fps: 47, ..fast }, STOCK);
         let mut fresh = Vec::new();
         tablet.copy(0, |(plane, ..)| fresh.push(plane));
         assert!(fresh.contains(&4));
-        tablet.update(&pieces, &fast, STOCK);
+        settle(&mut tablet, &pieces, &fast, STOCK);
         tablet.copy(0, |_| {});
-        tablet.update(&pieces, &Values { moment: Moment::Bloom, ..fast }, STOCK);
+        settle(&mut tablet, &pieces, &Values { moment: Moment::Bloom, ..fast }, STOCK);
         let mut none = Vec::new();
         tablet.copy(0, |(plane, ..)| none.push(plane));
         assert!(!none.is_empty() && none.iter().all(|&plane| plane < 2));
     }
 
     #[test]
+    fn the_slots_are_drawn_one_at_a_time_and_the_page_whole_at_the_end() {
+        let pieces = pieces();
+        let mut tablet = Tablet::NEW;
+        tablet.open(Mode::First, &CALM);
+        assert!(tablet.step(&pieces, STOCK) && !tablet.stale(0), "the page is not shown in pieces");
+        tablet.repaint(0);
+        assert!(!tablet.stale(0));
+        while tablet.step(&pieces, STOCK) {}
+        assert!(tablet.stale(0) && tablet.stale(1));
+        tablet.copy(0, |_| {});
+        tablet.copy(1, |_| {});
+        tablet.update(&Values { skipped: 80, fps: 50, ..CALM });
+        assert!(!tablet.stale(0), "nothing drawn yet");
+        let mut bands = 0;
+        while !tablet.stale(0) {
+            assert!(tablet.step(&pieces, STOCK));
+            bands += 1;
+        }
+        assert!(bands > 1, "a slot takes a few bands, and the buffers take it whole");
+        let mut first = Vec::new();
+        tablet.copy(0, |(_, y, ..)| first.push(y));
+        while tablet.step(&pieces, STOCK) {}
+        let mut second = Vec::new();
+        tablet.copy(0, |(_, y, ..)| second.push(y));
+        assert!(!first.is_empty() && !second.is_empty() && first != second);
+    }
+
+    #[test]
     fn page_2_draws_the_parts_the_machine_and_every_slot_as_a_whole_page_would() {
         let pieces = pieces();
         let mut tablet = page(Mode::Second, &CALM);
-        tablet.update(&pieces, &CHANGE, STOCK);
+        settle(&mut tablet, &pieces, &CHANGE, STOCK);
         assert_eq!(tablet.image.planes, page(Mode::Second, &CHANGE).image.planes);
         let image = tablet.image;
         assert!(colours(&image, Rect::new(10, 21, 182, 31)).contains(&Colour::Warning), "the notch");
@@ -1169,7 +1382,8 @@ mod tests {
             .iter()
             .map(|&machine| {
                 let mut tablet = Tablet::NEW;
-                tablet.open(&pieces, Mode::Second, &CALM, machine);
+                tablet.open(Mode::Second, &CALM);
+                while tablet.step(&pieces, machine) {}
                 colours(&tablet.image, Rect::new(2, 120, 190, 134))
             })
             .collect();
@@ -1183,8 +1397,8 @@ mod tests {
             colours(&page(Mode::Second, &parts).image, Rect::new(10, 21, 182, 31)).contains(&Colour::Ink)
         );
         let mut closed = Tablet::NEW;
-        closed.open(&pieces, Mode::Off, &CALM, STOCK);
-        closed.update(&pieces, &CHANGE, STOCK);
+        closed.open(Mode::Off, &CALM);
+        settle(&mut closed, &pieces, &CHANGE, STOCK);
         assert!(
             colours(&closed.image, Rect::new(2, 2, 190, 134)).iter().all(|&colour| colour == Colour::Paper)
         );
