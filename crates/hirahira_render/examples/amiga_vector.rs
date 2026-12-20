@@ -203,7 +203,7 @@ fn tile_transform(frame: Frame) -> Affine {
     Affine::translation(TILE / 2.0, TILE / 2.0)
         .then(Affine::scale(RADIUS, -RADIUS))
         .then(Affine::rotation(-frame.turn.to_radians()))
-        .then(Affine::scale(amiga::PAL_SQUEEZE, 1.0))
+        .then(Affine::scale(masters::PAL_SQUEEZE, 1.0))
 }
 
 /// The SVG of a flower in a frame.

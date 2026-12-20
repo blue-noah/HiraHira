@@ -25,7 +25,8 @@
 //! - `sounds.hha`: the music, the effects, the ambience and their instruments, played by Paula
 //!   ([`sounds`]), which go into `extras.hhx` whole;
 //! - `digits.hhs` and `.metrics`: the brushed score digits ([`digits`]);
-//! - `font-<size>.planes` and `.metrics`: EB Garamond in two sizes ([`font`]);
+//! - `font-<size>.planes` and `.metrics`: EB Garamond in two sizes, filled from the variable font
+//!   at the weight of each size ([`font`]);
 //! - `service.hhe`: the words and digits of the service ema, the debug tablet ([`service`]).
 //!
 //! Everything is deterministic: the same input files give the same bytes.
@@ -65,7 +66,7 @@ use self::resample::Filter;
 /// The side of the flower cells: 40 pixels, the side of a flower in the field ([`layout::FLOWER`]).
 pub const BLOSSOM_CELL: u16 = layout::FLOWER.cast_unsigned();
 /// The font sizes, in pixels per em.
-pub const FONT_SIZES: [u16; 2] = [12, 18];
+pub const FONT_SIZES: [u16; 2] = [14, 18];
 
 /// An error while preparing the Amiga assets.
 #[derive(Debug)]
@@ -296,15 +297,10 @@ pub fn build(art: &Path, out: &Path, options: Options) -> Result<(), Error> {
     write(&out.join("digits.hhs"), &numbers.chunky())?;
     write(&out.join("digits.metrics"), &digits::encode(&numbers, height))?;
     for size in FONT_SIZES {
-        let master = art.join("amiga").join(format!("font-{size}.png"));
-        let coverage =
-            image::open(&master).map_err(|source| Error::Image(master.clone(), source))?.into_luma8();
-        let letters = font::sheet(&coverage).map_err(|problem| Error::Data(master.clone(), problem))?;
-        let text = art.join("amiga").join(format!("font-{size}.txt"));
-        let content = std::fs::read_to_string(&text).map_err(|source| Error::Io(text.clone(), source))?;
-        let metrics = font::metrics(&content).map_err(|problem| Error::Data(text.clone(), problem))?;
+        let glyphs = font::glyphs(&font::Font::garamond(font::Style::new(size)));
+        let letters = font::sheet(&glyphs, font::SCREEN_TONES);
         write(&out.join(format!("font-{size}.planes")), &letters.encode())?;
-        write(&out.join(format!("font-{size}.metrics")), &font::encode(&metrics, &letters))?;
+        write(&out.join(format!("font-{size}.metrics")), &font::encode(&glyphs.metrics, &letters))?;
     }
     write(&out.join("service.hhe"), &service::encode(&service::pieces()))?;
     // The paintings last: the quantization is the longest work.

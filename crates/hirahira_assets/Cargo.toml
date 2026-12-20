@@ -16,8 +16,8 @@ path = "src/main.rs"
 hirahira_audio.workspace = true
 hirahira_garden.workspace = true
 image = { version = "0.25.10", default-features = false, features = ["jpeg", "png", "qoi"] }
-# The outlines of the variable EB Garamond, for the service ema (`amiga::service`): skrifa,
-# from Google's fontations, as ttf-parser is no longer maintained (RUSTSEC-2026-0192).
+# The outlines of the variable EB Garamond, for the fonts and the service ema (`amiga::font`):
+# skrifa, from Google's fontations, as ttf-parser is no longer maintained (RUSTSEC-2026-0192).
 skrifa = { version = "0.50.0", default-features = false, features = ["std"] }
 
 [lints]

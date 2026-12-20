@@ -1,14 +1,13 @@
 //! `hirahira-assets amiga`, on synthetic paintings and masters: reads back the written `.hhp`
 //! paintings, `.hhs` sheets and planes, with the game's decoder.
 
-use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 use hirahira_assets::amiga::copper::row;
 use hirahira_assets::amiga::layout::{EMA, FIELD, LABEL};
 use hirahira_assets::amiga::{extras, seasons};
-use image::{GrayImage, ImageBuffer, Rgb, RgbImage, Rgba, RgbaImage};
+use image::{ImageBuffer, Rgb, RgbImage, Rgba, RgbaImage};
 
 #[path = "../../../amiga/hirahira-amiga/src/unpack.rs"]
 #[allow(dead_code, reason = "unpack is enough here: unpack_rows serves the game and is tested in pack.rs")]
@@ -65,8 +64,8 @@ fn masters(root: &Path) {
 }
 
 /// Two 16:9 paintings, green or light blue in the first 40 pixels of 64 and light on the right (one
-/// is the garden's winter, the other is not in the catalogue), the flower masters with one
-/// rectangle per tile and the font masters with one bar per letter.
+/// is the garden's winter, the other is not in the catalogue) and the flower masters with one
+/// rectangle per tile. The fonts come from the EB Garamond the tool carries.
 fn art(root: &Path) {
     for (name, colour) in [("garden-winter", [40, 90, 60]), ("sea", [90, 140, 200])] {
         RgbImage::from_fn(64, 36, |x, _| if x < 40 { Rgb(colour) } else { Rgb([230, 220, 200]) })
@@ -75,16 +74,6 @@ fn art(root: &Path) {
     }
     std::fs::write(root.join("art/backgrounds/notes.txt"), "not a painting").unwrap();
     masters(root);
-    for size in [12, 18] {
-        GrayImage::from_fn(16 * 4, 6 * 6, |x, _| image::Luma([if x % 4 == 1 { 255 } else { 0 }]))
-            .save(root.join(format!("art/amiga/font-{size}.png")))
-            .unwrap();
-        let mut text = String::from("origin 1 4\n");
-        for code in 32..127 {
-            writeln!(text, "{code} 3.25").unwrap();
-        }
-        std::fs::write(root.join(format!("art/amiga/font-{size}.txt")), text).unwrap();
-    }
 }
 
 fn run(root: &Path, out: &str) -> Output {
@@ -304,13 +293,15 @@ fn the_amiga_command_writes_paintings_blossoms_sprites_digits_and_fonts_that_rea
     let metrics = std::fs::read(build.join("digits.metrics")).unwrap();
     assert_eq!((&metrics[0..4], metrics.len()), (&b"HHFM"[..], 4 + 16 + 4 * 10));
 
-    for size in [12, 18] {
+    for (size, cell) in [(14, (21, 19)), (18, (27, 24))] {
         let planes = std::fs::read(build.join(format!("font-{size}.planes"))).unwrap();
         assert_eq!(&planes[0..4], b"HHPL");
-        let plane = word(&planes, 10) * 36;
+        assert_eq!((word(&planes, 14), word(&planes, 16)), cell);
+        let plane = word(&planes, 10) * word(&planes, 8);
         assert_eq!(planes.len(), 24 + 9 * plane);
-        assert_eq!(planes[24] & 0x40, 0, "the bar is full ink, colour 0");
-        assert_eq!(planes[24 + 8 * plane] & 0x40, 0x40, "and it is drawn");
+        let (colours, mask) = (&planes[24 + 2 * plane..24 + 8 * plane], &planes[24 + 8 * plane..]);
+        assert!(colours.iter().all(|&byte| byte == 0), "only the colours 0 and 1, the inks");
+        assert!(mask.iter().any(|&byte| byte != 0), "the letters are drawn");
         let metrics = std::fs::read(build.join(format!("font-{size}.metrics"))).unwrap();
         assert_eq!(&metrics[0..4], b"HHFM");
         assert_eq!(metrics.len(), 4 + 16 + 4 * 95);
@@ -461,30 +452,6 @@ fn a_broken_painting_or_paintings_folder_is_reported() {
 }
 
 #[test]
-fn a_broken_font_master_or_metrics_is_reported() {
-    broken(
-        "font",
-        |root| std::fs::remove_file(root.join("art/amiga/font-12.png")).unwrap(),
-        &["font-12.png"],
-    );
-    broken(
-        "grid",
-        |root| GrayImage::new(10, 10).save(root.join("art/amiga/font-18.png")).unwrap(),
-        &["font-18.png", "grid"],
-    );
-    broken(
-        "text",
-        |root| std::fs::remove_file(root.join("art/amiga/font-12.txt")).unwrap(),
-        &["font-12.txt"],
-    );
-    broken(
-        "metrics",
-        |root| std::fs::write(root.join("art/amiga/font-18.txt"), "origin 1 1\n").unwrap(),
-        &["font-18.txt", "some characters are missing"],
-    );
-}
-
-#[test]
 fn an_output_that_cannot_be_written_is_reported() {
     broken("unwritable", |root| std::fs::write(root.join("build"), b"a file").unwrap(), &["build"]);
     broken("file", |root| std::fs::create_dir_all(root.join("build/sea.hhp")).unwrap(), &["sea.hhp"]);
@@ -525,13 +492,13 @@ fn an_output_that_cannot_be_written_is_reported() {
     );
     broken(
         "metrics-out",
-        |root| std::fs::create_dir_all(root.join("build/font-12.metrics")).unwrap(),
-        &["font-12.metrics"],
+        |root| std::fs::create_dir_all(root.join("build/font-14.metrics")).unwrap(),
+        &["font-14.metrics"],
     );
     broken(
         "font-planes",
-        |root| std::fs::create_dir_all(root.join("build/font-12.planes")).unwrap(),
-        &["font-12.planes"],
+        |root| std::fs::create_dir_all(root.join("build/font-14.planes")).unwrap(),
+        &["font-14.planes"],
     );
 }
 

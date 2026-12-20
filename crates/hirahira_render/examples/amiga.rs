@@ -1,5 +1,4 @@
-//! Draws the sources from which `hirahira-assets amiga` makes the flowers, frost and fonts for the
-//! Amiga:
+//! Draws the sources from which `hirahira-assets amiga` makes the flowers and frost for the Amiga:
 //!
 //! - `masters/`: the full-quality masters of the flowers, one tile of [`SIDE`] pixels per file,
 //!   thirty-two times the 40-pixel cell of the hires screen. Each tile is drawn with the desktop's
@@ -24,11 +23,9 @@
 //!   for an image viewer, they are read with `hirahira_assets::amiga::masters`. They are large,
 //!   and stay out of the repository (`.gitignore`); `assets/art/amiga/masters.sha256` keeps their
 //!   fingerprint.
-//! - `font-<size>.png` and `font-<size>.txt`: the printable ASCII letters of EB Garamond, with an
-//!   em `<size>` pixels tall and squeezed by 15/16, as coverage from 0 to 255 in a grid of 16 × 6
-//!   cells; in the text, the pen origin in the cell and the baseline, then one line per letter,
-//!   the code and the advance in pixels. The letters are filled here, without the GPU, with 8 × 8
-//!   samples per pixel.
+//!
+//! The fonts are no longer drawn here: `hirahira_assets::amiga::font` fills them from the variable
+//! EB Garamond, at the weight of each size.
 //!
 //! `cargo run --release -p hirahira_render --example amiga -- assets/art/amiga`, or `make assets`
 //! from the root of the repository.
@@ -37,13 +34,12 @@
 //! bit of some pixels, and then the fingerprint.
 
 use core::future::{Future, ready};
-use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
 use hirahira_core::{PairKinds, Variety};
 use hirahira_game::{Background, Bloom, Image, Morph, Scene, Sprite};
 use hirahira_garden::{Blossom, Fill, Palette, Rgb, Rig, Season, Shape, Whorl};
-use hirahira_render::{Error, Gallery, Layout, Letters, Line, Painting, Rigs};
+use hirahira_render::{Error, Gallery, Layout, Painting, Rigs};
 
 /// The side of an Amiga cell, on the hires screen.
 pub(crate) const CELL: u32 = 40;
@@ -53,9 +49,6 @@ const OUTLINE: u32 = 2;
 /// of 40 instead of 37.5, so the two-pixel outline fits.
 #[allow(clippy::cast_precision_loss, reason = "small numbers")]
 pub(crate) const ROOM: f32 = (CELL - 2 * OUTLINE) as f32 / (CELL as f32 * 15.0 / 16.0);
-/// The ratio between height and width of an interlaced PAL hires pixel on a 4:3 screen:
-/// 640 × 512 pixels fill a 4:3, so a pixel is (4/3) / (640/512) = 16/15 of its height wide.
-pub(crate) const PAL_SQUEEZE: f32 = 15.0 / 16.0;
 /// The side of a master tile: thirty-two times the Amiga cell.
 pub(crate) const SIDE: u32 = 32 * CELL;
 /// How much larger it is drawn, before reducing: four samples per pixel, on top of the shader's
@@ -64,10 +57,6 @@ pub(crate) const SUPER: u32 = 2;
 /// The version of the masters format, in `masters.txt`: `hirahira_assets` reads it. Version 2
 /// adds the sway frames after the first six.
 const MASTERS_VERSION: u32 = 2;
-/// The font sizes, in pixels per em.
-const FONT_SIZES: [u32; 2] = [12, 18];
-/// Sides of the samples per pixel of the letters.
-const SAMPLES: u32 = 8;
 /// The field rows where the centres of the two tiles of each snapshot sit, from the bottom.
 pub(crate) const ROWS: [f32; 2] = [3.0, 9.0];
 
@@ -128,11 +117,7 @@ pub(crate) type Linear = [f32; 4];
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let out = PathBuf::from(std::env::args().nth(1).ok_or("missing folder")?);
     std::fs::create_dir_all(&out)?;
-    masters(&out.join("masters"))?;
-    for size in FONT_SIZES {
-        font(&out, size)?;
-    }
-    Ok(())
+    masters(&out.join("masters"))
 }
 
 /// The masters of the flowers and of the frosts in `out`, with the `masters.txt` header.
@@ -347,95 +332,6 @@ pub(crate) fn scene(season: Season, sprites: Vec<Sprite>) -> Scene {
         chain: 0,
         grey: 0.0,
     }
-}
-
-/// The printable ASCII letters with an em of `size` pixels: the coverage and the advances.
-#[allow(
-    clippy::cast_precision_loss,
-    clippy::cast_possible_truncation,
-    clippy::cast_sign_loss,
-    reason = "small numbers"
-)]
-fn font(out: &Path, size: u32) -> Result<(), Box<dyn std::error::Error>> {
-    let letters = Letters::new();
-    let em = size as f32;
-    let (cell_width, cell_height) = (size + size / 3 + 3, (em * 1.3).ceil() as u32);
-    let baseline = (em * 0.95).round();
-    let pad = 3.0;
-    let (width, height) = (16 * cell_width, 6 * cell_height);
-    let mut coverage = vec![0_u8; (width * height) as usize];
-    let mut metrics = format!("origin {pad} {baseline}\n");
-    for code in 0x20_u8..0x7F {
-        let character = char::from(code);
-        let line = Line::new(&character.to_string(), 0.0);
-        writeln!(metrics, "{code} {:.3}", line.width * em * PAL_SQUEEZE)?;
-        let Some(&(glyph, _)) = line.letters.first() else { continue };
-        let index = u32::from(code - 0x20);
-        let (left, top) = ((index % 16) * cell_width, (index / 16) * cell_height);
-        // The triangles of the solid part: those with every vertex on the inner side of the fringe.
-        let range = letters.ranges[glyph].clone();
-        let triangles: Vec<[[f32; 2]; 3]> = letters.indices[range.start as usize..range.end as usize]
-            .chunks(3)
-            .filter(|corners| corners.iter().all(|&corner| letters.vertices[corner as usize].coverage >= 1.0))
-            .map(|corners| {
-                corners
-                    .iter()
-                    .map(|&corner| {
-                        let [x, y] = letters.vertices[corner as usize].position;
-                        [pad + x * em * PAL_SQUEEZE, baseline - y * em]
-                    })
-                    .collect::<Vec<_>>()
-                    .try_into()
-                    .unwrap_or([[0.0; 2]; 3])
-            })
-            .collect();
-        for y in 0..cell_height {
-            for x in 0..cell_width {
-                let mut inside = 0;
-                for sample in 0..SAMPLES * SAMPLES {
-                    let point = [
-                        x as f32 + ((sample % SAMPLES) as f32 + 0.5) / SAMPLES as f32,
-                        y as f32 + ((sample / SAMPLES) as f32 + 0.5) / SAMPLES as f32,
-                    ];
-                    if triangles.iter().any(|triangle| contains(triangle, point)) {
-                        inside += 1;
-                    }
-                }
-                let value = (inside * 255 + (SAMPLES * SAMPLES) / 2) / (SAMPLES * SAMPLES);
-                if inside > 0 && (x == 0 || x == cell_width - 1 || y == 0 || y == cell_height - 1) {
-                    return Err(format!(
-                        "the letter {character} leaves the cell at {x},{y} of {cell_width}x{cell_height}"
-                    )
-                    .into());
-                }
-                coverage[((top + y) * width + left + x) as usize] = value as u8;
-            }
-        }
-    }
-    save(&out.join(format!("font-{size}.png")), &coverage, width, height, image::ExtendedColorType::L8)?;
-    std::fs::write(out.join(format!("font-{size}.txt")), metrics)?;
-    Ok(())
-}
-
-/// True if the point is inside the triangle, whichever way it winds.
-fn contains([a, b, c]: &[[f32; 2]; 3], point: [f32; 2]) -> bool {
-    let side = |from: [f32; 2], to: [f32; 2]| {
-        (to[0] - from[0]) * (point[1] - from[1]) - (to[1] - from[1]) * (point[0] - from[0])
-    };
-    let (first, second, third) = (side(*a, *b), side(*b, *c), side(*c, *a));
-    (first >= 0.0 && second >= 0.0 && third >= 0.0) || (first <= 0.0 && second <= 0.0 && third <= 0.0)
-}
-
-fn save(
-    path: &Path,
-    pixels: &[u8],
-    width: u32,
-    height: u32,
-    colour: image::ExtendedColorType,
-) -> Result<(), Box<dyn std::error::Error>> {
-    image::save_buffer(path, pixels, width, height, colour)?;
-    println!("{}", path.display());
-    Ok(())
 }
 
 /// The flowers' rigs for the Amiga's small cells: the catalogue's, except the flowers with fine

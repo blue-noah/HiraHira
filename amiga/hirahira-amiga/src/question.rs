@@ -184,8 +184,8 @@ impl<'a> Font<'a> {
 pub const NOTHING: u8 = 3;
 
 /// Writes `text` with `font` into the chunky `pixels`, `width` pixels wide, from the pen `left`
-/// with the top of the cells at `top`: the font's tones as they are, 0 for full ink to 2 for a
-/// third; the rest is left as it is. The pen after the text, in sixteenths of a pixel. For the
+/// with the top of the cells at `top`: the font's tones as they are, 0 for full ink and 1 for the
+/// ink at 2/3; the rest is left as it is. The pen after the text, in sixteenths of a pixel. For the
 /// loading card ([`crate::card`]), at compile time.
 #[must_use]
 pub const fn draw(
@@ -276,9 +276,9 @@ pub fn unpack(packed: &[u8; PACKED], pixels: &mut [u8; WIDTH * HEIGHT]) {
 }
 
 /// Writes the pieces of a line centred on `centre`, with the top of the cells at `top`: each piece
-/// in full ink, or faded if its flag says so. The font's 1/3 tone, which on the screen falls on
-/// the paper, goes on the ink at 2/3: on the paper the bar of the "e" and the foot of the "r" were
-/// lost, and "Yes" read "Ycs". The pen moves in sixteenths of a pixel, as with the score; the line
+/// in full ink, or faded if its flag says so. The font has only the two inks: every pixel the
+/// letter covers by more than a quarter (`hirahira_assets::amiga::font`), so the bar of the "e"
+/// and the foot of the "r" stay, and "Yes" does not read "Ycs". The pen moves in sixteenths of a pixel, as with the score; the line
 /// is as wide as its advances, but of the last letter only the ink. What falls outside the card is
 /// lost.
 const fn write(
@@ -324,7 +324,7 @@ const fn write(
                             && column < WIDTH
                             && row < HEIGHT
                         {
-                            pixels[row * WIDTH + column] = if faded || tone > FADED { FADED } else { tone };
+                            pixels[row * WIDTH + column] = if faded { FADED } else { tone };
                         }
                         x += 1;
                     }
@@ -349,8 +349,8 @@ mod tests {
 
     const TITLE_PLANES: &[u8] = include_bytes!("../../../assets/build/amiga/font-18.planes");
     const TITLE_METRICS: &[u8] = include_bytes!("../../../assets/build/amiga/font-18.metrics");
-    const SMALL_PLANES: &[u8] = include_bytes!("../../../assets/build/amiga/font-12.planes");
-    const SMALL_METRICS: &[u8] = include_bytes!("../../../assets/build/amiga/font-12.metrics");
+    const SMALL_PLANES: &[u8] = include_bytes!("../../../assets/build/amiga/font-14.planes");
+    const SMALL_METRICS: &[u8] = include_bytes!("../../../assets/build/amiga/font-14.metrics");
 
     const TITLE: Font = Font::new(TITLE_PLANES, TITLE_METRICS);
     const SMALL: Font = Font::new(SMALL_PLANES, SMALL_METRICS);
@@ -473,22 +473,31 @@ mod tests {
     }
 
     #[test]
-    fn every_pixel_of_a_letter_is_inked_even_its_lightest_tone() {
-        let ((sheet_x, sheet_y), _) = TITLE.glyph(b'e').unwrap();
-        let (cell_width, cell_height) = TITLE.cell();
-        let mut tones = [0; 3];
-        for y in 0..cell_height {
-            for x in 0..cell_width {
-                if let Some(tone) = TITLE.pixel(sheet_x + x, sheet_y + y) {
-                    tones[usize::from(tone)] += 1;
+    fn the_letters_are_in_the_two_inks_and_the_bar_of_the_e_is_drawn() {
+        for font in [TITLE, SMALL] {
+            let ((sheet_x, sheet_y), _) = font.glyph(b'e').unwrap();
+            let (cell_width, cell_height) = font.cell();
+            let mut tones = [0; 3];
+            for y in 0..cell_height {
+                for x in 0..cell_width {
+                    if let Some(tone) = font.pixel(sheet_x + x, sheet_y + y) {
+                        tones[usize::from(tone)] += 1;
+                    }
                 }
             }
+            assert!(tones[usize::from(INK)] > 0 && tones[usize::from(FADED)] > 0, "{tones:?}");
+            assert_eq!(tones[usize::from(PAPER)], 0, "the paper is not in the font");
+            // The bar of the e: a row in the middle of the letter with ink right across it.
+            let rows: Vec<usize> = (0..cell_height)
+                .filter(|&y| {
+                    (0..cell_width).filter(|&x| font.pixel(sheet_x + x, sheet_y + y).is_some()).count() >= 4
+                })
+                .collect();
+            assert!(rows.len() >= 4, "Yes, not Ycs: {rows:?}");
         }
-        assert!(tones[usize::from(PAPER)] > 0, "the e has pixels in the tone that falls on the paper");
         let mut pixels = [PAPER; WIDTH * HEIGHT];
         write(&mut pixels, &TITLE, &[(b"e", false)], WIDTH / 2, 0);
-        let inked = pixels.iter().filter(|&&pixel| pixel != PAPER).count();
-        assert_eq!(inked, tones.iter().sum::<usize>(), "the bar of the e is not lost: Yes, not Ycs");
+        assert!(pixels.contains(&INK) && pixels.contains(&FADED));
     }
 
     #[test]
