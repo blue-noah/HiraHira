@@ -280,6 +280,7 @@ impl Display {
     /// # Errors
     ///
     /// [`Problem`] if AGA is missing or the screen does not open; whatever had opened is closed.
+    #[optimize(size)]
     pub fn open(
         gfx: Graphics,
         intuition: Intuition,
@@ -1092,6 +1093,7 @@ impl Display {
 }
 
 impl Drop for Display {
+    #[optimize(size)]
     fn drop(&mut self) {
         // No more living colours in our lists, before they are freed.
         crate::living::detach();

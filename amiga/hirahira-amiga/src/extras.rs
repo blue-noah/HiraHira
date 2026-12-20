@@ -39,6 +39,7 @@ const TABLE_BYTES: usize = Head::HEAD + Head::ENTRY * Head::MOST as usize;
 const MOST_BYTES: u32 = 256 * 1024;
 
 /// The requesters of the game's process, off while the extras are being looked for or read.
+#[derive(Debug)]
 struct Quiet {
     process: Ptr,
     before: Option<u32>,
@@ -73,6 +74,7 @@ impl Quiet {
 
 /// The extras found: the file, the sway section of each season, the block of the one being read,
 /// and the Chip RAM where the game unpacks its frames ([`Extras::images`]).
+#[derive(Debug)]
 pub struct Extras {
     reader: Reader,
     sections: [Option<Entry>; 4],

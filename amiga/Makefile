@@ -181,10 +181,11 @@ GAME_LLC_ASM_FLAGS := $(filter-out -filetype=%,$(GAME_LLC_FLAGS)) -filetype=asm
 CRUNCH ?= 1
 CRUNCHER := cargo run -q --locked --release --manifest-path ../Cargo.toml -p hirahira_assets --
 
-# The season assets, next to the executable in HiraHira.dat: for each season, in this order,
-# the painting, the flower sheet and the flowers for the sprites; after them the words of the
-# service ema, read only when D opens it (hirahira-amiga/src/assets.rs). The sounds, with the
-# loader's theme, next to it in HiraHira.snd: the first file the game reads (ADR 0036).
+# The assets, next to the executable in HiraHira.dat: first the loader's file, of which the loader
+# reads only the sections it shows; then for each season, in this order, the painting, the flower
+# sheet and the flowers for the sprites; after them the words of the service ema, read only when D
+# opens it (hirahira-amiga/src/assets.rs). The sounds, with the loader's theme, next to it in
+# HiraHira.snd: the first file the game reads (ADR 0036).
 AMIGA_ASSETS := ../assets/build/amiga
 SEASONS := spring summer autumn winter
 # The extras of the optional second disk, HiraHira.ext (hirahira-amiga/src/extras.rs): the sway
@@ -224,7 +225,7 @@ game:
 		$(IMAGE) vlink -bamigahunk -Bstatic -s -o $(GAME)/HiraHira.unpacked $(GAME)/game.elf
 	$(if $(filter 1,$(CRUNCH)),$(CRUNCHER) crunch $(GAME)/stub.bin $(GAME)/HiraHira.unpacked $(GAME)/HiraHira,\
 		cp $(GAME)/HiraHira.unpacked $(GAME)/HiraHira)
-	cat $(foreach season,$(SEASONS),$(addprefix $(AMIGA_ASSETS)/,garden-$(season).hhp \
+	cat $(AMIGA_ASSETS)/loader.hhl $(foreach season,$(SEASONS),$(addprefix $(AMIGA_ASSETS)/,garden-$(season).hhp \
 		blossoms-$(season).hhs sprites-$(season).hhb)) $(AMIGA_ASSETS)/service.hhe > $(GAME)/HiraHira.dat
 	cp $(AMIGA_ASSETS)/sounds.hha $(GAME)/HiraHira.snd
 	rm -f $(GAME)/HiraHira.ext

@@ -20,10 +20,12 @@
 
 use super::{
     BACK, BACK_BYTES, BOB_CLASSES, BOB_FRAMES, CHANNELS, COMMON, Common, ENSO, Estimate, FLIGHTS,
-    FOG_OF_CLASS, FRONT, FRONTS, Flight, HEIGHT, Hooks, LIST_WORDS, Layout, Light, Mark, PER_CHANNEL, PLANE,
-    RIM, ROW, SEASONS, Season, Shape, Storm, TOP, WASHI, WIDTH, assign, build, control, section, stamp_row,
-    status, status_lefts, status_width,
+    FOG_OF_CLASS, FRONT, FRONTS, Flight, HEAD, HEIGHT, Hooks, LIST_WORDS, Layout, Light, Mark, PER_CHANNEL,
+    PLANE, RIM, ROW, SEASONS, Season, Shape, Storm, TOP, WASHI, WIDTH, assign, build, control, entry,
+    stamp_row, status, status_lefts, status_width,
 };
+use crate::assets::LOADER_OFFSET;
+use crate::loader::Loader;
 use crate::paula;
 use crate::sys::graphics::Graphics;
 use crate::sys::intuition::{self, Intuition};
@@ -123,11 +125,14 @@ pub struct State {
     chains: Ptr,
     bobs_memory: Ptr,
     bobs_bytes: u32,
-    /// The unpacked sections, in Fast RAM if there is some.
+    /// The unpacked sections, in Fast RAM if there is some, and the front section still packed,
+    /// to put the front planes back ([`State::refill`]).
     common_memory: Ptr,
     common_size: u32,
     season_memory: Ptr,
     season_size: u32,
+    front_packed: Ptr,
+    front_packed_size: u32,
     common: Common<'static>,
     season: Season<'static>,
     bobs: [[Bob; BOB_FRAMES]; BOB_CLASSES],
@@ -179,12 +184,14 @@ impl Fubuki {
     /// at a season change (1 to 4) with the season's name. None if there is no memory or the
     /// screen does not open as it should: then the game works without it.
     #[must_use]
+    #[optimize(size)]
     pub fn open(
         gfx: Graphics,
         intuition: Intuition,
         timer: Option<Timer>,
         season: usize,
         variant: usize,
+        loader: &Loader,
     ) -> Option<Self> {
         if !room() {
             crate::sys::debug::print(
@@ -202,7 +209,7 @@ impl Fubuki {
         // State is used, the arrays of numbers are valid cleared.
         unsafe { State::init(state, gfx, intuition, timer, season, variant) };
         let mut fubuki = Self { state };
-        let open = fubuki.start(season, variant);
+        let open = fubuki.start(season, variant, loader);
         crate::sys::debug::print(
             b"fubuki: open %ld, chip free %ld, largest %ld\n\0",
             &[
@@ -265,24 +272,31 @@ impl State {
 
     /// Allocates and fills the memory of the loader and opens its screen: false if something
     /// fails, and then the drop gives back what was taken.
-    fn start(&mut self, season: usize, variant: usize) -> bool {
-        let file = crate::assets::loader();
+    #[optimize(size)]
+    fn start(&mut self, season: usize, variant: usize, loader: &Loader) -> bool {
+        // The head of `loader.hhl` in `HiraHira.dat`, then the three sections it shows (ADR 0036):
+        // only those, and only while it is open.
+        let mut head = [0_u8; HEAD];
+        if !loader.read_at(LOADER_OFFSET, &mut head) {
+            return false;
+        }
         let (
-            Some((common_packed, common_size)),
-            Some((season_packed, season_size)),
-            Some((front_packed, front_size)),
-        ) = (
-            section(file, COMMON),
-            section(file, SEASONS + season % 4),
-            section(file, FRONTS + variant.min(4)),
-        )
+            Some((common_at, common_packed, common_size)),
+            Some((season_at, season_packed, season_size)),
+            Some((front_at, front_packed, front_size)),
+        ) = (entry(&head, COMMON), entry(&head, SEASONS + season % 4), entry(&head, FRONTS + variant.min(4)))
         else {
             return false;
         };
+        if front_size != PLANE * FRONT || common_packed + season_packed > front_size {
+            return false;
+        }
         self.common_memory = alloc(common_size, exec::MEMF_PUBLIC);
         self.common_size = u32::try_from(common_size).unwrap_or(0);
         self.season_memory = alloc(season_size, exec::MEMF_PUBLIC);
         self.season_size = u32::try_from(season_size).unwrap_or(0);
+        self.front_packed = alloc(front_packed, exec::MEMF_PUBLIC);
+        self.front_packed_size = u32::try_from(front_packed).unwrap_or(0);
         self.bit_map = alloc(BIT_MAP_BYTES as usize, exec::MEMF_PUBLIC | exec::MEMF_CLEAR);
         self.front = alloc(PLANE * FRONT, exec::MEMF_CHIP);
         self.back = [
@@ -300,6 +314,7 @@ impl State {
             self.chains,
             self.common_memory,
             self.season_memory,
+            self.front_packed,
         ]
         .iter()
         .any(|memory| memory.is_null())
@@ -307,14 +322,25 @@ impl State {
             return false;
         }
         // SAFETY: each block was just allocated with its size; they live as long as the loader.
+        // The common and season sections, packed, are read into the front planes and unpacked from
+        // there before the front section is unpacked over them.
         unsafe {
             let common = core::slice::from_raw_parts_mut(self.common_memory, common_size);
             let season = core::slice::from_raw_parts_mut(self.season_memory, season_size);
             let front = core::slice::from_raw_parts_mut(self.front, PLANE * FRONT);
-            if unpack(common_packed, common) != Some(common_size)
-                || unpack(season_packed, season) != Some(season_size)
-                || front_size != PLANE * FRONT
-                || unpack(front_packed, front) != Some(front_size)
+            let packed = core::slice::from_raw_parts_mut(self.front_packed, front_packed);
+            let (common_bytes, rest) = front.split_at_mut(common_packed);
+            let season_bytes = &mut rest[..season_packed];
+            #[allow(clippy::cast_possible_truncation, reason = "offsets in a file of 25 KB")]
+            let read = loader.read_pieces(&mut [
+                (LOADER_OFFSET + common_at as u32, common_bytes),
+                (LOADER_OFFSET + front_at as u32, &mut *packed),
+                (LOADER_OFFSET + season_at as u32, season_bytes),
+            ]);
+            if !read
+                || unpack(&front[..common_packed], common) != Some(common_size)
+                || unpack(&front[common_packed..common_packed + season_packed], season) != Some(season_size)
+                || unpack(packed, front) != Some(front_size)
             {
                 return false;
             }
@@ -338,6 +364,7 @@ impl State {
 
     /// The bobs of the season in Chip RAM: for each class and frame the image in its fog's colour
     /// and the mask, both for the three planes, two words a row.
+    #[optimize(size)]
     fn make_bobs(&mut self) -> bool {
         let rows: usize = self.season.bobs.iter().flatten().map(|shape| shape.height).sum();
         let bytes = 2 * rows * BACK * 4;
@@ -381,6 +408,7 @@ impl State {
 
     /// The copper list, with the chains empty and the colours at the washi; the chains of both
     /// buffers start with the dummy row and end.
+    #[optimize(size)]
     fn make_list(&mut self) {
         let chains: [u32; CHANNELS] = core::array::from_fn(|channel| self.chain(channel, 0) as u32);
         let list = self.list.cast::<u16>();
@@ -412,6 +440,7 @@ impl State {
 
     /// Opens the screen behind, all washi, with its window and the blank pointer; puts the
     /// `UCopList` in it, brings it to the front and finds the places in the system's list.
+    #[optimize(size)]
     fn open_screen(&mut self) -> bool {
         use intuition::{
             CUSTOM_SCREEN, SA_BEHIND, SA_BIT_MAP, SA_COLORS32, SA_DEPTH, SA_DISPLAY_ID, SA_DRAGGABLE,
@@ -501,6 +530,7 @@ impl State {
     }
 
     /// The window over the whole screen: borderless, behind everything, with no messages.
+    #[optimize(size)]
     fn open_window(&mut self) -> bool {
         use intuition::{
             TAG_DONE, WA_ACTIVATE, WA_BACKDROP, WA_BORDERLESS, WA_CUSTOM_SCREEN, WA_HEIGHT, WA_LEFT,
@@ -537,13 +567,13 @@ impl State {
     }
 
     /// The front planes from the file again, and the back buffers empty.
+    #[optimize(size)]
     fn refill(&mut self) {
-        let file = crate::assets::loader();
-        if let Some((packed, size)) = section(file, FRONTS + self.variant.min(4)) {
-            // SAFETY: the front block, PLANE * FRONT bytes, ours.
-            let front = unsafe { core::slice::from_raw_parts_mut(self.front, PLANE * FRONT) };
+        // SAFETY: the front block, PLANE * FRONT bytes, and the front section packed, both ours.
+        unsafe {
+            let front = core::slice::from_raw_parts_mut(self.front, PLANE * FRONT);
+            let packed = core::slice::from_raw_parts(self.front_packed, self.front_packed_size as usize);
             let _ = unpack(packed, front);
-            let _ = size;
         }
         // SAFETY: the back block, ours.
         unsafe {
@@ -553,6 +583,7 @@ impl State {
     }
 
     /// The `UCopList` that jumps to our list at the screen's first line.
+    #[optimize(size)]
     fn install(&mut self) -> bool {
         let list = exec::alloc_mem(offsets::U_COP_LIST_SIZE, exec::MEMF_PUBLIC | exec::MEMF_CLEAR);
         if list.is_null() {
@@ -594,6 +625,7 @@ impl State {
 
     /// Looks for the places in the system's list, with the back planes of buffer 0 there, and
     /// writes the system's `FMODE` into ours, with the wide sprites.
+    #[optimize(size)]
     fn find_hooks(&mut self) -> bool {
         let start = self.system_list();
         if start.is_null() {
@@ -1280,6 +1312,7 @@ fn list_words<'a>(start: *mut u16) -> &'a [u16] {
 }
 
 impl Drop for Fubuki {
+    #[optimize(size)]
     fn drop(&mut self) {
         self.close();
         // SAFETY: allocated in `open` with this size; nothing refers to it any more.
@@ -1291,6 +1324,7 @@ impl Drop for Fubuki {
 
 impl State {
     /// Closes the screen and gives back the memory.
+    #[optimize(size)]
     fn close(&mut self) {
         // SAFETY: ours, opened in `open_screen`; the window has no messages, it asked for none.
         unsafe {
@@ -1318,6 +1352,7 @@ impl State {
             (self.bobs_memory, self.bobs_bytes as usize),
             (self.common_memory, self.common_size as usize),
             (self.season_memory, self.season_size as usize),
+            (self.front_packed, self.front_packed_size as usize),
         ] {
             if !memory.is_null() {
                 // SAFETY: allocated in `open` with this size, no longer used.

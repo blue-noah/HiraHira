@@ -268,10 +268,12 @@ pub const fn packed_card(font: &Font) -> [u8; PACKED] {
     packed
 }
 
-/// The card from its packed bytes, in chunky: when the question is asked.
-pub fn unpack(packed: &[u8; PACKED], pixels: &mut [u8; WIDTH * HEIGHT]) {
+/// Row `row` of the card from its packed bytes, in chunky: as it is written to the screen, a row
+/// at a time, so that the whole card is never unpacked in memory.
+pub fn unpack_row(packed: &[u8; PACKED], row: usize, pixels: &mut [u8; WIDTH]) {
+    let line = &packed[(row % HEIGHT) * WIDTH / 4..][..WIDTH / 4];
     for (index, pixel) in pixels.iter_mut().enumerate() {
-        *pixel = packed[index / 4] >> (6 - 2 * (index % 4)) & 3;
+        *pixel = line[index / 4] >> (6 - 2 * (index % 4)) & 3;
     }
 }
 
@@ -359,7 +361,9 @@ mod tests {
 
     fn card() -> [u8; WIDTH * HEIGHT] {
         let mut pixels = [9; WIDTH * HEIGHT];
-        unpack(&PACKED_CARD, &mut pixels);
+        for (row, line) in pixels.as_chunks_mut::<WIDTH>().0.iter_mut().enumerate() {
+            unpack_row(&PACKED_CARD, row, line);
+        }
         assert_eq!(pixels, super::card(&TITLE), "packed and unpacked unchanged");
         pixels
     }

@@ -211,21 +211,36 @@ impl<const N: usize> Near for [[u8; 3]; N] {
     }
 }
 
-/// The distances between all 64 fixed colours, computed once per painting: on the 68030 it picks
-/// the colours in a fifth of the time.
+/// The fixed colours, shifted by one, whose distances are kept in a table: the flowers use only
+/// the first 24 ([`Indexed`]), the rest are computed when asked for.
+const TABLED: usize = 32;
+
+/// The distances between the fixed colours, computed once per painting: on the 68030 it picks
+/// the colours in a fifth of the time. Those between the first [`TABLED`] colours are in a
+/// table of 4 KB, the others are computed from the colours, kept here: the table of all 64 took
+/// 16 KB, in Chip RAM on the stock A1200, for colours the flowers never use.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Distances(pub [[u32; 64]; 64]);
+pub struct Distances {
+    table: [[u32; TABLED]; TABLED],
+    rgb: [[u8; 3]; 64],
+    /// How many colours `rgb` has: the distance to one beyond them is `u32::MAX`.
+    len: usize,
+}
 
 impl Distances {
     /// The distances between the fixed colours `rgb`.
     #[must_use]
     pub fn of(rgb: &[[u8; 3]]) -> Self {
-        Self(core::array::from_fn(|left| core::array::from_fn(|right| distance(rgb, left, right))))
+        let mut distances = Self { table: [[0; TABLED]; TABLED], rgb: [[0; 3]; 64], len: 0 };
+        distances.fill(rgb);
+        distances
     }
 
-    /// Fills them in place, without a 16 KiB table on the stack.
+    /// Fills them in place.
     pub fn fill(&mut self, rgb: &[[u8; 3]]) {
-        for (left, row) in self.0.iter_mut().enumerate() {
+        self.len = rgb.len().min(self.rgb.len());
+        self.rgb[..self.len].copy_from_slice(&rgb[..self.len]);
+        for (left, row) in self.table.iter_mut().enumerate() {
             for (right, value) in row.iter_mut().enumerate() {
                 *value = distance(rgb, left, right);
             }
@@ -235,7 +250,10 @@ impl Distances {
 
 impl Near for Distances {
     fn distance(&self, left: usize, right: usize) -> u32 {
-        self.0.get(left).and_then(|row| row.get(right)).copied().unwrap_or(u32::MAX)
+        match self.table.get(left).and_then(|row| row.get(right)) {
+            Some(&value) => value,
+            None => distance(&self.rgb[..self.len], left, right),
+        }
     }
 }
 
@@ -1335,11 +1353,35 @@ mod tests {
         });
         let usage: [u32; 64] = core::array::from_fn(|index| u32::try_from(index * 7 % 11).unwrap());
         let table = Distances::of(&rgb);
-        let mut filled = Distances([[0; 64]; 64]);
+        let mut filled = Distances::of(&[]);
         filled.fill(&rgb);
         assert_eq!(filled, table);
         assert_eq!(Bank::choose(&usage, &table), Bank::choose(&usage, rgb.as_slice()));
         assert_eq!(Bank::choose_few(&usage, &table, 7), Bank::choose_few(&usage, &rgb, 7));
+        // In the table and beyond it, as computed from the colours; beyond the colours, the most.
+        for (left, right) in [(1, 2), (31, 31), (3, 40), (40, 3), (63, 62)] {
+            assert_eq!(table.distance(left, right), distance(&rgb, left, right));
+        }
+        let few = Distances::of(&rgb[..40]);
+        assert_eq!(few.distance(3, 39), distance(&rgb, 3, 39));
+        assert_eq!(
+            (few.distance(3, 40), few.distance(64, 1), few.distance(1, 31)),
+            (u32::MAX, u32::MAX, few.table[1][31])
+        );
+    }
+
+    #[test]
+    fn the_flowers_use_only_the_fixed_colours_in_the_table_of_distances() {
+        for season in ["spring", "summer", "autumn", "winter"] {
+            let path =
+                format!("{}/../../assets/build/amiga/blossoms-{season}.hhs", env!("CARGO_MANIFEST_DIR"));
+            let file = std::fs::read(path).unwrap();
+            let sheet = crate::formats::Sheet::parse(&file).unwrap();
+            let mut pixels = vec![0; sheet.pixels()];
+            assert_eq!(crate::unpack::unpack(sheet.packed, &mut pixels), Some(pixels.len()));
+            let indexed = Indexed::of(&pixels, sheet.width());
+            assert!(indexed.pixels.iter().flatten().all(|&colour| usize::from(colour) < TABLED), "{season}");
+        }
     }
 
     #[test]

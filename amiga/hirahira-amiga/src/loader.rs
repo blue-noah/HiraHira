@@ -46,6 +46,7 @@ pub enum Step {
 /// An open file read without waiting: a packet at a time, `ACTION_SEEK` and then `ACTION_READ`,
 /// sent to the file's handler, and looked for every field ([`Reader::poll`]). The seasons of the
 /// first disk ([`Loader`]) and the extras of the second ([`crate::extras`]) use it.
+#[derive(Debug)]
 pub struct Reader {
     dos: Dos,
     file: u32,
@@ -159,6 +160,7 @@ impl Drop for Reader {
 
 /// The data file, read with [`Reader`], and the season block; and the extras of the second disk,
 /// if they were found ([`Loader::find_extras`]).
+#[derive(Debug)]
 pub struct Loader {
     reader: Reader,
     extras: Option<Extras>,
@@ -240,21 +242,30 @@ impl Loader {
     /// cannot be read. For the words of the service ema ([`assets::SERVICE_OFFSET`]), with the
     /// system running.
     pub fn read_at(&self, offset: u32, buffer: &mut [u8]) -> bool {
+        self.read_pieces(&mut [(offset, buffer)])
+    }
+
+    /// Reads, as [`Loader::read_at`] does, each piece of `pieces`, from its byte of `HiraHira.dat`
+    /// into its buffer, all from the same second handle: for the sections of the loader
+    /// ([`crate::fubuki`]). False if one of them cannot be read.
+    pub fn read_pieces(&self, pieces: &mut [(u32, &mut [u8])]) -> bool {
         let dos = self.reader.dos;
         let Some(mut reader) = Reader::new(dos, dos.open_old(b"PROGDIR:HiraHira.dat\0")) else {
             return false;
         };
-        let Ok(length) = u32::try_from(buffer.len()) else {
-            return false;
-        };
-        reader.seek(offset);
-        if !matches!(reader.wait(), Some((Step::Seek, result)) if result != u32::MAX) {
-            return false;
-        }
-        // SAFETY: `buffer` holds `length` bytes and is ours until the packet comes back, which is
-        // waited for here.
-        unsafe { reader.read(buffer.as_mut_ptr(), length) };
-        matches!(reader.wait(), Some((Step::Read, result)) if result == length)
+        pieces.iter_mut().all(|(offset, buffer)| {
+            let Ok(length) = u32::try_from(buffer.len()) else {
+                return false;
+            };
+            reader.seek(*offset);
+            if !matches!(reader.wait(), Some((Step::Seek, result)) if result != u32::MAX) {
+                return false;
+            }
+            // SAFETY: `buffer` holds `length` bytes and is ours until the packet comes back, which
+            // is waited for here.
+            unsafe { reader.read(buffer.as_mut_ptr(), length) };
+            matches!(reader.wait(), Some((Step::Read, result)) if result == length)
+        })
     }
 
     /// The extras of the second disk, if they were found.

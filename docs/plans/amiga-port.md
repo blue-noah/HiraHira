@@ -1228,6 +1228,40 @@ The measures are in ADR 0036. The music starts 1.2 s after the code with Kicksta
 
 The measures are in ADR 0037. The calm of the stock A1200 skips 28 fields more with the Kickstart and 30 with AROS, out of about 10 250; the bloom, the petals and the season change as in main; on the 68030 nothing in play. The season change is 0.32 s longer on the stock A1200. With the loader open 10.7 KB less Chip RAM is free, the code. The work is about 0.4 ms a field served on the stock A1200, 0.11–0.15 on the 68030, almost all while the loop waits.
 
+**Status, 20 December 2026: Chip RAM on the stock A1200**, branch `perf/amiga-memory`, on `c4471d8`. On the stock A1200 everything is in Chip RAM, the executable too; the steps, biggest first, each with its measures in the commit:
+
+- **The loader from disk.** `loader.hhl`, 25 151 bytes, was in the executable though the loader shows three of its ten sections. It is now the first file of `HiraHira.dat`: when the loader opens it reads the head and those three sections, 9–10 KB packed, with one second handle (`Loader::read_pieces`); the common and the season's are read into the front planes and unpacked from there, the front playfield is kept packed to put the planes back. The executable unpacked loses 24 240 bytes.
+- **The World and the canvas in place.** They are written field by field into memory that `AllocMem` clears: the colours, 10 KB almost all zeros, were a constant built on the stack, `Buffers::UNKNOWN` one of 3.4 KB and the copper plans one of half a kilobyte (`Colours::place`, `Plan::place`). The executable loses 12 320 bytes, and 10 KB no longer pass through the 16 KB stack.
+- **The code that runs once built for size**, `#[optimize(size)]` on the start, the end, the reports and the opening and closing of the screens and of the loader; the hot paths keep `opt-level` 3. **The digit sheet**, 16 KB in chunky, is unpacked once at the start into memory given back at once, not every season into a block of its own; the flower sheet's block has the size it needs. Together the executable loses 15 860 bytes, and the game holds 18 816 bytes fewer.
+- **The canvas** goes from 72 132 to 48 520 bytes: the table of the distances between the fixed colours keeps only the first 32, which the flowers use (a test checks the four sheets), 4 KB instead of 16, and computes the others; the card of the question is written to the planes a row at a time from its packed bytes, without its 11 520 chunky pixels.
+- **The reports** of the free Chip RAM now also come when play starts, at the season change, after it and when the service ema opens.
+
+The executable is 304 412 bytes unpacked instead of 355 852, 142 380 crunched instead of 167 944; `HiraHira.dat` grows by the 25 151 bytes of the loader. Free Chip RAM, main `c4471d8` with the same reports → this branch, from a hard disk:
+
+| | stock, Kickstart | stock, AROS | 68030, Kickstart | 68030, AROS |
+| --- | --- | --- | --- | --- |
+| with the loader open | 241 936 → 334 880 | 44 680 → 137 624 | 1 135 520 → 1 135 520 | 1 128 176 → 1 128 176 |
+| in play, the calm | 293 032 → 387 496 | 102 936 → 197 544 | 1 213 392 → 1 213 392 | 1 210 296 → 1 210 296 |
+| largest block in play | 291 064 → 385 440 | 48 720 → 132 576 | 1 211 016 → 1 211 016 | 1 208 272 → 1 208 272 |
+| at the season change | 312 648 → 407 112 | 122 696 → 217 160 | 1 213 392 → 1 213 392 | 1 210 296 → 1 210 296 |
+| with the service ema open | 254 040 → 348 504 | 64 088 → 158 552 | 1 213 392 → 1 213 392 | 1 210 296 → 1 210 296 |
+
+From the floppies, both disks, on the stock A1200: with the Kickstart 246 552 → 339 496 with the loader open, 296 672 → 391 136 in play and 316 288 → 410 752 at the change; with AROS main had no room for the loader ("not enough memory, 180 808 bytes of Chip RAM": 215 544 were free with the screen) and the game started on the washi card, now the loader opens with 118 216 free, and in play 83 656 → 178 120, at the change 103 416 → 197 880. On the 68030 the executable and the canvas are in Fast RAM, and Chip RAM does not change.
+
+The game's frames, the reference game with `DEMO`:
+
+| | stock, Kickstart | stock, AROS | 68030, Kickstart | 68030, AROS |
+| --- | --- | --- | --- | --- |
+| fingerprint | `8007f19c` → `8007f19c` | `8007f19c` → `8007f19c` | `8007f19c` → `8007f19c` | `8007f19c` → `8007f19c` |
+| calm, skipped fields, pair late | 382, 0 → 364, 0 | 398, 0 → 382, 0 | 0, 0 → 0, 0 | 0, 0 → 0, 0 |
+| bloom, skipped fields | 643 → 635 | 646 → 638 | 0 → 0 | 0 → 0 |
+| petals, skipped fields | 375 → 372 | 372 → 373 | 0 → 0 | 0 → 0 |
+| season change, skipped fields, pair late | 1 049, 0 → 1 051, 0 | 1 069, 1 → 1 068, 1 | 86, 0 → 89, 0 | 86, 0 → 86, 0 |
+| calm, round that draws, above 19 ms | 7.6 → 7.5 % | 7.8 → 7.6 % | 0 → 0 % | 0 → 0 % |
+| stack used, of 16 384 | 12 536 → 13 480 | 12 840 → 13 784 | 12 536 → 13 480 | 12 840 → 13 784 |
+
+The calm of the stock A1200 skips 16–18 fields fewer and the bloom 8 fewer, out of about 10 250 and 1 730: more than the noise of ±3, but the other way, most likely the code's new layout, since no hot path changed. The 68030 is unchanged in play. The stack's peak rises by 944 bytes, still 2.6 KB under the 16 KB asked for: probably Hana-fubuki's open, which now inlines its helpers built for size and holds the head of `loader.hhl` and the list of its reads. From the floppies the code starts 1.3–1.6 s earlier, but the loader opens later, its sections read while the sound file is read: the picture comes 0.8 s later on the stock A1200 with the Kickstart and 2.4 s later with AROS, where main had no room for the loader and started on the washi card.
+
 **What remains**, besides steps 5–8:
 
 - the corrected step 1: llc in CI and the two fingerprint gates;
@@ -1246,6 +1280,7 @@ The measures are in ADR 0037. The calm of the stock A1200 skips 28 fields more w
 - the service ema on the stock A1200: with it open the calm skips twice the fields or more (ADR 0035);
 - the loader on the stock A1200: from the floppies the game's picture comes 4.1 s later than in main with the Kickstart and 5.9 s with AROS, of which about 1.5 s the larger executable, the sound file read first, 0.7 s opening the loader and 1.3 s its painting and fades; with AROS the season's read takes 2.2 s longer, not from the blitter (the same with no bobs), the task's priority (the same at −1) or the theme (the same without `HiraHira.snd`): perhaps the filesystem's buffers, with 34 KB of Chip RAM left while the loader is open. To be found, then measured on a real machine;
 - the living colours (ADR 0037): their time on the stock A1200, 0.4 ms a field served instead of the 0.1 aimed at, most of it probably waiting for the bus, to be understood on a real machine; the flowing water, after its own decision;
+- Chip RAM on the stock A1200 ("Chip RAM on the stock A1200", above): the loader's sections from the floppies read before the sound file, or in one read with the head, to win back its 0.8 s; the stack's peak, 944 bytes higher; still to try, the question's card and the painting under the ema (`Under`, 11.5 KB) allocated only while they are needed;
 - menu, pause and settings (step 7).
 
 ## 11. Risks and open points
