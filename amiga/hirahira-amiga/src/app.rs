@@ -1930,8 +1930,9 @@ impl World {
         memory_report(b"chip free with the screen %ld, largest %ld\n\0");
         self.chip_free = exec::avail_mem(exec::MEMF_CHIP);
         // The loader, Hana-fubuki, in front while the season is read and painted (ADR 0036).
-        let mut fubuki =
-            (!self.plain).then(|| Fubuki::open(self.gfx, intuition, self.timer, self.shown, 0)).flatten();
+        let mut fubuki = (!self.plain)
+            .then(|| Fubuki::open(self.gfx, intuition, self.timer, self.shown, 0, &self.loader))
+            .flatten();
         if let Some(fubuki) = &mut fubuki {
             (fubuki.estimate.paint_fields, fubuki.estimate.after_rows) = paint_fields();
         }
@@ -3044,6 +3045,7 @@ impl World {
                             self.timer,
                             self.shown,
                             1 + self.shown % 4,
+                            &self.loader,
                         )
                     })
                     .flatten();

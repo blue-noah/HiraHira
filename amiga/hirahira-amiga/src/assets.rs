@@ -1,19 +1,21 @@
-//! The assets: in the executable only the score digits, packed ([`crate::unpack`]), the loader's
-//! pictures and tables, `loader.hhl` ([`crate::fubuki`]), and the card of the question before
-//! quitting, written at compile time with the fonts ([`question::card`]);
+//! The assets: in the executable only the score digits, packed ([`crate::unpack`]), and the card
+//! of the question before quitting, written at compile time with the fonts ([`question::card`]);
 //! the sounds and the loader's theme are in `HiraHira.snd` on disk 1 ([`crate::loader`]);
-//! those of the seasons, the garden paintings with the kakejiku and ema already painted in, the
-//! flower sheets and the flowers for the sprites with their banks, are in `HiraHira.dat`, next to
-//! the executable, and are read one season at a time ([`crate::loader`]).
+//! the loader's pictures and tables, `loader.hhl` ([`crate::fubuki`]), and those of the seasons,
+//! the garden paintings with the kakejiku and ema already painted in, the flower sheets and the
+//! flowers for the sprites with their banks, are in `HiraHira.dat`, next to the executable: the
+//! loader reads only the sections it shows, when it opens, the game one season at a time
+//! ([`crate::loader`]).
 //!
-//! The Makefile writes `HiraHira.dat`, lining up for each season, from spring to winter, the
-//! painting, the flower sheet and the flowers for the sprites. Their sizes are read here at compile
-//! time, from the same files: the bytes do not go into the executable. So is the fingerprint of
-//! each season's flowers for the sprites ([`banks_print`]): the extras of the second disk name the
-//! one their sway frames were made for ([`crate::extras`]). After the four seasons come the words
-//! of the service ema ([`crate::service`]), read only when D opens it ([`SERVICE_OFFSET`]).
+//! The Makefile writes `HiraHira.dat`, lining up the loader's file and then, for each season,
+//! from spring to winter, the painting, the flower sheet and the flowers for the sprites. Their
+//! sizes are read here at compile time, from the same files: the bytes do not go into the
+//! executable. So is the fingerprint of each season's flowers for the sprites ([`banks_print`]):
+//! the extras of the second disk name the one their sway frames were made for
+//! ([`crate::extras`]). After the four seasons come the words of the service ema
+//! ([`crate::service`]), read only when D opens it ([`SERVICE_OFFSET`]).
 //!
-//! The digits, the loader and the card are in a section of their own, `.assets`, which becomes a data hunk
+//! The digits and the card are in a section of their own, `.assets`, which becomes a data hunk
 //! separate from the code's (`game.ld`). The code names them with absolute addresses, thanks to the
 //! "large" code model.
 
@@ -44,7 +46,6 @@ macro_rules! print {
 
 asset!(DIGITS, "digits.hhs");
 asset!(METRICS, "digits.metrics");
-asset!(LOADER, "loader.hhl");
 
 /// The card of the question before quitting, written at compile time with the 18-pixel font of the
 /// assets and packed ([`question::packed_card`]): the font does not go into the executable.
@@ -85,10 +86,15 @@ pub const fn season_bytes(season: usize) -> u32 {
     parts[0] + parts[1] + parts[2]
 }
 
-/// Where season `season` starts in `HiraHira.dat`.
+/// Where the loader's file, `loader.hhl`, starts in `HiraHira.dat`: first, so that at the start
+/// its sections are read just before the first season, without moving the floppy's head far.
+pub const LOADER_OFFSET: u32 = 0;
+
+/// Where season `season` starts in `HiraHira.dat`: after the loader's file.
 #[must_use]
 pub const fn season_offset(season: usize) -> u32 {
-    let mut offset = 0;
+    #[allow(clippy::cast_possible_truncation, reason = "25 KB")]
+    let mut offset = LOADER_OFFSET + size!("loader.hhl");
     let mut before = 0;
     while before < season % 4 {
         offset += season_bytes(before);
@@ -137,12 +143,6 @@ pub fn digits() -> &'static [u8] {
 #[must_use]
 pub fn metrics() -> &'static [u8] {
     &METRICS
-}
-
-/// The loader's pictures, shapes, colours and tables, `loader.hhl` ([`crate::fubuki`]).
-#[must_use]
-pub fn loader() -> &'static [u8] {
-    &LOADER
 }
 
 /// The card of the question before quitting, packed.

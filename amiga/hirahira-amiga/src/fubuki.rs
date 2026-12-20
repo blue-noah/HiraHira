@@ -22,8 +22,9 @@
 //! game appears ([`toward`]).
 //!
 //! The pictures, the shapes, the colours and the tables come from `loader.hhl`
-//! (`crates/hirahira_assets/src/amiga/loader.rs`); here they are read and put together, tested on
-//! the Mac. The screen itself is in [`screen`].
+//! (`crates/hirahira_assets/src/amiga/loader.rs`), at the start of `HiraHira.dat`: when the loader
+//! opens it reads the head and only the three sections it shows ([`entry`]). Here they are read and
+//! put together, tested on the Mac. The screen itself is in [`screen`].
 
 /// The screen's size, in lores pixels.
 pub const WIDTH: usize = 320;
@@ -168,16 +169,22 @@ pub const SEASONS: usize = 6;
 /// The version of the file.
 const VERSION: u32 = 1;
 
-/// Section `index` of `loader.hhl` in `file`: its bytes packed and its size unpacked.
+/// The sections of `loader.hhl`, at most.
+pub const SECTIONS: usize = 10;
+/// The bytes of the head of `loader.hhl` with the table of its sections: what the game reads
+/// first, to know where the sections it needs are.
+pub const HEAD: usize = 8 + 12 * SECTIONS;
+
+/// Where section `index` of `loader.hhl` is, from the head `head`: its offset in the file, its
+/// bytes packed and its size unpacked.
 #[must_use]
-pub fn section(file: &[u8], index: usize) -> Option<(&[u8], usize)> {
-    if file.get(..4)? != b"HHLD" || word(file, 4) != VERSION || index >= word(file, 6) as usize {
+pub fn entry(head: &[u8], index: usize) -> Option<(usize, usize, usize)> {
+    if head.get(..4)? != b"HHLD" || word(head, 4) != VERSION || index >= word(head, 6) as usize {
         return None;
     }
     let entry = 8 + 12 * index;
-    let (offset, packed, size) =
-        (long(file, entry) as usize, long(file, entry + 4) as usize, long(file, entry + 8));
-    Some((file.get(offset..offset + packed)?, size as usize))
+    head.get(entry..entry + 12)?;
+    Some((long(head, entry) as usize, long(head, entry + 4) as usize, long(head, entry + 8) as usize))
 }
 
 /// The places of the ensō.
