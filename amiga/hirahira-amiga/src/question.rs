@@ -61,6 +61,11 @@ impl Question {
         self.open
     }
 
+    /// The question is not asked after all: the game had no memory to show its card.
+    pub const fn cancel(&mut self) {
+        self.open = false;
+    }
+
     /// A keyboard event, the raw code with the release bit: Q asks; with the question open it
     /// answers it, or does nothing.
     pub const fn key(&mut self, code: u16) -> Step {
@@ -388,6 +393,9 @@ mod tests {
         }
         assert_eq!(question.key(KEY), Step::Asked);
         assert!(question.is_open());
+        question.cancel();
+        assert!(!question.is_open());
+        assert_eq!(question.key(KEY), Step::Asked);
     }
 
     #[test]
