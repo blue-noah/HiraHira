@@ -184,6 +184,9 @@ pub mod exec {
     pub const MEMF_CLEAR: u32 = 1 << 16;
     /// Any memory, shared.
     pub const MEMF_PUBLIC: u32 = 1;
+    /// From the top of the free memory down (exec V39 and AROS): for blocks kept for long, away
+    /// from those that come and go.
+    pub const MEMF_REVERSE: u32 = 1 << 18;
 
     /// The base of exec.library.
     #[must_use]

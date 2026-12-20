@@ -13,7 +13,8 @@
 //! executable. So is the fingerprint of each season's flowers for the sprites ([`banks_print`]):
 //! the extras of the second disk name the one their sway frames were made for
 //! ([`crate::extras`]). After the four seasons come the words of the service ema
-//! ([`crate::service`]), read only when D opens it ([`SERVICE_OFFSET`]).
+//! ([`crate::service`]), read once after the first painting ([`SERVICE_OFFSET`],
+//! [`crate::loader::Loader::want_words`]).
 //!
 //! The digits and the card are in a section of their own, `.assets`, which becomes a data hunk
 //! separate from the code's (`game.ld`). The code names them with absolute addresses, thanks to the

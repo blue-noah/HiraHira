@@ -39,7 +39,7 @@ use crate::paula;
 use crate::petals::{self, Kind, Petals};
 use crate::planar;
 use crate::question::{self, Question};
-use crate::service::{self, Machine, Pieces as ServicePieces, Tablet};
+use crate::service::{self, Band, Machine, Pieces as ServicePieces, Tablet};
 use crate::sprites::{
     self as sprite, BANK, Bank, Chain, Content, Distances, IMAGE_BYTES, IMAGE_WORDS, Indexed, Origin,
     Placement, SPARE, Shape, Shown, Strip, Write, fill_image, image_word, single_colours, visible,
@@ -167,36 +167,27 @@ struct Open {
     under: [u8; UNDER_TABLET],
     /// None in the cleared memory, until they are read.
     pieces: Option<ServicePieces<'static>>,
-    /// What a band of rows costs at most, of late, in EClock ticks ([`World::tablet_step`]).
-    band: u32,
+    /// What a band of rows costs, in EClock ticks ([`World::tablet_step`]).
+    band: Band,
 }
 
-/// The memory of the service ema, taken when D opens it and given back when it closes: the
-/// tablet, and apart the words of `service.hhe`, which its pieces point into. Closed, the tablet
-/// costs no memory.
+/// The memory of the service ema, taken when D opens it and given back when it closes. Its pieces
+/// point into the words of `service.hhe`, which the loader keeps ([`Loader::words`]).
 struct OpenTablet {
     open: *mut Open,
-    words: Ptr,
 }
 
 impl OpenTablet {
     #[allow(clippy::cast_possible_truncation, reason = "about 30 KB")]
     const SIZE: u32 = core::mem::size_of::<Open>() as u32;
 
-    /// Cleared memory: a closed tablet ([`Tablet`]), zeros under it, no pieces; and the words read
-    /// from `HiraHira.dat` with `loader`. None if the memory or the words are missing.
+    /// Cleared memory: a closed tablet ([`Tablet`]), zeros under it, and the pieces of `words`.
+    /// None if the memory is missing or the words are not those of the tablet.
     #[allow(clippy::cast_ptr_alignment, reason = "AllocMem aligns to 8 bytes")]
-    fn new(loader: &Loader) -> Option<Self> {
+    fn new(words: &'static [u8]) -> Option<Self> {
         let open = exec::alloc_mem(Self::SIZE, exec::MEMF_PUBLIC | exec::MEMF_CLEAR).cast::<Open>();
-        let words = exec::alloc_mem(assets::SERVICE_BYTES, exec::MEMF_PUBLIC);
-        let mut tablet = Self { open, words };
-        if open.is_null() || words.is_null() {
-            return None;
-        }
-        // SAFETY: allocated above, SERVICE_BYTES long, ours until `drop`; written only here.
-        let words: &'static mut [u8] =
-            unsafe { core::slice::from_raw_parts_mut(words, assets::SERVICE_BYTES as usize) };
-        if !loader.read_at(assets::SERVICE_OFFSET, words) {
+        let mut tablet = Self { open };
+        if open.is_null() {
             return None;
         }
         let pieces = tablet.get().pieces.insert(ServicePieces::new(words));
@@ -211,15 +202,9 @@ impl OpenTablet {
 
 impl Drop for OpenTablet {
     fn drop(&mut self) {
-        // SAFETY: allocated by `new` with these sizes, if at all; the pieces pointing into the
-        // words go with the tablet.
-        unsafe {
-            if !self.open.is_null() {
-                exec::free_mem(self.open.cast(), Self::SIZE);
-            }
-            if !self.words.is_null() {
-                exec::free_mem(self.words, assets::SERVICE_BYTES);
-            }
+        if !self.open.is_null() {
+            // SAFETY: allocated by `new` with this size.
+            unsafe { exec::free_mem(self.open.cast(), Self::SIZE) };
         }
     }
 }
@@ -1223,6 +1208,10 @@ fn mark(timer: Option<Timer>, measuring: bool) -> u32 {
 /// The ms after the start of a loop by which the service ema has finished drawing: the field lasts
 /// 20.
 const TABLET_UNTIL: u32 = 18;
+/// The Chip RAM that must stay free when the words of the service ema take theirs while the loader
+/// is open: with AROS on the stock A1200 about 137 KB are left then, 45 KB before the loader's
+/// pictures moved into `HiraHira.dat`.
+const WORDS_SPARE: u32 = 32 * 1024;
 
 /// The milliseconds of the histogram of the loops: the last one holds those above.
 const ROUND_MS: usize = 32;
@@ -1955,6 +1944,9 @@ impl World {
             return RETURN_FAIL;
         }
         self.find_extras();
+        // The words of the service ema, after the painting and before the next season, if the
+        // memory is there with the loader open.
+        self.loader.want_words(WORDS_SPARE);
         self.stamp(b"start: season read, extras found at %ld ms\n\0");
         memory_report(b"chip free with the screen and the loader %ld, largest %ld\n\0");
         // `Display::open` has made the copper program with black colours: now the season's, at
@@ -1978,6 +1970,8 @@ impl World {
         drop(fubuki);
         self.breathe();
         self.reserve_extras();
+        // The words of the service ema, if there was no memory for them while the loader was open.
+        self.loader.want_words(0);
         // The season's music takes over from the theme at its next chord.
         paula::begin(self.start.after(self.game.seasons_passed()));
         let shown = display.show();
@@ -2775,23 +2769,25 @@ impl World {
 
     /// The service ema draws what waits, its page or the slots whose values changed, a band of
     /// rows at a time, with what the loop that started at `begin` leaves of the field: a band
-    /// starts only if, at the cost of the dearest of late, it ends [`TABLET_UNTIL`] ms after the
-    /// start at the latest. On the stock A1200 a band costs a few ms, on the 68030 about one.
+    /// starts only if, at the cost of the dearest of late ([`Band`]), it ends [`TABLET_UNTIL`] ms
+    /// after the start at the latest. On the stock A1200 a band costs a few ms, on the 68030 about
+    /// one.
     fn tablet_step(&mut self, begin: u32, frequency: u32) {
         let until = frequency / 1000 * TABLET_UNTIL;
         if let Some(open) = &mut self.tablet
             && let Open { tablet, pieces: Some(pieces), band, .. } = open.get()
         {
-            loop {
+            while tablet.waiting() {
                 let from = mark(self.timer, true);
-                if from.wrapping_sub(begin).saturating_add(*band) >= until
-                    || !tablet.step(pieces, self.machine)
-                {
+                if !band.fits(from.wrapping_sub(begin), until) {
+                    band.waited();
+                    break;
+                }
+                if !tablet.step(pieces, self.machine) {
                     break;
                 }
                 let cost = mark(self.timer, true).wrapping_sub(from);
-                // The dearest band, forgotten slowly.
-                *band = cost.max(*band - *band / 8);
+                band.drawn(cost);
                 self.stats.tablet_update.add(micros(cost, frequency));
             }
         }
@@ -3784,7 +3780,7 @@ impl World {
                 let from = mark(self.timer, true);
                 if self.tablet.is_none() {
                     self.release_bare(display);
-                    let Some(mut open) = OpenTablet::new(&self.loader) else {
+                    let Some(mut open) = self.loader.words().and_then(OpenTablet::new) else {
                         self.debug.mode = Mode::Off;
                         return;
                     };
