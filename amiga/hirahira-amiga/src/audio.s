@@ -88,11 +88,9 @@ hirahira_audio_server:
 | loop has not written Paula's registers in the field before (hirahira_audio_write), the
 | registers. Right after the blank the game puts the chains of the sprites in place, before
 | the beam reaches them: while its loop keeps up, it writes the registers itself after them, and
-| the interrupt stays short. d0-d4 and a0-a2 are free.
+| the interrupt stays short. Both callers have found the sound on and the loop not waiting, with
+| the shared state in a0. d0-d4 and a0-a2 are free.
 .Ltick:
-	lea	hirahira_shared,%a0
-	tst.b	ON(%a0)
-	beq	.Ldone
 	addq.l	#1,BLANKS(%a0)
 	tst.b	BUSY(%a0)
 	bne	.Ldone
@@ -120,6 +118,7 @@ hirahira_audio_server:
 	moveq	#0,%d2			| the channels off
 	moveq	#0,%d3			| the channels on
 	moveq	#1,%d0			| this channel's bit
+	moveq	#3,%d4			| the channels left
 2:	move.b	DMA(%a1),%d1
 	subq.b	#1,%d1
 	bne.s	3f
@@ -140,18 +139,16 @@ hirahira_audio_server:
 	clr.b	DMA(%a1)
 5:	lea	NOTE(%a1),%a1
 	add.w	%d0,%d0
-	cmp.w	#16,%d0
-	bne.s	2b
+	dbra	%d4,2b
 	tst.w	%d2
 	beq.s	6f
 	move.w	%d2,0x96(%a2)		| DMACON: off
 6:	move.l	BANK(%a0),%d4
 	lea	ENGINE(%a0),%a1
 	lea	0xA0(%a2),%a2		| AUD0LC
-	moveq	#1,%d0
-7:	move.w	%d2,%d1
-	and.w	%d0,%d1
-	beq.s	9f
+	moveq	#3,%d0			| the channels left
+7:	lsr.w	#1,%d2			| this channel's bit of the channels off
+	bcc.s	9f
 	cmp.b	#2,DMA(%a1)		| off because struck: its loop, its first period, silent
 	bne.s	9f
 	tst.w	WORDS(%a1)
@@ -176,9 +173,7 @@ hirahira_audio_server:
 13:	move.w	OUT+2(%a1),8(%a2)
 12:	lea	NOTE(%a1),%a1
 	lea	16(%a2),%a2
-	add.w	%d0,%d0
-	cmp.w	#16,%d0
-	bne.s	7b
+	dbra	%d0,7b
 	tst.w	%d3
 	beq.s	.Ldone
 	or.w	#0x8000,%d3
@@ -234,7 +229,7 @@ hirahira_notes:
 	move.l	LEVEL(%a0),%d1
 	move.b	STAGE(%a0),%d2
 	bne.s	1f
-	mulu.l	DECAY(%a0),%d1		| Decay: level * decay >> 16
+	mulu.w	DECAY+2(%a0),%d1	| Decay: level * decay >> 16, both below 65 536
 	clr.w	%d1
 	swap	%d1
 .Lsilent:
@@ -267,7 +262,7 @@ hirahira_notes:
 	moveq	#0,%d3			| the volume, while the DMA starts or is on
 	cmp.b	#2,DMA(%a0)
 	bcs.s	2f
-	mulu.l	%d7,%d2
+	mulu.w	%d7,%d2			| the level below 65 536, the master volume at most 4
 	moveq	#10,%d3
 	lsr.l	%d3,%d2
 	moveq	#64,%d3
@@ -336,21 +331,16 @@ hirahira_notes:
 	bra	.Lvibrato
 .Lswing:
 	move.l	VIBRATO(%a0),%d2	| the vibrato: period * depth >> 16 * sine / 128
-	move.l	VIBRATO+8(%a0),%d3
-	move.l	%d3,%d4
-	add.l	VIBRATO+4(%a0),%d4
-	and.l	#0xFFFF,%d4
-	move.l	%d4,VIBRATO+8(%a0)
+	move.w	VIBRATO+10(%a0),%d3	| the phase is below 65 536: its low word, and the step's,
+	move.w	%d3,%d4			| added modulo 65 536
+	add.w	VIBRATO+6(%a0),%d4
+	move.w	%d4,VIBRATO+10(%a0)
 	mulu.l	%d1,%d2
 	clr.w	%d2
 	swap	%d2
-	moveq	#11,%d4
-	lsr.l	%d4,%d3
-	moveq	#31,%d4
-	and.l	%d4,%d3
-	move.b	0(%a2,%d3.l),%d3
-	extb.l	%d3
-	muls.l	%d3,%d2
+	rol.w	#5,%d3			| phase >> 11
+	and.w	#31,%d3
+	muls.l	0(%a2,%d3.w*4),%d2
 	bpl.s	1f
 	add.l	#127,%d2		| toward zero, as Rust divides
 1:	asr.l	#7,%d2
@@ -365,24 +355,20 @@ hirahira_notes:
 	bra	.Ltremolo
 .Lbeat:
 	move.l	TREMOLO(%a0),%d3	| the tremolo: level * (65536 - depth * (127 + sine) >> 8) >> 16
-	move.l	TREMOLO+8(%a0),%d4
-	move.l	%d4,%d5
-	add.l	TREMOLO+4(%a0),%d5
-	and.l	#0xFFFF,%d5
-	move.l	%d5,TREMOLO+8(%a0)
-	moveq	#11,%d5
-	lsr.l	%d5,%d4
-	moveq	#31,%d5
-	and.l	%d5,%d4
-	move.b	0(%a2,%d4.l),%d4
-	extb.l	%d4
+	move.w	TREMOLO+10(%a0),%d4	| the phase, as the vibrato's
+	move.w	%d4,%d5
+	add.w	TREMOLO+6(%a0),%d5
+	move.w	%d5,TREMOLO+10(%a0)
+	rol.w	#5,%d4
+	and.w	#31,%d4
+	move.l	0(%a2,%d4.w*4),%d4
 	moveq	#127,%d5
 	add.l	%d5,%d4
-	mulu.l	%d4,%d3
+	mulu.w	%d4,%d3			| the depth below 65 536, 127 + sine at most 254
 	lsr.l	#8,%d3
-	move.l	#65536,%d4
-	sub.l	%d3,%d4
-	mulu.l	%d4,%d2
-	clr.w	%d2
-	swap	%d2
+	mulu.w	%d2,%d3			| level * (65536 - x) >> 16 is level - ceil(level * x / 65536),
+	add.l	#65535,%d3		| with words only: x is at most 65 279
+	clr.w	%d3
+	swap	%d3
+	sub.l	%d3,%d2
 	bra	.Lout

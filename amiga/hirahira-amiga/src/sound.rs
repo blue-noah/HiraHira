@@ -755,10 +755,24 @@ fn fields(notes: &mut [Note; 4], bank: &Bank, master: u32) -> bool {
     unsafe { hirahira_notes(notes.as_mut_ptr(), bank.bytes.as_ptr(), master) != 0 }
 }
 
-/// The sine of the vibrato and the tremolo, for `hirahira_notes`.
+/// The sine of the vibrato and the tremolo, for `hirahira_notes`: already in long words, which
+/// `muls.l` reads as they are, aligned to 4 for a single access each.
+#[cfg(target_arch = "m68k")]
+#[repr(C, align(4))]
+struct Longs([i32; 32]);
+
 #[cfg(target_arch = "m68k")]
 #[unsafe(no_mangle)]
-static HIRAHIRA_SINE: [i8; 32] = SINE;
+#[allow(clippy::cast_lossless, reason = "i32::from is not const")]
+static HIRAHIRA_SINE: Longs = {
+    let mut longs = [0; 32];
+    let mut at = 0;
+    while at < longs.len() {
+        longs[at] = SINE[at] as i32;
+        at += 1;
+    }
+    Longs(longs)
+};
 
 /// A note of `tone` at `frequency`, in 1/16 Hz, played by `priority`.
 #[optimize(size)]
@@ -1303,6 +1317,36 @@ mod tests {
             heard += engine.notes.iter().filter(|note| note.priority == AMBIENCE && note.age == 0).count();
         }
         assert!(heard > 0, "the crickets again in the calm");
+    }
+
+    #[test]
+    fn what_the_assembler_multiplies_fits_in_words() {
+        // `hirahira_notes` multiplies the level by the decay, by the master volume and by the
+        // tremolo with mulu.w, and steps the phases as words: all of them stay below 65 536.
+        let bytes = bytes();
+        let bank = Bank::parse(&bytes).unwrap();
+        let word = u32::from(u16::MAX);
+        for season in 0..4 {
+            let mut engine = Engine::new(u32::from(season) + 1);
+            engine.start(&bank, season);
+            for field in 0..6_000_u32 {
+                if field % 37 == 0 {
+                    engine.command(&bank, Command::Cue(u8::try_from(field / 37 % 14).unwrap()));
+                }
+                if field % 500 == 250 {
+                    engine.command(&bank, Command::Master(u8::try_from(field / 500 % 5).unwrap()));
+                }
+                if field == 3_000 {
+                    engine.command(&bank, Command::Season((season + 1) % 4));
+                }
+                engine.advance(&bank);
+                assert!(4 - engine.quiet <= 4);
+                for note in &engine.notes {
+                    assert!(note.level <= word && note.peak <= word && note.decay <= word);
+                    assert!(note.tremolo[0] <= word && note.vibrato[2] <= word && note.tremolo[2] <= word);
+                }
+            }
+        }
     }
 
     #[test]

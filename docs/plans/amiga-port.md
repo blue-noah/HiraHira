@@ -1170,6 +1170,31 @@ The measures, in Copperline from a hard disk with both disks' files, the referen
 
 The executable is 52 bytes smaller unpacked, 281 220 → 281 168, and 28 bytes smaller crunched, 122 196 → 122 168. The fix costs nothing measurable: the stock A1200 moves by at most 8 skipped fields out of about 1 700 in the bloom and by 3 in the calm, both ways, as register allocation shifts in `World::prepare_pair`; the 68030 is unchanged. With AROS one pair is late in the calm of the stock A1200, against none.
 
+**Status, 20 December 2026: the assembler for the 68020**, branch `perf/amiga-asm-020`, on `95e29ae`. The hand-written assembler (`call.s`, `audio.s`, `unpack.s`) uses what the 68020 has and the 68000 had not, and above all keeps the hot loops inside the 68EC020's 256 bytes of instruction cache: on the stock A1200 code, data and stack are all in Chip RAM. One commit per step, each with its measures; every routine gives the old one's results, checked on the host in unicorn's 68020 against the old routine (and `pack.rs`'s round trip for the decoder) and in Copperline by checksums.
+
+- **The LZ decoder.** The stream's words with one `move.w`, at any address (−3.6 %); the loop over the sequences in 246 bytes, with the rare cases out of it (−13.8 %): the four paintings unpack in 1.08–1.13 s each instead of 1.17–1.36, 16.9 % less, on the stock A1200 with interrupts off. Copying a long at a time made the loop longer than the cache and the paintings 5–6 % slower: left out. The stub shares the decoder.
+- **The row c2p.** The counter in the high word of d7 (−3.8 %), and a 6-plane network, 65 operations instead of 84 (−13.1 %; `planar.rs` mirrors it in a test): a row of 640 pixels 0.92 ms instead of 1.10, a cell of 40 rows 9.4 % less.
+- **The sound.** The field entered past its callers' checks, the phases as words with a sine of long words, `mulu.w` where both factors fit in 16 bits (a test in `sound.rs` runs the engine through the four seasons to prove it), the channel loops with `dbra`: a field of four notes 173 µs instead of 188, the registers from the loop 72 µs instead of 75, the vertical blank's field 92 µs instead of 99.
+- **`memset`, `memcmp`, `memcpy`.** No multiplication to spread the byte (−5.6 to −10 %); 16 bytes a turn in `memcmp` (−7.2 % for the 78 bytes of the field); longs for blocks below 16 bytes in `memcpy` (12 bytes −34 to −40 %, 78 bytes −17 to −21 %).
+- **Left out, gaining nothing measured:** `sne` with `extb.l` in `hirahira_blit_next`, and `move.l` for the stub's long relocation steps, which come only for jumps above 510 bytes.
+
+The reference game, in Copperline from a hard disk, main `95e29ae` → this branch; two runs of the same build give the same numbers:
+
+| | stock, Kickstart | stock, AROS | 68030, Kickstart | 68030, AROS |
+| --- | --- | --- | --- | --- |
+| fingerprint | `8007f19c` → `8007f19c` | `8007f19c` → `8007f19c` | `8007f19c` → `8007f19c` | `8007f19c` → `8007f19c` |
+| calm, skipped fields, pair late | 360, 0 → 338, 0 | 382, 1 → 364, 0 | 0, 0 → 0, 0 | 0, 0 → 0, 0 |
+| bloom, skipped fields | 647 → 638 | 650 → 639 | 0 → 0 | 0 → 0 |
+| petals, skipped fields | 371 → 368 | 369 → 370 | 0 → 0 | 0 → 0 |
+| season change, skipped fields, pair late | 1 056, 0 → 1 048, 0 | 1 074, 1 → 1 078, 0 | 379, 0 → 371, 0 | 343, 0 → 327, 0 |
+| calm, round that draws, above 19 ms | 7.3 → 6.7 % | 7.6 → 7.3 % | 0 → 0 % | 0 → 0 % |
+| painting unpacked and converted, average of 21 | 2.48 → 2.13 s | 2.50 → 2.16 s | 0.91 → 0.87 s | 0.91 → 0.87 s |
+| season change, from the fade out to the fade in, average of 20 | 9.22 → 8.80 s | 9.32 → 8.90 s | 2.94 → 2.89 s | 2.90 → 2.84 s |
+| the first painting shown, from the start | 8.69 → 8.19 s | 10.60 → 10.09 s | 3.09 → 3.03 s | 3.35 → 3.29 s |
+| free Chip RAM with the screen | 493 872 → 493 760 | 303 536 → 303 424 | 1 291 272 → 1 291 272 | 1 288 248 → 1 288 248 |
+
+From the two floppies at their true speed on the stock A1200 the washi card appears 0.12 s earlier with the Kickstart (13.02 → 12.90 s) and 0.10 s earlier with AROS (15.58 → 15.48 s): the stub unpacks the game faster. The executable is 96 bytes larger unpacked, the sine in long words, and 156 bytes larger crunched, 122 168 → 122 324.
+
 **What remains**, besides steps 5–8:
 
 - the corrected step 1: llc in CI and the two fingerprint gates;

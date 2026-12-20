@@ -76,7 +76,8 @@ hirahira_read_eclock:
 | The c2p, from chunky to planes, like planar::convert in Rust: 16 pixels, one byte each, read as
 | four long words, become one word per plane. LLVM's m68k backend keeps the shift constants on
 | the stack and reloads their values on every loop; here they all sit in registers: a, b, c, d
-| in d0-d3, d4 as scratch, the masks in d5 and d6, the shift by 14 in d7.
+| in d0-d3, d4 as scratch, the masks in d5 and d6, the shift by 14 in d7, which the caller sets:
+| lsr.l with a register counts modulo 64, so the high word of d7 is free.
 
 | Swaps inside \x the bits of the mask \mask with those \shift places higher.
 	.macro	delta x, mask, shift
@@ -109,7 +110,6 @@ hirahira_read_eclock:
 	move.l	(%a0)+,%d3
 	move.l	#0x0000cccc,%d5
 	move.l	#0x00aa00aa,%d6
-	moveq	#14,%d7
 	delta	%d0, %d5, %d7
 	delta	%d0, %d6, #7
 	delta	%d1, %d5, %d7
@@ -126,6 +126,37 @@ hirahira_read_eclock:
 	merge	%d3, %d2, %d6, #4
 	.endm
 
+| The 16 pixels from (a0)+ converted for 6 planes only, with fewer swaps than convert16: plane k
+| in d3 low, d1 low, d3 high, d1 high, d2 low, d2 high, for k from 0 to 5; bits 6 and 7 of the
+| pixels are dropped. d5 holds $0000CCCC, d6 $0F0F0F0F; d0 is lost. In bit coordinates, as in
+| planar.rs: pixel p (4 bits) and bit k (3 bits) start in long word p3 p2 at ~p1 ~p0 k2 k1 k0.
+	.macro	convert6
+	move.l	(%a0)+,%d0
+	move.l	(%a0)+,%d1
+	move.l	(%a0)+,%d2
+	move.l	(%a0)+,%d3
+	| p2 with k2, between neighbouring long words: planes 4 to 7 in d0 and d2, at ~p1 ~p0 ~p2 k1
+	| k0, planes 0 to 3 in d1 and d3.
+	merge	%d1, %d0, %d6, #4
+	merge	%d3, %d2, %d6, #4
+	| Planes 6 and 7 out, where k1 is 1: planes 4 and 5 of d0 go there in d2, which then holds
+	| all the bits it needs at ~p1 ~p0 ~p2 ~p3 k0.
+	and.l	#0x33333333,%d0
+	and.l	#0x33333333,%d2
+	lsl.l	#2,%d0
+	or.l	%d0,%d2
+	| Inside d2, three swaps: to ~p3 ~p0 ~p2 ~p1 k0, ~p3 k0 ~p2 ~p1 ~p0, k0 ~p3 ~p2 ~p1 ~p0.
+	delta	%d2, %d5, %d7
+	delta	%d2, #0x00aa00aa, #7
+	delta	%d2, #0x0000ff00, #8
+	| Planes 0 to 3, at ~p1 ~p0 ~p2 k1 k0 in long word p3: inside each to k1 ~p0 ~p2 ~p1 k0, then
+	| p3 to the place of ~p0 and k0 to the place of p3, between d1 and d3, reversed.
+	delta	%d1, %d5, %d7
+	delta	%d3, %d5, %d7
+	merge	%d3, %d1, #0x00ff00ff, #8
+	merge	%d3, %d1, #0x55555555, #1
+	.endm
+
 | void hirahira_c2p16(const u8 *pixels, u16 *planes): the 8 words, one per plane.
 	.section .text.hirahira_c2p16,"ax",@progbits
 	.globl	hirahira_c2p16
@@ -133,6 +164,7 @@ hirahira_c2p16:
 	movem.l	%d2-%d7,-(%sp)		| 6 registers: 24 bytes
 	move.l	28(%sp),%a0		| pixels
 	move.l	32(%sp),%a1		| planes
+	moveq	#14,%d7
 	convert16
 	move.w	%d3,(%a1)+
 	move.w	%d1,(%a1)+
@@ -156,24 +188,28 @@ hirahira_c2p16:
 hirahira_c2p_row:
 	movem.l	%d2-%d7/%a2-%a6,-(%sp)	| 11 registers: 44 bytes
 	move.l	48(%sp),%a0		| pixels
-	move.l	52(%sp),%d0		| groups
+	move.l	52(%sp),%d7		| groups
 	move.l	56(%sp),%a6		| planes
-	move.l	%d0,-(%sp)		| the counter, on the stack: every register is in use
 	beq	2f
+	subq.l	#1,%d7			| the counter in the high word of d7, the shift by 14 in the low
+	swap	%d7
+	move.w	#14,%d7
 	movem.l	(%a6),%a1-%a6
-1:	convert16
+	move.l	#0x0000cccc,%d5
+	move.l	#0x0f0f0f0f,%d6
+1:	convert6
 	move.w	%d3,(%a1)+
 	move.w	%d1,(%a2)+
+	move.w	%d2,(%a5)+
 	swap	%d3
 	swap	%d1
+	swap	%d2
 	move.w	%d3,(%a3)+
 	move.w	%d1,(%a4)+
-	move.w	%d2,(%a5)+
-	move.w	%d0,(%a6)+
-	subq.l	#1,(%sp)
-	bne	1b
-2:	addq.l	#4,%sp
-	movem.l	(%sp)+,%d2-%d7/%a2-%a6
+	move.w	%d2,(%a6)+
+	sub.l	#0x10000,%d7
+	bcc	1b
+2:	movem.l	(%sp)+,%d2-%d7/%a2-%a6
 	rts
 
 | The blit queue, for QBlit of graphics.library. The node is a struct bltnode (18 bytes) followed
@@ -227,7 +263,8 @@ hirahira_blit_done:
 |
 | In place of the one in compiler_builtins, which is weak: on m68k a u32 is aligned to 2, and it
 | nearly always copied bytes or shifted words. The 68020 reads and writes longs at any address:
-| the destination is aligned to 4, then 16 bytes per loop, then the bytes that remain.
+| the destination is aligned to 4, then 16 bytes per loop, then the longs and the bytes that
+| remain; below 16 bytes, the longs and the bytes at once.
 	.section .text.memcpy,"ax",@progbits
 	.globl	memcpy
 memcpy:
@@ -235,7 +272,7 @@ memcpy:
 	move.l	8(%sp),%a0		| src
 	move.l	12(%sp),%d1		| n
 	cmpi.l	#16,%d1
-	bcs.s	.Lmemcpy_bytes
+	bcs.s	.Lmemcpy_short
 .Lmemcpy_align:
 	move.w	%a1,%d0
 	andi.w	#3,%d0
@@ -256,12 +293,20 @@ memcpy:
 .Lmemcpy_next:
 	subq.l	#1,%d0
 	bcc.s	.Lmemcpy_loop
-.Lmemcpy_bytes:
+.Lmemcpy_short:				| below 16: the longs first, at any address, then the bytes
+	move.w	%d1,%d0
+	lsr.w	#2,%d0
+	bra.s	.Lmemcpy_short_next
+.Lmemcpy_short_long:
+	move.l	(%a0)+,(%a1)+
+.Lmemcpy_short_next:
+	dbra	%d0,.Lmemcpy_short_long
+	andi.w	#3,%d1
 	bra.s	.Lmemcpy_byte_next
 .Lmemcpy_byte:
 	move.b	(%a0)+,(%a1)+
 .Lmemcpy_byte_next:
-	dbra	%d1,.Lmemcpy_byte		| here n is below 16
+	dbra	%d1,.Lmemcpy_byte		| here n is below 4
 	move.l	4(%sp),%d0
 	rts
 
@@ -269,9 +314,9 @@ memcpy:
 |
 | In place of the ones in compiler_builtins, weak as well: they compared bytes with fourteen
 | instructions each, and the draw compares the core's field this way, 78 bytes, every frame.
-| Here four bytes per comparison, then the bytes that remain; where a long differs, its bytes
-| tell which comes first. Without CMPM: with CMPM Copperline's emulation stopped halfway through
-| the game.
+| Here sixteen bytes per turn, four per comparison, then the longs and the bytes that remain;
+| where a long differs, its bytes tell which comes first. Without CMPM: with CMPM Copperline's
+| emulation stopped halfway through the game.
 	.section .text.memcmp,"ax",@progbits
 	.globl	memcmp
 	.globl	bcmp
@@ -280,6 +325,26 @@ bcmp:
 	move.l	4(%sp),%a0		| a
 	move.l	8(%sp),%a1		| b
 	move.l	12(%sp),%d1		| n
+	lsr.l	#4,%d1
+	bra.s	.Lmemcmp_next16
+.Lmemcmp_loop16:
+	move.l	(%a0)+,%d0
+	cmp.l	(%a1)+,%d0
+	bne.s	.Lmemcmp_differ
+	move.l	(%a0)+,%d0
+	cmp.l	(%a1)+,%d0
+	bne.s	.Lmemcmp_differ
+	move.l	(%a0)+,%d0
+	cmp.l	(%a1)+,%d0
+	bne.s	.Lmemcmp_differ
+	move.l	(%a0)+,%d0
+	cmp.l	(%a1)+,%d0
+	bne.s	.Lmemcmp_differ
+.Lmemcmp_next16:
+	subq.l	#1,%d1
+	bcc.s	.Lmemcmp_loop16
+	moveq	#15,%d1
+	and.l	12(%sp),%d1		| the bytes left, below 16
 	bra.s	.Lmemcmp_next
 .Lmemcmp_loop:
 	move.l	(%a0)+,%d0
@@ -325,7 +390,13 @@ memset:
 	cmpi.l	#16,%d1
 	bcs.s	.Lmemset_bytes
 	andi.l	#0xff,%d0
-	mulu.l	#0x01010101,%d0		| the byte in all four
+	beq.s	.Lmemset_align		| zero is already in all four bytes
+	move.w	%d0,%d2			| the byte in all four, without a multiplication
+	lsl.w	#8,%d0
+	or.w	%d2,%d0
+	move.w	%d0,%d2
+	swap	%d0
+	move.w	%d2,%d0
 .Lmemset_align:
 	move.w	%a1,%d2
 	andi.w	#3,%d2
