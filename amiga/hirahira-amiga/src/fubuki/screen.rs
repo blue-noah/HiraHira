@@ -179,6 +179,7 @@ impl Fubuki {
     /// at a season change (1 to 4) with the season's name. None if there is no memory or the
     /// screen does not open as it should: then the game works without it.
     #[must_use]
+    #[optimize(size)]
     pub fn open(
         gfx: Graphics,
         intuition: Intuition,
@@ -338,6 +339,7 @@ impl State {
 
     /// The bobs of the season in Chip RAM: for each class and frame the image in its fog's colour
     /// and the mask, both for the three planes, two words a row.
+    #[optimize(size)]
     fn make_bobs(&mut self) -> bool {
         let rows: usize = self.season.bobs.iter().flatten().map(|shape| shape.height).sum();
         let bytes = 2 * rows * BACK * 4;
@@ -381,6 +383,7 @@ impl State {
 
     /// The copper list, with the chains empty and the colours at the washi; the chains of both
     /// buffers start with the dummy row and end.
+    #[optimize(size)]
     fn make_list(&mut self) {
         let chains: [u32; CHANNELS] = core::array::from_fn(|channel| self.chain(channel, 0) as u32);
         let list = self.list.cast::<u16>();
@@ -412,6 +415,7 @@ impl State {
 
     /// Opens the screen behind, all washi, with its window and the blank pointer; puts the
     /// `UCopList` in it, brings it to the front and finds the places in the system's list.
+    #[optimize(size)]
     fn open_screen(&mut self) -> bool {
         use intuition::{
             CUSTOM_SCREEN, SA_BEHIND, SA_BIT_MAP, SA_COLORS32, SA_DEPTH, SA_DISPLAY_ID, SA_DRAGGABLE,
@@ -501,6 +505,7 @@ impl State {
     }
 
     /// The window over the whole screen: borderless, behind everything, with no messages.
+    #[optimize(size)]
     fn open_window(&mut self) -> bool {
         use intuition::{
             TAG_DONE, WA_ACTIVATE, WA_BACKDROP, WA_BORDERLESS, WA_CUSTOM_SCREEN, WA_HEIGHT, WA_LEFT,
@@ -537,6 +542,7 @@ impl State {
     }
 
     /// The front planes from the file again, and the back buffers empty.
+    #[optimize(size)]
     fn refill(&mut self) {
         let file = crate::assets::loader();
         if let Some((packed, size)) = section(file, FRONTS + self.variant.min(4)) {
@@ -553,6 +559,7 @@ impl State {
     }
 
     /// The `UCopList` that jumps to our list at the screen's first line.
+    #[optimize(size)]
     fn install(&mut self) -> bool {
         let list = exec::alloc_mem(offsets::U_COP_LIST_SIZE, exec::MEMF_PUBLIC | exec::MEMF_CLEAR);
         if list.is_null() {
@@ -594,6 +601,7 @@ impl State {
 
     /// Looks for the places in the system's list, with the back planes of buffer 0 there, and
     /// writes the system's `FMODE` into ours, with the wide sprites.
+    #[optimize(size)]
     fn find_hooks(&mut self) -> bool {
         let start = self.system_list();
         if start.is_null() {
@@ -1280,6 +1288,7 @@ fn list_words<'a>(start: *mut u16) -> &'a [u16] {
 }
 
 impl Drop for Fubuki {
+    #[optimize(size)]
     fn drop(&mut self) {
         self.close();
         // SAFETY: allocated in `open` with this size; nothing refers to it any more.
@@ -1291,6 +1300,7 @@ impl Drop for Fubuki {
 
 impl State {
     /// Closes the screen and gives back the memory.
+    #[optimize(size)]
     fn close(&mut self) {
         // SAFETY: ours, opened in `open_screen`; the window has no messages, it asked for none.
         unsafe {

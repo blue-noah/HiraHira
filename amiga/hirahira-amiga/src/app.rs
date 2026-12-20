@@ -340,6 +340,7 @@ fn field_image(sprite: Sprite, cookies: &[Cookie; COOKIES], squares: &[Square; P
 ///
 /// `arguments` points to `length` bytes, as AmigaDOS passes them.
 #[unsafe(no_mangle)]
+#[optimize(size)]
 pub unsafe extern "C" fn hirahira_main(arguments: *const u8, length: u32) -> i32 {
     let task = exec::this_task();
     // From the Workbench comes a message to take at once and to return on exit.
@@ -854,6 +855,7 @@ impl CanvasMemory {
     const SIZE: u32 = core::mem::size_of::<Canvas>() as u32;
 
     #[allow(clippy::cast_ptr_alignment, reason = "AllocMem aligns to 8 bytes")]
+    #[optimize(size)]
     fn new() -> Option<Self> {
         let images = Block::new(FLOWER_FRAMES * IMAGE_BYTES, exec::MEMF_CHIP)?;
         let memory = exec::alloc_mem(Self::SIZE, exec::MEMF_PUBLIC | exec::MEMF_CLEAR).cast::<Canvas>();
@@ -1216,6 +1218,7 @@ const ROUND_MS: usize = 32;
 
 /// The millisecond under which `share` thousandths of the loops of histogram `rounds` fall.
 #[inline(never)]
+#[optimize(size)]
 fn percentile(rounds: &[u32], share: u32) -> u32 {
     let total: u32 = rounds.iter().sum();
     let mut seen = 0;
@@ -1476,6 +1479,7 @@ struct Pieces {
 ///
 /// `memory` is as large as a World, cleared, ours and not in use.
 #[inline(never)]
+#[optimize(size)]
 unsafe fn place(memory: *mut World, pieces: Pieces) {
     use core::ptr::addr_of_mut;
     let Pieces {
@@ -1573,6 +1577,7 @@ fn pulse(fubuki: &mut Option<&mut Fubuki>) {
 
 /// The machine for the service ema: the processor from exec's `AttnFlags`, the ROM from exec's
 /// version.
+#[optimize(size)]
 fn machine() -> Machine {
     /// `AttnFlags` and `lib_Version` of ExecBase.
     const ATTN_FLAGS: usize = 296;
@@ -1621,6 +1626,7 @@ fn memory_report(format: &'static [u8]) {
     );
 }
 
+#[optimize(size)]
 fn run(task: Ptr, arguments: Arguments) -> i32 {
     let demo = arguments.demo;
     let libraries = Libraries::open();
@@ -1807,6 +1813,7 @@ mod stack {
 }
 
 /// Today's real season in the Japanese garden, from the system clock.
+#[optimize(size)]
 fn today(dos: Option<Dos>) -> Season {
     let days = dos.map_or(0, |dos| dos.date_stamp()[0]);
     // From 1 January 1978, AmigaDOS day zero, to Unix's 1970: 2922 days.
@@ -1815,6 +1822,7 @@ fn today(dos: Option<Dos>) -> Season {
 }
 
 /// A seed from the time of day and the EClock.
+#[optimize(size)]
 fn seed(dos: Option<Dos>, timer: Option<Timer>) -> u32 {
     let [days, minutes, ticks] = dos.map_or([0; 3], Dos::date_stamp);
     let clock = timer.map_or(0, |timer| timer.read_e_clock().0);
@@ -1891,6 +1899,7 @@ fn micros(ticks: u32, frequency: u32) -> u32 {
 }
 
 impl World {
+    #[optimize(size)]
     fn play(&mut self, intuition: Intuition, joystick: Option<LowLevel>, say: &dyn Fn(&[u8])) -> i32 {
         // The screen opens first, all washi, the pointer too, before the painting's colours are
         // read: the loader opens after it and comes to the front, so that with AROS the chips are
@@ -2211,6 +2220,7 @@ impl World {
     /// with them takes the Chip RAM of the sway frames: without one or the other the game plays as
     /// with disk 1 alone.
     #[inline(never)]
+    #[optimize(size)]
     fn find_extras(&mut self) {
         let Some(extras) = self.loader.find_extras(offset(0, SWAY_IMAGES * IMAGE_BYTES)) else {
             debug::print(b"extras: none\n\0", &[]);
@@ -2224,6 +2234,7 @@ impl World {
     }
 
     /// The memory of the extras, once the loader has closed: from then on their frames are read.
+    #[optimize(size)]
     fn reserve_extras(&mut self) {
         let Some(extras) = self.loader.extras() else {
             return;
@@ -2378,6 +2389,7 @@ impl World {
 
     /// Season `shown` in the block, read if needed, and the head of its painting in the colours.
     /// False if it cannot be read.
+    #[optimize(size)]
     fn bring_season(&mut self, fubuki: Option<&mut Fubuki>) -> bool {
         if let Some(fubuki) = fubuki {
             let from = fubuki.estimate.fields;
@@ -3799,6 +3811,7 @@ impl World {
 
     /// The speed measures, on the emulator's console.
     #[inline(never)]
+    #[optimize(size)]
     fn report(&self) {
         if self.timer.is_none() {
             return;
