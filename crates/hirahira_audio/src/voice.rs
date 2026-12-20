@@ -172,11 +172,30 @@ pub(crate) struct Voice {
     low: f32,
     /// When the voice started fading and in how many seconds it falls silent, if it has been released.
     release: Option<(f32, f32)>,
+    /// What does not change while the note plays, worked out once instead of at every sample: the
+    /// gains of the left and right speakers, the sum of the weights of the partials and when the
+    /// envelope falls silent.
+    gains: (f32, f32),
+    weights: f32,
+    length: f32,
 }
 
 impl Voice {
-    pub(crate) const fn new(note: Note, seed: u32) -> Self {
-        Self { note, time: -note.delay, phase: 0.0, noise: seed | 1, filtered: 0.0, low: 0.0, release: None }
+    pub(crate) fn new(note: Note, seed: u32) -> Self {
+        // Simplified constant-power pan.
+        let right = f32::midpoint(note.pan, 1.0);
+        Self {
+            note,
+            time: -note.delay,
+            phase: 0.0,
+            noise: seed | 1,
+            filtered: 0.0,
+            low: 0.0,
+            release: None,
+            gains: ((1.0 - right).sqrt(), right.sqrt()),
+            weights: note.timbre.partials().iter().map(|(_, weight)| weight).sum(),
+            length: note.envelope.length(),
+        }
     }
 
     /// How long it has been playing, in seconds.
@@ -232,7 +251,7 @@ impl Voice {
     /// The voice has finished.
     pub(crate) fn is_done(&self) -> bool {
         let released = self.release.is_some_and(|(start, length)| self.time > start + length);
-        released || self.time > self.note.envelope.length()
+        released || self.time > self.length
     }
 
     /// The next stereo sample, advancing by `step` seconds.
@@ -260,16 +279,15 @@ impl Voice {
         let fade =
             self.release.map_or(1.0, |(start, length)| (1.0 - (time - start) / length).clamp(0.0, 1.0));
         let level = sample * note.volume * note.envelope.level(time) * fade;
-        // Simplified constant-power pan.
-        let right = f32::midpoint(note.pan, 1.0);
-        (level * (1.0 - right).sqrt(), level * right.sqrt())
+        (level * self.gains.0, level * self.gains.1)
     }
 
-    /// A sum of sine waves at multiples (even non-integer ones) of the frequency.
+    /// A sum of sine waves at multiples (even non-integer ones) of the frequency: the partials of the
+    /// voice's own timbre.
     fn partials(&mut self, step: f32, frequency: f32, partials: &[(f32, f32)]) -> f32 {
         self.phase = (self.phase + frequency * step).fract();
-        let total: f32 = partials.iter().map(|(_, weight)| weight).sum();
-        partials.iter().map(|(ratio, weight)| weight * (TAU * self.phase * ratio).sin()).sum::<f32>() / total
+        partials.iter().map(|(ratio, weight)| weight * (TAU * self.phase * ratio).sin()).sum::<f32>()
+            / self.weights
     }
 
     /// White noise, between -1 and 1.
