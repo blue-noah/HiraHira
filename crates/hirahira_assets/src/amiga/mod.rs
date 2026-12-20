@@ -21,9 +21,13 @@
 //!   each with its bank of 15 24-bit colours and the planar frames, packed ([`banks`]);
 //! - `extras.hhx`: the extras of the optional second disk, `HiraHira.ext` on the disk
 //!   `HiraHiraExtra`, with a table of contents by season and kind of section ([`extras`]): today the
-//!   sway frames of the falling pair, in the banks of the `.hhb` ([`banks::sway`]), and the sounds;
+//!   sway frames of the falling pair, in the banks of the `.hhb` ([`banks::sway`]);
 //! - `sounds.hha`: the music, the effects, the ambience and their instruments, played by Paula
-//!   ([`sounds`]), which go into `extras.hhx` whole;
+//!   ([`sounds`]), and the loader's theme: on the first disk, next to the executable, the first file
+//!   the game reads;
+//! - `loader.hhl`: the pictures, the shapes and the ensō of the loader, Hana-fubuki ([`loader`]),
+//!   with the Latin text drawn by the fonts' rasteriser ([`font`]) and the Japanese from the
+//!   outlines of `assets/fonts/loader-glyphs.txt` ([`outline`]);
 //! - `digits.hhs` and `.metrics`: the brushed score digits ([`digits`]);
 //! - `font-<size>.planes` and `.metrics`: EB Garamond in two sizes, filled from the variable font
 //!   at the weight of each size ([`font`]);
@@ -41,8 +45,10 @@ pub mod digits;
 pub mod extras;
 pub mod font;
 pub mod layout;
+pub mod loader;
 pub mod masters;
 pub mod mount;
+pub mod outline;
 pub mod pack;
 pub mod palette;
 pub mod planar;
@@ -288,10 +294,9 @@ pub fn build(art: &Path, out: &Path, options: Options) -> Result<(), Error> {
             write(&out.join(name), &bytes)?;
         }
     }
-    let sounds = sounds::sounds().file;
-    write(&out.join("sounds.hha"), &sounds)?;
-    sections.push(extras::Section { season: 0, kind: extras::SOUNDS, base: 0, bytes: sounds });
+    write(&out.join("sounds.hha"), &sounds::sounds().file)?;
     write(&out.join("extras.hhx"), &extras::encode(&sections))?;
+    write_loader(&out.join("loader.hhl"), loader::GLYPHS)?;
     let height = layout::DIGIT_HEIGHT.cast_unsigned();
     let numbers = digits::sheet(height);
     write(&out.join("digits.hhs"), &numbers.chunky())?;
@@ -313,4 +318,28 @@ pub fn build(art: &Path, out: &Path, options: Options) -> Result<(), Error> {
 
 fn write(path: &Path, bytes: &[u8]) -> Result<(), Error> {
     std::fs::write(path, bytes).map_err(|source| Error::Io(path.into(), source))
+}
+
+/// `loader.hhl` at `path`, from the outlines in `glyphs` ([`loader::file`]).
+fn write_loader(path: &Path, glyphs: &str) -> Result<(), Error> {
+    let bytes = loader::file(glyphs)
+        .map_err(|problem| Error::Data("assets/fonts/loader-glyphs.txt".into(), problem))?;
+    write(path, &bytes)
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn the_loader_is_written_from_its_outlines() {
+        let path = std::env::temp_dir().join(format!("hirahira-loader-{}.hhl", std::process::id()));
+        super::write_loader(&path, super::loader::GLYPHS).unwrap();
+        assert!(std::fs::read(&path).unwrap().starts_with(b"HHLD"));
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn broken_outlines_name_their_file() {
+        let problem = super::write_loader(std::path::Path::new("unused"), "face").unwrap_err().to_string();
+        assert_eq!(problem, "assets/fonts/loader-glyphs.txt: invalid line");
+    }
 }

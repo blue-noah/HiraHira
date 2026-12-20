@@ -156,11 +156,15 @@ const BETWEEN: (i16, i16) = (440, 300);
 /// the first frame of the first flower in the bank's colours; then the sway frames in the extras.
 fn sprites_read_back(build: &Path) {
     let extras = std::fs::read(build.join("extras.hhx")).unwrap();
-    assert_eq!(&extras[..8], b"HHEX\0\x01\0\x05", "one section per season, and the sounds");
+    assert_eq!(&extras[..8], b"HHEX\0\x01\0\x04", "one section per season: the sounds are on disk 1");
+    // The sounds and the loader, files of their own on the first disk (ADR 0036).
     let sounds = std::fs::read(build.join("sounds.hha")).unwrap();
-    let entry = &extras[8 + 16 * 4..8 + 16 * 5];
-    assert_eq!((word(entry, 0), word(entry, 2), long(entry, 4)), (0, 2, 0), "the sounds, for no file");
-    assert_eq!(&extras[long(entry, 8)..long(entry, 8) + long(entry, 12)], sounds.as_slice());
+    let size = long(&sounds, 0);
+    let mut bank = vec![0; size];
+    assert_eq!(unpack::unpack(&sounds[4..], &mut bank), Some(size));
+    assert_eq!(&bank[..6], b"HHAU\0\x02", "the version with the loader's theme");
+    let loader = std::fs::read(build.join("loader.hhl")).unwrap();
+    assert_eq!(&loader[..8], b"HHLD\0\x01\0\x0A", "common, five fronts and four seasons");
     for (index, season) in seasons().iter().enumerate() {
         let file = std::fs::read(build.join(format!("sprites-{season}.hhb"))).unwrap();
         let header: Vec<usize> = (4..14).step_by(2).map(|at| word(&file, at)).collect();
@@ -195,8 +199,7 @@ fn sprites_read_back(build: &Path) {
         });
         assert_eq!(sway.len(), at, "one stream per frame");
         if index == 3 {
-            assert_eq!(long(&extras, 8 + 16 * 4 + 8), offset + length, "the sounds follow");
-            assert_eq!(extras.len(), offset + length + sounds.len(), "the sections end the file");
+            assert_eq!(extras.len(), offset + length, "the sections end the file");
         }
         // The master's rectangle goes from 5 to 34: row 20 of the first frame has pixels 5–36,
         // outline included, in a colour of the bank, never the transparent one, like the cells of `cells/`.
@@ -228,7 +231,7 @@ fn the_amiga_command_writes_paintings_blossoms_sprites_digits_and_fonts_that_rea
         .filter(|name| name != "cells")
         .collect();
     written.sort();
-    assert_eq!(written.len(), 2 + 4 + 4 + 2 + 2 * 2 + 1 + 1 + 1, "{written:?}");
+    assert_eq!(written.len(), 2 + 4 + 4 + 2 + 2 * 2 + 1 + 1 + 1 + 1, "{written:?}");
     let service = std::fs::read(build.join("service.hhe")).unwrap();
     assert_eq!(&service[..6], b"HHSE\0\x01", "the words of the service ema");
     let cells: Vec<String> = seasons().iter().map(|season| format!("cells/blossoms-{season}.png")).collect();
@@ -475,6 +478,7 @@ fn an_output_that_cannot_be_written_is_reported() {
     );
     broken("extras", |root| std::fs::create_dir_all(root.join("build/extras.hhx")).unwrap(), &["extras.hhx"]);
     broken("sounds", |root| std::fs::create_dir_all(root.join("build/sounds.hha")).unwrap(), &["sounds.hha"]);
+    broken("loader", |root| std::fs::create_dir_all(root.join("build/loader.hhl")).unwrap(), &["loader.hhl"]);
     broken(
         "service",
         |root| std::fs::create_dir_all(root.join("build/service.hhe")).unwrap(),

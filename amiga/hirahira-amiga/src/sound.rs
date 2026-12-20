@@ -40,6 +40,8 @@ const CUES: u8 = 14;
 const BENDS: u32 = 6;
 /// The program of the season change, and that of the first link of a chain.
 const SEASON_CUE: u8 = 5;
+/// The record of the loader's theme, after the four seasons (ADR 0036).
+pub const THEME: u8 = 4;
 const BLOOM: u8 = 6;
 /// The fields in which the chords and the ambience fade at a season change: 2 seconds.
 const FADE: u32 = 100;
@@ -93,6 +95,9 @@ pub enum Command {
     /// its end, while the change has its own sound. On the stock A1200 with AROS its notes in the
     /// change made the sprites' chains late.
     Calm(bool),
+    /// The game appears after the loader: at the theme's next chord the music of season `n` takes
+    /// over, and the wind fades.
+    Begin(u8),
 }
 
 impl Command {
@@ -103,6 +108,7 @@ impl Command {
         match self {
             Self::Cue(program) => program & 0x3F,
             Self::Season(season) => 0x40 | (season & 3),
+            Self::Begin(season) => 0x44 | (season & 3),
             Self::Master(level) => 0x80 | (level & 7),
             Self::Calm(calm) => 0xC0 | calm as u8,
         }
@@ -113,7 +119,8 @@ impl Command {
     #[optimize(size)]
     pub const fn from_byte(byte: u8) -> Self {
         match byte & 0xC0 {
-            0x40 => Self::Season(byte & 3),
+            0x40 if byte & 4 == 0 => Self::Season(byte & 3),
+            0x40 => Self::Begin(byte & 3),
             0x80 => Self::Master(byte & 7),
             0xC0 => Self::Calm(byte & 1 != 0),
             _ => Self::Cue(byte),
@@ -173,7 +180,7 @@ impl<'a> Bank<'a> {
     pub fn parse(bytes: &'a [u8]) -> Option<Self> {
         let bank = Self { bytes };
         let end = bank.long(8).checked_add(bank.long(12))?;
-        (bytes.get(..6)? == b"HHAU\0\x01" && end as usize <= bytes.len() && bank.word(6) > 0).then_some(bank)
+        (bytes.get(..6)? == b"HHAU\0\x02" && end as usize <= bytes.len() && bank.word(6) > 0).then_some(bank)
     }
 
     #[optimize(size)]
@@ -206,10 +213,10 @@ impl<'a> Bank<'a> {
         self.long(8)
     }
 
-    /// Where the record of season `season` starts.
+    /// Where the record of season `season` starts: 0 to 3, or [`THEME`].
     #[optimize(size)]
     fn season(&self, season: u8) -> usize {
-        HEAD + INSTRUMENT * self.word(6) as usize + SEASON * usize::from(season & 3)
+        HEAD + INSTRUMENT * self.word(6) as usize + SEASON * usize::from(season.min(THEME))
     }
 
     /// Where program `program` of season `season` starts.
@@ -462,6 +469,8 @@ pub struct Engine {
     /// than half of the engine's time.
     clock: u32,
     soonest: u32,
+    /// The season whose music takes over at the next chord, plus one: 0 if none ([`Command::Begin`]).
+    next: u8,
 }
 
 impl Engine {
@@ -482,6 +491,7 @@ impl Engine {
             tempo: (0, 0, 0, (0, 0)),
             clock: 0,
             soonest: 0,
+            next: 0,
         }
     }
 
@@ -500,6 +510,7 @@ impl Engine {
         tempo: (0, 0, 0, (0, 0)),
         clock: 0,
         soonest: 0,
+        next: 0,
     };
 
     /// The composer of seed `seed` in [`Engine::OFF`], as in [`Engine::new`].
@@ -511,7 +522,7 @@ impl Engine {
     /// The music and the ambience of season `season` from their start, as when the game starts.
     #[optimize(size)]
     pub fn start(&mut self, bank: &Bank, season: u8) {
-        self.season = season & 3;
+        self.season = season.min(THEME);
         let record = bank.season(self.season);
         let range = (bank.signed(record + 4), bank.signed(record + 5));
         self.tempo = (bank.word(record), bank.byte(record + 2), bank.byte(record + 3), range);
@@ -530,23 +541,32 @@ impl Engine {
                 self.program(bank, bank.program(self.season, program), EFFECT);
             }
             Command::Season(season) => {
-                for (channel, note) in self.notes.iter_mut().enumerate() {
-                    if (channel < 2 && note.priority == MUSIC) || note.priority == AMBIENCE {
-                        note.stage = Stage::Release;
-                        note.step = note.level / FADE + 1;
-                    }
-                }
-                for waiting in &mut self.waiting {
-                    if waiting.2 == AMBIENCE {
-                        waiting.1 = 0;
-                    }
-                }
-                self.start(bank, season);
+                self.hand_over(bank, season);
                 self.program(bank, bank.program(self.season, SEASON_CUE), EFFECT);
             }
+            Command::Begin(season) => self.next = season + 1,
             Command::Master(level) => self.quiet = 4 - u32::from(level.min(4)),
             Command::Calm(calm) => self.changing = !calm,
         }
+    }
+
+    /// The chords and the ambience fade, and the music of season `season` starts from its first
+    /// beat.
+    #[optimize(size)]
+    fn hand_over(&mut self, bank: &Bank, season: u8) {
+        for (channel, note) in self.notes.iter_mut().enumerate() {
+            if (channel < 2 && note.priority == MUSIC) || note.priority == AMBIENCE {
+                note.stage = Stage::Release;
+                note.step = note.level / FADE + 1;
+            }
+        }
+        for waiting in &mut self.waiting {
+            if waiting.2 == AMBIENCE {
+                waiting.1 = 0;
+            }
+        }
+        self.next = 0;
+        self.start(bank, season);
     }
 
     /// Plays the program at `at`: the tones without delay at once, the others when their delay
@@ -688,6 +708,11 @@ impl Engine {
         let (tempo, per_chord, chance, range) = self.tempo;
         let (chord, melody) = self.score.field(tempo, per_chord, chance, range);
         if chord.is_none() && melody.is_none() {
+            return;
+        }
+        if chord.is_some() && self.next > 0 {
+            // The theme's chord is the season's first: it starts at the next field.
+            self.hand_over(bank, self.next - 1);
             return;
         }
         let record = bank.season(self.season);
@@ -1118,9 +1143,16 @@ mod tests {
 
     #[test]
     fn commands_go_through_a_byte() {
-        for command in
-            [Command::Cue(0), Command::Cue(13), Command::Season(3), Command::Master(4), Command::Master(0)]
-        {
+        for command in [
+            Command::Cue(0),
+            Command::Cue(13),
+            Command::Season(3),
+            Command::Season(0),
+            Command::Begin(0),
+            Command::Begin(3),
+            Command::Master(4),
+            Command::Master(0),
+        ] {
             assert_eq!(Command::from_byte(command.byte()), command);
         }
         assert_eq!(Command::from_byte(0xC1), Command::Calm(true));
@@ -1155,7 +1187,7 @@ mod tests {
         assert!(Bank::parse(&bytes).is_some());
         assert!(Bank::parse(&bytes[..bytes.len() - 1]).is_none(), "samples cut short");
         let mut other = bytes.clone();
-        other[5] = 2;
+        other[5] = 1;
         assert!(Bank::parse(&other).is_none(), "another version");
         assert!(Bank::parse(b"HHAU").is_none());
     }
@@ -1263,6 +1295,36 @@ mod tests {
             ended |= engine.field(&bank).off & 2 == 2;
         }
         assert!(ended);
+    }
+
+    #[test]
+    fn the_theme_rings_its_bells_and_hands_over_at_its_next_chord() {
+        let bytes = bytes();
+        let bank = Bank::parse(&bytes).unwrap();
+        let (mut engine, _) = engine(&bank, THEME, 30);
+        assert_eq!(engine.season, THEME);
+        assert_eq!(engine.tempo.0, 6600);
+        // A bell, struck on a free channel.
+        engine.command(&bank, Command::Cue(3));
+        let rung = engine.field(&bank);
+        assert_ne!(rung.off, 0);
+        // The last cues of the theme are silent.
+        let quiet = engine;
+        let mut silent = quiet;
+        silent.command(&bank, Command::Cue(12));
+        assert_eq!(silent.waiting, quiet.waiting);
+        // The season takes over only at a chord: not before.
+        engine.command(&bank, Command::Begin(2));
+        let mut fields = 0;
+        while engine.season == THEME {
+            let _ = engine.field(&bank);
+            fields += 1;
+            assert!(fields <= 4 * 50 * 60 / 66 + 2, "within a chord's beats");
+        }
+        assert_eq!((engine.season, engine.next), (2, 0));
+        assert_eq!(engine.notes[engine.pad].stage, Stage::Release);
+        // Out of range, the theme.
+        assert_eq!(bank.season(9), bank.season(THEME));
     }
 
     #[test]

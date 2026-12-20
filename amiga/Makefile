@@ -16,9 +16,9 @@
 #                 GAME_ARGS="DEMO WINTER" it starts in winter (or SPRING, SUMMER, AUTUMN)
 #   make game-demo  without a window: the demo plays the reference game and the game exits
 #                 with 0 only if the fingerprint is the Mac's
-#   make adf      the bootable disk build/hirahira.adf, with the game in the Startup-Sequence, and
-#                 the optional second disk build/hirahira-extra.adf, volume HiraHiraExtra, with the
-#                 extras: in DF1 the falling pair sways
+#   make adf      the bootable disk build/hirahira.adf, with the game in the Startup-Sequence and
+#                 its sounds, and the optional second disk build/hirahira-extra.adf, volume
+#                 HiraHiraExtra, with the extras: in DF1 the falling pair sways
 #   EXTRAS=0      make game, game-run and game-demo without the extras next to the executable
 #   make clean    removes build/
 #
@@ -183,7 +183,8 @@ CRUNCHER := cargo run -q --locked --release --manifest-path ../Cargo.toml -p hir
 
 # The season assets, next to the executable in HiraHira.dat: for each season, in this order,
 # the painting, the flower sheet and the flowers for the sprites; after them the words of the
-# service ema, read only when D opens it (hirahira-amiga/src/assets.rs).
+# service ema, read only when D opens it (hirahira-amiga/src/assets.rs). The sounds, with the
+# loader's theme, next to it in HiraHira.snd: the first file the game reads (ADR 0036).
 AMIGA_ASSETS := ../assets/build/amiga
 SEASONS := spring summer autumn winter
 # The extras of the optional second disk, HiraHira.ext (hirahira-amiga/src/extras.rs): the sway
@@ -225,9 +226,10 @@ game:
 		cp $(GAME)/HiraHira.unpacked $(GAME)/HiraHira)
 	cat $(foreach season,$(SEASONS),$(addprefix $(AMIGA_ASSETS)/,garden-$(season).hhp \
 		blossoms-$(season).hhs sprites-$(season).hhb)) $(AMIGA_ASSETS)/service.hhe > $(GAME)/HiraHira.dat
+	cp $(AMIGA_ASSETS)/sounds.hha $(GAME)/HiraHira.snd
 	rm -f $(GAME)/HiraHira.ext
 	$(if $(filter 1,$(EXTRAS)),cp $(AMIGA_ASSETS)/extras.hhx $(GAME)/HiraHira.ext)
-	@ls -l $(GAME)/HiraHira $(GAME)/HiraHira.dat $(if $(filter 1,$(EXTRAS)),$(GAME)/HiraHira.ext)
+	@ls -l $(GAME)/HiraHira $(GAME)/HiraHira.snd $(GAME)/HiraHira.dat $(if $(filter 1,$(EXTRAS)),$(GAME)/HiraHira.ext)
 
 game-run: game
 	"$(COPPERLINE)" $(KICKSTART) --config $(MACHINE) --run-stack $(GAME_STACK) --run $(GAME)/HiraHira \
@@ -238,15 +240,15 @@ game-demo: game
 		--run-args DEMO --screenshot-after $(DEMO_SECONDS) $(GAME)/demo-timeout.png --exit-on-return
 
 # The disks. Disk 1: FFS, bootable, with the Startup-Sequence that sets the stack and starts the
-# game; it plays alone. Disk 2, optional: the FFS volume HiraHiraExtra with the extras, which the
-# game finds in any drive, DF1: for example (README, Amiga section). The amitools (xdftool) come
-# with uvx.
+# game, and the sounds right after the executable, which the game reads first; it plays alone.
+# Disk 2, optional: the FFS volume HiraHiraExtra with the extras, which the game finds in any
+# drive, DF1: for example (README, Amiga section). The amitools (xdftool) come with uvx.
 adf: game
 	printf 'Stack $(GAME_STACK)\nHiraHira\n' > $(GAME)/startup-sequence
 	rm -f $(BUILD)/hirahira.adf $(BUILD)/hirahira-extra.adf
 	uvx --from amitools xdftool $(BUILD)/hirahira.adf create + format HiraHira ffs + boot install \
 		+ makedir S + write $(GAME)/startup-sequence S/Startup-Sequence + write $(GAME)/HiraHira HiraHira \
-		+ write $(GAME)/HiraHira.dat HiraHira.dat
+		+ write $(GAME)/HiraHira.snd HiraHira.snd + write $(GAME)/HiraHira.dat HiraHira.dat
 	uvx --from amitools xdftool $(BUILD)/hirahira-extra.adf create + format HiraHiraExtra ffs \
 		+ write $(AMIGA_ASSETS)/extras.hhx HiraHira.ext
 	@ls -l $(BUILD)/hirahira.adf $(BUILD)/hirahira-extra.adf

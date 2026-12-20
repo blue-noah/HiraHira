@@ -168,7 +168,7 @@ pub struct Loader {
     season: Option<usize>,
     ready: bool,
     /// How many of its bytes have arrived: two pieces first ([`PIECES`]), from whose arrivals the
-    /// loading card tells how fast the disk reads without the wait for the first bytes, then all
+    /// loader tells how fast the disk reads without the wait for the first bytes, then all
     /// the rest with one packet, as fast as one read of the whole: smaller pieces cost a turn of
     /// the floppy each.
     arrived: u32,
@@ -198,6 +198,34 @@ impl Loader {
             return Err(Problem::Open);
         }
         Ok(Self { reader, extras: None, buffer, size, season: None, ready: false, arrived: 0 })
+    }
+
+    /// The loader's theme and all the game's sounds (ADR 0036): `HiraHira.snd`, next to the
+    /// executable, read whole before anything else and handed to Paula, which starts the theme
+    /// with seed `seed`. False if it is missing or does not play: the game is silent.
+    pub fn start_sounds(&self, seed: u32) -> bool {
+        const MOST: u32 = 16 * 1024;
+        let dos = self.reader.dos;
+        let file = dos.open_old(b"PROGDIR:HiraHira.snd\0");
+        if file == 0 {
+            return false;
+        }
+        let buffer = exec::alloc_if_free(MOST, exec::MEMF_PUBLIC);
+        let mut on = false;
+        if !buffer.is_null() {
+            // SAFETY: the file is open, without packets in flight, and the buffer holds MOST bytes.
+            let read = unsafe { dos.read(file, buffer, MOST) };
+            if read > 0 && read < MOST {
+                // SAFETY: the bytes just read.
+                let bytes = unsafe { core::slice::from_raw_parts(buffer, read as usize) };
+                on = crate::paula::start(bytes, seed);
+            }
+            // SAFETY: allocated above; Paula keeps its own copy, unpacked in Chip RAM.
+            unsafe { exec::free_mem(buffer, MOST) };
+        }
+        // SAFETY: opened above, no longer used.
+        unsafe { dos.close(file) };
+        on
     }
 
     /// Looks for the extras of the second disk ([`crate::extras`]), with `images` bytes of Chip

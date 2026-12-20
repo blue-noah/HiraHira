@@ -108,6 +108,96 @@ pub fn music(season: Sound) -> Music {
     }
 }
 
+/// The bells of the loader's theme: one at every tenth of the work.
+pub const THEME_BELLS: usize = 10;
+
+/// The degrees of D major's pentatonic scale, from D4, in semitones.
+const PENTATONIC: [i32; 5] = [0, 2, 4, 7, 9];
+
+/// The loader's theme, which only the Amiga plays, while the game reads its first season (ADR
+/// 0036): slow, in D major's pentatonic, a pad of suspended chords, A, B, A and E, each phrase
+/// ending on E–A–B, which belongs to every season's key, so the season's music can take over from
+/// any of them; and a breathed bamboo flute wandering above it.
+#[must_use]
+pub fn theme() -> Music {
+    let mut degrees = [0; DEGREES];
+    for (degree, note) in (0_i32..).zip(&mut degrees) {
+        *note =
+            62 + 12 * degree.div_euclid(5) + PENTATONIC[usize::try_from(degree.rem_euclid(5)).unwrap_or(0)];
+    }
+    let pad = music(Sound::Spring).pad;
+    Music {
+        degrees,
+        chords: [[57, 62, 64], [59, 64, 66], [57, 62, 64], [52, 57, 59]],
+        tempo: 66.0,
+        beats_per_chord: 4,
+        pad: Tone { frequency: frequency(57), volume: pad.volume * 0.9, ..pad },
+        melody: Tone {
+            timbre: Timbre::Breath,
+            frequency: 0.0,
+            volume: 0.05,
+            attack: 0.5,
+            hold: 0.9,
+            decay: 0.8,
+            delay: 0.0,
+        },
+        chance: 96,
+        range: (3, 9),
+    }
+}
+
+/// The bell of the theme's tenth `tenth`, from 0: a fūrin, rising on the scale from D5 as the work
+/// goes on.
+#[must_use]
+pub fn theme_bell(tenth: usize) -> Vec<Tone> {
+    let degree = theme().degrees[5 + tenth.min(THEME_BELLS - 1)];
+    vec![Tone {
+        timbre: Timbre::Glass,
+        frequency: frequency(degree),
+        volume: 0.1,
+        attack: 0.0,
+        hold: 0.0,
+        decay: 1.6,
+        delay: 0.0,
+    }]
+}
+
+/// The wind under the theme, for `seconds` seconds looking every `step` seconds, as
+/// [`ambience`]: a gust every five to nine seconds.
+#[must_use]
+pub fn theme_wind(seconds: f32, step: f32) -> Vec<(u32, Vec<Tone>)> {
+    let gust = Tone {
+        timbre: Timbre::Wind,
+        frequency: 0.0,
+        volume: 0.08,
+        attack: 2.0,
+        hold: 1.5,
+        decay: 1.5,
+        delay: 0.0,
+    };
+    let mut random = 2026_u32;
+    let mut time = 0.5;
+    let mut heard = Vec::new();
+    while time < seconds {
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "a few thousand looks")]
+        heard.push(((time / step).round() as u32, vec![gust]));
+        random ^= random << 13;
+        random ^= random >> 17;
+        random ^= random << 5;
+        #[allow(clippy::cast_precision_loss, reason = "a share")]
+        let share = (random % 1000) as f32 / 1000.0;
+        time += 5.0 + 4.0 * share;
+    }
+    heard
+}
+
+/// The frequency of MIDI note `note`.
+fn frequency(note: i32) -> f32 {
+    #[allow(clippy::cast_precision_loss, reason = "audible notes are small")]
+    let semitones = (note - 69) as f32;
+    440.0 * (semitones / 12.0).exp2()
+}
+
 /// A beat of the composer: the chord's three MIDI notes if the beat begins one, and the melody's
 /// MIDI note if the beat has one.
 pub type Beat = (Option<[i32; 3]>, Option<i32>);
@@ -189,6 +279,24 @@ const fn note(timbre: Timbre) -> Note {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_theme_is_pentatonic_and_ends_each_phrase_suspended() {
+        let theme = theme();
+        assert_eq!(&theme.degrees[..7], &[62, 64, 66, 69, 71, 74, 76]);
+        let scale = |note: i32| PENTATONIC.contains(&(note - 62).rem_euclid(12));
+        assert!(theme.chords.iter().flatten().all(|note| scale(*note)));
+        assert_eq!(theme.chords[3], [52, 57, 59]);
+        assert_eq!(midi(theme.pad.frequency), 57);
+        assert_eq!((theme.melody.timbre, theme.pad.timbre), (Timbre::Breath, Timbre::Pad));
+        let bells: Vec<i32> = (0..=THEME_BELLS).map(|tenth| midi(theme_bell(tenth)[0].frequency)).collect();
+        assert!(bells.windows(2).take(THEME_BELLS - 1).all(|pair| pair[0] < pair[1]));
+        assert_eq!(bells[THEME_BELLS], bells[THEME_BELLS - 1]);
+        let wind = theme_wind(60.0, 0.02);
+        assert!(wind.len() > 6 && wind.len() < 13);
+        assert!(wind.windows(2).all(|pair| (250..=450).contains(&(pair[1].0 - pair[0].0))));
+        assert_eq!(wind[0].1[0].timbre, Timbre::Wind);
+    }
     use crate::season::tests::SEASONS;
 
     #[test]

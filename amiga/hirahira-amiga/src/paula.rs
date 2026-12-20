@@ -178,10 +178,11 @@ static mut SERVER: Interrupt = Interrupt {
 /// The sound, from [`start`] until [`stop`]: only the game's task touches it.
 static mut SOUND: Option<Sound> = None;
 
-/// Takes Paula and starts the music, as [`Sound::open`] says: true if it plays.
+/// Takes Paula and starts the loader's theme, as [`Sound::open`] says: true if it plays. The
+/// season's music takes over at [`begin`].
 #[optimize(size)]
-pub fn start(file: &[u8], seed: u32, season: Season) -> bool {
-    let sound = Sound::open(file, seed, season);
+pub fn start(file: &[u8], seed: u32) -> bool {
+    let sound = Sound::open(file, seed, sound::THEME);
     let on = sound.is_some();
     // SAFETY: only the game's task touches it, and the sound is opened once.
     // Through an address register, as `shared`.
@@ -209,12 +210,12 @@ pub struct Sound {
 }
 
 impl Sound {
-    /// Takes Paula and starts the music of season `season` with seed `seed`, from `file`,
-    /// `sounds.hha` from the second disk: none if the bank does not unpack, there is no Chip RAM
-    /// for it, or the channels are someone else's.
+    /// Takes Paula and starts record `record` with seed `seed`, from `file`, `sounds.hha` read
+    /// from the first disk: none if the bank does not unpack, there is no Chip RAM for it, or the
+    /// channels are someone else's.
     #[optimize(size)]
     #[inline(never)]
-    pub fn open(file: &[u8], seed: u32, season: Season) -> Option<Self> {
+    pub fn open(file: &[u8], seed: u32, record: u8) -> Option<Self> {
         if file.len() < 4 {
             return None;
         }
@@ -243,12 +244,12 @@ impl Sound {
         let shared = shared();
         // SAFETY: the interrupt is not running yet: the game alone touches the state, still as the
         // executable was loaded but for the ring and the volume: the game opens the sound once,
-        // when the sounds have arrived from the second disk, while it plays.
+        // as it starts.
         unsafe {
             // The cues of before are gone; the volume, muted or paused meanwhile, stays.
             (*shared).tail = (*shared).head;
             (*shared).engine.seed(seed);
-            (*shared).engine.start(&parsed, sound::season(season.set().sound));
+            (*shared).engine.start(&parsed, record);
             (*shared).bank = bank as u32;
             (*shared).parsed = Bank::parse(core::slice::from_raw_parts(bank, size as usize));
             (*shared).on = true;
@@ -369,6 +370,20 @@ fn push(command: Command) {
             ptr::write_volatile(&raw mut (*shared).head, next);
         }
     }
+}
+
+/// Cue `program` of the music playing: in the loader's theme, the bell of a tenth of the work.
+#[optimize(size)]
+#[inline(never)]
+pub fn cue(program: u8) {
+    push(Command::Cue(program));
+}
+
+/// The game appears: the music of `season` takes over from the loader's theme at its next chord.
+#[optimize(size)]
+#[inline(never)]
+pub fn begin(season: Season) {
+    push(Command::Begin(sound::season(season.set().sound)));
 }
 
 /// The sound of event `event` of the core, if it has one; `season` is the one after it.
@@ -562,115 +577,5 @@ pub extern "C" fn hirahira_audio_catch() {
     unsafe {
         step(shared);
         ptr::write_volatile(&raw mut (*shared).caught, (*shared).caught.wrapping_add(1));
-    }
-}
-
-/// The channels the chime may take, one of them.
-static ONE_CHANNEL: [u8; 4] = [1, 2, 4, 8];
-
-/// `io_Unit` of an IORequest: the channels allocated.
-const IO_UNIT: usize = 24;
-
-/// The chime of the loading card ([`crate::card`]): one channel from `audio.device`, a plucked
-/// note at a time on a wave of 32 samples synthesised in Chip RAM, which fades field by field.
-/// Before the game takes Paula, which needs all four channels, the chime is dropped.
-#[derive(Debug)]
-pub struct Chime {
-    request: Ptr,
-    port: Ptr,
-    wave: Ptr,
-    channel: usize,
-    volume: u16,
-    device: bool,
-}
-
-/// The chime's wave, in bytes.
-const WAVE_BYTES: u32 = 32;
-
-impl Chime {
-    /// One channel and the wave: none if there is no `audio.device` or no free channel.
-    #[optimize(size)]
-    pub fn open() -> Option<Self> {
-        let wave = exec::alloc_mem(WAVE_BYTES, exec::MEMF_CHIP);
-        let port = exec::create_msg_port();
-        let request = exec::alloc_mem(IOAUDIO, exec::MEMF_PUBLIC | exec::MEMF_CLEAR);
-        let mut chime = Self { request, port, wave, channel: usize::MAX, volume: 0, device: false };
-        if wave.is_null() || port.is_null() || request.is_null() {
-            return None;
-        }
-        for (at, sample) in crate::card::wave().into_iter().enumerate() {
-            // SAFETY: the wave is ours, 32 bytes.
-            unsafe { wave.add(at).write(sample.cast_unsigned()) };
-        }
-        // SAFETY: the request is ours and big enough for an IOAudio.
-        unsafe {
-            request.add(IO_REPLY_PORT).cast::<Ptr>().write_unaligned(port);
-            request.add(IOA_DATA).cast::<*const u8>().write_unaligned(ONE_CHANNEL.as_ptr());
-            request.add(IOA_LENGTH).cast::<u32>().write_unaligned(4);
-            chime.device = exec::open_device(b"audio.device\0", 0, request, 0);
-            if !chime.device {
-                return None;
-            }
-            let unit = request.add(IO_UNIT).cast::<u32>().read_unaligned();
-            chime.channel = usize::try_from(unit.trailing_zeros()).unwrap_or(usize::MAX);
-        }
-        (chime.channel < 4).then_some(chime)
-    }
-
-    /// Plucks a note of period `period`.
-    #[optimize(size)]
-    pub fn pluck(&mut self, period: u16) {
-        self.volume = 40;
-        let base = CUSTOM + AUD0LC + 16 * self.channel;
-        // SAFETY: the chipset registers of our channel; the wave stays in Chip RAM while we live.
-        unsafe {
-            ptr::write_volatile(base as *mut u32, self.wave as u32);
-            ptr::write_volatile((base + 4) as *mut u16, u16::try_from(WAVE_BYTES / 2).unwrap_or(0));
-            ptr::write_volatile((base + 6) as *mut u16, period);
-            ptr::write_volatile((base + 8) as *mut u16, self.volume);
-            ptr::write_volatile((CUSTOM + DMACON) as *mut u16, 0x8200 | 1 << self.channel);
-        }
-    }
-
-    /// A field: the note fades, and when it is silent the channel stops.
-    #[optimize(size)]
-    pub fn fade(&mut self) {
-        if self.volume == 0 {
-            return;
-        }
-        self.volume = self.volume * 15 / 16;
-        let base = CUSTOM + AUD0LC + 16 * self.channel;
-        // SAFETY: the chipset registers of our channel.
-        unsafe {
-            ptr::write_volatile((base + 8) as *mut u16, self.volume);
-            if self.volume == 0 {
-                ptr::write_volatile((CUSTOM + DMACON) as *mut u16, 1 << self.channel);
-            }
-        }
-    }
-}
-
-impl Drop for Chime {
-    #[optimize(size)]
-    fn drop(&mut self) {
-        // SAFETY: the channel, if any, is ours until the device is closed; the rest is ours.
-        unsafe {
-            if self.channel < 4 {
-                ptr::write_volatile((CUSTOM + DMACON) as *mut u16, 1 << self.channel);
-                ptr::write_volatile((CUSTOM + AUD0LC + 16 * self.channel + 8) as *mut u16, 0);
-            }
-            if self.device {
-                exec::close_device(self.request);
-            }
-            if !self.request.is_null() {
-                exec::free_mem(self.request, IOAUDIO);
-            }
-            if !self.port.is_null() {
-                exec::delete_msg_port(self.port);
-            }
-            if !self.wave.is_null() {
-                exec::free_mem(self.wave, WAVE_BYTES);
-            }
-        }
     }
 }

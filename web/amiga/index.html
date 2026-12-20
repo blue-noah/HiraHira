@@ -425,7 +425,7 @@
         <div class="rise"><h3>Hardware sprites</h3><p>The falling pair is four attached 64-pixel sprites, each flower with its own bank of 15 colours, switched by the copper in the middle of a line. The petals of a bloom fly on another sprite.</p></div>
         <div class="rise"><h3>The whole machine</h3><p>While you play, the system stands still and the game drives the copper and the blitter by itself. It gives the machine back to read from disk, at each season change and whenever you quit, so it still starts from the Workbench and leaves cleanly, on Kickstart 3.1 and on AROS alike. <code>HiraHira SYSTEM</code>, from a Shell, keeps the system running all the time.</p></div>
         <div class="rise"><h3>Two disks</h3><p>Disk 1 boots and plays alone. Disk 2, optional, holds extra animation: with it the falling pair sways and leans as it drifts, as on the desktop.</p></div>
-        <div class="rise"><h3>Paula sound</h3><p>The desktop's music, effects and ambience on Paula's four channels, from disk 2: without it the game is silent. Still to come: the menu; the game starts straight into the season of the Amiga's clock.</p></div>
+        <div class="rise"><h3>Paula sound</h3><p>The desktop's music, effects and ambience on Paula's four channels, from disk 1: a theme of its own plays while the game loads, then the season's music takes over. Still to come: the menu; the game starts straight into the season of the Amiga's clock.</p></div>
       </div>
     </div>
   </section>
@@ -485,7 +485,7 @@
       <div class="disks">
         <article class="disk rise">
           <h3>Disk 1, the game</h3>
-          <p>Bootable. The game and the four seasons' paintings and flowers: it plays alone. Keep it in <code>DF0:</code> while you play, because the game reads the next season from it.</p>
+          <p>Bootable. The game, its sounds and the four seasons' paintings and flowers: it plays alone. Keep it in <code>DF0:</code> while you play, because the game reads the next season from it.</p>
           <dl>
             <div><dt>File</dt><dd><code>hirahira.adf</code></dd></div>
             <div><dt>Volume</dt><dd><code>HiraHira:</code></dd></div>
@@ -496,7 +496,7 @@
         </article>
         <article class="disk rise">
           <h3>Disk 2, the extras</h3>
-          <p>Optional. The sound, Paula's instruments and the seasons' music, and extra animation frames: the falling pair sways and leans as it drifts down, as on the desktop. The game finds it in any drive, <code>DF1:</code> for example, without asking for it; without it, the game is silent and the pair falls straight.</p>
+          <p>Optional. Extra animation frames: the falling pair sways and leans as it drifts down, as on the desktop. The game finds it in any drive, <code>DF1:</code> for example, without asking for it; without it, the pair falls straight.</p>
           <dl>
             <div><dt>File</dt><dd><code>hirahira-extra.adf</code></dd></div>
             <div><dt>Volume</dt><dd><code>HiraHiraExtra:</code></dd></div>
@@ -523,7 +523,7 @@
             <li>Put disk 1 in <code>DF0:</code> and switch on: it boots straight into the game.</li>
             <li>With an external drive, put disk 2 in <code>DF1:</code>; the game finds it by itself once the first season has loaded.</li>
           </ol>
-          <p class="note">With only the internal drive, disk 2 can still be used from a hard disk: copy <code>HiraHira</code> and <code>HiraHira.dat</code> from disk 1 and <code>HiraHira.ext</code> from disk 2 into one drawer, then start it from a Shell with <code>Stack 16384</code> and <code>HiraHira</code>. The game never asks to swap disks.</p>
+          <p class="note">With only the internal drive, disk 2 can still be used from a hard disk: copy <code>HiraHira</code>, <code>HiraHira.snd</code> and <code>HiraHira.dat</code> from disk 1 and <code>HiraHira.ext</code> from disk 2 into one drawer, then start it from a Shell with <code>Stack 16384</code> and <code>HiraHira</code>. The game never asks to swap disks.</p>
         </article>
 
         <article class="rise">
