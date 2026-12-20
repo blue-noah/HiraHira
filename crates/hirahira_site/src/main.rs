@@ -1,6 +1,6 @@
 //! `hirahira-site <site folder> [<amiga site folder>]`: writes the website's pages and blossom
 //! pictures, and removes the pictures no blossom uses any more; with a second folder, also the
-//! Amiga 1200 site's pages, with the main site's font and icon.
+//! Amiga 1200 site's pages, with the main site's font.
 //!
 //! `hirahira-site --check <site folder> [<amiga site folder>]`: changes nothing, and lists the files
 //! that differ from what the generator writes; exits with 1 if there are any.
