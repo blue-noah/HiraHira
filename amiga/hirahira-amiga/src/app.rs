@@ -37,7 +37,7 @@ use crate::petals::{self, Kind, Petals};
 use crate::planar;
 use crate::question::{self, Question};
 use crate::sprites::{
-    self as sprite, BANK, Bank, Chain, Chunky, Content, Distances, IMAGE_BYTES, IMAGE_WORDS, Indexed, Origin,
+    self as sprite, BANK, Bank, Chain, Content, Distances, IMAGE_BYTES, IMAGE_WORDS, Indexed, Origin,
     Placement, SPARE, Shape, Shown, Strip, Write, fill_image, image_word, single_colours, visible,
 };
 use crate::sway::{self, Slots};
@@ -539,7 +539,6 @@ struct Canvas {
     flower_images: [u32; 2],
     shown: [Shown; CHANNELS],
     writes: [Write; CHANNELS],
-    petal_chunky: Chunky<64, { petals::STRIP_LINES }>,
     petal_strip: Strip<4, { petals::STRIP_LINES }>,
     petal_segments: [Option<petals::Segment>; petals::SEGMENTS],
     /// The bloom colour table: from fixed colour to reserved colour.
@@ -2799,19 +2798,19 @@ impl World {
             counts.split += u32::from(plan.len > 1);
             counts.mid_line += u32::from(plan.changes().iter().any(|change| change.at > 0));
         }
-        for (flower, placed) in placed.into_iter().enumerate() {
-            let placed = placed.map(|(corner, lines, half, flower_of)| {
+        // By reference: moved out of the array, the flowers went through the stack word by word.
+        for (flower, placed) in placed.iter().enumerate() {
+            if let Some((_, _, _, flower_of)) = placed {
                 // The merged bank has no sway frames: the open flower.
-                let flower_of = if fused { Flower { sway: 0, ..flower_of } } else { flower_of };
+                let flower_of = if fused { Flower { sway: 0, ..*flower_of } } else { *flower_of };
                 canvas.flower_image(flower, flower_of, fused, sheet);
-                (corner, lines, half)
-            });
+            }
+            let lines = placed.as_ref().map_or((0, 0), |(_, lines, _, _)| span(lines));
             for odd in [false, true] {
-                let placement = placed.as_ref().and_then(|(corner, lines, half)| {
+                let placement = placed.as_ref().and_then(|(corner, lines, half, _)| {
                     Placement::of(origin, *corner, lines.clone(), parity, odd)
                         .map(|piece| piece.shifted(*half))
                 });
-                let lines = placed.as_ref().map_or((0, 0), |(_, lines, _)| span(lines));
                 canvas.direct += u32::from(canvas.pair_write(flower, odd, placement.as_ref(), lines));
             }
         }
@@ -2825,8 +2824,7 @@ impl World {
         if self.petal_wait == 0 && !self.petals.is_empty() {
             let chain = &mut canvas.chains[PETALS];
             chain.begin();
-            let _ = self.petals.layout(0, &mut canvas.petal_chunky, &mut canvas.petal_segments);
-            canvas.petal_strip.convert(&canvas.petal_chunky);
+            let _ = self.petals.layout(0, &mut canvas.petal_strip, &mut canvas.petal_segments);
             for (corner, lines) in canvas.petal_segments.iter().flatten().cloned() {
                 chain.segment(origin, corner, &canvas.petal_strip, lines, parity, 0, false);
             }
