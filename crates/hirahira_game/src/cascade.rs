@@ -106,7 +106,16 @@ impl Cascade {
             count += 1;
         }
         let order = &mut order[..count];
-        order.sort_unstable();
+        // By insertion: the cells are few, and the Amiga, which follows this file as it is, would
+        // carry 9 KB of the library's sort for them. The keys are all different, so the order is
+        // the same with any sort.
+        for sorted in 1..order.len() {
+            let mut at = sorted;
+            while at > 0 && order[at - 1] > order[at] {
+                order.swap(at - 1, at);
+                at -= 1;
+            }
+        }
         let mut bursts = [Burst::default(); CELLS];
         let total = u16::try_from(count).unwrap_or(u16::MAX);
         for (place, (_, row, column)) in (0..).zip(order.iter()) {
