@@ -337,7 +337,7 @@ With these two fixed, the 9 sums come out right again but the fingerprint stays 
 3. **The division.** 32-bit `divu.l` and `divs.l` are encoded as `divul` and `divsl`, with two registers: the quotient and the remainder. If they differ, the CPU writes the remainder into the second. The backend leaves it at zero, so a division with the quotient outside d0 wipes d0. The assembler text is right: the error is visible only in the object, and GNU objdump shows it (`divull %d7,%d0,%d6`).
 4. **The lost index.** The address of an object on the stack plus a register becomes the address of the object: the register is lost in the choice of the addressing mode. It hit compiler-builtins' `memcpy` with unaligned sources, which wrote two bytes of zeros: the state of the random generator lost its high 16 bits at the game's first copy.
 
-A fifth, seen and not fixed: `and.l #65535, %aN`, an instruction that does not exist, which the encoder silently turns into an AND on the data register with the same number. It appears only in compiler-builtins functions for `f16` and complex numbers, which do not enter the probe.
+A fifth, seen and not fixed: `and.l #65535, %aN`, an instruction that does not exist, which the encoder silently turns into an AND on the data register with the same number. It appears only in compiler-builtins functions for `f16` and complex numbers, which do not enter the probe. Fixed on 20 December 2026 by patch 0008, when it had turned up in the game too (section 10, "Status, 20 December 2026: the AND on an address register").
 
 None can be worked around in our code: the first happens in any `select` lowered as a branch, the fourth in any address on the stack plus a register. As decided with the user, no reports or PRs are opened towards LLVM or Rust.
 
@@ -1147,6 +1147,28 @@ Tried and left out: the sequencer moved on every other field (420 ticks a field 
 - **AROS and two screens.** With AROS a screen opened behind the card made the chips show the card's planes with the game's mode; the game's screen now opens first, behind, and the card after it.
 
 The measures are in ADR 0033. From the floppies the game's picture comes at 33.8 s with Kickstart 3.1 and 35.1 s with AROS on the stock A1200, against 36.5 and 40.0 in main, and the whole card from 13.6 and 16.2 s. The season change is no longer than in main: 9.28 s against 9.30 on the stock A1200 and 2.96 s against 3.20 on the 68030, with the Kickstart; the calm, the bloom and the petals of the stock A1200 skip up to 83 fields more in the demo, whose calm is 600 fields longer. Not tried: the start of the crunched executable from the Workbench, and a real machine.
+
+**Status, 20 December 2026: the AND on an address register**, branch `fix/llc-and-address`, on `33f932f`.
+
+- **The error.** llc wrote `and.l #65535, %aN` in the game: twice in `World::draw` and once in `World::prepare_pair`, after #59 had moved the petals' spin to 32 bits to keep it out of a third place. The instruction does not exist, and the encoder writes the data register with the same number: the address kept the high half of what was in the register, and the data register had its own cleared. In the first place in `World::draw` that data register was still live. The game still gave `8007f19c`: in the reference game those high halves were evidently zero.
+- **The cause.** The pseudos that widen an i16 to i32 in a register, `MOVZXd32d16` and `MOVSXd32d16`, had an XR32 destination, data or address register, and their expansion after register allocation puts ANDI or EXT on the destination. The same pseudo with EXT is the `ext.l %a0` seen in a measurement probe on 15 December.
+- **The fix.** Patch 0008 gives both a DR32 destination, like the 8-bit pseudos: a value needed in an address register is copied there after the widening (`amiga/llvm-patches/README.md`). Its lit test fails with the seven patches and passes with eight; the upstream test `register-spills.ll` expected the same illegal instructions and is regenerated. All 178 backend tests pass.
+- **The guard.** `make game` also has llc write the assembly, and `amiga/tools/check-asm.sh` fails the build on an AND, OR, EOR, NOT, NEG, EXT, CLR, SWAP, shift, rotation, multiplication or division with an address register as its destination. It reads the text because the object and its disassembly show the data register. With the seven patches it finds the three places in the game and ten in compiler-builtins; with eight, none.
+- **The workaround** of #59 in `petals.rs`, the spin in 32 bits, stays: it costs nothing.
+
+The measures, in Copperline from a hard disk with both disks' files, the reference game with `DEMO`, main `33f932f` → this branch. Two runs of the same build give the same numbers, so the differences are the code's:
+
+| | stock, Kickstart | stock, AROS | 68030, Kickstart | 68030, AROS |
+| --- | --- | --- | --- | --- |
+| fingerprint | `8007f19c` → `8007f19c` | `8007f19c` → `8007f19c` | `8007f19c` → `8007f19c` | `8007f19c` → `8007f19c` |
+| calm, skipped fields, pair late | 357, 0 → 360, 0 | 381, 0 → 382, 1 | 0, 0 → 0, 0 | 0, 0 → 0, 0 |
+| bloom, skipped fields | 642 → 647 | 642 → 650 | 0 → 0 | 0 → 0 |
+| petals, skipped fields | 374 → 371 | 371 → 369 | 0 → 0 | 0 → 0 |
+| season change, skipped fields, pair late | 1 057, 0 → 1 056, 0 | 1 072, 1 → 1 074, 1 | 379, 0 → 379, 0 | 343, 0 → 343, 0 |
+| calm, round that draws, above 19 ms | 7.2 → 7.3 % | 7.4 → 7.6 % | 0 → 0 % | 0 → 0 % |
+| free Chip RAM with the screen | 493 816 → 493 872 | 303 480 → 303 536 | 1 291 272 → 1 291 272 | 1 288 248 → 1 288 248 |
+
+The executable is 52 bytes smaller unpacked, 281 220 → 281 168, and 28 bytes smaller crunched, 122 196 → 122 168. The fix costs nothing measurable: the stock A1200 moves by at most 8 skipped fields out of about 1 700 in the bloom and by 3 in the calm, both ways, as register allocation shifts in `World::prepare_pair`; the 68030 is unchanged. With AROS one pair is late in the calm of the stock A1200, against none.
 
 **What remains**, besides steps 5–8:
 

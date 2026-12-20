@@ -23,7 +23,7 @@ The Amiga 1200 port (ADR 0024, `docs/plans/amiga-port.md`) worked as a stress te
 
    The 68030 of the reference machine has no FPU, and the m68k backend is fragile (below). So the Amiga crate rewrote the same logic in fixed point, with the constants copied by hand (`amiga/hirahira-amiga/src/motion.rs`, `bloom.rs`, `petals.rs`). Every new animation has to be written twice, and the two copies can drift apart without any test noticing.
 2. **The conformance test lives outside the workspace.** The reference game, with seed 2026, 20 000 ticks and FNV-1a fingerprint `8007f19c`, was the tool that found the seven errors of LLVM's m68k backend. But it lives in `amiga/rust-core`, outside the workspace and outside the CI. And it covers only the core, not the choreography.
-3. **Portable code must stay simple for the compiler.** The errors found involve register copies between a compare and a branch, 16-bit constants, 32-bit divisions, addresses on the stack, the carry after CMP and the merging of MOVEMs. One is still open (`and.l #imm` on an address register, only in `f16` code). The fewer rare operations the portable code uses, the fewer of these we will meet.
+3. **Portable code must stay simple for the compiler.** The errors found involve register copies between a compare and a branch, 16-bit constants, 32-bit divisions, addresses on the stack, the carry after CMP and the merging of MOVEMs. One was still open (`and.l #imm` on an address register, only in `f16` code); it turned up in the game too and was fixed on 20 December 2026 by patch 0008. The fewer rare operations the portable code uses, the fewer of these we will meet.
 
 ## Decision
 
