@@ -6,15 +6,9 @@
  * mode; if it does not then say it is a V9968 (VDP ID 3), a message says so and the proof stops.
  *
  * The spring painting, the field of washi paper inside the kakejiku, the ema with the title and
- * the next pair, on one of two screens, chosen when it is compiled:
- *
- *  - SCREEN 11 (the default): the painting in YJK; the blossoms and the letters are drawn by the
- *    command engine from page 1 of the VRAM, mask with AND and colour with OR, so that the rims
- *    in palette colours keep the chroma of the painting under them;
- *  - SCREEN 8 with the extended palette (-DSCREEN8): 256 colours chosen from 32 768, the
- *    blossoms and the letters drawn with one TIMP copy each.
- *
- * On both, the falling pair and eight cherry petals are sprites of mode 3, with a colour of their
+ * the next pair, on SCREEN 8 with the extended palette: 256 colours chosen from 32 768. The
+ * blossoms and the letters are drawn by the command engine from page 1 of the VRAM, one TIMP copy
+ * each. The falling pair and eight cherry petals are sprites of mode 3, with a colour of their
  * own in each dot, and the PSG plays a short tune in the yo scale.
  *
  * mark() calls are breakpoints for the openMSX script (msx/tools/poc.tcl), which measures how
@@ -49,9 +43,7 @@ __sfr __at 0xA1 PSG_DATA;
 #define PETALS 8u
 #define SPRITES (PAIR + PETALS)
 
-/* The command engine: LMMM with a logical operation. */
-#define LMMM_AND 0x91u
-#define LMMM_OR 0x92u
+/* The command engine: LMMM with TIMP, which leaves the destination where the source is 0. */
 #define LMMM_TIMP 0x98u
 /* HMMM: a byte copy, without logical operations. */
 #define HMMM 0xD0u
@@ -132,23 +124,15 @@ static void copy(uint16_t sx, uint16_t sy, uint16_t dx, uint16_t dy, uint8_t nx,
     VDP_INDIRECT = op;
 }
 
-/* A stamp of the sheet: its colour at colour_x, in the sheet's row row; on SCREEN 11 its mask at
-   mask_x. */
-static void stamp(uint8_t colour_x, uint8_t mask_x, uint8_t row, uint8_t x, uint8_t y, uint8_t width,
-                  uint8_t height)
+/* A stamp of the sheet, at sheet_x in the sheet's row row. */
+static void stamp(uint8_t sheet_x, uint8_t row, uint8_t x, uint8_t y, uint8_t width, uint8_t height)
 {
-#ifdef SCREEN8
-    (void)mask_x;
-    copy(colour_x, SHEET_Y + row, x, y, width, height, LMMM_TIMP);
-#else
-    copy(mask_x, SHEET_Y + row, x, y, width, height, LMMM_AND);
-    copy(colour_x, SHEET_Y + row, x, y, width, height, LMMM_OR);
-#endif
+    copy(sheet_x, SHEET_Y + row, x, y, width, height, LMMM_TIMP);
 }
 
 static void blossom(uint8_t place, uint8_t x, uint8_t y)
 {
-    stamp(place * CELL, BLOSSOM_MASK_X + place * CELL, 0, x, y, CELL, CELL);
+    stamp(place * CELL, 0, x, y, CELL, CELL);
 }
 
 /* Unlocks the V9968's extended registers and puts it in its extended mode, as the V9968
@@ -173,13 +157,8 @@ static void screen(uint8_t fifty)
     reg(7, 0x00);               /* border */
     reg(9, fifty ? 0x82 : 0x80); /* 212 lines */
     reg(23, 0);
-#ifdef SCREEN8
     reg(8, 0x28);               /* colour 0 is a colour, sprites on */
-    reg(25, 0x00);              /* SCREEN 8 */
-#else
-    reg(8, 0x08);               /* sprites on */
-    reg(25, 0x18);              /* YJK with YAE: SCREEN 11 */
-#endif
+    reg(25, 0x00);              /* no YJK: SCREEN 8 */
     reg(26, 0);
     reg(27, 0);
 }
@@ -352,7 +331,7 @@ void main(void)
     blossom(next_places[0], NEXT_X, NEXT_Y);
     blossom(next_places[1], NEXT_X, NEXT_Y + CELL);
     for (at = 0; at < TEXTS; at++, text += 5) {
-        stamp(0, TEXT_MASK_X, text[4], text[0], text[1], text[2], text[3]);
+        stamp(0, text[4], text[0], text[1], text[2], text[3]);
     }
     wait_command();
     mark(LOAD_END);
@@ -376,7 +355,7 @@ void main(void)
             mark(STAMP_END);
         }
         /* And, eight frames later, a whole cell copied over itself with HMMM, the fastest copy:
-           what a cell that needs no mask would cost. */
+           what a cell without transparent pixels would cost. */
         if ((frame & 15) == 8) {
             mark(CELL_START);
             copy(FIELD_X, FIELD_Y + 11 * CELL, FIELD_X, FIELD_Y + 11 * CELL, CELL, CELL, HMMM);

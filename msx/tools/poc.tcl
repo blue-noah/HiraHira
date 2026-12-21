@@ -1,8 +1,8 @@
-# The openMSX script of `make check` (msx/Makefile): it runs a proof of concept, takes the
+# The openMSX script of `make check` (msx/Makefile): it runs the proof of concept, takes the
 # screenshots, records the tune and measures in emulated time how long each piece of work takes.
 #
-# POC in the environment names the run: poc11 (SCREEN 11) or poc8 (SCREEN 8) on the V9968, or
-# refused, a ROM on a machine without the V9968, which must show its message in SCREEN 0.
+# POC in the environment names the run: poc, the proof on the V9968, or refused, the proof on a
+# machine without the V9968, which must show its message in SCREEN 0.
 #
 # The proof calls mark(what) (msx/poc/vdp.s) around its work, with `what` in A: 1 and 2 around the
 # loading, 3 and 4 around the work of a frame (the sprites and the tune), 5 and 6 around a blossom
