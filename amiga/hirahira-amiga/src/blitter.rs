@@ -250,31 +250,29 @@ impl Square {
     /// Writes into `mask` the mask of the square, in the place of the flower in the cell, the same
     /// in all 6 planes.
     pub fn mask(mask: &mut [u8]) {
-        let shift = INSET;
-        for row in 0..SIDE {
-            for group in 0..CELL_WORDS {
-                let mut bits = 0_u16;
-                for at in 0..16 {
-                    let x = (group * 16 + at).wrapping_sub(shift);
-                    if x < SIDE && outline(x, row) {
-                        bits |= 0x8000 >> at;
-                    }
-                }
-                for plane in 0..DEPTH {
-                    let at = ((row * DEPTH + plane) * CELL_WORDS + group) * 2;
-                    if let Some(word) = mask.get_mut(at..at + 2) {
-                        word.copy_from_slice(&bits.to_be_bytes());
-                    }
+        for (row, line) in mask.chunks_mut(Cookie::LINE).take(SIDE).enumerate() {
+            let bits: [u16; CELL_WORDS] = core::array::from_fn(|group| {
+                (0..16).fold(0, |bits, at| {
+                    let x = (group * 16 + at).wrapping_sub(INSET);
+                    bits << 1 | u16::from(x < SIDE && outline(x, row))
+                })
+            });
+            for plane in line.chunks_mut(2 * CELL_WORDS) {
+                for (word, bits) in plane.as_chunks_mut::<2>().0.iter_mut().zip(bits) {
+                    *word = bits.to_be_bytes();
                 }
             }
         }
     }
 
     /// Writes colour `colour` into `solid` on every pixel: in every plane all ones or all zeros.
+    /// A line of a plane at a time: a division for every byte, to find its plane, took 6 fields of
+    /// the season change on the stock A1200.
     pub fn solid(solid: &mut [u8], colour: u8) {
-        for (at, byte) in solid.iter_mut().enumerate() {
-            let plane = at / (2 * SOLID_WORDS) % DEPTH;
-            *byte = if colour >> plane & 1 == 1 { 0xFF } else { 0 };
+        for line in solid.chunks_mut(2 * SOLID_WORDS * DEPTH) {
+            for (plane, bytes) in line.chunks_mut(2 * SOLID_WORDS).enumerate() {
+                bytes.fill(if colour >> plane & 1 == 1 { 0xFF } else { 0 });
+            }
         }
     }
 }
@@ -647,6 +645,32 @@ mod tests {
     }
 
     /// The squares of the six places in `memory` from `at`: the mask, then the solid colours.
+    #[test]
+    fn a_square_is_written_as_a_pixel_at_a_time() {
+        let mut mask = vec![1; Square::MASK_BYTES];
+        Square::mask(&mut mask);
+        for (at, byte) in mask.iter().enumerate() {
+            let (row, plane_word, byte_of_word) = (at / Cookie::LINE, at / 2 % CELL_WORDS, at % 2);
+            let word = (0..16).fold(0_u16, |bits, x| {
+                let x = (plane_word * 16 + x).wrapping_sub(INSET);
+                bits << 1 | u16::from(x < SIDE && outline(x, row))
+            });
+            assert_eq!(*byte, word.to_be_bytes()[byte_of_word], "byte {at}");
+        }
+        for colour in [0, 1, 0b10_1010, 63] {
+            let mut solid = vec![7; Square::SOLID_BYTES];
+            Square::solid(&mut solid, colour);
+            for (at, byte) in solid.iter().enumerate() {
+                let plane = at / (2 * SOLID_WORDS) % DEPTH;
+                assert_eq!(
+                    *byte,
+                    if colour >> plane & 1 == 1 { 0xFF } else { 0 },
+                    "colour {colour}, byte {at}"
+                );
+            }
+        }
+    }
+
     fn squares_at(memory: &mut [u8], at: u32) -> Vec<Square> {
         let (mask, solid) = (Square::MASK_BYTES as u32, Square::SOLID_BYTES as u32);
         Square::mask(&mut memory[at as usize..(at + mask) as usize]);
