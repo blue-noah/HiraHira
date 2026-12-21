@@ -1,6 +1,7 @@
 //! The music: a bed of slow chords and a melody that wanders in the season's scale, with
 //! the season's tempo and timbre. It is generative, always different but always calm.
 
+use hirahira_core::Random;
 use hirahira_garden::Sound;
 
 use crate::notes::frequency;
@@ -18,13 +19,13 @@ pub(crate) struct Music {
     beat: u32,
     until_beat: f32,
     degree: i32,
-    random: u32,
+    random: Random,
 }
 
 impl Music {
     pub(crate) fn new(season: Sound, seed: u32) -> Self {
         let sound = SeasonSound::of(season);
-        Self { sound, beat: 0, until_beat: 0.0, degree: middle(sound), random: seed | 1 }
+        Self { sound, beat: 0, until_beat: 0.0, degree: middle(sound), random: Random::new(seed | 1) }
     }
 
     /// Changes season: the next chord is already in the new key, with the new tempo.
@@ -57,7 +58,7 @@ impl Music {
             let [first, second, third] = self.chord();
             notes[..3].copy_from_slice(&[Some(first), Some(second), Some(third)]);
         }
-        if self.next() % 256 < self.sound.melody_chance {
+        if self.random.next_u32() % 256 < self.sound.melody_chance {
             notes[3] = Some(self.melody());
         }
         self.beat = self.beat.wrapping_add(1);
@@ -80,10 +81,10 @@ impl Music {
 
     /// A step of a random walk through the scale degrees, without large leaps.
     fn melody(&mut self) -> Note {
-        let step = i32::try_from(self.next() % 5).unwrap_or(2) - 2;
+        let step = i32::try_from(self.random.next_u32() % 5).unwrap_or(2) - 2;
         let (low, high) = self.sound.melody_range;
         self.degree = (self.degree + step).clamp(low, high);
-        let pan = f32::from(u8::try_from(self.next() % 9).unwrap_or(4)) / 4.0 - 1.0;
+        let pan = f32::from(u8::try_from(self.random.next_u32() % 9).unwrap_or(4)) / 4.0 - 1.0;
         let melody = self.sound.melody;
         Note {
             timbre: melody.timbre,
@@ -93,13 +94,6 @@ impl Music {
             envelope: melody.envelope,
             delay: 0.0,
         }
-    }
-
-    fn next(&mut self) -> u32 {
-        self.random ^= self.random << 13;
-        self.random ^= self.random >> 17;
-        self.random ^= self.random << 5;
-        self.random
     }
 }
 

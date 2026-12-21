@@ -1,8 +1,10 @@
-//! Deterministic random generator: 32-bit xorshift, easy to rewrite on Amiga and MSX.
+//! Deterministic random generator: 32-bit xorshift, easy to rewrite on Amiga and MSX. The game
+//! draws its pairs from it; the presentation and the sound draw their own sequences, each from its
+//! seed.
 
 /// Reproducible pseudo-random sequence starting from a seed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub(crate) struct Random {
+pub struct Random {
     state: u32,
 }
 
@@ -10,11 +12,14 @@ pub(crate) struct Random {
 const ZERO_SEED_REPLACEMENT: u32 = 0x9E37_79B9;
 
 impl Random {
-    pub(crate) const fn new(seed: u32) -> Self {
+    /// The sequence of `seed`; a zero seed takes a fixed non-zero one.
+    #[must_use]
+    pub const fn new(seed: u32) -> Self {
         Self { state: if seed == 0 { ZERO_SEED_REPLACEMENT } else { seed } }
     }
 
-    pub(crate) const fn next_u32(&mut self) -> u32 {
+    /// The next number of the sequence: never zero.
+    pub const fn next_u32(&mut self) -> u32 {
         let mut x = self.state;
         x ^= x << 13;
         x ^= x >> 17;
@@ -25,7 +30,7 @@ impl Random {
 
     /// A number from 0 to `bound` - 1; with `bound` zero it returns zero.
     #[allow(clippy::cast_possible_truncation, reason = "the remainder is less than bound, which is a u8")]
-    pub(crate) const fn below(&mut self, bound: u8) -> u8 {
+    pub const fn below(&mut self, bound: u8) -> u8 {
         if bound == 0 {
             return 0;
         }

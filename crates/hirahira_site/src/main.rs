@@ -6,8 +6,8 @@
 //! that differ from what the generator writes; exits with 1 if there are any.
 //!
 //! `hirahira-site --disks <adf folder> <site folder> <amiga site folder>`: writes both sites, the
-//! Amiga one with the sizes and checksums of the two disks in the ADF folder, and
-//! `disks/SHA256SUMS`: what the CI publishes, in a copy of the Amiga site.
+//! Amiga one with the sizes of the two disks in the ADF folder and the checksums of its
+//! `SHA256SUMS`: what the CI publishes, in a copy of the Amiga site.
 
 use std::path::Path;
 use std::process::ExitCode;

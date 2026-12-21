@@ -179,7 +179,7 @@ fn save(
     pond: Option<&hirahira_game::PondView>,
     scores: Option<&hirahira_game::ScoresView>,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let pixels = hirahira_render::snapshot_pond(scene, pond, (None, scores, None), width, height)?;
+    let pixels = hirahira_render::snapshot_with(scene, pond, (None, scores, None), width, height)?;
     let path = out.join(format!("{name}.png"));
     image::save_buffer(&path, &pixels, width, height, image::ExtendedColorType::Rgba8)?;
     println!("{}", path.display());

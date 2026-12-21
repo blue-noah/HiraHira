@@ -43,7 +43,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let view = title.view();
         let menu = menu.and_then(Menu::view);
         let pixels =
-            hirahira_render::snapshot_pond(&scene, view.as_ref(), (menu.as_ref(), None, None), w, h)?;
+            hirahira_render::snapshot_with(&scene, view.as_ref(), (menu.as_ref(), None, None), w, h)?;
         let path = out.join(format!("{name}.png"));
         image::save_buffer(&path, &pixels, w, h, image::ExtendedColorType::Rgba8)?;
         println!("{}", path.display());
@@ -150,7 +150,8 @@ fn measure(
         title.advance(Duration::from_secs_f32(1.0 / 60.0));
         ponds.extend(title.view());
     }
-    let mut times = hirahira_render::time_ponds(scene, &ponds, width, height)?;
+    let mut times =
+        hirahira_render::time_frames(ponds.iter().map(|pond| (scene, Some(pond))), width, height)?;
     // The first frames prepare the pipelines and the buffers.
     times.drain(..10);
     times.sort();

@@ -51,10 +51,6 @@ pub fn draw_scores(layout: &Layout, background: &Background, view: &ScoresView) 
     let sheet = Sheet::new(layout, ScoresView::PAPER, view.unrolled);
     let colours = Colours::of(background);
     let cell = layout.cell;
-    let paper_rect = sheet.rect(ScoresView::PAPER);
-    let outer = mount::around(paper_rect, cell);
-    let [silk, rod, roller, left, right] = mount::scroll(layout, &colours, paper_rect, sheet.roller);
-    let paper = sheet.paper(layout, &colours, ScoresView::PAPER, view.wash);
     let mut brush = Brush::default();
     let glow = view.glow.clamp(0.0, 1.0);
     let mut painted = Vec::new();
@@ -67,13 +63,9 @@ pub fn draw_scores(layout: &Layout, background: &Background, view: &ScoresView) 
         }
     }
     Drawing {
-        reveal: sheet.reveal,
-        behind: vec![silk, paper],
         painted,
         letters: words(&sheet, view, cell),
-        sprites: Vec::new(),
-        front: vec![rod, roller, left, right],
-        cords: mount::hanging_cord(layout, outer, -mount::CORD_TOP * cell, colours.cord).collect(),
+        ..Drawing::scroll(layout, &sheet, &colours, (ScoresView::PAPER, view.wash))
     }
 }
 

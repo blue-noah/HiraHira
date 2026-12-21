@@ -4,11 +4,13 @@
 //! the other machine plays the same notes, in the same keys and with the same envelopes; only the
 //! instruments are its own.
 
+use hirahira_core::Random;
 use hirahira_garden::Sound;
 
 use crate::ambience::Nature;
 use crate::cue::Cue;
 use crate::music::Music as Composer;
+use crate::notes::frequency;
 use crate::season::SeasonSound;
 use crate::synth::Synth;
 use crate::voice::{Envelope, Note, Timbre, Voice};
@@ -175,27 +177,17 @@ pub fn theme_wind(seconds: f32, step: f32) -> Vec<(u32, Vec<Tone>)> {
         decay: 1.5,
         delay: 0.0,
     };
-    let mut random = 2026_u32;
+    let mut random = Random::new(2026);
     let mut time = 0.5;
     let mut heard = Vec::new();
     while time < seconds {
         #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "a few thousand looks")]
         heard.push(((time / step).round() as u32, vec![gust]));
-        random ^= random << 13;
-        random ^= random >> 17;
-        random ^= random << 5;
         #[allow(clippy::cast_precision_loss, reason = "a share")]
-        let share = (random % 1000) as f32 / 1000.0;
+        let share = (random.next_u32() % 1000) as f32 / 1000.0;
         time += 5.0 + 4.0 * share;
     }
     heard
-}
-
-/// The frequency of MIDI note `note`.
-fn frequency(note: i32) -> f32 {
-    #[allow(clippy::cast_precision_loss, reason = "audible notes are small")]
-    let semitones = (note - 69) as f32;
-    440.0 * (semitones / 12.0).exp2()
 }
 
 /// A beat of the composer: the chord's three MIDI notes if the beat begins one, and the melody's

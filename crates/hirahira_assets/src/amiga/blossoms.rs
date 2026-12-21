@@ -10,10 +10,10 @@
 //! chosen from: for each pixel, empty, flower or outline, and its 24-bit colour.
 //!
 //! - **The mask**: a pixel is drawn if the flower covers it by at least [`COVERED`], a little
-//!   more than a third. The threshold comes from the measures of `amiga_choice`: with the
-//!   halftones, below half the silhouette looks more like the master, and between 0.3 and 0.4 the
-//!   seen difference changes by a hundredth; a rule that weighs the coverage against the flower
-//!   colour and the field's deviation does no better.
+//!   more than a third. The threshold comes from the measures of the quality campaign
+//!   (`docs/plans/amiga-quality.md`): with the halftones, below half the silhouette looks more
+//!   like the master, and between 0.3 and 0.4 the seen difference changes by a hundredth; a rule
+//!   that weighs the coverage against the flower colour and the field's deviation does no better.
 //! - **The halftones of the rim**: a drawn pixel takes the colour of the flower over the
 //!   background it will have underneath ([`Backing`]), the mean colour of the veiled field of the
 //!   season's painting: `colour · α + background · (1 − α)`, as the shader would blend it.
@@ -32,8 +32,7 @@
 //! places, the rows the frames (open, open by 2/3 and by 1/3, bud, turned by 30° and by 60°); the
 //! sway frames belong only to the sprites, and are not in it.
 //! Column 6 has only the cell of row 3: the frost, retouched so that it reads at a glance
-//! ([`retouch`]), or the simple frost ([`plain_frost`]), on the ice tones. Each pixel takes the
-//! nearest colour in Oklab.
+//! ([`retouch`]), on the ice tones. Each pixel takes the nearest colour in Oklab.
 
 use image::RgbaImage;
 
@@ -159,8 +158,8 @@ impl Shrunk {
         u16::try_from(self.pixels.len() / row.max(1)).unwrap_or(FRAMES).saturating_sub(FRAMES)
     }
 
-    /// The full-colour cells over the background `backing`, with the frost `frost` already decided
-    /// ([`retouch`] or [`plain_frost`]) in column [`SLOTS`], row [`BUD`].
+    /// The full-colour cells over the background `backing`, with the frost `frost` already
+    /// retouched ([`retouch`]) in column [`SLOTS`], row [`BUD`].
     #[must_use]
     pub fn cells(&self, frost: &[Option<Lab>], backing: &Backing) -> Cells {
         let cell = usize::from(self.cell);
@@ -566,15 +565,6 @@ pub fn retouch(frost: &[[f32; 4]], cell: u16) -> Vec<Option<Lab>> {
         .collect()
 }
 
-/// The simple frost `frost`, a cell of side `cell`: each pixel covered by at least [`SHOWN`]
-/// takes the nearest ice tone ([`FROST_TONES`]), without retouching: its tones are already
-/// those.
-#[must_use]
-pub fn plain_frost(frost: &[[f32; 4]]) -> Vec<Option<Lab>> {
-    let tones = FROST_TONES.map(lab);
-    frost.iter().map(|pixel| (pixel[3] >= SHOWN).then(|| tones[nearest(&tones, colour(*pixel))])).collect()
-}
-
 /// The colour of a premultiplied pixel over the background `under`, in sRGB: for the previews.
 #[must_use]
 pub fn over([r, g, b, alpha]: [f32; 4], under: Rgb) -> Rgb {
@@ -718,8 +708,10 @@ mod tests {
         assert!(empty.cell(6, 3).iter().all(|pixel| *pixel == Pixel::Empty));
     }
 
+    /// The distance between two Oklab colours × 100, the ΔE of the measures: about 2 is just
+    /// visible.
     fn delta(first: Lab, second: Lab) -> f32 {
-        crate::amiga::quality::delta_e(first, second)
+        crate::amiga::colour::distance(first, second).sqrt() * 100.0
     }
 
     #[test]
@@ -826,14 +818,6 @@ mod tests {
         let backing = Backing::field(&screen);
         assert!(backing.colour.iter().zip([0.3, 0.3, 0.0]).all(|(got, want)| (got - want).abs() < 1e-4));
         assert!(delta(Backing::plain([255, 255, 255]).lab(), oklab([1.0; 3])) < 1e-3);
-    }
-
-    #[test]
-    fn the_simple_frost_takes_the_nearest_ice_tone() {
-        let tones = plain_frost(&[[0.9, 0.9, 0.95, 1.0], [0.1, 0.12, 0.2, 1.0], [0.5, 0.5, 0.5, 0.3]]);
-        assert_eq!(tones[0].map(rgb_of), Some(ICE[0]));
-        assert_eq!(tones[1].map(rgb_of), Some(ICE[2]));
-        assert_eq!(tones[2], None);
     }
 
     #[test]

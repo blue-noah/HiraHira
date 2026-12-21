@@ -2,6 +2,8 @@
 
 use core::f32::consts::{LN_2, LOG2_E, TAU};
 
+use hirahira_core::Random;
+
 /// The timbre of a voice.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Timbre {
@@ -201,7 +203,7 @@ pub(crate) struct Voice {
     /// Seconds since the start of the note (negative while waiting).
     time: f32,
     phase: f32,
-    noise: u32,
+    noise: Random,
     filtered: f32,
     low: f32,
     /// When the voice started fading and in how many seconds it falls silent, if it has been released.
@@ -222,7 +224,7 @@ impl Voice {
             note,
             time: -note.delay,
             phase: 0.0,
-            noise: seed | 1,
+            noise: Random::new(seed | 1),
             filtered: 0.0,
             low: 0.0,
             release: None,
@@ -325,10 +327,7 @@ impl Voice {
 
     /// White noise, between -1 and 1.
     fn white(&mut self) -> f32 {
-        self.noise ^= self.noise << 13;
-        self.noise ^= self.noise >> 17;
-        self.noise ^= self.noise << 5;
-        f32::from(u16::try_from(self.noise >> 16).unwrap_or(0)) / 32_768.0 - 1.0
+        f32::from(u16::try_from(self.noise.next_u32() >> 16).unwrap_or(0)) / 32_768.0 - 1.0
     }
 
     /// A sine wave, its vibrato already in `frequency`, and a wisp of breath.

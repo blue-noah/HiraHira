@@ -106,7 +106,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let mut scene = session.scene();
         scene.background = Background { season, previous: season, mix: 1.0, tint: season.set().light };
         let pixels =
-            hirahira_render::snapshot_with(&scene, (menu.view().as_ref(), None, None), width, height)?;
+            hirahira_render::snapshot_with(&scene, None, (menu.view().as_ref(), None, None), width, height)?;
         save(&out.join(format!("menu-{name}.png")), &pixels, width, height)?;
     }
 
@@ -128,8 +128,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         scene.background = Background { season, previous: season, mix: 1.0, tint: season.set().light };
         let menu = menu.view().filter(|_| over_menu);
         let scrolls = (menu.as_ref(), question.view());
-        let pixels =
-            hirahira_render::snapshot_with(&scene, (scrolls.0, None, scrolls.1.as_ref()), width, height)?;
+        let pixels = hirahira_render::snapshot_with(
+            &scene,
+            None,
+            (scrolls.0, None, scrolls.1.as_ref()),
+            width,
+            height,
+        )?;
         save(&out.join(format!("question-{name}.png")), &pixels, width, height)?;
     }
     Ok(())

@@ -13,6 +13,7 @@ use hirahira_game::{Bloom, Image, Tint};
 pub use hirahira_garden::Shape;
 use hirahira_garden::{Blossom, Fill, Palette, Point, Rig, Season, Whorl};
 
+use crate::blend::between;
 use crate::tessellate::{Polygon, flatten, polygon};
 
 /// How an image of the scene is drawn.
@@ -266,11 +267,6 @@ impl PetalPose {
             opacity: 1.0 - flight * flight,
         }
     }
-}
-
-/// A value between `low` and `high`: `t` goes from 0 to 1.
-fn between((low, high): (f32, f32), t: f32) -> f32 {
-    low + (high - low) * t
 }
 
 /// The centre disappears when the stripping reaches this part.

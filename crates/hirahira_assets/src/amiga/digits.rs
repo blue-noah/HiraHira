@@ -147,7 +147,7 @@ pub fn tone(coverage: f32) -> Option<u8> {
 }
 
 /// Like [`sheet`], with the margin `pad` around the digit instead of [`PAD`]: at a large size,
-/// with a proportional margin, the strokes do not leave the cell (the reference of `amiga_quality`).
+/// with a proportional margin, the strokes do not leave the cell.
 #[must_use]
 pub fn padded(height: u16, pad: u16) -> Sheet {
     let coverage = coverage(height, pad);

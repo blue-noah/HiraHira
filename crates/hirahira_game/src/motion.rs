@@ -54,6 +54,12 @@ pub(crate) fn between((low, high): (f32, f32), t: f32) -> f32 {
     low + (high - low) * t
 }
 
+/// Moves `value` towards `target` for `seconds`, at `rate` per second: the farther it is, the
+/// faster it goes, and it slows down as it arrives, whatever the frame rate.
+pub(crate) fn approach(value: &mut f32, target: f32, rate: f32, seconds: f32) {
+    *value += (target - *value) * (1.0 - (-rate * seconds).exp());
+}
+
 /// From 0 to 1 with a soft start and a soft end; outside the range it stays at 0 or 1.
 pub(crate) fn smoothstep(t: f32) -> f32 {
     let t = t.clamp(0.0, 1.0);

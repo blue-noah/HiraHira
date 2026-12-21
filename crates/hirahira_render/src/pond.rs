@@ -12,6 +12,7 @@
 
 use hirahira_game::{Drift, Fish, Floater, Lotus, Pad, Plan, PondView, Ring, Stage};
 
+use crate::blend::between;
 use crate::bytes;
 use crate::font::CAP_HEIGHT;
 use crate::font::UNITS_PER_EM;
@@ -448,11 +449,6 @@ fn words(stage: Stage, view: &PondView, presence: f32) -> Vec<Letter> {
     }
     letters.retain(|letter| letter.opacity > 0.0);
     letters
-}
-
-/// A value between `low` and `high`: `t` goes from 0 to 1.
-fn between((low, high): (f32, f32), t: f32) -> f32 {
-    low + (high - low) * t
 }
 
 #[cfg(test)]

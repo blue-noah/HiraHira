@@ -53,8 +53,6 @@ pub enum Shape {
     Ribbon,
     /// A short, fleshy petal, round with a barely hinted tip: the scales of a rosette.
     Scale,
-    /// A floret of a cluster, almost an egg, centred.
-    Floret,
     /// A circle of radius 1, centred.
     Dot,
     /// A thread from the base to the tip, 1 wide.
@@ -86,12 +84,11 @@ pub enum Shape {
 
 impl Shape {
     /// All the shapes, in the order of their triangles in the GPU buffer.
-    pub const ALL: [Self; 18] = [
+    pub const ALL: [Self; 17] = [
         Self::Notched,
         Self::Round,
         Self::Ribbon,
         Self::Scale,
-        Self::Floret,
         Self::Dot,
         Self::Filament,
         Self::Leaf,
@@ -121,7 +118,6 @@ impl Shape {
             Self::Round => &ROUND,
             Self::Ribbon => &RIBBON,
             Self::Scale => &SCALE,
-            Self::Floret => &FLORET,
             Self::Dot => &DOT,
             Self::Filament => &FILAMENT,
             Self::Leaf => &LEAF,
@@ -188,18 +184,6 @@ const SCALE: Outline = Outline {
         ],
         6,
     )
-};
-
-const FLORET: Outline = Outline {
-    start: [0.0, -0.45],
-    segments: &[
-        Segment::Cubic([-0.52, -0.45], [-0.56, 0.1], [-0.3, 0.42]),
-        Segment::Cubic([-0.12, 0.62], [0.12, 0.62], [0.3, 0.42]),
-        Segment::Cubic([0.56, 0.1], [0.52, -0.45], [0.0, -0.45]),
-    ],
-    kernel: [0.0, 0.05],
-    gradient: (-0.45, 0.6),
-    steps: 7,
 };
 
 /// The circle with four curves: the control point lies at 0.5523 of the radius.
@@ -445,7 +429,7 @@ mod tests {
             let centred = outline.kernel == [0.0, 0.0];
             let reach = samples(outline).iter().map(|point| point[0].hypot(point[1])).fold(0.0, f32::max);
             assert!(reach <= 1.2, "{shape:?} fits in its circle: {reach}");
-            if !centred && shape != Shape::Floret {
+            if !centred {
                 assert!(outline.start[1] <= 0.0 && outline.gradient.0 <= 0.0, "{shape:?} starts at the base");
             }
         }

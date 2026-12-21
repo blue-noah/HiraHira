@@ -18,7 +18,7 @@ use core::f32::consts::{PI, TAU};
 use core::time::Duration;
 
 use crate::menu::{Area, Press};
-use crate::motion::{between, ease_out, shortest_turn, smoothstep};
+use crate::motion::{approach, between, ease_out, shortest_turn, smoothstep};
 
 /// A choice of the title screen: a large petal floating on the pond.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -986,17 +986,14 @@ impl Title {
             return false;
         }
         let seconds = elapsed.as_secs_f32();
-        let approach = |value: &mut f32, target: f32, rate: f32| {
-            *value += (target - *value) * (1.0 - (-rate * seconds).exp());
-        };
         for (glow, choice) in self.glow.iter_mut().zip(Choice::ALL) {
-            approach(glow, if choice == self.choice { 1.0 } else { 0.0 }, GLOW_RATE);
+            approach(glow, if choice == self.choice { 1.0 } else { 0.0 }, GLOW_RATE, seconds);
         }
         let slot = self.plan.slots[self.choice.index()];
-        approach(&mut self.rings.0, slot.x, RING_RATE);
-        approach(&mut self.rings.1, slot.y, RING_RATE);
+        approach(&mut self.rings.0, slot.x, RING_RATE, seconds);
+        approach(&mut self.rings.1, slot.y, RING_RATE, seconds);
         let aside = matches!(self.phase, Phase::Settings | Phase::Scores);
-        approach(&mut self.veil, if aside { 1.0 } else { 0.0 }, VEIL_RATE);
+        approach(&mut self.veil, if aside { 1.0 } else { 0.0 }, VEIL_RATE, seconds);
         self.pending += seconds;
         while self.pending >= STEP {
             self.pending -= STEP;

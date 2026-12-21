@@ -12,6 +12,7 @@
 
 use hirahira_game::Background;
 
+use crate::blend::multiply;
 use crate::bytes;
 use crate::digits;
 use crate::ink::{self, Mark, Stroke};
@@ -524,10 +525,6 @@ fn slots_origin(layout: &Layout) -> (f32, f32) {
 
 pub(crate) fn with([red, green, blue]: [f32; 3], alpha: f32) -> [f32; 4] {
     [red, green, blue, alpha]
-}
-
-pub(crate) fn multiply(left: [f32; 3], right: [f32; 3]) -> [f32; 3] {
-    [left[0] * right[0], left[1] * right[1], left[2] * right[2]]
 }
 
 #[cfg(test)]

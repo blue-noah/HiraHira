@@ -12,6 +12,7 @@
 //! [`Scene`]: hirahira_game::Scene
 
 mod backdrop;
+mod blend;
 mod block_on;
 mod brush;
 #[cfg(not(target_arch = "wasm32"))]
@@ -44,7 +45,7 @@ pub use bundled::Bundled;
 pub use frame::{Batch, Draw, Frame, Instance, Petal, Print, Scrolls, Texture};
 pub use gpu::{Error, Renderer};
 #[cfg(not(target_arch = "wasm32"))]
-pub use gpu::{snapshot, snapshot_in, snapshot_pond, snapshot_with, time_ponds, time_scenes};
+pub use gpu::{snapshot, snapshot_in, snapshot_with, time_frames};
 pub use ink::Stroke;
 pub use layout::{Layout, Rect};
 pub use menu::{Drawing, draw_question, paper_point, question_point};
