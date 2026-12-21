@@ -242,10 +242,23 @@ fn silk(in: Varying, p: vec2<f32>, cell: f32, weave: f32) -> vec4<f32> {
     let strip = 0.1 * cell;
     let d_outer = sd_box(p, outer);
     let d_hole = sd_box(q, hole);
+    // A pixel more than one pixel inside the field gets nothing from the silk, its strips or its
+    // hairlines: the field, the largest part of the quad, skips the motifs.
+    if d_hole < -1.0 {
+        return vec4<f32>(0.0);
+    }
     var out = shadow(sd_box(p - vec2<f32>(0.0, 0.04 * cell), outer), 0.16 * cell, 0.3);
     out *= clamp(d_hole + 0.5, 0.0, 1.0);
 
-    let lines = mix(motif(p, in.extra.y, cell), motif(p, in.extra.z, cell), in.extra.w);
+    // Outside a change of season only one motif shows: the other is not drawn for nothing.
+    var lines: f32;
+    if in.extra.w <= 0.0 {
+        lines = motif(p, in.extra.y, cell);
+    } else if in.extra.w >= 1.0 {
+        lines = motif(p, in.extra.z, cell);
+    } else {
+        lines = mix(motif(p, in.extra.y, cell), motif(p, in.extra.z, cell), in.extra.w);
+    }
     var colour = in.colour.rgb * (1.0 + 0.07 * weave);
     colour = mix(colour, min(colour * 1.15 + 0.07, vec3<f32>(1.0)), lines * MOTIF_CONTRAST);
     // The sky of the scroll: above the field the silk lightens towards the blossoms, like fog.

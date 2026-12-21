@@ -70,9 +70,9 @@ impl Timbre {
     #[must_use]
     pub fn bend(self, time: f32) -> f32 {
         match self {
-            Self::Pad => 1.0 + 0.003 * (TAU * 4.5 * time).sin(),
+            Self::Pad => 1.0 + 0.003 * sine(4.5 * time),
             Self::Thump => 1.0 + 1.5 * (-time / 0.03).exp(),
-            Self::Flute => 1.0 + 0.005 * (TAU * 5.0 * time).sin(),
+            Self::Flute => 1.0 + 0.005 * sine(5.0 * time),
             Self::Chirp => 1.0 + CHIRP_RISE * (time / CHIRP_TIME).min(1.0),
             Self::Drop => 1.0 + DROP_RISE * (1.0 - (-time / DROP_TIME).exp()),
             _ => 1.0,
@@ -82,7 +82,7 @@ impl Timbre {
     /// How the loudness moves on top of the envelope after `time` seconds: the cricket's trill.
     #[must_use]
     pub fn swell(self, time: f32) -> f32 {
-        if self == Self::Cricket { 0.5 + 0.5 * (TAU * CRICKET_TRILL * time).sin() } else { 1.0 }
+        if self == Self::Cricket { 0.5 + 0.5 * sine(CRICKET_TRILL * time) } else { 1.0 }
     }
 }
 
@@ -117,6 +117,20 @@ impl Envelope {
         self.attack + self.hold + SILENT_DECAYS * self.decay
     }
 }
+
+/// The sine of `turns` whole turns, sin(2π · turns), within two ten-millionths: as close as the
+/// phases it is given, and several times quicker than [`f32::sin`], which is the most expensive
+/// thing in the synthesiser. The turn is brought between -½ and ½, then folded into the quarter
+/// around zero, where an odd polynomial of the ninth degree follows the sine.
+pub(crate) fn sine(turns: f32) -> f32 {
+    let turn = turns - (turns + 0.5).floor();
+    let folded = turn.abs().min(0.5 - turn.abs()).copysign(turn);
+    let square = folded * folded;
+    folded * (SINE[0] + square * (SINE[1] + square * (SINE[2] + square * (SINE[3] + square * SINE[4]))))
+}
+
+/// The coefficients of the polynomial of [`sine`], fitted to the sine on the quarter turn.
+const SINE: [f32; 5] = [TAU, -41.341_713, 81.604_004, -76.609_6, 39.942_184];
 
 /// After seven time constants the volume is below a thousandth.
 const SILENT_DECAYS: f32 = 7.0;
@@ -172,11 +186,30 @@ pub(crate) struct Voice {
     low: f32,
     /// When the voice started fading and in how many seconds it falls silent, if it has been released.
     release: Option<(f32, f32)>,
+    /// What does not change while the note plays, worked out once instead of at every sample: the
+    /// gains of the left and right speakers, the sum of the weights of the partials and when the
+    /// envelope falls silent.
+    gains: (f32, f32),
+    weights: f32,
+    length: f32,
 }
 
 impl Voice {
-    pub(crate) const fn new(note: Note, seed: u32) -> Self {
-        Self { note, time: -note.delay, phase: 0.0, noise: seed | 1, filtered: 0.0, low: 0.0, release: None }
+    pub(crate) fn new(note: Note, seed: u32) -> Self {
+        // Simplified constant-power pan.
+        let right = f32::midpoint(note.pan, 1.0);
+        Self {
+            note,
+            time: -note.delay,
+            phase: 0.0,
+            noise: seed | 1,
+            filtered: 0.0,
+            low: 0.0,
+            release: None,
+            gains: ((1.0 - right).sqrt(), right.sqrt()),
+            weights: note.timbre.partials().iter().map(|(_, weight)| weight).sum(),
+            length: note.envelope.length(),
+        }
     }
 
     /// How long it has been playing, in seconds.
@@ -232,7 +265,7 @@ impl Voice {
     /// The voice has finished.
     pub(crate) fn is_done(&self) -> bool {
         let released = self.release.is_some_and(|(start, length)| self.time > start + length);
-        released || self.time > self.note.envelope.length()
+        released || self.time > self.length
     }
 
     /// The next stereo sample, advancing by `step` seconds.
@@ -260,16 +293,14 @@ impl Voice {
         let fade =
             self.release.map_or(1.0, |(start, length)| (1.0 - (time - start) / length).clamp(0.0, 1.0));
         let level = sample * note.volume * note.envelope.level(time) * fade;
-        // Simplified constant-power pan.
-        let right = f32::midpoint(note.pan, 1.0);
-        (level * (1.0 - right).sqrt(), level * right.sqrt())
+        (level * self.gains.0, level * self.gains.1)
     }
 
-    /// A sum of sine waves at multiples (even non-integer ones) of the frequency.
+    /// A sum of sine waves at multiples (even non-integer ones) of the frequency: the partials of the
+    /// voice's own timbre.
     fn partials(&mut self, step: f32, frequency: f32, partials: &[(f32, f32)]) -> f32 {
         self.phase = (self.phase + frequency * step).fract();
-        let total: f32 = partials.iter().map(|(_, weight)| weight).sum();
-        partials.iter().map(|(ratio, weight)| weight * (TAU * self.phase * ratio).sin()).sum::<f32>() / total
+        partials.iter().map(|(ratio, weight)| weight * sine(self.phase * ratio)).sum::<f32>() / self.weights
     }
 
     /// White noise, between -1 and 1.
@@ -302,7 +333,7 @@ impl Voice {
         self.filtered += (1.0 - (-TAU * CICADA_HIGH * step).exp()) * (white - self.filtered);
         self.low += (1.0 - (-TAU * CICADA_LOW * step).exp()) * (white - self.low);
         self.phase = (self.phase + pulses * step).fract();
-        let pulse = (TAU * self.phase).sin().max(0.0);
+        let pulse = sine(self.phase).max(0.0);
         (self.filtered - self.low) * pulse * 3.0
     }
 
@@ -311,11 +342,11 @@ impl Voice {
     fn water(&mut self, step: f32, time: f32, filter: f32) -> f32 {
         let white = self.white();
         let sway = 1.0
-            + 0.45 * (TAU * filter * WATER_SWAY.0 * time).sin()
-            + 0.2 * (TAU * filter * WATER_SWAY.1 * time + 1.3).sin();
+            + 0.45 * sine(filter * WATER_SWAY.0 * time)
+            + 0.2 * sine(filter * WATER_SWAY.1 * time + 1.3 / TAU);
         self.filtered += (1.0 - (-TAU * filter * sway * step).exp()) * (white - self.filtered);
         self.low += (1.0 - (-TAU * WATER_FLOOR * step).exp()) * (self.filtered - self.low);
-        let lap = 0.8 + 0.2 * (TAU * filter * WATER_LAP * time).sin();
+        let lap = 0.8 + 0.2 * sine(filter * WATER_LAP * time);
         ((self.filtered - self.low) * lap * WATER_GAIN).clamp(-1.0, 1.0)
     }
 
@@ -323,7 +354,7 @@ impl Voice {
     /// vibrato grows late.
     fn breath(&mut self, step: f32, time: f32, frequency: f32) -> f32 {
         let bend = 1.0 - BREATH_BEND * (-time / BREATH_BEND_TIME).exp();
-        let vibrato = 1.0 + 0.006 * (time / BREATH_VIBRATO_TIME).min(1.0) * (TAU * 4.8 * time).sin();
+        let vibrato = 1.0 + 0.006 * (time / BREATH_VIBRATO_TIME).min(1.0) * sine(4.8 * time);
         let tone = self.partials(step, frequency * bend * vibrato, Timbre::Breath.partials());
         let white = self.white();
         self.filtered += (1.0 - (-TAU * 3.0 * frequency * step).exp()) * (white - self.filtered);
@@ -348,7 +379,7 @@ impl Voice {
     /// Filtered white noise: the filter opens and closes like a gust.
     fn wind(&mut self, time: f32) -> f32 {
         let white = self.white();
-        let opening = 0.02 + 0.08 * (TAU * 0.4 * time).sin().abs();
+        let opening = 0.02 + 0.08 * sine(0.4 * time).abs();
         self.filtered += opening * (white - self.filtered);
         self.filtered * 3.0
     }
@@ -359,6 +390,17 @@ pub(crate) mod tests {
     use super::*;
 
     pub(crate) const RATE: f32 = 48_000.0;
+
+    #[test]
+    fn the_sine_of_turns_is_within_two_ten_millionths_of_the_true_one() {
+        let (mut turns, mut worst) = (-3.0_f32, 0.0_f64);
+        while turns < 3.0 {
+            let truth = (core::f64::consts::TAU * f64::from(turns)).sin();
+            worst = worst.max((f64::from(sine(turns)) - truth).abs());
+            turns += 0.000_013;
+        }
+        assert!(worst < 2e-7, "{worst}");
+    }
 
     pub(crate) const ALL: [Timbre; 17] = [
         Timbre::Pluck,

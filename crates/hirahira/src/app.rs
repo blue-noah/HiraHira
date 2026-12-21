@@ -28,7 +28,7 @@ use hirahira_audio::{Cue, Place, Speaker};
 use hirahira_core::Event;
 use hirahira_game::{
     Answer, Back, Choice, Exit, Gesture, Menu, Outcome, Press, Question, Row, Scores, ScoresOutcome,
-    ScoresStore, Session, SettingsStore, Stage, Title,
+    ScoresStore, Session, SettingsStore, Sprite, Stage, Title,
 };
 use hirahira_garden::Season;
 use hirahira_render::{Layout, Painting, Renderer};
@@ -102,6 +102,7 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
         proxy: event_loop.create_proxy(),
         last: None,
         focused: true,
+        sprites: Vec::new(),
         error: None,
     };
     platform::run(event_loop, app)
@@ -137,6 +138,8 @@ pub(crate) struct App {
     proxy: EventLoopProxy<Ready>,
     last: Option<Instant>,
     focused: bool,
+    /// The sprites of the last frame drawn: the next scene is drawn in their room.
+    sprites: Vec<Sprite>,
     pub(crate) error: Option<Box<dyn std::error::Error>>,
 }
 
@@ -620,7 +623,9 @@ impl App {
             let (pond, scrolls) =
                 (self.title.view(), (self.menu.view(), self.scores.view(), self.question.view()));
             let scrolls = (scrolls.0.as_ref(), scrolls.1.as_ref(), scrolls.2.as_ref());
-            renderer.render_pond(&self.session.scene(), pond.as_ref(), scrolls, elapsed);
+            let scene = self.session.scene_with(core::mem::take(&mut self.sprites));
+            renderer.render_pond(&scene, pond.as_ref(), scrolls, elapsed);
+            self.sprites = scene.sprites;
             window.request_redraw();
         }
     }

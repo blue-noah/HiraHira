@@ -184,8 +184,9 @@ fn a_settled_season_draws_the_garden_the_scroll_its_ink_the_board_the_mist_and_t
     assert_eq!(frame.ornaments.len(), mount::behind(&layout(), &background).len() + 1);
     assert_eq!(frame.ornaments.last(), Some(&mount::mist(&layout(), &background)));
     // The hand-drawn marks, the stem and the previews: two vector forsythias and two vector sakura.
-    let marks = mount::scroll_marks(&layout(), &background).len()
-        + mount::tablet_marks(&layout(), &background, 8).len();
+    let mut tablet = 0;
+    mount::tablet_marks(&layout(), &background, 8, |_| tablet += 1);
+    let marks = mount::scroll_marks(&layout(), &background).count() + tablet;
     let preview = 2 * elements(Variety::First) + 2 * elements(Variety::Fifth);
     assert_eq!(frame.petals.len(), marks + rig_elements(image_rig(Image::Bridge)) + preview);
     assert!(frame.batches[6..].iter().all(|batch| batch.clip.is_none()));
@@ -696,7 +697,7 @@ fn the_tablet_almost_vanishes_while_the_menu_unrolls_and_comes_back_as_it_rolls_
     };
     let (cords, brush) =
         (petals(&frames[0], Draw::Ink(Stroke::Cord)), petals(&frames[2], Draw::Ink(Stroke::Cord)));
-    let scroll = mount::scroll_marks(&layout, &scene.background).len();
+    let scroll = mount::scroll_marks(&layout, &scene.background).count();
     assert_eq!(cords[..scroll], brush[..scroll], "the scroll's cord does not fade");
     assert!(
         brush[scroll..]
@@ -710,7 +711,8 @@ fn the_tablet_almost_vanishes_while_the_menu_unrolls_and_comes_back_as_it_rolls_
     };
     let alone = Frame::with_backdrops(&scene, &layout, &backdrops);
     assert!(close(preview(&alone) * TABLET_UNDER_MENU, {
-        let only_scene = Frame::scene(&scene, &layout, &backdrops, TABLET_UNDER_MENU, rig::catalogue);
+        let mut only_scene = Frame::default();
+        only_scene.scene(&scene, &layout, &backdrops, TABLET_UNDER_MENU, rig::catalogue);
         preview(&only_scene)
     }));
 }

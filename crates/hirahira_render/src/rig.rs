@@ -302,11 +302,13 @@ pub struct Placed {
 
 /// The flower's petals, in the order to draw them, each in the pose `bloom` gives it.
 pub fn petals(rig: &'static Rig, bloom: Bloom) -> impl Iterator<Item = Placed> {
-    let ranks = ranks(rig);
+    // Until the wind peels the flower every petal is at rest whatever its turn: the turns, which
+    // cost a sine for every element and a count for every petal, are worked out only then.
+    let ranks = (bloom.peel > 0.0).then(|| ranks(rig));
     elements(rig).enumerate().map(move |(seed, (whorl, angle))| {
         let seed = u16::try_from(seed).unwrap_or(u16::MAX);
         let pose = if whorl.fill.is_petal() {
-            PetalPose::of(bloom, ranks.rank(seed), seed)
+            PetalPose::of(bloom, ranks.map_or(0.0, |ranks| ranks.rank(seed)), seed)
         } else {
             PetalPose::centre(bloom)
         };
@@ -330,8 +332,9 @@ fn elements(rig: &'static Rig) -> impl Iterator<Item = (&'static Whorl, f32)> + 
 /// In what order the wind detaches the petals: the rightmost first.
 fn ranks(rig: &'static Rig) -> Ranks {
     let mut keys = [f32::MIN; MAX_ELEMENTS];
-    let mut petals = 0;
+    let (mut petals, mut elements_count) = (0, 0);
     for (key, (whorl, angle)) in keys.iter_mut().zip(elements(rig)) {
+        elements_count += 1;
         if whorl.fill.is_petal() {
             // A whorl attached to the centre counts as if it reached the edge.
             let reach = if whorl.distance > 0.0 { whorl.distance } else { 1.0 };
@@ -339,7 +342,7 @@ fn ranks(rig: &'static Rig) -> Ranks {
             petals += 1;
         }
     }
-    Ranks { keys, petals }
+    Ranks { keys, petals, elements: elements_count }
 }
 
 /// The most elements a flower can have.
@@ -350,6 +353,9 @@ const MAX_ELEMENTS: usize = Rig::MAX_ELEMENTS;
 struct Ranks {
     keys: [f32; MAX_ELEMENTS],
     petals: u16,
+    /// How many of the keys belong to an element: the others stay at the bottom and never come
+    /// before a petal.
+    elements: usize,
 }
 
 impl Ranks {
@@ -357,8 +363,7 @@ impl Ranks {
     fn rank(&self, seed: u16) -> f32 {
         let index = usize::from(seed).min(MAX_ELEMENTS - 1);
         let key = self.keys[index];
-        let before = self
-            .keys
+        let before = self.keys[..self.elements]
             .iter()
             .enumerate()
             .filter(|(other, value)| value.total_cmp(&key).then_with(|| index.cmp(other)).is_gt())

@@ -40,18 +40,33 @@ pub struct Line {
     pub across: bool,
 }
 
-/// The strokes of `value`, written centred on `centre` starting from the top `top`, `height` tall.
-#[must_use]
-pub fn lines(value: u32, (centre, top): (f32, f32), height: f32) -> Vec<Line> {
-    let text = value.to_string();
-    let count = u16::try_from(text.len()).map_or(0.0, f32::from);
+/// The decimal digits of `value`, from the first, without the zeros in front: from one to ten.
+pub fn decimal(value: u32) -> impl ExactSizeIterator<Item = u8> + Clone {
+    let mut digits = [0; 10];
+    let mut count = 0;
+    let mut rest = value;
+    for digit in digits.iter_mut().rev() {
+        *digit = u8::try_from(rest % 10).unwrap_or(0);
+        count += 1;
+        rest /= 10;
+        if rest == 0 {
+            break;
+        }
+    }
+    digits.into_iter().skip(digits.len() - count)
+}
+
+/// The strokes of `value`, written centred on `centre` starting from the top `top`, `height` tall,
+/// given one by one to `line`.
+pub fn lines(value: u32, (centre, top): (f32, f32), height: f32, mut line: impl FnMut(Line)) {
+    let digits = decimal(value);
+    let count = u16::try_from(digits.len()).map_or(0.0, f32::from);
     let advance = (WIDTH + GAP) * height;
     let total = count * advance - GAP * height;
-    let mut lines = Vec::new();
-    for (position, digit) in (0_u16..).zip(text.bytes()) {
+    for (position, digit) in (0_u16..).zip(digits) {
         let left = centre - total / 2.0 + f32::from(position) * advance;
         let place = |[x, y]: [f32; 2]| [left + (x * WIDTH + (1.0 - y) * SKEW) * height, top + y * height];
-        let lit = DIGITS[usize::from(digit - b'0')];
+        let lit = DIGITS[usize::from(digit)];
         for (segment, (from, to)) in SEGMENTS.into_iter().enumerate() {
             if lit & (1 << segment) == 0 {
                 continue;
@@ -62,14 +77,13 @@ pub fn lines(value: u32, (centre, top): (f32, f32), height: f32) -> Vec<Line> {
             let step =
                 [(to[0] - from[0]) / length * INSET * height, (to[1] - from[1]) / length * INSET * height];
             let rise = if across { RISE * height } else { 0.0 };
-            lines.push(Line {
+            line(Line {
                 from: [from[0] + step[0], from[1] + step[1]],
                 to: [to[0] - step[0], to[1] - step[1] - rise],
                 across,
             });
         }
     }
-    lines
 }
 
 #[cfg(test)]
@@ -78,6 +92,20 @@ mod tests {
 
     fn close(left: f32, right: f32) -> bool {
         (left - right).abs() < 1e-4
+    }
+
+    /// The strokes of `value`, gathered.
+    fn lines(value: u32, place: (f32, f32), height: f32) -> Vec<Line> {
+        let mut lines = Vec::new();
+        super::lines(value, place, height, |line| lines.push(line));
+        lines
+    }
+
+    #[test]
+    fn a_number_has_its_decimal_digits_without_zeros_in_front() {
+        assert_eq!(decimal(0).collect::<Vec<_>>(), [0]);
+        assert_eq!(decimal(1840).collect::<Vec<_>>(), [1, 8, 4, 0]);
+        assert_eq!(decimal(u32::MAX).collect::<Vec<_>>(), [4, 2, 9, 4, 9, 6, 7, 2, 9, 5]);
     }
 
     #[test]
