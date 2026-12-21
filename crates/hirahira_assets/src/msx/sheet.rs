@@ -1,6 +1,5 @@
-//! What the proof of concept draws over the painting at run time: the blossoms and the text, as
-//! pairs of colour and mask for the V9958's command engine, the palette, and the falling petals
-//! as hardware sprites.
+//! What the proof of concept draws over the painting at run time on SCREEN 11: the blossoms and the
+//! text, as pairs of colour and mask for the command engine, and the 16-colour palette.
 //!
 //! **Drawing over YJK.** A blossom or a letter is drawn with two `LMMM` copies from page 1: the
 //! mask with `AND`, then the colour with `OR`. In a group of four pixels the flower covers
@@ -10,17 +9,17 @@
 //! need, and the colour adds the palette index and the YAE bit. Elsewhere the mask is `0xFF` and
 //! the colour `0x00`: the painting stays.
 //!
-//! **The palette** has 16 colours of 3 bits per channel ([`palette`]): 0 is the sprites'
-//! transparent colour, 1 and 2 the ink and the ink on the wood at half, 3 and 4 the petals,
-//! and 5–15 the rims of the blossoms, chosen with k-means in Oklab among the pixels that will be
-//! palette pixels.
+//! **The palette** has 16 colours of 5 bits per channel, the V9968's extended palette
+//! ([`palette`]): 0 is left black, 1 and 2 are the ink and the ink on the wood at half, and 3–15
+//! the rims of the blossoms, chosen with k-means in Oklab among the pixels that will be palette
+//! pixels.
 
 use super::super::amiga::colour::{Lab, from_linear, lab, mix, rgb_of, to_linear};
 use super::super::amiga::font::{Font, Style, line, tone, weight};
 use super::super::amiga::quantize;
 use super::super::amiga::resample::{Filter, Linear, Mapping, resample};
 use super::scene::{CELL, INK, PIXEL_ASPECT, WOOD};
-use super::yjk::{ATTRIBUTE, Mode, Rgb3, Table, encode_group, nearest3};
+use super::yjk::{ATTRIBUTE, Mode, Rgb5, Table, eight5, encode_group, five};
 
 /// The blossoms of the proof: the six places of the season, open.
 pub const BLOSSOMS: usize = 6;
@@ -28,18 +27,12 @@ pub const BLOSSOMS: usize = 6;
 pub const INK_INDEX: u8 = 1;
 /// The palette index of the ink at half on the wood.
 pub const INK_HALF_INDEX: u8 = 2;
-/// The palette indices of the petals: light and deep.
-pub const PETAL_INDICES: [u8; 2] = [3, 4];
-/// The petal colours: the light pink and the deep pink of the cherry.
-pub const PETAL_COLOURS: [[u8; 3]; 2] = [[250, 214, 222], [226, 128, 160]];
 /// The first palette index of the blossoms' rims.
-pub const RIM_START: u8 = 5;
+pub const RIM_START: u8 = 3;
 /// A pixel belongs to the blossom from this coverage.
 pub const COVERED: f32 = 0.5;
-/// The k-means rounds of the rims' colours.
+/// The k-means rounds of the palettes.
 pub const ROUNDS: usize = 10;
-/// How many turned petals there are.
-pub const PETAL_FRAMES: usize = 8;
 
 /// A blossom reduced to the cell: 16 × 16 pixels in linear light with premultiplied alpha.
 pub type Cell = Vec<Linear>;
@@ -96,20 +89,24 @@ pub fn rims(cells: &[Cell], backing: [u8; 3]) -> Vec<Lab> {
     colours
 }
 
-/// The palette: transparent black, the inks, the petals and the rims of `rims`.
+/// The two inks: the ink and the ink at half on the ema's wood.
 #[must_use]
-pub fn palette(rims: &[Lab]) -> [Rgb3; 16] {
+pub fn inks() -> [Rgb5; 2] {
+    [five(INK), five(rgb_of(mix(lab(INK), lab(WOOD[0]), 0.5)))]
+}
+
+/// The palette: black, the inks and the rims of `rims`.
+#[must_use]
+pub fn palette(rims: &[Lab]) -> [Rgb5; 16] {
     let mut palette = [[0; 3]; 16];
-    palette[usize::from(INK_INDEX)] = nearest3(INK);
-    palette[usize::from(INK_HALF_INDEX)] = nearest3(rgb_of(mix(lab(INK), lab(WOOD[0]), 0.5)));
-    for (index, colour) in PETAL_INDICES.into_iter().zip(PETAL_COLOURS) {
-        palette[usize::from(index)] = nearest3(colour);
-    }
+    let [ink, half] = inks();
+    palette[usize::from(INK_INDEX)] = ink;
+    palette[usize::from(INK_HALF_INDEX)] = half;
     let count = palette.len() - usize::from(RIM_START);
     for (slot, colour) in
         palette[usize::from(RIM_START)..].iter_mut().zip(quantize::palette(rims, count, ROUNDS))
     {
-        *slot = nearest3(rgb_of(colour));
+        *slot = five(rgb_of(colour));
     }
     palette
 }
@@ -129,9 +126,8 @@ pub struct Stamp {
 /// The blossom `cell` as a stamp, its whole groups in YJK over `backing`, the others on
 /// `palette`'s rims.
 #[must_use]
-pub fn stamp(table: &Table, cell: &Cell, backing: [u8; 3], palette: &[Rgb3; 16]) -> Stamp {
-    let rims: Vec<Lab> =
-        palette[usize::from(RIM_START)..].iter().map(|&c| lab(super::yjk::eight3(c))).collect();
+pub fn stamp(table: &Table, cell: &Cell, backing: [u8; 3], palette: &[Rgb5; 16]) -> Stamp {
+    let rims: Vec<Lab> = palette[usize::from(RIM_START)..].iter().map(|&c| lab(eight5(c))).collect();
     let mut mask = vec![0xFF; CELL * CELL];
     let mut colour = vec![0; CELL * CELL];
     for row in 0..CELL {
@@ -187,49 +183,6 @@ pub fn text(text: &str, size: u16) -> Stamp {
     stamp
 }
 
-/// A cherry petal turned by `turn` (in turns, 0–1) as a 16 × 16 sprite pattern: four blocks of 8
-/// rows, top left, bottom left, top right, bottom right, the leftmost pixel in the top bit.
-#[must_use]
-pub fn petal(turn: f32) -> [u8; 32] {
-    let (sin, cos) = (turn * core::f32::consts::TAU).sin_cos();
-    let inside = |x: f32, y: f32| {
-        // Along the petal u, across it v; the notch at the tip.
-        let (u, v) = ((x * cos + y * sin) / 7.0, (-x * sin + y * cos) / 4.2);
-        let body = u * u + v * v * (1.0 + 0.6 * u).max(0.4) <= 1.0;
-        let notch = u > 0.72 && v.abs() < 0.18;
-        body && !notch
-    };
-    let mut pattern = [0u8; 32];
-    for row in 0..16u8 {
-        for column in 0..16u8 {
-            let mut hits = 0;
-            for sample in 0..16u8 {
-                let x = f32::from(column) + (f32::from(sample % 4) + 0.5) / 4.0 - 8.0;
-                let y = f32::from(row) + (f32::from(sample / 4) + 0.5) / 4.0 - 8.0;
-                hits += u8::from(inside(x, y));
-            }
-            if hits >= 8 {
-                let block = usize::from(column / 8) * 16 + usize::from(row);
-                pattern[block] |= 0x80 >> (column % 8);
-            }
-        }
-    }
-    pattern
-}
-
-/// The petals in [`PETAL_FRAMES`] turns over half a circle.
-#[must_use]
-#[allow(clippy::cast_precision_loss, reason = "a few frames")]
-pub fn petals() -> Vec<[u8; 32]> {
-    (0..PETAL_FRAMES).map(|frame| petal(frame as f32 / PETAL_FRAMES as f32 / 2.0)).collect()
-}
-
-/// The colour of each of a petal's 16 lines: light above, deep below.
-#[must_use]
-pub fn petal_lines() -> [u8; 16] {
-    core::array::from_fn(|line| if line < 9 { PETAL_INDICES[0] } else { PETAL_INDICES[1] })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -274,7 +227,7 @@ mod tests {
         assert!(!rims.is_empty());
         let palette = palette(&rims);
         assert_eq!(palette[0], [0, 0, 0]);
-        assert_eq!(palette[usize::from(INK_INDEX)], nearest3(INK));
+        assert_eq!(palette[usize::from(INK_INDEX)], inks()[0]);
         let table = Table::new();
         let stamp = stamp(&table, &cells[5], backing, &palette);
         assert_eq!((stamp.width, stamp.height), (CELL, CELL));
@@ -299,19 +252,5 @@ mod tests {
         let indices: Vec<u8> = stamp.colour.iter().filter(|&&c| c != 0).map(|c| c >> 4).collect();
         assert!(indices.contains(&INK_INDEX) && indices.contains(&INK_HALF_INDEX));
         assert_eq!(text(" ", 12).width, 0, "a blank text has no ink");
-    }
-
-    #[test]
-    fn the_petals_turn_and_have_their_shades() {
-        let petals = petals();
-        assert_eq!(petals.len(), PETAL_FRAMES);
-        let bits = |pattern: &[u8; 32]| pattern.iter().map(|byte| byte.count_ones()).sum::<u32>();
-        let counts: Vec<u32> = petals.iter().map(bits).collect();
-        assert!(counts.iter().all(|count| (40..120).contains(count)), "{counts:?}");
-        assert_ne!(petals[0], petals[2]);
-        // Lying flat, the petal spans the middle rows: the blocks of rows 0–7 and 8–15 both have ink.
-        assert!(petals[0][7] != 0 && petals[0][8] != 0);
-        assert_eq!(petal_lines()[0], PETAL_INDICES[0]);
-        assert_eq!(petal_lines()[15], PETAL_INDICES[1]);
     }
 }

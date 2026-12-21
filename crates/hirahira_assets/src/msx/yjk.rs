@@ -1,5 +1,5 @@
-//! The colours of the V9958 in the YJK screens: SCREEN 12 (YJK) and SCREEN 10 and 11 (YJK with
-//! YAE), and its 16-colour palette.
+//! The colours of the V9958's YJK screens, kept by the V9968: SCREEN 12 (YJK) and SCREEN 10 and
+//! 11 (YJK with YAE), and the 16 colours of the palette they use.
 //!
 //! The pixels go in groups of four bytes, left to right. Each byte has the luminance Y of its
 //! pixel in bits 7–3; bits 2–0 of the four bytes together make the chroma of the group, K from
@@ -18,15 +18,13 @@
 //! of Y, is zero. A palette pixel still gives its three low bits to the chroma of its group, so
 //! drawing one over a YJK group must keep them ([`Mode::palette_byte`]).
 //!
-//! The palette has 16 colours of 3 bits per channel, written to port `0x9A` as two bytes,
-//! `0RRR0BBB` and `00000GGG` ([`palette_bytes`]).
+//! On the V9968 with its extended palette (`EPAL`, bit 4 of R#20) a palette colour has 5 bits per
+//! channel, as the YJK colours have, written to port `0x9A` as three bytes: red, green and blue.
 
 use super::super::amiga::colour::{Lab, distance, lab};
 
-/// A colour as the V9958 makes it: red, green and blue from 0 to 31.
+/// A colour as the V9958 and the V9968 make it: red, green and blue from 0 to 31.
 pub type Rgb5 = [u8; 3];
-/// A palette colour: red, green and blue from 0 to 7.
-pub type Rgb3 = [u8; 3];
 
 /// The bit of a YAE byte that makes it a palette pixel.
 pub const ATTRIBUTE: u8 = 0x08;
@@ -87,11 +85,11 @@ pub fn chroma(bytes: [u8; 4]) -> (i8, i8) {
 /// The colours of a group's four bytes on the screen `mode`, in 8 bits per channel, with
 /// `palette` for the palette pixels of YAE.
 #[must_use]
-pub fn decode_group(mode: Mode, bytes: [u8; 4], palette: &[Rgb3; 16]) -> [[u8; 3]; 4] {
+pub fn decode_group(mode: Mode, bytes: [u8; 4], palette: &[Rgb5]) -> [[u8; 3]; 4] {
     let (j, k) = chroma(bytes);
     bytes.map(|byte| {
         if mode == Mode::Yae && byte & ATTRIBUTE != 0 {
-            eight3(palette[usize::from(byte >> 4)])
+            eight5(palette[usize::from(byte >> 4)])
         } else {
             eight5(decode(byte >> 3, j, k))
         }
@@ -104,32 +102,10 @@ pub fn eight5(colour: Rgb5) -> [u8; 3] {
     colour.map(|channel| u8::try_from(u16::from(channel) * 255 / 31).unwrap_or(u8::MAX))
 }
 
-/// A palette colour in eight bits.
+/// The five-bit colour nearest to the 8-bit `rgb`.
 #[must_use]
-pub fn eight3(colour: Rgb3) -> [u8; 3] {
-    colour.map(|channel| u8::try_from(u16::from(channel) * 255 / 7).unwrap_or(u8::MAX))
-}
-
-/// The palette colour nearest to `rgb` in Oklab.
-#[must_use]
-pub fn nearest3(rgb: [u8; 3]) -> Rgb3 {
-    let target = lab(rgb);
-    let mut best = ([0, 0, 0], f32::MAX);
-    for colour in
-        (0..512u16).map(|code| [code >> 6, (code >> 3) & 7, code & 7].map(|c| u8::try_from(c).unwrap_or(0)))
-    {
-        let far = distance(lab(eight3(colour)), target);
-        if far < best.1 {
-            best = (colour, far);
-        }
-    }
-    best.0
-}
-
-/// The two bytes of a palette colour for port `0x9A`.
-#[must_use]
-pub const fn palette_bytes([r, g, b]: Rgb3) -> [u8; 2] {
-    [(r << 4) | b, g]
+pub fn five(rgb: [u8; 3]) -> Rgb5 {
+    rgb.map(|channel| u8::try_from((u16::from(channel) * 31 + 127) / 255).unwrap_or(31))
 }
 
 /// The Oklab colour of every luminance and chroma, to choose quickly: 32 × 64 × 64 entries.
@@ -245,7 +221,7 @@ pub fn encode(table: &Table, mode: Mode, pixels: &[[u8; 3]], width: usize, stren
 
 /// The image of `bytes` (`width` a multiple of 4) on the screen `mode`, in 8-bit colours.
 #[must_use]
-pub fn decode_image(mode: Mode, bytes: &[u8], palette: &[Rgb3; 16]) -> Vec<[u8; 3]> {
+pub fn decode_image(mode: Mode, bytes: &[u8], palette: &[Rgb5]) -> Vec<[u8; 3]> {
     bytes
         .chunks_exact(4)
         .flat_map(|group| decode_group(mode, [group[0], group[1], group[2], group[3]], palette))
@@ -285,7 +261,7 @@ mod tests {
     #[test]
     fn a_group_decodes_its_palette_pixels_only_in_yae() {
         let mut palette = [[0; 3]; 16];
-        palette[3] = [7, 0, 7];
+        palette[3] = [31, 0, 31];
         // An even luminance: in YAE an odd one would be read as a palette pixel.
         let bytes = group_bytes([30, 30, 30, 30], 0, 0);
         let mixed = [bytes[0], Mode::Yae.palette_byte(3, bytes[1]), bytes[2], bytes[3]];
@@ -299,10 +275,10 @@ mod tests {
     }
 
     #[test]
-    fn the_palette_is_three_bits_per_channel() {
-        assert_eq!(eight3([7, 0, 3]), [255, 0, 109]);
-        assert_eq!(nearest3([250, 2, 110]), [7, 0, 3]);
-        assert_eq!(palette_bytes([7, 5, 3]), [0x73, 5]);
+    fn the_palette_is_five_bits_per_channel() {
+        assert_eq!(eight5([31, 0, 15]), [255, 0, 123]);
+        assert_eq!(five([255, 4, 123]), [31, 0, 15]);
+        assert_eq!(five([0, 5, 128]), [0, 1, 16], "to the nearest");
     }
 
     #[test]

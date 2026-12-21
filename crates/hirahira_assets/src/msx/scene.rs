@@ -1,5 +1,5 @@
-//! The screen of the proof of concept, 256 × 212 on the V9958: where field and ema are, and the
-//! painting with them painted on top, before it is put in YJK.
+//! The screen of the proof of concept, 256 × 212 on the V9968: where field and ema are, and the
+//! painting with them painted on top, before it is encoded for SCREEN 11 or SCREEN 8.
 //!
 //! The MSX pixel is wider than it is tall: at 256 pixels per line the dot clock is 5.37 MHz, and a
 //! square pixel on NTSC would take 6.14, so a pixel is about 8/7 of its height wide

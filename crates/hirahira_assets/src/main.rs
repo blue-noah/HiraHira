@@ -3,8 +3,8 @@
 //! `hirahira-assets amiga <art folder> <output folder> [--frost retouched|simple]`: regenerates
 //! the Amiga assets.
 //!
-//! `hirahira-assets msx <painting> <blossom cells> <output folder>`: the assets of the MSX2+ proof
-//! of concept (`hirahira_assets::msx`).
+//! `hirahira-assets msx <painting> <blossom cells> <output folder>`: the assets of the MSX2++ proof
+//! of concept on the V9968 (`hirahira_assets::msx`).
 //!
 //! `hirahira-assets crunch <stub> <executable> <out>`: crunches the Amiga executable
 //! (`hirahira_assets::amiga::crunch`).
