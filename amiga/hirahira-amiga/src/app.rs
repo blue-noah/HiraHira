@@ -58,8 +58,10 @@ const RETURN_OK: i32 = 0;
 const RETURN_ERROR: i32 = 10;
 const RETURN_FAIL: i32 = 20;
 
-/// The stack needed, in bytes: it is asked for with `Stack` before launching the game.
-const STACK: u32 = 16 * 1024;
+/// The stack needed, in bytes: it is asked for with `Stack` before launching the game. The game
+/// uses at most about 8 KB, with the system's calls (`stack used` in the report); the rest is
+/// margin.
+const STACK: u32 = 12 * 1024;
 
 /// The frames of the season change: the painting fades out, changes, fades back in.
 const FADE_FRAMES: u32 = 8;
@@ -130,33 +132,10 @@ const SCREEN_WORDS: usize = SCREEN / 16;
 const UNPACK_BUFFER: usize = SCREEN * display::HEIGHT as usize * blitter::DEPTH / 8;
 const _: () = assert!(UNPACK_BUFFER >= 3 * 65_536);
 
-/// The part of the painting that the game reads again, to put it back when what covers it goes
-/// away: in chunky under the card of the question before quitting. The rest of the painting lives
-/// only in the planes; the service ema keeps its own ([`OpenTablet`]).
-struct Under;
-
-impl Under {
-    const QUESTION: usize = 0;
-    const SIZE: usize = Self::QUESTION + question::WIDTH * question::HEIGHT;
-
-    /// Keeps in `under` what row `row` of the chunky painting has under the card, and in the
-    /// service ema, if it is open, what its planes have under it.
-    fn keep(
-        under: &mut [u8],
-        row: usize,
-        pixels: &[u8],
-        (tablet, planes): (Option<&mut OpenTablet>, &Planes),
-    ) {
-        let ((x, y), width) = (question::CORNER, question::WIDTH);
-        if (y..y + question::HEIGHT).contains(&row) {
-            let at = Self::QUESTION + (row - y) * width;
-            under[at..at + width].copy_from_slice(&pixels[x..x + width]);
-        }
-        if let Some(open) = tablet {
-            open.get().keep(row, planes);
-        }
-    }
-}
+/// The painting under the card of the question before quitting, as its planes have it, kept only
+/// while the card is shown or going away ([`World::show_question`]): the painting lives only in
+/// the planes, and the service ema keeps its own ([`OpenTablet`]).
+const UNDER_CARD: usize = question::WIDTH / 8 * display::DEPTH as usize * question::HEIGHT;
 
 /// The bytes of the painting under the service ema: its six planes, row by row.
 const UNDER_TABLET: usize = service::WORDS * 2 * display::DEPTH as usize * service::HEIGHT;
@@ -192,6 +171,13 @@ impl OpenTablet {
         }
         let pieces = tablet.get().pieces.insert(ServicePieces::new(words));
         pieces.read().then_some(tablet)
+    }
+
+    /// Keeps row `row` of the screen from `planes` under the tablet `tablet`, if it is open.
+    fn keep(tablet: Option<&mut Self>, row: usize, planes: &Planes) {
+        if let Some(open) = tablet {
+            open.get().keep(row, planes);
+        }
     }
 
     fn get(&mut self) -> &mut Open {
@@ -514,6 +500,27 @@ impl Planes {
         }
     }
 
+    /// Where the bytes of plane `plane` of row `row` of the card of the question are.
+    fn card(&self, plane: usize, row: usize) -> *mut u8 {
+        let (x, y) = question::CORNER;
+        self.planes[plane].wrapping_add((y + row) * self.bytes_per_row + x / 8)
+    }
+
+    /// Copies the planes under the card into `under` ([`UNDER_CARD`] bytes), or back from it.
+    fn card_planes(&self, under: *mut u8, back: bool) {
+        const ROW: usize = question::WIDTH / 8;
+        for row in 0..question::HEIGHT {
+            for plane in 0..display::DEPTH as usize {
+                let kept = under.wrapping_add((row * display::DEPTH as usize + plane) * ROW);
+                let (from, to) =
+                    if back { (kept, self.card(plane, row)) } else { (self.card(plane, row), kept) };
+                // SAFETY: inside the card's rectangle of the BitMap (layout tests) and inside the
+                // UNDER_CARD bytes of `under`.
+                unsafe { core::ptr::copy_nonoverlapping(from, to, ROW) };
+            }
+        }
+    }
+
     /// Reads row `row` of the service ema in plane `plane` into `bytes`, as it is.
     fn take(&self, plane: usize, row: usize, bytes: &mut [u8]) {
         let count = bytes.len().min(2 * service::WORDS);
@@ -677,7 +684,7 @@ impl Canvas {
         display: &Display,
         back: usize,
         tablet: Option<&mut OpenTablet>,
-        under: &[u8],
+        under: Option<Ptr>,
     ) {
         // SAFETY: the buffer is a BitMap with 6 planes.
         let planes = unsafe { Planes::of(display.bit_map(back)) };
@@ -690,9 +697,8 @@ impl Canvas {
                     question::unpack_row(assets::card(), line, &mut row);
                     planes.write(&row, question::WIDTH, (x, y + line), question::WIDTH / 16, 1);
                 }
-            } else {
-                let painting = under.get(Under::QUESTION..Under::SIZE).unwrap_or(&[]);
-                planes.write(painting, question::WIDTH, (x, y), question::WIDTH / 16, question::HEIGHT);
+            } else if let Some(under) = under {
+                planes.card_planes(under, true);
             }
             self.question_stale[back] = false;
         }
@@ -850,7 +856,10 @@ impl CanvasMemory {
     #[allow(clippy::cast_possible_truncation, reason = "a few hundred KB")]
     const SIZE: u32 = core::mem::size_of::<Canvas>() as u32;
 
+    /// Out of line: the values it writes pass through its frame, which would otherwise stay on
+    /// the stack under the whole game, in `run`'s.
     #[allow(clippy::cast_ptr_alignment, reason = "AllocMem aligns to 8 bytes")]
+    #[inline(never)]
     #[optimize(size)]
     fn new() -> Option<Self> {
         let images = Block::new(FLOWER_FRAMES * IMAGE_BYTES, exec::MEMF_CHIP)?;
@@ -1318,11 +1327,12 @@ struct World {
     fade: Fade,
     redraw: [bool; 2],
     colours: Colours,
-    /// Of the chunky painting only the part the game reads again is kept ([`Under`]). Then the
-    /// flower sheet, in chunky; the painting under the field and the ema and the field images,
-    /// planar in Chip RAM ([`Planar`]); the digit images, also in Chip RAM, with their size in
-    /// words and rows, made once from the digit sheet ([`World::build_digits`]).
-    under: Block,
+    /// The planes under the card of the question, only while it is shown or going away
+    /// ([`UNDER_CARD`]). Then the flower sheet, in chunky; the painting under the field and the
+    /// ema and the field images, planar in Chip RAM ([`Planar`]); the digit images, also in Chip
+    /// RAM, with their size in words and rows, made once from the digit sheet
+    /// ([`World::build_digits`]).
+    under: Option<Block>,
     planar: Block,
     glyphs: Block,
     glyph: (usize, usize),
@@ -1459,7 +1469,6 @@ struct Pieces {
     timer: Option<Timer>,
     game: Game,
     start: Season,
-    under: Block,
     planar: Block,
     glyphs: Block,
     glyph: (usize, usize),
@@ -1482,22 +1491,8 @@ struct Pieces {
 #[optimize(size)]
 unsafe fn place(memory: *mut World, pieces: Pieces) {
     use core::ptr::addr_of_mut;
-    let Pieces {
-        gfx,
-        timer,
-        game,
-        start,
-        under,
-        planar,
-        glyphs,
-        glyph,
-        sheet,
-        loader,
-        canvas,
-        demo,
-        nasty,
-        plain,
-    } = pieces;
+    let Pieces { gfx, timer, game, start, planar, glyphs, glyph, sheet, loader, canvas, demo, nasty, plain } =
+        pieces;
     let shown = look::painting(start);
     // SAFETY: as the caller guarantees; every field is written, the colours by `Colours::place`.
     unsafe {
@@ -1514,7 +1509,7 @@ unsafe fn place(memory: *mut World, pieces: Pieces) {
         addr_of_mut!((*memory).fade).write(Fade::Still);
         addr_of_mut!((*memory).redraw).write([true; 2]);
         Colours::place(addr_of_mut!((*memory).colours));
-        addr_of_mut!((*memory).under).write(under);
+        addr_of_mut!((*memory).under).write(None);
         addr_of_mut!((*memory).planar).write(planar);
         addr_of_mut!((*memory).glyphs).write(glyphs);
         addr_of_mut!((*memory).glyph).write(glyph);
@@ -1638,7 +1633,7 @@ fn run(task: Ptr, arguments: Arguments) -> i32 {
     }
     // SAFETY: our task.
     if !unsafe { stack::enough(task) } {
-        say(b"HiraHira needs a bigger stack: Stack 16384\n\0");
+        say(b"HiraHira needs a bigger stack: Stack 12288\n\0");
         return RETURN_FAIL;
     }
     memory_report(b"chip free at start %ld, largest %ld\n\0");
@@ -1674,17 +1669,16 @@ fn run(task: Ptr, arguments: Arguments) -> i32 {
         &[u32::from(sound), micros(clock.0, clock.1) / 1000],
     );
     let canvas = CanvasMemory::new();
-    let blocks = (Block::new(Under::SIZE, exec::MEMF_PUBLIC), Block::new(SHEET_BYTES, exec::MEMF_PUBLIC));
+    let sheet = Block::new(SHEET_BYTES, exec::MEMF_PUBLIC);
     let (glyph, chip) = chip_blocks();
     let cache = data_cache(None);
-    let result = match (Game::new(Rules::default(), seed), canvas, blocks, chip) {
-        (Ok(game), Some(canvas), (Some(under), Some(sheet)), (Some(planar), Some(glyphs))) => {
+    let result = match (Game::new(Rules::default(), seed), canvas, sheet, chip) {
+        (Ok(game), Some(canvas), Some(sheet), (Some(planar), Some(glyphs))) => {
             let pieces = Pieces {
                 gfx,
                 timer,
                 game,
                 start,
-                under,
                 planar,
                 glyphs,
                 glyph,
@@ -1909,21 +1903,19 @@ impl World {
         self.colours.palette.fill(&[[0; 3]; display::COLOURS], 0, self.colours.veil);
         self.build_digits();
         memory_report(b"chip free before the screen %ld, largest %ld\n\0");
-        let mut display = match Display::open(
-            self.gfx,
-            intuition,
-            &self.colours.palette,
-            &mut self.colours.program,
-            self.nasty,
-        ) {
+        // The display stays where `Display::open` wrote it, in its `Result`: moved out, its
+        // kilobyte was on the stack two and three times over.
+        let mut opened =
+            Display::open(self.gfx, intuition, &self.colours.palette, &mut self.colours.program, self.nasty);
+        let display = match &mut opened {
             Ok(display) => display,
             Err(problem) => {
-                say(display_problem(problem));
+                say(display_problem(*problem));
                 return RETURN_FAIL;
             }
         };
         if !display.has_sprites() {
-            drop(display);
+            drop(opened);
             say(b"HiraHira needs sprites 2 to 6.\n\0");
             return RETURN_FAIL;
         }
@@ -1939,7 +1931,7 @@ impl World {
         self.stamp(b"start: loader open at %ld ms\n\0");
         if !self.bring_season(fubuki.as_mut()) {
             drop(fubuki);
-            drop(display);
+            drop(opened);
             say(b"HiraHira cannot read HiraHira.dat.\n\0");
             return RETURN_FAIL;
         }
@@ -1954,13 +1946,13 @@ impl World {
         self.load_colours();
         self.colours.dirty = true;
         self.stats.copper_wrong = display.copper_mismatches(&self.colours.program);
-        self.paint(&mut display, fubuki.as_mut());
+        self.paint(display, fubuki.as_mut());
         // The first frame ready in both buffers before showing the screen, still the washi; then
         // it fades in.
         for _ in 0..2 {
             display.wait_safe();
-            self.draw(&mut display);
-            self.flush_colours(&mut display);
+            self.draw(display);
+            self.flush_colours(display);
             display.swap();
         }
         self.stamp(b"start: painted and drawn at %ld ms\n\0");
@@ -1978,7 +1970,7 @@ impl World {
         self.stamp(b"start: shown at %ld ms\n\0");
         memory_report(b"chip free in play %ld, largest %ld\n\0");
         if shown.is_err() {
-            drop(display);
+            drop(opened);
             say(b"HiraHira cannot find its bitplanes in the copper lists of the system.\n\0");
             return RETURN_FAIL;
         }
@@ -1998,12 +1990,12 @@ impl World {
         // runs, when the game waits for the vertical blank or the blitter, every field.
         let task = exec::this_task();
         let priority = exec::set_task_pri(task, GAME_PRIORITY);
-        let result = self.run_fields(&mut display, joystick);
-        self.release_bare(&mut display);
+        let result = self.run_fields(display, joystick);
+        self.release_bare(display);
         paula::stop();
         let _ = exec::set_task_pri(task, priority);
         if self.unreadable {
-            drop(display);
+            drop(opened);
             say(b"HiraHira cannot read HiraHira.dat.\n\0");
             return RETURN_FAIL;
         }
@@ -2012,7 +2004,7 @@ impl World {
         for _ in 0..10 {
             self.gfx.wait_tof();
         }
-        drop(display);
+        drop(opened);
         result
     }
 
@@ -2109,7 +2101,7 @@ impl World {
         let back = display.bit_map(display.back());
         // SAFETY: the buffer is a 640 × 512 BitMap with 6 planes.
         let planes = unsafe { Planes::of(back) };
-        let (under, mut tablet) = (self.under.bytes(), self.tablet.as_mut());
+        let mut tablet = self.tablet.as_mut();
         let front = display.surface(1 - display.back());
         // SAFETY: the buffer on screen, black, contiguous because interleaved; at the end it is
         // rewritten in full with the blitter.
@@ -2120,7 +2112,7 @@ impl World {
         let _ = unpack_rows(painting.packed, buffer, SCREEN, |row, pixels| {
             painted(fubuki.as_deref_mut(), row);
             planes.write(pixels, SCREEN, (0, row), SCREEN_WORDS, 1);
-            Under::keep(under, row, pixels, (tablet.as_deref_mut(), &planes));
+            OpenTablet::keep(tablet.as_deref_mut(), row, &planes);
             if (field_y..field_y + field::HEIGHT).contains(&row) && (row - field_y) % 4 == 0 {
                 for x in (0..field::WIDTH).step_by(4) {
                     let rgb = colour_at(&painting, pixels[field_x + x], row);
@@ -2132,6 +2124,7 @@ impl World {
             }
         });
         self.canvas.get().veil = sums.map(|sum| u8::try_from(sum / count.max(1)).unwrap_or(u8::MAX));
+        self.keep_under_card(&planes);
         let unpacked = self.eclock();
         let front_map = display.bit_map(1 - display.back());
         // SAFETY: two 640 × 512 BitMaps with 6 planes, and the one on screen is black.
@@ -2205,6 +2198,14 @@ impl World {
         self.canvas.get().swaying.season = None;
         self.stats.bare.reads_from = Some(self.eclock());
         self.chip_free = exec::avail_mem(exec::MEMF_CHIP);
+    }
+
+    /// A new painting while the card of the question is shown, or going away: what is under it is
+    /// now this one, from the planes of `planes`.
+    fn keep_under_card(&self, planes: &Planes) {
+        if let Some(under) = &self.under {
+            planes.card_planes(under.memory, false);
+        }
     }
 
     /// If the reads that followed the painting are over: how long they took.
@@ -2797,6 +2798,12 @@ impl World {
     /// answers for the question, the rest for the controls. True if the game ends: Esc during the
     /// game, or yes to the question.
     fn read_keys(&mut self, display: &mut Display) -> bool {
+        // The card has gone from both buffers: what was under it is given back, with the system.
+        if self.under.is_some() && !self.question.is_open() && self.canvas.get().question_stale == [false; 2]
+        {
+            self.release_bare(display);
+            self.under = None;
+        }
         while let Some(code) = display.next_key() {
             if code == overlay::KEY {
                 self.toggle_debug(display);
@@ -2808,8 +2815,8 @@ impl World {
             }
             match self.question.key(code) {
                 question::Step::Pass => self.controls.key(code),
-                question::Step::Asked => self.show_question(true),
-                question::Step::Resumed => self.show_question(false),
+                question::Step::Asked => self.show_question(display, true),
+                question::Step::Resumed => self.show_question(display, false),
                 question::Step::Quit => return true,
                 question::Step::Ignored => {}
             }
@@ -3742,13 +3749,34 @@ impl World {
             canvas.synced[back] = true;
         }
         display.queue().start();
-        canvas.write_panels(display, back, self.tablet.as_mut(), self.under.read());
+        canvas.write_panels(
+            display,
+            back,
+            self.tablet.as_mut(),
+            self.under.as_ref().map(|under| under.memory),
+        );
     }
 
     /// The question before quitting is asked, or answered no: the card is written, or the painting
     /// goes back in its place, in both buffers. The held keys are forgotten, so that the pair does
-    /// not move by itself on the way back.
-    fn show_question(&mut self, shown: bool) {
+    /// not move by itself on the way back. What is under the card is kept in memory taken with the
+    /// system when it is asked, as the service ema's ([`World::toggle_debug`]), and given back once
+    /// the card has gone ([`World::read_keys`]); without that memory the question is not asked.
+    #[cold]
+    #[inline(never)]
+    #[optimize(size)]
+    fn show_question(&mut self, display: &mut Display, shown: bool) {
+        if shown && self.under.is_none() {
+            self.release_bare(display);
+            let Some(under) = Block::new(UNDER_CARD, exec::MEMF_PUBLIC) else {
+                self.question.cancel();
+                return;
+            };
+            // SAFETY: the buffer on screen is a BitMap with 6 planes; under the card both buffers
+            // have the painting alone.
+            unsafe { Planes::of(display.bit_map(1 - display.back())) }.card_planes(under.memory, false);
+            self.under = Some(under);
+        }
         paula::pause(shown);
         self.controls.release_all();
         let canvas = self.canvas.get();

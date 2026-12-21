@@ -19,7 +19,7 @@ work=$(mktemp -d)
 trap 'rm -rf $work' EXIT
 
 for season in spring summer autumn winter; do
-  (cd $root/amiga && $copperline --config a1200.toml --noaudio --run-stack 16384 --run build/game/HiraHira \
+  (cd $root/amiga && $copperline --config a1200.toml --noaudio --run-stack 12288 --run build/game/HiraHira \
     --run-args "DEMO ${(U)season}" --screenshot-after 22 $work/$season.png > /dev/null 2>&1)
   magick $work/$season.png -alpha off -strip -quality 82 -define webp:method=6 $img/amiga-$season.webp
   magick $work/$season.png -alpha off -filter Lanczos -resize 480x -strip -quality 80 -define webp:method=6 \

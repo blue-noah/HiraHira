@@ -1307,6 +1307,33 @@ After the Chip RAM work (#72) the branch moved onto `09e3b5e` and the game was b
 
 **Status, 21 December 2026: the service ema on the stock A1200 from the floppy**, branch `fix/amiga-service-ema-stock`, on `bbfdf73` (ADR 0035, amended). From the floppies the tablet opened only at the season change. The words were read at D with a second handle of the file, and that waited 6–12 s behind the next season's read. Before the llc of #73 a band of rows dearer than the time the calm leaves never fitted again either. Now the loader reads the words once after the first painting, between two pieces of the next season, and keeps them (7 958 bytes, from the top of the free memory). A band that does not fit is forgotten by an eighth at each loop it waits. D in the calm puts the page on the screen in 0.5–0.7 s on the stock A1200 instead of 12–13 s, and in under 0.1 s on the 68030 instead of 6 s. The theme and the first picture come as in main. Closed, the fingerprint is `8007f19c` on the four machines, and the skipped fields move by at most 6 against main, both ways. With the loader open, 8.6 KB less Chip RAM is free on the stock A1200: the words and their code. Open, the stock A1200 skips more fields than before, as the tablet keeps drawing its values.
 
+**Status, 21 December 2026: the stack, the question's card and the floppy**, branch `perf/amiga-memory-2`, on `15e3e0c`, built with llc's patches 0001–0013:
+
+- **The 944 bytes** of the stack came from `CanvasMemory::new`, inlined into `hirahira_main` once built for size: the values it writes stayed in that frame under the whole game. It is now out of line, as is `Display::open`; `play` uses the display where `Display::open` wrote it, in its `Result`, instead of moving its kilobyte out; Hana-fubuki's season, storm and copper layout are filled in place (`Season::read`, `Storm::reset`, `build_into`). From the prologues, `hirahira_main` 2 956 and `play` 3 572 bytes become 2 196 with `play` inside, `Fubuki::open` 4 908 becomes 2 268. The peak of the reference game goes from 13 784 to 7 960 bytes with AROS and from 13 480 to 7 654 with the Kickstart.
+- **The stack asked for** is 12 KB instead of 16 (`Stack 12288` on the disk, in the message and on the website): the deepest paths, `prepare_pair` in play, `Display::open` with the system's `OpenScreen` at the start and `paint` at the change, are all in the reference game, and the service ema and the question add a few hundred bytes; 4 KB are left as margin for the system's calls. On the stock A1200 the stack is in Chip RAM: 4 KB more there.
+- **The painting under the card of the question** is kept only while the card is shown: Q takes 8 640 bytes with the system, as the service ema does, and copies the card's rectangle from the planes on screen; they are given back once the card has gone from both buffers. The 11 520 bytes kept for the whole game, in Chip RAM on the stock A1200, are free.
+- **The floppy.** The seasons started 25 151 bytes into `HiraHira.dat`, after the loader's file, off the filesystem's 512-byte blocks: with Kickstart 3.1 their reads went through the filesystem's buffers and the first season took about 2 s longer. The Makefile pads before each season to a block (1 293 bytes), and the picture comes earlier than on main.
+
+The executable is 1 216 bytes larger unpacked, 280 116 → 281 332. Main `15e3e0c` → this branch, the reference game with `DEMO` from a hard disk:
+
+| | stock, Kickstart | stock, AROS | 68030, Kickstart | 68030, AROS |
+| --- | --- | --- | --- | --- |
+| fingerprint | `8007f19c` → `8007f19c` | `8007f19c` → `8007f19c` | `8007f19c` → `8007f19c` | `8007f19c` → `8007f19c` |
+| stack used | 13 480 of 16 384 → 7 654 of 12 288 | 13 784 of 16 384 → 7 960 of 12 288 | 13 480 → 7 654 | 13 784 → 7 960 |
+| free Chip RAM in play | 403 784 → 418 232 | 213 688 → 228 136 | 1 213 392 → 1 213 392 | 1 210 296 → 1 210 296 |
+| largest block in play | 396 256 → 398 936 | 153 320 → 163 216 | 1 211 016 → 1 211 016 | 1 208 272 → 1 208 272 |
+| free Chip RAM with the loader open | 351 000 → 365 448 | 153 744 → 168 192 | 1 135 520 → 1 135 520 | 1 128 176 → 1 128 176 |
+| calm, skipped fields | 121 → 123 | 128 → 131 | 0 → 0 | 0 → 0 |
+| bloom, skipped fields | 506 → 510 | 510 → 507 | 0 → 0 | 0 → 0 |
+| petals, skipped fields | 229 → 224 | 230 → 227 | 0 → 0 | 0 → 0 |
+| season change, skipped fields | 946 → 947 | 964 → 967 | 82 → 82 | 82 → 82 |
+
+With Q, N and then D during the game the peak is the same; with the card shown 8 648 bytes of Chip RAM fewer, until it has gone. The four phases together skip 1 802 → 1 804 fields with the Kickstart and 1 832 → 1 832 with AROS: the bloom and the petals with the Kickstart move by 4 and 5 in opposite directions. Copperline is deterministic, the same build gives the same counts; on `bbfdf73` the same commits moved 8 fields from the petals to the calm with AROS, neither from the stack (the same with 16 KB) nor from the blocks of `HiraHira.dat`: the layout of the code, as the 16–18 fields of the first round.
+
+From the floppies, both disks, the picture shown, main `15e3e0c` → this branch: stock A1200 with the Kickstart 35.2 → 33.3 s, 68030 with the Kickstart 28.1 → 26.3 s, stock A1200 with AROS 36.9 → 36.7 s, 68030 with AROS 26.9 → 26.9 s; before the first round (`c4471d8`) 35.7, 27.6, 36.0 and 27.6 s, when the stock A1200 with AROS had no room for the loader and painted alone. The sounds still start first, and the service ema still opens from the floppy on the stock A1200 (177 968 bytes of Chip RAM free with it, 163 520 on main). Free Chip RAM in play from the floppies on the stock A1200: 407 424 → 421 872 with the Kickstart, 194 408 → 208 856 with AROS.
+
+Not tried: the question with the service ema open, and the 12 KB on a real machine with its own resident commands and patches; with less than 12 KB the game says so and stops, as before.
+
 **What remains**, besides steps 5–8:
 
 - the corrected step 1: llc in CI and the two fingerprint gates;
