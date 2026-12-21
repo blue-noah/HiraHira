@@ -21,7 +21,7 @@
 use super::{
     BACK, BACK_BYTES, BOB_CLASSES, BOB_FRAMES, CHANNELS, COMMON, Common, ENSO, Estimate, FLIGHTS,
     FOG_OF_CLASS, FRONT, FRONTS, Flight, HEAD, HEIGHT, Hooks, LIST_WORDS, Layout, Light, Mark, PER_CHANNEL,
-    PLANE, RIM, ROW, SEASONS, Season, Shape, Storm, TOP, WASHI, WIDTH, assign, build, control, entry,
+    PLANE, RIM, ROW, SEASONS, Season, Storm, TOP, WASHI, WIDTH, assign, build_into, control, entry,
     stamp_row, status, status_lefts, status_width,
 };
 use crate::assets::LOADER_OFFSET;
@@ -244,18 +244,8 @@ impl State {
             addr_of_mut!((*state).intuition).write(intuition);
             // The rest of the section is numbers, valid cleared; it is read in place in `start`.
             addr_of_mut!((*state).common.bytes).write(&[]);
-            addr_of_mut!((*state).season).write(Season {
-                bytes: &[],
-                bobs: [[Shape::default(); BOB_FRAMES]; BOB_CLASSES],
-                sprites: [[Shape::default(); super::SPRITE_FRAMES]; super::SPRITE_CLASSES],
-                stamps: [[Shape::default(); super::STAMP_TURNS]; super::STAMP_SIZES],
-            });
-            addr_of_mut!((*state).layout).write(Layout {
-                sprites: 0,
-                constants: (0, 0),
-                lines: [0; HEIGHT],
-                words: 0,
-            });
+            // The season's shapes and the layout are numbers, valid cleared.
+            addr_of_mut!((*state).season.bytes).write(&[]);
             addr_of_mut!((*state).hooks).write(None);
             addr_of_mut!((*state).storm.flights).write([None; FLIGHTS]);
             addr_of_mut!((*state).estimate).write(Estimate::default());
@@ -347,14 +337,12 @@ impl State {
             if !self.common.read(core::slice::from_raw_parts(self.common_memory, common_size)) {
                 return false;
             }
-            let Some(season) = Season::parse(core::slice::from_raw_parts(self.season_memory, season_size))
-            else {
+            if !self.season.read(core::slice::from_raw_parts(self.season_memory, season_size)) {
                 return false;
-            };
-            self.season = season;
+            }
             self.palette.fill(&self.season);
         }
-        self.storm = Storm::new(&self.common, 0x5EED_0000 ^ self.blanks);
+        self.storm.reset(&self.common, 0x5EED_0000 ^ self.blanks);
         if !self.make_bobs() {
             return false;
         }
@@ -412,10 +400,11 @@ impl State {
     fn make_list(&mut self) {
         let chains: [u32; CHANNELS] = core::array::from_fn(|channel| self.chain(channel, 0) as u32);
         let list = self.list.cast::<u16>();
-        self.layout = build(0, &chains, |at, word| {
+        let put = |at: usize, word| {
             // SAFETY: our list, LIST_WORDS words long.
             unsafe { list.add(at).write_volatile(word) };
-        });
+        };
+        build_into(0, &chains, put, &mut self.layout);
         self.recolour();
     }
 

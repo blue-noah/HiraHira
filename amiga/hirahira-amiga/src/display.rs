@@ -280,6 +280,7 @@ impl Display {
     /// # Errors
     ///
     /// [`Problem`] if AGA is missing or the screen does not open; whatever had opened is closed.
+    #[inline(never)]
     #[optimize(size)]
     pub fn open(
         gfx: Graphics,

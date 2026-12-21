@@ -8,7 +8,8 @@
 //! ([`crate::loader`]).
 //!
 //! The Makefile writes `HiraHira.dat`, lining up the loader's file and then, for each season,
-//! from spring to winter, the painting, the flower sheet and the flowers for the sprites. Their
+//! from spring to winter, the painting, the flower sheet and the flowers for the sprites, each
+//! season from a block of 512 bytes ([`season_offset`]). Their
 //! sizes are read here at compile time, from the same files: the bytes do not go into the
 //! executable. So is the fingerprint of each season's flowers for the sprites ([`banks_print`]):
 //! the extras of the second disk name the one their sway frames were made for
@@ -91,14 +92,20 @@ pub const fn season_bytes(season: usize) -> u32 {
 /// its sections are read just before the first season, without moving the floppy's head far.
 pub const LOADER_OFFSET: u32 = 0;
 
-/// Where season `season` starts in `HiraHira.dat`: after the loader's file.
+/// The filesystem's block: with Kickstart 3.1 a read that starts on one goes straight into the
+/// game's memory, one that does not goes through the filesystem's buffers, and from the floppy
+/// the first season took 1.6 s longer.
+const BLOCK: u32 = 512;
+
+/// Where season `season` starts in `HiraHira.dat`: after the loader's file, each season on a
+/// block ([`BLOCK`]), as the Makefile pads them.
 #[must_use]
 pub const fn season_offset(season: usize) -> u32 {
     #[allow(clippy::cast_possible_truncation, reason = "25 KB")]
-    let mut offset = LOADER_OFFSET + size!("loader.hhl");
+    let mut offset = (LOADER_OFFSET + size!("loader.hhl")).next_multiple_of(BLOCK);
     let mut before = 0;
     while before < season % 4 {
-        offset += season_bytes(before);
+        offset = (offset + season_bytes(before)).next_multiple_of(BLOCK);
         before += 1;
     }
     offset
@@ -107,6 +114,16 @@ pub const fn season_offset(season: usize) -> u32 {
 /// Where the words and figures of the service ema ([`crate::service`]) start in `HiraHira.dat`:
 /// after the four seasons.
 pub const SERVICE_OFFSET: u32 = season_offset(3) + season_bytes(3);
+
+// Each season on a block, after the one before it.
+const _: () = {
+    let mut season = 0;
+    while season < 4 {
+        assert!(season_offset(season).is_multiple_of(BLOCK));
+        assert!(season == 0 || season_offset(season) >= season_offset(season - 1) + season_bytes(season - 1));
+        season += 1;
+    }
+};
 
 /// The bytes of the words and figures of the service ema.
 #[allow(clippy::cast_possible_truncation, reason = "8 KB")]
