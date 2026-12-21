@@ -10,6 +10,7 @@ use hirahira_garden::Sound;
 use crate::ambience::Nature;
 use crate::cue::Cue;
 use crate::music::Music as Composer;
+use crate::notes::frequency;
 use crate::season::SeasonSound;
 use crate::synth::Synth;
 use crate::voice::{Envelope, Note, Timbre, Voice};
@@ -187,13 +188,6 @@ pub fn theme_wind(seconds: f32, step: f32) -> Vec<(u32, Vec<Tone>)> {
         time += 5.0 + 4.0 * share;
     }
     heard
-}
-
-/// The frequency of MIDI note `note`.
-fn frequency(note: i32) -> f32 {
-    #[allow(clippy::cast_precision_loss, reason = "audible notes are small")]
-    let semitones = (note - 69) as f32;
-    440.0 * (semitones / 12.0).exp2()
 }
 
 /// A beat of the composer: the chord's three MIDI notes if the beat begins one, and the melody's
