@@ -3,6 +3,8 @@
 //! timbre of the season the game will start in: a few plucked notes, a breathy bamboo flute, a low
 //! drone. Nothing repeats: every wait and every pitch comes from a seed.
 
+use hirahira_core::Random;
+
 use crate::notes::frequency;
 use crate::season::SeasonSound;
 use crate::voice::{Envelope, Note, Timbre};
@@ -51,7 +53,7 @@ const DRONE_CHORDS: [usize; 4] = [0, 2, 0, 3];
 /// Decides when the pond sounds, and what.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Pond {
-    random: u32,
+    random: Random,
     until_swell: f32,
     until_koi: f32,
     until_drop: f32,
@@ -69,7 +71,7 @@ impl Pond {
     /// follow a little later.
     pub(crate) fn new(seed: u32) -> Self {
         let mut pond = Self {
-            random: seed | 1,
+            random: Random::new(seed | 1),
             until_swell: 0.0,
             until_koi: 0.0,
             until_drop: 0.0,
@@ -178,7 +180,7 @@ impl Pond {
     /// and now and then a grace note a degree away.
     fn pluck(&mut self, sound: SeasonSound) -> (Note, Option<Note>) {
         let (low, high) = sound.melody_range;
-        let step = i32::try_from(self.next() % 5).unwrap_or(2) - 2;
+        let step = i32::try_from(self.random.next_u32() % 5).unwrap_or(2) - 2;
         let degree = self.degree.map_or(i32::midpoint(low, high), |degree| (degree + step).clamp(low, high));
         self.degree = Some(degree);
         let voicing = sound.melody;
@@ -191,7 +193,7 @@ impl Pond {
             envelope,
             delay: 0.0,
         };
-        let grace = (self.next() % 256 < GRACE_CHANCE).then(|| {
+        let grace = (self.random.next_u32() % 256 < GRACE_CHANCE).then(|| {
             let degree = if degree < high { degree + 1 } else { degree - 1 };
             Note {
                 frequency: frequency(sound.key.degree(degree)),
@@ -205,7 +207,7 @@ impl Pond {
 
     /// A long breathed note of the bamboo flute, on a degree the season's key rests on.
     fn flute(&mut self, sound: SeasonSound) -> Note {
-        let degree = FLUTE_DEGREES[usize::try_from(self.next() % 4).unwrap_or(0)];
+        let degree = FLUTE_DEGREES[usize::try_from(self.random.next_u32() % 4).unwrap_or(0)];
         Note {
             timbre: Timbre::Breath,
             frequency: frequency(sound.key.degree(degree)),
@@ -230,16 +232,9 @@ impl Pond {
         })
     }
 
-    fn next(&mut self) -> u32 {
-        self.random ^= self.random << 13;
-        self.random ^= self.random >> 17;
-        self.random ^= self.random << 5;
-        self.random
-    }
-
     /// A number between `range.0` and `range.1`.
     fn between(&mut self, range: (f32, f32)) -> f32 {
-        let unit = f32::from(u16::try_from(self.next() >> 16).unwrap_or(0)) / 65_535.0;
+        let unit = f32::from(u16::try_from(self.random.next_u32() >> 16).unwrap_or(0)) / 65_535.0;
         range.0 + (range.1 - range.0) * unit
     }
 }

@@ -1,6 +1,6 @@
 //! Petals and sparkles: decorations that live a few seconds and do not touch the game.
 
-use hirahira_core::{Cell, Position, Variety};
+use hirahira_core::{Cell, Position, Random, Variety};
 
 use crate::motion::{between, breath, flutter, sway};
 use crate::scene::{Bloom, Image, Sprite, Tint};
@@ -110,12 +110,12 @@ const SPARKLE_LIFE: u16 = 24;
 pub(crate) struct Particles {
     items: Vec<Particle>,
     flights: Vec<Flight>,
-    random: u32,
+    random: Random,
 }
 
 impl Default for Particles {
     fn default() -> Self {
-        Self { items: Vec::new(), flights: Vec::new(), random: 0x2545_F491 }
+        Self { items: Vec::new(), flights: Vec::new(), random: Random::new(0x2545_F491) }
     }
 }
 
@@ -142,7 +142,7 @@ impl Particles {
             previous: false,
         });
         for _ in 0..PETALS_PER_CELL {
-            let shape = u8::try_from(self.next() % PETAL_SHAPES).unwrap_or(0);
+            let shape = u8::try_from(self.random.next_u32() % PETAL_SHAPES).unwrap_or(0);
             let petal = Particle {
                 image: Image::Petal(shape, tint),
                 x: x + self.between(-0.3, 0.3),
@@ -178,7 +178,7 @@ impl Particles {
     /// A blossom of the ending season, centred at (x, y), lets a petal go in the wind that
     /// transforms it: smaller and slower than those of the gust.
     pub(crate) fn shed(&mut self, blossom: Variety, x: f32, y: f32) {
-        let shape = u8::try_from(self.next() % PETAL_SHAPES).unwrap_or(0);
+        let shape = u8::try_from(self.random.next_u32() % PETAL_SHAPES).unwrap_or(0);
         let petal = Particle {
             image: Image::Petal(shape, Tint::Blossom(blossom)),
             x: x + self.between(-0.2, 0.2),
@@ -234,15 +234,8 @@ impl Particles {
     /// A number between `low` and `high`: the petals' randomness is purely aesthetic, separate from the
     /// game's.
     fn between(&mut self, low: f32, high: f32) -> f32 {
-        let unit = f32::from(u16::try_from(self.next() >> 16).unwrap_or(0)) / 65_536.0;
+        let unit = f32::from(u16::try_from(self.random.next_u32() >> 16).unwrap_or(0)) / 65_536.0;
         low + (high - low) * unit
-    }
-
-    fn next(&mut self) -> u32 {
-        self.random ^= self.random << 13;
-        self.random ^= self.random >> 17;
-        self.random ^= self.random << 5;
-        self.random
     }
 }
 
