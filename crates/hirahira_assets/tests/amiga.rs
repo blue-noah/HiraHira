@@ -1,5 +1,5 @@
 //! `hirahira-assets amiga`, on synthetic paintings and masters: reads back the written `.hhp`
-//! paintings, `.hhs` sheets and planes, with the game's decoder.
+//! paintings, `.hhs` sheets, `.hhc` cells and planes, with the game's decoder.
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -148,6 +148,28 @@ fn sheet(build: &Path, name: &str) -> ((usize, usize), (usize, usize), Vec<u8>) 
     (cell, grid, pixels)
 }
 
+/// Checks that the `.hhc` of `name` holds the 37 cells the game draws of the sheet `pixels`, 280
+/// wide: the places column by column, then the frost, each on its palette of 16, two pixels a byte.
+fn cells_read_back(build: &Path, name: &str, pixels: &[u8]) {
+    let file = std::fs::read(build.join(format!("{name}.hhc"))).unwrap();
+    assert_eq!((&file[..4], word(&file, 4), word(&file, 14)), (&b"HHCL"[..], 1, 0));
+    let (cell, cells, colours) = ((word(&file, 6), word(&file, 8)), word(&file, 10), word(&file, 12));
+    assert_eq!((cell, cells, colours), ((40, 40), 37, 16));
+    assert_eq!(file.len(), 20 + long(&file, 16));
+    let mut bytes = vec![0; cells * (colours + 20 * 40)];
+    assert_eq!(unpack::unpack(&file[20..], &mut bytes), Some(bytes.len()));
+    let order = (0..6).flat_map(|column| (0..6).map(move |row| (column, row))).chain([(6, 3)]);
+    for ((column, row), packed) in order.zip(bytes.chunks(colours + 20 * 40)) {
+        let (palette, nibbles) = packed.split_at(colours);
+        for at in 0..40 * 40 {
+            let byte = nibbles[at / 2];
+            let slot = if at % 2 == 0 { byte >> 4 } else { byte & 15 };
+            let expected = pixels[(row * 40 + at / 40) * 280 + column * 40 + at % 40];
+            assert_eq!(palette[usize::from(slot)], expected, "cell ({column}, {row}), pixel {at}");
+        }
+    }
+}
+
 /// A point of the painting between the kakejiku and the ema, below the ema: light with the crop
 /// in the centre, the left colour with the crop all the way to the left.
 const BETWEEN: (i16, i16) = (440, 300);
@@ -231,7 +253,7 @@ fn the_amiga_command_writes_paintings_blossoms_sprites_digits_and_fonts_that_rea
         .filter(|name| name != "cells")
         .collect();
     written.sort();
-    assert_eq!(written.len(), 2 + 4 + 4 + 2 + 2 * 2 + 1 + 1 + 1 + 1, "{written:?}");
+    assert_eq!(written.len(), 2 + 4 + 4 + 4 + 2 + 2 * 2 + 1 + 1 + 1 + 1, "{written:?}");
     let service = std::fs::read(build.join("service.hhe")).unwrap();
     assert_eq!(&service[..6], b"HHSE\0\x01", "the words of the service ema");
     let cells: Vec<String> = seasons().iter().map(|season| format!("cells/blossoms-{season}.png")).collect();
@@ -266,6 +288,7 @@ fn the_amiga_command_writes_paintings_blossoms_sprites_digits_and_fonts_that_rea
     for season in seasons() {
         let (cell, grid, pixels) = sheet(&build, &format!("blossoms-{season}"));
         assert_eq!((cell, grid), ((40, 40), (7, 6)));
+        cells_read_back(&build, &format!("blossoms-{season}"), &pixels);
         let row = 280;
         assert!(pixels[20 * row + 20] < 24, "the centre of the first cell is full, on colours 0–23");
         assert_eq!(pixels[0], 0xFF, "the corner is transparent");
