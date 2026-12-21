@@ -6,7 +6,7 @@
 #                       repository, about 1.3 GB) and writes their fingerprint in
 #                       assets/art/amiga/masters.sha256; needs the GPU
 #   assets.sh build     from the masters and the paintings, the Amiga assets in assets/build/amiga and
-#                       the desktop backgrounds in assets/build; FROST=simple picks the simple frost
+#                       the desktop backgrounds in assets/build
 #   assets.sh check     redoes everything in a temporary folder and says which generated files no
 #                       longer match rigs, paintings and code; exits with 1 if something changed
 #
@@ -17,7 +17,6 @@ set -euo pipefail
 root=${0:A:h:h}
 cd $root
 art=assets/art/amiga
-frost=(--frost ${FROST:-retouched})
 
 # The fingerprint of the masters in folder $1: one line per file, in order.
 fingerprint() {
@@ -33,7 +32,7 @@ draw() {
 # The assets from art folder $1 into folders $2 (Amiga) and $3 (desktop).
 export_assets() {
   print "writing the Amiga assets in $2"
-  cargo run --release -q -p hirahira_assets -- amiga $1 $2 $frost
+  cargo run --release -q -p hirahira_assets -- amiga $1 $2
   print "writing the desktop backgrounds in $3"
   cargo run --release -q -p hirahira_assets -- $1 $3
 }

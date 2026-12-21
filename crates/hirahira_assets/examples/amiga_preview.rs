@@ -25,7 +25,7 @@ use hirahira_assets::amiga::blossoms::{BUD, Backing, COLUMNS, SHOWN};
 use hirahira_assets::amiga::colour::{Lab, Rgb, lab, oklab};
 use hirahira_assets::amiga::copper::row;
 use hirahira_assets::amiga::layout::{CELL_HEIGHT, CELL_WIDTH, FIELD, FLOWER, FLOWER_INSET, PREVIEWS, SCORE};
-use hirahira_assets::amiga::masters::{Frost, Masters};
+use hirahira_assets::amiga::masters::Masters;
 use hirahira_assets::amiga::{BLOSSOM_CELL, BLOSSOM_FILTER, seasons};
 use image::RgbImage;
 use image::imageops::{self, FilterType};
@@ -222,7 +222,7 @@ fn four_by_three(screen: &RgbImage) -> RgbImage {
 /// of the season, with the outline, taken from a sheet made on purpose.
 fn old_frost(art: &Path, colours: &[Lab]) -> Result<Vec<Option<u8>>> {
     let masters = Masters::open(&art.join("amiga").join("masters"))?;
-    let all = masters.shrink(BLOSSOM_CELL, BLOSSOM_FILTER, Frost::Retouched)?;
+    let all = masters.shrink(BLOSSOM_CELL, BLOSSOM_FILTER)?;
     let spring = &all[0].1;
     let cell = usize::from(BLOSSOM_CELL);
     let width = 6 * cell;

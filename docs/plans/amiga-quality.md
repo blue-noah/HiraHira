@@ -17,6 +17,8 @@ git checkout f6d0b4e -- assets/build/amiga-quality \
 
 and add `pub mod quality;` back to `crates/hirahira_assets/src/amiga/mod.rs`. The tools are those of that commit: the code they call may have moved on since.
 
+The simple frost (4.7, proposal 11) is retired too, never chosen: the retouched frost is the only one. Its rig, `FROST_SIMPLE` of the `amiga` example, and the `--frost simple` option are in the same commit `f6d0b4e`.
+
 **In short, before.**
 
 - The flower chain loses in all about **6–8 ΔE** on average against the ideal reference, a 40 cell reduced with Lanczos from the 640 master. About a third of this loss is intended: the outline and the simplified rigs.

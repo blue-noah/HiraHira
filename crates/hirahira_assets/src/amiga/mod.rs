@@ -69,7 +69,7 @@ use image::{ImageError, RgbImage};
 
 use self::blossoms::{Backing, Cells};
 use self::colour::{Lab, Rgb, lab, rgb_of};
-use self::masters::{Frost, Masters};
+use self::masters::Masters;
 use self::resample::Filter;
 
 /// The side of the flower cells: 40 pixels, the side of a flower in the field ([`layout::FLOWER`]).
@@ -108,52 +108,23 @@ pub fn seasons() -> Vec<String> {
 
 /// The filter the flower masters are reduced to the cell with: the exact area with a quarter of
 /// unsharp mask, the best in the measures of the quality campaign (`docs/plans/amiga-quality.md`).
-/// The frost has its own ([`Frost::filter`]).
 pub const BLOSSOM_FILTER: Filter = Filter::Sharpened(0.25);
 
-/// The options of the `amiga` command.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Options {
-    /// Which frost goes into the flower sheets.
-    pub frost: Frost,
-}
-
-impl Options {
-    /// The options from the arguments after the folders: nothing, or `--frost retouched` or
-    /// `--frost simple`.
-    ///
-    /// # Errors
-    ///
-    /// An unknown argument.
-    pub fn parse(arguments: &[String]) -> Result<Self, &'static str> {
-        match arguments {
-            [] => Ok(Self::default()),
-            [flag, name] if flag == "--frost" => {
-                Frost::named(name).map(|frost| Self { frost }).ok_or("--frost wants retouched or simple")
-            }
-            _ => Err("the only option is --frost retouched|simple"),
-        }
-    }
-}
+/// The filter the frost's master is reduced to the cell with: three-lobe Lanczos, which loses
+/// least on it before [`blossoms::retouch`] (`docs/plans/amiga-quality.md`).
+pub const FROST_FILTER: Filter = Filter::Lanczos3;
 
 /// The full-colour cells of each season from the masters `masters` (those of
 /// [`masters_folder`]), over the season's background `backings` (in the order of [`seasons`]),
-/// with the frost `frost`.
+/// with the retouched frost ([`blossoms::retouch`]).
 ///
 /// # Errors
 ///
 /// A master is missing or is not as it should be.
-pub fn blossom_cells(
-    masters: &Masters,
-    backings: &[Backing],
-    frost: Frost,
-) -> Result<Vec<(String, Cells)>, Error> {
-    let shrunk = masters.shrink(BLOSSOM_CELL, BLOSSOM_FILTER, frost)?;
+pub fn blossom_cells(masters: &Masters, backings: &[Backing]) -> Result<Vec<(String, Cells)>, Error> {
+    let shrunk = masters.shrink(BLOSSOM_CELL, BLOSSOM_FILTER)?;
     let frost_cell = shrunk.first().map(|(_, cells)| cells.frost()).unwrap_or_default();
-    let tones = match frost {
-        Frost::Retouched => blossoms::retouch(&frost_cell, BLOSSOM_CELL),
-        Frost::Simple => blossoms::plain_frost(&frost_cell),
-    };
+    let tones = blossoms::retouch(&frost_cell, BLOSSOM_CELL);
     Ok(shrunk
         .into_iter()
         .zip(backings)
@@ -240,13 +211,12 @@ pub fn paintings(art: &Path) -> Result<Vec<PathBuf>, Error> {
     Ok(paintings)
 }
 
-/// Reads paintings and masters from `art` and writes the Amiga assets in `out`, with the options
-/// `options`.
+/// Reads paintings and masters from `art` and writes the Amiga assets in `out`.
 ///
 /// # Errors
 ///
 /// A file is missing, does not decode or cannot be written.
-pub fn build(art: &Path, out: &Path, options: Options) -> Result<(), Error> {
+pub fn build(art: &Path, out: &Path) -> Result<(), Error> {
     std::fs::create_dir_all(out.join("cells")).map_err(|source| Error::Io(out.into(), source))?;
     // The reduced and veiled paintings, before the flowers: the veiled field is the flowers' background.
     let shifts = shifts(art)?;
@@ -269,7 +239,7 @@ pub fn build(art: &Path, out: &Path, options: Options) -> Result<(), Error> {
         })
         .collect();
     let masters = Masters::open(&masters_folder(art))?;
-    let cells = blossom_cells(&masters, &backings, options.frost)?;
+    let cells = blossom_cells(&masters, &backings)?;
     let sway = &masters.manifest.sway;
     let statics = statics(&cells);
     let mut sections = Vec::new();

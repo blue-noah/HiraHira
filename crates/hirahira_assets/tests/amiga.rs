@@ -52,7 +52,6 @@ fn masters(root: &Path) {
         }
     }
     master_tile(&folder.join("frost.png"), 40_000);
-    master_tile(&folder.join("frost-simple.png"), 50_000);
     std::fs::write(
         folder.join("masters.txt"),
         format!(
@@ -80,12 +79,12 @@ fn run(root: &Path, out: &str) -> Output {
     run_with(root, out, &[])
 }
 
-fn run_with(root: &Path, out: &str, options: &[&str]) -> Output {
+fn run_with(root: &Path, out: &str, extra: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_hirahira-assets"))
         .arg("amiga")
         .arg(root.join("art"))
         .arg(root.join(out))
-        .args(options)
+        .args(extra)
         .output()
         .unwrap()
 }
@@ -361,22 +360,10 @@ fn broken(name: &str, damage: impl FnOnce(&Path), expected: &[&str]) {
 }
 
 #[test]
-fn the_simple_frost_takes_the_place_of_the_retouched_one_only_when_chosen() {
-    let root = workspace("simple");
-    art(&root);
-    let output = run_with(&root, "simple", &["--frost", "simple"]);
-    assert!(output.status.success(), "{}", stderr(&output));
-    let output = run_with(&root, "retouched", &["--frost", "retouched"]);
-    assert!(output.status.success(), "{}", stderr(&output));
-    let (_, _, simple) = sheet(&root.join("simple"), "blossoms-spring");
-    let (_, _, retouched) = sheet(&root.join("retouched"), "blossoms-spring");
-    let frost = |pixels: &[u8]| pixels[(3 * 40 + 20) * 280 + 6 * 40 + 20];
-    assert!((21..24).contains(&frost(&simple)) && (21..24).contains(&frost(&retouched)));
-    assert_eq!(simple[20 * 280 + 20], retouched[20 * 280 + 20], "the flowers do not change");
-    let wrong = run_with(&root, "wrong", &["--frost", "fine"]);
-    assert!(!wrong.status.success() && stderr(&wrong).contains("--frost wants retouched or simple"));
-    let unknown = run_with(&root, "wrong", &["--other"]);
-    assert!(!unknown.status.success() && stderr(&unknown).contains("the only option is --frost"));
+fn an_argument_after_the_folders_prints_the_usage() {
+    let root = workspace("extra");
+    let output = run_with(&root, "build", &["--frost", "simple"]);
+    assert!(!output.status.success() && stderr(&output).contains("usage: hirahira-assets [amiga]"));
     std::fs::remove_dir_all(root).unwrap();
 }
 

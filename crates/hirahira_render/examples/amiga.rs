@@ -15,9 +15,7 @@
 //!     from frame 6, the open flower turned by each angle of [`SWAY`], with the rigs for the
 //!     Amiga: the fine shapes that get lost in small cells are simplified into rigs made on
 //!     purpose ([`small`]), which the desktop does not use;
-//!   - `frost.png`, the bud with frost (`Image::Frost`), the same in every season, and
-//!     `frost-simple.png`, the simple frost ([`FROST_SIMPLE`]), a proposal the game does not use
-//!     unless it is chosen.
+//!   - `frost.png`, the bud with frost (`Image::Frost`), the same in every season.
 //!
 //!   The tiles are 16-bit RGBA PNGs in linear light with premultiplied alpha: they are not meant
 //!   for an image viewer, they are read with `hirahira_assets::amiga::masters`. They are large,
@@ -38,30 +36,30 @@ use std::path::{Path, PathBuf};
 
 use hirahira_core::{PairKinds, Variety};
 use hirahira_game::{Background, Bloom, Image, Morph, Scene, Sprite};
-use hirahira_garden::{Blossom, Fill, Palette, Rgb, Rig, Season, Shape, Whorl};
-use hirahira_render::{Error, Gallery, Layout, Painting, Rigs};
+use hirahira_garden::{Blossom, Fill, Palette, Rig, Season, Shape, Whorl};
+use hirahira_render::{Error, Gallery, Layout, Painting};
 
 /// The side of an Amiga cell, on the hires screen.
-pub(crate) const CELL: u32 = 40;
+const CELL: u32 = 40;
 /// The pixels of the outline that `hirahira-assets` adds, on the right and below.
 const OUTLINE: u32 = 2;
 /// How large a flower is in the tile: a full flower takes 15/16 of the cell, here 36 pixels out
 /// of 40 instead of 37.5, so the two-pixel outline fits.
 #[allow(clippy::cast_precision_loss, reason = "small numbers")]
-pub(crate) const ROOM: f32 = (CELL - 2 * OUTLINE) as f32 / (CELL as f32 * 15.0 / 16.0);
+const ROOM: f32 = (CELL - 2 * OUTLINE) as f32 / (CELL as f32 * 15.0 / 16.0);
 /// The side of a master tile: thirty-two times the Amiga cell.
-pub(crate) const SIDE: u32 = 32 * CELL;
+const SIDE: u32 = 32 * CELL;
 /// How much larger it is drawn, before reducing: four samples per pixel, on top of the shader's
 /// soft edge.
-pub(crate) const SUPER: u32 = 2;
+const SUPER: u32 = 2;
 /// The version of the masters format, in `masters.txt`: `hirahira_assets` reads it. Version 2
 /// adds the sway frames after the first six.
 const MASTERS_VERSION: u32 = 2;
 /// The field rows where the centres of the two tiles of each snapshot sit, from the bottom.
-pub(crate) const ROWS: [f32; 2] = [3.0, 9.0];
+const ROWS: [f32; 2] = [3.0, 9.0];
 
 /// A painting of a single colour for every season.
-pub(crate) struct Plain(pub(crate) u8);
+struct Plain(u8);
 
 impl Gallery for Plain {
     type Error = Error;
@@ -74,13 +72,13 @@ impl Gallery for Plain {
 
 /// A frame: how open the flower is and how far it is turned.
 #[derive(Clone, Copy)]
-pub(crate) struct Frame {
-    pub(crate) open: f32,
-    pub(crate) turn: f32,
+struct Frame {
+    open: f32,
+    turn: f32,
 }
 
 /// The game's frames: open, open by 2/3 and by 1/3, bud, turned by 30° and by 60°.
-pub(crate) const FRAMES: [Frame; 6] = [
+const FRAMES: [Frame; 6] = [
     Frame { open: 1.0, turn: 0.0 },
     Frame { open: 2.0 / 3.0, turn: 0.0 },
     Frame { open: 1.0 / 3.0, turn: 0.0 },
@@ -95,24 +93,24 @@ pub(crate) const FRAMES: [Frame; 6] = [
 /// desktop: there the angle reaches about 26° either way. Steps of 3° while it only sways, a rim
 /// pixel each, up to 5° where it also leans; the bud has none. The measures are in
 /// `assets/build/amiga/README.md`.
-pub(crate) const SWAY: [i16; 12] = [-25, -20, -15, -10, -6, -3, 3, 6, 10, 15, 20, 25];
+const SWAY: [i16; 12] = [-25, -20, -15, -10, -6, -3, 3, 6, 10, 15, 20, 25];
 
 /// The frames of the masters: the game's six, then the sway frames.
-pub(crate) fn master_frames() -> impl Iterator<Item = Frame> {
+fn master_frames() -> impl Iterator<Item = Frame> {
     FRAMES.into_iter().chain(SWAY.map(|turn| Frame { open: 1.0, turn: f32::from(turn) }))
 }
 
 /// A tile to draw: the image, the frame and where it goes on the sheet.
 #[derive(Clone, Copy)]
-pub(crate) struct Tile {
-    pub(crate) image: Image,
-    pub(crate) frame: Frame,
-    pub(crate) column: u32,
-    pub(crate) row: u32,
+struct Tile {
+    image: Image,
+    frame: Frame,
+    column: u32,
+    row: u32,
 }
 
 /// A pixel in linear light with premultiplied alpha.
-pub(crate) type Linear = [f32; 4];
+type Linear = [f32; 4];
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let out = PathBuf::from(std::env::args().nth(1).ok_or("missing folder")?);
@@ -120,7 +118,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     masters(&out.join("masters"))
 }
 
-/// The masters of the flowers and of the frosts in `out`, with the `masters.txt` header.
+/// The masters of the flowers and of the frost in `out`, with the `masters.txt` header.
 fn masters(out: &Path) -> Result<(), Box<dyn std::error::Error>> {
     std::fs::create_dir_all(out)?;
     let window = window(SIDE * SUPER);
@@ -135,17 +133,14 @@ fn masters(out: &Path) -> Result<(), Box<dyn std::error::Error>> {
                 tiles.push(Tile { image: Image::Blossom(variety), frame, column, row });
             }
         }
-        let drawn = draw_linear(season, small, &tiles, window, (SIDE, SUPER), 1.0)?;
+        let drawn = draw_linear(season, &tiles, window, (SIDE, SUPER))?;
         for (tile, pixels) in tiles.iter().zip(&drawn) {
             save_master(&folder.join(format!("{}-{}.png", tile.row, tile.column)), pixels, SIDE)?;
         }
     }
     let season = Season::all().next().ok_or("no season")?;
-    let frost = draw_linear(season, small, &open, window, (SIDE, SUPER), 1.0)?;
+    let frost = draw_linear(season, &open, window, (SIDE, SUPER))?;
     save_master(&out.join("frost.png"), &frost[0], SIDE)?;
-    let simple = [Tile { image: Image::Blossom(Variety::First), ..open[0] }];
-    let simple = draw_linear(season, frost_simple, &simple, window, (SIDE, SUPER), 1.0)?;
-    save_master(&out.join("frost-simple.png"), &simple[0], SIDE)?;
     let sway: Vec<String> = SWAY.iter().map(ToString::to_string).collect();
     let manifest = format!(
         "# The masters of the Amiga flowers: the `amiga` example of `hirahira_render` draws them,\n\
@@ -188,7 +183,7 @@ fn save_master(path: &Path, pixels: &[Linear], side: u32) -> Result<(), Box<dyn 
 /// The smallest window in which the field is at least `drawn` pixels wide plus a margin, with the
 /// cell and the field's edges on whole pixels: so the tiles start on a pixel.
 #[allow(clippy::cast_precision_loss, reason = "small numbers")]
-pub(crate) fn window(drawn: u32) -> (u32, u32) {
+fn window(drawn: u32) -> (u32, u32) {
     let need = drawn as f32 / 5.5;
     for height in 2000..8000 {
         let width = height * 3 / 4;
@@ -201,28 +196,25 @@ pub(crate) fn window(drawn: u32) -> (u32, u32) {
     (5000, 6200)
 }
 
-/// The season's tiles `tiles`, drawn with the rigs `rigs`, two per snapshot, in tiles of `side`
-/// pixels drawn `factor` times larger and squeezed by `squeeze` horizontally before turning them:
-/// linear light with premultiplied alpha.
+/// The season's tiles `tiles`, drawn with the Amiga's rigs ([`small`]), two per snapshot, in tiles
+/// of `side` pixels drawn `factor` times larger: linear light with premultiplied alpha.
 #[allow(
     clippy::cast_possible_truncation,
     clippy::cast_sign_loss,
     clippy::cast_precision_loss,
     reason = "inside the window"
 )]
-pub(crate) fn draw_linear(
+fn draw_linear(
     season: Season,
-    rigs: Rigs,
     tiles: &[Tile],
     (width, height): (u32, u32),
     (side, factor): (u32, u32),
-    squeeze: f32,
 ) -> Result<Vec<Vec<Linear>>, Box<dyn std::error::Error>> {
     let drawn_side = side * factor;
     let layout = Layout::new(width, height);
     let shot = |sprites: Vec<Sprite>, shade: u8| {
         hirahira_render::snapshot_in(
-            (&Plain(shade), rigs),
+            (&Plain(shade), small),
             &scene(season, sprites),
             (None, None, None),
             width,
@@ -237,7 +229,7 @@ pub(crate) fn draw_linear(
             .iter()
             .zip(ROWS)
             .map(|(tile, row)| Sprite {
-                scale_x: scale * squeeze,
+                scale_x: scale,
                 scale_y: scale,
                 rotation: -tile.frame.turn.to_radians(),
                 bloom: Bloom { open: tile.frame.open, ..Bloom::OPEN },
@@ -293,12 +285,12 @@ fn supersample(big: &[Linear], side: u32, factor: u32) -> Vec<Linear> {
 }
 
 /// An sRGB channel from 0 to 1 in linear light.
-pub(crate) fn to_linear(value: f32) -> f32 {
+fn to_linear(value: f32) -> f32 {
     if value <= 0.040_45 { value / 12.92 } else { ((value + 0.055) / 1.055).powf(2.4) }
 }
 
 /// The colour and the alpha of a pixel drawn over two different backgrounds: `f = a·c + (1 − a)·b`.
-pub(crate) fn unmix(black: &[u8], white: &[u8], under_black: &[u8], under_white: &[u8]) -> [u8; 4] {
+fn unmix(black: &[u8], white: &[u8], under_black: &[u8], under_white: &[u8]) -> [u8; 4] {
     let value = |bytes: &[u8], channel: usize| f32::from(bytes[channel]) / 255.0;
     let (mut spread, mut seen) = (0.0, 0.0);
     for channel in 0..3 {
@@ -321,7 +313,7 @@ fn to_byte(value: f32) -> u8 {
 
 /// The season's scene, with white light: on the Amiga the flowers have the same colours in every
 /// season.
-pub(crate) fn scene(season: Season, sprites: Vec<Sprite>) -> Scene {
+fn scene(season: Season, sprites: Vec<Sprite>) -> Scene {
     Scene {
         background: Background { season, previous: season, mix: 1.0, tint: [1.0; 3] },
         sprites,
@@ -336,7 +328,7 @@ pub(crate) fn scene(season: Season, sprites: Vec<Sprite>) -> Scene {
 
 /// The flowers' rigs for the Amiga's small cells: the catalogue's, except the flowers with fine
 /// shapes that get lost at that size, simplified with the same colours.
-pub(crate) fn small(blossom: Blossom) -> &'static Rig {
+fn small(blossom: Blossom) -> &'static Rig {
     match blossom.flower().name {
         "asebi" => &ASEBI,
         "fuji" => &FUJI,
@@ -485,39 +477,3 @@ static RYU_NO_TAMA: Rig = Rig {
         dot([-0.14, -0.2], 0.1, RYU_GLINT),
     ],
 };
-
-/// The Amiga's ice tones (`hirahira_assets::amiga::palette::ICE`), lightest first.
-const ICE: [Rgb; 3] = [[236, 244, 250], [176, 204, 228], [88, 112, 140]];
-/// The white of the crystals.
-const SNOW: Rgb = [255, 255, 255];
-const fn flat(colour: Rgb) -> Palette {
-    Palette { base: colour, middle: colour, tip: colour }
-}
-
-/// A simpler frost, which reduces well to a 40-pixel cell: a closed bud pointing up between two
-/// petals, the left one in the light and white with frost, the right one in shadow with the ball
-/// of ice, and one large crystal. Four flat tones, the three of the Amiga's ice and white, without
-/// brush strokes or edge: every part is smooth (`Fill::Plain`). Apart from the tips of the
-/// crystal, no part is narrower than 0.22 flower units, that is 4 pixels in the cell. The game
-/// uses it only if it is chosen (`hirahira-assets amiga --frost simple`): it is a proposal to
-/// compare with `FROST`.
-pub(crate) const FROST_SIMPLE: Rig = Rig {
-    palette: Palette { base: ICE[2], middle: ICE[1], tip: ICE[0] },
-    whorls: &[
-        // The ball of ice at the base, in shadow.
-        Whorl::single(Shape::Dot, [0.0, -0.5], 0.0, 0.6, 1.0, Fill::Plain(flat(ICE[2]))),
-        // The closed bud, in the middle tone: its tip shows between the two petals.
-        Whorl::single(Shape::Pointed, [0.0, -0.5], 0.0, 1.46, 0.66, Fill::Plain(flat(ICE[1]))),
-        // The right petal, in shadow.
-        Whorl::single(Shape::Scale, [0.12, -0.86], 0.06, 1.3, 0.66, Fill::Plain(flat(ICE[2]))),
-        // The left petal, in the light, white with frost.
-        Whorl::single(Shape::Scale, [-0.12, -0.86], -0.06, 1.3, 0.66, Fill::Plain(flat(ICE[0]))),
-        // A single crystal, large, on the petal in shadow.
-        Whorl::single(Shape::Star, [0.4, -0.32], 0.0, 0.4, 1.0, Fill::Plain(flat(SNOW))),
-    ],
-};
-
-/// The simple frost's rig in place of every flower: so the renderer draws it like a flower.
-pub(crate) const fn frost_simple(_: Blossom) -> &'static Rig {
-    &FROST_SIMPLE
-}

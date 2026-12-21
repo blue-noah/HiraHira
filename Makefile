@@ -1,7 +1,7 @@
 # HiraHira's generated assets (ADR 0007, assets/build/amiga/README.md). Everything runs locally.
 #
 #   make assets        redoes in order the full-quality masters, the reductions and the Amiga files,
-#                      and the desktop backgrounds; FROST=simple picks the simple frost
+#                      and the desktop backgrounds
 #   make masters       only the flower masters, with their fingerprint (needs the GPU)
 #   make amiga-assets  only the assets, from the masters that are there
 #   make assets-check  redoes everything in a temporary folder and says which generated files no
