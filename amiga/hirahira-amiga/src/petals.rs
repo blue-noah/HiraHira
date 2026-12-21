@@ -125,7 +125,45 @@ fn draw<const H: usize>(strip: &mut Strip<4, H>, frame: usize, column: usize, li
     let Some(rows) = strip.lines.get_mut(line..end) else {
         return;
     };
-    for (row, &[low, high]) in rows.iter_mut().zip(&PLANES[frame]) {
+    put_rows(rows, &PLANES[frame], word, shift);
+}
+
+/// Puts the rows `drawing`, planes 0 and 1, into `rows` from word `word`, shifted right by
+/// `shift` pixels, only where they have their pixels. On the Amiga in assembler (`call.s`): on the
+/// stock A1200 LLVM's loop, which kept its counter on the stack, was the largest part of the
+/// petals' sprites.
+#[cfg(target_arch = "m68k")]
+fn put_rows(rows: &mut [[[u16; 4]; 4]], drawing: &[[u16; 2]], word: usize, shift: usize) {
+    if word >= 4 {
+        return;
+    }
+    let count = u32::try_from(rows.len().min(drawing.len())).unwrap_or(0);
+    // The plane's last word: the long word written from there would reach into the next plane.
+    let clip = if word == 3 { 0xFFFF_0000 } else { u32::MAX };
+    #[allow(clippy::cast_possible_truncation, reason = "a shift below 16")]
+    // SAFETY: `count` rows of both, and the long words written stay inside each row of 4 planes:
+    // from word 3 the second half is written as it was.
+    unsafe {
+        hirahira_petal(
+            rows.as_mut_ptr().cast::<u16>().add(word),
+            drawing.as_ptr().cast(),
+            count,
+            shift as u32,
+            clip,
+        );
+    }
+}
+
+#[cfg(target_arch = "m68k")]
+unsafe extern "C" {
+    /// [`put_rows`] in assembler.
+    fn hirahira_petal(rows: *mut u16, drawing: *const u16, count: u32, shift: u32, clip: u32);
+}
+
+/// The same in Rust, on the Mac: what the assembler must do.
+#[cfg(not(target_arch = "m68k"))]
+fn put_rows(rows: &mut [[[u16; 4]; 4]], drawing: &[[u16; 2]], word: usize, shift: usize) {
+    for (row, &[low, high]) in rows.iter_mut().zip(drawing) {
         let mask = (u32::from(low | high) << 16) >> shift;
         let [plane_0, plane_1, ..] = row;
         put(plane_0, word, (u32::from(low) << 16) >> shift, mask);
@@ -134,6 +172,7 @@ fn draw<const H: usize>(strip: &mut Strip<4, H>, frame: usize, column: usize, li
 }
 
 /// Puts the 32 bits `bits` into `words` from word `at`, only where `mask` has its bits.
+#[cfg(not(target_arch = "m68k"))]
 #[allow(clippy::cast_possible_truncation, reason = "the two halves of a long word")]
 #[inline]
 fn put(words: &mut [u16; 4], at: usize, bits: u32, mask: u32) {

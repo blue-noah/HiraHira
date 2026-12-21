@@ -23,9 +23,10 @@ use crate::assets;
 use crate::blitter::{self, Blit, Buffers, Cookie, Image, Source, Spot, Square, Surface};
 use crate::bloom;
 use crate::controls::{Controls, Frames, Joystick, Pace};
-use crate::copper::{self, Colour, Program};
+use crate::copper::{self, Program};
+use crate::copper::{Group, Words};
 use crate::debug::{self as overlay, Mode, Overlay, PARTS, Part as Cost, Sample, State};
-use crate::display::{self, CHANNELS, Chains, Display, PAIR, PETALS, Palette};
+use crate::display::{self, CHANNELS, Chains, Display, PAIR, PETALS, Palette, Recolour};
 use crate::field::{self, CELL_PIXELS, CELL_WORDS, COLUMNS, GAME_CELLS, SIDE, Stack, Wind};
 use crate::formats::{Banks, Cells, FIXED, Metrics, Painting, Sheet};
 use crate::fubuki::{self, Fubuki, Veil};
@@ -1011,19 +1012,17 @@ impl Colours {
     }
 
     /// In the program, the colours that only the copper loads: the bloom, the sprite banks and, if
-    /// `flowers`, those of the flowers.
-    fn copper_colours(&mut self, flowers: bool) {
+    /// `flowers`, those of the flowers; with `words`, in that list too.
+    fn copper_colours(&mut self, flowers: bool, words: Option<Words>) {
         let light = Veil::new(self.veil, self.level);
-        for index in copper::BLOOM_FIRST..copper::BLOOM_FIRST + copper::BLOOM_COUNT {
-            self.program.set(Colour::Screen(index), light.apply(self.screen[index]));
-        }
-        for (offset, rgb) in self.sprites.iter().enumerate() {
-            self.program.set(Colour::Screen(copper::SPRITE_FIRST + offset), light.apply(*rgb));
-        }
-        // The flower banks change only with the painting and the light, which rewrite the whole list.
-        for (offset, rgb) in self.flowers.iter().enumerate().filter(|_| flowers) {
-            self.program.set(Colour::Screen(copper::FLOWER_FIRST + offset), light.apply(*rgb));
-        }
+        // The flower banks change only with the painting and the light, which rewrite all the colours.
+        self.program.light_screen(
+            &self.screen,
+            &self.sprites,
+            flowers.then_some(&self.flowers),
+            light,
+            words,
+        );
     }
 }
 
@@ -1867,7 +1866,7 @@ impl World {
         // set up for the loader, the screen opened last.
         self.colours.veil = fubuki::WASHI[self.shown % 4];
         self.colours.level = 0;
-        self.colours.palette.fill(&[[0; 3]; display::COLOURS], 0, self.colours.veil);
+        self.colours.palette.fill(&[], 0, self.colours.veil);
         self.build_digits();
         memory_report(b"chip free before the screen %ld, largest %ld\n\0");
         // The display stays where `Display::open` wrote it, in its `Result`: moved out, its
@@ -1910,7 +1909,7 @@ impl World {
         memory_report(b"chip free with the screen and the loader %ld, largest %ld\n\0");
         // `Display::open` has made the copper program with black colours: now the season's, at
         // level 0, all the washi.
-        self.load_colours();
+        self.load_colours(None);
         self.colours.dirty = true;
         self.stats.copper_wrong = display.copper_mismatches(&self.colours.program);
         self.paint(display, fubuki.as_mut());
@@ -2632,37 +2631,40 @@ impl World {
         }
     }
 
-    /// Puts the colours, at the fade's light, into the copper program and into the palette.
-    fn load_colours(&mut self) {
+    /// Puts the colours, at the fade's light, into the copper program and into the palette; with
+    /// `list`, into that list too.
+    fn load_colours(&mut self, list: Option<Words>) {
         let Some(painting) = Painting::parse(self.loader.head()) else {
             return;
         };
         let colours = &mut self.colours;
         let level = colours.level;
-        let mut all = [[0_u8; 3]; display::COLOURS];
+        // The fixed colours, the bloom and the two groups of the painting: the rest is black.
+        let mut all = [[0_u8; 3]; copper::PAINTING_FIRST + 2 * copper::GROUP];
         for (slot, rgb) in all.iter_mut().zip(&colours.screen) {
             *slot = *rgb;
         }
         // The painting's colours as the living colours show them, at the levels they have now,
-        // so that the fade multiplies the animated value (ADR 0037).
-        let breathing = |set| {
-            crate::living::colours(set)
-                .unwrap_or_else(|| core::array::from_fn(|index| painting.colour(set, index)))
-        };
+        // so that the fade multiplies the animated value (ADR 0037); without them as painted.
+        let painted =
+            |set| -> [Rgb; copper::GROUP] { core::array::from_fn(|index| painting.colour(set, index)) };
         // The first band, in the system palette: the copper reloads it the same at the top.
         for (slot, set) in copper::sets_in_band(0).into_iter().enumerate() {
-            for (index, rgb) in breathing(set).into_iter().enumerate() {
+            let rgbs = crate::living::words(set)
+                .map_or_else(|| painted(set), |words| words.map(crate::living::unpack));
+            for (index, rgb) in rgbs.into_iter().enumerate() {
                 all[copper::colour_of(slot, index)] = rgb;
             }
         }
         colours.palette.fill(&all, level, colours.veil);
         let light = Veil::new(colours.veil, level);
         for set in 0..copper::SETS {
-            for (index, rgb) in breathing(set).into_iter().enumerate() {
-                colours.program.set(Colour::Painting { set, index }, light.apply(rgb));
+            match crate::living::words(set) {
+                Some(words) => colours.program.light_set(set, Group::Packed(&words), light, list),
+                None => colours.program.light_set(set, Group::Rgb(&painted(set)), light, list),
             }
         }
-        colours.copper_colours(true);
+        colours.copper_colours(true, list);
     }
 
     /// Shows the back buffer; the living colours run again, or go on running, if the list it brings
@@ -2681,14 +2683,18 @@ impl World {
             if self.colours.level != 16 {
                 crate::living::run(false);
             }
-            self.load_colours();
-            display.recolour(&self.colours.program, false);
+            // In a list with the program's instructions the colours go straight into their words:
+            // on the stock A1200 writing the whole list cost half a field in each step of a fade.
+            let words = display.colour_words(&self.colours.program);
+            self.load_colours(words);
+            let change = if words.is_some() { Recolour::Written } else { Recolour::All };
+            display.recolour(&self.colours.program, change);
             self.colours.dirty = false;
             self.colours.copper = false;
             self.colours.loads = 2;
         } else if self.colours.copper {
-            self.colours.copper_colours(false);
-            display.recolour(&self.colours.program, true);
+            self.colours.copper_colours(false, None);
+            display.recolour(&self.colours.program, Recolour::Copper);
             self.colours.copper = false;
         }
         // Where `LoadRGB32` remakes the system lists, as with AROS, for a field the screen shows
@@ -3031,7 +3037,7 @@ impl World {
                 self.stamp(b"change: faded out at %ld ms\n\0");
                 // The system palette all washi, before a screen opens over it.
                 self.colours.level = 0;
-                self.load_colours();
+                self.load_colours(None);
                 display.load(&self.colours.palette);
                 // The season is read and painted with the system; the table of the breathing light
                 // gives its memory to the loader.

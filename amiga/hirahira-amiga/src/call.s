@@ -10,6 +10,9 @@
 | - hirahira_call4: the same for functions that take only d0, d1, a0 and a1, without a structure.
 | - the LZ decoder of the assets, hirahira_unpack, is in unpack.s: the stub of the crunched
 |   executable (stub.s) has it too.
+| - hirahira_light: the colours of a step of a fade into their copper instructions, and into a
+|   real list.
+| - hirahira_petal: the rows of a falling petal's drawing into the strip of its sprite.
 | - memcpy, memset and memcmp: they replace the weak ones of compiler_builtins, and work a long
 |   at a time.
 | - the bare machine's level 3 interrupt, and the vertical blank of the living colours, at the end.
@@ -211,6 +214,167 @@ hirahira_c2p_row:
 	sub.l	#0x10000,%d7
 	bcc	1b
 2:	movem.l	(%sp)+,%d2-%d7/%a2-%a6
+	rts
+
+| void hirahira_light(const Lit *lit): colours through the light of a fade into the values of their
+| copper instructions, as Program::set does one at a time (copper.rs, `light_slots`), and into
+| their words in a real list, if there is one. Lit, in long words: the colours; their
+| instructions, two words each, the one with the high bits and the one with the low ones; how
+| many; the program's instructions, 6 bytes each with the value of a MOVE at 4; the level, in
+| sixteenths; the veil's term of each channel; the list, or 0; the instruction before which the
+| list waits for line 255; 0 if the colours are three bytes each, 1 if they are two words, the
+| high nibbles and the low ones in 0RGB, as the living colours keep them (living.rs, `pack`). A
+| channel through the light is its byte times the level, plus its term, a sixteenth; then its
+| high and low nibbles go to the two values, in 0RGB. In the list instruction i has its value at
+| word 2i + 1, two words further from the wait for line 255 on. On the stock A1200 the code is in
+| Chip RAM: the loop takes 186 bytes of the 68020's 256 of cache, where LLVM's took more than 300.
+|
+| Registers: a0 the colours, a1 their instructions, a2 the program's, a3 the list, a4-a6 the
+| terms; d0-d2 the channels, d3 the high nibbles, d4 an instruction, d5 the wait for line 255,
+| d6 the level, d7 the counter, with bit 31 set for two words.
+	.section .text.hirahira_light,"ax",@progbits
+	.globl	hirahira_light
+hirahira_light:
+	movem.l	%d2-%d7/%a2-%a6,-(%sp)	| 11 registers: 44 bytes
+	move.l	48(%sp),%a6		| lit
+	move.l	32(%a6),%a3
+	move.l	36(%a6),%d5
+	move.l	(%a6)+,%a0
+	move.l	(%a6)+,%a1
+	move.l	(%a6)+,%d7
+	tst.l	28(%a6)			| 40 bytes from the start: two words
+	beq.s	0f
+	bset	#31,%d7
+0:	move.l	(%a6)+,%a2
+	move.l	(%a6)+,%d6
+	move.l	(%a6)+,%a4
+	move.l	(%a6)+,%a5
+	move.l	(%a6),%a6
+	bra	9f
+1:	tst.l	%d7
+	bmi.s	5f
+	moveq	#0,%d0
+	move.b	(%a0)+,%d0		| red
+	moveq	#0,%d1
+	move.b	(%a0)+,%d1		| green
+	moveq	#0,%d2
+	move.b	(%a0)+,%d2		| blue
+	bra.s	6f
+5:	move.l	(%a0)+,%d3		| 0RGB high nibbles, 0RGB low ones
+	move.l	%d3,%d0
+	swap	%d0
+	move.w	%d0,%d1
+	move.w	%d0,%d2
+	lsr.w	#4,%d0
+	and.w	#0xf0,%d0
+	and.w	#0xf0,%d1
+	lsl.w	#4,%d2
+	and.w	#0xf0,%d2
+	move.w	%d3,%d4
+	lsr.w	#8,%d4
+	or.w	%d4,%d0			| red
+	move.w	%d3,%d4
+	lsr.w	#4,%d4
+	and.w	#15,%d4
+	or.w	%d4,%d1			| green
+	and.w	#15,%d3
+	or.w	%d3,%d2			| blue
+6:	mulu.w	%d6,%d0
+	add.w	%a4,%d0
+	lsr.w	#4,%d0
+	mulu.w	%d6,%d1
+	add.w	%a5,%d1
+	lsr.w	#4,%d1
+	mulu.w	%d6,%d2
+	add.w	%a6,%d2
+	lsr.w	#4,%d2
+	move.w	%d0,%d3
+	and.w	#0xf0,%d3
+	lsl.w	#4,%d3
+	move.w	%d1,%d4
+	and.w	#0xf0,%d4
+	or.w	%d4,%d3
+	move.w	%d2,%d4
+	lsr.w	#4,%d4
+	or.w	%d4,%d3			| the high nibbles, 0RGB
+	and.w	#15,%d0
+	lsl.w	#8,%d0
+	and.w	#15,%d1
+	lsl.w	#4,%d1
+	or.w	%d1,%d0
+	and.w	#15,%d2
+	or.w	%d2,%d0			| the low nibbles
+	moveq	#0,%d4
+	move.w	(%a1)+,%d4
+	move.l	%d4,%d1
+	add.l	%d4,%d1
+	add.l	%d4,%d1			| 3 × the instruction
+	move.w	%d3,4(%a2,%d1.l*2)
+	tst.l	%a3
+	beq.s	3f
+	cmp.l	%d5,%d4
+	bcs.s	2f
+	addq.l	#1,%d4			| past the wait for line 255
+2:	move.w	%d3,2(%a3,%d4.l*4)
+3:	moveq	#0,%d4
+	move.w	(%a1)+,%d4
+	move.l	%d4,%d1
+	add.l	%d4,%d1
+	add.l	%d4,%d1
+	move.w	%d0,4(%a2,%d1.l*2)
+	tst.l	%a3
+	beq.s	9f
+	cmp.l	%d5,%d4
+	bcs.s	4f
+	addq.l	#1,%d4
+4:	move.w	%d0,2(%a3,%d4.l*4)
+9:	dbra	%d7,1b
+	movem.l	(%sp)+,%d2-%d7/%a2-%a6
+	rts
+
+| void hirahira_petal(u16 *rows, const u16 *drawing, u32 count, u32 shift, u32 clip): `count` rows of
+| a petal's drawing, words of planes 0 and 1 each, into rows of a strip of 32 bytes each, from
+| the word at `rows` of plane 0 and the one 8 bytes further of plane 1, shifted right by `shift`
+| pixels and only where the drawing has its pixels (petals.rs, `put_rows`). Each plane takes a
+| long word, the drawing's word and the next; `clip` is 0xffff0000 when that next word would be
+| past the plane's four, which then stays as it is.
+|
+| Registers: a0 the drawing, a1 the row; d0 and d1 the two planes, d2 the mask, d3 a long word of
+| the row, d5 the clip, d6 the shift, d7 the counter.
+	.section .text.hirahira_petal,"ax",@progbits
+	.globl	hirahira_petal
+hirahira_petal:
+	movem.l	%d2-%d7,-(%sp)		| 6 registers: 24 bytes
+	move.l	28(%sp),%a1		| rows
+	move.l	32(%sp),%a0		| drawing
+	move.l	36(%sp),%d7		| count
+	move.l	40(%sp),%d6		| shift
+	move.l	44(%sp),%d5		| clip
+	bra.s	2f
+1:	moveq	#0,%d0
+	move.w	(%a0)+,%d0
+	swap	%d0
+	lsr.l	%d6,%d0
+	and.l	%d5,%d0			| plane 0
+	moveq	#0,%d1
+	move.w	(%a0)+,%d1
+	swap	%d1
+	lsr.l	%d6,%d1
+	and.l	%d5,%d1			| plane 1
+	move.l	%d0,%d2
+	or.l	%d1,%d2
+	not.l	%d2			| where the drawing has no pixels
+	move.l	(%a1),%d3
+	and.l	%d2,%d3
+	or.l	%d0,%d3
+	move.l	%d3,(%a1)
+	move.l	8(%a1),%d3
+	and.l	%d2,%d3
+	or.l	%d1,%d3
+	move.l	%d3,8(%a1)
+	lea	32(%a1),%a1
+2:	dbra	%d7,1b
+	movem.l	(%sp)+,%d2-%d7
 	rts
 
 | The blit queue, for QBlit of graphics.library. The node is a struct bltnode (18 bytes) followed

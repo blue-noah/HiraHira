@@ -1452,6 +1452,40 @@ The executable is 28 508 bytes smaller unpacked, 285 048 → 256 540, and 7 988 
 
 CI builds llc again once, for the new patches.
 
+**Status, 21 December 2026: the fades of the season change and the petals in assembler**, branch `perf/amiga-cpu-change`, on `6ea667e`, built with llc's patches 0001–0021. A build for measuring only timed each loop of the season change with the EClock, on the stock A1200 with Kickstart 3.1 and llc's patches 0001–0013. On `aa4978b` the fades' loops that draw lasted 3.0–3.9 fields, not the five to seven written above: 290 of the 348 steps of the 20 changes. The petals' chains were prepared twice in only one loop of the whole game. Of a step, `load_colours` took about 1.9 fields with the program's colours, the whole list written again 0.5, and the sprites 0.5. LLVM's colour loop took more than 300 bytes, past the 68020's 256 of cache with the code in Chip RAM. A loop counts at most two skipped fields (`Frames::MAX`), so a step only skips fewer when it lasts under three fields. The steps, one commit each:
+
+1. **The colours of a fade in assembler** (`hirahira_light` in `call.s`): a whole painting set, the bloom, the sprite banks and each flower bank go through the light at once, into the instructions noted when the program was built (`Program::light_set`, `Program::light_screen`). On the Mac the same work in Rust is the oracle of the tests. `Instruction` is `repr(u8)`, with the value of a `MOVE` at byte 4 of 6.
+2. **Only the colour words of the list**: the program counts its shape (`Program::shape`, changed by `rebuild` and `widen_sprites`). In a list written with the same shape, the assembler writes each colour's two values as it writes them into the program (`Display::colour_words`, `Recolour::Written`). A list of another shape is written whole, as before.
+3. **The petals' rows in assembler** (`hirahira_petal`): a long word per plane, shifted and masked. `put_rows` stays in Rust on the Mac.
+4. **The living colours as the table keeps them** (`living::words`, `Group::Packed`): the assembler takes the components out itself. The system palette puts only its first 64 colours through the light, and black once for the other 192.
+
+A build for checking only compared the assembler with the Rust at every step of the reference game, on the stock A1200 with both ROMs and llc's patches 0001–0013. It checked the program's colours against the light computed in Rust, the list against the whole program, and every petal's rows: 0 differences. 346 and 348 of the 349 steps of colours were written into the list's words.
+
+The measures, in Copperline from a hard disk, the reference game of 900 s with `DEMO`, main `6ea667e` → this branch, both built with llc's patches 0001–0021:
+
+| | stock A1200, Kickstart 3.1 | stock A1200, AROS | 68030, Kickstart 3.1 | 68030, AROS |
+| --- | --- | --- | --- | --- |
+| fingerprint | `8007f19c` → `8007f19c` | `8007f19c` → `8007f19c` | `8007f19c` → `8007f19c` | `8007f19c` → `8007f19c` |
+| season change, skipped fields | 901 → 834 | 928 → 848 | 82 → 80 | 82 → 80 |
+| fade out, average of 20 | 1 030 → 753 ms | 1 032 → 766 ms | 333 → 331 ms | 333 → 331 ms |
+| fade in | 798 → 658 ms | 771 → 656 ms | 361 → 360 ms | 360 → 360 ms |
+| season change, fade out to faded in | 5 244 → 4 792 ms | 5 270 → 4 850 ms | 2 135 → 2 132 ms | 2 134 → 2 132 ms |
+| petals, skipped fields | 137 → 112 | 135 → 114 | 0 → 0 | 0 → 0 |
+| bloom, skipped fields | 282 → 256 | 280 → 262 | 0 → 0 | 0 → 0 |
+| calm, skipped fields | 83 → 80 | 92 → 82 | 0 → 0 | 0 → 0 |
+| free Chip RAM in play | 491 936 → 491 368 | 301 840 → 301 272 | 1 223 472 → 1 223 472 | 1 220 376 → 1 220 376 |
+| stack used | 6 736 → 6 768 | 7 920 → 7 952 | 6 736 → 6 768 | 7 920 → 7 952 |
+
+With the four steps and llc's patches 0001–0013, the same measuring build found 117 of the fades' drawing loops lasting one to two fields, 237 two to three, and 25 three or more. A step's colours take about 1.0 field, 0.7 of it the assembler's 424 colours. The calm moved between 64 and 83 with the Kickstart and between 77 and 92 with AROS from one commit to the next, though its own code did not change. As in the rounds before, that is the layout. The executable grows by 644 bytes unpacked, 256 540 → 257 184, and by 148 crunched, 132 576 → 132 724. On the stock A1200 that costs 568 bytes of Chip RAM in play.
+
+Next, in the fades:
+
+- a table of the light per channel, built once per step, instead of three multiplications per colour;
+- the light of the system palette in assembler;
+- the sprites, half a field in every loop of the change.
+
+The petals' chains in assembler, beyond the rows, were not started.
+
 **What remains**, besides steps 5–8:
 
 - the corrected step 1: llc in CI and the two fingerprint gates;

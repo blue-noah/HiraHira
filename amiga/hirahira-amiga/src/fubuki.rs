@@ -66,6 +66,13 @@ impl Veil {
         Self { base: veil.map(|value| u16::from(value) * (16 - level)), level }
     }
 
+    /// The level and the term of each channel: a channel through the veil is its value times the
+    /// level, plus its term, a sixteenth.
+    #[must_use]
+    pub const fn terms(self) -> (u16, [u16; 3]) {
+        (self.level, self.base)
+    }
+
     /// The colour `rgb` through the veil.
     #[must_use]
     pub fn apply(self, rgb: Rgb) -> Rgb {
