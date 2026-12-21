@@ -1,4 +1,4 @@
-; The work that C cannot do fast enough: VRAM transfers and the petals' step.
+; The work that C cannot do fast enough, VRAM transfers and the petals' step, and the BIOS calls.
 
 	.module vdp
 	.globl	_petals
@@ -26,12 +26,15 @@ _vram_write::
 	jr	nz, 3$
 	ret
 
-; void petals_move(void): moves the eight petals one frame and writes their sprite attributes in
-; `attributes`. A petal is 5 bytes: y in 8.8 fixed point, x, speed, phase (struct petal in C).
+; void petals_move(uint8_t tile): a = the sheet's tile of the petal's first turn. Moves the eight
+; petals one frame and writes their sprite attributes of mode 3 in `attributes`, after the pair's
+; two: Y and its high bits, X and the tile; the other bytes are set once in C. A petal is 5 bytes:
+; y in 8.8 fixed point, x, speed, phase (struct petal in C).
 _petals_move::
 	push	ix
+	ld	c, a
 	ld	ix, #_petals
-	ld	hl, #_attributes
+	ld	hl, #_attributes + 16
 	ld	b, #8
 1$:	inc	4 (ix)			; the phase
 	ld	a, 0 (ix)		; y += speed
@@ -48,9 +51,15 @@ _petals_move::
 	ld	0 (ix), a
 2$:	ld	1 (ix), a
 	sub	a, #17			; the sprite shows one line below its Y
-	ld	(hl), a
+	ld	(hl), a			; +0: Y
 	inc	hl
-	ld	a, 4 (ix)		; x + sway[(phase >> 1) & 31]
+	sbc	a, a			; above the top Y is negative: its high bits are 1
+	and	a, #3
+	ld	(hl), a			; +1: Y's high bits, size 16
+	inc	hl
+	inc	hl
+	inc	hl
+	ld	a, 4 (ix)		; +4: x + sway[(phase >> 1) & 31]
 	rrca
 	and	a, #31
 	ld	e, a
@@ -63,18 +72,38 @@ _petals_move::
 	add	a, 2 (ix)
 	ld	(hl), a
 	inc	hl
-	ld	a, 4 (ix)		; the pattern: ((phase >> 3) & 7) * 4
-	rrca
-	and	a, #0x1C
-	ld	(hl), a
 	inc	hl
-	ld	(hl), #0
+	inc	hl
+	ld	a, 4 (ix)		; +7: the tile, the first turn's + ((phase >> 3) & 7)
+	rrca
+	rrca
+	rrca
+	and	a, #7
+	add	a, c
+	ld	(hl), a
 	inc	hl
 	ld	de, #5
 	add	ix, de
 	djnz	1$
 	pop	ix
 	ret
+
+; void message(const char *text): hl = text. SCREEN 0 by the BIOS, the text, and the end.
+_message::
+	push	hl
+	xor	a
+	call	0x005F			; CHGMOD
+	pop	hl
+1$:	ld	a, (hl)
+	or	a
+	jr	z, 2$
+	push	hl
+	call	0x00A2			; CHPUT
+	pop	hl
+	inc	hl
+	jr	1$
+2$:	di
+	halt
 
 ; void mark(uint8_t what): a = what. Does nothing: openMSX's script stops here to read the time.
 _mark::

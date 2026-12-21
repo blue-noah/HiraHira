@@ -9,6 +9,8 @@
 	.globl	l__INITIALIZER
 	.globl	s__INITIALIZER
 	.globl	s__INITIALIZED
+	.globl	l__DATA
+	.globl	s__DATA
 
 RSLREG	= 0x0138		; reads the primary slot register
 ENASLT	= 0x0024		; puts a slot on a page
@@ -60,7 +62,20 @@ init:
 	.area	_INITIALIZER
 	.area	_GSINIT
 gsinit:
-	ld	bc, #l__INITIALIZER
+	; The variables without a value start at zero: the RAM may hold anything.
+	ld	bc, #l__DATA
+	ld	a, b
+	or	c
+	jr	z, 1$
+	ld	hl, #s__DATA
+	ld	(hl), #0
+	dec	bc
+	ld	a, b
+	or	c
+	jr	z, 1$
+	ld	de, #s__DATA + 1
+	ldir
+1$:	ld	bc, #l__INITIALIZER
 	ld	a, b
 	or	c
 	jr	z, 2$

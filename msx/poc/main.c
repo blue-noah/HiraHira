@@ -1,11 +1,21 @@
 /*
- * HiraHira on the MSX2+: the proof of concept (plan docs/plans/msx-port.md).
+ * HiraHira on the MSX2++: the proof of concept on the V9968 (plan docs/plans/msx-port.md,
+ * ADR 0038).
  *
- * SCREEN 11 of the V9958: the spring painting in YJK, the field of washi paper inside the
- * kakejiku, the ema with the title and the next pair. The blossoms and the letters are drawn
- * by the command engine from page 1 of the VRAM, mask with AND and colour with OR, so that the
- * rims in palette colours keep the chroma of the painting under them. Eight cherry petals fall
- * as hardware sprites, one step per frame, and the PSG plays a short tune in the yo scale.
+ * At the start the V9968's extended registers are unlocked and the chip is put in its extended
+ * mode; if it does not then say it is a V9968 (VDP ID 3), a message says so and the proof stops.
+ *
+ * The spring painting, the field of washi paper inside the kakejiku, the ema with the title and
+ * the next pair, on one of two screens, chosen when it is compiled:
+ *
+ *  - SCREEN 11 (the default): the painting in YJK; the blossoms and the letters are drawn by the
+ *    command engine from page 1 of the VRAM, mask with AND and colour with OR, so that the rims
+ *    in palette colours keep the chroma of the painting under them;
+ *  - SCREEN 8 with the extended palette (-DSCREEN8): 256 colours chosen from 32 768, the
+ *    blossoms and the letters drawn with one TIMP copy each.
+ *
+ * On both, the falling pair and eight cherry petals are sprites of mode 3, with a colour of their
+ * own in each dot, and the PSG plays a short tune in the yo scale.
  *
  * mark() calls are breakpoints for the openMSX script (msx/tools/poc.tcl), which measures how
  * long each piece of work takes in emulated time.
@@ -19,6 +29,8 @@ __sfr __at 0x98 VDP_DATA;
 __sfr __at 0x99 VDP_CONTROL;
 __sfr __at 0x9A VDP_PALETTE;
 __sfr __at 0x9B VDP_INDIRECT;
+/* The V9968's port 4: the interrupt flags and the lock of the extended registers. */
+__sfr __at 0x9C VDP_INTERRUPTS;
 __sfr __at 0xA0 PSG_ADDRESS;
 __sfr __at 0xA1 PSG_DATA;
 
@@ -27,17 +39,20 @@ __sfr __at 0xA1 PSG_DATA;
 /* The BIOS's MSX ID: bit 7 set on a 50 Hz machine. */
 #define MSX_ID (*(const uint8_t *)0x002B)
 
-/* The sprite tables, past line 240 of page 0, as SCREEN 8 has them. */
-#define SPRITE_PATTERNS 0xF000u
-#define SPRITE_COLOURS 0xF800u
+/* The sprites of mode 3: the attributes past line 250 of page 0, 8 bytes a sprite; the
+   patterns' sheet at 0x20000, in the upper 128 KB that the extended mode opens. */
 #define SPRITE_ATTRIBUTES 0xFA00u
-/* Sprite mode 2: a Y of 216 hides this sprite and all those after it. */
+#define SPRITE_SHEET_PAGE 2u
+/* A Y of 216 hides this sprite and all those after it. */
 #define HIDE 216u
+#define PAIR 2u
 #define PETALS 8u
+#define SPRITES (PAIR + PETALS)
 
 /* The command engine: LMMM with a logical operation. */
 #define LMMM_AND 0x91u
 #define LMMM_OR 0x92u
+#define LMMM_TIMP 0x98u
 /* HMMM: a byte copy, without logical operations. */
 #define HMMM 0xD0u
 
@@ -45,8 +60,9 @@ __sfr __at 0xA1 PSG_DATA;
 enum { LOAD_START = 1, LOAD_END, FRAME_START, FRAME_END, STAMP_START, STAMP_END, PETALS_END, CELL_START, CELL_END };
 
 extern void vram_write(const uint8_t *source, uint16_t length);
-extern void petals_move(void);
+extern void petals_move(uint8_t tile);
 extern void mark(uint8_t what);
+extern void message(const char *text);
 
 /* The interrupts are off whenever the VDP is spoken to: the BIOS's handler reads S#0. */
 static void reg(uint8_t number, uint8_t value)
@@ -116,12 +132,18 @@ static void copy(uint16_t sx, uint16_t sy, uint16_t dx, uint16_t dy, uint8_t nx,
     VDP_INDIRECT = op;
 }
 
-/* A stamp of the sheet: its mask at mask_x, its colour at colour_x, in the sheet's row row. */
+/* A stamp of the sheet: its colour at colour_x, in the sheet's row row; on SCREEN 11 its mask at
+   mask_x. */
 static void stamp(uint8_t colour_x, uint8_t mask_x, uint8_t row, uint8_t x, uint8_t y, uint8_t width,
                   uint8_t height)
 {
+#ifdef SCREEN8
+    (void)mask_x;
+    copy(colour_x, SHEET_Y + row, x, y, width, height, LMMM_TIMP);
+#else
     copy(mask_x, SHEET_Y + row, x, y, width, height, LMMM_AND);
     copy(colour_x, SHEET_Y + row, x, y, width, height, LMMM_OR);
+#endif
 }
 
 static void blossom(uint8_t place, uint8_t x, uint8_t y)
@@ -129,33 +151,49 @@ static void blossom(uint8_t place, uint8_t x, uint8_t y)
     stamp(place * CELL, BLOSSOM_MASK_X + place * CELL, 0, x, y, CELL, CELL);
 }
 
-static void screen11(uint8_t fifty)
+/* Unlocks the V9968's extended registers and puts it in its extended mode, as the V9968
+   Technical Data Book says (sections 2.7 and 3.1): whether it is a V9968, VDP ID 3 in S#1. */
+static uint8_t v9968(void)
 {
+    VDP_INTERRUPTS = 0x00; /* bit 7 = 0: LockExtReg off */
+    reg(21, 0x3A);         /* V58 = 0: the extended mode; the other bits as HRA!'s demos have them */
+    return ((status(1) >> 1) & 0x1F) == 3;
+}
+
+static void screen(uint8_t fifty)
+{
+    reg(20, 0x18);              /* SP3, sprite mode 3, and EPAL, the extended palette; first,
+                                   because SP3 changes how the VRAM is laid out */
     reg(0, 0x0E);               /* G7 */
-    reg(1, 0x02);               /* screen off, 16 × 16 sprites */
+    reg(1, 0x02);               /* screen off */
     reg(2, 0x1F);               /* page 0 */
     reg(5, 0xF7);               /* sprite attributes at 0xFA00 ... */
     reg(11, 0x01);
-    reg(6, 0x1E);               /* ... patterns at 0xF000 */
+    reg(6, SPRITE_SHEET_PAGE << 5); /* ... the patterns' sheet at 0x20000 */
     reg(7, 0x00);               /* border */
-    reg(8, 0x08);               /* 64 K × 4 VRAM, sprites on */
     reg(9, fifty ? 0x82 : 0x80); /* 212 lines */
     reg(23, 0);
+#ifdef SCREEN8
+    reg(8, 0x28);               /* colour 0 is a colour, sprites on */
+    reg(25, 0x00);              /* SCREEN 8 */
+#else
+    reg(8, 0x08);               /* sprites on */
     reg(25, 0x18);              /* YJK with YAE: SCREEN 11 */
+#endif
     reg(26, 0);
     reg(27, 0);
 }
 
-static void load_palette(void)
+/* The extended palette takes three bytes an entry, red, green and blue, 0-31 each. */
+static void load_palette(uint8_t entry, const uint8_t *bytes, uint16_t length)
 {
-    uint8_t at;
-    reg(16, 0);
-    for (at = 0; at < sizeof palette_bytes; at++) {
-        VDP_PALETTE = palette_bytes[at];
+    reg(16, entry);
+    while (length--) {
+        VDP_PALETTE = *bytes++;
     }
 }
 
-/* ---- The petals ---- */
+/* ---- The sprites ---- */
 
 const int8_t sway[32] = {0,  1,  2,  3,  4,  5,  5,  6,  6,  6,  5,  5,  4,  3,  2,  1,
                                 0, -1, -2, -3, -4, -5, -5, -6, -6, -6, -5, -5, -4, -3, -2, -1};
@@ -168,29 +206,49 @@ struct petal {
 };
 
 struct petal petals[PETALS];
-uint8_t attributes[PETALS * 4 + 1];
+/* The sprites' attributes, 8 bytes each: Y, size and Y's high bits, height, flips and palette
+   set, X, sheet page and X's high bits, width, tile. The pair first, then the petals. */
+uint8_t attributes[SPRITES * 8 + 1];
+static uint8_t falling;
 
-static void petals_start(void)
+static void sprites_start(void)
 {
     uint8_t at;
+    uint8_t *attribute = attributes;
     struct petal *petal = petals;
-    vram_at(0, SPRITE_PATTERNS);
-    vram_write(petal_patterns, sizeof petal_patterns);
-    vram_at(0, SPRITE_COLOURS);
+    vram_at(SPRITE_SHEET_PAGE, 0);
+    vram_write(sprite_sheet, sizeof sprite_sheet);
+    for (at = 0; at < SPRITES; at++, attribute += 8) {
+        attribute[2] = CELL;
+        attribute[6] = CELL;
+        if (at < PAIR) {
+            attribute[3] = FIRST_SET + falling_places[at];
+            attribute[4] = FALLING_X;
+            attribute[7] = falling_places[at];
+        } else {
+            attribute[3] = PETAL_SET;
+        }
+    }
     for (at = 0; at < PETALS; at++, petal++) {
-        vram_write(petal_lines, sizeof petal_lines);
         petal->x = (uint8_t)(20 + at * 29);
         petal->y = (uint16_t)(at * 27) << 8;
         petal->speed = (uint8_t)(70 + (at * 37) % 90);
         petal->phase = (uint8_t)(at * 11);
     }
-    attributes[PETALS * 4] = HIDE;
+    attributes[SPRITES * 8] = HIDE;
 }
 
-/* The petals move in assembler (vdp.s): SDCC's code took two to three times as long. */
-static void petals_step(void)
+/* The pair falls a line a frame down the field's column, from the top to the blossoms already
+   there, and starts again; the petals move in assembler (vdp.s): SDCC's code took two to three
+   times as long. A sprite shows from the line below its Y. */
+static void sprites_step(void)
 {
-    petals_move();
+    if (++falling > 9 * CELL) {
+        falling = 0;
+    }
+    attributes[0] = FIELD_Y - 1 + falling;
+    attributes[8] = FIELD_Y - 1 + CELL + falling;
+    petals_move(PETAL_TILE);
     vram_at(0, SPRITE_ATTRIBUTES);
     vram_write(attributes, sizeof attributes);
 }
@@ -275,14 +333,18 @@ void main(void)
     const uint8_t *text = texts;
 
     __asm__("di");
-    screen11(MSX_ID & 0x80);
-    load_palette();
+    if (!v9968()) {
+        message("HiraHira needs the V9968 (MSX2++).");
+    }
+    screen(MSX_ID & 0x80);
+    load_palette(0, palette_bytes, sizeof palette_bytes);
+    load_palette(SPRITE_ENTRY, sprite_palette, sizeof sprite_palette);
     mark(LOAD_START);
     vram_at(0, 0);
     rom_to_vram(PAINTING_BANK, PAINTING_ADDRESS, PAINTING_LENGTH);
     vram_at(1, (SHEET_Y - 256) * 256);
     rom_to_vram(SHEET_BANK, SHEET_ADDRESS, SHEET_LENGTH);
-    petals_start();
+    sprites_start();
     for (at = 0; at < FIELD_BLOSSOMS * 3; at += 3) {
         blossom(field_blossoms[at + 2], FIELD_X + field_blossoms[at] * CELL,
                 FIELD_Y + field_blossoms[at + 1] * CELL);
@@ -300,7 +362,7 @@ void main(void)
     for (;;) {
         __asm__("ei\n\thalt\n\tdi");
         mark(FRAME_START);
-        petals_step();
+        sprites_step();
         mark(PETALS_END);
         voice_step(0, &voices[0]);
         voice_step(1, &voices[1]);
