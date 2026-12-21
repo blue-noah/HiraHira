@@ -428,6 +428,7 @@ pub struct Buffers<T: Copy + PartialEq, const N: usize> {
 
 impl<T: Copy + PartialEq, const N: usize> Buffers<T, N> {
     /// Two buffers about which nothing is known.
+    #[cfg(test)]
     pub const UNKNOWN: Self = Self { shown: [[None; N]; 2] };
 
     /// A new painting, written afresh into both buffers: there is nothing on top of it any more

@@ -259,6 +259,7 @@ impl Plan {
     }
 
     /// A single bank, `value`, in rows `lines`.
+    #[cfg(test)]
     #[must_use]
     pub const fn single(lines: (u16, u16), value: u16) -> Self {
         let mut plan = Self::EMPTY;
@@ -408,6 +409,7 @@ pub struct Channel {
 
 impl Program {
     /// The empty program: a constant value, which is copied without going through the stack.
+    #[cfg(test)]
     pub const EMPTY: Self = Self {
         instructions: [Instruction::Wait { line: 0, at: 0 }; MAX_INSTRUCTIONS],
         len: 0,
@@ -419,6 +421,7 @@ impl Program {
     };
 
     /// The program for these sprite channels, with all colours black.
+    #[cfg(test)]
     #[must_use]
     pub fn new(channels: &[Channel]) -> Self {
         let mut program = Self::EMPTY;
@@ -572,6 +575,7 @@ impl Program {
     }
 
     /// Copies the values of all colours from `other`.
+    #[cfg(test)]
     pub fn copy_colours(&mut self, other: &Self) {
         let painting = (0..SETS).flat_map(|set| (0..GROUP).map(move |index| Colour::Painting { set, index }));
         for colour in painting.chain(screen_colours()) {
@@ -881,6 +885,7 @@ impl Program {
 
 /// The screen colours the program loads: the bloom, the sprite banks and the flower banks without
 /// the transparent ones.
+#[cfg(test)]
 fn screen_colours() -> impl Iterator<Item = Colour> {
     (BLOOM_FIRST..BLOOM_FIRST + BLOOM_COUNT)
         .chain(SPRITE_FIRST..SPRITE_FIRST + SPRITE_COUNT)

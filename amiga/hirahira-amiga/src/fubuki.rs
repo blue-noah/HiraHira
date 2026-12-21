@@ -554,6 +554,7 @@ pub struct Storm {
 
 impl Storm {
     /// A full storm, at every depth, from seed `seed`.
+    #[cfg(test)]
     #[must_use]
     pub fn new(common: &Common, seed: u32) -> Self {
         let mut storm = Self {
@@ -908,6 +909,7 @@ const FOGS: u16 = 17;
 
 /// Writes the copper list with every colour the paper's top, through `put(at, word)`; `fmode` is
 /// the system's, with 32-pixel sprites added, and `chains` where the channels start.
+#[cfg(test)]
 pub fn build(fmode: u16, chains: &[u32; CHANNELS], put: impl FnMut(usize, u16)) -> Layout {
     let mut layout = Layout { sprites: 0, constants: (0, 0), lines: [0; HEIGHT], words: 0 };
     build_into(fmode, chains, put, &mut layout);
