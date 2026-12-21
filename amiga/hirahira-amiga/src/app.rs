@@ -2669,19 +2669,21 @@ impl World {
         }
         // The painting's colours as the living colours show them, at the levels they have now,
         // so that the fade multiplies the animated value (ADR 0037).
-        let breathing =
-            |set, index| crate::living::colour(set, index).unwrap_or_else(|| painting.colour(set, index));
+        let breathing = |set| {
+            crate::living::colours(set)
+                .unwrap_or_else(|| core::array::from_fn(|index| painting.colour(set, index)))
+        };
         // The first band, in the system palette: the copper reloads it the same at the top.
         for (slot, set) in copper::sets_in_band(0).into_iter().enumerate() {
-            for index in 0..copper::GROUP {
-                all[copper::colour_of(slot, index)] = breathing(set, index);
+            for (index, rgb) in breathing(set).into_iter().enumerate() {
+                all[copper::colour_of(slot, index)] = rgb;
             }
         }
         colours.palette.fill(&all, level, colours.veil);
         let light = Veil::new(colours.veil, level);
         for set in 0..copper::SETS {
-            for index in 0..copper::GROUP {
-                colours.program.set(Colour::Painting { set, index }, light.apply(breathing(set, index)));
+            for (index, rgb) in breathing(set).into_iter().enumerate() {
+                colours.program.set(Colour::Painting { set, index }, light.apply(rgb));
             }
         }
         colours.copper_colours(true);
