@@ -26,6 +26,7 @@
 //! opens it reads the head and only the three sections it shows ([`entry`]). Here they are read and
 //! put together, tested on the Mac. The screen itself is in [`screen`].
 
+use hirahira_core::Random;
 use hirahira_garden::Rgb;
 
 /// The screen's size, in lores pixels.
@@ -548,7 +549,7 @@ pub struct Storm {
     /// The next slot to fly to, and how many have been stamped.
     pub next_slot: usize,
     pub field: u32,
-    random: u32,
+    random: Random,
 }
 
 impl Storm {
@@ -563,7 +564,7 @@ impl Storm {
             flights: [None; FLIGHTS],
             next_slot: 0,
             field: 0,
-            random: 0,
+            random: Random::new(0),
         };
         storm.reset(common, seed);
         storm
@@ -572,19 +573,13 @@ impl Storm {
     /// Makes this storm a full one from seed `seed`, as [`Storm::new`] does, in place: the
     /// loader's is in its state, and a storm built on the stack took 2.4 KB of it.
     pub fn reset(&mut self, common: &Common, seed: u32) {
-        (self.most, self.count, self.next_slot, self.field, self.random) = (PETALS, 0, 0, 0, seed | 1);
+        (self.most, self.count, self.next_slot, self.field, self.random) =
+            (PETALS, 0, 0, 0, Random::new(seed | 1));
         self.flights.fill(None);
         for _ in 0..PETALS {
-            let z = NEAR + 200 + self.next() % (FAR - NEAR - 200);
+            let z = NEAR + 200 + self.random.next_u32() % (FAR - NEAR - 200);
             self.spawn(common, z);
         }
-    }
-
-    fn next(&mut self) -> u32 {
-        self.random ^= self.random << 13;
-        self.random ^= self.random >> 17;
-        self.random ^= self.random << 5;
-        self.random
     }
 
     /// A new petal at depth `z`, if there is room.
@@ -592,7 +587,7 @@ impl Storm {
         if self.count == PETALS {
             return;
         }
-        let random = self.next();
+        let random = self.random.next_u32();
         #[allow(clippy::cast_possible_truncation, reason = "bytes and words of a random number")]
         let petal = Petal {
             theta: random as u16,
@@ -643,15 +638,15 @@ impl Storm {
                 self.count -= 1;
                 self.petals[index] = self.petals[self.count];
                 if self.count < target {
-                    let z = FAR + self.next() % 600;
+                    let z = FAR + self.random.next_u32() % 600;
                     self.spawn(common, z);
                 }
                 continue;
             }
             index += 1;
         }
-        if self.count < target && self.next() & 1 == 0 {
-            let z = FAR + self.next() % 600;
+        if self.count < target && self.random.next_u32() & 1 == 0 {
+            let z = FAR + self.random.next_u32() % 600;
             self.spawn(common, z);
         }
         self.fly(common, progress);
@@ -667,7 +662,7 @@ impl Storm {
                 return;
             };
             let slot = common.slot(self.next_slot);
-            let start = if self.count == 0 { 0 } else { self.next() as usize % self.count };
+            let start = if self.count == 0 { 0 } else { self.random.next_u32() as usize % self.count };
             let found = (0..self.count).map(|step| (start + step) % self.count).find(|&index| {
                 let petal = &self.petals[index];
                 if !(FLY_FROM.0..FLY_FROM.1).contains(&petal.z) {
@@ -688,7 +683,7 @@ impl Storm {
             let (dx, dy) = (mark.x - CENTRE.0, mark.y - CENTRE.1);
             let length = isqrt(dx * dx + dy * dy).max(1);
             let through = (mark.x - 40 * dy / length, mark.y + 40 * dx / length);
-            let fields = 28 + self.next() % 8;
+            let fields = 28 + self.random.next_u32() % 8;
             self.flights[free] = Some(Flight {
                 from: (mark.x, mark.y),
                 through,

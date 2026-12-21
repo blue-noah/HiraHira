@@ -17,6 +17,8 @@
 
 use core::ops::Range;
 
+use hirahira_core::Random;
+
 use crate::look::{FLOWER, SCREEN_HEIGHT, SCREEN_WIDTH};
 use crate::motion::{PIXEL, TURN, sine};
 use crate::sprites::{FIRST_ROW, Strip, WIDTH};
@@ -211,13 +213,13 @@ pub struct Petals {
     /// How many items are petals: with none, as most of the time, a tick does not look at them.
     live: usize,
     kinds: [Option<Kind>; CHANNELS.len()],
-    random: u32,
+    random: Random,
 }
 
 impl Petals {
     /// No petals.
     pub const NEW: Self =
-        Self { items: [None; MAX], live: 0, kinds: [None; CHANNELS.len()], random: 0x2545_F491 };
+        Self { items: [None; MAX], live: 0, kinds: [None; CHANNELS.len()], random: Random::new(0x2545_F491) };
 
     /// The kind of the petals of channel `channel`.
     #[must_use]
@@ -365,11 +367,8 @@ impl Petals {
     /// A number between `low` and `high`: the randomness of the petals is only cosmetic, separate
     /// from that of the game.
     fn between(&mut self, low: i32, high: i32) -> i32 {
-        self.random ^= self.random << 13;
-        self.random ^= self.random >> 17;
-        self.random ^= self.random << 5;
         let span = u32::try_from(high - low).unwrap_or(0).max(1);
-        low + i32::try_from((self.random >> 8) % span).unwrap_or(0)
+        low + i32::try_from((self.random.next_u32() >> 8) % span).unwrap_or(0)
     }
 }
 
