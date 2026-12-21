@@ -24,30 +24,16 @@ pub enum Filter {
     Area,
     /// Lanczos with three lobes: sharp, with a little halo on sharp jumps.
     Lanczos3,
-    /// The Mitchell and Netravali cubic, B = C = 1/3: a compromise between sharpness and halos.
-    Mitchell,
     /// The exact area, then an unsharp mask of this strength on the neighbours (1 2 1).
     Sharpened(f32),
 }
 
 impl Filter {
-    /// The name of the filter, for the tables.
-    #[must_use]
-    pub fn name(self) -> String {
-        match self {
-            Self::Area => "area".to_owned(),
-            Self::Lanczos3 => "lanczos3".to_owned(),
-            Self::Mitchell => "mitchell".to_owned(),
-            Self::Sharpened(amount) => format!("area+contrast {amount:.2}"),
-        }
-    }
-
     /// The radius of the filter, in small pixels (or large ones, when enlarging).
     const fn radius(self) -> f32 {
         match self {
             Self::Area | Self::Sharpened(_) => 0.5,
             Self::Lanczos3 => 3.0,
-            Self::Mitchell => 2.0,
         }
     }
 
@@ -61,7 +47,6 @@ impl Filter {
                 (high.min(0.5) - low.max(-0.5)).max(0.0)
             }
             Self::Lanczos3 => lanczos(offset, 3.0) * width,
-            Self::Mitchell => mitchell(offset) * width,
         }
     }
 }
@@ -76,25 +61,6 @@ fn lanczos(x: f32, lobes: f32) -> f32 {
 
 fn sinc(x: f32) -> f32 {
     if x.abs() < 1e-6 { 1.0 } else { (PI * x).sin() / (PI * x) }
-}
-
-/// The Mitchell and Netravali cubic with B = C = 1/3.
-fn mitchell(x: f32) -> f32 {
-    const B: f32 = 1.0 / 3.0;
-    const C: f32 = 1.0 / 3.0;
-    let x = x.abs();
-    if x < 1.0 {
-        ((12.0 - 9.0 * B - 6.0 * C) * x * x * x + (-18.0 + 12.0 * B + 6.0 * C) * x * x + (6.0 - 2.0 * B))
-            / 6.0
-    } else if x < 2.0 {
-        ((-B - 6.0 * C) * x * x * x
-            + (6.0 * B + 30.0 * C) * x * x
-            + (-12.0 * B - 48.0 * C) * x
-            + (8.0 * B + 24.0 * C))
-            / 6.0
-    } else {
-        0.0
-    }
 }
 
 /// How the large image and the small one are laid one over the other: how many large pixels per
@@ -131,7 +97,7 @@ fn taps(source: usize, target: usize, step: f32, shift: f32, filter: Filter) -> 
     // two large pixels the kernel would see none of them. The area stays in small pixels.
     let scale = match filter {
         Filter::Area | Filter::Sharpened(_) => step,
-        Filter::Lanczos3 | Filter::Mitchell => step.max(1.0),
+        Filter::Lanczos3 => step.max(1.0),
     };
     let width = 1.0 / scale;
     (0..target)
@@ -249,51 +215,11 @@ pub fn bound([r, g, b, a]: Linear) -> Linear {
     [r.clamp(0.0, alpha), g.clamp(0.0, alpha), b.clamp(0.0, alpha), alpha]
 }
 
-/// The Gaussian blur with a deviation of `sigma` pixels, horizontally and vertically, up to three
-/// deviations. At the edges the pixel repeats.
-#[must_use]
-pub fn gaussian(pixels: &[[f32; 3]], width: usize, sigma: f32) -> Vec<[f32; 3]> {
-    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "small radii")]
-    let radius = (3.0 * sigma).ceil().max(1.0) as usize;
-    #[allow(clippy::cast_precision_loss, reason = "small radii")]
-    let kernel: Vec<f32> = (0..=2 * radius)
-        .map(|index| {
-            let x = index as f32 - radius as f32;
-            (-x * x / (2.0 * sigma * sigma)).exp()
-        })
-        .collect();
-    let total: f32 = kernel.iter().sum();
-    let kernel: Vec<f32> = kernel.iter().map(|weight| weight / total).collect();
-    let height = pixels.len() / width.max(1);
-    let pass = |source: &[[f32; 3]], horizontal: bool| -> Vec<[f32; 3]> {
-        (0..source.len())
-            .map(|index| {
-                let (x, y) = (index % width, index / width);
-                let mut sum = [0.0_f32; 3];
-                for (tap, weight) in kernel.iter().enumerate() {
-                    let offset = tap.cast_signed() - radius.cast_signed();
-                    let (nx, ny) = if horizontal {
-                        (x.saturating_add_signed(offset).min(width - 1), y)
-                    } else {
-                        (x, y.saturating_add_signed(offset).min(height - 1))
-                    };
-                    let pixel = source[ny * width + nx];
-                    for channel in 0..3 {
-                        sum[channel] += pixel[channel] * weight;
-                    }
-                }
-                sum
-            })
-            .collect()
-    };
-    pass(&pass(pixels, true), false)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    const FILTERS: [Filter; 4] = [Filter::Area, Filter::Lanczos3, Filter::Mitchell, Filter::Sharpened(0.5)];
+    const FILTERS: [Filter; 3] = [Filter::Area, Filter::Lanczos3, Filter::Sharpened(0.5)];
 
     fn close(first: f32, second: f32) -> bool {
         (first - second).abs() < 1e-4
@@ -343,7 +269,7 @@ mod tests {
         }
         let step = [[0.0, 0.0, 0.0, 1.0], [1.0, 1.0, 1.0, 1.0]];
         let out =
-            resample(&step, 2, (8, 1), Mapping { step: [0.25, 1.0], shift: [0.0, 0.0] }, Filter::Mitchell);
+            resample(&step, 2, (8, 1), Mapping { step: [0.25, 1.0], shift: [0.0, 0.0] }, Filter::Lanczos3);
         assert!(out[3][0] > out[1][0] && out[6][0] > out[3][0], "{out:?}");
     }
 
@@ -377,16 +303,6 @@ mod tests {
             close(lanczos(0.0, 3.0), 1.0) && close(lanczos(1.0, 3.0), 0.0) && close(lanczos(3.5, 3.0), 0.0)
         );
         assert!(lanczos(1.5, 3.0) < 0.0, "the first negative lobe");
-        assert!(
-            close(mitchell(0.0), 16.0 / 18.0)
-                && close(mitchell(1.0), 1.0 / 18.0)
-                && close(mitchell(2.5), 0.0)
-        );
-        assert!(mitchell(1.5) < 0.0);
-        assert_eq!(Filter::Sharpened(0.25).name(), "area+contrast 0.25");
-        assert_eq!(Filter::Area.name(), "area");
-        assert_eq!(Filter::Lanczos3.name(), "lanczos3");
-        assert_eq!(Filter::Mitchell.name(), "mitchell");
     }
 
     #[test]
@@ -398,17 +314,5 @@ mod tests {
         let blurred = (4.0 * 0.6 + 12.0 * 0.5) / 16.0;
         assert!(close(out[4][0], 0.6 + (0.6 - blurred)));
         assert!(out[0][0] < 0.5, "the neighbours move away on the other side");
-    }
-
-    #[test]
-    fn a_gaussian_keeps_a_flat_field_and_spreads_a_dot() {
-        assert!(gaussian(&[[0.5; 3]; 25], 5, 1.0).iter().all(|pixel| close(pixel[1], 0.5)));
-        let mut dot = vec![[0.0; 3]; 49];
-        dot[24] = [1.0; 3];
-        let spread = gaussian(&dot, 7, 0.8);
-        let total: f32 = spread.iter().map(|pixel| pixel[0]).sum();
-        assert!(close(total, 1.0) && spread[24][0] < 1.0 && spread[23][0] > 0.0);
-        let tiny = gaussian(&dot, 7, 0.1);
-        assert!(close(tiny[24][0], 1.0), "a radius of at least one pixel, almost all at the centre");
     }
 }

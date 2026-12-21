@@ -56,7 +56,6 @@ pub mod outline;
 pub mod pack;
 pub mod palette;
 pub mod planar;
-pub mod quality;
 pub mod quantize;
 pub mod resample;
 pub mod service;
@@ -108,8 +107,8 @@ pub fn seasons() -> Vec<String> {
 }
 
 /// The filter the flower masters are reduced to the cell with: the exact area with a quarter of
-/// unsharp mask, the best in the measures of `amiga_choice`. The frost has its own
-/// ([`Frost::filter`]).
+/// unsharp mask, the best in the measures of the quality campaign (`docs/plans/amiga-quality.md`).
+/// The frost has its own ([`Frost::filter`]).
 pub const BLOSSOM_FILTER: Filter = Filter::Sharpened(0.25);
 
 /// The options of the `amiga` command.

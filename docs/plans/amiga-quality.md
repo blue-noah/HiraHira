@@ -2,9 +2,20 @@
 
 The user's request, 16 December 2026: generate and keep the Amiga raster assets starting from the vector source at full quality, to see where we lose quality. This document rebuilds the chain of each asset family, measures each step and proposes what could be improved. **No proposal is applied to the game: the user decides.**
 
-The images, the measures and the command to redo them are in [`assets/build/amiga-quality`](../../assets/build/amiga-quality/README.md). The complete tables are in [`measures.md`](../../assets/build/amiga-quality/measures.md).
+The images, the measures and the command to redo them were in `assets/build/amiga-quality`, with the complete tables in its `measures.md`: both are retired, and recoverable from git (the status below).
 
 **Status, 16 December 2026.** The user asked to start again from the full-quality format. Proposal 1 is applied and superseded: the chain's masters are now 1280 pixels, round, in 16-bit linear light, and are reduced straight to 40 with the filter that measures best for each family (`assets/build/amiga/README.md`). Also applied: the mask with the halftones towards the background (4.3), the outline in the dark colour of the place, and the digits with the tone closest to the coverage (4.4, which stays at three tones). The simple frost (4.7) is ready as an option but not chosen. The measures below are the earlier ones; the current ones are in `measures.md`, and the before and after comparison, stage by stage, is redone with the `amiga_choice` example.
+
+**Status, 21 December 2026: the campaign is closed.** The tools that took the measures and the folder of their results have left the repository: the examples `amiga_quality` and `amiga_choice` of `hirahira_assets`, `amiga_masters` and `amiga_vector` of `hirahira_render`, the module `hirahira_assets::amiga::quality` with its 5×7 font, the Mitchell filter and the Gaussian blur of `resample.rs`, which only they used, and `assets/build/amiga-quality` with its boards, choices, captures, ideals and measures. The names of files below (`measures.md`, `boards/`, `choices/`, `copperline/`) are of that folder. The last commit that has them all is `f6d0b4e`; to bring them back:
+
+```sh
+git checkout f6d0b4e -- assets/build/amiga-quality \
+  crates/hirahira_assets/examples/amiga_quality.rs crates/hirahira_assets/examples/amiga_choice.rs \
+  crates/hirahira_assets/src/amiga/quality.rs crates/hirahira_assets/src/amiga/resample.rs \
+  crates/hirahira_render/examples/amiga_masters.rs crates/hirahira_render/examples/amiga_vector.rs
+```
+
+and add `pub mod quality;` back to `crates/hirahira_assets/src/amiga/mod.rs`. The tools are those of that commit: the code they call may have moved on since.
 
 **In short, before.**
 
@@ -66,7 +77,7 @@ Each step of the chain, from the most expensive by the difference from the previ
 
 For the flowers, from the ideal to the `.hhs` file, the mean difference is 5.3–7.7 ΔE for the catalogue flowers. For the simplified ones it is higher: asebi 18.0, hagi 14.7, ryū no tama 12.6, fuji 11.5, higanbana 8.2. The table "The flower steps, flower by flower" in `measures.md` splits it by step.
 
-![Spring flowers, from the rig to the screen](../../assets/build/amiga-quality/boards/blossoms-spring-open.png)
+The spring flowers, from the rig to the screen, are on the board `boards/blossoms-spring-open.png`.
 
 ## 4. The biggest losses
 

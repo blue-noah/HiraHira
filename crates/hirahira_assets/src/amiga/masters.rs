@@ -98,8 +98,8 @@ pub enum Frost {
 
 impl Frost {
     /// The filter its master is reduced to the cell with: the one that measures best for it
-    /// (`amiga_choice`). The retouched frost loses least with Lanczos, the simple one, with flat
-    /// tones, with the exact area and a little contrast.
+    /// (`docs/plans/amiga-quality.md`). The retouched frost loses least with Lanczos, the simple
+    /// one, with flat tones, with the exact area and a little contrast.
     #[must_use]
     pub const fn filter(self) -> Filter {
         match self {

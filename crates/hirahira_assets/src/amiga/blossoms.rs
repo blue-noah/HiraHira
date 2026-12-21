@@ -10,10 +10,10 @@
 //! chosen from: for each pixel, empty, flower or outline, and its 24-bit colour.
 //!
 //! - **The mask**: a pixel is drawn if the flower covers it by at least [`COVERED`], a little
-//!   more than a third. The threshold comes from the measures of `amiga_choice`: with the
-//!   halftones, below half the silhouette looks more like the master, and between 0.3 and 0.4 the
-//!   seen difference changes by a hundredth; a rule that weighs the coverage against the flower
-//!   colour and the field's deviation does no better.
+//!   more than a third. The threshold comes from the measures of the quality campaign
+//!   (`docs/plans/amiga-quality.md`): with the halftones, below half the silhouette looks more
+//!   like the master, and between 0.3 and 0.4 the seen difference changes by a hundredth; a rule
+//!   that weighs the coverage against the flower colour and the field's deviation does no better.
 //! - **The halftones of the rim**: a drawn pixel takes the colour of the flower over the
 //!   background it will have underneath ([`Backing`]), the mean colour of the veiled field of the
 //!   season's painting: `colour · α + background · (1 − α)`, as the shader would blend it.
@@ -718,8 +718,10 @@ mod tests {
         assert!(empty.cell(6, 3).iter().all(|pixel| *pixel == Pixel::Empty));
     }
 
+    /// The distance between two Oklab colours × 100, the ΔE of the measures: about 2 is just
+    /// visible.
     fn delta(first: Lab, second: Lab) -> f32 {
-        crate::amiga::quality::delta_e(first, second)
+        crate::amiga::colour::distance(first, second).sqrt() * 100.0
     }
 
     #[test]
