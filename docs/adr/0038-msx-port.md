@@ -1,94 +1,99 @@
-# 38. HiraHira on the MSX2+: the V9958 in YJK, C and assembler, assets from Rust
+# 38. HiraHira on the MSX2++: the V9968, sprites of mode 3, assets from Rust
 
 ## Status
 
-Proposed on 20 December 2026. It is a draft from the night's study, made while the user slept, and nothing in it is accepted. The decisions that are the user's are under "To decide"; the rest follows from them and from the proof of concept in `msx/`. Plan: `docs/plans/msx-port.md`.
+Proposed on 20 December 2026; revised on 21 December 2026 with the user's decisions.
+
+- **Decided** by the user on 21 December 2026: the items marked "decided" below.
+- **Still open:**
+  - the screen, which the user chose "after a comparison test": the comparison is done, and it recommends SCREEN 8 with the extended palette rather than SCREEN 11;
+  - the language, which waits for a Rust probe on the Z80.
+
+The ADR becomes Accepted when the user confirms both. Plan: `docs/plans/msx-port.md`.
 
 ## Context
 
-The user asked for a conversion of HiraHira for "MSX2++", "VDP 9978 or whatever it's called".
+The user asked for a conversion of HiraHira for "MSX2++", "VDP 9978 or whatever it's called". The study of 20 December 2026 found two meanings of the name:
 
-**"MSX2++" is not a standard.** It names either of two things:
+- the OCM/SM-X FPGA machines, which are MSX2+ machines with a V9958;
+- HRA!'s MSX2++, whose VDP is the **V9968**.
 
-- the 1chipMSX/OCM/SM-X FPGA machines (OCM-PLD firmware), which are MSX2+ machines with a V9958-compatible VDP and a turbo Z80;
-- HRA!'s FPGA successor to the turbo R, with the V9968 VDP: the V9958 plus a sprite mode of 16 sprites per line in 15 colours per dot. Its status and name were contested during 2026, and upstream openMSX does not emulate it.
+The Yamaha V9978 was never produced; it became the V9990. The study recommended the V9958 as a baseline. The user chose the V9968 instead.
 
-**The V9978**, Yamaha's VDP for an "MSX3" announced in 1990, was never produced. It became the V9990 of the GFX9000 cartridge. HRA! now reuses the name for a future FPGA chip.
+**What the V9968 adds to the V9958** (V9968 Technical Data Book, MIT):
 
-As on the Amiga (ADR 0024), the goal is the same game: the same rules, the same blossoms, the seasons' paintings. Rust compiled the core on the 68030 with our LLVM patches. For the Z80 there is no backend in rustc or in upstream LLVM.
+- an extended mode, opened by unlocking the extended registers, with 256 KB of VRAM per bank;
+- a palette of 256 entries chosen from 32 768 colours (`EPAL`), which also gives SCREEN 8 256 colours of our choice;
+- **sprite mode 3:** 64 sprites, 16 per line, 15 colours per dot, each sprite with one of 16 palette sets, scaling and flips.
 
-The proof of concept of 20 December 2026 boots in openMSX on C-BIOS's MSX2+, at 60 and 50 Hz, from a 128 KB ASCII16 MegaROM. It shows:
+At power-up it is a V9958, VDP ID 2. Unlocked and in its extended mode it says ID 3. It is built into the machine at port 98h, or it is a second VDP on a cartridge at port 88h.
 
-- SCREEN 11, with the spring painting in YJK and the field through washi paper inside the kakejiku;
-- the ema with the title in EB Garamond;
-- ten blossoms converted from the Amiga's full-colour cells and drawn by the command engine;
-- eight cherry petals falling as sprites, at one step per frame.
+**The emulator.** Upstream openMSX does not emulate the V9968. buppu3's fork does: GPL-2.0, branch `msx2pp`, commit `aea339bed`. `msx/tools/openmsx-v9968.sh` builds it on macOS and makes C-BIOS machines with the V9968 from the fork's own files, at 60 and 50 Hz.
 
-The PSG plays a tune. The screen equals the converter's expected screen. The frame's work (petals and tune) takes 1.8 ms of 16.7; a masked blossom takes 4.5 ms and a plain cell 1.7 ms (plan, section 9).
+**The proof of concept of 21 December 2026** runs on that emulator. It is one C source in two 128 KB ASCII16 MegaROMs: SCREEN 11 and SCREEN 8 with the extended palette. Each shows:
 
-## Decision (proposed)
+- the spring painting through washi paper in the kakejiku, and the ema with its texts;
+- ten blossoms drawn by the command engine;
+- the falling pair and eight petals as sprites of mode 3.
 
-- **The baseline machine is an MSX2+ with the V9958,** 128 KB of VRAM and a Z80 at 3.58 MHz. The same ROM runs on the turbo R, on the OCM/SM-X FPGA machines and on V9968 machines, which are V9958-compatible.
-- **The screen is SCREEN 11,** 256 × 212:
-  - the painting in YJK with YAE, with 16 luminances and chroma shared by four pixels;
-  - the field 6 × 12 cells of 16 × 16 from (32, 10);
-  - the ema on the right.
-- **The blossoms are drawn by the command engine.** Each is two `LMMM` copies from page 1 of the VRAM: a mask with `AND`, then a colour with `OR`. Groups the blossom covers entirely are YJK. The rim pixels are palette pixels that keep the painting's chroma bits.
-- **The language is C with SDCC 4.6** for the rules, the menus and the scores, and **Z80 assembler** (`sdasz80`) for what runs every frame: sprites, VDP commands, unpacking, the music player. The rules of `hirahira_core` are rewritten in C, deterministic as in Rust. They are checked against the Rust core with the reference games, on the Mac and in openMSX, with the fingerprint of ADR 0025.
-- **The assets come from `hirahira_assets`,** `hirahira-assets msx`, in Rust and tested at 100%. The paintings are reduced for pixels 8/7 wide and encoded in YJK in Oklab. The blossoms come from the Amiga's full-colour cells. The palette is chosen with k-means, and the texts come from EB Garamond.
-- **The medium is an ASCII16 MegaROM.** Bank 0 holds the code in page 1, and the data banks are switched into page 2.
-- **The emulator is openMSX with the free C-BIOS.** No system ROM of a real machine is used, and none, nor its path, goes into the repository. The proof's check compares the screenshot with the converter's screen and measures the times in emulated time (`make -C msx check`).
-- **The work goes under `msx/`,** like `amiga/`, and the converters under `crates/hirahira_assets/src/msx/`.
+The PSG plays a tune. Both screens equal the converter's, pixel by pixel, at 60 and 50 Hz. On a V9958 the ROMs show a message and stop.
 
-## To decide
+**The comparison of the two screens** (plan, section 4):
 
-1. **Which machine "MSX2++" means:**
-   - the V9958 baseline (recommended);
-   - HRA!'s MSX2++ with the V9968 only;
-   - the GFX9000's V9990.
-2. **The screen:**
-   - SCREEN 11 (recommended);
-   - SCREEN 12, with smoother skies but no palette pixels;
-   - SCREEN 8, which would also run on the MSX2.
-3. **The language:**
-   - C and assembler with the core rewritten in C (recommended);
-   - first a Rust probe on a forked LLVM Z80 backend, as on the Amiga: some 10 GB of disk to build it, an uncertain result;
-   - all in assembler.
-4. **The falling pair:**
-   - hardware sprites OR-ed in two or three layers;
-   - whole YJK cells copied with `HMMM`;
-   - the pair at 30 Hz.
+| | SCREEN 11 (YJK + YAE) | SCREEN 8, extended palette |
+| --- | --- | --- |
+| ΔE from the painting in full colour, spring, up close / from afar | 1.64 / 0.73 | **0.95 / 0.45**, with 141 colours |
+| the other seasons, up close | 1.51–1.74 | **0.81–1.10** |
+| artefacts | YJK chroma streaks on edges: the silk, the blossoms' rims | dithering grain |
+| one blossom drawn by the command engine | 3.8 ms, two `LMMM` (`AND`, `OR`) | **2.0 ms, one `LMMM` `TIMP`** |
+| blossom colours | YJK inside, 13 palette colours for all rims | any of the 141, every pixel |
+| colours for the sprites | 15 palette sets of their own | the same 256 entries as the painting: 7 sets take 112 of them |
 
-   Masked blossoms every frame cost too much.
-5. **The music:**
-   - MSX-MUSIC (OPLL) for the music and the PSG for the effects (recommended);
-   - PSG only;
-   - SCC on the cartridge.
-6. **The medium:**
-   - a MegaROM of 256–512 KB, for flash cartridges (recommended);
-   - a disk.
-7. **50 and 60 Hz:**
-   - both, with 6 ticks every 5 frames at 50 Hz (recommended);
-   - 60 Hz only.
-8. **The field's look:**
-   - the painting through washi paper, as in the proof;
-   - the desktop's dark veil;
-   - plain paper.
-9. **The V9968's mode 3 sprites** as a later enhancement, and whether to support the openMSX forks that emulate it.
+## Decision
+
+1. **Decided: the V9968 is the only video target.** It is supported both built in (port 98h) and as a cartridge (port 88h, a second VDP). The proof uses 98h; finding 88h is part of the game.
+2. **Decided: at the start the extended registers are unlocked.** Port 4 is written with bit 7 = 0, then R#21 with V58 = 0. If the VDP does not then say ID 3, a message says so, as the proof does.
+3. **The screen.** The user chose SCREEN 11, after a comparison test against SCREEN 8 with the extended palette. **The comparison recommends SCREEN 8 with the extended palette:**
+   - closer to the painting in every season, and without the streaks of YJK;
+   - blossoms in any colour at any x;
+   - a blossom in half the time.
+
+   The cost is the palette, shared with the sprites. The user confirms or keeps SCREEN 11.
+4. **Decided: the falling pair and the petals are sprites of mode 3.** Each blossom has its own palette set of 15 colours, the petals one more. The proof draws them on both screens.
+5. **Open: the language waits for a probe of Rust on the Z80,** run separately. Until then the proof is in C with SDCC 4.6 and Z80 assembler (`sdasz80`).
+6. **Decided: the music is on the OPLL (MSX-MUSIC), the effects on the PSG.** A fallback plays everything on the PSG.
+
+   HRA!'s **Y8960** sound cartridge is an optional enhancement when it is detected:
+   - per-channel stereo pan;
+   - the effects on its second SSG;
+   - the OPLL-X or OPLL-P preset banks.
+7. **Decided: an ASCII16 MegaROM.** Bank 0 holds the code in page 1, and the data banks are switched into page 2.
+8. **Decided: both 50 and 60 Hz.** The core runs at 60 ticks per second; at 50 Hz it runs 6 ticks every 5 frames.
+9. **Decided: the field is the painting through washi paper.**
+10. **Decided: a Z80 at 3.58 MHz.** The times are counted for it.
+11. **The assets come from `hirahira_assets`,** `hirahira-assets msx`, in Rust and tested at 100%. It makes:
+    - both screens;
+    - the sprites' sheet and palette sets;
+    - the expected screens;
+    - the ΔE measures.
+12. **The emulator is the openMSX fork with the free C-BIOS.**
+    - No system ROM of a real machine is used, and none, nor its path, goes into the repository.
+    - Nothing of the fork, the V9968's demos or the Y8960's manual is copied into the repository.
 
 ## Consequences
 
 - **Positive:**
-  - one ROM for every MSX2+ and newer machine;
-  - the paintings keep their softness in YJK;
-  - the assets come from the same Rust code as the Amiga's, and the screen can be checked pixel by pixel against the converter;
-  - the toolchain is one Homebrew package (`sdcc`) plus openMSX.
+  - full-colour falling pair and petals, 16 sprites per line: the hard part of the V9958 plan (sprites OR-ed in layers, 8 per line) is gone;
+  - with SCREEN 8, the paintings are closer to the desktop's. The drawing is simpler, and a palette fade of the whole screen costs one palette write;
+  - the screens and the measures are checked by `make -C msx check` against the converter, on the V9968 at 60 and 50 Hz.
 - **Negative:**
-  - the rules exist in two languages, Rust and C, and the C must be kept equal by tests;
-  - on a 3.58 MHz Z80 the work of a frame must be counted: the falling pair, the bloom and the season change will be spread over frames or done by sprites;
-  - 16 palette colours are shared by rims, inks, petals and sprites;
-  - the times are emulated, and must be confirmed on real hardware.
+  - the V9968 is rare: FPGA cartridges and MiSTer. Only a fork of openMSX emulates it, whose own to-do list still has the timing of CPU and command conflicts and the collisions of mode 3;
+  - on SCREEN 8 every sprite set takes 16 colours from the painting, and each season needs its own palette;
+  - the port at 88h means the VDP's port is not fixed: all VDP I/O through `OUT (C)`, and the second VDP's frame interrupt through H.KEYI;
+  - the Y8960 has no known emulator. openMSX emulates its parts separately: PSG, FM-PAC, MSX-AUDIO, SCC and SFG. Its ports overlap those of the built-in PSG and MSX-MUSIC;
+  - the rules may have to exist in two languages, Rust and C, if the probe fails.
 - **Not done:**
-  - the Rust probe on the Z80, for lack of disk space and time;
-  - the V9968 and the V9990 in an emulator;
+  - the Rust probe;
+  - the V9968 at 88h;
+  - the Y8960;
   - any real machine.
