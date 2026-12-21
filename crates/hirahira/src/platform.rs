@@ -4,12 +4,14 @@
 
 #[cfg(not(target_arch = "wasm32"))]
 mod native {
+    use core::cell::RefCell;
+    use core::future::{Future, ready};
     use std::sync::Arc;
     use std::time::{SystemTime, UNIX_EPOCH};
 
     use hirahira_game::{HighScores, ScoresStore, Settings, SettingsStore, stats};
     use hirahira_garden::{Date, Season};
-    use hirahira_render::{Bundled, Renderer, block_on, hang_everything};
+    use hirahira_render::{Bundled, Error, Gallery, Painting, Renderer, block_on, hang_everything};
     use winit::dpi::LogicalSize;
     use winit::event_loop::{EventLoop, EventLoopProxy};
     use winit::window::{Window, WindowAttributes};
@@ -120,21 +122,49 @@ mod native {
     }
 
     /// Prepares the drawing right away, with the backgrounds of all the arenas embedded in the program
-    /// already hung, and hands it to the event loop: the first frame already shows the garden.
+    /// already hung, and hands it to the event loop: the first frame already shows the garden. The
+    /// paintings are decoded each on a thread of its own while the GPU gets ready, and hung in the
+    /// usual order once it is.
     pub(crate) fn prepare_renderer(window: Arc<Window>, proxy: &EventLoopProxy<Ready>, first: Season) {
         let size = window.inner_size();
-        let ready = block_on(async {
-            let mut renderer = Renderer::new(window, size.width, size.height).await?;
-            let mut broken = Ok(());
-            hang_everything(&Bundled, first, |season, painting| match painting {
-                Ok(painting) => renderer.hang(season, painting),
-                Err(error) => broken = Err(error),
+        let ready = std::thread::scope(|scope| {
+            let decoding: Vec<_> = Season::all()
+                .map(|season| (season, scope.spawn(move || block_on(Bundled.painting(season)))))
+                .collect();
+            block_on(async {
+                let mut renderer = Renderer::new(window, size.width, size.height).await?;
+                let decoded = decoding
+                    .into_iter()
+                    .map(|(season, thread)| {
+                        (season, thread.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic)))
+                    })
+                    .collect();
+                let mut broken = Ok(());
+                hang_everything(&Decoded(RefCell::new(decoded)), first, |season, painting| match painting {
+                    Ok(painting) => renderer.hang(season, painting),
+                    Err(error) => broken = Err(error),
+                })
+                .await;
+                broken.map(|()| Box::new(renderer))
             })
-            .await;
-            broken.map(|()| Box::new(renderer))
         });
         // If the loop is already closed there is nothing left to draw.
         let _ = proxy.send_event(Ready::Renderer(ready));
+    }
+
+    /// The paintings bundled in the program, already decoded: each is handed over once, and one that
+    /// is not among them is decoded when it is asked for.
+    struct Decoded(RefCell<Vec<(Season, Result<Painting, Error>)>>);
+
+    impl Gallery for Decoded {
+        type Error = Error;
+
+        fn painting(&self, season: Season) -> impl Future<Output = Result<Painting, Error>> {
+            let mut decoded = self.0.borrow_mut();
+            let found =
+                decoded.iter().position(|(its, _)| *its == season).map(|at| decoded.swap_remove(at).1);
+            ready(found.unwrap_or_else(|| block_on(Bundled.painting(season))))
+        }
     }
 
     /// On macOS the paintings of all the arenas are already hung.
