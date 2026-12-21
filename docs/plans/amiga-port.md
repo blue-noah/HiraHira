@@ -1387,6 +1387,71 @@ The measures, in Copperline from a hard disk, the reference game of 900 s with `
 
 The season change's skipped fields hardly move although its work is 0.68 s shorter: the work is one loop, and a loop counts at most two skipped fields (`Frames::MAX`); the loops of the fades last five to seven fields on the stock A1200, between `load_colours`, the program's colours, the whole copper list rewritten and the petals' chains prepared twice, and the count stops at two for them too. Shortening them below three fields is still to try. The petals skip 6 fields more with Kickstart 3.1 although their loop costs the same, 13 796 → 13 819 µs on average, with the sprites at 6 876 → 6 880: a few loops near the field's edge fall on the other side. Padded to main's times at the start and after the work of every change, a build for measuring only gave the same 231, and 133 in the calm. The executable grows by 2 408 bytes, which in Chip RAM is the RAM lost: 568 of them the field images' lines, 648 the fades' colours, 480 the counts. The prepared petals, about a quarter of the bloom's CPU, are the next cost: their chains are shifted and masked word by word in Rust.
 
+**Status, 21 December 2026: the compiler's code for the 68020, second round**, branch `perf/amiga-llvm-020-2`, on `f6d0b4e`. More of what llc writes for the game, after 0009–0013: eight patches, 0014–0021 (`amiga/llvm-patches/README.md`), each with its lit test, each failing with the llc of main and passing with its patch; all 193 backend tests pass. The Rust code is unchanged. In `build/game/obj/game.s`, main → this branch, the lines of code 65 033 → 60 643, the single-register MOVEMs and the multi-register ones of the prologues 1 896 → 711, the CCR saves around a copy 380 → 118, `and.l #255` and `#65535` 1 885 → 514, `add.l #-1..-8` 56 → 3.
+
+- **0014, the displacement.** An offset beyond 8 bits beside a register that was a constant became an index: `move.l #10672,%d1` and `(0,%a2,%d1)`, 1 668 times. Now `(10672,%a2)`. The first version refused the indexed form outright and llc stopped with `Cannot select` where the displacement form does not fit either: now only when the displacement form takes the address.
+- **0015, MOVEQ #0.** A widening after register allocation was a move and `and.l #255` or `#65535`; now `moveq #0` and the move of the byte or the word, also before a load, except into the source itself or into a register the address reads.
+- **0016, MOVE.W instead of MOVEM.W.** 0012 had left the word spills and reloads alone: 1 118 MOVEM.W. They are MOVE.W where the flags are dead, a byte register's too.
+- **0017, the copy before the compare.** 0001 saved CCR on the stack around a copy between a compare and its branch, 384 times, many in loops; the copy now goes before the compare when nothing in between touches its registers: 142 saves left.
+- **0018, constants rematerialised.** A constant was not recomputed but kept in a register across a loop or spilled and reloaded: one-register stores to the stack frame 4 060 → 3 826 and loads 4 349 → 3 951, arguments included. Between a compare and its branch the constant goes before the compare, or keeps CCR as 0001 does; a first version without the move before the compare saved CCR 256 times and was dropped.
+- **0019, SUBQ for an add of −1..−8 whose flags are read only for Z and N**: a loop counted down to zero was `add.l #-1` and `bne`.
+- **0020, SWAP and CLR.W.** The backend had neither: a shift by 16 was `moveq #16` and a shift by register, which holds a register for the count; in the hottest loop of the petals six shifts by a register that held 16. Now SWAP and CLR.W, SWAP and EXT.L, for 17–24 the same and a shift by the rest.
+- **0021, LEA for a pointer.** An add of a constant above 8 wanted a data register: `move.l %a1,%d0`, `add.l #32,%d0`, `move.l %d0,%a1` at each step of a loop, 198 times. Now LEA (d16,An),An or ADDA.L.
+- **Left out:** the scaled index, `(d8,An,Xn*4)`: the backend's indexed operand has no scale, and adding one touches every addressing pattern. DBRA: it counts a word, and the loop counters are longs that llc cannot prove below 65 536. `(An)+`: the backend does not form it, and only 16 places in the game have a load or store followed by the step of its pointer. BFEXTU and BFINS: not tried; the hot loops read and write whole words.
+
+The reference game, in Copperline from a hard disk, `DEMO`, skipped fields in the calm, the bloom, the petals and the season change, after each patch (stock A1200; Copperline is deterministic, so each line is one run):
+
+| | stock, Kickstart 3.1 | stock, AROS | unpacked / crunched bytes |
+| --- | --- | --- | --- |
+| main `f6d0b4e` | 127, 508, 225, 948 | 140, 509, 227, 963 | 282 612 / 139 444 |
+| + 0014 displacement | 111, 499, 201, 931 | 115, 497, 199, 958 | 268 320 / 135 564 |
+| + 0015 MOVEQ #0 | 95, 481, 180, 927 | 113, 483, 180, 945 | 262 764 / 135 052 |
+| + 0016 MOVE.W | 94, 479, 169, 923 | 103, 481, 172, 940 | 260 584 / 135 020 |
+| + 0017 copy before the compare | 85, 474, 165, 914 | 109, 474, 165, 937 | 259 856 / 134 900 |
+| + 0018 constants | 85, 475, 150, 924 | 101, 479, 159, 940 | 257 864 / 132 764 |
+| + 0019 SUBQ for Z and N | 84, 474, 158, 918 | 97, 476, 152, 945 | 257 616 / 132 704 |
+| + 0020 SWAP | 80, 463, 146, 908 | 100, 462, 142, 926 | 257 484 / 132 456 |
+| + 0021 LEA | 85, 460, 131, 904 | 95, 461, 133, 926 | 254 460 / 131 448 |
+| the eight patches, as they are | 81, 458, 129, 900 | 95, 459, 127, 916 | 254 384 / 131 404 |
+
+The last line is 0020 with the widened word shifted by 16 without its widening, found after the 0021 run. A single step moves a phase by up to 10 fields on one ROM, both ways, while the other ROM moves the other way: 0017 in the calm with AROS (+6, −9 with the Kickstart), 0018 in the season change with the Kickstart (+10; +3 with AROS), 0019 in the petals with the Kickstart (+8, −7 with AROS), 0021 in the calm with the Kickstart (+5, −5 with AROS). The plan already saw this drift with the same code ("the flower sheet packed": 127 and 134 in the calm); summed over the two ROMs no step makes a phase worse by more than 3 fields a ROM except 0018 in the season change, +6.5, which 0019–0021 take back. All eight stay.
+
+Main → the eight patches:
+
+| | stock, Kickstart | stock, AROS | 68030, Kickstart | 68030, AROS |
+| --- | --- | --- | --- | --- |
+| fingerprint | `8007f19c` → `8007f19c` | `8007f19c` → `8007f19c` | `8007f19c` → `8007f19c` | `8007f19c` → `8007f19c` |
+| calm, skipped fields | 127 → 81 | 140 → 95 | 0 → 0 | 0 → 0 |
+| bloom, skipped fields | 508 → 458 | 509 → 459 | 0 → 0 | 0 → 0 |
+| petals, skipped fields | 225 → 129 | 227 → 127 | 0 → 0 | 0 → 0 |
+| season change, skipped fields | 948 → 900 | 963 → 916 | 82 → 82 | 82 → 82 |
+| calm, round that draws, above 19 ms | 2.4 → 1.0 % | 2.3 → 1.2 % | 0 → 0 % | 0 → 0 % |
+| calm, the round's work, average | 10.97 → 10.38 ms | 11.00 → 10.40 ms | 2.89 → 2.71 ms | 2.91 → 2.74 ms |
+| season change, from the fade out to the fade in, average of 20 | 6.28 → 6.09 s | 6.34 → 6.12 s | 2.30 → 2.28 s | 2.29 → 2.28 s |
+| the first painting shown, from the start | 8.99 → 8.71 s | 11.04 → 10.73 s | 3.73 → 3.69 s | 4.00 → 3.96 s |
+| free Chip RAM in play | 465 848 → 494 072 | 275 752 → 303 976 | 1 223 472 → 1 223 472 | 1 220 376 → 1 220 376 |
+
+The executable is 28 228 bytes smaller unpacked, 282 612 → 254 384, and 8 040 smaller crunched, 139 444 → 131 404: on the stock A1200, 28 224 bytes more of Chip RAM free in play. The stack's high-water mark is 6 736 bytes with the Kickstart and 7 920 with AROS, 6 776 and 7 960 in main. The painting unpacked and converted takes as long as before, 2.07 s on the stock A1200: it is the hand-written decoder. The profile of the stock A1200 with the Kickstart, 1 800 fields from the 600th, with 0014–0018: `wait_field` 30.2 % of the time (28 % in main), `prepare_petals` 8.6, `prepare_pair` 5.9, `run_fields` 5.6, `hirahira_unpack` 5.2, `place_banks` 5.1, `draw` 4.2. The hottest loop of `prepare_petals`, which shifts the petals' masks into place, is what 0020 and 0021 shorten: it held a register for `moveq #16`, shifted six times by it, reloaded the variable shift from the stack three times a turn for want of registers, and stepped its pointer through a data register.
+
+After the CPU work of the bloom and the season change (#82) the branch moved onto `aa4978b` and the game was built again with these patches. Main `aa4978b`, built with llc's patches 0001–0013 → this branch:
+
+| | stock, Kickstart | stock, AROS | 68030, Kickstart | 68030, AROS |
+| --- | --- | --- | --- | --- |
+| fingerprint | `8007f19c` → `8007f19c` | `8007f19c` → `8007f19c` | `8007f19c` → `8007f19c` | `8007f19c` → `8007f19c` |
+| calm, skipped fields | 128 → 83 | 142 → 92 | 0 → 0 | 0 → 0 |
+| bloom, skipped fields | 353 → 282 | 355 → 280 | 0 → 0 | 0 → 0 |
+| petals, skipped fields | 231 → 137 | 229 → 135 | 0 → 0 | 0 → 0 |
+| season change, skipped fields | 947 → 901 | 965 → 928 | 82 → 82 | 82 → 82 |
+| calm, round that draws, above 19 ms | 2.2 → 1.0 % | 2.5 → 1.2 % | 0 → 0 % | 0 → 0 % |
+| calm, the round's work, average | 10.98 → 10.39 ms | 10.99 → 10.41 ms | 2.89 → 2.71 ms | 2.91 → 2.74 ms |
+| season change, from the fade out to the fade in, average of 20 | 5.55 → 5.24 s | 5.59 → 5.27 s | 2.16 → 2.14 s | 2.15 → 2.13 s |
+| the first painting shown, from the start | 8.19 → 7.89 s | 10.23 → 9.79 s | 3.61 → 3.55 s | 3.88 → 3.84 s |
+| free Chip RAM in play | 463 440 → 491 936 | 273 344 → 301 840 | 1 223 472 → 1 223 472 | 1 220 376 → 1 220 376 |
+
+The executable is 28 508 bytes smaller unpacked, 285 048 → 256 540, and 7 988 smaller crunched, 140 564 → 132 576. The stack's high-water mark is 6 736 bytes with the Kickstart and 7 920 with AROS, 6 776 and 7 960 in main.
+
+CI builds llc again once, for the new patches.
+
 **What remains**, besides steps 5–8:
 
 - the corrected step 1: llc in CI and the two fingerprint gates;
