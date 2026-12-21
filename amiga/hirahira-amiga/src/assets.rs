@@ -61,10 +61,10 @@ static CARD: [u8; question::PACKED] = question::packed_card(&question::Font::new
 /// flower sheet, the flowers for the sprites.
 #[allow(clippy::cast_possible_truncation, reason = "assets of a few hundred KB")]
 const PARTS: [[u32; 3]; 4] = [
-    [size!("garden-spring.hhp"), size!("blossoms-spring.hhs"), size!("sprites-spring.hhb")],
-    [size!("garden-summer.hhp"), size!("blossoms-summer.hhs"), size!("sprites-summer.hhb")],
-    [size!("garden-autumn.hhp"), size!("blossoms-autumn.hhs"), size!("sprites-autumn.hhb")],
-    [size!("garden-winter.hhp"), size!("blossoms-winter.hhs"), size!("sprites-winter.hhb")],
+    [size!("garden-spring.hhp"), size!("blossoms-spring.hhc"), size!("sprites-spring.hhb")],
+    [size!("garden-summer.hhp"), size!("blossoms-summer.hhc"), size!("sprites-summer.hhb")],
+    [size!("garden-autumn.hhp"), size!("blossoms-autumn.hhc"), size!("sprites-autumn.hhb")],
+    [size!("garden-winter.hhp"), size!("blossoms-winter.hhc"), size!("sprites-winter.hhb")],
 ];
 
 /// The fingerprints of the flowers for the sprites of each season, the `.hhb`.

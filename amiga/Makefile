@@ -229,7 +229,7 @@ game:
 	cat $(AMIGA_ASSETS)/loader.hhl > $(GAME)/HiraHira.dat
 	for season in $(SEASONS); do \
 		head -c $$(( (512 - $$(wc -c < $(GAME)/HiraHira.dat) % 512) % 512 )) /dev/zero >> $(GAME)/HiraHira.dat; \
-		cat $(addprefix $(AMIGA_ASSETS)/,garden-$$season.hhp blossoms-$$season.hhs sprites-$$season.hhb) \
+		cat $(addprefix $(AMIGA_ASSETS)/,garden-$$season.hhp blossoms-$$season.hhc sprites-$$season.hhb) \
 			>> $(GAME)/HiraHira.dat; \
 	done
 	cat $(AMIGA_ASSETS)/service.hhe >> $(GAME)/HiraHira.dat

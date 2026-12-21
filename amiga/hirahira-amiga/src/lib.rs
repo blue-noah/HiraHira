@@ -30,6 +30,7 @@ pub mod hooks;
 pub mod living;
 pub mod look;
 pub mod motion;
+pub mod packed;
 pub mod petals;
 pub mod planar;
 pub mod question;
