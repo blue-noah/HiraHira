@@ -1,6 +1,6 @@
 //! A voice: a sound that is born, lives and dies away. Voices are few and reused, without allocating.
 
-use core::f32::consts::TAU;
+use core::f32::consts::{LN_2, LOG2_E, TAU};
 
 /// The timbre of a voice.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -71,10 +71,10 @@ impl Timbre {
     pub fn bend(self, time: f32) -> f32 {
         match self {
             Self::Pad => 1.0 + 0.003 * sine(4.5 * time),
-            Self::Thump => 1.0 + 1.5 * (-time / 0.03).exp(),
+            Self::Thump => 1.0 + 1.5 * exp(-time / 0.03),
             Self::Flute => 1.0 + 0.005 * sine(5.0 * time),
             Self::Chirp => 1.0 + CHIRP_RISE * (time / CHIRP_TIME).min(1.0),
-            Self::Drop => 1.0 + DROP_RISE * (1.0 - (-time / DROP_TIME).exp()),
+            Self::Drop => 1.0 + DROP_RISE * (1.0 - exp(-time / DROP_TIME)),
             _ => 1.0,
         }
     }
@@ -109,7 +109,7 @@ impl Envelope {
             return time / self.attack;
         }
         let after = time - self.attack - self.hold;
-        if after <= 0.0 { 1.0 } else { (-after / self.decay).exp() }
+        if after <= 0.0 { 1.0 } else { exp(-after / self.decay) }
     }
 
     /// When the voice is no longer audible.
@@ -117,6 +117,26 @@ impl Envelope {
         self.attack + self.hold + SILENT_DECAYS * self.decay
     }
 }
+
+/// e to the power `x`, within two parts in a million for the exponents of the voices (a hundred
+/// and forty decibels below the sound): several times quicker than [`f32::exp`] in the browser,
+/// where that is a software routine and the envelope of every voice calls it at every sample. `x`
+/// is turned into powers of two, kept between -126 and 127; adding 1.5 · 2²³ rounds them to a whole
+/// number, which lands in the low bits of the sum and becomes the exponent of the result; what is
+/// left, between -½ and ½, goes through a polynomial of the fifth degree.
+pub(crate) fn exp(x: f32) -> f32 {
+    const ROUNDER: f32 = 12_582_912.0;
+    let powers = (x * LOG2_E).clamp(-126.0, 127.0);
+    let shifted = powers + ROUNDER;
+    let fraction = powers - (shifted - ROUNDER);
+    let whole = shifted.to_bits().wrapping_sub(ROUNDER.to_bits());
+    let scale = f32::from_bits(whole.wrapping_add(127) << 23);
+    let tail = EXP[0] + fraction * (EXP[1] + fraction * (EXP[2] + fraction * EXP[3]));
+    scale * (1.0 + fraction * (LN_2 + fraction * tail))
+}
+
+/// The coefficients of the polynomial of [`exp`] after the first two, fitted to 2^x between -½ and ½.
+const EXP: [f32; 4] = [0.240_222_83, 0.055_505_585, 0.009_669_692, 0.001_330_060_9];
 
 /// The sine of `turns` whole turns, sin(2π · turns), within two ten-millionths: as close as the
 /// phases it is given, and several times quicker than [`f32::sin`], which is the most expensive
@@ -344,7 +364,7 @@ impl Voice {
         let sway = 1.0
             + 0.45 * sine(filter * WATER_SWAY.0 * time)
             + 0.2 * sine(filter * WATER_SWAY.1 * time + 1.3 / TAU);
-        self.filtered += (1.0 - (-TAU * filter * sway * step).exp()) * (white - self.filtered);
+        self.filtered += (1.0 - exp(-TAU * filter * sway * step)) * (white - self.filtered);
         self.low += (1.0 - (-TAU * WATER_FLOOR * step).exp()) * (self.filtered - self.low);
         let lap = 0.8 + 0.2 * sine(filter * WATER_LAP * time);
         ((self.filtered - self.low) * lap * WATER_GAIN).clamp(-1.0, 1.0)
@@ -353,13 +373,13 @@ impl Voice {
     /// A bamboo flute: the tone bends up into the note, the breath is heard most at the start, the
     /// vibrato grows late.
     fn breath(&mut self, step: f32, time: f32, frequency: f32) -> f32 {
-        let bend = 1.0 - BREATH_BEND * (-time / BREATH_BEND_TIME).exp();
+        let bend = 1.0 - BREATH_BEND * exp(-time / BREATH_BEND_TIME);
         let vibrato = 1.0 + 0.006 * (time / BREATH_VIBRATO_TIME).min(1.0) * sine(4.8 * time);
         let tone = self.partials(step, frequency * bend * vibrato, Timbre::Breath.partials());
         let white = self.white();
         self.filtered += (1.0 - (-TAU * 3.0 * frequency * step).exp()) * (white - self.filtered);
         self.low += (1.0 - (-TAU * 0.5 * frequency * step).exp()) * (self.filtered - self.low);
-        let breath = (self.filtered - self.low) * (0.3 + 0.7 * (-time / BREATH_CHIFF).exp());
+        let breath = (self.filtered - self.low) * (0.3 + 0.7 * exp(-time / BREATH_CHIFF));
         0.85 * tone + 0.6 * breath
     }
 
@@ -390,6 +410,19 @@ pub(crate) mod tests {
     use super::*;
 
     pub(crate) const RATE: f32 = 48_000.0;
+
+    #[test]
+    fn the_exponential_is_within_two_millionths_of_the_true_one() {
+        let (mut x, mut worst) = (-30.0_f32, 0.0_f64);
+        while x < 0.5 {
+            let truth = f64::from(x).exp();
+            worst = worst.max((f64::from(exp(x)) - truth).abs() / truth);
+            x += 0.000_37;
+        }
+        assert!(worst < 2e-6, "{worst}");
+        assert_eq!(exp(0.0).to_bits(), 1.0_f32.to_bits());
+        assert!(exp(-1_000.0) > 0.0 && exp(-1_000.0) < 1e-37, "far below it stops at the smallest power");
+    }
 
     #[test]
     fn the_sine_of_turns_is_within_two_ten_millionths_of_the_true_one() {
