@@ -633,21 +633,6 @@ impl State {
         true
     }
 
-    /// True if the system's list still has our places and our values for buffer `buffer`.
-    fn holds(&self, buffer: usize) -> bool {
-        let Some(hooks) = &self.hooks else {
-            return false;
-        };
-        if self.system_list() != self.system {
-            return false;
-        }
-        let back = self.back[buffer] as u32;
-        hooks.writes(back).iter().all(|&(at, value)| {
-            // SAFETY: inside the system list, which is still the one searched.
-            unsafe { self.system.add(at).read_volatile() == value }
-        })
-    }
-
     /// Shows back buffer `buffer` and its chains: the system's list and ours, outside the lines in
     /// which the copper reads them.
     fn point(&mut self, buffer: usize, sprites: usize) {
@@ -1167,12 +1152,6 @@ impl State {
             b"fubuki: finish stamps %ld us, colours %ld us in %ld fields\n\0",
             &[micros(stamped.wrapping_sub(finish_from)), micros(colours), storm + washi],
         );
-    }
-
-    /// True if the system list still shows what the loader wants.
-    #[must_use]
-    pub fn holding(&self) -> bool {
-        self.holds(self.shown)
     }
 }
 

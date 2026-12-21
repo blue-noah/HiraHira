@@ -17,19 +17,9 @@
 //!
 //! - [`render_text`] writes a line of text at a size, a weight and in so many tones: for the
 //!   cards and panels that carry their text already written.
-//! - [`glyphs`] and [`sheet`] write the printable ASCII letters in a grid, for the `.planes` and
-//!   `.metrics` files of the assets, on the screen's fixed colours 0 and 1.
-//!
-//! The `.metrics` file, all numbers 16-bit big-endian:
-//!
-//! | byte | content |
-//! |------|---------|
-//! | 0    | `HHFM` |
-//! | 4    | version, 1 |
-//! | 6    | the first character, 32, and how many there are, 95 |
-//! | 10   | width and height of a cell, columns of the grid, 16 |
-//! | 16   | the x of the pen in the cell and the row of the baseline |
-//! | 20   | for each character: the advance in sixteenths of a pixel and the width of the ink from the left edge of the cell |
+//! - [`glyphs`] and [`sheet`] write the printable ASCII letters in a grid, on the screen's fixed
+//!   colours 0 and 1: the card of the question before quitting is written with them
+//!   ([`question`](super::question)).
 //!
 //! The letter of character `c` sits in cell `c − 32`, column `(c − 32) % 16`, row
 //! `(c − 32) / 16`; it is drawn with the cell's corner at `pen − origin`. No kerning.
@@ -440,43 +430,9 @@ pub fn sheet(glyphs: &Glyphs, tones: u8) -> Sheet {
     sheet
 }
 
-/// The `.metrics` file of the font.
-#[must_use]
-pub fn encode(metrics: &Metrics, sheet: &Sheet) -> Vec<u8> {
-    let mut file = b"HHFM".to_vec();
-    let header = [
-        1,
-        u16::from(FIRST),
-        u16::from(COUNT),
-        sheet.cell.0,
-        sheet.cell.1,
-        COLUMNS,
-        metrics.origin,
-        metrics.baseline,
-    ];
-    for value in header {
-        file.extend_from_slice(&value.to_be_bytes());
-    }
-    let width = usize::from(sheet.width());
-    let (cell_width, cell_height) = (usize::from(sheet.cell.0), usize::from(sheet.cell.1));
-    for (index, advance) in metrics.advances.iter().enumerate() {
-        let (left, top) = ((index % 16) * cell_width, (index / 16) * cell_height);
-        let ink = (0..cell_width)
-            .filter(|x| (0..cell_height).any(|y| sheet.mask[(top + y) * width + left + x]))
-            .max()
-            .map_or(0, |x| x + 1);
-        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "small advances")]
-        let sixteenths = (advance * 16.0).round().clamp(0.0, f32::from(u16::MAX)) as u16;
-        file.extend_from_slice(&sixteenths.to_be_bytes());
-        file.extend_from_slice(&u16::try_from(ink).unwrap_or(u16::MAX).to_be_bytes());
-    }
-    file
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::amiga::FONT_SIZES;
     use crate::amiga::palette::{SCREEN_INK, SCREEN_INK_LIGHT, SCREEN_PAPER};
 
     /// The pixels of `text` drawn in `tone`, or in any tone.
@@ -621,7 +577,7 @@ mod tests {
 
     #[test]
     fn every_letter_of_the_assets_stays_inside_its_cell_with_room_for_the_filter() {
-        for size in FONT_SIZES {
+        for size in [14, 18] {
             let glyphs = glyphs(&Font::garamond(Style::new(size)));
             let (width, height) = (usize::from(glyphs.cell.0), usize::from(glyphs.cell.1));
             let row = glyphs.coverage.width;
@@ -664,22 +620,5 @@ mod tests {
         let [ink, light, _] = tones(b'H');
         assert!(ink > 10 && light > 5, "{ink} {light}");
         assert!(tones(b'.')[0] < tones(b'H')[0]);
-    }
-
-    #[test]
-    fn the_metrics_file_has_the_header_and_advance_and_ink_width_of_each_letter() {
-        let mut sheet = Sheet::new((4, 4), (COLUMNS, ROWS));
-        for y in 0..4 {
-            sheet.mask[y * 64 + 1] = true;
-        }
-        let advances = (FIRST..FIRST + COUNT).map(|code| f32::from(code % 7) + 0.5).collect();
-        let file = encode(&Metrics { origin: 2, baseline: 17, advances }, &sheet);
-        let words: Vec<u16> =
-            file[4..].chunks(2).map(|pair| u16::from_be_bytes([pair[0], pair[1]])).collect();
-        assert_eq!(&file[0..4], b"HHFM");
-        assert_eq!(&words[0..8], &[1, 32, 95, 4, 4, 16, 2, 17]);
-        assert_eq!(words.len(), 8 + 2 * 95);
-        assert_eq!(&words[8..10], &[72, 2], "the space advances 4.5 pixels; the ink reaches column 1");
-        assert_eq!(words[11], 0, "the second cell is empty");
     }
 }

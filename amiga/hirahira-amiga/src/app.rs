@@ -16,12 +16,12 @@ use hirahira_amiga_core::{
     BUTTONS_SEED, Fingerprint, REFERENCE_FINGERPRINT, SEED, TICKS, reference_buttons, seal,
 };
 use hirahira_core::{Buttons, Cell, Column, Event, Events, Game, Phase, Position, Row, Rules, VISIBLE_ROWS};
-use hirahira_garden::{Date, Season};
+use hirahira_garden::{Date, Rgb, Season};
 
 use crate::arguments::Arguments;
 use crate::assets;
 use crate::blitter::{self, Blit, Buffers, Cookie, Image, Source, Spot, Square, Surface};
-use crate::bloom::{self, Rgb};
+use crate::bloom;
 use crate::controls::{Controls, Frames, Joystick, Pace};
 use crate::copper::{self, Colour, Program};
 use crate::debug::{self as overlay, Mode, Overlay, PARTS, Part as Cost, Sample, State};
@@ -1287,31 +1287,6 @@ struct Moment {
     sprites: Part,
     /// The wait for the frame's blits, before the buffer swap.
     blits: Part,
-}
-
-/// The moments of the game, for the measures.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Moments {
-    /// The pair falls: no bloom, no petals, the painting still.
-    Calm = 0,
-    /// A group blooms, or the flowers fall afterwards.
-    Bloom = 1,
-    /// The petals fly.
-    Petals = 2,
-    /// The painting fades out, changes or fades in.
-    Change = 3,
-}
-
-impl Moments {
-    /// The moment as the service ema shows it.
-    const fn shown(self) -> overlay::Moment {
-        match self {
-            Self::Calm => overlay::Moment::Calm,
-            Self::Bloom => overlay::Moment::Bloom,
-            Self::Petals => overlay::Moment::Petals,
-            Self::Change => overlay::Moment::Change,
-        }
-    }
 }
 
 /// The time of one part of the work, in µs.
@@ -2742,7 +2717,7 @@ impl World {
             moment.colours.add(round.colours);
         }
         moment.sprites.add(round.sprites);
-        if self.moment() == Moments::Calm {
+        if self.moment() == overlay::Moment::Calm {
             let ms = usize::try_from(round.work / 1000).unwrap_or(ROUND_MS).min(ROUND_MS - 1);
             self.stats.calm_rounds[usize::from(round.draw.is_none())][ms] += 1;
         }
@@ -2775,7 +2750,7 @@ impl World {
             return;
         }
         let state = State {
-            moment: self.moment().shown(),
+            moment: self.moment(),
             petals: u32::try_from(self.petals.live()).unwrap_or(0),
             voices: paula::voices(),
             chip: self.chip_free / 1024,
@@ -3857,15 +3832,15 @@ impl World {
     }
 
     /// The moment of the game, for the measures.
-    fn moment(&self) -> Moments {
+    fn moment(&self) -> overlay::Moment {
         if self.fade != Fade::Still {
-            Moments::Change
+            overlay::Moment::Change
         } else if self.bloom.is_some() || matches!(self.game.phase(), Phase::Clearing(_) | Phase::Sweeping) {
-            Moments::Bloom
+            overlay::Moment::Bloom
         } else if !self.petals.is_empty() {
-            Moments::Petals
+            overlay::Moment::Petals
         } else {
-            Moments::Calm
+            overlay::Moment::Calm
         }
     }
 

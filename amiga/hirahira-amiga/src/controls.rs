@@ -180,21 +180,43 @@ pub struct Joystick {
     pub blue: bool,
 }
 
+/// The bits of `ReadJoyPort`, lowlevel.library's names.
+mod port {
+    /// The controller type: joystick or pad, not mouse.
+    pub const TYPE_MASK: u32 = 0xF000_0000;
+    /// A CD32 pad.
+    pub const TYPE_GAME_CONTROLLER: u32 = 1 << 28;
+    /// A joystick.
+    pub const TYPE_JOYSTICK: u32 = 3 << 28;
+    pub const JOY_LEFT: u32 = 1 << 1;
+    pub const JOY_RIGHT: u32 = 1;
+    pub const JOY_UP: u32 = 1 << 3;
+    pub const JOY_DOWN: u32 = 1 << 2;
+    /// Fire, or the red button of the CD32 pad.
+    pub const BUTTON_RED: u32 = 1 << 22;
+    /// The blue button of the CD32 pad.
+    pub const BUTTON_BLUE: u32 = 1 << 23;
+}
+
 impl Joystick {
     /// From the bits of `ReadJoyPort` of lowlevel.library: only joystick and pad, not the mouse.
     #[must_use]
     pub const fn from_port(bits: u32) -> Self {
-        let kind = bits & 0xF000_0000;
-        if kind != 1 << 28 && kind != 3 << 28 {
+        use port::{
+            BUTTON_BLUE, BUTTON_RED, JOY_DOWN, JOY_LEFT, JOY_RIGHT, JOY_UP, TYPE_GAME_CONTROLLER,
+            TYPE_JOYSTICK, TYPE_MASK,
+        };
+        let kind = bits & TYPE_MASK;
+        if kind != TYPE_GAME_CONTROLLER && kind != TYPE_JOYSTICK {
             return Self::NONE;
         }
         Self {
-            left: bits & 1 << 1 != 0,
-            right: bits & 1 != 0,
-            up: bits & 1 << 3 != 0,
-            down: bits & 1 << 2 != 0,
-            fire: bits & 1 << 22 != 0,
-            blue: bits & 1 << 23 != 0,
+            left: bits & JOY_LEFT != 0,
+            right: bits & JOY_RIGHT != 0,
+            up: bits & JOY_UP != 0,
+            down: bits & JOY_DOWN != 0,
+            fire: bits & BUTTON_RED != 0,
+            blue: bits & BUTTON_BLUE != 0,
         }
     }
 

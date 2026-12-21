@@ -19,12 +19,15 @@
 //! paper and only the ensō goes on. At every tenth of the
 //! work a bell rings, from the loader's theme ([`crate::paula`]). At the end the storm fades into
 //! the paper, the rest of the ensō is stamped, and everything fades to the washi from which the
-//! game appears ([`toward`]).
+//! game appears ([`Veil`]).
 //!
 //! The pictures, the shapes, the colours and the tables come from `loader.hhl`
 //! (`crates/hirahira_assets/src/amiga/loader.rs`), at the start of `HiraHira.dat`: when the loader
 //! opens it reads the head and only the three sections it shows ([`entry`]). Here they are read and
 //! put together, tested on the Mac. The screen itself is in [`screen`].
+
+use hirahira_core::Random;
+use hirahira_garden::Rgb;
 
 /// The screen's size, in lores pixels.
 pub const WIDTH: usize = 320;
@@ -44,28 +47,8 @@ pub const ORIGIN_V: u32 = 44;
 /// `HSTART` of the screen's first pixel.
 pub const ORIGIN_H: i32 = 128;
 
-/// An RGB colour.
-pub type Rgb = [u8; 3];
-
 /// The washi of each season, spring to winter: the tone the game's colours fade from and to.
 pub const WASHI: [Rgb; 4] = [[0xF2, 0xEA, 0xE0], [0xEC, 0xEF, 0xE4], [0xF1, 0xE6, 0xD3], [0xE6, 0xEB, 0xF0]];
-
-/// From `from` to `to` by `share` 256ths.
-#[must_use]
-pub fn mix(from: Rgb, to: Rgb, share: u32) -> Rgb {
-    let share = share.min(256);
-    core::array::from_fn(|channel| {
-        let value = (u32::from(from[channel]) * (256 - share) + u32::from(to[channel]) * share) / 256;
-        u8::try_from(value).unwrap_or(u8::MAX)
-    })
-}
-
-/// The colour `rgb` at `level` sixteenths of its light, the rest of the way towards the washi
-/// `veil`: the game fades out to the paper and back in from it.
-#[must_use]
-pub fn toward(rgb: Rgb, veil: Rgb, level: u32) -> Rgb {
-    Veil::new(veil, level).apply(rgb)
-}
 
 /// The light of a fade, from the washi `veil` to the colours: made once for all the colours of a
 /// step, it costs one 16-bit multiplication per channel, as much as a fade to black.
@@ -566,11 +549,12 @@ pub struct Storm {
     /// The next slot to fly to, and how many have been stamped.
     pub next_slot: usize,
     pub field: u32,
-    random: u32,
+    random: Random,
 }
 
 impl Storm {
     /// A full storm, at every depth, from seed `seed`.
+    #[cfg(test)]
     #[must_use]
     pub fn new(common: &Common, seed: u32) -> Self {
         let mut storm = Self {
@@ -580,7 +564,7 @@ impl Storm {
             flights: [None; FLIGHTS],
             next_slot: 0,
             field: 0,
-            random: 0,
+            random: Random::new(0),
         };
         storm.reset(common, seed);
         storm
@@ -589,19 +573,13 @@ impl Storm {
     /// Makes this storm a full one from seed `seed`, as [`Storm::new`] does, in place: the
     /// loader's is in its state, and a storm built on the stack took 2.4 KB of it.
     pub fn reset(&mut self, common: &Common, seed: u32) {
-        (self.most, self.count, self.next_slot, self.field, self.random) = (PETALS, 0, 0, 0, seed | 1);
+        (self.most, self.count, self.next_slot, self.field, self.random) =
+            (PETALS, 0, 0, 0, Random::new(seed | 1));
         self.flights.fill(None);
         for _ in 0..PETALS {
-            let z = NEAR + 200 + self.next() % (FAR - NEAR - 200);
+            let z = NEAR + 200 + self.random.next_u32() % (FAR - NEAR - 200);
             self.spawn(common, z);
         }
-    }
-
-    fn next(&mut self) -> u32 {
-        self.random ^= self.random << 13;
-        self.random ^= self.random >> 17;
-        self.random ^= self.random << 5;
-        self.random
     }
 
     /// A new petal at depth `z`, if there is room.
@@ -609,7 +587,7 @@ impl Storm {
         if self.count == PETALS {
             return;
         }
-        let random = self.next();
+        let random = self.random.next_u32();
         #[allow(clippy::cast_possible_truncation, reason = "bytes and words of a random number")]
         let petal = Petal {
             theta: random as u16,
@@ -660,15 +638,15 @@ impl Storm {
                 self.count -= 1;
                 self.petals[index] = self.petals[self.count];
                 if self.count < target {
-                    let z = FAR + self.next() % 600;
+                    let z = FAR + self.random.next_u32() % 600;
                     self.spawn(common, z);
                 }
                 continue;
             }
             index += 1;
         }
-        if self.count < target && self.next() & 1 == 0 {
-            let z = FAR + self.next() % 600;
+        if self.count < target && self.random.next_u32() & 1 == 0 {
+            let z = FAR + self.random.next_u32() % 600;
             self.spawn(common, z);
         }
         self.fly(common, progress);
@@ -684,7 +662,7 @@ impl Storm {
                 return;
             };
             let slot = common.slot(self.next_slot);
-            let start = if self.count == 0 { 0 } else { self.next() as usize % self.count };
+            let start = if self.count == 0 { 0 } else { self.random.next_u32() as usize % self.count };
             let found = (0..self.count).map(|step| (start + step) % self.count).find(|&index| {
                 let petal = &self.petals[index];
                 if !(FLY_FROM.0..FLY_FROM.1).contains(&petal.z) {
@@ -705,7 +683,7 @@ impl Storm {
             let (dx, dy) = (mark.x - CENTRE.0, mark.y - CENTRE.1);
             let length = isqrt(dx * dx + dy * dy).max(1);
             let through = (mark.x - 40 * dy / length, mark.y + 40 * dx / length);
-            let fields = 28 + self.next() % 8;
+            let fields = 28 + self.random.next_u32() % 8;
             self.flights[free] = Some(Flight {
                 from: (mark.x, mark.y),
                 through,
@@ -925,6 +903,7 @@ const FOGS: u16 = 17;
 
 /// Writes the copper list with every colour the paper's top, through `put(at, word)`; `fmode` is
 /// the system's, with 32-pixel sprites added, and `chains` where the channels start.
+#[cfg(test)]
 pub fn build(fmode: u16, chains: &[u32; CHANNELS], put: impl FnMut(usize, u16)) -> Layout {
     let mut layout = Layout { sprites: 0, constants: (0, 0), lines: [0; HEIGHT], words: 0 };
     build_into(fmode, chains, put, &mut layout);
@@ -1018,15 +997,6 @@ impl<F: FnMut(usize, u16)> Writer<F> {
 pub const LIST_WORDS: usize =
     6 + 8 * 8 + 2 * (2 * 2 + 2 * CONSTANTS.len()) + 32 * BAND_WORDS + 224 * LINE_WORDS + 255 * 2 + 2 + 2 + 2;
 
-/// The high and the low nibbles of `rgb`, as `LOCT` wants them.
-#[must_use]
-pub const fn nibbles(rgb: Rgb) -> (u16, u16) {
-    let [r, g, b] = rgb;
-    let high = ((r as u16) >> 4) << 8 | ((g as u16) >> 4) << 4 | (b as u16) >> 4;
-    let low = ((r as u16) & 15) << 8 | ((g as u16) & 15) << 4 | (b as u16) & 15;
-    (high, low)
-}
-
 /// How far the colours are from the paper and the washi: the storm's light in sixteenths (the fog
 /// and the sprites go towards the paper) and the whole picture's (everything goes to the washi).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1046,7 +1016,7 @@ pub const fn pack(rgb: Rgb) -> u32 {
     (rgb[0] as u32) << 16 | (rgb[1] as u32) << 8 | rgb[2] as u32
 }
 
-/// [`mix`] of packed colours: the same result.
+/// From packed `from` to packed `to` by `share` 256ths.
 #[must_use]
 pub const fn mix_packed(from: u32, to: u32, share: u32) -> u32 {
     let share = if share > 256 { 256 } else { share };
@@ -1066,7 +1036,7 @@ pub const fn veil_packed(rgb: u32, washi: u32, level: u32) -> u32 {
     red_blue | green
 }
 
-/// [`nibbles`] of a packed colour.
+/// The high and the low nibbles of a packed colour, as `LOCT` wants them.
 #[must_use]
 #[allow(clippy::cast_possible_truncation, reason = "twelve bits")]
 pub const fn nibbles_packed(rgb: u32) -> (u16, u16) {

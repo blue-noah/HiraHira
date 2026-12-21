@@ -19,6 +19,8 @@
 //! the chain. Only one group at a time: if the previous one still has cells in the
 //! reserved colours, the next one stays still in its own colours until they are freed (`app.rs`).
 
+use hirahira_garden::Rgb;
+
 use crate::copper::{BLOOM_COUNT, BLOOM_FIRST};
 use crate::sprites::{Bank, Near};
 
@@ -35,9 +37,6 @@ pub const SLOTS: [usize; COUNT] = {
     }
     slots
 };
-
-/// A colour in RGB bytes.
-pub type Rgb = [u8; 3];
 
 /// The colours of a bloom: which reserved colour each fixed colour of the group's flowers goes
 /// to, and which colour each reserved colour starts from.

@@ -9,6 +9,29 @@ fn section(file: &[u8], index: usize) -> Option<(&[u8], usize)> {
     Some((file.get(offset..offset + packed)?, size))
 }
 
+/// From `from` to `to` by `share` 256ths.
+fn mix(from: Rgb, to: Rgb, share: u32) -> Rgb {
+    let share = share.min(256);
+    core::array::from_fn(|channel| {
+        let value = (u32::from(from[channel]) * (256 - share) + u32::from(to[channel]) * share) / 256;
+        u8::try_from(value).unwrap_or(u8::MAX)
+    })
+}
+
+/// The colour `rgb` at `level` sixteenths of its light, the rest of the way towards the washi
+/// `veil`: the game fades out to the paper and back in from it.
+fn toward(rgb: Rgb, veil: Rgb, level: u32) -> Rgb {
+    Veil::new(veil, level).apply(rgb)
+}
+
+/// The high and the low nibbles of `rgb`, as `LOCT` wants them.
+const fn nibbles(rgb: Rgb) -> (u16, u16) {
+    let [r, g, b] = rgb;
+    let high = ((r as u16) >> 4) << 8 | ((g as u16) >> 4) << 4 | (b as u16) >> 4;
+    let low = ((r as u16) & 15) << 8 | ((g as u16) & 15) << 4 | (b as u16) & 15;
+    (high, low)
+}
+
 fn unpacked(index: usize) -> Vec<u8> {
     let (packed, size) = section(FILE, index).unwrap();
     let mut bytes = vec![0; size];

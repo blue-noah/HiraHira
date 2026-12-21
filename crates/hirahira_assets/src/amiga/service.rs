@@ -23,10 +23,10 @@
 //! role it has in the order of [`Role::ALL`], its masks of rows × words, the high bit on the left:
 //! two for [`Role::Ink`] (the full ink, then the ink at 2/3), one for the others.
 
-use super::font::{self, Font, Style};
+pub mod table;
 
-/// The smallest size: below it the letters of a hires screen fall apart.
-pub const SMALLEST: u8 = 14;
+use self::table::{FADED, FIGURE_SIZES, FIGURES, INK, LABEL_SIZE, LABELS, MARKS, WARNING, WORD_SIZE, WORDS};
+use super::font::{self, Font, Style};
 
 /// How a piece is written on the washi paper, with which of the tablet's colours.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -47,9 +47,9 @@ impl Role {
     #[must_use]
     pub const fn bit(self) -> u8 {
         match self {
-            Self::Ink => 1,
-            Self::Faded => 2,
-            Self::Warning => 4,
+            Self::Ink => INK,
+            Self::Faded => FADED,
+            Self::Warning => WARNING,
         }
     }
 
@@ -75,76 +75,21 @@ pub struct Piece {
     pub roles: u8,
 }
 
-const INK: u8 = 1;
-const FADED: u8 = 2;
-const WARNING: u8 = 4;
-
 const fn piece(text: &'static str, size: u8, roles: u8) -> Piece {
     Piece { text, size, roles }
 }
 
-/// The digits and the decimal comma at `size`, with `roles`.
-const fn figures(size: u8, roles: u8) -> [Piece; 11] {
-    let texts = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", ","];
-    let mut pieces = [piece("", size, roles); 11];
-    let mut at = 0;
-    while at < 11 {
-        pieces[at].text = texts[at];
-        at += 1;
-    }
-    pieces
-}
-
-/// The words of the tablet in the order the game names them (`amiga/hirahira-amiga/src/service.rs`):
-/// the figures at 38, 18, 16 and 14 px, then the words.
+/// The words of the tablet in the order the game names them ([`table`]): the figures at each of
+/// their sizes, the marks, the words and the labels.
 #[must_use]
 pub fn pieces() -> Vec<Piece> {
     let mut pieces = Vec::new();
-    pieces.extend(figures(38, INK | WARNING));
-    pieces.extend(figures(18, INK | WARNING));
-    pieces.extend(figures(16, INK));
-    pieces.extend(figures(14, INK | FADED | WARNING));
-    pieces.push(piece(".", 14, FADED));
-    pieces.push(piece("/", 14, INK | FADED));
-    for word in ["fps", "calma", "fioritura", "petali", "stagione"] {
-        pieces.push(piece(word, 16, INK));
+    for (size, roles) in FIGURE_SIZES {
+        pieces.extend(FIGURES.map(|figure| piece(figure, size, roles)));
     }
-    let labels = [
-        "su 50",
-        "momento",
-        "ms per campo",
-        "20",
-        " media",
-        "peggiore ",
-        "campi saltati, ultimi 10 s",
-        "costo per parte, ms",
-        " su 20",
-        "gioco",
-        "disegno",
-        "sprite",
-        "colori",
-        "suono",
-        "altro",
-        " · copie ",
-        " · tardi ",
-        "petali in volo ",
-        "/16",
-        "Paula ",
-        "/4",
-        "Chip libera ",
-        " KB",
-        "pila ",
-        " · ",
-        "Kick ",
-        "AROS",
-        "640×512i",
-        "68EC020",
-        "68020",
-        "68030",
-        "68040",
-        "68060",
-    ];
-    pieces.extend(labels.map(|label| piece(label, SMALLEST, FADED)));
+    pieces.extend(MARKS.map(|(mark, roles)| piece(mark, LABEL_SIZE, roles)));
+    pieces.extend(WORDS.map(|word| piece(word, WORD_SIZE, INK)));
+    pieces.extend(LABELS.map(|label| piece(label, LABEL_SIZE, FADED)));
     pieces
 }
 
@@ -264,7 +209,7 @@ mod tests {
 
     #[test]
     fn nothing_is_smaller_than_fourteen_pixels_and_drawn_at_the_weight_of_its_size() {
-        assert!(pieces().iter().all(|piece| piece.size >= SMALLEST));
+        assert!(pieces().iter().all(|piece| piece.size >= LABEL_SIZE));
         let semibold = coverage("H", 14);
         let regular = font::line(&Font::garamond(Style { weight: 400, ..Style::new(14) }), "H").soften();
         let ink = |values: &[f32]| values.iter().sum::<f32>();
@@ -295,7 +240,7 @@ mod tests {
     fn the_foot_of_the_two_and_the_bar_of_the_e_are_drawn_in_every_role() {
         // The foot of the 2 is its lowest row; the bar of the e a row inside it.
         for (text, rows) in [("2", 8..9), ("e", 1..6)] {
-            let piece = coverage(text, SMALLEST);
+            let piece = coverage(text, LABEL_SIZE);
             assert_eq!(piece.height, rows.end.max(7), "{text}: {piece:?}");
             for role in Role::ALL {
                 let widest = (rows.clone())
@@ -345,6 +290,20 @@ mod tests {
         assert_eq!(&file[second..second + 2], &[14, WARNING], "three masks: the ink's two and the faded one");
         assert_eq!(file.len(), second + 14, "a space has no rows: header and text");
         assert!(file[masks..second].iter().any(|&byte| byte != 0));
-        assert_eq!(super::pieces().len(), 4 * 11 + 2 + 5 + 33);
+        assert_eq!(super::pieces().len(), table::COUNT);
+    }
+
+    #[test]
+    fn the_game_finds_each_piece_at_its_place() {
+        let pieces = super::pieces();
+        let text = |at: usize| pieces[at].text;
+        assert_eq!((text(table::FIGURES_38), pieces[table::FIGURES_38].size), ("0", 38));
+        assert_eq!((text(table::FIGURES_14 + table::COMMA), pieces[table::FIGURES_14].size), (",", 14));
+        assert_eq!((text(table::DOT), text(table::SLASH), text(table::FPS)), (".", "/", "fps"));
+        assert_eq!((text(table::MOMENTS), text(table::MOMENTS + 3)), ("calma", "stagione"));
+        assert_eq!(
+            (text(table::OF_50), text(table::PARTS + 5), text(table::CPUS + 4)),
+            ("su 50", "altro", "68060")
+        );
     }
 }

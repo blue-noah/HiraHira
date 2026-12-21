@@ -10,7 +10,9 @@
 //! full height with 16 rows above and below, and the ema beside it. The x of a sprite is that of
 //! the flower, 4 pixels ([`FLOWER_INSET`]) inside its cell.
 
-use hirahira_core::{Board, Cell, Event, Game, Phase, Position, VISIBLE_ROWS};
+#[cfg(test)]
+use hirahira_core::VISIBLE_ROWS;
+use hirahira_core::{Board, Cell, Event, Game, Phase, Position};
 use hirahira_garden::Season;
 
 use crate::motion::{Follow, PairPlace};
@@ -150,6 +152,7 @@ impl Sprites {
     }
 
     /// A cell of the field, moved down by `drop` pixels: cut above the field.
+    #[cfg(test)]
     fn cell(&mut self, sprite: Sprite, position: Position, drop: i16) {
         let row = i16::from(VISIBLE_ROWS) - 1 - i16::from(position.row.index());
         let x = FIELD.x + FLOWER_INSET + i16::from(position.column.index()) * CELL_WIDTH;
@@ -240,6 +243,7 @@ impl Look {
     /// The sprites of the field and of the previews for the game as it is now, with the squares
     /// of where the pair will land in the empty cells where it is not already. With `pair_too`
     /// also the pair, in the field, when the hardware sprites are missing.
+    #[cfg(test)]
     #[must_use]
     pub fn sprites(&self, game: &Game, pair_too: bool) -> Sprites {
         let mut sprites = Sprites::new();
@@ -249,6 +253,7 @@ impl Look {
 
     /// Like [`Look::sprites`], into `sprites`: on the Amiga a returned list is copied with
     /// `memcpy`, and the drawing asked for it at every field.
+    #[cfg(test)]
     pub fn sprites_into(&self, game: &Game, pair_too: bool, sprites: &mut Sprites) {
         sprites.clear();
         field_cells(game, |sprite, position| sprites.cell(sprite, position, 0));
@@ -273,6 +278,7 @@ impl Look {
 
 /// The sprites of the cells without the falling pair: the settled flowers, those the wind carries
 /// away and the landing squares, each still in its cell, in the order in which they are drawn.
+#[cfg(test)]
 pub fn field_cells(game: &Game, mut each: impl FnMut(Sprite, Position)) {
     let phase = game.phase();
     let board = game.board();

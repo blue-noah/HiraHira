@@ -271,6 +271,7 @@ fn distance(rgb: &[[u8; 3]], left: usize, right: usize) -> u32 {
 
 /// A chunky image for the sprites, `W` pixels wide and `H` rows high: in each pixel the slot in the
 /// bank, 0 transparent.
+#[cfg(test)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(C, align(4))]
 pub struct Chunky<const W: usize, const H: usize> {
@@ -280,6 +281,7 @@ pub struct Chunky<const W: usize, const H: usize> {
     pub height: usize,
 }
 
+#[cfg(test)]
 impl<const W: usize, const H: usize> Chunky<W, H> {
     /// An empty image, zero high.
     pub const EMPTY: Self = Self { lines: [[0; W]; H], height: 0 };
@@ -371,6 +373,7 @@ impl<const WORDS: usize, const H: usize> Strip<WORDS, H> {
     }
 
     /// The planes of chunky image `chunky`, `16 × WORDS` wide.
+    #[cfg(test)]
     pub fn convert<const W: usize>(&mut self, chunky: &Chunky<W, H>) {
         self.height = chunky.height;
         for (line, pixels) in self.lines.iter_mut().zip(&chunky.lines).take(chunky.height) {
@@ -902,6 +905,7 @@ pub fn switch_point(left: i16, right: i16) -> Option<i16> {
 /// row with two different flowers the bank switches in the middle of the row in the gap between
 /// them ([`switch_point`]), and goes back to the left one at the start of the next row. A row
 /// without a point leaves the whole row to the left flower, and is counted in [`Plan::blind`].
+#[cfg(test)]
 #[must_use]
 pub fn plan(flowers: [Option<Shape>; 2], parity: u8) -> Plan {
     let mut plan = Plan::EMPTY;

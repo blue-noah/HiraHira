@@ -15,8 +15,11 @@
 
 use hirahira_core::{Board, Cell, CellMask, Column, Game, Pair, Phase, Position, Row};
 
+#[cfg(test)]
 use crate::formats::CLEAR;
-use crate::look::{CELL_HEIGHT, CELL_WIDTH, FIELD, FLOWER, FLOWER_INSET, Frame, Placed, Sprite, outline};
+use crate::look::{CELL_HEIGHT, CELL_WIDTH, FLOWER, FLOWER_INSET, Frame, Sprite};
+#[cfg(test)]
+use crate::look::{FIELD, Placed, outline};
 
 /// The visible columns and rows of the field.
 pub const COLUMNS: usize = 6;
@@ -35,6 +38,7 @@ pub const WIDTH: usize = COLUMNS * CELL_PIXELS;
 /// The lines of the field.
 pub const HEIGHT: usize = ROWS * CELL_HEIGHT as usize;
 /// The words of a field line in a plane: 288 pixels fit in 18 words.
+#[cfg(test)]
 pub const WORDS: usize = WIDTH / 16;
 /// The words of a cell line.
 pub const CELL_WORDS: usize = CELL_PIXELS / 16;
@@ -338,6 +342,7 @@ fn as_u8(value: usize) -> Option<u8> {
 
 /// What is in every visible cell, from the sprites of the frame: those outside the field, like
 /// the previews of the ema, do not count.
+#[cfg(test)]
 #[must_use]
 pub fn stacks(sprites: &[Placed]) -> [Stack; CELLS] {
     let mut stacks = [Stack::EMPTY; CELLS];
@@ -348,6 +353,7 @@ pub fn stacks(sprites: &[Placed]) -> [Stack; CELLS] {
 /// Puts `sprite` into the stack of cell `position`, at rest: like [`stacks_into`] for a cell
 /// sprite with no drop ([`crate::look::field_cells`]), without going through screen
 /// coordinates. The hidden cells above the field have no stack.
+#[cfg(test)]
 pub fn stack_cell(stacks: &mut [Stack; CELLS], sprite: Sprite, position: Position) {
     if let Some(at) = index(position) {
         stacks[at].push(Layer { sprite, dy: 0 });
@@ -355,6 +361,7 @@ pub fn stack_cell(stacks: &mut [Stack; CELLS], sprite: Sprite, position: Positio
 }
 
 /// Like [`stacks`], into `stacks`: on the Amiga a returned array is copied with `memcpy`.
+#[cfg(test)]
 pub fn stacks_into(sprites: &[Placed], stacks: &mut [Stack; CELLS]) {
     stacks.iter_mut().for_each(Stack::clear);
     for placed in sprites {
@@ -458,6 +465,7 @@ impl Span {
 }
 
 /// A sprite ready to compose.
+#[cfg(test)]
 #[derive(Clone, Copy, Debug)]
 pub enum Tile<'a> {
     /// The pixels of a sheet, from the corner, with the stride between lines and, if there is
@@ -474,6 +482,7 @@ pub enum Tile<'a> {
     Outline(u8),
 }
 
+#[cfg(test)]
 impl Tile<'_> {
     /// The colour of pixel (`x`, `y`) of the cell, or nothing if it is transparent.
     #[must_use]
@@ -489,12 +498,14 @@ impl Tile<'_> {
 }
 
 /// The sheets of the sprites.
+#[cfg(test)]
 pub trait Art {
     /// The sprite ready, if there is one.
     fn tile(&self, sprite: Sprite) -> Option<Tile<'_>>;
 }
 
 /// The composed field, in chunky: 288 × 480.
+#[cfg(test)]
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[repr(C, align(4))]
 pub struct Field {
@@ -502,6 +513,7 @@ pub struct Field {
     pub pixels: [u8; WIDTH * HEIGHT],
 }
 
+#[cfg(test)]
 impl Field {
     /// Composes cell `index`: on top of the painting `background`, with the corner of the field
     /// at its start and lines `stride` long, the sprites of the stack. It touches only the

@@ -1,24 +1,5 @@
-//! The Amiga planes: an indexed image split into bitplanes, one per bit of the index, and the raw
-//! file of the sheets with the mask, ready for `BltMaskBitMapRastPort`.
-//!
-//! The `.planes` file, all numbers 16-bit big-endian:
-//!
-//! | byte | content |
-//! |------|---------|
-//! | 0    | `HHPL` |
-//! | 4    | version, 1 |
-//! | 6    | width and height of the sheet, in pixels |
-//! | 10   | bytes per row of a plane: even, as the blitter wants |
-//! | 12   | planes, 8 |
-//! | 14   | width and height of a cell, in pixels |
-//! | 18   | columns and rows of cells |
-//! | 22   | zero, so that the planes start on a long word |
-//! | 24   | the planes, from bit 0 to bit 7, each of `bytes per row × height` bytes, row by row |
-//! | ...  | the mask, a plane like the others: 1 where the pixel is drawn |
-//!
-//! A plane is as large as a `BitMap` from `InitBitMap` with that width: the game loads the file
-//! into chip RAM and points `Planes[0..8]` at the planes and the mask of `BltMaskBitMapRastPort`
-//! at the last one.
+//! The Amiga planes: an indexed image split into bitplanes, one per bit of the index; and the
+//! sheets of equal cells.
 //!
 //! The `.hhs` file, a sheet in packed chunky ([`pack`]), numbers big-endian:
 //!
@@ -171,23 +152,6 @@ impl Sheet {
         let count = u16::try_from(cells.len()).unwrap_or(u16::MAX);
         file(*b"HHCL", [self.cell.0, self.cell.1, count, colours], &bytes)
     }
-
-    /// The `.planes` file of the sheet, with 8 planes.
-    #[must_use]
-    pub fn encode(&self) -> Vec<u8> {
-        let (width, height) = (usize::from(self.width()), usize::from(self.height()));
-        let mut file = b"HHPL".to_vec();
-        let stride = u16::try_from(row_bytes(width)).unwrap_or(u16::MAX);
-        for value in
-            [1, self.width(), self.height(), stride, 8, self.cell.0, self.cell.1, self.grid.0, self.grid.1, 0]
-        {
-            file.extend_from_slice(&value.to_be_bytes());
-        }
-        file.extend(to_planes(&self.pixels, width, height, 8));
-        let mask: Vec<u8> = self.mask.iter().map(|&shown| u8::from(shown)).collect();
-        file.extend(to_planes(&mask, width, height, 1));
-        file
-    }
 }
 
 /// A file of version 1 with the header `magic`, the four words `words`, a zero word, and `bytes`
@@ -228,27 +192,6 @@ mod tests {
         let pixels: Vec<u8> = (0..=255).chain(0..=99).collect();
         let planes = to_planes(&pixels, 19, 18, 8);
         assert_eq!(to_chunky(&planes, 19, 18, 8), pixels[..19 * 18]);
-    }
-
-    #[test]
-    fn the_planes_file_has_its_header_the_eight_planes_and_the_mask() {
-        let mut sheet = Sheet::new((20, 20), (2, 1));
-        sheet.pixels[0] = 0xFF;
-        sheet.mask[0] = true;
-        sheet.mask[39] = true;
-        let file = sheet.encode();
-        let words: Vec<u16> =
-            file[4..24].chunks(2).map(|pair| u16::from_be_bytes([pair[0], pair[1]])).collect();
-        assert_eq!(&file[0..4], b"HHPL");
-        assert_eq!(words, [1, 40, 20, 6, 8, 20, 20, 2, 1, 0]);
-        let plane = 6 * 20;
-        assert_eq!(file.len(), 24 + 9 * plane);
-        for bit in 0..8 {
-            assert_eq!(file[24 + bit * plane], 0x80, "bit {bit} of the first pixel");
-        }
-        let mask = &file[24 + 8 * plane..];
-        assert_eq!(mask[0], 0x80);
-        assert_eq!(mask[4], 0x01, "the last pixel of the first row");
     }
 
     #[test]
