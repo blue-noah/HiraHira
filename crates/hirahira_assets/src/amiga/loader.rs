@@ -40,9 +40,11 @@
 use std::collections::BTreeMap;
 use std::f32::consts::{PI, TAU};
 
+use super::colour::{Rgb, linear, rgb};
 use super::font::{self, Font, Style};
 use super::outline::{self, Coverage, Face, Point, Polygon, TONES};
 use super::pack::pack;
+use super::planar::to_planes;
 
 /// The outlines of the Japanese, from `scripts/loader-glyphs.py`.
 pub const GLYPHS: &str = include_str!("../../../../assets/fonts/loader-glyphs.txt");
@@ -52,7 +54,7 @@ pub const VERSION: u16 = 1;
 pub const WIDTH: usize = 320;
 pub const HEIGHT: usize = 256;
 /// The planes of the front playfield.
-pub const PLANES: usize = 4;
+pub const PLANES: u8 = 4;
 /// The colour of the seal, and of its character.
 pub const SEAL: u8 = 13;
 pub const SEAL_MARK: u8 = 14;
@@ -576,9 +578,6 @@ pub fn tables() -> Vec<u8> {
     bytes
 }
 
-/// An RGB colour.
-pub type Rgb = [u8; 3];
-
 /// The colours of a season's loader.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Colours {
@@ -654,17 +653,9 @@ pub fn mix(from: Rgb, to: Rgb, share: f32) -> Rgb {
 /// From `from` to `to` by `share` of the light: the tones of the text, whose coverage is a share
 /// of the light.
 #[must_use]
-#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "a colour")]
 pub fn mix_light(from: Rgb, to: Rgb, share: f32) -> Rgb {
-    let linear = |value: u8| {
-        let value = f32::from(value) / 255.0;
-        if value <= 0.040_45 { value / 12.92 } else { ((value + 0.055) / 1.055).powf(2.4) }
-    };
-    let srgb = |value: f32| {
-        let value = if value <= 0.003_130_8 { value * 12.92 } else { 1.055 * value.powf(1.0 / 2.4) - 0.055 };
-        (value * 255.0).round().clamp(0.0, 255.0) as u8
-    };
-    core::array::from_fn(|k| srgb(linear(from[k]) + (linear(to[k]) - linear(from[k])) * share))
+    let (from, to) = (linear(from), linear(to));
+    rgb(core::array::from_fn(|k| from[k] + (to[k] - from[k]) * share))
 }
 
 /// The paper of `colours` at line `line`.
@@ -719,24 +710,6 @@ pub fn palette(colours: &Colours) -> Vec<u8> {
 /// The bytes of a palette.
 pub const PALETTE: usize = 3 * (HEIGHT + 2 * BANDS * 7 + 4 + 3 + 6);
 
-/// Colours a pixel per byte, `width` wide, as `planes` planes of `width / 8` bytes a row, the
-/// lowest first.
-#[must_use]
-pub fn planar(pixels: &[u8], width: usize, planes: usize) -> Vec<u8> {
-    let rows = pixels.len() / width;
-    let row_bytes = width / 8;
-    let mut out = vec![0; planes * rows * row_bytes];
-    for (index, pixel) in pixels.iter().enumerate() {
-        let (x, y) = (index % width, index / width);
-        for plane in 0..planes {
-            if pixel >> plane & 1 == 1 {
-                out[plane * rows * row_bytes + y * row_bytes + x / 8] |= 0x80 >> (x % 8);
-            }
-        }
-    }
-    out
-}
-
 /// The common section: the slots and the pieces.
 #[must_use]
 #[allow(clippy::cast_possible_truncation, reason = "small counts")]
@@ -768,7 +741,7 @@ pub fn common() -> Vec<u8> {
 pub fn file(glyphs: &str) -> Result<Vec<u8>, &'static str> {
     let faces = outline::faces(glyphs)?;
     let mut sections = vec![common()];
-    sections.extend(VARIANTS.iter().map(|variant| planar(&front(&faces, variant), WIDTH, PLANES)));
+    sections.extend(VARIANTS.iter().map(|variant| to_planes(&front(&faces, variant), WIDTH, HEIGHT, PLANES)));
     sections.extend(SHAPES.iter().zip(&COLOURS).map(|(shape, colours)| {
         let mut section = palette(colours);
         section.extend(shapes(*shape));
@@ -858,12 +831,6 @@ mod tests {
             at += 2 + 2 * usize::from(bytes[at + 1]);
         }
         assert_eq!(at, bytes.len());
-    }
-
-    #[test]
-    fn planes_hold_the_bits_of_each_colour() {
-        let planes = planar(&[1, 0, 0, 0, 0, 0, 0, 2, 3, 0, 0, 0, 0, 0, 0, 0], 8, 2);
-        assert_eq!(planes, vec![0x80, 0x80, 0x01, 0x80]);
     }
 
     #[test]
@@ -975,7 +942,7 @@ mod tests {
         assert_eq!(u16::from_be_bytes([common[0], common[1]]) as usize, SLOTS);
         let pieces_at = 2 + 6 * SLOTS;
         assert_eq!(u16::from_be_bytes([common[pieces_at], common[pieces_at + 1]]) as usize, PIECES.len());
-        assert_eq!(long(8 + 12 + 8), WIDTH * HEIGHT / 8 * PLANES);
+        assert_eq!(long(8 + 12 + 8), WIDTH * HEIGHT / 8 * usize::from(PLANES));
         assert_eq!(super::file("face"), Err("invalid line"));
     }
 }
