@@ -190,17 +190,28 @@ fn with_the_disks_the_amiga_site_carries_their_checksums() {
     std::fs::create_dir_all(&disks).unwrap();
     std::fs::write(disks.join("hirahira.adf"), b"abc").unwrap();
     std::fs::write(disks.join("hirahira-extra.adf"), b"").unwrap();
+    // As `sha256sum hirahira.adf hirahira-extra.adf` writes it.
+    let sums = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad  hirahira.adf\n\
+                e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  hirahira-extra.adf\n";
+    std::fs::write(disks.join("SHA256SUMS"), sums).unwrap();
     let written = run_with(&[Path::new("--disks"), &disks, &root, &amiga]);
     assert!(written.status.success(), "{}", text(&written.stderr));
-    let sums = std::fs::read_to_string(amiga.join("disks/SHA256SUMS")).unwrap();
-    assert_eq!(
-        sums,
-        "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad  hirahira.adf\n\
-         e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  hirahira-extra.adf\n"
-    );
     let index = std::fs::read_to_string(amiga.join("index.html")).unwrap();
     assert!(index.contains("<code class=\"sum\">ba7816bf"), "the checksum on the page");
+    assert!(index.contains("<code class=\"sum\">e3b0c442"), "the second disk's");
     assert!(index.contains("<dd>3 bytes (880 KiB)</dd>"), "the size of the file");
+    assert!(!amiga.join("disks/SHA256SUMS").exists(), "the sums stay the build's");
+
+    let only_the_first = sums.lines().next().unwrap();
+    std::fs::write(disks.join("SHA256SUMS"), format!("{only_the_first}\n")).unwrap();
+    let unlisted = run_with(&[Path::new("--disks"), &disks, &root, &amiga]);
+    assert!(
+        !unlisted.status.success() && text(&unlisted.stderr).contains("no checksum of hirahira-extra.adf")
+    );
+    std::fs::remove_file(disks.join("SHA256SUMS")).unwrap();
+    let unsummed = run_with(&[Path::new("--disks"), &disks, &root, &amiga]);
+    assert!(!unsummed.status.success() && text(&unsummed.stderr).contains("SHA256SUMS"));
+    std::fs::write(disks.join("SHA256SUMS"), sums).unwrap();
 
     std::fs::remove_file(disks.join("hirahira-extra.adf")).unwrap();
     let missing = run_with(&[Path::new("--disks"), &disks, &root, &amiga]);

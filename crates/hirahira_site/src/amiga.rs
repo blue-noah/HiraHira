@@ -4,12 +4,10 @@
 //! seasons and their blossoms come from the catalogue, the field and the rules from the core, the
 //! keys from [`crate::controls::AMIGA`].
 //!
-//! The disks are built by the CI from the very commit that is published: when the generator is
-//! given them (`--disks`), the download table carries their sizes and SHA-256 checksums, and
-//! `disks/SHA256SUMS` is written next to them. The committed pages, written without them, point
-//! to that file instead.
-
-use std::fmt::Write as _;
+//! The disks are built by the CI from the very commit that is published, and `sha256sum` writes
+//! their checksums in `disks/SHA256SUMS` next to them: when the generator is given them
+//! (`--disks`), the download table carries their sizes and the checksums of that file. The
+//! committed pages, written without them, point to that file instead.
 
 use hirahira_core::{COLUMNS, Rules, VISIBLE_ROWS};
 use hirahira_garden::{JAPANESE_GARDEN, SeasonSet};
@@ -221,12 +219,14 @@ fn disk_rows(built: Option<&[Built; 2]>) -> String {
         .join("\n")
 }
 
-/// The `SHA256SUMS` file of the disks, as `sha256sum` writes it and `sha256sum -c` reads it.
+/// The SHA-256 of `file` in `sums`, a `SHA256SUMS` file as `sha256sum` writes it: one line per
+/// file, the checksum in hexadecimal, two spaces and the name. None if `file` is not there.
 #[must_use]
-pub fn sums(built: &[Built; 2]) -> String {
-    DISK_SET.iter().zip(built).fold(String::new(), |mut out, (disk, built)| {
-        let _ = writeln!(out, "{}  {}", built.sha256, disk.file);
-        out
+pub fn checksum(sums: &str, file: &str) -> Option<String> {
+    sums.lines().find_map(|line| {
+        let (sum, name) = line.split_once("  ")?;
+        let valid = sum.len() == 64 && sum.bytes().all(|digit| digit.is_ascii_hexdigit());
+        (name == file && valid).then(|| sum.to_owned())
     })
 }
 
@@ -392,11 +392,18 @@ mod tests {
     }
 
     #[test]
-    fn the_sums_file_is_what_sha256sum_reads() {
+    fn the_checksums_are_read_from_what_sha256sum_writes() {
+        let sums = format!("{}  hirahira.adf\n{}  hirahira-extra.adf\n", "a".repeat(64), "B".repeat(64));
+        assert_eq!(checksum(&sums, "hirahira.adf"), Some("a".repeat(64)));
+        assert_eq!(checksum(&sums, "hirahira-extra.adf"), Some("B".repeat(64)));
+        assert_eq!(checksum(&sums, "other.adf"), None);
+        assert_eq!(checksum("abc  hirahira.adf\n", "hirahira.adf"), None, "too short");
         assert_eq!(
-            sums(&built()),
-            format!("{}  hirahira.adf\n{}  hirahira-extra.adf\n", "a".repeat(64), "b".repeat(64))
+            checksum(&format!("{}  hirahira.adf", "g".repeat(64)), "hirahira.adf"),
+            None,
+            "not hexadecimal"
         );
+        assert_eq!(checksum("no separator", "hirahira.adf"), None);
     }
 
     #[test]
