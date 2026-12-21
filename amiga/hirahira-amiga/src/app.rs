@@ -2099,23 +2099,17 @@ impl World {
         // rewritten in full with the blitter.
         let buffer = unsafe { core::slice::from_raw_parts_mut(front.base as *mut u8, UNPACK_BUFFER) };
         let (field_x, field_y) = (usize::from(FIELD.x.cast_unsigned()), usize::from(FIELD.y.cast_unsigned()));
-        let mut sums = [0_u32; 3];
-        let mut count = 0_u32;
+        let mut veil = Sampled::new();
         let _ = unpack_rows(painting.packed, buffer, SCREEN, |row, pixels| {
             painted(fubuki.as_deref_mut(), row);
             planes.write(pixels, SCREEN, (0, row), SCREEN_WORDS, 1);
             OpenTablet::keep(tablet.as_deref_mut(), row, &planes);
             if (field_y..field_y + field::HEIGHT).contains(&row) && (row - field_y) % 4 == 0 {
-                for x in (0..field::WIDTH).step_by(4) {
-                    let rgb = colour_at(&painting, pixels[field_x + x], row);
-                    for (sum, value) in sums.iter_mut().zip(rgb) {
-                        *sum += u32::from(value);
-                    }
-                    count += 1;
-                }
+                let under = pixels.get(field_x..field_x + field::WIDTH).unwrap_or(&[]);
+                veil.add(&painting, row, under.iter().step_by(4).copied());
             }
         });
-        self.canvas.get().veil = sums.map(|sum| u8::try_from(sum / count.max(1)).unwrap_or(u8::MAX));
+        self.canvas.get().veil = veil.average(&painting);
         self.keep_under_card(&planes);
         let unpacked = self.eclock();
         let front_map = display.bit_map(1 - display.back());
@@ -3960,6 +3954,55 @@ impl World {
             b"bare: reads after a painting %ld, average %ld ms, most %ld ms\n\0",
             &[bare.reads, bare.reads_total / bare.reads.max(1), bare.reads_most],
         );
+    }
+}
+
+/// The average colour of pixels of the painting, as [`colour_at`] gives them. The pixels of a band
+/// of the copper are counted by value, and each value's colour is taken once for the band: a colour
+/// for every pixel took 15 fields of the season change on the stock A1200.
+struct Sampled {
+    /// The sums of the channels, and how many pixels.
+    sums: [u32; 3],
+    count: u32,
+    /// The band the pixels counted are in, and how many of each value.
+    band: usize,
+    seen: [u16; 256],
+}
+
+impl Sampled {
+    const fn new() -> Self {
+        Self { sums: [0; 3], count: 0, band: 0, seen: [0; 256] }
+    }
+
+    /// Adds the pixels `pixels` of row `y`.
+    fn add(&mut self, painting: &Painting, y: usize, pixels: impl Iterator<Item = u8>) {
+        let band = (y / copper::BAND_ROWS).min(copper::BANDS - 1);
+        if band != self.band {
+            self.flush(painting);
+            self.band = band;
+        }
+        for pixel in pixels {
+            self.seen[usize::from(pixel)] += 1;
+        }
+    }
+
+    /// The pixels counted in the band, into the sums.
+    fn flush(&mut self, painting: &Painting) {
+        let y = self.band * copper::BAND_ROWS;
+        for (pixel, seen) in (0..=u8::MAX).zip(&mut self.seen).filter(|(_, seen)| **seen > 0) {
+            let rgb = colour_at(painting, pixel, y);
+            for (sum, value) in self.sums.iter_mut().zip(rgb) {
+                *sum += u32::from(value) * u32::from(*seen);
+            }
+            self.count += u32::from(*seen);
+            *seen = 0;
+        }
+    }
+
+    /// The average colour.
+    fn average(mut self, painting: &Painting) -> Rgb {
+        self.flush(painting);
+        self.sums.map(|sum| u8::try_from(sum / self.count.max(1)).unwrap_or(u8::MAX))
     }
 }
 
