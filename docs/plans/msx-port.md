@@ -1,9 +1,9 @@
 # Plan: HiraHira on the MSX2++ (V9968)
 
-The user's request of 20 December 2026 was a conversion of HiraHira for "MSX2++", "VDP 9978 or whatever it's called". The night's study looked at the targets and made a first proof of concept on the V9958. On 21 December 2026 the user decided: **the V9968 of HRA!'s MSX2++ is the only video target.** This plan records:
+The user's request of 20 December 2026 was a conversion of HiraHira for "MSX2++", "VDP 9978 or whatever it's called". The night's study looked at the targets and made a first proof of concept on the V9958. On 21 December 2026 the user decided: **the V9968 of HRA!'s MSX2++ is the only video target,** and after a comparison of two screens, **SCREEN 8 with its extended palette.** This plan records:
 
 - those decisions;
-- the comparison of the two screens the user asked for;
+- the comparison of the two screens, kept as the reason for the choice;
 - the proof of concept on the V9968, with sprites of mode 3;
 - what remains open.
 
@@ -17,15 +17,16 @@ ADR 0038 holds the decisions.
   - **sprite mode 3:** 16 sprites per line and 15 colours per dot.
 
   It is built into the machine at port 98h or is a second VDP on a cartridge at port 88h. The machine has a Z80 at 3.58 MHz and runs at 50 and 60 Hz; the game is an ASCII16 MegaROM.
-- **The screen: SCREEN 8 with the extended palette is recommended over SCREEN 11.** The user chose SCREEN 11 after a comparison with it, and the comparison is now done (section 4).
-  - **Closer to the painting.** Even with only 141 of its 256 colours for the painting, SCREEN 8 is closer in all four seasons: ΔE 0.81–1.10 against 1.51–1.74 up close, and 0.38–0.52 against 0.67–0.74 from afar.
+- **The screen is SCREEN 8 with the extended palette,** decided on 21 December 2026 after a comparison with SCREEN 11, YJK (section 4):
+  - **Closer to the painting.** Even with only 141 of its 256 colours for the painting, SCREEN 8 was closer in all four seasons: ΔE 0.81–1.10 against 1.51–1.74 up close, and 0.38–0.52 against 0.67–0.74 from afar.
   - **No streaks.** It has none of the YJK streaks on the edges.
   - **Faster blossoms.** It draws a blossom in 2.0 ms instead of 3.8.
   - **The cost:** the painting shares the 256 entries with the sprites' colours.
-- **The sprites of mode 3 work.** The falling pair and eight petals are sprites with a colour of their own in every dot, on both screens; moving them takes 1.8 ms a frame.
-- **The emulator.** buppu3's fork of openMSX emulates the V9968; `msx/tools/openmsx-v9968.sh` builds it and makes the machines. Both proofs equal the converter's screens, pixel by pixel, at 60 and 50 Hz. On a V9958 the ROM shows its message and stops.
+
+  The palette then gave the blossoms more weight, so that they are no paler than the cells: their ΔE fell from about 3 to 1.9, for 0.1 more on the painting (section 4).
+- **The sprites of mode 3 work.** The falling pair and eight petals are sprites with a colour of their own in every dot; moving them takes 1.8 ms a frame.
+- **The emulator.** buppu3's fork of openMSX emulates the V9968; `msx/tools/openmsx-v9968.sh` builds it and makes the machines. The proof equals the converter's screen, pixel by pixel, at 60 and 50 Hz. On a V9958 the ROM shows its message and stops.
 - **Still open:**
-  - the screen, for the user to confirm;
   - the language, which waits for a Rust probe on the Z80 (section 8);
   - finding the V9968 at port 88h;
   - finding the Y8960 sound cartridge's slot (section 10).
@@ -38,7 +39,7 @@ ADR 0038 holds the decisions.
 | --- | --- | --- |
 | 1 | The V9968 is the only video target, built in (98h) or on a cartridge (88h, a second VDP) | decided, 21 December 2026 |
 | 2 | At the start the extended registers are unlocked; if the chip does not become VDP ID 3, a message | decided; done in the proof |
-| 3 | The screen: SCREEN 11 (YJK and YAE), after a comparison with SCREEN 8 with the extended palette | the comparison recommends **SCREEN 8 with the extended palette** (section 4): to confirm |
+| 3 | The screen: **SCREEN 8 with the extended palette**, after a comparison with SCREEN 11 (YJK and YAE) | decided, 21 December 2026 (section 4); done in the proof |
 | 4 | The falling pair and the petals are sprites of mode 3 | decided; done in the proof (section 5) |
 | 5 | The language | open: waits for a Rust probe on the Z80, run separately; the proof is in C and assembler |
 | 6 | The music on the OPLL, the effects on the PSG; a fallback on the PSG alone; the Y8960 as an optional enhancement | decided (section 10) |
@@ -114,9 +115,9 @@ From the V9968 Technical Data Book (HRA!, `hra1129/V9968_Cartridge`, MIT; Englis
 - the CPU's access windows during the display;
 - the arbitration between the CPU and a running command.
 
-## 4. The screen: SCREEN 11 against SCREEN 8 with the extended palette
+## 4. The screen: SCREEN 8 with the extended palette
 
-The user chose SCREEN 11 after a comparison with SCREEN 8 with the extended palette. Both are in the converter and in the proof, from the same painting, cells and C source.
+**Decided on 21 December 2026.** The user first chose SCREEN 11, YJK, after a comparison with SCREEN 8 with the extended palette. The comparison was made the same day, with both screens in the converter and in the proof, from the same painting, cells and C source. It recommended SCREEN 8, and the user agreed. SCREEN 11 was then taken out of the converter and the proof; the comparison stays here as the reason.
 
 **SCREEN 11 (YJK and YAE)**, as in the study of 20 December:
 
@@ -131,6 +132,7 @@ On the V9968 its palette has 5 bits per channel: black, two inks and 13 rim colo
 - **Shared with the sprites.** The sprites of mode 3 take their colours from the same entries: 7 sets, the six blossoms' and the petals', are entries 144–255.
 - **The painting's entries.** Entry 0 is left out as the transparent colour of the command engine's `TIMP` copies. Entries 1 and 2 are the inks; 3–143 are 141 colours, chosen with the median cut and k-means in Oklab among the painting's and the blossoms' pixels.
 - **Dithering.** The painting is dithered at half Floyd–Steinberg, as on SCREEN 11 and on the Amiga.
+- **The blossoms' weight.** Each blossom pixel counts 16 times when the palette is chosen (see "The blossoms' colours" below); the comparison was made before this weight, with each pixel counted once.
 - **Drawing.** A blossom or a text is one `LMMM` copy with `TIMP`.
 
 **The measure** is the Amiga's quality study's (`docs/plans/amiga-quality.md`).
@@ -155,7 +157,7 @@ The four seasons, whole screen, mean, up close / from afar:
 | SCREEN 11 | 1.64 / 0.73 | 1.74 / 0.73 | 1.74 / 0.74 | 1.51 / 0.67 |
 | SCREEN 8, 141 colours | 0.95 / 0.45 | 1.07 / 0.51 | 1.10 / 0.52 | 0.81 / 0.38 |
 
-![The field's lower part, SCREEN 11 on the left, SCREEN 8 on the right, × 4](msx/screen11-screen8-field.png)
+![The field's lower part, × 4: SCREEN 11; SCREEN 8 with the palette of the comparison; SCREEN 8 with the blossoms weighted](msx/screen11-screen8-field.png)
 
 **What the numbers and the pictures say.**
 
@@ -170,9 +172,28 @@ The four seasons, whole screen, mean, up close / from afar:
 - **A palette per painting.** The season change loads 432 bytes of palette with the picture. In exchange, a fade of the whole screen is one palette write, which YJK cannot do.
 - **The grain** of the dithering in flat areas.
 
-**Recommendation: SCREEN 8 with the extended palette.** It is closer to the desktop, simpler to draw on and faster. Its one real cost, the shared palette, is already paid in these numbers. SCREEN 11 stays in the converter and the proof until the user decides.
+**The recommendation, which the user accepted: SCREEN 8 with the extended palette.** It is closer to the desktop, simpler to draw on and faster. Its one real cost, the shared palette, is already paid in these numbers.
 
-![The proof on SCREEN 11, V9968 in openMSX, 60 Hz](msx/poc-v9968-screen11.png)
+![The proof on SCREEN 11 at the comparison, V9968 in openMSX, 60 Hz](msx/poc-v9968-screen11.png)
+
+**The blossoms' colours.** In the comparison the SCREEN 8 blossoms looked a little paler than on SCREEN 11 and on the desktop, most of all the yellow forsythia. The cause was the palette:
+
+- **Not the dithering.** The blossoms are not dithered: each pixel takes the nearest colour.
+- **Not the field's veil.** The washi paper veils the painting, not the blossoms drawn over it. Only the partly covered pixels at a blossom's edge are laid over the field's mean colour, as on SCREEN 11.
+- **The palette.** The six blossoms have about 750 pixels against the painting's 54 272. k-means, counting each pixel once, gave them few colours of their own, and the nearest ones were greyer: the forsythia lost chroma (ΔC −0.7 × 100) and its ΔE was 3.2, against 2.4 on SCREEN 11.
+
+The fix is in the converter: each blossom pixel counts 16 times when the palette is chosen (`BLOSSOM_WEIGHT`). The measure is the blossoms' covered pixels on the screen, against the cells in full colour over the painting, up close, mean / 95th percentile; `quality.txt` now has it:
+
+| Season | Blossoms, counted once | Blossoms, counted 16 times | Painting, whole, up close / from afar, before → after |
+| --- | --- | --- | --- |
+| Spring | 2.78 / 6.10 | **1.84 / 3.81** | 0.95 / 0.45 → 1.02 / 0.49 |
+| Summer | 2.88 / 6.03 | **1.89 / 4.00** | 1.07 / 0.51 → 1.16 / 0.53 |
+| Autumn | 3.27 / 6.30 | **1.97 / 4.13** | 1.10 / 0.52 → 1.21 / 0.58 |
+| Winter | 3.07 / 7.20 | **1.85 / 3.95** | 0.81 / 0.38 → 0.85 / 0.40 |
+
+- **The blossoms are now closer than on SCREEN 11,** which gave 2.8–2.9. The spring forsythia went from 3.2 to 2.0, its chroma loss from −0.7 to −0.3.
+- **The painting costs 0.04–0.11 more,** and stays well ahead of SCREEN 11's 1.51–1.74.
+- **The weights tried:** 4 gave the blossoms 2.2–2.7, and 32 gave 1.7–1.8 for twice the painting's cost.
 
 ## 5. The sprites of mode 3
 
@@ -181,7 +202,7 @@ The four seasons, whole screen, mean, up close / from afar:
 - **Tiles 0–5 are the season's six blossoms,** from the same 16 × 16 cells as the bitmap's. Each has its own palette set of 15 colours, chosen with k-means in Oklab among its dots; the rims are over the field's mean colour.
 - **Tiles 6–13 are the cherry petal in eight turns** over half a circle. It is shaded in four pinks from light above to deep below, in a set of its own.
 
-**The palette sets** are 9–15 (entries 144–255), the last ones, so that on SCREEN 8 the painting keeps the first 144. On SCREEN 11, sets 1–15 are free.
+**The palette sets** are 9–15 (entries 144–255), the last ones, so that the painting keeps the first 144.
 
 **The attributes** are at FA00h, 8 bytes a sprite, ended by Y = 216.
 
@@ -204,25 +225,25 @@ In `msx/`, like `amiga/`, and `crates/hirahira_assets/src/msx/`.
 | --- | --- |
 | `msx/Makefile` | `make poc`, `make run`, `make check`, `make clean` |
 | `msx/poc/crt0.s` | the cartridge header ("AB"), page 2 on the cartridge's slot with `ENASLT`, the variables zeroed, the C data |
-| `msx/poc/main.c` | the V9968's unlocking and check, SCREEN 11 or SCREEN 8 (`-DSCREEN8`), the loading, the blossoms and the texts by the command engine, the sprites of mode 3 and the tune |
+| `msx/poc/main.c` | the V9968's unlocking and check, SCREEN 8 with the extended palette, the loading, the blossoms and the texts by the command engine, the sprites of mode 3 and the tune |
 | `msx/poc/vdp.s` | `OTIR` to the VRAM, the petals' step in assembler, the message by the BIOS, `mark()` for the measures |
 | `msx/tools/poc.tcl` | the openMSX script of `make check`: screenshots, tune, times, the refusal on a V9958 |
 | `msx/tools/openmsx-v9968.sh` | builds the openMSX fork and makes the V9968 machines (section 7) |
-| `crates/hirahira_assets/src/msx/` | `scene` (the screen, the painting, kakejiku and ema), `yjk` (YJK and YAE), `sheet` (SCREEN 11's blossoms, texts and palette), `epal` (SCREEN 8 with the extended palette), `sprites` (mode 3), `measure` (ΔE), `mod` (the data banks, `assets.h`, the expected screens, `quality.txt`) |
+| `crates/hirahira_assets/src/msx/` | `scene` (the screen, the painting, kakejiku and ema), `epal` (the extended palette and the painting on SCREEN 8), `sheet` (the blossoms and the texts for `TIMP` copies), `sprites` (mode 3), `measure` (ΔE), `mod` (the data banks, `assets.h`, the expected screen, `quality.txt`) |
 
 ```sh
 brew install sdcc                                    # SDCC 4.6.0
 msx/tools/openmsx-v9968.sh ~/openmsx-v9968           # prints OPENMSX=… OPENMSX_HOME=…
 export OPENMSX=… OPENMSX_HOME=…                      # as printed
-make -C msx poc      # build/hirahira-poc11.rom (SCREEN 11), build/hirahira-poc8.rom (SCREEN 8)
-make -C msx run      # SCREEN 8 on the V9968 at 60 Hz; SCREEN=11, MACHINE=C-BIOS_MSX2+_EU_V9968 for 50 Hz
-make -C msx check    # both screens on the V9968, compared with the converter's; the refusal on a V9958
+make -C msx poc      # build/hirahira-poc.rom
+make -C msx run      # on the V9968 at 60 Hz; MACHINE=C-BIOS_MSX2+_EU_V9968 for 50 Hz
+make -C msx check    # on the V9968, the screen compared with the converter's; the refusal on a V9958
 ```
 
-**The ROMs.**
+**The ROM** is 128 KB.
 
-- **Bank 0** holds the code, in page 1 for the whole run: 4.5 KB of 16 on SCREEN 11 and 4.8 KB on SCREEN 8, with the sprites' sheet and the palettes.
-- **Banks 1–4** hold the data, switched into page 2: the painting, 256 × 212 = 54 272 bytes, and the sheet, 256 × 44 = 11 264 bytes, exactly 64 KB on both screens.
+- **Bank 0** holds the code, in page 1 for the whole run: 4.8 KB of 16, with the sprites' sheet and the palettes.
+- **Banks 1–4** hold the data, switched into page 2: the painting, 256 × 212 = 54 272 bytes, and the sheet, 256 × 44 = 11 264 bytes, exactly 64 KB.
 - **No system ROM is used.** C-BIOS is free and comes with openMSX. No ROM of a real machine is used, and none, nor its path, goes into the repository.
 
 **What it does.**
@@ -230,14 +251,14 @@ make -C msx check    # both screens on the V9968, compared with the converter's;
 1. **The V9968.** It writes port 9Ch with bit 7 = 0 and R#21 = 3Ah (V58 = 0), then reads the ID in S#1. If it is not 3, it puts SCREEN 0 by the BIOS, prints "HiraHira needs the V9968 (MSX2++)." and stops.
 2. **The screen.** By the VDP's registers, not the BIOS:
    - **R#20 = 18h (SP3 and EPAL), first,** since SP3 changes the VRAM's layout;
-   - **G7,** with YJK and YAE in R#25 on SCREEN 11, or without them on SCREEN 8;
+   - **G7** without YJK, colour 0 shown as a colour rather than the border's (TP, bit 5 of R#8);
    - 212 lines, at 60 or 50 Hz as the BIOS says (MSX ID at 002Bh);
-   - the palette, 16 or 144 entries, then the sprites' 112 from entry 144.
+   - the palette, 144 entries, then the sprites' 112 from entry 144.
 3. **The loading.** With the screen off, it copies with `OTIR`:
    - the painting into page 0;
    - the sheet into the last 44 rows of page 1;
    - the sprites' sheet to 20000h.
-4. **The blossoms and the texts.** It draws ten blossoms in the field, the next pair in the ema and the two texts, from page 1. On SCREEN 11 each takes two `LMMM` copies (`AND`, `OR`); on SCREEN 8, one with `TIMP`.
+4. **The blossoms and the texts.** It draws ten blossoms in the field, the next pair in the ema and the two texts, from page 1, one `LMMM` copy with `TIMP` each.
 5. **Every frame,** after `HALT`:
    - the pair and the petals move, and their attributes go to the VRAM;
    - the PSG's two voices step.
@@ -247,12 +268,12 @@ make -C msx check    # both screens on the V9968, compared with the converter's;
 **What was checked** (`make check`, with the fork, on C-BIOS_MSX2+_V9968 at 60 Hz and C-BIOS_MSX2+_EU_V9968 at 50 Hz):
 
 - **The ID.** The VDP is ID 3 and R#20 is 18h during the run.
-- **Both screens are the converter's.**
-  - `make check` takes openMSX's raw screenshot without sprites and cuts the 256 × 212 out of the border. openMSX shows the YJK screens 4 pixels further right than SCREEN 8, at (36, 14) against (32, 14).
-  - It compares the result with `expected11.png` or `expected8.png`, the converter's decoding of the same bytes after the same copies: **0 different pixels** on both screens at both rates.
+- **The screen is the converter's.**
+  - `make check` takes openMSX's raw screenshot without sprites and cuts the 256 × 212 out of the border, at (32, 14).
+  - It compares the result with `expected.png`, the converter's decoding of the same bytes after the same copies: **0 different pixels** at both rates.
   - openMSX's DAC is a few levels brighter than the converter's linear 5-to-8-bit mapping, so the comparison allows 4%.
 - **No VRAM access is lost.** openMSX ran with `too_fast_vram_access real`, and its callback counted 0 accesses too fast.
-- **The tune is recorded,** in `build/poc11-tune.wav` and `build/poc8-tune.wav`.
+- **The tune is recorded,** in `build/poc-tune.wav`.
 - **A V9958 is refused.** On C-BIOS_MSX2+ (V9958) the ROM reads ID 2 and shows its message in SCREEN 0.
 
 ## 7. The emulator
@@ -318,32 +339,26 @@ The search is: 98h first (unlock at 9Ch, ID 3 in S#1), then 88h (unlock at 8Ch).
 
 `hirahira-assets msx <painting> <blossom cells> <out>`, in `crates/hirahira_assets/src/msx/`, tested at 100% like the rest. Everything is deterministic.
 
-**The painting, on both screens.**
+**The painting.**
 
 - **The crop.** It is cut to the shape of the MSX screen: 256 pixels, each 8/7 as wide as it is tall, by 212 lines. It is reduced with Lanczos in linear light, with the Amiga's resampler.
 - **The dress.** The washi paper covers the field at 62%, the silk of the season goes around it, then the lacquered rods and the ema's wood.
-- **SCREEN 11:** YJK with YAE, group by group:
-  - the chroma is searched around the group's mean, ±3 on J and K;
-  - each pixel takes the best of the 16 even luminances in Oklab;
-  - the error goes on at half Floyd–Steinberg.
-- **SCREEN 8:** entry 0 left out and the two inks, then 141 colours by median cut and k-means in Oklab, over the painting's and the blossoms' pixels; nearest in Oklab, the error at half Floyd–Steinberg.
+- **The palette:** entry 0 left out and the two inks, then 141 colours by median cut and k-means in Oklab, over the painting's pixels and the blossoms' pixels counted 16 times (section 4).
+- **The encoding:** nearest in Oklab, the error at half Floyd–Steinberg.
 
 **The blossoms.**
 
 - **The source.** The cells are the Amiga's full-colour cells (`assets/build/amiga/cells/blossoms-<season>.png`), reduced from 40 to 16 pixels with the exact area. A pixel belongs to the blossom from half coverage.
-- **On SCREEN 11,** a mask and a colour:
-  - the groups covered entirely are YJK over the field's mean colour;
-  - the other covered pixels are palette pixels, keeping the painting's chroma bits, in 13 rim colours chosen by k-means among those pixels.
-- **On SCREEN 8,** the nearest of the painting's colours for each covered pixel, 0 elsewhere, for `TIMP`.
+- **In the bitmap,** the nearest of the painting's colours for each covered pixel, 0 elsewhere, for `TIMP`.
 - **As sprites,** 15 colours per blossom (section 5).
 
 **The texts** are EB Garamond, with the Amiga's rasteriser, squeezed by 7/8 for the wide pixels, in the two inks.
 
 **The outputs:**
 
-- `data11.bin` and `data8.bin`, the data banks;
-- `assets.h`, with what differs between the screens under `#ifdef SCREEN8`;
-- `expected11.png` and `expected8.png`, decoded with openMSX's formula (`yjk2rgb`), or through the palette;
+- `data.bin`, the data banks;
+- `assets.h`, the layout, the palettes and the sprites for the C code;
+- `expected.png`, the screen decoded through the palette;
 - `quality.txt`, the measures of section 4.
 
 **For the game,** the same pieces will make:
@@ -398,23 +413,25 @@ The proof plays two PSG voices, 0.5 ms a frame in C.
 
 ## 11. The measures
 
-openMSX fork `aea339bed`, C-BIOS MSX2+ with the V9968, Z80 at 3.58 MHz, V9968 timing. The figures are emulated time between two calls to `mark()` (`make check`, `build/poc11-timing.txt` and `build/poc8-timing.txt`).
+openMSX fork `aea339bed`, C-BIOS MSX2+ with the V9968, Z80 at 3.58 MHz, V9968 timing. The figures are emulated time between two calls to `mark()` (`make check`, `build/poc-timing.txt`).
 
-| Work | SCREEN 11 | SCREEN 8 | of a frame, 60 Hz (16.66 ms) | of a frame, 50 Hz (19.87 ms) |
-| --- | --- | --- | --- | --- |
-| Loading 64 KB of data, 2 KB of patterns and the palettes, screen off | 498 ms | 470 ms | | |
-| A frame's work: sprites and tune, mean / max | 2.28 / 3.17 ms | 2.28 / 3.17 ms | 13.7% / 19.0% | 11.5% / 15.9% |
-| of which the pair and the 8 petals, 81 bytes of attributes | 1.78 ms | 1.78 ms | 10.7% | 8.9% |
-| of which the tune, two PSG voices in C | 0.50 ms | 0.50 ms | 3.0% | 2.5% |
-| One blossom 16 × 16 by the command engine | **3.79 ms**, `AND` + `OR` | **2.02 ms**, `TIMP` | 22.8% / 12.1% | 19.1% / 10.1% |
-| One cell 16 × 16, `HMMM` | 1.36 ms | 1.36 ms | 8.1% | 6.8% |
+| Work | Time | of a frame, 60 Hz (16.66 ms) | of a frame, 50 Hz (19.87 ms) |
+| --- | --- | --- | --- |
+| Loading 64 KB of data, 2 KB of patterns and the palettes, screen off | 470 ms | | |
+| A frame's work: sprites and tune, mean / max | 2.28 / 3.17 ms | 13.7% / 19.0% | 11.5% / 15.9% |
+| of which the pair and the 8 petals, 81 bytes of attributes | 1.78 ms | 10.7% | 8.9% |
+| of which the tune, two PSG voices in C | 0.50 ms | 3.0% | 2.5% |
+| One blossom 16 × 16 by the command engine, `LMMM` with `TIMP` | 2.01 ms | 12.1% | 10.1% |
+| One cell 16 × 16, `HMMM` | 1.36 ms | 8.1% | 6.8% |
+
+At the comparison, SCREEN 11 took 3.79 ms for a blossom, with two copies (`AND` and `OR`), 22.8% of a frame at 60 Hz, and 498 ms to load.
 
 - **The V9968 is faster than the V9958.** In the same emulator family it does the command engine's work in less time: on the V9958 the masked blossom took 4.51 ms and the `HMMM` cell 1.74 ms. Its times are the same at 50 and 60 Hz.
 - **The sprites of mode 3** cost 0.5 ms a frame more than the 8 petals of mode 2: twice the attribute bytes, plus the pair.
 - **The command engine runs while the CPU works.** The blossom's and the cell's times are spent waiting for the VDP and can be spent on the rules instead.
 - **What the numbers say for the game:**
   - the sprites and the music fit easily;
-  - a blossom laid in the field costs 2 ms on SCREEN 8;
+  - a blossom laid in the field costs 2 ms;
   - a bloom of many cells will be spread over frames, as on the Amiga;
   - the core's tick has still to be measured, in C or in Rust.
 
@@ -423,8 +440,8 @@ openMSX fork `aea339bed`, C-BIOS MSX2+ with the V9968, Z80 at 3.58 MHz, V9968 ti
 | Phase | What | How it is checked |
 | --- | --- | --- |
 | 0 (done) | the study and the proof on the V9958 | |
-| 1 (done) | the decisions of 21 December; the proof on the V9968: both screens, sprites of mode 3, the refusal | `make -C msx check` on the V9968, 60 and 50 Hz |
-| 2 | the user confirms the screen; the Rust probe on the Z80 decides the language; ADR 0038 accepted | |
+| 1 (done) | the decisions of 21 December; the proof on the V9968: the comparison of two screens, then SCREEN 8 alone, sprites of mode 3, the refusal | `make -C msx check` on the V9968, 60 and 50 Hz |
+| 2 | the Rust probe on the Z80 decides the language; ADR 0038 accepted | |
 | 3 | the core in Rust or in C: rules, random, pairs, chains | the reference game's fingerprint equal to Rust's, many seeds, on the Mac and in openMSX |
 | 4 | the game screen: the field drawn from the core, the falling pair as sprites, the ema with score and next pairs, the digits | screenshots against the converter's; times per frame |
 | 5 | controls: keyboard and joystick, 60 ticks per second, 6 every 5 frames at 50 Hz | the reference game played by its buttons |
@@ -441,7 +458,7 @@ openMSX fork `aea339bed`, C-BIOS MSX2+ with the V9968, Z80 at 3.58 MHz, V9968 ti
 | The V9968 is rare and young | FPGA cartridges and a MiSTer core; the MSX2++ project was cancelled and rebooted in 2026. The game runs nowhere else; the V9958 machines only see the message |
 | One emulator, a fork | buppu3's fork is the only one checked. Its to-do list has the CPU–command conflicts and the collisions of mode 3; the data book leaves HS and the CPU's access windows to be confirmed. Every time here must be confirmed on the hardware |
 | The shared palette on SCREEN 8 | every sprite set takes 16 colours from the painting: 7 sets leave 141. More sprite colours, fewer painting colours; line interrupts could change sets by band, like the Amiga's copper |
-| The YJK streaks, if SCREEN 11 is kept | its chroma, shared by four pixels, streaks on edges, and its 16 luminances band the skies |
+| The grain of SCREEN 8 | the dithering's grain shows in flat areas up close; a painting of other seasons or arenas may need more colours, or fewer sprite sets |
 | The port at 88h | the VDP's port is not fixed; the second VDP's frame does not match H.TIMI; the built-in VDP and the cartridge must not both be driven by mistake |
 | The Y8960 has no emulator | no emulator of it is known. openMSX emulates its parts separately (PSG, FM-PAC, MSX-AUDIO, SCC, SFG), but not its OPLL-EX banks, its pans, its second SSG or its system controller. Its ports overlap the built-in PSG's and MSX-MUSIC's |
 | The Z80 is slow | 3.58 MHz; the rules and the drawing must share 16.7 ms. The chains of a big bloom may need several frames, hidden by the animation |

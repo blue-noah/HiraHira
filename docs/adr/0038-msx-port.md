@@ -1,15 +1,13 @@
-# 38. HiraHira on the MSX2++: the V9968, sprites of mode 3, assets from Rust
+# 38. HiraHira on the MSX2++: the V9968 on SCREEN 8, sprites of mode 3, assets from Rust
 
 ## Status
 
 Proposed on 20 December 2026; revised on 21 December 2026 with the user's decisions.
 
 - **Decided** by the user on 21 December 2026: the items marked "decided" below.
-- **Still open:**
-  - the screen, which the user chose "after a comparison test": the comparison is done, and it recommends SCREEN 8 with the extended palette rather than SCREEN 11;
-  - the language, which waits for a Rust probe on the Z80.
+- **Still open:** the language, which waits for a Rust probe on the Z80.
 
-The ADR becomes Accepted when the user confirms both. Plan: `docs/plans/msx-port.md`.
+The ADR becomes Accepted when the probe has decided it. Plan: `docs/plans/msx-port.md`.
 
 ## Context
 
@@ -30,15 +28,15 @@ At power-up it is a V9958, VDP ID 2. Unlocked and in its extended mode it says I
 
 **The emulator.** Upstream openMSX does not emulate the V9968. buppu3's fork does: GPL-2.0, branch `msx2pp`, commit `aea339bed`. `msx/tools/openmsx-v9968.sh` builds it on macOS and makes C-BIOS machines with the V9968 from the fork's own files, at 60 and 50 Hz.
 
-**The proof of concept of 21 December 2026** runs on that emulator. It is one C source in two 128 KB ASCII16 MegaROMs: SCREEN 11 and SCREEN 8 with the extended palette. Each shows:
+**The proof of concept of 21 December 2026** runs on that emulator. For the comparison it was one C source in two 128 KB ASCII16 MegaROMs, SCREEN 11 and SCREEN 8 with the extended palette; after the decision it is SCREEN 8 alone. It shows:
 
 - the spring painting through washi paper in the kakejiku, and the ema with its texts;
 - ten blossoms drawn by the command engine;
 - the falling pair and eight petals as sprites of mode 3.
 
-The PSG plays a tune. Both screens equal the converter's, pixel by pixel, at 60 and 50 Hz. On a V9958 the ROMs show a message and stop.
+The PSG plays a tune. The screen equals the converter's, pixel by pixel, at 60 and 50 Hz. On a V9958 the ROM shows a message and stops.
 
-**The comparison of the two screens** (plan, section 4):
+**The comparison of the two screens** (plan, section 4), the reason for decision 3:
 
 | | SCREEN 11 (YJK + YAE) | SCREEN 8, extended palette |
 | --- | --- | --- |
@@ -53,13 +51,13 @@ The PSG plays a tune. Both screens equal the converter's, pixel by pixel, at 60 
 
 1. **Decided: the V9968 is the only video target.** It is supported both built in (port 98h) and as a cartridge (port 88h, a second VDP). The proof uses 98h; finding 88h is part of the game.
 2. **Decided: at the start the extended registers are unlocked.** Port 4 is written with bit 7 = 0, then R#21 with V58 = 0. If the VDP does not then say ID 3, a message says so, as the proof does.
-3. **The screen.** The user chose SCREEN 11, after a comparison test against SCREEN 8 with the extended palette. **The comparison recommends SCREEN 8 with the extended palette:**
+3. **Decided: the screen is SCREEN 8 with the extended palette.** The user first chose SCREEN 11, after a comparison test against SCREEN 8 with the extended palette. The comparison recommended SCREEN 8, and the user agreed:
    - closer to the painting in every season, and without the streaks of YJK;
    - blossoms in any colour at any x;
    - a blossom in half the time.
 
-   The cost is the palette, shared with the sprites. The user confirms or keeps SCREEN 11.
-4. **Decided: the falling pair and the petals are sprites of mode 3.** Each blossom has its own palette set of 15 colours, the petals one more. The proof draws them on both screens.
+   The cost is the palette, shared with the sprites. The blossoms' pixels weigh 16 times in its choice, so that they keep their colour: their ΔE is 1.8–2.0, against about 3 with no weight and 2.8–2.9 on SCREEN 11. SCREEN 11 is no longer in the converter or the proof.
+4. **Decided: the falling pair and the petals are sprites of mode 3.** Each blossom has its own palette set of 15 colours, the petals one more. The proof draws them.
 5. **Open: the language waits for a probe of Rust on the Z80,** run separately. Until then the proof is in C with SDCC 4.6 and Z80 assembler (`sdasz80`).
 6. **Decided: the music is on the OPLL (MSX-MUSIC), the effects on the PSG.** A fallback plays everything on the PSG.
 
@@ -72,9 +70,9 @@ The PSG plays a tune. Both screens equal the converter's, pixel by pixel, at 60 
 9. **Decided: the field is the painting through washi paper.**
 10. **Decided: a Z80 at 3.58 MHz.** The times are counted for it.
 11. **The assets come from `hirahira_assets`,** `hirahira-assets msx`, in Rust and tested at 100%. It makes:
-    - both screens;
+    - the painting and its palette, the blossoms and the texts;
     - the sprites' sheet and palette sets;
-    - the expected screens;
+    - the expected screen;
     - the ΔE measures.
 12. **The emulator is the openMSX fork with the free C-BIOS.**
     - No system ROM of a real machine is used, and none, nor its path, goes into the repository.
@@ -84,8 +82,8 @@ The PSG plays a tune. Both screens equal the converter's, pixel by pixel, at 60 
 
 - **Positive:**
   - full-colour falling pair and petals, 16 sprites per line: the hard part of the V9958 plan (sprites OR-ed in layers, 8 per line) is gone;
-  - with SCREEN 8, the paintings are closer to the desktop's. The drawing is simpler, and a palette fade of the whole screen costs one palette write;
-  - the screens and the measures are checked by `make -C msx check` against the converter, on the V9968 at 60 and 50 Hz.
+  - on SCREEN 8, the paintings are closer to the desktop's. The drawing is simpler, and a palette fade of the whole screen costs one palette write;
+  - the screen and the measures are checked by `make -C msx check` against the converter, on the V9968 at 60 and 50 Hz.
 - **Negative:**
   - the V9968 is rare: FPGA cartridges and MiSTer. Only a fork of openMSX emulates it, whose own to-do list still has the timing of CPU and command conflicts and the collisions of mode 3;
   - on SCREEN 8 every sprite set takes 16 colours from the painting, and each season needs its own palette;
