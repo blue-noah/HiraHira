@@ -926,6 +926,34 @@ struct Stale {
     warned: u16,
 }
 
+/// What a band of rows costs, in EClock ticks, to tell whether the next one fits in what a loop
+/// leaves of the field: the dearest of late, forgotten by an eighth at each band drawn and at each
+/// loop in which a band waits and does not fit. Forgotten only as bands were drawn, one band dearer
+/// than the room any loop leaves stopped the tablet for good: on the stock A1200, in the calm of a
+/// game played by hand, the room is 4 to 9 ms and a band of the large figures cost 10, and the
+/// page appeared only at the season change. Zero is a band never drawn.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Band(u32);
+
+impl Band {
+    /// True if a band started `elapsed` ticks after the start of the loop ends before `until`.
+    #[must_use]
+    pub const fn fits(self, elapsed: u32, until: u32) -> bool {
+        elapsed.saturating_add(self.0) < until
+    }
+
+    /// A band was drawn, at a cost of `cost` ticks.
+    pub const fn drawn(&mut self, cost: u32) {
+        let forgotten = self.0 - self.0 / 8;
+        self.0 = if cost > forgotten { cost } else { forgotten };
+    }
+
+    /// A band waited, and did not fit.
+    pub const fn waited(&mut self) {
+        self.0 -= self.0 / 8;
+    }
+}
+
 /// The service ema: the page shown, its image and what each buffer still has to take from it.
 /// All zeros is a closed tablet: the game clears its memory and never builds one on the stack.
 #[derive(Clone, Copy, Debug)]
@@ -980,6 +1008,12 @@ impl Tablet {
             }
         }
         self.values = *values;
+    }
+
+    /// True if something waits to be drawn ([`Tablet::step`]).
+    #[must_use]
+    pub const fn waiting(&self) -> bool {
+        !matches!(self.work, Work::Idle) || self.pending != 0
     }
 
     /// Draws [`BAND`] rows of what is waiting: the page being opened, or a slot whose values
@@ -1359,6 +1393,43 @@ mod tests {
         let mut second = Vec::new();
         tablet.copy(0, |(_, y, ..)| second.push(y));
         assert!(!first.is_empty() && !second.is_empty() && first != second);
+    }
+
+    #[test]
+    fn a_tablet_waits_while_its_page_or_a_slot_is_to_be_drawn() {
+        let pieces = pieces();
+        let mut tablet = Tablet::NEW;
+        assert!(!tablet.waiting());
+        tablet.open(Mode::First, &CALM);
+        assert!(tablet.waiting());
+        while tablet.step(&pieces, STOCK) {}
+        assert!(!tablet.waiting());
+        tablet.update(&Values { skipped: 80, ..CALM });
+        assert!(tablet.waiting());
+        while tablet.step(&pieces, STOCK) {}
+        assert!(!tablet.waiting());
+    }
+
+    #[test]
+    fn a_band_too_dear_for_the_room_is_forgotten_while_it_waits() {
+        let mut band = Band::default();
+        assert!(band.fits(17, 18) && !band.fits(18, 18), "never drawn, it costs nothing");
+        band.drawn(10);
+        assert_eq!(band, Band(10));
+        band.drawn(4);
+        assert_eq!(band, Band(9), "the dearest, forgotten by an eighth");
+        band.drawn(40);
+        assert!(!band.fits(0, 36));
+        // In loops that leave 8 of 18, it waits, and the estimate falls until a band fits.
+        let mut loops = 0;
+        while !band.fits(8, 18) {
+            band.waited();
+            loops += 1;
+        }
+        assert_eq!((loops, band), (14, Band(9)));
+        band.waited();
+        assert_eq!(band, Band(8));
+        assert!(band.fits(u32::MAX - 9, u32::MAX), "no overflow");
     }
 
     #[test]
