@@ -1262,6 +1262,49 @@ The game's frames, the reference game with `DEMO`:
 
 The calm of the stock A1200 skips 16–18 fields fewer and the bloom 8 fewer, out of about 10 250 and 1 730: more than the noise of ±3, but the other way, most likely the code's new layout, since no hot path changed. The 68030 is unchanged in play. The stack's peak rises by 944 bytes, still 2.6 KB under the 16 KB asked for: probably Hana-fubuki's open, which now inlines its helpers built for size and holds the head of `loader.hhl` and the list of its reads. From the floppies the code starts 1.3–1.6 s earlier, but the loader opens later, its sections read while the sound file is read: the picture comes 0.8 s later on the stock A1200 with the Kickstart and 2.4 s later with AROS, where main had no room for the loader and started on the washi card.
 
+**Status, 20 December 2026: the compiler's code for the 68020**, branch `perf/amiga-llvm-020`, on `c4471d8`. After the hand-written assembler, the code llc writes for the game (`build/game/obj/game.s`). The target is the 68020 (`divu.l`, `muls.l` and the scaled indexes are there), but the backend wrote much of it as for the 68000, or worse. In the profile of the stock A1200 (Kickstart 3.1, 300 fields of the reference game) the single-register MOVEM reloads were 6.9 % of all the time, about 11 % of the work outside the wait for the vertical blank, at about 26 cycles each; with the spills, the copies between registers, `add #1-8` and `cmpi #0`, about a fifth of the work. Five patches to llc, 0009–0013 (`amiga/llvm-patches/README.md`), each with its lit test; all 183 backend tests pass. The Rust code is unchanged.
+
+- **0009, ADDQ, SUBQ and TST.** The backend had none of them: 1 024 `add #1-8`, 706 `sub #1-8` and 1 349 `cmpi #0` in the game, none quick. A pointer stepped by 4 went to a data register and back, since ADD32di was preferred to LEA: copying a chain of copper words took 10 instructions a long.
+- **0010, CMP.** Every comparison was a SUB, as X86 does it, and never went back to CMP: two live registers were compared with a MOVE to a scratch register and a SUB. A CMP leaves X alone, which ADDX and SUBX read: the low half of a 64-bit comparison keeps its SUB. A first version missed this and compared 64-bit numbers with a CMP before the SUBX; the lit test of the patch now has that case.
+- **0011, CMPA.** A comparison of two registers wanted a data register on the right: the pointer compared with the end of its loop went to a data register each turn.
+- **0012, MOVE instead of MOVEM.** Spills and reloads are MOVEM, which keeps the flags, and every one of one register stayed a MOVEM.L: 4 129 reloads and 2 511 spills. A pass after the collapser makes them MOVE.L where every path writes the flags before reading them, and always for a reload into an address register. A first version asked the block's liveness, which takes MOVEA, ADDA and LEA as writing the flags: it put a MOVE between a comparison and its branch, and the bench hung. Now 828 reloads and 592 spills are left, mostly words, which are left alone.
+- **0013, remainders.** `%` of 32 bits called `__umodsi3` or `__modsi3`, which divide bit by bit, 30 calls in the game, also for `% 6`: from the 68020 it is now DIVU.L or DIVS.L, a multiplication and a subtraction.
+- **Left out:** `dbra` loops and `(An)+`, which the backend does not form, and the 16-bit MOVEMs: larger patches. The 64-bit helpers are only in the loader and in the date, the `memcpy` and `memset` calls only for the system's argument blocks: none in a hot path. No Rust change was needed after the patches: with them `copy_chain` and the petals' loops are what one would write by hand.
+
+The bench, on the stock A1200 with AROS and interrupts off, timed with the CIA TOD in lines of 64 µs, the same functions as the game (`hirahira_amiga` as a library): the reference game run in memory, 8 × 150 fields of 16 petals (tick, layout, chain), and 500 copper chains of 1 021 words. Since the 256-byte instruction cache makes the times move with the layout of the code, each build is measured three times, with the functions aligned to 2, 4 and as llc puts them; the average:
+
+| | reference game | petals | 500 chains |
+| --- | --- | --- | --- |
+| main | 151 325 | 112 881 | about 12 580 |
+| + ADDQ, SUBQ, TST | 143 834 (−4.9 %) | 104 712 | about 9 210 |
+| + CMP | 142 554 (−0.9 %) | 102 765 | about 8 040 |
+| + MOVE for MOVEM | 138 335 (−3.0 %) | 99 873 | about 8 040 |
+| + CMPA | 136 653 (−1.2 %) | 101 365 | about 8 050 |
+| + remainders | 135 046 (−1.2 %) | 100 745 | about 8 050 |
+| the five patches as they are | 135 501 (−10.5 %) | 98 753 (−12.5 %) | about 8 050 (−36 %) |
+
+Every build gave `8007f19c`. The last row is the patches with the corrections of 0010 and 0012 above and CMPA below the immediate comparisons.
+
+The reference game, in Copperline from a hard disk with both disks' files, main `c4471d8` → this branch:
+
+| | stock, Kickstart | stock, AROS | 68030, Kickstart | 68030, AROS |
+| --- | --- | --- | --- | --- |
+| fingerprint | `8007f19c` → `8007f19c` | `8007f19c` → `8007f19c` | `8007f19c` → `8007f19c` | `8007f19c` → `8007f19c` |
+| calm, skipped fields, pair late | 382, 0 → 120, 0 | 390, 0 → 123, 0 | 0, 0 → 0, 0 | 0, 0 → 0, 0 |
+| bloom, skipped fields | 643 → 507 | 645 → 508 | 0 → 0 | 0 → 0 |
+| petals, skipped fields | 375 → 227 | 373 → 225 | 0 → 0 | 0 → 0 |
+| season change, skipped fields, pair late | 1 049, 0 → 946, 0 | 1 066, 1 → 975, 3 | 86, 0 → 82, 0 | 86, 0 → 82, 0 |
+| calm, round that draws, above 19 ms | 7.6 → 2.0 % | 7.7 → 2.2 % | 0 → 0 % | 0 → 0 % |
+| calm, the round's work, average | 11.78 → 10.95 ms | 11.81 → 10.96 ms | 3.11 → 2.89 ms | 3.14 → 2.92 ms |
+| painting unpacked and converted, average of 21 | 2.12 → 2.08 s | 2.12 → 2.09 s | 0.88 → 0.87 s | 0.88 → 0.87 s |
+| season change, from the fade out to the fade in, average of 20 | 8.02 → 6.90 s | 8.07 → 6.98 s | 2.64 → 2.45 s | 2.63 → 2.44 s |
+| the first painting shown, from the start | 11.88 → 10.54 s | 13.96 → 12.44 s | 4.49 → 4.23 s | 4.76 → 4.54 s |
+| free Chip RAM with the screen | 425 560 → 451 368 | 235 608 → 261 416 | 1 277 840 → 1 277 840 | 1 274 808 → 1 274 808 |
+
+The executable is 25 956 bytes smaller unpacked, 355 852 → 329 896, and 4 032 smaller crunched, 167 928 → 163 896; on the stock A1200 the Chip RAM it frees is the 25 808 more seen above. With AROS the season change has 3 late pairs against 1. The machine verifier cannot be run over the whole game: it stops already with main's llc on a MOVEM.W of a byte register in compiler-builtins and in `seal`; the lit tests run with it. CI builds llc again once, for the new patches.
+
+After the Chip RAM work (#72) the branch moved onto `09e3b5e` and the game was built again with these patches. Stock A1200 with the Kickstart, #72's measures of its own main → this branch: calm 364 → 123 skipped fields, bloom 635 → 509, petals 372 → 223, season change 1 051 → 950, the drawing round of the calm above 19 ms 7.5 → 2.2 %; the season change takes 6.57 s, the first painting comes at 10.26 s. With AROS 123, 508, 229 and 973, with 3 late pairs in the change; on the 68030 the change skips 82 fields, as before the rebase. The fingerprint is `8007f19c` on all four machines. The executable is 279 408 bytes unpacked instead of 304 412 and 138 600 crunched instead of 142 380; in play on the stock A1200 with the Kickstart 412 400 bytes of Chip RAM are free instead of 387 496. The stack's high-water mark is 13 488 bytes with the Kickstart and 13 792 with AROS, out of 16 384.
+
 **What remains**, besides steps 5–8:
 
 - the corrected step 1: llc in CI and the two fingerprint gates;
