@@ -10,7 +10,8 @@
 | - hirahira_call4: the same for functions that take only d0, d1, a0 and a1, without a structure.
 | - the LZ decoder of the assets, hirahira_unpack, is in unpack.s: the stub of the crunched
 |   executable (stub.s) has it too.
-| - hirahira_light: the colours of a step of a fade into their copper instructions.
+| - hirahira_light: the colours of a step of a fade into their copper instructions, and into a
+|   real list.
 | - memcpy, memset and memcmp: they replace the weak ones of compiler_builtins, and work a long
 |   at a time.
 | - the bare machine's level 3 interrupt, and the vertical blank of the living colours, at the end.
@@ -215,21 +216,27 @@ hirahira_c2p_row:
 	rts
 
 | void hirahira_light(const Lit *lit): colours through the light of a fade into the values of their
-| copper instructions, as Program::set does one at a time (copper.rs, `light_slots`). Lit, in long
-| words: the colours, three bytes each; their instructions, two words each, the one with the high
-| bits and the one with the low ones; how many; the program's instructions, 6 bytes each with the
-| value of a MOVE at 4; the level, in sixteenths; the veil's term of each channel. A channel
-| through the light is its byte times the level, plus its term, a sixteenth; then its high and
-| low nibbles go to the two values, in 0RGB. On the stock A1200 the code is in Chip RAM: the loop
-| takes 104 bytes of the 68020's 256 of cache, where LLVM's took more than 300.
+| copper instructions, as Program::set does one at a time (copper.rs, `light_slots`), and into
+| their words in a real list, if there is one. Lit, in long words: the colours, three bytes each;
+| their instructions, two words each, the one with the high bits and the one with the low ones;
+| how many; the program's instructions, 6 bytes each with the value of a MOVE at 4; the level, in
+| sixteenths; the veil's term of each channel; the list, or 0; the instruction before which the
+| list waits for line 255. A channel through the light is its byte times the level, plus its term,
+| a sixteenth; then its high and low nibbles go to the two values, in 0RGB. In the list
+| instruction i has its value at word 2i + 1, two words further from the wait for line 255 on.
+| On the stock A1200 the code is in Chip RAM: the loop takes 132 bytes of the 68020's 256 of
+| cache, where LLVM's took more than 300.
 |
-| Registers: a0 the colours, a1 their instructions, a2 the program's, a4-a6 the terms; d0-d2 the
-| channels, d3 the high nibbles, d4 an index, d6 the level, d7 the counter.
+| Registers: a0 the colours, a1 their instructions, a2 the program's, a3 the list, a4-a6 the
+| terms; d0-d2 the channels, d3 the high nibbles, d4 an instruction, d5 the wait for line 255,
+| d6 the level, d7 the counter.
 	.section .text.hirahira_light,"ax",@progbits
 	.globl	hirahira_light
 hirahira_light:
 	movem.l	%d2-%d7/%a2-%a6,-(%sp)	| 11 registers: 44 bytes
 	move.l	48(%sp),%a6		| lit
+	move.l	32(%a6),%a3
+	move.l	36(%a6),%d5
 	move.l	(%a6)+,%a0
 	move.l	(%a6)+,%a1
 	move.l	(%a6)+,%d7
@@ -238,7 +245,7 @@ hirahira_light:
 	move.l	(%a6)+,%a4
 	move.l	(%a6)+,%a5
 	move.l	(%a6),%a6
-	bra.s	2f
+	bra	9f
 1:	moveq	#0,%d0
 	move.b	(%a0)+,%d0
 	mulu.w	%d6,%d0
@@ -276,13 +283,25 @@ hirahira_light:
 	add.l	%d4,%d1
 	add.l	%d4,%d1			| 3 × the instruction
 	move.w	%d3,4(%a2,%d1.l*2)
-	moveq	#0,%d4
+	tst.l	%a3
+	beq.s	3f
+	cmp.l	%d5,%d4
+	bcs.s	2f
+	addq.l	#1,%d4			| past the wait for line 255
+2:	move.w	%d3,2(%a3,%d4.l*4)
+3:	moveq	#0,%d4
 	move.w	(%a1)+,%d4
 	move.l	%d4,%d1
 	add.l	%d4,%d1
 	add.l	%d4,%d1
 	move.w	%d0,4(%a2,%d1.l*2)
-2:	dbra	%d7,1b
+	tst.l	%a3
+	beq.s	9f
+	cmp.l	%d5,%d4
+	bcs.s	4f
+	addq.l	#1,%d4
+4:	move.w	%d0,2(%a3,%d4.l*4)
+9:	dbra	%d7,1b
 	movem.l	(%sp)+,%d2-%d7/%a2-%a6
 	rts
 
