@@ -4,6 +4,7 @@
 //! stock A1200 the sheet is in Chip RAM. The game reads a cell whole, to count its colours, to make
 //! a field image or the merged bank of the pair, never a pixel at a time across cells.
 
+use crate::blitter::OPAQUE;
 use crate::field::SIDE;
 use crate::formats::CLEAR;
 use crate::sprites::Indexed;
@@ -34,12 +35,14 @@ impl PackedCell {
         }
     }
 
-    /// The palette with every colour but [`CLEAR`] through `map`, if there is one.
+    /// The palette for [`crate::blitter::Cookie::line`]: [`CLEAR`] is 0, every other colour goes through `map`, if
+    /// there is one, and is [`OPAQUE`].
     #[must_use]
-    pub fn colours(&self, map: Option<&[u8; 256]>) -> [u8; PALETTE] {
+    pub fn opaque(&self, map: Option<&[u8; 256]>) -> [u8; PALETTE] {
         self.palette.map(|colour| match map {
-            Some(map) if colour != CLEAR => map[usize::from(colour)],
-            _ => colour,
+            _ if colour == CLEAR => 0,
+            Some(map) => map[usize::from(colour)] & (OPAQUE - 1) | OPAQUE,
+            None => colour & (OPAQUE - 1) | OPAQUE,
         })
     }
 
@@ -87,6 +90,8 @@ const fn shift(colour: u8) -> u8 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::blitter::Cookie;
+    use crate::field::{CELL_PIXELS, CELL_WORDS};
     use crate::formats::{Cells, Sheet};
     use crate::unpack::unpack;
 
@@ -154,18 +159,33 @@ mod tests {
             Indexed::of(&chunky, stride).count(&mut from_chunky);
             assert_eq!(from_cell, from_chunky);
             for map in [None, Some(&map)] {
-                let colours = cell.colours(map);
+                let colours = cell.opaque(map);
+                let bytes = Cookie::bytes(CELL_WORDS, SIDE);
+                let (mut image, mut mask) = (vec![0; bytes], vec![0; bytes]);
+                Cookie::build(&mut image, &mut mask, (&chunky, stride), (SIDE, SIDE), CELL_WORDS, map);
                 for y in 0..SIDE {
-                    let mut line = [0; SIDE];
-                    cell.row(y, &colours, &mut line);
+                    let mut line = [0; CELL_PIXELS];
+                    cell.row(y, &colours, line.first_chunk_mut().expect("a cell's row"));
                     let expected: Vec<u8> = chunky[y * stride..y * stride + SIDE]
                         .iter()
                         .map(|&colour| match map {
-                            Some(map) if colour != CLEAR => map[usize::from(colour)],
-                            _ => colour,
+                            _ if colour == CLEAR => 0,
+                            Some(map) => (map[usize::from(colour)] % 64) | OPAQUE,
+                            None => (colour % 64) | OPAQUE,
                         })
                         .collect();
-                    assert_eq!(line.to_vec(), expected);
+                    assert_eq!(line[..SIDE].to_vec(), expected);
+                    // The line of the field image, with its mask or without, as the whole image.
+                    let at = y * Cookie::LINE;
+                    let (mut ours, mut our_mask) = ([1; Cookie::LINE], [1; Cookie::LINE]);
+                    Cookie::line(&line, &mut ours, Some(&mut our_mask));
+                    assert_eq!(
+                        (&ours[..], &our_mask[..]),
+                        (&image[at..at + Cookie::LINE], &mask[at..at + Cookie::LINE])
+                    );
+                    let mut alone = [1; Cookie::LINE];
+                    Cookie::line(&line, &mut alone, None);
+                    assert_eq!(alone, ours);
                 }
             }
         }

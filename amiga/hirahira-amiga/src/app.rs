@@ -26,8 +26,8 @@ use crate::controls::{Controls, Frames, Joystick, Pace};
 use crate::copper::{self, Colour, Program};
 use crate::debug::{self as overlay, Mode, Overlay, PARTS, Part as Cost, Sample, State};
 use crate::display::{self, CHANNELS, Chains, Display, PAIR, PETALS, Palette};
-use crate::field::{self, CELL_WORDS, COLUMNS, GAME_CELLS, SIDE, Stack, Wind};
-use crate::formats::{Banks, CLEAR, Cells, FIXED, Metrics, Painting, Sheet};
+use crate::field::{self, CELL_PIXELS, CELL_WORDS, COLUMNS, GAME_CELLS, SIDE, Stack, Wind};
+use crate::formats::{Banks, Cells, FIXED, Metrics, Painting, Sheet};
 use crate::fubuki::{self, Fubuki, Veil};
 use crate::game::cascade::Cascade;
 use crate::loader::Loader;
@@ -2457,7 +2457,6 @@ impl World {
 
     /// The field images in `range`, from the flower sheet, in Chip RAM.
     fn build_cookies(&mut self, range: core::ops::Range<usize>) {
-        const ROW_BYTES: usize = Cookie::bytes(CELL_WORDS, 1);
         let canvas = self.canvas.get();
         let base = self.planar.bytes().as_mut_ptr();
         let sheet = self.sheet.cells();
@@ -2493,19 +2492,19 @@ impl World {
             // SAFETY: the block is Planar::SIZE long, and the blitter does not read it now: the queue
             // is waited for before every buffer swap, and the images are redone only before drawing.
             let image = unsafe { core::slice::from_raw_parts_mut(base.add(at), Planar::IMAGE) };
-            // A row at a time, from the packed cell, with the colours already through the map.
-            let colours = cell.colours(map);
-            let mut line = [CLEAR; SIDE];
-            let mut spare = [0; ROW_BYTES];
-            for (y, image) in image.as_chunks_mut::<ROW_BYTES>().0.iter_mut().enumerate() {
-                cell.row(y, &colours, &mut line);
-                let mask = if own {
-                    // SAFETY: the row of the image's own mask, inside the block, as above.
-                    unsafe { core::slice::from_raw_parts_mut(base.add(shape + y * ROW_BYTES), ROW_BYTES) }
-                } else {
-                    &mut spare
-                };
-                Cookie::build(image, mask, (&line, SIDE), (SIDE, 1), CELL_WORDS, None);
+            // A row at a time, from the packed cell, with the colours already through the map and
+            // the mask in them; the pixels right of the flower stay transparent.
+            let colours = cell.opaque(map);
+            let mut line = [0; CELL_PIXELS];
+            for (y, image) in image.as_chunks_mut::<{ Cookie::LINE }>().0.iter_mut().enumerate() {
+                if let Some(flower) = line.first_chunk_mut() {
+                    cell.row(y, &colours, flower);
+                }
+                // SAFETY: the row of the image's own mask, inside the block, as above.
+                let mask = own.then(|| unsafe {
+                    &mut *base.add(shape + y * Cookie::LINE).cast::<[u8; Cookie::LINE]>()
+                });
+                Cookie::line(&line, image, mask);
             }
             #[allow(clippy::cast_possible_truncation, reason = "Chip RAM addresses and sizes")]
             {

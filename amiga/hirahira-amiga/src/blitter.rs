@@ -29,13 +29,16 @@
 //! whole cell in one go, all planes, square and painting together. There is no need to put the
 //! painting back first.
 
-use crate::field::{CELL_WORDS, COLUMNS, INSET, SIDE, Span, Stack};
+use crate::field::{CELL_PIXELS, CELL_WORDS, COLUMNS, INSET, SIDE, Span, Stack};
 use crate::formats::CLEAR;
 use crate::look::{Sprite, outline};
 use crate::planar::convert;
 
 /// The planes of the screen.
 pub const DEPTH: usize = 6;
+/// The bit of a pixel of [`Cookie::line`] that is not transparent: the plane after the screen's,
+/// which the conversion gives with the others, and which is the mask.
+pub const OPAQUE: u8 = 1 << DEPTH;
 /// The minterm D = A·B + ¬A·C.
 pub const COOKIE: u16 = 0xCA;
 /// The minterm D = A.
@@ -156,7 +159,10 @@ impl Cookie {
 
     /// Writes into `image` and `mask` the chunky pixels `pixels`, with lines `stride` long,
     /// `width` wide and `rows` tall, in `words` words: [`CLEAR`] is transparent, the other colours
-    /// go through `map` if there is one.
+    /// go through `map` if there is one. Small and out of line: the game uses it only for the
+    /// digits, once at the start.
+    #[inline(never)]
+    #[optimize(size)]
     pub fn build(
         image: &mut [u8],
         mask: &mut [u8],
@@ -192,6 +198,33 @@ impl Cookie {
             }
         }
     }
+
+    /// Writes into `image`, and into `mask` if there is one, a line of a field image, as
+    /// [`Cookie::build`] does: `pixels` has the colour in its low [`DEPTH`] bits, and [`OPAQUE`]
+    /// where it is not transparent, so one conversion of 16 pixels gives the planes and the mask
+    /// together. A pixel at a time, the mask and the transparent colour cost four times as much as
+    /// the conversion on the stock A1200: a field image took 2.4 fields. Out of line: inlined, with
+    /// the mask and without, it took 220 bytes more of the executable, in Chip RAM.
+    #[inline(never)]
+    pub fn line(
+        pixels: &[u8; CELL_PIXELS],
+        image: &mut [u8; Self::LINE],
+        mut mask: Option<&mut [u8; Self::LINE]>,
+    ) {
+        for (group, pixels) in pixels.as_chunks::<16>().0.iter().enumerate() {
+            let planes = convert(pixels);
+            for (plane, word) in planes.iter().take(DEPTH).enumerate() {
+                let at = (plane * CELL_WORDS + group) * 2;
+                image[at..at + 2].copy_from_slice(&word.to_be_bytes());
+                if let Some(mask) = mask.as_deref_mut() {
+                    mask[at..at + 2].copy_from_slice(&planes[DEPTH].to_be_bytes());
+                }
+            }
+        }
+    }
+
+    /// The bytes of a line of a field image, or of its mask.
+    pub const LINE: usize = Self::bytes(CELL_WORDS, 1);
 }
 
 /// The words of a line of one plane of a square's solid colour: as many as those of a cell.
