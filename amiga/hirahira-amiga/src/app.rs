@@ -1441,7 +1441,7 @@ enum Step {
     Scan,
     /// The colours and the bloom map are chosen.
     Map,
-    /// The images of the flowers blown away, from the given kind on.
+    /// The images of the flowers blown away, from the given half of a kind on: kind and half.
     Images(u8),
 }
 
@@ -2449,8 +2449,8 @@ impl World {
         )
     }
 
-    /// The field images in `range`, from the flower sheet, in Chip RAM.
-    fn build_cookies(&mut self, range: core::ops::Range<usize>) {
+    /// The field images in `range`, from the flower sheet, in Chip RAM: their lines `lines`.
+    fn build_cookies(&mut self, range: core::ops::Range<usize>, lines: core::ops::Range<usize>) {
         let canvas = self.canvas.get();
         let base = self.planar.bytes().as_mut_ptr();
         let sheet = self.sheet.cells();
@@ -2490,7 +2490,8 @@ impl World {
             // the mask in them; the pixels right of the flower stay transparent.
             let colours = cell.opaque(map);
             let mut line = [0; CELL_PIXELS];
-            for (y, image) in image.as_chunks_mut::<{ Cookie::LINE }>().0.iter_mut().enumerate() {
+            let images = image.as_chunks_mut::<{ Cookie::LINE }>().0.iter_mut().enumerate();
+            for (y, image) in images.skip(lines.start).take(lines.len()) {
                 if let Some(flower) = line.first_chunk_mut() {
                     cell.row(y, &colours, flower);
                 }
@@ -2637,7 +2638,7 @@ impl World {
         canvas.flowers = [None; 2];
         self.bloom = None;
         pulse(fubuki);
-        self.build_cookies(0..BLOSSOMS + 1);
+        self.build_cookies(0..BLOSSOMS + 1, 0..SIDE);
         pulse(fubuki);
         self.build_squares();
         pulse(fubuki);
@@ -3371,15 +3372,19 @@ impl World {
             run.step = Step::Images(0);
             return;
         }
-        // The flowers blown away, in the new colours: only the kinds of the gust, one per frame.
+        // The flowers blown away, in the new colours: only the kinds of the gust, half an image per
+        // frame. A whole one, with the rest of the frame, ran past the field on the stock A1200.
         // The blit queue is idle: they are drawn afterwards.
         while let Step::Images(next) = run.step
-            && usize::from(next) < KINDS
+            && usize::from(next) < 2 * KINDS
         {
-            let kind = usize::from(next);
+            let (kind, half) = (usize::from(next) / 2, usize::from(next) % 2);
             run.step = Step::Images(next + 1);
             if run.counts[kind] > 0 {
-                self.build_cookies(BLOSSOMS + 1 + kind..BLOSSOMS + 2 + kind);
+                self.build_cookies(
+                    BLOSSOMS + 1 + kind..BLOSSOMS + 2 + kind,
+                    half * SIDE / 2..(half + 1) * SIDE / 2,
+                );
                 return;
             }
         }
