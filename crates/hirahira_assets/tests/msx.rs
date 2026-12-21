@@ -46,19 +46,20 @@ fn stderr(output: &Output) -> String {
 }
 
 #[test]
-fn the_msx_command_writes_the_data_banks_the_header_the_expected_screens_and_the_measures() {
+fn the_msx_command_writes_the_data_banks_the_header_the_expected_screen_and_the_measures() {
     let root = workspace("ok");
     art(&root);
     let output = run(&root, "garden-spring.jpeg", "blossoms-spring.png", "build");
     assert!(output.status.success(), "{}", stderr(&output));
 
-    let data = std::fs::read(root.join("build/data11.bin")).unwrap();
+    let data = std::fs::read(root.join("build/data.bin")).unwrap();
     assert_eq!(data.len() % BANK, 0);
     assert_eq!(data.len(), WIDTH * (HEIGHT + SHEET_ROWS), "the painting and the sheet fill four banks");
-    assert!(data[..WIDTH * HEIGHT].iter().all(|byte| byte & 0x08 == 0), "the painting is all YJK");
-    let data8 = std::fs::read(root.join("build/data8.bin")).unwrap();
-    assert_eq!(data8.len(), data.len(), "SCREEN 8 has the same banks");
-    assert!(data8[..WIDTH * HEIGHT].iter().all(|&byte| byte != 0 && usize::from(byte) < PAINTING_COLOURS));
+    let painting = &data[..WIDTH * HEIGHT];
+    assert!(
+        painting.iter().all(|&byte| byte != 0 && usize::from(byte) < PAINTING_COLOURS),
+        "below the sprites"
+    );
 
     let header = std::fs::read_to_string(root.join("build/assets.h")).unwrap();
     for line in [
@@ -68,19 +69,18 @@ fn the_msx_command_writes_the_data_banks_the_header_the_expected_screens_and_the
         "#define SPRITE_ENTRY 144u",
         "sprite_sheet[2048]",
         "sprite_palette[336]",
-        "#ifdef SCREEN8",
         "palette_bytes[432]",
-        "palette_bytes[48]",
+        "texts[10]",
     ] {
         assert!(header.contains(line), "{line} is not in assets.h");
     }
 
-    for file in ["expected11.png", "expected8.png"] {
-        let expected = image::open(root.join("build").join(file)).unwrap();
-        assert_eq!((expected.width(), expected.height()), (256, 212));
-    }
+    let expected = image::open(root.join("build/expected.png")).unwrap();
+    assert_eq!((expected.width(), expected.height()), (256, 212));
     let quality = std::fs::read_to_string(root.join("build/quality.txt")).unwrap();
-    assert_eq!(quality.lines().filter(|line| line.starts_with("SCREEN")).count(), 3, "{quality}");
+    for line in ["141 colours + inks", "253 colours + inks", "blossoms, up close"] {
+        assert!(quality.contains(line), "{quality}");
+    }
     std::fs::remove_dir_all(root).unwrap();
 }
 
@@ -103,7 +103,7 @@ fn missing_or_wrong_inputs_and_unwritable_outputs_are_reported() {
     let output = run(&root, "garden-spring.jpeg", "blossoms-spring.png", "file");
     assert!(stderr(&output).contains("file"));
 
-    for blocked in ["data11.bin", "data8.bin", "assets.h", "quality.txt", "expected11.png", "expected8.png"] {
+    for blocked in ["data.bin", "assets.h", "quality.txt", "expected.png"] {
         let out = format!("blocked-{blocked}");
         std::fs::create_dir_all(root.join(&out).join(blocked)).unwrap();
         let output = run(&root, "garden-spring.jpeg", "blossoms-spring.png", &out);

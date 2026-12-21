@@ -9,14 +9,14 @@
 //! **The colours.** A dot's colour is palette entry `set × 16 + code`, the set chosen sprite by
 //! sprite; code 0 is transparent. Each blossom has a set of its own, 15 colours chosen with
 //! k-means in Oklab among its dots, and the petals one, a gradient of [`PETAL_SHADES`] pinks from
-//! light above to deep below. The sets are the last ones, from [`FIRST_SET`], so that on SCREEN 8,
-//! where the painting and the sprites share the 256 entries, the painting keeps the first 144.
+//! light above to deep below. The sets are the last ones, from [`FIRST_SET`]: the painting and the
+//! sprites share the 256 entries, and the painting keeps the first 144.
 
 use super::super::amiga::colour::{Lab, lab, mix, nearest, rgb_of};
 use super::super::amiga::quantize;
+use super::epal::{ROUNDS, Rgb5, five};
 use super::scene::CELL;
-use super::sheet::{BLOSSOMS, COVERED, Cell, ROUNDS, over};
-use super::yjk::{Rgb5, five};
+use super::sheet::{BLOSSOMS, COVERED, Cell, over};
 
 /// The width of the pattern sheet in bytes.
 pub const SHEET_LINE: usize = 128;

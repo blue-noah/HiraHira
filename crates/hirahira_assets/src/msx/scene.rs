@@ -1,15 +1,14 @@
 //! The screen of the proof of concept, 256 × 212 on the V9968: where field and ema are, and the
-//! painting with them painted on top, before it is encoded for SCREEN 11 or SCREEN 8.
+//! painting with them painted on top, before it is encoded for SCREEN 8.
 //!
 //! The MSX pixel is wider than it is tall: at 256 pixels per line the dot clock is 5.37 MHz, and a
 //! square pixel on NTSC would take 6.14, so a pixel is about 8/7 of its height wide
 //! ([`PIXEL_ASPECT`]). The painting is cropped to the screen's shape with that in mind and
 //! reduced with Lanczos in linear light, as on the Amiga.
 //!
-//! The field is 6 × 12 cells of 16 pixels, 96 × 192, on a 4-pixel boundary so that a cell is
-//! whole YJK groups. Under it the painting shows through washi paper ([`PAPER`], [`PAPER_SHARE`]),
-//! inside a silk border of the season with lacquered rods above and below, as a kakejiku; the ema
-//! is a board of light wood on the right, with a roof.
+//! The field is 6 × 12 cells of 16 pixels, 96 × 192. Under it the painting shows through washi
+//! paper ([`PAPER`], [`PAPER_SHARE`]), inside a silk border of the season with lacquered rods
+//! above and below, as a kakejiku; the ema is a board of light wood on the right, with a roof.
 
 use hirahira_garden::Dress;
 use image::RgbImage;
@@ -165,9 +164,7 @@ mod tests {
     }
 
     #[test]
-    fn the_field_cells_are_whole_yjk_groups_and_everything_fits() {
-        assert_eq!(FIELD.x % 4, 0);
-        assert_eq!(CELL % 4, 0);
+    fn the_kakejiku_and_the_ema_fit_on_the_screen() {
         let silk = FIELD.grown(SILK);
         assert!(silk.y >= ROD.0 && silk.y + silk.height + ROD.0 <= HEIGHT);
         assert!(silk.x + silk.width + ROD.1 < EMA.x - ROOF.1);

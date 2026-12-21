@@ -1,19 +1,46 @@
-//! SCREEN 8 with the V9968's extended palette (`EPAL`): one byte a pixel, an index into a
-//! palette of 256 colours chosen from 32 768.
+//! SCREEN 8 with the V9968's extended palette (`EPAL`, bit 4 of R#20): one byte a pixel, an index
+//! into a palette of 256 colours of 5 bits per channel, written to port `0x9A` as three bytes,
+//! red, green and blue.
 //!
 //! The sprites of mode 3 take their colours from the same 256 entries, so the painting has only
 //! the entries below the sprites' sets ([`super::sprites::FIRST_SET`]). Entry 0 is kept out of
 //! the painting: it is the transparent colour of the command engine's `TIMP` copies, with which
 //! the blossoms and the letters are drawn in one copy, without a mask. Entries 1 and 2 are the
-//! inks, as on SCREEN 11; the rest are chosen with the median cut and k-means in Oklab among the
-//! painting's and the blossoms' pixels. The painting is dithered as on SCREEN 11: the error is
-//! carried at half Floyd–Steinberg.
+//! inks ([`inks`]); the rest are chosen with the median cut and k-means in Oklab among the
+//! painting's and the blossoms' pixels. The painting is dithered with the error carried at half
+//! Floyd–Steinberg.
 
-use super::super::amiga::colour::{Lab, lab, nearest, rgb_of};
+use super::super::amiga::colour::{Lab, lab, mix, nearest, rgb_of};
 use super::super::amiga::quantize;
-use super::scene::CELL;
-use super::sheet::{COVERED, Cell, ROUNDS, Stamp, inks, over};
-use super::yjk::{Rgb5, eight5, five};
+use super::scene::{INK, WOOD};
+
+/// A colour as the V9968 makes it: red, green and blue from 0 to 31.
+pub type Rgb5 = [u8; 3];
+
+/// The palette index of the ink.
+pub const INK_INDEX: u8 = 1;
+/// The palette index of the ink at half on the wood.
+pub const INK_HALF_INDEX: u8 = 2;
+/// The k-means rounds of the palettes.
+pub const ROUNDS: usize = 10;
+
+/// A five-bit colour in eight bits.
+#[must_use]
+pub fn eight5(colour: Rgb5) -> [u8; 3] {
+    colour.map(|channel| u8::try_from(u16::from(channel) * 255 / 31).unwrap_or(u8::MAX))
+}
+
+/// The five-bit colour nearest to the 8-bit `rgb`.
+#[must_use]
+pub fn five(rgb: [u8; 3]) -> Rgb5 {
+    rgb.map(|channel| u8::try_from((u16::from(channel) * 31 + 127) / 255).unwrap_or(31))
+}
+
+/// The two inks: the ink and the ink at half on the ema's wood.
+#[must_use]
+pub fn inks() -> [Rgb5; 2] {
+    [five(INK), five(rgb_of(mix(lab(INK), lab(WOOD[0]), 0.5)))]
+}
 
 /// The palette: transparent, the inks, and `count` − 3 colours for `colours`.
 #[must_use]
@@ -28,8 +55,15 @@ pub fn palette(colours: &[Lab], count: usize) -> Vec<Rgb5> {
     palette
 }
 
-/// The index of the colour of `palette` nearest to `target`, entry 0 left out.
-fn nearest_index(labs: &[Lab], target: Lab) -> u8 {
+/// The Oklab colours of `palette`, to choose from.
+#[must_use]
+pub fn labs(palette: &[Rgb5]) -> Vec<Lab> {
+    palette.iter().map(|&colour| lab(eight5(colour))).collect()
+}
+
+/// The index of the colour of `labs` nearest to `target`, entry 0 left out.
+#[must_use]
+pub fn nearest_index(labs: &[Lab], target: Lab) -> u8 {
     u8::try_from(1 + nearest(&labs[1..], target)).unwrap_or(1)
 }
 
@@ -38,7 +72,7 @@ fn nearest_index(labs: &[Lab], target: Lab) -> u8 {
 #[must_use]
 #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "clamped to a byte")]
 pub fn encode(pixels: &[[u8; 3]], width: usize, palette: &[Rgb5], strength: f32) -> Vec<u8> {
-    let labs: Vec<Lab> = palette.iter().map(|&colour| lab(eight5(colour))).collect();
+    let labs = labs(palette);
     let height = pixels.len() / width.max(1);
     let mut wanted: Vec<[f32; 3]> = pixels.iter().map(|pixel| pixel.map(f32::from)).collect();
     let mut bytes = vec![0; pixels.len()];
@@ -74,53 +108,24 @@ pub fn decode_image(bytes: &[u8], palette: &[Rgb5]) -> Vec<[u8; 3]> {
     bytes.iter().map(|&byte| eight5(palette.get(usize::from(byte)).copied().unwrap_or_default())).collect()
 }
 
-/// The blossom `cell` as a stamp for a `TIMP` copy: its pixels over `backing` in the nearest
-/// colours of `palette`, 0 around. The mask is unused.
-#[must_use]
-pub fn stamp(cell: &Cell, backing: [u8; 3], palette: &[Rgb5]) -> Stamp {
-    let labs: Vec<Lab> = palette.iter().map(|&colour| lab(eight5(colour))).collect();
-    let colour = cell
-        .iter()
-        .map(|&dot| if dot[3] >= COVERED { nearest_index(&labs, lab(over(dot, backing))) } else { 0 })
-        .collect();
-    Stamp { width: CELL, height: CELL, mask: Vec::new(), colour }
-}
-
-/// A text of SCREEN 11 ([`super::sheet::text`]) for SCREEN 8: its palette pixels become the same
-/// indices, the inks.
-#[must_use]
-pub fn text(yae: &Stamp) -> Stamp {
-    Stamp {
-        width: yae.width,
-        height: yae.height,
-        mask: Vec::new(),
-        colour: yae.colour.iter().map(|&byte| byte >> 4).collect(),
-    }
-}
-
-/// Draws `stamp` into the screen bytes `screen` at `(x, y)` as a `TIMP` copy does: its zeros
-/// leave the screen as it is.
-pub fn draw(screen: &mut [u8], x: usize, y: usize, stamp: &Stamp) {
-    for row in 0..stamp.height {
-        for column in 0..stamp.width {
-            let byte = stamp.colour[row * stamp.width + column];
-            if byte != 0 {
-                screen[(y + row) * super::scene::WIDTH + x + column] = byte;
-            }
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_colour_has_five_bits_per_channel() {
+        assert_eq!(eight5([31, 0, 15]), [255, 0, 123]);
+        assert_eq!(five([255, 4, 123]), [31, 0, 15]);
+        assert_eq!(five([0, 5, 128]), [0, 1, 16], "to the nearest");
+    }
 
     #[test]
     fn the_palette_keeps_0_out_and_starts_with_the_inks() {
         let colours: Vec<Lab> = [[200, 40, 40], [40, 200, 40], [40, 40, 200]].map(lab).to_vec();
         let chosen = palette(&colours, 6);
         assert_eq!(chosen.len(), 6);
-        assert_eq!(&chosen[1..3], &inks());
+        assert_eq!(chosen[usize::from(INK_INDEX)], inks()[0]);
+        assert_eq!(chosen[usize::from(INK_HALF_INDEX)], inks()[1]);
         assert!(chosen.contains(&five([200, 40, 40])));
         assert_eq!(palette(&colours, 2).len(), 3, "the inks stay");
     }
@@ -136,21 +141,5 @@ mod tests {
         assert!(dithered.contains(&1) && dithered.contains(&3), "{dithered:?}");
         assert!(!dithered.contains(&0));
         assert_eq!(decode_image(&[1, 3, 9], &palette), vec![[0, 0, 0], eight5([16, 16, 16]), [0, 0, 0]]);
-    }
-
-    #[test]
-    fn a_blossom_is_drawn_without_its_zeros_and_texts_take_the_inks() {
-        let mut cell: Cell = vec![[0.0; 4]; CELL * CELL];
-        cell[CELL + 1] = [0.0, 0.0, 0.0, 1.0];
-        let palette = vec![[0, 0, 0], [31, 31, 31], [0, 0, 1]];
-        let stamp = stamp(&cell, [255, 255, 255], &palette);
-        assert_eq!(stamp.colour[CELL + 1], 2);
-        assert_eq!(stamp.colour.iter().filter(|&&byte| byte != 0).count(), 1);
-        let mut screen = vec![7; super::super::scene::WIDTH * CELL];
-        draw(&mut screen, 3, 0, &stamp);
-        assert_eq!(screen[super::super::scene::WIDTH + 4], 2);
-        assert_eq!(screen.iter().filter(|&&byte| byte != 7).count(), 1, "the zeros are left out");
-        let yae = Stamp { width: 2, height: 1, mask: vec![0x07, 0xFF], colour: vec![0x18, 0x00] };
-        assert_eq!(text(&yae).colour, vec![1, 0]);
     }
 }

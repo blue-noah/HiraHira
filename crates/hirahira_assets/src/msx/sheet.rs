@@ -1,38 +1,20 @@
-//! What the proof of concept draws over the painting at run time on SCREEN 11: the blossoms and the
-//! text, as pairs of colour and mask for the command engine, and the 16-colour palette.
+//! What the proof of concept draws over the painting at run time: the blossoms and the texts, as
+//! stamps for the command engine's `LMMM` copies with `TIMP` from page 1 of the VRAM.
 //!
-//! **Drawing over YJK.** A blossom or a letter is drawn with two `LMMM` copies from page 1: the
-//! mask with `AND`, then the colour with `OR`. In a group of four pixels the flower covers
-//! entirely, the mask is `0x00` and the colour is the flower in YJK, with its own chroma: rich
-//! colours. In a group it covers only in part, the flower's pixels become palette pixels (YAE):
-//! the mask `0x07` keeps the chroma bits of the painting underneath, which its other pixels still
-//! need, and the colour adds the palette index and the YAE bit. Elsewhere the mask is `0xFF` and
-//! the colour `0x00`: the painting stays.
-//!
-//! **The palette** has 16 colours of 5 bits per channel, the V9968's extended palette
-//! ([`palette`]): 0 is left black, 1 and 2 are the ink and the ink on the wood at half, and 3–15
-//! the rims of the blossoms, chosen with k-means in Oklab among the pixels that will be palette
-//! pixels.
+//! A stamp is one byte a pixel, a palette index ([`super::epal`]); 0 is transparent, and the copy
+//! leaves the painting there. A blossom's pixels are the nearest colours of the painting's
+//! palette, a letter's the inks.
 
-use super::super::amiga::colour::{Lab, from_linear, lab, mix, rgb_of, to_linear};
+use super::super::amiga::colour::{from_linear, lab, to_linear};
 use super::super::amiga::font::{Font, Style, line, tone, weight};
-use super::super::amiga::quantize;
 use super::super::amiga::resample::{Filter, Linear, Mapping, resample};
-use super::scene::{CELL, INK, PIXEL_ASPECT, WOOD};
-use super::yjk::{ATTRIBUTE, Mode, Rgb5, Table, eight5, encode_group, five};
+use super::epal::{INK_HALF_INDEX, INK_INDEX, Rgb5, labs, nearest_index};
+use super::scene::{CELL, PIXEL_ASPECT, WIDTH};
 
 /// The blossoms of the proof: the six places of the season, open.
 pub const BLOSSOMS: usize = 6;
-/// The palette index of the ink.
-pub const INK_INDEX: u8 = 1;
-/// The palette index of the ink at half on the wood.
-pub const INK_HALF_INDEX: u8 = 2;
-/// The first palette index of the blossoms' rims.
-pub const RIM_START: u8 = 3;
 /// A pixel belongs to the blossom from this coverage.
 pub const COVERED: f32 = 0.5;
-/// The k-means rounds of the palettes.
-pub const ROUNDS: usize = 10;
 
 /// A blossom reduced to the cell: 16 × 16 pixels in linear light with premultiplied alpha.
 pub type Cell = Vec<Linear>;
@@ -69,86 +51,38 @@ pub fn over([r, g, b, alpha]: Linear, backing: [u8; 3]) -> [u8; 3] {
     out
 }
 
-/// Whether each group of four pixels of a cell row is covered entirely by the blossom.
-fn whole(cell: &Cell, row: usize, group: usize) -> bool {
-    (0..4).all(|x| cell[row * CELL + group * 4 + x][3] >= COVERED)
-}
-
-/// The pixels of the cells that will be palette pixels: in groups covered only in part.
-#[must_use]
-pub fn rims(cells: &[Cell], backing: [u8; 3]) -> Vec<Lab> {
-    let mut colours = Vec::new();
-    for cell in cells {
-        for row in 0..CELL {
-            for group in (0..CELL / 4).filter(|&group| !whole(cell, row, group)) {
-                let pixels = &cell[row * CELL + group * 4..row * CELL + group * 4 + 4];
-                colours.extend(pixels.iter().filter(|p| p[3] >= COVERED).map(|&p| lab(over(p, backing))));
-            }
-        }
-    }
-    colours
-}
-
-/// The two inks: the ink and the ink at half on the ema's wood.
-#[must_use]
-pub fn inks() -> [Rgb5; 2] {
-    [five(INK), five(rgb_of(mix(lab(INK), lab(WOOD[0]), 0.5)))]
-}
-
-/// The palette: black, the inks and the rims of `rims`.
-#[must_use]
-pub fn palette(rims: &[Lab]) -> [Rgb5; 16] {
-    let mut palette = [[0; 3]; 16];
-    let [ink, half] = inks();
-    palette[usize::from(INK_INDEX)] = ink;
-    palette[usize::from(INK_HALF_INDEX)] = half;
-    let count = palette.len() - usize::from(RIM_START);
-    for (slot, colour) in
-        palette[usize::from(RIM_START)..].iter_mut().zip(quantize::palette(rims, count, ROUNDS))
-    {
-        *slot = five(rgb_of(colour));
-    }
-    palette
-}
-
-/// A blossom for the command engine: the mask and the colour, row by row.
+/// A blossom or a text for a `TIMP` copy: its palette indices, row by row, 0 where it is not.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Stamp {
     /// The width and the height.
     pub width: usize,
     pub height: usize,
-    /// The bytes `AND`ed into the screen.
-    pub mask: Vec<u8>,
-    /// The bytes then `OR`ed into it.
-    pub colour: Vec<u8>,
+    /// The indices.
+    pub bytes: Vec<u8>,
 }
 
-/// The blossom `cell` as a stamp, its whole groups in YJK over `backing`, the others on
-/// `palette`'s rims.
+/// The blossom `cell` as a stamp: its pixels over `backing` in the nearest colours of `palette`.
 #[must_use]
-pub fn stamp(table: &Table, cell: &Cell, backing: [u8; 3], palette: &[Rgb5; 16]) -> Stamp {
-    let rims: Vec<Lab> = palette[usize::from(RIM_START)..].iter().map(|&c| lab(eight5(c))).collect();
-    let mut mask = vec![0xFF; CELL * CELL];
-    let mut colour = vec![0; CELL * CELL];
-    for row in 0..CELL {
-        for group in 0..CELL / 4 {
-            let at = row * CELL + group * 4;
-            if whole(cell, row, group) {
-                let targets = [0, 1, 2, 3].map(|x| over(cell[at + x], backing).map(f32::from));
-                let (bytes, _) = encode_group(table, Mode::Yae, targets);
-                mask[at..at + 4].fill(0);
-                colour[at..at + 4].copy_from_slice(&bytes);
-                continue;
-            }
-            for x in (0..4).filter(|&x| cell[at + x][3] >= COVERED) {
-                let rim = super::super::amiga::colour::nearest(&rims, lab(over(cell[at + x], backing)));
-                let index = RIM_START + u8::try_from(rim).unwrap_or(0);
-                mask[at + x] = 0x07;
-                colour[at + x] = (index << 4) | ATTRIBUTE;
+pub fn stamp(cell: &Cell, backing: [u8; 3], palette: &[Rgb5]) -> Stamp {
+    let labs = labs(palette);
+    let bytes = cell
+        .iter()
+        .map(|&dot| if dot[3] >= COVERED { nearest_index(&labs, lab(over(dot, backing))) } else { 0 })
+        .collect();
+    Stamp { width: CELL, height: CELL, bytes }
+}
+
+/// Draws `stamp` into the screen bytes `screen` at `(x, y)` as a `TIMP` copy does: its zeros
+/// leave the screen as it is.
+pub fn draw(screen: &mut [u8], x: usize, y: usize, stamp: &Stamp) {
+    for row in 0..stamp.height {
+        for column in 0..stamp.width {
+            let byte = stamp.bytes[row * stamp.width + column];
+            if byte != 0 {
+                screen[(y + row) * WIDTH + x + column] = byte;
             }
         }
     }
-    Stamp { width: CELL, height: CELL, mask, colour }
 }
 
 /// `text` in EB Garamond with an em of `size` pixels, for the MSX's wide pixels, as a stamp in
@@ -166,21 +100,17 @@ pub fn text(text: &str, size: u16) -> Stamp {
     let (Some(&left), Some(&right), Some(&top), Some(&bottom)) =
         (columns.first(), columns.last(), rows.first(), rows.last())
     else {
-        return Stamp { width: 0, height: 0, mask: Vec::new(), colour: Vec::new() };
+        return Stamp { width: 0, height: 0, bytes: Vec::new() };
     };
     let (width, height) = (right + 1 - left, bottom + 1 - top);
-    let mut stamp =
-        Stamp { width, height, mask: vec![0xFF; width * height], colour: vec![0; width * height] };
-    for y in 0..height {
-        for x in 0..width {
-            if let Some(shade) = tones[(top + y) * coverage.width + left + x] {
-                let index = if shade == 0 { INK_INDEX } else { INK_HALF_INDEX };
-                stamp.mask[y * width + x] = 0x07;
-                stamp.colour[y * width + x] = (index << 4) | ATTRIBUTE;
-            }
-        }
-    }
-    stamp
+    let bytes = (0..width * height)
+        .map(|at| match tones[(top + at / width) * coverage.width + left + at % width] {
+            Some(0) => INK_INDEX,
+            Some(_) => INK_HALF_INDEX,
+            None => 0,
+        })
+        .collect();
+    Stamp { width, height, bytes }
 }
 
 #[cfg(test)]
@@ -220,23 +150,18 @@ mod tests {
     }
 
     #[test]
-    fn whole_groups_are_yjk_and_rims_are_palette_pixels_that_keep_the_chroma() {
-        let cells = blossoms(&sheet(40), 40);
-        let backing = [230, 220, 200];
-        let rims = rims(&cells, backing);
-        assert!(!rims.is_empty());
-        let palette = palette(&rims);
-        assert_eq!(palette[0], [0, 0, 0]);
-        assert_eq!(palette[usize::from(INK_INDEX)], inks()[0]);
-        let table = Table::new();
-        let stamp = stamp(&table, &cells[5], backing, &palette);
+    fn a_blossom_takes_the_nearest_colours_and_is_drawn_without_its_zeros() {
+        let mut cell: Cell = vec![[0.0; 4]; CELL * CELL];
+        cell[CELL + 1] = [0.0, 0.0, 0.0, 1.0];
+        let palette = vec![[0, 0, 0], [31, 31, 31], [0, 0, 1]];
+        let stamp = stamp(&cell, [255, 255, 255], &palette);
         assert_eq!((stamp.width, stamp.height), (CELL, CELL));
-        let (centre, corner) = (8 * CELL + 8, 0);
-        assert_eq!((stamp.mask[centre], stamp.colour[centre] & ATTRIBUTE), (0x00, 0), "YJK inside");
-        assert_eq!((stamp.mask[corner], stamp.colour[corner]), (0xFF, 0x00), "the painting stays");
-        let rim = (0..CELL * CELL).find(|&at| stamp.mask[at] == 0x07).expect("a rim pixel");
-        assert!(stamp.colour[rim] & ATTRIBUTE != 0 && stamp.colour[rim] >> 4 >= RIM_START);
-        assert_eq!(stamp.colour[rim] & 0x07, 0, "the chroma bits come from the screen");
+        assert_eq!(stamp.bytes[CELL + 1], 2, "black is the nearest, entry 0 left out");
+        assert_eq!(stamp.bytes.iter().filter(|&&byte| byte != 0).count(), 1);
+        let mut screen = vec![7; WIDTH * CELL];
+        draw(&mut screen, 3, 0, &stamp);
+        assert_eq!(screen[WIDTH + 4], 2);
+        assert_eq!(screen.iter().filter(|&&byte| byte != 7).count(), 1, "the zeros are left out");
     }
 
     #[test]
@@ -248,9 +173,8 @@ mod tests {
             stamp.width,
             stamp.height
         );
-        assert!(stamp.mask.iter().all(|&mask| mask == 0x07 || mask == 0xFF));
-        let indices: Vec<u8> = stamp.colour.iter().filter(|&&c| c != 0).map(|c| c >> 4).collect();
-        assert!(indices.contains(&INK_INDEX) && indices.contains(&INK_HALF_INDEX));
+        assert!(stamp.bytes.iter().all(|&byte| [0, INK_INDEX, INK_HALF_INDEX].contains(&byte)));
+        assert!(stamp.bytes.contains(&INK_INDEX) && stamp.bytes.contains(&INK_HALF_INDEX));
         assert_eq!(text(" ", 12).width, 0, "a blank text has no ink");
     }
 }

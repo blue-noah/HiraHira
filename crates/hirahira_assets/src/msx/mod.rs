@@ -1,26 +1,21 @@
 //! The assets of the MSX2++ proof of concept on the V9968 (plan `docs/plans/msx-port.md`, ADR
 //! 0038): `hirahira-assets msx <painting> <blossom cells> <out>`.
 //!
-//! The same screen is made for two screens of the V9968, to compare them:
+//! The screen is SCREEN 8 with the V9968's extended palette: 256 colours from 32 768, of which
+//! the painting has [`PAINTING_COLOURS`] and the sprites the rest ([`epal`]). The blossoms and
+//! the texts are drawn by the command engine, one `TIMP` copy each ([`sheet`]); the falling pair
+//! and the petals are sprites of mode 3, 15 colours a dot ([`sprites`]). The tool writes in
+//! `<out>`:
 //!
-//! - **SCREEN 11**: the painting in YJK, the rims of the blossoms and the letters in the
-//!   16-colour palette (YAE, [`yjk`]); a blossom is drawn with a mask and a colour ([`sheet`]);
-//! - **SCREEN 8 with the extended palette**: 256 colours from 32 768, of which the painting has
-//!   [`PAINTING_COLOURS`] and the sprites the rest; a blossom is drawn with one `TIMP` copy
-//!   ([`epal`]).
-//!
-//! Both have the falling pair and the petals as sprites of mode 3, 15 colours a dot
-//! ([`sprites`]). The tool writes in `<out>`:
-//!
-//! - `data11.bin` and `data8.bin`: the ROM's data banks for SCREEN 11 and SCREEN 8, from bank 1
-//!   of the ASCII16 `MegaROM`, 16 KB each: the painting with the kakejiku and the ema, 256 × 212
-//!   bytes for page 0 of the VRAM ([`scene`]), then the sheet, 256 × 44 bytes for the last rows
-//!   of page 1, with the blossoms and the texts for the command engine;
+//! - `data.bin`: the ROM's data banks, from bank 1 of the ASCII16 `MegaROM`, 16 KB each: the
+//!   painting with the kakejiku and the ema, 256 × 212 bytes for page 0 of the VRAM ([`scene`]),
+//!   then the sheet, 256 × 44 bytes for the last rows of page 1, with the blossoms and the texts;
 //! - `assets.h`: for the C code, where each thing is, the layout, the palettes, the sprites'
-//!   patterns; what differs between the screens is under `#ifdef SCREEN8` ([`header`]);
-//! - `expected11.png` and `expected8.png`: the screens the proof must show without its sprites,
-//!   decoded as openMSX does, to compare with its screenshots;
-//! - `quality.txt`: how far each screen is from the painting, in ΔE ([`measure`], [`quality`]).
+//!   patterns ([`header`]);
+//! - `expected.png`: the screen the proof must show without its sprites, to compare with
+//!   openMSX's screenshots;
+//! - `quality.txt`: how far the painting and the blossoms are from the full colour, in ΔE
+//!   ([`measure`], [`quality`]).
 //!
 //! `<blossom cells>` is a full-colour sheet of the Amiga (`assets/build/amiga/cells/`), whose
 //! first row has the six open blossoms of the season in cells of [`AMIGA_CELL`] pixels; the season
@@ -33,18 +28,17 @@ pub mod measure;
 pub mod scene;
 pub mod sheet;
 pub mod sprites;
-pub mod yjk;
 
 use std::fmt::Write as _;
 use std::path::Path;
 
 use hirahira_garden::Season;
 
-use self::measure::{afar, difference};
+use self::epal::Rgb5;
+use self::measure::{Difference, afar, difference};
 use self::scene::{CELL, EMA, FIELD, HEIGHT, WIDTH};
-use self::sheet::{BLOSSOMS, Stamp};
+use self::sheet::{Cell, Stamp};
 use self::sprites::Sprites;
-use self::yjk::{Mode, Rgb5, Table};
 use super::amiga::Error;
 use super::amiga::colour::{Lab, lab};
 
@@ -56,20 +50,22 @@ pub const BANK: usize = 16 * 1024;
 pub const SHEET_ROWS: usize = 44;
 /// The sheet's first row in the VRAM, counting page 0's 256 rows.
 pub const SHEET_Y: usize = 512 - SHEET_ROWS;
-/// Where the masks are in the sheet of SCREEN 11: the blossoms' at this x in the first row of
-/// cells, the texts' at this x in their rows.
-pub const MASK_X: [usize; 2] = [BLOSSOMS * CELL, 128];
 /// The texts' rows in the sheet and their height at most.
 pub const TEXT_ROWS: [(usize, usize); 2] = [(16, 16), (32, 12)];
 /// The title and its em.
 pub const TITLE: (&str, u16) = ("HiraHira", 16);
-/// The second text, the machine and the screen, on SCREEN 11 and on SCREEN 8, and its em.
-pub const MACHINE: ([&str; 2], u16) = (["V9968 SCREEN 11", "V9968 SCREEN 8"], 10);
+/// The second text, the machine and the screen, and its em.
+pub const MACHINE: (&str, u16) = ("V9968 SCREEN 8", 10);
 /// How strongly the painting's error is carried to the next pixels.
 pub const DITHER: f32 = 0.5;
-/// The entries of the SCREEN 8 palette below the sprites' sets: entry 0, the inks and the
-/// painting's colours.
+/// The entries of the palette below the sprites' sets: entry 0, the inks and the painting's
+/// colours.
 pub const PAINTING_COLOURS: usize = sprites::FIRST_SET * 16;
+/// How many times each blossom pixel counts when the palette is chosen. The six blossoms have
+/// about 750 pixels against the painting's 54 272: counted once, k-means gives them few colours
+/// of their own, and they come out paler, a ΔE of about 3; counted 16 times, about 1.9, for
+/// 0.1 more on the painting.
+pub const BLOSSOM_WEIGHT: usize = 16;
 
 /// The blossoms the proof lays in the field: column, row and place, as if a game were going on.
 pub const FIELD_BLOSSOMS: [(u8, u8, u8); 10] = [
@@ -91,31 +87,26 @@ pub const FALLING: (u8, [u8; 2]) = (2, [3, 0]);
 /// The rows of the texts on the ema.
 pub const TEXT_Y: [usize; 2] = [EMA.y + 8, EMA.y + 28];
 
-/// One screen's bytes and what is drawn on it.
-#[derive(Debug)]
-pub struct Screen {
-    /// The painting, one byte a pixel.
-    pub painting: Vec<u8>,
-    /// The sheet for page 1.
-    pub sheet: Vec<u8>,
-    /// The palette: 16 colours on SCREEN 11, [`PAINTING_COLOURS`] on SCREEN 8.
-    pub palette: Vec<Rgb5>,
-    /// The blossoms and the texts.
-    pub stamps: Vec<Stamp>,
-    pub texts: Vec<Stamp>,
-}
-
 /// Everything the proof needs, built from the painting and the cells.
 #[derive(Debug)]
 pub struct Assets {
     /// The screen in full colour before it is encoded: what the measures compare with.
     pub reference: Vec<[u8; 3]>,
-    /// SCREEN 11 and SCREEN 8.
-    pub yae: Screen,
-    pub epal: Screen,
-    /// The sprites of mode 3, the same on both.
+    /// The six blossoms in full colour.
+    pub cells: Vec<Cell>,
+    /// The painting, one byte a pixel.
+    pub painting: Vec<u8>,
+    /// The sheet for page 1.
+    pub sheet: Vec<u8>,
+    /// The painting's [`PAINTING_COLOURS`] entries of the palette.
+    pub palette: Vec<Rgb5>,
+    /// The blossoms and the texts.
+    pub stamps: Vec<Stamp>,
+    pub texts: Vec<Stamp>,
+    /// The sprites of mode 3.
     pub sprites: Sprites,
-    /// The colours the SCREEN 8 palette is chosen for: the painting's and the blossoms'.
+    /// The colours the palette is chosen for: the painting's, and the blossoms'
+    /// [`BLOSSOM_WEIGHT`] times.
     pub colours: Vec<Lab>,
 }
 
@@ -155,76 +146,46 @@ pub fn assets(painting: &image::RgbImage, cells: &image::RgbaImage, season: Seas
     };
     let backing = [mean(0), mean(1), mean(2)];
     let blossoms = sheet::blossoms(cells, AMIGA_CELL);
-    let titles = [TITLE.0, MACHINE.0[0]].into_iter().zip([TITLE.1, MACHINE.1]);
-    let texts: Vec<Stamp> = titles.map(|(text, size)| sheet::text(text, size)).collect();
-
-    let table = Table::new();
-    let palette = sheet::palette(&sheet::rims(&blossoms, backing));
-    let stamps: Vec<Stamp> =
-        blossoms.iter().map(|cell| sheet::stamp(&table, cell, backing, &palette)).collect();
-    let mut page = vec![0u8; WIDTH * SHEET_ROWS];
-    for (place, stamp) in stamps.iter().enumerate() {
-        put(&mut page, place * CELL, 0, stamp, &stamp.colour);
-        put(&mut page, MASK_X[0] + place * CELL, 0, stamp, &stamp.mask);
-    }
-    for (text, (row, _)) in texts.iter().zip(TEXT_ROWS) {
-        put(&mut page, 0, row, text, &text.colour);
-        put(&mut page, MASK_X[1], row, text, &text.mask);
-    }
-    let yae = Screen {
-        painting: yjk::encode(&table, Mode::Yae, &screen, WIDTH, DITHER),
-        sheet: page,
-        palette: palette.to_vec(),
-        stamps,
-        texts,
-    };
 
     let mut colours: Vec<Lab> = screen.iter().map(|&pixel| lab(pixel)).collect();
-    for cell in &blossoms {
-        let covered = cell.iter().filter(|dot| dot[3] >= sheet::COVERED);
-        colours.extend(covered.map(|&dot| lab(sheet::over(dot, backing))));
+    let covered: Vec<Lab> = blossoms
+        .iter()
+        .flatten()
+        .filter(|dot| dot[3] >= sheet::COVERED)
+        .map(|&dot| lab(sheet::over(dot, backing)))
+        .collect();
+    for _ in 0..BLOSSOM_WEIGHT {
+        colours.extend(&covered);
     }
     let palette = epal::palette(&colours, PAINTING_COLOURS);
-    let stamps: Vec<Stamp> = blossoms.iter().map(|cell| epal::stamp(cell, backing, &palette)).collect();
-    let texts: Vec<Stamp> = [sheet::text(TITLE.0, TITLE.1), sheet::text(MACHINE.0[1], MACHINE.1)]
-        .iter()
-        .map(epal::text)
-        .collect();
+    let stamps: Vec<Stamp> = blossoms.iter().map(|cell| sheet::stamp(cell, backing, &palette)).collect();
+    let texts: Vec<Stamp> = [TITLE, MACHINE].map(|(text, size)| sheet::text(text, size)).to_vec();
     let mut page = vec![0u8; WIDTH * SHEET_ROWS];
     for (place, stamp) in stamps.iter().enumerate() {
-        put(&mut page, place * CELL, 0, stamp, &stamp.colour);
+        put(&mut page, place * CELL, 0, stamp);
     }
     for (text, (row, _)) in texts.iter().zip(TEXT_ROWS) {
-        put(&mut page, 0, row, text, &text.colour);
+        put(&mut page, 0, row, text);
     }
-    let epal = Screen {
+    Assets {
         painting: epal::encode(&screen, WIDTH, &palette, DITHER),
         sheet: page,
+        sprites: sprites::sprites(&blossoms, backing),
+        reference: screen,
+        cells: blossoms,
         palette,
         stamps,
         texts,
-    };
-
-    Assets { sprites: sprites::sprites(&blossoms, backing), reference: screen, yae, epal, colours }
-}
-
-/// Copies the bytes `bytes` of `stamp`'s size into the 256-wide `page` at `(x, y)`, clipped.
-fn put(page: &mut [u8], x: usize, y: usize, stamp: &Stamp, bytes: &[u8]) {
-    let rows = page.len() / WIDTH;
-    for row in 0..stamp.height.min(rows.saturating_sub(y)) {
-        for column in 0..stamp.width.min(WIDTH.saturating_sub(x)) {
-            page[(y + row) * WIDTH + x + column] = bytes[row * stamp.width + column];
-        }
+        colours,
     }
 }
 
-/// Draws `stamp` into the SCREEN 11 bytes `screen` at `(x, y)` as the command engine does: `AND`
-/// the mask, then `OR` the colour.
-pub fn draw(screen: &mut [u8], x: usize, y: usize, stamp: &Stamp) {
-    for row in 0..stamp.height {
-        for column in 0..stamp.width {
-            let (at, from) = ((y + row) * WIDTH + x + column, row * stamp.width + column);
-            screen[at] = (screen[at] & stamp.mask[from]) | stamp.colour[from];
+/// Copies `stamp` into the 256-wide `page` at `(x, y)`, clipped.
+fn put(page: &mut [u8], x: usize, y: usize, stamp: &Stamp) {
+    let rows = page.len() / WIDTH;
+    for row in 0..stamp.height.min(rows.saturating_sub(y)) {
+        for column in 0..stamp.width.min(WIDTH.saturating_sub(x)) {
+            page[(y + row) * WIDTH + x + column] = stamp.bytes[row * stamp.width + column];
         }
     }
 }
@@ -235,33 +196,49 @@ pub fn text_x(texts: &[Stamp]) -> Vec<usize> {
     texts.iter().map(|text| EMA.x + EMA.width.saturating_sub(text.width) / 2).collect()
 }
 
-/// The screen the proof shows, without its sprites, in 8-bit colours: SCREEN 11 if `yae`, else
-/// SCREEN 8.
+/// Where the proof draws the blossoms: x, y and place, in the field and then in the ema.
 #[must_use]
-pub fn expected(assets: &Assets, yae: bool) -> Vec<[u8; 3]> {
-    let screen = if yae { &assets.yae } else { &assets.epal };
-    let paint = if yae { draw } else { epal::draw };
-    let mut bytes = screen.painting.clone();
-    for &(column, row, place) in &FIELD_BLOSSOMS {
-        let (x, y) = (FIELD.x + usize::from(column) * CELL, FIELD.y + usize::from(row) * CELL);
-        paint(&mut bytes, x, y, &screen.stamps[usize::from(place)]);
-    }
-    for (at, place) in NEXT.2.iter().enumerate() {
-        paint(&mut bytes, NEXT.0, NEXT.1 + at * CELL, &screen.stamps[usize::from(*place)]);
-    }
-    for ((text, x), y) in screen.texts.iter().zip(text_x(&screen.texts)).zip(TEXT_Y) {
-        paint(&mut bytes, x, y, text);
-    }
-    if yae {
-        yjk::decode_image(Mode::Yae, &bytes, &screen.palette)
-    } else {
-        epal::decode_image(&bytes, &screen.palette)
-    }
+pub fn placed() -> Vec<(usize, usize, u8)> {
+    let field = FIELD_BLOSSOMS.iter().map(|&(column, row, place)| {
+        (FIELD.x + usize::from(column) * CELL, FIELD.y + usize::from(row) * CELL, place)
+    });
+    let next = NEXT.2.iter().enumerate().map(|(at, &place)| (NEXT.0, NEXT.1 + at * CELL, place));
+    field.chain(next).collect()
 }
 
-/// How far each screen's painting is from the painting in full colour, in ΔE, up close and from
-/// afar, over the whole screen and over the field alone; SCREEN 8 also with all 256 colours for
-/// the painting, as if there were no sprites.
+/// The screen the proof shows, without its sprites, in 8-bit colours.
+#[must_use]
+pub fn expected(assets: &Assets) -> Vec<[u8; 3]> {
+    let mut bytes = assets.painting.clone();
+    for (x, y, place) in placed() {
+        sheet::draw(&mut bytes, x, y, &assets.stamps[usize::from(place)]);
+    }
+    for ((text, x), y) in assets.texts.iter().zip(text_x(&assets.texts)).zip(TEXT_Y) {
+        sheet::draw(&mut bytes, x, y, text);
+    }
+    epal::decode_image(&bytes, &assets.palette)
+}
+
+/// How far the blossoms on `shown` are from the cells in full colour over the screen in full
+/// colour, over the pixels they cover.
+#[must_use]
+pub fn blossoms_difference(assets: &Assets, shown: &[[u8; 3]]) -> Difference {
+    let mut pixels = (Vec::new(), Vec::new());
+    for (x, y, place) in placed() {
+        for (at, &dot) in assets.cells[usize::from(place)].iter().enumerate() {
+            if dot[3] >= sheet::COVERED {
+                let on = (y + at / CELL) * WIDTH + x + at % CELL;
+                pixels.0.push(shown[on]);
+                pixels.1.push(sheet::over(dot, assets.reference[on]));
+            }
+        }
+    }
+    difference(&pixels.0, &pixels.1)
+}
+
+/// How far the painting is from the painting in full colour, in ΔE, up close and from afar, over
+/// the whole screen and over the field alone, also with all 256 colours for the painting, as if
+/// there were no sprites; and how far the blossoms are.
 #[must_use]
 pub fn quality(assets: &Assets) -> String {
     let field = |pixels: &[[u8; 3]]| -> Vec<[u8; 3]> {
@@ -276,39 +253,44 @@ pub fn quality(assets: &Assets) -> String {
     let far_reference = afar(reference, WIDTH);
     let all = epal::palette(&assets.colours, 256);
     let screens = [
-        ("SCREEN 11, YJK and YAE", yjk::decode_image(Mode::Yae, &assets.yae.painting, &assets.yae.palette)),
-        ("SCREEN 8, 141 colours + inks", epal::decode_image(&assets.epal.painting, &assets.epal.palette)),
         (
-            "SCREEN 8, 253 colours + inks",
+            format!("{} colours + inks", PAINTING_COLOURS - 3),
+            epal::decode_image(&assets.painting, &assets.palette),
+        ),
+        (
+            "253 colours + inks".to_owned(),
             epal::decode_image(&epal::encode(reference, WIDTH, &all, DITHER), &all),
         ),
     ];
     let mut text = String::from(
-        "ΔE of the painting from the painting in full colour (Oklab × 100): mean / 95th percentile\n\n\
-         screen                          whole, up close   whole, from afar  field, up close   field, from afar\n",
+        "ΔE on SCREEN 8 from the full colour (Oklab × 100): mean / 95th percentile\n\n\
+         painting                        whole, up close   whole, from afar  field, up close   field, from afar\n",
     );
+    let cell =
+        |difference: Difference| format!("{:>17}", format!("{:.2} / {:.2}", difference.mean, difference.p95));
     for (name, shown) in screens {
         let far = afar(&shown, WIDTH);
-        let cells = [
+        let _ = write!(text, "{name:<32}");
+        for difference in [
             difference(&shown, reference),
             difference(&far, &far_reference),
             difference(&field(&shown), &field(reference)),
             difference(&field(&far), &field(&far_reference)),
-        ];
-        let _ = write!(text, "{name:<32}");
-        for cell in cells {
-            let _ = write!(text, "{:>17}", format!("{:.2} / {:.2}", cell.mean, cell.p95));
+        ] {
+            text.push_str(&cell(difference));
         }
         text.push('\n');
     }
+    let blossoms = blossoms_difference(assets, &expected(assets));
+    let _ = writeln!(text, "\n{:<32}{}", "blossoms, up close", cell(blossoms));
     text
 }
 
-/// The data banks of `screen`: the painting and then the sheet, padded to whole banks.
+/// The data banks: the painting and then the sheet, padded to whole banks.
 #[must_use]
-pub fn banks(screen: &Screen) -> Vec<u8> {
-    let mut data = screen.painting.clone();
-    data.extend_from_slice(&screen.sheet);
+pub fn banks(assets: &Assets) -> Vec<u8> {
+    let mut data = assets.painting.clone();
+    data.extend_from_slice(&assets.sheet);
     data.resize(data.len().div_ceil(BANK) * BANK, 0xFF);
     data
 }
@@ -326,27 +308,25 @@ pub fn header(assets: &Assets) -> String {
         "/* The assets of the MSX proof of concept: written by `hirahira-assets msx`, do not edit. */\n\n",
     );
     let (painting_bank, painting_at) = place(0);
-    let (sheet_bank, sheet_at) = place(assets.yae.painting.len());
+    let (sheet_bank, sheet_at) = place(assets.painting.len());
     for (name, value) in [
         ("PAINTING_BANK", painting_bank),
         ("PAINTING_ADDRESS", painting_at),
-        ("PAINTING_LENGTH", assets.yae.painting.len()),
+        ("PAINTING_LENGTH", assets.painting.len()),
         ("SHEET_BANK", sheet_bank),
         ("SHEET_ADDRESS", sheet_at),
-        ("SHEET_LENGTH", assets.yae.sheet.len()),
+        ("SHEET_LENGTH", assets.sheet.len()),
         ("SHEET_Y", SHEET_Y),
         ("SCREEN_HEIGHT", HEIGHT),
         ("CELL", CELL),
         ("FIELD_X", FIELD.x),
         ("FIELD_Y", FIELD.y),
         ("FIELD_HEIGHT", FIELD.height),
-        ("BLOSSOM_MASK_X", MASK_X[0]),
-        ("TEXT_MASK_X", MASK_X[1]),
         ("NEXT_X", NEXT.0),
         ("NEXT_Y", NEXT.1),
         ("FALLING_X", FIELD.x + usize::from(FALLING.0) * CELL),
         ("FIELD_BLOSSOMS", FIELD_BLOSSOMS.len()),
-        ("TEXTS", assets.yae.texts.len()),
+        ("TEXTS", assets.texts.len()),
         ("PETAL_TILE", sprites::PETAL_TILE),
         ("PETAL_FRAMES", sprites::PETAL_FRAMES),
         ("FIRST_SET", sprites::FIRST_SET),
@@ -370,19 +350,16 @@ pub fn header(assets: &Assets) -> String {
     array(&mut text, "falling_places", &FALLING.1);
     array(&mut text, "sprite_sheet", &assets.sprites.sheet);
     array(&mut text, "sprite_palette", &assets.sprites.palette.concat());
-    for (condition, screen) in [("#ifdef SCREEN8", &assets.epal), ("#else", &assets.yae)] {
-        let _ = writeln!(text, "\n{condition}");
-        array(&mut text, "palette_bytes", &screen.palette.concat());
-        let mut texts = Vec::new();
-        for ((stamp, x), (row, height)) in screen.texts.iter().zip(text_x(&screen.texts)).zip(TEXT_ROWS) {
-            let y = TEXT_Y[texts.len() / 5];
-            for value in [x, y, stamp.width, stamp.height.min(height), row] {
-                texts.push(u8::try_from(value).unwrap_or(u8::MAX));
-            }
+    array(&mut text, "palette_bytes", &assets.palette.concat());
+    let mut texts = Vec::new();
+    for (((stamp, x), (row, height)), y) in
+        assets.texts.iter().zip(text_x(&assets.texts)).zip(TEXT_ROWS).zip(TEXT_Y)
+    {
+        for value in [x, y, stamp.width, stamp.height.min(height), row] {
+            texts.push(u8::try_from(value).unwrap_or(u8::MAX));
         }
-        array(&mut text, "texts", &texts);
     }
-    text.push_str("#endif\n");
+    array(&mut text, "texts", &texts);
     text
 }
 
@@ -405,18 +382,13 @@ pub fn build(painting: &Path, cells: &Path, out: &Path) -> Result<(), Error> {
         let path = out.join(file);
         std::fs::write(&path, bytes).map_err(|source| Error::Io(path, source))
     };
-    write("data11.bin", &banks(&assets.yae))?;
-    write("data8.bin", &banks(&assets.epal))?;
+    write("data.bin", &banks(&assets))?;
     write("assets.h", header(&assets).as_bytes())?;
     write("quality.txt", quality(&assets).as_bytes())?;
-    for (file, yae) in [("expected11.png", true), ("expected8.png", false)] {
-        let pixels: Vec<u8> = expected(&assets, yae).concat();
-        let size = (u32::try_from(WIDTH).unwrap_or(0), u32::try_from(HEIGHT).unwrap_or(0));
-        let image = image::RgbImage::from_raw(size.0, size.1, pixels).unwrap_or_default();
-        let path = out.join(file);
-        image.save(&path).map_err(|source| Error::Image(path, source))?;
-    }
-    Ok(())
+    let size = (u32::try_from(WIDTH).unwrap_or(0), u32::try_from(HEIGHT).unwrap_or(0));
+    let image = image::RgbImage::from_raw(size.0, size.1, expected(&assets).concat()).unwrap_or_default();
+    let path = out.join("expected.png");
+    image.save(&path).map_err(|source| Error::Image(path, source))
 }
 
 #[cfg(test)]
@@ -437,15 +409,16 @@ mod tests {
     }
 
     #[test]
-    fn drawing_ands_the_mask_and_ors_the_colour_and_put_clips() {
-        let stamp = Stamp { width: 2, height: 1, mask: vec![0x07, 0xFF], colour: vec![0x58, 0x00] };
-        let mut screen = vec![0xF3; WIDTH * 2];
-        draw(&mut screen, 4, 1, &stamp);
-        assert_eq!(&screen[WIDTH + 4..WIDTH + 6], &[0x5B, 0xF3]);
+    fn a_stamp_is_put_clipped_and_the_blossoms_are_placed_in_the_field_and_the_ema() {
+        let stamp = Stamp { width: 2, height: 1, bytes: vec![1, 2] };
         let mut page = vec![0; WIDTH * 2];
-        put(&mut page, WIDTH - 1, 1, &stamp, &[1, 2]);
+        put(&mut page, WIDTH - 1, 1, &stamp);
         assert_eq!(page[2 * WIDTH - 1], 1, "the second column is outside");
-        put(&mut page, 0, 5, &stamp, &[1, 2]);
+        put(&mut page, 0, 5, &stamp);
         assert_eq!(page.iter().filter(|&&byte| byte != 0).count(), 1, "rows outside are left out");
+        let places = placed();
+        assert_eq!(places.len(), FIELD_BLOSSOMS.len() + 2);
+        assert_eq!(places[0], (FIELD.x, FIELD.y + 11 * CELL, 0));
+        assert_eq!(places[FIELD_BLOSSOMS.len()], (NEXT.0, NEXT.1, NEXT.2[0]));
     }
 }
