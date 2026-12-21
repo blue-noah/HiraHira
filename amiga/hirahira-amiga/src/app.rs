@@ -2607,9 +2607,14 @@ impl World {
             pulse(fubuki);
             let (place, frame) = (index % PLACES, index / PLACES);
             if let Some(cell) = cell(place, frame) {
-                cell.count(&mut canvas.usage[place]);
                 if frame == 0 {
+                    // The open flower, counted once for both.
                     cell.count(&mut canvas.open_usage[place]);
+                    for (total, open) in canvas.usage[place].iter_mut().zip(&canvas.open_usage[place]) {
+                        *total += open;
+                    }
+                } else {
+                    cell.count(&mut canvas.usage[place]);
                 }
             }
         }
