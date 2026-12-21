@@ -33,8 +33,8 @@
 //!   with the Latin text drawn by the fonts' rasteriser ([`font`]) and the Japanese from the
 //!   outlines of `assets/fonts/loader-glyphs.txt` ([`outline`]);
 //! - `digits.hhs` and `.metrics`: the brushed score digits ([`digits`]);
-//! - `font-<size>.planes` and `.metrics`: EB Garamond in two sizes, filled from the variable font
-//!   at the weight of each size ([`font`]);
+//! - `question.hhq`: the card of the question before quitting, written in EB Garamond filled from
+//!   the variable font ([`question`], [`font`]);
 //! - `service.hhe`: the words and digits of the service ema, the debug tablet ([`service`]).
 //!
 //! Everything is deterministic: the same input files give the same bytes.
@@ -57,6 +57,7 @@ pub mod pack;
 pub mod palette;
 pub mod planar;
 pub mod quantize;
+pub mod question;
 pub mod resample;
 pub mod service;
 pub mod sounds;
@@ -74,8 +75,6 @@ use self::resample::Filter;
 
 /// The side of the flower cells: 40 pixels, the side of a flower in the field ([`layout::FLOWER`]).
 pub const BLOSSOM_CELL: u16 = layout::FLOWER.cast_unsigned();
-/// The font sizes, in pixels per em.
-pub const FONT_SIZES: [u16; 2] = [14, 18];
 
 /// An error while preparing the Amiga assets.
 #[derive(Debug)]
@@ -276,12 +275,7 @@ pub fn build(art: &Path, out: &Path) -> Result<(), Error> {
     let numbers = digits::sheet(height);
     write(&out.join("digits.hhs"), &numbers.chunky())?;
     write(&out.join("digits.metrics"), &digits::encode(&numbers, height))?;
-    for size in FONT_SIZES {
-        let glyphs = font::glyphs(&font::Font::garamond(font::Style::new(size)));
-        let letters = font::sheet(&glyphs, font::SCREEN_TONES);
-        write(&out.join(format!("font-{size}.planes")), &letters.encode())?;
-        write(&out.join(format!("font-{size}.metrics")), &font::encode(&glyphs.metrics, &letters))?;
-    }
+    write(&out.join("question.hhq"), &question::encode())?;
     write(&out.join("service.hhe"), &service::encode(&service::pieces()))?;
     // The paintings last: the quantization is the longest work.
     for (name, screen, dress) in &screens {

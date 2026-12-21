@@ -88,7 +88,7 @@ Clean architecture as in the Rust game (ADR 0002). Correction after the choice o
 | `field` | the field's cells, composed by the CPU in chunky over the painting | on the Mac |
 | `formats` | the `.hhp` paintings, the `.hhs` sheets, the `.hhc` flower cells and the font metrics (since the `feat/amiga-hires` branch; before, ILBM and `.planes`) | on the Mac |
 | `unpack` | the LZ decoder of the paintings and the sheets, `no_std` and without `unsafe` | on the Mac, also from the encoder's tests in `hirahira_assets` |
-| `question` | the question before quitting (ADR 0026): Q, the answers, and the washi card below the ema, written at compile time from the font | on the Mac |
+| `question` | the question before quitting (ADR 0026): Q, the answers, and the washi card below the ema, written by the assets (`question.hhq`) | on the Mac |
 | `planar` | the c2p: 16 chunky pixels into 8 words, one per plane, with merges | on the Mac, against the bit-by-bit loop |
 | `copper` | the copper program: the bands, the 24-bit colours, the sprites | on the Mac |
 | `sys` | the hand-written bindings: exec, graphics, intuition, dos, lowlevel and timer.device, with the library base and the LVO | only on the Amiga |

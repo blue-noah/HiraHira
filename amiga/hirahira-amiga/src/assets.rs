@@ -1,5 +1,5 @@
 //! The assets: in the executable only the score digits, packed ([`crate::unpack`]), and the card
-//! of the question before quitting, written at compile time with the fonts ([`question::card`]);
+//! of the question before quitting, written and packed by the assets ([`question`]);
 //! the sounds and the loader's theme are in `HiraHira.snd` on disk 1 ([`crate::loader`]);
 //! the loader's pictures and tables, `loader.hhl` ([`crate::fubuki`]), and those of the seasons,
 //! the garden paintings with the kakejiku and ema already painted in, the flower sheets and the
@@ -49,13 +49,10 @@ macro_rules! print {
 asset!(DIGITS, "digits.hhs");
 asset!(METRICS, "digits.metrics");
 
-/// The card of the question before quitting, written at compile time with the 18-pixel font of the
-/// assets and packed ([`question::packed_card`]): the font does not go into the executable.
+/// The card of the question before quitting, already written and packed by the assets: a file of
+/// another size does not compile.
 #[unsafe(link_section = ".assets")]
-static CARD: [u8; question::PACKED] = question::packed_card(&question::Font::new(
-    include_bytes!("../../../assets/build/amiga/font-18.planes"),
-    include_bytes!("../../../assets/build/amiga/font-18.metrics"),
-));
+static CARD: [u8; question::PACKED] = *include_bytes!("../../../assets/build/amiga/question.hhq");
 
 /// The sizes of the parts of each season in `HiraHira.dat`, in their order: the painting, the
 /// flower sheet, the flowers for the sprites.

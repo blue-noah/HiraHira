@@ -252,7 +252,7 @@ fn the_amiga_command_writes_paintings_blossoms_sprites_digits_and_fonts_that_rea
         .filter(|name| name != "cells")
         .collect();
     written.sort();
-    assert_eq!(written.len(), 2 + 4 + 4 + 4 + 2 + 2 * 2 + 1 + 1 + 1 + 1, "{written:?}");
+    assert_eq!(written.len(), 2 + 4 + 4 + 4 + 2 + 1 + 1 + 1 + 1 + 1, "{written:?}");
     let service = std::fs::read(build.join("service.hhe")).unwrap();
     assert_eq!(&service[..6], b"HHSE\0\x01", "the words of the service ema");
     let cells: Vec<String> = seasons().iter().map(|season| format!("cells/blossoms-{season}.png")).collect();
@@ -318,19 +318,8 @@ fn the_amiga_command_writes_paintings_blossoms_sprites_digits_and_fonts_that_rea
     let metrics = std::fs::read(build.join("digits.metrics")).unwrap();
     assert_eq!((&metrics[0..4], metrics.len()), (&b"HHFM"[..], 4 + 16 + 4 * 10));
 
-    for (size, cell) in [(14, (21, 19)), (18, (27, 24))] {
-        let planes = std::fs::read(build.join(format!("font-{size}.planes"))).unwrap();
-        assert_eq!(&planes[0..4], b"HHPL");
-        assert_eq!((word(&planes, 14), word(&planes, 16)), cell);
-        let plane = word(&planes, 10) * word(&planes, 8);
-        assert_eq!(planes.len(), 24 + 9 * plane);
-        let (colours, mask) = (&planes[24 + 2 * plane..24 + 8 * plane], &planes[24 + 8 * plane..]);
-        assert!(colours.iter().all(|&byte| byte == 0), "only the colours 0 and 1, the inks");
-        assert!(mask.iter().any(|&byte| byte != 0), "the letters are drawn");
-        let metrics = std::fs::read(build.join(format!("font-{size}.metrics"))).unwrap();
-        assert_eq!(&metrics[0..4], b"HHFM");
-        assert_eq!(metrics.len(), 4 + 16 + 4 * 95);
-    }
+    let card = std::fs::read(build.join("question.hhq")).unwrap();
+    assert_eq!(card.len(), 160 * 72 / 4, "the card of the question, four pixels to a byte");
 
     // The same input files give the same bytes.
     let again = run(&root, "again");
@@ -505,14 +494,9 @@ fn an_output_that_cannot_be_written_is_reported() {
         &["digits.metrics"],
     );
     broken(
-        "metrics-out",
-        |root| std::fs::create_dir_all(root.join("build/font-14.metrics")).unwrap(),
-        &["font-14.metrics"],
-    );
-    broken(
-        "font-planes",
-        |root| std::fs::create_dir_all(root.join("build/font-14.planes")).unwrap(),
-        &["font-14.planes"],
+        "question",
+        |root| std::fs::create_dir_all(root.join("build/question.hhq")).unwrap(),
+        &["question.hhq"],
     );
 }
 
