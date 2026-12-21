@@ -45,6 +45,8 @@
 //! multiplies the animated value, and the wave starts again only once the list at full light is on
 //! screen.
 
+use hirahira_garden::Rgb;
+
 use crate::copper::{self, BAND_ROWS, Colour, GROUP, Program, SETS};
 
 /// The light levels of a set.
@@ -57,9 +59,6 @@ pub const BUDGET: usize = 2;
 pub const SPEED: u32 = 1;
 /// The steps of the wave between two neighbouring sets: a wavelength of 32 sets.
 pub const SPREAD: u8 = 8;
-
-/// An RGB colour.
-pub type Rgb = [u8; 3];
 
 /// How much each channel swings, in sixteenths, season by season: spring, summer, autumn, winter.
 pub const TINTS: [[u8; 3]; 4] = [[16, 15, 13], [16, 13, 9], [16, 12, 9], [11, 13, 16]];

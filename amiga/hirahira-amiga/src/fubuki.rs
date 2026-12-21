@@ -26,6 +26,8 @@
 //! opens it reads the head and only the three sections it shows ([`entry`]). Here they are read and
 //! put together, tested on the Mac. The screen itself is in [`screen`].
 
+use hirahira_garden::Rgb;
+
 /// The screen's size, in lores pixels.
 pub const WIDTH: usize = 320;
 pub const HEIGHT: usize = 256;
@@ -43,9 +45,6 @@ pub const TOP: i32 = 4;
 pub const ORIGIN_V: u32 = 44;
 /// `HSTART` of the screen's first pixel.
 pub const ORIGIN_H: i32 = 128;
-
-/// An RGB colour.
-pub type Rgb = [u8; 3];
 
 /// The washi of each season, spring to winter: the tone the game's colours fade from and to.
 pub const WASHI: [Rgb; 4] = [[0xF2, 0xEA, 0xE0], [0xEC, 0xEF, 0xE4], [0xF1, 0xE6, 0xD3], [0xE6, 0xEB, 0xF0]];
