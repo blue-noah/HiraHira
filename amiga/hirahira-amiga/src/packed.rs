@@ -43,17 +43,18 @@ impl PackedCell {
         })
     }
 
-    /// The colours of the cell shifted by one, as [`Indexed::of`] gives them from the chunky sheet.
-    /// Out of line: only the pair's merged bank needs it, rarely, and inlined it made
-    /// `prepare_pair` 1.7 KB longer.
+    /// The colours of the cell shifted by one, as [`Indexed::of`] gives them from the chunky sheet:
+    /// a byte at a time, two pixels. Out of line: only the pair's merged bank needs it, rarely, and
+    /// inlined it made `prepare_pair` 1.7 KB longer.
     #[must_use]
     #[inline(never)]
-    #[optimize(size)]
     pub fn indexed(&self) -> Indexed {
         let shifted = self.palette.map(shift);
         let mut indexed = Indexed::EMPTY;
-        for (y, row) in indexed.pixels.iter_mut().enumerate() {
-            self.row(y, &shifted, row);
+        for (pair, &byte) in
+            indexed.pixels.as_flattened_mut().as_chunks_mut::<2>().0.iter_mut().zip(&self.nibbles)
+        {
+            *pair = [shifted[usize::from(byte >> 4)], shifted[usize::from(byte & 15)]];
         }
         indexed
     }
