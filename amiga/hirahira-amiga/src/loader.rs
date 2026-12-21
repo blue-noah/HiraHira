@@ -15,6 +15,9 @@
 //! After the block, the head of the painting on screen, with its sizes and its colours: it serves
 //! the whole season, even when the next season is already arriving in the block
 //! ([`Loader::keep_head`]).
+//!
+//! The words of the service ema are read once, into memory of their own, after the first painting
+//! and before the next season ([`Loader::want_words`]).
 
 use crate::assets;
 use crate::extras::Extras;
@@ -158,6 +161,22 @@ impl Drop for Reader {
     }
 }
 
+/// The words of the service ema ([`assets::SERVICE_OFFSET`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Words {
+    /// Not asked for yet, or no memory for them yet.
+    Later,
+    /// To be read as soon as the packet in flight comes back.
+    Wanted,
+    /// On their way, with the packet of this step.
+    Seek,
+    Read,
+    /// Arrived.
+    Ready,
+    /// They could not be read: the service ema does not open.
+    Missing,
+}
+
 /// The data file, read with [`Reader`], and the season block; and the extras of the second disk,
 /// if they were found ([`Loader::find_extras`]).
 #[derive(Debug)]
@@ -174,6 +193,9 @@ pub struct Loader {
     /// the rest with one packet, as fast as one read of the whole: smaller pieces cost a turn of
     /// the floppy each.
     arrived: u32,
+    words: Words,
+    /// Their memory, [`assets::SERVICE_BYTES`] long, or null.
+    words_at: Ptr,
 }
 
 /// The bytes of the first two pieces of a season: under a second each from a floppy.
@@ -199,7 +221,17 @@ impl Loader {
         if buffer.is_null() {
             return Err(Problem::Open);
         }
-        Ok(Self { reader, extras: None, buffer, size, season: None, ready: false, arrived: 0 })
+        Ok(Self {
+            reader,
+            extras: None,
+            buffer,
+            size,
+            season: None,
+            ready: false,
+            arrived: 0,
+            words: Words::Later,
+            words_at: core::ptr::null_mut(),
+        })
     }
 
     /// The loader's theme and all the game's sounds (ADR 0036): `HiraHira.snd`, next to the
@@ -238,9 +270,9 @@ impl Loader {
     }
 
     /// Reads `buffer.len()` bytes of `HiraHira.dat` from byte `offset` into `buffer`, from a second
-    /// handle of the file, waiting for them: the season on its way goes on arriving. False if they
-    /// cannot be read. For the words of the service ema ([`assets::SERVICE_OFFSET`]), with the
-    /// system running.
+    /// handle of the file, waiting for them. False if they cannot be read. For the head of the
+    /// loader's file ([`crate::fubuki`]), before a season is on its way: the file's handler serves
+    /// one packet at a time, and a read here waits for the one in flight.
     pub fn read_at(&self, offset: u32, buffer: &mut [u8]) -> bool {
         self.read_pieces(&mut [(offset, buffer)])
     }
@@ -266,6 +298,51 @@ impl Loader {
             unsafe { reader.read(buffer.as_mut_ptr(), length) };
             matches!(reader.wait(), Some((Step::Read, result)) if result == length)
         })
+    }
+
+    /// The words of the service ema, into memory of their own: read before the next season
+    /// ([`Loader::start`]), between two of its pieces ([`Loader::next`]), or when D wants them
+    /// ([`Loader::words`]). Asked for once the first season has arrived, so that it does not wait
+    /// for them, and again once the loader of ADR 0036 has closed, if there was no memory for
+    /// them while it was open. Reading them when D was pressed, with a second handle of the file,
+    /// waited for the season on its way: the file's handler serves one packet at a time, and from
+    /// a floppy the rest of a season takes about 12 s, during which the game stood still. Asked
+    /// for only after the loader had closed, they came behind the first pieces of the next
+    /// season and the sway frames of the second disk, up to 5 s after the game appeared. Only if
+    /// `spare` bytes stay free after them in the largest block: with the loader open, the stock
+    /// A1200 with AROS has the least Chip RAM left (ADR 0036, 0037).
+    pub fn want_words(&mut self, spare: u32) {
+        if self.words != Words::Later
+            || exec::avail_mem(exec::MEMF_PUBLIC | exec::MEMF_LARGEST) < assets::SERVICE_BYTES + spare
+        {
+            return;
+        }
+        // From the top, so that they do not split the loader's memory when it is given back.
+        self.words_at = exec::alloc_mem(assets::SERVICE_BYTES, exec::MEMF_PUBLIC | exec::MEMF_REVERSE);
+        if !self.words_at.is_null() {
+            self.words = Words::Wanted;
+        }
+    }
+
+    /// The words of the service ema ([`assets::SERVICE_OFFSET`]): waited for if they are on their
+    /// way, which happens only in the first seconds of the game, or read now; none if they are
+    /// not there.
+    pub fn words(&mut self) -> Option<&'static [u8]> {
+        self.want_words(0);
+        loop {
+            match self.words {
+                Words::Later | Words::Ready | Words::Missing => break,
+                Words::Wanted if self.reader.step() == Step::Idle => self.seek_words(),
+                _ => match self.reader.wait() {
+                    Some(done) => self.next(done),
+                    None => self.words = Words::Missing,
+                },
+            }
+        }
+        // SAFETY: their memory, ours as long as the loader, all arrived; no packet writes there
+        // again.
+        (self.words == Words::Ready)
+            .then(|| unsafe { core::slice::from_raw_parts(self.words_at, assets::SERVICE_BYTES as usize) })
     }
 
     /// The extras of the second disk, if they were found.
@@ -321,7 +398,8 @@ impl Loader {
         self.reader.step() != Step::Idle || self.extras.as_ref().is_some_and(Extras::reading)
     }
 
-    /// Starts reading season `season`, if it is not there already and nothing else is being read.
+    /// Starts reading season `season`, if it is not there already and nothing else is being read;
+    /// first the words of the service ema, if they are wanted ([`Loader::want_words`]).
     pub fn start(&mut self, season: usize) {
         if self.reader.step() != Step::Idle || self.season == Some(season) {
             return;
@@ -329,7 +407,20 @@ impl Loader {
         self.season = Some(season);
         self.ready = false;
         self.arrived = 0;
-        self.reader.seek(assets::season_offset(season));
+        if self.words == Words::Wanted {
+            self.seek_words();
+        } else {
+            self.reader.seek(assets::season_offset(season));
+        }
+    }
+
+    /// Moves to the words of the service ema, to read them: nothing else is in flight. Out of the
+    /// seasons' code ([`Loader::words_next`]).
+    #[cold]
+    #[inline(never)]
+    fn seek_words(&mut self) {
+        self.words = Words::Seek;
+        self.reader.seek(assets::SERVICE_OFFSET);
     }
 
     /// If the packet has come back, the next step.
@@ -354,6 +445,10 @@ impl Loader {
     /// After step `step` with result `result`: the pieces after the seek, one after the other, or
     /// the season arrived.
     fn next(&mut self, (step, result): (Step, u32)) {
+        if matches!(self.words, Words::Seek | Words::Read) {
+            self.words_next(step, result);
+            return;
+        }
         let season = self.season.unwrap_or(0);
         let total = assets::season_bytes(season);
         let piece = Self::piece(self.arrived, total);
@@ -361,13 +456,38 @@ impl Loader {
             Step::Seek if result != u32::MAX => self.read_piece(piece),
             Step::Read if result == piece => {
                 self.arrived += piece;
-                if self.arrived == total {
+                if self.words == Words::Wanted {
+                    // The words between two pieces; then the season goes on.
+                    self.ready = self.arrived == total;
+                    self.seek_words();
+                } else if self.arrived == total {
                     self.ready = true;
                 } else {
                     self.read_piece(Self::piece(self.arrived, total));
                 }
             }
             _ => self.season = None,
+        }
+    }
+
+    /// After step `step` of the words with result `result`: the words read after the seek, then
+    /// the season on its way from where it was, if one is.
+    #[cold]
+    #[inline(never)]
+    fn words_next(&mut self, step: Step, result: u32) {
+        if self.words == Words::Seek && step == Step::Seek && result != u32::MAX {
+            self.words = Words::Read;
+            // SAFETY: their memory, SERVICE_BYTES long, written only by this packet, ours until it
+            // comes back.
+            unsafe { self.reader.read(self.words_at, assets::SERVICE_BYTES) };
+            return;
+        }
+        let read = self.words == Words::Read && step == Step::Read && result == assets::SERVICE_BYTES;
+        self.words = if read { Words::Ready } else { Words::Missing };
+        if let Some(season) = self.season
+            && !self.ready
+        {
+            self.reader.seek(assets::season_offset(season) + self.arrived);
         }
     }
 
@@ -432,6 +552,11 @@ impl Drop for Loader {
     fn drop(&mut self) {
         self.finish();
         // SAFETY: ours, no packet in flight: the reader closes the file after this.
-        unsafe { exec::free_mem(self.buffer, self.size + HEAD_BYTES) };
+        unsafe {
+            exec::free_mem(self.buffer, self.size + HEAD_BYTES);
+            if !self.words_at.is_null() {
+                exec::free_mem(self.words_at, assets::SERVICE_BYTES);
+            }
+        }
     }
 }
