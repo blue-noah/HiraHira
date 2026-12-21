@@ -1361,6 +1361,32 @@ From the floppies, both disks, the picture shown: stock A1200 with the Kickstart
 
 **What else is in Chip RAM** on the stock A1200, biggest first, and why it stays: the two screen buffers, 640 × 512 in 6 planes, about 491 KB, the double buffer; the executable, about 283 KB, as there is no other RAM; the season block, 169 544 bytes, the largest season read while the game plays (reading it only at the change would cost the floppy's 6–7 s at every change); the painting under the field in planes, 103 680 bytes, which the blitter copies back under the flowers; the sway frames, 64 512 bytes, only with disk 2; the Canvas, 48 520 bytes, and the season's sprite frames, read by the DMA; the field images, now 47 520 bytes. Still to try: the landing squares' solid colours, 8 640 bytes, drawn with the blitter's constant data instead of an image, at the cost of one blit per plane in the field's loop.
 
+**Status, 21 December 2026: the CPU of the bloom and of the season change**, branch `perf/amiga-cpu-bloom`, on `f6d0b4e`, built with llc's patches 0001–0013. Where the stock A1200's time goes, with Kickstart 3.1, from Copperline's profiler over 6 000 frames of the reference game (the moment written into `SERPER` by a build for measuring only, the PCs sampled by function): in the bloom's frames that ran past the field, the field image of each kind of flower blown away, built a pixel at a time, about 2.4 fields an image; in the season change, besides unpacking the painting (5.8 M colour clocks) and converting it (2.2 M), the 13 field images (2.1 M), the veil's colours taken pixel by pixel (1.1 M), the landing squares' solid colours with two divisions a byte (0.5 M), the colour counts of the cells (0.9 M) and, at every step of the fades, `load_colours` (about 115 k). The steps, one commit each:
+
+1. **The field images a line at a time** (`Cookie::line`): the cell's palette carries the colour and `OPAQUE`, and one conversion of 16 pixels gives the planes and, as plane 6, the mask. The same images byte for byte.
+2. **The landing squares** a line of a plane at a time, without divisions.
+3. **The colour counts** a byte at a time, then into the two slots of the byte; the open flower counted once.
+4. **The veil** a band at a time: the pixels counted by value, each value's colour taken once for the band.
+5. **The fades' colours**: the breathing light's table read a set at a time, the system palette filled without a multiply; `load_colours` about 115 → 68 k colour clocks.
+6. **The bloom's images** of the flowers blown away half at a time, 20 lines a frame.
+
+The measures, in Copperline from a hard disk, the reference game of 900 s with `DEMO`, main `f6d0b4e` → this branch:
+
+| | stock A1200, Kickstart 3.1 | stock A1200, AROS | 68030, Kickstart 3.1 | 68030, AROS |
+| --- | --- | --- | --- | --- |
+| fingerprint | `8007f19c` → `8007f19c` | `8007f19c` → `8007f19c` | `8007f19c` → `8007f19c` | `8007f19c` → `8007f19c` |
+| bloom, skipped fields | 508 → 353 | 509 → 355 | 0 → 0 | 0 → 0 |
+| season change, skipped fields | 948 → 947 | 963 → 965 | 82 → 82 | 82 → 82 |
+| calm, skipped fields | 127 → 128 | 140 → 142 | 0 → 0 | 0 → 0 |
+| petals, skipped fields | 225 → 231 | 227 → 229 | 0 → 0 | 0 → 0 |
+| work of a season change, loader open to work done | 3 721 → 3 044 ms | 3 733 → 3 056 ms | | |
+| fade in | 910 → 853 ms | 890 → 843 ms | | |
+| unpacking and converting a painting | 2 071 → 1 887 ms | 2 079 → 1 894 ms | 864 → 819 ms | 863 → 819 ms |
+| picture shown | 8 991 → 8 190 ms | 11 036 → 10 234 ms | 3 731 → 3 610 ms | 4 003 → 3 883 ms |
+| free Chip RAM in play | 465 848 → 463 440 | 275 752 → 273 344 | 1 223 472 → 1 223 472 | 1 220 376 → 1 220 376 |
+
+The season change's skipped fields hardly move although its work is 0.68 s shorter: the work is one loop, and a loop counts at most two skipped fields (`Frames::MAX`); the loops of the fades last five to seven fields on the stock A1200, between `load_colours`, the program's colours, the whole copper list rewritten and the petals' chains prepared twice, and the count stops at two for them too. Shortening them below three fields is still to try. The petals skip 6 fields more with Kickstart 3.1 although their loop costs the same, 13 796 → 13 819 µs on average, with the sprites at 6 876 → 6 880: a few loops near the field's edge fall on the other side. Padded to main's times at the start and after the work of every change, a build for measuring only gave the same 231, and 133 in the calm. The executable grows by 2 408 bytes, which in Chip RAM is the RAM lost: 568 of them the field images' lines, 648 the fades' colours, 480 the counts. The prepared petals, about a quarter of the bloom's CPU, are the next cost: their chains are shifted and masked word by word in Rust.
+
 **What remains**, besides steps 5–8:
 
 - the corrected step 1: llc in CI and the two fingerprint gates;
