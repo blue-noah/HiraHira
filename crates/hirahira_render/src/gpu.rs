@@ -20,16 +20,10 @@ use crate::rig::{Form, Rigs};
 use crate::tessellate::{Library, Vertex};
 use crate::text::{GlyphVertex, Letters};
 
-/// The instances the buffer holds at the start; it grows if needed.
-const INITIAL_INSTANCES: usize = 1024;
-/// The petals the buffer holds at the start; it grows if needed.
-const INITIAL_PETALS: usize = 4096;
-/// The ornaments the buffer holds at the start; it grows if needed.
-const INITIAL_ORNAMENTS: usize = 16;
-/// The letters the buffer holds at the start; it grows if needed.
-const INITIAL_PRINTS: usize = 128;
-/// The figures of the pond the buffer holds at the start; it grows if needed.
-const INITIAL_FIGURES: usize = 64;
+/// The sprites, petals, ornaments, letters and figures of the pond the buffer of the instances
+/// holds at the start, all together; it grows if needed.
+const INITIAL_BYTES: usize =
+    1024 * Instance::SIZE + 4096 * Petal::SIZE + 16 * Ornament::SIZE + 128 * Print::SIZE + 64 * Figure::SIZE;
 
 /// The drawing cannot be prepared.
 #[derive(Debug)]
@@ -96,8 +90,11 @@ struct Painter {
     /// arrived.
     backgrounds: Vec<Option<wgpu::BindGroup>>,
     backdrops: Backdrops,
+    /// The instances of every pipeline, one list after the other, sent to the GPU in one copy.
     instances: wgpu::Buffer,
     bytes: Vec<u8>,
+    /// Where the instances of each pipeline are in the buffer, in the order of [`Segment`].
+    segments: [core::ops::Range<u64>; 5],
     petals: Petals,
     ornaments: Ornaments,
     prints: Prints,
@@ -108,8 +105,7 @@ struct Painter {
     frame: Frame,
 }
 
-/// The text's letters (ADR 0021): the tessellated shapes of the whole font, the pipeline and the
-/// letters' buffer. Uses the brush stroke texture for the paper grain.
+/// The text's letters (ADR 0021): the tessellated shapes of the whole font and the pipeline. Uses the brush stroke texture for the paper grain.
 #[derive(Debug)]
 struct Prints {
     pipeline: wgpu::RenderPipeline,
@@ -117,29 +113,23 @@ struct Prints {
     indices: wgpu::Buffer,
     /// The indices of each glyph, in the font's order.
     ranges: Vec<core::ops::Range<u32>>,
-    instances: wgpu::Buffer,
-    bytes: Vec<u8>,
 }
 
-/// The pipeline of the pond of the title screen (ADR 0028), with its buffer: uses the brush stroke
-/// texture for the grain.
+/// The pipeline of the pond of the title screen (ADR 0028): uses the brush stroke texture for the
+/// grain.
 #[derive(Debug)]
 struct Figures {
     pipeline: wgpu::RenderPipeline,
-    instances: wgpu::Buffer,
-    bytes: Vec<u8>,
 }
 
-/// The pipeline of the scroll and the tablet, with its buffer: uses the brush stroke texture.
+/// The pipeline of the scroll and the tablet: uses the brush stroke texture.
 #[derive(Debug)]
 struct Ornaments {
     pipeline: wgpu::RenderPipeline,
-    instances: wgpu::Buffer,
-    bytes: Vec<u8>,
 }
 
-/// Everything needed to draw the vector images: the tessellated shapes, the brush strokes, the
-/// pipeline and the petals' buffer.
+/// Everything needed to draw the vector images: the tessellated shapes, the brush strokes and the
+/// pipeline.
 #[derive(Debug)]
 struct Petals {
     pipeline: wgpu::RenderPipeline,
@@ -150,8 +140,6 @@ struct Petals {
     shapes: Vec<core::ops::Range<u32>>,
     /// Where the hand-drawn strokes start in `shapes`.
     strokes: usize,
-    instances: wgpu::Buffer,
-    bytes: Vec<u8>,
 }
 
 impl Renderer {
@@ -534,7 +522,7 @@ impl Painter {
             multiview_mask: None,
             cache: None,
         });
-        let instances = instance_buffer(&device, INITIAL_INSTANCES, Instance::SIZE);
+        let instances = instance_buffer(&device, INITIAL_BYTES, 1);
         let petals = Petals::new(&device, &queue, &layout, (format, rigs));
         let ornaments = Ornaments::new(&device, &layout, format);
         let prints = Prints::new(&device, &queue, &layout, format);
@@ -550,6 +538,7 @@ impl Painter {
             backdrops: Backdrops::default(),
             instances,
             bytes: Vec::new(),
+            segments: Default::default(),
             petals,
             ornaments,
             prints,
@@ -633,20 +622,24 @@ impl Painter {
                         };
                         if bound.switch(Pipe::Sprites) {
                             pass.set_pipeline(&self.pipeline);
-                            pass.set_vertex_buffer(0, self.instances.slice(..));
+                            pass.set_vertex_buffer(0, self.segment(Segment::Sprites));
                         }
                         bound.image(&mut pass, group);
                         pass.draw(0..4, instances);
                     }
-                    Draw::Petals(form) => self.petals.draw(&mut pass, &mut bound, form.index(), instances),
+                    Draw::Petals(form) => {
+                        let buffer = self.segment(Segment::Petals);
+                        self.petals.draw(&mut pass, &mut bound, (buffer, form.index()), instances);
+                    }
                     Draw::Ink(stroke) => {
                         let shape = self.petals.strokes + stroke.index();
-                        self.petals.draw(&mut pass, &mut bound, shape, instances);
+                        let buffer = self.segment(Segment::Petals);
+                        self.petals.draw(&mut pass, &mut bound, (buffer, shape), instances);
                     }
                     Draw::Ornaments => {
                         if bound.switch(Pipe::Ornaments) {
                             pass.set_pipeline(&self.ornaments.pipeline);
-                            pass.set_vertex_buffer(0, self.ornaments.instances.slice(..));
+                            pass.set_vertex_buffer(0, self.segment(Segment::Ornaments));
                         }
                         bound.image(&mut pass, &self.petals.brush);
                         pass.draw(0..4, instances);
@@ -656,7 +649,7 @@ impl Painter {
                         if bound.switch(Pipe::Letters) {
                             pass.set_pipeline(&prints.pipeline);
                             pass.set_vertex_buffer(0, prints.vertices.slice(..));
-                            pass.set_vertex_buffer(1, prints.instances.slice(..));
+                            pass.set_vertex_buffer(1, self.segment(Segment::Prints));
                             pass.set_index_buffer(prints.indices.slice(..), wgpu::IndexFormat::Uint32);
                         }
                         bound.image(&mut pass, &self.petals.brush);
@@ -665,7 +658,7 @@ impl Painter {
                     Draw::Figures => {
                         if bound.switch(Pipe::Figures) {
                             pass.set_pipeline(&self.figures.pipeline);
-                            pass.set_vertex_buffer(0, self.figures.instances.slice(..));
+                            pass.set_vertex_buffer(0, self.segment(Segment::Figures));
                         }
                         bound.image(&mut pass, &self.petals.brush);
                         pass.draw(0..4, instances);
@@ -677,61 +670,49 @@ impl Painter {
         self.frame = frame;
     }
 
+    /// Writes the instances of every pipeline one after the other and sends them to the GPU in a
+    /// single copy: each copy costs the same however small it is. Every kind of instance is a
+    /// whole number of floats, so each list starts four bytes apart, as vertex buffers must.
     fn upload_instances(&mut self, frame: &Frame) {
-        self.bytes.clear();
-        for instance in &frame.instances {
-            instance.write(&mut self.bytes);
+        let bytes = &mut self.bytes;
+        bytes.clear();
+        let mut ends = [0; 5];
+        frame.instances.iter().for_each(|instance| instance.write(bytes));
+        ends[Segment::Sprites as usize] = bytes.len();
+        frame.petals.iter().for_each(|petal| petal.write(bytes));
+        ends[Segment::Petals as usize] = bytes.len();
+        frame.ornaments.iter().for_each(|ornament| ornament.write(bytes));
+        ends[Segment::Ornaments as usize] = bytes.len();
+        frame.prints.iter().for_each(|print| print.write(bytes));
+        ends[Segment::Prints as usize] = bytes.len();
+        frame.figures.iter().for_each(|figure| figure.write(bytes));
+        ends[Segment::Figures as usize] = bytes.len();
+        let mut start = 0;
+        self.segments = ends.map(|end| {
+            let segment = start as u64..end as u64;
+            start = end;
+            segment
+        });
+        if bytes.len() as u64 > self.instances.size() {
+            self.instances = instance_buffer(&self.device, bytes.len().next_power_of_two(), 1);
         }
-        let needed = frame.instances.len();
-        if (needed * Instance::SIZE) as u64 > self.instances.size() {
-            self.instances = instance_buffer(&self.device, needed.next_power_of_two(), Instance::SIZE);
-        }
-        self.queue.write_buffer(&self.instances, 0, &self.bytes);
-
-        let petals = &mut self.petals;
-        petals.bytes.clear();
-        for petal in &frame.petals {
-            petal.write(&mut petals.bytes);
-        }
-        let needed = frame.petals.len();
-        if (needed * Petal::SIZE) as u64 > petals.instances.size() {
-            petals.instances = instance_buffer(&self.device, needed.next_power_of_two(), Petal::SIZE);
-        }
-        self.queue.write_buffer(&petals.instances, 0, &petals.bytes);
-
-        let ornaments = &mut self.ornaments;
-        ornaments.bytes.clear();
-        for ornament in &frame.ornaments {
-            ornament.write(&mut ornaments.bytes);
-        }
-        let needed = frame.ornaments.len();
-        if (needed * Ornament::SIZE) as u64 > ornaments.instances.size() {
-            ornaments.instances = instance_buffer(&self.device, needed.next_power_of_two(), Ornament::SIZE);
-        }
-        self.queue.write_buffer(&ornaments.instances, 0, &ornaments.bytes);
-
-        let prints = &mut self.prints;
-        prints.bytes.clear();
-        for print in &frame.prints {
-            print.write(&mut prints.bytes);
-        }
-        let needed = frame.prints.len();
-        if (needed * Print::SIZE) as u64 > prints.instances.size() {
-            prints.instances = instance_buffer(&self.device, needed.next_power_of_two(), Print::SIZE);
-        }
-        self.queue.write_buffer(&prints.instances, 0, &prints.bytes);
-
-        let figures = &mut self.figures;
-        figures.bytes.clear();
-        for figure in &frame.figures {
-            figure.write(&mut figures.bytes);
-        }
-        let needed = frame.figures.len();
-        if (needed * Figure::SIZE) as u64 > figures.instances.size() {
-            figures.instances = instance_buffer(&self.device, needed.next_power_of_two(), Figure::SIZE);
-        }
-        self.queue.write_buffer(&figures.instances, 0, &figures.bytes);
+        self.queue.write_buffer(&self.instances, 0, bytes);
     }
+
+    /// The instances of the pipeline `segment` in the buffer.
+    fn segment(&self, segment: Segment) -> wgpu::BufferSlice<'_> {
+        self.instances.slice(self.segments[segment as usize].clone())
+    }
+}
+
+/// The lists of instances in the buffer of the instances, in order.
+#[derive(Clone, Copy, Debug)]
+enum Segment {
+    Sprites,
+    Petals,
+    Ornaments,
+    Prints,
+    Figures,
 }
 
 impl Figures {
@@ -778,11 +759,7 @@ impl Figures {
             multiview_mask: None,
             cache: None,
         });
-        Self {
-            pipeline,
-            instances: instance_buffer(device, INITIAL_FIGURES, Figure::SIZE),
-            bytes: Vec::new(),
-        }
+        Self { pipeline }
     }
 }
 
@@ -848,14 +825,7 @@ impl Prints {
             multiview_mask: None,
             cache: None,
         });
-        Self {
-            pipeline,
-            vertices,
-            indices,
-            ranges: letters.ranges,
-            instances: instance_buffer(device, INITIAL_PRINTS, Print::SIZE),
-            bytes: Vec::new(),
-        }
+        Self { pipeline, vertices, indices, ranges: letters.ranges }
     }
 }
 
@@ -903,11 +873,7 @@ impl Ornaments {
             multiview_mask: None,
             cache: None,
         });
-        Self {
-            pipeline,
-            instances: instance_buffer(device, INITIAL_ORNAMENTS, Ornament::SIZE),
-            bytes: Vec::new(),
-        }
+        Self { pipeline }
     }
 }
 
@@ -955,13 +921,13 @@ impl Petals {
         &'a self,
         pass: &mut wgpu::RenderPass<'_>,
         bound: &mut Bound<'a>,
-        shape: usize,
+        (buffer, shape): (wgpu::BufferSlice<'_>, usize),
         instances: core::ops::Range<u32>,
     ) {
         if bound.switch(Pipe::Petals) {
             pass.set_pipeline(&self.pipeline);
             pass.set_vertex_buffer(0, self.vertices.slice(..));
-            pass.set_vertex_buffer(1, self.instances.slice(..));
+            pass.set_vertex_buffer(1, buffer);
             pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint16);
         }
         bound.image(pass, &self.brush);
@@ -1037,16 +1003,7 @@ impl Petals {
             multiview_mask: None,
             cache: None,
         });
-        Self {
-            pipeline,
-            brush,
-            vertices,
-            indices,
-            shapes: library.ranges,
-            strokes,
-            instances: instance_buffer(device, INITIAL_PETALS, Petal::SIZE),
-            bytes: Vec::new(),
-        }
+        Self { pipeline, brush, vertices, indices, shapes: library.ranges, strokes }
     }
 }
 
