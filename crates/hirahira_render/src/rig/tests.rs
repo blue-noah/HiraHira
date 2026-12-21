@@ -301,6 +301,20 @@ fn a_painted_leaf_flies_away_like_a_petal_while_a_plain_centre_fades() {
     assert_eq!(ranks(&PAINTED).petals, 1);
 }
 
+#[test]
+fn petals_attached_to_the_centre_take_their_turn_as_if_they_reached_the_edge() {
+    static CENTRED: Rig = Rig {
+        palette: Palette { base: [0; 3], middle: [1; 3], tip: [2; 3] },
+        whorls: &[Whorl::petals(Shape::Floret, 3, 0.0, 0.52, 1.0)],
+    };
+    static EDGE: Rig = Rig {
+        palette: Palette { base: [0; 3], middle: [1; 3], tip: [2; 3] },
+        whorls: &[Whorl { distance: 1.0, ..Whorl::petals(Shape::Floret, 3, 0.0, 0.52, 1.0) }],
+    };
+    assert_eq!(ranks(&CENTRED).keys, ranks(&EDGE).keys);
+    assert_eq!(ranks(&CENTRED).petals, 3);
+}
+
 /// Every flower with a single rig: the forsythia.
 fn only_forsythia(_: Blossom) -> &'static Rig {
     forsythia()

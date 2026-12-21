@@ -209,13 +209,14 @@ impl Presenter {
     }
 
     /// The scene at `alpha` (from 0 to 1) of the time between this tick and the next.
-    /// `rest` is the seconds spent paused, which keep breath and sway going gently.
-    pub(crate) fn scene(&self, game: &Game, alpha: f32, rest: f32) -> Scene {
+    /// `rest` is the seconds spent paused, which keep breath and sway going gently. The sprites go
+    /// in `sprites`, emptied first.
+    pub(crate) fn scene(&self, game: &Game, alpha: f32, rest: f32, mut sprites: Vec<Sprite>) -> Scene {
         let progress = game.progress();
         let step = ((f32::from(progress.elapsed) + alpha) / f32::from(progress.total)).clamp(0.0, 1.0);
         let time =
             (f32::from(u16::try_from(self.ticks % 3600).unwrap_or(0)) + alpha) / TICKS_PER_SECOND + rest;
-        let mut sprites = Vec::new();
+        sprites.clear();
         self.stem_sprites(game, alpha, &mut sprites);
         if let Phase::Playing(pair) = game.phase() {
             ghosts(game.board(), pair, time, &mut sprites);
