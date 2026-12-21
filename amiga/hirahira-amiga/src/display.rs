@@ -62,7 +62,7 @@ impl Palette {
         for (slots, colour) in self.table[1..].as_chunks_mut::<3>().0.iter_mut().zip(rgb) {
             let colour = light.apply(*colour);
             for (slot, &byte) in slots.iter_mut().zip(&colour) {
-                *slot = u32::from(byte) * 0x0101_0101;
+                *slot = u32::from_be_bytes([byte; 4]);
             }
         }
         self.table[1 + COLOURS * 3] = 0;

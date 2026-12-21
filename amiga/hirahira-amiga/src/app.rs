@@ -26,8 +26,8 @@ use crate::controls::{Controls, Frames, Joystick, Pace};
 use crate::copper::{self, Colour, Program};
 use crate::debug::{self as overlay, Mode, Overlay, PARTS, Part as Cost, Sample, State};
 use crate::display::{self, CHANNELS, Chains, Display, PAIR, PETALS, Palette};
-use crate::field::{self, CELL_WORDS, COLUMNS, GAME_CELLS, SIDE, Stack, Wind};
-use crate::formats::{Banks, CLEAR, Cells, FIXED, Metrics, Painting, Sheet};
+use crate::field::{self, CELL_PIXELS, CELL_WORDS, COLUMNS, GAME_CELLS, SIDE, Stack, Wind};
+use crate::formats::{Banks, Cells, FIXED, Metrics, Painting, Sheet};
 use crate::fubuki::{self, Fubuki, Veil};
 use crate::game::cascade::Cascade;
 use crate::loader::Loader;
@@ -1441,7 +1441,7 @@ enum Step {
     Scan,
     /// The colours and the bloom map are chosen.
     Map,
-    /// The images of the flowers blown away, from the given kind on.
+    /// The images of the flowers blown away, from the given half of a kind on: kind and half.
     Images(u8),
 }
 
@@ -2099,23 +2099,17 @@ impl World {
         // rewritten in full with the blitter.
         let buffer = unsafe { core::slice::from_raw_parts_mut(front.base as *mut u8, UNPACK_BUFFER) };
         let (field_x, field_y) = (usize::from(FIELD.x.cast_unsigned()), usize::from(FIELD.y.cast_unsigned()));
-        let mut sums = [0_u32; 3];
-        let mut count = 0_u32;
+        let mut veil = Sampled::new();
         let _ = unpack_rows(painting.packed, buffer, SCREEN, |row, pixels| {
             painted(fubuki.as_deref_mut(), row);
             planes.write(pixels, SCREEN, (0, row), SCREEN_WORDS, 1);
             OpenTablet::keep(tablet.as_deref_mut(), row, &planes);
             if (field_y..field_y + field::HEIGHT).contains(&row) && (row - field_y) % 4 == 0 {
-                for x in (0..field::WIDTH).step_by(4) {
-                    let rgb = colour_at(&painting, pixels[field_x + x], row);
-                    for (sum, value) in sums.iter_mut().zip(rgb) {
-                        *sum += u32::from(value);
-                    }
-                    count += 1;
-                }
+                let under = pixels.get(field_x..field_x + field::WIDTH).unwrap_or(&[]);
+                veil.add(&painting, row, under.iter().step_by(4).copied());
             }
         });
-        self.canvas.get().veil = sums.map(|sum| u8::try_from(sum / count.max(1)).unwrap_or(u8::MAX));
+        self.canvas.get().veil = veil.average(&painting);
         self.keep_under_card(&planes);
         let unpacked = self.eclock();
         let front_map = display.bit_map(1 - display.back());
@@ -2455,9 +2449,8 @@ impl World {
         )
     }
 
-    /// The field images in `range`, from the flower sheet, in Chip RAM.
-    fn build_cookies(&mut self, range: core::ops::Range<usize>) {
-        const ROW_BYTES: usize = Cookie::bytes(CELL_WORDS, 1);
+    /// The field images in `range`, from the flower sheet, in Chip RAM: their lines `lines`.
+    fn build_cookies(&mut self, range: core::ops::Range<usize>, lines: core::ops::Range<usize>) {
         let canvas = self.canvas.get();
         let base = self.planar.bytes().as_mut_ptr();
         let sheet = self.sheet.cells();
@@ -2493,19 +2486,20 @@ impl World {
             // SAFETY: the block is Planar::SIZE long, and the blitter does not read it now: the queue
             // is waited for before every buffer swap, and the images are redone only before drawing.
             let image = unsafe { core::slice::from_raw_parts_mut(base.add(at), Planar::IMAGE) };
-            // A row at a time, from the packed cell, with the colours already through the map.
-            let colours = cell.colours(map);
-            let mut line = [CLEAR; SIDE];
-            let mut spare = [0; ROW_BYTES];
-            for (y, image) in image.as_chunks_mut::<ROW_BYTES>().0.iter_mut().enumerate() {
-                cell.row(y, &colours, &mut line);
-                let mask = if own {
-                    // SAFETY: the row of the image's own mask, inside the block, as above.
-                    unsafe { core::slice::from_raw_parts_mut(base.add(shape + y * ROW_BYTES), ROW_BYTES) }
-                } else {
-                    &mut spare
-                };
-                Cookie::build(image, mask, (&line, SIDE), (SIDE, 1), CELL_WORDS, None);
+            // A row at a time, from the packed cell, with the colours already through the map and
+            // the mask in them; the pixels right of the flower stay transparent.
+            let colours = cell.opaque(map);
+            let mut line = [0; CELL_PIXELS];
+            let images = image.as_chunks_mut::<{ Cookie::LINE }>().0.iter_mut().enumerate();
+            for (y, image) in images.skip(lines.start).take(lines.len()) {
+                if let Some(flower) = line.first_chunk_mut() {
+                    cell.row(y, &colours, flower);
+                }
+                // SAFETY: the row of the image's own mask, inside the block, as above.
+                let mask = own.then(|| unsafe {
+                    &mut *base.add(shape + y * Cookie::LINE).cast::<[u8; Cookie::LINE]>()
+                });
+                Cookie::line(&line, image, mask);
             }
             #[allow(clippy::cast_possible_truncation, reason = "Chip RAM addresses and sizes")]
             {
@@ -2608,9 +2602,14 @@ impl World {
             pulse(fubuki);
             let (place, frame) = (index % PLACES, index / PLACES);
             if let Some(cell) = cell(place, frame) {
-                cell.count(&mut canvas.usage[place]);
                 if frame == 0 {
+                    // The open flower, counted once for both.
                     cell.count(&mut canvas.open_usage[place]);
+                    for (total, open) in canvas.usage[place].iter_mut().zip(&canvas.open_usage[place]) {
+                        *total += open;
+                    }
+                } else {
+                    cell.count(&mut canvas.usage[place]);
                 }
             }
         }
@@ -2639,7 +2638,7 @@ impl World {
         canvas.flowers = [None; 2];
         self.bloom = None;
         pulse(fubuki);
-        self.build_cookies(0..BLOSSOMS + 1);
+        self.build_cookies(0..BLOSSOMS + 1, 0..SIDE);
         pulse(fubuki);
         self.build_squares();
         pulse(fubuki);
@@ -2671,19 +2670,21 @@ impl World {
         }
         // The painting's colours as the living colours show them, at the levels they have now,
         // so that the fade multiplies the animated value (ADR 0037).
-        let breathing =
-            |set, index| crate::living::colour(set, index).unwrap_or_else(|| painting.colour(set, index));
+        let breathing = |set| {
+            crate::living::colours(set)
+                .unwrap_or_else(|| core::array::from_fn(|index| painting.colour(set, index)))
+        };
         // The first band, in the system palette: the copper reloads it the same at the top.
         for (slot, set) in copper::sets_in_band(0).into_iter().enumerate() {
-            for index in 0..copper::GROUP {
-                all[copper::colour_of(slot, index)] = breathing(set, index);
+            for (index, rgb) in breathing(set).into_iter().enumerate() {
+                all[copper::colour_of(slot, index)] = rgb;
             }
         }
         colours.palette.fill(&all, level, colours.veil);
         let light = Veil::new(colours.veil, level);
         for set in 0..copper::SETS {
-            for index in 0..copper::GROUP {
-                colours.program.set(Colour::Painting { set, index }, light.apply(breathing(set, index)));
+            for (index, rgb) in breathing(set).into_iter().enumerate() {
+                colours.program.set(Colour::Painting { set, index }, light.apply(rgb));
             }
         }
         colours.copper_colours(true);
@@ -3371,15 +3372,19 @@ impl World {
             run.step = Step::Images(0);
             return;
         }
-        // The flowers blown away, in the new colours: only the kinds of the gust, one per frame.
+        // The flowers blown away, in the new colours: only the kinds of the gust, half an image per
+        // frame. A whole one, with the rest of the frame, ran past the field on the stock A1200.
         // The blit queue is idle: they are drawn afterwards.
         while let Step::Images(next) = run.step
-            && usize::from(next) < KINDS
+            && usize::from(next) < 2 * KINDS
         {
-            let kind = usize::from(next);
+            let (kind, half) = (usize::from(next) / 2, usize::from(next) % 2);
             run.step = Step::Images(next + 1);
             if run.counts[kind] > 0 {
-                self.build_cookies(BLOSSOMS + 1 + kind..BLOSSOMS + 2 + kind);
+                self.build_cookies(
+                    BLOSSOMS + 1 + kind..BLOSSOMS + 2 + kind,
+                    half * SIDE / 2..(half + 1) * SIDE / 2,
+                );
                 return;
             }
         }
@@ -3956,6 +3961,55 @@ impl World {
             b"bare: reads after a painting %ld, average %ld ms, most %ld ms\n\0",
             &[bare.reads, bare.reads_total / bare.reads.max(1), bare.reads_most],
         );
+    }
+}
+
+/// The average colour of pixels of the painting, as [`colour_at`] gives them. The pixels of a band
+/// of the copper are counted by value, and each value's colour is taken once for the band: a colour
+/// for every pixel took 15 fields of the season change on the stock A1200.
+struct Sampled {
+    /// The sums of the channels, and how many pixels.
+    sums: [u32; 3],
+    count: u32,
+    /// The band the pixels counted are in, and how many of each value.
+    band: usize,
+    seen: [u16; 256],
+}
+
+impl Sampled {
+    const fn new() -> Self {
+        Self { sums: [0; 3], count: 0, band: 0, seen: [0; 256] }
+    }
+
+    /// Adds the pixels `pixels` of row `y`.
+    fn add(&mut self, painting: &Painting, y: usize, pixels: impl Iterator<Item = u8>) {
+        let band = (y / copper::BAND_ROWS).min(copper::BANDS - 1);
+        if band != self.band {
+            self.flush(painting);
+            self.band = band;
+        }
+        for pixel in pixels {
+            self.seen[usize::from(pixel)] += 1;
+        }
+    }
+
+    /// The pixels counted in the band, into the sums.
+    fn flush(&mut self, painting: &Painting) {
+        let y = self.band * copper::BAND_ROWS;
+        for (pixel, seen) in (0..=u8::MAX).zip(&mut self.seen).filter(|(_, seen)| **seen > 0) {
+            let rgb = colour_at(painting, pixel, y);
+            for (sum, value) in self.sums.iter_mut().zip(rgb) {
+                *sum += u32::from(value) * u32::from(*seen);
+            }
+            self.count += u32::from(*seen);
+            *seen = 0;
+        }
+    }
+
+    /// The average colour.
+    fn average(mut self, painting: &Painting) -> Rgb {
+        self.flush(painting);
+        self.sums.map(|sum| u8::try_from(sum / self.count.max(1)).unwrap_or(u8::MAX))
     }
 }
 
