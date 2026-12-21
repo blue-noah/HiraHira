@@ -1,5 +1,6 @@
 //! The formats of the assets in `assets/build/amiga` (the folder's README): `.hhp` for the
-//! paintings, `.hhs` for the flower and digit sheets, `.hhb` for the flowers of the sprites,
+//! paintings, `.hhs` for the flower and digit sheets, `.hhc` for the flower cells the game draws,
+//! each on a palette of its own and in nibbles, `.hhb` for the flowers of the sprites,
 //! `.metrics` for the digit metrics, and the extras of the second disk, `HiraHira.ext`
 //! ([`Extras`]). The pixels are chunky, one byte each, or planar for the sprites, compressed with
 //! the LZ format of [`crate::unpack`]. Read only, without allocating: the functions return views
@@ -133,6 +134,37 @@ impl<'a> Sheet<'a> {
     #[must_use]
     pub const fn pixels(&self) -> usize {
         self.width() * self.cell.1 as usize * self.rows as usize
+    }
+}
+
+/// A `.hhc` file: some cells of a flower sheet, each on a palette of its own and in nibbles
+/// ([`crate::packed::PackedCell`]), still compressed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Cells<'a> {
+    /// Width and height of a cell.
+    pub cell: (u16, u16),
+    /// The cells.
+    pub cells: u16,
+    /// The colours of a cell's palette.
+    pub colours: u16,
+    /// The compressed cells.
+    pub packed: &'a [u8],
+}
+
+impl<'a> Cells<'a> {
+    /// Reads a `.hhc`: none if it is not a version 1 `HHCL` with all its bytes.
+    #[must_use]
+    pub fn parse(file: &'a [u8]) -> Option<Self> {
+        if file.get(0..4)? != b"HHCL" || word(file, 4)? != 1 {
+            return None;
+        }
+        let packed = usize::try_from(long(file, 16)?).ok()?;
+        Some(Self {
+            cell: (word(file, 6)?, word(file, 8)?),
+            cells: word(file, 10)?,
+            colours: word(file, 12)?,
+            packed: file.get(20..20 + packed)?,
+        })
     }
 }
 
@@ -627,6 +659,25 @@ mod tests {
         assert_eq!((sheet.width(), sheet.pixels(), sheet.packed), (280, 280 * 240, &[1, 2][..]));
         assert_eq!(Sheet::parse(&file[..21]), None);
         assert_eq!(Sheet::parse(b"HHPN\0\x01"), None);
+    }
+
+    #[test]
+    fn the_cells_file_has_its_cells_and_their_palette() {
+        let mut file = b"HHCL".to_vec();
+        for value in [1_u16, 40, 40, 37, 16, 0] {
+            file.extend(value.to_be_bytes());
+        }
+        file.extend(3_u32.to_be_bytes());
+        file.extend([1, 2, 3]);
+        let cells = Cells::parse(&file).unwrap();
+        assert_eq!(
+            (cells.cell, cells.cells, cells.colours, cells.packed),
+            ((40, 40), 37, 16, &[1, 2, 3][..])
+        );
+        assert_eq!(Cells::parse(&file[..22]), None);
+        assert_eq!(Cells::parse(b"HHSH\0\x01"), None);
+        file[5] = 2;
+        assert_eq!(Cells::parse(&file), None, "another version");
     }
 
     #[test]

@@ -31,11 +31,29 @@
 //! | 14   | u16: zero |
 //! | 16   | u32: the bytes of the LZ stream |
 //! | 20   | the LZ stream of the indices, one byte per pixel, row by row of the whole sheet; 0xFF where nothing is drawn |
+//!
+//! The `.hhc` file, some cells of a sheet, each on a palette of its own and in nibbles
+//! ([`Sheet::cells`]), numbers big-endian:
+//!
+//! | byte | content |
+//! |------|---------|
+//! | 0    | `HHCL` |
+//! | 4    | u16: version, 1 |
+//! | 6    | u16: width and height of a cell, in pixels |
+//! | 10   | u16: the cells |
+//! | 12   | u16: the colours of a palette, [`CELL_COLOURS`] |
+//! | 14   | u16: zero |
+//! | 16   | u32: the bytes of the LZ stream |
+//! | 20   | the LZ stream of the cells, one after the other: the palette, the indices of the cell in increasing order and then [`TRANSPARENT`] up to [`CELL_COLOURS`], and the pixels row by row, two to a byte, the left one in the high nibble, each the place of its index in the palette |
 
 use super::pack::pack;
 
-/// The index of the transparent pixels in the `.hhs` file.
+/// The index of the transparent pixels in the `.hhs` and `.hhc` files.
 pub const TRANSPARENT: u8 = 0xFF;
+
+/// The colours of the palette of a cell in the `.hhc` file, [`TRANSPARENT`] included: one for each
+/// value of a nibble.
+pub const CELL_COLOURS: usize = 16;
 
 /// The bytes of a row of a plane `width` pixels wide: an even number, in 16-bit words.
 #[must_use]
@@ -107,23 +125,51 @@ impl Sheet {
         self.cell.1 * self.grid.1
     }
 
-    /// The `.hhs` file of the sheet: the indices, and [`TRANSPARENT`] outside the mask.
-    #[must_use]
-    pub fn chunky(&self) -> Vec<u8> {
-        let pixels: Vec<u8> = self
-            .pixels
+    /// The indices, and [`TRANSPARENT`] outside the mask.
+    fn indices(&self) -> Vec<u8> {
+        self.pixels
             .iter()
             .zip(&self.mask)
             .map(|(&pixel, &shown)| if shown { pixel } else { TRANSPARENT })
-            .collect();
-        let stream = pack(&pixels);
-        let mut file = b"HHSH".to_vec();
-        for value in [1, self.cell.0, self.cell.1, self.grid.0, self.grid.1, 0] {
-            file.extend_from_slice(&value.to_be_bytes());
+            .collect()
+    }
+
+    /// The `.hhs` file of the sheet: the indices, and [`TRANSPARENT`] outside the mask.
+    #[must_use]
+    pub fn chunky(&self) -> Vec<u8> {
+        file(*b"HHSH", [self.cell.0, self.cell.1, self.grid.0, self.grid.1], &self.indices())
+    }
+
+    /// The `.hhc` file of the cells `cells` of the sheet, (column, row), in that order: each on
+    /// its palette of [`CELL_COLOURS`] indices, [`TRANSPARENT`] included, two pixels to a byte.
+    /// The cells have an even width. A cell must not have more indices than its palette holds
+    /// (the flowers' are kept within it by the colour choice): past the 16th they take the last.
+    #[must_use]
+    pub fn cells(&self, cells: &[(u16, u16)]) -> Vec<u8> {
+        let indices = self.indices();
+        let (width, height) = (usize::from(self.cell.0), usize::from(self.cell.1));
+        let stride = usize::from(self.width());
+        let mut bytes = Vec::new();
+        for &(column, row) in cells {
+            let corner = usize::from(row) * height * stride + usize::from(column) * width;
+            let cell: Vec<u8> =
+                (0..height).flat_map(|y| &indices[corner + y * stride..][..width]).copied().collect();
+            let mut palette = cell.clone();
+            palette.sort_unstable();
+            palette.dedup();
+            palette.truncate(CELL_COLOURS);
+            let slot = |index: u8| {
+                u8::try_from(palette.partition_point(|&colour| colour < index).min(CELL_COLOURS - 1))
+                    .unwrap_or(0)
+            };
+            bytes.extend(palette.iter().copied().chain([TRANSPARENT; CELL_COLOURS]).take(CELL_COLOURS));
+            bytes.extend(
+                cell.chunks(2).map(|pair| pair.iter().fold(0, |byte, &index| byte << 4 | slot(index))),
+            );
         }
-        file.extend(u32::try_from(stream.len()).unwrap_or(u32::MAX).to_be_bytes());
-        file.extend(stream);
-        file
+        let colours = u16::try_from(CELL_COLOURS).unwrap_or(u16::MAX);
+        let count = u16::try_from(cells.len()).unwrap_or(u16::MAX);
+        file(*b"HHCL", [self.cell.0, self.cell.1, count, colours], &bytes)
     }
 
     /// The `.planes` file of the sheet, with 8 planes.
@@ -142,6 +188,19 @@ impl Sheet {
         file.extend(to_planes(&mask, width, height, 1));
         file
     }
+}
+
+/// A file of version 1 with the header `magic`, the four words `words`, a zero word, and `bytes`
+/// packed, after their length.
+fn file(magic: [u8; 4], words: [u16; 4], bytes: &[u8]) -> Vec<u8> {
+    let stream = pack(bytes);
+    let mut file = magic.to_vec();
+    for value in [1].into_iter().chain(words).chain([0]) {
+        file.extend_from_slice(&value.to_be_bytes());
+    }
+    file.extend(u32::try_from(stream.len()).unwrap_or(u32::MAX).to_be_bytes());
+    file.extend(stream);
+    file
 }
 
 #[cfg(test)]
@@ -208,5 +267,45 @@ mod tests {
         let mut pixels = [0; 12];
         assert_eq!(crate::amiga::pack::unpack::unpack(&file[20..], &mut pixels), Some(12));
         assert_eq!(pixels[..3], [5, TRANSPARENT, TRANSPARENT], "outside the mask it is transparent");
+    }
+
+    #[test]
+    fn the_cells_file_has_its_header_and_each_cell_on_its_own_palette() {
+        let mut sheet = Sheet::new((2, 2), (3, 1));
+        for (at, pixel) in [(2, 9), (3, 4), (8, 4), (7, 7)] {
+            sheet.pixels[at] = pixel;
+            sheet.mask[at] = true;
+        }
+        let file = sheet.cells(&[(1, 0), (0, 0)]);
+        let words: Vec<u16> =
+            file[4..16].chunks(2).map(|pair| u16::from_be_bytes([pair[0], pair[1]])).collect();
+        assert_eq!(&file[0..4], b"HHCL");
+        assert_eq!(words, [1, 2, 2, 2, 16, 0]);
+        let length = u32::from_be_bytes([file[16], file[17], file[18], file[19]]);
+        assert_eq!(file.len(), 20 + usize::try_from(length).unwrap());
+        let mut bytes = [0; 2 * 18];
+        assert_eq!(crate::amiga::pack::unpack::unpack(&file[20..], &mut bytes), Some(36));
+        // Cell (1, 0): row 0 is 9, 4; row 1 is 4, transparent. Its palette: 4, 9, transparent.
+        assert_eq!(bytes[..3], [4, 9, TRANSPARENT]);
+        assert!(bytes[3..16].iter().all(|&index| index == TRANSPARENT), "the rest of the palette");
+        assert_eq!(bytes[16..18], [0x10, 0x02]);
+        // Cell (0, 0): only 7 at the bottom right.
+        assert_eq!(bytes[18..20], [7, TRANSPARENT]);
+        assert_eq!(bytes[34..36], [0x11, 0x10]);
+    }
+
+    #[test]
+    fn the_indices_past_a_cells_palette_take_its_last_slot() {
+        let mut sheet = Sheet::new((6, 4), (1, 1));
+        sheet.mask.fill(true);
+        for (at, pixel) in (0..).zip(&mut sheet.pixels) {
+            *pixel = at;
+        }
+        let file = sheet.cells(&[(0, 0)]);
+        let mut bytes = [0; 16 + 12];
+        assert_eq!(crate::amiga::pack::unpack::unpack(&file[20..], &mut bytes), Some(28));
+        assert_eq!(bytes[..16], core::array::from_fn::<u8, 16, _>(|index| u8::try_from(index).unwrap()));
+        // Pixels 0 and 1, then 14 and 15, then 16 and 17, past the palette, in slot 15.
+        assert_eq!([bytes[16], bytes[23], bytes[24]], [0x01, 0xEF, 0xFF]);
     }
 }

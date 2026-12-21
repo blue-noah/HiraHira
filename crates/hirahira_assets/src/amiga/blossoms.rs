@@ -40,7 +40,7 @@ use image::RgbaImage;
 use super::colour::{Lab, Rgb, from_linear, lab, linear, nearest, oklab, rgb_of, to_linear};
 use super::layout::{FIELD, SCREEN_WIDTH};
 use super::palette::ICE;
-use super::planar::Sheet;
+use super::planar::{CELL_COLOURS, Sheet};
 
 /// The columns of a master: the six places.
 pub const SLOTS: u16 = 6;
@@ -53,6 +53,48 @@ pub const COLUMNS: u16 = SLOTS + 1;
 pub const ROWS: u16 = FRAMES - 1;
 /// The bud row, where the sheet keeps the frost.
 pub const BUD: u16 = 3;
+
+/// Keeps every cell of `sheet`, on the colours `colours`, within the colours a palette of the
+/// `.hhc` file holds besides the transparent ([`CELL_COLOURS`]): while a cell has more, its rarest
+/// colour takes the nearest of the others, in Oklab. The game keeps the cells in 4 bits; the cells
+/// of the masters already fit, and come out the same.
+fn fit_cells(sheet: &mut Sheet, colours: &[Lab]) {
+    let side = usize::from(sheet.cell.0);
+    let (width, columns) = (usize::from(sheet.width()), usize::from(sheet.grid.0));
+    for cell in 0..columns * usize::from(sheet.grid.1) {
+        let corner = cell / columns * side * width + cell % columns * side;
+        let drawn: Vec<usize> = (0..side * side)
+            .map(|at| corner + at / side * width + at % side)
+            .filter(|&at| sheet.mask[at])
+            .collect();
+        loop {
+            let mut counts = vec![0_usize; colours.len()];
+            for &at in &drawn {
+                counts[usize::from(sheet.pixels[at])] += 1;
+            }
+            let used: Vec<usize> = (0..colours.len()).filter(|&index| counts[index] > 0).collect();
+            if used.len() < CELL_COLOURS {
+                break;
+            }
+            let rarest = used.iter().copied().min_by_key(|&index| counts[index]).unwrap_or(0);
+            let others: Vec<usize> = used.into_iter().filter(|&index| index != rarest).collect();
+            let choices: Vec<Lab> = others.iter().map(|&index| colours[index]).collect();
+            let into = u8::try_from(others[nearest(&choices, colours[rarest])]).unwrap_or(0);
+            for &at in &drawn {
+                if usize::from(sheet.pixels[at]) == rarest {
+                    sheet.pixels[at] = into;
+                }
+            }
+        }
+    }
+}
+
+/// The cells of the sheet in the `.hhc` file, in its order: the frames of each place, column by
+/// column, and then the frost, the only cell of its column ([`Sheet::cells`]).
+#[must_use]
+pub fn drawn_cells() -> Vec<(u16, u16)> {
+    (0..SLOTS).flat_map(|column| (0..ROWS).map(move |row| (column, row))).chain([(SLOTS, BUD)]).collect()
+}
 /// The frost tones, darkest first: the grey-blue shadow, the pale blue and the white, the ice of
 /// the palette ([`ICE`]), the same in every season.
 pub const FROST_TONES: [Rgb; 3] = [ICE[2], ICE[1], ICE[0]];
@@ -408,6 +450,7 @@ impl Cells {
                 sheet.mask[at] = true;
             }
         }
+        fit_cells(&mut sheet, colours);
         sheet
     }
 
@@ -544,6 +587,37 @@ pub fn over([r, g, b, alpha]: [f32; 4], under: Rgb) -> Rgb {
 mod tests {
     use super::*;
     use crate::amiga::colour::{lab, rgb_of};
+
+    #[test]
+    fn a_cell_with_too_many_colours_gives_its_rarest_to_the_nearest() {
+        // Two cells of 4 × 4: the first with 16 colours, a pixel each; the second with two of 0.
+        let colours: Vec<Lab> = (0..16_u8).map(|index| [f32::from(index), 0.0, 0.0]).collect();
+        let mut sheet = Sheet::new((4, 4), (2, 1));
+        for index in 0..16_u8 {
+            let at = usize::from(index / 4) * 8 + usize::from(index % 4);
+            sheet.pixels[at] = index;
+            sheet.mask[at] = true;
+        }
+        sheet.mask[4..6].fill(true);
+        let before = sheet.clone();
+        fit_cells(&mut sheet, &colours);
+        // All are as rare: the first, 0, takes the nearest, 1; the second cell keeps its 0.
+        assert_eq!(sheet.pixels[0], 1);
+        assert_eq!(sheet.pixels[1..], before.pixels[1..]);
+        let mut used: Vec<u8> = (0..16).map(|at| sheet.pixels[at / 4 * 8 + at % 4]).collect();
+        used.sort_unstable();
+        used.dedup();
+        assert_eq!(used.len(), CELL_COLOURS - 1);
+    }
+
+    #[test]
+    fn the_cells_file_has_the_places_column_by_column_and_then_the_frost() {
+        let cells = drawn_cells();
+        assert_eq!(cells.len(), usize::from(SLOTS * ROWS) + 1);
+        assert_eq!(cells[..2], [(0, 0), (0, 1)]);
+        assert_eq!(cells[usize::from(ROWS)], (1, 0));
+        assert_eq!(cells.last(), Some(&(SLOTS, BUD)));
+    }
 
     /// Reduced cells of side `cell`: in each cell a full square from `cell / 4` to `3 cell / 4` of
     /// the linear colour `colour`, with a rim half covered on the right; the frost like the flower.

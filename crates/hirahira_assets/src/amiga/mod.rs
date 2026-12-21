@@ -14,6 +14,10 @@
 //! - `blossoms-<season>.hhs`: the flowers of the Japanese garden, from the full-quality masters of
 //!   `<art>/amiga/masters` ([`masters`]) reduced straight to the 40-pixel cell ([`resample`]), on
 //!   the season's colours 0–23, with the outline and the frost ([`blossoms`], [`planar`]);
+//! - `blossoms-<season>.hhc`: the cells of the same sheet that the game draws, each on its palette
+//!   of 16 and in nibbles, 30 KB instead of 66 once unpacked ([`blossoms::drawn_cells`],
+//!   [`planar::Sheet::cells`]): the game keeps them in Chip RAM, and the `.hhs` stays the readable
+//!   sheet of the tools and the tests;
 //! - `cells/blossoms-<season>.png`: the same cells before the choice of colours, at full colour
 //!   with the mask ([`blossoms::Cells`]), and below them the sway frames: the intermediate step from
 //!   which other colours can be chosen, for example the banks of each flower;
@@ -286,8 +290,10 @@ pub fn build(art: &Path, out: &Path, options: Options) -> Result<(), Error> {
             base: extras::fingerprint(&sprites),
             bytes: banks::sway(&banked, side, sway),
         });
+        let sheet = cells.sheet(&colours);
         let files = [
-            (format!("blossoms-{season}.hhs"), cells.sheet(&colours).chunky()),
+            (format!("blossoms-{season}.hhs"), sheet.chunky()),
+            (format!("blossoms-{season}.hhc"), sheet.cells(&blossoms::drawn_cells())),
             (format!("sprites-{season}.hhb"), sprites),
         ];
         for (name, bytes) in files {

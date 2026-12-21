@@ -86,7 +86,7 @@ Clean architecture as in the Rust game (ADR 0002). Correction after the choice o
 | `motion` | the pair to the pixel, frame by frame: falling, sliding and rotating with the desktop's springs, in fixed point | on the Mac |
 | `sprites` | the hardware sprites without calls: the bank's 15 colours, the flowers in its places, the 64-wide images and the data chains the DMA reads | on the Mac |
 | `field` | the field's cells, composed by the CPU in chunky over the painting | on the Mac |
-| `formats` | the `.hhp` paintings, the `.hhs` sheets and the font metrics (since the `feat/amiga-hires` branch; before, ILBM and `.planes`) | on the Mac |
+| `formats` | the `.hhp` paintings, the `.hhs` sheets, the `.hhc` flower cells and the font metrics (since the `feat/amiga-hires` branch; before, ILBM and `.planes`) | on the Mac |
 | `unpack` | the LZ decoder of the paintings and the sheets, `no_std` and without `unsafe` | on the Mac, also from the encoder's tests in `hirahira_assets` |
 | `question` | the question before quitting (ADR 0026): Q, the answers, and the washi card below the ema, written at compile time from the font | on the Mac |
 | `planar` | the c2p: 16 chunky pixels into 8 words, one per plane, with merges | on the Mac, against the bit-by-bit loop |
@@ -1334,6 +1334,33 @@ From the floppies, both disks, the picture shown, main `15e3e0c` → this branch
 
 Not tried: the question with the service ema open, and the 12 KB on a real machine with its own resident commands and patches; with less than 12 KB the game says so and stops, as before.
 
+**Status, 21 December 2026: the flower sheet packed**, branch `perf/amiga-memory-3`, on `cb1bf44`, built with llc's patches 0001–0013. The season's flower sheet was kept chunky, 7 × 6 cells of 40 × 40, 67 200 bytes in Chip RAM on the stock A1200; the field images, the colour counts of the capture and the pair's merged bank read it. The steps, one commit each:
+
+1. **The cells from the assets.** `hirahira-assets amiga` also writes `blossoms-<season>.hhc` (`Sheet::cells`, `drawn_cells`): the 37 cells the game draws, the six frames of each place and the frost, each on a palette of its own of 16 sheet indices and in nibbles, 816 bytes a cell. The colour choice keeps every cell within 15 colours and the transparent one (`fit_cells`: the rarest colour takes the nearest of the others in Oklab); the cells of today's masters already fit, and every other asset comes out the same byte for byte. Compressed, the cells take 39 450 bytes for the four seasons against the sheets' 45 692; the `.hhs` stays, the readable sheet of the tools and the tests.
+2. **The sheet packed in the game.** `HiraHira.dat` carries the `.hhc` instead of the `.hhs`, and the game unpacks them straight into a block of 30 192 bytes (`packed.rs`); a cell is read through its palette, the field images a row at a time. Packing the chunky sheet in the game instead, tried first, cost about 130 ms at every season change on the stock A1200, and with the time shifted the calm skipped 9–15 fields more.
+3. **The masks of the blown flowers.** The seven images of the flowers blown away by the bloom have the shape of the open flower of their place and of the frost: they use those masks, 10 080 bytes of planar Chip RAM less, on the 68030 too.
+4. **The merged bank's cell** is read a byte at a time, two pixels, in one loop.
+
+The measures, in Copperline from a hard disk, the reference game of 900 s with `DEMO`, main `cb1bf44` → this branch:
+
+| | stock A1200, Kickstart 3.1 | stock A1200, AROS | 68030, Kickstart 3.1 | 68030, AROS |
+| --- | --- | --- | --- | --- |
+| fingerprint | `8007f19c` → `8007f19c` | `8007f19c` → `8007f19c` | `8007f19c` → `8007f19c` | `8007f19c` → `8007f19c` |
+| free Chip RAM in play | 418 232 → 465 848 | 228 136 → 275 752 | 1 213 392 → 1 223 472 | 1 210 296 → 1 220 376 |
+| largest block in play | 398 936 → 453 368 | 163 216 → 210 912 | | |
+| free Chip RAM with the loader open | 365 448 → 413 064 | 168 192 → 215 808 | 1 135 520 → 1 145 600 | 1 128 176 → 1 138 256 |
+| picture shown | 9 312 → 8 991 ms | 11 317 → 11 036 ms | 3 831 → 3 731 ms | 4 123 → 4 003 ms |
+| calm, skipped fields | 123 → 127 | 131 → 140 | 0 → 0 | 0 → 0 |
+| bloom, skipped fields | 510 → 508 | 507 → 509 | 0 → 0 | 0 → 0 |
+| petals, skipped fields | 224 → 225 | 227 → 227 | 0 → 0 | 0 → 0 |
+| season change, skipped fields | 947 → 948 | 967 → 963 | 82 → 82 | 82 → 82 |
+
+The executable grows by 1 280 bytes unpacked (281 332 → 282 612) and `HiraHira.dat` shrinks by 6 110 (672 193 → 666 083); the largest season block by 1 686. With AROS the season change has 4 late pairs, 3 in main. Each season change ends about 200 ms sooner, 30 KB to unpack instead of 67, so the game drifts against the reads of the disks and the clock: 2.1 s by the tenth change. That drift alone moves the skipped fields: the same code with the cells unpacked twice, as long as before, gave 127 and 134 in the calm and 232 and 233 in the petals. The calm stays a few fields above main with both, and with every function aligned to 4 bytes (`-align-all-functions=2`, only to measure: 127 and 130 against 117 and 121 for main aligned the same way); the sprites' average in the calm is about 15 µs more per field, 3 860 → 3 865 and 3 845 → 3 862 µs. Not found where.
+
+From the floppies, both disks, the picture shown: stock A1200 with the Kickstart 33.3 → 32.9 s, with AROS 36.7 → 35.6 s, 68030 with the Kickstart 26.3 → 25.9 s, with AROS 26.9 → 26.1 s; the theme starts as before with the Kickstart and 0.3 s later with AROS (15.3 → 15.5 s on the stock A1200, 11.4 → 11.6 s on the 68030). Free Chip RAM in play from the floppies on the stock A1200: 421 872 → 469 488 with the Kickstart, 208 856 → 256 472 with AROS.
+
+**What else is in Chip RAM** on the stock A1200, biggest first, and why it stays: the two screen buffers, 640 × 512 in 6 planes, about 491 KB, the double buffer; the executable, about 283 KB, as there is no other RAM; the season block, 169 544 bytes, the largest season read while the game plays (reading it only at the change would cost the floppy's 6–7 s at every change); the painting under the field in planes, 103 680 bytes, which the blitter copies back under the flowers; the sway frames, 64 512 bytes, only with disk 2; the Canvas, 48 520 bytes, and the season's sprite frames, read by the DMA; the field images, now 47 520 bytes. Still to try: the landing squares' solid colours, 8 640 bytes, drawn with the blitter's constant data instead of an image, at the cost of one blit per plane in the field's loop.
+
 **What remains**, besides steps 5–8:
 
 - the corrected step 1: llc in CI and the two fingerprint gates;
@@ -1352,7 +1379,7 @@ Not tried: the question with the service ema open, and the 12 KB on a real machi
 - the service ema on the stock A1200: with it open, since it keeps drawing, the calm skips about 4.5 times the fields (ADR 0035); a cost per band rather than the dearest of late could start fewer bands that do not fit;
 - the loader on the stock A1200: from the floppies the game's picture comes 4.1 s later than in main with the Kickstart and 5.9 s with AROS, of which about 1.5 s the larger executable, the sound file read first, 0.7 s opening the loader and 1.3 s its painting and fades; with AROS the season's read takes 2.2 s longer, not from the blitter (the same with no bobs), the task's priority (the same at −1) or the theme (the same without `HiraHira.snd`): perhaps the filesystem's buffers, with 34 KB of Chip RAM left while the loader is open. To be found, then measured on a real machine;
 - the living colours (ADR 0037): their time on the stock A1200, 0.4 ms a field served instead of the 0.1 aimed at, most of it probably waiting for the bus, to be understood on a real machine; the flowing water, after its own decision;
-- Chip RAM on the stock A1200 ("Chip RAM on the stock A1200", above): the loader's sections from the floppies read before the sound file, or in one read with the head, to win back its 0.8 s; the stack's peak, 944 bytes higher; still to try, the question's card and the painting under the ema (`Under`, 11.5 KB) allocated only while they are needed;
+- Chip RAM on the stock A1200 ("Chip RAM on the stock A1200", above): the loader's sections from the floppies read before the sound file, or in one read with the head, to win back its 0.8 s; the stack's peak, 944 bytes higher; still to try, the question's card and the painting under the ema (`Under`, 11.5 KB) allocated only while they are needed, and the landing squares' solid colours drawn without an image ("the flower sheet packed", above); the few fields more of the calm since the sheet is packed;
 - menu, pause and settings (step 7).
 
 ## 11. Risks and open points

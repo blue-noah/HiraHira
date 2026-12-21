@@ -26,8 +26,8 @@ use crate::controls::{Controls, Frames, Joystick, Pace};
 use crate::copper::{self, Colour, Program};
 use crate::debug::{self as overlay, Mode, Overlay, PARTS, Part as Cost, Sample, State};
 use crate::display::{self, CHANNELS, Chains, Display, PAIR, PETALS, Palette};
-use crate::field::{self, CELL_WORDS, COLUMNS, GAME_CELLS, SIDE, Stack, Tile, Wind};
-use crate::formats::{Banks, FIXED, Metrics, Painting, Sheet};
+use crate::field::{self, CELL_WORDS, COLUMNS, GAME_CELLS, SIDE, Stack, Wind};
+use crate::formats::{Banks, CLEAR, Cells, FIXED, Metrics, Painting, Sheet};
 use crate::fubuki::{self, Fubuki, Veil};
 use crate::game::cascade::Cascade;
 use crate::loader::Loader;
@@ -35,6 +35,7 @@ use crate::look::{
     self, CELL_HEIGHT, CELL_WIDTH, DIGIT_HEIGHT, EMA_CHANGING, FIELD, Frame, LABEL, Look, Placed, SCORE,
     Sprite, Sprites,
 };
+use crate::packed::{PALETTE, PackedCell};
 use crate::paula;
 use crate::petals::{self, Kind, Petals};
 use crate::planar;
@@ -247,13 +248,26 @@ const REPREPARE_MARGIN: u32 = 8;
 const BLOSSOMS: usize = PLACES * FIELD_FRAMES.len();
 /// The score digits.
 const DIGITS: usize = 10;
-/// The bytes of a season's flower sheet, in chunky: the six places and the frost, in columns of
-/// cells, and the six frames, in rows.
-const SHEET_BYTES: usize = (PLACES + 1) * SIDE * FRAMES * SIDE;
+/// The cells of a season's flower sheet that the game reads, packed ([`PackedCell`]): the six
+/// places in their six frames, then the frost's bud ([`sheet_cell`]).
+const SHEET_CELLS: usize = PLACES * FRAMES + 1;
+
+/// Where the cell of column `column` and row `row` of the flower sheet is among the packed ones.
+const fn sheet_cell(column: usize, row: usize) -> Option<usize> {
+    if column < PLACES && row < FRAMES {
+        Some(column * FRAMES + row)
+    } else if column == FROST_COLUMN && row == frame_row(Frame::Bud) {
+        Some(PLACES * FRAMES)
+    } else {
+        None
+    }
+}
 
 /// In Chip RAM, for the blitter, in interleaved planes: the painting under the field and under the
-/// parts of the ema that change, then the field images with their masks, then the landing squares:
-/// the mask and the solid colour of each place ([`Square`]).
+/// parts of the ema that change; then the field images of the flowers and the frost, each with its
+/// mask, and those of the flowers blown away, which have the shape of the open flower or of the
+/// frost and use its mask; then the landing squares: the mask and the solid colour of each place
+/// ([`Square`]).
 struct Planar;
 
 impl Planar {
@@ -262,8 +276,12 @@ impl Planar {
     const EMA: usize = Self::FIELD + Self::FIELD_ROW * blitter::DEPTH * field::HEIGHT;
     const EMA_ROW: usize = EMA_WIDTH / 8;
     const COOKIES: usize = Self::EMA + Self::EMA_ROW * blitter::DEPTH * EMA_ROWS;
-    const COOKIE: usize = 2 * Cookie::bytes(CELL_WORDS, SIDE);
-    const MASKS: usize = Self::COOKIES + COOKIES * Self::COOKIE;
+    const IMAGE: usize = Cookie::bytes(CELL_WORDS, SIDE);
+    const COOKIE: usize = 2 * Self::IMAGE;
+    /// The field images with a mask of their own: the flowers and the frost.
+    const MASKED: usize = BLOSSOMS + 1;
+    const BLOWN: usize = Self::COOKIES + Self::MASKED * Self::COOKIE;
+    const MASKS: usize = Self::BLOWN + (COOKIES - Self::MASKED) * Self::IMAGE;
     const SOLIDS: usize = Self::MASKS + Square::MASK_BYTES;
     const SIZE: usize = Self::SOLIDS + PLACES * Square::SOLID_BYTES;
 }
@@ -427,6 +445,15 @@ impl Block {
     fn read(&self) -> &[u8] {
         // SAFETY: as in `bytes`.
         unsafe { core::slice::from_raw_parts(self.memory, self.size as usize) }
+    }
+}
+
+impl Block {
+    /// The packed cells of the flower sheet in the block, made for them ([`SHEET_CELLS`]).
+    fn cells(&self) -> &[PackedCell; SHEET_CELLS] {
+        debug_assert!(self.size as usize >= SHEET_CELLS * PackedCell::BYTES);
+        // SAFETY: the block of the sheet, SHEET_CELLS cells long; a cell is bytes only.
+        unsafe { &*self.memory.cast() }
     }
 }
 
@@ -609,9 +636,6 @@ struct Canvas {
     /// What the ema of the last draw comes from ([`EmaKey`]), and for each buffer whether it has it.
     ema_from: Option<EmaKey>,
     ema_synced: [bool; 2],
-    /// The flowers of all the frames, with the colours shifted by one ([`Indexed`]).
-    /// The width of the chunky flower sheet, to take the frames of a place.
-    stride: usize,
     /// How many pixels each colour uses in the frames of each place, and in the open flowers and the frost.
     usage: [[u32; 64]; PLACES],
     open_usage: [[u32; 64]; KINDS],
@@ -748,13 +772,13 @@ impl Canvas {
     /// or two in the reference game.
     #[allow(clippy::inline_always, reason = "on the 68030 the merged bank took 2 ms more")]
     #[inline(always)]
-    fn flower_image(&mut self, index: usize, flower: Flower, merged: bool, sheet: &[u8]) {
+    fn flower_image(&mut self, index: usize, flower: Flower, merged: bool, sheet: &[PackedCell]) {
         if self.flowers[index] == Some((flower, merged)) {
             return;
         }
         if merged {
             // The merged bank: only in a field with a line without a point, rarely.
-            let indexed = self.indexed(sheet, flower);
+            let indexed = Self::indexed(sheet, flower);
             self.flower_strips[index].flower(&indexed, &self.bank);
             self.flower_at[index] = None;
         } else if flower.sway > 0 && self.sway_at != 0 {
@@ -832,10 +856,11 @@ const fn offset(base: u32, bytes: usize) -> u32 {
 }
 
 impl Canvas {
-    /// The frame `flower` of the chunky sheet `sheet`, with the colours shifted by one.
-    fn indexed(&self, sheet: &[u8], flower: Flower) -> Indexed {
-        let (column, row) = (usize::from(flower.place) % PLACES, frame_row(flower.frame));
-        Indexed::of(sheet.get(row * SIDE * self.stride + column * SIDE..).unwrap_or(&[]), self.stride)
+    /// The frame `flower` of the packed sheet `sheet`, with the colours shifted by one.
+    #[cold]
+    fn indexed(sheet: &[PackedCell], flower: Flower) -> Indexed {
+        let cell = sheet_cell(usize::from(flower.place) % PLACES, frame_row(flower.frame));
+        cell.and_then(|cell| sheet.get(cell)).map_or(Indexed::EMPTY, PackedCell::indexed)
     }
 }
 
@@ -1328,7 +1353,7 @@ struct World {
     redraw: [bool; 2],
     colours: Colours,
     /// The planes under the card of the question, only while it is shown or going away
-    /// ([`UNDER_CARD`]). Then the flower sheet, in chunky; the painting under the field and the
+    /// ([`UNDER_CARD`]). Then the flower sheet, packed ([`World::sheet`]); the painting under the field and the
     /// ema and the field images, planar in Chip RAM ([`Planar`]); the digit images, also in Chip
     /// RAM, with their size in words and rows, made once from the digit sheet
     /// ([`World::build_digits`]).
@@ -1669,7 +1694,7 @@ fn run(task: Ptr, arguments: Arguments) -> i32 {
         &[u32::from(sound), micros(clock.0, clock.1) / 1000],
     );
     let canvas = CanvasMemory::new();
-    let sheet = Block::new(SHEET_BYTES, exec::MEMF_PUBLIC);
+    let sheet = Block::new(SHEET_CELLS * PackedCell::BYTES, exec::MEMF_PUBLIC);
     let (glyph, chip) = chip_blocks();
     let cache = data_cache(None);
     let result = match (Game::new(Rules::default(), seed), canvas, sheet, chip) {
@@ -1821,39 +1846,6 @@ fn seed(dos: Option<Dos>, timer: Option<Timer>) -> u32 {
     let [days, minutes, ticks] = dos.map_or([0; 3], Dos::date_stamp);
     let clock = timer.map_or(0, |timer| timer.read_e_clock().0);
     (days.wrapping_mul(1440) ^ minutes.rotate_left(11) ^ ticks.rotate_left(22) ^ clock).max(1)
-}
-
-/// The season's sheets, ready to compose.
-struct Art<'a> {
-    sheet: &'a [u8],
-    stride: usize,
-    map: &'a [u8; 256],
-    tones: &'a [[u8; 3]; KINDS],
-}
-
-impl Art<'_> {
-    fn cell(&self, column: usize, row: usize) -> &[u8] {
-        self.sheet.get(row * SIDE * self.stride + column * SIDE..).unwrap_or(&[])
-    }
-}
-
-impl field::Art for Art<'_> {
-    fn tile(&self, sprite: Sprite) -> Option<Tile<'_>> {
-        let (pixels, map) = match sprite {
-            Sprite::Blossom { place, frame } => {
-                (self.cell(usize::from(place) % PLACES, frame_row(frame)), None)
-            }
-            Sprite::Frost => (self.cell(FROST_COLUMN, frame_row(Frame::Bud)), None),
-            Sprite::Blown { place: Some(place) } => {
-                (self.cell(usize::from(place) % PLACES, 0), Some(self.map))
-            }
-            Sprite::Blown { place: None } => (self.cell(FROST_COLUMN, frame_row(Frame::Bud)), Some(self.map)),
-            Sprite::Outline { place } => {
-                return Some(Tile::Outline(self.tones[usize::from(place) % PLACES][0]));
-            }
-        };
-        Some(Tile::Pixels { pixels, stride: self.stride, map })
-    }
 }
 
 /// The brightness of a colour, as the eye sees it, to order the tones.
@@ -2167,11 +2159,14 @@ impl World {
             b"painting %ld: unpack and c2p %ld us, copy %ld us\n\0",
             &[u32::try_from(self.shown).unwrap_or(0), self.stats.unpack, self.stats.c2p],
         );
-        let stride = Sheet::parse(blossoms).map_or(SIDE * KINDS, |sheet| {
-            let _ = unpack(sheet.packed, self.sheet.bytes());
-            sheet.width()
-        });
-        self.canvas.get().stride = stride;
+        // The cells the game draws, already on their palettes and in nibbles: straight into the
+        // block, which has room for them alone.
+        if let Some(cells) = Cells::parse(blossoms).filter(|cells| {
+            [cells.cell.0, cells.cell.1, cells.cells, cells.colours].map(usize::from)
+                == [SIDE, SIDE, SHEET_CELLS, PALETTE]
+        }) {
+            let _ = unpack(cells.packed, self.sheet.bytes());
+        }
         let banks = Banks::parse(sprites);
         if let Some(banks) = &banks
             && banks.bytes() == FRAME_BYTES
@@ -2462,39 +2457,61 @@ impl World {
 
     /// The field images in `range`, from the flower sheet, in Chip RAM.
     fn build_cookies(&mut self, range: core::ops::Range<usize>) {
+        const ROW_BYTES: usize = Cookie::bytes(CELL_WORDS, 1);
         let canvas = self.canvas.get();
-        let stride = canvas.stride;
         let base = self.planar.bytes().as_mut_ptr();
-        let art = Art { sheet: self.sheet.read(), stride, map: &canvas.bloom_map, tones: &canvas.tones };
+        let sheet = self.sheet.cells();
+        let frost = (FROST_COLUMN, frame_row(Frame::Bud));
         for index in range {
-            let sprite = match index {
-                index if index < BLOSSOMS => Sprite::Blossom {
-                    place: u8::try_from(index / FIELD_FRAMES.len()).unwrap_or(0),
-                    frame: FIELD_FRAMES[index % FIELD_FRAMES.len()],
-                },
-                index if index == BLOSSOMS => Sprite::Frost,
-                index if index == BLOSSOMS + 1 + PLACES => Sprite::Blown { place: None },
-                index => Sprite::Blown { place: u8::try_from(index - BLOSSOMS - 1).ok() },
+            // The cell, and the bloom's colours for the flowers blown away.
+            let ((column, row), map) = match index {
+                index if index < BLOSSOMS => {
+                    let frame = FIELD_FRAMES[index % FIELD_FRAMES.len()];
+                    ((index / FIELD_FRAMES.len() % PLACES, frame_row(frame)), None)
+                }
+                index if index == BLOSSOMS => (frost, None),
+                index if index == BLOSSOMS + 1 + PLACES => (frost, Some(&canvas.bloom_map)),
+                index => (((index - BLOSSOMS - 1) % PLACES, frame_row(Frame::Open)), Some(&canvas.bloom_map)),
             };
-            let Some(Tile::Pixels { pixels, stride, map }) = field::Art::tile(&art, sprite) else {
+            let Some(cell) = sheet_cell(column, row).and_then(|cell| sheet.get(cell)) else {
                 continue;
             };
-            let at = Planar::COOKIES + index * Planar::COOKIE;
-            let bytes = Cookie::bytes(CELL_WORDS, SIDE);
+            // The image, and the mask: its own, or for a flower blown away the open flower's or the
+            // frost's, made with the season.
+            let (at, shape, own) = if index < Planar::MASKED {
+                let at = Planar::COOKIES + index * Planar::COOKIE;
+                (at, at + Planar::IMAGE, true)
+            } else {
+                let shaped = if index == BLOSSOMS + 1 + PLACES {
+                    BLOSSOMS
+                } else {
+                    (index - BLOSSOMS - 1) % PLACES * FIELD_FRAMES.len()
+                };
+                let at = Planar::BLOWN + (index - Planar::MASKED) * Planar::IMAGE;
+                (at, Planar::COOKIES + shaped * Planar::COOKIE + Planar::IMAGE, false)
+            };
             // SAFETY: the block is Planar::SIZE long, and the blitter does not read it now: the queue
             // is waited for before every buffer swap, and the images are redone only before drawing.
-            let (image, mask) = unsafe {
-                (
-                    core::slice::from_raw_parts_mut(base.add(at), bytes),
-                    core::slice::from_raw_parts_mut(base.add(at + bytes), bytes),
-                )
-            };
-            Cookie::build(image, mask, (pixels, stride), (SIDE, SIDE), CELL_WORDS, map);
+            let image = unsafe { core::slice::from_raw_parts_mut(base.add(at), Planar::IMAGE) };
+            // A row at a time, from the packed cell, with the colours already through the map.
+            let colours = cell.colours(map);
+            let mut line = [CLEAR; SIDE];
+            let mut spare = [0; ROW_BYTES];
+            for (y, image) in image.as_chunks_mut::<ROW_BYTES>().0.iter_mut().enumerate() {
+                cell.row(y, &colours, &mut line);
+                let mask = if own {
+                    // SAFETY: the row of the image's own mask, inside the block, as above.
+                    unsafe { core::slice::from_raw_parts_mut(base.add(shape + y * ROW_BYTES), ROW_BYTES) }
+                } else {
+                    &mut spare
+                };
+                Cookie::build(image, mask, (&line, SIDE), (SIDE, 1), CELL_WORDS, None);
+            }
             #[allow(clippy::cast_possible_truncation, reason = "Chip RAM addresses and sizes")]
             {
                 canvas.cookies[index] = Cookie {
                     image: base as u32 + at as u32,
-                    mask: base as u32 + (at + bytes) as u32,
+                    mask: base as u32 + shape as u32,
                     words: CELL_WORDS as u16,
                     rows: SIDE as u16,
                 };
@@ -2574,7 +2591,6 @@ impl World {
     /// colour for the sprites, the tones of each kind, the light and the veil for the bloom.
     fn capture(&mut self, painting: &Painting, fubuki: &mut Option<&mut Fubuki>) {
         let canvas = self.canvas.get();
-        let stride = canvas.stride;
         canvas.composed.fill(None);
         canvas.settled = false;
         canvas.unsettled = [true; field::CELLS];
@@ -2584,21 +2600,23 @@ impl World {
             *rgb = painting.fixed(colour);
         }
         canvas.distances.fill(&canvas.shifted);
-        let sheet = self.sheet.read();
-        let cell =
-            |column: usize, row: usize| sheet.get(row * SIDE * stride + column * SIDE..).unwrap_or(&[]);
+        let sheet = self.sheet.cells();
+        let cell = |column: usize, row: usize| sheet_cell(column, row).and_then(|cell| sheet.get(cell));
         canvas.usage = [[0; 64]; PLACES];
         canvas.open_usage = [[0; 64]; KINDS];
         for index in 0..PLACES * FRAMES {
             pulse(fubuki);
             let (place, frame) = (index % PLACES, index / PLACES);
-            let indexed = Indexed::of(cell(place, frame), stride);
-            indexed.count(&mut canvas.usage[place]);
-            if frame == 0 {
-                indexed.count(&mut canvas.open_usage[place]);
+            if let Some(cell) = cell(place, frame) {
+                cell.count(&mut canvas.usage[place]);
+                if frame == 0 {
+                    cell.count(&mut canvas.open_usage[place]);
+                }
             }
         }
-        Indexed::of(cell(FROST_COLUMN, frame_row(Frame::Bud)), stride).count(&mut canvas.open_usage[PLACES]);
+        if let Some(frost) = cell(FROST_COLUMN, frame_row(Frame::Bud)) {
+            frost.count(&mut canvas.open_usage[PLACES]);
+        }
         // The banks of the pairs of two kinds: the colours used by the two places together, in an
         // order that does not matter.
         for pivot in 0..PLACES {
@@ -3570,7 +3588,7 @@ impl World {
                 visible(corner, SIDE).map(|(corner, lines)| (corner, lines, half, flower))
             })
         });
-        let sheet = self.sheet.read();
+        let sheet = self.sheet.cells();
         // The row extents of the flowers: they come with the image in the flower's bank, which
         // is made only for a new flower; the one in the merged bank has the same extents.
         for (flower, seen) in placed.iter().enumerate() {

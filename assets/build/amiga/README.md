@@ -47,6 +47,7 @@ garden-spring -0.4
 | `garden-winter.hhp` | 110 437 | 2.97 : 1 |
 | `mediterranean-spring.hhp` | 148 161 | 2.23 : 1 |
 | `blossoms-<season>.hhs`, four | 11 071–11 859, 45 566 in all | 5.7–6.1 : 1 |
+| `blossoms-<season>.hhc`, four, the cells the game draws | 9 337–10 654, 39 450 in all | 2.8–3.2 : 1 |
 | `sprites-<season>.hhb`, four | 19 125–19 743, 77 407 in all | 2.0 : 1 |
 | `extras.hhx`, the sway frames of the four seasons | 188 206: sections of 46 118–48 164 | 1.6 : 1 |
 | `digits.hhs` and `.metrics` | 620 and 60 | 12 : 1 |
@@ -126,6 +127,19 @@ All numbers are big-endian.
   The flowers: cells of 40, 7 columns × 6 rows, indices 0–23. Columns 0–5 are the places; the rows are open, open by 2/3, by 1/3, bud, turned clockwise by 30° and by 60°. Column 6 has only the frost, in row 3. The landing ghost is no longer there.
 
   The digits: one cell per digit in a row from `0`, indices 0–2.
+- `blossoms-<season>.hhc`: **the cells of the flower sheet that the game draws** (`Sheet::cells` in `planar.rs`, `drawn_cells` in `blossoms.rs`; reader `amiga/hirahira-amiga/src/packed.rs`), the ones `make game` puts into `HiraHira.dat` in place of the `.hhs`, which stays the readable sheet of the tools and the tests. The six frames of each place, column by column, and then the frost, 37 cells: each has a palette of 16 indices of the sheet, its own in increasing order and then `0xFF`, and its pixels two to a byte, the left one in the high nibble, each the place of its index in the palette. A cell of 40 × 40 has at most 15 colours and the transparent: 816 bytes instead of 1 600, 30 192 for the 37, which the game unpacks straight into Chip RAM.
+
+  | Byte | Content |
+  |------|-----------|
+  | 0 | `HHCL` |
+  | 4 | u16: version, 1 |
+  | 6 | u16: cell width |
+  | 8 | u16: cell height |
+  | 10 | u16: the cells, 37 |
+  | 12 | u16: the colours of a palette, 16 |
+  | 14 | u16: zero |
+  | 16 | u32: the bytes of the LZ stream |
+  | 20 | the LZ stream of the cells, one after the other: 16 bytes of palette and then `width / 2 × height` bytes of pixels |
 - `cells/blossoms-<season>.png`: **the full-colour cells**, the stable intermediate step from which the colours are chosen (the 24 fixed ones here, each flower's banks in the game). 8-bit RGBA PNG of 280 × 720, in the layout of the `.hhs` sheet (cells of 40, 7 columns × 6 rows, the frost in column 6, row 3), and below it, in rows 6–17, the sway frames in the order of the angles, with the frost column empty. The colour is 24-bit sRGB; the alpha says what the pixel is: 255 the flower, 128 the outline, 0 empty. The game does not include it. It is read with `Cells::from_image` from `blossoms.rs`, and `Cells::sheet` makes the sheet from it on a palette.
 - `sprites-<season>.hhb`: the flowers for the sprites, each with its bank (`banks.rs`).
 
