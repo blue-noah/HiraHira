@@ -46,77 +46,9 @@ const SCALE: u32 = 400;
 /// The rows drawn at a time ([`Tablet::step`]).
 const BAND: i32 = 4;
 
-/// The pieces of `service.hhe`, in the order of `hirahira_assets::amiga::service::pieces`.
-pub mod piece {
-    /// The figures 0–9 and the comma, at 38, 18, 16 and 14 px.
-    pub const FIGURES_38: usize = 0;
-    /// At 18 px.
-    pub const FIGURES_18: usize = 11;
-    /// At 16 px.
-    pub const FIGURES_16: usize = 22;
-    /// At 14 px.
-    pub const FIGURES_14: usize = 33;
-    /// The comma after the figures.
-    pub const COMMA: usize = 10;
-    /// The full stop and the slash at 14 px.
-    pub const DOT: usize = 44;
-    /// The slash.
-    pub const SLASH: usize = 45;
-    /// "fps" at 16 px, then the four moments.
-    pub const FPS: usize = 46;
-    /// "calma", "fioritura", "petali", "stagione".
-    pub const MOMENTS: usize = 47;
-    /// The labels at 14 px.
-    pub const OF_50: usize = 51;
-    /// "momento".
-    pub const MOMENT: usize = 52;
-    /// "ms per campo".
-    pub const MS_PER_FIELD: usize = 53;
-    /// "20".
-    pub const TWENTY: usize = 54;
-    /// " media".
-    pub const AVERAGE: usize = 55;
-    /// "peggiore ".
-    pub const WORST: usize = 56;
-    /// "campi saltati, ultimi 10 s".
-    pub const SKIPPED: usize = 57;
-    /// "costo per parte, ms".
-    pub const COST: usize = 58;
-    /// " su 20".
-    pub const OF_20: usize = 59;
-    /// "gioco", "disegno", "sprite", "colori", "suono", "altro".
-    pub const PARTS: usize = 60;
-    /// " · copie ".
-    pub const COPIES: usize = 66;
-    /// " · tardi ".
-    pub const LATE: usize = 67;
-    /// "petali in volo ".
-    pub const IN_FLIGHT: usize = 68;
-    /// "/16".
-    pub const OF_16: usize = 69;
-    /// "Paula ".
-    pub const PAULA: usize = 70;
-    /// "/4".
-    pub const OF_4: usize = 71;
-    /// "Chip libera ".
-    pub const CHIP: usize = 72;
-    /// " KB".
-    pub const KB: usize = 73;
-    /// "pila ".
-    pub const STACK: usize = 74;
-    /// " · ".
-    pub const SEPARATOR: usize = 75;
-    /// "Kick ".
-    pub const KICK: usize = 76;
-    /// "AROS".
-    pub const AROS: usize = 77;
-    /// "640×512i".
-    pub const SCREEN: usize = 78;
-    /// "68EC020", "68020", "68030", "68040", "68060".
-    pub const CPUS: usize = 79;
-    /// How many pieces.
-    pub const COUNT: usize = 84;
-}
+/// The pieces of `service.hhe`, by their place: the table the assets draw them from.
+#[path = "../../../crates/hirahira_assets/src/amiga/service/table.rs"]
+pub mod piece;
 
 /// How a piece is written: the roles of `service.hhe`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -132,9 +64,9 @@ pub enum Role {
 impl Role {
     const fn bit(self) -> u8 {
         match self {
-            Self::Ink => 1,
-            Self::Faded => 2,
-            Self::Warning => 4,
+            Self::Ink => piece::INK,
+            Self::Faded => piece::FADED,
+            Self::Warning => piece::WARNING,
         }
     }
 
