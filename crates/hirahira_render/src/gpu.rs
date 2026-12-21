@@ -375,17 +375,12 @@ fn offscreen<G: crate::painting::Gallery<Error = Error>>(
     if let Some(error) = broken {
         return Err(error);
     }
-    let target = painter.device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("snapshot"),
-        size: wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
+    let target = painter.device.create_texture(&texture_2d(
+        "snapshot",
+        (width, height),
         format,
-        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-        view_formats: &[],
-        texture_binding_view_dimension: None,
-    });
+        wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+    ));
     Ok((painter, target))
 }
 
@@ -480,48 +475,17 @@ impl Painter {
         let white = upload(&device, &queue, &Image { width: 1, height: 1, pixels: vec![255; 4] }, "colour");
         let tone = image_group(&device, &layout, &sampler, &white, "colour");
 
-        let shader = device.create_shader_module(wgpu::include_wgsl!("shader.wgsl"));
-        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("sprite"),
-            bind_group_layouts: &[Some(&layout)],
-            immediate_size: 0,
-        });
         let attributes = wgpu::vertex_attr_array![
             0 => Float32x2, 1 => Float32x2, 2 => Float32x2, 3 => Float32x2, 4 => Float32x2, 5 => Float32x4,
             6 => Float32
         ];
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("sprite"),
-            layout: Some(&pipeline_layout),
-            vertex: wgpu::VertexState {
-                module: &shader,
-                entry_point: Some("vertex_main"),
-                compilation_options: wgpu::PipelineCompilationOptions::default(),
-                buffers: &[Some(wgpu::VertexBufferLayout {
-                    array_stride: Instance::SIZE as u64,
-                    step_mode: wgpu::VertexStepMode::Instance,
-                    attributes: &attributes,
-                })],
-            },
-            fragment: Some(wgpu::FragmentState {
-                module: &shader,
-                entry_point: Some("fragment_main"),
-                compilation_options: wgpu::PipelineCompilationOptions::default(),
-                targets: &[Some(wgpu::ColorTargetState {
-                    format,
-                    blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
-            }),
-            primitive: wgpu::PrimitiveState {
-                topology: wgpu::PrimitiveTopology::TriangleStrip,
-                ..Default::default()
-            },
-            depth_stencil: None,
-            multisample: wgpu::MultisampleState::default(),
-            multiview_mask: None,
-            cache: None,
-        });
+        let pipeline = pipeline(
+            &device,
+            (&layout, format),
+            ("sprite", wgpu::include_wgsl!("shader.wgsl")),
+            &[Some(per_instance(Instance::SIZE, &attributes))],
+            wgpu::PrimitiveTopology::TriangleStrip,
+        );
         let instances = instance_buffer(&device, INITIAL_BYTES, 1);
         let petals = Petals::new(&device, &queue, &layout, (format, rigs));
         let ornaments = Ornaments::new(&device, &layout, format);
@@ -717,48 +681,17 @@ enum Segment {
 
 impl Figures {
     fn new(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, format: wgpu::TextureFormat) -> Self {
-        let shader = device.create_shader_module(wgpu::include_wgsl!("pond.wgsl"));
-        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("pond"),
-            bind_group_layouts: &[Some(layout)],
-            immediate_size: 0,
-        });
         let attributes = wgpu::vertex_attr_array![
             0 => Float32x2, 1 => Float32x2, 2 => Float32x2, 3 => Float32x2, 4 => Float32x2,
             5 => Float32x4, 6 => Float32x4, 7 => Float32x4, 8 => Uint32
         ];
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("pond"),
-            layout: Some(&pipeline_layout),
-            vertex: wgpu::VertexState {
-                module: &shader,
-                entry_point: Some("vertex_main"),
-                compilation_options: wgpu::PipelineCompilationOptions::default(),
-                buffers: &[Some(wgpu::VertexBufferLayout {
-                    array_stride: Figure::SIZE as u64,
-                    step_mode: wgpu::VertexStepMode::Instance,
-                    attributes: &attributes,
-                })],
-            },
-            fragment: Some(wgpu::FragmentState {
-                module: &shader,
-                entry_point: Some("fragment_main"),
-                compilation_options: wgpu::PipelineCompilationOptions::default(),
-                targets: &[Some(wgpu::ColorTargetState {
-                    format,
-                    blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
-            }),
-            primitive: wgpu::PrimitiveState {
-                topology: wgpu::PrimitiveTopology::TriangleStrip,
-                ..Default::default()
-            },
-            depth_stencil: None,
-            multisample: wgpu::MultisampleState::default(),
-            multiview_mask: None,
-            cache: None,
-        });
+        let pipeline = pipeline(
+            device,
+            (layout, format),
+            ("pond", wgpu::include_wgsl!("pond.wgsl")),
+            &[Some(per_instance(Figure::SIZE, &attributes))],
+            wgpu::PrimitiveTopology::TriangleStrip,
+        );
         Self { pipeline }
     }
 }
@@ -779,100 +712,37 @@ impl Prints {
         let indices: Vec<u8> = letters.indices.iter().flat_map(|index| index.to_le_bytes()).collect();
         let indices = filled_buffer(device, queue, "letter indices", &indices, wgpu::BufferUsages::INDEX);
 
-        let shader = device.create_shader_module(wgpu::include_wgsl!("glyph.wgsl"));
-        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("letters"),
-            bind_group_layouts: &[Some(layout)],
-            immediate_size: 0,
-        });
         let vertex_attributes = wgpu::vertex_attr_array![0 => Float32x2, 1 => Float32x2, 2 => Float32];
         let print_attributes = wgpu::vertex_attr_array![
             3 => Float32x2, 4 => Float32x2, 5 => Float32x2, 6 => Float32x4, 7 => Float32x3
         ];
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("letters"),
-            layout: Some(&pipeline_layout),
-            vertex: wgpu::VertexState {
-                module: &shader,
-                entry_point: Some("vertex_main"),
-                compilation_options: wgpu::PipelineCompilationOptions::default(),
-                buffers: &[
-                    Some(wgpu::VertexBufferLayout {
-                        array_stride: GlyphVertex::SIZE as u64,
-                        step_mode: wgpu::VertexStepMode::Vertex,
-                        attributes: &vertex_attributes,
-                    }),
-                    Some(wgpu::VertexBufferLayout {
-                        array_stride: Print::SIZE as u64,
-                        step_mode: wgpu::VertexStepMode::Instance,
-                        attributes: &print_attributes,
-                    }),
-                ],
-            },
-            fragment: Some(wgpu::FragmentState {
-                module: &shader,
-                entry_point: Some("fragment_main"),
-                compilation_options: wgpu::PipelineCompilationOptions::default(),
-                targets: &[Some(wgpu::ColorTargetState {
-                    format,
-                    blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
-            }),
-            primitive: wgpu::PrimitiveState::default(),
-            depth_stencil: None,
-            multisample: wgpu::MultisampleState::default(),
-            multiview_mask: None,
-            cache: None,
-        });
+        let pipeline = pipeline(
+            device,
+            (layout, format),
+            ("letters", wgpu::include_wgsl!("glyph.wgsl")),
+            &[
+                Some(per_vertex(GlyphVertex::SIZE, &vertex_attributes)),
+                Some(per_instance(Print::SIZE, &print_attributes)),
+            ],
+            wgpu::PrimitiveTopology::TriangleList,
+        );
         Self { pipeline, vertices, indices, ranges: letters.ranges }
     }
 }
 
 impl Ornaments {
     fn new(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, format: wgpu::TextureFormat) -> Self {
-        let shader = device.create_shader_module(wgpu::include_wgsl!("mount.wgsl"));
-        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("ornaments"),
-            bind_group_layouts: &[Some(layout)],
-            immediate_size: 0,
-        });
         let attributes = wgpu::vertex_attr_array![
             0 => Float32x2, 1 => Float32x2, 2 => Float32x2, 3 => Float32x2,
             4 => Float32x4, 5 => Float32x4, 6 => Float32x4, 7 => Float32x4, 8 => Float32x2
         ];
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("ornaments"),
-            layout: Some(&pipeline_layout),
-            vertex: wgpu::VertexState {
-                module: &shader,
-                entry_point: Some("vertex_main"),
-                compilation_options: wgpu::PipelineCompilationOptions::default(),
-                buffers: &[Some(wgpu::VertexBufferLayout {
-                    array_stride: Ornament::SIZE as u64,
-                    step_mode: wgpu::VertexStepMode::Instance,
-                    attributes: &attributes,
-                })],
-            },
-            fragment: Some(wgpu::FragmentState {
-                module: &shader,
-                entry_point: Some("fragment_main"),
-                compilation_options: wgpu::PipelineCompilationOptions::default(),
-                targets: &[Some(wgpu::ColorTargetState {
-                    format,
-                    blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
-            }),
-            primitive: wgpu::PrimitiveState {
-                topology: wgpu::PrimitiveTopology::TriangleStrip,
-                ..Default::default()
-            },
-            depth_stencil: None,
-            multisample: wgpu::MultisampleState::default(),
-            multiview_mask: None,
-            cache: None,
-        });
+        let pipeline = pipeline(
+            device,
+            (layout, format),
+            ("ornaments", wgpu::include_wgsl!("mount.wgsl")),
+            &[Some(per_instance(Ornament::SIZE, &attributes))],
+            wgpu::PrimitiveTopology::TriangleStrip,
+        );
         Self { pipeline }
     }
 }
@@ -955,55 +825,84 @@ impl Petals {
 
         let brush = brush_group(device, queue, layout);
 
-        let shader = device.create_shader_module(wgpu::include_wgsl!("petal.wgsl"));
-        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("petals"),
-            bind_group_layouts: &[Some(layout)],
-            immediate_size: 0,
-        });
         let vertex_attributes = wgpu::vertex_attr_array![0 => Float32x2, 1 => Float32x2];
         let petal_attributes = wgpu::vertex_attr_array![
             2 => Float32x2, 3 => Float32x2, 4 => Float32x2, 5 => Float32x2, 6 => Float32x2,
             7 => Float32x4, 8 => Float32x4, 9 => Float32x4, 10 => Float32x3, 11 => Float32x2,
             12 => Float32
         ];
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("petals"),
-            layout: Some(&pipeline_layout),
-            vertex: wgpu::VertexState {
-                module: &shader,
-                entry_point: Some("vertex_main"),
-                compilation_options: wgpu::PipelineCompilationOptions::default(),
-                buffers: &[
-                    Some(wgpu::VertexBufferLayout {
-                        array_stride: Vertex::SIZE as u64,
-                        step_mode: wgpu::VertexStepMode::Vertex,
-                        attributes: &vertex_attributes,
-                    }),
-                    Some(wgpu::VertexBufferLayout {
-                        array_stride: Petal::SIZE as u64,
-                        step_mode: wgpu::VertexStepMode::Instance,
-                        attributes: &petal_attributes,
-                    }),
-                ],
-            },
-            fragment: Some(wgpu::FragmentState {
-                module: &shader,
-                entry_point: Some("fragment_main"),
-                compilation_options: wgpu::PipelineCompilationOptions::default(),
-                targets: &[Some(wgpu::ColorTargetState {
-                    format,
-                    blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
-            }),
-            primitive: wgpu::PrimitiveState::default(),
-            depth_stencil: None,
-            multisample: wgpu::MultisampleState::default(),
-            multiview_mask: None,
-            cache: None,
-        });
+        let pipeline = pipeline(
+            device,
+            (layout, format),
+            ("petals", wgpu::include_wgsl!("petal.wgsl")),
+            &[
+                Some(per_vertex(Vertex::SIZE, &vertex_attributes)),
+                Some(per_instance(Petal::SIZE, &petal_attributes)),
+            ],
+            wgpu::PrimitiveTopology::TriangleList,
+        );
         Self { pipeline, brush, vertices, indices, shapes: library.ranges, strokes }
+    }
+}
+
+/// A pipeline of the painter: it reads an image and its sampler as group 0, with `layout`, and
+/// draws in `format` with premultiplied alpha. The shader's `vertex_main` reads the vertex buffers
+/// `buffers`, its `fragment_main` gives the colour.
+fn pipeline(
+    device: &wgpu::Device,
+    (layout, format): (&wgpu::BindGroupLayout, wgpu::TextureFormat),
+    (label, shader): (&str, wgpu::ShaderModuleDescriptor<'_>),
+    buffers: &[Option<wgpu::VertexBufferLayout<'_>>],
+    topology: wgpu::PrimitiveTopology,
+) -> wgpu::RenderPipeline {
+    let shader = device.create_shader_module(shader);
+    let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        label: Some(label),
+        bind_group_layouts: &[Some(layout)],
+        immediate_size: 0,
+    });
+    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some(label),
+        layout: Some(&pipeline_layout),
+        vertex: wgpu::VertexState {
+            module: &shader,
+            entry_point: Some("vertex_main"),
+            compilation_options: wgpu::PipelineCompilationOptions::default(),
+            buffers,
+        },
+        fragment: Some(wgpu::FragmentState {
+            module: &shader,
+            entry_point: Some("fragment_main"),
+            compilation_options: wgpu::PipelineCompilationOptions::default(),
+            targets: &[Some(wgpu::ColorTargetState {
+                format,
+                blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
+                write_mask: wgpu::ColorWrites::ALL,
+            })],
+        }),
+        primitive: wgpu::PrimitiveState { topology, ..Default::default() },
+        depth_stencil: None,
+        multisample: wgpu::MultisampleState::default(),
+        multiview_mask: None,
+        cache: None,
+    })
+}
+
+/// A vertex buffer read once per vertex, `stride` bytes apart.
+fn per_vertex(stride: usize, attributes: &[wgpu::VertexAttribute]) -> wgpu::VertexBufferLayout<'_> {
+    wgpu::VertexBufferLayout {
+        array_stride: stride as u64,
+        step_mode: wgpu::VertexStepMode::Vertex,
+        attributes,
+    }
+}
+
+/// A vertex buffer read once per instance, `stride` bytes apart.
+fn per_instance(stride: usize, attributes: &[wgpu::VertexAttribute]) -> wgpu::VertexBufferLayout<'_> {
+    wgpu::VertexBufferLayout {
+        array_stride: stride as u64,
+        step_mode: wgpu::VertexStepMode::Instance,
+        attributes,
     }
 }
 
@@ -1016,15 +915,13 @@ fn brush_group(
     let levels = brush::texture();
     let side = u32::try_from(brush::SIZE).unwrap_or(1);
     let texture = device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("brush strokes"),
-        size: wgpu::Extent3d { width: side, height: side, depth_or_array_layers: 1 },
         mip_level_count: u32::try_from(levels.len()).unwrap_or(1),
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format: wgpu::TextureFormat::R8Unorm,
-        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-        view_formats: &[],
-        texture_binding_view_dimension: None,
+        ..texture_2d(
+            "brush strokes",
+            (side, side),
+            wgpu::TextureFormat::R8Unorm,
+            wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        )
     });
     for (level, pixels) in (0_u32..).zip(&levels) {
         let side = (side >> level).max(1);
@@ -1058,6 +955,26 @@ fn brush_group(
             wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&sampler) },
         ],
     })
+}
+
+/// A two-dimensional texture of `width` × `height` pixels, with one sample and one level.
+fn texture_2d(
+    label: &str,
+    (width, height): (u32, u32),
+    format: wgpu::TextureFormat,
+    usage: wgpu::TextureUsages,
+) -> wgpu::TextureDescriptor<'_> {
+    wgpu::TextureDescriptor {
+        label: Some(label),
+        size: wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format,
+        usage,
+        view_formats: &[],
+        texture_binding_view_dimension: None,
+    }
 }
 
 fn filled_buffer(
@@ -1113,23 +1030,17 @@ fn image_group(
 }
 
 fn upload(device: &wgpu::Device, queue: &wgpu::Queue, image: &Image, label: &str) -> wgpu::TextureView {
-    let size = wgpu::Extent3d { width: image.width, height: image.height, depth_or_array_layers: 1 };
-    let texture = device.create_texture(&wgpu::TextureDescriptor {
-        label: Some(label),
-        size,
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format: wgpu::TextureFormat::Rgba8Unorm,
-        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-        view_formats: &[],
-        texture_binding_view_dimension: None,
-    });
+    let texture = device.create_texture(&texture_2d(
+        label,
+        (image.width, image.height),
+        wgpu::TextureFormat::Rgba8Unorm,
+        wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+    ));
     queue.write_texture(
         texture.as_image_copy(),
         &image.pixels,
         wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(4 * image.width), rows_per_image: None },
-        size,
+        texture.size(),
     );
     texture.create_view(&wgpu::TextureViewDescriptor::default())
 }
@@ -1144,20 +1055,14 @@ fn upload_bitmap(
     bitmap: web_sys::ImageBitmap,
     label: &str,
 ) -> wgpu::TextureView {
-    let size = wgpu::Extent3d { width: bitmap.width(), height: bitmap.height(), depth_or_array_layers: 1 };
-    let texture = device.create_texture(&wgpu::TextureDescriptor {
-        label: Some(label),
-        size,
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format: wgpu::TextureFormat::Rgba8Unorm,
-        usage: wgpu::TextureUsages::TEXTURE_BINDING
+    let texture = device.create_texture(&texture_2d(
+        label,
+        (bitmap.width(), bitmap.height()),
+        wgpu::TextureFormat::Rgba8Unorm,
+        wgpu::TextureUsages::TEXTURE_BINDING
             | wgpu::TextureUsages::COPY_DST
             | wgpu::TextureUsages::RENDER_ATTACHMENT,
-        view_formats: &[],
-        texture_binding_view_dimension: None,
-    });
+    ));
     queue.copy_external_image_to_texture(
         &wgpu::CopyExternalImageSourceInfo {
             source: wgpu::ExternalImageSource::ImageBitmap(bitmap),
@@ -1172,7 +1077,7 @@ fn upload_bitmap(
             color_space: wgpu::PredefinedColorSpace::Srgb,
             premultiplied_alpha: false,
         },
-        size,
+        texture.size(),
     );
     texture.create_view(&wgpu::TextureViewDescriptor::default())
 }
