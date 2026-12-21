@@ -23,7 +23,7 @@ use crate::assets;
 use crate::blitter::{self, Blit, Buffers, Cookie, Image, Source, Spot, Square, Surface};
 use crate::bloom;
 use crate::controls::{Controls, Frames, Joystick, Pace};
-use crate::copper::{self, Colour, Program};
+use crate::copper::{self, Program};
 use crate::debug::{self as overlay, Mode, Overlay, PARTS, Part as Cost, Sample, State};
 use crate::display::{self, CHANNELS, Chains, Display, PAIR, PETALS, Palette};
 use crate::field::{self, CELL_PIXELS, CELL_WORDS, COLUMNS, GAME_CELLS, SIDE, Stack, Wind};
@@ -1014,16 +1014,8 @@ impl Colours {
     /// `flowers`, those of the flowers.
     fn copper_colours(&mut self, flowers: bool) {
         let light = Veil::new(self.veil, self.level);
-        for index in copper::BLOOM_FIRST..copper::BLOOM_FIRST + copper::BLOOM_COUNT {
-            self.program.set(Colour::Screen(index), light.apply(self.screen[index]));
-        }
-        for (offset, rgb) in self.sprites.iter().enumerate() {
-            self.program.set(Colour::Screen(copper::SPRITE_FIRST + offset), light.apply(*rgb));
-        }
         // The flower banks change only with the painting and the light, which rewrite the whole list.
-        for (offset, rgb) in self.flowers.iter().enumerate().filter(|_| flowers) {
-            self.program.set(Colour::Screen(copper::FLOWER_FIRST + offset), light.apply(*rgb));
-        }
+        self.program.light_screen(&self.screen, &self.sprites, flowers.then_some(&self.flowers), light);
     }
 }
 
@@ -2658,9 +2650,7 @@ impl World {
         colours.palette.fill(&all, level, colours.veil);
         let light = Veil::new(colours.veil, level);
         for set in 0..copper::SETS {
-            for (index, rgb) in breathing(set).into_iter().enumerate() {
-                colours.program.set(Colour::Painting { set, index }, light.apply(rgb));
-            }
+            colours.program.light_set(set, &breathing(set), light);
         }
         colours.copper_colours(true);
     }
