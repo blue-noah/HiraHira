@@ -219,21 +219,6 @@ const LETTER_GRAIN: f32 = 0.25;
 const POND_GRAIN: f32 = 0.06;
 
 impl Frame {
-    /// The frame of the scene with this layout, with all the backdrop paintings hung.
-    #[must_use]
-    pub fn new(scene: &Scene, layout: &Layout) -> Self {
-        Self::with_backdrops(scene, layout, &Backdrops::HUNG)
-    }
-
-    /// The frame of the scene with this layout, while the backdrop paintings arrive
-    /// (ADR 0017).
-    #[must_use]
-    pub fn with_backdrops(scene: &Scene, layout: &Layout, backdrops: &Backdrops) -> Self {
-        let mut frame = Self::default();
-        frame.scene(scene, layout, backdrops, 1.0, rig::catalogue);
-        frame
-    }
-
     /// Adds the scene, with the tablet showing as much as `tablet` says, from 0 to 1, and the
     /// flowers drawn with the rigs of `rigs`.
     fn scene(&mut self, scene: &Scene, layout: &Layout, backdrops: &Backdrops, tablet: f32, rigs: Rigs) {
@@ -280,60 +265,15 @@ impl Frame {
         frame.fade_to_grey(scene.grey);
     }
 
-    /// The frame of the scene with the menu hung in front, if there is one. The menu does not fade
-    /// to grey: it is the game behind it that is paused. While the menu unrolls the tablet fades
-    /// almost completely, so that the scroll does not cut it in half; it comes back while the menu
-    /// rolls up.
-    #[must_use]
-    pub fn with_menu(scene: &Scene, layout: &Layout, backdrops: &Backdrops, menu: Option<&MenuView>) -> Self {
-        Self::with_rigs(scene, layout, backdrops, (menu, None, None), rig::catalogue)
-    }
-
-    /// Like [`Frame::with_menu`], with the tables of the high scores (ADR 0027) and the question
-    /// before quitting hung in front of everything, if they are shown (ADR 0026).
-    #[must_use]
-    pub fn with_question(
-        scene: &Scene,
-        layout: &Layout,
-        backdrops: &Backdrops,
-        scrolls: Scrolls<'_>,
-    ) -> Self {
-        Self::with_rigs(scene, layout, backdrops, scrolls, rig::catalogue)
-    }
-
-    /// Like [`Frame::with_question`], with the flowers drawn with the rigs of `rigs` instead of the
-    /// catalogue's: the game does not use it, the tools do. While a scroll unrolls, the menu or the
-    /// question, the tablet fades as much as the more unrolled of the two.
-    #[must_use]
-    pub fn with_rigs(
-        scene: &Scene,
-        layout: &Layout,
-        backdrops: &Backdrops,
-        scrolls: Scrolls<'_>,
-        rigs: Rigs,
-    ) -> Self {
-        Self::with_pond(scene, layout, backdrops, None, scrolls, rigs)
-    }
-
-    /// Like [`Frame::with_rigs`], with the title screen's pond in front of the game, if it is shown
-    /// (ADR 0028), and the scrolls in front of the pond. While the pond covers the window the game
-    /// is not drawn; while it fades into the garden, the game shows through.
-    #[must_use]
-    pub fn with_pond(
-        scene: &Scene,
-        layout: &Layout,
-        backdrops: &Backdrops,
-        pond: Option<&PondView>,
-        scrolls: Scrolls<'_>,
-        rigs: Rigs,
-    ) -> Self {
-        let mut frame = Self::default();
-        frame.refill(scene, layout, backdrops, pond, scrolls, rigs);
-        frame
-    }
-
-    /// Empties the frame and fills it again as [`Frame::with_pond`] would: the lists keep the room
-    /// they had, so that frame after frame nothing is allocated.
+    /// Empties the frame and fills it again with the scene, the flowers drawn with the rigs of
+    /// `rigs`; the title screen's pond in front of the game, if it is shown (ADR 0028); and the
+    /// scrolls in front of the pond: the menu, the tables of the high scores (ADR 0027) and the
+    /// question before quitting (ADR 0026), if they are shown. While the pond covers the window
+    /// the game is not drawn; while it fades into the garden, the game shows through. The scrolls
+    /// do not fade to grey: it is the game behind them that is paused. While a scroll unrolls the
+    /// tablet fades almost completely, as much as the most unrolled scroll, so that the scroll does
+    /// not cut it in half. The lists keep the room they had, so that frame after frame nothing is
+    /// allocated.
     pub fn refill(
         &mut self,
         scene: &Scene,
@@ -699,6 +639,77 @@ fn is_loose(sprite: &Sprite) -> bool {
 /// A value between `low` and `high`: `t` goes from 0 to 1.
 fn between((low, high): (f32, f32), t: f32) -> f32 {
     low + (high - low) * t
+}
+
+/// The frames the tests check, each built in one go.
+#[cfg(test)]
+impl Frame {
+    /// The frame of the scene with this layout, with all the backdrop paintings hung.
+    #[must_use]
+    pub fn new(scene: &Scene, layout: &Layout) -> Self {
+        Self::with_backdrops(scene, layout, &Backdrops::HUNG)
+    }
+
+    /// The frame of the scene with this layout, while the backdrop paintings arrive
+    /// (ADR 0017).
+    #[must_use]
+    pub fn with_backdrops(scene: &Scene, layout: &Layout, backdrops: &Backdrops) -> Self {
+        let mut frame = Self::default();
+        frame.scene(scene, layout, backdrops, 1.0, rig::catalogue);
+        frame
+    }
+
+    /// The frame of the scene with the menu hung in front, if there is one. The menu does not fade
+    /// to grey: it is the game behind it that is paused. While the menu unrolls the tablet fades
+    /// almost completely, so that the scroll does not cut it in half; it comes back while the menu
+    /// rolls up.
+    #[must_use]
+    pub fn with_menu(scene: &Scene, layout: &Layout, backdrops: &Backdrops, menu: Option<&MenuView>) -> Self {
+        Self::with_rigs(scene, layout, backdrops, (menu, None, None), rig::catalogue)
+    }
+
+    /// Like [`Frame::with_menu`], with the tables of the high scores (ADR 0027) and the question
+    /// before quitting hung in front of everything, if they are shown (ADR 0026).
+    #[must_use]
+    pub fn with_question(
+        scene: &Scene,
+        layout: &Layout,
+        backdrops: &Backdrops,
+        scrolls: Scrolls<'_>,
+    ) -> Self {
+        Self::with_rigs(scene, layout, backdrops, scrolls, rig::catalogue)
+    }
+
+    /// Like [`Frame::with_question`], with the flowers drawn with the rigs of `rigs` instead of the
+    /// catalogue's: the game does not use it, the tools do. While a scroll unrolls, the menu or the
+    /// question, the tablet fades as much as the more unrolled of the two.
+    #[must_use]
+    pub fn with_rigs(
+        scene: &Scene,
+        layout: &Layout,
+        backdrops: &Backdrops,
+        scrolls: Scrolls<'_>,
+        rigs: Rigs,
+    ) -> Self {
+        Self::with_pond(scene, layout, backdrops, None, scrolls, rigs)
+    }
+
+    /// Like [`Frame::with_rigs`], with the title screen's pond in front of the game, if it is shown
+    /// (ADR 0028), and the scrolls in front of the pond. While the pond covers the window the game
+    /// is not drawn; while it fades into the garden, the game shows through.
+    #[must_use]
+    pub fn with_pond(
+        scene: &Scene,
+        layout: &Layout,
+        backdrops: &Backdrops,
+        pond: Option<&PondView>,
+        scrolls: Scrolls<'_>,
+        rigs: Rigs,
+    ) -> Self {
+        let mut frame = Self::default();
+        frame.refill(scene, layout, backdrops, pond, scrolls, rigs);
+        frame
+    }
 }
 
 #[cfg(test)]

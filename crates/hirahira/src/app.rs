@@ -624,7 +624,7 @@ impl App {
                 (self.title.view(), (self.menu.view(), self.scores.view(), self.question.view()));
             let scrolls = (scrolls.0.as_ref(), scrolls.1.as_ref(), scrolls.2.as_ref());
             let scene = self.session.scene_with(core::mem::take(&mut self.sprites));
-            renderer.render_pond(&scene, pond.as_ref(), scrolls, elapsed);
+            renderer.render(&scene, pond.as_ref(), scrolls, elapsed);
             self.sprites = scene.sprites;
             window.request_redraw();
         }

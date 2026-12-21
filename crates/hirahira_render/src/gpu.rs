@@ -209,21 +209,11 @@ impl Renderer {
         }
     }
 
-    /// Draws the scene and presents it. `elapsed` is the time since the previous frame, for the
-    /// fades of the backdrops that arrive.
-    pub fn render(&mut self, scene: &Scene, elapsed: Duration) {
-        self.render_with(scene, (None, None, None), elapsed);
-    }
-
-    /// Draws the scene with the menu, the scores and the question before quitting hung in front, if
-    /// there are, and presents it.
-    pub fn render_with(&mut self, scene: &Scene, scrolls: Scrolls<'_>, elapsed: Duration) {
-        self.render_pond(scene, None, scrolls, elapsed);
-    }
-
     /// Draws the scene with the title screen's pond in front of it, if it is shown, and the
-    /// scrolls in front of everything, and presents it (ADR 0028).
-    pub fn render_pond(
+    /// scrolls in front of everything: the menu, the scores and the question before quitting, if
+    /// there are (ADR 0028). Then presents it. `elapsed` is the time since the previous frame, for
+    /// the fades of the backdrops that arrive.
+    pub fn render(
         &mut self,
         scene: &Scene,
         pond: Option<&PondView>,
@@ -259,36 +249,25 @@ impl Renderer {
 /// See [`Error`].
 #[cfg(not(target_arch = "wasm32"))]
 pub fn snapshot(scene: &Scene, width: u32, height: u32) -> Result<Vec<u8>, Error> {
-    snapshot_with(scene, (None, None, None), width, height)
+    snapshot_with(scene, None, (None, None, None), width, height)
 }
 
-/// Like [`snapshot`], with the menu, the scores and the question hung in front of the scene, if
-/// there are.
+/// Like [`snapshot`], with the title screen's pond in front of the scene, if it is shown
+/// (ADR 0028), and the menu, the scores and the question hung in front of everything, if there
+/// are.
 ///
 /// # Errors
 ///
 /// See [`Error`].
 #[cfg(not(target_arch = "wasm32"))]
-pub fn snapshot_with(scene: &Scene, scrolls: Scrolls<'_>, width: u32, height: u32) -> Result<Vec<u8>, Error> {
-    snapshot_in((&crate::bundled::Bundled, crate::rig::catalogue), scene, scrolls, width, height)
-}
-
-/// Like [`snapshot_with`], with the title screen's pond in front of the scene, if it is shown
-/// (ADR 0028).
-///
-/// # Errors
-///
-/// See [`Error`].
-#[cfg(not(target_arch = "wasm32"))]
-pub fn snapshot_pond(
+pub fn snapshot_with(
     scene: &Scene,
     pond: Option<&PondView>,
     scrolls: Scrolls<'_>,
     width: u32,
     height: u32,
 ) -> Result<Vec<u8>, Error> {
-    let (painter, target) = offscreen((&crate::bundled::Bundled, crate::rig::catalogue), width, height)?;
-    let mut painter = painter;
+    let (mut painter, target) = offscreen((&crate::bundled::Bundled, crate::rig::catalogue), width, height)?;
     painter.paint(
         scene,
         pond,
@@ -300,48 +279,27 @@ pub fn snapshot_pond(
     read_back(&painter, &target, width, height)
 }
 
-/// How long the GPU takes to draw each of the `ponds` in turn in front of the scene, at `width` ×
-/// `height` pixels, waiting for every frame to be finished: to measure the cost of the title
-/// screen. Returns the time of every frame, the first one, which prepares the pipelines, included.
+/// How long the GPU takes to draw each of the `frames` in turn, a scene with the title screen's
+/// pond in front of it if there is one, at `width` × `height` pixels, waiting for every frame to be
+/// finished: to measure the cost of the game's animations, such as the petals of a chain, or of
+/// the title screen. Returns the time of every frame, the first one, which prepares the pipelines,
+/// included.
 ///
 /// # Errors
 ///
 /// See [`Error`].
 #[cfg(not(target_arch = "wasm32"))]
-pub fn time_ponds(
-    scene: &Scene,
-    ponds: &[PondView],
+pub fn time_frames<'a>(
+    frames: impl IntoIterator<Item = (&'a Scene, Option<&'a PondView>)>,
     width: u32,
     height: u32,
 ) -> Result<Vec<Duration>, Error> {
     let (mut painter, target) = offscreen((&crate::bundled::Bundled, crate::rig::catalogue), width, height)?;
     let view = target.create_view(&wgpu::TextureViewDescriptor::default());
-    let mut times = Vec::with_capacity(ponds.len());
-    for pond in ponds {
+    let mut times = Vec::new();
+    for (scene, pond) in frames {
         let start = std::time::Instant::now();
-        painter.paint(scene, Some(pond), (None, None, None), &view, width, height);
-        let _ = painter.device.poll(wgpu::PollType::Wait { submission_index: None, timeout: None });
-        times.push(start.elapsed());
-    }
-    Ok(times)
-}
-
-/// How long the GPU takes to draw each of the `scenes` in turn, at `width` × `height` pixels,
-/// waiting for every frame to be finished: to measure the cost of the game's animations, such as
-/// the petals of a chain. Returns the time of every frame, the first one, which prepares the
-/// pipelines, included.
-///
-/// # Errors
-///
-/// See [`Error`].
-#[cfg(not(target_arch = "wasm32"))]
-pub fn time_scenes(scenes: &[Scene], width: u32, height: u32) -> Result<Vec<Duration>, Error> {
-    let (mut painter, target) = offscreen((&crate::bundled::Bundled, crate::rig::catalogue), width, height)?;
-    let view = target.create_view(&wgpu::TextureViewDescriptor::default());
-    let mut times = Vec::with_capacity(scenes.len());
-    for scene in scenes {
-        let start = std::time::Instant::now();
-        painter.paint(scene, None, (None, None, None), &view, width, height);
+        painter.paint(scene, pond, (None, None, None), &view, width, height);
         let _ = painter.device.poll(wgpu::PollType::Wait { submission_index: None, timeout: None });
         times.push(start.elapsed());
     }

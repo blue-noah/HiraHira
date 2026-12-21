@@ -346,7 +346,7 @@ fn measure(name: &str, scenes: &[Scene]) -> Result<(), Box<dyn std::error::Error
     let (width, height) = TIMED;
     // Twice, so the first frames, which prepare the pipelines, are left out.
     let warm: Vec<Scene> = scenes.iter().take(10).cloned().chain(scenes.iter().cloned()).collect();
-    let mut times = hirahira_render::time_scenes(&warm, width, height)?;
+    let mut times = hirahira_render::time_frames(warm.iter().map(|scene| (scene, None)), width, height)?;
     times.drain(..10);
     times.sort();
     let mean = times.iter().sum::<Duration>() / u32::try_from(times.len())?;
