@@ -15,7 +15,7 @@
 use core::time::Duration;
 
 use crate::menu::{Area, Press};
-use crate::motion::smoothstep;
+use crate::motion::{approach, smoothstep};
 
 /// An answer to the question.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -189,12 +189,9 @@ impl Question {
         let step = seconds / UNROLL_SECONDS;
         self.shown = if self.open { (self.shown + step).min(1.0) } else { (self.shown - step).max(0.0) };
         let chosen = self.chosen.unwrap_or(Answer::Yes);
-        let approach = |value: &mut f32, target: f32, rate: f32| {
-            *value += (target - *value) * (1.0 - (-rate * seconds).exp());
-        };
-        approach(&mut self.marker, f32::from(u8::from(chosen == Answer::No)), MARKER_RATE);
+        approach(&mut self.marker, f32::from(u8::from(chosen == Answer::No)), MARKER_RATE, seconds);
         for (focus, answer) in self.focus.iter_mut().zip(Answer::ALL) {
-            approach(focus, f32::from(u8::from(answer == chosen)), FOCUS_RATE);
+            approach(focus, f32::from(u8::from(answer == chosen)), FOCUS_RATE, seconds);
         }
     }
 

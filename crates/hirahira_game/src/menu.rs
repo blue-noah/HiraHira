@@ -29,7 +29,7 @@ use core::time::Duration;
 use hirahira_core::{Rules, Variety};
 use hirahira_garden::{ARENAS, Arena};
 
-use crate::motion::{between, ease_out, smoothstep};
+use crate::motion::{approach, between, ease_out, smoothstep};
 use crate::scene::{Bloom, Image, Sprite, Tint};
 use crate::session::TICK;
 use crate::settings::{Pace, Settings};
@@ -812,23 +812,20 @@ impl Menu {
         let step = seconds / UNROLL_SECONDS;
         self.shown = if self.open { (self.shown + step).min(1.0) } else { (self.shown - step).max(0.0) };
         let targets = Targets::of(self.settings, self.sheet, self.row, self.arenas.len());
-        let approach = |value: &mut f32, target: f32, rate: f32| {
-            *value += (target - *value) * (1.0 - (-rate * seconds).exp());
-        };
-        approach(&mut self.marker, targets.marker, MARKER_RATE);
-        approach(&mut self.wash, targets.marker, WASH_RATE);
+        approach(&mut self.marker, targets.marker, MARKER_RATE, seconds);
+        approach(&mut self.wash, targets.marker, WASH_RATE, seconds);
         for (focus, target) in self.focus.iter_mut().zip(targets.focus) {
-            approach(focus, target, FOCUS_RATE);
+            approach(focus, target, FOCUS_RATE, seconds);
         }
         for (open, target) in self.blossoms.iter_mut().zip(targets.blossoms) {
-            approach(open, target, BLOOM_RATE);
+            approach(open, target, BLOOM_RATE, seconds);
         }
         for (lit, target) in self.leaves.iter_mut().zip(targets.leaves) {
-            approach(lit, target, LEAF_RATE);
+            approach(lit, target, LEAF_RATE, seconds);
         }
-        approach(&mut self.awake, targets.awake, SLEEP_RATE);
+        approach(&mut self.awake, targets.awake, SLEEP_RATE, seconds);
         for (lit, target) in self.dots.iter_mut().zip(targets.dots) {
-            approach(lit, target, DOT_RATE);
+            approach(lit, target, DOT_RATE, seconds);
         }
         self.fall = (self.fall + seconds / fall_seconds(self.settings.pace)).fract();
         let drop = self.drop + seconds / DROP_SECONDS;

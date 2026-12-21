@@ -19,7 +19,7 @@ use core::time::Duration;
 
 use crate::high_scores::{Entry, HighScores, INITIALS, InitialsEntry, ROWS};
 use crate::menu::{Area, Press};
-use crate::motion::smoothstep;
+use crate::motion::{approach, smoothstep};
 use crate::settings::Settings;
 
 /// Something that happened on the scroll, for the sounds.
@@ -342,13 +342,10 @@ impl Scores {
         let seconds = elapsed.as_secs_f32();
         let step = seconds / UNROLL_SECONDS;
         self.shown = if self.open { (self.shown + step).min(1.0) } else { (self.shown - step).max(0.0) };
-        let approach = |value: &mut f32, target: f32, rate: f32| {
-            *value += (target - *value) * (1.0 - (-rate * seconds).exp());
-        };
         let cursor = self.typing.map_or(self.cursor, |typing| cursor_place(typing.entry.cursor()));
-        approach(&mut self.cursor, cursor, CURSOR_RATE);
+        approach(&mut self.cursor, cursor, CURSOR_RATE, seconds);
         let lit = self.typing.is_some() || self.written.is_some();
-        approach(&mut self.glow, if lit { 1.0 } else { 0.0 }, GLOW_RATE);
+        approach(&mut self.glow, if lit { 1.0 } else { 0.0 }, GLOW_RATE, seconds);
     }
 
     /// What to draw: nothing if the scroll is fully rolled up.
