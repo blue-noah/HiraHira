@@ -19,7 +19,6 @@
 //!   cards and panels that carry their text already written.
 //! - [`glyphs`] and [`sheet`] write the printable ASCII letters in a grid, for the `.planes` and
 //!   `.metrics` files of the assets, on the screen's fixed colours 0 and 1.
-//! - [`ramp`] gives the colours of so many tones from the ink to the paper.
 //!
 //! The `.metrics` file, all numbers 16-bit big-endian:
 //!
@@ -39,7 +38,6 @@ use skrifa::instance::{Location, LocationRef, Size};
 use skrifa::outline::{DrawSettings, OutlinePen};
 use skrifa::{FontRef, MetadataProvider};
 
-use super::colour::{Rgb, lab, mix, rgb_of};
 use super::planar::Sheet;
 
 /// EB Garamond, variable on the weight from 400 to 800, under the SIL Open Font License
@@ -158,13 +156,6 @@ pub fn tone(coverage: f32, tones: u8) -> Option<u8> {
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "between 0 and last")]
     let index = ((1.0 - coverage.clamp(0.0, 1.0)) * f32::from(last)).round() as u8;
     (index < last).then_some(index)
-}
-
-/// `tones` colours from `ink` to `paper`, evenly spaced in Oklab: two give ink and paper alone.
-#[must_use]
-pub fn ramp(ink: Rgb, paper: Rgb, tones: u8) -> Vec<Rgb> {
-    let last = f32::from(tones.saturating_sub(1).max(1));
-    (0..tones).map(|step| rgb_of(mix(lab(ink), lab(paper), f32::from(step) / last))).collect()
 }
 
 /// EB Garamond at a style.
@@ -379,7 +370,7 @@ pub fn line(font: &Font, text: &str) -> Coverage {
 /// `text` in EB Garamond with an em of `size` pixels at `weight`, squeezed for the PAL screen,
 /// softened against the flicker and put on `tones` tones from the ink to the paper ([`tone`]):
 /// the whole line at once, so the letters keep their true places between the pixels. With
-/// [`weight`]`(size)` the weight is the one of the assets; [`ramp`] gives the colours of the tones.
+/// [`weight`]`(size)` the weight is the one of the assets.
 #[must_use]
 pub fn render_text(text: &str, size: u16, weight: u16, tones: u8) -> Text {
     let font = Font::garamond(Style { weight, ..Style::new(size) });
@@ -519,17 +510,6 @@ mod tests {
         assert_eq!([2.0, -1.0].map(|share| tone(share, 3)), [Some(0), None]);
         assert_eq!((tone(1.0, 2), tone(0.4, 2)), (Some(0), None), "ink alone, from half");
         assert_eq!((tone(1.0, 1), tone(1.0, 0)), (None, None));
-    }
-
-    #[test]
-    fn a_ramp_goes_from_the_ink_to_the_paper() {
-        let (ink, paper) = ([20, 10, 0], [240, 230, 210]);
-        assert_eq!(ramp(ink, paper, 2), [ink, paper]);
-        let four = ramp(ink, paper, 4);
-        assert_eq!((four.len(), four[0], four[3]), (4, ink, paper));
-        assert!(four.windows(2).all(|pair| lab(pair[0])[0] < lab(pair[1])[0]), "{four:?}");
-        assert_eq!(ramp(ink, paper, 1), [ink]);
-        assert!(ramp(ink, paper, 0).is_empty());
     }
 
     #[test]

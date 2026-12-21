@@ -142,6 +142,7 @@ impl Sheet {
     }
 
     /// The paper has the statistics row.
+    #[cfg(test)]
     #[must_use]
     pub const fn has_statistics(self) -> bool {
         self.statistics

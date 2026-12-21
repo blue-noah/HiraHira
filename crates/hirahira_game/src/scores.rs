@@ -225,6 +225,7 @@ impl Scores {
     }
 
     /// The initials of a season are being typed.
+    #[cfg(test)]
     #[must_use]
     pub const fn is_typing(&self) -> bool {
         self.typing.is_some()
