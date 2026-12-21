@@ -66,17 +66,20 @@ impl Palette {
         Self { table: [0; 1 + COLOURS * 3 + 1] }
     }
 
-    /// All the colours, from RGB bytes, at `level` sixteenths (16: full), the rest of the way
-    /// towards the washi `veil`.
-    pub fn fill(&mut self, rgb: &[[u8; 3]; COLOURS], level: u32, veil: [u8; 3]) {
+    /// All the colours at `level` sixteenths (16: full), the rest of the way towards the washi
+    /// `veil`: the first from RGB bytes, `rgb`, the others black. Black through the light is the
+    /// same for all of them, worked out once: in a step of a fade only the first 64 colours are not
+    /// black, and the light of the other 192 cost a tenth of a field on the stock A1200.
+    pub fn fill(&mut self, rgb: &[[u8; 3]], level: u32, veil: [u8; 3]) {
         self.table[0] = u32::try_from(COLOURS).unwrap_or(0) << 16;
         let light = crate::fubuki::Veil::new(veil, level);
-        for (slots, colour) in self.table[1..].as_chunks_mut::<3>().0.iter_mut().zip(rgb) {
-            let colour = light.apply(*colour);
-            for (slot, &byte) in slots.iter_mut().zip(&colour) {
-                *slot = u32::from_be_bytes([byte; 4]);
-            }
+        let longs = |colour: [u8; 3]| light.apply(colour).map(|byte| u32::from_be_bytes([byte; 4]));
+        let (given, black) =
+            self.table[1..=COLOURS * 3].as_chunks_mut::<3>().0.split_at_mut(rgb.len().min(COLOURS));
+        for (slots, colour) in given.iter_mut().zip(rgb) {
+            *slots = longs(*colour);
         }
+        black.fill(longs([0; 3]));
         self.table[1 + COLOURS * 3] = 0;
     }
 

@@ -218,19 +218,20 @@ hirahira_c2p_row:
 
 | void hirahira_light(const Lit *lit): colours through the light of a fade into the values of their
 | copper instructions, as Program::set does one at a time (copper.rs, `light_slots`), and into
-| their words in a real list, if there is one. Lit, in long words: the colours, three bytes each;
-| their instructions, two words each, the one with the high bits and the one with the low ones;
-| how many; the program's instructions, 6 bytes each with the value of a MOVE at 4; the level, in
+| their words in a real list, if there is one. Lit, in long words: the colours; their
+| instructions, two words each, the one with the high bits and the one with the low ones; how
+| many; the program's instructions, 6 bytes each with the value of a MOVE at 4; the level, in
 | sixteenths; the veil's term of each channel; the list, or 0; the instruction before which the
-| list waits for line 255. A channel through the light is its byte times the level, plus its term,
-| a sixteenth; then its high and low nibbles go to the two values, in 0RGB. In the list
-| instruction i has its value at word 2i + 1, two words further from the wait for line 255 on.
-| On the stock A1200 the code is in Chip RAM: the loop takes 132 bytes of the 68020's 256 of
-| cache, where LLVM's took more than 300.
+| list waits for line 255; 0 if the colours are three bytes each, 1 if they are two words, the
+| high nibbles and the low ones in 0RGB, as the living colours keep them (living.rs, `pack`). A
+| channel through the light is its byte times the level, plus its term, a sixteenth; then its
+| high and low nibbles go to the two values, in 0RGB. In the list instruction i has its value at
+| word 2i + 1, two words further from the wait for line 255 on. On the stock A1200 the code is in
+| Chip RAM: the loop takes 186 bytes of the 68020's 256 of cache, where LLVM's took more than 300.
 |
 | Registers: a0 the colours, a1 their instructions, a2 the program's, a3 the list, a4-a6 the
 | terms; d0-d2 the channels, d3 the high nibbles, d4 an instruction, d5 the wait for line 255,
-| d6 the level, d7 the counter.
+| d6 the level, d7 the counter, with bit 31 set for two words.
 	.section .text.hirahira_light,"ax",@progbits
 	.globl	hirahira_light
 hirahira_light:
@@ -241,27 +242,52 @@ hirahira_light:
 	move.l	(%a6)+,%a0
 	move.l	(%a6)+,%a1
 	move.l	(%a6)+,%d7
-	move.l	(%a6)+,%a2
+	tst.l	28(%a6)			| 40 bytes from the start: two words
+	beq.s	0f
+	bset	#31,%d7
+0:	move.l	(%a6)+,%a2
 	move.l	(%a6)+,%d6
 	move.l	(%a6)+,%a4
 	move.l	(%a6)+,%a5
 	move.l	(%a6),%a6
 	bra	9f
-1:	moveq	#0,%d0
-	move.b	(%a0)+,%d0
-	mulu.w	%d6,%d0
-	add.w	%a4,%d0
-	lsr.w	#4,%d0			| red
+1:	tst.l	%d7
+	bmi.s	5f
+	moveq	#0,%d0
+	move.b	(%a0)+,%d0		| red
 	moveq	#0,%d1
-	move.b	(%a0)+,%d1
+	move.b	(%a0)+,%d1		| green
+	moveq	#0,%d2
+	move.b	(%a0)+,%d2		| blue
+	bra.s	6f
+5:	move.l	(%a0)+,%d3		| 0RGB high nibbles, 0RGB low ones
+	move.l	%d3,%d0
+	swap	%d0
+	move.w	%d0,%d1
+	move.w	%d0,%d2
+	lsr.w	#4,%d0
+	and.w	#0xf0,%d0
+	and.w	#0xf0,%d1
+	lsl.w	#4,%d2
+	and.w	#0xf0,%d2
+	move.w	%d3,%d4
+	lsr.w	#8,%d4
+	or.w	%d4,%d0			| red
+	move.w	%d3,%d4
+	lsr.w	#4,%d4
+	and.w	#15,%d4
+	or.w	%d4,%d1			| green
+	and.w	#15,%d3
+	or.w	%d3,%d2			| blue
+6:	mulu.w	%d6,%d0
+	add.w	%a4,%d0
+	lsr.w	#4,%d0
 	mulu.w	%d6,%d1
 	add.w	%a5,%d1
-	lsr.w	#4,%d1			| green
-	moveq	#0,%d2
-	move.b	(%a0)+,%d2
+	lsr.w	#4,%d1
 	mulu.w	%d6,%d2
 	add.w	%a6,%d2
-	lsr.w	#4,%d2			| blue
+	lsr.w	#4,%d2
 	move.w	%d0,%d3
 	and.w	#0xf0,%d3
 	lsl.w	#4,%d3
