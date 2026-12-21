@@ -12,6 +12,7 @@
 |   executable (stub.s) has it too.
 | - hirahira_light: the colours of a step of a fade into their copper instructions, and into a
 |   real list.
+| - hirahira_petal: the rows of a falling petal's drawing into the strip of its sprite.
 | - memcpy, memset and memcmp: they replace the weak ones of compiler_builtins, and work a long
 |   at a time.
 | - the bare machine's level 3 interrupt, and the vertical blank of the living colours, at the end.
@@ -303,6 +304,51 @@ hirahira_light:
 4:	move.w	%d0,2(%a3,%d4.l*4)
 9:	dbra	%d7,1b
 	movem.l	(%sp)+,%d2-%d7/%a2-%a6
+	rts
+
+| void hirahira_petal(u16 *rows, const u16 *drawing, u32 count, u32 shift, u32 clip): `count` rows of
+| a petal's drawing, words of planes 0 and 1 each, into rows of a strip of 32 bytes each, from
+| the word at `rows` of plane 0 and the one 8 bytes further of plane 1, shifted right by `shift`
+| pixels and only where the drawing has its pixels (petals.rs, `put_rows`). Each plane takes a
+| long word, the drawing's word and the next; `clip` is 0xffff0000 when that next word would be
+| past the plane's four, which then stays as it is.
+|
+| Registers: a0 the drawing, a1 the row; d0 and d1 the two planes, d2 the mask, d3 a long word of
+| the row, d5 the clip, d6 the shift, d7 the counter.
+	.section .text.hirahira_petal,"ax",@progbits
+	.globl	hirahira_petal
+hirahira_petal:
+	movem.l	%d2-%d7,-(%sp)		| 6 registers: 24 bytes
+	move.l	28(%sp),%a1		| rows
+	move.l	32(%sp),%a0		| drawing
+	move.l	36(%sp),%d7		| count
+	move.l	40(%sp),%d6		| shift
+	move.l	44(%sp),%d5		| clip
+	bra.s	2f
+1:	moveq	#0,%d0
+	move.w	(%a0)+,%d0
+	swap	%d0
+	lsr.l	%d6,%d0
+	and.l	%d5,%d0			| plane 0
+	moveq	#0,%d1
+	move.w	(%a0)+,%d1
+	swap	%d1
+	lsr.l	%d6,%d1
+	and.l	%d5,%d1			| plane 1
+	move.l	%d0,%d2
+	or.l	%d1,%d2
+	not.l	%d2			| where the drawing has no pixels
+	move.l	(%a1),%d3
+	and.l	%d2,%d3
+	or.l	%d0,%d3
+	move.l	%d3,(%a1)
+	move.l	8(%a1),%d3
+	and.l	%d2,%d3
+	or.l	%d1,%d3
+	move.l	%d3,8(%a1)
+	lea	32(%a1),%a1
+2:	dbra	%d7,1b
+	movem.l	(%sp)+,%d2-%d7
 	rts
 
 | The blit queue, for QBlit of graphics.library. The node is a struct bltnode (18 bytes) followed
