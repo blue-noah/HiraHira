@@ -30,49 +30,19 @@ pub const PLAYER: &str = "/player/hirahira.html";
 /// The size of an 880 KiB double-density ADF: 80 cylinders, 2 heads, 11 sectors of 512 bytes.
 pub const ADF_BYTES: u64 = 80 * 2 * 11 * 512;
 
-/// What the Amiga game does today, where the pages could go out of date when it changes: the one
-/// place to flip when a branch of the Amiga game lands.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Game {
-    /// Paula plays music and effects.
-    pub sound: bool,
-    /// The game takes the whole machine while playing, and gives it back to the system to read
-    /// from disk, at the season change and on exit (ADR 0030); otherwise it plays through the
-    /// system, with multitasking on.
-    pub bare: bool,
-}
-
-/// The Amiga game as the pages describe it.
-pub const GAME: Game = Game { sound: true, bare: true };
-
-/// The card about how the game uses the system.
-#[must_use]
-pub const fn system_card(game: Game) -> &'static str {
-    if game.bare {
-        "        <div class=\"rise\"><h3>The whole machine</h3><p>While you play, the system stands still and the game \
-         drives the copper and the blitter by itself. It gives the machine back to read from disk, at each \
-         season change and whenever you quit, so it still starts from the Workbench and leaves cleanly, on \
-         Kickstart 3.1 and on AROS alike. <code>HiraHira SYSTEM</code>, from a Shell, keeps the system \
-         running all the time.</p></div>"
-    } else {
-        "        <div class=\"rise\"><h3>The blitter, the friendly way</h3><p>The blitter redraws only the cells that \
-         changed, through the system: multitasking stays on, the game exits cleanly, and it runs on Kickstart 3.1 \
-         and on AROS alike.</p></div>"
-    }
-}
+/// The card about how the game uses the system: it takes the whole machine while playing, and
+/// gives it back to the system to read from disk, at the season change and on exit (ADR 0030).
+pub const SYSTEM_CARD: &str = "        <div class=\"rise\"><h3>The whole machine</h3><p>While you play, the system \
+     stands still and the game drives the copper and the blitter by itself. It gives the machine back to read \
+     from disk, at each season change and whenever you quit, so it still starts from the Workbench and leaves \
+     cleanly, on Kickstart 3.1 and on AROS alike. <code>HiraHira SYSTEM</code>, from a Shell, keeps the system \
+     running all the time.</p></div>";
 
 /// The card about sound, and what is still to come.
-#[must_use]
-pub const fn sound_card(game: Game) -> &'static str {
-    if game.sound {
-        "        <div class=\"rise\"><h3>Paula sound</h3><p>The desktop's music, effects and ambience on Paula's four \
-         channels, from disk 1: a theme of its own plays while the game loads, then the season's music takes over. \
-         Still to come: the menu; the game starts straight into the season of the Amiga's clock.</p></div>"
-    } else {
-        "        <div class=\"rise\"><h3>Still to come</h3><p>This first Amiga version has no sound and no menu yet: it \
-         starts straight into the season of the Amiga's clock.</p></div>"
-    }
-}
+pub const SOUND_CARD: &str = "        <div class=\"rise\"><h3>Paula sound</h3><p>The desktop's music, effects and \
+     ambience on Paula's four channels, from disk 1: a theme of its own plays while the game loads, then the \
+     season's music takes over. Still to come: the menu; the game starts straight into the season of the Amiga's \
+     clock.</p></div>";
 
 /// One of the two disks.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -292,8 +262,8 @@ pub fn index(addresses: &impl Addresses, built: Option<&[Built; 2]>) -> String {
             ("disks", &disk_rows(built)),
             ("sums", &format!("/{DISKS}/{SUMS}")),
             ("control_rows", &control_rows()),
-            ("system_card", system_card(GAME)),
-            ("sound_card", sound_card(GAME)),
+            ("system_card", SYSTEM_CARD),
+            ("sound_card", SOUND_CARD),
         ],
     )
 }
@@ -350,18 +320,9 @@ mod tests {
     }
 
     #[test]
-    fn the_cards_follow_what_the_game_does() {
-        let today = index(&Plain, None);
-        assert!(today.contains(system_card(GAME)) && today.contains(sound_card(GAME)));
-        let plain = Game { sound: false, bare: false };
-        let full = Game { sound: true, bare: true };
-        assert!(system_card(plain).contains("multitasking stays on"));
-        assert!(
-            system_card(full).contains("the system stands still")
-                && !system_card(full).contains("multitasking")
-        );
-        assert!(sound_card(plain).contains("no sound"));
-        assert!(sound_card(full).contains("Paula") && !sound_card(full).contains("no sound"));
+    fn the_landing_page_has_the_cards_of_what_the_game_does() {
+        let page = index(&Plain, None);
+        assert!(page.contains(SYSTEM_CARD) && page.contains(SOUND_CARD));
     }
 
     #[test]
