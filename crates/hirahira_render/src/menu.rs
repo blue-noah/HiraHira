@@ -60,6 +60,32 @@ pub struct Drawing {
     pub cords: Vec<Mark>,
 }
 
+impl Drawing {
+    /// The hanging scroll of `sheet`, empty: the silk around the paper `paper`, with the wash at
+    /// `wash`; the rod, the roller and the knobs; the cord. The menu, the question and the scores
+    /// write and paint on it.
+    pub(crate) fn scroll(
+        layout: &Layout,
+        sheet: &Sheet,
+        colours: &Colours,
+        (paper, wash): (Area, Area),
+    ) -> Self {
+        let cell = layout.cell;
+        let paper_rect = sheet.rect(paper);
+        let [silk, rod, roller, left, right] = mount::scroll(layout, colours, paper_rect, sheet.roller);
+        let outer = mount::around(paper_rect, cell);
+        Self {
+            reveal: sheet.reveal,
+            behind: vec![silk, sheet.paper(layout, colours, paper, wash)],
+            painted: Vec::new(),
+            letters: Vec::new(),
+            sprites: Vec::new(),
+            front: vec![rod, roller, left, right],
+            cords: mount::hanging_cord(layout, outer, -mount::CORD_TOP * cell, colours.cord).collect(),
+        }
+    }
+}
+
 /// The paper: warm ivory, almost opaque. It takes the season's light like the wood.
 const PAPER: [f32; 3] = [0.95, 0.92, 0.85];
 const PAPER_OPACITY: f32 = 0.97;
@@ -214,10 +240,6 @@ pub fn draw_question(layout: &Layout, background: &Background, view: &QuestionVi
     let sheet = Sheet::new(layout, QuestionView::PAPER, view.unrolled);
     let colours = Colours::of(background);
     let cell = layout.cell;
-    let paper_rect = sheet.rect(QuestionView::PAPER);
-    let outer = mount::around(paper_rect, cell);
-    let [silk, rod, roller, left, right] = mount::scroll(layout, &colours, paper_rect, sheet.roller);
-    let paper = sheet.paper(layout, &colours, QuestionView::PAPER, view.wash);
     let mut brush = Brush::default();
     let painted = mount::little_flower(
         &mut brush,
@@ -243,13 +265,9 @@ pub fn draw_question(layout: &Layout, background: &Background, view: &QuestionVi
         ));
     }
     Drawing {
-        reveal: sheet.reveal,
-        behind: vec![silk, paper],
         painted,
         letters,
-        sprites: Vec::new(),
-        front: vec![rod, roller, left, right],
-        cords: mount::hanging_cord(layout, outer, -mount::CORD_TOP * cell, colours.cord).collect(),
+        ..Drawing::scroll(layout, &sheet, &colours, (QuestionView::PAPER, view.wash))
     }
 }
 
@@ -261,17 +279,12 @@ pub fn draw(layout: &Layout, background: &Background, view: &MenuView) -> Drawin
     let colours = Colours::of(background);
     let cell = layout.cell;
     let plan = view.sheet;
-    let paper_rect = sheet.rect(plan.paper());
-    let outer = mount::around(paper_rect, cell);
-    let [silk, rod, roller, left, right] = mount::scroll(layout, &colours, paper_rect, sheet.roller);
-
-    let paper = sheet.paper(layout, &colours, plan.paper(), view.wash);
-    let mut behind = vec![silk, paper];
+    let mut scroll = Drawing::scroll(layout, &sheet, &colours, (plan.paper(), view.wash));
     for column in [plan.pace_column(), plan.play_column()] {
         let mut niche = Ornament::new(layout, Kind::Niche, sheet.rect(column), SMALL_PAD * cell);
         niche.shape[2] = COLUMN_RADIUS * cell;
         niche.colour = with(multiply(SHADE, colours.tint), SHADE_OPACITY);
-        behind.push(niche);
+        scroll.behind.push(niche);
     }
 
     let mut brush = Brush::default();
@@ -301,15 +314,7 @@ pub fn draw(layout: &Layout, background: &Background, view: &MenuView) -> Drawin
     let column = hollow(plan.play_column());
     sprites.extend(view.pair.iter().map(|sprite| (sheet.at(sprite.x, sprite.y), *sprite, column)));
 
-    Drawing {
-        reveal: sheet.reveal,
-        behind,
-        painted,
-        letters: sheet.words(view),
-        sprites,
-        front: vec![rod, roller, left, right],
-        cords: mount::hanging_cord(layout, outer, -mount::CORD_TOP * cell, colours.cord).collect(),
-    }
+    Drawing { painted, letters: sheet.words(view), sprites, ..scroll }
 }
 
 /// Where the paper sits in the window and how far it is unrolled.
