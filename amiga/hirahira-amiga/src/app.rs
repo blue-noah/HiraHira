@@ -58,8 +58,10 @@ const RETURN_OK: i32 = 0;
 const RETURN_ERROR: i32 = 10;
 const RETURN_FAIL: i32 = 20;
 
-/// The stack needed, in bytes: it is asked for with `Stack` before launching the game.
-const STACK: u32 = 16 * 1024;
+/// The stack needed, in bytes: it is asked for with `Stack` before launching the game. The game
+/// uses at most about 8 KB, with the system's calls (`stack used` in the report); the rest is
+/// margin.
+const STACK: u32 = 12 * 1024;
 
 /// The frames of the season change: the painting fades out, changes, fades back in.
 const FADE_FRAMES: u32 = 8;
@@ -1631,7 +1633,7 @@ fn run(task: Ptr, arguments: Arguments) -> i32 {
     }
     // SAFETY: our task.
     if !unsafe { stack::enough(task) } {
-        say(b"HiraHira needs a bigger stack: Stack 16384\n\0");
+        say(b"HiraHira needs a bigger stack: Stack 12288\n\0");
         return RETURN_FAIL;
     }
     memory_report(b"chip free at start %ld, largest %ld\n\0");

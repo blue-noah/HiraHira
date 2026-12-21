@@ -154,8 +154,8 @@ GAME_OPT_LEVEL ?= 3
 # opt-level, llc would silently have taken the other one's bitcode.
 GAME_TARGET := $(GAME)/target-o$(GAME_OPT_LEVEL)
 GAME_RELEASE := $(GAME_TARGET)/$(RUST_TARGET)/release/build
-# The stack: 16 KB, as the game asks (hirahira-amiga/src/app.rs).
-GAME_STACK := 16384
+# The stack: 12 KB, as the game asks (hirahira-amiga/src/app.rs).
+GAME_STACK := 12288
 GAME_ARGS ?=
 # The machine of game-run and game-demo: the A1200 with the 68030, or the stock one with
 # MACHINE=a1200-stock.toml.
