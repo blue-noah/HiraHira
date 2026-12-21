@@ -19,7 +19,7 @@
 //! paper and only the ensō goes on. At every tenth of the
 //! work a bell rings, from the loader's theme ([`crate::paula`]). At the end the storm fades into
 //! the paper, the rest of the ensō is stamped, and everything fades to the washi from which the
-//! game appears ([`toward`]).
+//! game appears ([`Veil`]).
 //!
 //! The pictures, the shapes, the colours and the tables come from `loader.hhl`
 //! (`crates/hirahira_assets/src/amiga/loader.rs`), at the start of `HiraHira.dat`: when the loader
@@ -49,23 +49,6 @@ pub type Rgb = [u8; 3];
 
 /// The washi of each season, spring to winter: the tone the game's colours fade from and to.
 pub const WASHI: [Rgb; 4] = [[0xF2, 0xEA, 0xE0], [0xEC, 0xEF, 0xE4], [0xF1, 0xE6, 0xD3], [0xE6, 0xEB, 0xF0]];
-
-/// From `from` to `to` by `share` 256ths.
-#[must_use]
-pub fn mix(from: Rgb, to: Rgb, share: u32) -> Rgb {
-    let share = share.min(256);
-    core::array::from_fn(|channel| {
-        let value = (u32::from(from[channel]) * (256 - share) + u32::from(to[channel]) * share) / 256;
-        u8::try_from(value).unwrap_or(u8::MAX)
-    })
-}
-
-/// The colour `rgb` at `level` sixteenths of its light, the rest of the way towards the washi
-/// `veil`: the game fades out to the paper and back in from it.
-#[must_use]
-pub fn toward(rgb: Rgb, veil: Rgb, level: u32) -> Rgb {
-    Veil::new(veil, level).apply(rgb)
-}
 
 /// The light of a fade, from the washi `veil` to the colours: made once for all the colours of a
 /// step, it costs one 16-bit multiplication per channel, as much as a fade to black.
@@ -1018,15 +1001,6 @@ impl<F: FnMut(usize, u16)> Writer<F> {
 pub const LIST_WORDS: usize =
     6 + 8 * 8 + 2 * (2 * 2 + 2 * CONSTANTS.len()) + 32 * BAND_WORDS + 224 * LINE_WORDS + 255 * 2 + 2 + 2 + 2;
 
-/// The high and the low nibbles of `rgb`, as `LOCT` wants them.
-#[must_use]
-pub const fn nibbles(rgb: Rgb) -> (u16, u16) {
-    let [r, g, b] = rgb;
-    let high = ((r as u16) >> 4) << 8 | ((g as u16) >> 4) << 4 | (b as u16) >> 4;
-    let low = ((r as u16) & 15) << 8 | ((g as u16) & 15) << 4 | (b as u16) & 15;
-    (high, low)
-}
-
 /// How far the colours are from the paper and the washi: the storm's light in sixteenths (the fog
 /// and the sprites go towards the paper) and the whole picture's (everything goes to the washi).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1046,7 +1020,7 @@ pub const fn pack(rgb: Rgb) -> u32 {
     (rgb[0] as u32) << 16 | (rgb[1] as u32) << 8 | rgb[2] as u32
 }
 
-/// [`mix`] of packed colours: the same result.
+/// From packed `from` to packed `to` by `share` 256ths.
 #[must_use]
 pub const fn mix_packed(from: u32, to: u32, share: u32) -> u32 {
     let share = if share > 256 { 256 } else { share };
@@ -1066,7 +1040,7 @@ pub const fn veil_packed(rgb: u32, washi: u32, level: u32) -> u32 {
     red_blue | green
 }
 
-/// [`nibbles`] of a packed colour.
+/// The high and the low nibbles of a packed colour, as `LOCT` wants them.
 #[must_use]
 #[allow(clippy::cast_possible_truncation, reason = "twelve bits")]
 pub const fn nibbles_packed(rgb: u32) -> (u16, u16) {
