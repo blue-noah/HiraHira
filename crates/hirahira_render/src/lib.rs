@@ -12,6 +12,7 @@
 //! [`Scene`]: hirahira_game::Scene
 
 mod backdrop;
+mod blend;
 mod block_on;
 mod brush;
 #[cfg(not(target_arch = "wasm32"))]

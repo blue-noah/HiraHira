@@ -9,6 +9,7 @@ use hirahira_game::{Background, Bloom, Image, MenuView, PondView, QuestionView, 
 use hirahira_garden::{Blossom, Fill, Palette, Rgb, Rig, Season};
 
 use crate::backdrop::{Backdrops, Layer};
+use crate::blend::{between, multiply};
 use crate::bytes;
 use crate::ink::{Mark, Stroke};
 use crate::layout::{Layout, Rect};
@@ -621,10 +622,6 @@ fn tinted(rgb: Rgb, tint: [f32; 3], extra: f32) -> [f32; 4] {
     [red, green, blue, extra]
 }
 
-fn multiply(left: [f32; 3], right: [f32; 3]) -> [f32; 3] {
-    [left[0] * right[0], left[1] * right[1], left[2] * right[2]]
-}
-
 /// The season to draw an image of: the previous one if the season change wave has not
 /// transformed it yet.
 const fn shown(background: &Background, previous: bool) -> Season {
@@ -634,11 +631,6 @@ const fn shown(background: &Background, previous: bool) -> Season {
 /// The decorations and the flowers the wind strips fly above everything, even outside the field.
 fn is_loose(sprite: &Sprite) -> bool {
     matches!(sprite.image, Image::Petal(..) | Image::Sparkle) || sprite.bloom.peel > 0.0
-}
-
-/// A value between `low` and `high`: `t` goes from 0 to 1.
-fn between((low, high): (f32, f32), t: f32) -> f32 {
-    low + (high - low) * t
 }
 
 /// The frames the tests check, each built in one go.

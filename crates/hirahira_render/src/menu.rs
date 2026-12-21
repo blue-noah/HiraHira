@@ -32,12 +32,11 @@ use hirahira_game::{
     Answer, Area, Atlas, Background, Bird, Leaf, MenuView, QuestionView, Sheet as Plan, Sprite,
 };
 
+use crate::blend::{between, multiply};
 use crate::font::{CAP_HEIGHT, UNITS_PER_EM};
 use crate::ink::{self, Mark};
 use crate::layout::{Layout, Rect};
-use crate::mount::{
-    self, Brush, Colours, INK, Kind, Ornament, ROLLER_HEIGHT, ROLLER_TOP, SMALL_PAD, multiply, with,
-};
+use crate::mount::{self, Brush, Colours, INK, Kind, Ornament, ROLLER_HEIGHT, ROLLER_TOP, SMALL_PAD, with};
 use crate::text::{self, Align, Ink as Lettering, Letter};
 
 /// Everything the menu draws in a frame, in order.
@@ -628,11 +627,6 @@ fn rect_at(centre: [f32; 2], cell: f32, area: Area) -> Rect {
         width: 2.0 * area.half_width * cell,
         height: 2.0 * area.half_height * cell,
     }
-}
-
-/// A value between `low` and `high`: `t` goes from 0 to 1.
-fn between((low, high): (f32, f32), t: f32) -> f32 {
-    low + (high - low) * t
 }
 
 /// A colour between `from` and `to`: `t` goes from 0 to 1.
