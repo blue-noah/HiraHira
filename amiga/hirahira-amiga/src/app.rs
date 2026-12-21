@@ -264,8 +264,10 @@ const fn sheet_cell(column: usize, row: usize) -> Option<usize> {
 }
 
 /// In Chip RAM, for the blitter, in interleaved planes: the painting under the field and under the
-/// parts of the ema that change, then the field images with their masks, then the landing squares:
-/// the mask and the solid colour of each place ([`Square`]).
+/// parts of the ema that change; then the field images of the flowers and the frost, each with its
+/// mask, and those of the flowers blown away, which have the shape of the open flower or of the
+/// frost and use its mask; then the landing squares: the mask and the solid colour of each place
+/// ([`Square`]).
 struct Planar;
 
 impl Planar {
@@ -276,7 +278,10 @@ impl Planar {
     const COOKIES: usize = Self::EMA + Self::EMA_ROW * blitter::DEPTH * EMA_ROWS;
     const IMAGE: usize = Cookie::bytes(CELL_WORDS, SIDE);
     const COOKIE: usize = 2 * Self::IMAGE;
-    const MASKS: usize = Self::COOKIES + COOKIES * Self::COOKIE;
+    /// The field images with a mask of their own: the flowers and the frost.
+    const MASKED: usize = BLOSSOMS + 1;
+    const BLOWN: usize = Self::COOKIES + Self::MASKED * Self::COOKIE;
+    const MASKS: usize = Self::BLOWN + (COOKIES - Self::MASKED) * Self::IMAGE;
     const SOLIDS: usize = Self::MASKS + Square::MASK_BYTES;
     const SIZE: usize = Self::SOLIDS + PLACES * Square::SOLID_BYTES;
 }
@@ -2471,20 +2476,35 @@ impl World {
             let Some(cell) = sheet_cell(column, row).and_then(|cell| sheet.get(cell)) else {
                 continue;
             };
-            // The image, and then its mask.
-            let at = Planar::COOKIES + index * Planar::COOKIE;
-            let shape = at + Planar::IMAGE;
+            // The image, and the mask: its own, or for a flower blown away the open flower's or the
+            // frost's, made with the season.
+            let (at, shape, own) = if index < Planar::MASKED {
+                let at = Planar::COOKIES + index * Planar::COOKIE;
+                (at, at + Planar::IMAGE, true)
+            } else {
+                let shaped = if index == BLOSSOMS + 1 + PLACES {
+                    BLOSSOMS
+                } else {
+                    (index - BLOSSOMS - 1) % PLACES * FIELD_FRAMES.len()
+                };
+                let at = Planar::BLOWN + (index - Planar::MASKED) * Planar::IMAGE;
+                (at, Planar::COOKIES + shaped * Planar::COOKIE + Planar::IMAGE, false)
+            };
             // SAFETY: the block is Planar::SIZE long, and the blitter does not read it now: the queue
             // is waited for before every buffer swap, and the images are redone only before drawing.
             let image = unsafe { core::slice::from_raw_parts_mut(base.add(at), Planar::IMAGE) };
             // A row at a time, from the packed cell, with the colours already through the map.
             let colours = cell.colours(map);
             let mut line = [CLEAR; SIDE];
+            let mut spare = [0; ROW_BYTES];
             for (y, image) in image.as_chunks_mut::<ROW_BYTES>().0.iter_mut().enumerate() {
                 cell.row(y, &colours, &mut line);
-                // SAFETY: the row of the image's mask, inside the block, as above.
-                let mask =
-                    unsafe { core::slice::from_raw_parts_mut(base.add(shape + y * ROW_BYTES), ROW_BYTES) };
+                let mask = if own {
+                    // SAFETY: the row of the image's own mask, inside the block, as above.
+                    unsafe { core::slice::from_raw_parts_mut(base.add(shape + y * ROW_BYTES), ROW_BYTES) }
+                } else {
+                    &mut spare
+                };
                 Cookie::build(image, mask, (&line, SIDE), (SIDE, 1), CELL_WORDS, None);
             }
             #[allow(clippy::cast_possible_truncation, reason = "Chip RAM addresses and sizes")]
