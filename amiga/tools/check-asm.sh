@@ -3,7 +3,7 @@
 # register as its destination: `and.l #65535, %a0` or `ext.l %a0`, for example. The 68000 family
 # has no such instruction, and LLVM's encoder silently writes the data register with the same
 # number instead, so the object and its disassembly look right while the program is wrong
-# (amiga/llvm-patches/README.md, patch 0008). Only the assembly text shows it.
+# (blue-noah/llvm-m68k-builds, patch 0008). Only the assembly text shows it.
 #
 # Usage: amiga/tools/check-asm.sh <file.s>...
 #

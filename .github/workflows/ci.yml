@@ -315,15 +315,14 @@ jobs:
           retention-days: 7
 
   # The Amiga site to publish (plan docs/plans/site.md, section 5): the game built with our llc
-  # (amiga/llvm-patches), the reference game in Copperline, the two disks, and the site with their
+  # (amiga/tools/llc.sh), the reference game in Copperline, the two disks, and the site with their
   # checksums and the player, Copperline compiled to WebAssembly with the AROS ROM and both disks.
   # The deploy workflow publishes this very artifact at amiga.hirahira.keepcalm.fun.
   amiga-site:
     needs: changes
     if: needs.changes.outputs.amiga-site == 'true'
     runs-on: ubuntu-latest
-    # The first build of llc takes the most; then it comes from the cache.
-    timeout-minutes: 150
+    timeout-minutes: 90
     env:
       # The emulator of the player: the release the amiga job installs, and the commit of its tag.
       COPPERLINE: "1.4.0"
@@ -332,28 +331,15 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Where our llc lives
-        # Outside the checkout, in the runner's temporary folder: the cache takes no path with "..".
+        # Outside the checkout, in the runner's temporary folder.
         run: |
           echo "LLVM_M68K=$RUNNER_TEMP/llvm-m68k" >> "$GITHUB_ENV"
-          echo "LLC=$RUNNER_TEMP/llvm-m68k/build/bin/llc" >> "$GITHUB_ENV"
-      - name: Our llc from the cache
-        id: llc
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ env.LLC }}
-          key: llc-${{ runner.os }}-${{ hashFiles('amiga/llvm-patches/*.patch', 'amiga/llvm-patches/build-llc.sh') }}
-      - name: Build our llc
-        if: steps.llc.outputs.cache-hit != 'true'
+          echo "LLC=$RUNNER_TEMP/llvm-m68k/bin/llc" >> "$GITHUB_ENV"
+      - name: Our llc
+        # A release of blue-noah/llvm-m68k-builds, checked by its SHA-256.
         run: |
-          sudo apt-get update -qq && sudo apt-get install -y -qq zsh cmake ninja-build
-          amiga/llvm-patches/build-llc.sh
-          rm -rf "$LLVM_M68K/src"
-      - name: Save llc in the cache
-        if: steps.llc.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ env.LLC }}
-          key: ${{ steps.llc.outputs.cache-primary-key }}
+          sudo apt-get update -qq && sudo apt-get install -y -qq zsh
+          amiga/tools/llc.sh "$LLVM_M68K"
       - name: Install uv
         # The amitools that write the disks run with uvx.
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2

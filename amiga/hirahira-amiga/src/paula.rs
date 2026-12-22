@@ -143,7 +143,7 @@ static mut SHARED: Shared = Shared {
 };
 
 /// The shared state, through an address register: rustc's LLVM finds no instruction for a store
-/// at an offset from a static's PC-relative address (`llvm-patches/README.md`).
+/// at an offset from a static's PC-relative address (blue-noah/llvm-m68k-builds).
 #[optimize(size)]
 fn shared() -> *mut Shared {
     core::hint::black_box(&raw mut SHARED)
