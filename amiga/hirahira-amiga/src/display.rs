@@ -12,6 +12,7 @@ use crate::blitter::Surface;
 use crate::chipset::{self, WAIT, beam_line, halves, list_words, registers};
 use crate::copper::{self, Channel, Placed, Plan, Program, Words};
 use crate::hooks::{Hooks, Planes};
+use crate::memory::Memory;
 use crate::sprites::{Chain, DUMMY_LINE, Origin, Target, Write};
 use crate::sys::exec;
 use crate::sys::graphics::{self, Graphics};
@@ -142,7 +143,7 @@ const SYSTEM_REACH: u32 = 2 * WIDTH / 8 * DEPTH;
 
 /// The empty pointer from before `pointerclass`: control, one transparent row and end, in Chip
 /// RAM.
-const POINTER_BYTES: u32 = 12;
+const POINTER_BYTES: usize = 12;
 
 /// The empty pointer.
 #[derive(Debug)]
@@ -153,7 +154,7 @@ enum Pointer {
     /// 64-pixel-wide sprites in `FMODE` for the whole screen.
     Wide { object: Ptr, bit_map: Ptr },
     /// The data of `SetPointer`, 16 wide: then the hardware sprites are not used.
-    Narrow(Ptr),
+    Narrow(#[expect(dead_code, reason = "kept as long as the window points at it")] Memory),
 }
 
 /// The game's sprite channels, in the order of the chains: 2+3 attached for the pair's pivot, 4+5
@@ -214,7 +215,7 @@ pub type Chains = [Chain<CHAIN_WORDS>; CHANNELS];
 struct Sprites {
     /// In Chip RAM: the `SimpleSprite`s of the reserved channels, then the chains, aligned to 8
     /// bytes for the 64-bit DMA.
-    memory: Ptr,
+    memory: Memory,
     taken: [bool; CHANNELS],
     origin: Origin,
     /// The instructions of the `UCopList`, to rewrite where it jumps.
@@ -243,15 +244,15 @@ struct Sprites {
 /// stays whole as long as the copper can read it, until the next vertical blank.
 #[derive(Debug)]
 struct Jumps {
-    memory: Ptr,
+    memory: Memory,
     /// The area of blocks of each list that the entries jump into now.
     area: [usize; 2],
 }
 
 /// The chain of channel `index` for `target` in the Chip RAM of the sprites at `memory`: an image
 /// read where it is has none, and gets the empty one.
-fn sprites_chain(memory: Ptr, index: usize, target: Target) -> Ptr {
-    memory.wrapping_add(match target {
+fn sprites_chain(memory: &Memory, index: usize, target: Target) -> *mut u16 {
+    memory.at(match target {
         Target::Empty | Target::Direct => EMPTY_AT,
         Target::Variant(variant) => SPRITES_HEAD + (index * 2 + usize::from(variant & 1)) * CHAIN_WORDS * 2,
     })
@@ -264,8 +265,7 @@ const RETURN_WORDS: usize = 6;
 const AREA_WORDS: usize = 4 * copper::MAX_CHANGES + RETURN_WORDS * copper::ENTRIES;
 /// The words of the jumps of a list: the returns and the two areas.
 const JUMP_LIST_WORDS: usize = RETURN_WORDS * copper::ENTRIES + 2 * AREA_WORDS;
-#[allow(clippy::cast_possible_truncation, reason = "about 3 KB")]
-const JUMPS_BYTES: u32 = (2 * JUMP_LIST_WORDS * 2) as u32;
+const JUMPS_BYTES: usize = 2 * JUMP_LIST_WORDS * 2;
 
 /// The Chip RAM of the sprites: the `SimpleSprite`s in 96 bytes, then the chains, two per channel,
 /// one for each of the two rows in every two ([`crate::sprites::Shown`]), then the empty chain and
@@ -274,8 +274,7 @@ const SPRITES_HEAD: usize = 96;
 /// A `CopIns`: the code, then two words.
 const COPINS_SIZE: usize = 6;
 const _: () = assert!(CHANNELS * offsets::SIMPLE_SPRITE_SIZE <= SPRITES_HEAD);
-#[allow(clippy::cast_possible_truncation, reason = "about 14 KB")]
-const SPRITES_BYTES: u32 = (EMPTY_AT + EMPTY_WORDS * 2 + 2 * LIST_WORDS * 2) as u32;
+const SPRITES_BYTES: usize = EMPTY_AT + EMPTY_WORDS * 2 + 2 * LIST_WORDS * 2;
 /// The empty chain: the dummy row and the end, all at zero.
 const EMPTY_WORDS: usize = 16;
 const EMPTY_AT: usize = SPRITES_HEAD + CHANNELS * 2 * CHAIN_WORDS * 2;
@@ -475,12 +474,11 @@ impl Display {
             // SAFETY: nobody uses it.
             unsafe { self.gfx.free_bit_map(bit_map) };
         }
-        let data = exec::alloc_mem(POINTER_BYTES, exec::MEMF_CHIP | exec::MEMF_CLEAR);
-        if data.is_null() {
+        let Some(data) = Memory::new(POINTER_BYTES, exec::MEMF_CHIP | exec::MEMF_CLEAR) else {
             return Pointer::None;
-        }
+        };
         // SAFETY: the window is open and the pointer stays in Chip RAM while the window lives.
-        unsafe { self.intuition.set_pointer(self.window, data, 1, 16) };
+        unsafe { self.intuition.set_pointer(self.window, data.start(), 1, 16) };
         Pointer::Narrow(data)
     }
 
@@ -488,11 +486,8 @@ impl Display {
     /// `program`, with the channels pointed at the chains; nothing if a channel already belongs to
     /// others or the memory is missing, and then the pair goes into the field, and there are no petals.
     fn take_sprites(&self, program: &mut Program) -> Option<Sprites> {
-        let memory = exec::alloc_mem(SPRITES_BYTES, exec::MEMF_CHIP | exec::MEMF_CLEAR);
-        if memory.is_null() {
-            return None;
-        }
-        let jumps = alloc_in_page(JUMPS_BYTES);
+        let memory = Memory::new(SPRITES_BYTES, exec::MEMF_CHIP | exec::MEMF_CLEAR)?;
+        let jumps = alloc_in_page(JUMPS_BYTES)?;
         let mut sprites = Sprites {
             memory,
             taken: [false; CHANNELS],
@@ -507,26 +502,21 @@ impl Display {
         };
         sprites.dummy = sprites.origin.control(0, DUMMY_LINE, 1, false);
         for (index, aimed) in sprites.aimed.iter_mut().enumerate() {
-            *aimed = (sprites_chain(memory, index, Target::Variant(0)) as u32, sprites.dummy);
-        }
-        if jumps.is_null() {
-            sprites.release(self.gfx);
-            return None;
+            *aimed = (sprites_chain(&sprites.memory, index, Target::Variant(0)) as u32, sprites.dummy);
         }
         for (index, (taken, number)) in sprites.taken.iter_mut().zip(NUMBERS).enumerate() {
             // SAFETY: the SimpleSprite is in our Chip RAM as long as the channel is ours.
-            let got = unsafe { self.gfx.get_sprite(memory.add(index * offsets::SIMPLE_SPRITE_SIZE), number) };
+            let got = unsafe {
+                self.gfx.get_sprite(sprites.memory.at(index * offsets::SIMPLE_SPRITE_SIZE), number)
+            };
             *taken = got == number.cast_signed();
         }
-        let list = exec::alloc_mem(offsets::U_COP_LIST_SIZE, exec::MEMF_PUBLIC | exec::MEMF_CLEAR);
-        if !sprites.taken.iter().all(|taken| *taken) || list.is_null() {
-            if !list.is_null() {
-                // SAFETY: just allocated, nobody uses it.
-                unsafe { exec::free_mem(list, offsets::U_COP_LIST_SIZE) };
-            }
+        let list = Memory::new(offsets::U_COP_LIST_SIZE, exec::MEMF_PUBLIC | exec::MEMF_CLEAR);
+        let Some(list) = list.filter(|_| sprites.taken.iter().all(|taken| *taken)) else {
             sprites.release(self.gfx);
             return None;
-        }
+        };
+        let list = list.leave();
         let channels: [Channel; CHANNELS] = core::array::from_fn(|index| Channel {
             number: u16::try_from(NUMBERS[index]).unwrap_or(0),
             chain: sprites.aimed[index].0,
@@ -565,8 +555,7 @@ impl Display {
         let Some(sprites) = &self.sprites else {
             return 0;
         };
-        #[allow(clippy::cast_ptr_alignment, reason = "AllocMem aligns to 8 bytes")]
-        let list = sprites.list(sprites.current).cast::<u16>();
+        let list = sprites.list(sprites.current);
         let mut wrong = 0;
         copper::raw(program, sprites.origin.v, sprites.current, |at, word| {
             // SAFETY: our list, LIST_WORDS words long.
@@ -593,8 +582,7 @@ impl Display {
             return None;
         }
         crate::living::hold(true);
-        #[allow(clippy::cast_ptr_alignment, reason = "AllocMem aligns to 8 bytes")]
-        let list = sprites.list(back).cast::<u16>();
+        let list = sprites.list(back);
         // SAFETY: our list, LIST_WORDS words long, not shown, with the program's instructions
         // since it has its shape; the living colours hold off until `recolour`.
         Some(unsafe { Words::new(list, sprites.origin.v) })
@@ -618,8 +606,7 @@ impl Display {
             sprites.whole[back] = true;
         } else if change == Recolour::Copper && sprites.whole[back] {
             // Only the screen colours change: their words are rewritten, not the whole list.
-            #[allow(clippy::cast_ptr_alignment, reason = "AllocMem aligns to 8 bytes")]
-            let target = sprites.list(back).cast::<u16>();
+            let target = sprites.list(back);
             program.screen_words(sprites.origin.v, |at, word| {
                 if at < LIST_WORDS {
                     // SAFETY: our list, LIST_WORDS words long.
@@ -679,8 +666,7 @@ impl Display {
             let Some(target) = write.target() else {
                 continue;
             };
-            #[allow(clippy::cast_ptr_alignment, reason = "AllocMem aligns to 8 bytes, the chains to 8")]
-            let words = sprites.chain(index, target).cast::<u16>();
+            let words = sprites.chain(index, target);
             let aim = match *write {
                 Write::Direct { address, control } => (address, control),
                 Write::Control { control: (pos, ctl), .. } => {
@@ -703,8 +689,7 @@ impl Display {
                 sprites.aimed[index] = aim;
                 for (at, value) in program.place(index, aim.0, aim.1).into_iter().flatten() {
                     for list in 0..2 {
-                        #[allow(clippy::cast_ptr_alignment, reason = "AllocMem aligns to 8 bytes")]
-                        let list = sprites.list(list).cast::<u16>();
+                        let list = sprites.list(list);
                         // SAFETY: the value of MOVE `at`, among the instructions at the top of the list.
                         unsafe { list.add(2 * usize::from(at) + 1).write_volatile(value) };
                     }
@@ -724,8 +709,7 @@ impl Display {
             return;
         };
         self.copies = self.copies.wrapping_add(1);
-        #[allow(clippy::cast_ptr_alignment, reason = "AllocMem aligns to 8 bytes, the chains to 8")]
-        let words = sprites.chain(index, Target::Variant(variant)).cast::<u16>();
+        let words = sprites.chain(index, Target::Variant(variant));
         // SAFETY: the variant is in our Chip RAM, CHAIN_WORDS words long, and the DMA does not
         // read it in this field.
         unsafe { copy_chain(words, chain) };
@@ -823,8 +807,7 @@ impl Display {
         };
         let top = sprites.origin.v;
         for (list, lows) in lows.iter().enumerate() {
-            #[allow(clippy::cast_ptr_alignment, reason = "AllocMem aligns to 8 bytes")]
-            let target = sprites.list(list).cast::<u16>();
+            let target = sprites.list(list);
             for (entry, &low) in lows.iter().enumerate() {
                 if let Some((word, value)) = program.jump(top, list, entry, low) {
                     // SAFETY: the value of the entry's `MOVE` of `COP2LCL`, in our list.
@@ -843,8 +826,7 @@ impl Display {
             return;
         };
         for list in 0..2 {
-            #[allow(clippy::cast_ptr_alignment, reason = "AllocMem aligns to 8 bytes")]
-            let list = sprites.list(list).cast::<u16>();
+            let list = sprites.list(list);
             for &(at, value) in words.iter().filter(|(at, _)| *at < LIST_WORDS) {
                 // SAFETY: a word of our list, LIST_WORDS words long.
                 unsafe { list.add(at).write_volatile(value) };
@@ -1139,13 +1121,9 @@ impl Drop for Display {
                 while self.next_key().is_some() {}
                 self.intuition.close_window(self.window);
             }
-            match self.pointer {
-                Pointer::Wide { object, bit_map } => {
-                    self.intuition.dispose_object(object);
-                    self.gfx.free_bit_map(bit_map);
-                }
-                Pointer::Narrow(data) => exec::free_mem(data, POINTER_BYTES),
-                Pointer::None => {}
+            if let Pointer::Wide { object, bit_map } = self.pointer {
+                self.intuition.dispose_object(object);
+                self.gfx.free_bit_map(bit_map);
             }
             if !self.screen.is_null() {
                 // Closing the screen the system frees the UCopList too.
@@ -1154,7 +1132,7 @@ impl Drop for Display {
         }
         if let Some(sprites) = &mut self.sprites {
             // The copper lists of the other screens point the channels again from the next frame:
-            // then the Chip RAM of the chains can be freed.
+            // then the Chip RAM of the chains can be freed, after this.
             self.gfx.wait_tof();
             self.gfx.wait_tof();
             sprites.release(self.gfx);
@@ -1172,19 +1150,18 @@ impl SystemList {
 
 impl Sprites {
     /// Chain `target` of channel `index`, in Chip RAM.
-    fn chain(&self, index: usize, target: Target) -> Ptr {
-        sprites_chain(self.memory, index, target)
+    fn chain(&self, index: usize, target: Target) -> *mut u16 {
+        sprites_chain(&self.memory, index, target)
     }
 
     /// Our copper list `index`, in Chip RAM, after the chains.
-    fn list(&self, index: usize) -> Ptr {
-        self.memory.wrapping_add(EMPTY_AT + EMPTY_WORDS * 2 + index * LIST_WORDS * 2)
+    fn list(&self, index: usize) -> *mut u16 {
+        self.memory.at(EMPTY_AT + EMPTY_WORDS * 2 + index * LIST_WORDS * 2)
     }
 
     /// The words of the jumps of list `list`: the returns, then the two areas.
     fn jump_words(&self, list: usize) -> *mut u16 {
-        #[allow(clippy::cast_ptr_alignment, reason = "AllocMem aligns to 8 bytes")]
-        self.jumps.memory.wrapping_add(list * JUMP_LIST_WORDS * 2).cast::<u16>()
+        self.jumps.memory.at(list * JUMP_LIST_WORDS * 2)
     }
 
     /// Writes the returns of the entries of both lists, to the instruction after their jump, and
@@ -1192,7 +1169,7 @@ impl Sprites {
     fn install_jumps(&mut self, program: &mut Program) {
         let top = self.origin.v;
         #[allow(clippy::cast_possible_truncation, reason = "the high half of the address")]
-        let page = (self.jumps.memory as u32 >> 16) as u16;
+        let page = (self.jumps.memory.start() as u32 >> 16) as u16;
         for list in 0..2 {
             let words = self.jump_words(list);
             let mut lows = [0; copper::ENTRIES];
@@ -1216,30 +1193,19 @@ impl Sprites {
     /// Writes `program` into list `index`.
     fn write_list(&mut self, index: usize, program: &Program) {
         self.shapes[index] = program.shape();
-        #[allow(clippy::cast_ptr_alignment, reason = "AllocMem aligns to 8 bytes")]
-        let target = self.list(index).cast::<u16>();
+        let target = self.list(index);
         copper::raw(program, self.origin.v, index, |at, word| {
             // SAFETY: our list, LIST_WORDS words long.
             unsafe { target.add(at).write_volatile(word) };
         });
     }
 
-    /// Gives back the channels taken and the Chip RAM.
+    /// Gives back the channels taken, before the Chip RAM goes back.
     fn release(&mut self, gfx: Graphics) {
         for (taken, number) in self.taken.iter_mut().zip(NUMBERS) {
             if core::mem::take(taken) {
                 gfx.free_sprite(number);
             }
-        }
-        if !self.memory.is_null() {
-            // SAFETY: allocated by `take_sprites` with this size; the DMA no longer reads it.
-            unsafe { exec::free_mem(self.memory, SPRITES_BYTES) };
-            self.memory = core::ptr::null_mut();
-        }
-        if !self.jumps.memory.is_null() {
-            // SAFETY: allocated by `take_sprites` with this size; the copper no longer reads it.
-            unsafe { exec::free_mem(self.jumps.memory, JUMPS_BYTES) };
-            self.jumps.memory = core::ptr::null_mut();
         }
     }
 }
@@ -1260,26 +1226,17 @@ unsafe fn write_return(at: *mut u16, address: u32) {
 
 /// `bytes` bytes of Chip RAM that fit in one 64 KB page, or nothing: it tries again a few times,
 /// and the blocks that cross from one page to another are freed at the end.
-fn alloc_in_page(bytes: u32) -> Ptr {
-    let mut rejected: [Ptr; 4] = [core::ptr::null_mut(); 4];
-    let mut found = core::ptr::null_mut();
+fn alloc_in_page(bytes: usize) -> Option<Memory> {
+    let mut rejected = [const { None }; 4];
     for slot in &mut rejected {
-        let memory = exec::alloc_mem(bytes, exec::MEMF_CHIP | exec::MEMF_CLEAR);
-        if memory.is_null() {
-            break;
-        }
-        let start = memory as u32;
+        let memory = Memory::new(bytes, exec::MEMF_CHIP | exec::MEMF_CLEAR)?;
+        let start = memory.start() as usize;
         if start >> 16 == (start + bytes - 1) >> 16 {
-            found = memory;
-            break;
+            return Some(memory);
         }
-        *slot = memory;
+        *slot = Some(memory);
     }
-    for memory in rejected.into_iter().filter(|memory| !memory.is_null()) {
-        // SAFETY: just allocated above with this size, nobody uses it.
-        unsafe { exec::free_mem(memory, bytes) };
-    }
-    found
+    None
 }
 
 /// The AGA chipset turned on, and the PAL hires interlaced mode that reaches 6 bitplanes. With the
