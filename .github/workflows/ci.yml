@@ -438,16 +438,16 @@ jobs:
           retention-days: 7
 
   # The MSX2++ version (plan docs/plans/msx-port.md): the ROM built with the Rust for the Z80 plays
-  # the reference game in the openMSX fork that emulates the V9968, on a virtual screen. Both tools
-  # are built here from their pinned sources and live in the Actions cache, never in the repository
-  # or in an artifact: openMSX is GPL-2.0.
+  # the reference game in the openMSX fork that emulates the V9968, on a virtual screen. openMSX
+  # is built here from its pinned source and lives in the Actions cache, never in the repository or
+  # in an artifact: it is GPL-2.0.
   msx:
     needs: changes
     if: needs.changes.outputs.msx == 'true'
     # Fixed: the cached openMSX is linked to this version's libraries.
     runs-on: ubuntu-26.04
-    # The first build of the two tools took 77 minutes; then they come from the cache.
-    timeout-minutes: 240
+    # The first build of openMSX took 12 minutes; then it comes from the cache.
+    timeout-minutes: 60
     env:
       SDL_AUDIODRIVER: dummy
     steps:
@@ -488,25 +488,9 @@ jobs:
             ${{ env.OPENMSX_V9968 }}/linux
             ${{ env.OPENMSX_V9968 }}/home
           key: ${{ steps.openmsx.outputs.cache-primary-key }}
-      - name: The Rust for the Z80 from the cache
-        id: rust-z80
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ env.RUST_Z80 }}
-          key: rust-z80-ubuntu-26.04-${{ hashFiles('msx/tools/rust-z80.sh') }}
-      - name: Build the Rust for the Z80
-        if: steps.rust-z80.outputs.cache-hit != 'true'
-        run: |
-          sudo apt-get install -y -qq g++ cmake ninja-build
-          msx/tools/rust-z80.sh "$RUST_Z80"
-          rm -rf "$RUST_Z80/build"
-          du -sh "$RUST_Z80"
-      - name: Save the Rust for the Z80 in the cache
-        if: steps.rust-z80.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ env.RUST_Z80 }}
-          key: ${{ steps.rust-z80.outputs.cache-primary-key }}
+      - name: The Rust for the Z80
+        # A release of blue-noah/rust-z80-builds, checked by its SHA-256.
+        run: msx/tools/rust-z80.sh "$RUST_Z80"
       - name: The core's fingerprint
         timeout-minutes: 15
         run: xvfb-run -a make -C msx core-check
