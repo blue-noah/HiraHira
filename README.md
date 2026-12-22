@@ -90,7 +90,7 @@ The Amiga version has its own site, <https://amiga.hirahira.keepcalm.fun>, with 
 The game comes on two disks. **Disk 1**, `hirahira.adf`, boots and plays alone. Disk 1 also holds the sound, `HiraHira.snd`: the game reads it first, and a theme of its own plays while the first season loads, until the season's music takes over (ADR 0036). **Disk 2**, `hirahira-extra.adf` (volume `HiraHiraExtra`), is optional and holds extra animation frames: today the sway and the lean of the falling pair, as on the desktop. The game looks for it once the first season has arrived, next to the executable and then in any drive, without asking for it; if it is not there, the game plays as with disk 1 alone, and the pair falls straight. Disk 1 stays in its drive, because the game reads the seasons from it while you play, and the game never asks to swap disks: on an A1200 with only the internal drive, disk 2 can be used only by copying the game to the hard disk, `HiraHira`, `HiraHira.snd`, `HiraHira.dat` and `HiraHira.ext` (the file of disk 2) in the same drawer. With an external drive, disk 2 goes in DF1:. It needs:
 
 - docker or podman: GNU binutils' ld for m68k is in an image of our own, vlink and bebbo's amiga-gcc in an amd64 image pinned by digest;
-- our llc, with the fixes to LLVM's m68k backend: `amiga/llvm-patches/build-llc.sh`, about 7 minutes the first time (`amiga/llvm-patches/README.md`);
+- our llc, with the fixes to LLVM's m68k backend: `amiga/tools/llc.sh` downloads it from the releases of [blue-noah/llvm-m68k-builds](https://github.com/blue-noah/llvm-m68k-builds), which has the patches. To try a new patch, `LLC=` takes an llc built there;
 - Rust nightly, the one in `amiga/hirahira-amiga/rust-toolchain.toml`, with `rust-src`; uv for the disk's amitools;
 - [Copperline](https://github.com/CopperlineHQ/Copperline) to try it: `brew tap copperlinehq/copperline https://github.com/CopperlineHQ/Copperline`, `brew trust copperlinehq/copperline` and `brew install copperline`, or the release's `.dmg`. It starts with the included AROS ROM; for a real Kickstart, `rom` in `amiga/a1200.toml`.
 
@@ -99,7 +99,7 @@ make -C amiga amiga        # builds amiga/build/hello, a Hunk executable
 make -C amiga run          # starts it in Copperline, on the A1200 with 030 at 50 MHz
 make -C amiga check        # windowless: screen equal to the painting, pixel by pixel, and exit with 0
 make -C amiga rust-probe   # the Rust probe on m68k: it fails today, because of LLVM's backend
-make -C amiga rust-probe-patched  # the same probe with our llc (amiga/llvm-patches): it passes
+make -C amiga rust-probe-patched  # the same probe with our llc (amiga/tools/llc.sh): it passes
 make -C amiga game         # the game, amiga/build/game/HiraHira, crunched; EXTRAS=0 leaves out the file of disk 2, CRUNCH=0 the crunching
 make -C amiga game-run     # starts it in Copperline; GAME_ARGS=DEMO makes it play by itself, GAME_ARGS=SYSTEM keeps the system
 make -C amiga game-demo    # windowless: the game plays the reference game, exits with 0 if the fingerprint matches

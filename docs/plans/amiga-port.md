@@ -343,7 +343,7 @@ None can be worked around in our code: the first happens in any `select` lowered
 
 ### The probe with our llc
 
-The four fixes are patches of our own, in `amiga/llvm-patches/`, with tests in LLVM's style: each fails with the nightly's LLVM and passes with the patches, and all 175 tests of the m68k backend pass. The README explains the base, how to apply them and how to build.
+The four fixes are patches of our own, in `amiga/llvm-patches/`, with tests in LLVM's style: each fails with the nightly's LLVM and passes with the patches, and all 175 tests of the m68k backend pass. The README explains the base, how to apply them and how to build. Since 22 December 2026 the patches and their tests are in [blue-noah/llvm-m68k-builds](https://github.com/blue-noah/llvm-m68k-builds), which builds llc for Linux and macOS; `amiga/tools/llc.sh` downloads its release.
 
 - **Without recompiling rustc.** rustc compiles with `-C save-temps`, which leaves the bitcode; our llc compiles it, with the options rustc gives its own LLVM; then ld and vlink as before. With the original llc this chain gives the same code as rustc, function by function. `make rust-probe-patched` does everything.
 - **llc** is the nightly's LLVM 23.1.7, with only the M68k target, Release with assertions. On the Mac with M4: 6 minutes and 53 seconds the first time, about 5 seconds after a change to the backend; 2.8 GB of sources and 771 MB of build, outside the repository, in `~/.cache/hirahira/llvm-m68k`.

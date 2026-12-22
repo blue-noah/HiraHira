@@ -7,7 +7,7 @@
 #                 program exits with 0. If it does not exit, build/timeout.png is there at the end
 #   make rust-probe  the Rust probe: the core built for the 68030 plays the reference game in
 #                 Copperline; exits with 0 only if the fingerprint is the Mac's
-#   make rust-probe-patched  the same probe, with our patched llc (llvm-patches/)
+#   make rust-probe-patched  the same probe, with our patched llc (tools/llc.sh)
 #   make game     builds the game, build/game/HiraHira, all in Rust with our llc, crunched: a stub
 #                 (hirahira-amiga/src/stub.s) unpacks it when it starts (CRUNCH=0: not crunched).
 #                 It fails if llc's assembly has an instruction that does not exist on an address
@@ -106,13 +106,13 @@ rust-probe:
 	"$(COPPERLINE)" $(KICKSTART) --config a1200.toml --noaudio --run $(BUILD)/rust-probe \
 		--screenshot-after 120 $(BUILD)/rust-timeout.png --exit-on-return
 
-# The same probe with the m68k backend patched by us (llvm-patches/README.md). rustc, native
-# on the host where llc was built, compiles with -C save-temps: what remains is the module's
+# The same probe with the m68k backend patched by us (blue-noah/llvm-m68k-builds, which tools/llc.sh downloads). rustc, native
+# on the host of llc, compiles with -C save-temps: what remains is the module's
 # bitcode after LTO and the bitcode of compiler_builtins, which stays out of LTO. Our llc compiles
 # them, with the options rustc gives its LLVM; then ld and vlink in the containers, as above.
 # RUST_OPT_LEVEL picks the opt-level of the release profile: 2 like Cargo.toml, or s, z, 1, 3.
 LLVM_M68K ?= $(HOME)/.cache/hirahira/llvm-m68k
-LLC ?= $(LLVM_M68K)/build/bin/llc
+LLC ?= $(LLVM_M68K)/bin/llc
 RUST_OPT_LEVEL ?= 2
 # rustc: 0 -> None, 1 -> Less, 2, s e z -> Default, 3 -> Aggressive
 LLC_OPT := -O$(or $(filter 0 1 3,$(RUST_OPT_LEVEL)),2)
@@ -121,7 +121,7 @@ LLC_FLAGS := $(LLC_OPT) -mcpu=M68030 -filetype=obj -relocation-model=static -fun
 PATCHED := $(BUILD)/rust-patched
 
 rust-probe-patched:
-	@test -x "$(LLC)" || { echo "our llc is missing in $(LLC): llvm-patches/README.md"; exit 1; }
+	@test -x "$(LLC)" || { echo "our llc is missing in $(LLC): tools/llc.sh"; exit 1; }
 	rm -rf $(PATCHED) && mkdir -p $(PATCHED)
 	cd rust-probe && CARGO_TARGET_DIR="$(CURDIR)/$(PATCHED)/target" \
 		CARGO_PROFILE_RELEASE_OPT_LEVEL=$(RUST_OPT_LEVEL) \
@@ -172,7 +172,7 @@ GAME_LLC_FLAGS := $(filter-out -mcpu=% -O%,$(LLC_FLAGS)) -O$(or $(filter 0 1 3,$
 	-mcpu=$(GAME_CPU) -code-model=large
 # The same code as text, only for tools/check-asm.sh: an AND or an EXT on an address register does
 # not exist, and the encoder silently writes it on the data register with the same number, so
-# only the text shows it (llvm-patches/README.md, patch 0008). A second llc run costs about 2 s.
+# only the text shows it (blue-noah/llvm-m68k-builds, patch 0008). A second llc run costs about 2 s.
 GAME_LLC_ASM_FLAGS := $(filter-out -filetype=%,$(GAME_LLC_FLAGS)) -filetype=asm
 
 # The crunched executable (crates/hirahira_assets/src/amiga/crunch.rs): the stub, assembled on its
@@ -195,7 +195,7 @@ SEASONS := spring summer autumn winter
 EXTRAS ?= 1
 
 game:
-	@test -x "$(LLC)" || { echo "our llc is missing in $(LLC): llvm-patches/README.md"; exit 1; }
+	@test -x "$(LLC)" || { echo "our llc is missing in $(LLC): tools/llc.sh"; exit 1; }
 	mkdir -p $(GAME)/obj
 	cd hirahira-amiga && CARGO_TARGET_DIR="$(CURDIR)/$(GAME_TARGET)" \
 		CARGO_PROFILE_RELEASE_OPT_LEVEL=$(GAME_OPT_LEVEL) \
