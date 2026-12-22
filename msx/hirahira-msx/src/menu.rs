@@ -5,9 +5,8 @@
 //! button of the joystick choose, Esc or the second button go back.
 
 use crate::controls::{self, BACK, CHOOSE, DOWN, NO, UP, YES};
-use crate::play::jiffy;
 use crate::screen::{FIELD_WIDTH, Screen, Text, assets, write_number, write_text};
-use crate::{marks, note};
+use crate::{marks, note, vdp};
 
 /// The frames an arrow is held before it moves again, and then between a move and the next.
 const FIRST_REPEAT: u8 = 24;
@@ -173,8 +172,8 @@ impl Menu {
     #[inline(never)]
     fn frame(&mut self) -> u8 {
         let keys = controls::menu();
-        let seen = jiffy();
-        while jiffy() == seen {
+        let seen = vdp::frames();
+        while vdp::frames() == seen {
             self.seed = self.seed.wrapping_add(1);
         }
         keys

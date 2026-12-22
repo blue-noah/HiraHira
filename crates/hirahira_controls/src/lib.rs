@@ -158,17 +158,14 @@ pub const OVERRIDES: &[(Platform, Action, Ways)] = &[
     (Platform::Amiga, Action::Yes, &[&[Y], &[Q], &[Enter], &[NumpadEnter]]),
     (Platform::Amiga, Action::No, &[&[N], &[Escape]]),
     (Platform::Amiga, Action::Service, &[&[D]]),
-    // The MSX has only the game, for now.
+    // The MSX has no pause, and no keypad with an Enter. Esc asks before it goes to the menu.
     (Platform::Msx, Action::Move, &[&[Left, Right]]),
     (Platform::Msx, Action::RotateClockwise, &[&[Up], &[X], &[Space]]),
-    (Platform::Msx, Action::OpenMenu, &[]),
     (Platform::Msx, Action::Pause, &[]),
-    (Platform::Msx, Action::ChooseRow, &[]),
+    (Platform::Msx, Action::ChooseRow, &[&[Up, Down]]),
     (Platform::Msx, Action::ChangeValue, &[]),
-    (Platform::Msx, Action::Confirm, &[]),
-    (Platform::Msx, Action::Back, &[]),
-    (Platform::Msx, Action::Yes, &[]),
-    (Platform::Msx, Action::No, &[]),
+    (Platform::Msx, Action::Confirm, &[&[Enter], &[Space]]),
+    (Platform::Msx, Action::Yes, &[&[Y]]),
     (Platform::Msx, Action::Quit, &[]),
     (Platform::Msx, Action::Sound, &[]),
 ];
@@ -289,7 +286,7 @@ mod tests {
     }
 
     #[test]
-    fn the_msx_has_only_the_game_and_turns_with_the_space_bar_too() {
+    fn the_msx_has_no_pause_and_turns_with_the_space_bar_too() {
         assert_eq!(
             table(Platform::Msx),
             [
@@ -297,6 +294,12 @@ mod tests {
                 "RotateClockwise: ArrowUp, KeyX, Space",
                 "RotateCounterClockwise: KeyZ",
                 "SoftDrop: ArrowDown, KeyS",
+                "OpenMenu: Escape",
+                "ChooseRow: ArrowUp ArrowDown",
+                "Confirm: Enter, Space",
+                "Back: Escape",
+                "Yes: KeyY",
+                "No: KeyN",
             ]
         );
     }
