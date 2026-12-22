@@ -431,17 +431,8 @@ impl Origin {
     #[must_use]
     pub fn control(self, x: i16, line: i16, lines: u16, attached: bool) -> (u16, u16) {
         let hires = (u32::from(self.h) * 2).wrapping_add_signed(i32::from(x));
-        let h = hires >> 1;
         let start = u32::from(self.v).wrapping_add_signed(i32::from(line));
-        let stop = start + u32::from(lines);
-        let pos = (start & 0xFF) << 8 | (h >> 1) & 0xFF;
-        let ctl = (stop & 0xFF) << 8
-            | u32::from(attached) << 7
-            | (start >> 8 & 1) << 2
-            | (stop >> 8 & 1) << 1
-            | (hires & 1) << 4
-            | (h & 1);
-        (u16::try_from(pos).unwrap_or(0), u16::try_from(ctl).unwrap_or(0))
+        crate::chipset::sprite_control(hires, start, start + u32::from(lines), attached)
     }
 }
 
@@ -1757,7 +1748,7 @@ mod sweep {
         plan: &Plan,
         placed: &copper::Placed,
     ) -> Vec<(i32, u16)> {
-        use copper::{CLOCKS_PER_INSTRUCTION as STEP, JUMP_CLOCKS, LINE_CLOCKS, registers};
+        use copper::{CLOCKS_PER_INSTRUCTION as STEP, JUMP_CLOCKS, LINE_CLOCKS};
         let mut list = vec![0_u16; copper::LIST_WORDS];
         let length = copper::raw(program, top, 0, |at, word| list[at] = word);
         let screen = top;
@@ -1793,7 +1784,7 @@ mod sweep {
                 continue;
             }
             match first {
-                registers::BPLCON4 => moves.push((clock, second)),
+                crate::chipset::registers::BPLCON4 => moves.push((clock, second)),
                 0x086 => entry = usize::from(second),
                 0x08A => {
                     clock += STEP + JUMP_CLOCKS;

@@ -14,6 +14,8 @@
 //! command line asks for it, to measure it, and cleared at the end of the queue.
 
 use crate::blitter::Blit;
+use crate::chipset::registers::DMACON;
+use crate::chipset::write16;
 use crate::sys::graphics::Graphics;
 use crate::sys::{Ptr, exec};
 
@@ -28,8 +30,7 @@ const NODE_SIZE: u32 = 34;
 const CLEANUP: u8 = 0x40;
 /// How many blits a queue holds: a frame that redoes the whole field asks for about 150.
 pub const MAX: usize = 256;
-/// `DMACON`, and `BLTPRI` with the bit that sets it.
-const DMACON: u32 = 0x00DF_F096;
+/// `BLTPRI` in `DMACON`, with the bit that sets it and without.
 const BLTPRI_ON: u16 = 0x8400;
 const BLTPRI_OFF: u16 = 0x0400;
 
@@ -102,7 +103,7 @@ impl Queue {
         }
         if self.nasty {
             // SAFETY: DMACON, writing only the BLTPRI bit.
-            unsafe { core::ptr::write_volatile(DMACON as *mut u16, BLTPRI_ON) };
+            unsafe { write16(DMACON, BLTPRI_ON) };
         }
         self.pending = true;
         // SAFETY: the node is ready and lives with the queue; [`Self::wait`] waits for the cleanup.
@@ -121,7 +122,7 @@ impl Queue {
         }
         if self.nasty {
             // SAFETY: as in `start`.
-            unsafe { core::ptr::write_volatile(DMACON as *mut u16, BLTPRI_OFF) };
+            unsafe { write16(DMACON, BLTPRI_OFF) };
         }
         self.pending = false;
         self.count = 0;

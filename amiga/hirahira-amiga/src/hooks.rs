@@ -16,16 +16,13 @@
 //! Here the places are searched in a list, word by word, without touching the memory: the search
 //! is tested on the Mac too.
 
+use crate::chipset::registers::{BPL1PTH, COP2LCH, COP2LCL};
+use crate::chipset::{self, Lines, Move, halves};
+
 /// The screen's planes.
 pub const PLANES: usize = 6;
 /// The words to write in a list: two per plane and two for the jump.
 pub const WRITES: usize = 2 * PLANES + 2;
-/// The `BPL1PTH` register; the plane pointers follow 4 bytes apart.
-const BPL1PTH: u16 = 0x0E0;
-/// The registers of the jump to the second list.
-const COP2LCH: u16 = 0x084;
-const COP2LCL: u16 = 0x086;
-
 /// The places of a system list, as indices of the value words.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Hooks {
@@ -54,52 +51,29 @@ impl Hooks {
         // The last value seen for each half of each pointer, and for COP2LCH.
         let mut last: [[Option<usize>; 2]; PLANES] = [[None; 2]; PLANES];
         let mut high_jump = None;
-        // The line of the last wait, and how many times the 8-bit counter has restarted from 0.
-        let (mut wait, mut line, mut first, mut final_line) = (0_u16, 0_u16, u16::MAX, 0_u16);
-        let mut found_at = |line: u16| {
-            first = first.min(line);
-            final_line = final_line.max(line);
-        };
-        for (at, &[code, value]) in words.as_chunks::<2>().0.iter().enumerate() {
-            if code == 0xFFFF && value == 0xFFFE {
-                break;
-            }
-            if code & 1 == 1 {
-                // A wait, or a conditional skip: only the line of the waits counts.
-                if value & 1 == 0 {
-                    let low = code >> 8;
-                    // After line 255 the counter restarts from 0.
-                    if low < wait {
-                        line += 0x100;
-                    }
-                    wait = low;
-                    line = line & !0xFF | low;
-                }
-                continue;
-            }
-            let register = code & 0x1FE;
-            let index = 2 * at + 1;
+        let mut lines = Lines::NONE;
+        for Move { line, at, register, value } in chipset::moves(words) {
             if register == COP2LCH {
-                high_jump = Some(index);
+                high_jump = Some(at);
             } else if register == COP2LCL {
                 if let Some(high) = high_jump {
                     let target = u32::from(words[high]) << 16 | u32::from(value);
                     if jump.is_none() && lists.contains(&target) {
-                        jump = Some([high, index]);
-                        found_at(line);
+                        jump = Some([high, at]);
+                        lines.add(line);
                     }
                 }
             } else if let Some(plane) = register.checked_sub(BPL1PTH).map(|offset| usize::from(offset / 4))
                 && plane < PLANES
             {
-                last[plane][usize::from(register & 2 != 0)] = Some(index);
+                last[plane][usize::from(register & 2 != 0)] = Some(at);
                 if let ([Some(high), Some(low)], None) = (last[plane], planes[plane]) {
                     let pointer = u32::from(words[high]) << 16 | u32::from(words[low]);
                     let offset = pointer.wrapping_sub(shown[plane]).cast_signed();
                     if offset.unsigned_abs() <= reach {
                         planes[plane] = Some([high, low]);
                         offsets[plane] = offset;
-                        found_at(line);
+                        lines.add(line);
                     }
                 }
             }
@@ -111,7 +85,7 @@ impl Hooks {
             planes: planes.map(Option::unwrap_or_default),
             offsets,
             jump: jump?,
-            lines: (first, final_line),
+            lines: (lines.0, lines.1),
         })
     }
 
@@ -120,18 +94,13 @@ impl Hooks {
     pub fn writes(&self, planes: &Planes, list: u32) -> [(usize, u16); WRITES] {
         let mut writes = [(0, 0); WRITES];
         for (plane, ((place, offset), base)) in self.planes.iter().zip(self.offsets).zip(planes).enumerate() {
-            let pointer = base.wrapping_add_signed(offset);
-            #[allow(clippy::cast_possible_truncation, reason = "the two halves of an address")]
-            {
-                writes[2 * plane] = (place[0], (pointer >> 16) as u16);
-                writes[2 * plane + 1] = (place[1], pointer as u16);
-            }
+            let [high, low] = halves(base.wrapping_add_signed(offset));
+            writes[2 * plane] = (place[0], high);
+            writes[2 * plane + 1] = (place[1], low);
         }
-        #[allow(clippy::cast_possible_truncation, reason = "the two halves of an address")]
-        {
-            writes[2 * PLANES] = (self.jump[0], (list >> 16) as u16);
-            writes[2 * PLANES + 1] = (self.jump[1], list as u16);
-        }
+        let [high, low] = halves(list);
+        writes[2 * PLANES] = (self.jump[0], high);
+        writes[2 * PLANES + 1] = (self.jump[1], low);
         writes
     }
 

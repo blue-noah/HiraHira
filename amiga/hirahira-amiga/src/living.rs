@@ -446,6 +446,7 @@ pub use machine::*;
 /// the writes into the copper lists.
 #[cfg(target_arch = "m68k")]
 mod machine {
+    use crate::chipset::beam;
     use core::ptr::{addr_of, addr_of_mut, read_volatile, write_volatile};
 
     use super::{Breath, Places, Rgb, TINTS};
@@ -548,23 +549,6 @@ mod machine {
         data: 0,
         code: hirahira_living_server,
     };
-
-    /// The beam line and its colour clock, from `VPOSR` and `VHPOSR`.
-    fn beam() -> (u16, u16) {
-        loop {
-            // SAFETY: VPOSR and VHPOSR can be read on any Amiga, without side effects.
-            let (high, low, again) = unsafe {
-                (
-                    read_volatile(0x00DF_F004 as *const u16),
-                    read_volatile(0x00DF_F006 as *const u16),
-                    read_volatile(0x00DF_F004 as *const u16),
-                )
-            };
-            if high & 1 == again & 1 {
-                return ((high & 1) << 8 | low >> 8, low & 0xFF);
-            }
-        }
-    }
 
     /// The colour clocks of a PAL line.
     const LINE: u32 = 227;
