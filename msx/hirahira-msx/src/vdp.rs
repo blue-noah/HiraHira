@@ -13,7 +13,7 @@ unsafe extern "C" {
     fn rom_out(address: u16, length: u16);
     /// Waits for the command engine and gives it the 15 bytes of R#32–R#46.
     fn command(registers: *const u8);
-    /// Writes `length` bytes to the sprites' attributes.
+    /// Writes `length` bytes to the sprites' hidden table, [`HIDDEN_TABLE`].
     fn sprites_out(attributes: *const u8, length: u16);
 }
 
@@ -136,14 +136,16 @@ impl Part {
 }
 
 /// SCREEN 8 with the extended palette and the sprites of mode 3, still off: page 0 shows, the
-/// sprites' attributes are at FA00h and their patterns at 20000h. The interrupts are off.
+/// sprites' attributes are at FA00h or at FE00h and their patterns at 20000h. The interrupts are off.
 pub fn screen(fifty: bool) {
+    // SAFETY: the interrupts are off.
+    unsafe { HIDDEN_TABLE = 0x7E };
     for (number, value) in [
         (20, 0x18), // SP3 and EPAL; first, because SP3 changes how the VRAM is laid out
         (0, 0x0E),  // G7
         (1, 0x02),  // the screen off
         (2, 0x1F),  // page 0
-        (5, 0xF7),  // the attributes at FA00h
+        (5, 0xF7),  // the attributes at FA00h: the other table is the hidden one
         (11, 0x01),
         (6, 2 << 5),                          // the patterns at 20000h
         (7, 0),                               // the border
@@ -162,9 +164,11 @@ pub fn screen(fifty: bool) {
 const JIFFY: *const u8 = 0xFC9E as *const u8;
 /// H.KEYI: five bytes of code that the BIOS calls at every interrupt, with all the registers saved.
 const KEYI: *mut [u8; 5] = 0xFD9A as *mut [u8; 5];
+/// H.TIMI: the same, at every frame of the machine's own VDP.
+const TIMI: *mut [u8; 5] = 0xFD9F as *mut [u8; 5];
 /// The count of the frames of a V9968 on a cartridge.
 static mut FRAMES: u8 = 0;
-/// What was in H.KEYI before [`serve`].
+/// What was in the hook before our routine.
 static mut NEXT: [u8; 5] = [0; 5];
 
 /// The frames shown, modulo 256, by the VDP the game is on.
@@ -174,17 +178,57 @@ pub fn frames() -> u8 {
     unsafe { count.read_volatile() }
 }
 
-/// Makes the frames of a V9968 on a cartridge count: the BIOS serves only the machine's own VDP.
+/// The high byte, with the bit that means a write, of the address of the table of sprites that does
+/// not show: `game.s` writes there. [`screen`] gives it its first value: the ROM starts with every
+/// static at zero, whatever is written here.
+#[unsafe(no_mangle)]
+pub static mut HIDDEN_TABLE: u8 = 0;
+/// Whether the hidden table is ready, to show from the next frame.
+static mut READY: bool = false;
+
+/// Shows the hidden table, if it is ready, between two frames: in the middle of the picture the
+/// sprites that move would show both where they were and where they are. An interrupt that comes
+/// late, when the picture has begun, leaves it to the next one.
+fn turn_between_frames() {
+    // S#2, bit 6: the beam is out of the picture, above or below.
+    // SAFETY: at an interrupt.
+    if unsafe { READY } && status(2) & 0x40 != 0 {
+        turn_tables();
+    }
+}
+
+/// Shows the hidden table, if it is ready.
+fn turn_tables() {
+    // SAFETY: at an interrupt, or with the interrupts off.
+    unsafe {
+        if READY {
+            READY = false;
+            register(5, if HIDDEN_TABLE == 0x7E { 0xFF } else { 0xF7 });
+            HIDDEN_TABLE ^= 0x7A ^ 0x7E;
+        }
+    }
+}
+
+/// Whether the last sprites given to [`sprites`] are on the screen.
+pub fn sprites_shown() -> bool {
+    // SAFETY: a byte that an interrupt changes.
+    unsafe { !core::ptr::addr_of!(READY).read_volatile() }
+}
+
+/// Serves the frames of the V9968: at each the new sprites show. On a cartridge its frames are
+/// counted too: the BIOS serves only the machine's own VDP.
 /// Once, before [`screen`], with the interrupts off. After it the code must be in pages 1 and 2
 /// whenever the interrupts are on.
 pub fn serve_frames() {
-    if port(0) == CARTRIDGE {
-        // SAFETY: the interrupts are off; JP to `serve`, which goes on with what was there. The
+    let (hook, routine): (_, extern "C" fn()) =
+        if port(0) == CARTRIDGE { (KEYI, serve) } else { (TIMI, serve_built_in) };
+    {
+        // SAFETY: the interrupts are off; JP to the routine, which goes on with what was there. The
         // address is written whole: taken apart into bytes, the toolchain gives the same byte twice.
         unsafe {
-            NEXT = KEYI.read();
-            KEYI.cast::<u8>().write(0xC3);
-            KEYI.cast::<u8>().add(1).cast::<extern "C" fn()>().write_unaligned(serve);
+            NEXT = hook.read();
+            hook.cast::<u8>().write(0xC3);
+            hook.cast::<u8>().add(1).cast::<extern "C" fn()>().write_unaligned(routine);
         }
     }
 }
@@ -195,13 +239,26 @@ extern "C" fn serve() {
         output(INTERRUPTS, FRAME);
         // SAFETY: written only here, and interrupts do not nest.
         unsafe { FRAMES = FRAMES.wrapping_add(1) };
+        turn_between_frames();
     }
-    // SAFETY: the five bytes that were in H.KEYI are a routine wherever they are.
+    go_on();
+}
+
+/// The frame of the V9968 built into the machine, from H.TIMI.
+extern "C" fn serve_built_in() {
+    turn_between_frames();
+    go_on();
+}
+
+/// Goes on with what was in the hook.
+fn go_on() {
+    // SAFETY: the five bytes that were in the hook are a routine wherever they are.
     unsafe { core::mem::transmute::<*const [u8; 5], extern "C" fn()>(core::ptr::addr_of!(NEXT))() };
 }
 
-/// The screen on, with its interrupt.
+/// The screen on, with its interrupt and the sprites given until now.
 pub fn show() {
+    turn_tables();
     register(1, 0x62);
 }
 
@@ -230,10 +287,16 @@ pub fn copy(from: (u16, u16), to: (u16, u16), size: (u16, u16), how: Copy) {
     unsafe { command(registers.as_ptr()) };
 }
 
-/// Shows `sprites`, 8 bytes each, ended by [`HIDE`].
+/// Shows `attributes`, 8 bytes a sprite, ended by [`HIDE`], from the next frame.
 pub fn sprites(attributes: &[u8]) {
-    // SAFETY: the slice's bytes; the table, 512 bytes, and its end are below the page's end.
-    unsafe { sprites_out(attributes.as_ptr(), attributes.len() as u16) };
+    let ready = core::ptr::addr_of_mut!(READY);
+    // SAFETY: the slice's bytes; the tables have 512 each. While it is not ready the interrupt leaves
+    // the hidden table alone.
+    unsafe {
+        ready.write_volatile(false);
+        sprites_out(attributes.as_ptr(), attributes.len() as u16);
+        ready.write_volatile(true);
+    }
 }
 
 /// The Y that hides its sprite and all those after it.

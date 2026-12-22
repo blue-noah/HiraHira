@@ -54,6 +54,13 @@ proc next_buttons {} {
     return [expr {$x & 0xFF}]
 }
 
+# The tables of sprites that began to show in the middle of the picture: what moves would show twice.
+set ::torn 0
+debug set_watchpoint write_mem [symbol _HIDDEN_TABLE] {} {
+    set line [machine_info ${::vdp}_msx_y_pos]
+    if {$::begun && $line >= 0 && $line < 212} { incr ::torn; puts stderr "tick $::ticks: sprites changed at line $line" }
+}
+
 set ::ticks 0
 set ::looks 0
 set ::cells_wrong 0
@@ -182,12 +189,18 @@ proc line {file name} {
         [expr {1e3 * [lindex $sorted end]}] $over $count]
 }
 
+# The end of the keys' run, once all is drawn and the command engine rests.
+proc finish_drawn {} {
+    if {[debug read "$::vdp status regs" 2] & 1 || [peek [symbol _UNDRAWN]]} { after time 0.002 finish_drawn } else { finish }
+}
+
 proc finish {} {
     set file [open build/game-$::run.txt w]
     set state [symbol _GAME_STATE]
     puts $file "$::run on [machine_info config_name]: $::state, $::ticks ticks in [format %.1f [expr {[machine_info time] - $::started}]] s"
     puts $file "score [long $state], pairs [long [expr {$state + 4}]], seasons [long [expr {$state + 8}]], field [join [field] {}]"
     puts $file "cells wrong on the screen: [expr {$::cells_wrong + [wrong_cells]}]; VRAM accesses too fast: $::too_fast"
+    puts $file "sprites changed inside the picture: $::torn"
     puts $file "looked at [expr {$::looks + 1}] times"
     line $file tick
     line $file frame
@@ -294,7 +307,7 @@ proc begin {} {
         # Left, held: to the first column; then down.
         after time 0.6 { shot start; hold left }
         after time 1.2 { let_go left; shot left; hold down }
-        after time 4 { let_go down; finish }
+        after time 4 { let_go down; finish_drawn }
     }
 }
 

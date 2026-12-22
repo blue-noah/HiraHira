@@ -117,7 +117,9 @@ game-check: game
 	$(SILENT) GAME=menu $(OPENMSX) -machine $(MACHINE) -carta $(GAME).rom -romtype ASCII16 -script tools/game.tcl & wait
 	@cat $(BUILD)/game-reference.txt $(BUILD)/game-keys.txt $(BUILD)/game-menu.txt
 	@grep -q "^$(REFERENCE)$$" $(BUILD)/game-reference.txt
-	@grep -c "^cells wrong on the screen: 0; VRAM accesses too fast: 0$$" $(BUILD)/game-reference.txt $(BUILD)/game-keys.txt
+	@for run in reference keys; do for line in "cells wrong on the screen: 0; VRAM accesses too fast: 0" \
+		"sprites changed inside the picture: 0"; do grep -qx "$$line" $(BUILD)/game-$$run.txt || \
+		{ echo "game-$$run.txt has not: $$line" >&2; exit 1; }; done; done
 	@grep -q "^menu on .*: 0 steps wrong; VRAM accesses too fast: 0$$" $(BUILD)/game-menu.txt
 
 game-check-88:
