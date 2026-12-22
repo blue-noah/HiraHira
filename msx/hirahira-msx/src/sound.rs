@@ -39,7 +39,7 @@ unsafe extern "C" {
 /// never across two banks.
 const CHUNK: usize = 32;
 /// The bytes of a tune in whole chunks.
-const TUNE_BYTES: usize = 416;
+const TUNE_BYTES: usize = 896;
 /// A beat without a note of the melody.
 const REST: u8 = 0xFF;
 /// The first of a season's cues for each event, and the last link of a chain with its own.
@@ -48,6 +48,13 @@ const LAND: u8 = 1;
 const FROST: u8 = 2;
 const BEGIN: u8 = 3;
 const LAST_LINK: u8 = 8;
+const SHIFT: u8 = 12;
+const GUST: u8 = 13;
+/// In a note's volume: with noise, and without its tone.
+const HISS: u8 = 0x40;
+const MUTE: u8 = 0x80;
+/// The PSG's mixer with the three tones and no noise; the ports as the joysticks need them.
+const TONES: u8 = 0xB8;
 /// The first of the OPLL's two channels for the melody.
 const MELODY: u8 = 6;
 /// The most ticks a frame plays: a longer pause is let go.
@@ -97,9 +104,9 @@ struct Tune {
     pad_psg: Envelope,
     chords: [[Pitch; 3]; 4],
     degrees: [Pitch; 14],
-    cues: [u8; 13],
-    notes: [Note; 40],
-    rest: [u8; 8],
+    cues: [u8; 15],
+    notes: [Note; 109],
+    rest: [u8; 3],
 }
 
 const _: () = assert!(size_of::<Tune>() == TUNE_BYTES && align_of::<Tune>() == 1);
@@ -137,6 +144,10 @@ struct State {
     /// The ticks before the melody's note is let go.
     held: Cell<u8>,
     voices: [Voice; 3],
+    /// The pair has shifted: it is heard when a frame has time left ([`spare`]).
+    shifted: Cell<bool>,
+    /// The PSG's mixer.
+    mixer: Cell<u8>,
     /// The channel of the next effect.
     next: Cell<u8>,
     /// The notes of the cue still to play, from the first to the one after the last, and the ticks
@@ -265,8 +276,7 @@ pub fn start(fifty: bool) {
         }
         opll(0x0E, 0); // no drums
     }
-    // The three tones, no noise; the ports as the joysticks need them.
-    psg(7, 0xB8);
+    mix(TONES);
     silence();
 }
 
@@ -322,9 +332,11 @@ pub fn mute(muted: bool) {
 pub fn hear(events: &Events) {
     for event in events.iter() {
         match event {
+            Event::PairShifted => state().shifted.set(true),
             Event::PairRotated => cue(TURN),
             Event::PairLocked => cue(LAND),
             Event::FrostDropped { .. } => cue(FROST),
+            Event::SeasonOver => cue(GUST),
             Event::Cleared { chain, .. } => cue(BEGIN + chain.clamp(1, LAST_LINK)),
             _ => {}
         }
@@ -375,8 +387,15 @@ pub fn frame() {
     state.until.set(state.until.get() - time);
 }
 
+/// The frame has time left: what could wait is heard. The pair moves in frames that have much else to
+/// do, and its shift is the most frequent of the effects.
+pub fn spare() {
+    if state().shifted.replace(false) {
+        cue(SHIFT);
+    }
+}
+
 /// Starts a cue. A note alone does not cut the phrase that is playing, if they share a channel.
-#[optimize(size)]
 #[inline(never)]
 fn cue(cue: u8) {
     let state = state();
@@ -416,30 +435,58 @@ fn go_on() {
 }
 
 /// Plays a note of a cue on the PSG.
-#[optimize(size)]
 #[inline(never)]
 fn play_note(note: u8) {
     let state = state();
     let note = &tune().notes[usize::from(note)];
     let channel = if state.opll.get() { state.next.get() } else { 2 };
     state.next.set(if channel == 2 { 0 } else { channel + 1 });
-    let envelope = Envelope { volume: note.volume, hold: 0, step: note.step };
-    strike(channel, note.period, i16::from_le_bytes(note.glide), envelope);
+    strike(channel, note.period, i16::from_le_bytes(note.glide), note.volume, note.step);
+    state.voices[usize::from(channel)].wait.set(note.step);
 }
 
 /// Starts a note on channel `channel` of the PSG.
-#[optimize(size)]
 #[inline(never)]
-fn strike(channel: u8, period: [u8; 2], glide: i16, envelope: Envelope) {
-    let voice = &state().voices[usize::from(channel)];
+fn strike(channel: u8, period: [u8; 2], glide: i16, volume: u8, step: u8) {
+    /// The bits of each channel in the mixer, for its tone and for the noise, off when they are set.
+    const BITS: [[u8; 2]; 3] = [[1, 8], [2, 16], [4, 32]];
+    let state = state();
+    let voice = &state.voices[usize::from(channel)];
+    let [no_tone, no_noise] = BITS[usize::from(channel)];
+    let mut mixer = state.mixer.get() & !no_tone | no_noise;
+    if volume >= HISS {
+        psg(6, period[0]); // its low five bits
+        mixer ^= no_noise;
+        if volume & MUTE != 0 {
+            mixer |= no_tone;
+        }
+    }
+    mix(mixer);
+    let volume = volume & 0x0F;
     let period = u16::from_le_bytes(period);
     voice.period.set(period);
     voice.glide.set(glide);
-    voice.volume.set(envelope.volume);
-    voice.wait.set(envelope.hold + envelope.step);
-    voice.step.set(envelope.step);
+    voice.volume.set(volume);
+    voice.step.set(step);
     tone(channel, period.wrapping_add_signed(glide));
-    psg(8 + channel, envelope.volume);
+    psg(8 + channel, volume);
+}
+
+/// Starts a note of the music on channel `channel` of the PSG.
+#[optimize(size)]
+#[inline(never)]
+fn play_psg(channel: u8, period: [u8; 2], envelope: Envelope) {
+    strike(channel, period, 0, envelope.volume, envelope.step);
+    state().voices[usize::from(channel)].wait.set(envelope.hold + envelope.step);
+}
+
+/// What each channel of the PSG plays: its tone, the noise, or both.
+#[optimize(size)]
+#[inline(never)]
+fn mix(mixer: u8) {
+    if state().mixer.replace(mixer) != mixer {
+        psg(7, mixer);
+    }
 }
 
 /// A tick of a note of the PSG: its glide and its volume.
@@ -492,7 +539,7 @@ fn play_beat() {
     } else {
         // Up and down the chord: its first note, the second, the third, the second.
         let pitch = &chord[usize::from(if at & 1 == 1 { 1 } else { at & 2 })];
-        strike(1, pitch.psg, 0, tune().pad_psg);
+        play_psg(1, pitch.psg, tune().pad_psg);
     }
     // SAFETY: written only above.
     let degree = unsafe { (*TAPE_PART.0.get())[usize::from(at)] };
@@ -507,7 +554,7 @@ fn play_beat() {
         press(MELODY + (old ^ 1), tune().melody, pitch.opll);
         state.held.set(tune().held);
     } else {
-        strike(0, pitch.psg, 0, tune().melody_psg);
+        play_psg(0, pitch.psg, tune().melody_psg);
     }
 }
 

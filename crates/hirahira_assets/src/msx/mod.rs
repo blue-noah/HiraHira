@@ -66,6 +66,8 @@ pub const TITLE: (&str, u16) = ("HiraHira", 16);
 pub const MACHINE: (&str, u16) = ("V9968 SCREEN 8", 10);
 /// The frosted bud in the Amiga's sheet, column and row; in ours it follows the blossoms.
 pub const FROST: (u32, u32) = (6, 3);
+/// The first of the six buds in the sheet, after the frosted one.
+pub const BUDS: usize = sheet::BLOSSOMS + 1;
 /// The digits of the score: their em, their cell, and the x and row of the first in the sheet.
 pub const DIGIT_EM: u16 = 16;
 pub const DIGIT: (usize, usize) = (8, 12);
@@ -189,6 +191,9 @@ pub fn assets(painting: &image::RgbImage, cells: &image::RgbaImage, season: Seas
         .map(|place| sprites::FRAME_ROWS.map(|row| sheet::cell(cells, AMIGA_CELL, (place, row))).to_vec())
         .collect();
     put(&mut page, sheet::BLOSSOMS * CELL, 0, &sheet::stamp(&frost, backing, &palette));
+    for (place, frames) in frames.iter().enumerate() {
+        put(&mut page, (BUDS + place) * CELL, 0, &sheet::stamp(&frames[0], backing, &palette));
+    }
     for digit in 0..10 {
         let stamp = sheet::text(&digit.to_string(), DIGIT_EM);
         let x = DIGITS_AT.0 + digit * DIGIT.0 + DIGIT.0.saturating_sub(stamp.width) / 2;
@@ -415,6 +420,7 @@ pub fn constants(seasons: &[Assets]) -> String {
         ("BEATS", sounds::BEATS),
         ("SEASONS", count),
         ("FADE_STEPS", FADE_STEPS),
+        ("BUDS", BUDS),
         ("FROST_TILE", sprites::FROST_TILE),
         ("FIRST_PETAL", sprites::FIRST_PETAL),
         ("FIRST_FRAME", sprites::FIRST_FRAME),

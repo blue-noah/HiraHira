@@ -396,7 +396,7 @@ The proof plays two PSG voices, 0.5 ms a frame in C.
 - The converter composes the music with the desktop's own composer, 512 beats a season, and turns the desktop's cues into notes: 4 KB of data for the four seasons. The ROM only reads them.
 - On the OPLL the chords have an instrument of ours, which rises in two seconds and fades slowly, on two sets of three channels that take turns; the melody has the guitar for the koto (spring and autumn), the flute (summer) and the vibraphone for the celesta (winter).
 - On the PSG alone the first channel has the melody, the second the chord's notes one a beat, the third the effects.
-- The effects are the turn, the landing, the frost, the season's chord and the eight links of a chain. The shift of the pair, the gust, winter's sleigh bells and the ambience are left out.
+- The effects are the turn, the landing, the frost, the season's chord and the eight links of a chain. The shift of the pair, and with the PSG's noise the gust and winter's sleigh bells, came later (#136). The ambience is left out.
 - One call a frame from the loop, `sound::frame`: 0.3 ms at 60 Hz, 0.4 at 50 Hz on average, 1.8 at most in 99 frames of 100. A new season's tune takes 8 ms, once. When the search of the groups holds the loop for several frames a note may start late; the tempo makes up for it.
 - `make -C msx sound-check` records both and compares every note and the tempo with the desktop's music.
 

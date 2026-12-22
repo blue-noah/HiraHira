@@ -436,8 +436,10 @@ impl Screen {
         if let Some(&place) = NEXT.get(self.next) {
             let pair = &game.next_pairs()[self.next / 2];
             let blossom = if self.next % 2 == 0 { pair.satellite } else { pair.pivot };
+            // The first pair open, the second in bud.
+            let first = if self.next < 2 { 0 } else { assets::BUDS as u8 };
             clean(place, (CELL, CELL));
-            draw_tile(1 + blossom.index(), place);
+            draw_tile(1 + first + blossom.index(), place);
             self.next += 1;
         } else if self.score != game.score() {
             self.score = game.score();
