@@ -1,0 +1,29 @@
+# The site's words about the seasons, keyed by their file names in game.json.
+
+[spring]
+kanji = "春"
+reading = "haru"
+span = "From the first forsythia of March to the long wisteria of May."
+caption = "Cherry blossom, wisteria and birdsong."
+picture = "HiraHira in spring, with cherry trees and a stone lantern."
+
+[summer]
+kanji = "夏"
+reading = "natsu"
+span = "From the rainy season of June to the heat of August."
+caption = "Lotus, hydrangea and the hum of cicadas."
+picture = "HiraHira in summer, with green trees and a pond."
+
+[autumn]
+kanji = "秋"
+reading = "aki"
+span = "From the bush clover and spider lilies of September to the late blooms of November."
+caption = "Chrysanthemum, cosmos and crickets at dusk."
+picture = "HiraHira in autumn, with red maples."
+
+[winter]
+kanji = "冬"
+reading = "fuyu"
+span = "Few flowers open between December and February, so winter mixes late-winter blooms with two seasonal treasures of the garden."
+caption = "Plum, narcissus and wind over the snow."
+picture = "HiraHira in winter, with snow on the garden."

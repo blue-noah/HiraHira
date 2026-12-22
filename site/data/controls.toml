@@ -1,0 +1,113 @@
+# The controls in the site's words. The keys are not here: `actions` names the game's actions, and
+# game.json has the keys of each. `ways` takes single keys instead: each way is a list of an action and
+# which of its keys, 0 for left or up, 1 for right or down.
+# `hint` is the word on the game page, `icon` the drawing of the gesture in a 16 x 16 box.
+
+[[pond]]
+action = "Choose a petal"
+actions = ["choose_row", "change_value"]
+mouse = "Point at it"
+hint = "choose"
+
+[[pond]]
+action = "Take the chosen petal: Play, Settings, Scores or Quit"
+actions = ["confirm"]
+mouse = "Click it"
+touch = "Tap it"
+hint = "confirm"
+
+[[pond]]
+action = "In the scores, turn to the table for fewer or more blossoms"
+actions = ["change_value"]
+mouse = "Click the ‹ ›"
+touch = "Tap them, or swipe sideways"
+
+[[pond]]
+action = "Back from the settings or the scores to the pond"
+actions = ["back"]
+
+[[game]]
+action = "Move left / right"
+actions = ["move"]
+touch = "Drag sideways: one column for each cell your finger travels"
+hint = "move"
+icon = '<path d="M2 8h12M5 5 2 8l3 3M11 5l3 3-3 3"/>'
+
+[[game]]
+action = "Rotate clockwise"
+actions = ["rotate_clockwise"]
+touch = "Tap anywhere"
+hint = "rotate"
+icon = '<circle cx="8" cy="8" r="3"/>'
+
+[[game]]
+action = "Rotate anticlockwise"
+actions = ["rotate_counter_clockwise"]
+touch = "Tap with two fingers"
+hint = "rotate back"
+icon = '<circle cx="5" cy="8" r="2.4"/><circle cx="11" cy="8" r="2.4"/>'
+
+[[game]]
+action = "Drop faster"
+actions = ["soft_drop"]
+touch = "Drag down and hold"
+hint = "drop faster"
+icon = '<path d="M8 2v12M5 11l3 3 3-3"/>'
+
+[[game]]
+action = "Open the menu, or go back to the game"
+actions = ["open_menu"]
+touch = "Touch and hold still for a moment"
+hint = "menu"
+icon = '<circle cx="8" cy="8" r="2"/><circle cx="8" cy="8" r="5.5" stroke-dasharray="2 2"/>'
+
+[[game]]
+action = "Pause and resume: the garden fades to grey and keeps breathing"
+actions = ["pause"]
+touch = "Pauses by itself when you leave the page; tap to resume"
+hint = "pause"
+
+[[game]]
+action = "When a season enters the high scores, change the letter of your initials"
+actions = ["choose_row"]
+touch = "Swipe up or down"
+
+[[game]]
+action = "Go on to the next letter, or back; Enter on the third writes them, and Enter again plays on"
+ways = [
+  [["change_value", 1], ["confirm", 0]],
+  [["change_value", 0], ["back", 0]],
+]
+mouse = "Click to go on"
+touch = "Tap to go on"
+
+[[everywhere]]
+action = "Sound on / off"
+actions = ["sound"]
+hint = "sound"
+
+[[everywhere]]
+action = "Quit: a small scroll asks first, Y or Enter to leave, N or Esc to stay; you come back to the landing page"
+actions = ["quit"]
+hint = "quit"
+
+[[menu]]
+action = "Choose a row"
+actions = ["choose_row"]
+mouse = "Point at it"
+
+[[menu]]
+action = "Change its value"
+actions = ["change_value"]
+mouse = "Click what you want"
+touch = "Tap what you want, or the ‹ › beside a value"
+
+[[menu]]
+action = "Play, from the Play row; switch Ambience or Sound"
+actions = ["confirm"]
+mouse = "Click it"
+touch = "Tap it"
+
+[[menu]]
+action = "Go back to the game, or to the pond"
+actions = ["back"]

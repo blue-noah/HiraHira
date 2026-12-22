@@ -1,0 +1,100 @@
+{% set game = load_data(path="data/game.json") -%}
+{% set controls = load_data(path="data/controls.toml") -%}
+{% set keys = game.keys.web -%}
+{% set gestures = [one for one in controls.game if one.icon] -%}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Play HiraHira</title>
+  <meta name="description" content="Play HiraHira, a calm falling-blossom puzzle game, right in your browser.">
+  <meta name="robots" content="noindex, follow">
+  <link rel="canonical" href="https://hirahira.keepcalm.fun/">
+  <link rel="icon" href="/favicon.ico" sizes="32x32">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+  <link rel="manifest" href="/site.webmanifest">
+{% include "view-transition.html" %}
+  <style>
+{{ <styles names={["tokens", "play"]}/> }}
+  </style>
+</head>
+<body>
+  <a id="home" href="/">← HiraHira</a>
+  <div id="hint" class="hint">Pond: {{ <hint controls={controls.pond} keys={keys}/> }} · Game: {{ <hint controls={controls.game} keys={keys}/> }} · {{ <hint controls={controls.everywhere} keys={keys}/> }}</div>
+  <div id="gestures" class="hint" aria-label="{% for control in gestures %}{{ control.hint }}: {{ control.touch }}{% if not loop.last %}; {% endif %}{% endfor %}">
+{% for control in gestures %}    <span><svg viewBox="0 0 16 16" aria-hidden="true">{{ control.icon | safe }}</svg>{{ control.hint }}</span>{% if not loop.last %}
+{% endif %}{% endfor %}
+  </div>
+  <main id="unsupported" hidden>
+    <article>
+      <p class="kana" lang="ja">ひらひら</p>
+      <h1 id="unsupported-title">This garden needs WebGPU</h1>
+      <p id="unsupported-text">HiraHira paints its blossoms with WebGPU, and this browser does not offer it.
+        Open the game in Chrome or Edge, in Safari 26 or later, or in Firefox where WebGPU is turned on.</p>
+      <p class="ways"><a href="/status">See what this browser is missing</a> <a class="quiet" href="/">Back to HiraHira</a></p>
+    </article>
+  </main>
+  <script type="module">
+    // Without WebGPU the game does not start (ADR 0023): the page says so instead of staying empty.
+    function unsupported(reason, title, text) {
+      console.warn(`HiraHira: ${reason}`);
+      document.querySelectorAll("canvas, .hint, #home").forEach(element => element.remove());
+      if (title) document.getElementById("unsupported-title").textContent = title;
+      if (text) document.getElementById("unsupported-text").textContent = text;
+      document.getElementById("unsupported").hidden = false;
+    }
+
+    // A WebGPU adapter, or the reason there is none. Only its vendor and architecture go into the
+    // anonymous statistics (ADR 0034).
+    let gpuInfo = null;
+    async function missingWebGpu() {
+      if (!navigator.gpu) return "WebGPU is not available in this browser";
+      try {
+        const adapter = await navigator.gpu.requestAdapter({ powerPreference: "low-power" });
+        gpuInfo = adapter?.info ?? null;
+        return adapter ? null : "WebGPU offers no GPU adapter";
+      } catch (error) {
+        return `WebGPU adapter request failed: ${error}`;
+      }
+    }
+
+    // The GPU can go missing inside the game too: the wasm says so with the hirahira-halt event.
+    addEventListener("hirahira-halt", event => unsupported(event.detail));
+
+    // On iPhone and iPad every browser draws with Safari's engine, so "open it in Chrome" does not
+    // help there: WebGPU comes with iOS and iPadOS 26. An iPad asking for the desktop site says
+    // Macintosh, and only its touch screen tells it apart.
+    const appleMobile = /iPhone|iPad|iPod/.test(navigator.userAgent)
+      || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+
+    const missing = await missingWebGpu();
+    if (missing && appleMobile) {
+      unsupported(missing, "This garden needs WebGPU", "HiraHira paints its blossoms with WebGPU. On iPhone and "
+        + "iPad every browser uses Safari's engine, which offers WebGPU from iOS and iPadOS 26: update in Settings › "
+        + "General › Software Update, then open the game again in Safari.");
+    } else if (missing) {
+      unsupported(missing);
+    } else {
+      // One anonymous note per game, and none with Do Not Track or Global Privacy Control (ADR
+      // 0034): without the script the game plays all the same.
+      try {
+        (await import("{{ <address path="stats.js"/> }}")).watchGames(window, gpuInfo);
+      } catch (error) {
+        console.warn(`HiraHira: no statistics: ${error}`);
+      }
+      try {
+        // The game's code is fetched only when it can run: without WebGPU nothing is downloaded.
+        const { default: init } = await import("./hirahira.js");
+        await init();
+        // The canvas created by the game receives the keys at once.
+        document.querySelector("canvas")?.focus();
+        setTimeout(() => document.querySelectorAll(".hint").forEach(hint => hint.style.opacity = 0), 9000);
+      } catch (error) {
+        unsupported(error, "The garden could not open", "HiraHira could not load. Check your connection and reload the page.");
+      }
+    }
+  </script>
+</body>
+</html>

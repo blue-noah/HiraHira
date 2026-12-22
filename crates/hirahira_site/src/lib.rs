@@ -23,20 +23,17 @@ pub mod controls;
 pub mod notes;
 pub mod pages;
 pub mod status;
-pub mod svg;
 pub mod text;
 
 use std::fmt;
 use std::path::{Path, PathBuf};
 
+use hirahira_assets::site::{BLOSSOM_SIZE, svg};
 use pages::Addresses;
 
 /// The folder whose files all come from the generator: a file in it that the generator does not
 /// write is left over, and goes.
 pub const OWNED: &str = "img/flowers";
-
-/// The size the blossoms' SVGs declare, in pixels.
-const BLOSSOM_SIZE: u16 = 240;
 
 /// A file of the site: its path, relative to the site's folder, and its content.
 #[derive(Clone, Debug, PartialEq, Eq)]

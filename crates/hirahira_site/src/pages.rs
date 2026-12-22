@@ -5,9 +5,11 @@ use hirahira_game::stats;
 use hirahira_game::{Choice, Pace, Row, Settings};
 use hirahira_garden::{ARENAS, Family, Flower, JAPANESE_GARDEN, SeasonSet};
 
+use hirahira_assets::site::slug;
+
 use crate::controls::{self, Control, EVERYWHERE, GAME, MENU, POND};
 use crate::notes;
-use crate::text::{capitalised, escape, fill, slug, species, words};
+use crate::text::{capitalised, escape, fill, species, words};
 
 /// The addresses of the files the pages link to, each with the fingerprint of its content.
 pub trait Addresses {

@@ -17,6 +17,7 @@ The design is in the design document; the architectural decisions in [`docs/adr`
 | `crates/hirahira` | the app for macOS and the browser with winit: composition root, keyboard, mouse, touches, platforms |
 | `crates/hirahira_assets` | the tool that prepares the backgrounds, and the assets of the Amiga and of the MSX proof of concept |
 | `crates/hirahira_site` | the generator of the website's pages and blossom pictures, from the game's own data |
+| `site/` | the same website as a Zola project, which will replace the generator (issue #98) |
 | `web/site` | the website: the generated pages, fonts and images (plan `docs/plans/site.md`) |
 | `web/smoke` | the website's smoke test in Chromium, with Playwright |
 | `web/cloudflare` | the `hirahira` Cloudflare Pages project: `wrangler.toml` and the Pages Function of the anonymous statistics (ADR 0034) |

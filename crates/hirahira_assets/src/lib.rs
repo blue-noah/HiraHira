@@ -8,9 +8,12 @@
 //! And the assets of the MSX2++ proof of concept on the V9968: the painting on SCREEN 8 with the
 //! extended palette, the blossoms and the texts for the command engine, the sprites of mode 3
 //! and the measures of the colours ([`msx`]).
+//!
+//! And what the website needs from the game: its data and the blossoms as SVG ([`site`]).
 
 pub mod amiga;
 pub mod msx;
+pub mod site;
 
 use std::fmt;
 use std::path::{Path, PathBuf};
