@@ -397,7 +397,7 @@ mod tests {
 
     /// The pair is born in its column and, left alone, comes back to the grid: turned or
     /// shifted, the springs come to rest. On the Amiga this was not so because of an m68k backend
-    /// bug (`amiga/llvm-patches`, patch 0007): the angle read from the previous pair was
+    /// bug (blue-noah/llvm-m68k-builds, patch 0007): the angle read from the previous pair was
     /// 256 << 16.
     #[test]
     fn a_pair_left_alone_rests_on_the_grid_after_turns_and_shifts() {

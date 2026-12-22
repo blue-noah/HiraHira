@@ -4,7 +4,7 @@ The errors in LLVM's m68k backend found while porting HiraHira to the Amiga 1200
 
 **For now no issue and no PR is opened**, neither towards LLVM nor towards Rust: it is the user's decision, and it holds until they say to go ahead.
 
-The technical details, the minimal cases and the way to build `llc` are in `amiga/llvm-patches/README.md`. This file keeps the list and the status of the contribution.
+The technical details, the minimal cases and the way to build `llc` are in [blue-noah/llvm-m68k-builds](https://github.com/blue-noah/llvm-m68k-builds), public since 22 December 2026. This file keeps the list and the status of the contribution.
 
 ## The base
 
