@@ -29,3 +29,7 @@ debug = false
 panic = "abort"
 
 [workspace]
+
+# The Z80 of the MSX, which only rust-z80 knows (msx/tools/rust-z80.sh).
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(target_arch, values("z80"))'] }
