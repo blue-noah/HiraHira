@@ -59,7 +59,7 @@ fn the_msx_command_writes_the_data_banks_the_header_the_expected_screen_and_the_
     assert_eq!(data.len() % BANK, 0);
     let sprites = WIDTH * (HEIGHT + SHEET_ROWS);
     assert_eq!(sprites, 4 * BANK, "the painting and the sheet fill four banks");
-    assert_eq!(data.len(), 5 * BANK, "the sprites and the palettes are in the fifth");
+    assert_eq!(data.len(), 5 * BANK, "the sprites, the palettes and the menu are in the fifth");
     let frost = data[WIDTH * (HEIGHT + 8) + 6 * 16 + 8];
     let digit = &data[WIDTH * (HEIGHT + 16)..][128..208];
     assert!(frost != 0 && digit.iter().all(|&byte| byte < 3), "the frosted bud, the digits in ink");
@@ -89,6 +89,8 @@ fn the_msx_command_writes_the_data_banks_the_header_the_expected_screen_and_the_
         "SPRITES: Part = Part { bank: 6, address: 32768, length: 2048 };",
         "PALETTE: Part = Part { bank: 6, address: 34816, length: 432 };",
         "SPRITE_PALETTE: Part = Part { bank: 6, address: 35328, length: 336 };",
+        "MENU: Part = Part { bank: 6, address: 35840, length: 9728 };",
+        "PLAY: Text = Text { x: 0, y: 212, width: ",
         "FIELD_X: u16 = 32;",
     ] {
         assert!(constants.contains(line), "{line} is not in assets.rs: {constants}");

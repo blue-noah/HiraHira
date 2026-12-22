@@ -10,7 +10,8 @@
 //! - `data.bin`: the ROM's data banks, from bank 1 of the ASCII16 `MegaROM`, 16 KB each: the
 //!   painting with the kakejiku and the ema, 256 × 212 bytes for page 0 of the VRAM ([`scene`]),
 //!   then the sheet, 256 × 44 bytes for the last rows of page 1, with the blossoms, the frosted
-//!   bud, the texts and the digits; then the sprites' patterns and the palettes, for the game;
+//!   bud, the texts and the digits; then the sprites' patterns, the palettes and the menu's texts
+//!   ([`menu`]), for the game;
 //! - `assets.rs`: for the game in Rust, where each thing is and the layout ([`constants`]);
 //! - `assets.h`: for the C code, where each thing is, the layout, the palettes, the sprites'
 //!   patterns ([`header`]);
@@ -27,6 +28,7 @@
 
 pub mod epal;
 pub mod measure;
+pub mod menu;
 pub mod scene;
 pub mod sheet;
 pub mod sprites;
@@ -120,6 +122,8 @@ pub struct Assets {
     pub start: Stamp,
     /// The sprites of mode 3.
     pub sprites: Sprites,
+    /// The texts of the menu.
+    pub menu: menu::Menu,
     /// The colours the palette is chosen for: the painting's, and the blossoms'
     /// [`BLOSSOM_WEIGHT`] times.
     pub colours: Vec<Lab>,
@@ -196,6 +200,7 @@ pub fn assets(painting: &image::RgbImage, cells: &image::RgbaImage, season: Seas
         painting: epal::encode(&screen, WIDTH, &palette, DITHER),
         sheet: page,
         sprites: sprites::sprites(&blossoms, backing),
+        menu: menu::menu(),
         reference: screen,
         cells: blossoms,
         palette,
@@ -314,13 +319,14 @@ pub fn quality(assets: &Assets) -> String {
 /// The parts of the data, by their names in `assets.rs`: the proof takes only the first two from
 /// the banks.
 #[must_use]
-pub fn parts(assets: &Assets) -> [(&'static str, Vec<u8>); 5] {
+pub fn parts(assets: &Assets) -> [(&'static str, Vec<u8>); 6] {
     [
         ("PAINTING", assets.painting.clone()),
         ("SHEET", assets.sheet.clone()),
         ("SPRITES", assets.sprites.sheet.clone()),
         ("PALETTE", assets.palette.concat()),
         ("SPRITE_PALETTE", assets.sprites.palette.concat()),
+        ("MENU", assets.menu.sheet.clone()),
     ]
 }
 
@@ -381,6 +387,7 @@ pub fn constants(assets: &Assets) -> String {
     ] {
         let _ = writeln!(text, "pub const {name}: u16 = {value};");
     }
+    text.push_str(&menu::constants(&assets.menu));
     text
 }
 
