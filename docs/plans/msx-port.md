@@ -327,6 +327,9 @@ It needs Xcode's tools and Homebrew's SDL2, SDL2_ttf, Tcl/Tk, libpng, FreeType, 
   - **The time.** The BIOS's interrupt counts the frames; the loop plays 60 ticks a second, 6 every 5 frames at 50 Hz. The time over 4 frames is let go: only the longest searches for groups take so much, with nothing moving.
   - **The check.** `make -C msx game-check` plays the reference game through the ROM's controls: score 1840, 455 pairs, 20 seasons and the field are the Mac's, and all 72 cells in the VRAM are right, at 60 and 50 Hz. The 333 s of the game take 335.
   - **The work of a frame,** in that game: 11.6 ms on average, 6.5 ms the median; 22% pass a frame, nearly all while the blossoms settle or go.
+- **In CI** (22 December 2026) the `msx` job plays `core-check` and `game-check`, at 60 and 50 Hz, on Linux without a screen (`xvfb`), with the same times as on the Mac. It runs when `msx/`, the core, the converter or its images change.
+  - **The tools are built from source once** and kept in the Actions cache: openMSX in 12 minutes (7 MB), the Rust for the Z80 in 66 (223 MB). GitHub drops a cache after 7 days without use, or when all of them pass 10 GB; the next run then builds it again.
+  - **openMSX is never published,** as a file of the repository or an artifact: it is GPL-2.0.
 - **The toolchain is pinned** in `msx/tools/rust-z80.sh`: rust-z80 `09f8570`, and the runtime of llvm-z80 23.1.7. Every update must pass `make -C msx core-check`.
 - **SDCC 4.6.0** (`brew install sdcc`) compiles C11 for the Z80. Since 4.2 it passes arguments in registers (`__sdcccall(1)`): the first 8-bit argument in A, 16-bit in HL, the second in L or DE, the result in A or DE. Its assembler, `sdasz80`, links with the C.
 - **Its code is slow.** The petals' step in C took two to three times as long as in assembler. So:
