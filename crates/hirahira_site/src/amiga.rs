@@ -9,6 +9,7 @@
 //! (`--disks`), the download table carries their sizes and the checksums of that file. The
 //! committed pages, written without them, point to that file instead.
 
+use hirahira_controls::Platform;
 use hirahira_core::{COLUMNS, Rules, VISIBLE_ROWS};
 use hirahira_garden::{JAPANESE_GARDEN, SeasonSet};
 
@@ -208,7 +209,7 @@ fn control_rows() -> String {
             format!(
                 "            <tr><th scope=\"row\">{}</th><td>{}</td><td>{}</td></tr>",
                 escape(control.action),
-                ways_html(control.keys),
+                ways_html(control.keys, Platform::Amiga),
                 control.joystick
             )
         })

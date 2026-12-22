@@ -3,6 +3,7 @@
 //! The keys are the Amiga's: the arrows, X and Z to rotate, S also to drop. The space bar and up
 //! rotate clockwise too. On the joystick the first button rotates clockwise, the second the other way.
 
+use hirahira_controls::{Action, Platform, ways};
 use hirahira_core::Buttons;
 
 unsafe extern "C" {
@@ -20,14 +21,37 @@ const CLOCKWISE: u8 = Buttons::ROTATE_CLOCKWISE.bits();
 const COUNTER_CLOCKWISE: u8 = Buttons::ROTATE_COUNTER_CLOCKWISE.bits();
 const DROP: u8 = Buttons::SOFT_DROP.bits();
 
-/// The rows of the matrix that count, and what their keys do. The letters are where the
-/// international keyboard has them.
-const KEYS: [(u8, [u8; 8]); 2] = [
-    // S, T, U, V, W, X, Y, Z
-    (5, [DROP, 0, 0, 0, 0, CLOCKWISE, 0, COUNTER_CLOCKWISE]),
-    // Space, Home, Ins, Del, left, up, down, right
-    (8, [CLOCKWISE, 0, 0, 0, LEFT, CLOCKWISE, DROP, RIGHT]),
-];
+/// What the keys of a row do, from `hirahira_controls`; made at compile time.
+const fn row(row: u8) -> (u8, [u8; 8]) {
+    const ACTIONS: [(Action, usize, u8); 5] = [
+        (Action::Move, 0, LEFT),
+        (Action::Move, 1, RIGHT),
+        (Action::RotateClockwise, 0, CLOCKWISE),
+        (Action::RotateCounterClockwise, 0, COUNTER_CLOCKWISE),
+        (Action::SoftDrop, 0, DROP),
+    ];
+    let mut meanings = [0; 8];
+    let mut index = 0;
+    while index < ACTIONS.len() {
+        let (action, place, button) = ACTIONS[index];
+        let ways = ways(Platform::Msx, action);
+        let mut way = 0;
+        while way < ways.len() {
+            let (on, bit) = ways[way][place].msx().expect("a key of the MSX");
+            assert!(on == 5 || on == 8, "a row that KEYS does not read");
+            if on == row {
+                meanings[bit as usize] = button;
+            }
+            way += 1;
+        }
+        index += 1;
+    }
+    (row, meanings)
+}
+
+/// The rows of the matrix that count, S to Z and the space bar with the arrows, and what their
+/// keys do.
+const KEYS: [(u8, [u8; 8]); 2] = [row(5), row(8)];
 /// What the bits of the joystick do; up does nothing, not to rotate while moving.
 const JOYSTICK: [u8; 6] = [0, DROP, LEFT, RIGHT, CLOCKWISE, COUNTER_CLOCKWISE];
 

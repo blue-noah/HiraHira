@@ -10,6 +10,7 @@ The design is in the design document; the architectural decisions in [`docs/adr`
 | --- | --- |
 | `crates/hirahira_core` | the rules: deterministic, `no_std`, without dependencies or allocations |
 | `crates/hirahira_garden` | the flower catalogue: arenas, seasons, flowers and their rigs, with the legibility rules as tests; `no_std` |
+| `crates/hirahira_controls` | the keys: one table for every platform, read by the games and by the website; `no_std`, without dependencies |
 | `crates/hirahira_game` | the application: session at 60 ticks per second, scene, animations and touch gesture recognition |
 | `crates/hirahira_render` | drawing with wgpu: layout, petal poses and rig ghosts, tessellator, brushstrokes, backgrounds that arrive later and QOI decoding for macOS |
 | `crates/hirahira_audio` | the audio: generative music and synthesised effects, output with cpal |
@@ -73,7 +74,7 @@ The `web` profile optimises for size (`opt-level = "z"`). The wasm weighs about 
 
 The website in `web/site` is plain HTML and CSS, with a few lines of script, and no framework or bundler. The plan with its measurable requirements is in [`docs/plans/site.md`](docs/plans/site.md).
 
-- **Written from the game's data.** The blossoms, their names, species and colours, the seasons, the menu and the title screen come from the same crates the game uses, and the blossom pictures are drawn as SVG from their rigs. `crates/hirahira_site` writes the pages from the templates in `crates/hirahira_site/templates`, and `make site-check` fails in CI when the committed pages differ from what it writes, so the site cannot drift away from the game. The site's own words, kanji, flowering months and descriptions, are keyed by the catalogue and its tests check that they cover it exactly; the controls are described in one place, checked against the keyboard code.
+- **Written from the game's data.** The blossoms, their names, species and colours, the seasons, the menu and the title screen come from the same crates the game uses, and the blossom pictures are drawn as SVG from their rigs. `crates/hirahira_site` writes the pages from the templates in `crates/hirahira_site/templates`, and `make site-check` fails in CI when the committed pages differ from what it writes, so the site cannot drift away from the game. The site's own words, kanji, flowering months and descriptions, are keyed by the catalogue and its tests check that they cover it exactly; the keys come from `crates/hirahira_controls`, the table the games read.
 - **The platform instead of libraries.** The phone menu and the blossom cards are native popovers; pages change with cross-document view transitions; entrance animations are scroll-driven; layout uses cascade layers, nesting and container queries. Each is a progressive enhancement, and nothing moves when the system asks for reduced motion.
 - **Accessible first.** A skip link, a visible focus ring, landmarks, one heading per level, AA contrast with colours defined in oklch, and every control reachable with the keyboard.
 - **Light.** One self-hosted font, EB Garamond Regular, subset to Latin for the headings; images in WebP and SVG, sized for phones and screens; files whose address carries their fingerprint are cached for a year. Without WebGPU, `/play` downloads none of the game's code.

@@ -10,6 +10,7 @@ publish = false
 rust-version = "1.97.1"
 
 [workspace.dependencies]
+hirahira_controls = { path = "crates/hirahira_controls" }
 hirahira_core = { path = "crates/hirahira_core" }
 hirahira_garden = { path = "crates/hirahira_garden" }
 hirahira_game = { path = "crates/hirahira_game" }

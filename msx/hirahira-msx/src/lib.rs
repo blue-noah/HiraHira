@@ -75,7 +75,7 @@ fn write(text: &[u8]) {
 #[unsafe(no_mangle)]
 pub extern "C" fn main() -> ! {
     on_panic(|| note(marks::PANIC));
-    let v9968 = vdp::unlock();
+    let v9968 = vdp::find();
     #[cfg(not(feature = "core-check"))]
     if v9968 {
         play::run();

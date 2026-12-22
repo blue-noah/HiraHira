@@ -22,7 +22,12 @@ set run $::env(GAME)
 set too_fast_vram_access real
 set ::too_fast 0
 proc too_fast_access {args} { incr ::too_fast }
-set too_fast_vram_access_callback too_fast_access
+# The V9968 is the machine's VDP, or a second one on a cartridge (-ext HRA_V9968).
+set vdp [expr {"V9968 VRAM" in [debug list] ? "V9968" : "VDP"}]
+set vram [expr {$vdp eq "V9968" ? "V9968 VRAM" : "VRAM"}]
+# The screenshots show the cartridge's picture; it can be chosen only once the machine runs.
+if {$vdp eq "V9968"} { after time 1 { catch { set ::videosource V9968 } } }
+set $vdp.too_fast_vram_access_callback too_fast_access
 
 set channel [open build/hirahira-game.map]
 set ::map [read $channel]
@@ -101,7 +106,7 @@ if {$run eq "reference"} {
 proc cell {x y} {
     set bytes {}
     for {set row 0} {$row < 16} {incr row} {
-        append bytes [debug read_block VRAM [expr {($y + $row) * 256 + $x}] 16]
+        append bytes [debug read_block $::vram [expr {($y + $row) * 256 + $x}] 16]
     }
     binary scan $bytes cu* list
     return $list

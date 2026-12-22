@@ -1,5 +1,6 @@
 //! Time and controls: 6 ticks every 5 frames, the keys and the joystick as the core's buttons.
 
+use hirahira_controls::{Action, Platform, ways};
 use hirahira_core::Buttons;
 
 /// The core advances at 60 ticks a second and the PAL screen at 50 frames: one per frame and two
@@ -53,31 +54,42 @@ impl Frames {
     }
 }
 
-/// A key of the Amiga keyboard, by raw code.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Key {
-    Left,
-    Right,
-    Clockwise,
-    CounterClockwise,
-    Drop,
-    Quit,
+/// The raw codes of an action as bits, one per code; `place` is the direction, 0 for left. The
+/// keys are in `hirahira_controls`, the same table as the desktop's and the website's. Always
+/// called at compile time.
+#[must_use]
+pub const fn codes(action: Action, place: usize) -> u128 {
+    let ways = ways(Platform::Amiga, action);
+    let mut mask = 0;
+    let mut way = 0;
+    while way < ways.len() {
+        mask |= 1 << ways[way][place].amiga();
+        way += 1;
+    }
+    mask
 }
 
-/// The key of a raw code, without the release bit.
-const fn key(code: u8) -> Option<Key> {
-    match code {
-        // Not A and D: D belongs to the debug layer. S stays, without its partners; W and Q no
-        // longer rotate, as on the desktop.
-        0x4F => Some(Key::Left),             // ←
-        0x4E => Some(Key::Right),            // →
-        0x4C | 0x32 => Some(Key::Clockwise), // ↑ and X
-        0x31 => Some(Key::CounterClockwise), // Z
-        0x4D | 0x21 => Some(Key::Drop),      // ↓ and S
-        0x45 => Some(Key::Quit),             // Esc
-        _ => None,
-    }
+/// The raw code of an action with one key.
+///
+/// # Panics
+///
+/// With no key or more: an error of the compiler, as it is called at compile time.
+#[must_use]
+#[allow(clippy::cast_possible_truncation, reason = "a code is under 128")]
+pub const fn code(action: Action) -> u16 {
+    let codes = codes(action, 0);
+    assert!(codes.is_power_of_two(), "the action has one key");
+    codes.ilog2() as u16
 }
+
+const LEFT: u128 = codes(Action::Move, 0);
+const RIGHT: u128 = codes(Action::Move, 1);
+const CLOCKWISE: u128 = codes(Action::RotateClockwise, 0);
+const COUNTER_CLOCKWISE: u128 = codes(Action::RotateCounterClockwise, 0);
+const DROP: u128 = codes(Action::SoftDrop, 0);
+const QUIT: u128 = codes(Action::QuitAtOnce, 0);
+/// The keys the game follows.
+const KEYS: u128 = LEFT | RIGHT | CLOCKWISE | COUNTER_CLOCKWISE | DROP | QUIT;
 
 /// The release bit in the raw codes.
 const RELEASE: u16 = 0x80;
@@ -91,30 +103,16 @@ pub struct Controls {
     quit: bool,
 }
 
-/// The raw codes of an action, as bits of [`Controls::down`].
-const fn codes(wanted: Key) -> u128 {
-    let mut mask = 0;
-    let mut code = 0;
-    while code < 128 {
-        if let Some(found) = key(code)
-            && found as u8 == wanted as u8
-        {
-            mask |= 1 << code;
-        }
-        code += 1;
-    }
-    mask
-}
-
 impl Controls {
     /// A keyboard event: the raw code, with the release bit.
     pub fn key(&mut self, code: u16) {
-        let Some(raw) = u8::try_from(code & !RELEASE).ok().filter(|raw| key(*raw).is_some()) else {
+        let raw = code & !RELEASE;
+        if raw >= 128 || KEYS & 1 << raw == 0 {
             return;
-        };
+        }
         if code & RELEASE == 0 {
             self.down |= 1 << raw;
-            self.quit |= key(raw) == Some(Key::Quit);
+            self.quit |= QUIT & 1 << raw != 0;
         } else {
             self.down &= !(1 << raw);
         }
@@ -134,13 +132,8 @@ impl Controls {
     /// The core's buttons, with the joystick bits of `ReadJoyPort` (zero if there is none).
     #[must_use]
     pub fn buttons(&self, joystick: Joystick) -> Buttons {
-        // The codes of each action are counted at compile time: here, every field, the loop over
-        // the 128 codes with the 128-bit masks cost the 68020 a few thousandths of a second.
-        const LEFT: u128 = codes(Key::Left);
-        const RIGHT: u128 = codes(Key::Right);
-        const CLOCKWISE: u128 = codes(Key::Clockwise);
-        const COUNTER_CLOCKWISE: u128 = codes(Key::CounterClockwise);
-        const DROP: u128 = codes(Key::Drop);
+        // The codes of each action are masks made at compile time: this runs every field, and a loop
+        // over the codes here cost the 68020 a few thousandths of a second.
         let pressed = |codes: u128| self.down & codes != 0;
         let mut buttons = Buttons::NONE;
         if pressed(LEFT) || joystick.left {
@@ -249,6 +242,18 @@ mod tests {
         controls.key(0x20);
         assert_eq!(controls, Controls::default());
         assert_eq!(controls.buttons(Joystick::NONE), Buttons::NONE);
+    }
+
+    #[test]
+    fn the_raw_codes_are_the_amiga_keyboards() {
+        let mask = |codes: &[u8]| codes.iter().fold(0, |mask, code| mask | 1_u128 << code);
+        assert_eq!(LEFT, mask(&[0x4F]));
+        assert_eq!(RIGHT, mask(&[0x4E]));
+        assert_eq!(CLOCKWISE, mask(&[0x4C, 0x32]));
+        assert_eq!(COUNTER_CLOCKWISE, mask(&[0x31]));
+        assert_eq!(DROP, mask(&[0x4D, 0x21]));
+        assert_eq!(QUIT, mask(&[0x45]));
+        assert_eq!([crate::question::KEY, crate::debug::KEY, code(Action::Sound)], [0x10, 0x22, 0x37]);
     }
 
     #[test]

@@ -13,6 +13,7 @@ path = "src/main.rs"
 
 # Only the workspace's own crates: the pages are strings, the blossoms are SVG paths.
 [dependencies]
+hirahira_controls.workspace = true
 hirahira_core.workspace = true
 hirahira_game.workspace = true
 hirahira_garden.workspace = true
