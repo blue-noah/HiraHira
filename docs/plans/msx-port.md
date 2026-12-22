@@ -27,7 +27,7 @@ ADR 0038 holds the decisions.
 - **The sprites of mode 3 work.** The falling pair and eight petals are sprites with a colour of their own in every dot; moving them takes 1.8 ms a frame.
 - **The emulator.** buppu3's fork of openMSX emulates the V9968; `msx/tools/openmsx-v9968.sh` builds it and makes the machines. The proof equals the converter's screen, pixel by pixel, at 60 and 50 Hz. On a V9958 the ROM shows its message and stops.
 - **Still open:**
-  - the language, which waits for a Rust probe on the Z80 (section 8);
+  - the core's speed on the Z80 (section 8);
   - finding the V9968 at port 88h;
   - finding the Y8960 sound cartridge's slot (section 10).
 
@@ -41,7 +41,7 @@ ADR 0038 holds the decisions.
 | 2 | At the start the extended registers are unlocked; if the chip does not become VDP ID 3, a message | decided; done in the proof |
 | 3 | The screen: **SCREEN 8 with the extended palette**, after a comparison with SCREEN 11 (YJK and YAE) | decided, 21 December 2026 (section 4); done in the proof |
 | 4 | The falling pair and the petals are sprites of mode 3 | decided; done in the proof (section 5) |
-| 5 | The language | open: waits for a Rust probe on the Z80, run separately; the proof is in C and assembler |
+| 5 | The language | decided, 22 December 2026: Rust, with assembler for the hot loops (section 8); the proof is in C and assembler |
 | 6 | The music on the OPLL, the effects on the PSG; a fallback on the PSG alone; the Y8960 as an optional enhancement | decided (section 10) |
 | 7 | An ASCII16 MegaROM | decided |
 | 8 | Both 50 and 60 Hz | decided; both checked |
@@ -312,20 +312,20 @@ It needs Xcode's tools and Homebrew's SDL2, SDL2_ttf, Tcl/Tk, libpng, FreeType, 
 
 ## 8. The toolchain
 
-**The proof is in C with SDCC 4.6 and Z80 assembler.** The language of the game waits for a probe of Rust on the Z80, run separately (decision 5).
+**The proof is in C with SDCC 4.6 and Z80 assembler.** **The game is in Rust,** decided by the user on 22 December 2026 (decision 5), with assembler for the hot loops.
 
-- **Rust on the Z80 today.** Upstream LLVM and rustc have no Z80 backend. The LLVM forks (jacobly0's, then CE-Programming's `z80` branch) serve the eZ80 of the TI calculators. Whether they emit plain Z80 code is not documented.
-- **Experiments so far stop early:**
-  - an LLVM backend of one's own: "hello world" without `core`;
-  - Rust to C with Eurydice, then SDCC: a small program, with a subset of Rust;
-  - z80_babel: Rust to AVR IR to C, as far as an MSX ROM, without `core`.
-
-  The probe would compile `hirahira_core` and play the reference game, as on the Amiga.
+- **Rust on the Z80.** Upstream LLVM and rustc have no Z80 backend; rust-z80, with llvm-z80, is a fork that has. The probe of 21 December 2026 (blue-noah/HiraHira#94) built it at `09f8570` (LLVM 23.1.5) on Apple Silicon:
+  - `hirahira_core` runs unchanged in openMSX, and the reference game's fingerprint is `8007f19c` at opt-levels 2, s, z and 3;
+  - the code is 19 376 bytes at opt-level 2 and 14 719 at z, of which the core is about 16 KB;
+  - a tick takes 19.7 ms on average, against a frame of 16.7 ms; 1 622 ticks of 20 000 pass a frame at 60 Hz, and the worst takes 1.2 s. 70% is `Board::group_from`: `CellMask` has 32-bit words, and a variable shift is a loop on the Z80. C would pay the same for the same masks;
+  - Rust and SDCC 4.6 call each other both ways;
+  - llvm-z80 has open miscompilations, #179 and #183. Neither touches the core.
+- **What follows from the choice:** masks fit for the Z80 (blue-noah/HiraHira#108), then a pinned toolchain and a ROM in Rust (blue-noah/HiraHira#109). Every update of the toolchain must give the same fingerprint.
 - **SDCC 4.6.0** (`brew install sdcc`) compiles C11 for the Z80. Since 4.2 it passes arguments in registers (`__sdcccall(1)`): the first 8-bit argument in A, 16-bit in HL, the second in L or DE, the result in A or DE. Its assembler, `sdasz80`, links with the C.
 - **Its code is slow.** The petals' step in C took two to three times as long as in assembler. So:
   - **in assembler:** what runs every frame or per pixel: the sprites, the VDP's commands, the unpacking, the music player;
-  - **in C (or Rust, after the probe):** what runs once per tick or per event: the rules, the menus, the scores.
-- **The rules in C would be checked against Rust,** as the Amiga's Rust core was. The reference game (seed 2026, 20 000 ticks) on the Mac and in openMSX gives a fingerprint that must equal Rust's, on many seeds.
+  - **in Rust:** what runs once per tick or per event: the rules, the menus, the scores.
+- **The rules are the core itself.** The reference game (seed 2026, 20 000 ticks) in openMSX must give the fingerprint it gives on the Mac.
 - **Not usable:** MSXgl, which is complete but CC BY-SA 4.0 and so cannot go into the proprietary game (ADR 0006). z88dk 2.5 is a heavier framework than we need.
 
 **The VDP's port.** The proof uses 98h, fixed in its `__sfr` declarations and `OTIR`. For a V9968 at 88h the game needs:
@@ -433,7 +433,7 @@ At the comparison, SCREEN 11 took 3.79 ms for a blossom, with two copies (`AND` 
   - the sprites and the music fit easily;
   - a blossom laid in the field costs 2 ms;
   - a bloom of many cells will be spread over frames, as on the Amiga;
-  - the core's tick has still to be measured, in C or in Rust.
+  - the core's tick, 19.7 ms on average in the Rust probe, does not fit yet (section 8).
 
 ## 12. Phases
 
@@ -441,8 +441,8 @@ At the comparison, SCREEN 11 took 3.79 ms for a blossom, with two copies (`AND` 
 | --- | --- | --- |
 | 0 (done) | the study and the proof on the V9958 | |
 | 1 (done) | the decisions of 21 December; the proof on the V9968: the comparison of two screens, then SCREEN 8 alone, sprites of mode 3, the refusal | `make -C msx check` on the V9968, 60 and 50 Hz |
-| 2 | the Rust probe on the Z80 decides the language; ADR 0038 accepted | |
-| 3 | the core in Rust or in C: rules, random, pairs, chains | the reference game's fingerprint equal to Rust's, many seeds, on the Mac and in openMSX |
+| 2 (done) | the Rust probe on the Z80; the language is Rust; ADR 0038 accepted | the reference game's fingerprint in openMSX |
+| 3 | the core fit for the Z80; the pinned toolchain and a ROM in Rust | the reference game's fingerprint, many seeds, on the Mac and in openMSX; the time per tick |
 | 4 | the game screen: the field drawn from the core, the falling pair as sprites, the ema with score and next pairs, the digits | screenshots against the converter's; times per frame |
 | 5 | controls: keyboard and joystick, 60 ticks per second, 6 every 5 frames at 50 Hz | the reference game played by its buttons |
 | 6 | the four seasons: packed paintings with their palettes, the season change, the bloom and its petals | the season change in openMSX at 50 and 60 Hz |
@@ -462,7 +462,7 @@ At the comparison, SCREEN 11 took 3.79 ms for a blossom, with two copies (`AND` 
 | The port at 88h | the VDP's port is not fixed; the second VDP's frame does not match H.TIMI; the built-in VDP and the cartridge must not both be driven by mistake |
 | The Y8960 has no emulator | no emulator of it is known. openMSX emulates its parts separately (PSG, FM-PAC, MSX-AUDIO, SCC, SFG), but not its OPLL-EX banks, its pans, its second SSG or its system controller. Its ports overlap the built-in PSG's and MSX-MUSIC's |
 | The Z80 is slow | 3.58 MHz; the rules and the drawing must share 16.7 ms. The chains of a big bloom may need several frames, hidden by the animation |
-| The language | if the Rust probe fails, the core exists in two languages and the C must be kept equal by the reference games |
+| The language | rust-z80 is a young fork with known miscompilations and larger code than SDCC's; the toolchain is pinned and every update must give the reference fingerprint |
 | openMSX's accuracy | the times are emulated; Grauw and MSXgl found openMSX "a little too optimistic" about the V9958's VRAM timing |
 | The V9968's licence | its RTL forbids commercial use without permission; it matters to whoever ships the chip, not to a ROM that uses it |
 | MSXgl's licence | CC BY-SA 4.0: not usable in the proprietary game (ADR 0006) |

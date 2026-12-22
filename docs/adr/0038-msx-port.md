@@ -1,13 +1,8 @@
-# 38. HiraHira on the MSX2++: the V9968 on SCREEN 8, sprites of mode 3, assets from Rust
+# 38. HiraHira on the MSX2++: the V9968 on SCREEN 8, sprites of mode 3, game and assets in Rust
 
 ## Status
 
-Proposed on 20 December 2026; revised on 21 December 2026 with the user's decisions.
-
-- **Decided** by the user on 21 December 2026: the items marked "decided" below.
-- **Still open:** the language, which waits for a Rust probe on the Z80.
-
-The ADR becomes Accepted when the probe has decided it. Plan: `docs/plans/msx-port.md`.
+Accepted on 22 December 2026. Proposed on 20 December and revised on 21 December with the user's decisions; on 22 December, after the Rust probe on the Z80, the user chose the last open one, the language. Plan: `docs/plans/msx-port.md`.
 
 ## Context
 
@@ -58,7 +53,11 @@ The PSG plays a tune. The screen equals the converter's, pixel by pixel, at 60 a
 
    The cost is the palette, shared with the sprites. The blossoms' pixels weigh 16 times in its choice, so that they keep their colour: their ΔE is 1.8–2.0, against about 3 with no weight and 2.8–2.9 on SCREEN 11. SCREEN 11 is no longer in the converter or the proof.
 4. **Decided: the falling pair and the petals are sprites of mode 3.** Each blossom has its own palette set of 15 colours, the petals one more. The proof draws them.
-5. **Open: the language waits for a probe of Rust on the Z80,** run separately. Until then the proof is in C with SDCC 4.6 and Z80 assembler (`sdasz80`).
+5. **Decided: the game is in Rust,** compiled for the Z80 by rust-z80 (llvm-z80), with Z80 assembler for the hot loops and the hardware. The user chose it on 22 December 2026, after the probe (blue-noah/HiraHira#94), which had recommended C with SDCC.
+   - The rules are `hirahira_core` itself, not a second copy in C. The probe ran it unchanged in openMSX, with the reference game's fingerprint `8007f19c`.
+   - It is too slow as it is: 19.7 ms per tick on average against a frame of 16.7 ms, and 1.2 s at worst. 70% of the time is `Board::group_from`, whose masks of 32-bit words need variable shifts. The masks must become friendly to the Z80 without changing the rules or slowing the Amiga.
+   - The toolchain is pinned to one commit, and every update of it must give the same fingerprint, because llvm-z80 has open miscompilations (#179, #183).
+   - The proof of concept stays in C with SDCC 4.6: it is a proof of the hardware, and the game does not grow from it.
 6. **Decided: the music is on the OPLL (MSX-MUSIC), the effects on the PSG.** A fallback plays everything on the PSG.
 
    HRA!'s **Y8960** sound cartridge is an optional enhancement when it is detected:
@@ -81,6 +80,7 @@ The PSG plays a tune. The screen equals the converter's, pixel by pixel, at 60 a
 ## Consequences
 
 - **Positive:**
+  - one set of rules for every platform, checked by the same fingerprint;
   - full-colour falling pair and petals, 16 sprites per line: the hard part of the V9958 plan (sprites OR-ed in layers, 8 per line) is gone;
   - on SCREEN 8, the paintings are closer to the desktop's. The drawing is simpler, and a palette fade of the whole screen costs one palette write;
   - the screen and the measures are checked by `make -C msx check` against the converter, on the V9968 at 60 and 50 Hz.
@@ -89,9 +89,10 @@ The PSG plays a tune. The screen equals the converter's, pixel by pixel, at 60 a
   - on SCREEN 8 every sprite set takes 16 colours from the painting, and each season needs its own palette;
   - the port at 88h means the VDP's port is not fixed: all VDP I/O through `OUT (C)`, and the second VDP's frame interrupt through H.KEYI;
   - the Y8960 has no known emulator. openMSX emulates its parts separately: PSG, FM-PAC, MSX-AUDIO, SCC and SFG. Its ports overlap those of the built-in PSG and MSX-MUSIC;
-  - the rules may have to exist in two languages, Rust and C, if the probe fails.
+  - Rust on the Z80 depends on a young fork of LLVM and rustc, which has to be built and has known miscompilations;
+  - its code is larger and slower than SDCC's: the one function compared, `find_clears`, came out about three times the size.
 - **Not done:**
-  - the Rust probe;
+  - the core's speed on the Z80;
   - the V9968 at 88h;
   - the Y8960;
   - any real machine.
