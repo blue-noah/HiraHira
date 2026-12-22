@@ -16,8 +16,8 @@
 //!
 //! When off, the layer costs one comparison per loop.
 
-/// The raw code of D, which no longer moves the pair (`controls.rs`).
-pub const KEY: u16 = 0x22;
+/// The raw code of D, which no longer moves the pair.
+pub const KEY: u16 = crate::controls::code(hirahira_controls::Action::Service);
 
 /// What is seen.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

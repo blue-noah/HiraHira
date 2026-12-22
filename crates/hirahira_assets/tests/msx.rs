@@ -64,7 +64,11 @@ fn the_msx_command_writes_the_data_banks_the_header_the_expected_screen_and_the_
     let data = std::fs::read(root.join("build/data.bin")).unwrap();
     assert_eq!(data.len() % BANK, 0);
     assert_eq!(WIDTH * (HEIGHT + SHEET_ROWS), 4 * BANK, "the painting and the sheet fill four banks");
-    assert_eq!(data.len(), (4 * SEASONS + 3) * BANK, "then the palettes and the sprites, 48 KB");
+    assert_eq!(
+        data.len(),
+        (4 * SEASONS + 4) * BANK,
+        "then the palettes and the sprites, 48 KB, and the menu"
+    );
     let fade = &data[4 * SEASONS * BANK..][..8 * 768];
     let last = &fade[7 * 768..];
     assert_eq!((&fade[..3], &last[..3]), (&[0, 0, 0][..], &[0, 0, 0][..]), "the border stays black");
@@ -99,6 +103,8 @@ fn the_msx_command_writes_the_data_banks_the_header_the_expected_screen_and_the_
         "FADES: Part = Part { bank: 18, address: 32768, length: 768 };",
         "SPRITES: Part = Part { bank: 19, address: 40960, length: 24576 };",
         "SEASON_TILES: u16 = 48;",
+        "MENU: Part = Part { bank: 21, address: 32768, length: 9728 };",
+        "PLAY: Text = Text { x: 0, y: 212, width: ",
         "FIELD_X: u16 = 32;",
     ] {
         assert!(constants.contains(line), "{line} is not in assets.rs: {constants}");

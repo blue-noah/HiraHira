@@ -17,17 +17,29 @@ use hirahira_core::{COLUMNS, Cell, CellMask, Event, Events, Game, Phase, ROWS, V
 use crate::field::{CORNERS, Field, WIDE};
 use crate::seasons::{self, Seasons};
 use crate::sprites::{Fall, Sprites};
-use crate::vdp::{self, Copy, Part};
+use crate::vdp::{self, Copy, HIDE, Part};
 
 #[allow(dead_code, reason = "the converter writes what any of the ROMs needs")]
 pub mod assets {
-    use super::Part;
+    use super::{Part, Text};
     include!(concat!(env!("HIRAHIRA_MSX_ASSETS"), "/assets.rs"));
 }
 use assets::{DIGIT_HEIGHT, DIGIT_WIDTH, DIGITS_ROW, DIGITS_X, EMA_WIDTH, EMA_X, EMA_Y, SHEET_Y};
 
+/// A text of the menu in the VRAM.
+#[derive(Clone, Copy)]
+pub struct Text {
+    pub x: u16,
+    pub y: u16,
+    pub width: u16,
+    pub height: u16,
+}
+
 /// The side of a cell.
 pub const CELL: u16 = 16;
+/// The field in pixels.
+pub const FIELD_WIDTH: u16 = COLUMNS as u16 * CELL;
+const FIELD_HEIGHT: u16 = VISIBLE_ROWS as u16 * CELL;
 /// The first row of the sheet in its page.
 const SHEET: u16 = SHEET_Y - 256;
 /// The digits of the score at most, and what each is worth.
@@ -166,9 +178,9 @@ fn draw_title() {
 }
 
 impl Screen {
-    /// Loads everything, with the screen off, and shows the garden that waits for the player.
-    pub fn load(fifty: bool) -> Self {
-        vdp::screen(fifty);
+    /// Loads everything, with the screen off.
+    pub fn load() -> Self {
+        assets::MENU.load(0, assets::MENU_Y << 8);
         let screen = Self {
             seasons: Seasons::load(),
             sprites: Sprites::new(),
@@ -180,11 +192,54 @@ impl Screen {
             skipped: false,
         };
         draw_title();
+        vdp::sprites(&[HIDE]);
+        screen
+    }
+
+    /// The ema before a game: no score and no pairs.
+    pub fn title(&self) {
+        clean((EMA_X + 2, SCORE_Y), (EMA_WIDTH - 4, NEXT_Y + 2 * CELL - SCORE_Y));
         let start = (assets::START_WIDTH, assets::START_HEIGHT);
         stamp((assets::START_X, assets::START_ROW), (centred(start.0), SCORE_Y), start);
-        screen.show_sprites();
-        vdp::show();
-        screen
+    }
+
+    /// Only the paper in the field: no blossoms, no sprites, no words. The game knows nothing of it:
+    /// [`Screen::resume`] shows it again.
+    #[inline(never)]
+    pub fn clear_field(&self) {
+        vdp::sprites(&[HIDE]);
+        clean((assets::FIELD_X, assets::FIELD_Y), (FIELD_WIDTH, FIELD_HEIGHT));
+    }
+
+    /// Shows a blossom at `(x, y)`, beside the chosen row of the menu.
+    pub fn mark(&self, x: u8, y: u8) {
+        let side = CELL as u8;
+        let tile = self.sprites.first_tile();
+        vdp::sprites(&[y - 1, 0, side, assets::FIRST_SET as u8, x, 0, side, tile, HIDE]);
+    }
+
+    /// A new game, on an empty field.
+    pub fn start(&mut self) {
+        self.sprites.clear(0);
+        self.field.clear();
+        self.due = Due::Nothing;
+        self.next = 0;
+        self.score = u32::MAX;
+    }
+
+    /// The game again, after [`Screen::clear_field`].
+    pub fn resume(&mut self) {
+        self.field.redraw();
+    }
+
+    /// After a game the garden is in spring again.
+    pub fn leave(&mut self) {
+        if self.seasons.restart() {
+            self.seasons.hide();
+            draw_title();
+            self.title();
+            self.seasons.reveal();
+        }
     }
 
     /// Shows the sprites where [`Screen::draw`] put them.
@@ -241,22 +296,17 @@ impl Screen {
 
     /// The next season comes out of the mist with the field and the ema already drawn.
     fn change_season(&mut self, game: &Game) {
-        let mut seasons = core::mem::replace(&mut self.seasons, Seasons::NONE);
-        seasons.change(|season| {
-            self.sprites.clear(season);
-            self.sprites.show();
-            self.field.erased();
-            while !self.field.done() {
-                self.field.draw(COPIES);
-            }
-            draw_title();
-            self.score = u32::MAX;
-            self.next = 0;
-            while self.score != game.score() {
-                self.draw_ema(game);
-            }
-        });
-        self.seasons = seasons;
+        let season = self.seasons.hide();
+        self.sprites.clear(season);
+        self.sprites.show();
+        self.field.redraw();
+        draw_title();
+        self.score = u32::MAX;
+        self.next = 0;
+        while self.score != game.score() {
+            self.draw_ema(game);
+        }
+        self.seasons.reveal();
     }
 
     /// Looks at what the field waited for.
@@ -386,31 +436,39 @@ impl Screen {
             self.next += 1;
         } else if self.score != game.score() {
             self.score = game.score();
-            draw_score(self.score);
+            let widest = DIGITS as u16 * DIGIT_WIDTH;
+            clean((centred(widest), SCORE_Y), (widest, DIGIT_HEIGHT));
+            write_number(self.score, EMA_X + EMA_WIDTH / 2, SCORE_Y);
         } else if !self.sprites.any_petals() {
             self.seasons.prepare();
         }
     }
 }
 
-fn draw_score(mut score: u32) {
+/// Writes `text` with its left upper corner at `(x, y)`.
+#[inline(never)]
+pub fn write_text(text: Text, x: u16, y: u16) {
+    vdp::copy((text.x, text.y), (x, y), (text.width, text.height), Copy::Stamp);
+}
+
+/// Writes `number` with its middle at x `middle`.
+#[inline(never)]
+pub fn write_number(mut number: u32, middle: u16, y: u16) {
     let mut digits = [0; DIGITS];
     let mut first = DIGITS - 1;
     // By subtractions: a division of 32 bits is a call on the Z80, and there would be two a digit.
     for index in 0..DIGITS {
-        while score >= WORTH[index] && digits[index] < 9 {
-            score -= WORTH[index];
+        while number >= WORTH[index] && digits[index] < 9 {
+            number -= WORTH[index];
             digits[index] += 1;
         }
         if digits[index] != 0 && index < first {
             first = index;
         }
     }
-    let widest = DIGITS as u16 * DIGIT_WIDTH;
-    clean((centred(widest), SCORE_Y), (widest, DIGIT_HEIGHT));
-    let mut x = centred((DIGITS - first) as u16 * DIGIT_WIDTH);
+    let mut x = middle - (DIGITS - first) as u16 * DIGIT_WIDTH / 2;
     for &digit in &digits[first..] {
-        stamp((DIGITS_X + digit * DIGIT_WIDTH, DIGITS_ROW), (x, SCORE_Y), (DIGIT_WIDTH, DIGIT_HEIGHT));
+        stamp((DIGITS_X + digit * DIGIT_WIDTH, DIGITS_ROW), (x, y), (DIGIT_WIDTH, DIGIT_HEIGHT));
         x += DIGIT_WIDTH;
     }
 }

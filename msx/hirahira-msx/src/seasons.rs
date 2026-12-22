@@ -29,14 +29,12 @@ pub fn row() -> u16 {
 pub struct Seasons {
     /// The one that shows, from 0, spring.
     season: u8,
+    /// The one that comes after it.
+    next: u8,
     /// The page of the VRAM it is in.
     page: u8,
     /// The blocks of the next one already in the VRAM.
     loaded: u16,
-}
-
-const fn after(season: u8) -> u8 {
-    (season + 1) % assets::SEASONS as u8
 }
 
 /// The palette of `season`, `step` steps into the mist.
@@ -47,14 +45,11 @@ fn load_palette(season: u8, step: u8) {
 }
 
 impl Seasons {
-    /// Holds the place while [`Seasons::change`] draws.
-    pub const NONE: Self = Self { season: 0, page: 0, loaded: 0 };
-
     /// Loads spring and the sprites of all the seasons, with the screen off.
     pub fn load() -> Self {
         assets::SPRITES.load(2, 0);
         load_palette(0, 0);
-        let mut seasons = Self { season: assets::SEASONS as u8 - 1, page: 3, loaded: 0 };
+        let mut seasons = Self { season: 0, next: 0, page: 3, loaded: 0 };
         seasons.turn();
         seasons
     }
@@ -63,9 +58,18 @@ impl Seasons {
     pub fn prepare(&mut self) {
         if self.loaded < PAGE_BLOCKS {
             let block = self.loaded as u8;
-            assets::PAGES.season(after(self.season)).block(block).load(self.page ^ 2, self.loaded << 8);
+            assets::PAGES.season(self.next).block(block).load(self.page ^ 2, self.loaded << 8);
             self.loaded += 1;
         }
+    }
+
+    /// The next season is spring, for another game: whether it is not the one that shows.
+    pub const fn restart(&mut self) -> bool {
+        if self.next != 0 && self.season != 0 {
+            self.next = 0;
+            self.loaded = 0;
+        }
+        self.season != 0
     }
 
     /// The next season is the one that shows: its painting is on the screen, alone.
@@ -73,7 +77,8 @@ impl Seasons {
         while self.loaded < PAGE_BLOCKS {
             self.prepare();
         }
-        self.season = after(self.season);
+        self.season = self.next;
+        self.next = (self.season + 1) % assets::SEASONS as u8;
         self.page ^= 2;
         self.loaded = 0;
         let row = u16::from(self.page) << 8;
@@ -82,18 +87,26 @@ impl Seasons {
         vdp::copy((0, row), (0, 0), (256, 212), Copy::Whole);
     }
 
-    /// The change to the next season, whose number it gives to `draw`, which draws what is over the
-    /// painting while the mist hides it.
-    pub fn change(&mut self, draw: impl FnOnce(u8)) {
+    /// The mist hides the season that shows, and the next one takes its place: its number. What is
+    /// over the painting is to be drawn, then [`Seasons::reveal`].
+    pub fn hide(&mut self) -> u8 {
         for step in 1..assets::FADE_STEPS as u8 {
-            wait_frames(STEP_FRAMES);
-            load_palette(self.season, step);
+            self.mist(step);
         }
         self.turn();
-        draw(self.season);
+        self.season
+    }
+
+    /// The season comes out of the mist.
+    pub fn reveal(&self) {
         for step in (0..assets::FADE_STEPS as u8).rev() {
-            wait_frames(STEP_FRAMES);
-            load_palette(self.season, step);
+            self.mist(step);
         }
+    }
+
+    #[inline(never)]
+    fn mist(&self, step: u8) {
+        wait_frames(STEP_FRAMES);
+        load_palette(self.season, step);
     }
 }

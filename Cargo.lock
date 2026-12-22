@@ -545,6 +545,7 @@ name = "hirahira"
 version = "0.1.0"
 dependencies = [
  "hirahira_audio",
+ "hirahira_controls",
  "hirahira_core",
  "hirahira_game",
  "hirahira_garden",
@@ -575,6 +576,10 @@ dependencies = [
  "hirahira_game",
  "hirahira_garden",
 ]
+
+[[package]]
+name = "hirahira_controls"
+version = "0.1.0"
 
 [[package]]
 name = "hirahira_core"
@@ -611,6 +616,7 @@ dependencies = [
 name = "hirahira_site"
 version = "0.1.0"
 dependencies = [
+ "hirahira_controls",
  "hirahira_core",
  "hirahira_game",
  "hirahira_garden",

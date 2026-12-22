@@ -208,6 +208,11 @@ impl Sprites {
         self.end();
     }
 
+    /// The tile of the season's first blossom.
+    pub const fn first_tile(&self) -> u8 {
+        self.season
+    }
+
     /// Forgets the blossoms: those of the field are about to be given again.
     pub const fn start_field(&mut self) {
         self.falling = 0;

@@ -335,12 +335,13 @@ It needs Xcode's tools and Homebrew's SDL2, SDL2_ttf, Tcl/Tk, libpng, FreeType, 
 - **The rules are the core itself.** The reference game (seed 2026, 20 000 ticks) in openMSX must give the fingerprint it gives on the Mac.
 - **Not usable:** MSXgl, which is complete but CC BY-SA 4.0 and so cannot go into the proprietary game (ADR 0006). z88dk 2.5 is a heavier framework than we need.
 
-**The VDP's port.** The proof uses 98h, fixed in its `__sfr` declarations and `OTIR`. For a V9968 at 88h the game needs:
+**The VDP's port** (phase 7, 22 December 2026). The proof uses 98h, fixed. The game looks at 98h first (unlock at 9Ch, ID 3 in S#1), then at 88h (unlock at 8Ch); if neither answers, the message, on the machine's own VDP.
 
-- every VDP access through `OUT (C)` / `IN (C)` with the base found at the start: `OTIR` already works that way;
-- the second VDP's frame interrupt in H.KEYI, cleared through its port 4 (8Ch).
-
-The search is: 98h first (unlock at 9Ch, ID 3 in S#1), then 88h (unlock at 8Ch). If neither answers, the message.
+- **Every access** goes through `OUT (C)` / `IN (C)` from the port it found. At 98h a frame takes 0.06 ms more on average (11.61 ms instead of 11.55).
+- **The frames of a V9968 at 88h** are counted in H.KEYI, in Rust: port 8Ch says whether the interrupt is its own and clears it, so the V9968's S#0 and R#15 are left alone. Then the code that was in H.KEYI goes on. The machine's own VDP is not touched: its interrupt, H.TIMI and JIFFY go on as before.
+- **While the interrupts are on, the code must be in page 2 too:** the routine may be there. Whoever switches the bank of page 2 turns them off, as `rom_out`'s callers do.
+- **The check:** `make -C msx game-check-88`, with the fork's extension `HRA_V9968` beside a V9958; also at 50 Hz and beside a V9938. Not checked on real hardware.
+- **A trap of the toolchain:** a routine's address taken apart into bytes comes out with the same byte twice. It must be written as a whole.
 
 ## 9. The assets
 
@@ -453,16 +454,18 @@ At the comparison, SCREEN 11 took 3.79 ms for a blossom, with two copies (`AND` 
 | 4 (done) | the game screen: the field drawn from the core, the falling pair as sprites, the ema with score and next pairs, the digits | screenshots against the converter's; times per frame |
 | 5 (done) | controls: keyboard and joystick, 60 ticks per second, 6 every 5 frames at 50 Hz | the reference game played by its buttons |
 | 6 (done) | the four seasons: paintings with their palettes, the season change, the bloom and its petals; the frames on time | the reference game's 20 seasons in openMSX at 50 and 60 Hz: 0 wrong cells in 42 looks; screenshots of the four seasons |
-| 7 | the V9968 at 88h: the port found at the start, the frame interrupt in H.KEYI | a fork machine with the V9968 as a second VDP |
+| 7 (done) | the V9968 at 88h: the port found at the start, the frame interrupt in H.KEYI | the reference game with the V9968 as a second VDP, 60 and 50 Hz |
 | 8 | music and effects: OPLL and PSG, the PSG fallback, then the Y8960 | recordings from openMSX; the Y8960's parts one by one |
-| 9 | menu, question before quitting, high scores | as on the desktop |
+| 9 (done, but for the SRAM) | menu, question before leaving, best scores of the session (section 12.1) | `make -C msx game-check`: the menu run, with the keyboard, at 60 and 50 Hz |
 | 10 | real hardware: a V9968 cartridge or a MiSTer, from a flash cartridge | |
 
 ### Phase 6: the seasons, the bloom and the frames on time
 
 **The data is not packed.** A season is a page of the VRAM as it is, 64 KB: the painting and under it the sheet. With the palettes and the sprites the four seasons take 304 KB, so the ROM is 512 KB, which an ASCII16 MegaROM can be. Packing would only add a decoder and its time.
 
-**The season change.** The next season loads in the hidden page 3 (or 1) of the VRAM, 256 bytes in each quiet frame. At the change the palette fades to the paper's colour in seven steps, precomputed in the ROM, the screen is copied from the new page and drawn again, and the new palette comes out: about 0.75 s, during which the game waits.
+**The code** is 31.1 KB of the 32 that pages 1 and 2 hold: what comes next, the sound first, needs room made or code in another bank.
+
+**The season change.** The next season loads in the hidden page 3 (or 1) of the VRAM, 256 bytes in each quiet frame. At the change the palette fades to the paper's colour in seven steps, precomputed in the ROM, the screen is copied from the new page and drawn again, and the new palette comes out: about 0.75 s, during which the game waits. Leaving a game brings spring back in the same way, for the menu.
 
 **What moves is a sprite.**
 
@@ -476,12 +479,22 @@ At the comparison, SCREEN 11 took 3.79 ms for a blossom, with two copies (`AND` 
 
 | | before | after |
 | --- | --- | --- |
-| frames over 1/60 s | 3796 of 17 441, 22% | 700 of 19 834, 3.5% |
+| frames over 1/60 s | 3796 of 17 441, 22% | 669 of 19 837, 3.4% |
 | a frame, mean / median | 11.6 / 6.5 ms | 11.5 / 10.5 ms |
 | ticks over 1/60 s | 543 of 20 003 | 33 of 20 003 |
 | the longest tick | 102 ms | 42 ms |
 
-At 50 Hz 741 of 16 539 frames, 4.5%, are over 1/50 s. The longest frames, but for the changes of season, are those in which a group is found: 30 to 40 ms, against up to 140 before. What is left over 1/60 s is mostly the tick that finds a group and counts its points, and frames with many petals in which something else happens. The median is higher because a quiet frame now loads a part of the next season.
+At 50 Hz 767 of 16 536 frames, 4.6%, are over 1/50 s. The longest frames, but for the changes of season, are those in which a group is found: 30 to 40 ms, against up to 140 before. What is left over 1/60 s is mostly the tick that finds a group and counts its points, and frames with many petals in which something else happens. The median is higher because a quiet frame now loads a part of the next season.
+
+### 12.1. The menu
+
+`msx/hirahira-msx/src/menu.rs`, 22 December 2026.
+
+- **Where.** On the washi paper of the field, empty then, with a blossom sprite beside the chosen row; the ema keeps the title. The texts are EB Garamond stamps in a sheet of 256 × 38 bytes, in the rows of page 0 of the VRAM between the painting and the sprites' attributes, and in the ROM after the seasons.
+- **The menu:** Play and Scores. The row of the sound is written, and hidden by the function `sound` until the ROM has any.
+- **The question.** Esc in a game asks "Leave the game?" and stops the game; the field is hidden. The blossom starts on "Yes", as on the desktop; Esc, or N, stays. Only the keyboard asks: both buttons of the joystick turn the pair.
+- **The scores.** The ten best of the session, in RAM; a game without points is not kept. A game ends only when the player leaves it, since a season that is over starts another. Saving them to SRAM needs another mapper and is a later step.
+- **The keys.** Up and down, the space bar or Return, Esc; on the joystick in port 1 the first button chooses and the second goes back. An arrow held moves again after 24 frames, then every 10, and stops at the ends; the other keys count once, and a game starts when they are let go.
 
 ## 13. Risks
 
@@ -491,7 +504,7 @@ At 50 Hz 741 of 16 539 frames, 4.5%, are over 1/50 s. The longest frames, but fo
 | One emulator, a fork | buppu3's fork is the only one checked. Its to-do list has the CPU–command conflicts and the collisions of mode 3; the data book leaves HS and the CPU's access windows to be confirmed. Every time here must be confirmed on the hardware |
 | The shared palette on SCREEN 8 | every sprite set takes 16 colours from the painting: 7 sets leave 141. More sprite colours, fewer painting colours; line interrupts could change sets by band, like the Amiga's copper |
 | The grain of SCREEN 8 | the dithering's grain shows in flat areas up close; a painting of other seasons or arenas may need more colours, or fewer sprite sets |
-| The port at 88h | the VDP's port is not fixed; the second VDP's frame does not match H.TIMI; the built-in VDP and the cartridge must not both be driven by mistake |
+| The port at 88h | checked only in the fork: the game drives only the VDP it found, but on the hardware the player must look at the cartridge's output |
 | The Y8960 has no emulator | no emulator of it is known. openMSX emulates its parts separately (PSG, FM-PAC, MSX-AUDIO, SCC, SFG), but not its OPLL-EX banks, its pans, its second SSG or its system controller. Its ports overlap the built-in PSG's and MSX-MUSIC's |
 | The Z80 is slow | 3.58 MHz; the rules and the drawing must share 16.7 ms. The chains of a big bloom may need several frames, hidden by the animation |
 | The language | rust-z80 is a young fork with known miscompilations and larger code than SDCC's; the toolchain is pinned and every update must give the reference fingerprint |

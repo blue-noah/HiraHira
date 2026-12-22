@@ -11,7 +11,8 @@
 //!   of the four [`SEASONS`], four banks: the painting with the kakejiku and the ema, 256 × 212 bytes
 //!   ([`scene`]), then the sheet, 256 × 44 bytes, with the blossoms, the frosted bud, the texts and
 //!   the digits: together a page of the VRAM. Then the palettes of the seasons, each in
-//!   [`FADE_STEPS`] steps from its colours to the paper's, and the patterns of their sprites.
+//!   [`FADE_STEPS`] steps from its colours to the paper's, the patterns of their sprites, and the
+//!   menu's texts ([`menu`]), the same in all.
 //!   Nothing is packed: a `MegaROM` has the room, and the Z80 only has to copy;
 //! - `assets.rs`: for the game in Rust, where each thing is and the layout ([`constants`]);
 //! - `assets.h`: for the C code of the proof, spring alone: where each thing is, the layout, the
@@ -29,6 +30,7 @@
 
 pub mod epal;
 pub mod measure;
+pub mod menu;
 pub mod scene;
 pub mod sheet;
 pub mod sprites;
@@ -129,6 +131,8 @@ pub struct Assets {
     pub start: Stamp,
     /// The sprites of mode 3.
     pub sprites: Sprites,
+    /// The texts of the menu.
+    pub menu: menu::Menu,
     /// The colours the palette is chosen for: the painting's, and the blossoms'
     /// [`BLOSSOM_WEIGHT`] times.
     pub colours: Vec<Lab>,
@@ -192,6 +196,7 @@ pub fn assets(painting: &image::RgbImage, cells: &image::RgbaImage, season: Seas
         painting: epal::encode(&screen, WIDTH, &palette, DITHER),
         sheet: page,
         sprites: sprites::sprites(&blossoms, &frost, backing),
+        menu: menu::menu(),
         reference: screen,
         cells: blossoms,
         palette,
@@ -328,7 +333,7 @@ pub fn fades(assets: &Assets) -> Vec<u8> {
 }
 
 /// The data for the ROM: for each season its painting and its sheet, four banks; then the
-/// palettes, then the sprites' patterns; filled up to whole banks.
+/// palettes, the sprites' patterns and the menu's texts; filled up to whole banks.
 #[must_use]
 pub fn banks(seasons: &[Assets]) -> Vec<u8> {
     let mut data = Vec::new();
@@ -342,6 +347,7 @@ pub fn banks(seasons: &[Assets]) -> Vec<u8> {
     for assets in seasons {
         data.extend_from_slice(&assets.sprites.sheet);
     }
+    data.extend(seasons.iter().take(1).flat_map(|assets| &assets.menu.sheet));
     data.resize(data.len().div_ceil(BANK) * BANK, 0xFF);
     data
 }
@@ -361,9 +367,13 @@ pub fn constants(seasons: &[Assets]) -> String {
     let count = seasons.len();
     let (page, fades) = (4 * BANK, FADE_STEPS * FADE_BYTES);
     let sprites = count * assets.sprites.sheet.len();
-    for (name, offset, length) in
-        [("PAGES", 0, 256), ("FADES", count * page, FADE_BYTES), ("SPRITES", count * (page + fades), sprites)]
-    {
+    let first = count * (page + fades);
+    for (name, offset, length) in [
+        ("PAGES", 0, 256),
+        ("FADES", count * page, FADE_BYTES),
+        ("SPRITES", first, sprites),
+        ("MENU", first + sprites, assets.menu.sheet.len()),
+    ] {
         let (bank, address) = place(offset);
         let bank = bank - 1 + GAME_BANK;
         let _ = writeln!(
@@ -399,6 +409,7 @@ pub fn constants(seasons: &[Assets]) -> String {
     ] {
         let _ = writeln!(text, "pub const {name}: u16 = {value};");
     }
+    text.push_str(&menu::constants(&assets.menu));
     text
 }
 

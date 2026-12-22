@@ -17,23 +17,42 @@ unsafe extern "C" {
     fn sprites_out(attributes: *const u8, length: u16);
 }
 
-/// The ports of the VDP built into the machine. A V9968 on a cartridge answers from 88h (plan,
-/// phase 7).
-const BASE: u8 = 0x98;
+/// The first port of the VDP built into the machine.
+const BUILT_IN: u8 = 0x98;
+/// The first port of a V9968 on a cartridge, beside the machine's own VDP.
+const CARTRIDGE: u8 = 0x88;
+
+/// The first port of the V9968, for `game.s` and openMSX's script too.
+#[unsafe(no_mangle)]
+pub static mut VDP_PORT: u8 = 0;
+
+// The ports, from the first.
 /// The VRAM.
-const DATA: u8 = BASE;
-/// The palette.
-const PALETTE: u8 = BASE + 2;
+const DATA: u8 = 0;
 /// The registers and the status.
-const CONTROL: u8 = BASE + 1;
+const CONTROL: u8 = 1;
+/// The palette.
+const PALETTE: u8 = 2;
 /// The V9968's own port: the interrupt flags and the lock of the extended registers.
-const INTERRUPTS: u8 = BASE + 4;
+const INTERRUPTS: u8 = 4;
+/// Its bit for the frame's interrupt: read, whether there is one; written, it clears it.
+const FRAME: u8 = 1;
 /// The ID the V9968 gives in S#1 when it is unlocked and in its extended mode.
 const V9968: u8 = 3;
 
-fn output(port: u8, value: u8) {
-    // SAFETY: only the VDP's ports, with the interrupts off.
-    unsafe { port_out(port, value) };
+fn port(offset: u8) -> u8 {
+    // SAFETY: written only by `find`, at the start.
+    unsafe { VDP_PORT + offset }
+}
+
+fn output(offset: u8, value: u8) {
+    // SAFETY: only the VDP's ports; the control port with the interrupts off.
+    unsafe { port_out(port(offset), value) };
+}
+
+fn input(offset: u8) -> u8 {
+    // SAFETY: as in `output`.
+    unsafe { port_in(port(offset)) }
 }
 
 fn register(number: u8, value: u8) {
@@ -44,15 +63,24 @@ fn register(number: u8, value: u8) {
 /// Status register `number`; then S#0 again, as the BIOS expects.
 fn status(number: u8) -> u8 {
     register(15, number);
-    // SAFETY: as in `output`.
-    let value = unsafe { port_in(CONTROL) };
+    let value = input(CONTROL);
     register(15, 0);
     value
 }
 
+/// Looks for the V9968, first in the machine and then on a cartridge: whether there is one. The
+/// functions after this one talk to the one it found. The interrupts are off.
+pub fn find() -> bool {
+    [BUILT_IN, CARTRIDGE].into_iter().any(|first| {
+        // SAFETY: the only place that writes it.
+        unsafe { VDP_PORT = first };
+        unlock()
+    })
+}
+
 /// Unlocks the V9968's extended registers and puts it in its extended mode, as its Technical Data
 /// Book says (sections 2.7 and 3.1): whether it is a V9968.
-pub fn unlock() -> bool {
+fn unlock() -> bool {
     output(INTERRUPTS, 0); // bit 7 = 0: the lock off
     register(21, 0x3A); // V58 = 0: the extended mode; the other bits as HRA!'s demos have them
     (status(1) >> 1) & 0x1F == V9968
@@ -94,10 +122,10 @@ impl Part {
         self.send();
     }
 
-    /// The interrupts off, and the way from the ROM to `port` ready.
-    fn source(self, port: u8) {
+    /// The interrupts off, and the way from the ROM to the port ready.
+    fn source(self, offset: u8) {
         // SAFETY: a port of the VDP; `send` follows.
-        unsafe { rom_source(self.bank, port) };
+        unsafe { rom_source(self.bank, port(offset)) };
     }
 
     fn send(self) {
@@ -128,6 +156,48 @@ pub fn screen(fifty: bool) {
     ] {
         register(number, value);
     }
+}
+
+/// The BIOS's count of the frames of the machine's own VDP, its low byte.
+const JIFFY: *const u8 = 0xFC9E as *const u8;
+/// H.KEYI: five bytes of code that the BIOS calls at every interrupt, with all the registers saved.
+const KEYI: *mut [u8; 5] = 0xFD9A as *mut [u8; 5];
+/// The count of the frames of a V9968 on a cartridge.
+static mut FRAMES: u8 = 0;
+/// What was in H.KEYI before [`serve`].
+static mut NEXT: [u8; 5] = [0; 5];
+
+/// The frames shown, modulo 256, by the VDP the game is on.
+pub fn frames() -> u8 {
+    let count = if port(0) == CARTRIDGE { core::ptr::addr_of!(FRAMES) } else { JIFFY };
+    // SAFETY: a byte that an interrupt changes.
+    unsafe { count.read_volatile() }
+}
+
+/// Makes the frames of a V9968 on a cartridge count: the BIOS serves only the machine's own VDP.
+/// Once, before [`screen`], with the interrupts off. After it the code must be in pages 1 and 2
+/// whenever the interrupts are on.
+pub fn serve_frames() {
+    if port(0) == CARTRIDGE {
+        // SAFETY: the interrupts are off; JP to `serve`, which goes on with what was there. The
+        // address is written whole: taken apart into bytes, the toolchain gives the same byte twice.
+        unsafe {
+            NEXT = KEYI.read();
+            KEYI.cast::<u8>().write(0xC3);
+            KEYI.cast::<u8>().add(1).cast::<extern "C" fn()>().write_unaligned(serve);
+        }
+    }
+}
+
+/// The V9968's interrupt, from H.KEYI: it leaves the V9968's registers and its S#0 alone.
+extern "C" fn serve() {
+    if input(INTERRUPTS) & FRAME != 0 {
+        output(INTERRUPTS, FRAME);
+        // SAFETY: written only here, and interrupts do not nest.
+        unsafe { FRAMES = FRAMES.wrapping_add(1) };
+    }
+    // SAFETY: the five bytes that were in H.KEYI are a routine wherever they are.
+    unsafe { core::mem::transmute::<*const [u8; 5], extern "C" fn()>(core::ptr::addr_of!(NEXT))() };
 }
 
 /// The screen on, with its interrupt.

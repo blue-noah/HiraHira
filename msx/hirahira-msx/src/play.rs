@@ -1,20 +1,20 @@
 //! The game's loop: 60 ticks a second, whatever the frames.
 //!
-//! The BIOS's interrupt counts the frames. After each one the sprites are moved first, while the
-//! beam is still above the field, then the ticks are played and the cells that changed are drawn.
+//! The interrupt counts the frames ([`vdp::frames`]). After each one the sprites are moved first,
+//! while the beam is still above the field, then the ticks are played and the cells that changed
+//! are drawn.
 
-use hirahira_core::{Buttons, Game, Rules};
+use hirahira_core::{Game, Rules};
 
+use crate::menu::{self, Menu};
 use crate::screen::{Changes, Screen};
-use crate::{controls, marks, note};
+use crate::{controls, marks, note, vdp};
 
 unsafe extern "C" {
     /// Turns the interrupts on and waits for one.
     fn halt();
 }
 
-/// The BIOS's count of the frames, its low byte.
-const JIFFY: *const u8 = 0xFC9E as *const u8;
 /// The BIOS's description of the machine: bit 7 set at 50 Hz.
 const MSX_ID: *const u8 = 0x002B as *const u8;
 /// The ticks played after a frame at most. A few take longer, and a change of season much longer: the
@@ -28,42 +28,63 @@ pub static mut GAME_SEED: u32 = 0;
 #[unsafe(no_mangle)]
 pub static mut GAME_STATE: [u32; 3] = [0; 3];
 
-fn jiffy() -> u8 {
-    // SAFETY: a variable of the BIOS.
-    unsafe { JIFFY.read_volatile() }
-}
-
 /// Waits for `frames` frames to start.
 pub fn wait_frames(frames: u8) {
     for _ in 0..frames {
-        let seen = jiffy();
-        while jiffy() == seen {
-            // SAFETY: the BIOS serves the interrupt.
-            unsafe { halt() };
-        }
+        next_frame(vdp::frames());
     }
 }
 
-/// Plays for ever: a season that ends starts another.
+/// Waits for the frame after `seen`.
+fn next_frame(seen: u8) {
+    while vdp::frames() == seen {
+        // SAFETY: the BIOS serves the interrupt.
+        unsafe { halt() };
+    }
+}
+
+/// The menu, a game, and the menu again, for ever.
 pub fn run() -> ! {
     // SAFETY: the BIOS is in page 0.
     let fifty = unsafe { MSX_ID.read_volatile() } & 0x80 != 0;
-    let mut screen = Screen::load(fifty);
-    let mut game = Game::new(Rules::default(), wait_for_start()).expect("the default rules are valid");
+    vdp::serve_frames();
+    vdp::screen(fifty);
+    let mut screen = Screen::load();
+    vdp::show();
+    let mut menu = Menu::new();
+    loop {
+        let seed = announce(menu.play(&mut screen));
+        menu::keep(play(&mut screen, &mut menu, seed, fifty));
+    }
+}
+
+/// Plays a game until the player leaves it, and gives its score. It has no other end: a season that
+/// is over starts another.
+fn play(screen: &mut Screen, menu: &mut Menu, seed: u32, fifty: bool) -> u32 {
+    let mut game = Game::new(Rules::default(), seed).expect("the default rules are valid");
+    screen.start();
     note(marks::GAME);
 
-    let mut seen = jiffy();
+    let mut seen = vdp::frames();
     // At 50 Hz a frame is six fifths of a tick.
     let mut fifths = 0;
     let mut changes = Changes::default();
     loop {
-        while jiffy() == seen {
-            // SAFETY: the BIOS serves the interrupt.
-            unsafe { halt() };
+        next_frame(seen);
+        if controls::escape() {
+            if menu.leaves(screen) {
+                screen.leave();
+                return game.score();
+            }
+            screen.resume();
+            note(marks::RESUMED);
+            // The time of the question does not count.
+            seen = vdp::frames();
+            continue;
         }
         note(marks::DRAW);
         screen.show_sprites();
-        let now = jiffy();
+        let now = vdp::frames();
         let frames = now.wrapping_sub(seen).min(CATCH_UP);
         seen = now;
         let mut ticks = frames;
@@ -98,17 +119,9 @@ pub fn run() -> ! {
     }
 }
 
-/// Waits for a button that rotates, and makes the seed from the time it took.
-fn wait_for_start() -> u32 {
-    let mut seed = 1_u32;
-    loop {
-        seed = seed.wrapping_add(1);
-        let buttons = controls::buttons();
-        if buttons.contains(Buttons::ROTATE_CLOCKWISE) {
-            break;
-        }
-    }
-    // SAFETY: written only here; read back because openMSX's script may have changed it.
+/// Shows `seed` to openMSX's script, which may change it.
+fn announce(seed: u32) -> u32 {
+    // SAFETY: used only here and by openMSX.
     unsafe {
         let place = core::ptr::addr_of_mut!(GAME_SEED);
         place.write_volatile(seed);

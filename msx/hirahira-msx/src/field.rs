@@ -50,6 +50,14 @@ impl Field {
         Self { want: [EMPTY; CELLS], heights: [0; WIDE], queue: [0; QUEUE], queued: 0 }
     }
 
+    /// An empty field, as it is on the screen.
+    pub fn clear(&mut self) {
+        *shown() = [EMPTY; CELLS];
+        self.want = [EMPTY; CELLS];
+        self.heights = [0; WIDE];
+        self.queued = 0;
+    }
+
     /// All the cells are drawn.
     pub const fn done(&self) -> bool {
         self.queued == 0
@@ -80,10 +88,11 @@ impl Field {
         self.want[cell]
     }
 
-    /// Nothing is on the screen but the painting.
-    pub fn erased(&mut self) {
+    /// Draws every cell: there is nothing on the screen but the painting.
+    pub fn redraw(&mut self) {
         *shown() = [EMPTY; CELLS];
         self.queue_all();
+        self.draw(u8::MAX);
     }
 
     /// Makes the queue again, of the cells that are not right.
