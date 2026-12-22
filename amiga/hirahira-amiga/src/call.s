@@ -12,7 +12,7 @@
 |   executable (stub.s) has it too.
 | - hirahira_light: the colours of a step of a fade into their copper instructions, and into a
 |   real list.
-| - hirahira_petal: the rows of a falling petal's drawing into the strip of its sprite.
+| - hirahira_petal: the rows of a falling petal's drawing into the chain of its sprite.
 | - memcpy, memset and memcmp: they replace the weak ones of compiler_builtins, and work a long
 |   at a time.
 | - the bare machine's level 3 interrupt, and the vertical blank of the living colours, at the end.
@@ -333,7 +333,7 @@ hirahira_light:
 	rts
 
 | void hirahira_petal(u16 *rows, const u16 *drawing, u32 count, u32 shift, u32 clip): `count` rows of
-| a petal's drawing, words of planes 0 and 1 each, into rows of a strip of 32 bytes each, from
+| a petal's drawing, words of planes 0 and 1 each, into rows of a chain of 16 bytes each, from
 | the word at `rows` of plane 0 and the one 8 bytes further of plane 1, shifted right by `shift`
 | pixels and only where the drawing has its pixels (petals.rs, `put_rows`). Each plane takes a
 | long word, the drawing's word and the next; `clip` is 0xffff0000 when that next word would be
@@ -372,7 +372,7 @@ hirahira_petal:
 	and.l	%d2,%d3
 	or.l	%d1,%d3
 	move.l	%d3,8(%a1)
-	lea	32(%a1),%a1
+	lea	16(%a1),%a1
 2:	dbra	%d7,1b
 	movem.l	(%sp)+,%d2-%d7
 	rts
