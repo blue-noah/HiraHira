@@ -32,7 +32,7 @@
 # Then OPENMSX is the fork's binary and OPENMSX_HOME the folder the script prints. No system ROM
 # of a real MSX is used or needed, and none goes into the repository: C-BIOS is free.
 #
-# `make core` also needs the Rust compiler for the Z80, which tools/rust-z80.sh builds.
+# `make core` also needs the Rust compiler for the Z80, which tools/rust-z80.sh downloads.
 
 BUILD := build
 ART ?= ../assets/art/backgrounds

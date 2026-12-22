@@ -2,7 +2,7 @@
 # checks the start, the V9968 and the core, with the reference game.
 #
 # It is not in the game's workspace, like the Amiga's crates: it is compiled for the Z80 by rust-z80,
-# which msx/tools/rust-z80.sh builds, and linked with SDCC's linker by msx/Makefile (`make core`).
+# which msx/tools/rust-z80.sh downloads, and linked with SDCC's linker by msx/Makefile (`make core`).
 [package]
 name = "hirahira_msx"
 description = "HiraHira for the MSX2++ with the V9968"
