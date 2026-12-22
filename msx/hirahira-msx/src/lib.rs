@@ -20,6 +20,8 @@ mod controls;
 #[cfg(not(feature = "core-check"))]
 mod field;
 #[cfg(not(feature = "core-check"))]
+mod living;
+#[cfg(not(feature = "core-check"))]
 mod menu;
 #[cfg(not(feature = "core-check"))]
 mod motion;

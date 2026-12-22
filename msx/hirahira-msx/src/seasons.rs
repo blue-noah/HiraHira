@@ -6,6 +6,7 @@
 //! for the ROM. The change itself is a mist of the paper's colour: the palette fades to it, the
 //! screen is drawn again, and the new palette comes out of it. The game waits meanwhile.
 
+use crate::living::Living;
 use crate::screen::assets;
 use crate::vdp::{self, Copy, Part};
 use crate::{sound, wait_frames};
@@ -35,6 +36,8 @@ pub struct Seasons {
     page: u8,
     /// The blocks of the next one already in the VRAM.
     loaded: u16,
+    /// The light over its painting.
+    pub living: Living,
 }
 
 /// The palette of `season`, `step` steps into the mist.
@@ -53,13 +56,22 @@ impl Seasons {
             patterns.load(2, u16::from(season) << 14);
         }
         load_palette(0, 0);
-        let mut seasons = Self { season: 0, next: 0, page: 3, loaded: 0 };
+        let mut seasons = Self { season: 0, next: 0, page: 3, loaded: 0, living: Living::new() };
         // Here, not in `turn`: there is no music yet.
         while seasons.loaded < PAGE_BLOCKS {
             seasons.prepare();
         }
         seasons.turn();
+        seasons.living.start(0);
         seasons
+    }
+
+    /// A frame with nothing to draw: moves the light over the painting or, if there is `time` for it, loads
+    /// a part of the next season. Until it is all there, at least every other time.
+    pub fn rest(&mut self, time: bool) {
+        if (self.loaded & 1 != 0 || !self.living.step()) && time {
+            self.prepare();
+        }
     }
 
     /// Loads a part of the next season, if any is left.
@@ -107,10 +119,11 @@ impl Seasons {
     }
 
     /// The season comes out of the mist.
-    pub fn reveal(&self) {
+    pub fn reveal(&mut self) {
         for step in (0..assets::FADE_STEPS as u8).rev() {
             self.mist(step);
         }
+        self.living.start(self.season);
     }
 
     #[inline(never)]

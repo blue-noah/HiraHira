@@ -11,6 +11,8 @@ unsafe extern "C" {
     /// Sends `length` bytes of the ROM to the port, from `address` in page 2, a multiple of 256,
     /// on through the banks.
     fn rom_out(address: u16, length: u16);
+    /// Copies 32 bytes of the ROM from `address`, in page 2, from the bank of [`rom_source`].
+    fn rom_read(address: u16, to: *mut u8);
     /// Waits for the command engine and gives it the 15 bytes of R#32–R#46.
     fn command(registers: *const u8);
     /// Writes `length` bytes to the sprites' hidden table, [`HIDDEN_TABLE`].
@@ -115,6 +117,15 @@ impl Part {
         self.send();
     }
 
+    /// The first 32 bytes, to the memory.
+    pub fn read(self, to: &mut [u8; 32]) {
+        // SAFETY: the routine is in page 1 and puts the code's bank back in page 2.
+        unsafe {
+            rom_source(self.bank, 0);
+            rom_read(self.address, to.as_mut_ptr());
+        }
+    }
+
     /// To the extended palette, from entry `entry`: three bytes each.
     pub fn load_palette(self, entry: u8) {
         self.source(PALETTE);
@@ -133,6 +144,13 @@ impl Part {
         // page 2.
         unsafe { rom_out(self.address, self.length) };
     }
+}
+
+/// Changes entry `entry` of the extended palette to the first three bytes of `colour`, in the RAM.
+pub fn colour(entry: u8, colour: &[u8]) {
+    debug_assert!(colour.len() >= 3);
+    // The way of the ROM's parts, which leaves the RAM where it is.
+    Part { bank: 1, address: colour.as_ptr() as u16, length: 3 }.load_palette(entry);
 }
 
 /// SCREEN 8 with the extended palette and the sprites of mode 3, still off: page 0 shows, the

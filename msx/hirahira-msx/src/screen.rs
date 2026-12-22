@@ -265,6 +265,7 @@ impl Screen {
             self.change_season(game);
         }
         self.sprites.step_petals();
+        self.seasons.living.pass(changes.ticks);
         if let Some(due) = changes.due {
             // The sprites stay as they are, the pair where it has locked.
             self.due = due;
@@ -431,7 +432,8 @@ impl Screen {
         }
     }
 
-    /// Draws the next thing on the ema that is not up to date; if all is, it prepares the next season.
+    /// Draws the next thing on the ema that is not up to date; if all is, it moves the light
+    /// over the painting or prepares the next season.
     fn draw_ema(&mut self, game: &Game) {
         if let Some(&place) = NEXT.get(self.next) {
             let pair = &game.next_pairs()[self.next / 2];
@@ -446,8 +448,8 @@ impl Screen {
             let widest = DIGITS as u16 * DIGIT_WIDTH;
             clean((centred(widest), SCORE_Y), (widest, DIGIT_HEIGHT));
             write_number(self.score, EMA_X + EMA_WIDTH / 2, SCORE_Y);
-        } else if !self.sprites.any_petals() {
-            self.seasons.prepare();
+        } else {
+            self.seasons.rest(!self.sprites.any_petals());
         }
     }
 }

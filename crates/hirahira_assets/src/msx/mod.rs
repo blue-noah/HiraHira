@@ -12,7 +12,7 @@
 //!   ([`scene`]), then the sheet, 256 × 44 bytes, with the blossoms, the frosted bud, the texts and
 //!   the digits: together a page of the VRAM. Then the palettes of the seasons, each in
 //!   [`FADE_STEPS`] steps from its colours to the paper's, the patterns of their sprites, the
-//!   menu's texts ([`menu`]) and the sounds ([`sounds`]).
+//!   menu's texts ([`menu`]), the sounds ([`sounds`]) and the living colours ([`living`]).
 //!   Nothing is packed: a `MegaROM` has the room, and the Z80 only has to copy;
 //! - `assets.rs`: for the game in Rust, where each thing is and the layout ([`constants`]);
 //! - `assets.h`: for the C code of the proof, spring alone: where each thing is, the layout, the
@@ -30,6 +30,7 @@
 //! Everything is deterministic: the same input files give the same bytes.
 
 pub mod epal;
+pub mod living;
 pub mod measure;
 pub mod menu;
 pub mod scene;
@@ -343,7 +344,7 @@ pub fn fades(assets: &Assets) -> Vec<u8> {
 }
 
 /// The data for the ROM: for each season its painting and its sheet, four banks; then the
-/// palettes, the menu's texts and the sounds; then, from a new bank, the sprites' patterns, a bank a
+/// palettes, the menu's texts, the sounds and the living colours; then, from a new bank, the sprites' patterns, a bank a
 /// season.
 #[must_use]
 pub fn banks(seasons: &[Assets]) -> Vec<u8> {
@@ -357,6 +358,9 @@ pub fn banks(seasons: &[Assets]) -> Vec<u8> {
     }
     data.extend(seasons.iter().take(1).flat_map(|assets| &assets.menu.sheet));
     data.extend(sounds::sounds());
+    for (assets, season) in seasons.iter().zip(sounds::SEASONS) {
+        data.extend(living::tape(&assets.painting, &assets.stamps, &assets.palette, season));
+    }
     data.resize(data.len().div_ceil(BANK) * BANK, 0xFF);
     for assets in seasons {
         data.extend_from_slice(&assets.sprites.sheet);
@@ -380,12 +384,14 @@ pub fn constants(seasons: &[Assets]) -> String {
     let (page, fades) = (4 * BANK, FADE_STEPS * FADE_BYTES);
     let first = count * (page + fades);
     let sounds = first + assets.menu.sheet.len();
-    let sprites = (sounds + sounds::sounds().len()).div_ceil(BANK) * BANK;
+    let living = sounds + sounds::sounds().len();
+    let sprites = (living + count * living::TAPE).div_ceil(BANK) * BANK;
     for (name, offset, length) in [
         ("PAGES", 0, 256),
         ("FADES", count * page, FADE_BYTES),
         ("MENU", first, assets.menu.sheet.len()),
         ("SOUNDS", sounds, sounds::sounds().len()),
+        ("LIVING", living, living::TAPE),
         ("SPRITES", sprites, assets.sprites.sheet.len()),
     ] {
         let (bank, address) = place(offset);

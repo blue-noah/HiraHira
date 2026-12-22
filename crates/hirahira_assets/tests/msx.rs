@@ -66,8 +66,8 @@ fn the_msx_command_writes_the_data_banks_the_header_the_expected_screen_and_the_
     assert_eq!(WIDTH * (HEIGHT + SHEET_ROWS), 4 * BANK, "the painting and the sheet fill four banks");
     assert_eq!(
         data.len(),
-        (4 * SEASONS + 7) * BANK,
-        "then the palettes, the menu and the sounds, 39 KB, and the sprites, a bank a season"
+        (4 * SEASONS + 8) * BANK,
+        "then the palettes, the menu, the sounds and the living colours, 63 KB, and the sprites, a bank a season"
     );
     let fade = &data[4 * SEASONS * BANK..][..8 * 768];
     let last = &fade[7 * 768..];
@@ -104,7 +104,8 @@ fn the_msx_command_writes_the_data_banks_the_header_the_expected_screen_and_the_
         "MENU: Part = Part { bank: 19, address: 40960, length: 9728 };",
         "PLAY: Text = Text { x: 0, y: 212, width: ",
         "SOUNDS: Part = Part { bank: 20, address: 34304, length: 5632 };",
-        "SPRITES: Part = Part { bank: 21, address: 32768, length: 16384 };",
+        "LIVING: Part = Part { bank: 20, address: 39936, length: 6144 };",
+        "SPRITES: Part = Part { bank: 22, address: 32768, length: 16384 };",
         "FIRST_FRAME: u16 = 48;",
         "FRAMES: u16 = 12;",
         "FIELD_X: u16 = 32;",
