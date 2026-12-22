@@ -1,90 +1,43 @@
 //! The controls, the one place the site describes them: the landing page's tables, the hint on the
-//! game page and the printed manual are all written from here. The keys themselves live in the app
-//! (`crates/hirahira/src/keyboard.rs` and `app.rs`); a test checks that every key named here is
-//! still one the app reads, so a key cannot disappear from the game and stay on the site.
+//! game page and the printed manual are all written from here. The words are the site's; the keys
+//! come from `hirahira_controls`, the table the games read, so they cannot differ from the games'.
 //!
-//! The Amiga 1200 version reads its own keys, by raw key code (`amiga/hirahira-amiga/src`): they
-//! are in [`AMIGA`], with the joystick, and a test checks them against the Amiga game's sources in
-//! the same way.
+//! The Amiga 1200 version has fewer controls, and the joystick: they are in [`AMIGA`].
 
-/// A key, as it is printed on the keyboard.
+use hirahira_controls::{Action, Key, Platform, ways};
+
+/// The keys of a control, as the games' actions that do it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Key {
-    /// ←
-    Left,
-    /// →
-    Right,
-    /// ↑
-    Up,
-    /// ↓
-    Down,
-    /// A letter key.
-    Letter(char),
-    /// Esc.
-    Escape,
-    /// Enter, or Return.
-    Enter,
-    /// The space bar.
-    Space,
+pub enum Keys {
+    /// All the ways of these actions.
+    Of(&'static [Action]),
+    /// One way for each group, with the first key of each action in the direction given: 0 for left
+    /// or up, 1 for right or down.
+    Groups(&'static [&'static [(Action, usize)]]),
 }
 
-impl Key {
-    /// The key's label, as on the keycap.
+impl Keys {
+    /// The keys on a platform: each group is one way, its keys together, like "← →" or "A D". A way
+    /// that reads like another, as the keypad's Enter does, is left out.
     #[must_use]
-    pub fn label(self) -> String {
-        match self {
-            Self::Left => "←".into(),
-            Self::Right => "→".into(),
-            Self::Up => "↑".into(),
-            Self::Down => "↓".into(),
-            Self::Letter(letter) => letter.to_string(),
-            Self::Escape => "Esc".into(),
-            Self::Enter => "Enter".into(),
-            Self::Space => "Space".into(),
+    pub fn on(self, platform: Platform) -> Vec<Vec<&'static str>> {
+        let all: Vec<Vec<Key>> = match self {
+            Self::Of(actions) => {
+                actions.iter().flat_map(|action| ways(platform, *action)).map(|way| way.to_vec()).collect()
+            }
+            Self::Groups(groups) => groups
+                .iter()
+                .map(|group| group.iter().map(|(action, place)| ways(platform, *action)[0][*place]).collect())
+                .collect(),
+        };
+        let mut labels: Vec<Vec<&'static str>> = Vec::new();
+        for way in all {
+            let way = way.into_iter().map(Key::label).collect();
+            if !labels.contains(&way) {
+                labels.push(way);
+            }
         }
-    }
-
-    /// The name the app gives the key: winit's `KeyCode`.
-    #[must_use]
-    pub fn code(self) -> String {
-        match self {
-            Self::Left => "ArrowLeft".into(),
-            Self::Right => "ArrowRight".into(),
-            Self::Up => "ArrowUp".into(),
-            Self::Down => "ArrowDown".into(),
-            Self::Letter(letter) => format!("Key{letter}"),
-            Self::Escape => "Escape".into(),
-            Self::Enter => "Enter".into(),
-            Self::Space => "Space".into(),
-        }
-    }
-
-    /// The Amiga keyboard's raw key code, as the Amiga game reads it from `IDCMP_RAWKEY`.
-    ///
-    /// # Panics
-    ///
-    /// A letter the site never names for the Amiga: a mistake in [`AMIGA`], caught by its tests.
-    #[must_use]
-    pub fn amiga_code(self) -> u8 {
-        match self {
-            Self::Left => 0x4F,
-            Self::Right => 0x4E,
-            Self::Up => 0x4C,
-            Self::Down => 0x4D,
-            Self::Escape => 0x45,
-            Self::Enter => 0x44,
-            Self::Space => 0x40,
-            Self::Letter(letter) => match letter {
-                'Q' => 0x10,
-                'Y' => 0x15,
-                'S' => 0x21,
-                'D' => 0x22,
-                'Z' => 0x31,
-                'X' => 0x32,
-                'N' => 0x36,
-                _ => panic!("no Amiga raw code for the letter {letter}"),
-            },
-        }
+        labels
     }
 }
 
@@ -93,8 +46,8 @@ impl Key {
 pub struct Control {
     /// What it does, in a few words.
     pub action: &'static str,
-    /// The keys: each group is one way, its keys together, like "← →" or "A D".
-    pub keys: &'static [&'static [Key]],
+    /// The keys.
+    pub keys: Keys,
     /// With the mouse, if it does anything.
     pub mouse: &'static str,
     /// On a touch screen, if it can be done there.
@@ -106,13 +59,11 @@ pub struct Control {
     pub icon: &'static str,
 }
 
-use Key::{Down, Enter, Escape, Left, Letter, Right, Space, Up};
-
 /// On the title pond (ADR 0028).
 pub const POND: &[Control] = &[
     Control {
         action: "Choose a petal",
-        keys: &[&[Up, Down], &[Letter('W'), Letter('S')], &[Left, Right]],
+        keys: Keys::Of(&[Action::ChooseRow, Action::ChangeValue]),
         mouse: "Point at it",
         touch: "",
         hint: "choose",
@@ -120,7 +71,7 @@ pub const POND: &[Control] = &[
     },
     Control {
         action: "Take the chosen petal: Play, Settings, Scores or Quit",
-        keys: &[&[Enter], &[Space]],
+        keys: Keys::Of(&[Action::Confirm]),
         mouse: "Click it",
         touch: "Tap it",
         hint: "confirm",
@@ -128,7 +79,7 @@ pub const POND: &[Control] = &[
     },
     Control {
         action: "In the scores, turn to the table for fewer or more blossoms",
-        keys: &[&[Left, Right], &[Letter('A'), Letter('D')]],
+        keys: Keys::Of(&[Action::ChangeValue]),
         mouse: "Click the \u{2039} \u{203a}",
         touch: "Tap them, or swipe sideways",
         hint: "",
@@ -136,7 +87,7 @@ pub const POND: &[Control] = &[
     },
     Control {
         action: "Back from the settings or the scores to the pond",
-        keys: &[&[Escape]],
+        keys: Keys::Of(&[Action::Back]),
         mouse: "",
         touch: "",
         hint: "",
@@ -148,7 +99,7 @@ pub const POND: &[Control] = &[
 pub const GAME: &[Control] = &[
     Control {
         action: "Move left / right",
-        keys: &[&[Left, Right], &[Letter('A'), Letter('D')]],
+        keys: Keys::Of(&[Action::Move]),
         mouse: "",
         touch: "Drag sideways: one column for each cell your finger travels",
         hint: "move",
@@ -156,7 +107,7 @@ pub const GAME: &[Control] = &[
     },
     Control {
         action: "Rotate clockwise",
-        keys: &[&[Up], &[Letter('X')]],
+        keys: Keys::Of(&[Action::RotateClockwise]),
         mouse: "",
         touch: "Tap anywhere",
         hint: "rotate",
@@ -164,7 +115,7 @@ pub const GAME: &[Control] = &[
     },
     Control {
         action: "Rotate anticlockwise",
-        keys: &[&[Letter('Z')]],
+        keys: Keys::Of(&[Action::RotateCounterClockwise]),
         mouse: "",
         touch: "Tap with two fingers",
         hint: "rotate back",
@@ -172,7 +123,7 @@ pub const GAME: &[Control] = &[
     },
     Control {
         action: "Drop faster",
-        keys: &[&[Down], &[Letter('S')]],
+        keys: Keys::Of(&[Action::SoftDrop]),
         mouse: "",
         touch: "Drag down and hold",
         hint: "drop faster",
@@ -180,7 +131,7 @@ pub const GAME: &[Control] = &[
     },
     Control {
         action: "Open the menu, or go back to the game",
-        keys: &[&[Escape]],
+        keys: Keys::Of(&[Action::OpenMenu]),
         mouse: "",
         touch: "Touch and hold still for a moment",
         hint: "menu",
@@ -188,7 +139,7 @@ pub const GAME: &[Control] = &[
     },
     Control {
         action: "Pause and resume: the garden fades to grey and keeps breathing",
-        keys: &[&[Letter('P')]],
+        keys: Keys::Of(&[Action::Pause]),
         mouse: "",
         touch: "Pauses by itself when you leave the page; tap to resume",
         hint: "pause",
@@ -196,7 +147,7 @@ pub const GAME: &[Control] = &[
     },
     Control {
         action: "When a season enters the high scores, change the letter of your initials",
-        keys: &[&[Up, Down], &[Letter('W'), Letter('S')]],
+        keys: Keys::Of(&[Action::ChooseRow]),
         mouse: "",
         touch: "Swipe up or down",
         hint: "",
@@ -204,7 +155,10 @@ pub const GAME: &[Control] = &[
     },
     Control {
         action: "Go on to the next letter, or back; Enter on the third writes them, and Enter again plays on",
-        keys: &[&[Right, Enter], &[Left, Escape]],
+        keys: Keys::Groups(&[
+            &[(Action::ChangeValue, 1), (Action::Confirm, 0)],
+            &[(Action::ChangeValue, 0), (Action::Back, 0)],
+        ]),
         mouse: "Click to go on",
         touch: "Tap to go on",
         hint: "",
@@ -216,7 +170,7 @@ pub const GAME: &[Control] = &[
 pub const EVERYWHERE: &[Control] = &[
     Control {
         action: "Sound on / off",
-        keys: &[&[Letter('M')]],
+        keys: Keys::Of(&[Action::Sound]),
         mouse: "",
         touch: "",
         hint: "sound",
@@ -225,7 +179,7 @@ pub const EVERYWHERE: &[Control] = &[
     Control {
         action: "Quit: a small scroll asks first, Y or Enter to leave, N or Esc to stay; you come back to \
                  the landing page",
-        keys: &[&[Letter('Q')]],
+        keys: Keys::Of(&[Action::Quit]),
         mouse: "",
         touch: "",
         hint: "quit",
@@ -237,7 +191,7 @@ pub const EVERYWHERE: &[Control] = &[
 pub const MENU: &[Control] = &[
     Control {
         action: "Choose a row",
-        keys: &[&[Up, Down], &[Letter('W'), Letter('S')]],
+        keys: Keys::Of(&[Action::ChooseRow]),
         mouse: "Point at it",
         touch: "",
         hint: "",
@@ -245,7 +199,7 @@ pub const MENU: &[Control] = &[
     },
     Control {
         action: "Change its value",
-        keys: &[&[Left, Right], &[Letter('A'), Letter('D')]],
+        keys: Keys::Of(&[Action::ChangeValue]),
         mouse: "Click what you want",
         touch: "Tap what you want, or the ‹ › beside a value",
         hint: "",
@@ -253,7 +207,7 @@ pub const MENU: &[Control] = &[
     },
     Control {
         action: "Play, from the Play row; switch Ambience or Sound",
-        keys: &[&[Enter], &[Space]],
+        keys: Keys::Of(&[Action::Confirm]),
         mouse: "Click it",
         touch: "Tap it",
         hint: "",
@@ -261,7 +215,7 @@ pub const MENU: &[Control] = &[
     },
     Control {
         action: "Go back to the game, or to the pond",
-        keys: &[&[Escape]],
+        keys: Keys::Of(&[Action::Back]),
         mouse: "",
         touch: "",
         hint: "",
@@ -274,49 +228,54 @@ pub const MENU: &[Control] = &[
 pub struct AmigaControl {
     /// What it does, in a few words.
     pub action: &'static str,
-    /// The keys: each group is one way, its keys together.
-    pub keys: &'static [&'static [Key]],
+    /// The keys.
+    pub keys: Keys,
     /// With the joystick, or the CD32 pad; empty when the joystick does not do it.
     pub joystick: &'static str,
 }
 
-/// On the Amiga 1200 (`amiga/hirahira-amiga/src/controls.rs`, `question.rs` and `debug.rs`): the
-/// game, without the menu and the pond of the other versions. A and D do not move the pair there,
+/// On the Amiga 1200: the game, without the menu and the pond of the other versions. A and D do not move the pair there,
 /// because D belongs to the debug layer.
 pub const AMIGA: &[AmigaControl] = &[
-    AmigaControl { action: "Move left / right", keys: &[&[Left, Right]], joystick: "Left / right" },
-    AmigaControl { action: "Rotate clockwise", keys: &[&[Up], &[Letter('X')]], joystick: "Fire, or up" },
+    AmigaControl { action: "Move left / right", keys: Keys::Of(&[Action::Move]), joystick: "Left / right" },
+    AmigaControl {
+        action: "Rotate clockwise",
+        keys: Keys::Of(&[Action::RotateClockwise]),
+        joystick: "Fire, or up",
+    },
     AmigaControl {
         action: "Rotate anticlockwise",
-        keys: &[&[Letter('Z')]],
+        keys: Keys::Of(&[Action::RotateCounterClockwise]),
         joystick: "The blue button of a CD32 pad",
     },
-    AmigaControl { action: "Drop faster", keys: &[&[Down], &[Letter('S')]], joystick: "Down" },
+    AmigaControl { action: "Drop faster", keys: Keys::Of(&[Action::SoftDrop]), joystick: "Down" },
     AmigaControl {
         action: "Quit, after a question: a washi card below the ema asks, Y, Q or Return to leave, N or \
                  Esc to stay",
-        keys: &[&[Letter('Q')]],
+        keys: Keys::Of(&[Action::Quit]),
         joystick: "",
     },
-    AmigaControl { action: "Quit at once", keys: &[&[Escape]], joystick: "" },
+    AmigaControl { action: "Sound on / off", keys: Keys::Of(&[Action::Sound]), joystick: "" },
+    AmigaControl { action: "Quit at once", keys: Keys::Of(&[Action::QuitAtOnce]), joystick: "" },
     AmigaControl {
         action: "The service ema, for the curious: what each field costs; again for its second page, or to hide it",
-        keys: &[&[Letter('D')]],
+        keys: Keys::Of(&[Action::Service]),
         joystick: "",
     },
 ];
 
-/// The keys of a control in HTML, each in a `<kbd>`, the ways joined by "or".
+/// The keys of a control of the game in the browser, in HTML.
 #[must_use]
 pub fn keys_html(control: &Control) -> String {
-    ways_html(control.keys)
+    ways_html(control.keys, Platform::Web)
 }
 
-/// Ways of pressing keys in HTML, each key in a `<kbd>`, the ways joined by "or".
+/// Keys in HTML, each in a `<kbd>`, the ways joined by "or".
 #[must_use]
-pub fn ways_html(keys: &[&[Key]]) -> String {
-    keys.iter()
-        .map(|way| way.iter().map(|key| format!("<kbd>{}</kbd>", key.label())).collect::<Vec<_>>().join(" "))
+pub fn ways_html(keys: Keys, platform: Platform) -> String {
+    keys.on(platform)
+        .iter()
+        .map(|way| way.iter().map(|key| format!("<kbd>{key}</kbd>")).collect::<Vec<_>>().join(" "))
         .collect::<Vec<_>>()
         .join(" or ")
 }
@@ -350,10 +309,7 @@ pub fn hint(controls: &[Control]) -> String {
     controls
         .iter()
         .filter(|control| !control.hint.is_empty())
-        .map(|control| {
-            let keys: Vec<String> = control.keys[0].iter().map(|key| key.label()).collect();
-            format!("{} {}", keys.join(" "), control.hint)
-        })
+        .map(|control| format!("{} {}", control.keys.on(Platform::Web)[0].join(" "), control.hint))
         .collect::<Vec<_>>()
         .join(" · ")
 }
@@ -362,61 +318,45 @@ pub fn hint(controls: &[Control]) -> String {
 mod tests {
     use super::*;
 
-    /// The app's key handling: the keys the game reads are named in these two files.
-    const APP: [&str; 2] =
-        [include_str!("../../hirahira/src/keyboard.rs"), include_str!("../../hirahira/src/app.rs")];
-
     #[test]
-    fn every_key_named_on_the_site_is_one_the_app_reads() {
-        for control in POND.iter().chain(GAME).chain(EVERYWHERE).chain(MENU) {
-            for key in control.keys.iter().flat_map(|way| way.iter()) {
-                let code = format!("KeyCode::{}", key.code());
-                assert!(APP.iter().any(|source| source.contains(&code)), "{}: {code}", control.action);
+    fn the_site_names_every_action_that_has_keys() {
+        let named = |keys: Vec<Keys>, action: Action| {
+            keys.iter().any(|keys| matches!(keys, Keys::Of(actions) if actions.contains(&action)))
+        };
+        let web = || POND.iter().chain(GAME).chain(EVERYWHERE).chain(MENU).map(|control| control.keys);
+        let amiga = || AMIGA.iter().map(|control| control.keys);
+        for action in Action::ALL {
+            // The answers are told in the words of the question's control.
+            if !matches!(action, Action::Yes | Action::No) {
+                let web = named(web().collect(), action);
+                assert_eq!(web, !ways(Platform::Web, action).is_empty(), "{action:?}");
+                let amiga = named(amiga().collect(), action);
+                assert_eq!(amiga, !ways(Platform::Amiga, action).is_empty(), "{action:?}");
             }
         }
     }
 
-    /// The Amiga game's key handling: the raw codes it reads are written in these files.
-    const AMIGA_GAME: [&str; 3] = [
-        include_str!("../../../amiga/hirahira-amiga/src/controls.rs"),
-        include_str!("../../../amiga/hirahira-amiga/src/question.rs"),
-        include_str!("../../../amiga/hirahira-amiga/src/debug.rs"),
-    ];
-
     #[test]
-    fn every_amiga_key_named_on_the_site_is_one_the_amiga_game_reads() {
-        for control in AMIGA {
-            for key in control.keys.iter().flat_map(|way| way.iter()) {
-                let code = format!("0x{:02X}", key.amiga_code());
-                assert!(AMIGA_GAME.iter().any(|source| source.contains(&code)), "{}: {code}", control.action);
-            }
-        }
-        // The answers to the question, named in its action.
-        for key in [Letter('Y'), Letter('N'), Enter] {
-            assert!(AMIGA_GAME[1].contains(&format!("0x{:02X}", key.amiga_code())), "{key:?}");
-        }
-        assert_eq!(Space.amiga_code(), 0x40);
+    fn the_answers_told_in_words_are_the_games() {
+        const YES: Keys = Keys::Of(&[Action::Yes]);
+        const NO: Keys = Keys::Of(&[Action::No]);
+        // In the browser Enter and Esc answer through the menu's keys, and Q again says yes too.
+        assert_eq!(YES.on(Platform::Web), [["Y"], ["Q"]]);
+        assert_eq!(NO.on(Platform::Web), [["N"]]);
+        assert!(EVERYWHERE[1].action.contains("Y or Enter to leave, N or Esc to stay"));
+        assert_eq!(YES.on(Platform::Amiga), [["Y"], ["Q"], ["Enter"]]);
+        assert_eq!(NO.on(Platform::Amiga), [["N"], ["Esc"]]);
+        assert!(AMIGA[4].action.contains("Y, Q or Return to leave, N or Esc to stay"));
     }
 
     #[test]
-    #[should_panic(expected = "no Amiga raw code for the letter W")]
-    fn a_letter_without_an_amiga_code_is_a_mistake() {
-        let _ = Letter('W').amiga_code();
+    fn a_way_that_reads_like_another_is_written_once() {
+        assert_eq!(Keys::Of(&[Action::Confirm]).on(Platform::Web), [["Enter"], ["Space"]]);
     }
 
     #[test]
-    fn keys_are_labelled_like_their_keycaps() {
-        let labels: Vec<String> = [Left, Right, Up, Down, Letter('Q'), Escape, Enter, Space]
-            .iter()
-            .map(|key| key.label())
-            .collect();
-        assert_eq!(labels, ["←", "→", "↑", "↓", "Q", "Esc", "Enter", "Space"]);
-        let codes: Vec<String> =
-            [Left, Right, Up, Down, Letter('Q'), Escape, Enter, Space].iter().map(|key| key.code()).collect();
-        assert_eq!(
-            codes,
-            ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "KeyQ", "Escape", "Enter", "Space"]
-        );
+    fn a_group_can_join_the_keys_of_different_actions() {
+        assert_eq!(keys_html(&GAME[7]), "<kbd>→</kbd> <kbd>Enter</kbd> or <kbd>←</kbd> <kbd>Esc</kbd>");
     }
 
     #[test]

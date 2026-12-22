@@ -7,6 +7,7 @@ name = "hirahira_amiga"
 version = "0.1.0"
 dependencies = [
  "hirahira_amiga_core",
+ "hirahira_controls",
  "hirahira_core",
  "hirahira_garden",
 ]
@@ -17,6 +18,10 @@ version = "0.1.0"
 dependencies = [
  "hirahira_core",
 ]
+
+[[package]]
+name = "hirahira_controls"
+version = "0.1.0"
 
 [[package]]
 name = "hirahira_core"
