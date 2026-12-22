@@ -9,7 +9,9 @@
 //!
 //! - `data.bin`: the ROM's data banks, from bank 1 of the ASCII16 `MegaROM`, 16 KB each: the
 //!   painting with the kakejiku and the ema, 256 × 212 bytes for page 0 of the VRAM ([`scene`]),
-//!   then the sheet, 256 × 44 bytes for the last rows of page 1, with the blossoms and the texts;
+//!   then the sheet, 256 × 44 bytes for the last rows of page 1, with the blossoms, the frosted
+//!   bud, the texts and the digits; then the sprites' patterns and the palettes, for the game;
+//! - `assets.rs`: for the game in Rust, where each thing is and the layout ([`constants`]);
 //! - `assets.h`: for the C code, where each thing is, the layout, the palettes, the sprites'
 //!   patterns ([`header`]);
 //! - `expected.png`: the screen the proof must show without its sprites, to compare with
@@ -56,6 +58,17 @@ pub const TEXT_ROWS: [(usize, usize); 2] = [(16, 16), (32, 12)];
 pub const TITLE: (&str, u16) = ("HiraHira", 16);
 /// The second text, the machine and the screen, and its em.
 pub const MACHINE: (&str, u16) = ("V9968 SCREEN 8", 10);
+/// The frosted bud in the Amiga's sheet, column and row; in ours it follows the blossoms.
+pub const FROST: (u32, u32) = (6, 3);
+/// The digits of the score: their em, their cell, and the x and row of the first in the sheet.
+pub const DIGIT_EM: u16 = 16;
+pub const DIGIT: (usize, usize) = (8, 12);
+pub const DIGITS_AT: (usize, usize) = (128, 16);
+/// What the game says before it starts, its em, and its x and row in the sheet.
+pub const START: (&str, u16) = ("Press space", 11);
+pub const START_AT: (usize, usize) = (128, 32);
+/// The first data bank of the game's ROM, after the two of its code.
+pub const GAME_BANK: usize = 2;
 /// How strongly the painting's error is carried to the next pixels.
 pub const DITHER: f32 = 0.5;
 /// The entries of the palette below the sprites' sets: entry 0, the inks and the painting's
@@ -103,6 +116,8 @@ pub struct Assets {
     /// The blossoms and the texts.
     pub stamps: Vec<Stamp>,
     pub texts: Vec<Stamp>,
+    /// [`START`].
+    pub start: Stamp,
     /// The sprites of mode 3.
     pub sprites: Sprites,
     /// The colours the palette is chosen for: the painting's, and the blossoms'
@@ -167,7 +182,17 @@ pub fn assets(painting: &image::RgbImage, cells: &image::RgbaImage, season: Seas
     for (text, (row, _)) in texts.iter().zip(TEXT_ROWS) {
         put(&mut page, 0, row, text);
     }
+    let frost = sheet::cell(cells, AMIGA_CELL, FROST);
+    put(&mut page, sheet::BLOSSOMS * CELL, 0, &sheet::stamp(&frost, backing, &palette));
+    for digit in 0..10 {
+        let stamp = sheet::text(&digit.to_string(), DIGIT_EM);
+        let x = DIGITS_AT.0 + digit * DIGIT.0 + DIGIT.0.saturating_sub(stamp.width) / 2;
+        put(&mut page, x, DIGITS_AT.1 + DIGIT.1.saturating_sub(stamp.height), &stamp);
+    }
+    let start = sheet::text(START.0, START.1);
+    put(&mut page, START_AT.0, START_AT.1, &start);
     Assets {
+        start,
         painting: epal::encode(&screen, WIDTH, &palette, DITHER),
         sheet: page,
         sprites: sprites::sprites(&blossoms, backing),
@@ -286,11 +311,27 @@ pub fn quality(assets: &Assets) -> String {
     text
 }
 
-/// The data banks: the painting and then the sheet, padded to whole banks.
+/// The parts of the data, by their names in `assets.rs`: the proof takes only the first two from
+/// the banks.
+#[must_use]
+pub fn parts(assets: &Assets) -> [(&'static str, Vec<u8>); 5] {
+    [
+        ("PAINTING", assets.painting.clone()),
+        ("SHEET", assets.sheet.clone()),
+        ("SPRITES", assets.sprites.sheet.clone()),
+        ("PALETTE", assets.palette.concat()),
+        ("SPRITE_PALETTE", assets.sprites.palette.concat()),
+    ]
+}
+
+/// The data banks: the [`parts`], each from a multiple of 256 bytes, padded to whole banks.
 #[must_use]
 pub fn banks(assets: &Assets) -> Vec<u8> {
-    let mut data = assets.painting.clone();
-    data.extend_from_slice(&assets.sheet);
+    let mut data = Vec::new();
+    for (_, part) in parts(assets) {
+        data.extend_from_slice(&part);
+        data.resize(data.len().next_multiple_of(256), 0xFF);
+    }
     data.resize(data.len().div_ceil(BANK) * BANK, 0xFF);
     data
 }
@@ -299,6 +340,48 @@ pub fn banks(assets: &Assets) -> Vec<u8> {
 #[must_use]
 pub const fn place(offset: usize) -> (usize, usize) {
     (1 + offset / BANK, 0x8000 + offset % BANK)
+}
+
+/// `assets.rs`, for the game in Rust: where the [`parts`] are, and the layout of screen and sheet.
+#[must_use]
+pub fn constants(assets: &Assets) -> String {
+    let mut text =
+        String::from("// The assets of the MSX game: written by `hirahira-assets msx`, do not edit.\n\n");
+    let mut offset = 0;
+    for (name, part) in parts(assets) {
+        let (bank, address) = place(offset);
+        let (bank, length) = (bank - 1 + GAME_BANK, part.len());
+        let _ = writeln!(
+            text,
+            "pub const {name}: Part = Part {{ bank: {bank}, address: {address}, length: {length} }};"
+        );
+        offset = (offset + length).next_multiple_of(256);
+    }
+    let title = &assets.texts[0];
+    for (name, value) in [
+        ("SHEET_Y", SHEET_Y),
+        ("FIELD_X", FIELD.x),
+        ("FIELD_Y", FIELD.y),
+        ("EMA_X", EMA.x),
+        ("EMA_Y", EMA.y),
+        ("EMA_WIDTH", EMA.width),
+        ("TITLE_WIDTH", title.width),
+        ("TITLE_HEIGHT", title.height),
+        ("TITLE_ROW", TEXT_ROWS[0].0),
+        ("DIGIT_WIDTH", DIGIT.0),
+        ("DIGIT_HEIGHT", DIGIT.1),
+        ("DIGITS_X", DIGITS_AT.0),
+        ("DIGITS_ROW", DIGITS_AT.1),
+        ("START_X", START_AT.0),
+        ("START_ROW", START_AT.1),
+        ("START_WIDTH", assets.start.width),
+        ("START_HEIGHT", assets.start.height),
+        ("FIRST_SET", sprites::FIRST_SET),
+        ("SPRITE_ENTRY", PAINTING_COLOURS),
+    ] {
+        let _ = writeln!(text, "pub const {name}: u16 = {value};");
+    }
+    text
 }
 
 /// `assets.h`.
@@ -372,8 +455,8 @@ pub fn build(painting: &Path, cells: &Path, out: &Path) -> Result<(), Error> {
     let read = |path: &Path| image::open(path).map_err(|source| Error::Image(path.into(), source));
     let picture = read(painting)?.into_rgb8();
     let sheet = read(cells)?.into_rgba8();
-    if sheet.width() < AMIGA_CELL * 6 || sheet.height() < AMIGA_CELL {
-        return Err(Error::Data(cells.into(), "not a sheet of six 40-pixel blossom cells"));
+    if sheet.width() < AMIGA_CELL * 7 || sheet.height() < AMIGA_CELL * 4 {
+        return Err(Error::Data(cells.into(), "not a sheet of 40-pixel blossom cells with the frosted bud"));
     }
     let name = cells.file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default();
     let assets = assets(&picture, &sheet, season_of(&name));
@@ -384,6 +467,7 @@ pub fn build(painting: &Path, cells: &Path, out: &Path) -> Result<(), Error> {
     };
     write("data.bin", &banks(&assets))?;
     write("assets.h", header(&assets).as_bytes())?;
+    write("assets.rs", constants(&assets).as_bytes())?;
     write("quality.txt", quality(&assets).as_bytes())?;
     let size = (u32::try_from(WIDTH).unwrap_or(0), u32::try_from(HEIGHT).unwrap_or(0));
     let image = image::RgbImage::from_raw(size.0, size.1, expected(&assets).concat()).unwrap_or_default();

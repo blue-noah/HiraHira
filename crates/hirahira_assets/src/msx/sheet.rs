@@ -19,25 +19,27 @@ pub const COVERED: f32 = 0.5;
 /// A blossom reduced to the cell: 16 × 16 pixels in linear light with premultiplied alpha.
 pub type Cell = Vec<Linear>;
 
-/// The six open blossoms from the full-colour cells of the Amiga (`cells/blossoms-<season>.png`),
-/// `side` pixels per cell, the places in the columns of the first row, reduced to [`CELL`].
+/// The [`BLOSSOMS`] of the first row of the Amiga's sheet, reduced to the cell.
+#[must_use]
+pub fn blossoms(sheet: &image::RgbaImage, side: u32) -> Vec<Cell> {
+    (0..u32::try_from(BLOSSOMS).unwrap_or(0)).map(|place| cell(sheet, side, (place, 0))).collect()
+}
+
+/// The cell at (column, row) `place` of the Amiga's sheet, whose cells are `side` pixels wide,
+/// reduced to [`CELL`]: premultiplied linear colours.
 #[must_use]
 #[allow(clippy::cast_precision_loss, reason = "cell sizes")]
-pub fn blossoms(sheet: &image::RgbaImage, side: u32) -> Vec<Cell> {
-    (0..u32::try_from(BLOSSOMS).unwrap_or(0))
-        .map(|place| {
-            let pixels: Vec<Linear> = (0..side * side)
-                .map(|at| {
-                    let [r, g, b, a] = sheet.get_pixel(place * side + at % side, at / side).0;
-                    let alpha = f32::from(a) / 255.0;
-                    let [r, g, b] = [r, g, b].map(|c| to_linear(f32::from(c) / 255.0) * alpha);
-                    [r, g, b, alpha]
-                })
-                .collect();
-            let step = side as f32 / CELL as f32;
-            resample(&pixels, side as usize, (CELL, CELL), Mapping::uniform(step), Filter::Area)
+pub fn cell(sheet: &image::RgbaImage, side: u32, place: (u32, u32)) -> Cell {
+    let pixels: Vec<Linear> = (0..side * side)
+        .map(|at| {
+            let [r, g, b, a] = sheet.get_pixel(place.0 * side + at % side, place.1 * side + at / side).0;
+            let alpha = f32::from(a) / 255.0;
+            let [r, g, b] = [r, g, b].map(|c| to_linear(f32::from(c) / 255.0) * alpha);
+            [r, g, b, alpha]
         })
-        .collect()
+        .collect();
+    let step = side as f32 / CELL as f32;
+    resample(&pixels, side as usize, (CELL, CELL), Mapping::uniform(step), Filter::Area)
 }
 
 /// The colour of a pixel of a cell, in 8 bits: over `backing` by its coverage.
