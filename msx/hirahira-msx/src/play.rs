@@ -117,6 +117,7 @@ fn play(screen: &mut Screen, menu: &mut Menu, seed: u32, fifty: bool) -> u32 {
             }
         }
         changes.clear();
+        let mut quiet = true;
         for _ in 0..ticks {
             let buttons = controls::buttons();
             note(marks::TICK);
@@ -124,6 +125,7 @@ fn play(screen: &mut Screen, menu: &mut Menu, seed: u32, fifty: bool) -> u32 {
             note(marks::TICKED);
             changes.hear(events);
             if !events.is_empty() {
+                quiet = false;
                 note(marks::SOUND);
                 sound::hear(events);
                 if events.contains(Event::SeasonChanged) {
@@ -135,6 +137,9 @@ fn play(screen: &mut Screen, menu: &mut Menu, seed: u32, fifty: bool) -> u32 {
         }
         screen.draw(game, &changes, frames > 1);
         screen.show_sprites();
+        if quiet && vdp::frames() == now {
+            sound::spare();
+        }
         if changes.any() {
             // SAFETY: written only here, and read only by openMSX.
             unsafe {

@@ -84,8 +84,8 @@ debug set_bp [symbol _pressed] {} {
 debug set_bp [symbol _rom_read] {} {
     # The sounds may go on in the next bank, from the start of page 2.
     set offset [expr {([reg HL] - $::sounds_at) % 0x4000}]
-    if {$offset % 1024 == 0} {
-        set season [expr {$offset / 1024}]
+    if {$offset % 1408 == 0} {
+        set season [expr {$offset / 1408}]
         if {$::state eq "waiting"} { set at 0.0 } else { set at [now] }
         lappend ::text "season $at $season"
         if {!$::person && [llength $::text] == 5} { finish }
