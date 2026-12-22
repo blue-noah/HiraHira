@@ -1,7 +1,8 @@
 //! The game's loop: 60 ticks a second, whatever the frames.
 //!
-//! The BIOS's interrupt counts the frames. After each one the sprites are moved first, while the
-//! beam is still above the field, then the ticks are played and the cells that changed are drawn.
+//! The interrupt counts the frames ([`vdp::frames`]). After each one the sprites are moved first,
+//! while the beam is still above the field, then the ticks are played and the cells that changed
+//! are drawn.
 
 use hirahira_core::{Buttons, Game, Rules};
 
@@ -13,8 +14,6 @@ unsafe extern "C" {
     fn halt();
 }
 
-/// The BIOS's count of the frames, its low byte.
-const JIFFY: *const u8 = 0xFC9E as *const u8;
 /// The BIOS's description of the machine: bit 7 set at 50 Hz.
 const MSX_ID: *const u8 = 0x002B as *const u8;
 /// The ticks played after a frame at most. The search of the groups takes up to six frames: the
@@ -28,15 +27,11 @@ pub static mut GAME_SEED: u32 = 0;
 #[unsafe(no_mangle)]
 pub static mut GAME_STATE: [u32; 3] = [0; 3];
 
-fn jiffy() -> u8 {
-    // SAFETY: a variable of the BIOS.
-    unsafe { JIFFY.read_volatile() }
-}
-
 /// Plays for ever: a season that ends starts another.
 pub fn run() -> ! {
     // SAFETY: the BIOS is in page 0.
     let fifty = unsafe { MSX_ID.read_volatile() } & 0x80 != 0;
+    vdp::serve_frames();
     vdp::screen(fifty);
     let mut screen = Screen::load();
     vdp::show();
@@ -44,17 +39,17 @@ pub fn run() -> ! {
     screen.start(&game);
     note(marks::GAME);
 
-    let mut seen = jiffy();
+    let mut seen = vdp::frames();
     // At 50 Hz a frame is six fifths of a tick.
     let mut fifths = 0;
     loop {
-        while jiffy() == seen {
+        while vdp::frames() == seen {
             // SAFETY: the BIOS serves the interrupt.
             unsafe { halt() };
         }
         note(marks::DRAW);
         screen.move_pair();
-        let now = jiffy();
+        let now = vdp::frames();
         let frames = now.wrapping_sub(seen).min(CATCH_UP);
         seen = now;
         let mut ticks = frames;
