@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted on 20 December 2026, for the Amiga 1200. Supersedes the washi card of ADR 0033 and its plucked notes; the crunched executable, the honest estimate, the fades to the washi and the cascade of ADR 0033 stay. Extends ADR 0031. Checked in Copperline on the stock A1200 and on the A1200 with 030, each with Kickstart 3.1 and with AROS; not on a real machine.
+Accepted on 20 December 2026, for the Amiga 1200. Supersedes the washi card of ADR 0033 and its plucked notes; the crunched executable, the honest estimate, the fades to the washi and the cascade of ADR 0033 stay. Extends ADR 0031. Amended on 22 December 2026: the season change shows the loader whenever it takes more than 3 s, so on the stock A1200 too ("The season change, amended"). Checked in Copperline on the stock A1200 and on the A1200 with 030, each with Kickstart 3.1 and with AROS; not on a real machine.
 
 ## Context
 
@@ -19,7 +19,26 @@ The washi card of ADR 0033 covered the wait for the first season, about 25 s fro
 - **Cuts**, from the spec, in order, as far as the stock A1200 needed them: 100 petals instead of 136; the bobs one word wide whenever they fit in 16 pixels with their shift (a general form of merging the two smallest classes); the bobs every other step while the game waits for the disk, the sprites at every step; while the game paints, the storm calmed to 20 petals on the 68030 and, on the 68020, stopped: it fades into the paper in 16 fields, without a blit, and the ensō is stamped as the work goes on. PF2 with 2 planes was not possible: with 4 planes in front, AGA's dual playfield has 3 behind or none, and with 5 planes in all the ensō and the seal would lose their colours.
 - **`HiraHira PLAIN`** leaves the loader out, as it left the card.
 
+## The season change, amended
+
+On 22 December 2026 the player asked to see Hana-fubuki at the season change too, whenever the change takes more than 3 s; the loader makes the change longer. What the Decision says of the stock A1200 at the season change no longer holds:
+
+- **When.** The loader is shown when the season has not arrived from the disk, or when the whole change, fades included, is expected to take more than 3 s, whatever the processor: always on the stock A1200 (4.7 s with the washi alone), not on the 68030 (2.1 s). Without the memory for it the washi alone covers the change, as before.
+- **The petals on the 68020.** The storm would have settled at once, since the painting begins at once, and no petal would have been seen. When no bob has been drawn yet, 16 near petals drift instead: they are sprites and need no blit. They leave two fields to the game between two steps, and each step moves them by the fields passed. The ensō is stamped as the work goes on, with no petal flying to it.
+- **The time.** The front planes are unpacked once instead of twice while the loader opens, and the back planes cleared once; the colours fade in and out in 4 steps instead of 8 and 6, as each costs 30 ms on the stock A1200. Most of the 0.65 s that remain to open it are Intuition's screen and window.
+- **The estimate** of the painting and of the work after it, from which come the time left and the ensō, was twice the real one since the game became faster: measured again.
+
+Measured in Copperline, the reference game with `DEMO` from a folder of the Mac, main `5db4bc7` → this change, all with the fingerprint `8007f19c`:
+
+| | stock, Kickstart | stock, AROS | 68030, Kickstart | 68030, AROS |
+| --- | --- | --- | --- | --- |
+| season change, average of 20 | 4.74 → 6.92 s | 4.81 → 6.96 s | 2.13 → 2.13 s | 2.13 → 2.13 s |
+| the longest | 4.94 → 7.11 s | 4.98 → 7.15 s | 2.16 → 2.16 s | 2.16 → 2.16 s |
+| Hana-fubuki shown | 0 → 20 of 20 | 0 → 20 of 20 | 0 | 0 |
+
 ## Measures
+
+The figures of 20 December 2026.
 
 In Copperline, from `amiga/a1200-stock.toml` and `amiga/a1200.toml` (AROS) and the same machines with Kickstart 3.1 (whose path is not in the repository). "main" is `1600a67`, this branch's base. The start is from the two floppies at their true speed, in seconds of emulated time from power-on, from the times the game writes on the console (EClock).
 
