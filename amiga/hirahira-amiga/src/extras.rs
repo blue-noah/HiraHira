@@ -28,6 +28,7 @@
 use crate::assets;
 use crate::formats::{Entry, Extras as Head, Sway};
 use crate::loader::{Reader, Step};
+use crate::memory::Memory;
 use crate::sys::dos::Dos;
 use crate::sys::{Ptr, exec, offsets, peek32, poke32};
 
@@ -78,9 +79,9 @@ impl Quiet {
 pub struct Extras {
     reader: Reader,
     sections: [Option<Entry>; 4],
-    buffer: Ptr,
+    /// The block and the Chip RAM, once taken ([`Extras::reserve`]), and their bytes.
+    memory: Option<(Memory, Memory)>,
     size: u32,
-    images: Ptr,
     images_size: u32,
     /// The season in the block, or on its way, and whether all of it has arrived.
     season: Option<usize>,
@@ -132,9 +133,8 @@ impl Extras {
         Some(Self {
             reader,
             sections,
-            buffer: core::ptr::null_mut(),
+            memory: None,
             size,
-            images: core::ptr::null_mut(),
             images_size,
             season: None,
             ready: false,
@@ -148,20 +148,16 @@ impl Extras {
     /// after the loader has closed, which needs the memory while it is open (ADR 0036). Then the
     /// season asked for meanwhile is read. False, and nothing taken, if they are not free.
     pub fn reserve(&mut self) -> bool {
-        if !self.buffer.is_null() {
+        if self.memory.is_some() {
             return true;
         }
-        let buffer = exec::alloc_if_free(self.size, exec::MEMF_PUBLIC);
-        if buffer.is_null() {
+        self.memory = Memory::if_free(self.size as usize, exec::MEMF_PUBLIC).and_then(|buffer| {
+            let chip = exec::MEMF_CHIP | exec::MEMF_CLEAR;
+            Some((buffer, Memory::if_free(self.images_size as usize, chip)?))
+        });
+        if self.memory.is_none() {
             return false;
         }
-        let images = exec::alloc_if_free(self.images_size, exec::MEMF_CHIP | exec::MEMF_CLEAR);
-        if images.is_null() {
-            // SAFETY: just allocated, with this size.
-            unsafe { exec::free_mem(buffer, self.size) };
-            return false;
-        }
-        (self.buffer, self.images) = (buffer, images);
         if self.reader.step() == Step::Idle {
             self.send();
         }
@@ -183,7 +179,7 @@ impl Extras {
     /// The Chip RAM for the frames, and its bytes.
     #[must_use]
     pub fn images(&self) -> (u32, u32) {
-        (self.images as u32, self.images_size)
+        (self.memory.as_ref().map_or(0, |(_, images)| images.start() as u32), self.images_size)
     }
 
     /// Starts reading the sway frames of season `season`: those in the block are no longer there.
@@ -199,7 +195,7 @@ impl Extras {
 
     /// The first packet of the season's sway frames, if it has a section and the block is there.
     fn send(&mut self) {
-        if self.buffer.is_null() {
+        if self.memory.is_none() {
             return;
         }
         let Some(entry) = self.season.and_then(|season| self.sections[season]) else {
@@ -222,8 +218,10 @@ impl Extras {
             // The season changed while the packet was in flight: start again for the new one.
             Some(_) if self.flying != self.season => self.send(),
             Some(entry) if step == Step::Seek && result != u32::MAX => {
-                // SAFETY: the block holds the largest section and is not read until it arrives.
-                unsafe { self.reader.read(self.buffer, entry.length) };
+                if let Some((buffer, _)) = &self.memory {
+                    // SAFETY: the block holds the largest section and is not read until it arrives.
+                    unsafe { self.reader.read(buffer.start(), entry.length) };
+                }
             }
             Some(entry) if step == Step::Read && result == entry.length => self.ready = true,
             // A read error, or a short file: the disk is gone. No more sway.
@@ -243,10 +241,10 @@ impl Extras {
         if !self.ready || self.season != Some(season % 4) {
             return None;
         }
-        // SAFETY: the block is ours and the section has arrived whole; nothing writes into it until
-        // the next `start`, which needs the borrow.
-        let bytes = unsafe { core::slice::from_raw_parts(self.buffer, entry.length as usize) };
-        Sway::parse(bytes)
+        // The section has arrived whole; nothing writes into the block until the next `start`,
+        // which needs the borrow.
+        let (buffer, _) = self.memory.as_ref()?;
+        Sway::parse(buffer.bytes().get(..entry.length as usize)?)
     }
 }
 
@@ -255,14 +253,8 @@ impl Drop for Extras {
         // One packet at most is in flight: after it nothing else starts.
         let _ = self.reader.wait();
         self.flying = None;
+        // After this the memory goes back and the reader closes the file. The game no longer shows
+        // the frames: the display is closed before.
         self.quiet.off();
-        // SAFETY: ours, if taken, no packet in flight: the reader closes the file after this. The
-        // game no longer shows the frames: the display is closed before.
-        unsafe {
-            if !self.buffer.is_null() {
-                exec::free_mem(self.buffer, self.size);
-                exec::free_mem(self.images, self.images_size);
-            }
-        }
     }
 }

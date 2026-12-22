@@ -452,7 +452,8 @@ mod machine {
     use super::{Breath, Places, Rgb, TINTS};
     use crate::copper::{GROUP, Program, SETS};
     use crate::formats::Painting;
-    use crate::sys::{Ptr, exec};
+    use crate::memory::{Memory, Owned};
+    use crate::sys::exec;
 
     unsafe extern "C" {
         /// The exec server, in `call.s`: [`hirahira_living_blank`], and zero for exec.
@@ -493,8 +494,8 @@ mod machine {
         /// The words of the painting's colours in the lists, if known.
         places: Option<Places>,
         /// The table and the levels, in memory of their own from [`prepare`] to [`release`]:
-        /// not while the loader is open, when Chip RAM is short on the stock A1200. Null: none.
-        breath: *mut Breath,
+        /// not while the loader is open, when Chip RAM is short on the stock A1200.
+        breath: Option<Owned<Breath>>,
     }
 
     const _: () = {
@@ -519,7 +520,7 @@ mod machine {
         written: 0,
         deferred: 0,
         places: None,
-        breath: core::ptr::null_mut(),
+        breath: None,
     };
 
     /// The shared state, through an address register, as in [`crate::paula`].
@@ -570,7 +571,10 @@ mod machine {
         unsafe {
             let top = (*shared).top;
             let lists = (*shared).lists.map(|list| list as *mut u16);
-            let step = (*(*shared).breath).step(
+            let Some(breath) = &mut (*shared).breath else {
+                return;
+            };
+            let step = breath.step(
                 fields,
                 |set| super::safe(set, beam().0, top),
                 |change| {
@@ -638,7 +642,7 @@ mod machine {
     /// the painting's colours in them, from `program`; the exec server on the vertical blank
     /// counts the fields from now. The wave starts only with [`run`].
     #[optimize(size)]
-    pub fn attach(lists: [Ptr; 2], top: u16, program: &mut Program) {
+    pub fn attach(lists: [*mut u16; 2], top: u16, program: &mut Program) {
         let shared = shared();
         // SAFETY: our state, before the server exists; the server stays until [`detach`].
         unsafe {
@@ -672,8 +676,8 @@ mod machine {
         let shared = shared();
         // SAFETY: our state; a byte, read by the interrupt.
         unsafe {
-            let breath = (*shared).breath;
-            let on = on && (*shared).lists[0] != 0 && !breath.is_null() && (*breath).ready();
+            let ready = (*shared).breath.as_ref().is_some_and(|breath| breath.ready());
+            let on = on && (*shared).lists[0] != 0 && ready;
             write_volatile(addr_of_mut!((*shared).on), on);
         }
     }
@@ -687,7 +691,7 @@ mod machine {
     /// The words of the living colours at the levels shown into the list at `list`, which the game
     /// has just rewritten, while it holds them ([`hold`]); nothing if the wave is not running.
     #[optimize(size)]
-    pub fn restore(list: Ptr) {
+    pub(crate) fn restore(list: *mut u16) {
         let shared = shared();
         // SAFETY: our state; the list is one of ours, in Chip RAM; the interrupt does not write
         // while the game holds the lists.
@@ -695,15 +699,11 @@ mod machine {
             if !read_volatile(addr_of!((*shared).on)) {
                 return;
             }
-            #[allow(clippy::cast_ptr_alignment, reason = "AllocMem aligns to 8 bytes")]
-            let list = list.cast::<u16>();
-            (*(*shared).breath).restore(|at, value| list.add(at).write_volatile(value));
+            if let Some(breath) = &(*shared).breath {
+                breath.restore(|at, value| list.add(at).write_volatile(value));
+            }
         }
     }
-
-    /// The bytes of the table and its levels.
-    #[allow(clippy::cast_possible_truncation, reason = "about 20 KB")]
-    const SIZE: u32 = size_of::<Breath>() as u32;
 
     /// The table of the painting `painting` of season `season`, in memory of its own if there is
     /// enough, and every set at the level of the field now: after the loader has closed. The wave
@@ -715,16 +715,13 @@ mod machine {
         // cleared, and a Breath of zeros is `Breath::EMPTY`: nothing ready.
         unsafe {
             write_volatile(addr_of_mut!((*shared).on), false);
-            if (*shared).breath.is_null() {
-                let memory = exec::alloc_if_free(SIZE, exec::MEMF_PUBLIC | exec::MEMF_CLEAR);
-                if memory.is_null() {
-                    return;
-                }
-                #[allow(clippy::cast_ptr_alignment, reason = "AllocMem aligns to 8 bytes")]
-                let breath = memory.cast::<Breath>();
-                (*shared).breath = breath;
+            if (*shared).breath.is_none() {
+                let memory = Memory::if_free(size_of::<Breath>(), exec::MEMF_PUBLIC | exec::MEMF_CLEAR);
+                (*shared).breath = memory.map(|memory| Owned::new(memory));
             }
-            let breath = &mut *(*shared).breath;
+            let Some(breath) = &mut (*shared).breath else {
+                return;
+            };
             breath.set_places((*shared).places.as_ref());
             breath.forget();
             let tint = TINTS[season % TINTS.len()];
@@ -746,11 +743,7 @@ mod machine {
         // returns.
         unsafe {
             write_volatile(addr_of_mut!((*shared).on), false);
-            let breath = (*shared).breath;
-            if !breath.is_null() {
-                (*shared).breath = core::ptr::null_mut();
-                exec::free_mem(breath.cast(), SIZE);
-            }
+            (*shared).breath = None;
         }
     }
 
@@ -765,13 +758,7 @@ mod machine {
         let shared = shared();
         // SAFETY: our state; the levels change only when the wave runs, and then the game uses
         // this only while it holds the lists.
-        unsafe {
-            let breath = (*shared).breath;
-            if breath.is_null() || !(*breath).ready() {
-                return None;
-            }
-            (*breath).words(set)
-        }
+        unsafe { (*shared).breath.as_ref().filter(|breath| breath.ready())?.words(set) }
     }
 
     /// The measures: the fields counted; for the interrupt and for the loop the fields served and
