@@ -20,7 +20,7 @@ use core::cell::{Cell, UnsafeCell};
 use hirahira_core::{Event, Events};
 
 use crate::screen::assets::{BEATS, SEASON_SOUNDS, SOUNDS, TAPE};
-use crate::vdp::port_out;
+use crate::vdp::{self, port_out};
 
 unsafe extern "C" {
     /// The bank of the next [`rom_read`]; the port is for the VDP's transfers.
@@ -119,6 +119,8 @@ struct State {
     opll: Cell<bool>,
     fifty: Cell<bool>,
     muted: Cell<bool>,
+    /// The count of the frames at the last [`frame`].
+    seen: Cell<u8>,
     /// The frames since the last extra tick, at 50 Hz.
     fifths: Cell<u8>,
     season: Cell<u8>,
@@ -255,6 +257,7 @@ unsafe fn read(offset: u16, mut to: *mut u8, chunks: u8) {
 pub fn start(fifty: bool) {
     let state = state();
     state.fifty.set(fifty);
+    state.seen.set(vdp::frames());
     if find_opll() {
         state.opll.set(true);
         for (register, value) in (0..).zip(PAD) {
@@ -295,8 +298,17 @@ pub fn change_season(index: u8) {
     cue(BEGIN);
 }
 
+/// The season whose music plays.
+pub fn season() -> u8 {
+    state().season.get()
+}
+
+/// Whether everything is mute.
+pub fn muted() -> bool {
+    state().muted.get()
+}
+
 /// Mutes everything, or lets it play again: the music goes on from where it was.
-#[allow(dead_code, reason = "for the menu")]
 pub fn mute(muted: bool) {
     state().muted.set(muted);
     if muted {
@@ -319,10 +331,13 @@ pub fn hear(events: &Events) {
     }
 }
 
-/// Goes on by `frames` frames of the screen.
+/// Goes on by the frames shown since the last time.
 #[inline(never)]
-pub fn frame(frames: u8) {
+pub fn frame() {
     let state = state();
+    let now = vdp::frames();
+    let frames = now.wrapping_sub(state.seen.get());
+    state.seen.set(now);
     if state.muted.get() {
         return;
     }

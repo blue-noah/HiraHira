@@ -50,7 +50,7 @@ unsafe extern "C" {
 }
 
 /// The M key.
-pub const KEY: u16 = 0x37;
+pub const KEY: u16 = crate::controls::code(hirahira_controls::Action::Sound);
 /// CIA-A's port A: bit 1 is the power LED and the filter, off when set.
 const CIAA_PRA: usize = 0x00BF_E001;
 const FILTER_OFF: u8 = 1 << 1;

@@ -3,7 +3,9 @@
 #
 #   make game       builds build/hirahira-game.rom, the game in Rust (hirahira-msx)
 #   make play       and starts it in openMSX
-#   make game-check plays the reference game through its controls: score and screen must be right
+#   make game-check plays the reference game through its controls: score and screen must be right;
+#                   and goes through the menu, the question and the scores with the keyboard
+#   make game-check-88  the same with the V9968 on a cartridge, at port 88h, beside a V9958
 #   make sound-check records the music of the four seasons with the OPLL and without it, and compares
 #                   its pitches and its tempo with the desktop's (tools/sound.py, with numpy)
 #   make core       builds build/hirahira-core.rom, in Rust (hirahira-msx): it looks for the V9968 and
@@ -40,6 +42,9 @@ MACHINE ?= C-BIOS_MSX2+_V9968
 # A machine without the V9968, on which the proof must refuse to run.
 MACHINE_V9958 ?= C-BIOS_MSX2+
 
+# A machine with the V9968 on a cartridge: the fork has the cartridge as an extension.
+MACHINE_88 ?= $(MACHINE_V9958) -ext HRA_V9968
+
 # The checks have no sound: with the Mac's screen locked openMSX waits for CoreAudio for ever.
 SILENT := SDL_AUDIODRIVER=dummy
 
@@ -54,7 +59,7 @@ ROM := $(BUILD)/hirahira-poc.rom
 ASSETS := $(addprefix $(BUILD)/assets/,assets.h assets.rs data.bin expected.png quality.txt)
 
 PYTHON ?= python3
-.PHONY: game game-check sound-check play core core-check poc run check clean
+.PHONY: game game-check game-check-88 sound-check play core core-check poc run check clean
 
 # The Rust compiler for the Z80, with its archiver, converter and runtime (tools/rust-z80.sh).
 RUST_Z80 ?= $(HOME)/.cache/hirahira/rust-z80
@@ -100,10 +105,15 @@ REFERENCE := score 1840, pairs 455, seasons 20, field 00000000000000000000000000
 game-check: game
 	@mkdir -p $(BUILD)/shots && rm -f $(BUILD)/game-*.txt $(BUILD)/shots/game-*.png
 	@$(SILENT) GAME=reference $(OPENMSX) -machine $(MACHINE) -carta $(GAME).rom -romtype ASCII16 -script tools/game.tcl & \
-	$(SILENT) GAME=keys $(OPENMSX) -machine $(MACHINE) -carta $(GAME).rom -romtype ASCII16 -script tools/game.tcl & wait
-	@cat $(BUILD)/game-reference.txt $(BUILD)/game-keys.txt
+	$(SILENT) GAME=keys $(OPENMSX) -machine $(MACHINE) -carta $(GAME).rom -romtype ASCII16 -script tools/game.tcl & \
+	$(SILENT) GAME=menu $(OPENMSX) -machine $(MACHINE) -carta $(GAME).rom -romtype ASCII16 -script tools/game.tcl & wait
+	@cat $(BUILD)/game-reference.txt $(BUILD)/game-keys.txt $(BUILD)/game-menu.txt
 	@grep -q "^$(REFERENCE)$$" $(BUILD)/game-reference.txt
 	@grep -c "^cells wrong on the screen: 0; VRAM accesses too fast: 0$$" $(BUILD)/game-reference.txt $(BUILD)/game-keys.txt
+	@grep -q "^menu on .*: 0 steps wrong; VRAM accesses too fast: 0$$" $(BUILD)/game-menu.txt
+
+game-check-88:
+	@$(MAKE) game-check MACHINE="$(MACHINE_88)"
 
 # The second machine is the first without its MSX-MUSIC, in a copy of openMSX's home.
 SOUND_HOME := $(CURDIR)/$(BUILD)/sound-home

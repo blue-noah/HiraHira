@@ -5,6 +5,7 @@
 ; handler does too, and turns them on again; only rom_out leaves them off, for the start.
 
 	.module game
+	.globl	_VDP_PORT		; the V9968's first port (vdp.rs)
 	.area	_DATA
 rom_bank::
 	.ds	1
@@ -54,23 +55,28 @@ _rom_out::
 
 ; void command(const uint8_t *registers): waits for the command engine, then R#32 to R#46.
 _command::
+	ld	a, (_VDP_PORT)
+	inc	a
+	ld	c, a			; the control port
 	di
 	ld	a, #2			; S#2, bit 0: a command is running
-	out	(0x99), a
+	out	(c), a
 	ld	a, #0x80 + 15
-	out	(0x99), a
-1$:	in	a, (0x99)
+	out	(c), a
+1$:	in	a, (c)
 	rrca
 	jr	c, 1$
 	xor	a			; S#0 for the BIOS
-	out	(0x99), a
+	out	(c), a
 	ld	a, #0x80 + 15
-	out	(0x99), a
+	out	(c), a
 	ld	a, #32			; R#17: from R#32, one after the other
-	out	(0x99), a
+	out	(c), a
 	ld	a, #0x80 + 17
-	out	(0x99), a
-	ld	bc, #0x0F9B
+	out	(c), a
+	inc	c
+	inc	c			; the registers' port
+	ld	b, #15
 	otir
 	ei
 	ret
@@ -78,16 +84,19 @@ _command::
 ; void sprites_out(const uint8_t *attributes, uint16_t length): fewer than 256 bytes, to 0xFA00.
 _sprites_out::
 	ld	b, e
+	ld	a, (_VDP_PORT)
+	inc	a
+	ld	c, a			; the control port
 	di
 	ld	a, #3
-	out	(0x99), a
+	out	(c), a
 	ld	a, #0x80 + 14
-	out	(0x99), a
+	out	(c), a
 	xor	a
-	out	(0x99), a
+	out	(c), a
 	ld	a, #0x7A
-	out	(0x99), a
-	ld	c, #0x98
+	out	(c), a
+	dec	c			; the VRAM's port
 	otir
 	ei
 	ret

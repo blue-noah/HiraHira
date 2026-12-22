@@ -79,9 +79,9 @@ def main():
         for at in range(count):
             time = start + at * length
             chord, note = beats[(beat + at) % len(beats)]
-            for tone in chord if chip == "opll" else []:
+            # The chord has risen after two seconds; one cut by the next season is not looked at.
+            for tone in chord if chip == "opll" and time + 4 < end else []:
                 chords += 1
-                # The chord has risen after two seconds.
                 heard = pitch(samples, rate, time + 2, 2, tone)
                 if heard and abs(heard[0]) < 25 and heard[1] > 5:
                     found += 1

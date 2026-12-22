@@ -1,10 +1,12 @@
 //! The game's loop: 60 ticks a second, whatever the frames.
 //!
-//! The BIOS's interrupt counts the frames. After each one the sprites are moved first, while the
-//! beam is still above the field, then the ticks are played and the cells that changed are drawn.
+//! The interrupt counts the frames ([`vdp::frames`]). After each one the sprites are moved first,
+//! while the beam is still above the field, then the ticks are played and the cells that changed
+//! are drawn.
 
-use hirahira_core::{Buttons, Event, Game, Rules};
+use hirahira_core::{Event, Game, Rules};
 
+use crate::menu::{self, Menu};
 use crate::screen::{Changes, Screen};
 use crate::{controls, marks, note, sound, vdp};
 
@@ -13,8 +15,6 @@ unsafe extern "C" {
     fn halt();
 }
 
-/// The BIOS's count of the frames, its low byte.
-const JIFFY: *const u8 = 0xFC9E as *const u8;
 /// The BIOS's description of the machine: bit 7 set at 50 Hz.
 const MSX_ID: *const u8 = 0x002B as *const u8;
 /// The ticks played after a frame at most. The search of the groups takes up to six frames: the
@@ -28,41 +28,61 @@ pub static mut GAME_SEED: u32 = 0;
 #[unsafe(no_mangle)]
 pub static mut GAME_STATE: [u32; 3] = [0; 3];
 
-fn jiffy() -> u8 {
-    // SAFETY: a variable of the BIOS.
-    unsafe { JIFFY.read_volatile() }
-}
-
-/// Plays for ever: a season that ends starts another.
+/// The menu, a game, and the menu again, for ever.
 pub fn run() -> ! {
     // SAFETY: the BIOS is in page 0.
     let fifty = unsafe { MSX_ID.read_volatile() } & 0x80 != 0;
+    vdp::serve_frames();
     vdp::screen(fifty);
     let mut screen = Screen::load();
     vdp::show();
-    let mut game = Game::new(Rules::default(), wait_for_start()).expect("the default rules are valid");
-    screen.start(&game);
     sound::start(fifty);
     sound::play_season(0);
+    let mut menu = Menu::new();
+    loop {
+        let seed = announce(menu.play(&mut screen));
+        menu::keep(play(&mut screen, &mut menu, seed, fifty));
+    }
+}
+
+/// Plays a game until the player leaves it, and gives its score. It has no other end: a season that
+/// is over starts another.
+fn play(screen: &mut Screen, menu: &mut Menu, seed: u32, fifty: bool) -> u32 {
+    let mut game = Game::new(Rules::default(), seed).expect("the default rules are valid");
+    screen.start(&game);
+    // The menu's music goes on, unless the last game was left in another season.
+    if sound::season() != 0 {
+        sound::play_season(0);
+    }
     note(marks::GAME);
 
-    let mut seen = jiffy();
+    let mut seen = vdp::frames();
     // At 50 Hz a frame is six fifths of a tick.
     let mut fifths = 0;
     loop {
-        while jiffy() == seen {
+        while vdp::frames() == seen {
             // SAFETY: the BIOS serves the interrupt.
             unsafe { halt() };
         }
+        if controls::escape() {
+            if menu.leaves(screen) {
+                return game.score();
+            }
+            screen.follow_pair(&game);
+            screen.start(&game);
+            note(marks::RESUMED);
+            // The time of the question does not count.
+            seen = vdp::frames();
+            continue;
+        }
         note(marks::DRAW);
         screen.move_pair();
-        let now = jiffy();
-        let passed = now.wrapping_sub(seen);
+        let now = vdp::frames();
+        let frames = now.wrapping_sub(seen).min(CATCH_UP);
         seen = now;
         note(marks::SOUND);
-        sound::frame(passed);
+        sound::frame();
         note(marks::SOUNDED);
-        let frames = passed.min(CATCH_UP);
         let mut ticks = frames;
         if fifty {
             fifths += frames;
@@ -104,17 +124,9 @@ pub fn run() -> ! {
     }
 }
 
-/// Waits for a button that rotates, and makes the seed from the time it took.
-fn wait_for_start() -> u32 {
-    let mut seed = 1_u32;
-    loop {
-        seed = seed.wrapping_add(1);
-        let buttons = controls::buttons();
-        if buttons.contains(Buttons::ROTATE_CLOCKWISE) {
-            break;
-        }
-    }
-    // SAFETY: written only here; read back because openMSX's script may have changed it.
+/// Shows `seed` to openMSX's script, which may change it.
+fn announce(seed: u32) -> u32 {
+    // SAFETY: used only here and by openMSX.
     unsafe {
         let place = core::ptr::addr_of_mut!(GAME_SEED);
         place.write_volatile(seed);

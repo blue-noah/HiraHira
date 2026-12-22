@@ -45,16 +45,22 @@ set ::gap(data) 1e9
 
 debug set_bp [symbol _mark] {} {
     switch [reg A] {
-        1 {
+        16 {
+            # The music starts with the menu, and goes on in the game that the space bar starts.
             set ::started [machine_info time]
-            set ::state playing
             record start -audioonly [pwd]/build/sound-$::run.wav
+            after time 0.3 { keymatrixdown 8 1 }
+            after time 0.5 { keymatrixup 8 1 }
+        }
+        1 {
+            set ::state playing
             if {$::person} { after time 60 finish }
         }
         2 { debug write_block memory [symbol _GAME_SEED] [binary format i 2026] }
         5 { set ::sounds 0 }
         7 { set ::from [machine_info time] }
         8 {
+            if {![info exists ::sounds]} { set ::sounds 0 }
             set span [expr {[machine_info time] - $::from}]
             if {$::sounds == 0} { lappend ::frames $span } else { lappend ::events $span }
             incr ::sounds
@@ -63,9 +69,7 @@ debug set_bp [symbol _mark] {} {
     }
 }
 debug set_bp [symbol _pressed] {} {
-    if {$::state eq "waiting"} {
-        reg A 4
-    } elseif {$::person} {
+    if {$::person} {
         while {[llength $::game] && [lindex $::game 0] <= $::tick} {
             set ::buttons [lindex $::game 1]
             set ::game [lrange $::game 2 end]

@@ -13,12 +13,21 @@ use crate::vdp::{self, Copy, HIDE, Part};
 
 #[allow(dead_code, reason = "the converter writes what any of the ROMs needs")]
 pub mod assets {
-    use super::Part;
+    use super::{Part, Text};
     include!(concat!(env!("HIRAHIRA_MSX_ASSETS"), "/assets.rs"));
 }
 use assets::{
     DIGIT_HEIGHT, DIGIT_WIDTH, DIGITS_ROW, DIGITS_X, EMA_WIDTH, EMA_X, EMA_Y, FIELD_X, FIELD_Y, SHEET_Y,
 };
+
+/// A text of the menu in the VRAM.
+#[derive(Clone, Copy)]
+pub struct Text {
+    pub x: u16,
+    pub y: u16,
+    pub width: u16,
+    pub height: u16,
+}
 
 /// The side of a cell.
 const CELL: u16 = 16;
@@ -26,6 +35,7 @@ const CELL: u16 = 16;
 const CLEAN: u16 = 256;
 /// The digits of the score at most.
 const DIGITS: usize = 8;
+const SCORE_WIDTH: u16 = DIGITS as u16 * DIGIT_WIDTH;
 /// The score on the ema, and what the game says before it starts.
 const SCORE_Y: u16 = EMA_Y + 28;
 /// The next pairs on the ema.
@@ -38,6 +48,10 @@ const BLINK: u16 = 4;
 type Tile = u8;
 const EMPTY: Tile = 0;
 const FROST: Tile = 7;
+
+/// The field in pixels.
+pub const FIELD_WIDTH: u16 = COLUMNS as u16 * CELL;
+const FIELD_HEIGHT: u16 = VISIBLE_ROWS as u16 * CELL;
 
 const CELLS: usize = COLUMNS as usize * VISIBLE_ROWS as usize;
 
@@ -123,25 +137,50 @@ const fn centred(width: u16) -> u16 {
 }
 
 impl Screen {
-    /// Loads everything, with the screen off and the interrupts off, and waits for the player.
+    /// Loads everything, with the screen off and the interrupts off.
     pub fn load() -> Self {
         assets::PALETTE.load_palette(0);
         assets::SPRITE_PALETTE.load_palette(assets::SPRITE_ENTRY as u8);
         assets::PAINTING.load(0, 0);
         assets::SHEET.load(1, (SHEET_Y - CLEAN) << 8);
         assets::SPRITES.load(2, 0);
+        assets::MENU.load(0, assets::MENU_Y << 8);
         vdp::copy((0, 0), (0, CLEAN), (256, 212), Copy::Whole);
         let title = (assets::TITLE_WIDTH, assets::TITLE_HEIGHT);
         stamp((0, assets::TITLE_ROW), (centred(title.0), EMA_Y + 8), title);
-        let start = (assets::START_WIDTH, assets::START_HEIGHT);
-        stamp((assets::START_X, assets::START_ROW), (centred(start.0), SCORE_Y), start);
         let screen = Self { score: u32::MAX, sprites: [HIDE; 17] };
         screen.move_pair();
         screen
     }
 
-    /// The first frame of `game`.
+    /// The ema before a game: no score and no pairs.
+    pub fn title(&mut self) {
+        clean((EMA_X + 2, SCORE_Y), (EMA_WIDTH - 4, NEXT_Y + 2 * CELL - SCORE_Y));
+        let start = (assets::START_WIDTH, assets::START_HEIGHT);
+        stamp((assets::START_X, assets::START_ROW), (centred(start.0), SCORE_Y), start);
+    }
+
+    /// Only the paper in the field: no blossoms, no pair, no words.
+    #[inline(never)]
+    pub fn clear_field(&mut self) {
+        self.sprites = [HIDE; 17];
+        self.move_pair();
+        clean((FIELD_X, FIELD_Y), (FIELD_WIDTH, FIELD_HEIGHT));
+        // SAFETY: only this module uses it, and openMSX.
+        unsafe { core::ptr::addr_of_mut!(SHOWN).write([EMPTY; CELLS]) };
+    }
+
+    /// Shows a blossom at `(x, y)`, beside the chosen row of the menu.
+    pub fn mark(&mut self, x: u8, y: u8) {
+        self.sprites = [HIDE; 17];
+        let side = CELL as u8;
+        self.sprites[..8].copy_from_slice(&[y - 1, 0, side, assets::FIRST_SET as u8, x, 0, side, 0]);
+        self.move_pair();
+    }
+
+    /// All of `game`, in an empty field.
     pub fn start(&mut self, game: &Game) {
+        self.score = u32::MAX;
         self.draw(game, &Changes { field: true, next: true });
     }
 
@@ -193,7 +232,8 @@ impl Screen {
         }
         if self.score != game.score() {
             self.score = game.score();
-            draw_score(self.score);
+            clean((centred(SCORE_WIDTH), SCORE_Y), (SCORE_WIDTH, DIGIT_HEIGHT));
+            write_number(self.score, EMA_X + EMA_WIDTH / 2, SCORE_Y);
         }
         if changes.next {
             draw_next(game.next_pairs());
@@ -242,22 +282,29 @@ fn draw_field(game: &Game) {
     }
 }
 
-fn draw_score(mut score: u32) {
+/// Writes `text` with its left upper corner at `(x, y)`.
+#[inline(never)]
+pub fn write_text(text: Text, x: u16, y: u16) {
+    vdp::copy((text.x, text.y), (x, y), (text.width, text.height), Copy::Stamp);
+}
+
+/// Writes `number` with its middle at x `middle`.
+#[inline(never)]
+pub fn write_number(mut number: u32, middle: u16, y: u16) {
     let mut digits = [0; DIGITS];
     let mut count = 0;
-    for digit in &mut digits {
-        *digit = (score % 10) as u16;
-        score /= 10;
+    // The compiler must not see the length: it would unroll the loop, with its long division.
+    for digit in core::hint::black_box(&mut digits[..]) {
+        *digit = (number % 10) as u16;
+        number /= 10;
         count += 1;
-        if score == 0 {
+        if number == 0 {
             break;
         }
     }
-    let widest = DIGITS as u16 * DIGIT_WIDTH;
-    clean((centred(widest), SCORE_Y), (widest, DIGIT_HEIGHT));
-    let mut x = centred(count * DIGIT_WIDTH);
+    let mut x = middle - count * DIGIT_WIDTH / 2;
     for &digit in digits[..usize::from(count)].iter().rev() {
-        stamp((DIGITS_X + digit * DIGIT_WIDTH, DIGITS_ROW), (x, SCORE_Y), (DIGIT_WIDTH, DIGIT_HEIGHT));
+        stamp((DIGITS_X + digit * DIGIT_WIDTH, DIGITS_ROW), (x, y), (DIGIT_WIDTH, DIGIT_HEIGHT));
         x += DIGIT_WIDTH;
     }
 }
