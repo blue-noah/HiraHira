@@ -499,7 +499,7 @@ pub mod graphics {
         /// `WaitBlit()`: waits for the blitter to finish.
         pub fn wait_blit(self) {
             if crate::bare::active() {
-                crate::bare::wait_blitter();
+                crate::chipset::wait_blitter();
                 return;
             }
             // SAFETY: as above.
@@ -618,6 +618,22 @@ pub mod graphics {
             let mut regs = Regs::default();
             regs.a[1] = reg(list);
             self.call(-366, &mut regs);
+        }
+
+        /// The `CMove`s that jump to the copper list at `target`, through `COP2LC`.
+        ///
+        /// # Safety
+        ///
+        /// As [`Graphics::c_move`].
+        pub unsafe fn c_jump(self, list: Ptr, target: u32) {
+            use crate::chipset::{CUSTOM, halves, registers};
+            let [high, low] = halves(target);
+            for (register, value) in
+                [(registers::COP2LCH, high), (registers::COP2LCL, low), (registers::COPJMP2, 0)]
+            {
+                // SAFETY: as the caller guarantees.
+                unsafe { self.c_move(list, CUSTOM + u32::from(register), u32::from(value)) };
+            }
         }
 
         /// `GetSprite(sprite, number)`: the number taken, or −1 if someone else already has it.

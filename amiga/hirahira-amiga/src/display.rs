@@ -9,6 +9,7 @@
 
 use crate::blits::Queue;
 use crate::blitter::Surface;
+use crate::chipset::{self, WAIT, beam_line, halves, list_words, registers};
 use crate::copper::{self, Channel, Placed, Plan, Program, Words};
 use crate::hooks::{Hooks, Planes};
 use crate::sprites::{Chain, DUMMY_LINE, Origin, Target, Write};
@@ -136,8 +137,6 @@ struct SystemList {
     hooks: Hooks,
 }
 
-/// The instructions read at most in a system list, looking for its end.
-const SYSTEM_MAX_INSTRUCTIONS: usize = 4096;
 /// How far a system pointer can be from the plane: two interleaved rows.
 const SYSTEM_REACH: u32 = 2 * WIDTH / 8 * DEPTH;
 
@@ -172,9 +171,6 @@ pub const PETALS: usize = 4;
 pub const CHAIN_WORDS: usize = 1024;
 /// The channels' chains, in our memory.
 pub type Chains = [Chain<CHAIN_WORDS>; CHANNELS];
-/// The chipset registers are at `$DFF000`.
-const CUSTOM: u32 = 0x00DF_F000;
-
 /// The game's hardware sprites, with system calls where they work and by hand where they do not.
 /// Tested in Copperline with the AROS ROM:
 ///
@@ -286,10 +282,6 @@ const EMPTY_AT: usize = SPRITES_HEAD + CHANNELS * 2 * CHAIN_WORDS * 2;
 /// The words of one of our copper lists: two per instruction, plus the wait for line 256 and the
 /// end.
 const LIST_WORDS: usize = crate::copper::LIST_WORDS;
-/// The registers of the jump to the second copper list.
-const COP2LCH: u32 = 0x084;
-const COP2LCL: u32 = 0x086;
-const COPJMP2: u32 = 0x08A;
 
 impl Display {
     /// Turns AGA on if needed, opens the screen behind the others with this palette, the window and
@@ -552,9 +544,7 @@ impl Display {
             let target = sprites.list(0) as u32;
             let _ = gfx.u_copper_list_init(list, 8);
             gfx.c_wait(list, 0, 0);
-            gfx.c_move(list, CUSTOM + COP2LCH, target >> 16);
-            gfx.c_move(list, CUSTOM + COP2LCL, target & 0xFFFF);
-            gfx.c_move(list, CUSTOM + COPJMP2, 0);
+            gfx.c_jump(list, target);
             gfx.c_wait(list, 10_000, 255);
             // UCopList: FirstCopList at 4; CopList: CopIns at 12.
             let first = peek32(list, 4) as Ptr;
@@ -582,12 +572,12 @@ impl Display {
             // SAFETY: our list, LIST_WORDS words long.
             wrong += usize::from(unsafe { list.add(at).read_volatile() } != word);
         });
-        let target = sprites.list(sprites.current) as u32;
-        for (index, register, value) in [(1, COP2LCH, target >> 16), (2, COP2LCL, target & 0xFFFF)] {
+        let [high, low] = halves(sprites.list(sprites.current) as u32);
+        for (index, register, value) in [(1, registers::COP2LCH, high), (2, registers::COP2LCL, low)] {
             let copins = sprites.instructions.wrapping_add(index * COPINS_SIZE);
             // SAFETY: the CopIns of our UCopList.
             let (first, second) = unsafe { (peek16(copins, 2), peek16(copins, 4)) };
-            wrong += usize::from(u32::from(first & 0x1FE) != register || u32::from(second) != value);
+            wrong += usize::from(first & 0x1FE != register || second != value);
         }
         u32::try_from(wrong).unwrap_or(u32::MAX)
     }
@@ -647,12 +637,11 @@ impl Display {
             sprites.whole[1 - back] &= change == Recolour::Copper;
             sprites.whole[back] = true;
         }
-        let target = sprites.list(back) as u32;
-        for (index, value) in [(1, target >> 16), (2, target & 0xFFFF)] {
+        for (index, value) in (1..).zip(halves(sprites.list(back) as u32)) {
             #[allow(clippy::cast_ptr_alignment, reason = "the CopIns sit on words")]
             let copins = sprites.instructions.wrapping_add(index * COPINS_SIZE + 4).cast::<u16>();
             // SAFETY: the CopIns of our UCopList: the value of a CMOVE.
-            unsafe { copins.write_volatile(u16::try_from(value).unwrap_or(0)) };
+            unsafe { copins.write_volatile(value) };
         }
         sprites.current = back;
     }
@@ -661,15 +650,14 @@ impl Display {
     /// how many words the chipset reads for each bitplane and sprite access.
     #[must_use]
     pub fn fmode(&self) -> Option<u16> {
-        const FMODE: u16 = 0x1FC;
         self.system_lists().into_iter().filter(|start| !start.is_null()).find_map(|start| {
+            // SAFETY: a list of the system, which does not free it while the screen is open.
+            let words = unsafe { list_words(start) };
             // The last one, the one that stays for the screen.
-            list_words(start)
-                .as_chunks::<2>()
-                .0
-                .iter()
-                .rfind(|&&[code, _]| code & 1 == 0 && code & 0x1FE == FMODE)
-                .map(|&[_, value]| value)
+            chipset::moves(words)
+                .filter(|found| found.register == registers::FMODE)
+                .last()
+                .map(|found| found.value)
         })
     }
 
@@ -723,7 +711,7 @@ impl Display {
                 }
             }
         }
-        let beam = Self::beam();
+        let beam = beam_line();
         let dummy = u32::from(sprites.origin.v) + u32::try_from(DUMMY_LINE).unwrap_or(0);
         (dummy..300).contains(&beam)
     }
@@ -756,7 +744,7 @@ impl Display {
             return 0;
         };
         let dummy = u32::from(sprites.origin.v) + u32::try_from(DUMMY_LINE).unwrap_or(0);
-        dummy.saturating_sub(Self::beam())
+        dummy.saturating_sub(beam_line())
     }
 
     /// True if the beam has passed screen row `line`, or is already in the vertical blank.
@@ -766,7 +754,7 @@ impl Display {
             return true;
         };
         let top = u32::from(sprites.origin.v);
-        let beam = Self::beam();
+        let beam = beam_line();
         beam > top + u32::from(line) || beam < top
     }
 
@@ -800,8 +788,8 @@ impl Display {
                     for change in mine {
                         let instruction = [
                             copper::wait_word(top, change.line, change.at),
-                            0xFFFE,
-                            copper::registers::BPLCON4,
+                            WAIT,
+                            registers::BPLCON4,
                             change.value,
                         ];
                         for (offset, word) in instruction.into_iter().enumerate() {
@@ -864,30 +852,11 @@ impl Display {
         }
     }
 
-    /// The beam line, like the system's `VBeamPos` but from `VPOSR` and `VHPOSR` directly: the
-    /// call, with its register structure, cost tens of µs on the stock A1200. `VPOSR` is read again
-    /// until the eighth bit of the line does not change between the two reads.
-    fn beam() -> u32 {
-        loop {
-            // SAFETY: VPOSR and VHPOSR can be read on any Amiga, without side effects.
-            let (high, low, again) = unsafe {
-                (
-                    core::ptr::read_volatile(0x00DF_F004 as *const u16),
-                    core::ptr::read_volatile(0x00DF_F006 as *const u16),
-                    core::ptr::read_volatile(0x00DF_F004 as *const u16),
-                )
-            };
-            if high & 1 == again & 1 {
-                return u32::from(high & 1) << 8 | u32::from(low >> 8);
-            }
-        }
-    }
-
     /// The field on screen: 0 if it is the long one, which shows the even rows.
     #[must_use]
     pub fn parity() -> u8 {
         // SAFETY: VPOSR can be read on any Amiga, without side effects.
-        let vposr = unsafe { core::ptr::read_volatile(0x00DF_F004 as *const u16) };
+        let vposr = unsafe { chipset::read(registers::VPOSR) };
         u8::from(vposr & 0x8000 == 0)
     }
 
@@ -1027,7 +996,8 @@ impl Display {
             if start.is_null() {
                 return false;
             }
-            let words = list_words(start);
+            // SAFETY: a list of the system, which does not free it while the screen is open.
+            let words = unsafe { list_words(start) };
             self.system[slot] = self
                 .planes
                 .iter()
@@ -1078,9 +1048,9 @@ impl Display {
         // One row before and two after, for the MOVEs the copper executes late.
         let window = top.saturating_sub(1)..bottom + 3;
         exec::forbid();
-        let mut beam = Self::beam();
+        let mut beam = beam_line();
         while window.contains(&beam) {
-            beam = Self::beam();
+            beam = beam_line();
         }
         for system in self.system.iter().flatten() {
             for (at, value) in system.hooks.writes(&self.planes[buffer], list) {
@@ -1280,15 +1250,8 @@ impl Sprites {
 ///
 /// `at` is inside the Chip RAM of the jumps, with six free words.
 unsafe fn write_return(at: *mut u16, address: u32) {
-    #[allow(clippy::cast_possible_truncation, reason = "the two halves of the address")]
-    let words = [
-        copper::registers::COP2LCH,
-        (address >> 16) as u16,
-        copper::registers::COP2LCL,
-        address as u16,
-        copper::registers::COPJMP2,
-        0,
-    ];
+    let [high, low] = halves(address);
+    let words = [registers::COP2LCH, high, registers::COP2LCL, low, registers::COPJMP2, 0];
     for (offset, word) in words.into_iter().enumerate() {
         // SAFETY: from the caller.
         unsafe { at.add(offset).write_volatile(word) };
@@ -1317,22 +1280,6 @@ fn alloc_in_page(bytes: u32) -> Ptr {
         unsafe { exec::free_mem(memory, bytes) };
     }
     found
-}
-
-/// The words of a system copper list, up to and including the end.
-fn list_words<'a>(start: *mut u16) -> &'a [u16] {
-    let words = start;
-    let mut count = 0;
-    while count < SYSTEM_MAX_INSTRUCTIONS {
-        // SAFETY: a system copper list, which ends with $FFFF $FFFE.
-        let (first, second) = unsafe { (words.add(2 * count).read(), words.add(2 * count + 1).read()) };
-        count += 1;
-        if first == 0xFFFF && second == 0xFFFE {
-            break;
-        }
-    }
-    // SAFETY: the words read above; the system does not free them while the screen is open.
-    unsafe { core::slice::from_raw_parts(words, 2 * count) }
 }
 
 /// The AGA chipset turned on, and the PAL hires interlaced mode that reaches 6 bitplanes. With the

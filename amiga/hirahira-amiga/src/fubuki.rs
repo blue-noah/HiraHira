@@ -26,6 +26,9 @@
 //! opens it reads the head and only the three sections it shows ([`entry`]). Here they are read and
 //! put together, tested on the Mac. The screen itself is in [`screen`].
 
+use crate::chipset::{
+    self, END, LOCT, Lines, Move, PAST_255, SPRITE_WIDTH, WAIT, halves, registers, sprite_control,
+};
 use hirahira_core::Random;
 use hirahira_garden::Rgb;
 
@@ -842,29 +845,11 @@ pub fn control(x: i32, y: i32, height: i32) -> (u16, u16) {
     let h = (ORIGIN_H + x).clamp(0, 511).cast_unsigned();
     let start = (ORIGIN_V.cast_signed() + y).clamp(0, 511).cast_unsigned();
     let stop = (start + height.max(0).cast_unsigned()).min(511);
-    let pos = (start & 0xFF) << 8 | (h >> 1) & 0xFF;
-    let ctl = (stop & 0xFF) << 8 | (start >> 8 & 1) << 2 | (stop >> 8 & 1) << 1 | (h & 1);
-    (u16::try_from(pos).unwrap_or(0), u16::try_from(ctl).unwrap_or(0))
+    sprite_control(2 * h, start, stop, false)
 }
 
-/// The registers of the copper list.
-pub mod registers {
-    pub const FMODE: u16 = 0x1FC;
-    pub const BPLCON0: u16 = 0x100;
-    pub const BPLCON2: u16 = 0x104;
-    pub const BPLCON3: u16 = 0x106;
-    pub const BPLCON4: u16 = 0x10C;
-    pub const BPL2MOD: u16 = 0x10A;
-    pub const BPL1PTH: u16 = 0x0E0;
-    pub const SPR0PTH: u16 = 0x120;
-    pub const SPR0POS: u16 = 0x140;
-    pub const COLOR00: u16 = 0x180;
-}
-
-/// `BPLCON3`: the back playfield's colours from 16 (`PF2OF` 4), the colour bank in the top bits and
-/// `LOCT` for the low nibbles.
+/// `BPLCON3`: the back playfield's colours from 16 (`PF2OF` 4); the colour bank is in the top bits.
 pub const BPLCON3: u16 = 0x1000;
-pub const LOCT: u16 = 0x0200;
 pub const BANK1: u16 = 0x2000;
 /// `BPLCON2`: the front playfield before the sprites, the sprites before the back one.
 pub const BPLCON2: u16 = 0x0020;
@@ -872,8 +857,7 @@ pub const BPLCON2: u16 = 0x0020;
 pub const BPLCON4: u16 = 0x0022;
 /// `BPLCON0`'s dual playfield bit.
 pub const DOUBLE: u16 = 0x0400;
-/// `FMODE`'s sprite width bits, `SPAGEM` and `SPR32`, and the value of 32-pixel sprites.
-pub const SPRITE_WIDTH: u16 = 0x000C;
+/// `FMODE`'s sprite width bits for 32-pixel sprites.
 pub const SPR32: u16 = 0x0004;
 
 /// The system's `FMODE` with 32-pixel sprites: its bitplane fetch as it is. The system may have
@@ -927,11 +911,9 @@ pub fn build_into(fmode: u16, chains: &[u32; CHANNELS], put: impl FnMut(usize, u
     let sprites = list.at + 1;
     let (pos, ctl) = control(0, DUMMY_LINE, 1);
     for (channel, &chain) in (0_u16..).zip(chains) {
-        #[allow(clippy::cast_possible_truncation, reason = "the two halves of the address")]
-        {
-            list.write(registers::SPR0PTH + 4 * channel, (chain >> 16) as u16);
-            list.write(registers::SPR0PTH + 4 * channel + 2, chain as u16);
-        }
+        let [high, low] = halves(chain);
+        list.write(registers::SPR0PTH + 4 * channel, high);
+        list.write(registers::SPR0PTH + 4 * channel + 2, low);
         list.write(registers::SPR0POS + 8 * channel, pos);
         list.write(registers::SPR0POS + 8 * channel + 2, ctl);
     }
@@ -950,10 +932,10 @@ pub fn build_into(fmode: u16, chains: &[u32; CHANNELS], put: impl FnMut(usize, u
         if y > 0 {
             let beam = ORIGIN_V as usize + y - 1;
             if beam == 256 {
-                list.raw(0xFFDF, 0xFFFE);
+                list.raw(PAST_255);
             }
             #[allow(clippy::cast_possible_truncation, reason = "the low byte of the line")]
-            list.raw(((beam & 0xFF) as u16) << 8 | 0xE1, 0xFFFE);
+            list.raw([((beam & 0xFF) as u16) << 8 | 0xE1, WAIT]);
         }
         // The paper's two halves one after the other: between them the colour has only its high
         // nibbles, and the inks of a band take long enough to reach the next line's start.
@@ -976,7 +958,7 @@ pub fn build_into(fmode: u16, chains: &[u32; CHANNELS], put: impl FnMut(usize, u
         }
     }
     list.write(registers::BPLCON3, BPLCON3);
-    list.raw(0xFFFF, 0xFFFE);
+    list.raw(END);
     (layout.sprites, layout.constants, layout.words) = (sprites, (constants[0], constants[1]), list.at);
 }
 
@@ -989,11 +971,11 @@ struct Writer<F> {
 impl<F: FnMut(usize, u16)> Writer<F> {
     /// A `MOVE` of `value` to `register`.
     fn write(&mut self, register: u16, value: u16) {
-        self.raw(register, value);
+        self.raw([register, value]);
     }
 
     /// An instruction of two words.
-    fn raw(&mut self, first: u16, second: u16) {
+    fn raw(&mut self, [first, second]: [u16; 2]) {
         (self.put)(self.at, first);
         (self.put)(self.at + 1, second);
         self.at += 2;
@@ -1161,49 +1143,29 @@ impl Hooks {
     pub fn find(words: &[u16], back: &[u32; BACK]) -> Option<Self> {
         let (mut bplcon0, mut bpl2mod, mut fmode) = (None, None, 0);
         let mut pointers: [[Option<usize>; 2]; BACK] = [[None; 2]; BACK];
-        let (mut wait, mut line, mut first, mut last) = (0_u16, 0_u16, u16::MAX, 0_u16);
-        for (index, &[code, value]) in words.as_chunks::<2>().0.iter().enumerate() {
-            if code == 0xFFFF && value == 0xFFFE {
-                break;
-            }
-            if code & 1 == 1 {
-                if value & 1 == 0 {
-                    let low = code >> 8;
-                    if low < wait {
-                        line += 0x100;
-                    }
-                    wait = low;
-                    line = line & !0xFF | low;
-                }
-                continue;
-            }
-            let at = 2 * index + 1;
-            let register = code & 0x1FE;
-            let mut found = || {
-                first = first.min(line);
-                last = last.max(line);
-            };
+        let mut lines = Lines::NONE;
+        for Move { line, at, register, value } in chipset::moves(words) {
             match register {
                 registers::BPLCON0 if bplcon0.is_none() && value & 0x7000 != 0 => {
                     bplcon0 = Some((at, value));
-                    found();
+                    lines.add(line);
                 }
                 registers::BPL2MOD if bpl2mod.is_none() => {
                     bpl2mod = Some((at, value));
-                    found();
+                    lines.add(line);
                 }
                 registers::FMODE => fmode = value,
                 _ => {
                     let plane = usize::from(register.wrapping_sub(registers::BPL1PTH) / 4);
                     let half = usize::from(register.wrapping_sub(registers::BPL1PTH) / 2 % 2);
-                    if register >= registers::BPL1PTH && plane < 7 && plane % 2 == 1 {
-                        let back = back[plane / 2];
-                        #[allow(clippy::cast_possible_truncation, reason = "the halves of the address")]
-                        let expected = if half == 0 { (back >> 16) as u16 } else { back as u16 };
-                        if value == expected && pointers[plane / 2][half].is_none() {
-                            pointers[plane / 2][half] = Some(at);
-                            found();
-                        }
+                    if register >= registers::BPL1PTH
+                        && plane < 7
+                        && plane % 2 == 1
+                        && value == halves(back[plane / 2])[half]
+                        && pointers[plane / 2][half].is_none()
+                    {
+                        pointers[plane / 2][half] = Some(at);
+                        lines.add(line);
                     }
                 }
             }
@@ -1212,7 +1174,13 @@ impl Hooks {
         for (place, found) in places.iter_mut().zip(pointers) {
             *place = [found[0]?, found[1]?];
         }
-        Some(Self { bplcon0: bplcon0?, bpl2mod: bpl2mod?, pointers: places, fmode, lines: (first, last) })
+        Some(Self {
+            bplcon0: bplcon0?,
+            bpl2mod: bpl2mod?,
+            pointers: places,
+            fmode,
+            lines: (lines.0, lines.1),
+        })
     }
 
     /// The writes that show back buffer `back`, with the dual playfield and the interleaving.
@@ -1225,13 +1193,9 @@ impl Hooks {
             writes[1] = (self.bpl2mod.0, self.bpl2mod.1.wrapping_add((ROW * (BACK - 1)) as u16));
         }
         for (plane, place) in self.pointers.iter().enumerate() {
-            #[allow(clippy::cast_possible_truncation, reason = "the halves of the address")]
-            let address = back + u32::try_from(ROW * plane).unwrap_or(0);
-            writes[2 + 2 * plane] = (place[0], (address >> 16) as u16);
-            #[allow(clippy::cast_possible_truncation, reason = "the halves of the address")]
-            {
-                writes[3 + 2 * plane] = (place[1], address as u16);
-            }
+            let [high, low] = halves(back + u32::try_from(ROW * plane).unwrap_or(0));
+            writes[2 + 2 * plane] = (place[0], high);
+            writes[3 + 2 * plane] = (place[1], low);
         }
         writes
     }

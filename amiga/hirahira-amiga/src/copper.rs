@@ -48,6 +48,7 @@
 
 use hirahira_garden::Rgb;
 
+use crate::chipset::{END, LOCT, PAST_255, SPRITE_WIDTH, WAIT, registers};
 use crate::fubuki::Veil;
 
 /// The frame rows of a band.
@@ -127,37 +128,8 @@ pub const SWITCH_ORIGIN: i32 = 248;
 /// The pair's bank changes in a field, at most.
 pub const MAX_CHANGES: usize = 64;
 
-/// The chipset registers, as offsets from `$DFF000` (the `UCopList` wants them that way).
-pub mod registers {
-    /// `BPLCON3`: colour bank, `LOCT`, sprite resolution.
-    pub const BPLCON3: u16 = 0x106;
-    /// `BPLCON4`: the colour banks of the sprites.
-    pub const BPLCON4: u16 = 0x10C;
-    /// `COLOR00`: the first of the 32 registers of the chosen bank.
-    pub const COLOR00: u16 = 0x180;
-    /// `SPR0PTH`: the channel pointers, four bytes each.
-    pub const SPR0PTH: u16 = 0x120;
-    /// `SPR0POS`: position and control of the channels, eight bytes each.
-    pub const SPR0POS: u16 = 0x140;
-    /// `FMODE`: how many words the chipset reads for each bitplane and sprite access.
-    pub const FMODE: u16 = 0x1FC;
-    /// `NO-OP`: a register that does nothing.
-    pub const NO_OP: u16 = 0x1FE;
-    /// `COP2LCH` and `COP2LCL`: where the copper jumps with `COPJMP2`.
-    pub const COP2LCH: u16 = 0x084;
-    /// The low half of `COP2LC`.
-    pub const COP2LCL: u16 = 0x086;
-    /// `COPJMP2`: writing to it makes the copper jump to `COP2LC`.
-    pub const COPJMP2: u16 = 0x08A;
-}
-
-/// The `FMODE` bits for 64-pixel-wide sprites: `SPR32` and `SPAGEM`.
-pub const FMODE_WIDE_SPRITES: u16 = 0x000C;
-
 /// Base `BPLCON3`: `PF2OF` at the system value (3) and hires sprites, `SPRES` = 10.
 pub const BPLCON3_BASE: u16 = 0x0C00 | 0x0080;
-/// `LOCT`: colour writes change the four low bits.
-const LOCT: u16 = 0x0200;
 /// `BPLCON4`: even sprites from 224, odd and attached ones from 240.
 pub const BPLCON4_BANKS: u16 = 0x00EF;
 const _: () = assert!(BPLCON4_BANKS as usize == (SPRITE_FIRST >> 4 << 4) | ((SPRITE_FIRST + 16) >> 4));
@@ -609,7 +581,7 @@ impl Program {
     /// and the system leaves the sprites 16 pixels wide (`FMODE` 3), which read our 64-bit chains
     /// as an empty piece. The bitplane bits stay those of the system.
     pub fn widen_sprites(&mut self, system: u16) {
-        let wide = Instruction::Move { register: registers::FMODE, value: system | FMODE_WIDE_SPRITES };
+        let wide = Instruction::Move { register: registers::FMODE, value: system | SPRITE_WIDTH };
         if let Some(slot) = self.instructions.iter_mut().take(self.len).find(|instruction| {
             matches!(instruction, Instruction::Move { register: registers::NO_OP | registers::FMODE, .. })
         }) {
@@ -1159,12 +1131,11 @@ pub fn raw(program: &Program, top: u16, list: usize, mut emit: impl FnMut(usize,
         match *instruction {
             Instruction::Wait { line, at } => {
                 if top + line > 255 && !wrapped {
-                    push(0xFFDF);
-                    push(0xFFFE);
+                    PAST_255.into_iter().for_each(&mut push);
                     wrapped = true;
                 }
                 push(wait_word(top, line, at));
-                push(0xFFFE);
+                push(WAIT);
             }
             Instruction::Move { register, value } => {
                 push(register & 0x1FE);
@@ -1183,8 +1154,7 @@ pub fn raw(program: &Program, top: u16, list: usize, mut emit: impl FnMut(usize,
             }
         }
     }
-    push(0xFFFF);
-    push(0xFFFE);
+    END.into_iter().for_each(&mut push);
     at
 }
 

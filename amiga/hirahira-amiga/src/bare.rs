@@ -127,6 +127,7 @@ pub use machine::*;
 #[cfg(target_arch = "m68k")]
 mod machine {
     use super::State;
+    use crate::chipset::{list_words, read, registers, wait_blitter};
     use crate::sys::{Ptr, exec, peek32};
     use core::ptr::{addr_of, addr_of_mut, read_volatile, write_volatile};
 
@@ -208,20 +209,9 @@ mod machine {
         if list == 0 || start.is_null() {
             return false;
         }
-        let mut at = list as *const u16;
-        for _ in 0..8192 {
-            if at.cast_mut() == start {
-                return true;
-            }
-            // SAFETY: a copper list of the system, read up to its end.
-            let (first, second) = unsafe { (read_volatile(at), read_volatile(at.add(1))) };
-            if first == 0xFFFF && second == 0xFFFE {
-                return false;
-            }
-            // SAFETY: as above, two words further.
-            at = unsafe { at.add(2) };
-        }
-        false
+        // SAFETY: a copper list of the system.
+        let words = unsafe { list_words(list as *const u16) };
+        words.as_chunks::<2>().0.iter().any(|pair| core::ptr::eq(pair.as_ptr(), start))
     }
 
     /// The system lists of the two fields, from `GfxBase`, if the screen's instructions `starts`
@@ -392,13 +382,8 @@ mod machine {
         loop {
             let before = fields();
             // SAFETY: VPOSR, VHPOSR and INTREQR, read only.
-            let (high, low, request) = unsafe {
-                (
-                    read_volatile(0x00DF_F004 as *const u16),
-                    read_volatile(0x00DF_F006 as *const u16),
-                    read_volatile(0x00DF_F01E as *const u16),
-                )
-            };
+            let (high, low, request) =
+                unsafe { (read(registers::VPOSR), read(registers::VHPOSR), read(registers::INTREQR)) };
             if fields() == before {
                 let line = u32::from(high & 7) << 8 | u32::from(low >> 8);
                 let fields = before + u32::from(request & 0x20 != 0 && line < 100);
@@ -438,15 +423,6 @@ mod machine {
         // SAFETY: reads our state only.
         unsafe { hirahira_bare_wait_done() };
         wait_blitter();
-    }
-
-    /// Waits for the blitter, from `DMACONR`.
-    pub fn wait_blitter() {
-        // SAFETY: DMACONR, read only, twice for the old Agnus.
-        unsafe {
-            let _ = read_volatile(0x00DF_F002 as *const u16);
-            while read_volatile(0x00DF_F002 as *const u16) & 0x4000 != 0 {}
-        }
     }
 }
 

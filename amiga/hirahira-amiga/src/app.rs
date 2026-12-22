@@ -22,6 +22,7 @@ use crate::arguments::Arguments;
 use crate::assets;
 use crate::blitter::{self, Blit, Buffers, Cookie, Image, Source, Spot, Square, Surface};
 use crate::bloom;
+use crate::chipset;
 use crate::controls::{Controls, Frames, Joystick, Pace};
 use crate::copper::{self, Program};
 use crate::copper::{Group, Words};
@@ -1944,7 +1945,7 @@ impl World {
         debug::print(b"fmode %lx (ffffffff: never written)\n\0", &[fmode.map_or(u32::MAX, u32::from)]);
         // With Kickstart 3.1 the system leaves the sprites 16 wide: our list widens them.
         if let Some(fmode) = fmode
-            && fmode & copper::FMODE_WIDE_SPRITES != copper::FMODE_WIDE_SPRITES
+            && fmode & chipset::SPRITE_WIDTH != chipset::SPRITE_WIDTH
         {
             self.colours.program.widen_sprites(fmode);
             self.colours.dirty = true;
@@ -4087,7 +4088,7 @@ fn ema_blits(
 fn read_registers() -> Joystick {
     // SAFETY: two read-only registers, which every Amiga has.
     unsafe {
-        let joy1dat = core::ptr::read_volatile(0x00DF_F00C as *const u16);
+        let joy1dat = chipset::read(chipset::registers::JOY1DAT);
         let ciaa = core::ptr::read_volatile(0x00BF_E001 as *const u8);
         Joystick::from_registers(joy1dat, ciaa)
     }
