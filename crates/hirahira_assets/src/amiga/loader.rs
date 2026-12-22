@@ -42,9 +42,10 @@ use std::f32::consts::{PI, TAU};
 
 use super::colour::{Rgb, linear, rgb};
 use super::font::{self, Font, Style};
-use super::outline::{self, Coverage, Face, Point, Polygon, TONES};
+use super::outline::{self, Face, TONES};
 use super::pack::pack;
 use super::planar::to_planes;
+use super::raster::{Coverage, Point, Polygon};
 
 /// The outlines of the Japanese, from `scripts/loader-glyphs.py`.
 pub const GLYPHS: &str = include_str!("../../../../assets/fonts/loader-glyphs.txt");
@@ -127,8 +128,8 @@ fn face<'a>(faces: &'a BTreeMap<String, Face>, name: &str) -> &'a Face {
 fn ink(image: &mut [u8], width: usize, polygons: &[Polygon], most: u8) {
     let height = image.len() / width;
     let mut coverage = Coverage::new(width, height);
-    coverage.fill(polygons);
-    for (pixel, tone) in image.iter_mut().zip(coverage.soften().tones()) {
+    coverage.fill_area(polygons);
+    for (pixel, tone) in image.iter_mut().zip(outline::tones(&coverage.soften())) {
         let tone = tone.min(most);
         if tone > 0 && *pixel < TONES {
             *pixel = (*pixel).max(tone);
@@ -222,7 +223,7 @@ pub fn front(faces: &BTreeMap<String, Face>, variant: &Variant) -> Vec<u8> {
     );
     let (polygons, _) = outline::line(seal, variant.seal, 12.0, offset);
     let mut coverage = Coverage::new(WIDTH, HEIGHT);
-    coverage.fill(&polygons);
+    coverage.fill_area(&polygons);
     for (pixel, value) in image.iter_mut().zip(&coverage.values) {
         if *pixel == SEAL && *value >= 0.5 {
             *pixel = SEAL_MARK;
@@ -405,7 +406,7 @@ pub fn mask(shape: Shape, length: f32, angle: f32, squash: f32) -> (usize, Vec<V
         })
         .collect();
     let mut coverage = Coverage::new(side, side);
-    coverage.fill(&[polygon]);
+    coverage.fill_area(&[polygon]);
     let rows: Vec<Vec<bool>> =
         (0..side).map(|y| (0..side).map(|x| coverage.at(x, y) > 0.41).collect()).collect();
     crop(&rows)
