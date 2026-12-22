@@ -242,7 +242,7 @@ impl Screen {
         }
     }
 
-    /// Shows the sprites where [`Screen::draw`] put them.
+    /// Shows the sprites where [`Screen::draw`] put them, from the next frame.
     pub fn show_sprites(&self) {
         self.sprites.show();
     }
@@ -275,7 +275,7 @@ impl Screen {
             self.sprites.end();
             // The blossoms that have just become sprites show only from the next frame: their cells
             // wait.
-            self.skipped = looked || late && !self.skipped;
+            self.skipped = looked || !vdp::sprites_shown() || late && !self.skipped;
             if !self.skipped {
                 if self.field.done() {
                     self.draw_ema(game);

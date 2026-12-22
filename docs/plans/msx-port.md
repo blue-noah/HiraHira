@@ -506,6 +506,15 @@ At 50 Hz 780 of 16 531 frames, 4.7%, are over 1/50 s. The longest frames, but fo
 - **What is done.** The code is linked in one piece from 0x4010. What passes 0xC000 is kept in the ROM's last bank, and `start.s` copies it into the RAM of page 3 at the start. The variables follow, from 0xD000: the limit is 36.8 KB. Nothing in the code knows of it. The ROM is 512 KB.
 - **What was tried.** The whole code compiled for size fits (32,150 bytes), but 37% of the reference game's frames are late, against 9.4% now at 60 Hz; compiling only the functions of every frame for speed did not give the time back.
 
+### 12.0.1. The sprites between two frames
+
+22 December 2026. A player saw a copy of the falling pair stay on the screen for a moment. A frame that was late, 9% of them, wrote the sprites while the picture was being drawn, so the pair showed both where it had been and where it was.
+
+- **Two tables of attributes,** at FA00h and FE00h of page 0. The game writes the hidden one when a frame's work ends. The frame's interrupt (H.TIMI, or H.KEYI for a V9968 on a cartridge) shows it, only while the beam is out of the picture: S#2, bit 6.
+- **The cells wait** until the sprites that cover them show.
+- **The check:** `game-check` fails if the tables change inside the picture.
+- **A trap of the toolchain:** every static starts at zero, whatever value the source gives it.
+
 ### 12.1. The menu
 
 `msx/hirahira-msx/src/menu.rs`, 22 December 2026.

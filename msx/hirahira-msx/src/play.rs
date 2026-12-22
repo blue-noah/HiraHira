@@ -90,7 +90,6 @@ fn play(screen: &mut Screen, menu: &mut Menu, seed: u32, fifty: bool) -> u32 {
             continue;
         }
         note(marks::DRAW);
-        screen.show_sprites();
         let now = vdp::frames();
         let frames = now.wrapping_sub(seen).min(CATCH_UP);
         seen = now;
@@ -123,6 +122,7 @@ fn play(screen: &mut Screen, menu: &mut Menu, seed: u32, fifty: bool) -> u32 {
             changes.look(&game);
         }
         screen.draw(&game, &changes, frames > 1);
+        screen.show_sprites();
         if changes.any() {
             // SAFETY: written only here, and read only by openMSX.
             unsafe {
