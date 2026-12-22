@@ -25,6 +25,7 @@ The browser version must be reachable right away and by anyone, at `hirahira.kee
 
 - **Build version.** `hirahira.js` and `hirahira_bg.wasm` always go as a pair, because the names the JS calls in the wasm change with every build. `scripts/build-web.sh` puts them in `/v/<fingerprint>/`, where the fingerprint is the first 12 characters of the SHA-256 of the two files, and writes that address into the game page, `play.html`.
 - **Cache.** `web/_headers` keeps the files in `/v/` in cache for a year and asks to revalidate only the page. Before, a browser could keep the old JS for 4 hours, combine it with the new wasm and stop with a `TypeError`.
+- **Touch icon.** `web/_redirects` and `web/amiga/_redirects` serve `/apple-touch-icon.png` in place (status 200) at `/apple-touch-icon-precomposed.png`, which older iOS asks for first: on 19–21 December 2026 that address was one of the site's recurring 404s.
 
 ## Consequences
 
