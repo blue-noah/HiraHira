@@ -15,6 +15,7 @@ license-file = "../../LICENSE"
 crate-type = ["staticlib"]
 
 [dependencies]
+hirahira_controls = { path = "../../crates/hirahira_controls" }
 hirahira_core = { path = "../../crates/hirahira_core" }
 hirahira_garden = { path = "../../crates/hirahira_garden" }
 

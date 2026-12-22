@@ -73,10 +73,10 @@ jobs:
             echo "amiga=$(has '^amiga/|^assets/build/amiga/')"
             # The Amiga site carries the disks and the player, built from the game: any change to
             # the game, its assets, the pages, their data, the font or the build publishes it again.
-            echo "amiga-site=$(has '^amiga/|^assets/build/amiga/|^web/amiga/|^crates/hirahira_(site|core|game|garden)/|^web/site/(fonts/|favicon\.svg$)|^scripts/(build-amiga-site\.sh|amiga-player\.toml)$')"
-            # The pages are written from the game's data and describe the app's keys, and the
-            # Amiga game's; the statistics' script and endpoint share the game's lists (ADR 0034).
-            echo "site=$(has '^web/site/|^web/amiga/|^web/smoke/|^web/stats/|^web/cloudflare/|^web/_headers$|^web/_redirects$|^crates/hirahira_(site|core|game|garden)/|^crates/hirahira/src/(app|keyboard)\.rs$|^amiga/hirahira-amiga/src/(controls|question|debug)\.rs$|^Makefile$')"
+            echo "amiga-site=$(has '^amiga/|^assets/build/amiga/|^web/amiga/|^crates/hirahira_(site|controls|core|game|garden)/|^web/site/(fonts/|favicon\.svg$)|^scripts/(build-amiga-site\.sh|amiga-player\.toml)$')"
+            # The pages are written from the game's data, the keys included; the statistics' script
+            # and endpoint share the game's lists (ADR 0034).
+            echo "site=$(has '^web/site/|^web/amiga/|^web/smoke/|^web/stats/|^web/cloudflare/|^web/_headers$|^web/_redirects$|^crates/hirahira_(site|controls|core|game|garden)/|^Makefile$')"
             echo "deps=$(has '(^|/)Cargo\.(toml|lock)$|^deny\.toml$')"
           } | tee -a "$GITHUB_OUTPUT"
 
