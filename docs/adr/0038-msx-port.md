@@ -55,7 +55,7 @@ The PSG plays a tune. The screen equals the converter's, pixel by pixel, at 60 a
 4. **Decided: the falling pair and the petals are sprites of mode 3.** Each blossom has its own palette set of 15 colours, the petals one more. The proof draws them.
 5. **Decided: the game is in Rust,** compiled for the Z80 by rust-z80 (llvm-z80), with Z80 assembler for the hot loops and the hardware. The user chose it on 22 December 2026, after the probe (blue-noah/HiraHira#94), which had recommended C with SDCC.
    - The rules are `hirahira_core` itself, not a second copy in C. The probe ran it unchanged in openMSX, with the reference game's fingerprint `8007f19c`.
-   - It is too slow as it is: 19.7 ms per tick on average against a frame of 16.7 ms, and 1.2 s at worst. 70% of the time is `Board::group_from`, whose masks of 32-bit words need variable shifts. The masks must become friendly to the Z80 without changing the rules or slowing the Amiga.
+   - It was too slow: 19.7 ms per tick on average against a frame of 16.7 ms, and 1.2 s at worst. Since 22 December 2026 the core finds the groups in one pass, with masks of a byte per row: 3.6 ms on average, 94 ms at worst, and the Amiga is faster too (blue-noah/HiraHira#108).
    - The toolchain is pinned to one commit, and every update of it must give the same fingerprint, because llvm-z80 has open miscompilations (#179, #183).
    - The proof of concept stays in C with SDCC 4.6: it is a proof of the hardware, and the game does not grow from it.
 6. **Decided: the music is on the OPLL (MSX-MUSIC), the effects on the PSG.** A fallback plays everything on the PSG.
@@ -92,7 +92,7 @@ The PSG plays a tune. The screen equals the converter's, pixel by pixel, at 60 a
   - Rust on the Z80 depends on a young fork of LLVM and rustc, which has to be built and has known miscompilations;
   - its code is larger and slower than SDCC's: the one function compared, `find_clears`, came out about three times the size.
 - **Not done:**
-  - the core's speed on the Z80;
+  - the search for groups within a frame, or hidden by the animation;
   - the V9968 at 88h;
   - the Y8960;
   - any real machine.

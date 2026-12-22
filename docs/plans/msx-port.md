@@ -27,7 +27,7 @@ ADR 0038 holds the decisions.
 - **The sprites of mode 3 work.** The falling pair and eight petals are sprites with a colour of their own in every dot; moving them takes 1.8 ms a frame.
 - **The emulator.** buppu3's fork of openMSX emulates the V9968; `msx/tools/openmsx-v9968.sh` builds it and makes the machines. The proof equals the converter's screen, pixel by pixel, at 60 and 50 Hz. On a V9958 the ROM shows its message and stops.
 - **Still open:**
-  - the core's speed on the Z80 (section 8);
+  - the search for groups, longer than a frame (section 8);
   - finding the V9968 at port 88h;
   - finding the Y8960 sound cartridge's slot (section 10).
 
@@ -320,7 +320,9 @@ It needs Xcode's tools and Homebrew's SDL2, SDL2_ttf, Tcl/Tk, libpng, FreeType, 
   - a tick takes 19.7 ms on average, against a frame of 16.7 ms; 1 622 ticks of 20 000 pass a frame at 60 Hz, and the worst takes 1.2 s. 70% is `Board::group_from`: `CellMask` has 32-bit words, and a variable shift is a loop on the Z80. C would pay the same for the same masks;
   - Rust and SDCC 4.6 call each other both ways;
   - llvm-z80 has open miscompilations, #179 and #183. Neither touches the core.
-- **What follows from the choice:** masks fit for the Z80 (blue-noah/HiraHira#108), then a pinned toolchain and a ROM in Rust (blue-noah/HiraHira#109). Every update of the toolchain must give the same fingerprint.
+- **The core made fit for the Z80** (22 December 2026, blue-noah/HiraHira#108): groups found in one pass, masks of a byte per row. A tick takes 3.6 ms on average and 94 ms at worst; 543 of 20 000 pass a frame, nearly all when the blossoms have settled and the groups are searched.
+- **The ROM in Rust** (22 December 2026, blue-noah/HiraHira#109): `msx/hirahira-msx`, 16 411 bytes of code in the 32 KB of pages 1 and 2. The start, the ports and the BIOS calls are in assembler (`start.s`), the rest in Rust. `make -C msx core-check` plays the reference game in openMSX and wants the fingerprint `8007f19c`, then wants the refusal on a V9958.
+- **The toolchain is pinned** in `msx/tools/rust-z80.sh`: rust-z80 `09f8570`, and the runtime of llvm-z80 23.1.7. Every update must pass `make -C msx core-check`.
 - **SDCC 4.6.0** (`brew install sdcc`) compiles C11 for the Z80. Since 4.2 it passes arguments in registers (`__sdcccall(1)`): the first 8-bit argument in A, 16-bit in HL, the second in L or DE, the result in A or DE. Its assembler, `sdasz80`, links with the C.
 - **Its code is slow.** The petals' step in C took two to three times as long as in assembler. So:
   - **in assembler:** what runs every frame or per pixel: the sprites, the VDP's commands, the unpacking, the music player;
@@ -433,7 +435,7 @@ At the comparison, SCREEN 11 took 3.79 ms for a blossom, with two copies (`AND` 
   - the sprites and the music fit easily;
   - a blossom laid in the field costs 2 ms;
   - a bloom of many cells will be spread over frames, as on the Amiga;
-  - the core's tick, 19.7 ms on average in the Rust probe, does not fit yet (section 8).
+  - the core's tick takes 3.6 ms on average; the search for groups, up to 94 ms, needs the animation in the frame's interrupt, or to be spread over frames (section 8).
 
 ## 12. Phases
 
@@ -442,7 +444,7 @@ At the comparison, SCREEN 11 took 3.79 ms for a blossom, with two copies (`AND` 
 | 0 (done) | the study and the proof on the V9958 | |
 | 1 (done) | the decisions of 21 December; the proof on the V9968: the comparison of two screens, then SCREEN 8 alone, sprites of mode 3, the refusal | `make -C msx check` on the V9968, 60 and 50 Hz |
 | 2 (done) | the Rust probe on the Z80; the language is Rust; ADR 0038 accepted | the reference game's fingerprint in openMSX |
-| 3 | the core fit for the Z80; the pinned toolchain and a ROM in Rust | the reference game's fingerprint, many seeds, on the Mac and in openMSX; the time per tick |
+| 3 (done) | the core fit for the Z80; the pinned toolchain and a ROM in Rust | the reference game's fingerprint, many seeds, on the Mac and in openMSX; the time per tick |
 | 4 | the game screen: the field drawn from the core, the falling pair as sprites, the ema with score and next pairs, the digits | screenshots against the converter's; times per frame |
 | 5 | controls: keyboard and joystick, 60 ticks per second, 6 every 5 frames at 50 Hz | the reference game played by its buttons |
 | 6 | the four seasons: packed paintings with their palettes, the season change, the bloom and its petals | the season change in openMSX at 50 and 60 Hz |

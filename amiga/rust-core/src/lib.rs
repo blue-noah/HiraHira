@@ -1,11 +1,12 @@
-//! The reference game of the HiraHira core as a C function, for the Amiga.
+//! The reference game of the HiraHira core as a C function, for the Amiga; the MSX plays the same
+//! game step by step (msx/hirahira-msx).
 //!
 //! It is the same game as the core's test `the_same_seed_and_buttons_replay_the_same_game`: seed
 //! 2026, 20 000 ticks, buttons from a 32-bit xorshift with seed 11. The fingerprint sums up field,
 //! events, score and pairs: if on the 68030 it is the same as on the Mac, the two games are
 //! identical.
 
-#![cfg_attr(target_arch = "m68k", no_std)]
+#![cfg_attr(any(target_arch = "m68k", target_arch = "z80"), no_std)]
 
 use core::hash::{Hash, Hasher};
 
@@ -147,7 +148,7 @@ pub extern "C" fn hirahira_reference_game() -> u32 {
 
 /// The `abort` that compiler_builtins calls in functions the core does not use: the linker wants
 /// to find it even though it then discards them.
-#[cfg(target_arch = "m68k")]
+#[cfg(any(target_arch = "m68k", target_arch = "z80"))]
 #[unsafe(no_mangle)]
 pub extern "C" fn abort() -> ! {
     loop {}
@@ -155,17 +156,17 @@ pub extern "C" fn abort() -> ! {
 
 /// What the program does after a panic, before it stops for good: none, or the function given
 /// to [`on_panic`].
-#[cfg(target_arch = "m68k")]
+#[cfg(any(target_arch = "m68k", target_arch = "z80"))]
 static mut RESCUE: Option<fn()> = None;
 
 /// Gives `rescue` to the panic handler: the game hands the machine back to the system with it.
-#[cfg(target_arch = "m68k")]
+#[cfg(any(target_arch = "m68k", target_arch = "z80"))]
 pub fn on_panic(rescue: fn()) {
     // SAFETY: a word written at the start, read only by the panic handler.
     unsafe { core::ptr::addr_of_mut!(RESCUE).write_volatile(Some(rescue)) };
 }
 
-#[cfg(target_arch = "m68k")]
+#[cfg(any(target_arch = "m68k", target_arch = "z80"))]
 #[panic_handler]
 fn panic(_: &core::panic::PanicInfo) -> ! {
     // SAFETY: as in `on_panic`.

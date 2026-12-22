@@ -1,4 +1,10 @@
-# HiraHira on the MSX2++: the proof of concept on the V9968 (plan docs/plans/msx-port.md, ADR 0038).
+# HiraHira on the MSX2++ with the V9968 (plan docs/plans/msx-port.md, ADR 0038): the game in Rust,
+# for now a ROM that checks the core, and the proof of concept in C.
+#
+#   make core       builds build/hirahira-core.rom, in Rust (hirahira-msx): it looks for the V9968 and
+#                   plays the core's reference game
+#   make core-check starts it in openMSX: the fingerprint must be the Mac's, and on a V9958 the ROM
+#                   must refuse to run. The time the ticks take is in build/core.txt
 #
 #   make poc        builds build/hirahira-poc.rom, a 128 KB ASCII16 MegaROM on SCREEN 8 with the
 #                   V9968's extended palette: the code in bank 0 in C with SDCC, the data from
@@ -18,6 +24,8 @@
 # does not; tools/openmsx-v9968.sh builds buppu3's fork and makes the C-BIOS_MSX2+_V9968 machines.
 # Then OPENMSX is the fork's binary and OPENMSX_HOME the folder the script prints. No system ROM
 # of a real MSX is used or needed, and none goes into the repository: C-BIOS is free.
+#
+# `make core` also needs the Rust compiler for the Z80, which tools/rust-z80.sh builds.
 
 BUILD := build
 ART ?= ../assets/art/backgrounds/garden-spring.jpeg
@@ -37,7 +45,40 @@ LDFLAGS := -mz80 --no-std-crt0 --code-loc 0x4010 --data-loc 0xC000
 ROM := $(BUILD)/hirahira-poc.rom
 ASSETS := $(addprefix $(BUILD)/assets/,assets.h data.bin expected.png quality.txt)
 
-.PHONY: poc run check clean
+.PHONY: core core-check poc run check clean
+
+# The Rust compiler for the Z80, with its archiver, converter and runtime (tools/rust-z80.sh).
+RUST_Z80 ?= $(HOME)/.cache/hirahira/rust-z80
+CORE := $(BUILD)/hirahira-core
+CORE_LIBRARY := $(BUILD)/rust/z80-unknown-none-elf/release/libhirahira_msx.a
+FINGERPRINT := 8007f19c
+
+# Cargo knows what changed: it always runs. Only the crate's object, with the core inside after LTO,
+# is linked: Rust's compiler_builtins stay out, and z80_rt.lib has the arithmetic in assembler.
+core:
+	@test -x "$(RUST_Z80)/bin/rustc" || { echo "no Rust for the Z80 in $(RUST_Z80): tools/rust-z80.sh"; exit 1; }
+	@mkdir -p $(BUILD)/core
+	RUSTC="$(RUST_Z80)/bin/rustc" CARGO_TARGET_DIR="$(CURDIR)/$(BUILD)/rust" \
+		cargo build -q --release --locked --target z80-unknown-none-elf --manifest-path hirahira-msx/Cargo.toml
+	rm -f $(BUILD)/core/*
+	cd $(BUILD)/core && "$(RUST_Z80)/bin/llvm-ar" x "$(CURDIR)/$(CORE_LIBRARY)"
+	"$(RUST_Z80)/bin/elf2rel" $(BUILD)/core/hirahira_msx-*.o $(BUILD)/core/game.rel
+	$(SDAS) -o $(BUILD)/core/start.rel hirahira-msx/src/start.s
+	$(SDCC) $(LDFLAGS) --nostdlib -o $(CORE).ihx $(BUILD)/core/start.rel $(BUILD)/core/game.rel \
+		-L "$(RUST_Z80)/lib/z80" -l z80_rt.lib
+	@size=$$(awk '/^(_CODE|_HOME|_INITIALIZER|_GSINIT|_GSFINAL) /{n = $$5; sub(/\..*/, "", n); t += n} END{print t}' $(CORE).map); \
+	  echo "$(CORE).rom: $$size bytes of code"; \
+	  if [ $$size -gt 32752 ]; then echo "the code is over the 32 KB of pages 1 and 2" >&2; exit 1; fi
+	makebin -s 0xC000 $(CORE).ihx $(CORE).bin
+	tail -c 32768 $(CORE).bin > $(CORE).rom
+
+core-check: core
+	@mkdir -p $(BUILD)/shots && rm -f $(BUILD)/core.txt $(BUILD)/refused.txt
+	CORE=core $(OPENMSX) -machine $(MACHINE) -carta $(CORE).rom -romtype ASCII16 -script tools/core.tcl
+	CORE=refused $(OPENMSX) -machine $(MACHINE_V9958) -carta $(CORE).rom -romtype ASCII16 -script tools/core.tcl
+	@cat $(BUILD)/core.txt $(BUILD)/refused.txt
+	@grep -q "^fingerprint $(FINGERPRINT), 20000 ticks, played" $(BUILD)/core.txt
+	@grep -q "text mode 1" $(BUILD)/refused.txt && grep -q "^no game: 0 ticks" $(BUILD)/refused.txt
 
 poc: $(ROM)
 
