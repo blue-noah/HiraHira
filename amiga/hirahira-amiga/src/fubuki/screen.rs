@@ -56,7 +56,10 @@ const STATUS_ROWS: usize = 18;
 const FADE_IN: u32 = 8;
 const STORM_FADE: u32 = 16;
 const WASHI_FADE: u32 = 8;
-const CHANGE_FADE: u32 = 6;
+const CHANGE_FADE: u32 = 4;
+/// The near petals alone: the fields for the game between two steps, and the most a step moves on.
+const DRIFT_PACE: u32 = 2;
+const DRIFT_MOST: u32 = 6;
 
 /// A bob in Chip RAM: its image and mask, two words a plane row, and its height and width.
 #[derive(Clone, Copy, Debug, Default)]
@@ -145,6 +148,9 @@ pub struct State {
     cost: (u32, u32, u32),
     /// The storm has settled into the paper while the game paints: only the ensō goes on.
     settled: bool,
+    /// The season change on the 68020: while the game paints only the near petals go on, the
+    /// sprites, which need no blit.
+    drifting: bool,
     /// The season's colours, packed.
     palette: super::Palette,
     /// The CIA field count at the end of the last step taken while the game works.
@@ -270,6 +276,7 @@ impl State {
         if front_size != PLANE * FRONT || common_packed + season_packed > front_size {
             return false;
         }
+        // The back planes are cleared by `refill`, once the window is open.
         let clear_chip = exec::MEMF_CHIP | exec::MEMF_CLEAR;
         let (
             Some(common_memory),
@@ -287,8 +294,8 @@ impl State {
             self.take(front_packed, exec::MEMF_PUBLIC),
             self.take(BIT_MAP_BYTES, exec::MEMF_PUBLIC | exec::MEMF_CLEAR),
             self.take(PLANE * FRONT, exec::MEMF_CHIP),
-            self.take(BACK_BYTES, clear_chip),
-            self.take(BACK_BYTES, clear_chip),
+            self.take(BACK_BYTES, exec::MEMF_CHIP),
+            self.take(BACK_BYTES, exec::MEMF_CHIP),
             self.take(2 * LIST_WORDS, exec::MEMF_CHIP),
             self.take(2 * CHANNELS * CHAIN_BYTES, clear_chip),
         )
@@ -300,7 +307,7 @@ impl State {
         (self.list, self.chains) = (list, chains);
         // SAFETY: each block was just allocated with its size; they live as long as the loader.
         // The common and season sections, packed, are read into the front planes and unpacked from
-        // there before the front section is unpacked over them.
+        // there; the front section is unpacked over them by `refill`, once the window is open.
         unsafe {
             let common = core::slice::from_raw_parts_mut(common_memory, common_size);
             let season = core::slice::from_raw_parts_mut(season_memory, season_size);
@@ -317,7 +324,6 @@ impl State {
             if !read
                 || unpack(&front[..common_packed], common) != Some(common_size)
                 || unpack(&front[common_packed..common_packed + season_packed], season) != Some(season_size)
-                || unpack(packed, front) != Some(front_size)
             {
                 return false;
             }
@@ -484,8 +490,7 @@ impl State {
         }
         // The window may have cleared the planes with its own idea of their rows: the front again,
         // the back empty.
-        self.refill();
-        if !self.install() {
+        if !self.refill() || !self.install() {
             return false;
         }
         // SAFETY: the screen is open.
@@ -539,20 +544,22 @@ impl State {
         !self.window.is_null()
     }
 
-    /// The front planes from the file again, and the back buffers empty.
+    /// The front planes from their packed section, and the back buffers empty: false if the section
+    /// is not whole.
     #[optimize(size)]
-    fn refill(&mut self) {
+    fn refill(&mut self) -> bool {
         // SAFETY: the front block, PLANE * FRONT bytes, and the front section packed, both ours.
-        unsafe {
+        let whole = unsafe {
             let front = core::slice::from_raw_parts_mut(self.front, PLANE * FRONT);
             let packed = core::slice::from_raw_parts(self.front_packed, self.front_packed_size);
-            let _ = unpack(packed, front);
-        }
+            unpack(packed, front) == Some(PLANE * FRONT)
+        };
         // SAFETY: the back block, ours.
         unsafe {
             core::ptr::write_bytes(self.back[0], 0, BACK_BYTES);
             core::ptr::write_bytes(self.back[1], 0, BACK_BYTES);
         }
+        whole
     }
 
     /// The `UCopList` that jumps to our list at the screen's first line.
@@ -699,7 +706,9 @@ impl State {
         }
         self.ring(self.progress);
         if self.light.all < 16 {
-            self.light.all = (self.light.all + 16 / FADE_IN).min(16);
+            // On the stock A1200 a step of the colours costs 30 ms: fewer of them at a season change.
+            let fields = if self.variant == 0 { FADE_IN } else { CHANGE_FADE };
+            self.light.all = (self.light.all + 16 / fields).min(16);
             self.recolour();
         }
         let begin = self.clock();
@@ -708,6 +717,8 @@ impl State {
         let bobs = self.estimate.painting_from.is_some() || self.steps % 2 == 0;
         if self.settled {
             self.settle();
+        } else if self.drifting {
+            self.drift(fields);
         } else {
             self.draw(true, bobs);
         }
@@ -740,7 +751,11 @@ impl State {
             self.storm.most = super::CALM;
             // On the stock A1200 a step of the storm costs more than a field: there it settles into
             // the paper while the game paints, so that the painting does not wait for it.
-            if !exec::has_68030() {
+            // At a season change with no bob drawn yet, the near petals can go on: they are sprites.
+            self.drifting = !exec::has_68030() && self.variant != 0 && self.drawn_count == [0; 2];
+            if self.drifting {
+                self.storm.gather(&self.common);
+            } else if !exec::has_68030() {
                 self.settled = true;
                 // The petals on their way to the ensō are there at once.
                 for index in 0..FLIGHTS {
@@ -767,12 +782,40 @@ impl State {
         }
         let now = blanks();
         // Fields for the game after each step, however long the step took.
-        if now.wrapping_sub(self.rested) & 0x00FF_FFFF >= if self.settled { 1 } else { 2 } {
+        if now.wrapping_sub(self.rested) & 0x00FF_FFFF >= self.pace() {
             let passed = now.wrapping_sub(self.blanks) & 0x00FF_FFFF;
             self.blanks = now;
             let target = self.estimate.progress();
             self.advance(passed, target);
             self.rested = blanks();
+        }
+    }
+
+    /// The fields for the game between two steps while it paints.
+    fn pace(&self) -> u32 {
+        if self.settled {
+            1
+        } else if self.drifting {
+            DRIFT_PACE
+        } else {
+            2
+        }
+    }
+
+    /// A step of the storm with the near petals alone, after `fields` fields: no blit, and the ensō
+    /// is stamped as far as the work has gone.
+    fn drift(&mut self, fields: u32) {
+        self.storm.drift(&self.common, fields.min(DRIFT_MOST));
+        self.stamp_reached();
+        self.show(false);
+    }
+
+    /// The slots of the ensō up to the work done, stamped at once.
+    fn stamp_reached(&mut self) {
+        let want = (self.progress.min(1024) as usize * super::SLOTS).div_ceil(1024);
+        while self.storm.next_slot < want {
+            self.stamp(self.storm.next_slot);
+            self.storm.next_slot += 1;
         }
     }
 
@@ -785,11 +828,7 @@ impl State {
             self.light.storm = storm;
             self.recolour_part(true);
         }
-        let want = (self.progress.min(1024) as usize * super::SLOTS).div_ceil(1024);
-        while self.storm.next_slot < want {
-            self.stamp(self.storm.next_slot);
-            self.storm.next_slot += 1;
-        }
+        self.stamp_reached();
     }
 
     /// The storm moved on and drawn into the back buffer not shown, the petals that have landed
@@ -800,6 +839,11 @@ impl State {
         for &slot in &landed[..count] {
             self.stamp(slot);
         }
+        self.show(bobs);
+    }
+
+    /// The storm as it is now, drawn and shown: the sprites, and the bobs if `bobs`.
+    fn show(&mut self, bobs: bool) {
         let buffer = if bobs { 1 - self.shown } else { self.shown };
         let sprite_buffer = 1 - self.sprites_shown;
         // The marks: bobs and sprites, with the flights; without the bobs only the sprites.
