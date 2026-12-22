@@ -626,8 +626,6 @@ struct Canvas {
     flower_images: [u32; 2],
     shown: [Shown; CHANNELS],
     writes: [Write; CHANNELS],
-    petal_strip: Strip<4, { petals::STRIP_LINES }>,
-    petal_segments: [Option<petals::Segment>; petals::SEGMENTS],
     /// The bloom colour table: from fixed colour to reserved colour.
     bloom_map: [u8; 256],
     /// The light of the flash and the average tone of the veil under the field.
@@ -851,7 +849,6 @@ impl Canvas {
                 .write(copper::Placed { blocks: [(0, 0); copper::ENTRIES], late: 0 });
             core::ptr::addr_of_mut!((*memory).shown).write([Shown::NEW; CHANNELS]);
             core::ptr::addr_of_mut!((*memory).writes).write([Write::Keep; CHANNELS]);
-            core::ptr::addr_of_mut!((*memory).petal_segments).write([const { None }; petals::SEGMENTS]);
             for index in 0..CHANNELS {
                 Chain::init(core::ptr::addr_of_mut!((*memory).chains[index]));
             }
@@ -3542,10 +3539,7 @@ impl World {
         if self.petal_wait == 0 && !self.petals.is_empty() {
             let chain = &mut canvas.chains[PETALS];
             chain.begin();
-            let _ = self.petals.layout(0, &mut canvas.petal_strip, &mut canvas.petal_segments);
-            for (corner, lines) in canvas.petal_segments.iter().flatten().cloned() {
-                chain.segment(origin, corner, &canvas.petal_strip, lines, parity, 0, false);
-            }
+            self.petals.chain(0, origin, parity, chain);
             chain.end();
             // In turn in the two variants: the one not shown can be written before the vertical blank.
             let variant = canvas.shown[PETALS].hidden_variant();
