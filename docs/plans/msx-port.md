@@ -345,7 +345,7 @@ It needs Xcode's tools and Homebrew's SDL2, SDL2_ttf, Tcl/Tk, libpng, FreeType, 
 
 ## 9. The assets
 
-`hirahira-assets msx <painting> <blossom cells> <out>`, in `crates/hirahira_assets/src/msx/`, tested at 100% like the rest. Everything is deterministic.
+`hirahira-assets msx <paintings folder> <blossom cells folder> <out>`, in `crates/hirahira_assets/src/msx/`, tested at 100% like the rest. Everything is deterministic.
 
 **The painting.**
 
@@ -375,7 +375,7 @@ It needs Xcode's tools and Homebrew's SDL2, SDL2_ttf, Tcl/Tk, libpng, FreeType, 
 - the six blossoms of each season in all their frames, as bitmap stamps and as sprites with their sets;
 - the frost, the digits and the fonts, as on the Amiga.
 
-The paintings will be packed with an LZ whose decoder fits in Z80 assembler: the Amiga's (`pack.rs`), whose encoder and tests are ours, or ZX0. A painting is 54 KB raw, about 3½ banks; packed, four seasons should fit in 256 KB with the rest.
+The paintings are not packed: see phase 6, below.
 
 ## 10. The sound
 
@@ -453,17 +453,44 @@ At the comparison, SCREEN 11 took 3.79 ms for a blossom, with two copies (`AND` 
 | 3 (done) | the core fit for the Z80; the pinned toolchain and a ROM in Rust | the reference game's fingerprint, many seeds, on the Mac and in openMSX; the time per tick |
 | 4 (done) | the game screen: the field drawn from the core, the falling pair as sprites, the ema with score and next pairs, the digits | screenshots against the converter's; times per frame |
 | 5 (done) | controls: keyboard and joystick, 60 ticks per second, 6 every 5 frames at 50 Hz | the reference game played by its buttons |
-| 6 | the four seasons: packed paintings with their palettes, the season change, the bloom and its petals | the season change in openMSX at 50 and 60 Hz |
+| 6 (done) | the four seasons: paintings with their palettes, the season change, the bloom and its petals; the frames on time | the reference game's 20 seasons in openMSX at 50 and 60 Hz: 0 wrong cells in 42 looks; screenshots of the four seasons |
 | 7 (done) | the V9968 at 88h: the port found at the start, the frame interrupt in H.KEYI | the reference game with the V9968 as a second VDP, 60 and 50 Hz |
 | 8 | music and effects: OPLL and PSG, the PSG fallback, then the Y8960 | recordings from openMSX; the Y8960's parts one by one |
 | 9 (done, but for the SRAM) | menu, question before leaving, best scores of the session (section 12.1) | `make -C msx game-check`: the menu run, with the keyboard, at 60 and 50 Hz |
 | 10 | real hardware: a V9968 cartridge or a MiSTer, from a flash cartridge | |
 
+### Phase 6: the seasons, the bloom and the frames on time
+
+**The data is not packed.** A season is a page of the VRAM as it is, 64 KB: the painting and under it the sheet. With the palettes and the sprites the four seasons take 304 KB, so the ROM is 512 KB, which an ASCII16 MegaROM can be. Packing would only add a decoder and its time.
+
+**The code** is 31.1 KB of the 32 that pages 1 and 2 hold: what comes next, the sound first, needs room made or code in another bank.
+
+**The season change.** The next season loads in the hidden page 3 (or 1) of the VRAM, 256 bytes in each quiet frame. At the change the palette fades to the paper's colour in seven steps, precomputed in the ROM, the screen is copied from the new page and drawn again, and the new palette comes out: about 0.75 s, during which the game waits. Leaving a game brings spring back in the same way, for the menu.
+
+**What moves is a sprite.**
+
+- A group in bloom becomes sprites, which swell, then burst one after the other with the times of ADR 0032, growing and fading with the V9968's scaling and translucency. Each lets go of one or two petals in its own colours, 12 at most in flight.
+- The blossoms that fall slide as sprites too, instead of jumping from cell to cell.
+- So the cells can be drawn late without being seen: a queue, and two copies of the command engine a frame.
+
+**The search of the groups** is spread by the core over the ticks in which the field waits at rest before it (`board.rs`, `Search`): the same games, on every platform.
+
+**The measures,** the reference game in openMSX at 60 Hz, from the first ROM (phases 4 and 5) to this one:
+
+| | before | after |
+| --- | --- | --- |
+| frames over 1/60 s | 3796 of 17 441, 22% | 706 of 19 833, 3.6% |
+| a frame, mean / median | 11.6 / 6.5 ms | 11.5 / 10.5 ms |
+| ticks over 1/60 s | 543 of 20 003 | 34 of 20 003 |
+| the longest tick | 102 ms | 41 ms |
+
+At 50 Hz 780 of 16 531 frames, 4.7%, are over 1/50 s. The longest frames, but for the changes of season, are those in which a group is found: 30 to 40 ms, against up to 140 before. What is left over 1/60 s is mostly the tick that finds a group and counts its points, and frames with many petals in which something else happens. The median is higher because a quiet frame now loads a part of the next season.
+
 ### 12.1. The menu
 
 `msx/hirahira-msx/src/menu.rs`, 22 December 2026.
 
-- **Where.** On the washi paper of the field, empty then, with a blossom sprite beside the chosen row; the ema keeps the title. The texts are EB Garamond stamps in a sheet of 256 × 38 bytes, in the rows of page 0 of the VRAM between the painting and the sprites' attributes, and in the ROM after the palettes.
+- **Where.** On the washi paper of the field, empty then, with a blossom sprite beside the chosen row; the ema keeps the title. The texts are EB Garamond stamps in a sheet of 256 × 38 bytes, in the rows of page 0 of the VRAM between the painting and the sprites' attributes, and in the ROM after the seasons.
 - **The menu:** Play and Scores. The row of the sound is written, and hidden by the function `sound` until the ROM has any.
 - **The question.** Esc in a game asks "Leave the game?" and stops the game; the field is hidden. The blossom starts on "Yes", as on the desktop; Esc, or N, stays. Only the keyboard asks: both buttons of the joystick turn the pair.
 - **The scores.** The ten best of the session, in RAM; a game without points is not kept. A game ends only when the player leaves it, since a season that is over starts another. Saving them to SRAM needs another mapper and is a later step.

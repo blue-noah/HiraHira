@@ -1,5 +1,5 @@
-//! The assets of the MSX2++ proof of concept on the V9968 (plan `docs/plans/msx-port.md`, ADR
-//! 0038): `hirahira-assets msx <painting> <blossom cells> <out>`.
+//! The assets of the MSX2++ game and proof of concept on the V9968 (plan `docs/plans/msx-port.md`,
+//! ADR 0038): `hirahira-assets msx <paintings folder> <blossom cells folder> <out>`.
 //!
 //! The screen is SCREEN 8 with the V9968's extended palette: 256 colours from 32 768, of which
 //! the painting has [`PAINTING_COLOURS`] and the sprites the rest ([`epal`]). The blossoms and
@@ -7,22 +7,24 @@
 //! and the petals are sprites of mode 3, 15 colours a dot ([`sprites`]). The tool writes in
 //! `<out>`:
 //!
-//! - `data.bin`: the ROM's data banks, from bank 1 of the ASCII16 `MegaROM`, 16 KB each: the
-//!   painting with the kakejiku and the ema, 256 × 212 bytes for page 0 of the VRAM ([`scene`]),
-//!   then the sheet, 256 × 44 bytes for the last rows of page 1, with the blossoms, the frosted
-//!   bud, the texts and the digits; then the sprites' patterns, the palettes and the menu's texts
-//!   ([`menu`]), for the game;
+//! - `data.bin`: the ROM's data banks, from bank 1 of the ASCII16 `MegaROM`, 16 KB each. For each
+//!   of the four [`SEASONS`], four banks: the painting with the kakejiku and the ema, 256 × 212 bytes
+//!   ([`scene`]), then the sheet, 256 × 44 bytes, with the blossoms, the frosted bud, the texts and
+//!   the digits: together a page of the VRAM. Then the palettes of the seasons, each in
+//!   [`FADE_STEPS`] steps from its colours to the paper's, the patterns of their sprites, and the
+//!   menu's texts ([`menu`]), the same in all.
+//!   Nothing is packed: a `MegaROM` has the room, and the Z80 only has to copy;
 //! - `assets.rs`: for the game in Rust, where each thing is and the layout ([`constants`]);
-//! - `assets.h`: for the C code, where each thing is, the layout, the palettes, the sprites'
-//!   patterns ([`header`]);
+//! - `assets.h`: for the C code of the proof, spring alone: where each thing is, the layout, the
+//!   palettes, the sprites' patterns ([`header`]);
 //! - `expected.png`: the screen the proof must show without its sprites, to compare with
 //!   openMSX's screenshots;
-//! - `quality.txt`: how far the painting and the blossoms are from the full colour, in ΔE
+//! - `quality.txt`: how far the paintings and the blossoms are from the full colour, in ΔE
 //!   ([`measure`], [`quality`]).
 //!
-//! `<blossom cells>` is a full-colour sheet of the Amiga (`assets/build/amiga/cells/`), whose
-//! first row has the six open blossoms of the season in cells of [`AMIGA_CELL`] pixels; the season
-//! is in its name, as in the paintings (`blossoms-autumn.png` → autumn).
+//! The paintings are `<backdrop>.jpeg`; the cells `blossoms-<season>.png`, full-colour sheets of the
+//! Amiga (`assets/build/amiga/cells/`), whose first row has the six open blossoms of the season in
+//! cells of [`AMIGA_CELL`] pixels.
 //!
 //! Everything is deterministic: the same input files give the same bytes.
 
@@ -102,6 +104,13 @@ pub const FALLING: (u8, [u8; 2]) = (2, [3, 0]);
 /// The rows of the texts on the ema.
 pub const TEXT_Y: [usize; 2] = [EMA.y + 8, EMA.y + 28];
 
+/// The seasons of the game: the first arena's, from spring.
+pub const SEASONS: usize = 4;
+/// The steps of a season's palette from its own colours, the first, to the paper's, the last.
+pub const FADE_STEPS: usize = 8;
+/// The bytes of a step: the whole palette.
+const FADE_BYTES: usize = 256 * 3;
+
 /// Everything the proof needs, built from the painting and the cells.
 #[derive(Debug)]
 pub struct Assets {
@@ -134,19 +143,6 @@ pub struct Assets {
 #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "clamped")]
 pub fn eight(value: f32) -> u8 {
     (value.clamp(0.0, 1.0) * 255.0).round() as u8
-}
-
-/// The season of the Japanese garden whose name ends the file name `name`; the first if none
-/// does.
-///
-/// # Panics
-///
-/// Never: the garden is the catalogue's first arena, and its seasons are those named.
-#[must_use]
-pub fn season_of(name: &str) -> Season {
-    let names = super::amiga::seasons();
-    let index = names.iter().position(|season| name.ends_with(&format!("-{season}"))).unwrap_or(0);
-    Season::new(0, index).expect("the garden's seasons are in the catalogue")
 }
 
 /// The assets from the painting and the full-colour cells of its season.
@@ -199,7 +195,7 @@ pub fn assets(painting: &image::RgbImage, cells: &image::RgbaImage, season: Seas
         start,
         painting: epal::encode(&screen, WIDTH, &palette, DITHER),
         sheet: page,
-        sprites: sprites::sprites(&blossoms, backing),
+        sprites: sprites::sprites(&blossoms, &frost, backing),
         menu: menu::menu(),
         reference: screen,
         cells: blossoms,
@@ -316,28 +312,42 @@ pub fn quality(assets: &Assets) -> String {
     text
 }
 
-/// The parts of the data, by their names in `assets.rs`: the proof takes only the first two from
-/// the banks.
+/// The palette of a season in [`FADE_STEPS`] steps, 256 entries of three bytes each: from its own
+/// colours to the paper's. Entry 0, the border, stays black.
 #[must_use]
-pub fn parts(assets: &Assets) -> [(&'static str, Vec<u8>); 6] {
-    [
-        ("PAINTING", assets.painting.clone()),
-        ("SHEET", assets.sheet.clone()),
-        ("SPRITES", assets.sprites.sheet.clone()),
-        ("PALETTE", assets.palette.concat()),
-        ("SPRITE_PALETTE", assets.sprites.palette.concat()),
-        ("MENU", assets.menu.sheet.clone()),
-    ]
+pub fn fades(assets: &Assets) -> Vec<u8> {
+    let paper = epal::five(scene::PAPER);
+    let last = FADE_STEPS - 1;
+    let mix = |from: u8, to: u8, step: usize| {
+        let sum = usize::from(from) * (last - step) + usize::from(to) * step;
+        u8::try_from((sum + last / 2) / last).unwrap_or(0)
+    };
+    let mut bytes = Vec::new();
+    for step in 0..FADE_STEPS {
+        bytes.extend([0; 3]);
+        for colour in assets.palette.iter().chain(&assets.sprites.palette).skip(1) {
+            bytes.extend((0..3).map(|channel| mix(colour[channel], paper[channel], step)));
+        }
+    }
+    bytes
 }
 
-/// The data banks: the [`parts`], each from a multiple of 256 bytes, padded to whole banks.
+/// The data for the ROM: for each season its painting and its sheet, four banks; then the
+/// palettes, the sprites' patterns and the menu's texts; filled up to whole banks.
 #[must_use]
-pub fn banks(assets: &Assets) -> Vec<u8> {
+pub fn banks(seasons: &[Assets]) -> Vec<u8> {
     let mut data = Vec::new();
-    for (_, part) in parts(assets) {
-        data.extend_from_slice(&part);
-        data.resize(data.len().next_multiple_of(256), 0xFF);
+    for assets in seasons {
+        data.extend_from_slice(&assets.painting);
+        data.extend_from_slice(&assets.sheet);
     }
+    for assets in seasons {
+        data.extend(fades(assets));
+    }
+    for assets in seasons {
+        data.extend_from_slice(&assets.sprites.sheet);
+    }
+    data.extend(seasons.iter().take(1).flat_map(|assets| &assets.menu.sheet));
     data.resize(data.len().div_ceil(BANK) * BANK, 0xFF);
     data
 }
@@ -350,18 +360,26 @@ pub const fn place(offset: usize) -> (usize, usize) {
 
 /// `assets.rs`, for the game in Rust: where the [`parts`] are, and the layout of screen and sheet.
 #[must_use]
-pub fn constants(assets: &Assets) -> String {
+pub fn constants(seasons: &[Assets]) -> String {
     let mut text =
         String::from("// The assets of the MSX game: written by `hirahira-assets msx`, do not edit.\n\n");
-    let mut offset = 0;
-    for (name, part) in parts(assets) {
+    let assets = &seasons[0];
+    let count = seasons.len();
+    let (page, fades) = (4 * BANK, FADE_STEPS * FADE_BYTES);
+    let sprites = count * assets.sprites.sheet.len();
+    let first = count * (page + fades);
+    for (name, offset, length) in [
+        ("PAGES", 0, 256),
+        ("FADES", count * page, FADE_BYTES),
+        ("SPRITES", first, sprites),
+        ("MENU", first + sprites, assets.menu.sheet.len()),
+    ] {
         let (bank, address) = place(offset);
-        let (bank, length) = (bank - 1 + GAME_BANK, part.len());
+        let bank = bank - 1 + GAME_BANK;
         let _ = writeln!(
             text,
             "pub const {name}: Part = Part {{ bank: {bank}, address: {address}, length: {length} }};"
         );
-        offset = (offset + length).next_multiple_of(256);
     }
     let title = &assets.texts[0];
     for (name, value) in [
@@ -383,7 +401,11 @@ pub fn constants(assets: &Assets) -> String {
         ("START_WIDTH", assets.start.width),
         ("START_HEIGHT", assets.start.height),
         ("FIRST_SET", sprites::FIRST_SET),
-        ("SPRITE_ENTRY", PAINTING_COLOURS),
+        ("SEASONS", count),
+        ("FADE_STEPS", FADE_STEPS),
+        ("FROST_TILE", sprites::FROST_TILE),
+        ("FIRST_PETAL", sprites::FIRST_PETAL),
+        ("SEASON_TILES", sprites::TILE_ROWS * 16),
     ] {
         let _ = writeln!(text, "pub const {name}: u16 = {value};");
     }
@@ -438,7 +460,7 @@ pub fn header(assets: &Assets) -> String {
     array(&mut text, "field_blossoms", &field);
     array(&mut text, "next_places", &NEXT.2);
     array(&mut text, "falling_places", &FALLING.1);
-    array(&mut text, "sprite_sheet", &assets.sprites.sheet);
+    array(&mut text, "sprite_sheet", &assets.sprites.sheet[..sprites::SHEET_LINE * CELL]);
     array(&mut text, "sprite_palette", &assets.sprites.palette.concat());
     array(&mut text, "palette_bytes", &assets.palette.concat());
     let mut texts = Vec::new();
@@ -453,31 +475,43 @@ pub fn header(assets: &Assets) -> String {
     text
 }
 
-/// Reads the painting and the cells and writes the files in `out`.
+/// The tool's `msx` command: writes the files above in `out`.
 ///
 /// # Errors
 ///
-/// An image cannot be read, or a file cannot be written.
-pub fn build(painting: &Path, cells: &Path, out: &Path) -> Result<(), Error> {
+/// [`Error`] if an image cannot be read, the cells are not a sheet of the Amiga's, or a file cannot
+/// be written.
+///
+/// # Panics
+///
+/// Never: the garden's seasons are in the catalogue.
+pub fn build(paintings: &Path, cells: &Path, out: &Path) -> Result<(), Error> {
     let read = |path: &Path| image::open(path).map_err(|source| Error::Image(path.into(), source));
-    let picture = read(painting)?.into_rgb8();
-    let sheet = read(cells)?.into_rgba8();
-    if sheet.width() < AMIGA_CELL * 7 || sheet.height() < AMIGA_CELL * 4 {
-        return Err(Error::Data(cells.into(), "not a sheet of 40-pixel blossom cells with the frosted bud"));
+    let mut seasons = Vec::new();
+    let mut report = String::new();
+    for (index, name) in (0..SEASONS).zip(super::amiga::seasons()) {
+        let season = Season::new(0, index).expect("the garden's seasons are in the catalogue");
+        let picture = read(&paintings.join(format!("{}.jpeg", season.set().backdrop.file)))?.into_rgb8();
+        let path = cells.join(format!("blossoms-{name}.png"));
+        let sheet = read(&path)?.into_rgba8();
+        if sheet.width() < AMIGA_CELL * 7 || sheet.height() < AMIGA_CELL * 4 {
+            return Err(Error::Data(path, "not a sheet of 40-pixel blossom cells with the frosted bud"));
+        }
+        let assets = assets(&picture, &sheet, season);
+        let _ = writeln!(report, "{name}\n\n{}", quality(&assets));
+        seasons.push(assets);
     }
-    let name = cells.file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default();
-    let assets = assets(&picture, &sheet, season_of(&name));
     std::fs::create_dir_all(out).map_err(|source| Error::Io(out.into(), source))?;
     let write = |file: &str, bytes: &[u8]| {
         let path = out.join(file);
         std::fs::write(&path, bytes).map_err(|source| Error::Io(path, source))
     };
-    write("data.bin", &banks(&assets))?;
-    write("assets.h", header(&assets).as_bytes())?;
-    write("assets.rs", constants(&assets).as_bytes())?;
-    write("quality.txt", quality(&assets).as_bytes())?;
+    write("data.bin", &banks(&seasons))?;
+    write("assets.h", header(&seasons[0]).as_bytes())?;
+    write("assets.rs", constants(&seasons).as_bytes())?;
+    write("quality.txt", report.as_bytes())?;
     let size = (u32::try_from(WIDTH).unwrap_or(0), u32::try_from(HEIGHT).unwrap_or(0));
-    let image = image::RgbImage::from_raw(size.0, size.1, expected(&assets).concat()).unwrap_or_default();
+    let image = image::RgbImage::from_raw(size.0, size.1, expected(&seasons[0]).concat()).unwrap_or_default();
     let path = out.join("expected.png");
     image.save(&path).map_err(|source| Error::Image(path, source))
 }
@@ -491,12 +525,6 @@ mod tests {
         assert_eq!(place(0), (1, 0x8000));
         assert_eq!(place(BANK + 5), (2, 0x8005));
         assert_eq!(SHEET_Y + SHEET_ROWS, 512);
-    }
-
-    #[test]
-    fn the_season_comes_from_the_name() {
-        assert_eq!(season_of("blossoms-autumn").set().backdrop.file, "garden-autumn");
-        assert_eq!(season_of("cells").set().backdrop.file, "garden-spring");
     }
 
     #[test]

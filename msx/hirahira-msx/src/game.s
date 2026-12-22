@@ -2,7 +2,8 @@
 ; frame. Linked right after start.s, so that it is in page 1: rom_out changes the bank of page 2.
 ;
 ; Whoever talks to the VDP or the keyboard does it with the interrupts off, because the BIOS's
-; handler does too, and turns them on again; only rom_out leaves them off, for the start.
+; handler does too, and turns them on again; rom_source turns them off and rom_out on, for the whole
+; transfer.
 
 	.module game
 	.globl	_VDP_PORT		; the V9968's first port (vdp.rs)
@@ -16,6 +17,7 @@ rom_port:
 
 ; void rom_source(uint8_t bank, uint8_t port)
 _rom_source::
+	di
 	ld	(rom_bank), a
 	ld	a, l
 	ld	(rom_port), a
@@ -51,6 +53,7 @@ _rom_out::
 	otir
 3$:	ld	a, #1			; the code's bank
 	ld	(0x7000), a
+	ei
 	ret
 
 ; void command(const uint8_t *registers): waits for the command engine, then R#32 to R#46.
@@ -81,9 +84,11 @@ _command::
 	ei
 	ret
 
-; void sprites_out(const uint8_t *attributes, uint16_t length): fewer than 256 bytes, to 0xFA00.
+; void sprites_out(const uint8_t *attributes, uint16_t length): to 0xFA00.
 _sprites_out::
-	ld	b, e
+	ld	b, e			; first the bytes over a multiple of 256
+	dec	de
+	inc	d
 	ld	a, (_VDP_PORT)
 	inc	a
 	ld	c, a			; the control port
@@ -97,7 +102,9 @@ _sprites_out::
 	ld	a, #0x7A
 	out	(c), a
 	dec	c			; the VRAM's port
-	otir
+1$:	otir
+	dec	d
+	jr	nz, 1$
 	ei
 	ret
 

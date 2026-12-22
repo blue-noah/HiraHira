@@ -13,8 +13,8 @@
 #
 #   make poc        builds build/hirahira-poc.rom, a 128 KB ASCII16 MegaROM on SCREEN 8 with the
 #                   V9968's extended palette: the code in bank 0 in C with SDCC, the data from
-#                   bank 1, made by `hirahira-assets msx` from the spring painting and the Amiga's
-#                   full-colour blossom cells
+#                   bank 1, made by `hirahira-assets msx` from the paintings and the Amiga's
+#                   full-colour blossom cells: here only spring's
 #   make run        starts it in openMSX
 #   make check      starts it with tools/poc.tcl on the V9968: screenshots in build/shots, the tune
 #                   in build/poc-tune.wav, the time each piece of work takes in build/poc-timing.txt,
@@ -33,8 +33,9 @@
 # `make core` also needs the Rust compiler for the Z80, which tools/rust-z80.sh builds.
 
 BUILD := build
-ART ?= ../assets/art/backgrounds/garden-spring.jpeg
-CELLS ?= ../assets/build/amiga/cells/blossoms-spring.png
+ART ?= ../assets/art/backgrounds
+CELLS ?= ../assets/build/amiga/cells
+SEASONS := spring summer autumn winter
 OPENMSX ?= openmsx
 MACHINE ?= C-BIOS_MSX2+_V9968
 # A machine without the V9968, on which the proof must refuse to run.
@@ -65,12 +66,13 @@ FINGERPRINT := 8007f19c
 
 # Cargo knows what changed: it always runs. Only the crate's object, with the core inside after LTO,
 # is linked: Rust's compiler_builtins stay out, and z80_rt.lib has the arithmetic in assembler.
+# Less inlining than usual saves half a KB of the game and no time is lost.
 # $(1) is the ROM's name, $(2) Cargo's features, $(3) the assembler files, start first.
 define RUST_ROM
 	@test -x "$(RUST_Z80)/bin/rustc" || { echo "no Rust for the Z80 in $(RUST_Z80): tools/rust-z80.sh"; exit 1; }
 	@mkdir -p $(BUILD)/$(1)
 	RUSTC="$(RUST_Z80)/bin/rustc" CARGO_TARGET_DIR="$(CURDIR)/$(BUILD)/rust-$(1)" \
-		HIRAHIRA_MSX_ASSETS="$(CURDIR)/$(BUILD)/assets" \
+		HIRAHIRA_MSX_ASSETS="$(CURDIR)/$(BUILD)/assets" RUSTFLAGS="-C llvm-args=-inline-threshold=25" \
 		cargo build -q --release --locked --target z80-unknown-none-elf --manifest-path hirahira-msx/Cargo.toml $(2)
 	rm -f $(BUILD)/$(1)/*
 	cd $(BUILD)/$(1) && "$(RUST_Z80)/bin/llvm-ar" x \
@@ -86,13 +88,14 @@ define RUST_ROM
 	tail -c 32768 $(BUILD)/hirahira-$(1).bin > $(BUILD)/hirahira-$(1).rom
 endef
 
-# The game: the code's two banks, then the data's, padded to 128 KB.
+# The game: the code's two banks, then the data's, padded to 512 KB.
+GAME_SIZE := 524288
 GAME := $(BUILD)/hirahira-game
 game: $(ASSETS)
 	$(call RUST_ROM,game,,start game)
 	cat $(BUILD)/assets/data.bin >> $(GAME).rom
-	@size=$$(wc -c < $(GAME).rom); if [ $$size -gt 131072 ]; then echo "the ROM is $$size bytes, over 128 KB" >&2; exit 1; fi; \
-	  dd if=/dev/zero bs=1 count=$$((131072 - size)) 2>/dev/null | LC_ALL=C tr '\0' '\377' >> $(GAME).rom
+	@size=$$(wc -c < $(GAME).rom); if [ $$size -gt $(GAME_SIZE) ]; then echo "the ROM is $$size bytes, over $(GAME_SIZE)" >&2; exit 1; fi; \
+	  head -c $$(($(GAME_SIZE) - size)) /dev/zero | LC_ALL=C tr '\0' '\377' >> $(GAME).rom
 
 play: game
 	$(OPENMSX) -machine $(MACHINE) -carta $(GAME).rom -romtype ASCII16
@@ -125,7 +128,7 @@ core-check: core
 
 poc: $(ROM)
 
-$(ASSETS) &: $(ART) $(CELLS)
+$(ASSETS) &: $(SEASONS:%=$(ART)/garden-%.jpeg) $(SEASONS:%=$(CELLS)/blossoms-%.png) $(wildcard ../crates/hirahira_assets/src/msx/*.rs)
 	cargo run -q --release --locked -p hirahira_assets -- msx $(ART) $(CELLS) $(BUILD)/assets
 
 $(BUILD)/%.rel: poc/%.s
@@ -138,11 +141,11 @@ $(BUILD)/main.rel: poc/main.c $(BUILD)/assets/assets.h
 $(BUILD)/poc.ihx: $(BUILD)/crt0.rel $(BUILD)/main.rel $(BUILD)/vdp.rel
 	$(SDCC) $(LDFLAGS) -o $@ $^
 
-# Bank 0 is the 16 KB from 0x4000; the data banks follow, and the ROM is padded to 128 KB.
+# Bank 0 is the 16 KB from 0x4000; the four data banks of spring follow, and the ROM is padded to 128 KB.
 $(ROM): $(BUILD)/poc.ihx $(BUILD)/assets/data.bin
 	makebin -s 0x8000 $< $(BUILD)/page01.bin
 	tail -c 16384 $(BUILD)/page01.bin > $@
-	cat $(BUILD)/assets/data.bin >> $@
+	head -c 65536 $(BUILD)/assets/data.bin >> $@
 	@size=$$(wc -c < $@); if [ $$size -gt 131072 ]; then echo "the ROM is $$size bytes, over 128 KB" >&2; exit 1; fi
 	@dd if=/dev/zero bs=1 count=$$((131072 - $$(wc -c < $@))) 2>/dev/null | LC_ALL=C tr '\0' '\377' >> $@
 	@echo "$@: $$(wc -c < $@) bytes, code $$(grep -E '^ *_CODE ' $(BUILD)/poc.map | awk '{print $$5}') bytes"
