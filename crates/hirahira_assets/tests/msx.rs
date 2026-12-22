@@ -67,7 +67,7 @@ fn the_msx_command_writes_the_data_banks_the_header_the_expected_screen_and_the_
     assert_eq!(
         data.len(),
         (4 * SEASONS + 12) * BANK,
-        "then the palettes, the menu, the sounds and the living colours, 63 KB, the sprites, a bank a season, and Hana-fubuki"
+        "then the palettes, the menu, the sounds and the living colours, 64 KB, the sprites, a bank a season, and Hana-fubuki"
     );
     let fade = &data[4 * SEASONS * BANK..][..8 * 768];
     let last = &fade[7 * 768..];
@@ -103,8 +103,8 @@ fn the_msx_command_writes_the_data_banks_the_header_the_expected_screen_and_the_
         "FADES: Part = Part { bank: 18, address: 32768, length: 768 };",
         "MENU: Part = Part { bank: 19, address: 40960, length: 9728 };",
         "PLAY: Text = Text { x: 0, y: 212, width: ",
-        "SOUNDS: Part = Part { bank: 20, address: 34304, length: 5632 };",
-        "LIVING: Part = Part { bank: 20, address: 39936, length: 6144 };",
+        "SOUNDS: Part = Part { bank: 20, address: 34304, length: 6144 };",
+        "LIVING: Part = Part { bank: 20, address: 40448, length: 6144 };",
         "SPRITES: Part = Part { bank: 22, address: 32768, length: 16384 };",
         "SPLASH: Part = Part { bank: 26, address: 32768, length: 54272 };",
         "FIRST_FRAME: u16 = 48;",
