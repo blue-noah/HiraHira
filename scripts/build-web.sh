@@ -38,7 +38,7 @@ fi
 
 # The site: the landing page (index.html), the game (play.html) and the images.
 cp -R $root/web/site/. $out/
-cp $root/web/_headers $out/
+cp $root/web/_headers $root/web/_redirects $out/
 # The menu letters come from EB Garamond: its licence travels with the game (ADR 0021).
 mkdir -p $out/licenses
 cp $root/assets/fonts/OFL.txt $out/licenses/EBGaramond-OFL.txt
