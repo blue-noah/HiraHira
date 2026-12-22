@@ -1,5 +1,5 @@
 //! `hirahira-assets amiga`, on synthetic paintings and masters: reads back the written `.hhp`
-//! paintings, `.hhs` sheets and planes, with the game's decoder.
+//! paintings, `.hhs` sheets, `.hhc` cells and planes, with the game's decoder.
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -52,7 +52,6 @@ fn masters(root: &Path) {
         }
     }
     master_tile(&folder.join("frost.png"), 40_000);
-    master_tile(&folder.join("frost-simple.png"), 50_000);
     std::fs::write(
         folder.join("masters.txt"),
         format!(
@@ -80,12 +79,12 @@ fn run(root: &Path, out: &str) -> Output {
     run_with(root, out, &[])
 }
 
-fn run_with(root: &Path, out: &str, options: &[&str]) -> Output {
+fn run_with(root: &Path, out: &str, extra: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_hirahira-assets"))
         .arg("amiga")
         .arg(root.join("art"))
         .arg(root.join(out))
-        .args(options)
+        .args(extra)
         .output()
         .unwrap()
 }
@@ -146,6 +145,28 @@ fn sheet(build: &Path, name: &str) -> ((usize, usize), (usize, usize), Vec<u8>) 
     let mut pixels = vec![0; cell.0 * grid.0 * cell.1 * grid.1];
     assert_eq!(unpack::unpack(&file[20..], &mut pixels), Some(pixels.len()));
     (cell, grid, pixels)
+}
+
+/// Checks that the `.hhc` of `name` holds the 37 cells the game draws of the sheet `pixels`, 280
+/// wide: the places column by column, then the frost, each on its palette of 16, two pixels a byte.
+fn cells_read_back(build: &Path, name: &str, pixels: &[u8]) {
+    let file = std::fs::read(build.join(format!("{name}.hhc"))).unwrap();
+    assert_eq!((&file[..4], word(&file, 4), word(&file, 14)), (&b"HHCL"[..], 1, 0));
+    let (cell, cells, colours) = ((word(&file, 6), word(&file, 8)), word(&file, 10), word(&file, 12));
+    assert_eq!((cell, cells, colours), ((40, 40), 37, 16));
+    assert_eq!(file.len(), 20 + long(&file, 16));
+    let mut bytes = vec![0; cells * (colours + 20 * 40)];
+    assert_eq!(unpack::unpack(&file[20..], &mut bytes), Some(bytes.len()));
+    let order = (0..6).flat_map(|column| (0..6).map(move |row| (column, row))).chain([(6, 3)]);
+    for ((column, row), packed) in order.zip(bytes.chunks(colours + 20 * 40)) {
+        let (palette, nibbles) = packed.split_at(colours);
+        for at in 0..40 * 40 {
+            let byte = nibbles[at / 2];
+            let slot = if at % 2 == 0 { byte >> 4 } else { byte & 15 };
+            let expected = pixels[(row * 40 + at / 40) * 280 + column * 40 + at % 40];
+            assert_eq!(palette[usize::from(slot)], expected, "cell ({column}, {row}), pixel {at}");
+        }
+    }
 }
 
 /// A point of the painting between the kakejiku and the ema, below the ema: light with the crop
@@ -231,7 +252,7 @@ fn the_amiga_command_writes_paintings_blossoms_sprites_digits_and_fonts_that_rea
         .filter(|name| name != "cells")
         .collect();
     written.sort();
-    assert_eq!(written.len(), 2 + 4 + 4 + 2 + 2 * 2 + 1 + 1 + 1 + 1, "{written:?}");
+    assert_eq!(written.len(), 2 + 4 + 4 + 4 + 2 + 1 + 1 + 1 + 1 + 1, "{written:?}");
     let service = std::fs::read(build.join("service.hhe")).unwrap();
     assert_eq!(&service[..6], b"HHSE\0\x01", "the words of the service ema");
     let cells: Vec<String> = seasons().iter().map(|season| format!("cells/blossoms-{season}.png")).collect();
@@ -266,6 +287,7 @@ fn the_amiga_command_writes_paintings_blossoms_sprites_digits_and_fonts_that_rea
     for season in seasons() {
         let (cell, grid, pixels) = sheet(&build, &format!("blossoms-{season}"));
         assert_eq!((cell, grid), ((40, 40), (7, 6)));
+        cells_read_back(&build, &format!("blossoms-{season}"), &pixels);
         let row = 280;
         assert!(pixels[20 * row + 20] < 24, "the centre of the first cell is full, on colours 0–23");
         assert_eq!(pixels[0], 0xFF, "the corner is transparent");
@@ -296,19 +318,8 @@ fn the_amiga_command_writes_paintings_blossoms_sprites_digits_and_fonts_that_rea
     let metrics = std::fs::read(build.join("digits.metrics")).unwrap();
     assert_eq!((&metrics[0..4], metrics.len()), (&b"HHFM"[..], 4 + 16 + 4 * 10));
 
-    for (size, cell) in [(14, (21, 19)), (18, (27, 24))] {
-        let planes = std::fs::read(build.join(format!("font-{size}.planes"))).unwrap();
-        assert_eq!(&planes[0..4], b"HHPL");
-        assert_eq!((word(&planes, 14), word(&planes, 16)), cell);
-        let plane = word(&planes, 10) * word(&planes, 8);
-        assert_eq!(planes.len(), 24 + 9 * plane);
-        let (colours, mask) = (&planes[24 + 2 * plane..24 + 8 * plane], &planes[24 + 8 * plane..]);
-        assert!(colours.iter().all(|&byte| byte == 0), "only the colours 0 and 1, the inks");
-        assert!(mask.iter().any(|&byte| byte != 0), "the letters are drawn");
-        let metrics = std::fs::read(build.join(format!("font-{size}.metrics"))).unwrap();
-        assert_eq!(&metrics[0..4], b"HHFM");
-        assert_eq!(metrics.len(), 4 + 16 + 4 * 95);
-    }
+    let card = std::fs::read(build.join("question.hhq")).unwrap();
+    assert_eq!(card.len(), 160 * 72 / 4, "the card of the question, four pixels to a byte");
 
     // The same input files give the same bytes.
     let again = run(&root, "again");
@@ -338,22 +349,10 @@ fn broken(name: &str, damage: impl FnOnce(&Path), expected: &[&str]) {
 }
 
 #[test]
-fn the_simple_frost_takes_the_place_of_the_retouched_one_only_when_chosen() {
-    let root = workspace("simple");
-    art(&root);
-    let output = run_with(&root, "simple", &["--frost", "simple"]);
-    assert!(output.status.success(), "{}", stderr(&output));
-    let output = run_with(&root, "retouched", &["--frost", "retouched"]);
-    assert!(output.status.success(), "{}", stderr(&output));
-    let (_, _, simple) = sheet(&root.join("simple"), "blossoms-spring");
-    let (_, _, retouched) = sheet(&root.join("retouched"), "blossoms-spring");
-    let frost = |pixels: &[u8]| pixels[(3 * 40 + 20) * 280 + 6 * 40 + 20];
-    assert!((21..24).contains(&frost(&simple)) && (21..24).contains(&frost(&retouched)));
-    assert_eq!(simple[20 * 280 + 20], retouched[20 * 280 + 20], "the flowers do not change");
-    let wrong = run_with(&root, "wrong", &["--frost", "fine"]);
-    assert!(!wrong.status.success() && stderr(&wrong).contains("--frost wants retouched or simple"));
-    let unknown = run_with(&root, "wrong", &["--other"]);
-    assert!(!unknown.status.success() && stderr(&unknown).contains("the only option is --frost"));
+fn an_argument_after_the_folders_prints_the_usage() {
+    let root = workspace("extra");
+    let output = run_with(&root, "build", &["--frost", "simple"]);
+    assert!(!output.status.success() && stderr(&output).contains("usage: hirahira-assets [amiga]"));
     std::fs::remove_dir_all(root).unwrap();
 }
 
@@ -495,14 +494,9 @@ fn an_output_that_cannot_be_written_is_reported() {
         &["digits.metrics"],
     );
     broken(
-        "metrics-out",
-        |root| std::fs::create_dir_all(root.join("build/font-14.metrics")).unwrap(),
-        &["font-14.metrics"],
-    );
-    broken(
-        "font-planes",
-        |root| std::fs::create_dir_all(root.join("build/font-14.planes")).unwrap(),
-        &["font-14.planes"],
+        "question",
+        |root| std::fs::create_dir_all(root.join("build/question.hhq")).unwrap(),
+        &["question.hhq"],
     );
 }
 

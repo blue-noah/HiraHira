@@ -74,9 +74,8 @@ impl GlyphVertex {
 
     /// The bytes to copy into the GPU buffer, in the shader's order.
     pub fn write(&self, out: &mut Vec<u8>) {
-        for value in self.position.into_iter().chain(self.outward).chain([self.coverage]) {
-            out.extend_from_slice(&value.to_le_bytes());
-        }
+        let ([x, y], [ox, oy]) = (self.position, self.outward);
+        crate::bytes::put(out, [x, y, ox, oy, self.coverage]);
     }
 }
 
@@ -234,23 +233,30 @@ impl Line {
     /// two letters. Characters the font does not know are skipped.
     #[must_use]
     pub fn new(text: &str, tracking: f32) -> Self {
-        let codes: Vec<char> = text.chars().filter(|code| glyph(*code).is_some()).collect();
-        let mut line = Self::default();
-        let mut pen = 0.0;
-        for (at, code) in codes.iter().enumerate() {
-            let index = glyph(*code).unwrap_or(0);
-            let shape = &GLYPHS[index];
-            if !shape.contours.is_empty() {
-                line.letters.push((index, pen));
-            }
-            pen += f32::from(shape.advance) / UNITS_PER_EM;
-            line.width = pen;
-            if let Some(next) = codes.get(at + 1) {
-                pen += kerning(*code, *next) + tracking;
-            }
-        }
-        line
+        let mut letters = Vec::new();
+        let width = line_up(text.chars(), tracking, |glyph, at| letters.push((glyph, at)));
+        Self { letters, width }
     }
+}
+
+/// Lines up the letters of `codes` as [`Line::new`] does, giving `letter` the glyph and the x in em
+/// of every letter with a contour, without gathering them; returns the width of the line.
+fn line_up(codes: impl Iterator<Item = char>, tracking: f32, mut letter: impl FnMut(usize, f32)) -> f32 {
+    let mut codes = codes.filter(|code| glyph(*code).is_some()).peekable();
+    let (mut pen, mut width) = (0.0, 0.0);
+    while let Some(code) = codes.next() {
+        let index = glyph(code).unwrap_or(0);
+        let shape = &GLYPHS[index];
+        if !shape.contours.is_empty() {
+            letter(index, pen);
+        }
+        pen += f32::from(shape.advance) / UNITS_PER_EM;
+        width = pen;
+        if let Some(next) = codes.peek() {
+            pen += kerning(code, *next) + tracking;
+        }
+    }
+    width
 }
 
 /// How much the advance of `first` shortens before `second`, in em.
@@ -303,23 +309,37 @@ pub struct Ink {
 /// The letters of `text` with the baseline at height `y` pixels, aligned to `x` as `align`
 /// says.
 #[must_use]
-pub fn write(text: &str, [x, y]: [f32; 2], align: Align, ink: Ink) -> Vec<Letter> {
-    let line = Line::new(text, ink.tracking);
+pub fn write(text: &str, place: [f32; 2], align: Align, ink: Ink) -> Vec<Letter> {
+    let mut letters = Vec::new();
+    write_each(text.chars(), place, align, ink, |letter| letters.push(letter));
+    letters
+}
+
+/// Like [`write`], with the text's characters in `codes`, giving the letters one by one to
+/// `letter`: nothing is gathered on the way.
+pub fn write_each(
+    codes: impl Iterator<Item = char> + Clone,
+    [x, y]: [f32; 2],
+    align: Align,
+    ink: Ink,
+    mut letter: impl FnMut(Letter),
+) {
+    // The width only matters if the line does not start at x.
+    let width = || line_up(codes.clone(), ink.tracking, |_, _| ()) * ink.size;
     let left = match align {
         Align::Start => x,
-        Align::Centre => x - line.width * ink.size / 2.0,
-        Align::End => x - line.width * ink.size,
+        Align::Centre => x - width() / 2.0,
+        Align::End => x - width(),
     };
-    line.letters
-        .iter()
-        .map(|(glyph, at)| Letter {
-            glyph: *glyph,
+    line_up(codes, ink.tracking, |glyph, at| {
+        letter(Letter {
+            glyph,
             origin: [left + at * ink.size, y],
             size: ink.size,
             colour: ink.colour,
             opacity: ink.opacity,
-        })
-        .collect()
+        });
+    });
 }
 
 fn count(value: usize) -> u32 {

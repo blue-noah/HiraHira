@@ -39,9 +39,9 @@ fn forsythia() -> &'static Rig {
 static WISTERIA: Rig = Rig {
     palette: Palette { base: [91, 58, 156], middle: [154, 114, 217], tip: [216, 200, 246] },
     whorls: &[
-        Whorl { distance: 0.66, ..Whorl::petals(Shape::Floret, 10, 0.0, 0.52, 1.0) },
-        Whorl { distance: 0.32, ..Whorl::petals(Shape::Floret, 6, 0.29, 0.52, 1.0) },
-        Whorl::petals(Shape::Floret, 1, 0.0, 0.52, 1.0),
+        Whorl { distance: 0.66, ..Whorl::petals(Shape::Quatrefoil, 10, 0.0, 0.52, 1.0) },
+        Whorl { distance: 0.32, ..Whorl::petals(Shape::Quatrefoil, 6, 0.29, 0.52, 1.0) },
+        Whorl::petals(Shape::Quatrefoil, 1, 0.0, 0.52, 1.0),
     ],
 };
 
@@ -299,6 +299,20 @@ fn a_painted_leaf_flies_away_like_a_petal_while_a_plain_centre_fades() {
     assert!(peeled[0].transform.origin[0] > 0.5, "the leaf flies away");
     assert_eq!(peeled[1].opacity, 0.0, "the centre has already faded");
     assert_eq!(ranks(&PAINTED).petals, 1);
+}
+
+#[test]
+fn petals_attached_to_the_centre_take_their_turn_as_if_they_reached_the_edge() {
+    static CENTRED: Rig = Rig {
+        palette: Palette { base: [0; 3], middle: [1; 3], tip: [2; 3] },
+        whorls: &[Whorl::petals(Shape::Quatrefoil, 3, 0.0, 0.52, 1.0)],
+    };
+    static EDGE: Rig = Rig {
+        palette: Palette { base: [0; 3], middle: [1; 3], tip: [2; 3] },
+        whorls: &[Whorl { distance: 1.0, ..Whorl::petals(Shape::Quatrefoil, 3, 0.0, 0.52, 1.0) }],
+    };
+    assert_eq!(ranks(&CENTRED).keys, ranks(&EDGE).keys);
+    assert_eq!(ranks(&CENTRED).petals, 3);
 }
 
 /// Every flower with a single rig: the forsythia.

@@ -12,19 +12,10 @@
 
 use std::collections::{BTreeMap, HashMap};
 
+use super::raster::{Coverage, Point, Polygon, cubic, quadratic};
+
 /// The tones of the text: 0 is the paper, `TONES - 1` the full ink.
 pub const TONES: u8 = 8;
-/// The rows of samples in a pixel.
-const ROWS: usize = 16;
-/// The segments of a flattened curve.
-const STEPS: usize = 8;
-
-/// A point, in pixels or in font units.
-pub type Point = (f32, f32);
-
-/// A closed polygon.
-pub type Polygon = Vec<Point>;
-
 /// A glyph: its advance and its contours, in font units, y up.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Glyph {
@@ -102,129 +93,12 @@ fn to_code(value: f32) -> u32 {
     value as u32
 }
 
-/// The points after `from` of a quadratic curve through control `control` to `to`.
-fn quadratic(from: Point, control: Point, to: Point) -> Vec<Point> {
-    (1..=STEPS)
-        .map(|step| {
-            #[allow(clippy::cast_precision_loss, reason = "a few steps")]
-            let t = step as f32 / STEPS as f32;
-            let u = 1.0 - t;
-            (
-                u * u * from.0 + 2.0 * u * t * control.0 + t * t * to.0,
-                u * u * from.1 + 2.0 * u * t * control.1 + t * t * to.1,
-            )
-        })
-        .collect()
-}
-
-/// The points after `from` of a cubic curve through `first` and `second` to `to`.
-fn cubic(from: Point, first: Point, second: Point, to: Point) -> Vec<Point> {
-    (1..=STEPS)
-        .map(|step| {
-            #[allow(clippy::cast_precision_loss, reason = "a few steps")]
-            let along = step as f32 / STEPS as f32;
-            let back = 1.0 - along;
-            let weights = [
-                back * back * back,
-                3.0 * back * back * along,
-                3.0 * back * along * along,
-                along * along * along,
-            ];
-            (
-                weights[0] * from.0 + weights[1] * first.0 + weights[2] * second.0 + weights[3] * to.0,
-                weights[0] * from.1 + weights[1] * first.1 + weights[2] * second.1 + weights[3] * to.1,
-            )
-        })
-        .collect()
-}
-
-/// A grey image: the share of each pixel covered, row by row.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Coverage {
-    /// The width and the height.
-    pub width: usize,
-    pub height: usize,
-    /// The shares, from 0 to 1.
-    pub values: Vec<f32>,
-}
-
-impl Coverage {
-    /// An empty image.
-    #[must_use]
-    pub fn new(width: usize, height: usize) -> Self {
-        Self { width, height, values: vec![0.0; width * height] }
-    }
-
-    /// The share at (x, y), 0 outside.
-    #[must_use]
-    pub fn at(&self, x: usize, y: usize) -> f32 {
-        if x < self.width && y < self.height { self.values[y * self.width + x] } else { 0.0 }
-    }
-
-    /// Fills `polygons`, in pixels with y down, with the non-zero rule.
-    #[allow(
-        clippy::cast_precision_loss,
-        clippy::cast_possible_truncation,
-        clippy::cast_sign_loss,
-        reason = "pixels"
-    )]
-    pub fn fill(&mut self, polygons: &[Polygon]) {
-        let mut crossings: Vec<(f32, i32)> = Vec::new();
-        for row in 0..self.height * ROWS {
-            let y = (row as f32 + 0.5) / ROWS as f32;
-            crossings.clear();
-            for polygon in polygons {
-                for (index, &(x0, y0)) in polygon.iter().enumerate() {
-                    let (x1, y1) = polygon[(index + 1) % polygon.len()];
-                    if (y0 <= y) != (y1 <= y) {
-                        let x = x0 + (y - y0) * (x1 - x0) / (y1 - y0);
-                        crossings.push((x, if y1 > y0 { 1 } else { -1 }));
-                    }
-                }
-            }
-            crossings.sort_by(|a, b| a.0.total_cmp(&b.0));
-            let mut winding = 0;
-            let line = row / ROWS * self.width;
-            for pair in crossings.windows(2) {
-                winding += pair[0].1;
-                if winding == 0 {
-                    continue;
-                }
-                let (left, right) = (pair[0].0.max(0.0), pair[1].0.min(self.width as f32));
-                let mut x = left;
-                while x < right {
-                    let pixel = x.floor();
-                    let end = right.min(pixel + 1.0);
-                    self.values[line + pixel as usize] += (end - x) / ROWS as f32;
-                    x = end;
-                }
-            }
-        }
-        for value in &mut self.values {
-            *value = value.min(1.0);
-        }
-    }
-
-    /// The light vertical filter, `[1, 6, 1] / 8`.
-    #[must_use]
-    pub fn soften(&self) -> Self {
-        let mut values = vec![0.0; self.values.len()];
-        for y in 0..self.height {
-            for x in 0..self.width {
-                let above = if y > 0 { self.at(x, y - 1) } else { 0.0 };
-                values[y * self.width + x] = (above + 6.0 * self.at(x, y) + self.at(x, y + 1)) / 8.0;
-            }
-        }
-        Self { values, ..*self }
-    }
-
-    /// The tones, nearest to each share: 0 to [`TONES`] − 1.
-    #[must_use]
-    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "tones")]
-    pub fn tones(&self) -> Vec<u8> {
-        let top = f32::from(TONES - 1);
-        self.values.iter().map(|value| (value.clamp(0.0, 1.0) * top).round() as u8).collect()
-    }
+/// The tones of `coverage`, nearest to each share: 0 to [`TONES`] − 1.
+#[must_use]
+#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "tones")]
+pub fn tones(coverage: &Coverage) -> Vec<u8> {
+    let top = f32::from(TONES - 1);
+    coverage.values.iter().map(|value| (value.clamp(0.0, 1.0) * top).round() as u8).collect()
 }
 
 /// Text `text` in face `face` at `size` pixels to the em, laid out from pen (`x`, baseline `y`):
@@ -264,6 +138,8 @@ pub fn bounds(polygons: &[Polygon]) -> (f32, f32, f32, f32) {
 mod tests {
     use super::*;
 
+    use crate::amiga::raster::STEPS;
+
     const FILE: &str = "# a comment\n\
         face test 100 80 -20\n\
         glyph 65 50\n\
@@ -281,11 +157,12 @@ mod tests {
             face.glyphs[&'A'].contours,
             vec![vec![(0.0, 0.0), (40.0, 0.0), (40.0, 40.0), (0.0, 40.0)]]
         );
+        let steps = usize::from(STEPS);
         let curve = &face.glyphs[&'B'].contours[0];
-        assert_eq!(curve.len(), 1 + 2 * STEPS);
-        assert_eq!(curve[STEPS], (40.0, 0.0));
-        assert!((curve[STEPS / 2].1 - 20.0).abs() < 1e-3);
-        assert!((curve[STEPS + STEPS / 2].1 + 7.5).abs() < 1e-3);
+        assert_eq!(curve.len(), 1 + 2 * steps);
+        assert_eq!(curve[steps], (40.0, 0.0));
+        assert!((curve[steps / 2].1 - 20.0).abs() < 1e-3);
+        assert!((curve[steps + steps / 2].1 + 7.5).abs() < 1e-3);
         assert!((face.kerning[&('A', 'B')] + 10.0).abs() < f32::EPSILON);
     }
 
@@ -301,24 +178,9 @@ mod tests {
     }
 
     #[test]
-    fn a_square_covers_its_pixels_and_half_the_edge() {
-        let mut coverage = Coverage::new(4, 3);
-        coverage.fill(&[vec![(0.5, 0.0), (2.0, 0.0), (2.0, 2.0), (0.5, 2.0)]]);
-        assert!((coverage.at(0, 0) - 0.5).abs() < 1e-4);
-        assert!((coverage.at(1, 1) - 1.0).abs() < 1e-4);
-        assert!(coverage.at(2, 0).abs() < 1e-4 && coverage.at(9, 9).abs() < f32::EPSILON);
-        let soft = coverage.soften();
-        assert!((soft.at(1, 0) - 7.0 / 8.0).abs() < 1e-4);
-        assert!((soft.at(1, 2) - 1.0 / 8.0).abs() < 1e-4);
-        assert_eq!(&soft.tones()[..4], &[3, 6, 0, 0]);
-        // A hole, wound the other way, stays empty; an overlap counts once.
-        let mut ring = Coverage::new(4, 4);
-        ring.fill(&[
-            vec![(0.0, 0.0), (4.0, 0.0), (4.0, 4.0), (0.0, 4.0)],
-            vec![(1.0, 1.0), (1.0, 3.0), (3.0, 3.0), (3.0, 1.0)],
-            vec![(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)],
-        ]);
-        assert!(ring.at(1, 1).abs() < 1e-4 && (ring.at(0, 0) - 1.0).abs() < 1e-4);
+    fn each_share_takes_the_nearest_tone() {
+        let coverage = Coverage { width: 5, height: 1, values: vec![0.0, 0.07, 0.4, 0.95, 2.0] };
+        assert_eq!(tones(&coverage), [0, 0, 3, 7, 7]);
     }
 
     #[test]

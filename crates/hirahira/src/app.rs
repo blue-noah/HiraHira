@@ -28,7 +28,7 @@ use hirahira_audio::{Cue, Place, Speaker};
 use hirahira_core::Event;
 use hirahira_game::{
     Answer, Back, Choice, Exit, Gesture, Menu, Outcome, Press, Question, Row, Scores, ScoresOutcome,
-    ScoresStore, Session, SettingsStore, Stage, Title,
+    ScoresStore, Session, SettingsStore, Sprite, Stage, Title,
 };
 use hirahira_garden::Season;
 use hirahira_render::{Layout, Painting, Renderer};
@@ -102,6 +102,7 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
         proxy: event_loop.create_proxy(),
         last: None,
         focused: true,
+        sprites: Vec::new(),
         error: None,
     };
     platform::run(event_loop, app)
@@ -137,6 +138,8 @@ pub(crate) struct App {
     proxy: EventLoopProxy<Ready>,
     last: Option<Instant>,
     focused: bool,
+    /// The sprites of the last frame drawn: the next scene is drawn in their room.
+    sprites: Vec<Sprite>,
     pub(crate) error: Option<Box<dyn std::error::Error>>,
 }
 
@@ -433,35 +436,48 @@ impl App {
         }
     }
 
-    /// A left-button click: in the question or in the menu it does what a tap at the same point
-    /// does. It is also the gesture that lets the browser start the audio.
+    /// A left-button click: in the question, the scores, the menu or on the pond it does what a
+    /// tap at the same point does. It is also the gesture that lets the browser start the audio.
     fn click(&mut self, event_loop: &ActiveEventLoop) {
         self.start_audio();
+        self.tap(event_loop, self.cursor);
+    }
+
+    /// A tap at `position`, of the mouse or of a finger, on what is in front of the game: it
+    /// answers the question, goes on in the scores, chooses in the menu or on the pond. False if
+    /// none of them is there, and the tap is the game's.
+    fn tap(&mut self, event_loop: &ActiveEventLoop, position: Option<PhysicalPosition<f64>>) -> bool {
         if self.question.is_open() {
-            let answer = self.cursor.and_then(|position| self.question_point(position));
+            let answer = position.and_then(|position| self.question_point(position));
             let answer = answer.and_then(|(x, y)| self.question.tap(x, y));
             self.answered(event_loop, answer);
         } else if self.scores.is_open() {
-            if let Some((x, y)) = self.cursor.and_then(|position| self.scores_point(position)) {
+            if let Some((x, y)) = position.and_then(|position| self.scores_point(position)) {
                 let outcome = self.scores.tap(x, y);
                 self.scores_outcome(outcome);
             }
         } else if self.menu.is_open() {
-            if let Some((x, y)) = self.cursor.and_then(|position| self.paper_point(position)) {
+            if let Some((x, y)) = position.and_then(|position| self.paper_point(position)) {
                 let outcome = self.menu.tap(x, y);
                 self.menu_outcome(outcome);
             }
-        } else if let Some(choice) =
-            self.cursor.and_then(|position| self.pond_point(position)).and_then(|(x, y)| self.title.tap(x, y))
-        {
-            self.chosen(choice);
+        } else if self.title.is_shown() {
+            if let Some(choice) = position
+                .and_then(|position| self.pond_point(position))
+                .and_then(|(x, y)| self.title.tap(x, y))
+            {
+                self.chosen(choice);
+            }
+        } else {
+            return false;
         }
+        true
     }
 
-    /// A finger on the screen (ADR 0019, ADR 0020). With the question asked the taps answer it, and
-    /// with the menu open, or on the title screen, they go to the menu or to the petals, at the
-    /// point where the finger was lifted. Otherwise, while paused a tap resumes, and during a game
-    /// the gestures press the buttons.
+    /// A finger on the screen (ADR 0019, ADR 0020). The taps go to what is in front of the game, at
+    /// the point where the finger was lifted, as a click would ([`App::tap`]); in the scores the
+    /// swipes type the initials. Otherwise, while paused a tap resumes, and during a game the
+    /// gestures press the buttons.
     fn touch(&mut self, event_loop: &ActiveEventLoop, touch: &Touch) {
         let Some(window) = &self.window else { return };
         let size = window.inner_size();
@@ -471,36 +487,17 @@ impl App {
             self.start_audio();
         }
         for gesture in gestures {
-            if self.question.is_open() {
-                if gesture == Gesture::Tap {
-                    let answer = self.question_point(touch.location);
-                    let answer = answer.and_then(|(x, y)| self.question.tap(x, y));
-                    self.answered(event_loop, answer);
-                }
-            } else if self.scores.is_open() {
-                // Swipes up and down change the letter, sideways they move along; a tap goes on.
-                let outcome = if gesture == Gesture::Tap {
-                    self.scores_point(touch.location).map(|(x, y)| self.scores.tap(x, y))
-                } else {
-                    touch::scores_press(gesture).map(|press| self.scores.press(press))
-                };
-                if let Some(outcome) = outcome {
+            if gesture == Gesture::Tap && self.tap(event_loop, Some(touch.location)) {
+                continue;
+            }
+            if self.scores.is_open() && !self.question.is_open() {
+                // Swipes up and down change the letter, sideways they move along.
+                if let Some(press) = touch::scores_press(gesture) {
+                    let outcome = self.scores.press(press);
                     self.scores_outcome(outcome);
                 }
-            } else if self.menu.is_open() {
-                if gesture == Gesture::Tap
-                    && let Some((x, y)) = self.paper_point(touch.location)
-                {
-                    let outcome = self.menu.tap(x, y);
-                    self.menu_outcome(outcome);
-                }
-            } else if self.title.is_shown() {
-                if gesture == Gesture::Tap
-                    && let Some(choice) =
-                        self.pond_point(touch.location).and_then(|(x, y)| self.title.tap(x, y))
-                {
-                    self.chosen(choice);
-                }
+            } else if self.question.is_open() || self.menu.is_open() || self.title.is_shown() {
+                // The rest in front of the game takes only taps.
             } else if !self.session.is_paused() {
                 self.touch.play(gesture);
             } else if matches!(gesture, Gesture::Tap | Gesture::TwoFingerTap) {
@@ -620,7 +617,9 @@ impl App {
             let (pond, scrolls) =
                 (self.title.view(), (self.menu.view(), self.scores.view(), self.question.view()));
             let scrolls = (scrolls.0.as_ref(), scrolls.1.as_ref(), scrolls.2.as_ref());
-            renderer.render_pond(&self.session.scene(), pond.as_ref(), scrolls, elapsed);
+            let scene = self.session.scene_with(core::mem::take(&mut self.sprites));
+            renderer.render(&scene, pond.as_ref(), scrolls, elapsed);
+            self.sprites = scene.sprites;
             window.request_redraw();
         }
     }

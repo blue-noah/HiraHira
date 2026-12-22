@@ -360,13 +360,6 @@ mod machine {
         exec::permit();
     }
 
-    /// The vertical blanks counted.
-    #[must_use]
-    pub fn fields() -> u32 {
-        // SAFETY: a word of our state, written by the interrupt.
-        unsafe { read_volatile(addr_of!((*state()).fields)) }
-    }
-
     /// Waits for the next vertical blank.
     pub fn wait_field() {
         // SAFETY: reads our state only.

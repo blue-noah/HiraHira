@@ -86,9 +86,9 @@ Clean architecture as in the Rust game (ADR 0002). Correction after the choice o
 | `motion` | the pair to the pixel, frame by frame: falling, sliding and rotating with the desktop's springs, in fixed point | on the Mac |
 | `sprites` | the hardware sprites without calls: the bank's 15 colours, the flowers in its places, the 64-wide images and the data chains the DMA reads | on the Mac |
 | `field` | the field's cells, composed by the CPU in chunky over the painting | on the Mac |
-| `formats` | the `.hhp` paintings, the `.hhs` sheets and the font metrics (since the `feat/amiga-hires` branch; before, ILBM and `.planes`) | on the Mac |
+| `formats` | the `.hhp` paintings, the `.hhs` sheets, the `.hhc` flower cells and the font metrics (since the `feat/amiga-hires` branch; before, ILBM and `.planes`) | on the Mac |
 | `unpack` | the LZ decoder of the paintings and the sheets, `no_std` and without `unsafe` | on the Mac, also from the encoder's tests in `hirahira_assets` |
-| `question` | the question before quitting (ADR 0026): Q, the answers, and the washi card below the ema, written at compile time from the font | on the Mac |
+| `question` | the question before quitting (ADR 0026): Q, the answers, and the washi card below the ema, written by the assets (`question.hhq`) | on the Mac |
 | `planar` | the c2p: 16 chunky pixels into 8 words, one per plane, with merges | on the Mac, against the bit-by-bit loop |
 | `copper` | the copper program: the bands, the 24-bit colours, the sprites | on the Mac |
 | `sys` | the hand-written bindings: exec, graphics, intuition, dos, lowlevel and timer.device, with the library base and the LVO | only on the Amiga |
@@ -222,7 +222,7 @@ The memory today: in Chip RAM the two screen buffers, the painting with kakejiku
 
 At the season change the game decompresses the painting row by row into a ring of 103 rows, inside the composed field, and converts each row to planes in the hidden buffer; the blitter then copies the screen into the other buffer. In chunky only the parts of the painting under the field, the ema that changes and the question's card remain, about 131 KB (141 KB with the debug panel's 10 KB until 20 December 2026: the service ema of ADR 0035 keeps the painting under it only while it is open); there is no longer a planar background. In Chip RAM: two 640×512 buffers with 6 planes, 480 KB, plus the sprite chains, two per channel, and the two copper lists. On the stock A1200 everything is in Chip RAM, executable included: after the screen about 20 KB remain (correction of 15 December 2026: before, the planar background and the whole painting in chunky, 566 KB, and there the screen did not open).
 
-**From disk, since 16 December 2026.** The season assets are no longer in the executable: `make game` lines up in `HiraHira.dat`, season by season, the `.hhp` painting, the `.hhs` flower sheet and the `.hhb` banks (since 20 December 2026, after the four seasons, the words of the service ema, `service.hhe`, read only when D opens it, ADR 0035); in the executable remain the digits and their metrics, and the sizes of the pieces to find them in the file. The game keeps a single season, in a buffer as big as the biggest one, and of the painting shown it keeps the header with the colours apart. The first season is read before opening the screen; the next one is read while playing, with asynchronous dos.library packets (`ACTION_SEEK` and `ACTION_READ` on the file's port, one step per field), and at the season change the game waits for it only if it has not arrived yet. From the floppy at true speed, in Copperline: the first season in 7.2 s with Kickstart 3.1 and 7.8 s with AROS, about 22 KB/s; the others always arrived before the change, wait 0. The painting is decompressed in assembler (`hirahira_unpack`, then in `call.s`, in `unpack.s` since 20 December 2026) into a sliding buffer, the screen buffer that is not shown while the screen is off: the LZ window is 64 KB, and when the buffer is full only the last 64 KB are kept. The executable weighs 168 KB and `HiraHira.dat` 638 KB; the ADF disk holds them. On the stock A1200, with the screen open, 628 KB of Chip RAM remain with Kickstart 3.1 and 438 KB with AROS.
+**From disk, since 16 December 2026.** The season assets are no longer in the executable: `make game` lines up in `HiraHira.dat`, season by season, the `.hhp` painting, the `.hhs` flower sheet and the `.hhb` banks (since 20 December 2026, after the four seasons, the words of the service ema, `service.hhe`, read only when D opened it, and since the fix for the stock A1200 once after the first painting, ADR 0035); in the executable remain the digits and their metrics, and the sizes of the pieces to find them in the file. The game keeps a single season, in a buffer as big as the biggest one, and of the painting shown it keeps the header with the colours apart. The first season is read before opening the screen; the next one is read while playing, with asynchronous dos.library packets (`ACTION_SEEK` and `ACTION_READ` on the file's port, one step per field), and at the season change the game waits for it only if it has not arrived yet. From the floppy at true speed, in Copperline: the first season in 7.2 s with Kickstart 3.1 and 7.8 s with AROS, about 22 KB/s; the others always arrived before the change, wait 0. The painting is decompressed in assembler (`hirahira_unpack`, then in `call.s`, in `unpack.s` since 20 December 2026) into a sliding buffer, the screen buffer that is not shown while the screen is off: the LZ window is 64 KB, and when the buffer is full only the last 64 KB are kept. The executable weighs 168 KB and `HiraHira.dat` 638 KB; the ADF disk holds them. On the stock A1200, with the screen open, 628 KB of Chip RAM remain with Kickstart 3.1 and 438 KB with AROS.
 
 **Two disks, since 19 December 2026.** Disk 1, `hirahira.adf`, holds what the game needs and plays alone. Disk 2, `hirahira-extra.adf`, volume `HiraHiraExtra`, is optional and holds `HiraHira.ext`, the extras: a container with a table of contents by season and kind of section, today the sway frames of the falling pair, one section per season, which the game reads one season at a time, like the seasons of disk 1, and only if it finds the file (`PROGDIR:` first, then `HiraHiraExtra:`, without requesters). The second drive is needed because disk 1 stays in DF0: during play: on an A1200 with the internal drive only, disk 2 can be used only with the game copied to a hard disk. The format, the measures and what the extras will hold next are in "Status, 19 December 2026: the second disk and the swaying pair" (section 10).
 
@@ -1197,7 +1197,7 @@ From the two floppies at their true speed on the stock A1200 the washi card appe
 
 **Status, 20 December 2026: the service ema**, branch `feat/amiga-service-ema`, on `1600a67` (ADR 0035, accepted).
 
-- **The tablet.** D opens a washi tablet of 192×136 below the question's card, at (432, 372), over painting only, then its second page, then closes it. Page 1 has the loops per second out of 50, the moment, a gauge of the ms per field with a notch at 20 and the fields skipped in the last 10 s; page 2 the parts stacked on one bar with a legend, the sprite channels, the chains copied and the late ones, the petals in flight, Paula's voices, the free Chip RAM, the stack and the machine. The words are in Italian, from EB Garamond, pre-rendered into `service.hhe` (`hirahira_assets::amiga::service`, with `skrifa`; since the legible text, with `font.rs`), which goes at the end of `HiraHira.dat` and is read only at D. A value past its budget is written in colour 23, dark ice.
+- **The tablet.** D opens a washi tablet of 192×136 below the question's card, at (432, 372), over painting only, then its second page, then closes it. Page 1 has the loops per second out of 50, the moment, a gauge of the ms per field with a notch at 20 and the fields skipped in the last 10 s; page 2 the parts stacked on one bar with a legend, the sprite channels, the chains copied and the late ones, the petals in flight, Paula's voices, the free Chip RAM, the stack and the machine. The words are in Italian, from EB Garamond, pre-rendered into `service.hhe` (`hirahira_assets::amiga::service`, with `skrifa`; since the legible text, with `font.rs`), which goes at the end of `HiraHira.dat` and is read only at D (once after the first painting, since the fix for the stock A1200 from the floppy, below). A value past its budget is written in colour 23, dark ice.
 - **The measures.** The loops per second, the skipped fields by the EClock, five more stamps that make the parts add up to the work, and a stack measure that works on the bare machine. The old panel, its pixel font and the colour bar in `COLOR00` are gone, and with them `Program::banked_lines`.
 - **The cost.** Closed: a flag tested at each stamp, and the rest out of the loop's code (`World::serve`). Open: 42 KB taken with `AllocMem` at D and given back when it closes, with the painting under the tablet, the words read from `HiraHira.dat` with a second handle of the file, and their index; the page and the values that change are drawn in bands of 4 rows in the time the loop leaves, and copied to the screen when whole.
 - **The season change of the 68030**, about 290 skipped fields fewer: main computed the bar's table of banked rows at every rewrite of the copper's lists, with the bar off too (`Program::banked_lines`); main without it skips as many as this branch, and the change looks the same.
@@ -1228,6 +1228,264 @@ The measures are in ADR 0036. The music starts 1.2 s after the code with Kicksta
 
 The measures are in ADR 0037. The calm of the stock A1200 skips 28 fields more with the Kickstart and 30 with AROS, out of about 10 250; the bloom, the petals and the season change as in main; on the 68030 nothing in play. The season change is 0.32 s longer on the stock A1200. With the loader open 10.7 KB less Chip RAM is free, the code. The work is about 0.4 ms a field served on the stock A1200, 0.11–0.15 on the 68030, almost all while the loop waits.
 
+**Status, 20 December 2026: Chip RAM on the stock A1200**, branch `perf/amiga-memory`, on `c4471d8`. On the stock A1200 everything is in Chip RAM, the executable too; the steps, biggest first, each with its measures in the commit:
+
+- **The loader from disk.** `loader.hhl`, 25 151 bytes, was in the executable though the loader shows three of its ten sections. It is now the first file of `HiraHira.dat`: when the loader opens it reads the head and those three sections, 9–10 KB packed, with one second handle (`Loader::read_pieces`); the common and the season's are read into the front planes and unpacked from there, the front playfield is kept packed to put the planes back. The executable unpacked loses 24 240 bytes.
+- **The World and the canvas in place.** They are written field by field into memory that `AllocMem` clears: the colours, 10 KB almost all zeros, were a constant built on the stack, `Buffers::UNKNOWN` one of 3.4 KB and the copper plans one of half a kilobyte (`Colours::place`, `Plan::place`). The executable loses 12 320 bytes, and 10 KB no longer pass through the 16 KB stack.
+- **The code that runs once built for size**, `#[optimize(size)]` on the start, the end, the reports and the opening and closing of the screens and of the loader; the hot paths keep `opt-level` 3. **The digit sheet**, 16 KB in chunky, is unpacked once at the start into memory given back at once, not every season into a block of its own; the flower sheet's block has the size it needs. Together the executable loses 15 860 bytes, and the game holds 18 816 bytes fewer.
+- **The canvas** goes from 72 132 to 48 520 bytes: the table of the distances between the fixed colours keeps only the first 32, which the flowers use (a test checks the four sheets), 4 KB instead of 16, and computes the others; the card of the question is written to the planes a row at a time from its packed bytes, without its 11 520 chunky pixels.
+- **The reports** of the free Chip RAM now also come when play starts, at the season change, after it and when the service ema opens.
+
+The executable is 304 412 bytes unpacked instead of 355 852, 142 380 crunched instead of 167 944; `HiraHira.dat` grows by the 25 151 bytes of the loader. Free Chip RAM, main `c4471d8` with the same reports → this branch, from a hard disk:
+
+| | stock, Kickstart | stock, AROS | 68030, Kickstart | 68030, AROS |
+| --- | --- | --- | --- | --- |
+| with the loader open | 241 936 → 334 880 | 44 680 → 137 624 | 1 135 520 → 1 135 520 | 1 128 176 → 1 128 176 |
+| in play, the calm | 293 032 → 387 496 | 102 936 → 197 544 | 1 213 392 → 1 213 392 | 1 210 296 → 1 210 296 |
+| largest block in play | 291 064 → 385 440 | 48 720 → 132 576 | 1 211 016 → 1 211 016 | 1 208 272 → 1 208 272 |
+| at the season change | 312 648 → 407 112 | 122 696 → 217 160 | 1 213 392 → 1 213 392 | 1 210 296 → 1 210 296 |
+| with the service ema open | 254 040 → 348 504 | 64 088 → 158 552 | 1 213 392 → 1 213 392 | 1 210 296 → 1 210 296 |
+
+From the floppies, both disks, on the stock A1200: with the Kickstart 246 552 → 339 496 with the loader open, 296 672 → 391 136 in play and 316 288 → 410 752 at the change; with AROS main had no room for the loader ("not enough memory, 180 808 bytes of Chip RAM": 215 544 were free with the screen) and the game started on the washi card, now the loader opens with 118 216 free, and in play 83 656 → 178 120, at the change 103 416 → 197 880. On the 68030 the executable and the canvas are in Fast RAM, and Chip RAM does not change.
+
+The game's frames, the reference game with `DEMO`:
+
+| | stock, Kickstart | stock, AROS | 68030, Kickstart | 68030, AROS |
+| --- | --- | --- | --- | --- |
+| fingerprint | `8007f19c` → `8007f19c` | `8007f19c` → `8007f19c` | `8007f19c` → `8007f19c` | `8007f19c` → `8007f19c` |
+| calm, skipped fields, pair late | 382, 0 → 364, 0 | 398, 0 → 382, 0 | 0, 0 → 0, 0 | 0, 0 → 0, 0 |
+| bloom, skipped fields | 643 → 635 | 646 → 638 | 0 → 0 | 0 → 0 |
+| petals, skipped fields | 375 → 372 | 372 → 373 | 0 → 0 | 0 → 0 |
+| season change, skipped fields, pair late | 1 049, 0 → 1 051, 0 | 1 069, 1 → 1 068, 1 | 86, 0 → 89, 0 | 86, 0 → 86, 0 |
+| calm, round that draws, above 19 ms | 7.6 → 7.5 % | 7.8 → 7.6 % | 0 → 0 % | 0 → 0 % |
+| stack used, of 16 384 | 12 536 → 13 480 | 12 840 → 13 784 | 12 536 → 13 480 | 12 840 → 13 784 |
+
+The calm of the stock A1200 skips 16–18 fields fewer and the bloom 8 fewer, out of about 10 250 and 1 730: more than the noise of ±3, but the other way, most likely the code's new layout, since no hot path changed. The 68030 is unchanged in play. The stack's peak rises by 944 bytes, still 2.6 KB under the 16 KB asked for: probably Hana-fubuki's open, which now inlines its helpers built for size and holds the head of `loader.hhl` and the list of its reads. From the floppies the code starts 1.3–1.6 s earlier, but the loader opens later, its sections read while the sound file is read: the picture comes 0.8 s later on the stock A1200 with the Kickstart and 2.4 s later with AROS, where main had no room for the loader and started on the washi card.
+
+**Status, 20 December 2026: the compiler's code for the 68020**, branch `perf/amiga-llvm-020`, on `c4471d8`. After the hand-written assembler, the code llc writes for the game (`build/game/obj/game.s`). The target is the 68020 (`divu.l`, `muls.l` and the scaled indexes are there), but the backend wrote much of it as for the 68000, or worse. In the profile of the stock A1200 (Kickstart 3.1, 300 fields of the reference game) the single-register MOVEM reloads were 6.9 % of all the time, about 11 % of the work outside the wait for the vertical blank, at about 26 cycles each; with the spills, the copies between registers, `add #1-8` and `cmpi #0`, about a fifth of the work. Five patches to llc, 0009–0013 (`amiga/llvm-patches/README.md`), each with its lit test; all 183 backend tests pass. The Rust code is unchanged.
+
+- **0009, ADDQ, SUBQ and TST.** The backend had none of them: 1 024 `add #1-8`, 706 `sub #1-8` and 1 349 `cmpi #0` in the game, none quick. A pointer stepped by 4 went to a data register and back, since ADD32di was preferred to LEA: copying a chain of copper words took 10 instructions a long.
+- **0010, CMP.** Every comparison was a SUB, as X86 does it, and never went back to CMP: two live registers were compared with a MOVE to a scratch register and a SUB. A CMP leaves X alone, which ADDX and SUBX read: the low half of a 64-bit comparison keeps its SUB. A first version missed this and compared 64-bit numbers with a CMP before the SUBX; the lit test of the patch now has that case.
+- **0011, CMPA.** A comparison of two registers wanted a data register on the right: the pointer compared with the end of its loop went to a data register each turn.
+- **0012, MOVE instead of MOVEM.** Spills and reloads are MOVEM, which keeps the flags, and every one of one register stayed a MOVEM.L: 4 129 reloads and 2 511 spills. A pass after the collapser makes them MOVE.L where every path writes the flags before reading them, and always for a reload into an address register. A first version asked the block's liveness, which takes MOVEA, ADDA and LEA as writing the flags: it put a MOVE between a comparison and its branch, and the bench hung. Now 828 reloads and 592 spills are left, mostly words, which are left alone.
+- **0013, remainders.** `%` of 32 bits called `__umodsi3` or `__modsi3`, which divide bit by bit, 30 calls in the game, also for `% 6`: from the 68020 it is now DIVU.L or DIVS.L, a multiplication and a subtraction.
+- **Left out:** `dbra` loops and `(An)+`, which the backend does not form, and the 16-bit MOVEMs: larger patches. The 64-bit helpers are only in the loader and in the date, the `memcpy` and `memset` calls only for the system's argument blocks: none in a hot path. No Rust change was needed after the patches: with them `copy_chain` and the petals' loops are what one would write by hand.
+
+The bench, on the stock A1200 with AROS and interrupts off, timed with the CIA TOD in lines of 64 µs, the same functions as the game (`hirahira_amiga` as a library): the reference game run in memory, 8 × 150 fields of 16 petals (tick, layout, chain), and 500 copper chains of 1 021 words. Since the 256-byte instruction cache makes the times move with the layout of the code, each build is measured three times, with the functions aligned to 2, 4 and as llc puts them; the average:
+
+| | reference game | petals | 500 chains |
+| --- | --- | --- | --- |
+| main | 151 325 | 112 881 | about 12 580 |
+| + ADDQ, SUBQ, TST | 143 834 (−4.9 %) | 104 712 | about 9 210 |
+| + CMP | 142 554 (−0.9 %) | 102 765 | about 8 040 |
+| + MOVE for MOVEM | 138 335 (−3.0 %) | 99 873 | about 8 040 |
+| + CMPA | 136 653 (−1.2 %) | 101 365 | about 8 050 |
+| + remainders | 135 046 (−1.2 %) | 100 745 | about 8 050 |
+| the five patches as they are | 135 501 (−10.5 %) | 98 753 (−12.5 %) | about 8 050 (−36 %) |
+
+Every build gave `8007f19c`. The last row is the patches with the corrections of 0010 and 0012 above and CMPA below the immediate comparisons.
+
+The reference game, in Copperline from a hard disk with both disks' files, main `c4471d8` → this branch:
+
+| | stock, Kickstart | stock, AROS | 68030, Kickstart | 68030, AROS |
+| --- | --- | --- | --- | --- |
+| fingerprint | `8007f19c` → `8007f19c` | `8007f19c` → `8007f19c` | `8007f19c` → `8007f19c` | `8007f19c` → `8007f19c` |
+| calm, skipped fields, pair late | 382, 0 → 120, 0 | 390, 0 → 123, 0 | 0, 0 → 0, 0 | 0, 0 → 0, 0 |
+| bloom, skipped fields | 643 → 507 | 645 → 508 | 0 → 0 | 0 → 0 |
+| petals, skipped fields | 375 → 227 | 373 → 225 | 0 → 0 | 0 → 0 |
+| season change, skipped fields, pair late | 1 049, 0 → 946, 0 | 1 066, 1 → 975, 3 | 86, 0 → 82, 0 | 86, 0 → 82, 0 |
+| calm, round that draws, above 19 ms | 7.6 → 2.0 % | 7.7 → 2.2 % | 0 → 0 % | 0 → 0 % |
+| calm, the round's work, average | 11.78 → 10.95 ms | 11.81 → 10.96 ms | 3.11 → 2.89 ms | 3.14 → 2.92 ms |
+| painting unpacked and converted, average of 21 | 2.12 → 2.08 s | 2.12 → 2.09 s | 0.88 → 0.87 s | 0.88 → 0.87 s |
+| season change, from the fade out to the fade in, average of 20 | 8.02 → 6.90 s | 8.07 → 6.98 s | 2.64 → 2.45 s | 2.63 → 2.44 s |
+| the first painting shown, from the start | 11.88 → 10.54 s | 13.96 → 12.44 s | 4.49 → 4.23 s | 4.76 → 4.54 s |
+| free Chip RAM with the screen | 425 560 → 451 368 | 235 608 → 261 416 | 1 277 840 → 1 277 840 | 1 274 808 → 1 274 808 |
+
+The executable is 25 956 bytes smaller unpacked, 355 852 → 329 896, and 4 032 smaller crunched, 167 928 → 163 896; on the stock A1200 the Chip RAM it frees is the 25 808 more seen above. With AROS the season change has 3 late pairs against 1. The machine verifier cannot be run over the whole game: it stops already with main's llc on a MOVEM.W of a byte register in compiler-builtins and in `seal`; the lit tests run with it. CI builds llc again once, for the new patches.
+
+After the Chip RAM work (#72) the branch moved onto `09e3b5e` and the game was built again with these patches. Stock A1200 with the Kickstart, #72's measures of its own main → this branch: calm 364 → 123 skipped fields, bloom 635 → 509, petals 372 → 223, season change 1 051 → 950, the drawing round of the calm above 19 ms 7.5 → 2.2 %; the season change takes 6.57 s, the first painting comes at 10.26 s. With AROS 123, 508, 229 and 973, with 3 late pairs in the change; on the 68030 the change skips 82 fields, as before the rebase. The fingerprint is `8007f19c` on all four machines. The executable is 279 408 bytes unpacked instead of 304 412 and 138 600 crunched instead of 142 380; in play on the stock A1200 with the Kickstart 412 400 bytes of Chip RAM are free instead of 387 496. The stack's high-water mark is 13 488 bytes with the Kickstart and 13 792 with AROS, out of 16 384.
+
+**Status, 21 December 2026: the service ema on the stock A1200 from the floppy**, branch `fix/amiga-service-ema-stock`, on `bbfdf73` (ADR 0035, amended). From the floppies the tablet opened only at the season change. The words were read at D with a second handle of the file, and that waited 6–12 s behind the next season's read. Before the llc of #73 a band of rows dearer than the time the calm leaves never fitted again either. Now the loader reads the words once after the first painting, between two pieces of the next season, and keeps them (7 958 bytes, from the top of the free memory). A band that does not fit is forgotten by an eighth at each loop it waits. D in the calm puts the page on the screen in 0.5–0.7 s on the stock A1200 instead of 12–13 s, and in under 0.1 s on the 68030 instead of 6 s. The theme and the first picture come as in main. Closed, the fingerprint is `8007f19c` on the four machines, and the skipped fields move by at most 6 against main, both ways. With the loader open, 8.6 KB less Chip RAM is free on the stock A1200: the words and their code. Open, the stock A1200 skips more fields than before, as the tablet keeps drawing its values.
+
+**Status, 21 December 2026: the stack, the question's card and the floppy**, branch `perf/amiga-memory-2`, on `15e3e0c`, built with llc's patches 0001–0013:
+
+- **The 944 bytes** of the stack came from `CanvasMemory::new`, inlined into `hirahira_main` once built for size: the values it writes stayed in that frame under the whole game. It is now out of line, as is `Display::open`; `play` uses the display where `Display::open` wrote it, in its `Result`, instead of moving its kilobyte out; Hana-fubuki's season, storm and copper layout are filled in place (`Season::read`, `Storm::reset`, `build_into`). From the prologues, `hirahira_main` 2 956 and `play` 3 572 bytes become 2 196 with `play` inside, `Fubuki::open` 4 908 becomes 2 268. The peak of the reference game goes from 13 784 to 7 960 bytes with AROS and from 13 480 to 7 654 with the Kickstart.
+- **The stack asked for** is 12 KB instead of 16 (`Stack 12288` on the disk, in the message and on the website): the deepest paths, `prepare_pair` in play, `Display::open` with the system's `OpenScreen` at the start and `paint` at the change, are all in the reference game, and the service ema and the question add a few hundred bytes; 4 KB are left as margin for the system's calls. On the stock A1200 the stack is in Chip RAM: 4 KB more there.
+- **The painting under the card of the question** is kept only while the card is shown: Q takes 8 640 bytes with the system, as the service ema does, and copies the card's rectangle from the planes on screen; they are given back once the card has gone from both buffers. The 11 520 bytes kept for the whole game, in Chip RAM on the stock A1200, are free.
+- **The floppy.** The seasons started 25 151 bytes into `HiraHira.dat`, after the loader's file, off the filesystem's 512-byte blocks: with Kickstart 3.1 their reads went through the filesystem's buffers and the first season took about 2 s longer. The Makefile pads before each season to a block (1 293 bytes), and the picture comes earlier than on main.
+
+The executable is 1 216 bytes larger unpacked, 280 116 → 281 332. Main `15e3e0c` → this branch, the reference game with `DEMO` from a hard disk:
+
+| | stock, Kickstart | stock, AROS | 68030, Kickstart | 68030, AROS |
+| --- | --- | --- | --- | --- |
+| fingerprint | `8007f19c` → `8007f19c` | `8007f19c` → `8007f19c` | `8007f19c` → `8007f19c` | `8007f19c` → `8007f19c` |
+| stack used | 13 480 of 16 384 → 7 654 of 12 288 | 13 784 of 16 384 → 7 960 of 12 288 | 13 480 → 7 654 | 13 784 → 7 960 |
+| free Chip RAM in play | 403 784 → 418 232 | 213 688 → 228 136 | 1 213 392 → 1 213 392 | 1 210 296 → 1 210 296 |
+| largest block in play | 396 256 → 398 936 | 153 320 → 163 216 | 1 211 016 → 1 211 016 | 1 208 272 → 1 208 272 |
+| free Chip RAM with the loader open | 351 000 → 365 448 | 153 744 → 168 192 | 1 135 520 → 1 135 520 | 1 128 176 → 1 128 176 |
+| calm, skipped fields | 121 → 123 | 128 → 131 | 0 → 0 | 0 → 0 |
+| bloom, skipped fields | 506 → 510 | 510 → 507 | 0 → 0 | 0 → 0 |
+| petals, skipped fields | 229 → 224 | 230 → 227 | 0 → 0 | 0 → 0 |
+| season change, skipped fields | 946 → 947 | 964 → 967 | 82 → 82 | 82 → 82 |
+
+With Q, N and then D during the game the peak is the same; with the card shown 8 648 bytes of Chip RAM fewer, until it has gone. The four phases together skip 1 802 → 1 804 fields with the Kickstart and 1 832 → 1 832 with AROS: the bloom and the petals with the Kickstart move by 4 and 5 in opposite directions. Copperline is deterministic, the same build gives the same counts; on `bbfdf73` the same commits moved 8 fields from the petals to the calm with AROS, neither from the stack (the same with 16 KB) nor from the blocks of `HiraHira.dat`: the layout of the code, as the 16–18 fields of the first round.
+
+From the floppies, both disks, the picture shown, main `15e3e0c` → this branch: stock A1200 with the Kickstart 35.2 → 33.3 s, 68030 with the Kickstart 28.1 → 26.3 s, stock A1200 with AROS 36.9 → 36.7 s, 68030 with AROS 26.9 → 26.9 s; before the first round (`c4471d8`) 35.7, 27.6, 36.0 and 27.6 s, when the stock A1200 with AROS had no room for the loader and painted alone. The sounds still start first, and the service ema still opens from the floppy on the stock A1200 (177 968 bytes of Chip RAM free with it, 163 520 on main). Free Chip RAM in play from the floppies on the stock A1200: 407 424 → 421 872 with the Kickstart, 194 408 → 208 856 with AROS.
+
+Not tried: the question with the service ema open, and the 12 KB on a real machine with its own resident commands and patches; with less than 12 KB the game says so and stops, as before.
+
+**Status, 21 December 2026: the flower sheet packed**, branch `perf/amiga-memory-3`, on `cb1bf44`, built with llc's patches 0001–0013. The season's flower sheet was kept chunky, 7 × 6 cells of 40 × 40, 67 200 bytes in Chip RAM on the stock A1200; the field images, the colour counts of the capture and the pair's merged bank read it. The steps, one commit each:
+
+1. **The cells from the assets.** `hirahira-assets amiga` also writes `blossoms-<season>.hhc` (`Sheet::cells`, `drawn_cells`): the 37 cells the game draws, the six frames of each place and the frost, each on a palette of its own of 16 sheet indices and in nibbles, 816 bytes a cell. The colour choice keeps every cell within 15 colours and the transparent one (`fit_cells`: the rarest colour takes the nearest of the others in Oklab); the cells of today's masters already fit, and every other asset comes out the same byte for byte. Compressed, the cells take 39 450 bytes for the four seasons against the sheets' 45 692; the `.hhs` stays, the readable sheet of the tools and the tests.
+2. **The sheet packed in the game.** `HiraHira.dat` carries the `.hhc` instead of the `.hhs`, and the game unpacks them straight into a block of 30 192 bytes (`packed.rs`); a cell is read through its palette, the field images a row at a time. Packing the chunky sheet in the game instead, tried first, cost about 130 ms at every season change on the stock A1200, and with the time shifted the calm skipped 9–15 fields more.
+3. **The masks of the blown flowers.** The seven images of the flowers blown away by the bloom have the shape of the open flower of their place and of the frost: they use those masks, 10 080 bytes of planar Chip RAM less, on the 68030 too.
+4. **The merged bank's cell** is read a byte at a time, two pixels, in one loop.
+
+The measures, in Copperline from a hard disk, the reference game of 900 s with `DEMO`, main `cb1bf44` → this branch:
+
+| | stock A1200, Kickstart 3.1 | stock A1200, AROS | 68030, Kickstart 3.1 | 68030, AROS |
+| --- | --- | --- | --- | --- |
+| fingerprint | `8007f19c` → `8007f19c` | `8007f19c` → `8007f19c` | `8007f19c` → `8007f19c` | `8007f19c` → `8007f19c` |
+| free Chip RAM in play | 418 232 → 465 848 | 228 136 → 275 752 | 1 213 392 → 1 223 472 | 1 210 296 → 1 220 376 |
+| largest block in play | 398 936 → 453 368 | 163 216 → 210 912 | | |
+| free Chip RAM with the loader open | 365 448 → 413 064 | 168 192 → 215 808 | 1 135 520 → 1 145 600 | 1 128 176 → 1 138 256 |
+| picture shown | 9 312 → 8 991 ms | 11 317 → 11 036 ms | 3 831 → 3 731 ms | 4 123 → 4 003 ms |
+| calm, skipped fields | 123 → 127 | 131 → 140 | 0 → 0 | 0 → 0 |
+| bloom, skipped fields | 510 → 508 | 507 → 509 | 0 → 0 | 0 → 0 |
+| petals, skipped fields | 224 → 225 | 227 → 227 | 0 → 0 | 0 → 0 |
+| season change, skipped fields | 947 → 948 | 967 → 963 | 82 → 82 | 82 → 82 |
+
+The executable grows by 1 280 bytes unpacked (281 332 → 282 612) and `HiraHira.dat` shrinks by 6 110 (672 193 → 666 083); the largest season block by 1 686. With AROS the season change has 4 late pairs, 3 in main. Each season change ends about 200 ms sooner, 30 KB to unpack instead of 67, so the game drifts against the reads of the disks and the clock: 2.1 s by the tenth change. That drift alone moves the skipped fields: the same code with the cells unpacked twice, as long as before, gave 127 and 134 in the calm and 232 and 233 in the petals. The calm stays a few fields above main with both, and with every function aligned to 4 bytes (`-align-all-functions=2`, only to measure: 127 and 130 against 117 and 121 for main aligned the same way); the sprites' average in the calm is about 15 µs more per field, 3 860 → 3 865 and 3 845 → 3 862 µs. Not found where.
+
+From the floppies, both disks, the picture shown: stock A1200 with the Kickstart 33.3 → 32.9 s, with AROS 36.7 → 35.6 s, 68030 with the Kickstart 26.3 → 25.9 s, with AROS 26.9 → 26.1 s; the theme starts as before with the Kickstart and 0.3 s later with AROS (15.3 → 15.5 s on the stock A1200, 11.4 → 11.6 s on the 68030). Free Chip RAM in play from the floppies on the stock A1200: 421 872 → 469 488 with the Kickstart, 208 856 → 256 472 with AROS.
+
+**What else is in Chip RAM** on the stock A1200, biggest first, and why it stays: the two screen buffers, 640 × 512 in 6 planes, about 491 KB, the double buffer; the executable, about 283 KB, as there is no other RAM; the season block, 169 544 bytes, the largest season read while the game plays (reading it only at the change would cost the floppy's 6–7 s at every change); the painting under the field in planes, 103 680 bytes, which the blitter copies back under the flowers; the sway frames, 64 512 bytes, only with disk 2; the Canvas, 48 520 bytes, and the season's sprite frames, read by the DMA; the field images, now 47 520 bytes. Still to try: the landing squares' solid colours, 8 640 bytes, drawn with the blitter's constant data instead of an image, at the cost of one blit per plane in the field's loop.
+
+**Status, 21 December 2026: the CPU of the bloom and of the season change**, branch `perf/amiga-cpu-bloom`, on `f6d0b4e`, built with llc's patches 0001–0013. Where the stock A1200's time goes, with Kickstart 3.1, from Copperline's profiler over 6 000 frames of the reference game (the moment written into `SERPER` by a build for measuring only, the PCs sampled by function): in the bloom's frames that ran past the field, the field image of each kind of flower blown away, built a pixel at a time, about 2.4 fields an image; in the season change, besides unpacking the painting (5.8 M colour clocks) and converting it (2.2 M), the 13 field images (2.1 M), the veil's colours taken pixel by pixel (1.1 M), the landing squares' solid colours with two divisions a byte (0.5 M), the colour counts of the cells (0.9 M) and, at every step of the fades, `load_colours` (about 115 k). The steps, one commit each:
+
+1. **The field images a line at a time** (`Cookie::line`): the cell's palette carries the colour and `OPAQUE`, and one conversion of 16 pixels gives the planes and, as plane 6, the mask. The same images byte for byte.
+2. **The landing squares** a line of a plane at a time, without divisions.
+3. **The colour counts** a byte at a time, then into the two slots of the byte; the open flower counted once.
+4. **The veil** a band at a time: the pixels counted by value, each value's colour taken once for the band.
+5. **The fades' colours**: the breathing light's table read a set at a time, the system palette filled without a multiply; `load_colours` about 115 → 68 k colour clocks.
+6. **The bloom's images** of the flowers blown away half at a time, 20 lines a frame.
+
+The measures, in Copperline from a hard disk, the reference game of 900 s with `DEMO`, main `f6d0b4e` → this branch:
+
+| | stock A1200, Kickstart 3.1 | stock A1200, AROS | 68030, Kickstart 3.1 | 68030, AROS |
+| --- | --- | --- | --- | --- |
+| fingerprint | `8007f19c` → `8007f19c` | `8007f19c` → `8007f19c` | `8007f19c` → `8007f19c` | `8007f19c` → `8007f19c` |
+| bloom, skipped fields | 508 → 353 | 509 → 355 | 0 → 0 | 0 → 0 |
+| season change, skipped fields | 948 → 947 | 963 → 965 | 82 → 82 | 82 → 82 |
+| calm, skipped fields | 127 → 128 | 140 → 142 | 0 → 0 | 0 → 0 |
+| petals, skipped fields | 225 → 231 | 227 → 229 | 0 → 0 | 0 → 0 |
+| work of a season change, loader open to work done | 3 721 → 3 044 ms | 3 733 → 3 056 ms | | |
+| fade in | 910 → 853 ms | 890 → 843 ms | | |
+| unpacking and converting a painting | 2 071 → 1 887 ms | 2 079 → 1 894 ms | 864 → 819 ms | 863 → 819 ms |
+| picture shown | 8 991 → 8 190 ms | 11 036 → 10 234 ms | 3 731 → 3 610 ms | 4 003 → 3 883 ms |
+| free Chip RAM in play | 465 848 → 463 440 | 275 752 → 273 344 | 1 223 472 → 1 223 472 | 1 220 376 → 1 220 376 |
+
+The season change's skipped fields hardly move although its work is 0.68 s shorter: the work is one loop, and a loop counts at most two skipped fields (`Frames::MAX`); the loops of the fades last five to seven fields on the stock A1200, between `load_colours`, the program's colours, the whole copper list rewritten and the petals' chains prepared twice, and the count stops at two for them too. Shortening them below three fields is still to try. The petals skip 6 fields more with Kickstart 3.1 although their loop costs the same, 13 796 → 13 819 µs on average, with the sprites at 6 876 → 6 880: a few loops near the field's edge fall on the other side. Padded to main's times at the start and after the work of every change, a build for measuring only gave the same 231, and 133 in the calm. The executable grows by 2 408 bytes, which in Chip RAM is the RAM lost: 568 of them the field images' lines, 648 the fades' colours, 480 the counts. The prepared petals, about a quarter of the bloom's CPU, are the next cost: their chains are shifted and masked word by word in Rust.
+
+**Status, 21 December 2026: the compiler's code for the 68020, second round**, branch `perf/amiga-llvm-020-2`, on `f6d0b4e`. More of what llc writes for the game, after 0009–0013: eight patches, 0014–0021 (`amiga/llvm-patches/README.md`), each with its lit test, each failing with the llc of main and passing with its patch; all 193 backend tests pass. The Rust code is unchanged. In `build/game/obj/game.s`, main → this branch, the lines of code 65 033 → 60 643, the single-register MOVEMs and the multi-register ones of the prologues 1 896 → 711, the CCR saves around a copy 380 → 118, `and.l #255` and `#65535` 1 885 → 514, `add.l #-1..-8` 56 → 3.
+
+- **0014, the displacement.** An offset beyond 8 bits beside a register that was a constant became an index: `move.l #10672,%d1` and `(0,%a2,%d1)`, 1 668 times. Now `(10672,%a2)`. The first version refused the indexed form outright and llc stopped with `Cannot select` where the displacement form does not fit either: now only when the displacement form takes the address.
+- **0015, MOVEQ #0.** A widening after register allocation was a move and `and.l #255` or `#65535`; now `moveq #0` and the move of the byte or the word, also before a load, except into the source itself or into a register the address reads.
+- **0016, MOVE.W instead of MOVEM.W.** 0012 had left the word spills and reloads alone: 1 118 MOVEM.W. They are MOVE.W where the flags are dead, a byte register's too.
+- **0017, the copy before the compare.** 0001 saved CCR on the stack around a copy between a compare and its branch, 384 times, many in loops; the copy now goes before the compare when nothing in between touches its registers: 142 saves left.
+- **0018, constants rematerialised.** A constant was not recomputed but kept in a register across a loop or spilled and reloaded: one-register stores to the stack frame 4 060 → 3 826 and loads 4 349 → 3 951, arguments included. Between a compare and its branch the constant goes before the compare, or keeps CCR as 0001 does; a first version without the move before the compare saved CCR 256 times and was dropped.
+- **0019, SUBQ for an add of −1..−8 whose flags are read only for Z and N**: a loop counted down to zero was `add.l #-1` and `bne`.
+- **0020, SWAP and CLR.W.** The backend had neither: a shift by 16 was `moveq #16` and a shift by register, which holds a register for the count; in the hottest loop of the petals six shifts by a register that held 16. Now SWAP and CLR.W, SWAP and EXT.L, for 17–24 the same and a shift by the rest.
+- **0021, LEA for a pointer.** An add of a constant above 8 wanted a data register: `move.l %a1,%d0`, `add.l #32,%d0`, `move.l %d0,%a1` at each step of a loop, 198 times. Now LEA (d16,An),An or ADDA.L.
+- **Left out:** the scaled index, `(d8,An,Xn*4)`: the backend's indexed operand has no scale, and adding one touches every addressing pattern. DBRA: it counts a word, and the loop counters are longs that llc cannot prove below 65 536. `(An)+`: the backend does not form it, and only 16 places in the game have a load or store followed by the step of its pointer. BFEXTU and BFINS: not tried; the hot loops read and write whole words.
+
+The reference game, in Copperline from a hard disk, `DEMO`, skipped fields in the calm, the bloom, the petals and the season change, after each patch (stock A1200; Copperline is deterministic, so each line is one run):
+
+| | stock, Kickstart 3.1 | stock, AROS | unpacked / crunched bytes |
+| --- | --- | --- | --- |
+| main `f6d0b4e` | 127, 508, 225, 948 | 140, 509, 227, 963 | 282 612 / 139 444 |
+| + 0014 displacement | 111, 499, 201, 931 | 115, 497, 199, 958 | 268 320 / 135 564 |
+| + 0015 MOVEQ #0 | 95, 481, 180, 927 | 113, 483, 180, 945 | 262 764 / 135 052 |
+| + 0016 MOVE.W | 94, 479, 169, 923 | 103, 481, 172, 940 | 260 584 / 135 020 |
+| + 0017 copy before the compare | 85, 474, 165, 914 | 109, 474, 165, 937 | 259 856 / 134 900 |
+| + 0018 constants | 85, 475, 150, 924 | 101, 479, 159, 940 | 257 864 / 132 764 |
+| + 0019 SUBQ for Z and N | 84, 474, 158, 918 | 97, 476, 152, 945 | 257 616 / 132 704 |
+| + 0020 SWAP | 80, 463, 146, 908 | 100, 462, 142, 926 | 257 484 / 132 456 |
+| + 0021 LEA | 85, 460, 131, 904 | 95, 461, 133, 926 | 254 460 / 131 448 |
+| the eight patches, as they are | 81, 458, 129, 900 | 95, 459, 127, 916 | 254 384 / 131 404 |
+
+The last line is 0020 with the widened word shifted by 16 without its widening, found after the 0021 run. A single step moves a phase by up to 10 fields on one ROM, both ways, while the other ROM moves the other way: 0017 in the calm with AROS (+6, −9 with the Kickstart), 0018 in the season change with the Kickstart (+10; +3 with AROS), 0019 in the petals with the Kickstart (+8, −7 with AROS), 0021 in the calm with the Kickstart (+5, −5 with AROS). The plan already saw this drift with the same code ("the flower sheet packed": 127 and 134 in the calm); summed over the two ROMs no step makes a phase worse by more than 3 fields a ROM except 0018 in the season change, +6.5, which 0019–0021 take back. All eight stay.
+
+Main → the eight patches:
+
+| | stock, Kickstart | stock, AROS | 68030, Kickstart | 68030, AROS |
+| --- | --- | --- | --- | --- |
+| fingerprint | `8007f19c` → `8007f19c` | `8007f19c` → `8007f19c` | `8007f19c` → `8007f19c` | `8007f19c` → `8007f19c` |
+| calm, skipped fields | 127 → 81 | 140 → 95 | 0 → 0 | 0 → 0 |
+| bloom, skipped fields | 508 → 458 | 509 → 459 | 0 → 0 | 0 → 0 |
+| petals, skipped fields | 225 → 129 | 227 → 127 | 0 → 0 | 0 → 0 |
+| season change, skipped fields | 948 → 900 | 963 → 916 | 82 → 82 | 82 → 82 |
+| calm, round that draws, above 19 ms | 2.4 → 1.0 % | 2.3 → 1.2 % | 0 → 0 % | 0 → 0 % |
+| calm, the round's work, average | 10.97 → 10.38 ms | 11.00 → 10.40 ms | 2.89 → 2.71 ms | 2.91 → 2.74 ms |
+| season change, from the fade out to the fade in, average of 20 | 6.28 → 6.09 s | 6.34 → 6.12 s | 2.30 → 2.28 s | 2.29 → 2.28 s |
+| the first painting shown, from the start | 8.99 → 8.71 s | 11.04 → 10.73 s | 3.73 → 3.69 s | 4.00 → 3.96 s |
+| free Chip RAM in play | 465 848 → 494 072 | 275 752 → 303 976 | 1 223 472 → 1 223 472 | 1 220 376 → 1 220 376 |
+
+The executable is 28 228 bytes smaller unpacked, 282 612 → 254 384, and 8 040 smaller crunched, 139 444 → 131 404: on the stock A1200, 28 224 bytes more of Chip RAM free in play. The stack's high-water mark is 6 736 bytes with the Kickstart and 7 920 with AROS, 6 776 and 7 960 in main. The painting unpacked and converted takes as long as before, 2.07 s on the stock A1200: it is the hand-written decoder. The profile of the stock A1200 with the Kickstart, 1 800 fields from the 600th, with 0014–0018: `wait_field` 30.2 % of the time (28 % in main), `prepare_petals` 8.6, `prepare_pair` 5.9, `run_fields` 5.6, `hirahira_unpack` 5.2, `place_banks` 5.1, `draw` 4.2. The hottest loop of `prepare_petals`, which shifts the petals' masks into place, is what 0020 and 0021 shorten: it held a register for `moveq #16`, shifted six times by it, reloaded the variable shift from the stack three times a turn for want of registers, and stepped its pointer through a data register.
+
+After the CPU work of the bloom and the season change (#82) the branch moved onto `aa4978b` and the game was built again with these patches. Main `aa4978b`, built with llc's patches 0001–0013 → this branch:
+
+| | stock, Kickstart | stock, AROS | 68030, Kickstart | 68030, AROS |
+| --- | --- | --- | --- | --- |
+| fingerprint | `8007f19c` → `8007f19c` | `8007f19c` → `8007f19c` | `8007f19c` → `8007f19c` | `8007f19c` → `8007f19c` |
+| calm, skipped fields | 128 → 83 | 142 → 92 | 0 → 0 | 0 → 0 |
+| bloom, skipped fields | 353 → 282 | 355 → 280 | 0 → 0 | 0 → 0 |
+| petals, skipped fields | 231 → 137 | 229 → 135 | 0 → 0 | 0 → 0 |
+| season change, skipped fields | 947 → 901 | 965 → 928 | 82 → 82 | 82 → 82 |
+| calm, round that draws, above 19 ms | 2.2 → 1.0 % | 2.5 → 1.2 % | 0 → 0 % | 0 → 0 % |
+| calm, the round's work, average | 10.98 → 10.39 ms | 10.99 → 10.41 ms | 2.89 → 2.71 ms | 2.91 → 2.74 ms |
+| season change, from the fade out to the fade in, average of 20 | 5.55 → 5.24 s | 5.59 → 5.27 s | 2.16 → 2.14 s | 2.15 → 2.13 s |
+| the first painting shown, from the start | 8.19 → 7.89 s | 10.23 → 9.79 s | 3.61 → 3.55 s | 3.88 → 3.84 s |
+| free Chip RAM in play | 463 440 → 491 936 | 273 344 → 301 840 | 1 223 472 → 1 223 472 | 1 220 376 → 1 220 376 |
+
+The executable is 28 508 bytes smaller unpacked, 285 048 → 256 540, and 7 988 smaller crunched, 140 564 → 132 576. The stack's high-water mark is 6 736 bytes with the Kickstart and 7 920 with AROS, 6 776 and 7 960 in main.
+
+CI builds llc again once, for the new patches.
+
+**Status, 21 December 2026: the fades of the season change and the petals in assembler**, branch `perf/amiga-cpu-change`, on `6ea667e`, built with llc's patches 0001–0021. A build for measuring only timed each loop of the season change with the EClock, on the stock A1200 with Kickstart 3.1 and llc's patches 0001–0013. On `aa4978b` the fades' loops that draw lasted 3.0–3.9 fields, not the five to seven written above: 290 of the 348 steps of the 20 changes. The petals' chains were prepared twice in only one loop of the whole game. Of a step, `load_colours` took about 1.9 fields with the program's colours, the whole list written again 0.5, and the sprites 0.5. LLVM's colour loop took more than 300 bytes, past the 68020's 256 of cache with the code in Chip RAM. A loop counts at most two skipped fields (`Frames::MAX`), so a step only skips fewer when it lasts under three fields. The steps, one commit each:
+
+1. **The colours of a fade in assembler** (`hirahira_light` in `call.s`): a whole painting set, the bloom, the sprite banks and each flower bank go through the light at once, into the instructions noted when the program was built (`Program::light_set`, `Program::light_screen`). On the Mac the same work in Rust is the oracle of the tests. `Instruction` is `repr(u8)`, with the value of a `MOVE` at byte 4 of 6.
+2. **Only the colour words of the list**: the program counts its shape (`Program::shape`, changed by `rebuild` and `widen_sprites`). In a list written with the same shape, the assembler writes each colour's two values as it writes them into the program (`Display::colour_words`, `Recolour::Written`). A list of another shape is written whole, as before.
+3. **The petals' rows in assembler** (`hirahira_petal`): a long word per plane, shifted and masked. `put_rows` stays in Rust on the Mac.
+4. **The living colours as the table keeps them** (`living::words`, `Group::Packed`): the assembler takes the components out itself. The system palette puts only its first 64 colours through the light, and black once for the other 192.
+
+A build for checking only compared the assembler with the Rust at every step of the reference game, on the stock A1200 with both ROMs and llc's patches 0001–0013. It checked the program's colours against the light computed in Rust, the list against the whole program, and every petal's rows: 0 differences. 346 and 348 of the 349 steps of colours were written into the list's words.
+
+The measures, in Copperline from a hard disk, the reference game of 900 s with `DEMO`, main `6ea667e` → this branch, both built with llc's patches 0001–0021:
+
+| | stock A1200, Kickstart 3.1 | stock A1200, AROS | 68030, Kickstart 3.1 | 68030, AROS |
+| --- | --- | --- | --- | --- |
+| fingerprint | `8007f19c` → `8007f19c` | `8007f19c` → `8007f19c` | `8007f19c` → `8007f19c` | `8007f19c` → `8007f19c` |
+| season change, skipped fields | 901 → 834 | 928 → 848 | 82 → 80 | 82 → 80 |
+| fade out, average of 20 | 1 030 → 753 ms | 1 032 → 766 ms | 333 → 331 ms | 333 → 331 ms |
+| fade in | 798 → 658 ms | 771 → 656 ms | 361 → 360 ms | 360 → 360 ms |
+| season change, fade out to faded in | 5 244 → 4 792 ms | 5 270 → 4 850 ms | 2 135 → 2 132 ms | 2 134 → 2 132 ms |
+| petals, skipped fields | 137 → 112 | 135 → 114 | 0 → 0 | 0 → 0 |
+| bloom, skipped fields | 282 → 256 | 280 → 262 | 0 → 0 | 0 → 0 |
+| calm, skipped fields | 83 → 80 | 92 → 82 | 0 → 0 | 0 → 0 |
+| free Chip RAM in play | 491 936 → 491 368 | 301 840 → 301 272 | 1 223 472 → 1 223 472 | 1 220 376 → 1 220 376 |
+| stack used | 6 736 → 6 768 | 7 920 → 7 952 | 6 736 → 6 768 | 7 920 → 7 952 |
+
+With the four steps and llc's patches 0001–0013, the same measuring build found 117 of the fades' drawing loops lasting one to two fields, 237 two to three, and 25 three or more. A step's colours take about 1.0 field, 0.7 of it the assembler's 424 colours. The calm moved between 64 and 83 with the Kickstart and between 77 and 92 with AROS from one commit to the next, though its own code did not change. As in the rounds before, that is the layout. The executable grows by 644 bytes unpacked, 256 540 → 257 184, and by 148 crunched, 132 576 → 132 724. On the stock A1200 that costs 568 bytes of Chip RAM in play.
+
+Next, in the fades:
+
+- a table of the light per channel, built once per step, instead of three multiplications per colour;
+- the light of the system palette in assembler;
+- the sprites, half a field in every loop of the change.
+
+The petals' chains in assembler, beyond the rows, were not started.
+
 **What remains**, besides steps 5–8:
 
 - the corrected step 1: llc in CI and the two fingerprint gates;
@@ -1243,9 +1501,10 @@ The measures are in ADR 0037. The calm of the stock A1200 skips 28 fields more w
 - the per-flower banks: the mid-line switch in WinUAE and on a real machine (measured only in Copperline); the lines without a point, which keep the merged bank (removing the fallback would need wider cells, or narrower open flowers); the late pair after a skipped field on the 68030, since the plan is redone before the chains;
 - the bare machine on a real A1200: the start from the Workbench (not tried: there is no Workbench disk in the tests), the keyboard's handshake with a real keyboard, the floppy at its true speed with disk 2, where the reads of a season take a good part of it and the game keeps the system meanwhile ("The bare machine", above);
 - the cost of the sound on the stock A1200, an open item of ADR 0031, accepted with it: the calm skips 76 fields more than without with the Kickstart and 66 with AROS, against about 30 aimed at, the petals about 45 more and the season change about 100, and with AROS the change has 6 late pairs against 3 ("Status, 19 December 2026: the sound", above). What is left is mostly Paula's DMA in the lines the game draws, not the engine's time: ways to try are fewer channels playing in the calm (the ambience on the effects' channel only, or the pads held by one channel), lower rates for the pads where 1 % more blur is acceptable, and a real A1200 to see whether Copperline's Chip RAM timing is the real one;
-- the service ema on the stock A1200: with it open the calm skips twice the fields or more (ADR 0035);
+- the service ema on the stock A1200: with it open, since it keeps drawing, the calm skips about 4.5 times the fields (ADR 0035); a cost per band rather than the dearest of late could start fewer bands that do not fit;
 - the loader on the stock A1200: from the floppies the game's picture comes 4.1 s later than in main with the Kickstart and 5.9 s with AROS, of which about 1.5 s the larger executable, the sound file read first, 0.7 s opening the loader and 1.3 s its painting and fades; with AROS the season's read takes 2.2 s longer, not from the blitter (the same with no bobs), the task's priority (the same at −1) or the theme (the same without `HiraHira.snd`): perhaps the filesystem's buffers, with 34 KB of Chip RAM left while the loader is open. To be found, then measured on a real machine;
 - the living colours (ADR 0037): their time on the stock A1200, 0.4 ms a field served instead of the 0.1 aimed at, most of it probably waiting for the bus, to be understood on a real machine; the flowing water, after its own decision;
+- Chip RAM on the stock A1200 ("Chip RAM on the stock A1200", above): the loader's sections from the floppies read before the sound file, or in one read with the head, to win back its 0.8 s; the stack's peak, 944 bytes higher; still to try, the question's card and the painting under the ema (`Under`, 11.5 KB) allocated only while they are needed, and the landing squares' solid colours drawn without an image ("the flower sheet packed", above); the few fields more of the calm since the sheet is packed;
 - menu, pause and settings (step 7).
 
 ## 11. Risks and open points

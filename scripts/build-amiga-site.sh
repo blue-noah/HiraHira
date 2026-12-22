@@ -1,8 +1,8 @@
 #!/usr/bin/env zsh
 # Builds the Amiga 1200 site for publishing in web/amiga-dist (plan docs/plans/site.md, section 5):
-# the committed pages of web/amiga, written again with the sizes and SHA-256 checksums of the two
-# disks, the disks themselves with SHA256SUMS, and the player, Copperline's single-file web page
-# with the AROS ROM and both disks inside.
+# the disks with their SHA256SUMS, the committed pages of web/amiga written again with the disks'
+# sizes and checksums, and the player, Copperline's single-file web page with the AROS ROM and both
+# disks inside.
 #
 # Usage: scripts/build-amiga-site.sh <folder with hirahira.adf and hirahira-extra.adf> <Copperline checkout>
 #
@@ -25,10 +25,13 @@ mkdir -p $out/disks $out/player $out/licenses
 cp $disks/hirahira.adf $disks/hirahira-extra.adf $out/disks/
 cp $root/assets/fonts/OFL.txt $out/licenses/EBGaramond-OFL.txt
 
-# The pages again, now with the disks: their sizes and checksums, and disks/SHA256SUMS.
+# The disks' checksums, as sha256sum writes them (shasum on macOS); then the pages again, with
+# the disks' sizes and those checksums.
+(cd $out/disks
+  if (( $+commands[sha256sum] )); then sum=(sha256sum); else sum=(shasum -a 256); fi
+  $sum hirahira.adf hirahira-extra.adf > SHA256SUMS)
 cargo run -q --locked -p hirahira_site --manifest-path $root/Cargo.toml -- \
   --disks $out/disks $root/web/site $out > /dev/null
-(cd $out/disks && sha256sum -c SHA256SUMS 2>/dev/null || shasum -a 256 -c SHA256SUMS)
 
 # The player. The packer takes disk 1 from beside the manifest.
 work=$(mktemp -d)

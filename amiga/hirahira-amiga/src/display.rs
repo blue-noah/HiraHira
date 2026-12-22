@@ -9,7 +9,7 @@
 
 use crate::blits::Queue;
 use crate::blitter::Surface;
-use crate::copper::{self, Channel, Placed, Plan, Program};
+use crate::copper::{self, Channel, Placed, Plan, Program, Words};
 use crate::hooks::{Hooks, Planes};
 use crate::sprites::{Chain, DUMMY_LINE, Origin, Target, Write};
 use crate::sys::exec;
@@ -41,6 +41,18 @@ pub enum Problem {
     Copper,
 }
 
+/// What changed in the program since the list not shown was last written ([`Display::recolour`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Recolour {
+    /// Only the colours the copper alone loads, the bloom and the sprite banks.
+    Copper,
+    /// The other colours too, or the instructions.
+    All,
+    /// All the colours, which the game has already written into the list
+    /// ([`Display::colour_words`]).
+    Written,
+}
+
 /// The palette for `LoadRGB32`: how many colours and from which, three longs per colour, a zero.
 #[derive(Debug)]
 pub struct Palette {
@@ -54,17 +66,20 @@ impl Palette {
         Self { table: [0; 1 + COLOURS * 3 + 1] }
     }
 
-    /// All the colours, from RGB bytes, at `level` sixteenths (16: full), the rest of the way
-    /// towards the washi `veil`.
-    pub fn fill(&mut self, rgb: &[[u8; 3]; COLOURS], level: u32, veil: [u8; 3]) {
+    /// All the colours at `level` sixteenths (16: full), the rest of the way towards the washi
+    /// `veil`: the first from RGB bytes, `rgb`, the others black. Black through the light is the
+    /// same for all of them, worked out once: in a step of a fade only the first 64 colours are not
+    /// black, and the light of the other 192 cost a tenth of a field on the stock A1200.
+    pub fn fill(&mut self, rgb: &[[u8; 3]], level: u32, veil: [u8; 3]) {
         self.table[0] = u32::try_from(COLOURS).unwrap_or(0) << 16;
         let light = crate::fubuki::Veil::new(veil, level);
-        for (slots, colour) in self.table[1..].as_chunks_mut::<3>().0.iter_mut().zip(rgb) {
-            let colour = light.apply(*colour);
-            for (slot, &byte) in slots.iter_mut().zip(&colour) {
-                *slot = u32::from(byte) * 0x0101_0101;
-            }
+        let longs = |colour: [u8; 3]| light.apply(colour).map(|byte| u32::from_be_bytes([byte; 4]));
+        let (given, black) =
+            self.table[1..=COLOURS * 3].as_chunks_mut::<3>().0.split_at_mut(rgb.len().min(COLOURS));
+        for (slots, colour) in given.iter_mut().zip(rgb) {
+            *slots = longs(*colour);
         }
+        black.fill(longs([0; 3]));
         self.table[1 + COLOURS * 3] = 0;
     }
 
@@ -213,6 +228,9 @@ struct Sprites {
     /// Which of the two lists have the whole current program, besides the screen colours: only in
     /// those is rewriting the screen colours enough.
     whole: [bool; 2],
+    /// The shape of the program each list was last written with whole ([`Program::shape`]): in a
+    /// list with the program's shape rewriting the values of the colours is enough.
+    shapes: [u32; 2],
     /// Where each channel points in the copper lists, and the control words written there: the
     /// empty chain or one of its two variants, with the dummy row, or an image of the pair with
     /// the control words of its piece.
@@ -280,6 +298,8 @@ impl Display {
     /// # Errors
     ///
     /// [`Problem`] if AGA is missing or the screen does not open; whatever had opened is closed.
+    #[inline(never)]
+    #[optimize(size)]
     pub fn open(
         gfx: Graphics,
         intuition: Intuition,
@@ -488,6 +508,7 @@ impl Display {
             instructions: core::ptr::null_mut(),
             current: 0,
             whole: [false; 2],
+            shapes: [0; 2],
             aimed: [(0, (0, 0)); CHANNELS],
             dummy: (0, 0),
             jumps: Jumps { memory: jumps, area: [0; 2] },
@@ -571,17 +592,41 @@ impl Display {
         u32::try_from(wrong).unwrap_or(u32::MAX)
     }
 
-    /// Writes `program` into our copper list that is not shown, and makes the `UCopList` jump there,
-    /// for when the system remakes its lists. On screen the new jump arrives with the next
-    /// [`Display::swap`], and with it the new colours, all together with the buffer. With
-    /// `values_only` only the values of the colours changed, not the instructions: the rows with
+    /// The words of our copper list that is not shown, for the values of all the colours, if it
+    /// has the shape of `program`: in a step of a fade rewriting them is enough
+    /// ([`Program::light_set`]). Until [`Display::recolour`] with [`Recolour::Written`] the
+    /// living colours leave the list alone.
+    pub fn colour_words(&mut self, program: &Program) -> Option<Words> {
+        let sprites = self.sprites.as_ref()?;
+        let back = 1 - sprites.current;
+        if sprites.shapes[back] != program.shape() {
+            return None;
+        }
+        crate::living::hold(true);
+        #[allow(clippy::cast_ptr_alignment, reason = "AllocMem aligns to 8 bytes")]
+        let list = sprites.list(back).cast::<u16>();
+        // SAFETY: our list, LIST_WORDS words long, not shown, with the program's instructions
+        // since it has its shape; the living colours hold off until `recolour`.
+        Some(unsafe { Words::new(list, sprites.origin.v) })
+    }
+
+    /// Brings `program` into our copper list that is not shown, as `change` says, and makes the
+    /// `UCopList` jump there, for when the system remakes its lists. On screen the new jump arrives
+    /// with the next [`Display::swap`], and with it the new colours, all together with the
+    /// buffer. When only the values of the colours changed, not the instructions, the rows with
     /// another bank stay the same, and are not counted again.
-    pub fn recolour(&mut self, program: &Program, values_only: bool) {
+    pub fn recolour(&mut self, program: &Program, change: Recolour) {
         let Some(sprites) = &mut self.sprites else {
             return;
         };
         let back = 1 - sprites.current;
-        if values_only && sprites.whole[back] {
+        if change == Recolour::Written {
+            // The game has already written all the colours into the list ([`Display::colour_words`]).
+            crate::living::restore(sprites.list(back));
+            crate::living::hold(false);
+            sprites.whole = [false; 2];
+            sprites.whole[back] = true;
+        } else if change == Recolour::Copper && sprites.whole[back] {
             // Only the screen colours change: their words are rewritten, not the whole list.
             #[allow(clippy::cast_ptr_alignment, reason = "AllocMem aligns to 8 bytes")]
             let target = sprites.list(back).cast::<u16>();
@@ -599,7 +644,7 @@ impl Display {
             crate::living::restore(sprites.list(back));
             crate::living::hold(false);
             // The other list still has the previous program, if this one changed.
-            sprites.whole[1 - back] &= values_only;
+            sprites.whole[1 - back] &= change == Recolour::Copper;
             sprites.whole[back] = true;
         }
         let target = sprites.list(back) as u32;
@@ -1092,6 +1137,7 @@ impl Display {
 }
 
 impl Drop for Display {
+    #[optimize(size)]
     fn drop(&mut self) {
         // No more living colours in our lists, before they are freed.
         crate::living::detach();
@@ -1198,7 +1244,8 @@ impl Sprites {
     }
 
     /// Writes `program` into list `index`.
-    fn write_list(&self, index: usize, program: &Program) {
+    fn write_list(&mut self, index: usize, program: &Program) {
+        self.shapes[index] = program.shape();
         #[allow(clippy::cast_ptr_alignment, reason = "AllocMem aligns to 8 bytes")]
         let target = self.list(index).cast::<u16>();
         copper::raw(program, self.origin.v, index, |at, word| {

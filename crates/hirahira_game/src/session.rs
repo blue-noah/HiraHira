@@ -11,7 +11,7 @@ use hirahira_core::{Buttons, Event, Game, Rules, RulesError};
 use hirahira_garden::Season;
 
 use crate::presenter::Presenter;
-use crate::scene::Scene;
+use crate::scene::{Scene, Sprite};
 
 /// The game ticks in one second.
 pub const TICKS_PER_SECOND: u32 = 60;
@@ -185,7 +185,15 @@ impl Session {
     /// What to draw now, partway between the last tick and the next.
     #[must_use]
     pub fn scene(&self) -> Scene {
-        let scene = self.presenter.scene(&self.game, self.lag.as_secs_f32() / TICK.as_secs_f32(), self.rest);
+        self.scene_with(Vec::new())
+    }
+
+    /// Like [`Session::scene`], with the sprites in `sprites`, emptied first: the window gives back
+    /// those of the previous frame, and their room serves again without allocating.
+    #[must_use]
+    pub fn scene_with(&self, sprites: Vec<Sprite>) -> Scene {
+        let alpha = self.lag.as_secs_f32() / TICK.as_secs_f32();
+        let scene = self.presenter.scene(&self.game, alpha, self.rest, sprites);
         let score = self.season_points();
         Scene { grey: self.grey, score, best: Some(self.best.max(score)), ..scene }
     }
@@ -226,6 +234,19 @@ mod tests {
 
     fn session() -> Session {
         Session::new(Rules::default(), 7, spring()).unwrap()
+    }
+
+    #[test]
+    fn a_scene_drawn_in_the_sprites_of_the_previous_one_is_the_same_scene() {
+        let mut session = session();
+        for _ in 0..90 {
+            session.advance(TICK, Buttons::NONE);
+        }
+        let stale = vec![Sprite::new(crate::Image::Sparkle, 9.0, 9.0); 500];
+        let room = stale.capacity();
+        let scene = session.scene_with(stale);
+        assert_eq!(scene, session.scene());
+        assert_eq!(scene.sprites.capacity(), room, "the room of the old list serves again");
     }
 
     #[test]

@@ -1,4 +1,4 @@
-//! Plays the automatic game of `snapshot` and saves a sequence of frames as PNG, to edit a clip of
+//! Plays the automatic game of `autoplay` and saves a sequence of frames as PNG, to edit a clip of
 //! the animations and watch them slowed down too.
 //!
 //! `cargo run --release -p hirahira_render --example clip -- <folder> [width height from_tick

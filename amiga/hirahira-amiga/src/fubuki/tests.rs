@@ -3,6 +3,35 @@ use crate::unpack::unpack;
 
 const FILE: &[u8] = include_bytes!("../../../../assets/build/amiga/loader.hhl");
 
+/// Section `index` of `loader.hhl` in `file`: its bytes packed and its size unpacked.
+fn section(file: &[u8], index: usize) -> Option<(&[u8], usize)> {
+    let (offset, packed, size) = entry(file, index)?;
+    Some((file.get(offset..offset + packed)?, size))
+}
+
+/// From `from` to `to` by `share` 256ths.
+fn mix(from: Rgb, to: Rgb, share: u32) -> Rgb {
+    let share = share.min(256);
+    core::array::from_fn(|channel| {
+        let value = (u32::from(from[channel]) * (256 - share) + u32::from(to[channel]) * share) / 256;
+        u8::try_from(value).unwrap_or(u8::MAX)
+    })
+}
+
+/// The colour `rgb` at `level` sixteenths of its light, the rest of the way towards the washi
+/// `veil`: the game fades out to the paper and back in from it.
+fn toward(rgb: Rgb, veil: Rgb, level: u32) -> Rgb {
+    Veil::new(veil, level).apply(rgb)
+}
+
+/// The high and the low nibbles of `rgb`, as `LOCT` wants them.
+const fn nibbles(rgb: Rgb) -> (u16, u16) {
+    let [r, g, b] = rgb;
+    let high = ((r as u16) >> 4) << 8 | ((g as u16) >> 4) << 4 | (b as u16) >> 4;
+    let low = ((r as u16) & 15) << 8 | ((g as u16) & 15) << 4 | (b as u16) & 15;
+    (high, low)
+}
+
 fn unpacked(index: usize) -> Vec<u8> {
     let (packed, size) = section(FILE, index).unwrap();
     let mut bytes = vec![0; size];
@@ -78,6 +107,14 @@ fn the_file_has_its_sections_and_only_this_version_is_read() {
     other[5] = 9;
     assert!(section(&other, 0).is_none());
     assert!(section(b"HHL", 0).is_none());
+    // The head alone says where each section is, and the sections follow it.
+    let head = &FILE[..HEAD];
+    assert_eq!(entry(head, COMMON).map(|(offset, _, _)| offset), Some(HEAD));
+    for index in 0..10 {
+        let (offset, packed, size) = entry(head, index).unwrap();
+        assert_eq!(section(FILE, index), Some((&FILE[offset..offset + packed], size)));
+    }
+    assert!(entry(&head[..HEAD - 1], 9).is_none());
     for index in FRONTS..FRONTS + 5 {
         assert_eq!(unpacked(index).len(), PLANE * FRONT);
     }

@@ -20,16 +20,10 @@ use crate::rig::{Form, Rigs};
 use crate::tessellate::{Library, Vertex};
 use crate::text::{GlyphVertex, Letters};
 
-/// The instances the buffer holds at the start; it grows if needed.
-const INITIAL_INSTANCES: usize = 1024;
-/// The petals the buffer holds at the start; it grows if needed.
-const INITIAL_PETALS: usize = 4096;
-/// The ornaments the buffer holds at the start; it grows if needed.
-const INITIAL_ORNAMENTS: usize = 16;
-/// The letters the buffer holds at the start; it grows if needed.
-const INITIAL_PRINTS: usize = 128;
-/// The figures of the pond the buffer holds at the start; it grows if needed.
-const INITIAL_FIGURES: usize = 64;
+/// The sprites, petals, ornaments, letters and figures of the pond the buffer of the instances
+/// holds at the start, all together; it grows if needed.
+const INITIAL_BYTES: usize =
+    1024 * Instance::SIZE + 4096 * Petal::SIZE + 16 * Ornament::SIZE + 128 * Print::SIZE + 64 * Figure::SIZE;
 
 /// The drawing cannot be prepared.
 #[derive(Debug)]
@@ -96,18 +90,22 @@ struct Painter {
     /// arrived.
     backgrounds: Vec<Option<wgpu::BindGroup>>,
     backdrops: Backdrops,
+    /// The instances of every pipeline, one list after the other, sent to the GPU in one copy.
     instances: wgpu::Buffer,
     bytes: Vec<u8>,
+    /// Where the instances of each pipeline are in the buffer, in the order of [`Segment`].
+    segments: [core::ops::Range<u64>; 5],
     petals: Petals,
     ornaments: Ornaments,
     prints: Prints,
     figures: Figures,
     /// The flowers' rigs: the catalogue's, except in the tools.
     rigs: Rigs,
+    /// The last frame drawn: refilled frame after frame, it keeps the room of its lists.
+    frame: Frame,
 }
 
-/// The text's letters (ADR 0021): the tessellated shapes of the whole font, the pipeline and the
-/// letters' buffer. Uses the brush stroke texture for the paper grain.
+/// The text's letters (ADR 0021): the tessellated shapes of the whole font and the pipeline. Uses the brush stroke texture for the paper grain.
 #[derive(Debug)]
 struct Prints {
     pipeline: wgpu::RenderPipeline,
@@ -115,29 +113,23 @@ struct Prints {
     indices: wgpu::Buffer,
     /// The indices of each glyph, in the font's order.
     ranges: Vec<core::ops::Range<u32>>,
-    instances: wgpu::Buffer,
-    bytes: Vec<u8>,
 }
 
-/// The pipeline of the pond of the title screen (ADR 0028), with its buffer: uses the brush stroke
-/// texture for the grain.
+/// The pipeline of the pond of the title screen (ADR 0028): uses the brush stroke texture for the
+/// grain.
 #[derive(Debug)]
 struct Figures {
     pipeline: wgpu::RenderPipeline,
-    instances: wgpu::Buffer,
-    bytes: Vec<u8>,
 }
 
-/// The pipeline of the scroll and the tablet, with its buffer: uses the brush stroke texture.
+/// The pipeline of the scroll and the tablet: uses the brush stroke texture.
 #[derive(Debug)]
 struct Ornaments {
     pipeline: wgpu::RenderPipeline,
-    instances: wgpu::Buffer,
-    bytes: Vec<u8>,
 }
 
-/// Everything needed to draw the vector images: the tessellated shapes, the brush strokes, the
-/// pipeline and the petals' buffer.
+/// Everything needed to draw the vector images: the tessellated shapes, the brush strokes and the
+/// pipeline.
 #[derive(Debug)]
 struct Petals {
     pipeline: wgpu::RenderPipeline,
@@ -148,8 +140,6 @@ struct Petals {
     shapes: Vec<core::ops::Range<u32>>,
     /// Where the hand-drawn strokes start in `shapes`.
     strokes: usize,
-    instances: wgpu::Buffer,
-    bytes: Vec<u8>,
 }
 
 impl Renderer {
@@ -219,21 +209,11 @@ impl Renderer {
         }
     }
 
-    /// Draws the scene and presents it. `elapsed` is the time since the previous frame, for the
-    /// fades of the backdrops that arrive.
-    pub fn render(&mut self, scene: &Scene, elapsed: Duration) {
-        self.render_with(scene, (None, None, None), elapsed);
-    }
-
-    /// Draws the scene with the menu, the scores and the question before quitting hung in front, if
-    /// there are, and presents it.
-    pub fn render_with(&mut self, scene: &Scene, scrolls: Scrolls<'_>, elapsed: Duration) {
-        self.render_pond(scene, None, scrolls, elapsed);
-    }
-
     /// Draws the scene with the title screen's pond in front of it, if it is shown, and the
-    /// scrolls in front of everything, and presents it (ADR 0028).
-    pub fn render_pond(
+    /// scrolls in front of everything: the menu, the scores and the question before quitting, if
+    /// there are (ADR 0028). Then presents it. `elapsed` is the time since the previous frame, for
+    /// the fades of the backdrops that arrive.
+    pub fn render(
         &mut self,
         scene: &Scene,
         pond: Option<&PondView>,
@@ -269,36 +249,25 @@ impl Renderer {
 /// See [`Error`].
 #[cfg(not(target_arch = "wasm32"))]
 pub fn snapshot(scene: &Scene, width: u32, height: u32) -> Result<Vec<u8>, Error> {
-    snapshot_with(scene, (None, None, None), width, height)
+    snapshot_with(scene, None, (None, None, None), width, height)
 }
 
-/// Like [`snapshot`], with the menu, the scores and the question hung in front of the scene, if
-/// there are.
+/// Like [`snapshot`], with the title screen's pond in front of the scene, if it is shown
+/// (ADR 0028), and the menu, the scores and the question hung in front of everything, if there
+/// are.
 ///
 /// # Errors
 ///
 /// See [`Error`].
 #[cfg(not(target_arch = "wasm32"))]
-pub fn snapshot_with(scene: &Scene, scrolls: Scrolls<'_>, width: u32, height: u32) -> Result<Vec<u8>, Error> {
-    snapshot_in((&crate::bundled::Bundled, crate::rig::catalogue), scene, scrolls, width, height)
-}
-
-/// Like [`snapshot_with`], with the title screen's pond in front of the scene, if it is shown
-/// (ADR 0028).
-///
-/// # Errors
-///
-/// See [`Error`].
-#[cfg(not(target_arch = "wasm32"))]
-pub fn snapshot_pond(
+pub fn snapshot_with(
     scene: &Scene,
     pond: Option<&PondView>,
     scrolls: Scrolls<'_>,
     width: u32,
     height: u32,
 ) -> Result<Vec<u8>, Error> {
-    let (painter, target) = offscreen((&crate::bundled::Bundled, crate::rig::catalogue), width, height)?;
-    let mut painter = painter;
+    let (mut painter, target) = offscreen((&crate::bundled::Bundled, crate::rig::catalogue), width, height)?;
     painter.paint(
         scene,
         pond,
@@ -310,48 +279,27 @@ pub fn snapshot_pond(
     read_back(&painter, &target, width, height)
 }
 
-/// How long the GPU takes to draw each of the `ponds` in turn in front of the scene, at `width` ×
-/// `height` pixels, waiting for every frame to be finished: to measure the cost of the title
-/// screen. Returns the time of every frame, the first one, which prepares the pipelines, included.
+/// How long the GPU takes to draw each of the `frames` in turn, a scene with the title screen's
+/// pond in front of it if there is one, at `width` × `height` pixels, waiting for every frame to be
+/// finished: to measure the cost of the game's animations, such as the petals of a chain, or of
+/// the title screen. Returns the time of every frame, the first one, which prepares the pipelines,
+/// included.
 ///
 /// # Errors
 ///
 /// See [`Error`].
 #[cfg(not(target_arch = "wasm32"))]
-pub fn time_ponds(
-    scene: &Scene,
-    ponds: &[PondView],
+pub fn time_frames<'a>(
+    frames: impl IntoIterator<Item = (&'a Scene, Option<&'a PondView>)>,
     width: u32,
     height: u32,
 ) -> Result<Vec<Duration>, Error> {
     let (mut painter, target) = offscreen((&crate::bundled::Bundled, crate::rig::catalogue), width, height)?;
     let view = target.create_view(&wgpu::TextureViewDescriptor::default());
-    let mut times = Vec::with_capacity(ponds.len());
-    for pond in ponds {
+    let mut times = Vec::new();
+    for (scene, pond) in frames {
         let start = std::time::Instant::now();
-        painter.paint(scene, Some(pond), (None, None, None), &view, width, height);
-        let _ = painter.device.poll(wgpu::PollType::Wait { submission_index: None, timeout: None });
-        times.push(start.elapsed());
-    }
-    Ok(times)
-}
-
-/// How long the GPU takes to draw each of the `scenes` in turn, at `width` × `height` pixels,
-/// waiting for every frame to be finished: to measure the cost of the game's animations, such as
-/// the petals of a chain. Returns the time of every frame, the first one, which prepares the
-/// pipelines, included.
-///
-/// # Errors
-///
-/// See [`Error`].
-#[cfg(not(target_arch = "wasm32"))]
-pub fn time_scenes(scenes: &[Scene], width: u32, height: u32) -> Result<Vec<Duration>, Error> {
-    let (mut painter, target) = offscreen((&crate::bundled::Bundled, crate::rig::catalogue), width, height)?;
-    let view = target.create_view(&wgpu::TextureViewDescriptor::default());
-    let mut times = Vec::with_capacity(scenes.len());
-    for scene in scenes {
-        let start = std::time::Instant::now();
-        painter.paint(scene, None, (None, None, None), &view, width, height);
+        painter.paint(scene, pond, (None, None, None), &view, width, height);
         let _ = painter.device.poll(wgpu::PollType::Wait { submission_index: None, timeout: None });
         times.push(start.elapsed());
     }
@@ -385,17 +333,12 @@ fn offscreen<G: crate::painting::Gallery<Error = Error>>(
     if let Some(error) = broken {
         return Err(error);
     }
-    let target = painter.device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("snapshot"),
-        size: wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
+    let target = painter.device.create_texture(&texture_2d(
+        "snapshot",
+        (width, height),
         format,
-        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-        view_formats: &[],
-        texture_binding_view_dimension: None,
-    });
+        wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+    ));
     Ok((painter, target))
 }
 
@@ -490,49 +433,18 @@ impl Painter {
         let white = upload(&device, &queue, &Image { width: 1, height: 1, pixels: vec![255; 4] }, "colour");
         let tone = image_group(&device, &layout, &sampler, &white, "colour");
 
-        let shader = device.create_shader_module(wgpu::include_wgsl!("shader.wgsl"));
-        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("sprite"),
-            bind_group_layouts: &[Some(&layout)],
-            immediate_size: 0,
-        });
         let attributes = wgpu::vertex_attr_array![
             0 => Float32x2, 1 => Float32x2, 2 => Float32x2, 3 => Float32x2, 4 => Float32x2, 5 => Float32x4,
             6 => Float32
         ];
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("sprite"),
-            layout: Some(&pipeline_layout),
-            vertex: wgpu::VertexState {
-                module: &shader,
-                entry_point: Some("vertex_main"),
-                compilation_options: wgpu::PipelineCompilationOptions::default(),
-                buffers: &[Some(wgpu::VertexBufferLayout {
-                    array_stride: Instance::SIZE as u64,
-                    step_mode: wgpu::VertexStepMode::Instance,
-                    attributes: &attributes,
-                })],
-            },
-            fragment: Some(wgpu::FragmentState {
-                module: &shader,
-                entry_point: Some("fragment_main"),
-                compilation_options: wgpu::PipelineCompilationOptions::default(),
-                targets: &[Some(wgpu::ColorTargetState {
-                    format,
-                    blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
-            }),
-            primitive: wgpu::PrimitiveState {
-                topology: wgpu::PrimitiveTopology::TriangleStrip,
-                ..Default::default()
-            },
-            depth_stencil: None,
-            multisample: wgpu::MultisampleState::default(),
-            multiview_mask: None,
-            cache: None,
-        });
-        let instances = instance_buffer(&device, INITIAL_INSTANCES, Instance::SIZE);
+        let pipeline = pipeline(
+            &device,
+            (&layout, format),
+            ("sprite", wgpu::include_wgsl!("shader.wgsl")),
+            &[Some(per_instance(Instance::SIZE, &attributes))],
+            wgpu::PrimitiveTopology::TriangleStrip,
+        );
+        let instances = instance_buffer(&device, INITIAL_BYTES, 1);
         let petals = Petals::new(&device, &queue, &layout, (format, rigs));
         let ornaments = Ornaments::new(&device, &layout, format);
         let prints = Prints::new(&device, &queue, &layout, format);
@@ -548,11 +460,13 @@ impl Painter {
             backdrops: Backdrops::default(),
             instances,
             bytes: Vec::new(),
+            segments: Default::default(),
             petals,
             ornaments,
             prints,
             figures,
             rigs,
+            frame: Frame::default(),
         }
     }
 
@@ -577,7 +491,8 @@ impl Painter {
         height: u32,
     ) {
         let layout = Layout::new(width, height);
-        let frame = Frame::with_pond(scene, &layout, &self.backdrops, pond, scrolls, self.rigs);
+        let mut frame = core::mem::take(&mut self.frame);
+        frame.refill(scene, &layout, &self.backdrops, pond, scrolls, self.rigs);
         self.upload_instances(&frame);
         let mut encoder = self.device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
         {
@@ -597,21 +512,26 @@ impl Painter {
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
+            // A batch drawn like the one before sets again neither the pipeline, nor the
+            // buffers, nor the image, nor the clip: in the browser every call crosses into
+            // JavaScript.
+            let mut bound = Bound::default();
             for batch in &frame.batches {
-                match batch.clip {
+                let scissor = match batch.clip {
                     Some(clip) => {
                         let (x, y) = (clamp(clip.x, width), clamp(clip.y, height));
                         let right = clamp(clip.x + clip.width, width);
                         let bottom = clamp(clip.y + clip.height, height);
-                        pass.set_scissor_rect(
-                            x,
-                            y,
-                            right.saturating_sub(x).max(1),
-                            bottom.saturating_sub(y).max(1),
-                        );
+                        [x, y, right.saturating_sub(x).max(1), bottom.saturating_sub(y).max(1)]
                     }
-                    None => pass.set_scissor_rect(0, 0, width, height),
+                    None => [0, 0, width, height],
+                };
+                if bound.scissor != Some(scissor) {
+                    let [x, y, w, h] = scissor;
+                    pass.set_scissor_rect(x, y, w, h);
+                    bound.scissor = Some(scissor);
                 }
+                let instances = batch.instances.clone();
                 match batch.draw {
                     Draw::Sprites(texture) => {
                         let group = match texture {
@@ -622,149 +542,115 @@ impl Painter {
                                 None => continue,
                             },
                         };
-                        pass.set_pipeline(&self.pipeline);
-                        pass.set_vertex_buffer(0, self.instances.slice(..));
-                        pass.set_bind_group(0, group, &[]);
-                        pass.draw(0..4, batch.instances.clone());
+                        if bound.switch(Pipe::Sprites) {
+                            pass.set_pipeline(&self.pipeline);
+                            pass.set_vertex_buffer(0, self.segment(Segment::Sprites));
+                        }
+                        bound.image(&mut pass, group);
+                        pass.draw(0..4, instances);
                     }
-                    Draw::Petals(form) => self.petals.draw(&mut pass, form.index(), batch.instances.clone()),
+                    Draw::Petals(form) => {
+                        let buffer = self.segment(Segment::Petals);
+                        self.petals.draw(&mut pass, &mut bound, (buffer, form.index()), instances);
+                    }
                     Draw::Ink(stroke) => {
                         let shape = self.petals.strokes + stroke.index();
-                        self.petals.draw(&mut pass, shape, batch.instances.clone());
+                        let buffer = self.segment(Segment::Petals);
+                        self.petals.draw(&mut pass, &mut bound, (buffer, shape), instances);
                     }
                     Draw::Ornaments => {
-                        pass.set_pipeline(&self.ornaments.pipeline);
-                        pass.set_vertex_buffer(0, self.ornaments.instances.slice(..));
-                        pass.set_bind_group(0, &self.petals.brush, &[]);
-                        pass.draw(0..4, batch.instances.clone());
+                        if bound.switch(Pipe::Ornaments) {
+                            pass.set_pipeline(&self.ornaments.pipeline);
+                            pass.set_vertex_buffer(0, self.segment(Segment::Ornaments));
+                        }
+                        bound.image(&mut pass, &self.petals.brush);
+                        pass.draw(0..4, instances);
                     }
                     Draw::Letter(glyph) => {
                         let prints = &self.prints;
-                        pass.set_pipeline(&prints.pipeline);
-                        pass.set_vertex_buffer(0, prints.vertices.slice(..));
-                        pass.set_vertex_buffer(1, prints.instances.slice(..));
-                        pass.set_index_buffer(prints.indices.slice(..), wgpu::IndexFormat::Uint32);
-                        pass.set_bind_group(0, &self.petals.brush, &[]);
-                        pass.draw_indexed(prints.ranges[glyph].clone(), 0, batch.instances.clone());
+                        if bound.switch(Pipe::Letters) {
+                            pass.set_pipeline(&prints.pipeline);
+                            pass.set_vertex_buffer(0, prints.vertices.slice(..));
+                            pass.set_vertex_buffer(1, self.segment(Segment::Prints));
+                            pass.set_index_buffer(prints.indices.slice(..), wgpu::IndexFormat::Uint32);
+                        }
+                        bound.image(&mut pass, &self.petals.brush);
+                        pass.draw_indexed(prints.ranges[glyph].clone(), 0, instances);
                     }
                     Draw::Figures => {
-                        pass.set_pipeline(&self.figures.pipeline);
-                        pass.set_vertex_buffer(0, self.figures.instances.slice(..));
-                        pass.set_bind_group(0, &self.petals.brush, &[]);
-                        pass.draw(0..4, batch.instances.clone());
+                        if bound.switch(Pipe::Figures) {
+                            pass.set_pipeline(&self.figures.pipeline);
+                            pass.set_vertex_buffer(0, self.segment(Segment::Figures));
+                        }
+                        bound.image(&mut pass, &self.petals.brush);
+                        pass.draw(0..4, instances);
                     }
                 }
             }
         }
         self.queue.submit([encoder.finish()]);
+        self.frame = frame;
     }
 
+    /// Writes the instances of every pipeline one after the other and sends them to the GPU in a
+    /// single copy: each copy costs the same however small it is. Every kind of instance is a
+    /// whole number of floats, so each list starts four bytes apart, as vertex buffers must.
     fn upload_instances(&mut self, frame: &Frame) {
-        self.bytes.clear();
-        for instance in &frame.instances {
-            instance.write(&mut self.bytes);
+        let bytes = &mut self.bytes;
+        bytes.clear();
+        let mut ends = [0; 5];
+        frame.instances.iter().for_each(|instance| instance.write(bytes));
+        ends[Segment::Sprites as usize] = bytes.len();
+        frame.petals.iter().for_each(|petal| petal.write(bytes));
+        ends[Segment::Petals as usize] = bytes.len();
+        frame.ornaments.iter().for_each(|ornament| ornament.write(bytes));
+        ends[Segment::Ornaments as usize] = bytes.len();
+        frame.prints.iter().for_each(|print| print.write(bytes));
+        ends[Segment::Prints as usize] = bytes.len();
+        frame.figures.iter().for_each(|figure| figure.write(bytes));
+        ends[Segment::Figures as usize] = bytes.len();
+        let mut start = 0;
+        self.segments = ends.map(|end| {
+            let segment = start as u64..end as u64;
+            start = end;
+            segment
+        });
+        if bytes.len() as u64 > self.instances.size() {
+            self.instances = instance_buffer(&self.device, bytes.len().next_power_of_two(), 1);
         }
-        let needed = frame.instances.len();
-        if (needed * Instance::SIZE) as u64 > self.instances.size() {
-            self.instances = instance_buffer(&self.device, needed.next_power_of_two(), Instance::SIZE);
-        }
-        self.queue.write_buffer(&self.instances, 0, &self.bytes);
-
-        let petals = &mut self.petals;
-        petals.bytes.clear();
-        for petal in &frame.petals {
-            petal.write(&mut petals.bytes);
-        }
-        let needed = frame.petals.len();
-        if (needed * Petal::SIZE) as u64 > petals.instances.size() {
-            petals.instances = instance_buffer(&self.device, needed.next_power_of_two(), Petal::SIZE);
-        }
-        self.queue.write_buffer(&petals.instances, 0, &petals.bytes);
-
-        let ornaments = &mut self.ornaments;
-        ornaments.bytes.clear();
-        for ornament in &frame.ornaments {
-            ornament.write(&mut ornaments.bytes);
-        }
-        let needed = frame.ornaments.len();
-        if (needed * Ornament::SIZE) as u64 > ornaments.instances.size() {
-            ornaments.instances = instance_buffer(&self.device, needed.next_power_of_two(), Ornament::SIZE);
-        }
-        self.queue.write_buffer(&ornaments.instances, 0, &ornaments.bytes);
-
-        let prints = &mut self.prints;
-        prints.bytes.clear();
-        for print in &frame.prints {
-            print.write(&mut prints.bytes);
-        }
-        let needed = frame.prints.len();
-        if (needed * Print::SIZE) as u64 > prints.instances.size() {
-            prints.instances = instance_buffer(&self.device, needed.next_power_of_two(), Print::SIZE);
-        }
-        self.queue.write_buffer(&prints.instances, 0, &prints.bytes);
-
-        let figures = &mut self.figures;
-        figures.bytes.clear();
-        for figure in &frame.figures {
-            figure.write(&mut figures.bytes);
-        }
-        let needed = frame.figures.len();
-        if (needed * Figure::SIZE) as u64 > figures.instances.size() {
-            figures.instances = instance_buffer(&self.device, needed.next_power_of_two(), Figure::SIZE);
-        }
-        self.queue.write_buffer(&figures.instances, 0, &figures.bytes);
+        self.queue.write_buffer(&self.instances, 0, bytes);
     }
+
+    /// The instances of the pipeline `segment` in the buffer.
+    fn segment(&self, segment: Segment) -> wgpu::BufferSlice<'_> {
+        self.instances.slice(self.segments[segment as usize].clone())
+    }
+}
+
+/// The lists of instances in the buffer of the instances, in order.
+#[derive(Clone, Copy, Debug)]
+enum Segment {
+    Sprites,
+    Petals,
+    Ornaments,
+    Prints,
+    Figures,
 }
 
 impl Figures {
     fn new(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, format: wgpu::TextureFormat) -> Self {
-        let shader = device.create_shader_module(wgpu::include_wgsl!("pond.wgsl"));
-        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("pond"),
-            bind_group_layouts: &[Some(layout)],
-            immediate_size: 0,
-        });
         let attributes = wgpu::vertex_attr_array![
             0 => Float32x2, 1 => Float32x2, 2 => Float32x2, 3 => Float32x2, 4 => Float32x2,
             5 => Float32x4, 6 => Float32x4, 7 => Float32x4, 8 => Uint32
         ];
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("pond"),
-            layout: Some(&pipeline_layout),
-            vertex: wgpu::VertexState {
-                module: &shader,
-                entry_point: Some("vertex_main"),
-                compilation_options: wgpu::PipelineCompilationOptions::default(),
-                buffers: &[Some(wgpu::VertexBufferLayout {
-                    array_stride: Figure::SIZE as u64,
-                    step_mode: wgpu::VertexStepMode::Instance,
-                    attributes: &attributes,
-                })],
-            },
-            fragment: Some(wgpu::FragmentState {
-                module: &shader,
-                entry_point: Some("fragment_main"),
-                compilation_options: wgpu::PipelineCompilationOptions::default(),
-                targets: &[Some(wgpu::ColorTargetState {
-                    format,
-                    blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
-            }),
-            primitive: wgpu::PrimitiveState {
-                topology: wgpu::PrimitiveTopology::TriangleStrip,
-                ..Default::default()
-            },
-            depth_stencil: None,
-            multisample: wgpu::MultisampleState::default(),
-            multiview_mask: None,
-            cache: None,
-        });
-        Self {
-            pipeline,
-            instances: instance_buffer(device, INITIAL_FIGURES, Figure::SIZE),
-            bytes: Vec::new(),
-        }
+        let pipeline = pipeline(
+            device,
+            (layout, format),
+            ("pond", wgpu::include_wgsl!("pond.wgsl")),
+            &[Some(per_instance(Figure::SIZE, &attributes))],
+            wgpu::PrimitiveTopology::TriangleStrip,
+        );
+        Self { pipeline }
     }
 }
 
@@ -784,123 +670,95 @@ impl Prints {
         let indices: Vec<u8> = letters.indices.iter().flat_map(|index| index.to_le_bytes()).collect();
         let indices = filled_buffer(device, queue, "letter indices", &indices, wgpu::BufferUsages::INDEX);
 
-        let shader = device.create_shader_module(wgpu::include_wgsl!("glyph.wgsl"));
-        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("letters"),
-            bind_group_layouts: &[Some(layout)],
-            immediate_size: 0,
-        });
         let vertex_attributes = wgpu::vertex_attr_array![0 => Float32x2, 1 => Float32x2, 2 => Float32];
         let print_attributes = wgpu::vertex_attr_array![
             3 => Float32x2, 4 => Float32x2, 5 => Float32x2, 6 => Float32x4, 7 => Float32x3
         ];
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("letters"),
-            layout: Some(&pipeline_layout),
-            vertex: wgpu::VertexState {
-                module: &shader,
-                entry_point: Some("vertex_main"),
-                compilation_options: wgpu::PipelineCompilationOptions::default(),
-                buffers: &[
-                    Some(wgpu::VertexBufferLayout {
-                        array_stride: GlyphVertex::SIZE as u64,
-                        step_mode: wgpu::VertexStepMode::Vertex,
-                        attributes: &vertex_attributes,
-                    }),
-                    Some(wgpu::VertexBufferLayout {
-                        array_stride: Print::SIZE as u64,
-                        step_mode: wgpu::VertexStepMode::Instance,
-                        attributes: &print_attributes,
-                    }),
-                ],
-            },
-            fragment: Some(wgpu::FragmentState {
-                module: &shader,
-                entry_point: Some("fragment_main"),
-                compilation_options: wgpu::PipelineCompilationOptions::default(),
-                targets: &[Some(wgpu::ColorTargetState {
-                    format,
-                    blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
-            }),
-            primitive: wgpu::PrimitiveState::default(),
-            depth_stencil: None,
-            multisample: wgpu::MultisampleState::default(),
-            multiview_mask: None,
-            cache: None,
-        });
-        Self {
-            pipeline,
-            vertices,
-            indices,
-            ranges: letters.ranges,
-            instances: instance_buffer(device, INITIAL_PRINTS, Print::SIZE),
-            bytes: Vec::new(),
-        }
+        let pipeline = pipeline(
+            device,
+            (layout, format),
+            ("letters", wgpu::include_wgsl!("glyph.wgsl")),
+            &[
+                Some(per_vertex(GlyphVertex::SIZE, &vertex_attributes)),
+                Some(per_instance(Print::SIZE, &print_attributes)),
+            ],
+            wgpu::PrimitiveTopology::TriangleList,
+        );
+        Self { pipeline, vertices, indices, ranges: letters.ranges }
     }
 }
 
 impl Ornaments {
     fn new(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, format: wgpu::TextureFormat) -> Self {
-        let shader = device.create_shader_module(wgpu::include_wgsl!("mount.wgsl"));
-        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("ornaments"),
-            bind_group_layouts: &[Some(layout)],
-            immediate_size: 0,
-        });
         let attributes = wgpu::vertex_attr_array![
             0 => Float32x2, 1 => Float32x2, 2 => Float32x2, 3 => Float32x2,
             4 => Float32x4, 5 => Float32x4, 6 => Float32x4, 7 => Float32x4, 8 => Float32x2
         ];
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("ornaments"),
-            layout: Some(&pipeline_layout),
-            vertex: wgpu::VertexState {
-                module: &shader,
-                entry_point: Some("vertex_main"),
-                compilation_options: wgpu::PipelineCompilationOptions::default(),
-                buffers: &[Some(wgpu::VertexBufferLayout {
-                    array_stride: Ornament::SIZE as u64,
-                    step_mode: wgpu::VertexStepMode::Instance,
-                    attributes: &attributes,
-                })],
-            },
-            fragment: Some(wgpu::FragmentState {
-                module: &shader,
-                entry_point: Some("fragment_main"),
-                compilation_options: wgpu::PipelineCompilationOptions::default(),
-                targets: &[Some(wgpu::ColorTargetState {
-                    format,
-                    blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
-            }),
-            primitive: wgpu::PrimitiveState {
-                topology: wgpu::PrimitiveTopology::TriangleStrip,
-                ..Default::default()
-            },
-            depth_stencil: None,
-            multisample: wgpu::MultisampleState::default(),
-            multiview_mask: None,
-            cache: None,
-        });
-        Self {
-            pipeline,
-            instances: instance_buffer(device, INITIAL_ORNAMENTS, Ornament::SIZE),
-            bytes: Vec::new(),
+        let pipeline = pipeline(
+            device,
+            (layout, format),
+            ("ornaments", wgpu::include_wgsl!("mount.wgsl")),
+            &[Some(per_instance(Ornament::SIZE, &attributes))],
+            wgpu::PrimitiveTopology::TriangleStrip,
+        );
+        Self { pipeline }
+    }
+}
+
+/// A pipeline with its vertex and index buffers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Pipe {
+    Sprites,
+    Petals,
+    Ornaments,
+    Letters,
+    Figures,
+}
+
+/// What a render pass has bound: the pipeline with its buffers, the image of group 0 and the clip.
+/// Every pipeline reads group 0 with the same layout, so the image stays bound when the pipeline
+/// changes.
+#[derive(Debug, Default)]
+struct Bound<'a> {
+    pipe: Option<Pipe>,
+    image: Option<&'a wgpu::BindGroup>,
+    scissor: Option<[u32; 4]>,
+}
+
+impl<'a> Bound<'a> {
+    /// Whether `pipe` must be set: true if another one is bound.
+    fn switch(&mut self, pipe: Pipe) -> bool {
+        let changed = self.pipe != Some(pipe);
+        self.pipe = Some(pipe);
+        changed
+    }
+
+    /// Binds `image` as group 0, if it is not bound already.
+    fn image(&mut self, pass: &mut wgpu::RenderPass<'_>, image: &'a wgpu::BindGroup) {
+        if !self.image.is_some_and(|bound| core::ptr::eq(bound, image)) {
+            pass.set_bind_group(0, image, &[]);
+            self.image = Some(image);
         }
     }
 }
 
 impl Petals {
-    /// Draws the instances `instances` with shape number `shape` of the buffer.
-    fn draw(&self, pass: &mut wgpu::RenderPass<'_>, shape: usize, instances: core::ops::Range<u32>) {
-        pass.set_pipeline(&self.pipeline);
-        pass.set_vertex_buffer(0, self.vertices.slice(..));
-        pass.set_vertex_buffer(1, self.instances.slice(..));
-        pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint16);
-        pass.set_bind_group(0, &self.brush, &[]);
+    /// Draws the instances `instances` with shape number `shape` of the buffer, setting only what
+    /// the pass does not have bound yet.
+    fn draw<'a>(
+        &'a self,
+        pass: &mut wgpu::RenderPass<'_>,
+        bound: &mut Bound<'a>,
+        (buffer, shape): (wgpu::BufferSlice<'_>, usize),
+        instances: core::ops::Range<u32>,
+    ) {
+        if bound.switch(Pipe::Petals) {
+            pass.set_pipeline(&self.pipeline);
+            pass.set_vertex_buffer(0, self.vertices.slice(..));
+            pass.set_vertex_buffer(1, buffer);
+            pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint16);
+        }
+        bound.image(pass, &self.brush);
         pass.draw_indexed(self.shapes[shape].clone(), 0, instances);
     }
 
@@ -925,64 +783,84 @@ impl Petals {
 
         let brush = brush_group(device, queue, layout);
 
-        let shader = device.create_shader_module(wgpu::include_wgsl!("petal.wgsl"));
-        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("petals"),
-            bind_group_layouts: &[Some(layout)],
-            immediate_size: 0,
-        });
         let vertex_attributes = wgpu::vertex_attr_array![0 => Float32x2, 1 => Float32x2];
         let petal_attributes = wgpu::vertex_attr_array![
             2 => Float32x2, 3 => Float32x2, 4 => Float32x2, 5 => Float32x2, 6 => Float32x2,
             7 => Float32x4, 8 => Float32x4, 9 => Float32x4, 10 => Float32x3, 11 => Float32x2,
             12 => Float32
         ];
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("petals"),
-            layout: Some(&pipeline_layout),
-            vertex: wgpu::VertexState {
-                module: &shader,
-                entry_point: Some("vertex_main"),
-                compilation_options: wgpu::PipelineCompilationOptions::default(),
-                buffers: &[
-                    Some(wgpu::VertexBufferLayout {
-                        array_stride: Vertex::SIZE as u64,
-                        step_mode: wgpu::VertexStepMode::Vertex,
-                        attributes: &vertex_attributes,
-                    }),
-                    Some(wgpu::VertexBufferLayout {
-                        array_stride: Petal::SIZE as u64,
-                        step_mode: wgpu::VertexStepMode::Instance,
-                        attributes: &petal_attributes,
-                    }),
-                ],
-            },
-            fragment: Some(wgpu::FragmentState {
-                module: &shader,
-                entry_point: Some("fragment_main"),
-                compilation_options: wgpu::PipelineCompilationOptions::default(),
-                targets: &[Some(wgpu::ColorTargetState {
-                    format,
-                    blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
-            }),
-            primitive: wgpu::PrimitiveState::default(),
-            depth_stencil: None,
-            multisample: wgpu::MultisampleState::default(),
-            multiview_mask: None,
-            cache: None,
-        });
-        Self {
-            pipeline,
-            brush,
-            vertices,
-            indices,
-            shapes: library.ranges,
-            strokes,
-            instances: instance_buffer(device, INITIAL_PETALS, Petal::SIZE),
-            bytes: Vec::new(),
-        }
+        let pipeline = pipeline(
+            device,
+            (layout, format),
+            ("petals", wgpu::include_wgsl!("petal.wgsl")),
+            &[
+                Some(per_vertex(Vertex::SIZE, &vertex_attributes)),
+                Some(per_instance(Petal::SIZE, &petal_attributes)),
+            ],
+            wgpu::PrimitiveTopology::TriangleList,
+        );
+        Self { pipeline, brush, vertices, indices, shapes: library.ranges, strokes }
+    }
+}
+
+/// A pipeline of the painter: it reads an image and its sampler as group 0, with `layout`, and
+/// draws in `format` with premultiplied alpha. The shader's `vertex_main` reads the vertex buffers
+/// `buffers`, its `fragment_main` gives the colour.
+fn pipeline(
+    device: &wgpu::Device,
+    (layout, format): (&wgpu::BindGroupLayout, wgpu::TextureFormat),
+    (label, shader): (&str, wgpu::ShaderModuleDescriptor<'_>),
+    buffers: &[Option<wgpu::VertexBufferLayout<'_>>],
+    topology: wgpu::PrimitiveTopology,
+) -> wgpu::RenderPipeline {
+    let shader = device.create_shader_module(shader);
+    let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        label: Some(label),
+        bind_group_layouts: &[Some(layout)],
+        immediate_size: 0,
+    });
+    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some(label),
+        layout: Some(&pipeline_layout),
+        vertex: wgpu::VertexState {
+            module: &shader,
+            entry_point: Some("vertex_main"),
+            compilation_options: wgpu::PipelineCompilationOptions::default(),
+            buffers,
+        },
+        fragment: Some(wgpu::FragmentState {
+            module: &shader,
+            entry_point: Some("fragment_main"),
+            compilation_options: wgpu::PipelineCompilationOptions::default(),
+            targets: &[Some(wgpu::ColorTargetState {
+                format,
+                blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
+                write_mask: wgpu::ColorWrites::ALL,
+            })],
+        }),
+        primitive: wgpu::PrimitiveState { topology, ..Default::default() },
+        depth_stencil: None,
+        multisample: wgpu::MultisampleState::default(),
+        multiview_mask: None,
+        cache: None,
+    })
+}
+
+/// A vertex buffer read once per vertex, `stride` bytes apart.
+fn per_vertex(stride: usize, attributes: &[wgpu::VertexAttribute]) -> wgpu::VertexBufferLayout<'_> {
+    wgpu::VertexBufferLayout {
+        array_stride: stride as u64,
+        step_mode: wgpu::VertexStepMode::Vertex,
+        attributes,
+    }
+}
+
+/// A vertex buffer read once per instance, `stride` bytes apart.
+fn per_instance(stride: usize, attributes: &[wgpu::VertexAttribute]) -> wgpu::VertexBufferLayout<'_> {
+    wgpu::VertexBufferLayout {
+        array_stride: stride as u64,
+        step_mode: wgpu::VertexStepMode::Instance,
+        attributes,
     }
 }
 
@@ -995,15 +873,13 @@ fn brush_group(
     let levels = brush::texture();
     let side = u32::try_from(brush::SIZE).unwrap_or(1);
     let texture = device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("brush strokes"),
-        size: wgpu::Extent3d { width: side, height: side, depth_or_array_layers: 1 },
         mip_level_count: u32::try_from(levels.len()).unwrap_or(1),
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format: wgpu::TextureFormat::R8Unorm,
-        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-        view_formats: &[],
-        texture_binding_view_dimension: None,
+        ..texture_2d(
+            "brush strokes",
+            (side, side),
+            wgpu::TextureFormat::R8Unorm,
+            wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        )
     });
     for (level, pixels) in (0_u32..).zip(&levels) {
         let side = (side >> level).max(1);
@@ -1037,6 +913,26 @@ fn brush_group(
             wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&sampler) },
         ],
     })
+}
+
+/// A two-dimensional texture of `width` × `height` pixels, with one sample and one level.
+fn texture_2d(
+    label: &str,
+    (width, height): (u32, u32),
+    format: wgpu::TextureFormat,
+    usage: wgpu::TextureUsages,
+) -> wgpu::TextureDescriptor<'_> {
+    wgpu::TextureDescriptor {
+        label: Some(label),
+        size: wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format,
+        usage,
+        view_formats: &[],
+        texture_binding_view_dimension: None,
+    }
 }
 
 fn filled_buffer(
@@ -1092,23 +988,17 @@ fn image_group(
 }
 
 fn upload(device: &wgpu::Device, queue: &wgpu::Queue, image: &Image, label: &str) -> wgpu::TextureView {
-    let size = wgpu::Extent3d { width: image.width, height: image.height, depth_or_array_layers: 1 };
-    let texture = device.create_texture(&wgpu::TextureDescriptor {
-        label: Some(label),
-        size,
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format: wgpu::TextureFormat::Rgba8Unorm,
-        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-        view_formats: &[],
-        texture_binding_view_dimension: None,
-    });
+    let texture = device.create_texture(&texture_2d(
+        label,
+        (image.width, image.height),
+        wgpu::TextureFormat::Rgba8Unorm,
+        wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+    ));
     queue.write_texture(
         texture.as_image_copy(),
         &image.pixels,
         wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(4 * image.width), rows_per_image: None },
-        size,
+        texture.size(),
     );
     texture.create_view(&wgpu::TextureViewDescriptor::default())
 }
@@ -1123,20 +1013,14 @@ fn upload_bitmap(
     bitmap: web_sys::ImageBitmap,
     label: &str,
 ) -> wgpu::TextureView {
-    let size = wgpu::Extent3d { width: bitmap.width(), height: bitmap.height(), depth_or_array_layers: 1 };
-    let texture = device.create_texture(&wgpu::TextureDescriptor {
-        label: Some(label),
-        size,
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format: wgpu::TextureFormat::Rgba8Unorm,
-        usage: wgpu::TextureUsages::TEXTURE_BINDING
+    let texture = device.create_texture(&texture_2d(
+        label,
+        (bitmap.width(), bitmap.height()),
+        wgpu::TextureFormat::Rgba8Unorm,
+        wgpu::TextureUsages::TEXTURE_BINDING
             | wgpu::TextureUsages::COPY_DST
             | wgpu::TextureUsages::RENDER_ATTACHMENT,
-        view_formats: &[],
-        texture_binding_view_dimension: None,
-    });
+    ));
     queue.copy_external_image_to_texture(
         &wgpu::CopyExternalImageSourceInfo {
             source: wgpu::ExternalImageSource::ImageBitmap(bitmap),
@@ -1151,7 +1035,7 @@ fn upload_bitmap(
             color_space: wgpu::PredefinedColorSpace::Srgb,
             premultiplied_alpha: false,
         },
-        size,
+        texture.size(),
     );
     texture.create_view(&wgpu::TextureViewDescriptor::default())
 }

@@ -128,30 +128,34 @@ const CORD: Outline = Outline {
 };
 
 /// A cord along a curve: pieces that overlap halfway through their round ends, so the thread
-/// stays continuous. `curve` goes from 0 to 1; `pieces` is how many pieces.
-pub fn cord(curve: impl Fn(f32) -> [f32; 2], pieces: u16, width: f32, colour: [f32; 3]) -> Vec<Mark> {
+/// stays continuous. `curve` goes from 0 to 1; `pieces` is how many pieces. Every point of the
+/// curve is reached once, as the pieces come, without gathering them first.
+pub fn cord(
+    curve: impl Fn(f32) -> [f32; 2],
+    pieces: u16,
+    width: f32,
+    colour: [f32; 3],
+) -> impl Iterator<Item = Mark> {
     let pieces = pieces.max(1);
-    let points: Vec<[f32; 2]> = (0..=pieces).map(|step| curve(f32::from(step) / f32::from(pieces))).collect();
-    points
-        .windows(2)
-        .map(|pair| {
-            // The round ends take up a quarter on each side: the piece is twice as long as the step.
-            let [from, to] = [pair[0], pair[1]];
-            let half = [(to[0] - from[0]) / 2.0, (to[1] - from[1]) / 2.0];
-            Mark {
-                stroke: Stroke::Cord,
-                from: [from[0] - half[0], from[1] - half[1]],
-                to: [to[0] + half[0], to[1] + half[1]],
-                width,
-                dark: colour,
-                body: colour,
-                opacity: 1.0,
-                grain: CORD_GRAIN,
-                rim: 0.0,
-                seed: 0.0,
-            }
+    let point = move |step: u16| curve(f32::from(step) / f32::from(pieces));
+    (1..=pieces).scan(point(0), move |from, step| {
+        let to = point(step);
+        let from = core::mem::replace(from, to);
+        // The round ends take up a quarter on each side: the piece is twice as long as the step.
+        let half = [(to[0] - from[0]) / 2.0, (to[1] - from[1]) / 2.0];
+        Some(Mark {
+            stroke: Stroke::Cord,
+            from: [from[0] - half[0], from[1] - half[1]],
+            to: [to[0] + half[0], to[1] + half[1]],
+            width,
+            dark: colour,
+            body: colour,
+            opacity: 1.0,
+            grain: CORD_GRAIN,
+            rim: 0.0,
+            seed: 0.0,
         })
-        .collect()
+    })
 }
 
 /// How much the weave of the cord shows.

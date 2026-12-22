@@ -16,18 +16,19 @@ use hirahira_amiga_core::{
     BUTTONS_SEED, Fingerprint, REFERENCE_FINGERPRINT, SEED, TICKS, reference_buttons, seal,
 };
 use hirahira_core::{Buttons, Cell, Column, Event, Events, Game, Phase, Position, Row, Rules, VISIBLE_ROWS};
-use hirahira_garden::{Date, Season};
+use hirahira_garden::{Date, Rgb, Season};
 
 use crate::arguments::Arguments;
 use crate::assets;
 use crate::blitter::{self, Blit, Buffers, Cookie, Image, Source, Spot, Square, Surface};
-use crate::bloom::{self, Rgb};
+use crate::bloom;
 use crate::controls::{Controls, Frames, Joystick, Pace};
-use crate::copper::{self, Colour, Program};
+use crate::copper::{self, Program};
+use crate::copper::{Group, Words};
 use crate::debug::{self as overlay, Mode, Overlay, PARTS, Part as Cost, Sample, State};
-use crate::display::{self, CHANNELS, Chains, Display, PAIR, PETALS, Palette};
-use crate::field::{self, CELL_WORDS, COLUMNS, GAME_CELLS, SIDE, Stack, Tile, Wind};
-use crate::formats::{Banks, FIXED, Metrics, Painting, Sheet};
+use crate::display::{self, CHANNELS, Chains, Display, PAIR, PETALS, Palette, Recolour};
+use crate::field::{self, CELL_PIXELS, CELL_WORDS, COLUMNS, GAME_CELLS, SIDE, Stack, Wind};
+use crate::formats::{Banks, Cells, FIXED, Metrics, Painting, Sheet};
 use crate::fubuki::{self, Fubuki, Veil};
 use crate::game::cascade::Cascade;
 use crate::loader::Loader;
@@ -35,11 +36,12 @@ use crate::look::{
     self, CELL_HEIGHT, CELL_WIDTH, DIGIT_HEIGHT, EMA_CHANGING, FIELD, Frame, LABEL, Look, Placed, SCORE,
     Sprite, Sprites,
 };
+use crate::packed::{PALETTE, PackedCell};
 use crate::paula;
 use crate::petals::{self, Kind, Petals};
 use crate::planar;
 use crate::question::{self, Question};
-use crate::service::{self, Machine, Pieces as ServicePieces, Tablet};
+use crate::service::{self, Band, Machine, Pieces as ServicePieces, Tablet};
 use crate::sprites::{
     self as sprite, BANK, Bank, Chain, Content, Distances, IMAGE_BYTES, IMAGE_WORDS, Indexed, Origin,
     Placement, SPARE, Shape, Shown, Strip, Write, fill_image, image_word, single_colours, visible,
@@ -58,8 +60,10 @@ const RETURN_OK: i32 = 0;
 const RETURN_ERROR: i32 = 10;
 const RETURN_FAIL: i32 = 20;
 
-/// The stack needed, in bytes: it is asked for with `Stack` before launching the game.
-const STACK: u32 = 16 * 1024;
+/// The stack needed, in bytes: it is asked for with `Stack` before launching the game. The game
+/// uses at most about 8 KB, with the system's calls (`stack used` in the report); the rest is
+/// margin.
+const STACK: u32 = 12 * 1024;
 
 /// The frames of the season change: the painting fades out, changes, fades back in.
 const FADE_FRAMES: u32 = 8;
@@ -130,33 +134,10 @@ const SCREEN_WORDS: usize = SCREEN / 16;
 const UNPACK_BUFFER: usize = SCREEN * display::HEIGHT as usize * blitter::DEPTH / 8;
 const _: () = assert!(UNPACK_BUFFER >= 3 * 65_536);
 
-/// The part of the painting that the game reads again, to put it back when what covers it goes
-/// away: in chunky under the card of the question before quitting. The rest of the painting lives
-/// only in the planes; the service ema keeps its own ([`OpenTablet`]).
-struct Under;
-
-impl Under {
-    const QUESTION: usize = 0;
-    const SIZE: usize = Self::QUESTION + question::WIDTH * question::HEIGHT;
-
-    /// Keeps in `under` what row `row` of the chunky painting has under the card, and in the
-    /// service ema, if it is open, what its planes have under it.
-    fn keep(
-        under: &mut [u8],
-        row: usize,
-        pixels: &[u8],
-        (tablet, planes): (Option<&mut OpenTablet>, &Planes),
-    ) {
-        let ((x, y), width) = (question::CORNER, question::WIDTH);
-        if (y..y + question::HEIGHT).contains(&row) {
-            let at = Self::QUESTION + (row - y) * width;
-            under[at..at + width].copy_from_slice(&pixels[x..x + width]);
-        }
-        if let Some(open) = tablet {
-            open.get().keep(row, planes);
-        }
-    }
-}
+/// The painting under the card of the question before quitting, as its planes have it, kept only
+/// while the card is shown or going away ([`World::show_question`]): the painting lives only in
+/// the planes, and the service ema keeps its own ([`OpenTablet`]).
+const UNDER_CARD: usize = question::WIDTH / 8 * display::DEPTH as usize * question::HEIGHT;
 
 /// The bytes of the painting under the service ema: its six planes, row by row.
 const UNDER_TABLET: usize = service::WORDS * 2 * display::DEPTH as usize * service::HEIGHT;
@@ -167,40 +148,38 @@ struct Open {
     under: [u8; UNDER_TABLET],
     /// None in the cleared memory, until they are read.
     pieces: Option<ServicePieces<'static>>,
-    /// What a band of rows costs at most, of late, in EClock ticks ([`World::tablet_step`]).
-    band: u32,
+    /// What a band of rows costs, in EClock ticks ([`World::tablet_step`]).
+    band: Band,
 }
 
-/// The memory of the service ema, taken when D opens it and given back when it closes: the
-/// tablet, and apart the words of `service.hhe`, which its pieces point into. Closed, the tablet
-/// costs no memory.
+/// The memory of the service ema, taken when D opens it and given back when it closes. Its pieces
+/// point into the words of `service.hhe`, which the loader keeps ([`Loader::words`]).
 struct OpenTablet {
     open: *mut Open,
-    words: Ptr,
 }
 
 impl OpenTablet {
     #[allow(clippy::cast_possible_truncation, reason = "about 30 KB")]
     const SIZE: u32 = core::mem::size_of::<Open>() as u32;
 
-    /// Cleared memory: a closed tablet ([`Tablet`]), zeros under it, no pieces; and the words read
-    /// from `HiraHira.dat` with `loader`. None if the memory or the words are missing.
+    /// Cleared memory: a closed tablet ([`Tablet`]), zeros under it, and the pieces of `words`.
+    /// None if the memory is missing or the words are not those of the tablet.
     #[allow(clippy::cast_ptr_alignment, reason = "AllocMem aligns to 8 bytes")]
-    fn new(loader: &Loader) -> Option<Self> {
+    fn new(words: &'static [u8]) -> Option<Self> {
         let open = exec::alloc_mem(Self::SIZE, exec::MEMF_PUBLIC | exec::MEMF_CLEAR).cast::<Open>();
-        let words = exec::alloc_mem(assets::SERVICE_BYTES, exec::MEMF_PUBLIC);
-        let mut tablet = Self { open, words };
-        if open.is_null() || words.is_null() {
-            return None;
-        }
-        // SAFETY: allocated above, SERVICE_BYTES long, ours until `drop`; written only here.
-        let words: &'static mut [u8] =
-            unsafe { core::slice::from_raw_parts_mut(words, assets::SERVICE_BYTES as usize) };
-        if !loader.read_at(assets::SERVICE_OFFSET, words) {
+        let mut tablet = Self { open };
+        if open.is_null() {
             return None;
         }
         let pieces = tablet.get().pieces.insert(ServicePieces::new(words));
         pieces.read().then_some(tablet)
+    }
+
+    /// Keeps row `row` of the screen from `planes` under the tablet `tablet`, if it is open.
+    fn keep(tablet: Option<&mut Self>, row: usize, planes: &Planes) {
+        if let Some(open) = tablet {
+            open.get().keep(row, planes);
+        }
     }
 
     fn get(&mut self) -> &mut Open {
@@ -211,15 +190,9 @@ impl OpenTablet {
 
 impl Drop for OpenTablet {
     fn drop(&mut self) {
-        // SAFETY: allocated by `new` with these sizes, if at all; the pieces pointing into the
-        // words go with the tablet.
-        unsafe {
-            if !self.open.is_null() {
-                exec::free_mem(self.open.cast(), Self::SIZE);
-            }
-            if !self.words.is_null() {
-                exec::free_mem(self.words, assets::SERVICE_BYTES);
-            }
+        if !self.open.is_null() {
+            // SAFETY: allocated by `new` with this size.
+            unsafe { exec::free_mem(self.open.cast(), Self::SIZE) };
         }
     }
 }
@@ -276,10 +249,26 @@ const REPREPARE_MARGIN: u32 = 8;
 const BLOSSOMS: usize = PLACES * FIELD_FRAMES.len();
 /// The score digits.
 const DIGITS: usize = 10;
+/// The cells of a season's flower sheet that the game reads, packed ([`PackedCell`]): the six
+/// places in their six frames, then the frost's bud ([`sheet_cell`]).
+const SHEET_CELLS: usize = PLACES * FRAMES + 1;
+
+/// Where the cell of column `column` and row `row` of the flower sheet is among the packed ones.
+const fn sheet_cell(column: usize, row: usize) -> Option<usize> {
+    if column < PLACES && row < FRAMES {
+        Some(column * FRAMES + row)
+    } else if column == FROST_COLUMN && row == frame_row(Frame::Bud) {
+        Some(PLACES * FRAMES)
+    } else {
+        None
+    }
+}
 
 /// In Chip RAM, for the blitter, in interleaved planes: the painting under the field and under the
-/// parts of the ema that change, then the field images with their masks, then the landing squares:
-/// the mask and the solid colour of each place ([`Square`]).
+/// parts of the ema that change; then the field images of the flowers and the frost, each with its
+/// mask, and those of the flowers blown away, which have the shape of the open flower or of the
+/// frost and use its mask; then the landing squares: the mask and the solid colour of each place
+/// ([`Square`]).
 struct Planar;
 
 impl Planar {
@@ -288,8 +277,12 @@ impl Planar {
     const EMA: usize = Self::FIELD + Self::FIELD_ROW * blitter::DEPTH * field::HEIGHT;
     const EMA_ROW: usize = EMA_WIDTH / 8;
     const COOKIES: usize = Self::EMA + Self::EMA_ROW * blitter::DEPTH * EMA_ROWS;
-    const COOKIE: usize = 2 * Cookie::bytes(CELL_WORDS, SIDE);
-    const MASKS: usize = Self::COOKIES + COOKIES * Self::COOKIE;
+    const IMAGE: usize = Cookie::bytes(CELL_WORDS, SIDE);
+    const COOKIE: usize = 2 * Self::IMAGE;
+    /// The field images with a mask of their own: the flowers and the frost.
+    const MASKED: usize = BLOSSOMS + 1;
+    const BLOWN: usize = Self::COOKIES + Self::MASKED * Self::COOKIE;
+    const MASKS: usize = Self::BLOWN + (COOKIES - Self::MASKED) * Self::IMAGE;
     const SOLIDS: usize = Self::MASKS + Square::MASK_BYTES;
     const SIZE: usize = Self::SOLIDS + PLACES * Square::SOLID_BYTES;
 }
@@ -337,6 +330,7 @@ fn field_image(sprite: Sprite, cookies: &[Cookie; COOKIES], squares: &[Square; P
 ///
 /// `arguments` points to `length` bytes, as AmigaDOS passes them.
 #[unsafe(no_mangle)]
+#[optimize(size)]
 pub unsafe extern "C" fn hirahira_main(arguments: *const u8, length: u32) -> i32 {
     let task = exec::this_task();
     // From the Workbench comes a message to take at once and to return on exit.
@@ -455,6 +449,15 @@ impl Block {
     }
 }
 
+impl Block {
+    /// The packed cells of the flower sheet in the block, made for them ([`SHEET_CELLS`]).
+    fn cells(&self) -> &[PackedCell; SHEET_CELLS] {
+        debug_assert!(self.size as usize >= SHEET_CELLS * PackedCell::BYTES);
+        // SAFETY: the block of the sheet, SHEET_CELLS cells long; a cell is bytes only.
+        unsafe { &*self.memory.cast() }
+    }
+}
+
 impl Drop for Block {
     fn drop(&mut self) {
         // SAFETY: allocated by `new` with this size.
@@ -525,6 +528,27 @@ impl Planes {
         }
     }
 
+    /// Where the bytes of plane `plane` of row `row` of the card of the question are.
+    fn card(&self, plane: usize, row: usize) -> *mut u8 {
+        let (x, y) = question::CORNER;
+        self.planes[plane].wrapping_add((y + row) * self.bytes_per_row + x / 8)
+    }
+
+    /// Copies the planes under the card into `under` ([`UNDER_CARD`] bytes), or back from it.
+    fn card_planes(&self, under: *mut u8, back: bool) {
+        const ROW: usize = question::WIDTH / 8;
+        for row in 0..question::HEIGHT {
+            for plane in 0..display::DEPTH as usize {
+                let kept = under.wrapping_add((row * display::DEPTH as usize + plane) * ROW);
+                let (from, to) =
+                    if back { (kept, self.card(plane, row)) } else { (self.card(plane, row), kept) };
+                // SAFETY: inside the card's rectangle of the BitMap (layout tests) and inside the
+                // UNDER_CARD bytes of `under`.
+                unsafe { core::ptr::copy_nonoverlapping(from, to, ROW) };
+            }
+        }
+    }
+
     /// Reads row `row` of the service ema in plane `plane` into `bytes`, as it is.
     fn take(&self, plane: usize, row: usize, bytes: &mut [u8]) {
         let count = bytes.len().min(2 * service::WORDS);
@@ -589,9 +613,9 @@ struct Canvas {
     cookies: [Cookie; COOKIES],
     squares: [Square; PLACES],
     digit_cookies: [Cookie; DIGITS],
-    /// The card of the question before quitting, or the painting going back in its place, and the
-    /// buffers that do not show it as it is yet.
-    question_pixels: [u8; question::WIDTH * question::HEIGHT],
+    /// Whether the card of the question before quitting is shown, or the painting goes back in its
+    /// place ([`Under`]), and the buffers that do not show it as it is yet.
+    question_card: bool,
     question_stale: [bool; 2],
     composed: [Option<Stack>; field::CELLS],
     /// The sprites and cells of the frame being drawn, kept here so as not to copy them.
@@ -613,9 +637,6 @@ struct Canvas {
     /// What the ema of the last draw comes from ([`EmaKey`]), and for each buffer whether it has it.
     ema_from: Option<EmaKey>,
     ema_synced: [bool; 2],
-    /// The flowers of all the frames, with the colours shifted by one ([`Indexed`]).
-    /// The width of the chunky flower sheet, to take the frames of a place.
-    stride: usize,
     /// How many pixels each colour uses in the frames of each place, and in the open flowers and the frost.
     usage: [[u32; 64]; PLACES],
     open_usage: [[u32; 64]; KINDS],
@@ -683,17 +704,27 @@ impl Canvas {
     /// The service ema and the card of the question, or the painting coming back in place of the
     /// card, into buffer `back` if it does not have them yet: with the CPU while the blitter works
     /// elsewhere. Of the tablet only what changed ([`Tablet::copy`]).
-    fn write_panels(&mut self, display: &Display, back: usize, tablet: Option<&mut OpenTablet>) {
+    fn write_panels(
+        &mut self,
+        display: &Display,
+        back: usize,
+        tablet: Option<&mut OpenTablet>,
+        under: Option<Ptr>,
+    ) {
         // SAFETY: the buffer is a BitMap with 6 planes.
         let planes = unsafe { Planes::of(display.bit_map(back)) };
         if self.question_stale[back] {
-            planes.write(
-                &self.question_pixels,
-                question::WIDTH,
-                question::CORNER,
-                question::WIDTH / 16,
-                question::HEIGHT,
-            );
+            let (x, y) = question::CORNER;
+            if self.question_card {
+                // The card a row at a time, from its packed bytes.
+                let mut row = [0; question::WIDTH];
+                for line in 0..question::HEIGHT {
+                    question::unpack_row(assets::card(), line, &mut row);
+                    planes.write(&row, question::WIDTH, (x, y + line), question::WIDTH / 16, 1);
+                }
+            } else if let Some(under) = under {
+                planes.card_planes(under, true);
+            }
             self.question_stale[back] = false;
         }
         if let Some(open) = tablet {
@@ -742,13 +773,13 @@ impl Canvas {
     /// or two in the reference game.
     #[allow(clippy::inline_always, reason = "on the 68030 the merged bank took 2 ms more")]
     #[inline(always)]
-    fn flower_image(&mut self, index: usize, flower: Flower, merged: bool, sheet: &[u8]) {
+    fn flower_image(&mut self, index: usize, flower: Flower, merged: bool, sheet: &[PackedCell]) {
         if self.flowers[index] == Some((flower, merged)) {
             return;
         }
         if merged {
             // The merged bank: only in a field with a line without a point, rarely.
-            let indexed = self.indexed(sheet, flower);
+            let indexed = Self::indexed(sheet, flower);
             self.flower_strips[index].flower(&indexed, &self.bank);
             self.flower_at[index] = None;
         } else if flower.sway > 0 && self.sway_at != 0 {
@@ -826,10 +857,11 @@ const fn offset(base: u32, bytes: usize) -> u32 {
 }
 
 impl Canvas {
-    /// The frame `flower` of the chunky sheet `sheet`, with the colours shifted by one.
-    fn indexed(&self, sheet: &[u8], flower: Flower) -> Indexed {
-        let (column, row) = (usize::from(flower.place) % PLACES, frame_row(flower.frame));
-        Indexed::of(sheet.get(row * SIDE * self.stride + column * SIDE..).unwrap_or(&[]), self.stride)
+    /// The frame `flower` of the packed sheet `sheet`, with the colours shifted by one.
+    #[cold]
+    fn indexed(sheet: &[PackedCell], flower: Flower) -> Indexed {
+        let cell = sheet_cell(usize::from(flower.place) % PLACES, frame_row(flower.frame));
+        cell.and_then(|cell| sheet.get(cell)).map_or(Indexed::EMPTY, PackedCell::indexed)
     }
 }
 
@@ -850,7 +882,11 @@ impl CanvasMemory {
     #[allow(clippy::cast_possible_truncation, reason = "a few hundred KB")]
     const SIZE: u32 = core::mem::size_of::<Canvas>() as u32;
 
+    /// Out of line: the values it writes pass through its frame, which would otherwise stay on
+    /// the stack under the whole game, in `run`'s.
     #[allow(clippy::cast_ptr_alignment, reason = "AllocMem aligns to 8 bytes")]
+    #[inline(never)]
+    #[optimize(size)]
     fn new() -> Option<Self> {
         let images = Block::new(FLOWER_FRAMES * IMAGE_BYTES, exec::MEMF_CHIP)?;
         let memory = exec::alloc_mem(Self::SIZE, exec::MEMF_PUBLIC | exec::MEMF_CLEAR).cast::<Canvas>();
@@ -864,16 +900,19 @@ impl CanvasMemory {
             fill(core::ptr::addr_of_mut!((*memory).frame_stacks), Stack::EMPTY);
             core::ptr::addr_of_mut!((*memory).cells).write(field::Cells::NEW);
             core::ptr::addr_of_mut!((*memory).cascade).write(Cascade::default());
-            core::ptr::addr_of_mut!((*memory).drawn).write(Buffers::UNKNOWN);
-            core::ptr::addr_of_mut!((*memory).ema).write(Buffers::UNKNOWN);
+            // Buffers::UNKNOWN slot by slot: as one value it is a constant of 3.4 KB.
+            for buffer in 0..2 {
+                fill(core::ptr::addr_of_mut!((*memory).drawn.shown[buffer]), None);
+                fill(core::ptr::addr_of_mut!((*memory).ema.shown[buffer]), None);
+            }
             core::ptr::addr_of_mut!((*memory).ema_from).write(None);
             core::ptr::addr_of_mut!((*memory).bank_for).write(None);
             core::ptr::addr_of_mut!((*memory).flower_at).write([None; 2]);
             core::ptr::addr_of_mut!((*memory).swaying).write(Swaying::NONE);
             core::ptr::addr_of_mut!((*memory).frames_at).write(images.memory as u32);
             core::ptr::addr_of_mut!((*memory).flowers).write([None; 2]);
-            core::ptr::addr_of_mut!((*memory).plan).write(copper::Plan::EMPTY);
-            core::ptr::addr_of_mut!((*memory).written).write(copper::Plan::EMPTY);
+            copper::Plan::place(core::ptr::addr_of_mut!((*memory).plan));
+            copper::Plan::place(core::ptr::addr_of_mut!((*memory).written));
             core::ptr::addr_of_mut!((*memory).committed).write(false);
             core::ptr::addr_of_mut!((*memory).pending).write(PairWrite {
                 words: [(0, 0); PAIR_WORDS],
@@ -953,35 +992,37 @@ struct Colours {
 }
 
 impl Colours {
-    /// All black, at full light, to be loaded. A constant, copied from the data into the World:
-    /// built on the stack, with its 10 KB, it filled it almost entirely.
-    const NEW: Self = Self {
-        screen: [[0; 3]; 32],
-        sprites: [[0; 3]; copper::SPRITE_COUNT],
-        flowers: [[0; 3]; copper::FLOWER_COUNT],
-        level: 16,
-        veil: fubuki::WASHI[0],
-        program: Program::EMPTY,
-        palette: Palette::new(),
-        dirty: true,
-        copper: false,
-        loads: 2,
-    };
+    /// All black, at full light, to be loaded, written into `colours`, which is cleared: the
+    /// colours, the program ([`Program::EMPTY`] is all zeros) and the palette stay at zero, and
+    /// only the rest is written. A constant of 10 KB in the executable before.
+    ///
+    /// # Safety
+    ///
+    /// `colours` is valid for writing and cleared.
+    unsafe fn place(colours: *mut Self) {
+        use core::ptr::addr_of_mut;
+        // SAFETY: as the caller guarantees; zero is a valid value of every field not written.
+        unsafe {
+            addr_of_mut!((*colours).level).write(16);
+            addr_of_mut!((*colours).veil).write(fubuki::WASHI[0]);
+            addr_of_mut!((*colours).dirty).write(true);
+            addr_of_mut!((*colours).copper).write(false);
+            addr_of_mut!((*colours).loads).write(2);
+        }
+    }
 
     /// In the program, the colours that only the copper loads: the bloom, the sprite banks and, if
-    /// `flowers`, those of the flowers.
-    fn copper_colours(&mut self, flowers: bool) {
+    /// `flowers`, those of the flowers; with `words`, in that list too.
+    fn copper_colours(&mut self, flowers: bool, words: Option<Words>) {
         let light = Veil::new(self.veil, self.level);
-        for index in copper::BLOOM_FIRST..copper::BLOOM_FIRST + copper::BLOOM_COUNT {
-            self.program.set(Colour::Screen(index), light.apply(self.screen[index]));
-        }
-        for (offset, rgb) in self.sprites.iter().enumerate() {
-            self.program.set(Colour::Screen(copper::SPRITE_FIRST + offset), light.apply(*rgb));
-        }
-        // The flower banks change only with the painting and the light, which rewrite the whole list.
-        for (offset, rgb) in self.flowers.iter().enumerate().filter(|_| flowers) {
-            self.program.set(Colour::Screen(copper::FLOWER_FIRST + offset), light.apply(*rgb));
-        }
+        // The flower banks change only with the painting and the light, which rewrite all the colours.
+        self.program.light_screen(
+            &self.screen,
+            &self.sprites,
+            flowers.then_some(&self.flowers),
+            light,
+            words,
+        );
     }
 }
 
@@ -1200,12 +1241,17 @@ fn mark(timer: Option<Timer>, measuring: bool) -> u32 {
 /// The ms after the start of a loop by which the service ema has finished drawing: the field lasts
 /// 20.
 const TABLET_UNTIL: u32 = 18;
+/// The Chip RAM that must stay free when the words of the service ema take theirs while the loader
+/// is open: with AROS on the stock A1200 about 137 KB are left then, 45 KB before the loader's
+/// pictures moved into `HiraHira.dat`.
+const WORDS_SPARE: u32 = 32 * 1024;
 
 /// The milliseconds of the histogram of the loops: the last one holds those above.
 const ROUND_MS: usize = 32;
 
 /// The millisecond under which `share` thousandths of the loops of histogram `rounds` fall.
 #[inline(never)]
+#[optimize(size)]
 fn percentile(rounds: &[u32], share: u32) -> u32 {
     let total: u32 = rounds.iter().sum();
     let mut seen = 0;
@@ -1240,31 +1286,6 @@ struct Moment {
     sprites: Part,
     /// The wait for the frame's blits, before the buffer swap.
     blits: Part,
-}
-
-/// The moments of the game, for the measures.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Moments {
-    /// The pair falls: no bloom, no petals, the painting still.
-    Calm = 0,
-    /// A group blooms, or the flowers fall afterwards.
-    Bloom = 1,
-    /// The petals fly.
-    Petals = 2,
-    /// The painting fades out, changes or fades in.
-    Change = 3,
-}
-
-impl Moments {
-    /// The moment as the service ema shows it.
-    const fn shown(self) -> overlay::Moment {
-        match self {
-            Self::Calm => overlay::Moment::Calm,
-            Self::Bloom => overlay::Moment::Bloom,
-            Self::Petals => overlay::Moment::Petals,
-            Self::Change => overlay::Moment::Change,
-        }
-    }
 }
 
 /// The time of one part of the work, in µs.
@@ -1305,16 +1326,16 @@ struct World {
     fade: Fade,
     redraw: [bool; 2],
     colours: Colours,
-    /// Of the chunky painting only the part the game reads again is kept ([`Under`]). Then the
-    /// flower sheet and the digit sheet, in chunky; the painting under the field and the ema and
-    /// the field images, planar in Chip RAM ([`Planar`]); the digit images, also in Chip RAM, with
-    /// their size in words and rows.
-    under: Block,
+    /// The planes under the card of the question, only while it is shown or going away
+    /// ([`UNDER_CARD`]). Then the flower sheet, packed ([`World::sheet`]); the painting under the field and the
+    /// ema and the field images, planar in Chip RAM ([`Planar`]); the digit images, also in Chip
+    /// RAM, with their size in words and rows, made once from the digit sheet
+    /// ([`World::build_digits`]).
+    under: Option<Block>,
     planar: Block,
     glyphs: Block,
     glyph: (usize, usize),
     sheet: Block,
-    digits: Block,
     /// The seasons from disk, one at a time, with the colours of the painting on screen.
     loader: Loader,
     /// True if a season could not be read: the game ends.
@@ -1394,7 +1415,7 @@ enum Step {
     Scan,
     /// The colours and the bloom map are chosen.
     Map,
-    /// The images of the flowers blown away, from the given kind on.
+    /// The images of the flowers blown away, from the given half of a kind on: kind and half.
     Images(u8),
 }
 
@@ -1447,12 +1468,10 @@ struct Pieces {
     timer: Option<Timer>,
     game: Game,
     start: Season,
-    under: Block,
     planar: Block,
     glyphs: Block,
     glyph: (usize, usize),
     sheet: Block,
-    digits: Block,
     loader: Loader,
     canvas: CanvasMemory,
     demo: bool,
@@ -1460,81 +1479,70 @@ struct Pieces {
     plain: bool,
 }
 
-/// Writes the World into `memory`, from `pieces`. Apart from `run`: the World, with its 10 KB of
-/// colours, is built on the stack before it is written, and here that room is given back before
-/// the game plays, which a stack of 16 KB needs.
+/// Writes the World into `memory`, from `pieces`, field by field: the colours, with their 10 KB,
+/// are mostly zeros, which the cleared memory already has ([`Colours::place`]). As one value the
+/// World was built on the stack first, and its colours were a 10 KB constant in the executable.
 ///
 /// # Safety
 ///
-/// `memory` is as large as a World, ours and not in use.
+/// `memory` is as large as a World, cleared, ours and not in use.
 #[inline(never)]
+#[optimize(size)]
 unsafe fn place(memory: *mut World, pieces: Pieces) {
-    let Pieces {
-        gfx,
-        timer,
-        game,
-        start,
-        under,
-        planar,
-        glyphs,
-        glyph,
-        sheet,
-        digits,
-        loader,
-        canvas,
-        demo,
-        nasty,
-        plain,
-    } = pieces;
+    use core::ptr::addr_of_mut;
+    let Pieces { gfx, timer, game, start, planar, glyphs, glyph, sheet, loader, canvas, demo, nasty, plain } =
+        pieces;
     let shown = look::painting(start);
-    let world = World {
-        gfx,
-        timer,
-        game,
-        look: Look::new(),
-        pace: Pace::default(),
-        frames: Frames::default(),
-        controls: Controls::default(),
-        start,
-        shown,
-        target: shown,
-        fade: Fade::Still,
-        redraw: [true; 2],
-        colours: Colours::NEW,
-        under,
-        planar,
-        glyphs,
-        glyph,
-        sheet,
-        digits,
-        loader,
-        unreadable: false,
-        canvas,
-        stats: Stats::default(),
-        demo: demo.then(|| Demo { buttons: BUTTONS_SEED, ticks: 0, fingerprint: Fingerprint::new() }),
-        gusts: 0,
-        bloom: None,
-        bloom_shown: [[0; 3]; bloom::COUNT],
-        petals: Petals::NEW,
-        merged_wait: 0,
-        merges: Merges::default(),
-        petal_wait: 0,
-        prepared: None,
-        sprites_cost: 0,
-        field_count: 0,
-        deferred: false,
-        draw_rest: None,
-        nasty,
-        plain,
-        question: Question::default(),
-        debug: Overlay::NEW,
-        previous_begin: 0,
-        machine: machine(),
-        chip_free: exec::avail_mem(exec::MEMF_CHIP),
-        tablet: None,
-    };
-    // SAFETY: as the caller guarantees.
-    unsafe { memory.write(world) };
+    // SAFETY: as the caller guarantees; every field is written, the colours by `Colours::place`.
+    unsafe {
+        addr_of_mut!((*memory).gfx).write(gfx);
+        addr_of_mut!((*memory).timer).write(timer);
+        addr_of_mut!((*memory).game).write(game);
+        addr_of_mut!((*memory).look).write(Look::new());
+        addr_of_mut!((*memory).pace).write(Pace::default());
+        addr_of_mut!((*memory).frames).write(Frames::default());
+        addr_of_mut!((*memory).controls).write(Controls::default());
+        addr_of_mut!((*memory).start).write(start);
+        addr_of_mut!((*memory).shown).write(shown);
+        addr_of_mut!((*memory).target).write(shown);
+        addr_of_mut!((*memory).fade).write(Fade::Still);
+        addr_of_mut!((*memory).redraw).write([true; 2]);
+        Colours::place(addr_of_mut!((*memory).colours));
+        addr_of_mut!((*memory).under).write(None);
+        addr_of_mut!((*memory).planar).write(planar);
+        addr_of_mut!((*memory).glyphs).write(glyphs);
+        addr_of_mut!((*memory).glyph).write(glyph);
+        addr_of_mut!((*memory).sheet).write(sheet);
+        addr_of_mut!((*memory).loader).write(loader);
+        addr_of_mut!((*memory).unreadable).write(false);
+        addr_of_mut!((*memory).canvas).write(canvas);
+        addr_of_mut!((*memory).stats).write(Stats::default());
+        addr_of_mut!((*memory).demo).write(demo.then(|| Demo {
+            buttons: BUTTONS_SEED,
+            ticks: 0,
+            fingerprint: Fingerprint::new(),
+        }));
+        addr_of_mut!((*memory).gusts).write(0);
+        addr_of_mut!((*memory).bloom).write(None);
+        addr_of_mut!((*memory).bloom_shown).write([[0; 3]; bloom::COUNT]);
+        addr_of_mut!((*memory).petals).write(Petals::NEW);
+        addr_of_mut!((*memory).merged_wait).write(0);
+        addr_of_mut!((*memory).merges).write(Merges::default());
+        addr_of_mut!((*memory).petal_wait).write(0);
+        addr_of_mut!((*memory).prepared).write(None);
+        addr_of_mut!((*memory).sprites_cost).write(0);
+        addr_of_mut!((*memory).field_count).write(0);
+        addr_of_mut!((*memory).deferred).write(false);
+        addr_of_mut!((*memory).draw_rest).write(None);
+        addr_of_mut!((*memory).nasty).write(nasty);
+        addr_of_mut!((*memory).plain).write(plain);
+        addr_of_mut!((*memory).question).write(Question::default());
+        addr_of_mut!((*memory).debug).write(Overlay::NEW);
+        addr_of_mut!((*memory).previous_begin).write(0);
+        addr_of_mut!((*memory).machine).write(machine());
+        addr_of_mut!((*memory).chip_free).write(exec::avail_mem(exec::MEMF_CHIP));
+        addr_of_mut!((*memory).tablet).write(None);
+    }
 }
 
 /// The position in the core of visible cell `index`, counted from the top left as the stacks.
@@ -1563,6 +1571,7 @@ fn pulse(fubuki: &mut Option<&mut Fubuki>) {
 
 /// The machine for the service ema: the processor from exec's `AttnFlags`, the ROM from exec's
 /// version.
+#[optimize(size)]
 fn machine() -> Machine {
     /// `AttnFlags` and `lib_Version` of ExecBase.
     const ATTN_FLAGS: usize = 296;
@@ -1611,6 +1620,7 @@ fn memory_report(format: &'static [u8]) {
     );
 }
 
+#[optimize(size)]
 fn run(task: Ptr, arguments: Arguments) -> i32 {
     let demo = arguments.demo;
     let libraries = Libraries::open();
@@ -1622,7 +1632,7 @@ fn run(task: Ptr, arguments: Arguments) -> i32 {
     }
     // SAFETY: our task.
     if !unsafe { stack::enough(task) } {
-        say(b"HiraHira needs a bigger stack: Stack 16384\n\0");
+        say(b"HiraHira needs a bigger stack: Stack 12288\n\0");
         return RETURN_FAIL;
     }
     memory_report(b"chip free at start %ld, largest %ld\n\0");
@@ -1658,26 +1668,20 @@ fn run(task: Ptr, arguments: Arguments) -> i32 {
         &[u32::from(sound), micros(clock.0, clock.1) / 1000],
     );
     let canvas = CanvasMemory::new();
-    let blocks = (
-        Block::new(Under::SIZE, exec::MEMF_PUBLIC),
-        Block::new(64 * 1024 + 4096, exec::MEMF_PUBLIC),
-        Block::new(16 * 1024, exec::MEMF_PUBLIC),
-    );
+    let sheet = Block::new(SHEET_CELLS * PackedCell::BYTES, exec::MEMF_PUBLIC);
     let (glyph, chip) = chip_blocks();
     let cache = data_cache(None);
-    let result = match (Game::new(Rules::default(), seed), canvas, blocks, chip) {
-        (Ok(game), Some(canvas), (Some(under), Some(sheet), Some(digits)), (Some(planar), Some(glyphs))) => {
+    let result = match (Game::new(Rules::default(), seed), canvas, sheet, chip) {
+        (Ok(game), Some(canvas), Some(sheet), (Some(planar), Some(glyphs))) => {
             let pieces = Pieces {
                 gfx,
                 timer,
                 game,
                 start,
-                under,
                 planar,
                 glyphs,
                 glyph,
                 sheet,
-                digits,
                 loader,
                 canvas,
                 demo,
@@ -1802,6 +1806,7 @@ mod stack {
 }
 
 /// Today's real season in the Japanese garden, from the system clock.
+#[optimize(size)]
 fn today(dos: Option<Dos>) -> Season {
     let days = dos.map_or(0, |dos| dos.date_stamp()[0]);
     // From 1 January 1978, AmigaDOS day zero, to Unix's 1970: 2922 days.
@@ -1810,43 +1815,11 @@ fn today(dos: Option<Dos>) -> Season {
 }
 
 /// A seed from the time of day and the EClock.
+#[optimize(size)]
 fn seed(dos: Option<Dos>, timer: Option<Timer>) -> u32 {
     let [days, minutes, ticks] = dos.map_or([0; 3], Dos::date_stamp);
     let clock = timer.map_or(0, |timer| timer.read_e_clock().0);
     (days.wrapping_mul(1440) ^ minutes.rotate_left(11) ^ ticks.rotate_left(22) ^ clock).max(1)
-}
-
-/// The season's sheets, ready to compose.
-struct Art<'a> {
-    sheet: &'a [u8],
-    stride: usize,
-    map: &'a [u8; 256],
-    tones: &'a [[u8; 3]; KINDS],
-}
-
-impl Art<'_> {
-    fn cell(&self, column: usize, row: usize) -> &[u8] {
-        self.sheet.get(row * SIDE * self.stride + column * SIDE..).unwrap_or(&[])
-    }
-}
-
-impl field::Art for Art<'_> {
-    fn tile(&self, sprite: Sprite) -> Option<Tile<'_>> {
-        let (pixels, map) = match sprite {
-            Sprite::Blossom { place, frame } => {
-                (self.cell(usize::from(place) % PLACES, frame_row(frame)), None)
-            }
-            Sprite::Frost => (self.cell(FROST_COLUMN, frame_row(Frame::Bud)), None),
-            Sprite::Blown { place: Some(place) } => {
-                (self.cell(usize::from(place) % PLACES, 0), Some(self.map))
-            }
-            Sprite::Blown { place: None } => (self.cell(FROST_COLUMN, frame_row(Frame::Bud)), Some(self.map)),
-            Sprite::Outline { place } => {
-                return Some(Tile::Outline(self.tones[usize::from(place) % PLACES][0]));
-            }
-        };
-        Some(Tile::Pixels { pixels, stride: self.stride, map })
-    }
 }
 
 /// The brightness of a colour, as the eye sees it, to order the tones.
@@ -1886,62 +1859,66 @@ fn micros(ticks: u32, frequency: u32) -> u32 {
 }
 
 impl World {
+    #[optimize(size)]
     fn play(&mut self, intuition: Intuition, joystick: Option<LowLevel>, say: &dyn Fn(&[u8])) -> i32 {
         // The screen opens first, all washi, the pointer too, before the painting's colours are
         // read: the loader opens after it and comes to the front, so that with AROS the chips are
         // set up for the loader, the screen opened last.
         self.colours.veil = fubuki::WASHI[self.shown % 4];
         self.colours.level = 0;
-        self.colours.palette.fill(&[[0; 3]; display::COLOURS], 0, self.colours.veil);
+        self.colours.palette.fill(&[], 0, self.colours.veil);
+        self.build_digits();
         memory_report(b"chip free before the screen %ld, largest %ld\n\0");
-        let mut display = match Display::open(
-            self.gfx,
-            intuition,
-            &self.colours.palette,
-            &mut self.colours.program,
-            self.nasty,
-        ) {
+        // The display stays where `Display::open` wrote it, in its `Result`: moved out, its
+        // kilobyte was on the stack two and three times over.
+        let mut opened =
+            Display::open(self.gfx, intuition, &self.colours.palette, &mut self.colours.program, self.nasty);
+        let display = match &mut opened {
             Ok(display) => display,
             Err(problem) => {
-                say(display_problem(problem));
+                say(display_problem(*problem));
                 return RETURN_FAIL;
             }
         };
         if !display.has_sprites() {
-            drop(display);
+            drop(opened);
             say(b"HiraHira needs sprites 2 to 6.\n\0");
             return RETURN_FAIL;
         }
         memory_report(b"chip free with the screen %ld, largest %ld\n\0");
         self.chip_free = exec::avail_mem(exec::MEMF_CHIP);
         // The loader, Hana-fubuki, in front while the season is read and painted (ADR 0036).
-        let mut fubuki =
-            (!self.plain).then(|| Fubuki::open(self.gfx, intuition, self.timer, self.shown, 0)).flatten();
+        let mut fubuki = (!self.plain)
+            .then(|| Fubuki::open(self.gfx, intuition, self.timer, self.shown, 0, &self.loader))
+            .flatten();
         if let Some(fubuki) = &mut fubuki {
             (fubuki.estimate.paint_fields, fubuki.estimate.after_rows) = paint_fields();
         }
         self.stamp(b"start: loader open at %ld ms\n\0");
         if !self.bring_season(fubuki.as_mut()) {
             drop(fubuki);
-            drop(display);
+            drop(opened);
             say(b"HiraHira cannot read HiraHira.dat.\n\0");
             return RETURN_FAIL;
         }
         self.find_extras();
+        // The words of the service ema, after the painting and before the next season, if the
+        // memory is there with the loader open.
+        self.loader.want_words(WORDS_SPARE);
         self.stamp(b"start: season read, extras found at %ld ms\n\0");
         memory_report(b"chip free with the screen and the loader %ld, largest %ld\n\0");
         // `Display::open` has made the copper program with black colours: now the season's, at
         // level 0, all the washi.
-        self.load_colours();
+        self.load_colours(None);
         self.colours.dirty = true;
         self.stats.copper_wrong = display.copper_mismatches(&self.colours.program);
-        self.paint(&mut display, fubuki.as_mut());
+        self.paint(display, fubuki.as_mut());
         // The first frame ready in both buffers before showing the screen, still the washi; then
         // it fades in.
         for _ in 0..2 {
             display.wait_safe();
-            self.draw(&mut display);
-            self.flush_colours(&mut display);
+            self.draw(display);
+            self.flush_colours(display);
             display.swap();
         }
         self.stamp(b"start: painted and drawn at %ld ms\n\0");
@@ -1951,12 +1928,15 @@ impl World {
         drop(fubuki);
         self.breathe();
         self.reserve_extras();
+        // The words of the service ema, if there was no memory for them while the loader was open.
+        self.loader.want_words(0);
         // The season's music takes over from the theme at its next chord.
         paula::begin(self.start.after(self.game.seasons_passed()));
         let shown = display.show();
         self.stamp(b"start: shown at %ld ms\n\0");
+        memory_report(b"chip free in play %ld, largest %ld\n\0");
         if shown.is_err() {
-            drop(display);
+            drop(opened);
             say(b"HiraHira cannot find its bitplanes in the copper lists of the system.\n\0");
             return RETURN_FAIL;
         }
@@ -1976,12 +1956,12 @@ impl World {
         // runs, when the game waits for the vertical blank or the blitter, every field.
         let task = exec::this_task();
         let priority = exec::set_task_pri(task, GAME_PRIORITY);
-        let result = self.run_fields(&mut display, joystick);
-        self.release_bare(&mut display);
+        let result = self.run_fields(display, joystick);
+        self.release_bare(display);
         paula::stop();
         let _ = exec::set_task_pri(task, priority);
         if self.unreadable {
-            drop(display);
+            drop(opened);
             say(b"HiraHira cannot read HiraHira.dat.\n\0");
             return RETURN_FAIL;
         }
@@ -1990,7 +1970,7 @@ impl World {
         for _ in 0..10 {
             self.gfx.wait_tof();
         }
-        drop(display);
+        drop(opened);
         result
     }
 
@@ -2087,29 +2067,24 @@ impl World {
         let back = display.bit_map(display.back());
         // SAFETY: the buffer is a 640 × 512 BitMap with 6 planes.
         let planes = unsafe { Planes::of(back) };
-        let (under, mut tablet) = (self.under.bytes(), self.tablet.as_mut());
+        let mut tablet = self.tablet.as_mut();
         let front = display.surface(1 - display.back());
         // SAFETY: the buffer on screen, black, contiguous because interleaved; at the end it is
         // rewritten in full with the blitter.
         let buffer = unsafe { core::slice::from_raw_parts_mut(front.base as *mut u8, UNPACK_BUFFER) };
         let (field_x, field_y) = (usize::from(FIELD.x.cast_unsigned()), usize::from(FIELD.y.cast_unsigned()));
-        let mut sums = [0_u32; 3];
-        let mut count = 0_u32;
+        let mut veil = Sampled::new();
         let _ = unpack_rows(painting.packed, buffer, SCREEN, |row, pixels| {
             painted(fubuki.as_deref_mut(), row);
             planes.write(pixels, SCREEN, (0, row), SCREEN_WORDS, 1);
-            Under::keep(under, row, pixels, (tablet.as_deref_mut(), &planes));
+            OpenTablet::keep(tablet.as_deref_mut(), row, &planes);
             if (field_y..field_y + field::HEIGHT).contains(&row) && (row - field_y) % 4 == 0 {
-                for x in (0..field::WIDTH).step_by(4) {
-                    let rgb = colour_at(&painting, pixels[field_x + x], row);
-                    for (sum, value) in sums.iter_mut().zip(rgb) {
-                        *sum += u32::from(value);
-                    }
-                    count += 1;
-                }
+                let under = pixels.get(field_x..field_x + field::WIDTH).unwrap_or(&[]);
+                veil.add(&painting, row, under.iter().step_by(4).copied());
             }
         });
-        self.canvas.get().veil = sums.map(|sum| u8::try_from(sum / count.max(1)).unwrap_or(u8::MAX));
+        self.canvas.get().veil = veil.average(&painting);
+        self.keep_under_card(&planes);
         let unpacked = self.eclock();
         let front_map = display.bit_map(1 - display.back());
         // SAFETY: two 640 × 512 BitMaps with 6 planes, and the one on screen is black.
@@ -2152,11 +2127,14 @@ impl World {
             b"painting %ld: unpack and c2p %ld us, copy %ld us\n\0",
             &[u32::try_from(self.shown).unwrap_or(0), self.stats.unpack, self.stats.c2p],
         );
-        let stride = Sheet::parse(blossoms).map_or(SIDE * KINDS, |sheet| {
-            let _ = unpack(sheet.packed, self.sheet.bytes());
-            sheet.width()
-        });
-        self.canvas.get().stride = stride;
+        // The cells the game draws, already on their palettes and in nibbles: straight into the
+        // block, which has room for them alone.
+        if let Some(cells) = Cells::parse(blossoms).filter(|cells| {
+            [cells.cell.0, cells.cell.1, cells.cells, cells.colours].map(usize::from)
+                == [SIDE, SIDE, SHEET_CELLS, PALETTE]
+        }) {
+            let _ = unpack(cells.packed, self.sheet.bytes());
+        }
         let banks = Banks::parse(sprites);
         if let Some(banks) = &banks
             && banks.bytes() == FRAME_BYTES
@@ -2171,9 +2149,6 @@ impl World {
         // The flowers for the sprites: all the frames already planar, unpacked once for the
         // season.
         self.canvas.get().unpack_frames(banks.as_ref());
-        if let Some(sheet) = Sheet::parse(assets::digits()) {
-            let _ = unpack(sheet.packed, self.digits.bytes());
-        }
         pulse(&mut fubuki);
         self.capture(&painting, &mut fubuki);
         // The block is free: the coming season arrives while the game runs.
@@ -2186,6 +2161,14 @@ impl World {
         self.canvas.get().swaying.season = None;
         self.stats.bare.reads_from = Some(self.eclock());
         self.chip_free = exec::avail_mem(exec::MEMF_CHIP);
+    }
+
+    /// A new painting while the card of the question is shown, or going away: what is under it is
+    /// now this one, from the planes of `planes`.
+    fn keep_under_card(&self, planes: &Planes) {
+        if let Some(under) = &self.under {
+            planes.card_planes(under.memory, false);
+        }
     }
 
     /// If the reads that followed the painting are over: how long they took.
@@ -2208,6 +2191,7 @@ impl World {
     /// with them takes the Chip RAM of the sway frames: without one or the other the game plays as
     /// with disk 1 alone.
     #[inline(never)]
+    #[optimize(size)]
     fn find_extras(&mut self) {
         let Some(extras) = self.loader.find_extras(offset(0, SWAY_IMAGES * IMAGE_BYTES)) else {
             debug::print(b"extras: none\n\0", &[]);
@@ -2221,6 +2205,7 @@ impl World {
     }
 
     /// The memory of the extras, once the loader has closed: from then on their frames are read.
+    #[optimize(size)]
     fn reserve_extras(&mut self) {
         let Some(extras) = self.loader.extras() else {
             return;
@@ -2375,6 +2360,7 @@ impl World {
 
     /// Season `shown` in the block, read if needed, and the head of its painting in the colours.
     /// False if it cannot be read.
+    #[optimize(size)]
     fn bring_season(&mut self, fubuki: Option<&mut Fubuki>) -> bool {
         if let Some(fubuki) = fubuki {
             let from = fubuki.estimate.fields;
@@ -2437,41 +2423,63 @@ impl World {
         )
     }
 
-    /// The field images in `range`, from the flower sheet, in Chip RAM.
-    fn build_cookies(&mut self, range: core::ops::Range<usize>) {
+    /// The field images in `range`, from the flower sheet, in Chip RAM: their lines `lines`.
+    fn build_cookies(&mut self, range: core::ops::Range<usize>, lines: core::ops::Range<usize>) {
         let canvas = self.canvas.get();
-        let stride = canvas.stride;
         let base = self.planar.bytes().as_mut_ptr();
-        let art = Art { sheet: self.sheet.read(), stride, map: &canvas.bloom_map, tones: &canvas.tones };
+        let sheet = self.sheet.cells();
+        let frost = (FROST_COLUMN, frame_row(Frame::Bud));
         for index in range {
-            let sprite = match index {
-                index if index < BLOSSOMS => Sprite::Blossom {
-                    place: u8::try_from(index / FIELD_FRAMES.len()).unwrap_or(0),
-                    frame: FIELD_FRAMES[index % FIELD_FRAMES.len()],
-                },
-                index if index == BLOSSOMS => Sprite::Frost,
-                index if index == BLOSSOMS + 1 + PLACES => Sprite::Blown { place: None },
-                index => Sprite::Blown { place: u8::try_from(index - BLOSSOMS - 1).ok() },
+            // The cell, and the bloom's colours for the flowers blown away.
+            let ((column, row), map) = match index {
+                index if index < BLOSSOMS => {
+                    let frame = FIELD_FRAMES[index % FIELD_FRAMES.len()];
+                    ((index / FIELD_FRAMES.len() % PLACES, frame_row(frame)), None)
+                }
+                index if index == BLOSSOMS => (frost, None),
+                index if index == BLOSSOMS + 1 + PLACES => (frost, Some(&canvas.bloom_map)),
+                index => (((index - BLOSSOMS - 1) % PLACES, frame_row(Frame::Open)), Some(&canvas.bloom_map)),
             };
-            let Some(Tile::Pixels { pixels, stride, map }) = field::Art::tile(&art, sprite) else {
+            let Some(cell) = sheet_cell(column, row).and_then(|cell| sheet.get(cell)) else {
                 continue;
             };
-            let at = Planar::COOKIES + index * Planar::COOKIE;
-            let bytes = Cookie::bytes(CELL_WORDS, SIDE);
+            // The image, and the mask: its own, or for a flower blown away the open flower's or the
+            // frost's, made with the season.
+            let (at, shape, own) = if index < Planar::MASKED {
+                let at = Planar::COOKIES + index * Planar::COOKIE;
+                (at, at + Planar::IMAGE, true)
+            } else {
+                let shaped = if index == BLOSSOMS + 1 + PLACES {
+                    BLOSSOMS
+                } else {
+                    (index - BLOSSOMS - 1) % PLACES * FIELD_FRAMES.len()
+                };
+                let at = Planar::BLOWN + (index - Planar::MASKED) * Planar::IMAGE;
+                (at, Planar::COOKIES + shaped * Planar::COOKIE + Planar::IMAGE, false)
+            };
             // SAFETY: the block is Planar::SIZE long, and the blitter does not read it now: the queue
             // is waited for before every buffer swap, and the images are redone only before drawing.
-            let (image, mask) = unsafe {
-                (
-                    core::slice::from_raw_parts_mut(base.add(at), bytes),
-                    core::slice::from_raw_parts_mut(base.add(at + bytes), bytes),
-                )
-            };
-            Cookie::build(image, mask, (pixels, stride), (SIDE, SIDE), CELL_WORDS, map);
+            let image = unsafe { core::slice::from_raw_parts_mut(base.add(at), Planar::IMAGE) };
+            // A row at a time, from the packed cell, with the colours already through the map and
+            // the mask in them; the pixels right of the flower stay transparent.
+            let colours = cell.opaque(map);
+            let mut line = [0; CELL_PIXELS];
+            let images = image.as_chunks_mut::<{ Cookie::LINE }>().0.iter_mut().enumerate();
+            for (y, image) in images.skip(lines.start).take(lines.len()) {
+                if let Some(flower) = line.first_chunk_mut() {
+                    cell.row(y, &colours, flower);
+                }
+                // SAFETY: the row of the image's own mask, inside the block, as above.
+                let mask = own.then(|| unsafe {
+                    &mut *base.add(shape + y * Cookie::LINE).cast::<[u8; Cookie::LINE]>()
+                });
+                Cookie::line(&line, image, mask);
+            }
             #[allow(clippy::cast_possible_truncation, reason = "Chip RAM addresses and sizes")]
             {
                 canvas.cookies[index] = Cookie {
                     image: base as u32 + at as u32,
-                    mask: base as u32 + (at + bytes) as u32,
+                    mask: base as u32 + shape as u32,
                     words: CELL_WORDS as u16,
                     rows: SIDE as u16,
                 };
@@ -2501,13 +2509,21 @@ impl World {
         }
     }
 
-    /// The digit images, from the digit sheet, in Chip RAM.
+    /// The digit images, from the digit sheet, in Chip RAM: once, at the start, the same in every
+    /// season. The sheet is unpacked into memory of its own, given back at once.
+    #[optimize(size)]
     fn build_digits(&mut self) {
         let (Some(metrics), Some(sheet)) =
             (Metrics::parse(assets::metrics()), Sheet::parse(assets::digits()))
         else {
             return;
         };
+        let Some(mut digits) = Block::new(sheet.pixels(), exec::MEMF_PUBLIC) else {
+            return;
+        };
+        if unpack(sheet.packed, digits.bytes()).is_none() {
+            return;
+        }
         let (words, rows) = self.glyph;
         let cell = (usize::from(metrics.cell.0), usize::from(metrics.cell.1));
         let bytes = Cookie::bytes(words, rows);
@@ -2518,7 +2534,7 @@ impl World {
                 continue;
             };
             let at = usize::from(cy) * sheet.width() + usize::from(cx);
-            let pixels = self.digits.read().get(at..).unwrap_or(&[]);
+            let pixels = digits.read().get(at..).unwrap_or(&[]);
             // SAFETY: the block has room for DIGITS images with masks; the blitter does not read it.
             let (image, mask) = unsafe {
                 (
@@ -2543,7 +2559,6 @@ impl World {
     /// colour for the sprites, the tones of each kind, the light and the veil for the bloom.
     fn capture(&mut self, painting: &Painting, fubuki: &mut Option<&mut Fubuki>) {
         let canvas = self.canvas.get();
-        let stride = canvas.stride;
         canvas.composed.fill(None);
         canvas.settled = false;
         canvas.unsettled = [true; field::CELLS];
@@ -2553,21 +2568,28 @@ impl World {
             *rgb = painting.fixed(colour);
         }
         canvas.distances.fill(&canvas.shifted);
-        let sheet = self.sheet.read();
-        let cell =
-            |column: usize, row: usize| sheet.get(row * SIDE * stride + column * SIDE..).unwrap_or(&[]);
+        let sheet = self.sheet.cells();
+        let cell = |column: usize, row: usize| sheet_cell(column, row).and_then(|cell| sheet.get(cell));
         canvas.usage = [[0; 64]; PLACES];
         canvas.open_usage = [[0; 64]; KINDS];
         for index in 0..PLACES * FRAMES {
             pulse(fubuki);
             let (place, frame) = (index % PLACES, index / PLACES);
-            let indexed = Indexed::of(cell(place, frame), stride);
-            indexed.count(&mut canvas.usage[place]);
-            if frame == 0 {
-                indexed.count(&mut canvas.open_usage[place]);
+            if let Some(cell) = cell(place, frame) {
+                if frame == 0 {
+                    // The open flower, counted once for both.
+                    cell.count(&mut canvas.open_usage[place]);
+                    for (total, open) in canvas.usage[place].iter_mut().zip(&canvas.open_usage[place]) {
+                        *total += open;
+                    }
+                } else {
+                    cell.count(&mut canvas.usage[place]);
+                }
             }
         }
-        Indexed::of(cell(FROST_COLUMN, frame_row(Frame::Bud)), stride).count(&mut canvas.open_usage[PLACES]);
+        if let Some(frost) = cell(FROST_COLUMN, frame_row(Frame::Bud)) {
+            frost.count(&mut canvas.open_usage[PLACES]);
+        }
         // The banks of the pairs of two kinds: the colours used by the two places together, in an
         // order that does not matter.
         for pivot in 0..PLACES {
@@ -2590,10 +2612,9 @@ impl World {
         canvas.flowers = [None; 2];
         self.bloom = None;
         pulse(fubuki);
-        self.build_cookies(0..BLOSSOMS + 1);
+        self.build_cookies(0..BLOSSOMS + 1, 0..SIDE);
         pulse(fubuki);
         self.build_squares();
-        self.build_digits();
         pulse(fubuki);
         // The colours: the fixed ones, and the band sets in the copper.
         for (index, rgb) in self.colours.screen.iter_mut().take(FIXED).enumerate() {
@@ -2610,35 +2631,40 @@ impl World {
         }
     }
 
-    /// Puts the colours, at the fade's light, into the copper program and into the palette.
-    fn load_colours(&mut self) {
+    /// Puts the colours, at the fade's light, into the copper program and into the palette; with
+    /// `list`, into that list too.
+    fn load_colours(&mut self, list: Option<Words>) {
         let Some(painting) = Painting::parse(self.loader.head()) else {
             return;
         };
         let colours = &mut self.colours;
         let level = colours.level;
-        let mut all = [[0_u8; 3]; display::COLOURS];
+        // The fixed colours, the bloom and the two groups of the painting: the rest is black.
+        let mut all = [[0_u8; 3]; copper::PAINTING_FIRST + 2 * copper::GROUP];
         for (slot, rgb) in all.iter_mut().zip(&colours.screen) {
             *slot = *rgb;
         }
         // The painting's colours as the living colours show them, at the levels they have now,
-        // so that the fade multiplies the animated value (ADR 0037).
-        let breathing =
-            |set, index| crate::living::colour(set, index).unwrap_or_else(|| painting.colour(set, index));
+        // so that the fade multiplies the animated value (ADR 0037); without them as painted.
+        let painted =
+            |set| -> [Rgb; copper::GROUP] { core::array::from_fn(|index| painting.colour(set, index)) };
         // The first band, in the system palette: the copper reloads it the same at the top.
         for (slot, set) in copper::sets_in_band(0).into_iter().enumerate() {
-            for index in 0..copper::GROUP {
-                all[copper::colour_of(slot, index)] = breathing(set, index);
+            let rgbs = crate::living::words(set)
+                .map_or_else(|| painted(set), |words| words.map(crate::living::unpack));
+            for (index, rgb) in rgbs.into_iter().enumerate() {
+                all[copper::colour_of(slot, index)] = rgb;
             }
         }
         colours.palette.fill(&all, level, colours.veil);
         let light = Veil::new(colours.veil, level);
         for set in 0..copper::SETS {
-            for index in 0..copper::GROUP {
-                colours.program.set(Colour::Painting { set, index }, light.apply(breathing(set, index)));
+            match crate::living::words(set) {
+                Some(words) => colours.program.light_set(set, Group::Packed(&words), light, list),
+                None => colours.program.light_set(set, Group::Rgb(&painted(set)), light, list),
             }
         }
-        colours.copper_colours(true);
+        colours.copper_colours(true, list);
     }
 
     /// Shows the back buffer; the living colours run again, or go on running, if the list it brings
@@ -2657,14 +2683,18 @@ impl World {
             if self.colours.level != 16 {
                 crate::living::run(false);
             }
-            self.load_colours();
-            display.recolour(&self.colours.program, false);
+            // In a list with the program's instructions the colours go straight into their words:
+            // on the stock A1200 writing the whole list cost half a field in each step of a fade.
+            let words = display.colour_words(&self.colours.program);
+            self.load_colours(words);
+            let change = if words.is_some() { Recolour::Written } else { Recolour::All };
+            display.recolour(&self.colours.program, change);
             self.colours.dirty = false;
             self.colours.copper = false;
             self.colours.loads = 2;
         } else if self.colours.copper {
-            self.colours.copper_colours(false);
-            display.recolour(&self.colours.program, true);
+            self.colours.copper_colours(false, None);
+            display.recolour(&self.colours.program, Recolour::Copper);
             self.colours.copper = false;
         }
         // Where `LoadRGB32` remakes the system lists, as with AROS, for a field the screen shows
@@ -2693,7 +2723,7 @@ impl World {
             moment.colours.add(round.colours);
         }
         moment.sprites.add(round.sprites);
-        if self.moment() == Moments::Calm {
+        if self.moment() == overlay::Moment::Calm {
             let ms = usize::try_from(round.work / 1000).unwrap_or(ROUND_MS).min(ROUND_MS - 1);
             self.stats.calm_rounds[usize::from(round.draw.is_none())][ms] += 1;
         }
@@ -2726,7 +2756,7 @@ impl World {
             return;
         }
         let state = State {
-            moment: self.moment().shown(),
+            moment: self.moment(),
             petals: u32::try_from(self.petals.live()).unwrap_or(0),
             voices: paula::voices(),
             chip: self.chip_free / 1024,
@@ -2740,23 +2770,25 @@ impl World {
 
     /// The service ema draws what waits, its page or the slots whose values changed, a band of
     /// rows at a time, with what the loop that started at `begin` leaves of the field: a band
-    /// starts only if, at the cost of the dearest of late, it ends [`TABLET_UNTIL`] ms after the
-    /// start at the latest. On the stock A1200 a band costs a few ms, on the 68030 about one.
+    /// starts only if, at the cost of the dearest of late ([`Band`]), it ends [`TABLET_UNTIL`] ms
+    /// after the start at the latest. On the stock A1200 a band costs a few ms, on the 68030 about
+    /// one.
     fn tablet_step(&mut self, begin: u32, frequency: u32) {
         let until = frequency / 1000 * TABLET_UNTIL;
         if let Some(open) = &mut self.tablet
             && let Open { tablet, pieces: Some(pieces), band, .. } = open.get()
         {
-            loop {
+            while tablet.waiting() {
                 let from = mark(self.timer, true);
-                if from.wrapping_sub(begin).saturating_add(*band) >= until
-                    || !tablet.step(pieces, self.machine)
-                {
+                if !band.fits(from.wrapping_sub(begin), until) {
+                    band.waited();
+                    break;
+                }
+                if !tablet.step(pieces, self.machine) {
                     break;
                 }
                 let cost = mark(self.timer, true).wrapping_sub(from);
-                // The dearest band, forgotten slowly.
-                *band = cost.max(*band - *band / 8);
+                band.drawn(cost);
                 self.stats.tablet_update.add(micros(cost, frequency));
             }
         }
@@ -2766,6 +2798,12 @@ impl World {
     /// answers for the question, the rest for the controls. True if the game ends: Esc during the
     /// game, or yes to the question.
     fn read_keys(&mut self, display: &mut Display) -> bool {
+        // The card has gone from both buffers: what was under it is given back, with the system.
+        if self.under.is_some() && !self.question.is_open() && self.canvas.get().question_stale == [false; 2]
+        {
+            self.release_bare(display);
+            self.under = None;
+        }
         while let Some(code) = display.next_key() {
             if code == overlay::KEY {
                 self.toggle_debug(display);
@@ -2777,8 +2815,8 @@ impl World {
             }
             match self.question.key(code) {
                 question::Step::Pass => self.controls.key(code),
-                question::Step::Asked => self.show_question(true),
-                question::Step::Resumed => self.show_question(false),
+                question::Step::Asked => self.show_question(display, true),
+                question::Step::Resumed => self.show_question(display, false),
                 question::Step::Quit => return true,
                 question::Step::Ignored => {}
             }
@@ -2999,7 +3037,7 @@ impl World {
                 self.stamp(b"change: faded out at %ld ms\n\0");
                 // The system palette all washi, before a screen opens over it.
                 self.colours.level = 0;
-                self.load_colours();
+                self.load_colours(None);
                 display.load(&self.colours.palette);
                 // The season is read and painted with the system; the table of the breathing light
                 // gives its memory to the loader.
@@ -3022,6 +3060,7 @@ impl World {
                             self.timer,
                             self.shown,
                             1 + self.shown % 4,
+                            &self.loader,
                         )
                     })
                     .flatten();
@@ -3029,6 +3068,7 @@ impl World {
                     (fubuki.estimate.paint_fields, fubuki.estimate.after_rows) = (rows, after);
                 }
                 self.stamp(b"change: loader open at %ld ms\n\0");
+                memory_report(b"chip free at the change %ld, largest %ld\n\0");
                 if !self.bring_season(fubuki.as_mut()) {
                     self.unreadable = true;
                     return;
@@ -3046,6 +3086,7 @@ impl World {
                 }
                 self.breathe();
                 self.stamp(b"change: painted at %ld ms\n\0");
+                memory_report(b"chip free in play %ld, largest %ld\n\0");
                 // The new painting is in both buffers, with nothing on top.
                 let canvas = self.canvas.get();
                 canvas.drawn.repaint();
@@ -3312,15 +3353,19 @@ impl World {
             run.step = Step::Images(0);
             return;
         }
-        // The flowers blown away, in the new colours: only the kinds of the gust, one per frame.
+        // The flowers blown away, in the new colours: only the kinds of the gust, half an image per
+        // frame. A whole one, with the rest of the frame, ran past the field on the stock A1200.
         // The blit queue is idle: they are drawn afterwards.
         while let Step::Images(next) = run.step
-            && usize::from(next) < KINDS
+            && usize::from(next) < 2 * KINDS
         {
-            let kind = usize::from(next);
+            let (kind, half) = (usize::from(next) / 2, usize::from(next) % 2);
             run.step = Step::Images(next + 1);
             if run.counts[kind] > 0 {
-                self.build_cookies(BLOSSOMS + 1 + kind..BLOSSOMS + 2 + kind);
+                self.build_cookies(
+                    BLOSSOMS + 1 + kind..BLOSSOMS + 2 + kind,
+                    half * SIDE / 2..(half + 1) * SIDE / 2,
+                );
                 return;
             }
         }
@@ -3529,7 +3574,7 @@ impl World {
                 visible(corner, SIDE).map(|(corner, lines)| (corner, lines, half, flower))
             })
         });
-        let sheet = self.sheet.read();
+        let sheet = self.sheet.cells();
         // The row extents of the flowers: they come with the image in the flower's bank, which
         // is made only for a new flower; the one in the merged bank has the same extents.
         for (flower, seen) in placed.iter().enumerate() {
@@ -3708,21 +3753,38 @@ impl World {
             canvas.synced[back] = true;
         }
         display.queue().start();
-        canvas.write_panels(display, back, self.tablet.as_mut());
+        canvas.write_panels(
+            display,
+            back,
+            self.tablet.as_mut(),
+            self.under.as_ref().map(|under| under.memory),
+        );
     }
 
     /// The question before quitting is asked, or answered no: the card is written, or the painting
     /// goes back in its place, in both buffers. The held keys are forgotten, so that the pair does
-    /// not move by itself on the way back.
-    fn show_question(&mut self, shown: bool) {
+    /// not move by itself on the way back. What is under the card is kept in memory taken with the
+    /// system when it is asked, as the service ema's ([`World::toggle_debug`]), and given back once
+    /// the card has gone ([`World::read_keys`]); without that memory the question is not asked.
+    #[cold]
+    #[inline(never)]
+    #[optimize(size)]
+    fn show_question(&mut self, display: &mut Display, shown: bool) {
+        if shown && self.under.is_none() {
+            self.release_bare(display);
+            let Some(under) = Block::new(UNDER_CARD, exec::MEMF_PUBLIC) else {
+                self.question.cancel();
+                return;
+            };
+            // SAFETY: the buffer on screen is a BitMap with 6 planes; under the card both buffers
+            // have the painting alone.
+            unsafe { Planes::of(display.bit_map(1 - display.back())) }.card_planes(under.memory, false);
+            self.under = Some(under);
+        }
         paula::pause(shown);
         self.controls.release_all();
         let canvas = self.canvas.get();
-        if shown {
-            question::unpack(assets::card(), &mut canvas.question_pixels);
-        } else {
-            canvas.question_pixels.copy_from_slice(&self.under.read()[Under::QUESTION..Under::SIZE]);
-        }
+        canvas.question_card = shown;
         canvas.question_stale = [true; 2];
     }
 
@@ -3750,7 +3812,7 @@ impl World {
                 let from = mark(self.timer, true);
                 if self.tablet.is_none() {
                     self.release_bare(display);
-                    let Some(mut open) = OpenTablet::new(&self.loader) else {
+                    let Some(mut open) = self.loader.words().and_then(OpenTablet::new) else {
                         self.debug.mode = Mode::Off;
                         return;
                     };
@@ -3761,6 +3823,7 @@ impl World {
                         open.get().keep(service::CORNER.1 + row, &planes);
                     }
                     self.tablet = Some(open);
+                    memory_report(b"chip free with the service ema %ld, largest %ld\n\0");
                     // The chains copied while it was closed are not counted.
                     let _ = display.take_copies();
                 }
@@ -3775,20 +3838,21 @@ impl World {
     }
 
     /// The moment of the game, for the measures.
-    fn moment(&self) -> Moments {
+    fn moment(&self) -> overlay::Moment {
         if self.fade != Fade::Still {
-            Moments::Change
+            overlay::Moment::Change
         } else if self.bloom.is_some() || matches!(self.game.phase(), Phase::Clearing(_) | Phase::Sweeping) {
-            Moments::Bloom
+            overlay::Moment::Bloom
         } else if !self.petals.is_empty() {
-            Moments::Petals
+            overlay::Moment::Petals
         } else {
-            Moments::Calm
+            overlay::Moment::Calm
         }
     }
 
     /// The speed measures, on the emulator's console.
     #[inline(never)]
+    #[optimize(size)]
     fn report(&self) {
         if self.timer.is_none() {
             return;
@@ -3878,6 +3942,55 @@ impl World {
             b"bare: reads after a painting %ld, average %ld ms, most %ld ms\n\0",
             &[bare.reads, bare.reads_total / bare.reads.max(1), bare.reads_most],
         );
+    }
+}
+
+/// The average colour of pixels of the painting, as [`colour_at`] gives them. The pixels of a band
+/// of the copper are counted by value, and each value's colour is taken once for the band: a colour
+/// for every pixel took 15 fields of the season change on the stock A1200.
+struct Sampled {
+    /// The sums of the channels, and how many pixels.
+    sums: [u32; 3],
+    count: u32,
+    /// The band the pixels counted are in, and how many of each value.
+    band: usize,
+    seen: [u16; 256],
+}
+
+impl Sampled {
+    const fn new() -> Self {
+        Self { sums: [0; 3], count: 0, band: 0, seen: [0; 256] }
+    }
+
+    /// Adds the pixels `pixels` of row `y`.
+    fn add(&mut self, painting: &Painting, y: usize, pixels: impl Iterator<Item = u8>) {
+        let band = (y / copper::BAND_ROWS).min(copper::BANDS - 1);
+        if band != self.band {
+            self.flush(painting);
+            self.band = band;
+        }
+        for pixel in pixels {
+            self.seen[usize::from(pixel)] += 1;
+        }
+    }
+
+    /// The pixels counted in the band, into the sums.
+    fn flush(&mut self, painting: &Painting) {
+        let y = self.band * copper::BAND_ROWS;
+        for (pixel, seen) in (0..=u8::MAX).zip(&mut self.seen).filter(|(_, seen)| **seen > 0) {
+            let rgb = colour_at(painting, pixel, y);
+            for (sum, value) in self.sums.iter_mut().zip(rgb) {
+                *sum += u32::from(value) * u32::from(*seen);
+            }
+            self.count += u32::from(*seen);
+            *seen = 0;
+        }
+    }
+
+    /// The average colour.
+    fn average(mut self, painting: &Painting) -> Rgb {
+        self.flush(painting);
+        self.sums.map(|sum| u8::try_from(sum / self.count.max(1)).unwrap_or(u8::MAX))
     }
 }
 

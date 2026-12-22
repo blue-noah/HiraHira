@@ -11,8 +11,16 @@
 //! same full ink: there are only three fixed colours for text.
 //!
 //! The digits are written in a `.hhs` sheet of 10 cells in one row, from `0` to `9`, and in a
-//! `.metrics` like the font's ([`font`](super::font)), with first character `0` and 10
-//! characters. The baseline is the bottom of the digits.
+//! `.metrics` file, all numbers 16-bit big-endian:
+//!
+//! | byte | content |
+//! |------|---------|
+//! | 0    | `HHFM` |
+//! | 4    | version, 1 |
+//! | 6    | the first character, `0`, and how many there are, 10 |
+//! | 10   | width and height of a cell, columns of the grid, 10 |
+//! | 16   | the x of the pen in the cell and the row of the baseline, the bottom of the digits |
+//! | 20   | for each digit: the advance in sixteenths of a pixel and the width of the ink from the left edge of the cell |
 
 use super::colour::{Lab, lab, linear, nearest, oklab};
 use super::palette::{SCREEN_INK, SCREEN_INK_LIGHT, SCREEN_PAPER, screen_inks};
@@ -147,7 +155,7 @@ pub fn tone(coverage: f32) -> Option<u8> {
 }
 
 /// Like [`sheet`], with the margin `pad` around the digit instead of [`PAD`]: at a large size,
-/// with a proportional margin, the strokes do not leave the cell (the reference of `amiga_quality`).
+/// with a proportional margin, the strokes do not leave the cell.
 #[must_use]
 pub fn padded(height: u16, pad: u16) -> Sheet {
     let coverage = coverage(height, pad);
@@ -193,9 +201,9 @@ pub fn coverage(height: u16, pad: u16) -> Vec<f32> {
     coverage
 }
 
-/// The `.metrics` file of the digits: like the font's, with first character `0`, ten characters
-/// in one row, the pen at [`PAD`] and the baseline at the bottom of the digits; for each digit the
-/// advance and the width of the ink from the left edge of the cell.
+/// The `.metrics` file of the digits: first character `0`, ten characters in one row, the pen at
+/// [`PAD`] and the baseline at the bottom of the digits; for each digit the advance and the width
+/// of the ink from the left edge of the cell.
 #[must_use]
 pub fn encode(sheet: &Sheet, height: u16) -> Vec<u8> {
     let mut file = b"HHFM".to_vec();

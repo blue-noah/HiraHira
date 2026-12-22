@@ -9,6 +9,8 @@ use hirahira_game::{Background, Bloom, Image, MenuView, PondView, QuestionView, 
 use hirahira_garden::{Blossom, Fill, Palette, Rgb, Rig, Season};
 
 use crate::backdrop::{Backdrops, Layer};
+use crate::blend::{between, multiply};
+use crate::bytes;
 use crate::ink::{Mark, Stroke};
 use crate::layout::{Layout, Rect};
 use crate::menu;
@@ -48,14 +50,9 @@ impl Instance {
 
     /// The bytes to copy into the GPU buffer, in the shader's order.
     pub fn write(&self, out: &mut Vec<u8>) {
-        let floats = [self.centre, self.axis_x, self.axis_y, self.uv_min, self.uv_max]
-            .into_iter()
-            .flatten()
-            .chain(self.colour)
-            .chain([self.grey]);
-        for value in floats {
-            out.extend_from_slice(&value.to_le_bytes());
-        }
+        let ([cx, cy], [xx, xy], [yx, yy]) = (self.centre, self.axis_x, self.axis_y);
+        let ([u0, v0], [u1, v1], [r, g, b, a]) = (self.uv_min, self.uv_max, self.colour);
+        bytes::put(out, [cx, cy, xx, xy, yx, yy, u0, v0, u1, v1, r, g, b, a, self.grey]);
     }
 }
 
@@ -103,18 +100,17 @@ impl Petal {
 
     /// The bytes to copy into the GPU buffer, in the shader's order.
     pub fn write(&self, out: &mut Vec<u8>) {
-        let floats = [self.x_axis, self.y_axis, self.origin, self.centre, self.radius]
-            .into_iter()
-            .flatten()
-            .chain(self.base)
-            .chain(self.middle)
-            .chain(self.tip)
-            .chain(self.light)
-            .chain(self.brush)
-            .chain([self.shine]);
-        for value in floats {
-            out.extend_from_slice(&value.to_le_bytes());
-        }
+        let ([xx, xy], [yx, yy], [ox, oy]) = (self.x_axis, self.y_axis, self.origin);
+        let ([cx, cy], [rx, ry]) = (self.centre, self.radius);
+        let ([b0, b1, b2, b3], [m0, m1, m2, m3], [t0, t1, t2, t3]) = (self.base, self.middle, self.tip);
+        let ([l0, l1, l2], [s0, s1]) = (self.light, self.brush);
+        bytes::put(
+            out,
+            [
+                xx, xy, yx, yy, ox, oy, cx, cy, rx, ry, b0, b1, b2, b3, m0, m1, m2, m3, t0, t1, t2, t3, l0,
+                l1, l2, s0, s1, self.shine,
+            ],
+        );
     }
 }
 
@@ -139,11 +135,9 @@ impl Print {
 
     /// The bytes to copy into the GPU buffer, in the shader's order.
     pub fn write(&self, out: &mut Vec<u8>) {
-        let floats =
-            [self.origin, self.em, self.pixel].into_iter().flatten().chain(self.ink).chain(self.grain);
-        for value in floats {
-            out.extend_from_slice(&value.to_le_bytes());
-        }
+        let ([ox, oy], [ex, ey], [px, py]) = (self.origin, self.em, self.pixel);
+        let ([r, g, b, a], [g0, g1, g2]) = (self.ink, self.grain);
+        bytes::put(out, [ox, oy, ex, ey, px, py, r, g, b, a, g0, g1, g2]);
     }
 }
 
@@ -226,23 +220,10 @@ const LETTER_GRAIN: f32 = 0.25;
 const POND_GRAIN: f32 = 0.06;
 
 impl Frame {
-    /// The frame of the scene with this layout, with all the backdrop paintings hung.
-    #[must_use]
-    pub fn new(scene: &Scene, layout: &Layout) -> Self {
-        Self::with_backdrops(scene, layout, &Backdrops::HUNG)
-    }
-
-    /// The frame of the scene with this layout, while the backdrop paintings arrive
-    /// (ADR 0017).
-    #[must_use]
-    pub fn with_backdrops(scene: &Scene, layout: &Layout, backdrops: &Backdrops) -> Self {
-        Self::scene(scene, layout, backdrops, 1.0, rig::catalogue)
-    }
-
-    /// The frame of the scene, with the tablet showing as much as `tablet` says, from 0 to 1, and
-    /// the flowers drawn with the rigs of `rigs`.
-    fn scene(scene: &Scene, layout: &Layout, backdrops: &Backdrops, tablet: f32, rigs: Rigs) -> Self {
-        let mut frame = Self::default();
+    /// Adds the scene, with the tablet showing as much as `tablet` says, from 0 to 1, and the
+    /// flowers drawn with the rigs of `rigs`.
+    fn scene(&mut self, scene: &Scene, layout: &Layout, backdrops: &Backdrops, tablet: f32, rigs: Rigs) {
+        let frame = self;
         let background = scene.background;
         if background.mix < 1.0 {
             frame.background(layout, backdrops.layer(background.previous, 1.0), background.previous);
@@ -256,11 +237,13 @@ impl Frame {
         for mark in mount::scroll_marks(layout, &background) {
             frame.mark(layout, &mark, None);
         }
-        for mark in mount::tablet_marks(layout, &background, scene.score) {
+        mount::tablet_marks(layout, &background, scene.score, |mark| {
             frame.mark(layout, &Mark { opacity: mark.opacity * tablet, ..mark }, None);
-        }
-        for letter in scene.best.map(|best| mount::tablet_letters(layout, best)).unwrap_or_default() {
-            frame.letter(layout, &Letter { opacity: letter.opacity * tablet, ..letter }, None);
+        });
+        if let Some(best) = scene.best {
+            mount::tablet_letters(layout, best, |letter| {
+                frame.letter(layout, &Letter { opacity: letter.opacity * tablet, ..letter }, None);
+            });
         }
 
         // The flowers are those of the season shown; during the season change wave those the wind
@@ -281,56 +264,33 @@ impl Frame {
             frame.sprite(layout, (shown(&background, sprite.previous), rigs), &lit(sprite), None);
         }
         frame.fade_to_grey(scene.grey);
-        frame
     }
 
-    /// The frame of the scene with the menu hung in front, if there is one. The menu does not fade
-    /// to grey: it is the game behind it that is paused. While the menu unrolls the tablet fades
-    /// almost completely, so that the scroll does not cut it in half; it comes back while the menu
-    /// rolls up.
-    #[must_use]
-    pub fn with_menu(scene: &Scene, layout: &Layout, backdrops: &Backdrops, menu: Option<&MenuView>) -> Self {
-        Self::with_rigs(scene, layout, backdrops, (menu, None, None), rig::catalogue)
-    }
-
-    /// Like [`Frame::with_menu`], with the tables of the high scores (ADR 0027) and the question
-    /// before quitting hung in front of everything, if they are shown (ADR 0026).
-    #[must_use]
-    pub fn with_question(
-        scene: &Scene,
-        layout: &Layout,
-        backdrops: &Backdrops,
-        scrolls: Scrolls<'_>,
-    ) -> Self {
-        Self::with_rigs(scene, layout, backdrops, scrolls, rig::catalogue)
-    }
-
-    /// Like [`Frame::with_question`], with the flowers drawn with the rigs of `rigs` instead of the
-    /// catalogue's: the game does not use it, the tools do. While a scroll unrolls, the menu or the
-    /// question, the tablet fades as much as the more unrolled of the two.
-    #[must_use]
-    pub fn with_rigs(
-        scene: &Scene,
-        layout: &Layout,
-        backdrops: &Backdrops,
-        scrolls: Scrolls<'_>,
-        rigs: Rigs,
-    ) -> Self {
-        Self::with_pond(scene, layout, backdrops, None, scrolls, rigs)
-    }
-
-    /// Like [`Frame::with_rigs`], with the title screen's pond in front of the game, if it is shown
-    /// (ADR 0028), and the scrolls in front of the pond. While the pond covers the window the game
-    /// is not drawn; while it fades into the garden, the game shows through.
-    #[must_use]
-    pub fn with_pond(
+    /// Empties the frame and fills it again with the scene, the flowers drawn with the rigs of
+    /// `rigs`; the title screen's pond in front of the game, if it is shown (ADR 0028); and the
+    /// scrolls in front of the pond: the menu, the tables of the high scores (ADR 0027) and the
+    /// question before quitting (ADR 0026), if they are shown. While the pond covers the window
+    /// the game is not drawn; while it fades into the garden, the game shows through. The scrolls
+    /// do not fade to grey: it is the game behind them that is paused. While a scroll unrolls the
+    /// tablet fades almost completely, as much as the most unrolled scroll, so that the scroll does
+    /// not cut it in half. The lists keep the room they had, so that frame after frame nothing is
+    /// allocated.
+    pub fn refill(
+        &mut self,
         scene: &Scene,
         layout: &Layout,
         backdrops: &Backdrops,
         pond: Option<&PondView>,
         (menu, scores, question): Scrolls<'_>,
         rigs: Rigs,
-    ) -> Self {
+    ) {
+        let frame = self;
+        frame.instances.clear();
+        frame.petals.clear();
+        frame.ornaments.clear();
+        frame.prints.clear();
+        frame.figures.clear();
+        frame.batches.clear();
         let unrolled = menu
             .map(|view| view.unrolled)
             .into_iter()
@@ -339,11 +299,9 @@ impl Frame {
             .fold(0.0_f32, f32::max)
             .clamp(0.0, 1.0);
         let tablet = 1.0 - (1.0 - TABLET_UNDER_MENU) * unrolled;
-        let mut frame = if pond.is_some_and(PondView::covers) {
-            Self::default()
-        } else {
-            Self::scene(scene, layout, backdrops, tablet, rigs)
-        };
+        if !pond.is_some_and(PondView::covers) {
+            frame.scene(scene, layout, backdrops, tablet, rigs);
+        }
         if let Some(view) = pond {
             frame.pond(layout, view);
         }
@@ -365,7 +323,6 @@ impl Frame {
             }
             frame.hang(&menu::question_layout(layout), &scene.background, drawing, rigs);
         }
-        frame
     }
 
     /// The pond of the title screen: the water and what is on it and under it, the words, the seal
@@ -665,10 +622,6 @@ fn tinted(rgb: Rgb, tint: [f32; 3], extra: f32) -> [f32; 4] {
     [red, green, blue, extra]
 }
 
-fn multiply(left: [f32; 3], right: [f32; 3]) -> [f32; 3] {
-    [left[0] * right[0], left[1] * right[1], left[2] * right[2]]
-}
-
 /// The season to draw an image of: the previous one if the season change wave has not
 /// transformed it yet.
 const fn shown(background: &Background, previous: bool) -> Season {
@@ -680,9 +633,75 @@ fn is_loose(sprite: &Sprite) -> bool {
     matches!(sprite.image, Image::Petal(..) | Image::Sparkle) || sprite.bloom.peel > 0.0
 }
 
-/// A value between `low` and `high`: `t` goes from 0 to 1.
-fn between((low, high): (f32, f32), t: f32) -> f32 {
-    low + (high - low) * t
+/// The frames the tests check, each built in one go.
+#[cfg(test)]
+impl Frame {
+    /// The frame of the scene with this layout, with all the backdrop paintings hung.
+    #[must_use]
+    pub fn new(scene: &Scene, layout: &Layout) -> Self {
+        Self::with_backdrops(scene, layout, &Backdrops::HUNG)
+    }
+
+    /// The frame of the scene with this layout, while the backdrop paintings arrive
+    /// (ADR 0017).
+    #[must_use]
+    pub fn with_backdrops(scene: &Scene, layout: &Layout, backdrops: &Backdrops) -> Self {
+        let mut frame = Self::default();
+        frame.scene(scene, layout, backdrops, 1.0, rig::catalogue);
+        frame
+    }
+
+    /// The frame of the scene with the menu hung in front, if there is one. The menu does not fade
+    /// to grey: it is the game behind it that is paused. While the menu unrolls the tablet fades
+    /// almost completely, so that the scroll does not cut it in half; it comes back while the menu
+    /// rolls up.
+    #[must_use]
+    pub fn with_menu(scene: &Scene, layout: &Layout, backdrops: &Backdrops, menu: Option<&MenuView>) -> Self {
+        Self::with_rigs(scene, layout, backdrops, (menu, None, None), rig::catalogue)
+    }
+
+    /// Like [`Frame::with_menu`], with the tables of the high scores (ADR 0027) and the question
+    /// before quitting hung in front of everything, if they are shown (ADR 0026).
+    #[must_use]
+    pub fn with_question(
+        scene: &Scene,
+        layout: &Layout,
+        backdrops: &Backdrops,
+        scrolls: Scrolls<'_>,
+    ) -> Self {
+        Self::with_rigs(scene, layout, backdrops, scrolls, rig::catalogue)
+    }
+
+    /// Like [`Frame::with_question`], with the flowers drawn with the rigs of `rigs` instead of the
+    /// catalogue's: the game does not use it, the tools do. While a scroll unrolls, the menu or the
+    /// question, the tablet fades as much as the more unrolled of the two.
+    #[must_use]
+    pub fn with_rigs(
+        scene: &Scene,
+        layout: &Layout,
+        backdrops: &Backdrops,
+        scrolls: Scrolls<'_>,
+        rigs: Rigs,
+    ) -> Self {
+        Self::with_pond(scene, layout, backdrops, None, scrolls, rigs)
+    }
+
+    /// Like [`Frame::with_rigs`], with the title screen's pond in front of the game, if it is shown
+    /// (ADR 0028), and the scrolls in front of the pond. While the pond covers the window the game
+    /// is not drawn; while it fades into the garden, the game shows through.
+    #[must_use]
+    pub fn with_pond(
+        scene: &Scene,
+        layout: &Layout,
+        backdrops: &Backdrops,
+        pond: Option<&PondView>,
+        scrolls: Scrolls<'_>,
+        rigs: Rigs,
+    ) -> Self {
+        let mut frame = Self::default();
+        frame.refill(scene, layout, backdrops, pond, scrolls, rigs);
+        frame
+    }
 }
 
 #[cfg(test)]

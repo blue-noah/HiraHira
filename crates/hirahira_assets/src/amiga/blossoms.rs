@@ -10,10 +10,10 @@
 //! chosen from: for each pixel, empty, flower or outline, and its 24-bit colour.
 //!
 //! - **The mask**: a pixel is drawn if the flower covers it by at least [`COVERED`], a little
-//!   more than a third. The threshold comes from the measures of `amiga_choice`: with the
-//!   halftones, below half the silhouette looks more like the master, and between 0.3 and 0.4 the
-//!   seen difference changes by a hundredth; a rule that weighs the coverage against the flower
-//!   colour and the field's deviation does no better.
+//!   more than a third. The threshold comes from the measures of the quality campaign
+//!   (`docs/plans/amiga-quality.md`): with the halftones, below half the silhouette looks more
+//!   like the master, and between 0.3 and 0.4 the seen difference changes by a hundredth; a rule
+//!   that weighs the coverage against the flower colour and the field's deviation does no better.
 //! - **The halftones of the rim**: a drawn pixel takes the colour of the flower over the
 //!   background it will have underneath ([`Backing`]), the mean colour of the veiled field of the
 //!   season's painting: `colour · α + background · (1 − α)`, as the shader would blend it.
@@ -32,15 +32,14 @@
 //! places, the rows the frames (open, open by 2/3 and by 1/3, bud, turned by 30° and by 60°); the
 //! sway frames belong only to the sprites, and are not in it.
 //! Column 6 has only the cell of row 3: the frost, retouched so that it reads at a glance
-//! ([`retouch`]), or the simple frost ([`plain_frost`]), on the ice tones. Each pixel takes the
-//! nearest colour in Oklab.
+//! ([`retouch`]), on the ice tones. Each pixel takes the nearest colour in Oklab.
 
 use image::RgbaImage;
 
 use super::colour::{Lab, Rgb, from_linear, lab, linear, nearest, oklab, rgb_of, to_linear};
 use super::layout::{FIELD, SCREEN_WIDTH};
 use super::palette::ICE;
-use super::planar::Sheet;
+use super::planar::{CELL_COLOURS, Sheet};
 
 /// The columns of a master: the six places.
 pub const SLOTS: u16 = 6;
@@ -53,6 +52,48 @@ pub const COLUMNS: u16 = SLOTS + 1;
 pub const ROWS: u16 = FRAMES - 1;
 /// The bud row, where the sheet keeps the frost.
 pub const BUD: u16 = 3;
+
+/// Keeps every cell of `sheet`, on the colours `colours`, within the colours a palette of the
+/// `.hhc` file holds besides the transparent ([`CELL_COLOURS`]): while a cell has more, its rarest
+/// colour takes the nearest of the others, in Oklab. The game keeps the cells in 4 bits; the cells
+/// of the masters already fit, and come out the same.
+fn fit_cells(sheet: &mut Sheet, colours: &[Lab]) {
+    let side = usize::from(sheet.cell.0);
+    let (width, columns) = (usize::from(sheet.width()), usize::from(sheet.grid.0));
+    for cell in 0..columns * usize::from(sheet.grid.1) {
+        let corner = cell / columns * side * width + cell % columns * side;
+        let drawn: Vec<usize> = (0..side * side)
+            .map(|at| corner + at / side * width + at % side)
+            .filter(|&at| sheet.mask[at])
+            .collect();
+        loop {
+            let mut counts = vec![0_usize; colours.len()];
+            for &at in &drawn {
+                counts[usize::from(sheet.pixels[at])] += 1;
+            }
+            let used: Vec<usize> = (0..colours.len()).filter(|&index| counts[index] > 0).collect();
+            if used.len() < CELL_COLOURS {
+                break;
+            }
+            let rarest = used.iter().copied().min_by_key(|&index| counts[index]).unwrap_or(0);
+            let others: Vec<usize> = used.into_iter().filter(|&index| index != rarest).collect();
+            let choices: Vec<Lab> = others.iter().map(|&index| colours[index]).collect();
+            let into = u8::try_from(others[nearest(&choices, colours[rarest])]).unwrap_or(0);
+            for &at in &drawn {
+                if usize::from(sheet.pixels[at]) == rarest {
+                    sheet.pixels[at] = into;
+                }
+            }
+        }
+    }
+}
+
+/// The cells of the sheet in the `.hhc` file, in its order: the frames of each place, column by
+/// column, and then the frost, the only cell of its column ([`Sheet::cells`]).
+#[must_use]
+pub fn drawn_cells() -> Vec<(u16, u16)> {
+    (0..SLOTS).flat_map(|column| (0..ROWS).map(move |row| (column, row))).chain([(SLOTS, BUD)]).collect()
+}
 /// The frost tones, darkest first: the grey-blue shadow, the pale blue and the white, the ice of
 /// the palette ([`ICE`]), the same in every season.
 pub const FROST_TONES: [Rgb; 3] = [ICE[2], ICE[1], ICE[0]];
@@ -117,8 +158,8 @@ impl Shrunk {
         u16::try_from(self.pixels.len() / row.max(1)).unwrap_or(FRAMES).saturating_sub(FRAMES)
     }
 
-    /// The full-colour cells over the background `backing`, with the frost `frost` already decided
-    /// ([`retouch`] or [`plain_frost`]) in column [`SLOTS`], row [`BUD`].
+    /// The full-colour cells over the background `backing`, with the frost `frost` already
+    /// retouched ([`retouch`]) in column [`SLOTS`], row [`BUD`].
     #[must_use]
     pub fn cells(&self, frost: &[Option<Lab>], backing: &Backing) -> Cells {
         let cell = usize::from(self.cell);
@@ -408,6 +449,7 @@ impl Cells {
                 sheet.mask[at] = true;
             }
         }
+        fit_cells(&mut sheet, colours);
         sheet
     }
 
@@ -523,15 +565,6 @@ pub fn retouch(frost: &[[f32; 4]], cell: u16) -> Vec<Option<Lab>> {
         .collect()
 }
 
-/// The simple frost `frost`, a cell of side `cell`: each pixel covered by at least [`SHOWN`]
-/// takes the nearest ice tone ([`FROST_TONES`]), without retouching: its tones are already
-/// those.
-#[must_use]
-pub fn plain_frost(frost: &[[f32; 4]]) -> Vec<Option<Lab>> {
-    let tones = FROST_TONES.map(lab);
-    frost.iter().map(|pixel| (pixel[3] >= SHOWN).then(|| tones[nearest(&tones, colour(*pixel))])).collect()
-}
-
 /// The colour of a premultiplied pixel over the background `under`, in sRGB: for the previews.
 #[must_use]
 pub fn over([r, g, b, alpha]: [f32; 4], under: Rgb) -> Rgb {
@@ -544,6 +577,37 @@ pub fn over([r, g, b, alpha]: [f32; 4], under: Rgb) -> Rgb {
 mod tests {
     use super::*;
     use crate::amiga::colour::{lab, rgb_of};
+
+    #[test]
+    fn a_cell_with_too_many_colours_gives_its_rarest_to_the_nearest() {
+        // Two cells of 4 × 4: the first with 16 colours, a pixel each; the second with two of 0.
+        let colours: Vec<Lab> = (0..16_u8).map(|index| [f32::from(index), 0.0, 0.0]).collect();
+        let mut sheet = Sheet::new((4, 4), (2, 1));
+        for index in 0..16_u8 {
+            let at = usize::from(index / 4) * 8 + usize::from(index % 4);
+            sheet.pixels[at] = index;
+            sheet.mask[at] = true;
+        }
+        sheet.mask[4..6].fill(true);
+        let before = sheet.clone();
+        fit_cells(&mut sheet, &colours);
+        // All are as rare: the first, 0, takes the nearest, 1; the second cell keeps its 0.
+        assert_eq!(sheet.pixels[0], 1);
+        assert_eq!(sheet.pixels[1..], before.pixels[1..]);
+        let mut used: Vec<u8> = (0..16).map(|at| sheet.pixels[at / 4 * 8 + at % 4]).collect();
+        used.sort_unstable();
+        used.dedup();
+        assert_eq!(used.len(), CELL_COLOURS - 1);
+    }
+
+    #[test]
+    fn the_cells_file_has_the_places_column_by_column_and_then_the_frost() {
+        let cells = drawn_cells();
+        assert_eq!(cells.len(), usize::from(SLOTS * ROWS) + 1);
+        assert_eq!(cells[..2], [(0, 0), (0, 1)]);
+        assert_eq!(cells[usize::from(ROWS)], (1, 0));
+        assert_eq!(cells.last(), Some(&(SLOTS, BUD)));
+    }
 
     /// Reduced cells of side `cell`: in each cell a full square from `cell / 4` to `3 cell / 4` of
     /// the linear colour `colour`, with a rim half covered on the right; the frost like the flower.
@@ -644,8 +708,10 @@ mod tests {
         assert!(empty.cell(6, 3).iter().all(|pixel| *pixel == Pixel::Empty));
     }
 
+    /// The distance between two Oklab colours × 100, the ΔE of the measures: about 2 is just
+    /// visible.
     fn delta(first: Lab, second: Lab) -> f32 {
-        crate::amiga::quality::delta_e(first, second)
+        crate::amiga::colour::distance(first, second).sqrt() * 100.0
     }
 
     #[test]
@@ -752,14 +818,6 @@ mod tests {
         let backing = Backing::field(&screen);
         assert!(backing.colour.iter().zip([0.3, 0.3, 0.0]).all(|(got, want)| (got - want).abs() < 1e-4));
         assert!(delta(Backing::plain([255, 255, 255]).lab(), oklab([1.0; 3])) < 1e-3);
-    }
-
-    #[test]
-    fn the_simple_frost_takes_the_nearest_ice_tone() {
-        let tones = plain_frost(&[[0.9, 0.9, 0.95, 1.0], [0.1, 0.12, 0.2, 1.0], [0.5, 0.5, 0.5, 0.3]]);
-        assert_eq!(tones[0].map(rgb_of), Some(ICE[0]));
-        assert_eq!(tones[1].map(rgb_of), Some(ICE[2]));
-        assert_eq!(tones[2], None);
     }
 
     #[test]

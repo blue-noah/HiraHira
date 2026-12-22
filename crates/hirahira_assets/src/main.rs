@@ -1,7 +1,6 @@
 //! `hirahira-assets <art folder> <output folder>`: regenerates the backgrounds.
 //!
-//! `hirahira-assets amiga <art folder> <output folder> [--frost retouched|simple]`: regenerates
-//! the Amiga assets.
+//! `hirahira-assets amiga <art folder> <output folder>`: regenerates the Amiga assets.
 //!
 //! `hirahira-assets msx <painting> <blossom cells> <output folder>`: the assets of the MSX2++ proof
 //! of concept on the V9968 (`hirahira_assets::msx`).
@@ -15,11 +14,8 @@ use std::process::ExitCode;
 fn main() -> ExitCode {
     let arguments: Vec<String> = std::env::args().skip(1).collect();
     let result = match arguments.as_slice() {
-        [command, art, out, options @ ..] if command == "amiga" => {
-            hirahira_assets::amiga::Options::parse(options).map_err(str::to_owned).and_then(|options| {
-                hirahira_assets::amiga::build(Path::new(art), Path::new(out), options)
-                    .map_err(|error| error.to_string())
-            })
+        [command, art, out] if command == "amiga" => {
+            hirahira_assets::amiga::build(Path::new(art), Path::new(out)).map_err(|error| error.to_string())
         }
         [command, painting, cells, out] if command == "msx" => {
             hirahira_assets::msx::build(Path::new(painting), Path::new(cells), Path::new(out))
@@ -31,7 +27,7 @@ fn main() -> ExitCode {
         }
         _ => {
             eprintln!(
-                "usage: hirahira-assets [amiga] <art folder> <output folder> [--frost retouched|simple]\n       \
+                "usage: hirahira-assets [amiga] <art folder> <output folder>\n       \
                  hirahira-assets msx <painting> <blossom cells> <output folder>\n       \
                  hirahira-assets crunch <stub> <executable> <out>"
             );

@@ -45,6 +45,8 @@
 //! multiplies the animated value, and the wave starts again only once the list at full light is on
 //! screen.
 
+use hirahira_garden::Rgb;
+
 use crate::copper::{self, BAND_ROWS, Colour, GROUP, Program, SETS};
 
 /// The light levels of a set.
@@ -57,9 +59,6 @@ pub const BUDGET: usize = 2;
 pub const SPEED: u32 = 1;
 /// The steps of the wave between two neighbouring sets: a wavelength of 32 sets.
 pub const SPREAD: u8 = 8;
-
-/// An RGB colour.
-pub type Rgb = [u8; 3];
 
 /// How much each channel swings, in sixteenths, season by season: spring, summer, autumn, winter.
 pub const TINTS: [[u8; 3]; 4] = [[16, 15, 13], [16, 13, 9], [16, 12, 9], [11, 13, 16]];
@@ -336,12 +335,12 @@ impl Breath {
         self.shown.get(set).copied().unwrap_or(MIDDLE)
     }
 
-    /// Colour `index` of set `set` at the level shown, as the copper writes it, for the game's
-    /// program and its fades: the same words as the interrupt writes.
+    /// The colours of set `set` at the level shown, as the copper writes them, for the game's
+    /// program and its fades: the same words as the interrupt writes ([`pack`]).
     #[must_use]
-    pub fn colour(&self, set: usize, index: usize) -> Option<Rgb> {
+    pub fn words(&self, set: usize) -> Option<[u32; GROUP]> {
         let level = usize::from(*self.shown.get(set)?);
-        Some(unpack(*self.table.get(set)?.get(level)?.get(index)?))
+        self.table.get(set)?.get(level).copied()
     }
 
     /// A field of the wave at field `field`: each set that is not at its level moves one level
@@ -771,9 +770,14 @@ mod machine {
         }
     }
 
-    /// Colour `index` of set `set` as the wave shows it, for the game's program and its fades.
+    /// The colours of set `set` as the wave shows them, as two words each ([`pack`]), for the
+    /// game's program and its fades: a set at a time, which on the stock A1200 made the colours of
+    /// a step of a fade about 40 % cheaper than looking for the table colour by colour, and as the
+    /// table keeps them, which the assembler of the fades reads (`copper::Group::Packed`): turning
+    /// them into components first cost a quarter of a field in each step.
     #[must_use]
-    pub fn colour(set: usize, index: usize) -> Option<Rgb> {
+    #[inline(never)]
+    pub fn words(set: usize) -> Option<[u32; GROUP]> {
         let shared = shared();
         // SAFETY: our state; the levels change only when the wave runs, and then the game uses
         // this only while it holds the lists.
@@ -782,7 +786,7 @@ mod machine {
             if breath.is_null() || !(*breath).ready() {
                 return None;
             }
-            (*breath).colour(set, index)
+            (*breath).words(set)
         }
     }
 
@@ -931,7 +935,7 @@ mod tests {
         // The program with the colours of the levels shown, as the game writes it.
         for set in 0..SETS {
             for index in 0..GROUP {
-                program.set(Colour::Painting { set, index }, breath.colour(set, index).unwrap());
+                program.set(Colour::Painting { set, index }, unpack(breath.words(set).unwrap()[index]));
             }
         }
         for top in [44, 20] {
@@ -959,13 +963,13 @@ mod tests {
             // Only the words that change, at least one and fewer than all.
             assert!((1..2 * GROUP).contains(&written.len()), "{}", written.len());
             for index in 0..GROUP {
-                program.set(Colour::Painting { set: 7, index }, breath.colour(7, index).unwrap());
+                program.set(Colour::Painting { set: 7, index }, unpack(breath.words(7).unwrap()[index]));
             }
             raw(&program, top, 0, |at, word| list[at] = word);
             assert_eq!(moved, list, "screen at {top}");
             breath.start(0);
             for index in 0..GROUP {
-                program.set(Colour::Painting { set: 7, index }, breath.colour(7, index).unwrap());
+                program.set(Colour::Painting { set: 7, index }, unpack(breath.words(7).unwrap()[index]));
             }
         }
     }

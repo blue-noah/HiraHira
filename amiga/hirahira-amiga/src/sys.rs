@@ -110,8 +110,6 @@ pub unsafe fn poke16(base: Ptr, offset: usize, value: u16) {
 pub mod offsets {
     /// `struct Window`: the IDCMP message port.
     pub const WINDOW_USER_PORT: usize = 86;
-    /// `struct ViewPort`: the ColorMap.
-    pub const VIEW_PORT_COLOR_MAP: usize = 4;
     /// `struct ViewPort`: the system's instructions for the ViewPort, `DspIns`.
     pub const VIEW_PORT_DSP_INS: usize = 8;
     /// `struct CopList`: where the instructions start in the copper lists of the long and short
@@ -184,6 +182,9 @@ pub mod exec {
     pub const MEMF_CLEAR: u32 = 1 << 16;
     /// Any memory, shared.
     pub const MEMF_PUBLIC: u32 = 1;
+    /// From the top of the free memory down (exec V39 and AROS): for blocks kept for long, away
+    /// from those that come and go.
+    pub const MEMF_REVERSE: u32 = 1 << 18;
 
     /// The base of exec.library.
     #[must_use]
@@ -442,19 +443,6 @@ pub mod exec {
         regs.a[1] = reg(request);
         exec(-450, &mut regs);
     }
-
-    /// `CopyMem(source, destination, size)`.
-    ///
-    /// # Safety
-    ///
-    /// The two areas are valid for `size` bytes and do not overlap.
-    pub unsafe fn copy_mem(source: *const u8, destination: Ptr, size: u32) {
-        let mut regs = Regs::default();
-        regs.a[0] = reg(source);
-        regs.a[1] = reg(destination);
-        regs.d[0] = size;
-        exec(-624, &mut regs);
-    }
 }
 
 /// graphics.library.
@@ -469,12 +457,6 @@ pub mod graphics {
     pub const CHIP_REV_BEST: u32 = 0xFFFF_FFFF;
     /// `GFXF_AA_ALICE`: AGA enabled.
     pub const AA_ALICE: u8 = 4;
-    /// `BMF_DISPLAYABLE`.
-    pub const BMF_DISPLAYABLE: u32 = 1 << 1;
-    /// `VTAG_SPEVEN_BASE_SET`: the first colour of the even sprites.
-    pub const VTAG_SPEVEN_BASE_SET: u32 = 0x8000_002C;
-    /// `VTAG_SPODD_BASE_SET`: the first colour of the odd sprites and of the attached ones.
-    pub const VTAG_SPODD_BASE_SET: u32 = 0x8000_002D;
     /// `BMF_CLEAR`.
     pub const BMF_CLEAR: u32 = 1;
     /// The plain copy, `ABC|ABNC`.
@@ -657,18 +639,6 @@ pub mod graphics {
             self.call(-414, &mut regs);
         }
 
-        /// `VideoControl(color_map, tags)`: zero if it worked.
-        ///
-        /// # Safety
-        ///
-        /// `color_map` is a ViewPort's and `tags` ends with zero.
-        pub unsafe fn video_control(self, color_map: Ptr, tags: &[u32]) -> u32 {
-            let mut regs = Regs::default();
-            regs.a[0] = reg(color_map);
-            regs.a[1] = reg(tags.as_ptr());
-            self.call(-708, &mut regs)
-        }
-
         /// `QBlit(node)`: queues a blit node, which the system runs when the blitter is free.
         ///
         /// # Safety
@@ -684,11 +654,6 @@ pub mod graphics {
             unsafe { call4(self.0, -276, [0, 0, 0, reg(node)]) };
         }
 
-        /// `VBeamPos()`: the beam line, now.
-        #[must_use]
-        pub fn v_beam_pos(self) -> u32 {
-            self.call(-384, &mut Regs::default())
-        }
         /// `FindDisplayInfo(mode)`: null if the mode does not exist.
         #[must_use]
         pub fn find_display_info(self, mode: u32) -> Ptr {
@@ -1011,21 +976,6 @@ pub mod dos {
             self.call(-42, &mut regs)
         }
 
-        /// `Seek(file, position, OFFSET_BEGINNING)`: the position before, or -1 on an error.
-        ///
-        /// # Safety
-        ///
-        /// `file` comes from [`Dos::open_old`], with no packets in flight.
-        #[must_use]
-        pub unsafe fn seek(self, file: u32, position: u32) -> u32 {
-            const OFFSET_BEGINNING: u32 = u32::MAX;
-            let mut regs = Regs::default();
-            regs.d[1] = file;
-            regs.d[2] = position;
-            regs.d[3] = OFFSET_BEGINNING;
-            self.call(-66, &mut regs)
-        }
-
         /// `Close(file)`.
         ///
         /// # Safety
@@ -1053,25 +1003,6 @@ pub mod dos {
 /// lowlevel.library: the joystick.
 pub mod lowlevel {
     use super::{Ptr, call4};
-
-    /// Fire, or the red button of the CD32 pad.
-    pub const BUTTON_RED: u32 = 1 << 22;
-    /// The blue button of the CD32 pad.
-    pub const BUTTON_BLUE: u32 = 1 << 23;
-    /// Up.
-    pub const JOY_UP: u32 = 1 << 3;
-    /// Down.
-    pub const JOY_DOWN: u32 = 1 << 2;
-    /// Left.
-    pub const JOY_LEFT: u32 = 1 << 1;
-    /// Right.
-    pub const JOY_RIGHT: u32 = 1;
-    /// The controller type: joystick or pad, not mouse.
-    pub const TYPE_MASK: u32 = 0xF000_0000;
-    /// A CD32 pad.
-    pub const TYPE_GAME_CONTROLLER: u32 = 1 << 28;
-    /// A joystick.
-    pub const TYPE_JOYSTICK: u32 = 3 << 28;
 
     /// lowlevel.library, open.
     #[derive(Clone, Copy, Debug)]

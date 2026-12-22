@@ -22,7 +22,6 @@ pub mod amiga;
 pub mod controls;
 pub mod notes;
 pub mod pages;
-pub mod sha256;
 pub mod status;
 pub mod svg;
 pub mod text;
@@ -129,12 +128,14 @@ fn amiga_fingerprints(site: &Path, amiga: &Path) -> Result<(Fingerprints, Vec<u8
 }
 
 /// Every file the generator writes into the Amiga site's folder `amiga`: the pages, and the main
-/// site's font, copied from `site`; the icons are the Amiga site's own, its blossom in pixel art. With `disks`, the folder of the two ADFs built by
-/// `amiga/Makefile`, the pages carry their sizes and checksums and `disks/SHA256SUMS` lists them.
+/// site's font, copied from `site`; the icons are the Amiga site's own, its blossom in pixel art.
+/// With `disks`, the folder of the two ADFs built by `amiga/Makefile` and of their `SHA256SUMS`,
+/// the pages carry their sizes and checksums.
 ///
 /// # Errors
 ///
-/// A file the pages link to or a disk cannot be read.
+/// A file the pages link to, a disk or the checksums cannot be read, or the checksums do not
+/// list a disk.
 pub fn generate_amiga(site: &Path, amiga: &Path, disks: Option<&Path>) -> Result<Vec<File>, Error> {
     let (mut addresses, font) = amiga_fingerprints(site, amiga)?;
     let script = pages::stats_script().into_bytes();
@@ -143,22 +144,7 @@ pub fn generate_amiga(site: &Path, amiga: &Path, disks: Option<&Path>) -> Result
         File { path: pages::STATS.into(), bytes: script },
         File { path: pages::FONT.into(), bytes: font },
     ];
-    let built = match disks {
-        Some(folder) => {
-            let [first, second] = amiga::DISK_SET.map(|disk| {
-                let full = folder.join(disk.file);
-                let bytes = std::fs::read(&full).map_err(Error::at(&full))?;
-                Ok::<_, Error>(amiga::Built { bytes: bytes.len() as u64, sha256: sha256::hex(&bytes) })
-            });
-            let built = [first?, second?];
-            files.push(File {
-                path: format!("{}/{}", amiga::DISKS, amiga::SUMS),
-                bytes: amiga::sums(&built).into_bytes(),
-            });
-            Some(built)
-        }
-        None => None,
-    };
+    let built = disks.map(built_disks).transpose()?;
     files.push(File {
         path: "index.html".into(),
         bytes: amiga::index(&addresses, built.as_ref()).into_bytes(),
@@ -166,6 +152,26 @@ pub fn generate_amiga(site: &Path, amiga: &Path, disks: Option<&Path>) -> Result
     files.push(File { path: "play.html".into(), bytes: amiga::play(&addresses).into_bytes() });
     files.push(File { path: "404.html".into(), bytes: amiga::not_found(&addresses).into_bytes() });
     Ok(files)
+}
+
+/// The two disks in `folder` as built: their sizes, and their checksums from the `SHA256SUMS` the
+/// build wrote next to them.
+fn built_disks(folder: &Path) -> Result<[amiga::Built; 2], Error> {
+    let path = folder.join(amiga::SUMS);
+    let sums = std::fs::read_to_string(&path).map_err(Error::at(&path))?;
+    let [first, second] = amiga::DISK_SET.map(|disk| {
+        let full = folder.join(disk.file);
+        let bytes = std::fs::metadata(&full).map_err(Error::at(&full))?.len();
+        let sha256 = amiga::checksum(&sums, disk.file).ok_or_else(|| Error {
+            path: path.clone(),
+            source: std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                format!("no checksum of {}", disk.file),
+            ),
+        })?;
+        Ok::<_, Error>(amiga::Built { bytes, sha256 })
+    });
+    Ok([first?, second?])
 }
 
 /// The files in the owned folder that the generator does not write.

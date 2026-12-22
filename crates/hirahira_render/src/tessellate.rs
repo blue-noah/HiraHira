@@ -27,9 +27,8 @@ impl Vertex {
 
     /// The bytes to copy into the GPU buffer, in the shader's order.
     pub fn write(&self, out: &mut Vec<u8>) {
-        for value in self.position.into_iter().chain([self.edge, self.along]) {
-            out.extend_from_slice(&value.to_le_bytes());
-        }
+        let [x, y] = self.position;
+        crate::bytes::put(out, [x, y, self.edge, self.along]);
     }
 }
 

@@ -14,6 +14,10 @@
 //! - `blossoms-<season>.hhs`: the flowers of the Japanese garden, from the full-quality masters of
 //!   `<art>/amiga/masters` ([`masters`]) reduced straight to the 40-pixel cell ([`resample`]), on
 //!   the season's colours 0–23, with the outline and the frost ([`blossoms`], [`planar`]);
+//! - `blossoms-<season>.hhc`: the cells of the same sheet that the game draws, each on its palette
+//!   of 16 and in nibbles, 30 KB instead of 66 once unpacked ([`blossoms::drawn_cells`],
+//!   [`planar::Sheet::cells`]): the game keeps them in Chip RAM, and the `.hhs` stays the readable
+//!   sheet of the tools and the tests;
 //! - `cells/blossoms-<season>.png`: the same cells before the choice of colours, at full colour
 //!   with the mask ([`blossoms::Cells`]), and below them the sway frames: the intermediate step from
 //!   which other colours can be chosen, for example the banks of each flower;
@@ -27,10 +31,10 @@
 //!   the game reads;
 //! - `loader.hhl`: the pictures, the shapes and the ensō of the loader, Hana-fubuki ([`loader`]),
 //!   with the Latin text drawn by the fonts' rasteriser ([`font`]) and the Japanese from the
-//!   outlines of `assets/fonts/loader-glyphs.txt` ([`outline`]);
+//!   outlines of `assets/fonts/loader-glyphs.txt` ([`outline`]), both filled by [`raster`];
 //! - `digits.hhs` and `.metrics`: the brushed score digits ([`digits`]);
-//! - `font-<size>.planes` and `.metrics`: EB Garamond in two sizes, filled from the variable font
-//!   at the weight of each size ([`font`]);
+//! - `question.hhq`: the card of the question before quitting, written in EB Garamond filled from
+//!   the variable font ([`question`], [`font`]);
 //! - `service.hhe`: the words and digits of the service ema, the debug tablet ([`service`]).
 //!
 //! Everything is deterministic: the same input files give the same bytes.
@@ -52,8 +56,9 @@ pub mod outline;
 pub mod pack;
 pub mod palette;
 pub mod planar;
-pub mod quality;
 pub mod quantize;
+pub mod question;
+pub mod raster;
 pub mod resample;
 pub mod service;
 pub mod sounds;
@@ -66,13 +71,11 @@ use image::{ImageError, RgbImage};
 
 use self::blossoms::{Backing, Cells};
 use self::colour::{Lab, Rgb, lab, rgb_of};
-use self::masters::{Frost, Masters};
+use self::masters::Masters;
 use self::resample::Filter;
 
 /// The side of the flower cells: 40 pixels, the side of a flower in the field ([`layout::FLOWER`]).
 pub const BLOSSOM_CELL: u16 = layout::FLOWER.cast_unsigned();
-/// The font sizes, in pixels per em.
-pub const FONT_SIZES: [u16; 2] = [14, 18];
 
 /// An error while preparing the Amiga assets.
 #[derive(Debug)]
@@ -104,53 +107,24 @@ pub fn seasons() -> Vec<String> {
 }
 
 /// The filter the flower masters are reduced to the cell with: the exact area with a quarter of
-/// unsharp mask, the best in the measures of `amiga_choice`. The frost has its own
-/// ([`Frost::filter`]).
+/// unsharp mask, the best in the measures of the quality campaign (`docs/plans/amiga-quality.md`).
 pub const BLOSSOM_FILTER: Filter = Filter::Sharpened(0.25);
 
-/// The options of the `amiga` command.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Options {
-    /// Which frost goes into the flower sheets.
-    pub frost: Frost,
-}
-
-impl Options {
-    /// The options from the arguments after the folders: nothing, or `--frost retouched` or
-    /// `--frost simple`.
-    ///
-    /// # Errors
-    ///
-    /// An unknown argument.
-    pub fn parse(arguments: &[String]) -> Result<Self, &'static str> {
-        match arguments {
-            [] => Ok(Self::default()),
-            [flag, name] if flag == "--frost" => {
-                Frost::named(name).map(|frost| Self { frost }).ok_or("--frost wants retouched or simple")
-            }
-            _ => Err("the only option is --frost retouched|simple"),
-        }
-    }
-}
+/// The filter the frost's master is reduced to the cell with: three-lobe Lanczos, which loses
+/// least on it before [`blossoms::retouch`] (`docs/plans/amiga-quality.md`).
+pub const FROST_FILTER: Filter = Filter::Lanczos3;
 
 /// The full-colour cells of each season from the masters `masters` (those of
 /// [`masters_folder`]), over the season's background `backings` (in the order of [`seasons`]),
-/// with the frost `frost`.
+/// with the retouched frost ([`blossoms::retouch`]).
 ///
 /// # Errors
 ///
 /// A master is missing or is not as it should be.
-pub fn blossom_cells(
-    masters: &Masters,
-    backings: &[Backing],
-    frost: Frost,
-) -> Result<Vec<(String, Cells)>, Error> {
-    let shrunk = masters.shrink(BLOSSOM_CELL, BLOSSOM_FILTER, frost)?;
+pub fn blossom_cells(masters: &Masters, backings: &[Backing]) -> Result<Vec<(String, Cells)>, Error> {
+    let shrunk = masters.shrink(BLOSSOM_CELL, BLOSSOM_FILTER)?;
     let frost_cell = shrunk.first().map(|(_, cells)| cells.frost()).unwrap_or_default();
-    let tones = match frost {
-        Frost::Retouched => blossoms::retouch(&frost_cell, BLOSSOM_CELL),
-        Frost::Simple => blossoms::plain_frost(&frost_cell),
-    };
+    let tones = blossoms::retouch(&frost_cell, BLOSSOM_CELL);
     Ok(shrunk
         .into_iter()
         .zip(backings)
@@ -237,13 +211,12 @@ pub fn paintings(art: &Path) -> Result<Vec<PathBuf>, Error> {
     Ok(paintings)
 }
 
-/// Reads paintings and masters from `art` and writes the Amiga assets in `out`, with the options
-/// `options`.
+/// Reads paintings and masters from `art` and writes the Amiga assets in `out`.
 ///
 /// # Errors
 ///
 /// A file is missing, does not decode or cannot be written.
-pub fn build(art: &Path, out: &Path, options: Options) -> Result<(), Error> {
+pub fn build(art: &Path, out: &Path) -> Result<(), Error> {
     std::fs::create_dir_all(out.join("cells")).map_err(|source| Error::Io(out.into(), source))?;
     // The reduced and veiled paintings, before the flowers: the veiled field is the flowers' background.
     let shifts = shifts(art)?;
@@ -266,7 +239,7 @@ pub fn build(art: &Path, out: &Path, options: Options) -> Result<(), Error> {
         })
         .collect();
     let masters = Masters::open(&masters_folder(art))?;
-    let cells = blossom_cells(&masters, &backings, options.frost)?;
+    let cells = blossom_cells(&masters, &backings)?;
     let sway = &masters.manifest.sway;
     let statics = statics(&cells);
     let mut sections = Vec::new();
@@ -286,8 +259,10 @@ pub fn build(art: &Path, out: &Path, options: Options) -> Result<(), Error> {
             base: extras::fingerprint(&sprites),
             bytes: banks::sway(&banked, side, sway),
         });
+        let sheet = cells.sheet(&colours);
         let files = [
-            (format!("blossoms-{season}.hhs"), cells.sheet(&colours).chunky()),
+            (format!("blossoms-{season}.hhs"), sheet.chunky()),
+            (format!("blossoms-{season}.hhc"), sheet.cells(&blossoms::drawn_cells())),
             (format!("sprites-{season}.hhb"), sprites),
         ];
         for (name, bytes) in files {
@@ -301,12 +276,7 @@ pub fn build(art: &Path, out: &Path, options: Options) -> Result<(), Error> {
     let numbers = digits::sheet(height);
     write(&out.join("digits.hhs"), &numbers.chunky())?;
     write(&out.join("digits.metrics"), &digits::encode(&numbers, height))?;
-    for size in FONT_SIZES {
-        let glyphs = font::glyphs(&font::Font::garamond(font::Style::new(size)));
-        let letters = font::sheet(&glyphs, font::SCREEN_TONES);
-        write(&out.join(format!("font-{size}.planes")), &letters.encode())?;
-        write(&out.join(format!("font-{size}.metrics")), &font::encode(&glyphs.metrics, &letters))?;
-    }
+    write(&out.join("question.hhq"), &question::encode())?;
     write(&out.join("service.hhe"), &service::encode(&service::pieces()))?;
     // The paintings last: the quantization is the longest work.
     for (name, screen, dress) in &screens {

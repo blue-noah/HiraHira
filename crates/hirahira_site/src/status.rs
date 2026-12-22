@@ -63,9 +63,9 @@ pub const CHECKS: &[Check] = &[
         name: "WebGPU",
         need: Need::Game,
         why: "Every blossom, petal and koi is drawn on the graphics card with WebGPU.",
-        fix: "Use Chrome or Edge, Safari 26 or later on Mac, iPhone and iPad, or Firefox where WebGPU is turned \
-              on. In Chrome on Linux it may still need the <code>chrome://flags/#enable-unsafe-webgpu</code> \
-              flag.",
+        fix: "Use Chrome or Edge, Safari 26 or later on Mac, or Firefox where WebGPU is turned on. On iPhone and \
+              iPad every browser uses Safari's engine: update to iOS or iPadOS 26 and play in Safari. In Chrome \
+              on Linux it may still need the <code>chrome://flags/#enable-unsafe-webgpu</code> flag.",
     },
     Check {
         id: "adapter",

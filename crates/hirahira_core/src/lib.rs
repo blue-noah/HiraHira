@@ -22,5 +22,6 @@ pub use game::{Game, Phase, Progress};
 pub use geometry::{COLUMNS, Column, Position, ROWS, Row, VISIBLE_ROWS};
 pub use input::Buttons;
 pub use pair::{Landing, Orientation, Pair, PairKinds};
+pub use random::Random;
 pub use rules::{AutoRepeat, Frost, Rules, RulesError, Scoring, Seasons, Speed, Timing, Varieties};
 pub use variety::{Cell, Variety};

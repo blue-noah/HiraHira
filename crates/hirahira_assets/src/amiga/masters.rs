@@ -8,8 +8,7 @@
 //! - `<season>/<frame>-<place>.png`: the six places in the six frames of the sheet (0 open,
 //!   1 open by 2/3, 2 by 1/3, 3 bud, 4 turned by 30°, 5 by 60°) and then, from frame 6, in the
 //!   sway frames: the open flower turned by each angle of the manifest's `sway` line, in order;
-//! - `frost.png`: the bud with the frost, the same in every season;
-//! - `frost-simple.png`: the simple frost, if it is chosen ([`Frost::Simple`]).
+//! - `frost.png`: the bud with the frost, the same in every season.
 //!
 //! A tile stands for a screen cell: its height goes into the 40 rows of the cell, its width into
 //! 40 pixels that are 16/15 wide ([`mapping`]). So the reduction squeezes the flower by 15/16
@@ -20,7 +19,7 @@ use std::path::{Path, PathBuf};
 use super::backdrop::PIXEL_ASPECT;
 use super::blossoms::{FRAMES, SLOTS, Shrunk};
 use super::resample::{Filter, Linear, Mapping, resample};
-use super::{Error, seasons};
+use super::{Error, FROST_FILTER, seasons};
 
 /// The name of the format, in the first useful line of `masters.txt`.
 pub const FORMAT: &str = "hirahira-amiga-masters";
@@ -84,41 +83,6 @@ impl Manifest {
     }
 }
 
-/// Which frost goes into the sheet.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Frost {
-    /// The game's frost, `Image::Frost`, retouched so that it reads in a small cell
-    /// ([`retouch`](super::blossoms::retouch)).
-    #[default]
-    Retouched,
-    /// The simple frost, `FROST_SIMPLE` of the `amiga` example: a few flat tones, already those of
-    /// the ice, and no retouching.
-    Simple,
-}
-
-impl Frost {
-    /// The filter its master is reduced to the cell with: the one that measures best for it
-    /// (`amiga_choice`). The retouched frost loses least with Lanczos, the simple one, with flat
-    /// tones, with the exact area and a little contrast.
-    #[must_use]
-    pub const fn filter(self) -> Filter {
-        match self {
-            Self::Retouched => Filter::Lanczos3,
-            Self::Simple => Filter::Sharpened(0.25),
-        }
-    }
-
-    /// The frost from a name: `retouched` or `simple`.
-    #[must_use]
-    pub fn named(name: &str) -> Option<Self> {
-        match name {
-            "retouched" => Some(Self::Retouched),
-            "simple" => Some(Self::Simple),
-            _ => None,
-        }
-    }
-}
-
 /// The masters folder, with its manifest already read.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Masters {
@@ -150,13 +114,10 @@ impl Masters {
         self.folder.join(season).join(format!("{frame}-{slot}.png"))
     }
 
-    /// The path of the tile of the chosen frost.
+    /// The path of the frost's tile.
     #[must_use]
-    pub fn frost_path(&self, frost: Frost) -> PathBuf {
-        self.folder.join(match frost {
-            Frost::Retouched => "frost.png",
-            Frost::Simple => "frost-simple.png",
-        })
+    pub fn frost_path(&self) -> PathBuf {
+        self.folder.join("frost.png")
     }
 
     /// A tile, in linear light with premultiplied alpha.
@@ -177,15 +138,15 @@ impl Masters {
 
     /// The masters of each season reduced to cells of `cell` pixels with the filter `filter`, in
     /// the layout of [`Shrunk`]: one column per place, one row per frame, in the frost row, in the
-    /// first column, the frost `frost` reduced with its own filter ([`Frost::filter`]), and after
-    /// it one row per sway frame.
+    /// first column, the frost reduced with its own filter ([`FROST_FILTER`]), and after it one
+    /// row per sway frame.
     ///
     /// # Errors
     ///
     /// A tile is missing or is not as it should be.
-    pub fn shrink(&self, cell: u16, filter: Filter, frost: Frost) -> Result<Vec<(String, Shrunk)>, Error> {
+    pub fn shrink(&self, cell: u16, filter: Filter) -> Result<Vec<(String, Shrunk)>, Error> {
         let reduced_frost =
-            shrink_tile(&self.tile(&self.frost_path(frost))?, self.manifest.tile, cell, frost.filter());
+            shrink_tile(&self.tile(&self.frost_path())?, self.manifest.tile, cell, FROST_FILTER);
         let mut all = Vec::new();
         for season in seasons() {
             let side = usize::from(cell);
@@ -254,14 +215,6 @@ mod tests {
         assert!(Manifest::parse(&GOOD.replace("sway -6 3", "swaying 3")).unwrap_err().contains("sway"));
         assert!(Manifest::parse(&GOOD.replace("-6", "-6.5")).unwrap_err().contains("whole degrees"));
         assert!(Manifest::parse("# format hirahira-amiga-masters 2\n").is_err(), "a comment does not count");
-    }
-
-    #[test]
-    fn frost_names() {
-        assert_eq!(Frost::named("simple"), Some(Frost::Simple));
-        assert_eq!(Frost::named("retouched"), Some(Frost::Retouched));
-        assert_eq!(Frost::named("other"), None);
-        assert_eq!(Frost::default(), Frost::Retouched);
     }
 
     #[test]

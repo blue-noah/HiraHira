@@ -46,6 +46,10 @@
 //! colours ([`crate::living`]) change the values of the painting's colours too, from the vertical
 //! blank and in both lists, where [`Program::value_words`] says.
 
+use hirahira_garden::Rgb;
+
+use crate::fubuki::Veil;
+
 /// The frame rows of a band.
 pub const BAND_ROWS: usize = 32;
 /// The bands of the screen, 512 rows high.
@@ -166,8 +170,10 @@ pub const fn flower_bplcon4(kind: usize) -> u16 {
     (BPLCON4_BANKS & 0xF0) | odd
 }
 
-/// An instruction of the list.
+/// An instruction of the list. With the tag in a byte, the value of a `MOVE` is at byte 4 of its 6:
+/// there the assembler of the fades writes it ([`Program::light_set`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
 pub enum Instruction {
     /// Waits for field row `line` of the ViewPort, from colour clock `at`, even: 0 for the start of
     /// the row.
@@ -247,7 +253,19 @@ impl Plan {
         blind: 0,
     };
 
+    /// Writes [`Plan::EMPTY`] into `plan`, which is cleared: only what is not zero. As one value it
+    /// is a constant of half a kilobyte, copied.
+    ///
+    /// # Safety
+    ///
+    /// `plan` is valid for writing and cleared.
+    pub const unsafe fn place(plan: *mut Self) {
+        // SAFETY: as the caller guarantees; zero is a valid value of every other field.
+        unsafe { core::ptr::addr_of_mut!((*plan).lines).write((1, 0)) };
+    }
+
     /// A single bank, `value`, in rows `lines`.
+    #[cfg(test)]
     #[must_use]
     pub const fn single(lines: (u16, u16), value: u16) -> Self {
         let mut plan = Self::EMPTY;
@@ -343,6 +361,7 @@ pub const fn sets_in_band(band: usize) -> [usize; 2] {
 
 /// The instructions of a colour: the one with the high bits and the one with the low bits.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[repr(C)]
 pub struct Slots {
     /// The index of the instruction with the high bits.
     pub high: u16,
@@ -382,6 +401,9 @@ pub struct Program {
     /// The instruction before which the real list waits for line 255, for the screen that starts
     /// at beam line `.0`: computed once.
     wrap: (u16, usize),
+    /// How many times the instructions were laid out: a real list written with this shape has the
+    /// same instructions, in the same places, and differs at most in values ([`Program::shape`]).
+    shape: u32,
 }
 
 /// The pointers and the dummy row of a sprite channel, written at the top.
@@ -397,6 +419,7 @@ pub struct Channel {
 
 impl Program {
     /// The empty program: a constant value, which is copied without going through the stack.
+    #[cfg(test)]
     pub const EMPTY: Self = Self {
         instructions: [Instruction::Wait { line: 0, at: 0 }; MAX_INSTRUCTIONS],
         len: 0,
@@ -405,9 +428,11 @@ impl Program {
         entries: [Entry { line: 0, start: 0, reload: false, slots: [(0, 0); 3], hook: 0 }; ENTRIES],
         jumps: [[0; ENTRIES]; 2],
         wrap: (0, 0),
+        shape: 0,
     };
 
     /// The program for these sprite channels, with all colours black.
+    #[cfg(test)]
     #[must_use]
     pub fn new(channels: &[Channel]) -> Self {
         let mut program = Self::EMPTY;
@@ -421,6 +446,7 @@ impl Program {
         let program = self;
         program.len = 0;
         program.wrap = (0, 0);
+        program.shape = program.shape.wrapping_add(1);
         program.wait(0);
         // The slot of `FMODE`, which stays a `NO-OP` until it is needed ([`Program::widen_sprites`]).
         program.push(Instruction::Move { register: registers::NO_OP, value: 0 });
@@ -561,6 +587,7 @@ impl Program {
     }
 
     /// Copies the values of all colours from `other`.
+    #[cfg(test)]
     pub fn copy_colours(&mut self, other: &Self) {
         let painting = (0..SETS).flat_map(|set| (0..GROUP).map(move |index| Colour::Painting { set, index }));
         for colour in painting.chain(screen_colours()) {
@@ -587,7 +614,16 @@ impl Program {
             matches!(instruction, Instruction::Move { register: registers::NO_OP | registers::FMODE, .. })
         }) {
             *slot = wide;
+            self.shape = self.shape.wrapping_add(1);
         }
+    }
+
+    /// The shape of the instructions: it changes when they are laid out again, or when one becomes
+    /// another; not when only values change. A real list written whole with the shape now has the
+    /// same instructions as the program, and for its colours rewriting their values is enough.
+    #[must_use]
+    pub const fn shape(&self) -> u32 {
+        self.shape
     }
 
     /// The instructions, in order.
@@ -625,6 +661,67 @@ impl Program {
                 *slot = value;
             }
         }
+    }
+
+    /// Puts the 16 colours `colours` of painting set `set`, through `light`, into their
+    /// instructions: [`Program::set`] for the whole set at once. With `words`, also into their
+    /// values in that real list.
+    pub fn light_set(&mut self, set: usize, colours: Group<'_>, light: Veil, words: Option<Words>) {
+        let target = self.target(words);
+        if let Some(slots) = self.painting.get(set)
+            && self.built()
+        {
+            // SAFETY: in a program built whole every colour's instructions are `MOVE`s, and the
+            // words are as `Words::new` promises.
+            unsafe { light_slots(&mut self.instructions, slots, colours, light, target) };
+        }
+    }
+
+    /// Puts the colours the copper alone loads, through `light`, into their instructions: the
+    /// bloom from `screen`, the sprite banks from `sprites` and, if there are, the flower banks
+    /// from `flowers`, without their transparent colours. [`Program::set`] for a bank at once. With
+    /// `words`, also into their values in that real list.
+    pub fn light_screen(
+        &mut self,
+        screen: &[Rgb; 32],
+        sprites: &[Rgb; SPRITE_COUNT],
+        flowers: Option<&[Rgb; FLOWER_COUNT]>,
+        light: Veil,
+        words: Option<Words>,
+    ) {
+        if !self.built() {
+            return;
+        }
+        let target = self.target(words);
+        let (bloom, rest) = self.screen.split_at(BLOOM_COUNT);
+        let (sprite_slots, flower_slots) = rest.split_at(SPRITE_COUNT);
+        // SAFETY: in a program built whole every colour's instructions are `MOVE`s, and the
+        // transparent flower colours, which have none, are left out.
+        unsafe {
+            light_slots(&mut self.instructions, bloom, Group::Rgb(&screen[BLOOM_FIRST..]), light, target);
+            light_slots(&mut self.instructions, sprite_slots, Group::Rgb(sprites), light, target);
+            for (slots, rgbs) in
+                flower_slots.chunks(16).zip(flowers.into_iter().flat_map(|flowers| flowers.chunks(16)))
+            {
+                light_slots(&mut self.instructions, &slots[1..], Group::Rgb(&rgbs[1..]), light, target);
+            }
+        }
+    }
+
+    /// The words of a real list for [`light_slots`], with the instruction before which it waits for
+    /// line 255.
+    fn target(&mut self, words: Option<Words>) -> Option<(*mut u16, usize)> {
+        let words = words?;
+        if self.wrap.0 != words.top {
+            self.wrap = (words.top, self.wrap_index(words.top));
+        }
+        Some((words.list, self.wrap.1))
+    }
+
+    /// Whether every push of [`Program::rebuild`] found room: then each colour's instructions
+    /// noted are `MOVE`s of the program.
+    fn built(&self) -> bool {
+        self.len > 0 && self.len < MAX_INSTRUCTIONS
     }
 
     /// Points channel `channel`, in the order of [`Self::rebuild`], at the data at `address`, with
@@ -870,6 +967,7 @@ impl Program {
 
 /// The screen colours the program loads: the bloom, the sprite banks and the flower banks without
 /// the transparent ones.
+#[cfg(test)]
 fn screen_colours() -> impl Iterator<Item = Colour> {
     (BLOOM_FIRST..BLOOM_FIRST + BLOOM_COUNT)
         .chain(SPRITE_FIRST..SPRITE_FIRST + SPRITE_COUNT)
@@ -908,6 +1006,141 @@ fn reload_moves(set: usize) -> [(Instruction, Option<(Colour, bool)>); RELOAD_MO
     }
     moves[RELOAD_MOVES - 1].0 = Instruction::Move { register: registers::BPLCON3, value: BPLCON3_BASE };
     moves
+}
+
+/// The words of a real list, written with the program's shape ([`Program::shape`]), for the
+/// values of the colours: in a step of a fade they are all that changes, and rewriting them costs
+/// less than writing the whole list again.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Words {
+    list: *mut u16,
+    top: u16,
+}
+
+impl Words {
+    /// The words at `list`, of the real list with the screen at beam line `top`.
+    ///
+    /// # Safety
+    ///
+    /// `list` has [`LIST_WORDS`] words to write, which nothing else writes or reads while the
+    /// program writes them, and the instructions of the program it is used with, from
+    /// [`raw`].
+    #[must_use]
+    pub const unsafe fn new(list: *mut u16, top: u16) -> Self {
+        Self { list, top }
+    }
+}
+
+/// Colours for [`Program::light_set`]: as their components, or as the living colours keep them,
+/// the high nibbles in the high word and the low ones in the low word ([`crate::living::pack`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Group<'a> {
+    /// The components.
+    Rgb(&'a [Rgb]),
+    /// The two words.
+    Packed(&'a [u32]),
+}
+
+impl Group<'_> {
+    fn len(self) -> usize {
+        match self {
+            Self::Rgb(rgbs) => rgbs.len(),
+            Self::Packed(words) => words.len(),
+        }
+    }
+}
+
+/// Colours `colours`, through `light`, into the values of the instructions `slots`, a colour each:
+/// as [`Program::set`] does colour by colour, but on the Amiga in assembler (`call.s`). With
+/// `list`, also into the values of those instructions in a real list, with the wait for line 255
+/// before instruction `.1`. In a step of a fade on the stock A1200 LLVM's loop, longer than the
+/// 68020's cache, cost more than a field for the 424 colours.
+///
+/// # Safety
+///
+/// The instructions of `slots` are `MOVE`s of `instructions`; `list` is as [`Words::new`] says.
+#[cfg(target_arch = "m68k")]
+unsafe fn light_slots(
+    instructions: &mut [Instruction; MAX_INSTRUCTIONS],
+    slots: &[Slots],
+    colours: Group<'_>,
+    light: Veil,
+    list: Option<(*mut u16, usize)>,
+) {
+    let (level, base) = light.terms();
+    let (list, wrap) = list.unwrap_or((core::ptr::null_mut(), usize::MAX));
+    let (from, packed) = match colours {
+        Group::Rgb(rgbs) => (rgbs.as_ptr().cast::<u8>(), 0),
+        Group::Packed(words) => (words.as_ptr().cast::<u8>(), 1),
+    };
+    let work = Lit {
+        colours: from,
+        slots: slots.as_ptr(),
+        count: u32::try_from(slots.len().min(colours.len())).unwrap_or(0),
+        instructions: instructions.as_mut_ptr(),
+        level: u32::from(level),
+        base: base.map(u32::from),
+        list,
+        wrap: u32::try_from(wrap).unwrap_or(u32::MAX),
+        packed,
+    };
+    // SAFETY: as many colours and slots as `count`, and the caller promises the instructions.
+    unsafe { hirahira_light(&raw const work) };
+}
+
+/// The same in Rust, on the Mac, for the tests: what the assembler must do.
+///
+/// # Safety
+///
+/// `list` is as [`Words::new`] says; the assembler's also needs the instructions of `slots` to be
+/// `MOVE`s.
+#[cfg(not(target_arch = "m68k"))]
+unsafe fn light_slots(
+    instructions: &mut [Instruction; MAX_INSTRUCTIONS],
+    slots: &[Slots],
+    colours: Group<'_>,
+    light: Veil,
+    list: Option<(*mut u16, usize)>,
+) {
+    let rgb = |index: usize| match colours {
+        Group::Rgb(rgbs) => rgbs[index],
+        Group::Packed(words) => crate::living::unpack(words[index]),
+    };
+    for (index, slots) in slots.iter().enumerate().take(colours.len()) {
+        let rgb = rgb(index);
+        let (high, low) = split(light.apply(rgb));
+        for (at, value) in [(slots.high, high), (slots.low, low)] {
+            if let Some(Instruction::Move { value: slot, .. }) = instructions.get_mut(usize::from(at)) {
+                *slot = value;
+            }
+            if let Some((list, wrap)) = list {
+                let at = usize::from(at);
+                // SAFETY: a value of the list's instructions, as the caller promises.
+                unsafe { list.add(2 * at + 1 + 2 * usize::from(at >= wrap)).write(value) };
+            }
+        }
+    }
+}
+
+/// The work of `hirahira_light`, in this order (`call.s`).
+#[cfg(target_arch = "m68k")]
+#[repr(C)]
+struct Lit {
+    colours: *const u8,
+    slots: *const Slots,
+    count: u32,
+    instructions: *mut Instruction,
+    level: u32,
+    base: [u32; 3],
+    list: *mut u16,
+    wrap: u32,
+    packed: u32,
+}
+
+#[cfg(target_arch = "m68k")]
+unsafe extern "C" {
+    /// Colours through the light of a fade into their instructions ([`light_slots`]).
+    fn hirahira_light(lit: *const Lit);
 }
 
 /// The program as the copper reads it in real list `list`, 0 or 1, word by word to `emit` with its
@@ -1045,6 +1278,17 @@ mod tests {
 
     fn change(line: u16, at: u8, value: u16) -> Change {
         Change { line, at, value, limit: 600 }
+    }
+
+    #[test]
+    fn a_plan_placed_in_cleared_memory_is_the_empty_plan() {
+        let mut memory = core::mem::MaybeUninit::<Plan>::zeroed();
+        // SAFETY: cleared, as `place` wants; then every field has a value.
+        let plan = unsafe {
+            Plan::place(memory.as_mut_ptr());
+            memory.assume_init()
+        };
+        assert_eq!(plan, Plan::EMPTY);
     }
 
     #[test]
@@ -1280,6 +1524,99 @@ mod tests {
         let changed =
             program.instructions().iter().zip(before.instructions()).filter(|(a, b)| a != b).count();
         assert_eq!(changed, 1, "the colours stay where they are");
+    }
+
+    #[test]
+    #[allow(clippy::cast_possible_truncation, reason = "a byte from a number below 256")]
+    fn colours_lit_a_run_at_a_time_are_those_set_one_at_a_time() {
+        let rgb = |seed: usize| -> Rgb {
+            core::array::from_fn(|channel| ((seed * 37 + channel * 101) % 256) as u8)
+        };
+        let light = Veil::new([0xF0, 0xE8, 0xD8], 5);
+        let (screen, sprites, flowers): ([Rgb; 32], [Rgb; SPRITE_COUNT], [Rgb; FLOWER_COUNT]) = (
+            core::array::from_fn(rgb),
+            core::array::from_fn(|index| rgb(index + 40)),
+            core::array::from_fn(|index| rgb(index + 80)),
+        );
+        let mut one = Program::new(&channels());
+        let mut run = one.clone();
+        for set in 0..SETS {
+            let colours: [Rgb; GROUP] = core::array::from_fn(|index| rgb(set * GROUP + index));
+            for (index, &colour) in colours.iter().enumerate() {
+                one.set(Colour::Painting { set, index }, light.apply(colour));
+            }
+            if set % 2 == 0 {
+                run.light_set(set, Group::Rgb(&colours), light, None);
+            } else {
+                run.light_set(set, Group::Packed(&colours.map(crate::living::pack)), light, None);
+            }
+        }
+        for (index, &colour) in screen.iter().enumerate().skip(BLOOM_FIRST) {
+            one.set(Colour::Screen(index), light.apply(colour));
+        }
+        for (offset, &colour) in sprites.iter().enumerate() {
+            one.set(Colour::Screen(SPRITE_FIRST + offset), light.apply(colour));
+        }
+        let mut without = one.clone();
+        without.light_screen(&screen, &sprites, None, light, None);
+        run.light_screen(&screen, &sprites, None, light, None);
+        assert_eq!(run, one, "the painting, the bloom and the sprites");
+        assert_eq!(without, one);
+        for (offset, &colour) in flowers.iter().enumerate() {
+            one.set(Colour::Screen(FLOWER_FIRST + offset), light.apply(colour));
+        }
+        run.light_screen(&screen, &sprites, Some(&flowers), light, None);
+        assert_eq!(run, one, "and the flowers, without the transparent ones");
+        assert_ne!(one, Program::new(&channels()));
+        let mut empty = Program::EMPTY;
+        empty.light_set(0, Group::Rgb(&[[255; 3]; GROUP]), light, None);
+        empty.light_screen(&screen, &sprites, Some(&flowers), light, None);
+        assert_eq!(empty, Program::EMPTY, "a program not built has no instructions to write");
+        assert_eq!(Veil::new([16, 32, 48], 12).terms(), (12, [64, 128, 192]));
+    }
+
+    #[test]
+    #[allow(clippy::cast_possible_truncation, reason = "bytes from numbers below 256")]
+    fn colours_lit_into_a_list_of_the_same_shape_make_it_the_list_of_the_program() {
+        let light = Veil::new([0xF0, 0xE8, 0xD8], 11);
+        let mut program = Program::new(&channels());
+        let shape = program.shape();
+        for top in [44, 20] {
+            let mut list = [0_u16; LIST_WORDS];
+            raw(&program, top, 1, |at, word| list[at] = word);
+            let screen: [Rgb; 32] = core::array::from_fn(|index| [index as u8, 3, 200]);
+            let sprites = [[9, 99, 199]; SPRITE_COUNT];
+            let flowers: [Rgb; FLOWER_COUNT] = core::array::from_fn(|index| [7, index as u8, 70]);
+            // SAFETY: the list's words, written only here, with the program's instructions.
+            let words = Some(unsafe { Words::new(list.as_mut_ptr(), top) });
+            for set in 0..SETS {
+                program.light_set(set, Group::Rgb(&[[set as u8 * 15, 128, 255]; GROUP]), light, words);
+            }
+            program.light_screen(&screen, &sprites, Some(&flowers), light, words);
+            let mut whole = [0_u16; LIST_WORDS];
+            raw(&program, top, 1, |at, word| whole[at] = word);
+            assert_eq!(list, whole, "screen at {top}");
+        }
+        assert_eq!(program.shape(), shape, "values change, not the shape");
+        program.widen_sprites(3);
+        assert_ne!(program.shape(), shape);
+        let widened = program.shape();
+        program.rebuild(&channels());
+        assert_ne!(program.shape(), widened);
+        assert_eq!(Program::EMPTY.shape(), 0);
+    }
+
+    #[test]
+    fn the_value_of_a_move_is_at_byte_4_of_6() {
+        // The assembler of the fades writes it there (`call.s`, `hirahira_light`).
+        let mut instructions = [Instruction::Wait { line: 0, at: 0 }; 2];
+        instructions[1] = Instruction::Move { register: 0x0180, value: 0xABCD };
+        assert_eq!(size_of::<Instruction>(), 6);
+        // SAFETY: the instructions as their bytes, only read.
+        let bytes = unsafe { core::slice::from_raw_parts(instructions.as_ptr().cast::<u8>(), 12) };
+        assert_eq!(bytes[6], 1, "the tag of a MOVE");
+        assert_eq!(u16::from_ne_bytes([bytes[10], bytes[11]]), 0xABCD);
+        assert_eq!(size_of::<Slots>(), 4);
     }
 
     #[test]

@@ -1,6 +1,8 @@
 //! The ambient sounds: rare and quiet, one per season. Little birds in spring, cicadas in summer,
 //! crickets in autumn, wind and a distant bell in winter.
 
+use hirahira_core::Random;
+
 use crate::notes::frequency;
 use crate::voice::{Envelope, Note, Timbre};
 
@@ -26,12 +28,12 @@ pub(crate) struct Nature {
     ambience: Ambience,
     /// The seconds left until the next sound.
     until: f32,
-    random: u32,
+    random: Random,
 }
 
 impl Nature {
     pub(crate) fn new(ambience: Ambience, seed: u32) -> Self {
-        let mut nature = Self { ambience, until: 0.0, random: seed | 1 };
+        let mut nature = Self { ambience, until: 0.0, random: Random::new(seed | 1) };
         nature.until = nature.wait();
         nature
     }
@@ -149,21 +151,14 @@ impl Nature {
         [Some(note), None, None, None]
     }
 
-    fn next(&mut self) -> u32 {
-        self.random ^= self.random << 13;
-        self.random ^= self.random >> 17;
-        self.random ^= self.random << 5;
-        self.random
-    }
-
     /// A number from 0 to `count - 1`.
     fn below(&mut self, count: u32) -> usize {
-        usize::try_from(self.next() % count).unwrap_or(0)
+        usize::try_from(self.random.next_u32() % count).unwrap_or(0)
     }
 
     /// A number between `low` and `high`.
     fn between(&mut self, low: f32, high: f32) -> f32 {
-        let unit = f32::from(u16::try_from(self.next() >> 16).unwrap_or(0)) / 65_535.0;
+        let unit = f32::from(u16::try_from(self.random.next_u32() >> 16).unwrap_or(0)) / 65_535.0;
         low + (high - low) * unit
     }
 }
