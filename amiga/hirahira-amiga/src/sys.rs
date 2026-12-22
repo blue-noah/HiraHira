@@ -119,7 +119,7 @@ pub mod offsets {
     /// `struct ViewPort`: our own copper list, `UCopIns`.
     pub const VIEW_PORT_U_COP_INS: usize = 20;
     /// `struct UCopList`: how big it is.
-    pub const U_COP_LIST_SIZE: u32 = 12;
+    pub const U_COP_LIST_SIZE: usize = 12;
     /// `struct SimpleSprite`: how big it is.
     pub const SIMPLE_SPRITE_SIZE: usize = 12;
     /// `struct Screen`: the ViewPort.
@@ -158,7 +158,7 @@ pub mod offsets {
     /// `struct StandardPacket`: the message, then the packet. Of the message the name, which points
     /// to the packet, the reply port and the length; of the packet the message, the reply port,
     /// the action, the two results and the first three arguments.
-    pub const STANDARD_PACKET_SIZE: u32 = 68;
+    pub const STANDARD_PACKET_SIZE: usize = 68;
     pub const MESSAGE_NAME: usize = 10;
     pub const MESSAGE_REPLY_PORT: usize = 14;
     pub const MESSAGE_LENGTH: usize = 18;

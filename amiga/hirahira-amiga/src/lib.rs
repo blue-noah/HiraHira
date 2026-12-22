@@ -54,6 +54,8 @@ mod extras;
 #[cfg(target_arch = "m68k")]
 mod loader;
 #[cfg(target_arch = "m68k")]
+mod memory;
+#[cfg(target_arch = "m68k")]
 mod paula;
 #[cfg(target_arch = "m68k")]
 pub mod sys;
