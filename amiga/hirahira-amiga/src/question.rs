@@ -10,8 +10,16 @@
 //! plays it costs nothing: only the check of a flag. Here are the keys and the card's place,
 //! without system calls, tested on the Mac.
 
-/// The raw code of Q, which no longer turns the pair (`controls.rs`).
-pub const KEY: u16 = 0x10;
+use hirahira_controls::Action;
+
+use crate::controls::{code, codes};
+
+/// The raw code of Q, which no longer turns the pair.
+pub const KEY: u16 = code(Action::Quit);
+/// The raw codes that answer yes, as bits: Y, Q, Return, Enter.
+const YES: u128 = codes(Action::Yes, 0);
+/// Those that answer no: N, Esc.
+const NO: u128 = codes(Action::No, 0);
 
 /// An answer to the question.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -26,12 +34,16 @@ pub enum Answer {
 /// stay. The releases and the other keys answer nothing.
 #[must_use]
 pub const fn answer(code: u16) -> Option<Answer> {
-    match code {
-        // Y, Q, Return, Enter.
-        0x15 | KEY | 0x44 | 0x43 => Some(Answer::Yes),
-        // N, Esc.
-        0x36 | 0x45 => Some(Answer::No),
-        _ => None,
+    if code >= 128 {
+        return None;
+    }
+    let key = 1_u128 << code;
+    if YES & key != 0 {
+        Some(Answer::Yes)
+    } else if NO & key != 0 {
+        Some(Answer::No)
+    } else {
+        None
     }
 }
 

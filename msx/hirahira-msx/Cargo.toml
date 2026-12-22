@@ -19,6 +19,7 @@ core-check = []
 crate-type = ["staticlib"]
 
 [dependencies]
+hirahira_controls = { path = "../../crates/hirahira_controls" }
 hirahira_core = { path = "../../crates/hirahira_core" }
 # The reference game and its fingerprint, the same on every machine.
 hirahira_amiga_core = { path = "../../amiga/rust-core" }
