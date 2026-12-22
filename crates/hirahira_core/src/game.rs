@@ -53,6 +53,9 @@ pub struct Game {
     seasons_passed: u16,
     chains_this_season: u16,
     pieces: u32,
+    /// The ticks per row at this number of pieces: they change only when a pair locks, and each
+    /// time they cost a 32-bit division, a call on the Z80 of the MSX.
+    ticks_per_row: u16,
     frost_pending: bool,
     events: Events,
 }
@@ -69,6 +72,7 @@ impl Game {
         let varieties = rules.varieties.active(0);
         let queue = [(); QUEUE_LEN].map(|()| random_kinds(&mut random, varieties));
         Ok(Self {
+            ticks_per_row: rules.speed.ticks_per_row(0),
             rules,
             board: Board::empty(),
             random,
@@ -237,10 +241,11 @@ impl Game {
 
     fn lock(&mut self, pair: Pair) {
         pair.place(&mut self.board);
-        let speed_before = self.rules.speed.ticks_per_row(self.pieces);
+        let ticks_before = self.ticks_per_row;
         self.pieces += 1;
+        self.ticks_per_row = self.rules.speed.ticks_per_row(self.pieces);
         self.events.push(Event::PairLocked);
-        if self.rules.speed.ticks_per_row(self.pieces) < speed_before {
+        if self.ticks_per_row < ticks_before {
             self.events.push(Event::SpeedIncreased);
         }
         self.frost_pending = self.rules.frost.is_due(self.pieces);
@@ -342,7 +347,7 @@ impl Game {
     }
 
     fn fall_ticks_per_row(&self, soft_drop: bool) -> u16 {
-        let normal = self.rules.speed.ticks_per_row(self.pieces);
+        let normal = self.ticks_per_row;
         if soft_drop { normal.min(self.rules.timing.soft_drop_ticks_per_row) } else { normal }
     }
 
