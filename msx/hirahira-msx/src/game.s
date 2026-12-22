@@ -6,7 +6,7 @@
 
 	.module game
 	.area	_DATA
-rom_bank:
+rom_bank::
 	.ds	1
 rom_port:
 	.ds	1

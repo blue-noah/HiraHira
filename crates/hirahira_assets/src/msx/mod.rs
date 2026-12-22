@@ -10,12 +10,14 @@
 //! - `data.bin`: the ROM's data banks, from bank 1 of the ASCII16 `MegaROM`, 16 KB each: the
 //!   painting with the kakejiku and the ema, 256 × 212 bytes for page 0 of the VRAM ([`scene`]),
 //!   then the sheet, 256 × 44 bytes for the last rows of page 1, with the blossoms, the frosted
-//!   bud, the texts and the digits; then the sprites' patterns and the palettes, for the game;
+//!   bud, the texts and the digits; then the sprites' patterns, the palettes and the sounds
+//!   ([`sounds`]), for the game;
 //! - `assets.rs`: for the game in Rust, where each thing is and the layout ([`constants`]);
 //! - `assets.h`: for the C code, where each thing is, the layout, the palettes, the sprites'
 //!   patterns ([`header`]);
 //! - `expected.png`: the screen the proof must show without its sprites, to compare with
 //!   openMSX's screenshots;
+//! - `score.txt`: the music's notes, to compare with a recording ([`sounds::score`]);
 //! - `quality.txt`: how far the painting and the blossoms are from the full colour, in ΔE
 //!   ([`measure`], [`quality`]).
 //!
@@ -29,6 +31,7 @@ pub mod epal;
 pub mod measure;
 pub mod scene;
 pub mod sheet;
+pub mod sounds;
 pub mod sprites;
 
 use std::fmt::Write as _;
@@ -314,13 +317,14 @@ pub fn quality(assets: &Assets) -> String {
 /// The parts of the data, by their names in `assets.rs`: the proof takes only the first two from
 /// the banks.
 #[must_use]
-pub fn parts(assets: &Assets) -> [(&'static str, Vec<u8>); 5] {
+pub fn parts(assets: &Assets) -> [(&'static str, Vec<u8>); 6] {
     [
         ("PAINTING", assets.painting.clone()),
         ("SHEET", assets.sheet.clone()),
         ("SPRITES", assets.sprites.sheet.clone()),
         ("PALETTE", assets.palette.concat()),
         ("SPRITE_PALETTE", assets.sprites.palette.concat()),
+        ("SOUNDS", sounds::sounds()),
     ]
 }
 
@@ -378,6 +382,9 @@ pub fn constants(assets: &Assets) -> String {
         ("START_HEIGHT", assets.start.height),
         ("FIRST_SET", sprites::FIRST_SET),
         ("SPRITE_ENTRY", PAINTING_COLOURS),
+        ("SEASON_SOUNDS", sounds::SEASON),
+        ("TAPE", sounds::TAPE),
+        ("BEATS", sounds::BEATS),
     ] {
         let _ = writeln!(text, "pub const {name}: u16 = {value};");
     }
@@ -468,6 +475,7 @@ pub fn build(painting: &Path, cells: &Path, out: &Path) -> Result<(), Error> {
     write("data.bin", &banks(&assets))?;
     write("assets.h", header(&assets).as_bytes())?;
     write("assets.rs", constants(&assets).as_bytes())?;
+    write("score.txt", sounds::score().as_bytes())?;
     write("quality.txt", quality(&assets).as_bytes())?;
     let size = (u32::try_from(WIDTH).unwrap_or(0), u32::try_from(HEIGHT).unwrap_or(0));
     let image = image::RgbImage::from_raw(size.0, size.1, expected(&assets).concat()).unwrap_or_default();

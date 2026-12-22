@@ -3,10 +3,10 @@
 //! The BIOS's interrupt counts the frames. After each one the sprites are moved first, while the
 //! beam is still above the field, then the ticks are played and the cells that changed are drawn.
 
-use hirahira_core::{Buttons, Game, Rules};
+use hirahira_core::{Buttons, Event, Game, Rules};
 
 use crate::screen::{Changes, Screen};
-use crate::{controls, marks, note, vdp};
+use crate::{controls, marks, note, sound, vdp};
 
 unsafe extern "C" {
     /// Turns the interrupts on and waits for one.
@@ -42,6 +42,8 @@ pub fn run() -> ! {
     vdp::show();
     let mut game = Game::new(Rules::default(), wait_for_start()).expect("the default rules are valid");
     screen.start(&game);
+    sound::start(fifty);
+    sound::play_season(0);
     note(marks::GAME);
 
     let mut seen = jiffy();
@@ -55,8 +57,12 @@ pub fn run() -> ! {
         note(marks::DRAW);
         screen.move_pair();
         let now = jiffy();
-        let frames = now.wrapping_sub(seen).min(CATCH_UP);
+        let passed = now.wrapping_sub(seen);
         seen = now;
+        note(marks::SOUND);
+        sound::frame(passed);
+        note(marks::SOUNDED);
+        let frames = passed.min(CATCH_UP);
         let mut ticks = frames;
         if fifty {
             fifths += frames;
@@ -72,6 +78,14 @@ pub fn run() -> ! {
             let events = game.step(buttons);
             note(marks::TICKED);
             changes.hear(events);
+            if !events.is_empty() {
+                note(marks::SOUND);
+                sound::hear(events);
+                if events.contains(Event::SeasonChanged) {
+                    sound::change_season(game.seasons_passed() as u8 & 3);
+                }
+                note(marks::SOUNDED);
+            }
             changes.look(&game);
         }
         screen.follow_pair(&game);

@@ -12,7 +12,7 @@ use hirahira_core::{
 use crate::vdp::{self, Copy, HIDE, Part};
 
 #[allow(dead_code, reason = "the converter writes what any of the ROMs needs")]
-mod assets {
+pub mod assets {
     use super::Part;
     include!(concat!(env!("HIRAHIRA_MSX_ASSETS"), "/assets.rs"));
 }

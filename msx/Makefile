@@ -4,6 +4,8 @@
 #   make game       builds build/hirahira-game.rom, the game in Rust (hirahira-msx)
 #   make play       and starts it in openMSX
 #   make game-check plays the reference game through its controls: score and screen must be right
+#   make sound-check records the music of the four seasons with the OPLL and without it, and compares
+#                   its pitches and its tempo with the desktop's (tools/sound.py, with numpy)
 #   make core       builds build/hirahira-core.rom, in Rust (hirahira-msx): it looks for the V9968 and
 #                   plays the core's reference game
 #   make core-check starts it in openMSX: the fingerprint must be the Mac's, and on a V9958 the ROM
@@ -51,7 +53,8 @@ LDFLAGS := -mz80 --no-std-crt0 --code-loc 0x4010 --data-loc 0xC000
 ROM := $(BUILD)/hirahira-poc.rom
 ASSETS := $(addprefix $(BUILD)/assets/,assets.h assets.rs data.bin expected.png quality.txt)
 
-.PHONY: game game-check play core core-check poc run check clean
+PYTHON ?= python3
+.PHONY: game game-check sound-check play core core-check poc run check clean
 
 # The Rust compiler for the Z80, with its archiver, converter and runtime (tools/rust-z80.sh).
 RUST_Z80 ?= $(HOME)/.cache/hirahira/rust-z80
@@ -84,7 +87,7 @@ endef
 # The game: the code's two banks, then the data's, padded to 128 KB.
 GAME := $(BUILD)/hirahira-game
 game: $(ASSETS)
-	$(call RUST_ROM,game,,start game)
+	$(call RUST_ROM,game,,start game sound)
 	cat $(BUILD)/assets/data.bin >> $(GAME).rom
 	@size=$$(wc -c < $(GAME).rom); if [ $$size -gt 131072 ]; then echo "the ROM is $$size bytes, over 128 KB" >&2; exit 1; fi; \
 	  dd if=/dev/zero bs=1 count=$$((131072 - size)) 2>/dev/null | LC_ALL=C tr '\0' '\377' >> $(GAME).rom
@@ -101,6 +104,19 @@ game-check: game
 	@cat $(BUILD)/game-reference.txt $(BUILD)/game-keys.txt
 	@grep -q "^$(REFERENCE)$$" $(BUILD)/game-reference.txt
 	@grep -c "^cells wrong on the screen: 0; VRAM accesses too fast: 0$$" $(BUILD)/game-reference.txt $(BUILD)/game-keys.txt
+
+# The second machine is the first without its MSX-MUSIC, in a copy of openMSX's home.
+SOUND_HOME := $(CURDIR)/$(BUILD)/sound-home
+sound-check: game
+	@rm -rf $(SOUND_HOME) $(BUILD)/sound-*.txt $(BUILD)/sound-*.wav && mkdir -p $(SOUND_HOME)
+	@cp -R $(OPENMSX_HOME)/share $(SOUND_HOME)/
+	@sed '/<MSX-MUSIC/,/<\/MSX-MUSIC>/d' "$(OPENMSX_HOME)/share/machines/$(MACHINE).xml" > "$(SOUND_HOME)/share/machines/PSG.xml"
+	@for run in "opll $(MACHINE)" "psg PSG"; do set -- $$run; \
+	  SOUND=$$1 $(SILENT) OPENMSX_HOME=$(SOUND_HOME) $(OPENMSX) -machine $$2 -carta $(GAME).rom -romtype ASCII16 -script tools/sound.tcl & \
+	done; wait
+	@cat $(BUILD)/sound-opll.txt $(BUILD)/sound-psg.txt
+	@$(PYTHON) tools/sound.py $(BUILD)/sound-opll $(BUILD)/assets/score.txt opll
+	@$(PYTHON) tools/sound.py $(BUILD)/sound-psg $(BUILD)/assets/score.txt psg
 
 core:
 	$(call RUST_ROM,core,--features core-check,start)

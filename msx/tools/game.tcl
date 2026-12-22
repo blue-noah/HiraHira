@@ -7,7 +7,8 @@
 # - keys: a person's start, with the keys of openMSX's keyboard: the pair must move.
 #
 # The ROM calls mark(what) (msx/hirahira-msx/src/start.s): 1 when the game starts, 2 when the seed
-# is chosen, 3 and 4 around a tick, 5 and 6 around the work of a frame, EEh after a panic; and
+# is chosen, 3 and 4 around a tick, 5 and 6 around the work of a frame,
+# 7 and 8 around the sounds, EEh after a panic; and
 # pressed(buttons) (game.s) with the buttons in A.
 #
 # Run from msx/, after `make game`. It writes build/shots/game-*.png and build/game-$GAME.txt.
@@ -47,6 +48,7 @@ set ::ticks 0
 set ::state start
 set ::spans(tick) {}
 set ::spans(frame) {}
+set ::spans(sound) {}
 debug set_bp [symbol _mark] {} {
     switch [reg A] {
         1 { set ::state playing; set ::started [machine_info time] }
@@ -56,15 +58,18 @@ debug set_bp [symbol _mark] {} {
             incr ::ticks
             lappend ::spans(tick) [expr {[machine_info time] - $::tick}]
         }
-        5 { set ::frame [machine_info time] }
+        5 { set ::frame [machine_info time]; set ::sounds 0.0 }
         6 {
             lappend ::spans(frame) [expr {[machine_info time] - $::frame}]
+            lappend ::spans(sound) $::sounds
             if {$::state eq "playing" && $::run eq "reference" && $::ticks >= 20000} {
                 set ::state done
                 # The command engine has a moment to end.
                 after time 0.05 finish
             }
         }
+        7 { set ::sound [machine_info time] }
+        8 { set ::sounds [expr {$::sounds + [machine_info time] - $::sound}] }
         238 { set ::state PANIC; after time 0.1 finish }
     }
 }
@@ -132,6 +137,7 @@ proc finish {} {
     puts $file "cells wrong on the screen: [wrong_cells]; VRAM accesses too fast: $::too_fast"
     line $file tick
     line $file frame
+    line $file sound
     close $file
     set ::throttle on
     after time 1 { screenshot -raw build/shots/game-$::run.png; exit }

@@ -386,6 +386,15 @@ The paintings will be packed with an LZ whose decoder fits in Z80 assembler: the
 
 The proof plays two PSG voices, 0.5 ms a frame in C.
 
+**As built** (`msx/hirahira-msx/src/sound.rs`, `crates/hirahira_assets/src/msx/sounds.rs`):
+
+- The converter composes the music with the desktop's own composer, 512 beats a season, and turns the desktop's cues into notes: 4 KB of data for the four seasons. The ROM only reads them.
+- On the OPLL the chords have an instrument of ours, which rises in two seconds and fades slowly, on two sets of three channels that take turns; the melody has the guitar for the koto (spring and autumn), the flute (summer) and the vibraphone for the celesta (winter).
+- On the PSG alone the first channel has the melody, the second the chord's notes one a beat, the third the effects.
+- The effects are the turn, the landing, the frost, the season's chord and the eight links of a chain. The shift of the pair, the gust, winter's sleigh bells and the ambience are left out.
+- One call a frame from the loop, `sound::frame`: 0.3 ms at 60 Hz, 0.4 at 50 Hz on average, 1.8 at most in 99 frames of 100. A new season's tune takes 8 ms, once. When the search of the groups holds the loop for several frames a note may start late; the tempo makes up for it.
+- `make -C msx sound-check` records both and compares every note and the tempo with the desktop's music.
+
 **The Y8960 is an optional enhancement.** It is HRA!'s sound cartridge, the successor to the Y8950 of MSX-AUDIO (application manual, October 2026). In one cartridge it has:
 
 - two SSGs (YM2149);
@@ -454,7 +463,7 @@ At the comparison, SCREEN 11 took 3.79 ms for a blossom, with two copies (`AND` 
 | 5 (done) | controls: keyboard and joystick, 60 ticks per second, 6 every 5 frames at 50 Hz | the reference game played by its buttons |
 | 6 | the four seasons: packed paintings with their palettes, the season change, the bloom and its petals | the season change in openMSX at 50 and 60 Hz |
 | 7 | the V9968 at 88h: the port found at the start, the frame interrupt in H.KEYI | a fork machine with the V9968 as a second VDP |
-| 8 | music and effects: OPLL and PSG, the PSG fallback, then the Y8960 | recordings from openMSX; the Y8960's parts one by one |
+| 8 (done, but for the Y8960) | music and effects: OPLL and PSG, the PSG fallback; then the Y8960 (#96) | `make -C msx sound-check`: the notes and the tempo of recordings from openMSX, 60 and 50 Hz; the Y8960's parts one by one |
 | 9 | menu, question before quitting, high scores | as on the desktop |
 | 10 | real hardware: a V9968 cartridge or a MiSTer, from a flash cartridge | |
 

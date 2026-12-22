@@ -1,12 +1,14 @@
 //! HiraHira for the MSX2++, in Rust (ADR 0038, plan `docs/plans/msx-port.md`).
 //!
 //! It looks for the V9968, and without it says so and stops. Then it plays: [`play`] is the loop,
-//! [`screen`] what is seen, [`controls`] the keyboard and the joystick, [`vdp`] the V9968. With the
+//! [`screen`] what is seen, [`sound`] what is heard,
+//! [`controls`] the keyboard and the joystick, [`vdp`] the V9968. With the
 //! feature `core-check` it plays the core's reference game instead ([`check`]).
 //!
 //! The openMSX scripts (`msx/tools/core.tcl`, `game.tcl`) follow the ROM from the calls of [`mark`].
 
 #![no_std]
+#![cfg_attr(not(feature = "core-check"), feature(optimize_attribute))]
 
 use hirahira_amiga_core::on_panic;
 
@@ -18,6 +20,8 @@ mod controls;
 mod play;
 #[cfg(not(feature = "core-check"))]
 mod screen;
+#[cfg(not(feature = "core-check"))]
+mod sound;
 #[cfg_attr(feature = "core-check", allow(dead_code, reason = "the check shows only text"))]
 mod vdp;
 
@@ -45,6 +49,10 @@ mod marks {
     pub const DRAW: u8 = 5;
     /// It has ended.
     pub const DRAWN: u8 = 6;
+    /// The sounds of a frame are about to go on.
+    pub const SOUND: u8 = 7;
+    /// They have.
+    pub const SOUNDED: u8 = 8;
     /// A panic.
     pub const PANIC: u8 = 0xEE;
 }
