@@ -36,6 +36,8 @@ mod seasons;
 #[cfg(not(feature = "core-check"))]
 mod sound;
 #[cfg(not(feature = "core-check"))]
+mod splash;
+#[cfg(not(feature = "core-check"))]
 mod sprites;
 #[cfg_attr(feature = "core-check", allow(dead_code, reason = "the check shows only text"))]
 mod vdp;

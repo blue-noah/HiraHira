@@ -61,6 +61,22 @@ debug set_watchpoint write_mem [symbol _HIDDEN_TABLE] {} {
     if {$::begun && $line >= 0 && $line < 212} { incr ::torn; puts stderr "tick $::ticks: sprites changed at line $line" }
 }
 
+# The lists of sprites that the V9968 does not end where the game does: what comes after is of older frames
+# and would show again. An end is Y = 216 with its high bits too.
+set ::endless 0
+set ::given {}
+debug set_bp [symbol _sprites_out] {} {
+    set ::given [list [expr {([peek [symbol _HIDDEN_TABLE]] & 0x3F) << 8 | 0xC000}] [expr {[reg DE] / 8}]]
+}
+proc look_at_end {} {
+    if {$::given eq {}} return
+    lassign $::given table count
+    binary scan [debug read_block $::vram $table 512] cu* list
+    set at 0
+    while {$at < 64 && ([lindex $list [expr {8 * $at}]] != 216 || [lindex $list [expr {8 * $at + 1}]] & 3)} { incr at }
+    if {$at != $count} { incr ::endless }
+}
+
 set ::ticks 0
 set ::looks 0
 set ::cells_wrong 0
@@ -94,6 +110,7 @@ debug set_bp [symbol _mark] {} {
         }
         5 {
             set ::frame [machine_info time]
+            look_at_end
             set ::sounds 0.0
             set idle [expr {!([debug read "$::vdp status regs" 2] & 1)}]
             # Now and then, and after every change of season, the first time all is drawn
@@ -201,6 +218,7 @@ proc finish {} {
     puts $file "score [long $state], pairs [long [expr {$state + 4}]], seasons [long [expr {$state + 8}]], field [join [field] {}]"
     puts $file "cells wrong on the screen: [expr {$::cells_wrong + [wrong_cells]}]; VRAM accesses too fast: $::too_fast"
     puts $file "sprites changed inside the picture: $::torn"
+    puts $file "lists of sprites without their end: $::endless"
     puts $file "looked at [expr {$::looks + 1}] times"
     line $file tick
     line $file frame

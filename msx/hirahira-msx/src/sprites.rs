@@ -16,7 +16,7 @@ use hirahira_core::{COLUMNS, Game, Orientation, Pair, Phase, Progress, VISIBLE_R
 use crate::field::{CORNERS, WIDE};
 use crate::motion::{Motion, OPEN};
 use crate::screen::{CELL, FROST, Tile, assets};
-use crate::vdp::{self, HIDE};
+use crate::vdp::{self, END};
 
 /// The sprites of the V9968, without the petals'.
 const MAX: usize = 64 - PETALS;
@@ -51,11 +51,11 @@ const SMALL_PETAL: u8 = 5;
 
 /// The eight bytes of a sprite: Y and its high bits, the height, translucency and palette set, X and
 /// its high bits, the width, the tile.
-type Sprite = [u8; 8];
+pub type Sprite = [u8; 8];
 /// The high bits of a coordinate below zero, and those of a Y below the screen: a hidden Y would end
 /// the list.
 const NEGATIVE: u8 = 3;
-const BELOW: u8 = 1;
+pub const BELOW: u8 = 1;
 
 fn move_down(sprite: &mut Sprite, by: u8) {
     let (y, entered) = sprite[0].overflowing_add(by);
@@ -66,16 +66,20 @@ fn move_down(sprite: &mut Sprite, by: u8) {
 }
 
 #[derive(Clone, Copy)]
-struct Petal {
-    x: u16,
-    y: u16,
-    speed_x: i16,
-    speed_y: i16,
+pub struct Petal {
+    pub x: u16,
+    pub y: u16,
+    pub speed_x: i16,
+    pub speed_y: i16,
     /// The frames left; with none there is no petal.
     left: u8,
     phase: u8,
     /// The first of its tiles.
-    tile: u8,
+    pub tile: u8,
+}
+
+impl Petal {
+    pub const NONE: Self = Self { x: 0, y: 0, speed_x: 0, speed_y: 0, left: 0, phase: 0, tile: 0 };
 }
 
 /// A blossom that falls: the rows left, and the column and the cell in which it stops.
@@ -172,7 +176,7 @@ const SQUARE: u8 = assets::FRAMES as u8 - 1;
 
 /// A frame of a petal. Apart, and short: the Z80 has registers for little more.
 #[inline(never)]
-fn glide(petal: &mut Petal, sprite: &mut Sprite) {
+pub fn glide(petal: &mut Petal, sprite: &mut Sprite) {
     petal.x = petal.x.wrapping_add_signed(petal.speed_x);
     [sprite[4], _] = petal.x.to_be_bytes();
     petal.y = petal.y.wrapping_add_signed(petal.speed_y);
@@ -202,10 +206,9 @@ fn beat(petal: &mut Petal, sprite: &mut Sprite) {
 
 impl Sprites {
     pub const fn new() -> Self {
-        let petal = Petal { x: 0, y: 0, speed_x: 0, speed_y: 0, left: 0, phase: 0, tile: 0 };
         Self {
             petal_list: [[0, BELOW, 0, 0, 0, 0, 0, 0]; PETALS],
-            list: [[HIDE; 8]; MAX + 1],
+            list: [[END[0], END[1], 0, 0, 0, 0, 0, 0]; MAX + 1],
             count: 0,
             falls: [Fall { rows: 0, column: 0, cell: 0, tile: 0 }; MAX],
             falling: 0,
@@ -225,7 +228,7 @@ impl Sprites {
             group_size: 0,
             between: 0,
             burst: 0,
-            petals: [petal; PETALS],
+            petals: [Petal::NONE; PETALS],
             flying: false,
             random: 0x2545,
         }
@@ -237,7 +240,7 @@ impl Sprites {
         let list = unsafe {
             let (start, petals) =
                 if self.flying { (self.petal_list.as_ptr(), PETALS) } else { (self.list.as_ptr(), 0) };
-            core::slice::from_raw_parts(start.cast::<u8>(), (petals + self.count) * 8 + 1)
+            core::slice::from_raw_parts(start.cast::<u8>(), (petals + self.count) * 8 + END.len())
         };
         vdp::sprites(list);
     }
@@ -379,8 +382,10 @@ impl Sprites {
     }
 
     /// The list ends here.
+    #[inline(never)]
     pub const fn end(&mut self) {
-        self.list[self.count][0] = HIDE;
+        self.list[self.count][0] = END[0];
+        self.list[self.count][1] = END[1];
     }
 
     /// The pair, drawn as it catches up with the game ([`Motion`]), and the squares of where it will land,
@@ -531,7 +536,7 @@ impl Sprites {
 
     /// A petal of blossom `tile` leaves the cell at `at`, if there is room for it.
     pub fn release(&mut self, tile: Tile, (x, y): (u8, u8)) {
-        let [low, high] = self.next_random().to_le_bytes();
+        let [low, high] = chance(&mut self.random).to_le_bytes();
         let Some(place) = self.petals.iter().position(|petal| petal.left == 0) else { return };
         let (petal, sprite) = (&mut self.petals[place], &mut self.petal_list[place]);
         let (x, y) = (x + (low & 7), y + (high & 7));
@@ -565,14 +570,15 @@ impl Sprites {
             }
         }
     }
+}
 
-    /// The petals' chance, a 16-bit xorshift, apart from the game's.
-    const fn next_random(&mut self) -> u16 {
-        let mut x = self.random;
-        x ^= x << 7;
-        x ^= x >> 9;
-        x ^= x << 8;
-        self.random = x;
-        x
-    }
+/// The petals' chance, a 16-bit xorshift, apart from the game's.
+#[inline(never)]
+pub const fn chance(random: &mut u16) -> u16 {
+    let mut x = *random;
+    x ^= x << 7;
+    x ^= x >> 9;
+    x ^= x << 8;
+    *random = x;
+    x
 }

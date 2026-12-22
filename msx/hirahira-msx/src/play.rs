@@ -11,7 +11,7 @@ use hirahira_core::{Event, Game, Rules};
 
 use crate::menu::{self, Menu};
 use crate::screen::{Changes, Screen};
-use crate::{controls, marks, note, sound, vdp};
+use crate::{controls, marks, note, sound, splash, vdp};
 
 unsafe extern "C" {
     /// Turns the interrupts on and waits for one.
@@ -59,11 +59,10 @@ pub fn run() -> ! {
     let fifty = unsafe { MSX_ID.read_volatile() } & 0x80 != 0;
     vdp::serve_frames();
     vdp::screen(fifty);
-    // SAFETY: the only reference, in a function that is called once and does not end.
-    let screen = unsafe { (*addr_of_mut!(SCREEN)).write(Screen::load()) };
-    vdp::show();
     sound::start(fifty);
-    sound::play_season(0);
+    let seasons = splash::play();
+    // SAFETY: the only reference, in a function that is called once and does not end.
+    let screen = unsafe { (*addr_of_mut!(SCREEN)).write(Screen::open(seasons)) };
     let mut menu = Menu::new();
     loop {
         let seed = announce(menu.play(screen));
