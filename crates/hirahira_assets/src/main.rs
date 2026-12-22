@@ -2,6 +2,9 @@
 //!
 //! `hirahira-assets amiga <art folder> <output folder>`: regenerates the Amiga assets.
 //!
+//! `hirahira-assets msx <painting> <blossom cells> <output folder>`: the assets of the MSX2++ proof
+//! of concept on the V9968 (`hirahira_assets::msx`).
+//!
 //! `hirahira-assets crunch <stub> <executable> <out>`: crunches the Amiga executable
 //! (`hirahira_assets::amiga::crunch`).
 
@@ -14,6 +17,10 @@ fn main() -> ExitCode {
         [command, art, out] if command == "amiga" => {
             hirahira_assets::amiga::build(Path::new(art), Path::new(out)).map_err(|error| error.to_string())
         }
+        [command, painting, cells, out] if command == "msx" => {
+            hirahira_assets::msx::build(Path::new(painting), Path::new(cells), Path::new(out))
+                .map_err(|error| error.to_string())
+        }
         [command, stub, executable, out] if command == "crunch" => crunch(stub, executable, out),
         [art, out] => {
             hirahira_assets::build(Path::new(art), Path::new(out)).map_err(|error| error.to_string())
@@ -21,6 +28,7 @@ fn main() -> ExitCode {
         _ => {
             eprintln!(
                 "usage: hirahira-assets [amiga] <art folder> <output folder>\n       \
+                 hirahira-assets msx <painting> <blossom cells> <output folder>\n       \
                  hirahira-assets crunch <stub> <executable> <out>"
             );
             return ExitCode::FAILURE;

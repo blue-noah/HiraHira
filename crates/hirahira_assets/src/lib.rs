@@ -4,8 +4,13 @@
 //!
 //! Also prepares the assets of the Amiga 1200 AGA: paintings, blossoms and font in indexed colours, in
 //! IFF ILBM and in raw planes ([`amiga`]).
+//!
+//! And the assets of the MSX2++ proof of concept on the V9968: the painting on SCREEN 8 with the
+//! extended palette, the blossoms and the texts for the command engine, the sprites of mode 3
+//! and the measures of the colours ([`msx`]).
 
 pub mod amiga;
+pub mod msx;
 
 use std::fmt;
 use std::path::{Path, PathBuf};

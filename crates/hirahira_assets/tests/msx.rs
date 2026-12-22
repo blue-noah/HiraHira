@@ -1,0 +1,113 @@
+//! The `msx` command of the tool, on a synthetic painting and synthetic blossom cells.
+
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+
+use hirahira_assets::msx::scene::{HEIGHT, WIDTH};
+use hirahira_assets::msx::{BANK, PAINTING_COLOURS, SHEET_ROWS};
+use image::{Rgb, RgbImage, Rgba, RgbaImage};
+
+fn workspace(name: &str) -> PathBuf {
+    let root = std::env::temp_dir().join(format!("hirahira-assets-msx-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).unwrap();
+    root
+}
+
+/// A 16:9 painting, green on the left and light on the right, and a sheet of 40-pixel cells with a
+/// square blossom of its own colour in each of the six places of the first row.
+fn art(root: &Path) {
+    RgbImage::from_fn(64, 36, |x, _| if x < 40 { Rgb([40, 90, 60]) } else { Rgb([230, 220, 200]) })
+        .save(root.join("garden-spring.jpeg"))
+        .unwrap();
+    RgbaImage::from_fn(280, 80, |x, y| {
+        let (place, cx) = (x / 40, x % 40);
+        if y < 40 && (8..32).contains(&cx) && (8..32).contains(&y) {
+            let shade = u8::try_from(place * 40).unwrap();
+            Rgba([220, shade, 255 - shade, 255])
+        } else {
+            Rgba([0, 0, 0, 0])
+        }
+    })
+    .save(root.join("blossoms-spring.png"))
+    .unwrap();
+}
+
+fn run(root: &Path, painting: &str, cells: &str, out: &str) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_hirahira-assets"))
+        .arg("msx")
+        .args([root.join(painting), root.join(cells), root.join(out)])
+        .output()
+        .unwrap()
+}
+
+fn stderr(output: &Output) -> String {
+    String::from_utf8_lossy(&output.stderr).into_owned()
+}
+
+#[test]
+fn the_msx_command_writes_the_data_banks_the_header_the_expected_screen_and_the_measures() {
+    let root = workspace("ok");
+    art(&root);
+    let output = run(&root, "garden-spring.jpeg", "blossoms-spring.png", "build");
+    assert!(output.status.success(), "{}", stderr(&output));
+
+    let data = std::fs::read(root.join("build/data.bin")).unwrap();
+    assert_eq!(data.len() % BANK, 0);
+    assert_eq!(data.len(), WIDTH * (HEIGHT + SHEET_ROWS), "the painting and the sheet fill four banks");
+    let painting = &data[..WIDTH * HEIGHT];
+    assert!(
+        painting.iter().all(|&byte| byte != 0 && usize::from(byte) < PAINTING_COLOURS),
+        "below the sprites"
+    );
+
+    let header = std::fs::read_to_string(root.join("build/assets.h")).unwrap();
+    for line in [
+        "#define PAINTING_BANK 1u",
+        "#define SHEET_BANK 4u",
+        "#define SHEET_Y 468u",
+        "#define SPRITE_ENTRY 144u",
+        "sprite_sheet[2048]",
+        "sprite_palette[336]",
+        "palette_bytes[432]",
+        "texts[10]",
+    ] {
+        assert!(header.contains(line), "{line} is not in assets.h");
+    }
+
+    let expected = image::open(root.join("build/expected.png")).unwrap();
+    assert_eq!((expected.width(), expected.height()), (256, 212));
+    let quality = std::fs::read_to_string(root.join("build/quality.txt")).unwrap();
+    for line in ["141 colours + inks", "253 colours + inks", "blossoms, up close"] {
+        assert!(quality.contains(line), "{quality}");
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn missing_or_wrong_inputs_and_unwritable_outputs_are_reported() {
+    let root = workspace("broken");
+    art(&root);
+    let output = run(&root, "nothing.jpeg", "blossoms-spring.png", "build");
+    assert!(!output.status.success());
+    assert!(stderr(&output).contains("nothing.jpeg"));
+
+    let output = run(&root, "garden-spring.jpeg", "no-cells.png", "build");
+    assert!(stderr(&output).contains("no-cells.png"));
+
+    RgbaImage::new(40, 40).save(root.join("small.png")).unwrap();
+    let output = run(&root, "garden-spring.jpeg", "small.png", "build");
+    assert!(stderr(&output).contains("not a sheet of six"), "{}", stderr(&output));
+
+    std::fs::write(root.join("file"), b"not a folder").unwrap();
+    let output = run(&root, "garden-spring.jpeg", "blossoms-spring.png", "file");
+    assert!(stderr(&output).contains("file"));
+
+    for blocked in ["data.bin", "assets.h", "quality.txt", "expected.png"] {
+        let out = format!("blocked-{blocked}");
+        std::fs::create_dir_all(root.join(&out).join(blocked)).unwrap();
+        let output = run(&root, "garden-spring.jpeg", "blossoms-spring.png", &out);
+        assert!(stderr(&output).contains(blocked), "{}", stderr(&output));
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}

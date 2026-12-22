@@ -1,0 +1,192 @@
+//! The sprites of the V9968's sprite mode 3: the falling pair and the petals, 16 × 16, with a
+//! colour of their own in every dot.
+//!
+//! **The patterns** are tiles of a sheet 256 dots wide at 4 bits a dot, the left dot in the high
+//! nibble: 128 bytes a line, from the address of R#6. Tile `PX, PY` is the 16 × 16 at dot
+//! `(PX × 16, PY × 16)`. The proof's sheet is one row of tiles, 16 lines: the season's six
+//! blossoms in tiles 0–5 and the petal in [`PETAL_FRAMES`] turns from tile [`PETAL_TILE`].
+//!
+//! **The colours.** A dot's colour is palette entry `set × 16 + code`, the set chosen sprite by
+//! sprite; code 0 is transparent. Each blossom has a set of its own, 15 colours chosen with
+//! k-means in Oklab among its dots, and the petals one, a gradient of [`PETAL_SHADES`] pinks from
+//! light above to deep below. The sets are the last ones, from [`FIRST_SET`]: the painting and the
+//! sprites share the 256 entries, and the painting keeps the first 144.
+
+use super::super::amiga::colour::{Lab, lab, mix, nearest, rgb_of};
+use super::super::amiga::quantize;
+use super::epal::{ROUNDS, Rgb5, five};
+use super::scene::CELL;
+use super::sheet::{BLOSSOMS, COVERED, Cell, over};
+
+/// The width of the pattern sheet in bytes.
+pub const SHEET_LINE: usize = 128;
+/// The tile of the first turn of the petal.
+pub const PETAL_TILE: usize = BLOSSOMS;
+/// How many turned petals there are.
+pub const PETAL_FRAMES: usize = 8;
+/// The palette set of the first blossom; the others follow.
+pub const FIRST_SET: usize = 9;
+/// The palette set of the petals.
+pub const PETAL_SET: usize = FIRST_SET + BLOSSOMS;
+/// The petal's light and deep pinks.
+pub const PETAL_COLOURS: [[u8; 3]; 2] = [[250, 214, 222], [226, 128, 160]];
+/// How many pinks the petal has, from light to deep.
+pub const PETAL_SHADES: usize = 4;
+
+/// The sprites: the pattern sheet and the palette sets from [`FIRST_SET`], 16 entries each.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Sprites {
+    /// [`SHEET_LINE`] × 16 bytes.
+    pub sheet: Vec<u8>,
+    /// The colours of the sets, entry 0 of each (transparent) included.
+    pub palette: Vec<Rgb5>,
+}
+
+/// The sprites of the six blossoms `cells`, their rims over `backing`, and of the petal.
+#[must_use]
+pub fn sprites(cells: &[Cell], backing: [u8; 3]) -> Sprites {
+    let mut sheet = vec![0; SHEET_LINE * CELL];
+    let mut palette = Vec::new();
+    for (tile, cell) in cells.iter().enumerate() {
+        let colours: Vec<Option<Lab>> =
+            cell.iter().map(|&dot| (dot[3] >= COVERED).then(|| lab(over(dot, backing)))).collect();
+        let present: Vec<Lab> = colours.iter().flatten().copied().collect();
+        let set = quantize::palette(&present, 15, ROUNDS);
+        let codes: Vec<u8> = colours
+            .iter()
+            .map(|colour| colour.map_or(0, |colour| 1 + u8::try_from(nearest(&set, colour)).unwrap_or(0)))
+            .collect();
+        put(&mut sheet, tile, &codes);
+        palette.extend(entries(set.iter().map(|&colour| five(rgb_of(colour)))));
+    }
+    for frame in 0..PETAL_FRAMES {
+        let shape = petal(petal_turn(frame));
+        let codes: Vec<u8> =
+            (0..CELL * CELL)
+                .map(|at| {
+                    if shape[at] { 1 + u8::try_from(at / CELL * PETAL_SHADES / CELL).unwrap_or(0) } else { 0 }
+                })
+                .collect();
+        put(&mut sheet, PETAL_TILE + frame, &codes);
+    }
+    let (light, deep) = (lab(PETAL_COLOURS[0]), lab(PETAL_COLOURS[1]));
+    #[allow(clippy::cast_precision_loss, reason = "a few shades")]
+    let pinks = (0..PETAL_SHADES)
+        .map(|shade| five(rgb_of(mix(light, deep, shade as f32 / (PETAL_SHADES - 1) as f32))));
+    palette.extend(entries(pinks));
+    Sprites { sheet, palette }
+}
+
+/// A palette set: transparent black, the colours, black up to 16.
+fn entries(colours: impl Iterator<Item = Rgb5>) -> Vec<Rgb5> {
+    let mut set = vec![[0; 3]];
+    set.extend(colours.take(15));
+    set.resize(16, [0; 3]);
+    set
+}
+
+/// Writes the 16 × 16 colour codes `codes` into tile `tile` of the sheet.
+fn put(sheet: &mut [u8], tile: usize, codes: &[u8]) {
+    for (at, &code) in codes.iter().enumerate() {
+        let (x, y) = (at % CELL, at / CELL);
+        let byte = &mut sheet[y * SHEET_LINE + tile * CELL / 2 + x / 2];
+        *byte |= if x % 2 == 0 { code << 4 } else { code & 0x0F };
+    }
+}
+
+/// The turn of petal frame `frame`: eight turns over half a circle.
+#[must_use]
+#[allow(clippy::cast_precision_loss, reason = "a few frames")]
+pub fn petal_turn(frame: usize) -> f32 {
+    frame as f32 / PETAL_FRAMES as f32 / 2.0
+}
+
+/// A cherry petal turned by `turn` (in turns, 0–1): which of the 16 × 16 dots it covers, row by row.
+#[must_use]
+pub fn petal(turn: f32) -> Vec<bool> {
+    let (sin, cos) = (turn * core::f32::consts::TAU).sin_cos();
+    let inside = |x: f32, y: f32| {
+        // Along the petal u, across it v; the notch at the tip.
+        let (u, v) = ((x * cos + y * sin) / 7.0, (-x * sin + y * cos) / 4.2);
+        let body = u * u + v * v * (1.0 + 0.6 * u).max(0.4) <= 1.0;
+        let notch = u > 0.72 && v.abs() < 0.18;
+        body && !notch
+    };
+    (0..CELL * CELL)
+        .map(|at| {
+            let (column, row) = (
+                f32::from(u8::try_from(at % CELL).unwrap_or(0)),
+                f32::from(u8::try_from(at / CELL).unwrap_or(0)),
+            );
+            let hits = (0..16u8)
+                .filter(|sample| {
+                    let x = column + (f32::from(sample % 4) + 0.5) / 4.0 - 8.0;
+                    let y = row + (f32::from(sample / 4) + 0.5) / 4.0 - 8.0;
+                    inside(x, y)
+                })
+                .count();
+            hits >= 8
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A blossom cell: covered in a square of side `side` from the corner, two colours by rows.
+    fn cell(side: usize) -> Cell {
+        (0..CELL * CELL)
+            .map(|at| {
+                let (x, y) = (at % CELL, at / CELL);
+                if x < side && y < side {
+                    if y < side / 2 { [1.0, 0.0, 0.0, 1.0] } else { [0.0, 0.0, 1.0, 1.0] }
+                } else {
+                    [0.0; 4]
+                }
+            })
+            .collect()
+    }
+
+    #[test]
+    fn the_sheet_has_the_blossoms_and_the_petals_in_their_tiles_and_sets() {
+        let cells: Vec<Cell> = (0..BLOSSOMS).map(|place| cell(6 + place)).collect();
+        let sprites = sprites(&cells, [200, 200, 200]);
+        assert_eq!(sprites.sheet.len(), SHEET_LINE * CELL);
+        assert_eq!(sprites.palette.len(), (BLOSSOMS + 1) * 16);
+        assert_eq!(PETAL_SET, 15, "the petals take the last set");
+        // Blossom 0: red above, blue below, two codes; dot (0, 0) is the high nibble of byte 0.
+        let red = sprites.sheet[0] >> 4;
+        let blue = sprites.sheet[5 * SHEET_LINE] >> 4;
+        assert!(red != 0 && blue != 0 && red != blue);
+        assert_eq!(sprites.palette[usize::from(red)], [31, 0, 0]);
+        assert_eq!(sprites.palette[usize::from(blue)], [0, 0, 31]);
+        assert_eq!(sprites.palette[0], [0, 0, 0], "code 0 is transparent");
+        assert_eq!(sprites.sheet[15 * SHEET_LINE + 7], 0, "outside the blossom");
+        // Blossom 5 starts at byte 40: its square is 11 dots wide, so byte 45's low nibble is dot 11.
+        assert_ne!(sprites.sheet[5 * 8] >> 4, 0);
+        assert_eq!(sprites.sheet[5 * 8 + 5] & 0x0F, 0);
+        // The petals: lighter codes above, deeper below, in the petals' set.
+        let petal = &sprites.sheet[PETAL_TILE * 8..];
+        let codes: Vec<u8> = (0..CELL)
+            .flat_map(|y| {
+                (0..8).flat_map(move |x| [petal[y * SHEET_LINE + x] >> 4, petal[y * SHEET_LINE + x] & 0x0F])
+            })
+            .collect();
+        let (top, bottom) = (codes.iter().find(|&&c| c != 0), codes.iter().rev().find(|&&c| c != 0));
+        assert!(top < bottom, "{top:?} {bottom:?}");
+        let pinks = &sprites.palette[BLOSSOMS * 16..];
+        assert_eq!(pinks[1], five(PETAL_COLOURS[0]));
+        assert_eq!(pinks[PETAL_SHADES], five(PETAL_COLOURS[1]));
+    }
+
+    #[test]
+    fn the_petal_turns() {
+        let shapes: Vec<Vec<bool>> = (0..PETAL_FRAMES).map(|frame| petal(petal_turn(frame))).collect();
+        let counts: Vec<usize> =
+            shapes.iter().map(|shape| shape.iter().filter(|&&dot| dot).count()).collect();
+        assert!(counts.iter().all(|count| (40..120).contains(count)), "{counts:?}");
+        assert_ne!(shapes[0], shapes[2]);
+        assert!(shapes[0][7 * CELL + 8] && !shapes[0][0], "lying flat, through the middle");
+    }
+}

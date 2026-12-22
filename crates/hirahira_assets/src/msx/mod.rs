@@ -1,0 +1,424 @@
+//! The assets of the MSX2++ proof of concept on the V9968 (plan `docs/plans/msx-port.md`, ADR
+//! 0038): `hirahira-assets msx <painting> <blossom cells> <out>`.
+//!
+//! The screen is SCREEN 8 with the V9968's extended palette: 256 colours from 32 768, of which
+//! the painting has [`PAINTING_COLOURS`] and the sprites the rest ([`epal`]). The blossoms and
+//! the texts are drawn by the command engine, one `TIMP` copy each ([`sheet`]); the falling pair
+//! and the petals are sprites of mode 3, 15 colours a dot ([`sprites`]). The tool writes in
+//! `<out>`:
+//!
+//! - `data.bin`: the ROM's data banks, from bank 1 of the ASCII16 `MegaROM`, 16 KB each: the
+//!   painting with the kakejiku and the ema, 256 × 212 bytes for page 0 of the VRAM ([`scene`]),
+//!   then the sheet, 256 × 44 bytes for the last rows of page 1, with the blossoms and the texts;
+//! - `assets.h`: for the C code, where each thing is, the layout, the palettes, the sprites'
+//!   patterns ([`header`]);
+//! - `expected.png`: the screen the proof must show without its sprites, to compare with
+//!   openMSX's screenshots;
+//! - `quality.txt`: how far the painting and the blossoms are from the full colour, in ΔE
+//!   ([`measure`], [`quality`]).
+//!
+//! `<blossom cells>` is a full-colour sheet of the Amiga (`assets/build/amiga/cells/`), whose
+//! first row has the six open blossoms of the season in cells of [`AMIGA_CELL`] pixels; the season
+//! is in its name, as in the paintings (`blossoms-autumn.png` → autumn).
+//!
+//! Everything is deterministic: the same input files give the same bytes.
+
+pub mod epal;
+pub mod measure;
+pub mod scene;
+pub mod sheet;
+pub mod sprites;
+
+use std::fmt::Write as _;
+use std::path::Path;
+
+use hirahira_garden::Season;
+
+use self::epal::Rgb5;
+use self::measure::{Difference, afar, difference};
+use self::scene::{CELL, EMA, FIELD, HEIGHT, WIDTH};
+use self::sheet::{Cell, Stamp};
+use self::sprites::Sprites;
+use super::amiga::Error;
+use super::amiga::colour::{Lab, lab};
+
+/// The side of the Amiga's full-colour cells.
+pub const AMIGA_CELL: u32 = 40;
+/// A bank of the ASCII16 `MegaROM`.
+pub const BANK: usize = 16 * 1024;
+/// The sheet's rows, at the bottom of page 1.
+pub const SHEET_ROWS: usize = 44;
+/// The sheet's first row in the VRAM, counting page 0's 256 rows.
+pub const SHEET_Y: usize = 512 - SHEET_ROWS;
+/// The texts' rows in the sheet and their height at most.
+pub const TEXT_ROWS: [(usize, usize); 2] = [(16, 16), (32, 12)];
+/// The title and its em.
+pub const TITLE: (&str, u16) = ("HiraHira", 16);
+/// The second text, the machine and the screen, and its em.
+pub const MACHINE: (&str, u16) = ("V9968 SCREEN 8", 10);
+/// How strongly the painting's error is carried to the next pixels.
+pub const DITHER: f32 = 0.5;
+/// The entries of the palette below the sprites' sets: entry 0, the inks and the painting's
+/// colours.
+pub const PAINTING_COLOURS: usize = sprites::FIRST_SET * 16;
+/// How many times each blossom pixel counts when the palette is chosen. The six blossoms have
+/// about 750 pixels against the painting's 54 272: counted once, k-means gives them few colours
+/// of their own, and they come out paler, a ΔE of about 3; counted 16 times, about 1.9, for
+/// 0.1 more on the painting.
+pub const BLOSSOM_WEIGHT: usize = 16;
+
+/// The blossoms the proof lays in the field: column, row and place, as if a game were going on.
+pub const FIELD_BLOSSOMS: [(u8, u8, u8); 10] = [
+    (0, 11, 0),
+    (1, 11, 1),
+    (2, 11, 2),
+    (3, 11, 3),
+    (4, 11, 4),
+    (5, 11, 5),
+    (0, 10, 3),
+    (1, 10, 5),
+    (4, 10, 0),
+    (5, 9, 2),
+];
+/// The next pair, in the ema: its x and the y of its upper blossom, and the places.
+pub const NEXT: (usize, usize, [u8; 2]) = (EMA.x + 32, EMA.y + 44, [1, 4]);
+/// The falling pair, sprites: its column in the field and its places.
+pub const FALLING: (u8, [u8; 2]) = (2, [3, 0]);
+/// The rows of the texts on the ema.
+pub const TEXT_Y: [usize; 2] = [EMA.y + 8, EMA.y + 28];
+
+/// Everything the proof needs, built from the painting and the cells.
+#[derive(Debug)]
+pub struct Assets {
+    /// The screen in full colour before it is encoded: what the measures compare with.
+    pub reference: Vec<[u8; 3]>,
+    /// The six blossoms in full colour.
+    pub cells: Vec<Cell>,
+    /// The painting, one byte a pixel.
+    pub painting: Vec<u8>,
+    /// The sheet for page 1.
+    pub sheet: Vec<u8>,
+    /// The painting's [`PAINTING_COLOURS`] entries of the palette.
+    pub palette: Vec<Rgb5>,
+    /// The blossoms and the texts.
+    pub stamps: Vec<Stamp>,
+    pub texts: Vec<Stamp>,
+    /// The sprites of mode 3.
+    pub sprites: Sprites,
+    /// The colours the palette is chosen for: the painting's, and the blossoms'
+    /// [`BLOSSOM_WEIGHT`] times.
+    pub colours: Vec<Lab>,
+}
+
+/// An 8-bit channel from 0–1.
+#[must_use]
+#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "clamped")]
+pub fn eight(value: f32) -> u8 {
+    (value.clamp(0.0, 1.0) * 255.0).round() as u8
+}
+
+/// The season of the Japanese garden whose name ends the file name `name`; the first if none
+/// does.
+///
+/// # Panics
+///
+/// Never: the garden is the catalogue's first arena, and its seasons are those named.
+#[must_use]
+pub fn season_of(name: &str) -> Season {
+    let names = super::amiga::seasons();
+    let index = names.iter().position(|season| name.ends_with(&format!("-{season}"))).unwrap_or(0);
+    Season::new(0, index).expect("the garden's seasons are in the catalogue")
+}
+
+/// The assets from the painting and the full-colour cells of its season.
+#[must_use]
+pub fn assets(painting: &image::RgbImage, cells: &image::RgbaImage, season: Season) -> Assets {
+    let screen = scene::dress(&scene::reduce(painting), &season.set().dress);
+    let field: Vec<[u8; 3]> = screen
+        .iter()
+        .enumerate()
+        .filter(|(at, _)| FIELD.contains(at % WIDTH, at / WIDTH))
+        .map(|(_, p)| *p)
+        .collect();
+    let mean = |channel: usize| {
+        let total: usize = field.iter().map(|pixel| usize::from(pixel[channel])).sum();
+        u8::try_from(total / field.len().max(1)).unwrap_or(u8::MAX)
+    };
+    let backing = [mean(0), mean(1), mean(2)];
+    let blossoms = sheet::blossoms(cells, AMIGA_CELL);
+
+    let mut colours: Vec<Lab> = screen.iter().map(|&pixel| lab(pixel)).collect();
+    let covered: Vec<Lab> = blossoms
+        .iter()
+        .flatten()
+        .filter(|dot| dot[3] >= sheet::COVERED)
+        .map(|&dot| lab(sheet::over(dot, backing)))
+        .collect();
+    for _ in 0..BLOSSOM_WEIGHT {
+        colours.extend(&covered);
+    }
+    let palette = epal::palette(&colours, PAINTING_COLOURS);
+    let stamps: Vec<Stamp> = blossoms.iter().map(|cell| sheet::stamp(cell, backing, &palette)).collect();
+    let texts: Vec<Stamp> = [TITLE, MACHINE].map(|(text, size)| sheet::text(text, size)).to_vec();
+    let mut page = vec![0u8; WIDTH * SHEET_ROWS];
+    for (place, stamp) in stamps.iter().enumerate() {
+        put(&mut page, place * CELL, 0, stamp);
+    }
+    for (text, (row, _)) in texts.iter().zip(TEXT_ROWS) {
+        put(&mut page, 0, row, text);
+    }
+    Assets {
+        painting: epal::encode(&screen, WIDTH, &palette, DITHER),
+        sheet: page,
+        sprites: sprites::sprites(&blossoms, backing),
+        reference: screen,
+        cells: blossoms,
+        palette,
+        stamps,
+        texts,
+        colours,
+    }
+}
+
+/// Copies `stamp` into the 256-wide `page` at `(x, y)`, clipped.
+fn put(page: &mut [u8], x: usize, y: usize, stamp: &Stamp) {
+    let rows = page.len() / WIDTH;
+    for row in 0..stamp.height.min(rows.saturating_sub(y)) {
+        for column in 0..stamp.width.min(WIDTH.saturating_sub(x)) {
+            page[(y + row) * WIDTH + x + column] = stamp.bytes[row * stamp.width + column];
+        }
+    }
+}
+
+/// The x of each text, centred on the ema.
+#[must_use]
+pub fn text_x(texts: &[Stamp]) -> Vec<usize> {
+    texts.iter().map(|text| EMA.x + EMA.width.saturating_sub(text.width) / 2).collect()
+}
+
+/// Where the proof draws the blossoms: x, y and place, in the field and then in the ema.
+#[must_use]
+pub fn placed() -> Vec<(usize, usize, u8)> {
+    let field = FIELD_BLOSSOMS.iter().map(|&(column, row, place)| {
+        (FIELD.x + usize::from(column) * CELL, FIELD.y + usize::from(row) * CELL, place)
+    });
+    let next = NEXT.2.iter().enumerate().map(|(at, &place)| (NEXT.0, NEXT.1 + at * CELL, place));
+    field.chain(next).collect()
+}
+
+/// The screen the proof shows, without its sprites, in 8-bit colours.
+#[must_use]
+pub fn expected(assets: &Assets) -> Vec<[u8; 3]> {
+    let mut bytes = assets.painting.clone();
+    for (x, y, place) in placed() {
+        sheet::draw(&mut bytes, x, y, &assets.stamps[usize::from(place)]);
+    }
+    for ((text, x), y) in assets.texts.iter().zip(text_x(&assets.texts)).zip(TEXT_Y) {
+        sheet::draw(&mut bytes, x, y, text);
+    }
+    epal::decode_image(&bytes, &assets.palette)
+}
+
+/// How far the blossoms on `shown` are from the cells in full colour over the screen in full
+/// colour, over the pixels they cover.
+#[must_use]
+pub fn blossoms_difference(assets: &Assets, shown: &[[u8; 3]]) -> Difference {
+    let mut pixels = (Vec::new(), Vec::new());
+    for (x, y, place) in placed() {
+        for (at, &dot) in assets.cells[usize::from(place)].iter().enumerate() {
+            if dot[3] >= sheet::COVERED {
+                let on = (y + at / CELL) * WIDTH + x + at % CELL;
+                pixels.0.push(shown[on]);
+                pixels.1.push(sheet::over(dot, assets.reference[on]));
+            }
+        }
+    }
+    difference(&pixels.0, &pixels.1)
+}
+
+/// How far the painting is from the painting in full colour, in ΔE, up close and from afar, over
+/// the whole screen and over the field alone, also with all 256 colours for the painting, as if
+/// there were no sprites; and how far the blossoms are.
+#[must_use]
+pub fn quality(assets: &Assets) -> String {
+    let field = |pixels: &[[u8; 3]]| -> Vec<[u8; 3]> {
+        pixels
+            .iter()
+            .enumerate()
+            .filter(|(at, _)| FIELD.contains(at % WIDTH, at / WIDTH))
+            .map(|(_, &p)| p)
+            .collect()
+    };
+    let reference = &assets.reference;
+    let far_reference = afar(reference, WIDTH);
+    let all = epal::palette(&assets.colours, 256);
+    let screens = [
+        (
+            format!("{} colours + inks", PAINTING_COLOURS - 3),
+            epal::decode_image(&assets.painting, &assets.palette),
+        ),
+        (
+            "253 colours + inks".to_owned(),
+            epal::decode_image(&epal::encode(reference, WIDTH, &all, DITHER), &all),
+        ),
+    ];
+    let mut text = String::from(
+        "ΔE on SCREEN 8 from the full colour (Oklab × 100): mean / 95th percentile\n\n\
+         painting                        whole, up close   whole, from afar  field, up close   field, from afar\n",
+    );
+    let cell =
+        |difference: Difference| format!("{:>17}", format!("{:.2} / {:.2}", difference.mean, difference.p95));
+    for (name, shown) in screens {
+        let far = afar(&shown, WIDTH);
+        let _ = write!(text, "{name:<32}");
+        for difference in [
+            difference(&shown, reference),
+            difference(&far, &far_reference),
+            difference(&field(&shown), &field(reference)),
+            difference(&field(&far), &field(&far_reference)),
+        ] {
+            text.push_str(&cell(difference));
+        }
+        text.push('\n');
+    }
+    let blossoms = blossoms_difference(assets, &expected(assets));
+    let _ = writeln!(text, "\n{:<32}{}", "blossoms, up close", cell(blossoms));
+    text
+}
+
+/// The data banks: the painting and then the sheet, padded to whole banks.
+#[must_use]
+pub fn banks(assets: &Assets) -> Vec<u8> {
+    let mut data = assets.painting.clone();
+    data.extend_from_slice(&assets.sheet);
+    data.resize(data.len().div_ceil(BANK) * BANK, 0xFF);
+    data
+}
+
+/// Where `offset` of the data is: the bank (from 1) and the address in page 2.
+#[must_use]
+pub const fn place(offset: usize) -> (usize, usize) {
+    (1 + offset / BANK, 0x8000 + offset % BANK)
+}
+
+/// `assets.h`.
+#[must_use]
+pub fn header(assets: &Assets) -> String {
+    let mut text = String::from(
+        "/* The assets of the MSX proof of concept: written by `hirahira-assets msx`, do not edit. */\n\n",
+    );
+    let (painting_bank, painting_at) = place(0);
+    let (sheet_bank, sheet_at) = place(assets.painting.len());
+    for (name, value) in [
+        ("PAINTING_BANK", painting_bank),
+        ("PAINTING_ADDRESS", painting_at),
+        ("PAINTING_LENGTH", assets.painting.len()),
+        ("SHEET_BANK", sheet_bank),
+        ("SHEET_ADDRESS", sheet_at),
+        ("SHEET_LENGTH", assets.sheet.len()),
+        ("SHEET_Y", SHEET_Y),
+        ("SCREEN_HEIGHT", HEIGHT),
+        ("CELL", CELL),
+        ("FIELD_X", FIELD.x),
+        ("FIELD_Y", FIELD.y),
+        ("FIELD_HEIGHT", FIELD.height),
+        ("NEXT_X", NEXT.0),
+        ("NEXT_Y", NEXT.1),
+        ("FALLING_X", FIELD.x + usize::from(FALLING.0) * CELL),
+        ("FIELD_BLOSSOMS", FIELD_BLOSSOMS.len()),
+        ("TEXTS", assets.texts.len()),
+        ("PETAL_TILE", sprites::PETAL_TILE),
+        ("PETAL_FRAMES", sprites::PETAL_FRAMES),
+        ("FIRST_SET", sprites::FIRST_SET),
+        ("PETAL_SET", sprites::PETAL_SET),
+        ("SPRITE_ENTRY", PAINTING_COLOURS),
+    ] {
+        let _ = writeln!(text, "#define {name} {value}u");
+    }
+    let array = |text: &mut String, name: &str, bytes: &[u8]| {
+        let list: Vec<String> = bytes.iter().map(|byte| format!("0x{byte:02X}")).collect();
+        let _ = writeln!(text, "\nstatic const unsigned char {name}[{}] = {{", bytes.len());
+        for chunk in list.chunks(16) {
+            let _ = writeln!(text, "    {},", chunk.join(", "));
+        }
+        text.push_str("};\n");
+    };
+    let field: Vec<u8> =
+        FIELD_BLOSSOMS.iter().flat_map(|&(column, row, place)| [column, row, place]).collect();
+    array(&mut text, "field_blossoms", &field);
+    array(&mut text, "next_places", &NEXT.2);
+    array(&mut text, "falling_places", &FALLING.1);
+    array(&mut text, "sprite_sheet", &assets.sprites.sheet);
+    array(&mut text, "sprite_palette", &assets.sprites.palette.concat());
+    array(&mut text, "palette_bytes", &assets.palette.concat());
+    let mut texts = Vec::new();
+    for (((stamp, x), (row, height)), y) in
+        assets.texts.iter().zip(text_x(&assets.texts)).zip(TEXT_ROWS).zip(TEXT_Y)
+    {
+        for value in [x, y, stamp.width, stamp.height.min(height), row] {
+            texts.push(u8::try_from(value).unwrap_or(u8::MAX));
+        }
+    }
+    array(&mut text, "texts", &texts);
+    text
+}
+
+/// Reads the painting and the cells and writes the files in `out`.
+///
+/// # Errors
+///
+/// An image cannot be read, or a file cannot be written.
+pub fn build(painting: &Path, cells: &Path, out: &Path) -> Result<(), Error> {
+    let read = |path: &Path| image::open(path).map_err(|source| Error::Image(path.into(), source));
+    let picture = read(painting)?.into_rgb8();
+    let sheet = read(cells)?.into_rgba8();
+    if sheet.width() < AMIGA_CELL * 6 || sheet.height() < AMIGA_CELL {
+        return Err(Error::Data(cells.into(), "not a sheet of six 40-pixel blossom cells"));
+    }
+    let name = cells.file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default();
+    let assets = assets(&picture, &sheet, season_of(&name));
+    std::fs::create_dir_all(out).map_err(|source| Error::Io(out.into(), source))?;
+    let write = |file: &str, bytes: &[u8]| {
+        let path = out.join(file);
+        std::fs::write(&path, bytes).map_err(|source| Error::Io(path, source))
+    };
+    write("data.bin", &banks(&assets))?;
+    write("assets.h", header(&assets).as_bytes())?;
+    write("quality.txt", quality(&assets).as_bytes())?;
+    let size = (u32::try_from(WIDTH).unwrap_or(0), u32::try_from(HEIGHT).unwrap_or(0));
+    let image = image::RgbImage::from_raw(size.0, size.1, expected(&assets).concat()).unwrap_or_default();
+    let path = out.join("expected.png");
+    image.save(&path).map_err(|source| Error::Image(path, source))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_data_starts_in_bank_1_in_page_2() {
+        assert_eq!(place(0), (1, 0x8000));
+        assert_eq!(place(BANK + 5), (2, 0x8005));
+        assert_eq!(SHEET_Y + SHEET_ROWS, 512);
+    }
+
+    #[test]
+    fn the_season_comes_from_the_name() {
+        assert_eq!(season_of("blossoms-autumn").set().backdrop.file, "garden-autumn");
+        assert_eq!(season_of("cells").set().backdrop.file, "garden-spring");
+    }
+
+    #[test]
+    fn a_stamp_is_put_clipped_and_the_blossoms_are_placed_in_the_field_and_the_ema() {
+        let stamp = Stamp { width: 2, height: 1, bytes: vec![1, 2] };
+        let mut page = vec![0; WIDTH * 2];
+        put(&mut page, WIDTH - 1, 1, &stamp);
+        assert_eq!(page[2 * WIDTH - 1], 1, "the second column is outside");
+        put(&mut page, 0, 5, &stamp);
+        assert_eq!(page.iter().filter(|&&byte| byte != 0).count(), 1, "rows outside are left out");
+        let places = placed();
+        assert_eq!(places.len(), FIELD_BLOSSOMS.len() + 2);
+        assert_eq!(places[0], (FIELD.x, FIELD.y + 11 * CELL, 0));
+        assert_eq!(places[FIELD_BLOSSOMS.len()], (NEXT.0, NEXT.1, NEXT.2[0]));
+    }
+}

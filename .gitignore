@@ -11,3 +11,6 @@
 
 # The Amiga site built for publishing, by scripts/build-amiga-site.sh
 /web/amiga-dist/
+
+# The MSX proof of concept built by msx/Makefile
+/msx/build/
