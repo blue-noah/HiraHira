@@ -1,7 +1,7 @@
 //! The field: the cells, gravity and the search for groups.
 
 use crate::geometry::{CELLS, COLUMNS, Position, ROWS, VISIBLE_ROWS};
-use crate::variety::{Cell, Variety};
+use crate::variety::Cell;
 
 /// The play field, [`COLUMNS`](crate::COLUMNS) × [`ROWS`](crate::ROWS) cells.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -26,6 +26,13 @@ impl Board {
     #[must_use]
     pub const fn cell(&self, position: Position) -> Cell {
         self.cells[position.cell_index()]
+    }
+
+    /// All the cells, from the bottom row, each from the left: to look at the whole field at once,
+    /// where a position per cell would cost too much (the Z80 of the MSX).
+    #[must_use]
+    pub const fn cells(&self) -> &[Cell; CELLS] {
+        &self.cells
     }
 
     /// True if the cell is empty.
@@ -58,104 +65,191 @@ impl Board {
     pub(crate) fn drop_one_row(&mut self) -> bool {
         let mut moved = false;
         // From the bottom: a cell that drops leaves its place to the one above it.
-        for above in usize::from(COLUMNS)..CELLS {
-            let below = above - usize::from(COLUMNS);
-            if self.cells[below].is_empty() && !self.cells[above].is_empty() {
-                self.cells.swap(below, above);
+        for below in 0..CELLS - usize::from(COLUMNS) {
+            // The empty cells are the many: they are left out first.
+            let above = below + usize::from(COLUMNS);
+            if !self.cells[above].is_empty() && self.cells[below].is_empty() {
+                self.cells[below] = self.cells[above];
+                self.cells[above] = Cell::Empty;
                 moved = true;
             }
         }
         moved
     }
 
-    /// The blossoms to carry away: the groups of at least `group_size` connected identical blossoms in
-    /// the visible rows, plus the buds with frost that touch them.
+    /// The whole of [`Search`] at once.
+    #[cfg(test)]
     pub(crate) fn find_clears(&self, group_size: u8) -> Clears {
-        let mut clears = Clears::default();
-        let mut groups = Groups::of(self);
-        for (cell, size) in self.cells.iter().zip(groups.sizes) {
-            if let Cell::Blossom(blossom) = cell
-                && size >= group_size
-            {
-                clears.add_group(*blossom, size);
-            }
-        }
-        if clears.blossoms == 0 {
-            return clears;
-        }
-        groups.spread_sizes();
-        for (position, size) in Position::all().zip(groups.sizes) {
-            if size >= group_size {
-                clears.mask.insert(position);
-            }
-        }
-        self.melt_frost(&mut clears);
-        clears
+        Search::default().finish(self, group_size)
+    }
+
+    /// True if nothing is floating.
+    fn is_at_rest(&self) -> bool {
+        let above = &self.cells[usize::from(COLUMNS)..];
+        !self.cells.iter().zip(above).any(|(below, above)| below.is_empty() && !above.is_empty())
     }
 
     pub(crate) fn remove(&mut self, mask: &CellMask) {
-        for position in Position::all().filter(|position| mask.contains(*position)) {
-            self.set(position, Cell::Empty);
+        for (cells, row) in self.cells.chunks_exact_mut(usize::from(COLUMNS)).zip(mask.rows) {
+            if row != 0 {
+                for (column, cell) in cells.iter_mut().enumerate() {
+                    if row & 1 << column != 0 {
+                        *cell = Cell::Empty;
+                    }
+                }
+            }
         }
     }
 
-    /// Adds to `clears` the buds with frost that touch its groups.
+    /// Adds to `clears` the buds with frost that touch its groups, a row at a time.
     fn melt_frost(&self, clears: &mut Clears) {
-        let groups = clears.mask;
-        for (position, cell) in Position::all().zip(&self.cells) {
-            if *cell == Cell::Frost && position.neighbours().any(|neighbour| groups.contains(neighbour)) {
-                clears.mask.insert(position);
-                clears.frost += 1;
+        let groups = clears.mask.rows;
+        for (row, cells) in self.cells.chunks_exact(usize::from(COLUMNS)).enumerate() {
+            let below = if row > 0 { groups[row - 1] } else { 0 };
+            let above = groups.get(row + 1).copied().unwrap_or(0);
+            let touched = groups[row] << 1 | groups[row] >> 1 | below | above;
+            if touched != 0 {
+                for (column, cell) in cells.iter().enumerate() {
+                    if *cell == Cell::Frost && touched & 1 << column != 0 {
+                        clears.mask.rows[row] |= 1 << column;
+                        clears.frost += 1;
+                    }
+                }
             }
         }
     }
 }
 
+/// The search for the blossoms to carry away, which can be spread over the ticks in which the field
+/// is already at rest and waits: all at once it took the Z80 of the MSX up to a tenth of a second.
+/// Whoever changes the field starts it again.
+#[derive(Clone, Debug)]
+pub(crate) struct Search {
+    groups: Groups,
+    stage: Stage,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Stage {
+    /// The field has just changed.
+    Start,
+    /// Something is falling: there is nothing to look for yet.
+    Falling,
+    /// The field is at rest, and the groups of this many rows are known.
+    Rows(u8),
+}
+
+/// The rows a call of [`Search::advance`] looks at. The ticks of a row of fall are five: the first
+/// looks whether the field is at rest, and the last has the top rows, the emptiest, to look at.
+const ROWS_AT_ONCE: u8 = VISIBLE_ROWS.div_ceil(4);
+
+impl Default for Search {
+    fn default() -> Self {
+        Self { groups: Groups::NONE, stage: Stage::Start }
+    }
+}
+
+impl Search {
+    /// The field has changed.
+    pub(crate) const fn restart(&mut self) {
+        self.stage = Stage::Start;
+    }
+
+    /// True if the field is known to be at rest.
+    pub(crate) const fn at_rest(&self) -> bool {
+        matches!(self.stage, Stage::Rows(_))
+    }
+
+    /// Does a part of the work, if the field is at rest.
+    pub(crate) fn advance(&mut self, board: &Board) {
+        match self.stage {
+            Stage::Start => {
+                self.stage = if board.is_at_rest() { Stage::Rows(0) } else { Stage::Falling };
+            }
+            Stage::Falling => {}
+            Stage::Rows(done) => self.look(board, done, done + ROWS_AT_ONCE),
+        }
+    }
+
+    /// Looks at the rows from `from` up to `to`.
+    fn look(&mut self, board: &Board, from: u8, to: u8) {
+        if from == 0 {
+            self.groups.largest = 0;
+        }
+        let to = to.min(VISIBLE_ROWS);
+        self.groups.add_rows(board, from, to);
+        self.stage = Stage::Rows(to);
+    }
+
+    /// Does what is left. The blossoms to carry away: the groups of at least `group_size` connected
+    /// identical blossoms in the visible rows, plus the buds with frost that touch them.
+    pub(crate) fn finish(&mut self, board: &Board, group_size: u8) -> Clears {
+        let done = if let Stage::Rows(done) = self.stage { done } else { 0 };
+        self.look(board, done, VISIBLE_ROWS);
+        let mut clears = Clears::default();
+        // Most of the searches end here.
+        if self.groups.largest >= group_size {
+            self.groups.collect(board, group_size, &mut clears);
+            board.melt_frost(&mut clears);
+        }
+        clears
+    }
+}
+
 /// The groups of the visible rows: each cell leads to the first cell of its group, its root, which
 /// has the size of the group.
+#[derive(Clone, Debug)]
 struct Groups {
     /// For each cell another of its group that comes before it; for a root the cell itself.
     parents: [u8; VISIBLE_CELLS],
     /// For each root the blossoms of its group, for every other cell 0.
     sizes: [u8; VISIBLE_CELLS],
+    /// The most blossoms of a group of two or more.
+    largest: u8,
 }
 
 /// The cells of the visible rows, the first of the field.
 const VISIBLE_CELLS: usize = COLUMNS as usize * VISIBLE_ROWS as usize;
 
 impl Groups {
-    /// One pass over the cells, each joined to the one on its left and to the one below: on the Z80
-    /// of the MSX visiting the groups one by one took more than half a second.
-    fn of(board: &Board) -> Self {
-        let mut groups = Self { parents: [0; VISIBLE_CELLS], sizes: [0; VISIBLE_CELLS] };
-        let mut index = 0;
-        for row in 0..VISIBLE_ROWS {
+    const NONE: Self = Self { parents: [0; VISIBLE_CELLS], sizes: [0; VISIBLE_CELLS], largest: 0 };
+
+    /// Adds the rows from `from` up to `to`, after those below: one pass over the cells, each joined
+    /// to the one on its left and to the one below. On the Z80 of the MSX visiting the groups one by
+    /// one took more than half a second.
+    fn add_rows(&mut self, board: &Board, from: u8, to: u8) {
+        let mut index = usize::from(from) * usize::from(COLUMNS);
+        for row in from..to {
             for column in 0..COLUMNS {
                 #[allow(clippy::cast_possible_truncation, reason = "there are fewer than 256 cells")]
                 let own = index as u8;
-                groups.parents[index] = own;
+                self.parents[index] = own;
                 let cell = board.cells[index];
                 if let Cell::Blossom(_) = cell {
-                    groups.sizes[index] = 1;
-                    if column > 0 && board.cells[index - 1] == cell {
-                        groups.join(index - 1, index);
+                    self.sizes[index] = 1;
+                    let left = column > 0 && board.cells[index - 1] == cell;
+                    let below = row > 0 && board.cells[index - usize::from(COLUMNS)] == cell;
+                    // Most blossoms have neither.
+                    if left {
+                        self.join(index - 1, index);
                     }
-                    if row > 0 && board.cells[index - usize::from(COLUMNS)] == cell {
-                        groups.join(index - usize::from(COLUMNS), index);
+                    if below {
+                        self.join(index - usize::from(COLUMNS), index);
                     }
+                } else {
+                    self.sizes[index] = 0;
                 }
                 index += 1;
             }
         }
-        groups
     }
 
     /// The root of the group of a cell.
-    fn root(&self, index: usize) -> usize {
-        let mut root = index;
-        // Every step goes back: the loop has a definite bound.
+    fn root(&self, index: usize) -> u8 {
+        let mut root = self.parents[index];
+        // Every step goes back, so there are fewer of them than cells.
         for _ in 0..VISIBLE_CELLS {
-            let parent = usize::from(self.parents[root]);
+            let parent = self.parents[usize::from(root)];
             if parent == root {
                 break;
             }
@@ -164,23 +258,43 @@ impl Groups {
         root
     }
 
-    /// Gives every cell the size of its group: a parent comes before its cells, and has it already.
-    fn spread_sizes(&mut self) {
-        for index in 0..VISIBLE_CELLS {
-            self.sizes[index] = self.sizes[usize::from(self.parents[index])];
-        }
-    }
-
     /// Joins the groups of two cells, if they are not the same: the first of the two roots stays.
+    #[inline(never)]
     fn join(&mut self, first: usize, second: usize) {
         let (first, second) = (self.root(first), self.root(second));
         let (root, joined) = (first.min(second), first.max(second));
         if root != joined {
-            #[allow(clippy::cast_possible_truncation, reason = "there are fewer than 256 cells")]
-            let parent = root as u8;
-            self.parents[joined] = parent;
-            self.sizes[root] += self.sizes[joined];
-            self.sizes[joined] = 0;
+            self.parents[usize::from(joined)] = root;
+            let size = self.sizes[usize::from(root)] + self.sizes[usize::from(joined)];
+            self.sizes[usize::from(root)] = size;
+            self.sizes[usize::from(joined)] = 0;
+            self.largest = self.largest.max(size);
+        }
+    }
+
+    /// Puts in `clears` the groups of at least `group_size` blossoms. On the way it gives every cell
+    /// the size of its group: a parent comes before its cells, and has it already.
+    fn collect(&mut self, board: &Board, group_size: u8, clears: &mut Clears) {
+        let mut index = 0;
+        for row in &mut clears.mask.rows[..usize::from(VISIBLE_ROWS)] {
+            let mut bit = 1;
+            for _ in 0..COLUMNS {
+                let parent = usize::from(self.parents[index]);
+                let size = self.sizes[parent];
+                self.sizes[index] = size;
+                if size >= group_size {
+                    *row |= bit;
+                    if parent == index
+                        && let Cell::Blossom(blossom) = board.cells[index]
+                    {
+                        clears.blossoms += size;
+                        clears.groups.push(size);
+                        clears.kinds |= 1 << blossom.index();
+                    }
+                }
+                bit <<= 1;
+                index += 1;
+            }
         }
     }
 }
@@ -200,6 +314,12 @@ impl CellMask {
         self.rows[position.row.index() as usize] & 1 << position.column.index() != 0
     }
 
+    /// The rows, from the bottom: in each a bit per column, the first in bit 0.
+    #[must_use]
+    pub const fn rows(&self) -> &[u8; ROWS as usize] {
+        &self.rows
+    }
+
     /// How many cells the set contains.
     #[must_use]
     #[allow(clippy::cast_possible_truncation, reason = "a byte has eight bits")]
@@ -213,6 +333,7 @@ impl CellMask {
         self.rows.iter().all(|row| *row == 0)
     }
 
+    #[cfg(test)]
     fn insert(&mut self, position: Position) {
         self.rows[usize::from(position.row.index())] |= 1 << position.column.index();
     }
@@ -233,12 +354,6 @@ impl Clears {
     #[allow(clippy::cast_possible_truncation, reason = "there are at most five varieties")]
     pub(crate) const fn kinds(&self) -> u8 {
         self.kinds.count_ones() as u8
-    }
-
-    fn add_group(&mut self, blossom: Variety, size: u8) {
-        self.blossoms += size;
-        self.groups.push(size);
-        self.kinds |= 1 << blossom.index();
     }
 }
 
@@ -276,6 +391,7 @@ pub(crate) mod tests {
     use super::*;
     use crate::geometry::at;
     use crate::random::Random;
+    use crate::variety::Variety;
 
     /// A field described row by row from the top, as it looks: `.` empty, `#` frost, from `a` to
     /// `f` the six blossom slots.
@@ -327,6 +443,38 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn the_search_in_parts_finds_what_it_finds_at_once() {
+        let board = board(&["#.....", "aab#..", "abb#b.", "abbccc"]);
+        let whole = board.find_clears(4);
+        for parts in 0..8_u8 {
+            let mut search = Search::default();
+            for _ in 0..parts {
+                search.advance(&board);
+            }
+            // The first part only sees that the field is at rest, then come three rows at a time.
+            let rows = |parts: u8| Stage::Rows((parts * 3).min(VISIBLE_ROWS));
+            assert_eq!(search.stage, parts.checked_sub(1).map_or(Stage::Start, rows));
+            assert_eq!(search.at_rest(), parts > 0);
+            assert_eq!(search.finish(&board, 4), whole, "in {parts} parts");
+        }
+    }
+
+    #[test]
+    fn the_search_waits_for_what_is_falling() {
+        let mut falling = board(&["aaaa", "....", "b..."]);
+        let mut search = Search::default();
+        for _ in 0..3 {
+            search.advance(&falling);
+            assert!(!search.at_rest());
+        }
+        assert!(falling.drop_one_row() && falling.drop_one_row());
+        assert!(!falling.drop_one_row());
+        search.restart();
+        search.advance(&falling);
+        assert!(search.at_rest());
+    }
+
+    #[test]
     fn a_new_board_is_empty() {
         let board = Board::default();
         assert!(board.is_empty());
@@ -339,6 +487,7 @@ pub(crate) mod tests {
         board.set(at(1, 2), Cell::Frost);
         assert_eq!(board.cell(at(1, 2)), Cell::Frost);
         assert!(!board.is_free(at(1, 2)));
+        assert_eq!(board.cells()[2 * usize::from(COLUMNS) + 1], Cell::Frost);
         assert!(!board.is_empty());
         board.clear();
         assert!(board.is_empty());
@@ -440,6 +589,7 @@ pub(crate) mod tests {
         assert!(CellMask::default().is_empty());
         let mask = mask(&[at(3, 4), at(5, 12)]);
         assert_eq!(mask.len(), 2);
+        assert_eq!(mask.rows().iter().map(|row| row.count_ones()).sum::<u32>(), 2);
         assert!(!mask.is_empty());
         assert!(mask.contains(at(3, 4)) && mask.contains(at(5, 12)));
         assert!(!mask.contains(at(4, 3)));

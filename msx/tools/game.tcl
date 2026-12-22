@@ -5,14 +5,15 @@
 #   with the space bar. The script gives the ROM the seed and, at every tick, the buttons (amiga/rust-core); after the last tick the score, the
 #   pairs, the seasons and the field must be the Mac's, and every cell on the screen be drawn right;
 # - keys: a person's start, with the keys of openMSX's keyboard: the pair must move;
-# - menu: the menu, the scores and back, a game, the question answered "No" and then "Yes", and the
-#   scores again, with the keyboard, also with keys held too long. The pairs fall by the reference
-#   game's buttons until there is a score. Every step must show what it should.
+# - menu: a game, the question answered "No" and then "Yes", the sound off and on, the scores and
+#   back, a game until there is a score, and the scores again, with the keyboard, also with keys
+#   held too long. The pairs fall by the reference game's buttons. Every step must show what it
+#   should.
 #
 # The ROM calls mark(what) (msx/hirahira-msx/src/start.s): 1 when the game starts, 2 when the seed
-# is chosen, 3 and 4 around a tick, 5 and 6 around the work of a frame, 10h to 13h when the menu, the
-# scores and the question show and when the game goes on, EEh after a panic; and pressed(buttons)
-# (game.s) with the buttons of the game in A.
+# is chosen, 3 and 4 around a tick, 5 and 6 around the work of a frame, 7 and 8 around the sounds,
+# 10h to 13h when the menu, the scores and the question show and when the game goes on, EEh after a
+# panic; and pressed(buttons) (game.s) with the buttons of the game in A.
 #
 # Run from msx/, after `make game`. It writes build/shots/game-*.png and build/game-$GAME.txt.
 
@@ -24,7 +25,8 @@ set ::too_fast 0
 proc too_fast_access {args} { incr ::too_fast }
 # The V9968 is the machine's VDP, or a second one on a cartridge (-ext HRA_V9968).
 set vdp [expr {"V9968 VRAM" in [debug list] ? "V9968" : "VDP"}]
-set vram [expr {$vdp eq "V9968" ? "V9968 VRAM" : "VRAM"}]
+# All its VRAM: the other view has only 128 KB of it, laid out in the same way.
+set vram [expr {$vdp eq "V9968" ? "physical V9968 VRAM" : "physical VRAM"}]
 # The screenshots show the cartridge's picture; it can be chosen only once the machine runs.
 if {$vdp eq "V9968"} { after time 1 { catch { set ::videosource V9968 } } }
 set $vdp.too_fast_vram_access_callback too_fast_access
@@ -53,6 +55,9 @@ proc next_buttons {} {
 }
 
 set ::ticks 0
+set ::looks 0
+set ::cells_wrong 0
+set ::season_seen 0
 set ::begun 0
 set ::look 0
 set ::field_wrong {}
@@ -62,6 +67,7 @@ set ::shown {}
 set ::state start
 set ::spans(tick) {}
 set ::spans(frame) {}
+set ::spans(sound) {}
 debug set_bp [symbol _mark] {} {
     switch [reg A] {
         16 {
@@ -81,17 +87,33 @@ debug set_bp [symbol _mark] {} {
         }
         5 {
             set ::frame [machine_info time]
+            set ::sounds 0.0
+            set idle [expr {!([debug read "$::vdp status regs" 2] & 1)}]
+            # Now and then, and after every change of season, the first time all is drawn
+            # and the command engine rests.
+            if {$::run eq "reference" && $::state eq "playing" && $idle && ![peek [symbol _UNDRAWN]]} {
+                set season [long [expr {[symbol _GAME_STATE] + 8}]]
+                if {$season != $::season_seen || $::ticks >= 500 * $::looks} {
+                    set ::season_seen $season
+                    incr ::looks
+                    incr ::cells_wrong [wrong_cells]
+                }
+            }
             # Between two frames the field must be whole, once the command engine has ended.
-            if {$::look && !([debug read "VDP status regs" 2] & 1)} { lappend ::field_wrong [wrong_cells] }
+            if {$::look && $idle} { lappend ::field_wrong [wrong_cells] }
         }
         6 {
             lappend ::spans(frame) [expr {[machine_info time] - $::frame}]
-            if {$::state eq "playing" && $::run eq "reference" && $::ticks >= 20000} {
+            lappend ::spans(sound) $::sounds
+            if {$::state eq "playing" && $::run eq "reference" && $::ticks >= 20000
+                    && ![peek [symbol _UNDRAWN]]} {
                 set ::state done
                 # The command engine has a moment to end.
                 after time 0.05 finish
             }
         }
+        7 { set ::sound [machine_info time] }
+        8 { set ::sounds [expr {$::sounds + [machine_info time] - $::sound}] }
         238 { set ::state PANIC; after time 0.1 finish }
     }
 }
@@ -114,27 +136,35 @@ proc cell {x y} {
 
 # What the field's cells show, from the top row: 0 nothing, 1 to 6 a blossom, 7 the frosted bud.
 proc field {} {
+    # The ROM has them from the bottom row.
     binary scan [debug read_block memory [symbol _SHOWN] 72] cu* shown
-    return $shown
+    set rows {}
+    for {set at 66} {$at >= 0} {incr at -6} { lappend rows {*}[lrange $shown $at [expr {$at + 5}]] }
+    return $rows
 }
 
 # How many of the field's cells differ on the screen from the painting with their blossom on it.
 proc wrong_cells {} {
     set wrong 0
     set shown [field]
+    # The page of the season that shows: its painting, clean, and its sheet.
+    set page [peek16 [symbol _SEASON_ROW]]
     for {set at 0} {$at < 72} {incr at} {
         set x [expr {32 + $at % 6 * 16}]
         set y [expr {10 + $at / 6 * 16}]
         set tile [lindex $shown $at]
-        set clean [cell $x [expr {256 + $y}]]
+        set clean [cell $x [expr {$page + $y}]]
         if {$tile} {
-            set stamp [cell [expr {($tile - 1) * 16}] 468]
+            set stamp [cell [expr {($tile - 1) * 16}] [expr {$page + 212}]]
             set want {}
             foreach under $clean over $stamp { lappend want [expr {$over ? $over : $under}] }
         } else {
             set want $clean
         }
-        if {[cell $x $y] ne $want} { incr wrong }
+        if {[cell $x $y] ne $want} {
+            incr wrong
+            puts stderr "tick $::ticks: cell $at is not $tile, page $page"
+        }
     }
     return $wrong
 }
@@ -145,8 +175,9 @@ proc line {file name} {
     if {!$count} return
     set total 0.0
     set over 0
-    foreach span $sorted { set total [expr {$total + $span}]; if {$span > 1.0 / 60} { incr over } }
-    puts $file [format "a %-5s mean %.2f ms, median %.2f ms, max %.1f ms; %d of %d over 1/60 s" $name \
+    set rate [expr {[string match *_EU_* [machine_info config_name]] ? 50 : 60}]
+    foreach span $sorted { set total [expr {$total + $span}]; if {$span > 1.0 / $rate} { incr over } }
+    puts $file [format "a %-5s mean %.2f ms, median %.2f ms, max %.1f ms; %d of %d over 1/$rate s" $name \
         [expr {1e3 * $total / $count}] [expr {1e3 * [lindex $sorted [expr {$count / 2}]]}] \
         [expr {1e3 * [lindex $sorted end]}] $over $count]
 }
@@ -156,9 +187,11 @@ proc finish {} {
     set state [symbol _GAME_STATE]
     puts $file "$::run on [machine_info config_name]: $::state, $::ticks ticks in [format %.1f [expr {[machine_info time] - $::started}]] s"
     puts $file "score [long $state], pairs [long [expr {$state + 4}]], seasons [long [expr {$state + 8}]], field [join [field] {}]"
-    puts $file "cells wrong on the screen: [wrong_cells]; VRAM accesses too fast: $::too_fast"
+    puts $file "cells wrong on the screen: [expr {$::cells_wrong + [wrong_cells]}]; VRAM accesses too fast: $::too_fast"
+    puts $file "looked at [expr {$::looks + 1}] times"
     line $file tick
     line $file frame
+    line $file sound
     close $file
     set ::throttle on
     after time 1 { screenshot -raw build/shots/game-$::run.png; exit }
@@ -187,6 +220,9 @@ array set ::keys {space {8 0x01} up {8 0x20} down {8 0x40} left {8 0x10} esc {7 
 proc hold {key} { keymatrixdown {*}$::keys($key) }
 proc let_go {key} { keymatrixup {*}$::keys($key) }
 
+# The volumes of the PSG's three voices.
+proc volumes {} { return [lmap register {8 9 10} { debug read "PSG regs" $register }] }
+
 # The steps of the menu run: the seconds to wait, then what to do.
 set ::steps {
     0   { check "the menu at the start" {menu}; shot title; hold space }
@@ -199,14 +235,18 @@ set ::steps {
     0.2 { let_go esc; hold return }
     0.2 { let_go return }
     0.3 { check "Return on Yes leaves" {menu game question resumed question menu}; hold down }
-    2   { let_go down; hold up }
-    0.1 { let_go up; hold down }
-    0.1 { let_go down; hold return }
+    2   { let_go down; hold return }
     0.2 { let_go return }
-    0.3 { check "down stops at Scores" {menu game question resumed question menu scores}
+    0.3 { check "down stops at the sound, which goes off" {menu game question resumed question menu menu}
+          expect "the sound is off" [volumes] {0 0 0}; shot mute; hold return }
+    0.2 { let_go return }
+    0.3 { check "and on again" {menu game question resumed question menu menu menu}; set ::shown {}; hold up }
+    0.1 { let_go up; hold return }
+    0.2 { let_go return }
+    0.3 { check "Scores" {scores}
           expect "a game without points is not kept" [best] {0 0 0 0 0 0 0 0 0 0}; shot scores-none; hold esc }
     0.2 { let_go esc }
-    0.3 { check "back to the menu" {menu game question resumed question menu scores menu}; hold up }
+    0.3 { check "back to the menu" {scores menu}; hold up }
     0.1 { let_go up; set ::shown {}; hold space }
     0.1 { let_go space }
     0.3 { check "Play again" {game}; set ::random 1 }
@@ -229,24 +269,25 @@ set ::steps {
     0.5 { check "Scores" {game question resumed question menu scores}
           expect "the score is kept" [best] [list $::left 0 0 0 0 0 0 0 0 0]; shot scores; conclude }
 }
+# (Not "step": openMSX has one, in the script that also has peek.)
 # Does the first of the steps when its time comes, then waits for the next.
-proc step {} {
+proc menu_step {} {
     set ::steps [lassign $::steps wait what]
     if {$wait eq "score" && [lindex [stored] 0] == 0 && $::state ne "PANIC"} {
         set ::steps [linsert $::steps 0 $wait $what]
-        after time 0.5 step
+        after time 0.5 menu_step
         return
     }
     eval $what
     if {[llength $::steps]} {
         set next [lindex $::steps 0]
-        after time [expr {$next eq "score" ? 0.5 : $next}] step
+        after time [expr {$next eq "score" ? 0.5 : $next}] menu_step
     }
 }
 
 # What the run does from the menu on.
 proc begin {} {
-    if {$::run eq "menu"} { step; return }
+    if {$::run eq "menu"} { menu_step; return }
     hold space
     after time 0.2 { let_go space }
     if {$::run eq "keys"} {
