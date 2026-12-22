@@ -322,6 +322,11 @@ It needs Xcode's tools and Homebrew's SDL2, SDL2_ttf, Tcl/Tk, libpng, FreeType, 
   - llvm-z80 has open miscompilations, #179 and #183. Neither touches the core.
 - **The core made fit for the Z80** (22 December 2026, blue-noah/HiraHira#108): groups found in one pass, masks of a byte per row. A tick takes 3.6 ms on average and 94 ms at worst; 543 of 20 000 pass a frame, nearly all when the blossoms have settled and the groups are searched.
 - **The ROM in Rust** (22 December 2026, blue-noah/HiraHira#109): `msx/hirahira-msx`, 16 411 bytes of code in the 32 KB of pages 1 and 2. The start, the ports and the BIOS calls are in assembler (`start.s`), the rest in Rust. `make -C msx core-check` plays the reference game in openMSX and wants the fingerprint `8007f19c`, then wants the refusal on a V9958.
+- **The first playable ROM** (22 December 2026, blue-noah/HiraHira#115, #116): `make -C msx play`, 128 KB, 18.8 KB of code.
+  - **The screen.** Page 1 of the VRAM has a clean copy of the painting: a cell is drawn with an `HMMM` of its background and a `TIMP` copy of its blossom. Only the cells that change are drawn. The falling pair is two sprites, which slide from row to row.
+  - **The time.** The BIOS's interrupt counts the frames; the loop plays 60 ticks a second, 6 every 5 frames at 50 Hz. The time over 4 frames is let go: only the longest searches for groups take so much, with nothing moving.
+  - **The check.** `make -C msx game-check` plays the reference game through the ROM's controls: score 1840, 455 pairs, 20 seasons and the field are the Mac's, and all 72 cells in the VRAM are right, at 60 and 50 Hz. The 333 s of the game take 335.
+  - **The work of a frame,** in that game: 11.6 ms on average, 6.5 ms the median; 22% pass a frame, nearly all while the blossoms settle or go.
 - **The toolchain is pinned** in `msx/tools/rust-z80.sh`: rust-z80 `09f8570`, and the runtime of llvm-z80 23.1.7. Every update must pass `make -C msx core-check`.
 - **SDCC 4.6.0** (`brew install sdcc`) compiles C11 for the Z80. Since 4.2 it passes arguments in registers (`__sdcccall(1)`): the first 8-bit argument in A, 16-bit in HL, the second in L or DE, the result in A or DE. Its assembler, `sdasz80`, links with the C.
 - **Its code is slow.** The petals' step in C took two to three times as long as in assembler. So:
@@ -445,8 +450,8 @@ At the comparison, SCREEN 11 took 3.79 ms for a blossom, with two copies (`AND` 
 | 1 (done) | the decisions of 21 December; the proof on the V9968: the comparison of two screens, then SCREEN 8 alone, sprites of mode 3, the refusal | `make -C msx check` on the V9968, 60 and 50 Hz |
 | 2 (done) | the Rust probe on the Z80; the language is Rust; ADR 0038 accepted | the reference game's fingerprint in openMSX |
 | 3 (done) | the core fit for the Z80; the pinned toolchain and a ROM in Rust | the reference game's fingerprint, many seeds, on the Mac and in openMSX; the time per tick |
-| 4 | the game screen: the field drawn from the core, the falling pair as sprites, the ema with score and next pairs, the digits | screenshots against the converter's; times per frame |
-| 5 | controls: keyboard and joystick, 60 ticks per second, 6 every 5 frames at 50 Hz | the reference game played by its buttons |
+| 4 (done) | the game screen: the field drawn from the core, the falling pair as sprites, the ema with score and next pairs, the digits | screenshots against the converter's; times per frame |
+| 5 (done) | controls: keyboard and joystick, 60 ticks per second, 6 every 5 frames at 50 Hz | the reference game played by its buttons |
 | 6 | the four seasons: packed paintings with their palettes, the season change, the bloom and its petals | the season change in openMSX at 50 and 60 Hz |
 | 7 | the V9968 at 88h: the port found at the start, the frame interrupt in H.KEYI | a fork machine with the V9968 as a second VDP |
 | 8 | music and effects: OPLL and PSG, the PSG fallback, then the Y8960 | recordings from openMSX; the Y8960's parts one by one |

@@ -1,6 +1,9 @@
 # HiraHira on the MSX2++ with the V9968 (plan docs/plans/msx-port.md, ADR 0038): the game in Rust,
-# for now a ROM that checks the core, and the proof of concept in C.
+# a ROM that checks the core, and the proof of concept in C.
 #
+#   make game       builds build/hirahira-game.rom, the game in Rust (hirahira-msx)
+#   make play       and starts it in openMSX
+#   make game-check plays the reference game through its controls: score and screen must be right
 #   make core       builds build/hirahira-core.rom, in Rust (hirahira-msx): it looks for the V9968 and
 #                   plays the core's reference game
 #   make core-check starts it in openMSX: the fingerprint must be the Mac's, and on a V9958 the ROM
@@ -35,6 +38,9 @@ MACHINE ?= C-BIOS_MSX2+_V9968
 # A machine without the V9968, on which the proof must refuse to run.
 MACHINE_V9958 ?= C-BIOS_MSX2+
 
+# The checks have no sound: with the Mac's screen locked openMSX waits for CoreAudio for ever.
+SILENT := SDL_AUDIODRIVER=dummy
+
 SDCC := sdcc
 SDAS := sdasz80
 CFLAGS := -mz80 --std-c11 --opt-code-speed -I$(BUILD)/assets
@@ -43,39 +49,66 @@ CFLAGS := -mz80 --std-c11 --opt-code-speed -I$(BUILD)/assets
 LDFLAGS := -mz80 --no-std-crt0 --code-loc 0x4010 --data-loc 0xC000
 
 ROM := $(BUILD)/hirahira-poc.rom
-ASSETS := $(addprefix $(BUILD)/assets/,assets.h data.bin expected.png quality.txt)
+ASSETS := $(addprefix $(BUILD)/assets/,assets.h assets.rs data.bin expected.png quality.txt)
 
-.PHONY: core core-check poc run check clean
+.PHONY: game game-check play core core-check poc run check clean
 
 # The Rust compiler for the Z80, with its archiver, converter and runtime (tools/rust-z80.sh).
 RUST_Z80 ?= $(HOME)/.cache/hirahira/rust-z80
 CORE := $(BUILD)/hirahira-core
-CORE_LIBRARY := $(BUILD)/rust/z80-unknown-none-elf/release/libhirahira_msx.a
 FINGERPRINT := 8007f19c
 
 # Cargo knows what changed: it always runs. Only the crate's object, with the core inside after LTO,
 # is linked: Rust's compiler_builtins stay out, and z80_rt.lib has the arithmetic in assembler.
-core:
+# $(1) is the ROM's name, $(2) Cargo's features, $(3) the assembler files, start first.
+define RUST_ROM
 	@test -x "$(RUST_Z80)/bin/rustc" || { echo "no Rust for the Z80 in $(RUST_Z80): tools/rust-z80.sh"; exit 1; }
-	@mkdir -p $(BUILD)/core
-	RUSTC="$(RUST_Z80)/bin/rustc" CARGO_TARGET_DIR="$(CURDIR)/$(BUILD)/rust" \
-		cargo build -q --release --locked --target z80-unknown-none-elf --manifest-path hirahira-msx/Cargo.toml
-	rm -f $(BUILD)/core/*
-	cd $(BUILD)/core && "$(RUST_Z80)/bin/llvm-ar" x "$(CURDIR)/$(CORE_LIBRARY)"
-	"$(RUST_Z80)/bin/elf2rel" $(BUILD)/core/hirahira_msx-*.o $(BUILD)/core/game.rel
-	$(SDAS) -o $(BUILD)/core/start.rel hirahira-msx/src/start.s
-	$(SDCC) $(LDFLAGS) --nostdlib -o $(CORE).ihx $(BUILD)/core/start.rel $(BUILD)/core/game.rel \
-		-L "$(RUST_Z80)/lib/z80" -l z80_rt.lib
-	@size=$$(awk '/^(_CODE|_HOME|_INITIALIZER|_GSINIT|_GSFINAL) /{n = $$5; sub(/\..*/, "", n); t += n} END{print t}' $(CORE).map); \
-	  echo "$(CORE).rom: $$size bytes of code"; \
+	@mkdir -p $(BUILD)/$(1)
+	RUSTC="$(RUST_Z80)/bin/rustc" CARGO_TARGET_DIR="$(CURDIR)/$(BUILD)/rust-$(1)" \
+		HIRAHIRA_MSX_ASSETS="$(CURDIR)/$(BUILD)/assets" \
+		cargo build -q --release --locked --target z80-unknown-none-elf --manifest-path hirahira-msx/Cargo.toml $(2)
+	rm -f $(BUILD)/$(1)/*
+	cd $(BUILD)/$(1) && "$(RUST_Z80)/bin/llvm-ar" x \
+		"$(CURDIR)/$(BUILD)/rust-$(1)/z80-unknown-none-elf/release/libhirahira_msx.a"
+	"$(RUST_Z80)/bin/elf2rel" $(BUILD)/$(1)/hirahira_msx-*.o $(BUILD)/$(1)/rust.rel
+	for file in $(3); do $(SDAS) -o $(BUILD)/$(1)/$$file.rel hirahira-msx/src/$$file.s || exit 1; done
+	$(SDCC) $(LDFLAGS) --nostdlib -o $(BUILD)/hirahira-$(1).ihx \
+		$(foreach file,$(3),$(BUILD)/$(1)/$(file).rel) $(BUILD)/$(1)/rust.rel -L "$(RUST_Z80)/lib/z80" -l z80_rt.lib
+	@size=$$(awk '/^(_CODE|_HOME|_INITIALIZER|_GSINIT|_GSFINAL) /{n = $$5; sub(/\..*/, "", n); t += n} END{print t}' \
+	  $(BUILD)/hirahira-$(1).map); echo "$(BUILD)/hirahira-$(1).rom: $$size bytes of code"; \
 	  if [ $$size -gt 32752 ]; then echo "the code is over the 32 KB of pages 1 and 2" >&2; exit 1; fi
-	makebin -s 0xC000 $(CORE).ihx $(CORE).bin
-	tail -c 32768 $(CORE).bin > $(CORE).rom
+	makebin -s 0xC000 $(BUILD)/hirahira-$(1).ihx $(BUILD)/hirahira-$(1).bin
+	tail -c 32768 $(BUILD)/hirahira-$(1).bin > $(BUILD)/hirahira-$(1).rom
+endef
+
+# The game: the code's two banks, then the data's, padded to 128 KB.
+GAME := $(BUILD)/hirahira-game
+game: $(ASSETS)
+	$(call RUST_ROM,game,,start game)
+	cat $(BUILD)/assets/data.bin >> $(GAME).rom
+	@size=$$(wc -c < $(GAME).rom); if [ $$size -gt 131072 ]; then echo "the ROM is $$size bytes, over 128 KB" >&2; exit 1; fi; \
+	  dd if=/dev/zero bs=1 count=$$((131072 - size)) 2>/dev/null | LC_ALL=C tr '\0' '\377' >> $(GAME).rom
+
+play: game
+	$(OPENMSX) -machine $(MACHINE) -carta $(GAME).rom -romtype ASCII16
+
+# The reference game's score, pairs, seasons and field on the Mac (amiga/rust-core).
+REFERENCE := score 1840, pairs 455, seasons 20, field 000000000000000000000000000000000000000000000000004000002000304000203130
+game-check: game
+	@mkdir -p $(BUILD)/shots && rm -f $(BUILD)/game-*.txt $(BUILD)/shots/game-*.png
+	@$(SILENT) GAME=reference $(OPENMSX) -machine $(MACHINE) -carta $(GAME).rom -romtype ASCII16 -script tools/game.tcl & \
+	$(SILENT) GAME=keys $(OPENMSX) -machine $(MACHINE) -carta $(GAME).rom -romtype ASCII16 -script tools/game.tcl & wait
+	@cat $(BUILD)/game-reference.txt $(BUILD)/game-keys.txt
+	@grep -q "^$(REFERENCE)$$" $(BUILD)/game-reference.txt
+	@grep -c "^cells wrong on the screen: 0; VRAM accesses too fast: 0$$" $(BUILD)/game-reference.txt $(BUILD)/game-keys.txt
+
+core:
+	$(call RUST_ROM,core,--features core-check,start)
 
 core-check: core
 	@mkdir -p $(BUILD)/shots && rm -f $(BUILD)/core.txt $(BUILD)/refused.txt
-	CORE=core $(OPENMSX) -machine $(MACHINE) -carta $(CORE).rom -romtype ASCII16 -script tools/core.tcl
-	CORE=refused $(OPENMSX) -machine $(MACHINE_V9958) -carta $(CORE).rom -romtype ASCII16 -script tools/core.tcl
+	$(SILENT) CORE=core $(OPENMSX) -machine $(MACHINE) -carta $(CORE).rom -romtype ASCII16 -script tools/core.tcl
+	$(SILENT) CORE=refused $(OPENMSX) -machine $(MACHINE_V9958) -carta $(CORE).rom -romtype ASCII16 -script tools/core.tcl
 	@cat $(BUILD)/core.txt $(BUILD)/refused.txt
 	@grep -q "^fingerprint $(FINGERPRINT), 20000 ticks, played" $(BUILD)/core.txt
 	@grep -q "text mode 1" $(BUILD)/refused.txt && grep -q "^no game: 0 ticks" $(BUILD)/refused.txt
@@ -109,8 +142,8 @@ run: $(ROM)
 
 check: $(ROM)
 	@rm -rf $(BUILD)/shots && mkdir -p $(BUILD)/shots
-	POC=poc $(OPENMSX) -machine $(MACHINE) -carta $(ROM) -romtype ASCII16 -script tools/poc.tcl
-	POC=refused $(OPENMSX) -machine $(MACHINE_V9958) -carta $(ROM) -romtype ASCII16 -script tools/poc.tcl
+	$(SILENT) POC=poc $(OPENMSX) -machine $(MACHINE) -carta $(ROM) -romtype ASCII16 -script tools/poc.tcl
+	$(SILENT) POC=refused $(OPENMSX) -machine $(MACHINE_V9958) -carta $(ROM) -romtype ASCII16 -script tools/poc.tcl
 	@cat $(BUILD)/poc-timing.txt $(BUILD)/refused.txt $(BUILD)/assets/quality.txt
 	@magick $(BUILD)/shots/poc-screen-raw.png -crop 256x212+32+14 +repage $(BUILD)/shots/poc-screen.png
 	@magick compare -metric AE -fuzz 4% $(BUILD)/shots/poc-screen.png $(BUILD)/assets/expected.png null: \

@@ -11,6 +11,10 @@ edition = "2024"
 publish = false
 license-file = "../../LICENSE"
 
+[features]
+# The ROM of `make core`: the core's reference game, without the game's screen.
+core-check = []
+
 [lib]
 crate-type = ["staticlib"]
 
