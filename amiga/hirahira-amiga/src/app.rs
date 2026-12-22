@@ -3636,10 +3636,11 @@ impl World {
     /// the whole chain.
     fn prepare_petals(&mut self, parity: u8) {
         let canvas = self.canvas.get();
+        let origin = Origin::PAL;
         if self.petal_wait == 0 && !self.petals.is_empty() {
             let chain = &mut canvas.chains[PETALS];
             chain.begin();
-            self.petals.chain(0, Origin::PAL, parity, chain);
+            self.petals.chain(0, origin, parity, chain);
             chain.end();
             // In turn in the two variants: the one not shown can be written before the vertical blank.
             let variant = canvas.shown[PETALS].hidden_variant();

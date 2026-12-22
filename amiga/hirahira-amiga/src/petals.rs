@@ -318,7 +318,8 @@ impl Petals {
 
     /// The petals of channel `channel` at this moment, as the pieces of `chain` for field `parity`,
     /// from the top. Only the rows of the field are drawn, straight into the chain: through an
-    /// image of both fields, copied into the chain one row in two, it was about twice the work.
+    /// image of both fields, copied into the chain one row in two, it took a fifth longer on the
+    /// stock A1200.
     pub fn chain<const N: usize>(&self, channel: usize, origin: Origin, parity: u8, chain: &mut Chain<N>) {
         // The visible petals of the channel, from the top.
         let mut shown = [((0_i16, 0_i16), 0_usize); MAX];
