@@ -137,7 +137,7 @@ pub fn tape(painting: &[u8], stamps: &[Stamp], palette: &[Rgb5], season: Sound) 
         bytes.extend(chunk.concat());
         bytes.resize(bytes.len().next_multiple_of(CHUNK), 0);
     }
-    assert!(bytes.len() <= TAPE, "{} changes", changes.len());
+    assert!(bytes.len() <= TAPE);
     bytes.resize(TAPE, 0);
     bytes
 }
