@@ -22,6 +22,8 @@ mod field;
 #[cfg(not(feature = "core-check"))]
 mod menu;
 #[cfg(not(feature = "core-check"))]
+mod motion;
+#[cfg(not(feature = "core-check"))]
 mod play;
 #[cfg(not(feature = "core-check"))]
 use play::wait_frames;

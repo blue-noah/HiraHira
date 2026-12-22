@@ -5,8 +5,10 @@
 //! nibble: 128 bytes a line, from the address of R#6. Tile `PX, PY` is the 16 × 16 at dot
 //! `(PX × 16, PY × 16)`. A season has [`TILE_ROWS`] rows of tiles. The first has its six blossoms
 //! in tiles 0–5, the proof's cherry petal in [`PETAL_FRAMES`] turns from tile [`PETAL_TILE`], and
-//! the frosted bud in tile [`FROST_TILE`]; the proof loads only this one. The others have the petals
+//! the frosted bud in tile [`FROST_TILE`]; the proof loads only this one. The two after it have the petals
 //! of the game, half as big, [`TURNS`] turns for each blossom and then for the frost, from [`FIRST_PETAL`].
+//! The others have the frames of the falling pair, [`FRAMES`] for each blossom from [`FIRST_FRAME`]:
+//! those of the Amiga's sheet in [`FRAME_ROWS`], then the square of where the blossom will land.
 //!
 //! **The colours.** A dot's colour is palette entry `set × 16 + code`, the set chosen sprite by
 //! sprite; code 0 is transparent. Each blossom has a set of its own, 15 colours chosen with
@@ -45,8 +47,16 @@ const ROW_TILES: usize = SHEET_LINE * 2 / CELL;
 pub const FIRST_PETAL: usize = ROW_TILES;
 /// The turns of a petal of the game, over half a circle.
 pub const TURNS: usize = 4;
-/// The rows of tiles of a season.
-pub const TILE_ROWS: usize = 1 + ((BLOSSOMS + 1) * TURNS).div_ceil(ROW_TILES);
+/// The first of the pair's frames: those of the first blossom, then of the others.
+pub const FIRST_FRAME: usize = FIRST_PETAL + ((BLOSSOMS + 1) * TURNS).next_multiple_of(ROW_TILES);
+/// The rows of the pair's frames in the Amiga's sheet: the bud and the blossom open by a third and by
+/// two; the blossom turned by 30° and 60°; the blossom that leans by −15°, −10°, −6°, 6°, 10° and 15°.
+/// On 16 dots the 3° in between do not show.
+pub const FRAME_ROWS: [u32; 11] = [3, 2, 1, 4, 5, 8, 9, 10, 13, 14, 15];
+/// The frames of a blossom of the pair, with the square of where it will land.
+pub const FRAMES: usize = FRAME_ROWS.len() + 1;
+/// The rows of tiles of a season: 16 KB.
+pub const TILE_ROWS: usize = (FIRST_FRAME + BLOSSOMS * FRAMES).div_ceil(ROW_TILES);
 
 /// The sprites: the pattern sheet and the palette sets from [`FIRST_SET`], 16 entries each.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -70,6 +80,27 @@ fn reduced(cell: &Cell, backing: [u8; 3], count: usize) -> (Vec<Lab>, Vec<u8>) {
     (set, codes)
 }
 
+/// The codes of `cell`, another frame of a blossom, in the colours `set` of the open one.
+fn frame_codes(cell: &Cell, backing: [u8; 3], set: &[Lab]) -> Vec<u8> {
+    let code = |dot| 1 + u8::try_from(nearest(set, lab(over(dot, backing)))).unwrap_or(0);
+    cell.iter().map(|&dot| if dot[3] >= COVERED { code(dot) } else { 0 }).collect()
+}
+
+/// The outline of the square of where a blossom will land, without its corners, in `code`: as the
+/// Amiga's, 9/10 of the cell tall and as wide on the screen, whose dots are 8/7 as wide as tall.
+fn square(code: u8) -> Vec<u8> {
+    const COLUMNS: (usize, usize) = (2, 13);
+    const ROWS: (usize, usize) = (1, 14);
+    (0..CELL * CELL)
+        .map(|at| {
+            let (x, y) = (at % CELL, at / CELL);
+            let side = (x == COLUMNS.0 || x == COLUMNS.1) && y > ROWS.0 && y < ROWS.1;
+            let end = (y == ROWS.0 || y == ROWS.1) && x > COLUMNS.0 && x < COLUMNS.1;
+            if side || end { code } else { 0 }
+        })
+        .collect()
+}
+
 /// The [`PETAL_SHADES`] codes that `codes` uses most, or all if they are fewer, the lightest first: the higher the code, the
 /// lighter the colour.
 fn shades(codes: &[u8]) -> Vec<u8> {
@@ -90,10 +121,10 @@ fn petal_codes(shape: &[bool], shades: &[u8]) -> Vec<u8> {
     (0..CELL * CELL).map(|at| if shape[at] { code(at / CELL) } else { 0 }).collect()
 }
 
-/// The sprites of the six blossoms `cells` and of the bud `frost`, their rims over `backing`, and
-/// of the petals.
+/// The sprites of the six blossoms `cells`, of their `frames`, those of [`FRAME_ROWS`] for each, and of
+/// the bud `frost`, their rims over `backing`, and of the petals.
 #[must_use]
-pub fn sprites(cells: &[Cell], frost: &Cell, backing: [u8; 3]) -> Sprites {
+pub fn sprites(cells: &[Cell], frames: &[Vec<Cell>], frost: &Cell, backing: [u8; 3]) -> Sprites {
     let mut sheet = vec![0; SHEET_LINE * CELL * TILE_ROWS];
     let petals = |sheet: &mut [u8], kind: usize, shades: &[u8]| {
         for turn in 0..TURNS {
@@ -106,6 +137,13 @@ pub fn sprites(cells: &[Cell], frost: &Cell, backing: [u8; 3]) -> Sprites {
         let (set, codes) = reduced(cell, backing, 15);
         put(&mut sheet, tile, &codes);
         petals(&mut sheet, tile, &shades(&codes));
+        let first = FIRST_FRAME + tile * FRAMES;
+        for (frame, cell) in frames[tile].iter().enumerate() {
+            put(&mut sheet, first + frame, &frame_codes(cell, backing, &set));
+        }
+        // From the darkest to the lightest: a tone that shows on the light paper.
+        let tone = u8::try_from(set.len() * 2 / 3).unwrap_or(0);
+        put(&mut sheet, first + FRAME_ROWS.len(), &square(tone.max(1)));
         palette.extend(entries(set.iter().map(|&colour| five(rgb_of(colour)))));
     }
     for frame in 0..PETAL_FRAMES {
@@ -215,8 +253,18 @@ mod tests {
     #[test]
     fn the_sheet_has_the_blossoms_and_the_petals_in_their_tiles_and_sets() {
         let cells: Vec<Cell> = (0..BLOSSOMS).map(|place| cell(6 + place)).collect();
-        let sprites = sprites(&cells, &cell(9), [200, 200, 200]);
-        assert_eq!(sprites.sheet.len(), SHEET_LINE * CELL * 3);
+        let frames = vec![vec![cell(4); FRAME_ROWS.len()]; BLOSSOMS];
+        let sprites = sprites(&cells, &frames, &cell(9), [200, 200, 200]);
+        assert_eq!(sprites.sheet.len(), 16 * 1024, "a bank a season");
+        // The first frame of the pair is in the colours of its blossom, four dots wide; the last is a
+        // square in a middle tone, without its corners.
+        let tile = |tile: usize, x: usize, y: usize| {
+            let byte = sprites.sheet[tile / 16 * SHEET_LINE * CELL + y * SHEET_LINE + tile % 16 * 8 + x / 2];
+            if x % 2 == 0 { byte >> 4 } else { byte & 0x0F }
+        };
+        assert_eq!((tile(FIRST_FRAME, 0, 0), tile(FIRST_FRAME, 4, 0)), (sprites.sheet[0] >> 4, 0));
+        let last = FIRST_FRAME + FRAMES - 1;
+        assert_eq!([tile(last, 2, 1), tile(last, 3, 1), tile(last, 2, 2), tile(last, 7, 7)], [0, 1, 1, 0]);
         assert_eq!(sprites.palette.len(), (BLOSSOMS + 1) * 16);
         assert_eq!(PETAL_SET, 15, "the petals take the last set");
         // Blossom 0: red above, blue below, two codes; dot (0, 0) is the high nibble of byte 0.

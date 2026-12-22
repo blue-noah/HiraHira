@@ -63,9 +63,15 @@ const KEYS: [(u8, [u8; 8]); 2] = {
 /// What the bits of the joystick do; up does nothing, not to rotate while moving.
 const JOYSTICK: [u8; 6] = [0, DROP, LEFT, RIGHT, CLOCKWISE, COUNTER_CLOCKWISE];
 
-/// The actions of the bits at 0 of `line`.
+/// The bits of the joystick's byte that are not buttons.
+const NO_BUTTONS: u8 = 0xC0;
+
+/// The actions of the bits at 0 of `line`. The keys are read at every tick, nearly always with none down.
 fn actions(mut line: u8, meanings: &[u8]) -> u8 {
     let mut bits = 0;
+    if line == 0xFF {
+        return bits;
+    }
     for &meaning in meanings {
         if line & 1 == 0 {
             bits |= meaning;
@@ -78,7 +84,7 @@ fn actions(mut line: u8, meanings: &[u8]) -> u8 {
 /// The buttons held down now.
 pub fn buttons() -> Buttons {
     // SAFETY: routines that read the keyboard and the PSG.
-    let mut bits = actions(unsafe { joystick() }, &JOYSTICK);
+    let mut bits = actions(unsafe { joystick() } | NO_BUTTONS, &JOYSTICK);
     for (row, meanings) in &KEYS {
         // SAFETY: as above.
         bits |= actions(unsafe { key_row(*row) }, meanings);
@@ -115,7 +121,7 @@ const MENU_JOYSTICK: [u8; 6] = [UP, DOWN, 0, 0, CHOOSE, BACK];
 /// The keys of the menus held down now. The interrupts are on when it returns.
 pub fn menu() -> u8 {
     // SAFETY: routines that read the keyboard and the PSG.
-    let mut keys = actions(unsafe { joystick() }, &MENU_JOYSTICK);
+    let mut keys = actions(unsafe { joystick() } | NO_BUTTONS, &MENU_JOYSTICK);
     for (row, meanings) in &MENU_KEYS {
         // SAFETY: as above.
         keys |= actions(unsafe { key_row(*row) }, meanings);

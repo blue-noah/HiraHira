@@ -515,6 +515,28 @@ At 50 Hz 780 of 16 531 frames, 4.7%, are over 1/50 s. The longest frames, but fo
 - **The check:** `game-check` fails if the tables change inside the picture.
 - **A trap of the toolchain:** every static starts at zero, whatever value the source gives it.
 
+### 12.0.2. The falling pair's motion, and fixed addresses
+
+22 December 2026. The pair now moves as on the Amiga and on the desktop (#134).
+
+- **The motion** (`motion.rs`): a spring for the shifts and one for the turns, in 16 bits, with the desktop's 22 rad/s and 0.6 of the critical damping; a sudden jump down shrinks at every tick. The pair is born from the bud, its blossoms turn with it, sway at 0.8 Hz and lean towards where they go.
+- **The squares** of where the blossoms will land show outside the pair. They are sprites, two at most.
+- **The drawings** are those of the Amiga's sheet, reduced: 11 frames for each blossom and the square. A season's patterns take 16 KB of VRAM, from 20000h; the interrupt changes R#6 with the season. The angles of 3° are left out: they do not show on 16 dots.
+- **Not there yet:** the light that changes on the colours, and Hana-fubuki.
+
+**Fixed addresses.** The first version made 34% of the frames of the reference game late. Looking at the pair only when it changes, and shorter divisions, took it to 27%. A sample of the program counter showed no single culprit: a field reached through a pointer or on the stack costs the Z80 40 cycles or more, one at a fixed address 13 to 16. `Screen` and `Game` are now in statics: there is one of each, so the compiler sees that every call has the same pointer, and writes the addresses in the instructions. Nothing else changed.
+
+| The reference game at 60 Hz | Before the motion | First version | Less repeated work | Fixed addresses |
+|---|---|---|---|---|
+| late frames | 10.2% | 34% | 27% | 5.2% |
+| a frame, mean | not measured | 15.2 ms | 13.3 ms | 10.3 ms |
+| a tick, mean | not measured | 3.5 ms | 3.4 ms | 2.8 ms |
+| code | 35,140 bytes | 38,669 bytes | 38,120 bytes | 31,157 bytes |
+
+At 50 Hz the late frames go from 9.6% to 4.8%, and with the VDP at 88h from 13% to 6.1%. The code fits again in the 32 KB of pages 1 and 2; the way out of 12.0 stays for what will come. The compiler also expands a 16-bit division in place, about 1,200 cycles: where a result is short, `sprites.rs` finds it a bit at a time.
+
+`sound-check` now takes the tempo from the median of the slopes between the starts of the notes: in summer it finds only eight, and an effect over one of them bent the line it fitted. The beats themselves, timed in `play_beat`, are right: 66.01 a minute for 66.
+
 ### 12.1. The menu
 
 `msx/hirahira-msx/src/menu.rs`, 22 December 2026.

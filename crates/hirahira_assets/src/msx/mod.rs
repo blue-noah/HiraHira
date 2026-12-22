@@ -185,6 +185,9 @@ pub fn assets(painting: &image::RgbImage, cells: &image::RgbaImage, season: Seas
         put(&mut page, 0, row, text);
     }
     let frost = sheet::cell(cells, AMIGA_CELL, FROST);
+    let frames: Vec<Vec<Cell>> = (0..6)
+        .map(|place| sprites::FRAME_ROWS.map(|row| sheet::cell(cells, AMIGA_CELL, (place, row))).to_vec())
+        .collect();
     put(&mut page, sheet::BLOSSOMS * CELL, 0, &sheet::stamp(&frost, backing, &palette));
     for digit in 0..10 {
         let stamp = sheet::text(&digit.to_string(), DIGIT_EM);
@@ -197,7 +200,7 @@ pub fn assets(painting: &image::RgbImage, cells: &image::RgbaImage, season: Seas
         start,
         painting: epal::encode(&screen, WIDTH, &palette, DITHER),
         sheet: page,
-        sprites: sprites::sprites(&blossoms, &frost, backing),
+        sprites: sprites::sprites(&blossoms, &frames, &frost, backing),
         menu: menu::menu(),
         reference: screen,
         cells: blossoms,
@@ -335,7 +338,8 @@ pub fn fades(assets: &Assets) -> Vec<u8> {
 }
 
 /// The data for the ROM: for each season its painting and its sheet, four banks; then the
-/// palettes, the sprites' patterns, the menu's texts and the sounds; filled up to whole banks.
+/// palettes, the menu's texts and the sounds; then, from a new bank, the sprites' patterns, a bank a
+/// season.
 #[must_use]
 pub fn banks(seasons: &[Assets]) -> Vec<u8> {
     let mut data = Vec::new();
@@ -346,12 +350,12 @@ pub fn banks(seasons: &[Assets]) -> Vec<u8> {
     for assets in seasons {
         data.extend(fades(assets));
     }
-    for assets in seasons {
-        data.extend_from_slice(&assets.sprites.sheet);
-    }
     data.extend(seasons.iter().take(1).flat_map(|assets| &assets.menu.sheet));
     data.extend(sounds::sounds());
     data.resize(data.len().div_ceil(BANK) * BANK, 0xFF);
+    for assets in seasons {
+        data.extend_from_slice(&assets.sprites.sheet);
+    }
     data
 }
 
@@ -369,14 +373,15 @@ pub fn constants(seasons: &[Assets]) -> String {
     let assets = &seasons[0];
     let count = seasons.len();
     let (page, fades) = (4 * BANK, FADE_STEPS * FADE_BYTES);
-    let sprites = count * assets.sprites.sheet.len();
     let first = count * (page + fades);
+    let sounds = first + assets.menu.sheet.len();
+    let sprites = (sounds + sounds::sounds().len()).div_ceil(BANK) * BANK;
     for (name, offset, length) in [
         ("PAGES", 0, 256),
         ("FADES", count * page, FADE_BYTES),
-        ("SPRITES", first, sprites),
-        ("MENU", first + sprites, assets.menu.sheet.len()),
-        ("SOUNDS", first + sprites + assets.menu.sheet.len(), sounds::sounds().len()),
+        ("MENU", first, assets.menu.sheet.len()),
+        ("SOUNDS", sounds, sounds::sounds().len()),
+        ("SPRITES", sprites, assets.sprites.sheet.len()),
     ] {
         let (bank, address) = place(offset);
         let bank = bank - 1 + GAME_BANK;
@@ -412,7 +417,8 @@ pub fn constants(seasons: &[Assets]) -> String {
         ("FADE_STEPS", FADE_STEPS),
         ("FROST_TILE", sprites::FROST_TILE),
         ("FIRST_PETAL", sprites::FIRST_PETAL),
-        ("SEASON_TILES", sprites::TILE_ROWS * 16),
+        ("FIRST_FRAME", sprites::FIRST_FRAME),
+        ("FRAMES", sprites::FRAMES),
     ] {
         let _ = writeln!(text, "pub const {name}: u16 = {value};");
     }
@@ -501,8 +507,11 @@ pub fn build(paintings: &Path, cells: &Path, out: &Path) -> Result<(), Error> {
         let picture = read(&paintings.join(format!("{}.jpeg", season.set().backdrop.file)))?.into_rgb8();
         let path = cells.join(format!("blossoms-{name}.png"));
         let sheet = read(&path)?.into_rgba8();
-        if sheet.width() < AMIGA_CELL * 7 || sheet.height() < AMIGA_CELL * 4 {
-            return Err(Error::Data(path, "not a sheet of 40-pixel blossom cells with the frosted bud"));
+        if sheet.width() < AMIGA_CELL * 7 || sheet.height() < AMIGA_CELL * 16 {
+            return Err(Error::Data(
+                path,
+                "not a sheet of 40-pixel blossom cells with the frosted bud and the frames that lean",
+            ));
         }
         let assets = assets(&picture, &sheet, season);
         let _ = writeln!(report, "{name}\n\n{}", quality(&assets));

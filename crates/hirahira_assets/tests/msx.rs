@@ -27,7 +27,7 @@ fn season_art(root: &Path, season: &str) {
     RgbImage::from_fn(64, 36, |x, _| if x < 40 { Rgb([40, 90, 60]) } else { Rgb([230, 220, 200]) })
         .save(root.join(format!("garden-{season}.jpeg")))
         .unwrap();
-    RgbaImage::from_fn(280, 160, |x, y| {
+    RgbaImage::from_fn(280, 720, |x, y| {
         let (place, cx) = (x / 40, x % 40);
         if y < 40 && (8..32).contains(&cx) && (8..32).contains(&y) {
             let shade = u8::try_from(place * 40).unwrap();
@@ -66,8 +66,8 @@ fn the_msx_command_writes_the_data_banks_the_header_the_expected_screen_and_the_
     assert_eq!(WIDTH * (HEIGHT + SHEET_ROWS), 4 * BANK, "the painting and the sheet fill four banks");
     assert_eq!(
         data.len(),
-        (4 * SEASONS + 4) * BANK,
-        "then the palettes and the sprites, 48 KB, the menu and the sounds"
+        (4 * SEASONS + 7) * BANK,
+        "then the palettes, the menu and the sounds, 38 KB, and the sprites, a bank a season"
     );
     let fade = &data[4 * SEASONS * BANK..][..8 * 768];
     let last = &fade[7 * 768..];
@@ -101,11 +101,12 @@ fn the_msx_command_writes_the_data_banks_the_header_the_expected_screen_and_the_
     for line in [
         "PAGES: Part = Part { bank: 2, address: 32768, length: 256 };",
         "FADES: Part = Part { bank: 18, address: 32768, length: 768 };",
-        "SPRITES: Part = Part { bank: 19, address: 40960, length: 24576 };",
-        "SEASON_TILES: u16 = 48;",
-        "MENU: Part = Part { bank: 21, address: 32768, length: 9728 };",
+        "MENU: Part = Part { bank: 19, address: 40960, length: 9728 };",
         "PLAY: Text = Text { x: 0, y: 212, width: ",
-        "SOUNDS: Part = Part { bank: 21, address: 42496, length: 4096 };",
+        "SOUNDS: Part = Part { bank: 20, address: 34304, length: 4096 };",
+        "SPRITES: Part = Part { bank: 21, address: 32768, length: 16384 };",
+        "FIRST_FRAME: u16 = 48;",
+        "FRAMES: u16 = 12;",
         "FIELD_X: u16 = 32;",
     ] {
         assert!(constants.contains(line), "{line} is not in assets.rs: {constants}");
