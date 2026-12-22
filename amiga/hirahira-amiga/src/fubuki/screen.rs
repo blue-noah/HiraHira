@@ -25,6 +25,11 @@ use super::{
     stamp_row, status, status_lefts, status_width,
 };
 use crate::assets::LOADER_OFFSET;
+use crate::chipset::registers::{
+    BLTAFWM, BLTALWM, BLTAMOD, BLTAPT, BLTBMOD, BLTBPT, BLTCMOD, BLTCON0, BLTCON1, BLTCPT, BLTDMOD, BLTDPT,
+    BLTSIZE,
+};
+use crate::chipset::{beam_line, halves, list_words, wait_blitter, write16, write32};
 use crate::loader::Loader;
 use crate::paula;
 use crate::sys::graphics::Graphics;
@@ -32,26 +37,6 @@ use crate::sys::intuition::{self, Intuition};
 use crate::sys::timer::Timer;
 use crate::sys::{Ptr, exec, offsets, peek32, poke32};
 use crate::unpack::unpack;
-
-/// The chipset's registers.
-const CUSTOM: usize = 0x00DF_F000;
-const DMACONR: usize = 0x002;
-const BLTCON0: usize = 0x040;
-const BLTCON1: usize = 0x042;
-const BLTAFWM: usize = 0x044;
-const BLTALWM: usize = 0x046;
-const BLTCPT: usize = 0x048;
-const BLTBPT: usize = 0x04C;
-const BLTAPT: usize = 0x050;
-const BLTDPT: usize = 0x054;
-const BLTSIZE: usize = 0x058;
-const BLTCMOD: usize = 0x060;
-const BLTBMOD: usize = 0x062;
-const BLTAMOD: usize = 0x064;
-const BLTDMOD: usize = 0x066;
-const COP2LCH: u32 = 0x084;
-const COP2LCL: u32 = 0x086;
-const COPJMP2: u32 = 0x08A;
 
 /// The bytes of a sprite channel's chain, in each buffer.
 const CHAIN_BYTES: usize = 8 + PER_CHANNEL * (8 + 8 * 32) + 8;
@@ -579,16 +564,13 @@ impl State {
             return false;
         }
         let target = self.list as u32;
-        let custom = CUSTOM as u32;
         // SAFETY: the screen is open; the UCopList is ours until it is given to the ViewPort, which
         // then frees it with the screen.
         unsafe {
             let view_port = self.screen.add(offsets::SCREEN_VIEW_PORT);
             let _ = self.gfx.u_copper_list_init(list, 8);
             self.gfx.c_wait(list, 0, 0);
-            self.gfx.c_move(list, custom + COP2LCH, target >> 16);
-            self.gfx.c_move(list, custom + COP2LCL, target & 0xFFFF);
-            self.gfx.c_move(list, custom + COPJMP2, 0);
+            self.gfx.c_jump(list, target);
             self.gfx.c_wait(list, 10_000, 255);
             exec::forbid();
             poke32(view_port, offsets::VIEW_PORT_U_COP_INS, list as u32);
@@ -620,7 +602,8 @@ impl State {
         if start.is_null() {
             return false;
         }
-        let words = list_words(start);
+        // SAFETY: a list of the system, which does not free it while the screen is open.
+        let words = unsafe { list_words(start) };
         let back: [u32; BACK] =
             core::array::from_fn(|plane| self.back[0] as u32 + u32::try_from(ROW * plane).unwrap_or(0));
         let Some(hooks) = Hooks::find(words, &back) else {
@@ -647,19 +630,18 @@ impl State {
         let bottom = u32::from(hooks.lines.1).max(super::ORIGIN_V + 4) + 2;
         let list = self.list.cast::<u16>();
         exec::forbid();
-        while (top..=bottom).contains(&beam()) {}
+        while (top..=bottom).contains(&beam_line()) {}
         for (at, value) in hooks.writes(back) {
             // SAFETY: the places found in the system list, still there.
             unsafe { self.system.add(at).write_volatile(value) };
         }
         for channel in 0..CHANNELS {
-            let chain = self.chain(channel, sprites) as u32;
+            let [high, low] = halves(self.chain(channel, sprites) as u32);
             let at = self.layout.sprites + 8 * channel;
             // SAFETY: our list.
-            #[allow(clippy::cast_possible_truncation, reason = "the halves of the address")]
             unsafe {
-                list.add(at).write_volatile((chain >> 16) as u16);
-                list.add(at + 2).write_volatile(chain as u16);
+                list.add(at).write_volatile(high);
+                list.add(at + 2).write_volatile(low);
             }
         }
         exec::permit();
@@ -672,7 +654,8 @@ impl State {
         if start.is_null() {
             return false;
         }
-        let words = list_words(start);
+        // SAFETY: a list of the system, which does not free it while the screen is open.
+        let words = unsafe { list_words(start) };
         // The system wrote the BitMap's planes, those of buffer 0, or ours of the buffer shown.
         for buffer in [0, self.shown] {
             let base = self.back[buffer] as u32;
@@ -1204,53 +1187,6 @@ unsafe fn set_words(words: u16, bobs: bool) {
     }
 }
 
-/// Writes a chipset word.
-///
-/// # Safety
-///
-/// `register` is a chipset register that may be written now.
-unsafe fn write16(register: usize, value: u16) {
-    // SAFETY: as the caller guarantees.
-    unsafe { core::ptr::write_volatile((CUSTOM + register) as *mut u16, value) };
-}
-
-/// Writes a chipset pointer, high word first.
-///
-/// # Safety
-///
-/// As [`write16`].
-unsafe fn write32(register: usize, value: u32) {
-    // SAFETY: as the caller guarantees.
-    unsafe { core::ptr::write_volatile((CUSTOM + register) as *mut u32, value) };
-}
-
-/// Waits for the blitter: `BBUSY` of `DMACONR`, read once before, as the first Agnus wants.
-fn wait_blitter() {
-    // SAFETY: DMACONR can be read at any time.
-    unsafe {
-        let register = (CUSTOM + DMACONR) as *const u16;
-        let _ = core::ptr::read_volatile(register);
-        while core::ptr::read_volatile(register) & 0x4000 != 0 {}
-    }
-}
-
-/// The beam line, from `VPOSR` and `VHPOSR`.
-fn beam() -> u32 {
-    loop {
-        // SAFETY: VPOSR and VHPOSR can be read on any Amiga, without side effects.
-        let (high, low, again) = unsafe {
-            (
-                core::ptr::read_volatile(0x00DF_F004 as *const u16),
-                core::ptr::read_volatile(0x00DF_F006 as *const u16),
-                core::ptr::read_volatile(0x00DF_F004 as *const u16),
-            )
-        };
-        if high & 1 == again & 1 {
-            return u32::from(high & 1) << 8 | u32::from(low >> 8);
-        }
-    }
-}
-
 /// The vertical blanks counted by CIA-A's time-of-day counter, 24 bits: reading the high byte
 /// latches the counter until the low one is read.
 fn blanks() -> u32 {
@@ -1262,21 +1198,6 @@ fn blanks() -> u32 {
         let low = u32::from(crate::sys::peek8(core::ptr::null_mut(), TOD_LOW));
         high << 16 | middle << 8 | low
     }
-}
-
-/// The words of a system copper list, up to and including the end, at most 4 000 instructions.
-fn list_words<'a>(start: *mut u16) -> &'a [u16] {
-    let mut count = 0;
-    while count < 4000 {
-        // SAFETY: a system copper list, which ends with $FFFF $FFFE.
-        let (first, second) = unsafe { (start.add(2 * count).read(), start.add(2 * count + 1).read()) };
-        count += 1;
-        if first == 0xFFFF && second == 0xFFFE {
-            break;
-        }
-    }
-    // SAFETY: the words read above; the system does not free them while the screen is open.
-    unsafe { core::slice::from_raw_parts(start, 2 * count) }
 }
 
 impl Drop for Fubuki {

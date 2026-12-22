@@ -37,6 +37,8 @@ use core::ptr;
 use hirahira_core::Event;
 use hirahira_garden::Season;
 
+use crate::chipset::registers::{AUD0LC, DMACON, DMACONR};
+use crate::chipset::{read, write16};
 use crate::sound::{self, Bank, Command, Engine};
 use crate::sys::{Ptr, exec};
 use crate::unpack::unpack;
@@ -49,15 +51,9 @@ unsafe extern "C" {
 
 /// The M key.
 pub const KEY: u16 = 0x37;
-/// The chipset registers.
-const CUSTOM: usize = 0x00DF_F000;
-const DMACON: usize = 0x096;
-const DMACONR: usize = 0x002;
 /// CIA-A's port A: bit 1 is the power LED and the filter, off when set.
 const CIAA_PRA: usize = 0x00BF_E001;
 const FILTER_OFF: u8 = 1 << 1;
-/// Channel 0's registers; each channel's are 16 bytes after the previous one's.
-const AUD0LC: usize = 0x0A0;
 /// The vertical blank interrupt of exec.
 const INTB_VERTB: u32 = 5;
 /// `NT_INTERRUPT`.
@@ -348,9 +344,9 @@ pub(crate) unsafe fn rem_int_server(interrupt: Ptr) {
 unsafe fn silence() {
     // SAFETY: the chipset registers, and the channels are ours.
     unsafe {
-        ptr::write_volatile((CUSTOM + DMACON) as *mut u16, 0x000F);
+        write16(DMACON, 0x000F);
         for channel in 0..4 {
-            ptr::write_volatile((CUSTOM + AUD0LC + 16 * channel + 8) as *mut u16, 0);
+            write16(AUD0LC + 16 * channel + 8, 0);
         }
     }
 }
@@ -531,7 +527,7 @@ pub fn advance(fields: u32) {
 #[must_use]
 pub fn voices() -> u32 {
     // SAFETY: DMACONR can be read on any Amiga, without side effects.
-    let bits = unsafe { ptr::read_volatile((CUSTOM + DMACONR) as *const u16) };
+    let bits = unsafe { read(DMACONR) };
     (bits & 0x000F).count_ones()
 }
 
