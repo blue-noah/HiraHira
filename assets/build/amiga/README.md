@@ -52,7 +52,7 @@ garden-spring -0.4
 | `extras.hhx`, the sway frames of the four seasons | 188 206: sections of 46 118–48 164 | 1.6 : 1 |
 | `digits.hhs` and `.metrics` | 620 and 60 | 12 : 1 |
 | `sounds.hha`, the music, the effects, the ambience, the loader's theme and their instruments | 8 107: 13 432 unpacked | 1.7 : 1 |
-| `loader.hhl`, the loader's pictures, shapes and tables | 25 151: 10 sections, 10 318 common, 40 960 per front playfield, 7 035–7 879 per season | 8.7 : 1 |
+| `loader.hhl`, the loader's pictures, shapes and tables | 22 202: 10 sections, 10 318 common, 40 960 per front playfield, 7 035–7 879 per season | 9.9 : 1 |
 | `question.hhq`, the card of the question before quitting | 2 880 | 4 pixels to a byte |
 | `service.hhe`, the words and figures of the service ema | 7 958 | not compressed |
 

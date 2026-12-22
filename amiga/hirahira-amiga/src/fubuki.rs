@@ -15,9 +15,8 @@
 //! and the new ones drawn, the sprites' chains written, and the buffers swapped in the system's
 //! copper list ([`Hooks`]), outside the lines in which the copper reads it. A step is a field on
 //! the 68030, where the storm calms down while the game paints; on the stock A1200 the bobs move
-//! every other step while the disk is read, and while the game paints the storm settles into the
-//! paper and only the ensō goes on, but at a season change, where a few near petals drift, all of
-//! them sprites ([`Storm::drift`]). At every tenth of the
+//! every other step while the disk is read, and while the game paints the far petals go
+//! and a few near ones drift, all of them sprites ([`Storm::drift`]), some of them to the ensō. At every tenth of the
 //! work a bell rings, from the loader's theme ([`crate::paula`]). At the end the storm fades into
 //! the paper, the rest of the ensō is stamped, and everything fades to the washi from which the
 //! game appears ([`Veil`]).
@@ -508,7 +507,12 @@ const NEAR: u32 = 973;
 /// The depth under which a petal is a sprite, and how many of them drift at the season change on the
 /// 68020 (ADR 0036): the channels hold them all, nearly always.
 const NEAR_FROM: u32 = 2047;
-pub const DRIFTING: usize = 16;
+pub const DRIFTING: usize = 20;
+/// The far petals that go at each step before only sprites are left, the near ones on their way to
+/// the ensō at the same time, and how many slots ahead of it they aim.
+const THINNED: usize = 8;
+pub const CHASERS: usize = 4;
+const CHASE_AHEAD: usize = 20;
 /// The depths from which a petal may fly to the ensō: neither the farthest nor the nearest.
 const FLY_FROM: (u32, u32) = (2662, 8704);
 /// The centre of the ensō.
@@ -686,6 +690,53 @@ impl Storm {
         }
     }
 
+    /// Takes away up to [`THINNED`] far petals, the bobs, for a storm that is going to be only
+    /// sprites, and brings in near ones in their place, two at most, while there are few: true if there were far
+    /// petals.
+    pub fn thin(&mut self, common: &Common) -> bool {
+        let (mut index, mut taken) = (0, 0);
+        while index < self.count && taken < THINNED {
+            if self.petals[index].z > NEAR_FROM {
+                self.count -= 1;
+                self.petals[index] = self.petals[self.count];
+                taken += 1;
+            } else {
+                index += 1;
+            }
+        }
+        for _ in 0..2.min(DRIFTING.saturating_sub(self.count)) {
+            self.petals[self.count] = self.near_petal(common, NEAR_FROM);
+            self.count += 1;
+        }
+        taken > 0
+    }
+
+    /// A near petal leaves for the ensō, a little ahead of where it is stamped as the work goes on,
+    /// if fewer than [`CHASERS`] are on their way: it goes out where the ensō is about to grow.
+    pub fn chase(&mut self, common: &Common) {
+        let slot = self.next_slot + CHASE_AHEAD;
+        let going = self.flights.iter().flatten().count();
+        let free = self.flights.iter().position(Option::is_none);
+        let (Some(free), true) = (free, going < CHASERS && slot < SLOTS && self.count > 0) else {
+            return;
+        };
+        let to = common.slot(slot);
+        let view = self.view(common);
+        let start = self.random.next_u32() as usize % self.count;
+        // Of the flights' group of colours, and on the screen, not too far.
+        let found = (0..self.count).map(|step| (start + step) % self.count).find_map(|index| {
+            let petal = &self.petals[index];
+            let mark = Self::mark(common, &view, petal);
+            let (dx, dy) = (mark.x - to.x, mark.y - to.y);
+            (petal.group == 0 && dx * dx + dy * dy < 150 * 150).then_some((index, mark, petal.phase))
+        });
+        let Some((index, mark, phase)) = found else {
+            return;
+        };
+        self.petals[index] = self.near_petal(common, NEAR_FROM);
+        self.leave(free, &mark, phase, slot, 18);
+    }
+
     /// Makes the storm one of [`DRIFTING`] near petals, for [`Storm::drift`].
     pub fn gather(&mut self, common: &Common) {
         self.count = DRIFTING;
@@ -736,22 +787,26 @@ impl Storm {
             self.count -= 1;
             self.petals[index] = self.petals[self.count];
             let mark = Self::mark(common, &view, &petal);
-            // Out of the vortex, a quarter of a turn ahead of where it was going.
-            let (dx, dy) = (mark.x - CENTRE.0, mark.y - CENTRE.1);
-            let length = isqrt(dx * dx + dy * dy).max(1);
-            let through = (mark.x - 40 * dy / length, mark.y + 40 * dx / length);
-            let fields = 28 + self.random.next_u32() % 8;
-            self.flights[free] = Some(Flight {
-                from: (mark.x, mark.y),
-                through,
-                slot: self.next_slot,
-                start: self.field,
-                fields,
-                class: mark.class.min(7),
-                phase: petal.phase,
-            });
+            let mark = Mark { class: mark.class.min(7), ..mark };
+            self.leave(free, &mark, petal.phase, self.next_slot, 28);
             self.next_slot += 1;
         }
+    }
+
+    /// Flight `free`: from `mark` to slot `slot`, in `fields` fields or a few more.
+    fn leave(&mut self, free: usize, mark: &Mark, phase: u8, slot: usize, fields: u32) {
+        // Out of the vortex, a quarter of a turn ahead of where it was going.
+        let (dx, dy) = (mark.x - CENTRE.0, mark.y - CENTRE.1);
+        let length = isqrt(dx * dx + dy * dy).max(1);
+        self.flights[free] = Some(Flight {
+            from: (mark.x, mark.y),
+            through: (mark.x - 40 * dy / length, mark.y + 40 * dx / length),
+            slot,
+            start: self.field,
+            fields: fields + self.random.next_u32() % 8,
+            class: mark.class,
+            phase,
+        });
     }
 
     /// The flights that have arrived, their slots in `landed`: how many.
@@ -829,7 +884,8 @@ impl Storm {
         Mark {
             x: along(flight.from.0, flight.through.0, slot.x),
             y: along(flight.from.1, flight.through.1, slot.y),
-            class: flight.class,
+            // A sprite lands as small as a stamp.
+            class: if t > 128 { flight.class.min(8) } else { flight.class },
             frame,
             group: 0,
         }
@@ -913,7 +969,9 @@ pub const SPR32: u16 = 0x0004;
 pub const fn sprite_fmode(system: u16) -> u16 {
     system & !SPRITE_WIDTH | SPR32
 }
-/// The sprites' line of the dummy row, from the screen's first, and its height.
+/// The sprites' dummy row: past the screen's right edge, because in Copperline it shows the control
+/// words that follow it instead of its zeros; and its line from the screen's first.
+pub const DUMMY_X: i32 = 320;
 pub const DUMMY_LINE: i32 = 2;
 
 /// The places of the copper list's values: the sprites' pointers and controls, the fixed colours
@@ -956,7 +1014,7 @@ pub fn build_into(fmode: u16, chains: &[u32; CHANNELS], put: impl FnMut(usize, u
     list.write(registers::BPLCON4, BPLCON4);
     list.write(registers::BPLCON2, BPLCON2);
     let sprites = list.at + 1;
-    let (pos, ctl) = control(0, DUMMY_LINE, 1);
+    let (pos, ctl) = control(DUMMY_X, DUMMY_LINE, 1);
     for (channel, &chain) in (0_u16..).zip(chains) {
         let [high, low] = halves(chain);
         list.write(registers::SPR0PTH + 4 * channel, high);
@@ -1139,10 +1197,10 @@ impl Palette {
     pub fn colour(&self, layout: &Layout, light: Light, storm: bool, mut put: impl FnMut(usize, u16)) {
         let washi = pack(light.washi);
         let level = light.all.min(16);
-        let mut pair = |high: usize, low: usize, rgb: u32| {
-            let (h, l) = nibbles_packed(veil_packed(rgb, washi, level));
-            put(high, h);
-            put(low, l);
+        let words = |rgb: u32| nibbles_packed(veil_packed(rgb, washi, level));
+        let mut pair = |high: usize, low: usize, words: (u16, u16)| {
+            put(high, words.0);
+            put(low, words.1);
         };
         let share = light.storm.min(16) * 16;
         for index in if storm { 7 } else { 0 }..CONSTANTS.len() {
@@ -1151,21 +1209,42 @@ impl Palette {
             let rgb = if index >= 7 { mix_packed(self.middle, rgb, share) } else { rgb };
             // After the seventh a `BPLCON3` for the bank.
             let skip = usize::from(index >= 7);
-            pair(layout.constants.0 + 2 * (index + skip), layout.constants.1 + 2 * (index + skip), rgb);
+            pair(
+                layout.constants.0 + 2 * (index + skip),
+                layout.constants.1 + 2 * (index + skip),
+                words(rgb),
+            );
         }
+        // On an even paper a band has the colours of the one above, and a line those of the line
+        // above: their words are kept, not made again.
+        let mut paper = (self.paper[0], words(self.paper[0]));
+        let mut inks = [(0, 0); 7];
+        let mut fogs = [(0, 0); 7];
         for (y, &at) in layout.lines.iter().enumerate() {
             if y % 8 == 0 {
                 let band = y / 8;
                 for tone in 0..7 {
+                    let index = 7 * band + tone;
                     if !storm {
-                        pair(at + HIGH + 2 * tone, at + LOW + 2 * tone, self.ink[7 * band + tone]);
+                        if band == 0 || self.ink[index] != self.ink[index - 7] {
+                            inks[tone] = words(self.ink[index]);
+                        }
+                        pair(at + HIGH + 2 * tone, at + LOW + 2 * tone, inks[tone]);
                     }
-                    let fog = mix_packed(self.fog_paper[band], self.fog[7 * band + tone], share);
-                    pair(at + HIGH + 2 * (7 + tone), at + LOW + 2 * (7 + tone), fog);
+                    if band == 0
+                        || self.fog[index] != self.fog[index - 7]
+                        || self.fog_paper[band] != self.fog_paper[band - 1]
+                    {
+                        fogs[tone] = words(mix_packed(self.fog_paper[band], self.fog[index], share));
+                    }
+                    pair(at + HIGH + 2 * (7 + tone), at + LOW + 2 * (7 + tone), fogs[tone]);
                 }
             }
             if !storm {
-                pair(at, at + 4, self.paper[y]);
+                if self.paper[y] != paper.0 {
+                    paper = (self.paper[y], words(self.paper[y]));
+                }
+                pair(at, at + 4, paper.1);
             }
         }
     }
