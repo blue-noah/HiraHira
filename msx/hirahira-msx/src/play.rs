@@ -4,6 +4,9 @@
 //! while the beam is still above the field, then the ticks are played and the cells that changed
 //! are drawn.
 
+use core::mem::MaybeUninit;
+use core::ptr::addr_of_mut;
+
 use hirahira_core::{Event, Game, Rules};
 
 use crate::menu::{self, Menu};
@@ -28,6 +31,12 @@ pub static mut GAME_SEED: u32 = 0;
 #[unsafe(no_mangle)]
 pub static mut GAME_STATE: [u32; 3] = [0; 3];
 
+/// The only screen and the only game. They have fixed addresses, which the compiler then writes in the
+/// instructions of all that works on them: for the Z80 a field of theirs costs a third of one reached
+/// through a pointer, or on the stack.
+static mut SCREEN: MaybeUninit<Screen> = MaybeUninit::uninit();
+static mut GAME: MaybeUninit<Game> = MaybeUninit::uninit();
+
 /// Waits for `frames` frames to start, with the music.
 pub fn wait_frames(frames: u8) {
     for _ in 0..frames {
@@ -50,21 +59,24 @@ pub fn run() -> ! {
     let fifty = unsafe { MSX_ID.read_volatile() } & 0x80 != 0;
     vdp::serve_frames();
     vdp::screen(fifty);
-    let mut screen = Screen::load();
+    // SAFETY: the only reference, in a function that is called once and does not end.
+    let screen = unsafe { (*addr_of_mut!(SCREEN)).write(Screen::load()) };
     vdp::show();
     sound::start(fifty);
     sound::play_season(0);
     let mut menu = Menu::new();
     loop {
-        let seed = announce(menu.play(&mut screen));
-        menu::keep(play(&mut screen, &mut menu, seed, fifty));
+        let seed = announce(menu.play(screen));
+        menu::keep(play(screen, &mut menu, seed, fifty));
     }
 }
 
 /// Plays a game until the player leaves it, and gives its score. It has no other end: a season that
 /// is over starts another.
 fn play(screen: &mut Screen, menu: &mut Menu, seed: u32, fifty: bool) -> u32 {
-    let mut game = Game::new(Rules::default(), seed).expect("the default rules are valid");
+    let game = Game::new(Rules::default(), seed).expect("the default rules are valid");
+    // SAFETY: the only reference: the one of the game before went with its call.
+    let game = unsafe { (*addr_of_mut!(GAME)).write(game) };
     screen.start();
     // The menu's music goes on, unless the last game was left in another season.
     if sound::season() != 0 {
@@ -119,14 +131,14 @@ fn play(screen: &mut Screen, menu: &mut Menu, seed: u32, fifty: bool) -> u32 {
                 }
                 note(marks::SOUNDED);
             }
-            changes.look(&game);
+            changes.look(game);
         }
-        screen.draw(&game, &changes, frames > 1);
+        screen.draw(game, &changes, frames > 1);
         screen.show_sprites();
         if changes.any() {
             // SAFETY: written only here, and read only by openMSX.
             unsafe {
-                core::ptr::addr_of_mut!(GAME_STATE).write_volatile([
+                addr_of_mut!(GAME_STATE).write_volatile([
                     game.score(),
                     game.pieces(),
                     u32::from(game.seasons_passed()),
@@ -141,7 +153,7 @@ fn play(screen: &mut Screen, menu: &mut Menu, seed: u32, fifty: bool) -> u32 {
 fn announce(seed: u32) -> u32 {
     // SAFETY: used only here and by openMSX.
     unsafe {
-        let place = core::ptr::addr_of_mut!(GAME_SEED);
+        let place = addr_of_mut!(GAME_SEED);
         place.write_volatile(seed);
         note(marks::END);
         place.read_volatile()

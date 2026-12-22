@@ -47,7 +47,11 @@ fn load_palette(season: u8, step: u8) {
 impl Seasons {
     /// Loads spring and the sprites of all the seasons, with the screen off.
     pub fn load() -> Self {
-        assets::SPRITES.load(2, 0);
+        for season in 0..assets::SEASONS as u8 {
+            // A bank each.
+            let patterns = Part { bank: assets::SPRITES.bank + season, ..assets::SPRITES };
+            patterns.load(2, u16::from(season) << 14);
+        }
         load_palette(0, 0);
         let mut seasons = Self { season: 0, next: 0, page: 3, loaded: 0 };
         // Here, not in `turn`: there is no music yet.

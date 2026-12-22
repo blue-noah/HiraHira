@@ -11,9 +11,10 @@
 //! speeds, and what changes slowly, their speeds, their turn and their end, is looked at every
 //! [`BEAT`] frames, each petal at a frame of its own. Without petals the list is sent without them.
 
-use hirahira_core::{COLUMNS, Game, Pair, Phase, Position, VISIBLE_ROWS, Variety};
+use hirahira_core::{COLUMNS, Game, Orientation, Pair, Phase, Progress, VISIBLE_ROWS};
 
 use crate::field::{CORNERS, WIDE};
+use crate::motion::{Motion, OPEN};
 use crate::screen::{CELL, FROST, Tile, assets};
 use crate::vdp::{self, HIDE};
 
@@ -105,14 +106,23 @@ pub struct Sprites {
     count: usize,
     falls: [Fall; MAX],
     falling: usize,
-    /// The pair, to look at it only when it changes, the Y of its sprites and whether it goes down.
-    pair: Option<Pair>,
-    pair_y: [u8; 2],
-    pair_falls: bool,
+    /// The pair, to look at it only when it changes: the column of its pivot and its orientation, its row,
+    /// its corner, the lowest row it can go to, and the squares under it.
+    pair: Option<(u8, Orientation)>,
+    pair_row: u8,
+    pair_x: u8,
+    pair_y: i16,
+    rest: u8,
+    /// The ticks of a row at the last frame, and the pixels of a tick.
+    pace: u16,
+    pace_step: u8,
+    /// The tiles of its blossoms, open and in the first of their frames.
+    pair_open: [u8; 2],
+    pair_frames: [u8; 2],
+    squares: usize,
+    motion: Motion,
     /// How far the falling blossoms have slid towards the row below.
     slid: u8,
-    /// The first tile of the season.
-    season: u8,
     /// The group in bloom, in the order in which its blossoms burst.
     group: [Bloom; MAX],
     group_size: usize,
@@ -129,6 +139,36 @@ const fn look(tile: Tile) -> (u8, u8) {
     let set = assets::FIRST_SET as u8 + tile - 1;
     (set, if tile == FROST { assets::FROST_TILE as u8 } else { tile - 1 })
 }
+
+/// The pixels gone down towards the next row, `elapsed * CELL / total`, a bit at a time: the compiler's
+/// division costs four times as much. A row takes fewer than 128 ticks.
+#[inline(never)]
+const fn slid(progress: Progress) -> u8 {
+    let (mut rest, total) = (progress.elapsed as u8, progress.total as u8);
+    if rest >= total {
+        return CELL as u8;
+    }
+    let mut pixels = 0;
+    let mut bit = CELL as u8 / 2;
+    while bit != 0 {
+        rest <<= 1;
+        if rest >= total {
+            rest -= total;
+            pixels |= bit;
+        }
+        bit >>= 1;
+    }
+    pixels
+}
+
+/// The tile of frame `frame` of blossom `tile` in the pair.
+const fn frame_tile(tile: Tile, frame: u8) -> u8 {
+    assets::FIRST_FRAME as u8 + (tile - 1) * assets::FRAMES as u8 + frame
+}
+/// The y of the corner of row 0.
+const FLOOR_Y: i16 = CORNERS[0].1 as i16;
+/// The square of where a blossom will land, the last of its frames.
+const SQUARE: u8 = assets::FRAMES as u8 - 1;
 
 /// A frame of a petal. Apart, and short: the Z80 has registers for little more.
 #[inline(never)]
@@ -170,10 +210,17 @@ impl Sprites {
             falls: [Fall { rows: 0, column: 0, cell: 0, tile: 0 }; MAX],
             falling: 0,
             pair: None,
-            pair_y: [0; 2],
-            pair_falls: false,
+            pair_row: 0,
+            pair_x: 0,
+            pair_y: 0,
+            rest: 0,
+            pace: 0,
+            pace_step: 0,
+            pair_open: [0; 2],
+            pair_frames: [0; 2],
+            squares: 0,
+            motion: Motion::new(),
             slid: 0,
-            season: 0,
             group: [Bloom { tile: 0, x: 0, y: 0 }; MAX],
             group_size: 0,
             between: 0,
@@ -197,7 +244,7 @@ impl Sprites {
 
     /// Nothing more moves, and from now on the sprites are those of season `season`.
     pub fn clear(&mut self, season: u8) {
-        self.season = season * assets::SEASON_TILES as u8;
+        vdp::patterns(season);
         for index in 0..PETALS {
             self.petals[index].left = 0;
             self.petal_list[index][1] = BELOW;
@@ -206,11 +253,6 @@ impl Sprites {
         self.start_field();
         self.pair = None;
         self.end();
-    }
-
-    /// The tile of the season's first blossom.
-    pub const fn first_tile(&self) -> u8 {
-        self.season
     }
 
     /// Forgets the blossoms: those of the field are about to be given again.
@@ -246,7 +288,7 @@ impl Sprites {
         // A sprite shows from the line below its Y.
         let y = y.wrapping_sub(1);
         let high = if above && y >= 0x80 { NEGATIVE } else { 0 };
-        self.list[self.count] = [y, high, CELL as u8, set, x, 0, CELL as u8, self.season + tile];
+        self.list[self.count] = [y, high, CELL as u8, set, x, 0, CELL as u8, tile];
         self.count += 1;
     }
 
@@ -296,8 +338,20 @@ impl Sprites {
         self.slid = 0;
     }
 
-    /// Moves everything to this frame; `drawn` if the blossoms that have stopped are on the screen.
-    pub fn step(&mut self, game: &Game, drawn: bool) {
+    /// Another pair is born.
+    pub const fn new_pair(&mut self) {
+        self.pair = None;
+        self.motion.restart();
+    }
+
+    /// The pair turns.
+    pub const fn turn_pair(&mut self) {
+        self.motion.turn();
+    }
+
+    /// Moves everything to this frame, `ticks` after the last; `drawn` if the blossoms that have stopped
+    /// are on the screen, `heights` how many are at rest in each column.
+    pub fn step(&mut self, game: &Game, drawn: bool, ticks: u8, heights: &[u8; WIDE]) {
         let phase = game.phase();
         if !matches!(phase, Phase::Clearing(_)) {
             self.group_size = 0;
@@ -308,10 +362,9 @@ impl Sprites {
         }
         self.count = self.falling + self.group_size;
         match phase {
-            Phase::Playing(pair) => self.follow_pair(game, pair),
+            Phase::Playing(pair) => self.follow_pair(game, pair, ticks, heights),
             Phase::Settling => {
-                let progress = game.progress();
-                self.slide((progress.elapsed * CELL / progress.total.max(1)) as u8);
+                self.slide(slid(game.progress()));
             }
             Phase::Clearing(_) => self.swell(game.progress().elapsed),
             Phase::Spawning | Phase::Sweeping => {}
@@ -330,34 +383,104 @@ impl Sprites {
         self.list[self.count][0] = HIDE;
     }
 
-    /// The pair. Between a row and the next it slides, if it can go down.
-    fn follow_pair(&mut self, game: &Game, pair: Pair) {
-        if self.pair != Some(pair) {
-            self.pair = Some(pair);
-            let kinds = pair.kinds();
-            self.pair_falls = true;
-            self.add_to_pair(game, pair.pivot(), kinds.pivot);
-            self.add_to_pair(game, pair.satellite(), kinds.satellite);
-        } else {
-            self.count += 2;
+    /// The pair, drawn as it catches up with the game ([`Motion`]), and the squares of where it will land,
+    /// on the blossoms at rest, `heights` for each column.
+    fn follow_pair(&mut self, game: &Game, pair: Pair, ticks: u8, heights: &[u8; WIDE]) {
+        if self.falling > MAX - 4 {
+            return;
         }
-        if self.pair_falls {
-            let progress = game.progress();
-            let slid = (progress.elapsed * CELL / progress.total.max(1)) as u8;
-            for (sprite, y) in self.list[self.falling..].iter_mut().zip(self.pair_y) {
-                sprite[0] = y.wrapping_add(slid);
-                // The hidden row is above the field: a Y below zero.
-                sprite[1] = if sprite[0] >= 0xE0 { NEGATIVE } else { 0 };
+        let (row, place) = (pair.pivot().row.index(), (pair.pivot().column.index(), pair.orientation()));
+        let sideways = self.pair != Some(place);
+        let moved = sideways || self.pair_row != row;
+        if moved {
+            self.pair_row = row;
+            // Next to its place the pair covers the squares.
+            if sideways || row <= self.rest + 1 {
+                self.look_at_pair(pair, heights);
+            }
+            self.pair = Some(place);
+            self.pair_y = FLOOR_Y - i16::from(row) * CELL as i16;
+        }
+        let progress = game.progress();
+        let falls = row > self.rest;
+        let mut y = self.pair_y;
+        if falls {
+            y += i16::from(slid(progress));
+        }
+        // When the pair goes down faster the drawing must not jump either.
+        if moved || self.pace != progress.total {
+            if self.pace != progress.total {
+                self.pace = progress.total;
+                self.pace_step = slid(Progress { elapsed: 1, ..progress });
+            }
+            self.motion.jump(y, if falls { ticks * self.pace_step } else { 0 });
+            if sideways {
+                self.motion.go(self.pair_x, place.1);
             }
         }
+        let (x, y) = self.motion.follow(y, ticks);
+        let (right, down) = self.motion.around();
+        let frames = self.motion.frames();
+        self.place(0, x, y, frames.0);
+        self.place(1, x + i16::from(right), y + i16::from(down), frames.1);
+        self.count += 2 + self.squares;
     }
 
+    /// Blossom `blossom` of the pair, 0 or 1, at `(x, y)`, in its frame `frame`.
     #[inline(never)]
-    fn add_to_pair(&mut self, game: &Game, position: Position, variety: Variety) {
-        let cell = usize::from(position.row.index() * COLUMNS + position.column.index());
-        self.pair_falls &= cell >= WIDE && game.board().cells()[cell - WIDE].is_empty();
-        self.put(1 + variety.index(), CORNERS[cell], cell >= WIDE * usize::from(VISIBLE_ROWS));
-        self.pair_y[self.count - self.falling - 1] = self.list[self.count - 1][0];
+    fn place(&mut self, blossom: usize, x: i16, y: i16, frame: u8) {
+        let sprite = &mut self.list[self.falling + blossom];
+        // A sprite shows from the line below its Y. Above the screen and on its left they are negative.
+        let y = y - 1;
+        sprite[0] = y as u8;
+        sprite[1] = (y >> 8) as u8 & NEGATIVE;
+        sprite[4] = x as u8;
+        sprite[5] = (x >> 8) as u8 & NEGATIVE;
+        sprite[7] = if frame == OPEN { self.pair_open[blossom] } else { self.pair_frames[blossom] + frame };
+    }
+
+    /// The pair is in other columns, has turned, or is about to land: its sprites, the lowest row for its
+    /// pivot, and the squares under it.
+    #[inline(never)]
+    fn look_at_pair(&mut self, pair: Pair, heights: &[u8; WIDE]) {
+        let (pivot, satellite) = (pair.pivot(), pair.satellite());
+        let (column, beside) = (pivot.column.index(), satellite.column.index());
+        let (row, other) = (pivot.row.index(), satellite.row.index());
+        let (mut lands, mut lands_beside) = (heights[usize::from(column)], heights[usize::from(beside)]);
+        // One on the other, or side by side.
+        if row > other {
+            lands += 1;
+        } else if other > row {
+            lands_beside += 1;
+        }
+        self.rest = if column == beside { lands } else { lands.max(lands_beside) };
+        self.pair_x = CORNERS[usize::from(column)].0;
+
+        let count = self.count;
+        let kinds = pair.kinds();
+        let tiles = [1 + kinds.pivot.index(), 1 + kinds.satellite.index()];
+        for (blossom, &tile) in tiles.iter().enumerate() {
+            self.put(tile, (0, 0), false);
+            self.pair_open[blossom] = look(tile).1;
+            self.pair_frames[blossom] = frame_tile(tile, 0);
+        }
+        let covered =
+            |column_of: u8, at: u8| column_of == column && at == row || column_of == beside && at == other;
+        if lands < VISIBLE_ROWS && !covered(column, lands) {
+            self.put_square(tiles[0], lands * COLUMNS + column);
+        }
+        if lands_beside < VISIBLE_ROWS && !covered(beside, lands_beside) {
+            self.put_square(tiles[1], lands_beside * COLUMNS + beside);
+        }
+        self.squares = self.count - count - 2;
+        self.count = count;
+    }
+
+    /// The square of where blossom `tile` will land.
+    #[inline(never)]
+    fn put_square(&mut self, tile: Tile, cell: u8) {
+        self.put(tile, CORNERS[usize::from(cell)], false);
+        self.list[self.count - 1][7] = frame_tile(tile, SQUARE);
     }
 
     fn slide(&mut self, slid: u8) {
@@ -419,7 +542,7 @@ impl Sprites {
             speed_y: -i16::from(high >> 1),
             left: LIFE - (low & BEAT - 1),
             phase: high & 7,
-            tile: self.season + assets::FIRST_PETAL as u8 + (tile - 1) * 4,
+            tile: assets::FIRST_PETAL as u8 + (tile - 1) * 4,
         };
         *sprite = [y, 0, PETAL, assets::FIRST_SET as u8 + tile - 1, x, 0, PETAL, petal.tile];
         self.flying = true;

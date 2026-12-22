@@ -140,6 +140,7 @@ impl Part {
 pub fn screen(fifty: bool) {
     // SAFETY: the interrupts are off.
     unsafe { HIDDEN_TABLE = 0x7E };
+    patterns(0);
     for (number, value) in [
         (20, 0x18), // SP3 and EPAL; first, because SP3 changes how the VRAM is laid out
         (0, 0x0E),  // G7
@@ -183,6 +184,8 @@ pub fn frames() -> u8 {
 /// static at zero, whatever is written here.
 #[unsafe(no_mangle)]
 pub static mut HIDDEN_TABLE: u8 = 0;
+/// R#6 for the patterns of the season's sprites.
+static mut PATTERNS: u8 = 0;
 /// Whether the hidden table is ready, to show from the next frame.
 static mut READY: bool = false;
 
@@ -205,8 +208,15 @@ fn turn_tables() {
             READY = false;
             register(5, if HIDDEN_TABLE == 0x7E { 0xFF } else { 0xF7 });
             HIDDEN_TABLE ^= 0x7A ^ 0x7E;
+            register(6, PATTERNS);
         }
     }
+}
+
+/// The sprites given from now on are those of `season`: 16 KB of patterns each, from 20000h.
+pub fn patterns(season: u8) {
+    // SAFETY: a byte that the interrupt only reads.
+    unsafe { PATTERNS = (2 << 5) + (season << 3) };
 }
 
 /// Whether the last sprites given to [`sprites`] are on the screen.

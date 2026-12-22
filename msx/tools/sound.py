@@ -106,12 +106,14 @@ def main():
                 onsets.append((at, time - 0.2 + (best + 4) * STEP))
         beat += count + 1
         x, y = np.array(onsets).T
-        slope, first = np.polyfit(x, y, 1)
-        off = y - (slope * x + first)
-        # A note that sounded already, the same as before, may hide its start.
+        # The median of the slopes between any two starts: a note that sounded already, the same as
+        # before, or an effect over it may move a start, and with few of them a fit would bend.
+        one, two = np.triu_indices(len(x), 1)
+        slope = np.median((y[two] - y[one]) / (x[two] - x[one]))
+        off = y - slope * x
+        off -= np.median(off)
         keep = abs(off) < 0.1
-        slope, first = np.polyfit(x[keep], y[keep], 1)
-        off = y[keep] - (slope * x[keep] + first)
+        off = off[keep]
         measured = 60 / slope
         good = (
             len(cents) >= 0.9 * melody and found >= 0.9 * chords and abs(measured / tempo - 1) < 0.01

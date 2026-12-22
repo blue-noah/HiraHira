@@ -88,6 +88,9 @@ pub struct Changes {
     rows: u8,
     /// They were falling after the last tick.
     settling: bool,
+    /// The pair has turned.
+    turned: bool,
+    ticks: u8,
 }
 
 impl Changes {
@@ -101,11 +104,9 @@ impl Changes {
         for event in events.iter() {
             match event {
                 Event::PairSpawned => self.next = true,
-                Event::PairShifted
-                | Event::PairRotated
-                | Event::SpeedIncreased
-                | Event::SeasonOver
-                | Event::ChainEnded { .. } => {}
+                Event::PairRotated => self.turned = true,
+                Event::PairShifted | Event::SpeedIncreased | Event::SeasonOver | Event::ChainEnded { .. } => {
+                }
                 Event::PairLocked => self.due = Some(Due::Pair),
                 Event::Cleared { .. } => self.due = Some(Due::Bloom),
                 Event::FrostDropped { .. } => self.due = Some(Due::Frost),
@@ -117,6 +118,7 @@ impl Changes {
     /// Takes in what a tick changed without an event: the falling blossoms have gone down a row. If
     /// the field has changed too, the look at it counts for this.
     pub fn look(&mut self, game: &Game) {
+        self.ticks += 1;
         let settling = matches!(game.phase(), Phase::Settling);
         // The last row is followed by the search, which finds that nothing falls any more.
         if self.settling && settling && game.progress().elapsed == 0 {
@@ -214,8 +216,7 @@ impl Screen {
     /// Shows a blossom at `(x, y)`, beside the chosen row of the menu.
     pub fn mark(&self, x: u8, y: u8) {
         let side = CELL as u8;
-        let tile = self.sprites.first_tile();
-        vdp::sprites(&[y - 1, 0, side, assets::FIRST_SET as u8, x, 0, side, tile, HIDE]);
+        vdp::sprites(&[y - 1, 0, side, assets::FIRST_SET as u8, x, 0, side, 0, HIDE]);
     }
 
     /// A new game, on an empty field.
@@ -252,6 +253,10 @@ impl Screen {
     pub fn draw(&mut self, game: &Game, changes: &Changes, late: bool) {
         if changes.next {
             self.next = 0;
+            self.sprites.new_pair();
+        }
+        if changes.turned {
+            self.sprites.turn_pair();
         }
         for _ in 0..changes.rows {
             self.sprites.drop_row(|fall| self.field.land(fall.column, fall.cell, fall.tile));
@@ -271,7 +276,7 @@ impl Screen {
             if matches!(game.phase(), Phase::Sweeping) {
                 self.sweep((game.progress().elapsed / SWEEP_ROW) as u8);
             }
-            self.sprites.step(game, self.field.done());
+            self.sprites.step(game, self.field.done(), changes.ticks, &self.field.heights);
             self.sprites.end();
             // The blossoms that have just become sprites show only from the next frame: their cells
             // wait.
