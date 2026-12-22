@@ -13,24 +13,19 @@
 //! **The chains.** The petals of a channel are sorted from the top and joined into pieces: two
 //! petals close together vertically share a piece if together they are at most 64 pixels wide,
 //! otherwise the second one is not shown for that frame. Between one piece and the next there is
-//! at least one blank line, in which the DMA reads the control words of the next piece.
-
-use core::ops::Range;
+//! at least one blank line, in which the DMA reads the control words of the next piece. The rows
+//! of the field are drawn straight into the chain ([`Petals::chain`]).
 
 use hirahira_core::Random;
 
 use crate::look::{FLOWER, SCREEN_HEIGHT, SCREEN_WIDTH};
 use crate::motion::{PIXEL, TURN, sine};
-use crate::sprites::{FIRST_ROW, Strip, WIDTH};
+use crate::sprites::{Chain, FIRST_ROW, Line, Origin, Placement, WIDTH};
 
 /// The channel of the petals: an even sprite, with the colours of the even bank.
 pub const CHANNELS: [usize; 1] = [6];
 /// The most petals in flight.
 pub const MAX: usize = 16;
-/// The lines of the petal image of a channel: all the petals one below the other.
-pub const STRIP_LINES: usize = MAX * LINES;
-/// The most pieces of a channel.
-pub const SEGMENTS: usize = MAX;
 
 /// The drawings of a spinning petal, and the small one at the end: `1` the body, `2` the light,
 /// `3` the shadow. With pixels [`SCALE`] times as big, about a third of a cell as on the desktop;
@@ -43,18 +38,19 @@ pub const ART: [&[&str]; FRAMES] = [
     &["12", "13"],
 ];
 /// A piece of the chain, on the screen: its left and right edges, its top line and the line below
-/// the last one; and its first line in the strip.
+/// the last one; and the end of its petals among those shown, which start where those of the
+/// piece above end.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Piece {
     left: i16,
     right: i16,
     top: i16,
     bottom: i16,
-    start: usize,
+    end: usize,
 }
 
 impl Piece {
-    const EMPTY: Self = Self { left: 0, right: 0, top: 0, bottom: 0, start: 0 };
+    const EMPTY: Self = Self { left: 0, right: 0, top: 0, bottom: 0, end: 0 };
 }
 
 /// The drawings.
@@ -66,30 +62,21 @@ pub const WIDE: i16 = 7 * 2;
 /// The height.
 pub const TALL: i16 = 5 * 2;
 const _: () = assert!(WIDE as usize == 7 * SCALE && TALL as usize == 5 * SCALE);
-#[allow(clippy::cast_sign_loss, reason = "positive")]
-const LINES: usize = TALL as usize;
+/// The rows of a drawing, at most.
+const ROWS: usize = 5;
 
-/// The drawings as the sprite reads them, made when compiling: for each screen row of a drawing
-/// the words of planes 0 and 1, its leftmost pixel in the highest bit. [`Petals::layout`] puts
-/// them straight into the planes of the strip, shifted and masked: on the stock A1200 drawing
-/// pixel by pixel into a chunky image and converting all of it at every field cost more than the
-/// rest of the petals.
-const PLANES: [[[u16; 2]; LINES]; FRAMES] = planes_of(ART);
-/// The screen rows of each drawing.
-const HEIGHTS: [usize; FRAMES] = {
-    let mut heights = [0; FRAMES];
-    let mut frame = 0;
-    while frame < FRAMES {
-        heights[frame] = ART[frame].len() * SCALE;
-        frame += 1;
-    }
-    heights
-};
+/// The drawings as the sprite reads them, made when compiling: for each row of a drawing the words
+/// of planes 0 and 1, its leftmost pixel in the highest bit. A row is [`SCALE`] rows of the screen,
+/// one in each field: both fields show the same words. [`Petals::chain`] puts them straight into
+/// the chain, shifted and masked: on the stock A1200 drawing pixel by pixel into a chunky image and
+/// converting all of it at every field cost more than the rest of the petals.
+const PLANES: [[[u16; 2]; ROWS]; FRAMES] = planes_of(ART);
+const _: () = assert!(SCALE == 2 && TALL as usize == ROWS * SCALE);
 
 /// The words of [`PLANES`] from the drawings.
 #[allow(clippy::cast_possible_truncation, reason = "bits 15 down to 2: a petal is 14 pixels wide")]
-const fn planes_of(art: [&[&str]; FRAMES]) -> [[[u16; 2]; LINES]; FRAMES] {
-    let mut planes = [[[0; 2]; LINES]; FRAMES];
+const fn planes_of(art: [&[&str]; FRAMES]) -> [[[u16; 2]; ROWS]; FRAMES] {
+    let mut planes = [[[0; 2]; ROWS]; FRAMES];
     let mut frame = 0;
     while frame < FRAMES {
         let mut row = 0;
@@ -100,11 +87,10 @@ const fn planes_of(art: [&[&str]; FRAMES]) -> [[[u16; 2]; LINES]; FRAMES] {
                 let value = pixels[column].wrapping_sub(b'0');
                 if matches!(value, 1..=3) {
                     let mut at = 0;
-                    while at < SCALE * SCALE {
-                        let line = row * SCALE + at / SCALE;
-                        let bit = 15 - (column * SCALE + at % SCALE);
-                        planes[frame][line][0] |= ((value & 1) as u16) << bit;
-                        planes[frame][line][1] |= ((value >> 1) as u16) << bit;
+                    while at < SCALE {
+                        let bit = 15 - (column * SCALE + at);
+                        planes[frame][row][0] |= ((value & 1) as u16) << bit;
+                        planes[frame][row][1] |= ((value >> 1) as u16) << bit;
                         at += 1;
                     }
                 }
@@ -117,15 +103,14 @@ const fn planes_of(art: [&[&str]; FRAMES]) -> [[[u16; 2]; LINES]; FRAMES] {
     planes
 }
 
-/// Puts drawing `frame` into the planes of `strip` with its corner at pixel `column` of row
-/// `line`, over what is there, as the chunky drawing converted would: the pixels outside are lost.
-fn draw<const H: usize>(strip: &mut Strip<4, H>, frame: usize, column: usize, line: usize) {
-    let (word, shift) = (column / 16, column % 16);
-    let end = (line + HEIGHTS[frame]).min(strip.height);
-    let Some(rows) = strip.lines.get_mut(line..end) else {
+/// Puts drawing `frame` into `lines`, rows of a field in a chain, with its corner at pixel `column`
+/// of row `line`, over what is there: the pixels outside are lost.
+fn draw(lines: &mut [Line], frame: usize, column: usize, line: usize) {
+    let end = (line + ART[frame].len()).min(lines.len());
+    let Some(rows) = lines.get_mut(line..end) else {
         return;
     };
-    put_rows(rows, &PLANES[frame], word, shift);
+    put_rows(rows, &PLANES[frame], column / 16, column % 16);
 }
 
 /// Puts the rows `drawing`, planes 0 and 1, into `rows` from word `word`, shifted right by
@@ -133,7 +118,7 @@ fn draw<const H: usize>(strip: &mut Strip<4, H>, frame: usize, column: usize, li
 /// stock A1200 LLVM's loop, which kept its counter on the stack, was the largest part of the
 /// petals' sprites.
 #[cfg(target_arch = "m68k")]
-fn put_rows(rows: &mut [[[u16; 4]; 4]], drawing: &[[u16; 2]], word: usize, shift: usize) {
+fn put_rows(rows: &mut [Line], drawing: &[[u16; 2]], word: usize, shift: usize) {
     if word >= 4 {
         return;
     }
@@ -141,7 +126,7 @@ fn put_rows(rows: &mut [[[u16; 4]; 4]], drawing: &[[u16; 2]], word: usize, shift
     // The plane's last word: the long word written from there would reach into the next plane.
     let clip = if word == 3 { 0xFFFF_0000 } else { u32::MAX };
     #[allow(clippy::cast_possible_truncation, reason = "a shift below 16")]
-    // SAFETY: `count` rows of both, and the long words written stay inside each row of 4 planes:
+    // SAFETY: `count` rows of both, and the long words written stay inside each row of 2 planes:
     // from word 3 the second half is written as it was.
     unsafe {
         hirahira_petal(
@@ -162,10 +147,10 @@ unsafe extern "C" {
 
 /// The same in Rust, on the Mac: what the assembler must do.
 #[cfg(not(target_arch = "m68k"))]
-fn put_rows(rows: &mut [[[u16; 4]; 4]], drawing: &[[u16; 2]], word: usize, shift: usize) {
+fn put_rows(rows: &mut [Line], drawing: &[[u16; 2]], word: usize, shift: usize) {
     for (row, &[low, high]) in rows.iter_mut().zip(drawing) {
         let mask = (u32::from(low | high) << 16) >> shift;
-        let [plane_0, plane_1, ..] = row;
+        let [plane_0, plane_1] = row;
         put(plane_0, word, (u32::from(low) << 16) >> shift, mask);
         put(plane_1, word, (u32::from(high) << 16) >> shift, mask);
     }
@@ -241,9 +226,6 @@ impl Petal {
         ((i16::try_from(x).unwrap_or(i16::MAX), i16::try_from(y).unwrap_or(i16::MAX)), frame)
     }
 }
-
-/// A piece of the chain of a channel: the corner on the screen and the lines of the image.
-pub type Segment = ((i16, i16), Range<usize>);
 
 /// All the petals in flight.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -334,16 +316,11 @@ impl Petals {
         self.live == 0
     }
 
-    /// The petals of channel `channel` at this moment: puts them one below the other in planes 0
-    /// and 1 of `strip`, 64 pixels wide, with their drawings, and writes the pieces of the chain
-    /// into `segments`, from the top. Gives how many pieces. Planes 2 and 3 are not touched: a
-    /// single sprite does not read them.
-    pub fn layout<const H: usize>(
-        &self,
-        channel: usize,
-        strip: &mut Strip<4, H>,
-        segments: &mut [Option<Segment>; SEGMENTS],
-    ) -> usize {
+    /// The petals of channel `channel` at this moment, as the pieces of `chain` for field `parity`,
+    /// from the top. Only the rows of the field are drawn, straight into the chain: through an
+    /// image of both fields, copied into the chain one row in two, it took a fifth longer on the
+    /// stock A1200.
+    pub fn chain<const N: usize>(&self, channel: usize, origin: Origin, parity: u8, chain: &mut Chain<N>) {
         // The visible petals of the channel, from the top.
         let mut shown = [((0_i16, 0_i16), 0_usize); MAX];
         let mut count = 0;
@@ -354,53 +331,57 @@ impl Petals {
                 count += 1;
             }
         }
-        let shown = &mut shown[..count];
-        shown.sort_unstable_by_key(|((_, y), _)| *y);
-        // The pieces, and the piece of each petal shown: none if there is no room for it.
-        let mut pieces = [Piece::EMPTY; SEGMENTS];
-        let mut piece_of = [usize::MAX; MAX];
+        shown[..count].sort_unstable_by_key(|((_, y), _)| *y);
+        // The pieces. The petals they have no room for leave the list.
+        let mut pieces = [Piece::EMPTY; MAX];
         let mut used = 0_usize;
-        for (&((x, y), _), piece_of) in shown.iter().zip(&mut piece_of) {
-            if let Some(last) = used.checked_sub(1) {
-                let piece = &mut pieces[last];
-                // Far enough below the previous piece: a new one, after a blank line in both
-                // fields.
-                if y < piece.bottom + 4 {
+        let mut kept = 0;
+        for at in 0..count {
+            let petal = shown[at];
+            let (x, y) = petal.0;
+            match used.checked_sub(1).map(|last| &mut pieces[last]) {
+                // Not far enough below the previous piece for a new one, after a blank line in
+                // both fields: in it, if there is room.
+                Some(piece) if y < piece.bottom + 4 => {
                     let (left, right) = (piece.left.min(x), piece.right.max(x + WIDE));
-                    if right - left <= WIDTH {
-                        *piece = Piece { left, right, bottom: piece.bottom.max(y + TALL), ..*piece };
-                        *piece_of = last;
+                    if right - left > WIDTH {
+                        continue;
                     }
-                    continue;
+                    let bottom = piece.bottom.max(y + TALL);
+                    *piece = Piece { left, right, bottom, end: kept + 1, ..*piece };
+                }
+                _ => {
+                    pieces[used] =
+                        Piece { left: x, right: x + WIDE, top: y, bottom: y + TALL, end: kept + 1 };
+                    used += 1;
                 }
             }
-            if let Some(piece) = pieces.get_mut(used) {
-                *piece = Piece { left: x, top: y, bottom: y + TALL, right: x + WIDE, start: 0 };
-                *piece_of = used;
-                used += 1;
-            }
+            shown[kept] = petal;
+            kept += 1;
         }
+        // From the top: where two petals overlap, the lower one is in front.
         let mut start = 0;
-        *segments = [const { None }; SEGMENTS];
-        for (segment, piece) in segments.iter_mut().zip(&mut pieces[..used]) {
+        for piece in &pieces[..used] {
+            let petals = &shown[start..piece.end];
+            start = piece.end;
             let height = usize::try_from(piece.bottom - piece.top).unwrap_or(0);
-            piece.start = start;
-            *segment = Some(((piece.left, piece.top), start..start + height));
-            start += height;
-        }
-        strip.height = start.min(H);
-        for row in &mut strip.lines[..strip.height] {
-            row[0] = [0; 4];
-            row[1] = [0; 4];
-        }
-        // From the top, as the pieces: where two petals overlap, the lower one is in front.
-        for (&((x, y), frame), &piece) in shown.iter().zip(&piece_of) {
-            if let Some(piece) = pieces.get(piece) {
-                let column = usize::try_from(x - piece.left).unwrap_or(0);
-                draw(strip, frame, column, piece.start + usize::try_from(y - piece.top).unwrap_or(0));
+            let placement = Placement::of(origin, (piece.left, piece.top), 0..height, parity, false);
+            let Some((line, rows)) =
+                placement.and_then(|placement| Some((placement.line, chain.blank(&placement)?)))
+            else {
+                continue;
+            };
+            for &((x, y), frame) in petals {
+                // The first row of the petal in this field, as in [`Placement::of`].
+                let first = (y + 1 - i16::from(parity & 1)) >> 1;
+                draw(
+                    rows,
+                    frame,
+                    usize::try_from(x - piece.left).unwrap_or(0),
+                    usize::try_from(first - line).unwrap_or(0),
+                );
             }
         }
-        used
     }
 
     /// A number between `low` and `high`: the randomness of the petals is only cosmetic, separate
@@ -421,6 +402,9 @@ impl Default for Petals {
 mod tests {
     use super::*;
     use crate::look::{CELL_HEIGHT, CELL_WIDTH, FIELD};
+
+    /// The lines of a petal on the screen.
+    const LINES: usize = ROWS * SCALE;
 
     fn centre() -> (i16, i16) {
         (FIELD.x + CELL_WIDTH / 2, FIELD.y + 5 * CELL_HEIGHT + CELL_HEIGHT / 2)
@@ -518,60 +502,65 @@ mod tests {
         place(&mut petals, 2, 200, 100 + TALL);
         place(&mut petals, 3, 600, 108);
         place(&mut petals, 4, 200, 400);
-        let mut strip = Strip::<4, STRIP_LINES>::EMPTY;
-        let mut segments = [const { None }; SEGMENTS];
-        assert_eq!(petals.layout(0, &mut strip, &mut segments), 2);
+        let mut chain = Chain::<1024>::EMPTY;
+        petals.chain(0, Origin::PAL, 0, &mut chain);
+        let words = chain.words();
         // The first two in the same piece; the third touches the piece but fits; the fourth is
         // too far to the right and is not shown for now; the fifth has its own piece.
-        let (corner, lines) = segments[0].clone().unwrap();
-        assert_eq!(corner, (200, 100));
-        assert_eq!(lines, 0..usize::try_from(2 * TALL).unwrap());
-        let (corner, lines) = segments[1].clone().unwrap();
-        assert_eq!((corner, lines.len()), ((200, 400), LINES));
-        assert_eq!(strip.height, lines.end);
-        assert!(
-            strip.lines[0][..2].iter().flatten().any(|word| *word != 0),
-            "the drawing of the first petal"
-        );
-        assert!(petals.layout(1, &mut strip, &mut segments) == 0 && segments[0].is_none());
+        // After the dummy row, the control words and the rows of one field: half of the lines.
+        let piece = |at: usize, corner: (i16, i16), height: usize| {
+            let placement = Placement::of(Origin::PAL, corner, 0..height, 0, false).unwrap();
+            assert_eq!((words[at], words[at + 4]), placement.control);
+            at + 8 + 8 * placement.count
+        };
+        let second = piece(8, (200, 100), 2 * LINES);
+        assert_eq!(piece(second, (200, 400), LINES), words.len());
+        assert!(words[16..24].iter().any(|word| *word != 0), "the drawing of the first petal");
+        chain.begin();
+        petals.chain(1, Origin::PAL, 0, &mut chain);
+        assert_eq!(chain.words().len(), 8, "no petals on another channel");
     }
 
     #[test]
     fn a_drawing_goes_straight_to_planes_as_through_the_chunky() {
-        use crate::sprites::Chunky;
-        const ROWS: usize = 2 * LINES;
+        use crate::sprites::{Chunky, Strip};
+        // The chunky image has the rows of both fields, the same two by two.
+        const HIGH: usize = 2 * ROWS;
         let mut random = 0x1234_5678_u32;
         for (frame, art) in ART.iter().enumerate() {
             for column in 0..=usize::try_from(WIDTH - WIDE).unwrap() {
-                for line in [0, 3, LINES + 5] {
+                for line in [0, 3, ROWS + 2] {
                     // Under the drawing, pixels already there in the colours of a single sprite.
-                    let mut chunky = Chunky::<64, ROWS>::EMPTY;
-                    chunky.clear(ROWS - 1);
-                    for pixel in chunky.lines.iter_mut().take(ROWS - 1).flatten() {
+                    let mut chunky = Chunky::<64, { 2 * HIGH }>::EMPTY;
+                    chunky.clear(2 * HIGH);
+                    for pixel in chunky.lines.iter_mut().step_by(2).flatten() {
                         random ^= random << 13;
                         random ^= random >> 17;
                         random ^= random << 5;
                         *pixel = u8::try_from(random % 4).unwrap();
                     }
-                    let mut planes = Strip::<4, ROWS>::EMPTY;
-                    planes.convert(&chunky);
-                    draw(&mut planes, frame, column, line);
-                    chunky.art(art, column, line, SCALE);
-                    let mut expected = Strip::<4, ROWS>::EMPTY;
-                    expected.convert(&chunky);
-                    assert_eq!(planes, expected, "drawing {frame} at {column}, {line}");
+                    let field = |chunky: &Chunky<64, { 2 * HIGH }>| {
+                        let mut strip = Strip::<4, { 2 * HIGH }>::EMPTY;
+                        strip.convert(chunky);
+                        let mut lines = [[[0; 4]; 2]; HIGH];
+                        for (line, [low, high, ..]) in lines.iter_mut().zip(strip.lines.iter().step_by(2)) {
+                            *line = [*low, *high];
+                        }
+                        lines
+                    };
+                    let mut lines = field(&chunky);
+                    draw(&mut lines, frame, column, line);
+                    chunky.art(art, column, 2 * line, SCALE);
+                    assert_eq!(lines, field(&chunky), "drawing {frame} at {column}, {line}");
                 }
             }
         }
     }
 
-    /// The petals of channel `channel` laid out as before the planes: through a chunky strip,
-    /// with the pieces found again for every petal.
-    fn chunky_layout(
-        petals: &Petals,
-        channel: usize,
-    ) -> (Strip<4, STRIP_LINES>, [Option<Segment>; SEGMENTS]) {
-        use crate::sprites::Chunky;
+    /// The petals of channel `channel` as the pieces of a chain, made without the planes: through a
+    /// chunky image of both fields, with the pieces found again for every petal.
+    fn chunky_chain(petals: &Petals, channel: usize, parity: u8) -> Chain<1024> {
+        use crate::sprites::{Chunky, Strip};
         let mut shown: Vec<((i16, i16), usize)> = petals
             .items
             .iter()
@@ -597,30 +586,32 @@ mod tests {
                 }
                 None => {}
             }
-            if pieces.len() < SEGMENTS {
-                pieces.push(((x, y), y + TALL, 1 << index));
-            }
+            pieces.push(((x, y), y + TALL, 1 << index));
         }
-        let mut chunky = Chunky::<64, STRIP_LINES>::EMPTY;
+        let mut chunky = Chunky::<64, { MAX * LINES }>::EMPTY;
         chunky.clear(pieces.iter().map(|((_, top), bottom, _)| usize::try_from(bottom - top).unwrap()).sum());
-        let mut segments = [const { None }; SEGMENTS];
+        let mut segments = Vec::new();
         let mut start = 0;
-        for (segment, ((left, top), bottom, members)) in segments.iter_mut().zip(&pieces) {
+        for ((left, top), bottom, members) in &pieces {
             for (_, ((x, y), frame)) in shown.iter().enumerate().filter(|(at, _)| members >> at & 1 == 1) {
                 let line = start + usize::try_from(y - top).unwrap();
                 chunky.art(ART[*frame], usize::try_from(x - left).unwrap(), line, SCALE);
             }
             let height = usize::try_from(bottom - top).unwrap();
-            *segment = Some(((*left, *top), start..start + height));
+            segments.push(((*left, *top), start..start + height));
             start += height;
         }
-        let mut strip = Strip::EMPTY;
+        let mut strip = Strip::<4, { MAX * LINES }>::EMPTY;
         strip.convert(&chunky);
-        (strip, segments)
+        let mut chain = Chain::EMPTY;
+        for (corner, lines) in segments {
+            chain.segment(Origin::PAL, corner, &strip, lines, parity, 0, false);
+        }
+        chain
     }
 
     #[test]
-    fn the_petals_are_laid_out_as_through_the_chunky() {
+    fn the_chain_is_the_one_made_through_the_chunky() {
         let mut petals = Petals::NEW;
         let mut compared = 0;
         for round in 0..400 {
@@ -637,13 +628,18 @@ mod tests {
                 // Two petals on the same line: the order between them is not defined.
                 continue;
             }
-            let mut strip = Strip::<4, STRIP_LINES>::EMPTY;
-            let mut segments = [const { None }; SEGMENTS];
-            petals.layout(0, &mut strip, &mut segments);
-            let (expected, expected_segments) = chunky_layout(&petals, 0);
-            assert_eq!(segments, expected_segments, "round {round}");
-            assert_eq!(strip.height, expected.height, "round {round}");
-            assert_eq!(strip.lines[..strip.height], expected.lines[..strip.height], "round {round}");
+            for parity in 0..2 {
+                // What the chain held before does not show.
+                let mut chain = Chain::<1024>::EMPTY;
+                petals.chain(0, Origin::PAL, parity ^ 1, &mut chain);
+                chain.begin();
+                petals.chain(0, Origin::PAL, parity, &mut chain);
+                assert_eq!(
+                    chain.words(),
+                    chunky_chain(&petals, 0, parity).words(),
+                    "round {round}, {parity}"
+                );
+            }
             compared += 1;
         }
         assert!(compared > 200, "{compared}");

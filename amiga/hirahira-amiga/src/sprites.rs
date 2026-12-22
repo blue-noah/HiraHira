@@ -656,6 +656,8 @@ impl Shown {
 
 /// The words of a row of a 64-pixel-wide sprite: two planes of four words.
 const LINE_WORDS: usize = 8;
+/// A row in a chain: planes 0 and 1.
+pub type Line = [[u16; 4]; 2];
 
 /// The data chain of a channel for a field, as the DMA reads it, in words: the dummy row, then for
 /// each piece the control words and the rows, then the end.
@@ -704,9 +706,21 @@ impl<const N: usize> Chain<N> {
         }
     }
 
+    /// The control words of piece `placement`, before its rows. False, and nothing written, if it
+    /// touches the piece above or if there is no room for it and for the end.
+    fn open(&mut self, placement: &Placement) -> bool {
+        if placement.line <= self.below || self.cursor + LINE_WORDS * (placement.count + 2) > N {
+            return false;
+        }
+        self.control(placement.control);
+        self.below = placement.line + i16::try_from(placement.count).unwrap_or(i16::MAX);
+        true
+    }
+
     /// Adds a piece of `strip`, rows `lines` with the first on screen at `corner`: only those of
     /// field `parity`. `half` picks the 64-wide half of a 128-wide strip, `odd` planes 2 and 3 of an
     /// attached sprite.
+    #[cfg(test)]
     #[allow(clippy::too_many_arguments, reason = "the coordinates of a piece")]
     pub fn segment<const WORDS: usize, const H: usize>(
         &mut self,
@@ -732,12 +746,9 @@ impl<const N: usize> Chain<N> {
         half: usize,
         odd: bool,
     ) {
-        let count = i16::try_from(placement.count).unwrap_or(i16::MAX);
-        if placement.line <= self.below || self.cursor + LINE_WORDS * (placement.count + 2) > N {
+        if !self.open(placement) {
             return;
         }
-        self.control(placement.control);
-        self.below = placement.line + count;
         let planes = if odd { 2 } else { 0 };
         // There is room, checked above: the rows are copied in blocks of four words, without the
         // check on each word, which on the 68020 cost more than the copy.
@@ -753,6 +764,18 @@ impl<const N: usize> Chain<N> {
             }
         }
         self.cursor = end;
+    }
+
+    /// Adds piece `placement` with its rows empty, to draw into: nothing as in [`Self::put`].
+    pub fn blank(&mut self, placement: &Placement) -> Option<&mut [Line]> {
+        if !self.open(placement) {
+            return None;
+        }
+        let start = self.cursor;
+        self.cursor += LINE_WORDS * placement.count;
+        let rows = self.words[start..self.cursor].as_chunks_mut::<4>().0.as_chunks_mut::<2>().0;
+        rows.fill([[0; 4]; 2]);
+        Some(rows)
     }
 
     /// Adds piece `placement` of image `image` ([`fill_image`]), for the odd sprite if `odd`: like

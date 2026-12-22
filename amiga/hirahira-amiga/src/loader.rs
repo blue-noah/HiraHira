@@ -21,6 +21,7 @@
 
 use crate::assets;
 use crate::extras::Extras;
+use crate::memory::Memory;
 use crate::sys::dos::Dos;
 use crate::sys::{Ptr, exec, offsets, peek32, poke16, poke32};
 
@@ -54,7 +55,7 @@ pub struct Reader {
     dos: Dos,
     file: u32,
     port: Ptr,
-    packet: Ptr,
+    packet: Option<Memory>,
     step: Step,
 }
 
@@ -66,10 +67,10 @@ impl Reader {
             dos,
             file,
             port: exec::create_msg_port(),
-            packet: exec::alloc_mem(offsets::STANDARD_PACKET_SIZE, exec::MEMF_PUBLIC | exec::MEMF_CLEAR),
+            packet: Memory::new(offsets::STANDARD_PACKET_SIZE, exec::MEMF_PUBLIC | exec::MEMF_CLEAR),
             step: Step::Idle,
         };
-        (reader.file != 0 && !reader.port.is_null() && !reader.packet.is_null()).then_some(reader)
+        (reader.file != 0 && !reader.port.is_null() && reader.packet.is_some()).then_some(reader)
     }
 
     /// What is in flight.
@@ -102,7 +103,7 @@ impl Reader {
             return None;
         }
         // SAFETY: the packet has come back: it is ours again.
-        let result = unsafe { peek32(self.packet, offsets::PACKET_RES1) };
+        let result = unsafe { peek32(self.packet.as_ref()?.start(), offsets::PACKET_RES1) };
         let step = core::mem::replace(&mut self.step, Step::Idle);
         Some((step, result))
     }
@@ -121,7 +122,9 @@ impl Reader {
 
     /// Sends the packet for step `step`, with the two arguments after the file.
     fn send(&mut self, step: Step, second: u32, third: u32) {
-        let packet = self.packet;
+        let Some(packet) = self.packet.as_ref().map(Memory::start) else {
+            return;
+        };
         // SAFETY: the file is open: from the BPTR the FileHandle, with the handler's port and its
         // argument; the packet is ours and not in flight.
         unsafe {
@@ -150,9 +153,6 @@ impl Drop for Reader {
         unsafe {
             if self.file != 0 {
                 self.dos.close(self.file);
-            }
-            if !self.packet.is_null() {
-                exec::free_mem(self.packet, offsets::STANDARD_PACKET_SIZE);
             }
             if !self.port.is_null() {
                 exec::delete_msg_port(self.port);
@@ -183,7 +183,8 @@ enum Words {
 pub struct Loader {
     reader: Reader,
     extras: Option<Extras>,
-    buffer: Ptr,
+    /// The block, `size` bytes, then the head of the painting on screen ([`HEAD_BYTES`]).
+    buffer: Memory,
     size: u32,
     /// The season in the block, or on its way, and whether all of it has arrived.
     season: Option<usize>,
@@ -194,8 +195,8 @@ pub struct Loader {
     /// the floppy each.
     arrived: u32,
     words: Words,
-    /// Their memory, [`assets::SERVICE_BYTES`] long, or null.
-    words_at: Ptr,
+    /// Their memory, [`assets::SERVICE_BYTES`] long.
+    words_at: Option<Memory>,
 }
 
 /// The bytes of the first two pieces of a season: under a second each from a floppy.
@@ -217,10 +218,8 @@ impl Loader {
         let file = dos.open_old(b"PROGDIR:HiraHira.dat\0");
         let reader = Reader::new(dos, file).ok_or(Problem::Open)?;
         let size = assets::SEASON_BYTES;
-        let buffer = exec::alloc_mem(size + HEAD_BYTES, exec::MEMF_PUBLIC | exec::MEMF_CLEAR);
-        if buffer.is_null() {
-            return Err(Problem::Open);
-        }
+        let buffer = Memory::new((size + HEAD_BYTES) as usize, exec::MEMF_PUBLIC | exec::MEMF_CLEAR)
+            .ok_or(Problem::Open)?;
         Ok(Self {
             reader,
             extras: None,
@@ -230,7 +229,7 @@ impl Loader {
             ready: false,
             arrived: 0,
             words: Words::Later,
-            words_at: core::ptr::null_mut(),
+            words_at: None,
         })
     }
 
@@ -244,19 +243,12 @@ impl Loader {
         if file == 0 {
             return false;
         }
-        let buffer = exec::alloc_if_free(MOST, exec::MEMF_PUBLIC);
-        let mut on = false;
-        if !buffer.is_null() {
+        // Only for the reading: Paula keeps its own copy, unpacked in Chip RAM.
+        let on = Memory::if_free(MOST as usize, exec::MEMF_PUBLIC).is_some_and(|buffer| {
             // SAFETY: the file is open, without packets in flight, and the buffer holds MOST bytes.
-            let read = unsafe { dos.read(file, buffer, MOST) };
-            if read > 0 && read < MOST {
-                // SAFETY: the bytes just read.
-                let bytes = unsafe { core::slice::from_raw_parts(buffer, read as usize) };
-                on = crate::paula::start(bytes, seed);
-            }
-            // SAFETY: allocated above; Paula keeps its own copy, unpacked in Chip RAM.
-            unsafe { exec::free_mem(buffer, MOST) };
-        }
+            let read = unsafe { dos.read(file, buffer.start(), MOST) };
+            read > 0 && read < MOST && crate::paula::start(&buffer.bytes()[..read as usize], seed)
+        });
         // SAFETY: opened above, no longer used.
         unsafe { dos.close(file) };
         on
@@ -318,8 +310,8 @@ impl Loader {
             return;
         }
         // From the top, so that they do not split the loader's memory when it is given back.
-        self.words_at = exec::alloc_mem(assets::SERVICE_BYTES, exec::MEMF_PUBLIC | exec::MEMF_REVERSE);
-        if !self.words_at.is_null() {
+        self.words_at = Memory::new(assets::SERVICE_BYTES as usize, exec::MEMF_PUBLIC | exec::MEMF_REVERSE);
+        if self.words_at.is_some() {
             self.words = Words::Wanted;
         }
     }
@@ -339,10 +331,10 @@ impl Loader {
                 },
             }
         }
+        let bytes = self.words_at.as_ref().filter(|_| self.words == Words::Ready)?.bytes();
         // SAFETY: their memory, ours as long as the loader, all arrived; no packet writes there
         // again.
-        (self.words == Words::Ready)
-            .then(|| unsafe { core::slice::from_raw_parts(self.words_at, assets::SERVICE_BYTES as usize) })
+        Some(unsafe { core::slice::from_raw_parts(bytes.as_ptr(), bytes.len()) })
     }
 
     /// The extras of the second disk, if they were found.
@@ -477,9 +469,12 @@ impl Loader {
     fn words_next(&mut self, step: Step, result: u32) {
         if self.words == Words::Seek && step == Step::Seek && result != u32::MAX {
             self.words = Words::Read;
+            let Some(words) = &self.words_at else {
+                return;
+            };
             // SAFETY: their memory, SERVICE_BYTES long, written only by this packet, ours until it
             // comes back.
-            unsafe { self.reader.read(self.words_at, assets::SERVICE_BYTES) };
+            unsafe { self.reader.read(words.start(), assets::SERVICE_BYTES) };
             return;
         }
         let read = self.words == Words::Read && step == Step::Read && result == assets::SERVICE_BYTES;
@@ -495,7 +490,7 @@ impl Loader {
     fn read_piece(&mut self, length: u32) {
         // SAFETY: the block holds the largest season and is not read until it arrives; the piece
         // ends inside the season.
-        unsafe { self.reader.read(self.buffer.add(self.arrived as usize), length) };
+        unsafe { self.reader.read(self.buffer.at(self.arrived as usize), length) };
     }
 
     /// Waits for the packet in flight to come back, without starting anything else.
@@ -524,39 +519,28 @@ impl Loader {
         if length > HEAD_BYTES as usize || length < PACKED_AT + 4 || self.bytes().len() < length {
             return false;
         }
-        // SAFETY: the block is ours, `size` long plus the head, and no packet writes into it: the
-        // season has arrived and has at least `length` bytes.
-        unsafe {
-            let head = self.buffer.add(self.size as usize);
-            core::ptr::copy_nonoverlapping(self.buffer, head, length);
-            head.add(PACKED_AT).cast::<[u8; 4]>().write([0; 4]);
-        }
+        // No packet writes into the block: the season has arrived and has at least `length` bytes.
+        let (block, head) = self.buffer.bytes_mut().split_at_mut(self.size as usize);
+        head[..length].copy_from_slice(&block[..length]);
+        head[PACKED_AT..PACKED_AT + 4].fill(0);
         true
     }
 
     /// The head of the painting on screen, from [`Loader::keep_head`].
     #[must_use]
     pub fn head(&self) -> &[u8] {
-        // SAFETY: the head after the block, ours; the packets write only into the block.
-        unsafe { core::slice::from_raw_parts(self.buffer.add(self.size as usize), HEAD_BYTES as usize) }
+        &self.buffer.bytes()[self.size as usize..]
     }
 
     fn bytes(&self) -> &[u8] {
         let length = self.season.map_or(0, assets::season_bytes);
-        // SAFETY: the block is ours, `size` long, and no packet writes into it.
-        unsafe { core::slice::from_raw_parts(self.buffer, length.min(self.size) as usize) }
+        &self.buffer.bytes()[..length.min(self.size) as usize]
     }
 }
 
 impl Drop for Loader {
     fn drop(&mut self) {
+        // No packet in flight after this: then the memory goes back and the reader closes the file.
         self.finish();
-        // SAFETY: ours, no packet in flight: the reader closes the file after this.
-        unsafe {
-            exec::free_mem(self.buffer, self.size + HEAD_BYTES);
-            if !self.words_at.is_null() {
-                exec::free_mem(self.words_at, assets::SERVICE_BYTES);
-            }
-        }
     }
 }

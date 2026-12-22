@@ -1484,6 +1484,18 @@ Next, in the fades:
 - the light of the system palette in assembler;
 - the sprites, half a field in every loop of the change.
 
+**Status, 22 December 2026: the petals drawn straight into their chain**, issue #86. A build for measuring only timed the building of the petals' chain on the stock A1200 with AROS: 4.2 ms a field in the bloom and 3.6 ms with the petals alone, for 8 petals on average; 28 % and 30 % of the CPU of those moments, 4 % of the season change. The petals went into an image of both fields, and the chain copied one row in two of it: now only the rows of the field are drawn, straight into the chain, the same word for word. 3.5 ms and 2.9 ms, and no assembler more.
+
+| reference game, stock A1200, AROS | before | after |
+| --- | --- | --- |
+| calm, skipped fields | 81 | 75 |
+| bloom, skipped fields | 261 | 235 |
+| petals, skipped fields | 111 | 80 |
+| season change, skipped fields | 827 | 806 |
+| free Chip RAM in play | 302 952 | 308 952 |
+
+With the chain built only one field in sixteen, near the most that any rewriting can give, the measuring build went from 280 to 182 skipped fields in the bloom, from 140 to 36 with the petals and from 875 to 715 in the change.
+
 The petals' chains in assembler, beyond the rows, were not started.
 
 **What remains**, besides steps 5–8:
