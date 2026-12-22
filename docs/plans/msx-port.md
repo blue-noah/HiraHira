@@ -473,7 +473,7 @@ At the comparison, SCREEN 11 took 3.79 ms for a blossom, with two copies (`AND` 
 `msx/hirahira-msx/src/menu.rs`, 22 December 2026.
 
 - **Where.** On the washi paper of the field, empty then, with a blossom sprite beside the chosen row; the ema keeps the title. The texts are EB Garamond stamps in a sheet of 256 × 38 bytes, in the rows of page 0 of the VRAM between the painting and the sprites' attributes, and in the ROM after the palettes.
-- **The menu:** Play and Scores. The row of the sound is written, and hidden by the function `sound` until the ROM has any.
+- **The menu:** Play, Scores, and the sound, on or off.
 - **The question.** Esc in a game asks "Leave the game?" and stops the game; the field is hidden. The blossom starts on "Yes", as on the desktop; Esc, or N, stays. Only the keyboard asks: both buttons of the joystick turn the pair.
 - **The scores.** The ten best of the session, in RAM; a game without points is not kept. A game ends only when the player leaves it, since a season that is over starts another. Saving them to SRAM needs another mapper and is a later step.
 - **The keys.** Up and down, the space bar or Return, Esc; on the joystick in port 1 the first button chooses and the second goes back. An arrow held moves again after 24 frames, then every 10, and stops at the ends; the other keys count once, and a game starts when they are let go.

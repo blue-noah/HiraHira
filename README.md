@@ -113,7 +113,7 @@ uv run amiga/tools/background.py assets/art/backgrounds/garden-spring.jpeg \
 
 ## MSX
 
-The version for HRA!'s MSX2++, with the V9968 VDP, is in `msx/`, with the plan `docs/plans/msx-port.md` and ADR 0038. The game is in Rust, compiled for the Z80 by rust-z80; it can be played, for now in spring only, without sound and without a menu: the arrows move, up, space or X rotate, Z rotates the other way, down or S drop, or the joystick in port 1. A second ROM plays the core's reference game, whose fingerprint must be the Mac's. The proof of concept is a 128 KB MegaROM in C and assembler, on SCREEN 8 with the V9968's extended palette. It shows the spring painting, the blossoms converted from the Amiga's cells, and the falling pair and the petals as sprites of mode 3, and plays a tune on the PSG. On a V9958 it shows a message instead.
+The version for HRA!'s MSX2++, with the V9968 VDP, is in `msx/`, with the plan `docs/plans/msx-port.md` and ADR 0038. The game is in Rust, compiled for the Z80 by rust-z80; it can be played, for now in spring only, with a menu, the best scores of the session, and the music on the OPLL or on the PSG. The arrows move, up, space or X rotate, Z rotates the other way, down or S drop, Esc asks whether to leave, or the joystick in port 1. The V9968 may be built in (98h) or on a cartridge (88h). A second ROM plays the core's reference game, whose fingerprint must be the Mac's. The proof of concept is a 128 KB MegaROM in C and assembler, on SCREEN 8 with the V9968's extended palette. It shows the spring painting, the blossoms converted from the Amiga's cells, and the falling pair and the petals as sprites of mode 3, and plays a tune on the PSG. On a V9958 it shows a message instead.
 
 It needs SDCC (`brew install sdcc`) and buppu3's fork of openMSX, which emulates the V9968. The script builds the fork and makes C-BIOS machines with the V9968; no system ROM of a real MSX is used:
 
@@ -122,6 +122,7 @@ msx/tools/openmsx-v9968.sh ~/openmsx-v9968   # prints OPENMSX=â€¦ OPENMSX_HOME=â
 msx/tools/rust-z80.sh                        # the Rust compiler for the Z80, in ~/.cache/hirahira/rust-z80
 make -C msx play         # the game, in openMSX (MACHINE=C-BIOS_MSX2+_EU_V9968 for 50 Hz)
 make -C msx game-check   # the reference game through its controls: score, field and screen
+make -C msx sound-check  # the notes and the tempo of the music, recorded from openMSX (needs numpy)
 make -C msx core-check   # the ROM in Rust: the fingerprint, and the time of the ticks
 make -C msx poc      # msx/build/hirahira-poc.rom
 make -C msx run      # at 60 Hz (MACHINE=C-BIOS_MSX2+_EU_V9968 for 50 Hz)
