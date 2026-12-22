@@ -94,3 +94,5 @@ cp $stage/bin/rustc $folder/bin/
 rsync -a --delete --exclude /z80 --exclude rustlib/src --exclude rustlib/rustc-src $stage/lib/ $folder/lib/
 print $commit > $folder/commit
 print "rust-z80 $commit is in $folder; $build can be deleted"
+# Every build calls itself by the same version, so Cargo would mix the objects of two of them.
+print "run make -C msx clean before the next make: the old objects do not fit a new compiler"
