@@ -17,7 +17,8 @@
 //! | 11 | the four chords, three [`pitch`]es each |
 //! | 59 | the [`pitch`] of the melody's first [`DEGREES`] degrees |
 //! | 115 | [`CUES`] + 1 u8: the first note of each cue, and the end |
-//! | 130 | the [`NOTES`] notes of the cues at most, [`NOTE`] bytes each |
+//! | 134 | u8 the least wait between two phrases of the ambience, and u8 what is added to it at most, in [`LOOK`] ticks |
+//! | 136 | the [`NOTES`] notes of the cues at most, [`NOTE`] bytes each |
 //!
 //! A **pitch**: u16 for the OPLL, F-number and block, then u16 the PSG's period. An **envelope**:
 //! the PSG's volume, the ticks before it goes down, and those of each step down, 3 dB. A **note**
@@ -39,9 +40,9 @@ pub const SEASON: usize = TAPE + BEATS;
 /// The bytes of a tune.
 pub const TUNE: usize = FIRST_NOTE + NOTES * NOTE;
 /// Where the notes of the cues are in a tune.
-pub const FIRST_NOTE: usize = 115 + CUES + 1;
+pub const FIRST_NOTE: usize = 115 + CUES + 1 + 2;
 /// Where the beats are in a season.
-pub const TAPE: usize = 896;
+pub const TAPE: usize = 1024;
 /// The beats of a season's tape: seven minutes of spring.
 pub const BEATS: usize = 512;
 /// A beat without a note of the melody.
@@ -49,11 +50,15 @@ pub const REST: u8 = 0xFF;
 /// The degrees of the scale that the melodies reach.
 pub const DEGREES: usize = 14;
 /// The cues: the pair turns, it lands, frost falls, the season begins, the eight links of a chain, the
-/// pair shifts, the gust ends the season.
-pub const CUES: usize = 14;
+/// pair shifts, the gust ends the season; then the [`PHRASES`] of the ambience.
+pub const CUES: usize = 14 + PHRASES;
+/// The phrases of a season's ambience: the first that the desktop's would play.
+pub const PHRASES: usize = 4;
+/// The ticks between two looks at the ambience.
+pub const LOOK: u8 = 16;
 /// The bytes of a cue's note, and the notes of all the cues at most: winter's.
 pub const NOTE: usize = 7;
-pub const NOTES: usize = 109;
+pub const NOTES: usize = 126;
 /// In a note's volume: it has the PSG's noise; it has not its tone.
 pub const HISS: u8 = 0x40;
 pub const MUTE: u8 = 0x80;
@@ -145,8 +150,8 @@ const fn instrument(melody: Timbre) -> (u8, u8, u8) {
 /// The volume of the chords on the OPLL.
 const PAD: u8 = 5;
 
-/// The cues of season `season`, in the order of [`CUES`].
-fn cues(season: Sound) -> [Cue; CUES] {
+/// The cues of season `season`, in the order of [`CUES`], but for the ambience's.
+fn cues(season: Sound) -> [Cue; CUES - PHRASES] {
     core::array::from_fn(|at| match at {
         0 => Cue::Turn,
         1 => Cue::Land,
@@ -195,6 +200,63 @@ fn notes(season: Sound, cue: Cue) -> Vec<[u8; NOTE]> {
     played
 }
 
+/// The shortest and the longest wait between two phrases of the ambience, in seconds, as the desktop's.
+const fn waits(season: Sound) -> (f32, f32) {
+    match season {
+        Sound::Spring => (6.0, 14.0),
+        Sound::Summer => (12.0, 24.0),
+        Sound::Autumn => (3.0, 8.0),
+        Sound::Winter => (14.0, 26.0),
+    }
+}
+
+/// The phrases of the ambience, as [`notes`]. The PSG has no slow attack: what swells is struck again and
+/// again, louder and then softer.
+fn phrases(season: Sound) -> Vec<Vec<[u8; NOTE]>> {
+    export::ambience(season, SEED, 600.0, 1.0 / TICKS)
+        .into_iter()
+        .take(PHRASES)
+        .map(|(_, tones)| phrase(&tones))
+        .collect()
+}
+
+fn phrase(tones: &[Tone]) -> Vec<[u8; NOTE]> {
+    /// The ticks between two pulses of a cricket, and how many a trill has.
+    const PULSE: u8 = 3;
+    const PULSES: u8 = 6;
+    /// The ticks between two breaths of a cicada, the volume of each, and the noise's period.
+    const BREATH: u8 = 18;
+    const CICADA: [u8; 15] = [1, 2, 2, 3, 3, 4, 4, 4, 4, 4, 4, 3, 3, 2, 1];
+    const HIGH: u8 = 2;
+    let mut played: Vec<[u8; NOTE]> = Vec::new();
+    for tone in tones {
+        let at = byte(tone.delay * TICKS);
+        match tone.timbre {
+            Timbre::Cricket => played.extend((0..PULSES).map(|pulse| {
+                let mut note = note(tone, at + pulse * PULSE);
+                note[6] = 1;
+                note
+            })),
+            // One at a time: two would share the only noise.
+            Timbre::Cicada if played.is_empty() => {
+                played.extend(
+                    (0_u8..)
+                        .zip(CICADA)
+                        .map(|(breath, volume)| [breath * BREATH, HIGH, 0, 0, 0, volume | HISS | MUTE, 5]),
+                );
+            }
+            Timbre::Cicada => {}
+            Timbre::Wind => played.extend(WIND.map(|(at, volume, period)| {
+                let [fine, coarse] = period.to_le_bytes();
+                // Three times as long as the gust, and far away.
+                [at * 3, fine, coarse, 0, 0, volume.saturating_sub(4).max(1) | HISS | MUTE, 2 * WIND_STEP]
+            })),
+            _ => played.push(note(tone, at)),
+        }
+    }
+    played
+}
+
 /// The bytes of a cue's note, `delay` ticks after the one before.
 fn note(tone: &Tone, delay: u8) -> [u8; NOTE] {
     // The glides end long before a second.
@@ -219,9 +281,9 @@ pub fn tune(season: Sound) -> Vec<u8> {
     bytes.extend(degrees.into_iter().take(DEGREES).flat_map(pitch));
     let mut starts = vec![0];
     let mut played = Vec::new();
-    for cue in cues(season) {
+    for phrase in cues(season).map(|cue| notes(season, cue)).into_iter().chain(phrases(season)) {
         let mut before = None;
-        for mut note in notes(season, cue) {
+        for mut note in phrase {
             // At least a tick between two notes.
             let at = before.map_or(note[0], |before: u8| note[0].max(before + 1));
             note[0] = at - before.unwrap_or(0);
@@ -231,6 +293,8 @@ pub fn tune(season: Sound) -> Vec<u8> {
         starts.push(u8::try_from(played.len() / NOTE).unwrap_or(u8::MAX));
     }
     bytes.extend(starts);
+    let (least, most) = waits(season);
+    bytes.extend([least, most - least].map(|wait| byte(wait * TICKS / f32::from(LOOK))));
     bytes.extend(played);
     bytes
 }
@@ -337,12 +401,27 @@ mod tests {
         assert_eq!((bells(Cue::Gust), bells(Cue::Season(Sound::Winter))), (6, 6));
         let winter = tune(Sound::Winter);
         assert_eq!(bells(Cue::Bloom { chain: 1, cells: 4 }), 6);
-        let starts = &winter[115..130];
+        let starts = &winter[115..=115 + CUES];
         for (&first, &end) in starts.iter().zip(&starts[1..]) {
             for note in first + 1..end {
                 assert_ne!(winter[FIRST_NOTE + usize::from(note) * NOTE], 0, "a tick at least");
             }
         }
+    }
+
+    #[test]
+    fn the_ambience_is_of_the_season() {
+        for season in SEASONS {
+            let phrases = phrases(season);
+            assert_eq!(phrases.len(), PHRASES);
+            let hiss = phrases.iter().flatten().filter(|note| note[5] & HISS != 0).count();
+            assert_eq!(hiss > 0, matches!(season, Sound::Summer | Sound::Winter), "{season:?}");
+            assert!(phrases.iter().flatten().all(|note| note[5] & 15 <= 7), "{season:?} is soft");
+        }
+        let two =
+            export::ambience(Sound::Summer, SEED, 600.0, 0.1).into_iter().find(|(_, tones)| tones.len() == 2);
+        assert_eq!(phrase(&two.unwrap().1).len(), 15, "a cicada at a time");
+        assert_eq!(tune(Sound::Spring)[134..136], [23, 30]);
     }
 
     #[test]

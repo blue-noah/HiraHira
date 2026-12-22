@@ -39,7 +39,7 @@ unsafe extern "C" {
 /// never across two banks.
 const CHUNK: usize = 32;
 /// The bytes of a tune in whole chunks.
-const TUNE_BYTES: usize = 896;
+const TUNE_BYTES: usize = 1024;
 /// A beat without a note of the melody.
 const REST: u8 = 0xFF;
 /// The first of a season's cues for each event, and the last link of a chain with its own.
@@ -50,6 +50,9 @@ const BEGIN: u8 = 3;
 const LAST_LINK: u8 = 8;
 const SHIFT: u8 = 12;
 const GUST: u8 = 13;
+/// The first of the four phrases of the ambience, and the ticks between two looks at it.
+const AMBIENCE: u8 = 14;
+const LOOK: u8 = 16;
 /// In a note's volume: with noise, and without its tone.
 const HISS: u8 = 0x40;
 const MUTE: u8 = 0x80;
@@ -104,9 +107,10 @@ struct Tune {
     pad_psg: Envelope,
     chords: [[Pitch; 3]; 4],
     degrees: [Pitch; 14],
-    cues: [u8; 15],
-    notes: [Note; 109],
-    rest: [u8; 3],
+    cues: [u8; 19],
+    wait: [u8; 2],
+    notes: [Note; 126],
+    rest: [u8; 6],
 }
 
 const _: () = assert!(size_of::<Tune>() == TUNE_BYTES && align_of::<Tune>() == 1);
@@ -146,6 +150,10 @@ struct State {
     voices: [Voice; 3],
     /// The pair has shifted: it is heard when a frame has time left ([`spare`]).
     shifted: Cell<bool>,
+    /// The looks before the next phrase of the ambience, the ticks since the last, and its chance.
+    until_ambience: Cell<u8>,
+    looked: Cell<u8>,
+    random: Cell<u8>,
     /// The PSG's mixer.
     mixer: Cell<u8>,
     /// The channel of the next effect.
@@ -297,6 +305,7 @@ pub fn play_season(index: u8) {
     // the season comes back it is not the same.
     state.beat.set((state.beat.get() + 31) & !31 & (BEATS - 1));
     state.until.set(0);
+    wait_ambience();
     state.first.set(state.end.get());
 }
 
@@ -378,6 +387,11 @@ pub fn frame() {
             }
         }
     }
+    let looked = state.looked.get() + ticks;
+    state.looked.set(looked & (LOOK - 1));
+    if looked >= LOOK {
+        look_around();
+    }
     let mut time = u16::from(ticks) << 8;
     while time >= state.until.get() {
         time -= state.until.get();
@@ -385,6 +399,40 @@ pub fn frame() {
         play_beat();
     }
     state.until.set(state.until.get() - time);
+}
+
+/// The wait before the next phrase of the ambience, as long as the season's.
+#[optimize(size)]
+#[inline(never)]
+fn wait_ambience() {
+    let state = state();
+    let random = state.random.get().wrapping_mul(5).wrapping_add(vdp::frames() | 1);
+    state.random.set(random);
+    let [least, more] = tune().wait;
+    let mut chance = random >> 2;
+    while chance > more {
+        chance -= more;
+    }
+    state.until_ambience.set(least + chance);
+}
+
+/// The ambience, every [`LOOK`] ticks: a phrase, when its time has come and no effect sounds.
+#[optimize(size)]
+#[inline(never)]
+fn look_around() {
+    let state = state();
+    let until = state.until_ambience.get();
+    if until != 0 {
+        state.until_ambience.set(until - 1);
+        return;
+    }
+    let first = if state.opll.get() { 0 } else { 2 };
+    if state.first.get() == state.end.get()
+        && state.voices[first..].iter().all(|voice| voice.volume.get() == 0)
+    {
+        cue(AMBIENCE + (state.random.get() >> 6));
+        wait_ambience();
+    }
 }
 
 /// The frame has time left: what could wait is heard. The pair moves in frames that have much else to

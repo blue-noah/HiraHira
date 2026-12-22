@@ -83,8 +83,8 @@ debug set_bp [symbol _rom_read] {} {
     # The sounds may go on in the next bank, from the start of page 2.
     set offset [expr {([reg HL] - $::sounds_at) % 0x4000}]
     # The living colours are read in the same way, after them.
-    if {[peek [symbol rom_bank]] == $::sounds_bank && $offset < 4 * 1408 && $offset % 1408 == 0} {
-        set season [expr {$offset / 1408}]
+    if {[peek [symbol rom_bank]] == $::sounds_bank && $offset < 4 * 1536 && $offset % 1536 == 0} {
+        set season [expr {$offset / 1536}]
         if {![info exists ::started]} {
             set ::started [machine_info time]
             record start -audioonly [pwd]/build/sound-$::run.wav
