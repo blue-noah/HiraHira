@@ -6,6 +6,8 @@
 #   make game-check plays the reference game through its controls: score and screen must be right;
 #                   and goes through the menu, the question and the scores with the keyboard
 #   make game-check-88  the same with the V9968 on a cartridge, at port 88h, beside a V9958
+#   make sound-check records the music of the four seasons with the OPLL and without it, and compares
+#                   its pitches and its tempo with the desktop's (tools/sound.py, with numpy)
 #   make core       builds build/hirahira-core.rom, in Rust (hirahira-msx): it looks for the V9968 and
 #                   plays the core's reference game
 #   make core-check starts it in openMSX: the fingerprint must be the Mac's, and on a V9958 the ROM
@@ -57,7 +59,8 @@ LDFLAGS := -mz80 --no-std-crt0 --code-loc 0x4010 --data-loc 0xC000
 ROM := $(BUILD)/hirahira-poc.rom
 ASSETS := $(addprefix $(BUILD)/assets/,assets.h assets.rs data.bin expected.png quality.txt)
 
-.PHONY: game game-check game-check-88 play core core-check poc run check clean
+PYTHON ?= python3
+.PHONY: game game-check game-check-88 sound-check play core core-check poc run check clean
 
 # The Rust compiler for the Z80, with its archiver, converter and runtime (tools/rust-z80.sh).
 RUST_Z80 ?= $(HOME)/.cache/hirahira/rust-z80
@@ -67,7 +70,10 @@ FINGERPRINT := 8007f19c
 # Cargo knows what changed: it always runs. Only the crate's object, with the core inside after LTO,
 # is linked: Rust's compiler_builtins stay out, and z80_rt.lib has the arithmetic in assembler.
 # Less inlining than usual saves half a KB of the game and no time is lost.
-# $(1) is the ROM's name, $(2) Cargo's features, $(3) the assembler files, start first.
+# The code is linked from 0x4010 on, in one piece. What goes over the 32 KB of pages 1 and 2 is in the
+# RAM of page 3, up to the variables: start.s copies it there from the ROM's last bank, $(1)-ram.bin.
+# $(1) is the ROM's name, $(2) Cargo's features, $(3) the assembler files, start first, $(4) where the
+# variables start.
 define RUST_ROM
 	@test -x "$(RUST_Z80)/bin/rustc" || { echo "no Rust for the Z80 in $(RUST_Z80): tools/rust-z80.sh"; exit 1; }
 	@mkdir -p $(BUILD)/$(1)
@@ -79,23 +85,25 @@ define RUST_ROM
 		"$(CURDIR)/$(BUILD)/rust-$(1)/z80-unknown-none-elf/release/libhirahira_msx.a"
 	"$(RUST_Z80)/bin/elf2rel" $(BUILD)/$(1)/hirahira_msx-*.o $(BUILD)/$(1)/rust.rel
 	for file in $(3); do $(SDAS) -o $(BUILD)/$(1)/$$file.rel hirahira-msx/src/$$file.s || exit 1; done
-	$(SDCC) $(LDFLAGS) --nostdlib -o $(BUILD)/hirahira-$(1).ihx \
+	$(SDCC) $(LDFLAGS) --data-loc $(4) --nostdlib -o $(BUILD)/hirahira-$(1).ihx \
 		$(foreach file,$(3),$(BUILD)/$(1)/$(file).rel) $(BUILD)/$(1)/rust.rel -L "$(RUST_Z80)/lib/z80" -l z80_rt.lib
 	@size=$$(awk '/^(_CODE|_HOME|_INITIALIZER|_GSINIT|_GSFINAL) /{n = $$5; sub(/\..*/, "", n); t += n} END{print t}' \
 	  $(BUILD)/hirahira-$(1).map); echo "$(BUILD)/hirahira-$(1).rom: $$size bytes of code"; \
-	  if [ $$size -gt 32752 ]; then echo "the code is over the 32 KB of pages 1 and 2" >&2; exit 1; fi
-	makebin -s 0xC000 $(BUILD)/hirahira-$(1).ihx $(BUILD)/hirahira-$(1).bin
-	tail -c 32768 $(BUILD)/hirahira-$(1).bin > $(BUILD)/hirahira-$(1).rom
+	  if [ $$size -gt $$(($(4) - 0x4010)) ]; then echo "the code is over the variables, at $(4)" >&2; exit 1; fi
+	makebin -s 0x10000 $(BUILD)/hirahira-$(1).ihx $(BUILD)/hirahira-$(1).bin
+	tail -c +16385 $(BUILD)/hirahira-$(1).bin | head -c 32768 > $(BUILD)/hirahira-$(1).rom
+	tail -c 16384 $(BUILD)/hirahira-$(1).bin > $(BUILD)/hirahira-$(1)-ram.bin
 endef
 
-# The game: the code's two banks, then the data's, padded to 512 KB.
+# The game: the code's two banks, then the data's, and the code for the RAM in the last of 512 KB.
 GAME_SIZE := 524288
 GAME := $(BUILD)/hirahira-game
 game: $(ASSETS)
-	$(call RUST_ROM,game,,start game)
+	$(call RUST_ROM,game,,start game sound,0xD000)
 	cat $(BUILD)/assets/data.bin >> $(GAME).rom
-	@size=$$(wc -c < $(GAME).rom); if [ $$size -gt $(GAME_SIZE) ]; then echo "the ROM is $$size bytes, over $(GAME_SIZE)" >&2; exit 1; fi; \
+	@size=$$(($$(wc -c < $(GAME).rom) + 16384)); if [ $$size -gt $(GAME_SIZE) ]; then echo "the ROM is $$size bytes, over $(GAME_SIZE)" >&2; exit 1; fi; \
 	  head -c $$(($(GAME_SIZE) - size)) /dev/zero | LC_ALL=C tr '\0' '\377' >> $(GAME).rom
+	cat $(GAME)-ram.bin >> $(GAME).rom
 
 play: game
 	$(OPENMSX) -machine $(MACHINE) -carta $(GAME).rom -romtype ASCII16
@@ -115,8 +123,21 @@ game-check: game
 game-check-88:
 	@$(MAKE) game-check MACHINE="$(MACHINE_88)"
 
+# The second machine is the first without its MSX-MUSIC, in a copy of openMSX's home.
+SOUND_HOME := $(CURDIR)/$(BUILD)/sound-home
+sound-check: game
+	@rm -rf $(SOUND_HOME) $(BUILD)/sound-*.txt $(BUILD)/sound-*.wav && mkdir -p $(SOUND_HOME)
+	@cp -R $(OPENMSX_HOME)/share $(SOUND_HOME)/
+	@sed '/<MSX-MUSIC/,/<\/MSX-MUSIC>/d' "$(OPENMSX_HOME)/share/machines/$(MACHINE).xml" > "$(SOUND_HOME)/share/machines/PSG.xml"
+	@for run in "opll $(MACHINE)" "psg PSG"; do set -- $$run; \
+	  SOUND=$$1 $(SILENT) OPENMSX_HOME=$(SOUND_HOME) $(OPENMSX) -machine $$2 -carta $(GAME).rom -romtype ASCII16 -script tools/sound.tcl & \
+	done; wait
+	@cat $(BUILD)/sound-opll.txt $(BUILD)/sound-psg.txt
+	@$(PYTHON) tools/sound.py $(BUILD)/sound-opll $(BUILD)/assets/score.txt opll
+	@$(PYTHON) tools/sound.py $(BUILD)/sound-psg $(BUILD)/assets/score.txt psg
+
 core:
-	$(call RUST_ROM,core,--features core-check,start)
+	$(call RUST_ROM,core,--features core-check,start,0xC000)
 
 core-check: core
 	@mkdir -p $(BUILD)/shots && rm -f $(BUILD)/core.txt $(BUILD)/refused.txt

@@ -8,7 +8,7 @@
 	.module game
 	.globl	_VDP_PORT		; the V9968's first port (vdp.rs)
 	.area	_DATA
-rom_bank:
+rom_bank::
 	.ds	1
 rom_port:
 	.ds	1

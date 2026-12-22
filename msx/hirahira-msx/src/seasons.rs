@@ -8,7 +8,7 @@
 
 use crate::screen::assets;
 use crate::vdp::{self, Copy, Part};
-use crate::wait_frames;
+use crate::{sound, wait_frames};
 
 /// The blocks of 256 bytes of a page.
 const PAGE_BLOCKS: u16 = 256;
@@ -50,6 +50,10 @@ impl Seasons {
         assets::SPRITES.load(2, 0);
         load_palette(0, 0);
         let mut seasons = Self { season: 0, next: 0, page: 3, loaded: 0 };
+        // Here, not in `turn`: there is no music yet.
+        while seasons.loaded < PAGE_BLOCKS {
+            seasons.prepare();
+        }
         seasons.turn();
         seasons
     }
@@ -76,6 +80,7 @@ impl Seasons {
     fn turn(&mut self) {
         while self.loaded < PAGE_BLOCKS {
             self.prepare();
+            sound::frame();
         }
         self.season = self.next;
         self.next = (self.season + 1) % assets::SEASONS as u8;

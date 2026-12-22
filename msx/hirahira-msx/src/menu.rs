@@ -6,7 +6,7 @@
 
 use crate::controls::{self, BACK, CHOOSE, DOWN, NO, UP, YES};
 use crate::screen::{FIELD_WIDTH, Screen, Text, assets, write_number, write_text};
-use crate::{marks, note, vdp};
+use crate::{marks, note, sound, vdp};
 
 /// The frames an arrow is held before it moves again, and then between a move and the next.
 const FIRST_REPEAT: u8 = 24;
@@ -33,12 +33,6 @@ const BEST: usize = 10;
 #[unsafe(no_mangle)]
 pub static mut BEST_SCORES: [u32; BEST] = [0; BEST];
 
-/// Whether the sound is on, after switching it if `switch`. The ROM has no sound yet: with `None`
-/// the menu does not show its row.
-const fn sound(_switch: bool) -> Option<bool> {
-    None
-}
-
 pub struct Menu {
     /// Grows while the menu waits, so that the player's time makes the seed of the game.
     seed: u32,
@@ -59,24 +53,14 @@ impl Menu {
         loop {
             screen.clear_field();
             screen.title();
-            let mut rows = [assets::PLAY, assets::SCORES, assets::SOUND_ON];
-            let count = match sound(false) {
-                None => 2,
-                Some(on) => {
-                    if !on {
-                        rows[2] = assets::SOUND_OFF;
-                    }
-                    3
-                }
-            };
+            let sound_row = if sound::muted() { assets::SOUND_OFF } else { assets::SOUND_ON };
+            let rows = [assets::PLAY, assets::SCORES, sound_row];
             note(marks::MENU);
-            row = self.choose(screen, &rows[..count], row, 0).0;
+            row = self.choose(screen, &rows, row, 0).0;
             match row {
                 0 => break,
                 1 => self.scores(screen),
-                _ => {
-                    sound(true);
-                }
+                _ => sound::mute(!sound::muted()),
             }
         }
         self.release();
@@ -168,7 +152,8 @@ impl Menu {
         self.held = u8::MAX;
     }
 
-    /// Reads the keys, which leaves the interrupts on, and waits for the next frame.
+    /// Reads the keys, which leaves the interrupts on, waits for the next frame and goes on with the
+    /// music.
     #[inline(never)]
     fn frame(&mut self) -> u8 {
         let keys = controls::menu();
@@ -176,6 +161,7 @@ impl Menu {
         while vdp::frames() == seen {
             self.seed = self.seed.wrapping_add(1);
         }
+        sound::frame();
         keys
     }
 }

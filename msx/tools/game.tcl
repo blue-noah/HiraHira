@@ -5,14 +5,15 @@
 #   with the space bar. The script gives the ROM the seed and, at every tick, the buttons (amiga/rust-core); after the last tick the score, the
 #   pairs, the seasons and the field must be the Mac's, and every cell on the screen be drawn right;
 # - keys: a person's start, with the keys of openMSX's keyboard: the pair must move;
-# - menu: the menu, the scores and back, a game, the question answered "No" and then "Yes", and the
-#   scores again, with the keyboard, also with keys held too long. The pairs fall by the reference
-#   game's buttons until there is a score. Every step must show what it should.
+# - menu: a game, the question answered "No" and then "Yes", the sound off and on, the scores and
+#   back, a game until there is a score, and the scores again, with the keyboard, also with keys
+#   held too long. The pairs fall by the reference game's buttons. Every step must show what it
+#   should.
 #
 # The ROM calls mark(what) (msx/hirahira-msx/src/start.s): 1 when the game starts, 2 when the seed
-# is chosen, 3 and 4 around a tick, 5 and 6 around the work of a frame, 10h to 13h when the menu, the
-# scores and the question show and when the game goes on, EEh after a panic; and pressed(buttons)
-# (game.s) with the buttons of the game in A.
+# is chosen, 3 and 4 around a tick, 5 and 6 around the work of a frame, 7 and 8 around the sounds,
+# 10h to 13h when the menu, the scores and the question show and when the game goes on, EEh after a
+# panic; and pressed(buttons) (game.s) with the buttons of the game in A.
 #
 # Run from msx/, after `make game`. It writes build/shots/game-*.png and build/game-$GAME.txt.
 
@@ -66,6 +67,7 @@ set ::shown {}
 set ::state start
 set ::spans(tick) {}
 set ::spans(frame) {}
+set ::spans(sound) {}
 debug set_bp [symbol _mark] {} {
     switch [reg A] {
         16 {
@@ -85,6 +87,7 @@ debug set_bp [symbol _mark] {} {
         }
         5 {
             set ::frame [machine_info time]
+            set ::sounds 0.0
             set idle [expr {!([debug read "$::vdp status regs" 2] & 1)}]
             # Now and then, and after every change of season, the first time all is drawn
             # and the command engine rests.
@@ -101,6 +104,7 @@ debug set_bp [symbol _mark] {} {
         }
         6 {
             lappend ::spans(frame) [expr {[machine_info time] - $::frame}]
+            lappend ::spans(sound) $::sounds
             if {$::state eq "playing" && $::run eq "reference" && $::ticks >= 20000
                     && ![peek [symbol _UNDRAWN]]} {
                 set ::state done
@@ -108,6 +112,8 @@ debug set_bp [symbol _mark] {} {
                 after time 0.05 finish
             }
         }
+        7 { set ::sound [machine_info time] }
+        8 { set ::sounds [expr {$::sounds + [machine_info time] - $::sound}] }
         238 { set ::state PANIC; after time 0.1 finish }
     }
 }
@@ -185,6 +191,7 @@ proc finish {} {
     puts $file "looked at [expr {$::looks + 1}] times"
     line $file tick
     line $file frame
+    line $file sound
     close $file
     set ::throttle on
     after time 1 { screenshot -raw build/shots/game-$::run.png; exit }
@@ -213,6 +220,9 @@ array set ::keys {space {8 0x01} up {8 0x20} down {8 0x40} left {8 0x10} esc {7 
 proc hold {key} { keymatrixdown {*}$::keys($key) }
 proc let_go {key} { keymatrixup {*}$::keys($key) }
 
+# The volumes of the PSG's three voices.
+proc volumes {} { return [lmap register {8 9 10} { debug read "PSG regs" $register }] }
+
 # The steps of the menu run: the seconds to wait, then what to do.
 set ::steps {
     0   { check "the menu at the start" {menu}; shot title; hold space }
@@ -225,14 +235,18 @@ set ::steps {
     0.2 { let_go esc; hold return }
     0.2 { let_go return }
     0.3 { check "Return on Yes leaves" {menu game question resumed question menu}; hold down }
-    2   { let_go down; hold up }
-    0.1 { let_go up; hold down }
-    0.1 { let_go down; hold return }
+    2   { let_go down; hold return }
     0.2 { let_go return }
-    0.3 { check "down stops at Scores" {menu game question resumed question menu scores}
+    0.3 { check "down stops at the sound, which goes off" {menu game question resumed question menu menu}
+          expect "the sound is off" [volumes] {0 0 0}; shot mute; hold return }
+    0.2 { let_go return }
+    0.3 { check "and on again" {menu game question resumed question menu menu menu}; set ::shown {}; hold up }
+    0.1 { let_go up; hold return }
+    0.2 { let_go return }
+    0.3 { check "Scores" {scores}
           expect "a game without points is not kept" [best] {0 0 0 0 0 0 0 0 0 0}; shot scores-none; hold esc }
     0.2 { let_go esc }
-    0.3 { check "back to the menu" {menu game question resumed question menu scores menu}; hold up }
+    0.3 { check "back to the menu" {scores menu}; hold up }
     0.1 { let_go up; set ::shown {}; hold space }
     0.1 { let_go space }
     0.3 { check "Play again" {game}; set ::random 1 }

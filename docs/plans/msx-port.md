@@ -387,6 +387,15 @@ The paintings are not packed: see phase 6, below.
 
 The proof plays two PSG voices, 0.5 ms a frame in C.
 
+**As built** (`msx/hirahira-msx/src/sound.rs`, `crates/hirahira_assets/src/msx/sounds.rs`):
+
+- The converter composes the music with the desktop's own composer, 512 beats a season, and turns the desktop's cues into notes: 4 KB of data for the four seasons. The ROM only reads them.
+- On the OPLL the chords have an instrument of ours, which rises in two seconds and fades slowly, on two sets of three channels that take turns; the melody has the guitar for the koto (spring and autumn), the flute (summer) and the vibraphone for the celesta (winter).
+- On the PSG alone the first channel has the melody, the second the chord's notes one a beat, the third the effects.
+- The effects are the turn, the landing, the frost, the season's chord and the eight links of a chain. The shift of the pair, the gust, winter's sleigh bells and the ambience are left out.
+- One call a frame from the loop, `sound::frame`: 0.3 ms at 60 Hz, 0.4 at 50 Hz on average, 1.8 at most in 99 frames of 100. A new season's tune takes 8 ms, once. When the search of the groups holds the loop for several frames a note may start late; the tempo makes up for it.
+- `make -C msx sound-check` records both and compares every note and the tempo with the desktop's music.
+
 **The Y8960 is an optional enhancement.** It is HRA!'s sound cartridge, the successor to the Y8950 of MSX-AUDIO (application manual, October 2026). In one cartridge it has:
 
 - two SSGs (YM2149);
@@ -455,7 +464,7 @@ At the comparison, SCREEN 11 took 3.79 ms for a blossom, with two copies (`AND` 
 | 5 (done) | controls: keyboard and joystick, 60 ticks per second, 6 every 5 frames at 50 Hz | the reference game played by its buttons |
 | 6 (done) | the four seasons: paintings with their palettes, the season change, the bloom and its petals; the frames on time | the reference game's 20 seasons in openMSX at 50 and 60 Hz: 0 wrong cells in 42 looks; screenshots of the four seasons |
 | 7 (done) | the V9968 at 88h: the port found at the start, the frame interrupt in H.KEYI | the reference game with the V9968 as a second VDP, 60 and 50 Hz |
-| 8 | music and effects: OPLL and PSG, the PSG fallback, then the Y8960 | recordings from openMSX; the Y8960's parts one by one |
+| 8 (done, but for the Y8960) | music and effects: OPLL and PSG, the PSG fallback; then the Y8960 (#96) | `make -C msx sound-check`: the notes and the tempo of recordings from openMSX, 60 and 50 Hz; the Y8960's parts one by one |
 | 9 (done, but for the SRAM) | menu, question before leaving, best scores of the session (section 12.1) | `make -C msx game-check`: the menu run, with the keyboard, at 60 and 50 Hz |
 | 10 | real hardware: a V9968 cartridge or a MiSTer, from a flash cartridge | |
 
@@ -486,12 +495,19 @@ At the comparison, SCREEN 11 took 3.79 ms for a blossom, with two copies (`AND` 
 
 At 50 Hz 780 of 16 531 frames, 4.7%, are over 1/50 s. The longest frames, but for the changes of season, are those in which a group is found: 30 to 40 ms, against up to 140 before. What is left over 1/60 s is mostly the tick that finds a group and counts its points, and frames with many petals in which something else happens. The median is higher because a quiet frame now loads a part of the next season.
 
+### 12.0. The code over 32 KB
+
+22 December 2026. With the seasons, the menu and the sound the code is 34.9 KB, over the 32 KB of pages 1 and 2.
+
+- **What is done.** The code is linked in one piece from 0x4010. What passes 0xC000 is kept in the ROM's last bank, and `start.s` copies it into the RAM of page 3 at the start. The variables follow, from 0xD000: the limit is 36.8 KB. Nothing in the code knows of it. The ROM is 512 KB.
+- **What was tried.** The whole code compiled for size fits (32,150 bytes), but 37% of the reference game's frames are late, against 9.4% now at 60 Hz; compiling only the functions of every frame for speed did not give the time back.
+
 ### 12.1. The menu
 
 `msx/hirahira-msx/src/menu.rs`, 22 December 2026.
 
 - **Where.** On the washi paper of the field, empty then, with a blossom sprite beside the chosen row; the ema keeps the title. The texts are EB Garamond stamps in a sheet of 256 × 38 bytes, in the rows of page 0 of the VRAM between the painting and the sprites' attributes, and in the ROM after the seasons.
-- **The menu:** Play and Scores. The row of the sound is written, and hidden by the function `sound` until the ROM has any.
+- **The menu:** Play, Scores, and the sound, on or off.
 - **The question.** Esc in a game asks "Leave the game?" and stops the game; the field is hidden. The blossom starts on "Yes", as on the desktop; Esc, or N, stays. Only the keyboard asks: both buttons of the joystick turn the pair.
 - **The scores.** The ten best of the session, in RAM; a game without points is not kept. A game ends only when the player leaves it, since a season that is over starts another. Saving them to SRAM needs another mapper and is a later step.
 - **The keys.** Up and down, the space bar or Return, Esc; on the joystick in port 1 the first button chooses and the second goes back. An arrow held moves again after 24 frames, then every 10, and stops at the ends; the other keys count once, and a game starts when they are let go.

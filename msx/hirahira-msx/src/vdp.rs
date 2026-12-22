@@ -2,9 +2,9 @@
 
 unsafe extern "C" {
     /// `OUT (port), value`.
-    fn port_out(port: u8, value: u8);
+    pub fn port_out(port: u8, value: u8);
     /// `IN (port)`.
-    fn port_in(port: u8) -> u8;
+    pub fn port_in(port: u8) -> u8;
     /// The next [`rom_out`] starts from `bank` of the ROM and writes to `port`. The interrupts stay
     /// off until then.
     fn rom_source(bank: u8, port: u8);

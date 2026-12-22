@@ -67,7 +67,7 @@ fn the_msx_command_writes_the_data_banks_the_header_the_expected_screen_and_the_
     assert_eq!(
         data.len(),
         (4 * SEASONS + 4) * BANK,
-        "then the palettes and the sprites, 48 KB, and the menu"
+        "then the palettes and the sprites, 48 KB, the menu and the sounds"
     );
     let fade = &data[4 * SEASONS * BANK..][..8 * 768];
     let last = &fade[7 * 768..];
@@ -105,6 +105,7 @@ fn the_msx_command_writes_the_data_banks_the_header_the_expected_screen_and_the_
         "SEASON_TILES: u16 = 48;",
         "MENU: Part = Part { bank: 21, address: 32768, length: 9728 };",
         "PLAY: Text = Text { x: 0, y: 212, width: ",
+        "SOUNDS: Part = Part { bank: 21, address: 42496, length: 4096 };",
         "FIELD_X: u16 = 32;",
     ] {
         assert!(constants.contains(line), "{line} is not in assets.rs: {constants}");
@@ -139,7 +140,7 @@ fn missing_or_wrong_inputs_and_unwritable_outputs_are_reported() {
     let output = run(&root, "", "", "file");
     assert!(stderr(&output).contains("file"));
 
-    for blocked in ["data.bin", "assets.h", "assets.rs", "quality.txt", "expected.png"] {
+    for blocked in ["data.bin", "assets.h", "assets.rs", "score.txt", "quality.txt", "expected.png"] {
         let out = format!("blocked-{blocked}");
         std::fs::create_dir_all(root.join(&out).join(blocked)).unwrap();
         let output = run(&root, "", "", &out);

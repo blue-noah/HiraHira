@@ -11,14 +11,15 @@
 //!   of the four [`SEASONS`], four banks: the painting with the kakejiku and the ema, 256 × 212 bytes
 //!   ([`scene`]), then the sheet, 256 × 44 bytes, with the blossoms, the frosted bud, the texts and
 //!   the digits: together a page of the VRAM. Then the palettes of the seasons, each in
-//!   [`FADE_STEPS`] steps from its colours to the paper's, the patterns of their sprites, and the
-//!   menu's texts ([`menu`]), the same in all.
+//!   [`FADE_STEPS`] steps from its colours to the paper's, the patterns of their sprites, the
+//!   menu's texts ([`menu`]) and the sounds ([`sounds`]).
 //!   Nothing is packed: a `MegaROM` has the room, and the Z80 only has to copy;
 //! - `assets.rs`: for the game in Rust, where each thing is and the layout ([`constants`]);
 //! - `assets.h`: for the C code of the proof, spring alone: where each thing is, the layout, the
 //!   palettes, the sprites' patterns ([`header`]);
 //! - `expected.png`: the screen the proof must show without its sprites, to compare with
 //!   openMSX's screenshots;
+//! - `score.txt`: the music's notes, to compare with a recording ([`sounds::score`]);
 //! - `quality.txt`: how far the paintings and the blossoms are from the full colour, in ΔE
 //!   ([`measure`], [`quality`]).
 //!
@@ -33,6 +34,7 @@ pub mod measure;
 pub mod menu;
 pub mod scene;
 pub mod sheet;
+pub mod sounds;
 pub mod sprites;
 
 use std::fmt::Write as _;
@@ -333,7 +335,7 @@ pub fn fades(assets: &Assets) -> Vec<u8> {
 }
 
 /// The data for the ROM: for each season its painting and its sheet, four banks; then the
-/// palettes, the sprites' patterns and the menu's texts; filled up to whole banks.
+/// palettes, the sprites' patterns, the menu's texts and the sounds; filled up to whole banks.
 #[must_use]
 pub fn banks(seasons: &[Assets]) -> Vec<u8> {
     let mut data = Vec::new();
@@ -348,6 +350,7 @@ pub fn banks(seasons: &[Assets]) -> Vec<u8> {
         data.extend_from_slice(&assets.sprites.sheet);
     }
     data.extend(seasons.iter().take(1).flat_map(|assets| &assets.menu.sheet));
+    data.extend(sounds::sounds());
     data.resize(data.len().div_ceil(BANK) * BANK, 0xFF);
     data
 }
@@ -373,6 +376,7 @@ pub fn constants(seasons: &[Assets]) -> String {
         ("FADES", count * page, FADE_BYTES),
         ("SPRITES", first, sprites),
         ("MENU", first + sprites, assets.menu.sheet.len()),
+        ("SOUNDS", first + sprites + assets.menu.sheet.len(), sounds::sounds().len()),
     ] {
         let (bank, address) = place(offset);
         let bank = bank - 1 + GAME_BANK;
@@ -401,6 +405,9 @@ pub fn constants(seasons: &[Assets]) -> String {
         ("START_WIDTH", assets.start.width),
         ("START_HEIGHT", assets.start.height),
         ("FIRST_SET", sprites::FIRST_SET),
+        ("SEASON_SOUNDS", sounds::SEASON),
+        ("TAPE", sounds::TAPE),
+        ("BEATS", sounds::BEATS),
         ("SEASONS", count),
         ("FADE_STEPS", FADE_STEPS),
         ("FROST_TILE", sprites::FROST_TILE),
@@ -509,6 +516,7 @@ pub fn build(paintings: &Path, cells: &Path, out: &Path) -> Result<(), Error> {
     write("data.bin", &banks(&seasons))?;
     write("assets.h", header(&seasons[0]).as_bytes())?;
     write("assets.rs", constants(&seasons).as_bytes())?;
+    write("score.txt", sounds::score().as_bytes())?;
     write("quality.txt", report.as_bytes())?;
     let size = (u32::try_from(WIDTH).unwrap_or(0), u32::try_from(HEIGHT).unwrap_or(0));
     let image = image::RgbImage::from_raw(size.0, size.1, expected(&seasons[0]).concat()).unwrap_or_default();

@@ -4,11 +4,11 @@
 //! while the beam is still above the field, then the ticks are played and the cells that changed
 //! are drawn.
 
-use hirahira_core::{Game, Rules};
+use hirahira_core::{Event, Game, Rules};
 
 use crate::menu::{self, Menu};
 use crate::screen::{Changes, Screen};
-use crate::{controls, marks, note, vdp};
+use crate::{controls, marks, note, sound, vdp};
 
 unsafe extern "C" {
     /// Turns the interrupts on and waits for one.
@@ -28,10 +28,11 @@ pub static mut GAME_SEED: u32 = 0;
 #[unsafe(no_mangle)]
 pub static mut GAME_STATE: [u32; 3] = [0; 3];
 
-/// Waits for `frames` frames to start.
+/// Waits for `frames` frames to start, with the music.
 pub fn wait_frames(frames: u8) {
     for _ in 0..frames {
         next_frame(vdp::frames());
+        sound::frame();
     }
 }
 
@@ -51,6 +52,8 @@ pub fn run() -> ! {
     vdp::screen(fifty);
     let mut screen = Screen::load();
     vdp::show();
+    sound::start(fifty);
+    sound::play_season(0);
     let mut menu = Menu::new();
     loop {
         let seed = announce(menu.play(&mut screen));
@@ -63,6 +66,10 @@ pub fn run() -> ! {
 fn play(screen: &mut Screen, menu: &mut Menu, seed: u32, fifty: bool) -> u32 {
     let mut game = Game::new(Rules::default(), seed).expect("the default rules are valid");
     screen.start();
+    // The menu's music goes on, unless the last game was left in another season.
+    if sound::season() != 0 {
+        sound::play_season(0);
+    }
     note(marks::GAME);
 
     let mut seen = vdp::frames();
@@ -87,6 +94,9 @@ fn play(screen: &mut Screen, menu: &mut Menu, seed: u32, fifty: bool) -> u32 {
         let now = vdp::frames();
         let frames = now.wrapping_sub(seen).min(CATCH_UP);
         seen = now;
+        note(marks::SOUND);
+        sound::frame();
+        note(marks::SOUNDED);
         let mut ticks = frames;
         if fifty {
             fifths += frames;
@@ -102,6 +112,14 @@ fn play(screen: &mut Screen, menu: &mut Menu, seed: u32, fifty: bool) -> u32 {
             let events = game.step(buttons);
             note(marks::TICKED);
             changes.hear(events);
+            if !events.is_empty() {
+                note(marks::SOUND);
+                sound::hear(events);
+                if events.contains(Event::SeasonChanged) {
+                    sound::change_season(game.seasons_passed() as u8 & 3);
+                }
+                note(marks::SOUNDED);
+            }
             changes.look(&game);
         }
         screen.draw(&game, &changes, frames > 1);
