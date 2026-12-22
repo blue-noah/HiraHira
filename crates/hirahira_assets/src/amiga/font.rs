@@ -3,9 +3,9 @@
 //!
 //! The font is the variable EB Garamond, `assets/fonts/EBGaramond-wght.ttf` ([`GARAMOND`]), read
 //! with `skrifa` at the weight that reads best at each size ([`weight`]): semibold up to 14
-//! pixels, medium up to 23, regular from 24. Each letter is filled with [`SAMPLES`] × [`SAMPLES`]
-//! samples per pixel, squeezed by 15/16 like the wide PAL pixels: the coverage is the true one,
-//! up to the rim of the letter ([`Coverage`]). Before the tones, a light vertical filter, 1, 6, 1
+//! pixels, medium up to 23, regular from 24. Each letter is filled with 8 × 8 samples per
+//! pixel, squeezed by 15/16 like the wide PAL pixels: the coverage is the true one, up to the rim
+//! of the letter ([`Coverage::fill_samples`]). Before the tones, a light vertical filter, 1, 6, 1
 //! eighths ([`Coverage::soften`]), spreads the lines one pixel tall, the bar of the H and the
 //! serifs, over the two fields of the interlaced screen, so that they do not flicker. Then each
 //! pixel takes, among so many tones from the ink to the paper, the one whose share of ink is
@@ -29,6 +29,7 @@ use skrifa::outline::{DrawSettings, OutlinePen};
 use skrifa::{FontRef, MetadataProvider};
 
 use super::planar::Sheet;
+use super::raster::{Coverage, Point, Polygon, cubic, quadratic};
 
 /// EB Garamond, variable on the weight from 400 to 800, under the SIL Open Font License
 /// (`assets/fonts/EBGaramond-wght-OFL.txt`). Only the asset tool carries it, not the game.
@@ -43,18 +44,10 @@ pub const COLUMNS: u16 = 16;
 pub const ROWS: u16 = 6;
 /// PAL pixels are wide: the letters are squeezed by 15/16.
 pub const SQUEEZE: f32 = 15.0 / 16.0;
-/// The samples per side of a pixel.
-pub const SAMPLES: u16 = 8;
 /// The tones of the screen's text: full ink, ink at 2/3 and the paper (colours 0–2).
 pub const SCREEN_TONES: u8 = 3;
-/// The vertical filter against the flicker of the interlaced screen: the row above, the pixel and
-/// the row below.
-pub const SOFTEN: [f32; 3] = [1.0 / 8.0, 6.0 / 8.0, 1.0 / 8.0];
 /// The margin before the pen, in pixels: room for the letters that start left of it.
 const PAD: u16 = 3;
-/// The segments a curve of the outline is broken into.
-const CURVE_STEPS: u16 = 8;
-
 /// The weight that reads at an em of `size` pixels: semibold (600) up to 14 pixels, medium (500)
 /// up to 23, regular (400) from 24. The regular's hairlines vanish in a small letter.
 #[must_use]
@@ -91,48 +84,6 @@ impl Style {
         #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "small sizes")]
         let (height, baseline) = ((em * 1.3).ceil() as u16, (em * 0.95).round() as u16);
         ((self.size + self.size / 3 + PAD, height), (PAD, baseline))
-    }
-}
-
-/// The coverage of the ink, from 0 to 1, row by row.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Coverage {
-    /// The width, in pixels.
-    pub width: usize,
-    /// The height, in pixels.
-    pub height: usize,
-    /// The coverage of each pixel.
-    pub values: Vec<f32>,
-}
-
-impl Coverage {
-    /// An empty area.
-    #[must_use]
-    pub fn new(width: usize, height: usize) -> Self {
-        Self { width, height, values: vec![0.0; width * height] }
-    }
-
-    /// The light vertical filter, [`SOFTEN`]: a line one pixel tall reaches the rows above and
-    /// below it, and no longer shows in only one of the two fields.
-    #[must_use]
-    pub fn soften(&self) -> Self {
-        let at = |x: usize, y: Option<usize>| {
-            y.filter(|&y| y < self.height).map_or(0.0, |y| self.values[y * self.width + x])
-        };
-        let mut values = Vec::with_capacity(self.values.len());
-        for y in 0..self.height {
-            for x in 0..self.width {
-                let column = [at(x, y.checked_sub(1)), at(x, Some(y)), at(x, Some(y + 1))];
-                values.push(column.iter().zip(SOFTEN).map(|(value, weight)| value * weight).sum());
-            }
-        }
-        Self { values, ..*self }
-    }
-
-    /// The tone of each pixel among `tones` ([`tone`]).
-    #[must_use]
-    pub fn tones(&self, tones: u8) -> Vec<Option<u8>> {
-        self.values.iter().map(|&value| tone(value, tones)).collect()
     }
 }
 
@@ -210,117 +161,64 @@ impl<'a> Font<'a> {
     /// share of the samples of each pixel that fall inside it. Where letters overlap the coverage
     /// passes 1: [`Coverage`]s made only of this are clamped by the callers.
     pub fn fill(&self, character: char, pen: [f32; 2], coverage: &mut Coverage) {
-        let mut edges = Edges { place: (pen, self.scale), ..Edges::default() };
+        let mut contours = Contours { place: (pen, self.scale), polygons: Vec::new() };
         if let Some((font, location)) = &self.face
             && let Some(glyph) = font.charmap().map(character)
             && let Some(outline) = font.outline_glyphs().get(glyph)
         {
-            let _ = outline.draw(DrawSettings::unhinted(Size::unscaled(), location), &mut edges);
+            let _ = outline.draw(DrawSettings::unhinted(Size::unscaled(), location), &mut contours);
         }
-        edges.fill(coverage);
+        coverage.fill_samples(&contours.polygons);
     }
 }
 
-/// The outline of a letter as straight edges, in pixels with y downwards.
+/// The outline of a letter as polygons, in pixels with y downwards.
 #[derive(Clone, Debug, Default)]
-struct Edges {
+struct Contours {
     /// The pen, and the pixels per font unit.
     place: ([f32; 2], [f32; 2]),
-    start: [f32; 2],
-    last: [f32; 2],
-    segments: Vec<[[f32; 2]; 2]>,
+    polygons: Vec<Polygon>,
 }
 
-impl Edges {
-    fn point(&self, x: f32, y: f32) -> [f32; 2] {
+impl Contours {
+    fn point(&self, x: f32, y: f32) -> Point {
         let ([pen_x, pen_y], [across, down]) = self.place;
-        [pen_x + x * across, pen_y - y * down]
+        (pen_x + x * across, pen_y - y * down)
     }
 
-    fn to(&mut self, point: [f32; 2]) {
-        self.segments.push([self.last, point]);
-        self.last = point;
-    }
-
-    /// The curve from the last point, as `curve` gives it from 0 to 1, broken into [`CURVE_STEPS`]
-    /// straight segments.
-    fn curve(&mut self, curve: impl Fn(f32) -> [f32; 2]) {
-        for step in 1..=CURVE_STEPS {
-            self.to(curve(f32::from(step) / f32::from(CURVE_STEPS)));
-        }
-    }
-
-    /// Adds the share of the samples inside the outline, by the non-zero rule, to `coverage`.
-    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "inside the area")]
-    fn fill(&self, coverage: &mut Coverage) {
-        let samples = f32::from(SAMPLES);
-        let share = 1.0 / (samples * samples);
-        let columns = coverage.width * usize::from(SAMPLES);
-        let mut crossings: Vec<(f32, i32)> = Vec::new();
-        for row in 0..coverage.height * usize::from(SAMPLES) {
-            #[allow(clippy::cast_precision_loss, reason = "small areas")]
-            let y = (row as f32 + 0.5) / samples;
-            crossings.clear();
-            for &[[x0, y0], [x1, y1]] in &self.segments {
-                if (y0 <= y && y < y1) || (y1 <= y && y < y0) {
-                    crossings.push((x0 + (y - y0) * (x1 - x0) / (y1 - y0), if y1 > y0 { 1 } else { -1 }));
-                }
-            }
-            crossings.sort_by(|first, second| first.0.total_cmp(&second.0));
-            let mut winding = 0;
-            for pair in crossings.windows(2) {
-                winding += pair[0].1;
-                if winding == 0 {
-                    continue;
-                }
-                // The sample columns whose centres fall between the two crossings.
-                let column = |x: f32| ((x * samples - 0.5).ceil().max(0.0) as usize).min(columns);
-                for sample in column(pair[0].0)..column(pair[1].0) {
-                    let pixel = (row / usize::from(SAMPLES)) * coverage.width + sample / usize::from(SAMPLES);
-                    coverage.values[pixel] += share;
-                }
-            }
+    /// Adds to the contour in progress the points `next` gives from its last one.
+    fn extend<Points: Iterator<Item = Point>>(&mut self, next: impl FnOnce(Point) -> Points) {
+        if let Some(contour) = self.polygons.last_mut()
+            && let Some(&last) = contour.last()
+        {
+            contour.extend(next(last));
         }
     }
 }
 
-impl OutlinePen for Edges {
+impl OutlinePen for Contours {
     fn move_to(&mut self, x: f32, y: f32) {
-        self.start = self.point(x, y);
-        self.last = self.start;
+        let start = self.point(x, y);
+        self.polygons.push(vec![start]);
     }
 
     fn line_to(&mut self, x: f32, y: f32) {
-        let point = self.point(x, y);
-        self.to(point);
+        let end = self.point(x, y);
+        self.extend(|_| core::iter::once(end));
     }
 
     fn quad_to(&mut self, x1: f32, y1: f32, x: f32, y: f32) {
-        let (from, control, end) = (self.last, self.point(x1, y1), self.point(x, y));
-        self.curve(|t| {
-            let u = 1.0 - t;
-            core::array::from_fn(|axis| u * u * from[axis] + 2.0 * u * t * control[axis] + t * t * end[axis])
-        });
+        let (control, end) = (self.point(x1, y1), self.point(x, y));
+        self.extend(|last| quadratic(last, control, end));
     }
 
     fn curve_to(&mut self, x1: f32, y1: f32, x2: f32, y2: f32, x: f32, y: f32) {
-        let (from, first, second, end) =
-            (self.last, self.point(x1, y1), self.point(x2, y2), self.point(x, y));
-        self.curve(|t| {
-            let u = 1.0 - t;
-            core::array::from_fn(|axis| {
-                u * u * u * from[axis]
-                    + 3.0 * u * u * t * first[axis]
-                    + 3.0 * u * t * t * second[axis]
-                    + t * t * t * end[axis]
-            })
-        });
+        let (first, second, end) = (self.point(x1, y1), self.point(x2, y2), self.point(x, y));
+        self.extend(|last| cubic(last, first, second, end));
     }
 
-    fn close(&mut self) {
-        let start = self.start;
-        self.to(start);
-    }
+    /// Nothing to add: a [`Polygon`] is closed.
+    fn close(&mut self) {}
 }
 
 /// A line of text in so many tones.
@@ -371,7 +269,7 @@ pub fn render_text(text: &str, size: u16, weight: u16, tones: u8) -> Text {
         height: coverage.height,
         origin: usize::from(origin),
         baseline: usize::from(baseline),
-        pixels: coverage.soften().tones(tones),
+        pixels: coverage.soften().values.iter().map(|&value| tone(value, tones)).collect(),
     }
 }
 
@@ -421,8 +319,8 @@ pub fn glyphs(font: &Font) -> Glyphs {
 #[must_use]
 pub fn sheet(glyphs: &Glyphs, tones: u8) -> Sheet {
     let mut sheet = Sheet::new(glyphs.cell, (COLUMNS, ROWS));
-    for (at, tone) in glyphs.coverage.soften().tones(tones).into_iter().enumerate() {
-        if let Some(tone) = tone {
+    for (at, &value) in glyphs.coverage.soften().values.iter().enumerate() {
+        if let Some(tone) = tone(value, tones) {
             sheet.pixels[at] = tone;
             sheet.mask[at] = true;
         }
@@ -434,6 +332,7 @@ pub fn sheet(glyphs: &Glyphs, tones: u8) -> Sheet {
 mod tests {
     use super::*;
     use crate::amiga::palette::{SCREEN_INK, SCREEN_INK_LIGHT, SCREEN_PAPER};
+    use crate::amiga::raster::STEPS;
 
     /// The pixels of `text` drawn in `tone`, or in any tone.
     fn count(text: &Text, tone: Option<u8>) -> usize {
@@ -469,57 +368,23 @@ mod tests {
     }
 
     #[test]
-    fn the_filter_spreads_a_line_one_pixel_tall_over_both_fields() {
-        let mut bar = Coverage::new(2, 4);
-        bar.values[2] = 1.0;
-        bar.values[3] = 1.0;
-        let soft = bar.soften();
-        assert_eq!(soft.values, [0.125, 0.125, 0.75, 0.75, 0.125, 0.125, 0.0, 0.0]);
-        assert_eq!(
-            soft.tones(SCREEN_TONES)[..4],
-            [None, None, Some(SCREEN_INK_LIGHT), Some(SCREEN_INK_LIGHT)]
-        );
-        let mut edge = Coverage::new(1, 1);
-        edge.values[0] = 1.0;
-        assert_eq!(edge.soften().values, [0.75]);
-    }
-
-    #[test]
-    fn a_square_is_covered_exactly_and_a_half_pixel_by_half() {
-        let mut edges = Edges::default();
-        edges.move_to(1.0, 1.0);
-        for (x, y) in [(3.0, 1.0), (3.0, 2.5), (1.0, 2.5)] {
-            edges.line_to(x, y);
-        }
-        edges.close();
-        let mut coverage = Coverage::new(4, 3);
-        edges.fill(&mut coverage);
-        // In pixels y goes down from the pen: the square covers rows -2.5..-1, outside but for
-        // nothing; turn it around the baseline instead.
-        assert!(coverage.values.iter().all(|&value| value == 0.0));
-        let mut edges = Edges { place: ([0.0, 3.0], [1.0, 1.0]), ..Edges::default() };
-        edges.move_to(1.0, 0.5);
-        for (x, y) in [(3.0, 0.5), (3.0, 2.0), (1.0, 2.0)] {
-            edges.line_to(x, y);
-        }
-        edges.close();
-        edges.fill(&mut coverage);
-        assert_eq!(coverage.values, [0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 0.0, 0.0, 0.5, 0.5, 0.0]);
-    }
-
-    #[test]
-    fn curves_are_broken_into_segments_on_the_curve() {
-        let mut edges = Edges { place: ([0.0, 0.0], [1.0, 1.0]), ..Edges::default() };
-        edges.move_to(0.0, 0.0);
-        edges.quad_to(1.0, 2.0, 2.0, 0.0);
-        edges.curve_to(3.0, 3.0, 4.0, -3.0, 5.0, 0.0);
-        assert_eq!(edges.segments.len(), 2 * usize::from(CURVE_STEPS));
-        let near = |[x, y]: [f32; 2], [u, v]: [f32; 2]| (x - u).abs() < 1e-6 && (y - v).abs() < 1e-6;
-        assert!(
-            near(edges.segments[usize::from(CURVE_STEPS) / 2 - 1][1], [1.0, -1.0]),
-            "the top of the arch"
-        );
-        assert!(near(edges.last, [5.0, 0.0]));
+    fn the_pen_draws_closed_polygons_upwards_from_the_baseline() {
+        let mut contours = Contours { place: ([1.0, 9.0], [1.0, 2.0]), polygons: Vec::new() };
+        contours.line_to(1.0, 1.0);
+        assert!(contours.polygons.is_empty(), "nothing before the first point");
+        contours.move_to(0.0, 0.0);
+        contours.line_to(2.0, 0.0);
+        contours.quad_to(2.0, 1.0, 2.0, 2.0);
+        contours.curve_to(1.0, 2.0, 1.0, 2.0, 0.0, 2.0);
+        contours.close();
+        contours.move_to(4.0, 1.0);
+        assert_eq!(contours.polygons.len(), 2);
+        let (first, second) = (&contours.polygons[0], &contours.polygons[1]);
+        let steps = usize::from(STEPS);
+        assert_eq!(first.len(), 2 + 2 * steps);
+        assert_eq!((first[0], first[1]), ((1.0, 9.0), (3.0, 9.0)));
+        assert_eq!((first[1 + steps], first[1 + 2 * steps]), ((3.0, 5.0), (1.0, 5.0)));
+        assert_eq!(second.as_slice(), [(5.0, 7.0)]);
     }
 
     #[test]

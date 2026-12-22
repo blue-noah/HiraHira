@@ -31,7 +31,7 @@
 //!   the game reads;
 //! - `loader.hhl`: the pictures, the shapes and the ensō of the loader, Hana-fubuki ([`loader`]),
 //!   with the Latin text drawn by the fonts' rasteriser ([`font`]) and the Japanese from the
-//!   outlines of `assets/fonts/loader-glyphs.txt` ([`outline`]);
+//!   outlines of `assets/fonts/loader-glyphs.txt` ([`outline`]), both filled by [`raster`];
 //! - `digits.hhs` and `.metrics`: the brushed score digits ([`digits`]);
 //! - `question.hhq`: the card of the question before quitting, written in EB Garamond filled from
 //!   the variable font ([`question`], [`font`]);
@@ -58,6 +58,7 @@ pub mod palette;
 pub mod planar;
 pub mod quantize;
 pub mod question;
+pub mod raster;
 pub mod resample;
 pub mod service;
 pub mod sounds;

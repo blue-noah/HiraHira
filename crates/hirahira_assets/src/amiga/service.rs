@@ -111,8 +111,8 @@ pub struct Coverage {
 }
 
 /// The coverage of `text` at `size` pixels per em, the pen at 0 on the baseline, without kerning,
-/// filtered vertically ([`font::line`], [`font::Coverage::soften`]). Characters the font does not
-/// have are skipped.
+/// filtered vertically ([`font::line`], [`raster::Coverage::soften`](super::raster::Coverage::soften)).
+/// Characters the font does not have are skipped.
 #[must_use]
 pub fn coverage(text: &str, size: u8) -> Coverage {
     let font = Font::garamond(Style::new(u16::from(size)));
