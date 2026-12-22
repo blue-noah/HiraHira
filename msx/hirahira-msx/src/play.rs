@@ -3,8 +3,9 @@
 //! The BIOS's interrupt counts the frames. After each one the sprites are moved first, while the
 //! beam is still above the field, then the ticks are played and the cells that changed are drawn.
 
-use hirahira_core::{Buttons, Game, Rules};
+use hirahira_core::{Game, Rules};
 
+use crate::menu::{self, Menu};
 use crate::screen::{Changes, Screen};
 use crate::{controls, marks, note, vdp};
 
@@ -28,19 +29,30 @@ pub static mut GAME_SEED: u32 = 0;
 #[unsafe(no_mangle)]
 pub static mut GAME_STATE: [u32; 3] = [0; 3];
 
-fn jiffy() -> u8 {
+/// The frames counted by the BIOS, while the interrupts are on.
+pub fn jiffy() -> u8 {
     // SAFETY: a variable of the BIOS.
     unsafe { JIFFY.read_volatile() }
 }
 
-/// Plays for ever: a season that ends starts another.
+/// The menu, a game, and the menu again, for ever.
 pub fn run() -> ! {
     // SAFETY: the BIOS is in page 0.
     let fifty = unsafe { MSX_ID.read_volatile() } & 0x80 != 0;
     vdp::screen(fifty);
     let mut screen = Screen::load();
     vdp::show();
-    let mut game = Game::new(Rules::default(), wait_for_start()).expect("the default rules are valid");
+    let mut menu = Menu::new();
+    loop {
+        let seed = announce(menu.play(&mut screen));
+        menu::keep(play(&mut screen, &mut menu, seed, fifty));
+    }
+}
+
+/// Plays a game until the player leaves it, and gives its score. It has no other end: a season that
+/// is over starts another.
+fn play(screen: &mut Screen, menu: &mut Menu, seed: u32, fifty: bool) -> u32 {
+    let mut game = Game::new(Rules::default(), seed).expect("the default rules are valid");
     screen.start(&game);
     note(marks::GAME);
 
@@ -51,6 +63,17 @@ pub fn run() -> ! {
         while jiffy() == seen {
             // SAFETY: the BIOS serves the interrupt.
             unsafe { halt() };
+        }
+        if controls::escape() {
+            if menu.leaves(screen) {
+                return game.score();
+            }
+            screen.follow_pair(&game);
+            screen.start(&game);
+            note(marks::RESUMED);
+            // The time of the question does not count.
+            seen = jiffy();
+            continue;
         }
         note(marks::DRAW);
         screen.move_pair();
@@ -90,17 +113,9 @@ pub fn run() -> ! {
     }
 }
 
-/// Waits for a button that rotates, and makes the seed from the time it took.
-fn wait_for_start() -> u32 {
-    let mut seed = 1_u32;
-    loop {
-        seed = seed.wrapping_add(1);
-        let buttons = controls::buttons();
-        if buttons.contains(Buttons::ROTATE_CLOCKWISE) {
-            break;
-        }
-    }
-    // SAFETY: written only here; read back because openMSX's script may have changed it.
+/// Shows `seed` to openMSX's script, which may change it.
+fn announce(seed: u32) -> u32 {
+    // SAFETY: used only here and by openMSX.
     unsafe {
         let place = core::ptr::addr_of_mut!(GAME_SEED);
         place.write_volatile(seed);

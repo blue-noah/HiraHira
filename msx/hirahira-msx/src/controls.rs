@@ -54,3 +54,42 @@ pub fn buttons() -> Buttons {
     // SAFETY: a routine that only returns.
     Buttons::from_bits(unsafe { pressed(bits) })
 }
+
+/// The keys of the menus.
+pub const UP: u8 = 1;
+pub const DOWN: u8 = 2;
+pub const CHOOSE: u8 = 4;
+pub const BACK: u8 = 8;
+pub const YES: u8 = 16;
+pub const NO: u8 = 32;
+
+/// The rows of the matrix that count in the menus, up to the last key that does.
+const MENU_KEYS: [(u8, &[u8]); 4] = [
+    // K, L, M, N
+    (4, &[0, 0, 0, NO]),
+    // S, T, U, V, W, X, Y
+    (5, &[0, 0, 0, 0, 0, 0, YES]),
+    // F4, F5, Esc, Tab, Stop, BS, Select, Return
+    (7, &[0, 0, BACK, 0, 0, 0, 0, CHOOSE]),
+    // Space, Home, Ins, Del, left, up, down
+    (8, &[CHOOSE, 0, 0, 0, 0, UP, DOWN]),
+];
+/// What the joystick does in the menus.
+const MENU_JOYSTICK: [u8; 6] = [UP, DOWN, 0, 0, CHOOSE, BACK];
+
+/// The keys of the menus held down now. The interrupts are on when it returns.
+pub fn menu() -> u8 {
+    // SAFETY: routines that read the keyboard and the PSG.
+    let mut keys = actions(unsafe { joystick() }, &MENU_JOYSTICK);
+    for (row, meanings) in &MENU_KEYS {
+        // SAFETY: as above.
+        keys |= actions(unsafe { key_row(*row) }, meanings);
+    }
+    keys
+}
+
+/// Whether Esc is held down, which in a game asks to leave it.
+pub fn escape() -> bool {
+    // SAFETY: a routine that reads the keyboard.
+    unsafe { key_row(7) & 4 == 0 }
+}
