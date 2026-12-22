@@ -479,12 +479,12 @@ At the comparison, SCREEN 11 took 3.79 ms for a blossom, with two copies (`AND` 
 
 | | before | after |
 | --- | --- | --- |
-| frames over 1/60 s | 3796 of 17 441, 22% | 669 of 19 837, 3.4% |
+| frames over 1/60 s | 3796 of 17 441, 22% | 706 of 19 833, 3.6% |
 | a frame, mean / median | 11.6 / 6.5 ms | 11.5 / 10.5 ms |
-| ticks over 1/60 s | 543 of 20 003 | 33 of 20 003 |
-| the longest tick | 102 ms | 42 ms |
+| ticks over 1/60 s | 543 of 20 003 | 34 of 20 003 |
+| the longest tick | 102 ms | 41 ms |
 
-At 50 Hz 767 of 16 536 frames, 4.6%, are over 1/50 s. The longest frames, but for the changes of season, are those in which a group is found: 30 to 40 ms, against up to 140 before. What is left over 1/60 s is mostly the tick that finds a group and counts its points, and frames with many petals in which something else happens. The median is higher because a quiet frame now loads a part of the next season.
+At 50 Hz 780 of 16 531 frames, 4.7%, are over 1/50 s. The longest frames, but for the changes of season, are those in which a group is found: 30 to 40 ms, against up to 140 before. What is left over 1/60 s is mostly the tick that finds a group and counts its points, and frames with many petals in which something else happens. The median is higher because a quiet frame now loads a part of the next season.
 
 ### 12.1. The menu
 

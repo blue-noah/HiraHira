@@ -244,16 +244,18 @@ impl Groups {
         }
     }
 
-    /// The root of the group of a cell: every step goes back, so it ends.
+    /// The root of the group of a cell.
     fn root(&self, index: usize) -> u8 {
-        let mut root = index;
-        loop {
-            let parent = self.parents[root];
-            if usize::from(parent) == root {
-                return parent;
+        let mut root = self.parents[index];
+        // Every step goes back, so there are fewer of them than cells.
+        for _ in 0..VISIBLE_CELLS {
+            let parent = self.parents[usize::from(root)];
+            if parent == root {
+                break;
             }
-            root = usize::from(parent);
+            root = parent;
         }
+        root
     }
 
     /// Joins the groups of two cells, if they are not the same: the first of the two roots stays.
@@ -444,11 +446,14 @@ pub(crate) mod tests {
     fn the_search_in_parts_finds_what_it_finds_at_once() {
         let board = board(&["#.....", "aab#..", "abb#b.", "abbccc"]);
         let whole = board.find_clears(4);
-        for parts in 0..8 {
+        for parts in 0..8_u8 {
             let mut search = Search::default();
             for _ in 0..parts {
                 search.advance(&board);
             }
+            // The first part only sees that the field is at rest, then come three rows at a time.
+            let rows = |parts: u8| Stage::Rows((parts * 3).min(VISIBLE_ROWS));
+            assert_eq!(search.stage, parts.checked_sub(1).map_or(Stage::Start, rows));
             assert_eq!(search.at_rest(), parts > 0);
             assert_eq!(search.finish(&board, 4), whole, "in {parts} parts");
         }
