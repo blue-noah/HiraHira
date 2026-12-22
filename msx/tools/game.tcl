@@ -49,6 +49,8 @@ proc next_buttons {} {
 
 set ::ticks 0
 set ::begun 0
+set ::look 0
+set ::field_wrong {}
 set ::started 0
 # What has been on the screen, in order.
 set ::shown {}
@@ -72,7 +74,11 @@ debug set_bp [symbol _mark] {} {
             incr ::ticks
             lappend ::spans(tick) [expr {[machine_info time] - $::tick}]
         }
-        5 { set ::frame [machine_info time] }
+        5 {
+            set ::frame [machine_info time]
+            # Between two frames the field must be whole, once the command engine has ended.
+            if {$::look && !([debug read "VDP status regs" 2] & 1)} { lappend ::field_wrong [wrong_cells] }
+        }
         6 {
             lappend ::spans(frame) [expr {[machine_info time] - $::frame}]
             if {$::state eq "playing" && $::run eq "reference" && $::ticks >= 20000} {
@@ -201,12 +207,14 @@ set ::steps {
     0.3 { check "Play again" {game}; set ::random 1 }
     score { set ::random 0; hold esc }
     0.2 { let_go esc; set ::before [list $::ticks [stored]] }
-    3   { check "Esc asks" {game question}; expect "the game waits" [list $::ticks [stored]] $::before; shot leave; hold down }
+    3   { check "Esc asks" {game question}; expect "the game waits" [list $::ticks [stored]] $::before; shot leave; set ::look 1; hold down }
     0.1 { let_go down; hold space }
     0.1 { let_go space }
     0.5 { check "No goes on" {game question resumed}
           expect "the game goes on" [expr {$::ticks > [lindex $::before 0]}] 1
-          expect "the field is back" [wrong_cells] 0; shot resumed; hold esc }
+          set ::look 0
+          expect "the field is back in many frames" [expr {[llength $::field_wrong] > 10}] 1
+          expect "the field is back" [lsort -unique $::field_wrong] 0; shot resumed; hold esc }
     0.2 { let_go esc; set ::left [lindex [stored] 0] }
     0.3 { hold space }
     0.1 { let_go space }
