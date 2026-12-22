@@ -1,8 +1,6 @@
 //! Small text helpers: escaping, templates, fingerprints and the ways the catalogue's words are
 //! written on the page.
 
-use std::fmt::Write as _;
-
 /// The text, safe inside an element or a quoted attribute.
 #[must_use]
 pub fn escape(text: &str) -> String {
@@ -68,23 +66,6 @@ pub fn capitalised(word: &str) -> String {
     characters.next().map(|first| first.to_uppercase().chain(characters).collect()).unwrap_or_default()
 }
 
-/// The name as a file name: lower case, without accents, words joined by hyphens. "Ryū no tama"
-/// becomes "ryu-no-tama".
-#[must_use]
-pub fn slug(name: &str) -> String {
-    name.chars()
-        .map(|character| match character {
-            'ā' | 'Ā' => 'a',
-            'ē' | 'Ē' => 'e',
-            'ī' | 'Ī' => 'i',
-            'ō' | 'Ō' => 'o',
-            'ū' | 'Ū' => 'u',
-            ' ' => '-',
-            other => other.to_ascii_lowercase(),
-        })
-        .collect()
-}
-
 /// A botanical name in italics, except the ranks, the hybrid signs, the cultivar names in quotes and
 /// the cultivar groups in brackets: "Narcissus tazetta var. chinensis" becomes `<i>Narcissus
 /// tazetta</i> var. <i>chinensis</i>`, and "Brassica oleracea (Acephala Group)" becomes
@@ -127,17 +108,6 @@ pub fn words(number: u16) -> String {
         "twelve",
     ];
     WORDS.get(usize::from(number)).map_or_else(|| number.to_string(), |word| (*word).to_owned())
-}
-
-/// A number with at most three decimals and no trailing zeros: the coordinates of the SVGs. A
-/// negative zero is written as zero.
-#[must_use]
-pub fn decimal(value: f64) -> String {
-    let rounded = (value * 1000.0).round() / 1000.0;
-    let mut out = String::new();
-    let _ = write!(out, "{:.3}", if rounded == 0.0 { 0.0 } else { rounded });
-    let trimmed = out.trim_end_matches('0').trim_end_matches('.');
-    trimmed.to_owned()
 }
 
 #[cfg(test)]
@@ -184,13 +154,10 @@ mod tests {
     }
 
     #[test]
-    fn names_are_capitalised_and_turned_into_file_names() {
+    fn names_are_capitalised() {
         assert_eq!(capitalised("rengyō"), "Rengyō");
         assert_eq!(capitalised("ōbai"), "Ōbai");
         assert_eq!(capitalised(""), "");
-        assert_eq!(slug("ryū no tama"), "ryu-no-tama");
-        assert_eq!(slug("Hanashōbu"), "hanashobu");
-        assert_eq!(slug("Āē Ī"), "ae-i");
     }
 
     #[test]
@@ -222,13 +189,5 @@ mod tests {
         assert_eq!(words(6), "six");
         assert_eq!(words(12), "twelve");
         assert_eq!(words(13), "13");
-    }
-
-    #[test]
-    fn decimals_are_short_and_never_negative_zero() {
-        assert_eq!(decimal(1.0), "1");
-        assert_eq!(decimal(-0.0001), "0");
-        assert_eq!(decimal(0.12345), "0.123");
-        assert_eq!(decimal(-2.5), "-2.5");
     }
 }

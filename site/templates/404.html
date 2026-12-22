@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>An empty pond: page not found · HiraHira</title>
+  <meta name="description" content="This page is not here. Only a koi, circling an empty pond.">
+  <meta name="robots" content="noindex, follow">
+  <meta name="theme-color" content="#f4efe6">
+  <link rel="icon" href="/favicon.ico" sizes="32x32">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+  <link rel="manifest" href="/site.webmanifest">
+{% include "view-transition.html" %}
+  <style>
+{{ <styles names={["tokens", "site", "404"]}/> }}
+  </style>
+</head>
+<body>
+
+{% include "header.html" %}
+
+<main id="main" tabindex="-1">
+  <section class="lost">
+    <div class="wrap">
+      <svg class="empty-pond" viewBox="0 0 200 200" role="img" aria-label="A koi circling alone in an empty pond, by a lily pad.">
+        <circle class="water" cx="100" cy="100" r="96"/>
+        <circle class="ripple" cx="100" cy="100" r="60"/>
+        <circle class="ripple" cx="100" cy="100" r="78"/>
+        <g class="pad" transform="translate(138 140) rotate(-30)">
+          <path d="M0 0L22 -6A23 23 0 1 0 22 6Z"/>
+          <path class="vein" d="M0 0L-20 -10M0 0L-22 4M0 0L-8 20M0 0L10 20M0 0L-10 -20M0 0L8 -21"/>
+        </g>
+        <g class="swim">
+          <g class="koi" transform="translate(100 40) rotate(90) scale(0.62)">
+            <path class="fin" d="M0 26C6 32 12 40 10 47C5 43 2 39 0 37C-2 39 -5 43 -10 47C-12 40 -6 32 0 26Z"/>
+            <path class="fin" d="M9 -10C18 -8 23 -2 21 3C16 -1 11 -3 9 -6ZM-9 -10C-18 -8 -23 -2 -21 3C-16 -1 -11 -3 -9 -6Z"/>
+            <path class="body" d="M0 -31C9 -29 12 -14 11 0C10 12 6 22 0 31C-6 22 -10 12 -11 0C-12 -14 -9 -29 0 -31Z"/>
+            <ellipse class="patch" cx="0" cy="-20" rx="6" ry="7"/>
+            <path class="patch" d="M-9 -2C-4 -9 6 -7 9 2C6 11 -4 13 -10 6Z"/>
+          </g>
+        </g>
+      </svg>
+      <div>
+        <p class="kana" lang="ja">からっぽ</p>
+        <h1>This path leads to an empty pond</h1>
+        <p class="lead">The page you were looking for is not here, or it has drifted away like a petal. Only a koi remains, circling.</p>
+        <p class="ways">
+          <a class="button" href="/">Back to the garden</a>
+          <a class="quiet" href="/play">Or play HiraHira</a>
+        </p>
+      </div>
+    </div>
+  </section>
+</main>
+
+{% include "footer.html" %}
+
+</body>
+</html>

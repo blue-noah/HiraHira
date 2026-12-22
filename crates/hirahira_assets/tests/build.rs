@@ -78,3 +78,20 @@ fn a_background_that_cannot_be_written_is_reported() {
     assert!(String::from_utf8_lossy(&output.stderr).contains("garden-summer.qoi"));
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn the_site_gets_the_game_s_data_and_a_picture_for_every_blossom() {
+    let root = workspace("site");
+    let output = run(&[Path::new("site"), &root]);
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    assert_eq!(std::fs::read_to_string(root.join("game.json")).unwrap(), hirahira_assets::site::game());
+    assert_eq!(std::fs::read_dir(root.join("flowers")).unwrap().count(), 24);
+    // A folder in the place of a file, and a file in the place of the folder.
+    std::fs::remove_file(root.join("game.json")).unwrap();
+    std::fs::create_dir(root.join("game.json")).unwrap();
+    assert!(String::from_utf8_lossy(&run(&[Path::new("site"), &root]).stderr).contains("game.json"));
+    std::fs::remove_dir_all(root.join("flowers")).unwrap();
+    std::fs::write(root.join("flowers"), "").unwrap();
+    assert!(String::from_utf8_lossy(&run(&[Path::new("site"), &root]).stderr).contains("flowers"));
+    std::fs::remove_dir_all(root).unwrap();
+}

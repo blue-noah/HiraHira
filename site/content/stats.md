@@ -1,0 +1,3 @@
++++
+template = "stats.js.txt"
++++

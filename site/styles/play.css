@@ -1,0 +1,64 @@
+@layer components {
+  html { height: 100%; background: var(--color-surface-night); overflow: hidden; overscroll-behavior: none; }
+  /* The canvas fills the screen except the notch and the home bar (safe area). */
+  body {
+    position: fixed; inset: 0; margin: 0; box-sizing: border-box; overflow: hidden;
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+    -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+  /* The gestures belong to the game: no scrolling, zoom or long-press menu on the canvas. */
+  canvas { display: block; width: 100%; height: 100%; outline: none; touch-action: none; }
+  .hint {
+    position: fixed; left: 50%; bottom: calc(env(safe-area-inset-bottom) + 1.2rem); transform: translateX(-50%);
+    font: 15px/1.4 var(--sans); color: var(--color-text-on-night); background: color-mix(in oklch, var(--color-shade), transparent 65%);
+    padding: 0.4rem 0.9rem; border-radius: 999px; pointer-events: none; white-space: nowrap;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .hint, #home { transition: opacity 1s; }
+  }
+  /* On touch screens the keys are not needed: a guide to the gestures, small and faint. */
+  #gestures { display: none; gap: 0.9rem; font-size: 12px; opacity: 0.7; background: color-mix(in oklch, var(--color-shade), transparent 75%); }
+  #gestures span { display: inline-flex; align-items: center; gap: 0.3rem; }
+  #gestures svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+  @media (hover: none) and (pointer: coarse) {
+    #hint { display: none; }
+    #gestures { display: flex; }
+  }
+  #home {
+    position: fixed; left: calc(env(safe-area-inset-left) + 1rem); top: calc(env(safe-area-inset-top) + 1rem);
+    font: 14px/1 var(--sans); color: var(--color-text-on-night);
+    background: color-mix(in oklch, var(--color-shade), transparent 70%); padding: 0.45rem 0.8rem; border-radius: 999px; text-decoration: none;
+    opacity: 0.55;
+  }
+  /* A visible ring on everything that takes the focus from the keyboard. */
+  :focus-visible { outline: 3px solid var(--color-focus-on-night); outline-offset: 3px; }
+  #unsupported :focus-visible { outline-color: var(--color-focus); }
+  /* The canvas holds the focus for the game's keys: the game itself shows where you are. */
+  canvas:focus-visible { outline: none; }
+  #home:hover, #home:focus-visible { opacity: 1; }
+  /* Without WebGPU the game does not start: in its place a card, in the home page's colours. */
+  #unsupported:not([hidden]) {
+    position: fixed; inset: 0; overflow: auto; display: grid; place-items: center;
+    padding: calc(env(safe-area-inset-top) + 1.5rem) calc(env(safe-area-inset-right) + 1.5rem)
+      calc(env(safe-area-inset-bottom) + 1.5rem) calc(env(safe-area-inset-left) + 1.5rem);
+    -webkit-user-select: text; user-select: text;
+  }
+  #unsupported article {
+    max-width: 30rem; padding: 2.2rem 2.4rem; border-radius: 14px; text-align: center;
+    background: var(--color-surface); color: var(--color-text-primary); box-shadow: 0 18px 50px color-mix(in oklch, var(--color-shade), transparent 65%);
+    font: 17px/1.65 var(--sans);
+  }
+  #unsupported .kana { margin: 0; color: var(--color-accent-text); letter-spacing: 0.3em; font-size: 0.95rem; }
+  #unsupported h1 {
+    margin: 0.3em 0 0.5em; font: 400 clamp(1.8rem, 5.5vw, 2.3rem)/1.2 var(--serif); font-synthesis: none;
+  }
+  #unsupported p { margin: 0 0 1em; color: var(--color-text-secondary); }
+  #unsupported .ways { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 0.8rem 1.4rem; margin: 0.6rem 0 0; }
+  #unsupported a.quiet { color: var(--color-accent-strong); }
+  #unsupported a:not(.quiet) {
+    display: inline-block; padding: 0.7rem 1.5rem; border-radius: 999px;
+    background: var(--color-accent); color: var(--color-on-accent); font-weight: 600; text-decoration: none;
+  }
+  #unsupported a:not(.quiet):hover, #unsupported a:not(.quiet):focus-visible { background: var(--color-accent-strong); }
+}

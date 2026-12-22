@@ -9,6 +9,7 @@
 #   make site          writes the website's pages and blossom pictures in web/site from the
 #                      templates and the game's data (crates/hirahira_site, plan docs/plans/site.md),
 #                      and the Amiga 1200 site's pages in web/amiga
+#   scripts/site.sh   the same pages assembled by Zola, which will replace the generator (issue #98)
 #   make site-check    says which files of web/site and web/amiga differ from what the generator
 #                      writes; exits with 1 if any do
 #

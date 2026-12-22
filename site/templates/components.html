@@ -1,0 +1,57 @@
+{# The address of a file of the site, with the fingerprint of its content, so that it can be cached for a year (web/_headers). #}
+{% component address(path: string) -%}
+/{{ path }}?v={{ load_data(path="data/fingerprints.json")[path] }}
+{%- endcomponent address %}
+
+{# A small number in words, as English prose writes it; larger ones in digits. #}
+{% component number(n: integer) -%}
+{% set words = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"] -%}
+{{ words[n] if n <= 12 else n }}
+{%- endcomponent number %}
+
+{# The keys of a control, each in a <kbd>, the ways joined by "or". `keys` are the platform's, from game.json. #}
+{% component keys(control: map, keys: map) -%}
+{% if control.ways -%}
+{% for way in control.ways %}{% if not loop.first %} or {% endif %}{% for key in way %}{% if not loop.first %} {% endif %}<kbd>{{ keys[key[0]][0][key[1]] }}</kbd>{% endfor %}{% endfor %}
+{%- else -%}
+{% for action in control.actions %}{% if not loop.first %} or {% endif %}{% for way in keys[action] %}{% if not loop.first %} or {% endif %}{% for key in way %}{% if not loop.first %} {% endif %}<kbd>{{ key }}</kbd>{% endfor %}{% endfor %}{% endfor %}
+{%- endif %}
+{%- endcomponent keys %}
+
+{# The first way of every control that has a word for the hint of the game page. #}
+{% component hint(controls: array, keys: map) -%}
+{% for control in [one for one in controls if one.hint] %}{% if not loop.first %} · {% endif %}{% for key in keys[control.actions[0]][0] %}{{ key }} {% endfor %}{{ control.hint }}{% endfor %}
+{%- endcomponent hint %}
+
+{# A blossom: a button with its picture, which opens its card as a native popover. #}
+{% component blossom(flower: map, about: map) -%}
+{% set id = "blossom-" ~ flower.slug -%}
+{% set name %}{{ flower.name[0] | upper }}{{ flower.name[1:] }}{% endset -%}
+{% set picture %}{{ <address path={"img/flowers/" ~ flower.slug ~ ".svg"}/> }}{% endset %}          <li class="rise">
+            <button type="button" class="blossom" popovertarget="{{ id }}">
+              <img src="{{ picture }}" width="88" height="88" loading="lazy" alt="">
+              <span class="name">{{ name }}</span>
+              <span class="kanji" lang="ja">{{ about.kanji }}</span>
+            </button>
+            <article id="{{ id }}" class="blossom-card" popover aria-labelledby="{{ id }}-name">
+              <div class="card">
+                <img src="{{ picture }}" width="120" height="120" loading="lazy" alt="{{ about.picture }}">
+                <div>
+                  <h4 id="{{ id }}-name">{{ name }} <span class="kanji" lang="ja">{{ about.kanji }}</span></h4>
+                  <p class="en">{{ flower.common[0] | upper }}{{ flower.common[1:] | safe }} · {% for part in flower.species %}{% if not loop.first %} {% endif %}{% if part[0] == "italic" %}<i>{{ part[1] }}</i>{% else %}{{ part[1] }}{% endif %}{% endfor %}</p>
+                  <span class="bloom">{{ about.months }}</span>
+                  <p>{{ about.about | safe }}</p>
+                </div>
+              </div>
+              <button type="button" class="close" popovertarget="{{ id }}" popovertargetaction="hide" aria-label="Close {{ name }}">×</button>
+            </article>
+          </li>
+{%- endcomponent blossom %}
+
+{# The stylesheets of a page, from styles/, inline in its <style>, with the address of the font. #}
+{% component styles(names: array) -%}
+{% set path = "fonts/eb-garamond-latin.woff2" -%}
+{% set font = "/" ~ path ~ "?v=" ~ load_data(path="data/fingerprints.json")[path] -%}
+{% for name in names %}{{ load_data(path="styles/" ~ name ~ ".css", format="plain") | trim_end | replace(from="FONT", to=font) | indent(width=4, first=true) | safe }}{% if not loop.last %}
+{% endif %}{% endfor %}
+{%- endcomponent styles %}
