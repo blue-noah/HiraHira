@@ -14,7 +14,7 @@ use crate::{sound, wait_frames};
 /// The blocks of 256 bytes of a page.
 const PAGE_BLOCKS: u16 = 256;
 /// The frames each step of the mist lasts.
-const STEP_FRAMES: u8 = 2;
+pub const STEP_FRAMES: u8 = 2;
 
 /// The first row of the page of the season that shows, with 256 rows a page: openMSX's script reads
 /// it.
@@ -48,22 +48,9 @@ fn load_palette(season: u8, step: u8) {
 }
 
 impl Seasons {
-    /// Loads spring and the sprites of all the seasons, with the screen off.
-    pub fn load() -> Self {
-        for season in 0..assets::SEASONS as u8 {
-            // A bank each.
-            let patterns = Part { bank: assets::SPRITES.bank + season, ..assets::SPRITES };
-            patterns.load(2, u16::from(season) << 14);
-        }
-        load_palette(0, 0);
-        let mut seasons = Self { season: 0, next: 0, page: 3, loaded: 0, living: Living::new() };
-        // Here, not in `turn`: there is no music yet.
-        while seasons.loaded < PAGE_BLOCKS {
-            seasons.prepare();
-        }
-        seasons.turn();
-        seasons.living.start(0);
-        seasons
+    /// Spring is the next season, still in the ROM.
+    pub const fn new() -> Self {
+        Self { season: 0, next: 0, page: 3, loaded: 0, living: Living::new() }
     }
 
     /// A frame with nothing to draw: moves the light over the painting or, if there is `time` for it, loads
@@ -74,13 +61,15 @@ impl Seasons {
         }
     }
 
-    /// Loads a part of the next season, if any is left.
-    pub fn prepare(&mut self) {
-        if self.loaded < PAGE_BLOCKS {
+    /// Loads a part of the next season: whether any was left.
+    pub fn prepare(&mut self) -> bool {
+        let left = self.loaded < PAGE_BLOCKS;
+        if left {
             let block = self.loaded as u8;
             assets::PAGES.season(self.next).block(block).load(self.page ^ 2, self.loaded << 8);
             self.loaded += 1;
         }
+        left
     }
 
     /// The next season is spring, for another game: whether it is not the one that shows.
@@ -93,9 +82,8 @@ impl Seasons {
     }
 
     /// The next season is the one that shows: its painting is on the screen, alone.
-    fn turn(&mut self) {
-        while self.loaded < PAGE_BLOCKS {
-            self.prepare();
+    pub fn turn(&mut self) {
+        while self.prepare() {
             sound::frame();
         }
         self.season = self.next;

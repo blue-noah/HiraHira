@@ -12,7 +12,7 @@
 //!   ([`scene`]), then the sheet, 256 × 44 bytes, with the blossoms, the frosted bud, the texts and
 //!   the digits: together a page of the VRAM. Then the palettes of the seasons, each in
 //!   [`FADE_STEPS`] steps from its colours to the paper's, the patterns of their sprites, the
-//!   menu's texts ([`menu`]), the sounds ([`sounds`]) and the living colours ([`living`]).
+//!   menu's texts ([`menu`]), the sounds ([`sounds`]) and the living colours ([`living`]), and Hana-fubuki ([`splash`]).
 //!   Nothing is packed: a `MegaROM` has the room, and the Z80 only has to copy;
 //! - `assets.rs`: for the game in Rust, where each thing is and the layout ([`constants`]);
 //! - `assets.h`: for the C code of the proof, spring alone: where each thing is, the layout, the
@@ -36,6 +36,7 @@ pub mod menu;
 pub mod scene;
 pub mod sheet;
 pub mod sounds;
+pub mod splash;
 pub mod sprites;
 
 use std::fmt::Write as _;
@@ -327,6 +328,12 @@ pub fn quality(assets: &Assets) -> String {
 /// colours to the paper's. Entry 0, the border, stays black.
 #[must_use]
 pub fn fades(assets: &Assets) -> Vec<u8> {
+    let colours: Vec<Rgb5> = assets.palette.iter().chain(&assets.sprites.palette).copied().collect();
+    to_paper(&colours)
+}
+
+/// The 256 `colours` in [`FADE_STEPS`] steps to the paper's.
+fn to_paper(colours: &[Rgb5]) -> Vec<u8> {
     let paper = epal::five(scene::PAPER);
     let last = FADE_STEPS - 1;
     let mix = |from: u8, to: u8, step: usize| {
@@ -336,7 +343,7 @@ pub fn fades(assets: &Assets) -> Vec<u8> {
     let mut bytes = Vec::new();
     for step in 0..FADE_STEPS {
         bytes.extend([0; 3]);
-        for colour in assets.palette.iter().chain(&assets.sprites.palette).skip(1) {
+        for colour in colours.iter().skip(1) {
             bytes.extend((0..3).map(|channel| mix(colour[channel], paper[channel], step)));
         }
     }
@@ -345,7 +352,7 @@ pub fn fades(assets: &Assets) -> Vec<u8> {
 
 /// The data for the ROM: for each season its painting and its sheet, four banks; then the
 /// palettes, the menu's texts, the sounds and the living colours; then, from a new bank, the sprites' patterns, a bank a
-/// season.
+/// season, and what shows while the game loads.
 #[must_use]
 pub fn banks(seasons: &[Assets]) -> Vec<u8> {
     let mut data = Vec::new();
@@ -365,6 +372,11 @@ pub fn banks(seasons: &[Assets]) -> Vec<u8> {
     for assets in seasons {
         data.extend_from_slice(&assets.sprites.sheet);
     }
+    let splash = splash::splash();
+    data.extend(splash.picture);
+    data.extend(to_paper(&splash.palette));
+    data.extend(splash.path);
+    data.resize(data.len().div_ceil(BANK) * BANK, 0xFF);
     data
 }
 
@@ -386,6 +398,7 @@ pub fn constants(seasons: &[Assets]) -> String {
     let sounds = first + assets.menu.sheet.len();
     let living = sounds + sounds::sounds().len();
     let sprites = (living + count * living::TAPE).div_ceil(BANK) * BANK;
+    let splash = sprites + count * BANK;
     for (name, offset, length) in [
         ("PAGES", 0, 256),
         ("FADES", count * page, FADE_BYTES),
@@ -393,6 +406,9 @@ pub fn constants(seasons: &[Assets]) -> String {
         ("SOUNDS", sounds, sounds::sounds().len()),
         ("LIVING", living, living::TAPE),
         ("SPRITES", sprites, assets.sprites.sheet.len()),
+        ("SPLASH", splash, WIDTH * HEIGHT),
+        ("SPLASH_FADES", splash + WIDTH * HEIGHT, fades),
+        ("SPLASH_PATH", splash + WIDTH * HEIGHT + fades, splash::PATH),
     ] {
         let (bank, address) = place(offset);
         let bank = bank - 1 + GAME_BANK;
@@ -431,9 +447,19 @@ pub fn constants(seasons: &[Assets]) -> String {
         ("FIRST_PETAL", sprites::FIRST_PETAL),
         ("FIRST_FRAME", sprites::FIRST_FRAME),
         ("FRAMES", sprites::FRAMES),
+        ("SPLASH_FRAMES", splash::FRAMES),
+        ("SPLASH_FLIGHT", splash::FLIGHT),
+        ("SPLASH_STAMP", splash::STAMP),
+        ("SPLASH_X", splash::CENTRE.0),
+        ("SPLASH_Y", splash::CENTRE.1),
     ] {
         let _ = writeln!(text, "pub const {name}: u16 = {value};");
     }
+    let _ = writeln!(text, "pub const SPLASH_TEXTS: [Text; {}] = [", splash::TEXTS.len());
+    for [x, y, width, height] in splash::TEXTS {
+        let _ = writeln!(text, "    Text {{ x: {x}, y: {y}, width: {width}, height: {height} }},");
+    }
+    text.push_str("];\n");
     text.push_str(&menu::constants(&assets.menu));
     text
 }

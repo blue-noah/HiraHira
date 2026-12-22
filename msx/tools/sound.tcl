@@ -46,9 +46,7 @@ set ::gap(data) 1e9
 debug set_bp [symbol _mark] {} {
     switch [reg A] {
         16 {
-            # The music starts with the menu, and goes on in the game that the space bar starts.
-            set ::started [machine_info time]
-            record start -audioonly [pwd]/build/sound-$::run.wav
+            # The music has started with the storm of petals, and goes on in the game that the space bar starts.
             after time 0.3 { keymatrixdown 8 1 }
             after time 0.5 { keymatrixup 8 1 }
         }
@@ -87,7 +85,11 @@ debug set_bp [symbol _rom_read] {} {
     # The living colours are read in the same way, after them.
     if {[peek [symbol rom_bank]] == $::sounds_bank && $offset < 4 * 1408 && $offset % 1408 == 0} {
         set season [expr {$offset / 1408}]
-        if {$::state eq "waiting"} { set at 0.0 } else { set at [now] }
+        if {![info exists ::started]} {
+            set ::started [machine_info time]
+            record start -audioonly [pwd]/build/sound-$::run.wav
+        }
+        set at [now]
         lappend ::text "season $at $season"
         if {!$::person && [llength $::text] == 5} { finish }
     }

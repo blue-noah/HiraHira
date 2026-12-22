@@ -17,7 +17,7 @@ use hirahira_core::{COLUMNS, Cell, CellMask, Event, Events, Game, Phase, ROWS, V
 use crate::field::{CORNERS, Field, WIDE};
 use crate::seasons::{self, Seasons};
 use crate::sprites::{Fall, Sprites};
-use crate::vdp::{self, Copy, HIDE, Part};
+use crate::vdp::{self, Copy, END, Part};
 
 #[allow(dead_code, reason = "the converter writes what any of the ROMs needs")]
 pub mod assets {
@@ -180,11 +180,11 @@ fn draw_title() {
 }
 
 impl Screen {
-    /// Loads everything, with the screen off.
-    pub fn load() -> Self {
-        assets::MENU.load(0, assets::MENU_Y << 8);
-        let screen = Self {
-            seasons: Seasons::load(),
+    /// The garden in spring comes out of the paper: all is in the VRAM, and the screen of the paper's colour.
+    pub fn open(mut seasons: Seasons) -> Self {
+        seasons.turn();
+        let mut screen = Self {
+            seasons,
             sprites: Sprites::new(),
             field: Field::new(),
             due: Due::Nothing,
@@ -194,7 +194,8 @@ impl Screen {
             skipped: false,
         };
         draw_title();
-        vdp::sprites(&[HIDE]);
+        screen.title();
+        screen.seasons.reveal();
         screen
     }
 
@@ -209,14 +210,14 @@ impl Screen {
     /// [`Screen::resume`] shows it again.
     #[inline(never)]
     pub fn clear_field(&self) {
-        vdp::sprites(&[HIDE]);
+        vdp::sprites(&END);
         clean((assets::FIELD_X, assets::FIELD_Y), (FIELD_WIDTH, FIELD_HEIGHT));
     }
 
     /// Shows a blossom at `(x, y)`, beside the chosen row of the menu.
     pub fn mark(&self, x: u8, y: u8) {
         let side = CELL as u8;
-        vdp::sprites(&[y - 1, 0, side, assets::FIRST_SET as u8, x, 0, side, 0, HIDE]);
+        vdp::sprites(&[y - 1, 0, side, assets::FIRST_SET as u8, x, 0, side, 0, END[0], END[1]]);
     }
 
     /// A new game, on an empty field.

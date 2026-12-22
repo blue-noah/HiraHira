@@ -315,7 +315,7 @@ pub fn copy(from: (u16, u16), to: (u16, u16), size: (u16, u16), how: Copy) {
     unsafe { command(registers.as_ptr()) };
 }
 
-/// Shows `attributes`, 8 bytes a sprite, ended by [`HIDE`], from the next frame.
+/// Shows `attributes`, 8 bytes a sprite, ended by [`END`], from the next frame.
 pub fn sprites(attributes: &[u8]) {
     let ready = core::ptr::addr_of_mut!(READY);
     // SAFETY: the slice's bytes; the tables have 512 each. While it is not ready the interrupt leaves
@@ -327,5 +327,6 @@ pub fn sprites(attributes: &[u8]) {
     }
 }
 
-/// The Y that hides its sprite and all those after it.
-pub const HIDE: u8 = 216;
+/// The Y that hides its sprite and all those after it, with its high bits: what they were in the table
+/// would make it another Y, and the old sprites after it would show.
+pub const END: [u8; 2] = [216, 0];
