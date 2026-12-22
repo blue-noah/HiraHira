@@ -563,6 +563,14 @@ mod tests {
     }
 
     #[test]
+    fn without_webgpu_iphone_and_ipad_players_are_told_to_update_not_to_switch_browser() {
+        let page = play(&Plain);
+        assert!(page.contains("navigator.maxTouchPoints > 1"));
+        assert!(page.contains("which offers WebGPU from iOS and iPadOS 26"));
+        assert!(status(&Plain).contains("update to iOS or iPadOS 26 and play in Safari"));
+    }
+
+    #[test]
     fn every_page_but_the_game_has_a_skip_link_landmarks_and_one_heading() {
         for page in [index(&Plain), status(&Plain), not_found(&Plain)] {
             assert!(page.contains("<a class=\"skip-link\" href=\"#main\">"));

@@ -192,8 +192,18 @@
     // The GPU can go missing inside the game too: the wasm says so with the hirahira-halt event.
     addEventListener("hirahira-halt", event => unsupported(event.detail));
 
+    // On iPhone and iPad every browser draws with Safari's engine, so "open it in Chrome" does not
+    // help there: WebGPU comes with iOS and iPadOS 26. An iPad asking for the desktop site says
+    // Macintosh, and only its touch screen tells it apart.
+    const appleMobile = /iPhone|iPad|iPod/.test(navigator.userAgent)
+      || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+
     const missing = await missingWebGpu();
-    if (missing) {
+    if (missing && appleMobile) {
+      unsupported(missing, "This garden needs WebGPU", "HiraHira paints its blossoms with WebGPU. On iPhone and "
+        + "iPad every browser uses Safari's engine, which offers WebGPU from iOS and iPadOS 26: update in Settings › "
+        + "General › Software Update, then open the game again in Safari.");
+    } else if (missing) {
       unsupported(missing);
     } else {
       // One anonymous note per game, and none with Do Not Track or Global Privacy Control (ADR
