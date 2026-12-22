@@ -12,7 +12,7 @@
 #                          release of llvm-z80, checked by its SHA-256
 #
 # The sources and the build stay in <folder>/build, which can be deleted afterwards. The build took
-# 36 minutes on 21 December 2026. It needs Xcode's tools, cmake and ninja.
+# 20 minutes on 22 December 2026. It needs Xcode's tools, cmake and ninja.
 #
 # A new commit is accepted only if `make core-check` still finds the reference game's fingerprint:
 # llvm-z80 has open miscompilations (#179, #183).
