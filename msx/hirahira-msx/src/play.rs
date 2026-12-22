@@ -6,7 +6,7 @@
 use hirahira_core::{Buttons, Game, Rules};
 
 use crate::screen::{Changes, Screen};
-use crate::{controls, marks, note, vdp};
+use crate::{controls, marks, note};
 
 unsafe extern "C" {
     /// Turns the interrupts on and waits for one.
@@ -17,8 +17,8 @@ unsafe extern "C" {
 const JIFFY: *const u8 = 0xFC9E as *const u8;
 /// The BIOS's description of the machine: bit 7 set at 50 Hz.
 const MSX_ID: *const u8 = 0x002B as *const u8;
-/// The ticks played after a frame at most. The search of the groups takes up to six frames: the
-/// blossoms have settled and nothing moves, so the time over this is let go.
+/// The ticks played after a frame at most. A few take longer, and a change of season much longer: the
+/// time over this is let go.
 const CATCH_UP: u8 = 4;
 
 /// The seed of the game, which openMSX's script changes before the game starts.
@@ -33,27 +33,36 @@ fn jiffy() -> u8 {
     unsafe { JIFFY.read_volatile() }
 }
 
+/// Waits for `frames` frames to start.
+pub fn wait_frames(frames: u8) {
+    for _ in 0..frames {
+        let seen = jiffy();
+        while jiffy() == seen {
+            // SAFETY: the BIOS serves the interrupt.
+            unsafe { halt() };
+        }
+    }
+}
+
 /// Plays for ever: a season that ends starts another.
 pub fn run() -> ! {
     // SAFETY: the BIOS is in page 0.
     let fifty = unsafe { MSX_ID.read_volatile() } & 0x80 != 0;
-    vdp::screen(fifty);
-    let mut screen = Screen::load();
-    vdp::show();
+    let mut screen = Screen::load(fifty);
     let mut game = Game::new(Rules::default(), wait_for_start()).expect("the default rules are valid");
-    screen.start(&game);
     note(marks::GAME);
 
     let mut seen = jiffy();
     // At 50 Hz a frame is six fifths of a tick.
     let mut fifths = 0;
+    let mut changes = Changes::default();
     loop {
         while jiffy() == seen {
             // SAFETY: the BIOS serves the interrupt.
             unsafe { halt() };
         }
         note(marks::DRAW);
-        screen.move_pair();
+        screen.show_sprites();
         let now = jiffy();
         let frames = now.wrapping_sub(seen).min(CATCH_UP);
         seen = now;
@@ -65,7 +74,7 @@ pub fn run() -> ! {
                 ticks += 1;
             }
         }
-        let mut changes = Changes::default();
+        changes.clear();
         for _ in 0..ticks {
             let buttons = controls::buttons();
             note(marks::TICK);
@@ -74,9 +83,8 @@ pub fn run() -> ! {
             changes.hear(events);
             changes.look(&game);
         }
-        screen.follow_pair(&game);
+        screen.draw(&game, &changes, frames > 1);
         if changes.any() {
-            screen.draw(&game, &changes);
             // SAFETY: written only here, and read only by openMSX.
             unsafe {
                 core::ptr::addr_of_mut!(GAME_STATE).write_volatile([

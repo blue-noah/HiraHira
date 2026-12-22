@@ -44,6 +44,9 @@ proc next_buttons {} {
 }
 
 set ::ticks 0
+set ::looks 0
+set ::wrong 0
+set ::season_seen 0
 set ::state start
 set ::spans(tick) {}
 set ::spans(frame) {}
@@ -56,10 +59,24 @@ debug set_bp [symbol _mark] {} {
             incr ::ticks
             lappend ::spans(tick) [expr {[machine_info time] - $::tick}]
         }
-        5 { set ::frame [machine_info time] }
+        5 {
+            set ::frame [machine_info time]
+            # Now and then, and after every change of season, the first time all is drawn
+            # and the command engine rests.
+            if {$::run eq "reference" && $::state eq "playing" && ![peek [symbol _UNDRAWN]]
+                    && !([debug read "VDP status regs" 2] & 1)} {
+                set season [long [expr {[symbol _GAME_STATE] + 8}]]
+                if {$season != $::season_seen || $::ticks >= 500 * $::looks} {
+                    set ::season_seen $season
+                    incr ::looks
+                    incr ::wrong [wrong_cells]
+                }
+            }
+        }
         6 {
             lappend ::spans(frame) [expr {[machine_info time] - $::frame}]
-            if {$::state eq "playing" && $::run eq "reference" && $::ticks >= 20000} {
+            if {$::state eq "playing" && $::run eq "reference" && $::ticks >= 20000
+                    && ![peek [symbol _UNDRAWN]]} {
                 set ::state done
                 # The command engine has a moment to end.
                 after time 0.05 finish
@@ -75,11 +92,12 @@ if {$run eq "reference"} {
     }
 }
 
-# The 256 bytes of cell (x, y) of the VRAM, with 256 rows a page.
+# The 256 bytes of cell (x, y) of the VRAM, with 256 rows a page. "VRAM" would have only 128 KB of it;
+# with the sprites of mode 3 the two have the same layout.
 proc cell {x y} {
     set bytes {}
     for {set row 0} {$row < 16} {incr row} {
-        append bytes [debug read_block VRAM [expr {($y + $row) * 256 + $x}] 16]
+        append bytes [debug read_block "physical VRAM" [expr {($y + $row) * 256 + $x}] 16]
     }
     binary scan $bytes cu* list
     return $list
@@ -87,27 +105,35 @@ proc cell {x y} {
 
 # What the field's cells show, from the top row: 0 nothing, 1 to 6 a blossom, 7 the frosted bud.
 proc field {} {
+    # The ROM has them from the bottom row.
     binary scan [debug read_block memory [symbol _SHOWN] 72] cu* shown
-    return $shown
+    set rows {}
+    for {set at 66} {$at >= 0} {incr at -6} { lappend rows {*}[lrange $shown $at [expr {$at + 5}]] }
+    return $rows
 }
 
 # How many of the field's cells differ on the screen from the painting with their blossom on it.
 proc wrong_cells {} {
     set wrong 0
     set shown [field]
+    # The page of the season that shows: its painting, clean, and its sheet.
+    set page [peek16 [symbol _SEASON_ROW]]
     for {set at 0} {$at < 72} {incr at} {
         set x [expr {32 + $at % 6 * 16}]
         set y [expr {10 + $at / 6 * 16}]
         set tile [lindex $shown $at]
-        set clean [cell $x [expr {256 + $y}]]
+        set clean [cell $x [expr {$page + $y}]]
         if {$tile} {
-            set stamp [cell [expr {($tile - 1) * 16}] 468]
+            set stamp [cell [expr {($tile - 1) * 16}] [expr {$page + 212}]]
             set want {}
             foreach under $clean over $stamp { lappend want [expr {$over ? $over : $under}] }
         } else {
             set want $clean
         }
-        if {[cell $x $y] ne $want} { incr wrong }
+        if {[cell $x $y] ne $want} {
+            incr wrong
+            puts stderr "tick $::ticks: cell $at is not $tile, page $page"
+        }
     }
     return $wrong
 }
@@ -118,8 +144,9 @@ proc line {file name} {
     if {!$count} return
     set total 0.0
     set over 0
-    foreach span $sorted { set total [expr {$total + $span}]; if {$span > 1.0 / 60} { incr over } }
-    puts $file [format "a %-5s mean %.2f ms, median %.2f ms, max %.1f ms; %d of %d over 1/60 s" $name \
+    set rate [expr {[string match *_EU_* [machine_info config_name]] ? 50 : 60}]
+    foreach span $sorted { set total [expr {$total + $span}]; if {$span > 1.0 / $rate} { incr over } }
+    puts $file [format "a %-5s mean %.2f ms, median %.2f ms, max %.1f ms; %d of %d over 1/$rate s" $name \
         [expr {1e3 * $total / $count}] [expr {1e3 * [lindex $sorted [expr {$count / 2}]]}] \
         [expr {1e3 * [lindex $sorted end]}] $over $count]
 }
@@ -129,7 +156,9 @@ proc finish {} {
     set state [symbol _GAME_STATE]
     puts $file "$::run on [machine_info config_name]: $::state, $::ticks ticks in [format %.1f [expr {[machine_info time] - $::started}]] s"
     puts $file "score [long $state], pairs [long [expr {$state + 4}]], seasons [long [expr {$state + 8}]], field [join [field] {}]"
-    puts $file "cells wrong on the screen: [wrong_cells]; VRAM accesses too fast: $::too_fast"
+    puts $file "cells wrong on the screen: [expr {$::wrong + [wrong_cells]}]; VRAM accesses too fast: $::too_fast"
+    if {[info exists ::title]} { puts $file [format "the title after %.1f s" $::title] }
+    puts $file "looked at [expr {$::looks + 1}] times"
     line $file tick
     line $file frame
     close $file
@@ -137,14 +166,19 @@ proc finish {} {
     after time 1 { screenshot -raw build/shots/game-$::run.png; exit }
 }
 
+# A person's game, from the first look of the ROM at the keyboard, when the title shows.
+proc keys {} {
+    after time 0.5 { screenshot -raw build/shots/game-title.png; keymatrixdown 8 1 }
+    after time 0.7 { keymatrixup 8 1 }
+    # Left, held: to the first column; then down.
+    after time 1.1 { screenshot -raw build/shots/game-start.png; keymatrixdown 8 0x10 }
+    after time 1.7 { keymatrixup 8 0x10; screenshot -raw build/shots/game-left.png; keymatrixdown 8 0x40 }
+    after time 4.5 { keymatrixup 8 0x40; finish }
+}
+
 if {$run eq "keys"} {
     set throttle on
-    after time 5 { screenshot -raw build/shots/game-title.png; keymatrixdown 8 1 }
-    after time 5.2 { keymatrixup 8 1 }
-    # Left, held: to the first column; then down.
-    after time 5.6 { screenshot -raw build/shots/game-start.png; keymatrixdown 8 0x10 }
-    after time 6.2 { keymatrixup 8 0x10; screenshot -raw build/shots/game-left.png; keymatrixdown 8 0x40 }
-    after time 9 { keymatrixup 8 0x40; finish }
+    debug set_bp -once [symbol _pressed] {} { set ::title [machine_info time]; keys }
 } else {
     after time 2400 { set ::state "too slow"; finish }
 }

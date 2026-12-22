@@ -1,7 +1,7 @@
 //! HiraHira for the MSX2++, in Rust (ADR 0038, plan `docs/plans/msx-port.md`).
 //!
 //! It looks for the V9968, and without it says so and stops. Then it plays: [`play`] is the loop,
-//! [`screen`] what is seen, [`controls`] the keyboard and the joystick, [`vdp`] the V9968. With the
+//! [`screen`] what is seen, with the [`field`], the [`seasons`] and the [`sprites`], [`controls`] the keyboard and the joystick, [`vdp`] the V9968. With the
 //! feature `core-check` it plays the core's reference game instead ([`check`]).
 //!
 //! The openMSX scripts (`msx/tools/core.tcl`, `game.tcl`) follow the ROM from the calls of [`mark`].
@@ -15,9 +15,17 @@ mod check;
 #[cfg(not(feature = "core-check"))]
 mod controls;
 #[cfg(not(feature = "core-check"))]
+mod field;
+#[cfg(not(feature = "core-check"))]
 mod play;
 #[cfg(not(feature = "core-check"))]
+use play::wait_frames;
+#[cfg(not(feature = "core-check"))]
 mod screen;
+#[cfg(not(feature = "core-check"))]
+mod seasons;
+#[cfg(not(feature = "core-check"))]
+mod sprites;
 #[cfg_attr(feature = "core-check", allow(dead_code, reason = "the check shows only text"))]
 mod vdp;
 
