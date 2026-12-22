@@ -74,13 +74,13 @@ jobs:
             echo "amiga=$(has '^amiga/|^assets/build/amiga/')"
             # The Amiga site carries the disks and the player, built from the game: any change to
             # the game, its assets, the pages, their data, the font or the build publishes it again.
-            echo "amiga-site=$(has '^amiga/|^assets/build/amiga/|^web/amiga/|^crates/hirahira_(site|core|game|garden)/|^web/site/(fonts/|favicon\.svg$)|^scripts/(build-amiga-site\.sh|amiga-player\.toml)$')"
-            # The pages are written from the game's data and describe the app's keys, and the
-            # Amiga game's; the statistics' script and endpoint share the game's lists (ADR 0034).
-            echo "site=$(has '^web/site/|^web/amiga/|^web/smoke/|^web/stats/|^web/cloudflare/|^web/_headers$|^web/_redirects$|^crates/hirahira_(site|core|game|garden)/|^crates/hirahira/src/(app|keyboard)\.rs$|^amiga/hirahira-amiga/src/(controls|question|debug)\.rs$|^Makefile$')"
+            echo "amiga-site=$(has '^amiga/|^assets/build/amiga/|^web/amiga/|^crates/hirahira_(site|controls|core|game|garden)/|^web/site/(fonts/|favicon\.svg$)|^scripts/(build-amiga-site\.sh|amiga-player\.toml)$')"
+            # The pages are written from the game's data, the keys included; the statistics' script
+            # and endpoint share the game's lists (ADR 0034).
+            echo "site=$(has '^web/site/|^web/amiga/|^web/smoke/|^web/stats/|^web/cloudflare/|^web/_headers$|^web/_redirects$|^crates/hirahira_(site|controls|core|game|garden)/|^Makefile$')"
             # The MSX ROM has the core and what the converter makes of the paintings and of the
             # Amiga's blossoms; its check plays the reference game of the Amiga's crate.
-            echo "msx=$(has '^msx/|^crates/hirahira_(core|assets)/|^amiga/rust-core/|^assets/art/backgrounds/|^assets/build/amiga/cells/')"
+            echo "msx=$(has '^msx/|^crates/hirahira_(assets|controls|core)/|^amiga/rust-core/|^assets/art/backgrounds/|^assets/build/amiga/cells/')"
             echo "deps=$(has '(^|/)Cargo\.(toml|lock)$|^deny\.toml$')"
           } | tee -a "$GITHUB_OUTPUT"
 
@@ -515,6 +515,7 @@ jobs:
         run: |
           xvfb-run -a make -C msx game-check
           xvfb-run -a make -C msx game-check MACHINE=C-BIOS_MSX2+_EU_V9968
+          xvfb-run -a make -C msx game-check-88
       - name: Screenshots
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

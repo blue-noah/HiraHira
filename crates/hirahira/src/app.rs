@@ -25,6 +25,7 @@
 use std::sync::Arc;
 
 use hirahira_audio::{Cue, Place, Speaker};
+use hirahira_controls::Action;
 use hirahira_core::Event;
 use hirahira_game::{
     Answer, Back, Choice, Exit, Gesture, Menu, Outcome, Press, Question, Row, Scores, ScoresOutcome,
@@ -186,7 +187,7 @@ impl App {
     /// A key pressed with the menu open: changed choices are remembered at once. M switches the
     /// sound on or off here too.
     fn menu_key(&mut self, key: KeyCode) {
-        if key == KeyCode::KeyM {
+        if keyboard::does(key, Action::Sound) {
             self.toggle_sound();
             return;
         }
@@ -207,7 +208,7 @@ impl App {
     /// A key pressed on the title screen: the arrows choose a petal, Enter or Space confirm it. M
     /// switches the sound on or off here too; Esc and P do nothing, there is no game to pause.
     fn title_key(&mut self, key: KeyCode) {
-        if key == KeyCode::KeyM {
+        if keyboard::does(key, Action::Sound) {
             self.toggle_sound();
             return;
         }
@@ -238,7 +239,7 @@ impl App {
     /// A key pressed with the scroll of the scores open: the arrows, Enter and Esc as the scroll
     /// says (ADR 0027). M switches the sound on or off here too.
     fn scores_key(&mut self, key: KeyCode) {
-        if key == KeyCode::KeyM {
+        if keyboard::does(key, Action::Sound) {
             self.toggle_sound();
             return;
         }
@@ -360,7 +361,7 @@ impl App {
     /// A key pressed while the question is asked: Y, Q again, or Enter on "Yes" quit; N, Esc, or
     /// Enter on "No" stay. The arrows move the marker; M switches the sound on or off here too.
     fn question_key(&mut self, event_loop: &ActiveEventLoop, key: KeyCode) {
-        if key == KeyCode::KeyM {
+        if keyboard::does(key, Action::Sound) {
             self.toggle_sound();
             return;
         }
@@ -706,7 +707,7 @@ impl ApplicationHandler<Ready> for App {
                     return;
                 }
                 // Q asks the same question in the menu, over the scores and during the game.
-                if pressed && key == keyboard::QUIT {
+                if pressed && keyboard::does(key, Action::Quit) {
                     return self.ask_quit();
                 }
                 if self.scores.is_open() {
@@ -728,16 +729,17 @@ impl ApplicationHandler<Ready> for App {
                     return;
                 }
                 if pressed {
-                    match key {
-                        KeyCode::Escape => return self.open_menu(),
-                        KeyCode::KeyM => return self.toggle_sound(),
-                        KeyCode::KeyP => {
-                            // Held keys must not start again by themselves on resume.
-                            self.session.set_paused(!self.session.is_paused());
-                            self.keyboard.release_all();
-                            return self.apply_audio();
-                        }
-                        _ => {}
+                    if keyboard::does(key, Action::OpenMenu) {
+                        return self.open_menu();
+                    }
+                    if keyboard::does(key, Action::Sound) {
+                        return self.toggle_sound();
+                    }
+                    if keyboard::does(key, Action::Pause) {
+                        // Held keys must not start again by themselves on resume.
+                        self.session.set_paused(!self.session.is_paused());
+                        self.keyboard.release_all();
+                        return self.apply_audio();
                     }
                 }
                 if !self.session.is_paused() {

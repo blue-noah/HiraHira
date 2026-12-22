@@ -39,6 +39,7 @@ use hirahira_garden::Season;
 
 use crate::chipset::registers::{AUD0LC, DMACON, DMACONR};
 use crate::chipset::{read, write16};
+use crate::memory::Memory;
 use crate::sound::{self, Bank, Command, Engine};
 use crate::sys::{Ptr, exec};
 use crate::unpack::unpack;
@@ -50,7 +51,7 @@ unsafe extern "C" {
 }
 
 /// The M key.
-pub const KEY: u16 = 0x37;
+pub const KEY: u16 = crate::controls::code(hirahira_controls::Action::Sound);
 /// CIA-A's port A: bit 1 is the power LED and the filter, off when set.
 const CIAA_PRA: usize = 0x00BF_E001;
 const FILTER_OFF: u8 = 1 << 1;
@@ -59,7 +60,7 @@ const INTB_VERTB: u32 = 5;
 /// `NT_INTERRUPT`.
 const NT_INTERRUPT: u8 = 2;
 /// The bytes of an `IOAudio`, and where its fields are.
-const IOAUDIO: u32 = 68;
+const IOAUDIO: usize = 68;
 const IO_REPLY_PORT: usize = 14;
 const LN_PRI: usize = 9;
 const IO_ERROR: usize = 31;
@@ -196,9 +197,9 @@ pub fn stop() {
 /// The sound, from [`Sound::open`] until it is dropped.
 #[derive(Debug)]
 pub struct Sound {
-    bank: Ptr,
-    size: u32,
-    request: Ptr,
+    #[expect(dead_code, reason = "kept as long as the interrupt plays it")]
+    bank: Memory,
+    request: Option<Memory>,
     port: Ptr,
     device: bool,
     /// The filter was off before the game.
@@ -215,25 +216,17 @@ impl Sound {
         if file.len() < 4 {
             return None;
         }
-        let size = u32::from_be_bytes([file[0], file[1], file[2], file[3]]);
-        let bank = exec::alloc_mem(size, exec::MEMF_CHIP);
-        if bank.is_null() {
+        let size = u32::from_be_bytes([file[0], file[1], file[2], file[3]]) as usize;
+        let mut memory = Memory::new(size, exec::MEMF_CHIP)?;
+        let bank = memory.start();
+        if unpack(&file[4..], memory.bytes_mut()) != Some(size) {
             return None;
         }
-        let mut sound = Self {
-            bank,
-            size,
-            request: ptr::null_mut(),
-            port: ptr::null_mut(),
-            device: false,
-            filter_off: false,
-        };
-        // SAFETY: just allocated with `size` bytes.
-        let bytes = unsafe { core::slice::from_raw_parts_mut(bank, size as usize) };
-        if unpack(&file[4..], bytes) != Some(size as usize) {
-            return None;
-        }
+        // SAFETY: the bank just unpacked: it stays as long as the sound, and nothing writes there.
+        let bytes = unsafe { core::slice::from_raw_parts(bank, size) };
         let parsed = Bank::parse(bytes)?;
+        let mut sound =
+            Self { bank: memory, request: None, port: ptr::null_mut(), device: false, filter_off: false };
         if !sound.allocate() {
             return None;
         }
@@ -247,7 +240,7 @@ impl Sound {
             (*shared).engine.seed(seed);
             (*shared).engine.start(&parsed, record);
             (*shared).bank = bank as u32;
-            (*shared).parsed = Bank::parse(core::slice::from_raw_parts(bank, size as usize));
+            (*shared).parsed = Bank::parse(bytes);
             (*shared).on = true;
             let server = &raw mut SERVER;
             add_int_server(server.cast());
@@ -264,13 +257,12 @@ impl Sound {
     #[optimize(size)]
     fn allocate(&mut self) -> bool {
         self.port = exec::create_msg_port();
-        self.request = exec::alloc_mem(IOAUDIO, exec::MEMF_PUBLIC | exec::MEMF_CLEAR);
-        if self.port.is_null() || self.request.is_null() {
+        self.request = Memory::new(IOAUDIO, exec::MEMF_PUBLIC | exec::MEMF_CLEAR);
+        let Some(request) = self.request.as_ref().filter(|_| !self.port.is_null()).map(Memory::start) else {
             return false;
-        }
+        };
         // SAFETY: the request is ours and big enough for an IOAudio.
         unsafe {
-            let request = self.request;
             request.add(IO_REPLY_PORT).cast::<Ptr>().write_unaligned(self.port);
             request.add(LN_PRI).write(127);
             request.add(IOA_DATA).cast::<*const u8>().write_unaligned(CHANNELS.as_ptr());
@@ -287,7 +279,7 @@ impl Drop for Sound {
     fn drop(&mut self) {
         let shared = shared();
         // SAFETY: once the server is removed the interrupt no longer runs the engine; then the
-        // channels fall silent and go back to the system, and the bank is freed.
+        // channels fall silent and go back to the system. The bank is freed after this.
         unsafe {
             if (*shared).on {
                 let server = &raw mut SERVER;
@@ -299,16 +291,12 @@ impl Drop for Sound {
                     ptr::write_volatile(port, ptr::read_volatile(port) & !FILTER_OFF);
                 }
             }
-            if self.device {
-                exec::close_device(self.request);
-            }
-            if !self.request.is_null() {
-                exec::free_mem(self.request, IOAUDIO);
+            if let Some(request) = self.request.as_ref().filter(|_| self.device) {
+                exec::close_device(request.start());
             }
             if !self.port.is_null() {
                 exec::delete_msg_port(self.port);
             }
-            exec::free_mem(self.bank, self.size);
         }
     }
 }

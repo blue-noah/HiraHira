@@ -16,8 +16,9 @@
 use crate::blitter::Blit;
 use crate::chipset::registers::DMACON;
 use crate::chipset::write16;
+use crate::memory::Memory;
+use crate::sys::exec;
 use crate::sys::graphics::Graphics;
-use crate::sys::{Ptr, exec};
 
 unsafe extern "C" {
     fn hirahira_blit_next();
@@ -25,7 +26,7 @@ unsafe extern "C" {
 }
 
 /// The node: the system's `bltnode`, 18 bytes, and four long words of our own.
-const NODE_SIZE: u32 = 34;
+const NODE_SIZE: usize = 34;
 /// `CLEANUP`: call the cleanup at the end.
 const CLEANUP: u8 = 0x40;
 /// How many blits a queue holds: a frame that redoes the whole field asks for about 150.
@@ -38,8 +39,9 @@ const BLTPRI_OFF: u16 = 0x0400;
 #[derive(Debug)]
 pub struct Queue {
     gfx: Graphics,
-    node: Ptr,
-    blits: *mut Blit,
+    node: Memory,
+    /// [`MAX`] of [`Blit`].
+    blits: Memory,
     count: usize,
     pending: bool,
     signal: i32,
@@ -50,13 +52,11 @@ impl Queue {
     /// An empty queue, with the "nasty" blitter if `nasty`; none if memory or a signal is missing.
     #[must_use]
     pub fn new(gfx: Graphics, nasty: bool) -> Option<Self> {
-        let node = exec::alloc_mem(NODE_SIZE, exec::MEMF_PUBLIC | exec::MEMF_CLEAR);
-        let bytes = u32::try_from(MAX * size_of::<Blit>()).unwrap_or(u32::MAX);
-        #[allow(clippy::cast_ptr_alignment, reason = "AllocMem aligns to 8 bytes")]
-        let blits = exec::alloc_mem(bytes, exec::MEMF_PUBLIC | exec::MEMF_CLEAR).cast::<Blit>();
+        let node = Memory::new(NODE_SIZE, exec::MEMF_PUBLIC | exec::MEMF_CLEAR)?;
+        let blits = Memory::new(MAX * size_of::<Blit>(), exec::MEMF_PUBLIC | exec::MEMF_CLEAR)?;
         let signal = exec::alloc_signal();
         let queue = Self { gfx, node, blits, count: 0, pending: false, signal, nasty };
-        (!node.is_null() && !blits.is_null() && signal >= 0).then_some(queue)
+        (signal >= 0).then_some(queue)
     }
 
     const fn mask(&self) -> u32 {
@@ -71,7 +71,7 @@ impl Queue {
             self.wait();
         }
         // SAFETY: `count` < MAX, in the queue's memory, which the system is not reading now.
-        unsafe { self.blits.add(self.count).write(blit) };
+        unsafe { self.blits.at::<Blit>(0).add(self.count).write(blit) };
         self.count += 1;
     }
 
@@ -80,8 +80,8 @@ impl Queue {
         if self.pending || self.count == 0 {
             return;
         }
-        let node = self.node;
-        let first = self.blits as u32;
+        let node = self.node.start();
+        let first = self.blits.start() as u32;
         let end = first + u32::try_from(self.count * size_of::<Blit>()).unwrap_or(0);
         // SAFETY: the node is ours and NODE_SIZE long; the system does not use it until we call
         // QBlit. The offsets are those of `struct bltnode` and of `call.s`.
@@ -138,15 +138,6 @@ impl Queue {
 impl Drop for Queue {
     fn drop(&mut self) {
         self.wait();
-        // SAFETY: allocated in `new` with these sizes, and the system no longer uses them.
-        unsafe {
-            if !self.node.is_null() {
-                exec::free_mem(self.node, NODE_SIZE);
-            }
-            if !self.blits.is_null() {
-                exec::free_mem(self.blits.cast(), u32::try_from(MAX * size_of::<Blit>()).unwrap_or(0));
-            }
-        }
         if self.signal >= 0 {
             exec::free_signal(self.signal);
         }

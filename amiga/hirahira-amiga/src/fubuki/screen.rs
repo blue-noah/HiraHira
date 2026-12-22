@@ -31,6 +31,7 @@ use crate::chipset::registers::{
 };
 use crate::chipset::{beam_line, halves, list_words, wait_blitter, write16, write32};
 use crate::loader::Loader;
+use crate::memory::{Memory, Owned};
 use crate::paula;
 use crate::sys::graphics::Graphics;
 use crate::sys::intuition::{self, Intuition};
@@ -45,9 +46,9 @@ const BOBS: usize = super::PETALS + FLIGHTS + 32;
 /// The blits of a batch, between which the blitter goes back to the system.
 const BATCH: usize = 24;
 /// The pointer's data: one empty line, 16 wide, in Chip RAM.
-const POINTER_BYTES: u32 = 12;
+const POINTER_BYTES: usize = 12;
 /// `struct BitMap`: bytes per row, rows, flags, depth, then the planes.
-const BIT_MAP_BYTES: u32 = 40;
+const BIT_MAP_BYTES: usize = 40;
 /// The top of the line of the time left, its rows and its margins.
 const STATUS_TOP: usize = 222;
 const STATUS_ROWS: usize = 18;
@@ -76,21 +77,19 @@ struct Drawn {
 /// The loader, open: its state in memory of its own, as it is too big for the game's stack.
 #[derive(Debug)]
 pub struct Fubuki {
-    state: *mut State,
+    state: Owned<State>,
 }
 
 impl core::ops::Deref for Fubuki {
     type Target = State;
     fn deref(&self) -> &State {
-        // SAFETY: allocated and set up in `open`, freed only in `drop`.
-        unsafe { &*self.state }
+        &self.state
     }
 }
 
 impl core::ops::DerefMut for Fubuki {
     fn deref_mut(&mut self) -> &mut State {
-        // SAFETY: as above.
-        unsafe { &mut *self.state }
+        &mut self.state
     }
 }
 
@@ -103,21 +102,17 @@ pub struct State {
     window: Ptr,
     pointer: Ptr,
     bit_map: Ptr,
+    /// All the blocks that the pointers below point into ([`State::take`]).
+    memory: [Option<Memory>; BLOCKS],
     /// Chip RAM: the front planes, the back buffers, the copper list, the chains, the bobs.
     front: Ptr,
     back: [Ptr; 2],
     list: Ptr,
     chains: Ptr,
-    bobs_memory: Ptr,
-    bobs_bytes: u32,
-    /// The unpacked sections, in Fast RAM if there is some, and the front section still packed,
-    /// to put the front planes back ([`State::refill`]).
-    common_memory: Ptr,
-    common_size: u32,
-    season_memory: Ptr,
-    season_size: u32,
+    /// The front section still packed, in Fast RAM if there is some, to put the front planes back
+    /// ([`State::refill`]).
     front_packed: Ptr,
-    front_packed_size: u32,
+    front_packed_size: usize,
     common: Common<'static>,
     season: Season<'static>,
     bobs: [[Bob; BOB_FRAMES]; BOB_CLASSES],
@@ -161,6 +156,8 @@ pub struct State {
     channels: [Option<usize>; SPRITES],
 }
 
+/// The blocks of the loader, at most.
+const BLOCKS: usize = 11;
 /// The sprites of a field, at most.
 const SPRITES: usize = 32;
 
@@ -185,14 +182,13 @@ impl Fubuki {
             );
             return None;
         }
-        let state =
-            alloc(core::mem::size_of::<State>(), exec::MEMF_PUBLIC | exec::MEMF_CLEAR).cast::<State>();
-        if state.is_null() {
-            return None;
-        }
-        // SAFETY: just allocated, as big as a State and cleared; every field is written before the
-        // State is used, the arrays of numbers are valid cleared.
-        unsafe { State::init(state, gfx, intuition, timer, season, variant) };
+        let memory = Memory::if_free(size_of::<State>(), exec::MEMF_PUBLIC | exec::MEMF_CLEAR)?;
+        // SAFETY: as big as a State and cleared; every field is written before the State is used,
+        // the arrays of numbers are valid cleared.
+        let state = unsafe {
+            State::init(memory.at(0), gfx, intuition, timer, season, variant);
+            Owned::new(memory)
+        };
         let mut fubuki = Self { state };
         let open = fubuki.start(season, variant, loader);
         crate::sys::debug::print(
@@ -227,6 +223,7 @@ impl State {
         unsafe {
             addr_of_mut!((*state).gfx).write(gfx);
             addr_of_mut!((*state).intuition).write(intuition);
+            addr_of_mut!((*state).memory).write([const { None }; BLOCKS]);
             // The rest of the section is numbers, valid cleared; it is read in place in `start`.
             addr_of_mut!((*state).common.bytes).write(&[]);
             // The season's shapes and the layout are numbers, valid cleared.
@@ -243,6 +240,13 @@ impl State {
             addr_of_mut!((*state).channels).write([None; SPRITES]);
             addr_of_mut!((*state).timer).write(timer);
         }
+    }
+
+    /// `size` bytes of the kind `flags`, only if a block that big is free, until the loader closes.
+    #[optimize(size)]
+    fn take(&mut self, size: usize, flags: u32) -> Option<Ptr> {
+        let slot = self.memory.iter_mut().find(|slot| slot.is_none())?;
+        Some(slot.insert(Memory::if_free(size, flags)?).start())
     }
 
     /// Allocates and fills the memory of the loader and opens its screen: false if something
@@ -266,42 +270,40 @@ impl State {
         if front_size != PLANE * FRONT || common_packed + season_packed > front_size {
             return false;
         }
-        self.common_memory = alloc(common_size, exec::MEMF_PUBLIC);
-        self.common_size = u32::try_from(common_size).unwrap_or(0);
-        self.season_memory = alloc(season_size, exec::MEMF_PUBLIC);
-        self.season_size = u32::try_from(season_size).unwrap_or(0);
-        self.front_packed = alloc(front_packed, exec::MEMF_PUBLIC);
-        self.front_packed_size = u32::try_from(front_packed).unwrap_or(0);
-        self.bit_map = alloc(BIT_MAP_BYTES as usize, exec::MEMF_PUBLIC | exec::MEMF_CLEAR);
-        self.front = alloc(PLANE * FRONT, exec::MEMF_CHIP);
-        self.back = [
-            alloc(BACK_BYTES, exec::MEMF_CHIP | exec::MEMF_CLEAR),
-            alloc(BACK_BYTES, exec::MEMF_CHIP | exec::MEMF_CLEAR),
-        ];
-        self.list = alloc(2 * LIST_WORDS, exec::MEMF_CHIP);
-        self.chains = alloc(2 * CHANNELS * CHAIN_BYTES, exec::MEMF_CHIP | exec::MEMF_CLEAR);
-        if [
-            self.bit_map,
-            self.front,
-            self.back[0],
-            self.back[1],
-            self.list,
-            self.chains,
-            self.common_memory,
-            self.season_memory,
-            self.front_packed,
-        ]
-        .iter()
-        .any(|memory| memory.is_null())
-        {
+        let clear_chip = exec::MEMF_CHIP | exec::MEMF_CLEAR;
+        let (
+            Some(common_memory),
+            Some(season_memory),
+            Some(packed_memory),
+            Some(bit_map),
+            Some(front),
+            Some(back_0),
+            Some(back_1),
+            Some(list),
+            Some(chains),
+        ) = (
+            self.take(common_size, exec::MEMF_PUBLIC),
+            self.take(season_size, exec::MEMF_PUBLIC),
+            self.take(front_packed, exec::MEMF_PUBLIC),
+            self.take(BIT_MAP_BYTES, exec::MEMF_PUBLIC | exec::MEMF_CLEAR),
+            self.take(PLANE * FRONT, exec::MEMF_CHIP),
+            self.take(BACK_BYTES, clear_chip),
+            self.take(BACK_BYTES, clear_chip),
+            self.take(2 * LIST_WORDS, exec::MEMF_CHIP),
+            self.take(2 * CHANNELS * CHAIN_BYTES, clear_chip),
+        )
+        else {
             return false;
-        }
+        };
+        (self.front_packed, self.front_packed_size) = (packed_memory, front_packed);
+        (self.bit_map, self.front, self.back) = (bit_map, front, [back_0, back_1]);
+        (self.list, self.chains) = (list, chains);
         // SAFETY: each block was just allocated with its size; they live as long as the loader.
         // The common and season sections, packed, are read into the front planes and unpacked from
         // there before the front section is unpacked over them.
         unsafe {
-            let common = core::slice::from_raw_parts_mut(self.common_memory, common_size);
-            let season = core::slice::from_raw_parts_mut(self.season_memory, season_size);
+            let common = core::slice::from_raw_parts_mut(common_memory, common_size);
+            let season = core::slice::from_raw_parts_mut(season_memory, season_size);
             let front = core::slice::from_raw_parts_mut(self.front, PLANE * FRONT);
             let packed = core::slice::from_raw_parts_mut(self.front_packed, front_packed);
             let (common_bytes, rest) = front.split_at_mut(common_packed);
@@ -319,10 +321,10 @@ impl State {
             {
                 return false;
             }
-            if !self.common.read(core::slice::from_raw_parts(self.common_memory, common_size)) {
+            if !self.common.read(core::slice::from_raw_parts(common_memory, common_size)) {
                 return false;
             }
-            if !self.season.read(core::slice::from_raw_parts(self.season_memory, season_size)) {
+            if !self.season.read(core::slice::from_raw_parts(season_memory, season_size)) {
                 return false;
             }
             self.palette.fill(&self.season);
@@ -341,12 +343,9 @@ impl State {
     fn make_bobs(&mut self) -> bool {
         let rows: usize = self.season.bobs.iter().flatten().map(|shape| shape.height).sum();
         let bytes = 2 * rows * BACK * 4;
-        self.bobs_memory = alloc(bytes, exec::MEMF_CHIP | exec::MEMF_CLEAR);
-        if self.bobs_memory.is_null() {
+        let Some(mut at) = self.take(bytes, exec::MEMF_CHIP | exec::MEMF_CLEAR) else {
             return false;
-        }
-        self.bobs_bytes = u32::try_from(bytes).unwrap_or(0);
-        let mut at = self.bobs_memory;
+        };
         for (class, shapes) in self.season.bobs.iter().enumerate() {
             let fog = FOG_OF_CLASS[class];
             for (frame, shape) in shapes.iter().enumerate() {
@@ -478,8 +477,8 @@ impl State {
         if !self.open_window() {
             return false;
         }
-        self.pointer = alloc(POINTER_BYTES as usize, exec::MEMF_CHIP | exec::MEMF_CLEAR);
-        if !self.pointer.is_null() {
+        if let Some(pointer) = self.take(POINTER_BYTES, exec::MEMF_CHIP | exec::MEMF_CLEAR) {
+            self.pointer = pointer;
             // SAFETY: the window is open; the data stays in Chip RAM while the window lives.
             unsafe { self.intuition.set_pointer(self.window, self.pointer, 1, 16) };
         }
@@ -546,7 +545,7 @@ impl State {
         // SAFETY: the front block, PLANE * FRONT bytes, and the front section packed, both ours.
         unsafe {
             let front = core::slice::from_raw_parts_mut(self.front, PLANE * FRONT);
-            let packed = core::slice::from_raw_parts(self.front_packed, self.front_packed_size as usize);
+            let packed = core::slice::from_raw_parts(self.front_packed, self.front_packed_size);
             let _ = unpack(packed, front);
         }
         // SAFETY: the back block, ours.
@@ -559,10 +558,10 @@ impl State {
     /// The `UCopList` that jumps to our list at the screen's first line.
     #[optimize(size)]
     fn install(&mut self) -> bool {
-        let list = exec::alloc_mem(offsets::U_COP_LIST_SIZE, exec::MEMF_PUBLIC | exec::MEMF_CLEAR);
-        if list.is_null() {
+        let list = Memory::new(offsets::U_COP_LIST_SIZE, exec::MEMF_PUBLIC | exec::MEMF_CLEAR);
+        let Some(list) = list.map(Memory::leave) else {
             return false;
-        }
+        };
         let target = self.list as u32;
         // SAFETY: the screen is open; the UCopList is ours until it is given to the ViewPort, which
         // then frees it with the screen.
@@ -1138,21 +1137,16 @@ impl State {
     }
 }
 
-/// `size` bytes of memory of `flags`, null if there are none.
-fn alloc(size: usize, flags: u32) -> Ptr {
-    exec::alloc_if_free(u32::try_from(size).unwrap_or(u32::MAX), flags)
-}
-
 /// The Chip RAM the loader takes at most: the planes, the list, the chains, the bobs, the pointer.
-const CHIP_BYTES: u32 = (PLANE * FRONT + 2 * BACK_BYTES + 2 * LIST_WORDS + 2 * CHANNELS * CHAIN_BYTES) as u32
-    + BOBS_MOST
-    + POINTER_BYTES;
+const CHIP_BYTES: u32 =
+    (PLANE * FRONT + 2 * BACK_BYTES + 2 * LIST_WORDS + 2 * CHANNELS * CHAIN_BYTES + POINTER_BYTES) as u32
+        + BOBS_MOST;
 /// The bobs' memory at most: every class and frame 14 rows high (13 in the four seasons), image
 /// and mask.
 const BOBS_MOST: u32 = (BOB_CLASSES * BOB_FRAMES * 14 * 2 * BACK * 4) as u32;
 /// The rest at most, in Fast RAM if there is some: the state, the BitMap, the unpacked sections
 /// (10 KB in common, 8 KB the largest season).
-const OTHER_BYTES: u32 = core::mem::size_of::<State>() as u32 + BIT_MAP_BYTES + 20 * 1024;
+const OTHER_BYTES: u32 = (size_of::<State>() + BIT_MAP_BYTES) as u32 + 20 * 1024;
 /// What stays free with the loader open, for the system and the game: the screen and the window
 /// take some, the game nothing more until the loader closes (the extras wait for it).
 const RESERVE: u32 = 32 * 1024;
@@ -1204,15 +1198,11 @@ impl Drop for Fubuki {
     #[optimize(size)]
     fn drop(&mut self) {
         self.close();
-        // SAFETY: allocated in `open` with this size; nothing refers to it any more.
-        unsafe {
-            exec::free_mem(self.state.cast(), u32::try_from(core::mem::size_of::<State>()).unwrap_or(0));
-        };
     }
 }
 
 impl State {
-    /// Closes the screen and gives back the memory.
+    /// Closes the screen; after this the memory goes back.
     #[optimize(size)]
     fn close(&mut self) {
         // SAFETY: ours, opened in `open_screen`; the window has no messages, it asked for none.
@@ -1230,23 +1220,5 @@ impl State {
         }
         // The copper and the DMA no longer read our memory.
         self.gfx.wait_tof();
-        for (memory, size) in [
-            (self.pointer, POINTER_BYTES as usize),
-            (self.bit_map, BIT_MAP_BYTES as usize),
-            (self.front, PLANE * FRONT),
-            (self.back[0], BACK_BYTES),
-            (self.back[1], BACK_BYTES),
-            (self.list, 2 * LIST_WORDS),
-            (self.chains, 2 * CHANNELS * CHAIN_BYTES),
-            (self.bobs_memory, self.bobs_bytes as usize),
-            (self.common_memory, self.common_size as usize),
-            (self.season_memory, self.season_size as usize),
-            (self.front_packed, self.front_packed_size as usize),
-        ] {
-            if !memory.is_null() {
-                // SAFETY: allocated in `open` with this size, no longer used.
-                unsafe { exec::free_mem(memory, u32::try_from(size).unwrap_or(0)) };
-            }
-        }
     }
 }

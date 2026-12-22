@@ -11,6 +11,7 @@
 # Then it writes into <folder>/home the C-BIOS machines of the fork with the V9958 changed for the
 # V9968: C-BIOS_MSX2+_V9968 (60 Hz) and C-BIOS_MSX2+_EU_V9968 (50 Hz). Nothing goes outside
 # <folder>, and the machines come from the fork's own files, so none of them is in the repository.
+# The V9968 on a cartridge, at port 88h, needs no machine: it is the fork's extension HRA_V9968.
 # It prints the two variables for make.
 set -eu
 
