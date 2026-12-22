@@ -34,6 +34,7 @@ jobs:
       amiga: ${{ steps.paths.outputs.amiga }}
       amiga-site: ${{ steps.paths.outputs.amiga-site }}
       site: ${{ steps.paths.outputs.site }}
+      msx: ${{ steps.paths.outputs.msx }}
       deps: ${{ steps.paths.outputs.deps }}
     steps:
       - name: Checkout
@@ -77,6 +78,9 @@ jobs:
             # The pages are written from the game's data and describe the app's keys, and the
             # Amiga game's; the statistics' script and endpoint share the game's lists (ADR 0034).
             echo "site=$(has '^web/site/|^web/amiga/|^web/smoke/|^web/stats/|^web/cloudflare/|^web/_headers$|^web/_redirects$|^crates/hirahira_(site|core|game|garden)/|^crates/hirahira/src/(app|keyboard)\.rs$|^amiga/hirahira-amiga/src/(controls|question|debug)\.rs$|^Makefile$')"
+            # The MSX ROM has the core and what the converter makes of the paintings and of the
+            # Amiga's blossoms; its check plays the reference game of the Amiga's crate.
+            echo "msx=$(has '^msx/|^crates/hirahira_(core|assets)/|^amiga/rust-core/|^assets/art/backgrounds/|^assets/build/amiga/cells/')"
             echo "deps=$(has '(^|/)Cargo\.(toml|lock)$|^deny\.toml$')"
           } | tee -a "$GITHUB_OUTPUT"
 
@@ -433,12 +437,99 @@ jobs:
           path: amiga/build/game/*.png
           retention-days: 7
 
+  # The MSX2++ version (plan docs/plans/msx-port.md): the ROM built with the Rust for the Z80 plays
+  # the reference game in the openMSX fork that emulates the V9968, on a virtual screen. Both tools
+  # are built here from their pinned sources and live in the Actions cache, never in the repository
+  # or in an artifact: openMSX is GPL-2.0.
+  msx:
+    needs: changes
+    if: needs.changes.outputs.msx == 'true'
+    # Fixed: the cached openMSX is linked to this version's libraries.
+    runs-on: ubuntu-26.04
+    # The first build of the compiler takes the most; then it comes from the cache.
+    timeout-minutes: 240
+    env:
+      SDL_AUDIODRIVER: dummy
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Where the tools live
+        run: |
+          echo "OPENMSX_V9968=$RUNNER_TEMP/openmsx-v9968" >> "$GITHUB_ENV"
+          echo "RUST_Z80=$RUNNER_TEMP/rust-z80" >> "$GITHUB_ENV"
+          echo "OPENMSX=$RUNNER_TEMP/openmsx-v9968/linux/bin/openmsx" >> "$GITHUB_ENV"
+          echo "OPENMSX_HOME=$RUNNER_TEMP/openmsx-v9968/home" >> "$GITHUB_ENV"
+      - name: Install SDCC, the virtual screen and openMSX's libraries
+        run: >-
+          sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends
+          zsh sdcc xvfb xauth libgl1 libglx-mesa0 libgl1-mesa-dri
+          libsdl2-2.0-0 libsdl2-ttf-2.0-0 libglew2.2 libtcl8.6 libasound2t64
+          libvorbis0a libvorbisfile3 libtheora1 libtheoradec2 libogg0 libpng16-16t64 libfreetype6
+      - name: openMSX from the cache
+        id: openmsx
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ env.OPENMSX_V9968 }}/linux
+            ${{ env.OPENMSX_V9968 }}/home
+          key: openmsx-v9968-ubuntu-26.04-${{ hashFiles('msx/tools/openmsx-v9968.sh') }}
+      - name: Build openMSX
+        if: steps.openmsx.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get install -y -qq g++ libsdl2-dev libsdl2-ttf-dev libglew-dev libgl-dev tcl8.6-dev \
+            libasound2-dev libvorbis-dev libtheora-dev libogg-dev libpng-dev libfreetype-dev
+          msx/tools/openmsx-v9968.sh "$OPENMSX_V9968"
+          rm -rf "$OPENMSX_V9968/openMSX"
+      - name: Save openMSX in the cache
+        if: steps.openmsx.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ env.OPENMSX_V9968 }}/linux
+            ${{ env.OPENMSX_V9968 }}/home
+          key: ${{ steps.openmsx.outputs.cache-primary-key }}
+      - name: The Rust for the Z80 from the cache
+        id: rust-z80
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.RUST_Z80 }}
+          key: rust-z80-ubuntu-26.04-${{ hashFiles('msx/tools/rust-z80.sh') }}
+      - name: Build the Rust for the Z80
+        if: steps.rust-z80.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get install -y -qq g++ cmake ninja-build
+          msx/tools/rust-z80.sh "$RUST_Z80"
+          rm -rf "$RUST_Z80/build"
+          du -sh "$RUST_Z80"
+      - name: Save the Rust for the Z80 in the cache
+        if: steps.rust-z80.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.RUST_Z80 }}
+          key: ${{ steps.rust-z80.outputs.cache-primary-key }}
+      - name: The core's fingerprint
+        timeout-minutes: 15
+        run: xvfb-run -a make -C msx core-check
+      - name: The reference game
+        timeout-minutes: 15
+        run: xvfb-run -a make -C msx game-check
+      - name: Screenshots
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: hirahira-msx-screens
+          path: |
+            msx/build/shots
+            msx/build/*.txt
+          if-no-files-found: ignore
+          retention-days: 7
+
   # The only required check on main: every job passed, or was not needed because nothing of its
   # own changed. If the changes job fails, ci-ok fails: a job skipped by mistake does not pass.
   # A new job must be added here too, or its result will not block the merge.
   ci-ok:
     if: always()
-    needs: [changes, lint, test, mutants-core, macos, web, site, amiga, amiga-site]
+    needs: [changes, lint, test, mutants-core, macos, web, site, amiga, amiga-site, msx]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
