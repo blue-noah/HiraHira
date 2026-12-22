@@ -16,7 +16,8 @@
 //! copper list ([`Hooks`]), outside the lines in which the copper reads it. A step is a field on
 //! the 68030, where the storm calms down while the game paints; on the stock A1200 the bobs move
 //! every other step while the disk is read, and while the game paints the storm settles into the
-//! paper and only the ensō goes on. At every tenth of the
+//! paper and only the ensō goes on, but at a season change, where a few near petals drift, all of
+//! them sprites ([`Storm::drift`]). At every tenth of the
 //! work a bell rings, from the loader's theme ([`crate::paula`]). At the end the storm fades into
 //! the paper, the rest of the ensō is stamped, and everything fades to the washi from which the
 //! game appears ([`Veil`]).
@@ -504,6 +505,10 @@ const DEPTH_SHIFT: u32 = 6;
 /// The farthest and the nearest depths.
 const FAR: u32 = 12 * 1024;
 const NEAR: u32 = 973;
+/// The depth under which a petal is a sprite, and how many of them drift at the season change on the
+/// 68020 (ADR 0036): the channels hold them all, nearly always.
+const NEAR_FROM: u32 = 2047;
+pub const DRIFTING: usize = 16;
 /// The depths from which a petal may fly to the ensō: neither the farthest nor the nearest.
 const FLY_FROM: (u32, u32) = (2662, 8704);
 /// The centre of the ensō.
@@ -661,6 +666,48 @@ impl Storm {
         }
         self.fly(common, progress);
         self.land(landed)
+    }
+
+    /// `fields` fields of the storm in one step, with no petal leaving for the ensō: for the season
+    /// change on the 68020, where only the near petals, the sprites, are drawn (ADR 0036).
+    pub fn drift(&mut self, common: &Common, fields: u32) {
+        self.field = self.field.wrapping_add(fields);
+        for index in 0..self.count {
+            let petal = &mut self.petals[index];
+            let depth = (petal.z >> DEPTH_SHIFT) as usize;
+            petal.z = petal.z.saturating_sub(common.approach(depth) * fields);
+            #[allow(clippy::cast_possible_truncation, reason = "the angle wraps around")]
+            {
+                petal.theta = petal.theta.wrapping_add((common.turn(depth) * fields) as u16);
+            }
+            if petal.z < NEAR {
+                self.petals[index] = self.near_petal(common, NEAR_FROM);
+            }
+        }
+    }
+
+    /// Makes the storm one of [`DRIFTING`] near petals, for [`Storm::drift`].
+    pub fn gather(&mut self, common: &Common) {
+        self.count = DRIFTING;
+        for index in 0..DRIFTING {
+            let from = NEAR + 100 + self.random.next_u32() % (NEAR_FROM - NEAR - 100);
+            self.petals[index] = self.near_petal(common, from);
+        }
+    }
+
+    /// A new petal at depth `z`, near enough to be a sprite, and near enough to the middle to be in
+    /// view for most of its way.
+    fn near_petal(&mut self, common: &Common, z: u32) -> Petal {
+        let random = self.random.next_u32();
+        #[allow(clippy::cast_possible_truncation, reason = "bytes and words of a random number")]
+        Petal {
+            theta: random as u16,
+            z,
+            r: common.radius(((random >> 16) as u8) / 3),
+            phase: (random >> 24) as u8 & 7,
+            group: (random >> 27) as u8 & 1,
+            drift: (random >> 20) as u16 & 0x3FF,
+        }
     }
 
     /// Petals leave the storm for the slots of the ensō up to `progress`.

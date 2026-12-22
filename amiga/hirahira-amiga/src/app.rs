@@ -727,8 +727,9 @@ impl Canvas {
 
     /// Unpacks all the season's frames already planar, from `banks`. The pair no longer shows the
     /// ones it showed.
-    fn unpack_frames(&mut self, banks: Option<&Banks>) {
+    fn unpack_frames(&mut self, banks: Option<&Banks>, fubuki: &mut Option<&mut Fubuki>) {
         for (index, extents) in self.frame_extents.iter_mut().enumerate() {
+            pulse(fubuki);
             let packed = banks.and_then(|banks| banks.packed(index / FRAMES, index % FRAMES));
             let image = offset(self.frames_at, index * IMAGE_BYTES);
             // SAFETY: the block of the frames, which the pair does not show in the season change.
@@ -1463,8 +1464,12 @@ fn painted(fubuki: Option<&mut Fubuki>, row: usize) {
     }
 }
 
-/// The fields of work, at least, for which the season change shows the loader: 3 s.
+/// The season change shows the loader if it takes longer than this, fades included: 3 s.
 const LOADER_FIELDS: u32 = 150;
+/// The fields of a season change besides the painting and the work after it: the fades out and in,
+/// and the switches between the bare machine and the system. Measured: on the 68030 a change takes
+/// 2.9 s, of which 1.8 s are the work.
+const CHANGE_FIELDS: u32 = 50;
 
 /// A step of the loader, if there is one and its time has come ([`Fubuki::pulse`]).
 fn pulse(fubuki: &mut Option<&mut Fubuki>) {
@@ -1492,10 +1497,10 @@ fn machine() -> Machine {
 }
 
 /// How many fields the rows of a painting take on this machine, before they are measured, and the
-/// work after them: 2.9 s and 3 s on the 68020 of the stock A1200, 1.2 s and 0.7 s from the
-/// 68030 on, measured in Copperline (ADR 0033).
+/// work after them: 2.6 s and 1.4 s on the 68020 of the stock A1200, 1.1 s and 0.5 s from the
+/// 68030 on, measured in Copperline with the loader open (ADR 0036).
 fn paint_fields() -> (u32, u32) {
-    if exec::has_68030() { (58, 34) } else { (145, 150) }
+    if exec::has_68030() { (55, 25) } else { (130, 72) }
 }
 
 /// The 68030's data cache: turned on with `None`, returning the previous bits; put back as it was
@@ -2046,7 +2051,7 @@ impl World {
         }
         // The flowers for the sprites: all the frames already planar, unpacked once for the
         // season.
-        self.canvas.unpack_frames(banks.as_ref());
+        self.canvas.unpack_frames(banks.as_ref(), &mut fubuki);
         pulse(&mut fubuki);
         self.capture(&painting, &mut fubuki);
         // The block is free: the coming season arrives while the game runs.
@@ -2941,14 +2946,12 @@ impl World {
                 crate::living::release();
                 self.release_bare(display);
                 // The loader of the new season, in front while it is read and painted, if the game
-                // has to wait for the disk, or if the work takes long enough to be worth it and the
-                // loader costs it little: not on the 68030, where the season is painted in under
-                // 2 s, nor on the stock A1200, where opening and closing the loader would make the
-                // change 1.9 s longer than with the washi alone (ADR 0036). Without it, or without
-                // Chip RAM for it, the washi alone.
+                // has to wait for the disk, or if the whole change takes more than 3 s: always on the
+                // stock A1200, not on the 68030 (ADR 0036). Without it, or without Chip RAM for it,
+                // the washi alone.
                 let (rows, after) = paint_fields();
                 let long = !matches!(self.loader.arrived(self.shown), Ok(true))
-                    || exec::has_68030() && rows + after >= LOADER_FIELDS;
+                    || rows + after + CHANGE_FIELDS > LOADER_FIELDS;
                 let mut fubuki = (!self.plain && long)
                     .then(|| {
                         Fubuki::open(

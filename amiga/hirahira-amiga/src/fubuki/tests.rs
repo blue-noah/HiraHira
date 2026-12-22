@@ -210,6 +210,25 @@ fn the_storm_comes_towards_the_viewer_and_is_born_again_far_away() {
 }
 
 #[test]
+fn near_petals_drift_and_stay_sprites_in_view() {
+    let (bytes, mut storm) = storm();
+    let common = Common::parse(&bytes).unwrap();
+    storm.gather(&common);
+    let mut inside = 0;
+    for step in 1..=200 {
+        storm.drift(&common, 5);
+        assert_eq!((storm.count, storm.next_slot, storm.field), (DRIFTING, 0, 5 * step));
+        for petal in &storm.petals[..DRIFTING] {
+            let mark = storm.place(&common, petal);
+            assert!(petal.z >= NEAR && mark.class >= 8, "{petal:?}");
+            inside += usize::from((0..320).contains(&mark.x) && (0..256).contains(&mark.y));
+        }
+    }
+    // More than half of them, on average.
+    assert!(inside > 200 * DRIFTING / 2, "{}", inside / 200);
+}
+
+#[test]
 fn the_storm_thins_out_at_the_end_of_the_work() {
     assert_eq!(Storm::target(0), PETALS);
     assert_eq!(Storm::target(818), PETALS);
