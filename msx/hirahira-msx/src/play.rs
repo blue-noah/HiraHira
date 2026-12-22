@@ -17,8 +17,8 @@ unsafe extern "C" {
 
 /// The BIOS's description of the machine: bit 7 set at 50 Hz.
 const MSX_ID: *const u8 = 0x002B as *const u8;
-/// The ticks played after a frame at most. The search of the groups takes up to six frames: the
-/// blossoms have settled and nothing moves, so the time over this is let go.
+/// The ticks played after a frame at most. A few take longer, and a change of season much longer: the
+/// time over this is let go.
 const CATCH_UP: u8 = 4;
 
 /// The seed of the game, which openMSX's script changes before the game starts.
@@ -27,6 +27,22 @@ pub static mut GAME_SEED: u32 = 0;
 /// The score, the pairs and the seasons, for openMSX's script.
 #[unsafe(no_mangle)]
 pub static mut GAME_STATE: [u32; 3] = [0; 3];
+
+/// Waits for `frames` frames to start, with the music.
+pub fn wait_frames(frames: u8) {
+    for _ in 0..frames {
+        next_frame(vdp::frames());
+        sound::frame();
+    }
+}
+
+/// Waits for the frame after `seen`.
+fn next_frame(seen: u8) {
+    while vdp::frames() == seen {
+        // SAFETY: the BIOS serves the interrupt.
+        unsafe { halt() };
+    }
+}
 
 /// The menu, a game, and the menu again, for ever.
 pub fn run() -> ! {
@@ -49,7 +65,7 @@ pub fn run() -> ! {
 /// is over starts another.
 fn play(screen: &mut Screen, menu: &mut Menu, seed: u32, fifty: bool) -> u32 {
     let mut game = Game::new(Rules::default(), seed).expect("the default rules are valid");
-    screen.start(&game);
+    screen.start();
     // The menu's music goes on, unless the last game was left in another season.
     if sound::season() != 0 {
         sound::play_season(0);
@@ -59,24 +75,22 @@ fn play(screen: &mut Screen, menu: &mut Menu, seed: u32, fifty: bool) -> u32 {
     let mut seen = vdp::frames();
     // At 50 Hz a frame is six fifths of a tick.
     let mut fifths = 0;
+    let mut changes = Changes::default();
     loop {
-        while vdp::frames() == seen {
-            // SAFETY: the BIOS serves the interrupt.
-            unsafe { halt() };
-        }
+        next_frame(seen);
         if controls::escape() {
             if menu.leaves(screen) {
+                screen.leave();
                 return game.score();
             }
-            screen.follow_pair(&game);
-            screen.start(&game);
+            screen.resume();
             note(marks::RESUMED);
             // The time of the question does not count.
             seen = vdp::frames();
             continue;
         }
         note(marks::DRAW);
-        screen.move_pair();
+        screen.show_sprites();
         let now = vdp::frames();
         let frames = now.wrapping_sub(seen).min(CATCH_UP);
         seen = now;
@@ -91,7 +105,7 @@ fn play(screen: &mut Screen, menu: &mut Menu, seed: u32, fifty: bool) -> u32 {
                 ticks += 1;
             }
         }
-        let mut changes = Changes::default();
+        changes.clear();
         for _ in 0..ticks {
             let buttons = controls::buttons();
             note(marks::TICK);
@@ -108,9 +122,8 @@ fn play(screen: &mut Screen, menu: &mut Menu, seed: u32, fifty: bool) -> u32 {
             }
             changes.look(&game);
         }
-        screen.follow_pair(&game);
+        screen.draw(&game, &changes, frames > 1);
         if changes.any() {
-            screen.draw(&game, &changes);
             // SAFETY: written only here, and read only by openMSX.
             unsafe {
                 core::ptr::addr_of_mut!(GAME_STATE).write_volatile([

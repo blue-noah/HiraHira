@@ -1,6 +1,6 @@
 //! The game: a state machine that advances one tick at a time.
 
-use crate::board::{Board, CellMask};
+use crate::board::{Board, CellMask, Search};
 use crate::events::{Event, Events};
 use crate::geometry::{COLUMNS, Column, Position, Row};
 use crate::input::{Buttons, Commands, InputTracker};
@@ -41,6 +41,7 @@ const QUEUE_LEN: usize = 3;
 pub struct Game {
     rules: Rules,
     board: Board,
+    search: Search,
     random: Random,
     input: InputTracker,
     phase: Phase,
@@ -75,6 +76,7 @@ impl Game {
             ticks_per_row: rules.speed.ticks_per_row(0),
             rules,
             board: Board::empty(),
+            search: Search::default(),
             random,
             input: InputTracker::default(),
             phase: Phase::Spawning,
@@ -256,16 +258,19 @@ impl Game {
     fn settle(&mut self) {
         self.timer += 1;
         if self.timer < self.rules.timing.settle_ticks_per_row {
+            self.search.advance(&self.board);
             return;
         }
         self.timer = 0;
-        if !self.board.drop_one_row() {
+        if !self.search.at_rest() && self.board.drop_one_row() {
+            self.search.restart();
+        } else {
             self.resolve();
         }
     }
 
     fn resolve(&mut self) {
-        let clears = self.board.find_clears(self.rules.group_size);
+        let clears = self.search.finish(&self.board, self.rules.group_size);
         if !clears.mask.is_empty() {
             self.chain = self.chain.saturating_add(1);
             let points = self.rules.scoring.points(&clears, self.chain, self.rules.group_size);
@@ -312,6 +317,7 @@ impl Game {
             dropped += 1;
         }
         if dropped > 0 {
+            self.search.restart();
             self.events.push(Event::FrostDropped { count: dropped });
         }
         dropped
@@ -344,6 +350,7 @@ impl Game {
     const fn enter(&mut self, phase: Phase) {
         self.phase = phase;
         self.timer = 0;
+        self.search.restart();
     }
 
     fn fall_ticks_per_row(&self, soft_drop: bool) -> u16 {

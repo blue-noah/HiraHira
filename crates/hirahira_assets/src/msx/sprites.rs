@@ -3,13 +3,16 @@
 //!
 //! **The patterns** are tiles of a sheet 256 dots wide at 4 bits a dot, the left dot in the high
 //! nibble: 128 bytes a line, from the address of R#6. Tile `PX, PY` is the 16 × 16 at dot
-//! `(PX × 16, PY × 16)`. The proof's sheet is one row of tiles, 16 lines: the season's six
-//! blossoms in tiles 0–5 and the petal in [`PETAL_FRAMES`] turns from tile [`PETAL_TILE`].
+//! `(PX × 16, PY × 16)`. A season has [`TILE_ROWS`] rows of tiles. The first has its six blossoms
+//! in tiles 0–5, the proof's cherry petal in [`PETAL_FRAMES`] turns from tile [`PETAL_TILE`], and
+//! the frosted bud in tile [`FROST_TILE`]; the proof loads only this one. The others have the petals
+//! of the game, half as big, [`TURNS`] turns for each blossom and then for the frost, from [`FIRST_PETAL`].
 //!
 //! **The colours.** A dot's colour is palette entry `set × 16 + code`, the set chosen sprite by
 //! sprite; code 0 is transparent. Each blossom has a set of its own, 15 colours chosen with
-//! k-means in Oklab among its dots, and the petals one, a gradient of [`PETAL_SHADES`] pinks from
-//! light above to deep below. The sets are the last ones, from [`FIRST_SET`]: the painting and the
+//! k-means in Oklab among its dots, and its petals take the [`PETAL_SHADES`] it uses most, from light
+//! above to deep below. The last set has the proof's petal, a gradient of as many pinks, and then
+//! the frosted bud in the entries left. The sets are the last ones, from [`FIRST_SET`]: the painting and the
 //! sprites share the 256 entries, and the painting keeps the first 144.
 
 use super::super::amiga::colour::{Lab, lab, mix, nearest, rgb_of};
@@ -30,50 +33,95 @@ pub const FIRST_SET: usize = 9;
 pub const PETAL_SET: usize = FIRST_SET + BLOSSOMS;
 /// The petal's light and deep pinks.
 pub const PETAL_COLOURS: [[u8; 3]; 2] = [[250, 214, 222], [226, 128, 160]];
-/// How many pinks the petal has, from light to deep.
+/// How many shades a petal has, from light to deep.
 pub const PETAL_SHADES: usize = 4;
+/// The tile of the frosted bud.
+pub const FROST_TILE: usize = PETAL_TILE + PETAL_FRAMES;
+/// The colours of the frosted bud, after the pinks in the last set.
+const FROST_COLOURS: usize = 15 - PETAL_SHADES;
+/// The tiles in a row of the sheet.
+const ROW_TILES: usize = SHEET_LINE * 2 / CELL;
+/// The first of the game's petals: those of the first blossom, then of the others and the frost.
+pub const FIRST_PETAL: usize = ROW_TILES;
+/// The turns of a petal of the game, over half a circle.
+pub const TURNS: usize = 4;
+/// The rows of tiles of a season.
+pub const TILE_ROWS: usize = 1 + ((BLOSSOMS + 1) * TURNS).div_ceil(ROW_TILES);
 
 /// The sprites: the pattern sheet and the palette sets from [`FIRST_SET`], 16 entries each.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Sprites {
-    /// [`SHEET_LINE`] × 16 bytes.
+    /// [`TILE_ROWS`] rows of [`SHEET_LINE`] × 16 bytes.
     pub sheet: Vec<u8>,
     /// The colours of the sets, entry 0 of each (transparent) included.
     pub palette: Vec<Rgb5>,
 }
 
-/// The sprites of the six blossoms `cells`, their rims over `backing`, and of the petal.
+/// A cell in `count` colours at most: them, from the darkest, and for each dot 0 or 1 + its colour.
+fn reduced(cell: &Cell, backing: [u8; 3], count: usize) -> (Vec<Lab>, Vec<u8>) {
+    let colours: Vec<Option<Lab>> =
+        cell.iter().map(|&dot| (dot[3] >= COVERED).then(|| lab(over(dot, backing)))).collect();
+    let present: Vec<Lab> = colours.iter().flatten().copied().collect();
+    let set = quantize::palette(&present, count, ROUNDS);
+    let codes = colours
+        .iter()
+        .map(|colour| colour.map_or(0, |colour| 1 + u8::try_from(nearest(&set, colour)).unwrap_or(0)))
+        .collect();
+    (set, codes)
+}
+
+/// The [`PETAL_SHADES`] codes that `codes` uses most, or all if they are fewer, the lightest first: the higher the code, the
+/// lighter the colour.
+fn shades(codes: &[u8]) -> Vec<u8> {
+    let mut counts = [0; 16];
+    for &code in codes {
+        counts[usize::from(code)] += 1;
+    }
+    let mut shades: Vec<u8> = (1..16).filter(|&code| counts[usize::from(code)] > 0).collect();
+    shades.sort_by_key(|&code| core::cmp::Reverse(counts[usize::from(code)]));
+    shades.truncate(PETAL_SHADES);
+    shades.sort_unstable_by_key(|&code| core::cmp::Reverse(code));
+    shades
+}
+
+/// The dots of the petal `shape`, in the codes `shades` from above.
+fn petal_codes(shape: &[bool], shades: &[u8]) -> Vec<u8> {
+    let code = |row: usize| shades.get(row * shades.len() / CELL).copied().unwrap_or(0);
+    (0..CELL * CELL).map(|at| if shape[at] { code(at / CELL) } else { 0 }).collect()
+}
+
+/// The sprites of the six blossoms `cells` and of the bud `frost`, their rims over `backing`, and
+/// of the petals.
 #[must_use]
-pub fn sprites(cells: &[Cell], backing: [u8; 3]) -> Sprites {
-    let mut sheet = vec![0; SHEET_LINE * CELL];
+pub fn sprites(cells: &[Cell], frost: &Cell, backing: [u8; 3]) -> Sprites {
+    let mut sheet = vec![0; SHEET_LINE * CELL * TILE_ROWS];
+    let petals = |sheet: &mut [u8], kind: usize, shades: &[u8]| {
+        for turn in 0..TURNS {
+            let codes = petal_codes(&small_petal(petal_turn(turn * PETAL_FRAMES / TURNS)), shades);
+            put(sheet, FIRST_PETAL + kind * TURNS + turn, &codes);
+        }
+    };
     let mut palette = Vec::new();
     for (tile, cell) in cells.iter().enumerate() {
-        let colours: Vec<Option<Lab>> =
-            cell.iter().map(|&dot| (dot[3] >= COVERED).then(|| lab(over(dot, backing)))).collect();
-        let present: Vec<Lab> = colours.iter().flatten().copied().collect();
-        let set = quantize::palette(&present, 15, ROUNDS);
-        let codes: Vec<u8> = colours
-            .iter()
-            .map(|colour| colour.map_or(0, |colour| 1 + u8::try_from(nearest(&set, colour)).unwrap_or(0)))
-            .collect();
+        let (set, codes) = reduced(cell, backing, 15);
         put(&mut sheet, tile, &codes);
+        petals(&mut sheet, tile, &shades(&codes));
         palette.extend(entries(set.iter().map(|&colour| five(rgb_of(colour)))));
     }
     for frame in 0..PETAL_FRAMES {
-        let shape = petal(petal_turn(frame));
-        let codes: Vec<u8> =
-            (0..CELL * CELL)
-                .map(|at| {
-                    if shape[at] { 1 + u8::try_from(at / CELL * PETAL_SHADES / CELL).unwrap_or(0) } else { 0 }
-                })
-                .collect();
+        let codes = petal_codes(&petal(petal_turn(frame)), &[1, 2, 3, 4]);
         put(&mut sheet, PETAL_TILE + frame, &codes);
     }
     let (light, deep) = (lab(PETAL_COLOURS[0]), lab(PETAL_COLOURS[1]));
     #[allow(clippy::cast_precision_loss, reason = "a few shades")]
-    let pinks = (0..PETAL_SHADES)
-        .map(|shade| five(rgb_of(mix(light, deep, shade as f32 / (PETAL_SHADES - 1) as f32))));
-    palette.extend(entries(pinks));
+    let pinks = (0..PETAL_SHADES).map(|shade| mix(light, deep, shade as f32 / (PETAL_SHADES - 1) as f32));
+    let (set, mut codes) = reduced(frost, backing, FROST_COLOURS);
+    for code in codes.iter_mut().filter(|code| **code != 0) {
+        *code += u8::try_from(PETAL_SHADES).unwrap_or(0);
+    }
+    put(&mut sheet, FROST_TILE, &codes);
+    petals(&mut sheet, BLOSSOMS, &shades(&codes));
+    palette.extend(entries(pinks.chain(set).map(|colour| five(rgb_of(colour)))));
     Sprites { sheet, palette }
 }
 
@@ -87,9 +135,10 @@ fn entries(colours: impl Iterator<Item = Rgb5>) -> Vec<Rgb5> {
 
 /// Writes the 16 × 16 colour codes `codes` into tile `tile` of the sheet.
 fn put(sheet: &mut [u8], tile: usize, codes: &[u8]) {
+    let corner = tile / ROW_TILES * SHEET_LINE * CELL + tile % ROW_TILES * CELL / 2;
     for (at, &code) in codes.iter().enumerate() {
         let (x, y) = (at % CELL, at / CELL);
-        let byte = &mut sheet[y * SHEET_LINE + tile * CELL / 2 + x / 2];
+        let byte = &mut sheet[corner + y * SHEET_LINE + x / 2];
         *byte |= if x % 2 == 0 { code << 4 } else { code & 0x0F };
     }
 }
@@ -99,6 +148,21 @@ fn put(sheet: &mut [u8], tile: usize, codes: &[u8]) {
 #[allow(clippy::cast_precision_loss, reason = "a few frames")]
 pub fn petal_turn(frame: usize) -> f32 {
     frame as f32 / PETAL_FRAMES as f32 / 2.0
+}
+
+/// A petal of the game turned by `turn`: 8 × 8 dots, each twice as wide and tall, because the game shows
+/// it at half the size. So small the cherry's notch would make it an arrow: it is an oval.
+#[must_use]
+pub fn small_petal(turn: f32) -> Vec<bool> {
+    let (sin, cos) = (turn * core::f32::consts::TAU).sin_cos();
+    let centre = |at: usize| f32::from(u8::try_from(at / 2 * 2).unwrap_or(0)) - 7.0;
+    (0..CELL * CELL)
+        .map(|at| {
+            let (x, y) = (centre(at % CELL), centre(at / CELL));
+            let (u, v) = ((x * cos + y * sin) / 7.6, (-x * sin + y * cos) / 4.4);
+            u * u + v * v <= 1.0
+        })
+        .collect()
 }
 
 /// A cherry petal turned by `turn` (in turns, 0–1): which of the 16 × 16 dots it covers, row by row.
@@ -151,8 +215,8 @@ mod tests {
     #[test]
     fn the_sheet_has_the_blossoms_and_the_petals_in_their_tiles_and_sets() {
         let cells: Vec<Cell> = (0..BLOSSOMS).map(|place| cell(6 + place)).collect();
-        let sprites = sprites(&cells, [200, 200, 200]);
-        assert_eq!(sprites.sheet.len(), SHEET_LINE * CELL);
+        let sprites = sprites(&cells, &cell(9), [200, 200, 200]);
+        assert_eq!(sprites.sheet.len(), SHEET_LINE * CELL * 3);
         assert_eq!(sprites.palette.len(), (BLOSSOMS + 1) * 16);
         assert_eq!(PETAL_SET, 15, "the petals take the last set");
         // Blossom 0: red above, blue below, two codes; dot (0, 0) is the high nibble of byte 0.
@@ -178,6 +242,14 @@ mod tests {
         let pinks = &sprites.palette[BLOSSOMS * 16..];
         assert_eq!(pinks[1], five(PETAL_COLOURS[0]));
         assert_eq!(pinks[PETAL_SHADES], five(PETAL_COLOURS[1]));
+        // The frosted bud, in the same set after the pinks.
+        let frost = usize::from(sprites.sheet[FROST_TILE * 8] >> 4);
+        assert!(frost > PETAL_SHADES);
+        assert_eq!(pinks[frost], [31, 0, 0]);
+        // The game's petals are in the colours of their blossom: these have two.
+        let third = &sprites.sheet[SHEET_LINE * CELL + 2 * TURNS * 8..];
+        let codes: Vec<u8> = (0..CELL * 8).map(|at| third[at / 8 * SHEET_LINE + at % 8] & 0x0F).collect();
+        assert!(codes.contains(&red) && codes.contains(&blue), "{codes:?}");
     }
 
     #[test]
@@ -187,6 +259,9 @@ mod tests {
             shapes.iter().map(|shape| shape.iter().filter(|&&dot| dot).count()).collect();
         assert!(counts.iter().all(|count| (40..120).contains(count)), "{counts:?}");
         assert_ne!(shapes[0], shapes[2]);
+        let small = small_petal(0.0);
+        assert!(small[7 * CELL + 2] && !small[2 * CELL + 7], "lying flat too");
+        assert_ne!(small, small_petal(0.125));
         assert!(shapes[0][7 * CELL + 8] && !shapes[0][0], "lying flat, through the middle");
     }
 }

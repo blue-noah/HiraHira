@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 use hirahira_assets::msx::scene::{HEIGHT, WIDTH};
-use hirahira_assets::msx::{BANK, PAINTING_COLOURS, SHEET_ROWS};
+use hirahira_assets::msx::{BANK, PAINTING_COLOURS, SEASONS, SHEET_ROWS};
 use image::{Rgb, RgbImage, Rgba, RgbaImage};
 
 fn workspace(name: &str) -> PathBuf {
@@ -14,12 +14,18 @@ fn workspace(name: &str) -> PathBuf {
     root
 }
 
-/// A 16:9 painting, green on the left and light on the right, and a sheet of 40-pixel cells with a
+/// For each season a 16:9 painting, green on the left and light on the right, and a sheet of 40-pixel cells with a
 /// square blossom of its own colour in each of the six places of the first row, and a white frosted
 /// bud in the seventh of the fourth.
 fn art(root: &Path) {
+    for season in ["spring", "summer", "autumn", "winter"] {
+        season_art(root, season);
+    }
+}
+
+fn season_art(root: &Path, season: &str) {
     RgbImage::from_fn(64, 36, |x, _| if x < 40 { Rgb([40, 90, 60]) } else { Rgb([230, 220, 200]) })
-        .save(root.join("garden-spring.jpeg"))
+        .save(root.join(format!("garden-{season}.jpeg")))
         .unwrap();
     RgbaImage::from_fn(280, 160, |x, y| {
         let (place, cx) = (x / 40, x % 40);
@@ -32,14 +38,14 @@ fn art(root: &Path) {
             Rgba([0, 0, 0, 0])
         }
     })
-    .save(root.join("blossoms-spring.png"))
+    .save(root.join(format!("blossoms-{season}.png")))
     .unwrap();
 }
 
-fn run(root: &Path, painting: &str, cells: &str, out: &str) -> Output {
+fn run(root: &Path, paintings: &str, cells: &str, out: &str) -> Output {
     Command::new(env!("CARGO_BIN_EXE_hirahira-assets"))
         .arg("msx")
-        .args([root.join(painting), root.join(cells), root.join(out)])
+        .args([root.join(paintings), root.join(cells), root.join(out)])
         .output()
         .unwrap()
 }
@@ -52,18 +58,22 @@ fn stderr(output: &Output) -> String {
 fn the_msx_command_writes_the_data_banks_the_header_the_expected_screen_and_the_measures() {
     let root = workspace("ok");
     art(&root);
-    let output = run(&root, "garden-spring.jpeg", "blossoms-spring.png", "build");
+    let output = run(&root, "", "", "build");
     assert!(output.status.success(), "{}", stderr(&output));
 
     let data = std::fs::read(root.join("build/data.bin")).unwrap();
     assert_eq!(data.len() % BANK, 0);
-    let sprites = WIDTH * (HEIGHT + SHEET_ROWS);
-    assert_eq!(sprites, 4 * BANK, "the painting and the sheet fill four banks");
+    assert_eq!(WIDTH * (HEIGHT + SHEET_ROWS), 4 * BANK, "the painting and the sheet fill four banks");
     assert_eq!(
         data.len(),
-        6 * BANK,
-        "the sprites, the palettes, the menu and the sounds are in the last two"
+        (4 * SEASONS + 4) * BANK,
+        "then the palettes and the sprites, 48 KB, the menu and the sounds"
     );
+    let fade = &data[4 * SEASONS * BANK..][..8 * 768];
+    let last = &fade[7 * 768..];
+    assert_eq!((&fade[..3], &last[..3]), (&[0, 0, 0][..], &[0, 0, 0][..]), "the border stays black");
+    assert!(last[3..].chunks(3).all(|colour| colour == &last[3..6]), "all paper at the end");
+    assert_ne!(fade[3..6], last[3..6]);
     let frost = data[WIDTH * (HEIGHT + 8) + 6 * 16 + 8];
     let digit = &data[WIDTH * (HEIGHT + 16)..][128..208];
     assert!(frost != 0 && digit.iter().all(|&byte| byte < 3), "the frosted bud, the digits in ink");
@@ -89,13 +99,13 @@ fn the_msx_command_writes_the_data_banks_the_header_the_expected_screen_and_the_
 
     let constants = std::fs::read_to_string(root.join("build/assets.rs")).unwrap();
     for line in [
-        "PAINTING: Part = Part { bank: 2, address: 32768, length: 54272 };",
-        "SPRITES: Part = Part { bank: 6, address: 32768, length: 2048 };",
-        "PALETTE: Part = Part { bank: 6, address: 34816, length: 432 };",
-        "SPRITE_PALETTE: Part = Part { bank: 6, address: 35328, length: 336 };",
-        "MENU: Part = Part { bank: 6, address: 35840, length: 9728 };",
+        "PAGES: Part = Part { bank: 2, address: 32768, length: 256 };",
+        "FADES: Part = Part { bank: 18, address: 32768, length: 768 };",
+        "SPRITES: Part = Part { bank: 19, address: 40960, length: 24576 };",
+        "SEASON_TILES: u16 = 48;",
+        "MENU: Part = Part { bank: 21, address: 32768, length: 9728 };",
         "PLAY: Text = Text { x: 0, y: 212, width: ",
-        "SOUNDS: Part = Part { bank: 6, address: 45568, length: 4096 };",
+        "SOUNDS: Part = Part { bank: 21, address: 42496, length: 4096 };",
         "FIELD_X: u16 = 32;",
     ] {
         assert!(constants.contains(line), "{line} is not in assets.rs: {constants}");
@@ -104,7 +114,7 @@ fn the_msx_command_writes_the_data_banks_the_header_the_expected_screen_and_the_
     let expected = image::open(root.join("build/expected.png")).unwrap();
     assert_eq!((expected.width(), expected.height()), (256, 212));
     let quality = std::fs::read_to_string(root.join("build/quality.txt")).unwrap();
-    for line in ["141 colours + inks", "253 colours + inks", "blossoms, up close"] {
+    for line in ["141 colours + inks", "253 colours + inks", "blossoms, up close", "winter"] {
         assert!(quality.contains(line), "{quality}");
     }
     std::fs::remove_dir_all(root).unwrap();
@@ -114,25 +124,26 @@ fn the_msx_command_writes_the_data_banks_the_header_the_expected_screen_and_the_
 fn missing_or_wrong_inputs_and_unwritable_outputs_are_reported() {
     let root = workspace("broken");
     art(&root);
-    let output = run(&root, "nothing.jpeg", "blossoms-spring.png", "build");
+    let output = run(&root, "nothing", "", "build");
     assert!(!output.status.success());
-    assert!(stderr(&output).contains("nothing.jpeg"));
+    assert!(stderr(&output).contains("garden-spring.jpeg"));
 
-    let output = run(&root, "garden-spring.jpeg", "no-cells.png", "build");
-    assert!(stderr(&output).contains("no-cells.png"));
+    let output = run(&root, "", "no-cells", "build");
+    assert!(stderr(&output).contains("blossoms-spring.png"));
 
-    RgbaImage::new(40, 40).save(root.join("small.png")).unwrap();
-    let output = run(&root, "garden-spring.jpeg", "small.png", "build");
+    std::fs::create_dir_all(root.join("small")).unwrap();
+    RgbaImage::new(40, 40).save(root.join("small/blossoms-spring.png")).unwrap();
+    let output = run(&root, "", "small", "build");
     assert!(stderr(&output).contains("not a sheet of 40-pixel"), "{}", stderr(&output));
 
     std::fs::write(root.join("file"), b"not a folder").unwrap();
-    let output = run(&root, "garden-spring.jpeg", "blossoms-spring.png", "file");
+    let output = run(&root, "", "", "file");
     assert!(stderr(&output).contains("file"));
 
     for blocked in ["data.bin", "assets.h", "assets.rs", "score.txt", "quality.txt", "expected.png"] {
         let out = format!("blocked-{blocked}");
         std::fs::create_dir_all(root.join(&out).join(blocked)).unwrap();
-        let output = run(&root, "garden-spring.jpeg", "blossoms-spring.png", &out);
+        let output = run(&root, "", "", &out);
         assert!(stderr(&output).contains(blocked), "{}", stderr(&output));
     }
     std::fs::remove_dir_all(root).unwrap();

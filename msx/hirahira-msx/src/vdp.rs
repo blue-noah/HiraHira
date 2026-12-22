@@ -5,7 +5,8 @@ unsafe extern "C" {
     pub fn port_out(port: u8, value: u8);
     /// `IN (port)`.
     pub fn port_in(port: u8) -> u8;
-    /// The next [`rom_out`] starts from `bank` of the ROM and writes to `port`.
+    /// The next [`rom_out`] starts from `bank` of the ROM and writes to `port`. The interrupts stay
+    /// off until then.
     fn rom_source(bank: u8, port: u8);
     /// Sends `length` bytes of the ROM to the port, from `address` in page 2, a multiple of 256,
     /// on through the banks.
@@ -94,27 +95,43 @@ pub struct Part {
 }
 
 impl Part {
-    /// To the VRAM, from `address` of the 64 KB page `page`. The interrupts are off.
+    /// Block `block` of 256 bytes after the first one.
+    pub const fn block(self, block: u8) -> Self {
+        let block = (self.address >> 8 & 0x3F) + block as u16;
+        Self { bank: self.bank + (block >> 6) as u8, address: 0x8000 | (block & 0x3F) << 8, length: 256 }
+    }
+
+    /// The page of season `season`, four banks each, after the first one.
+    pub const fn season(self, season: u8) -> Self {
+        Self { bank: self.bank + 4 * season, ..self }
+    }
+
+    /// To the VRAM, from `address` of the 64 KB page `page`.
     pub fn load(self, page: u8, address: u16) {
+        self.source(DATA);
         register(14, page << 2 | (address >> 14) as u8);
         output(CONTROL, address as u8);
         output(CONTROL, (address >> 8) as u8 & 0x3F | 0x40);
-        self.send(DATA);
+        self.send();
     }
 
-    /// To the extended palette, from entry `entry`: three bytes each. The interrupts are off.
+    /// To the extended palette, from entry `entry`: three bytes each.
     pub fn load_palette(self, entry: u8) {
+        self.source(PALETTE);
         register(16, entry);
-        self.send(PALETTE);
+        self.send();
     }
 
-    fn send(self, offset: u8) {
-        // SAFETY: a part of the ROM, to a port of the VDP; the routine is in page 1 and puts the
-        // code's bank back in page 2.
-        unsafe {
-            rom_source(self.bank, port(offset));
-            rom_out(self.address, self.length);
-        }
+    /// The interrupts off, and the way from the ROM to the port ready.
+    fn source(self, offset: u8) {
+        // SAFETY: a port of the VDP; `send` follows.
+        unsafe { rom_source(self.bank, port(offset)) };
+    }
+
+    fn send(self) {
+        // SAFETY: a part of the ROM; the routine is in page 1 and puts the code's bank back in
+        // page 2.
+        unsafe { rom_out(self.address, self.length) };
     }
 }
 
@@ -215,7 +232,7 @@ pub fn copy(from: (u16, u16), to: (u16, u16), size: (u16, u16), how: Copy) {
 
 /// Shows `sprites`, 8 bytes each, ended by [`HIDE`].
 pub fn sprites(attributes: &[u8]) {
-    // SAFETY: the slice's bytes, fewer than 256.
+    // SAFETY: the slice's bytes; the table, 512 bytes, and its end are below the page's end.
     unsafe { sprites_out(attributes.as_ptr(), attributes.len() as u16) };
 }
 
