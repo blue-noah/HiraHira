@@ -1,14 +1,18 @@
 # The openMSX script of `make game-check` (msx/Makefile): it plays the game's ROM.
 #
 # GAME in the environment names the run:
-# - reference: the core's reference game through the ROM's own controls. The script gives the ROM
-#   the seed and, at every tick, the buttons (amiga/rust-core); after the last tick the score, the
+# - reference: the core's reference game through the ROM's own controls, after "Play" in the menu
+#   with the space bar. The script gives the ROM the seed and, at every tick, the buttons (amiga/rust-core); after the last tick the score, the
 #   pairs, the seasons and the field must be the Mac's, and every cell on the screen be drawn right;
-# - keys: a person's start, with the keys of openMSX's keyboard: the pair must move.
+# - keys: a person's start, with the keys of openMSX's keyboard: the pair must move;
+# - menu: the menu, the scores and back, a game, the question answered "No" and then "Yes", and the
+#   scores again, with the keyboard, also with keys held too long. The pairs fall by the reference
+#   game's buttons until there is a score. Every step must show what it should.
 #
 # The ROM calls mark(what) (msx/hirahira-msx/src/start.s): 1 when the game starts, 2 when the seed
-# is chosen, 3 and 4 around a tick, 5 and 6 around the work of a frame, EEh after a panic; and
-# pressed(buttons) (game.s) with the buttons in A.
+# is chosen, 3 and 4 around a tick, 5 and 6 around the work of a frame, 10h to 13h when the menu, the
+# scores and the question show and when the game goes on, EEh after a panic; and pressed(buttons)
+# (game.s) with the buttons of the game in A.
 #
 # Run from msx/, after `make game`. It writes build/shots/game-*.png and build/game-$GAME.txt.
 
@@ -49,19 +53,37 @@ proc next_buttons {} {
 }
 
 set ::ticks 0
+set ::begun 0
+set ::look 0
+set ::field_wrong {}
+set ::started 0
+# What has been on the screen, in order.
+set ::shown {}
 set ::state start
 set ::spans(tick) {}
 set ::spans(frame) {}
 debug set_bp [symbol _mark] {} {
     switch [reg A] {
-        1 { set ::state playing; set ::started [machine_info time] }
-        2 { if {$::run eq "reference"} { debug write_block memory [symbol _GAME_SEED] [binary format i 2026] } }
+        16 {
+            lappend ::shown menu
+            # The run counts its time from the menu: the BIOS takes longer at 50 Hz.
+            if {!$::begun} { set ::begun 1; after time 0.5 begin }
+        }
+        17 { lappend ::shown scores }
+        18 { lappend ::shown question }
+        19 { lappend ::shown resumed }
+        1 { lappend ::shown game; set ::state playing; set ::started [machine_info time] }
+        2 { if {$::run ne "keys"} { debug write_block memory [symbol _GAME_SEED] [binary format i 2026] } }
         3 { set ::tick [machine_info time] }
         4 {
             incr ::ticks
             lappend ::spans(tick) [expr {[machine_info time] - $::tick}]
         }
-        5 { set ::frame [machine_info time] }
+        5 {
+            set ::frame [machine_info time]
+            # Between two frames the field must be whole, once the command engine has ended.
+            if {$::look && !([debug read "VDP status regs" 2] & 1)} { lappend ::field_wrong [wrong_cells] }
+        }
         6 {
             lappend ::spans(frame) [expr {[machine_info time] - $::frame}]
             if {$::state eq "playing" && $::run eq "reference" && $::ticks >= 20000} {
@@ -76,7 +98,7 @@ debug set_bp [symbol _mark] {} {
 if {$run eq "reference"} {
     debug set_bp [symbol _pressed] {} {
         # The game may play a tick more in its last frame: no buttons then.
-        if {$::state eq "start"} { reg A 4 } elseif {$::ticks < 20000} { reg A [next_buttons] } else { reg A 0 }
+        if {$::ticks < 20000} { reg A [next_buttons] } else { reg A 0 }
     }
 }
 
@@ -142,14 +164,110 @@ proc finish {} {
     after time 1 { screenshot -raw build/shots/game-$::run.png; exit }
 }
 
+# The score, the pairs and the seasons as the game last wrote them.
+proc stored {} { binary scan [debug read_block memory [symbol _GAME_STATE] 12] iu3 values; return $values }
+proc best {} { binary scan [debug read_block memory [symbol _BEST_SCORES] 40] iu10 values; return $values }
+
+proc expect {what is wanted} {
+    if {$is ne $wanted} { lappend ::wrong "$what: $is, not $wanted" }
+}
+proc check {what wanted} { expect $what $::shown $wanted }
+proc shot {name} { screenshot -raw build/shots/game-$name.png }
+
+proc conclude {} {
+    set file [open build/game-menu.txt w]
+    puts $file "menu on [machine_info config_name]: [llength $::wrong] steps wrong; VRAM accesses too fast: $::too_fast"
+    foreach line $::wrong { puts $file "  $line" }
+    close $file
+    after realtime 1 exit
+}
+
+# The keys as rows and bits of the matrix.
+array set ::keys {space {8 0x01} up {8 0x20} down {8 0x40} left {8 0x10} esc {7 0x04} return {7 0x80} n {4 0x08}}
+proc hold {key} { keymatrixdown {*}$::keys($key) }
+proc let_go {key} { keymatrixup {*}$::keys($key) }
+
+# The steps of the menu run: the seconds to wait, then what to do.
+set ::steps {
+    0   { check "the menu at the start" {menu}; shot title; hold space }
+    1   { check "a held key only chooses once" {menu}; let_go space }
+    0.5 { check "the game starts when the key is let go" {menu game}; hold esc }
+    0.2 { let_go esc }
+    0.3 { check "Esc asks" {menu game question}; hold esc }
+    0.2 { let_go esc }
+    0.3 { check "Esc again goes on" {menu game question resumed}; hold esc }
+    0.2 { let_go esc; hold return }
+    0.2 { let_go return }
+    0.3 { check "Return on Yes leaves" {menu game question resumed question menu}; hold down }
+    2   { let_go down; hold up }
+    0.1 { let_go up; hold down }
+    0.1 { let_go down; hold return }
+    0.2 { let_go return }
+    0.3 { check "down stops at Scores" {menu game question resumed question menu scores}
+          expect "a game without points is not kept" [best] {0 0 0 0 0 0 0 0 0 0}; shot scores-none; hold esc }
+    0.2 { let_go esc }
+    0.3 { check "back to the menu" {menu game question resumed question menu scores menu}; hold up }
+    0.1 { let_go up; set ::shown {}; hold space }
+    0.1 { let_go space }
+    0.3 { check "Play again" {game}; set ::random 1 }
+    score { set ::random 0; hold esc }
+    0.2 { let_go esc; set ::before [list $::ticks [stored]] }
+    3   { check "Esc asks" {game question}; expect "the game waits" [list $::ticks [stored]] $::before; shot leave; set ::look 1; hold down }
+    0.1 { let_go down; hold space }
+    0.1 { let_go space }
+    0.5 { check "No goes on" {game question resumed}
+          expect "the game goes on" [expr {$::ticks > [lindex $::before 0]}] 1
+          set ::look 0
+          expect "the field is back in many frames" [expr {[llength $::field_wrong] > 10}] 1
+          expect "the field is back" [lsort -unique $::field_wrong] 0; shot resumed; hold esc }
+    0.2 { let_go esc; set ::left [lindex [stored] 0] }
+    0.3 { hold space }
+    0.1 { let_go space }
+    0.3 { check "Yes leaves" {game question resumed question menu}; hold down }
+    0.1 { let_go down; hold space }
+    0.1 { let_go space }
+    0.5 { check "Scores" {game question resumed question menu scores}
+          expect "the score is kept" [best] [list $::left 0 0 0 0 0 0 0 0 0]; shot scores; conclude }
+}
+# Does the first of the steps when its time comes, then waits for the next.
+proc step {} {
+    set ::steps [lassign $::steps wait what]
+    if {$wait eq "score" && [lindex [stored] 0] == 0 && $::state ne "PANIC"} {
+        set ::steps [linsert $::steps 0 $wait $what]
+        after time 0.5 step
+        return
+    }
+    eval $what
+    if {[llength $::steps]} {
+        set next [lindex $::steps 0]
+        after time [expr {$next eq "score" ? 0.5 : $next}] step
+    }
+}
+
+# What the run does from the menu on.
+proc begin {} {
+    if {$::run eq "menu"} { step; return }
+    hold space
+    after time 0.2 { let_go space }
+    if {$::run eq "keys"} {
+        # Left, held: to the first column; then down.
+        after time 0.6 { shot start; hold left }
+        after time 1.2 { let_go left; shot left; hold down }
+        after time 4 { let_go down; finish }
+    }
+}
+
 if {$run eq "keys"} {
     set throttle on
-    after time 5 { screenshot -raw build/shots/game-title.png; keymatrixdown 8 1 }
-    after time 5.2 { keymatrixup 8 1 }
-    # Left, held: to the first column; then down.
-    after time 5.6 { screenshot -raw build/shots/game-start.png; keymatrixdown 8 0x10 }
-    after time 6.2 { keymatrixup 8 0x10; screenshot -raw build/shots/game-left.png; keymatrixdown 8 0x40 }
-    after time 9 { keymatrixup 8 0x40; finish }
+    after time 60 { set ::state "too slow"; finish }
+} elseif {$run eq "menu"} {
+    set ::wrong {}
+    set ::random 0
+    # A picture is of the last frame drawn: at full speed not all of them are.
+    set throttle on
+    set speed 400
+    debug set_bp [symbol _pressed] {} { if {$::random} { reg A [next_buttons] } }
+    after time 600 { lappend ::wrong "too slow at $::shown"; conclude }
 } else {
     after time 2400 { set ::state "too slow"; finish }
 }
