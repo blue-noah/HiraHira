@@ -260,7 +260,7 @@ mod tests {
         // square in a middle tone, without its corners.
         let tile = |tile: usize, x: usize, y: usize| {
             let byte = sprites.sheet[tile / 16 * SHEET_LINE * CELL + y * SHEET_LINE + tile % 16 * 8 + x / 2];
-            if x % 2 == 0 { byte >> 4 } else { byte & 0x0F }
+            if x.is_multiple_of(2) { byte >> 4 } else { byte & 0x0F }
         };
         assert_eq!((tile(FIRST_FRAME, 0, 0), tile(FIRST_FRAME, 4, 0)), (sprites.sheet[0] >> 4, 0));
         let last = FIRST_FRAME + FRAMES - 1;
