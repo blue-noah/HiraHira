@@ -8,10 +8,11 @@ import { load } from "../stats/load.mjs";
 
 const read = path => readFile(new URL(`../../${path}`, import.meta.url), "utf8");
 const game = JSON.parse(await read("site/data/game.json"));
-const [home, play, status, lost, amiga, amigaPlay, amigaLost] = await Promise.all([
-  "site/index", "site/play", "site/status", "site/404", "amiga/index", "amiga/play", "amiga/404",
+const [home, play, status, lost, amiga, amigaPlay, amigaLost, msx, msxLost] = await Promise.all([
+  "site/index", "site/play", "site/status", "site/404", "amiga/index", "amiga/play", "amiga/404", "msx/index",
+  "msx/404",
 ].map(page => read(`web/${page}.html`)));
-const PAGES = { home, play, status, lost, amiga, amigaPlay, amigaLost };
+const PAGES = { home, play, status, lost, amiga, amigaPlay, amigaLost, msx, msxLost };
 
 const count = (text, part) => text.split(part).length - 1;
 const matches = (text, pattern) => [...text.matchAll(pattern)].map(([, found]) => found);
@@ -65,7 +66,7 @@ test("the words about blossoms and seasons are complete sentences, their HTML ba
 
 test("the controls name every key of the game", () => {
   const spoken = { yes: "Y or Enter to leave", no: "N or Esc to stay" };
-  for (const [page, keys] of [[home, game.keys.web], [amiga, game.keys.amiga]]) {
+  for (const [page, keys] of [[home, game.keys.web], [amiga, game.keys.amiga], [msx, game.keys.msx]]) {
     for (const [action, ways] of Object.entries(keys)) {
       if (action in spoken) continue;
       for (const way of ways) {
@@ -78,6 +79,8 @@ test("the controls name every key of the game", () => {
   assert.ok(home.includes(`${spoken.yes}, ${spoken.no}`));
   assert.deepEqual([game.keys.amiga.yes, game.keys.amiga.no], [[["Y"], ["Q"], ["Enter"]], [["N"], ["Esc"]]]);
   assert.ok(amiga.includes("Y, Q or Return to leave, N or Esc to stay"));
+  assert.deepEqual([game.keys.msx.yes, game.keys.msx.no], [[["Y"]], [["N"]]]);
+  assert.ok(msx.includes("Y to leave, N or Esc to stay"));
 });
 
 test("the game page tells the keys and the gestures, and iPhone and iPad players to update", () => {
@@ -129,11 +132,26 @@ test("the Amiga site offers both disks, points to their checksums and frames the
   assert.ok(amigaLost.includes("Please insert volume"));
 });
 
+test("the MSX site offers the ROM and points to its checksum", () => {
+  assert.ok(msx.includes('href="/rom/hirahira.rom" download'));
+  assert.equal(count(msx, '<dd>in <a href="/rom/SHA256SUMS">SHA256SUMS</a></dd>'), 1);
+  assert.equal(count(msx, '<figure class="rise"><img'), game.seasons.length);
+  assert.ok(msxLost.includes("File not found"));
+});
+
+test("the three sites link one another", () => {
+  const [web, onAmiga, onMsx] = ["", "amiga.", "msx."].map(name => `href="https://${name}hirahira.keepcalm.fun/"`);
+  for (const link of [onAmiga, onMsx]) assert.ok(home.includes(link), link);
+  for (const link of [web, onMsx]) assert.ok(amiga.includes(link), link);
+  for (const link of [web, onAmiga]) assert.ok(msx.includes(link), link);
+});
+
 test("the Amiga site links Kickstart only at its legal sources", () => {
   const known = [
     "https://hirahira.keepcalm.fun/",
     "https://hirahira.keepcalm.fun/#statistics",
     "https://amiga.hirahira.keepcalm.fun/",
+    "https://msx.hirahira.keepcalm.fun/",
     "https://www.amigaforever.com/",
     "https://www.hyperion-entertainment.com/",
     "https://github.com/CopperlineHQ/Copperline",
@@ -144,5 +162,5 @@ test("the Amiga site links Kickstart only at its legal sources", () => {
   ];
   const links = matches(amiga, /href="(http.*?)"/g);
   for (const link of links) assert.ok(known.includes(link), link);
-  for (const source of known.slice(3, 5)) assert.ok(links.includes(source), source);
+  for (const source of known.slice(4, 6)) assert.ok(links.includes(source), source);
 });

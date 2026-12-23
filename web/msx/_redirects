@@ -1,0 +1,3 @@
+# Cloudflare Pages redirects of the MSX site (ADR 0015). Older iOS asks for the precomposed touch
+# icon before the one the pages link; the same picture answers both, served in place (200).
+/apple-touch-icon-precomposed.png /apple-touch-icon.png 200

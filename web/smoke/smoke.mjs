@@ -2,17 +2,20 @@
 // way Cloudflare Pages does and checks every page in Chromium. Each check names the requirement it
 // measures.
 //
-// Usage: npm ci --prefix web/smoke && node web/smoke/smoke.mjs [site folder] [amiga site folder]
+// Usage: npm ci --prefix web/smoke && node web/smoke/smoke.mjs [site folder] [amiga site folder] [msx site folder]
 import { chromium } from 'playwright';
 import { serve } from './serve.mjs';
 
 const folder = process.argv[2] ?? new URL('../site', import.meta.url).pathname;
 const amigaFolder = process.argv[3] ?? new URL('../amiga', import.meta.url).pathname;
+const msxFolder = process.argv[4] ?? new URL('../msx', import.meta.url).pathname;
 const server = await serve(folder);
 const amigaServer = await serve(amigaFolder);
+const msxServer = await serve(msxFolder);
 const mainOrigin = `http://127.0.0.1:${server.address().port}`;
 const amigaOrigin = `http://127.0.0.1:${amigaServer.address().port}`;
-// The origin of the site being checked: the main one, then the Amiga one.
+const msxOrigin = `http://127.0.0.1:${msxServer.address().port}`;
+// The origin of the site being checked: the main one, then the Amiga's and the MSX's.
 let origin = mainOrigin;
 const browser = await chromium.launch();
 const failures = [];
@@ -224,58 +227,75 @@ try {
     await skipLink(page, 'the empty pond');
     check('the empty pond has no console or script errors (C3)', errors.length === 0, errors.join(' | '));
   });
-  // The Amiga site (section 5 of the plan): the same floor, on its own origin.
-  origin = amigaOrigin;
-  await part({ title: 'Amiga / at 1280 px', options: { viewport: { width: 1280, height: 900 } } }, async (context) => {
-    const { page, errors, response } = await open(context, '/');
-    check('Amiga / answers 200', response.status() === 200, String(response.status()));
-    const shape = await structure(page);
-    check('Amiga / has one <h1> and no skipped heading level (A3)', shape.h1 === 1 && !shape.skipped, JSON.stringify(shape));
-    check('Amiga / has the landmarks (A4)', shape.landmarks && shape.mains === 1);
-    check('Amiga / does not scroll sideways at 1280 px (L1)', !(await overflows(page)));
-    const images = await page.evaluate(() => {
-      const all = [...document.querySelectorAll('main img')];
-      const hero = document.querySelector('.hero img');
-      return {
-        hero: hero?.getAttribute('fetchpriority') === 'high' && !hero.hasAttribute('loading'),
-        lazy: all.filter((image) => image !== hero).every((image) => image.loading === 'lazy'),
-        sized: all.every((image) => image.getAttribute('width') && image.getAttribute('height')),
-        alt: all.every((image) => image.getAttribute('alt')),
-      };
+  // The Amiga and the MSX sites (sections 5 and 6 of the plan): the same floor, on their own origins.
+  const others = [
+    { name: 'Amiga', at: amigaOrigin, files: ['/disks/hirahira.adf', '/disks/hirahira-extra.adf'], button: '/play', missing: 'Please insert volume' },
+    { name: 'MSX', at: msxOrigin, files: ['/rom/hirahira.rom'], button: '/#download', missing: 'File not found' },
+  ];
+  for (const { name, at, files, button, missing } of others) {
+    origin = at;
+    await part({ title: `${name} / at 1280 px`, options: { viewport: { width: 1280, height: 900 } } }, async (context) => {
+      const { page, errors, response } = await open(context, '/');
+      check(`${name} / answers 200`, response.status() === 200, String(response.status()));
+      const shape = await structure(page);
+      check(`${name} / has one <h1> and no skipped heading level (A3)`, shape.h1 === 1 && !shape.skipped, JSON.stringify(shape));
+      check(`${name} / has the landmarks (A4)`, shape.landmarks && shape.mains === 1);
+      check(`${name} / does not scroll sideways at 1280 px (L1)`, !(await overflows(page)));
+      const images = await page.evaluate(() => {
+        const all = [...document.querySelectorAll('main img')];
+        const hero = document.querySelector('.hero img');
+        return {
+          hero: hero?.getAttribute('fetchpriority') === 'high' && !hero.hasAttribute('loading'),
+          lazy: all.filter((image) => image !== hero).every((image) => image.loading === 'lazy'),
+          sized: all.every((image) => image.getAttribute('width') && image.getAttribute('height')),
+          alt: all.every((image) => image.getAttribute('alt')),
+        };
+      });
+      check(`${name} / loads the hero first and every other image lazily (P10)`, images.hero && images.lazy, JSON.stringify(images));
+      check(`${name} / gives every image its size and a description (P11, A5)`, images.sized && images.alt, JSON.stringify(images));
+      for (const file of files) {
+        check(`${name} / offers ${file} for download`, (await page.locator(`a[href="${file}"][download]`).count()) === 1);
+      }
+      check(`${name} / links to ${button} from the header`, (await page.locator(`header .wrap > a[href="${button}"]`).count()) === 1);
+      check(`${name} / links back to the main site`, (await page.locator('main a[href="https://hirahira.keepcalm.fun/"]').count()) > 0);
+      await skipLink(page, `${name} /`);
+      check(`${name} / has no console or script errors (C3)`, errors.length === 0, errors.join(' | '));
     });
-    check('Amiga / loads the hero first and every other image lazily (P10)', images.hero && images.lazy, JSON.stringify(images));
-    check('Amiga / gives every image its size and a description (P11, A5)', images.sized && images.alt, JSON.stringify(images));
-    for (const disk of ['hirahira.adf', 'hirahira-extra.adf']) {
-      check(`Amiga / offers ${disk} for download`, (await page.locator(`a[href="/disks/${disk}"][download]`).count()) === 1);
-    }
-    check('Amiga / links to /play from the header', (await page.locator('header a[href="/play"]').count()) === 1);
-    check('Amiga / links back to the main site', (await page.locator('main a[href="https://hirahira.keepcalm.fun/"]').count()) > 0);
-    await skipLink(page, 'Amiga /');
-    check('Amiga / has no console or script errors (C3)', errors.length === 0, errors.join(' | '));
-  });
 
-  await part({ title: 'Amiga / at 390 px', options: phone }, async (context) => {
-    const { page, errors } = await open(context, '/');
-    check('Amiga / does not scroll sideways at 390 px (L1)', !(await overflows(page)));
-    const button = page.locator('.menu-button');
-    check('Amiga / shows the menu button at 390 px (L2)', await button.isVisible());
-    await button.focus();
-    await page.keyboard.press('Enter');
-    check('Amiga / opens the phone menu with Enter (K3)', await page.isVisible('#site-menu a[href="/#download"]'));
-    await page.keyboard.press('Escape');
-    check('Amiga / closes the phone menu with Esc (K3)', !(await page.isVisible('#site-menu a[href="/#download"]')));
-    check('Amiga / at 390 px has no console or script errors (C3)', errors.length === 0, errors.join(' | '));
-  });
+    await part({ title: `${name} / at 390 px`, options: phone }, async (context) => {
+      const { page, errors } = await open(context, '/');
+      check(`${name} / does not scroll sideways at 390 px (L1)`, !(await overflows(page)));
+      const button = page.locator('.menu-button');
+      check(`${name} / shows the menu button at 390 px (L2)`, await button.isVisible());
+      await button.focus();
+      await page.keyboard.press('Enter');
+      check(`${name} / opens the phone menu with Enter (K3)`, await page.isVisible('#site-menu a[href="/#download"]'));
+      await page.keyboard.press('Escape');
+      check(`${name} / closes the phone menu with Esc (K3)`, !(await page.isVisible('#site-menu a[href="/#download"]')));
+      check(`${name} / at 390 px has no console or script errors (C3)`, errors.length === 0, errors.join(' | '));
+    });
 
-  await part({ title: 'Amiga / with reduced motion', options: { viewport: { width: 1280, height: 900 }, reducedMotion: 'reduce' } }, async (context) => {
-    const { page } = await open(context, '/');
-    await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight / 2));
-    const running = await page.evaluate(() => document.getAnimations().length);
-    check('Amiga / with reduced motion runs no animation (M1)', running === 0, `${running} animations`);
-  });
+    await part({ title: `${name} / with reduced motion`, options: { viewport: { width: 1280, height: 900 }, reducedMotion: 'reduce' } }, async (context) => {
+      const { page } = await open(context, '/');
+      await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight / 2));
+      const running = await page.evaluate(() => document.getAnimations().length);
+      check(`${name} / with reduced motion runs no animation (M1)`, running === 0, `${running} animations`);
+    });
+
+    await part({ title: `${name} unknown path`, options: { viewport: { width: 390, height: 844 } } }, async (context) => {
+      const { page, errors, response } = await open(context, '/no/such/page');
+      check(`${name}: an unknown path answers 404 (S4)`, response.status() === 404, String(response.status()));
+      check(`${name}: an unknown path says so`, (await page.textContent('h1')).includes(missing));
+      check(`${name}: the page for it leads home`, await page.isVisible('main a[href="/"]'));
+      check(`${name}: the page for it does not scroll sideways at 390 px (L1)`, !(await overflows(page)));
+      await skipLink(page, `${name}: the page for it`);
+      check(`${name}: the page for it has no console or script errors (C3)`, errors.length === 0, errors.join(' | '));
+    });
+  }
 
   // The player page: its frame holds Copperline's page, which the CI writes and checks on its own
   // (tools/check-web-kit.mjs); here a stand-in answers for it.
+  origin = amigaOrigin;
   await part({ title: 'Amiga /play', options: { viewport: { width: 390, height: 844 } } }, async (context) => {
     await context.route('**/player/hirahira.html', (route) =>
       route.fulfill({ contentType: 'text/html', body: '<!DOCTYPE html><title>player</title><p>player</p>' }));
@@ -288,20 +308,11 @@ try {
     check('Amiga /play does not scroll sideways at 390 px (L1)', !(await overflows(page)));
     check('Amiga /play has no console or script errors (C3)', errors.length === 0, errors.join(' | '));
   });
-
-  await part({ title: 'Amiga unknown path', options: { viewport: { width: 390, height: 844 } } }, async (context) => {
-    const { page, errors, response } = await open(context, '/no/such/page');
-    check('Amiga: an unknown path answers 404 (S4)', response.status() === 404, String(response.status()));
-    check('Amiga: an unknown path asks for the missing volume', (await page.textContent('h1')).includes('Please insert volume'));
-    check('Amiga: the requester leads home', await page.isVisible('main a[href="/"]'));
-    check('Amiga: the requester does not scroll sideways at 390 px (L1)', !(await overflows(page)));
-    await skipLink(page, 'the Amiga requester');
-    check('Amiga: the requester has no console or script errors (C3)', errors.length === 0, errors.join(' | '));
-  });
 } finally {
   await browser.close();
   server.close();
   amigaServer.close();
+  msxServer.close();
 }
 
 const seconds = ((performance.now() - started) / 1000).toFixed(1);

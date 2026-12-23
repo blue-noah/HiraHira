@@ -1,10 +1,11 @@
 #!/usr/bin/env zsh
 # Draws the sites' raster icons from their SVG favicons, which are the source and are drawn by
 # hand: web/site/favicon.svg, the sakura of the game (crates/hirahira_garden/src/japan.rs), and
-# web/amiga/favicon.svg, the same blossom as 32 × 32 pixel art for the Amiga 1200 site.
+# web/amiga/favicon.svg, the same blossom as 32 × 32 pixel art for the Amiga 1200 site, which
+# web/msx has too.
 #
 #   - favicon.ico, for browsers without SVG favicons: 16, 32 and 48 pixels on the main site; 16,
-#     32 and 64 on the Amiga site, whole multiples of its pixels;
+#     32 and 64 on the Amiga and MSX sites, whole multiples of its pixels;
 #   - apple-touch-icon.png, 180 × 180 on washi, as iOS wants it without transparency;
 #   - on the main site, icon-192.png, icon-512.png and icon-maskable-512.png for
 #     site.webmanifest; the maskable one keeps the blossom in the central safe circle.
@@ -15,7 +16,6 @@ set -euo pipefail
 
 root=${0:A:h:h}
 site=$root/web/site
-amiga=$root/web/amiga
 washi='#f4efe6'
 
 if (( ! $+commands[magick] )); then
@@ -52,12 +52,15 @@ png $tmp/i512.png $site/icon-512.png
 render $site/favicon.svg 64 400 $tmp/m512.png; on_washi $tmp/m512.png 512 $tmp/im512.png
 png $tmp/im512.png $site/icon-maskable-512.png
 
-# The Amiga site: pixel art, so only whole multiples of its 32 pixels stay sharp; 16 halves it.
-render $amiga/favicon.svg 32 32 $tmp/amiga-32.png
-magick $tmp/amiga-32.png -filter box -resize 16x16 $tmp/amiga-16.png
-magick $tmp/amiga-32.png -filter point -resize 64x64 $tmp/amiga-64.png
-magick $tmp/amiga-16.png $tmp/amiga-32.png $tmp/amiga-64.png -type TrueColorAlpha $amiga/favicon.ico
-print "$amiga/favicon.ico: $(wc -c < $amiga/favicon.ico) bytes"
-magick $tmp/amiga-32.png -filter point -resize 160x160 $tmp/amiga-160.png
-on_washi $tmp/amiga-160.png 180 $tmp/amiga-touch.png
-png $tmp/amiga-touch.png $amiga/apple-touch-icon.png
+# The Amiga and the MSX sites: pixel art, so only whole multiples of its 32 pixels stay sharp; 16
+# halves it.
+for pixels in $root/web/amiga $root/web/msx; do
+  render $pixels/favicon.svg 32 32 $tmp/pixels-32.png
+  magick $tmp/pixels-32.png -filter box -resize 16x16 $tmp/pixels-16.png
+  magick $tmp/pixels-32.png -filter point -resize 64x64 $tmp/pixels-64.png
+  magick $tmp/pixels-16.png $tmp/pixels-32.png $tmp/pixels-64.png -type TrueColorAlpha $pixels/favicon.ico
+  print "$pixels/favicon.ico: $(wc -c < $pixels/favicon.ico) bytes"
+  magick $tmp/pixels-32.png -filter point -resize 160x160 $tmp/pixels-160.png
+  on_washi $tmp/pixels-160.png 180 $tmp/pixels-touch.png
+  png $tmp/pixels-touch.png $pixels/apple-touch-icon.png
+done

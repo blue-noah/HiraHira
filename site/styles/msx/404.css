@@ -1,0 +1,17 @@
+@layer components {
+  .lost {
+    min-height: calc(100dvh - 3.6rem - 6rem); display: grid; align-items: center;
+    & .wrap { display: grid; grid-template-columns: minmax(0, 20rem) 1fr; gap: clamp(1.5rem, 5vw, 4rem); align-items: center; }
+    & h1 { font-size: clamp(2rem, 4.5vw, 3.1rem); margin: 0 0 0.4em; }
+    & .ways { display: flex; flex-wrap: wrap; align-items: center; gap: 1rem 1.6rem; margin-top: 2rem; }
+    & .quiet { text-underline-offset: 0.2em; }
+  }
+  @media (max-width: 640px) { .lost .wrap { grid-template-columns: 1fr; } }
+  /* The screen of MSX BASIC. */
+  .basic {
+    background: oklch(0.36 0.16 268); color: oklch(0.98 0 0); border-radius: 4px; padding: 1.2rem 1.3rem;
+    font: 0.95rem/1.5 ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    & p { margin: 0; }
+    & .cursor { display: inline-block; width: 0.6em; background: currentColor; }
+  }
+}

@@ -3,9 +3,10 @@ name: deploy
 # Publishes the browser version on Cloudflare Pages, at hirahira.keepcalm.fun, after every green
 # CI run on main (ADR 0015). It publishes the very package the CI built and checked in the web
 # job, without building it again, with the Pages Function of the anonymous statistics and its
-# Analytics Engine binding, from web/cloudflare (ADR 0034). In the same way it publishes the Amiga 1200 site, with its disks
-# and its player, at amiga.hirahira.keepcalm.fun, from the CI's amiga-site job (plan
-# docs/plans/site.md, section 5).
+# Analytics Engine binding, from web/cloudflare (ADR 0034). In the same way it
+# publishes the Amiga 1200 site, with its disks and its player, at amiga.hirahira.keepcalm.fun, from
+# the CI's amiga-site job, and the MSX site, with its ROM, at msx.hirahira.keepcalm.fun, from the
+# msx-site job (plan docs/plans/site.md, sections 5 and 6).
 on:
   workflow_run:
     workflows: [ci]
@@ -140,6 +141,72 @@ jobs:
       # permissions it warns with what to do by hand, and the deploy stays green.
       - name: Custom domain
         if: steps.amiga.outputs.present == 'true'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: scripts/cloudflare-pages-domain.sh "$PROJECT" "$DOMAIN"
+
+  msx-pages:
+    if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: read
+    env:
+      CONFIGURED: ${{ secrets.CLOUDFLARE_API_TOKEN != '' && secrets.CLOUDFLARE_ACCOUNT_ID != '' }}
+      PROJECT: hirahira-msx
+      DOMAIN: msx.hirahira.keepcalm.fun
+    steps:
+      - name: Missing secrets
+        if: env.CONFIGURED != 'true'
+        run: echo "::warning::CLOUDFLARE_API_TOKEN or CLOUDFLARE_ACCOUNT_ID is missing from the secrets, nothing published"
+      # The CI builds the MSX site only when something it depends on changes: with no artifact
+      # there is nothing new to publish.
+      - name: MSX site in this run
+        id: msx
+        if: env.CONFIGURED == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ github.event.workflow_run.id }}
+        run: |
+          count=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN/artifacts" --jq '[.artifacts[] | select(.name == "hirahira-msx-site")] | length')
+          if [ "$count" -gt 0 ]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=false" >> "$GITHUB_OUTPUT"
+            echo "The CI did not build the MSX site: nothing to publish"
+          fi
+      - name: Checkout
+        # Only for the script that attaches the custom domain.
+        if: steps.msx.outputs.present == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          sparse-checkout: scripts
+          persist-credentials: false
+      - name: Download the MSX site
+        if: steps.msx.outputs.present == 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: hirahira-msx-site
+          path: dist-msx
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ github.token }}
+      - name: Deploy to Cloudflare Pages
+        if: steps.msx.outputs.present == 'true'
+        uses: cloudflare/wrangler-action@953926a2e2182532811c01a25e53647d93bf07c0 # v4.1.3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          wranglerVersion: "4.173.1"
+          # The first time the project does not exist yet: create it, then go on.
+          preCommands: wrangler pages project create ${{ env.PROJECT }} --production-branch=main || echo "the ${{ env.PROJECT }} project already exists"
+          command: pages deploy dist-msx --project-name=${{ env.PROJECT }} --branch=main --commit-hash=${{ github.event.workflow_run.head_sha }}
+      # Once: the custom domain on the project, and its CNAME in the zone. Idempotent; without the
+      # permissions it warns with what to do by hand, and the deploy stays green.
+      - name: Custom domain
+        if: steps.msx.outputs.present == 'true'
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}

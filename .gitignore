@@ -11,11 +11,13 @@
 
 # The Amiga site built for publishing, by scripts/build-amiga-site.sh
 /web/amiga-dist/
+# The MSX site built for publishing, by scripts/build-msx-site.sh
+/web/msx-dist/
 
 # The MSX proof of concept built by msx/Makefile
 /msx/build/
 
 # The fingerprints of the site's files, written by scripts/site.sh.
 site/data/fingerprints.json
-# The checksums of the Amiga's disks, written by it too.
-site/data/disks.json
+# The checksums of the disks and of the ROM, written by it too.
+site/data/downloads.json

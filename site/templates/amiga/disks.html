@@ -1,5 +1,5 @@
-{# The two disks. data/disks.json has their sizes and checksums, written by scripts/site.sh when it is given them: what is published has them, the pages built without point to SHA256SUMS. #}
-{%- set built = load_data(path="data/disks.json") -%}
+{# The two disks. data/downloads.json has their sizes and checksums, written by scripts/site.sh when it is given them: what is published has them, the pages built without point to SHA256SUMS. #}
+{%- set built = load_data(path="data/downloads.json") -%}
 {% for disk in amiga.disks %}        <article class="disk rise">
           <h3>{{ disk.title }}</h3>
           <p>{{ disk.about | safe }}</p>
