@@ -1,0 +1,3 @@
++++
+template = "amiga/index.html"
++++

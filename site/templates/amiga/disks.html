@@ -1,0 +1,14 @@
+{# The two disks. data/disks.json has their sizes and checksums, written by scripts/site.sh when it is given them: what is published has them, the pages built without point to SHA256SUMS. #}
+{%- set built = load_data(path="data/disks.json") -%}
+{% for disk in amiga.disks %}        <article class="disk rise">
+          <h3>{{ disk.title }}</h3>
+          <p>{{ disk.about | safe }}</p>
+          <dl>
+            <div><dt>File</dt><dd><code>{{ disk.file }}</code></dd></div>
+            <div><dt>Volume</dt><dd><code>{{ disk.volume }}:</code></dd></div>
+            <div><dt>Size</dt><dd>901 120 bytes (880 KiB)</dd></div>
+            <div><dt>SHA-256</dt><dd>{% if built[disk.file] %}<code class="sum">{{ built[disk.file] }}</code>{% else %}in <a href="/disks/SHA256SUMS">SHA256SUMS</a>{% endif %}</dd></div>
+          </dl>
+          <p><a class="button small" href="/disks/{{ disk.file }}" download>Download {{ disk.file }}</a></p>
+        </article>{% if not loop.last %}
+{% endif %}{% endfor %}

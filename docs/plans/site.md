@@ -122,7 +122,7 @@ Measured with Lighthouse, mobile preset (simulated Moto G Power, slow 4G, 4× CP
 Decided on 21 December 2026 (issue #98): the site is assembled by [Zola](https://www.getzola.org), and `hirahira_site` goes. In steps, so that the published pages never change by accident:
 
 1. **The main site, beside the generator** (done, 23 December 2026). `hirahira-assets site` writes the game's data, `site/data/game.json`, and the blossoms' SVGs. The site's own words are in `site/data/*.toml`, the pages in `site/templates`, the stylesheets in `site/styles`. `scripts/site.sh build <folder>` writes the pages; `scripts/site.sh compare` says whether they are those the generator writes, byte for byte but for the fingerprints in the addresses, and the CI runs it. Until step 3 the texts are in two places: a change goes in both, or `compare` fails.
-2. **The Amiga site**, with the disks' sizes and checksums.
+2. **The Amiga site**, beside the generator too (done, 23 December 2026). Its pages are in `site/templates/amiga`, its words in `site/data/amiga.toml`. `scripts/site.sh build <folder> <Amiga folder> <disks>` puts the checksums of the disks' `SHA256SUMS` in the pages, and stops if one is missing or a disk is not 880 KiB; `compare` covers both sites.
 3. **The switch:** `make site` and the deploy use Zola, the checks of the notes that are Rust tests today (the flowering months within their season, the sentences, the probes of the status page) move, and `hirahira_site` is removed.
 4. **The MSX site** (issue #110) starts here.
 

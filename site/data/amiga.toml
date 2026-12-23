@@ -1,0 +1,50 @@
+# The Amiga site's words: the controls, whose keys come from game.json, and the two disks, as
+# amiga/Makefile writes them (ADR 0024).
+
+[[controls]]
+action = "Move left / right"
+actions = ["move"]
+joystick = "Left / right"
+
+[[controls]]
+action = "Rotate clockwise"
+actions = ["rotate_clockwise"]
+joystick = "Fire, or up"
+
+[[controls]]
+action = "Rotate anticlockwise"
+actions = ["rotate_counter_clockwise"]
+joystick = "The blue button of a CD32 pad"
+
+[[controls]]
+action = "Drop faster"
+actions = ["soft_drop"]
+joystick = "Down"
+
+[[controls]]
+action = "Quit, after a question: a washi card below the ema asks, Y, Q or Return to leave, N or Esc to stay"
+actions = ["quit"]
+
+[[controls]]
+action = "Sound on / off"
+actions = ["sound"]
+
+[[controls]]
+action = "Quit at once"
+actions = ["quit_at_once"]
+
+[[controls]]
+action = "The service ema, for the curious: what each field costs; again for its second page, or to hide it"
+actions = ["service"]
+
+[[disks]]
+file = "hirahira.adf"
+volume = "HiraHira"
+title = "Disk 1, the game"
+about = "Bootable. The game, its sounds and the four seasons' paintings and flowers: it plays alone. Keep it in <code>DF0:</code> while you play, because the game reads the next season from it."
+
+[[disks]]
+file = "hirahira-extra.adf"
+volume = "HiraHiraExtra"
+title = "Disk 2, the extras"
+about = "Optional. Extra animation frames: the falling pair sways and leans as it drifts down, as on the desktop. The game finds it in any drive, <code>DF1:</code> for example, without asking for it; without it, the pair falls straight."
