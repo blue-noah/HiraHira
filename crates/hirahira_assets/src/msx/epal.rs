@@ -5,14 +5,14 @@
 //! The sprites of mode 3 take their colours from the same 256 entries, so the painting has only
 //! the entries below the sprites' sets ([`super::sprites::FIRST_SET`]). Entry 0 is kept out of
 //! the painting: it is the transparent colour of the command engine's `TIMP` copies, with which
-//! the blossoms and the letters are drawn in one copy, without a mask. Entries 1 and 2 are the
-//! inks ([`inks`]); the rest are chosen with the median cut and k-means in Oklab among the
+//! the blossoms and the letters are drawn in one copy, without a mask. Entries 1 to 4 are the
+//! inks ([`inks`]), dark for the ema and light for the field; the rest are chosen with the median cut and k-means in Oklab among the
 //! painting's and the blossoms' pixels. The painting is dithered with the error carried at half
 //! Floyd–Steinberg.
 
 use super::super::amiga::colour::{Lab, lab, mix, nearest, rgb_of};
 use super::super::amiga::quantize;
-use super::scene::{INK, WOOD};
+use super::scene::{INK, PAPER, WOOD};
 
 /// A colour as the V9968 makes it: red, green and blue from 0 to 31.
 pub type Rgb5 = [u8; 3];
@@ -21,6 +21,14 @@ pub type Rgb5 = [u8; 3];
 pub const INK_INDEX: u8 = 1;
 /// The palette index of the ink at half on the wood.
 pub const INK_HALF_INDEX: u8 = 2;
+/// The palette index of the light ink, for the words on the dark veil of the field.
+pub const LIGHT_INDEX: u8 = 3;
+/// The palette index of the light ink where it covers a dot in part.
+pub const LIGHT_HALF_INDEX: u8 = 4;
+/// The first entry of the painting's own colours.
+pub const FIRST_COLOUR: usize = LIGHT_HALF_INDEX as usize + 1;
+/// A colour of the veiled field, about the same in every season.
+const VEILED: [u8; 3] = [110, 106, 98];
 /// The k-means rounds of the palettes.
 pub const ROUNDS: usize = 10;
 
@@ -36,10 +44,16 @@ pub fn five(rgb: [u8; 3]) -> Rgb5 {
     rgb.map(|channel| u8::try_from((u16::from(channel) * 31 + 127) / 255).unwrap_or(31))
 }
 
-/// The two inks: the ink and the ink at half on the ema's wood.
+/// The inks: the ink and the ink at half on the ema's wood, then the paper's colour and the same thinner
+/// on the veiled field.
 #[must_use]
-pub fn inks() -> [Rgb5; 2] {
-    [five(INK), five(rgb_of(mix(lab(INK), lab(WOOD), 0.5)))]
+pub fn inks() -> [Rgb5; FIRST_COLOUR - 1] {
+    [
+        five(INK),
+        five(rgb_of(mix(lab(INK), lab(WOOD), 0.5))),
+        five(PAPER),
+        five(rgb_of(mix(lab(PAPER), lab(VEILED), 0.3))),
+    ]
 }
 
 /// The border, dark wood. For the data book (section 7.5) R#7 is an entry of the extended palette: this
@@ -49,7 +63,7 @@ pub const BORDER: u8 = 0x28;
 /// The same colour in 8 bits.
 pub const BORDER_RGB: [u8; 3] = [73, 36, 0];
 
-/// The palette: transparent, the inks, and `count` − 3 colours for `colours`, with [`BORDER`] in its
+/// The palette: transparent, the inks, and `count` − 5 colours for `colours`, with [`BORDER`] in its
 /// place.
 #[must_use]
 pub fn palette(colours: &[Lab], count: usize) -> Vec<Rgb5> {
@@ -59,9 +73,8 @@ pub fn palette(colours: &[Lab], count: usize) -> Vec<Rgb5> {
     if room > 0 {
         let chosen = quantize::palette(colours, room, ROUNDS);
         palette.extend(chosen.iter().map(|&colour| five(rgb_of(colour))));
-        let first = 1 + usize::from(INK_HALF_INDEX);
         if palette.len() > usize::from(BORDER) {
-            let wood = first + nearest(&labs(&palette[first..]), lab(BORDER_RGB));
+            let wood = FIRST_COLOUR + nearest(&labs(&palette[FIRST_COLOUR..]), lab(BORDER_RGB));
             palette.swap(wood, usize::from(BORDER));
         }
     }
@@ -131,7 +144,7 @@ mod tests {
         colours.extend([lab([80, 40, 8]); 4]);
         let chosen = palette(&colours, 64);
         assert_eq!(chosen[usize::from(BORDER)], five([80, 40, 8]));
-        assert_eq!(chosen[..3], [[0; 3], inks()[0], inks()[1]]);
+        assert_eq!(chosen[1..FIRST_COLOUR], inks());
     }
 
     #[test]
@@ -144,12 +157,13 @@ mod tests {
     #[test]
     fn the_palette_keeps_0_out_and_starts_with_the_inks() {
         let colours: Vec<Lab> = [[200, 40, 40], [40, 200, 40], [40, 40, 200]].map(lab).to_vec();
-        let chosen = palette(&colours, 6);
-        assert_eq!(chosen.len(), 6);
+        let chosen = palette(&colours, 8);
+        assert_eq!(chosen.len(), 8);
         assert_eq!(chosen[usize::from(INK_INDEX)], inks()[0]);
         assert_eq!(chosen[usize::from(INK_HALF_INDEX)], inks()[1]);
+        assert_eq!(chosen[usize::from(LIGHT_INDEX)], five(PAPER));
         assert!(chosen.contains(&five([200, 40, 40])));
-        assert_eq!(palette(&colours, 2).len(), 3, "the inks stay");
+        assert_eq!(palette(&colours, 2).len(), FIRST_COLOUR, "the inks stay");
     }
 
     #[test]

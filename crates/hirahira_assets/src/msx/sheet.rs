@@ -8,8 +8,9 @@
 use super::super::amiga::colour::{from_linear, lab, to_linear};
 use super::super::amiga::font::{Font, Style, line, tone, weight};
 use super::super::amiga::resample::{Filter, Linear, Mapping, resample};
-use super::epal::{INK_HALF_INDEX, INK_INDEX, Rgb5, labs, nearest_index};
+use super::epal::{INK_HALF_INDEX, INK_INDEX, LIGHT_INDEX, Rgb5, labs, nearest_index};
 use super::scene::{CELL, PIXEL_ASPECT, WIDTH};
+use super::{DIGIT, DIGIT_EM};
 
 /// The blossoms of the proof: the six places of the season, open.
 pub const BLOSSOMS: usize = 6;
@@ -91,6 +92,45 @@ pub fn draw(screen: &mut [u8], x: usize, y: usize, stamp: &Stamp) {
             }
         }
     }
+}
+
+/// The ten digits of the scores, each in a cell of [`DIGIT`] and as `ink` makes it.
+#[must_use]
+pub fn digits(ink: impl Fn(Stamp) -> Stamp) -> Stamp {
+    let (width, height) = (10 * DIGIT.0, DIGIT.1);
+    let mut bytes = vec![0; width * height];
+    for digit in 0..10 {
+        let stamp = ink(text(&digit.to_string(), DIGIT_EM));
+        let left = digit * DIGIT.0 + DIGIT.0.saturating_sub(stamp.width) / 2;
+        let top = height.saturating_sub(stamp.height);
+        let across = stamp.width.min(DIGIT.0);
+        for (row, line) in stamp.bytes.chunks_exact(stamp.width).take(height).enumerate() {
+            let at = (top + row) * width + left;
+            bytes[at..at + across].copy_from_slice(&line[..across]);
+        }
+    }
+    Stamp { width, height, bytes }
+}
+
+/// The same `stamp` in the light inks, for the dark field, with a dark shadow a dot to the right and
+/// below: a dot larger on both sides.
+#[must_use]
+pub fn light(stamp: &Stamp) -> Stamp {
+    let (width, height) = (stamp.width + 1, stamp.height + 1);
+    let ink = |x: usize, y: usize| {
+        if x < stamp.width && y < stamp.height { stamp.bytes[y * stamp.width + x] } else { 0 }
+    };
+    let bytes = (0..width * height)
+        .map(|at| {
+            let (x, y) = (at % width, at / width);
+            match ink(x, y) {
+                0 if x > 0 && y > 0 && ink(x - 1, y - 1) != 0 => INK_INDEX,
+                0 => 0,
+                dark => dark + LIGHT_INDEX - INK_INDEX,
+            }
+        })
+        .collect();
+    Stamp { width, height, bytes }
 }
 
 /// `text` in EB Garamond with an em of `size` pixels, for the MSX's wide pixels, as a stamp in
@@ -184,5 +224,20 @@ mod tests {
         assert!(stamp.bytes.iter().all(|&byte| [0, INK_INDEX, INK_HALF_INDEX].contains(&byte)));
         assert!(stamp.bytes.contains(&INK_INDEX) && stamp.bytes.contains(&INK_HALF_INDEX));
         assert_eq!(text(" ", 12).width, 0, "a blank text has no ink");
+    }
+
+    #[test]
+    fn the_light_text_has_a_shadow_and_the_digits_keep_their_cells() {
+        let dot = Stamp { width: 1, height: 1, bytes: vec![INK_INDEX] };
+        let light_dot = light(&dot);
+        assert_eq!((light_dot.width, light_dot.height), (2, 2));
+        assert_eq!(light_dot.bytes, [LIGHT_INDEX, 0, 0, INK_INDEX]);
+        for digits in [digits(|stamp| stamp), digits(|stamp| light(&stamp))] {
+            assert_eq!((digits.width, digits.height), (10 * DIGIT.0, DIGIT.1));
+            for digit in 0..10 {
+                let drawn = |at: &usize| (at % digits.width) / DIGIT.0 == digit && digits.bytes[*at] != 0;
+                assert!((0..digits.bytes.len()).filter(drawn).count() > 8, "{digit}");
+            }
+        }
     }
 }

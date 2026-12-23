@@ -6,15 +6,17 @@
 //! ([`PIXEL_ASPECT`]). The painting is cropped to the screen's shape with that in mind and
 //! reduced with Lanczos in linear light, as on the Amiga.
 //!
-//! The field is 6 × 12 cells of 16 pixels, 96 × 192. Under it the painting shows through washi
-//! paper ([`PAPER`], [`PAPER_SHARE`]), inside a silk border of the season with lacquered rods
+//! The field is 6 × 12 cells of 16 pixels, 96 × 192. Under it the painting shows through a dark
+//! veil of the season, as on the Amiga ([`veil`]), inside a silk border of the season with lacquered rods
 //! above and below, as a kakejiku; the ema is a board of light wood on the right, with a roof
 //! ([`mount`](super::mount)).
 
 use hirahira_garden::Dress;
 use image::RgbImage;
 
+use super::super::amiga::backdrop;
 use super::super::amiga::colour::{from_linear, lab, mix, rgb_of, to_linear};
+use super::super::amiga::layout;
 use super::super::amiga::resample::{Filter, Linear, Mapping, convolve};
 use super::mount;
 
@@ -68,8 +70,6 @@ pub const ROOF: (usize, usize) = (15, 5);
 pub const PAPER: [u8; 3] = [242, 235, 217];
 /// The ink, as on the Amiga.
 pub const INK: [u8; 3] = [38, 28, 23];
-/// How much of the paper covers the painting in the field.
-pub const PAPER_SHARE: f32 = 0.62;
 /// The wood of the ema under the texts.
 pub const WOOD: [u8; 3] = [200, 181, 155];
 
@@ -113,11 +113,23 @@ pub fn reduce(image: &RgbImage) -> Vec<[u8; 3]> {
         .collect()
 }
 
-/// The screen: the painting `screen` with the field's paper, the kakejiku and the ema of `dress`.
+/// How dense the dark veil is at pixel `(x, y)` of the field: the Amiga's ([`backdrop::veil`]), whose
+/// field is 288 × 480.
+fn veil(x: usize, y: usize) -> f32 {
+    let to = |at: usize, of: usize, field: i16| {
+        i16::try_from(at * usize::from(field.unsigned_abs()) / of).unwrap_or(0)
+    };
+    backdrop::veil(
+        layout::FIELD.x + to(x - FIELD.x, FIELD.width, layout::FIELD.width),
+        layout::FIELD.y + to(y - FIELD.y, FIELD.height, layout::FIELD.height),
+    )
+}
+
+/// The screen: the painting `screen` with the field's veil, the kakejiku and the ema of `dress`.
 #[must_use]
 pub fn dress(screen: &[[u8; 3]], dress: &Dress) -> Vec<[u8; 3]> {
     let mount = mount::mount(dress);
-    let (paper, dark) = (lab(PAPER), lab(mount::SHADOW));
+    let dark = lab(mount::SHADOW);
     screen
         .iter()
         .zip(&mount.pixels)
@@ -125,7 +137,12 @@ pub fn dress(screen: &[[u8; 3]], dress: &Dress) -> Vec<[u8; 3]> {
         .enumerate()
         .map(|(at, ((&pixel, &covered), &shadow))| {
             if FIELD.contains(at % WIDTH, at / WIDTH) {
-                rgb_of(mix(lab(pixel), paper, PAPER_SHARE))
+                let share = veil(at % WIDTH, at / WIDTH);
+                // On the 8-bit channels, like the renderer's blends and the Amiga's.
+                core::array::from_fn(|channel| {
+                    let [under, tint] = [pixel, dress.veil].map(|colour| f32::from(colour[channel]) / 255.0);
+                    super::eight(under + (tint - under) * share)
+                })
             } else if let Some(colour) = covered {
                 colour
             } else if shadow > 0.0 {
@@ -172,11 +189,12 @@ mod tests {
     }
 
     #[test]
-    fn the_dress_puts_the_paper_the_mount_and_its_shadow_on_the_painting() {
+    fn the_dress_puts_the_veil_the_mount_and_its_shadow_on_the_painting() {
         let dress_of = JAPANESE_GARDEN.seasons[0].dress;
         let screen = dress(&vec![[200, 200, 200]; WIDTH * HEIGHT], &dress_of);
         let at = |x: usize, y: usize| screen[y * WIDTH + x];
-        assert!(at(FIELD.x + 10, FIELD.y + 10)[2] > 200, "paper over the painting");
+        let (middle, corner) = (at(FIELD.x + 48, FIELD.y + 96)[1], at(FIELD.x, FIELD.y)[1]);
+        assert!(middle < 180 && corner < middle, "a veil, darker at the corners: {middle}, {corner}");
         assert_eq!(at(FIELD.x - 1, FIELD.y + 50), mount::GOLD);
         assert_eq!(at(250, 200), [200, 200, 200], "the painting elsewhere");
         assert!(at(EMA.x + 40, EMA.y + EMA.height)[0] < 170, "in shadow under the ema");

@@ -1,4 +1,5 @@
-//! The texts of the game's menu, as stamps ([`super::sheet::text`]) in a sheet of their own.
+//! The texts of the game's menu, as stamps ([`super::sheet::text`]) in a sheet of their own, in the
+//! light inks: they are written on the dark veil of the field.
 //!
 //! The sheet goes in the rows of page 0 of the VRAM between the painting, which ends at row 212,
 //! and the sprites' attributes, from row 250. The texts are laid from left to right, in rows as
@@ -8,7 +9,7 @@ use std::fmt::Write as _;
 
 use super::put;
 use super::scene::{HEIGHT, WIDTH};
-use super::sheet::{Stamp, text};
+use super::sheet::{Stamp, digits, light, text};
 
 /// The sheet's first row in the VRAM, and its rows.
 pub const SHEET_Y: usize = HEIGHT;
@@ -26,12 +27,15 @@ pub const TEXTS: [(&str, &str, u16); 9] = [
     ("SOUND_OFF", "Sound off", CHOICE_EM),
     ("YES", "Yes", CHOICE_EM),
     ("NO", "No", CHOICE_EM),
-    ("LEAVE", "Leave the game?", LINE_EM),
     ("BEST", "Best scores", LINE_EM),
+    ("LEAVE", "Leave the game?", LINE_EM),
     ("NONE_YET", "No scores yet", LINE_EM),
 ];
 
-/// The menu's sheet, 256 × [`SHEET_ROWS`] bytes, and where each of the [`TEXTS`] is in it.
+/// The constant of the ten digits of the scores, after the [`TEXTS`].
+const LIGHT_DIGITS: &str = "LIGHT_DIGITS";
+
+/// The menu's sheet, 256 × [`SHEET_ROWS`] bytes, and where each of the [`TEXTS`] and the digits are in it.
 #[derive(Debug)]
 pub struct Menu {
     pub sheet: Vec<u8>,
@@ -59,7 +63,8 @@ fn lay(stamps: &[Stamp]) -> Vec<[usize; 4]> {
 /// The menu's texts and their sheet.
 #[must_use]
 pub fn menu() -> Menu {
-    let stamps = TEXTS.map(|(_, words, size)| text(words, size));
+    let mut stamps = TEXTS.map(|(_, words, size)| light(&text(words, size))).to_vec();
+    stamps.push(digits(|stamp| light(&stamp)));
     let places = lay(&stamps);
     let mut sheet = vec![0; WIDTH * SHEET_ROWS];
     for (stamp, &[x, y, ..]) in stamps.iter().zip(&places) {
@@ -72,7 +77,9 @@ pub fn menu() -> Menu {
 #[must_use]
 pub fn constants(menu: &Menu) -> String {
     let mut lines = format!("pub const MENU_Y: u16 = {SHEET_Y};\n");
-    for ((name, ..), [x, y, width, height]) in TEXTS.iter().zip(&menu.places) {
+    for (name, [x, y, width, height]) in
+        TEXTS.iter().map(|text| text.0).chain([LIGHT_DIGITS]).zip(&menu.places)
+    {
         let y = SHEET_Y + y;
         let _ = writeln!(
             lines,
@@ -92,7 +99,9 @@ mod tests {
         let menu = menu();
         assert_eq!(menu.sheet.len(), WIDTH * SHEET_ROWS);
         let mut laid = vec![0; WIDTH * SHEET_ROWS];
-        for ((name, ..), &[x, y, width, height]) in TEXTS.iter().zip(&menu.places) {
+        for (name, &[x, y, width, height]) in
+            TEXTS.iter().map(|text| text.0).chain([LIGHT_DIGITS]).zip(&menu.places)
+        {
             assert!((1..=FIELD.width).contains(&width), "{name} is {width} wide");
             // Outside the sheet the index panics.
             for at in (0..width * height).map(|at| (y + at / width) * WIDTH + x + at % width) {

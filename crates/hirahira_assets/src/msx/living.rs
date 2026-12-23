@@ -13,7 +13,7 @@
 use hirahira_garden::Sound;
 
 use super::PAINTING_COLOURS;
-use super::epal::{BORDER, INK_HALF_INDEX, Rgb5};
+use super::epal::{BORDER, LIGHT_HALF_INDEX, Rgb5};
 use super::scene::{EMA, FIELD, HEIGHT, ROD, ROOF, Rect, SILK, WIDTH};
 use super::sheet::Stamp;
 
@@ -79,8 +79,8 @@ pub fn moving(painting: &[u8], stamps: &[Stamp]) -> Vec<(u8, f32)> {
         // A blossom is seen in many cells.
         count[usize::from(index)][0] += 8;
     }
-    (INK_HALF_INDEX + 1..=u8::MAX)
-        .zip(count.iter().zip(heights).skip(usize::from(INK_HALF_INDEX) + 1))
+    (LIGHT_HALF_INDEX + 1..=u8::MAX)
+        .zip(count.iter().zip(heights).skip(usize::from(LIGHT_HALF_INDEX) + 1))
         .filter(|&(index, ([still, moving], _))| {
             // The screen's border has it too.
             index != BORDER && *moving > 0 && *moving as f32 >= GARDEN * (still + moving) as f32
@@ -147,14 +147,14 @@ pub fn tape(painting: &[u8], stamps: &[Stamp], palette: &[Rgb5], season: Sound) 
 mod tests {
     use super::*;
 
-    /// A garden of colours 3 to 5, from the top; the field and the ema of colour 6.
+    /// A garden of colours 5 to 7, from the top; the field and the ema of colour 8.
     fn painting() -> Vec<u8> {
         (0..WIDTH * HEIGHT)
             .map(|at| {
                 if garden(at % WIDTH, at / WIDTH) {
-                    3 + u8::try_from(at / WIDTH * 3 / HEIGHT).unwrap()
+                    5 + u8::try_from(at / WIDTH * 3 / HEIGHT).unwrap()
                 } else {
-                    6
+                    8
                 }
             })
             .collect()
@@ -162,9 +162,9 @@ mod tests {
 
     #[test]
     fn only_the_gardens_colours_move_each_at_its_height() {
-        let blossom = Stamp { width: 1, height: 1_000, bytes: vec![4; 10_000] };
+        let blossom = Stamp { width: 1, height: 1_000, bytes: vec![6; 10_000] };
         let moving = moving(&painting(), &[blossom]);
-        assert_eq!(moving.iter().map(|&(index, _)| index).collect::<Vec<_>>(), [3, 5]);
+        assert_eq!(moving.iter().map(|&(index, _)| index).collect::<Vec<_>>(), [5, 7]);
         assert!(moving[0].1 < 0.34 && moving[1].1 > 0.66);
     }
 
@@ -186,7 +186,7 @@ mod tests {
 
     #[test]
     fn the_tape_goes_round_the_wave_and_comes_back() {
-        let palette = [[0; 3], [1; 3], [2; 3], [30; 3], [25; 3], [20; 3], [28; 3]];
+        let palette = [[0; 3], [1; 3], [2; 3], [3; 3], [4; 3], [30; 3], [25; 3], [20; 3], [28; 3]];
         let tape = tape(&painting(), &[], &palette, Sound::Spring);
         assert_eq!(tape.len(), TAPE);
         let changes: Vec<&[u8]> =
@@ -194,8 +194,8 @@ mod tests {
         let end = changes.iter().position(|change| change[1] == 0).unwrap();
         let ticks: usize = changes[..=end].iter().map(|change| usize::from(change[0])).sum();
         assert_eq!(ticks, PERIOD);
-        assert!(changes[..end].iter().all(|change| (3..6).contains(&change[1])));
-        let last = changes[..end].iter().rev().find(|change| change[1] == 3).unwrap();
+        assert!(changes[..end].iter().all(|change| (5..8).contains(&change[1])));
+        let last = changes[..end].iter().rev().find(|change| change[1] == 5).unwrap();
         assert_eq!(last[2..], lit([30; 3], Sound::Spring, moving(&painting(), &[])[0].1, PERIOD - 1));
     }
 }
