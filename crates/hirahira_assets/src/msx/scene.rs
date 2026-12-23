@@ -8,13 +8,15 @@
 //!
 //! The field is 6 × 12 cells of 16 pixels, 96 × 192. Under it the painting shows through washi
 //! paper ([`PAPER`], [`PAPER_SHARE`]), inside a silk border of the season with lacquered rods
-//! above and below, as a kakejiku; the ema is a board of light wood on the right, with a roof.
+//! above and below, as a kakejiku; the ema is a board of light wood on the right, with a roof
+//! ([`mount`](super::mount)).
 
 use hirahira_garden::Dress;
 use image::RgbImage;
 
 use super::super::amiga::colour::{from_linear, lab, mix, rgb_of, to_linear};
 use super::super::amiga::resample::{Filter, Linear, Mapping, convolve};
+use super::mount;
 
 /// The screen's width.
 pub const WIDTH: usize = 256;
@@ -52,14 +54,15 @@ impl Rect {
 
 /// The field: 6 × 12 cells.
 pub const FIELD: Rect = Rect { x: 32, y: 10, width: 6 * CELL, height: 12 * CELL };
-/// The silk around the field.
+/// The silk around the field, with its shadow and the gold hairline.
 pub const SILK: usize = 3;
 /// The rods above and below the silk: how tall, and how far past the silk on each side.
-pub const ROD: (usize, usize) = (3, 4);
+pub const ROD: (usize, usize) = (4, 4);
 /// The ema's board.
 pub const EMA: Rect = Rect { x: 156, y: 40, width: 84, height: 96 };
-/// The ema's roof, above the board: how tall, and how far past the board on each side.
-pub const ROOF: (usize, usize) = (8, 6);
+/// The ema's gabled roof, above the board: how tall at the ridge, and how far the eaves go past the
+/// board on each side.
+pub const ROOF: (usize, usize) = (15, 5);
 
 /// The washi paper, as on the Amiga.
 pub const PAPER: [u8; 3] = [242, 235, 217];
@@ -67,10 +70,8 @@ pub const PAPER: [u8; 3] = [242, 235, 217];
 pub const INK: [u8; 3] = [38, 28, 23];
 /// How much of the paper covers the painting in the field.
 pub const PAPER_SHARE: f32 = 0.62;
-/// The wood of the ema: the board, its rim and the roof.
-pub const WOOD: [[u8; 3]; 3] = [[206, 188, 163], [115, 82, 64], [84, 61, 46]];
-/// The lacquer of the rods.
-pub const LACQUER: [u8; 3] = [77, 56, 46];
+/// The wood of the ema under the texts.
+pub const WOOD: [u8; 3] = [200, 181, 155];
 
 /// The part of the `width` × `height` painting that fills the screen, centred: x, y, width, height.
 #[must_use]
@@ -115,31 +116,20 @@ pub fn reduce(image: &RgbImage) -> Vec<[u8; 3]> {
 /// The screen: the painting `screen` with the field's paper, the kakejiku and the ema of `dress`.
 #[must_use]
 pub fn dress(screen: &[[u8; 3]], dress: &Dress) -> Vec<[u8; 3]> {
-    let silk = FIELD.grown(SILK);
-    let rods = [
-        Rect { x: silk.x - ROD.1, y: silk.y - ROD.0, width: silk.width + 2 * ROD.1, height: ROD.0 },
-        Rect { x: silk.x - ROD.1, y: silk.y + silk.height, width: silk.width + 2 * ROD.1, height: ROD.0 },
-    ];
-    let roof = Rect { x: EMA.x - ROOF.1, y: EMA.y - ROOF.0, width: EMA.width + 2 * ROOF.1, height: ROOF.0 };
-    let paper = lab(PAPER);
+    let mount = mount::mount(dress);
+    let (paper, dark) = (lab(PAPER), lab(mount::SHADOW));
     screen
         .iter()
+        .zip(&mount.pixels)
+        .zip(&mount.shadow)
         .enumerate()
-        .map(|(at, &pixel)| {
-            let (x, y) = (at % WIDTH, at / WIDTH);
-            if FIELD.contains(x, y) {
+        .map(|(at, ((&pixel, &covered), &shadow))| {
+            if FIELD.contains(at % WIDTH, at / WIDTH) {
                 rgb_of(mix(lab(pixel), paper, PAPER_SHARE))
-            } else if silk.contains(x, y) {
-                dress.silk
-            } else if rods.iter().any(|rod| rod.contains(x, y)) {
-                LACQUER
-            } else if EMA.contains(x, y) {
-                let rim = !(EMA.x + 2..EMA.x + EMA.width - 2).contains(&x) || y >= EMA.y + EMA.height - 2;
-                if rim { WOOD[1] } else { WOOD[0] }
-            } else if roof.contains(x, y) {
-                // A roof that narrows upwards: one pixel per row on each side.
-                let inset = ROOF.0 - (y - roof.y);
-                if x >= roof.x + inset && x < roof.x + roof.width - inset { WOOD[2] } else { pixel }
+            } else if let Some(colour) = covered {
+                colour
+            } else if shadow > 0.0 {
+                rgb_of(mix(lab(pixel), dark, shadow))
             } else {
                 pixel
             }
@@ -182,19 +172,13 @@ mod tests {
     }
 
     #[test]
-    fn the_dress_puts_paper_silk_rods_and_ema_in_their_places() {
+    fn the_dress_puts_the_paper_the_mount_and_its_shadow_on_the_painting() {
         let dress_of = JAPANESE_GARDEN.seasons[0].dress;
-        let screen = dress(&vec![[0, 0, 0]; WIDTH * HEIGHT], &dress_of);
+        let screen = dress(&vec![[200, 200, 200]; WIDTH * HEIGHT], &dress_of);
         let at = |x: usize, y: usize| screen[y * WIDTH + x];
-        let field = at(FIELD.x + 10, FIELD.y + 10);
-        assert!(field[0] > 100, "paper over the black painting: {field:?}");
-        assert_eq!(at(FIELD.x - 1, FIELD.y + 50), dress_of.silk);
-        assert_eq!(at(FIELD.x + 20, FIELD.y - SILK - 1), LACQUER);
-        assert_eq!(at(FIELD.x + 20, FIELD.y + FIELD.height + SILK), LACQUER);
-        assert_eq!(at(EMA.x + 20, EMA.y + 20), WOOD[0]);
-        assert_eq!(at(EMA.x, EMA.y + 20), WOOD[1]);
-        assert_eq!(at(EMA.x + 20, EMA.y - 1), WOOD[2]);
-        assert_eq!(at(EMA.x - ROOF.1, EMA.y - ROOF.0), [0, 0, 0], "the roof's corner is cut");
-        assert_eq!(at(250, 200), [0, 0, 0], "the painting elsewhere");
+        assert!(at(FIELD.x + 10, FIELD.y + 10)[2] > 200, "paper over the painting");
+        assert_eq!(at(FIELD.x - 1, FIELD.y + 50), mount::GOLD);
+        assert_eq!(at(250, 200), [200, 200, 200], "the painting elsewhere");
+        assert!(at(EMA.x + 40, EMA.y + EMA.height)[0] < 170, "in shadow under the ema");
     }
 }
