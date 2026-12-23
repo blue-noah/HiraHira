@@ -20,7 +20,7 @@ use hirahira_garden::{Date, Rgb, Season};
 
 use crate::arguments::Arguments;
 use crate::assets;
-use crate::blitter::{self, Blit, Buffers, Cookie, Image, Source, Spot, Square, Surface};
+use crate::blitter::{self, Blit, Buffers, Cookie, Image, Source, Spot, Square, Stalks, Surface};
 use crate::bloom;
 use crate::chipset;
 use crate::controls::{Controls, Frames, Joystick, Pace};
@@ -48,6 +48,7 @@ use crate::sprites::{
     self as sprite, BANK, Bank, Chain, Content, Distances, IMAGE_BYTES, IMAGE_WORDS, Indexed, Origin,
     Placement, SPARE, Shape, Shown, Strip, Write, fill_image, image_word, single_colours, visible,
 };
+use crate::stems::{self, SIDES, STAGES, Side};
 use crate::sway::{self, Slots};
 use crate::sys::dos::Dos;
 use crate::sys::graphics::{self, Graphics};
@@ -235,7 +236,7 @@ const fn sheet_cell(column: usize, row: usize) -> Option<usize> {
 /// parts of the ema that change; then the field images of the flowers and the frost, each with its
 /// mask, and those of the flowers blown away, which have the shape of the open flower or of the
 /// frost and use its mask; then the landing squares: the mask and the solid colour of each place
-/// ([`Square`]).
+/// ([`Square`]); then the half stems, each with its mask ([`crate::stems`]).
 struct Planar;
 
 impl Planar {
@@ -251,7 +252,18 @@ impl Planar {
     const BLOWN: usize = Self::COOKIES + Self::MASKED * Self::COOKIE;
     const MASKS: usize = Self::BLOWN + (COOKIES - Self::MASKED) * Self::IMAGE;
     const SOLIDS: usize = Self::MASKS + Square::MASK_BYTES;
-    const SIZE: usize = Self::SOLIDS + PLACES * Square::SOLID_BYTES;
+    const STEMS: usize = Self::SOLIDS + PLACES * Square::SOLID_BYTES;
+    const SIZE: usize = Self::STEMS + STAGES * Self::STEM;
+    /// The halves of a stem in one stage.
+    const STEM: usize = {
+        let (mut bytes, mut side) = (0, 0);
+        while side < SIDES {
+            let (words, rows) = Side::ALL[side].size();
+            bytes += 2 * Cookie::bytes(words, rows);
+            side += 1;
+        }
+        bytes
+    };
 }
 
 /// The blocks in Chip RAM for the blitter: the planar painting and the field images ([`Planar`]),
@@ -546,6 +558,7 @@ struct Canvas {
     /// images.
     cookies: [Cookie; COOKIES],
     squares: [Square; PLACES],
+    stems: Stalks,
     digit_cookies: [Cookie; DIGITS],
     /// Whether the card of the question before quitting is shown, or the painting goes back in its
     /// place ([`Under`]), and the buffers that do not show it as it is yet.
@@ -2412,6 +2425,46 @@ impl World {
         }
     }
 
+    /// The half stems in Chip RAM, each with its mask.
+    #[optimize(size)]
+    fn build_stems(&mut self) {
+        let canvas = &mut *self.canvas;
+        let mut offset = Planar::STEMS;
+        for (stage, (index, side)) in
+            (0..STAGES).flat_map(|stage| Side::ALL.into_iter().enumerate().map(move |side| (stage, side)))
+        {
+            let ((word, top), (words, rows)) = (side.corner(), side.size());
+            let bytes = Cookie::bytes(words, rows);
+            // SAFETY: inside the block, Planar::SIZE long; the blitter does not read it now, as in
+            // `build_cookies`.
+            let block =
+                unsafe { core::slice::from_raw_parts_mut(self.planar.start().add(offset), 2 * bytes) };
+            let (image, mask) = block.split_at_mut(bytes);
+            for y in 0..rows {
+                let line = core::array::from_fn(|x| match side.tone(stage, x, top + y) {
+                    0 => 0,
+                    tone => stems::COLOUR + tone - 1 | blitter::OPAQUE,
+                });
+                let (mut whole, mut covered) = ([0; Cookie::LINE], [0; Cookie::LINE]);
+                Cookie::line(&line, &mut whole, Some(&mut covered));
+                // Of every plane, the words of the half.
+                for plane in 0..blitter::DEPTH {
+                    let from = (plane * CELL_WORDS + word) * 2;
+                    let to = (y * blitter::DEPTH + plane) * words * 2;
+                    image[to..to + words * 2].copy_from_slice(&whole[from..from + words * 2]);
+                    mask[to..to + words * 2].copy_from_slice(&covered[from..from + words * 2]);
+                }
+            }
+            #[allow(clippy::cast_possible_truncation, reason = "Chip RAM addresses and sizes")]
+            {
+                let image = self.planar.start() as u32 + offset as u32;
+                canvas.stems[index][stage] =
+                    Cookie { image, mask: image + bytes as u32, words: words as u16, rows: rows as u16 };
+            }
+            offset += 2 * bytes;
+        }
+    }
+
     /// The digit images, from the digit sheet, in Chip RAM: once, at the start, the same in every
     /// season. The sheet is unpacked into memory of its own, given back at once.
     #[optimize(size)]
@@ -2518,10 +2571,14 @@ impl World {
         self.build_cookies(0..BLOSSOMS + 1, 0..SIDE);
         pulse(fubuki);
         self.build_squares();
+        self.build_stems();
         pulse(fubuki);
         // The colours: the fixed ones, and the band sets in the copper.
         for (index, rgb) in self.colours.screen.iter_mut().take(FIXED).enumerate() {
             *rgb = painting.fixed(index);
+        }
+        for (rgb, green) in self.colours.screen[usize::from(stems::COLOUR)..].iter_mut().zip(stems::GREENS) {
+            *rgb = green;
         }
         self.colours.dirty = true;
     }
@@ -3602,7 +3659,14 @@ impl World {
         // The cell stacks straight from the game, without the sprite list: in the field, without
         // the pair, every sprite stays still in its cell. Only those that change are redone
         // ([`field::Cells`]).
-        if canvas.cells.update(&self.game, &winds, &mut canvas.frame_stacks, &mut canvas.unsettled) {
+        if canvas.cells.update(
+            &self.game,
+            &winds,
+            // While petals fly the draws have no time to spare: the stems wait.
+            (self.look.ticks(), self.petals.is_empty()),
+            &mut canvas.frame_stacks,
+            &mut canvas.unsettled,
+        ) {
             canvas.settled = false;
         }
         if !canvas.settled {
@@ -3644,7 +3708,8 @@ impl World {
                     continue;
                 };
                 if let Some(source) = canvas.drawn.bring(back, index, want) {
-                    geometry.cell(index, want, source, cookie, |blit| display.queue().push(blit));
+                    geometry
+                        .cell(index, want, source, cookie, &canvas.stems, |blit| display.queue().push(blit));
                 }
             }
             canvas.synced[back] = true;

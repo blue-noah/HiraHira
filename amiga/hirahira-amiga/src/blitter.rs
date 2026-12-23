@@ -33,6 +33,7 @@ use crate::field::{CELL_PIXELS, CELL_WORDS, COLUMNS, INSET, SIDE, Span, Stack};
 use crate::formats::CLEAR;
 use crate::look::{Sprite, outline};
 use crate::planar::convert;
+use crate::stems::{SIDES, STAGES, Side};
 
 /// The planes of the screen.
 pub const DEPTH: usize = 6;
@@ -408,6 +409,9 @@ const fn square_cell(square: Square, under: Spot, to: Spot) -> Blit {
     }
 }
 
+/// The images of the half stems, on each side of a cell ([`Side::ALL`]) in each stage.
+pub type Stalks = [[Cookie; STAGES]; SIDES];
+
 /// Where to take a cell from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Source {
@@ -460,13 +464,14 @@ impl<T: Copy + PartialEq, const N: usize> Buffers<T, N> {
 impl Field {
     /// Cell `index` in the hidden buffer, with the blits that `push` adds: copied from the buffer
     /// shown, or redone from the painting with the images of the stack `stack`, taken from
-    /// `image`. A square at the bottom of the stack is drawn together with the painting.
+    /// `image`, over its half stems, from `stems`. A square at the bottom of the stack is drawn together with the painting.
     pub fn cell(
         &self,
         index: usize,
         stack: &Stack,
         source: Source,
         image: impl Fn(Sprite) -> Option<Image>,
+        stems: &Stalks,
         mut push: impl FnMut(Blit),
     ) {
         let (row, column) = (index / COLUMNS, index % COLUMNS);
@@ -489,6 +494,14 @@ impl Field {
             push(square_cell(square, at(self.under, (0, 0)), target));
         } else {
             copy_cell(at(self.under, (0, 0)), target, &mut push);
+        }
+        for ((side, stage), stems) in Side::ALL.into_iter().zip(stack.stubs().to_le_bytes()).zip(stems) {
+            let Some(stem) = usize::from(stage).checked_sub(1).and_then(|stage| stems.get(stage)) else {
+                continue;
+            };
+            let (word, line) = side.corner();
+            let to = Spot { word: target.word + word, y: target.y + line, ..target };
+            push(Blit::cookie(stem, 0, usize::from(stem.rows), to, 0));
         }
         for layer in layers {
             let Some(Image::Cookie(image)) = image(layer.sprite) else {
@@ -761,6 +774,8 @@ mod tests {
         }
     }
 
+    const NO_STEMS: Stalks = [[Cookie { image: 0, mask: 0, words: 0, rows: 0 }; STAGES]; SIDES];
+
     /// The field as it was composed in chunky before the blitter: the painting, then the flowers.
     fn reference(stacks: &[Stack; field::CELLS], images: &[Vec<u8>]) -> Vec<u8> {
         let background: Vec<u8> = (0..field::WIDTH * field::HEIGHT)
@@ -853,7 +868,7 @@ mod tests {
             _ => None,
         };
         for (index, stack) in stacks.iter().enumerate() {
-            field.cell(index, stack, Source::Under, cookie, |blit| run(&blit, &mut memory));
+            field.cell(index, stack, Source::Under, cookie, &NO_STEMS, |blit| run(&blit, &mut memory));
         }
         let want = reference(&stacks, &images);
         for y in 0..512 {
@@ -867,7 +882,9 @@ mod tests {
         // And copied from the other buffer, the same.
         let copied = Field { front: SCREEN, back: OTHER, ..field };
         for index in 0..ROWS * COLUMNS {
-            copied.cell(index, &stacks[index], Source::Front, cookie, |blit| run(&blit, &mut memory));
+            copied.cell(index, &stacks[index], Source::Front, cookie, &NO_STEMS, |blit| {
+                run(&blit, &mut memory);
+            });
         }
         for y in 16..16 + field::HEIGHT {
             for x in 128..128 + field::WIDTH {
@@ -904,7 +921,14 @@ mod tests {
             skip: 0,
         }]);
         let mut blits = Vec::new();
-        field.cell(1, &stack[1], Source::Under, |_| Some(Image::Square(square)), |blit| blits.push(blit));
+        field.cell(
+            1,
+            &stack[1],
+            Source::Under,
+            |_| Some(Image::Square(square)),
+            &NO_STEMS,
+            |blit| blits.push(blit),
+        );
         assert_eq!(blits.len(), 1);
         assert_eq!((blits[0].c, blits[0].words), (UNDER.at(3, 0), 3), "C from the painting, the whole cell");
         assert_eq!((blits[0].a, blits[0].b, blits[0].d), (0x1000, 0x3000, SCREEN.at(11, 16)));
@@ -915,7 +939,7 @@ mod tests {
         let field = field();
         let stack = field::stacks(&[Placed { sprite: Sprite::Frost, x: FIELD.x, y: FIELD.y, skip: 0 }]);
         let mut blits = Vec::new();
-        field.cell(0, &stack[0], Source::Under, |_| None, |blit| blits.push(blit));
+        field.cell(0, &stack[0], Source::Under, |_| None, &NO_STEMS, |blit| blits.push(blit));
         assert_eq!(blits.len(), 1, "only the painting, three whole words");
         assert!(blits.iter().all(|blit| blit.con0 & 0xFF == COPY || blit.a == 0));
     }
