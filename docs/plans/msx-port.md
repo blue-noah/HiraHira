@@ -45,7 +45,7 @@ ADR 0038 holds the decisions.
 | 6 | The music on the OPLL, the effects on the PSG; a fallback on the PSG alone; the Y8960 as an optional enhancement | decided (section 10) |
 | 7 | An ASCII16 MegaROM | decided |
 | 8 | Both 50 and 60 Hz | decided; both checked |
-| 9 | The field: the painting through washi paper | decided |
+| 9 | The field: the painting through the season's dark veil, as on the Amiga (washi paper until 23 December 2026) | decided |
 | 10 | A Z80 at 3.58 MHz | decided |
 
 ## 2. What "MSX2++" means
@@ -138,7 +138,7 @@ On the V9968 its palette has 5 bits per channel: black, two inks and 13 rim colo
 **The measure** is the Amiga's quality study's (`docs/plans/amiga-quality.md`).
 
 - **ΔE** is the distance in Oklab × 100; about 2 is barely visible between two flat areas.
-- **The reference** is the screen in full colour before it is encoded: the painting cropped and reduced, with the paper, the kakejiku and the ema. That is the desktop's painting at the MSX's size.
+- **The reference** is the screen in full colour before it is encoded: the painting cropped and reduced, with the veil, the kakejiku and the ema. That is the desktop's painting at the MSX's size.
 - **Up close** is pixel by pixel. **From afar** is after both images are blurred alike, a 3 × 3 binomial kernel in linear light, where the dithering blends.
 - The converter writes the table in `build/assets/quality.txt`.
 
@@ -179,7 +179,7 @@ The four seasons, whole screen, mean, up close / from afar:
 **The blossoms' colours.** In the comparison the SCREEN 8 blossoms looked a little paler than on SCREEN 11 and on the desktop, most of all the yellow forsythia. The cause was the palette:
 
 - **Not the dithering.** The blossoms are not dithered: each pixel takes the nearest colour.
-- **Not the field's veil.** The washi paper veils the painting, not the blossoms drawn over it. Only the partly covered pixels at a blossom's edge are laid over the field's mean colour, as on SCREEN 11.
+- **Not the field's veil.** The veil darkens the painting, not the blossoms drawn over it. Only the partly covered pixels at a blossom's edge are laid over the field's mean colour, as on SCREEN 11.
 - **The palette.** The six blossoms have about 750 pixels against the painting's 54 272. k-means, counting each pixel once, gave them few colours of their own, and the nearest ones were greyer: the forsythia lost chroma (ΔC −0.7 × 100) and its ΔE was 3.2, against 2.4 on SCREEN 11.
 
 The fix is in the converter: each blossom pixel counts 16 times when the palette is chosen (`BLOSSOM_WEIGHT`). The measure is the blossoms' covered pixels on the screen, against the cells in full colour over the painting, up close, mean / 95th percentile; `quality.txt` now has it:
@@ -354,7 +354,7 @@ It needs Xcode's tools and Homebrew's SDL2, SDL2_ttf, Tcl/Tk, libpng, FreeType, 
 **The painting.**
 
 - **The crop.** It is cut to the shape of the MSX screen: 256 pixels, each 8/7 as wide as it is tall, by 212 lines. It is reduced with Lanczos in linear light, with the Amiga's resampler.
-- **The dress.** The washi paper covers the field at 62%, the silk of the season goes around it, then the lacquered rods and the ema's wood.
+- **The dress.** The dark veil of the season covers the field (section 12.0.5), the silk of the season goes around it, then the lacquered rods and the ema's wood.
 - **The palette:** entry 0 left out and the two inks, then 141 colours by median cut and k-means in Oklab, over the painting's pixels and the blossoms' pixels counted 16 times (section 4).
 - **The encoding:** nearest in Oklab, the error at half Floyd–Steinberg.
 
@@ -566,11 +566,20 @@ At 50 Hz the late frames go from 9.6% to 4.8%, and with the VDP at 88h from 13% 
 - **The room.** The 128 tiles of a season were 120 used. The square of the landing is now one for all, the proof's petals are out of the game's sheet, and the 24 tiles of the halves fit: 2 are left.
 - **The times** did not get worse: late frames are 4.9% at 60 Hz, 4.4% at 50 Hz and 6.0% with the V9968 at 88h.
 
+### 12.0.5. The dark veil
+
+Chosen on 23 December 2026 over the washi paper, whose light tones were near those of the pale blossoms.
+
+- **The veil** is the Amiga's (`backdrop::veil`), denser at the corners and along the rims, in the `veil` colour of the season and blended on the 8-bit channels. Blended in linear light, spring and winter stayed too light.
+- **The words of the field** (the menu, the question, the best scores) are light, with a dark shadow of one dot; without it the small ones were lost on the cherry tree. The best scores have light digits of their own, in the menu's sheet; the ema keeps the dark ones.
+- **The palette** gives two more entries to the inks, so the painting has 139 colours of its own instead of 141.
+- **The cost** is 74 bytes of resident code. The frames take the same time.
+
 ### 12.1. The menu
 
 `msx/hirahira-msx/src/menu.rs`, 22 December 2026.
 
-- **Where.** On the washi paper of the field, empty then, with a blossom sprite beside the chosen row; the ema keeps the title. The texts are EB Garamond stamps in a sheet of 256 × 38 bytes, in the rows of page 0 of the VRAM between the painting and the sprites' attributes, and in the ROM after the seasons.
+- **Where.** On the veiled field, empty then, with a blossom sprite beside the chosen row; the ema keeps the title. The texts are EB Garamond stamps in a sheet of 256 × 38 bytes, in the rows of page 0 of the VRAM between the painting and the sprites' attributes, and in the ROM after the seasons.
 - **The menu:** Play, Scores, and the sound, on or off.
 - **The question.** Esc in a game asks "Leave the game?" and stops the game; the field is hidden. The blossom starts on "Yes", as on the desktop; Esc, or N, stays. Only the keyboard asks: both buttons of the joystick turn the pair.
 - **The scores.** The ten best of the session, in RAM; a game without points is not kept. A game ends only when the player leaves it, since a season that is over starts another. Saving them to SRAM needs another mapper and is a later step.
