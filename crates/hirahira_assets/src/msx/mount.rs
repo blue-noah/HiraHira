@@ -35,12 +35,10 @@ const FIBRES: [Rgb; 2] = [[221, 209, 186], [251, 248, 238]];
 
 /// The paper under the score, and the niches of the next pairs.
 pub const LABEL: Rect = Rect { x: EMA.x + 6, y: EMA.y + 26, width: EMA.width - 12, height: 18 };
-pub const NICHES: [Rect; 2] = [niche(20), niche(48)];
+pub const NICHES: [Rect; 2] = [NICHE_LEFT, Rect { x: NICHE_LEFT.x + 28, ..NICHE_LEFT }];
 
-/// The niche around the pair at `x` on the ema.
-const fn niche(x: usize) -> Rect {
-    Rect { x: EMA.x + x, y: EMA.y + 50, width: CELL, height: 2 * CELL }.grown(3)
-}
+/// The niche around the first pair, three dots larger on each side.
+const NICHE_LEFT: Rect = Rect { x: EMA.x + 17, y: EMA.y + 47, width: CELL + 6, height: 2 * CELL + 6 };
 
 /// What the mount covers, with its colour, and how much of the painting's rest is in shadow.
 #[derive(Clone, Debug, PartialEq)]
