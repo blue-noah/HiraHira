@@ -556,7 +556,15 @@ At 50 Hz the late frames go from 9.6% to 4.8%, and with the VDP at 88h from 13% 
 
 - **The mount** (`crates/hirahira_assets/src/msx/mount.rs`) is the Amiga's in half the dots: woven silk with a gold hairline, lacquered rods with knobs, grained wood, a gabled roof with cord and bow, washi paper under the score, niches for the next pairs, a shadow on the painting. It is part of the painting: the Z80 does nothing more, and the times are the same.
 - **What it costs.** It shares the painting's 141 colours: in spring the painting is 1.12 from the full colour instead of 1.02 (ΔE, Oklab × 100), the field 0.89 instead of 0.87.
-- **The border** is dark wood, R#7 = 28h. In the emulator R#7 is one of SCREEN 8's 256 fixed colours, not an entry of the extended palette. To be checked on real hardware: in case it is an entry, entry 28h is the painting's colour nearest to dark wood.
+- **The border** is dark wood, R#7 = 28h. The data book says that with the extended palette R#7 is one of its entries, but the emulator takes one of SCREEN 8's 256 fixed colours. The number is chosen for both: as a fixed colour it is dark wood, and entry 28h is the painting's colour nearest to it, which the living colours leave still. On real hardware the border should then follow the season's palette.
+
+### 12.0.4. The bloom on 32 dots
+
+23 December 2026 (#150). The blossoms that burst were 16 dots enlarged up to 34, and the squares showed.
+
+- **Two halves.** A pattern is always 16 dots wide, so a blossom that bursts is two sprites of 16 × 32. Only while it bursts, 6 frames: the swelling before it keeps the small drawing. If the list is full, the old one stays.
+- **The room.** The 128 tiles of a season were 120 used. The square of the landing is now one for all, the proof's petals are out of the game's sheet, and the 24 tiles of the halves fit: 2 are left.
+- **The times** did not get worse: late frames are 4.9% at 60 Hz, 4.4% at 50 Hz and 6.0% with the V9968 at 88h.
 
 ### 12.1. The menu
 

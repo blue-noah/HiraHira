@@ -107,8 +107,8 @@ fn the_msx_command_writes_the_data_banks_the_header_the_expected_screen_and_the_
         "LIVING: Part = Part { bank: 20, address: 40448, length: 6144 };",
         "SPRITES: Part = Part { bank: 22, address: 32768, length: 16384 };",
         "SPLASH: Part = Part { bank: 26, address: 32768, length: 54272 };",
-        "FIRST_FRAME: u16 = 48;",
-        "FRAMES: u16 = 12;",
+        "FIRST_FRAME: u16 = 30;",
+        "FRAMES: u16 = 11;",
         "FIELD_X: u16 = 32;",
     ] {
         assert!(constants.contains(line), "{line} is not in assets.rs: {constants}");

@@ -193,6 +193,8 @@ pub fn assets(painting: &image::RgbImage, cells: &image::RgbaImage, season: Seas
     let frames: Vec<Vec<Cell>> = (0..6)
         .map(|place| sprites::FRAME_ROWS.map(|row| sheet::cell(cells, AMIGA_CELL, (place, row))).to_vec())
         .collect();
+    let blooms: Vec<Cell> =
+        (0..6).map(|place| sheet::reduced(cells, AMIGA_CELL, (place, 0), sprites::BLOOM)).collect();
     put(&mut page, sheet::BLOSSOMS * CELL, 0, &sheet::stamp(&frost, backing, &palette));
     for (place, frames) in frames.iter().enumerate() {
         put(&mut page, (BUDS + place) * CELL, 0, &sheet::stamp(&frames[0], backing, &palette));
@@ -208,7 +210,7 @@ pub fn assets(painting: &image::RgbImage, cells: &image::RgbaImage, season: Seas
         start,
         painting: epal::encode(&screen, WIDTH, &palette, DITHER),
         sheet: page,
-        sprites: sprites::sprites(&blossoms, &frames, &frost, backing),
+        sprites: sprites::sprites(&blossoms, &frames, &blooms, &frost, backing),
         menu: menu::menu(),
         reference: screen,
         cells: blossoms,
@@ -446,6 +448,9 @@ pub fn constants(seasons: &[Assets]) -> String {
         ("FADE_STEPS", FADE_STEPS),
         ("BUDS", BUDS),
         ("FROST_TILE", sprites::FROST_TILE),
+        ("FROST_PETAL", sprites::FROST_PETAL),
+        ("SQUARE_TILE", sprites::SQUARE_TILE),
+        ("FIRST_BLOOM", sprites::FIRST_BLOOM),
         ("FIRST_PETAL", sprites::FIRST_PETAL),
         ("FIRST_FRAME", sprites::FIRST_FRAME),
         ("FRAMES", sprites::FRAMES),
@@ -513,7 +518,7 @@ pub fn header(assets: &Assets) -> String {
     array(&mut text, "field_blossoms", &field);
     array(&mut text, "next_places", &NEXT.2);
     array(&mut text, "falling_places", &FALLING.1);
-    array(&mut text, "sprite_sheet", &assets.sprites.sheet[..sprites::SHEET_LINE * CELL]);
+    array(&mut text, "sprite_sheet", &assets.sprites.proof);
     array(&mut text, "sprite_palette", &assets.sprites.palette.concat());
     array(&mut text, "palette_bytes", &assets.palette.concat());
     let mut texts = Vec::new();
