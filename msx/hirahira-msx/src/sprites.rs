@@ -2,8 +2,8 @@
 //! petals. A blossom that has come to rest stays a sprite until its cell is drawn ([`crate::field`]).
 //!
 //! **The bloom** has the desktop's times (ADR 0032): the group swells for a moment, then its
-//! blossoms burst one after the other. Each grows and fades, which the V9968 does by itself, and lets
-//! go of its petals. They start with a push to the right and a little upwards, the wind carries them,
+//! blossoms burst one after the other. Each grows and fades, which the V9968 does by itself, drawn on
+//! 32 dots, two sprites side by side, and lets go of its petals. They start with a push to the right and a little upwards, the wind carries them,
 //! gravity makes them fall slowly; they sway and spin, and end small. It is only for the eye: it goes
 //! by frames, and the game knows nothing of it.
 //!
@@ -171,8 +171,8 @@ const fn frame_tile(tile: Tile, frame: u8) -> u8 {
 }
 /// The y of the corner of row 0.
 const FLOOR_Y: i16 = CORNERS[0].1 as i16;
-/// The square of where a blossom will land, the last of its frames.
-const SQUARE: u8 = assets::FRAMES as u8 - 1;
+/// The high bits of the Y of a pattern of 16 × 32 dots, half of a blossom that bursts.
+const TALL: u8 = 1 << 6;
 
 /// A frame of a petal. Apart, and short: the Z80 has registers for little more.
 #[inline(never)]
@@ -485,7 +485,7 @@ impl Sprites {
     #[inline(never)]
     fn put_square(&mut self, tile: Tile, cell: u8) {
         self.put(tile, CORNERS[usize::from(cell)], false);
-        self.list[self.count - 1][7] = frame_tile(tile, SQUARE);
+        self.list[self.count - 1][7] = assets::SQUARE_TILE as u8;
     }
 
     fn slide(&mut self, slid: u8) {
@@ -502,9 +502,11 @@ impl Sprites {
     fn swell(&mut self, elapsed: u16) {
         let mut start = CHARGE * PARTS;
         let now = elapsed * PARTS;
+        // The right halves of the blossoms that burst are after the group.
+        self.count = self.falling + self.group_size;
         for index in 0..self.group_size {
             let sprite = &mut self.list[self.falling + index];
-            let Bloom { x, y, .. } = self.group[index];
+            let Bloom { tile, x, y } = self.group[index];
             let grown = if now < start {
                 (elapsed.min(CHARGE) / 2) as u8
             } else {
@@ -516,7 +518,20 @@ impl Sprites {
                 }
                 // Always clearer: 25%, 50%, 75% of the background.
                 sprite[3] = sprite[3] & 0x0F | (1 + age as u8 / 2) << 6;
-                4 + age as u8
+                let grown = 4 + age as u8;
+                if self.count < MAX && tile != FROST {
+                    let side = CELL as u8 / 2 + grown;
+                    let left = assets::FIRST_BLOOM as u8 + (tile - 1) * 2;
+                    *sprite = [y - 1 - grown, TALL, 2 * side, sprite[3], x - grown, 0, side, left];
+                    let mut right = *sprite;
+                    right[4] = x + CELL as u8 / 2;
+                    right[7] = left + 1;
+                    self.list[self.count] = right;
+                    self.count += 1;
+                    start += self.between;
+                    continue;
+                }
+                grown
             };
             sprite[0] = y - 1 - grown;
             sprite[2] = CELL as u8 + 2 * grown;
@@ -547,7 +562,11 @@ impl Sprites {
             speed_y: -i16::from(high >> 1),
             left: LIFE - (low & BEAT - 1),
             phase: high & 7,
-            tile: assets::FIRST_PETAL as u8 + (tile - 1) * 4,
+            tile: if tile == FROST {
+                assets::FROST_PETAL as u8
+            } else {
+                assets::FIRST_PETAL as u8 + (tile - 1) * 4
+            },
         };
         *sprite = [y, 0, PETAL, assets::FIRST_SET as u8 + tile - 1, x, 0, PETAL, petal.tile];
         self.flying = true;
