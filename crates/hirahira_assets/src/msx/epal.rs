@@ -42,9 +42,9 @@ pub fn inks() -> [Rgb5; 2] {
     [five(INK), five(rgb_of(mix(lab(INK), lab(WOOD), 0.5)))]
 }
 
-/// The border, dark wood: R#7 takes it as one of SCREEN 8's 256 fixed colours, 3-3-2 bits of green,
-/// red and blue, in the emulator. In case the V9968 looks for it in the palette, the entry with
-/// this number is the painting's nearest to it ([`palette`]).
+/// The border, dark wood. For the data book (section 7.5) R#7 is an entry of the extended palette: this
+/// one, the painting's colour nearest to dark wood ([`palette`]). For the emulator it is one of
+/// SCREEN 8's 256 fixed colours, 3-3-2 bits of green, red and blue: dark wood again.
 pub const BORDER: u8 = 0x28;
 /// The same colour in 8 bits.
 pub const BORDER_RGB: [u8; 3] = [73, 36, 0];

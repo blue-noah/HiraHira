@@ -13,7 +13,7 @@
 use hirahira_garden::Sound;
 
 use super::PAINTING_COLOURS;
-use super::epal::{INK_HALF_INDEX, Rgb5};
+use super::epal::{BORDER, INK_HALF_INDEX, Rgb5};
 use super::scene::{EMA, FIELD, HEIGHT, ROD, ROOF, Rect, SILK, WIDTH};
 use super::sheet::Stamp;
 
@@ -81,8 +81,9 @@ pub fn moving(painting: &[u8], stamps: &[Stamp]) -> Vec<(u8, f32)> {
     }
     (INK_HALF_INDEX + 1..=u8::MAX)
         .zip(count.iter().zip(heights).skip(usize::from(INK_HALF_INDEX) + 1))
-        .filter(|&(_, ([still, moving], _))| {
-            *moving > 0 && *moving as f32 >= GARDEN * (still + moving) as f32
+        .filter(|&(index, ([still, moving], _))| {
+            // The screen's border has it too.
+            index != BORDER && *moving > 0 && *moving as f32 >= GARDEN * (still + moving) as f32
         })
         .map(|(index, ([_, moving], height))| (index, height as f32 / (moving * HEIGHT) as f32))
         .collect()

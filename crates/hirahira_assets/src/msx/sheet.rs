@@ -28,8 +28,14 @@ pub fn blossoms(sheet: &image::RgbaImage, side: u32) -> Vec<Cell> {
 /// The cell at (column, row) `place` of the Amiga's sheet, whose cells are `side` pixels wide,
 /// reduced to [`CELL`]: premultiplied linear colours.
 #[must_use]
-#[allow(clippy::cast_precision_loss, reason = "cell sizes")]
 pub fn cell(sheet: &image::RgbaImage, side: u32, place: (u32, u32)) -> Cell {
+    reduced(sheet, side, place, CELL)
+}
+
+/// The same cell on `dots` dots a side.
+#[must_use]
+#[allow(clippy::cast_precision_loss, reason = "cell sizes")]
+pub fn reduced(sheet: &image::RgbaImage, side: u32, place: (u32, u32), dots: usize) -> Cell {
     let pixels: Vec<Linear> = (0..side * side)
         .map(|at| {
             let [r, g, b, a] = sheet.get_pixel(place.0 * side + at % side, place.1 * side + at / side).0;
@@ -38,8 +44,8 @@ pub fn cell(sheet: &image::RgbaImage, side: u32, place: (u32, u32)) -> Cell {
             [r, g, b, alpha]
         })
         .collect();
-    let step = side as f32 / CELL as f32;
-    resample(&pixels, side as usize, (CELL, CELL), Mapping::uniform(step), Filter::Area)
+    let step = side as f32 / dots as f32;
+    resample(&pixels, side as usize, (dots, dots), Mapping::uniform(step), Filter::Area)
 }
 
 /// The colour of a pixel of a cell, in 8 bits: over `backing` by its coverage.
