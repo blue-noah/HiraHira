@@ -448,7 +448,7 @@ impl Screen {
             self.score = game.score();
             let widest = DIGITS as u16 * DIGIT_WIDTH;
             clean((centred(widest), SCORE_Y), (widest, DIGIT_HEIGHT));
-            write_number(self.score, EMA_X + EMA_WIDTH / 2, SCORE_Y);
+            write_number(self.score, dark_digits(), EMA_X + EMA_WIDTH / 2, SCORE_Y);
         } else {
             self.seasons.rest(!self.sprites.any_petals());
         }
@@ -461,9 +461,14 @@ pub fn write_text(text: Text, x: u16, y: u16) {
     vdp::copy((text.x, text.y), (x, y), (text.width, text.height), Copy::Stamp);
 }
 
-/// Writes `number` with its middle at x `middle`.
+/// The digits of the sheet of the season, for the ema: their x and row in the VRAM.
+fn dark_digits() -> (u16, u16) {
+    (DIGITS_X, seasons::row() + SHEET + DIGITS_ROW)
+}
+
+/// Writes `number` in `font`, the digits' x and row in the VRAM, with its middle at x `middle`.
 #[inline(never)]
-pub fn write_number(mut number: u32, middle: u16, y: u16) {
+pub fn write_number(mut number: u32, font: (u16, u16), middle: u16, y: u16) {
     let mut digits = [0; DIGITS];
     let mut first = DIGITS - 1;
     // By subtractions: a division of 32 bits is a call on the Z80, and there would be two a digit.
@@ -478,7 +483,7 @@ pub fn write_number(mut number: u32, middle: u16, y: u16) {
     }
     let mut x = middle - (DIGITS - first) as u16 * DIGIT_WIDTH / 2;
     for &digit in &digits[first..] {
-        stamp((DIGITS_X + digit * DIGIT_WIDTH, DIGITS_ROW), (x, y), (DIGIT_WIDTH, DIGIT_HEIGHT));
+        vdp::copy((font.0 + digit * DIGIT_WIDTH, font.1), (x, y), (DIGIT_WIDTH, DIGIT_HEIGHT), Copy::Stamp);
         x += DIGIT_WIDTH;
     }
 }

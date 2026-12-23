@@ -199,11 +199,7 @@ pub fn assets(painting: &image::RgbImage, cells: &image::RgbaImage, season: Seas
     for (place, frames) in frames.iter().enumerate() {
         put(&mut page, (BUDS + place) * CELL, 0, &sheet::stamp(&frames[0], backing, &palette));
     }
-    for digit in 0..10 {
-        let stamp = sheet::text(&digit.to_string(), DIGIT_EM);
-        let x = DIGITS_AT.0 + digit * DIGIT.0 + DIGIT.0.saturating_sub(stamp.width) / 2;
-        put(&mut page, x, DIGITS_AT.1 + DIGIT.1.saturating_sub(stamp.height), &stamp);
-    }
+    put(&mut page, DIGITS_AT.0, DIGITS_AT.1, &sheet::digits(|stamp| stamp));
     let start = sheet::text(START.0, START.1);
     put(&mut page, START_AT.0, START_AT.1, &start);
     Assets {
@@ -295,11 +291,11 @@ pub fn quality(assets: &Assets) -> String {
     let all = epal::palette(&assets.colours, 256);
     let screens = [
         (
-            format!("{} colours + inks", PAINTING_COLOURS - 3),
+            format!("{} colours + inks", PAINTING_COLOURS - epal::FIRST_COLOUR),
             epal::decode_image(&assets.painting, &assets.palette),
         ),
         (
-            "253 colours + inks".to_owned(),
+            "251 colours + inks".to_owned(),
             epal::decode_image(&epal::encode(reference, WIDTH, &all, DITHER), &all),
         ),
     ];

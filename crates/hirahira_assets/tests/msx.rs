@@ -117,7 +117,7 @@ fn the_msx_command_writes_the_data_banks_the_header_the_expected_screen_and_the_
     let expected = image::open(root.join("build/expected.png")).unwrap();
     assert_eq!((expected.width(), expected.height()), (256, 212));
     let quality = std::fs::read_to_string(root.join("build/quality.txt")).unwrap();
-    for line in ["141 colours + inks", "253 colours + inks", "blossoms, up close", "winter"] {
+    for line in ["139 colours + inks", "251 colours + inks", "blossoms, up close", "winter"] {
         assert!(quality.contains(line), "{quality}");
     }
     std::fs::remove_dir_all(root).unwrap();

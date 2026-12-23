@@ -1,6 +1,6 @@
 //! The menu before the game, the question before leaving it, and the best scores of the session.
 //!
-//! They are written on the washi paper of the field, which is empty then, with a blossom beside the
+//! They are written in light ink on the veil of the field, which is empty then, with a blossom beside the
 //! chosen row: the falling pair's sprite. Up and down move it, the space bar, Return or the first
 //! button of the joystick choose, Esc or the second button go back.
 
@@ -104,7 +104,7 @@ impl Menu {
             if score == 0 {
                 break;
             }
-            write_number(score, MIDDLE, y);
+            write_number(score, (assets::LIGHT_DIGITS.x, assets::LIGHT_DIGITS.y), MIDDLE, y);
             y += SCORE_ROW;
         }
         note(marks::SCORES);
