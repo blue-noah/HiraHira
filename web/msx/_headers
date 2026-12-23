@@ -1,0 +1,17 @@
+# Cloudflare Pages headers of the MSX site (ADR 0015, plan docs/plans/site.md, section 6).
+# The pages and the ROM keep their address from one build to the next: they are
+# revalidated on every visit, and cost a 304 response when they have not changed.
+/
+  Cache-Control: no-cache
+/index.html
+  Cache-Control: no-cache
+/404.html
+  Cache-Control: no-cache
+/rom/*
+  Cache-Control: no-cache
+# The font and the captures: the pages link them with a fingerprint of their content in the address
+# (?v=…), written by scripts/site.sh, so a new version has a new address.
+/fonts/*
+  Cache-Control: public, max-age=31536000, immutable
+/img/*
+  Cache-Control: public, max-age=31536000, immutable

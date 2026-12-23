@@ -1,0 +1,12 @@
+{# The ROM's checksum is in data/downloads.json, written by scripts/site.sh when it is given the ROM: what is published has it, the page built without points to SHA256SUMS. #}
+{%- set built = load_data(path="data/downloads.json") %}        <article class="disk rise">
+          <h3>The cartridge</h3>
+          <p>The whole game: the four seasons, their music and their effects.</p>
+          <dl>
+            <div><dt>File</dt><dd><code>hirahira.rom</code></dd></div>
+            <div><dt>Mapper</dt><dd>ASCII16</dd></div>
+            <div><dt>Size</dt><dd>524 288 bytes (512 KiB)</dd></div>
+            <div><dt>SHA-256</dt><dd>{% if built["hirahira.rom"] %}<code class="sum">{{ built["hirahira.rom"] }}</code>{% else %}in <a href="/rom/SHA256SUMS">SHA256SUMS</a>{% endif %}</dd></div>
+          </dl>
+          <p><a class="button small" href="/rom/hirahira.rom" download>Download hirahira.rom</a></p>
+        </article>

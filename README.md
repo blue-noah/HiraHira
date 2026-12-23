@@ -49,15 +49,16 @@ cargo deny check
 cargo run --release -p hirahira_assets -- assets/art assets/build   # regenerates the backgrounds for macOS
 ./scripts/build-web-backgrounds.sh            # regenerates the backgrounds for the browser (needs magick)
 uv run scripts/glyphs.py                      # regenerates the menu letters from EB Garamond (ADR 0021)
-make site                                     # needs Zola: rewrites the website's pages and blossom pictures in web/site, and the Amiga site in web/amiga
-make site-check                               # fails if web/site or web/amiga is not what Zola writes, as in CI
-npm ci --prefix web/smoke && node web/smoke/smoke.mjs   # the smoke test of both websites in Chromium
+make site                                     # needs Zola: rewrites the website's pages and blossom pictures in web/site, and the Amiga and MSX sites in web/amiga and web/msx
+make site-check                               # fails if web/site, web/amiga or web/msx is not what Zola writes, as in CI
+npm ci --prefix web/smoke && node web/smoke/smoke.mjs   # the smoke test of the three websites in Chromium
 node --test web/smoke/pages.test.mjs           # the checks of the pages that need no browser
 node --test web/stats/client.test.mjs web/stats/endpoint.test.mjs   # the statistics' script and endpoint (ADR 0034)
 scripts/stats-query.sh days                   # the anonymous statistics: days, minutes, gpus, platforms or SQL (token in the environment)
 ./scripts/site-fonts.sh                       # the website's EB Garamond subset (needs uv)
 ./scripts/site-images.sh                      # the website's season captures, social picture and pond, from the game (needs magick and the GPU)
 ./scripts/amiga-site-images.sh                # the Amiga site's captures, from the game in Copperline (needs magick)
+./scripts/msx-site-images.sh                  # the MSX site's captures, from the game in openMSX (needs magick)
 scripts/build-amiga-site.sh amiga/build <Copperline checkout>   # the Amiga site to publish, with the disks and the player
 ```
 

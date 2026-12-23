@@ -1,0 +1,85 @@
+# The MSX site's words (plan docs/plans/site.md, section 6). The keys of the controls come from
+# game.json; the facts are those of docs/plans/msx-port.md.
+
+[[points]]
+title = "256 colours of its own"
+text = "On SCREEN 8 the V9968 has a palette of 256 colours out of 32&#8239;768, where the MSX2 had them fixed. Each season brings its own, chosen for its painting."
+
+[[points]]
+title = "Sprites with 15 colours"
+text = "The falling pair and the petals are sprites of the V9968's new mode, with a colour of their own in every dot and 16 on a line."
+
+[[points]]
+title = "A garden that lives"
+text = "The pair sways as it drifts, a bloom sends its petals flying, the light breathes over the painting, and one season fades into the next through a mist."
+
+[[points]]
+title = "FM music"
+text = "Each season has its music on MSX-MUSIC, with an instrument made for the chords, and the effects on the PSG. Without MSX-MUSIC, the PSG plays it all."
+
+[[points]]
+title = "50 and 60 Hz"
+text = "The game keeps the same pace on both, on the MSX's own Z80 at 3.58 MHz."
+
+[[points]]
+title = "Rust on a Z80"
+text = "The game is written in Rust, with assembler only for the hottest loops, and it plays the reference game exactly as the desktop does."
+
+[[needs]]
+what = "Computer"
+text = "An MSX2+ with the V9968, HRA!'s extended successor of the V9958: built in, or on a cartridge as a second video chip. On any other MSX the game shows a message and stops."
+
+[[needs]]
+what = "Cartridge"
+text = "A flash cartridge or an emulator that takes ASCII16 MegaROMs of 512 KB."
+
+[[needs]]
+what = "Sound"
+text = "MSX-MUSIC (OPLL) for the FM music, which nearly every MSX2+ has. The PSG is enough to play."
+
+[[needs]]
+what = "Controls"
+text = "The keyboard, or a joystick with two buttons in port 1."
+
+[[needs]]
+what = "Saving"
+text = "None: the ten best scores last until the MSX is switched off."
+
+[[controls]]
+action = "Move left / right"
+actions = ["move"]
+joystick = "Left / right"
+
+[[controls]]
+action = "Rotate clockwise"
+actions = ["rotate_clockwise"]
+joystick = "First button"
+
+[[controls]]
+action = "Rotate anticlockwise"
+actions = ["rotate_counter_clockwise"]
+joystick = "Second button"
+
+[[controls]]
+action = "Drop faster"
+actions = ["soft_drop"]
+joystick = "Down"
+
+[[controls]]
+action = "Leave the game, after a question: Y to leave, N or Esc to stay"
+actions = ["open_menu"]
+
+[[controls]]
+action = "In the menu, choose a row"
+actions = ["choose_row"]
+joystick = "Up / down"
+
+[[controls]]
+action = "In the menu, take it: Play, Scores or the sound, on or off"
+actions = ["confirm"]
+joystick = "First button"
+
+[[controls]]
+action = "Back from the scores to the menu"
+actions = ["back"]
+joystick = "Second button"

@@ -1,0 +1,3 @@
++++
+template = "msx/index.html"
++++

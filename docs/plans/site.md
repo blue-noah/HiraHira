@@ -9,6 +9,7 @@ The website is the landing page `/` and the game page `/play`, published at <htt
 - The platform does the work instead of JavaScript: popovers, view transitions, scroll-driven animations, container queries.
 - A smoke test in real Chromium runs in CI on every change to the site; a check fails CI when the committed pages differ from what Zola writes.
 - The Amiga 1200 version has a site of its own, <https://amiga.hirahira.keepcalm.fun>, assembled in the same way and held to the same floor, with the two disks and a player in the browser (section 5).
+- The MSX2++ version has its own too, <https://msx.hirahira.keepcalm.fun>, with the ROM (section 6).
 
 ## 1. Pages
 
@@ -112,15 +113,15 @@ Measured with Lighthouse, mobile preset (simulated Moto G Power, slow 4G, 4× CP
 ## 3. How it is built
 
 - **The game's data.** `hirahira-assets site` (`crates/hirahira_assets/src/site.rs`) writes `site/data/game.json`: the rules, the seasons with their months and blossoms, the menu, the title screen's choices, the keys of every platform from `hirahira_controls`, the table the games read, and the statistics' lists. It also draws the blossoms' SVGs.
-- **Zola.** The project is in `site/`: the site's own words in `data/*.toml`, keyed by the game's names, the pages in `templates`, the stylesheets in `styles`, the Amiga site's in their `amiga` folders. `make site` (`scripts/site.sh write`) writes the pages into `web/site` and `web/amiga`, where they are committed; `make site-check` says which are out of date. The address of every linked file carries the fingerprint of its content. A blossom without its note, a note without its blossom and a menu's row without its words stop the build.
+- **Zola.** The project is in `site/`: the site's own words in `data/*.toml`, keyed by the game's names, the pages in `templates`, the stylesheets in `styles`, the Amiga site's in their `amiga` folders. `make site` (`scripts/site.sh write`) writes the pages into `web/site`, `web/amiga` and `web/msx`, where they are committed; `make site-check` says which are out of date. The address of every linked file carries the fingerprint of its content. A blossom without its note, a note without its blossom and a menu's row without its words stop the build.
 - **Blossom images.** Each blossom is drawn from its rig: every element is the shape's Bézier outline, placed with the same pose the renderer gives the open flower at rest, and filled with the three-colour gradient of the shader (base, body at 45%, tip) and its darker rim, under the season's light. The brush texture of the shader is not reproduced: an SVG filter for it would cost more to paint than the images weigh.
 - **Fonts.** EB Garamond Regular, the game's font (ADR 0021), subset to Latin with the macron vowels of the romanised names, as WOFF2, by `scripts/site-fonts.sh` with `pyftsubset` run through `uvx`. Headings only: the body text stays in the system sans-serif, so one weight is enough and nothing is synthesised.
 - **Platform features.** Cross-document view transitions declared inline in each page's `<head>`; native `popover` with `popovertarget` for the phone menu and the blossom cards; `animation-timeline: view()` under `prefers-reduced-motion: no-preference`; `@layer`, nesting, container queries, `text-wrap: balance` and `pretty`. Each is a progressive enhancement: without it the page still works and shows everything.
-- **Smoke test.** `web/smoke/smoke.mjs`, with Playwright pinned in `web/smoke/package-lock.json`, serves `web/site` and `web/amiga` the way Cloudflare Pages does (pretty URLs, `404.html` with status 404) and checks the pages in Chromium.
+- **Smoke test.** `web/smoke/smoke.mjs`, with Playwright pinned in `web/smoke/package-lock.json`, serves `web/site`, `web/amiga` and `web/msx` the way Cloudflare Pages does (pretty URLs, `404.html` with status 404) and checks the pages in Chromium.
 
 ### 3.1 The move to Zola
 
-Decided on 21 December 2026 and done on 23 December (issue #98). Before, a Rust program, `hirahira_site`, filled the templates. Zola first assembled the same pages beside it, and a comparison in CI proved them identical, for both sites, but for the fingerprints in the addresses; then the program was removed. Its checks of the pages and of the site's words are now in `web/smoke/pages.test.mjs`, which needs only Node. The MSX site (issue #110) starts here.
+Decided on 21 December 2026 and done on 23 December (issue #98). Before, a Rust program, `hirahira_site`, filled the templates. Zola first assembled the same pages beside it, and a comparison in CI proved them identical, for both sites, but for the fingerprints in the addresses; then the program was removed. Its checks of the pages and of the site's words are now in `web/smoke/pages.test.mjs`, which needs only Node. The MSX site (section 6) started here.
 
 ## 4. Out of scope
 
@@ -154,3 +155,18 @@ The Amiga 1200 version (ADR 0024) is presented at <https://amiga.hirahira.keepca
 The choice is Copperline's kit: the emulator of every test of the Amiga game, one self-contained file that needs no server configuration, built in CI from the tagged release the `amiga` job already installs (1.4.0, commit `730b0d0`), with the AROS ROM and both disks inside. The page `/play` frames it, so that the site's header, the controls and the notices stay around it; the frame is the kit's own page, so the emulator stays a separate program, as ADR 0024 requires, and the CI checks it with Copperline's `tools/check-web-kit.mjs`.
 
 **The domain.** The deploy creates the project on its first run, like `hirahira`, and then runs `scripts/cloudflare-pages-domain.sh`, which attaches `amiga.hirahira.keepcalm.fun` to the project and adds its proxied CNAME to `hirahira-amiga.pages.dev`, once. Without the permissions (Pages edit, Zone read, DNS edit), it emits a warning with the step to do by hand and the deploy stays green.
+
+## 6. The MSX site
+
+The MSX2++ version (ADR 0038) is presented at <https://msx.hirahira.keepcalm.fun>, on a Cloudflare Pages project of its own, `hirahira-msx` (issue #110). The three sites link to one another.
+
+| Page | Path | Purpose | Indexed |
+| --- | --- | --- | --- |
+| Landing | `/` | what the MSX version is, captures of the four seasons, what it needs, the controls, the ROM with its size and SHA-256, how to run it in the openMSX that emulates the V9968 and on a real MSX | yes |
+| Not found | any other path | the screen of MSX BASIC, "File not found", served with status 404 | no (`noindex`) |
+
+- **The pages** are in `site/templates/msx`, the words in `site/data/msx.toml`. The stylesheets `port.css` and `port-landing.css` are shared with the Amiga site.
+- **The captures** are real: `scripts/msx-site-images.sh` plays the reference game in openMSX and keeps each season at its fullest, every dot doubled, without loss.
+- **The ROM is that of the commit published.** The CI's `msx-site` job builds it, and `scripts/build-msx-site.sh` writes the site to publish in `web/msx-dist`, with `rom/SHA256SUMS` and the page with that checksum. The `msx` job plays the reference game with a ROM built from the same source; `deploy` publishes only after a green run.
+- **No player yet.** The page explains how to run the ROM. A player in the browser waits for an emulator of the V9968 for the web (issue #95).
+- **Not tried on hardware.** The page says so.

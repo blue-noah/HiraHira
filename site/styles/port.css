@@ -1,4 +1,4 @@
-/* The Amiga site: what its pages share on top of the main site's stylesheet. */
+/* The sites of the game on older machines: what their pages share on top of the main site's stylesheet. */
 @layer base {
   code, pre { font: 0.9em/1.5 ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
   code { overflow-wrap: anywhere; }

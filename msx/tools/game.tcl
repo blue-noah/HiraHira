@@ -4,6 +4,8 @@
 # - reference: the core's reference game through the ROM's own controls, after "Play" in the menu
 #   with the space bar. The script gives the ROM the seed and, at every tick, the buttons (amiga/rust-core); after the last tick the score, the
 #   pairs, the seasons and the field must be the Mac's, and every cell on the screen be drawn right;
+# - captures: the same game up to the fourth season, for the site's pictures (scripts/msx-site-images.sh):
+#   build/shots/game-<season>.png, 0 to 3 from spring, each with the most blossoms its field had;
 # - keys: a person's start, with the keys of openMSX's keyboard: the pair must move;
 # - menu: a game, the question answered "No" and then "Yes", the sound off and on, the scores and
 #   back, a game until there is a score, and the scores again, with the keyboard, also with keys
@@ -123,6 +125,7 @@ debug set_bp [symbol _mark] {} {
                     incr ::cells_wrong [wrong_cells]
                 }
             }
+            if {$::run eq "captures" && $::state eq "playing" && $idle && ![peek [symbol _UNDRAWN]]} capture
             # Between two frames the field must be whole, once the command engine has ended.
             if {$::look && $idle} { lappend ::field_wrong [wrong_cells] }
         }
@@ -141,7 +144,7 @@ debug set_bp [symbol _mark] {} {
         238 { set ::state PANIC; after time 0.1 finish }
     }
 }
-if {$run eq "reference"} {
+if {$run in {reference captures}} {
     debug set_bp [symbol _pressed] {} {
         # The game may play a tick more in its last frame: no buttons then.
         if {$::ticks < 20000} { reg A [next_buttons] } else { reg A 0 }
@@ -165,6 +168,19 @@ proc field {} {
     set rows {}
     for {set at 66} {$at >= 0} {incr at -6} { lappend rows {*}[lrange $shown $at [expr {$at + 5}]] }
     return $rows
+}
+
+# A picture of the season at its fullest, a moment after the pair that filled it has landed.
+set ::fullest {-1 0}
+proc capture {} {
+    set season [lindex [stored] 2]
+    set full [llength [lsearch -all -not -integer [field] 0]]
+    if {$season > 3} { set ::state done; after realtime 1 exit; return }
+    if {$season != [lindex $::fullest 0]} { set ::fullest [list $season 0] }
+    if {$full > [lindex $::fullest 1]} {
+        set ::fullest [list $season $full]
+        after time 0.3 [list screenshot -raw build/shots/game-$season.png]
+    }
 }
 
 # How many of the field's cells differ on the screen from the painting with their blossom on it.

@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>File not found · HiraHira for the MSX2++</title>
+  <meta name="description" content="This page is not here: MSX BASIC cannot find its file.">
+  <meta name="robots" content="noindex, follow">
+  <meta name="theme-color" content="#f4efe6">
+  <link rel="icon" href="/favicon.ico" sizes="32x32">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+{% include "view-transition.html" %}
+  <style>
+{{ <styles names={["tokens", "site", "port", "msx/404"]}/> }}
+  </style>
+</head>
+<body>
+
+{% include "msx/header.html" %}
+
+<main id="main" tabindex="-1">
+  <section class="lost">
+    <div class="wrap">
+      <div class="basic" role="img" aria-label="The MSX BASIC screen: the page asked for is not found.">
+        <p>MSX BASIC version 3.0<br>Ok<br>run"thispage<br>File not found<br>Ok<br><span class="cursor">&nbsp;</span></p>
+      </div>
+      <div>
+        <h1>File not found</h1>
+        <p class="lead">The page you were looking for is not here. No need to type its name again: the way home is below.</p>
+        <p class="ways">
+          <a class="button" href="/">Back to the MSX version</a>
+          <a class="quiet" href="https://hirahira.keepcalm.fun/">Or the main site</a>
+        </p>
+      </div>
+    </div>
+  </section>
+</main>
+
+{% include "msx/footer.html" %}
+
+</body>
+</html>

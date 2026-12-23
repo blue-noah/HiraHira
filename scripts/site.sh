@@ -1,13 +1,15 @@
 #!/usr/bin/env zsh
 # The websites' pages, assembled by Zola (plan docs/plans/site.md) from the project in site/, the
-# game's data and the images of web/site and web/amiga.
+# game's data and the images of web/site, web/amiga and web/msx.
 #
-#   site.sh write                    writes the pages, stats.js and the blossoms' pictures in web/site
-#                                    and web/amiga, and the game's data in site/data/game.json
+#   site.sh write                    writes the pages, stats.js and the blossoms' pictures in web/site,
+#                                    web/amiga and web/msx, and the game's data in site/data/game.json
 #   site.sh check                    changes nothing, and says which of those files differ from what
 #                                    it would write; exits with 1 if any does
 #   site.sh amiga <folder> <disks>   writes the Amiga site's pages in <folder>, with the checksums of
 #                                    the two disks in <disks>, from their SHA256SUMS
+#   site.sh msx <folder> <rom>       writes the MSX site's pages in <folder>, with the checksum of the
+#                                    ROM in <rom>, from its SHA256SUMS
 #
 # It needs Zola 0.23 (`brew install zola`).
 set -euo pipefail
@@ -20,21 +22,24 @@ trap '\rm -rf -- "$work"' EXIT
 # The first 12 digits of the SHA-256 of the standard input.
 fingerprint() { shasum -a 256 | cut -c1-12 }
 
-# The checksums of the disks in folder $1, or none: SHA256SUMS as sha256sum writes it.
-disks() {
-  local sum name disk
+# The checksums of what folder $1 has to download, or none: SHA256SUMS as sha256sum writes it. The
+# other arguments are the files that must be there, each with its size.
+downloads() {
+  local sum name entries=()
   local -A sums
   if [[ -z ${1:-} ]]; then
-    print '{}' > $site/data/disks.json
+    print '{}' > $site/data/downloads.json
     return
   fi
   while read -r sum name; do sums[$name]=$sum; done < $1/SHA256SUMS
-  for disk in hirahira.adf hirahira-extra.adf; do
-    [[ ${sums[$disk]:-} =~ '^[0-9a-f]{64}$' ]] || { print -u2 "no checksum of $disk in $1"; return 1 }
-    [[ $(wc -c < $1/$disk) -eq 901120 ]] || { print -u2 "$disk is not an 880 KiB disk"; return 1 }
+  local folder=$1 size
+  shift
+  for name size in $@; do
+    [[ ${sums[$name]:-} =~ '^[0-9a-f]{64}$' ]] || { print -u2 "no checksum of $name in $folder"; return 1 }
+    [[ $(wc -c < $folder/$name) -eq $size ]] || { print -u2 "$name is not of $size bytes"; return 1 }
+    entries+="\"$name\": \"$sums[$name]\""
   done
-  print "{\"hirahira.adf\": \"$sums[hirahira.adf]\", \"hirahira-extra.adf\": \"$sums[hirahira-extra.adf]\"}" \
-    > $site/data/disks.json
+  print "{${(j:, :)entries}}" > $site/data/downloads.json
 }
 
 # The fingerprints of the files the pages link to: they go in the addresses, so that the files can be
@@ -42,19 +47,19 @@ disks() {
 fingerprints() {
   local file name
   print '{'
-  for file in $root/web/site/fonts/*.woff2 $root/web/(site|amiga)/img/*.(webp|jpg) $work/game/flowers/*.svg; do
-    name=${file#$root/web/(site|amiga)/}
+  for file in $root/web/site/fonts/*.woff2 $root/web/(site|amiga|msx)/img/*.(webp|jpg) $work/game/flowers/*.svg; do
+    name=${file#$root/web/(site|amiga|msx)/}
     print "  \"${name/#$work\/game/img}\": \"$(fingerprint < $file)\","
   done
   print '  "stats.js": "STATS"'
   print '}'
 }
 
-# Builds the files to publish in $work/site and $work/amiga, with the disks of folder $1 if given.
+# Builds the files to publish in $work/site, $work/amiga and $work/msx, with the downloads given.
 # Cloudflare Pages serves play.html at /play.
 build() {
   local pages=$work/pages stats
-  disks ${1:-}
+  downloads $@
   cargo run -q --locked --manifest-path $root/Cargo.toml -p hirahira_assets -- site $work/game
   \cp -f $work/game/game.json $site/data/game.json
   fingerprints > $site/data/fingerprints.json
@@ -72,14 +77,17 @@ build() {
   put amiga/play $work/amiga/play.html
   put amiga/not-found $work/amiga/404.html
   put stats $work/amiga/stats.js
-  mkdir -p $work/amiga/fonts
+  put msx $work/msx/index.html
+  put msx/not-found $work/msx/404.html
+  mkdir -p $work/amiga/fonts $work/msx/fonts
   \cp -f $root/web/site/fonts/*.woff2 $work/amiga/fonts/
+  \cp -f $root/web/site/fonts/*.woff2 $work/msx/fonts/
 }
 
 write() {
   build
   \rm -rf -- $root/web/site/img/flowers
-  \cp -Rf $work/site $work/amiga $root/web/
+  \cp -Rf $work/site $work/amiga $work/msx $root/web/
 }
 
 check() {
@@ -95,7 +103,7 @@ check() {
     out_of_date=1
   }
   differ $site/data/game.json $work/new.json
-  for file in $work/(site|amiga)/**/*(.); do differ $root/web/${file#$work/} $file; done
+  for file in $work/(site|amiga|msx)/**/*(.); do differ $root/web/${file#$work/} $file; done
   for file in $root/web/site/img/flowers/*(.); do
     [[ -e $work/site/img/flowers/${file:t} ]] || { print -u2 "${file#$root/}: no blossom uses it"; out_of_date=1 }
   done
@@ -107,8 +115,13 @@ case ${1:-} in
   check) check || { print -u2 "run  make site"; exit 1 } ;;
   amiga)
     out=${2:?the folder of the site}
-    build ${3:?the folder of the disks}
+    build ${3:?the folder of the disks} hirahira.adf 901120 hirahira-extra.adf 901120
     \cp -Rf $work/amiga/. $out/
     ;;
-  *) print -u2 "usage: site.sh write | check | amiga <folder> <disks>"; exit 1 ;;
+  msx)
+    out=${2:?the folder of the site}
+    build ${3:?the folder of the ROM} hirahira.rom 524288
+    \cp -Rf $work/msx/. $out/
+    ;;
+  *) print -u2 "usage: site.sh write | check | amiga <folder> <disks> | msx <folder> <rom>"; exit 1 ;;
 esac
