@@ -1,0 +1,15 @@
+{# A blossom without its note stops the build by itself; a note without its blossom is stopped here. -#}
+{% if flowers | length != per_season * season_count or seasons | length != season_count -%}
+{{ throw(message="data/flowers.toml or data/seasons.toml has a note that game.json does not know") }}
+{% endif -%}
+{% for season in game.seasons %}{% set note = seasons[season.slug] %}      <div class="season" style="--tone: var(--color-season-{{ season.slug }})">
+        <div class="season-head">
+          <h3>{{ season.name }}</h3><span class="jp" lang="ja">{{ note.kanji }}</span>
+          <p>{{ note.span }}</p>
+        </div>
+        <ul class="blossoms">
+{% for flower in season.flowers %}{{ <blossom flower={flower} about={flowers[flower.slug]}/> }}
+{% endfor %}        </ul>
+      </div>{% if not loop.last %}
+
+{% endif %}{% endfor %}

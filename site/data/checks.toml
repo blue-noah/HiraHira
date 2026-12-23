@@ -1,0 +1,82 @@
+# What the browser must have for the game, in the order the status page shows it: the first one
+# missing explains the rest. Every id has its probe in the script of templates/status.html.
+
+[[checks]]
+id = "secure-context"
+name = "Secure connection"
+need = "Game"
+word = "required"
+why = "WebGPU only works on pages served over HTTPS, or from this computer."
+fix = 'Open the game from its own secure address: <a href="https://hirahira.keepcalm.fun/play">play HiraHira</a>.'
+
+[[checks]]
+id = "webassembly"
+name = "WebAssembly"
+need = "Game"
+word = "required"
+why = "The game is written in Rust and runs in the browser as WebAssembly."
+fix = "Every current browser has it: update yours, and check that no security setting or policy turns it off."
+
+[[checks]]
+id = "webgpu"
+name = "WebGPU"
+need = "Game"
+word = "required"
+why = "Every blossom, petal and koi is drawn on the graphics card with WebGPU."
+fix = "Use Chrome or Edge, Safari 26 or later on Mac, or Firefox where WebGPU is turned on. On iPhone and iPad every browser uses Safari's engine: update to iOS or iPadOS 26 and play in Safari. In Chrome on Linux it may still need the <code>chrome://flags/#enable-unsafe-webgpu</code> flag."
+
+[[checks]]
+id = "adapter"
+name = "Graphics adapter"
+need = "Game"
+word = "required"
+why = "WebGPU has to find a graphics card, or a software stand-in, to draw on."
+fix = "Turn on hardware acceleration in the browser's settings and update the graphics drivers. In Chrome, <code>chrome://gpu</code> tells why WebGPU is off."
+
+[[checks]]
+id = "device"
+name = "Graphics device"
+need = "Game"
+word = "required"
+why = "The game asks for no optional feature and only the limits every WebGPU device guarantees."
+fix = "Close other tabs or apps that use the graphics card, then reload; if it persists, restart the browser."
+
+[[checks]]
+id = "image-bitmap"
+name = "Image decoding in the background"
+need = "Game"
+word = "required"
+why = "The painted gardens arrive after the game starts and the browser decodes them with <code>createImageBitmap</code>."
+fix = "Update your browser."
+
+[[checks]]
+id = "audio"
+name = "Web Audio"
+need = "Part"
+word = "recommended"
+why = "The music, the effects and the ambience are synthesised by the game and played through Web Audio."
+fix = "Without it the game plays in silence. Update your browser, or allow sound for this site."
+
+[[checks]]
+id = "storage"
+name = "Local storage"
+need = "Part"
+word = "recommended"
+why = "Your choices in the menu are saved in the page's local storage and come back next time."
+fix = "Without it your choices last until the page closes. Allow this site to store data, or leave private browsing."
+
+[[checks]]
+id = "audio-worklet"
+name = "AudioWorklet"
+need = "No"
+word = "not used"
+why = "The game's sound uses plain Web Audio buffers, so it does not need AudioWorklet."
+fix = "Nothing to do."
+
+[[checks]]
+id = "gamepad"
+name = "Gamepad"
+need = "No"
+word = "not used"
+why = "HiraHira plays with the keyboard, the mouse or a touch screen; it does not read gamepads yet."
+fix = "Nothing to do."

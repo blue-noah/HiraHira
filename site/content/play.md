@@ -1,0 +1,3 @@
++++
+template = "play.html"
++++

@@ -8,7 +8,7 @@ use std::fmt::Write as _;
 
 use hirahira_garden::{Fill, Outline, Palette, Rgb, Rig, Segment, Shape};
 
-use crate::text::decimal;
+use super::decimal;
 
 /// Half the side of the square the flower is drawn in, in flower units: a petal of length 1
 /// reaches the edge of the flower, and some parts reach a little further.

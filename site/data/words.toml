@@ -1,0 +1,6 @@
+# What each choice of the title pond does, keyed by the game's choices.
+[choices]
+play = "starts the game"
+settings = "unrolls the menu in front of the pond"
+scores = "unrolls the best seasons, one table for each number of blossoms"
+quit = "asks before leaving"

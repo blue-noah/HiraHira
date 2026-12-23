@@ -562,6 +562,9 @@ name = "hirahira_assets"
 version = "0.1.0"
 dependencies = [
  "hirahira_audio",
+ "hirahira_controls",
+ "hirahira_core",
+ "hirahira_game",
  "hirahira_garden",
  "image",
  "skrifa",
@@ -616,6 +619,7 @@ dependencies = [
 name = "hirahira_site"
 version = "0.1.0"
 dependencies = [
+ "hirahira_assets",
  "hirahira_controls",
  "hirahira_core",
  "hirahira_game",

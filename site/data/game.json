@@ -1,0 +1,307 @@
+{
+  "version": "0.1.0",
+  "rules": {
+    "columns": 6,
+    "rows": 12,
+    "group": 4,
+    "frost_every": 15,
+    "chains_per_season": 10,
+    "points": 10,
+    "fewest_blossoms": 2,
+    "most_blossoms": 6
+  },
+  "arenas": 1,
+  "families": ["yellow", "blue", "crimson", "white", "pink", "violet"],
+  "seasons": [
+    {
+      "name": "Spring",
+      "slug": "spring",
+      "flowers": [
+        {
+          "name": "rengyō",
+          "slug": "rengyo",
+          "common": "forsythia",
+          "species": [["italic", "Forsythia suspensa"]]
+        },
+        {
+          "name": "nemofira",
+          "slug": "nemofira",
+          "common": "nemophila",
+          "species": [["italic", "Nemophila menziesii"]]
+        },
+        {
+          "name": "botan",
+          "slug": "botan",
+          "common": "tree peony",
+          "species": [["italic", "Paeonia"], ["plain", "×"], ["italic", "suffruticosa"]]
+        },
+        {
+          "name": "asebi",
+          "slug": "asebi",
+          "common": "Japanese andromeda",
+          "species": [["italic", "Pieris japonica"]]
+        },
+        {
+          "name": "sakura",
+          "slug": "sakura",
+          "common": "Somei-yoshino cherry",
+          "species": [["italic", "Prunus"], ["plain", "×"], ["italic", "yedoensis"], ["plain", "‘Somei-yoshino’"]]
+        },
+        {
+          "name": "fuji",
+          "slug": "fuji",
+          "common": "wisteria",
+          "species": [["italic", "Wisteria floribunda"]]
+        }
+      ]
+    },
+    {
+      "name": "Summer",
+      "slug": "summer",
+      "flowers": [
+        {
+          "name": "himawari",
+          "slug": "himawari",
+          "common": "sunflower",
+          "species": [["italic", "Helianthus annuus"]]
+        },
+        {
+          "name": "ajisai",
+          "slug": "ajisai",
+          "common": "hydrangea",
+          "species": [["italic", "Hydrangea macrophylla"]]
+        },
+        {
+          "name": "sarusuberi",
+          "slug": "sarusuberi",
+          "common": "crape myrtle",
+          "species": [["italic", "Lagerstroemia indica"]]
+        },
+        {
+          "name": "kuchinashi",
+          "slug": "kuchinashi",
+          "common": "gardenia",
+          "species": [["italic", "Gardenia jasminoides"]]
+        },
+        {
+          "name": "hasu",
+          "slug": "hasu",
+          "common": "lotus",
+          "species": [["italic", "Nelumbo nucifera"]]
+        },
+        {
+          "name": "hanashōbu",
+          "slug": "hanashobu",
+          "common": "Japanese iris",
+          "species": [["italic", "Iris ensata"]]
+        }
+      ]
+    },
+    {
+      "name": "Autumn",
+      "slug": "autumn",
+      "flowers": [
+        {
+          "name": "kiku",
+          "slug": "kiku",
+          "common": "chrysanthemum",
+          "species": [["italic", "Chrysanthemum"], ["plain", "×"], ["italic", "morifolium"]]
+        },
+        {
+          "name": "rindō",
+          "slug": "rindo",
+          "common": "gentian",
+          "species": [["italic", "Gentiana scabra"], ["plain", "var."], ["italic", "buergeri"]]
+        },
+        {
+          "name": "higanbana",
+          "slug": "higanbana",
+          "common": "red spider lily",
+          "species": [["italic", "Lycoris radiata"]]
+        },
+        {
+          "name": "shūmeigiku",
+          "slug": "shumeigiku",
+          "common": "Japanese anemone",
+          "species": [["italic", "Eriocapitella japonica"]]
+        },
+        {
+          "name": "kosumosu",
+          "slug": "kosumosu",
+          "common": "cosmos",
+          "species": [["italic", "Cosmos bipinnatus"]]
+        },
+        {
+          "name": "hagi",
+          "slug": "hagi",
+          "common": "bush clover",
+          "species": [["italic", "Lespedeza"]]
+        }
+      ]
+    },
+    {
+      "name": "Winter",
+      "slug": "winter",
+      "flowers": [
+        {
+          "name": "fukujusō",
+          "slug": "fukujuso",
+          "common": "pheasant's eye",
+          "species": [["italic", "Adonis ramosa"]]
+        },
+        {
+          "name": "ryū no tama",
+          "slug": "ryu-no-tama",
+          "common": "mondo grass berries",
+          "species": [["italic", "Ophiopogon japonicus"]]
+        },
+        {
+          "name": "kantsubaki",
+          "slug": "kantsubaki",
+          "common": "winter camellia",
+          "species": [["italic", "Camellia hiemalis"]]
+        },
+        {
+          "name": "suisen",
+          "slug": "suisen",
+          "common": "Chinese sacred lily",
+          "species": [["italic", "Narcissus tazetta"], ["plain", "subsp."], ["italic", "chinensis"]]
+        },
+        {
+          "name": "ume",
+          "slug": "ume",
+          "common": "Japanese apricot",
+          "species": [["italic", "Prunus mume"]]
+        },
+        {
+          "name": "habotan",
+          "slug": "habotan",
+          "common": "ornamental kale",
+          "species": [["italic", "Brassica oleracea"], ["plain", "(Acephala Group)"]]
+        }
+      ]
+    }
+  ],
+  "paces": ["Breeze", "Gentle", "Steady", "Brisk", "Storm"],
+  "choices": [
+    {
+      "id": "play",
+      "label": "Play"
+    },
+    {
+      "id": "settings",
+      "label": "Settings"
+    },
+    {
+      "id": "scores",
+      "label": "Scores"
+    },
+    {
+      "id": "quit",
+      "label": "Quit"
+    }
+  ],
+  "menu": [
+    {
+      "id": "blossoms",
+      "label": "Blossoms"
+    },
+    {
+      "id": "pace",
+      "label": "Pace"
+    },
+    {
+      "id": "garden",
+      "label": "Garden"
+    },
+    {
+      "id": "ambience",
+      "label": "Ambience"
+    },
+    {
+      "id": "sound",
+      "label": "Sound"
+    },
+    {
+      "id": "statistics",
+      "label": "Statistics"
+    },
+    {
+      "id": "play",
+      "label": "Play"
+    }
+  ],
+  "keys": {
+    "desktop": {
+      "move": [["←", "→"], ["A", "D"]],
+      "rotate_clockwise": [["↑"], ["X"]],
+      "rotate_counter_clockwise": [["Z"]],
+      "soft_drop": [["↓"], ["S"]],
+      "open_menu": [["Esc"]],
+      "pause": [["P"]],
+      "choose_row": [["↑", "↓"], ["W", "S"]],
+      "change_value": [["←", "→"], ["A", "D"]],
+      "confirm": [["Enter"], ["Space"]],
+      "back": [["Esc"]],
+      "yes": [["Y"], ["Q"]],
+      "no": [["N"]],
+      "quit": [["Q"]],
+      "sound": [["M"]]
+    },
+    "web": {
+      "move": [["←", "→"], ["A", "D"]],
+      "rotate_clockwise": [["↑"], ["X"]],
+      "rotate_counter_clockwise": [["Z"]],
+      "soft_drop": [["↓"], ["S"]],
+      "open_menu": [["Esc"]],
+      "pause": [["P"]],
+      "choose_row": [["↑", "↓"], ["W", "S"]],
+      "change_value": [["←", "→"], ["A", "D"]],
+      "confirm": [["Enter"], ["Space"]],
+      "back": [["Esc"]],
+      "yes": [["Y"], ["Q"]],
+      "no": [["N"]],
+      "quit": [["Q"]],
+      "sound": [["M"]]
+    },
+    "amiga": {
+      "move": [["←", "→"]],
+      "rotate_clockwise": [["↑"], ["X"]],
+      "rotate_counter_clockwise": [["Z"]],
+      "soft_drop": [["↓"], ["S"]],
+      "quit_at_once": [["Esc"]],
+      "yes": [["Y"], ["Q"], ["Enter"]],
+      "no": [["N"], ["Esc"]],
+      "quit": [["Q"]],
+      "sound": [["M"]],
+      "service": [["D"]]
+    },
+    "msx": {
+      "move": [["←", "→"]],
+      "rotate_clockwise": [["↑"], ["X"], ["Space"]],
+      "rotate_counter_clockwise": [["Z"]],
+      "soft_drop": [["↓"], ["S"]],
+      "open_menu": [["Esc"]],
+      "choose_row": [["↑", "↓"]],
+      "confirm": [["Enter"], ["Space"]],
+      "back": [["Esc"]],
+      "yes": [["Y"]],
+      "no": [["N"]]
+    }
+  },
+  "statistics": {
+    "schema": 1,
+    "unknown": "unknown",
+    "most_minutes": 600,
+    "most_seasons": 99,
+    "most_major": 999,
+    "arch_length": 24,
+    "score_bands": ["0", "1-99", "100-999", "1000-9999", "10000-99999", "100000+"],
+    "fps_bands": ["<15", "15-29", "30-49", "50-69", "70-109", "110-149", "150+"],
+    "screen_bands": ["<800", "800-1279", "1280-1919", "1920-2559", "2560-3839", "3840+"],
+    "gpu_vendors": ["apple", "amd", "intel", "nvidia", "qualcomm", "arm", "imagination", "microsoft", "google", "mesa", "samsung", "broadcom", "other"],
+    "browsers": ["chrome", "edge", "firefox", "safari", "opera", "samsung", "other", "none"],
+    "systems": ["macos", "windows", "linux", "android", "ios", "chromeos", "other"],
+    "fields": [["v", "the version of this list"], ["platform", "web, desktop or amiga-web"], ["version", "the game's version"], ["minutes", "how long the game was played, rounded to whole minutes"], ["seasons", "how many seasons the game reached"], ["score", "the score, as a band such as 1000-9999"], ["fps", "the median frame rate, as a band such as 50-69"], ["gpu_vendor", "the GPU's maker, such as apple or nvidia"], ["gpu_arch", "the GPU's architecture, such as rdna-3, never its full name"], ["screen", "the screen's long side, as a band such as 1280-1919"], ["browser", "the browser's family, such as firefox"], ["browser_major", "the browser's major version"], ["os", "the system's family, such as macos"], ["os_major", "the system's major version, when it is known"]]
+  }
+}

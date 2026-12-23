@@ -1,0 +1,11 @@
+# HiraHira's website (issue #98, plan docs/plans/site.md): Zola assembles the pages from the game's
+# data (data/game.json, written by `hirahira-assets site`) and the site's own words (data/*.toml).
+# scripts/site.sh builds it.
+base_url = "https://hirahira.keepcalm.fun"
+title = "HiraHira"
+default_language = "en"
+compile_sass = false
+build_search_index = false
+generate_feeds = false
+generate_sitemap = false
+generate_robots_txt = false
