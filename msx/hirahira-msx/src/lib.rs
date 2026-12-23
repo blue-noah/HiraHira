@@ -82,6 +82,18 @@ mod marks {
     pub const PANIC: u8 = 0xEE;
 }
 
+/// Calls `routine`, of a module in the far bank of the ROM, and comes back: only from the other modules.
+/// `msx/tools/place.py` checks it.
+#[cfg(not(feature = "core-check"))]
+fn far<T>(routine: extern "C" fn(&mut T), argument: &mut T) {
+    unsafe extern "C" {
+        fn far_call(routine: *const (), argument: *mut ());
+    }
+    // SAFETY: the routine gets the reference it wants; `far_call` is in page 1 and puts the bank of
+    // the other code back.
+    unsafe { far_call(routine as *const (), core::ptr::from_mut(argument).cast()) };
+}
+
 fn note(what: u8) {
     // SAFETY: a routine that only returns.
     unsafe { mark(what) };

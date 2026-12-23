@@ -60,12 +60,11 @@ static mut SPLASH: Splash = Splash {
 };
 
 /// Shows the storm while the sprites, the menu's texts and the first season go into the VRAM: when it
-/// ends, all is of the paper's colour.
+/// ends, all is of the paper's colour. In the far bank ([`crate::far`]).
 #[optimize(size)]
-pub fn play() -> Seasons {
+pub extern "C" fn play(seasons: &mut Seasons) {
     // SAFETY: the only reference, in a function that is called once.
     let splash = unsafe { &mut *core::ptr::addr_of_mut!(SPLASH) };
-    let mut seasons = Seasons::new();
     // What shows from the first frame: the petals, the paper and the texts.
     assets::SPLASH.load(3, 0);
     assets::SPRITES.load(2, 0);
@@ -103,7 +102,7 @@ pub fn play() -> Seasons {
         splash.blow(look);
         look = look.wrapping_add(1);
         for _ in 0..BLOCKS {
-            rest.load(&mut seasons);
+            rest.load(seasons);
         }
     }
     for step in 1..assets::FADE_STEPS as u8 {
@@ -111,10 +110,9 @@ pub fn play() -> Seasons {
         load_palette(step);
     }
     vdp::sprites(&END);
-    while rest.load(&mut seasons) {
+    while rest.load(seasons) {
         sound::frame();
     }
-    seasons
 }
 
 /// The splash's palette, `step` steps into the paper.

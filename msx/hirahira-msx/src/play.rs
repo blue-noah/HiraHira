@@ -11,7 +11,8 @@ use hirahira_core::{Event, Game, Rules};
 
 use crate::menu::{self, Menu};
 use crate::screen::{Changes, Screen};
-use crate::{controls, marks, note, sound, splash, vdp};
+use crate::seasons::Seasons;
+use crate::{controls, far, marks, note, sound, splash, vdp};
 
 unsafe extern "C" {
     /// Turns the interrupts on and waits for one.
@@ -60,20 +61,22 @@ pub fn run() -> ! {
     vdp::serve_frames();
     vdp::screen(fifty);
     sound::start(fifty);
-    let seasons = splash::play();
+    let mut seasons = Seasons::new();
+    far(splash::play, &mut seasons);
     // SAFETY: the only reference, in a function that is called once and does not end.
     let screen = unsafe { (*addr_of_mut!(SCREEN)).write(Screen::open(seasons)) };
     let mut menu = Menu::new();
     loop {
-        let seed = announce(menu.play(screen));
-        menu::keep(play(screen, &mut menu, seed, fifty));
+        far(menu::open, &mut menu);
+        let mut score = play(screen, &mut menu, fifty);
+        far(menu::keep, &mut score);
     }
 }
 
 /// Plays a game until the player leaves it, and gives its score. It has no other end: a season that
 /// is over starts another.
-fn play(screen: &mut Screen, menu: &mut Menu, seed: u32, fifty: bool) -> u32 {
-    let game = Game::new(Rules::default(), seed).expect("the default rules are valid");
+fn play(screen: &mut Screen, menu: &mut Menu, fifty: bool) -> u32 {
+    let game = Game::new(Rules::default(), announce(menu.seed)).expect("the default rules are valid");
     // SAFETY: the only reference: the one of the game before went with its call.
     let game = unsafe { (*addr_of_mut!(GAME)).write(game) };
     screen.start();
@@ -90,7 +93,8 @@ fn play(screen: &mut Screen, menu: &mut Menu, seed: u32, fifty: bool) -> u32 {
     loop {
         next_frame(seen);
         if controls::escape() {
-            if menu.leaves(screen) {
+            far(menu::ask, menu);
+            if menu.leaves {
                 screen.leave();
                 return game.score();
             }

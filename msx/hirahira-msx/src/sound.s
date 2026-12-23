@@ -3,6 +3,7 @@
 
 	.module sound
 	.globl	rom_bank
+	.globl	code_bank
 
 RDSLT	= 0x000C		; reads a byte of a slot
 WRSLT	= 0x0014		; writes it
@@ -16,7 +17,7 @@ _rom_read::
 	ld	(0x7000), a
 	ld	bc, #32
 	ldir
-	ld	a, #1			; the code's bank
+	ld	a, (code_bank)
 	ld	(0x7000), a
 	ei
 	ret

@@ -71,9 +71,14 @@ FINGERPRINT := 8007f19c
 # is linked: Rust's compiler_builtins stay out, and z80_rt.lib has the arithmetic in assembler.
 # Less inlining than usual saves half a KB of the game and no time is lost.
 # The code is linked from 0x4010 on, in one piece. What goes over the 32 KB of pages 1 and 2 is in the
-# RAM of page 3, up to the variables: start.s copies it there from the ROM's last bank, $(1)-ram.bin.
+# RAM of page 3, up to the variables, 4 KB at most: start.s copies it there from the ROM's last bank,
+# $(1)-last.bin.
+# The far modules, which seldom run, are linked for page 2 in 12 KB of that same bank: tools/place.py
+# puts them in _DATA, whose address has the bank above the 16 bits, and what they call at the start of
+# the code, after the runtime's arithmetic (RUNTIME): it must be in page 1.
 # $(1) is the ROM's name, $(2) Cargo's features, $(3) the assembler files, start first, $(4) where the
-# variables start.
+# variables start, $(5) the far modules.
+RUNTIME := divmodsi3 divmodsi4 udivmodsi4 mulsi3 mulhi3 udivhi3 udivqi3 umulhi3 memcpy memmove memset
 define RUST_ROM
 	@test -x "$(RUST_Z80)/bin/rustc" || { echo "no Rust for the Z80 in $(RUST_Z80): tools/rust-z80.sh"; exit 1; }
 	@mkdir -p $(BUILD)/$(1)
@@ -83,27 +88,33 @@ define RUST_ROM
 	rm -f $(BUILD)/$(1)/*
 	cd $(BUILD)/$(1) && "$(RUST_Z80)/bin/llvm-ar" x \
 		"$(CURDIR)/$(BUILD)/rust-$(1)/z80-unknown-none-elf/release/libhirahira_msx.a"
-	"$(RUST_Z80)/bin/elf2rel" $(BUILD)/$(1)/hirahira_msx-*.o $(BUILD)/$(1)/rust.rel
+	$(PYTHON) tools/place.py $(BUILD)/$(1)/hirahira_msx-*.o $(BUILD)/$(1)/placed.o $(5)
+	"$(RUST_Z80)/bin/elf2rel" $(BUILD)/$(1)/placed.o $(BUILD)/$(1)/rust.rel
+	cd $(BUILD)/$(1) && "$(RUST_Z80)/bin/llvm-ar" x "$(RUST_Z80)/lib/z80/z80_rt.lib" $(RUNTIME:%=%.rel)
 	for file in $(3); do $(SDAS) -o $(BUILD)/$(1)/$$file.rel hirahira-msx/src/$$file.s || exit 1; done
-	$(SDCC) $(LDFLAGS) --data-loc $(4) --nostdlib -o $(BUILD)/hirahira-$(1).ihx \
-		$(foreach file,$(3),$(BUILD)/$(1)/$(file).rel) $(BUILD)/$(1)/rust.rel -L "$(RUST_Z80)/lib/z80" -l z80_rt.lib
+	$(SDCC) $(LDFLAGS) --data-loc 0x29000 -Wl-b_INITIALIZED=$(4) --nostdlib -o $(BUILD)/hirahira-$(1).ihx \
+		$(foreach file,$(3),$(BUILD)/$(1)/$(file).rel) $(RUNTIME:%=$(BUILD)/$(1)/%.rel) $(BUILD)/$(1)/rust.rel -L "$(RUST_Z80)/lib/z80" -l z80_rt.lib
 	@size=$$(awk '/^(_CODE|_HOME|_INITIALIZER|_GSINIT|_GSFINAL) /{n = $$5; sub(/\..*/, "", n); t += n} END{print t}' \
 	  $(BUILD)/hirahira-$(1).map); echo "$(BUILD)/hirahira-$(1).rom: $$size bytes of code"; \
-	  if [ $$size -gt $$(($(4) - 0x4010)) ]; then echo "the code is over the variables, at $(4)" >&2; exit 1; fi
-	makebin -s 0x10000 $(BUILD)/hirahira-$(1).ihx $(BUILD)/hirahira-$(1).bin
+	  if [ $$size -gt $$(($(4) - 0x4010)) ]; then echo "the code is over the variables, at $(4)" >&2; exit 1; fi; \
+	  far=$$(awk '/^_DATA /{n = $$5; sub(/\..*/, "", n); print n + 0; exit}' $(BUILD)/hirahira-$(1).map); \
+	  echo "and $$far of the 12288 of the far bank"; [ $$far -le 12288 ] || { echo "the far code is too long" >&2; exit 1; }
+	makebin -s 0x30000 $(BUILD)/hirahira-$(1).ihx $(BUILD)/hirahira-$(1).bin
 	tail -c +16385 $(BUILD)/hirahira-$(1).bin | head -c 32768 > $(BUILD)/hirahira-$(1).rom
-	tail -c 16384 $(BUILD)/hirahira-$(1).bin > $(BUILD)/hirahira-$(1)-ram.bin
+	@{ tail -c +49153 $(BUILD)/hirahira-$(1).bin | head -c 4096; \
+	  tail -c +167937 $(BUILD)/hirahira-$(1).bin | head -c 12288; } > $(BUILD)/hirahira-$(1)-last.bin
 endef
 
-# The game: the code's two banks, then the data's, and the code for the RAM in the last of 512 KB.
+# The game: the code's two banks, then the data's, and in the last of 512 KB the code for the RAM and
+# the far code.
 GAME_SIZE := 524288
 GAME := $(BUILD)/hirahira-game
 game: $(ASSETS)
-	$(call RUST_ROM,game,,start game sound,0xD000)
+	$(call RUST_ROM,game,,start game sound,0xD000,splash menu)
 	cat $(BUILD)/assets/data.bin >> $(GAME).rom
 	@size=$$(($$(wc -c < $(GAME).rom) + 16384)); if [ $$size -gt $(GAME_SIZE) ]; then echo "the ROM is $$size bytes, over $(GAME_SIZE)" >&2; exit 1; fi; \
 	  head -c $$(($(GAME_SIZE) - size)) /dev/zero | LC_ALL=C tr '\0' '\377' >> $(GAME).rom
-	cat $(GAME)-ram.bin >> $(GAME).rom
+	cat $(GAME)-last.bin >> $(GAME).rom
 
 play: game
 	$(OPENMSX) -machine $(MACHINE) -carta $(GAME).rom -romtype ASCII16

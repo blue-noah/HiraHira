@@ -4,7 +4,9 @@
 ; The ROM is an ASCII16 MegaROM. The code fills bank 0, in page 1 (0x4000-0x7FFF), and bank 1, in
 ; page 2 (0x8000-0xBFFF). The BIOS calls INIT with page 1 already on our slot: we put page 2 on the
 ; same slot with ENASLT. What of the code does not fit goes on in the RAM of page 3, from 0xC000 to the
-; variables: the ROM has it in its last bank, and it is copied at the start.
+; variables: the ROM has it in the first 4 KB of its last bank, and it is copied at the start. The
+; other 12 KB of that bank are the far code, which seldom runs: far_call puts it in page 2 for the
+; time of a call (tools/place.py chooses what is there).
 ;
 ; Rust's extern "C" is SDCC's __sdcccall(1): the first 8-bit argument in A, the second in L, an
 ; 8-bit result in A; IX is kept.
@@ -14,10 +16,8 @@
 	.globl	l__INITIALIZER
 	.globl	s__INITIALIZER
 	.globl	s__INITIALIZED
-	.globl	l__DATA
 	.globl	l__BSS
 	.globl	s__BSS
-	.globl	s__DATA
 
 RSLREG	= 0x0138		; reads the primary slot register
 ENASLT	= 0x0024		; puts a slot on a page
@@ -64,7 +64,7 @@ init:
 1$:	ld	a, c
 	ld	h, #0x80
 	call	ENASLT			; page 2 on our slot
-	ld	bc, #s__DATA - 0xC000	; the code in RAM, up to the variables
+	ld	bc, #s__BSS - 0xC000	; the code in RAM, up to the variables
 	ld	a, b
 	or	c
 	jr	z, 2$
@@ -76,7 +76,24 @@ init:
 2$:	ld	a, #1
 	ld	(0x7000), a		; ASCII16: bank 1 in page 2
 	call	gsinit
+	ld	a, #1
+	ld	(code_bank), a
 	jp	_main
+
+; void far_call(void (*routine)(void *), void *argument): a routine of the far bank. It is called from
+; the code of pages 1 and 2, never from the far one.
+_far_call::
+	ld	a, #LAST_BANK
+	call	2$
+	ex	de, hl			; the argument in HL
+	call	1$
+	ld	a, #1
+	jr	2$
+1$:	push	de
+	ret
+2$:	ld	(code_bank), a
+	ld	(0x7000), a
+	ret
 
 ; void mark(uint8_t what): does nothing, openMSX's script stops here to read the time.
 _mark::
@@ -115,19 +132,7 @@ _text_put::
 	.area	_GSINIT
 gsinit:
 	; The variables without a value start at zero: the RAM may hold anything.
-	ld	bc, #l__DATA
-	ld	a, b
-	or	c
-	jr	z, 1$
-	ld	hl, #s__DATA
-	ld	(hl), #0
-	dec	bc
-	ld	a, b
-	or	c
-	jr	z, 1$
-	ld	de, #s__DATA + 1
-	ldir
-1$:	ld	bc, #l__BSS		; Rust's zeroed statics (elf2rel puts .bss in _BSS)
+	ld	bc, #l__BSS		; Rust's zeroed statics (elf2rel puts .bss in _BSS)
 	ld	a, b
 	or	c
 	jr	z, 3$
@@ -154,4 +159,6 @@ gsinit:
 	.area	_INITIALIZED
 	.area	_BSEG
 	.area	_BSS
+code_bank::			; the bank of the code in page 2
+	.ds	1
 	.area	_HEAP
