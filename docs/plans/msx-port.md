@@ -550,6 +550,14 @@ At 50 Hz the late frames go from 9.6% to 4.8%, and with the VDP at 88h from 13% 
 
 `sound-check` now takes the tempo from the median of the slopes between the starts of the notes: in summer it finds only eight, and an effect over one of them bent the line it fitted. The beats themselves, timed in `play_beat`, are right: 66.01 a minute for 66.
 
+### 12.0.3. The mount and the border
+
+23 December 2026 (#149). The kakejiku and the ema were flat colours, much poorer than the Amiga's.
+
+- **The mount** (`crates/hirahira_assets/src/msx/mount.rs`) is the Amiga's in half the dots: woven silk with a gold hairline, lacquered rods with knobs, grained wood, a gabled roof with cord and bow, washi paper under the score, niches for the next pairs, a shadow on the painting. It is part of the painting: the Z80 does nothing more, and the times are the same.
+- **What it costs.** It shares the painting's 141 colours: in spring the painting is 1.12 from the full colour instead of 1.02 (ΔE, Oklab × 100), the field 0.89 instead of 0.87.
+- **The border** is dark wood, R#7 = 28h. In the emulator R#7 is one of SCREEN 8's 256 fixed colours, not an entry of the extended palette. To be checked on real hardware: in case it is an entry, entry 28h is the painting's colour nearest to dark wood.
+
 ### 12.1. The menu
 
 `msx/hirahira-msx/src/menu.rs`, 22 December 2026.

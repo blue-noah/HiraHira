@@ -10,7 +10,7 @@ use core::ptr::addr_of_mut;
 use hirahira_core::{Event, Game, Rules};
 
 use crate::menu::{self, Menu};
-use crate::screen::{Changes, Screen};
+use crate::screen::{Changes, Screen, assets};
 use crate::seasons::Seasons;
 use crate::{controls, far, marks, note, sound, splash, vdp};
 
@@ -59,7 +59,7 @@ pub fn run() -> ! {
     // SAFETY: the BIOS is in page 0.
     let fifty = unsafe { MSX_ID.read_volatile() } & 0x80 != 0;
     vdp::serve_frames();
-    vdp::screen(fifty);
+    vdp::screen(fifty, assets::BORDER as u8);
     sound::start(fifty);
     let mut seasons = Seasons::new();
     far(splash::play, &mut seasons);

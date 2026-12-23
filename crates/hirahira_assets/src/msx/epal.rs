@@ -39,10 +39,18 @@ pub fn five(rgb: [u8; 3]) -> Rgb5 {
 /// The two inks: the ink and the ink at half on the ema's wood.
 #[must_use]
 pub fn inks() -> [Rgb5; 2] {
-    [five(INK), five(rgb_of(mix(lab(INK), lab(WOOD[0]), 0.5)))]
+    [five(INK), five(rgb_of(mix(lab(INK), lab(WOOD), 0.5)))]
 }
 
-/// The palette: transparent, the inks, and `count` − 3 colours for `colours`.
+/// The border, dark wood: R#7 takes it as one of SCREEN 8's 256 fixed colours, 3-3-2 bits of green,
+/// red and blue, in the emulator. In case the V9968 looks for it in the palette, the entry with
+/// this number is the painting's nearest to it ([`palette`]).
+pub const BORDER: u8 = 0x28;
+/// The same colour in 8 bits.
+pub const BORDER_RGB: [u8; 3] = [73, 36, 0];
+
+/// The palette: transparent, the inks, and `count` − 3 colours for `colours`, with [`BORDER`] in its
+/// place.
 #[must_use]
 pub fn palette(colours: &[Lab], count: usize) -> Vec<Rgb5> {
     let mut palette = vec![[0; 3]];
@@ -51,6 +59,11 @@ pub fn palette(colours: &[Lab], count: usize) -> Vec<Rgb5> {
     if room > 0 {
         let chosen = quantize::palette(colours, room, ROUNDS);
         palette.extend(chosen.iter().map(|&colour| five(rgb_of(colour))));
+        let first = 1 + usize::from(INK_HALF_INDEX);
+        if palette.len() > usize::from(BORDER) {
+            let wood = first + nearest(&labs(&palette[first..]), lab(BORDER_RGB));
+            palette.swap(wood, usize::from(BORDER));
+        }
     }
     palette
 }
@@ -111,6 +124,15 @@ pub fn decode_image(bytes: &[u8], palette: &[Rgb5]) -> Vec<[u8; 3]> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_border_s_entry_is_the_darkest_wood_of_the_painting() {
+        let mut colours: Vec<Lab> = (0..60).map(|grey| lab([90 + 2 * grey; 3])).collect();
+        colours.extend([lab([80, 40, 8]); 4]);
+        let chosen = palette(&colours, 64);
+        assert_eq!(chosen[usize::from(BORDER)], five([80, 40, 8]));
+        assert_eq!(chosen[..3], [[0; 3], inks()[0], inks()[1]]);
+    }
 
     #[test]
     fn a_colour_has_five_bits_per_channel() {

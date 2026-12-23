@@ -33,6 +33,7 @@ pub mod epal;
 pub mod living;
 pub mod measure;
 pub mod menu;
+pub mod mount;
 pub mod scene;
 pub mod sheet;
 pub mod sounds;
@@ -104,7 +105,7 @@ pub const FIELD_BLOSSOMS: [(u8, u8, u8); 10] = [
     (5, 9, 2),
 ];
 /// The next pair, in the ema: its x and the y of its upper blossom, and the places.
-pub const NEXT: (usize, usize, [u8; 2]) = (EMA.x + 32, EMA.y + 44, [1, 4]);
+pub const NEXT: (usize, usize, [u8; 2]) = (EMA.x + 20, EMA.y + 50, [1, 4]);
 /// The falling pair, sprites: its column in the field and its places.
 pub const FALLING: (u8, [u8; 2]) = (2, [3, 0]);
 /// The rows of the texts on the ema.
@@ -325,7 +326,7 @@ pub fn quality(assets: &Assets) -> String {
 }
 
 /// The palette of a season in [`FADE_STEPS`] steps, 256 entries of three bytes each: from its own
-/// colours to the paper's. Entry 0, the border, stays black.
+/// colours to the paper's. Entry 0, no colour, stays black.
 #[must_use]
 pub fn fades(assets: &Assets) -> Vec<u8> {
     let colours: Vec<Rgb5> = assets.palette.iter().chain(&assets.sprites.palette).copied().collect();
@@ -420,6 +421,7 @@ pub fn constants(seasons: &[Assets]) -> String {
     let title = &assets.texts[0];
     for (name, value) in [
         ("SHEET_Y", SHEET_Y),
+        ("BORDER", usize::from(epal::BORDER)),
         ("FIELD_X", FIELD.x),
         ("FIELD_Y", FIELD.y),
         ("EMA_X", EMA.x),

@@ -154,8 +154,9 @@ pub fn colour(entry: u8, colour: &[u8]) {
 }
 
 /// SCREEN 8 with the extended palette and the sprites of mode 3, still off: page 0 shows, the
-/// sprites' attributes are at FA00h or at FE00h and their patterns at 20000h. The interrupts are off.
-pub fn screen(fifty: bool) {
+/// sprites' attributes are at FA00h or at FE00h and their patterns at 20000h; `border` is one of the
+/// screen's fixed colours. The interrupts are off.
+pub fn screen(fifty: bool, border: u8) {
     // SAFETY: the interrupts are off.
     unsafe { HIDDEN_TABLE = 0x7E };
     patterns(0);
@@ -166,8 +167,8 @@ pub fn screen(fifty: bool) {
         (2, 0x1F),  // page 0
         (5, 0xF7),  // the attributes at FA00h: the other table is the hidden one
         (11, 0x01),
-        (6, 2 << 5),                          // the patterns at 20000h
-        (7, 0),                               // the border
+        (6, 2 << 5), // the patterns at 20000h
+        (7, border),
         (9, if fifty { 0x82 } else { 0x80 }), // 212 lines
         (23, 0),
         (8, 0x28), // colour 0 is a colour, the sprites on
