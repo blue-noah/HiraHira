@@ -20,9 +20,9 @@
 
 use super::{
     BACK, BACK_BYTES, BOB_CLASSES, BOB_FRAMES, CHANNELS, COMMON, Common, ENSO, Estimate, FLIGHTS,
-    FOG_OF_CLASS, FRONT, FRONTS, Flight, HEAD, HEIGHT, Hooks, LIST_WORDS, Layout, Light, Mark, PER_CHANNEL,
-    PLANE, RIM, ROW, SEASONS, Season, Storm, TOP, WASHI, WIDTH, assign, build_into, control, entry,
-    stamp_row, status, status_lefts, status_width,
+    FOG_OF_CLASS, FRONT, FRONTS, HEAD, HEIGHT, Hooks, LIST_WORDS, Layout, Light, Mark, PER_CHANNEL, PLANE,
+    RIM, ROW, SEASONS, Season, Storm, TOP, WASHI, WIDTH, assign, build_into, control, entry, stamp_row,
+    status, status_lefts, status_width,
 };
 use crate::assets::LOADER_OFFSET;
 use crate::chipset::registers::{
@@ -57,8 +57,9 @@ const FADE_IN: u32 = 8;
 const STORM_FADE: u32 = 16;
 const WASHI_FADE: u32 = 8;
 const CHANGE_FADE: u32 = 4;
-/// The near petals alone: the fields for the game between two steps, and the most a step moves on.
-const DRIFT_PACE: u32 = 2;
+/// While the game paints: the fields for it between two steps, and the most that a step of the near
+/// petals alone moves on.
+const PACE: u32 = 2;
 const DRIFT_MOST: u32 = 6;
 
 /// A bob in Chip RAM: its image and mask, two words a plane row, and its height and width.
@@ -146,10 +147,8 @@ pub struct State {
     /// longest, and of the blits.
     timer: Option<Timer>,
     cost: (u32, u32, u32),
-    /// The storm has settled into the paper while the game paints: only the ensō goes on.
-    settled: bool,
-    /// The season change on the 68020: while the game paints only the near petals go on, the
-    /// sprites, which need no blit.
+    /// On the 68020, while the game paints: the far petals go and only near ones go on, the sprites,
+    /// which need no blit.
     drifting: bool,
     /// The season's colours, packed.
     palette: super::Palette,
@@ -715,9 +714,7 @@ impl State {
         // The bobs every other step while the game waits for the disk, at every step while it
         // paints: then the steps are two fields apart at least.
         let bobs = self.estimate.painting_from.is_some() || self.steps % 2 == 0;
-        if self.settled {
-            self.settle();
-        } else if self.drifting {
+        if self.drifting {
             self.drift(fields);
         } else {
             self.draw(true, bobs);
@@ -749,20 +746,12 @@ impl State {
         if self.estimate.painting_from.is_none() {
             self.estimate.painting_from = Some(self.estimate.fields);
             self.storm.most = super::CALM;
-            // On the stock A1200 a step of the storm costs more than a field: there it settles into
-            // the paper while the game paints, so that the painting does not wait for it.
-            // At a season change with no bob drawn yet, the near petals can go on: they are sprites.
-            self.drifting = !exec::has_68030() && self.variant != 0 && self.drawn_count == [0; 2];
-            if self.drifting {
+            // On the stock A1200 a step of the storm costs more than a field: there the far petals,
+            // the bobs, go away while the game paints, and near ones go on, which are sprites. At a
+            // season change no bob has been drawn, unless the game waited for the disk.
+            self.drifting = !exec::has_68030();
+            if self.drifting && self.drawn_count == [0; 2] {
                 self.storm.gather(&self.common);
-            } else if !exec::has_68030() {
-                self.settled = true;
-                // The petals on their way to the ensō are there at once.
-                for index in 0..FLIGHTS {
-                    if let Some(Flight { slot, .. }) = self.storm.flights[index].take() {
-                        self.stamp(slot);
-                    }
-                }
             }
         }
         self.estimate.rows = (row + 1, rows);
@@ -772,8 +761,7 @@ impl State {
         self.pulse();
     }
 
-    /// A step, if two fields have passed since the last one, or one once the storm has settled,
-    /// while the game paints: the fields are counted by CIA-A, which the system leaves running at
+    /// A step, if two fields have passed since the last one, while the game paints: the fields are counted by CIA-A, which the system leaves running at
     /// every vertical blank.
     pub fn pulse(&mut self) {
         // The music keeps its time between the steps.
@@ -782,7 +770,7 @@ impl State {
         }
         let now = blanks();
         // Fields for the game after each step, however long the step took.
-        if now.wrapping_sub(self.rested) & 0x00FF_FFFF >= self.pace() {
+        if now.wrapping_sub(self.rested) & 0x00FF_FFFF >= PACE {
             let passed = now.wrapping_sub(self.blanks) & 0x00FF_FFFF;
             self.blanks = now;
             let target = self.estimate.progress();
@@ -791,23 +779,27 @@ impl State {
         }
     }
 
-    /// The fields for the game between two steps while it paints.
-    fn pace(&self) -> u32 {
-        if self.settled {
-            1
-        } else if self.drifting {
-            DRIFT_PACE
-        } else {
-            2
-        }
-    }
-
     /// A step of the storm with the near petals alone, after `fields` fields: no blit, and the ensō
     /// is stamped as far as the work has gone.
     fn drift(&mut self, fields: u32) {
         self.storm.drift(&self.common, fields.min(DRIFT_MOST));
+        let mut landed = [0; FLIGHTS];
+        let count = self.storm.land(&mut landed);
+        for &slot in &landed[..count] {
+            // Those aimed ahead of the ensō are stamped with it, in their turn.
+            if slot < self.storm.next_slot {
+                self.stamp(slot);
+            }
+        }
         self.stamp_reached();
-        self.show(false);
+        // The bobs of both buffers go before the near petals leave for the ensō.
+        let far = self.storm.thin(&self.common)
+            || self.storm.flights.iter().flatten().any(|flight| flight.class < 8)
+            || self.drawn_count != [0; 2];
+        if !far {
+            self.storm.chase(&self.common);
+        }
+        self.show(far);
     }
 
     /// The slots of the ensō up to the work done, stamped at once.
@@ -817,18 +809,6 @@ impl State {
             self.stamp(self.storm.next_slot);
             self.storm.next_slot += 1;
         }
-    }
-
-    /// A step of the settled storm: it fades into the paper in [`STORM_FADE`] fields from the
-    /// start of the painting, without a blit, and the ensō is stamped as far as the work has gone.
-    fn settle(&mut self) {
-        let since = self.estimate.fields.saturating_sub(self.estimate.painting_from.unwrap_or(0));
-        let storm = 16 - (since * 16 / STORM_FADE).min(16);
-        if storm != self.light.storm {
-            self.light.storm = storm;
-            self.recolour_part(true);
-        }
-        self.stamp_reached();
     }
 
     /// The storm moved on and drawn into the back buffer not shown, the petals that have landed
@@ -865,10 +845,13 @@ impl State {
             }
         }
         for index in 0..FLIGHTS {
-            if let Some(flight) = self.storm.flights[index]
-                && bobs
-                && bob_count < BOBS
-            {
+            let Some(flight) = self.storm.flights[index] else {
+                continue;
+            };
+            if flight.class >= 8 && sprite_count < SPRITES {
+                self.sprites[sprite_count] = self.storm.flying(&self.common, &flight);
+                sprite_count += 1;
+            } else if flight.class < 8 && bobs && bob_count < BOBS {
                 self.marks[bob_count] = self.storm.flying(&self.common, &flight);
                 bob_count += 1;
             }
@@ -1155,7 +1138,7 @@ impl State {
         self.storm.next_slot = super::SLOTS;
         let stamped = self.clock();
         let mut colours = 0_u32;
-        let storm = if self.variant == 0 && self.light.storm > 0 { STORM_FADE } else { 0 };
+        let storm = if self.variant == 0 && !self.drifting { STORM_FADE } else { 0 };
         let washi = if self.variant == 0 { WASHI_FADE } else { CHANGE_FADE };
         for field in 0..storm + washi {
             self.gfx.wait_tof();

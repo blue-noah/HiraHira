@@ -36,6 +36,22 @@ Measured in Copperline, the reference game with `DEMO` from a folder of the Mac,
 | the longest | 4.94 → 7.11 s | 4.98 → 7.15 s | 2.16 → 2.16 s | 2.16 → 2.16 s |
 | Hana-fubuki shown | 0 → 20 of 20 | 0 → 20 of 20 | 0 | 0 |
 
+## Closer to the MSX's
+
+On 23 December 2026, because the player prefers the MSX's Hana-fubuki, for a start slightly longer on the stock A1200:
+
+- **Petals to the end, also at the start.** On the 68020 the storm no longer settles into the paper when the painting begins: the far petals, the bobs, go eight at a step, and 20 near ones, sprites, drift until the end. Up to four of them at a time fly to where the ensō is about to grow, at the start and at the season change. They are only seen to land there: the stamping still follows the work.
+- **An even, light paper**, in place of the gradient: `EEEEDD` in spring, `EEEEEE` in summer, `FFEEDD` in autumn, `EEEEFF` in winter, where the snow is now blue instead of white.
+- **The borders.** In Copperline the border always has the high nibbles alone of colour 0, doubled, even under the game's plain washi: the bands seen beside the gradient were that, in the emulator, and not the game's list, which writes both halves. On a real AGA machine it has not been checked. With two equal nibbles in each channel the border has the paper's colour in either case; it still differs a little during the fades to and from the washi.
+- **The dots at the top left** were the sprites' dummy row, in which Copperline shows the control words that follow it: it is now past the right edge.
+- The fades reuse the words of equal colours: a step costs 13 ms instead of 30 on the stock A1200, which pays for the petals at the season change.
+
+| #144 → this change | stock, Kickstart | stock, AROS | 68030, Kickstart | 68030, AROS |
+| --- | --- | --- | --- | --- |
+| the game shown, from a folder of the Mac | 7.83 → 8.13 s | 9.81 → 10.11 s | 3.51 → 3.51 s | 3.80 → 3.80 s |
+| the game shown, from the floppy | 29.17 → 29.65 s | 32.14 → 32.15 s | 23.53 → 23.31 s | 24.39 → 24.11 s |
+| season change, average of 20 | 6.92 → 6.94 s | 6.96 → 6.98 s | 2.13 → 2.13 s | 2.13 → 2.13 s |
+
 ## Measures
 
 The figures of 20 December 2026.
