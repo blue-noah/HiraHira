@@ -1,0 +1,2 @@
+{% for control in amiga.controls %}            <tr><th scope="row">{{ control.action }}</th><td>{{ <keys control={control} keys={game.keys.amiga}/> }}</td><td>{{ control.joystick | default(value="") }}</td></tr>{% if not loop.last %}
+{% endif %}{% endfor %}

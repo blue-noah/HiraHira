@@ -17,3 +17,5 @@
 
 # The fingerprints of the site's files, written by scripts/site.sh.
 site/data/fingerprints.json
+# The checksums of the Amiga's disks, written by it too.
+site/data/disks.json
