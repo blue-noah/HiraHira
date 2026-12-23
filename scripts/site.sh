@@ -1,12 +1,13 @@
 #!/usr/bin/env zsh
-# The website's pages, assembled by Zola (issue #98, plan docs/plans/site.md) from the project in
-# site/, the game's data and the files of web/site.
+# The websites' pages, assembled by Zola (plan docs/plans/site.md) from the project in site/, the
+# game's data and the images of web/site and web/amiga.
 #
-#   site.sh build <folder> [<Amiga folder> [<disks>]]   writes the pages and stats.js in <folder>, and
-#                 those of the Amiga site in the second folder, with the checksums of the two disks
-#                 if the folder of their SHA256SUMS is given
-#   site.sh compare          says which pages differ from the committed ones of web/site and web/amiga,
-#                            but for the fingerprints in the addresses; exits with 1 if any does
+#   site.sh write                    writes the pages, stats.js and the blossoms' pictures in web/site
+#                                    and web/amiga, and the game's data in site/data/game.json
+#   site.sh check                    changes nothing, and says which of those files differ from what
+#                                    it would write; exits with 1 if any does
+#   site.sh amiga <folder> <disks>   writes the Amiga site's pages in <folder>, with the checksums of
+#                                    the two disks in <disks>, from their SHA256SUMS
 #
 # It needs Zola 0.23 (`brew install zola`).
 set -euo pipefail
@@ -23,76 +24,91 @@ fingerprint() { shasum -a 256 | cut -c1-12 }
 disks() {
   local sum name disk
   local -A sums
-  [[ -z ${1:-} ]] || while read -r sum name; do sums[$name]=$sum; done < $1/SHA256SUMS
+  if [[ -z ${1:-} ]]; then
+    print '{}' > $site/data/disks.json
+    return
+  fi
+  while read -r sum name; do sums[$name]=$sum; done < $1/SHA256SUMS
   for disk in hirahira.adf hirahira-extra.adf; do
-    [[ -z ${1:-} ]] && continue
     [[ ${sums[$disk]:-} =~ '^[0-9a-f]{64}$' ]] || { print -u2 "no checksum of $disk in $1"; return 1 }
     [[ $(wc -c < $1/$disk) -eq 901120 ]] || { print -u2 "$disk is not an 880 KiB disk"; return 1 }
   done
-  {
-    print '{'
-    [[ -z ${1:-} ]] || print "  \"hirahira.adf\": \"$sums[hirahira.adf]\",\n  \"hirahira-extra.adf\": \"$sums[hirahira-extra.adf]\""
-    print '}'
-  } > $site/data/disks.json
+  print "{\"hirahira.adf\": \"$sums[hirahira.adf]\", \"hirahira-extra.adf\": \"$sums[hirahira-extra.adf]\"}" \
+    > $site/data/disks.json
 }
 
-# The game's data, and the fingerprints of the files the pages link to: they go in the addresses, so
-# that the files can be cached for a year (web/_headers). The fingerprint of stats.js, which Zola
-# writes with the pages, is that of what it is made of.
-data() {
+# The fingerprints of the files the pages link to: they go in the addresses, so that the files can be
+# cached for a year (web/_headers). That of stats.js, which Zola writes with the pages, comes after.
+fingerprints() {
+  local file name
+  print '{'
+  for file in $root/web/site/fonts/*.woff2 $root/web/(site|amiga)/img/*.(webp|jpg) $work/game/flowers/*.svg; do
+    name=${file#$root/web/(site|amiga)/}
+    print "  \"${name/#$work\/game/img}\": \"$(fingerprint < $file)\","
+  done
+  print '  "stats.js": "STATS"'
+  print '}'
+}
+
+# Builds the files to publish in $work/site and $work/amiga, with the disks of folder $1 if given.
+# Cloudflare Pages serves play.html at /play.
+build() {
+  local pages=$work/pages stats
+  disks ${1:-}
   cargo run -q --locked --manifest-path $root/Cargo.toml -p hirahira_assets -- site $work/game
   \cp -f $work/game/game.json $site/data/game.json
-  {
-    print '{'
-    for file in $root/web/site/fonts/*.woff2 $root/web/site/img/*.(webp|jpg) $root/web/amiga/img/*.(webp|jpg) $work/game/flowers/*.svg; do
-      name=${file#$root/web/(site|amiga)/}
-      print "  \"${name/#$work\/game/img}\": \"$(fingerprint < $file)\","
-    done
-    print "  \"stats.js\": \"$(cat $site/templates/stats.js.txt $site/data/game.json | fingerprint)\""
-    print '}'
-  } > $site/data/fingerprints.json
+  fingerprints > $site/data/fingerprints.json
+  zola --root $site build --output-dir $pages --force > $work/log || { cat $work/log >&2; return 1 }
+  stats=$(fingerprint < $pages/stats/index.html)
+  put() { mkdir -p ${2:h}; sed "s/stats\.js?v=STATS/stats.js?v=$stats/g" $pages/$1/index.html > $2 }
+  put . $work/site/index.html
+  put play $work/site/play.html
+  put status $work/site/status.html
+  put stats $work/site/stats.js
+  \cp -f $pages/404.html $work/site/404.html
+  mkdir -p $work/site/img
+  \cp -Rf $work/game/flowers $work/site/img/flowers
+  put amiga $work/amiga/index.html
+  put amiga/play $work/amiga/play.html
+  put amiga/not-found $work/amiga/404.html
+  put stats $work/amiga/stats.js
+  mkdir -p $work/amiga/fonts
+  \cp -f $root/web/site/fonts/*.woff2 $work/amiga/fonts/
 }
 
-# Writes the pages in folder $1, and the Amiga site's in $2 with the disks of $3, with the names
-# Cloudflare Pages serves without their extension.
-build() {
-  disks ${3:-}
-  data
-  zola --root $site build --output-dir $work/pages --force
-  mkdir -p $1
-  \cp -f $work/pages/index.html $work/pages/404.html $1/
-  \cp -f $work/pages/play/index.html $1/play.html
-  \cp -f $work/pages/status/index.html $1/status.html
-  \cp -f $work/pages/stats/index.html $1/stats.js
-  [[ -n ${2:-} ]] || return 0
-  mkdir -p $2/fonts
-  \cp -f $work/pages/amiga/index.html $2/
-  \cp -f $work/pages/amiga/play/index.html $2/play.html
-  \cp -f $work/pages/amiga/not-found/index.html $2/404.html
-  \cp -f $1/stats.js $2/
-  \cp -f $root/web/site/fonts/*.woff2 $2/fonts/
+write() {
+  build
+  \rm -rf -- $root/web/site/img/flowers
+  \cp -Rf $work/site $work/amiga $root/web/
 }
 
-compare() {
-  build $work/out/site $work/out/amiga
-  local different=0 page
-  plain() { sed -E 's/\?v=[0-9a-f]{12}/?v=/g' $1 }
-  for page in site/{index,play,status,404}.html site/stats.js amiga/{index,play,404}.html amiga/stats.js; do
-    if ! diff <(plain $root/web/$page) <(plain $work/out/$page) > $work/diff; then
-      print -u2 "$page differs from web/$page:"
-      head -${LINES_SHOWN:-20} $work/diff | cut -c1-400 >&2
-      different=1
-    fi
+check() {
+  local out_of_date=0 file
+  \cp -f $site/data/game.json $work/game.json
+  build
+  \cp -f $site/data/game.json $work/new.json
+  \cp -f $work/game.json $site/data/game.json
+  differ() {
+    diff $1 $2 > $work/diff 2>&1 && return
+    print -u2 "${1#$root/} is out of date:"
+    head -${LINES_SHOWN:-10} $work/diff | cut -c1-300 >&2
+    out_of_date=1
+  }
+  differ $site/data/game.json $work/new.json
+  for file in $work/(site|amiga)/**/*(.); do differ $root/web/${file#$work/} $file; done
+  for file in $root/web/site/img/flowers/*(.); do
+    [[ -e $work/site/img/flowers/${file:t} ]] || { print -u2 "${file#$root/}: no blossom uses it"; out_of_date=1 }
   done
-  diff -r $root/web/site/img/flowers $work/game/flowers || different=1
-  return $different
+  return $out_of_date
 }
 
 case ${1:-} in
-  build) build ${2:?a folder} ${@:3} ;;
-  compare)
-    compare
-    print "the pages are the committed ones"
+  write) write ;;
+  check) check || { print -u2 "run  make site"; exit 1 } ;;
+  amiga)
+    out=${2:?the folder of the site}
+    build ${3:?the folder of the disks}
+    \cp -Rf $work/amiga/. $out/
     ;;
-  *) print -u2 "usage: site.sh build <folder> | compare"; exit 1 ;;
+  *) print -u2 "usage: site.sh write | check | amiga <folder> <disks>"; exit 1 ;;
 esac

@@ -8,7 +8,8 @@
 #
 # The disks come from `make -C amiga adf`; the Copperline checkout is the tagged release the CI
 # pins, whose tools/publish-web builds the emulator for wasm32-unknown-unknown with wasm-bindgen
-# and, if it is installed, wasm-opt. It needs Python 3.11 or later ($PYTHON, python3 by default).
+# and, if it is installed, wasm-opt. It needs Zola and Python 3.11 or later ($PYTHON, python3 by
+# default).
 set -euo pipefail
 
 root=${0:A:h:h}
@@ -30,8 +31,10 @@ cp $root/assets/fonts/OFL.txt $out/licenses/EBGaramond-OFL.txt
 (cd $out/disks
   if (( $+commands[sha256sum] )); then sum=(sha256sum); else sum=(shasum -a 256); fi
   $sum hirahira.adf hirahira-extra.adf > SHA256SUMS)
-cargo run -q --locked -p hirahira_site --manifest-path $root/Cargo.toml -- \
-  --disks $out/disks $root/web/site $out > /dev/null
+$root/scripts/site.sh amiga $out $out/disks
+while read -r sum disk; do
+  grep -q "<code class=\"sum\">$sum</code>" $out/index.html || { print -u2 "$disk: its checksum is not in the page"; exit 1 }
+done < $out/disks/SHA256SUMS
 
 # The player. The packer takes disk 1 from beside the manifest.
 work=$(mktemp -d)

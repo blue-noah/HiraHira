@@ -1,6 +1,6 @@
 # Check of the blossom catalogue: names, months, descriptions and pictures
 
-On 19 December 2026 the 24 blossoms of the Japanese garden were checked again, field by field, now that the website is written from the catalogue (`crates/hirahira_garden/src/japan.rs`) and from the site's notes (`crates/hirahira_site/src/notes.rs`). The first check, of 11 December, is in `docs/flower-sources.md`, with a source for every claim of the descriptions; this one adds the current accepted names, the flowering periods against the game's seasons and a look at every picture.
+On 19 December 2026 the 24 blossoms of the Japanese garden were checked again, field by field, now that the website is written from the catalogue (`crates/hirahira_garden/src/japan.rs`) and from the site's notes (`site/data/flowers.toml`). The first check, of 11 December, is in `docs/flower-sources.md`, with a source for every claim of the descriptions; this one adds the current accepted names, the flowering periods against the game's seasons and a look at every picture.
 
 The writing of the site from the catalogue had brought back five scientific names that the first check had corrected on the hand-written page. They are corrected again, in the catalogue, so the game's data and the site agree.
 

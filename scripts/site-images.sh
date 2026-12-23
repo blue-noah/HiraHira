@@ -1,6 +1,6 @@
 #!/usr/bin/env zsh
 # Prepares the website's raster images in web/site/img from the game itself; the blossoms are SVGs
-# written by the generator (crates/hirahira_site) and are not made here.
+# written by scripts/site.sh and are not made here.
 #
 #   - <season>.webp, 960 × 640, and <season>-480.webp: the season captures, halved for phones so
 #     that the pages can offer both in a srcset. The snapshot example plays with all six blossoms,

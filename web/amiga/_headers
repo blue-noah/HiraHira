@@ -16,7 +16,7 @@
 /player/*
   Cache-Control: no-cache
 # The font and the captures: the pages link them with a fingerprint of their content in the address
-# (?v=…), written by the generator (crates/hirahira_site), so a new version has a new address.
+# (?v=…), written by scripts/site.sh, so a new version has a new address.
 /fonts/*
   Cache-Control: public, max-age=31536000, immutable
 /img/*

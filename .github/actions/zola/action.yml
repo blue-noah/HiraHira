@@ -1,0 +1,18 @@
+name: Zola
+description: Installs Zola, which assembles the sites (docs/plans/site.md), and the zsh of their scripts.
+runs:
+  using: composite
+  steps:
+    # The official release, verified.
+    - shell: bash
+      env:
+        ZOLA: "0.23.6"
+        SHA256: 8f5132b3522412d04e395e0b25f6d68613ad272a873e54a2b3ebf664873024a4
+      run: |
+        curl -sSfL -o "$RUNNER_TEMP/zola.tar.gz" \
+          "https://github.com/getzola/zola/releases/download/v$ZOLA/zola-v$ZOLA-x86_64-unknown-linux-gnu.tar.gz"
+        echo "$SHA256  $RUNNER_TEMP/zola.tar.gz" | sha256sum --check
+        mkdir -p "$RUNNER_TEMP/zola"
+        tar -xzf "$RUNNER_TEMP/zola.tar.gz" -C "$RUNNER_TEMP/zola" zola
+        echo "$RUNNER_TEMP/zola" >> "$GITHUB_PATH"
+        command -v zsh > /dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq zsh; }
