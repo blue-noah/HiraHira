@@ -38,6 +38,7 @@ pub mod question;
 pub mod service;
 pub mod sound;
 pub mod sprites;
+pub mod stems;
 pub mod sway;
 pub mod unpack;
 

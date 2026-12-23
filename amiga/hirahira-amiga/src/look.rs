@@ -208,6 +208,12 @@ impl Look {
         }
     }
 
+    /// The ticks seen so far.
+    #[must_use]
+    pub const fn ticks(&self) -> u32 {
+        self.ticks
+    }
+
     /// The frame of the pair: it is born from the bud and, when it turns, it really turns.
     const fn pair_frame(self) -> Frame {
         if self.born < BIRTH_TICKS {

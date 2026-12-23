@@ -5,10 +5,10 @@
 //! are composed once more with the painting. So a bloom costs two compositions per cell instead
 //! of one every three ticks, and it works the same at any resolution.
 //!
-//! **The reserved colours.** They are the 8 colours 24–31 of the screen, which the paintings
-//! leave free (`hirahira_assets`): the copper loads them at the top of the screen
+//! **The reserved colours.** They are 6 of the 8 colours 24–31 of the screen, which the paintings
+//! leave free (`hirahira_assets`), the last two being the greens of the stems ([`crate::stems`]): the copper loads them at the top of the screen
 //! ([`crate::copper`]). The colours of the group's flowers, all the open frames of the varieties
-//! present, are reduced to eight like those of the pair ([`Bank::choose_few`]): the first frame
+//! present, are reduced to six like those of the pair ([`Bank::choose_few`]): the first frame
 //! of the bloom is the flower as it was, with a few tones merged, and the flash starts from there.
 //!
 //! **Time.** The flash and the fade follow the core's ticks from when the colours are ready, with
@@ -25,7 +25,7 @@ use crate::copper::{BLOOM_COUNT, BLOOM_FIRST};
 use crate::sprites::{Bank, Near};
 
 /// How many reserved colours the bloom has.
-pub const COUNT: usize = BLOOM_COUNT;
+pub const COUNT: usize = BLOOM_COUNT - crate::stems::GREENS.len();
 
 /// The reserved colours.
 pub const SLOTS: [usize; COUNT] = {
@@ -151,7 +151,7 @@ mod tests {
 
     #[test]
     fn the_reserved_colours_are_the_eight_the_paintings_leave_free() {
-        assert_eq!(SLOTS, [24, 25, 26, 27, 28, 29, 30, 31]);
+        assert_eq!(SLOTS, [24, 25, 26, 27, 28, 29]);
     }
 
     #[test]

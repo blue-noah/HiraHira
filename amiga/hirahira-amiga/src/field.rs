@@ -20,6 +20,7 @@ use crate::formats::CLEAR;
 use crate::look::{CELL_HEIGHT, CELL_WIDTH, FLOWER, FLOWER_INSET, Frame, Sprite};
 #[cfg(test)]
 use crate::look::{FIELD, Placed, outline};
+use crate::stems::{Stems, Stubs};
 
 /// The visible columns and rows of the field.
 pub const COLUMNS: usize = 6;
@@ -59,17 +60,20 @@ pub struct Layer {
 ///
 /// Beside the layers there is their code, one per layer and 0 if empty: the drawing compares
 /// every cell twice per field, and on the Amiga comparing the layers, all made of bytes, cost a
-/// call and dozens of byte reads per cell. The codes are compared with three longs.
+/// call and dozens of byte reads per cell. The codes are compared with three longs, and
+/// the half stems with one.
 #[derive(Clone, Copy, Debug, Default, Eq)]
 pub struct Stack {
     codes: [u32; 3],
+    /// The half stems under the layers.
+    stubs: Stubs,
     layers: [Option<Layer>; 3],
 }
 
 impl PartialEq for Stack {
     fn eq(&self, other: &Self) -> bool {
         let (mine, theirs) = (&self.codes, &other.codes);
-        mine[0] == theirs[0] && mine[1] == theirs[1] && mine[2] == theirs[2]
+        mine[0] == theirs[0] && mine[1] == theirs[1] && mine[2] == theirs[2] && self.stubs == other.stubs
     }
 }
 
@@ -88,7 +92,7 @@ const fn code(layer: Layer) -> u32 {
 
 impl Stack {
     /// An empty cell.
-    pub const EMPTY: Self = Self { codes: [0; 3], layers: [None; 3] };
+    pub const EMPTY: Self = Self { codes: [0; 3], stubs: 0, layers: [None; 3] };
 
     /// Becomes empty again, in place: on the Amiga assigning [`Stack::EMPTY`] goes through
     /// `memcpy`.
@@ -97,6 +101,7 @@ impl Stack {
             *code = 0;
             *layer = None;
         }
+        self.stubs = 0;
     }
 
     fn push(&mut self, layer: Layer) {
@@ -109,6 +114,12 @@ impl Stack {
     /// The sprites, in the order in which they are drawn.
     pub fn layers(&self) -> impl Iterator<Item = Layer> + '_ {
         self.layers.iter().flatten().copied()
+    }
+
+    /// The half stems under the flower.
+    #[must_use]
+    pub const fn stubs(&self) -> Stubs {
+        self.stubs
     }
 
     /// True if the cell holds a flower carried away by the wind, in the colours of the bloom.
@@ -195,6 +206,9 @@ pub struct Cells {
     /// a stack.
     pair: Option<Pair>,
     outlines: [Option<(usize, Layer)>; 2],
+    /// The stems between equal neighbours, and whether the field changed since they followed it.
+    stems: Stems,
+    stems_due: bool,
 }
 
 impl Cells {
@@ -208,15 +222,21 @@ impl Cells {
         changes: 0,
         pair: None,
         outlines: [None; 2],
+        stems: Stems::NEW,
+        stems_due: true,
     };
 
     /// Brings `stacks`, which were those of the last call, to the game `game`, with the flowers
-    /// the wind carries away as `winds` says, core cell by core cell, and marks the rebuilt stacks
-    /// in `pending`. True if there is any.
+    /// the wind carries away as `winds` says, core cell by core cell, and with the stems at
+    /// `clock` ([`Stems::advance`]), and marks the rebuilt stacks in `pending`. True if there is any.
+    ///
+    /// While the wind blows the stems stay as they are, and a cell loses its halves when its flower
+    /// lights up: taking them away at once would redraw every cell once more.
     pub fn update(
         &mut self,
         game: &Game,
         winds: &[Wind; GAME_CELLS],
+        clock: (u32, bool),
         stacks: &mut [Stack; CELLS],
         pending: &mut [bool; CELLS],
     ) -> bool {
@@ -242,12 +262,16 @@ impl Cells {
         let all = !self.known || wind != self.wind;
         let moved = outlines != self.outlines;
         let same_winds = *winds == self.winds;
-        if !all && !moved && same_board && same_winds {
+        self.stems_due |= !same_board;
+        let grown = wind == (None, false)
+            && self.stems.advance(core::mem::take(&mut self.stems_due).then_some(game.board()), clock);
+        if !all && !moved && same_board && same_winds && !grown {
             self.pair = pair;
             return false;
         }
+        let stems = &self.stems;
         let mut restack = |at: usize| {
-            if let Some(index) = restack(game, &phase, winds[at], &outlines, at, stacks) {
+            if let Some(index) = restack(game, &phase, (winds[at], stems.stubs(at)), &outlines, at, stacks) {
                 pending[index] = true;
             }
         };
@@ -259,7 +283,8 @@ impl Cells {
             if arrived {
                 self.landed[at] = self.changes;
             }
-            if all || arrived || (!same_winds && winds[at] != self.winds[at]) {
+            let grown = grown && stems.touched[at];
+            if all || arrived || grown || (!same_winds && winds[at] != self.winds[at]) {
                 restack(at);
             }
         }
@@ -267,6 +292,9 @@ impl Cells {
             for &(at, _) in self.outlines.iter().chain(&outlines).flatten() {
                 restack(at);
             }
+        }
+        if grown {
+            self.stems.touched = [false; GAME_CELLS];
         }
         self.known = true;
         self.board = *board;
@@ -294,12 +322,12 @@ impl Cells {
     }
 }
 
-/// Rebuilds the stack of core cell `at`, if it is seen: the settled flower and the landing
-/// squares. The rebuilt stack.
+/// Rebuilds the stack of core cell `at`, if it is seen: the settled flower with its half
+/// stems and the landing squares. The rebuilt stack.
 fn restack(
     game: &Game,
     phase: &Phase,
-    wind: Wind,
+    (wind, stubs): (Wind, Stubs),
     outlines: &[Option<(usize, Layer)>; 2],
     at: usize,
     stacks: &mut [Stack; CELLS],
@@ -312,11 +340,17 @@ fn restack(
     stack.clear();
     match crate::look::settled(phase, position, game.board().cell(position)) {
         Some(sprite @ Sprite::Blown { .. }) => match wind {
-            Wind::Rest => stack.push(Layer { sprite: unblown(sprite), dy: 0 }),
+            Wind::Rest => {
+                stack.stubs = stubs;
+                stack.push(Layer { sprite: unblown(sprite), dy: 0 });
+            }
             Wind::Lit => stack.push(Layer { sprite, dy: 0 }),
             Wind::Gone => {}
         },
-        Some(sprite) => stack.push(Layer { sprite, dy: 0 }),
+        Some(sprite) => {
+            stack.stubs = stubs;
+            stack.push(Layer { sprite, dy: 0 });
+        }
         None => {}
     }
     for &(_, layer) in outlines.iter().flatten().filter(|(index, _)| *index == at) {
@@ -385,12 +419,25 @@ pub fn stacks_into(sprites: &[Placed], stacks: &mut [Stack; CELLS]) {
     }
 }
 
+/// The most cells redrawn in a frame only for a stem that grows: it can wait a frame unseen, and on
+/// the stock A1200 all of them at once ran past the field.
+const STEMS_PER_FRAME: usize = 1;
+/// The other cells of a frame beyond which no stem grows in it.
+const STEMS_BESIDE: usize = 1;
+
+/// Whether a half stem of `have` is gone in `want`: the other half is no longer there either, and it
+/// must not hang alone.
+fn lost(have: Stubs, want: Stubs) -> bool {
+    have.to_le_bytes().into_iter().zip(want.to_le_bytes()).any(|(have, want)| have > want)
+}
+
 /// Brings the cells of `composed`, what is in the frame being drawn, towards `stacks`, what
 /// should be there, at most `budget` cells. First, always, even beyond that, the cells where a
 /// landing square appears or goes away: so the square follows the pair in the very frame in
 /// which it changes column or lands. Then, within the rest, the cells that change for the game,
 /// from the bottom, those that go back to the painting after the bloom, and those that go into
-/// the colours of the bloom, from the top, like a wave.
+/// the colours of the bloom, from the top, like a wave; last those where only a stem grew, at most
+/// [`STEMS_PER_FRAME`].
 ///
 /// It looks only at the cells marked in `pending`, the only ones that can differ, and clears the
 /// mark on those it brings or that are already equal: on the stock A1200 comparing all the cells
@@ -422,7 +469,11 @@ pub fn advance(
             } else if want.is_blown() {
                 2
             } else {
-                u8::from(have.is_some_and(|have| have.is_blown()))
+                match have {
+                    Some(have) if have.is_blown() => 1,
+                    Some(have) if have.codes == want.codes && !lost(have.stubs, want.stubs) => 4,
+                    _ => 0,
+                }
             };
             changed[count] = (u8::try_from(index).unwrap_or(0), class);
             count += 1;
@@ -430,6 +481,7 @@ pub fn advance(
     }
     let changed = &changed[..count];
     let class = |wanted: u8| move |&&(_, class): &&(u8, u8)| class == wanted;
+    let whole = budget >= CELLS;
     let budget = budget.saturating_sub(changed.iter().filter(class(3)).count());
     let rest = changed
         .iter()
@@ -438,6 +490,13 @@ pub fn advance(
         .chain(changed.iter().filter(class(1)))
         .chain(changed.iter().filter(class(2)))
         .take(budget);
+    let busy = changed.iter().filter(|(_, class)| *class != 4).count();
+    let stems = match busy {
+        _ if whole => CELLS,
+        ..=STEMS_BESIDE => STEMS_PER_FRAME,
+        _ => 0,
+    };
+    let rest = rest.chain(changed.iter().filter(class(4)).take(stems));
     let mut count = 0;
     for &(index, _) in changed.iter().filter(class(3)).chain(rest) {
         let index = usize::from(index);
@@ -642,7 +701,8 @@ mod tests {
             [Buttons::NONE, Buttons::LEFT, Buttons::RIGHT, Buttons::ROTATE_CLOCKWISE, Buttons::SOFT_DROP];
         let (mut random, mut cells, mut kept) = (54_321_u32, Cells::NEW, [Stack::EMPTY; CELLS]);
         let (mut different, mut still, mut blown, mut origins) = (0, 0, 0, 0);
-        for _ in 0..20_000 {
+        let mut stemmed = 0;
+        for tick in 0..20_000 {
             random = random.wrapping_mul(1_103_515_245).wrapping_add(12_345);
             game.step(moves[(random >> 16) as usize % moves.len()]);
             // Each cell at rest, lit or gone, the same for many ticks in a row.
@@ -662,7 +722,17 @@ mod tests {
             });
             let before = kept;
             let mut pending = [false; CELLS];
-            let changed = cells.update(&game, &winds, &mut kept, &mut pending);
+            let changed = cells.update(&game, &winds, (tick, true), &mut kept, &mut pending);
+            // The stems are checked on their own (`stems.rs`): here, that every stack at rest has them.
+            for (position, at) in Position::all().map(|position| (position, game_index(position))) {
+                let Some(index) = index(position) else { continue };
+                let rest = !game.board().is_free(position) && !kept[index].is_blown();
+                let gone = kept[index].layers().count() == 0;
+                let stubs = if rest && !gone { cells.stems.stubs(at) } else { 0 };
+                assert_eq!(kept[index].stubs, stubs, "cell {at} at {tick}");
+                stemmed += usize::from(stubs != 0);
+                rebuilt[index].stubs = stubs;
+            }
             assert_eq!(kept, rebuilt);
             assert!(changed || kept == before, "stacks changed without saying so");
             for (index, (now, was)) in kept.iter().zip(&before).enumerate() {
@@ -684,6 +754,7 @@ mod tests {
                     usize::from(Some(origin) != Position::all().find(|position| mask.contains(*position)));
             }
         }
+        assert!(stemmed > 1000, "{stemmed}");
         assert!(origins > 10, "clears that do not start from the first cell: {origins}");
         assert_eq!(Cells::NEW.origin(&CellMask::default()), None);
         assert!(
@@ -790,6 +861,39 @@ mod tests {
         );
         advance(&stacks, &mut composed, &mut pending, 2, |_| {});
         assert_eq!(composed[0], Some(stacks[0]));
+    }
+
+    #[test]
+    fn a_stem_grows_a_cell_at_a_time_when_little_else_is_drawn_and_goes_at_once() {
+        let flower = Layer { sprite: OPEN, dy: 0 };
+        let cell = |stubs: Stubs| {
+            let mut stack = Stack::EMPTY;
+            stack.push(flower);
+            stack.stubs = stubs;
+            stack
+        };
+        let mut stacks = [cell(0); CELLS];
+        let mut composed = stacks.map(Some);
+        for index in [3, 4, 5] {
+            stacks[index] = cell(1);
+        }
+        let mut pending = [true; CELLS];
+        assert_eq!(advance(&stacks, &mut composed, &mut pending, 6, |_| {}), (1, 2), "one cell");
+        // Two other cells: the stems wait.
+        composed[60] = Some(Stack::EMPTY);
+        composed[61] = Some(Stack::EMPTY);
+        pending[60] = true;
+        pending[61] = true;
+        let mut brought = Vec::new();
+        assert_eq!(advance(&stacks, &mut composed, &mut pending, 6, |index| brought.push(index)), (2, 2));
+        assert_eq!(brought, [61, 60]);
+        assert_eq!(advance(&stacks, &mut composed, &mut pending, CELLS, |_| {}), (2, 0), "the whole field");
+        // The halves that go do not wait.
+        for index in [3, 4, 5] {
+            stacks[index] = cell(0);
+            pending[index] = true;
+        }
+        assert_eq!(advance(&stacks, &mut composed, &mut pending, 6, |_| {}), (3, 0));
     }
 
     #[test]
