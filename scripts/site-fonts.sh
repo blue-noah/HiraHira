@@ -18,7 +18,7 @@ if (( ! $+commands[uvx] )); then
   exit 1
 fi
 
-# Must match the unicode-range of the @font-face rule in crates/hirahira_site/templates/site.css.
+# Must match the unicode-range of the @font-face rule in site/styles/tokens.css.
 unicodes=(
   U+0000-00FF                       # Basic Latin and Latin-1
   U+0131 U+0152-0153                # dotless i, Œ œ

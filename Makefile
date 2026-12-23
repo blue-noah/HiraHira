@@ -6,12 +6,11 @@
 #   make amiga-assets  only the assets, from the masters that are there
 #   make assets-check  redoes everything in a temporary folder and says which generated files no
 #                      longer match rigs, paintings and code; exits with 1 if something changed
-#   make site          writes the website's pages and blossom pictures in web/site from the
-#                      templates and the game's data (crates/hirahira_site, plan docs/plans/site.md),
-#                      and the Amiga 1200 site's pages in web/amiga
-#   scripts/site.sh   the same pages assembled by Zola, which will replace the generator (issue #98)
-#   make site-check    says which files of web/site and web/amiga differ from what the generator
-#                      writes; exits with 1 if any do
+#   make site          writes the websites' pages and blossom pictures in web/site and web/amiga:
+#                      Zola assembles them from site/ and the game's data (scripts/site.sh, plan
+#                      docs/plans/site.md)
+#   make site-check    says which files of web/site and web/amiga differ from what it writes;
+#                      exits with 1 if any do
 #
 # The Amiga game is built with amiga/Makefile.
 
@@ -31,7 +30,7 @@ assets-check:
 	scripts/assets.sh check
 
 site:
-	cargo run -q --locked -p hirahira_site -- web/site web/amiga
+	scripts/site.sh write
 
 site-check:
-	cargo run -q --locked -p hirahira_site -- --check web/site web/amiga
+	scripts/site.sh check

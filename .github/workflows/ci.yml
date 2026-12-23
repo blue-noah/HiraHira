@@ -74,10 +74,10 @@ jobs:
             echo "amiga=$(has '^amiga/|^assets/build/amiga/')"
             # The Amiga site carries the disks and the player, built from the game: any change to
             # the game, its assets, the pages, their data, the font or the build publishes it again.
-            echo "amiga-site=$(has '^amiga/|^assets/build/amiga/|^web/amiga/|^crates/hirahira_(site|controls|core|game|garden)/|^web/site/(fonts/|favicon\.svg$)|^scripts/(build-amiga-site\.sh|amiga-player\.toml)$')"
+            echo "amiga-site=$(has '^amiga/|^assets/build/amiga/|^web/amiga/|^site/|^crates/hirahira_(controls|core|game|garden)/|^crates/hirahira_assets/src/site|^web/site/(fonts/|favicon\.svg$)|^scripts/(build-amiga-site\.sh|site\.sh|amiga-player\.toml)$|^\.github/actions/zola/')"
             # The pages are written from the game's data, the keys included; the statistics' script
             # and endpoint share the game's lists (ADR 0034).
-            echo "site=$(has '^site/|^scripts/site\.sh$|^crates/hirahira_assets/|^web/site/|^web/amiga/|^web/smoke/|^web/stats/|^web/cloudflare/|^web/_headers$|^web/_redirects$|^crates/hirahira_(site|controls|core|game|garden)/|^Makefile$')"
+            echo "site=$(has '^site/|^scripts/site\.sh$|^crates/hirahira_assets/|^web/site/|^web/amiga/|^web/smoke/|^web/stats/|^web/cloudflare/|^web/_headers$|^web/_redirects$|^crates/hirahira_(controls|core|game|garden)/|^Makefile$|^\.github/actions/zola/')"
             # The MSX ROM has the core and what the converter makes of the paintings and of the
             # Amiga's blossoms; its check plays the reference game of the Amiga's crate.
             echo "msx=$(has '^msx/|^crates/hirahira_(assets|controls|core)/|^amiga/rust-core/|^assets/art/backgrounds/|^assets/build/amiga/cells/')"
@@ -242,8 +242,8 @@ jobs:
           path: web/dist
           retention-days: 7
 
-  # The website (plan docs/plans/site.md): the committed pages must be what the generator writes
-  # from the templates and the game's data, and they must pass the smoke test in Chromium.
+  # The website (plan docs/plans/site.md): the committed pages must be what Zola writes from the
+  # templates and the game's data, and they must pass the smoke test in Chromium.
   site:
     needs: changes
     if: needs.changes.outputs.site == 'true'
@@ -257,26 +257,12 @@ jobs:
         with:
           # A pull request cannot read another pull request's cache: save it only on main.
           save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Install Zola
+        uses: ./.github/actions/zola
       - name: Pages up to date
         run: make site-check
-      # The same pages assembled by Zola (issue #98), which will replace the generator: the two must
-      # agree until then. The official release, verified; zsh for the script.
-      - name: The pages by Zola
-        env:
-          ZOLA: "0.23.6"
-          SHA256: 8f5132b3522412d04e395e0b25f6d68613ad272a873e54a2b3ebf664873024a4
-        run: |
-          curl -sSfL -o "$RUNNER_TEMP/zola.tar.gz" \
-            "https://github.com/getzola/zola/releases/download/v$ZOLA/zola-v$ZOLA-x86_64-unknown-linux-gnu.tar.gz"
-          echo "$SHA256  $RUNNER_TEMP/zola.tar.gz" | sha256sum --check
-          tar -xzf "$RUNNER_TEMP/zola.tar.gz" -C "$RUNNER_TEMP" zola
-          command -v zsh > /dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq zsh; }
-          PATH="$RUNNER_TEMP:$PATH" scripts/site.sh compare
-          git diff --exit-code site/data/game.json
-      # The generator's tests read the keys of the app and of the Amiga game, which can change
-      # without any Rust of the workspace changing.
-      - name: The generator's tests
-        run: cargo test --locked -p hirahira_site
+      - name: The pages' tests
+        run: node --test web/smoke/pages.test.mjs
       # The statistics' page script and Pages Function (ADR 0034), with Node's own test runner and
       # a mock of the Analytics Engine binding: no dependencies.
       - name: The statistics' tests
@@ -407,8 +393,8 @@ jobs:
           echo "$SHA256  $RUNNER_TEMP/binaryen.tar.gz" | sha256sum --check
           tar -xzf "$RUNNER_TEMP/binaryen.tar.gz" -C "$RUNNER_TEMP"
           echo "$RUNNER_TEMP/binaryen-$BINARYEN/bin" >> "$GITHUB_PATH"
-      - name: Install zsh
-        run: sudo apt-get install -y -qq zsh
+      - name: Install Zola
+        uses: ./.github/actions/zola
       - name: The site, with the disks and the player
         env:
           # Copperline has no toolchain file: it builds with ours, which has the wasm target.

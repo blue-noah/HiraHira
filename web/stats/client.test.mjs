@@ -1,4 +1,4 @@
-// The tests of the pages' statistics script (web/site/stats.js, written by crates/hirahira_site,
+// The tests of the pages' statistics script (web/site/stats.js, written by scripts/site.sh,
 // ADR 0034): the coarse values, Do Not Track and Global Privacy Control, the schema the endpoint
 // accepts, and one event per game. Usage: node --test web/stats/*.test.mjs
 import assert from "node:assert/strict";

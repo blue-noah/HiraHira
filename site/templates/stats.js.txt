@@ -1,7 +1,7 @@
 {% set game = load_data(path="data/game.json") -%}
 {% set statistics = game.statistics -%}
-// HiraHira's anonymous play statistics (ADR 0034). Written by crates/hirahira_site with the game's
-// own lists (crates/hirahira_game/src/stats.rs): do not edit the copies in web/site and web/amiga.
+// HiraHira's anonymous play statistics (ADR 0034). Written by Zola from site/templates/stats.js.txt
+// with the game's own lists (crates/hirahira_game/src/stats.rs): do not edit the copies in web.
 //
 // One small event per game, every field coarse, with no identifier, no cookie and no storage. The
 // page sends nothing when Do Not Track or Global Privacy Control is set, nor anywhere but on the

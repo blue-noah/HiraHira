@@ -11,7 +11,7 @@ use std::path::Path;
 use hirahira_controls::{Action, Platform, ways};
 use hirahira_core::{COLUMNS, Rules, VISIBLE_ROWS, Variety};
 use hirahira_game::{Choice, Pace, Row, Settings, stats};
-use hirahira_garden::{ARENAS, Family, Flower, JAPANESE_GARDEN};
+use hirahira_garden::{ARENAS, Date, Family, Flower, JAPANESE_GARDEN};
 
 /// The size the blossoms' SVGs declare, in pixels.
 pub const BLOSSOM_SIZE: u16 = 240;
@@ -199,10 +199,14 @@ fn statistics() -> Json {
 pub fn game() -> String {
     let labelled =
         |name: String, label: &str| Json::map([("id", Json::Text(name)), ("label", Json::text(label))]);
-    let seasons = JAPANESE_GARDEN.seasons.iter().map(|season| {
+    let seasons = JAPANESE_GARDEN.seasons.iter().enumerate().map(|(index, season)| {
+        let months = (1..=12)
+            .filter(|&month| JAPANESE_GARDEN.season_on(Date { year: 2026, month, day: 1 }) == index)
+            .map(|month| Json::Number(u32::from(month)));
         Json::map([
             ("name", Json::text(season.name)),
             ("slug", Json::text(slug(season.name))),
+            ("months", Json::List(months.collect())),
             ("flowers", Json::List(season.flowers.iter().map(flower).collect())),
         ])
     });
@@ -309,6 +313,7 @@ mod tests {
                 assert!(game.contains(&format!("\"slug\": \"{}\"", slug(flower.name))));
             }
         }
+        assert!(game.contains("\"months\": [1, 2, 12]"), "winter");
         for platform in Platform::ALL {
             assert!(game.contains(&format!("\"{}\": {{", key(platform))));
         }

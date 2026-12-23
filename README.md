@@ -16,8 +16,7 @@ The design is in the design document; the architectural decisions in [`docs/adr`
 | `crates/hirahira_audio` | the audio: generative music and synthesised effects, output with cpal |
 | `crates/hirahira` | the app for macOS and the browser with winit: composition root, keyboard, mouse, touches, platforms |
 | `crates/hirahira_assets` | the tool that prepares the backgrounds, and the assets of the Amiga and of the MSX proof of concept |
-| `crates/hirahira_site` | the generator of the website's pages and blossom pictures, from the game's own data |
-| `site/` | the same website as a Zola project, which will replace the generator (issue #98) |
+| `site/` | the websites as a Zola project: templates, stylesheets, the sites' own words and the game's data |
 | `web/site` | the website: the generated pages, fonts and images (plan `docs/plans/site.md`) |
 | `web/smoke` | the website's smoke test in Chromium, with Playwright |
 | `web/cloudflare` | the `hirahira` Cloudflare Pages project: `wrangler.toml` and the Pages Function of the anonymous statistics (ADR 0034) |
@@ -50,9 +49,10 @@ cargo deny check
 cargo run --release -p hirahira_assets -- assets/art assets/build   # regenerates the backgrounds for macOS
 ./scripts/build-web-backgrounds.sh            # regenerates the backgrounds for the browser (needs magick)
 uv run scripts/glyphs.py                      # regenerates the menu letters from EB Garamond (ADR 0021)
-make site                                     # rewrites the website's pages and blossom pictures in web/site, and the Amiga site in web/amiga
-make site-check                               # fails if web/site or web/amiga is not what the generator writes, as in CI
+make site                                     # needs Zola: rewrites the website's pages and blossom pictures in web/site, and the Amiga site in web/amiga
+make site-check                               # fails if web/site or web/amiga is not what Zola writes, as in CI
 npm ci --prefix web/smoke && node web/smoke/smoke.mjs   # the smoke test of both websites in Chromium
+node --test web/smoke/pages.test.mjs           # the checks of the pages that need no browser
 node --test web/stats/client.test.mjs web/stats/endpoint.test.mjs   # the statistics' script and endpoint (ADR 0034)
 scripts/stats-query.sh days                   # the anonymous statistics: days, minutes, gpus, platforms or SQL (token in the environment)
 ./scripts/site-fonts.sh                       # the website's EB Garamond subset (needs uv)
@@ -73,9 +73,9 @@ The `web` profile optimises for size (`opt-level = "z"`). The wasm weighs about 
 
 ## Why the site is built this way
 
-The website in `web/site` is plain HTML and CSS, with a few lines of script, and no framework or bundler. The plan with its measurable requirements is in [`docs/plans/site.md`](docs/plans/site.md).
+The website in `web/site` is plain HTML and CSS, with a few lines of script, and no JavaScript framework or bundler. The plan with its measurable requirements is in [`docs/plans/site.md`](docs/plans/site.md).
 
-- **Written from the game's data.** The blossoms, their names, species and colours, the seasons, the menu and the title screen come from the same crates the game uses, and the blossom pictures are drawn as SVG from their rigs. `crates/hirahira_site` writes the pages from the templates in `crates/hirahira_site/templates`, and `make site-check` fails in CI when the committed pages differ from what it writes, so the site cannot drift away from the game. The site's own words, kanji, flowering months and descriptions, are keyed by the catalogue and its tests check that they cover it exactly; the keys come from `crates/hirahira_controls`, the table the games read.
+- **Written from the game's data.** The blossoms, their names, species and colours, the seasons, the menu and the title screen come from the same crates the game uses, and the blossom pictures are drawn as SVG from their rigs. [Zola](https://www.getzola.org) assembles the pages from the project in `site/`, and `make site-check` fails in CI when the committed pages differ from what it writes, so the site cannot drift away from the game. The site's own words, kanji, flowering months and descriptions, are keyed by the catalogue and its tests check that they cover it exactly; the keys come from `crates/hirahira_controls`, the table the games read.
 - **The platform instead of libraries.** The phone menu and the blossom cards are native popovers; pages change with cross-document view transitions; entrance animations are scroll-driven; layout uses cascade layers, nesting and container queries. Each is a progressive enhancement, and nothing moves when the system asks for reduced motion.
 - **Accessible first.** A skip link, a visible focus ring, landmarks, one heading per level, AA contrast with colours defined in oklch, and every control reachable with the keyboard.
 - **Light.** One self-hosted font, EB Garamond Regular, subset to Latin for the headings; images in WebP and SVG, sized for phones and screens; files whose address carries their fingerprint are cached for a year. Without WebGPU, `/play` downloads none of the game's code.
