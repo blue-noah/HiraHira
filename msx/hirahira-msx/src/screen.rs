@@ -179,6 +179,27 @@ fn draw_title() {
     stamp((0, assets::TITLE_ROW), (centred(title.0), EMA_Y + 8), title);
 }
 
+/// The ema before a game: no score and no pairs.
+pub fn title() {
+    clean((EMA_X + 2, SCORE_Y), (EMA_WIDTH - 4, NEXT_Y + 2 * CELL - SCORE_Y));
+    let start = (assets::START_WIDTH, assets::START_HEIGHT);
+    stamp((assets::START_X, assets::START_ROW), (centred(start.0), SCORE_Y), start);
+}
+
+/// Only the paper in the field: no blossoms, no sprites, no words. The game knows nothing of it:
+/// [`Screen::resume`] shows it again.
+#[inline(never)]
+pub fn clear_field() {
+    vdp::sprites(&END);
+    clean((assets::FIELD_X, assets::FIELD_Y), (FIELD_WIDTH, FIELD_HEIGHT));
+}
+
+/// Shows a blossom at `(x, y)`, beside the chosen row of the menu.
+pub fn mark(x: u8, y: u8) {
+    let side = CELL as u8;
+    vdp::sprites(&[y - 1, 0, side, assets::FIRST_SET as u8, x, 0, side, 0, END[0], END[1]]);
+}
+
 impl Screen {
     /// The garden in spring comes out of the paper: all is in the VRAM, and the screen of the paper's colour.
     pub fn open(mut seasons: Seasons) -> Self {
@@ -194,30 +215,9 @@ impl Screen {
             skipped: false,
         };
         draw_title();
-        screen.title();
+        title();
         screen.seasons.reveal();
         screen
-    }
-
-    /// The ema before a game: no score and no pairs.
-    pub fn title(&self) {
-        clean((EMA_X + 2, SCORE_Y), (EMA_WIDTH - 4, NEXT_Y + 2 * CELL - SCORE_Y));
-        let start = (assets::START_WIDTH, assets::START_HEIGHT);
-        stamp((assets::START_X, assets::START_ROW), (centred(start.0), SCORE_Y), start);
-    }
-
-    /// Only the paper in the field: no blossoms, no sprites, no words. The game knows nothing of it:
-    /// [`Screen::resume`] shows it again.
-    #[inline(never)]
-    pub fn clear_field(&self) {
-        vdp::sprites(&END);
-        clean((assets::FIELD_X, assets::FIELD_Y), (FIELD_WIDTH, FIELD_HEIGHT));
-    }
-
-    /// Shows a blossom at `(x, y)`, beside the chosen row of the menu.
-    pub fn mark(&self, x: u8, y: u8) {
-        let side = CELL as u8;
-        vdp::sprites(&[y - 1, 0, side, assets::FIRST_SET as u8, x, 0, side, 0, END[0], END[1]]);
     }
 
     /// A new game, on an empty field.
@@ -229,7 +229,7 @@ impl Screen {
         self.score = u32::MAX;
     }
 
-    /// The game again, after [`Screen::clear_field`].
+    /// The game again, after [`clear_field`].
     pub fn resume(&mut self) {
         self.field.redraw();
     }
@@ -239,7 +239,7 @@ impl Screen {
         if self.seasons.restart() {
             self.seasons.hide();
             draw_title();
-            self.title();
+            title();
             self.seasons.reveal();
         }
     }

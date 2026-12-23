@@ -5,8 +5,8 @@
 //! button of the joystick choose, Esc or the second button go back.
 
 use crate::controls::{self, BACK, CHOOSE, DOWN, NO, UP, YES};
-use crate::screen::{FIELD_WIDTH, Screen, Text, assets, write_number, write_text};
-use crate::{marks, note, sound, vdp};
+use crate::screen::{FIELD_WIDTH, Text, assets, write_number, write_text};
+use crate::{marks, note, screen, sound, vdp};
 
 /// The frames an arrow is held before it moves again, and then between a move and the next.
 const FIRST_REPEAT: u8 = 24;
@@ -33,9 +33,21 @@ const BEST: usize = 10;
 #[unsafe(no_mangle)]
 pub static mut BEST_SCORES: [u32; BEST] = [0; BEST];
 
+/// [`Menu::play`], in the far bank ([`crate::far`]).
+pub extern "C" fn open(menu: &mut Menu) {
+    menu.play();
+}
+
+/// [`Menu::asks`], in the far bank.
+pub extern "C" fn ask(menu: &mut Menu) {
+    menu.leaves = menu.asks();
+}
+
 pub struct Menu {
     /// Grows while the menu waits, so that the player's time makes the seed of the game.
-    seed: u32,
+    pub seed: u32,
+    /// Whether the player wants to leave the game, after [`ask`].
+    pub leaves: bool,
     /// The keys held at the last frame.
     held: u8,
     /// The frames before an arrow that is held moves again.
@@ -44,45 +56,44 @@ pub struct Menu {
 
 impl Menu {
     pub const fn new() -> Self {
-        Self { seed: 1, held: u8::MAX, wait: 0 }
+        Self { seed: 1, leaves: false, held: u8::MAX, wait: 0 }
     }
 
-    /// Shows the menu until the player chooses to play: the seed of the game.
-    pub fn play(&mut self, screen: &mut Screen) -> u32 {
+    /// Shows the menu until the player chooses to play.
+    fn play(&mut self) {
         let mut row = 0;
         loop {
-            screen.clear_field();
-            screen.title();
+            screen::clear_field();
+            screen::title();
             let sound_row = if sound::muted() { assets::SOUND_OFF } else { assets::SOUND_ON };
             let rows = [assets::PLAY, assets::SCORES, sound_row];
             note(marks::MENU);
-            row = self.choose(screen, &rows, row, 0).0;
+            row = self.choose(&rows, row, 0).0;
             match row {
                 0 => break,
-                1 => self.scores(screen),
+                1 => self.scores(),
                 _ => sound::mute(!sound::muted()),
             }
         }
         self.release();
-        screen.clear_field();
-        self.seed
+        screen::clear_field();
     }
 
     /// Asks whether to leave the game, on the field, which hides it.
-    pub fn leaves(&mut self, screen: &mut Screen) -> bool {
-        screen.clear_field();
+    fn asks(&mut self) -> bool {
+        screen::clear_field();
         write_text(assets::LEAVE, MIDDLE - assets::LEAVE.width / 2, QUESTION_Y);
         note(marks::QUESTION);
         // As on the desktop the blossom starts on "Yes", and Esc stays in the game.
-        let (row, key) = self.choose(screen, &[assets::YES, assets::NO], 0, BACK | YES | NO);
+        let (row, key) = self.choose(&[assets::YES, assets::NO], 0, BACK | YES | NO);
         self.release();
-        screen.clear_field();
+        screen::clear_field();
         key & YES != 0 || key & (BACK | NO) == 0 && row == 0
     }
 
     /// Shows the best scores until a key.
-    fn scores(&mut self, screen: &mut Screen) {
-        screen.clear_field();
+    fn scores(&mut self) {
+        screen::clear_field();
         write_text(assets::BEST, MIDDLE - assets::BEST.width / 2, HEADING_Y);
         let best = best();
         if best.first() == Some(&0) {
@@ -103,14 +114,14 @@ impl Menu {
     /// Lets the player choose among `rows`, from the row `at`: the row, and the key that ended it,
     /// [`CHOOSE`] or one of `others`.
     #[inline(never)]
-    fn choose(&mut self, screen: &mut Screen, rows: &[Text], mut at: u8, others: u8) -> (u8, u8) {
+    fn choose(&mut self, rows: &[Text], mut at: u8, others: u8) -> (u8, u8) {
         let mut y = ROWS_Y;
         for &words in rows {
             write_text(words, WORDS_X, y);
             y += ROW;
         }
         loop {
-            screen.mark(MARKER_X as u8, (ROWS_Y - 2 + u16::from(at) * ROW) as u8);
+            screen::mark(MARKER_X as u8, (ROWS_Y - 2 + u16::from(at) * ROW) as u8);
             let key = self.press();
             let end = key & (CHOOSE | others);
             if end != 0 {
@@ -174,11 +185,12 @@ fn best() -> &'static mut [u32] {
     core::hint::black_box(best)
 }
 
-/// Puts `score` among the best, if it is one of them. A game without points is not kept.
-pub fn keep(mut score: u32) {
+/// Puts `score` among the best, if it is one of them. A game without points is not kept. In
+/// the far bank.
+pub extern "C" fn keep(score: &mut u32) {
     for place in best() {
-        if score > *place {
-            core::mem::swap(place, &mut score);
+        if *score > *place {
+            core::mem::swap(place, score);
         }
     }
 }

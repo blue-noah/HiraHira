@@ -8,7 +8,8 @@
 	.module game
 	.globl	_VDP_PORT		; the V9968's first port (vdp.rs)
 	.globl	_HIDDEN_TABLE		; where the next sprites go (vdp.rs)
-	.area	_DATA
+	.globl	code_bank
+	.area	_BSS
 rom_bank::
 	.ds	1
 rom_port:
@@ -52,7 +53,7 @@ _rom_out::
 	jr	z, 3$
 	ld	b, a
 	otir
-3$:	ld	a, #1			; the code's bank
+3$:	ld	a, (code_bank)
 	ld	(0x7000), a
 	ei
 	ret

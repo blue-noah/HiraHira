@@ -343,7 +343,7 @@ It needs Xcode's tools and Homebrew's SDL2, SDL2_ttf, Tcl/Tk, libpng, FreeType, 
 
 - **Every access** goes through `OUT (C)` / `IN (C)` from the port it found. At 98h a frame takes 0.06 ms more on average (11.61 ms instead of 11.55).
 - **The frames of a V9968 at 88h** are counted in H.KEYI, in Rust: port 8Ch says whether the interrupt is its own and clears it, so the V9968's S#0 and R#15 are left alone. Then the code that was in H.KEYI goes on. The machine's own VDP is not touched: its interrupt, H.TIMI and JIFFY go on as before.
-- **While the interrupts are on, the code must be in page 2 too:** the routine may be there. Whoever switches the bank of page 2 turns them off, as `rom_out`'s callers do.
+- **The interrupt's routines are in page 1** (section 12.0.0): they are there whatever bank is in page 2. The transfers still turn the interrupts off, because the routines talk to the VDP too.
 - **The check:** `make -C msx game-check-88`, with the fork's extension `HRA_V9968` beside a V9958; also at 50 Hz and beside a V9938. Not checked on real hardware.
 - **A trap of the toolchain:** a routine's address taken apart into bytes comes out with the same byte twice. It must be written as a whole.
 
@@ -505,6 +505,17 @@ At 50 Hz 780 of 16 531 frames, 4.7%, are over 1/50 s. The longest frames, but fo
 
 - **What is done.** The code is linked in one piece from 0x4010. What passes 0xC000 is kept in the ROM's last bank, and `start.s` copies it into the RAM of page 3 at the start. The variables follow, from 0xD000: the limit is 36.8 KB. Nothing in the code knows of it. The ROM is 512 KB.
 - **What was tried.** The whole code compiled for size fits (32,150 bytes), but 37% of the reference game's frames are late, against 9.4% now at 60 Hz; compiling only the functions of every frame for speed did not give the time back.
+
+### 12.0.0. Code in another bank
+
+23 December 2026. The limit was the layout's, not the machine's: the Z80 sees 64 KB, but page 2 can have any bank of the ROM.
+
+- **The far code.** The menu and Hana-fubuki, 4.3 KB that never run during a game, are linked for page 2 in the last bank, after the 4 KB for the RAM: 12 KB of room. `far_call` (`start.s`) puts that bank in page 2, calls the routine and puts the other code back.
+- **What it calls** must be in page 1. `msx/tools/place.py` works it out from the compiler's object: it follows the references from the far modules and from the interrupt's routines, and puts what it finds first, 5.2 KB. It stops the build if the other code reaches the far one without `far_call`.
+- **What is left.** The other code went from 35.7 to 31.6 KB, of 36.8. The reference game's times did not change: 1210 late frames of 19 871, against 1208.
+- **A trap.** The menu took `&mut Screen` through a struct: the compiler lost the screen's fixed address (section 12.0.2) and the other code grew by 3.8 KB. The menu now needs no `Screen`.
+
+**The fast commands.** R#20 bit 0, HS, makes the V9968's command engine faster. Late frames go from 6.1% to 5.5% at 60 Hz, from 5.1% to 4.9% at 50 Hz, from 7.2% to 6.9% with the V9968 on a cartridge; the longest season change from 1.09 to 0.89 s. In the emulator only.
 
 ### 12.0.1. The sprites between two frames
 

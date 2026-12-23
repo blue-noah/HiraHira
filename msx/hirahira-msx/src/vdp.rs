@@ -160,7 +160,7 @@ pub fn screen(fifty: bool) {
     unsafe { HIDDEN_TABLE = 0x7E };
     patterns(0);
     for (number, value) in [
-        (20, 0x18), // SP3 and EPAL; first, because SP3 changes how the VRAM is laid out
+        (20, 0x19), // SP3, EPAL and HS, the fast commands; first, because SP3 changes how the VRAM is laid out
         (0, 0x0E),  // G7
         (1, 0x02),  // the screen off
         (2, 0x1F),  // page 0
@@ -245,8 +245,8 @@ pub fn sprites_shown() -> bool {
 
 /// Serves the frames of the V9968: at each the new sprites show. On a cartridge its frames are
 /// counted too: the BIOS serves only the machine's own VDP.
-/// Once, before [`screen`], with the interrupts off. After it the code must be in pages 1 and 2
-/// whenever the interrupts are on.
+/// Once, before [`screen`], with the interrupts off. The routines are in page 1, whatever bank is in
+/// page 2: `msx/tools/place.py` puts them there.
 pub fn serve_frames() {
     let (hook, routine): (_, extern "C" fn()) =
         if port(0) == CARTRIDGE { (KEYI, serve) } else { (TIMI, serve_built_in) };
