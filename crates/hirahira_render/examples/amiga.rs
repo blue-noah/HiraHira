@@ -37,7 +37,7 @@ use std::path::{Path, PathBuf};
 use hirahira_core::{PairKinds, Variety};
 use hirahira_game::{Background, Bloom, Image, Morph, Scene, Sprite};
 use hirahira_garden::{Blossom, Fill, Palette, Rig, Season, Shape, Whorl};
-use hirahira_render::{Error, Gallery, Layout, Painting};
+use hirahira_render::{Error, Form, Gallery, Layout, Look, Painting, look, petals};
 
 /// The side of an Amiga cell, on the hires screen.
 const CELL: u32 = 40;
@@ -47,14 +47,16 @@ const OUTLINE: u32 = 2;
 /// of 40 instead of 37.5, so the two-pixel outline fits.
 #[allow(clippy::cast_precision_loss, reason = "small numbers")]
 const ROOM: f32 = (CELL - 2 * OUTLINE) as f32 / (CELL as f32 * 15.0 / 16.0);
+/// The radius of a flower, as a share of the cell it is drawn in (`frame.rs` of the renderer).
+const FLOWER_RADIUS: f32 = 0.47;
 /// The side of a master tile: thirty-two times the Amiga cell.
 const SIDE: u32 = 32 * CELL;
 /// How much larger it is drawn, before reducing: four samples per pixel, on top of the shader's
 /// soft edge.
 const SUPER: u32 = 2;
 /// The version of the masters format, in `masters.txt`: `hirahira_assets` reads it. Version 2
-/// adds the sway frames after the first six.
-const MASTERS_VERSION: u32 = 2;
+/// adds the sway frames after the first six, version 3 the outlines of the frost.
+const MASTERS_VERSION: u32 = 3;
 /// The field rows where the centres of the two tiles of each snapshot sit, from the bottom.
 const ROWS: [f32; 2] = [3.0, 9.0];
 
@@ -149,12 +151,36 @@ fn masters(out: &Path) -> Result<(), Box<dyn std::error::Error>> {
          tile {SIDE}\n\
          supersampling {SUPER}\n\
          pixels png rgba16 linear premultiplied\n\
-         sway {}\n",
-        sway.join(" ")
+         sway {}\n{}",
+        sway.join(" "),
+        frost_drawing(season)?
     );
     std::fs::write(out.join("masters.txt"), manifest)?;
     println!("{}", out.join("masters.txt").display());
     Ok(())
+}
+
+/// The frost's rig on its tile, for the retouch: a line `petal x y x y …` for each petal, from the
+/// one behind, and `crystal x y ray` for each crystal; in ten-thousandths of the tile, y down.
+fn frost_drawing(season: Season) -> Result<String, Box<dyn std::error::Error>> {
+    let Look::Rig(rig, _) = look(Image::Frost, season, small) else {
+        return Err("the frost is not a rig".into());
+    };
+    let unit = FLOWER_RADIUS * ROOM * 10_000.0;
+    let place = |[x, y]: [f32; 2]| format!(" {:.0} {:.0}", 5000.0 + x * unit, 5000.0 - y * unit);
+    let mut lines = String::new();
+    for placed in petals(rig, Bloom::OPEN) {
+        if placed.fill.is_petal() {
+            let points = Form::Shape(placed.shape).polygon(small).points;
+            let points: String =
+                points.into_iter().map(|point| place(placed.transform.apply(point))).collect();
+            lines.extend(["petal", &points, "\n"]);
+        } else {
+            let ray = placed.transform.y_axis[1] * unit;
+            lines.extend(["crystal", &place(placed.transform.origin), &format!(" {ray:.0}\n")]);
+        }
+    }
+    Ok(lines)
 }
 
 /// A tile as a 16-bit RGBA PNG, in linear light with premultiplied alpha.

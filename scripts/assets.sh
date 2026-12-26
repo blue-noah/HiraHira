@@ -59,6 +59,7 @@ case ${1:-} in
     mkdir -p $tmp/art/amiga $tmp/build/amiga
     rsync -a --exclude masters --exclude masters.sha256 $art/ $tmp/art/amiga/
     ln -s $root/assets/art/backgrounds $tmp/art/backgrounds
+    ln -s $root/assets/art/concept $tmp/art/concept
     draw $tmp/art/amiga
     export_assets $tmp/art $tmp/build/amiga $tmp/build
     changed=()

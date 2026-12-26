@@ -48,6 +48,7 @@ pub mod crunch;
 pub mod digits;
 pub mod extras;
 pub mod font;
+pub mod frost;
 pub mod layout;
 pub mod loader;
 pub mod masters;
@@ -112,12 +113,12 @@ pub fn seasons() -> Vec<String> {
 pub const BLOSSOM_FILTER: Filter = Filter::Sharpened(0.25);
 
 /// The filter the frost's master is reduced to the cell with: three-lobe Lanczos, which loses
-/// least on it before [`blossoms::retouch`] (`docs/plans/amiga-quality.md`).
+/// least on it before [`frost::retouch`] (`docs/plans/amiga-quality.md`).
 pub const FROST_FILTER: Filter = Filter::Lanczos3;
 
 /// The full-colour cells of each season from the masters `masters` (those of
 /// [`masters_folder`]), over the season's background `backings` (in the order of [`seasons`]),
-/// with the retouched frost ([`blossoms::retouch`]).
+/// with the retouched frost ([`frost::retouch`]).
 ///
 /// # Errors
 ///
@@ -125,7 +126,7 @@ pub const FROST_FILTER: Filter = Filter::Lanczos3;
 pub fn blossom_cells(masters: &Masters, backings: &[Backing]) -> Result<Vec<(String, Cells)>, Error> {
     let shrunk = masters.shrink(BLOSSOM_CELL, BLOSSOM_FILTER)?;
     let frost_cell = shrunk.first().map(|(_, cells)| cells.frost()).unwrap_or_default();
-    let tones = blossoms::retouch(&frost_cell, BLOSSOM_CELL);
+    let tones = frost::retouch(&frost_cell, BLOSSOM_CELL, &masters.manifest.frost);
     Ok(shrunk
         .into_iter()
         .zip(backings)
