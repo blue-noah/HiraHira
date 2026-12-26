@@ -56,6 +56,7 @@ pub mod outline;
 pub mod pack;
 pub mod palette;
 pub mod planar;
+pub mod pond;
 pub mod quantize;
 pub mod question;
 pub mod raster;
@@ -272,6 +273,7 @@ pub fn build(art: &Path, out: &Path) -> Result<(), Error> {
     write(&out.join("sounds.hha"), &sounds::sounds().file)?;
     write(&out.join("extras.hhx"), &extras::encode(&sections))?;
     write_loader(&out.join("loader.hhl"), loader::GLYPHS)?;
+    write(&out.join("pond.hhw"), &pond::file(art)?)?;
     let height = layout::DIGIT_HEIGHT.cast_unsigned();
     let numbers = digits::sheet(height);
     write(&out.join("digits.hhs"), &numbers.chunky())?;

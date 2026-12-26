@@ -404,6 +404,20 @@ pub fn toggle() {
     master();
 }
 
+/// The sound on or off, as chosen.
+pub fn sound(on: bool) {
+    if self::muted() == on {
+        toggle();
+    }
+}
+
+/// True if the player has turned the sound off.
+#[must_use]
+pub fn muted() -> bool {
+    // SAFETY: only the game touches it.
+    unsafe { (*shared()).muted }
+}
+
 /// The season change begins on the screen (false), or is over (true).
 #[optimize(size)]
 #[inline(never)]

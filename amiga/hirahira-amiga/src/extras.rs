@@ -41,18 +41,18 @@ const MOST_BYTES: u32 = 256 * 1024;
 
 /// The requesters of the game's process, off while the extras are being looked for or read.
 #[derive(Debug)]
-struct Quiet {
+pub struct Quiet {
     process: Ptr,
     before: Option<u32>,
 }
 
 impl Quiet {
-    const fn new() -> Self {
+    pub const fn new() -> Self {
         Self { process: core::ptr::null_mut(), before: None }
     }
 
     /// No requesters from now on.
-    fn on(&mut self) {
+    pub fn on(&mut self) {
         if self.before.is_some() {
             return;
         }
@@ -65,7 +65,7 @@ impl Quiet {
     }
 
     /// The requesters as they were.
-    fn off(&mut self) {
+    pub fn off(&mut self) {
         if let Some(before) = self.before.take() {
             // SAFETY: the same process as in `on`.
             unsafe { poke32(self.process, offsets::PROCESS_WINDOW_PTR, before) };

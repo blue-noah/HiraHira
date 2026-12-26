@@ -1536,6 +1536,18 @@ The petals' chains in assembler, beyond the rows, were not started.
 | Copperline is young | born in June 2026: the important measures are confirmed in WinUAE |
 | The ROM | to play with a real Kickstart you need a bought ROM, for example with Cloanto's Amiga Forever. Neither the ROM nor its path go into the repository: `make` takes it from the `KICKSTART` environment variable |
 
+### The title screen, 26 December 2026
+
+The koi pond (ADR 0039), `pond.rs` and `pond/screen.rs`, measured in Copperline with the AROS ROM:
+
+| | stock A1200 | 68030 |
+| --- | --- | --- |
+| Chip RAM free with the pond open | about 800 KB | about 1.6 MB |
+| fields skipped while it is still | 0 | 0 |
+| the koi's chains, at most, in a field | 7 ms | 1.8 ms |
+
+The water packed: 80 948 bytes at 640 × 512 with the error spread, 76 992 with an ordered dither, 52 995 without, 21 721 at 320 × 256 doubled, the one chosen. From the floppy the pond is there 20 s after the machine is turned on, of which 13 go before the game's first instruction; 32 s as long as its pictures were at the end of `HiraHira.dat`. The reference game, which skips the pond, is unchanged on both machines. Disk 1 has about 8 KB left. Still to be tried: a real mouse pointer in the way, on a real machine; Kickstart 3.1.
+
 ## 12. Checks and corrections against the approved plan
 
 Checked on the web on 15 December 2026:

@@ -66,6 +66,7 @@ fn masters(root: &Path) {
 /// is the garden's winter, the other is not in the catalogue) and the flower masters with one
 /// rectangle per tile. The fonts come from the EB Garamond the tool carries.
 fn art(root: &Path) {
+    concept(root);
     for (name, colour) in [("garden-winter", [40, 90, 60]), ("sea", [90, 140, 200])] {
         RgbImage::from_fn(64, 36, |x, _| if x < 40 { Rgb(colour) } else { Rgb([230, 220, 200]) })
             .save(root.join(format!("art/backgrounds/{name}.jpeg")))
@@ -186,6 +187,14 @@ fn sprites_read_back(build: &Path) {
     assert_eq!(&bank[..6], b"HHAU\0\x02", "the version with the loader's theme");
     let loader = std::fs::read(build.join("loader.hhl")).unwrap();
     assert_eq!(&loader[..8], b"HHLD\0\x01\0\x0A", "common, five fronts and four seasons");
+    let pond = std::fs::read(build.join("pond.hhw")).unwrap();
+    assert_eq!(&pond[..8], b"HHPD\0\x01\0\x06", "colours, water, front, rings, koi and words");
+    let pond_long = |at: usize| u32::from_be_bytes(pond[at..at + 4].try_into().unwrap()) as usize;
+    assert_eq!(
+        (0..6).map(|section| pond_long(16 + 12 * section)).collect::<Vec<_>>(),
+        [138, 40_960, 163_840, 4032, 40_960, 16_384]
+    );
+    assert_eq!(pond_long(8 + 12 * 5) + pond_long(12 + 12 * 5), pond.len());
     for (index, season) in seasons().iter().enumerate() {
         let file = std::fs::read(build.join(format!("sprites-{season}.hhb"))).unwrap();
         let header: Vec<usize> = (4..14).step_by(2).map(|at| word(&file, at)).collect();
@@ -239,6 +248,37 @@ fn sprites_read_back(build: &Path) {
     }
 }
 
+/// The concept's sheets of the title screen: an oval on blue in each cell, and a plain water.
+#[allow(clippy::cast_precision_loss, clippy::cast_possible_truncation, reason = "small pictures")]
+fn concept(root: &Path) {
+    let folder = root.join("art/concept");
+    std::fs::create_dir_all(&folder).unwrap();
+    for (name, columns) in [("lily-pads", 5), ("petals", 5), ("koi", 4), ("koi-swim", 4)] {
+        RgbImage::from_fn(columns * 60, 80, |x, y| {
+            let (dx, dy) = ((x % 60) as f32 - 30.0, (y % 40) as f32 - 20.0);
+            if (dx / 26.0).hypot(dy / 14.0) < 1.0 {
+                Rgb([200, 120 + (x % 60) as u8, 90])
+            } else {
+                Rgb([0, 0, 255])
+            }
+        })
+        .save(folder.join(format!("pond-{name}.jpeg")))
+        .unwrap();
+    }
+    RgbImage::from_fn(96, 54, |x, y| Rgb([10, 40 + x as u8 / 2, 60 + y as u8]))
+        .save(folder.join("pond-water.jpeg"))
+        .unwrap();
+}
+
+#[test]
+fn a_missing_sheet_of_the_title_screen_is_reported() {
+    broken(
+        "pond",
+        |root| std::fs::remove_file(root.join("art/concept/pond-koi.jpeg")).unwrap(),
+        &["pond-koi.jpeg"],
+    );
+}
+
 #[test]
 fn the_amiga_command_writes_paintings_blossoms_sprites_digits_and_fonts_that_read_back() {
     let root = workspace("ok");
@@ -252,7 +292,7 @@ fn the_amiga_command_writes_paintings_blossoms_sprites_digits_and_fonts_that_rea
         .filter(|name| name != "cells")
         .collect();
     written.sort();
-    assert_eq!(written.len(), 2 + 4 + 4 + 4 + 2 + 1 + 1 + 1 + 1 + 1, "{written:?}");
+    assert_eq!(written.len(), 2 + 4 + 4 + 4 + 2 + 1 + 1 + 1 + 1 + 1 + 1, "{written:?}");
     let service = std::fs::read(build.join("service.hhe")).unwrap();
     assert_eq!(&service[..6], b"HHSE\0\x01", "the words of the service ema");
     let cells: Vec<String> = seasons().iter().map(|season| format!("cells/blossoms-{season}.png")).collect();
@@ -475,9 +515,18 @@ fn an_output_that_cannot_be_written_is_reported() {
         },
         &["build"],
     );
+}
+
+#[test]
+fn a_sound_or_a_picture_that_cannot_be_written_is_reported() {
     broken("extras", |root| std::fs::create_dir_all(root.join("build/extras.hhx")).unwrap(), &["extras.hhx"]);
     broken("sounds", |root| std::fs::create_dir_all(root.join("build/sounds.hha")).unwrap(), &["sounds.hha"]);
     broken("loader", |root| std::fs::create_dir_all(root.join("build/loader.hhl")).unwrap(), &["loader.hhl"]);
+    broken("pond-out", |root| std::fs::create_dir_all(root.join("build/pond.hhw")).unwrap(), &["pond.hhw"]);
+}
+
+#[test]
+fn a_word_or_a_digit_that_cannot_be_written_is_reported() {
     broken(
         "service",
         |root| std::fs::create_dir_all(root.join("build/service.hhe")).unwrap(),

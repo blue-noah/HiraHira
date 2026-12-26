@@ -972,10 +972,35 @@ pub mod dos {
         #[must_use]
         pub fn open_old(self, name: &[u8]) -> u32 {
             const MODE_OLDFILE: u32 = 1005;
+            self.open(name, MODE_OLDFILE)
+        }
+
+        /// `Open(name, MODE_NEWFILE)`: the file `name`, which ends with a zero, made again empty; zero
+        /// if it cannot be, as on a protected disk.
+        #[must_use]
+        pub fn open_new(self, name: &[u8]) -> u32 {
+            const MODE_NEWFILE: u32 = 1006;
+            self.open(name, MODE_NEWFILE)
+        }
+
+        fn open(self, name: &[u8], mode: u32) -> u32 {
             let mut regs = Regs::default();
             regs.d[1] = reg(name.as_ptr());
-            regs.d[2] = MODE_OLDFILE;
+            regs.d[2] = mode;
             self.call(-30, &mut regs)
+        }
+
+        /// `Write(file, bytes, length)`: the bytes written, or -1 on an error.
+        ///
+        /// # Safety
+        ///
+        /// `file` comes from [`Dos::open_new`].
+        pub unsafe fn write(self, file: u32, bytes: &[u8]) -> u32 {
+            let mut regs = Regs::default();
+            regs.d[1] = file;
+            regs.d[2] = reg(bytes.as_ptr());
+            regs.d[3] = bytes.len() as u32;
+            self.call(-48, &mut regs)
         }
 
         /// `Read(file, buffer, length)`: the bytes read, or -1 on an error.
@@ -996,7 +1021,8 @@ pub mod dos {
         ///
         /// # Safety
         ///
-        /// `file` comes from [`Dos::open_old`], with no packets in flight, and is no longer used.
+        /// `file` comes from [`Dos::open_old`] or [`Dos::open_new`], with no packets in flight, and is
+        /// no longer used.
         pub unsafe fn close(self, file: u32) {
             let mut regs = Regs::default();
             regs.d[1] = file;

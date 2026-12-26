@@ -15,7 +15,7 @@ use core::hash::Hash;
 use hirahira_amiga_core::{
     BUTTONS_SEED, Fingerprint, REFERENCE_FINGERPRINT, SEED, TICKS, reference_buttons, seal,
 };
-use hirahira_core::{Buttons, Cell, Column, Event, Events, Game, Phase, Position, Row, Rules, VISIBLE_ROWS};
+use hirahira_core::{Buttons, Cell, Column, Event, Events, Game, Phase, Position, Row, VISIBLE_ROWS};
 use hirahira_garden::{Date, Rgb, Season};
 
 use crate::arguments::Arguments;
@@ -28,6 +28,7 @@ use crate::copper::{self, Program};
 use crate::copper::{Group, Words};
 use crate::debug::{self as overlay, Mode, Overlay, PARTS, Part as Cost, Sample, State};
 use crate::display::{self, CHANNELS, Chains, Display, PAIR, PETALS, Palette, Recolour};
+use crate::extras::Quiet;
 use crate::field::{self, CELL_PIXELS, CELL_WORDS, COLUMNS, GAME_CELLS, SIDE, Stack, Wind};
 use crate::formats::{Banks, Cells, FIXED, Metrics, Painting, Sheet};
 use crate::fubuki::{self, Fubuki, Veil};
@@ -42,7 +43,10 @@ use crate::packed::{PALETTE, PackedCell};
 use crate::paula;
 use crate::petals::{self, Kind, Petals};
 use crate::planar;
+use crate::pond::Petal;
+use crate::pond::screen::Pond;
 use crate::question::{self, Question};
+use crate::save::{self, Save, Seasons};
 use crate::service::{self, Band, Machine, Pieces as ServicePieces, Tablet};
 use crate::sprites::{
     self as sprite, BANK, Bank, Chain, Content, Distances, IMAGE_BYTES, IMAGE_WORDS, Indexed, Origin,
@@ -1235,6 +1239,8 @@ struct World {
     timer: Option<Timer>,
     game: Game,
     look: Look,
+    /// The best seasons, with those of this game.
+    seasons: Seasons,
     pace: Pace,
     frames: Frames,
     controls: Controls,
@@ -1417,6 +1423,7 @@ unsafe fn place(memory: *mut World, pieces: Pieces) {
         addr_of_mut!((*memory).timer).write(timer);
         addr_of_mut!((*memory).game).write(game);
         addr_of_mut!((*memory).look).write(Look::new());
+        addr_of_mut!((*memory).seasons).write(Seasons::default());
         addr_of_mut!((*memory).pace).write(Pace::default());
         addr_of_mut!((*memory).frames).write(Frames::default());
         addr_of_mut!((*memory).controls).write(Controls::default());
@@ -1564,15 +1571,83 @@ fn run(task: Ptr, arguments: Arguments) -> i32 {
     let timer = timer_device.open();
     let clock = timer.map_or((0, 709_379), Timer::read_e_clock);
     debug::print(b"start: the code from %ld ms\n\0", &[micros(clock.0, clock.1) / 1000]);
-    let Some(Ok(loader)) = dos.map(Loader::open) else {
+    let host = Host { dos, gfx, intuition, joystick, timer };
+    let mut kept = if demo { Save::default() } else { read_save(dos) };
+    // From the pond to a game and back, until Quit; the demo plays once, and so does the game if the
+    // pond does not open.
+    let result = loop {
+        let before = kept;
+        let (result, again) = round(host, arguments, &mut kept, &say);
+        if kept != before && !demo {
+            write_save(dos, &kept);
+        }
+        if !again {
+            break result;
+        }
+    };
+    drop(timer_device);
+    result
+}
+
+/// What the game asks the system through.
+#[derive(Clone, Copy)]
+struct Host {
+    dos: Option<Dos>,
+    gfx: Graphics,
+    intuition: Intuition,
+    joystick: Option<LowLevel>,
+    timer: Option<Timer>,
+}
+
+/// The choices and the best seasons, next to the executable.
+const SAVE: &[u8] = b"PROGDIR:HiraHira.sav\0";
+
+/// The choices and the best seasons kept, or those of a first start.
+#[optimize(size)]
+fn read_save(dos: Option<Dos>) -> Save {
+    let mut bytes = [0; save::BYTES];
+    let Some((dos, file)) = dos.map(|dos| (dos, dos.open_old(SAVE))).filter(|(_, file)| *file != 0) else {
+        return Save::default();
+    };
+    // SAFETY: the file just opened, read into a buffer as long as asked, then closed.
+    let read = unsafe {
+        let read = dos.read(file, bytes.as_mut_ptr(), save::BYTES as u32);
+        dos.close(file);
+        read
+    };
+    if read == save::BYTES as u32 { Save::read(&bytes).unwrap_or_default() } else { Save::default() }
+}
+
+/// Writes them, with no requester if the disk is protected or full: then they last until the game is
+/// left.
+#[optimize(size)]
+fn write_save(dos: Option<Dos>, save: &Save) {
+    let Some(dos) = dos else { return };
+    let mut quiet = Quiet::new();
+    quiet.on();
+    let file = dos.open_new(SAVE);
+    let mut written = 0;
+    if file != 0 {
+        // SAFETY: the file just opened, then closed.
+        unsafe {
+            written = dos.write(file, &save.bytes());
+            dos.close(file);
+        }
+    }
+    quiet.off();
+    debug::print(b"save: %ld bytes written\n\0", &[written]);
+}
+
+/// The pond and a game: the return code, and whether to go back to the pond.
+#[optimize(size)]
+fn round(host: Host, arguments: Arguments, kept: &mut Save, say: &dyn Fn(&[u8])) -> (i32, bool) {
+    let Host { dos, gfx, intuition, joystick, timer } = host;
+    let demo = arguments.demo;
+    let Some(Ok(mut loader)) = dos.map(Loader::open) else {
         say(b"HiraHira cannot open HiraHira.dat next to it.\n\0");
-        return RETURN_FAIL;
+        return (RETURN_FAIL, false);
     };
 
-    let Some(memory) = Owned::<World>::room() else {
-        say(b"HiraHira is out of memory.\n\0");
-        return RETURN_FAIL;
-    };
     // The demo always starts in the same season, to get the same images every time: spring, or
     // the one asked for.
     let start = if demo { Season::on(0, arguments.start()) } else { today(dos) };
@@ -1585,11 +1660,34 @@ fn run(task: Ptr, arguments: Arguments) -> i32 {
         b"sound %ld, the theme from %ld ms\n\0",
         &[u32::from(sound), micros(clock.0, clock.1) / 1000],
     );
+    paula::sound(kept.sound);
+    // The title screen, with memory of its own that goes back before the game takes any.
+    let mut again = false;
+    if !demo && let Some(mut pond) = Pond::open(gfx, intuition, &loader) {
+        memory_report(b"chip free with the pond %ld, largest %ld\n\0");
+        let clock = timer.map_or((0, 709_379), Timer::read_e_clock);
+        debug::print(b"start: the pond from %ld ms\n\0", &[micros(clock.0, clock.1) / 1000]);
+        // The disk reads the first season while the player looks at the pond.
+        loader.start_ahead(look::painting(start));
+        let stick = || {
+            joystick.map_or_else(read_registers, |joystick| Joystick::from_port(joystick.read_joy_port(1)))
+        };
+        if pond.choose(stick, || loader.poll(), timer, kept) == Petal::Quit {
+            drop(pond);
+            paula::stop();
+            return (RETURN_OK, false);
+        }
+        again = true;
+    }
+    let Some(memory) = Owned::<World>::room() else {
+        say(b"HiraHira is out of memory.\n\0");
+        return (RETURN_FAIL, false);
+    };
     let canvas = Canvas::new();
     let sheet = Memory::new(SHEET_CELLS * PackedCell::BYTES, exec::MEMF_PUBLIC | exec::MEMF_CLEAR);
     let (glyph, chip) = chip_blocks();
     let cache = data_cache(None);
-    let result = match (Game::new(Rules::default(), seed), canvas, sheet, chip) {
+    let result = match (Game::new(kept.rules(), seed), canvas, sheet, chip) {
         (Ok(game), Some(canvas), Some(sheet), (Some(planar), Some(glyphs))) => {
             let pieces = Pieces {
                 gfx,
@@ -1611,7 +1709,11 @@ fn run(task: Ptr, arguments: Arguments) -> i32 {
                 place(memory.at(0), pieces);
                 Owned::<World>::new(memory)
             };
-            world.play(intuition, joystick, &say)
+            world.seasons = Seasons::new(kept.best);
+            let result = world.play(intuition, joystick, say);
+            kept.best = world.seasons.best;
+            kept.sound = !paula::muted();
+            result
         }
         (Err(_), _, _, _) => RETURN_FAIL,
         _ => {
@@ -1622,8 +1724,7 @@ fn run(task: Ptr, arguments: Arguments) -> i32 {
     data_cache(Some(cache));
     // Paula goes back, if the game did not get to play.
     paula::stop();
-    drop(timer_device);
-    result
+    (result, again && result == RETURN_OK)
 }
 
 /// How much stack the game uses: the free part is marked at the start, and the lowest mark that
@@ -2937,6 +3038,9 @@ impl World {
         let mut gust = false;
         for event in events.iter() {
             season_changed |= event == Event::SeasonChanged;
+            if event == Event::SeasonOver {
+                self.seasons.over(self.game.score());
+            }
             gust |= matches!(event, Event::Cleared { .. } | Event::SeasonOver);
             paula::event(event, self.start.after(self.game.seasons_passed()));
             if let Some(demo) = &mut self.demo {

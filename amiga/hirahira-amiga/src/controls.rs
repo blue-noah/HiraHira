@@ -92,7 +92,7 @@ const QUIT: u128 = codes(Action::QuitAtOnce, 0);
 const KEYS: u128 = LEFT | RIGHT | CLOCKWISE | COUNTER_CLOCKWISE | DROP | QUIT;
 
 /// The release bit in the raw codes.
-const RELEASE: u16 = 0x80;
+pub const RELEASE: u16 = 0x80;
 
 /// The keys held down, from the `IDCMP_RAWKEY` events, and the joystick read every frame.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
