@@ -18,13 +18,14 @@ use std::path::{Path, PathBuf};
 
 use super::backdrop::PIXEL_ASPECT;
 use super::blossoms::{FRAMES, SLOTS, Shrunk};
+use super::frost::Drawing;
 use super::resample::{Filter, Linear, Mapping, resample};
 use super::{Error, FROST_FILTER, seasons};
 
 /// The name of the format, in the first useful line of `masters.txt`.
 pub const FORMAT: &str = "hirahira-amiga-masters";
-/// The version of the format that can be read: 2 has the sway frames.
-pub const VERSION: u32 = 2;
+/// The version of the format that can be read: 2 has the sway frames, 3 the frost's outlines.
+pub const VERSION: u32 = 3;
 /// The pixel encoding that can be read.
 pub const PIXELS: &str = "png rgba16 linear premultiplied";
 /// The name of the manifest in the masters folder.
@@ -32,7 +33,7 @@ pub const MANIFEST: &str = "masters.txt";
 
 /// The manifest of the masters: the side of the tiles, how much larger they were drawn and the
 /// angles of the sway frames.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Manifest {
     /// The side of a tile, in pixels.
     pub tile: u32,
@@ -41,12 +42,15 @@ pub struct Manifest {
     /// The sway frames, after the six of the sheet: how far each turns the open flower, in
     /// degrees, the same way as frames 4 and 5 (clockwise on the screen).
     pub sway: Vec<i16>,
+    /// The outlines of the frost's rig on its tile.
+    pub frost: Drawing,
 }
 
 impl Manifest {
     /// The manifest from the text of `masters.txt`: lines `<key> <value>`, with `#` for comments.
     /// `format`, `tile`, `supersampling`, `pixels` and `sway` are required; `sway` has the angles
-    /// separated by spaces, and can have none.
+    /// separated by spaces, and can have none. A `petal` for each petal of the frost, from the one
+    /// behind, has the points of its outline, `x y x y …`; a `crystal` has `x y ray`.
     ///
     /// # Errors
     ///
@@ -64,7 +68,7 @@ impl Manifest {
                 .map(str::trim)
         };
         if value("format") != Some(&format!("{FORMAT} {VERSION}")) {
-            return Err("not the masters manifest at version 2: redo them with `make masters`");
+            return Err("not the masters manifest at version 3: redo them with `make masters`");
         }
         if value("pixels") != Some(PIXELS) {
             return Err("the pixels are not 16-bit RGBA PNG in premultiplied linear light");
@@ -79,12 +83,25 @@ impl Manifest {
             .split_whitespace()
             .map(|angle| angle.parse::<i16>().map_err(|_| "a sway angle is not whole degrees"))
             .collect::<Result<_, _>>()?;
-        Ok(Self { tile, supersampling, sway })
+        // The petals and the crystals, a line each: the numbers in ten-thousandths of the tile.
+        let lines = |key: &'static str| {
+            text.lines().filter_map(move |line| line.trim().strip_prefix(key)).map(|rest| {
+                rest.split_whitespace()
+                    .map(|number| number.parse::<i16>().map(|number| f32::from(number) / 10_000.0))
+                    .collect::<Result<Vec<f32>, _>>()
+                    .map_err(|_| "a number of the frost's drawing is not whole")
+            })
+        };
+        let petals = lines("petal ")
+            .map(|numbers| numbers.map(|numbers| numbers.as_chunks().0.to_vec()))
+            .collect::<Result<_, _>>()?;
+        let crystals = lines("crystal ").collect::<Result<Vec<_>, _>>()?.concat().as_chunks().0.to_vec();
+        Ok(Self { tile, supersampling, sway, frost: Drawing { petals, crystals } })
     }
 }
 
 /// The masters folder, with its manifest already read.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Masters {
     folder: PathBuf,
     /// The manifest.
@@ -197,24 +214,33 @@ pub fn shrink_tile(pixels: &[Linear], tile: u32, cell: u16, filter: Filter) -> V
 mod tests {
     use super::*;
 
-    const GOOD: &str = "# comment\nformat hirahira-amiga-masters 2\ntile 80\nsupersampling 2\n\
+    const GOOD: &str = "# comment\nformat hirahira-amiga-masters 3\ntile 80\nsupersampling 2\n\
                         pixels png rgba16 linear premultiplied\nsway -6 3\n";
 
     #[test]
     fn the_manifest_reads_and_refuses_what_it_does_not_know() {
-        assert_eq!(Manifest::parse(GOOD), Ok(Manifest { tile: 80, supersampling: 2, sway: vec![-6, 3] }));
+        assert_eq!(
+            Manifest::parse(GOOD),
+            Ok(Manifest { tile: 80, supersampling: 2, sway: vec![-6, 3], frost: Drawing::default() })
+        );
         assert_eq!(
             Manifest::parse(&GOOD.replace("sway -6 3", "sway")).map(|manifest| manifest.sway),
             Ok(vec![])
         );
-        assert!(Manifest::parse(&GOOD.replace("masters 2", "masters 1")).unwrap_err().contains("version"));
+        assert!(Manifest::parse(&GOOD.replace("masters 3", "masters 2")).unwrap_err().contains("version"));
         assert!(Manifest::parse(&GOOD.replace("rgba16", "rgba8")).unwrap_err().contains("16-bit"));
         assert!(Manifest::parse(&GOOD.replace("tile 80", "tile 0")).unwrap_err().contains("side"));
         assert!(Manifest::parse(&GOOD.replace("supersampling 2", "")).unwrap_err().contains("side"));
         assert!(Manifest::parse(&GOOD.replace("sway -6 3", "")).unwrap_err().contains("sway"));
         assert!(Manifest::parse(&GOOD.replace("sway -6 3", "swaying 3")).unwrap_err().contains("sway"));
         assert!(Manifest::parse(&GOOD.replace("-6", "-6.5")).unwrap_err().contains("whole degrees"));
-        assert!(Manifest::parse("# format hirahira-amiga-masters 2\n").is_err(), "a comment does not count");
+        assert!(Manifest::parse("# format hirahira-amiga-masters 3\n").is_err(), "a comment does not count");
+        let drawn = format!("{GOOD}petal 0 0 5000 0 5000 2500\ncrystal 5000 2500 1000\n");
+        let frost = Manifest::parse(&drawn).unwrap().frost;
+        assert_eq!(frost.petals, [[[0.0, 0.0], [0.5, 0.0], [0.5, 0.25]]]);
+        assert_eq!(frost.crystals, [[0.5, 0.25, 0.1]]);
+        assert!(Manifest::parse(&drawn.replace("petal 0", "petal x")).unwrap_err().contains("whole"));
+        assert!(Manifest::parse(&drawn.replace("1000", "1e3")).unwrap_err().contains("whole"));
     }
 
     #[test]

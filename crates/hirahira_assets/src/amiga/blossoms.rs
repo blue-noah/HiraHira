@@ -32,13 +32,12 @@
 //! places, the rows the frames (open, open by 2/3 and by 1/3, bud, turned by 30° and by 60°); the
 //! sway frames belong only to the sprites, and are not in it.
 //! Column 6 has only the cell of row 3: the frost, retouched so that it reads at a glance
-//! ([`retouch`]), on the ice tones. Each pixel takes the nearest colour in Oklab.
+//! ([`super::frost::retouch`]), on the ice tones. Each pixel takes the nearest colour in Oklab.
 
 use image::RgbaImage;
 
 use super::colour::{Lab, Rgb, from_linear, lab, linear, nearest, oklab, rgb_of, to_linear};
 use super::layout::{FIELD, SCREEN_WIDTH};
-use super::palette::ICE;
 use super::planar::{CELL_COLOURS, Sheet};
 
 /// The columns of a master: the six places.
@@ -94,17 +93,6 @@ fn fit_cells(sheet: &mut Sheet, colours: &[Lab]) {
 pub fn drawn_cells() -> Vec<(u16, u16)> {
     (0..SLOTS).flat_map(|column| (0..ROWS).map(move |row| (column, row))).chain([(SLOTS, BUD)]).collect()
 }
-/// The frost tones, darkest first: the grey-blue shadow, the pale blue and the white, the ice of
-/// the palette ([`ICE`]), the same in every season.
-pub const FROST_TONES: [Rgb; 3] = [ICE[2], ICE[1], ICE[0]];
-/// Where the frost passes from one tone to the next, on the lightness stretched from 0 to 1
-/// between the darkest 2 % and the lightest 2 % of its pixels.
-pub const FROST_STEPS: [f32; 2] = [0.3, 0.72];
-/// How much lighter than its neighbours a frost pixel must be to be a crystal.
-pub const CRYSTAL: f32 = 0.05;
-/// How much darker than its neighbours a frost pixel must be to be a groove between the petals,
-/// one tone darker.
-pub const GROOVE: f32 = 0.025;
 /// The coverage from which a frost pixel is drawn.
 pub const SHOWN: f32 = 0.5;
 /// The coverage from which a pixel of the flower or of the outline is drawn, with the halftones.
@@ -159,7 +147,7 @@ impl Shrunk {
     }
 
     /// The full-colour cells over the background `backing`, with the frost `frost` already
-    /// retouched ([`retouch`]) in column [`SLOTS`], row [`BUD`].
+    /// retouched ([`super::frost::retouch`]) in column [`SLOTS`], row [`BUD`].
     #[must_use]
     pub fn cells(&self, frost: &[Option<Lab>], backing: &Backing) -> Cells {
         let cell = usize::from(self.cell);
@@ -504,65 +492,9 @@ impl Cells {
 }
 
 /// The colour of a pixel without the alpha, in Oklab.
-fn colour([r, g, b, alpha]: [f32; 4]) -> Lab {
-    oklab([r, g, b].map(|channel| (channel / alpha.max(f32::EPSILON)).clamp(0.0, 1.0)))
-}
-
-/// The frost `frost`, a cell of side `cell`, retouched so that it reads at a glance: the
-/// lightness is smoothed over the neighbours, so the fine veins of the master do not become
-/// noise, it is stretched from 0 to 1 between the darkest 2 % and the lightest 2 %, and it takes
-/// the [`FROST_TONES`] at the steps [`FROST_STEPS`]. A pixel lighter than its neighbours by
-/// [`CRYSTAL`] is a crystal, white; one darker by [`GROOVE`] is a groove between the closed
-/// petals, one tone darker.
 #[must_use]
-#[allow(
-    clippy::cast_precision_loss,
-    clippy::cast_possible_truncation,
-    clippy::cast_sign_loss,
-    reason = "indices and means of a few pixels"
-)]
-pub fn retouch(frost: &[[f32; 4]], cell: u16) -> Vec<Option<Lab>> {
-    let width = usize::from(cell);
-    let lightness: Vec<Option<f32>> =
-        frost.iter().map(|pixel| (pixel[3] >= SHOWN).then(|| colour(*pixel)[0])).collect();
-    // The mean of the neighbours that are drawn, with or without the pixel itself.
-    let around = |at: usize, with_centre: bool| -> f32 {
-        let (x, y) = (at % width, at / width);
-        let mut values = Vec::new();
-        for ny in y.saturating_sub(1)..=(y + 1).min(lightness.len() / width - 1) {
-            for nx in x.saturating_sub(1)..=(x + 1).min(width - 1) {
-                if with_centre || (nx, ny) != (x, y) {
-                    values.extend(lightness[ny * width + nx]);
-                }
-            }
-        }
-        values.iter().sum::<f32>() / values.len().max(1) as f32
-    };
-    let smooth: Vec<Option<f32>> =
-        (0..lightness.len()).map(|at| lightness[at].map(|_| around(at, true))).collect();
-    let mut sorted: Vec<f32> = smooth.iter().flatten().copied().collect();
-    sorted.sort_by(f32::total_cmp);
-    let pick = |share: f32| {
-        sorted.get((sorted.len().saturating_sub(1) as f32 * share) as usize).copied().unwrap_or(0.0)
-    };
-    let (low, high) = (pick(0.02), pick(0.98));
-    let tones = FROST_TONES.map(lab);
-    (0..lightness.len())
-        .map(|at| {
-            let value = lightness[at]?;
-            let near = around(at, false);
-            let level = (smooth[at].unwrap_or(value) - low) / (high - low).max(f32::EPSILON);
-            let tone = FROST_STEPS.iter().position(|&step| level < step).unwrap_or(2);
-            let tone = if value > near + CRYSTAL {
-                2
-            } else if value < near - GROOVE {
-                tone.saturating_sub(1)
-            } else {
-                tone
-            };
-            Some(tones[tone])
-        })
-        .collect()
+pub fn colour([r, g, b, alpha]: [f32; 4]) -> Lab {
+    oklab([r, g, b].map(|channel| (channel / alpha.max(f32::EPSILON)).clamp(0.0, 1.0)))
 }
 
 /// The colour of a premultiplied pixel over the background `under`, in sRGB: for the previews.
@@ -575,8 +507,9 @@ pub fn over([r, g, b, alpha]: [f32; 4], under: Rgb) -> Rgb {
 
 #[cfg(test)]
 mod tests {
+    use super::super::frost::{Drawing, retouch};
     use super::*;
-    use crate::amiga::colour::{lab, rgb_of};
+    use crate::amiga::colour::lab;
 
     #[test]
     fn a_cell_with_too_many_colours_gives_its_rarest_to_the_nearest() {
@@ -652,7 +585,7 @@ mod tests {
         let (plain, swaying) = (shrunk(8, RED), swaying(8, RED, 2));
         assert_eq!((plain.sway(), swaying.sway()), (0, 2));
         assert_eq!(swaying.frost(), plain.frost());
-        let frost = retouch(&plain.frost(), 8);
+        let frost = retouch(&plain.frost(), 8, &Drawing::default());
         let (before, after) =
             (plain.cells(&frost, &Backing::plain(UNDER)), swaying.cells(&frost, &Backing::plain(UNDER)));
         assert_eq!((before.rows(), after.rows()), (ROWS, ROWS + 2));
@@ -686,7 +619,7 @@ mod tests {
     #[test]
     fn the_cells_have_the_flower_its_soft_edge_and_a_two_pixel_shadow() {
         let shrunk = shrunk(8, RED);
-        let cells = shrunk.cells(&retouch(&shrunk.frost(), 8), &Backing::plain(UNDER));
+        let cells = shrunk.cells(&retouch(&shrunk.frost(), 8, &Drawing::default()), &Backing::plain(UNDER));
         assert_eq!(cells.pixels.len(), 56 * 48);
         let at = |x: usize, y: usize| cells.pixels[y * 56 + x];
         assert_eq!(at(3, 3), Pixel::Flower(oklab(RED)));
@@ -732,7 +665,7 @@ mod tests {
     #[test]
     fn the_sheet_takes_the_nearest_colour_and_keeps_the_mask() {
         let shrunk = shrunk(8, [0.79, 0.19, 0.19]);
-        let cells = shrunk.cells(&retouch(&shrunk.frost(), 8), &Backing::plain(UNDER));
+        let cells = shrunk.cells(&retouch(&shrunk.frost(), 8, &Drawing::default()), &Backing::plain(UNDER));
         let sheet = cells.sheet(&colours());
         assert_eq!((sheet.cell, sheet.grid), ((8, 8), (7, 6)));
         assert_eq!((sheet.mask[3 * 56 + 3], sheet.pixels[3 * 56 + 3]), (true, 1), "the light red");
@@ -786,7 +719,7 @@ mod tests {
     #[test]
     fn the_cells_image_reads_back_and_refuses_what_it_does_not_know() {
         let shrunk = shrunk(8, RED);
-        let cells = shrunk.cells(&retouch(&shrunk.frost(), 8), &Backing::plain(UNDER));
+        let cells = shrunk.cells(&retouch(&shrunk.frost(), 8, &Drawing::default()), &Backing::plain(UNDER));
         let image = cells.image();
         assert_eq!(image.dimensions(), (56, 48));
         assert_eq!(image.get_pixel(3, 3).0[3], FLOWER_ALPHA);
@@ -826,30 +759,5 @@ mod tests {
         assert!(mixed.iter().zip([0.3, 0.4, 0.5]).all(|(got, want)| (got - want).abs() < 1e-6));
         assert_eq!(over([0.0, 0.0, 0.0, 0.0], [10, 20, 30]), [10, 20, 30]);
         assert_eq!(over([1.0, 1.0, 1.0, 1.0], [10, 20, 30]), [255, 255, 255]);
-    }
-
-    #[test]
-    fn the_frost_is_retouched_into_the_ice_tones_with_crystals() {
-        // A 10 × 10 cell: a gradient from dark at the top to light at the bottom, in greys, a
-        // light dot halfway and an empty pixel.
-        let grey = |lightness: f32| {
-            let linear = lightness.powi(3);
-            [linear, linear, linear, 1.0]
-        };
-        #[allow(clippy::cast_precision_loss, reason = "few values")]
-        let mut frost: Vec<[f32; 4]> = (0..100).map(|at| grey(0.3 + 0.07 * (at / 10) as f32)).collect();
-        frost[54] = grey(0.85);
-        frost[99][3] = 0.0;
-        let tones = retouch(&frost, 10);
-        let tone =
-            |at: usize| tones[at].map(|colour| FROST_TONES.iter().position(|tone| *tone == rgb_of(colour)));
-        assert_eq!(tone(5), Some(Some(0)), "the darkest is the shadow, even in the groove at the top");
-        assert_eq!(tone(25), Some(Some(0)));
-        assert_eq!(tone(57), Some(Some(1)), "next to the crystal the tone stays");
-        assert_eq!(tone(95), Some(Some(2)));
-        assert_eq!(tone(54), Some(Some(2)), "the crystal");
-        assert_eq!(tones[99], None);
-        assert_eq!(FROST_TONES, [ICE[2], ICE[1], ICE[0]]);
-        assert!(retouch(&[[0.0; 4]], 1)[0].is_none());
     }
 }

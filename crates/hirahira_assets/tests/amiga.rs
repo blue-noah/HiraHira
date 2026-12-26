@@ -55,7 +55,7 @@ fn masters(root: &Path) {
     std::fs::write(
         folder.join("masters.txt"),
         format!(
-            "format hirahira-amiga-masters 2\ntile {TILE}\nsupersampling 1\n\
+            "format hirahira-amiga-masters 3\ntile {TILE}\nsupersampling 1\n\
              pixels png rgba16 linear premultiplied\nsway -3 3\n"
         ),
     )
@@ -407,10 +407,10 @@ fn a_missing_or_misshapen_blossom_master_is_reported() {
         "version",
         |root| {
             let path = root.join("art/amiga/masters/masters.txt");
-            let text = std::fs::read_to_string(&path).unwrap().replace("masters 2", "masters 9");
+            let text = std::fs::read_to_string(&path).unwrap().replace("masters 3", "masters 9");
             std::fs::write(path, text).unwrap();
         },
-        &["masters.txt", "version 2"],
+        &["masters.txt", "version 3"],
     );
     broken(
         "unreadable-manifest",
