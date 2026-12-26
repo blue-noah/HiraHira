@@ -34,6 +34,7 @@ pub mod motion;
 pub mod packed;
 pub mod petals;
 pub mod planar;
+pub mod pond;
 pub mod question;
 pub mod service;
 pub mod sound;

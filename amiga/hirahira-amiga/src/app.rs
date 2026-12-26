@@ -42,6 +42,8 @@ use crate::packed::{PALETTE, PackedCell};
 use crate::paula;
 use crate::petals::{self, Kind, Petals};
 use crate::planar;
+use crate::pond::Petal;
+use crate::pond::screen::Pond;
 use crate::question::{self, Question};
 use crate::service::{self, Band, Machine, Pieces as ServicePieces, Tablet};
 use crate::sprites::{
@@ -1585,6 +1587,19 @@ fn run(task: Ptr, arguments: Arguments) -> i32 {
         b"sound %ld, the theme from %ld ms\n\0",
         &[u32::from(sound), micros(clock.0, clock.1) / 1000],
     );
+    // The title screen, with memory of its own that goes back before the game takes any; the demo
+    // goes straight to the game, and so does the game if the pond does not open.
+    if !demo && let Some(mut pond) = Pond::open(gfx, intuition, &loader) {
+        memory_report(b"chip free with the pond %ld, largest %ld\n\0");
+        let stick = || {
+            joystick.map_or_else(read_registers, |joystick| Joystick::from_port(joystick.read_joy_port(1)))
+        };
+        if pond.choose(stick, timer) == Petal::Quit {
+            drop(pond);
+            paula::stop();
+            return RETURN_OK;
+        }
+    }
     let canvas = Canvas::new();
     let sheet = Memory::new(SHEET_CELLS * PackedCell::BYTES, exec::MEMF_PUBLIC | exec::MEMF_CLEAR);
     let (glyph, chip) = chip_blocks();

@@ -1,0 +1,575 @@
+//! The title screen on its own Intuition screen, with the system running: opened, moved on field by
+//! field until a petal is chosen, faded and closed before the game takes its memory.
+//!
+//! The screen is of eight planes on our own BitMap, the front playfield's 0, 2, 4 and 6 and the
+//! water's 1, 3, 5 and 7. The system makes its list for 256 colours; ours, reached through a
+//! `UCopList` at the first line, before the planes are fetched there, turns on the dual playfield
+//! and writes the sprites and the colours.
+
+#![allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_ptr_alignment,
+    reason = "a 32-bit machine: the screen's sizes and offsets and the addresses fit in 32 bits; AllocMem aligns to 8 bytes"
+)]
+
+use super::{
+    BOX, CHAIN, CHANNELS, COLOURS, HEAD, HEIGHT, KOI, KOI_HEIGHT, KOI_WIDTH, LINE, PLANE, PLANES, POINTERS,
+    POSES, Petal, RINGS, ROW, SECTIONS, SHADOW, WIDTH, WORDS, build, doubled, entry, koi, part, toned,
+};
+use crate::assets::POND_OFFSET;
+use crate::chipset::halves;
+use crate::controls::{Joystick, RELEASE};
+use crate::display::Display;
+use crate::loader::Loader;
+use crate::memory::Memory;
+use crate::paula;
+use crate::sys::graphics::{self, Graphics};
+use crate::sys::intuition::{self, Intuition};
+use crate::sys::timer::Timer;
+use crate::sys::{Ptr, exec, offsets, peek16, peek32, poke32};
+use crate::unpack::unpack;
+
+/// The pointer's data: one empty line, 16 wide.
+const POINTER: usize = 12;
+/// `struct BitMap` with its eight planes.
+const BIT_MAP: usize = 40;
+/// The bytes of a koi's picture as sprites: its rows for four channels.
+const PICTURE: usize = KOI_HEIGHT * 4 * LINE;
+/// The Chip RAM of the pond: the planes, the list, the chains of both fields, the pointer.
+const CHIP: usize = 2 * PLANES * PLANE + 2 * WORDS + 2 * CHANNELS * CHAIN + 8 + POINTER;
+/// What stays free for the system's screen and lists.
+const RESERVE: u32 = 32 * 1024;
+/// The steps of a fade, one every other field.
+const LIGHT: u32 = 16;
+
+/// The raw codes of the keys.
+mod key {
+    pub const M: u16 = 0x37;
+    pub const Q: u16 = 0x10;
+    pub const SPACE: u16 = 0x40;
+    pub const ENTER: u16 = 0x43;
+    pub const RETURN: u16 = 0x44;
+    pub const UP: u16 = 0x4C;
+    pub const DOWN: u16 = 0x4D;
+    pub const RIGHT: u16 = 0x4E;
+    pub const LEFT: u16 = 0x4F;
+}
+
+/// The pond, open.
+#[derive(Debug)]
+pub struct Pond {
+    gfx: Graphics,
+    intuition: Intuition,
+    screen: Ptr,
+    window: Ptr,
+    /// The front planes, then the water's, the list, the chains, the pointer: Chip RAM.
+    chip: Memory,
+    /// The BitMap, the palettes, the rings and the koi as sprites, in Fast RAM if there is some.
+    rest: Memory,
+    chosen: Petal,
+    field: u32,
+    /// What each koi's place in the chains holds, for each parity ([`Pond::swim`]): its picture and
+    /// first row, and the shadow's first row.
+    held: [[Option<(usize, usize, usize)>; KOI]; 2],
+}
+
+/// The offsets in the block in Chip RAM.
+const LIST: usize = 2 * PLANES * PLANE;
+const CHAINS: usize = (LIST + 2 * WORDS).next_multiple_of(8);
+const BLANK: usize = CHAINS + 2 * CHANNELS * CHAIN;
+/// The offsets in the other block. The koi's section is unpacked at its end, then laid out.
+const PALETTES: usize = BIT_MAP;
+const RING_BYTES: usize = (PALETTES + 3 * COLOURS).next_multiple_of(8);
+const PICTURES: usize = (RING_BYTES + SECTIONS[3]).next_multiple_of(8);
+const SHADOWS: usize = PICTURES + POSES * PICTURE;
+const REST: usize = SHADOWS + POSES * PICTURE;
+
+impl Pond {
+    /// Opens the pond in front. None if there is no memory, the pictures cannot be read or the
+    /// screen does not open: then the game starts without it.
+    #[must_use]
+    #[optimize(size)]
+    pub fn open(gfx: Graphics, intuition: Intuition, loader: &Loader) -> Option<Self> {
+        if exec::avail_mem(exec::MEMF_CHIP) < CHIP as u32 + RESERVE {
+            return None;
+        }
+        let chip = Memory::if_free(CHIP, exec::MEMF_CHIP | exec::MEMF_CLEAR)?;
+        let rest = Memory::if_free(REST, exec::MEMF_PUBLIC | exec::MEMF_CLEAR)?;
+        let null = core::ptr::null_mut();
+        let mut pond = Self {
+            gfx,
+            intuition,
+            screen: null,
+            window: null,
+            chip,
+            rest,
+            chosen: Petal::Play,
+            field: 0,
+            held: [[None; KOI]; 2],
+        };
+        pond.open_screen(loader).then_some(pond)
+    }
+
+    /// Reads and unpacks the pictures.
+    #[optimize(size)]
+    fn read(&mut self, loader: &Loader) -> bool {
+        let mut head = [0_u8; HEAD];
+        if !loader.read_at(POND_OFFSET, &mut head) {
+            return false;
+        }
+        let mut entries = [(0, 0); SECTIONS.len()];
+        for (index, slot) in entries.iter_mut().enumerate() {
+            let Some(entry) = entry(&head, index) else { return false };
+            *slot = entry;
+        }
+        // The sections are one after the other: one read.
+        let first = entries[0].0;
+        let bytes = entries.iter().map(|entry| entry.1).sum::<usize>();
+        let (Some(packed), Some(water)) =
+            (Memory::if_free(bytes, exec::MEMF_PUBLIC), Memory::if_free(SECTIONS[1], exec::MEMF_PUBLIC))
+        else {
+            return false;
+        };
+        // SAFETY: blocks just allocated, each as big as said, and ours; the pictures' area holds
+        // twice the koi's section, which is unpacked in its second half.
+        unsafe {
+            let packed = core::slice::from_raw_parts_mut(packed.start(), bytes);
+            if !loader.read_at(POND_OFFSET + first as u32, packed) {
+                return false;
+            }
+            let koi = self.rest.start().add(REST - SECTIONS[4]);
+            let targets = [
+                self.rest.start().add(PALETTES),
+                water.start(),
+                self.chip.start(),
+                self.rest.start().add(RING_BYTES),
+                koi,
+            ];
+            for ((target, size), (at, length)) in targets.into_iter().zip(SECTIONS).zip(entries) {
+                let out = core::slice::from_raw_parts_mut(target, size);
+                if packed.get(at - first..at - first + length).and_then(|bytes| unpack(bytes, out))
+                    != Some(size)
+                {
+                    return false;
+                }
+            }
+            self.double_water(core::slice::from_raw_parts(water.start(), SECTIONS[1]));
+            self.lay_koi(core::slice::from_raw_parts(koi, SECTIONS[4]));
+        }
+        true
+    }
+
+    /// The water's planes, each byte of the file on two bytes and two rows.
+    fn double_water(&self, water: &[u8]) {
+        let mut wide = [0_u16; 256];
+        for (byte, slot) in (0..=255).zip(&mut wide) {
+            *slot = doubled(byte);
+        }
+        for (row, bytes) in water.chunks_exact(ROW / 2).enumerate() {
+            let mut line = [0_u16; ROW / 2];
+            for (slot, &byte) in line.iter_mut().zip(bytes) {
+                *slot = wide[usize::from(byte)];
+            }
+            // Row by row the first plane, then the others.
+            let at = PLANES * PLANE + 2 * row * ROW;
+            for at in [at, at + ROW] {
+                // SAFETY: inside the water's planes, on an even address.
+                unsafe { self.chip.at::<[u16; ROW / 2]>(at).write(line) };
+            }
+        }
+    }
+
+    /// The koi's pictures as rows of sprites: for each picture, row and channel the two planes.
+    fn lay_koi(&self, planes: &[u8]) {
+        let width = KOI_WIDTH / 8;
+        let plane = width * KOI_HEIGHT * POSES;
+        for row in 0..KOI_HEIGHT * POSES {
+            let half = |index: usize, side: usize| -> [u8; 8] {
+                let at = plane * index + row * width + 8 * side;
+                core::array::from_fn(|byte| planes[at + byte])
+            };
+            // The picture is read whole before it is written: the source ends where the last of
+            // these rows does, and goes on more slowly than the writing.
+            let rows: [[[u8; 8]; 2]; 4] = core::array::from_fn(|channel| {
+                core::array::from_fn(|bit| half(channel % 2 * 2 + bit, channel / 2))
+            });
+            // SAFETY: inside the pictures' area: 64 bytes a row, one row at a time.
+            unsafe { self.rest.at::<[[[u8; 8]; 2]; 4]>(PICTURES + row * 4 * LINE).write(rows) };
+        }
+        for row in 0..KOI_HEIGHT * POSES {
+            // SAFETY: as above; the shadows' area starts where the source was, already laid out.
+            unsafe {
+                let rows = self.rest.at::<[[[u32; 2]; 2]; 4]>(PICTURES + row * 4 * LINE).read();
+                let any = |side: usize, half: usize| {
+                    let (even, odd) = (rows[2 * side], rows[2 * side + 1]);
+                    even[0][half] | even[1][half] | odd[0][half] | odd[1][half]
+                };
+                // Every pixel of the koi in the fifteenth colour: in all four planes.
+                let side = |side: usize| [[any(side, 0), any(side, 1)]; 2];
+                self.rest.at::<[[[u32; 2]; 2]; 4]>(SHADOWS + row * 4 * LINE).write([
+                    side(0),
+                    side(0),
+                    side(1),
+                    side(1),
+                ]);
+            }
+        }
+    }
+
+    fn list(&self) -> *mut u16 {
+        self.chip.at(LIST)
+    }
+
+    fn chain(&self, channel: usize, parity: u8) -> Ptr {
+        self.chip.start().wrapping_add(CHAINS + (channel * 2 + usize::from(parity)) * CHAIN)
+    }
+
+    /// The list at `light` sixteenths, with the chains of field `parity`.
+    #[optimize(size)]
+    fn write_list(&self, light: u32, parity: u8) {
+        let chains = core::array::from_fn(|channel| self.chain(channel, parity) as u32);
+        let list = self.list();
+        // SAFETY: the palettes' bytes, ours and only read here.
+        let colours = unsafe { core::slice::from_raw_parts(self.rest.start().add(PALETTES), 3 * COLOURS) };
+        // SAFETY: our list, WORDS long.
+        build(colours, &chains, light, |at, word| unsafe { list.add(at).write_volatile(word) });
+    }
+
+    /// The list reads the chains of field `parity`.
+    fn point(&self, parity: u8) {
+        for channel in 0..CHANNELS {
+            let [high, low] = halves(self.chain(channel, parity) as u32);
+            let at = POINTERS + 8 * channel;
+            // SAFETY: the pointers' values in our list; right after the vertical blank, the copper
+            // gets there at the screen's first line.
+            unsafe {
+                self.list().add(at).write_volatile(high);
+                self.list().add(at + 2).write_volatile(low);
+            }
+        }
+    }
+
+    /// The chains of the koi at field `field`, for the screen's field `parity`. Each koi has its
+    /// place in the chains, whatever the others do: most fields change only the control words, and
+    /// the rows only when the koi changes picture or goes down a row. A koi out of sight waits past
+    /// the right edge.
+    fn swim(&mut self, field: u32, parity: u8) {
+        for index in 0..KOI {
+            let koi = koi(index, field);
+            let held = &mut self.held[usize::from(parity)][index];
+            let first = |down: i32| part(0, 0, koi.y + down, parity).first;
+            let holds = (koi.pose, first(0), first(SHADOW.1));
+            let fresh = *held != Some(holds);
+            *held = Some(holds);
+            for channel in 0..CHANNELS {
+                let shadow = channel >= 4;
+                let ((right, down), pictures) = if shadow { (SHADOW, SHADOWS) } else { ((0, 0), PICTURES) };
+                let part = part(channel, koi.x + right, koi.y + down, parity);
+                // After the dummy row, which stays empty.
+                let at = LINE + index * LINE * (1 + KOI_HEIGHT / 2);
+                let mut at = self.chain(channel, parity).wrapping_add(at).cast::<u32>();
+                // SAFETY: the chain holds the three koi whole and the end, which stays empty; the
+                // rows are inside the picture.
+                unsafe {
+                    at.write_volatile(u32::from(part.control.0) << 16);
+                    at.add(2).write_volatile(u32::from(part.control.1) << 16);
+                    if !fresh {
+                        continue;
+                    }
+                    let picture = pictures + koi.pose * PICTURE + channel % 4 * LINE;
+                    let mut from: *const u32 = self.rest.at(picture + part.first * 4 * LINE);
+                    for _ in 0..KOI_HEIGHT / 2 {
+                        at = at.add(4);
+                        at.write_volatile(from.read());
+                        at.add(1).write_volatile(from.add(1).read());
+                        at.add(2).write_volatile(from.add(2).read());
+                        at.add(3).write_volatile(from.add(3).read());
+                        from = from.add(2 * LINE);
+                    }
+                }
+            }
+        }
+    }
+
+    /// The rings and the lit tones of the chosen petal, drawn, or taken away.
+    fn mark(&self, on: bool) {
+        let read = |at: usize| -> [u8; PLANES] {
+            // SAFETY: inside the front planes.
+            core::array::from_fn(|plane| unsafe { self.chip.at::<u8>(plane * PLANE + at).read_volatile() })
+        };
+        let write = |at: usize, bytes: [u8; PLANES]| {
+            for (plane, byte) in bytes.into_iter().enumerate() {
+                // SAFETY: as above.
+                unsafe { self.chip.at::<u8>(plane * PLANE + at).write_volatile(byte) };
+            }
+        };
+        let (left, top) = self.chosen.corner();
+        for at in (top..top + BOX.1).flat_map(|y| (left..left + BOX.0).map(move |x| y * ROW + x)) {
+            write(at, toned(read(at), on));
+        }
+        let (left, top) = self.chosen.rings();
+        for index in 0..RINGS.0 * RINGS.1 {
+            // SAFETY: inside the rings' section.
+            let ring = unsafe { self.rest.at::<u8>(RING_BYTES + index).read() };
+            if ring != 0 {
+                let at = (top + index / RINGS.0) * ROW + left + index % RINGS.0;
+                let [a, b, c, d] = read(at);
+                // Colour 8, where nothing else is drawn.
+                let free = ring & !(a | b | c);
+                write(at, [a, b, c, if on { d | free } else { d & !free }]);
+            }
+        }
+    }
+
+    /// The screen, its window and our list, then in front.
+    #[optimize(size)]
+    fn open_screen(&mut self, loader: &Loader) -> bool {
+        use intuition::{
+            CUSTOM_SCREEN, IDCMP_RAWKEY, SA_BEHIND, SA_BIT_MAP, SA_COLORS32, SA_DEPTH, SA_DISPLAY_ID,
+            SA_DRAGGABLE, SA_EXCLUSIVE, SA_HEIGHT, SA_QUIET, SA_SHOW_TITLE, SA_TITLE, SA_TYPE, SA_WIDTH,
+            TAG_DONE, WA_ACTIVATE, WA_BACKDROP, WA_BORDERLESS, WA_CUSTOM_SCREEN, WA_HEIGHT, WA_IDCMP,
+            WA_LEFT, WA_NO_CARE_REFRESH, WA_RMB_TRAP, WA_SIMPLE_REFRESH, WA_TOP, WA_WIDTH,
+        };
+        let bit_map = self.rest.start();
+        // SAFETY: the BitMap's bytes, cleared: 80 bytes a row, 512 rows, 8 planes.
+        unsafe {
+            poke32(bit_map, 0, (ROW as u32) << 16 | HEIGHT as u32);
+            poke32(bit_map, 4, 8 << 16);
+            for plane in 0..2 * PLANES {
+                let block = if plane % 2 == 0 { plane / 2 } else { PLANES + plane / 2 };
+                poke32(
+                    bit_map,
+                    offsets::BIT_MAP_PLANES + 4 * plane,
+                    self.chip.start() as u32 + (block * PLANE) as u32,
+                );
+            }
+        }
+        // All black until the dual playfield is on: one entry a colour, all zeros.
+        let mut table = [0_u32; 1 + 64 * 3 + 1];
+        table[0] = 64 << 16;
+        let title = b"HiraHira\0";
+        let tags = [
+            SA_DISPLAY_ID,
+            graphics::PAL_HIRES_LACE,
+            SA_WIDTH,
+            WIDTH as u32,
+            SA_HEIGHT,
+            HEIGHT as u32,
+            SA_DEPTH,
+            8,
+            SA_BIT_MAP,
+            bit_map as u32,
+            SA_COLORS32,
+            table.as_ptr() as u32,
+            SA_TYPE,
+            CUSTOM_SCREEN,
+            SA_QUIET,
+            1,
+            SA_SHOW_TITLE,
+            0,
+            SA_DRAGGABLE,
+            0,
+            SA_EXCLUSIVE,
+            1,
+            SA_BEHIND,
+            1,
+            SA_TITLE,
+            title.as_ptr() as u32,
+            TAG_DONE,
+        ];
+        // SAFETY: the tags end with TAG_DONE; the BitMap, the table and the title outlive the call.
+        self.screen = unsafe { self.intuition.open_screen(&tags) };
+        if self.screen.is_null() {
+            return false;
+        }
+        let tags = [
+            WA_CUSTOM_SCREEN,
+            self.screen as u32,
+            WA_LEFT,
+            0,
+            WA_TOP,
+            0,
+            WA_WIDTH,
+            WIDTH as u32,
+            WA_HEIGHT,
+            HEIGHT as u32,
+            WA_BORDERLESS,
+            1,
+            WA_BACKDROP,
+            1,
+            WA_ACTIVATE,
+            1,
+            WA_RMB_TRAP,
+            1,
+            WA_NO_CARE_REFRESH,
+            1,
+            WA_SIMPLE_REFRESH,
+            1,
+            WA_IDCMP,
+            IDCMP_RAWKEY,
+            TAG_DONE,
+        ];
+        // SAFETY: the tags end with TAG_DONE and the screen is open.
+        self.window = unsafe { self.intuition.open_window(&tags) };
+        if self.window.is_null() {
+            return false;
+        }
+        // SAFETY: the window is open; the empty line stays in Chip RAM while it lives.
+        unsafe { self.intuition.set_pointer(self.window, self.chip.start().add(BLANK), 1, 16) };
+        // The window has cleared the planes: the pictures only now.
+        if !self.read(loader) {
+            return false;
+        }
+        self.mark(true);
+        self.swim(0, 0);
+        self.swim(0, 1);
+        self.write_list(0, 0);
+        if !self.install() {
+            return false;
+        }
+        // SAFETY: the screen is open.
+        unsafe { self.intuition.screen_to_front(self.screen) };
+        true
+    }
+
+    /// The `UCopList` that jumps to our list at the screen's first line.
+    #[optimize(size)]
+    fn install(&self) -> bool {
+        let list = Memory::new(offsets::U_COP_LIST_SIZE, exec::MEMF_PUBLIC | exec::MEMF_CLEAR);
+        let Some(list) = list.map(Memory::leave) else {
+            return false;
+        };
+        // SAFETY: the screen is open; the UCopList is ours until it is given to the ViewPort, which
+        // then frees it with the screen.
+        unsafe {
+            let view_port = self.screen.add(offsets::SCREEN_VIEW_PORT);
+            let _ = self.gfx.u_copper_list_init(list, 8);
+            self.gfx.c_wait(list, 0, 0);
+            self.gfx.c_jump(list, self.list() as u32);
+            self.gfx.c_wait(list, 10_000, 255);
+            exec::forbid();
+            poke32(view_port, offsets::VIEW_PORT_U_COP_INS, list as u32);
+            exec::permit();
+            self.intuition.make_screen(self.screen);
+        }
+        self.intuition.rethink_display();
+        true
+    }
+
+    /// The pond until a petal is confirmed: that petal. `stick` reads the joystick; with the
+    /// `timer` it says at the end how long the koi's chains took.
+    pub fn choose(&mut self, stick: impl Fn() -> Joystick, timer: Option<Timer>) -> Petal {
+        let clock = || timer.map_or(0, |timer| timer.read_e_clock().0);
+        let (mut light, mut leaving) = (0, None);
+        let mut held = stick();
+        let (mut most, mut late, mut before) = (0, 0_u32, None);
+        loop {
+            self.gfx.wait_tof();
+            let parity = Display::parity();
+            self.point(parity);
+            if before == Some(parity) {
+                late += 1;
+            }
+            before = Some(parity);
+            if paula::on() {
+                paula::advance(paula::behind_now());
+            }
+            self.field = self.field.wrapping_add(1);
+            let begin = clock();
+            self.swim(self.field, parity ^ 1);
+            most = most.max(clock().wrapping_sub(begin));
+            if self.field % 2 == 0 {
+                match leaving {
+                    None if light < LIGHT => {
+                        light += 1;
+                        self.write_list(light, parity);
+                    }
+                    Some(petal) => {
+                        if light == 0 {
+                            crate::sys::debug::print(
+                                b"pond: %ld fields, %ld skipped, chains at most %ld EClock ticks\n\0",
+                                &[self.field, late, most],
+                            );
+                            return petal;
+                        }
+                        light -= 1;
+                        self.write_list(light, parity);
+                    }
+                    None => {}
+                }
+            }
+            let now = stick();
+            let (mut right, mut down, mut confirm) = (0, 0, now.fire && !held.fire);
+            right += i32::from(now.right && !held.right) - i32::from(now.left && !held.left);
+            down += i32::from(now.down && !held.down) - i32::from(now.up && !held.up);
+            held = now;
+            while let Some(code) = self.key() {
+                match code {
+                    key::LEFT => right = -1,
+                    key::RIGHT => right = 1,
+                    key::UP => down = -1,
+                    key::DOWN => down = 1,
+                    key::RETURN | key::ENTER | key::SPACE => confirm = true,
+                    key::M => paula::toggle(),
+                    key::Q => leaving = leaving.or(Some(Petal::Quit)),
+                    _ => {}
+                }
+            }
+            if leaving.is_some() {
+                continue;
+            }
+            let chosen = self.chosen.moved(right, down);
+            if chosen != self.chosen {
+                self.mark(false);
+                self.chosen = chosen;
+                self.mark(true);
+            }
+            if confirm {
+                leaving = Some(self.chosen);
+            }
+        }
+    }
+
+    /// The next key pressed, without the repeats and the releases.
+    fn key(&self) -> Option<u16> {
+        // SAFETY: the window is open; its messages are read, then replied to.
+        unsafe {
+            let port = peek32(self.window, offsets::WINDOW_USER_PORT) as Ptr;
+            loop {
+                let message = exec::get_msg(port);
+                if message.is_null() {
+                    return None;
+                }
+                let class = peek32(message, offsets::MESSAGE_CLASS);
+                let code = peek16(message, offsets::MESSAGE_CODE);
+                let qualifier = peek16(message, offsets::MESSAGE_QUALIFIER);
+                exec::reply_msg(message);
+                if class == intuition::IDCMP_RAWKEY
+                    && qualifier & intuition::IEQUALIFIER_REPEAT == 0
+                    && code & RELEASE == 0
+                {
+                    return Some(code);
+                }
+            }
+        }
+    }
+}
+
+impl Drop for Pond {
+    #[optimize(size)]
+    fn drop(&mut self) {
+        // SAFETY: ours, opened in `open_screen`; closing the window frees the messages left, and
+        // closing the screen the UCopList.
+        unsafe {
+            if !self.window.is_null() {
+                self.intuition.clear_pointer(self.window);
+                self.intuition.close_window(self.window);
+            }
+            if !self.screen.is_null() {
+                self.intuition.close_screen(self.screen);
+            }
+        }
+        // The copper and the DMA no longer read our memory.
+        self.gfx.wait_tof();
+    }
+}

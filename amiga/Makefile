@@ -185,7 +185,7 @@ CRUNCHER := cargo run -q --locked --release --manifest-path ../Cargo.toml -p hir
 # reads only the sections it shows; then for each season, in this order, the painting, the flower
 # sheet and the flowers for the sprites, each season from a 512-byte block of the file, which the
 # filesystem reads straight into the game's memory; after them the words of the service ema, read
-# only when D opens it (hirahira-amiga/src/assets.rs). The sounds, with the loader's theme, next to
+# only when D opens it, and the title screen's pictures (hirahira-amiga/src/assets.rs). The sounds, with the loader's theme, next to
 # it in HiraHira.snd: the first file the game reads (ADR 0036).
 AMIGA_ASSETS := ../assets/build/amiga
 SEASONS := spring summer autumn winter
@@ -232,7 +232,7 @@ game:
 		cat $(addprefix $(AMIGA_ASSETS)/,garden-$$season.hhp blossoms-$$season.hhc sprites-$$season.hhb) \
 			>> $(GAME)/HiraHira.dat; \
 	done
-	cat $(AMIGA_ASSETS)/service.hhe >> $(GAME)/HiraHira.dat
+	cat $(AMIGA_ASSETS)/service.hhe $(AMIGA_ASSETS)/pond.hhw >> $(GAME)/HiraHira.dat
 	cp $(AMIGA_ASSETS)/sounds.hha $(GAME)/HiraHira.snd
 	rm -f $(GAME)/HiraHira.ext
 	$(if $(filter 1,$(EXTRAS)),cp $(AMIGA_ASSETS)/extras.hhx $(GAME)/HiraHira.ext)
