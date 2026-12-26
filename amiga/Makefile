@@ -185,8 +185,9 @@ CRUNCHER := cargo run -q --locked --release --manifest-path ../Cargo.toml -p hir
 # reads only the sections it shows; then for each season, in this order, the painting, the flower
 # sheet and the flowers for the sprites, each season from a 512-byte block of the file, which the
 # filesystem reads straight into the game's memory; after them the words of the service ema, read
-# only when D opens it, and the title screen's pictures (hirahira-amiga/src/assets.rs). The sounds, with the loader's theme, next to
-# it in HiraHira.snd: the first file the game reads (ADR 0036).
+# only when D opens it (hirahira-amiga/src/assets.rs). The sounds, with the loader's theme, next to
+# it in HiraHira.snd: the first file the game reads (ADR 0036). The title screen's pictures in
+# HiraHira.pnd, the second: from the end of HiraHira.dat the floppy took 15 s (ADR 0039).
 AMIGA_ASSETS := ../assets/build/amiga
 SEASONS := spring summer autumn winter
 # The extras of the optional second disk, HiraHira.ext (hirahira-amiga/src/extras.rs): the sway
@@ -232,11 +233,12 @@ game:
 		cat $(addprefix $(AMIGA_ASSETS)/,garden-$$season.hhp blossoms-$$season.hhc sprites-$$season.hhb) \
 			>> $(GAME)/HiraHira.dat; \
 	done
-	cat $(AMIGA_ASSETS)/service.hhe $(AMIGA_ASSETS)/pond.hhw >> $(GAME)/HiraHira.dat
+	cat $(AMIGA_ASSETS)/service.hhe >> $(GAME)/HiraHira.dat
 	cp $(AMIGA_ASSETS)/sounds.hha $(GAME)/HiraHira.snd
+	cp $(AMIGA_ASSETS)/pond.hhw $(GAME)/HiraHira.pnd
 	rm -f $(GAME)/HiraHira.ext
 	$(if $(filter 1,$(EXTRAS)),cp $(AMIGA_ASSETS)/extras.hhx $(GAME)/HiraHira.ext)
-	@ls -l $(GAME)/HiraHira $(GAME)/HiraHira.snd $(GAME)/HiraHira.dat $(if $(filter 1,$(EXTRAS)),$(GAME)/HiraHira.ext)
+	@ls -l $(GAME)/HiraHira $(GAME)/HiraHira.snd $(GAME)/HiraHira.pnd $(GAME)/HiraHira.dat $(if $(filter 1,$(EXTRAS)),$(GAME)/HiraHira.ext)
 
 game-run: game
 	"$(COPPERLINE)" $(KICKSTART) --config $(MACHINE) --run-stack $(GAME_STACK) --run $(GAME)/HiraHira \
@@ -255,7 +257,8 @@ adf: game
 	rm -f $(BUILD)/hirahira.adf $(BUILD)/hirahira-extra.adf
 	uvx --from amitools xdftool $(BUILD)/hirahira.adf create + format HiraHira ffs + boot install \
 		+ makedir S + write $(GAME)/startup-sequence S/Startup-Sequence + write $(GAME)/HiraHira HiraHira \
-		+ write $(GAME)/HiraHira.snd HiraHira.snd + write $(GAME)/HiraHira.dat HiraHira.dat
+		+ write $(GAME)/HiraHira.snd HiraHira.snd + write $(GAME)/HiraHira.pnd HiraHira.pnd \
+		+ write $(GAME)/HiraHira.dat HiraHira.dat
 	uvx --from amitools xdftool $(BUILD)/hirahira-extra.adf create + format HiraHiraExtra ffs \
 		+ write $(AMIGA_ASSETS)/extras.hhx HiraHira.ext
 	@ls -l $(BUILD)/hirahira.adf $(BUILD)/hirahira-extra.adf

@@ -12,17 +12,21 @@
     reason = "a 32-bit machine: the screen's sizes and offsets and the addresses fit in 32 bits; AllocMem aligns to 8 bytes"
 )]
 
+mod panel;
+
+use self::panel::Panel;
 use super::{
     BOX, CHAIN, CHANNELS, COLOURS, HEAD, HEIGHT, KOI, KOI_HEIGHT, KOI_WIDTH, LINE, PLANE, PLANES, POINTERS,
     POSES, Petal, RINGS, ROW, SECTIONS, SHADOW, WIDTH, WORDS, build, doubled, entry, koi, part, toned,
 };
-use crate::assets::POND_OFFSET;
+use crate::assets::POND_BYTES;
 use crate::chipset::halves;
 use crate::controls::{Joystick, RELEASE};
 use crate::display::Display;
 use crate::loader::Loader;
 use crate::memory::Memory;
 use crate::paula;
+use crate::save::Save;
 use crate::sys::graphics::{self, Graphics};
 use crate::sys::intuition::{self, Intuition};
 use crate::sys::timer::Timer;
@@ -46,6 +50,7 @@ const LIGHT: u32 = 16;
 mod key {
     pub const M: u16 = 0x37;
     pub const Q: u16 = 0x10;
+    pub const ESC: u16 = 0x45;
     pub const SPACE: u16 = 0x40;
     pub const ENTER: u16 = 0x43;
     pub const RETURN: u16 = 0x44;
@@ -80,7 +85,8 @@ const BLANK: usize = CHAINS + 2 * CHANNELS * CHAIN;
 /// The offsets in the other block. The koi's section is unpacked at its end, then laid out.
 const PALETTES: usize = BIT_MAP;
 const RING_BYTES: usize = (PALETTES + 3 * COLOURS).next_multiple_of(8);
-const PICTURES: usize = (RING_BYTES + SECTIONS[3]).next_multiple_of(8);
+const WORDS_AT: usize = RING_BYTES + SECTIONS[3];
+const PICTURES: usize = (WORDS_AT + SECTIONS[5]).next_multiple_of(8);
 const SHADOWS: usize = PICTURES + POSES * PICTURE;
 const REST: usize = SHADOWS + POSES * PICTURE;
 
@@ -113,30 +119,20 @@ impl Pond {
     /// Reads and unpacks the pictures.
     #[optimize(size)]
     fn read(&mut self, loader: &Loader) -> bool {
-        let mut head = [0_u8; HEAD];
-        if !loader.read_at(POND_OFFSET, &mut head) {
-            return false;
-        }
-        let mut entries = [(0, 0); SECTIONS.len()];
-        for (index, slot) in entries.iter_mut().enumerate() {
-            let Some(entry) = entry(&head, index) else { return false };
-            *slot = entry;
-        }
-        // The sections are one after the other: one read.
-        let first = entries[0].0;
-        let bytes = entries.iter().map(|entry| entry.1).sum::<usize>();
-        let (Some(packed), Some(water)) =
-            (Memory::if_free(bytes, exec::MEMF_PUBLIC), Memory::if_free(SECTIONS[1], exec::MEMF_PUBLIC))
+        let (Some(file), Some(water)) =
+            (Memory::if_free(POND_BYTES, exec::MEMF_PUBLIC), Memory::if_free(SECTIONS[1], exec::MEMF_PUBLIC))
         else {
             return false;
         };
-        // SAFETY: blocks just allocated, each as big as said, and ours; the pictures' area holds
-        // twice the koi's section, which is unpacked in its second half.
+        // SAFETY: a block just allocated, as big as said, and ours.
+        let bytes = unsafe { core::slice::from_raw_parts_mut(file.start(), POND_BYTES) };
+        if !loader.read_file(b"PROGDIR:HiraHira.pnd\0", bytes) {
+            return false;
+        }
+        let Some((head, _)) = bytes.split_first_chunk::<HEAD>() else { return false };
+        // SAFETY: blocks as big as said, and ours; the pictures' area holds twice the koi's section,
+        // which is unpacked in its second half.
         unsafe {
-            let packed = core::slice::from_raw_parts_mut(packed.start(), bytes);
-            if !loader.read_at(POND_OFFSET + first as u32, packed) {
-                return false;
-            }
             let koi = self.rest.start().add(REST - SECTIONS[4]);
             let targets = [
                 self.rest.start().add(PALETTES),
@@ -144,12 +140,12 @@ impl Pond {
                 self.chip.start(),
                 self.rest.start().add(RING_BYTES),
                 koi,
+                self.rest.start().add(WORDS_AT),
             ];
-            for ((target, size), (at, length)) in targets.into_iter().zip(SECTIONS).zip(entries) {
+            for (index, (target, size)) in targets.into_iter().zip(SECTIONS).enumerate() {
+                let packed = entry(head, index).and_then(|(at, length)| bytes.get(at..at + length));
                 let out = core::slice::from_raw_parts_mut(target, size);
-                if packed.get(at - first..at - first + length).and_then(|bytes| unpack(bytes, out))
-                    != Some(size)
-                {
+                if packed.and_then(|packed| unpack(packed, out)) != Some(size) {
                     return false;
                 }
             }
@@ -160,6 +156,7 @@ impl Pond {
     }
 
     /// The water's planes, each byte of the file on two bytes and two rows.
+    #[optimize(size)]
     fn double_water(&self, water: &[u8]) {
         let mut wide = [0_u16; 256];
         for (byte, slot) in (0..=255).zip(&mut wide) {
@@ -180,6 +177,7 @@ impl Pond {
     }
 
     /// The koi's pictures as rows of sprites: for each picture, row and channel the two planes.
+    #[optimize(size)]
     fn lay_koi(&self, planes: &[u8]) {
         let width = KOI_WIDTH / 8;
         let plane = width * KOI_HEIGHT * POSES;
@@ -236,6 +234,7 @@ impl Pond {
     }
 
     /// The list reads the chains of field `parity`.
+    #[optimize(size)]
     fn point(&self, parity: u8) {
         for channel in 0..CHANNELS {
             let [high, low] = halves(self.chain(channel, parity) as u32);
@@ -292,6 +291,7 @@ impl Pond {
     }
 
     /// The rings and the lit tones of the chosen petal, drawn, or taken away.
+    #[optimize(size)]
     fn mark(&self, on: bool) {
         let read = |at: usize| -> [u8; PLANES] {
             // SAFETY: inside the front planes.
@@ -456,12 +456,22 @@ impl Pond {
         true
     }
 
-    /// The pond until a petal is confirmed: that petal. `stick` reads the joystick; with the
+    /// The pond until Play or Quit is confirmed: that petal; the other two open their panels, which
+    /// change `save`. `stick` reads the joystick; `meanwhile` is
+    /// called every field until then; with the
     /// `timer` it says at the end how long the koi's chains took.
-    pub fn choose(&mut self, stick: impl Fn() -> Joystick, timer: Option<Timer>) -> Petal {
+    #[optimize(size)]
+    pub fn choose(
+        &mut self,
+        stick: impl Fn() -> Joystick,
+        mut meanwhile: impl FnMut(),
+        timer: Option<Timer>,
+        save: &mut Save,
+    ) -> Petal {
         let clock = || timer.map_or(0, |timer| timer.read_e_clock().0);
         let (mut light, mut leaving) = (0, None);
         let mut held = stick();
+        let mut panel: Option<Panel> = None;
         let (mut most, mut late, mut before) = (0, 0_u32, None);
         loop {
             self.gfx.wait_tof();
@@ -473,6 +483,9 @@ impl Pond {
             before = Some(parity);
             if paula::on() {
                 paula::advance(paula::behind_now());
+            }
+            if leaving.is_none() {
+                meanwhile();
             }
             self.field = self.field.wrapping_add(1);
             let begin = clock();
@@ -500,6 +513,7 @@ impl Pond {
             }
             let now = stick();
             let (mut right, mut down, mut confirm) = (0, 0, now.fire && !held.fire);
+            let mut close = false;
             right += i32::from(now.right && !held.right) - i32::from(now.left && !held.left);
             down += i32::from(now.down && !held.down) - i32::from(now.up && !held.up);
             held = now;
@@ -510,7 +524,13 @@ impl Pond {
                     key::UP => down = -1,
                     key::DOWN => down = 1,
                     key::RETURN | key::ENTER | key::SPACE => confirm = true,
-                    key::M => paula::toggle(),
+                    key::M => {
+                        save.sound = !save.sound;
+                        if let Some(panel) = &panel {
+                            panel.draw(self, save);
+                        }
+                    }
+                    key::ESC => close = true,
                     key::Q => leaving = leaving.or(Some(Petal::Quit)),
                     _ => {}
                 }
@@ -518,6 +538,16 @@ impl Pond {
             if leaving.is_some() {
                 continue;
             }
+            if let Some(mut open) = panel.take() {
+                if !close && open.step(self, save, (right, down), confirm) {
+                    panel = Some(open);
+                } else {
+                    open.close(self);
+                }
+                paula::sound(save.sound);
+                continue;
+            }
+            paula::sound(save.sound);
             let chosen = self.chosen.moved(right, down);
             if chosen != self.chosen {
                 self.mark(false);
@@ -525,12 +555,16 @@ impl Pond {
                 self.mark(true);
             }
             if confirm {
-                leaving = Some(self.chosen);
+                match self.chosen {
+                    Petal::Settings | Petal::Scores => panel = Panel::open(self, self.chosen, save),
+                    petal => leaving = Some(petal),
+                }
             }
         }
     }
 
     /// The next key pressed, without the repeats and the releases.
+    #[optimize(size)]
     fn key(&self) -> Option<u16> {
         // SAFETY: the window is open; its messages are read, then replied to.
         unsafe {

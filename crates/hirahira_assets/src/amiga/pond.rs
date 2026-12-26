@@ -19,7 +19,18 @@
 //! **The file**, big-endian: `HHPD`, u16 version [`VERSION`], u16 the sections, then for each section
 //! u32 its offset, u32 its packed bytes and u32 its bytes; each packed with the LZ of the paintings
 //! ([`super::pack`]). Section 0 holds the palettes, three bytes a colour: black and the water's 15, the
-//! front's 15, the koi's 15; then the water, the front, the rings and the koi, plane by plane.
+//! front's 15, the koi's 15; then the water, the front, the rings and the koi, plane by plane;
+//! then the [`words`] of the panels, padded to [`WORDS_BYTES`]: for each of [`WORDS`] u16 width and
+//! u16 height, its pixels, two bits each from the leftmost, every row from a byte: 0 clear, 1 the
+//! ink, 2 and 3 its softer tones.
+
+#![allow(
+    clippy::cast_precision_loss,
+    clippy::cast_possible_truncation,
+    clippy::cast_possible_wrap,
+    clippy::cast_sign_loss,
+    reason = "coordinates and colours of small pictures"
+)]
 
 use std::path::Path;
 
@@ -73,6 +84,34 @@ const SHADOW: u8 = 9;
 /// The petals of the menu: the word, and the corner of the petal.
 pub const MENU: [(&str, usize, usize); 4] =
     [("Play", 190, 196), ("Settings", 350, 206), ("Scores", 206, 316), ("Quit", 358, 322)];
+/// The words of the panels, Settings and Scores, with their sizes: the digits first.
+pub const WORDS: [(&str, u16); 23] = [
+    ("0", 24),
+    ("1", 24),
+    ("2", 24),
+    ("3", 24),
+    ("4", 24),
+    ("5", 24),
+    ("6", 24),
+    ("7", 24),
+    ("8", 24),
+    ("9", 24),
+    ("Settings", 32),
+    ("Best seasons", 32),
+    ("Sound", 24),
+    ("Pace", 24),
+    ("Back", 24),
+    ("On", 24),
+    ("Off", 24),
+    ("Breeze", 24),
+    ("Gentle", 24),
+    ("Steady", 24),
+    ("Brisk", 24),
+    ("Storm", 24),
+    ("No season yet", 24),
+];
+/// The bytes of the words' section.
+pub const WORDS_BYTES: usize = 16 * 1024;
 /// The width of a petal of the menu.
 const PETAL: f32 = 132.0;
 
@@ -89,7 +128,6 @@ impl Picture {
     }
 
     /// The pixel at `x`, `y` between the pixels, clear outside.
-    #[allow(clippy::cast_possible_truncation, reason = "coordinates of a picture")]
     fn at(&self, x: f32, y: f32) -> Linear {
         let (left, top) = ((x - 0.5).floor(), (y - 0.5).floor());
         let (fx, fy) = (x - 0.5 - left, y - 0.5 - top);
@@ -115,7 +153,6 @@ impl Picture {
 
     /// The picture `width` wide, turned by `degrees` anticlockwise and mirrored if `mirrored`, in
     /// the box that holds it.
-    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "a few hundred pixels")]
     fn placed(&self, width: f32, degrees: f32, mirrored: bool) -> Self {
         let step = self.width as f32 / width;
         let size = (width.ceil() as usize, (self.height() as f32 / step).ceil() as usize);
@@ -211,9 +248,7 @@ impl Canvas {
 
     /// `text` with its middle at `x` and its baseline at `y`, its tones from the full ink in `inks`.
     fn write(&mut self, text: &str, size: u16, (x, y): (i32, i32), inks: &[u8]) {
-        #[allow(clippy::cast_possible_truncation, reason = "two or three tones")]
         let text = render_text(text, size, weight(size), inks.len() as u8);
-        #[allow(clippy::cast_possible_truncation, clippy::cast_possible_wrap, reason = "a line of text")]
         let corner = (x - text.width as i32 / 2, y - text.baseline as i32);
         for ((column, row), pixel) in places(text.width).zip(&text.pixels) {
             if let Some(tone) = pixel {
@@ -222,11 +257,11 @@ impl Canvas {
         }
     }
 
-    /// An ellipse one pixel thick with its middle at `x`, `y`.
-    fn ring(&mut self, (x, y): (i32, i32), (across, down): (f32, f32)) {
-        for ((column, row), on) in places(WIDTH).zip(ellipse(WIDTH, HEIGHT, (x, y), (across, down))) {
+    /// An ellipse one pixel thick with its middle at `x`, `y`, which fits in 48 × 48 pixels.
+    fn ring(&mut self, (x, y): (i32, i32), radii: (f32, f32)) {
+        for ((column, row), on) in places(48).zip(ellipse(48, 48, (24, 24), radii)) {
             if on {
-                self.set(column, row, RING);
+                self.set(x - 24 + column, y - 24 + row, RING);
             }
         }
     }
@@ -234,7 +269,6 @@ impl Canvas {
 
 /// The columns and rows of the pixels of a picture `width` wide.
 fn places(width: usize) -> impl Iterator<Item = (i32, i32)> {
-    #[allow(clippy::cast_possible_truncation, clippy::cast_possible_wrap, reason = "inside a screen")]
     (0..).map(move |index: usize| ((index % width) as i32, (index / width) as i32))
 }
 
@@ -275,7 +309,6 @@ fn front(pads: &RgbImage, petals: &RgbImage) -> Vec<u8> {
         canvas.put(&cell(petals, grid, index).placed(24.0, 0.0, false), (x, y), &PINKS, false);
     }
     for (index, (word, x, y)) in (0..).zip(MENU) {
-        #[allow(clippy::cast_possible_truncation, clippy::cast_possible_wrap, reason = "on the screen")]
         let at = (x as i32, y as i32);
         let petal = cell(petals, grid, u32::from(index == 0)).placed(PETAL, 0.0, false);
         canvas.put(&petal, at, &TONES, true);
@@ -290,12 +323,35 @@ fn front(pads: &RgbImage, petals: &RgbImage) -> Vec<u8> {
 /// The rings of the chosen petal, a picture of 0 and 1.
 fn rings() -> Vec<u8> {
     let (width, height) = RINGS;
-    #[allow(clippy::cast_possible_truncation, clippy::cast_possible_wrap, reason = "a small picture")]
     let middle = (width as i32 / 2, height as i32 / 2);
     ellipse(width, height, middle, (92.0, 57.0))
         .zip(ellipse(width, height, middle, (108.0, 67.0)))
         .map(|(inner, outer)| u8::from(inner || outer))
         .collect()
+}
+
+/// The words of the panels, each cut to its columns with ink.
+fn words() -> Vec<u8> {
+    let mut out = Vec::new();
+    for (word, size) in WORDS {
+        let text = render_text(word, size, weight(size), 3);
+        let inked = |x: usize| (0..text.height).any(|y| text.pixels[y * text.width + x].is_some());
+        let columns: Vec<usize> = (0..text.width).filter(|&x| inked(x)).collect();
+        let (left, right) = (columns[0], columns[columns.len() - 1] + 1);
+        for value in [right - left, text.height] {
+            out.extend((value as u16).to_be_bytes());
+        }
+        for row in text.pixels.chunks_exact(text.width) {
+            out.extend(row[left..right].chunks(4).map(|four| {
+                (0..4).fold(0, |byte, at| {
+                    byte << 2 | four.get(at).copied().flatten().map_or(0, |tone| tone + 1)
+                })
+            }));
+        }
+    }
+    assert!(out.len() <= WORDS_BYTES, "the words do not fit in their section");
+    out.resize(WORDS_BYTES, 0);
+    out
 }
 
 /// The water on the grid of 320 × 256, and black with its 15 colours: with the error spread to the pixels to
@@ -313,7 +369,9 @@ fn water(master: &RgbImage) -> (Vec<u8>, Vec<Rgb>) {
     let mapping = Mapping { step: [step; 2], shift: [0.0; 2] };
     let small = resample(&pixels, master.width() as usize, size, mapping, Filter::Area);
     let mut labs: Vec<Lab> = small.iter().map(|&[r, g, b, _]| oklab([r, g, b])).collect();
-    let colours = palette(&labs, 15, 12);
+    // One pixel in four is enough for the colours.
+    let sample: Vec<Lab> = labs.iter().copied().step_by(4).collect();
+    let colours = palette(&sample, 15, 12);
     let mut out = Vec::with_capacity(labs.len());
     for at in 0..labs.len() {
         let chosen = nearest(&colours, labs[at]);
@@ -331,7 +389,6 @@ fn water(master: &RgbImage) -> (Vec<u8>, Vec<Rgb>) {
                 }
             }
         }
-        #[allow(clippy::cast_possible_truncation, reason = "15 colours")]
         out.push(chosen as u8 + 1);
     }
     (out, std::iter::once([0; 3]).chain(colours.into_iter().map(rgb_of)).collect())
@@ -372,7 +429,6 @@ fn koi(sheet: &RgbImage, swim: &RgbImage) -> (Vec<u8>, Vec<Rgb>) {
     }
     let labs: Vec<Lab> = pictures.iter().copied().flatten().collect();
     let colours = palette(&labs, 14, 12);
-    #[allow(clippy::cast_possible_truncation, reason = "14 colours")]
     let pixels =
         pictures.iter().map(|pixel| pixel.map_or(0, |lab| nearest(&colours, lab) as u8 + 1)).collect();
     let mut colours: Vec<Rgb> = colours.into_iter().map(rgb_of).collect();
@@ -387,13 +443,20 @@ fn koi(sheet: &RgbImage, swim: &RgbImage) -> (Vec<u8>, Vec<Rgb>) {
 ///
 /// A sheet is missing or does not decode.
 pub fn file(art: &Path) -> Result<Vec<u8>, Error> {
-    let open = |name: &str| {
-        let path = art.join("concept").join(name);
-        image::open(&path).map(image::DynamicImage::into_rgb8).map_err(|source| Error::Image(path, source))
-    };
-    let (water, water_colours) = water(&open("pond-water.jpeg")?);
-    let front = front(&open("pond-lily-pads.jpeg")?, &open("pond-petals.jpeg")?);
-    let (koi, koi_colours) = koi(&open("pond-koi.jpeg")?, &open("pond-koi-swim.jpeg")?);
+    let names = ["pond-water", "pond-lily-pads", "pond-petals", "pond-koi", "pond-koi-swim"];
+    let sheets: Result<Vec<RgbImage>, Error> = names
+        .iter()
+        .map(|name| {
+            let path = art.join("concept").join(format!("{name}.jpeg"));
+            image::open(&path)
+                .map(image::DynamicImage::into_rgb8)
+                .map_err(|source| Error::Image(path, source))
+        })
+        .collect();
+    let sheets = sheets?;
+    let (water, water_colours) = water(&sheets[0]);
+    let front = front(&sheets[1], &sheets[2]);
+    let (koi, koi_colours) = koi(&sheets[3], &sheets[4]);
     let mut colours: Vec<u8> = Vec::new();
     for (list, count) in [(&water_colours[..], 16), (&FRONT, 15), (&koi_colours, 15)] {
         colours.extend(list.iter().copied().chain(std::iter::repeat([0; 3])).take(count).flatten());
@@ -404,11 +467,11 @@ pub fn file(art: &Path) -> Result<Vec<u8>, Error> {
         to_planes(&front, WIDTH, HEIGHT, PLANES),
         to_planes(&rings(), RINGS.0, RINGS.1, 1),
         to_planes(&koi, KOI_WIDTH, KOI_HEIGHT * POSES, PLANES),
+        words(),
     ]))
 }
 
 /// The file of `sections`.
-#[allow(clippy::cast_possible_truncation, reason = "a file of 80 KB")]
 fn encode(sections: &[Vec<u8>]) -> Vec<u8> {
     let mut out = b"HHPD".to_vec();
     out.extend(VERSION.to_be_bytes());

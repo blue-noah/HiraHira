@@ -22,7 +22,7 @@ actions = ["soft_drop"]
 joystick = "Down"
 
 [[controls]]
-action = "Quit, after a question: a washi card below the ema asks, Y, Q or Return to leave, N or Esc to stay"
+action = "Back to the pond, after a question: a washi card below the ema asks, Y, Q or Return to leave, N or Esc to stay"
 actions = ["quit"]
 
 [[controls]]
@@ -30,7 +30,7 @@ action = "Sound on / off"
 actions = ["sound"]
 
 [[controls]]
-action = "Quit at once"
+action = "Back to the pond at once"
 actions = ["quit_at_once"]
 
 [[controls]]

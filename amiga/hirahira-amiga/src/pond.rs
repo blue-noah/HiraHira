@@ -26,10 +26,16 @@ pub const KOI_WIDTH: usize = 128;
 pub const KOI_HEIGHT: usize = 80;
 /// The rings' picture: bytes a row, and rows.
 pub const RINGS: (usize, usize) = (28, 144);
-/// The sections of the file: the palettes, the water, the front, the rings, the koi; and their
-/// bytes.
-pub const SECTIONS: [usize; 5] =
-    [3 * COLOURS, PLANE, PLANE * PLANES, RINGS.0 * RINGS.1, KOI_WIDTH / 8 * KOI_HEIGHT * POSES * PLANES];
+/// The bytes of the sections of the file: the palettes, the water, the front, the rings, the koi, the
+/// words.
+pub const SECTIONS: [usize; 6] = [
+    3 * COLOURS,
+    PLANE,
+    PLANE * PLANES,
+    RINGS.0 * RINGS.1,
+    KOI_WIDTH / 8 * KOI_HEIGHT * POSES * PLANES,
+    16 * 1024,
+];
 /// The bytes of the head: the mark, the version, the count, then twelve a section.
 pub const HEAD: usize = 8 + 12 * SECTIONS.len();
 /// The colours of the file: 16 of the water, 15 of the front, 15 of the koi.
@@ -37,8 +43,9 @@ pub const COLOURS: usize = 46;
 
 /// Where section `index` is in the file and its packed bytes, if the head is as it should be.
 #[must_use]
+#[cfg_attr(target_arch = "m68k", optimize(size))]
 pub fn entry(head: &[u8; HEAD], index: usize) -> Option<(usize, usize)> {
-    if head[..8] != *b"HHPD\x00\x01\x00\x05" {
+    if head[..8] != *b"HHPD\x00\x01\x00\x06" {
         return None;
     }
     let long = |at: usize| u32::from_be_bytes([head[at], head[at + 1], head[at + 2], head[at + 3]]) as usize;
@@ -91,6 +98,54 @@ impl Petal {
     #[must_use]
     pub const fn rings(self) -> (usize, usize) {
         [(18, 166), (38, 176), (20, 286), (39, 292)][self as usize]
+    }
+}
+
+/// The words of the panels, after the ten digits.
+pub mod word {
+    pub const SETTINGS: usize = 10;
+    pub const BEST: usize = 11;
+    pub const SOUND: usize = 12;
+    pub const PACE: usize = 13;
+    pub const BACK: usize = 14;
+    pub const ON: usize = 15;
+    pub const OFF: usize = 16;
+    /// The first of the five paces.
+    pub const PACES: usize = 17;
+    pub const NONE: usize = 22;
+}
+
+/// A word of the panels: its size and its pixels, two bits each, every row from a byte.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Word<'a> {
+    pub width: usize,
+    pub height: usize,
+    pixels: &'a [u8],
+}
+
+impl<'a> Word<'a> {
+    /// Word `index` of the section, empty if it is not there.
+    #[must_use]
+    #[cfg_attr(target_arch = "m68k", optimize(size))]
+    pub fn find(section: &'a [u8], index: usize) -> Self {
+        let mut rest = section;
+        for at in 0..=index {
+            let [a, b, c, d, pixels @ ..] = rest else { break };
+            let (width, height) =
+                (usize::from(u16::from_be_bytes([*a, *b])), usize::from(u16::from_be_bytes([*c, *d])));
+            let Some((own, next)) = pixels.split_at_checked(width.div_ceil(4) * height) else { break };
+            if at == index {
+                return Self { width, height, pixels: own };
+            }
+            rest = next;
+        }
+        Self::default()
+    }
+
+    /// The tone at `x`, `y`: 0 clear, 1 the ink, 2 and 3 softer.
+    #[must_use]
+    pub fn tone(&self, x: usize, y: usize) -> u8 {
+        self.pixels.get(y * self.width.div_ceil(4) + x / 4).map_or(0, |byte| byte >> (6 - 2 * (x % 4)) & 3)
     }
 }
 
@@ -248,6 +303,7 @@ pub const POINTERS: usize = TOP_WORDS + (POINT_LINE + 1) * (LINE_WORDS + 2) - 2 
 
 /// The list, one for both fields: the dual playfield, the sprites, the colours at `light`
 /// sixteenths, the water darker towards the bottom.
+#[cfg_attr(target_arch = "m68k", optimize(size))]
 pub fn build(colours: &[u8], chains: &[u32; CHANNELS], light: u32, mut put: impl FnMut(usize, u16)) -> usize {
     let mut at = 0;
     let mut raw = |[first, second]: [u16; 2]| {
@@ -433,10 +489,22 @@ mod tests {
     }
 
     #[test]
+    fn a_word_is_found_after_the_others() {
+        // Five pixels by one, then two by two.
+        let section = [0, 5, 0, 1, 0b0001_1011, 0b0100_0000, 0, 2, 0, 2, 0b0100_0000, 0b0011_0000, 0];
+        let first = Word::find(&section, 0);
+        assert_eq!((0..5).map(|x| first.tone(x, 0)).collect::<Vec<_>>(), [0, 1, 2, 3, 1]);
+        let second = Word::find(&section, 1);
+        assert_eq!((second.width, second.height, second.tone(0, 0), second.tone(1, 1)), (2, 2, 1, 3));
+        assert_eq!(Word::find(&section, 2), Word::default());
+        assert_eq!(Word::default().tone(3, 3), 0);
+    }
+
+    #[test]
     fn the_head_of_another_file_is_refused() {
         let mut head = [0; HEAD];
         assert_eq!(entry(&head, 0), None);
-        head[..8].copy_from_slice(b"HHPD\x00\x01\x00\x05");
+        head[..8].copy_from_slice(b"HHPD\x00\x01\x00\x06");
         head[8..20].copy_from_slice(&[0, 0, 0, 68, 0, 0, 0, 9, 0, 0, 0, 138]);
         assert_eq!(entry(&head, 0), Some((68, 9)));
         assert_eq!(entry(&head, 1), None);

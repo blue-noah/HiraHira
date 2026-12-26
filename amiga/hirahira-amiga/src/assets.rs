@@ -126,8 +126,9 @@ const _: () = {
 #[allow(clippy::cast_possible_truncation, reason = "8 KB")]
 pub const SERVICE_BYTES: u32 = size!("service.hhe");
 
-/// Where the title screen's pictures ([`crate::pond`]), `pond.hhw`, start: last, after the words.
-pub const POND_OFFSET: u32 = SERVICE_OFFSET + SERVICE_BYTES;
+/// The bytes of the title screen's pictures ([`crate::pond`]), `HiraHira.pnd`: a file of its own,
+/// because at the end of `HiraHira.dat` the floppy took 15 s to reach and read them.
+pub const POND_BYTES: usize = size!("pond.hhw") as usize;
 
 /// The bytes of the largest season: the block that holds them all, one at a time.
 pub const SEASON_BYTES: u32 = {

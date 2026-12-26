@@ -40,3 +40,4 @@
 | [0036](0036-amiga-hana-fubuki.md) | Hana-fubuki: the Amiga's loader, with its own theme from the first disk |
 | [0037](0037-amiga-living-colours.md) | The Amiga's painting breathes: living colours from the vertical blank |
 | [0038](0038-msx-port.md) | HiraHira on the MSX2++, the V9968 on SCREEN 8, sprites of mode 3, game and assets in Rust |
+| [0039](0039-amiga-pond.md) | The Amiga opens on the koi pond, and keeps the settings and the best seasons |

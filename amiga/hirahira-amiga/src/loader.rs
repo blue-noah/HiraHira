@@ -189,6 +189,8 @@ pub struct Loader {
     /// The season in the block, or on its way, and whether all of it has arrived.
     season: Option<usize>,
     ready: bool,
+    /// It is read ahead ([`Loader::start_ahead`]).
+    ahead: bool,
     /// How many of its bytes have arrived: two pieces first ([`PIECES`]), from whose arrivals the
     /// loader tells how fast the disk reads without the wait for the first bytes, then all
     /// the rest with one packet, as fast as one read of the whole: smaller pieces cost a turn of
@@ -226,6 +228,7 @@ impl Loader {
             buffer,
             size,
             season: None,
+            ahead: false,
             ready: false,
             arrived: 0,
             words: Words::Later,
@@ -259,6 +262,23 @@ impl Loader {
     pub fn find_extras(&mut self, images: u32) -> Option<&mut Extras> {
         self.extras = Extras::find(self.reader.dos, images);
         self.extras.as_mut()
+    }
+
+    /// Reads the file `name`, which ends with a zero, from its start into the whole of `buffer`, in one
+    /// go. False if it is missing or shorter.
+    pub fn read_file(&self, name: &[u8], buffer: &mut [u8]) -> bool {
+        let dos = self.reader.dos;
+        let file = dos.open_old(name);
+        if file == 0 {
+            return false;
+        }
+        // SAFETY: the file is open, without packets in flight, and the buffer is as long as said; then
+        // it is closed and no longer used.
+        unsafe {
+            let read = dos.read(file, buffer.as_mut_ptr(), buffer.len() as u32);
+            dos.close(file);
+            read == buffer.len() as u32
+        }
     }
 
     /// Reads `buffer.len()` bytes of `HiraHira.dat` from byte `offset` into `buffer`, from a second
@@ -397,6 +417,7 @@ impl Loader {
             return;
         }
         self.season = Some(season);
+        self.ahead = false;
         self.ready = false;
         self.arrived = 0;
         if self.words == Words::Wanted {
@@ -404,6 +425,14 @@ impl Loader {
         } else {
             self.reader.seek(assets::season_offset(season));
         }
+    }
+
+    /// Starts reading season `season` while the player is at the title screen, in small pieces: who
+    /// leaves it early waits for one of them, and not for the whole season, before the disk reads
+    /// the loader's pictures.
+    pub fn start_ahead(&mut self, season: usize) {
+        self.start(season);
+        self.ahead = true;
     }
 
     /// Moves to the words of the service ema, to read them: nothing else is in flight. Out of the
@@ -443,7 +472,7 @@ impl Loader {
         }
         let season = self.season.unwrap_or(0);
         let total = assets::season_bytes(season);
-        let piece = Self::piece(self.arrived, total);
+        let piece = self.next_piece(total);
         match step {
             Step::Seek if result != u32::MAX => self.read_piece(piece),
             Step::Read if result == piece => {
@@ -455,7 +484,7 @@ impl Loader {
                 } else if self.arrived == total {
                     self.ready = true;
                 } else {
-                    self.read_piece(Self::piece(self.arrived, total));
+                    self.read_piece(self.next_piece(total));
                 }
             }
             _ => self.season = None,
@@ -484,6 +513,12 @@ impl Loader {
         {
             self.reader.seek(assets::season_offset(season) + self.arrived);
         }
+    }
+
+    /// The size of the next piece of a season of `total` bytes: small ones all along, if it is read
+    /// ahead ([`Loader::start_ahead`]).
+    fn next_piece(&self, total: u32) -> u32 {
+        if self.ahead { PIECES[1].min(total - self.arrived) } else { Self::piece(self.arrived, total) }
     }
 
     /// Reads the next `length` bytes of the season, after those arrived.
