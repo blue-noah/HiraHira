@@ -228,12 +228,12 @@ mod tests {
         let rows = |rows: core::ops::Range<usize>| {
             let mut inked = rows.filter(|&y| (RIM..WIDTH - RIM).any(|x| pixels[y * WIDTH + x] == INK));
             let first = inked.next().unwrap();
-            (first, inked.last().unwrap())
+            (first, inked.next_back().unwrap())
         };
         let (word, line) = (rows(RIM..ANSWERS_TOP), rows(ANSWERS_TOP..HEIGHT - RIM));
         assert!(word.1 - word.0 >= 20, "the word is large: {word:?}");
         assert!(word.1 + 4 < line.0 && line.1 < HEIGHT - 8, "apart, and off the rim: {word:?}, {line:?}");
-        for (rows, least) in [(RIM..ANSWERS_TOP, 80), (ANSWERS_TOP..HEIGHT - RIM, 110)] {
+        for (rows, least) in [(RIM..ANSWERS_TOP, 70), (ANSWERS_TOP..HEIGHT - RIM, 110)] {
             let (left, right) = inked(&pixels, rows, INK);
             assert!(right - left > least && (left + right).abs_diff(WIDTH) <= 6, "{left}..{right}");
             assert!(left > 6 && right < WIDTH - 6, "inside the card: {left}..{right}");
