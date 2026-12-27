@@ -12,7 +12,9 @@
 # - menu: a game, the question answered "No" and then "Yes", the sound off and on, the scores and
 #   back, a game until there is a score, and the scores again, with the keyboard, also with keys
 #   held too long. The pairs fall by the reference game's buttons. Every step must show what it
-#   should.
+#   should;
+# - back: a game with the core's default rules, whose seasons are short, left in the second season: the menu must
+#   have spring's sprites again, as its painting.
 #
 # The ROM calls mark(what) (msx/hirahira-msx/src/start.s): 1 when the game starts, 2 when the seed
 # is chosen, 3 and 4 around a tick, 5 and 6 around the work of a frame, 7 and 8 around the sounds,
@@ -116,7 +118,7 @@ debug set_bp [symbol _mark] {} {
         2 {
             if {$::run ni {keys today}} { debug write_block memory [symbol _GAME_SEED] [binary format i 2026] }
             # The reference game has the core's default rules, the others the players'.
-            if {$::run eq "reference"} { debug write memory [symbol _GAME_RULES] 1 }
+            if {$::run in {reference back}} { debug write memory [symbol _GAME_RULES] 1 }
         }
         3 { set ::tick [machine_info time] }
         4 {
@@ -386,6 +388,18 @@ set ::today {
           expect "one score" [lrange [best 0] 1 end] {0 0 0 0 0 0 0 0 0}
           expect "none among the others" [best] {0 0 0 0 0 0 0 0 0 0}; shot today-scores; conclude }
 }
+# The steps of the way back from another season. The sprites' patterns of a season are 16 KB: bits 3 and 4 of R#6.
+proc sprites_season {} { return [expr {[debug read "$::vdp regs" 6] >> 3 & 3}] }
+set ::back {
+    0   { expect "spring's sprites at the start" [sprites_season] 0; shot back-before; set ::random 1; hold space }
+    0.1 { let_go space }
+    changed { set ::random 0; expect "summer's sprites in summer" [sprites_season] 1; hold esc }
+    0.2 { let_go esc }
+    0.5 { hold space }
+    0.1 { let_go space }
+    3   { check "back in the menu" {menu game question menu}
+          expect "spring's sprites in the menu" [sprites_season] 0; shot back; conclude }
+}
 # The RP5C01's block 0: the year from 1980 too.
 proc set_clock {year month day} {
     set year [expr {$year >= 80 ? $year - 80 : $year}]
@@ -413,16 +427,21 @@ proc menu_step {} {
         after time 0.5 menu_step
         return
     }
+    if {$wait eq "changed" && !$::painted && $::state ne "PANIC"} {
+        set ::steps [linsert $::steps 0 $wait $what]
+        after time 0.5 menu_step
+        return
+    }
     eval $what
     if {[llength $::steps]} {
         set next [lindex $::steps 0]
-        after time [expr {$next in {score over} ? 0.5 : $next}] menu_step
+        after time [expr {$next in {score over changed} ? 0.5 : $next}] menu_step
     }
 }
 
 # What the run does from the menu on.
 proc begin {} {
-    if {$::run in {menu today}} { menu_step; return }
+    if {$::run in {menu today back}} { menu_step; return }
     hold space
     after time 0.2 { let_go space }
     if {$::run eq "keys"} {
@@ -436,13 +455,13 @@ proc begin {} {
 if {$run eq "keys"} {
     set throttle on
     after time 60 { set ::state "too slow"; finish }
-} elseif {$run eq "today"} {
-    set ::steps $::today
+} elseif {$run in {today back}} {
+    set ::steps [set ::$run]
     set ::wrong {}
     set ::random 1
     set throttle on
     set speed 1000
-    debug set_bp [symbol _pressed] {} { reg A [next_buttons] }
+    debug set_bp [symbol _pressed] {} { if {$::random} { reg A [next_buttons] } }
     after time 1200 { lappend ::wrong "too slow at $::shown"; conclude }
 } elseif {$run eq "menu"} {
     set ::wrong {}

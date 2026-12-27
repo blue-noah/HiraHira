@@ -308,6 +308,8 @@ impl Screen {
         let other = self.seasons.restart();
         if other {
             self.seasons.hide();
+            // The menu's marker is one of the sprites.
+            vdp::patterns(0);
         }
         if other || self.pairs != 0 {
             draw_title(false);
