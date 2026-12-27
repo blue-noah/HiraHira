@@ -108,6 +108,7 @@ make -C amiga game         # the game, amiga/build/game/HiraHira, crunched, with
 make -C amiga game-run     # starts it in Copperline; GAME_ARGS=DEMO makes it play by itself, GAME_ARGS=SYSTEM keeps the system
 make -C amiga game-demo    # windowless: the game plays the reference game, exits with 0 if the fingerprint matches
 make -C amiga adf          # the bootable disk amiga/build/hirahira.adf and the optional amiga/build/hirahira-extra.adf
+make -C amiga keys         # presses every key of the keymap, and the joystick, in the game, and checks what each did
 make -C amiga timeline     # the start from the floppy, phase by phase: time and memory; MACHINE=a1200-stock.toml, KICKSTART=...
 copperline --config amiga/a1200.toml --floppy-speed 0 amiga/build/hirahira.adf   # starts it from disk 1 alone
 copperline --config amiga/a1200.toml --floppy-speed 0 --floppy-drives 2 \

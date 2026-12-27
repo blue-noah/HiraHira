@@ -50,7 +50,7 @@ COPPERLINE ?= $(shell command -v copperline 2>/dev/null || echo /Applications/Co
 # Kickstart 3.1 is the reference for measurements, AROS must keep being enough.
 KICKSTART ?=
 
-.PHONY: amiga run check rust-probe rust-probe-patched game game-run game-demo adf timeline clean
+.PHONY: amiga run check rust-probe rust-probe-patched game game-run game-demo keys adf timeline clean
 
 ifneq ($(shell command -v $(CC) 2>/dev/null),)
 
@@ -269,6 +269,12 @@ adf: game
 	uvx --from amitools xdftool $(BUILD)/hirahira-extra.adf create + format HiraHiraExtra ffs \
 		+ write $(AMIGA_ASSETS)/extras.hhx HiraHira.ext
 	@ls -l $(BUILD)/hirahira.adf $(BUILD)/hirahira-extra.adf
+
+# Presses every key of the keymap, and the joystick, in the game, and checks what each did in its
+# marks (hirahira-amiga/src/trace.rs). About five minutes.
+keys: game
+	cd .. && cargo run -q --release -p hirahira_assets -- site $(CURDIR)/$(BUILD)/site
+	python3 tools/keys.py "$(COPPERLINE)" $(MACHINE) $(GAME)/HiraHira $(BUILD)/site/game.json $(KICKSTART)
 
 # The timeline of the start from the floppy at its true speed, from power-on: the lines HH of
 # hirahira-amiga/src/trace.rs, from the emulator's console, for TIMELINE_SECONDS emulated seconds.

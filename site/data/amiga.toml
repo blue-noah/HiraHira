@@ -22,6 +22,10 @@ actions = ["soft_drop"]
 joystick = "Down"
 
 [[controls]]
+action = "Pause and resume: a washi card says how to go on, and the music plays on, distant"
+actions = ["pause"]
+
+[[controls]]
 action = "Back to the pond, after a question: a washi card below the ema asks, Y, Q or Return to leave, N or Esc to stay"
 actions = ["quit"]
 

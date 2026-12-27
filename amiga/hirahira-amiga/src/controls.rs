@@ -91,6 +91,42 @@ const QUIT: u128 = codes(Action::QuitAtOnce, 0);
 /// The keys the game follows.
 const KEYS: u128 = LEFT | RIGHT | CLOCKWISE | COUNTER_CLOCKWISE | DROP | QUIT;
 
+/// What a key does on the title pond.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Choice {
+    /// To the left, −1, or to the right, 1: the petal beside, or another value.
+    Across(i32),
+    /// Up, −1, or down, 1: the petal or the row above or below.
+    Down(i32),
+    /// Confirms.
+    Confirm,
+    /// Closes the panel.
+    Back,
+    /// The sound off or on.
+    Sound,
+    /// Leaves the game.
+    Quit,
+}
+
+/// What each action does on the pond: the keys come from the table.
+const CHOICES: [(u128, Choice); 8] = [
+    (codes(Action::ChangeValue, 0), Choice::Across(-1)),
+    (codes(Action::ChangeValue, 1), Choice::Across(1)),
+    (codes(Action::ChooseRow, 0), Choice::Down(-1)),
+    (codes(Action::ChooseRow, 1), Choice::Down(1)),
+    (codes(Action::Confirm, 0), Choice::Confirm),
+    (codes(Action::Back, 0), Choice::Back),
+    (codes(Action::Sound, 0), Choice::Sound),
+    (codes(Action::Quit, 0), Choice::Quit),
+];
+
+/// What the key of raw code `code`, pressed, does on the pond, if anything.
+#[must_use]
+pub fn choice(code: u16) -> Option<Choice> {
+    let key = 1_u128.checked_shl(u32::from(code))?;
+    CHOICES.iter().find(|(codes, _)| codes & key != 0).map(|&(_, choice)| choice)
+}
+
 /// The release bit in the raw codes.
 pub const RELEASE: u16 = 0x80;
 
@@ -214,16 +250,25 @@ impl Joystick {
     }
 
     /// From the registers, without lowlevel.library: `JOY1DAT` and the /FIR1 bit of CIA-A port A,
-    /// low when fire is pressed.
+    /// low when fire is pressed, and `POTGOR`, whose bit 14 is pin 9 of the port, low when the second
+    /// button is: the blue one of a CD32 pad too, which answers as a joystick until it is asked for
+    /// its other buttons.
     #[must_use]
-    pub const fn from_registers(joy1dat: u16, ciaa_pra: u8) -> Self {
+    pub const fn from_registers(joy1dat: u16, ciaa_pra: u8, potgor: u16) -> Self {
         let right = joy1dat & 1 << 1 != 0;
         let left = joy1dat & 1 << 9 != 0;
         let x1 = joy1dat & 1 << 1 != 0;
         let y1 = joy1dat & 1 << 9 != 0;
         let x0 = joy1dat & 1 != 0;
         let y0 = joy1dat & 1 << 8 != 0;
-        Self { left, right, up: y1 ^ y0, down: x1 ^ x0, fire: ciaa_pra & 1 << 7 == 0, blue: false }
+        Self {
+            left,
+            right,
+            up: y1 ^ y0,
+            down: x1 ^ x0,
+            fire: ciaa_pra & 1 << 7 == 0,
+            blue: potgor & 1 << 14 == 0,
+        }
     }
 
     /// No controller.
@@ -234,6 +279,81 @@ impl Joystick {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Every key of the table, on the Amiga, does its action: a key or an action added there and not
+    /// here fails.
+    #[test]
+    fn every_key_of_the_amiga_does_what_the_table_says() {
+        use crate::question::{Card, Question, Step};
+        use hirahira_controls::Scope;
+
+        let buttons = |code: u16| {
+            let mut controls = Controls::default();
+            controls.key(code);
+            (controls.buttons(Joystick::NONE), controls.quit())
+        };
+        let mut done = 0;
+        for action in Action::ALL {
+            for way in ways(Platform::Amiga, action) {
+                for (place, key) in way.iter().enumerate() {
+                    let code = u16::from(key.amiga());
+                    let side = if place == 0 { -1 } else { 1 };
+                    let one = Buttons::NONE;
+                    match action {
+                        Action::Move => assert_eq!(
+                            buttons(code).0,
+                            one.with(if place == 0 { Buttons::LEFT } else { Buttons::RIGHT })
+                        ),
+                        Action::RotateClockwise => {
+                            assert_eq!(buttons(code).0, one.with(Buttons::ROTATE_CLOCKWISE));
+                        }
+                        Action::RotateCounterClockwise => {
+                            assert_eq!(buttons(code).0, one.with(Buttons::ROTATE_COUNTER_CLOCKWISE));
+                        }
+                        Action::SoftDrop => assert_eq!(buttons(code).0, one.with(Buttons::SOFT_DROP)),
+                        Action::QuitAtOnce => assert_eq!(buttons(code), (one, true)),
+                        Action::Pause => {
+                            let mut question = Question::default();
+                            assert_eq!(question.key(code), Step::Shown);
+                            assert_eq!(question.card(), Some(Card::Pause));
+                            assert_eq!(question.key(code), Step::Resumed);
+                        }
+                        Action::ChooseRow => assert_eq!(choice(code), Some(Choice::Down(side))),
+                        Action::ChangeValue => assert_eq!(choice(code), Some(Choice::Across(side))),
+                        Action::Confirm => assert_eq!(choice(code), Some(Choice::Confirm)),
+                        Action::Back => assert_eq!(choice(code), Some(Choice::Back)),
+                        Action::Yes | Action::No => {
+                            let mut question = Question::default();
+                            question.key(crate::question::KEY);
+                            let step = if action == Action::Yes { Step::Quit } else { Step::Resumed };
+                            assert_eq!(question.key(code), step);
+                        }
+                        Action::Quit => {
+                            assert_eq!(choice(code), Some(Choice::Quit));
+                            assert_eq!(Question::default().key(code), Step::Shown);
+                        }
+                        // The game's loop compares these two with the code (`World::read_keys`).
+                        Action::Sound => {
+                            assert_eq!(
+                                (choice(code), code),
+                                (Some(Choice::Sound), super::code(Action::Sound))
+                            );
+                        }
+                        Action::Service => assert_eq!(code, crate::debug::KEY),
+                        Action::OpenMenu => panic!("the Amiga has no menu during a game: say what it does"),
+                    }
+                    // During a game a key that is not the game's does nothing to the pair.
+                    if action.scope() == Scope::Everywhere {
+                        assert_eq!(buttons(code), (one, false), "{key:?}");
+                    }
+                    done += 1;
+                }
+            }
+        }
+        assert!(done > 20);
+        assert_eq!(choice(u16::from(hirahira_controls::Key::Y.amiga())), None);
+        assert_eq!(choice(RELEASE | 0x45), None, "a release is not a key pressed");
+    }
 
     #[test]
     fn d_is_left_to_the_debug_layer_and_a_moves_nothing() {
@@ -373,12 +493,14 @@ mod tests {
     #[test]
     fn the_registers_give_directions_and_fire() {
         // Right: bit 1; left: bit 9; down: bit 1 xor bit 0; up: bit 9 xor bit 8.
-        let only = |bits| Controls::default().buttons(Joystick::from_registers(bits, 0xFF));
+        let only = |bits| Controls::default().buttons(Joystick::from_registers(bits, 0xFF, 0xFFFF));
         assert_eq!(only(0b11), Buttons::RIGHT);
         assert_eq!(only(0b11 << 8), Buttons::LEFT);
         assert_eq!(only(0b01), Buttons::SOFT_DROP);
         assert_eq!(only(0b01 << 8), Buttons::ROTATE_CLOCKWISE);
-        assert!(Joystick::from_registers(0, 0x7F).fire);
-        assert_eq!(Joystick::from_registers(0, 0xFF), Joystick::NONE);
+        assert!(Joystick::from_registers(0, 0x7F, 0xFFFF).fire);
+        assert_eq!(Joystick::from_registers(0, 0xFF, 0xFFFF), Joystick::NONE);
+        let blue = Joystick::from_registers(0, 0xFF, 0xBFFF);
+        assert_eq!(blue, Joystick { blue: true, ..Joystick::NONE });
     }
 }
