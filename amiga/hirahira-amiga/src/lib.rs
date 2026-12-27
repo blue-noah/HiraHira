@@ -42,6 +42,7 @@ pub mod sound;
 pub mod sprites;
 pub mod stems;
 pub mod sway;
+pub mod trace;
 pub mod unpack;
 
 #[cfg(target_arch = "m68k")]

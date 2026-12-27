@@ -60,6 +60,7 @@ use crate::sys::intuition::Intuition;
 use crate::sys::lowlevel::LowLevel;
 use crate::sys::timer::{self, Timer};
 use crate::sys::{Ptr, debug, exec, offsets, peek16, peek32};
+use crate::trace;
 use crate::unpack::{unpack, unpack_rows};
 
 /// The AmigaDOS return codes.
@@ -307,14 +308,18 @@ fn field_image(sprite: Sprite, cookies: &[Cookie; COOKIES], squares: &[Square; P
     }
 }
 
+/// What the stub leaves in d1 when the other registers hold its notes: "HHST".
+const STUB_MARK: u32 = u32::from_be_bytes(*b"HHST");
+
 /// The entry point, called by `_start` with the command line arguments.
 ///
 /// # Safety
 ///
-/// `arguments` points to `length` bytes, as AmigaDOS passes them.
+/// `arguments` points to `length` bytes, as AmigaDOS passes them, and `noted` to the four registers
+/// in which the stub leaves its notes.
 #[unsafe(no_mangle)]
 #[optimize(size)]
-pub unsafe extern "C" fn hirahira_main(arguments: *const u8, length: u32) -> i32 {
+pub unsafe extern "C" fn hirahira_main(arguments: *const u8, length: u32, noted: *const [u32; 4]) -> i32 {
     let task = exec::this_task();
     // From the Workbench comes a message to take at once and to return on exit.
     // SAFETY: our process.
@@ -336,7 +341,13 @@ pub unsafe extern "C" fn hirahira_main(arguments: *const u8, length: u32) -> i32
     };
     crate::bare::request(!arguments.system);
     hirahira_amiga_core::on_panic(rescue);
-    let result = run(task, arguments);
+    // SAFETY: the registers, on the stack until the game returns.
+    let [mark, ticks, chip, fast] = unsafe { noted.read() };
+    let before = (mark == STUB_MARK).then_some(trace::Before { ticks, chip, fast });
+    let result = run(task, arguments, before);
+    // The last: `chip_low` is the lowest of the whole session.
+    trace::mark(b"end", None);
+    trace::flush();
     if !startup.is_null() {
         exec::forbid();
         // SAFETY: the Workbench message, returned on exit as the system wants.
@@ -1549,7 +1560,7 @@ fn memory_report(format: &'static [u8]) {
 }
 
 #[optimize(size)]
-fn run(task: Ptr, arguments: Arguments) -> i32 {
+fn run(task: Ptr, arguments: Arguments, before: Option<trace::Before>) -> i32 {
     let demo = arguments.demo;
     let libraries = Libraries::open();
     let dos = (!libraries.dos.is_null()).then_some(Dos(libraries.dos));
@@ -1565,12 +1576,14 @@ fn run(task: Ptr, arguments: Arguments) -> i32 {
     }
     memory_report(b"chip free at start %ld, largest %ld\n\0");
     let gfx = Graphics(libraries.graphics);
+    // Without AGA the game says so when it opens its screen.
+    let _ = display::chips(gfx);
     let intuition = Intuition(libraries.intuition);
     let joystick = (!libraries.lowlevel.is_null()).then_some(LowLevel(libraries.lowlevel));
     let mut timer_device = TimerDevice { request: [0; offsets::TIME_REQUEST_SIZE / 4], open: false };
     let timer = timer_device.open();
-    let clock = timer.map_or((0, 709_379), Timer::read_e_clock);
-    debug::print(b"start: the code from %ld ms\n\0", &[micros(clock.0, clock.1) / 1000]);
+    trace::start(timer, arguments.log, before);
+    trace::mark(b"unpacked", None);
     let host = Host { dos, gfx, intuition, joystick, timer };
     let mut kept = if demo { Save::default() } else { read_save(dos) };
     // From the pond to a game and back, until Quit; the demo plays once, and so does the game if the
@@ -1655,18 +1668,13 @@ fn round(host: Host, arguments: Arguments, kept: &mut Save, say: &dyn Fn(&[u8]))
     // The sounds before anything else, from the first disk: the loader's theme plays while the
     // first season is read (ADR 0036).
     let sound = loader.start_sounds(seed);
-    let clock = timer.map_or((0, 709_379), Timer::read_e_clock);
-    debug::print(
-        b"sound %ld, the theme from %ld ms\n\0",
-        &[u32::from(sound), micros(clock.0, clock.1) / 1000],
-    );
+    trace::mark(if sound { b"first-sound" } else { b"no-sound" }, None);
     paula::sound(kept.sound);
     // The title screen, with memory of its own that goes back before the game takes any.
     let mut again = false;
     if !demo && let Some(mut pond) = Pond::open(gfx, intuition, &loader) {
         memory_report(b"chip free with the pond %ld, largest %ld\n\0");
-        let clock = timer.map_or((0, 709_379), Timer::read_e_clock);
-        debug::print(b"start: the pond from %ld ms\n\0", &[micros(clock.0, clock.1) / 1000]);
+        trace::mark(b"pond", None);
         // The disk reads the first season while the player looks at the pond.
         loader.start_ahead(look::painting(start));
         let stick = || {
@@ -1949,6 +1957,8 @@ impl World {
         paula::begin(self.start.after(self.game.seasons_passed()));
         let shown = display.show();
         self.stamp(b"start: shown at %ld ms\n\0");
+        trace::mark(b"game", None);
+        trace::flush();
         memory_report(b"chip free in play %ld, largest %ld\n\0");
         if shown.is_err() {
             drop(opened);
@@ -3169,6 +3179,7 @@ impl World {
             }
             Fade::In(_) => {
                 self.stamp(b"change: faded in at %ld ms\n\0");
+                trace::mark(b"season-shown", None);
                 if self.target == self.shown {
                     paula::calm(true);
                     Fade::Still
