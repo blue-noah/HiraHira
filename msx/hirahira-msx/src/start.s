@@ -4,9 +4,13 @@
 ; The ROM is an ASCII16 MegaROM. The code fills bank 0, in page 1 (0x4000-0x7FFF), and bank 1, in
 ; page 2 (0x8000-0xBFFF). The BIOS calls INIT with page 1 already on our slot: we put page 2 on the
 ; same slot with ENASLT. What of the code does not fit goes on in the RAM of page 3, from 0xC000 to the
-; variables: the ROM has it in the first 4 KB of its last bank, and it is copied at the start. The
-; other 12 KB of that bank are the far code, which seldom runs: far_call puts it in page 2 for the
-; time of a call (tools/place.py chooses what is there).
+; variables: the ROM has it in the bank RAM_BANK, and it is copied at the start. The bank FAR_BANK is
+; the far code, which seldom runs: far_call puts it in page 2 for the time of a call (tools/place.py
+; chooses what is there). The data are between the code and those two banks, and after them there are
+; 128 KB for what the cartridge keeps (ADR 0047).
+;
+; The signature says that the ROM can use an ASCII16-X, a cartridge with the same registers and a flash
+; that the game can write: emulators choose that mapper by it. On an ASCII16 it is only eight bytes.
 ;
 ; Rust's extern "C" is SDCC's __sdcccall(1): the first 8-bit argument in A, the second in L, an
 ; 8-bit result in A; IX is kept.
@@ -23,7 +27,8 @@ RSLREG	= 0x0138		; reads the primary slot register
 ENASLT	= 0x0024		; puts a slot on a page
 CHGMOD	= 0x005F		; changes the screen mode
 CHPUT	= 0x00A2		; writes a character
-LAST_BANK = 31			; of a ROM of 512 KB (GAME_SIZE in the Makefile)
+RAM_BANK = 54			; as in the Makefile
+FAR_BANK = 55
 EXPTBL	= 0xFCC1		; for each primary slot: bit 7 if it is expanded
 SLTTBL	= 0xFCC5		; for each primary slot: the secondary slot register
 
@@ -33,6 +38,7 @@ SLTTBL	= 0xFCC5		; for each primary slot: the secondary slot register
 	.dw	init			; INIT
 	.dw	0, 0, 0			; STATEMENT, DEVICE, TEXT
 	.dw	0, 0, 0			; reserved
+	.ascii	"ASCII16X"
 
 	.area	_HOME
 	.area	_CODE
@@ -68,8 +74,8 @@ init:
 	ld	a, b
 	or	c
 	jr	z, 2$
-	ld	a, #LAST_BANK
-	ld	(0x7000), a		; ASCII16: the last bank in page 2
+	ld	a, #RAM_BANK
+	ld	(0x7000), a		; ASCII16: its bank in page 2
 	ld	hl, #0x8000
 	ld	de, #0xC000
 	ldir
@@ -83,7 +89,7 @@ init:
 ; void far_call(void (*routine)(void *), void *argument): a routine of the far bank. It is called from
 ; the code of pages 1 and 2, never from the far one.
 _far_call::
-	ld	a, #LAST_BANK
+	ld	a, #FAR_BANK
 	call	2$
 	ex	de, hl			; the argument in HL
 	call	1$

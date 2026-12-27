@@ -35,7 +35,7 @@ text = "An MSX2+ with the V9968, HRA!'s extended successor of the V9958: built i
 
 [[needs]]
 what = "Cartridge"
-text = "A flash cartridge or an emulator that takes ASCII16 MegaROMs of 512 KB."
+text = "A flash cartridge or an emulator that takes ASCII16 MegaROMs of 1 MB."
 
 [[needs]]
 what = "Sound"
