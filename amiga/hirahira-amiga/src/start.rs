@@ -357,6 +357,10 @@ fn run(task: Ptr, arguments: Arguments, before: Option<trace::Before>, workbench
             if let Some(part) = start.begin() {
                 // SAFETY: the second part has just been loaded, and `start` lives until it returns.
                 let result = unsafe { hirahira_game(&raw mut start) };
+                // Before those hunks go: the sound, which is still there if the game could not
+                // begin, and the lines for the serial port, whose names are in them.
+                paula::stop();
+                trace::flush();
                 drop(start);
                 drop(part);
                 Some(result)
@@ -422,7 +426,8 @@ fn read_save(dos: Option<Dos>) -> Save {
         dos.close(file);
         read
     };
-    if read == save::BYTES as u32 { Save::read(&bytes).unwrap_or_default() } else { Save::default() }
+    // A former version's file is shorter; an error is a length of its own.
+    bytes.get(..read as usize).and_then(Save::read).unwrap_or_default()
 }
 
 /// Today, from the system clock.

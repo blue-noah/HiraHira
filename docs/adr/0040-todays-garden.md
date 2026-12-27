@@ -22,4 +22,8 @@ A game of HiraHira never ends: when the field fills, a gust sweeps it and anothe
 - Scores of the same day can be compared by hand. Nothing leaves the device: a table shared by everyone would need a server that plays the recorded inputs again to check them.
 - For the statistics (ADR 0034) it is a game like the others.
 - The garden is still an endless game behind Play: from there the pond is reached only by starting the game again, as before.
-- The Amiga does not have it yet. The MSX does (ADR 0044): it has the same core, so the same day gives the same blossoms.
+- **On the Amiga**, since 27 December 2026, it is a line of the card that Play opens, with the date written under it. A stock A1200 has no battery-backed clock, and AmigaDOS then takes the date from the disk it starts from, a day that looks good and is wrong. So the day comes only from `battclock.resource`; without a clock the player goes through day, month and year with Return every time before the garden begins, starting from the last day played. The date can be changed in any case, and is written beside the table: a score never appears without its day.
+- The day is the one on the card, not that of universal time: near midnight it can be the neighbour of the browser's.
+- The Amiga keeps the five best gardens of the day, without initials, and does not count the pairs left.
+- `HiraHira.sav` grows from 32 to 56 bytes; the files of before are still read.
+- The MSX has it too (ADR 0044). The core is the same everywhere, so the same day gives the same blossoms.

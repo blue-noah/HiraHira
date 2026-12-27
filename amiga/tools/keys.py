@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Presses every key of the keymap, and every direction and button of the joystick, in the real game
-in Copperline, and reads what each did in the marks of the game (hirahira-amiga/src/trace.rs).
+in Copperline, and reads what each did in the marks of the game (hirahira-amiga/src/trace.rs). Then
+starts it without HiraHira.dat: it must say so and end.
 
     keys.py <copperline> <machine.toml> <HiraHira> <game.json> [Kickstart ROM]
 
@@ -12,6 +13,7 @@ import difflib
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -31,6 +33,10 @@ ACTIONS = {
     "move", "rotate_clockwise", "rotate_counter_clockwise", "soft_drop", "pause", "quit_at_once",
     "choose_row", "change_value", "confirm", "back", "yes", "no", "quit", "sound", "service",
 }  # fmt: skip
+
+
+# The title pond, with the sound at its full volume whatever the game was doing when it was left.
+POND = ("volume level=4", "pond")
 
 
 class Script:
@@ -54,12 +60,13 @@ class Script:
         self.wait(after, *marks)
 
     def play(self):
-        """From the pond, with Play chosen, to a game."""
+        """From the pond, with Play chosen, to an endless game: the first line of its card."""
+        self.press(CODES["Enter"], "panel open=1", after=1)
         self.press(CODES["Enter"], "game", after=9)
 
     def back(self):
         """The game has been left: the pond again."""
-        self.wait(7, "pond")
+        self.wait(7, *POND)
 
 
 def joystick(script, blue):
@@ -74,9 +81,10 @@ def joystick(script, blue):
 def pad():
     """A CD32 pad in place of the joystick: from the pond to a game with the red button, and all."""
     script = Script()
-    script.wait(9, "pond")
+    script.wait(9, *POND)
     script.push("down", "petal chosen=2")
     script.push("up", "petal chosen=0")
+    script.push("red", "panel open=1", after=1)
     script.push("red", "game", after=9)
     joystick(script, blue=True)
     script.press(CODES["Esc"], after=0)
@@ -90,7 +98,7 @@ def scenario(keys):
     for action in ("confirm", "yes"):
         codes[action].append([KEYPAD_ENTER])
     script = Script()
-    script.wait(9, "pond")
+    script.wait(9, *POND)
     # On the pond: the petals are Play, Settings and below Scores, Quit.
     for up, down in codes["choose_row"]:
         script.press(down, "petal chosen=2")
@@ -154,6 +162,21 @@ def scenario(keys):
         script.play()
         script.press(leave, after=0)
         script.back()
+        # The same from the pause.
+        script.play()
+        script.press(codes["pause"][0][0], *paused, after=1)
+        script.press(leave, after=0)
+        script.back()
+    # Today's garden on a machine without a clock: the day, the month and the year, one after the
+    # other. Nobody plays: the field fills, the gust carries it away and the pond comes back with the
+    # table of the day open.
+    script.press(CODES["Enter"], "panel open=1", after=1)
+    script.press(CODES["↓"], after=1)
+    for _ in range(3):
+        script.press(CODES["Enter"], after=1)
+    script.press(CODES["Enter"], "today seed=1", "game", after=9)
+    script.wait(50, "garden score=1", *POND)
+    script.press(codes["back"][0][0], "panel open=0", after=1)
     script.press(quit_key, "end", after=3)
     return script
 
@@ -169,16 +192,33 @@ def play(script, command):
         run = subprocess.run([*command, "--script", steps, *end], capture_output=True, text=True, check=False)
     output = run.stdout + run.stderr
     marks = re.findall(
-        r"HH \d+ ((?:pond|game|end)(?= |$)|(?:petal|panel|sound|buttons|service|question|pause) \w+=\d+)",
+        r"HH \d+ ((?:pond|game|end)(?= |$)|(?:petal|panel|sound|buttons|service|question|pause|today|garden|volume) \w+=\d+)",
         output,
         re.MULTILINE,
     )
+    # The seed and the score are numbers of the day: only that they are there.
+    marks = [re.sub(r"(seed|score)=\d+", r"\1=1", mark) for mark in marks]
     if not marks:
         sys.exit(f"keys.py: the game left no mark:\n{output[-2000:]}")
     if marks != script.expected:
         changes = difflib.unified_diff(script.expected, marks, "expected", "found", lineterm="", n=2)
         sys.exit("\n".join(["keys.py: the marks are not those of the keymap", *changes]))
     return len(marks)
+
+
+def without_seasons(command, game):
+    """Play without HiraHira.dat: the game must end with an error, not wait for ever."""
+    with tempfile.TemporaryDirectory() as folder:
+        for name in ("HiraHira", "HiraHira.gme"):
+            shutil.copy(os.path.join(os.path.dirname(game), name), folder)
+        steps = os.path.join(folder, "keys.txt")
+        with open(steps, "w", encoding="utf-8") as file:
+            file.write("key-after 9 0x44 120\nkey-after 10 0x44 120\n")
+        command = [os.path.join(folder, "HiraHira") if part == game else part for part in command]
+        end = ["--screenshot-after", "30", os.path.join(folder, "end.png")]
+        run = subprocess.run([*command, "--script", steps, *end], capture_output=True, text=True, check=False)
+    if "program returned 20 " not in run.stdout + run.stderr:
+        sys.exit("keys.py: without HiraHira.dat the game does not end with an error")
 
 
 def main():
@@ -192,6 +232,8 @@ def main():
     for script, options in ((pad(), ["--port2", "cd32"]), (scenario(keys), [])):
         marks = play(script, command + options)
         print(f"keys.py: {len(script.lines)} presses, {marks} marks, all as the keymap says", flush=True)
+    without_seasons(command, game)
+    print("keys.py: without HiraHira.dat it ends with an error")
 
 
 if __name__ == "__main__":

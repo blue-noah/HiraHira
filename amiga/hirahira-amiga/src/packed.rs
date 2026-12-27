@@ -122,7 +122,7 @@ mod tests {
     ];
 
     /// Every cell the game draws, chunky from the sheet with its stride, and packed: the places
-    /// column by column, then the frost, column 6 of row 3.
+    /// column by column, then the frost, column 6 of row 3, and the rare blossom, column 7.
     fn cells() -> Vec<(Vec<u8>, usize, PackedCell)> {
         let mut all = Vec::new();
         for (chunky_file, cells_file) in SEASONS {
@@ -133,10 +133,10 @@ mod tests {
             assert_eq!([cells.cell.0, cells.cell.1, cells.colours].map(usize::from), [SIDE, SIDE, PALETTE]);
             let mut bytes = vec![0; usize::from(cells.cells) * PackedCell::BYTES];
             assert_eq!(unpack(cells.packed, &mut bytes), Some(bytes.len()));
-            let places = usize::from(sheet.columns) - 1;
+            let places = usize::from(sheet.columns) - 2;
             let order = (0..places)
                 .flat_map(|column| (0..usize::from(sheet.rows)).map(move |row| (column, row)))
-                .chain([(places, 3)]);
+                .chain([(places, 3), (places + 1, 0), (places + 1, 2), (places + 1, 3)]);
             let stride = sheet.width();
             let mut count = 0;
             for ((column, row), cell) in order.zip(bytes.as_chunks::<{ PackedCell::BYTES }>().0) {
@@ -149,7 +149,7 @@ mod tests {
                 count += 1;
             }
             assert_eq!(count, usize::from(cells.cells));
-            assert_eq!(count, places * usize::from(sheet.rows) + 1);
+            assert_eq!(count, places * usize::from(sheet.rows) + 4);
         }
         all
     }

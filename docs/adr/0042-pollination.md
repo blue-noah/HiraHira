@@ -34,6 +34,7 @@ Playing for it changes the best move in about one pair in five for the first, wh
 
 ## Consequences
 
-- `Rules::default` has no rare blossoms: the reference game, the Amiga and the MSX play as before, and draw nothing for them.
+- `Rules::default` has no rare blossoms: the reference game plays as before.
+- **On the Amiga**, since 27 December 2026, the rare blossom opens from a bud in three pictures and has its two sounds; without the sparkle, the golden pollen and the breathing light.
 - The numbers come from automatic players: whether people notice the rule and enjoy it is still to be seen.
 - `cargo run --release -p hirahira_core --example pollination` measures the rule again.

@@ -166,8 +166,12 @@ impl Reader {
         None
     }
 
-    /// Sends the packet for step `step`, with the two arguments after the file.
+    /// Sends the packet for step `step`, with the two arguments after the file. Nothing if the file
+    /// did not open: with no packet in flight whoever waits for it knows that it cannot be read.
     fn send(&mut self, step: Step, second: u32, third: u32) {
+        if self.file == 0 {
+            return;
+        }
         let action = if step == Step::Seek { ACTION_SEEK } else { ACTION_READ };
         // SAFETY: the file is open: from the BPTR the FileHandle, with the handler's port and its
         // argument.

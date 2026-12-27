@@ -84,8 +84,8 @@ const SHADOW: u8 = 9;
 /// The petals of the menu: the word, and the corner of the petal.
 pub const MENU: [(&str, usize, usize); 4] =
     [("Play", 190, 196), ("Settings", 350, 206), ("Scores", 206, 316), ("Quit", 358, 322)];
-/// The words of the panels, Settings and Scores, with their sizes: the digits first.
-pub const WORDS: [(&str, u16); 23] = [
+/// The words of the panels, Play, Settings and Scores, with their sizes: the digits first.
+pub const WORDS: [(&str, u16); 28] = [
     ("0", 24),
     ("1", 24),
     ("2", 24),
@@ -109,6 +109,11 @@ pub const WORDS: [(&str, u16); 23] = [
     ("Brisk", 24),
     ("Storm", 24),
     ("No season yet", 24),
+    ("Endless", 24),
+    ("Today", 24),
+    ("Day", 24),
+    ("Month", 24),
+    ("Year", 24),
 ];
 /// The bytes of the words' section.
 pub const WORDS_BYTES: usize = 16 * 1024;
