@@ -342,7 +342,8 @@ pub(crate) fn settled(phase: &Phase, position: Position, cell: Cell) -> Option<S
         _ => false,
     };
     match cell {
-        Cell::Empty => None,
+        // No rare blossom is born with the rules of this version.
+        Cell::Empty | Cell::Rare => None,
         Cell::Blossom(variety) if blown => Some(Sprite::Blown { place: Some(variety.index()) }),
         Cell::Blossom(variety) => Some(Sprite::Blossom { place: variety.index(), frame: Frame::Open }),
         Cell::Frost if blown => Some(Sprite::Blown { place: None }),

@@ -101,8 +101,11 @@ impl Default for Settings {
     }
 }
 
-/// How much the garden grows in a season (ADR 0041): about thirty pairs, fewer with long chains.
-const GARDEN: u16 = 60;
+/// How much the garden grows in a season (ADR 0041): about thirty pairs, fewer with long chains and
+/// for those who plan the rare blossoms.
+const GARDEN: u16 = 100;
+/// How much a rare blossom makes it grow (ADR 0042).
+const RARE: u16 = 6;
 
 impl Settings {
     /// The minimum number of blossoms in play.
@@ -122,7 +125,7 @@ impl Settings {
         let blossoms = self.blossoms.clamp(Self::FEWEST, Self::MOST);
         let varieties = Varieties { initial: blossoms, max: blossoms, add_one_every_seasons: 0 };
         let seasons = Seasons { chains_per_season: 0 };
-        Rules { varieties, seasons, garden: GARDEN, speed: self.pace.speed(), ..Rules::default() }
+        Rules { varieties, seasons, garden: GARDEN, rare: RARE, speed: self.pace.speed(), ..Rules::default() }
     }
 
     /// The settings in TOML, to be saved. Without dependencies (ADR 0006): we write and read only

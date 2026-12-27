@@ -47,11 +47,13 @@ pub fn look(image: Image, season: Season, rigs: Rigs) -> Look {
         Image::Ghost(variety) => Look::Silhouette(flower(variety)),
         Image::Bridge => plain(&BRIDGE),
         Image::Frost => plain(&FROST),
+        Image::Rare => plain(&RARE),
         Image::Sparkle => plain(&SPARKLE),
         Image::Petal(shape, tint) => {
             let palette = match tint {
                 Tint::Blossom(variety) => rigs(flower(variety)).palette,
                 Tint::Frost => FROST.palette,
+                Tint::Rare => RARE.palette,
             };
             Look::Rig(petal(shape), palette)
         }
@@ -416,6 +418,28 @@ const FROST: Rig = Rig {
 };
 
 const CRYSTAL: Palette = Palette::plain([246, 250, 255], [255, 255, 255]);
+
+/// A rare blossom: its petals have the colours of the kinds that mixed, one after the other, as no
+/// flower of the seasons has, around a golden heart with grains of pollen.
+const RARE: Rig = Rig {
+    palette: POLLEN,
+    whorls: &[
+        Whorl { fill: Fill::Painted(ROSE), ..Whorl::petals(Shape::Pointed, 2, 0.0, 1.0, 0.72) },
+        Whorl { fill: Fill::Painted(SKY), ..Whorl::petals(Shape::Pointed, 2, 0.25, 1.0, 0.72) },
+        Whorl { fill: Fill::Painted(SUN), ..Whorl::petals(Shape::Pointed, 2, 0.5, 1.0, 0.72) },
+        Whorl { fill: Fill::Painted(LILAC), ..Whorl::petals(Shape::Pointed, 2, 0.75, 1.0, 0.72) },
+        Whorl::centre(Shape::Star, 8, 0.36, 0.13, 1.0, CRYSTAL),
+        Whorl::single(Shape::Dot, [0.0, 0.0], 0.0, 0.27, 1.0, Fill::Plain(POLLEN)),
+        Whorl::single(Shape::Star, [0.0, 0.0], 0.0, 0.2, 1.0, Fill::Plain(CRYSTAL)),
+    ],
+};
+
+/// The gold of the pollen, and the colours of the petals of a rare blossom.
+const POLLEN: Palette = Palette { base: [214, 138, 20], middle: [250, 196, 52], tip: [255, 238, 150] };
+const ROSE: Palette = Palette { base: [200, 40, 104], middle: [246, 108, 158], tip: [255, 214, 228] };
+const SKY: Palette = Palette { base: [28, 112, 190], middle: [84, 182, 240], tip: [212, 242, 255] };
+const SUN: Palette = Palette { base: [214, 120, 14], middle: [252, 196, 58], tip: [255, 244, 184] };
+const LILAC: Palette = Palette { base: [102, 58, 180], middle: [164, 122, 236], tip: [232, 218, 255] };
 
 /// A burst of little stars of different sizes and a few dots.
 const SPARKLE: Rig = Rig {

@@ -214,13 +214,19 @@ fn every_image_of_the_scene_has_a_look_in_the_season_shown() {
                 "the petal has the flower's colours"
             );
         }
-        for (image, rig) in [(Image::Bridge, &BRIDGE), (Image::Frost, &FROST), (Image::Sparkle, &SPARKLE)] {
+        for (image, rig) in [
+            (Image::Bridge, &BRIDGE),
+            (Image::Frost, &FROST),
+            (Image::Rare, &RARE),
+            (Image::Sparkle, &SPARKLE),
+        ] {
             assert_eq!(look(image, season, catalogue), Look::Rig(rig, rig.palette));
         }
         assert_eq!(
             look(Image::Petal(2, Tint::Frost), season, catalogue),
             Look::Rig(&PETALS[2], FROST.palette)
         );
+        assert_eq!(look(Image::Petal(2, Tint::Rare), season, catalogue), Look::Rig(&PETALS[2], RARE.palette));
         assert_eq!(
             look(Image::Petal(7, Tint::Frost), season, catalogue),
             look(Image::Petal(2, Tint::Frost), season, catalogue)

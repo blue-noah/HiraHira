@@ -43,3 +43,4 @@
 | [0039](0039-amiga-pond.md) | The Amiga opens on the koi pond, and keeps the settings and the best seasons |
 | [0040](0040-todays-garden.md) | Today's garden: the same 100 pairs for everyone, a new one every day |
 | [0041](0041-growing-garden.md) | A garden that grows with every blossom, and wind in the paintings |
+| [0042](0042-pollination.md) | Pollination: a group beside almost a group of another kind leaves a rare blossom |

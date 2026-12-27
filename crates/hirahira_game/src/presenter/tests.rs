@@ -11,6 +11,7 @@ pub(super) fn rules() -> Rules {
     Rules {
         group_size: 4,
         garden: 0,
+        rare: 0,
         pairs: 0,
         varieties: Varieties { initial: 1, max: 1, add_one_every_seasons: 0 },
         speed: Speed {
@@ -893,4 +894,52 @@ fn a_resting_blossom_leans_away_from_the_pair_that_passes_and_comes_back() {
         tick(&mut session, Buttons::NONE);
     }
     assert!(lean(&session).abs() < 0.01, "{}", lean(&session));
+}
+
+/// Plays two varieties at random until `event` happens, with rare blossoms.
+fn play_until(session: &mut Session, event: impl Fn(&Event) -> bool) {
+    let mut random = hirahira_core::Random::new(3);
+    for _ in 0..50_000 {
+        let sideways = [Buttons::LEFT, Buttons::RIGHT, Buttons::NONE, Buttons::ROTATE_CLOCKWISE];
+        tick(session, sideways[usize::from(random.below(4))]);
+        if session.events().iter().any(&event) {
+            return;
+        }
+    }
+    panic!("it never happened");
+}
+
+fn rare_session() -> Session {
+    let varieties = Varieties { initial: 3, max: 3, add_one_every_seasons: 0 };
+    session_with(Rules { rare: 6, garden: 1000, varieties, ..rules() })
+}
+
+fn rares(scene: &Scene) -> Vec<Sprite> {
+    scene.sprites.iter().copied().filter(|sprite| sprite.image == Image::Rare).collect()
+}
+
+#[test]
+fn a_rare_blossom_opens_from_a_bud_among_golden_petals() {
+    let mut session = rare_session();
+    play_until(&mut session, |event| *event == Event::RareBorn);
+    // Newborn it is a small bud, with a sparkle and golden petals around it
+    let scene = session.scene();
+    let bud = rares(&scene).into_iter().map(|sprite| sprite.scale_x).fold(f32::MAX, f32::min);
+    assert!(bud < 0.7, "{bud}");
+    assert!(count(&scene, |image| matches!(image, Image::Petal(_, Tint::Rare))) > 0);
+    // Then, falling or still, it opens
+    for _ in 0..40 {
+        tick(&mut session, Buttons::NONE);
+    }
+    assert!(rares(&session.scene()).iter().all(|sprite| sprite.scale_x > 0.9 || sprite.bloom.peel > 0.0));
+}
+
+#[test]
+fn a_gathered_rare_blossom_bursts_like_the_others() {
+    let mut session = rare_session();
+    play_until(&mut session, |event| matches!(event, Event::RareGathered { .. }));
+    until(&mut session, Buttons::NONE, |session| !matches!(session.game().phase(), Phase::Clearing(_)));
+    let scene = session.scene();
+    assert!(rares(&scene).iter().any(|sprite| sprite.bloom.peel > 0.0), "its petals come off");
+    assert!(count(&scene, |image| matches!(image, Image::Petal(_, Tint::Rare))) > 0);
 }

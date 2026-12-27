@@ -25,6 +25,10 @@ pub struct Rules {
     /// Every blossom carried away counts as much as its link of the chain. A full field halves the
     /// garden instead of ending the season.
     pub garden: u16,
+    /// How much a rare blossom makes the garden grow, times the link of the chain that gathers it;
+    /// zero: no rare blossom is born. One is left by a group that is carried away beside connected
+    /// blossoms of another variety that are at most one short of a group.
+    pub rare: u16,
     /// The buds with frost in the single-player game.
     pub frost: Frost,
     /// The score.
@@ -166,6 +170,7 @@ impl Default for Rules {
             auto_repeat: AutoRepeat { delay_ticks: 10, interval_ticks: 3 },
             seasons: Seasons { chains_per_season: 10 },
             garden: 0,
+            rare: 0,
             frost: Frost { enabled: true, every_pieces: 15, count: 2 },
             scoring: Scoring {
                 points_per_blossom: 10,

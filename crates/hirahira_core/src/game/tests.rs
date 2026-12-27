@@ -11,6 +11,7 @@ fn rules() -> Rules {
     Rules {
         group_size: 4,
         garden: 0,
+        rare: 0,
         pairs: 0,
         varieties: Varieties { initial: 4, max: 5, add_one_every_seasons: 1 },
         speed: Speed {
@@ -389,4 +390,59 @@ fn a_full_field_halves_the_garden_and_keeps_the_season() {
     assert!(events.contains(&Event::SeasonOver) && !events.contains(&Event::SeasonChanged));
     assert_eq!((game.grown(), game.seasons_passed()), (15, 0));
     assert!(events.contains(&Event::PairSpawned));
+}
+
+#[test]
+fn a_group_beside_almost_a_group_of_another_kind_leaves_a_rare_blossom() {
+    // Given three blossoms of another kind beside a group that waits for a pair
+    let field = ["b.....", "ba....", "ba...."];
+    let mut game = game_with(Rules { rare: 6, garden: 100, ..rules() });
+    game.board = board(&field);
+    put(&mut game, SAKURA_PAIR, 1, 2);
+    // When the group is carried away
+    let events = idle(&mut game, 10);
+    // Then a rare blossom is where the two touched, and the garden has grown by the four
+    assert!(events.contains(&Event::RareBorn));
+    assert_eq!(game.board, board(&["b.....", "b.....", "b*...."]));
+    assert_eq!(game.grown(), 4);
+    // And without the rule, or beside only two, nothing is left
+    for (rare, field) in [(0, field), (6, ["......", "ba....", "ba...."])] {
+        let mut game = game_with(Rules { rare, garden: 100, ..rules() });
+        game.board = board(&field);
+        put(&mut game, SAKURA_PAIR, 1, 2);
+        assert!(!idle(&mut game, 10).contains(&Event::RareBorn));
+    }
+}
+
+#[test]
+fn a_rare_blossom_is_gathered_by_a_group_beside_it_and_feeds_the_garden() {
+    // Given a rare blossom beside a group, in the second link of a chain
+    let mut game = game_with(Rules { rare: 6, garden: 100, ..rules() });
+    game.board = board(&["aaaa*."]);
+    game.chain = 1;
+    game.enter(Phase::Settling);
+    // When the group is carried away
+    let events = idle(&mut game, 4);
+    // Then the rare blossom goes with it, and all of them count twice
+    assert!(events.contains(&Event::RareGathered { count: 1 }));
+    assert!(game.board().is_empty());
+    assert_eq!(game.grown(), 2 * (4 + 6));
+}
+
+#[test]
+fn a_group_is_pollinated_from_any_side() {
+    // Given a group with three blossoms of another kind below, above, to its left or to its right
+    for (field, left) in [
+        (["......", "aaaa..", "bbbc.."], ["......", "*.....", "bbbc.."]),
+        (["......", "bbb...", "aaaa.."], ["......", "bbb...", "*....."]),
+        (["b.....", "b.....", "baaaa."], ["b.....", "b.....", "b*...."]),
+        (["....b.", "....b.", "aaaab."], ["....b.", "....b.", "...*b."]),
+    ] {
+        let mut game = game_with(Rules { rare: 6, ..rules() });
+        game.board = board(&field);
+        game.enter(Phase::Settling);
+        // When it is carried away, then it leaves its rare blossom where the two touched
+        assert!((0..9).any(|_| step(&mut game, Buttons::NONE).contains(&Event::RareBorn)), "{field:?}");
+        assert_eq!(game.board, board(&left), "{field:?}");
+    }
 }
