@@ -83,7 +83,7 @@ jobs:
             # Amiga's blossoms; its check plays the reference game of the Amiga's crate.
             echo "msx=$(has '^msx/|^crates/hirahira_(assets|controls|core)/|^amiga/rust-core/|^assets/art/backgrounds/|^assets/build/amiga/cells/')"
             # The MSX site carries the ROM: the same, and the pages with their data.
-            echo "msx-site=$(has '^msx/|^crates/hirahira_(assets|controls|core)/|^amiga/rust-core/|^assets/art/backgrounds/|^assets/build/amiga/cells/|^web/msx/|^site/|^crates/hirahira_(game|garden)/|^web/site/fonts/|^scripts/(build-msx-site|site)\.sh$|^\.github/actions/zola/')"
+            echo "msx-site=$(has '^msx/|^crates/hirahira_(assets|controls|core)/|^amiga/rust-core/|^assets/art/backgrounds/|^assets/build/amiga/cells/|^web/msx/|^site/|^crates/hirahira_(game|garden)/|^web/site/fonts/|^web/smoke/|^scripts/(build-msx-site|build-msx-player|site)\.sh$|^\.github/actions/zola/')"
             echo "deps=$(has '(^|/)Cargo\.(toml|lock)$|^deny\.toml$')"
           } | tee -a "$GITHUB_OUTPUT"
 
@@ -500,13 +500,14 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
-  # The MSX site to publish (plan docs/plans/site.md, section 6): the ROM and the pages with its
-  # checksum. The msx job plays the same ROM; `deploy` publishes only when both are green.
+  # The MSX site to publish (plan docs/plans/site.md, section 6): the ROM, the pages with its
+  # checksum and the player, webBlueMSX+ compiled to WebAssembly from a pinned commit, which must
+  # play the reference game and show the game in Chromium. The msx job plays the same ROM; `deploy` publishes only when both are green.
   msx-site:
     needs: changes
     if: needs.changes.outputs.msx-site == 'true'
     runs-on: ubuntu-26.04
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -517,9 +518,33 @@ jobs:
       - name: The ROM
         run: |
           msx/tools/rust-z80.sh "$RUNNER_TEMP/rust-z80"
-          make -C msx game RUST_Z80="$RUNNER_TEMP/rust-z80"
-      - name: The site, with the ROM
-        run: scripts/build-msx-site.sh msx/build/hirahira-game.rom
+          make -C msx game core RUST_Z80="$RUNNER_TEMP/rust-z80"
+      - name: The player from the cache
+        # The folder has what the script writes: it changes only with the script and our page.
+        id: player
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/player
+          key: msx-player-${{ hashFiles('scripts/build-msx-player.sh', 'msx/player/**') }}
+      - name: The player
+        if: steps.player.outputs.cache-hit != 'true'
+        env:
+          EMSDK_COMMIT: 6f5f24bb9f054458008a460357f4c012f5808513
+        run: |
+          git init -q "$RUNNER_TEMP/emsdk"
+          git -C "$RUNNER_TEMP/emsdk" fetch -q --depth 1 https://github.com/emscripten-core/emsdk.git "$EMSDK_COMMIT"
+          git -C "$RUNNER_TEMP/emsdk" checkout -q FETCH_HEAD
+          "$RUNNER_TEMP/emsdk/emsdk" install 7.0.3
+          "$RUNNER_TEMP/emsdk/emsdk" activate 7.0.3
+          source "$RUNNER_TEMP/emsdk/emsdk_env.sh"
+          scripts/build-msx-player.sh "$RUNNER_TEMP/player" "$RUNNER_TEMP/player-work"
+      - name: The site, with the ROM and the player
+        run: scripts/build-msx-site.sh msx/build/hirahira-game.rom "$RUNNER_TEMP/player"
+      - name: The player plays the reference game and the game
+        run: |
+          npm ci --prefix web/smoke --no-audit --no-fund
+          npx --prefix web/smoke playwright install --with-deps --only-shell chromium
+          node web/smoke/msx-player.mjs web/msx-dist msx/build/hirahira-core.rom
       - name: Upload
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

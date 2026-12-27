@@ -230,7 +230,7 @@ try {
   // The Amiga and the MSX sites (sections 5 and 6 of the plan): the same floor, on their own origins.
   const others = [
     { name: 'Amiga', at: amigaOrigin, files: ['/disks/hirahira.adf', '/disks/hirahira-extra.adf'], button: '/play', missing: 'Please insert volume' },
-    { name: 'MSX', at: msxOrigin, files: ['/rom/hirahira.rom'], button: '/#download', missing: 'File not found' },
+    { name: 'MSX', at: msxOrigin, files: ['/rom/hirahira.rom'], button: '/play', missing: 'File not found' },
   ];
   for (const { name, at, files, button, missing } of others) {
     origin = at;
@@ -293,21 +293,23 @@ try {
     });
   }
 
-  // The player page: its frame holds Copperline's page, which the CI writes and checks on its own
-  // (tools/check-web-kit.mjs); here a stand-in answers for it.
-  origin = amigaOrigin;
-  await part({ title: 'Amiga /play', options: { viewport: { width: 390, height: 844 } } }, async (context) => {
-    await context.route('**/player/hirahira.html', (route) =>
-      route.fulfill({ contentType: 'text/html', body: '<!DOCTYPE html><title>player</title><p>player</p>' }));
-    const { page, errors, response } = await open(context, '/play');
-    check('Amiga /play answers 200', response.status() === 200, String(response.status()));
-    const frame = page.locator('iframe[src="/player/hirahira.html"]');
-    check('Amiga /play frames the player, with a title', (await frame.count()) === 1 && Boolean(await frame.getAttribute('title')));
-    const shape = await structure(page);
-    check('Amiga /play has one <h1>, no skipped level and the landmarks (A3, A4)', shape.h1 === 1 && !shape.skipped && shape.landmarks, JSON.stringify(shape));
-    check('Amiga /play does not scroll sideways at 390 px (L1)', !(await overflows(page)));
-    check('Amiga /play has no console or script errors (C3)', errors.length === 0, errors.join(' | '));
-  });
+  // The player pages: their frames hold the emulators' pages, which the CI builds and checks on their
+  // own (Copperline's tools/check-web-kit.mjs, web/smoke/msx-player.mjs); here a stand-in answers.
+  for (const [name, at, player] of [['Amiga', amigaOrigin, '/player/hirahira.html'], ['MSX', msxOrigin, '/player/index.html']]) {
+    origin = at;
+    await part({ title: `${name} /play`, options: { viewport: { width: 390, height: 844 } } }, async (context) => {
+      await context.route(`**${player}`, (route) =>
+        route.fulfill({ contentType: 'text/html', body: '<!DOCTYPE html><title>player</title><p>player</p>' }));
+      const { page, errors, response } = await open(context, '/play');
+      check(`${name} /play answers 200`, response.status() === 200, String(response.status()));
+      const frame = page.locator(`iframe[src="${player}"]`);
+      check(`${name} /play frames the player, with a title`, (await frame.count()) === 1 && Boolean(await frame.getAttribute('title')));
+      const shape = await structure(page);
+      check(`${name} /play has one <h1>, no skipped level and the landmarks (A3, A4)`, shape.h1 === 1 && !shape.skipped && shape.landmarks, JSON.stringify(shape));
+      check(`${name} /play does not scroll sideways at 390 px (L1)`, !(await overflows(page)));
+      check(`${name} /play has no console or script errors (C3)`, errors.length === 0, errors.join(' | '));
+    });
+  }
 } finally {
   await browser.close();
   server.close();

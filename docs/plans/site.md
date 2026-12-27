@@ -163,10 +163,16 @@ The MSX2++ version (ADR 0038) is presented at <https://msx.hirahira.keepcalm.fun
 | Page | Path | Purpose | Indexed |
 | --- | --- | --- | --- |
 | Landing | `/` | what the MSX version is, captures of the four seasons, what it needs, the controls, the ROM with its size and SHA-256, how to run it in the openMSX that emulates the V9968 and on a real MSX | yes |
+| Player | `/play` | the game in webBlueMSX+, in the browser, in a frame, with the controls | no (`noindex`) |
 | Not found | any other path | the screen of MSX BASIC, "File not found", served with status 404 | no (`noindex`) |
 
 - **The pages** are in `site/templates/msx`, the words in `site/data/msx.toml`. The stylesheets `port.css` and `port-landing.css` are shared with the Amiga site.
 - **The captures** are real: `scripts/msx-site-images.sh` plays the reference game in openMSX and keeps each season at its fullest, every dot doubled, without loss.
 - **The ROM is that of the commit published.** The CI's `msx-site` job builds it, and `scripts/build-msx-site.sh` writes the site to publish in `web/msx-dist`, with `rom/SHA256SUMS` and the page with that checksum. The `msx` job plays the reference game with a ROM built from the same source; `deploy` publishes only after a green run.
-- **No player yet.** The page explains how to run the ROM. A player in the browser waits for an emulator of the V9968 for the web (issue #95).
+- **The player** (27 December 2026, issue #95) is webBlueMSX+ 0.1.1, blueMSX+ compiled to WebAssembly by fuujii256, GPL-2.0-or-later: the only emulator of the V9968 for the browser that was found. It starts a turbo R with the free C-BIOS and the V9968 on a cartridge in slot 2, runs in one thread and needs no special headers.
+  - **Built from source.** `scripts/build-msx-player.sh` builds commit `7466d1f` with Emscripten 7.0.3, in 20 s on the Mac, 5 MB to download. The CI keeps the result in its cache.
+  - **Our page around it,** `msx/player/index.html`, loads the ROM and gives touch screens a joystick. It is part of the player and under the same licence. `/play` frames it, so the emulator stays a separate program, as ADR 0024 requires. The licences and the complete source (`player-source.tar.xz`, 6 MB) are beside it.
+  - **Checked at every build** (`web/smoke/msx-player.mjs`): the core's ROM must write the Mac's fingerprint on the screen, and the game's ROM must show its painting and answer to a touch button.
+  - **Not checked against it:** the game's timing and its music, which are tested in openMSX.
+  - **No statistics.** The page sends nothing, unlike the Amiga's.
 - **Not tried on hardware.** The page says so.
