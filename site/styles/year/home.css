@@ -32,6 +32,13 @@
       & .flower { grid-area: 1 / 1; margin-bottom: 1rem; }
       & .flower > img { object-position: right; } }
   }
+  /* A low window: a wider column for the words and less air, so that the first screen is whole also
+     where the system's letters are wide, as on Linux. */
+  @media (max-height: 42rem) and (min-width: 1000px) {
+    .hero { grid-template-columns: max(42rem, 3.95 * var(--title)) minmax(0, 1fr); padding-block: var(--head) 1.2rem;
+      & p, & .lead { max-width: 42rem; margin-top: 0.6rem; }
+      & .ways { margin-top: 0.8rem; } }
+  }
   .year { position: relative; flex: none; width: calc(12 * var(--month)); }
   .part {
     position: absolute; inset-block: 0; left: calc(var(--n) * 3 * var(--month)); width: calc(3 * var(--month)); padding: 0;
