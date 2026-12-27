@@ -646,6 +646,10 @@ Hana-fubuki now has the Amiga's theme instead of the first season's music (#142)
 
 For the player of the music it is a fifth season, whose first cues are the bells. Each phrase of the melody ends on E, A or B, which are in every season's key. It takes 1,792 bytes of the ROM, in a hole the data already had.
 
+### 12.8. What the core asks at every tick
+
+At every tick the core moved the pair down a row, looked whether it fitted, and most times threw the result away. Now it looks only at the two cells under the pair, and moves it when it falls. A frame of the reference game goes from 11.23 to 11.01 ms, and the late ones from 1298 of 19,838 to 1148 of 19,865, for about 220 bytes of code. The fingerprint is the same.
+
 ## 13. Risks
 
 | Risk | Note |
