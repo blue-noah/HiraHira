@@ -37,6 +37,7 @@ mod rig;
 mod scores;
 mod tessellate;
 mod text;
+mod weather;
 
 pub use backdrop::{Backdrops, Layer, tone};
 pub use block_on::block_on;

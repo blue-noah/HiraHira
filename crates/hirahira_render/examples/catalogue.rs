@@ -60,6 +60,8 @@ fn scene(season: Season, sprites: Vec<Sprite>) -> Scene {
             PairKinds { pivot: Variety::First, satellite: Variety::Second },
             PairKinds { pivot: Variety::Fifth, satellite: Variety::Sixth },
         ],
+        wind: None,
+        garden: [None; hirahira_game::PLANTS],
         preview_morph: [Morph::DONE; 2],
         score: 0,
         best: None,

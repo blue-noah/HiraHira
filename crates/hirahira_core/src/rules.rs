@@ -21,6 +21,10 @@ pub struct Rules {
     pub auto_repeat: AutoRepeat,
     /// When the season changes.
     pub seasons: Seasons,
+    /// How much the garden must grow for the season to change; zero: there is no garden to grow.
+    /// Every blossom carried away counts as much as its link of the chain. A full field halves the
+    /// garden instead of ending the season.
+    pub garden: u16,
     /// The buds with frost in the single-player game.
     pub frost: Frost,
     /// The score.
@@ -161,6 +165,7 @@ impl Default for Rules {
             },
             auto_repeat: AutoRepeat { delay_ticks: 10, interval_ticks: 3 },
             seasons: Seasons { chains_per_season: 10 },
+            garden: 0,
             frost: Frost { enabled: true, every_pieces: 15, count: 2 },
             scoring: Scoring {
                 points_per_blossom: 10,

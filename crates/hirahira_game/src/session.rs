@@ -257,8 +257,8 @@ impl Session {
                     self.finished = Some(score.saturating_sub(self.season_start));
                     self.sweeping = Some(score);
                 }
-                Event::SeasonChanged => {
-                    self.seasons = self.seasons.saturating_add(1);
+                Event::SeasonChanged | Event::PairSpawned => {
+                    self.seasons = self.seasons.saturating_add(u32::from(*event == Event::SeasonChanged));
                     if let Some(swept) = self.sweeping.take() {
                         self.season_start = swept;
                     }
@@ -438,9 +438,9 @@ mod tests {
         let swept = (0..100).any(|_| {
             session.advance(TICK * 10, Buttons::NONE);
             assert_eq!(session.finished_season(), None, "said once");
-            session.events().contains(&Event::SeasonChanged)
+            session.events().contains(&Event::PairSpawned)
         });
-        // Then the new season starts from nothing
+        // Then the points start from nothing
         assert!(swept);
         assert_eq!(session.season_points(), 0);
         assert_eq!(session.scene().score, 0);
@@ -487,8 +487,8 @@ mod tests {
 
     #[test]
     fn the_session_counts_the_time_played_without_pauses_and_the_seasons_reached() {
-        // Given a new game
-        let mut session = with_blossoms(2, 3);
+        // Given a new game where a full field ends the season
+        let mut session = Session::new(Rules::default(), 3, spring()).unwrap();
         assert_eq!((session.played(), session.seasons()), (Duration::ZERO, 1), "the first season counts");
         // When a second passes, frame by frame, then another one while paused
         for _ in 0..60 {
