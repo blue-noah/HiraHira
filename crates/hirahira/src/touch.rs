@@ -3,8 +3,6 @@
 
 use hirahira_core::Buttons;
 use hirahira_game::{Direction, Finger, Gesture, Gestures, Press, Touch, TouchPad};
-use hirahira_render::Layout;
-use winit::dpi::PhysicalSize;
 use winit::event::TouchPhase;
 
 use crate::platform::Instant;
@@ -40,14 +38,9 @@ impl Default for TouchScreen {
 }
 
 impl TouchScreen {
-    /// A winit finger, in the window of `size` pixels with `scale` pixels per point: the gestures that
-    /// come from it, with the cell of the current layout as the step of the drags.
-    pub(crate) fn recognise(
-        &mut self,
-        touch: &winit::event::Touch,
-        size: PhysicalSize<u32>,
-        scale: f64,
-    ) -> Vec<Gesture> {
+    /// A winit finger, with `scale` pixels per point: the gestures that come from it, with the `cell` of
+    /// the current layout, in pixels, as the step of the drags.
+    pub(crate) fn recognise(&mut self, touch: &winit::event::Touch, cell: f32, scale: f64) -> Vec<Gesture> {
         let finger = match touch.phase {
             TouchPhase::Started => Finger::Down,
             TouchPhase::Moved => Finger::Moved,
@@ -56,7 +49,7 @@ impl TouchScreen {
         };
         #[allow(clippy::cast_possible_truncation, reason = "screens and scales fit comfortably in an f32")]
         let point = |pixels: f64| (pixels / scale) as f32;
-        let cell = point(f64::from(Layout::new(size.width, size.height).cell));
+        let cell = point(f64::from(cell));
         let touch = Touch {
             id: touch.id,
             finger,

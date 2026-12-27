@@ -5,7 +5,7 @@ use core::sync::atomic::{AtomicU64, Ordering};
 use core::time::Duration;
 use std::sync::Arc;
 
-use hirahira_game::{PondView, Scene};
+use hirahira_game::{Insets, PondView, Scene};
 use hirahira_garden::Season;
 #[cfg(target_arch = "wasm32")]
 use js_sys::{Function, Object, Reflect};
@@ -81,6 +81,8 @@ pub struct Renderer {
     surface: wgpu::Surface<'static>,
     config: wgpu::SurfaceConfiguration,
     painter: Painter,
+    /// The strips of the window to keep the field and the scrolls away from.
+    insets: Insets,
     /// What the driver says of the GPU: the desktop app keeps only its vendor and generation for
     /// the anonymous statistics (ADR 0034).
     adapter: wgpu::AdapterInfo,
@@ -194,7 +196,7 @@ impl Renderer {
         config.desired_maximum_frame_latency = 2;
         surface.configure(&device, &config);
         let painter = Painter::new(device, queue, config.format, crate::rig::catalogue);
-        Ok(Self { surface, config, painter, adapter: adapter.get_info() })
+        Ok(Self { surface, config, painter, insets: Insets::NONE, adapter: adapter.get_info() })
     }
 
     /// Has `report` tell the errors of the GPU from here on, instead of ending the program as wgpu
@@ -229,7 +231,8 @@ impl Renderer {
     }
 
     /// The window has changed size.
-    pub fn resize(&mut self, width: u32, height: u32) {
+    pub fn resize(&mut self, width: u32, height: u32, insets: Insets) {
+        self.insets = insets;
         if width > 0 && height > 0 {
             self.config.width = width;
             self.config.height = height;
@@ -264,7 +267,8 @@ impl Renderer {
             _ => return,
         };
         let view = texture.texture.create_view(&wgpu::TextureViewDescriptor::default());
-        self.painter.paint(scene, pond, scrolls, &view, self.config.width, self.config.height);
+        let size = (self.config.width, self.config.height);
+        self.painter.paint(scene, pond, scrolls, &view, (size, self.insets));
         self.painter.queue.present(texture);
     }
 }
@@ -301,8 +305,7 @@ pub fn snapshot_with(
         pond,
         scrolls,
         &target.create_view(&wgpu::TextureViewDescriptor::default()),
-        width,
-        height,
+        ((width, height), Insets::NONE),
     );
     read_back(&painter, &target, width, height)
 }
@@ -327,7 +330,7 @@ pub fn time_frames<'a>(
     let mut times = Vec::new();
     for (scene, pond) in frames {
         let start = std::time::Instant::now();
-        painter.paint(scene, pond, (None, None, None), &view, width, height);
+        painter.paint(scene, pond, (None, None, None), &view, ((width, height), Insets::NONE));
         let _ = painter.device.poll(wgpu::PollType::Wait { submission_index: None, timeout: None });
         times.push(start.elapsed());
     }
@@ -429,8 +432,7 @@ pub fn snapshot_in<G: crate::painting::Gallery<Error = Error>>(
         None,
         scrolls,
         &target.create_view(&wgpu::TextureViewDescriptor::default()),
-        width,
-        height,
+        ((width, height), Insets::NONE),
     );
     read_back(&painter, &target, width, height)
 }
@@ -526,10 +528,9 @@ impl Painter {
         pond: Option<&PondView>,
         scrolls: Scrolls<'_>,
         view: &wgpu::TextureView,
-        width: u32,
-        height: u32,
+        ((width, height), insets): ((u32, u32), Insets),
     ) {
-        let layout = Layout::new(width, height);
+        let layout = Layout::within(width, height, insets);
         let mut frame = core::mem::take(&mut self.frame);
         frame.refill(scene, &layout, &self.backdrops, pond, scrolls, self.rigs);
         self.upload_instances(&frame);
@@ -1025,10 +1026,17 @@ fn filled_buffer(
 }
 
 /// The game asks for little: the limits every WebGPU GPU guarantees are enough, raised to the
-/// resolution the GPU allows.
+/// resolution the GPU allows. The iOS simulator passes 15 values from one shader stage to the next, one
+/// less than the guaranteed: more than any shader here uses, so what there is is enough.
 fn device_descriptor(adapter: &wgpu::Adapter) -> wgpu::DeviceDescriptor<'static> {
+    let (guaranteed, given) = (wgpu::Limits::default(), adapter.limits());
+    let between_stages =
+        guaranteed.max_inter_stage_shader_variables.min(given.max_inter_stage_shader_variables);
     wgpu::DeviceDescriptor {
-        required_limits: wgpu::Limits::default().using_resolution(adapter.limits()),
+        required_limits: wgpu::Limits {
+            max_inter_stage_shader_variables: between_stages,
+            ..guaranteed.using_resolution(given)
+        },
         ..Default::default()
     }
 }

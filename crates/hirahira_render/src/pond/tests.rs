@@ -2,7 +2,7 @@
 
 use core::time::Duration;
 
-use hirahira_game::{Choice, Press, Title};
+use hirahira_game::{Choice, Hint, Press, Title};
 
 use super::*;
 
@@ -155,7 +155,7 @@ fn the_chosen_petal_of_the_menu_is_drawn_brighter_with_darker_ink() {
 
 #[test]
 fn every_word_fits_its_petal_with_four_petals() {
-    let plan = Plan::new(Stage::WIDE, 4);
+    let plan = Plan::new(Stage::WIDE, 4, Hint::Keys);
     for label in Choice::ALL.map(Choice::label) {
         let width = text::Line::new(label, LABEL_TRACKING).width * plan.label;
         assert!(width < 1.5 * plan.petal, "{label} is {width} wide on a petal {} long", 2.0 * plan.petal);
@@ -168,7 +168,7 @@ fn the_title_its_line_and_the_hint_are_written_in_paper_colour_in_the_middle() {
     let letters = draw(WINDOW, &view).letters;
     let paper: Vec<&Letter> = letters.iter().filter(|letter| letter.colour == PAPER).collect();
     let count = |line: &str| line.chars().filter(|letter| *letter != ' ').count();
-    assert_eq!(paper.len(), count(Plan::TITLE) + count(Plan::SUBTITLE) + count(Plan::HINT));
+    assert_eq!(paper.len(), count(Plan::TITLE) + count(Plan::SUBTITLE) + count(Hint::Keys.words()));
     let title: Vec<&&Letter> = paper.iter().filter(|letter| letter.opacity == 1.0).collect();
     assert_eq!(title.len(), count(Plan::TITLE), "the title is the most visible");
     let middle = f32::midpoint(title[0].origin[0], title.last().unwrap().origin[0]);
@@ -179,7 +179,7 @@ fn the_title_its_line_and_the_hint_are_written_in_paper_colour_in_the_middle() {
 #[test]
 fn the_seal_sits_beside_the_title_in_the_calm_water_without_touching_it() {
     for stage in [Stage::WIDE, Stage::new(1170, 2532), Stage::new(1200, 1200)] {
-        let plan = Plan::new(stage, 3);
+        let plan = Plan::new(stage, 3, Hint::Keys);
         let ([x, y], half) = seal_place(&plan);
         let title = plan.title;
         let right = title.x + text::Line::new(Plan::TITLE, TITLE_TRACKING).width * title.size / 2.0;
@@ -223,11 +223,11 @@ fn as_the_pond_fades_everything_in_it_fades_with_it() {
 
 #[test]
 fn the_hint_is_written_clearly_with_its_ends_inside_its_band() {
-    let line = text::Line::new(Plan::HINT, HINT_TRACKING);
-    assert!(line.width <= Plan::HINT_WIDTH, "{} ems, the band allows {}", line.width, Plan::HINT_WIDTH);
-    assert!(line.width > Plan::HINT_WIDTH - 0.5, "the band is not much wider than the line: {}", line.width);
-    // Normal letter spacing, and nearly as clear as the title.
-    const { assert!(HINT_TRACKING <= 0.02 && HINT_OPACITY >= 0.9) };
+    for hint in [Hint::Keys, Hint::Tap] {
+        let line = text::Line::new(hint.words(), HINT_TRACKING);
+        assert!(line.width <= hint.width(), "{} ems, the band allows {}", line.width, hint.width());
+        assert!(line.width > hint.width() - 0.5, "the band is not much wider than the line: {}", line.width);
+    }
 }
 
 #[test]

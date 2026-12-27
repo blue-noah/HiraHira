@@ -52,6 +52,7 @@ uv run scripts/glyphs.py                      # regenerates the menu letters fro
 make site                                     # needs Zola: rewrites the website's pages and blossom pictures in web/site, and the Amiga and MSX sites in web/amiga and web/msx
 make site-check                               # fails if web/site, web/amiga or web/msx is not what Zola writes, as in CI
 npm ci --prefix web/smoke && node web/smoke/smoke.mjs   # the smoke test of the three websites in Chromium
+scripts/ios-simulator.sh                       # the game in the iPhone simulator, with a picture and its telemetry
 node web/smoke/keys.mjs                        # every key pressed in the browser game, after scripts/build-web.sh
 node --test web/smoke/pages.test.mjs           # the checks of the pages that need no browser
 node --test web/stats/client.test.mjs web/stats/endpoint.test.mjs   # the statistics' script and endpoint (ADR 0034)
