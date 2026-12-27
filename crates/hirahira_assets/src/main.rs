@@ -1,5 +1,3 @@
-//! `hirahira-assets <art folder> <output folder>`: regenerates the backgrounds.
-//!
 //! `hirahira-assets amiga <art folder> <output folder>`: regenerates the Amiga assets.
 //!
 //! `hirahira-assets msx <paintings folder> <blossom cells folder> <output folder>`: the assets of the
@@ -40,12 +38,9 @@ fn main() -> ExitCode {
                 write(out, &hirahira_assets::amiga::split::join(pieces.each_ref().map(Vec::as_slice)))
             })
         }
-        [art, out] => {
-            hirahira_assets::build(Path::new(art), Path::new(out)).map_err(|error| error.to_string())
-        }
         _ => {
             eprintln!(
-                "usage: hirahira-assets [amiga] <art folder> <output folder>\n       \
+                "usage: hirahira-assets amiga <art folder> <output folder>\n       \
                  hirahira-assets msx <paintings folder> <blossom cells folder> <output folder>\n       \
                  hirahira-assets site <output folder>\n       \
                  hirahira-assets reach <elf> <gate> <script>\n       \

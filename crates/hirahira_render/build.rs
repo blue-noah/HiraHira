@@ -1,4 +1,4 @@
-//! The backgrounds embedded in the program on macOS (ADR 0007, ADR 0022): every QOI in `assets/build`
+//! The backgrounds embedded in the program on macOS (ADR 0022, ADR 0050): every WebP in `assets/build`
 //! goes into a table, from the file name to its bytes. So a new arena brings its paintings without
 //! touching the renderer: the file is enough, plus the catalogue that names it. In the browser the table
 //! is not compiled and the paintings are downloaded separately (ADR 0017).
@@ -12,7 +12,7 @@ fn main() {
     let mut paintings: Vec<_> = std::fs::read_dir(&build)
         .expect("the assets/build folder is missing")
         .filter_map(|entry| entry.ok().map(|entry| entry.path()))
-        .filter(|path| path.extension().is_some_and(|extension| extension == "qoi"))
+        .filter(|path| path.extension().is_some_and(|extension| extension == "webp"))
         .collect();
     paintings.sort();
     let mut table = String::from("&[\n");

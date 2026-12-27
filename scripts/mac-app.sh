@@ -23,9 +23,9 @@ mkdir -p $app/Contents/MacOS $app/Contents/Resources $work/HiraHira.iconset
 # The icon: the blossom on the washi, in the rounded square of the Mac's icons, 824 pixels of 1024.
 magick -size 1024x1024 xc:none -fill '#f4efe6' -draw 'roundrectangle 100,100 923,923 185,185' \
   \( -background none -density 960 web/site/favicon.svg -resize 640x640 \) -gravity center -composite $work/icon.png
+# Each side once, 8 bits per channel: ImageMagick would write 16, four times the size.
 for side in 16 32 128 256 512; do
-  magick $work/icon.png -resize ${side}x$side $work/HiraHira.iconset/icon_${side}x$side.png
-  magick $work/icon.png -resize $(( side * 2 ))x $work/HiraHira.iconset/icon_${side}x$side@2x.png
+  magick $work/icon.png -resize $(( side * 2 ))x -depth 8 -strip -define png:compression-level=9 $work/HiraHira.iconset/icon_${side}x$side@2x.png
 done
 iconutil --convert icns --output $app/Contents/Resources/HiraHira.icns $work/HiraHira.iconset
 

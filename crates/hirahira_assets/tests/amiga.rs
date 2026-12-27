@@ -410,7 +410,7 @@ fn broken(name: &str, damage: impl FnOnce(&Path), expected: &[&str]) {
 fn an_argument_after_the_folders_prints_the_usage() {
     let root = workspace("extra");
     let output = run_with(&root, "build", &["--frost", "simple"]);
-    assert!(!output.status.success() && stderr(&output).contains("usage: hirahira-assets [amiga]"));
+    assert!(!output.status.success() && stderr(&output).contains("usage: hirahira-assets amiga"));
     std::fs::remove_dir_all(root).unwrap();
 }
 
@@ -592,7 +592,7 @@ fn three_arguments_without_the_amiga_command_print_the_usage() {
     let output =
         Command::new(env!("CARGO_BIN_EXE_hirahira-assets")).args(["amica", "art", "out"]).output().unwrap();
     assert!(!output.status.success());
-    assert!(stderr(&output).contains("usage: hirahira-assets [amiga]"));
+    assert!(stderr(&output).contains("usage: hirahira-assets amiga"));
 }
 
 #[test]
