@@ -41,6 +41,12 @@ impl Board {
         self.cell(position).is_empty()
     }
 
+    /// True if a blossom in this cell would have something under it: the ground or another blossom.
+    pub(crate) const fn supports(&self, position: Position) -> bool {
+        let index = position.cell_index();
+        index < COLUMNS as usize || !self.cells[index - COLUMNS as usize].is_empty()
+    }
+
     /// True if the field contains nothing.
     #[must_use]
     pub fn is_empty(&self) -> bool {

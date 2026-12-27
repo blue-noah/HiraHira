@@ -298,8 +298,9 @@ pub fn tune(season: Sound) -> Vec<u8> {
 pub fn theme() -> Vec<u8> {
     let theme = export::theme();
     let music = Music { tempo: theme.tempo * 2.0, ..theme };
-    let mut phrases: Vec<_> =
-        (0..THEME_BELLS).map(|tenth| export::theme_bell(tenth).iter().map(|tone| note(tone, 0)).collect()).collect();
+    let mut phrases: Vec<_> = (0..THEME_BELLS)
+        .map(|tenth| export::theme_bell(tenth).iter().map(|tone| note(tone, 0)).collect())
+        .collect();
     phrases.resize(CUES - PHRASES, Vec::new());
     phrases.extend(export::theme_wind(60.0, 1.0).iter().take(PHRASES).map(|(_, tones)| phrase(tones)));
     written(&music, phrases, (5.0, 9.0))
@@ -482,9 +483,10 @@ mod tests {
         assert!(theme.len() <= TUNE);
         assert_eq!(u16::from_le_bytes([theme[0], theme[1]]), 6982, "132 half beats a minute");
         assert_eq!(theme[2] >> 4, 4, "a flute");
-        assert_eq!(theme[115..=115 + CUES], [
-            0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 10, 10, 10, 10, 10, 10, 16, 22, 28, 34
-        ]);
+        assert_eq!(
+            theme[115..=115 + CUES],
+            [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 10, 10, 10, 10, 10, 10, 16, 22, 28, 34]
+        );
         let period = |bell: usize| {
             let at = FIRST_NOTE + bell * NOTE;
             u16::from_le_bytes([theme[at + 1], theme[at + 2]])
