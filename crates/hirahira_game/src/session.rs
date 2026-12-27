@@ -413,7 +413,11 @@ mod tests {
     fn a_season_ends_when_the_field_fills_with_the_points_since_the_last_sweep() {
         // Given a game with two blossoms, where groups form often
         let mut session = with_blossoms(2, 3);
-        assert_eq!(session.blossoms(), 2);
+        assert_eq!(
+            (session.blossoms(), session.table()),
+            (2, 2),
+            "an endless game has the table of its blossoms"
+        );
         // When the field fills a first time
         let (first, score) = until_the_field_fills(&mut session);
         // Then the season's points are the whole score, and the core has just said SeasonOver
