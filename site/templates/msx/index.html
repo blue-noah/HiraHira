@@ -166,14 +166,15 @@
           <pre><code>openmsx -machine C-BIOS_MSX2+ \
   -ext HRA_V9968 \
   -carta hirahira.rom \
-  -romtype ASCII16</code></pre>
+  -romtype ASCII16-X</code></pre>
           <p class="note">The machine then has two video chips. If the window shows the wrong one, open the console with F10 (<kbd>Cmd</kbd> <kbd>L</kbd> on a Mac) and type <code>set videosource V9968</code>.</p>
+          <p class="note">openMSX keeps the scores in a file with the whole cartridge, the game included. After downloading a new version, delete <code>persistent/roms/hirahira.rom</code> in openMSX's own folder, or the old one starts; the scores go with it.</p>
         </article>
 
         <article class="rise">
           <h3>On a real MSX</h3>
           <ol>
-            <li>Put the ROM on a flash cartridge that takes ASCII16 MegaROMs of 1 MB.</li>
+            <li>Put the ROM on a flash cartridge that takes ASCII16 MegaROMs of 1 MB. An ASCII16-X cartridge keeps the scores too.</li>
             <li>With the V9968 on a cartridge, connect the screen to that cartridge's output.</li>
             <li>Switch on: the game starts by itself.</li>
           </ol>

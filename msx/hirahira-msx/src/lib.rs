@@ -13,10 +13,10 @@
 
 use hirahira_amiga_core::on_panic;
 
-#[cfg(feature = "core-check")]
-mod check;
 #[cfg(not(feature = "core-check"))]
 mod cartridge;
+#[cfg(feature = "core-check")]
+mod check;
 #[cfg(not(feature = "core-check"))]
 mod controls;
 #[cfg(not(feature = "core-check"))]

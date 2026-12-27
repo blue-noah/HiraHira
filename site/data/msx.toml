@@ -47,7 +47,7 @@ text = "The keyboard, or a joystick with two buttons in port 1."
 
 [[needs]]
 what = "Saving"
-text = "None: the settings and the best scores last until the MSX is switched off."
+text = "The settings and the best scores stay on a cartridge with an ASCII16-X mapper, which has a flash that the game can write, in the emulators that have it, and here in the browser. On any other cartridge they last until the MSX is switched off; the scores say which."
 
 [[controls]]
 action = "Move left / right"

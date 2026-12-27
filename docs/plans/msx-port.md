@@ -667,6 +667,23 @@ A profile of only the late frames showed most of them to be late by one or two m
 
 What is left, dearest first: `Groups::collect` when a group blooms, the squares under the pair (`look_at_pair`), the pair's shift in the core. Each is at most 1.2 ms of a late frame. Of the 36,848 bytes of code 194 are free: the next thing to add needs something moved to the far bank first.
 
+### 12.10. One megabyte, and scores that stay
+
+27 December 2026 (ADR 0047, #191).
+
+**The ROM is 1 MB,** 64 banks. Banks 0 and 1 have the code, 2 to 30 the data, 54 the code for the RAM, 55 the far code, 56 to 63 are blank: two sectors of a flash. `tools/place.py` now also sends to the far bank what only the far code reaches.
+
+| | 512 KB | 1 MB, with the saving |
+| --- | --- | --- |
+| free for the code of pages 1 and 2 and of the RAM | 194 bytes | 954 |
+| free in the far bank | 1,009 | 1,276 |
+| free for data | about 7 KB | 368 KB |
+| the ROM compressed by gzip | 196 KB | 198 KB |
+| a frame of the reference game, and the late ones | 10.73 ms, 543 of 19,880 | the same |
+| the first picture and the menu, from power-on | 4,313 and 10,207 ms | 4,316 and 10,207 ms |
+
+**The saving,** in openMSX, which has the flash's times: 52 ms for a record, 655 ms when the other sector is erased first, once in 128 records. `make -C msx keep-check` turns the MSX on eight times: on an ASCII16, on an ASCII16-X, with a record cut short, with a full sector and another not quite erased, with nothing but junk. Not tried on a real cartridge.
+
 ## 13. Risks
 
 | Risk | Note |

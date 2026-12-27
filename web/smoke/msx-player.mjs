@@ -1,6 +1,6 @@
 // Checks the MSX site's player (scripts/build-msx-player.sh) in Chromium, in the site as it is to be
 // published: the core's reference game ends as on the Mac, and the game's own ROM reaches its menu
-// and answers to the touch buttons.
+// and answers to the touch buttons, and keeps the settings from a visit to the next.
 //
 // Usage: node web/smoke/msx-player.mjs <site folder> <hirahira-core.rom> [folder for the pictures]
 import { readFile } from 'node:fs/promises';
@@ -23,7 +23,8 @@ const seconds = (from) => `${((performance.now() - from) / 1000).toFixed(0)} s`;
 const wait = (time) => new Promise((resolve) => setTimeout(resolve, time));
 
 async function open(options, rom) {
-  const page = await browser.newPage(options);
+  // The options of a new visitor, or a visitor's browser.
+  const page = options.newPage ? await options.newPage() : await browser.newPage(options);
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
   if (rom) await page.route('**/rom/hirahira.rom', (route) => route.fulfill({ body: rom, contentType: 'application/octet-stream' }));
@@ -113,8 +114,45 @@ async function theGame() {
   await page.close();
 }
 
+// What the browser keeps of the cartridge's flash (msx/player/index.html): the number of the newest record
+// and the pace in it.
+async function kept(page) {
+  return page.evaluate(() => {
+    const record = atob(localStorage.getItem('hirahira-msx-kept') ?? '');
+    return record && `record ${record.charCodeAt(4)}, pace ${record.charCodeAt(9)}`;
+  });
+}
+
+// Two visits of the same browser: in each the settings' pace goes one up, from what the visit before has left.
+async function theScores() {
+  const context = await browser.newContext({ viewport: { width: 390, height: 560 }, hasTouch: true, isMobile: true });
+  const seen = [];
+  for (let visit = 1; visit <= 2; visit += 1) {
+    const { page, errors } = await open(context);
+    const press = async (code) => {
+      const at = page.locator(`#pad [data-code="${code}"]`);
+      await at.dispatchEvent('pointerdown', { pointerId: 1 });
+      await wait(150);
+      await at.dispatchEvent('pointerup', { pointerId: 1 });
+      await wait(700);
+    };
+    for (const from = performance.now(); performance.now() - from < 40000;) {
+      await wait(1000);
+      if ((await look(page, 'visit')).colours > 100) break;
+    }
+    await wait(3000);
+    // Settings, the pace, one faster, and back to the menu, where the game saves.
+    for (const code of ['ArrowDown', 'ArrowDown', 'Space', 'ArrowDown', 'ArrowRight', 'Escape']) await press(code);
+    await wait(3000);
+    seen.push(await kept(page), ...errors);
+    await page.close();
+  }
+  check('the scores and the settings stay from a visit to the next', seen.join('; ') === 'record 1, pace 3; record 2, pace 4', seen.join('; '));
+  await context.close();
+}
+
 try {
-  await Promise.all([referenceGame(), theGame()]);
+  await Promise.all([referenceGame(), theGame(), theScores()]);
 } finally {
   await browser.close();
   server.close();

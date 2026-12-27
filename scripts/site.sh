@@ -121,7 +121,7 @@ case ${1:-} in
     ;;
   msx)
     out=${2:?the folder of the site}
-    build ${3:?the folder of the ROM} hirahira.rom 524288
+    build ${3:?the folder of the ROM} hirahira.rom 1048576
     \cp -Rf $work/msx/. $out/
     ;;
   *) print -u2 "usage: site.sh write | check | amiga <folder> <disks> | msx <folder> <rom>"; exit 1 ;;

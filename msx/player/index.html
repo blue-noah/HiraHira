@@ -90,8 +90,75 @@ function failed(text) {
   go.onclick = () => location.reload();
 }
 
-// Puts the cartridge in slot 1: the emulated MSX starts again with it.
+// The game keeps its scores and its settings in the flash of its cartridge (ADR 0047), and the emulator
+// forgets it with the page: the browser keeps the newest record for the next visit. A record has 256 bytes:
+// "HH", two sums of what comes after them, a number that grows, 32 bits, the settings and the scores
+// (msx/hirahira-msx/src/cartridge.rs). There is one at most for each 256 bytes of the first half of the last
+// eight banks of 16 KB of the game's ROM.
+const KEPT = 'hirahira-msx-kept';
+const HEADER = 0x40184241;
+const RECORD = 256, BANK = 16384, SECTORS = 56 * BANK, SIZE = 64 * BANK;
+const turn = record => new DataView(record.buffer, record.byteOffset).getUint32(4, true);
+function good(record) {
+  let one = 0x5A, two = 0;
+  for (const byte of record.subarray(4)) two = two + (one = one + byte & 255) & 255;
+  return record.length === RECORD && record[0] === 72 && record[1] === 72 && record[2] === one && record[3] === two;
+}
+function recall() {
+  try {
+    const record = Uint8Array.from(atob(localStorage.getItem(KEPT) ?? ''), character => character.charCodeAt(0));
+    return good(record) ? record : null;
+  } catch {
+    return null; // no storage in this browser, or not ours: the game starts without
+  }
+}
+let kept = recall();
+
+// The newest record in the image of the game's ROM that starts at `start` of the emulator's memory.
+function newest(memory, start) {
+  let best = null;
+  for (let at = start + SECTORS; at < start + SIZE; at += RECORD) {
+    if ((at - start) % BANK >= BANK / 2 || memory[at] !== 72) continue;
+    const record = memory.subarray(at, at + RECORD);
+    if ((!best || turn(record) > turn(best)) && good(record)) best = record;
+  }
+  return best;
+}
+// Where the ROM's images are in the emulator's memory: the file as it was read, and the flash.
+let images = [];
+const isImage = (memory, at) => [...'AB'].every((letter, index) => memory[at + index] === letter.charCodeAt(0)) &&
+  [...'ASCII16X'].every((letter, index) => memory[at + 16 + index] === letter.charCodeAt(0));
+function keep() {
+  const memory = window.HEAPU8;
+  if (!memory) return;
+  if (!images.length || !images.every(at => isImage(memory, at))) {
+    images = [];
+    // The emulator's blocks of memory start at multiples of four: "AB" and the address of the first code.
+    const words = new Uint32Array(memory.buffer);
+    for (let at = words.indexOf(HEADER); at >= 0 && 4 * at + SIZE <= memory.length; at = words.indexOf(HEADER, at + 1)) {
+      if (isImage(memory, 4 * at)) images.push(4 * at);
+    }
+  }
+  for (const start of images) {
+    const record = newest(memory, start);
+    if (!record || kept && turn(record) <= turn(kept)) continue;
+    kept = record.slice();
+    try {
+      localStorage.setItem(KEPT, btoa(String.fromCharCode(...kept)));
+    } catch {
+      // The game goes on: it is kept until the page closes.
+    }
+  }
+}
+
+// Puts the cartridge in slot 1, with the last record in it: the emulated MSX starts again with it.
 function insert(rom) {
+  keep();
+  images = [];
+  if (kept && rom.length === SIZE) {
+    rom.fill(255, SECTORS);
+    rom.set(kept, SECTORS);
+  }
   Module.FS.mkdirTree('/media');
   Module.FS.writeFile(ROM, rom);
   Module.ccall('webInsertMedia', 'void', ['string'], [ROM]);
@@ -119,6 +186,8 @@ go.onclick = async () => {
       fit();
       canvas.focus();
       insert(rom);
+      setInterval(keep, 2000);
+      document.addEventListener('visibilitychange', keep);
     },
     onAbort: () => failed('The emulator has stopped.'),
   };
