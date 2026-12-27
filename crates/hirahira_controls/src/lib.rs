@@ -143,36 +143,81 @@ pub const BASE: &[(Action, Ways)] = &[
     (Action::Sound, &[&[M]]),
 ];
 
-/// What a platform does differently: the ways take the place of those in [`BASE`], and no ways mean
-/// that the platform does not have the action.
+/// What a platform does differently: the ways take the place of those in [`BASE`]. There is always at
+/// least one: an action the platform does not have is in [`ABSENT`].
 pub const OVERRIDES: &[(Platform, Action, Ways)] = &[
-    // The Amiga has no menu, title pond or pause. D is the service ema's, so A does not move either.
+    // D is the service ema's, so A does not move either.
     (Platform::Amiga, Action::Move, &[&[Left, Right]]),
-    (Platform::Amiga, Action::OpenMenu, &[]),
-    (Platform::Amiga, Action::Pause, &[]),
     (Platform::Amiga, Action::QuitAtOnce, &[&[Escape]]),
-    (Platform::Amiga, Action::ChooseRow, &[]),
-    (Platform::Amiga, Action::ChangeValue, &[]),
-    (Platform::Amiga, Action::Confirm, &[]),
-    (Platform::Amiga, Action::Back, &[]),
     (Platform::Amiga, Action::Yes, &[&[Y], &[Q], &[Enter], &[NumpadEnter]]),
     (Platform::Amiga, Action::No, &[&[N], &[Escape]]),
     (Platform::Amiga, Action::Service, &[&[D]]),
-    // The MSX has no pause, and no keypad with an Enter. Esc asks before it goes to the menu.
+    // The MSX has no keypad with an Enter. Esc asks before it goes to the menu.
     (Platform::Msx, Action::Move, &[&[Left, Right]]),
     (Platform::Msx, Action::RotateClockwise, &[&[Up], &[X], &[Space]]),
-    (Platform::Msx, Action::Pause, &[]),
     (Platform::Msx, Action::ChooseRow, &[&[Up, Down]]),
-    (Platform::Msx, Action::ChangeValue, &[]),
     (Platform::Msx, Action::Confirm, &[&[Enter], &[Space]]),
     (Platform::Msx, Action::Yes, &[&[Y]]),
-    (Platform::Msx, Action::Quit, &[]),
-    (Platform::Msx, Action::Sound, &[]),
 ];
+
+/// Why a platform does not have an action.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Why {
+    /// It is not meant to have it, for this reason.
+    ByDesign(&'static str),
+    /// It should have it, and does not yet: a gap in the parity of the versions, still to close.
+    Missing(&'static str),
+}
+
+/// The actions a platform does not have, each with the reason. An action that is neither here nor
+/// bound to a key fails the tests, so no version can be left behind without anyone noticing.
+pub const ABSENT: &[(Platform, Action, Why)] = &[
+    (
+        Platform::Desktop,
+        Action::QuitAtOnce,
+        Why::ByDesign("Q asks first, and the window has its own close button"),
+    ),
+    (Platform::Desktop, Action::Service, Why::ByDesign("the telemetry says what a frame costs")),
+    (Platform::Web, Action::QuitAtOnce, Why::ByDesign("Q asks first, and the browser has its own way back")),
+    (Platform::Web, Action::Service, Why::ByDesign("the telemetry says what a frame costs")),
+    (Platform::Amiga, Action::OpenMenu, Why::Missing("the menu opens only from the pond, not during a game")),
+    (Platform::Amiga, Action::Pause, Why::Missing("the game cannot be paused")),
+    (Platform::Amiga, Action::ChooseRow, Why::Missing("the pond reads keys of its own, outside this table")),
+    (
+        Platform::Amiga,
+        Action::ChangeValue,
+        Why::Missing("the pond reads keys of its own, outside this table"),
+    ),
+    (Platform::Amiga, Action::Confirm, Why::Missing("the pond reads keys of its own, outside this table")),
+    (Platform::Amiga, Action::Back, Why::Missing("the pond reads keys of its own, outside this table")),
+    (Platform::Msx, Action::Pause, Why::Missing("the game cannot be paused")),
+    (Platform::Msx, Action::QuitAtOnce, Why::ByDesign("the game is in ROM: there is nothing to quit to")),
+    (Platform::Msx, Action::ChangeValue, Why::Missing("the left and right arrows do not change a value")),
+    (Platform::Msx, Action::Quit, Why::Missing("only Esc asks before leaving a game, not Q")),
+    (Platform::Msx, Action::Sound, Why::Missing("the sound cannot be switched off")),
+    (Platform::Msx, Action::Service, Why::ByDesign("the telemetry says what a frame costs")),
+];
+
+/// Why `platform` does not have `action`, if it does not.
+#[must_use]
+pub const fn absent(platform: Platform, action: Action) -> Option<Why> {
+    let mut index = 0;
+    while index < ABSENT.len() {
+        let (on, what, why) = ABSENT[index];
+        if on as u8 == platform as u8 && what as u8 == action as u8 {
+            return Some(why);
+        }
+        index += 1;
+    }
+    None
+}
 
 /// The ways to do `action` on `platform`; none if the platform does not have it.
 #[must_use]
 pub const fn ways(platform: Platform, action: Action) -> Ways {
+    if absent(platform, action).is_some() {
+        return &[];
+    }
     let mut index = 0;
     while index < OVERRIDES.len() {
         let (on, what, ways) = OVERRIDES[index];
@@ -181,15 +226,12 @@ pub const fn ways(platform: Platform, action: Action) -> Ways {
         }
         index += 1;
     }
+    // An action that is neither here nor in the overrides is in ABSENT: a test makes sure of it.
     index = 0;
-    while index < BASE.len() {
-        let (what, ways) = BASE[index];
-        if what as u8 == action as u8 {
-            return ways;
-        }
+    while BASE[index].0 as u8 != action as u8 {
         index += 1;
     }
-    &[]
+    BASE[index].1
 }
 
 /// What `key` does on `platform` in `scope`, with its place in the group: 0, or 1 for the right or
@@ -330,6 +372,56 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn every_platform_has_every_action_or_says_why_not() {
+        for platform in Platform::ALL {
+            for what in Action::ALL {
+                let bound = OVERRIDES.iter().any(|(on, action, _)| (*on, *action) == (platform, what))
+                    || BASE.iter().any(|(action, _)| *action == what);
+                match absent(platform, what) {
+                    None => assert!(bound, "{platform:?} neither has {what:?} nor says why in ABSENT"),
+                    Some(Why::ByDesign(why) | Why::Missing(why)) => {
+                        assert!(!why.is_empty(), "{platform:?} {what:?}");
+                        let own = OVERRIDES.iter().any(|(on, action, _)| (*on, *action) == (platform, what));
+                        assert!(!own, "{platform:?} has {what:?} and says it does not");
+                    }
+                }
+            }
+        }
+        for (platform, what, ways) in OVERRIDES {
+            assert!(
+                !ways.is_empty(),
+                "{platform:?} {what:?}: without keys it goes in ABSENT, with the reason"
+            );
+        }
+    }
+
+    /// The gaps still to close: this list can only become shorter. Whoever closes one takes it off
+    /// here and from [`ABSENT`].
+    #[test]
+    fn the_gaps_are_known_and_only_become_fewer() {
+        let gaps: Vec<_> = ABSENT
+            .iter()
+            .filter(|(_, _, why)| matches!(why, Why::Missing(_)))
+            .map(|(platform, what, _)| (*platform, *what))
+            .collect();
+        assert_eq!(
+            gaps,
+            [
+                (Platform::Amiga, Action::OpenMenu),
+                (Platform::Amiga, Action::Pause),
+                (Platform::Amiga, Action::ChooseRow),
+                (Platform::Amiga, Action::ChangeValue),
+                (Platform::Amiga, Action::Confirm),
+                (Platform::Amiga, Action::Back),
+                (Platform::Msx, Action::Pause),
+                (Platform::Msx, Action::ChangeValue),
+                (Platform::Msx, Action::Quit),
+                (Platform::Msx, Action::Sound),
+            ]
+        );
     }
 
     #[test]
