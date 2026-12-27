@@ -158,16 +158,9 @@ pub const OVERRIDES: &[(Platform, Action, Ways)] = &[
     (Platform::Amiga, Action::Yes, &[&[Y], &[Q], &[Enter], &[NumpadEnter]]),
     (Platform::Amiga, Action::No, &[&[N], &[Escape]]),
     (Platform::Amiga, Action::Service, &[&[D]]),
-    // The MSX has no pause, and no keypad with an Enter. Esc asks before it goes to the menu.
-    (Platform::Msx, Action::Move, &[&[Left, Right]]),
+    // The space bar turns the pair on the MSX too, and its keypad has no Enter.
     (Platform::Msx, Action::RotateClockwise, &[&[Up], &[X], &[Space]]),
-    (Platform::Msx, Action::Pause, &[]),
-    (Platform::Msx, Action::ChooseRow, &[&[Up, Down]]),
-    (Platform::Msx, Action::ChangeValue, &[]),
     (Platform::Msx, Action::Confirm, &[&[Enter], &[Space]]),
-    (Platform::Msx, Action::Yes, &[&[Y]]),
-    (Platform::Msx, Action::Quit, &[]),
-    (Platform::Msx, Action::Sound, &[]),
 ];
 
 /// The ways to do `action` on `platform`; none if the platform does not have it.
@@ -286,22 +279,12 @@ mod tests {
     }
 
     #[test]
-    fn the_msx_has_no_pause_and_turns_with_the_space_bar_too() {
-        assert_eq!(
-            table(Platform::Msx),
-            [
-                "Move: ArrowLeft ArrowRight",
-                "RotateClockwise: ArrowUp, KeyX, Space",
-                "RotateCounterClockwise: KeyZ",
-                "SoftDrop: ArrowDown, KeyS",
-                "OpenMenu: Escape",
-                "ChooseRow: ArrowUp ArrowDown",
-                "Confirm: Enter, Space",
-                "Back: Escape",
-                "Yes: KeyY",
-                "No: KeyN",
-            ]
-        );
+    fn the_msx_has_the_browsers_keys_but_for_the_keypad_and_turns_with_the_space_bar_too() {
+        let web = table(Platform::Web).into_iter().map(|line| match line.as_str() {
+            "RotateClockwise: ArrowUp, KeyX" => line + ", Space",
+            _ => line.replace("NumpadEnter, ", ""),
+        });
+        assert_eq!(table(Platform::Msx), web.collect::<Vec<_>>());
     }
 
     #[test]

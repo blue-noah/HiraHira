@@ -96,6 +96,19 @@ async function theGame() {
   check('the game shows its painting', menu.colours > 100, `${menu.colours} colours`);
   check('a touch button starts a game', changed(menu, game) > 0.05 && changed(menu, game) > 2 * changed(menu, later),
     `${(100 * changed(menu, game)).toFixed(1)}% of the picture changed, ${(100 * changed(menu, later)).toFixed(1)}% on its own`);
+  // The falling pair moves the picture; the pause, once drawn, is still but for the painting's own movements.
+  await hold('KeyP');
+  await wait(1500);
+  const paused = await look(page, 'paused');
+  await wait(3000);
+  const still = await look(page, 'paused');
+  await hold('KeyP');
+  await wait(1500);
+  const resumed = await look(page, 'resumed');
+  const field = (one, two) => `${(100 * changed(one, two)).toFixed(1)}%`;
+  check('the touch button P pauses and resumes',
+    changed(paused, resumed) > 0.02 && changed(paused, still) < changed(paused, resumed),
+    `${field(paused, still)} changed in the pause, ${field(still, resumed)} at its end`);
   check('the player has no script errors', errors.length === 0, errors.join(' | '));
   await page.close();
 }

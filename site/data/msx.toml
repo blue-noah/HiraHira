@@ -66,8 +66,16 @@ actions = ["soft_drop"]
 joystick = "Down"
 
 [[controls]]
-action = "Leave the game, after a question: Y to leave, N or Esc to stay"
-actions = ["open_menu"]
+action = "Pause and resume"
+actions = ["pause"]
+
+[[controls]]
+action = "Leave the game, after a question: Y or Q to leave, N or Esc to stay"
+actions = ["open_menu", "quit"]
+
+[[controls]]
+action = "Sound on or off"
+actions = ["sound"]
 
 [[controls]]
 action = "In the menu, choose a row"
@@ -78,6 +86,11 @@ joystick = "Up / down"
 action = "In the menu, take it: Play, Scores or the sound, on or off"
 actions = ["confirm"]
 joystick = "First button"
+
+[[controls]]
+action = "In the menu, change the row's value"
+actions = ["change_value"]
+joystick = "Left / right"
 
 [[controls]]
 action = "Back from the scores to the menu"

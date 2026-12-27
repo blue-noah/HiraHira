@@ -487,6 +487,7 @@ jobs:
         timeout-minutes: 15
         run: |
           xvfb-run -a make -C msx game-check
+          xvfb-run -a make -C msx keys-check
           xvfb-run -a make -C msx game-check MACHINE=C-BIOS_MSX2+_EU_V9968
           xvfb-run -a make -C msx game-check-88
       - name: Screenshots

@@ -2,10 +2,12 @@
 //! light inks: they are written on the dark veil of the field.
 //!
 //! The sheet goes in the rows of page 0 of the VRAM between the painting, which ends at row 212,
-//! and the sprites' attributes, from row 250. The texts are laid from left to right, in rows as
-//! tall as their tallest text.
+//! and the sprites' attributes, from row 250. The tallest texts are laid first, and
+//! each goes in the highest place that is free, the leftmost of its row.
 
 use std::fmt::Write as _;
+
+use hirahira_controls::{Action, Platform, ways};
 
 use super::put;
 use super::scene::{HEIGHT, WIDTH};
@@ -14,13 +16,13 @@ use super::sheet::{Stamp, digits, light, text};
 /// The sheet's first row in the VRAM, and its rows.
 pub const SHEET_Y: usize = HEIGHT;
 pub const SHEET_ROWS: usize = 38;
-/// The pixels between two texts of a row.
-const GAP: usize = 2;
 /// The em of the choices, and that of the longer texts, which must fit in the field.
 const CHOICE_EM: u16 = 15;
 const LINE_EM: u16 = 12;
+/// The em of the word of the pause, to be read at a glance.
+const PAUSED_EM: u16 = 24;
 /// The texts: the names of their constants, what they say and their em.
-pub const TEXTS: [(&str, &str, u16); 9] = [
+pub const TEXTS: [(&str, &str, u16); 12] = [
     ("PLAY", "Play", CHOICE_EM),
     ("SCORES", "Scores", CHOICE_EM),
     ("SOUND_ON", "Sound on", CHOICE_EM),
@@ -30,7 +32,13 @@ pub const TEXTS: [(&str, &str, u16); 9] = [
     ("BEST", "Best scores", LINE_EM),
     ("LEAVE", "Leave the game?", LINE_EM),
     ("NONE_YET", "No scores yet", LINE_EM),
+    ("PRESS", PRESS, CHOICE_EM),
+    ("TO_RESUME", "to resume", CHOICE_EM),
+    ("PAUSED", "Paused", PAUSED_EM),
 ];
+
+/// The first words on how to resume: the key's name, which is the keymap's, comes after them.
+const PRESS: &str = "Press ";
 
 /// The constant of the ten digits of the scores, after the [`TEXTS`].
 const LIGHT_DIGITS: &str = "LIGHT_DIGITS";
@@ -43,27 +51,47 @@ pub struct Menu {
     pub places: Vec<[usize; 4]>,
 }
 
-/// Lays `stamps` out: the x and the row of each.
+/// Lays `stamps` out: where each is, in their order.
+///
+/// # Panics
+///
+/// If they do not all fit in the sheet.
 fn lay(stamps: &[Stamp]) -> Vec<[usize; 4]> {
-    let (mut x, mut y, mut tallest) = (0, 0, 0);
-    stamps
-        .iter()
-        .map(|stamp| {
-            if x + stamp.width > WIDTH {
-                (x, y, tallest) = (0, y + tallest, 0);
-            }
-            let place = [x, y, stamp.width, stamp.height];
-            x += stamp.width + GAP;
-            tallest = tallest.max(stamp.height);
-            place
-        })
-        .collect()
+    let mut places: Vec<[usize; 4]> = stamps.iter().map(|stamp| [0, 0, stamp.width, stamp.height]).collect();
+    let mut order: Vec<usize> = (0..stamps.len()).collect();
+    order.sort_by_key(|&index| std::cmp::Reverse(stamps[index].height));
+    let mut laid: Vec<[usize; 4]> = Vec::new();
+    for index in order {
+        let [_, _, width, height] = places[index];
+        let free = |&[x, y]: &[usize; 2]| {
+            laid.iter().all(|&[left, top, wide, tall]| {
+                x + width <= left || left + wide <= x || y + height <= top || top + tall <= y
+            })
+        };
+        let [x, y] = (0..=SHEET_ROWS - height)
+            .flat_map(|y| (0..=WIDTH - width).map(move |x| [x, y]))
+            .find(free)
+            .expect("the texts fit in the sheet");
+        places[index] = [x, y, width, height];
+        laid.push(places[index]);
+    }
+    places
 }
 
 /// The menu's texts and their sheet.
 #[must_use]
 pub fn menu() -> Menu {
-    let mut stamps = TEXTS.map(|(_, words, size)| light(&text(words, size))).to_vec();
+    let resume = ways(Platform::Msx, Action::Pause)
+        .iter()
+        .flat_map(|way| way.iter())
+        .next()
+        .map_or("", |key| key.label());
+    let mut stamps = TEXTS
+        .map(|(_, words, size)| {
+            let key = if words == PRESS { resume } else { "" };
+            light(&text(&format!("{words}{key}"), size))
+        })
+        .to_vec();
     stamps.push(digits(|stamp| light(&stamp)));
     let places = lay(&stamps);
     let mut sheet = vec![0; WIDTH * SHEET_ROWS];

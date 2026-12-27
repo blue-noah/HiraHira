@@ -20,6 +20,7 @@
 //! - `expected.png`: the screen the proof must show without its sprites, to compare with
 //!   openMSX's screenshots;
 //! - `score.txt`: the music's notes, to compare with a recording ([`sounds::score`]);
+//! - `keys.txt`: the keys, to press them all in openMSX ([`keys`]);
 //! - `quality.txt`: how far the paintings and the blossoms are from the full colour, in ΔE
 //!   ([`measure`], [`quality`]).
 //!
@@ -44,6 +45,7 @@ pub mod sprites;
 use std::fmt::Write as _;
 use std::path::Path;
 
+use hirahira_controls::{Action, Platform, ways};
 use hirahira_garden::Season;
 
 use self::epal::Rgb5;
@@ -385,6 +387,22 @@ pub fn banks(seasons: &[Assets]) -> Vec<u8> {
     data
 }
 
+/// The keys of the MSX, a line each, for the emulator's script that presses them all: the scope, the action,
+/// the place in its group, the key's name, and its row and its bit in the matrix.
+#[must_use]
+pub fn keys() -> String {
+    let mut text = String::new();
+    for action in Action::ALL {
+        for key in ways(Platform::Msx, action).iter().flat_map(|way| way.iter().enumerate()) {
+            let (place, name) = (key.0, key.1.code());
+            if let Some((row, bit)) = key.1.msx() {
+                let _ = writeln!(text, "{:?} {action:?} {place} {name} {row} {bit}", action.scope());
+            }
+        }
+    }
+    text
+}
+
 /// Where `offset` of the data is: the bank (from 1) and the address in page 2.
 #[must_use]
 pub const fn place(offset: usize) -> (usize, usize) {
@@ -575,6 +593,7 @@ pub fn build(paintings: &Path, cells: &Path, out: &Path) -> Result<(), Error> {
     write("data.bin", &banks(&seasons))?;
     write("assets.h", header(&seasons[0]).as_bytes())?;
     write("assets.rs", constants(&seasons).as_bytes())?;
+    write("keys.txt", keys().as_bytes())?;
     write("score.txt", sounds::score().as_bytes())?;
     write("quality.txt", report.as_bytes())?;
     let size = (u32::try_from(WIDTH).unwrap_or(0), u32::try_from(HEIGHT).unwrap_or(0));

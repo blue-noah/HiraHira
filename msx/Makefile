@@ -5,6 +5,8 @@
 #   make play       and starts it in openMSX
 #   make game-check plays the reference game through its controls: score and screen must be right;
 #                   and goes through the menu, the question and the scores with the keyboard
+#   make keys-check  presses every key of the keymap, and every contact of the joystick, and reads what
+#                   each one does
 #   make game-check-88  the same with the V9968 on a cartridge, at port 88h, beside a V9958
 #   make sound-check records the music of the four seasons with the OPLL and without it, and compares
 #                   its pitches and its tempo with the desktop's (tools/sound.py, with numpy)
@@ -61,7 +63,7 @@ ROM := $(BUILD)/hirahira-poc.rom
 ASSETS := $(addprefix $(BUILD)/assets/,assets.h assets.rs data.bin expected.png quality.txt)
 
 PYTHON ?= python3
-.PHONY: game game-check game-check-88 sound-check timeline play core core-check poc run check clean
+.PHONY: game game-check keys-check game-check-88 sound-check timeline play core core-check poc run check clean
 
 # The Rust compiler for the Z80, with its archiver, converter and runtime (tools/rust-z80.sh).
 RUST_Z80 ?= $(HOME)/.cache/hirahira/rust-z80
@@ -137,6 +139,11 @@ game-check: game
 		"sprites changed inside the picture: 0" "lists of sprites without their end: 0"; do grep -qx "$$line" $(BUILD)/game-$$run.txt || \
 		{ echo "game-$$run.txt has not: $$line" >&2; exit 1; }; done; done
 	@grep -q "^menu on .*: 0 steps wrong; VRAM accesses too fast: 0$$" $(BUILD)/game-menu.txt
+
+keys-check: game
+	@$(SILENT) $(OPENMSX) -machine $(MACHINE) -carta $(GAME).rom -romtype ASCII16 -script tools/controls.tcl
+	@cat $(BUILD)/controls.txt
+	@tail -1 $(BUILD)/controls.txt | grep -q ", 0 wrong$$"
 
 game-check-88:
 	@$(MAKE) game-check MACHINE="$(MACHINE_88)"

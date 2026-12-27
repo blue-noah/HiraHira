@@ -613,6 +613,17 @@ On 27 December 2026, at 60 Hz with C-BIOS, whose start takes the first 3.8 s:
 
 The change of season takes 0.54 s. In the first 6000 ticks of the reference game 40 frames out of 5945 are skipped, 0.7%: a frame that takes more than 1/60 s is nearly always made up for by the next. The code in RAM and the variables take 7.4 KB, the stack leaves 2.1 KB that it never touches, and of the 256 KB of the VRAM half a KB is free.
 
+### 12.4. The pause and the keys
+
+P pauses and resumes, as on the desktop: the field, which the pause hides, says "Paused" and "Press P to resume" for as long as it lasts, with the key's name from the keymap (`hirahira_controls`), and the music plays on 12 dB lower. Esc or Q ask from there too whether to leave, and a "No" goes back to the pause. M switches the sound wherever one is, and in the menu left and right change the sound's row. The joystick has two buttons and both turn the pair, so it does not pause; the browser player has touch buttons for P and Esc.
+
+The keys are tables made at compile time from the keymap (`msx/hirahira-msx/src/keys.rs`), and nothing else reads the keyboard. They are tested twice:
+
+- on the Mac and in CI, `crates/hirahira_assets/tests/msx_keys.rs` presses every key of the keymap on the tables: a key without a meaning fails, and so does a meaning without a key;
+- `make -C msx keys-check` presses each of them, and each contact of the joystick, in the ROM, and reads what it does. Its first run found that the key that asks whether to leave, still held, could answer the question at once.
+
+Four rows of the keyboard at every tick instead of two, and two more at every frame, cost 0.7 ms a frame when read in a loop. With each row's code apart they cost nothing that can be measured: 10.9 ms a frame, as before.
+
 ## 13. Risks
 
 | Risk | Note |

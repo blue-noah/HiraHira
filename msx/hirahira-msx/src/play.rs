@@ -83,7 +83,9 @@ fn play(screen: &mut Screen, menu: &mut Menu, fifty: bool) -> u32 {
     let seed = announce(menu.seed);
     // SAFETY: only openMSX writes it, while `announce` waits for it.
     let reference = unsafe { addr_of_mut!(GAME_RULES).read_volatile() } != 0;
-    let rules = if reference { Rules::default() } else { Rules::endless(4, Pace::Steady) };
+    // Made at compile time: the function would take half a KB.
+    const ENDLESS: Rules = Rules::endless(4, Pace::Steady);
+    let rules = if reference { Rules::default() } else { ENDLESS };
     let game = Game::new(rules, seed).expect("the rules are valid");
     // SAFETY: the only reference: the one of the game before went with its call.
     let game = unsafe { (*addr_of_mut!(GAME)).write(game) };
@@ -100,15 +102,19 @@ fn play(screen: &mut Screen, menu: &mut Menu, fifty: bool) -> u32 {
     let mut changes = Changes::default();
     loop {
         next_frame(seen);
-        if controls::escape() {
-            far(menu::ask, menu);
+        let orders = controls::orders();
+        if orders & controls::SOUND != 0 {
+            sound::mute(!sound::muted());
+        }
+        if orders & !controls::SOUND != 0 {
+            far(if orders & controls::PAUSE != 0 { menu::pause } else { menu::ask }, menu);
             if menu.leaves {
                 screen.leave();
                 return game.score();
             }
             screen.resume();
             note(marks::RESUMED);
-            // The time of the question does not count.
+            // The time of the question, or of the pause, does not count.
             seen = vdp::frames();
             continue;
         }

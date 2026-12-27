@@ -106,7 +106,7 @@ fn the_msx_command_writes_the_data_banks_the_header_the_expected_screen_and_the_
         "PAGES: Part = Part { bank: 2, address: 32768, length: 256 };",
         "FADES: Part = Part { bank: 18, address: 32768, length: 768 };",
         "MENU: Part = Part { bank: 19, address: 40960, length: 9728 };",
-        "PLAY: Text = Text { x: 0, y: 212, width: ",
+        "PLAY: Text = Text { x: ",
         "SOUNDS: Part = Part { bank: 20, address: 34304, length: 6400 };",
         "LIVING: Part = Part { bank: 20, address: 40704, length: 6144 };",
         "SPRITES: Part = Part { bank: 22, address: 32768, length: 16384 };",
@@ -117,6 +117,9 @@ fn the_msx_command_writes_the_data_banks_the_header_the_expected_screen_and_the_
     ] {
         assert!(constants.contains(line), "{line} is not in assets.rs: {constants}");
     }
+
+    let keys = std::fs::read_to_string(root.join("build/keys.txt")).unwrap();
+    assert!(keys.contains("Game Pause 0 KeyP 4 5\n") && keys.contains("Game Move 1 KeyD 3 1\n"), "{keys}");
 
     let expected = image::open(root.join("build/expected.png")).unwrap();
     assert_eq!((expected.width(), expected.height()), (256, 212));
@@ -147,7 +150,9 @@ fn missing_or_wrong_inputs_and_unwritable_outputs_are_reported() {
     let output = run(&root, "", "", "file");
     assert!(stderr(&output).contains("file"));
 
-    for blocked in ["data.bin", "assets.h", "assets.rs", "score.txt", "quality.txt", "expected.png"] {
+    for blocked in
+        ["data.bin", "assets.h", "assets.rs", "keys.txt", "score.txt", "quality.txt", "expected.png"]
+    {
         let out = format!("blocked-{blocked}");
         std::fs::create_dir_all(root.join(&out).join(blocked)).unwrap();
         let output = run(&root, "", "", &out);
