@@ -13,3 +13,8 @@ compatibility_date = "2026-06-01"
 [[analytics_engine_datasets]]
 binding = "STATS"
 dataset = "hirahira_plays"
+
+# The game's page opened, and whether the browser had the WebGPU it needs (ADR 0043).
+[[analytics_engine_datasets]]
+binding = "OPENINGS"
+dataset = "hirahira_openings"

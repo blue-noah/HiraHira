@@ -98,7 +98,7 @@ test("the statistics' script and the endpoint share the game's lists, and the pa
   for (const name of shared) assert.deepEqual(script[name], endpoint[name], name);
   assert.ok((await read("web/cloudflare/functions/api/stats.js")).includes(`{0,${script.ARCH_LENGTH - 1}}`));
   assert.equal(script.VERSION, game.version);
-  for (const field of script.FIELDS.slice(1)) assert.ok(home.includes(`<li><code>${field}</code>: `), field);
+  for (const field of [...script.FIELDS.slice(1), ...script.OPENING_FIELDS.slice(1)]) assert.ok(home.includes(`<li><code>${field}</code>: `), field);
   assert.ok(home.includes("Do Not Track</em> or <em>Global Privacy Control</em>, nothing is sent"));
 });
 

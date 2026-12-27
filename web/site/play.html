@@ -176,15 +176,19 @@
     }
 
     // A WebGPU adapter, or the reason there is none. Only its vendor and architecture go into the
-    // anonymous statistics (ADR 0034).
+    // anonymous statistics (ADR 0034), and `webgpu`, which counts the browsers that cannot play too
+    // (ADR 0043).
     let gpuInfo = null;
+    let webgpu = "missing";
     async function missingWebGpu() {
       if (!navigator.gpu) return "WebGPU is not available in this browser";
       try {
         const adapter = await navigator.gpu.requestAdapter({ powerPreference: "low-power" });
         gpuInfo = adapter?.info ?? null;
+        webgpu = adapter ? "ok" : "no-adapter";
         return adapter ? null : "WebGPU offers no GPU adapter";
       } catch (error) {
+        webgpu = "failed";
         return `WebGPU adapter request failed: ${error}`;
       }
     }
@@ -199,6 +203,15 @@
       || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
 
     const missing = await missingWebGpu();
+    // One anonymous note for the page and one per game, and none with Do Not Track or Global Privacy
+    // Control: without the script the game plays all the same.
+    try {
+      const stats = await import("/stats.js?v=62567052c60f");
+      stats.reportOpening(window, webgpu);
+      if (!missing) stats.watchGames(window, gpuInfo);
+    } catch (error) {
+      console.warn(`HiraHira: no statistics: ${error}`);
+    }
     if (missing && appleMobile) {
       unsupported(missing, "This garden needs WebGPU", "HiraHira paints its blossoms with WebGPU. On iPhone and "
         + "iPad every browser uses Safari's engine, which offers WebGPU from iOS and iPadOS 26: update in Settings › "
@@ -206,13 +219,6 @@
     } else if (missing) {
       unsupported(missing);
     } else {
-      // One anonymous note per game, and none with Do Not Track or Global Privacy Control (ADR
-      // 0034): without the script the game plays all the same.
-      try {
-        (await import("/stats.js?v=0d71fb30b708")).watchGames(window, gpuInfo);
-      } catch (error) {
-        console.warn(`HiraHira: no statistics: ${error}`);
-      }
       try {
         // The game's code is fetched only when it can run: without WebGPU nothing is downloaded.
         const { default: init } = await import("./hirahira.js");
