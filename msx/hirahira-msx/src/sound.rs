@@ -297,17 +297,19 @@ pub fn start(fifty: bool) {
     silence();
 }
 
-/// Starts the music of season `index`, 0 spring to 3 winter, at the next frame: the notes of the
+/// The loader's theme, among the seasons.
+pub const THEME: u8 = 4;
+
+/// Starts the music of season `index`, 0 spring to 3 winter or [`THEME`], at the next frame: the notes of the
 /// one before fade.
 #[optimize(size)]
 #[inline(never)]
 pub fn play_season(index: u8) {
     let state = state();
-    let season = index & 3;
-    state.season.set(season);
+    state.season.set(index);
     // SAFETY: the tune is only bytes, as many as TUNE_BYTES.
     unsafe {
-        read(u16::from(season) * SEASON_SOUNDS, TUNE.0.get().cast(), (TUNE_BYTES / CHUNK) as u8);
+        read(u16::from(index) * SEASON_SOUNDS, TUNE.0.get().cast(), (TUNE_BYTES / CHUNK) as u8);
     }
     release_all();
     // From the start of a progression, further on than the last season: the tape is long, and when
@@ -324,6 +326,11 @@ pub fn play_season(index: u8) {
 pub fn change_season(index: u8) {
     play_season(index);
     cue(BEGIN);
+}
+
+/// Rings bell `bell` of the loader's theme: its first cues.
+pub fn ring(bell: u8) {
+    cue(bell);
 }
 
 /// The season whose music plays.

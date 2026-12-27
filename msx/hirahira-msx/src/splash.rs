@@ -25,6 +25,8 @@ const LANDING: usize = 8;
 const CHUNK: usize = 32;
 const STEP: usize = 4;
 const FRAMES: u16 = assets::SPLASH_FRAMES;
+/// The frames between two bells of the theme, ten in all: they rise as the ensō closes.
+const BELL: u16 = FRAMES / 10;
 /// The side of a petal in the middle.
 const SMALLEST: u8 = 4;
 /// The looks between two changes of a petal of the storm: a power of two.
@@ -91,10 +93,11 @@ fn play(seasons: &mut Seasons) {
     vdp::sprites(&END, 0);
     vdp::show();
     note(marks::PICTURE);
-    sound::play_season(0);
+    sound::play_season(sound::THEME);
 
     let mut rest = Rest { block: 0, season: 1 };
     let (mut frame, mut look) = (0, 0);
+    let (mut bell, mut rings) = (0, BELL);
     let mut seen = vdp::frames();
     while frame < FRAMES && controls::menu() & (CHOOSE | BACK) == 0 {
         while vdp::frames().wrapping_sub(seen) < PACE {
@@ -110,12 +113,18 @@ fn play(seasons: &mut Seasons) {
             }
         }
         seen = now;
+        if frame >= rings {
+            sound::ring(bell);
+            bell += 1;
+            rings += BELL;
+        }
         splash.blow(look);
         look = look.wrapping_add(1);
         for _ in 0..BLOCKS {
             rest.load(seasons);
         }
     }
+    sound::play_season(0);
     for step in 1..assets::FADE_STEPS as u8 {
         wait_frames(STEP_FRAMES);
         load_palette(step);

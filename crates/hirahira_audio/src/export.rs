@@ -116,7 +116,7 @@ pub const THEME_BELLS: usize = 10;
 /// The degrees of D major's pentatonic scale, from D4, in semitones.
 const PENTATONIC: [i32; 5] = [0, 2, 4, 7, 9];
 
-/// The loader's theme, which only the Amiga plays, while the game reads its first season (ADR
+/// The loader's theme, which the Amiga and the MSX play while the first season is read (ADR
 /// 0036): slow, in D major's pentatonic, a pad of suspended chords, A, B, A and E, each phrase
 /// ending on E–A–B, which belongs to every season's key, so the season's music can take over from
 /// any of them; and a breathed bamboo flute wandering above it.
