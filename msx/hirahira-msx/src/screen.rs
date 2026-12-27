@@ -63,6 +63,20 @@ pub type Tile = u8;
 pub const EMPTY: Tile = 0;
 pub const FROST: Tile = 7;
 pub const RARE: Tile = 1 + assets::RARE as Tile;
+/// A blossom from 1 to 6 bent by the wind.
+pub const BENT: Tile = 16;
+
+/// The gusts, about as often as the desktop's: one every twelve seconds, the first after six. They are counted
+/// in frames with nothing else to do, so that the wind never makes a busy one late: seven out of ten. It comes
+/// from the left, a column after the other, and each stays bent for a while.
+const GUST_EVERY: u16 = 500;
+const FIRST_GUST: u16 = 250;
+const GUST_COLUMN: u16 = 7;
+const GUST_LASTS: u16 = 50;
+/// What the gust carries across the picture, and the rows it comes in at.
+const CARRIED: [u8; 3] = [24, 70, 130];
+/// No blossom is bent.
+const STRAIGHT: u8 = u8::MAX;
 
 /// What the field waits for, noted in the frame before.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -159,6 +173,11 @@ pub struct Screen {
     pairs: u8,
     /// The last frame drew nothing, to be on time.
     skipped: bool,
+    /// The ticks before the next step of the gust, the columns it has bent and straightened, and the cells of
+    /// the blossoms it has bent.
+    until_gust: u16,
+    gust: u8,
+    bent: [u8; WIDE],
 }
 
 const fn tile(cell: Cell) -> Tile {
@@ -181,7 +200,12 @@ fn stamp(sheet: (u16, u16), at: (u16, u16), size: (u16, u16)) {
 }
 
 pub fn draw_tile(tile: Tile, at: (u16, u16)) {
-    stamp((u16::from(tile - 1) * CELL, 0), at, (CELL, CELL));
+    let place = if tile & BENT == 0 {
+        (u16::from(tile - 1) * CELL, 0)
+    } else {
+        assets::BENT[usize::from(tile - BENT - 1) % assets::BENT.len()]
+    };
+    stamp(place, at, (CELL, CELL));
 }
 
 /// The x of something `width` wide in the middle of the ema.
@@ -240,6 +264,9 @@ impl Screen {
             left: 0,
             pairs: 0,
             skipped: false,
+            until_gust: FIRST_GUST,
+            gust: 0,
+            bent: [STRAIGHT; WIDE],
         };
         draw_title(false);
         title();
@@ -257,6 +284,9 @@ impl Screen {
         self.next = 0;
         self.score = u32::MAX;
         self.since = 0;
+        self.until_gust = FIRST_GUST;
+        self.gust = 0;
+        self.bent = [STRAIGHT; WIDE];
         self.pairs = game.rules().pairs as u8;
         self.left = 0;
         if self.pairs != 0 {
@@ -350,6 +380,40 @@ impl Screen {
                 || self.sprites.any_falling()
                 || self.sprites.any_birth();
         }
+    }
+
+    /// The wind: a gust now and then bends the blossoms at the top of the columns and the plants, and carries
+    /// petals across. It waits until the field is `still`.
+    #[optimize(size)]
+    #[inline(never)]
+    fn blow(&mut self, still: bool) {
+        if !still {
+            self.until_gust = 1;
+            return;
+        }
+        let step = usize::from(self.gust);
+        let column = step % WIDE;
+        self.gust += 1;
+        self.until_gust = GUST_COLUMN;
+        if step < WIDE {
+            self.bent[column] = self.field.bend(column as u8).unwrap_or(STRAIGHT);
+            if let Some(&y) = CARRIED.get(column) {
+                self.sprites.carry(1 + column as Tile, y);
+            }
+            if column == WIDE - 1 {
+                self.until_gust = GUST_LASTS - GUST_COLUMN * (WIDE as u16 - 1);
+            }
+        } else {
+            let cell = core::mem::replace(&mut self.bent[column], STRAIGHT);
+            if cell != STRAIGHT {
+                self.field.straighten(cell);
+            }
+            if column == WIDE - 1 {
+                self.gust = 0;
+                self.until_gust = GUST_EVERY - GUST_LASTS - GUST_COLUMN * (WIDE as u16 - 1);
+            }
+        }
+        self.sprites.bend_plant(column as u8, step < WIDE);
     }
 
     /// The rare blossom that was opening is from now on in its cell.
@@ -539,7 +603,12 @@ impl Screen {
             clean((x, EMA_Y + 8), (wide, DIGIT_HEIGHT));
             write_number(u32::from(self.left), dark_digits(), x + wide / 2, EMA_Y + 8);
         } else {
-            self.seasons.rest(!self.sprites.any_petals());
+            self.until_gust -= 1;
+            if self.until_gust == 0 {
+                self.blow(matches!(game.phase(), Phase::Playing(_)));
+            } else {
+                self.seasons.rest(!self.sprites.any_petals());
+            }
         }
     }
 }

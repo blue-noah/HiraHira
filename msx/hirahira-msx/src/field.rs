@@ -2,7 +2,7 @@
 
 use hirahira_core::{COLUMNS, ROWS, VISIBLE_ROWS};
 
-use crate::screen::{CELL, EMPTY, Tile, assets, clean, draw_tile};
+use crate::screen::{BENT, CELL, EMPTY, FROST, Tile, assets, clean, draw_tile};
 
 pub const WIDE: usize = COLUMNS as usize;
 const CELLS: usize = WIDE * VISIBLE_ROWS as usize;
@@ -83,9 +83,28 @@ impl Field {
         self.set(cell, tile);
     }
 
-    /// What `cell` must show.
+    /// The wind bends the blossom at the top of `column`: its cell, if there is one that bends.
+    pub fn bend(&mut self, column: u8) -> Option<u8> {
+        let height = self.heights[usize::from(column)].checked_sub(1)?;
+        let cell = height * COLUMNS + column;
+        let tile = *self.want.get(usize::from(cell))?;
+        (tile != EMPTY && tile < FROST).then(|| {
+            self.set(cell, tile | BENT);
+            cell
+        })
+    }
+
+    /// The blossom in `cell`, if it is still there, is straight again.
+    pub fn straighten(&mut self, cell: u8) {
+        let tile = self.want[usize::from(cell)];
+        if tile & BENT != 0 {
+            self.set(cell, tile & !BENT);
+        }
+    }
+
+    /// What `cell` must show, but for the wind.
     pub const fn wanted(&self, cell: usize) -> Tile {
-        self.want[cell]
+        self.want[cell] & !BENT
     }
 
     /// Draws every cell: there is nothing on the screen but the painting.

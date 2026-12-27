@@ -116,7 +116,7 @@ game: $(ASSETS)
 	$(call RUST_ROM,game,,start game sound,0xD000,splash menu screen.Screen.open)
 	cat $(BUILD)/assets/data.bin >> $(GAME).rom
 	@size=$$(($$(wc -c < $(GAME).rom) + 16384)); if [ $$size -gt $(GAME_SIZE) ]; then echo "the ROM is $$size bytes, over $(GAME_SIZE)" >&2; exit 1; fi; \
-	  head -c $$(($(GAME_SIZE) - size)) /dev/zero | LC_ALL=C tr '\0' '\377' >> $(GAME).rom
+	  [ $$size -eq $(GAME_SIZE) ] || head -c $$(($(GAME_SIZE) - size)) /dev/zero | LC_ALL=C tr '\0' '\377' >> $(GAME).rom
 	cat $(GAME)-last.bin >> $(GAME).rom
 
 play: game

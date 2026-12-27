@@ -632,6 +632,14 @@ The menu has the desktop's rows but Quit: Play, Today, Settings, Scores. The set
 - **The code.** All of it is in the far bank, with the opening of the screen, which runs once: 35.4 KB of code in sight, 1.4 KB free, less than before.
 - **A bug that the check found:** the time that the player waits makes the seed of the endless games, and it changed the day's too, after it was made.
 
+### 12.6. The wind
+
+About every twelve seconds a gust comes from the left, as on the desktop. It bends the blossom at the top of each column and the plants of the garden, a column after the other, and carries three petals across the picture.
+
+- **The bent blossoms** are six more stamps in the season's sheet, in the places that were free: the pair's frame that leans by 15°. Only the tops bend, two copies each: the whole field, with 72 cells, would keep the command engine busy for more than a second.
+- **The time.** Counted in ticks, at every frame, the gusts cost 0.55 ms a frame, and 1558 frames of 19,833 were late in the reference game. Now they are counted in the frames that have nothing else to do, and only then they draw: 11.23 ms a frame, from 10.94, and 1298 late, from 1093. Most of what is left is the flight of the petals.
+- **Left out:** the desktop's leaves, specks and snow that cross the air without a gust. Petals in flight are the dearest thing in a frame, and there would always be some. The water and the light were there already, in the palette (ADR 0037).
+
 ## 13. Risks
 
 | Risk | Note |

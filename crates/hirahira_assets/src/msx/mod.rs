@@ -76,6 +76,9 @@ pub const FROST: (u32, u32) = (6, 3);
 pub const BUDS: usize = sheet::BLOSSOMS + 1;
 /// The rare blossom in the sheet, after the buds.
 pub const RARE: usize = BUDS + sheet::BLOSSOMS;
+/// The six blossoms bent by the wind, in the places of the sheet that the rest leaves free: their x and row.
+pub const BENT: [(usize, usize); sheet::BLOSSOMS] =
+    [(224, 0), (240, 0), (208, 16), (224, 16), (240, 16), (96, 16)];
 /// The digits of the score: their em, their cell, and the x and row of the first in the sheet.
 pub const DIGIT_EM: u16 = 16;
 pub const DIGIT: (usize, usize) = (8, 12);
@@ -207,6 +210,8 @@ pub fn assets(painting: &image::RgbImage, cells: &image::RgbaImage, season: Seas
     put(&mut page, sheet::BLOSSOMS * CELL, 0, &sheet::stamp(&frost, backing, &palette));
     for (place, frames) in frames.iter().enumerate() {
         put(&mut page, (BUDS + place) * CELL, 0, &sheet::stamp(&frames[0], backing, &palette));
+        let bent = sheet::stamp(&frames[sprites::BENT], backing, &palette);
+        put(&mut page, BENT[place].0, BENT[place].1, &bent);
     }
     put(&mut page, RARE * CELL, 0, &sheet::stamp(&rare, backing, &palette));
     put(&mut page, DIGITS_AT.0, DIGITS_AT.1, &sheet::digits(|stamp| stamp));
@@ -399,8 +404,8 @@ pub fn keys() -> String {
     let mut text = String::new();
     for action in Action::ALL {
         let keys = ways(Platform::Msx, action).iter().flat_map(|way| way.iter().enumerate());
-        for (place, name, (row, bit)) in keys.filter_map(|(place, key)| Some((place, key.code(), key.msx()?)))
-        {
+        let known = keys.filter_map(|(place, key)| key.msx().map(|at| (place, key.code(), at)));
+        for (place, name, (row, bit)) in known {
             let _ = writeln!(text, "{:?} {action:?} {place} {name} {row} {bit}", action.scope());
         }
     }
@@ -478,6 +483,7 @@ pub fn constants(seasons: &[Assets]) -> String {
         ("RARE_TILE", sprites::RARE_TILE),
         ("POLLEN_TILE", sprites::POLLEN_TILE),
         ("FROST_TILE", sprites::FROST_TILE),
+        ("BENT_FRAME", sprites::BENT),
         ("FROST_PETAL", sprites::FROST_PETAL),
         ("SQUARE_TILE", sprites::SQUARE_TILE),
         ("FIRST_BLOOM", sprites::FIRST_BLOOM),
@@ -497,6 +503,7 @@ pub fn constants(seasons: &[Assets]) -> String {
         let _ = writeln!(text, "    Text {{ x: {x}, y: {y}, width: {width}, height: {height} }},");
     }
     text.push_str("];\n");
+    let _ = writeln!(text, "pub const BENT: [(u16, u16); {}] = {BENT:?};", BENT.len());
     text.push_str(&menu::constants(&[&assets.menu, &assets.lists, &assets.day]));
     text
 }

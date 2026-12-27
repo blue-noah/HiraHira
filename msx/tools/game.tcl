@@ -207,9 +207,13 @@ proc wrong_cells {} {
         set x [expr {32 + $at % 6 * 16}]
         set y [expr {10 + $at / 6 * 16}]
         set tile [lindex $shown $at]
+        # Bent by the wind (crates/hirahira_assets, BENT).
+        set bent [expr {$tile & 16}]
+        set tile [expr {$tile & 15}]
         set clean [cell $x [expr {$page + $y}]]
         if {$tile} {
-            set stamp [cell [expr {($tile - 1) * 16}] [expr {$page + 212}]]
+            lassign [expr {$bent ? [lindex {{224 0} {240 0} {208 16} {224 16} {240 16} {96 16}} [expr {$tile - 1}]] : [list [expr {($tile - 1) * 16}] 0]}] from row
+            set stamp [cell $from [expr {$page + 212 + $row}]]
             set want {}
             foreach under $clean over $stamp { lappend want [expr {$over ? $over : $under}] }
         } else {
@@ -245,7 +249,7 @@ proc finish {} {
     set file [open build/game-$::run.txt w]
     set state [symbol _GAME_STATE]
     puts $file "$::run on [machine_info config_name]: $::state, $::ticks ticks in [format %.1f [expr {[machine_info time] - $::started}]] s"
-    puts $file "score [long $state], pairs [long [expr {$state + 4}]], seasons [long [expr {$state + 8}]], field [join [lmap tile [field] {format %x $tile}] {}]"
+    puts $file "score [long $state], pairs [long [expr {$state + 4}]], seasons [long [expr {$state + 8}]], field [join [lmap tile [field] {format %x [expr {$tile & 15}]}] {}]"
     puts $file "cells wrong on the screen: [expr {$::cells_wrong + [wrong_cells]}]; VRAM accesses too fast: $::too_fast"
     puts $file "sprites changed inside the picture: $::torn"
     puts $file "lists of sprites without their end: $::endless"
