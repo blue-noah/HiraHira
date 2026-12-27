@@ -108,6 +108,8 @@ pub struct Changes {
     turned: bool,
     /// The gust has left a rare blossom.
     born: bool,
+    /// Something has happened: the frame has much to do.
+    busy: bool,
     ticks: u8,
 }
 
@@ -119,6 +121,7 @@ impl Changes {
 
     /// Takes in the events of a tick.
     pub fn hear(&mut self, events: &Events) {
+        self.busy = true;
         for event in events.iter() {
             match event {
                 Event::PairSpawned => self.next = true,
@@ -341,7 +344,10 @@ impl Screen {
         if changes.season {
             self.change_season(game);
         }
-        self.sprites.step_petals();
+        // The petals wait: a sixtieth of a second does not show, a late frame does.
+        if !changes.busy {
+            self.sprites.step_petals();
+        }
         self.sprites.grow(game.grown());
         self.seasons.living.pass(changes.ticks);
         if let Some(due) = changes.due {
