@@ -492,7 +492,7 @@ struct Canvas {
     digit_cookies: [Cookie; DIGITS],
     /// The card shown, of the question before quitting or of the pause, or the painting goes back in its
     /// place ([`Under`]), and the buffers that do not show it as it is yet.
-    question_card: Option<Card>,
+    question_card: Option<(Card, Option<question::Row>)>,
     question_stale: [bool; 2],
     composed: [Option<Stack>; field::CELLS],
     /// The sprites and cells of the frame being drawn, kept here so as not to copy them.
@@ -594,11 +594,14 @@ impl Canvas {
         let planes = unsafe { Planes::of(display.bit_map(back)) };
         if self.question_stale[back] {
             let (x, y) = question::CORNER;
-            if let Some(card) = self.question_card {
+            if let Some((card, chosen)) = self.question_card {
                 // The card a row at a time, from its packed bytes.
                 let mut row = [0; question::WIDTH];
                 for line in 0..question::HEIGHT {
                     question::unpack_row(assets::card(card), line, &mut row);
+                    if let Some(chosen) = chosen {
+                        question::mark(chosen, line, &mut row);
+                    }
                     planes.write(&row, question::WIDTH, (x, y + line), question::WIDTH / 16, 1);
                 }
             } else if let Some(under) = under {
@@ -2699,8 +2702,8 @@ impl World {
     }
 
     /// The keys pressed since the previous loop: D for the debug layer, M for the sound, Q and the
-    /// answers for the question, the rest for the controls. True if the game ends: Esc during the
-    /// game, or yes to the question.
+    /// answers for the question, the rest for the controls. True if the game ends: yes to the
+    /// question.
     fn read_keys(&mut self, display: &mut Display) -> bool {
         // The card has gone from both buffers: what was under it is given back, with the system.
         if self.under.is_some() && !self.question.is_open() && self.canvas.question_stale == [false; 2] {
@@ -2716,6 +2719,9 @@ impl World {
             if code == paula::KEY {
                 paula::toggle();
                 trace::event(b"sound", b"on", u32::from(!paula::muted()));
+                if self.question.row().is_some() {
+                    self.show_question(display);
+                }
                 continue;
             }
             let before = self.question.card();
@@ -2725,15 +2731,21 @@ impl World {
                 let shown = |which| u32::from(card == Some(which));
                 trace::event(b"question", b"open", shown(Card::Quit));
                 trace::event(b"pause", b"on", shown(Card::Pause));
+                trace::event(b"menu", b"open", shown(Card::Menu));
             }
             match step {
                 question::Step::Pass => self.controls.key(code),
                 question::Step::Shown | question::Step::Resumed => self.show_question(display),
+                question::Step::Sound => {
+                    paula::toggle();
+                    trace::event(b"sound", b"on", u32::from(!paula::muted()));
+                    self.show_question(display);
+                }
                 question::Step::Quit => return true,
                 question::Step::Ignored => {}
             }
         }
-        self.controls.quit()
+        false
     }
 
     fn run_fields(&mut self, display: &mut Display, joystick: Option<LowLevel>) -> i32 {
@@ -3739,7 +3751,10 @@ impl World {
         paula::pause(shown);
         self.controls.release_all();
         let canvas = &mut *self.canvas;
-        canvas.question_card = self.question.card();
+        let silent = paula::muted();
+        canvas.question_card = self.question.card().map(|card| {
+            (if card == Card::Menu && silent { Card::Silent } else { card }, self.question.row())
+        });
         canvas.question_stale = [true; 2];
     }
 

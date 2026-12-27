@@ -1,11 +1,14 @@
-//! The two cards that stop the game, `question.hhq`. The question before quitting (ADR 0026): the
+//! The cards that stop the game, `question.hhq`. The question before quitting (ADR 0026): the
 //! washi paper with its rim, "Quit HiraHira?" and below it "Y Yes" on the left and "N No" on the right, the keys in
 //! faded ink. It is written here with the screen's EB Garamond at 18 pixels ([`font`]), so that the
 //! game carries the card already written, not the font (`amiga/hirahira-amiga/src/question.rs`). And
 //! the pause: "Paused", at [`LARGE`] pixels so that it reads at a glance, and how to go back to the
 //! game, with the key of `hirahira_controls`.
 //!
-//! The file is the two cards, one after the other, each [`WIDTH`] × [`HEIGHT`], four pixels to a byte, two bits each from the
+//! And the menu that Esc opens, once with the sound on and once off: the game draws the bar of the
+//! row chosen.
+//!
+//! The file is the cards, one after the other, each [`WIDTH`] × [`HEIGHT`], four pixels to a byte, two bits each from the
 //! high ones, with no header: the game takes it whole at compile time, and its size is the check.
 //! The pixels are the screen's fixed colours: 0 the full ink, 1 the ink at 2/3, 2 the washi paper.
 
@@ -33,12 +36,17 @@ const ANSWERS_TOP: usize = 40;
 /// The em of "Paused", and the top of its cells.
 pub const LARGE: u16 = 32;
 const PAUSED_TOP: usize = 2;
+/// The rows of the menu: the top of the first and the height of each, as the game has them for the
+/// bar, and how far the cells of the letters start above theirs.
+const ROWS_TOP: usize = 3;
+const ROW_HEIGHT: usize = 22;
 
 /// The `question.hhq` file.
 #[must_use]
 pub fn encode() -> Vec<u8> {
     let letters = Letters::new(SIZE);
-    pack(&[card(&letters), pause(&letters, &Letters::new(LARGE))].concat())
+    let menus = [menu(&letters, "Sound on"), menu(&letters, "Sound off")].concat();
+    pack(&[card(&letters), pause(&letters, &Letters::new(LARGE)), menus].concat())
 }
 
 /// The letters of the screen's font at one size: the sheet the card is written from.
@@ -123,6 +131,16 @@ fn pause(letters: &Letters, large: &Letters) -> Vec<u8> {
     pixels
 }
 
+/// The card of the menu, written with `letters`: its row of the sound says `sound`.
+fn menu(letters: &Letters, sound: &str) -> Vec<u8> {
+    let mut pixels = paper();
+    let above = letters.cell().1.saturating_sub(ROW_HEIGHT) / 2;
+    for (top, row) in (ROWS_TOP..).step_by(ROW_HEIGHT).zip(["Resume", sound, "Quit"]) {
+        write(&mut pixels, letters, &[(row, false)], WIDTH / 2, top.saturating_sub(above));
+    }
+    pixels
+}
+
 /// The card of the question, written with `letters`.
 fn card(letters: &Letters) -> Vec<u8> {
     let mut pixels = paper();
@@ -192,8 +210,10 @@ mod tests {
     #[test]
     fn the_file_is_the_card_four_pixels_to_a_byte() {
         let letters = Letters::new(SIZE);
-        let (pixels, file) = ([card(&letters), pause(&letters, &Letters::new(LARGE))].concat(), encode());
-        assert_eq!(file.len(), 2 * WIDTH * HEIGHT / 4);
+        let menus = [menu(&letters, "Sound on"), menu(&letters, "Sound off")].concat();
+        let pixels = [card(&letters), pause(&letters, &Letters::new(LARGE)), menus].concat();
+        let file = encode();
+        assert_eq!(file.len(), 4 * WIDTH * HEIGHT / 4);
         for (index, &pixel) in pixels.iter().enumerate() {
             assert_eq!(file[index / 4] >> (6 - 2 * (index % 4)) & 3, pixel, "pixel {index}");
         }
@@ -237,6 +257,20 @@ mod tests {
             let (left, right) = inked(&pixels, rows, INK);
             assert!(right - left > least && (left + right).abs_diff(WIDTH) <= 6, "{left}..{right}");
             assert!(left > 6 && right < WIDTH - 6, "inside the card: {left}..{right}");
+        }
+    }
+
+    #[test]
+    fn each_row_of_the_menu_is_inside_its_bar() {
+        let pixels = menu(&Letters::new(SIZE), "Sound off");
+        for row in 0..3 {
+            let top = ROWS_TOP + ROW_HEIGHT * row;
+            let (left, right) = inked(&pixels, top..top + ROW_HEIGHT, INK);
+            assert!(right - left > 25 && (left + right).abs_diff(WIDTH) <= 6, "row {row}: {left}..{right}");
+            for edge in [top, top + ROW_HEIGHT - 1] {
+                let line = &pixels[edge * WIDTH + RIM..(edge + 1) * WIDTH - RIM];
+                assert!(!line.contains(&INK), "row {row} touches line {edge}");
+            }
         }
     }
 
