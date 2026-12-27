@@ -143,7 +143,7 @@ rust-probe-patched:
 		--screenshot-after 120 $(PATCHED)/timeout.png --exit-on-return
 
 # The game (steps 1 and 2 of the roadmap with decision (c)): the same chain as the probe, plus
-# call.s, assembled by GNU as; then the program is divided in two (ADR 0044): HiraHira, the start,
+# call.s, assembled by GNU as; then the program is divided in two (ADR 0045): HiraHira, the start,
 # which shows the loader, and the game, in HiraHira.gme. `hirahira-assets reach` finds what goes in
 # the start, everything `_start` reaches without the function `hirahira_game`, and prints it piece by
 # piece: a call to something big from the start brings it there.
@@ -189,7 +189,7 @@ CRUNCHER := cargo run -q --locked --release --manifest-path ../Cargo.toml -p hir
 # filesystem reads straight into the game's memory; after them the words of the service ema, read
 # only when D opens it (hirahira-amiga/src/assets.rs). The sounds, with the loader's theme, the
 # game's program and the title screen's pictures are in HiraHira.gme, in the order in which the start
-# reads them, right after the executable on the disk (ADR 0044).
+# reads them, right after the executable on the disk (ADR 0045).
 AMIGA_ASSETS := ../assets/build/amiga
 SEASONS := spring summer autumn winter
 # The extras of the optional second disk, HiraHira.ext (hirahira-amiga/src/extras.rs): the sway

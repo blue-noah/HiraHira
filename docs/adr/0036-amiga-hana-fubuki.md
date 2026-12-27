@@ -4,7 +4,7 @@
 
 Accepted on 20 December 2026, for the Amiga 1200. Supersedes the washi card of ADR 0033 and its plucked notes; the crunched executable, the honest estimate, the fades to the washi and the cascade of ADR 0033 stay. Extends ADR 0031. Amended on 22 December 2026: the season change shows the loader whenever it takes more than 3 s, so on the stock A1200 too ("The season change, amended"). Checked in Copperline on the stock A1200 and on the A1200 with 030, each with Kickstart 3.1 and with AROS; not on a real machine.
 
-Amended on 27 December 2026 by ADR 0044: the loader is in a small first part of the program and comes before everything else; the sounds are in `HiraHira.gme`, no longer in `HiraHira.snd`; the start's pictures are in the program, those of the season changes in `HiraHira.dat`.
+Amended on 27 December 2026 by ADR 0045: the loader is in a small first part of the program and comes before everything else; the sounds are in `HiraHira.gme`, no longer in `HiraHira.snd`; the start's pictures are in the program, those of the season changes in `HiraHira.dat`.
 
 ## Context
 

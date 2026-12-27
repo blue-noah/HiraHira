@@ -481,7 +481,7 @@ mod machine {
         /// The game is writing a whole list, or serving a field: the interrupt leaves them alone.
         busy: bool,
         /// [`hirahira_living_field`], from [`prepare`]: the interrupt is in the first part of the
-        /// program, which so does not carry the wave (ADR 0044).
+        /// program, which so does not carry the wave (ADR 0045).
         field: Option<extern "C" fn()>,
         /// The two copper lists, in Chip RAM, and the beam line of the screen's first row.
         lists: [u32; 2],

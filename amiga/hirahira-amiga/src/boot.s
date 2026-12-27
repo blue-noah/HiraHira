@@ -1,6 +1,6 @@
 | The boot block of disk 1: what Commodore's for 2.0 and later does, and one mark for the timeline
 | of the start (trace.rs), the EClock at which the machine begins to run our disk. Everything
-| before it is Kickstart's. And the first sign that something is happening (ADR 0044): the whole
+| before it is Kickstart's. And the first sign that something is happening (ADR 0045): the whole
 | screen in the colour of washi paper, the loader's, by a copper list of our own that stays until
 | the first screen opens. It takes the place of a view's in GfxBase, whose vertical blank hands it to
 | the copper: COP1LC is the system's, and stays.

@@ -1,5 +1,5 @@
 //! The sounds of the Amiga 1200 (ADR 0031, ADR 0036): `sounds.hha`, on the first disk at the
-//! start of `HiraHira.gme`, the first file the game reads (ADR 0044): the loader's theme plays from it.
+//! start of `HiraHira.gme`, the first file the game reads (ADR 0045): the loader's theme plays from it.
 //!
 //! Paula plays four 8-bit channels, each a sample in Chip RAM at its own rate and volume, with no
 //! mixing on the processor. The game plays the desktop's own music and effects

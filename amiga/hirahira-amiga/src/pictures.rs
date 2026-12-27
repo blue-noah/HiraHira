@@ -1,5 +1,5 @@
 //! The loader's pictures, `loader.hhl` ([`crate::fubuki`]), where the first part of the program
-//! carries them ([`crate::start`], ADR 0044): all but the fronts of the season changes, which the
+//! carries them ([`crate::start`], ADR 0045): all but the fronts of the season changes, which the
 //! start does not show and stay on the disk, at the start of `HiraHira.dat`.
 
 use crate::fubuki;

@@ -1,5 +1,5 @@
 //! The first part of the program: what AmigaDOS loads, and nothing more than it takes to show the
-//! loader, Hana-fubuki, as soon as possible (ADR 0044). It opens the libraries, puts the loader on
+//! loader, Hana-fubuki, as soon as possible (ADR 0045). It opens the libraries, puts the loader on
 //! the screen from pictures of its own ([`crate::pictures`]), then reads `HiraHira.gme` while the petals
 //! fly: the sounds, and the theme begins; the second part of the program ([`crate::part`]), which
 //! is the game; and, already in the second part, the title screen. Everything the two parts share,

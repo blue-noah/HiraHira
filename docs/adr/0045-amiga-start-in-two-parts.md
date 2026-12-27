@@ -1,4 +1,4 @@
-# 44. The Amiga starts with the loader alone, and measures its start
+# 45. The Amiga starts with the loader alone, and measures its start
 
 ## Status
 
