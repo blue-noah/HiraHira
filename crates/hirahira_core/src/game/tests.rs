@@ -10,6 +10,7 @@ const SAKURA_JADE: PairKinds = PairKinds { pivot: Variety::First, satellite: Var
 fn rules() -> Rules {
     Rules {
         group_size: 4,
+        pairs: 0,
         varieties: Varieties { initial: 4, max: 5, add_one_every_seasons: 1 },
         speed: Speed {
             start_ticks_per_row: 4,
@@ -329,4 +330,16 @@ fn the_same_seed_and_buttons_replay_the_same_game() {
     // Reference game: if it changes, a rule has changed and it must be explained in the PR. Twenty
     // seasons passed: before the season moved out of the core (ADR 0022) it was spring again.
     assert_eq!((first.0, first.1, first.2), (1840, 455, 20));
+}
+
+#[test]
+fn after_the_last_pair_of_a_game_with_an_end_the_field_is_swept() {
+    // Given a game of two pairs
+    let mut game = Game::new(Rules { pairs: 2, ..rules() }, 1).unwrap();
+    // When they land
+    let ended =
+        (0..1000).any(|_| game.step(Buttons::SOFT_DROP).iter().any(|event| event == Event::SeasonOver));
+    assert!(ended, "the game has an end");
+    // Then no third comes in, although there is room: the gust carries the two away
+    assert_eq!((game.pieces(), game.phase()), (2, Phase::Sweeping));
 }

@@ -10,6 +10,7 @@ use hirahira_core::{
 pub(super) fn rules() -> Rules {
     Rules {
         group_size: 4,
+        pairs: 0,
         varieties: Varieties { initial: 1, max: 1, add_one_every_seasons: 0 },
         speed: Speed {
             start_ticks_per_row: 4,

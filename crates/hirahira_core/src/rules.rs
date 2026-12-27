@@ -9,6 +9,8 @@ use crate::variety::Variety;
 pub struct Rules {
     /// How many connected identical blossoms form a group.
     pub group_size: u8,
+    /// After how many pairs the field is swept as if it were full; zero: the game has no end.
+    pub pairs: u32,
     /// How many blossom varieties are in play.
     pub varieties: Varieties,
     /// The speed of the automatic fall.
@@ -141,6 +143,7 @@ impl Default for Rules {
     fn default() -> Self {
         Self {
             group_size: 4,
+            pairs: 0,
             varieties: Varieties { initial: 4, max: 5, add_one_every_seasons: 1 },
             speed: Speed {
                 start_ticks_per_row: 48,
