@@ -2,7 +2,7 @@
 # hirahira_controls) and every contact of the joystick in the real ROM, and reads what each one does.
 #
 # It prints the events as the timeline does, `HH <milliseconds> <event> [key=value ...]`: buttons held=, pause on=,
-# sound on=, menu open=, question open=, row at=. And for each key what it had to do and did. The keyboard's matrix
+# sound on=, menu open=, settings open=, day open=, question open=, row at=. And for each key what it had to do and did. The keyboard's matrix
 # is pressed as a hand would; the contacts of the joystick, which openMSX has none of without a real one, are
 # changed where the ROM has just read them (_contacts, game.s).
 #
@@ -47,6 +47,8 @@ debug set_bp [symbol _mark] {} {
             20 { event pause on=1 }
             21 { event sound on=1 }
             22 { event sound on=0 }
+            23 { event settings open=1; set ::row -1 }
+            24 { event day open=1; set ::row -1 }
             238 { event PANIC; finish }
         }
     }
@@ -117,15 +119,19 @@ proc in_menu {name what action place} {
         ChangeValue {
             press $::DOWN "row at=1"
             press $::DOWN "row at=2"
+            press $::RETURN "settings open=1"
+            press $::DOWN "row at=1"
+            press $::DOWN "row at=2"
             check $name $what "sound on=0"
             check "$name again" $what "sound on=1"
+            press $::ESC "menu open=1"
             press $::UP "row at=1"
             press $::UP "row at=0"
         }
         Confirm { check $name $what "game open=1"; to_menu }
         Back {
             press $::DOWN "row at=1"
-            press $::RETURN "scores open=1"
+            press $::RETURN "day open=1"
             check $name $what "menu open=1"
             press $::UP "row at=0"
         }

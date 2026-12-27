@@ -113,7 +113,7 @@ endef
 GAME_SIZE := 524288
 GAME := $(BUILD)/hirahira-game
 game: $(ASSETS)
-	$(call RUST_ROM,game,,start game sound,0xD000,splash menu)
+	$(call RUST_ROM,game,,start game sound,0xD000,splash menu screen.Screen.open)
 	cat $(BUILD)/assets/data.bin >> $(GAME).rom
 	@size=$$(($$(wc -c < $(GAME).rom) + 16384)); if [ $$size -gt $(GAME_SIZE) ]; then echo "the ROM is $$size bytes, over $(GAME_SIZE)" >&2; exit 1; fi; \
 	  head -c $$(($(GAME_SIZE) - size)) /dev/zero | LC_ALL=C tr '\0' '\377' >> $(GAME).rom
@@ -126,19 +126,22 @@ play: game
 REFERENCE := score 1840, pairs 455, seasons 20, field 000000000000000000000000000000000000000000000000004000002000304000203130
 # The same with the rules people play by (hirahira_core, the test of the endless game).
 GARDEN := score 6440, pairs 435, seasons 1, field 000000000000000000000000000000000000000000000000000000040000030000242377
+# That of 27 December 2026 with the same buttons: the field fills after 24 pairs.
+TODAY := score 40, pairs 24
 game-check: game
 	@mkdir -p $(BUILD)/shots && rm -f $(BUILD)/game-*.txt $(BUILD)/shots/game-*.png
 	@$(SILENT) GAME=reference $(OPENMSX) -machine $(MACHINE) -carta $(GAME).rom -romtype ASCII16 -script tools/game.tcl & \
 	$(SILENT) GAME=garden $(OPENMSX) -machine $(MACHINE) -carta $(GAME).rom -romtype ASCII16 -script tools/game.tcl & \
 	$(SILENT) GAME=keys $(OPENMSX) -machine $(MACHINE) -carta $(GAME).rom -romtype ASCII16 -script tools/game.tcl & \
-	$(SILENT) GAME=menu $(OPENMSX) -machine $(MACHINE) -carta $(GAME).rom -romtype ASCII16 -script tools/game.tcl & wait
-	@cat $(BUILD)/game-reference.txt $(BUILD)/game-garden.txt $(BUILD)/game-keys.txt $(BUILD)/game-menu.txt
+	for run in menu today; do $(SILENT) GAME=$$run $(OPENMSX) -machine $(MACHINE) -carta $(GAME).rom -romtype ASCII16 -script tools/game.tcl & done; wait
+	@cat $(BUILD)/game-reference.txt $(BUILD)/game-garden.txt $(BUILD)/game-keys.txt $(BUILD)/game-menu.txt $(BUILD)/game-today.txt
 	@grep -q "^$(REFERENCE)$$" $(BUILD)/game-reference.txt
 	@grep -q "^$(GARDEN)$$" $(BUILD)/game-garden.txt
 	@for run in reference garden keys; do for line in "cells wrong on the screen: 0; VRAM accesses too fast: 0" \
 		"sprites changed inside the picture: 0" "lists of sprites without their end: 0"; do grep -qx "$$line" $(BUILD)/game-$$run.txt || \
 		{ echo "game-$$run.txt has not: $$line" >&2; exit 1; }; done; done
-	@grep -q "^menu on .*: 0 steps wrong; VRAM accesses too fast: 0$$" $(BUILD)/game-menu.txt
+	@for run in menu today; do grep -q "^$$run on .*: 0 steps wrong; VRAM accesses too fast: 0$$" $(BUILD)/game-$$run.txt || exit 1; done
+	@grep -qx "$(TODAY)" $(BUILD)/game-today.txt
 
 keys-check: game
 	@$(SILENT) $(OPENMSX) -machine $(MACHINE) -carta $(GAME).rom -romtype ASCII16 -script tools/controls.tcl

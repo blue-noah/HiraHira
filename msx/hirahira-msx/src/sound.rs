@@ -133,6 +133,8 @@ struct State {
     opll: Cell<bool>,
     fifty: Cell<bool>,
     muted: Cell<bool>,
+    /// Whether the ambience is off.
+    alone: Cell<bool>,
     /// How many steps of 3 dB softer everything is.
     soft: Cell<u8>,
     /// The count of the frames at the last [`frame`].
@@ -334,6 +336,16 @@ pub fn muted() -> bool {
     state().muted.get()
 }
 
+/// Whether the ambience plays: birds, cicadas, wind, bells.
+pub fn ambience() -> bool {
+    !state().alone.get()
+}
+
+/// Lets the ambience play, or leaves the music alone, from the next phrase on.
+pub fn surround(ambience: bool) {
+    state().alone.set(!ambience);
+}
+
 /// The steps of 3 dB of the pause: a quarter of the volume, as on the desktop.
 const PAUSED: u8 = 4;
 
@@ -463,7 +475,9 @@ fn look_around() {
     if state.first.get() == state.end.get()
         && state.voices[first..].iter().all(|voice| voice.volume.get() == 0)
     {
-        cue(AMBIENCE + (state.random.get() >> 6));
+        if !state.alone.get() {
+            cue(AMBIENCE + (state.random.get() >> 6));
+        }
         wait_ambience();
     }
 }

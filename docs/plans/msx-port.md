@@ -624,6 +624,14 @@ The keys are tables made at compile time from the keymap (`msx/hirahira-msx/src/
 
 Four rows of the keyboard at every tick instead of two, and two more at every frame, cost 0.7 ms a frame when read in a loop. With each row's code apart they cost nothing that can be measured: 10.9 ms a frame, as before.
 
+### 12.5. The settings, today's garden and the tables
+
+The menu has the desktop's rows but Quit: Play, Today, Settings, Scores. The settings are the number of blossoms, the pace, the sound and the ambience. The scores have a table for each number of blossoms and one for today's garden, which left and right turn, and the points are counted from one full field to the next (ADR 0027), as on the desktop. All of it lasts until the MSX is switched off. For today's garden and its date, ADR 0044.
+
+- **The texts** no longer fit in the 38 rows that are free under the screen. They are in three sheets, and one at a time is in the VRAM: the menu's, with the words of a game, stays there; that of the settings and the scores and that of the day are loaded when their pages open. The ROM's 512 KB are now full, but for 4 KB of drawings and 1 KB in the far bank.
+- **The code.** All of it is in the far bank, with the opening of the screen, which runs once: 35.4 KB of code in sight, 1.4 KB free, less than before.
+- **A bug that the check found:** the time that the player waits makes the seed of the endless games, and it changed the day's too, after it was made.
+
 ## 13. Risks
 
 | Risk | Note |

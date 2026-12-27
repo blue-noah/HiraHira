@@ -91,6 +91,8 @@ set ::field_wrong {}
 set ::started 0
 # What has been on the screen, in order.
 set ::shown {}
+set ::row -1
+set ::result {}
 set ::state start
 set ::spans(tick) {}
 set ::spans(frame) {}
@@ -105,9 +107,13 @@ debug set_bp [symbol _mark] {} {
         17 { lappend ::shown scores }
         18 { lappend ::shown question }
         19 { lappend ::shown resumed }
+        23 { lappend ::shown settings }
+        24 { lappend ::shown day }
+        25 { lappend ::shown ended }
+        64 - 65 - 66 - 67 { set ::row [expr {[reg A] - 64}] }
         1 { lappend ::shown game; set ::state playing; set ::started [machine_info time] }
         2 {
-            if {$::run ne "keys"} { debug write_block memory [symbol _GAME_SEED] [binary format i 2026] }
+            if {$::run ni {keys today}} { debug write_block memory [symbol _GAME_SEED] [binary format i 2026] }
             # The reference game has the core's default rules, the others the players'.
             if {$::run eq "reference"} { debug write memory [symbol _GAME_RULES] 1 }
         }
@@ -254,7 +260,11 @@ proc finish {} {
 
 # The score, the pairs and the seasons as the game last wrote them.
 proc stored {} { binary scan [debug read_block memory [symbol _GAME_STATE] 12] iu3 values; return $values }
-proc best {} { binary scan [debug read_block memory [symbol _BEST_SCORES] 40] iu10 values; return $values }
+# A table of the best scores: 0 that of today's garden, then those of 2 to 6 blossoms.
+proc best {{table 3}} {
+    binary scan [debug read_block memory [expr {[symbol _BEST_SCORES] + 40 * $table}] 40] iu10 values
+    return $values
+}
 
 proc expect {what is wanted} {
     if {$is ne $wanted} { lappend ::wrong "$what: $is, not $wanted" }
@@ -263,15 +273,16 @@ proc check {what wanted} { expect $what $::shown $wanted }
 proc shot {name} { screenshot -raw build/shots/game-$name.png }
 
 proc conclude {} {
-    set file [open build/game-menu.txt w]
-    puts $file "menu on [machine_info config_name]: [llength $::wrong] steps wrong; VRAM accesses too fast: $::too_fast"
+    set file [open build/game-$::run.txt w]
+    puts $file "$::run on [machine_info config_name]: [llength $::wrong] steps wrong; VRAM accesses too fast: $::too_fast"
     foreach line $::wrong { puts $file "  $line" }
+    if {$::result ne {}} { puts $file $::result }
     close $file
     after realtime 1 exit
 }
 
 # The keys as rows and bits of the matrix.
-array set ::keys {space {8 0x01} up {8 0x20} down {8 0x40} left {8 0x10} esc {7 0x04} return {7 0x80} n {4 0x08}}
+array set ::keys {space {8 0x01} up {8 0x20} down {8 0x40} left {8 0x10} right {8 0x80} esc {7 0x04} return {7 0x80} n {4 0x08}}
 proc hold {key} { keymatrixdown {*}$::keys($key) }
 proc let_go {key} { keymatrixup {*}$::keys($key) }
 
@@ -292,17 +303,32 @@ set ::steps {
     0.3 { check "Return on Yes leaves" {menu game question resumed question menu}; hold down }
     2   { let_go down; hold return }
     0.2 { let_go return }
-    0.3 { check "down stops at the sound, which goes off" {menu game question resumed question menu menu}
-          expect "the sound is off" [volumes] {0 0 0}; shot mute; hold return }
+    0.3 { check "down stops at the scores" {menu game question resumed question menu scores}; hold esc }
+    0.2 { let_go esc }
+    0.3 { hold up }
+    0.1 { let_go up; set ::shown {}; hold return }
     0.2 { let_go return }
-    0.3 { check "and on again" {menu game question resumed question menu menu menu}; set ::shown {}; hold up }
-    0.1 { let_go up; hold return }
+    0.4 { check "Settings" {settings}; hold right }
+    0.1 { let_go right }
+    0.3 { shot settings-more; hold left }
+    0.1 { let_go left }
+    0.3 { hold down }
+    0.1 { let_go down }
+    0.2 { hold down }
+    0.1 { let_go down; hold return }
     0.2 { let_go return }
-    0.3 { check "Scores" {scores}
+    0.3 { expect "the row of the sound" $::row 2; expect "the sound is off" [volumes] {0 0 0}; shot settings; hold return }
+    0.2 { let_go return }
+    0.2 { hold esc }
+    0.2 { let_go esc }
+    0.3 { check "back from the settings" {settings menu}; set ::shown {}; hold down }
+    0.1 { let_go down; hold return }
+    0.2 { let_go return }
+    0.4 { check "Scores" {scores}
           expect "a game without points is not kept" [best] {0 0 0 0 0 0 0 0 0 0}; shot scores-none; hold esc }
     0.2 { let_go esc }
     0.3 { check "back to the menu" {scores menu}; hold up }
-    0.1 { let_go up; set ::shown {}; hold space }
+    1.2 { let_go up; set ::shown {}; hold space }
     0.1 { let_go space }
     0.3 { check "Play again" {game}; set ::random 1 }
     score { set ::random 0; hold esc }
@@ -319,10 +345,41 @@ set ::steps {
     0.3 { hold space }
     0.1 { let_go space }
     0.3 { check "Yes leaves" {game question resumed question menu}; hold down }
-    0.1 { let_go down; hold space }
+    1.2 { let_go down; hold space }
     0.1 { let_go space }
     0.5 { check "Scores" {game question resumed question menu scores}
           expect "the score is kept" [best] [list $::left 0 0 0 0 0 0 0 0 0]; shot scores; conclude }
+}
+# The steps of today's garden: with a clock that nobody has set, then with that of the day whose garden the core's
+# tests play with the same buttons.
+set ::today {
+    0   { set_clock 84 1 1; hold down }
+    0.1 { let_go down; hold space }
+    0.1 { let_go space }
+    0.4 { check "Today" {menu day}; expect "a date to set" $::row 0; shot today-unset; hold esc }
+    0.2 { let_go esc }
+    0.3 { check "Esc goes back" {menu day menu}; set_clock 126 12 27; hold space }
+    0.1 { let_go space }
+    0.4 { check "Today again" {menu day menu day}; expect "ready to play" $::row 3; shot today; hold space }
+    0.1 { let_go space }
+    8   { check "it plays" {menu day menu day game}; shot today-game }
+    over { check "it ends by itself, and its table shows" {menu day menu day game ended scores}
+          set ::result "score [lindex [best 0] 0], pairs [lindex [stored] 1]"
+          expect "one score" [lrange [best 0] 1 end] {0 0 0 0 0 0 0 0 0}
+          expect "none among the others" [best] {0 0 0 0 0 0 0 0 0 0}; shot today-scores; conclude }
+}
+# The RP5C01's block 0: the year from 1980 too.
+proc set_clock {year month day} {
+    set year [expr {$year >= 80 ? $year - 80 : $year}]
+    set mode 8
+    debug write ioports 0xB4 13
+    debug write ioports 0xB5 $mode
+    foreach {register value} [list 7 $day 9 $month 11 $year] {
+        debug write ioports 0xB4 $register
+        debug write ioports 0xB5 [expr {$value % 10}]
+        debug write ioports 0xB4 [expr {$register + 1}]
+        debug write ioports 0xB5 [expr {$value / 10}]
+    }
 }
 # (Not "step": openMSX has one, in the script that also has peek.)
 # Does the first of the steps when its time comes, then waits for the next.
@@ -333,16 +390,21 @@ proc menu_step {} {
         after time 0.5 menu_step
         return
     }
+    if {$wait eq "over" && "scores" ni $::shown && $::state ne "PANIC"} {
+        set ::steps [linsert $::steps 0 $wait $what]
+        after time 0.5 menu_step
+        return
+    }
     eval $what
     if {[llength $::steps]} {
         set next [lindex $::steps 0]
-        after time [expr {$next eq "score" ? 0.5 : $next}] menu_step
+        after time [expr {$next in {score over} ? 0.5 : $next}] menu_step
     }
 }
 
 # What the run does from the menu on.
 proc begin {} {
-    if {$::run eq "menu"} { menu_step; return }
+    if {$::run in {menu today}} { menu_step; return }
     hold space
     after time 0.2 { let_go space }
     if {$::run eq "keys"} {
@@ -356,6 +418,14 @@ proc begin {} {
 if {$run eq "keys"} {
     set throttle on
     after time 60 { set ::state "too slow"; finish }
+} elseif {$run eq "today"} {
+    set ::steps $::today
+    set ::wrong {}
+    set ::random 1
+    set throttle on
+    set speed 1000
+    debug set_bp [symbol _pressed] {} { reg A [next_buttons] }
+    after time 1200 { lappend ::wrong "too slow at $::shown"; conclude }
 } elseif {$run eq "menu"} {
     set ::wrong {}
     set ::random 0

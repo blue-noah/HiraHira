@@ -143,8 +143,10 @@ pub struct Assets {
     pub start: Stamp,
     /// The sprites of mode 3.
     pub sprites: Sprites,
-    /// The texts of the menu.
+    /// The texts of the menu, and those of its lists.
     pub menu: menu::Menu,
+    pub lists: menu::Menu,
+    pub day: menu::Menu,
     /// The colours the palette is chosen for: the painting's, and the blossoms'
     /// [`BLOSSOM_WEIGHT`] times.
     pub colours: Vec<Lab>,
@@ -216,6 +218,8 @@ pub fn assets(painting: &image::RgbImage, cells: &image::RgbaImage, season: Seas
         sheet: page,
         sprites: sprites::sprites(&blossoms, &frames, &blooms, [&frost, &rare], backing),
         menu: menu::menu(),
+        lists: menu::lists(),
+        day: menu::day(),
         reference: screen,
         cells: blossoms,
         palette,
@@ -359,7 +363,7 @@ fn to_paper(colours: &[Rgb5]) -> Vec<u8> {
 
 /// The data for the ROM: for each season its painting and its sheet, four banks; then the
 /// palettes, the menu's texts, the sounds and the living colours; then, from a new bank, the sprites' patterns, a bank a
-/// season, and what shows while the game loads.
+/// season, what shows while the game loads, and the texts of the lists.
 #[must_use]
 pub fn banks(seasons: &[Assets]) -> Vec<u8> {
     let mut data = Vec::new();
@@ -383,6 +387,7 @@ pub fn banks(seasons: &[Assets]) -> Vec<u8> {
     data.extend(splash.picture);
     data.extend(to_paper(&splash.palette));
     data.extend(splash.path);
+    data.extend(seasons.iter().take(1).flat_map(|assets| assets.lists.sheet.iter().chain(&assets.day.sheet)));
     data.resize(data.len().div_ceil(BANK) * BANK, 0xFF);
     data
 }
@@ -393,11 +398,10 @@ pub fn banks(seasons: &[Assets]) -> Vec<u8> {
 pub fn keys() -> String {
     let mut text = String::new();
     for action in Action::ALL {
-        for key in ways(Platform::Msx, action).iter().flat_map(|way| way.iter().enumerate()) {
-            let (place, name) = (key.0, key.1.code());
-            if let Some((row, bit)) = key.1.msx() {
-                let _ = writeln!(text, "{:?} {action:?} {place} {name} {row} {bit}", action.scope());
-            }
+        let keys = ways(Platform::Msx, action).iter().flat_map(|way| way.iter().enumerate());
+        for (place, name, (row, bit)) in keys.filter_map(|(place, key)| Some((place, key.code(), key.msx()?)))
+        {
+            let _ = writeln!(text, "{:?} {action:?} {place} {name} {row} {bit}", action.scope());
         }
     }
     text
@@ -422,6 +426,7 @@ pub fn constants(seasons: &[Assets]) -> String {
     let living = sounds + sounds::sounds().len();
     let sprites = (living + count * living::TAPE).div_ceil(BANK) * BANK;
     let splash = sprites + count * BANK;
+    let lists = splash + WIDTH * HEIGHT + fades + splash::PATH;
     for (name, offset, length) in [
         ("PAGES", 0, 256),
         ("FADES", count * page, FADE_BYTES),
@@ -432,6 +437,8 @@ pub fn constants(seasons: &[Assets]) -> String {
         ("SPLASH", splash, WIDTH * HEIGHT),
         ("SPLASH_FADES", splash + WIDTH * HEIGHT, fades),
         ("SPLASH_PATH", splash + WIDTH * HEIGHT + fades, splash::PATH),
+        ("LISTS", lists, assets.lists.sheet.len()),
+        ("DAYS", lists + assets.lists.sheet.len(), assets.day.sheet.len()),
     ] {
         let (bank, address) = place(offset);
         let bank = bank - 1 + GAME_BANK;
@@ -490,7 +497,7 @@ pub fn constants(seasons: &[Assets]) -> String {
         let _ = writeln!(text, "    Text {{ x: {x}, y: {y}, width: {width}, height: {height} }},");
     }
     text.push_str("];\n");
-    text.push_str(&menu::constants(&assets.menu));
+    text.push_str(&menu::constants(&[&assets.menu, &assets.lists, &assets.day]));
     text
 }
 

@@ -6,8 +6,10 @@
 //! of the ensō is a copy. The storm is worked out here: its petals turn around the middle and come
 //! nearer as they go out.
 
+use core::mem::MaybeUninit;
+
 use crate::controls::{self, BACK, CHOOSE};
-use crate::screen::assets;
+use crate::screen::{Screen, assets};
 use crate::seasons::{STEP_FRAMES, Seasons};
 use crate::sprites::{BELOW, Petal, Sprite, chance, glide};
 use crate::vdp::{self, Copy, END, Part};
@@ -59,10 +61,18 @@ static mut SPLASH: Splash = Splash {
     random: 0,
 };
 
+/// The storm, then the garden in spring, with the game's screen on it: `screen` is written. In the far bank
+/// ([`crate::far`]).
+pub extern "C" fn open(screen: &mut MaybeUninit<Screen>) {
+    let mut seasons = Seasons::new();
+    play(&mut seasons);
+    screen.write(Screen::open(seasons));
+}
+
 /// Shows the storm while the sprites, the menu's texts and the first season go into the VRAM: when it
-/// ends, all is of the paper's colour. In the far bank ([`crate::far`]).
+/// ends, all is of the paper's colour.
 #[optimize(size)]
-pub extern "C" fn play(seasons: &mut Seasons) {
+fn play(seasons: &mut Seasons) {
     // SAFETY: the only reference, in a function that is called once.
     let splash = unsafe { &mut *core::ptr::addr_of_mut!(SPLASH) };
     // What shows from the first frame: the petals, the paper and the texts.

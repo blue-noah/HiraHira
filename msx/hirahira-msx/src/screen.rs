@@ -151,8 +151,12 @@ pub struct Screen {
     swept: u8,
     /// The blossoms of [`NEXT`] drawn already.
     next: usize,
-    /// The score on the ema.
+    /// The points on the ema: those of the game but for those before the last full field.
     score: u32,
+    pub since: u32,
+    /// The pairs left of today's garden on the ema, none in an endless game, and those to show.
+    left: u8,
+    pairs: u8,
     /// The last frame drew nothing, to be on time.
     skipped: bool,
 }
@@ -185,7 +189,13 @@ const fn centred(width: u16) -> u16 {
     EMA_X + (EMA_WIDTH - width) / 2
 }
 
-fn draw_title() {
+/// The ema's first line: the name of the game or, in today's garden, the room for the pairs left.
+fn draw_title(today: bool) {
+    clean((EMA_X + 2, EMA_Y + 8), (EMA_WIDTH - 4, DIGIT_HEIGHT));
+    if today {
+        write_text(assets::LEFT_TODAY, EMA_X + 8, EMA_Y + 8);
+        return;
+    }
     let title = (assets::TITLE_WIDTH, assets::TITLE_HEIGHT);
     stamp((0, assets::TITLE_ROW), (centred(title.0), EMA_Y + 8), title);
 }
@@ -213,6 +223,8 @@ pub fn mark(x: u8, y: u8) {
 
 impl Screen {
     /// The garden in spring comes out of the paper: all is in the VRAM, and the screen of the paper's colour.
+    /// Called only by [`crate::splash`], and in the far bank too (`msx/Makefile`).
+    #[inline(never)]
     pub fn open(mut seasons: Seasons) -> Self {
         seasons.turn();
         let mut screen = Self {
@@ -224,9 +236,12 @@ impl Screen {
             swept: 0,
             next: 0,
             score: u32::MAX,
+            since: 0,
+            left: 0,
+            pairs: 0,
             skipped: false,
         };
-        draw_title();
+        draw_title(false);
         title();
         screen.seasons.reveal();
         screen
@@ -241,6 +256,12 @@ impl Screen {
         self.meeting = None;
         self.next = 0;
         self.score = u32::MAX;
+        self.since = 0;
+        self.pairs = game.rules().pairs as u8;
+        self.left = 0;
+        if self.pairs != 0 {
+            draw_title(true);
+        }
     }
 
     /// The game again, after [`clear_field`].
@@ -251,10 +272,15 @@ impl Screen {
 
     /// After a game the garden is in spring again.
     pub fn leave(&mut self) {
-        if self.seasons.restart() {
+        let other = self.seasons.restart();
+        if other {
             self.seasons.hide();
-            draw_title();
+        }
+        if other || self.pairs != 0 {
+            draw_title(false);
             title();
+        }
+        if other {
             self.seasons.reveal();
         }
     }
@@ -320,7 +346,7 @@ impl Screen {
             UNDRAWN = self.due != Due::Nothing
                 || !self.field.done()
                 || self.next < NEXT.len()
-                || self.score != game.score()
+                || self.score != self.points(game)
                 || self.sprites.any_falling()
                 || self.sprites.any_birth();
         }
@@ -340,10 +366,11 @@ impl Screen {
         self.sprites.clear(season);
         self.sprites.show();
         self.field.redraw();
-        draw_title();
+        draw_title(self.pairs != 0);
         self.score = u32::MAX;
+        self.left = 0;
         self.next = 0;
-        while self.score != game.score() {
+        while self.score != self.points(game) || self.left != self.pairs_left(game) {
             self.draw_ema(game);
         }
         self.seasons.reveal();
@@ -479,6 +506,16 @@ impl Screen {
         }
     }
 
+    /// The points since the last full field.
+    fn points(&self, game: &Game) -> u32 {
+        game.score() - self.since
+    }
+
+    /// The pairs left of today's garden.
+    fn pairs_left(&self, game: &Game) -> u8 {
+        self.pairs.saturating_sub(game.pieces() as u8)
+    }
+
     /// Draws the next thing on the ema that is not up to date; if all is, it moves the light
     /// over the painting or prepares the next season.
     fn draw_ema(&mut self, game: &Game) {
@@ -490,11 +527,17 @@ impl Screen {
             clean(place, (CELL, CELL));
             draw_tile(1 + first + blossom.index(), place);
             self.next += 1;
-        } else if self.score != game.score() {
-            self.score = game.score();
+        } else if self.score != self.points(game) {
+            self.score = self.points(game);
             let widest = DIGITS as u16 * DIGIT_WIDTH;
             clean((centred(widest), SCORE_Y), (widest, DIGIT_HEIGHT));
             write_number(self.score, dark_digits(), EMA_X + EMA_WIDTH / 2, SCORE_Y);
+        } else if self.left != self.pairs_left(game) {
+            self.left = self.pairs_left(game);
+            let wide = 3 * DIGIT_WIDTH;
+            let x = EMA_X + EMA_WIDTH - 8 - wide;
+            clean((x, EMA_Y + 8), (wide, DIGIT_HEIGHT));
+            write_number(u32::from(self.left), dark_digits(), x + wide / 2, EMA_Y + 8);
         } else {
             self.seasons.rest(!self.sprites.any_petals());
         }

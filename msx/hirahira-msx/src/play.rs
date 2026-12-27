@@ -7,11 +7,10 @@
 use core::mem::MaybeUninit;
 use core::ptr::addr_of_mut;
 
-use hirahira_core::{Event, Game, Pace, Rules};
+use hirahira_core::{Event, Game, Phase, Progress, Rules};
 
 use crate::menu::{self, Menu};
 use crate::screen::{Changes, Screen, assets};
-use crate::seasons::Seasons;
 use crate::{controls, far, marks, note, sound, splash, vdp};
 
 unsafe extern "C" {
@@ -65,27 +64,25 @@ pub fn run() -> ! {
     vdp::serve_frames();
     vdp::screen(fifty, assets::BORDER as u8);
     sound::start(fifty);
-    let mut seasons = Seasons::new();
-    far(splash::play, &mut seasons);
     // SAFETY: the only reference, in a function that is called once and does not end.
-    let screen = unsafe { (*addr_of_mut!(SCREEN)).write(Screen::open(seasons)) };
+    let screen = unsafe { &mut *addr_of_mut!(SCREEN) };
+    far(splash::open, screen);
+    // SAFETY: `splash::open` has written it.
+    let screen = unsafe { screen.assume_init_mut() };
     let mut menu = Menu::new();
     loop {
         far(menu::open, &mut menu);
-        let mut score = play(screen, &mut menu, fifty);
-        far(menu::keep, &mut score);
+        play(screen, &mut menu, fifty);
     }
 }
 
-/// Plays a game until the player leaves it, and gives its score. It has no other end: a season that
-/// is over starts another.
-fn play(screen: &mut Screen, menu: &mut Menu, fifty: bool) -> u32 {
+/// Plays the game of the menu and keeps its points: in an endless game those from a full field to the next
+/// (ADR 0027), until the player leaves it. Today's garden ends by itself, and only then it counts.
+fn play(screen: &mut Screen, menu: &mut Menu, fifty: bool) {
     let seed = announce(menu.seed);
     // SAFETY: only openMSX writes it, while `announce` waits for it.
     let reference = unsafe { addr_of_mut!(GAME_RULES).read_volatile() } != 0;
-    // Made at compile time: the function would take half a KB.
-    const ENDLESS: Rules = Rules::endless(4, Pace::Steady);
-    let rules = if reference { Rules::default() } else { ENDLESS };
+    let rules = if reference { Rules::REFERENCE } else { menu.rules };
     let game = Game::new(rules, seed).expect("the rules are valid");
     // SAFETY: the only reference: the one of the game before went with its call.
     let game = unsafe { (*addr_of_mut!(GAME)).write(game) };
@@ -100,6 +97,9 @@ fn play(screen: &mut Screen, menu: &mut Menu, fifty: bool) -> u32 {
     // At 50 Hz a frame is six fifths of a tick.
     let mut fifths = 0;
     let mut changes = Changes::default();
+    let today = game.rules().pairs != 0;
+    // The gust has begun to sweep a full field: the points until then are in the menu.
+    let (mut swept, mut season) = (false, false);
     loop {
         next_frame(seen);
         let orders = controls::orders();
@@ -109,8 +109,12 @@ fn play(screen: &mut Screen, menu: &mut Menu, fifty: bool) -> u32 {
         if orders & !controls::SOUND != 0 {
             far(if orders & controls::PAUSE != 0 { menu::pause } else { menu::ask }, menu);
             if menu.leaves {
+                if !today {
+                    menu.score = game.score() - screen.since;
+                    far(menu::keep, menu);
+                }
                 screen.leave();
-                return game.score();
+                return;
             }
             screen.resume();
             note(marks::RESUMED);
@@ -145,12 +149,43 @@ fn play(screen: &mut Screen, menu: &mut Menu, fifty: bool) -> u32 {
                 quiet = false;
                 note(marks::SOUND);
                 sound::hear(events);
-                if events.contains(Event::SeasonChanged) {
+                // Not `Events::contains`, which compares whole events: 1 KB of code.
+                for event in events.iter() {
+                    match event {
+                        Event::SeasonChanged => season = true,
+                        Event::SeasonOver => swept = true,
+                        _ => {}
+                    }
+                }
+                if season {
+                    season = false;
                     sound::change_season(game.seasons_passed() as u8 & 3);
+                }
+                if swept && matches!(game.phase(), Phase::Sweeping) {
+                    menu.score = game.score();
                 }
                 note(marks::SOUNDED);
             }
             changes.look(game);
+            // Today's garden ends with its gust, as on the desktop: no season follows.
+            if !swept {
+                continue;
+            }
+            let Progress { elapsed, total } = game.progress();
+            if !matches!(game.phase(), Phase::Sweeping) {
+                // The points of the next field count from here.
+                swept = false;
+                let score = menu.score;
+                menu.score = score - screen.since;
+                screen.since = score;
+                far(menu::keep, menu);
+            } else if today && elapsed + 1 >= total {
+                note(marks::ENDED);
+                far(menu::keep, menu);
+                screen.leave();
+                far(menu::results, menu);
+                return;
+            }
         }
         screen.draw(game, &changes, frames > 1);
         screen.show_sprites();
