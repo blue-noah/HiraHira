@@ -586,6 +586,33 @@ Chosen on 23 December 2026 over the washi paper, whose light tones were near tho
 - **The scores.** The ten best of the session, in RAM; a game without points is not kept. A game ends only when the player leaves it, since a season that is over starts another. Saving them to SRAM needs another mapper and is a later step.
 - **The keys.** Up and down, the space bar or Return, Esc; on the joystick in port 1 the first button chooses and the second goes back. An arrow held moves again after 24 frames, then every 10, and stops at the ends; the other keys count once, and a game starts when they are let go.
 
+### 12.2. The growing garden and the rare blossom
+
+27 December 2026, issue #172: the rules of ADR 0041 and 0042, as on the desktop.
+
+- **The rules** are `Rules::endless` of the core, with four kinds at the steady pace. `make -C msx game-check` plays two games of 20 000 ticks: the reference game on `Rules::default`, and one with these rules, whose score, pairs, season and field are those of the core's own test on the Mac.
+- **The plants** are six sprites on the lower rod of the scroll, the season's blossoms on 6 to 10 dots: a faint bud, half open, open. They catch up with the garden frame after frame; a plant changes size four times.
+- **The rare blossom** is drawn dot by dot by the converter (`crates/hirahira_assets/src/msx/rare.rs`): the desktop's eight petals of four colours, reduced to 16 dots, become grey. Its tile and its pollen's take the two that were left; its four colours take the place, in the last sprite set, of the pinks that only the proof used, and its whites are the frost's. The painting keeps its 139 colours.
+- **Its birth.** `Game::meeting` says from the start of the gust where it will be, so that what falls above rests on it. When the gust ends it opens from a bud in nine steps, also while it falls, as a sprite of its own, and lets go of three grains of pollen; then it is drawn in its cell. The two bells and the climbing koto are the desktop's; the koto starts when the chord of the group ends, because the PSG plays one phrase at a time.
+- **The sprites that do not move** (the plants, and the petals when none flies) are no longer sent at every frame, but once to each of the V9968's two tables when they change.
+- **The cost,** in the reference game at 60 Hz, which has no garden: a frame takes 10.9 ms on average instead of 10.6, and 6.2% are over 1/60 s instead of 4.9%. With the garden 10.8 ms and 9.4%: chains and petals are more frequent in it. The code is 36.3 KB of the 36.8 there is room for.
+
+### 12.3. The timeline
+
+`make -C msx timeline` prints when each phase of the start and of a game comes, what it takes of the memory, and the frames skipped, a line each: `HH <milliseconds from the power on> <phase> [key=value ...]`, as the other versions do. On the MSX the ROM has no log: at each phase it calls `mark`, a routine that only returns, and openMSX's script (`msx/tools/timeline.tcl`) stops there and looks at the clock and the memory of the emulated machine. So what is measured is the published ROM, and the telemetry costs it a call a phase.
+
+On 27 December 2026, at 60 Hz with C-BIOS, whose start takes the first 3.8 s:
+
+| Milliseconds | Phase |
+| --- | --- |
+| 3794 | the ROM's first code: 512 KB, of which 36.3 of code, 4.4 of far code and 448 of drawings and sounds |
+| 4309 | the loader's picture, 70 KB later |
+| 4340 | the first note |
+| 9909 | spring is in the VRAM, and the loader ends |
+| 10225 | the menu |
+
+The change of season takes 0.54 s. In the first 6000 ticks of the reference game 40 frames out of 5945 are skipped, 0.7%: a frame that takes more than 1/60 s is nearly always made up for by the next. The code in RAM and the variables take 7.4 KB, the stack leaves 2.1 KB that it never touches, and of the 256 KB of the VRAM half a KB is free.
+
 ## 13. Risks
 
 | Risk | Note |

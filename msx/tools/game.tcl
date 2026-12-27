@@ -4,7 +4,9 @@
 # - reference: the core's reference game through the ROM's own controls, after "Play" in the menu
 #   with the space bar. The script gives the ROM the seed and, at every tick, the buttons (amiga/rust-core); after the last tick the score, the
 #   pairs, the seasons and the field must be the Mac's, and every cell on the screen be drawn right;
-# - captures: the same game up to the fourth season, for the site's pictures (scripts/msx-site-images.sh):
+# - garden: the same with the rules people play by, the garden and the rare blossoms
+#   (hirahira_core, game/tests.rs);
+# - captures: the same game as this up to the fourth season, for the site's pictures (scripts/msx-site-images.sh):
 #   build/shots/game-<season>.png, 0 to 3 from spring, each with the most blossoms its field had;
 # - keys: a person's start, with the keys of openMSX's keyboard: the pair must move;
 # - menu: a game, the question answered "No" and then "Yes", the sound off and on, the scores and
@@ -68,7 +70,7 @@ debug set_watchpoint write_mem [symbol _HIDDEN_TABLE] {} {
 set ::endless 0
 set ::given {}
 debug set_bp [symbol _sprites_out] {} {
-    set ::given [list [expr {([peek [symbol _HIDDEN_TABLE]] & 0x3F) << 8 | 0xC000}] [expr {[reg DE] / 8}]]
+    set ::given [list [expr {([peek [symbol _HIDDEN_TABLE]] & 0x3F) << 8 | 0xC000}] [expr {([peek [symbol _SPRITES_AT]] + [reg DE]) / 8}]]
 }
 proc look_at_end {} {
     if {$::given eq {}} return
@@ -104,7 +106,11 @@ debug set_bp [symbol _mark] {} {
         18 { lappend ::shown question }
         19 { lappend ::shown resumed }
         1 { lappend ::shown game; set ::state playing; set ::started [machine_info time] }
-        2 { if {$::run ne "keys"} { debug write_block memory [symbol _GAME_SEED] [binary format i 2026] } }
+        2 {
+            if {$::run ne "keys"} { debug write_block memory [symbol _GAME_SEED] [binary format i 2026] }
+            # The reference game has the core's default rules, the others the players'.
+            if {$::run eq "reference"} { debug write memory [symbol _GAME_RULES] 1 }
+        }
         3 { set ::tick [machine_info time] }
         4 {
             incr ::ticks
@@ -117,7 +123,7 @@ debug set_bp [symbol _mark] {} {
             set idle [expr {!([debug read "$::vdp status regs" 2] & 1)}]
             # Now and then, and after every change of season, the first time all is drawn
             # and the command engine rests.
-            if {$::run eq "reference" && $::state eq "playing" && $idle && ![peek [symbol _UNDRAWN]]} {
+            if {$::run in {reference garden} && $::state eq "playing" && $idle && ![peek [symbol _UNDRAWN]]} {
                 set season [long [expr {[symbol _GAME_STATE] + 8}]]
                 if {$season != $::season_seen || $::ticks >= 500 * $::looks} {
                     set ::season_seen $season
@@ -132,7 +138,8 @@ debug set_bp [symbol _mark] {} {
         6 {
             lappend ::spans(frame) [expr {[machine_info time] - $::frame}]
             lappend ::spans(sound) $::sounds
-            if {$::state eq "playing" && $::run eq "reference" && $::ticks >= 20000
+            if {$::state eq "playing" && $::run in {reference garden}
+                    && $::ticks >= ($::run eq "garden" ? 20100 : 20000)
                     && ![peek [symbol _UNDRAWN]]} {
                 set ::state done
                 # The command engine has a moment to end.
@@ -144,10 +151,10 @@ debug set_bp [symbol _mark] {} {
         238 { set ::state PANIC; after time 0.1 finish }
     }
 }
-if {$run in {reference captures}} {
+if {$run in {reference garden captures}} {
     debug set_bp [symbol _pressed] {} {
         # The game may play a tick more in its last frame: no buttons then.
-        if {$::ticks < 20000} { reg A [next_buttons] } else { reg A 0 }
+        if {$::ticks < 20000 || $::run eq "captures"} { reg A [next_buttons] } else { reg A 0 }
     }
 }
 
@@ -161,7 +168,8 @@ proc cell {x y} {
     return $list
 }
 
-# What the field's cells show, from the top row: 0 nothing, 1 to 6 a blossom, 7 the frosted bud.
+# What the field's cells show, from the top row: 0 nothing, 1 to 6 a blossom, 7 the frosted bud, 14 the
+# rare blossom: the result has it as e.
 proc field {} {
     # The ROM has them from the bottom row.
     binary scan [debug read_block memory [symbol _SHOWN] 72] cu* shown
@@ -231,7 +239,7 @@ proc finish {} {
     set file [open build/game-$::run.txt w]
     set state [symbol _GAME_STATE]
     puts $file "$::run on [machine_info config_name]: $::state, $::ticks ticks in [format %.1f [expr {[machine_info time] - $::started}]] s"
-    puts $file "score [long $state], pairs [long [expr {$state + 4}]], seasons [long [expr {$state + 8}]], field [join [field] {}]"
+    puts $file "score [long $state], pairs [long [expr {$state + 4}]], seasons [long [expr {$state + 8}]], field [join [lmap tile [field] {format %x $tile}] {}]"
     puts $file "cells wrong on the screen: [expr {$::cells_wrong + [wrong_cells]}]; VRAM accesses too fast: $::too_fast"
     puts $file "sprites changed inside the picture: $::torn"
     puts $file "lists of sprites without their end: $::endless"

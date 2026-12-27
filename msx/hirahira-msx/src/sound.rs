@@ -39,7 +39,7 @@ unsafe extern "C" {
 /// never across two banks.
 const CHUNK: usize = 32;
 /// The bytes of a tune in whole chunks.
-const TUNE_BYTES: usize = 1024;
+const TUNE_BYTES: usize = 1088;
 /// A beat without a note of the melody.
 const REST: u8 = 0xFF;
 /// The first of a season's cues for each event, and the last link of a chain with its own.
@@ -50,8 +50,10 @@ const BEGIN: u8 = 3;
 const LAST_LINK: u8 = 8;
 const SHIFT: u8 = 12;
 const GUST: u8 = 13;
+const RARE_BORN: u8 = 14;
+const RARE_GATHERED: u8 = 15;
 /// The first of the four phrases of the ambience, and the ticks between two looks at it.
-const AMBIENCE: u8 = 14;
+const AMBIENCE: u8 = 16;
 const LOOK: u8 = 16;
 /// In a note's volume: with noise, and without its tone.
 const HISS: u8 = 0x40;
@@ -107,10 +109,10 @@ struct Tune {
     pad_psg: Envelope,
     chords: [[Pitch; 3]; 4],
     degrees: [Pitch; 14],
-    cues: [u8; 19],
+    cues: [u8; 21],
     wait: [u8; 2],
-    notes: [Note; 126],
-    rest: [u8; 6],
+    notes: [Note; 132],
+    rest: [u8; 26],
 }
 
 const _: () = assert!(size_of::<Tune>() == TUNE_BYTES && align_of::<Tune>() == 1);
@@ -163,6 +165,8 @@ struct State {
     first: Cell<u8>,
     end: Cell<u8>,
     delay: Cell<u8>,
+    /// After the cue, the koto of a rare blossom that has been gathered.
+    gathered: Cell<bool>,
 }
 
 /// What only the game's loop uses: the interrupt is the BIOS's.
@@ -346,6 +350,9 @@ pub fn hear(events: &Events) {
             Event::PairLocked => cue(LAND),
             Event::FrostDropped { .. } => cue(FROST),
             Event::SeasonOver => cue(GUST),
+            Event::RareBorn => cue(RARE_BORN),
+            // It climbs over the chord of the group: a phrase at a time.
+            Event::RareGathered { .. } => state().gathered.set(true),
             Event::Cleared { chain, .. } => cue(BEGIN + chain.clamp(1, LAST_LINK)),
             _ => {}
         }
@@ -479,6 +486,8 @@ fn go_on() {
     if note + 1 != state.end.get() {
         // At least a tick between two notes.
         state.delay.set(tune().notes[usize::from(note + 1)].delay - 1);
+    } else if state.gathered.replace(false) {
+        cue(RARE_GATHERED);
     }
 }
 

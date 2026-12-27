@@ -1,5 +1,5 @@
 //! What moves, as sprites of mode 3: the pair, the blossoms that fall, the group in bloom and its
-//! petals. A blossom that has come to rest stays a sprite until its cell is drawn ([`crate::field`]).
+//! petals, the rare blossom that opens, and the plants of the garden. A blossom that has come to rest stays a sprite until its cell is drawn ([`crate::field`]).
 //!
 //! **The bloom** has the desktop's times (ADR 0032): the group swells for a moment, then its
 //! blossoms burst one after the other. Each grows and fades, which the V9968 does by itself, drawn on
@@ -7,22 +7,45 @@
 //! gravity makes them fall slowly; they sway and spin, and end small. It is only for the eye: it goes
 //! by frames, and the game knows nothing of it.
 //!
-//! **The list** begins with the petals, always in the same places: every frame only adds their
+//! **The list** begins with what is always in the same places: the plants of the garden and the rare
+//! blossom that opens, then the petals. They stay in the VRAM, in both of the tables that take turns, and
+//! are sent again only when they change. Every frame only adds to the petals their
 //! speeds, and what changes slowly, their speeds, their turn and their end, is looked at every
-//! [`BEAT`] frames, each petal at a frame of its own. Without petals the list is sent without them.
+//! [`BEAT`] frames, each petal at a frame of its own.
 
 use hirahira_core::{COLUMNS, Game, Orientation, Pair, Phase, Progress, VISIBLE_ROWS};
 
 use crate::field::{CORNERS, WIDE};
 use crate::motion::{Motion, OPEN};
-use crate::screen::{CELL, FROST, Tile, assets};
+use crate::screen::{CELL, EMPTY, FROST, RARE, Tile, assets};
 use crate::vdp::{self, END};
 
-/// The sprites of the V9968, without the petals'.
-const MAX: usize = 64 - PETALS;
+/// The sprites of the V9968, without the petals' and the fixed ones.
+/// One less, for the end of the list.
+const MAX: usize = 63 - PETALS - FIXED;
 /// The petals in flight at most. With the six of a row of blossoms they are fewer than the 16
 /// sprites of a line.
 const PETALS: usize = 12;
+
+/// The plants of the garden, one a column, and after them the rare blossom that opens: always in the list.
+const PLANTS: usize = COLUMNS as usize;
+const BIRTH: usize = PLANTS;
+const FIXED: usize = PLANTS + 1;
+/// The growth of a plant, in steps of [`PLANT_STEP`] that change how it looks: 128 in all.
+const PLANT_BITS: u16 = 7;
+const PLANT_STEP: u8 = 32;
+/// The middle of the plants, on the lower rod of the scroll, and the side of one in bud, in pixels: a dot
+/// more every step.
+const PLANT_Y: u8 = (assets::FIELD_Y + 16 * VISIBLE_ROWS as u16 + 4) as u8;
+const PLANT: u8 = 6;
+
+/// The side of a rare blossom that opens, every [`BIRTH_STEP`] ticks: from a bud, and a little more than
+/// open before the end. As long as the desktop's.
+const OPENING: [u8; 9] = [8, 12, 14, 16, 16, 18, 18, 16, 16];
+const BIRTH_STEP: u8 = 3;
+const BIRTH_TICKS: u8 = OPENING.len() as u8 * BIRTH_STEP;
+/// The grains of pollen it lets go when it is born.
+const POLLEN: u8 = 3;
 
 /// The frames in which the group swells, those between two bursts at most, those of all the bursts
 /// at most, and those a blossom takes to burst.
@@ -30,6 +53,8 @@ const CHARGE: u16 = 6;
 const BETWEEN: u16 = 4;
 const CASCADE: u16 = 12;
 const BURST: u16 = 6;
+/// The tables of sprites of the V9968: one shows while the other is written.
+const TABLES: u8 = 2;
 /// The parts of a frame in which the bursts are counted.
 const PARTS: u16 = 16;
 
@@ -91,6 +116,14 @@ pub struct Fall {
     pub tile: Tile,
 }
 
+/// The rare blossom that opens, where the gust left it, while it falls.
+struct Birth {
+    fall: Fall,
+    x: u8,
+    y: u8,
+    ticks: u8,
+}
+
 /// A blossom of the group in bloom, and the corner of its cell.
 #[derive(Clone, Copy)]
 struct Bloom {
@@ -102,12 +135,17 @@ struct Bloom {
 /// The blossoms of the field that are sprites and the petals; the sprites of the frame.
 #[repr(C)]
 pub struct Sprites {
-    /// The frame's: the petals.
+    /// The frame's: the plants and the rare blossom that opens.
+    fixed_list: [Sprite; FIXED],
+    /// Then the petals.
     petal_list: [Sprite; PETALS],
     /// Then, ended by one hidden, the blossoms that fall or have just stopped, and the pair or the
     /// group.
     list: [Sprite; MAX + 1],
     count: usize,
+    /// In how many of the V9968's two tables the fixed sprites, and the petals, are old.
+    old_fixed: u8,
+    old_petals: u8,
     falls: [Fall; MAX],
     falling: usize,
     /// The pair, to look at it only when it changes: the column of its pivot and its orientation, its row,
@@ -135,13 +173,30 @@ pub struct Sprites {
     burst: usize,
     petals: [Petal; PETALS],
     flying: bool,
+    birth: Option<Birth>,
+    /// The growth of all the plants as it shows, and as it will be; the garden of the core, and how much of
+    /// it was grown at the last look.
+    shown: u16,
+    growth: u16,
+    garden: u16,
+    grown: u16,
     random: u16,
 }
 
-/// The set and the tile of a blossom or of the frost.
+/// The set of the frost and of the rare blossom.
+const LAST_SET: u8 = assets::FIRST_SET as u8 + FROST - 1;
+
+/// The set and the tile of a blossom, of the frost or of the rare blossom.
+#[inline(always)]
 const fn look(tile: Tile) -> (u8, u8) {
-    let set = assets::FIRST_SET as u8 + tile - 1;
-    (set, if tile == FROST { assets::FROST_TILE as u8 } else { tile - 1 })
+    // Only the last two are out of the ordinary, and a comparison finds them both.
+    if tile < FROST {
+        (assets::FIRST_SET as u8 + tile - 1, tile - 1)
+    } else if tile == FROST {
+        (LAST_SET, assets::FROST_TILE as u8)
+    } else {
+        (LAST_SET, assets::RARE_TILE as u8)
+    }
 }
 
 /// The pixels gone down towards the next row, `elapsed * CELL / total`, a bit at a time: the compiler's
@@ -201,15 +256,20 @@ fn beat(petal: &mut Petal, sprite: &mut Sprite) {
         sprite[2] = SMALL_PETAL;
         sprite[6] = SMALL_PETAL;
     }
-    sprite[7] = petal.tile + (beat & 3);
+    if petal.tile != assets::POLLEN_TILE as u8 {
+        sprite[7] = petal.tile + (beat & 3);
+    }
 }
 
 impl Sprites {
     pub const fn new() -> Self {
         Self {
+            fixed_list: [[0, BELOW, 0, 0, 0, 0, 0, 0]; FIXED],
             petal_list: [[0, BELOW, 0, 0, 0, 0, 0, 0]; PETALS],
             list: [[END[0], END[1], 0, 0, 0, 0, 0, 0]; MAX + 1],
             count: 0,
+            old_fixed: TABLES,
+            old_petals: TABLES,
             falls: [Fall { rows: 0, column: 0, cell: 0, tile: 0 }; MAX],
             falling: 0,
             pair: None,
@@ -230,19 +290,41 @@ impl Sprites {
             burst: 0,
             petals: [Petal::NONE; PETALS],
             flying: false,
+            birth: None,
+            shown: 0,
+            growth: 0,
+            garden: 0,
+            grown: 0,
             random: 0x2545,
         }
     }
 
-    /// Sends the frame's sprites to the V9968.
-    pub fn show(&self) {
-        // SAFETY: with `repr(C)` the petals' sprites are right before the others.
+    /// Sends to the V9968 the frame's sprites that its hidden table does not have.
+    pub fn show(&mut self) {
+        let mut after = FIXED + PETALS;
+        if self.old_fixed | self.old_petals != 0 {
+            after = if self.old_fixed > 0 { 0 } else { FIXED };
+            // Otherwise the table is the same as the last time.
+            if vdp::sprites_shown() {
+                self.old_fixed = self.old_fixed.saturating_sub(1);
+                self.old_petals = self.old_petals.saturating_sub(1);
+            }
+        }
+        // SAFETY: with `repr(C)` the fixed sprites, the petals' and the others are one after the other.
         let list = unsafe {
-            let (start, petals) =
-                if self.flying { (self.petal_list.as_ptr(), PETALS) } else { (self.list.as_ptr(), 0) };
-            core::slice::from_raw_parts(start.cast::<u8>(), (petals + self.count) * 8 + END.len())
+            let start = self.fixed_list.as_ptr().add(after);
+            core::slice::from_raw_parts(
+                start.cast::<u8>(),
+                (FIXED + PETALS - after + self.count) * 8 + END.len(),
+            )
         };
-        vdp::sprites(list);
+        vdp::sprites(list, after as u8);
+    }
+
+    /// Something else has been written in the V9968's tables.
+    pub const fn forget_tables(&mut self) {
+        self.old_fixed = TABLES;
+        self.old_petals = TABLES;
     }
 
     /// Nothing more moves, and from now on the sprites are those of season `season`.
@@ -253,6 +335,10 @@ impl Sprites {
             self.petal_list[index][1] = BELOW;
         }
         self.flying = false;
+        self.birth = None;
+        self.fixed_list[BIRTH][1] = BELOW;
+        self.plant(self.garden);
+        self.forget_tables();
         self.start_field();
         self.pair = None;
         self.end();
@@ -295,13 +381,103 @@ impl Sprites {
         self.count += 1;
     }
 
-    /// A blossom that falls, or has stopped if it has no rows left.
-    pub fn fall(&mut self, fall: Fall, at: (u8, u8), above: bool) {
-        if self.count < MAX {
+    /// A blossom that falls, or has stopped if it has no rows left: whether there is a sprite for it.
+    pub fn fall(&mut self, fall: Fall, at: (u8, u8), above: bool) -> bool {
+        let room = self.count < MAX;
+        if room {
             self.falls[self.count] = fall;
             self.put(fall.tile, at, above);
             self.falling = self.count;
         }
+        room
+    }
+
+    /// The gust has left a rare blossom at `(x, y)`: it opens from a bud, also while it falls.
+    pub fn bear(&mut self, fall: Fall, (x, y): (u8, u8)) {
+        self.birth = Some(Birth { fall, x, y, ticks: 0 });
+        for _ in 0..POLLEN {
+            self.release(RARE, (x, y));
+        }
+    }
+
+    pub const fn any_birth(&self) -> bool {
+        self.birth.is_some()
+    }
+
+    /// The rare blossom is open and has stopped.
+    pub const fn has_opened(&self) -> bool {
+        matches!(&self.birth, Some(Birth { fall: Fall { rows: 0, .. }, ticks: BIRTH_TICKS.., .. }))
+    }
+
+    /// The rare blossom that was opening is about to be drawn: its sprite goes after that.
+    pub fn end_birth(&mut self) -> Option<Fall> {
+        self.birth.take().map(|birth| birth.fall)
+    }
+
+    /// The rare blossom, `ticks` after the last frame, or its sprite away once it is drawn in its cell.
+    #[inline(never)]
+    fn open(&mut self, ticks: u8) {
+        self.old_fixed = TABLES;
+        let sprite = &mut self.fixed_list[BIRTH];
+        let Some(birth) = &mut self.birth else {
+            sprite[1] = BELOW;
+            return;
+        };
+        let side = OPENING[usize::from(birth.ticks / BIRTH_STEP).min(OPENING.len() - 1)];
+        birth.ticks = birth.ticks.saturating_add(ticks);
+        let slid = if birth.fall.rows > 0 { self.slid } else { 0 };
+        let corner = CELL as u8 / 2 - side / 2;
+        let (y, x) = (birth.y + slid + corner - 1, birth.x + corner);
+        *sprite = [y, 0, side, LAST_SET, x, 0, side, assets::RARE_TILE as u8];
+    }
+
+    /// Bare plants for a `garden` that flowers when it has grown so much, or none if it is zero.
+    pub fn plant(&mut self, garden: u16) {
+        self.garden = garden;
+        (self.shown, self.growth, self.grown) = (0, 0, 0);
+        for plant in 0..PLANTS {
+            self.fixed_list[plant][1] = BELOW;
+            if garden != 0 {
+                self.show_plant(plant as u8);
+            }
+        }
+    }
+
+    /// The garden has grown to `grown`: the plants catch up with it, frame after frame.
+    pub fn grow(&mut self, grown: u16) {
+        if grown != self.grown {
+            self.grown = grown;
+            self.growth = (grown << PLANT_BITS) / self.garden * PLANTS as u16;
+        }
+        let (from, to) = (self.shown, self.growth);
+        if from == to {
+            return;
+        }
+        self.shown = if to > from { from + (to - from) / 16 + 1 } else { from - (from - to) / 16 - 1 };
+        // Those between the two, which are nearly always one.
+        let (first, last) = (from.min(self.shown) >> PLANT_BITS, from.max(self.shown) >> PLANT_BITS);
+        for plant in first..=last.min(PLANTS as u16 - 1) {
+            self.show_plant(plant as u8);
+        }
+        self.old_fixed = TABLES;
+    }
+
+    /// Plant `plant`, from the left: they come into flower one after the other, each from a faint bud.
+    #[inline(never)]
+    fn show_plant(&mut self, plant: u8) {
+        const WHOLE: u16 = 1 << PLANT_BITS;
+        let grown = self.shown.saturating_sub(u16::from(plant) << PLANT_BITS).min(WHOLE) as u8;
+        let step = grown / PLANT_STEP;
+        let side = PLANT + step;
+        // A frame of the pair, and whether a quarter of the background shows.
+        let (tile, clear) = match step {
+            0 | 1 => (frame_tile(plant + 1, step), 1),
+            2 | 3 => (frame_tile(plant + 1, 2), 0),
+            _ => (plant, 0),
+        };
+        let x = assets::FIELD_X as u8 + plant * CELL as u8 + (CELL as u8 - side) / 2;
+        self.fixed_list[usize::from(plant)] =
+            [PLANT_Y - side / 2 - 1, 0, side, clear << 6 | assets::FIRST_SET as u8 + plant, x, 0, side, tile];
     }
 
     /// A blossom of the group in bloom.
@@ -338,6 +514,16 @@ impl Sprites {
                 move_down(&mut self.list[index], CELL as u8 - self.slid);
             }
         }
+        if let Some(Birth { fall, y, .. }) = &mut self.birth
+            && fall.rows > 0
+        {
+            fall.rows -= 1;
+            *y += CELL as u8;
+            if fall.rows == 0 {
+                // It is drawn when it has opened.
+                land(Fall { tile: EMPTY, ..*fall });
+            }
+        }
         self.slid = 0;
     }
 
@@ -371,6 +557,9 @@ impl Sprites {
             }
             Phase::Clearing(_) => self.swell(game.progress().elapsed),
             Phase::Spawning | Phase::Sweeping => {}
+        }
+        if self.birth.is_some() || drawn && self.fixed_list[BIRTH][1] != BELOW {
+            self.open(ticks);
         }
     }
 
@@ -461,12 +650,17 @@ impl Sprites {
         self.rest = if column == beside { lands } else { lands.max(lands_beside) };
         self.pair_x = CORNERS[usize::from(column)].0;
 
-        let count = self.count;
+        let count = self.falling;
+        self.count = count + 2;
         let kinds = pair.kinds();
         let tiles = [1 + kinds.pivot.index(), 1 + kinds.satellite.index()];
         for (blossom, &tile) in tiles.iter().enumerate() {
-            self.put(tile, (0, 0), false);
-            self.pair_open[blossom] = look(tile).1;
+            // The rest is written at every frame, by `place`.
+            let sprite = &mut self.list[self.falling + blossom];
+            sprite[2] = CELL as u8;
+            sprite[3] = assets::FIRST_SET as u8 + tile - 1;
+            sprite[6] = CELL as u8;
+            self.pair_open[blossom] = tile - 1;
             self.pair_frames[blossom] = frame_tile(tile, 0);
         }
         let covered =
@@ -519,7 +713,7 @@ impl Sprites {
                 // Always clearer: 25%, 50%, 75% of the background.
                 sprite[3] = sprite[3] & 0x0F | (1 + age as u8 / 2) << 6;
                 let grown = 4 + age as u8;
-                if self.count < MAX && tile != FROST {
+                if self.count < MAX && tile < FROST {
                     let side = CELL as u8 / 2 + grown;
                     let left = assets::FIRST_BLOOM as u8 + (tile - 1) * 2;
                     *sprite = [y - 1 - grown, TALL, 2 * side, sprite[3], x - grown, 0, side, left];
@@ -562,18 +756,20 @@ impl Sprites {
             speed_y: -i16::from(high >> 1),
             left: LIFE - (low & BEAT - 1),
             phase: high & 7,
-            tile: if tile == FROST {
-                assets::FROST_PETAL as u8
-            } else {
-                assets::FIRST_PETAL as u8 + (tile - 1) * 4
+            tile: match tile {
+                FROST => assets::FROST_PETAL as u8,
+                RARE => assets::POLLEN_TILE as u8,
+                _ => assets::FIRST_PETAL as u8 + (tile - 1) * 4,
             },
         };
-        *sprite = [y, 0, PETAL, assets::FIRST_SET as u8 + tile - 1, x, 0, PETAL, petal.tile];
+        *sprite = [y, 0, PETAL, look(tile).0, x, 0, PETAL, petal.tile];
+        self.old_petals = TABLES;
         self.flying = true;
     }
 
     /// Moves the petals.
     fn fly(&mut self) {
+        self.old_petals = TABLES;
         self.flying = false;
         // By index, here and below: the start of a `zip` costs the Z80 as much as a petal.
         for index in 0..PETALS {

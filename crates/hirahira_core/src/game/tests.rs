@@ -351,6 +351,8 @@ fn the_endless_game_of_the_players_replays_the_same_on_the_msx() {
             }
         }
     }
+    // And what falls comes to rest, as on the MSX before the comparison
+    idle(&mut game, 100);
     // Then it is the game of `GARDEN` in msx/Makefile, whose field is written from the top row
     let rows = (0..VISIBLE_ROWS).rev();
     let field: String = rows
@@ -363,7 +365,7 @@ fn the_endless_game_of_the_players_replays_the_same_on_the_msx() {
         })
         .collect();
     assert_eq!((game.score(), game.pieces(), game.seasons_passed(), born, gathered), (6440, 435, 1, 14, 6));
-    assert_eq!(field, "000000000000000000000000000000000000000000000000000000240000030000042300");
+    assert_eq!(field, "000000000000000000000000000000000000000000000000000000040000030000242377");
 }
 
 #[test]

@@ -78,6 +78,18 @@ mod marks {
     pub const QUESTION: u8 = 0x12;
     /// The game goes on after the question.
     pub const RESUMED: u8 = 0x13;
+    /// The first code of the ROM runs, after the BIOS.
+    pub const BEGUN: u8 = 0x20;
+    /// The loader's picture shows.
+    pub const PICTURE: u8 = 0x21;
+    /// The loader has ended.
+    pub const OPENED: u8 = 0x22;
+    /// The next season is all in the VRAM.
+    pub const LOADED: u8 = 0x23;
+    /// The season is about to change.
+    pub const CHANGING: u8 = 0x24;
+    /// It has changed: the game goes on.
+    pub const CHANGED: u8 = 0x25;
     /// A panic.
     pub const PANIC: u8 = 0xEE;
 }
@@ -109,6 +121,7 @@ fn write(text: &[u8]) {
 /// The start, called by `start.s` with the interrupts off and the variables at zero.
 #[unsafe(no_mangle)]
 pub extern "C" fn main() -> ! {
+    note(marks::BEGUN);
     on_panic(|| note(marks::PANIC));
     let v9968 = vdp::find();
     #[cfg(not(feature = "core-check"))]

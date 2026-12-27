@@ -9,7 +9,7 @@
 //!
 //! - `data.bin`: the ROM's data banks, from bank 1 of the ASCII16 `MegaROM`, 16 KB each. For each
 //!   of the four [`SEASONS`], four banks: the painting with the kakejiku and the ema, 256 × 212 bytes
-//!   ([`scene`]), then the sheet, 256 × 44 bytes, with the blossoms, the frosted bud, the texts and
+//!   ([`scene`]), then the sheet, 256 × 44 bytes, with the blossoms, the frosted bud, the rare blossom ([`rare`]), the texts and
 //!   the digits: together a page of the VRAM. Then the palettes of the seasons, each in
 //!   [`FADE_STEPS`] steps from its colours to the paper's, the patterns of their sprites, the
 //!   menu's texts ([`menu`]), the sounds ([`sounds`]) and the living colours ([`living`]), and Hana-fubuki ([`splash`]).
@@ -34,6 +34,7 @@ pub mod living;
 pub mod measure;
 pub mod menu;
 pub mod mount;
+pub mod rare;
 pub mod scene;
 pub mod sheet;
 pub mod sounds;
@@ -71,6 +72,8 @@ pub const MACHINE: (&str, u16) = ("V9968 SCREEN 8", 10);
 pub const FROST: (u32, u32) = (6, 3);
 /// The first of the six buds in the sheet, after the frosted one.
 pub const BUDS: usize = sheet::BLOSSOMS + 1;
+/// The rare blossom in the sheet, after the buds.
+pub const RARE: usize = BUDS + sheet::BLOSSOMS;
 /// The digits of the score: their em, their cell, and the x and row of the first in the sheet.
 pub const DIGIT_EM: u16 = 16;
 pub const DIGIT: (usize, usize) = (8, 12);
@@ -168,11 +171,13 @@ pub fn assets(painting: &image::RgbImage, cells: &image::RgbaImage, season: Seas
     };
     let backing = [mean(0), mean(1), mean(2)];
     let blossoms = sheet::blossoms(cells, AMIGA_CELL);
+    let rare = rare::cell();
 
     let mut colours: Vec<Lab> = screen.iter().map(|&pixel| lab(pixel)).collect();
     let covered: Vec<Lab> = blossoms
         .iter()
         .flatten()
+        .chain(&rare)
         .filter(|dot| dot[3] >= sheet::COVERED)
         .map(|&dot| lab(sheet::over(dot, backing)))
         .collect();
@@ -199,6 +204,7 @@ pub fn assets(painting: &image::RgbImage, cells: &image::RgbaImage, season: Seas
     for (place, frames) in frames.iter().enumerate() {
         put(&mut page, (BUDS + place) * CELL, 0, &sheet::stamp(&frames[0], backing, &palette));
     }
+    put(&mut page, RARE * CELL, 0, &sheet::stamp(&rare, backing, &palette));
     put(&mut page, DIGITS_AT.0, DIGITS_AT.1, &sheet::digits(|stamp| stamp));
     let start = sheet::text(START.0, START.1);
     put(&mut page, START_AT.0, START_AT.1, &start);
@@ -206,7 +212,7 @@ pub fn assets(painting: &image::RgbImage, cells: &image::RgbaImage, season: Seas
         start,
         painting: epal::encode(&screen, WIDTH, &palette, DITHER),
         sheet: page,
-        sprites: sprites::sprites(&blossoms, &frames, &blooms, &frost, backing),
+        sprites: sprites::sprites(&blossoms, &frames, &blooms, [&frost, &rare], backing),
         menu: menu::menu(),
         reference: screen,
         cells: blossoms,
@@ -443,6 +449,9 @@ pub fn constants(seasons: &[Assets]) -> String {
         ("SEASONS", count),
         ("FADE_STEPS", FADE_STEPS),
         ("BUDS", BUDS),
+        ("RARE", RARE),
+        ("RARE_TILE", sprites::RARE_TILE),
+        ("POLLEN_TILE", sprites::POLLEN_TILE),
         ("FROST_TILE", sprites::FROST_TILE),
         ("FROST_PETAL", sprites::FROST_PETAL),
         ("SQUARE_TILE", sprites::SQUARE_TILE),
@@ -515,7 +524,7 @@ pub fn header(assets: &Assets) -> String {
     array(&mut text, "next_places", &NEXT.2);
     array(&mut text, "falling_places", &FALLING.1);
     array(&mut text, "sprite_sheet", &assets.sprites.proof);
-    array(&mut text, "sprite_palette", &assets.sprites.palette.concat());
+    array(&mut text, "sprite_palette", &assets.sprites.proof_palette.concat());
     array(&mut text, "palette_bytes", &assets.palette.concat());
     let mut texts = Vec::new();
     for (((stamp, x), (row, height)), y) in

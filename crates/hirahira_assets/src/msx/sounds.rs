@@ -17,8 +17,8 @@
 //! | 11 | the four chords, three [`pitch`]es each |
 //! | 59 | the [`pitch`] of the melody's first [`DEGREES`] degrees |
 //! | 115 | [`CUES`] + 1 u8: the first note of each cue, and the end |
-//! | 134 | u8 the least wait between two phrases of the ambience, and u8 what is added to it at most, in [`LOOK`] ticks |
-//! | 136 | the [`NOTES`] notes of the cues at most, [`NOTE`] bytes each |
+//! | 136 | u8 the least wait between two phrases of the ambience, and u8 what is added to it at most, in [`LOOK`] ticks |
+//! | 138 | the [`NOTES`] notes of the cues at most, [`NOTE`] bytes each |
 //!
 //! A **pitch**: u16 for the OPLL, F-number and block, then u16 the PSG's period. An **envelope**:
 //! the PSG's volume, the ticks before it goes down, and those of each step down, 3 dB. A **note**
@@ -42,7 +42,7 @@ pub const TUNE: usize = FIRST_NOTE + NOTES * NOTE;
 /// Where the notes of the cues are in a tune.
 pub const FIRST_NOTE: usize = 115 + CUES + 1 + 2;
 /// Where the beats are in a season.
-pub const TAPE: usize = 1024;
+pub const TAPE: usize = 1088;
 /// The beats of a season's tape: seven minutes of spring.
 pub const BEATS: usize = 512;
 /// A beat without a note of the melody.
@@ -50,15 +50,16 @@ pub const REST: u8 = 0xFF;
 /// The degrees of the scale that the melodies reach.
 pub const DEGREES: usize = 14;
 /// The cues: the pair turns, it lands, frost falls, the season begins, the eight links of a chain, the
-/// pair shifts, the gust ends the season; then the [`PHRASES`] of the ambience.
-pub const CUES: usize = 14 + PHRASES;
+/// pair shifts, the gust ends the season, a rare blossom is born, it is gathered; then the [`PHRASES`] of
+/// the ambience.
+pub const CUES: usize = 16 + PHRASES;
 /// The phrases of a season's ambience: the first that the desktop's would play.
 pub const PHRASES: usize = 4;
 /// The ticks between two looks at the ambience.
 pub const LOOK: u8 = 16;
 /// The bytes of a cue's note, and the notes of all the cues at most: winter's.
 pub const NOTE: usize = 7;
-pub const NOTES: usize = 126;
+pub const NOTES: usize = 132;
 /// In a note's volume: it has the PSG's noise; it has not its tone.
 pub const HISS: u8 = 0x40;
 pub const MUTE: u8 = 0x80;
@@ -159,6 +160,8 @@ fn cues(season: Sound) -> [Cue; CUES - PHRASES] {
         3 => Cue::Season(season),
         12 => Cue::Shift,
         13 => Cue::Gust,
+        14 => Cue::RareBorn,
+        15 => Cue::RareGathered,
         link => Cue::Bloom { chain: u8::try_from(link - 3).unwrap_or(1), cells: 4 },
     })
 }
@@ -375,7 +378,7 @@ mod tests {
         assert_eq!(spring[2..5], [0x23, PAD, 40]);
         assert_eq!(spring[11..15], pitch(50), "D");
         assert_eq!(spring[59..63], pitch(62));
-        assert_eq!(spring[115..130], [0, 1, 2, 5, 8, 12, 16, 20, 24, 28, 32, 36, 40, 41, 47]);
+        assert_eq!(spring[115..132], [0, 1, 2, 5, 8, 12, 16, 20, 24, 28, 32, 36, 40, 41, 47, 49, 53]);
         assert_eq!(tune(Sound::Summer)[2] >> 4, 4, "a flute");
         assert_eq!(tune(Sound::Winter)[2] >> 4, 12, "a vibraphone");
     }
@@ -421,7 +424,7 @@ mod tests {
         let two =
             export::ambience(Sound::Summer, SEED, 600.0, 0.1).into_iter().find(|(_, tones)| tones.len() == 2);
         assert_eq!(phrase(&two.unwrap().1).len(), 15, "a cicada at a time");
-        assert_eq!(tune(Sound::Spring)[134..136], [23, 30]);
+        assert_eq!(tune(Sound::Spring)[136..138], [23, 30]);
     }
 
     #[test]
