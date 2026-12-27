@@ -1059,6 +1059,13 @@ impl Title {
         }
     }
 
+    /// The tables of the high scores open by themselves, after today's garden: the pond dims behind them
+    /// as when they are chosen.
+    pub fn show_scores(&mut self) {
+        self.phase = Phase::Scores;
+        self.events.push(TitleEvent::ScoresOpened);
+    }
+
     /// Back from the settings, or from the tables of the high scores: the pond listens again.
     pub fn back(&mut self) {
         let event = match self.phase {
@@ -1171,10 +1178,7 @@ impl Title {
                 self.phase = Phase::Settings;
                 self.events.push(TitleEvent::SettingsOpened);
             }
-            Choice::Scores => {
-                self.phase = Phase::Scores;
-                self.events.push(TitleEvent::ScoresOpened);
-            }
+            Choice::Scores => self.show_scores(),
             Choice::Quit => {}
         }
         self.choice

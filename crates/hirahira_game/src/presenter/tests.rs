@@ -847,6 +847,14 @@ fn a_full_garden_is_swept_away_into_the_next_season() {
 }
 
 #[test]
+fn the_plants_do_not_jump_when_the_time_starts_again_every_minute() {
+    for x in [0.5, 1.5, 2.5, 5.5] {
+        let (before, after) = (plant_sway(60.0, x), plant_sway(0.0, x));
+        assert!((before - after).abs() < 1e-4, "at {x}: from {before} to {after}");
+    }
+}
+
+#[test]
 fn a_game_without_a_garden_shows_no_plants() {
     assert_eq!(session_with(slow_rules()).scene().garden, [None; PLANTS]);
 }

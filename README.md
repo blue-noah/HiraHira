@@ -194,7 +194,7 @@ Q asks "Quit HiraHira?" during the game, in the menu and on the title screen ali
 
 With the mouse, on macOS and in the browser, hovering over a row chooses it and a click does what a touch at the same point does, as below. During play the mouse does nothing.
 
-The choices are remembered at once and come back in the next game (ADR 0013). If the flowers, the speed or the arena change, a new game starts when leaving the menu; otherwise the game resumes.
+The choices are remembered at once and come back in the next game (ADR 0013). If the flowers, the speed or the arena change, a new game starts when leaving the menu; otherwise the game resumes. Today's garden always resumes: the new choices are for the game after it.
 
 On a touch screen, like an iPhone, you play with relative gestures over the whole screen, without drawn buttons (ADR 0019):
 
