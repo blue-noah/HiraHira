@@ -8,7 +8,8 @@
 //! - `<season>/<frame>-<place>.png`: the six places in the six frames of the sheet (0 open,
 //!   1 open by 2/3, 2 by 1/3, 3 bud, 4 turned by 30°, 5 by 60°) and then, from frame 6, in the
 //!   sway frames: the open flower turned by each angle of the manifest's `sway` line, in order;
-//! - `frost.png`: the bud with the frost, the same in every season.
+//! - `frost.png`: the bud with the frost, the same in every season;
+//! - `rare-<n>.png`: the rare blossom, the same in every season too: open, open by a third, bud.
 //!
 //! A tile stands for a screen cell: its height goes into the 40 rows of the cell, its width into
 //! 40 pixels that are 16/15 wide ([`mapping`]). So the reduction squeezes the flower by 15/16
@@ -17,15 +18,16 @@
 use std::path::{Path, PathBuf};
 
 use super::backdrop::PIXEL_ASPECT;
-use super::blossoms::{FRAMES, SLOTS, Shrunk};
+use super::blossoms::{FRAMES, RARE_ROWS, SLOTS, Shrunk};
 use super::frost::Drawing;
 use super::resample::{Filter, Linear, Mapping, resample};
 use super::{Error, FROST_FILTER, seasons};
 
 /// The name of the format, in the first useful line of `masters.txt`.
 pub const FORMAT: &str = "hirahira-amiga-masters";
-/// The version of the format that can be read: 2 has the sway frames, 3 the frost's outlines.
-pub const VERSION: u32 = 3;
+/// The version of the format that can be read: 2 has the sway frames, 3 the frost's outlines, 4 the
+/// rare blossom.
+pub const VERSION: u32 = 4;
 /// The pixel encoding that can be read.
 pub const PIXELS: &str = "png rgba16 linear premultiplied";
 /// The name of the manifest in the masters folder.
@@ -68,7 +70,7 @@ impl Manifest {
                 .map(str::trim)
         };
         if value("format") != Some(&format!("{FORMAT} {VERSION}")) {
-            return Err("not the masters manifest at version 3: redo them with `make masters`");
+            return Err("not the masters manifest at version 4: redo them with `make masters`");
         }
         if value("pixels") != Some(PIXELS) {
             return Err("the pixels are not 16-bit RGBA PNG in premultiplied linear light");
@@ -137,6 +139,12 @@ impl Masters {
         self.folder.join("frost.png")
     }
 
+    /// The path of tile `frame` of the rare blossom: open, open by a third, bud.
+    #[must_use]
+    pub fn rare_path(&self, frame: u16) -> PathBuf {
+        self.folder.join(format!("rare-{frame}.png"))
+    }
+
     /// A tile, in linear light with premultiplied alpha.
     ///
     /// # Errors
@@ -155,8 +163,8 @@ impl Masters {
 
     /// The masters of each season reduced to cells of `cell` pixels with the filter `filter`, in
     /// the layout of [`Shrunk`]: one column per place, one row per frame, in the frost row, in the
-    /// first column, the frost reduced with its own filter ([`FROST_FILTER`]), and after it one
-    /// row per sway frame.
+    /// first column, the frost reduced with its own filter ([`FROST_FILTER`]) and then the rare
+    /// blossom, and after it one row per sway frame.
     ///
     /// # Errors
     ///
@@ -164,6 +172,12 @@ impl Masters {
     pub fn shrink(&self, cell: u16, filter: Filter) -> Result<Vec<(String, Shrunk)>, Error> {
         let reduced_frost =
             shrink_tile(&self.tile(&self.frost_path())?, self.manifest.tile, cell, FROST_FILTER);
+        let rare = (0..)
+            .take(RARE_ROWS.len())
+            .map(|frame| {
+                Ok(shrink_tile(&self.tile(&self.rare_path(frame))?, self.manifest.tile, cell, filter))
+            })
+            .collect::<Result<Vec<_>, Error>>()?;
         let mut all = Vec::new();
         for season in seasons() {
             let side = usize::from(cell);
@@ -188,6 +202,9 @@ impl Masters {
                 }
             }
             put(0, FRAMES - 1, &reduced_frost);
+            for (slot, rare) in (1..).zip(&rare) {
+                put(slot, FRAMES - 1, rare);
+            }
             all.push((season, Shrunk { cell, pixels }));
         }
         Ok(all)
@@ -214,7 +231,7 @@ pub fn shrink_tile(pixels: &[Linear], tile: u32, cell: u16, filter: Filter) -> V
 mod tests {
     use super::*;
 
-    const GOOD: &str = "# comment\nformat hirahira-amiga-masters 3\ntile 80\nsupersampling 2\n\
+    const GOOD: &str = "# comment\nformat hirahira-amiga-masters 4\ntile 80\nsupersampling 2\n\
                         pixels png rgba16 linear premultiplied\nsway -6 3\n";
 
     #[test]
@@ -227,14 +244,14 @@ mod tests {
             Manifest::parse(&GOOD.replace("sway -6 3", "sway")).map(|manifest| manifest.sway),
             Ok(vec![])
         );
-        assert!(Manifest::parse(&GOOD.replace("masters 3", "masters 2")).unwrap_err().contains("version"));
+        assert!(Manifest::parse(&GOOD.replace("masters 4", "masters 2")).unwrap_err().contains("version"));
         assert!(Manifest::parse(&GOOD.replace("rgba16", "rgba8")).unwrap_err().contains("16-bit"));
         assert!(Manifest::parse(&GOOD.replace("tile 80", "tile 0")).unwrap_err().contains("side"));
         assert!(Manifest::parse(&GOOD.replace("supersampling 2", "")).unwrap_err().contains("side"));
         assert!(Manifest::parse(&GOOD.replace("sway -6 3", "")).unwrap_err().contains("sway"));
         assert!(Manifest::parse(&GOOD.replace("sway -6 3", "swaying 3")).unwrap_err().contains("sway"));
         assert!(Manifest::parse(&GOOD.replace("-6", "-6.5")).unwrap_err().contains("whole degrees"));
-        assert!(Manifest::parse("# format hirahira-amiga-masters 3\n").is_err(), "a comment does not count");
+        assert!(Manifest::parse("# format hirahira-amiga-masters 4\n").is_err(), "a comment does not count");
         let drawn = format!("{GOOD}petal 0 0 5000 0 5000 2500\ncrystal 5000 2500 1000\n");
         let frost = Manifest::parse(&drawn).unwrap().frost;
         assert_eq!(frost.petals, [[[0.0, 0.0], [0.5, 0.0], [0.5, 0.25]]]);

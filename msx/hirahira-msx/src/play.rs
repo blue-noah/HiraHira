@@ -66,10 +66,12 @@ pub fn run() -> ! {
     sound::start(fifty);
     // SAFETY: the only reference, in a function that is called once and does not end.
     let screen = unsafe { &mut *addr_of_mut!(SCREEN) };
+    let mut menu = Menu::new();
+    // Before the loader's theme: the sound may be off.
+    far(menu::recall, &mut menu);
     far(splash::open, screen);
     // SAFETY: `splash::open` has written it.
     let screen = unsafe { screen.assume_init_mut() };
-    let mut menu = Menu::new();
     loop {
         far(menu::open, &mut menu);
         play(screen, &mut menu, fifty);

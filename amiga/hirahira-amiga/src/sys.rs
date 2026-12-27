@@ -1119,6 +1119,23 @@ pub mod lowlevel {
     }
 }
 
+/// battclock.resource: the battery-backed clock, which a stock A1200 does not have.
+pub mod battclock {
+    use super::{call4, exec};
+
+    /// `ReadBattClock()`: the seconds since the first of January 1978, if there is a clock that runs.
+    #[must_use]
+    pub fn read() -> Option<u32> {
+        let resource = exec::open_resource(b"battclock.resource\0");
+        if resource.is_null() {
+            return None;
+        }
+        // SAFETY: the resource stays where it is; the call takes nothing.
+        let seconds = unsafe { call4(resource, -12, [0; 4]) };
+        (seconds != 0).then_some(seconds)
+    }
+}
+
 /// ciaa.resource: who serves the interrupts of CIA-A, one bit of its ICR at a time.
 pub mod cia {
     use super::{Ptr, call4, reg};

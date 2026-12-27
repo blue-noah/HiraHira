@@ -422,7 +422,8 @@ fn read_save(dos: Option<Dos>) -> Save {
         dos.close(file);
         read
     };
-    if read == save::BYTES as u32 { Save::read(&bytes).unwrap_or_default() } else { Save::default() }
+    // A former version's file is shorter; an error is a length of its own.
+    bytes.get(..read as usize).and_then(Save::read).unwrap_or_default()
 }
 
 /// Today, from the system clock.

@@ -1,7 +1,7 @@
 //! HiraHira for the MSX2++, in Rust (ADR 0038, plan `docs/plans/msx-port.md`).
 //!
 //! It looks for the V9968, and without it says so and stops. Then it plays: [`play`] is the loop,
-//! [`menu`] what comes before and after a game, [`screen`] what is seen, with the [`field`], the
+//! [`menu`] what comes before and after a game, [`cartridge`] what stays when the MSX is off, [`screen`] what is seen, with the [`field`], the
 //! [`seasons`] and the [`sprites`], [`sound`] what is heard, [`controls`] the keyboard and the
 //! joystick, [`vdp`] the V9968. With the
 //! feature `core-check` it plays the core's reference game instead ([`check`]).
@@ -13,6 +13,8 @@
 
 use hirahira_amiga_core::on_panic;
 
+#[cfg(not(feature = "core-check"))]
+mod cartridge;
 #[cfg(feature = "core-check")]
 mod check;
 #[cfg(not(feature = "core-check"))]

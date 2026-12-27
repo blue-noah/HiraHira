@@ -280,7 +280,7 @@ proc finish {} {
 proc stored {} { binary scan [debug read_block memory [symbol _GAME_STATE] 12] iu3 values; return $values }
 # A table of the best scores: 0 that of today's garden, then those of 2 to 6 blossoms.
 proc best {{table 3}} {
-    binary scan [debug read_block memory [expr {[symbol _BEST_SCORES] + 40 * $table}] 40] iu10 values
+    binary scan [debug read_block memory [expr {[symbol _KEPT] + 16 + 40 * $table}] 40] iu10 values
     return $values
 }
 

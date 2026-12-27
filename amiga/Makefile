@@ -152,6 +152,9 @@ GAME := $(BUILD)/game
 # a quarter fewer fields than with 2, on the 68030 it is no worse; the executable weighs 34 KB
 # more.
 GAME_OPT_LEVEL ?= 3
+# Loops are unrolled as with opt-level 2, not 3. Measured on the reference game on the stock A1200:
+# 8 KB less on the disk, and 1 458 fields skipped against 1 485. At 100 the calm skips 26 more.
+GAME_RUSTFLAGS := -C llvm-args=-unroll-threshold=150
 # The Cargo target, one per opt-level: llc takes the most recent bitcode, and Cargo does not
 # rewrite that of an opt-level already compiled. In a single target, going back to an earlier
 # opt-level, llc would silently have taken the other one's bitcode.
@@ -185,7 +188,7 @@ CRUNCHER := cargo run -q --locked --release --manifest-path ../Cargo.toml -p hir
 
 # The assets, next to the executable in HiraHira.dat: first the loader's pictures of the season
 # changes, the others are in the executable; then for each season, in this order, the painting, the flower
-# sheet and the flowers for the sprites, each season from a 512-byte block of the file, which the
+# sheet, the flowers for the sprites and the plants, each season from a 512-byte block of the file, which the
 # filesystem reads straight into the game's memory; after them the words of the service ema, read
 # only when D opens it (hirahira-amiga/src/assets.rs). The sounds, with the loader's theme, the
 # game's program and the title screen's pictures are in HiraHira.gme, in the order in which the start
@@ -202,7 +205,7 @@ game:
 	mkdir -p $(GAME)/obj
 	cd hirahira-amiga && CARGO_TARGET_DIR="$(CURDIR)/$(GAME_TARGET)" \
 		CARGO_PROFILE_RELEASE_OPT_LEVEL=$(GAME_OPT_LEVEL) \
-		RUSTFLAGS="-C target-cpu=$(GAME_CPU) -C save-temps" \
+		RUSTFLAGS="-C target-cpu=$(GAME_CPU) -C save-temps $(GAME_RUSTFLAGS)" \
 		cargo build --release --target $(RUST_TARGET) -Z build-std=core,compiler_builtins \
 			-Z build-std-features=compiler-builtins-mem
 	"$(LLC)" $(GAME_LLC_FLAGS) -o $(GAME)/obj/game.o \
@@ -238,7 +241,8 @@ game:
 	$(CRUNCHER) changes $(AMIGA_ASSETS)/loader.hhl $(GAME)/HiraHira.dat
 	for season in $(SEASONS); do \
 		head -c $$(( (512 - $$(wc -c < $(GAME)/HiraHira.dat) % 512) % 512 )) /dev/zero >> $(GAME)/HiraHira.dat; \
-		cat $(addprefix $(AMIGA_ASSETS)/,garden-$$season.hhp blossoms-$$season.hhc sprites-$$season.hhb) \
+		cat $(addprefix $(AMIGA_ASSETS)/,garden-$$season.hhp blossoms-$$season.hhc sprites-$$season.hhb \
+			plants-$$season.hhg) \
 			>> $(GAME)/HiraHira.dat; \
 	done
 	cat $(AMIGA_ASSETS)/service.hhe >> $(GAME)/HiraHira.dat

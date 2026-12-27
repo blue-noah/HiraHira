@@ -22,7 +22,7 @@ We also tried a breeze that pushed some of the falling pairs by a column. Over f
 
 ## Consequences
 
-- `Rules::default` has no garden: the reference game, the Amiga and the MSX do not change. The game and today's garden take it from the settings.
+- `Rules::default` has no garden: the reference game does not change. The Amiga has the garden since 27 December 2026: its six plants open in four steps, one plant at a time, and a full field halves the garden there too. Of the rest it has the wave of light only (ADR 0037): no gusts at rest, no living water or branches, nothing crossing the air, and the plants close at the season change without leaving petals. The game and today's garden take it from the settings.
 - A frame costs 0.1–0.4 ms more at 2560 × 1600 on the Mac it was measured on.
 - A new painting needs the place of its water, and its branches in the top corners.
 - `cargo run --release --example film` saves the animations frame by frame, and `--example balance` measures the length of the seasons.

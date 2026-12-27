@@ -57,6 +57,7 @@ pub mod outline;
 pub mod pack;
 pub mod palette;
 pub mod planar;
+pub mod plants;
 pub mod pond;
 pub mod quantize;
 pub mod question;
@@ -264,12 +265,16 @@ pub fn build(art: &Path, out: &Path) -> Result<(), Error> {
         });
         let sheet = cells.sheet(&colours);
         let files = [
-            (format!("blossoms-{season}.hhs"), sheet.chunky()),
-            (format!("blossoms-{season}.hhc"), sheet.cells(&blossoms::drawn_cells())),
-            (format!("sprites-{season}.hhb"), sprites),
+            (format!("blossoms-{season}.hhs"), Ok(sheet.chunky())),
+            (format!("blossoms-{season}.hhc"), Ok(sheet.cells(&blossoms::drawn_cells()))),
+            (format!("sprites-{season}.hhb"), Ok(sprites)),
+            (
+                format!("plants-{season}.hhg"),
+                plants::encode(&masters, season, &backings[usize::from(index)], statics),
+            ),
         ];
         for (name, bytes) in files {
-            write(&out.join(name), &bytes)?;
+            bytes.and_then(|bytes| write(&out.join(name), &bytes))?;
         }
     }
     write(&out.join("sounds.hha"), &sounds::sounds().file)?;
