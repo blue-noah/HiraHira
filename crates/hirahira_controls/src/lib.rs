@@ -226,15 +226,12 @@ pub const fn ways(platform: Platform, action: Action) -> Ways {
         }
         index += 1;
     }
+    // An action that is neither here nor in the overrides is in ABSENT: a test makes sure of it.
     index = 0;
-    while index < BASE.len() {
-        let (what, ways) = BASE[index];
-        if what as u8 == action as u8 {
-            return ways;
-        }
+    while BASE[index].0 as u8 != action as u8 {
         index += 1;
     }
-    &[]
+    BASE[index].1
 }
 
 /// What `key` does on `platform` in `scope`, with its place in the group: 0, or 1 for the right or
