@@ -66,8 +66,8 @@ fn the_msx_command_writes_the_data_banks_the_header_the_expected_screen_and_the_
     assert_eq!(WIDTH * (HEIGHT + SHEET_ROWS), 4 * BANK, "the painting and the sheet fill four banks");
     assert_eq!(
         data.len(),
-        (4 * SEASONS + 14) * BANK,
-        "then the palettes, the menu, the sounds and the living colours, 80 KB, the sprites, a bank a season, Hana-fubuki and the lists"
+        (4 * SEASONS + 22) * BANK,
+        "then the palettes, the menu, the sounds and the living colours, 80 KB, the sprites, a bank a season, the air, two, Hana-fubuki and the lists"
     );
     let fade = &data[4 * SEASONS * BANK..][..8 * 768];
     let last = &fade[7 * 768..];
@@ -110,9 +110,10 @@ fn the_msx_command_writes_the_data_banks_the_header_the_expected_screen_and_the_
         "SOUNDS: Part = Part { bank: 20, address: 33792, length: 8192 };",
         "LIVING: Part = Part { bank: 20, address: 41984, length: 6144 };",
         "SPRITES: Part = Part { bank: 23, address: 32768, length: 16384 };",
-        "SPLASH: Part = Part { bank: 27, address: 32768, length: 54272 };",
-        "LISTS: Part = Part { bank: 30, address: 45312, length: 7936 };",
-        "DAYS: Part = Part { bank: 31, address: 36864, length: 5376 };",
+        "AIR: Part = Part { bank: 27, address: 32768, length: 16384 };",
+        "SPLASH: Part = Part { bank: 35, address: 32768, length: 54272 };",
+        "LISTS: Part = Part { bank: 38, address: 45312, length: 7936 };",
+        "DAYS: Part = Part { bank: 39, address: 36864, length: 5376 };",
         "FIRST_FRAME: u16 = 30;",
         "FRAMES: u16 = 11;",
         "FIELD_X: u16 = 32;",

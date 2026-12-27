@@ -247,6 +247,15 @@ pub fn sprites_shown() -> bool {
     unsafe { !core::ptr::addr_of!(READY).read_volatile() }
 }
 
+/// The high byte of the address of the two tables of sprites.
+pub const SPRITES: [u8; 2] = [0xFA, 0xFE];
+/// Which of the two does not show: it stays so until the next [`sprites`], if the last ones are on the
+/// screen ([`sprites_shown`]).
+pub fn hidden_table() -> u8 {
+    // SAFETY: a byte that an interrupt changes.
+    unsafe { core::ptr::addr_of!(HIDDEN_TABLE).read_volatile() >> 2 & 1 }
+}
+
 /// Serves the frames of the V9968: at each the new sprites show. On a cartridge its frames are
 /// counted too: the BIOS serves only the machine's own VDP.
 /// Once, before [`screen`], with the interrupts off. The routines are in page 1, whatever bank is in

@@ -373,7 +373,7 @@ impl Screen {
             self.skipped = looked || !vdp::sprites_shown() || late && !self.skipped;
             if !self.skipped {
                 if self.field.done() {
-                    self.draw_ema(game);
+                    self.draw_ema(game, changes.busy);
                 } else {
                     self.field.draw(COPIES);
                 }
@@ -443,7 +443,7 @@ impl Screen {
         self.left = 0;
         self.next = 0;
         while self.score != self.points(game) || self.left != self.pairs_left(game) {
-            self.draw_ema(game);
+            self.draw_ema(game, true);
         }
         self.seasons.reveal();
     }
@@ -590,7 +590,7 @@ impl Screen {
 
     /// Draws the next thing on the ema that is not up to date; if all is, it moves the light
     /// over the painting or prepares the next season.
-    fn draw_ema(&mut self, game: &Game) {
+    fn draw_ema(&mut self, game: &Game, busy: bool) {
         if let Some(&place) = NEXT.get(self.next) {
             let pair = &game.next_pairs()[self.next / 2];
             let blossom = if self.next % 2 == 0 { pair.satellite } else { pair.pivot };
@@ -615,6 +615,10 @@ impl Screen {
             if self.until_gust == 0 {
                 self.blow(matches!(game.phase(), Phase::Playing(_)));
             } else {
+                // The sprites are on the screen, or this frame would have drawn nothing.
+                if !busy {
+                    self.sprites.drift();
+                }
                 self.seasons.rest(!self.sprites.any_petals());
             }
         }
