@@ -58,8 +58,8 @@ mod tests {
     fn every_bundled_painting_is_an_opaque_picture_of_the_game_size() {
         for season in Season::all() {
             let Painting::Pixels(image) = block_on(Bundled.painting(season)).unwrap();
-            assert_eq!((image.width, image.height), (1280, 720));
-            assert_eq!(image.pixels.len(), 4 * 1280 * 720);
+            assert_eq!((image.width, image.height), (1920, 1080));
+            assert_eq!(image.pixels.len(), 4 * 1920 * 1080);
             assert!(image.pixels.chunks(4).all(|pixel| pixel[3] == 255), "a background is fully opaque");
         }
     }
