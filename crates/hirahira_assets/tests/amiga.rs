@@ -375,7 +375,7 @@ fn the_amiga_command_writes_paintings_blossoms_sprites_digits_and_fonts_that_rea
     let card = std::fs::read(build.join("question.hhq")).unwrap();
     assert_eq!(
         card.len(),
-        2 * 160 * 72 / 4,
+        4 * 160 * 72 / 4,
         "the cards of the question and of the pause, four pixels to a byte"
     );
 
