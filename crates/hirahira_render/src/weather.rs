@@ -40,6 +40,9 @@ const fn plain(base: Rgb, tip: Rgb) -> Palette {
     Palette { base, middle: tip, tip }
 }
 
+/// A speck in the air: its centre in pixels, how it is drawn, its shape and its colours.
+pub(crate) type Speck = ((f32, f32), Sprite, (u8, Palette));
+
 /// The air of the four seasons, in the order of the catalogue.
 const AIRS: [Air; 4] = [
     Air {
@@ -92,11 +95,7 @@ pub(crate) const fn water(season: Season) -> [f32; 4] {
 
 /// The specks in the air of `season` at `time` seconds, each with its centre in pixels
 /// its shape and its colours.
-pub(crate) fn air(
-    season: Season,
-    time: f32,
-    layout: &Layout,
-) -> impl Iterator<Item = ((f32, f32), Sprite, (u8, Palette))> {
+pub(crate) fn air(season: Season, time: f32, layout: &Layout) -> impl Iterator<Item = Speck> {
     let air = AIRS[season.index() % AIRS.len()];
     let (width, height, cell) = (layout.window.width, layout.window.height, layout.cell);
     (0..air.count).map(move |speck| {
@@ -132,7 +131,7 @@ mod tests {
         Season::all().filter(|season| season.arena_index() == 0)
     }
 
-    fn specks(season: Season, time: f32) -> Vec<((f32, f32), Sprite, (u8, Palette))> {
+    fn specks(season: Season, time: f32) -> Vec<Speck> {
         air(season, time, &Layout::new(1600, 900)).collect()
     }
 
