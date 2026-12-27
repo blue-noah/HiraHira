@@ -7,6 +7,8 @@
 #                   and goes through the menu, the question and the scores with the keyboard
 #   make keys-check  presses every key of the keymap, and every contact of the joystick, and reads what
 #                   each one does
+#   make keep-check  turns the MSX on again and again, with the flash of an ASCII16-X, whole and spoilt, and
+#                   on an ASCII16: the scores and the settings must be there, or the game play without
 #   make game-check-88  the same with the V9968 on a cartridge, at port 88h, beside a V9958
 #   make sound-check records the music of the four seasons with the OPLL and without it, and compares
 #                   its pitches and its tempo with the desktop's (tools/sound.py, with numpy)
@@ -63,7 +65,7 @@ ROM := $(BUILD)/hirahira-poc.rom
 ASSETS := $(addprefix $(BUILD)/assets/,assets.h assets.rs data.bin expected.png quality.txt)
 
 PYTHON ?= python3
-.PHONY: game game-check keys-check game-check-88 sound-check timeline play core core-check poc run check clean
+.PHONY: game game-check keys-check keep-check game-check-88 sound-check timeline play core core-check poc run check clean
 
 # The Rust compiler for the Z80, with its archiver, converter and runtime (tools/rust-z80.sh).
 RUST_Z80 ?= $(HOME)/.cache/hirahira/rust-z80
@@ -73,10 +75,10 @@ FINGERPRINT := 8007f19c
 # Cargo knows what changed: it always runs. Only the crate's object, with the core inside after LTO,
 # is linked: Rust's compiler_builtins stay out, and z80_rt.lib has the arithmetic in assembler.
 # Less inlining than usual saves half a KB of the game and no time is lost.
-# The code is linked from 0x4010 on, in one piece. What goes over the 32 KB of pages 1 and 2 is in the
-# RAM of page 3, up to the variables, 4 KB at most: start.s copies it there from the ROM's last bank,
-# $(1)-last.bin.
-# The far modules, which seldom run, are linked for page 2 in 12 KB of that same bank: tools/place.py
+# The code is linked from 0x4018 on, after the header and the signature, in one piece. What goes over the
+# 32 KB of pages 1 and 2 is in the RAM of page 3, up to the variables, 4 KB at most: start.s copies it
+# there from a bank of its own, the first of $(1)-last.bin.
+# The far modules, which seldom run, are linked for page 2 in the bank after it: tools/place.py
 # puts them in _DATA, whose address has the bank above the 16 bits, and what they call at the start of
 # the code, after the runtime's arithmetic (RUNTIME): it must be in page 1.
 # $(1) is the ROM's name, $(2) Cargo's features, $(3) the assembler files, start first, $(4) where the
@@ -95,29 +97,32 @@ define RUST_ROM
 	"$(RUST_Z80)/bin/elf2rel" $(BUILD)/$(1)/placed.o $(BUILD)/$(1)/rust.rel
 	cd $(BUILD)/$(1) && "$(RUST_Z80)/bin/llvm-ar" x "$(RUST_Z80)/lib/z80/z80_rt.lib" $(RUNTIME:%=%.rel)
 	for file in $(3); do $(SDAS) -o $(BUILD)/$(1)/$$file.rel hirahira-msx/src/$$file.s || exit 1; done
-	$(SDCC) $(LDFLAGS) --data-loc 0x29000 -Wl-b_INITIALIZED=$(4) --nostdlib -o $(BUILD)/hirahira-$(1).ihx \
+	$(SDCC) $(LDFLAGS:0x4010=0x4018) --data-loc 0x28000 -Wl-b_INITIALIZED=$(4) --nostdlib -o $(BUILD)/hirahira-$(1).ihx \
 		$(foreach file,$(3),$(BUILD)/$(1)/$(file).rel) $(RUNTIME:%=$(BUILD)/$(1)/%.rel) $(BUILD)/$(1)/rust.rel -L "$(RUST_Z80)/lib/z80" -l z80_rt.lib
 	@size=$$(awk '/^(_CODE|_HOME|_INITIALIZER|_GSINIT|_GSFINAL) /{n = $$5; sub(/\..*/, "", n); t += n} END{print t}' \
 	  $(BUILD)/hirahira-$(1).map); echo "$(BUILD)/hirahira-$(1).rom: $$size bytes of code"; \
-	  if [ $$size -gt $$(($(4) - 0x4010)) ]; then echo "the code is over the variables, at $(4)" >&2; exit 1; fi; \
+	  if [ $$size -gt $$(($(4) - 0x4018)) ]; then echo "the code is over the variables, at $(4)" >&2; exit 1; fi; \
 	  far=$$(awk '/^_DATA /{n = $$5; sub(/\..*/, "", n); print n + 0; exit}' $(BUILD)/hirahira-$(1).map); \
-	  echo "and $$far of the 12288 of the far bank"; [ $$far -le 12288 ] || { echo "the far code is too long" >&2; exit 1; }
+	  echo "and $$far of the 16384 of the far bank"; [ $$far -le 16384 ] || { echo "the far code is too long" >&2; exit 1; }
 	makebin -s 0x30000 $(BUILD)/hirahira-$(1).ihx $(BUILD)/hirahira-$(1).bin
 	tail -c +16385 $(BUILD)/hirahira-$(1).bin | head -c 32768 > $(BUILD)/hirahira-$(1).rom
-	@{ tail -c +49153 $(BUILD)/hirahira-$(1).bin | head -c 4096; \
-	  tail -c +167937 $(BUILD)/hirahira-$(1).bin | head -c 12288; } > $(BUILD)/hirahira-$(1)-last.bin
+	@{ tail -c +49153 $(BUILD)/hirahira-$(1).bin | head -c 16384; \
+	  tail -c +163841 $(BUILD)/hirahira-$(1).bin | head -c 16384; } > $(BUILD)/hirahira-$(1)-last.bin
 endef
 
-# The game: the code's two banks, then the data's, and in the last of 512 KB the code for the RAM and
-# the far code.
-GAME_SIZE := 524288
+# The game, 1 MB in 64 banks of 16 KB: the code's two, the data's from bank 2, the code for the RAM in
+# RAM_BANK and the far code in the next one (start.s); the last 128 KB, blank, are two sectors of the flash
+# of an ASCII16-X, where the game keeps the scores and the settings (ADR 0048).
+RAM_BANK := 54
 GAME := $(BUILD)/hirahira-game
+blank = head -c $(1) /dev/zero | LC_ALL=C tr '\0' '\377'
 game: $(ASSETS)
-	$(call RUST_ROM,game,,start game sound,0xD000,splash menu screen.Screen.open)
+	$(call RUST_ROM,game,,start game sound flash,0xD000,splash menu cartridge screen.Screen.open)
 	cat $(BUILD)/assets/data.bin >> $(GAME).rom
-	@size=$$(($$(wc -c < $(GAME).rom) + 16384)); if [ $$size -gt $(GAME_SIZE) ]; then echo "the ROM is $$size bytes, over $(GAME_SIZE)" >&2; exit 1; fi; \
-	  [ $$size -eq $(GAME_SIZE) ] || head -c $$(($(GAME_SIZE) - size)) /dev/zero | LC_ALL=C tr '\0' '\377' >> $(GAME).rom
-	cat $(GAME)-last.bin >> $(GAME).rom
+	@free=$$(($(RAM_BANK) * 16384 - $$(wc -c < $(GAME).rom))); echo "and $$free bytes free for data"; \
+	  if [ $$free -le 0 ]; then echo "too much data" >&2; exit 1; fi; $(call blank,$$free) >> $(GAME).rom
+	@{ cat $(GAME)-last.bin; $(call blank,131072); } >> $(GAME).rom
+	@[ $$(wc -c < $(GAME).rom) -eq 1048576 ] || { echo "the ROM is not 1 MB" >&2; exit 1; }
 
 play: game
 	$(OPENMSX) -machine $(MACHINE) -carta $(GAME).rom -romtype ASCII16
@@ -147,6 +152,10 @@ keys-check: game
 	@$(SILENT) $(OPENMSX) -machine $(MACHINE) -carta $(GAME).rom -romtype ASCII16 -script tools/controls.tcl
 	@cat $(BUILD)/controls.txt
 	@tail -1 $(BUILD)/controls.txt | grep -q ", 0 wrong$$"
+
+keep-check: game
+	@mkdir -p $(BUILD)/shots
+	@$(PYTHON) tools/keep.py "$(OPENMSX)" "$(MACHINE)" $(GAME).rom
 
 game-check-88:
 	@$(MAKE) game-check MACHINE="$(MACHINE_88)"
