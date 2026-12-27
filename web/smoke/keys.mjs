@@ -26,6 +26,16 @@ let pressed = 0;
 async function game() {
   const page = await (await browser.newContext({ viewport: { width: 640, height: 480 } })).newPage();
   const lines = [];
+  // The browser refuses a painting, as Chromium on Linux does now and then: the game must go on.
+  await page.addInitScript(() => {
+    const copy = globalThis.GPUQueue?.prototype.copyExternalImageToTexture;
+    let copies = 0;
+    if (copy) GPUQueue.prototype.copyExternalImageToTexture = function (...given) {
+      copies += 1;
+      if (copies === 2) throw new TypeError('refused by the test');
+      return copy.apply(this, given);
+    };
+  });
   page.on('console', message => message.text().startsWith('HH ') && lines.push(message.text()));
   // What the game says when something is wrong: a refused painting does not stop it, a panic does.
   page.on('console', message => message.type() === 'error' && console.error(`the page says: ${message.text()}`));

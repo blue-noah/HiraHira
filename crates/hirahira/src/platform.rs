@@ -193,7 +193,11 @@ mod native {
                     .collect();
                 let mut broken = Ok(());
                 hang_everything(&Decoded(RefCell::new(decoded)), first, |season, painting| match painting {
-                    Ok(painting) => renderer.hang(season, painting),
+                    Ok(painting) => {
+                        if let Err(error) = renderer.hang(season, painting) {
+                            report(&error);
+                        }
+                    }
                     Err(error) => broken = Err(error),
                 })
                 .await;

@@ -780,7 +780,10 @@ impl ApplicationHandler<Ready> for App {
             Ready::Background(season, painting) => {
                 // The backgrounds are downloaded after the drawing is ready: the drawing is already there.
                 if let Some(renderer) = &mut self.renderer {
-                    renderer.hang(season, painting);
+                    if let Err(error) = renderer.hang(season, painting) {
+                        platform::report(&error);
+                        return;
+                    }
                     let (name, gpu) = (season.set().backdrop.file, hirahira_render::gpu_bytes());
                     telemetry::mark("painting", &[("name", &name), ("gpu", &gpu)]);
                 }
