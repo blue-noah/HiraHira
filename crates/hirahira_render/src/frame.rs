@@ -246,8 +246,8 @@ impl Frame {
         let layer = backdrops.layer(background.season, background.mix);
         frame.background(layout, layer, background.season, scene.wind);
         if let Some(time) = scene.wind {
-            frame.weather(layout, background.previous, time, 1.0 - background.mix, rigs);
-            frame.weather(layout, background.season, time, background.mix, rigs);
+            frame.weather(layout, background.previous, time, 1.0 - background.mix);
+            frame.weather(layout, background.season, time, background.mix);
         }
 
         for ornament in mount::behind(layout, &background) {
@@ -468,15 +468,13 @@ impl Frame {
     }
 
     /// What falls or floats in the air of `season`, between the painting and the scroll.
-    fn weather(&mut self, layout: &Layout, season: Season, time: f32, opacity: f32, rigs: Rigs) {
+    fn weather(&mut self, layout: &Layout, season: Season, time: f32, opacity: f32) {
         if opacity <= 0.0 {
             return;
         }
-        for (centre, sprite, palette) in weather::air(season, time, layout) {
+        for (centre, sprite, (shape, palette)) in weather::air(season, time, layout) {
             let sprite = Sprite { opacity: sprite.opacity * opacity, ..sprite };
-            if let Look::Rig(rig, _) = rig::look(sprite.image, season, rigs) {
-                self.rig(&Place::of(layout, centre, &sprite, None), &sprite, rig, palette);
-            }
+            self.rig(&Place::of(layout, centre, &sprite, None), &sprite, rig::petal(shape), palette);
         }
     }
 

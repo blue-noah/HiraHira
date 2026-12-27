@@ -91,12 +91,12 @@ pub(crate) const fn water(season: Season) -> [f32; 4] {
 }
 
 /// The specks in the air of `season` at `time` seconds, each with its centre in pixels
-/// and its colours.
+/// its shape and its colours.
 pub(crate) fn air(
     season: Season,
     time: f32,
     layout: &Layout,
-) -> impl Iterator<Item = ((f32, f32), Sprite, Palette)> {
+) -> impl Iterator<Item = ((f32, f32), Sprite, (u8, Palette))> {
     let air = AIRS[season.index() % AIRS.len()];
     let (width, height, cell) = (layout.window.width, layout.window.height, layout.cell);
     (0..air.count).map(move |speck| {
@@ -120,7 +120,7 @@ pub(crate) fn air(
             opacity: air.opacity * (way * 12.0).min((1.0 - way) * 12.0).min(1.0),
             ..Sprite::new(Image::Petal(shape, Tint::Frost), 0.0, 0.0)
         };
-        ((x, down * height), sprite, palette)
+        ((x, down * height), sprite, (shape, palette))
     })
 }
 
@@ -132,7 +132,7 @@ mod tests {
         Season::all().filter(|season| season.arena_index() == 0)
     }
 
-    fn specks(season: Season, time: f32) -> Vec<((f32, f32), Sprite, Palette)> {
+    fn specks(season: Season, time: f32) -> Vec<((f32, f32), Sprite, (u8, Palette))> {
         air(season, time, &Layout::new(1600, 900)).collect()
     }
 
@@ -140,10 +140,8 @@ mod tests {
     fn every_minute_the_air_starts_again_without_a_jump() {
         for season in seasons() {
             for (start, end) in specks(season, 0.0).iter().zip(specks(season, MINUTE)) {
-                // A speck out of sight may be at either end of its way.
-                let hidden = start.1.opacity < 0.05 && end.1.opacity < 0.05;
                 let still = (start.0.0 - end.0.0).abs() < 1.0 && (start.0.1 - end.0.1).abs() < 1.0;
-                assert!(hidden || still, "{season:?}: {start:?} {end:?}");
+                assert!(still, "{season:?}: {start:?} {end:?}");
             }
         }
     }

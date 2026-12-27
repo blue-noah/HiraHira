@@ -53,9 +53,14 @@ pub fn look(image: Image, season: Season, rigs: Rigs) -> Look {
                 Tint::Blossom(variety) => rigs(flower(variety)).palette,
                 Tint::Frost => FROST.palette,
             };
-            Look::Rig(&PETALS[usize::from(shape).min(PETALS.len() - 1)], palette)
+            Look::Rig(petal(shape), palette)
         }
     }
+}
+
+/// The rig of a flying petal, with one of the three shapes.
+pub(crate) fn petal(shape: u8) -> &'static Rig {
+    &PETALS[usize::from(shape).min(PETALS.len() - 1)]
 }
 
 /// A tessellated form in the GPU buffer: a petal's shape or a flower's silhouette.
