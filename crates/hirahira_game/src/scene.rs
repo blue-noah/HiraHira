@@ -167,6 +167,8 @@ pub enum Image {
     Bridge,
     /// A frosted bud: the wind strips it like a blossom, according to [`Sprite::bloom`].
     Frost,
+    /// A rare blossom, of many colours: the same in every season.
+    Rare,
     /// A flying petal, with one of the three shapes.
     Petal(u8, Tint),
     /// A small burst of little stars.
@@ -180,4 +182,6 @@ pub enum Tint {
     Blossom(Variety),
     /// The white of the frost.
     Frost,
+    /// The gold of the pollen of a rare blossom.
+    Rare,
 }

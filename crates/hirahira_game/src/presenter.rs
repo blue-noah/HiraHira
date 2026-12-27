@@ -94,6 +94,9 @@ const CHARGE_GROWTH: f32 = 0.12;
 /// ticks, and in how many ticks it crosses it.
 const SHINE_EVERY_TICKS: u32 = 150;
 const SHINE_TICKS: u16 = 54;
+/// The light of a rare blossom breathes between these two values.
+const RARE_LIGHT: (f32, f32) = (0.05, 0.3);
+const RARE_LIGHT_HZ: f32 = 0.5;
 /// Each link of the chain after the first lights the charge a quarter more.
 const CHAIN_LIGHT: f32 = 0.25;
 /// The light fades while the blossom lets go of its petals: it is out at this part of the burst.
@@ -165,6 +168,8 @@ pub(crate) struct Presenter {
     garden: f32,
     /// How much each resting blossom leans away from the pair that passes by, in radians.
     leans: [f32; CELLS],
+    /// The last rare blossom born: its cell and for how many ticks it has been there.
+    newborn: Option<(Position, u16)>,
 }
 
 impl Presenter {
@@ -192,6 +197,7 @@ impl Presenter {
             landed: [0; CELLS],
             garden: 0.0,
             leans: [0.0; CELLS],
+            newborn: None,
         }
     }
 
@@ -209,6 +215,7 @@ impl Presenter {
         self.blow_away(before, phase, game);
         self.start_gust(phase, game);
         self.burst_frost(game);
+        self.open_rare(before, game, events);
         self.fall.observe(before, phase, game, events);
         self.grow_garden(game, events);
         for event in events {
@@ -459,6 +466,7 @@ impl Presenter {
                 Cell::Empty => continue,
                 Cell::Blossom(blossom) => Image::Blossom(blossom),
                 Cell::Frost => Image::Frost,
+                Cell::Rare => Image::Rare,
             };
             let start = f32::from(self.cascade.burst(position).start);
             let peel = (Bloom::DETACHED * (f32::from(ticks) - start) / burst).clamp(0.0, 1.0);
@@ -497,21 +505,58 @@ impl Presenter {
         origin.unwrap_or(BOTTOM_LEFT)
     }
 
-    /// Frost that bursts lets go of a sparkle and a few scales of ice, which the wind carries away.
+    /// Frost that bursts lets go of a sparkle and a few scales of ice, a rare blossom of golden
+    /// petals, which the wind carries away.
     fn burst_frost(&mut self, game: &Game) {
         if !matches!(game.phase(), Phase::Clearing(_) | Phase::Sweeping) {
             return;
         }
         let now = game.progress().elapsed;
         for position in Position::all().filter(|position| position.row.is_visible()) {
-            if game.board().cell(position) == Cell::Frost
+            let cell = game.board().cell(position);
+            if matches!(cell, Cell::Frost | Cell::Rare)
                 && is_blowing(game.phase(), position)
                 && self.cascade.burst(position).start == now
             {
                 let (x, y) = centre(position);
-                self.particles.burst(Cell::Frost, x + WIND_DRIFT, y);
+                self.particles.burst(cell, x + WIND_DRIFT, y);
             }
         }
+    }
+
+    /// A rare blossom is born in a sparkle and opens from a bud, also while it falls.
+    fn open_rare(&mut self, before: &Board, game: &Game, events: &[Event]) {
+        let rare = |board: &Board, position: Position| board.cell(position) == Cell::Rare;
+        if events.contains(&Event::RareBorn) {
+            // The gust ends and leaves it where there was something else.
+            self.newborn = Position::all()
+                .find(|position| rare(game.board(), *position) && !rare(before, *position))
+                .map(|position| (position, 0));
+            self.newborn.into_iter().for_each(|(position, _)| {
+                let (x, y) = centre(position);
+                self.particles.burst(Cell::Rare, x, y);
+            });
+            return;
+        }
+        self.newborn =
+            self.newborn.filter(|(_, ticks)| f32::from(*ticks) < BIRTH_TICKS).map(|(cell, ticks)| {
+                let below = cell.offset(0, -1).filter(|_| !rare(game.board(), cell));
+                (below.unwrap_or(cell), ticks + 1)
+            });
+    }
+
+    /// A rare blossom breathes like the others, and its light with it.
+    fn rare(&self, position: Position, (x, y): (f32, f32), time: f32, alpha: f32) -> Sprite {
+        let born = self.newborn.filter(|(cell, _)| *cell == position);
+        let opened = born.map_or(1.0, |(_, ticks)| ((f32::from(ticks) + alpha) / BIRTH_TICKS).min(1.0));
+        let glow = 0.5 + 0.5 * (TAU * RARE_LIGHT_HZ * time + x + y).sin();
+        Sprite {
+            rotation: sway(time, position),
+            light: between(RARE_LIGHT, glow),
+            bloom: Bloom { open: ease_out(opened), flutter: Some(flutter(time, position)), ..Bloom::OPEN },
+            ..Sprite::new(Image::Rare, x, y)
+        }
+        .scaled(breath(time, position) * between((BUD_SCALE, 1.0), back_out(opened)))
     }
 
     /// The stems between equal neighbouring blossoms grow from the centre when the two touch.
@@ -533,6 +578,7 @@ impl Presenter {
             Cell::Empty => return None,
             // Frost stays still until the wind peels it.
             Cell::Frost => Sprite::new(Image::Frost, x, y),
+            Cell::Rare => self.rare(position, (x, y), time, alpha),
             Cell::Blossom(blossom) => self.resting(blossom, position, (x, y), time, alpha),
         };
         if is_blowing(phase, position) {

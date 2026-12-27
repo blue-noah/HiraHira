@@ -54,6 +54,9 @@ pub enum Cell {
     Blossom(Variety),
     /// A bud with frost: it forms no groups and thaws when a group next to it disappears.
     Frost,
+    /// A rare blossom, left by a pollinated group: it forms no groups and is gathered when a group
+    /// next to it disappears.
+    Rare,
 }
 
 impl Cell {

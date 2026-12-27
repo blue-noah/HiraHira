@@ -101,7 +101,7 @@ impl Board {
         }
     }
 
-    /// Adds to `clears` the buds with frost that touch its groups, a row at a time.
+    /// Adds to `clears` the buds with frost and the rare blossoms that touch its groups, a row at a time.
     fn melt_frost(&self, clears: &mut Clears) {
         let groups = clears.mask.rows;
         for (row, cells) in self.cells.chunks_exact(usize::from(COLUMNS)).enumerate() {
@@ -110,9 +110,13 @@ impl Board {
             let touched = groups[row] << 1 | groups[row] >> 1 | below | above;
             if touched != 0 {
                 for (column, cell) in cells.iter().enumerate() {
-                    if *cell == Cell::Frost && touched & 1 << column != 0 {
+                    if touched & 1 << column != 0 {
+                        match cell {
+                            Cell::Frost => clears.frost += 1,
+                            Cell::Rare => clears.rare += 1,
+                            Cell::Empty | Cell::Blossom(_) => continue,
+                        }
                         clears.mask.rows[row] |= 1 << column;
-                        clears.frost += 1;
                     }
                 }
             }
@@ -179,6 +183,27 @@ impl Search {
         let to = to.min(VISIBLE_ROWS);
         self.groups.add_rows(board, from, to);
         self.stage = Stage::Rows(to);
+    }
+
+    /// Where a group of `mask` touches connected blossoms of another variety, at most one short of
+    /// `group_size`: the first such cell from the bottom. Only after [`Search::finish`] found some groups.
+    pub(crate) fn pollinated(&self, board: &Board, mask: &CellMask, group_size: u8) -> Option<Position> {
+        Position::all().find(|position| {
+            let own = board.cell(*position);
+            matches!(own, Cell::Blossom(_))
+                && mask.contains(*position)
+                && [(1, 0), (0, 1), (-1, 0), (0, -1)].into_iter().any(|(columns, rows)| {
+                    position.offset(columns, rows).is_some_and(|near| {
+                        matches!(board.cell(near), Cell::Blossom(_))
+                            && board.cell(near) != own
+                            && self
+                                .groups
+                                .sizes
+                                .get(near.cell_index())
+                                .is_some_and(|size| *size + 1 >= group_size)
+                    })
+                })
+        })
     }
 
     /// Does what is left. The blossoms to carry away: the groups of at least `group_size` connected
@@ -345,6 +370,8 @@ pub(crate) struct Clears {
     pub(crate) mask: CellMask,
     pub(crate) blossoms: u8,
     pub(crate) frost: u8,
+    /// The rare blossoms gathered.
+    pub(crate) rare: u8,
     pub(crate) groups: GroupSizes,
     kinds: u8,
 }
@@ -393,7 +420,7 @@ pub(crate) mod tests {
     use crate::random::Random;
     use crate::variety::Variety;
 
-    /// A field described row by row from the top, as it looks: `.` empty, `#` frost, from `a` to
+    /// A field described row by row from the top, as it looks: `.` empty, `#` frost, `*` rare, from `a` to
     /// `f` the six blossom slots.
     pub(crate) fn board(rows: &[&str]) -> Board {
         let mut board = Board::empty();
@@ -403,6 +430,7 @@ pub(crate) mod tests {
                 let cell = match symbol {
                     '.' => Cell::Empty,
                     '#' => Cell::Frost,
+                    '*' => Cell::Rare,
                     'a'..='f' => {
                         let index = u8::try_from(u32::from(symbol) - u32::from('a')).unwrap();
                         Cell::Blossom(Variety::from_index(index).unwrap())

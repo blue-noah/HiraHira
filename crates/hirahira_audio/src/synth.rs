@@ -197,6 +197,8 @@ impl Synth {
                     });
                 }
             }
+            Cue::RareBorn => self.phrase(Timbre::Bell, [12, 17], (0.06, 0.6), 0.09),
+            Cue::RareGathered => self.phrase(Timbre::Pluck, [10, 12, 15, 17], (0.09, 0.5), 0.07),
             Cue::Gust => {
                 self.play(Note {
                     timbre: Timbre::Wind,
@@ -273,6 +275,28 @@ impl Synth {
         }
         if sound.jingles {
             self.jingle(0.03, -0.4, 0.4);
+        }
+    }
+
+    /// The degrees of the key one after the other, `step` seconds apart, at this volume and with this
+    /// ring in seconds.
+    fn phrase<const N: usize>(
+        &mut self,
+        timbre: Timbre,
+        degrees: [i32; N],
+        (volume, ring): (f32, f32),
+        step: f32,
+    ) {
+        let key = self.music.sound().key;
+        for (order, degree) in (0_u8..).zip(degrees) {
+            self.play(Note {
+                timbre,
+                frequency: frequency(key.degree(degree)),
+                volume,
+                pan: 0.0,
+                envelope: Envelope::struck(ring),
+                delay: step * f32::from(order),
+            });
         }
     }
 
@@ -566,6 +590,8 @@ mod tests {
             Cue::Bloom { chain: 1, cells: 4 },
             Cue::Bloom { chain: 9, cells: 4 },
             Cue::Frost,
+            Cue::RareBorn,
+            Cue::RareGathered,
             Cue::Gust,
             Cue::Season(Sound::Winter),
         ];

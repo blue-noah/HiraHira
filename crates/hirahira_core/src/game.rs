@@ -60,6 +60,8 @@ pub struct Game {
     /// How much the garden has grown this season.
     grown: u16,
     frost_pending: bool,
+    /// Where the gust in progress leaves a rare blossom.
+    meeting: Option<Position>,
     events: Events,
 }
 
@@ -93,6 +95,7 @@ impl Game {
             pieces: 0,
             grown: 0,
             frost_pending: false,
+            meeting: None,
             events: Events::default(),
         })
     }
@@ -292,7 +295,11 @@ impl Game {
             self.chain = self.chain.saturating_add(1);
             let points = self.rules.scoring.points(&clears, self.chain, self.rules.group_size);
             self.score = self.score.saturating_add(points);
-            let growth = u16::from(clears.blossoms) * u16::from(self.chain);
+            let rare = u16::from(clears.rare) * self.rules.rare;
+            let growth = (u16::from(clears.blossoms) + rare) * u16::from(self.chain);
+            if self.rules.rare != 0 {
+                self.meeting = self.search.pollinated(&self.board, &clears.mask, self.rules.group_size);
+            }
             self.grown = self.grown.saturating_add(growth).min(self.rules.garden);
             self.events.push(Event::Cleared {
                 chain: self.chain,
@@ -300,6 +307,9 @@ impl Game {
                 frost: clears.frost,
                 points,
             });
+            if clears.rare > 0 {
+                self.events.push(Event::RareGathered { count: clears.rare });
+            }
             self.enter(Phase::Clearing(clears.mask));
             return;
         }
@@ -347,6 +357,10 @@ impl Game {
         self.timer += 1;
         if self.timer >= self.rules.timing.clear_ticks {
             self.board.remove(mask);
+            if let Some(position) = self.meeting.take() {
+                self.board.set(position, Cell::Rare);
+                self.events.push(Event::RareBorn);
+            }
             self.enter(Phase::Settling);
         }
     }

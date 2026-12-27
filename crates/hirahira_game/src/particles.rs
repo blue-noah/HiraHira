@@ -126,6 +126,7 @@ impl Particles {
             Cell::Empty => return,
             Cell::Blossom(blossom) => Tint::Blossom(blossom),
             Cell::Frost => Tint::Frost,
+            Cell::Rare => Tint::Rare,
         };
         self.items.push(Particle {
             image: Image::Sparkle,

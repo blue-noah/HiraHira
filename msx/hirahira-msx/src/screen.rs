@@ -105,8 +105,12 @@ impl Changes {
             match event {
                 Event::PairSpawned => self.next = true,
                 Event::PairRotated => self.turned = true,
-                Event::PairShifted | Event::SpeedIncreased | Event::SeasonOver | Event::ChainEnded { .. } => {
-                }
+                Event::PairShifted
+                | Event::SpeedIncreased
+                | Event::RareBorn
+                | Event::RareGathered { .. }
+                | Event::SeasonOver
+                | Event::ChainEnded { .. } => {}
                 Event::PairLocked => self.due = Some(Due::Pair),
                 Event::Cleared { .. } => self.due = Some(Due::Bloom),
                 Event::FrostDropped { .. } => self.due = Some(Due::Frost),
@@ -149,7 +153,8 @@ pub struct Screen {
 
 const fn tile(cell: Cell) -> Tile {
     match cell {
-        Cell::Empty => EMPTY,
+        // No rare blossom is born with the rules of this version.
+        Cell::Empty | Cell::Rare => EMPTY,
         Cell::Blossom(variety) => 1 + variety.index(),
         Cell::Frost => FROST,
     }

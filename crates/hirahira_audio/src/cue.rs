@@ -24,6 +24,10 @@ pub enum Cue {
     },
     /// Buds with frost have arrived.
     Frost,
+    /// A group has left a rare blossom: a small bell answers itself higher up.
+    RareBorn,
+    /// Rare blossoms are gathered: the koto climbs over the notes of the gust.
+    RareGathered,
     /// The field is full: a gust sweeps it.
     Gust,
     /// A season has begun: it sounds like this. On the pond it only changes the key of its music,
@@ -60,6 +64,8 @@ impl Cue {
                 Some(Self::Bloom { chain, cells: blossoms.saturating_add(frost) })
             }
             Event::FrostDropped { .. } => Some(Self::Frost),
+            Event::RareBorn => Some(Self::RareBorn),
+            Event::RareGathered { .. } => Some(Self::RareGathered),
             Event::SeasonOver => Some(Self::Gust),
             Event::SeasonChanged => Some(Self::Season(season)),
             Event::PairSpawned | Event::SpeedIncreased | Event::ChainEnded { .. } => None,
@@ -114,6 +120,8 @@ mod tests {
                 Some(Cue::Bloom { chain: 3, cells: 6 }),
             ),
             (Event::FrostDropped { count: 2 }, Some(Cue::Frost)),
+            (Event::RareBorn, Some(Cue::RareBorn)),
+            (Event::RareGathered { count: 1 }, Some(Cue::RareGathered)),
             (Event::SeasonOver, Some(Cue::Gust)),
             (Event::SeasonChanged, Some(Cue::Season(Sound::Autumn))),
             (Event::PairSpawned, None),

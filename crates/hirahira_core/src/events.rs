@@ -39,6 +39,13 @@ pub enum Event {
     /// A new season has begun. Which one is shown is decided by the presentation, from the arena and
     /// from how many seasons have passed (ADR 0022).
     SeasonChanged,
+    /// The gust in progress gathers some rare blossoms.
+    RareGathered {
+        /// How many.
+        count: u8,
+    },
+    /// The gust that has just ended has left a rare blossom.
+    RareBorn,
 }
 
 /// The events of a tick, in order. Fixed capacity, so as not to allocate.

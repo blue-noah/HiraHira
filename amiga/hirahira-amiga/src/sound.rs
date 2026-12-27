@@ -162,7 +162,11 @@ pub const fn command(event: Event, sound: Sound) -> Option<Command> {
                 }
         }
         Event::SeasonChanged => return Some(Command::Season(season(sound))),
-        Event::PairSpawned | Event::SpeedIncreased | Event::ChainEnded { .. } => return None,
+        Event::PairSpawned
+        | Event::SpeedIncreased
+        | Event::ChainEnded { .. }
+        | Event::RareGathered { .. }
+        | Event::RareBorn => return None,
     };
     Some(Command::Cue(program))
 }
