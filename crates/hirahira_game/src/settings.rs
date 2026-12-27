@@ -3,77 +3,8 @@
 //! are sent (ADR 0034). They produce the game rules and are remembered from one game to the next
 //! through the [`SettingsStore`] port.
 
-use hirahira_core::{Rules, Seasons, Speed, Varieties, Variety};
+use hirahira_core::{Pace, Rules};
 use hirahira_garden::ARENAS;
-
-/// How quickly the pairs come down: five levels, from the breeze to the storm.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-pub enum Pace {
-    /// The slowest.
-    Breeze,
-    /// Slow.
-    Gentle,
-    /// The usual speed.
-    #[default]
-    Steady,
-    /// Fast.
-    Brisk,
-    /// The fastest.
-    Storm,
-}
-
-impl Pace {
-    /// All the levels, from the slowest.
-    pub const ALL: [Self; 5] = [Self::Breeze, Self::Gentle, Self::Steady, Self::Brisk, Self::Storm];
-
-    /// The level, from 1 to 5.
-    #[must_use]
-    pub const fn level(self) -> u8 {
-        self as u8 + 1
-    }
-
-    /// The level `level`, from 1 to 5.
-    #[must_use]
-    pub fn from_level(level: u8) -> Option<Self> {
-        Self::ALL.get(usize::from(level.checked_sub(1)?)).copied()
-    }
-
-    /// The English name of the level, as the menu writes it.
-    #[must_use]
-    pub const fn name(self) -> &'static str {
-        match self {
-            Self::Breeze => "Breeze",
-            Self::Gentle => "Gentle",
-            Self::Steady => "Steady",
-            Self::Brisk => "Brisk",
-            Self::Storm => "Storm",
-        }
-    }
-
-    /// The level after this one; after the storm it goes back to the breeze.
-    #[must_use]
-    pub fn next(self) -> Self {
-        Self::from_level(self.level() % 5 + 1).unwrap_or_default()
-    }
-
-    /// The automatic fall of this level: starting speed, top speed and acceleration.
-    #[must_use]
-    pub const fn speed(self) -> Speed {
-        let (start, fastest, every) = match self {
-            Self::Breeze => (64, 20, 25),
-            Self::Gentle => (56, 16, 22),
-            Self::Steady => (48, 12, 20),
-            Self::Brisk => (36, 8, 16),
-            Self::Storm => (26, 5, 12),
-        };
-        Speed {
-            start_ticks_per_row: start,
-            fastest_ticks_per_row: fastest,
-            faster_by_ticks: 2,
-            every_pieces: every,
-        }
-    }
-}
 
 /// The player's choices.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -101,17 +32,11 @@ impl Default for Settings {
     }
 }
 
-/// How much the garden grows in a season (ADR 0041): about thirty pairs, fewer with long chains and
-/// for those who plan the rare blossoms.
-const GARDEN: u16 = 100;
-/// How much a rare blossom makes it grow (ADR 0042).
-const RARE: u16 = 6;
-
 impl Settings {
     /// The minimum number of blossoms in play.
-    pub const FEWEST: u8 = 2;
+    pub const FEWEST: u8 = Rules::FEWEST_BLOSSOMS;
     /// The maximum number of blossoms in play.
-    pub const MOST: u8 = Variety::COUNT;
+    pub const MOST: u8 = Rules::MOST_BLOSSOMS;
 
     /// The same settings with `count` blossoms in play, brought between the minimum and the maximum.
     #[must_use]
@@ -122,10 +47,7 @@ impl Settings {
     /// The game rules: the blossoms stay the same from start to finish.
     #[must_use]
     pub fn rules(self) -> Rules {
-        let blossoms = self.blossoms.clamp(Self::FEWEST, Self::MOST);
-        let varieties = Varieties { initial: blossoms, max: blossoms, add_one_every_seasons: 0 };
-        let seasons = Seasons { chains_per_season: 0 };
-        Rules { varieties, seasons, garden: GARDEN, rare: RARE, speed: self.pace.speed(), ..Rules::default() }
+        Rules::endless(self.blossoms, self.pace)
     }
 
     /// The settings in TOML, to be saved. Without dependencies (ADR 0006): we write and read only
@@ -199,6 +121,8 @@ pub trait SettingsStore {
 
 #[cfg(test)]
 mod tests {
+    use hirahira_core::Varieties;
+
     use super::*;
 
     /// An in-memory store, like the real ones but without a file.
@@ -236,29 +160,6 @@ mod tests {
     fn the_steady_pace_is_todays_speed() {
         assert_eq!(Pace::default().speed(), Rules::default().speed);
         assert_eq!(Settings::default().rules().group_size, Rules::default().group_size);
-    }
-
-    #[test]
-    fn faster_paces_fall_faster_from_start_to_finish() {
-        let speeds = Pace::ALL.map(Pace::speed);
-        assert!(speeds.windows(2).all(|pair| pair[1].start_ticks_per_row < pair[0].start_ticks_per_row));
-        assert!(speeds.windows(2).all(|pair| pair[1].fastest_ticks_per_row < pair[0].fastest_ticks_per_row));
-        assert!(speeds.windows(2).all(|pair| pair[1].every_pieces < pair[0].every_pieces));
-    }
-
-    #[test]
-    fn each_pace_has_its_english_name_for_the_menu() {
-        assert_eq!(Pace::ALL.map(Pace::name), ["Breeze", "Gentle", "Steady", "Brisk", "Storm"]);
-    }
-
-    #[test]
-    fn paces_count_from_one_to_five_and_wrap_around() {
-        assert_eq!(Pace::ALL.map(Pace::level), [1, 2, 3, 4, 5]);
-        assert_eq!(Pace::from_level(0), None);
-        assert_eq!(Pace::from_level(6), None);
-        assert!(Pace::ALL.iter().all(|pace| Pace::from_level(pace.level()) == Some(*pace)));
-        assert_eq!(Pace::Brisk.next(), Pace::Storm);
-        assert_eq!(Pace::Storm.next(), Pace::Breeze);
     }
 
     #[test]
