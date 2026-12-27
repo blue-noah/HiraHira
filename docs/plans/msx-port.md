@@ -303,6 +303,7 @@ It needs Xcode's tools and Homebrew's SDL2, SDL2_ttf, Tcl/Tk, libpng, FreeType, 
 | What | Licence | In the repository |
 | --- | --- | --- |
 | openMSX and buppu3's fork | GPL-2.0 | no: the script clones it; the machines are made from its files on the user's disk |
+| webBlueMSX+ (blueMSX+ for the browser) | GPL-2.0-or-later | no: `scripts/build-msx-player.sh` clones it; the site publishes it with its source (`docs/plans/site.md`, section 6) |
 | C-BIOS | its own free licence (BSD style), shipped with openMSX | no |
 | The V9968 Technical Data Book | MIT (the repository's licence) | no: read and cited |
 | The V9968's RTL | MIT in the repository, but its header forbids commercial use without permission | no; it matters only to whoever ships the chip |

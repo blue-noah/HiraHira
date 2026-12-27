@@ -8,11 +8,11 @@ import { load } from "../stats/load.mjs";
 
 const read = path => readFile(new URL(`../../${path}`, import.meta.url), "utf8");
 const game = JSON.parse(await read("site/data/game.json"));
-const [home, play, status, lost, amiga, amigaPlay, amigaLost, msx, msxLost] = await Promise.all([
+const [home, play, status, lost, amiga, amigaPlay, amigaLost, msx, msxPlay, msxLost] = await Promise.all([
   "site/index", "site/play", "site/status", "site/404", "amiga/index", "amiga/play", "amiga/404", "msx/index",
-  "msx/404",
+  "msx/play", "msx/404",
 ].map(page => read(`web/${page}.html`)));
-const PAGES = { home, play, status, lost, amiga, amigaPlay, amigaLost, msx, msxLost };
+const PAGES = { home, play, status, lost, amiga, amigaPlay, amigaLost, msx, msxPlay, msxLost };
 
 const count = (text, part) => text.split(part).length - 1;
 const matches = (text, pattern) => [...text.matchAll(pattern)].map(([, found]) => found);
@@ -132,10 +132,11 @@ test("the Amiga site offers both disks, points to their checksums and frames the
   assert.ok(amigaLost.includes("Please insert volume"));
 });
 
-test("the MSX site offers the ROM and points to its checksum", () => {
+test("the MSX site offers the ROM, points to its checksum and frames the player", () => {
   assert.ok(msx.includes('href="/rom/hirahira.rom" download'));
   assert.equal(count(msx, '<dd>in <a href="/rom/SHA256SUMS">SHA256SUMS</a></dd>'), 1);
   assert.equal(count(msx, '<figure class="rise"><img'), game.seasons.length);
+  assert.ok(msxPlay.includes('src="/player/index.html"'));
   assert.ok(msxLost.includes("File not found"));
 });
 

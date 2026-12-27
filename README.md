@@ -60,6 +60,8 @@ scripts/stats-query.sh days                   # the anonymous statistics: days, 
 ./scripts/amiga-site-images.sh                # the Amiga site's captures, from the game in Copperline (needs magick)
 ./scripts/msx-site-images.sh                  # the MSX site's captures, from the game in openMSX (needs magick)
 scripts/build-amiga-site.sh amiga/build <Copperline checkout>   # the Amiga site to publish, with the disks and the player
+scripts/build-msx-player.sh <folder>       # the MSX player for the browser, from its pinned source (needs Emscripten 7.0.3)
+scripts/build-msx-site.sh msx/build/hirahira-game.rom <folder of the player>   # the MSX site to publish
 ```
 
 ## In the browser
