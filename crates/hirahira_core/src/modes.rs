@@ -141,7 +141,9 @@ mod tests {
 
     #[test]
     fn todays_garden_is_the_default_endless_game_with_an_end() {
+        assert_eq!(Rules::today().pairs, TODAY_PAIRS);
         assert_eq!(Rules { pairs: 0, ..Rules::today() }, Rules::endless(4, Pace::default()));
+        assert_eq!(Rules::endless(4, Pace::Storm).speed, Pace::Storm.speed());
         assert_eq!(Rules::today().validate(), Ok(()));
         assert_eq!(today_seed(2026, 12, 27), 20_261_227_u32.wrapping_mul(0x9E37_79B1));
         assert_ne!(today_seed(2026, 12, 27), today_seed(2026, 12, 28));
