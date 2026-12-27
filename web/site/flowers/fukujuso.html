@@ -125,7 +125,7 @@
     }
     @layer base {
       * { box-sizing: border-box; min-width: 0; }
-      html { background: var(--light); color-scheme: light; }
+      html { background: var(--light); color-scheme: light; scroll-padding-top: 3.4rem; }
       @media (prefers-reduced-motion: no-preference) { html { scroll-behavior: smooth; } }
       body {
         margin: 0; background: var(--color-surface); color: var(--color-text-primary);
@@ -168,14 +168,14 @@
         &:focus-visible { translate: 0 0; outline-offset: -6px; }
       }
 
-      /* The navigation is one dark block in the corner, over whatever goes by. */
+      /* The navigation is a solid band from side to side: what scrolls goes under it whole, never cut by a corner. */
       header.top {
-        position: fixed; top: 0; right: 0; z-index: 10; background: var(--plum); color: var(--light);
+        position: fixed; inset: 0 0 auto; z-index: 10; background: var(--plum); color: var(--light); box-shadow: 0 1px color-mix(in oklch, var(--light), transparent 60%);
         & .wrap { display: flex; padding: 0; }
         & a, & button { display: flex; align-items: center; min-height: 3.4rem; padding: 0 1.1rem; text-decoration: none; font-weight: 600; }
         & a:hover, & button:hover { background: var(--light); color: var(--plum); }
         & :focus-visible { outline-offset: -6px; }
-        & .brand { font: 1.2rem/1 var(--face); }
+        & .brand { font: 1.2rem/1 var(--face); margin-right: auto; padding-left: max(20px, 3vw); }
         & .button { background: var(--light); color: var(--plum); }
         & .button:hover { background: var(--autumn); }
       }
@@ -186,8 +186,8 @@
       @media (max-width: 1000px) {
         header.top .menu-button { display: flex; }
         #site-menu:not(:popover-open) { display: none; }
-        #site-menu:popover-open { position: fixed; inset: 3.4rem 0 auto auto; display: grid; width: min(20rem, 100%); background: var(--plum); color: var(--light); }
-        #site-menu:popover-open a { font: 1.5rem/1 var(--face); }
+        #site-menu:popover-open { position: fixed; inset: calc(3.4rem + 1px) 0 auto; display: grid; width: 100%; background: var(--plum); color: var(--light); }
+        #site-menu:popover-open a { font: 1.5rem/1 var(--face); padding-inline: max(20px, 3vw); }
       }
 
       .button {
@@ -211,7 +211,7 @@
       body { background: var(--ground); }
       .plate { min-height: 100svh; padding: 0; position: relative; overflow: clip; display: grid; align-content: end; }
       .plate > img { position: absolute; right: -9vw; top: 50%; translate: 0 -50%; width: min(66vw, 118svh); max-width: none; view-transition-name: bloom; }
-      .plate > .kanji { position: absolute; left: max(20px, 3vw); top: max(20px, 3vw); writing-mode: vertical-rl; font: clamp(1.6rem, 3vw, 2.6rem)/1.1 var(--face); letter-spacing: 0.1em; }
+      .plate > .kanji { position: absolute; left: max(20px, 3vw); top: 5rem; writing-mode: vertical-rl; font: clamp(1.6rem, 3vw, 2.6rem)/1.1 var(--face); letter-spacing: 0.1em; }
       .plate .words { position: relative; padding: 9rem 0 2.6rem max(20px, 3vw); width: min(40rem, 56vw); }
       .plate h1 { font-size: clamp(3rem, 8.4vw, 8rem); line-height: 0.92; letter-spacing: -0.045em; margin: 0 0 0.25em -0.04em; white-space: nowrap; }
       .plate .en { font: 1.4rem/1.25 var(--face); }
@@ -228,7 +228,6 @@
       @media (max-width: 760px) {
         .plate > img { position: relative; right: auto; top: auto; translate: 0; justify-self: end; width: 104vw; margin: 4rem -22vw -3rem 0; }
         .plate .words { padding-top: 0; padding-right: 20px; width: auto; }
-        .plate > .kanji { top: 5rem; }
         .near img { display: none; }
       }
       @media print { header.top, footer, .near, .button { display: none !important; } .plate { min-height: 0; } .plate > img { width: 70mm; right: 0; } }

@@ -87,6 +87,7 @@ Measured with Lighthouse, mobile preset (simulated Moto G Power, slow 4G, 4× CP
 | L3 | Touch targets of the navigation and of the blossom cards | ≥ 44 × 44 px |
 | L4 | Components adapt to their container, not only to the window (container queries) | in the stylesheet |
 | L6 | In the year no flower, text, line of today, petal or menu stands on a text | smoke test, 15 sizes from 320 × 480 to 2560 × 1300 and five dates |
+| L7 | The menu is a solid band as wide as the window, and an anchor opens its section right under it | smoke test |
 | L5 | Printing `/` gives the manual on A4: controls, menu and the 24 blossoms, without navigation, buttons or images of the paintings | print stylesheet |
 
 ### 2.6 Search and sharing

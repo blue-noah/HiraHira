@@ -253,6 +253,8 @@ try {
       if (lines.some((line) => line.top - top < box(document.querySelector('header.top')).height)) found.push(`${name(element)} is under the menu`);
       if (lines.some((line) => line.bottom - top > view.clientHeight + 1 || line.left < left)) found.push(`${name(element)} is cut`);
     });
+    const menu = box(document.querySelector('header.top'));
+    if (menu.left > 0 || menu.right < document.documentElement.clientWidth) found.push('the menu does not go from side to side');
     const flower = box(document.querySelector('.hero .flower'));
     if (Math.min(flower.width, flower.height) < 100) found.push(`the flower has ${flower.width}×${flower.height}`);
     return found;
@@ -317,6 +319,22 @@ try {
       check(`/ at ${place} of the year shows ${names.length} texts, all legible (A2)`, names.length > 3 && worst.length === 0, worst.join(' | '));
     }
   });
+
+  // The anchors of the menu leave the heading in sight, under the menu.
+  for (const [name, options] of [['1280 px', { viewport: { width: 1280, height: 900 } }], ['390 px', phone]]) {
+    await part({ title: `the anchors at ${name}`, options }, async (context) => {
+      const { page } = await open(context, '/');
+      await page.addStyleTag({ content: 'html { scroll-behavior: auto !important; }' });
+      for (const anchor of ['versions', 'how-to-play', 'pond', 'seasons', 'flowers', 'faq', 'statistics']) {
+        const [menu, section, heading] = await page.evaluate((anchor) => {
+          location.hash = anchor;
+          const top = (selector) => document.querySelector(selector).getBoundingClientRect();
+          return [top('header.top').bottom, top(`#${anchor}`).top, top(`#${anchor} h2`).top];
+        }, anchor);
+        check(`/#${anchor} opens right under the menu at ${name} (L7)`, Math.abs(section - menu) < 2 && heading > menu, `${menu} ${section} ${heading}`);
+      }
+    });
+  }
 
   // The switch of the machines, by keyboard and without JavaScript.
   for (const javaScriptEnabled of [true, false]) {
