@@ -19,6 +19,9 @@ pub mod stats;
 mod title;
 mod touch_pad;
 
+// The core's, with the settings and the session that use them.
+pub use hirahira_core::{Pace, TODAY_PAIRS};
+
 pub use cascade::{Burst, Cascade, GustPace};
 pub use gestures::{Direction, Finger, Gesture, Gestures, HOLD_TIME, TAP_SLOP, TAP_TIME, Touch};
 pub use high_scores::{
@@ -29,8 +32,8 @@ pub use pause::{PauseSign, PauseView, Resume};
 pub use question::{Answer, Question, QuestionView};
 pub use scene::{Background, Bloom, Image, Morph, PLANTS, Scene, Sprite, Tint};
 pub use scores::{Back, Scores, ScoresEvent, ScoresOutcome, ScoresView};
-pub use session::{Session, TICK, TICKS_PER_SECOND, TODAY_PAIRS};
-pub use settings::{Pace, Settings, SettingsStore};
+pub use session::{Session, TICK, TICKS_PER_SECOND};
+pub use settings::{Settings, SettingsStore};
 pub use title::{
     Breed, Choice, Drift, Fish, Floater, Lotus, Pad, Plan, PondView, Ring, Slot, Stage, Title, TitleEvent,
     Words,

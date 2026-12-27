@@ -1,6 +1,7 @@
 use super::*;
 use crate::board::tests::board;
-use crate::geometry::{ROWS, at};
+use crate::geometry::{ROWS, VISIBLE_ROWS, at};
+use crate::modes::Pace;
 use crate::pair::Orientation;
 use crate::rules::{AutoRepeat, Frost, Seasons, Speed, Timing, Varieties};
 
@@ -335,6 +336,37 @@ fn the_same_seed_and_buttons_replay_the_same_game() {
 }
 
 #[test]
+fn the_endless_game_of_the_players_replays_the_same_on_the_msx() {
+    // Given the rules people play by, with the garden and the rare blossoms, and the reference buttons
+    let mut game = Game::new(Rules::endless(4, Pace::Steady), 2026).unwrap();
+    let mut buttons = Random::new(11);
+    let (mut born, mut gathered) = (0, 0);
+    // When the game goes on for five and a half minutes
+    for _ in 0..20_000 {
+        for event in game.step(Buttons::from_bits(buttons.next_u32().to_le_bytes()[0])).iter() {
+            match event {
+                Event::RareBorn => born += 1,
+                Event::RareGathered { count } => gathered += count,
+                _ => {}
+            }
+        }
+    }
+    // Then it is the game of `GARDEN` in msx/Makefile, whose field is written from the top row
+    let rows = (0..VISIBLE_ROWS).rev();
+    let field: String = rows
+        .flat_map(|row| (0..COLUMNS).map(move |column| at(column, row)))
+        .map(|position| match game.board().cell(position) {
+            Cell::Empty => '0',
+            Cell::Blossom(variety) => char::from(b'1' + variety.index()),
+            Cell::Frost => '7',
+            Cell::Rare => 'e',
+        })
+        .collect();
+    assert_eq!((game.score(), game.pieces(), game.seasons_passed(), born, gathered), (6440, 435, 1, 14, 6));
+    assert_eq!(field, "000000000000000000000000000000000000000000000000000000240000030000042300");
+}
+
+#[test]
 fn after_the_last_pair_of_a_game_with_an_end_the_field_is_swept() {
     // Given a game of two pairs
     let mut game = Game::new(Rules { pairs: 2, ..rules() }, 1).unwrap();
@@ -400,8 +432,16 @@ fn a_group_beside_almost_a_group_of_another_kind_leaves_a_rare_blossom() {
     game.board = board(&field);
     put(&mut game, SAKURA_PAIR, 1, 2);
     // When the group is carried away
-    let events = idle(&mut game, 10);
-    // Then a rare blossom is where the two touched, and the garden has grown by the four
+    let mut events = Vec::new();
+    let mut meetings = Vec::new();
+    for _ in 0..10 {
+        events.extend(step(&mut game, Buttons::NONE));
+        meetings.extend(game.meeting());
+    }
+    // Then until the gust ends it is known where the rare blossom will be
+    assert_eq!(meetings, [at(1, 0); 2]);
+    assert_eq!(game.meeting(), None);
+    // And a rare blossom is where the two touched, and the garden has grown by the four
     assert!(events.contains(&Event::RareBorn));
     assert_eq!(game.board, board(&["b.....", "b.....", "b*...."]));
     assert_eq!(game.grown(), 4);
