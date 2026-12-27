@@ -11,7 +11,7 @@
 #   site.sh msx <folder> <rom>       writes the MSX site's pages in <folder>, with the checksum of the
 #                                    ROM in <rom>, from its SHA256SUMS
 #
-# It needs Zola 0.23 (`brew install zola`).
+# It needs Zola 0.23 (`brew install zola`) and Python 3.
 set -euo pipefail
 
 root=${0:A:h:h}
@@ -71,7 +71,16 @@ build() {
   put status $work/site/status.html
   put stats $work/site/stats.js
   \cp -f $pages/404.html $work/site/404.html
-  mkdir -p $work/site/img
+  mkdir -p $work/site/img $work/site/flowers
+  # The flowers' pages, the Markdown of the pages and the files for search engines and agents, which
+  # Zola writes in one page, each after a line with its name (ADR 0047).
+  local flower address=https://hirahira.keepcalm.fun
+  for flower in $pages/flowers/*(/:t); do
+    put flowers/$flower $work/site/flowers/$flower.html
+    python3 $root/scripts/site-markdown.py $work/site/flowers/$flower.html $address/flowers/$flower > $work/site/flowers/$flower.md
+  done
+  python3 $root/scripts/site-markdown.py $work/site/index.html $address/ > $work/site/index.md
+  awk -v folder=$work/site '/^==> / { file = folder "/" $2; next } { print > file }' $pages/files/index.html
   \cp -Rf $work/game/flowers $work/site/img/flowers
   put amiga $work/amiga/index.html
   put amiga/play $work/amiga/play.html
@@ -81,13 +90,13 @@ build() {
   put msx/play $work/msx/play.html
   put msx/not-found $work/msx/404.html
   mkdir -p $work/amiga/fonts $work/msx/fonts
-  \cp -f $root/web/site/fonts/*.woff2 $work/amiga/fonts/
-  \cp -f $root/web/site/fonts/*.woff2 $work/msx/fonts/
+  \cp -f $root/web/site/fonts/eb-garamond-latin.woff2 $work/amiga/fonts/
+  \cp -f $root/web/site/fonts/eb-garamond-latin.woff2 $work/msx/fonts/
 }
 
 write() {
   build
-  \rm -rf -- $root/web/site/img/flowers
+  \rm -rf -- $root/web/site/img/flowers $root/web/site/flowers
   \cp -Rf $work/site $work/amiga $work/msx $root/web/
 }
 
@@ -105,8 +114,8 @@ check() {
   }
   differ $site/data/game.json $work/new.json
   for file in $work/(site|amiga|msx)/**/*(.); do differ $root/web/${file#$work/} $file; done
-  for file in $root/web/site/img/flowers/*(.); do
-    [[ -e $work/site/img/flowers/${file:t} ]] || { print -u2 "${file#$root/}: no blossom uses it"; out_of_date=1 }
+  for file in $root/web/site/(img/flowers|flowers)/*(.); do
+    [[ -e $work/${file#$root/web/} ]] || { print -u2 "${file#$root/}: no blossom uses it"; out_of_date=1 }
   done
   return $out_of_date
 }

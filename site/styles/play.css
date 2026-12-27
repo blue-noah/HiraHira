@@ -51,7 +51,7 @@
   }
   #unsupported .kana { margin: 0; color: var(--color-accent-text); letter-spacing: 0.3em; font-size: 0.95rem; }
   #unsupported h1 {
-    margin: 0.3em 0 0.5em; font: 400 clamp(1.8rem, 5.5vw, 2.3rem)/1.2 var(--serif); font-synthesis: none;
+    margin: 0.3em 0 0.5em; font: 400 clamp(1.8rem, 5.5vw, 2.3rem)/1.2 var(--face); font-synthesis: none;
   }
   #unsupported p { margin: 0 0 1em; color: var(--color-text-secondary); }
   #unsupported .ways { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 0.8rem 1.4rem; margin: 0.6rem 0 0; }

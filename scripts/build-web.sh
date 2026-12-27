@@ -42,6 +42,7 @@ cp $root/web/_headers $root/web/_redirects $out/
 # The menu letters come from EB Garamond: its licence travels with the game (ADR 0021).
 mkdir -p $out/licenses
 cp $root/assets/fonts/OFL.txt $out/licenses/EBGaramond-OFL.txt
+cp $root/assets/fonts/ShipporiAntique-OFL.txt $out/licenses/
 # JS and wasm go together: they end up in a folder named after the build's fingerprint, which the
 # browser can cache forever. Only the pages, which name them, are revalidated on every visit.
 version=$(cat $out/hirahira.js $wasm | shasum -a 256 | cut -c1-12)

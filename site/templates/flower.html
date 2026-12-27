@@ -1,0 +1,102 @@
+{# The page of a flower (ADR 0047): its slug is the page's name. -#}
+{% set game = load_data(path="data/game.json") -%}
+{% set flowers = load_data(path="data/flowers.toml") -%}
+{% set words = load_data(path="data/words.toml") -%}
+{% set all = [...game.seasons[0].flowers, ...game.seasons[1].flowers, ...game.seasons[2].flowers, ...game.seasons[3].flowers] -%}
+{% set slugs = [one.slug for one in all] -%}
+{% set about = flowers[page.slug] -%}
+{% set_global place = -1 -%}
+{% for one in all %}{% if one.slug == page.slug %}{% set_global place = loop.index0 %}{% endif %}{% endfor -%}
+{% set per_season = game.seasons[0].flowers | length -%}
+{% set flower = all[place] -%}
+{% set season = game.seasons[place // per_season] -%}
+{% set order = place % per_season -%}
+{% set before = all[(place + all | length - 1) % (all | length)] -%}
+{% set after = all[(place + 1) % (all | length)] -%}
+{% set url = "https://hirahira.keepcalm.fun/flowers/" ~ page.slug -%}
+{% set name %}{{ <capital text={flower.name}/> }}{% endset -%}
+{% set description %}{{ name }} ({{ about.kanji }}), {{ flower.common | safe }}: when it blooms in Japan, its story, and its place in the {{ season.name | lower }} of HiraHira, a calm falling-blossom puzzle game.{% endset -%}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ name }} {{ about.kanji }}, {{ flower.common | safe }} · HiraHira</title>
+  <meta name="description" content="{{ description }}">
+  <link rel="canonical" href="{{ url }}">
+  <link rel="alternate" type="text/markdown" href="/flowers/{{ page.slug }}.md" title="This page in Markdown">
+  <meta name="robots" content="index, follow, max-image-preview:large">
+  <meta name="theme-color" content="{{ words.grounds[season.slug] }}">
+  <link rel="icon" href="/favicon.ico" sizes="32x32">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+  <link rel="manifest" href="/site.webmanifest">
+{% include "view-transition.html" %}
+  <meta property="og:type" content="article">
+  <meta property="og:site_name" content="HiraHira">
+  <meta property="og:title" content="{{ name }} {{ about.kanji }}, {{ flower.common | safe }}">
+  <meta property="og:description" content="{{ description }}">
+  <meta property="og:url" content="{{ url }}">
+  <meta property="og:image" content="https://hirahira.keepcalm.fun{{ <address path="img/og-image.jpg"/> }}">
+  <link rel="preload" as="font" href="{{ <address path="fonts/shippori-antique-latin.woff2"/> }}" type="font/woff2" crossorigin>
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "WebPage",
+        "@id": "{{ url }}",
+        "url": "{{ url }}",
+        "name": "{{ name }} {{ about.kanji }}",
+        "inLanguage": "en",
+        "isPartOf": { "@id": "https://hirahira.keepcalm.fun/#website" },
+        "primaryImageOfPage": "https://hirahira.keepcalm.fun/img/flowers/{{ page.slug }}.svg",
+        "about": {
+          "@type": "Taxon",
+          "name": "{% for part in flower.species %}{% if not loop.first %} {% endif %}{{ part[1] }}{% endfor %}",
+          "alternateName": ["{{ flower.name }}", "{{ about.kanji }}", "{{ flower.common | safe }}"]
+        }
+      },
+      {
+        "@type": "BreadcrumbList",
+        "itemListElement": [
+          { "@type": "ListItem", "position": 1, "name": "HiraHira", "item": "https://hirahira.keepcalm.fun/" },
+          { "@type": "ListItem", "position": 2, "name": "{{ name }}", "item": "{{ url }}" }
+        ]
+      }
+    ]
+  }
+  </script>
+  <style>
+{{ <styles names={["year/tokens", "year/site", "year/flower"]}/> }}
+  </style>
+</head>
+<body class="{{ season.slug }}">
+
+{% include "header.html" %}
+
+<main id="main" tabindex="-1">
+  <section class="plate">
+    <img src="{{ <address path={"img/flowers/" ~ page.slug ~ ".svg"}/> }}" width="900" height="900" fetchpriority="high" alt="{{ about.picture }}">
+    <p class="kanji" lang="ja">{{ about.kanji }}</p>
+    <div class="words">
+      <h1>{{ name }}</h1>
+      <p class="en">{{ <capital text={flower.common}/> }} · {{ <species flower={flower}/> }}</p>
+      <p>In bloom: {{ about.months }}.</p>
+      {% set from = (about.blooms[0] + 10) % 12 %}{% set long = (about.blooms[1] - about.blooms[0] + 12) % 12 -%}
+      <ol class="when" aria-hidden="true" style="--from: {{ from }}; --long: {% if from + long > 12 %}{{ 12 - from }}{% else %}{{ long }}{% endif %}">{% for month in words.months %}<li>{{ month[0] }}</li>{% endfor %}</ol>
+      <p>{{ about.about | safe }}</p>
+      <p>In the game it is the {{ game.families[order] }} flower of {{ season.name | lower }}{% if order < game.rules.fewest_blossoms %}, always in play{% else %}, in play from {{ <number n={order + 1}/> }} kinds of blossom up{% endif %}.</p>
+      <p><a class="button" href="/play">Play HiraHira</a></p>
+    </div>
+  </section>
+  <nav class="near" aria-label="Other flowers">
+    <a href="/flowers/{{ before.slug }}" rel="prev"><img src="{{ <address path={"img/flowers/" ~ before.slug ~ ".svg"}/> }}" width="74" height="74" loading="lazy" alt=""><span><small>Before</small>{{ <capital text={before.name}/> }}</span></a>
+    <a href="/flowers/{{ after.slug }}" rel="next"><span><small>After</small>{{ <capital text={after.name}/> }}</span><img src="{{ <address path={"img/flowers/" ~ after.slug ~ ".svg"}/> }}" width="74" height="74" loading="lazy" alt=""></a>
+  </nav>
+</main>
+
+{% include "footer.html" %}
+
+</body>
+</html>

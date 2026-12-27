@@ -1,0 +1,34 @@
+{% set game = load_data(path="data/game.json") -%}
+{% set flowers = load_data(path="data/flowers.toml") -%}
+{% set all = [...game.seasons[0].flowers, ...game.seasons[1].flowers, ...game.seasons[2].flowers, ...game.seasons[3].flowers] -%}
+{% set home = "https://hirahira.keepcalm.fun/" -%}
+==> llms.txt
+# HiraHira
+
+> A calm falling-blossom puzzle game set in a Japanese garden, free in the browser (WebGPU), without download, account or ads. Match {{ game.rules.group }} blossoms of a kind on a field of {{ game.rules.columns }} columns and {{ game.rules.rows }} rows, build chains, and drift through the four seasons. {{ all | length }} real flowers, each in the months it blooms in Japan. Also for the Amiga 1200 and the MSX2++.
+
+Every page has a Markdown version at its address with `.md` added.
+
+## The game
+
+- [HiraHira]({{ home }}index.md): what it is, how to play, controls, scoring, tips, seasons, questions, statistics and privacy
+- [Play]({{ home }}play): the game itself, for a browser with WebGPU
+- [HiraHira for the Amiga 1200](https://amiga.hirahira.keepcalm.fun/): two floppy disks, and a player in the browser
+- [HiraHira for the MSX2++](https://msx.hirahira.keepcalm.fun/): a cartridge image for the V9968, and a player in the browser
+
+## The flowers
+
+{% for flower in all %}- [{{ flower.name }} {{ flowers[flower.slug].kanji }}]({{ home }}flowers/{{ flower.slug }}.md): {{ flower.common | safe }}, {{ flowers[flower.slug].months }}
+{% endfor -%}
+==> sitemap.xml
+<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">
+  <url>
+    <loc>{{ home }}</loc>
+{% for season in game.seasons %}    <image:image><image:loc>{{ home }}img/{{ season.slug }}.webp</image:loc></image:image>
+{% endfor %}  </url>
+{% for flower in all %}  <url>
+    <loc>{{ home }}flowers/{{ flower.slug }}</loc>
+    <image:image><image:loc>{{ home }}img/flowers/{{ flower.slug }}.svg</image:loc></image:image>
+  </url>
+{% endfor %}</urlset>
