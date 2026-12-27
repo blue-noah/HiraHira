@@ -10,6 +10,8 @@
 use hirahira_core::{PairKinds, Variety};
 use hirahira_garden::Season;
 
+use crate::pause::PauseView;
+
 /// Everything needed to draw a frame.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Scene {
@@ -40,6 +42,8 @@ pub struct Scene {
     pub chain: u8,
     /// How far the colour has faded towards greys, from 0 to 1: the sign of the pause.
     pub grey: f32,
+    /// The sign that says how to resume, if the game is paused with nothing else in front of it.
+    pub pause: Option<PauseView>,
 }
 
 /// The background: during a season change the new season is laid over the previous one.

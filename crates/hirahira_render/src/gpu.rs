@@ -1,10 +1,16 @@
 //! The part that talks to the GPU: surface, textures, pipelines, drawing of the batches.
 
 use core::fmt;
+use core::sync::atomic::{AtomicU64, Ordering};
 use core::time::Duration;
+use std::sync::Arc;
 
 use hirahira_game::{PondView, Scene};
 use hirahira_garden::Season;
+#[cfg(target_arch = "wasm32")]
+use js_sys::{Function, Object, Reflect};
+#[cfg(target_arch = "wasm32")]
+use wasm_bindgen::{JsCast, JsValue};
 
 use crate::backdrop::Backdrops;
 use crate::brush;
@@ -40,6 +46,9 @@ pub enum Error {
     /// The catalogue names a painting the program does not have.
     #[cfg(not(target_arch = "wasm32"))]
     Missing(&'static str),
+    /// The browser does not copy a painting to the GPU, and says why.
+    #[cfg(target_arch = "wasm32")]
+    Copy(String),
     /// The surface is not compatible with the GPU.
     Unsupported,
     /// The drawn image cannot be read back.
@@ -56,6 +65,8 @@ impl fmt::Display for Error {
             Self::Asset(error) => write!(formatter, "asset: {error}"),
             #[cfg(not(target_arch = "wasm32"))]
             Self::Missing(file) => write!(formatter, "missing painting {file}"),
+            #[cfg(target_arch = "wasm32")]
+            Self::Copy(why) => write!(formatter, "painting not copied: {why}"),
             Self::Unsupported => formatter.write_str("surface not compatible with the GPU"),
             Self::Readback => formatter.write_str("drawn image not readable"),
         }
@@ -186,6 +197,19 @@ impl Renderer {
         Ok(Self { surface, config, painter, adapter: adapter.get_info() })
     }
 
+    /// Has `report` tell the errors of the GPU from here on, instead of ending the program as wgpu
+    /// does by itself: a painting that a driver refuses is no reason to stop a game. Only the first
+    /// ones are told, because an error in a frame comes back at every frame.
+    pub fn report_errors(&self, report: fn(&dyn std::error::Error)) {
+        const TOLD: u64 = 8;
+        let errors = AtomicU64::new(0);
+        self.painter.device.on_uncaptured_error(Arc::new(move |error: wgpu::Error| {
+            if errors.fetch_add(1, Ordering::Relaxed) < TOLD {
+                report(&error);
+            }
+        }));
+    }
+
     /// The GPU's name and PCI vendor, as the driver gives them; the vendor is 0 when the driver
     /// has none, as with Metal. In the browser the name is empty or a description: the page reads
     /// the vendor and the architecture from WebGPU itself (ADR 0034).
@@ -196,8 +220,12 @@ impl Renderer {
 
     /// Hangs the backdrop painting of `season`. If its colour has already been seen, the painting
     /// fades in over the colour; otherwise it appears at once.
-    pub fn hang(&mut self, season: Season, painting: Painting) {
-        self.painter.hang(season, painting);
+    ///
+    /// # Errors
+    ///
+    /// The browser refuses to copy the painting to the GPU: the season keeps its colour.
+    pub fn hang(&mut self, season: Season, painting: Painting) -> Result<(), Error> {
+        self.painter.hang(season, painting)
     }
 
     /// The window has changed size.
@@ -327,18 +355,21 @@ fn offscreen<G: crate::painting::Gallery<Error = Error>>(
     let mut broken = None;
     let first = Season::new(0, 0).ok_or(Error::Unsupported)?;
     block_on(hang_everything(gallery, first, |season, painting| match painting {
-        Ok(painting) => painter.hang(season, painting),
+        Ok(painting) => broken = painter.hang(season, painting).err().or(broken.take()),
         Err(error) => broken = Some(error),
     }));
     if let Some(error) = broken {
         return Err(error);
     }
-    let target = painter.device.create_texture(&texture_2d(
-        "snapshot",
-        (width, height),
-        format,
-        wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-    ));
+    let target = new_texture(
+        &painter.device,
+        &texture_2d(
+            "snapshot",
+            (width, height),
+            format,
+            wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+        ),
+    );
     Ok((painter, target))
 }
 
@@ -347,12 +378,15 @@ fn offscreen<G: crate::painting::Gallery<Error = Error>>(
 fn read_back(painter: &Painter, target: &wgpu::Texture, width: u32, height: u32) -> Result<Vec<u8>, Error> {
     let size = wgpu::Extent3d { width, height, depth_or_array_layers: 1 };
     let row = (4 * width).next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
-    let readback = painter.device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some("readback"),
-        size: u64::from(row * height),
-        usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-        mapped_at_creation: false,
-    });
+    let readback = new_buffer(
+        &painter.device,
+        &wgpu::BufferDescriptor {
+            label: Some("readback"),
+            size: u64::from(row * height),
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        },
+    );
     let mut encoder = painter.device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
     encoder.copy_texture_to_buffer(
         target.as_image_copy(),
@@ -470,15 +504,20 @@ impl Painter {
         }
     }
 
-    fn hang(&mut self, season: Season, painting: Painting) {
+    #[cfg_attr(
+        not(target_arch = "wasm32"),
+        allow(clippy::unnecessary_wraps, reason = "only the browser can refuse")
+    )]
+    fn hang(&mut self, season: Season, painting: Painting) -> Result<(), Error> {
         let view = match painting {
             Painting::Pixels(image) => upload(&self.device, &self.queue, &image, "backdrop"),
             #[cfg(target_arch = "wasm32")]
-            Painting::Bitmap(bitmap) => upload_bitmap(&self.device, &self.queue, bitmap, "backdrop"),
+            Painting::Bitmap(bitmap) => upload_bitmap(&self.device, &self.queue, &bitmap, "backdrop")?,
         };
         let group = image_group(&self.device, &self.images, &self.sampler, &view, "backdrop");
         self.backgrounds[season.slot()] = Some(group);
         self.backdrops.hang(season);
+        Ok(())
     }
 
     fn paint(
@@ -872,15 +911,18 @@ fn brush_group(
 ) -> wgpu::BindGroup {
     let levels = brush::texture();
     let side = u32::try_from(brush::SIZE).unwrap_or(1);
-    let texture = device.create_texture(&wgpu::TextureDescriptor {
-        mip_level_count: u32::try_from(levels.len()).unwrap_or(1),
-        ..texture_2d(
-            "brush strokes",
-            (side, side),
-            wgpu::TextureFormat::R8Unorm,
-            wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-        )
-    });
+    let texture = new_texture(
+        device,
+        &wgpu::TextureDescriptor {
+            mip_level_count: u32::try_from(levels.len()).unwrap_or(1),
+            ..texture_2d(
+                "brush strokes",
+                (side, side),
+                wgpu::TextureFormat::R8Unorm,
+                wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            )
+        },
+    );
     for (level, pixels) in (0_u32..).zip(&levels) {
         let side = (side >> level).max(1);
         queue.write_texture(
@@ -935,6 +977,33 @@ fn texture_2d(
     }
 }
 
+/// The bytes of the textures and the buffers made so far.
+static MADE: AtomicU64 = AtomicU64::new(0);
+
+/// The bytes of the GPU's memory the drawing has asked for since the program started, textures and
+/// buffers, for the telemetry: what the driver adds and the window's own images are not counted.
+#[must_use]
+pub fn gpu_bytes() -> u64 {
+    MADE.load(Ordering::Relaxed)
+}
+
+/// A texture, counted.
+fn new_texture(device: &wgpu::Device, descriptor: &wgpu::TextureDescriptor<'_>) -> wgpu::Texture {
+    let pixel = u64::from(descriptor.format.block_copy_size(None).unwrap_or(4));
+    let levels = (0..descriptor.mip_level_count).map(|level| {
+        let size = descriptor.mip_level_size(level).unwrap_or_default();
+        u64::from(size.width) * u64::from(size.height) * u64::from(size.depth_or_array_layers) * pixel
+    });
+    MADE.fetch_add(levels.sum(), Ordering::Relaxed);
+    device.create_texture(descriptor)
+}
+
+/// A buffer, counted.
+fn new_buffer(device: &wgpu::Device, descriptor: &wgpu::BufferDescriptor<'_>) -> wgpu::Buffer {
+    MADE.fetch_add(descriptor.size, Ordering::Relaxed);
+    device.create_buffer(descriptor)
+}
+
 fn filled_buffer(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
@@ -942,12 +1011,15 @@ fn filled_buffer(
     bytes: &[u8],
     usage: wgpu::BufferUsages,
 ) -> wgpu::Buffer {
-    let buffer = device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some(label),
-        size: bytes.len() as u64,
-        usage: usage | wgpu::BufferUsages::COPY_DST,
-        mapped_at_creation: false,
-    });
+    let buffer = new_buffer(
+        device,
+        &wgpu::BufferDescriptor {
+            label: Some(label),
+            size: bytes.len() as u64,
+            usage: usage | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        },
+    );
     queue.write_buffer(&buffer, 0, bytes);
     buffer
 }
@@ -962,12 +1034,15 @@ fn device_descriptor(adapter: &wgpu::Adapter) -> wgpu::DeviceDescriptor<'static>
 }
 
 fn instance_buffer(device: &wgpu::Device, count: usize, size: usize) -> wgpu::Buffer {
-    device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some("instances"),
-        size: (count * size) as u64,
-        usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
-        mapped_at_creation: false,
-    })
+    new_buffer(
+        device,
+        &wgpu::BufferDescriptor {
+            label: Some("instances"),
+            size: (count * size) as u64,
+            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        },
+    )
 }
 
 fn image_group(
@@ -988,12 +1063,15 @@ fn image_group(
 }
 
 fn upload(device: &wgpu::Device, queue: &wgpu::Queue, image: &Image, label: &str) -> wgpu::TextureView {
-    let texture = device.create_texture(&texture_2d(
-        label,
-        (image.width, image.height),
-        wgpu::TextureFormat::Rgba8Unorm,
-        wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-    ));
+    let texture = new_texture(
+        device,
+        &texture_2d(
+            label,
+            (image.width, image.height),
+            wgpu::TextureFormat::Rgba8Unorm,
+            wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        ),
+    );
     queue.write_texture(
         texture.as_image_copy(),
         &image.pixels,
@@ -1006,38 +1084,47 @@ fn upload(device: &wgpu::Device, queue: &wgpu::Queue, image: &Image, label: &str
 /// An image decoded by the browser goes to the GPU without passing through the wasm: the browser
 /// makes the copy, whole, upright and with the alpha as it is. The texture must also be usable as
 /// a render target, as WebGPU requires for these copies.
+///
+/// The browser is asked for the copy directly: it can refuse it, as Chromium on Linux does now and
+/// then with software graphics, and wgpu's own function would then end the program.
 #[cfg(target_arch = "wasm32")]
 fn upload_bitmap(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
-    bitmap: web_sys::ImageBitmap,
+    bitmap: &web_sys::ImageBitmap,
     label: &str,
-) -> wgpu::TextureView {
-    let texture = device.create_texture(&texture_2d(
-        label,
-        (bitmap.width(), bitmap.height()),
-        wgpu::TextureFormat::Rgba8Unorm,
-        wgpu::TextureUsages::TEXTURE_BINDING
-            | wgpu::TextureUsages::COPY_DST
-            | wgpu::TextureUsages::RENDER_ATTACHMENT,
-    ));
-    queue.copy_external_image_to_texture(
-        &wgpu::CopyExternalImageSourceInfo {
-            source: wgpu::ExternalImageSource::ImageBitmap(bitmap),
-            origin: wgpu::Origin2d::ZERO,
-            flip_y: false,
-        },
-        wgpu::CopyExternalImageDestInfo {
-            texture: &texture,
-            mip_level: 0,
-            origin: wgpu::Origin3d::ZERO,
-            aspect: wgpu::TextureAspect::All,
-            color_space: wgpu::PredefinedColorSpace::Srgb,
-            premultiplied_alpha: false,
-        },
-        texture.size(),
+) -> Result<wgpu::TextureView, Error> {
+    let texture = new_texture(
+        device,
+        &texture_2d(
+            label,
+            (bitmap.width(), bitmap.height()),
+            wgpu::TextureFormat::Rgba8Unorm,
+            wgpu::TextureUsages::TEXTURE_BINDING
+                | wgpu::TextureUsages::COPY_DST
+                | wgpu::TextureUsages::RENDER_ATTACHMENT,
+        ),
     );
-    texture.create_view(&wgpu::TextureViewDescriptor::default())
+    let (Some(browser), Some(target)) = (queue.as_webgpu(), texture.as_webgpu()) else {
+        return Err(Error::Unsupported);
+    };
+    let copy = || -> Result<(), JsValue> {
+        let (source, destination, size) = (Object::new(), Object::new(), Object::new());
+        Reflect::set(&source, &"source".into(), bitmap)?;
+        Reflect::set(&destination, &"texture".into(), target.as_ref())?;
+        Reflect::set(&size, &"width".into(), &bitmap.width().into())?;
+        Reflect::set(&size, &"height".into(), &bitmap.height().into())?;
+        let browser: &JsValue = browser.as_ref();
+        let function: Function = Reflect::get(browser, &"copyExternalImageToTexture".into())?.dyn_into()?;
+        function.call3(browser, &source, &destination, &size)?;
+        Ok(())
+    };
+    copy().map_err(|why| {
+        Error::Copy(
+            why.dyn_ref::<js_sys::Error>().map_or_else(|| format!("{why:?}"), |why| why.message().into()),
+        )
+    })?;
+    Ok(texture.create_view(&wgpu::TextureViewDescriptor::default()))
 }
 
 #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "limited to the window")]
