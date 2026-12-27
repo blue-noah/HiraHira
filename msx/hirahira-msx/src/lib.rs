@@ -20,6 +20,8 @@ mod controls;
 #[cfg(not(feature = "core-check"))]
 mod field;
 #[cfg(not(feature = "core-check"))]
+mod keys;
+#[cfg(not(feature = "core-check"))]
 mod living;
 #[cfg(not(feature = "core-check"))]
 mod menu;
@@ -76,8 +78,21 @@ mod marks {
     pub const SCORES: u8 = 0x11;
     /// The question before leaving shows.
     pub const QUESTION: u8 = 0x12;
-    /// The game goes on after the question.
+    /// The game goes on after the question or the pause.
     pub const RESUMED: u8 = 0x13;
+    /// The pause shows.
+    pub const PAUSED: u8 = 0x14;
+    /// The sound is on, or off.
+    pub const SOUND_ON: u8 = 0x15;
+    pub const SOUND_OFF: u8 = 0x16;
+    /// The settings show.
+    pub const SETTINGS: u8 = 0x17;
+    /// The day of today's garden shows, to be confirmed.
+    pub const DAY: u8 = 0x18;
+    /// Today's garden has ended.
+    pub const ENDED: u8 = 0x19;
+    /// The marker is on row 0 of the choices; then the other rows.
+    pub const ROW: u8 = 0x40;
     /// The first code of the ROM runs, after the BIOS.
     pub const BEGUN: u8 = 0x20;
     /// The loader's picture shows.

@@ -20,6 +20,7 @@
 //! - `expected.png`: the screen the proof must show without its sprites, to compare with
 //!   openMSX's screenshots;
 //! - `score.txt`: the music's notes, to compare with a recording ([`sounds::score`]);
+//! - `keys.txt`: the keys, to press them all in openMSX ([`keys`]);
 //! - `quality.txt`: how far the paintings and the blossoms are from the full colour, in ΔE
 //!   ([`measure`], [`quality`]).
 //!
@@ -44,6 +45,7 @@ pub mod sprites;
 use std::fmt::Write as _;
 use std::path::Path;
 
+use hirahira_controls::{Action, Platform, ways};
 use hirahira_garden::Season;
 
 use self::epal::Rgb5;
@@ -74,6 +76,9 @@ pub const FROST: (u32, u32) = (6, 3);
 pub const BUDS: usize = sheet::BLOSSOMS + 1;
 /// The rare blossom in the sheet, after the buds.
 pub const RARE: usize = BUDS + sheet::BLOSSOMS;
+/// The six blossoms bent by the wind, in the places of the sheet that the rest leaves free: their x and row.
+pub const BENT: [(usize, usize); sheet::BLOSSOMS] =
+    [(224, 0), (240, 0), (208, 16), (224, 16), (240, 16), (96, 16)];
 /// The digits of the score: their em, their cell, and the x and row of the first in the sheet.
 pub const DIGIT_EM: u16 = 16;
 pub const DIGIT: (usize, usize) = (8, 12);
@@ -141,8 +146,10 @@ pub struct Assets {
     pub start: Stamp,
     /// The sprites of mode 3.
     pub sprites: Sprites,
-    /// The texts of the menu.
+    /// The texts of the menu, and those of its lists.
     pub menu: menu::Menu,
+    pub lists: menu::Menu,
+    pub day: menu::Menu,
     /// The colours the palette is chosen for: the painting's, and the blossoms'
     /// [`BLOSSOM_WEIGHT`] times.
     pub colours: Vec<Lab>,
@@ -203,6 +210,8 @@ pub fn assets(painting: &image::RgbImage, cells: &image::RgbaImage, season: Seas
     put(&mut page, sheet::BLOSSOMS * CELL, 0, &sheet::stamp(&frost, backing, &palette));
     for (place, frames) in frames.iter().enumerate() {
         put(&mut page, (BUDS + place) * CELL, 0, &sheet::stamp(&frames[0], backing, &palette));
+        let bent = sheet::stamp(&frames[sprites::BENT], backing, &palette);
+        put(&mut page, BENT[place].0, BENT[place].1, &bent);
     }
     put(&mut page, RARE * CELL, 0, &sheet::stamp(&rare, backing, &palette));
     put(&mut page, DIGITS_AT.0, DIGITS_AT.1, &sheet::digits(|stamp| stamp));
@@ -214,6 +223,8 @@ pub fn assets(painting: &image::RgbImage, cells: &image::RgbaImage, season: Seas
         sheet: page,
         sprites: sprites::sprites(&blossoms, &frames, &blooms, [&frost, &rare], backing),
         menu: menu::menu(),
+        lists: menu::lists(),
+        day: menu::day(),
         reference: screen,
         cells: blossoms,
         palette,
@@ -357,7 +368,7 @@ fn to_paper(colours: &[Rgb5]) -> Vec<u8> {
 
 /// The data for the ROM: for each season its painting and its sheet, four banks; then the
 /// palettes, the menu's texts, the sounds and the living colours; then, from a new bank, the sprites' patterns, a bank a
-/// season, and what shows while the game loads.
+/// season, what shows while the game loads, and the texts of the lists.
 #[must_use]
 pub fn banks(seasons: &[Assets]) -> Vec<u8> {
     let mut data = Vec::new();
@@ -381,8 +392,24 @@ pub fn banks(seasons: &[Assets]) -> Vec<u8> {
     data.extend(splash.picture);
     data.extend(to_paper(&splash.palette));
     data.extend(splash.path);
+    data.extend(seasons.iter().take(1).flat_map(|assets| assets.lists.sheet.iter().chain(&assets.day.sheet)));
     data.resize(data.len().div_ceil(BANK) * BANK, 0xFF);
     data
+}
+
+/// The keys of the MSX, a line each, for the emulator's script that presses them all: the scope, the action,
+/// the place in its group, the key's name, and its row and its bit in the matrix.
+#[must_use]
+pub fn keys() -> String {
+    let mut text = String::new();
+    for action in Action::ALL {
+        let keys = ways(Platform::Msx, action).iter().flat_map(|way| way.iter().enumerate());
+        let known = keys.filter_map(|(place, key)| key.msx().map(|at| (place, key.code(), at)));
+        for (place, name, (row, bit)) in known {
+            let _ = writeln!(text, "{:?} {action:?} {place} {name} {row} {bit}", action.scope());
+        }
+    }
+    text
 }
 
 /// Where `offset` of the data is: the bank (from 1) and the address in page 2.
@@ -404,6 +431,7 @@ pub fn constants(seasons: &[Assets]) -> String {
     let living = sounds + sounds::sounds().len();
     let sprites = (living + count * living::TAPE).div_ceil(BANK) * BANK;
     let splash = sprites + count * BANK;
+    let lists = splash + WIDTH * HEIGHT + fades + splash::PATH;
     for (name, offset, length) in [
         ("PAGES", 0, 256),
         ("FADES", count * page, FADE_BYTES),
@@ -414,6 +442,8 @@ pub fn constants(seasons: &[Assets]) -> String {
         ("SPLASH", splash, WIDTH * HEIGHT),
         ("SPLASH_FADES", splash + WIDTH * HEIGHT, fades),
         ("SPLASH_PATH", splash + WIDTH * HEIGHT + fades, splash::PATH),
+        ("LISTS", lists, assets.lists.sheet.len()),
+        ("DAYS", lists + assets.lists.sheet.len(), assets.day.sheet.len()),
     ] {
         let (bank, address) = place(offset);
         let bank = bank - 1 + GAME_BANK;
@@ -453,6 +483,7 @@ pub fn constants(seasons: &[Assets]) -> String {
         ("RARE_TILE", sprites::RARE_TILE),
         ("POLLEN_TILE", sprites::POLLEN_TILE),
         ("FROST_TILE", sprites::FROST_TILE),
+        ("BENT_FRAME", sprites::BENT),
         ("FROST_PETAL", sprites::FROST_PETAL),
         ("SQUARE_TILE", sprites::SQUARE_TILE),
         ("FIRST_BLOOM", sprites::FIRST_BLOOM),
@@ -472,7 +503,8 @@ pub fn constants(seasons: &[Assets]) -> String {
         let _ = writeln!(text, "    Text {{ x: {x}, y: {y}, width: {width}, height: {height} }},");
     }
     text.push_str("];\n");
-    text.push_str(&menu::constants(&assets.menu));
+    let _ = writeln!(text, "pub const BENT: [(u16, u16); {}] = {BENT:?};", BENT.len());
+    text.push_str(&menu::constants(&[&assets.menu, &assets.lists, &assets.day]));
     text
 }
 
@@ -575,6 +607,7 @@ pub fn build(paintings: &Path, cells: &Path, out: &Path) -> Result<(), Error> {
     write("data.bin", &banks(&seasons))?;
     write("assets.h", header(&seasons[0]).as_bytes())?;
     write("assets.rs", constants(&seasons).as_bytes())?;
+    write("keys.txt", keys().as_bytes())?;
     write("score.txt", sounds::score().as_bytes())?;
     write("quality.txt", report.as_bytes())?;
     let size = (u32::try_from(WIDTH).unwrap_or(0), u32::try_from(HEIGHT).unwrap_or(0));

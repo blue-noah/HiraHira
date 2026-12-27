@@ -128,8 +128,8 @@ test("the controls name every key of the game", () => {
   assert.ok(home.includes(`${spoken.yes}, ${spoken.no}`));
   assert.deepEqual([game.keys.amiga.yes, game.keys.amiga.no], [[["Y"], ["Q"], ["Enter"]], [["N"], ["Esc"]]]);
   assert.ok(amiga.includes("Y, Q or Return to leave, N or Esc to stay"));
-  assert.deepEqual([game.keys.msx.yes, game.keys.msx.no], [[["Y"]], [["N"]]]);
-  assert.ok(msx.includes("Y to leave, N or Esc to stay"));
+  assert.deepEqual([game.keys.msx.yes, game.keys.msx.no], [[["Y"], ["Q"]], [["N"]]]);
+  assert.ok(msx.includes("Y or Q to leave, N or Esc to stay"));
 });
 
 test("the game page tells the keys and the gestures, and iPhone and iPad players to update", () => {

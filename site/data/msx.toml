@@ -11,7 +11,11 @@ text = "The falling pair and the petals are sprites of the V9968's new mode, wit
 
 [[points]]
 title = "A garden that lives"
-text = "The pair sways as it drifts, a bloom sends its petals flying, the light breathes over the painting, and one season fades into the next through a mist."
+text = "The pair sways as it drifts, a bloom sends its petals flying, a gust of wind bends the blossoms at rest, the light breathes over the painting, and one season fades into the next through a mist."
+
+[[points]]
+title = "Today's garden"
+text = "A hundred pairs, the same for everyone on the same day, on the MSX as on the web. The MSX's clock proposes the date and you confirm it."
 
 [[points]]
 title = "FM music"
@@ -43,7 +47,7 @@ text = "The keyboard, or a joystick with two buttons in port 1."
 
 [[needs]]
 what = "Saving"
-text = "None: the ten best scores last until the MSX is switched off."
+text = "None: the settings and the best scores last until the MSX is switched off."
 
 [[controls]]
 action = "Move left / right"
@@ -66,8 +70,16 @@ actions = ["soft_drop"]
 joystick = "Down"
 
 [[controls]]
-action = "Leave the game, after a question: Y to leave, N or Esc to stay"
-actions = ["open_menu"]
+action = "Pause and resume"
+actions = ["pause"]
+
+[[controls]]
+action = "Leave the game, after a question: Y or Q to leave, N or Esc to stay"
+actions = ["open_menu", "quit"]
+
+[[controls]]
+action = "Sound on or off"
+actions = ["sound"]
 
 [[controls]]
 action = "In the menu, choose a row"
@@ -75,11 +87,16 @@ actions = ["choose_row"]
 joystick = "Up / down"
 
 [[controls]]
-action = "In the menu, take it: Play, Scores or the sound, on or off"
+action = "In the menu, take it: Play, Today, Settings or Scores"
 actions = ["confirm"]
 joystick = "First button"
 
 [[controls]]
-action = "Back from the scores to the menu"
+action = "In the settings and in the date, change the value"
+actions = ["change_value"]
+joystick = "Left / right"
+
+[[controls]]
+action = "Back to the menu"
 actions = ["back"]
 joystick = "Second button"

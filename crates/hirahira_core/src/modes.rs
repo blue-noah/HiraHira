@@ -90,16 +90,20 @@ impl Rules {
     /// The endless game: `blossoms` varieties, brought between the minimum and the maximum, from
     /// start to finish, at `pace`.
     #[must_use]
-    pub fn endless(blossoms: u8, pace: Pace) -> Self {
-        let blossoms = blossoms.clamp(Self::FEWEST_BLOSSOMS, Self::MOST_BLOSSOMS);
+    pub const fn endless(blossoms: u8, pace: Pace) -> Self {
+        let blossoms = match blossoms {
+            0..Self::FEWEST_BLOSSOMS => Self::FEWEST_BLOSSOMS,
+            Self::FEWEST_BLOSSOMS..=Self::MOST_BLOSSOMS => blossoms,
+            _ => Self::MOST_BLOSSOMS,
+        };
         let varieties = Varieties { initial: blossoms, max: blossoms, add_one_every_seasons: 0 };
         let seasons = Seasons { chains_per_season: 0 };
-        Self { varieties, seasons, garden: GARDEN, rare: RARE, speed: pace.speed(), ..Self::default() }
+        Self { varieties, seasons, garden: GARDEN, rare: RARE, speed: pace.speed(), ..Self::REFERENCE }
     }
 
     /// Today's garden: the same rules for everyone, whatever their settings.
     #[must_use]
-    pub fn today() -> Self {
+    pub const fn today() -> Self {
         Self { pairs: TODAY_PAIRS, ..Self::endless(4, Pace::Steady) }
     }
 }
@@ -137,6 +141,13 @@ mod tests {
         assert!(Pace::ALL.iter().all(|pace| Pace::from_level(pace.level()) == Some(*pace)));
         assert_eq!(Pace::Brisk.next(), Pace::Storm);
         assert_eq!(Pace::Storm.next(), Pace::Breeze);
+    }
+
+    #[test]
+    fn the_blossoms_stay_between_the_fewest_and_the_most() {
+        let blossoms = [0, 1, 2, 3, 6, 7, u8::MAX].map(|count| Rules::endless(count, Pace::Steady).varieties);
+        assert_eq!(blossoms.map(|varieties| varieties.initial), [2, 2, 2, 3, 6, 6, 6]);
+        assert!(blossoms.iter().all(|varieties| varieties.max == varieties.initial));
     }
 
     #[test]
