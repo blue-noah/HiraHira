@@ -1,0 +1,39 @@
+# HiraHira
+
+> A calm falling-blossom puzzle game set in a Japanese garden, free in the browser (WebGPU), without download, account or ads. Match 4 blossoms of a kind on a field of 6 columns and 12 rows, build chains, and drift through the four seasons. 24 real flowers, each in the months it blooms in Japan. Also for the Amiga 1200 and the MSX2++.
+
+The home page and the page of every flower are also in Markdown, linked here.
+
+## The game
+
+- [HiraHira](https://hirahira.keepcalm.fun/index.md): what it is, how to play, controls, scoring, tips, seasons, questions, statistics and privacy
+- [Play](https://hirahira.keepcalm.fun/play): the game itself, for a browser with WebGPU
+- [HiraHira for the Amiga 1200](https://amiga.hirahira.keepcalm.fun/): two floppy disks, and a player in the browser
+- [HiraHira for the MSX2++](https://msx.hirahira.keepcalm.fun/): a cartridge image for the V9968, and a player in the browser
+
+## The flowers
+
+- [rengyō 連翹](https://hirahira.keepcalm.fun/flowers/rengyo.md): forsythia, March – April
+- [nemofira ネモフィラ](https://hirahira.keepcalm.fun/flowers/nemofira.md): nemophila, April – May
+- [botan 牡丹](https://hirahira.keepcalm.fun/flowers/botan.md): tree peony, April – May
+- [asebi 馬酔木](https://hirahira.keepcalm.fun/flowers/asebi.md): Japanese andromeda, March – May
+- [sakura 桜](https://hirahira.keepcalm.fun/flowers/sakura.md): Somei-yoshino cherry, Late March – April
+- [fuji 藤](https://hirahira.keepcalm.fun/flowers/fuji.md): wisteria, April – May
+- [himawari 向日葵](https://hirahira.keepcalm.fun/flowers/himawari.md): sunflower, July – September
+- [ajisai 紫陽花](https://hirahira.keepcalm.fun/flowers/ajisai.md): hydrangea, June – July
+- [sarusuberi 百日紅](https://hirahira.keepcalm.fun/flowers/sarusuberi.md): crape myrtle, July – September
+- [kuchinashi 梔子](https://hirahira.keepcalm.fun/flowers/kuchinashi.md): gardenia, June – July
+- [hasu 蓮](https://hirahira.keepcalm.fun/flowers/hasu.md): lotus, July – August
+- [hanashōbu 花菖蒲](https://hirahira.keepcalm.fun/flowers/hanashobu.md): Japanese iris, June
+- [kiku 菊](https://hirahira.keepcalm.fun/flowers/kiku.md): chrysanthemum, October – November
+- [rindō 竜胆](https://hirahira.keepcalm.fun/flowers/rindo.md): gentian, September – November
+- [higanbana 彼岸花](https://hirahira.keepcalm.fun/flowers/higanbana.md): red spider lily, Mid to late September
+- [shūmeigiku 秋明菊](https://hirahira.keepcalm.fun/flowers/shumeigiku.md): Japanese anemone, September – October
+- [kosumosu コスモス](https://hirahira.keepcalm.fun/flowers/kosumosu.md): cosmos, September – October
+- [hagi 萩](https://hirahira.keepcalm.fun/flowers/hagi.md): bush clover, July – October
+- [fukujusō 福寿草](https://hirahira.keepcalm.fun/flowers/fukujuso.md): pheasant's eye, January – March
+- [ryū no tama 竜の玉](https://hirahira.keepcalm.fun/flowers/ryu-no-tama.md): mondo grass berries, November – February
+- [kantsubaki 寒椿](https://hirahira.keepcalm.fun/flowers/kantsubaki.md): winter camellia, December – February
+- [suisen 水仙](https://hirahira.keepcalm.fun/flowers/suisen.md): Chinese sacred lily, Late December – February
+- [ume 梅](https://hirahira.keepcalm.fun/flowers/ume.md): Japanese apricot, January – March
+- [habotan 葉牡丹](https://hirahira.keepcalm.fun/flowers/habotan.md): ornamental kale, December – February

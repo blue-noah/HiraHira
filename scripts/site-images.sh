@@ -5,9 +5,11 @@
 #   - <season>.webp, 960 × 640, and <season>-480.webp: the season captures, halved for phones so
 #     that the pages can offer both in a srcset. The snapshot example plays with all six blossoms,
 #     wisteria included, and its gardener, a calm automatic player, and draws the frame at tick
-#     22800 at 1920 × 1280: a pair entering above a field two thirds full, with 2840 points on the
-#     ema. The seasons passed by then make whole years, so the season shown is the one the game starts
+#     16800 at 1920 × 1280: a field two thirds full, with a rare blossom in it and the garden growing
+#     at its foot. The seasons passed by then make whole years, so the season shown is the one the game starts
 #     in; the game is the same in every season, so the four captures match;
+#   - spring-1600.webp, mac.webp, mac-480.webp and mac-1600.webp: the same frame for the switch of the
+#     machines;
 #   - og-image.jpg, 1200 × 630: the same frame in spring, drawn at 2400 × 1260, for social networks;
 #   - pond.webp and pond-480.webp: the title pond (ADR 0028) at 960 × 540 and 480 × 270, drawn by
 #     the title example at 1440 × 810, the frame 15 seconds in.
@@ -35,8 +37,8 @@ trap 'rm -rf -- "$tmp"' EXIT
 # The frame of the captures in the season $1, drawn at $2 × $3, saved as $4.
 capture() {
   cargo run --release -q --manifest-path $root/Cargo.toml -p hirahira_render --example snapshot -- \
-    $tmp/$1-$2 $2 $3 $1 6 22800 >/dev/null
-  cp $tmp/$1-$2/*-22800-$1-playing.png $4
+    $tmp/$1-$2 $2 $3 $1 6 16800 >/dev/null
+  cp $tmp/$1-$2/*-16800-$1-playing.png $4
 }
 
 for season in spring summer autumn winter; do
@@ -44,6 +46,13 @@ for season in spring summer autumn winter; do
   webp $tmp/$season.png 960x640 80 $img/$season.webp
   webp $tmp/$season.png 480x320 80 $img/$season-480.webp
 done
+
+# Bigger, for the switch of the machines: spring for the browser, autumn at the Mac's 16:10.
+webp $tmp/spring.png 1600x1067 78 $img/spring-1600.webp
+capture autumn 1920 1200 $tmp/mac.png
+webp $tmp/mac.png 1600x1000 78 $img/mac-1600.webp
+webp $tmp/mac.png 960x600 80 $img/mac.webp
+webp $tmp/mac.png 480x300 80 $img/mac-480.webp
 
 capture spring 2400 1260 $tmp/og.png
 magick $tmp/og.png -colorspace sRGB -alpha off -filter Lanczos -resize 1200x630 -strip -quality 82 $img/og-image.jpg

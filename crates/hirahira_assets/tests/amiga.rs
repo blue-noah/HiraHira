@@ -363,7 +363,11 @@ fn the_amiga_command_writes_paintings_blossoms_sprites_digits_and_fonts_that_rea
     assert_eq!((&metrics[0..4], metrics.len()), (&b"HHFM"[..], 4 + 16 + 4 * 10));
 
     let card = std::fs::read(build.join("question.hhq")).unwrap();
-    assert_eq!(card.len(), 160 * 72 / 4, "the card of the question, four pixels to a byte");
+    assert_eq!(
+        card.len(),
+        2 * 160 * 72 / 4,
+        "the cards of the question and of the pause, four pixels to a byte"
+    );
 
     // The same input files give the same bytes.
     let again = run(&root, "again");

@@ -2,10 +2,105 @@
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">
   <url>
     <loc>https://hirahira.keepcalm.fun/</loc>
-    <lastmod>2026-12-11</lastmod>
     <image:image><image:loc>https://hirahira.keepcalm.fun/img/spring.webp</image:loc></image:image>
     <image:image><image:loc>https://hirahira.keepcalm.fun/img/summer.webp</image:loc></image:image>
     <image:image><image:loc>https://hirahira.keepcalm.fun/img/autumn.webp</image:loc></image:image>
     <image:image><image:loc>https://hirahira.keepcalm.fun/img/winter.webp</image:loc></image:image>
+  </url>
+  <url>
+    <loc>https://hirahira.keepcalm.fun/flowers/rengyo</loc>
+    <image:image><image:loc>https://hirahira.keepcalm.fun/img/flowers/rengyo.svg</image:loc></image:image>
+  </url>
+  <url>
+    <loc>https://hirahira.keepcalm.fun/flowers/nemofira</loc>
+    <image:image><image:loc>https://hirahira.keepcalm.fun/img/flowers/nemofira.svg</image:loc></image:image>
+  </url>
+  <url>
+    <loc>https://hirahira.keepcalm.fun/flowers/botan</loc>
+    <image:image><image:loc>https://hirahira.keepcalm.fun/img/flowers/botan.svg</image:loc></image:image>
+  </url>
+  <url>
+    <loc>https://hirahira.keepcalm.fun/flowers/asebi</loc>
+    <image:image><image:loc>https://hirahira.keepcalm.fun/img/flowers/asebi.svg</image:loc></image:image>
+  </url>
+  <url>
+    <loc>https://hirahira.keepcalm.fun/flowers/sakura</loc>
+    <image:image><image:loc>https://hirahira.keepcalm.fun/img/flowers/sakura.svg</image:loc></image:image>
+  </url>
+  <url>
+    <loc>https://hirahira.keepcalm.fun/flowers/fuji</loc>
+    <image:image><image:loc>https://hirahira.keepcalm.fun/img/flowers/fuji.svg</image:loc></image:image>
+  </url>
+  <url>
+    <loc>https://hirahira.keepcalm.fun/flowers/himawari</loc>
+    <image:image><image:loc>https://hirahira.keepcalm.fun/img/flowers/himawari.svg</image:loc></image:image>
+  </url>
+  <url>
+    <loc>https://hirahira.keepcalm.fun/flowers/ajisai</loc>
+    <image:image><image:loc>https://hirahira.keepcalm.fun/img/flowers/ajisai.svg</image:loc></image:image>
+  </url>
+  <url>
+    <loc>https://hirahira.keepcalm.fun/flowers/sarusuberi</loc>
+    <image:image><image:loc>https://hirahira.keepcalm.fun/img/flowers/sarusuberi.svg</image:loc></image:image>
+  </url>
+  <url>
+    <loc>https://hirahira.keepcalm.fun/flowers/kuchinashi</loc>
+    <image:image><image:loc>https://hirahira.keepcalm.fun/img/flowers/kuchinashi.svg</image:loc></image:image>
+  </url>
+  <url>
+    <loc>https://hirahira.keepcalm.fun/flowers/hasu</loc>
+    <image:image><image:loc>https://hirahira.keepcalm.fun/img/flowers/hasu.svg</image:loc></image:image>
+  </url>
+  <url>
+    <loc>https://hirahira.keepcalm.fun/flowers/hanashobu</loc>
+    <image:image><image:loc>https://hirahira.keepcalm.fun/img/flowers/hanashobu.svg</image:loc></image:image>
+  </url>
+  <url>
+    <loc>https://hirahira.keepcalm.fun/flowers/kiku</loc>
+    <image:image><image:loc>https://hirahira.keepcalm.fun/img/flowers/kiku.svg</image:loc></image:image>
+  </url>
+  <url>
+    <loc>https://hirahira.keepcalm.fun/flowers/rindo</loc>
+    <image:image><image:loc>https://hirahira.keepcalm.fun/img/flowers/rindo.svg</image:loc></image:image>
+  </url>
+  <url>
+    <loc>https://hirahira.keepcalm.fun/flowers/higanbana</loc>
+    <image:image><image:loc>https://hirahira.keepcalm.fun/img/flowers/higanbana.svg</image:loc></image:image>
+  </url>
+  <url>
+    <loc>https://hirahira.keepcalm.fun/flowers/shumeigiku</loc>
+    <image:image><image:loc>https://hirahira.keepcalm.fun/img/flowers/shumeigiku.svg</image:loc></image:image>
+  </url>
+  <url>
+    <loc>https://hirahira.keepcalm.fun/flowers/kosumosu</loc>
+    <image:image><image:loc>https://hirahira.keepcalm.fun/img/flowers/kosumosu.svg</image:loc></image:image>
+  </url>
+  <url>
+    <loc>https://hirahira.keepcalm.fun/flowers/hagi</loc>
+    <image:image><image:loc>https://hirahira.keepcalm.fun/img/flowers/hagi.svg</image:loc></image:image>
+  </url>
+  <url>
+    <loc>https://hirahira.keepcalm.fun/flowers/fukujuso</loc>
+    <image:image><image:loc>https://hirahira.keepcalm.fun/img/flowers/fukujuso.svg</image:loc></image:image>
+  </url>
+  <url>
+    <loc>https://hirahira.keepcalm.fun/flowers/ryu-no-tama</loc>
+    <image:image><image:loc>https://hirahira.keepcalm.fun/img/flowers/ryu-no-tama.svg</image:loc></image:image>
+  </url>
+  <url>
+    <loc>https://hirahira.keepcalm.fun/flowers/kantsubaki</loc>
+    <image:image><image:loc>https://hirahira.keepcalm.fun/img/flowers/kantsubaki.svg</image:loc></image:image>
+  </url>
+  <url>
+    <loc>https://hirahira.keepcalm.fun/flowers/suisen</loc>
+    <image:image><image:loc>https://hirahira.keepcalm.fun/img/flowers/suisen.svg</image:loc></image:image>
+  </url>
+  <url>
+    <loc>https://hirahira.keepcalm.fun/flowers/ume</loc>
+    <image:image><image:loc>https://hirahira.keepcalm.fun/img/flowers/ume.svg</image:loc></image:image>
+  </url>
+  <url>
+    <loc>https://hirahira.keepcalm.fun/flowers/habotan</loc>
+    <image:image><image:loc>https://hirahira.keepcalm.fun/img/flowers/habotan.svg</image:loc></image:image>
   </url>
 </urlset>

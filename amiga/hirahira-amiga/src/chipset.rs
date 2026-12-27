@@ -11,6 +11,10 @@ pub mod registers {
     pub const VHPOSR: u16 = 0x006;
     /// `JOY1DAT`: the joystick's port.
     pub const JOY1DAT: u16 = 0x00C;
+    /// `POTGOR`: the pins 5 and 9 of the two ports.
+    pub const POTGOR: u16 = 0x016;
+    /// `POTGO`: what those pins are held at.
+    pub const POTGO: u16 = 0x034;
     /// `INTREQR`: the interrupts asked for.
     pub const INTREQR: u16 = 0x01E;
     /// `BLTCON0`: the shift of A, the channels and the minterm.

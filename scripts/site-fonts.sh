@@ -38,3 +38,15 @@ uvx --from 'fonttools[woff]==4.60.2' pyftsubset $font \
   --name-IDs='*' --name-languages='*' --drop-tables+=DSIG \
   --output-file=$out
 print "$out: $(( $(wc -c < $out) / 1024 )) KiB"
+
+# The main site's own font, Shippori Antique (ADR 0047): the whole font is 7 MB and stays out of the
+# repository, so it is fetched once, from a fixed commit of Google Fonts, and checked.
+commit=4204ca9500c349f673352c3534522062e42e3f98
+sum=b88fd5138c77c1359406051786d45c88ab34e2040c6dfa385f00a4e17edaab52
+whole=${XDG_CACHE_HOME:-$HOME/.cache}/hirahira/fonts/ShipporiAntique-Regular.ttf
+if [[ ! -f $whole ]]; then
+  mkdir -p ${whole:h}
+  curl -fsSL -o $whole https://raw.githubusercontent.com/google/fonts/$commit/ofl/shipporiantique/ShipporiAntique-Regular.ttf
+fi
+print "$sum  $whole" | shasum -a 256 -c - > /dev/null || { print -u2 "error: $whole is not the font expected"; exit 1 }
+uv run -q --no-project --with 'fonttools[woff]==4.60.2' python ${0:A:h}/site-fonts.py $whole $root

@@ -1,11 +1,15 @@
-//! The card of the question before quitting (ADR 0026), `question.hhq`: the washi paper with its
-//! rim, "Quit HiraHira?" and below it "Y Yes" on the left and "N No" on the right, the keys in
+//! The two cards that stop the game, `question.hhq`. The question before quitting (ADR 0026): the
+//! washi paper with its rim, "Quit HiraHira?" and below it "Y Yes" on the left and "N No" on the right, the keys in
 //! faded ink. It is written here with the screen's EB Garamond at 18 pixels ([`font`]), so that the
-//! game carries the card already written, not the font (`amiga/hirahira-amiga/src/question.rs`).
+//! game carries the card already written, not the font (`amiga/hirahira-amiga/src/question.rs`). And
+//! the pause: "Paused", at [`LARGE`] pixels so that it reads at a glance, and how to go back to the
+//! game, with the key of `hirahira_controls`.
 //!
-//! The file is the card, [`WIDTH`] × [`HEIGHT`], four pixels to a byte, two bits each from the
+//! The file is the two cards, one after the other, each [`WIDTH`] × [`HEIGHT`], four pixels to a byte, two bits each from the
 //! high ones, with no header: the game takes it whole at compile time, and its size is the check.
 //! The pixels are the screen's fixed colours: 0 the full ink, 1 the ink at 2/3, 2 the washi paper.
+
+use hirahira_controls::{Action, Platform, ways};
 
 use super::font::{self, COLUMNS, COUNT, FIRST, Font, Glyphs, SCREEN_TONES, Style};
 use super::planar::Sheet;
@@ -26,11 +30,15 @@ const RIM: usize = 2;
 /// The tops of the cells of the question and of the answers, in the card.
 const TITLE_TOP: usize = 9;
 const ANSWERS_TOP: usize = 40;
+/// The em of "Paused", and the top of its cells.
+pub const LARGE: u16 = 32;
+const PAUSED_TOP: usize = 2;
 
 /// The `question.hhq` file.
 #[must_use]
 pub fn encode() -> Vec<u8> {
-    pack(&card(&Letters::new(SIZE)))
+    let letters = Letters::new(SIZE);
+    pack(&[card(&letters), pause(&letters, &Letters::new(LARGE))].concat())
 }
 
 /// The letters of the screen's font at one size: the sheet the card is written from.
@@ -94,8 +102,8 @@ impl Letters {
     }
 }
 
-/// The card in chunky, `WIDTH` × `HEIGHT`, written with `letters`.
-fn card(letters: &Letters) -> Vec<u8> {
+/// A card in chunky, `WIDTH` × `HEIGHT`, with nothing written on it.
+fn paper() -> Vec<u8> {
     let mut pixels = vec![PAPER; WIDTH * HEIGHT];
     for (index, pixel) in pixels.iter_mut().enumerate() {
         let (x, y) = (index % WIDTH, index / WIDTH);
@@ -103,6 +111,21 @@ fn card(letters: &Letters) -> Vec<u8> {
             *pixel = FADED;
         }
     }
+    pixels
+}
+
+/// The card of the pause, written with `letters` and, the word, with the `large` ones.
+fn pause(letters: &Letters, large: &Letters) -> Vec<u8> {
+    let mut pixels = paper();
+    let key = ways(Platform::Amiga, Action::Pause)[0][0].label();
+    write(&mut pixels, large, &[("Paused", false)], WIDTH / 2, PAUSED_TOP);
+    write(&mut pixels, letters, &[(&format!("Press {key} to resume"), false)], WIDTH / 2, ANSWERS_TOP);
+    pixels
+}
+
+/// The card of the question, written with `letters`.
+fn card(letters: &Letters) -> Vec<u8> {
+    let mut pixels = paper();
     write(&mut pixels, letters, &[("Quit HiraHira?", false)], WIDTH / 2, TITLE_TOP);
     write(&mut pixels, letters, &[("Y  ", true), ("Yes", false)], WIDTH / 4 + 4, ANSWERS_TOP);
     write(&mut pixels, letters, &[("N  ", true), ("No", false)], 3 * WIDTH / 4 - 4, ANSWERS_TOP);
@@ -169,8 +192,8 @@ mod tests {
     #[test]
     fn the_file_is_the_card_four_pixels_to_a_byte() {
         let letters = Letters::new(SIZE);
-        let (pixels, file) = (card(&letters), encode());
-        assert_eq!(file.len(), WIDTH * HEIGHT / 4);
+        let (pixels, file) = ([card(&letters), pause(&letters, &Letters::new(LARGE))].concat(), encode());
+        assert_eq!(file.len(), 2 * WIDTH * HEIGHT / 4);
         for (index, &pixel) in pixels.iter().enumerate() {
             assert_eq!(file[index / 4] >> (6 - 2 * (index % 4)) & 3, pixel, "pixel {index}");
         }
@@ -197,6 +220,24 @@ mod tests {
         let (yes, no) = (below(INK), below(FADED));
         assert!(yes.0 < WIDTH / 2 && yes.1 > WIDTH / 2, "the words of both answers, left and right");
         assert!(no.0 < WIDTH / 4 && no.1 > WIDTH / 2, "the keys of both answers, faded");
+    }
+
+    #[test]
+    fn the_pause_is_a_large_word_above_a_whole_line_that_says_how_to_resume() {
+        let pixels = pause(&Letters::new(SIZE), &Letters::new(LARGE));
+        let rows = |rows: core::ops::Range<usize>| {
+            let mut inked = rows.filter(|&y| (RIM..WIDTH - RIM).any(|x| pixels[y * WIDTH + x] == INK));
+            let first = inked.next().unwrap();
+            (first, inked.next_back().unwrap())
+        };
+        let (word, line) = (rows(RIM..ANSWERS_TOP), rows(ANSWERS_TOP..HEIGHT - RIM));
+        assert!(word.1 - word.0 >= 20, "the word is large: {word:?}");
+        assert!(word.1 + 4 < line.0 && line.1 < HEIGHT - 8, "apart, and off the rim: {word:?}, {line:?}");
+        for (rows, least) in [(RIM..ANSWERS_TOP, 70), (ANSWERS_TOP..HEIGHT - RIM, 110)] {
+            let (left, right) = inked(&pixels, rows, INK);
+            assert!(right - left > least && (left + right).abs_diff(WIDTH) <= 6, "{left}..{right}");
+            assert!(left > 6 && right < WIDTH - 6, "inside the card: {left}..{right}");
+        }
     }
 
     #[test]
