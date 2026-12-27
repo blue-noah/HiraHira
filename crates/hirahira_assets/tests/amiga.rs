@@ -9,6 +9,8 @@ use hirahira_assets::amiga::layout::{EMA, FIELD, LABEL};
 use hirahira_assets::amiga::{extras, seasons};
 use image::{ImageBuffer, Rgb, RgbImage, Rgba, RgbaImage};
 
+#[path = "../src/amiga/split/program.rs"]
+mod program;
 #[path = "../../../amiga/hirahira-amiga/src/unpack.rs"]
 #[allow(dead_code, reason = "unpack is enough here: unpack_rows serves the game and is tested in pack.rs")]
 mod unpack;
@@ -294,7 +296,9 @@ fn the_amiga_command_writes_paintings_blossoms_sprites_digits_and_fonts_that_rea
     written.sort();
     assert_eq!(written.len(), 2 + 4 + 4 + 4 + 2 + 1 + 1 + 1 + 1 + 1 + 1, "{written:?}");
     let service = std::fs::read(build.join("service.hhe")).unwrap();
-    assert_eq!(&service[..6], b"HHSE\0\x01", "the words of the service ema");
+    let mut words = vec![0; u32::from_be_bytes(service[..4].try_into().unwrap()) as usize];
+    assert_eq!(unpack::unpack(&service[4..], &mut words), Some(words.len()));
+    assert_eq!(&words[..6], b"HHSE\0\x01", "the words of the service ema");
     let cells: Vec<String> = seasons().iter().map(|season| format!("cells/blossoms-{season}.png")).collect();
 
     for name in ["garden-winter", "sea"] {
@@ -558,28 +562,58 @@ fn three_arguments_without_the_amiga_command_print_the_usage() {
 }
 
 #[test]
-fn crunch_writes_the_crunched_executable_and_says_what_is_wrong() {
-    let root = std::env::temp_dir().join(format!("hirahira-amiga-crunch-{}", std::process::id()));
+fn the_program_is_divided_in_two_and_its_files_put_together() {
+    let root = std::env::temp_dir().join(format!("hirahira-amiga-parts-{}", std::process::id()));
     std::fs::create_dir_all(&root).unwrap();
     let path = |name: &str| root.join(name).to_str().unwrap().to_owned();
-    let longs = |words: &[u32]| words.iter().flat_map(|word| word.to_be_bytes()).collect::<Vec<_>>();
-    std::fs::write(path("stub"), [0x4E, 0x71, 0x4E, 0x75]).unwrap();
-    std::fs::write(path("game"), longs(&[0x3F3, 0, 1, 0, 0, 1, 0x3E9, 1, 0x4E75_4E75, 0x3F2])).unwrap();
-    let run = |arguments: &[String]| {
-        Command::new(env!("CARGO_BIN_EXE_hirahira-assets")).arg("crunch").args(arguments).output().unwrap()
+    let run = |arguments: &[&str]| {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_hirahira-assets"));
+        command.arg(arguments[0]).args(
+            arguments[1..]
+                .iter()
+                .map(|name| name.strip_prefix('=').map_or_else(|| path(name), str::to_owned)),
+        );
+        command.output().unwrap()
     };
-    let output = run(&[path("stub"), path("game"), path("out")]);
+    let fails = |arguments: &[&str], says: &str| {
+        let output = run(arguments);
+        !output.status.success() && stderr(&output).contains(says)
+    };
+    std::fs::write(path("stub"), [0x4E, 0x71, 0x4E, 0x75]).unwrap();
+    std::fs::write(path("elf"), program::program()).unwrap();
+    std::fs::write(path("game"), program::executable(6)).unwrap();
+
+    let output = run(&["reach", "elf", "=text.gate", "script"]);
     assert!(output.status.success(), "{}", stderr(&output));
-    assert!(String::from_utf8_lossy(&output.stdout).contains("bytes, crunched"));
-    let crunched = std::fs::read(path("out")).unwrap();
-    assert_eq!(hirahira_assets::amiga::crunch::parse(&crunched).unwrap().len(), 2);
-    let missing = run(&[path("none"), path("game"), path("out")]);
-    assert!(!missing.status.success() && stderr(&missing).contains("none"));
-    let no_game = run(&[path("stub"), path("nothing"), path("out")]);
-    assert!(!no_game.status.success() && stderr(&no_game).contains("nothing"));
-    let broken = run(&[path("stub"), path("stub"), path("out")]);
-    assert!(stderr(&broken).contains("not a Hunk executable"));
-    let unwritable = run(&[path("stub"), path("game"), root.join("no/out").to_str().unwrap().to_owned()]);
-    assert!(stderr(&unwritable).contains("no/out"));
+    let said = String::from_utf8_lossy(&output.stdout).into_owned();
+    assert!(said.starts_with("first part 180 bytes, second 5150 bytes\n     100 .text.show\n"), "{said}");
+    assert!(std::fs::read_to_string(path("script")).unwrap().contains(".text2"));
+    assert!(fails(&["reach", "none", "=text.gate", "script"], "none"));
+    assert!(fails(&["reach", "elf", "=never.here", "script"], "elf"));
+    assert!(fails(&["reach", "elf", "=text.gate", "no/script"], "no/script"));
+
+    let output = run(&["split", "stub", "game", "first", "second"]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    assert!(String::from_utf8_lossy(&output.stdout).contains("second"));
+    assert_eq!(std::fs::read(path("second")).unwrap()[..4], [0, 0, 0, 6]);
+    assert!(fails(&["split", "stub", "stub", "first", "second"], "stub"));
+    assert!(fails(&["split", "none", "game", "first", "second"], "none"));
+    assert!(fails(&["split", "stub", "none", "first", "second"], "none"));
+    assert!(fails(&["split", "stub", "game", "no/first", "second"], "no/first"));
+    assert!(fails(&["split", "stub", "game", "first", "no/second"], "no/second"));
+
+    assert!(run(&["join", "gme", "stub", "second", "stub"]).status.success());
+    assert!(std::fs::read(path("gme")).unwrap().starts_with(b"HHGM\0\0\0\x04"));
+    for wrong in [["none", "stub", "stub"], ["stub", "none", "stub"], ["stub", "stub", "none"]] {
+        assert!(fails(&["join", "gme", wrong[0], wrong[1], wrong[2]], "none"));
+    }
+
+    let loader = concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/build/amiga/loader.hhl");
+    assert!(run(&["changes", &format!("={loader}"), "dat"]).status.success());
+    let (whole, changes) = (std::fs::read(loader).unwrap(), std::fs::read(path("dat")).unwrap());
+    let offset = |section: usize| long(&whole, 8 + 12 * section);
+    assert_eq!(changes, whole[offset(2)..offset(6)]);
+    assert!(fails(&["changes", "stub", "dat"], "not a loader.hhl"));
+    assert!(fails(&["changes", "none", "dat"], "none"));
     std::fs::remove_dir_all(&root).unwrap();
 }

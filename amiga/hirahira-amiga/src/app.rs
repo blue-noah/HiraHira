@@ -16,9 +16,8 @@ use hirahira_amiga_core::{
     BUTTONS_SEED, Fingerprint, REFERENCE_FINGERPRINT, SEED, TICKS, reference_buttons, seal,
 };
 use hirahira_core::{Buttons, Cell, Column, Event, Events, Game, Phase, Position, Row, VISIBLE_ROWS};
-use hirahira_garden::{Date, Rgb, Season};
+use hirahira_garden::{Rgb, Season};
 
-use crate::arguments::Arguments;
 use crate::assets;
 use crate::blitter::{self, Blit, Buffers, Cookie, Image, Source, Spot, Square, Stalks, Surface};
 use crate::bloom;
@@ -46,31 +45,23 @@ use crate::planar;
 use crate::pond::Petal;
 use crate::pond::screen::Pond;
 use crate::question::{self, Question};
-use crate::save::{self, Save, Seasons};
+use crate::save::{Save, Seasons};
 use crate::service::{self, Band, Machine, Pieces as ServicePieces, Tablet};
 use crate::sprites::{
     self as sprite, BANK, Bank, Chain, Content, Distances, IMAGE_BYTES, IMAGE_WORDS, Indexed, Origin,
     Placement, SPARE, Shape, Shown, Strip, Write, fill_image, image_word, single_colours, visible,
 };
+use crate::start::{Host, RETURN_ERROR, RETURN_FAIL, RETURN_OK, SAVE, STACK, Start, stack, today};
 use crate::stems::{self, SIDES, STAGES, Side};
 use crate::sway::{self, Slots};
 use crate::sys::dos::Dos;
 use crate::sys::graphics::{self, Graphics};
 use crate::sys::intuition::Intuition;
 use crate::sys::lowlevel::LowLevel;
-use crate::sys::timer::{self, Timer};
+use crate::sys::timer::Timer;
 use crate::sys::{Ptr, debug, exec, offsets, peek16, peek32};
+use crate::trace;
 use crate::unpack::{unpack, unpack_rows};
-
-/// The AmigaDOS return codes.
-const RETURN_OK: i32 = 0;
-const RETURN_ERROR: i32 = 10;
-const RETURN_FAIL: i32 = 20;
-
-/// The stack needed, in bytes: it is asked for with `Stack` before launching the game. The game
-/// uses at most about 8 KB, with the system's calls (`stack used` in the report); the rest is
-/// margin.
-const STACK: u32 = 12 * 1024;
 
 /// The frames of the season change: the painting fades out, changes, fades back in.
 const FADE_FRAMES: u32 = 8;
@@ -304,107 +295,6 @@ fn field_image(sprite: Sprite, cookies: &[Cookie; COOKIES], squares: &[Square; P
     match sprite {
         Sprite::Outline { place } => Some(Image::Square(squares[usize::from(place) % PLACES])),
         sprite => cookie_index(sprite).map(|index| Image::Cookie(cookies[index])),
-    }
-}
-
-/// The entry point, called by `_start` with the command line arguments.
-///
-/// # Safety
-///
-/// `arguments` points to `length` bytes, as AmigaDOS passes them.
-#[unsafe(no_mangle)]
-#[optimize(size)]
-pub unsafe extern "C" fn hirahira_main(arguments: *const u8, length: u32) -> i32 {
-    let task = exec::this_task();
-    // From the Workbench comes a message to take at once and to return on exit.
-    // SAFETY: our process.
-    let startup = unsafe {
-        if peek32(task, offsets::PROCESS_CLI) == 0 {
-            let port = task.add(offsets::PROCESS_MSG_PORT);
-            exec::wait_port(port);
-            exec::get_msg(port)
-        } else {
-            core::ptr::null_mut()
-        }
-    };
-    // `HiraHira DEMO` plays the reference game by itself.
-    let arguments = if startup.is_null() {
-        // SAFETY: AmigaDOS gives the arguments and their length.
-        Arguments::parse(unsafe { core::slice::from_raw_parts(arguments, length as usize) })
-    } else {
-        Arguments::default()
-    };
-    crate::bare::request(!arguments.system);
-    hirahira_amiga_core::on_panic(rescue);
-    let result = run(task, arguments);
-    if !startup.is_null() {
-        exec::forbid();
-        // SAFETY: the Workbench message, returned on exit as the system wants.
-        unsafe { exec::reply_msg(startup) };
-    }
-    result
-}
-
-/// After a panic: the machine back to the system, if the game had it, and the game's task asleep
-/// for good. The system goes on, with the game's screen in front until it is flipped away.
-fn rescue() {
-    crate::bare::rescue();
-    let _ = exec::wait(0);
-}
-
-/// The open libraries, closed in reverse order.
-struct Libraries {
-    dos: Ptr,
-    graphics: Ptr,
-    intuition: Ptr,
-    lowlevel: Ptr,
-}
-
-impl Libraries {
-    fn open() -> Self {
-        Self {
-            dos: exec::open_library(b"dos.library\0", 39),
-            // Version 39 is AmigaOS 3.0, the first with AGA, AllocBitMap and SA_Colors32.
-            graphics: exec::open_library(b"graphics.library\0", 39),
-            intuition: exec::open_library(b"intuition.library\0", 39),
-            lowlevel: exec::open_library(b"lowlevel.library\0", 40),
-        }
-    }
-}
-
-impl Drop for Libraries {
-    fn drop(&mut self) {
-        for library in [self.lowlevel, self.intuition, self.graphics, self.dos] {
-            if !library.is_null() {
-                // SAFETY: opened by us, and no longer used.
-                unsafe { exec::close_library(library) };
-            }
-        }
-    }
-}
-
-/// timer.device opened on the EClock.
-struct TimerDevice {
-    request: [u32; offsets::TIME_REQUEST_SIZE / 4],
-    open: bool,
-}
-
-impl TimerDevice {
-    fn open(&mut self) -> Option<Timer> {
-        let request = self.request.as_mut_ptr().cast::<u8>();
-        // SAFETY: a cleared timerequest, ours.
-        self.open = unsafe { exec::open_device(b"timer.device\0", timer::UNIT_ECLOCK, request, 0) };
-        // SAFETY: open: io_Device is the device base.
-        self.open.then(|| Timer(unsafe { peek32(request, offsets::IO_DEVICE) } as Ptr))
-    }
-}
-
-impl Drop for TimerDevice {
-    fn drop(&mut self) {
-        if self.open {
-            // SAFETY: opened by this request.
-            unsafe { exec::close_device(self.request.as_mut_ptr().cast()) };
-        }
     }
 }
 
@@ -1548,76 +1438,6 @@ fn memory_report(format: &'static [u8]) {
     );
 }
 
-#[optimize(size)]
-fn run(task: Ptr, arguments: Arguments) -> i32 {
-    let demo = arguments.demo;
-    let libraries = Libraries::open();
-    let dos = (!libraries.dos.is_null()).then_some(Dos(libraries.dos));
-    let say = |text: &[u8]| dos.iter().for_each(|dos| dos.put_str(text));
-    if libraries.graphics.is_null() || libraries.intuition.is_null() {
-        say(b"HiraHira needs AmigaOS 3.0 or later.\n\0");
-        return RETURN_FAIL;
-    }
-    // SAFETY: our task.
-    if !unsafe { stack::enough(task) } {
-        say(b"HiraHira needs a bigger stack: Stack 12288\n\0");
-        return RETURN_FAIL;
-    }
-    memory_report(b"chip free at start %ld, largest %ld\n\0");
-    let gfx = Graphics(libraries.graphics);
-    let intuition = Intuition(libraries.intuition);
-    let joystick = (!libraries.lowlevel.is_null()).then_some(LowLevel(libraries.lowlevel));
-    let mut timer_device = TimerDevice { request: [0; offsets::TIME_REQUEST_SIZE / 4], open: false };
-    let timer = timer_device.open();
-    let clock = timer.map_or((0, 709_379), Timer::read_e_clock);
-    debug::print(b"start: the code from %ld ms\n\0", &[micros(clock.0, clock.1) / 1000]);
-    let host = Host { dos, gfx, intuition, joystick, timer };
-    let mut kept = if demo { Save::default() } else { read_save(dos) };
-    // From the pond to a game and back, until Quit; the demo plays once, and so does the game if the
-    // pond does not open.
-    let result = loop {
-        let before = kept;
-        let (result, again) = round(host, arguments, &mut kept, &say);
-        if kept != before && !demo {
-            write_save(dos, &kept);
-        }
-        if !again {
-            break result;
-        }
-    };
-    drop(timer_device);
-    result
-}
-
-/// What the game asks the system through.
-#[derive(Clone, Copy)]
-struct Host {
-    dos: Option<Dos>,
-    gfx: Graphics,
-    intuition: Intuition,
-    joystick: Option<LowLevel>,
-    timer: Option<Timer>,
-}
-
-/// The choices and the best seasons, next to the executable.
-const SAVE: &[u8] = b"PROGDIR:HiraHira.sav\0";
-
-/// The choices and the best seasons kept, or those of a first start.
-#[optimize(size)]
-fn read_save(dos: Option<Dos>) -> Save {
-    let mut bytes = [0; save::BYTES];
-    let Some((dos, file)) = dos.map(|dos| (dos, dos.open_old(SAVE))).filter(|(_, file)| *file != 0) else {
-        return Save::default();
-    };
-    // SAFETY: the file just opened, read into a buffer as long as asked, then closed.
-    let read = unsafe {
-        let read = dos.read(file, bytes.as_mut_ptr(), save::BYTES as u32);
-        dos.close(file);
-        read
-    };
-    if read == save::BYTES as u32 { Save::read(&bytes).unwrap_or_default() } else { Save::default() }
-}
-
 /// Writes them, with no requester if the disk is protected or full: then they last until the game is
 /// left.
 #[optimize(size)]
@@ -1638,37 +1458,79 @@ fn write_save(dos: Option<Dos>, save: &Save) {
     debug::print(b"save: %ld bytes written\n\0", &[written]);
 }
 
-/// The pond and a game: the return code, and whether to go back to the pond.
+/// The second part of the program: from the pond to a game and back, until Quit; the demo plays once,
+/// and so does the game if the pond does not open. Called by the first part ([`crate::start`]).
+///
+/// # Safety
+///
+/// `start` is the first part's, which waits until this returns.
+#[unsafe(no_mangle)]
+#[inline(never)]
 #[optimize(size)]
-fn round(host: Host, arguments: Arguments, kept: &mut Save, say: &dyn Fn(&[u8])) -> (i32, bool) {
-    let Host { dos, gfx, intuition, joystick, timer } = host;
+pub unsafe extern "C" fn hirahira_game(start: *mut Start) -> i32 {
+    // SAFETY: as the caller guarantees.
+    let start = unsafe { &mut *start };
+    let mut first = true;
+    loop {
+        let before = start.kept;
+        let (result, again) = round(start, first);
+        if start.kept != before && !start.arguments.demo {
+            write_save(start.host.dos, &start.kept);
+        }
+        if !again {
+            return result;
+        }
+        first = false;
+    }
+}
+
+/// The title screen from its pictures, `file`, with memory of its own that goes back before the game
+/// takes any: opened behind the loader, which goes on until it is ready, then fades to the washi from
+/// which the pond appears. Meanwhile the disk reads the first season. None if it does not open: then
+/// the game starts without it.
+#[optimize(size)]
+fn title(start: &mut Start, file: &Memory, loader: &mut Loader) -> Option<Pond> {
+    let Host { gfx, intuition, .. } = start.host;
+    let (fubuki, painting) = (&mut start.fubuki, start.painting);
+    loader.start_ahead(painting);
+    let pulse = &mut || {
+        loader.poll();
+        fubuki.iter_mut().for_each(|fubuki| fubuki.pulse());
+    };
+    let pond = Pond::open(gfx, intuition, file.bytes(), fubuki::WASHI[painting], pulse)?;
+    if let Some(fubuki) = fubuki {
+        fubuki.finish();
+    }
+    if !pond.show() {
+        return None;
+    }
+    trace::mark(b"pond", None);
+    Some(pond)
+}
+
+/// The pond and a game: the return code, and whether to go back to the pond. The `first` time the
+/// loader is on the screen and the theme plays; then both the sounds and the pond are read again.
+#[optimize(size)]
+fn round(start: &mut Start, first: bool) -> (i32, bool) {
+    let host = start.host;
+    let Host { dos, gfx, intuition, joystick, timer, .. } = host;
+    let arguments = start.arguments;
     let demo = arguments.demo;
+    let say = &|text: &[u8]| host.say(text);
+    let seed = if demo { SEED } else { host.seed() };
+    let season = Season::on(0, if demo { arguments.start() } else { today(dos) });
+    start.painting = look::painting(season);
+    let pictures = if first || start.again().is_some() { start.arrived(b"pond-read") } else { None };
     let Some(Ok(mut loader)) = dos.map(Loader::open) else {
         say(b"HiraHira cannot open HiraHira.dat next to it.\n\0");
         return (RETURN_FAIL, false);
     };
-
-    // The demo always starts in the same season, to get the same images every time: spring, or
-    // the one asked for.
-    let start = if demo { Season::on(0, arguments.start()) } else { today(dos) };
-    let seed = if demo { SEED } else { seed(dos, timer) };
-    // The sounds before anything else, from the first disk: the loader's theme plays while the
-    // first season is read (ADR 0036).
-    let sound = loader.start_sounds(seed);
-    let clock = timer.map_or((0, 709_379), Timer::read_e_clock);
-    debug::print(
-        b"sound %ld, the theme from %ld ms\n\0",
-        &[u32::from(sound), micros(clock.0, clock.1) / 1000],
-    );
-    paula::sound(kept.sound);
-    // The title screen, with memory of its own that goes back before the game takes any.
     let mut again = false;
-    if !demo && let Some(mut pond) = Pond::open(gfx, intuition, &loader) {
-        memory_report(b"chip free with the pond %ld, largest %ld\n\0");
-        let clock = timer.map_or((0, 709_379), Timer::read_e_clock);
-        debug::print(b"start: the pond from %ld ms\n\0", &[micros(clock.0, clock.1) / 1000]);
-        // The disk reads the first season while the player looks at the pond.
-        loader.start_ahead(look::painting(start));
+    let pond = pictures.and_then(|file| title(start, &file, &mut loader));
+    // The loader leaves only now that the pond is in front, or that there is none.
+    start.fubuki = None;
+    let kept = &mut start.kept;
+    if let Some(mut pond) = pond {
         let stick = || {
             joystick.map_or_else(read_registers, |joystick| Joystick::from_port(joystick.read_joy_port(1)))
         };
@@ -1693,7 +1555,7 @@ fn round(host: Host, arguments: Arguments, kept: &mut Save, say: &dyn Fn(&[u8]))
                 gfx,
                 timer,
                 game,
-                start,
+                start: season,
                 planar,
                 glyphs,
                 glyph,
@@ -1725,116 +1587,6 @@ fn round(host: Host, arguments: Arguments, kept: &mut Save, say: &dyn Fn(&[u8]))
     // Paula goes back, if the game did not get to play.
     paula::stop();
     (result, again && result == RETURN_OK)
-}
-
-/// How much stack the game uses: the free part is marked at the start, and the lowest mark that
-/// was overwritten tells how deep it went. The limits are kept when it is marked: reading them
-/// again would need the task, and with the machine taken the system is not there to ask.
-mod stack {
-    use super::STACK;
-    use crate::sys::{Ptr, offsets, peek32};
-
-    const MARK: u8 = 0x5A;
-    const MARKS: u32 = u32::from_be_bytes([MARK; 4]);
-    const GUARD: usize = 64;
-    /// How much is left below the function that marks: its frame and those it calls.
-    const MARGIN: usize = 2048;
-
-    /// The lowest address marked, the top of the stack and the deepest point found so far, which
-    /// only goes down; all 0 if it was not marked. Only the game's task touches them.
-    static mut MARKED: [usize; 3] = [0; 3];
-
-    /// The marks, through an address register, as `paula::shared` does.
-    fn marked() -> *mut [usize; 3] {
-        core::hint::black_box(&raw mut MARKED)
-    }
-
-    /// Marks the free stack below the one in use, leaving a margin.
-    ///
-    /// # Safety
-    ///
-    /// `task` is the calling task.
-    pub unsafe fn paint(task: Ptr) {
-        let here = 0_u8;
-        let here = core::ptr::addr_of!(here) as usize;
-        // SAFETY: between the bottom of the stack and here below there is nothing alive.
-        unsafe {
-            let lower = peek32(task, offsets::TASK_SP_LOWER) as usize;
-            let upper = peek32(task, offsets::TASK_SP_UPPER) as usize;
-            // Only if the stack really is the task's: from a shell the command may have another one.
-            if !(lower + GUARD + MARGIN..upper).contains(&here) {
-                return;
-            }
-            // The first bytes at the bottom are left to the system, which may keep a mark of its
-            // own there; from a long word.
-            let first = (lower + GUARD).next_multiple_of(4);
-            for at in first..here - MARGIN {
-                (at as *mut u8).write_volatile(MARK);
-            }
-            marked().write([first, upper, here - MARGIN]);
-        }
-    }
-
-    /// True if the stack of task `task` is at least [`STACK`] long; then it marks it, for
-    /// [`used`].
-    ///
-    /// # Safety
-    ///
-    /// `task` is the calling task.
-    pub unsafe fn enough(task: Ptr) -> bool {
-        // SAFETY: the calling task: the limits of the stack.
-        let stack = unsafe {
-            peek32(task, offsets::TASK_SP_UPPER).wrapping_sub(peek32(task, offsets::TASK_SP_LOWER))
-        };
-        if stack < STACK - 64 {
-            return false;
-        }
-        // SAFETY: the calling task, as the caller promises.
-        unsafe { paint(task) };
-        true
-    }
-
-    /// The bytes of stack used at most since it was marked, from the top; 0 if it was not. Reads a
-    /// long word at a time, from the bottom up to the deepest point found before: what is still
-    /// marked is free.
-    pub fn used() -> u32 {
-        // SAFETY: only the game's task touches the marks.
-        let [lower, upper, deepest] = unsafe { marked().read() };
-        if lower == 0 {
-            return 0;
-        }
-        let mut at = lower;
-        // SAFETY: the stack marked by `paint`, between its bottom and the deepest point found.
-        while at + 4 <= deepest && unsafe { (at as *const u32).read_volatile() } == MARKS {
-            at += 4;
-        }
-        // The long word that is not all marks: its first byte that is not.
-        // SAFETY: as above.
-        while at < deepest && unsafe { (at as *const u8).read_volatile() } == MARK {
-            at += 1;
-        }
-        let deepest = deepest.min(at);
-        // SAFETY: as above.
-        unsafe { marked().write([lower, upper, deepest]) };
-        u32::try_from(upper - deepest).unwrap_or(u32::MAX)
-    }
-}
-
-/// Today's real season in the Japanese garden, from the system clock.
-#[optimize(size)]
-fn today(dos: Option<Dos>) -> Season {
-    let days = dos.map_or(0, |dos| dos.date_stamp()[0]);
-    // From 1 January 1978, AmigaDOS day zero, to Unix's 1970: 2922 days.
-    let seconds = (i64::from(days) + 2922) * 86_400;
-    Season::on(0, Date::from_unix_seconds(seconds))
-}
-
-/// A seed from the time of day and the EClock.
-#[optimize(size)]
-fn seed(dos: Option<Dos>, timer: Option<Timer>) -> u32 {
-    let [days, minutes, ticks] = dos.map_or([0; 3], Dos::date_stamp);
-    let clock = timer.map_or(0, |timer| timer.read_e_clock().0);
-    (days.wrapping_mul(1440) ^ minutes.rotate_left(11) ^ ticks.rotate_left(22) ^ clock).max(1)
 }
 
 /// The brightness of a colour, as the eye sees it, to order the tones.
@@ -1904,7 +1656,10 @@ impl World {
         self.chip_free = exec::avail_mem(exec::MEMF_CHIP);
         // The loader, Hana-fubuki, in front while the season is read and painted (ADR 0036).
         let mut fubuki = (!self.plain)
-            .then(|| Fubuki::open(self.gfx, intuition, self.timer, self.shown, 0, &self.loader))
+            .then(|| {
+                let read = &mut |pieces: &mut [(u32, &mut [u8])]| self.loader.read_pictures(pieces);
+                Fubuki::open(self.gfx, intuition, self.timer, self.shown, 0, read)
+            })
             .flatten();
         if let Some(fubuki) = &mut fubuki {
             (fubuki.estimate.paint_fields, fubuki.estimate.after_rows) = paint_fields();
@@ -1949,6 +1704,8 @@ impl World {
         paula::begin(self.start.after(self.game.seasons_passed()));
         let shown = display.show();
         self.stamp(b"start: shown at %ld ms\n\0");
+        trace::mark(b"game", None);
+        trace::flush();
         memory_report(b"chip free in play %ld, largest %ld\n\0");
         if shown.is_err() {
             drop(opened);
@@ -3121,7 +2878,7 @@ impl World {
                             self.timer,
                             self.shown,
                             1 + self.shown % 4,
-                            &self.loader,
+                            &mut |pieces: &mut [(u32, &mut [u8])]| self.loader.read_pictures(pieces),
                         )
                     })
                     .flatten();
@@ -3169,6 +2926,7 @@ impl World {
             }
             Fade::In(_) => {
                 self.stamp(b"change: faded in at %ld ms\n\0");
+                trace::mark(b"season-shown", None);
                 if self.target == self.shown {
                     paula::calm(true);
                     Fade::Still

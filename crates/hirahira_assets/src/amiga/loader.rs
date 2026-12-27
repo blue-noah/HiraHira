@@ -47,6 +47,17 @@ use super::pack::pack;
 use super::planar::to_planes;
 use super::raster::{Coverage, Point, Polygon};
 
+/// The part of the file `file` the start does not show, the fronts of the season changes, one after
+/// the other: the game's program carries the rest (ADR 0045).
+#[must_use]
+pub fn changes(file: &[u8]) -> Option<&[u8]> {
+    let offset = |section: usize| {
+        let entry = file.get(8 + 12 * section..)?.first_chunk()?;
+        usize::try_from(u32::from_be_bytes(*entry)).ok()
+    };
+    file.get(offset(2)?..offset(6)?)
+}
+
 /// The outlines of the Japanese, from `scripts/loader-glyphs.py`.
 pub const GLYPHS: &str = include_str!("../../../../assets/fonts/loader-glyphs.txt");
 /// The format's version.
@@ -931,6 +942,14 @@ mod tests {
         // In light, half the coverage is lighter than half the way in sRGB.
         assert!(mix_light([0; 3], [255; 3], 0.5)[0] > 128);
         assert_eq!(mix_light([0; 3], [255; 3], 0.001)[0], 3);
+    }
+
+    #[test]
+    fn a_file_cut_short_has_no_season_changes() {
+        for length in 0..8 + 12 * 6 + 4 {
+            assert_eq!(changes(&vec![0; length]), None, "{length} bytes");
+        }
+        assert_eq!(changes(&[0; 84]), Some(&[][..]), "whole, with nothing in it");
     }
 
     #[test]

@@ -32,7 +32,9 @@ pub mod living;
 pub mod look;
 pub mod motion;
 pub mod packed;
+pub mod part;
 pub mod petals;
+pub mod pictures;
 pub mod planar;
 pub mod pond;
 pub mod question;
@@ -42,6 +44,7 @@ pub mod sound;
 pub mod sprites;
 pub mod stems;
 pub mod sway;
+pub mod trace;
 pub mod unpack;
 
 #[cfg(target_arch = "m68k")]
@@ -60,5 +63,7 @@ mod loader;
 mod memory;
 #[cfg(target_arch = "m68k")]
 mod paula;
+#[cfg(target_arch = "m68k")]
+mod start;
 #[cfg(target_arch = "m68k")]
 pub mod sys;

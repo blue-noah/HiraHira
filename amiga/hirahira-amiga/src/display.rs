@@ -1239,16 +1239,23 @@ fn alloc_in_page(bytes: usize) -> Option<Memory> {
     None
 }
 
-/// The AGA chipset turned on, and the PAL hires interlaced mode that reaches 6 bitplanes. With the
-/// AROS ROM started without a system disk the chipset stays in ECS mode: `SetChipRev` is the public
-/// function that C:SetPatch calls at startup.
-fn aga(gfx: Graphics) -> bool {
+/// The AGA chipset turned on: true if there is one. A machine started from our disk, without
+/// C:SetPatch, stays in ECS mode, with Kickstart 3.1 and with the AROS ROM alike: `SetChipRev` is the
+/// public function that SetPatch calls. Before any of our screens: without it a screen of seven or
+/// eight planes does not open, and on Kickstart 3.1 the title pond was never seen.
+#[optimize(size)]
+pub fn chips(gfx: Graphics) -> bool {
     // SAFETY: GfxBase is open.
     let enabled = || unsafe { peek8(gfx.0, offsets::GFX_CHIP_REV_BITS) } & graphics::AA_ALICE != 0;
     if !enabled() {
         gfx.set_chip_rev(graphics::CHIP_REV_BEST);
     }
-    if !enabled() {
+    enabled()
+}
+
+/// The AGA chipset, and the PAL hires interlaced mode that reaches 6 bitplanes.
+fn aga(gfx: Graphics) -> bool {
+    if !chips(gfx) {
         return false;
     }
     let handle = gfx.find_display_info(MODE);

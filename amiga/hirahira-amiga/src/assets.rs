@@ -1,13 +1,12 @@
 //! The assets: in the executable only the score digits, packed ([`crate::unpack`]), and the card
 //! of the question before quitting, written and packed by the assets ([`question`]);
-//! the sounds and the loader's theme are in `HiraHira.snd` on disk 1 ([`crate::loader`]);
-//! the loader's pictures and tables, `loader.hhl` ([`crate::fubuki`]), and those of the seasons,
-//! the garden paintings with the kakejiku and ema already painted in, the flower sheets and the
-//! flowers for the sprites with their banks, are in `HiraHira.dat`, next to the executable: the
-//! loader reads only the sections it shows, when it opens, the game one season at a time
-//! ([`crate::loader`]).
+//! the sounds and the loader's theme are in `HiraHira.gme` ([`crate::start`]), the loader's pictures
+//! and tables, `loader.hhl`, in the start's program ([`crate::pictures`]). Those of the seasons, the
+//! garden paintings with the kakejiku and ema already painted in, the flower sheets and the
+//! flowers for the sprites with their banks, are in `HiraHira.dat`, next to the executable: the game
+//! reads one season at a time ([`crate::loader`]).
 //!
-//! The Makefile writes `HiraHira.dat`, lining up the loader's file and then, for each season,
+//! The Makefile writes `HiraHira.dat`, lining up the loader's fronts of the season changes and then, for each season,
 //! from spring to winter, the painting, the flower sheet and the flowers for the sprites, each
 //! season from a block of 512 bytes ([`season_offset`]). Their
 //! sizes are read here at compile time, from the same files: the bytes do not go into the
@@ -18,7 +17,7 @@
 //! [`crate::loader::Loader::want_words`]).
 //!
 //! The digits and the card are in a section of their own, `.assets`, which becomes a data hunk
-//! separate from the code's (`game.ld`). The code names them with absolute addresses, thanks to the
+//! separate from the code's. The code names them with absolute addresses, thanks to the
 //! "large" code model.
 
 use crate::formats::fingerprint;
@@ -85,21 +84,18 @@ pub const fn season_bytes(season: usize) -> u32 {
     parts[0] + parts[1] + parts[2]
 }
 
-/// Where the loader's file, `loader.hhl`, starts in `HiraHira.dat`: first, so that at the start
-/// its sections are read just before the first season, without moving the floppy's head far.
-pub const LOADER_OFFSET: u32 = 0;
-
 /// The filesystem's block: with Kickstart 3.1 a read that starts on one goes straight into the
 /// game's memory, one that does not goes through the filesystem's buffers, and from the floppy
 /// the first season took 1.6 s longer.
 const BLOCK: u32 = 512;
 
-/// Where season `season` starts in `HiraHira.dat`: after the loader's file, each season on a
+/// Where season `season` starts in `HiraHira.dat`: after the fronts of the season
+/// changes ([`crate::pictures`]), each season on a
 /// block ([`BLOCK`]), as the Makefile pads them.
 #[must_use]
 pub const fn season_offset(season: usize) -> u32 {
-    #[allow(clippy::cast_possible_truncation, reason = "25 KB")]
-    let mut offset = (LOADER_OFFSET + size!("loader.hhl")).next_multiple_of(BLOCK);
+    #[allow(clippy::cast_possible_truncation, reason = "a few KB")]
+    let mut offset = (crate::pictures::CHANGES_BYTES as u32).next_multiple_of(BLOCK);
     let mut before = 0;
     while before < season % 4 {
         offset = (offset + season_bytes(before)).next_multiple_of(BLOCK);
@@ -125,10 +121,6 @@ const _: () = {
 /// The bytes of the words and figures of the service ema.
 #[allow(clippy::cast_possible_truncation, reason = "8 KB")]
 pub const SERVICE_BYTES: u32 = size!("service.hhe");
-
-/// The bytes of the title screen's pictures ([`crate::pond`]), `HiraHira.pnd`: a file of its own,
-/// because at the end of `HiraHira.dat` the floppy took 15 s to reach and read them.
-pub const POND_BYTES: usize = size!("pond.hhw") as usize;
 
 /// The bytes of the largest season: the block that holds them all, one at a time.
 pub const SEASON_BYTES: u32 = {
