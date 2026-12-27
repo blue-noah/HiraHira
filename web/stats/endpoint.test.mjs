@@ -42,6 +42,29 @@ test("a valid event is written and answered with 204 and no body", async () => {
   ]);
 });
 
+const OPENING = { v: 1, webgpu: "missing", screen: "852x393", pixel_ratio: 3, language: "it", browser: "safari", browser_major: 18, os: "ios", os_major: 18 };
+
+test("a page opened goes to its own dataset, with nothing but its fields", async () => {
+  const env = { STATS: binding(), OPENINGS: binding() };
+  assert.equal((await post(JSON.stringify(OPENING), {}, env)).status, 204);
+  assert.equal(env.STATS.written.length, 0);
+  assert.deepEqual(env.OPENINGS.written, [
+    { indexes: ["missing"], blobs: ["missing", "852x393", "safari", "ios", "it"], doubles: [18, 18, 1, 3] },
+  ]);
+  assert.equal((await post(JSON.stringify(OPENING), { DNT: "1" }, env)).status, 204);
+  assert.equal(env.OPENINGS.written.length, 1, "nothing with Do Not Track");
+  assert.equal((await post(JSON.stringify(OPENING))).status, 503, "without its binding");
+  const { screen, ...short } = OPENING;
+  const odd = { ...OPENING, screen: "unknown", pixel_ratio: 0, language: "" };
+  assert.notEqual(endpoint.validate(JSON.stringify(odd)), null, "the unknown values");
+  const wrong = [["screen", "800-1279"], ["screen", "393x852"], ["screen", "99999x9"], ["screen", 852], ["pixel_ratio", 11],
+    ["pixel_ratio", "2"], ["language", "it-IT"], ["language", null]].map(([key, value]) => ({ ...OPENING, [key]: value }));
+  for (const bad of [...wrong, { ...OPENING, webgpu: "yes" }, { ...OPENING, ip: "203.0.113.7" }, short, { ...JSON.parse(DESKTOP), webgpu: "ok" }]) {
+    assert.equal((await post(JSON.stringify(bad), {}, env)).status, 400, JSON.stringify(bad));
+  }
+  assert.equal(env.OPENINGS.written.length, 1);
+});
+
 test("the desktop app, without an Origin, and the Amiga site may send; other sites may not", async () => {
   const noOrigin = new Request("https://hirahira.keepcalm.fun/api/stats", {
     method: "POST",
@@ -75,7 +98,7 @@ test("Do Not Track and Global Privacy Control are answered as written, and nothi
 test("other content types and large bodies are refused", async () => {
   assert.equal((await post(DESKTOP, { "Content-Type": "application/x-www-form-urlencoded" })).status, 415);
   assert.equal((await post(DESKTOP, { "Content-Type": "" })).status, 415);
-  const large = DESKTOP.replace("}", `,"pad":"${"x".repeat(2000)}"}`);
+  const large = JSON.stringify({ ...JSON.parse(DESKTOP), pad: "x".repeat(2000) });
   assert.equal((await post(large)).status, 413);
   assert.equal((await post(DESKTOP, { "Content-Length": "5000" })).status, 413);
   assert.equal((await post(DESKTOP, { "Content-Length": "lots" })).status, 413);
