@@ -30,7 +30,8 @@ async function open(options, rom) {
   if (rom) await page.route('**/rom/hirahira.rom', (route) => route.fulfill({ body: rom, contentType: 'application/octet-stream' }));
   await page.goto(url);
   await page.click('#go');
-  await page.waitForSelector('#start', { state: 'hidden', timeout: 30000 });
+  // Three emulators start at once: on a slow machine of GitHub's one has taken more than thirty seconds.
+  await page.waitForSelector('#start', { state: 'hidden', timeout: 90000 });
   return { page, errors };
 }
 
