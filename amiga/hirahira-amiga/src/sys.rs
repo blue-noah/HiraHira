@@ -180,6 +180,8 @@ pub mod exec {
     pub const MEMF_CHIP: u32 = 1 << 1;
     /// Cleared memory.
     pub const MEMF_CLEAR: u32 = 1 << 16;
+    /// `MEMF_FAST`: for `AvailMem`.
+    pub const MEMF_FAST: u32 = 1 << 2;
     /// Any memory, shared.
     pub const MEMF_PUBLIC: u32 = 1;
     /// From the top of the free memory down (exec V39 and AROS): for blocks kept for long, away
@@ -271,6 +273,24 @@ pub mod exec {
         let mut regs = Regs::default();
         regs.d[1] = flags;
         exec(-216, &mut regs)
+    }
+
+    /// `RawPutChar(character)`: to the serial port, at 9600 baud, waiting for it.
+    pub fn raw_put_char(character: u8) {
+        let mut regs = Regs::default();
+        regs.d[0] = u32::from(character);
+        exec(-516, &mut regs);
+    }
+
+    /// The long word that the boot block left after the public port `name` (`boot.s`), if it is there.
+    #[must_use]
+    pub fn public_mark(name: &'static [u8]) -> Option<u32> {
+        let mut regs = Regs::default();
+        regs.a[1] = name.as_ptr() as u32;
+        let port = exec(-390, &mut regs) as Ptr;
+        // SAFETY: the port, if it is there, is the boot block's: 34 bytes, then the mark; nobody
+        // ever takes it away.
+        (!port.is_null()).then(|| unsafe { super::peek32(port, 34) })
     }
 
     /// `FreeMem(memory, size)`.
@@ -1140,6 +1160,14 @@ pub mod debug {
         // SAFETY: $F0FF60 is in the extended ROM space, readable on every Amiga.
         let word = unsafe { ptr::read_volatile(UAELIB) };
         word == 0x4EB9 || word == 0xA00E
+    }
+
+    /// Prints `text`, which ends with a zero and has no `%`.
+    pub fn text(text: &[u8]) {
+        if in_emulator() && text.contains(&0) {
+            // SAFETY: as in `print`; the emulator reads the text at once.
+            unsafe { ptr::write_volatile(FORMAT, text.as_ptr() as u32) };
+        }
     }
 
     /// Prints `format`, printf style with `%ld` and `%08lx`, with up to four arguments.

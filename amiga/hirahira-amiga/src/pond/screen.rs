@@ -31,6 +31,7 @@ use crate::sys::graphics::{self, Graphics};
 use crate::sys::intuition::{self, Intuition};
 use crate::sys::timer::Timer;
 use crate::sys::{Ptr, exec, offsets, peek16, peek32, poke32};
+use crate::trace;
 use crate::unpack::unpack;
 
 /// The pointer's data: one empty line, 16 wide.
@@ -129,6 +130,7 @@ impl Pond {
         if !loader.read_file(b"PROGDIR:HiraHira.pnd\0", bytes) {
             return false;
         }
+        trace::mark(b"pond-read", Some(POND_BYTES as u32));
         let Some((head, _)) = bytes.split_first_chunk::<HEAD>() else { return false };
         // SAFETY: blocks as big as said, and ours; the pictures' area holds twice the koi's section,
         // which is unpacked in its second half.

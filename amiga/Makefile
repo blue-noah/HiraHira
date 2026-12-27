@@ -50,7 +50,7 @@ COPPERLINE ?= $(shell command -v copperline 2>/dev/null || echo /Applications/Co
 # Kickstart 3.1 is the reference for measurements, AROS must keep being enough.
 KICKSTART ?=
 
-.PHONY: amiga run check rust-probe rust-probe-patched game game-run game-demo adf clean
+.PHONY: amiga run check rust-probe rust-probe-patched game game-run game-demo adf timeline clean
 
 ifneq ($(shell command -v $(CC) 2>/dev/null),)
 
@@ -222,7 +222,10 @@ game:
 			$(GAME)/obj/game.o $(GAME)/obj/builtins.o && \
 		m68k-linux-gnu-as -m68020 -I hirahira-amiga/src -o $(GAME)/obj/stub.o hirahira-amiga/src/stub.s && \
 		m68k-linux-gnu-ld -T hirahira-amiga/stub.ld -o $(GAME)/obj/stub.elf $(GAME)/obj/stub.o && \
-		m68k-linux-gnu-objcopy -O binary $(GAME)/obj/stub.elf $(GAME)/stub.bin'
+		m68k-linux-gnu-objcopy -O binary $(GAME)/obj/stub.elf $(GAME)/stub.bin && \
+		m68k-linux-gnu-as -m68020 -o $(GAME)/obj/boot.o hirahira-amiga/src/boot.s && \
+		m68k-linux-gnu-ld -T hirahira-amiga/stub.ld -o $(GAME)/obj/boot.elf $(GAME)/obj/boot.o && \
+		m68k-linux-gnu-objcopy -O binary $(GAME)/obj/boot.elf $(GAME)/boot.bin'
 	$(CONTAINER) run --rm --platform linux/amd64 $(CONTAINER_USER) -v "$(CURDIR):/work" -w /work \
 		$(IMAGE) vlink -bamigahunk -Bstatic -s -o $(GAME)/HiraHira.unpacked $(GAME)/game.elf
 	$(if $(filter 1,$(CRUNCH)),$(CRUNCHER) crunch $(GAME)/stub.bin $(GAME)/HiraHira.unpacked $(GAME)/HiraHira,\
@@ -255,13 +258,22 @@ game-demo: game
 adf: game
 	printf 'Stack $(GAME_STACK)\nHiraHira\n' > $(GAME)/startup-sequence
 	rm -f $(BUILD)/hirahira.adf $(BUILD)/hirahira-extra.adf
-	uvx --from amitools xdftool $(BUILD)/hirahira.adf create + format HiraHira ffs + boot install \
+	uvx --from amitools xdftool $(BUILD)/hirahira.adf create + format HiraHira ffs + boot write $(GAME)/boot.bin \
 		+ makedir S + write $(GAME)/startup-sequence S/Startup-Sequence + write $(GAME)/HiraHira HiraHira \
 		+ write $(GAME)/HiraHira.snd HiraHira.snd + write $(GAME)/HiraHira.pnd HiraHira.pnd \
 		+ write $(GAME)/HiraHira.dat HiraHira.dat
 	uvx --from amitools xdftool $(BUILD)/hirahira-extra.adf create + format HiraHiraExtra ffs \
 		+ write $(AMIGA_ASSETS)/extras.hhx HiraHira.ext
 	@ls -l $(BUILD)/hirahira.adf $(BUILD)/hirahira-extra.adf
+
+# The timeline of the start from the floppy at its true speed, from power-on: the lines HH of
+# hirahira-amiga/src/trace.rs, from the emulator's console, for TIMELINE_SECONDS emulated seconds.
+# Nobody plays: it ends at the title screen with the first season read. On a real A1200, HiraHira LOG
+# sends the same lines to the serial port at 9600 baud.
+TIMELINE_SECONDS ?= 60
+timeline: adf
+	"$(COPPERLINE)" $(KICKSTART) $(BUILD)/hirahira.adf --config $(MACHINE) --noaudio \
+		--benchmark-until $(TIMELINE_SECONDS) 2>&1 | grep -o 'HH [0-9].*'
 
 clean:
 	rm -rf $(BUILD)

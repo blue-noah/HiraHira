@@ -20,10 +20,13 @@
 	.section .text._start,"ax",@progbits
 	.globl	_start
 _start:
+	movem.l	%d1-%d4,-(%sp)		| what the stub noted, if d1 is its mark (stub.s)
+	move.l	%sp,%a1
+	move.l	%a1,-(%sp)
 	move.l	%d0,-(%sp)		| length of the arguments
 	move.l	%a0,-(%sp)		| arguments
 	jsr	hirahira_main
-	addq.l	#8,%sp
+	lea	28(%sp),%sp
 	rts
 
 | u32 amiga_call(Regs *regs, void *base, i32 offset)

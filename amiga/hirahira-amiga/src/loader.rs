@@ -24,6 +24,7 @@ use crate::extras::Extras;
 use crate::memory::Memory;
 use crate::sys::dos::Dos;
 use crate::sys::{Ptr, exec, offsets, peek32, poke16, poke32};
+use crate::trace;
 
 const ACTION_READ: u32 = 82;
 const ACTION_SEEK: u32 = 1008;
@@ -250,6 +251,7 @@ impl Loader {
         let on = Memory::if_free(MOST as usize, exec::MEMF_PUBLIC).is_some_and(|buffer| {
             // SAFETY: the file is open, without packets in flight, and the buffer holds MOST bytes.
             let read = unsafe { dos.read(file, buffer.start(), MOST) };
+            trace::mark(b"sounds-read", Some(read));
             read > 0 && read < MOST && crate::paula::start(&buffer.bytes()[..read as usize], seed)
         });
         // SAFETY: opened above, no longer used.
@@ -483,6 +485,8 @@ impl Loader {
                     self.seek_words();
                 } else if self.arrived == total {
                     self.ready = true;
+                    trace::mark(b"season-read", Some(total));
+                    trace::flush();
                 } else {
                     self.read_piece(self.next_piece(total));
                 }
