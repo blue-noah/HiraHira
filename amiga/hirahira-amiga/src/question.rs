@@ -9,6 +9,9 @@
 //! (`service.rs`); when the answer is no, the painting below goes back in its place. While the game
 //! plays it costs nothing: only the check of a flag. Here are the keys and the card's place,
 //! without system calls, tested on the Mac.
+//!
+//! The pause is the same card with other words, "Paused" and "Press P to resume": it stays as long
+//! as the game stands still, the music goes on, distant.
 
 use hirahira_controls::Action;
 
@@ -16,6 +19,10 @@ use crate::controls::{code, codes};
 
 /// The raw code of Q, which no longer turns the pair.
 pub const KEY: u16 = code(Action::Quit);
+/// The raw code of P, which pauses and resumes.
+pub const PAUSE: u16 = code(Action::Pause);
+/// The raw codes that leave a game at once: Esc.
+const LEAVE: u128 = codes(Action::QuitAtOnce, 0);
 /// The raw codes that answer yes, as bits: Y, Q, Return, Enter.
 const YES: u128 = codes(Action::Yes, 0);
 /// Those that answer no: N, Esc.
@@ -47,59 +54,90 @@ pub const fn answer(code: u16) -> Option<Answer> {
     }
 }
 
-/// What a key does to the question.
+/// What a key does to the cards.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Step {
     /// Nothing: the key belongs to the game.
     Pass,
-    /// The question has just been asked: the game pauses and the card appears.
-    Asked,
-    /// The answer is no: the card goes away and the game resumes.
+    /// A card has to be shown, the first or in place of the other: the game stands still.
+    Shown,
+    /// The card goes away and the game resumes.
     Resumed,
-    /// The answer is yes: the game ends, as with Esc.
+    /// The game ends, at once or because the answer is yes.
     Quit,
-    /// The question is open and the key does not answer it: the game does not see it.
+    /// A card is open and the key is none of its own: the game does not see it.
     Ignored,
 }
 
-/// The question: asked or not.
+/// The two cards, in the order of the file.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Card {
+    /// "Quit HiraHira?"
+    Quit,
+    /// "Paused", and how to resume.
+    Pause,
+}
+
+/// What stops the game: the pause, and the question, which may be asked during a pause too.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Question {
-    open: bool,
+    asked: bool,
+    paused: bool,
 }
 
 impl Question {
-    /// The question is asked: the game is paused.
+    /// The card to show, if the game stands still.
+    #[must_use]
+    pub const fn card(&self) -> Option<Card> {
+        if self.asked {
+            Some(Card::Quit)
+        } else if self.paused {
+            Some(Card::Pause)
+        } else {
+            None
+        }
+    }
+
+    /// The game stands still.
     #[must_use]
     pub const fn is_open(&self) -> bool {
-        self.open
+        self.asked || self.paused
     }
 
-    /// The question is not asked after all: the game had no memory to show its card.
+    /// The game does not stop after all: it had no memory to show the card.
     pub const fn cancel(&mut self) {
-        self.open = false;
+        (self.asked, self.paused) = (false, false);
     }
 
-    /// A keyboard event, the raw code with the release bit: Q asks; with the question open it
-    /// answers it, or does nothing.
+    /// A keyboard event, the raw code with the release bit: Q asks, P pauses and resumes; an answer
+    /// that is no goes back to the pause, if the game was paused. Esc leaves a paused game at once,
+    /// as it does while playing.
     pub const fn key(&mut self, code: u16) -> Step {
-        if !self.open {
-            if code == KEY {
-                self.open = true;
-                return Step::Asked;
-            }
-            return Step::Pass;
+        if self.asked {
+            return match answer(code) {
+                Some(Answer::Yes) => {
+                    self.asked = false;
+                    Step::Quit
+                }
+                Some(Answer::No) => {
+                    self.asked = false;
+                    if self.paused { Step::Shown } else { Step::Resumed }
+                }
+                None => Step::Ignored,
+            };
         }
-        match answer(code) {
-            Some(Answer::Yes) => {
-                self.open = false;
-                Step::Quit
-            }
-            Some(Answer::No) => {
-                self.open = false;
-                Step::Resumed
-            }
-            None => Step::Ignored,
+        if code == KEY {
+            self.asked = true;
+            Step::Shown
+        } else if code == PAUSE {
+            self.paused = !self.paused;
+            if self.paused { Step::Shown } else { Step::Resumed }
+        } else if !self.paused {
+            Step::Pass
+        } else if code < 128 && LEAVE & 1 << code != 0 {
+            Step::Quit
+        } else {
+            Step::Ignored
         }
     }
 }
@@ -111,8 +149,10 @@ pub const HEIGHT: usize = 72;
 /// The top left corner: below the ema and centred on it, above the service ema, on a word.
 pub const CORNER: (usize, usize) = (432, 296);
 
-/// The card, packed: four pixels per byte, two bits each, from the high ones.
+/// A card, packed: four pixels per byte, two bits each, from the high ones.
 pub const PACKED: usize = WIDTH * HEIGHT / 4;
+/// The two cards, in the order of [`Card`].
+pub const CARDS: usize = 2;
 
 /// Row `row` of the card from its packed bytes, in chunky: as it is written to the screen, a row
 /// at a time, so that the whole card is never unpacked in memory.
@@ -138,11 +178,11 @@ mod tests {
         for code in [0x4F, 0x31, 0x45, 0x15, 0x36, KEY | RELEASE] {
             assert_eq!(question.key(code), Step::Pass, "{code:#x}");
         }
-        assert_eq!(question.key(KEY), Step::Asked);
+        assert_eq!(question.key(KEY), Step::Shown);
         assert!(question.is_open());
         question.cancel();
         assert!(!question.is_open());
-        assert_eq!(question.key(KEY), Step::Asked);
+        assert_eq!(question.key(KEY), Step::Shown);
     }
 
     #[test]
@@ -164,6 +204,23 @@ mod tests {
             assert!(!question.is_open());
             assert_eq!(question.key(0x45), Step::Pass, "afterwards Esc quits at once again, as before");
         }
+    }
+
+    #[test]
+    fn p_pauses_until_p_again_and_the_question_can_be_asked_meanwhile() {
+        let mut question = Question::default();
+        assert_eq!((question.key(PAUSE), question.card()), (Step::Shown, Some(Card::Pause)));
+        for code in [PAUSE | RELEASE, 0x4F, 0x40, 0x44, 0x36, 0x7F] {
+            assert_eq!(question.key(code), Step::Ignored, "{code:#x}");
+        }
+        assert_eq!((question.key(KEY), question.card()), (Step::Shown, Some(Card::Quit)));
+        assert_eq!(question.key(PAUSE), Step::Ignored, "the question wants its answer");
+        assert_eq!((question.key(0x36), question.card()), (Step::Shown, Some(Card::Pause)), "still paused");
+        assert_eq!((question.key(PAUSE), question.card()), (Step::Resumed, None));
+        question.key(PAUSE);
+        assert_eq!(question.key(0x45), Step::Quit, "Esc leaves at once, as during the game");
+        question.cancel();
+        assert!(!question.is_open());
     }
 
     #[test]
@@ -194,7 +251,8 @@ mod tests {
 
     #[test]
     fn the_card_of_the_assets_unpacks_row_by_row_with_its_faded_rim_and_the_paper_inside() {
-        const CARD: [u8; PACKED] = *include_bytes!("../../../assets/build/amiga/question.hhq");
+        const CARD: [u8; PACKED] =
+            *include_bytes!("../../../assets/build/amiga/question.hhq").first_chunk().unwrap();
         let (faded, paper) = (1, 2);
         let mut row = [9; WIDTH];
         unpack_row(&CARD, 0, &mut row);
