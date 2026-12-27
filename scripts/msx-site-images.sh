@@ -29,3 +29,5 @@ border=$(magick $shots/game-0.png -format '%[pixel:p{0,0}]' info:)
 magick $shots/game-0.png -filter point -resize 300% -gravity center -crop 1200x630+0+0 +repage \
   -background $border -extent 1200x630 -strip -quality 85 $img/og-msx.jpg
 print "$img/og-msx.jpg: $(( $(wc -c < $img/og-msx.jpg) / 1024 )) KiB"
+# The main site shows the spring capture too.
+cp $img/msx-spring.webp $root/web/site/img/msx.webp

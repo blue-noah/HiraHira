@@ -8,6 +8,7 @@
     & .kana { margin: 0 0 0.6rem; letter-spacing: 0.3em; color: var(--color-ripple); }
     & .lead { color: var(--color-text-on-night); }
     & .ways { display: flex; flex-wrap: wrap; align-items: center; gap: 1rem 1.6rem; margin-top: 2rem; }
+    & .button { background: var(--color-text-on-night); color: var(--color-pond-deep); }
     & .quiet { color: var(--color-text-on-night); text-underline-offset: 0.2em; }
     & :focus-visible { outline-color: var(--color-focus-on-night); }
   }

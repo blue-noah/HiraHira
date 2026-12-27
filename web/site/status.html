@@ -7,7 +7,7 @@
   <meta name="description" content="A live check of what HiraHira needs from your browser: WebGPU, the graphics adapter, Web Audio and local storage, with what to do when something is missing.">
   <meta name="robots" content="noindex, follow">
   <link rel="canonical" href="https://hirahira.keepcalm.fun/status">
-  <meta name="theme-color" content="#f4efe6">
+  <meta name="theme-color" content="#f7bfcb">
   <link rel="icon" href="/favicon.ico" sizes="32x32">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="/apple-touch-icon.png">
@@ -19,194 +19,164 @@
       @view-transition { navigation: auto; }
     }
   </style>
+  <link rel="preload" as="font" href="/fonts/shippori-antique-latin.woff2?v=e8d91eb28234" type="font/woff2" crossorigin>
   <style>
-    /* EB Garamond, the game's font (ADR 0021), subset to Latin by scripts/site-fonts.sh, for the
-       headings only: one weight, so nothing is synthesised. The landing page preloads it, and
-       font-display: swap never hides the text while it arrives. Until then a local serif scaled to
-       Garamond's width and height stands in, so the swap barely moves the layout. */
+    /* Shippori Antique, the main site's font (ADR 0047), in two subsets by scripts/site-fonts.sh: the
+       Latin letters, which every page preloads, and the Japanese characters the pages use. One weight,
+       for the headings and the names; font-display: swap never hides a text while it arrives. */
     @font-face {
-      font-family: "EB Garamond";
-      font-style: normal;
-      font-weight: 400;
+      font-family: "Shippori Antique";
       font-display: swap;
-      src: url("/fonts/eb-garamond-latin.woff2?v=fd244829d059") format("woff2");
-      unicode-range: U+0000-00FF, U+0131, U+014C-014D, U+0152-0153, U+016A-016B, U+02BB-02BC, U+02C6,
-        U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2212, U+2215, U+FEFF, U+FFFD;
+      src: url("/fonts/shippori-antique-latin.woff2?v=e8d91eb28234") format("woff2");
+      unicode-range: U+0020-007E, U+00A0-00FF, U+014C-014D, U+016A-016B, U+2000-206F, U+2190-2193, U+2212;
     }
     @font-face {
-      font-family: "EB Garamond fallback";
-      src: local("Times New Roman"), local("TimesNewRomanPSMT");
-      size-adjust: 94%;
-      ascent-override: 107%;
-      descent-override: 32%;
-      line-gap-override: 0%;
+      font-family: "Shippori Antique";
+      font-display: swap;
+      src: url("/fonts/shippori-antique-japanese.woff2?v=11389db74890") format("woff2");
+      unicode-range: U+3040-30FF, U+4E00-9FFF;
+    }
+    /* Stands in while the font arrives, as wide and as tall as it, so that nothing moves. */
+    @font-face {
+      font-family: "Shippori fallback";
+      src: local("Arial"), local("ArialMT"), local("Liberation Sans");
+      size-adjust: 109%; ascent-override: 106.4%; descent-override: 26.4%; line-gap-override: 0%;
     }
     /* The order of the layers: later layers win, whatever the specificity. */
     @layer tokens, base, layout, components, motion, print;
 
     @layer tokens {
       :root {
-        --color-surface: oklch(95.4% 0.013 82);
-        --color-surface-muted: oklch(91.8% 0.022 83);
-        --color-surface-raised: oklch(98% 0.009 85);
+        --plum: oklch(24.5% 0.075 359);
+        --spring: oklch(86.4% 0.074 4);
+        --summer: oklch(41.5% 0.07 174);
+        --autumn: oklch(87.7% 0.12 91);
+        --winter: oklch(37.5% 0.093 264);
+        --light: oklch(98.5% 0.006 20);
+        --yellow: oklch(80% 0.17 82);
+        --blue: oklch(65% 0.13 252);
+        --crimson: oklch(54% 0.22 18);
+        --white: oklch(100% 0 0);
+        --pink: oklch(72% 0.15 4);
+        --violet: oklch(54% 0.18 305);
+
+        --color-surface: var(--spring);
+        --color-surface-raised: var(--light);
         --color-surface-night: oklch(27% 0.023 157);
         --color-pond-deep: oklch(24.5% 0.035 215);
         --color-pond-light: oklch(33% 0.045 205);
-        --color-text-primary: oklch(28.7% 0.008 75);
-        --color-text-secondary: oklch(46% 0.016 78);
+        --color-text-primary: var(--plum);
+        --color-text-secondary: oklch(35% 0.08 359);
         --color-text-on-night: oklch(95.4% 0.013 82);
-        --color-border: oklch(85.2% 0.03 83);
-        --color-accent: oklch(55.6% 0.147 11);
-        --color-accent-strong: oklch(47% 0.128 10);
-        --color-accent-text: oklch(50% 0.15 11);
+        --color-border: oklch(74% 0.09 4);
+        --color-accent: var(--plum);
+        --color-accent-strong: oklch(38% 0.13 359);
+        --color-accent-text: oklch(38% 0.13 359);
         --color-on-accent: oklch(100% 0 0);
-        --color-focus: oklch(47% 0.128 10);
+        --color-focus: var(--plum);
         --color-focus-on-night: oklch(95.4% 0.013 82);
-        --color-shadow: oklch(30% 0.03 60);
         --color-shade: oklch(0% 0 0);
         --color-koi-white: oklch(95% 0.012 80);
         --color-koi-red: oklch(56% 0.19 30);
         --color-pad: oklch(55% 0.1 145);
         --color-pad-vein: oklch(70% 0.09 140);
         --color-ripple: oklch(88% 0.06 190);
-        --color-season-spring: oklch(50% 0.14 2);
-        --color-season-summer: oklch(47% 0.1 140);
-        --color-season-autumn: oklch(49% 0.13 45);
-        --color-season-winter: oklch(47% 0.06 252);
-        --color-feedback-success: oklch(48% 0.11 150);
-        --color-feedback-error: oklch(50% 0.16 25);
-        --color-feedback-warning: oklch(52% 0.11 75);
-        --serif: "EB Garamond", "EB Garamond fallback", Georgia, serif;
+        --color-feedback-success: oklch(42% 0.11 150);
+        --color-feedback-error: oklch(46% 0.18 25);
+        --color-feedback-warning: oklch(45% 0.11 65);
+        --face: "Shippori Antique", "Shippori fallback", Arial, sans-serif;
         --sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-        --japanese: "Hiragino Mincho ProN", "Yu Mincho", "Noto Serif JP", serif;
       }
     }
     @layer base {
-      * { box-sizing: border-box; }
-      html { scroll-padding-top: 4.5rem; }
-      /* Smooth scrolling to the sections only for those who do not ask for less motion. */
+      * { box-sizing: border-box; min-width: 0; }
+      html { background: var(--light); color-scheme: light; scroll-padding-top: 3.4rem; }
       @media (prefers-reduced-motion: no-preference) { html { scroll-behavior: smooth; } }
       body {
         margin: 0; background: var(--color-surface); color: var(--color-text-primary);
-        font: 17px/1.65 var(--sans);
-        -webkit-font-smoothing: antialiased;
+        font: 17px/1.6 var(--sans); overflow-x: clip;
       }
-      /* A visible ring on everything that takes the focus from the keyboard. */
-      :focus-visible { outline: 3px solid var(--color-focus); outline-offset: 3px; border-radius: 4px; }
+      /* A visible ring, in the colour of the text around it, on everything the keyboard reaches. */
+      :focus-visible { outline: 3px solid currentColor; outline-offset: 4px; }
       main:focus { outline: none; }
       img { max-width: 100%; height: auto; display: block; }
-      a { color: var(--color-accent-strong); }
-      [lang="ja"] { font-family: var(--japanese); }
-      h1, h2, h3, h4 {
-        font-family: var(--serif); font-weight: 400; font-synthesis: none; line-height: 1.2;
-        color: var(--color-text-primary); text-wrap: balance;
-      }
-      h2 { font-size: clamp(1.9rem, 3.4vw, 2.6rem); margin: 0 0 0.4em; }
-      h3 { font-size: 1.45rem; margin: 0 0 0.3em; }
+      a { color: inherit; text-underline-offset: 0.2em; }
+      h1, h2, h3, h4 { font-family: var(--face); font-weight: 400; font-synthesis: none; line-height: 1.12; margin: 0; text-wrap: balance; }
+      h2 { font-size: clamp(2.3rem, 5.4vw, 4.6rem); line-height: 1; letter-spacing: -0.03em; margin-bottom: 0.5em; }
+      h3 { font-size: 1.45rem; margin-bottom: 0.35em; }
       p, li, dd, td { text-wrap: pretty; }
+      p { margin: 0 0 1em; }
+      figure, dl, dd { margin: 0; }
+      code { font-size: 0.92em; overflow-wrap: anywhere; }
       kbd {
-        font: 600 0.85rem/1 var(--sans); background: var(--color-surface-raised); border: 1px solid var(--color-border);
-        border-bottom-width: 2px; border-radius: 6px; padding: 0.2rem 0.45rem; margin: 0 0.1rem; white-space: nowrap;
+        display: inline-block; font: 1rem/1 var(--face); border: 1px solid currentColor; border-bottom-width: 3px;
+        padding: 0.32rem 0.5rem 0.26rem; min-width: 1.9rem; text-align: center; white-space: nowrap;
       }
     }
 
     @layer layout {
-      .wrap { width: min(1120px, 100% - 2.5rem); margin-inline: auto; }
-      section {
-        padding: clamp(3rem, 7vw, 5.5rem) 0;
-        & + section { border-top: 1px solid var(--color-border); }
-      }
-      .lead { font-size: 1.15rem; color: var(--color-text-secondary); max-width: 46rem; }
+      .wrap { padding-inline: max(20px, 3vw); }
+      section { padding-block: clamp(4rem, 9vw, 9rem); background: var(--ground); color: var(--ink); }
+      .lead { font-size: 1.2rem; max-width: 46rem; }
+      /* The grounds: the four seasons of the game and the plum of the text. */
+      .spring { --ground: var(--spring); --ink: var(--plum); }
+      .summer { --ground: var(--summer); --ink: oklch(97% 0.02 165); }
+      .autumn { --ground: var(--autumn); --ink: oklch(27% 0.075 40); }
+      .winter { --ground: var(--winter); --ink: oklch(96% 0.02 264); }
+      .night { --ground: var(--plum); --ink: oklch(95% 0.022 4); }
     }
 
     @layer components {
       .skip-link {
-        position: absolute; left: 1rem; top: 0; z-index: 100; translate: 0 -120%;
-        background: var(--color-text-primary); color: var(--color-surface); padding: 0.6rem 1rem;
-        border-radius: 0 0 8px 8px; font-weight: 600; text-decoration: none;
-        &:focus-visible { translate: 0 0; outline-offset: 2px; }
+        position: fixed; left: 0; top: 0; z-index: 100; translate: 0 -120%;
+        background: var(--light); color: var(--plum); padding: 1rem 1.4rem; font-weight: 600;
+        &:focus-visible { translate: 0 0; outline-offset: -6px; }
       }
 
+      /* The navigation is a solid band from side to side: what scrolls goes under it whole, never cut by a corner. */
       header.top {
-        position: sticky; top: 0; z-index: 10; border-bottom: 1px solid var(--color-border);
-        background: color-mix(in oklch, var(--color-surface), transparent 10%); backdrop-filter: blur(8px);
-        & .wrap { display: flex; align-items: center; gap: 1rem; min-height: 3.5rem; }
+        position: fixed; inset: 0 0 auto; z-index: 10; background: var(--plum); color: var(--light); box-shadow: 0 1px color-mix(in oklch, var(--light), transparent 60%);
+        & .wrap { display: flex; padding: 0; }
+        & a, & button { display: flex; align-items: center; min-height: 3.4rem; padding: 0 1.1rem; text-decoration: none; font-weight: 600; }
+        & a:hover, & button:hover { background: var(--light); color: var(--plum); }
+        & :focus-visible { outline-offset: -6px; }
+        & .brand { font: 1.2rem/1 var(--face); margin-right: auto; padding-left: max(20px, 3vw); }
+        & .button { background: var(--light); color: var(--plum); }
+        & .button:hover { background: var(--autumn); }
       }
-      .brand {
-        font-family: var(--serif); font-size: 1.45rem; color: var(--color-text-primary); text-decoration: none;
-        margin-right: auto;
-        & span { color: var(--color-accent-text); }
-      }
-
-      /* The links: in a row on wide screens; on phones in a menu that opens from its button. The
-         menu is a native popover: Esc and a tap outside close it, and the focus goes back to the
-         button. */
-      .menu-button {
-        display: none; align-items: center; gap: 0.4rem; min-height: 2.75rem; padding: 0 0.9rem;
-        font: inherit; font-size: 0.95rem; color: var(--color-text-primary); background: transparent;
-        border: 1px solid var(--color-border); border-radius: 999px; cursor: pointer;
-        & svg { width: 1.1rem; height: 1.1rem; }
-      }
-      #site-menu {
-        display: flex; gap: 0.3rem; margin: 0; padding: 0; list-style: none; position: static; inset: auto;
-        border: 0; background: none; overflow: visible; color: inherit;
-        & a {
-          display: inline-flex; align-items: center; min-height: 2.75rem; padding: 0 0.6rem; border-radius: 6px;
-          color: var(--color-text-secondary); text-decoration: none; font-size: 0.95rem;
-          &:hover { color: var(--color-text-primary); }
-        }
-      }
-      @media (max-width: 720px) {
-        .menu-button { display: inline-flex; }
+      header.top .menu-button { display: none; font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
+      /* On phones the links are a native popover: Esc and a tap outside close it, and the focus goes
+         back to the button. */
+      #site-menu { display: flex; margin: 0; padding: 0; list-style: none; position: static; inset: auto; border: 0; background: none; overflow: visible; color: inherit; }
+      @media (max-width: 1000px) {
+        header.top .menu-button { display: flex; }
         #site-menu:not(:popover-open) { display: none; }
-        #site-menu:popover-open {
-          position: fixed; inset: 3.6rem 0.8rem auto auto; display: grid; gap: 0; min-width: 12rem;
-          padding: 0.5rem; background: var(--color-surface-raised); border: 1px solid var(--color-border);
-          border-radius: 12px; box-shadow: 0 18px 40px color-mix(in oklch, var(--color-shadow), transparent 75%);
-          & a { padding: 0 0.9rem; font-size: 1.05rem; color: var(--color-text-primary); }
-        }
+        #site-menu:popover-open { position: fixed; inset: calc(3.4rem + 1px) 0 auto; display: grid; width: 100%; background: var(--plum); color: var(--light); }
+        #site-menu:popover-open a { font: 1.5rem/1 var(--face); padding-inline: max(20px, 3vw); }
       }
 
       .button {
-        display: inline-flex; align-items: center; gap: 0.6rem;
-        background: var(--color-accent); color: var(--color-on-accent); text-decoration: none; font-weight: 600;
-        padding: 0.95rem 1.7rem; border-radius: 999px; font-size: 1.1rem;
-        box-shadow: 0 6px 18px color-mix(in oklch, var(--color-accent), transparent 72%);
-        &:hover { background: var(--color-accent-strong); }
-        &:focus-visible { outline-offset: 4px; border-radius: 999px; }
-        &.small { padding: 0.5rem 1.1rem; font-size: 0.95rem; box-shadow: none; min-height: 2.75rem; }
-        & svg { width: 1.1em; height: 1.1em; }
+        display: inline-block; background: var(--ink, var(--plum)); color: var(--ground, var(--light)); text-decoration: none;
+        font-weight: 600; padding: 1rem 1.7rem;
+        &:hover { text-decoration: underline; }
       }
+
+      table { width: 100%; border-collapse: collapse; }
+      caption { text-align: left; font: 1.45rem/1.2 var(--face); margin-bottom: 0.8rem; }
+      th, td { text-align: left; padding: 0.8rem 1.2rem 0.8rem 0; border-top: 1px solid color-mix(in oklch, currentColor, transparent 60%); vertical-align: top; }
+      thead th { font-weight: 600; border: 0; }
+      tbody th { font-weight: 400; }
 
       footer {
-        padding: 2.5rem 0; font-size: 0.88rem; color: var(--color-text-secondary); border-top: 1px solid var(--color-border);
-        & .wrap { display: flex; flex-wrap: wrap; gap: 0.6rem 1.6rem; justify-content: space-between; }
-      }
-    }
-
-    @layer motion {
-      @media (prefers-reduced-motion: no-preference) {
-        .button { transition: background 0.2s, transform 0.2s; }
-        .button:hover { transform: translateY(-1px); }
-        /* Content below the fold rises into place as it scrolls in: the timeline is the scroll, not
-           the clock. Where scroll-driven animations are missing, nothing moves and nothing hides. */
-        @supports (animation-timeline: view()) {
-          .rise {
-            animation: rise linear both;
-            animation-timeline: view();
-            animation-range: entry 0% entry 80%;
-          }
-        }
-      }
-      @keyframes rise {
-        from { opacity: 0; translate: 0 1.5rem; }
+        background: var(--light); color: var(--plum); padding: 2.4rem 0; font-size: 0.94rem;
+        & .wrap { display: flex; flex-wrap: wrap; gap: 0.7rem 2rem; justify-content: space-between; }
       }
     }
     @layer components {
       .status h1 { font-size: clamp(2.3rem, 5vw, 3.4rem); margin: 0 0 0.3em; }
       .verdict {
-        margin: 1.6rem 0 0; padding: 1rem 1.2rem; border-radius: 12px; font-weight: 600; max-width: 46rem;
-        border: 1px solid var(--color-border); background: var(--color-surface-raised);
+        margin: 1.6rem 0 0; padding: 1rem 1.2rem; font-weight: 600; max-width: 46rem;
+        background: var(--color-surface-raised);
         border-left: 6px solid var(--state, var(--color-border));
         &[data-verdict="ok"] { --state: var(--color-feedback-success); }
         &[data-verdict="partial"] { --state: var(--color-feedback-warning); }
@@ -215,18 +185,18 @@
       .actions { margin: 1.4rem 0 3rem; }
       .checks { list-style: none; margin: 1.2rem 0 0; padding: 0; display: grid; gap: 1rem; container: checks / inline-size; }
       .check {
-        padding: 1.1rem 1.3rem; border: 1px solid var(--color-border); border-radius: 12px; background: var(--color-surface-raised);
+        padding: 1.1rem 1.3rem; background: var(--color-surface-raised);
         &[data-state="ok"] { --state: var(--color-feedback-success); }
         &[data-state="missing"] { --state: var(--color-feedback-error); }
         &[data-state="absent"] { --state: var(--color-text-secondary); }
         & .check-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.4rem 1rem; }
         & h3 { margin: 0; font-size: 1.45rem; }
         & .need {
-          font: 600 0.75rem/1 var(--sans); letter-spacing: 0.06em; text-transform: uppercase; color: var(--color-text-secondary);
+          font: 600 0.75rem/1 var(--sans); color: var(--color-text-secondary);
           margin-left: 0.4rem; vertical-align: middle;
         }
         & .badge {
-          font-weight: 600; font-size: 0.9rem; padding: 0.2rem 0.7rem; border-radius: 999px;
+          font-weight: 600; font-size: 0.9rem; padding: 0.2rem 0.7rem;
           color: var(--state, var(--color-text-secondary)); border: 1px solid currentColor;
         }
         & .why { margin: 0.5rem 0 0; color: var(--color-text-secondary); }
@@ -247,11 +217,12 @@
 
 <header class="top">
   <div class="wrap">
-    <a class="brand" href="/">Hira<span>Hira</span></a>
+    <a class="brand" href="/">HiraHira</a>
     <nav aria-label="Main">
-      <button class="menu-button" type="button" popovertarget="site-menu">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M4 7h16M4 12h16M4 17h16"/></svg>Menu</button>
+      <button class="menu-button" type="button" popovertarget="site-menu">Menu</button>
       <ul id="site-menu" popover>
+        <li><a href="/#today">Today</a></li>
+        <li><a href="/#versions">Versions</a></li>
         <li><a href="/#how-to-play">How to play</a></li>
         <li><a href="/#pond">The pond</a></li>
         <li><a href="/#seasons">Seasons</a></li>
@@ -259,7 +230,7 @@
         <li><a href="/#faq">FAQ</a></li>
       </ul>
     </nav>
-    <a class="button small" href="/play">Play</a>
+    <a class="button" href="/play">Play</a>
   </div>
 </header>
 
@@ -375,7 +346,7 @@
     <span>© 2026 HiraHira · keepcalm.fun</span>
     <span>Made with Rust and WebGPU · <a href="/status">Can this browser play it?</a></span>
     <span>Also on the <a href="https://amiga.hirahira.keepcalm.fun/">Amiga 1200</a> and the <a href="https://msx.hirahira.keepcalm.fun/">MSX2++</a> · <a href="/#statistics">Anonymous statistics</a></span>
-    <span>Set in EB Garamond, by Georg Duffner and Octavio Pardo, under the <a href="/licenses/EBGaramond-OFL.txt">SIL Open Font License</a></span>
+    <span>Set in Shippori Antique, by FONTDASU (<a href="/licenses/ShipporiAntique-OFL.txt">SIL Open Font License</a>); the game in EB Garamond, by Georg Duffner and Octavio Pardo (<a href="/licenses/EBGaramond-OFL.txt">SIL Open Font License</a>)</span>
   </div>
 </footer>
 
