@@ -85,9 +85,9 @@ debug set_bp [symbol _pressed] {} {
 # The tune's first byte is read from the ROM when a season starts; its number is the offset's.
 debug set_bp [symbol _rom_read] {} {
     # The sounds may go on in the next bank, from the start of page 2.
-    set offset [expr {([reg HL] - $::sounds_at) % 0x4000}]
+    set offset [expr {([peek [symbol rom_bank]] - $::sounds_bank) * 0x4000 + [reg HL] - $::sounds_at}]
     # The living colours are read in the same way, after them.
-    if {[peek [symbol rom_bank]] == $::sounds_bank && $offset < 4 * $::season_bytes && $offset % $::season_bytes == 0} {
+    if {$offset >= 0 && $offset < 4 * $::season_bytes && $offset % $::season_bytes == 0} {
         set season [expr {$offset / $::season_bytes}]
         if {![info exists ::started]} {
             set ::started [machine_info time]

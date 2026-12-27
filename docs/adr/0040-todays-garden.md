@@ -22,4 +22,4 @@ A game of HiraHira never ends: when the field fills, a gust sweeps it and anothe
 - Scores of the same day can be compared by hand. Nothing leaves the device: a table shared by everyone would need a server that plays the recorded inputs again to check them.
 - For the statistics (ADR 0034) it is a game like the others.
 - The garden is still an endless game behind Play: from there the pond is reached only by starting the game again, as before.
-- The Amiga and the MSX do not have it yet: both have the same core, so the same day would give the same blossoms.
+- The Amiga does not have it yet. The MSX does (ADR 0044): it has the same core, so the same day gives the same blossoms.

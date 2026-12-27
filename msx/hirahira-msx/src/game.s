@@ -124,7 +124,8 @@ _key_row::
 	ei
 	ret
 
-; uint8_t joystick(void): port 1, from the PSG's register 14, chosen by bit 6 of register 15.
+; uint8_t joystick(void): port 1, from the PSG's register 14, chosen by bit 6 of register 15. openMSX's
+; script stops at _contacts and may change A.
 _joystick::
 	di
 	ld	a, #15
@@ -136,6 +137,7 @@ _joystick::
 	ld	a, #14
 	out	(0xA0), a
 	in	a, (0xA2)
+_contacts::
 	ei
 	ret
 

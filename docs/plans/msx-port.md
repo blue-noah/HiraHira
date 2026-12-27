@@ -535,7 +535,7 @@ At 50 Hz 780 of 16 531 frames, 4.7%, are over 1/50 s. The longest frames, but fo
 - **The squares** of where the blossoms will land show outside the pair. They are sprites, two at most.
 - **The drawings** are those of the Amiga's sheet, reduced: 11 frames for each blossom and the square. A season's patterns take 16 KB of VRAM, from 20000h; the interrupt changes R#6 with the season. The angles of 3° are left out: they do not show on 16 dots.
 - **The living colours** (`living.rs`, ADR 0037): the V9968 has one palette for the whole screen and 31 levels a channel, so the Amiga's bands and its ±3% in 24 bits are not possible. The converter gives each colour that is almost only the garden's (34 to 44 of them a season) the light of the height where its pixels are, and writes the changes of a ten-second wave in the order of time, 224 to 452 a season, each of one level a channel at most. The game only sends them, two a frame at most, in the frames that draw nothing. The light moves by about 2% to 4% of its mean and goes down the screen; the field, the ema and the blossoms stand still. The late frames of the reference game stay at 5.6%; the longest change of season, in which what is left of the next season is loaded, takes 0.25 s more.
-- **Hana-fubuki** (`splash.rs`, ADR 0036): the garden's drawings take a second or so to go into the VRAM, in the black. Now they take five, under a storm of 26 petals that turns around the title and paints the ensō, with the season's music from the start; a key cuts it short. The converter draws the picture, in its own palette, and the place of every stamp: 60 KB of the ROM, whose data now fills 28 of the 29 banks it can have. The storm is worked out by the Z80, 30 times a second. The Amiga's theme is not here, nor the variant for the change of season, which on the Amiga is never seen either: the mist stays.
+- **Hana-fubuki** (`splash.rs`, ADR 0036): the garden's drawings take a second or so to go into the VRAM, in the black. Now they take five, under a storm of 26 petals that turns around the title and paints the ensō, with the season's music from the start; a key cuts it short. The converter draws the picture, in its own palette, and the place of every stamp: 60 KB of the ROM, whose data now fills 28 of the 29 banks it can have. The storm is worked out by the Z80, 30 times a second. The Amiga's theme came later (12.7); the variant for the change of season is not here, which on the Amiga is never seen either: the mist stays.
 - **The end of a list of sprites** is Y = 216 with its two high bits. The game wrote only the low byte: where a petal had been hidden below the screen the list did not end, and old sprites, among them a copy of the pair, could show again. In the reference game it happened in 2,888 frames of 19,867. `game-check` now looks at it.
 
 **Fixed addresses.** The first version made 34% of the frames of the reference game late. Looking at the pair only when it changes, and shorter divisions, took it to 27%. A sample of the program counter showed no single culprit: a field reached through a pointer or on the stack costs the Z80 40 cycles or more, one at a fixed address 13 to 16. `Screen` and `Game` are now in statics: there is one of each, so the compiler sees that every call has the same pointer, and writes the addresses in the instructions. Nothing else changed.
@@ -612,6 +612,43 @@ On 27 December 2026, at 60 Hz with C-BIOS, whose start takes the first 3.8 s:
 | 10225 | the menu |
 
 The change of season takes 0.54 s. In the first 6000 ticks of the reference game 40 frames out of 5945 are skipped, 0.7%: a frame that takes more than 1/60 s is nearly always made up for by the next. The code in RAM and the variables take 7.4 KB, the stack leaves 2.1 KB that it never touches, and of the 256 KB of the VRAM half a KB is free.
+
+### 12.4. The pause and the keys
+
+P pauses and resumes, as on the desktop: the field, which the pause hides, says "Paused" and "Press P to resume" for as long as it lasts, with the key's name from the keymap (`hirahira_controls`), and the music plays on 12 dB lower. Esc or Q ask from there too whether to leave, and a "No" goes back to the pause. M switches the sound wherever one is, and in the menu left and right change the sound's row. The joystick has two buttons and both turn the pair, so it does not pause; the browser player has touch buttons for P and Esc.
+
+The keys are tables made at compile time from the keymap (`msx/hirahira-msx/src/keys.rs`), and nothing else reads the keyboard. They are tested twice:
+
+- on the Mac and in CI, `crates/hirahira_assets/tests/msx_keys.rs` presses every key of the keymap on the tables: a key without a meaning fails, and so does a meaning without a key;
+- `make -C msx keys-check` presses each of them, and each contact of the joystick, in the ROM, and reads what it does. Its first run found that the key that asks whether to leave, still held, could answer the question at once.
+
+Four rows of the keyboard at every tick instead of two, and two more at every frame, cost 0.7 ms a frame when read in a loop. With each row's code apart they cost nothing that can be measured: 10.9 ms a frame, as before.
+
+### 12.5. The settings, today's garden and the tables
+
+The menu has the desktop's rows but Quit: Play, Today, Settings, Scores. The settings are the number of blossoms, the pace, the sound and the ambience. The scores have a table for each number of blossoms and one for today's garden, which left and right turn, and the points are counted from one full field to the next (ADR 0027), as on the desktop. All of it lasts until the MSX is switched off. For today's garden and its date, ADR 0044.
+
+- **The texts** no longer fit in the 38 rows that are free under the screen. They are in three sheets, and one at a time is in the VRAM: the menu's, with the words of a game, stays there; that of the settings and the scores and that of the day are loaded when their pages open. The ROM's 512 KB are now full, but for 4 KB of drawings and 1 KB in the far bank.
+- **The code.** All of it is in the far bank, with the opening of the screen, which runs once: 35.4 KB of code in sight, 1.4 KB free, less than before.
+- **A bug that the check found:** the time that the player waits makes the seed of the endless games, and it changed the day's too, after it was made.
+
+### 12.6. The wind
+
+About every twelve seconds a gust comes from the left, as on the desktop. It bends the blossom at the top of each column and the plants of the garden, a column after the other, and carries three petals across the picture.
+
+- **The bent blossoms** are six more stamps in the season's sheet, in the places that were free: the pair's frame that leans by 15°. Only the tops bend, two copies each: the whole field, with 72 cells, would keep the command engine busy for more than a second.
+- **The time.** Counted in ticks, at every frame, the gusts cost 0.55 ms a frame, and 1558 frames of 19,833 were late in the reference game. Now they are counted in the frames that have nothing else to do, and only then they draw: 11.23 ms a frame, from 10.94, and 1298 late, from 1093. Most of what is left is the flight of the petals.
+- **Left out:** the desktop's leaves, specks and snow that cross the air without a gust. Petals in flight are the dearest thing in a frame, and there would always be some. The water and the light were there already, in the palette (ADR 0037).
+
+### 12.7. The loader's theme
+
+Hana-fubuki now has the Amiga's theme instead of the first season's music (#142): slow, in D major's pentatonic, with a flute, the wind, and ten bells that rise as the ensō closes. The season takes over when the screen goes to the paper, or when a key cuts the storm short.
+
+For the player of the music it is a fifth season, whose first cues are the bells. Each phrase of the melody ends on E, A or B, which are in every season's key. It takes 1,792 bytes of the ROM, in a hole the data already had.
+
+### 12.8. What the core asks at every tick
+
+At every tick the core moved the pair down a row, looked whether it fitted, and most times threw the result away. Now it looks only at the two cells under the pair, and moves it when it falls. A frame of the reference game goes from 11.23 to 11.01 ms, and the late ones from 1298 of 19,838 to 1148 of 19,865, for about 220 bytes of code. The fingerprint is the same.
 
 ## 13. Risks
 

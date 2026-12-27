@@ -24,13 +24,11 @@ use super::{
     RIM, ROW, SEASONS, Season, Storm, TOP, WASHI, WIDTH, assign, build_into, control, entry, stamp_row,
     status, status_lefts, status_width,
 };
-use crate::assets::LOADER_OFFSET;
 use crate::chipset::registers::{
     BLTAFWM, BLTALWM, BLTAMOD, BLTAPT, BLTBMOD, BLTBPT, BLTCMOD, BLTCON0, BLTCON1, BLTCPT, BLTDMOD, BLTDPT,
     BLTSIZE,
 };
 use crate::chipset::{beam_line, halves, list_words, wait_blitter, write16, write32};
-use crate::loader::Loader;
 use crate::memory::{Memory, Owned};
 use crate::paula;
 use crate::sys::graphics::Graphics;
@@ -96,6 +94,11 @@ impl core::ops::DerefMut for Fubuki {
         &mut self.state
     }
 }
+
+/// How the loader's file is read: each piece from its byte of `loader.hhl` into its buffer; false if
+/// one is missing. From the program at the start ([`crate::start`]), then from the disk
+/// ([`crate::loader::Loader::read_pieces`]).
+pub type Read<'a> = dyn FnMut(&mut [(u32, &mut [u8])]) -> bool + 'a;
 
 /// The state of the loader.
 #[derive(Debug)]
@@ -178,7 +181,7 @@ impl Fubuki {
         timer: Option<Timer>,
         season: usize,
         variant: usize,
-        loader: &Loader,
+        read: &mut Read,
     ) -> Option<Self> {
         if !room() {
             crate::sys::debug::print(
@@ -195,7 +198,7 @@ impl Fubuki {
             Owned::new(memory)
         };
         let mut fubuki = Self { state };
-        let open = fubuki.start(season, variant, loader);
+        let open = fubuki.start(season, variant, read);
         crate::sys::debug::print(
             b"fubuki: open %ld, chip free %ld, largest %ld\n\0",
             &[
@@ -257,11 +260,11 @@ impl State {
     /// Allocates and fills the memory of the loader and opens its screen: false if something
     /// fails, and then the drop gives back what was taken.
     #[optimize(size)]
-    fn start(&mut self, season: usize, variant: usize, loader: &Loader) -> bool {
-        // The head of `loader.hhl` in `HiraHira.dat`, then the three sections it shows (ADR 0036):
-        // only those, and only while it is open.
+    fn start(&mut self, season: usize, variant: usize, read: &mut Read) -> bool {
+        // The head of `loader.hhl`, then the three sections it shows (ADR 0036): only those, and only
+        // while it is open.
         let mut head = [0_u8; HEAD];
-        if !loader.read_at(LOADER_OFFSET, &mut head) {
+        if !read(&mut [(0, &mut head)]) {
             return false;
         }
         let (
@@ -315,10 +318,10 @@ impl State {
             let (common_bytes, rest) = front.split_at_mut(common_packed);
             let season_bytes = &mut rest[..season_packed];
             #[allow(clippy::cast_possible_truncation, reason = "offsets in a file of 25 KB")]
-            let read = loader.read_pieces(&mut [
-                (LOADER_OFFSET + common_at as u32, common_bytes),
-                (LOADER_OFFSET + front_at as u32, &mut *packed),
-                (LOADER_OFFSET + season_at as u32, season_bytes),
+            let read = read(&mut [
+                (common_at as u32, common_bytes),
+                (front_at as u32, &mut *packed),
+                (season_at as u32, season_bytes),
             ]);
             if !read
                 || unpack(&front[..common_packed], common) != Some(common_size)
@@ -682,6 +685,13 @@ impl State {
         false
     }
 
+    /// The picture whole from its first field, without fading in: at the start, when any picture is
+    /// better than none.
+    pub fn light_up(&mut self) {
+        self.light.all = 16;
+        self.recolour();
+    }
+
     /// A field of the loader at `target` 1024ths of the work: the storm, the ensō, the time left,
     /// the bells, the buffers swapped.
     pub fn tick(&mut self, target: u32) {
@@ -857,7 +867,14 @@ impl State {
             }
         }
         // The sprites from the top, each on a channel of its group, or else a bob.
-        self.sprites[..sprite_count].sort_unstable_by_key(|mark| mark.y);
+        // By insertion: they are few, and the library's sort is two kilobytes of the first part.
+        for end in 1..sprite_count {
+            let mut at = end;
+            while at > 0 && self.sprites[at].y < self.sprites[at - 1].y {
+                self.sprites.swap(at, at - 1);
+                at -= 1;
+            }
+        }
         for index in 0..sprite_count {
             let mark = self.sprites[index];
             let shape = self.season.sprites[usize::from(mark.class - 8).min(3)][usize::from(mark.frame) % 8];

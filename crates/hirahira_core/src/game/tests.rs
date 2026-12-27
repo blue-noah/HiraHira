@@ -1,7 +1,7 @@
 use super::*;
 use crate::board::tests::board;
 use crate::geometry::{ROWS, VISIBLE_ROWS, at};
-use crate::modes::Pace;
+use crate::modes::{Pace, today_seed};
 use crate::pair::Orientation;
 use crate::rules::{AutoRepeat, Frost, Seasons, Speed, Timing, Varieties};
 
@@ -366,6 +366,22 @@ fn the_endless_game_of_the_players_replays_the_same_on_the_msx() {
         .collect();
     assert_eq!((game.score(), game.pieces(), game.seasons_passed(), born, gathered), (6440, 435, 1, 14, 6));
     assert_eq!(field, "000000000000000000000000000000000000000000000000000000040000030000242377");
+}
+
+#[test]
+fn todays_garden_replays_the_same_on_the_msx() {
+    // Given the garden of 27 December 2026 and the reference buttons
+    let mut game = Game::new(Rules::today(), today_seed(2026, 12, 27)).unwrap();
+    let mut buttons = Random::new(11);
+    // When it is played to the end of its gust
+    let over =
+        |game: &Game| game.phase() == Phase::Sweeping && game.progress().elapsed + 1 >= game.progress().total;
+    let ticks = (1..20_000).find(|_| {
+        game.step(Buttons::from_bits(buttons.next_u32().to_le_bytes()[0]));
+        over(&game)
+    });
+    // Then it is the garden of `TODAY` in msx/Makefile
+    assert_eq!((ticks, game.score(), game.pieces()), (Some(1011), 40, 24));
 }
 
 #[test]

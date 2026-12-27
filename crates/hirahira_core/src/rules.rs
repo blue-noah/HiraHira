@@ -147,38 +147,43 @@ impl core::fmt::Display for RulesError {
 
 impl core::error::Error for RulesError {}
 
+impl Rules {
+    /// Those of [`Default`], known at compile time: the reference game's.
+    pub const REFERENCE: Self = Self {
+        group_size: 4,
+        pairs: 0,
+        varieties: Varieties { initial: 4, max: 5, add_one_every_seasons: 1 },
+        speed: Speed {
+            start_ticks_per_row: 48,
+            fastest_ticks_per_row: 12,
+            faster_by_ticks: 2,
+            every_pieces: 20,
+        },
+        timing: Timing {
+            soft_drop_ticks_per_row: 2,
+            lock_delay_ticks: 30,
+            max_lock_resets: 8,
+            settle_ticks_per_row: 5,
+            clear_ticks: 36,
+            sweep_ticks: 90,
+        },
+        auto_repeat: AutoRepeat { delay_ticks: 10, interval_ticks: 3 },
+        seasons: Seasons { chains_per_season: 10 },
+        garden: 0,
+        rare: 0,
+        frost: Frost { enabled: true, every_pieces: 15, count: 2 },
+        scoring: Scoring {
+            points_per_blossom: 10,
+            chain_bonus: [0, 6, 14, 28, 48, 72, 100, 132, 168, 208, 252, 300],
+            group_bonus: [0, 2, 3, 4, 5, 6, 8, 10],
+            variety_bonus: [0, 3, 6, 12, 24],
+        },
+    };
+}
+
 impl Default for Rules {
     fn default() -> Self {
-        Self {
-            group_size: 4,
-            pairs: 0,
-            varieties: Varieties { initial: 4, max: 5, add_one_every_seasons: 1 },
-            speed: Speed {
-                start_ticks_per_row: 48,
-                fastest_ticks_per_row: 12,
-                faster_by_ticks: 2,
-                every_pieces: 20,
-            },
-            timing: Timing {
-                soft_drop_ticks_per_row: 2,
-                lock_delay_ticks: 30,
-                max_lock_resets: 8,
-                settle_ticks_per_row: 5,
-                clear_ticks: 36,
-                sweep_ticks: 90,
-            },
-            auto_repeat: AutoRepeat { delay_ticks: 10, interval_ticks: 3 },
-            seasons: Seasons { chains_per_season: 10 },
-            garden: 0,
-            rare: 0,
-            frost: Frost { enabled: true, every_pieces: 15, count: 2 },
-            scoring: Scoring {
-                points_per_blossom: 10,
-                chain_bonus: [0, 6, 14, 28, 48, 72, 100, 132, 168, 208, 252, 300],
-                group_bonus: [0, 2, 3, 4, 5, 6, 8, 10],
-                variety_bonus: [0, 3, 6, 12, 24],
-            },
-        }
+        Self::REFERENCE
     }
 }
 

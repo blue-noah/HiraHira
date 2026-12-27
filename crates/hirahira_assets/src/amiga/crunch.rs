@@ -305,10 +305,19 @@ fn pad(out: &mut Vec<u8>) {
 ///
 /// [`Problem`] if `file` cannot be crunched ([`parse`]) or the stub is not whole long words.
 pub fn crunch(stub: &[u8], file: &[u8]) -> Result<Vec<u8>, Problem> {
+    with_stub(stub, &parse(file)?)
+}
+
+/// The same for the hunks `hunks` of an executable.
+///
+/// # Errors
+///
+/// [`Problem::Stub`] if the stub is not whole long words.
+pub fn with_stub(stub: &[u8], hunks: &[Hunk]) -> Result<Vec<u8>, Problem> {
     if stub.is_empty() || !stub.len().is_multiple_of(4) {
         return Err(Problem::Stub);
     }
-    let mut payload = payload(&parse(file)?);
+    let mut payload = payload(hunks);
     while !payload.len().is_multiple_of(4) {
         payload.push(0);
     }

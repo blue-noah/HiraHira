@@ -30,6 +30,9 @@
   #pad div { display: flex; gap: 0.3rem; flex: 4; }
   #pad div + div { flex: 2; justify-content: flex-end; }
   #pad button { flex: 1; min-width: 0; max-width: 72px; min-height: 56px; padding: 0; font-size: 1.4rem; touch-action: none; }
+  #pad .orders { flex-direction: column; flex: 0 0 52px; }
+  #pad .orders button { min-height: 0; max-width: none; font-size: 0.8rem; line-height: 1.1; }
+  #pad small { display: block; font-size: 0.65rem; }
   #pad button.down { background: #a83256; }
   @media (pointer: coarse) { #pad { display: flex; } }
 </style>
@@ -52,6 +55,10 @@
   <div>
     <button type="button" data-code="KeyZ" aria-label="Rotate anticlockwise">↺</button>
     <button type="button" data-code="Space" aria-label="Rotate clockwise, or choose in the menu">↻</button>
+  </div>
+  <div class="orders">
+    <button type="button" data-code="KeyP" aria-label="P, pause or resume">P<small>pause</small></button>
+    <button type="button" data-code="Escape" aria-label="Esc, leave the game or go back">Esc<small>menu</small></button>
   </div>
 </div>
 <div id="bar">
@@ -137,9 +144,9 @@ window.addEventListener('keydown', event => {
 stage.addEventListener('click', () => canvas.focus());
 
 // A touch button is a key held down: the emulator turns the arrows and Space into the joystick too.
-const KEYS = { ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40, Space: 32, KeyZ: 90 };
+const KEYS = { ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40, Space: 32, KeyZ: 90, KeyP: 80, Escape: 27 };
 function key(type, code) {
-  const names = { Space: ' ', KeyZ: 'z' };
+  const names = { Space: ' ', KeyZ: 'z', KeyP: 'p' };
   canvas.dispatchEvent(new KeyboardEvent(type, { code, key: names[code] ?? code, keyCode: KEYS[code], which: KEYS[code], bubbles: true, cancelable: true }));
 }
 for (const button of document.querySelectorAll('#pad button')) {

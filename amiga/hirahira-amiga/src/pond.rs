@@ -11,6 +11,7 @@ pub mod screen;
 
 use crate::chipset::registers::{BPLCON0, BPLCON2, BPLCON3, BPLCON4, COLOR00, FMODE, SPR0POS, SPR0PTH};
 use crate::chipset::{END, LOCT, PAST_255, WAIT, halves, sprite_control};
+use crate::fubuki::Veil;
 
 /// The screen.
 pub const WIDTH: usize = 640;
@@ -301,10 +302,10 @@ pub const WORDS: usize = TOP_WORDS + LINES * (LINE_WORDS + 2) - 2 + 2 * (4 * CHA
 /// The place in the list of the first sprite pointer's value: four moves a channel.
 pub const POINTERS: usize = TOP_WORDS + (POINT_LINE + 1) * (LINE_WORDS + 2) - 2 + 1;
 
-/// The list, one for both fields: the dual playfield, the sprites, the colours at `light`
-/// sixteenths, the water darker towards the bottom.
+/// The list, one for both fields: the dual playfield, the sprites, the colours through
+/// `veil`, the water darker towards the bottom.
 #[cfg_attr(target_arch = "m68k", optimize(size))]
-pub fn build(colours: &[u8], chains: &[u32; CHANNELS], light: u32, mut put: impl FnMut(usize, u16)) -> usize {
+pub fn build(colours: &[u8], chains: &[u32; CHANNELS], veil: Veil, mut put: impl FnMut(usize, u16)) -> usize {
     let mut at = 0;
     let mut raw = |[first, second]: [u16; 2]| {
         put(at, first);
@@ -313,7 +314,8 @@ pub fn build(colours: &[u8], chains: &[u32; CHANNELS], light: u32, mut put: impl
         at
     };
     let colour = |index: usize, share: u32| -> [u32; 3] {
-        core::array::from_fn(|axis| (u32::from(colours[3 * index + axis]) * light * share / 4096).min(255))
+        let shaded = |axis| (u32::from(colours[3 * index + axis]) * share / 256).min(255);
+        veil.apply(core::array::from_fn(|axis| u8::try_from(shaded(axis)).unwrap_or(u8::MAX))).map(u32::from)
     };
     let high = |[r, g, b]: [u32; 3]| low_word((r >> 4) << 8 | (g >> 4) << 4 | b >> 4);
     let low = |[r, g, b]: [u32; 3]| low_word((r & 15) << 8 | (g & 15) << 4 | b & 15);
@@ -469,7 +471,7 @@ mod tests {
         let colours = [200; 3 * COLOURS];
         let mut words = vec![0; WORDS];
         let chains = core::array::from_fn(|channel| 0x0012_3400 + channel as u32);
-        assert_eq!(build(&colours, &chains, 16, |at, word| words[at] = word), WORDS);
+        assert_eq!(build(&colours, &chains, Veil::new([0; 3], 16), |at, word| words[at] = word), WORDS);
         assert_eq!(&words[POINTERS - 1..POINTERS + 3], [SPR0PTH, 0x12, SPR0PTH + 2, 0x3400]);
         assert_eq!(words[WORDS - 2..], END);
         // The waits go down the screen.

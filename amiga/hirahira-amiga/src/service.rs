@@ -1068,7 +1068,14 @@ mod tests {
     use super::*;
     use crate::debug::Moment;
 
-    const FILE: &[u8] = include_bytes!("../../../assets/build/amiga/service.hhe");
+    /// The words of `service.hhe`, unpacked as the loader does.
+    static FILE: std::sync::LazyLock<Vec<u8>> = std::sync::LazyLock::new(|| {
+        let file: &[u8] = include_bytes!("../../../assets/build/amiga/service.hhe");
+        let (size, packed) = file.split_first_chunk().expect("the size");
+        let mut words = vec![0; u32::from_be_bytes(*size) as usize];
+        assert_eq!(crate::unpack::unpack(packed, &mut words), Some(words.len()));
+        words
+    });
 
     /// The texts of the pieces, as `hirahira_assets` writes them.
     const TEXTS: [&str; piece::COUNT - piece::FPS] = [
@@ -1119,7 +1126,7 @@ mod tests {
     }
 
     fn pieces() -> Pieces<'static> {
-        Pieces::parse(FILE).expect("service.hhe")
+        Pieces::parse(&FILE).expect("service.hhe")
     }
 
     /// The stock A1200 with Kickstart 3.1 in the calm, and at the season change.
