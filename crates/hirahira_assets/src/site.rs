@@ -175,8 +175,9 @@ fn rules() -> Json {
 }
 
 fn statistics() -> Json {
-    let fields =
-        stats::FIELDS.iter().map(|(name, what)| Json::List(vec![Json::text(*name), Json::text(*what)]));
+    let list = |fields: &[(&str, &str)]| {
+        Json::List(fields.iter().map(|(name, what)| Json::texts([*name, *what])).collect())
+    };
     Json::map([
         ("schema", Json::Number(u32::from(stats::SCHEMA))),
         ("unknown", Json::text(stats::UNKNOWN)),
@@ -190,7 +191,9 @@ fn statistics() -> Json {
         ("gpu_vendors", Json::texts(stats::GPU_VENDORS)),
         ("browsers", Json::texts(stats::BROWSERS)),
         ("systems", Json::texts(stats::SYSTEMS)),
-        ("fields", Json::List(fields.collect())),
+        ("webgpu", Json::texts(stats::WEBGPU)),
+        ("fields", list(&stats::FIELDS)),
+        ("opening_fields", list(&stats::OPENING_FIELDS)),
     ])
 }
 

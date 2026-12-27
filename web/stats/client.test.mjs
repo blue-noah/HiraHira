@@ -15,6 +15,8 @@ const UA = {
   firefoxLinux: "Mozilla/5.0 (X11; Linux x86_64; rv:133.0) Gecko/20100101 Firefox/133.0",
   safariMac: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15",
   safariIphone: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.2 Mobile/15E148 Safari/604.1",
+  safariIphone26: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.1 Mobile/15E148 Safari/604.1",
+  firefoxIphone: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) FxiOS/162.0 Mobile/15E148 Safari/605.1.15",
   chromeAndroid: "Mozilla/5.0 (Linux; Android 15; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36",
   samsung: "Mozilla/5.0 (Linux; Android 14; SM-S918B) AppleWebKit/537.36 (KHTML, like Gecko) SamsungBrowser/27.0 Chrome/125.0.0.0 Mobile Safari/537.36",
   opera: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36 OPR/115.0.0.0",
@@ -41,6 +43,8 @@ test("browser and system are families with their major version, never the User-A
   assert.deepEqual(pick(families.firefoxLinux), ["firefox", 133, "linux", 0]);
   assert.deepEqual(pick(families.safariMac), ["safari", 26, "macos", 0]);
   assert.deepEqual(pick(families.safariIphone), ["safari", 18, "ios", 18]);
+  assert.deepEqual(pick(families.safariIphone26), ["safari", 26, "ios", 26], "iOS 26 and later still say 18");
+  assert.deepEqual(pick(families.firefoxIphone), ["firefox", 162, "ios", 0], "18 alone may be any later one");
   assert.deepEqual(pick(families.chromeAndroid), ["chrome", 131, "android", 15]);
   assert.deepEqual(pick(families.samsung), ["samsung", 27, "android", 14]);
   assert.deepEqual(pick(families.opera), ["opera", 115, "windows", 0]);
@@ -101,7 +105,7 @@ test("the event has the schema's fields in order, and the endpoint accepts it", 
 });
 
 test("the lists of the page are the endpoint's", () => {
-  for (const name of ["SCORE_BANDS", "FPS_BANDS", "SCREEN_BANDS", "GPU_VENDORS", "BROWSERS", "SYSTEMS", "FIELDS"]) {
+  for (const name of ["SCORE_BANDS", "FPS_BANDS", "SCREEN_BANDS", "GPU_VENDORS", "BROWSERS", "SYSTEMS", "WEBGPU", "FIELDS", "OPENING_FIELDS"]) {
     assert.deepEqual(client[name], endpoint[name], name);
   }
   for (const name of ["SCHEMA", "MOST_MINUTES", "MOST_SEASONS", "MOST_MAJOR", "UNKNOWN"]) {
@@ -118,6 +122,7 @@ function page({ hostname = "hirahira.keepcalm.fun", navigator = {} } = {}) {
   const fake = {
     navigator: { userAgent: UA.chromeMac, sendBeacon: (url, body) => beacons.push({ url, body: JSON.parse(body) }) || true, ...navigator },
     screen: { width: 1512, height: 982 },
+    devicePixelRatio: 2,
     location: { hostname },
     performance: { now: () => clock },
     document: {
@@ -164,10 +169,32 @@ test("the browser game sends one event per game: at its end, or when the page is
   assert.equal(tab.beacons.length, 2, "nothing new to send");
 });
 
+test("the page says once, when it opens, whether the browser has WebGPU", () => {
+  for (const webgpu of client.WEBGPU) {
+    const tab = page({ navigator: { userAgent: UA.safariIphone, language: "it-IT" } });
+    assert.ok(client.reportOpening(tab, webgpu));
+    tab.leave();
+    assert.equal(tab.beacons.length, 1);
+    const event = tab.beacons[0].body;
+    assert.deepEqual(event, { v: 1, webgpu, screen: "1512x982", pixel_ratio: 2, language: "it", browser: "safari", browser_major: 18, os: "ios", os_major: 18 });
+    assert.deepEqual(Object.keys(event), client.OPENING_FIELDS);
+    assert.notEqual(endpoint.validate(JSON.stringify(event)), null);
+  }
+});
+
+test("the screen's size, its pixel ratio and the language stay inside the schema", () => {
+  assert.equal(client.screenSize({ width: 393, height: 852 }), "852x393", "the same however the phone is held");
+  for (const odd of [undefined, {}, { width: 0, height: 9 }, { width: 99999, height: 9 }]) assert.equal(client.screenSize(odd), "unknown");
+  assert.deepEqual([2, 2.625, 1.100000023841858, undefined, -1, 99].map(client.pixelRatio), [2, 2.6, 1.1, 0, 0, 0]);
+  assert.deepEqual(["it-IT", "en", "zh-Hant-TW", "fil", "", undefined, "x-odd", "english"].map(client.language), ["it", "en", "zh", "fil", "", "", "", ""]);
+});
+
 test("with Do Not Track or Global Privacy Control the page sends nothing and listens to nothing", () => {
   for (const navigator of [{ doNotTrack: "1" }, { globalPrivacyControl: true }]) {
     const tab = page({ navigator });
     assert.equal(client.watchGames(tab, null), false);
+    assert.equal(client.reportOpening(tab, "ok"), false);
+    assert.equal(tab.beacons.length, 0);
     assert.equal(client.watchPage(tab, "amiga-web"), false);
     assert.deepEqual(Object.keys(tab.listeners), []);
   }
@@ -176,6 +203,7 @@ test("with Do Not Track or Global Privacy Control the page sends nothing and lis
 test("a copy of the page served elsewhere, as in development, sends nothing", () => {
   const tab = page({ hostname: "127.0.0.1" });
   client.watchGames(tab, null);
+  client.reportOpening(tab, "ok");
   tab.play(progress(1, 5, true));
   assert.equal(tab.beacons.length, 0);
 });

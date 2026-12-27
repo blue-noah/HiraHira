@@ -55,6 +55,9 @@ pub const GPU_VENDORS: [&str; 13] = [
 pub const BROWSERS: [&str; 8] = ["chrome", "edge", "firefox", "safari", "opera", "samsung", "other", "none"];
 /// The system families.
 pub const SYSTEMS: [&str; 7] = ["macos", "windows", "linux", "android", "ios", "chromeos", "other"];
+/// What the browser page finds when it asks for WebGPU: it can play; the browser has no WebGPU; it
+/// has it, but no GPU for it; or asking failed.
+pub const WEBGPU: [&str; 4] = ["ok", "missing", "no-adapter", "failed"];
 /// The longest GPU architecture kept: a longer one is dropped.
 pub const ARCH_LENGTH: usize = 24;
 
@@ -74,6 +77,20 @@ pub const FIELDS: [(&str, &str); 14] = [
     ("browser", "the browser's family, such as firefox"),
     ("browser_major", "the browser's major version"),
     ("os", "the system's family, such as macos"),
+    ("os_major", "the system's major version, when it is known"),
+];
+
+/// The fields of the note the browser page sends when it opens (ADR 0043), whether or not the game
+/// can start: how many browsers cannot play. The site lists them from here too.
+pub const OPENING_FIELDS: [(&str, &str); 9] = [
+    ("v", "the version of this list"),
+    ("webgpu", "whether the browser can draw the game: ok, missing, no-adapter or failed"),
+    ("screen", "the screen's size, long side first, such as 1512x982"),
+    ("pixel_ratio", "how many of the screen's dots make one of those pixels, such as 2"),
+    ("language", "the browser's first language, such as it, without the country"),
+    ("browser", "the browser's family, such as firefox"),
+    ("browser_major", "the browser's major version"),
+    ("os", "the system's family, such as ios"),
     ("os_major", "the system's major version, when it is known"),
 ];
 
@@ -567,7 +584,7 @@ mod tests {
 
     #[test]
     fn every_field_says_what_it_is() {
-        assert!(FIELDS.iter().all(|(key, what)| !key.is_empty() && !what.is_empty()));
+        assert!(FIELDS.iter().chain(&OPENING_FIELDS).all(|(key, what)| !key.is_empty() && !what.is_empty()));
         assert!(SCORE_BANDS.contains(&score_band(5)) && FPS_BANDS.len() == FPS_FLOORS.len());
         assert!(BROWSERS.contains(&"none") && SYSTEMS.contains(&"macos"));
     }

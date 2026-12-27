@@ -1,7 +1,7 @@
 // HiraHira's anonymous play statistics (ADR 0034). Written by Zola from site/templates/stats.js.txt
 // with the game's own lists (crates/hirahira_game/src/stats.rs): do not edit the copies in web.
 //
-// One small event per game, every field coarse, with no identifier, no cookie and no storage. The
+// One small event when the game's page opens and one per game, every field coarse, with no identifier, no cookie and no storage. The
 // page sends nothing when Do Not Track or Global Privacy Control is set, nor anywhere but on the
 // published sites.
 
@@ -16,6 +16,8 @@ export const UNKNOWN = "unknown";
 export const MOST_MINUTES = 600;
 export const MOST_SEASONS = 99;
 export const MOST_MAJOR = 999;
+export const MOST_SIDE = 16384;
+export const MOST_RATIO = 10;
 export const ARCH_LENGTH = 24;
 export const SCORE_BANDS = ["0","1-99","100-999","1000-9999","10000-99999","100000+"];
 export const FPS_BANDS = ["<15","15-29","30-49","50-69","70-109","110-149","150+"];
@@ -23,7 +25,10 @@ export const SCREEN_BANDS = ["<800","800-1279","1280-1919","1920-2559","2560-383
 export const GPU_VENDORS = ["apple","amd","intel","nvidia","qualcomm","arm","imagination","microsoft","google","mesa","samsung","broadcom","other"];
 export const BROWSERS = ["chrome","edge","firefox","safari","opera","samsung","other","none"];
 export const SYSTEMS = ["macos","windows","linux","android","ios","chromeos","other"];
+export const WEBGPU = ["ok","missing","no-adapter","failed"];
 export const FIELDS = ["v","platform","version","minutes","seasons","score","fps","gpu_vendor","gpu_arch","screen","browser","browser_major","os","os_major"];
+
+export const OPENING_FIELDS = ["v","webgpu","screen","pixel_ratio","language","browser","browser_major","os","os_major"];
 
 /// Do Not Track or Global Privacy Control is set: nothing is sent.
 export function refused(navigator, window = {}) {
@@ -49,7 +54,8 @@ export function screenBand(width, height) {
 
 /// The browser's and the system's families with their major versions, from the User-Agent: only
 /// these four values leave the page, never the User-Agent itself. Systems that freeze their
-/// version in it (Windows, macOS) give 0.
+/// version in it (Windows, macOS) give 0. From iOS 26 the User-Agent says iOS 18 for ever: there
+/// Safari's own version, which is the system's, tells the truth; without it 18 is unknown, 0.
 export function family(userAgent) {
   const ua = String(userAgent ?? "");
   const browsers = [
@@ -83,6 +89,10 @@ export function family(userAgent) {
       [os, osMajor] = [name, found[1] ? major(found[1]) : 0];
       break;
     }
+  }
+  if (os === "ios") {
+    const safari = major(ua.match(/Version\/(\d+)/)?.[1]);
+    osMajor = safari || (osMajor === 18 ? 0 : osMajor);
   }
   return { browser, browser_major: browserMajor, os, os_major: osMajor };
 }
@@ -123,6 +133,39 @@ export function event(platform, play, where) {
 export function send(navigator, location, value) {
   if (!HOSTS.includes(location?.hostname)) return false;
   return navigator.sendBeacon(ENDPOINT, JSON.stringify(value));
+}
+
+/// The screen's size in CSS pixels, the long side first, so that turning a phone changes nothing.
+export function screenSize(screen) {
+  const sides = [screen?.width, screen?.height].map(side => Math.round(Number(side) || 0));
+  if (sides.some(side => side < 1 || side > MOST_SIDE)) return UNKNOWN;
+  return `${Math.max(...sides)}x${Math.min(...sides)}`;
+}
+
+/// The device's pixels for a CSS pixel, to a tenth: 0 if it is unknown.
+export function pixelRatio(value) {
+  const ratio = Math.round((Number(value) || 0) * 10) / 10;
+  return ratio > 0 && ratio <= MOST_RATIO ? ratio : 0;
+}
+
+/// The language of a tag such as "it-IT", without the country: empty if it is unknown.
+export function language(tag) {
+  return String(tag ?? "").toLowerCase().match(/^([a-z]{2,3})(?:-|$)/)?.[1] ?? "";
+}
+
+/// The game's page opens: one event says whether the browser has the WebGPU the game needs, one of
+/// WEBGPU, so that the browsers that cannot play are counted too (ADR 0043).
+export function reportOpening(page, webgpu) {
+  if (refused(page.navigator, page)) return false;
+  const whole = {
+    v: SCHEMA,
+    webgpu,
+    screen: screenSize(page.screen),
+    pixel_ratio: pixelRatio(page.devicePixelRatio),
+    language: language(page.navigator.language),
+    ...family(page.navigator.userAgent),
+  };
+  return send(page.navigator, page.location, Object.fromEntries(OPENING_FIELDS.map(key => [key, whole[key]])));
 }
 
 /// The browser game: the game says where it is with `hirahira-play` events, and the page sends the

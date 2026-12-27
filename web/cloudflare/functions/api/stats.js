@@ -1,6 +1,7 @@
 // POST /api/stats: HiraHira's anonymous play statistics (ADR 0034), a Pages Function of the
-// hirahira project. It accepts one small event with a fixed set of coarse fields, and nothing else,
-// and writes it to Workers Analytics Engine through the STATS binding (web/cloudflare/wrangler.toml).
+// hirahira project. It accepts two small events, a game played and the game's page opened (ADR 0043),
+// each with a fixed set of coarse fields and nothing else, and writes them to Workers Analytics Engine
+// through the STATS and OPENINGS bindings (web/cloudflare/wrangler.toml).
 //
 // It never reads, nor stores, the IP address, the User-Agent, cookies or anything that could tell
 // one player from another: only the event's own fields are written. A request with Do Not Track
@@ -14,6 +15,8 @@ export const MOST_BYTES = 1024;
 export const MOST_MINUTES = 600;
 export const MOST_SEASONS = 99;
 export const MOST_MAJOR = 999;
+export const MOST_SIDE = 16384;
+export const MOST_RATIO = 10;
 export const UNKNOWN = "unknown";
 export const PLATFORMS = ["web","desktop","amiga-web"];
 export const SCORE_BANDS = ["0","1-99","100-999","1000-9999","10000-99999","100000+"];
@@ -23,6 +26,8 @@ export const GPU_VENDORS = ["apple","amd","intel","nvidia","qualcomm","arm","ima
 export const BROWSERS = ["chrome","edge","firefox","safari","opera","samsung","other","none"];
 export const SYSTEMS = ["macos","windows","linux","android","ios","chromeos","other"];
 export const FIELDS = ["v","platform","version","minutes","seasons","score","fps","gpu_vendor","gpu_arch","screen","browser","browser_major","os","os_major"];
+export const WEBGPU = ["ok","missing","no-adapter","failed"];
+export const OPENING_FIELDS = ["v","webgpu","screen","pixel_ratio","language","browser","browser_major","os","os_major"];
 /// The pages that may send: the two sites. The desktop app sends no Origin at all.
 export const ORIGINS = ["https://hirahira.keepcalm.fun", "https://amiga.hirahira.keepcalm.fun"];
 
@@ -48,7 +53,23 @@ const RULES = {
   os_major: whole(0, MOST_MAJOR),
 };
 
-/// The event in `text`, if it is exactly one of the schema; otherwise null.
+/// A screen such as "1512x982", the long side first.
+const size = value => {
+  const sides = typeof value === "string" ? value.match(/^([1-9]\d{0,4})x([1-9]\d{0,4})$/) : null;
+  return sides !== null && Number(sides[1]) <= MOST_SIDE && Number(sides[2]) <= Number(sides[1]);
+};
+
+/// What a page opened may say where it differs from a game played.
+const OPENING_RULES = {
+  ...RULES,
+  screen: value => value === UNKNOWN || size(value),
+  pixel_ratio: value => typeof value === "number" && value >= 0 && value <= MOST_RATIO,
+  language: matches(/^(?:[a-z]{2,3})?$/),
+  webgpu: oneOf(WEBGPU),
+};
+
+/// The event in `text`, if it has exactly the fields of a game played or of a page opened, each
+/// with a value it may have; otherwise null.
 export function validate(text) {
   if (typeof text !== "string" || text.length > MOST_BYTES) return null;
   let value;
@@ -59,8 +80,9 @@ export function validate(text) {
   }
   if (value === null || typeof value !== "object" || Array.isArray(value)) return null;
   const keys = Object.keys(value);
-  if (keys.length !== FIELDS.length || !FIELDS.every(key => Object.hasOwn(value, key))) return null;
-  return FIELDS.every(key => RULES[key](value[key])) ? value : null;
+  const [fields, rules] = Object.hasOwn(value, "webgpu") ? [OPENING_FIELDS, OPENING_RULES] : [FIELDS, RULES];
+  if (keys.length !== fields.length || !fields.every(key => Object.hasOwn(value, key))) return null;
+  return fields.every(key => rules[key](value[key])) ? value : null;
 }
 
 /// The data point for Analytics Engine: the platform as the index, the texts as blob1 to blob9,
@@ -80,6 +102,16 @@ export function dataPoint(event) {
       event.os,
     ],
     doubles: [event.minutes, event.seasons, event.browser_major, event.os_major, event.v],
+  };
+}
+
+/// The data point of a page opened: what it found of WebGPU as the index, the texts as blob1 to
+/// blob5, the numbers as double1 to double4.
+export function openingPoint(event) {
+  return {
+    indexes: [event.webgpu],
+    blobs: [event.webgpu, event.screen, event.browser, event.os, event.language],
+    doubles: [event.browser_major, event.os_major, event.v, event.pixel_ratio],
   };
 }
 
@@ -108,7 +140,8 @@ export async function onRequest({ request, env }) {
   if (refused(request.headers)) return answer(204);
   const event = validate(text);
   if (event === null) return answer(400);
-  if (!env.STATS) return answer(503);
-  env.STATS.writeDataPoint(dataPoint(event));
+  const [binding, point] = "webgpu" in event ? [env.OPENINGS, openingPoint] : [env.STATS, dataPoint];
+  if (!binding) return answer(503);
+  binding.writeDataPoint(point(event));
   return answer(204);
 }
