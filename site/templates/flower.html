@@ -84,7 +84,7 @@
       <p class="en">{{ <capital text={flower.common}/> }} · {{ <species flower={flower}/> }}</p>
       <p>In bloom: {{ about.months }}.</p>
       {% set from = (about.blooms[0] + 10) % 12 %}{% set long = (about.blooms[1] - about.blooms[0] + 12) % 12 -%}
-      <ol class="when" aria-hidden="true" style="--from: {{ from }}; --long: {% if from + long > 12 %}{{ 12 - from }}{% else %}{{ long }}{% endif %}">{% for month in words.months %}<li>{{ month[0] }}</li>{% endfor %}</ol>
+      <ol class="when" aria-hidden="true" style="--from: {{ from }}; --long: {% if from + long > 12 %}{{ 12 - from }}{% else %}{{ long }}{% endif %}; --over: {% if from + long > 12 %}{{ from + long - 12 }}{% else %}0{% endif %}">{% for month in words.months %}<li>{{ month[0] }}</li>{% endfor %}</ol>
       <p>{{ about.about | safe }}</p>
       <p>In the game it is the {{ game.families[order] }} flower of {{ season.name | lower }}{% if order < game.rules.fewest_blossoms %}, always in play{% else %}, in play from {{ <number n={order + 1}/> }} kinds of blossom up{% endif %}.</p>
       <p><a class="button" href="/play">Play HiraHira</a></p>

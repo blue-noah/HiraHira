@@ -39,9 +39,12 @@
   <link rel="preload" as="image" href="/img/flowers/sakura.svg?v=9a88f46add1a" fetchpriority="high">
   <link rel="alternate" type="text/markdown" href="/index.md" title="This page in Markdown">
   <!-- The page's scroll carries the year by where the browser can tie an animation to it, on a wide
-       screen and unless less motion is asked for. Here, before the first drawing, so nothing moves. -->
+       screen and unless less motion is asked for. Here, before the first drawing, so nothing moves.
+       The sizes are in rem: with bigger letters, or zoomed in, the page needs more room to do it. -->
   <script>
-    if (CSS.supports("animation-timeline: view()") && matchMedia("(min-width: 861px) and (min-height: 34rem) and (prefers-reduced-motion: no-preference)").matches) document.documentElement.classList.add("glide");
+    const room = matchMedia("(prefers-reduced-motion: no-preference) and (((min-width: 62rem) and (min-height: 34rem)) or ((min-width: 54rem) and (min-height: 42rem)))");
+    const glides = () => CSS.supports("animation-timeline: view()") && room.matches;
+    document.documentElement.classList.toggle("glide", glides());
   </script>
   <script type="speculationrules">{"prefetch": [{"where": {"href_matches": "/flowers/*"}, "eagerness": "moderate"}]}</script>
 
@@ -291,9 +294,10 @@
        other; where the browser ties animations to the scroll, the script in the <head> adds .glide and
        the page's own scroll carries the year by. */
     @layer layout {
-      :root { --month: clamp(290px, 27vw, 640px); --hero: 92vw; --tall: max(100svh, 34rem); --head: 4.2rem; --strip: 12.4rem;
-        --title: clamp(4.1rem, min(13.5vw, 24svh, 100svh - 28rem), 19rem); }
-      @media (max-aspect-ratio: 1/1), (max-width: 800px) { :root { --tall: max(100svh, 46rem); } }
+      :root { --month: clamp(max(290px, 18rem), 27vw, max(640px, 18rem)); --hero: 92vw; --tall: max(100svh, 34rem); --head: 4.2rem; --strip: 12.4rem;
+        --title: clamp(min(4.1rem, 22vw), min(13.5vw, 24svh, 100svh - 28rem), 19rem); }
+      /* Stacked when the window is narrow for its letters: 50rem are 800 px, or more with bigger ones. */
+      @media (max-aspect-ratio: 1/1), (max-width: 50rem) { :root { --tall: max(100svh, 46rem); } }
       .shapes { position: absolute; }
       .run { background: var(--spring); }
       .view { overflow-x: auto; overflow-y: clip; overscroll-behavior-x: contain; position: relative; &:focus-visible { outline-offset: -6px; } }
@@ -302,7 +306,7 @@
          leave, beside them on a wide window and above them on a tall one. */
       .hero {
         flex: none; width: var(--hero); padding: calc(var(--head) + 0.6rem) 2.4rem 2.2rem max(20px, 3vw); background: none;
-        display: grid; grid-template-columns: max(34rem, 3.95 * var(--title)) minmax(0, 1fr); grid-template-rows: 1fr repeat(4, auto); column-gap: 2vw;
+        display: grid; grid-template-columns: min(100%, max(34rem, 3.95 * var(--title))) minmax(0, 1fr); grid-template-rows: 1fr repeat(4, auto); column-gap: 2vw;
         & > * { grid-column: 1; }
         & h1 { grid-row: 2; font-size: 1.25rem; line-height: 1.3; }
         & h1 strong { display: block; font-weight: 400; font-size: var(--title); line-height: 0.9; letter-spacing: -0.055em; margin: 0 0 0.1em -0.05em; white-space: nowrap; }
@@ -315,14 +319,14 @@
         & .flower { grid-area: 1 / 2 / -1 / 3; position: relative; min-height: 0; container-type: size; }
         & .flower > img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
       }
-      @media (max-aspect-ratio: 1/1), (max-width: 800px) {
+      @media (max-aspect-ratio: 1/1), (max-width: 50rem) {
         .hero { grid-template: minmax(10rem, 1fr) repeat(4, auto) / minmax(0, 1fr);
           & .flower { grid-area: 1 / 1; margin-bottom: 1rem; }
           & .flower > img { object-position: right; } }
       }
       /* A low window: a wider column for the words and less air, so that the first screen is whole also
          where the system's letters are wide, as on Linux. */
-      @media (max-height: 42rem) and (min-width: 1000px) {
+      @media (max-height: 42rem) and (min-width: 62rem) {
         .hero { grid-template-columns: max(42rem, 3.95 * var(--title)) minmax(0, 1fr); padding-block: var(--head) 1.2rem;
           & p, & .lead { max-width: 42rem; margin-top: 0.6rem; }
           & .ways { margin-top: 0.8rem; } }
@@ -462,7 +466,7 @@
         .gust svg { animation: gust 3.4s cubic-bezier(0.4, 0, 0.7, 1) calc(0.5s + var(--i) * 0.2s) both; }
         @supports (animation-timeline: view()) {
           .wind svg, .blossom svg g[style] { animation: drift linear both; animation-timeline: view(inline); }
-          .blossom svg g[style] { animation-name: bloom; animation-timeline: view(inline); animation-range: entry calc(var(--i) * 60%) cover calc(30% + var(--i) * 15%); }
+          .blossom svg g[style] { animation-name: bloom; animation-timeline: view(inline); animation-range: entry calc(var(--i) * 30%) entry calc(45% + var(--i) * 25%); }
           .glide .wind svg { animation-timeline: --year; animation-range: contain calc(var(--n) * 20% - 5%) contain calc(var(--n) * 20% + 42%); }
           .glide .blossom svg g[style] { animation-timeline: --year; animation-range: contain calc((var(--from) + (var(--to) - var(--from)) * var(--i) * 0.5) * 1%) contain calc((var(--to) - (var(--to) - var(--from)) * (1 - var(--i)) * 0.4) * 1%); }
         }
@@ -909,7 +913,7 @@
     <section id="versions" class="night">
     <div class="wrap">
       <h2>One garden, four machines</h2>
-      <p class="lead">The same rules everywhere, from the same Rust code: the same seed and the same moves give the same game, to the last blossom. Choose yours.</p>
+      <p class="lead">The same rules everywhere, from the same Rust code: the small garden that grows, the rare blossoms, and today's garden, whose hundred pairs are the same on every machine. Choose yours.</p>
       <div class="switch">
         <input type="radio" name="version" id="on-web" checked>
         <input type="radio" name="version" id="on-mac">
@@ -1018,7 +1022,7 @@
       <p class="lead"><span lang="ja">Hira hira</span> (<span lang="ja">ひらひら</span>) is a Japanese word for the way light, thin things flutter, like petals drifting down. HiraHira is a falling-block puzzle game in the tradition of match-four puzzlers, made to be played slowly: hand-drawn vector flowers, a painted garden that changes with the seasons, and generative music that follows your play.</p>
       </div>
       <div class="points">
-        <div><h3>Relaxing by design</h3><p>There is no game over. When the field fills up, a gust of wind sweeps it clean and a new season begins.</p></div>
+        <div><h3>Relaxing by design</h3><p>There is no game over. When the field fills up, a gust of wind sweeps it clean, half of the small garden is lost, and the season goes on.</p></div>
         <div><h3>Easy to learn, deep to master</h3><p>Matching four is simple. Planning chains, where one clear sets off the next, is where the craft begins.</p></div>
         <div><h3>A garden through the year</h3><p>24 real plants seen in Japan, six for each season, each placed in the season it is at its best around Tokyo and Kyoto.</p></div>
         <div><h3>Seasonal sound</h3><p>Every season has its own music, sound effects and ambience: birdsong in spring, cicadas in summer, crickets in autumn, wind and distant bells in winter.</p></div>
@@ -1073,7 +1077,7 @@
           <h3>Tips</h3>
           <ul>
             <li>Keep groups of three waiting and finish them later, so one clear sets off the next.</li>
-            <li>Build chains from the bottom up and keep the third column low: new pairs enter there, and when it is blocked the season ends.</li>
+            <li>Build chains from the bottom up and keep the third column low: new pairs enter there, and when it is blocked the gust comes and half of the garden is lost.</li>
             <li>Use the preview. Knowing the next two pairs is half the plan.</li>
             <li>Start with fewer kinds of blossom and a slower pace, then add more as chains start to feel natural.</li>
           </ul>
@@ -1146,11 +1150,11 @@
         <dt>Which browsers does it work in?</dt>
         <dd>Any browser with WebGPU: recent versions of Chrome and Edge, Safari 26 or later on Mac, iPhone and iPad, and Firefox where WebGPU is turned on. Older browsers that lack WebGPU cannot run the game. On phones and tablets you play with gestures and tap the petals and the menu.</dd>
         <dt>Can I lose?</dt>
-        <dd>Not really. When the board fills to the top, the wind sweeps it clean and the next season begins. What you scored since the last sweep is final: if it is among the ten best for your number of blossoms, you type three initials first, as on the old arcade cabinets. The best one is always beside your score, as <em>HI</em>, and the Scores petal on the pond shows the tables.</dd>
+        <dd>Not really. When the board fills to the top, the wind sweeps it clean, half of the small garden is lost and the season goes on. Only today's garden ends there, or after its hundred pairs. What you scored since the last sweep is final: if it is among the ten best for your number of blossoms, you type three initials first, as on the old arcade cabinets. The best one is always beside your score, as <em>HI</em>, and the Scores petal on the pond shows the tables.</dd>
         <dt>Why do I hear no sound?</dt>
         <dd>Browsers only allow sound after you interact with the page: press any key or tap the screen once the game has loaded. <kbd>M</kbd>, or the Sound row of the menu, turns all sound on and off; the Ambience row, with its sleeping bird, turns off only the ambience.</dd>
         <dt>Is there a version for the Amiga?</dt>
-        <dd>Yes: HiraHira for the Amiga 1200 with the AGA chipset, on two floppy disks, free to download or to play in an emulator at <a href="https://amiga.hirahira.keepcalm.fun/">amiga.hirahira.keepcalm.fun</a>. Same garden, same rules, 640×512 interlaced.</dd>
+        <dd>Yes: HiraHira for the Amiga 1200 with the AGA chipset, on two floppy disks, free to download or to play in an emulator at <a href="https://amiga.hirahira.keepcalm.fun/">amiga.hirahira.keepcalm.fun</a>. Same garden, same rules, today's garden included, 640×512 interlaced.</dd>
         <dt>And for the MSX?</dt>
         <dd>Yes, for the MSX2++ with the V9968 video chip: one cartridge image, free to download at <a href="https://msx.hirahira.keepcalm.fun/">msx.hirahira.keepcalm.fun</a>.</dd>
         <dt>What does “hira hira” mean?</dt>
@@ -1162,7 +1166,7 @@
   <section id="statistics" class="summer">
     <div class="wrap">
       <h2>Statistics</h2>
-      <p class="lead">To learn how long games last, which machines play them and which browsers cannot, the browser game sends one small anonymous note when its page opens, and one when a game ends or you leave the page. They have no cookie and no identifier: neither two games of yours nor the two notes can be linked, and nothing is stored in your browser for it.</p>
+      <p class="lead">To learn how long games last, which machines play them and which browsers cannot, the browser game sends one small anonymous note when its page opens, and one when a game ends or you leave the page. They have no cookie and no identifier: they carry nothing that links two games of yours, or one note to the other, and nothing is stored in your browser for it.</p>
       <h3>What the note of a game says</h3>
       <ul>
           <li><code>platform</code>: web, desktop or amiga-web</li>
@@ -1239,11 +1243,14 @@
     today.style.setProperty("--day", day);
     today.classList.toggle("late", day > 11.5);
     today.classList.add("set");
-    const glides = document.documentElement.classList.contains("glide");
+    // From here on the script leads to it: the browser's own way to the anchor stops short of the line.
+    today.removeAttribute("id");
+    const travel = () => track.offsetWidth - view.clientWidth;
     const show = (element, behavior) => {
       const box = element.getBoundingClientRect();
-      const x = box.left - track.getBoundingClientRect().left + box.width / 2 - view.clientWidth / 2;
-      if (glides) scrollTo({ top: run.offsetTop + x * (run.offsetHeight - view.offsetHeight) / (track.offsetWidth - view.clientWidth), behavior });
+      // Near the two ends of the year there is no way to the middle: the year stops at its end.
+      const x = Math.max(0, Math.min(travel(), box.left - track.getBoundingClientRect().left + box.width / 2 - view.clientWidth / 2));
+      if (glides()) scrollTo({ top: run.offsetTop + x * (run.offsetHeight - view.offsetHeight) / travel(), behavior });
       else view.scrollTo({ left: x, behavior });
     };
     const toToday = event => {
@@ -1260,11 +1267,12 @@
     const blossoms = [...document.querySelectorAll(".blossom")];
     const place = () => {
       const [start, width] = [track.getBoundingClientRect().left, view.clientWidth];
-      const way = (track.offsetWidth - width) / 100;
+      const way = travel() / 100;
       for (const blossom of blossoms) {
         const x = blossom.getBoundingClientRect().left - start;
         blossom.style.setProperty("--from", (x - width) / way);
-        blossom.style.setProperty("--to", (x - width * 0.45) / way);
+        // The last flowers never reach the middle of the window: they open just before the year ends.
+        blossom.style.setProperty("--to", Math.min(99, (x - width * 0.45) / way));
       }
     };
     const open = () => {
@@ -1290,21 +1298,38 @@
       }
     };
     if (CSS.supports("animation-timeline: view()") && matchMedia("(prefers-reduced-motion: no-preference)").matches) {
-      (glides ? window : view).addEventListener("scroll", open, { once: true, passive: true });
+      const first = ({ currentTarget }) => {
+        if (currentTarget === window && !glides()) return;
+        for (const one of [window, view]) one.removeEventListener("scroll", first);
+        open();
+      };
+      for (const one of [window, view]) one.addEventListener("scroll", first, { passive: true });
     }
-    if (glides) {
-      view.addEventListener("focusin", ({ target }) => {
-        const box = target.getBoundingClientRect();
-        if (target !== view && !target.closest("[popover]") && (box.left < 0 || box.right > innerWidth)) show(target, "instant");
-      });
-      view.addEventListener("keydown", event => {
-        const step = { ArrowLeft: -1, ArrowRight: 1 }[event.key];
-        if (step && event.target === view) { event.preventDefault(); scrollBy({ top: step * innerWidth / 3 }); }
-      });
-      view.addEventListener("wheel", ({ deltaX, deltaY }) => {
-        if (Math.abs(deltaX) > Math.abs(deltaY)) scrollBy({ top: deltaX, behavior: "instant" });
-      }, { passive: true });
-    }
+    view.addEventListener("focusin", ({ target }) => {
+      const box = target.getBoundingClientRect();
+      const whole = box.left >= 0 && box.right <= view.clientWidth && box.top >= 0 && box.bottom <= innerHeight;
+      if (glides() && target !== view && !target.closest("[popover]") && !whole) show(target, "instant");
+    });
+    view.addEventListener("keydown", event => {
+      const step = { ArrowLeft: -1, ArrowRight: 1 }[event.key];
+      if (glides() && step && event.target === view) { event.preventDefault(); scrollBy({ top: step * innerWidth / 3 }); }
+    });
+    view.addEventListener("wheel", ({ deltaX, deltaY }) => {
+      if (glides() && Math.abs(deltaX) > Math.abs(deltaY)) scrollBy({ top: deltaX, behavior: "instant" });
+    }, { passive: true });
+    // Zoomed in, or in a lower window, the first screen may no longer fit: the year becomes a region
+    // that scrolls sideways, or the other way round, and stays at the month it was showing.
+    let share = 0;
+    view.addEventListener("scroll", () => { share = view.scrollLeft / travel(); }, { passive: true });
+    room.addEventListener("change", () => {
+      const before = glides() ? share : -track.getBoundingClientRect().left / travel();
+      const below = scrollY - run.offsetTop - run.offsetHeight;
+      document.documentElement.classList.toggle("glide", glides());
+      view.scrollLeft = glides() ? 0 : before * travel();
+      const top = below > -innerHeight ? run.offsetHeight + below : glides() ? before * (run.offsetHeight - view.offsetHeight) : 0;
+      scrollTo({ top: run.offsetTop + top, behavior: "instant" });
+      place();
+    });
   }
 </script>
 

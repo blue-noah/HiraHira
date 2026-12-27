@@ -43,9 +43,12 @@
   <link rel="preload" as="image" href="{{ <address path="img/flowers/sakura.svg"/> }}" fetchpriority="high">
   <link rel="alternate" type="text/markdown" href="/index.md" title="This page in Markdown">
   <!-- The page's scroll carries the year by where the browser can tie an animation to it, on a wide
-       screen and unless less motion is asked for. Here, before the first drawing, so nothing moves. -->
+       screen and unless less motion is asked for. Here, before the first drawing, so nothing moves.
+       The sizes are in rem: with bigger letters, or zoomed in, the page needs more room to do it. -->
   <script>
-    if (CSS.supports("animation-timeline: view()") && matchMedia("(min-width: 861px) and (min-height: 34rem) and (prefers-reduced-motion: no-preference)").matches) document.documentElement.classList.add("glide");
+    const room = matchMedia("(prefers-reduced-motion: no-preference) and (((min-width: 62rem) and (min-height: 34rem)) or ((min-width: 54rem) and (min-height: 42rem)))");
+    const glides = () => CSS.supports("animation-timeline: view()") && room.matches;
+    document.documentElement.classList.toggle("glide", glides());
   </script>
   <script type="speculationrules">{"prefetch": [{"where": {"href_matches": "/flowers/*"}, "eagerness": "moderate"}]}</script>
 
@@ -156,7 +159,7 @@
       <p class="lead"><span lang="ja">Hira hira</span> (<span lang="ja">ひらひら</span>) is a Japanese word for the way light, thin things flutter, like petals drifting down. HiraHira is a falling-block puzzle game in the tradition of match-{{ <number n={game.rules.group}/> }} puzzlers, made to be played slowly: hand-drawn vector flowers, a painted garden that changes with the seasons, and generative music that follows your play.</p>
       </div>
       <div class="points">
-        <div><h3>Relaxing by design</h3><p>There is no game over. When the field fills up, a gust of wind sweeps it clean and a new season begins.</p></div>
+        <div><h3>Relaxing by design</h3><p>There is no game over. When the field fills up, a gust of wind sweeps it clean, half of the small garden is lost, and the season goes on.</p></div>
         <div><h3>Easy to learn, deep to master</h3><p>Matching {{ <number n={game.rules.group}/> }} is simple. Planning chains, where one clear sets off the next, is where the craft begins.</p></div>
         <div><h3>A garden through the year</h3><p>{{ flowers | length }} real plants seen in Japan, {{ <number n={per_season}/> }} for each season, each placed in the season it is at its best around Tokyo and Kyoto.</p></div>
         <div><h3>Seasonal sound</h3><p>Every season has its own music, sound effects and ambience: birdsong in spring, cicadas in summer, crickets in autumn, wind and distant bells in winter.</p></div>
@@ -203,7 +206,7 @@
           <h3>Tips</h3>
           <ul>
             <li>Keep groups of three waiting and finish them later, so one clear sets off the next.</li>
-            <li>Build chains from the bottom up and keep the third column low: new pairs enter there, and when it is blocked the season ends.</li>
+            <li>Build chains from the bottom up and keep the third column low: new pairs enter there, and when it is blocked the gust comes and half of the garden is lost.</li>
             <li>Use the preview. Knowing the next two pairs is half the plan.</li>
             <li>Start with fewer kinds of blossom and a slower pace, then add more as chains start to feel natural.</li>
           </ul>
@@ -265,11 +268,11 @@
         <dt>Which browsers does it work in?</dt>
         <dd>Any browser with WebGPU: recent versions of Chrome and Edge, Safari 26 or later on Mac, iPhone and iPad, and Firefox where WebGPU is turned on. Older browsers that lack WebGPU cannot run the game. On phones and tablets you play with gestures and tap the petals and the menu.</dd>
         <dt>Can I lose?</dt>
-        <dd>Not really. When the board fills to the top, the wind sweeps it clean and the next season begins. What you scored since the last sweep is final: if it is among the ten best for your number of blossoms, you type three initials first, as on the old arcade cabinets. The best one is always beside your score, as <em>HI</em>, and the Scores petal on the pond shows the tables.</dd>
+        <dd>Not really. When the board fills to the top, the wind sweeps it clean, half of the small garden is lost and the season goes on. Only today's garden ends there, or after its hundred pairs. What you scored since the last sweep is final: if it is among the ten best for your number of blossoms, you type three initials first, as on the old arcade cabinets. The best one is always beside your score, as <em>HI</em>, and the Scores petal on the pond shows the tables.</dd>
         <dt>Why do I hear no sound?</dt>
         <dd>Browsers only allow sound after you interact with the page: press any key or tap the screen once the game has loaded. <kbd>M</kbd>, or the Sound row of the menu, turns all sound on and off; the Ambience row, with its sleeping bird, turns off only the ambience.</dd>
         <dt>Is there a version for the Amiga?</dt>
-        <dd>Yes: HiraHira for the Amiga 1200 with the AGA chipset, on two floppy disks, free to download or to play in an emulator at <a href="https://amiga.hirahira.keepcalm.fun/">amiga.hirahira.keepcalm.fun</a>. Same garden, same rules, 640×512 interlaced.</dd>
+        <dd>Yes: HiraHira for the Amiga 1200 with the AGA chipset, on two floppy disks, free to download or to play in an emulator at <a href="https://amiga.hirahira.keepcalm.fun/">amiga.hirahira.keepcalm.fun</a>. Same garden, same rules, today's garden included, 640×512 interlaced.</dd>
         <dt>And for the MSX?</dt>
         <dd>Yes, for the MSX2++ with the V9968 video chip: one cartridge image, free to download at <a href="https://msx.hirahira.keepcalm.fun/">msx.hirahira.keepcalm.fun</a>.</dd>
         <dt>What does “hira hira” mean?</dt>
@@ -281,7 +284,7 @@
   <section id="statistics" class="summer">
     <div class="wrap">
       <h2>Statistics</h2>
-      <p class="lead">To learn how long games last, which machines play them and which browsers cannot, the browser game sends one small anonymous note when its page opens, and one when a game ends or you leave the page. They have no cookie and no identifier: neither two games of yours nor the two notes can be linked, and nothing is stored in your browser for it.</p>
+      <p class="lead">To learn how long games last, which machines play them and which browsers cannot, the browser game sends one small anonymous note when its page opens, and one when a game ends or you leave the page. They have no cookie and no identifier: they carry nothing that links two games of yours, or one note to the other, and nothing is stored in your browser for it.</p>
       <h3>What the note of a game says</h3>
       <ul>
 {% for field in game.statistics.fields[1:] %}          <li><code>{{ field[0] }}</code>: {{ field[1] | safe }}</li>{% if not loop.last %}
@@ -324,11 +327,14 @@
     today.style.setProperty("--day", day);
     today.classList.toggle("late", day > 11.5);
     today.classList.add("set");
-    const glides = document.documentElement.classList.contains("glide");
+    // From here on the script leads to it: the browser's own way to the anchor stops short of the line.
+    today.removeAttribute("id");
+    const travel = () => track.offsetWidth - view.clientWidth;
     const show = (element, behavior) => {
       const box = element.getBoundingClientRect();
-      const x = box.left - track.getBoundingClientRect().left + box.width / 2 - view.clientWidth / 2;
-      if (glides) scrollTo({ top: run.offsetTop + x * (run.offsetHeight - view.offsetHeight) / (track.offsetWidth - view.clientWidth), behavior });
+      // Near the two ends of the year there is no way to the middle: the year stops at its end.
+      const x = Math.max(0, Math.min(travel(), box.left - track.getBoundingClientRect().left + box.width / 2 - view.clientWidth / 2));
+      if (glides()) scrollTo({ top: run.offsetTop + x * (run.offsetHeight - view.offsetHeight) / travel(), behavior });
       else view.scrollTo({ left: x, behavior });
     };
     const toToday = event => {
@@ -345,11 +351,12 @@
     const blossoms = [...document.querySelectorAll(".blossom")];
     const place = () => {
       const [start, width] = [track.getBoundingClientRect().left, view.clientWidth];
-      const way = (track.offsetWidth - width) / 100;
+      const way = travel() / 100;
       for (const blossom of blossoms) {
         const x = blossom.getBoundingClientRect().left - start;
         blossom.style.setProperty("--from", (x - width) / way);
-        blossom.style.setProperty("--to", (x - width * 0.45) / way);
+        // The last flowers never reach the middle of the window: they open just before the year ends.
+        blossom.style.setProperty("--to", Math.min(99, (x - width * 0.45) / way));
       }
     };
     const open = () => {
@@ -375,21 +382,38 @@
       }
     };
     if (CSS.supports("animation-timeline: view()") && matchMedia("(prefers-reduced-motion: no-preference)").matches) {
-      (glides ? window : view).addEventListener("scroll", open, { once: true, passive: true });
+      const first = ({ currentTarget }) => {
+        if (currentTarget === window && !glides()) return;
+        for (const one of [window, view]) one.removeEventListener("scroll", first);
+        open();
+      };
+      for (const one of [window, view]) one.addEventListener("scroll", first, { passive: true });
     }
-    if (glides) {
-      view.addEventListener("focusin", ({ target }) => {
-        const box = target.getBoundingClientRect();
-        if (target !== view && !target.closest("[popover]") && (box.left < 0 || box.right > innerWidth)) show(target, "instant");
-      });
-      view.addEventListener("keydown", event => {
-        const step = { ArrowLeft: -1, ArrowRight: 1 }[event.key];
-        if (step && event.target === view) { event.preventDefault(); scrollBy({ top: step * innerWidth / 3 }); }
-      });
-      view.addEventListener("wheel", ({ deltaX, deltaY }) => {
-        if (Math.abs(deltaX) > Math.abs(deltaY)) scrollBy({ top: deltaX, behavior: "instant" });
-      }, { passive: true });
-    }
+    view.addEventListener("focusin", ({ target }) => {
+      const box = target.getBoundingClientRect();
+      const whole = box.left >= 0 && box.right <= view.clientWidth && box.top >= 0 && box.bottom <= innerHeight;
+      if (glides() && target !== view && !target.closest("[popover]") && !whole) show(target, "instant");
+    });
+    view.addEventListener("keydown", event => {
+      const step = { ArrowLeft: -1, ArrowRight: 1 }[event.key];
+      if (glides() && step && event.target === view) { event.preventDefault(); scrollBy({ top: step * innerWidth / 3 }); }
+    });
+    view.addEventListener("wheel", ({ deltaX, deltaY }) => {
+      if (glides() && Math.abs(deltaX) > Math.abs(deltaY)) scrollBy({ top: deltaX, behavior: "instant" });
+    }, { passive: true });
+    // Zoomed in, or in a lower window, the first screen may no longer fit: the year becomes a region
+    // that scrolls sideways, or the other way round, and stays at the month it was showing.
+    let share = 0;
+    view.addEventListener("scroll", () => { share = view.scrollLeft / travel(); }, { passive: true });
+    room.addEventListener("change", () => {
+      const before = glides() ? share : -track.getBoundingClientRect().left / travel();
+      const below = scrollY - run.offsetTop - run.offsetHeight;
+      document.documentElement.classList.toggle("glide", glides());
+      view.scrollLeft = glides() ? 0 : before * travel();
+      const top = below > -innerHeight ? run.offsetHeight + below : glides() ? before * (run.offsetHeight - view.offsetHeight) : 0;
+      scrollTo({ top: run.offsetTop + top, behavior: "instant" });
+      place();
+    });
   }
 </script>
 
