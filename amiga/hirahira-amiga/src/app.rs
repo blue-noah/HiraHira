@@ -15,7 +15,7 @@ use core::hash::Hash;
 use hirahira_amiga_core::{
     BUTTONS_SEED, Fingerprint, REFERENCE_FINGERPRINT, SEED, TICKS, reference_buttons, seal,
 };
-use hirahira_core::{Buttons, Cell, Column, Event, Events, Game, Phase, Position, Row, VISIBLE_ROWS};
+use hirahira_core::{Buttons, Cell, Column, Event, Events, Game, Phase, Position, Row, Rules, VISIBLE_ROWS};
 use hirahira_garden::{Rgb, Season};
 
 use crate::assets;
@@ -42,6 +42,7 @@ use crate::packed::{PALETTE, PackedCell};
 use crate::paula;
 use crate::petals::{self, Kind, Petals};
 use crate::planar;
+use crate::plants::Plants;
 use crate::pond::Petal;
 use crate::pond::screen::Pond;
 use crate::question::{self, Card, Question};
@@ -70,8 +71,13 @@ const FADE_FRAMES: u32 = 8;
 const PLACES: usize = 6;
 const FRAMES: usize = 6;
 const FROST_COLUMN: usize = PLACES;
-/// The kinds of flower the wind blows away: the six places and the frost, the last one.
-const KINDS: usize = PLACES + 1;
+const RARE_COLUMN: usize = PLACES + 1;
+/// The frames of the rare blossom, in the order of its images: open, open by a third and bud.
+const RARE_FRAMES: [Frame; 3] = [Frame::Open, Frame::OneThird, Frame::Bud];
+/// The kinds of flower the wind blows away: the six places, the frost and the rare blossom.
+const KINDS: usize = PLACES + 2;
+const FROST_KIND: usize = PLACES;
+const RARE_KIND: usize = PLACES + 1;
 /// The words of one plane in a row of the flowers already planar for the sprites.
 const BANKED_WORDS: usize = 3;
 /// The bytes of a frame of the flowers already planar: four planes per row.
@@ -186,9 +192,12 @@ impl Open {
     }
 }
 
-/// The field images: the open and budding flowers of each place, the frost, then the six places
-/// and the frost blown away by the wind, in the bloom colours.
-const COOKIES: usize = BLOSSOMS + 1 + KINDS;
+/// The field images: the open and budding flowers of each place, the frost, the rare blossom in its
+/// frames, then every kind blown away by the wind, in the bloom colours.
+const COOKIES: usize = SETTLED + KINDS;
+/// The field images in the flowers' own colours, and the first of the rare blossom's.
+const SETTLED: usize = RARES + RARE_FRAMES.len();
+const RARES: usize = BLOSSOMS + 1;
 /// In the field and in the ema the flowers are open or in bud (the previews): the other frames,
 /// the birth and the rotation, belong only to the pair, on the sprites.
 const FIELD_FRAMES: [Frame; 2] = [Frame::Open, Frame::Bud];
@@ -213,8 +222,8 @@ const BLOSSOMS: usize = PLACES * FIELD_FRAMES.len();
 /// The score digits.
 const DIGITS: usize = 10;
 /// The cells of a season's flower sheet that the game reads, packed ([`PackedCell`]): the six
-/// places in their six frames, then the frost's bud ([`sheet_cell`]).
-const SHEET_CELLS: usize = PLACES * FRAMES + 1;
+/// places in their six frames, then the frost's bud and the rare blossom's frames ([`sheet_cell`]).
+const SHEET_CELLS: usize = PLACES * FRAMES + 1 + RARE_FRAMES.len();
 
 /// Where the cell of column `column` and row `row` of the flower sheet is among the packed ones.
 const fn sheet_cell(column: usize, row: usize) -> Option<usize> {
@@ -222,6 +231,15 @@ const fn sheet_cell(column: usize, row: usize) -> Option<usize> {
         Some(column * FRAMES + row)
     } else if column == FROST_COLUMN && row == frame_row(Frame::Bud) {
         Some(PLACES * FRAMES)
+    } else if column == RARE_COLUMN {
+        let mut at = 0;
+        while at < RARE_FRAMES.len() {
+            if frame_row(RARE_FRAMES[at]) == row {
+                return Some(PLACES * FRAMES + 1 + at);
+            }
+            at += 1;
+        }
+        None
     } else {
         None
     }
@@ -229,8 +247,8 @@ const fn sheet_cell(column: usize, row: usize) -> Option<usize> {
 
 /// In Chip RAM, for the blitter, in interleaved planes: the painting under the field and under the
 /// parts of the ema that change; then the field images of the flowers and the frost, each with its
-/// mask, and those of the flowers blown away, which have the shape of the open flower or of the
-/// frost and use its mask; then the landing squares: the mask and the solid colour of each place
+/// mask, and those of the flowers blown away, which have the shape of the same kind at rest and use
+/// its mask; then the landing squares: the mask and the solid colour of each place
 /// ([`Square`]); then the half stems, each with its mask ([`crate::stems`]).
 struct Planar;
 
@@ -242,8 +260,8 @@ impl Planar {
     const COOKIES: usize = Self::EMA + Self::EMA_ROW * blitter::DEPTH * EMA_ROWS;
     const IMAGE: usize = Cookie::bytes(CELL_WORDS, SIDE);
     const COOKIE: usize = 2 * Self::IMAGE;
-    /// The field images with a mask of their own: the flowers and the frost.
-    const MASKED: usize = BLOSSOMS + 1;
+    /// The field images with a mask of their own: those in the flowers' own colours.
+    const MASKED: usize = SETTLED;
     const BLOWN: usize = Self::COOKIES + Self::MASKED * Self::COOKIE;
     const MASKS: usize = Self::BLOWN + (COOKIES - Self::MASKED) * Self::IMAGE;
     const SOLIDS: usize = Self::MASKS + Square::MASK_BYTES;
@@ -283,8 +301,10 @@ const fn cookie_index(sprite: Sprite) -> Option<usize> {
             Some(place as usize % PLACES * FIELD_FRAMES.len() + matches!(frame, Frame::Bud) as usize)
         }
         Sprite::Frost => Some(BLOSSOMS),
-        Sprite::Blown { place: Some(place) } => Some(BLOSSOMS + 1 + place as usize % PLACES),
-        Sprite::Blown { place: None } => Some(BLOSSOMS + 1 + PLACES),
+        Sprite::Rare { birth } => Some(RARES + birth as usize),
+        Sprite::Blown { place: Some(place) } => Some(SETTLED + place as usize % PLACES),
+        Sprite::Blown { place: None } => Some(SETTLED + FROST_KIND),
+        Sprite::BlownRare => Some(SETTLED + RARE_KIND),
         Sprite::Outline { .. } => None,
     }
 }
@@ -365,6 +385,22 @@ impl Planes {
         for (at, &value) in words.iter().take(service::WORDS.saturating_sub(word)).enumerate() {
             // SAFETY: inside the tablet's rectangle of the BitMap (layout tests).
             unsafe { target.add(at).write(value) };
+        }
+    }
+
+    /// The word of plane `plane` of row `row` of plant `slot` of the garden, after writing `word`
+    /// there, if there is one.
+    fn plant(&self, slot: usize, row: usize, plane: usize, word: Option<u16>) -> u16 {
+        let (x, y) = look::layout::plant(i16::try_from(slot).unwrap_or(0));
+        let (x, y) = (usize::from(x.cast_unsigned()), usize::from(y.cast_unsigned()));
+        #[allow(clippy::cast_ptr_alignment, reason = "a plant is on a word (layout tests)")]
+        let at = self.planes[plane].wrapping_add((y + row) * self.bytes_per_row + x / 8).cast::<u16>();
+        // SAFETY: a plant is inside the BitMap, below the field (layout tests).
+        unsafe {
+            if let Some(word) = word {
+                at.write(word);
+            }
+            at.read()
         }
     }
 
@@ -539,6 +575,8 @@ struct Canvas {
     light: Rgb,
     veil: Rgb,
     chains: Chains,
+    /// The plants of the garden at the foot of the field (ADR 0041).
+    plants: Plants,
 }
 
 impl Canvas {
@@ -1276,6 +1314,8 @@ struct Demo {
     buttons: u32,
     ticks: u32,
     fingerprint: Fingerprint,
+    /// The rare blossoms born.
+    rare: u32,
 }
 
 /// What `run` makes for the World.
@@ -1338,6 +1378,7 @@ unsafe fn place(memory: *mut World, pieces: Pieces) {
             buttons: BUTTONS_SEED,
             ticks: 0,
             fingerprint: Fingerprint::new(),
+            rare: 0,
         }));
         addr_of_mut!((*memory).gusts).write(0);
         addr_of_mut!((*memory).bloom).write(None);
@@ -1552,7 +1593,9 @@ fn round(start: &mut Start, first: bool) -> (i32, bool) {
     let sheet = Memory::new(SHEET_CELLS * PackedCell::BYTES, exec::MEMF_PUBLIC | exec::MEMF_CLEAR);
     let (glyph, chip) = chip_blocks();
     let cache = data_cache(None);
-    let result = match (Game::new(kept.rules(), seed), canvas, sheet, chip) {
+    // The demo plays the reference game, whose rules are the core's own.
+    let rules = if demo && !arguments.garden { Rules::default() } else { kept.rules() };
+    let result = match (Game::new(rules, seed), canvas, sheet, chip) {
         (Ok(game), Some(canvas), Some(sheet), (Some(planar), Some(glyphs))) => {
             let pieces = Pieces {
                 gfx,
@@ -1830,11 +1873,12 @@ impl World {
     /// under the field and under the ema into the game's Chip RAM; of the chunky only the part under
     /// the card of the question is kept, and the planes under the service ema. The veil is the average colour of the painting under the field, one
     /// pixel in four, taken while the rows go by.
+    #[optimize(size)]
     fn paint(&mut self, display: &mut Display, mut fubuki: Option<&mut Fubuki>) {
         // SAFETY: season `shown` is in the block, brought by `bring_season`, and nothing else
         // arrives in the block until `start`, at the end, when its bytes are no longer needed.
         let season = unsafe { self.loader.season() };
-        let (painting, blossoms, sprites) = assets::parts(self.shown, season);
+        let [painting, blossoms, sprites, plants] = assets::parts(self.shown, season);
         let Some(painting) = Painting::parse(painting) else {
             return;
         };
@@ -1862,6 +1906,9 @@ impl World {
         });
         self.canvas.veil = veil.average(&painting);
         self.keep_under_card(&planes);
+        // The plants, over the painting that is under them, before anything is drawn on it.
+        let _ = unpack(plants, self.canvas.plants.images_mut());
+        self.canvas.plants.plant(|slot, row, plane| planes.plant(slot, row, plane, None));
         let unpacked = self.eclock();
         let front_map = display.bit_map(1 - display.back());
         // SAFETY: two 640 × 512 BitMaps with 6 planes, and the one on screen is black.
@@ -2182,7 +2229,7 @@ impl World {
         let Ok(season) = self.loader.wait(self.shown) else {
             return false;
         };
-        let (painting, _, _) = assets::parts(self.shown, season);
+        let [painting, ..] = assets::parts(self.shown, season);
         let Some(parsed) = Painting::parse(painting) else {
             return false;
         };
@@ -2201,6 +2248,7 @@ impl World {
     }
 
     /// The field images in `range`, from the flower sheet, in Chip RAM: their lines `lines`.
+    #[optimize(size)]
     fn build_cookies(&mut self, range: core::ops::Range<usize>, lines: core::ops::Range<usize>) {
         let canvas = &mut *self.canvas;
         let base = self.planar.start();
@@ -2214,22 +2262,29 @@ impl World {
                     ((index / FIELD_FRAMES.len() % PLACES, frame_row(frame)), None)
                 }
                 index if index == BLOSSOMS => (frost, None),
-                index if index == BLOSSOMS + 1 + PLACES => (frost, Some(&canvas.bloom_map)),
-                index => (((index - BLOSSOMS - 1) % PLACES, frame_row(Frame::Open)), Some(&canvas.bloom_map)),
+                index if index < SETTLED => ((RARE_COLUMN, frame_row(RARE_FRAMES[index - RARES])), None),
+                index => {
+                    let cell = match index - SETTLED {
+                        FROST_KIND => frost,
+                        RARE_KIND => (RARE_COLUMN, frame_row(Frame::Open)),
+                        place => (place, frame_row(Frame::Open)),
+                    };
+                    (cell, Some(&canvas.bloom_map))
+                }
             };
             let Some(cell) = sheet_cell(column, row).and_then(|cell| sheet.get(cell)) else {
                 continue;
             };
-            // The image, and the mask: its own, or for a flower blown away the open flower's or the
-            // frost's, made with the season.
+            // The image, and the mask: its own, or for a flower blown away that of the same kind at
+            // rest, made with the season.
             let (at, shape, own) = if index < Planar::MASKED {
                 let at = Planar::COOKIES + index * Planar::COOKIE;
                 (at, at + Planar::IMAGE, true)
             } else {
-                let shaped = if index == BLOSSOMS + 1 + PLACES {
-                    BLOSSOMS
-                } else {
-                    (index - BLOSSOMS - 1) % PLACES * FIELD_FRAMES.len()
+                let shaped = match index - SETTLED {
+                    FROST_KIND => BLOSSOMS,
+                    RARE_KIND => RARES,
+                    place => place * FIELD_FRAMES.len(),
                 };
                 let at = Planar::BLOWN + (index - Planar::MASKED) * Planar::IMAGE;
                 (at, Planar::COOKIES + shaped * Planar::COOKIE + Planar::IMAGE, false)
@@ -2405,7 +2460,10 @@ impl World {
             }
         }
         if let Some(frost) = cell(FROST_COLUMN, frame_row(Frame::Bud)) {
-            frost.count(&mut canvas.open_usage[PLACES]);
+            frost.count(&mut canvas.open_usage[FROST_KIND]);
+        }
+        if let Some(rare) = cell(RARE_COLUMN, frame_row(Frame::Open)) {
+            rare.count(&mut canvas.open_usage[RARE_KIND]);
         }
         // The banks of the pairs of two kinds: the colours used by the two places together, in an
         // order that does not matter.
@@ -2429,7 +2487,7 @@ impl World {
         canvas.flowers = [None; 2];
         self.bloom = None;
         pulse(fubuki);
-        self.build_cookies(0..BLOSSOMS + 1, 0..SIDE);
+        self.build_cookies(0..SETTLED, 0..SIDE);
         pulse(fubuki);
         self.build_squares();
         self.build_stems();
@@ -2454,6 +2512,7 @@ impl World {
 
     /// Puts the colours, at the fade's light, into the copper program and into the palette; with
     /// `list`, into that list too.
+    #[optimize(size)]
     fn load_colours(&mut self, list: Option<Words>) {
         let Some(painting) = Painting::parse(self.loader.head()) else {
             return;
@@ -2814,9 +2873,13 @@ impl World {
             if event == Event::SeasonOver {
                 self.seasons.over(self.game.score());
             }
+            if event == Event::RareBorn {
+                trace::event(b"rare", b"born", 1);
+            }
             gust |= matches!(event, Event::Cleared { .. } | Event::SeasonOver);
             paula::event(event, self.start.after(self.game.seasons_passed()));
             if let Some(demo) = &mut self.demo {
+                demo.rare += u32::from(event == Event::RareBorn);
                 event.hash(&mut demo.fingerprint);
             }
         }
@@ -2826,6 +2889,10 @@ impl World {
         }
         self.bloom_tick();
         self.petals.tick();
+        // While the season changes the plants stay as they are: the garden is already the next one's.
+        if self.fade == Fade::Still && !season_changed {
+            self.canvas.plants.grow(self.game.grown(), self.game.rules().garden, self.look.ticks());
+        }
         if season_changed {
             self.target = look::painting(self.start.after(self.game.seasons_passed()));
             if self.fade == Fade::Still && self.target != self.shown {
@@ -2841,7 +2908,16 @@ impl World {
             return None;
         }
         let fingerprint = seal(&self.game, core::mem::take(&mut demo.fingerprint));
-        debug::print(b"demo %08lx want %08lx\n\0", &[fingerprint, REFERENCE_FINGERPRINT]);
+        let reference = self.game.rules().garden == 0;
+        if reference {
+            debug::print(b"demo %08lx want %08lx\n\0", &[fingerprint, REFERENCE_FINGERPRINT]);
+        } else {
+            let (born, seasons) = (demo.rare, u32::from(self.game.seasons_passed()));
+            debug::print(
+                b"demo with a garden: %08lx, rare blossoms born %ld, seasons %ld, score %ld\n\0",
+                &[fingerprint, born, seasons, self.game.score()],
+            );
+        }
         let merges = self.merges;
         debug::print(
             b"pair banks: fields %ld, with changes %ld, mid line %ld; frames taken %ld\n\0",
@@ -2855,7 +2931,7 @@ impl World {
             b"pair banks: fields late %ld, changes late %ld; block changes %ld, most %ld\n\0",
             &[merges.late_fields, merges.late, merges.blocks, merges.most],
         );
-        Some(if fingerprint == REFERENCE_FINGERPRINT { RETURN_OK } else { RETURN_ERROR })
+        Some(if !reference || fingerprint == REFERENCE_FINGERPRINT { RETURN_OK } else { RETURN_ERROR })
     }
 
     /// A step of the season change: all the colours fade out, the painting is changed with the
@@ -3015,8 +3091,11 @@ impl World {
             else {
                 return;
             };
-            let kind =
-                if most == PLACES { Kind::Frost } else { Kind::Blossom(u8::try_from(most).unwrap_or(0)) };
+            let kind = match most {
+                FROST_KIND => Kind::Frost,
+                RARE_KIND => Kind::Rare,
+                place => Kind::Blossom(u8::try_from(place).unwrap_or(0)),
+            };
             let (channel, recoloured) = self.petals.claim(kind);
             if recoloured {
                 let canvas = &mut *self.canvas;
@@ -3139,7 +3218,8 @@ impl World {
                 };
                 let kind = match board.cell(position) {
                     Cell::Blossom(variety) if blown => usize::from(variety.index()) % PLACES,
-                    Cell::Frost if blown => PLACES,
+                    Cell::Frost if blown => FROST_KIND,
+                    Cell::Rare if blown => RARE_KIND,
                     _ => continue,
                 };
                 let row = usize::from(VISIBLE_ROWS - 1 - position.row.index());
@@ -3198,7 +3278,7 @@ impl World {
             run.step = Step::Images(next + 1);
             if run.counts[kind] > 0 {
                 self.build_cookies(
-                    BLOSSOMS + 1 + kind..BLOSSOMS + 2 + kind,
+                    SETTLED + kind..SETTLED + kind + 1,
                     half * SIDE / 2..(half + 1) * SIDE / 2,
                 );
                 return;
@@ -3593,6 +3673,13 @@ impl World {
             canvas.synced[back] = true;
         }
         display.queue().start();
+        if canvas.plants.stale(back) {
+            // SAFETY: the buffer being drawn is a BitMap with 6 planes.
+            let planes = unsafe { Planes::of(display.bit_map(back)) };
+            canvas.plants.draw(back, |slot, row, plane, word| {
+                let _ = planes.plant(slot, row, plane, Some(word));
+            });
+        }
         canvas.write_panels(display, back, self.tablet.as_mut(), self.under.as_ref().map(Memory::start));
     }
 

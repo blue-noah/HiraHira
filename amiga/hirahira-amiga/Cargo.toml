@@ -25,6 +25,9 @@ hirahira_amiga_core = { path = "../rust-core" }
 
 # Like the workspace (ADR 0005), with two exceptions: the prose names AmigaOS, ByteRun1 and the
 # like without backticks, and the AmigaOS bindings need unsafe.
+[dev-dependencies]
+hirahira_game = { path = "../../crates/hirahira_game" }
+
 [lints.rust]
 missing_debug_implementations = "warn"
 

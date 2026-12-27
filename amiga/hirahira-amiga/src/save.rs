@@ -4,7 +4,7 @@
 //! A row of the table is a season as everywhere (ADR 0027), from an empty field to a full one, but
 //! without initials and in one table: on the Amiga the blossoms are not a choice.
 
-use hirahira_core::{Rules, Speed};
+use hirahira_core::{Pace, Rules};
 
 use crate::formats::fingerprint;
 
@@ -13,9 +13,8 @@ use crate::formats::fingerprint;
 pub const BYTES: usize = 32;
 /// The rows of the table.
 pub const ROWS: usize = 5;
-/// The paces: the ticks a row at the start and at the fastest, and every how many pairs it goes
-/// faster by two, those of the desktop's menu: Breeze, Gentle, Steady, Brisk, Storm.
-const PACES: [(u16, u16, u16); 5] = [(64, 20, 25), (56, 16, 22), (48, 12, 20), (36, 8, 16), (26, 5, 12)];
+/// The kinds of blossoms: the desktop's choice when it starts, which here is not a choice.
+const BLOSSOMS: u8 = 4;
 const MARK: [u8; 5] = *b"HHSV\x01";
 
 /// The choices and the best seasons.
@@ -65,17 +64,10 @@ impl Save {
         bytes
     }
 
-    /// The rules of a game at the chosen pace.
+    /// The rules of a game at the chosen pace: those of the endless game on every machine.
     #[must_use]
     pub fn rules(&self) -> Rules {
-        let (start, fastest, every) = PACES[usize::from(self.pace) % PACES.len()];
-        let speed = Speed {
-            start_ticks_per_row: start,
-            fastest_ticks_per_row: fastest,
-            faster_by_ticks: 2,
-            every_pieces: every,
-        };
-        Rules { speed, ..Rules::default() }
+        Rules::endless(BLOSSOMS, Pace::ALL[usize::from(self.pace) % Pace::ALL.len()])
     }
 }
 
@@ -126,10 +118,11 @@ mod tests {
     }
 
     #[test]
-    fn the_default_pace_is_the_core_s() {
-        assert_eq!(Save::default().rules(), Rules::default());
-        for pace in 0..5 {
-            assert_eq!(Save { pace, ..Save::default() }.rules().validate(), Ok(()));
+    fn the_rules_are_those_of_the_desktop_at_every_pace() {
+        for (level, pace) in (0..).zip(Pace::ALL) {
+            let desktop = hirahira_game::Settings { pace, ..Default::default() }.rules();
+            assert_eq!(Save { pace: level, ..Save::default() }.rules(), desktop);
+            assert_eq!(desktop.validate(), Ok(()));
         }
     }
 

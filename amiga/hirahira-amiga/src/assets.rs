@@ -7,7 +7,7 @@
 //! reads one season at a time ([`crate::loader`]).
 //!
 //! The Makefile writes `HiraHira.dat`, lining up the loader's fronts of the season changes and then, for each season,
-//! from spring to winter, the painting, the flower sheet and the flowers for the sprites, each
+//! from spring to winter, the painting, the flower sheet, the flowers for the sprites and the plants, each
 //! season from a block of 512 bytes ([`season_offset`]). Their
 //! sizes are read here at compile time, from the same files: the bytes do not go into the
 //! executable. So is the fingerprint of each season's flowers for the sprites ([`banks_print`]):
@@ -55,13 +55,33 @@ static CARDS: [u8; question::CARDS * question::PACKED] =
     *include_bytes!("../../../assets/build/amiga/question.hhq");
 
 /// The sizes of the parts of each season in `HiraHira.dat`, in their order: the painting, the
-/// flower sheet, the flowers for the sprites.
+/// flower sheet, the flowers for the sprites, the plants.
 #[allow(clippy::cast_possible_truncation, reason = "assets of a few hundred KB")]
-const PARTS: [[u32; 3]; 4] = [
-    [size!("garden-spring.hhp"), size!("blossoms-spring.hhc"), size!("sprites-spring.hhb")],
-    [size!("garden-summer.hhp"), size!("blossoms-summer.hhc"), size!("sprites-summer.hhb")],
-    [size!("garden-autumn.hhp"), size!("blossoms-autumn.hhc"), size!("sprites-autumn.hhb")],
-    [size!("garden-winter.hhp"), size!("blossoms-winter.hhc"), size!("sprites-winter.hhb")],
+const PARTS: [[u32; 4]; 4] = [
+    [
+        size!("garden-spring.hhp"),
+        size!("blossoms-spring.hhc"),
+        size!("sprites-spring.hhb"),
+        size!("plants-spring.hhg"),
+    ],
+    [
+        size!("garden-summer.hhp"),
+        size!("blossoms-summer.hhc"),
+        size!("sprites-summer.hhb"),
+        size!("plants-summer.hhg"),
+    ],
+    [
+        size!("garden-autumn.hhp"),
+        size!("blossoms-autumn.hhc"),
+        size!("sprites-autumn.hhb"),
+        size!("plants-autumn.hhg"),
+    ],
+    [
+        size!("garden-winter.hhp"),
+        size!("blossoms-winter.hhc"),
+        size!("sprites-winter.hhb"),
+        size!("plants-winter.hhg"),
+    ],
 ];
 
 /// The fingerprints of the flowers for the sprites of each season, the `.hhb`.
@@ -82,7 +102,7 @@ pub const fn banks_print(season: usize) -> u32 {
 #[must_use]
 pub const fn season_bytes(season: usize) -> u32 {
     let parts = PARTS[season % 4];
-    parts[0] + parts[1] + parts[2]
+    parts[0] + parts[1] + parts[2] + parts[3]
 }
 
 /// The filesystem's block: with Kickstart 3.1 a read that starts on one goes straight into the
@@ -119,8 +139,8 @@ const _: () = {
     }
 };
 
-/// The bytes of the words and figures of the service ema.
-#[allow(clippy::cast_possible_truncation, reason = "8 KB")]
+/// The bytes of the words and figures of the service ema, packed after their size.
+#[allow(clippy::cast_possible_truncation, reason = "5 KB")]
 pub const SERVICE_BYTES: u32 = size!("service.hhe");
 
 /// The bytes of the largest season: the block that holds them all, one at a time.
@@ -136,13 +156,16 @@ pub const SEASON_BYTES: u32 = {
     most
 };
 
-/// The three parts of a season read: the painting, the flower sheet, the flowers for the sprites.
+/// The four parts of a season read: the painting, the flower sheet, the flowers for the sprites, the
+/// plants.
 #[must_use]
-pub fn parts(season: usize, bytes: &[u8]) -> (&[u8], &[u8], &[u8]) {
-    let [painting, blossoms, _] = PARTS[season % 4].map(|size| size as usize);
-    let (painting_bytes, rest) = bytes.split_at(painting.min(bytes.len()));
-    let (blossoms_bytes, sprites_bytes) = rest.split_at(blossoms.min(rest.len()));
-    (painting_bytes, blossoms_bytes, sprites_bytes)
+pub fn parts(season: usize, bytes: &[u8]) -> [&[u8]; 4] {
+    let mut rest = bytes;
+    PARTS[season % 4].map(|size| {
+        let (part, after) = rest.split_at((size as usize).min(rest.len()));
+        rest = after;
+        part
+    })
 }
 
 /// The sheet of the score digits.

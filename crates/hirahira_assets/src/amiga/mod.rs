@@ -57,6 +57,7 @@ pub mod outline;
 pub mod pack;
 pub mod palette;
 pub mod planar;
+pub mod plants;
 pub mod pond;
 pub mod quantize;
 pub mod question;
@@ -267,6 +268,10 @@ pub fn build(art: &Path, out: &Path) -> Result<(), Error> {
             (format!("blossoms-{season}.hhs"), sheet.chunky()),
             (format!("blossoms-{season}.hhc"), sheet.cells(&blossoms::drawn_cells())),
             (format!("sprites-{season}.hhb"), sprites),
+            (
+                format!("plants-{season}.hhg"),
+                plants::encode(&masters, season, &backings[usize::from(index)], statics)?,
+            ),
         ];
         for (name, bytes) in files {
             write(&out.join(name), &bytes)?;

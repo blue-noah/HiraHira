@@ -63,6 +63,31 @@ pub enum Frame {
     Turned60,
 }
 
+/// How far a rare blossom has opened: it is born from a bud, and then stays open.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Birth {
+    /// Open: all of them but the newborn.
+    #[default]
+    Open,
+    /// Open by a third.
+    Opening,
+    /// In bud.
+    Bud,
+}
+
+impl Birth {
+    /// What a rare blossom born `ticks` ticks ago shows, in the time of the desktop's.
+    #[must_use]
+    pub const fn at(ticks: u32) -> Self {
+        const HALF: u32 = BIRTH_TICKS as u32 / 2;
+        match ticks / HALF {
+            0 => Self::Bud,
+            1 => Self::Opening,
+            _ => Self::Open,
+        }
+    }
+}
+
 /// What to draw in a cell.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Sprite {
@@ -75,6 +100,13 @@ pub enum Sprite {
     },
     /// A bud with frost.
     Frost,
+    /// A rare blossom (ADR 0042), of no place.
+    Rare {
+        /// How far it has opened since it was born.
+        birth: Birth,
+    },
+    /// A rare blossom that the wind carries away, in the colours of the bloom.
+    BlownRare,
     /// The flower of place `place`, or the frost if `None`, that the wind carries away: open, in
     /// the colours of the bloom.
     Blown {
@@ -351,8 +383,9 @@ pub(crate) fn settled(phase: &Phase, position: Position, cell: Cell) -> Option<S
         _ => false,
     };
     match cell {
-        // No rare blossom is born with the rules of this version.
-        Cell::Empty | Cell::Rare => None,
+        Cell::Empty => None,
+        Cell::Rare if blown => Some(Sprite::BlownRare),
+        Cell::Rare => Some(Sprite::Rare { birth: Birth::Open }),
         Cell::Blossom(variety) if blown => Some(Sprite::Blown { place: Some(variety.index()) }),
         Cell::Blossom(variety) => Some(Sprite::Blossom { place: variety.index(), frame: Frame::Open }),
         Cell::Frost if blown => Some(Sprite::Blown { place: None }),

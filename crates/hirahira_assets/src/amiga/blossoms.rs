@@ -45,8 +45,12 @@ pub const SLOTS: u16 = 6;
 /// The rows of a master: open, open by two thirds and by one third, bud, turned by 30° and by
 /// 60°, and the frost row.
 pub const FRAMES: u16 = 7;
-/// The columns of a sheet: the six places and the frost.
-pub const COLUMNS: u16 = SLOTS + 1;
+/// The columns of a sheet: the six places, the frost and the rare blossom.
+pub const COLUMNS: u16 = SLOTS + 2;
+/// The column of the rare blossom.
+pub const RARE: u16 = SLOTS + 1;
+/// The rows of the rare blossom's cells: open, open by a third and bud, in the order of its masters.
+pub const RARE_ROWS: [u16; 3] = [0, 2, BUD];
 /// The rows of a sheet: the frames without the frost row.
 pub const ROWS: u16 = FRAMES - 1;
 /// The bud row, where the sheet keeps the frost.
@@ -88,10 +92,14 @@ fn fit_cells(sheet: &mut Sheet, colours: &[Lab]) {
 }
 
 /// The cells of the sheet in the `.hhc` file, in its order: the frames of each place, column by
-/// column, and then the frost, the only cell of its column ([`Sheet::cells`]).
+/// column, then the frost, the only cell of its column, and the rare blossom's ([`Sheet::cells`]).
 #[must_use]
 pub fn drawn_cells() -> Vec<(u16, u16)> {
-    (0..SLOTS).flat_map(|column| (0..ROWS).map(move |row| (column, row))).chain([(SLOTS, BUD)]).collect()
+    (0..SLOTS)
+        .flat_map(|column| (0..ROWS).map(move |row| (column, row)))
+        .chain([(SLOTS, BUD)])
+        .chain(RARE_ROWS.map(|row| (RARE, row)))
+        .collect()
 }
 /// The coverage from which a frost pixel is drawn.
 pub const SHOWN: f32 = 0.5;
@@ -139,6 +147,12 @@ impl Shrunk {
         self.cell(0, FRAMES - 1)
     }
 
+    /// The rare blossom's tiles, reduced, in the order of [`RARE_ROWS`]: after the frost, in its row.
+    #[must_use]
+    pub fn rare(&self) -> [Vec<[f32; 4]>; RARE_ROWS.len()] {
+        core::array::from_fn(|frame| self.cell(u16::try_from(frame + 1).unwrap_or(0), FRAMES - 1))
+    }
+
     /// How many sway frames there are, after the frost row.
     #[must_use]
     pub fn sway(&self) -> u16 {
@@ -147,7 +161,8 @@ impl Shrunk {
     }
 
     /// The full-colour cells over the background `backing`, with the frost `frost` already
-    /// retouched ([`super::frost::retouch`]) in column [`SLOTS`], row [`BUD`].
+    /// retouched ([`super::frost::retouch`]) in column [`SLOTS`], row [`BUD`], and the rare blossom in
+    /// column [`RARE`].
     #[must_use]
     pub fn cells(&self, frost: &[Option<Lab>], backing: &Backing) -> Cells {
         let cell = usize::from(self.cell);
@@ -159,18 +174,17 @@ impl Shrunk {
             let shade = shade(frames.iter().flatten(), backing);
             let swaying: Vec<Vec<[f32; 4]>> = (0..sway).map(|turn| self.cell(slot, FRAMES + turn)).collect();
             for (frame, pixels) in (0..ROWS + sway).zip(frames.iter().chain(&swaying)) {
-                let flower: Vec<Pixel> = pixels
-                    .iter()
-                    .map(|pixel| {
-                        if pixel[3] >= COVERED {
-                            Pixel::Flower(oklab(composite(*pixel, under)))
-                        } else {
-                            Pixel::Empty
-                        }
-                    })
-                    .collect();
-                cells.put(slot, frame, &with_shadow(flower, pixels, cell, shade, Some(under)));
+                cells.put(
+                    slot,
+                    frame,
+                    &with_shadow(halftones(pixels, under), pixels, cell, shade, Some(under)),
+                );
             }
+        }
+        let rare = self.rare();
+        let dark = shade(rare.iter().flatten(), backing);
+        for (row, pixels) in RARE_ROWS.into_iter().zip(&rare) {
+            cells.put(RARE, row, &with_shadow(halftones(pixels, under), pixels, cell, dark, Some(under)));
         }
         let frost_pixels = self.frost();
         let frost: Vec<Pixel> = frost.iter().map(|pixel| pixel.map_or(Pixel::Empty, Pixel::Flower)).collect();
@@ -182,6 +196,12 @@ impl Shrunk {
         cells.put(SLOTS, BUD, &frost);
         cells
     }
+}
+
+/// The flower's pixels covered by at least [`COVERED`], over the background `under`.
+fn halftones(pixels: &[[f32; 4]], under: [f32; 3]) -> Vec<Pixel> {
+    let drawn = |pixel: &[f32; 4]| Pixel::Flower(oklab(composite(*pixel, under)));
+    pixels.iter().map(|pixel| if pixel[3] >= COVERED { drawn(pixel) } else { Pixel::Empty }).collect()
 }
 
 /// The background the flowers have underneath, in the field: the mean colour, in linear light.
@@ -473,7 +493,7 @@ impl Cells {
             || image.height() < side * u32::from(ROWS)
             || !image.height().is_multiple_of(side)
         {
-            return Err("the cells are not 7 × 6 or more of the given side");
+            return Err("the cells are not 8 × 6 or more of the given side");
         }
         let pixels = image
             .pixels()
@@ -534,12 +554,12 @@ mod tests {
     }
 
     #[test]
-    fn the_cells_file_has_the_places_column_by_column_and_then_the_frost() {
+    fn the_cells_file_has_the_places_column_by_column_then_the_frost_and_the_rare_blossom() {
         let cells = drawn_cells();
-        assert_eq!(cells.len(), usize::from(SLOTS * ROWS) + 1);
+        assert_eq!(cells.len(), usize::from(SLOTS * ROWS) + 4);
         assert_eq!(cells[..2], [(0, 0), (0, 1)]);
         assert_eq!(cells[usize::from(ROWS)], (1, 0));
-        assert_eq!(cells.last(), Some(&(SLOTS, BUD)));
+        assert_eq!(cells[36..], [(SLOTS, BUD), (RARE, 0), (RARE, 2), (RARE, BUD)]);
     }
 
     /// Reduced cells of side `cell`: in each cell a full square from `cell / 4` to `3 cell / 4` of
@@ -620,8 +640,8 @@ mod tests {
     fn the_cells_have_the_flower_its_soft_edge_and_a_two_pixel_shadow() {
         let shrunk = shrunk(8, RED);
         let cells = shrunk.cells(&retouch(&shrunk.frost(), 8, &Drawing::default()), &Backing::plain(UNDER));
-        assert_eq!(cells.pixels.len(), 56 * 48);
-        let at = |x: usize, y: usize| cells.pixels[y * 56 + x];
+        assert_eq!(cells.pixels.len(), 64 * 48);
+        let at = |x: usize, y: usize| cells.pixels[y * 64 + x];
         assert_eq!(at(3, 3), Pixel::Flower(oklab(RED)));
         // The rim covered by 0.4 is drawn, halfway towards the background.
         assert!(same_kind(at(6, 3), FLOWER));
@@ -636,6 +656,10 @@ mod tests {
         assert!(same_kind(at(6 * 8 + 3, 3 * 8 + 3), FLOWER));
         assert!(same_kind(at(6 * 8 + 3, 3 * 8 + 6), OUTLINED));
         assert_eq!(at(6 * 8 + 3, 3), Pixel::Empty);
+        // The rare blossom in column 7: a flower with its soft edge, in the rows it is born in.
+        assert!(same_kind(at(7 * 8 + 3, 3), FLOWER) & same_kind(at(7 * 8 + 3, 6), OUTLINED));
+        assert!([2, 3].iter().all(|&row| cells.cell(RARE, row) == cells.cell(RARE, 0)));
+        assert!(cells.cell(RARE, 1).iter().all(|pixel| *pixel == Pixel::Empty));
         // An empty frost has no shadow.
         let empty = shrunk.cells(&[None; 64], &Backing::plain(UNDER));
         assert!(empty.cell(6, 3).iter().all(|pixel| *pixel == Pixel::Empty));
@@ -654,8 +678,8 @@ mod tests {
         // darkest, and it counts.
         shrunk.pixels[3 * 48 + 3] = [0.01, 0.0, 0.0, 1.0];
         let cells = shrunk.cells(&[], &Backing::plain(UNDER));
-        assert!(same_kind(cells.pixels[3 * 56 + 7], OUTLINED));
-        let shadow = cells.pixels[3 * 56 + 7].colour().unwrap_or_default();
+        assert!(same_kind(cells.pixels[3 * 64 + 7], OUTLINED));
+        let shadow = cells.pixels[3 * 64 + 7].colour().unwrap_or_default();
         assert!(shadow[0] < oklab(RED)[0] - 0.03, "{shadow:?}");
         // An empty place has neither flower nor shadow.
         let blank = Shrunk { cell: 4, pixels: vec![[0.0; 4]; 24 * 28] }.cells(&[], &Backing::plain(UNDER));
@@ -667,8 +691,8 @@ mod tests {
         let shrunk = shrunk(8, [0.79, 0.19, 0.19]);
         let cells = shrunk.cells(&retouch(&shrunk.frost(), 8, &Drawing::default()), &Backing::plain(UNDER));
         let sheet = cells.sheet(&colours());
-        assert_eq!((sheet.cell, sheet.grid), ((8, 8), (7, 6)));
-        assert_eq!((sheet.mask[3 * 56 + 3], sheet.pixels[3 * 56 + 3]), (true, 1), "the light red");
+        assert_eq!((sheet.cell, sheet.grid), ((8, 8), (8, 6)));
+        assert_eq!((sheet.mask[3 * 64 + 3], sheet.pixels[3 * 64 + 3]), (true, 1), "the light red");
         assert!(!sheet.mask[0]);
         assert_eq!(
             sheet.mask.iter().filter(|shown| **shown).count(),
@@ -688,7 +712,7 @@ mod tests {
         cells.put(1, 0, &[Pixel::Flower(lab([150, 150, 150]))]);
         let sheet = cells.sheet(&colours());
         assert_eq!(sheet.pixels[0], 1, "the grey of the rim takes the light red of the place");
-        assert_eq!(sheet.pixels[3 * 56 + 3], 0, "the detail inside stays");
+        assert_eq!(sheet.pixels[3 * 64 + 3], 0, "the detail inside stays");
         assert_eq!(sheet.pixels[8], 2);
     }
 
@@ -721,18 +745,18 @@ mod tests {
         let shrunk = shrunk(8, RED);
         let cells = shrunk.cells(&retouch(&shrunk.frost(), 8, &Drawing::default()), &Backing::plain(UNDER));
         let image = cells.image();
-        assert_eq!(image.dimensions(), (56, 48));
+        assert_eq!(image.dimensions(), (64, 48));
         assert_eq!(image.get_pixel(3, 3).0[3], FLOWER_ALPHA);
         assert_eq!(image.get_pixel(3, 6).0[3], OUTLINE_ALPHA);
         assert_eq!(image.get_pixel(0, 0).0, [0; 4]);
         let again = Cells::from_image(&image, 8).unwrap();
         assert_eq!(again.sheet(&colours()), cells.sheet(&colours()));
-        assert!(same_kind(again.pixels[3 * 56 + 7], OUTLINED));
-        let wrong = Err("the cells are not 7 × 6 or more of the given side");
+        assert!(same_kind(again.pixels[3 * 64 + 7], OUTLINED));
+        let wrong = Err("the cells are not 8 × 6 or more of the given side");
         assert_eq!(Cells::from_image(&image, 4), wrong);
-        assert_eq!(Cells::from_image(&RgbaImage::new(56, 40), 8), wrong);
-        assert_eq!(Cells::from_image(&RgbaImage::new(56, 52), 8), wrong);
-        assert_eq!(Cells::from_image(&RgbaImage::new(56, 64), 8).map(|cells| cells.rows()), Ok(8));
+        assert_eq!(Cells::from_image(&RgbaImage::new(64, 40), 8), wrong);
+        assert_eq!(Cells::from_image(&RgbaImage::new(64, 52), 8), wrong);
+        assert_eq!(Cells::from_image(&RgbaImage::new(64, 64), 8).map(|cells| cells.rows()), Ok(8));
         let mut odd = image;
         odd.put_pixel(0, 0, image::Rgba([1, 2, 3, 7]));
         assert_eq!(Cells::from_image(&odd, 8), Err("an alpha that is not empty, outline or flower"));

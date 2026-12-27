@@ -54,10 +54,13 @@ fn masters(root: &Path) {
         }
     }
     master_tile(&folder.join("frost.png"), 40_000);
+    for frame in 0..3 {
+        master_tile(&folder.join(format!("rare-{frame}.png")), 20_000 + 5_000 * frame);
+    }
     std::fs::write(
         folder.join("masters.txt"),
         format!(
-            "format hirahira-amiga-masters 3\ntile {TILE}\nsupersampling 1\n\
+            "format hirahira-amiga-masters 4\ntile {TILE}\nsupersampling 1\n\
              pixels png rgba16 linear premultiplied\nsway -3 3\n"
         ),
     )
@@ -150,23 +153,28 @@ fn sheet(build: &Path, name: &str) -> ((usize, usize), (usize, usize), Vec<u8>) 
     (cell, grid, pixels)
 }
 
-/// Checks that the `.hhc` of `name` holds the 37 cells the game draws of the sheet `pixels`, 280
-/// wide: the places column by column, then the frost, each on its palette of 16, two pixels a byte.
+/// Checks that the `.hhc` of `name` holds the 40 cells the game draws of the sheet `pixels`, 320
+/// wide: the places column by column, the frost and the rare blossom, each on its palette of 16, two pixels a byte.
 fn cells_read_back(build: &Path, name: &str, pixels: &[u8]) {
     let file = std::fs::read(build.join(format!("{name}.hhc"))).unwrap();
     assert_eq!((&file[..4], word(&file, 4), word(&file, 14)), (&b"HHCL"[..], 1, 0));
     let (cell, cells, colours) = ((word(&file, 6), word(&file, 8)), word(&file, 10), word(&file, 12));
-    assert_eq!((cell, cells, colours), ((40, 40), 37, 16));
+    assert_eq!((cell, cells, colours), ((40, 40), 40, 16));
     assert_eq!(file.len(), 20 + long(&file, 16));
     let mut bytes = vec![0; cells * (colours + 20 * 40)];
     assert_eq!(unpack::unpack(&file[20..], &mut bytes), Some(bytes.len()));
-    let order = (0..6).flat_map(|column| (0..6).map(move |row| (column, row))).chain([(6, 3)]);
+    let order = (0..6).flat_map(|column| (0..6).map(move |row| (column, row))).chain([
+        (6, 3),
+        (7, 0),
+        (7, 2),
+        (7, 3),
+    ]);
     for ((column, row), packed) in order.zip(bytes.chunks(colours + 20 * 40)) {
         let (palette, nibbles) = packed.split_at(colours);
         for at in 0..40 * 40 {
             let byte = nibbles[at / 2];
             let slot = if at % 2 == 0 { byte >> 4 } else { byte & 15 };
-            let expected = pixels[(row * 40 + at / 40) * 280 + column * 40 + at % 40];
+            let expected = pixels[(row * 40 + at / 40) * 320 + column * 40 + at % 40];
             assert_eq!(palette[usize::from(slot)], expected, "cell ({column}, {row}), pixel {at}");
         }
     }
@@ -186,7 +194,7 @@ fn sprites_read_back(build: &Path) {
     let size = long(&sounds, 0);
     let mut bank = vec![0; size];
     assert_eq!(unpack::unpack(&sounds[4..], &mut bank), Some(size));
-    assert_eq!(&bank[..6], b"HHAU\0\x02", "the version with the loader's theme");
+    assert_eq!(&bank[..6], b"HHAU\0\x03", "the version with the loader's theme");
     let loader = std::fs::read(build.join("loader.hhl")).unwrap();
     assert_eq!(&loader[..8], b"HHLD\0\x01\0\x0A", "common, five fronts and four seasons");
     let pond = std::fs::read(build.join("pond.hhw")).unwrap();
@@ -294,7 +302,7 @@ fn the_amiga_command_writes_paintings_blossoms_sprites_digits_and_fonts_that_rea
         .filter(|name| name != "cells")
         .collect();
     written.sort();
-    assert_eq!(written.len(), 2 + 4 + 4 + 4 + 2 + 1 + 1 + 1 + 1 + 1 + 1, "{written:?}");
+    assert_eq!(written.len(), 2 + 4 + 4 + 4 + 4 + 2 + 1 + 1 + 1 + 1 + 1 + 1, "{written:?}");
     let service = std::fs::read(build.join("service.hhe")).unwrap();
     let mut words = vec![0; u32::from_be_bytes(service[..4].try_into().unwrap()) as usize];
     assert_eq!(unpack::unpack(&service[4..], &mut words), Some(words.len()));
@@ -330,9 +338,9 @@ fn the_amiga_command_writes_paintings_blossoms_sprites_digits_and_fonts_that_rea
 
     for season in seasons() {
         let (cell, grid, pixels) = sheet(&build, &format!("blossoms-{season}"));
-        assert_eq!((cell, grid), ((40, 40), (7, 6)));
+        assert_eq!((cell, grid), ((40, 40), (8, 6)));
         cells_read_back(&build, &format!("blossoms-{season}"), &pixels);
-        let row = 280;
+        let row = 320;
         assert!(pixels[20 * row + 20] < 24, "the centre of the first cell is full, on colours 0–23");
         assert_eq!(pixels[0], 0xFF, "the corner is transparent");
         // The master's rectangle goes from 5 to 34 in the cell: the outline lies to its right and below.
@@ -342,7 +350,7 @@ fn the_amiga_command_writes_paintings_blossoms_sprites_digits_and_fonts_that_rea
         assert!(pixels[31 * row + 20] < 24 && pixels[32 * row + 20] == 0xFF, "and below");
         // The full-colour cells: the flower full, the outline at half, the rest empty.
         let image = image::open(build.join(format!("cells/blossoms-{season}.png"))).unwrap().into_rgba8();
-        assert_eq!(image.dimensions(), (280, 320), "the sheet's six frames and the two sway frames");
+        assert_eq!(image.dimensions(), (320, 320), "the sheet's six frames and the two sway frames");
         assert_eq!(
             [image.get_pixel(20, 20).0[3], image.get_pixel(35, 20).0[3], image.get_pixel(0, 0).0[3]],
             [255, 128, 0]
@@ -415,10 +423,10 @@ fn a_missing_or_misshapen_blossom_master_is_reported() {
         "version",
         |root| {
             let path = root.join("art/amiga/masters/masters.txt");
-            let text = std::fs::read_to_string(&path).unwrap().replace("masters 3", "masters 9");
+            let text = std::fs::read_to_string(&path).unwrap().replace("masters 4", "masters 9");
             std::fs::write(path, text).unwrap();
         },
-        &["masters.txt", "version 3"],
+        &["masters.txt", "version 4"],
     );
     broken(
         "unreadable-manifest",
@@ -438,6 +446,11 @@ fn a_missing_or_misshapen_blossom_master_is_reported() {
         "sway",
         |root| std::fs::remove_file(root.join("art/amiga/masters/winter/7-5.png")).unwrap(),
         &["winter/7-5.png"],
+    );
+    broken(
+        "rare",
+        |root| std::fs::remove_file(root.join("art/amiga/masters/rare-1.png")).unwrap(),
+        &["rare-1.png"],
     );
     broken(
         "depth",
