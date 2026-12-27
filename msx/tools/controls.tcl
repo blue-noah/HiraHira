@@ -80,6 +80,59 @@ proc check {name what wanted} {
     }
 }
 
+# Holds the joystick's contacts of `moments`, each a number of seconds and the bits held from then on, and
+# waits for `wanted`; or, if it is `never <event>`, looks that the event does not come.
+proc gesture {name moments wanted} {
+    incr ::tried
+    set ::events {}
+    foreach {seconds bits} $moments { set ::contacts $bits; rest $seconds }
+    set ::contacts 0
+    if {[lindex $wanted 0] eq "never"} {
+        rest 1
+        set right [expr {[lrange $wanted 1 end] ni $::events}]
+    } else {
+        for {set wait 0} {$wait < 40 && $wanted ni $::events} {incr wait} { rest 0.1 }
+        set right [expr {$wanted in $::events}]
+    }
+    rest 0.1
+    incr ::wrong [expr {!$right}]
+    puts $::report "[expr {$right ? {ok} : {WRONG}}] $name: $wanted, with [join $::events {, }]"
+}
+# The two buttons of the joystick, alone and together.
+set FIRST 0x10
+set SECOND 0x20
+set BOTH 0x30
+# A game played with the joystick alone: every place must have a way out.
+proc without_a_keyboard {} {
+    gesture "both buttons" [list 0.12 $::BOTH] "pause on=1"
+    gesture "both buttons again" [list 0.3 $::BOTH] resumed
+    gesture "which turn nothing" {0.1 0} "never buttons held=12"
+    gesture "the first button, then the second" [list 0.05 $::FIRST 0.12 $::BOTH] "pause on=1"
+    # A finger may leave before the other.
+    gesture "the second, then the first" [list 0.05 $::SECOND 0.1 $::BOTH 0.3 $::FIRST] resumed
+    if {[lsearch -regexp $::events {^buttons held=[1-9]}] >= 0} { incr ::wrong; puts $::report "WRONG the buttons that resume turn the pair" }
+    gesture "the second button, then the first" [list 0.05 $::SECOND 0.12 $::BOTH] "pause on=1"
+    gesture "the first button does nothing in the pause" [list 0.6 $::FIRST] "never resumed"
+    gesture "a touch of the second does nothing either" [list 0.1 $::SECOND] "never question open=1"
+    gesture "the second button held" [list 0.4 $::SECOND] "question open=1"
+    gesture "the second button stays" [list 0.12 $::SECOND] "pause on=1"
+    gesture "the question again" [list 0.4 $::SECOND] "question open=1"
+    gesture "both buttons stay, though the first would leave" [list 0.05 $::FIRST 0.12 $::BOTH] "pause on=1"
+    gesture "both buttons after it" [list 0.12 $::BOTH] resumed
+    gesture "a button held long, then the other" [list 0.3 $::FIRST 0.2 $::BOTH] "never pause on=1"
+    gesture "a button after the other" [list 0.05 $::FIRST 0.05 0 0.05 $::SECOND] "never pause on=1"
+    gesture "both buttons, to leave" [list 0.12 $::BOTH] "pause on=1"
+    gesture "the second button held, to leave" [list 0.4 $::SECOND] "question open=1"
+    gesture "the first button leaves" [list 0.12 $::FIRST] "menu open=1"
+    foreach step {"row at=1" "row at=2" "row at=3"} { gesture "down" {0.12 2} $step }
+    gesture "the scores" [list 0.12 $::FIRST] "scores open=1"
+    gesture "back from the scores" [list 0.12 $::SECOND] "menu open=1"
+    gesture "up" {0.12 1} "row at=2"
+    gesture "the settings" [list 0.12 $::FIRST] "settings open=1"
+    gesture "back from the settings" [list 0.12 $::SECOND] "menu open=1"
+    foreach step {"row at=1" "row at=0"} { gesture "up" {0.12 1} $step }
+}
+
 # The keys that take the game from a place to another; each is itself tried below.
 set ESC {key 7 2}
 set RETURN {key 7 7}
@@ -187,6 +240,8 @@ proc run {} {
     in_menu "joystick right" {contact 3} ChangeValue 1
     in_menu "joystick's first button" {contact 4} Confirm 0
     in_menu "joystick's second button" {contact 5} Back 0
+    to_game
+    without_a_keyboard
     finish
 }
 coroutine main run

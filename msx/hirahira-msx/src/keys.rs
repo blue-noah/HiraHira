@@ -106,9 +106,13 @@ pub const MENU: [Row; 6] = table(
 );
 
 /// What the joystick's contacts do, from bit 0 up, down, left, right and the two buttons. In a game up does
-/// nothing, not to rotate while moving. Both buttons turn the pair: there is none left for the orders.
+/// nothing, not to rotate while moving. Both buttons turn the pair, one each way: together they pause
+/// (`hirahira_controls::Together`).
 pub const JOYSTICK: [u8; 6] = [0, DROP, LEFT, RIGHT, CLOCKWISE, COUNTER_CLOCKWISE];
 pub const MENU_JOYSTICK: [u8; 6] = [UP, DOWN, LESS, MORE, CHOOSE, BACK];
+/// The bits of its two buttons.
+pub const FIRST_BUTTON: u8 = 1 << 4;
+pub const SECOND_BUTTON: u8 = 1 << 5;
 /// The bits of the joystick's byte that are not contacts.
 pub const NO_CONTACTS: u8 = 0xC0;
 
@@ -205,6 +209,33 @@ mod tests {
         assert_eq!(does(&JOYSTICK), [0, DROP, LEFT, RIGHT, CLOCKWISE, COUNTER_CLOCKWISE]);
         assert_eq!(does(&MENU_JOYSTICK), [UP, DOWN, LESS, MORE, CHOOSE, BACK]);
         assert_eq!(actions(NO_CONTACTS | 0x3F, &JOYSTICK), 0, "nothing pressed");
+        assert_eq!(actions(!FIRST_BUTTON, &JOYSTICK), CLOCKWISE);
+        assert_eq!(actions(!SECOND_BUTTON, &JOYSTICK), COUNTER_CLOCKWISE);
+    }
+
+    /// The contacts of the table that the website prints too.
+    #[test]
+    fn the_joystick_does_what_the_shared_table_says() {
+        use hirahira_controls::Contact::{Down, First, Left, Right, Second, Up};
+        let bit = |contact| [Up, Down, Left, Right, First, Second].iter().position(|&one| one == contact);
+        let agrees = |table: &[u8; 6], action, meanings: &[u8]| {
+            let ways = hirahira_controls::contacts(Platform::Msx, action);
+            assert!(!ways.is_empty(), "no contact for {action:?}");
+            for way in ways {
+                let done: Vec<u8> = way.iter().map(|&contact| table[bit(contact).unwrap()]).collect();
+                assert_eq!(done, meanings, "{action:?}");
+            }
+        };
+        agrees(&JOYSTICK, Action::Move, &[LEFT, RIGHT]);
+        agrees(&JOYSTICK, Action::RotateClockwise, &[CLOCKWISE]);
+        agrees(&JOYSTICK, Action::RotateCounterClockwise, &[COUNTER_CLOCKWISE]);
+        agrees(&JOYSTICK, Action::SoftDrop, &[DROP]);
+        agrees(&MENU_JOYSTICK, Action::ChooseRow, &[UP, DOWN]);
+        agrees(&MENU_JOYSTICK, Action::ChangeValue, &[LESS, MORE]);
+        agrees(&MENU_JOYSTICK, Action::Confirm, &[CHOOSE]);
+        agrees(&MENU_JOYSTICK, Action::Back, &[BACK]);
+        let both = [[hirahira_controls::Contact::Both].as_slice()];
+        assert_eq!(hirahira_controls::contacts(Platform::Msx, Action::Pause), both);
     }
 
     #[test]

@@ -43,7 +43,7 @@ text = "MSX-MUSIC (OPLL) for the FM music, which nearly every MSX2+ has. The PSG
 
 [[needs]]
 what = "Controls"
-text = "The keyboard, or a joystick with two buttons in port 1."
+text = "The keyboard, or a joystick with two buttons in port 1, which is enough by itself: both buttons together pause and resume, and in the pause the second one, held, leaves the game."
 
 [[needs]]
 what = "Saving"

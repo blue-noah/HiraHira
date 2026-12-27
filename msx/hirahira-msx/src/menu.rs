@@ -31,9 +31,17 @@ const MARKER_X: u16 = assets::FIELD_X + 6;
 /// The question, above its answers, and what is said of the day.
 const QUESTION_Y: u16 = assets::FIELD_Y + 36;
 const HINT_Y: u16 = assets::FIELD_Y + 32;
-/// The pause: what it is, and how to resume, in two lines.
-const PAUSED_Y: u16 = assets::FIELD_Y + 52;
-const RESUME_Y: [u16; 2] = [assets::FIELD_Y + 92, assets::FIELD_Y + 112];
+/// The pause: what it is, and how to resume, with the keyboard or the joystick; then how the joystick leaves.
+const PAUSED: [(Text, u16); 5] = [
+    (assets::PAUSED, assets::FIELD_Y + 32),
+    (assets::PRESS, assets::FIELD_Y + 72),
+    (assets::OR_BUTTONS, assets::FIELD_Y + 91),
+    (assets::TO_RESUME, assets::FIELD_Y + 107),
+    (assets::TO_LEAVE, assets::FIELD_Y + 146),
+];
+/// The frames that the joystick's second button is held to leave from the pause: with the first one just
+/// after it, it resumes.
+const LEAVE_FRAMES: u8 = 2 * hirahira_controls::TOGETHER_TICKS;
 /// The heading of the scores, which ones they are, the first of them and the distance to the next.
 const HEADING_Y: u16 = assets::FIELD_Y + 8;
 const WHICH_Y: u16 = assets::FIELD_Y + 24;
@@ -373,9 +381,10 @@ impl Menu {
         self.held = u8::MAX;
         // As on the desktop the blossom starts on "Yes", and Esc stays in the game.
         let (row, key) = self.choose(List::Answers, 0, BACK | YES | NO);
-        self.release();
+        // The joystick's first button is also the start of both, which must not leave the game.
+        let both = self.release();
         screen::clear_field();
-        key & YES != 0 || key & (BACK | NO) == 0 && row == 0
+        !both && (key & YES != 0 || key & (BACK | NO) == 0 && row == 0)
     }
 
     /// Shows the best scores of `table`, and with left and right those of the others, until another key.
@@ -423,22 +432,21 @@ impl Menu {
     }
 
     /// The pause, on the field, which it hides, until the player resumes, with the music far away: whether
-    /// the player leaves the game instead, after the question.
+    /// the player leaves the game instead, after the question: with the joystick, by its second button alone.
     fn pauses(&mut self) -> bool {
         soften(true);
         let leaves = loop {
             screen::clear_field();
-            let lines = [assets::PAUSED, assets::PRESS, assets::TO_RESUME];
-            for (words, y) in lines.into_iter().zip([PAUSED_Y, RESUME_Y[0], RESUME_Y[1]]) {
+            for (words, y) in PAUSED {
                 centre(words, y);
             }
             note(marks::PAUSED);
             self.save();
-            loop {
-                self.press();
-                if self.orders & (PAUSE | OPEN_MENU | QUIT) != 0 {
-                    break;
-                }
+            // Whatever is held was not pressed for the pause.
+            self.lets_go();
+            let mut held = 0;
+            while self.orders & (PAUSE | OPEN_MENU | QUIT) == 0 && held < LEAVE_FRAMES {
+                held = if self.frame() == BACK { held + 1 } else { 0 };
             }
             if self.orders & PAUSE != 0 {
                 break false;
@@ -449,7 +457,14 @@ impl Menu {
         };
         soften(false);
         screen::clear_field();
+        // The buttons that resumed must not turn the pair.
+        self.lets_go();
         leaves
+    }
+
+    /// Waits until the joystick's buttons are up.
+    fn lets_go(&mut self) {
+        while self.frame() & (CHOOSE | BACK) != 0 {}
     }
 
     /// Lets the player choose among the rows of `list`, from the row `at`: the row, and the key that ended
@@ -568,11 +583,19 @@ impl Menu {
         pressed
     }
 
-    /// Waits until no key is held: the one that answered must not turn the pair.
-    fn release(&mut self) {
-        while self.frame() != 0 {}
-        // Whatever is held when the menu comes back was not pressed for it.
-        self.held = u8::MAX;
+    /// Waits until no key is held, as the one that answered must not turn the pair: whether choosing and
+    /// going back, which are the joystick's buttons, were held together meanwhile.
+    fn release(&mut self) -> bool {
+        let mut both = false;
+        loop {
+            let held = self.frame();
+            both |= held & (CHOOSE | BACK) == CHOOSE | BACK;
+            if held == 0 {
+                // Whatever is held when the menu comes back was not pressed for it.
+                self.held = u8::MAX;
+                return both;
+            }
+        }
     }
 
     /// Reads the keys, which leaves the interrupts on, waits for the next frame and goes on with the
