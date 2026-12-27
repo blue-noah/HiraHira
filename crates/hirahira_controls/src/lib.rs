@@ -186,6 +186,15 @@ pub const ABSENT: &[(Platform, Action, Why)] = &[
     (Platform::Msx, Action::Service, Why::ByDesign("the telemetry says what a frame costs")),
 ];
 
+impl Why {
+    /// The reason, in words.
+    #[must_use]
+    pub const fn reason(self) -> &'static str {
+        let (Self::ByDesign(reason) | Self::Missing(reason)) = self;
+        reason
+    }
+}
+
 /// Why `platform` does not have `action`, if it does not.
 #[must_use]
 pub const fn absent(platform: Platform, action: Action) -> Option<Why> {
@@ -365,8 +374,8 @@ mod tests {
                     || BASE.iter().any(|(action, _)| *action == what);
                 match absent(platform, what) {
                     None => assert!(bound, "{platform:?} neither has {what:?} nor says why in ABSENT"),
-                    Some(Why::ByDesign(why) | Why::Missing(why)) => {
-                        assert!(!why.is_empty(), "{platform:?} {what:?}");
+                    Some(why) => {
+                        assert!(!why.reason().is_empty(), "{platform:?} {what:?}");
                         let own = OVERRIDES.iter().any(|(on, action, _)| (*on, *action) == (platform, what));
                         assert!(!own, "{platform:?} has {what:?} and says it does not");
                     }
@@ -381,16 +390,11 @@ mod tests {
         }
     }
 
-    /// The gaps still to close: this list can only become shorter. Whoever closes one takes it off
-    /// here and from [`ABSENT`].
+    /// No version is behind another: a gap that opens has to be closed, or written here.
     #[test]
-    fn the_gaps_are_known_and_only_become_fewer() {
-        let gaps: Vec<_> = ABSENT
-            .iter()
-            .filter(|(_, _, why)| matches!(why, Why::Missing(_)))
-            .map(|(platform, what, _)| (*platform, *what))
-            .collect();
-        assert_eq!(gaps, []);
+    fn no_version_misses_an_action() {
+        assert!(ABSENT.iter().all(|(_, _, why)| matches!(why, Why::ByDesign(_))));
+        assert_eq!(Why::Missing("not yet").reason(), "not yet");
     }
 
     #[test]
