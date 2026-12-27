@@ -41,23 +41,23 @@ garden-spring -0.4
 
 | File | Bytes | LZ stream / raw |
 |------|-----:|-------------------:|
-| `garden-spring.hhp` | 130 873 | 2.50 : 1 |
-| `garden-summer.hhp` | 140 739 | 2.33 : 1 |
-| `garden-autumn.hhp` | 133 026 | 2.46 : 1 |
-| `garden-winter.hhp` | 110 437 | 2.97 : 1 |
-| `mediterranean-spring.hhp` | 148 161 | 2.23 : 1 |
-| `blossoms-<season>.hhs`, four | 11 071–11 859, 45 566 in all | 5.7–6.1 : 1 |
-| `blossoms-<season>.hhc`, four, the cells the game draws | 9 337–10 654, 39 450 in all | 2.8–3.2 : 1 |
-| `sprites-<season>.hhb`, four | 19 125–19 743, 77 407 in all | 2.0 : 1 |
-| `extras.hhx`, the sway frames of the four seasons | 188 206: sections of 46 118–48 164 | 1.6 : 1 |
-| `digits.hhs` and `.metrics` | 620 and 60 | 12 : 1 |
-| `sounds.hha`, the music, the effects, the ambience, the loader's theme and their instruments | 8 107: 13 432 unpacked | 1.7 : 1 |
-| `loader.hhl`, the loader's pictures, shapes and tables | 22 202: 10 sections, 10 318 common, 40 960 per front playfield, 7 035–7 879 per season | 9.9 : 1 |
-| `pond.hhw`, the title screen's pictures, words and colours | 57 101: 6 sections, 266 324 unpacked | 4.7 : 1 |
+| `garden-spring.hhp` | 128 757 | 2.54 : 1 |
+| `garden-summer.hhp` | 138 491 | 2.37 : 1 |
+| `garden-autumn.hhp` | 130 881 | 2.50 : 1 |
+| `garden-winter.hhp` | 108 247 | 3.03 : 1 |
+| `mediterranean-spring.hhp` | 144 577 | 2.27 : 1 |
+| `blossoms-<season>.hhs`, four | 10 571–11 711, 44 186 in all | 5.7–6.4 : 1 |
+| `blossoms-<season>.hhc`, four, the cells the game draws | 9 238–10 602, 39 133 in all | 2.8–3.2 : 1 |
+| `sprites-<season>.hhb`, four | 19 092–19 292, 76 712 in all | 2.0 : 1 |
+| `extras.hhx`, the sway frames of the four seasons | 187 228: sections of 46 118–48 164 | 1.6 : 1 |
+| `digits.hhs` and `.metrics` | 593 and 60 | 12 : 1 |
+| `sounds.hha`, the music, the effects, the ambience, the loader's theme and their instruments | 8 096: 13 432 unpacked | 1.7 : 1 |
+| `loader.hhl`, the loader's pictures, shapes and tables | 22 012: 10 sections, 10 318 common, 40 960 per front playfield, 7 035–7 879 per season | 9.9 : 1 |
+| `pond.hhw`, the title screen's pictures, words and colours | 55 962: 6 sections, 266 324 unpacked | 4.8 : 1 |
 | `question.hhq`, the card of the question before quitting | 2 880 | 4 pixels to a byte |
-| `service.hhe`, the words and figures of the service ema | 7 958 | not compressed |
+| `service.hhe`, the words and figures of the service ema | 4 565: 7 958 unpacked | 1.7 : 1 |
 
-A raw painting is 640 × 512 = 327 680 bytes. Paintings, flowers and digits make about 710 KB: with the executable they fit on an ADF (about 860 KB usable), the first disk, which plays alone. The sway frames, 188 312 bytes for the four seasons, would not fit as well: they are in `extras.hhx`, which goes on the optional second disk (`amiga/build/hirahira-extra.adf`, volume `HiraHiraExtra`, as `HiraHira.ext`), with about 690 KB left there for what comes next. The sounds, `sounds.hha`, are on the first disk as `HiraHira.snd`, which the game reads before anything else, so that the loader's theme plays while the first season is read (ADR 0036); until then they were in `extras.hhx`, on the second disk (ADR 0031). The loader, `loader.hhl`, 25 KB, is at the start of `HiraHira.dat`: when it opens, the loader reads its head and only the three sections it shows, 9–10 KB packed; until then it was inside the executable. The game carries no font: the card of the question before quitting comes already written, `question.hhq`, 2.9 KB in the executable (ADR 0026), and the words of the service ema, `service.hhe`, 8 KB drawn with the same rasteriser, are read from `HiraHira.dat` only when D opens it (ADR 0035).
+A raw painting is 640 × 512 = 327 680 bytes. Paintings, flowers and digits make about 710 KB: with the executable they fit on an ADF (about 860 KB usable), the first disk, which plays alone. The sway frames, 188 312 bytes for the four seasons, would not fit as well: they are in `extras.hhx`, which goes on the optional second disk (`amiga/build/hirahira-extra.adf`, volume `HiraHiraExtra`, as `HiraHira.ext`), with about 690 KB left there for what comes next. The sounds, `sounds.hha`, are on the first disk at the start of `HiraHira.gme`, which the game reads before anything else, so that the loader's theme plays while the rest is read (ADR 0036 and 0044); until then they were in `extras.hhx`, on the second disk (ADR 0031). The loader, `loader.hhl`, 22 KB, is in the first part of the program, but for the pictures of the season changes, 5 KB, at the start of `HiraHira.dat` (ADR 0044). The game carries no font: the card of the question before quitting comes already written, `question.hhq`, 2.9 KB in the executable (ADR 0026), and the words of the service ema, `service.hhe`, 8 KB drawn with the same rasteriser, are read from `HiraHira.dat` only when D opens it (ADR 0035).
 
 ## Screen and colours
 
@@ -176,7 +176,7 @@ All numbers are big-endian.
   | 6 | u16: angles, 12 |
   | 8 | the angle of each, s16 degrees, positive clockwise on the screen like frames 4 and 5: −25, −20, −15, −10, −6, −3, 3, 6, 10, 15, 20, 25 |
   | 32 | flower after flower and angle after angle, a u16 length and the LZ stream of the frame, as in the `.hhb`; the frost's are empty |
-- `sounds.hha`: **the sounds** (`sounds.rs`, which describes the format in full; engine `amiga/hirahira-amiga/src/sound.rs`, ADR 0031 and 0036), `HiraHira.snd` on the first disk: u32 the bytes unpacked, then the LZ stream of the file.
+- `sounds.hha`: **the sounds** (`sounds.rs`, which describes the format in full; engine `amiga/hirahira-amiga/src/sound.rs`, ADR 0031 and 0036), at the start of `HiraHira.gme` on the first disk: u32 the bytes unpacked, then the LZ stream of the file.
 
   | Byte | Content |
   |------|-----------|
@@ -188,7 +188,7 @@ All numbers are big-endian.
   | | five records of 132 bytes, the four seasons and then the loader's theme: tempo, beats per chord, melody chance and range, the MIDI note of 24 degrees and of the 4 chords' roots, the tone of the pads and of the melody, the offsets of 14 cue programs, the offset and bytes of the ambience tape; the theme's first ten cues are its bells, one for each tenth of the loading |
   | | the programs and the tapes: tones of 16 bytes (instrument, delay, attack, volume, hold, decay, frequency) |
   | | the samples, signed 8-bit |
-- `service.hhe`: **the words and figures of the service ema** (`service.rs`, reader `amiga/hirahira-amiga/src/service.rs`, ADR 0035), which `make game` puts at the end of `HiraHira.dat`, after the seasons, and the game reads only when D opens the ema: 84 pieces, each a word or a figure at one size, drawn by `font.rs` like the fonts: full ink from 3/4 of coverage and ink at 2/3 from 1/4, and a word of one colour, faded or dark ice, wherever the ink would draw; each piece's box holds only the pixels drawn. The figures are at 38, 18, 16 and 14 pixels, the words at 16 and 14.
+- `service.hhe`: **the words and figures of the service ema**, u32 the bytes unpacked, then the LZ stream (`service.rs`, reader `amiga/hirahira-amiga/src/service.rs`, ADR 0035), which `make game` puts at the end of `HiraHira.dat`, after the seasons, and the game reads only when D opens the ema: 84 pieces, each a word or a figure at one size, drawn by `font.rs` like the fonts: full ink from 3/4 of coverage and ink at 2/3 from 1/4, and a word of one colour, faded or dark ice, wherever the ink would draw; each piece's box holds only the pixels drawn. The figures are at 38, 18, 16 and 14 pixels, the words at 16 and 14.
 
   | Byte | Content |
   |------|-----------|
@@ -197,7 +197,7 @@ All numbers are big-endian.
   | 6 | u16: pieces |
   | 8 | the pieces, one after the other: u8 size in pixels, u8 colours (1 ink, 2 faded ink, 4 warning), u16 advance in sixteenths of a pixel, s16 left and s16 top of the box from the pen on the baseline, u16 words per row, u16 rows, u8 length and the text in UTF-8, a zero to an even byte; then a mask of rows × words big-endian u16 per colour, in that order, the ink with two: the full ink, then the ink at 2/3 (colour 1) |
 
-- `loader.hhl`: **the loader, Hana-fubuki** (`loader.rs`, which describes the format in full; reader `amiga/hirahira-amiga/src/fubuki.rs`, ADR 0036), at the start of `HiraHira.dat`: `HHLD`, u16 version 1, u16 the sections (10), then per section u32 offset, u32 packed and u32 unpacked bytes, each section in the LZ stream. Section 0 holds the places of the ensō's petals, the pieces of the status line and the storm's tables; sections 1–5 the front playfield of the start and of the four seasons' changes, four planes of 40 × 256 bytes; sections 6–9 each season's colours and shapes, the petals in flight as blitter masks and sprite frames and the stamps of the ensō. Its Latin text is drawn from `assets/fonts/EBGaramond-wght.ttf` by the fonts' rasteriser, at the weight of its size; its Japanese from `assets/fonts/loader-glyphs.txt`, the outlines of the 16 characters it needs from Shippori Mincho, which `scripts/loader-glyphs.py` extracts from the font at a pinned commit: Shippori Mincho is not in the repository.
+- `loader.hhl`: **the loader, Hana-fubuki** (`loader.rs`, which describes the format in full; reader `amiga/hirahira-amiga/src/fubuki.rs`, ADR 0036), in the program and at the start of `HiraHira.dat` (`pictures.rs`): `HHLD`, u16 version 1, u16 the sections (10), then per section u32 offset, u32 packed and u32 unpacked bytes, each section in the LZ stream. Section 0 holds the places of the ensō's petals, the pieces of the status line and the storm's tables; sections 1–5 the front playfield of the start and of the four seasons' changes, four planes of 40 × 256 bytes; sections 6–9 each season's colours and shapes, the petals in flight as blitter masks and sprite frames and the stamps of the ensō. Its Latin text is drawn from `assets/fonts/EBGaramond-wght.ttf` by the fonts' rasteriser, at the weight of its size; its Japanese from `assets/fonts/loader-glyphs.txt`, the outlines of the 16 characters it needs from Shippori Mincho, which `scripts/loader-glyphs.py` extracts from the font at a pinned commit: Shippori Mincho is not in the repository.
 - `pond.hhw`: **the title screen, the koi pond** (`pond.rs`, which describes the format in full; reader `amiga/hirahira-amiga/src/pond.rs`, ADR 0039), on disk 1 as `HiraHira.pnd`: `HHPD`, u16 version 1, u16 the sections (6), then per section u32 offset, u32 packed and u32 unpacked bytes, each in the LZ stream: the palettes, the water at 320 × 256, the front playfield at 640 × 512, the rings of the chosen petal, the koi and the words of the panels. Made from the concept's sheets in `assets/art/concept`.
 - `digits.metrics`: in 16-bit words, `HHFM`, version, first character (`0`), how many (10), width and height of the cell, columns (10), x of the pen in the cell, row of the baseline; then per digit the advance in sixteenths of a pixel and the width of the ink.
 - `question.hhq`: **the card of the question before quitting** (`question.rs`, reader `amiga/hirahira-amiga/src/question.rs`, ADR 0026), 160 × 72, four pixels to a byte, two bits each from the high ones, with no header: the game takes it whole at compile time. EB Garamond at 18 pixels in Medium, full ink from 3/4 of coverage and ink at 2/3 from 1/4, on colours 0–2: full ink, ink at 2/3, washi paper.

@@ -790,10 +790,11 @@ hirahira_bare_wait_done:
 
 | The living colours (living.rs): at each vertical blank the field is counted. The game's loop
 | serves the next field as it starts waiting for the blank; if the wave runs and the loop has not
-| served one for LIVING_BEHIND fields, hirahira_living_field serves this one. The state is
+| served one for LIVING_BEHIND fields, the function at LIVING_FIELD serves this one. The state is
 | `hirahira_living`, a `living::Shared`, whose offsets living.rs checks.
 	.set	LIVING_SERVED,4
 	.set	LIVING_ON,8
+	.set	LIVING_FIELD,10
 	.set	LIVING_BEHIND,10
 
 | hirahira_living_blank: from our level 3 on the bare machine, which keeps d0-d1/a0-a3, and from
@@ -809,7 +810,8 @@ hirahira_living_blank:
 	sub.l	LIVING_SERVED(%a0),%d0
 	cmp.l	#LIVING_BEHIND,%d0
 	blt.s	1f
-	jmp	hirahira_living_field
+	move.l	LIVING_FIELD(%a0),%a0	| set before the wave runs
+	jmp	(%a0)
 1:	rts
 
 | hirahira_living_server: the server on exec's vertical blank chain while the system runs. exec lets

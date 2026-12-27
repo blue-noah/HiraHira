@@ -47,6 +47,17 @@ use super::pack::pack;
 use super::planar::to_planes;
 use super::raster::{Coverage, Point, Polygon};
 
+/// The part of the file `file` the start does not show, the fronts of the season changes, one after
+/// the other: the game's program carries the rest (ADR 0044).
+#[must_use]
+pub fn changes(file: &[u8]) -> Option<&[u8]> {
+    let offset = |section: usize| {
+        let entry = file.get(8 + 12 * section..)?.first_chunk()?;
+        usize::try_from(u32::from_be_bytes(*entry)).ok()
+    };
+    file.get(offset(2)?..offset(6)?)
+}
+
 /// The outlines of the Japanese, from `scripts/loader-glyphs.py`.
 pub const GLYPHS: &str = include_str!("../../../../assets/fonts/loader-glyphs.txt");
 /// The format's version.

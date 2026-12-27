@@ -9,7 +9,7 @@
 #                 Copperline; exits with 0 only if the fingerprint is the Mac's
 #   make rust-probe-patched  the same probe, with our patched llc (tools/llc.sh)
 #   make game     builds the game, build/game/HiraHira, all in Rust with our llc, crunched: a stub
-#                 (hirahira-amiga/src/stub.s) unpacks it when it starts (CRUNCH=0: not crunched).
+#                 (hirahira-amiga/src/stub.s) unpacks it when it starts; and its data files.
 #                 It fails if llc's assembly has an instruction that does not exist on an address
 #                 register with one as its destination (tools/check-asm.sh)
 #   make game-run starts it in Copperline; GAME_ARGS=DEMO makes it play by itself, and with
@@ -143,7 +143,10 @@ rust-probe-patched:
 		--screenshot-after 120 $(PATCHED)/timeout.png --exit-on-return
 
 # The game (steps 1 and 2 of the roadmap with decision (c)): the same chain as the probe, plus
-# call.s, assembled by GNU as, and the assets in a data hunk of their own (hirahira-amiga/game.ld).
+# call.s, assembled by GNU as; then the program is divided in two (ADR 0044): HiraHira, the start,
+# which shows the loader, and the game, in HiraHira.gme. `hirahira-assets reach` finds what goes in
+# the start, everything `_start` reaches without the function `hirahira_game`, and prints it piece by
+# piece: a call to something big from the start brings it there.
 GAME := $(BUILD)/game
 # The game's opt-level: 3, like hirahira-amiga/Cargo.toml. On the stock A1200 the calm skips
 # a quarter fewer fields than with 2, on the 68030 it is no worse; the executable weighs 34 KB
@@ -167,7 +170,7 @@ DEMO_SECONDS ?= $(if $(findstring stock,$(MACHINE)),900,420)
 # The processor: the 68020 of the stock A1200. The same code runs on the 68030 of the
 # accelerators (a1200.toml), while code for the 68030 is not guaranteed on the 68020.
 GAME_CPU := M68020
-# The "large" code model: absolute 32-bit addresses for data (hirahira-amiga/game.ld).
+# The "large" code model: absolute 32-bit addresses for data.
 GAME_LLC_FLAGS := $(filter-out -mcpu=% -O%,$(LLC_FLAGS)) -O$(or $(filter 0 1 3,$(GAME_OPT_LEVEL)),2) \
 	-mcpu=$(GAME_CPU) -code-model=large
 # The same code as text, only for tools/check-asm.sh: an AND or an EXT on an address register does
@@ -176,18 +179,17 @@ GAME_LLC_FLAGS := $(filter-out -mcpu=% -O%,$(LLC_FLAGS)) -O$(or $(filter 0 1 3,$
 GAME_LLC_ASM_FLAGS := $(filter-out -filetype=%,$(GAME_LLC_FLAGS)) -filetype=asm
 
 # The crunched executable (crates/hirahira_assets/src/amiga/crunch.rs): the stub, assembled on its
-# own and copied out as raw bytes, and the game packed with the LZ of the assets; the stub unpacks
-# it into memory when it starts. With CRUNCH=0 the executable stays as vlink writes it.
-CRUNCH ?= 1
+# own and copied out as raw bytes, and the start packed with the LZ of the assets; the stub unpacks
+# it into memory. The game itself is unpacked by the start (hirahira-amiga/src/part.rs).
 CRUNCHER := cargo run -q --locked --release --manifest-path ../Cargo.toml -p hirahira_assets --
 
-# The assets, next to the executable in HiraHira.dat: first the loader's file, of which the loader
-# reads only the sections it shows; then for each season, in this order, the painting, the flower
+# The assets, next to the executable in HiraHira.dat: first the loader's pictures of the season
+# changes, the others are in the executable; then for each season, in this order, the painting, the flower
 # sheet and the flowers for the sprites, each season from a 512-byte block of the file, which the
 # filesystem reads straight into the game's memory; after them the words of the service ema, read
-# only when D opens it (hirahira-amiga/src/assets.rs). The sounds, with the loader's theme, next to
-# it in HiraHira.snd: the first file the game reads (ADR 0036). The title screen's pictures in
-# HiraHira.pnd, the second: from the end of HiraHira.dat the floppy took 15 s (ADR 0039).
+# only when D opens it (hirahira-amiga/src/assets.rs). The sounds, with the loader's theme, the
+# game's program and the title screen's pictures are in HiraHira.gme, in the order in which the start
+# reads them, right after the executable on the disk (ADR 0044).
 AMIGA_ASSETS := ../assets/build/amiga
 SEASONS := spring summer autumn winter
 # The extras of the optional second disk, HiraHira.ext (hirahira-amiga/src/extras.rs): the sway
@@ -217,31 +219,33 @@ game:
 		m68k-linux-gnu-as -m68020 -o $(GAME)/obj/call.o hirahira-amiga/src/call.s && \
 		m68k-linux-gnu-as -m68020 -o $(GAME)/obj/audio.o hirahira-amiga/src/audio.s && \
 		m68k-linux-gnu-as -m68020 -o $(GAME)/obj/unpack.o hirahira-amiga/src/unpack.s && \
-		m68k-linux-gnu-ld -r -T hirahira-amiga/game.ld --gc-sections -e _start \
-			-o $(GAME)/game.elf $(GAME)/obj/call.o $(GAME)/obj/audio.o $(GAME)/obj/unpack.o \
-			$(GAME)/obj/game.o $(GAME)/obj/builtins.o && \
+		m68k-linux-gnu-ld -r --unique --gc-sections -e _start -o $(GAME)/obj/all.elf \
+			$(GAME)/obj/call.o $(GAME)/obj/audio.o $(GAME)/obj/unpack.o $(GAME)/obj/game.o $(GAME)/obj/builtins.o && \
 		m68k-linux-gnu-as -m68020 -I hirahira-amiga/src -o $(GAME)/obj/stub.o hirahira-amiga/src/stub.s && \
 		m68k-linux-gnu-ld -T hirahira-amiga/stub.ld -o $(GAME)/obj/stub.elf $(GAME)/obj/stub.o && \
 		m68k-linux-gnu-objcopy -O binary $(GAME)/obj/stub.elf $(GAME)/stub.bin && \
 		m68k-linux-gnu-as -m68020 -o $(GAME)/obj/boot.o hirahira-amiga/src/boot.s && \
 		m68k-linux-gnu-ld -T hirahira-amiga/stub.ld -o $(GAME)/obj/boot.elf $(GAME)/obj/boot.o && \
 		m68k-linux-gnu-objcopy -O binary $(GAME)/obj/boot.elf $(GAME)/boot.bin'
+	$(CRUNCHER) reach $(GAME)/obj/all.elf hirahira_game $(GAME)/parts.ld > $(GAME)/parts.txt
+	@head -16 $(GAME)/parts.txt
+	$(CONTAINER) run --rm $(CONTAINER_USER) -v "$(CURDIR):/work" -w /work $(RUST_IMAGE) \
+		m68k-linux-gnu-ld -r -T $(GAME)/parts.ld -o $(GAME)/game.elf $(GAME)/obj/all.elf
 	$(CONTAINER) run --rm --platform linux/amd64 $(CONTAINER_USER) -v "$(CURDIR):/work" -w /work \
 		$(IMAGE) vlink -bamigahunk -Bstatic -s -o $(GAME)/HiraHira.unpacked $(GAME)/game.elf
-	$(if $(filter 1,$(CRUNCH)),$(CRUNCHER) crunch $(GAME)/stub.bin $(GAME)/HiraHira.unpacked $(GAME)/HiraHira,\
-		cp $(GAME)/HiraHira.unpacked $(GAME)/HiraHira)
-	cat $(AMIGA_ASSETS)/loader.hhl > $(GAME)/HiraHira.dat
+	$(CRUNCHER) split $(GAME)/stub.bin $(GAME)/HiraHira.unpacked $(GAME)/HiraHira $(GAME)/part.bin
+	$(CRUNCHER) join $(GAME)/HiraHira.gme $(AMIGA_ASSETS)/sounds.hha $(GAME)/part.bin $(AMIGA_ASSETS)/pond.hhw
+	$(CRUNCHER) changes $(AMIGA_ASSETS)/loader.hhl $(GAME)/HiraHira.dat
 	for season in $(SEASONS); do \
 		head -c $$(( (512 - $$(wc -c < $(GAME)/HiraHira.dat) % 512) % 512 )) /dev/zero >> $(GAME)/HiraHira.dat; \
 		cat $(addprefix $(AMIGA_ASSETS)/,garden-$$season.hhp blossoms-$$season.hhc sprites-$$season.hhb) \
 			>> $(GAME)/HiraHira.dat; \
 	done
 	cat $(AMIGA_ASSETS)/service.hhe >> $(GAME)/HiraHira.dat
-	cp $(AMIGA_ASSETS)/sounds.hha $(GAME)/HiraHira.snd
-	cp $(AMIGA_ASSETS)/pond.hhw $(GAME)/HiraHira.pnd
+	rm -f $(GAME)/HiraHira.snd $(GAME)/HiraHira.pnd
 	rm -f $(GAME)/HiraHira.ext
 	$(if $(filter 1,$(EXTRAS)),cp $(AMIGA_ASSETS)/extras.hhx $(GAME)/HiraHira.ext)
-	@ls -l $(GAME)/HiraHira $(GAME)/HiraHira.snd $(GAME)/HiraHira.pnd $(GAME)/HiraHira.dat $(if $(filter 1,$(EXTRAS)),$(GAME)/HiraHira.ext)
+	@ls -l $(GAME)/HiraHira $(GAME)/HiraHira.gme $(GAME)/HiraHira.dat $(if $(filter 1,$(EXTRAS)),$(GAME)/HiraHira.ext)
 
 game-run: game
 	"$(COPPERLINE)" $(KICKSTART) --config $(MACHINE) --run-stack $(GAME_STACK) --run $(GAME)/HiraHira \
@@ -260,7 +264,7 @@ adf: game
 	rm -f $(BUILD)/hirahira.adf $(BUILD)/hirahira-extra.adf
 	uvx --from amitools xdftool $(BUILD)/hirahira.adf create + format HiraHira ffs + boot write $(GAME)/boot.bin \
 		+ makedir S + write $(GAME)/startup-sequence S/Startup-Sequence + write $(GAME)/HiraHira HiraHira \
-		+ write $(GAME)/HiraHira.snd HiraHira.snd + write $(GAME)/HiraHira.pnd HiraHira.pnd \
+		+ write $(GAME)/HiraHira.gme HiraHira.gme \
 		+ write $(GAME)/HiraHira.dat HiraHira.dat
 	uvx --from amitools xdftool $(BUILD)/hirahira-extra.adf create + format HiraHiraExtra ffs \
 		+ write $(AMIGA_ASSETS)/extras.hhx HiraHira.ext

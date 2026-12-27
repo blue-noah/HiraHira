@@ -40,6 +40,16 @@ fn unpacked(index: usize) -> Vec<u8> {
 }
 
 #[test]
+fn a_long_packet_arrives_little_by_little_but_never_all_before_it_is_back() {
+    let left = |fields| {
+        let read = (0, 32_000);
+        Estimate { fields, read, rate: Some((320, 1)), coming: Some((16_000, 100)), ..Estimate::default() }
+            .fields_left()
+    };
+    assert_eq!([100, 110, 147, 1000].map(left), [Some(100), Some(90), Some(53), Some(53)]);
+}
+
+#[test]
 fn the_sprites_are_32_wide_whatever_the_system_chose() {
     assert_eq!((sprite_fmode(0x000F), sprite_fmode(0x0003), sprite_fmode(0)), (0x0007, 0x0007, 0x0004));
 }

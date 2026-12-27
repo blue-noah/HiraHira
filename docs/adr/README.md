@@ -46,3 +46,4 @@
 | [0042](0042-pollination.md) | Pollination: a group beside almost a group of another kind leaves a rare blossom |
 | [0043](0043-openings.md) | The game's page says, anonymously, whether the browser can play |
 | [0044](0044-todays-garden-on-the-msx.md) | Today's garden on the MSX: the clock proposes the date and the player confirms it |
+| [0044](0044-amiga-start-in-two-parts.md) | The Amiga starts with the loader alone, and measures its start |

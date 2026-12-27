@@ -15,11 +15,11 @@
 /// The largest distance.
 pub const WINDOW: usize = 65_536;
 /// The candidates looked at in each chain.
-pub const DEPTH: usize = 96;
+pub const DEPTH: usize = 4096;
 /// The length from which a copy is taken whole.
 pub const LONG: usize = 64;
 /// The arrivals kept for each position.
-pub const ARRIVALS: usize = 4;
+pub const ARRIVALS: usize = 12;
 /// The longest copy: the 16-bit word.
 const MAX_LENGTH: usize = 65_535;
 /// The shortest copy.
@@ -362,6 +362,19 @@ mod tests {
 
     /// Decodes row by row with a buffer of `buffer` bytes and rows of `row`: the rows in order,
     /// joined, or nothing.
+    #[test]
+    fn a_stream_unpacked_in_slices_is_the_same_with_a_pause_between_them() {
+        let data: Vec<u8> = (0..20_000_u32).map(|at| u8::try_from(at * at / 977 % 251).unwrap()).collect();
+        let packed = pack(&data);
+        for slice in [0, 700, 4096, 50_000] {
+            let (mut out, mut pauses) = (vec![0; data.len()], 0);
+            assert_eq!(unpack::unpack_slices(&packed, &mut out, slice, || pauses += 1), Some(data.len()));
+            assert!(out == data && (pauses > 0) == (slice < data.len()), "slices of {slice}: {pauses}");
+        }
+        assert_eq!(unpack::unpack_slices(&packed, &mut [0; 100], 64, || {}), None, "no room");
+        assert_eq!(unpack::unpack_slices(&packed[..50], &mut vec![0; 20_000], 64, || {}), None, "cut short");
+    }
+
     fn by_rows(packed: &[u8], row: usize, buffer: usize) -> Option<Vec<u8>> {
         let mut buffer = vec![0x55; buffer];
         let mut out = Vec::new();
@@ -541,10 +554,16 @@ mod tests {
     fn only_the_cheapest_arrivals_are_kept_one_per_repeated_distance() {
         let arrival = |cost, distance| Arrival { cost, distance, literals: 0, from: 0, slot: 0, length: 0 };
         let mut arrivals = Vec::new();
-        for (cost, distance) in [(50, 1), (40, 2), (60, 3), (45, 4), (70, 5), (30, 1), (35, 1), (55, 6)] {
+        for distance in 1..=12 {
+            arrive(&mut arrivals, arrival(50 + distance, distance));
+        }
+        // A cheaper way to a distance takes its place; one as dear as the last does not come in.
+        for (cost, distance) in [(30, 7), (35, 7), (40, 13), (90, 14)] {
             arrive(&mut arrivals, arrival(cost, distance));
         }
         let kept: Vec<(u32, u32)> = arrivals.iter().map(|arrival| (arrival.cost, arrival.distance)).collect();
-        assert_eq!(kept, [(30, 1), (40, 2), (45, 4), (55, 6)]);
+        assert_eq!(kept.len(), ARRIVALS);
+        assert_eq!(kept[..3], [(30, 7), (40, 13), (51, 1)]);
+        assert_eq!(kept[ARRIVALS - 1], (61, 11));
     }
 }

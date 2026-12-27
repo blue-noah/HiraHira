@@ -154,6 +154,8 @@ pub mod offsets {
     pub const TIME_REQUEST_SIZE: usize = 40;
     /// `struct FileHandle`: the port of the file's handler, and its argument for the packets.
     pub const FILE_HANDLE_TYPE: usize = 8;
+    /// `struct FileLock`: the handler's port, `fl_Task`.
+    pub const FILE_LOCK_TASK: usize = 12;
     pub const FILE_HANDLE_ARG1: usize = 36;
     /// `struct StandardPacket`: the message, then the packet. Of the message the name, which points
     /// to the packet, the reply port and the length; of the packet the message, the reply port,
@@ -419,6 +421,11 @@ pub mod exec {
         regs.d[0] = bits;
         regs.d[1] = mask;
         exec(-648, &mut regs)
+    }
+
+    /// `CacheClearU()`: after new code has been written in memory.
+    pub fn cache_clear() {
+        exec(-636, &mut Regs::default());
     }
 
     /// `CreateMsgPort()`: null if memory or a signal is missing.
@@ -806,6 +813,15 @@ pub mod intuition {
             unsafe { call(self.0, offset, regs) }
         }
 
+        /// `EasyRequestArgs`: a requester titled `title` that says `text`, both ending with a zero,
+        /// until the player closes it.
+        pub fn tell(self, title: &[u8], text: &[u8]) {
+            let easy: [u32; 5] = [20, 0, reg(title.as_ptr()), reg(text.as_ptr()), reg(c"OK".as_ptr())];
+            let mut regs = Regs::default();
+            regs.a[1] = reg(easy.as_ptr());
+            self.call(-588, &mut regs);
+        }
+
         /// `OpenScreenTagList(NULL, tags)`: null if it does not open.
         ///
         /// # Safety
@@ -1008,6 +1024,29 @@ pub mod dos {
             regs.d[1] = reg(name.as_ptr());
             regs.d[2] = mode;
             self.call(-30, &mut regs)
+        }
+
+        /// `GetProgramDir()`: the lock of the program's folder, a BPTR, or 0.
+        #[must_use]
+        pub fn program_dir(self) -> u32 {
+            self.call(-600, &mut Regs::default())
+        }
+
+        /// `AllocDosObject(DOS_FILEHANDLE)`: a file handle to open with a packet, or null.
+        #[must_use]
+        pub fn alloc_file_handle(self) -> Ptr {
+            self.call(-228, &mut Regs::default()) as Ptr
+        }
+
+        /// `FreeDosObject(DOS_FILEHANDLE, handle)`.
+        ///
+        /// # Safety
+        ///
+        /// `handle` comes from [`Dos::alloc_file_handle`], and no file was opened with it.
+        pub unsafe fn free_file_handle(self, handle: Ptr) {
+            let mut regs = Regs::default();
+            regs.d[2] = reg(handle);
+            self.call(-234, &mut regs);
         }
 
         /// `Write(file, bytes, length)`: the bytes written, or -1 on an error.

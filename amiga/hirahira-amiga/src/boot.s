@@ -1,6 +1,9 @@
 | The boot block of disk 1: what Commodore's for 2.0 and later does, and one mark for the timeline
 | of the start (trace.rs), the EClock at which the machine begins to run our disk. Everything
-| before it is Kickstart's.
+| before it is Kickstart's. And the first sign that something is happening (ADR 0044): the whole
+| screen in the colour of washi paper, the loader's, by a copper list of our own that stays until
+| the first screen opens. It takes the place of a view's in GfxBase, whose vertical blank hands it to
+| the copper: COP1LC is the system's, and stays.
 |
 | The mark is a public message port, "HiraHira.boot", 38 bytes that stay for the session: after
 | the port, the low 32 bits of the EClock. Without timer.device or memory there is no mark.
@@ -17,6 +20,10 @@
 	.equ	READ_ECLOCK, -60
 	.equ	DEVICE_LIST, 350
 	.equ	RT_INIT, 22
+	| GfxBase's copper lists, for the fields and for the short ones of interlace.
+	.equ	LOF_LIST, 50
+	.equ	SHF_LIST, 54
+	.equ	PAPER_BYTES, 12
 	| ExpansionBase's flags, and the one that keeps the boot shell's window closed.
 	.equ	EB_FLAGS, 34
 	.equ	EBB_SILENTSTART, 6
@@ -64,7 +71,25 @@ _start:
 	move.l	%d0,%a1
 	bset	#EBB_SILENTSTART,EB_FLAGS(%a1)
 	jsr	CLOSE_LIBRARY(%a6)
-2:	lea	dos_name(%pc),%a1
+2:	lea	graphics_name(%pc),%a1
+	moveq	#39,%d0
+	jsr	OPEN_LIBRARY(%a6)
+	tst.l	%d0
+	beq.s	4f
+	move.l	%d0,%a2			| left open: the list is there until the end
+	moveq	#PAPER_BYTES,%d0
+	moveq	#2,%d1			| MEMF_CHIP
+	jsr	ALLOC_MEM(%a6)
+	tst.l	%d0
+	beq.s	4f
+	move.l	%d0,%a0
+	lea	paper(%pc),%a1
+	move.l	(%a1)+,(%a0)+
+	move.l	(%a1)+,(%a0)+
+	move.l	(%a1),(%a0)
+	move.l	%d0,LOF_LIST(%a2)
+	move.l	%d0,SHF_LIST(%a2)
+4:	lea	dos_name(%pc),%a1
 	jsr	FIND_RESIDENT(%a6)
 	movem.l	(%sp)+,%d2/%a2-%a3
 	tst.l	%d0
@@ -80,8 +105,12 @@ timer_name:
 	.asciz	"timer.device"
 mark_name:
 	.asciz	"HiraHira.boot"
+graphics_name:
+	.asciz	"graphics.library"
 expansion_name:
 	.asciz	"expansion.library"
 dos_name:
 	.asciz	"dos.library"
 	.balign	4
+| No planes, colour 0 between the four seasons' papers (fubuki.rs, WASHI), the end.
+paper:	.word	0x0100,0x0200,0x0180,0x0EED,0xFFFF,0xFFFE

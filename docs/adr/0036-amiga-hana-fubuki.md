@@ -4,6 +4,8 @@
 
 Accepted on 20 December 2026, for the Amiga 1200. Supersedes the washi card of ADR 0033 and its plucked notes; the crunched executable, the honest estimate, the fades to the washi and the cascade of ADR 0033 stay. Extends ADR 0031. Amended on 22 December 2026: the season change shows the loader whenever it takes more than 3 s, so on the stock A1200 too ("The season change, amended"). Checked in Copperline on the stock A1200 and on the A1200 with 030, each with Kickstart 3.1 and with AROS; not on a real machine.
 
+Amended on 27 December 2026 by ADR 0044: the loader is in a small first part of the program and comes before everything else; the sounds are in `HiraHira.gme`, no longer in `HiraHira.snd`; the start's pictures are in the program, those of the season changes in `HiraHira.dat`.
+
 ## Context
 
 The washi card of ADR 0033 covered the wait for the first season, about 25 s from the floppies, with a branch and eleven blossoms on 3 planes, in silence but for a plucked note per blossom: the sound was on disk 2, and without it the game was silent. Since the executable is crunched, disk 1 has 122 KiB free. The player asked for a loading screen worthy of the AGA chipset, Hana-fubuki, a storm of the season's petals that paints an ensō as the work goes on, with music from the first second: a theme of its own while the game loads, handing over to the season's music.
