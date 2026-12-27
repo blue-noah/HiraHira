@@ -317,6 +317,21 @@ fn settings_dims_the_pond_behind_the_menu_and_back_brings_it_back() {
 }
 
 #[test]
+fn the_tables_that_open_by_themselves_dim_the_pond_too() {
+    // Given the pond that has come back after today's garden
+    let mut title = Title::new(Stage::WIDE);
+    // When the tables open in front of it
+    title.show_scores();
+    // Then it dims behind them, as when they are chosen, until they close
+    assert_eq!(title.take_events(), [TitleEvent::ScoresOpened]);
+    run(&mut title, 3.0);
+    assert!(!title.is_listening());
+    assert!(close(view(&title).veil, SETTINGS_VEIL) && view(&title).words < 0.01);
+    title.back();
+    assert!(title.is_listening());
+}
+
+#[test]
 fn the_scores_petal_dims_the_pond_behind_the_tables_and_back_brings_it_back() {
     // Given the pond, with the Scores petal chosen
     let mut title = Title::new(Stage::WIDE);

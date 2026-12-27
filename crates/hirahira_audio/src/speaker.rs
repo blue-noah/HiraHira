@@ -34,6 +34,7 @@ impl fmt::Display for Error {
 impl std::error::Error for Error {}
 
 enum Command {
+    Restart(Box<Synth>),
     Cue(Cue),
     Volume(f32),
     Ambience(bool),
@@ -43,6 +44,7 @@ enum Command {
 pub struct Speaker {
     _stream: cpal::Stream,
     commands: Sender<Command>,
+    sample_rate: u32,
 }
 
 impl fmt::Debug for Speaker {
@@ -66,7 +68,8 @@ impl Speaker {
         }
         let config = supported.config();
         let channels = usize::from(config.channels);
-        let mut synth = Synth::new(config.sample_rate, seed, season).at(place);
+        let sample_rate = config.sample_rate;
+        let mut synth = Synth::new(sample_rate, seed, season).at(place);
         let (commands, received): (Sender<Command>, Receiver<Command>) = channel();
         let stream = device
             .build_output_stream(
@@ -74,6 +77,7 @@ impl Speaker {
                 move |out: &mut [f32], _: &cpal::OutputCallbackInfo| {
                     for command in received.try_iter() {
                         match command {
+                            Command::Restart(new) => synth = *new,
                             Command::Cue(cue) => synth.cue(cue),
                             Command::Volume(volume) => synth.set_volume(volume),
                             Command::Ambience(on) => synth.set_ambience(on),
@@ -86,7 +90,14 @@ impl Speaker {
             )
             .map_err(Error::Backend)?;
         stream.play().map_err(Error::Backend)?;
-        Ok(Self { _stream: stream, commands })
+        Ok(Self { _stream: stream, commands, sample_rate })
+    }
+
+    /// Starts again in `place`, in season `season`, on the same output: a browser may keep a new one
+    /// silent until the next gesture of the player. The volume and the ambience have to be set again.
+    pub fn restart(&self, seed: u32, season: Sound, place: Place) {
+        let synth = Synth::new(self.sample_rate, seed, season).at(place);
+        let _ = self.commands.send(Command::Restart(Box::new(synth)));
     }
 
     /// Plays a cue.

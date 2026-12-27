@@ -15,7 +15,7 @@
 //!
 //! What the player does leaves a line too ([`event`]): `buttons held=<bits>`, `pause on=1`,
 //! `question open=1`, `sound on=0`, `service page=1`, `petal chosen=2`, `panel open=1`; and so does a
-//! rare blossom that is born, `rare born=1`.
+//! rare blossom that is born, `rare born=1`, and the volume the sound starts at, `volume level=4`.
 //!
 //! In the emulator the lines go to its console as they are made, at no cost in emulated time but
 //! the asking for the memory. With `LOG` on the command line they are kept in memory, [`LINES`] at

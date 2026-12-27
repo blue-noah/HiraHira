@@ -266,7 +266,7 @@ Ornamental kale · *Brassica oleracea* (Acephala Group) · December – February
 
 ## One garden, four machines
 
-The same rules everywhere, from the same Rust code: the same seed and the same moves give the same game, to the last blossom. Choose yours.
+The same rules everywhere, from the same Rust code: the small garden that grows, the rare blossoms, and today's garden, whose hundred pairs are the same on every machine. Choose yours.
 
 ![HiraHira in the browser, in spring: blossoms stacked in the field, a rare blossom with petals of many colours among them, the small garden growing at its foot, and a painted garden with cherry trees behind.](https://hirahira.keepcalm.fun/img/spring.webp)
 
@@ -352,7 +352,7 @@ Hira hira (ひらひら) is a Japanese word for the way light, thin things flutt
 
 ### Relaxing by design
 
-There is no game over. When the field fills up, a gust of wind sweeps it clean and a new season begins.
+There is no game over. When the field fills up, a gust of wind sweeps it clean, half of the small garden is lost, and the season goes on.
 
 ### Easy to learn, deep to master
 
@@ -404,7 +404,7 @@ Each blossom you clear is worth 10 points, multiplied by three bonuses that add 
 ### Tips
 
 - Keep groups of three waiting and finish them later, so one clear sets off the next.
-- Build chains from the bottom up and keep the third column low: new pairs enter there, and when it is blocked the season ends.
+- Build chains from the bottom up and keep the third column low: new pairs enter there, and when it is blocked the gust comes and half of the garden is lost.
 - Use the preview. Knowing the next two pairs is half the plan.
 - Start with fewer kinds of blossom and a slower pace, then add more as chains start to feel natural.
 
@@ -473,7 +473,7 @@ Any browser with WebGPU: recent versions of Chrome and Edge, Safari 26 or later 
 
 **Can I lose?**
 
-Not really. When the board fills to the top, the wind sweeps it clean and the next season begins. What you scored since the last sweep is final: if it is among the ten best for your number of blossoms, you type three initials first, as on the old arcade cabinets. The best one is always beside your score, as *HI*, and the Scores petal on the pond shows the tables.
+Not really. When the board fills to the top, the wind sweeps it clean, half of the small garden is lost and the season goes on. Only today's garden ends there, or after its hundred pairs. What you scored since the last sweep is final: if it is among the ten best for your number of blossoms, you type three initials first, as on the old arcade cabinets. The best one is always beside your score, as *HI*, and the Scores petal on the pond shows the tables.
 
 **Why do I hear no sound?**
 
@@ -481,7 +481,7 @@ Browsers only allow sound after you interact with the page: press any key or tap
 
 **Is there a version for the Amiga?**
 
-Yes: HiraHira for the Amiga 1200 with the AGA chipset, on two floppy disks, free to download or to play in an emulator at [amiga.hirahira.keepcalm.fun](https://amiga.hirahira.keepcalm.fun/). Same garden, same rules, 640×512 interlaced.
+Yes: HiraHira for the Amiga 1200 with the AGA chipset, on two floppy disks, free to download or to play in an emulator at [amiga.hirahira.keepcalm.fun](https://amiga.hirahira.keepcalm.fun/). Same garden, same rules, today's garden included, 640×512 interlaced.
 
 **And for the MSX?**
 
@@ -493,7 +493,7 @@ It is a Japanese mimetic word for something light and thin fluttering in the air
 
 ## Statistics
 
-To learn how long games last, which machines play them and which browsers cannot, the browser game sends one small anonymous note when its page opens, and one when a game ends or you leave the page. They have no cookie and no identifier: neither two games of yours nor the two notes can be linked, and nothing is stored in your browser for it.
+To learn how long games last, which machines play them and which browsers cannot, the browser game sends one small anonymous note when its page opens, and one when a game ends or you leave the page. They have no cookie and no identifier: they carry nothing that links two games of yours, or one note to the other, and nothing is stored in your browser for it.
 
 ### What the note of a game says
 

@@ -209,16 +209,19 @@
     }
     @layer layout {
       body { background: var(--ground); }
-      .plate { min-height: 100svh; padding: 0; position: relative; overflow: clip; display: grid; align-content: end; }
-      .plate > img { position: absolute; right: -9vw; top: 50%; translate: 0 -50%; width: min(66vw, 118svh); max-width: none; view-transition-name: bloom; }
-      .plate > .kanji { position: absolute; left: max(20px, 3vw); top: 5rem; writing-mode: vertical-rl; font: clamp(1.6rem, 3vw, 2.6rem)/1.1 var(--face); letter-spacing: 0.1em; }
-      .plate .words { position: relative; padding: 9rem 0 2.6rem max(20px, 3vw); width: min(40rem, 56vw); }
-      .plate h1 { font-size: clamp(3rem, 8.4vw, 8rem); line-height: 0.92; letter-spacing: -0.045em; margin: 0 0 0.25em -0.04em; white-space: nowrap; }
+      .plate { min-height: 100svh; padding: 0; position: relative; overflow: clip; display: grid; grid-template-columns: auto minmax(0, 1fr); align-content: end; }
+      .plate > img { position: absolute; right: -10vw; top: 50%; translate: 0 -50%; width: min(62vw, 118svh); max-width: none; view-transition-name: bloom; }
+      /* The Japanese name stands beside the words, in a column of its own. */
+      .plate > .kanji { position: relative; margin: 6.4rem 0 0 max(20px, 3vw); writing-mode: vertical-rl; font: clamp(1.6rem, 3vw, 2.6rem)/1.1 var(--face); letter-spacing: 0.1em; }
+      .plate .words { position: relative; padding: 6rem 0 2.6rem clamp(1rem, 1.8vw, 2rem); width: min(37rem, 44vw - 2.9rem); }
+      .plate h1 { font-size: clamp(3rem, 6.6vw, 7rem); line-height: 0.92; letter-spacing: -0.045em; margin: 0 0 0.25em -0.04em; white-space: nowrap; }
       .plate .en { font: 1.4rem/1.25 var(--face); }
       .plate p { margin-bottom: 0.9em; }
       .when { list-style: none; margin: 0 0 1.6rem; padding: 0; display: grid; grid-template-columns: repeat(12, 1fr); font: 0.95rem/1 var(--face); position: relative; padding-bottom: 12px;
         & li { border-top: 1px solid; padding-top: 0.5rem; }
-        &::after { content: ""; position: absolute; bottom: 0; height: 6px; background: currentColor; left: calc(var(--from) / 12 * 100%); width: calc(var(--long) / 12 * 100%); } }
+        /* The months in bloom, and those over the end of the year, which starts again from March. */
+        &::before, &::after { content: ""; position: absolute; bottom: 0; height: 6px; background: currentColor; left: calc(var(--from) / 12 * 100%); width: calc(var(--long) / 12 * 100%); }
+        &::before { left: 0; width: calc(var(--over) / 12 * 100%); } }
       .near { display: grid; grid-template-columns: 1fr 1fr; background: var(--plum); color: var(--light);
         & a { display: flex; align-items: center; gap: 1rem; padding: 1rem max(20px, 3vw); text-decoration: none; font: clamp(1.2rem, 2.6vw, 2rem)/1.1 var(--face); min-height: 6rem; }
         & a:last-child { justify-content: end; text-align: right; }
@@ -226,8 +229,10 @@
         & :focus-visible { outline-offset: -6px; }
         & img { width: 4.6rem; } & small { display: block; font: 0.94rem/1.4 var(--sans); } }
       @media (max-width: 760px) {
+        .plate { grid-template-columns: minmax(0, 1fr); }
+        .plate > .kanji { position: absolute; left: 20px; top: 5rem; margin: 0; }
         .plate > img { position: relative; right: auto; top: auto; translate: 0; justify-self: end; width: 104vw; margin: 4rem -22vw -3rem 0; }
-        .plate .words { padding-top: 0; padding-right: 20px; width: auto; }
+        .plate .words { padding: 0 20px 2.6rem; width: auto; }
         .near img { display: none; }
       }
       @media print { header.top, footer, .near, .button { display: none !important; } .plate { min-height: 0; } .plate > img { width: 70mm; right: 0; } }
@@ -265,7 +270,7 @@
       <h1>Sarusuberi</h1>
       <p class="en">Crape myrtle · <i>Lagerstroemia indica</i></p>
       <p>In bloom: July – September.</p>
-      <ol class="when" aria-hidden="true" style="--from: 4; --long: 3"><li>M</li><li>A</li><li>M</li><li>J</li><li>J</li><li>A</li><li>S</li><li>O</li><li>N</li><li>D</li><li>J</li><li>F</li></ol>
+      <ol class="when" aria-hidden="true" style="--from: 4; --long: 3; --over: 0"><li>M</li><li>A</li><li>M</li><li>J</li><li>J</li><li>A</li><li>S</li><li>O</li><li>N</li><li>D</li><li>J</li><li>F</li></ol>
       <p>Its kanji mean “a hundred days of red”, for its very long bloom of frilly, crinkled flowers. The Japanese name means “monkey slips”: the bark is so smooth that even a monkey would slip off it.</p>
       <p>In the game it is the crimson flower of summer, in play from three kinds of blossom up.</p>
       <p><a class="button" href="/play">Play HiraHira</a></p>

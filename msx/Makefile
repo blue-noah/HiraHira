@@ -138,14 +138,14 @@ game-check: game
 	@$(SILENT) GAME=reference $(OPENMSX) -machine $(MACHINE) -carta $(GAME).rom -romtype ASCII16 -script tools/game.tcl & \
 	$(SILENT) GAME=garden $(OPENMSX) -machine $(MACHINE) -carta $(GAME).rom -romtype ASCII16 -script tools/game.tcl & \
 	$(SILENT) GAME=keys $(OPENMSX) -machine $(MACHINE) -carta $(GAME).rom -romtype ASCII16 -script tools/game.tcl & \
-	for run in menu today; do $(SILENT) GAME=$$run $(OPENMSX) -machine $(MACHINE) -carta $(GAME).rom -romtype ASCII16 -script tools/game.tcl & done; wait
-	@cat $(BUILD)/game-reference.txt $(BUILD)/game-garden.txt $(BUILD)/game-keys.txt $(BUILD)/game-menu.txt $(BUILD)/game-today.txt
+	for run in menu today back; do $(SILENT) GAME=$$run $(OPENMSX) -machine $(MACHINE) -carta $(GAME).rom -romtype ASCII16 -script tools/game.tcl & done; wait
+	@cat $(BUILD)/game-reference.txt $(BUILD)/game-garden.txt $(BUILD)/game-keys.txt $(BUILD)/game-menu.txt $(BUILD)/game-today.txt $(BUILD)/game-back.txt
 	@grep -q "^$(REFERENCE)$$" $(BUILD)/game-reference.txt
 	@grep -q "^$(GARDEN)$$" $(BUILD)/game-garden.txt
 	@for run in reference garden keys; do for line in "cells wrong on the screen: 0; VRAM accesses too fast: 0" \
 		"sprites changed inside the picture: 0" "lists of sprites without their end: 0"; do grep -qx "$$line" $(BUILD)/game-$$run.txt || \
 		{ echo "game-$$run.txt has not: $$line" >&2; exit 1; }; done; done
-	@for run in menu today; do grep -q "^$$run on .*: 0 steps wrong; VRAM accesses too fast: 0$$" $(BUILD)/game-$$run.txt || exit 1; done
+	@for run in menu today back; do grep -q "^$$run on .*: 0 steps wrong; VRAM accesses too fast: 0$$" $(BUILD)/game-$$run.txt || exit 1; done
 	@grep -qx "$(TODAY)" $(BUILD)/game-today.txt
 
 keys-check: game

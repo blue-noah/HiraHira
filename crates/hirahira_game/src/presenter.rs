@@ -75,6 +75,12 @@ const HALF_HEIGHT: f32 = 0.35;
 /// In how many ticks the stem between two equal neighbouring blossoms grows.
 const STEM_TICKS: f32 = 21.0;
 
+/// The turn of the plant at `x` in the breeze, in radians: ten sways a minute, a whole number, because
+/// the time starts again every minute.
+fn plant_sway(time: f32, x: f32) -> f32 {
+    0.08 * (core::f32::consts::TAU * time / 6.0 + x).sin()
+}
+
 /// How far from the falling pair a resting blossom feels it pass, in cells.
 const PASSING_REACH: f32 = 2.2;
 /// How much a blossom leans away from the pair beside it, in radians.
@@ -312,7 +318,7 @@ impl Presenter {
             let x = f32::from(slot) + 0.5;
             let bloom = Bloom { open: grown, ..Bloom::OPEN };
             *plant = Some(Sprite {
-                rotation: 0.08 * (time + x).sin(),
+                rotation: plant_sway(time, x),
                 opacity: between((0.45, 1.0), grown),
                 bloom,
                 ..Sprite::new(Image::Blossom(kind), x, PLANT_ROW).scaled(between(PLANT_SCALE, grown))

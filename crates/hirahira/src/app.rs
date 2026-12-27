@@ -362,9 +362,12 @@ impl App {
 
     /// The menu has closed: a new game starts if the choices changed the rules or the arena,
     /// otherwise the previous one resumes. In front of the title screen the closing menu starts
-    /// the game: the pond fades into the garden first.
+    /// the game: the pond fades into the garden first. Today's garden has rules of its own (ADR 0040),
+    /// so it goes on: the choices are for the endless game that comes after it.
     fn leave_menu(&mut self, exit: Exit) {
-        self.new_game_if(exit);
+        if self.title.is_shown() || !self.session.is_today() {
+            self.new_game_if(exit);
+        }
         if self.title.is_shown() {
             self.title.leave();
             self.keyboard.release_all();
@@ -427,8 +430,10 @@ impl App {
         self.start_endless();
         self.title = pond(self.title.stage());
         self.set_paused(true);
-        self.speaker = None;
-        self.start_audio();
+        if let Some(speaker) = &self.speaker {
+            speaker.restart(self.seed, self.session.season().set().sound, Place::Pond);
+        }
+        self.apply_audio();
     }
 
     /// Q: the game pauses and the question is asked, in front of the game or of the menu.
@@ -686,7 +691,12 @@ impl App {
         // The pond has faded into the garden: the game starts.
         if self.title.advance(elapsed) {
             telemetry::mark("play", &[]);
-            self.set_paused(false);
+            if self.question.is_open() {
+                // Q was pressed while the pond faded: the game starts if the answer is no.
+                self.paused_before_question = false;
+            } else {
+                self.set_paused(false);
+            }
         }
         self.pause_sign.advance(elapsed, self.resume());
         // What happened on the pond sounds, like the events of the game.
@@ -740,6 +750,7 @@ impl App {
             // A garden that does not enter the table of the day shows it all the same.
             if self.session.is_over() && !self.scores.is_open() {
                 self.back_to_pond();
+                self.title.show_scores();
                 self.scores.browse(HighScores::TODAY);
             }
         }
