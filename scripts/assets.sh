@@ -5,8 +5,7 @@
 #   assets.sh masters   draws the Amiga flower masters in assets/art/amiga/masters (outside the
 #                       repository, about 1.3 GB) and writes their fingerprint in
 #                       assets/art/amiga/masters.sha256; needs the GPU
-#   assets.sh build     from the masters and the paintings, the Amiga assets in assets/build/amiga and
-#                       the desktop backgrounds in assets/build
+#   assets.sh build     from the masters and the paintings, the Amiga assets in assets/build/amiga
 #   assets.sh check     redoes everything in a temporary folder and says which generated files no
 #                       longer match rigs, paintings and code; exits with 1 if something changed
 #
@@ -29,12 +28,10 @@ draw() {
   cargo run --release -q -p hirahira_render --example amiga -- $1 >/dev/null
 }
 
-# The assets from art folder $1 into folders $2 (Amiga) and $3 (desktop).
+# The Amiga assets from art folder $1 into folder $2.
 export_assets() {
   print "writing the Amiga assets in $2"
   cargo run --release -q -p hirahira_assets -- amiga $1 $2
-  print "writing the desktop backgrounds in $3"
-  cargo run --release -q -p hirahira_assets -- $1 $3
 }
 
 case ${1:-} in
@@ -51,7 +48,7 @@ case ${1:-} in
     if ! fingerprint $art | cmp -s - $art/masters.sha256; then
       print -u2 "warning: the masters in $art/masters do not match the fingerprint $art/masters.sha256"
     fi
-    export_assets assets/art assets/build/amiga assets/build
+    export_assets assets/art assets/build/amiga
     ;;
   check)
     tmp=$(mktemp -d "${TMPDIR:-/tmp}/hirahira-assets.XXXXXX")
@@ -61,10 +58,10 @@ case ${1:-} in
     ln -s $root/assets/art/backgrounds $tmp/art/backgrounds
     ln -s $root/assets/art/concept $tmp/art/concept
     draw $tmp/art/amiga
-    export_assets $tmp/art $tmp/build/amiga $tmp/build
+    export_assets $tmp/art $tmp/build/amiga
     changed=()
     fingerprint $tmp/art/amiga | cmp -s - $art/masters.sha256 || changed+=($art/masters.sha256)
-    for file in $tmp/build/amiga/**/*(.N) $tmp/build/*.qoi(N); do
+    for file in $tmp/build/amiga/**/*(.N); do
       kept=assets/build/${file#$tmp/build/}
       cmp -s $file $kept || changed+=($kept)
     done

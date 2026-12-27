@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted. Partly superseded by ADR 0010: since step 5 of the plan `vector-animations.md`, flowers, ghosts, stems, frost, sparkles and flying petals are vector graphics, and the sprite atlas no longer exists. This decision still holds for the backgrounds on macOS; in the browser the backgrounds are WebP files downloaded separately (ADR 0017).
+Accepted. Superseded by ADR 0050 for the backgrounds of the Mac and the phones, which are WebP files too: QOI is no longer used. Partly superseded by ADR 0010: since step 5 of the plan `vector-animations.md`, flowers, ghosts, stems, frost, sparkles and flying petals are vector graphics, and the sprite atlas no longer exists. This decision still holds for the backgrounds on macOS; in the browser the backgrounds are WebP files downloaded separately (ADR 0017).
 
 ## Context
 

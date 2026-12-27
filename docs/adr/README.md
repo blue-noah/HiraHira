@@ -51,3 +51,4 @@
 | [0047](0047-site-year.md) | The website is a year: 24 flowers at their dates, a page for each, Markdown for agents, 50 KB |
 | [0048](0048-msx-scores-in-the-cartridges-flash.md) | The MSX's scores and settings stay in the cartridge's own flash |
 | [0049](0049-mac-app.md) | A Mac app without a Developer ID: one script, not published |
+| [0050](0050-webp-inside-the-program.md) | The backgrounds inside the program are WebP at quality 95, decoded in Rust |

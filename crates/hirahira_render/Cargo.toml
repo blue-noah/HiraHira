@@ -25,7 +25,11 @@ wasm-bindgen = "0.2.130"
 wgpu = { version = "31.0.1", default-features = false, features = ["vulkan", "wgsl", "std"] }
 
 [dev-dependencies]
-image = { version = "0.25.10", default-features = false, features = ["qoi", "png"] }
+image = { version = "0.25.10", default-features = false, features = ["png"] }
+
+# The browser decodes its backgrounds by itself; the others include them in the program (ADR 0050).
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+image-webp = "0.2.5"
 
 [lints]
 workspace = true

@@ -1,4 +1,4 @@
-//! The backgrounds bundled in the program, for macOS (ADR 0007 and 0017): the adapter of the
+//! The backgrounds bundled in the program, for macOS (ADR 0017 and 0050): the adapter of the
 //! [`Gallery`] port that downloads nothing. In the browser this module is absent, and the paintings
 //! add no weight to the wasm.
 
@@ -8,9 +8,9 @@ use hirahira_garden::Season;
 
 use crate::gpu::Error;
 use crate::painting::{Gallery, Painting};
-use crate::qoi;
+use crate::webp;
 
-/// Every QOI of `assets/build`, from the file name, without extension, to its bytes: the table is
+/// Every WebP of `assets/build`, from the file name, without extension, to its bytes: the table is
 /// written by `build.rs`, and a new painting gets into it by itself.
 const PAINTINGS: &[(&str, &[u8])] = include!(concat!(env!("OUT_DIR"), "/paintings.rs"));
 
@@ -19,7 +19,7 @@ const PAINTINGS: &[(&str, &[u8])] = include!(concat!(env!("OUT_DIR"), "/painting
 pub struct Bundled;
 
 impl Bundled {
-    /// The bytes of the QOI named `file`, if it is in the program.
+    /// The bytes of the WebP named `file`, if it is in the program.
     fn find(file: &str) -> Option<&'static [u8]> {
         PAINTINGS.iter().find(|(name, _)| *name == file).map(|(_, bytes)| *bytes)
     }
@@ -32,7 +32,7 @@ impl Gallery for Bundled {
         let file = season.set().backdrop.file;
         let decoded = Self::find(file)
             .ok_or(Error::Missing(file))
-            .and_then(|bytes| qoi::decode(bytes).map(Painting::Pixels).map_err(Error::Asset));
+            .and_then(|bytes| webp::decode(bytes).map(Painting::Pixels).map_err(Error::Asset));
         ready(decoded)
     }
 }
@@ -47,7 +47,7 @@ mod tests {
         let web = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/build/web");
         for season in Season::all() {
             let file = season.set().backdrop.file;
-            assert!(Bundled::find(file).is_some(), "{file}.qoi is in the program");
+            assert!(Bundled::find(file).is_some(), "{file}.webp is in the program");
             assert!(web.join(format!("{file}.webp")).is_file(), "{file}.webp is downloaded in the browser");
         }
         assert_eq!(Bundled::find("atlantis"), None);

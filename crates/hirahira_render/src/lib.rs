@@ -1,6 +1,6 @@
 //! HiraHira's drawing with wgpu: an adapter that turns a [`Scene`] into pixels (ADR 0002).
 //!
-//! The pure part (layout, quads, digits, QOI, image rigs, ghosts, tessellator, brush strokes,
+//! The pure part (layout, quads, digits, image rigs, ghosts, tessellator, brush strokes,
 //! scroll and tablet, menu, the tables of the high scores, text letters, the pond of the title screen, arrival order and backdrop
 //! fading) is tested; the part
 //! that talks to the GPU lives in [`gpu`] and is checked by playing and with the `snapshot`
@@ -31,13 +31,13 @@ mod menu;
 mod mount;
 mod painting;
 mod pond;
-#[cfg(not(target_arch = "wasm32"))]
-mod qoi;
 mod rig;
 mod scores;
 mod tessellate;
 mod text;
 mod weather;
+#[cfg(not(target_arch = "wasm32"))]
+mod webp;
 
 pub use backdrop::{Backdrops, Layer, tone};
 pub use block_on::block_on;

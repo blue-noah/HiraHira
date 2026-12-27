@@ -28,7 +28,7 @@ The painting is cropped to fill the window:
 
 That strip must therefore hold up on its own as a place: path, low walls, sea, sky.
 
-The painting reaches the game at 1280 × 720, in QOI on macOS and in WebP in the browser (ADR 0007 and 0017). Details smaller than a few pixels at that size are lost: this is another reason fine details are not needed.
+The painting reaches the game at 1280 × 720, in WebP (ADR 0017 and 0050). Details smaller than a few pixels at that size are lost: this is another reason fine details are not needed.
 
 ## 2. The place: two settings
 

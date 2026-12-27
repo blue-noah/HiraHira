@@ -20,11 +20,11 @@ use crate::layout::Layout;
 use crate::mount::Ornament;
 use crate::painting::{Image, Painting};
 use crate::pond::Figure;
-#[cfg(not(target_arch = "wasm32"))]
-use crate::qoi;
 use crate::rig::{Form, Rigs};
 use crate::tessellate::{Library, Vertex};
 use crate::text::{GlyphVertex, Letters};
+#[cfg(not(target_arch = "wasm32"))]
+use crate::webp;
 
 /// The sprites, petals, ornaments, letters and figures of the pond the buffer of the instances
 /// holds at the start, all together; it grows if needed.
@@ -42,7 +42,7 @@ pub enum Error {
     Device(wgpu::RequestDeviceError),
     /// A bundled asset is damaged.
     #[cfg(not(target_arch = "wasm32"))]
-    Asset(qoi::Error),
+    Asset(webp::Error),
     /// The catalogue names a painting the program does not have.
     #[cfg(not(target_arch = "wasm32"))]
     Missing(&'static str),

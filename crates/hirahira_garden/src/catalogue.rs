@@ -87,7 +87,7 @@ pub struct Flower {
 
 /// The painted background of a season (ADR 0017, ADR 0022): the file name, without extension,
 /// and the average colour of the painting, which shows while the painting arrives. On macOS the
-/// file is a QOI in `assets/build`, included in the program; in the browser a WebP in
+/// file is a WebP in `assets/build`, included in the program; in the browser a smaller one in
 /// `assets/build/web`, downloaded separately.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Backdrop {
