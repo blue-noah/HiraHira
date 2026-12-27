@@ -39,10 +39,12 @@ fi
 # The site: the landing page (index.html), the game (play.html) and the images.
 cp -R $root/web/site/. $out/
 cp $root/web/_headers $root/web/_redirects $out/
-# The menu letters come from EB Garamond: its licence travels with the game (ADR 0021).
+# The menu letters come from EB Garamond: its licence travels with the game (ADR 0021), and those of
+# the pages' fonts with the pages (ADR 0051).
 mkdir -p $out/licenses
 cp $root/assets/fonts/OFL.txt $out/licenses/EBGaramond-OFL.txt
-cp $root/assets/fonts/ShipporiAntique-OFL.txt $out/licenses/
+cp $root/assets/fonts/{ShipporiAntique,Newsreader,HankenGrotesk}-OFL.txt $out/licenses/
+cp $root/assets/fonts/OFL-ShipporiMincho.txt $out/licenses/ShipporiMincho-OFL.txt
 # JS and wasm go together: they end up in a folder named after the build's fingerprint, which the
 # browser can cache forever. Only the pages, which name them, are revalidated on every visit.
 version=$(cat $out/hirahira.js $wasm | shasum -a 256 | cut -c1-12)

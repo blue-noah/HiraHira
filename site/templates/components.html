@@ -38,37 +38,60 @@
 {{ text[0] | upper }}{{ text[1:] | safe }}
 {%- endcomponent capital %}
 
-{# A blossom of the year: a button with its picture, standing in the month it blooms, which opens its card as a native popover, and the line of its months. #}
-{% component blossom(flower: map, about: map, line: integer, colour: string, season: integer) -%}
+{# The bar of a flower's months, or two when they run over the new year. `blooms` counts months from January. #}
+{% component bar(blooms: array) -%}
+{% if blooms[0] < blooms[1] %}<i style="--a: {{ blooms[0] }}; --b: {{ blooms[1] }}"></i>{% else %}<i style="--a: {{ blooms[0] }}; --b: 12"></i><i style="--a: 0; --b: {{ blooms[1] }}"></i>{% endif %}
+{%- endcomponent bar %}
+
+{# A row of the calendar: a button with the flower's picture, name and months, which opens its card as a native popover. #}
+{% component blossom(flower: map, about: map) -%}
 {% set id = "blossom-" ~ flower.slug -%}
 {% set picture %}{{ <address path={"img/flowers/" ~ flower.slug ~ ".svg"}/> }}{% endset -%}
-{% set from = (about.blooms[0] + 10) % 12 -%}
-{% set long = (about.blooms[1] - about.blooms[0] + 12) % 12 -%}
-<li>
-            <button type="button" class="blossom" popovertarget="{{ id }}" style="--at: {{ about.at }}; --row: {{ about.row }}">
+<li data-from="{{ about.blooms[0] }}" data-to="{{ about.blooms[1] }}">
+            <button type="button" class="row" popovertarget="{{ id }}">
               <img src="{{ picture }}" width="240" height="240" loading="lazy" alt="">
-              <span class="name">{{ flower.name }} <span lang="ja">{{ about.kanji }}</span></span>
+              <span><b>{{ flower.name }}</b> <em>{{ flower.common | safe }} <span>{{ about.months }}</span></em></span>
+              <span class="bar" aria-hidden="true">{{ <bar blooms={about.blooms}/> }}</span>
             </button>
-            <article id="{{ id }}" class="blossom-card" popover aria-labelledby="{{ id }}-name">
+            <article id="{{ id }}" class="card" popover aria-labelledby="{{ id }}-name">
               <img src="{{ picture }}" width="240" height="240" loading="lazy" alt="{{ about.picture }}">
-              <h3 id="{{ id }}-name">{{ <capital text={flower.name}/> }} <span class="kanji" lang="ja">{{ about.kanji }}</span></h3>
-              <p class="en">{{ <capital text={flower.common}/> }} · {{ <species flower={flower}/> }} · <span class="bloom">{{ about.months }}</span></p>
+              <div>
+              <p class="ja" lang="ja">{{ about.kanji }}</p>
+              <h4 id="{{ id }}-name">{{ <capital text={flower.name}/> }}</h4>
+              <p class="lat">{{ <capital text={flower.common}/> }} · {{ <species flower={flower}/> }} · <span class="bloom">{{ about.months }}</span></p>
               <p>{{ about.about | safe }}</p>
-              <p class="more"><a href="/flowers/{{ flower.slug }}">The page of {{ flower.name }}</a></p>
-              <button type="button" class="close" popovertarget="{{ id }}" popovertargetaction="hide" aria-label="Close {{ flower.name }}">×</button>
+              <p class="do"><a href="/flowers/{{ flower.slug }}">The page of {{ flower.name }}</a></p>
+              <button type="button" class="close" popovertarget="{{ id }}" popovertargetaction="hide">Close</button>
+              </div>
             </article>
-            <span class="bloom-line" aria-hidden="true" style="--from: {{ from - 3 * season }}; --long: {% if from + long > 12 %}{{ 12 - from }}{% else %}{{ long }}{% endif %}; --line: {{ line }}; --c: var(--{{ colour }})"></span>
           </li>
 {%- endcomponent blossom %}
 
+{# The outline of a petal as the game has it: its curve, the points it passes through and the handles that pull at it. `drawing` is a flower's, from game.json. #}
+{% component outline(drawing: map, dot: float) -%}
+<g class="hands"><path class="arm" d="{{ drawing.arms }}"/><path class="line" fill="none" d="{{ drawing.path }}"/>{% for at in drawing.handles %}<circle class="ctl" cx="{{ at[0] }}" cy="{{ at[1] }}" r="{{ dot }}"/>{% endfor %}{% for at in drawing.knots %}<circle class="pt" cx="{{ at[0] }}" cy="{{ at[1] }}" r="{{ dot }}"/>{% endfor %}</g>
+{%- endcomponent outline %}
+
+{# A picture of the garden at the size of the window: AVIF for the browsers that read it, WebP for the others. #}
+{% component garden(season: string, alt: string, sizes: string, eager: bool) -%}
+{% set small %}{{ <address path={"img/garden-" ~ season ~ "-800.avif"}/> }}{% endset -%}
+{% set middle %}{{ <address path={"img/garden-" ~ season ~ "-1280.avif"}/> }}{% endset -%}
+{% set wide %}{{ <address path={"img/garden-" ~ season ~ "-1760.avif"}/> }}{% endset -%}
+{% set large %}{{ <address path={"img/garden-" ~ season ~ "-2560.avif"}/> }}{% endset -%}
+<picture><source type="image/avif" srcset="{{ small }} 800w, {{ middle }} 1280w, {{ wide }} 1760w, {{ large }} 2560w" sizes="{{ sizes }}"><img src="{{ <address path={"img/" ~ season ~ ".webp"}/> }}" width="2560" height="1440" alt="{{ alt }}" {% if eager %}fetchpriority="high"{% else %}loading="lazy"{% endif %}></picture>
+{%- endcomponent garden %}
+
 {# The stylesheets of a page, from styles/, inline in its <style>, with the addresses of the fonts. #}
 {% component styles(names: array) -%}
-{% set path = "fonts/eb-garamond-latin.woff2" -%}
-{% set font = "/" ~ path ~ "?v=" ~ load_data(path="data/fingerprints.json")[path] -%}
 {% set prints = load_data(path="data/fingerprints.json") -%}
-{% set own = "fonts/shippori-antique-" -%}
-{% set latin = "/" ~ own ~ "latin.woff2?v=" ~ prints[own ~ "latin.woff2"] -%}
-{% set japanese = "/" ~ own ~ "japanese.woff2?v=" ~ prints[own ~ "japanese.woff2"] -%}
-{% for name in names %}{{ load_data(path="styles/" ~ name ~ ".css", format="plain") | trim_end | replace(from="FONT", to=font) | replace(from="LATIN", to=latin) | replace(from="JAPANESE", to=japanese) | indent(width=4, first=true) | safe }}{% if not loop.last %}
+{% set font = "/fonts/eb-garamond-latin.woff2?v=" ~ prints["fonts/eb-garamond-latin.woff2"] -%}
+{% set latin = "/fonts/shippori-antique-latin.woff2?v=" ~ prints["fonts/shippori-antique-latin.woff2"] -%}
+{% set text = "/fonts/newsreader-text.woff2?v=" ~ prints["fonts/newsreader-text.woff2"] -%}
+{% set italic = "/fonts/newsreader-italic.woff2?v=" ~ prints["fonts/newsreader-italic.woff2"] -%}
+{% set display = "/fonts/newsreader-display.woff2?v=" ~ prints["fonts/newsreader-display.woff2"] -%}
+{% set label = "/fonts/hanken-grotesk.woff2?v=" ~ prints["fonts/hanken-grotesk.woff2"] -%}
+{% set mincho = "/fonts/shippori-mincho.woff2?v=" ~ prints["fonts/shippori-mincho.woff2"] -%}
+{% set range = "U+0020-007E, U+00A0, U+00A9, U+00B7, U+00D7, U+00E9, U+014C-014D, U+016A-016B, U+2013-2014, U+2018-2019, U+201C-201D, U+2026, U+2212" -%}
+{% for name in names %}{{ load_data(path="styles/" ~ name ~ ".css", format="plain") | trim_end | replace(from="FONT", to=font) | replace(from="LATIN", to=latin) | replace(from="NEWSREADER-TEXT", to=text) | replace(from="NEWSREADER-ITALIC", to=italic) | replace(from="NEWSREADER-DISPLAY", to=display) | replace(from="HANKEN-GROTESK", to=label) | replace(from="SHIPPORI-MINCHO", to=mincho) | replace(from="RANGE", to=range) | indent(width=4, first=true) | safe }}{% if not loop.last %}
 {% endif %}{% endfor %}
 {%- endcomponent styles %}

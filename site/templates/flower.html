@@ -9,6 +9,7 @@
 {% for one in all %}{% if one.slug == page.slug %}{% set_global place = loop.index0 %}{% endif %}{% endfor -%}
 {% set per_season = game.seasons[0].flowers | length -%}
 {% set flower = all[place] -%}
+{% set drawing = flower.drawing -%}
 {% set season = game.seasons[place // per_season] -%}
 {% set order = place % per_season -%}
 {% set before = all[(place + all | length - 1) % (all | length)] -%}
@@ -26,19 +27,13 @@
   <link rel="canonical" href="{{ url }}">
   <link rel="alternate" type="text/markdown" href="/flowers/{{ page.slug }}.md" title="This page in Markdown">
   <meta name="robots" content="index, follow, max-image-preview:large">
-  <meta name="theme-color" content="{{ words.grounds[season.slug] }}">
-  <link rel="icon" href="/favicon.ico" sizes="32x32">
-  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
-  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
-  <link rel="manifest" href="/site.webmanifest">
-{% include "view-transition.html" %}
+{% include "head.html" %}
   <meta property="og:type" content="article">
   <meta property="og:site_name" content="HiraHira">
   <meta property="og:title" content="{{ name }} {{ about.kanji }}, {{ flower.common | safe }}">
   <meta property="og:description" content="{{ description }}">
   <meta property="og:url" content="{{ url }}">
   <meta property="og:image" content="https://hirahira.keepcalm.fun{{ <address path="img/og-image.jpg"/> }}">
-  <link rel="preload" as="font" href="{{ <address path="fonts/shippori-antique-latin.woff2"/> }}" type="font/woff2" crossorigin>
   <script type="application/ld+json">
   {
     "@context": "https://schema.org",
@@ -68,26 +63,36 @@
   }
   </script>
   <style>
-{{ <styles names={["year/tokens", "year/site", "year/flower"]}/> }}
+{{ <styles names={["atlas/tokens", "atlas/site", "atlas/flower"]}/> }}
   </style>
 </head>
-<body class="{{ season.slug }}">
+<body>
 
 {% include "header.html" %}
 
 <main id="main" tabindex="-1">
   <section class="plate">
     <img src="{{ <address path={"img/flowers/" ~ page.slug ~ ".svg"}/> }}" width="900" height="900" fetchpriority="high" alt="{{ about.picture }}">
-    <p class="kanji" lang="ja">{{ about.kanji }}</p>
     <div class="words">
+      <p class="no"><a href="/#year">{{ season.name }}</a>, the {{ game.families[order] }} flower</p>
       <h1>{{ name }}</h1>
-      <p class="en">{{ <capital text={flower.common}/> }} · {{ <species flower={flower}/> }}</p>
-      <p>In bloom: {{ about.months }}.</p>
-      {% set from = (about.blooms[0] + 10) % 12 %}{% set long = (about.blooms[1] - about.blooms[0] + 12) % 12 -%}
-      <ol class="when" aria-hidden="true" style="--from: {{ from }}; --long: {% if from + long > 12 %}{{ 12 - from }}{% else %}{{ long }}{% endif %}; --over: {% if from + long > 12 %}{{ from + long - 12 }}{% else %}0{% endif %}">{% for month in words.months %}<li>{{ month[0] }}</li>{% endfor %}</ol>
+      <p class="kanji" lang="ja">{{ about.kanji }}</p>
+      <p class="lat">{{ <capital text={flower.common}/> }} · {{ <species flower={flower}/> }}</p>
       <p>{{ about.about | safe }}</p>
-      <p>In the game it is the {{ game.families[order] }} flower of {{ season.name | lower }}{% if order < game.rules.fewest_blossoms %}, always in play{% else %}, in play from {{ <number n={order + 1}/> }} kinds of blossom up{% endif %}.</p>
-      <p><a class="button" href="/play">Play HiraHira</a></p>
+      <p>In season in Japan: {{ about.months }}.</p>
+      <ol class="when" aria-hidden="true">{% for month in words.months %}<li>{{ month[0] }}</li>{% endfor %}{{ <bar blooms={about.blooms}/> }}</ol>
+      <p class="do"><a class="button" href="/play">Play HiraHira</a></p>
+    </div>
+  </section>
+  <section class="made">
+    <svg class="outline" viewBox="{{ drawing.frame[0] }} {{ drawing.frame[1] }} {{ drawing.frame[2] }} {{ drawing.frame[3] }}" role="img" aria-label="The outline that {{ flower.name }} uses most, with the points it passes through and the handles that shape it.">{{ <outline drawing={drawing} dot={1.6}/> }}</svg>
+    <div>
+      <h2>As the game draws it</h2>
+      <p>In the browser {{ flower.name }} is {{ <number n={drawing.pieces}/> }} pieces cut from {% if drawing.outlines == 1 %}a single outline{% else %}{{ <number n={drawing.outlines}/> }} outlines{% endif %}, {{ <number n={drawing.curves}/> }} Bézier curves in all. This is the outline it uses most, {{ <number n={drawing.used}/> }} times: the curve passes through the filled points, and the open ones pull at it.</p>
+      <p>The petals go through three colours, from the base to the tip, in the light of {{ season.name | lower }}.</p>
+      <ul class="swatches">{% for colour in drawing.colours %}<li><i style="background: {{ colour }}"></i>{{ colour }}</li>{% endfor %}</ul>
+      <p>It is the {{ game.families[order] }} flower of {{ season.name | lower }}{% if order < game.rules.fewest_blossoms %}, always in play{% else %}, in play from {{ <number n={order + 1}/> }} kinds of blossom up{% endif %}.</p>
+      <p><a href="/#petal">How a petal is painted</a></p>
     </div>
   </section>
   <nav class="near" aria-label="Other flowers">

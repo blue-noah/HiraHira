@@ -1,20 +1,50 @@
-# **HiraHira** ひらひら A calm falling-blossom puzzle game
+ひらひら
 
-Pairs of flowers drift down into a Japanese garden. Bring four of a kind together and they scatter in the wind, and the blossoms above fall into place for a chain reaction. No timer to beat and no game over: only the seasons turning, one bloom at a time.
+# HiraHira An atlas of falling blossoms
 
-[Play free in your browser](https://hirahira.keepcalm.fun/play) Also for [Mac](https://hirahira.keepcalm.fun/#versions), [Amiga](https://hirahira.keepcalm.fun/#versions) and [MSX](https://hirahira.keepcalm.fun/#versions)
+A quiet puzzle game with 24 real flowers, free in your browser. These plates show how each was drawn, first by a botanist’s eye and then for a graphics card, an Amiga and an MSX.
 
-No download, no sign-up. Keyboard, mouse or touch screen · Browser with WebGPU.
+[Play in the browser](https://hirahira.keepcalm.fun/play) [Turn the first plate](https://hirahira.keepcalm.fun/#sakura)
 
-![Pale pink five-petalled cherry blossom with a rosy centre.](https://hirahira.keepcalm.fun/img/flowers/sakura.svg)
+No download, no sign-up. Keyboard, mouse or touch, in a browser with WebGPU.
 
-## Spring 春
+![HiraHira in spring: a hanging scroll of blossoms among cherry trees, a stone lantern and a stream.](https://hirahira.keepcalm.fun/img/spring.webp)
 
-From the first forsythia of March to the long wisteria of May.
+Plate I
+
+## Cherry, taken apart
+
+### What the botanist sees
+
+Five petals, each with a small notch at the tip. The notch is the simplest way to tell a cherry from a plum, whose petals end round. Somei-yoshino opens pale pink and turns almost white, and just before the petals fall their base and the stamens redden.
+
+Somei-yoshino is Japan’s most planted cherry, and it cannot set seed with its own pollen. So every tree is a graft or a cutting of another: one plant, copied again and again. It is why trees that share the same weather open together.
+
+### What the renderer sees
+
+One closed outline of four cubic curves, drawn once and turned five times. The filled points are where it passes. The open ones only pull at it, along
+
+[Formula: B of t equals the sum, for i from 0 to 3, of 3 choose i, times 1 minus t to the power 3 minus i, times t to the i, times P i]
+
+A flower in this game is data: a new one needs outlines, how many of each, and a few colours. This one is 24 pieces cut from three outlines.
+
+[The page of the cherry](https://hirahira.keepcalm.fun/flowers/sakura.md)
+
+[Drawing: A cherry blossom taken apart: five notched petals around nine stamens, with the points and handles of the curve on the petal at the top.]
+
+Plate II
+
+## The year, by what is in flower
+
+Every flower is in play only in its own season, six for each, always in the same colours: yellow, blue, crimson, white, pink and violet. The bars follow its real months in Japan. Choose one to read its story.
+
+### Spring 春 From the first forsythia of March to the long wisteria of May.
 
 ![Yellow four-lobed forsythia flower.](https://hirahira.keepcalm.fun/img/flowers/rengyo.svg)
 
-### Rengyō 連翹
+連翹
+
+#### Rengyō
 
 Forsythia · *Forsythia suspensa* · March – April
 
@@ -22,29 +52,11 @@ Bright yellow, four-lobed flowers that cover the bare branches before the leaves
 
 [The page of rengyō](https://hirahira.keepcalm.fun/flowers/rengyo.md)
 
-![Sky-blue nemophila flower with a white, speckled eye.](https://hirahira.keepcalm.fun/img/flowers/nemofira.svg)
-
-### Nemofira ネモフィラ
-
-Nemophila · *Nemophila menziesii* · April – May
-
-A small wildflower from California and western North America, with sky-blue petals and a white, speckled eye. In Japan it is best known from Hitachi Seaside Park in Ibaraki, where it turns Miharashi Hill entirely blue in mid to late April.
-
-[The page of nemofira](https://hirahira.keepcalm.fun/flowers/nemofira.md)
-
-![Full, crimson double tree peony.](https://hirahira.keepcalm.fun/img/flowers/botan.svg)
-
-### Botan 牡丹
-
-Tree peony · *Paeonia* × *suffruticosa* · April – May
-
-Known in China as the “king of flowers”, the tree peony arrived from China more than a thousand years ago and became a classic motif of kimono and painted sliding doors. Temples such as Hase-dera in Nara Prefecture are famous for their peony gardens.
-
-[The page of botan](https://hirahira.keepcalm.fun/flowers/botan.md)
-
 ![Hanging white bell-shaped flowers of Japanese andromeda.](https://hirahira.keepcalm.fun/img/flowers/asebi.svg)
 
-### Asebi 馬酔木
+馬酔木
+
+#### Asebi
 
 Japanese andromeda · *Pieris japonica* · March – May
 
@@ -54,7 +66,9 @@ A native shrub with drooping strings of tiny white bells. Its name is written �
 
 ![Pale pink five-petalled cherry blossom with a rosy centre.](https://hirahira.keepcalm.fun/img/flowers/sakura.svg)
 
-### Sakura 桜
+桜
+
+#### Sakura
 
 Somei-yoshino cherry · *Prunus* × *yedoensis* ‘Somei-yoshino’ · Late March – April
 
@@ -62,9 +76,35 @@ Often called the national flower of Japan, though none is official. Somei-yoshin
 
 [The page of sakura](https://hirahira.keepcalm.fun/flowers/sakura.md)
 
+![Sky-blue nemophila flower with a white, speckled eye.](https://hirahira.keepcalm.fun/img/flowers/nemofira.svg)
+
+ネモフィラ
+
+#### Nemofira
+
+Nemophila · *Nemophila menziesii* · April – May
+
+A small wildflower from California and western North America, with sky-blue petals and a white, speckled eye. In Japan it is best known from Hitachi Seaside Park in Ibaraki, where it turns Miharashi Hill entirely blue in mid to late April.
+
+[The page of nemofira](https://hirahira.keepcalm.fun/flowers/nemofira.md)
+
+![Full, crimson double tree peony.](https://hirahira.keepcalm.fun/img/flowers/botan.svg)
+
+牡丹
+
+#### Botan
+
+Tree peony · *Paeonia* × *suffruticosa* · April – May
+
+Known in China as the “king of flowers”, the tree peony arrived from China more than a thousand years ago and became a classic motif of kimono and painted sliding doors. Temples such as Hase-dera in Nara Prefecture are famous for their peony gardens.
+
+[The page of botan](https://hirahira.keepcalm.fun/flowers/botan.md)
+
 ![Long hanging cluster of purple wisteria.](https://hirahira.keepcalm.fun/img/flowers/fuji.svg)
 
-### Fuji 藤
+藤
+
+#### Fuji
 
 Wisteria · *Wisteria floribunda* · April – May
 
@@ -72,23 +112,13 @@ A native climbing vine with fragrant clusters that, in some varieties, hang long
 
 [The page of fuji](https://hirahira.keepcalm.fun/flowers/fuji.md)
 
-## Summer 夏
-
-From the rainy season of June to the heat of August.
-
-![Sunflower with yellow rays and a brown centre.](https://hirahira.keepcalm.fun/img/flowers/himawari.svg)
-
-### Himawari 向日葵
-
-Sunflower · *Helianthus annuus* · July – September
-
-Its Japanese name means “turning with the sun”, though only young plants really follow it. Native to North America, it is now a classic sight of the Japanese summer, with vast fields in Hokkaido and across the countryside.
-
-[The page of himawari](https://hirahira.keepcalm.fun/flowers/himawari.md)
+### Summer 夏 From the rainy season of June to the heat of August.
 
 ![Round blue hydrangea flower head.](https://hirahira.keepcalm.fun/img/flowers/ajisai.svg)
 
-### Ajisai 紫陽花
+紫陽花
+
+#### Ajisai
 
 Hydrangea · *Hydrangea macrophylla* · June – July
 
@@ -96,19 +126,11 @@ Native to Japan and the flower of *tsuyu*, the rainy season. In acidic soil it t
 
 [The page of ajisai](https://hirahira.keepcalm.fun/flowers/ajisai.md)
 
-![Upright crimson cluster of crape myrtle flowers.](https://hirahira.keepcalm.fun/img/flowers/sarusuberi.svg)
-
-### Sarusuberi 百日紅
-
-Crape myrtle · *Lagerstroemia indica* · July – September
-
-Its kanji mean “a hundred days of red”, for its very long bloom of frilly, crinkled flowers. The Japanese name means “monkey slips”: the bark is so smooth that even a monkey would slip off it.
-
-[The page of sarusuberi](https://hirahira.keepcalm.fun/flowers/sarusuberi.md)
-
 ![Creamy white double gardenia.](https://hirahira.keepcalm.fun/img/flowers/kuchinashi.svg)
 
-### Kuchinashi 梔子
+梔子
+
+#### Kuchinashi
 
 Gardenia · *Gardenia jasminoides* · June – July
 
@@ -116,19 +138,11 @@ White flowers that fade to cream, with a heavy, sweet scent that fills the air i
 
 [The page of kuchinashi](https://hirahira.keepcalm.fun/flowers/kuchinashi.md)
 
-![Pink lotus flower seen from the side.](https://hirahira.keepcalm.fun/img/flowers/hasu.svg)
-
-### Hasu 蓮
-
-Lotus · *Nelumbo nucifera* · July – August
-
-Rising spotless from muddy ponds, the lotus is a symbol of purity in Buddhism. Each flower lasts about four days, opening at dawn and closing again by midday, so lotus ponds are best visited early in the morning.
-
-[The page of hasu](https://hirahira.keepcalm.fun/flowers/hasu.md)
-
 ![Purple Japanese iris with yellow markings.](https://hirahira.keepcalm.fun/img/flowers/hanashobu.svg)
 
-### Hanashōbu 花菖蒲
+花菖蒲
+
+#### Hanashōbu
 
 Japanese iris · *Iris ensata* · June
 
@@ -136,23 +150,61 @@ Bred into hundreds of varieties since the Edo period, with broad, flat petals in
 
 [The page of hanashōbu](https://hirahira.keepcalm.fun/flowers/hanashobu.md)
 
-## Autumn 秋
+![Sunflower with yellow rays and a brown centre.](https://hirahira.keepcalm.fun/img/flowers/himawari.svg)
 
-From the bush clover and spider lilies of September to the late blooms of November.
+向日葵
 
-![Round golden chrysanthemum.](https://hirahira.keepcalm.fun/img/flowers/kiku.svg)
+#### Himawari
 
-### Kiku 菊
+Sunflower · *Helianthus annuus* · July – September
 
-Chrysanthemum · *Chrysanthemum* × *morifolium* · October – November
+Its Japanese name means “turning with the sun”, though only young plants really follow it. Native to North America, it is now a classic sight of the Japanese summer, with vast fields in Hokkaido and across the countryside.
 
-The flower of autumn and of the imperial house, whose crest is a sixteen-petalled double chrysanthemum. Growers still compete at autumn chrysanthemum shows with blooms grown and trained for a whole year.
+[The page of himawari](https://hirahira.keepcalm.fun/flowers/himawari.md)
 
-[The page of kiku](https://hirahira.keepcalm.fun/flowers/kiku.md)
+![Upright crimson cluster of crape myrtle flowers.](https://hirahira.keepcalm.fun/img/flowers/sarusuberi.svg)
+
+百日紅
+
+#### Sarusuberi
+
+Crape myrtle · *Lagerstroemia indica* · July – September
+
+Its kanji mean “a hundred days of red”, for its very long bloom of frilly, crinkled flowers. The Japanese name means “monkey slips”: the bark is so smooth that even a monkey would slip off it.
+
+[The page of sarusuberi](https://hirahira.keepcalm.fun/flowers/sarusuberi.md)
+
+![Pink lotus flower seen from the side.](https://hirahira.keepcalm.fun/img/flowers/hasu.svg)
+
+蓮
+
+#### Hasu
+
+Lotus · *Nelumbo nucifera* · July – August
+
+Rising spotless from muddy ponds, the lotus is a symbol of purity in Buddhism. Each flower lasts about four days, opening at dawn and closing again by midday, so lotus ponds are best visited early in the morning.
+
+[The page of hasu](https://hirahira.keepcalm.fun/flowers/hasu.md)
+
+### Autumn 秋 From the bush clover and spider lilies of September to the late blooms of November.
+
+![Arching branch of small purple bush clover flowers, with leaves of three leaflets.](https://hirahira.keepcalm.fun/img/flowers/hagi.svg)
+
+萩
+
+#### Hagi
+
+Bush clover · *Lespedeza* · July – October
+
+Arching branches covered in small reddish-purple flowers. One of the Seven Flowers of Autumn, it is the plant most often sung in the Man’yōshū, Japan’s oldest surviving anthology of *waka* poetry.
+
+[The page of hagi](https://hirahira.keepcalm.fun/flowers/hagi.md)
 
 ![Three upright blue gentian bells.](https://hirahira.keepcalm.fun/img/flowers/rindo.svg)
 
-### Rindō 竜胆
+竜胆
+
+#### Rindō
 
 Gentian · *Gentiana scabra* var. *buergeri* · September – November
 
@@ -160,19 +212,11 @@ Blue-violet bells that open in the sun and close again when the sky turns grey. 
 
 [The page of rindō](https://hirahira.keepcalm.fun/flowers/rindo.md)
 
-![Red spider lily with long curling stamens.](https://hirahira.keepcalm.fun/img/flowers/higanbana.svg)
-
-### Higanbana 彼岸花
-
-Red spider lily · *Lycoris radiata* · Mid to late September
-
-It seems to appear all at once around the autumn equinox, *higan*, lining the edges of rice fields in red. The flowers and the leaves never meet: the leaves only grow after the flowers have gone.
-
-[The page of higanbana](https://hirahira.keepcalm.fun/flowers/higanbana.md)
-
 ![White Japanese anemone with a yellow centre.](https://hirahira.keepcalm.fun/img/flowers/shumeigiku.svg)
 
-### Shūmeigiku 秋明菊
+秋明菊
+
+#### Shūmeigiku
 
 Japanese anemone · *Eriocapitella japonica* · September – October
 
@@ -182,7 +226,9 @@ Despite its name, “autumn-bright chrysanthemum”, it is no chrysanthemum but 
 
 ![Pink cosmos flower with a golden centre.](https://hirahira.keepcalm.fun/img/flowers/kosumosu.svg)
 
-### Kosumosu コスモス
+コスモス
+
+#### Kosumosu
 
 Cosmos · *Cosmos bipinnatus* · September – October
 
@@ -190,33 +236,37 @@ A Mexican flower that reached Japan in the late 19th century and is also called 
 
 [The page of kosumosu](https://hirahira.keepcalm.fun/flowers/kosumosu.md)
 
-![Arching branch of small purple bush clover flowers, with leaves of three leaflets.](https://hirahira.keepcalm.fun/img/flowers/hagi.svg)
+![Red spider lily with long curling stamens.](https://hirahira.keepcalm.fun/img/flowers/higanbana.svg)
 
-### Hagi 萩
+彼岸花
 
-Bush clover · *Lespedeza* · July – October
+#### Higanbana
 
-Arching branches covered in small reddish-purple flowers. One of the Seven Flowers of Autumn, it is the plant most often sung in the Man’yōshū, Japan’s oldest surviving anthology of *waka* poetry.
+Red spider lily · *Lycoris radiata* · Mid to late September
 
-[The page of hagi](https://hirahira.keepcalm.fun/flowers/hagi.md)
+It seems to appear all at once around the autumn equinox, *higan*, lining the edges of rice fields in red. The flowers and the leaves never meet: the leaves only grow after the flowers have gone.
 
-## Winter 冬
+[The page of higanbana](https://hirahira.keepcalm.fun/flowers/higanbana.md)
 
-Few flowers open between December and February, so winter mixes late-winter blooms with two seasonal treasures of the garden.
+![Round golden chrysanthemum.](https://hirahira.keepcalm.fun/img/flowers/kiku.svg)
 
-![Cup-shaped yellow adonis flower.](https://hirahira.keepcalm.fun/img/flowers/fukujuso.svg)
+菊
 
-### Fukujusō 福寿草
+#### Kiku
 
-Pheasant's eye · *Adonis ramosa* · January – March
+Chrysanthemum · *Chrysanthemum* × *morifolium* · October – November
 
-Its name means “fortune and long life”, and since the Edo period it has been a classic flower for the New Year. The glossy golden cups open only in sunshine and turn to follow it, warming their centre and drawing the first insects of the year.
+The flower of autumn and of the imperial house, whose crest is a sixteen-petalled double chrysanthemum. Growers still compete at autumn chrysanthemum shows with blooms grown and trained for a whole year.
 
-[The page of fukujusō](https://hirahira.keepcalm.fun/flowers/fukujuso.md)
+[The page of kiku](https://hirahira.keepcalm.fun/flowers/kiku.md)
+
+### Winter 冬 Few flowers open between December and February, so winter mixes late-winter blooms with two seasonal treasures of the garden.
 
 ![Cluster of deep blue mondo grass berries among thin leaves.](https://hirahira.keepcalm.fun/img/flowers/ryu-no-tama.svg)
 
-### Ryū no tama 竜の玉
+竜の玉
+
+#### Ryū no tama
 
 Mondo grass berries · *Ophiopogon japonicus* · November – February
 
@@ -226,7 +276,9 @@ Mondo grass berries · *Ophiopogon japonicus* · November – February
 
 ![Full red winter camellia.](https://hirahira.keepcalm.fun/img/flowers/kantsubaki.svg)
 
-### Kantsubaki 寒椿
+寒椿
+
+#### Kantsubaki
 
 Winter camellia · *Camellia hiemalis* · December – February
 
@@ -234,9 +286,23 @@ A low camellia that blooms in the coldest months, deep pink to red against the s
 
 [The page of kantsubaki](https://hirahira.keepcalm.fun/flowers/kantsubaki.md)
 
+![Ornamental cabbage rosette, purple in the centre and green outside.](https://hirahira.keepcalm.fun/img/flowers/habotan.svg)
+
+葉牡丹
+
+#### Habotan
+
+Ornamental kale · *Brassica oleracea* (Acephala Group) · December – February
+
+“Leaf peony”: a leafy cabbage that reached Japan in the Edo period and was bred there for its rosette, whose centre turns white, pink or purple as the nights grow colder. It brightens gardens and flower arrangements for the New Year.
+
+[The page of habotan](https://hirahira.keepcalm.fun/flowers/habotan.md)
+
 ![White narcissus with a deep yellow cup.](https://hirahira.keepcalm.fun/img/flowers/suisen.svg)
 
-### Suisen 水仙
+水仙
+
+#### Suisen
 
 Chinese sacred lily · *Narcissus tazetta* subsp. *chinensis* · Late December – February
 
@@ -244,9 +310,23 @@ Fragrant white stars with a golden cup. Brought from China long ago, it now grow
 
 [The page of suisen](https://hirahira.keepcalm.fun/flowers/suisen.md)
 
+![Cup-shaped yellow adonis flower.](https://hirahira.keepcalm.fun/img/flowers/fukujuso.svg)
+
+福寿草
+
+#### Fukujusō
+
+Pheasant's eye · *Adonis ramosa* · January – March
+
+Its name means “fortune and long life”, and since the Edo period it has been a classic flower for the New Year. The glossy golden cups open only in sunshine and turn to follow it, warming their centre and drawing the first insects of the year.
+
+[The page of fukujusō](https://hirahira.keepcalm.fun/flowers/fukujuso.md)
+
 ![Pink plum blossom with fine stamens.](https://hirahira.keepcalm.fun/img/flowers/ume.svg)
 
-### Ume 梅
+梅
+
+#### Ume
 
 Japanese apricot · *Prunus mume* · January – March
 
@@ -254,15 +334,100 @@ One of the first trees to blossom, opening in the cold weeks before spring. In t
 
 [The page of ume](https://hirahira.keepcalm.fun/flowers/ume.md)
 
-![Ornamental cabbage rosette, purple in the centre and green outside.](https://hirahira.keepcalm.fun/img/flowers/habotan.svg)
+Plate III
 
-### Habotan 葉牡丹
+## One petal in five coats
 
-Ornamental kale · *Brassica oleracea* (Acephala Group) · December – February
+In the browser no flower is an image. A shader paints each petal again on every frame, in this order.
 
-“Leaf peony”: a leafy cabbage that reached Japan in the Edo period and was bred there for its rosette, whose centre turns white, pink or purple as the nights grow colder. It brightens gardens and flower arrangements for the New Year.
+### Shape
 
-[The page of habotan](https://hirahira.keepcalm.fun/flowers/habotan.md)
+224 triangles, cut once when the game starts, in rings that grow closer towards the edge.
+
+### Colour
+
+Three stops from base to tip, the middle one at 45%.
+
+### Rim
+
+Darker where the edge is near, as watercolour pools.
+
+### Brush
+
+A grey texture grown from a seed, laid in overlay.
+
+### Light
+
+Always from the top left, whichever way the petal turns.
+
+```
+// The edge fades over one pixel: no jaggies without multisampling.
+let coverage = clamp(edge / max(fwidth(edge), 1e-5), 0.0, 1.0);
+```
+
+Each point of a petal carries its distance from the edge. `fwidth` asks the graphics card how fast that distance changes from one pixel to the next, so the edge is always about one pixel soft: on a phone, on a 5K display, on a petal that is spinning away.
+
+Plate IV
+
+## One seed, three gardens
+
+A grafted cherry is the same plant as the tree it came from. The rules of HiraHira are grafted too: one Rust crate, with no standard library, no allocation and no floating point, goes unchanged onto a browser, an Amiga and an MSX.
+
+It takes sixty bytes a second, one for each tick, saying which buttons are held. Chance is a 32-bit xorshift. So the same seed and the same bytes must grow the same garden, and we can prove it: play 20,000 ticks from seed 2026 and hash all that happens.
+
+On the Amiga the first hash was `367c0065`. Nothing had crashed. The game was simply a different one, and looking for the reason led to seven faults in LLVM’s code generator for the 68000. One of them put the copy of a register between a comparison and its branch, on a processor where a copy changes the flags.
+
+- ![Nemophila in the browser: smooth curves.](https://hirahira.keepcalm.fun/img/flowers/nemofira.svg) **WebGPU** `8007f19c`
+- ![The same flower on the Amiga, in small pixels.](https://hirahira.keepcalm.fun/img/nemofira-amiga.svg) **68020** `8007f19c`
+- ![The same flower on the MSX, in 16 by 16 pixels.](https://hirahira.keepcalm.fun/img/nemofira-msx.svg) **Z80** `8007f19c`
+
+seed 2026
+
+Plate V
+
+## Seventeen palettes, one picture
+
+The Amiga 1200 shows this garden in 640 × 512 with 64 colours, and only 32 of them belong to the painting. It does not look like 32 because the copper is at work: a tiny processor that waits for the electron beam to reach a line and then writes a register.
+
+Every 32 rows it loads sixteen new colours over the sixteen that have just gone out of use. The sky never meets the palette of the grass.
+
+The same trick lets the garden breathe. A wave of light, three per cent up and down, travels down the seventeen sets in about ten seconds. No pixel is redrawn.
+
+The swatches are the 17 sets of the spring painting, each from dark to light, as the copper loads them.
+
+[Drawing: 17 rows of sixteen colours, from the pinks of the blossom at the top to the greens and browns of the ground.]
+
+![HiraHira on the Amiga 1200, in spring: the field in front of a painted garden with cherry trees and a stone lantern.](https://hirahira.keepcalm.fun/img/amiga.webp)
+
+Plate VI
+
+## Six columns fit in a byte
+
+The MSX runs a Z80 at 3.58 MHz. The Rust core, compiled for it, played the right game and was too slow to play: 19.7 milliseconds a tick on average, when a frame lasts 16.7.
+
+The cost was in finding the groups of four. The search used 32-bit masks and shifts by a variable amount, which cost next to nothing on a processor of today. The Z80 shifts by one bit at a time, and has to loop for the rest.
+
+The field is six flowers wide. With one byte for each row, a neighbour is a shift by one, and the whole search is a single pass. The average tick fell to 3.6 milliseconds, the worst from 1.2 seconds to 94 milliseconds. The rule had not changed, only the shape of the question, and the Amiga gained from it as well.
+
+**Four rows of the field, and the byte that marks one kind of flower in each**
+
+| ** | ** | ** | ** | ** | ** | `0b00000100` |
+| --- | --- | --- | --- | --- | --- | --- |
+| ** | ** | ** | ** | ** | ** | `0b00000110` |
+| ** | ** | ** | ** | ** | ** | `0b00000110` |
+| ** | ** | ** | ** | ** | ** | `0b00010010` |
+
+**One tick, with 32-bit masks**
+
+19.7 ms
+
+**One tick, with a byte per row**
+
+3.6 ms
+
+one frame, 16.7 ms
+
+![HiraHira on the MSX2++, in autumn: big pixels, chrysanthemums and gentians on a hanging scroll in front of red maples.](https://hirahira.keepcalm.fun/img/msx-autumn.webp)
 
 ## One garden, four machines
 
@@ -305,46 +470,6 @@ Made again for the V9968, the new video chip for the MSX: a painted garden in 25
 [Play it on an emulated MSX](https://msx.hirahira.keepcalm.fun/play)
 
 [Download the ROM](https://msx.hirahira.keepcalm.fun/#download) · [The MSX site](https://msx.hirahira.keepcalm.fun/)
-
-## The flowers of HiraHira
-
-Every flower in the game is a real plant grown in Japan, drawn in the season it is at its best. Each season has six, always in the same order of colour: yellow, blue, crimson, white, pink and violet. With fewer kinds in play, the first ones in that order are used. Choose a blossom to read about it.
-
-### Spring
-
-- [Rengyō forsythia](https://hirahira.keepcalm.fun/flowers/rengyo.md)
-- [Nemofira nemophila](https://hirahira.keepcalm.fun/flowers/nemofira.md)
-- [Botan tree peony](https://hirahira.keepcalm.fun/flowers/botan.md)
-- [Asebi Japanese andromeda](https://hirahira.keepcalm.fun/flowers/asebi.md)
-- [Sakura Somei-yoshino cherry](https://hirahira.keepcalm.fun/flowers/sakura.md)
-- [Fuji wisteria](https://hirahira.keepcalm.fun/flowers/fuji.md)
-
-### Summer
-
-- [Himawari sunflower](https://hirahira.keepcalm.fun/flowers/himawari.md)
-- [Ajisai hydrangea](https://hirahira.keepcalm.fun/flowers/ajisai.md)
-- [Sarusuberi crape myrtle](https://hirahira.keepcalm.fun/flowers/sarusuberi.md)
-- [Kuchinashi gardenia](https://hirahira.keepcalm.fun/flowers/kuchinashi.md)
-- [Hasu lotus](https://hirahira.keepcalm.fun/flowers/hasu.md)
-- [Hanashōbu Japanese iris](https://hirahira.keepcalm.fun/flowers/hanashobu.md)
-
-### Autumn
-
-- [Kiku chrysanthemum](https://hirahira.keepcalm.fun/flowers/kiku.md)
-- [Rindō gentian](https://hirahira.keepcalm.fun/flowers/rindo.md)
-- [Higanbana red spider lily](https://hirahira.keepcalm.fun/flowers/higanbana.md)
-- [Shūmeigiku Japanese anemone](https://hirahira.keepcalm.fun/flowers/shumeigiku.md)
-- [Kosumosu cosmos](https://hirahira.keepcalm.fun/flowers/kosumosu.md)
-- [Hagi bush clover](https://hirahira.keepcalm.fun/flowers/hagi.md)
-
-### Winter
-
-- [Fukujusō pheasant's eye](https://hirahira.keepcalm.fun/flowers/fukujuso.md)
-- [Ryū no tama mondo grass berries](https://hirahira.keepcalm.fun/flowers/ryu-no-tama.md)
-- [Kantsubaki winter camellia](https://hirahira.keepcalm.fun/flowers/kantsubaki.md)
-- [Suisen Chinese sacred lily](https://hirahira.keepcalm.fun/flowers/suisen.md)
-- [Ume Japanese apricot](https://hirahira.keepcalm.fun/flowers/ume.md)
-- [Habotan ornamental kale](https://hirahira.keepcalm.fun/flowers/habotan.md)
 
 ## What is HiraHira?
 
@@ -532,10 +657,10 @@ Games longer than 600 minutes count as 600. The Amiga site sends only how long i
 
 If your browser sends *Do Not Track* or *Global Privacy Control*, nothing is sent. The Mac app sends nothing unless you turn on **Statistics** in its menu. The notes are kept for three months, in Cloudflare Workers Analytics Engine; visits to these pages are counted by Cloudflare Web Analytics, which uses no cookies.
 
-## Ready for a quiet moment?
+## The plates are still. The garden is not.
 
-The garden is waiting. One game takes as long as you like.
+[Play in the browser](https://hirahira.keepcalm.fun/play) [On the Amiga](https://amiga.hirahira.keepcalm.fun/) [On the MSX](https://msx.hirahira.keepcalm.fun/)
 
-[Play HiraHira](https://hirahira.keepcalm.fun/play)
+![HiraHira in winter, with snow on the garden.](https://hirahira.keepcalm.fun/img/winter.webp)
 
 This page: <https://hirahira.keepcalm.fun/>

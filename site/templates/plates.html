@@ -1,0 +1,139 @@
+{# The plates of the atlas (ADR 0051). The outlines, the triangles and the colours are the game's own data: game.json and plates.json. -#}
+<svg width="0" height="0" style="position: absolute" aria-hidden="true"><defs>
+  <linearGradient id="pg" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="-100"><stop offset="0" stop-color="{{ cherry.colours[0] }}"/><stop offset="0.45" stop-color="{{ cherry.colours[1] }}"/><stop offset="1" stop-color="{{ cherry.colours[2] }}"/></linearGradient>
+  <linearGradient id="hl" gradientUnits="userSpaceOnUse" x1="-50" y1="-100" x2="40" y2="-13"><stop offset="0" stop-color="#fff" stop-opacity="0.62"/><stop offset="0.7" stop-color="#fff" stop-opacity="0"/></linearGradient>
+  <clipPath id="pc"><path d="{{ cherry.path }}"/></clipPath>
+  <filter id="soft" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="2.4"/></filter>
+  <filter id="brush" x="0" y="0" width="100%" height="100%"><feTurbulence type="fractalNoise" baseFrequency="0.09 0.008" numOctaves="3" seed="11"/><feColorMatrix type="saturate" values="0"/><feComponentTransfer><feFuncR type="linear" slope="3" intercept="-1"/><feFuncG type="linear" slope="3" intercept="-1"/><feFuncB type="linear" slope="3" intercept="-1"/><feFuncA type="linear" slope="0" intercept="1"/></feComponentTransfer></filter>
+</defs></svg>
+
+  <section class="plate" id="sakura" aria-labelledby="sakura-h">
+    <div class="text">
+      <p class="no">Plate I</p>
+      <h2 id="sakura-h">Cherry, taken apart</h2>
+      <div class="two">
+        <div>
+          <h3>What the botanist sees</h3>
+          <p>Five petals, each with a small notch at the tip. The notch is the simplest way to tell a cherry from a plum, whose petals end round. Somei-yoshino opens pale pink and turns almost white, and just before the petals fall their base and the stamens redden.</p>
+          <p>Somei-yoshino is Japan’s most planted cherry, and it cannot set seed with its own pollen. So every tree is a graft or a cutting of another: one plant, copied again and again. It is why trees that share the same weather open together.</p>
+        </div>
+        <div>
+          <h3>What the renderer sees</h3>
+          <p>One closed outline of {{ <number n={cherry.knots | length}/> }} cubic curves, drawn once and turned {{ <number n={cherry.used}/> }} times. The filled points are where it passes. The open ones only pull at it, along</p>
+          <math display="block" aria-label="B of t equals the sum, for i from 0 to 3, of 3 choose i, times 1 minus t to the power 3 minus i, times t to the i, times P i"><mrow><mi mathvariant="bold">B</mi><mo>(</mo><mi>t</mi><mo>)</mo><mo>=</mo><munderover><mo>∑</mo><mrow><mi>i</mi><mo>=</mo><mn>0</mn></mrow><mn>3</mn></munderover><mrow><mo>(</mo><mfrac linethickness="0"><mn>3</mn><mi>i</mi></mfrac><mo>)</mo></mrow><msup><mrow><mo>(</mo><mn>1</mn><mo>−</mo><mi>t</mi><mo>)</mo></mrow><mrow><mn>3</mn><mo>−</mo><mi>i</mi></mrow></msup><msup><mi>t</mi><mi>i</mi></msup><msub><mi mathvariant="bold">P</mi><mi>i</mi></msub></mrow></math>
+          <p>A flower in this game is data: a new one needs outlines, how many of each, and a few colours. This one is {{ cherry.pieces }} pieces cut from {{ <number n={cherry.outlines}/> }} outlines.</p>
+        </div>
+      </div>
+      <p><a href="/flowers/sakura">The page of the cherry</a></p>
+    </div>
+    <figure>
+      <svg class="cherry" viewBox="-520 -520 1040 1040" role="img" aria-label="A cherry blossom taken apart: five notched petals around nine stamens, with the points and handles of the curve on the petal at the top.">
+        <circle class="orbit" r="330"/>
+        {% for k in range(end=5) %}<g class="petal" style="--k: {{ k }}"><path class="fill" d="{{ cherry.path }}" transform="scale(3)" vector-effect="non-scaling-stroke"/></g>{% endfor %}
+
+        {% for k in range(end=9) %}<g class="stamen" style="--k: {{ k }}"><path d="M0 0V-{% if k % 2 == 0 %}96{% else %}75{% endif %}"/><circle cy="-{% if k % 2 == 0 %}98{% else %}77{% endif %}" r="9"/></g>{% endfor %}
+
+        <circle class="eye" r="24"/>
+        <g class="petal" style="--k: 0"><g class="grown" transform="scale(3)">{{ <outline drawing={cherry} dot={1.7}/> }}</g></g>
+      </svg>
+      <label class="slide" hidden>Closed <input type="range" id="open" min="0" max="100" value="34" aria-label="How far the flower is taken apart"> Apart</label>
+    </figure>
+  </section>
+
+  <section class="wide" id="year" aria-labelledby="year-h">
+    <p class="no">Plate II</p>
+    <h2 id="year-h">The year, by what is in flower</h2>
+    <p class="lead">Every flower is in play only in its own season, {{ <number n={per_season}/> }} for each, always in the same colours: {% for family in game.families %}{% if loop.last %} and {% elif not loop.first %}, {% endif %}{{ family }}{% endfor %}. The bars follow its real months in Japan. Choose one to read its story.</p>
+    <div id="flowers"><div id="today">
+      <p class="today" hidden></p>
+{% if flowers | length != per_season * season_count or seasons | length != season_count %}{{ throw(message="data/flowers.toml or data/seasons.toml has a note that game.json does not know") }}{% endif -%}
+      <div class="cal">
+        <div class="months" aria-hidden="true">{% for month in words.months %}<span>{{ month[0] }}</span>{% endfor %}</div>
+{% for season in game.seasons %}{% set note = seasons[season.slug] %}        <h3>{{ season.name }} <span lang="ja">{{ note.kanji }}</span> <small>{{ note.span }}</small></h3>
+        <ul>
+          {% for place in range(end=per_season) %}{% for flower in season.flowers %}{% if flowers[flower.slug].order == place %}{{ <blossom flower={flower} about={flowers[flower.slug]}/> }}{% endif %}{% endfor %}{% endfor %}
+
+        </ul>
+{% endfor %}      </div>
+    </div></div>
+  </section>
+
+  <section class="wide" id="petal" aria-labelledby="petal-h">
+    <p class="no">Plate III</p>
+    <h2 id="petal-h">One petal in five coats</h2>
+    <p class="lead">In the browser no flower is an image. A shader paints each petal again on every frame, in this order.</p>
+{% set coat %}<path d="{{ cherry.path }}" fill="url(#pg)"/>{% endset -%}
+{% set rim %}<g clip-path="url(#pc)"><path d="{{ cherry.path }}" fill="none" stroke="#b03a66" stroke-width="11" opacity="0.5" filter="url(#soft)"/></g>{% endset -%}
+{% set brush %}<g clip-path="url(#pc)"><rect x="-52" y="-112" width="104" height="120" filter="url(#brush)" opacity="0.26" style="mix-blend-mode: overlay"/></g>{% endset -%}
+{% set light %}<path d="{{ cherry.path }}" fill="url(#hl)"/>{% endset -%}
+{% set box = 'viewBox="-52 -108 104 112" width="104" height="112" aria-hidden="true"' %}
+    <ol class="coats">
+      <li><svg {{ box | safe }}><path class="tri" vector-effect="non-scaling-stroke" d="{{ plates.mesh }}"/></svg><h3>Shape</h3><p>{{ plates.triangles }} triangles, cut once when the game starts, in rings that grow closer towards the edge.</p></li>
+      <li><svg {{ box | safe }}>{{ coat | safe }}</svg><h3>Colour</h3><p>Three stops from base to tip, the middle one at 45%.</p></li>
+      <li><svg {{ box | safe }}>{{ coat | safe }}{{ rim | safe }}</svg><h3>Rim</h3><p>Darker where the edge is near, as watercolour pools.</p></li>
+      <li><svg {{ box | safe }}>{{ coat | safe }}{{ rim | safe }}{{ brush | safe }}</svg><h3>Brush</h3><p>A grey texture grown from a seed, laid in overlay.</p></li>
+      <li><svg {{ box | safe }}>{{ coat | safe }}{{ rim | safe }}{{ brush | safe }}{{ light | safe }}</svg><h3>Light</h3><p>Always from the top left, whichever way the petal turns.</p></li>
+    </ol>
+    <div class="aside">
+      <pre><code>// The edge fades over one pixel: no jaggies without multisampling.
+let coverage = clamp(edge / max(fwidth(edge), 1e-5), 0.0, 1.0);</code></pre>
+      <p>Each point of a petal carries its distance from the edge. <code>fwidth</code> asks the graphics card how fast that distance changes from one pixel to the next, so the edge is always about one pixel soft: on a phone, on a 5K display, on a petal that is spinning away.</p>
+    </div>
+  </section>
+
+  <section class="plate flip" id="seed" aria-labelledby="seed-h">
+    <div class="text">
+      <p class="no">Plate IV</p>
+      <h2 id="seed-h">One seed, three gardens</h2>
+      <p>A grafted cherry is the same plant as the tree it came from. The rules of HiraHira are grafted too: one Rust crate, with no standard library, no allocation and no floating point, goes unchanged onto a browser, an Amiga and an MSX.</p>
+      <p>It takes sixty bytes a second, one for each tick, saying which buttons are held. Chance is a 32-bit xorshift. So the same seed and the same bytes must grow the same garden, and we can prove it: play 20,000 ticks from seed 2026 and hash all that happens.</p>
+      <p>On the Amiga the first hash was <code>367c0065</code>. Nothing had crashed. The game was simply a different one, and looking for the reason led to seven faults in LLVM’s code generator for the 68000. One of them put the copy of a register between a comparison and its branch, on a processor where a copy changes the flags.</p>
+    </div>
+    <figure class="graft">
+      <ul aria-label="The same game on three machines">
+        <li><img src="{{ <address path="img/flowers/nemofira.svg"/> }}" width="240" height="240" loading="lazy" alt="Nemophila in the browser: smooth curves."><strong>WebGPU</strong> <code>8007f19c</code></li>
+        <li><img src="{{ <address path="img/nemofira-amiga.svg"/> }}" width="240" height="240" loading="lazy" alt="The same flower on the Amiga, in small pixels."><strong>68020</strong> <code>8007f19c</code></li>
+        <li><img src="{{ <address path="img/nemofira-msx.svg"/> }}" width="240" height="240" loading="lazy" alt="The same flower on the MSX, in 16 by 16 pixels."><strong>Z80</strong> <code>8007f19c</code></li>
+      </ul>
+      <svg class="stem" viewBox="0 0 600 200" preserveAspectRatio="none" aria-hidden="true"><path d="M300 200C300 110 100 130 100 0M300 200V0M300 200C300 110 500 130 500 0"/></svg>
+      <p class="seed">seed 2026</p>
+    </figure>
+  </section>
+
+  <section class="plate" id="copper" aria-labelledby="copper-h">
+    <div class="text">
+      <p class="no">Plate V</p>
+      <h2 id="copper-h">Seventeen palettes, one picture</h2>
+      <p>The Amiga 1200 shows this garden in 640 × 512 with 64 colours, and only 32 of them belong to the painting. It does not look like 32 because the copper is at work: a tiny processor that waits for the electron beam to reach a line and then writes a register.</p>
+      <p>Every {{ plates.rows }} rows it loads sixteen new colours over the sixteen that have just gone out of use. The sky never meets the palette of the grass.</p>
+      <p>The same trick lets the garden breathe. A wave of light, three per cent up and down, travels down the seventeen sets in about ten seconds. No pixel is redrawn.</p>
+      <p class="cap">The swatches are the {{ plates.copper | length }} sets of the spring painting, each from dark to light, as the copper loads them.</p>
+    </div>
+    <figure>
+      <svg class="bands" viewBox="-2 -4 324 280" role="img" aria-label="{{ plates.copper | length }} rows of sixteen colours, from the pinks of the blossom at the top to the greens and browns of the ground.">{% for row in plates.copper %}{% set y = loop.index0 * 16 %}{% for colour in row %}<rect x="{{ loop.index0 * 20 }}" y="{{ y }}" width="19" height="15" fill="{{ colour }}"/>{% endfor %}{% endfor %}<path class="beam" d="M-2 0H322"/></svg>
+      <img class="crisp" src="{{ <address path="img/amiga.webp"/> }}" width="716" height="540" alt="HiraHira on the Amiga 1200, in spring: the field in front of a painted garden with cherry trees and a stone lantern." loading="lazy">
+    </figure>
+  </section>
+
+  <section class="plate flip" id="z80" aria-labelledby="z80-h">
+    <div class="text">
+      <p class="no">Plate VI</p>
+      <h2 id="z80-h">Six columns fit in a byte</h2>
+      <p>The MSX runs a Z80 at 3.58 MHz. The Rust core, compiled for it, played the right game and was too slow to play: 19.7 milliseconds a tick on average, when a frame lasts 16.7.</p>
+      <p>The cost was in finding the groups of {{ <number n={game.rules.group}/> }}. The search used 32-bit masks and shifts by a variable amount, which cost next to nothing on a processor of today. The Z80 shifts by one bit at a time, and has to loop for the rest.</p>
+      <p>The field is six flowers wide. With one byte for each row, a neighbour is a shift by one, and the whole search is a single pass. The average tick fell to 3.6 milliseconds, the worst from 1.2 seconds to 94 milliseconds. The rule had not changed, only the shape of the question, and the Amiga gained from it as well.</p>
+    </div>
+    <figure>
+      <table class="mask">
+        <caption>Four rows of the field, and the byte that marks one kind of flower in each</caption>
+        <tbody>
+{% for row in [[0, 0, 1, 0, 0, 0], [0, 1, 1, 0, 0, 0], [0, 1, 1, 0, 0, 0], [0, 1, 0, 0, 1, 0]] %}          <tr aria-label="Row {{ loop.index }}">{% for cell in row %}<td><i{% if cell == 1 %} class="on"{% endif %}></i></td>{% endfor %}<td><code>0b00{{ row[5] }}{{ row[4] }}{{ row[3] }}{{ row[2] }}{{ row[1] }}{{ row[0] }}</code></td></tr>
+{% endfor %}        </tbody>
+      </table>
+      <div class="budget">
+        <dl><dt>One tick, with 32-bit masks</dt><dd style="--ms: 19.7">19.7 ms</dd><dt>One tick, with a byte per row</dt><dd class="now" style="--ms: 3.6">3.6 ms</dd></dl>
+        <p><span>one frame, 16.7 ms</span></p>
+      </div>
+      <img class="crisp" src="{{ <address path="img/msx-autumn.webp"/> }}" width="640" height="480" alt="HiraHira on the MSX2++, in autumn: big pixels, chrysanthemums and gentians on a hanging scroll in front of red maples." loading="lazy">
+    </figure>
+  </section>

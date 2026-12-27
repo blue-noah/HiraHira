@@ -1,7 +1,7 @@
 // Checks of the committed pages that need no browser (docs/plans/site.md): the site's own words
 // against the game's data, and what every page must have. Usage: node --test web/smoke/pages.test.mjs
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { readdir, readFile } from "node:fs/promises";
 import { test } from "node:test";
 
 import { load } from "../stats/load.mjs";
@@ -17,6 +17,8 @@ const flowerPages = Object.fromEntries(await Promise.all(flowers.map(async ({ sl
 const PAGES = { ...flowerPages, home, play, status, lost, amiga, amigaPlay, amigaLost, msx, msxPlay, msxLost };
 
 const count = (text, part) => text.split(part).length - 1;
+/// The text of a decision, by the start of its file's name.
+const decision = async number => read(`docs/adr/${(await readdir(new URL("../../docs/adr/", import.meta.url))).find(name => name.startsWith(number))}`);
 const matches = (text, pattern) => [...text.matchAll(pattern)].map(([, found]) => found);
 
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October",
@@ -49,25 +51,42 @@ test("every blossom has its card, and flowers in at least one month of its seaso
       assert.ok(flowering(period).some(month => season.months.includes(month)), `${slug}: ${period} is not in ${season.name}`);
     }
   }
-  assert.equal(count(home, 'class="blossom-card" popover '), game.seasons.flatMap(season => season.flowers).length);
+  assert.equal(count(home, 'class="card" popover '), game.seasons.flatMap(season => season.flowers).length);
 });
 
-test("the year puts every flower within the months its card tells", () => {
-  for (const [place, season] of game.seasons.entries()) {
-    for (const { slug } of season.flowers) {
-      const [period] = matches(card(slug), /<span class="bloom">(.*?)<\/span>/g);
-      const at = Number(matches(home.split(`popovertarget="blossom-${slug}"`)[1], /--at: ([\d.]+)/g)[0]) + 3 * place;
-      const line = home.split(`<article id="blossom-${slug}"`)[1].split("</article>")[1];
-      const [from, long] = [/--from: (-?[\d.]+)/, /--long: ([\d.]+)/].map(value => Number(line.match(value)[1]));
-      const months = flowering(period).map(month => (month + 9) % 12);
-      const start = from + 3 * place;
-      assert.ok(at >= start && at < start + long, `${slug}: at ${at}, blooms from ${start} for ${long}`);
-      assert.equal(Math.floor(start), months[0], `${slug}: ${period}`);
-      // A period that runs into March stops at the end of the page's year.
-      const last = Math.min(months[0] + months.length, 12);
-      assert.ok(start + long > last - 1 && start + long <= last, `${slug}: ${period} ends at ${start + long}`);
-    }
+test("the calendar draws every flower in the months its card tells", () => {
+  for (const { slug } of flowers) {
+    const [period] = matches(card(slug), /<span class="bloom">(.*?)<\/span>/g);
+    const row = home.split(`popovertarget="blossom-${slug}"`)[1].split("</button>")[0];
+    const bars = [...row.matchAll(/--a: ([\d.]+); --b: ([\d.]+)/g)].map(([, from, to]) => [Number(from), Number(to)]);
+    const drawn = bars.flatMap(([from, to]) => MONTHS.map((_, month) => month + 1).filter(month => month > from && month - 1 < to));
+    assert.deepEqual([...drawn].sort((one, two) => one - two), [...flowering(period)].sort((one, two) => one - two), `${slug}: ${period}`);
+    const page = flowerPages[slug].split('<ol class="when"')[1].split("</ol>")[0];
+    assert.ok(bars.every(([from, to]) => page.includes(`--a: ${from}; --b: ${to}`)), slug);
   }
+});
+
+test("the numbers of the plates are those of the code and of the decisions", async () => {
+  const plate = id => home.split(`id="${id}" aria-labelledby`)[1].split("</section>")[0];
+  // The petal's triangles, drawn one by one.
+  const drawn = count(matches(plate("petal"), /class="tri"[^>]* d="(.*?)"/g)[0], "M");
+  assert.ok(plate("petal").includes(`<p>${drawn} triangles`), String(drawn));
+  const [shader, colours] = [await read("crates/hirahira_render/src/petal.wgsl"), plate("petal")];
+  for (const line of matches(colours, /<pre><code>([\s\S]*?)<\/code>/g)[0].split("\n")) assert.ok(shader.includes(line), line);
+  assert.ok(shader.includes("const MIDDLE: f32 = 0.45;") && colours.includes("the middle one at 45%"));
+  // The seed and its hashes.
+  const [conformance, msx, amiga] = await Promise.all(["0025-", "0038-", "0024-"].map(decision));
+  for (const [text, page] of [["8007f19c", "8007f19c"], ["seed 2026", "seed 2026"], ["20 000 ticks", "20,000 ticks"], ["seven errors", "seven faults"]]) {
+    assert.ok(conformance.includes(text) && plate("seed").includes(page), text);
+  }
+  assert.ok(amiga.includes("367c0065") && plate("seed").includes("367c0065"));
+  // The copper: as many rows of swatches as sets, in the header of the painting.
+  const painting = await readFile(new URL("../../assets/build/amiga/garden-spring.hhp", import.meta.url));
+  assert.equal(count(plate("copper"), "<rect"), painting.readUInt16BE(14) * painting.readUInt16BE(18));
+  assert.ok(plate("copper").includes(`Every ${painting.readUInt16BE(10)} rows`) && painting.readUInt16BE(14) === 17);
+  // The Z80's ticks.
+  for (const time of ["19.7 ms", "16.7 ms", "3.6 ms", "94 ms", "1.2 s"]) assert.ok(msx.includes(time), time);
+  for (const time of ["19.7 ms", "16.7 ms", "3.6 ms", "94 milliseconds", "1.2 seconds"]) assert.ok(plate("z80").includes(time), time);
 });
 
 test("every flower has its page, in the site map, in llms.txt and in Markdown, with its story", async () => {
@@ -78,7 +97,7 @@ test("every flower has its page, in the site map, in llms.txt and in Markdown, w
     const page = flowerPages[slug];
     const story = matches(card(slug), /<\/p>\s*<p>(.*?)<\/p>/g)[0];
     assert.ok(page.includes(`<p>${story}</p>`), slug);
-    assert.ok(home.includes(`<li><a href="/flowers/${slug}">`), slug);
+    assert.ok(card(slug).includes(`<a href="/flowers/${slug}">`), slug);
     assert.ok(page.includes(`<link rel="canonical" href="${address}flowers/${slug}">`), slug);
     assert.ok(map.includes(`<loc>${address}flowers/${slug}</loc>`), slug);
     assert.ok(llms.includes(`(${address}flowers/${slug}.md)`), slug);
@@ -94,7 +113,7 @@ test("the Markdown of the home page has every heading, question and answer of th
   const words = text => text.replace(/&#39;/g, "'").replace(/&amp;/g, "&").replace(/<[^>]*>|[*`|[\]]|\]?\(https?:[^)]*\)/g, " ").replace(/\s+/g, " ").trim();
   const markdown = words(await read("web/site/index.md"));
   const main = home.split("<main")[1].split("</main>")[0];
-  for (const text of matches(main, /<(?:h2|h3|dt|dd|p)[^>]*>([\s\S]*?)<\/(?:h2|h3|dt|dd|p)>/g)) {
+  for (const text of matches(main, /<(?:h2|h3|h4|dt|dd|p)(?: [^>]*)?>([\s\S]*?)<\/(?:h2|h3|h4|dt|dd|p)>/g)) {
     assert.ok(markdown.replace(/ /g, "").includes(words(text).replace(/ /g, "")), words(text));
   }
 });
@@ -106,7 +125,7 @@ test("the words about blossoms and seasons are complete sentences, their HTML ba
     const picture = matches(one, / alt="(.*?)"/g)[0];
     for (const text of [about, picture]) assert.match(text, /^(?!.* {2}).+\.$/, text);
     assert.equal(count(about, "<i>"), count(about, "</i>"), about);
-    assert.match(one, /<span class="kanji" lang="ja">.+<\/span>/);
+    assert.match(one, /<p class="ja" lang="ja">.+<\/p>/);
   }
   const captions = matches(home, /<figcaption><strong>.*?<\/strong>(.*?)<\/figcaption>/g);
   assert.equal(captions.length, game.seasons.length);

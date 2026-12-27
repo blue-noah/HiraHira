@@ -179,6 +179,21 @@ The JSON-LD (`VideoGame`) describes only the game and contains no botanical or h
   - https://adeac.jp/viewitem/toshima-history/viewer/viewer/pressH160321/data/pressH160321.pdf
   - https://scienceportal.jst.go.jp/newsflash/20190402_01/index.html
 
+**Added on 28 December 2026, for the first plate of the atlas (ADR 0051)**
+
+- The notch at the tip of the petals tells a cherry from a plum, whose petals are round.
+  - https://www.nippon.com/en/articles/-/18911
+  - https://gardens.duke.edu/cherry-blossoms/cherry-identification/
+- It opens pale pink and turns almost white; the base of the petals and the stamens redden before they fall.
+  - https://weathernews.jp/news/202504/020135/
+- It does not set seed with its own pollen, and its trees are grafts or cuttings of one another: a clone.
+  - https://www.biorxiv.org/content/10.1101/573451v1.full-text
+  - https://www.ncbi.nlm.nih.gov/pmc/articles/PMC11369696/
+  - https://cir.nii.ac.jp/crid/1390282680186299776?lang=en
+- Being a clone is why trees in the same conditions flower together.
+  - https://scienceportal.jst.go.jp/newsflash/20190402_01/index.html
+  - https://news.mynavi.jp/techplus/article/dokodemo_science-72/
+
 **Corrected**
 
 - "The flower of Japan" became "Often called the national flower of Japan, though none is official".

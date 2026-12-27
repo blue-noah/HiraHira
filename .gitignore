@@ -21,3 +21,5 @@
 site/data/fingerprints.json
 # The checksums of the disks and of the ROM, written by it too.
 site/data/downloads.json
+# The drawings of the atlas that are data of the game, written by it too (scripts/site-plates.py).
+site/data/plates.json

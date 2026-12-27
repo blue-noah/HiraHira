@@ -3,6 +3,7 @@
 //! as SVG, drawn from its rig. Zola assembles the pages from them (`site/`): the words of the site
 //! are there, here is only what the game knows.
 
+pub mod petal;
 pub mod svg;
 
 use std::fmt::Write as _;
@@ -11,7 +12,7 @@ use std::path::Path;
 use hirahira_controls::{Action, Platform, contacts, ways};
 use hirahira_core::{COLUMNS, Rules, VISIBLE_ROWS, Variety};
 use hirahira_game::{Choice, Pace, Row, Settings, stats};
-use hirahira_garden::{ARENAS, Date, Family, Flower, JAPANESE_GARDEN};
+use hirahira_garden::{ARENAS, Date, Family, Flower, JAPANESE_GARDEN, Rig};
 
 /// The size the blossoms' SVGs declare, in pixels.
 pub const BLOSSOM_SIZE: u16 = 240;
@@ -19,6 +20,8 @@ pub const BLOSSOM_SIZE: u16 = 240;
 /// A JSON value: only what `game.json` needs.
 enum Json {
     Number(u32),
+    /// A coordinate of a drawing.
+    Place(i32),
     Text(String),
     List(Vec<Self>),
     Map(Vec<(String, Self)>),
@@ -40,7 +43,7 @@ impl Json {
     /// Whether the value fits on a line of its own: anything but a map, or a list that has one.
     fn flat(&self) -> bool {
         match self {
-            Self::Number(_) | Self::Text(_) => true,
+            Self::Number(_) | Self::Place(_) | Self::Text(_) => true,
             Self::List(items) => items.iter().all(Self::flat),
             Self::Map(_) => false,
         }
@@ -51,6 +54,9 @@ impl Json {
         match self {
             Self::Number(number) => {
                 let _ = write!(out, "{number}");
+            }
+            Self::Place(place) => {
+                let _ = write!(out, "{place}");
             }
             Self::Text(text) => quote(text, out),
             Self::List(items) => {
@@ -132,7 +138,7 @@ fn species(name: &str) -> Vec<(bool, String)> {
     parts
 }
 
-fn flower(flower: &Flower) -> Json {
+fn flower(flower: &Flower, light: [f32; 3]) -> Json {
     let parts = species(flower.species).into_iter().map(|(italic, text)| {
         Json::List(vec![Json::text(if italic { "italic" } else { "plain" }), Json::Text(text)])
     });
@@ -141,7 +147,35 @@ fn flower(flower: &Flower) -> Json {
         ("slug", Json::text(slug(flower.name))),
         ("common", Json::text(flower.common)),
         ("species", Json::List(parts.collect())),
+        ("drawing", drawing(&flower.rig, light)),
     ])
+}
+
+/// How the blossom is drawn: how many pieces from how many outlines, the colours of its petals under
+/// the season's light and the outline it uses most, for its page of the atlas (ADR 0051).
+fn drawing(rig: &Rig, light: [f32; 3]) -> Json {
+    let number = |count: usize| Json::Number(u32::try_from(count).unwrap_or(u32::MAX));
+    let shapes = petal::shapes(rig);
+    let mut entries = vec![
+        ("pieces", number(rig.elements())),
+        ("outlines", number(shapes.len())),
+        ("curves", number(shapes.iter().map(|shape| petal::curves(shape.outline())).sum())),
+    ];
+    if let Some(petal) = petal::most_used(rig) {
+        let places = |points: &[i32]| Json::List(points.iter().copied().map(Json::Place).collect());
+        let points = |points: &[[i32; 2]]| Json::List(points.iter().map(|point| places(point)).collect());
+        let colours = [rig.palette.base, rig.palette.middle, rig.palette.tip];
+        entries.extend([
+            ("used", number(petal.used)),
+            ("path", Json::Text(petal.path)),
+            ("arms", Json::Text(petal.arms)),
+            ("knots", points(&petal.knots)),
+            ("handles", points(&petal.handles)),
+            ("frame", places(&petal.frame)),
+            ("colours", Json::List(colours.map(|colour| Json::Text(svg::lit(colour, light))).into())),
+        ]);
+    }
+    Json::Map(entries.into_iter().map(|(key, value)| (key.to_owned(), value)).collect())
 }
 
 /// The keys of every action on a platform: each way is a list of keys, by their labels. A way that
@@ -220,7 +254,7 @@ pub fn game() -> String {
             ("name", Json::text(season.name)),
             ("slug", Json::text(slug(season.name))),
             ("months", Json::List(months.collect())),
-            ("flowers", Json::List(season.flowers.iter().map(flower).collect())),
+            ("flowers", Json::List(season.flowers.iter().map(|one| flower(one, season.light)).collect())),
         ])
     });
     let platforms = Platform::ALL.into_iter().map(|platform| (key(platform), keys(platform)));

@@ -3,9 +3,12 @@
 {% set flowers = load_data(path="data/flowers.toml") -%}
 {% set seasons = load_data(path="data/seasons.toml") -%}
 {% set words = load_data(path="data/words.toml") -%}
+{% set plates = load_data(path="data/plates.json") -%}
 {% set keys = game.keys.web -%}
 {% set first = game.seasons[0] -%}
 {% set season_count = game.seasons | length -%}
+{% set sakura = [one for one in first.flowers if one.slug == "sakura"] -%}
+{% set cherry = sakura[0].drawing -%}
 {% set per_season = first.flowers | length -%}
 {% set choice_count = game.choices | length -%}
 <!DOCTYPE html>
@@ -17,12 +20,7 @@
   <meta name="description" content="HiraHira is a relaxing falling-block puzzle game set in a Japanese garden. Match blossoms, build chains and drift through the seasons. Free in your browser.">
   <link rel="canonical" href="https://hirahira.keepcalm.fun/">
   <meta name="robots" content="index, follow, max-image-preview:large">
-  <meta name="theme-color" content="#f7bfcb">
-  <link rel="icon" href="/favicon.ico" sizes="32x32">
-  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
-  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
-  <link rel="manifest" href="/site.webmanifest">
-{% include "view-transition.html" %}
+{% include "head.html" %}
 
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="HiraHira">
@@ -39,17 +37,7 @@
   <meta name="twitter:description" content="Match blossoms, start chain reactions and drift through the four seasons of a Japanese garden.">
   <meta name="twitter:image" content="https://hirahira.keepcalm.fun{{ <address path="img/og-image.jpg"/> }}">
 
-  <link rel="preload" as="font" href="{{ <address path="fonts/shippori-antique-latin.woff2"/> }}" type="font/woff2" crossorigin>
-  <link rel="preload" as="image" href="{{ <address path="img/flowers/sakura.svg"/> }}" fetchpriority="high">
   <link rel="alternate" type="text/markdown" href="/index.md" title="This page in Markdown">
-  <!-- The page's scroll carries the year by where the browser can tie an animation to it, on a wide
-       screen and unless less motion is asked for. Here, before the first drawing, so nothing moves.
-       The sizes are in rem: with bigger letters, or zoomed in, the page needs more room to do it. -->
-  <script>
-    const room = matchMedia("(prefers-reduced-motion: no-preference) and (((min-width: 62rem) and (min-height: 34rem)) or ((min-width: 54rem) and (min-height: 42rem)))");
-    const glides = () => CSS.supports("animation-timeline: view()") && room.matches;
-    document.documentElement.classList.toggle("glide", glides());
-  </script>
   <script type="speculationrules">{"prefetch": [{"where": {"href_matches": "/flowers/*"}, "eagerness": "moderate"}]}</script>
 
   <script type="application/ld+json">
@@ -96,81 +84,50 @@
   </script>
 
   <style>
-{{ <styles names={["year/tokens", "year/site", "year/home"]}/> }}
+{{ <styles names={["atlas/tokens", "atlas/site", "atlas/home"]}/> }}
   </style>
 </head>
 <body>
 
 {% include "header.html" %}
 
-{# The petals the wind carries: the shapes of the game's own rigs (crates/hirahira_garden). #}
-<svg width="0" height="0" class="shapes" aria-hidden="true"><symbol id="petal-spring" viewBox="-1 -1 2 2" overflow="visible"><path transform="translate(0 .5) scale(1 -1)" d="M0 0C-0.22 0.1 -0.6 0.5 -0.52 0.8C-0.46 1 -0.16 1.04 0 0.86C0.16 1.04 0.46 1 0.52 0.8C0.6 0.5 0.22 0.1 0 0Z"/></symbol><symbol id="petal-summer" viewBox="-1 -1 2 2" overflow="visible"><path transform="translate(0 .5) scale(1 -1)" d="M0 0C-0.36 0.06 -0.62 0.48 -0.42 0.76C-0.3 0.9 -0.1 0.97 0 1C0.1 0.97 0.3 0.9 0.42 0.76C0.62 0.48 0.36 0.06 0 0Z"/></symbol><symbol id="petal-autumn" viewBox="-1 -1 2 2" overflow="visible"><path transform="translate(0 .5) scale(1 -1)" d="M0 0C-0.15 0.1 -0.55 0.55 -0.46 0.88L-0.3 0.98L-0.16 0.9L0 1L0.16 0.9L0.3 0.98L0.46 0.88C0.55 0.55 0.15 0.1 0 0Z"/></symbol><symbol id="petal-winter" viewBox="-1 -1 2 2" overflow="visible"><path transform="translate(0 .5) scale(1 -1)" d="M0 0C-0.72 0.2 -0.64 1.05 0 1C0.64 1.05 0.72 0.2 0 0Z"/></symbol></svg>
 <main id="main" tabindex="-1">
-
-  <div class="run">
-    <div class="view" tabindex="0" role="region" aria-label="The year of the garden, from March to February">
-      <div class="track">
-        <section class="hero spring">
-          <h1><strong>HiraHira</strong> <span lang="ja">ひらひら</span> A calm falling-blossom puzzle game</h1>
-          <p class="lead">Pairs of flowers drift down into a Japanese garden. Bring {{ <number n={game.rules.group}/> }} of a kind together and they scatter in the wind, and the blossoms above fall into place for a chain reaction. No timer to beat and no game over: only the seasons turning, one bloom at a time.</p>
-          <p class="ways"><a class="button" href="/play">Play free in your browser</a> <span>Also for <a href="#versions" data-on="mac">Mac</a>, <a href="#versions" data-on="amiga">Amiga</a> and <a href="#versions" data-on="msx">MSX</a></span></p>
-          <p class="meta">No download, no sign-up. Keyboard, mouse or touch screen · Browser with WebGPU.</p>
-          <div class="flower">
-            <img src="{{ <address path="img/flowers/sakura.svg"/> }}" width="600" height="600" fetchpriority="high" alt="{{ flowers.sakura.picture }}">
-            <div class="gust" aria-hidden="true">{% for petal in range(end=6) %}<svg viewBox="-1 -1 2 2" style="--i: {{ loop.index0 }}"><use href="#petal-spring"/></svg>{% endfor %}</div>
-          </div>
-        </section>
-        <div class="year">
-{% if flowers | length != per_season * season_count or seasons | length != season_count %}{{ throw(message="data/flowers.toml or data/seasons.toml has a note that game.json does not know") }}{% endif -%}
-{% for season in game.seasons %}{% set note = seasons[season.slug] %}{% set place = loop.index0 %}          <section class="part {{ season.slug }}" style="--n: {{ place }}">
-            {% for row in range(end=2) %}<div class="wind" aria-hidden="true" style="--row: {{ row }}">{% for petal in range(end=3) %}<svg viewBox="-1 -1 2 2" style="--i: {{ loop.index0 }}"><use href="#petal-{{ season.slug }}"/></svg>{% endfor %}</div>{% endfor %}
-            <div class="head"><h2>{{ season.name }} <span lang="ja">{{ note.kanji }}</span></h2><p>{{ note.span }}</p></div>
-            <ul>
-          {% for flower in season.flowers %}{{ <blossom flower={flower} about={flowers[flower.slug]} line={loop.index0} colour={game.families[loop.index0]} season={place}/> }}{% endfor %}
-            </ul>
-          </section>
-{% endfor %}          <ol class="months" aria-hidden="true">{% for month in words.months %}{% set at = loop.index0 // 3 %}<li class="{{ game.seasons[at].slug }}">{{ month }}</li>{% endfor %}</ol>
-          <div class="now" id="today"><i></i><span>Today</span></div>
-        </div>
-      </div>
+  <div class="cover" id="cover">
+    <div>
+      <p class="ja" lang="ja">ひらひら</p>
+      <h1>HiraHira <span>An atlas of falling blossoms</span></h1>
+      <p class="lead">A quiet puzzle game with {{ flowers | length }} real flowers, free in your browser. These plates show how each was drawn, first by a botanist’s eye and then for a graphics card, an Amiga and an MSX.</p>
+      <p class="do"><a class="button" href="/play">Play in the browser</a> <a href="#sakura">Turn the first plate</a></p>
+      <p class="cap">No download, no sign-up. Keyboard, mouse or touch, in a browser with WebGPU.</p>
     </div>
+    <figure>{{ <garden season="spring" alt="HiraHira in spring: a hanging scroll of blossoms among cherry trees, a stone lantern and a stream." sizes="(width < 64rem) 100vw, 60vw" eager={true}/> }}</figure>
   </div>
 
-  {% include "versions.html" %}
-  <section id="flowers" class="spring">
-    <div class="wrap">
-      <h2>The flowers of HiraHira</h2>
-      <p class="lead">Every flower in the game is a real plant grown in Japan, drawn in the season it is at its best. Each season has {{ <number n={per_season}/> }}, always in the same order of colour: {% for family in game.families %}{% if loop.last %} and {% elif not loop.first %}, {% endif %}{{ family }}{% endfor %}. With fewer kinds in play, the first ones in that order are used. Choose a blossom to read about it.</p>
-      <div class="index">
-{% for season in game.seasons %}        <div>
-          <h3>{{ season.name }}</h3>
-          <ul>
-{% for flower in season.flowers %}            <li><a href="/flowers/{{ flower.slug }}">{{ <capital text={flower.name}/> }} <small>{{ flower.common | safe }}</small></a></li>
-{% endfor %}          </ul>
-        </div>
-{% endfor %}      </div>
-    </div>
-  </section>
+{% include "plates.html" %}
 
-  <section id="about" class="summer">
-    <div class="wrap">
-      <div class="side">
+{% include "versions.html" %}
+
+  <section id="about" class="guide">
+    <div class="head">
       <h2>What is HiraHira?</h2>
-      <p class="lead"><span lang="ja">Hira hira</span> (<span lang="ja">ひらひら</span>) is a Japanese word for the way light, thin things flutter, like petals drifting down. HiraHira is a falling-block puzzle game in the tradition of match-{{ <number n={game.rules.group}/> }} puzzlers, made to be played slowly: hand-drawn vector flowers, a painted garden that changes with the seasons, and generative music that follows your play.</p>
-      </div>
-      <div class="points">
+      <p class="lead"><span lang="ja-Latn">Hira hira</span> (<span lang="ja">ひらひら</span>) is a Japanese word for the way light, thin things flutter, like petals drifting down. HiraHira is a falling-block puzzle game in the tradition of match-{{ <number n={game.rules.group}/> }} puzzlers, made to be played slowly: hand-drawn vector flowers, a painted garden that changes with the seasons, and generative music that follows your play.</p>
+    </div>
+    <div class="body">
+    <div class="rows">
         <div><h3>Relaxing by design</h3><p>There is no game over. When the field fills up, a gust of wind sweeps it clean, half of the small garden is lost, and the season goes on.</p></div>
         <div><h3>Easy to learn, deep to master</h3><p>Matching {{ <number n={game.rules.group}/> }} is simple. Planning chains, where one clear sets off the next, is where the craft begins.</p></div>
         <div><h3>A garden through the year</h3><p>{{ flowers | length }} real plants seen in Japan, {{ <number n={per_season}/> }} for each season, each placed in the season it is at its best around Tokyo and Kyoto.</p></div>
         <div><h3>Seasonal sound</h3><p>Every season has its own music, sound effects and ambience: birdsong in spring, cicadas in summer, crickets in autumn, wind and distant bells in winter.</p></div>
-      </div>
+    </div>
     </div>
   </section>
 
-  <section id="how-to-play" class="autumn">
-    <div class="wrap">
+  <section id="how-to-play" class="guide">
+    <div class="head">
       <h2>How to play</h2>
       <p class="lead">The goal is simple: clear blossoms, build chains and score as many points as you can while the garden moves through the year.</p>
+    </div>
+    <div class="body">
       <ol class="steps">
         <li><strong>A pair of blossoms falls</strong> into a field {{ <number n={game.rules.columns}/> }} columns wide and {{ <number n={game.rules.rows}/> }} rows tall. The wooden tablet beside it (above it on a phone held upright) shows the next two pairs, so you can plan ahead.</li>
         <li><strong>Move and rotate the pair</strong> before it lands. Soft drop it when you know where it belongs.</li>
@@ -181,7 +138,7 @@
         <li><strong>The seasons turn.</strong> Every blossom you clear feeds the small garden at the foot of the field, more so along a chain, and rare flowers feed it most. When it is in full flower the next season begins, with new flowers, colours and sounds. If the field fills to the top, a gust sweeps it and half of the garden is lost.</li>
       </ol>
 
-      <div class="manual">
+      <div>
         <table>
           <caption>Controls in the game</caption>
           <thead><tr><th scope="col">Action</th><th scope="col">Keys</th><th scope="col">Touch</th></tr></thead>
@@ -192,11 +149,11 @@
         </table>
       </div>
 
-      <div class="two">
+      <div class="rows">
         <div>
           <h3>Scoring</h3>
           <p>Each blossom you clear is worth {{ game.rules.points }} points, multiplied by three bonuses that add up:</p>
-          <ul>
+          <ul class="dots-list">
             <li><strong>Chain bonus.</strong> Grows quickly with every link of a chain. This is where the big scores are.</li>
             <li><strong>Group bonus.</strong> For groups larger than {{ <number n={game.rules.group}/> }}.</li>
             <li><strong>Variety bonus.</strong> For clearing several kinds of blossom at once.</li>
@@ -204,7 +161,7 @@
         </div>
         <div>
           <h3>Tips</h3>
-          <ul>
+          <ul class="dots-list">
             <li>Keep groups of three waiting and finish them later, so one clear sets off the next.</li>
             <li>Build chains from the bottom up and keep the third column low: new pairs enter there, and when it is blocked the gust comes and half of the garden is lost.</li>
             <li>Use the preview. Knowing the next two pairs is half the plan.</li>
@@ -215,15 +172,17 @@
     </div>
   </section>
 
-  <section id="pond" class="winter">
-    <div class="wrap">
+  <section id="pond" class="guide">
+    <div class="head">
       <h2>The title pond</h2>
       <p class="lead">The game opens on a koi pond at dusk. {% set count %}{{ <number n={choice_count}/> }}{% endset %}{{ count | capitalize }} petals float on the water: {% for choice in game.choices %}{% if loop.last %} and {% elif not loop.first %}, {% endif %}<strong>{{ choice.label }}</strong> {{ words.choices[choice.id] }}{% endfor %}. The chosen petal glows in slow ripples, and a koi swims over to nudge it.</p>
-      <div class="pond">
+    </div>
+    <div class="body">
         <figure>
-          <img src="{{ <address path="img/pond.webp"/> }}" srcset="{{ <address path="img/pond-480.webp"/> }} 480w, {{ <address path="img/pond.webp"/> }} 960w" sizes="(max-width: 880px) calc(100vw - 2.5rem), 600px" width="960" height="540" loading="lazy" alt="The title screen: a deep teal koi pond with lily pads, drifting sakura petals and the word HiraHira, with four large petals floating on the water, Play, Settings, Scores and Quit, and koi swimming beneath them.">
-          <figcaption>The pond is drawn by the game as it runs: no image is downloaded for it.</figcaption>
+          <img src="{{ <address path="img/pond.webp"/> }}" srcset="{{ <address path="img/pond-480.webp"/> }} 480w, {{ <address path="img/pond.webp"/> }} 960w" sizes="(width < 64rem) 90vw, 55vw" width="960" height="540" loading="lazy" alt="The title screen: a deep teal koi pond with lily pads, drifting sakura petals and the word HiraHira, with four large petals floating on the water, Play, Settings, Scores and Quit, and koi swimming beneath them.">
+          <figcaption class="cap">The pond is drawn by the game as it runs: no image is downloaded for it.</figcaption>
         </figure>
+      <div>
         <table>
           <caption>On the pond</caption>
           <thead><tr><th scope="col">Action</th><th scope="col">Keys</th><th scope="col">Mouse or touch</th></tr></thead>
@@ -233,8 +192,7 @@
           </tbody>
         </table>
       </div>
-
-      <div class="manual">
+      <div>
         <table>
           <caption>The menu</caption>
           <thead><tr><th scope="col">Row</th><th scope="col">What it shows</th><th scope="col">Touch</th></tr></thead>
@@ -242,26 +200,26 @@
 {% include "menu-rows.html" %}
           </tbody>
         </table>
-        <p class="note">Settings on the pond unrolls the menu, a hanging scroll written in ink; during a game <kbd>Esc</kbd> opens it too, and pauses. In the menu, {% for control in controls.menu %}{{ <keys control={control} keys={keys}/> }}: {{ control.action[0] | lower }}{{ control.action[1:] }}{% if not loop.last %}; {% endif %}{% endfor %}. Changing the blossoms or the pace starts a new game. Your choices are remembered the next time you play.</p>
+        <p class="cap">Settings on the pond unrolls the menu, a hanging scroll written in ink; during a game <kbd>Esc</kbd> opens it too, and pauses. In the menu, {% for control in controls.menu %}{{ <keys control={control} keys={keys}/> }}: {{ control.action[0] | lower }}{{ control.action[1:] }}{% if not loop.last %}; {% endif %}{% endfor %}. Changing the blossoms or the pace starts a new game. Your choices are remembered the next time you play.</p>
       </div>
 
       <p><a class="button" href="/play">Start a game</a></p>
     </div>
   </section>
 
-  <section id="seasons" class="night">
-    <div class="wrap">
-      <h2>{% set count %}{{ <number n={season_count}/> }}{% endset %}{{ count | capitalize }} seasons in a Japanese garden</h2>
-      <p class="lead">The garden behind the board changes with the season, and so do the flowers, the light and the music. The game starts in today's real season: in December the garden is in winter. Spring plays in a bright major key; winter turns to a soft minor, with sleigh-like bells as the snow begins.</p>
-    </div>
+  <section id="seasons">
+    <h2>{% set count %}{{ <number n={season_count}/> }}{% endset %}{{ count | capitalize }} seasons in a Japanese garden</h2>
+    <p class="lead">The garden behind the board changes with the season, and so do the flowers, the light and the music. The game starts in today's real season: in December the garden is in winter. Spring plays in a bright major key; winter turns to a soft minor, with sleigh-like bells as the snow begins.</p>
     <div class="shots">
 {% include "season-figures.html" %}
     </div>
   </section>
 
-  <section id="faq" class="faq spring">
-    <div class="wrap">
+  <section id="faq" class="guide faq">
+    <div class="head">
       <h2>Questions</h2>
+    </div>
+    <div class="body">
       <dl>
         <dt>Is HiraHira free?</dt>
         <dd>Yes. It runs in your browser, with no download, no account and no ads.</dd>
@@ -281,37 +239,41 @@
     </div>
   </section>
 
-  <section id="statistics" class="summer">
-    <div class="wrap">
+  <section id="statistics" class="guide">
+    <div class="head">
       <h2>Statistics</h2>
       <p class="lead">To learn how long games last, which machines play them and which browsers cannot, the browser game sends one small anonymous note when its page opens, and one when a game ends or you leave the page. They have no cookie and no identifier: they carry nothing that links two games of yours, or one note to the other, and nothing is stored in your browser for it.</p>
+    </div>
+    <div class="body">
+    <div class="text">
       <h3>What the note of a game says</h3>
-      <ul>
+      <ul class="dots-list">
 {% for field in game.statistics.fields[1:] %}          <li><code>{{ field[0] }}</code>: {{ field[1] | safe }}</li>{% if not loop.last %}
 {% endif %}{% endfor %}
       </ul>
       <h3>What the note of the page says</h3>
-      <ul>
+      <ul class="dots-list">
 {% for field in game.statistics.opening_fields[1:] %}          <li><code>{{ field[0] }}</code>: {{ field[1] | safe }}</li>{% if not loop.last %}
 {% endif %}{% endfor %}
       </ul>
       <p>Games longer than {{ game.statistics.most_minutes }} minutes count as {{ game.statistics.most_minutes }}. The Amiga site sends only how long its play page was open.</p>
       <h3>What it never says</h3>
-      <ul>
+      <ul class="dots-list">
         <li>Your IP address: the server reads the notes and keeps only their fields.</li>
         <li>Your browser's full User-Agent, or your GPU's full name: only the families and major versions above.</li>
         <li>Your initials, your high scores or your settings.</li>
       </ul>
       <p>If your browser sends <em>Do Not Track</em> or <em>Global Privacy Control</em>, nothing is sent. The Mac app sends nothing unless you turn on <strong>Statistics</strong> in its menu. The notes are kept for three months, in Cloudflare Workers Analytics Engine; visits to these pages are counted by Cloudflare Web Analytics, which uses no cookies.</p>
     </div>
+    </div>
   </section>
 
-  <section class="cta autumn">
-    <div class="wrap">
-      <h2>Ready for a quiet moment?</h2>
-      <p>The garden is waiting. One game takes as long as you like.</p>
-      <a class="button" href="/play">Play HiraHira</a>
+  <section class="cover end">
+    <div>
+    <h2>The plates are still. The garden is not.</h2>
+    <p class="do"><a class="button" href="/play">Play in the browser</a> <a href="https://amiga.hirahira.keepcalm.fun/">On the Amiga</a> <a href="https://msx.hirahira.keepcalm.fun/">On the MSX</a></p>
     </div>
+    <figure>{{ <garden season="winter" alt={seasons.winter.picture} sizes="(width < 64rem) 100vw, 60vw" eager={false}/> }}</figure>
   </section>
 
 </main>
@@ -319,101 +281,29 @@
 {% include "footer.html" %}
 <script>
   {
-    // The line of today, and the year's place in the page: where the scroll carries the year by, a
-    // flower reached with the keyboard, the arrows and the link to today move the page.
-    const [run, view, track, today] = [".run", ".view", ".track", "#today"].map(name => document.querySelector(name));
-    const now = new Date();
-    const day = (now.getMonth() + 10) % 12 + (now.getDate() - 1) / 31;
-    today.style.setProperty("--day", day);
-    today.classList.toggle("late", day > 11.5);
-    today.classList.add("set");
-    // From here on the script leads to it: the browser's own way to the anchor stops short of the line.
-    today.removeAttribute("id");
-    const travel = () => track.offsetWidth - view.clientWidth;
-    const show = (element, behavior) => {
-      const box = element.getBoundingClientRect();
-      // Near the two ends of the year there is no way to the middle: the year stops at its end.
-      const x = Math.max(0, Math.min(travel(), box.left - track.getBoundingClientRect().left + box.width / 2 - view.clientWidth / 2));
-      if (glides()) scrollTo({ top: run.offsetTop + x * (run.offsetHeight - view.offsetHeight) / travel(), behavior });
-      else view.scrollTo({ left: x, behavior });
-    };
-    const toToday = event => {
-      if (location.hash === "#today" || event?.type === "click") { run.scrollIntoView({ behavior: "instant" }); show(today, event ? "auto" : "instant"); event?.preventDefault(); }
-    };
-    document.querySelectorAll('a[href="/#today"]').forEach(link => link.addEventListener("click", toToday));
-    toToday();
-    // A link to one of the versions also chooses it.
-    document.querySelectorAll("[data-on]").forEach(link => link.addEventListener("click", () => { document.getElementById(`on-${link.dataset.on}`).checked = true; }));
-
-    // Flowers that open as their month comes in. Each is already there, as an image; at the first
-    // scroll the ones still out of sight become drawings of the page, petal by petal, and the scroll
-    // opens them. Without scroll-driven animations, or with reduced motion, they stay images.
-    const blossoms = [...document.querySelectorAll(".blossom")];
-    const place = () => {
-      const [start, width] = [track.getBoundingClientRect().left, view.clientWidth];
-      const way = travel() / 100;
-      for (const blossom of blossoms) {
-        const x = blossom.getBoundingClientRect().left - start;
-        blossom.style.setProperty("--from", (x - width) / way);
-        // The last flowers never reach the middle of the window: they open just before the year ends.
-        blossom.style.setProperty("--to", Math.min(99, (x - width * 0.45) / way));
-      }
-    };
+    // The cherry comes apart with the slider, which is of no use without this script.
+    const [slider, cherry] = [document.getElementById("open"), document.querySelector(".cherry")];
     const open = () => {
-      place();
-      addEventListener("resize", place);
-      for (const [number, blossom] of blossoms.entries()) {
-        const image = blossom.querySelector("img");
-        if (blossom.getBoundingClientRect().left < view.clientWidth) continue;
-        fetch(image.src).then(answer => answer.text()).then(text => {
-          // The names inside a drawing are its own: in the page they need a prefix.
-          const own = text.replace(/(id="|url\(#|href="#)/g, `$1b${number}-`);
-          const drawing = document.importNode(new DOMParser().parseFromString(own, "image/svg+xml").documentElement, true);
-          const petals = [...drawing.querySelectorAll("use")];
-          petals.forEach((petal, order) => {
-            const group = document.createElementNS(drawing.namespaceURI, "g");
-            group.style.setProperty("--i", order / petals.length);
-            petal.replaceWith(group);
-            group.append(petal);
-          });
-          drawing.setAttribute("aria-hidden", "true");
-          image.replaceWith(drawing);
-        }).catch(() => {});
-      }
+      cherry.style.setProperty("--open", slider.value / 100);
+      slider.setAttribute("aria-valuetext", `${slider.value} per cent apart`);
     };
-    if (CSS.supports("animation-timeline: view()") && matchMedia("(prefers-reduced-motion: no-preference)").matches) {
-      const first = ({ currentTarget }) => {
-        if (currentTarget === window && !glides()) return;
-        for (const one of [window, view]) one.removeEventListener("scroll", first);
-        open();
-      };
-      for (const one of [window, view]) one.addEventListener("scroll", first, { passive: true });
-    }
-    view.addEventListener("focusin", ({ target }) => {
-      const box = target.getBoundingClientRect();
-      const whole = box.left >= 0 && box.right <= view.clientWidth && box.top >= 0 && box.bottom <= innerHeight;
-      if (glides() && target !== view && !target.closest("[popover]") && !whole) show(target, "instant");
-    });
-    view.addEventListener("keydown", event => {
-      const step = { ArrowLeft: -1, ArrowRight: 1 }[event.key];
-      if (glides() && step && event.target === view) { event.preventDefault(); scrollBy({ top: step * innerWidth / 3 }); }
-    });
-    view.addEventListener("wheel", ({ deltaX, deltaY }) => {
-      if (glides() && Math.abs(deltaX) > Math.abs(deltaY)) scrollBy({ top: deltaX, behavior: "instant" });
-    }, { passive: true });
-    // Zoomed in, or in a lower window, the first screen may no longer fit: the year becomes a region
-    // that scrolls sideways, or the other way round, and stays at the month it was showing.
-    let share = 0;
-    view.addEventListener("scroll", () => { share = view.scrollLeft / travel(); }, { passive: true });
-    room.addEventListener("change", () => {
-      const before = glides() ? share : -track.getBoundingClientRect().left / travel();
-      const below = scrollY - run.offsetTop - run.offsetHeight;
-      document.documentElement.classList.toggle("glide", glides());
-      view.scrollLeft = glides() ? 0 : before * travel();
-      const top = below > -innerHeight ? run.offsetHeight + below : glides() ? before * (run.offsetHeight - view.offsetHeight) : 0;
-      scrollTo({ top: run.offsetTop + top, behavior: "instant" });
-      place();
-    });
+    slider.addEventListener("input", open);
+    slider.closest("[hidden]").hidden = false;
+    open();
+
+    // Today on the calendar: a line in every bar, and what is in season in Japan.
+    const [calendar, today, now] = [document.querySelector(".cal"), document.querySelector(".today"), new Date()];
+    const day = now.getMonth() + (now.getDate() - 1) / new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
+    calendar.style.setProperty("--day", day);
+    calendar.classList.add("dated");
+    const names = [...calendar.querySelectorAll("li[data-from]")].filter(({ dataset: { from, to } }) =>
+      Number(from) < Number(to) ? from <= day && day < to : from <= day || day < to).map(row => row.querySelector("b").textContent);
+    const date = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "long" }).format(now);
+    today.textContent = `The line across the bars is today, ${date}. In season in Japan now: ${new Intl.ListFormat("en-GB").format(names)}.`;
+    today.hidden = false;
+
+    // A link to one of the machines also chooses it.
+    document.querySelectorAll("[data-on]").forEach(link => link.addEventListener("click", () => { document.getElementById(`on-${link.dataset.on}`).checked = true; }));
   }
 </script>
 

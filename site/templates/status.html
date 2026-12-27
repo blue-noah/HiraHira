@@ -8,15 +8,9 @@
   <meta name="description" content="A live check of what HiraHira needs from your browser: WebGPU, the graphics adapter, Web Audio and local storage, with what to do when something is missing.">
   <meta name="robots" content="noindex, follow">
   <link rel="canonical" href="https://hirahira.keepcalm.fun/status">
-  <meta name="theme-color" content="#f7bfcb">
-  <link rel="icon" href="/favicon.ico" sizes="32x32">
-  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
-  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
-  <link rel="manifest" href="/site.webmanifest">
-{% include "view-transition.html" %}
-  <link rel="preload" as="font" href="{{ <address path="fonts/shippori-antique-latin.woff2"/> }}" type="font/woff2" crossorigin>
+{% include "head.html" %}
   <style>
-{{ <styles names={["year/tokens", "year/site", "status"]}/> }}
+{{ <styles names={["atlas/tokens", "atlas/site", "status"]}/> }}
   </style>
 </head>
 <body>
@@ -25,7 +19,6 @@
 
 <main id="main" tabindex="-1">
   <section class="status">
-    <div class="wrap">
       <h1>Can this browser play HiraHira?</h1>
       <p class="lead">This page checks, right now and in this browser, what the game needs. Nothing is sent anywhere: the checks run on your device.</p>
       <p class="verdict" data-verdict="checking" role="status" aria-live="polite">Checking this browser…</p>
@@ -45,8 +38,7 @@
         </li>{% if not loop.last %}
 {% endif %}{% endfor %}
       </ul>
-      <p class="note">If a check says “missing” and you think it should not, the page <code>chrome://gpu</code> in Chrome and Edge, or <code>about:support</code> in Firefox, tells more about the graphics card.</p>
-    </div>
+      <p class="cap">If a check says “missing” and you think it should not, the page <code>chrome://gpu</code> in Chrome and Edge, or <code>about:support</code> in Firefox, tells more about the graphics card.</p>
   </section>
 </main>
 

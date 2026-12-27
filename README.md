@@ -59,6 +59,7 @@ node --test web/stats/client.test.mjs web/stats/endpoint.test.mjs   # the statis
 scripts/stats-query.sh days                   # the anonymous statistics: days, minutes, gpus, platforms, openings, screens, languages or SQL (token in the environment)
 ./scripts/site-fonts.sh                       # the website's font subsets (needs uv and the network)
 ./scripts/site-images.sh                      # the website's season captures, social picture and pond, from the game (needs magick and the GPU)
+uv run --no-project --with pillow==11.3.0 scripts/site-pixels.py   # the ports' blossom in the atlas, as SVG
 ./scripts/amiga-site-images.sh                # the Amiga site's captures, from the game in Copperline (needs magick)
 ./scripts/msx-site-images.sh                  # the MSX site's captures, from the game in openMSX (needs magick)
 scripts/build-amiga-site.sh amiga/build <Copperline checkout>   # the Amiga site to publish, with the disks and the player
@@ -81,11 +82,11 @@ The `web` profile optimises for size (`opt-level = "z"`). The wasm weighs about 
 The website in `web/site` is plain HTML and CSS, with a few lines of script, and no JavaScript framework or bundler. The plan with its measurable requirements is in [`docs/plans/site.md`](docs/plans/site.md).
 
 - **Written from the game's data.** The blossoms, their names, species and colours, the seasons, the menu and the title screen come from the same crates the game uses, and the blossom pictures are drawn as SVG from their rigs. [Zola](https://www.getzola.org) assembles the pages from the project in `site/`, and `make site-check` fails in CI when the committed pages differ from what it writes, so the site cannot drift away from the game. The site's own words, kanji, flowering months and descriptions, are keyed by the catalogue and its tests check that they cover it exactly; the keys come from `crates/hirahira_controls`, the table the games read.
-- **The platform instead of libraries.** The phone menu and the blossom cards are native popovers; pages change with cross-document view transitions; the home page is a year that the scroll carries by, with no script while it moves (ADR 0047); layout uses cascade layers, nesting and container queries. Each is a progressive enhancement, and nothing moves when the system asks for reduced motion.
+- **The platform instead of libraries.** The phone menu and the blossom cards are native popovers; pages change with cross-document view transitions; the plates of the home page are SVG and MathML written from the game's data, and arrive with the scroll without a script (ADR 0051); layout uses cascade layers, nesting and container queries. Each is a progressive enhancement, and nothing moves when the system asks for reduced motion.
 - **Accessible first.** A skip link, a visible focus ring, landmarks, one heading per level, AA contrast with colours defined in oklch, and every control reachable with the keyboard.
-- **Light.** The home page loads in less than 50 KB. One self-hosted font for the headings, Shippori Antique, cut to the characters the pages use; images in WebP and SVG, sized for phones and screens; files whose address carries their fingerprint are cached for a year. Without WebGPU, `/play` downloads none of the game's code.
+- **Light.** Before the pictures of the game, the home page loads in 100 KB, 62 of them for five self-hosted fonts cut to the characters the pages use; images in AVIF, WebP and SVG, sized for phones and screens; files whose address carries their fingerprint are cached for a year. Without WebGPU, `/play` downloads none of the game's code.
 - **Easy to read for machines.** Every flower has its page; the texts are also in Markdown, listed in `/llms.txt`; the pages carry schema.org data and `sitemap.xml` comes from the same data.
-- **Honest answers.** `/status` checks live what the game needs from the browser and says what to do when something is missing; an unknown address answers 404 with its own page, instead of the landing page with 200; printing the home page gives the manual on A4.
+- **Honest answers.** `/status` checks live what the game needs from the browser and says what to do when something is missing; an unknown address answers 404 with its own page, instead of the landing page with 200; printing the home page gives the atlas on A4.
 - **Tested in a browser.** `web/smoke/smoke.mjs` serves the site the way Cloudflare Pages does and checks every page in Chromium, in CI.
 
 ## Amiga

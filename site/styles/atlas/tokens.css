@@ -1,0 +1,48 @@
+/* The atlas (ADR 0051). Its fonts are cut by scripts/site-fonts.sh to the characters the pages use:
+   Newsreader for the text, its display cut for the headings, its italics for the Latin names; Hanken
+   Grotesk for the labels; Shippori Mincho for the Japanese. font-display: swap never hides a text
+   while its font arrives. */
+@font-face { font-family: "Newsreader"; font-display: swap; src: url("NEWSREADER-TEXT") format("woff2"); unicode-range: RANGE; }
+@font-face { font-family: "Newsreader"; font-style: italic; font-display: swap; src: url("NEWSREADER-ITALIC") format("woff2"); unicode-range: RANGE; }
+@font-face { font-family: "Newsreader Display"; font-display: swap; src: url("NEWSREADER-DISPLAY") format("woff2"); unicode-range: RANGE; }
+@font-face { font-family: "Hanken Grotesk"; font-weight: 400 600; font-display: swap; src: url("HANKEN-GROTESK") format("woff2"); unicode-range: RANGE; }
+@font-face { font-family: "Shippori Mincho"; font-display: swap; src: url("SHIPPORI-MINCHO") format("woff2"); unicode-range: U+3040-30FF, U+4E00-9FFF; }
+/* Stand in while the fonts arrive, as wide and as tall as them, so that nothing moves. */
+@font-face { font-family: "Text fallback"; src: local("Times New Roman"), local("Liberation Serif"); size-adjust: 100.2%; ascent-override: 73.3%; descent-override: 26.4%; line-gap-override: 0%; }
+@font-face { font-family: "Text fallback"; font-style: italic; src: local("Times New Roman Italic"), local("Liberation Serif Italic"); size-adjust: 92.7%; ascent-override: 79.3%; descent-override: 28.6%; line-gap-override: 0%; }
+@font-face { font-family: "Display fallback"; src: local("Times New Roman"), local("Liberation Serif"); size-adjust: 108.2%; ascent-override: 67.9%; descent-override: 24.5%; line-gap-override: 0%; }
+@font-face { font-family: "Label fallback"; src: local("Arial"), local("Liberation Sans"); size-adjust: 101.3%; ascent-override: 98.7%; descent-override: 29.9%; line-gap-override: 0%; }
+
+/* The order of the layers: later layers win, whatever the specificity. */
+@layer tokens, base, layout, components, motion, forced, print;
+
+/* How far the cherry is taken apart, from 0 to 1. */
+@property --open { syntax: "<number>"; inherits: true; initial-value: 0.34; }
+
+@layer tokens {
+  :root {
+    color-scheme: light dark;
+    --page: light-dark(oklch(97% 0.005 210), oklch(23.5% 0.018 235));
+    --leaf: light-dark(oklch(99.2% 0.003 210), oklch(27% 0.019 235));
+    --line: light-dark(oklch(84% 0.014 225), oklch(40% 0.02 235));
+    --ink: light-dark(oklch(31% 0.035 245), oklch(92% 0.012 220));
+    --soft: light-dark(oklch(47% 0.03 240), oklch(75% 0.022 225));
+    --rose: light-dark(oklch(50% 0.125 5), oklch(80% 0.085 5));
+    --blue: light-dark(oklch(48% 0.085 245), oklch(78% 0.07 240));
+    --bar-blue: light-dark(oklch(70% 0.055 238), oklch(55% 0.065 240));
+    --good: light-dark(oklch(43% 0.09 155), oklch(80% 0.09 155));
+    --bad: light-dark(oklch(47% 0.15 28), oklch(80% 0.1 28));
+    --poor: light-dark(oklch(46% 0.09 70), oklch(82% 0.09 80));
+
+    --text: "Newsreader", "Text fallback", Georgia, serif;
+    --display: "Newsreader Display", "Display fallback", Georgia, serif;
+    --label: "Hanken Grotesk", "Label fallback", Arial, sans-serif;
+    --code: ui-monospace, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+    --japanese: "Shippori Mincho", "Hiragino Mincho ProN", "Noto Serif CJK JP", serif;
+
+    --side: clamp(1.15rem, 5vw, 9rem);
+    --rise: clamp(4rem, 8vw, 11rem);
+    /* The height of the bar at the top: what a link leads to stops under it. */
+    --bar: 3.4rem;
+  }
+}

@@ -1,11 +1,13 @@
-"""Subsets Shippori Antique, the font of the main site (ADR 0047), into two WOFF2 files: the Latin
-letters, which every page preloads, and the Japanese characters the pages use, read from the site's
-own words. Called by site-fonts.sh, with fonttools.
+"""Subsets the fonts of the main site, the atlas (ADR 0051), into small WOFF2 files: Newsreader for the
+text, the headings and the italics, Hanken Grotesk for the labels, Shippori Mincho for the Japanese
+characters the pages use, read from the site's own words. The title of Shippori Antique that the game's
+page keeps (play.html) is made here too. Called by site-fonts.sh, with fonttools.
 
-The font has no o and u with a macron, which the romanised names need (rengyō, shūmeigiku): they are
-drawn here, the letter with a bar as thick as the hyphen above it.
+Newsreader and Hanken Grotesk are variable fonts: each cut keeps only the size and the weights the
+site uses, which makes a file a third of the whole axis. Shippori Antique has no o and u with a macron:
+they are drawn here, the letter with a bar as thick as the hyphen above it.
 
-Usage: site-fonts.py <ShipporiAntique-Regular.ttf> <repository>
+Usage: site-fonts.py <folder with the fonts> <repository>
 """
 import re
 import sys
@@ -16,9 +18,18 @@ from fontTools.pens.recordingPen import DecomposingRecordingPen
 from fontTools.pens.ttGlyphPen import TTGlyphPen
 from fontTools.subset import Options, Subsetter
 from fontTools.ttLib import TTFont
+from fontTools.varLib.instancer import instantiateVariableFont
 
-LATIN = {*range(0x20, 0x7F), *map(ord, "\u00a0©·×éōūŌŪ–—‘’“”…←→↑↓−")}
+# Must match the unicode-range of the @font-face rules in site/styles/atlas/tokens.css.
+LATIN = {*range(0x20, 0x7F), *map(ord, "\u00a0©·×éōūŌŪ–—‘’“”…−")}
 MACRONS = {"ō": "o", "ū": "u", "Ō": "O", "Ū": "U"}
+# The file, the font, the axes it keeps and where.
+CUTS = [
+    ("newsreader-text", "Newsreader", {"opsz": 18, "wght": 400}),
+    ("newsreader-display", "Newsreader", {"opsz": 72, "wght": 350}),
+    ("newsreader-italic", "Newsreader-Italic", {"opsz": 18, "wght": 400}),
+    ("hanken-grotesk", "HankenGrotesk", {"wght": (400, 600)}),
+]
 
 
 def add_macrons(font: TTFont) -> None:
@@ -53,22 +64,33 @@ def add_macrons(font: TTFont) -> None:
                 table.cmap[ord(macron)] = name
 
 
+def cut(font: TTFont, unicodes: set, axes: dict, out: Path) -> None:
+    features = ["kern", "liga", "vert"]
+    options = Options(hinting=False, layout_features=features, flavor="woff2", drop_tables=["DSIG", "GDEF"] if not axes else ["DSIG"])
+    subsetter = Subsetter(options)
+    subsetter.populate(unicodes=unicodes)
+    subsetter.subset(font)
+    missing = "".join(chr(one) for one in unicodes - set(font.getBestCmap()))
+    if missing:
+        sys.exit(f"error: {out.name} has no {missing}")
+    if axes:
+        font = instantiateVariableFont(font, axes)
+    font.flavor = "woff2"
+    font.save(out)
+    print(f"{out}: {out.stat().st_size / 1024:.1f} KiB, {len(unicodes)} characters")
+
+
 def main() -> None:
-    source, root = Path(sys.argv[1]), Path(sys.argv[2])
+    fonts, root = Path(sys.argv[1]), Path(sys.argv[2])
+    out = root / "web/site/fonts"
     words = [*(root / "site/data").glob("*.toml"), *(root / "site/templates").glob("*.html")]
     japanese = {ord(one) for file in words for one in re.findall(r"[\u3040-\u30ff\u4e00-\u9fff]", file.read_text("utf-8"))}
-    for name, unicodes in [("latin", LATIN), ("japanese", japanese)]:
-        font = TTFont(source, recalcTimestamp=False)
-        if name == "latin":
-            add_macrons(font)
-        options = Options(hinting=False, layout_features=["kern", "vert"], flavor="woff2", drop_tables=["DSIG", "GDEF"])
-        subsetter = Subsetter(options)
-        subsetter.populate(unicodes=unicodes)
-        subsetter.subset(font)
-        font.flavor = "woff2"
-        out = root / f"web/site/fonts/shippori-antique-{name}.woff2"
-        font.save(out)
-        print(f"{out}: {out.stat().st_size / 1024:.1f} KiB, {len(unicodes)} characters")
+    for name, font, axes in CUTS:
+        cut(TTFont(fonts / f"{font}.ttf", recalcTimestamp=False), LATIN, axes, out / f"{name}.woff2")
+    cut(TTFont(fonts / "ShipporiMincho-Regular.ttf", recalcTimestamp=False), japanese, {}, out / "shippori-mincho.woff2")
+    antique = TTFont(fonts / "ShipporiAntique-Regular.ttf", recalcTimestamp=False)
+    add_macrons(antique)
+    cut(antique, LATIN, {}, out / "shippori-antique-latin.woff2")
 
 
 main()

@@ -31,3 +31,4 @@ magick $shots/game-0.png -filter point -resize 300% -gravity center -crop 1200x6
 print "$img/og-msx.jpg: $(( $(wc -c < $img/og-msx.jpg) / 1024 )) KiB"
 # The main site shows the spring capture too.
 cp $img/msx-spring.webp $root/web/site/img/msx.webp
+cp $img/msx-autumn.webp $root/web/site/img/

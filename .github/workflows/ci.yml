@@ -88,15 +88,16 @@ jobs:
             echo "amiga=$(has '^amiga/|^assets/build/amiga/')"
             # The Amiga site carries the disks and the player, built from the game: any change to
             # the game, its assets, the pages, their data, the font or the build publishes it again.
-            echo "amiga-site=$(has '^amiga/|^assets/build/amiga/|^web/amiga/|^site/|^crates/hirahira_(controls|core|game|garden)/|^crates/hirahira_assets/src/site|^web/site/(fonts/|favicon\.svg$)|^scripts/(build-amiga-site\.sh|site\.sh|amiga-player\.toml)$|^\.github/actions/zola/')"
-            # The pages are written from the game's data, the keys included; the statistics' script
+            echo "amiga-site=$(has '^amiga/|^assets/build/amiga/|^web/amiga/|^site/|^crates/hirahira_(controls|core|game|garden)/|^crates/hirahira_assets/src/site|^web/site/(fonts/|favicon\.svg$)|^scripts/(build-amiga-site\.sh|site\.sh|site-plates\.py|amiga-player\.toml)$|^\.github/actions/zola/')"
+            # The pages are written from the game's data, the keys included, and their plates from the
+            # renderer, the Amiga's painting and the numbers in the decisions; the statistics' script
             # and endpoint share the game's lists (ADR 0034).
-            echo "site=$(has '^site/|^scripts/site(\.sh|-markdown\.py)$|^crates/hirahira_assets/|^web/site/|^web/amiga/|^web/msx/|^web/smoke/|^web/stats/|^web/cloudflare/|^web/_headers$|^web/_redirects$|^crates/hirahira_(controls|core|game|garden)/|^Makefile$|^\.github/actions/zola/')"
+            echo "site=$(has '^site/|^scripts/site(\.sh|-markdown\.py|-plates\.py)$|^crates/hirahira_assets/|^crates/hirahira_render/src/(tessellate\.rs|petal\.wgsl)$|^assets/build/amiga/garden-spring\.hhp$|^docs/adr/|^web/site/|^web/amiga/|^web/msx/|^web/smoke/|^web/stats/|^web/cloudflare/|^web/_headers$|^web/_redirects$|^crates/hirahira_(controls|core|game|garden)/|^Makefile$|^\.github/actions/zola/')"
             # The MSX ROM has the core and what the converter makes of the paintings and of the
             # Amiga's blossoms; its check plays the reference game of the Amiga's crate.
             echo "msx=$(has '^msx/|^crates/hirahira_(assets|controls|core)/|^amiga/rust-core/|^assets/art/backgrounds/|^assets/build/amiga/cells/')"
             # The MSX site carries the ROM: the same, and the pages with their data.
-            echo "msx-site=$(has '^msx/|^crates/hirahira_(assets|controls|core)/|^amiga/rust-core/|^assets/art/backgrounds/|^assets/build/amiga/cells/|^web/msx/|^site/|^crates/hirahira_(game|garden)/|^web/site/fonts/|^web/smoke/|^scripts/(build-msx-site|build-msx-player|site)\.sh$|^\.github/actions/zola/')"
+            echo "msx-site=$(has '^msx/|^crates/hirahira_(assets|controls|core)/|^amiga/rust-core/|^assets/art/backgrounds/|^assets/build/amiga/cells/|^web/msx/|^site/|^crates/hirahira_(game|garden)/|^web/site/fonts/|^web/smoke/|^scripts/((build-msx-site|build-msx-player|site)\.sh|site-plates\.py)$|^\.github/actions/zola/')"
             echo "deps=$(has '(^|/)Cargo\.(toml|lock)$|^deny\.toml$')"
           } | tee -a "$GITHUB_OUTPUT"
 

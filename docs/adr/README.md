@@ -48,7 +48,8 @@
 | [0044](0044-todays-garden-on-the-msx.md) | Today's garden on the MSX: the clock proposes the date and the player confirms it |
 | [0045](0045-amiga-start-in-two-parts.md) | The Amiga starts with the loader alone, and measures its start |
 | [0046](0046-phones.md) | iOS and Android from the same crate as the Mac and the browser |
-| [0047](0047-site-year.md) | The website is a year: 24 flowers at their dates, a page for each, Markdown for agents, 50 KB |
+| [0047](0047-site-year.md) | Superseded by 0051. The website is a year: 24 flowers at their dates, a page for each, Markdown for agents, 50 KB |
 | [0048](0048-msx-scores-in-the-cartridges-flash.md) | The MSX's scores and settings stay in the cartridge's own flash |
 | [0049](0049-mac-app.md) | A Mac app without a Developer ID: one script, not published |
 | [0050](0050-webp-inside-the-program.md) | The backgrounds inside the program are WebP, 1920 × 1080, decoded in Rust |
+| [0051](0051-site-atlas.md) | The website is an atlas in six plates, drawn from the game's own data |

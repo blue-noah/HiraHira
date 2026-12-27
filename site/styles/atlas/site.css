@@ -1,0 +1,111 @@
+@layer base {
+  *, ::before, ::after { box-sizing: border-box; min-width: 0; }
+  /* The letters grow with the window, from a phone to a 5K display, and with the reader's own size. */
+  html {
+    font: 400 clamp(1.09rem, 1rem + 0.32vw, 1.7rem)/1.62 var(--text);
+    background: var(--page); color: var(--ink); scroll-padding-top: calc(3.4em + 1px); /* --bar: WebKit counts a rem of the root's own as 16 px. */ -webkit-text-size-adjust: 100%;
+  }
+  @media (width > 160rem) { html { font-size: 0.82vw; } }
+  @media (prefers-reduced-motion: no-preference) { html { scroll-behavior: smooth; } }
+  body { margin: 0; overflow-x: clip; }
+  h1, h2, h3, h4, p, figure, dl, dd, ul, ol { margin: 0; }
+  img, svg { display: block; max-width: 100%; height: auto; }
+  p, li, dd, td { text-wrap: pretty; }
+  a { color: inherit; text-underline-offset: 0.2em; text-decoration-thickness: 1px; &:hover { color: var(--rose); } }
+  h1, h2 { font-family: var(--display); font-weight: 400; font-synthesis: none; line-height: 1.1; letter-spacing: -0.014em; text-wrap: balance; overflow-wrap: break-word; }
+  h1 { font-size: clamp(3.1rem, 1.3rem + 6.4vw, 12rem); line-height: 0.92; }
+  h2 { font-size: clamp(2.05rem, 1.3rem + 2.8vw, 5rem); }
+  h3, h4 { font: 600 1em/1.35 var(--label); }
+  strong, th { font-family: var(--label); font-weight: 600; font-size: 0.94em; }
+  code { font: 0.84em/1.6 var(--code); overflow-wrap: anywhere; }
+  kbd {
+    display: inline-block; min-width: 1.9em; padding: 0.2em 0.5em; text-align: center; white-space: nowrap;
+    font: 500 0.82em/1.3 var(--label); border: 1px solid var(--soft); border-bottom-width: 2px; border-radius: 4px; background: var(--leaf);
+  }
+  [lang="ja"] { font-family: var(--japanese); font-style: normal; }
+  :focus-visible { outline: 2px solid var(--blue); outline-offset: 4px; border-radius: 3px; }
+  main:focus { outline: none; }
+}
+
+@layer layout {
+  .wrap { padding-inline: var(--side); }
+  section { padding: var(--rise) var(--side); }
+  section + section { border-top: 1px solid var(--line); }
+}
+
+@layer components {
+  .skip-link {
+    position: fixed; left: 0; top: 0; z-index: 100; translate: 0 -120%;
+    background: var(--ink); color: var(--page); padding: 0.9rem 1.3rem; font: 600 1rem/1.2 var(--label);
+    &:focus-visible { translate: 0 0; outline-offset: -6px; outline-color: var(--page); }
+    &:hover { color: var(--page); }
+  }
+
+  /* A solid bar: what scrolls goes under it whole, and never shows through its words. */
+  header.top {
+    position: sticky; top: 0; z-index: 10; background: var(--page); border-bottom: 1px solid var(--line); font: min(1rem, 5vw)/1.2 var(--label);
+    & .wrap { display: flex; align-items: center; height: var(--bar); gap: clamp(0.2rem, 1.2vw, 1.6rem); }
+    & a, & button { display: flex; align-items: center; min-height: 44px; min-width: 24px; text-decoration: none; }
+    & .brand { font-weight: 600; margin-right: auto; }
+    & nav { display: flex; align-items: center; gap: inherit; }
+    & .numerals { display: flex; list-style: none; padding: 0; & a { justify-content: center; padding-inline: clamp(0.45rem, 0.9vw, 1rem); font: 1.05rem/1 var(--text); padding-top: 0.32rem; } }
+    & .play { font-weight: 600; padding-left: 0.6em; }
+    & .menu-button { font: 500 0.95em/1 var(--label); color: inherit; background: none; border: 0; padding: 0 0.6em; cursor: pointer; &:hover { color: var(--rose); } }
+    & :focus-visible { outline-offset: -4px; }
+  }
+  @media (width < 48rem) { header.top .numerals { display: none; } }
+
+  /* The contents: a native popover under the bar, so Esc and a tap outside close it and the focus
+     goes back to its button. */
+  #site-menu {
+    position: fixed; inset: var(--bar) 0 auto auto; width: min(44rem, 100%); max-height: calc(100dvh - var(--bar)); overflow: auto;
+    margin: 0; border: 1px solid var(--line); border-top: 0; background: var(--leaf); color: var(--ink); padding: 1.4rem var(--side) 1.8rem;
+    & .group { font: 600 0.85rem/1.4 var(--label); letter-spacing: 0; color: var(--rose); padding-top: 0.6rem; }
+    & ul { list-style: none; padding: 0; }
+    & a { font: 1.12rem/1.3 var(--text); gap: 0.8rem; }
+    & li span { flex: 0 0 1.8rem; color: var(--soft); }
+    &:popover-open { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); gap: 0 2rem; }
+  }
+
+  .button {
+    display: inline-block; background: var(--ink); color: var(--page); padding: 0.8em 1.5em; border: 1px solid transparent; border-radius: 3px;
+    text-decoration: none; font: 600 0.95em/1.2 var(--label); transition: background 0.3s;
+    &:hover { background: var(--rose); color: var(--page); }
+  }
+  .do { display: flex; flex-wrap: wrap; gap: 0.8rem 1.7rem; align-items: center; & a:not(.button) { padding-block: 0.5rem; } }
+  .no { font: 500 0.92em/1.4 var(--label); color: var(--rose); }
+  .lead { font-size: 1.2em; line-height: 1.5; max-width: 32em; }
+  .cap { font: 0.86em/1.5 var(--label); color: var(--soft); }
+
+  table { width: 100%; border-collapse: collapse; font-size: 0.95em; line-height: 1.45; }
+  caption { text-align: left; font: 600 1.05em/1.35 var(--label); padding-bottom: 0.8rem; }
+  th, td { text-align: left; padding: 0.65rem 1.2rem 0.65rem 0; border-top: 1px solid var(--line); vertical-align: top; }
+  thead th { border: 0; color: var(--soft); }
+  tbody th { font: inherit; }
+  @media (width < 30rem) { th, td { hyphens: auto; padding-right: 0.7rem; } }
+  td:has(kbd) { line-height: 1.9; }
+
+  footer {
+    border-top: 1px solid var(--line); padding-block: 2.4rem 3rem; font: 0.86rem/1.6 var(--label); color: var(--soft);
+    & .wrap { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); gap: 1rem 3rem; }
+  }
+}
+
+/* The colours are the reader's own: what was told by a ground is told by a border or by their ink. */
+@layer forced {
+  @media (forced-colors: active) {
+    .button, .skip-link { border: 1px solid; }
+    header.top, [popover] { border-color: CanvasText; }
+  }
+}
+
+@layer print {
+  @media print {
+    :root { color-scheme: light; --side: 0; --rise: 1.4rem; }
+    html { font-size: 10.5pt; background: none; }
+    header.top, .skip-link, footer, .button, .slide { display: none !important; }
+    section, figure, li, tr, dd { break-inside: avoid; }
+    section { break-inside: auto; }
+    h2, h3, dt { break-after: avoid; }
+  }
+}
