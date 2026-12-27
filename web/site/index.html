@@ -292,7 +292,7 @@
        the page's own scroll carries the year by. */
     @layer layout {
       :root { --month: clamp(290px, 27vw, 640px); --hero: 92vw; --tall: max(100svh, 34rem); --head: 4.2rem; --strip: 12.4rem;
-        --title: clamp(4.1rem, min(13.5vw, 24svh), 19rem); }
+        --title: clamp(4.1rem, min(13.5vw, 24svh, 100svh - 28rem), 19rem); }
       @media (max-aspect-ratio: 1/1), (max-width: 800px) { :root { --tall: max(100svh, 46rem); } }
       .shapes { position: absolute; }
       .run { background: var(--spring); }
