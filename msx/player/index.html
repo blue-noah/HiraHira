@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: GPL-2.0-or-later
+     The page around webBlueMSX+ (https://github.com/fuujii256/WebBlueMSX-Plus) for HiraHira: it
+     starts the emulator with the game's ROM in slot 1, and gives touch screens a joystick. It is
+     part of the player, and like it under the GNU GPL 2.0 or later; the game's ROM is a separate
+     work that the player loads. scripts/build-msx-player.sh puts it beside the emulator. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>HiraHira in webBlueMSX+</title>
+<style>
+  :root { color-scheme: dark; font: 1rem/1.4 system-ui, sans-serif; }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  html, body { height: 100%; margin: 0; background: #17120f; color: #f4efe6; }
+  body { display: flex; flex-direction: column; }
+  #stage { position: relative; flex: 1; min-height: 0; display: grid; place-items: center; overflow: hidden; }
+  canvas { display: block; image-rendering: pixelated; outline: none; }
+  button { font: inherit; color: inherit; background: #3a2c26; border: 1px solid #6b564b; border-radius: 10px; min-height: 44px; padding: 0 1rem; cursor: pointer; }
+  button:focus-visible { outline: 3px solid #f0a9bd; outline-offset: 2px; }
+  #start { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 0.8rem; padding: 1rem; text-align: center; background: #17120f; }
+  #start button { background: #a83256; border-color: #a83256; font-size: 1.2rem; padding: 0.6rem 2rem; }
+  #start p { margin: 0; max-width: 30rem; }
+  #bar { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; padding: 0.4rem 0.6rem; font-size: 0.85rem; }
+  #bar span { flex: 1; min-width: 10rem; }
+  #bar a { color: #f0a9bd; }
+  #pad { display: none; justify-content: space-between; gap: 0.5rem; padding: 0.4rem; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+  #pad div { display: flex; gap: 0.3rem; flex: 4; }
+  #pad div + div { flex: 2; justify-content: flex-end; }
+  #pad button { flex: 1; min-width: 0; max-width: 72px; min-height: 56px; padding: 0; font-size: 1.4rem; touch-action: none; }
+  #pad button.down { background: #a83256; }
+  @media (pointer: coarse) { #pad { display: flex; } }
+</style>
+</head>
+<body>
+<div id="stage">
+  <canvas id="canvas" width="544" height="480" tabindex="0" aria-label="The MSX's screen"></canvas>
+  <div id="start">
+    <button id="go" type="button">Start</button>
+    <p id="message" role="status">An emulated MSX with the V9968, 5 MB to download.</p>
+  </div>
+</div>
+<div id="pad" role="group" aria-label="Touch controls">
+  <div>
+    <button type="button" data-code="ArrowLeft" aria-label="Left">←</button>
+    <button type="button" data-code="ArrowUp" aria-label="Up, or rotate clockwise">↑</button>
+    <button type="button" data-code="ArrowDown" aria-label="Down">↓</button>
+    <button type="button" data-code="ArrowRight" aria-label="Right">→</button>
+  </div>
+  <div>
+    <button type="button" data-code="KeyZ" aria-label="Rotate anticlockwise">↺</button>
+    <button type="button" data-code="Space" aria-label="Rotate clockwise, or choose in the menu">↻</button>
+  </div>
+</div>
+<div id="bar">
+  <span>webBlueMSX+, an unofficial version of blueMSX+ · <a href="licenses/" target="_blank" rel="noopener">Licences</a> · <a href="player-source.tar.xz" download>Source</a></span>
+  <button id="reset" type="button">Reset</button>
+  <button id="full" type="button">Full screen</button>
+</div>
+<script>
+'use strict';
+const at = id => document.getElementById(id);
+const [stage, canvas, start, message, go] = ['stage', 'canvas', 'start', 'message', 'go'].map(at);
+const ROM = '/media/hirahira.rom';
+
+// The emulator chooses the canvas's own size; the page only scales it, on whole pixels of the display.
+function fit() {
+  const scale = Math.min(stage.clientWidth / canvas.width, stage.clientHeight / canvas.height);
+  const dots = window.devicePixelRatio || 1;
+  canvas.style.width = Math.max(1, Math.floor(canvas.width * scale * dots)) / dots + 'px';
+  canvas.style.height = Math.max(1, Math.floor(canvas.height * scale * dots)) / dots + 'px';
+}
+new ResizeObserver(fit).observe(stage);
+new MutationObserver(fit).observe(canvas, { attributes: true, attributeFilter: ['width', 'height'] });
+
+function failed(text) {
+  message.textContent = text;
+  start.hidden = false;
+  go.hidden = false;
+  go.textContent = 'Reload';
+  go.onclick = () => location.reload();
+}
+
+// Puts the cartridge in slot 1: the emulated MSX starts again with it.
+function insert(rom) {
+  Module.FS.mkdirTree('/media');
+  Module.FS.writeFile(ROM, rom);
+  Module.ccall('webInsertMedia', 'void', ['string'], [ROM]);
+}
+
+// The emulator loads only after a click, which browsers want before they let a page make sounds.
+go.onclick = async () => {
+  go.hidden = true;
+  message.textContent = 'Loading…';
+  if (typeof WebAssembly === 'undefined') return failed('This browser has no WebAssembly.');
+  let rom;
+  try {
+    const answer = await fetch('../rom/hirahira.rom');
+    if (!answer.ok) throw new Error(answer.status);
+    rom = new Uint8Array(await answer.arrayBuffer());
+  } catch {
+    return failed('The game could not be downloaded.');
+  }
+  window.Module = {
+    canvas,
+    print: text => console.log(text),
+    printErr: text => console.log(text),
+    onRuntimeInitialized() {
+      start.hidden = true;
+      fit();
+      canvas.focus();
+      insert(rom);
+    },
+    onAbort: () => failed('The emulator has stopped.'),
+  };
+  const script = document.createElement('script');
+  script.src = 'bluemsx.js';
+  script.onerror = () => failed('The emulator could not be downloaded.');
+  document.body.append(script);
+  at('reset').onclick = () => { if (start.hidden) insert(rom); canvas.focus(); };
+};
+
+at('full').onclick = () => {
+  if (document.fullscreenElement) document.exitFullscreen();
+  else document.documentElement.requestFullscreen?.().catch(() => {});
+  canvas.focus();
+};
+// iPhones have no full screen for pages.
+at('full').hidden = !document.fullscreenEnabled;
+
+// The keys the game uses must not scroll the page. The emulator hears them on the window.
+window.addEventListener('keydown', event => {
+  if (event.target === canvas && /^(Arrow|Space$)/.test(event.code)) event.preventDefault();
+});
+stage.addEventListener('click', () => canvas.focus());
+
+// A touch button is a key held down: the emulator turns the arrows and Space into the joystick too.
+const KEYS = { ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40, Space: 32, KeyZ: 90 };
+function key(type, code) {
+  const names = { Space: ' ', KeyZ: 'z' };
+  canvas.dispatchEvent(new KeyboardEvent(type, { code, key: names[code] ?? code, keyCode: KEYS[code], which: KEYS[code], bubbles: true, cancelable: true }));
+}
+for (const button of document.querySelectorAll('#pad button')) {
+  const code = button.dataset.code;
+  const release = () => { if (button.classList.replace('down', 'up')) key('keyup', code); };
+  button.addEventListener('pointerdown', event => {
+    event.preventDefault();
+    button.setPointerCapture(event.pointerId);
+    button.classList.remove('up');
+    button.classList.add('down');
+    key('keydown', code);
+  });
+  for (const end of ['pointerup', 'pointercancel', 'lostpointercapture']) button.addEventListener(end, release);
+  button.addEventListener('contextmenu', event => event.preventDefault());
+}
+</script>
+</body>
+</html>

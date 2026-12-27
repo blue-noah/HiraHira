@@ -78,6 +78,7 @@ build() {
   put amiga/not-found $work/amiga/404.html
   put stats $work/amiga/stats.js
   put msx $work/msx/index.html
+  put msx/play $work/msx/play.html
   put msx/not-found $work/msx/404.html
   mkdir -p $work/amiga/fonts $work/msx/fonts
   \cp -f $root/web/site/fonts/*.woff2 $work/amiga/fonts/
