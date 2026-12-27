@@ -23,8 +23,8 @@ struct Air {
     count: u16,
     /// The smallest and the largest, in cells.
     size: (f32, f32),
-    /// The colours, one speck each in turn.
-    palettes: [Palette; 2],
+    /// The colours of the base and of the rest, one speck each in turn.
+    colours: [(Rgb, Rgb); 2],
     /// How many times a minute the slowest speck crosses the window.
     crossings: u16,
     /// How far the wind carries a speck to the right as it crosses, in window widths.
@@ -35,11 +35,6 @@ struct Air {
     rising: bool,
 }
 
-/// The colours of a petal, from the base to the tip.
-const fn plain(base: Rgb, tip: Rgb) -> Palette {
-    Palette { base, middle: tip, tip }
-}
-
 /// A speck in the air: its centre in pixels, how it is drawn, its shape and its colours.
 pub(crate) type Speck = ((f32, f32), Sprite, (u8, Palette));
 
@@ -48,7 +43,7 @@ const AIRS: [Air; 4] = [
     Air {
         count: 18,
         size: (0.42, 0.72),
-        palettes: [plain([250, 168, 196], [255, 214, 230]), plain([255, 204, 222], [255, 240, 245])],
+        colours: [([250, 168, 196], [255, 214, 230]), ([255, 204, 222], [255, 240, 245])],
         crossings: 3,
         drift: 0.22,
         opacity: 0.9,
@@ -57,7 +52,7 @@ const AIRS: [Air; 4] = [
     Air {
         count: 16,
         size: (0.14, 0.26),
-        palettes: [plain([255, 245, 168], [255, 255, 219]), plain([230, 250, 158], [250, 255, 214])],
+        colours: [([255, 245, 168], [255, 255, 219]), ([230, 250, 158], [250, 255, 214])],
         crossings: 1,
         drift: 0.06,
         opacity: 0.75,
@@ -66,7 +61,7 @@ const AIRS: [Air; 4] = [
     Air {
         count: 14,
         size: (0.5, 0.85),
-        palettes: [plain([224, 82, 20], [250, 153, 51]), plain([178, 31, 20], [235, 82, 41])],
+        colours: [([224, 82, 20], [250, 153, 51]), ([178, 31, 20], [235, 82, 41])],
         crossings: 3,
         drift: 0.26,
         opacity: 0.92,
@@ -75,7 +70,7 @@ const AIRS: [Air; 4] = [
     Air {
         count: 42,
         size: (0.16, 0.36),
-        palettes: [plain([255; 3], [255; 3]), plain([235, 245, 255], [255; 3])],
+        colours: [([255; 3], [255; 3]), ([235, 245, 255], [255; 3])],
         crossings: 2,
         drift: 0.1,
         opacity: 0.85,
@@ -106,7 +101,8 @@ pub(crate) fn air(season: Season, time: f32, layout: &Layout) -> impl Iterator<I
         let down = if air.rising { 1.0 - way } else { way } * 1.1 - 0.05;
         let swing = (TAU * (time * f32::from(speck % 4 + 6) / MINUTE + chance(1))).sin();
         let x = (chance(2) * 1.2 - 0.2 + air.drift * way) * width + swing * 0.45 * cell;
-        let palette = air.palettes[usize::from(speck % 2)];
+        let (base, tip) = air.colours[usize::from(speck % 2)];
+        let palette = Palette { base, middle: tip, tip };
         let size = air.size.0 + (air.size.1 - air.size.0) * chance(3);
         // The three shapes one after the other, so that the specks of each are drawn together.
         let shape = u8::try_from(speck * 3 / air.count).unwrap_or(0);
