@@ -6,8 +6,8 @@
 mod native {
     use core::cell::RefCell;
     use core::future::{Future, ready};
-    use std::sync::Arc;
-    use std::time::{SystemTime, UNIX_EPOCH};
+    use std::sync::{Arc, OnceLock, mpsc};
+    use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
     use hirahira_game::{HighScores, ScoresStore, Settings, SettingsStore, stats};
     use hirahira_garden::{Date, Season};
@@ -19,6 +19,7 @@ mod native {
     use crate::app::{App, Ready};
     use crate::quit::{WayOut, way_out};
     use crate::statistics::{Said, VERSION};
+    use crate::telemetry;
 
     pub(crate) use std::time::Instant;
 
@@ -98,6 +99,44 @@ mod native {
     /// On macOS quitting closes the app, like its window.
     pub(crate) const WAY_OUT: WayOut = way_out(false);
 
+    /// The telemetry is on if `HIRAHIRA_TELEMETRY` is set, and not to 0.
+    pub(crate) fn telemetry_wanted() -> bool {
+        std::env::var_os("HIRAHIRA_TELEMETRY").is_some_and(|value| !value.is_empty() && value != "0")
+    }
+
+    /// The telemetry counts from the start of the program.
+    pub(crate) fn telemetry_clock(started: Instant) -> Duration {
+        started.elapsed()
+    }
+
+    /// Writes a line of the telemetry on the terminal, with the memory of the process, which the
+    /// system's `ps` knows: on a thread of its own, in order, so that asking does not slow the game.
+    pub(crate) fn telemetry_write(line: &str) {
+        static LINES: OnceLock<mpsc::Sender<String>> = OnceLock::new();
+        let lines = LINES.get_or_init(|| {
+            let (sender, lines) = mpsc::channel::<String>();
+            std::thread::spawn(move || {
+                for line in lines {
+                    match resident_bytes() {
+                        Some(ram) => eprintln!("{line} ram={ram}"),
+                        None => eprintln!("{line}"),
+                    }
+                }
+            });
+            sender
+        });
+        let _ = lines.send(line.to_owned());
+    }
+
+    /// The memory of this process that is in the machine's RAM, in bytes.
+    fn resident_bytes() -> Option<u64> {
+        let process = std::process::id().to_string();
+        let said =
+            std::process::Command::new("/bin/ps").args(["-o", "rss=", "-p", &process]).output().ok()?;
+        let kilobytes: u64 = String::from_utf8(said.stdout).ok()?.trim().parse().ok()?;
+        Some(kilobytes * 1024)
+    }
+
     /// On macOS there is no page to go to: quitting closes the app.
     pub(crate) const fn visit(_: &str) {}
 
@@ -133,6 +172,7 @@ mod native {
                 .collect();
             block_on(async {
                 let mut renderer = Renderer::new(window, size.width, size.height).await?;
+                telemetry::mark("gpu", &[("gpu", &hirahira_render::gpu_bytes())]);
                 let decoded = decoding
                     .into_iter()
                     .map(|(season, thread)| {
@@ -141,10 +181,15 @@ mod native {
                     .collect();
                 let mut broken = Ok(());
                 hang_everything(&Decoded(RefCell::new(decoded)), first, |season, painting| match painting {
-                    Ok(painting) => renderer.hang(season, painting),
+                    Ok(painting) => {
+                        if let Err(error) = renderer.hang(season, painting) {
+                            report(&error);
+                        }
+                    }
                     Err(error) => broken = Err(error),
                 })
                 .await;
+                telemetry::mark("paintings", &[("gpu", &hirahira_render::gpu_bytes())]);
                 broken.map(|()| Box::new(renderer))
             })
         });
@@ -299,6 +344,7 @@ mod native {
 
 #[cfg(target_arch = "wasm32")]
 mod web {
+    use core::time::Duration;
     use std::sync::Arc;
 
     use hirahira_game::{HighScores, ScoresStore, Settings, SettingsStore};
@@ -313,6 +359,7 @@ mod web {
     use crate::app::{App, Ready};
     use crate::quit::{WayOut, way_out};
     use crate::statistics::{Said, VERSION};
+    use crate::telemetry;
 
     pub(crate) use web_time::Instant;
 
@@ -332,6 +379,28 @@ mod web {
         {
             let _ = window.dispatch_event(&event);
         }
+    }
+
+    /// The telemetry is on if the page's address has `?telemetry`.
+    pub(crate) fn telemetry_wanted() -> bool {
+        let search = web_sys::window().and_then(|window| window.location().search().ok());
+        search.is_some_and(|search| {
+            search.trim_start_matches('?').split('&').any(|part| part.split('=').next() == Some("telemetry"))
+        })
+    }
+
+    /// The telemetry counts from when the page was asked for, so that the download of the game
+    /// counts too.
+    pub(crate) fn telemetry_clock(started: Instant) -> Duration {
+        let since_page = web_sys::window().and_then(|window| window.performance()).map(|clock| clock.now());
+        since_page.map_or_else(|| started.elapsed(), |now| Duration::from_secs_f64(now / 1000.0))
+    }
+
+    /// Writes a line of the telemetry in the browser's console, with the memory of the wasm.
+    pub(crate) fn telemetry_write(line: &str) {
+        const PAGE: usize = 65_536;
+        let wasm = core::arch::wasm32::memory_size::<0>() * PAGE;
+        console_log(&JsValue::from_str(&format!("{line} wasm={wasm}")));
     }
 
     /// Browsers start the audio only after a gesture of the player.
@@ -379,6 +448,7 @@ mod web {
         wasm_bindgen_futures::spawn_local(async move {
             let ready = Renderer::new(window, size.width, size.height).await.map(Box::new);
             let drawing = ready.is_ok();
+            telemetry::mark("gpu", &[("gpu", &hirahira_render::gpu_bytes())]);
             let _ = proxy.send_event(Ready::Renderer(ready));
             if !drawing {
                 return;
@@ -429,6 +499,7 @@ mod web {
                 return Err(JsValue::from_str(&format!("HiraHira: {address}: {}", response.status())));
             }
             let blob: web_sys::Blob = JsFuture::from(response.blob()?).await?.dyn_into()?;
+            telemetry::mark("downloaded", &[("name", &file), ("bytes", &blob.size())]);
             let bitmap = JsFuture::from(window.create_image_bitmap_with_blob(&blob)?).await?.dyn_into()?;
             Ok(Painting::Bitmap(bitmap))
         }
@@ -437,6 +508,10 @@ mod web {
     /// In the browser the event loop goes on after returning: errors reach the console.
     #[allow(clippy::unnecessary_wraps, reason = "same signature as the macOS version")]
     pub(crate) fn run(event_loop: EventLoop<Ready>, app: App) -> Result<(), Box<dyn std::error::Error>> {
+        // Without this a program that stops says only "unreachable" in the browser.
+        std::panic::set_hook(Box::new(|panic| {
+            console_error(&JsValue::from_str(&format!("HiraHira: {panic}")));
+        }));
         event_loop.spawn_app(app);
         Ok(())
     }
@@ -508,6 +583,8 @@ mod web {
     extern "C" {
         #[wasm_bindgen(js_namespace = console, js_name = error)]
         fn console_error(message: &JsValue);
+        #[wasm_bindgen(js_namespace = console, js_name = log)]
+        fn console_log(message: &JsValue);
     }
 }
 

@@ -247,31 +247,37 @@ impl Groups {
 
     /// Adds the rows from `from` up to `to`, after those below: one pass over the cells, each joined
     /// to the one on its left and to the one below. On the Z80 of the MSX visiting the groups one by
-    /// one took more than half a second.
+    /// one took more than half a second. A pass for each array, and the blossoms apart: with all in one loop
+    /// the Z80 ran out of registers, and it took ten times as long.
     fn add_rows(&mut self, board: &Board, from: u8, to: u8) {
-        let mut index = usize::from(from) * usize::from(COLUMNS);
-        for row in from..to {
-            for column in 0..COLUMNS {
-                #[allow(clippy::cast_possible_truncation, reason = "there are fewer than 256 cells")]
-                let own = index as u8;
-                self.parents[index] = own;
-                let cell = board.cells[index];
+        let mut index = from * COLUMNS;
+        let cells = usize::from(index)..usize::from(to * COLUMNS);
+        self.sizes[cells.clone()].fill(0);
+        for (own, parent) in (index..).zip(&mut self.parents[cells.clone()]) {
+            *parent = own;
+        }
+        for row in board.cells[cells].chunks_exact(usize::from(COLUMNS)) {
+            let mut before = Cell::Empty;
+            for &cell in row {
                 if let Cell::Blossom(_) = cell {
-                    self.sizes[index] = 1;
-                    let left = column > 0 && board.cells[index - 1] == cell;
-                    let below = row > 0 && board.cells[index - usize::from(COLUMNS)] == cell;
-                    // Most blossoms have neither.
-                    if left {
-                        self.join(index - 1, index);
-                    }
-                    if below {
-                        self.join(index - usize::from(COLUMNS), index);
-                    }
-                } else {
-                    self.sizes[index] = 0;
+                    self.add(board, index, cell, before);
                 }
+                before = cell;
                 index += 1;
             }
+        }
+    }
+
+    /// Adds the blossom of cell `index`, after `before` in its row. Most have none of the same kind beside them.
+    #[inline(never)]
+    fn add(&mut self, board: &Board, index: u8, cell: Cell, before: Cell) {
+        let at = usize::from(index);
+        self.sizes[at] = 1;
+        if cell == before {
+            self.join(at - 1, at);
+        }
+        if index >= COLUMNS && board.cells[at - usize::from(COLUMNS)] == cell {
+            self.join(at - usize::from(COLUMNS), at);
         }
     }
 

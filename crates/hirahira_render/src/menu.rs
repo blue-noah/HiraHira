@@ -29,7 +29,7 @@
 use core::f32::consts::{PI, TAU};
 
 use hirahira_game::{
-    Answer, Area, Atlas, Background, Bird, Leaf, MenuView, QuestionView, Sheet as Plan, Sprite,
+    Answer, Area, Atlas, Background, Bird, Leaf, MenuView, PauseView, QuestionView, Sheet as Plan, Sprite,
 };
 
 use crate::blend::{between, multiply};
@@ -268,6 +268,25 @@ pub fn draw_question(layout: &Layout, background: &Background, view: &QuestionVi
         letters,
         ..Drawing::scroll(layout, &sheet, &colours, (QuestionView::PAPER, view.wash))
     }
+}
+
+/// What the sign of the pause `view` draws in the window of `layout`, with the season's colours: the
+/// small scroll with its paper, that the game is paused and how to resume. No sprites.
+#[must_use]
+pub fn draw_pause(layout: &Layout, background: &Background, view: &PauseView) -> Drawing {
+    let layout = &question_layout(layout);
+    let sheet = Sheet::new(layout, PauseView::PAPER, view.unrolled);
+    let colours = Colours::of(background);
+    let ink =
+        |size: f32| Lettering { size: size * layout.cell, tracking: 0.0, colour: INK, opacity: TEXT_FULL };
+    let line = |words: &str, y: f32, size: f32| {
+        text::write(words, sheet.baseline(0.0, y, size), Align::Centre, ink(size))
+    };
+    let mut letters = line(PauseView::TITLE, PauseView::TITLE_Y, TITLE_SIZE);
+    letters.extend(line(&view.resume.words(), PauseView::RESUME_Y, QUESTION_SIZE));
+    // The wash marks what to do, as it marks the chosen row of the menu.
+    let wash = Area { y: PauseView::RESUME_Y, half_height: 0.45, ..PauseView::PAPER };
+    Drawing { letters, ..Drawing::scroll(layout, &sheet, &colours, (PauseView::PAPER, wash)) }
 }
 
 /// What the menu `view` draws in the window of `layout`, with the season's colours.

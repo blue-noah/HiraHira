@@ -8,6 +8,7 @@ mod high_scores;
 mod menu;
 mod motion;
 mod particles;
+mod pause;
 mod presenter;
 mod question;
 mod scene;
@@ -27,6 +28,7 @@ pub use high_scores::{
     Entry, HighScores, INITIALS, Initials, InitialsEntry, LETTERS, ROWS, ScoresStore, Table,
 };
 pub use menu::{Area, Atlas, Bird, Dot, Exit, Leaf, Line, Menu, MenuView, Outcome, Press, Row, Sheet};
+pub use pause::{PauseSign, PauseView, Resume};
 pub use question::{Answer, Question, QuestionView};
 pub use scene::{Background, Bloom, Image, Morph, PLANTS, Scene, Sprite, Tint};
 pub use scores::{Back, Scores, ScoresEvent, ScoresOutcome, ScoresView};

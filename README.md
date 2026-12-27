@@ -52,6 +52,7 @@ uv run scripts/glyphs.py                      # regenerates the menu letters fro
 make site                                     # needs Zola: rewrites the website's pages and blossom pictures in web/site, and the Amiga and MSX sites in web/amiga and web/msx
 make site-check                               # fails if web/site, web/amiga or web/msx is not what Zola writes, as in CI
 npm ci --prefix web/smoke && node web/smoke/smoke.mjs   # the smoke test of the three websites in Chromium
+node web/smoke/keys.mjs                        # every key pressed in the browser game, after scripts/build-web.sh
 node --test web/smoke/pages.test.mjs           # the checks of the pages that need no browser
 node --test web/stats/client.test.mjs web/stats/endpoint.test.mjs   # the statistics' script and endpoint (ADR 0034)
 scripts/stats-query.sh days                   # the anonymous statistics: days, minutes, gpus, platforms, openings, screens, languages or SQL (token in the environment)
@@ -226,6 +227,15 @@ Q during the initials asks before quitting, as everywhere; yes keeps the season 
 The game counts, anonymously, how long games last and what plays them (ADR 0034). At the end of a game, or when the page is hidden, the browser page sends one small event to `/api/stats`, a Pages Function of the `hirahira` project that writes it to Workers Analytics Engine: minutes played, seasons reached, a band of the score and of the median frame rate, the GPU's vendor and architecture, a band of the screen size, browser and system families with their major version, the game's version. When it opens, the page also says whether the browser has WebGPU, with the same families, the size of the screen and the browser's language (ADR 0043). No cookie, no identifier, no IP address, no User-Agent. With Do Not Track or Global Privacy Control nothing is sent. The macOS app sends the same event only when Statistics is turned on in its menu, off by default; the Amiga site sends only how long its play page was open. The site's Statistics section says the same to the players. Visits are counted by Cloudflare Web Analytics, without cookies.
 
 `scripts/stats-query.sh` reads the events with the Analytics Engine SQL API: games per day, minutes, GPUs, platforms, or any SQL. It needs `CLOUDFLARE_API_TOKEN`, with Account Analytics Read only, and `CLOUDFLARE_ACCOUNT_ID` in the environment.
+
+## Telemetry
+
+For whoever works on the game, not for the players: when each phase of the start and of the play happens, and the memory in use. It is off unless asked for, and it goes nowhere but to the terminal or the browser's console; the anonymous statistics above are another thing.
+
+- **macOS:** `HIRAHIRA_TELEMETRY=1 cargo run --release`, on the terminal. The milliseconds are counted from the start of the program.
+- **Browser:** `/play?telemetry`, in the console. The milliseconds are counted from when the page was asked for, so the download counts.
+
+Every version writes the same lines, `HH <milliseconds> <phase> [key=value ...]`, with the memory in bytes: `ram=` is the process's, `wasm=` the game's in the browser, `gpu=` the textures and buffers the drawing has asked for. While a game is played, `frames` says every ten seconds the frame rate, the frames over 25 ms and the longest one. `buttons`, `pause`, `sound`, `menu`, `question` and the like say what the keys have changed: the tests of the keys read them.
 
 ## License
 

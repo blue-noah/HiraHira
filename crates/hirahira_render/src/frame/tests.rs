@@ -92,6 +92,7 @@ fn sprite(image: Image, x: f32, y: f32) -> Sprite {
 
 fn scene(sprites: Vec<Sprite>) -> Scene {
     Scene {
+        pause: None,
         background: Background { season: SPRING, previous: WINTER, mix: 1.0, tint: [1.0; 3] },
         sprites,
         preview: [SAKURA_PAIR, SAKURA_PAIR],
@@ -958,4 +959,18 @@ fn the_plants_of_the_garden_are_drawn_below_the_field() {
     let bare = Frame::new(&scene(Vec::new()), &layout());
     let planted = Frame::new(&Scene { garden, ..scene(Vec::new()) }, &layout());
     assert!(planted.petals.len() > bare.petals.len());
+}
+
+#[test]
+fn the_sign_of_the_pause_hangs_in_front_of_the_still_game() {
+    let layout = layout();
+    let still = Scene { grey: 1.0, ..scene(vec![blossom(Variety::First, 0.5, 0.5)]) };
+    let view = hirahira_game::PauseView { unrolled: 1.0, resume: hirahira_game::Resume::Key("P") };
+    let before = Frame::with_question(&still, &layout, &Backdrops::HUNG, (None, None, None));
+    let paused = Scene { pause: Some(view), ..still };
+    let frame = Frame::with_question(&paused, &layout, &Backdrops::HUNG, (None, None, None));
+    let drawing = menu::draw_pause(&layout, &paused.background, &view);
+    assert!(frame.prints.len() >= drawing.letters.len());
+    assert!(frame.ornaments.len() > before.ornaments.len(), "the scroll with its paper");
+    assert!(frame.ornaments.iter().rev().take(drawing.front.len()).all(|ornament| ornament.grey == 0.0));
 }
