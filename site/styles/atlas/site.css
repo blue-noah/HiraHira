@@ -104,8 +104,11 @@
     :root { color-scheme: light; --side: 0; --rise: 1.4rem; }
     html { font-size: 10.5pt; background: none; }
     header.top, .skip-link, footer, .button, .slide { display: none !important; }
+    .no { break-after: avoid; }
     section, figure, li, tr, dd { break-inside: avoid; }
     section { break-inside: auto; }
     h2, h3, dt { break-after: avoid; }
   }
 }
+
+@page { margin: 16mm; }
