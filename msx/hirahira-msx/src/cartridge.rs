@@ -1,4 +1,4 @@
-//! What the cartridge keeps when the MSX is off (ADR 0047): the settings and the best scores, in the flash
+//! What the cartridge keeps when the MSX is off (ADR 0048): the settings and the best scores, in the flash
 //! of an ASCII16-X. On any other cartridge nothing is ever written.
 //!
 //! The last 128 KB of the game's own ROM are two sectors of 64 KB. A [`Record`] has 256 bytes, and each save

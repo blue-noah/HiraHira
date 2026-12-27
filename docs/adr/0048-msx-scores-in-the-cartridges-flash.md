@@ -1,4 +1,4 @@
-# 0047. The MSX's scores and settings stay in the cartridge's own flash
+# 0048. The MSX's scores and settings stay in the cartridge's own flash
 
 ## Status
 

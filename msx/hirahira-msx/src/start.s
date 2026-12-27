@@ -7,7 +7,7 @@
 ; variables: the ROM has it in the bank RAM_BANK, and it is copied at the start. The bank FAR_BANK is
 ; the far code, which seldom runs: far_call puts it in page 2 for the time of a call (tools/place.py
 ; chooses what is there). The data are between the code and those two banks, and after them there are
-; 128 KB for what the cartridge keeps (ADR 0047).
+; 128 KB for what the cartridge keeps (ADR 0048).
 ;
 ; The signature says that the ROM can use an ASCII16-X, a cartridge with the same registers and a flash
 ; that the game can write: emulators choose that mapper by it. On an ASCII16 it is only eight bytes.

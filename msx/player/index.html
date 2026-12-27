@@ -90,7 +90,7 @@ function failed(text) {
   go.onclick = () => location.reload();
 }
 
-// The game keeps its scores and its settings in the flash of its cartridge (ADR 0047), and the emulator
+// The game keeps its scores and its settings in the flash of its cartridge (ADR 0048), and the emulator
 // forgets it with the page: the browser keeps the newest record for the next visit. A record has 256 bytes:
 // "HH", two sums of what comes after them, a number that grows, 32 bits, the settings and the scores
 // (msx/hirahira-msx/src/cartridge.rs). There is one at most for each 256 bytes of the first half of the last

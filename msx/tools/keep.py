@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Checks what the cartridge keeps (ADR 0047), turning the emulated MSX on again and again.
+"""Checks what the cartridge keeps (ADR 0048), turning the emulated MSX on again and again.
 
     keep.py <openmsx> <machine> <rom>
 

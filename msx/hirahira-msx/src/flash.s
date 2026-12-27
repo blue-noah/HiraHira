@@ -1,4 +1,4 @@
-; The flash of an ASCII16-X cartridge (ADR 0047): whether the ROM is in one, and what writes there.
+; The flash of an ASCII16-X cartridge (ADR 0048): whether the ROM is in one, and what writes there.
 ; Linked in page 1: both routines change page 2.
 ;
 ; While the flash works, any read of the cartridge gets its status and not its bytes: what gives the

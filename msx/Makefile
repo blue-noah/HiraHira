@@ -112,7 +112,7 @@ endef
 
 # The game, 1 MB in 64 banks of 16 KB: the code's two, the data's from bank 2, the code for the RAM in
 # RAM_BANK and the far code in the next one (start.s); the last 128 KB, blank, are two sectors of the flash
-# of an ASCII16-X, where the game keeps the scores and the settings (ADR 0047).
+# of an ASCII16-X, where the game keeps the scores and the settings (ADR 0048).
 RAM_BANK := 54
 GAME := $(BUILD)/hirahira-game
 blank = head -c $(1) /dev/zero | LC_ALL=C tr '\0' '\377'

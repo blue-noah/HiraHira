@@ -669,7 +669,7 @@ What is left, dearest first: `Groups::collect` when a group blooms, the squares 
 
 ### 12.10. One megabyte, and scores that stay
 
-27 December 2026 (ADR 0047, #191).
+27 December 2026 (ADR 0048, #191).
 
 **The ROM is 1 MB,** 64 banks. Banks 0 and 1 have the code, 2 to 30 the data, 54 the code for the RAM, 55 the far code, 56 to 63 are blank: two sectors of a flash. `tools/place.py` now also sends to the far bank what only the far code reaches.
 
