@@ -86,7 +86,7 @@ const GARDEN_PACE: f32 = 0.05;
 /// The height of the plants, on the lower rod of the scroll, in cells from the bottom of the field.
 const PLANT_ROW: f32 = -0.36;
 /// The size of a plant, from bud to flower, in cells: small, not to look like another row to play.
-const PLANT_SCALE: (f32, f32) = (0.22, 0.52);
+const PLANT_SCALE: (f32, f32) = (0.32, 0.54);
 /// How much the blossoms charge with light, and swell, before they burst (ADR 0032).
 const CHARGE_LIGHT: f32 = 0.42;
 const CHARGE_GROWTH: f32 = 0.12;

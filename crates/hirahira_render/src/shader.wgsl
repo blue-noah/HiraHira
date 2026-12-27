@@ -74,7 +74,7 @@ fn water_at(uv: vec2<f32>, water: vec4<f32>) -> f32 {
 fn fragment_main(in: Varying) -> @location(0) vec4<f32> {
     let wet = water_at(in.uv, in.water);
     let ripple = sin(TAU * in.time * 0.4 + in.uv.y * 260.0 + 3.0 * sin(in.uv.x * 23.0 + TAU * in.time * 0.1));
-    let uv = in.uv + branches(in.uv, in.time) + wet * vec2<f32>(0.0016 * ripple, 0.0);
+    let uv = in.uv + branches(in.uv, in.time) + wet * vec2<f32>(0.0009 * ripple, 0.0);
     var colour = textureSample(image, image_sampler, uv) * in.colour;
     if (in.water.z > 0.0) {
         // The light changes as thin clouds pass, and glints on the crests of the water.
