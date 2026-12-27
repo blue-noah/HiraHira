@@ -57,10 +57,12 @@ const SWEEP_ROW: u16 = 7;
 /// The copies of a frame at most: a clean cell or a stamp takes the command engine 1.4 or 2 ms.
 const COPIES: u8 = 2;
 
-/// What a cell shows: nothing, a blossom from 1, or the frosted bud.
+/// What a cell shows: nothing, a blossom from 1, the frosted bud, or the rare blossom: its place in the
+/// sheet, from 1.
 pub type Tile = u8;
 pub const EMPTY: Tile = 0;
 pub const FROST: Tile = 7;
+pub const RARE: Tile = 1 + assets::RARE as Tile;
 
 /// What the field waits for, noted in the frame before.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -90,6 +92,8 @@ pub struct Changes {
     settling: bool,
     /// The pair has turned.
     turned: bool,
+    /// The gust has left a rare blossom.
+    born: bool,
     ticks: u8,
 }
 
@@ -105,9 +109,9 @@ impl Changes {
             match event {
                 Event::PairSpawned => self.next = true,
                 Event::PairRotated => self.turned = true,
+                Event::RareBorn => self.born = true,
                 Event::PairShifted
                 | Event::SpeedIncreased
-                | Event::RareBorn
                 | Event::RareGathered { .. }
                 | Event::SeasonOver
                 | Event::ChainEnded { .. } => {}
@@ -141,6 +145,8 @@ pub struct Screen {
     sprites: Sprites,
     field: Field,
     due: Due,
+    /// The rare blossom that the gust in progress will leave.
+    meeting: Option<Fall>,
     /// The rows the last gust has swept, from the top.
     swept: u8,
     /// The blossoms of [`NEXT`] drawn already.
@@ -153,8 +159,8 @@ pub struct Screen {
 
 const fn tile(cell: Cell) -> Tile {
     match cell {
-        // No rare blossom is born with the rules of this version.
-        Cell::Empty | Cell::Rare => EMPTY,
+        Cell::Empty => EMPTY,
+        Cell::Rare => RARE,
         Cell::Blossom(variety) => 1 + variety.index(),
         Cell::Frost => FROST,
     }
@@ -195,14 +201,14 @@ pub fn title() {
 /// [`Screen::resume`] shows it again.
 #[inline(never)]
 pub fn clear_field() {
-    vdp::sprites(&END);
+    vdp::sprites(&END, 0);
     clean((assets::FIELD_X, assets::FIELD_Y), (FIELD_WIDTH, FIELD_HEIGHT));
 }
 
 /// Shows a blossom at `(x, y)`, beside the chosen row of the menu.
 pub fn mark(x: u8, y: u8) {
     let side = CELL as u8;
-    vdp::sprites(&[y - 1, 0, side, assets::FIRST_SET as u8, x, 0, side, 0, END[0], END[1]]);
+    vdp::sprites(&[y - 1, 0, side, assets::FIRST_SET as u8, x, 0, side, 0, END[0], END[1]], 0);
 }
 
 impl Screen {
@@ -214,6 +220,7 @@ impl Screen {
             sprites: Sprites::new(),
             field: Field::new(),
             due: Due::Nothing,
+            meeting: None,
             swept: 0,
             next: 0,
             score: u32::MAX,
@@ -226,16 +233,19 @@ impl Screen {
     }
 
     /// A new game, on an empty field.
-    pub fn start(&mut self) {
+    pub fn start(&mut self, game: &Game) {
         self.sprites.clear(0);
+        self.sprites.plant(game.rules().garden);
         self.field.clear();
         self.due = Due::Nothing;
+        self.meeting = None;
         self.next = 0;
         self.score = u32::MAX;
     }
 
     /// The game again, after [`clear_field`].
     pub fn resume(&mut self) {
+        self.sprites.forget_tables();
         self.field.redraw();
     }
 
@@ -250,7 +260,7 @@ impl Screen {
     }
 
     /// Shows the sprites where [`Screen::draw`] put them, from the next frame.
-    pub fn show_sprites(&self) {
+    pub fn show_sprites(&mut self) {
         self.sprites.show();
     }
 
@@ -264,6 +274,11 @@ impl Screen {
         if changes.turned {
             self.sprites.turn_pair();
         }
+        if changes.born
+            && let Some(rare) = self.meeting.take()
+        {
+            self.sprites.bear(rare, CORNERS[usize::from(rare.cell + rare.rows * COLUMNS)]);
+        }
         for _ in 0..changes.rows {
             self.sprites.drop_row(|fall| self.field.land(fall.column, fall.cell, fall.tile));
         }
@@ -271,6 +286,7 @@ impl Screen {
             self.change_season(game);
         }
         self.sprites.step_petals();
+        self.sprites.grow(game.grown());
         self.seasons.living.pass(changes.ticks);
         if let Some(due) = changes.due {
             // The sprites stay as they are, the pair where it has locked.
@@ -285,6 +301,9 @@ impl Screen {
             }
             self.sprites.step(game, self.field.done(), changes.ticks, &self.field.heights);
             self.sprites.end();
+            if self.sprites.has_opened() {
+                self.show_born();
+            }
             // The blossoms that have just become sprites show only from the next frame: their cells
             // wait.
             self.skipped = looked || !vdp::sprites_shown() || late && !self.skipped;
@@ -302,12 +321,21 @@ impl Screen {
                 || !self.field.done()
                 || self.next < NEXT.len()
                 || self.score != game.score()
-                || self.sprites.any_falling();
+                || self.sprites.any_falling()
+                || self.sprites.any_birth();
+        }
+    }
+
+    /// The rare blossom that was opening is from now on in its cell.
+    fn show_born(&mut self) {
+        if let Some(rare) = self.sprites.end_birth() {
+            self.field.set(rare.cell, RARE);
         }
     }
 
     /// The next season comes out of the mist with the field and the ema already drawn.
     fn change_season(&mut self, game: &Game) {
+        self.show_born();
         let season = self.seasons.hide();
         self.sprites.clear(season);
         self.sprites.show();
@@ -323,6 +351,7 @@ impl Screen {
 
     /// Looks at what the field waited for.
     fn look(&mut self, game: &Game) {
+        self.show_born();
         // The sprites of the blossoms still to draw are about to go.
         while !self.field.done() {
             self.field.draw(COPIES);
@@ -379,8 +408,11 @@ impl Screen {
         true
     }
 
-    /// The group `mask` blooms: gives it to the sprites, with what is above it and will fall.
+    /// The group `mask` blooms: gives it to the sprites, with what is above it and will fall. Where the
+    /// gust will leave a rare blossom there is no gap: what is above rests on it.
     fn bloom(&mut self, game: &Game, mask: &CellMask) {
+        let meeting =
+            game.meeting().map_or(u8::MAX, |place| place.row.index() * COLUMNS + place.column.index());
         let cells = game.board().cells();
         let mut bit = 1;
         for column in 0..COLUMNS {
@@ -389,10 +421,15 @@ impl Screen {
             let mut cell = column;
             for (row, group) in (0..height).zip(mask.rows()) {
                 if group & bit != 0 {
-                    if gap == 0 {
-                        self.field.heights[usize::from(column)] = row;
+                    if cell == meeting {
+                        let to = cell - gap * COLUMNS;
+                        self.meeting = Some(Fall { rows: gap, column, cell: to, tile: RARE });
+                    } else {
+                        if gap == 0 {
+                            self.field.heights[usize::from(column)] = row;
+                        }
+                        gap += 1;
                     }
-                    gap += 1;
                     self.field.set(cell, EMPTY);
                     self.sprites.bloom(tile(cells[usize::from(cell)]), CORNERS[usize::from(cell)]);
                 } else if gap > 0 {
@@ -408,9 +445,12 @@ impl Screen {
     fn put(&mut self, tile: Tile, column: u8, cell: u8, gap: u8) {
         let above = usize::from(cell) >= WIDE * usize::from(VISIBLE_ROWS);
         let fall = Fall { rows: gap, column, cell: cell - gap * COLUMNS, tile };
-        self.sprites.fall(fall, CORNERS[usize::from(cell)], above);
+        let falls = self.sprites.fall(fall, CORNERS[usize::from(cell)], above);
         if gap > 0 {
             self.field.set(cell, EMPTY);
+            if !falls {
+                self.field.land(column, fall.cell, tile);
+            }
         } else {
             self.field.land(column, cell, tile);
         }
@@ -420,6 +460,7 @@ impl Screen {
     /// a petal.
     fn sweep(&mut self, rows: u8) {
         if rows == 0 {
+            self.show_born();
             self.swept = 0;
         }
         self.field.heights = [0; WIDE];
