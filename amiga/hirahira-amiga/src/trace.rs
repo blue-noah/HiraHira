@@ -13,6 +13,9 @@
 //! `chip_low`, the lowest free Chip RAM seen so far, at every mark and after every block the game
 //! takes ([`crate::memory`]).
 //!
+//! What the player does leaves a line too ([`event`]): `buttons held=<bits>`, `pause on=1`,
+//! `question open=1`, `sound on=0`, `service page=1`, `petal chosen=2`, `panel open=1`.
+//!
 //! In the emulator the lines go to its console as they are made, at no cost in emulated time but
 //! the asking for the memory. With `LOG` on the command line they are kept in memory, [`LINES`] at
 //! most, and sent to the serial port at 9600 baud at the end of the start and when the game is left
@@ -30,7 +33,8 @@ pub const LINES: usize = 48;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Mark {
     pub ms: u32,
-    pub bytes: Option<u32>,
+    /// One value of its own, with its name.
+    pub value: Option<(&'static [u8], u32)>,
     pub memory: Option<Usage>,
 }
 
@@ -93,8 +97,8 @@ pub fn write(phase: &[u8], mark: &Mark, line: &mut [u8; LINE]) -> usize {
     writer.number(mark.ms);
     writer.text(b" ");
     writer.text(phase);
-    if let Some(bytes) = mark.bytes {
-        writer.pair(b"bytes", bytes);
+    if let Some((key, value)) = mark.value {
+        writer.pair(key, value);
     }
     if let Some(memory) = &mark.memory {
         let values: [(&[u8], u32); 6] = [
@@ -114,7 +118,7 @@ pub fn write(phase: &[u8], mark: &Mark, line: &mut [u8; LINE]) -> usize {
 }
 
 #[cfg(target_arch = "m68k")]
-pub use self::machine::{Before, flush, low, mark, start};
+pub use self::machine::{Before, event, flush, low, mark, start};
 
 #[cfg(target_arch = "m68k")]
 mod machine {
@@ -149,7 +153,7 @@ mod machine {
         before: Before { ticks: 0, chip: 0, fast: 0 },
         low: u32::MAX,
         kept: 0,
-        lines: [(b"", Mark { ms: 0, bytes: None, memory: None }); LINES],
+        lines: [(b"", Mark { ms: 0, value: None, memory: None }); LINES],
     };
 
     /// The state, if the marks are wanted.
@@ -198,7 +202,20 @@ mod machine {
             chip_largest: exec::avail_mem(exec::MEMF_CHIP | exec::MEMF_LARGEST),
             chip_low: state.low,
         };
-        state.put(phase, Mark { ms: ms(ticks), bytes, memory: Some(memory) });
+        state.put(
+            phase,
+            Mark { ms: ms(ticks), value: bytes.map(|bytes| (&b"bytes"[..], bytes)), memory: Some(memory) },
+        );
+    }
+
+    /// Something the player did, `what`, and what it changed: `key` is now `value`. No memory: it is
+    /// asked in the middle of a game.
+    #[inline(never)]
+    #[optimize(size)]
+    pub fn event(what: &'static [u8], key: &'static [u8], value: u32) {
+        let Some(state) = state() else { return };
+        let ticks = state.timer.map_or(0, |timer| timer.read_e_clock().0);
+        state.put(what, Mark { ms: ms(ticks), value: Some((key, value)), memory: None });
     }
 
     /// The game has just taken a block: the lowest free Chip RAM may have changed.
@@ -251,12 +268,12 @@ mod tests {
     #[test]
     fn a_mark_is_a_line_with_only_the_values_it_has() {
         assert_eq!(text(b"boot-block", &Mark::default()), "HH 0 boot-block\n");
-        let read = Mark { ms: 20_150, bytes: Some(57_101), memory: None };
+        let read = Mark { ms: 20_150, value: Some((b"bytes", 57_101)), memory: None };
         assert_eq!(text(b"pond-read", &read), "HH 20150 pond-read bytes=57101\n");
         let usage =
             Usage { chip: 1, fast: 20, chip_free: 300, fast_free: 0, chip_largest: u32::MAX, chip_low: 7 };
         assert_eq!(
-            text(b"pond", &Mark { ms: 9, bytes: None, memory: Some(usage) }),
+            text(b"pond", &Mark { ms: 9, value: None, memory: Some(usage) }),
             "HH 9 pond chip=1 fast=20 chip_free=300 fast_free=0 chip_largest=4294967295 chip_low=7\n"
         );
     }

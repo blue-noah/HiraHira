@@ -48,3 +48,4 @@
 | [0044](0044-todays-garden-on-the-msx.md) | Today's garden on the MSX: the clock proposes the date and the player confirms it |
 | [0045](0045-amiga-start-in-two-parts.md) | The Amiga starts with the loader alone, and measures its start |
 | [0046](0046-phones.md) | iOS and Android from the same crate as the Mac and the browser |
+| [0047](0047-site-year.md) | The website is a year: 24 flowers at their dates, a page for each, Markdown for agents, 50 KB |

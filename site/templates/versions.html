@@ -1,0 +1,52 @@
+  {# The game on every machine: radio buttons, so that the choice works without a script and with the arrows. -#}
+  <section id="versions" class="night">
+    <div class="wrap">
+      <h2>One garden, four machines</h2>
+      <p class="lead">The same rules everywhere, from the same Rust code: the same seed and the same moves give the same game, to the last blossom. Choose yours.</p>
+      <div class="switch">
+        <input type="radio" name="version" id="on-web" checked>
+        <input type="radio" name="version" id="on-mac">
+        <input type="radio" name="version" id="on-amiga">
+        <input type="radio" name="version" id="on-msx">
+        <fieldset>
+          <legend>Choose a machine</legend>
+          <label for="on-web">Browser</label><label for="on-mac">Mac</label><label for="on-amiga">Amiga</label><label for="on-msx">MSX</label>
+        </fieldset>
+        <article class="web">
+          <figure><img src="{{ <address path="img/spring.webp"/> }}" srcset="{{ <address path="img/spring-480.webp"/> }} 480w, {{ <address path="img/spring.webp"/> }} 960w, {{ <address path="img/spring-1600.webp"/> }} 1600w" sizes="(max-width: 860px) 94vw, 60vw" width="960" height="640" loading="lazy" alt="HiraHira in the browser, in spring: blossoms stacked in the field, a rare blossom with petals of many colours among them, the small garden growing at its foot, and a painted garden with cherry trees behind."></figure>
+          <div>
+            <h3>In the browser</h3>
+            <p>On a computer, a tablet or a phone, with keyboard, mouse or touch. Nothing to install and no account: it needs a browser with WebGPU, such as a recent Chrome, Edge or Safari 26.</p>
+            <p><a class="button" href="/play">Play in the browser</a></p>
+            <p><a href="/status">Can this browser play it?</a></p>
+          </div>
+        </article>
+        <article class="mac">
+          <figure><img src="{{ <address path="img/mac.webp"/> }}" srcset="{{ <address path="img/mac-480.webp"/> }} 480w, {{ <address path="img/mac.webp"/> }} 960w, {{ <address path="img/mac-1600.webp"/> }} 1600w" sizes="(max-width: 860px) 94vw, 60vw" width="960" height="600" loading="lazy" alt="HiraHira on the Mac, in autumn: chrysanthemums, gentians and cosmos stacked in the field, in front of a painted garden with red maples and a stream."></figure>
+          <div>
+            <h3>On the Mac</h3>
+            <p>The game is also a native Mac app, drawn by the graphics chip at the full size of the screen. The app is not here to download yet: until then the same garden opens in Safari 26 or in Chrome.</p>
+            <p><a class="button" href="/play">Play on the Mac, in the browser</a></p>
+          </div>
+        </article>
+        <article class="amiga">
+          <figure class="dots"><img src="{{ <address path="img/amiga.webp"/> }}" width="716" height="540" loading="lazy" alt="HiraHira on the Amiga 1200, in spring, captured in the Copperline emulator: blossoms falling and stacked in front of a painted garden with a stone lantern, in 640 by 512 interlaced."></figure>
+          <div>
+            <h3>On the Amiga 1200</h3>
+            <p>Made again for the AGA chipset: the garden in 640×512 interlaced, the copper changing its colours band by band, and the falling pair on hardware sprites. Two floppy disks, free, or an emulated Amiga in the page.</p>
+            <p><a class="button" href="https://amiga.hirahira.keepcalm.fun/play">Play it on an emulated Amiga</a></p>
+            <p><a href="https://amiga.hirahira.keepcalm.fun/#download">Download the two disks</a> · <a href="https://amiga.hirahira.keepcalm.fun/">The Amiga site</a></p>
+          </div>
+        </article>
+        <article class="msx">
+          <figure class="dots"><img src="{{ <address path="img/msx.webp"/> }}" width="640" height="480" loading="lazy" alt="HiraHira on the MSX2++, in spring, captured in the openMSX emulator: big dots, blossoms on a hanging scroll in front of a painted garden with a cherry tree, and the wooden ema with the score."></figure>
+          <div>
+            <h3>On the MSX2++</h3>
+            <p>Made again for the V9968, the new video chip for the MSX: a painted garden in 256 colours of its own choice, blossoms as sprites with 15 colours, and FM music. One cartridge image, free, or an emulated MSX in the page.</p>
+            <p><a class="button" href="https://msx.hirahira.keepcalm.fun/play">Play it on an emulated MSX</a></p>
+            <p><a href="https://msx.hirahira.keepcalm.fun/#download">Download the ROM</a> · <a href="https://msx.hirahira.keepcalm.fun/">The MSX site</a></p>
+          </div>
+        </article>
+      </div>
+    </div>
+  </section>

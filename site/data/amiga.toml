@@ -22,6 +22,10 @@ actions = ["soft_drop"]
 joystick = "Down"
 
 [[controls]]
+action = "Pause and resume: a washi card says how to go on, and the music plays on, distant"
+actions = ["pause"]
+
+[[controls]]
 action = "Back to the pond, after a question: a washi card below the ema asks, Y, Q or Return to leave, N or Esc to stay"
 actions = ["quit"]
 
@@ -36,6 +40,25 @@ actions = ["quit_at_once"]
 [[controls]]
 action = "The service ema, for the curious: what each field costs; again for its second page, or to hide it"
 actions = ["service"]
+
+[[controls]]
+action = "On the pond, choose a petal or a line"
+actions = ["choose_row"]
+joystick = "Up / down"
+
+[[controls]]
+action = "On the pond, the petal beside, or another value"
+actions = ["change_value"]
+joystick = "Left / right"
+
+[[controls]]
+action = "On the pond, take it"
+actions = ["confirm"]
+joystick = "Fire"
+
+[[controls]]
+action = "Close a card of the pond"
+actions = ["back"]
 
 [[disks]]
 file = "hirahira.adf"

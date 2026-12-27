@@ -146,9 +146,10 @@ pub const BASE: &[(Action, Ways)] = &[
 /// What a platform does differently: the ways take the place of those in [`BASE`]. There is always at
 /// least one: an action the platform does not have is in [`ABSENT`].
 pub const OVERRIDES: &[(Platform, Action, Ways)] = &[
-    // D is the service ema's, so A does not move either.
+    // D is the service ema's, so A does not move or change a value either.
     (Platform::Amiga, Action::Move, &[&[Left, Right]]),
     (Platform::Amiga, Action::QuitAtOnce, &[&[Escape]]),
+    (Platform::Amiga, Action::ChangeValue, &[&[Left, Right]]),
     (Platform::Amiga, Action::Yes, &[&[Y], &[Q], &[Enter], &[NumpadEnter]]),
     (Platform::Amiga, Action::No, &[&[N], &[Escape]]),
     (Platform::Amiga, Action::Service, &[&[D]]),
@@ -177,16 +178,11 @@ pub const ABSENT: &[(Platform, Action, Why)] = &[
     (Platform::Desktop, Action::Service, Why::ByDesign("the telemetry says what a frame costs")),
     (Platform::Web, Action::QuitAtOnce, Why::ByDesign("Q asks first, and the browser has its own way back")),
     (Platform::Web, Action::Service, Why::ByDesign("the telemetry says what a frame costs")),
-    (Platform::Amiga, Action::OpenMenu, Why::Missing("the menu opens only from the pond, not during a game")),
-    (Platform::Amiga, Action::Pause, Why::Missing("the game cannot be paused")),
-    (Platform::Amiga, Action::ChooseRow, Why::Missing("the pond reads keys of its own, outside this table")),
     (
         Platform::Amiga,
-        Action::ChangeValue,
-        Why::Missing("the pond reads keys of its own, outside this table"),
+        Action::OpenMenu,
+        Why::Missing("the settings are only on the title pond, whose pictures are not kept during a game"),
     ),
-    (Platform::Amiga, Action::Confirm, Why::Missing("the pond reads keys of its own, outside this table")),
-    (Platform::Amiga, Action::Back, Why::Missing("the pond reads keys of its own, outside this table")),
     (Platform::Msx, Action::QuitAtOnce, Why::ByDesign("the game is in ROM: there is nothing to quit to")),
     (Platform::Msx, Action::Service, Why::ByDesign("the telemetry says what a frame costs")),
 ];
@@ -302,7 +298,7 @@ mod tests {
     }
 
     #[test]
-    fn the_amiga_has_no_menu_and_keeps_d_for_the_service_ema() {
+    fn the_amiga_keeps_d_for_the_service_ema_and_leaves_a_game_with_escape() {
         assert_eq!(
             table(Platform::Amiga),
             [
@@ -310,7 +306,12 @@ mod tests {
                 "RotateClockwise: ArrowUp, KeyX",
                 "RotateCounterClockwise: KeyZ",
                 "SoftDrop: ArrowDown, KeyS",
+                "Pause: KeyP",
                 "QuitAtOnce: Escape",
+                "ChooseRow: ArrowUp ArrowDown, KeyW KeyS",
+                "ChangeValue: ArrowLeft ArrowRight",
+                "Confirm: Enter, NumpadEnter, Space",
+                "Back: Escape",
                 "Yes: KeyY, KeyQ, Enter, NumpadEnter",
                 "No: KeyN, Escape",
                 "Quit: KeyQ",
@@ -390,17 +391,7 @@ mod tests {
             .filter(|(_, _, why)| matches!(why, Why::Missing(_)))
             .map(|(platform, what, _)| (*platform, *what))
             .collect();
-        assert_eq!(
-            gaps,
-            [
-                (Platform::Amiga, Action::OpenMenu),
-                (Platform::Amiga, Action::Pause),
-                (Platform::Amiga, Action::ChooseRow),
-                (Platform::Amiga, Action::ChangeValue),
-                (Platform::Amiga, Action::Confirm),
-                (Platform::Amiga, Action::Back),
-            ]
-        );
+        assert_eq!(gaps, [(Platform::Amiga, Action::OpenMenu),]);
     }
 
     #[test]

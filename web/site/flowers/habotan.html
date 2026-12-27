@@ -1,0 +1,300 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Habotan 葉牡丹, ornamental kale · HiraHira</title>
+  <meta name="description" content="Habotan (葉牡丹), ornamental kale: when it blooms in Japan, its story, and its place in the winter of HiraHira, a calm falling-blossom puzzle game.">
+  <link rel="canonical" href="https://hirahira.keepcalm.fun/flowers/habotan">
+  <link rel="alternate" type="text/markdown" href="/flowers/habotan.md" title="This page in Markdown">
+  <meta name="robots" content="index, follow, max-image-preview:large">
+  <meta name="theme-color" content="#263f73">
+  <link rel="icon" href="/favicon.ico" sizes="32x32">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+  <link rel="manifest" href="/site.webmanifest">
+  <!-- Pages of the site cross-fade into each other. The rule must sit inline in the <head>: Chrome
+       ignores it from a stylesheet that arrives later. Not for those who ask for less motion. -->
+  <style>
+    @media (prefers-reduced-motion: no-preference) {
+      @view-transition { navigation: auto; }
+    }
+  </style>
+  <meta property="og:type" content="article">
+  <meta property="og:site_name" content="HiraHira">
+  <meta property="og:title" content="Habotan 葉牡丹, ornamental kale">
+  <meta property="og:description" content="Habotan (葉牡丹), ornamental kale: when it blooms in Japan, its story, and its place in the winter of HiraHira, a calm falling-blossom puzzle game.">
+  <meta property="og:url" content="https://hirahira.keepcalm.fun/flowers/habotan">
+  <meta property="og:image" content="https://hirahira.keepcalm.fun/img/og-image.jpg?v=d3fcfe5e593a">
+  <link rel="preload" as="font" href="/fonts/shippori-antique-latin.woff2?v=e8d91eb28234" type="font/woff2" crossorigin>
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "WebPage",
+        "@id": "https://hirahira.keepcalm.fun/flowers/habotan",
+        "url": "https://hirahira.keepcalm.fun/flowers/habotan",
+        "name": "Habotan 葉牡丹",
+        "inLanguage": "en",
+        "isPartOf": { "@id": "https://hirahira.keepcalm.fun/#website" },
+        "primaryImageOfPage": "https://hirahira.keepcalm.fun/img/flowers/habotan.svg",
+        "about": {
+          "@type": "Taxon",
+          "name": "Brassica oleracea (Acephala Group)",
+          "alternateName": ["habotan", "葉牡丹", "ornamental kale"]
+        }
+      },
+      {
+        "@type": "BreadcrumbList",
+        "itemListElement": [
+          { "@type": "ListItem", "position": 1, "name": "HiraHira", "item": "https://hirahira.keepcalm.fun/" },
+          { "@type": "ListItem", "position": 2, "name": "Habotan", "item": "https://hirahira.keepcalm.fun/flowers/habotan" }
+        ]
+      }
+    ]
+  }
+  </script>
+  <style>
+    /* Shippori Antique, the main site's font (ADR 0047), in two subsets by scripts/site-fonts.sh: the
+       Latin letters, which every page preloads, and the Japanese characters the pages use. One weight,
+       for the headings and the names; font-display: swap never hides a text while it arrives. */
+    @font-face {
+      font-family: "Shippori Antique";
+      font-display: swap;
+      src: url("/fonts/shippori-antique-latin.woff2?v=e8d91eb28234") format("woff2");
+      unicode-range: U+0020-007E, U+00A0-00FF, U+014C-014D, U+016A-016B, U+2000-206F, U+2190-2193, U+2212;
+    }
+    @font-face {
+      font-family: "Shippori Antique";
+      font-display: swap;
+      src: url("/fonts/shippori-antique-japanese.woff2?v=11389db74890") format("woff2");
+      unicode-range: U+3040-30FF, U+4E00-9FFF;
+    }
+    /* Stands in while the font arrives, as wide and as tall as it, so that nothing moves. */
+    @font-face {
+      font-family: "Shippori fallback";
+      src: local("Arial"), local("ArialMT"), local("Liberation Sans");
+      size-adjust: 109%; ascent-override: 106.4%; descent-override: 26.4%; line-gap-override: 0%;
+    }
+    /* The order of the layers: later layers win, whatever the specificity. */
+    @layer tokens, base, layout, components, motion, print;
+
+    @layer tokens {
+      :root {
+        --plum: oklch(24.5% 0.075 359);
+        --spring: oklch(86.4% 0.074 4);
+        --summer: oklch(41.5% 0.07 174);
+        --autumn: oklch(87.7% 0.12 91);
+        --winter: oklch(37.5% 0.093 264);
+        --light: oklch(98.5% 0.006 20);
+        --yellow: oklch(80% 0.17 82);
+        --blue: oklch(65% 0.13 252);
+        --crimson: oklch(54% 0.22 18);
+        --white: oklch(100% 0 0);
+        --pink: oklch(72% 0.15 4);
+        --violet: oklch(54% 0.18 305);
+
+        --color-surface: var(--spring);
+        --color-surface-raised: var(--light);
+        --color-surface-night: oklch(27% 0.023 157);
+        --color-pond-deep: oklch(24.5% 0.035 215);
+        --color-pond-light: oklch(33% 0.045 205);
+        --color-text-primary: var(--plum);
+        --color-text-secondary: oklch(35% 0.08 359);
+        --color-text-on-night: oklch(95.4% 0.013 82);
+        --color-border: oklch(74% 0.09 4);
+        --color-accent: var(--plum);
+        --color-accent-strong: oklch(38% 0.13 359);
+        --color-accent-text: oklch(38% 0.13 359);
+        --color-on-accent: oklch(100% 0 0);
+        --color-focus: var(--plum);
+        --color-focus-on-night: oklch(95.4% 0.013 82);
+        --color-shade: oklch(0% 0 0);
+        --color-koi-white: oklch(95% 0.012 80);
+        --color-koi-red: oklch(56% 0.19 30);
+        --color-pad: oklch(55% 0.1 145);
+        --color-pad-vein: oklch(70% 0.09 140);
+        --color-ripple: oklch(88% 0.06 190);
+        --color-feedback-success: oklch(42% 0.11 150);
+        --color-feedback-error: oklch(46% 0.18 25);
+        --color-feedback-warning: oklch(45% 0.11 65);
+        --face: "Shippori Antique", "Shippori fallback", Arial, sans-serif;
+        --sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      }
+    }
+    @layer base {
+      * { box-sizing: border-box; min-width: 0; }
+      html { background: var(--light); color-scheme: light; scroll-padding-top: 3.4rem; }
+      @media (prefers-reduced-motion: no-preference) { html { scroll-behavior: smooth; } }
+      body {
+        margin: 0; background: var(--color-surface); color: var(--color-text-primary);
+        font: 17px/1.6 var(--sans); overflow-x: clip;
+      }
+      /* A visible ring, in the colour of the text around it, on everything the keyboard reaches. */
+      :focus-visible { outline: 3px solid currentColor; outline-offset: 4px; }
+      main:focus { outline: none; }
+      img { max-width: 100%; height: auto; display: block; }
+      a { color: inherit; text-underline-offset: 0.2em; }
+      h1, h2, h3, h4 { font-family: var(--face); font-weight: 400; font-synthesis: none; line-height: 1.12; margin: 0; text-wrap: balance; }
+      h2 { font-size: clamp(2.3rem, 5.4vw, 4.6rem); line-height: 1; letter-spacing: -0.03em; margin-bottom: 0.5em; }
+      h3 { font-size: 1.45rem; margin-bottom: 0.35em; }
+      p, li, dd, td { text-wrap: pretty; }
+      p { margin: 0 0 1em; }
+      figure, dl, dd { margin: 0; }
+      code { font-size: 0.92em; overflow-wrap: anywhere; }
+      kbd {
+        display: inline-block; font: 1rem/1 var(--face); border: 1px solid currentColor; border-bottom-width: 3px;
+        padding: 0.32rem 0.5rem 0.26rem; min-width: 1.9rem; text-align: center; white-space: nowrap;
+      }
+    }
+
+    @layer layout {
+      .wrap { padding-inline: max(20px, 3vw); }
+      section { padding-block: clamp(4rem, 9vw, 9rem); background: var(--ground); color: var(--ink); }
+      .lead { font-size: 1.2rem; max-width: 46rem; }
+      /* The grounds: the four seasons of the game and the plum of the text. */
+      .spring { --ground: var(--spring); --ink: var(--plum); }
+      .summer { --ground: var(--summer); --ink: oklch(97% 0.02 165); }
+      .autumn { --ground: var(--autumn); --ink: oklch(27% 0.075 40); }
+      .winter { --ground: var(--winter); --ink: oklch(96% 0.02 264); }
+      .night { --ground: var(--plum); --ink: oklch(95% 0.022 4); }
+    }
+
+    @layer components {
+      .skip-link {
+        position: fixed; left: 0; top: 0; z-index: 100; translate: 0 -120%;
+        background: var(--light); color: var(--plum); padding: 1rem 1.4rem; font-weight: 600;
+        &:focus-visible { translate: 0 0; outline-offset: -6px; }
+      }
+
+      /* The navigation is a solid band from side to side: what scrolls goes under it whole, never cut by a corner. */
+      header.top {
+        position: fixed; inset: 0 0 auto; z-index: 10; background: var(--plum); color: var(--light); box-shadow: 0 1px color-mix(in oklch, var(--light), transparent 60%);
+        & .wrap { display: flex; padding: 0; }
+        & a, & button { display: flex; align-items: center; min-height: 3.4rem; padding: 0 1.1rem; text-decoration: none; font-weight: 600; }
+        & a:hover, & button:hover { background: var(--light); color: var(--plum); }
+        & :focus-visible { outline-offset: -6px; }
+        & .brand { font: 1.2rem/1 var(--face); margin-right: auto; padding-left: max(20px, 3vw); }
+        & .button { background: var(--light); color: var(--plum); }
+        & .button:hover { background: var(--autumn); }
+      }
+      header.top .menu-button { display: none; font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
+      /* On phones the links are a native popover: Esc and a tap outside close it, and the focus goes
+         back to the button. */
+      #site-menu { display: flex; margin: 0; padding: 0; list-style: none; position: static; inset: auto; border: 0; background: none; overflow: visible; color: inherit; }
+      @media (max-width: 1000px) {
+        header.top .menu-button { display: flex; }
+        #site-menu:not(:popover-open) { display: none; }
+        #site-menu:popover-open { position: fixed; inset: calc(3.4rem + 1px) 0 auto; display: grid; width: 100%; background: var(--plum); color: var(--light); }
+        #site-menu:popover-open a { font: 1.5rem/1 var(--face); padding-inline: max(20px, 3vw); }
+      }
+
+      .button {
+        display: inline-block; background: var(--ink, var(--plum)); color: var(--ground, var(--light)); text-decoration: none;
+        font-weight: 600; padding: 1rem 1.7rem;
+        &:hover { text-decoration: underline; }
+      }
+
+      table { width: 100%; border-collapse: collapse; }
+      caption { text-align: left; font: 1.45rem/1.2 var(--face); margin-bottom: 0.8rem; }
+      th, td { text-align: left; padding: 0.8rem 1.2rem 0.8rem 0; border-top: 1px solid color-mix(in oklch, currentColor, transparent 60%); vertical-align: top; }
+      thead th { font-weight: 600; border: 0; }
+      tbody th { font-weight: 400; }
+
+      footer {
+        background: var(--light); color: var(--plum); padding: 2.4rem 0; font-size: 0.94rem;
+        & .wrap { display: flex; flex-wrap: wrap; gap: 0.7rem 2rem; justify-content: space-between; }
+      }
+    }
+    @layer layout {
+      body { background: var(--ground); }
+      .plate { min-height: 100svh; padding: 0; position: relative; overflow: clip; display: grid; align-content: end; }
+      .plate > img { position: absolute; right: -9vw; top: 50%; translate: 0 -50%; width: min(66vw, 118svh); max-width: none; view-transition-name: bloom; }
+      .plate > .kanji { position: absolute; left: max(20px, 3vw); top: 5rem; writing-mode: vertical-rl; font: clamp(1.6rem, 3vw, 2.6rem)/1.1 var(--face); letter-spacing: 0.1em; }
+      .plate .words { position: relative; padding: 9rem 0 2.6rem max(20px, 3vw); width: min(40rem, 56vw); }
+      .plate h1 { font-size: clamp(3rem, 8.4vw, 8rem); line-height: 0.92; letter-spacing: -0.045em; margin: 0 0 0.25em -0.04em; white-space: nowrap; }
+      .plate .en { font: 1.4rem/1.25 var(--face); }
+      .plate p { margin-bottom: 0.9em; }
+      .when { list-style: none; margin: 0 0 1.6rem; padding: 0; display: grid; grid-template-columns: repeat(12, 1fr); font: 0.95rem/1 var(--face); position: relative; padding-bottom: 12px;
+        & li { border-top: 1px solid; padding-top: 0.5rem; }
+        &::after { content: ""; position: absolute; bottom: 0; height: 6px; background: currentColor; left: calc(var(--from) / 12 * 100%); width: calc(var(--long) / 12 * 100%); } }
+      .near { display: grid; grid-template-columns: 1fr 1fr; background: var(--plum); color: var(--light);
+        & a { display: flex; align-items: center; gap: 1rem; padding: 1rem max(20px, 3vw); text-decoration: none; font: clamp(1.2rem, 2.6vw, 2rem)/1.1 var(--face); min-height: 6rem; }
+        & a:last-child { justify-content: end; text-align: right; }
+        & a:hover { background: var(--light); color: var(--plum); }
+        & :focus-visible { outline-offset: -6px; }
+        & img { width: 4.6rem; } & small { display: block; font: 0.94rem/1.4 var(--sans); } }
+      @media (max-width: 760px) {
+        .plate > img { position: relative; right: auto; top: auto; translate: 0; justify-self: end; width: 104vw; margin: 4rem -22vw -3rem 0; }
+        .plate .words { padding-top: 0; padding-right: 20px; width: auto; }
+        .near img { display: none; }
+      }
+      @media print { header.top, footer, .near, .button { display: none !important; } .plate { min-height: 0; } .plate > img { width: 70mm; right: 0; } }
+    }
+  </style>
+</head>
+<body class="winter">
+
+<a class="skip-link" href="#main">Skip to content</a>
+
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="/">HiraHira</a>
+    <nav aria-label="Main">
+      <button class="menu-button" type="button" popovertarget="site-menu">Menu</button>
+      <ul id="site-menu" popover>
+        <li><a href="/#today">Today</a></li>
+        <li><a href="/#versions">Versions</a></li>
+        <li><a href="/#how-to-play">How to play</a></li>
+        <li><a href="/#pond">The pond</a></li>
+        <li><a href="/#seasons">Seasons</a></li>
+        <li><a href="/#flowers">Flowers</a></li>
+        <li><a href="/#faq">FAQ</a></li>
+      </ul>
+    </nav>
+    <a class="button" href="/play">Play</a>
+  </div>
+</header>
+
+<main id="main" tabindex="-1">
+  <section class="plate">
+    <img src="/img/flowers/habotan.svg?v=785de6e21643" width="900" height="900" fetchpriority="high" alt="Ornamental cabbage rosette, purple in the centre and green outside.">
+    <p class="kanji" lang="ja">葉牡丹</p>
+    <div class="words">
+      <h1>Habotan</h1>
+      <p class="en">Ornamental kale · <i>Brassica oleracea</i> (Acephala Group)</p>
+      <p>In bloom: December – February.</p>
+      <ol class="when" aria-hidden="true" style="--from: 9; --long: 3"><li>M</li><li>A</li><li>M</li><li>J</li><li>J</li><li>A</li><li>S</li><li>O</li><li>N</li><li>D</li><li>J</li><li>F</li></ol>
+      <p>“Leaf peony”: a leafy cabbage that reached Japan in the Edo period and was bred there for its rosette, whose centre turns white, pink or purple as the nights grow colder. It brightens gardens and flower arrangements for the New Year.</p>
+      <p>In the game it is the violet flower of winter, in play from six kinds of blossom up.</p>
+      <p><a class="button" href="/play">Play HiraHira</a></p>
+    </div>
+  </section>
+  <nav class="near" aria-label="Other flowers">
+    <a href="/flowers/ume" rel="prev"><img src="/img/flowers/ume.svg?v=8b1fac0cfdb2" width="74" height="74" loading="lazy" alt=""><span><small>Before</small> Ume</span></a>
+    <a href="/flowers/rengyo" rel="next"><span><small>After</small> Rengyō</span><img src="/img/flowers/rengyo.svg?v=da14294740bd" width="74" height="74" loading="lazy" alt=""></a>
+  </nav>
+</main>
+
+<footer>
+  <div class="wrap">
+    <span>© 2026 HiraHira · keepcalm.fun</span>
+    <span>Made with Rust and WebGPU · <a href="/status">Can this browser play it?</a></span>
+    <span>Also on the <a href="https://amiga.hirahira.keepcalm.fun/">Amiga 1200</a> and the <a href="https://msx.hirahira.keepcalm.fun/">MSX2++</a> · <a href="/#statistics">Anonymous statistics</a></span>
+    <span>Set in Shippori Antique, by FONTDASU (<a href="/licenses/ShipporiAntique-OFL.txt">SIL Open Font License</a>); the game in EB Garamond, by Georg Duffner and Octavio Pardo (<a href="/licenses/EBGaramond-OFL.txt">SIL Open Font License</a>)</span>
+  </div>
+</footer>
+
+<script>
+  // A link in the phone menu closes it, so that the section it leads to is not covered. Before
+  // printing, the blossoms' pictures load, so the printed cards have them.
+  const menu = document.getElementById("site-menu");
+  menu.addEventListener("click", event => {
+    if (event.target.closest("a") && menu.matches(":popover-open")) menu.hidePopover();
+  });
+  addEventListener("beforeprint", () => document.querySelectorAll("img[loading=lazy]").forEach(image => image.loading = "eager"));
+</script>
+
+</body>
+</html>

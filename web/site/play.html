@@ -19,65 +19,71 @@
     }
   </style>
   <style>
-    /* EB Garamond, the game's font (ADR 0021), subset to Latin by scripts/site-fonts.sh, for the
-       headings only: one weight, so nothing is synthesised. The landing page preloads it, and
-       font-display: swap never hides the text while it arrives. Until then a local serif scaled to
-       Garamond's width and height stands in, so the swap barely moves the layout. */
+    /* Shippori Antique, the main site's font (ADR 0047), in two subsets by scripts/site-fonts.sh: the
+       Latin letters, which every page preloads, and the Japanese characters the pages use. One weight,
+       for the headings and the names; font-display: swap never hides a text while it arrives. */
     @font-face {
-      font-family: "EB Garamond";
-      font-style: normal;
-      font-weight: 400;
+      font-family: "Shippori Antique";
       font-display: swap;
-      src: url("/fonts/eb-garamond-latin.woff2?v=fd244829d059") format("woff2");
-      unicode-range: U+0000-00FF, U+0131, U+014C-014D, U+0152-0153, U+016A-016B, U+02BB-02BC, U+02C6,
-        U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2212, U+2215, U+FEFF, U+FFFD;
+      src: url("/fonts/shippori-antique-latin.woff2?v=e8d91eb28234") format("woff2");
+      unicode-range: U+0020-007E, U+00A0-00FF, U+014C-014D, U+016A-016B, U+2000-206F, U+2190-2193, U+2212;
     }
     @font-face {
-      font-family: "EB Garamond fallback";
-      src: local("Times New Roman"), local("TimesNewRomanPSMT");
-      size-adjust: 94%;
-      ascent-override: 107%;
-      descent-override: 32%;
-      line-gap-override: 0%;
+      font-family: "Shippori Antique";
+      font-display: swap;
+      src: url("/fonts/shippori-antique-japanese.woff2?v=11389db74890") format("woff2");
+      unicode-range: U+3040-30FF, U+4E00-9FFF;
+    }
+    /* Stands in while the font arrives, as wide and as tall as it, so that nothing moves. */
+    @font-face {
+      font-family: "Shippori fallback";
+      src: local("Arial"), local("ArialMT"), local("Liberation Sans");
+      size-adjust: 109%; ascent-override: 106.4%; descent-override: 26.4%; line-gap-override: 0%;
     }
     /* The order of the layers: later layers win, whatever the specificity. */
     @layer tokens, base, layout, components, motion, print;
 
     @layer tokens {
       :root {
-        --color-surface: oklch(95.4% 0.013 82);
-        --color-surface-muted: oklch(91.8% 0.022 83);
-        --color-surface-raised: oklch(98% 0.009 85);
+        --plum: oklch(24.5% 0.075 359);
+        --spring: oklch(86.4% 0.074 4);
+        --summer: oklch(41.5% 0.07 174);
+        --autumn: oklch(87.7% 0.12 91);
+        --winter: oklch(37.5% 0.093 264);
+        --light: oklch(98.5% 0.006 20);
+        --yellow: oklch(80% 0.17 82);
+        --blue: oklch(65% 0.13 252);
+        --crimson: oklch(54% 0.22 18);
+        --white: oklch(100% 0 0);
+        --pink: oklch(72% 0.15 4);
+        --violet: oklch(54% 0.18 305);
+
+        --color-surface: var(--spring);
+        --color-surface-raised: var(--light);
         --color-surface-night: oklch(27% 0.023 157);
         --color-pond-deep: oklch(24.5% 0.035 215);
         --color-pond-light: oklch(33% 0.045 205);
-        --color-text-primary: oklch(28.7% 0.008 75);
-        --color-text-secondary: oklch(46% 0.016 78);
+        --color-text-primary: var(--plum);
+        --color-text-secondary: oklch(35% 0.08 359);
         --color-text-on-night: oklch(95.4% 0.013 82);
-        --color-border: oklch(85.2% 0.03 83);
-        --color-accent: oklch(55.6% 0.147 11);
-        --color-accent-strong: oklch(47% 0.128 10);
-        --color-accent-text: oklch(50% 0.15 11);
+        --color-border: oklch(74% 0.09 4);
+        --color-accent: var(--plum);
+        --color-accent-strong: oklch(38% 0.13 359);
+        --color-accent-text: oklch(38% 0.13 359);
         --color-on-accent: oklch(100% 0 0);
-        --color-focus: oklch(47% 0.128 10);
+        --color-focus: var(--plum);
         --color-focus-on-night: oklch(95.4% 0.013 82);
-        --color-shadow: oklch(30% 0.03 60);
         --color-shade: oklch(0% 0 0);
         --color-koi-white: oklch(95% 0.012 80);
         --color-koi-red: oklch(56% 0.19 30);
         --color-pad: oklch(55% 0.1 145);
         --color-pad-vein: oklch(70% 0.09 140);
         --color-ripple: oklch(88% 0.06 190);
-        --color-season-spring: oklch(50% 0.14 2);
-        --color-season-summer: oklch(47% 0.1 140);
-        --color-season-autumn: oklch(49% 0.13 45);
-        --color-season-winter: oklch(47% 0.06 252);
-        --color-feedback-success: oklch(48% 0.11 150);
-        --color-feedback-error: oklch(50% 0.16 25);
-        --color-feedback-warning: oklch(52% 0.11 75);
-        --serif: "EB Garamond", "EB Garamond fallback", Georgia, serif;
+        --color-feedback-success: oklch(42% 0.11 150);
+        --color-feedback-error: oklch(46% 0.18 25);
+        --color-feedback-warning: oklch(45% 0.11 65);
+        --face: "Shippori Antique", "Shippori fallback", Arial, sans-serif;
         --sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-        --japanese: "Hiragino Mincho ProN", "Yu Mincho", "Noto Serif JP", serif;
       }
     }
     @layer components {
@@ -133,7 +139,7 @@
       }
       #unsupported .kana { margin: 0; color: var(--color-accent-text); letter-spacing: 0.3em; font-size: 0.95rem; }
       #unsupported h1 {
-        margin: 0.3em 0 0.5em; font: 400 clamp(1.8rem, 5.5vw, 2.3rem)/1.2 var(--serif); font-synthesis: none;
+        margin: 0.3em 0 0.5em; font: 400 clamp(1.8rem, 5.5vw, 2.3rem)/1.2 var(--face); font-synthesis: none;
       }
       #unsupported p { margin: 0 0 1em; color: var(--color-text-secondary); }
       #unsupported .ways { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 0.8rem 1.4rem; margin: 0.6rem 0 0; }

@@ -22,7 +22,7 @@ use super::{
     POSES, Petal, RINGS, ROW, SECTIONS, SHADOW, WIDTH, WORDS, build, doubled, entry, koi, part, toned,
 };
 use crate::chipset::halves;
-use crate::controls::{Joystick, RELEASE};
+use crate::controls::{Choice, Joystick, RELEASE, choice};
 use crate::display::Display;
 use crate::fubuki::Veil;
 use crate::memory::Memory;
@@ -32,6 +32,7 @@ use crate::sys::graphics::{self, Graphics};
 use crate::sys::intuition::{self, Intuition};
 use crate::sys::timer::Timer;
 use crate::sys::{Ptr, exec, offsets, peek16, peek32, poke32};
+use crate::trace;
 use crate::unpack::unpack_slices;
 
 /// The pointer's data: one empty line, 16 wide.
@@ -48,20 +49,6 @@ const RESERVE: u32 = 32 * 1024;
 const SLICE: usize = 4096;
 /// The steps of a fade, one every other field.
 const LIGHT: u32 = 16;
-
-/// The raw codes of the keys.
-mod key {
-    pub const M: u16 = 0x37;
-    pub const Q: u16 = 0x10;
-    pub const ESC: u16 = 0x45;
-    pub const SPACE: u16 = 0x40;
-    pub const ENTER: u16 = 0x43;
-    pub const RETURN: u16 = 0x44;
-    pub const UP: u16 = 0x4C;
-    pub const DOWN: u16 = 0x4D;
-    pub const RIGHT: u16 = 0x4E;
-    pub const LEFT: u16 = 0x4F;
-}
 
 /// The pond, open.
 #[derive(Debug)]
@@ -553,21 +540,20 @@ impl Pond {
             down += i32::from(now.down && !held.down) - i32::from(now.up && !held.up);
             held = now;
             while let Some(code) = self.key() {
-                match code {
-                    key::LEFT => right = -1,
-                    key::RIGHT => right = 1,
-                    key::UP => down = -1,
-                    key::DOWN => down = 1,
-                    key::RETURN | key::ENTER | key::SPACE => confirm = true,
-                    key::M => {
+                match choice(code) {
+                    Some(Choice::Across(side)) => right = side,
+                    Some(Choice::Down(side)) => down = side,
+                    Some(Choice::Confirm) => confirm = true,
+                    Some(Choice::Sound) => {
                         save.sound = !save.sound;
+                        trace::event(b"sound", b"on", u32::from(save.sound));
                         if let Some(panel) = &panel {
                             panel.draw(self, save);
                         }
                     }
-                    key::ESC => close = true,
-                    key::Q => leaving = leaving.or(Some(Petal::Quit)),
-                    _ => {}
+                    Some(Choice::Back) => close = true,
+                    Some(Choice::Quit) => leaving = leaving.or(Some(Petal::Quit)),
+                    None => {}
                 }
             }
             if let Some(petal) = leaving {
@@ -582,6 +568,7 @@ impl Pond {
                     panel = Some(open);
                 } else {
                     open.close(self);
+                    trace::event(b"panel", b"open", 0);
                 }
                 paula::sound(save.sound);
                 continue;
@@ -591,11 +578,15 @@ impl Pond {
             if chosen != self.chosen {
                 self.mark(false);
                 self.chosen = chosen;
+                trace::event(b"petal", b"chosen", chosen as u32);
                 self.mark(true);
             }
             if confirm {
                 match self.chosen {
-                    Petal::Settings | Petal::Scores => panel = Panel::open(self, self.chosen, save),
+                    Petal::Settings | Petal::Scores => {
+                        panel = Panel::open(self, self.chosen, save);
+                        trace::event(b"panel", b"open", u32::from(panel.is_some()));
+                    }
                     petal => leaving = Some(petal),
                 }
             }
