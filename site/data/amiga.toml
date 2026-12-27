@@ -4,22 +4,18 @@
 [[controls]]
 action = "Move left / right"
 actions = ["move"]
-joystick = "Left / right"
 
 [[controls]]
 action = "Rotate clockwise"
 actions = ["rotate_clockwise"]
-joystick = "Fire, or up"
 
 [[controls]]
 action = "Rotate anticlockwise"
 actions = ["rotate_counter_clockwise"]
-joystick = "The blue button of a CD32 pad"
 
 [[controls]]
 action = "Drop faster"
 actions = ["soft_drop"]
-joystick = "Down"
 
 [[controls]]
 action = "Pause and resume: a washi card says how to go on, and the music plays on, distant"
@@ -34,7 +30,7 @@ action = "Sound on / off"
 actions = ["sound"]
 
 [[controls]]
-action = "A menu during the game, by keyboard, with the keys of the pond: resume, sound on or off, quit"
+action = "A menu during the game, which is the pause too, with the keys of the pond: resume, sound on or off, quit"
 actions = ["open_menu"]
 
 [[controls]]
@@ -44,17 +40,14 @@ actions = ["service"]
 [[controls]]
 action = "On the pond, choose a petal or a line"
 actions = ["choose_row"]
-joystick = "Up / down"
 
 [[controls]]
 action = "On the pond, the petal beside, or another value; on the scores, the table of today's garden"
 actions = ["change_value"]
-joystick = "Left / right"
 
 [[controls]]
 action = "On the pond, take it"
 actions = ["confirm"]
-joystick = "Fire"
 
 [[controls]]
 action = "Close the menu, or a card of the pond"

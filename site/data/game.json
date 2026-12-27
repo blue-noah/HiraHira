@@ -306,6 +306,30 @@
       "sound": [["M"]]
     }
   },
+  "joystick": {
+    "amiga": {
+      "move": [["Left", "Right"]],
+      "rotate_clockwise": [["First button"], ["Up"]],
+      "rotate_counter_clockwise": [["Second button"]],
+      "soft_drop": [["Down"]],
+      "open_menu": [["Both buttons together"]],
+      "choose_row": [["Up", "Down"]],
+      "change_value": [["Left", "Right"]],
+      "confirm": [["First button"]],
+      "back": [["Second button"]]
+    },
+    "msx": {
+      "move": [["Left", "Right"]],
+      "rotate_clockwise": [["First button"]],
+      "rotate_counter_clockwise": [["Second button"]],
+      "soft_drop": [["Down"]],
+      "pause": [["Both buttons together"]],
+      "choose_row": [["Up", "Down"]],
+      "change_value": [["Left", "Right"]],
+      "confirm": [["First button"]],
+      "back": [["Second button"]]
+    }
+  },
   "statistics": {
     "schema": 1,
     "unknown": "unknown",

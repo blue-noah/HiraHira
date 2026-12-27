@@ -52,22 +52,18 @@ text = "The settings and the best scores stay on a cartridge with an ASCII16-X m
 [[controls]]
 action = "Move left / right"
 actions = ["move"]
-joystick = "Left / right"
 
 [[controls]]
 action = "Rotate clockwise"
 actions = ["rotate_clockwise"]
-joystick = "First button"
 
 [[controls]]
 action = "Rotate anticlockwise"
 actions = ["rotate_counter_clockwise"]
-joystick = "Second button"
 
 [[controls]]
 action = "Drop faster"
 actions = ["soft_drop"]
-joystick = "Down"
 
 [[controls]]
 action = "Pause and resume"
@@ -84,19 +80,15 @@ actions = ["sound"]
 [[controls]]
 action = "In the menu, choose a row"
 actions = ["choose_row"]
-joystick = "Up / down"
 
 [[controls]]
 action = "In the menu, take it: Play, Today, Settings or Scores"
 actions = ["confirm"]
-joystick = "First button"
 
 [[controls]]
 action = "In the settings and in the date, change the value"
 actions = ["change_value"]
-joystick = "Left / right"
 
 [[controls]]
 action = "Back to the menu"
 actions = ["back"]
-joystick = "Second button"
