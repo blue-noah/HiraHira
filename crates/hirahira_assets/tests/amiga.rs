@@ -4,9 +4,11 @@
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
+use hirahira_assets::amiga::blossoms::Backing;
 use hirahira_assets::amiga::copper::row;
 use hirahira_assets::amiga::layout::{EMA, FIELD, LABEL};
-use hirahira_assets::amiga::{extras, seasons};
+use hirahira_assets::amiga::masters::Masters;
+use hirahira_assets::amiga::{extras, plants, seasons};
 use image::{ImageBuffer, Rgb, RgbImage, Rgba, RgbaImage};
 
 #[path = "../src/amiga/split/program.rs"]
@@ -409,6 +411,21 @@ fn an_argument_after_the_folders_prints_the_usage() {
     let root = workspace("extra");
     let output = run_with(&root, "build", &["--frost", "simple"]);
     assert!(!output.status.success() && stderr(&output).contains("usage: hirahira-assets [amiga]"));
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn a_plant_without_its_master_is_reported() {
+    let root = workspace("plant");
+    masters(&root);
+    let folder = root.join("art/amiga/masters");
+    let encode = || {
+        let masters = Masters::open(&folder).unwrap();
+        plants::encode(&masters, "summer", &Backing::plain([0; 3]), &[[0; 3], [255; 3]])
+    };
+    assert!(encode().is_ok());
+    std::fs::remove_file(folder.join("summer/2-4.png")).unwrap();
+    assert!(encode().unwrap_err().to_string().contains("summer/2-4.png"));
     std::fs::remove_dir_all(root).unwrap();
 }
 
