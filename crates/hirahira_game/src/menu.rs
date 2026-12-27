@@ -29,10 +29,11 @@ use core::time::Duration;
 use hirahira_core::{Rules, Variety};
 use hirahira_garden::{ARENAS, Arena};
 
+use crate::Pace;
 use crate::motion::{approach, between, ease_out, smoothstep};
 use crate::scene::{Bloom, Image, Sprite, Tint};
 use crate::session::TICK;
-use crate::settings::{Pace, Settings};
+use crate::settings::Settings;
 
 /// A menu key.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

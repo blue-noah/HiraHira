@@ -9,7 +9,7 @@
 use crate::living::Living;
 use crate::screen::assets;
 use crate::vdp::{self, Copy, Part};
-use crate::{sound, wait_frames};
+use crate::{marks, note, sound, wait_frames};
 
 /// The blocks of 256 bytes of a page.
 const PAGE_BLOCKS: u16 = 256;
@@ -68,6 +68,9 @@ impl Seasons {
             let block = self.loaded as u8;
             assets::PAGES.season(self.next).block(block).load(self.page ^ 2, self.loaded << 8);
             self.loaded += 1;
+            if self.loaded == PAGE_BLOCKS {
+                note(marks::LOADED);
+            }
         }
         left
     }
@@ -99,6 +102,7 @@ impl Seasons {
     /// The mist hides the season that shows, and the next one takes its place: its number. What is
     /// over the painting is to be drawn, then [`Seasons::reveal`].
     pub fn hide(&mut self) -> u8 {
+        note(marks::CHANGING);
         for step in 1..assets::FADE_STEPS as u8 {
             self.mist(step);
         }
@@ -112,6 +116,7 @@ impl Seasons {
             self.mist(step);
         }
         self.living.start(self.season);
+        note(marks::CHANGED);
     }
 
     #[inline(never)]

@@ -163,6 +163,12 @@ impl Game {
         self.pieces
     }
 
+    /// Where the gust in progress leaves a rare blossom when it ends, if it does.
+    #[must_use]
+    pub const fn meeting(&self) -> Option<Position> {
+        self.meeting
+    }
+
     /// How much the garden of this season has grown, at most [`Rules::garden`].
     #[must_use]
     pub const fn grown(&self) -> u16 {
