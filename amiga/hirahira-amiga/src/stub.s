@@ -49,6 +49,7 @@ _start:
 	moveq	#MAX_HUNKS*2-1,%d0
 1:	clr.l	(%a4,%d0.w*4)
 	dbra	%d0,1b
+	bsr	note
 	move.l	_start-4(%pc),%d0	| the next segment, the payload's, a BPTR
 	lsl.l	#2,%d0
 	move.l	%d0,%a5
@@ -235,6 +236,44 @@ close_dos:
 	move.l	4.w,%a6
 	jmp	CLOSE_LIBRARY(%a6)
 
+| Notes for the timeline of the start (trace.rs), into the d1-d4 the game is given: "HHST", the low
+| 32 bits of the EClock and the free Chip and Fast RAM, with the payload's hunk counted as free, in
+| Fast RAM if the machine has some. Without timer.device they stay what AmigaDOS gave.
+	.equ	FIND_NAME, -276
+	.equ	AVAIL_MEM, -216
+	.equ	READ_ECLOCK, -60
+	.equ	DEVICE_LIST, 350
+	.equ	NOTES, 4+TABLE+4
+note:
+	move.l	4.w,%a6
+	lea	DEVICE_LIST(%a6),%a0
+	lea	timer_name(%pc),%a1
+	jsr	FIND_NAME(%a6)
+	tst.l	%d0
+	beq.s	1f
+	move.l	%d0,%a6
+	lea	NOTES(%sp),%a0
+	jsr	READ_ECLOCK(%a6)	| the high word where the mark goes, the low one after it
+	move.l	#0x48485354,NOTES(%sp)
+	move.l	4.w,%a6
+	moveq	#MEMF_CHIP,%d1
+	jsr	AVAIL_MEM(%a6)
+	move.l	%d0,NOTES+8(%sp)
+	moveq	#MEMF_FAST,%d1
+	jsr	AVAIL_MEM(%a6)
+	move.l	_start-4(%pc),%d1
+	lsl.l	#2,%d1
+	move.l	%d1,%a1
+	move.l	-(%a1),%d1		| the bytes of the payload's hunk
+	lea	NOTES+8(%sp),%a0
+	move.l	%d0,4(%a0)
+	beq.s	2f
+	addq.l	#4,%a0
+2:	add.l	%d1,(%a0)
+1:	rts
+
+timer_name:
+	.asciz	"timer.device"
 dos_name:
 	.asciz	"dos.library"
 message:

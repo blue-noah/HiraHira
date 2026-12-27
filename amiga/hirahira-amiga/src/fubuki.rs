@@ -22,8 +22,9 @@
 //! game appears ([`Veil`]).
 //!
 //! The pictures, the shapes, the colours and the tables come from `loader.hhl`
-//! (`crates/hirahira_assets/src/amiga/loader.rs`), at the start of `HiraHira.dat`: when the loader
-//! opens it reads the head and only the three sections it shows ([`entry`]). Here they are read and
+//! (`crates/hirahira_assets/src/amiga/loader.rs`), which the program carries but for the fronts of
+//! the season changes ([`crate::pictures`]): when the loader opens it reads the head and only the
+//! three sections it shows ([`entry`]). Here they are read and
 //! put together, tested on the Mac. The screen itself is in [`screen`].
 
 use crate::chipset::{
@@ -95,6 +96,9 @@ pub struct Estimate {
     /// many fields, once measured.
     pub read: (u32, u32),
     pub rate: Option<(u32, u32)>,
+    /// The packet on its way, if it is long: its bytes, still among those to read, and the field it
+    /// was sent at. Until it is back its bytes are taken to arrive at the speed of the disk.
+    pub coming: Option<(u32, u32)>,
     /// The painting: the rows done, out of how many, the field it began at and the one its rows
     /// were all done at.
     pub rows: (u32, u32),
@@ -111,11 +115,15 @@ impl Estimate {
     /// and from the painting's, once it has begun.
     #[must_use]
     pub fn fields_left(&self) -> Option<u32> {
-        let (_, left) = self.read;
+        let (_, mut left) = self.read;
         let reading = if left == 0 {
             0
         } else {
             let (bytes, fields) = self.rate?;
+            if let Some((coming, from)) = self.coming {
+                let arrived = self.fields.saturating_sub(from).saturating_mul(bytes / fields.max(1));
+                left -= arrived.min(coming - coming / 16).min(left);
+            }
             u32::try_from(u64::from(left) * u64::from(fields) / u64::from(bytes.max(1))).unwrap_or(u32::MAX)
         };
         let (done, rows) = self.rows;

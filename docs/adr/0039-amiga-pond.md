@@ -4,6 +4,8 @@
 
 Accepted on 26 December 2026, for the Amiga 1200. It gives the Amiga the title screen of ADR 0028 and, in a smaller form, the high scores of ADR 0027.
 
+Amended on 27 December 2026 by ADR 0045: its pictures are in `HiraHira.gme`, no longer in `HiraHira.pnd`, and it opens behind the loader, from whose washi paper it appears.
+
 ## Context
 
 The Amiga game started straight into the season, with no menu: no way to choose the pace, no scores kept, and quitting left the game. ADR 0028 had put the pond off to a decision of its own, because of the hardware and of the space on the disk. The user approved a sketch on 22 December 2026, and on 26 December chose what the petals Settings and Scores hold.

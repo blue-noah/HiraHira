@@ -13,7 +13,7 @@
 #[cfg(test)]
 use hirahira_core::VISIBLE_ROWS;
 use hirahira_core::{Board, Cell, Event, Game, Phase, Position};
-use hirahira_garden::Season;
+use hirahira_garden::{Date, Season};
 
 use crate::motion::{Follow, PairPlace};
 use crate::sway;
@@ -35,6 +35,15 @@ const PAINTINGS: [&str; 4] = ["garden-spring", "garden-summer", "garden-autumn",
 pub fn painting(season: Season) -> usize {
     let file = season.set().backdrop.file;
     PAINTINGS.iter().position(|painting| *painting == file).unwrap_or(0)
+}
+
+/// The painting of the real season on the day `date`: the same as [`painting`] of the season that
+/// begins a game that day, without the whole catalogue, which the first part of the program would
+/// carry for this alone ([`crate::start`]).
+#[must_use]
+pub const fn painting_on(date: Date) -> usize {
+    // Spring from March, and three months each.
+    (date.month as usize + 9) % 12 / 3
 }
 
 /// A frame of the flower sheet: the row.
@@ -372,6 +381,14 @@ mod tests {
 
     fn game() -> Game {
         Game::new(Rules::default(), 2026).unwrap()
+    }
+
+    #[test]
+    fn the_start_knows_the_painting_of_every_month() {
+        for month in 1..=12 {
+            let date = Date { year: 2027, month, day: 1 };
+            assert_eq!(painting_on(date), painting(Season::on(0, date)), "month {month}");
+        }
     }
 
     #[test]
