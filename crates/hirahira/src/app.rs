@@ -31,8 +31,8 @@ use hirahira_audio::{Cue, Place, Speaker};
 use hirahira_controls::Action;
 use hirahira_core::{Event, RulesError};
 use hirahira_game::{
-    Answer, Back, Choice, Exit, Gesture, HighScores, Menu, Outcome, Press, Question, Row, Scores,
-    ScoresOutcome, ScoresStore, Session, SettingsStore, Sprite, Stage, Title,
+    Answer, Back, Choice, Exit, Gesture, HighScores, Menu, Outcome, PauseSign, Press, Question, Resume, Row,
+    Scores, ScoresOutcome, ScoresStore, Session, SettingsStore, Sprite, Stage, Title,
 };
 use hirahira_garden::Season;
 use hirahira_render::{Layout, Painting, Renderer};
@@ -47,6 +47,7 @@ use crate::keyboard::{self, Keyboard};
 use crate::platform::{self, Instant, Store};
 use crate::quit::WayOut;
 use crate::statistics::Tally;
+use crate::telemetry::{self, Pace, State};
 use crate::touch::{self, TouchScreen};
 
 /// The music volume while paused: it can be heard, distant, with no sudden silence.
@@ -67,6 +68,7 @@ pub(crate) enum Ready {
 
 /// Opens the window and plays until it is closed.
 pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
+    telemetry::start();
     let seed = platform::seed();
     let mut store = Store::open();
     let settings = store.load();
@@ -93,10 +95,14 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
         speaker: None,
         menu,
         tally: Tally::default(),
+        pace: Pace::default(),
+        state: State::default(),
         // The pond follows the window from the first frame.
         title: Title::new(Stage::WIDE),
         question: Question::default(),
         paused_before_question: false,
+        pause_sign: PauseSign::default(),
+        resume_by: Resume::Key(keyboard::label(Action::Pause)),
         scores,
         held_gust: false,
         requested: vec![settings.arena],
@@ -123,12 +129,20 @@ pub(crate) struct App {
     menu: Menu,
     /// The tally of the game in progress for the anonymous statistics (ADR 0034).
     tally: Tally,
+    /// The frames of the game in play, for the telemetry.
+    pace: Pace,
+    /// What the keys can change, as the telemetry last told it.
+    state: State,
     /// The title screen, the pond, until the game starts (ADR 0028).
     title: Title,
     /// The question before quitting (ADR 0026).
     question: Question,
     /// The game was already paused when the question was asked: if the answer is no, it stays so.
     paused_before_question: bool,
+    /// The sign that says how to resume, while the game is paused.
+    pause_sign: PauseSign,
+    /// How the sign says to resume: with the key, or with a tap if the player last used a finger.
+    resume_by: Resume,
     /// The scroll of the high scores, with the tables (ADR 0027).
     scores: Scores,
     /// The gust of the sweep waits with it, while the initials are typed.
@@ -159,6 +173,7 @@ impl App {
                 if self.title.is_shown() && !self.title.is_leaving() { Place::Pond } else { Place::Garden };
             self.speaker =
                 Speaker::start(self.seed, sound, place).inspect_err(|error| platform::report(error)).ok();
+            telemetry::mark("sound", &[("playing", &self.speaker.is_some())]);
             self.apply_audio();
         }
     }
@@ -518,6 +533,7 @@ impl App {
     /// swipes type the initials. Otherwise, while paused a tap resumes, and during a game the
     /// gestures press the buttons.
     fn touch(&mut self, event_loop: &ActiveEventLoop, touch: &Touch) {
+        self.resume_by = Resume::Tap;
         let Some(window) = &self.window else { return };
         let size = window.inner_size();
         let gestures = self.touch.recognise(touch, size, window.scale_factor());
@@ -584,7 +600,38 @@ impl App {
         event_loop.exit();
     }
 
+    /// How to resume, if the game is paused and nothing else is in front of it.
+    fn resume(&self) -> Option<Resume> {
+        let covered =
+            self.title.is_shown() || self.menu.is_open() || self.scores.is_open() || self.question.is_open();
+        (self.session.is_paused() && !covered).then_some(self.resume_by)
+    }
+
+    /// Tells the telemetry what the keys have changed.
+    fn tell_state(&mut self) {
+        if !telemetry::is_on() {
+            return;
+        }
+        let settings = self.menu.settings();
+        let chosen = match self.question.chosen() {
+            Some(answer) => format!("{answer:?}"),
+            None if self.menu.is_open() => format!("{:?}", self.menu.row()),
+            None => "none".to_owned(),
+        };
+        self.state.tell(State {
+            held: keyboard::names(self.keyboard.buttons()),
+            paused: self.session.is_paused(),
+            sound: settings.sound,
+            menu: self.menu.is_open(),
+            scores: self.scores.is_open(),
+            question: self.question.is_open(),
+            chosen,
+            settings: format!("{settings:?}"),
+        });
+    }
+
     fn frame(&mut self) {
+        self.tell_state();
         let now = Instant::now();
         let elapsed = self.last.map_or_else(Default::default, |last| now - last);
         self.last = Some(now);
@@ -599,8 +646,10 @@ impl App {
         }
         // The pond has faded into the garden: the game starts.
         if self.title.advance(elapsed) {
+            telemetry::mark("play", &[]);
             self.set_paused(false);
         }
+        self.pause_sign.advance(elapsed, self.resume());
         // What happened on the pond sounds, like the events of the game.
         for event in self.title.take_events() {
             if let Some(speaker) = &self.speaker {
@@ -617,10 +666,15 @@ impl App {
             // The gestures press for one tick at a time: they are asked for on every tick (ADR 0019).
             let (keyboard, touch) = (self.keyboard.buttons(), &mut self.touch);
             let playing = !self.session.is_paused();
+            let season = self.session.season();
             self.session.advance_with(elapsed, || keyboard.with(touch.tick()));
+            if self.session.season() != season {
+                telemetry::mark("season", &[("name", &self.session.season().set().backdrop.file)]);
+            }
             // Only the frames of the game in play count for the frame rate (ADR 0034).
             if playing {
                 self.tally.frame(elapsed);
+                self.pace.frame(elapsed);
                 self.report_play(false);
             }
             // The field has filled: if the season enters its table, the sweep waits for the initials,
@@ -661,9 +715,11 @@ impl App {
             let (pond, scrolls) =
                 (self.title.view(), (self.menu.view(), self.scores.view(), self.question.view()));
             let scrolls = (scrolls.0.as_ref(), scrolls.1.as_ref(), scrolls.2.as_ref());
-            let scene = self.session.scene_with(core::mem::take(&mut self.sprites));
+            let mut scene = self.session.scene_with(core::mem::take(&mut self.sprites));
+            scene.pause = self.pause_sign.view();
             renderer.render(&scene, pond.as_ref(), scrolls, elapsed);
             self.sprites = scene.sprites;
+            self.pace.picture();
             window.request_redraw();
         }
     }
@@ -682,6 +738,7 @@ impl ApplicationHandler<Ready> for App {
         match event_loop.create_window(platform::window_attributes()) {
             Ok(window) => {
                 let window = Arc::new(window);
+                telemetry::mark("window", &[]);
                 let first = self.session.scene().background.season;
                 platform::prepare_renderer(window.clone(), &self.proxy, first);
                 self.window = Some(window);
@@ -708,6 +765,8 @@ impl ApplicationHandler<Ready> for App {
                 // The backgrounds are downloaded after the drawing is ready: the drawing is already there.
                 if let Some(renderer) = &mut self.renderer {
                     renderer.hang(season, painting);
+                    let (name, gpu) = (season.set().backdrop.file, hirahira_render::gpu_bytes());
+                    telemetry::mark("painting", &[("name", &name), ("gpu", &gpu)]);
                 }
             }
         }
@@ -740,6 +799,7 @@ impl ApplicationHandler<Ready> for App {
                     return;
                 }
                 let pressed = event.state.is_pressed();
+                self.resume_by = Resume::Key(keyboard::label(Action::Pause));
                 if pressed {
                     self.start_audio();
                 }

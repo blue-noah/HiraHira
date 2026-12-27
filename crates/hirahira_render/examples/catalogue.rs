@@ -68,6 +68,7 @@ fn scene(season: Season, sprites: Vec<Sprite>) -> Scene {
         left: None,
         chain: 0,
         grey: 0.0,
+        pause: None,
     }
 }
 

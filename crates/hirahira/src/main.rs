@@ -6,6 +6,7 @@ mod keyboard;
 mod platform;
 mod quit;
 mod statistics;
+mod telemetry;
 mod touch;
 
 use std::process::ExitCode;
