@@ -22,7 +22,7 @@
 </head>
 <body>
   <a id="home" href="/">← HiraHira</a>
-  <div id="hint" class="hint">Pond: {{ <hint controls={controls.pond} keys={keys}/> }} · Game: {{ <hint controls={controls.game} keys={keys}/> }} · {{ <hint controls={controls.everywhere} keys={keys}/> }}</div>
+  <div id="hint" class="hint">{{ <hint controls={controls.game} keys={keys}/> }} · {{ <hint controls={controls.everywhere} keys={keys}/> }}</div>
   <div id="gestures" class="hint" aria-label="{% for control in gestures %}{{ control.hint }}: {{ control.touch }}{% if not loop.last %}; {% endif %}{% endfor %}">
 {% for control in gestures %}    <span><svg viewBox="0 0 16 16" aria-hidden="true">{{ control.icon | safe }}</svg>{{ control.hint }}</span>{% if not loop.last %}
 {% endif %}{% endfor %}
@@ -64,6 +64,13 @@
       }
     }
 
+    // The pond tells its own keys: the page tells the game's when it begins, for a while.
+    addEventListener("hirahira-begin", () => {
+      const hints = document.querySelectorAll(".hint");
+      hints.forEach(hint => hint.classList.add("shown"));
+      setTimeout(() => hints.forEach(hint => hint.classList.remove("shown")), 9000);
+    }, { once: true });
+
     // The GPU can go missing inside the game too: the wasm says so with the hirahira-halt event.
     addEventListener("hirahira-halt", event => unsupported(event.detail));
 
@@ -96,7 +103,6 @@
         await init();
         // The canvas created by the game receives the keys at once.
         document.querySelector("canvas")?.focus();
-        setTimeout(() => document.querySelectorAll(".hint").forEach(hint => hint.style.opacity = 0), 9000);
       } catch (error) {
         unsupported(error, "The garden could not open", "HiraHira could not load. Check your connection and reload the page.");
       }

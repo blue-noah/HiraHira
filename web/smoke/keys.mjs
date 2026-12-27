@@ -69,7 +69,12 @@ async function game() {
   };
   await page.goto(`http://127.0.0.1:${server.address().port}/play?telemetry`);
   if (!await said('picture', 0)) throw new Error(`the game drew nothing: ${JSON.stringify(lines)}`);
+  // The pond tells its own keys, and the page's would cover them: they come when the game begins.
+  const opacity = () => page.locator('#hint').evaluate(hint => Number(getComputedStyle(hint).opacity));
+  if (await opacity() !== 0) failures.push("the page's keys are over the pond");
   await press('Enter', 'play');
+  for (let wait = 0; wait < 60 && await opacity() === 0; wait += 1) await page.waitForTimeout(50);
+  if (await opacity() === 0) failures.push("the page's keys do not come when the game begins");
   return { page, press, hold };
 }
 

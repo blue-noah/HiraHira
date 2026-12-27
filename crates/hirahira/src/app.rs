@@ -691,6 +691,7 @@ impl App {
         // The pond has faded into the garden: the game starts.
         if self.title.advance(elapsed) {
             telemetry::mark("play", &[]);
+            platform::begin();
             if self.question.is_open() {
                 // Q was pressed while the pond faded: the game starts if the answer is no.
                 self.paused_before_question = false;
