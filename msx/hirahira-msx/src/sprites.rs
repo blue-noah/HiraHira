@@ -68,6 +68,8 @@ const SMALL: u8 = 24;
 const WIND: i16 = 26;
 const GRAVITY: i16 = 18;
 const FALL: i16 = 80;
+/// How much faster those that a gust carries across the picture start.
+const CARRIED: i16 = 384;
 /// The petals sway to the sides: what it adds to their speed, look after look.
 const SWAY: [i16; 8] = [70, 70, -70, -70, -70, -70, 70, 70];
 /// The side of a petal, and of a small one.
@@ -180,6 +182,8 @@ pub struct Sprites {
     growth: u16,
     garden: u16,
     grown: u16,
+    /// The plants bent by the wind, a bit each.
+    bent: u8,
     random: u16,
 }
 
@@ -295,6 +299,7 @@ impl Sprites {
             growth: 0,
             garden: 0,
             grown: 0,
+            bent: 0,
             random: 0x2545,
         }
     }
@@ -435,6 +440,7 @@ impl Sprites {
     pub fn plant(&mut self, garden: u16) {
         self.garden = garden;
         (self.shown, self.growth, self.grown) = (0, 0, 0);
+        self.bent = 0;
         for plant in 0..PLANTS {
             self.fixed_list[plant][1] = BELOW;
             if garden != 0 {
@@ -462,6 +468,16 @@ impl Sprites {
         self.old_fixed = TABLES;
     }
 
+    /// The wind bends plant `plant`, or leaves it.
+    pub fn bend_plant(&mut self, plant: u8, bent: bool) {
+        if self.garden != 0 {
+            let bit = 1 << plant;
+            self.bent = if bent { self.bent | bit } else { self.bent & !bit };
+            self.show_plant(plant);
+            self.old_fixed = TABLES;
+        }
+    }
+
     /// Plant `plant`, from the left: they come into flower one after the other, each from a faint bud.
     #[inline(never)]
     fn show_plant(&mut self, plant: u8) {
@@ -473,6 +489,7 @@ impl Sprites {
         let (tile, clear) = match step {
             0 | 1 => (frame_tile(plant + 1, step), 1),
             2 | 3 => (frame_tile(plant + 1, 2), 0),
+            _ if self.bent >> plant & 1 != 0 => (frame_tile(plant + 1, assets::BENT_FRAME as u8), 0),
             _ => (plant, 0),
         };
         let x = assets::FIELD_X as u8 + plant * CELL as u8 + (CELL as u8 - side) / 2;
@@ -765,6 +782,14 @@ impl Sprites {
         *sprite = [y, 0, PETAL, look(tile).0, x, 0, PETAL, petal.tile];
         self.old_petals = TABLES;
         self.flying = true;
+    }
+
+    /// The wind carries a petal of blossom `tile` across the picture, from the left at `y`; in winter it is
+    /// snow, which is what the palette has.
+    pub fn carry(&mut self, tile: Tile, y: u8) {
+        let Some(place) = self.petals.iter().position(|petal| petal.left == 0) else { return };
+        self.release(tile, (0, y));
+        self.petals[place].speed_x += CARRIED;
     }
 
     /// Moves the petals.

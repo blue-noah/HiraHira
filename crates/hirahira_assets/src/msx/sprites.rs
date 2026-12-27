@@ -81,6 +81,8 @@ const SQUARE_CODE: u8 = 10;
 pub const FRAME_ROWS: [u32; 11] = [3, 2, 1, 4, 5, 8, 9, 10, 13, 14, 15];
 /// The frames of a blossom of the pair.
 pub const FRAMES: usize = FRAME_ROWS.len();
+/// The frame of a blossom bent by the wind, by 15°.
+pub const BENT: usize = FRAMES - 1;
 /// The rows of tiles of a season: 16 KB.
 pub const TILE_ROWS: usize = (FIRST_BLOOM + BLOSSOMS * 2) / ROW_TILES + 1;
 

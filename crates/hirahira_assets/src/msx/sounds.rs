@@ -6,6 +6,9 @@
 //! [`TAPE`], then a byte per beat, the degree of the melody's note or [`REST`]. A chord of the
 //! progression starts every eighth beat, so the tape holds whole progressions and starts again.
 //!
+//! After the seasons there is the loader's theme (ADR 0036), as if it were a fifth: its first cues are
+//! its bells, and its ambience is the wind.
+//!
 //! The **tune**, little-endian:
 //!
 //! | Byte | Content |
@@ -29,7 +32,7 @@
 
 use std::fmt::Write as _;
 
-use hirahira_audio::export::{self, Music, Tone};
+use hirahira_audio::export::{self, Music, THEME_BELLS, Tone};
 use hirahira_audio::{Cue, Timbre};
 use hirahira_garden::Sound;
 
@@ -63,6 +66,17 @@ pub const NOTES: usize = 132;
 /// In a note's volume: it has the PSG's noise; it has not its tone.
 pub const HISS: u8 = 0x40;
 pub const MUTE: u8 = 0x80;
+/// The melody of the loader's theme, half a beat each, for its four chords: every phrase ends on E, A or B,
+/// where any season's music can take over.
+const THEME: [u8; 32] = {
+    const R: u8 = REST;
+    [
+        3, R, 4, R, 6, R, R, R, // A D E
+        7, R, 6, R, 4, R, R, R, // B E F♯
+        3, R, 5, R, 6, R, R, 8, // A D E
+        6, R, 3, R, 4, R, R, R, // E A B
+    ]
+};
 /// The seed of the composer.
 const SEED: u32 = 2026;
 /// The ticks in a second.
@@ -141,6 +155,8 @@ const fn instrument(melody: Timbre) -> (u8, u8, u8) {
     match melody {
         // Flute: it lasts as long as it is held.
         Timbre::Flute => (4, 5, 18),
+        // The loader's bamboo flute: the same, but slow.
+        Timbre::Breath => (4, 5, 50),
         // Vibraphone.
         Timbre::Celesta => (12, 3, 40),
         // Guitar, for the koto.
@@ -273,7 +289,26 @@ fn note(tone: &Tone, delay: u8) -> [u8; NOTE] {
 /// The tune of season `season`.
 #[must_use]
 pub fn tune(season: Sound) -> Vec<u8> {
-    let Music { degrees, chords, tempo, pad, melody, .. } = export::music(season);
+    let phrases = cues(season).map(|cue| notes(season, cue)).into_iter().chain(phrases(season)).collect();
+    written(&export::music(season), phrases, waits(season))
+}
+
+/// The tune of the loader's theme: a chord lasts eight beats here and four there, so its beats are halved.
+#[must_use]
+pub fn theme() -> Vec<u8> {
+    let theme = export::theme();
+    let music = Music { tempo: theme.tempo * 2.0, ..theme };
+    let mut phrases: Vec<_> = (0..THEME_BELLS)
+        .map(|tenth| export::theme_bell(tenth).iter().map(|tone| note(tone, 0)).collect())
+        .collect();
+    phrases.resize(CUES - PHRASES, Vec::new());
+    phrases.extend(export::theme_wind(60.0, 1.0).iter().take(PHRASES).map(|(_, tones)| phrase(tones)));
+    written(&music, phrases, (5.0, 9.0))
+}
+
+/// The bytes of a tune: `music`, the notes of its cues, and the waits of its ambience in seconds.
+fn written(music: &Music, phrases: Vec<Vec<[u8; NOTE]>>, (least, most): (f32, f32)) -> Vec<u8> {
+    let Music { degrees, chords, tempo, pad, melody, .. } = *music;
     let (patch, loudness, held) = instrument(melody.timbre);
     let mut bytes = whole(TICKS * 60.0 * 256.0 / tempo).to_le_bytes().to_vec();
     bytes.extend([patch << 4 | loudness, PAD, held]);
@@ -284,7 +319,7 @@ pub fn tune(season: Sound) -> Vec<u8> {
     bytes.extend(degrees.into_iter().take(DEGREES).flat_map(pitch));
     let mut starts = vec![0];
     let mut played = Vec::new();
-    for phrase in cues(season).map(|cue| notes(season, cue)).into_iter().chain(phrases(season)) {
+    for phrase in phrases {
         let mut before = None;
         for mut note in phrase {
             // At least a tick between two notes.
@@ -296,7 +331,6 @@ pub fn tune(season: Sound) -> Vec<u8> {
         starts.push(u8::try_from(played.len() / NOTE).unwrap_or(u8::MAX));
     }
     bytes.extend(starts);
-    let (least, most) = waits(season);
     bytes.extend([least, most - least].map(|wait| byte(wait * TICKS / f32::from(LOOK))));
     bytes.extend(played);
     bytes
@@ -315,16 +349,18 @@ pub fn tape(season: Sound) -> Vec<u8> {
         .collect()
 }
 
-/// The sounds of the four seasons.
+/// The sounds of the four seasons and of the loader, up to a whole block of 256 bytes.
 #[must_use]
 pub fn sounds() -> Vec<u8> {
     let mut data = Vec::new();
-    for season in SEASONS {
+    let theme = (theme(), THEME.repeat(BEATS / THEME.len()));
+    for (tune, tape) in SEASONS.map(|season| (tune(season), tape(season))).into_iter().chain([theme]) {
         let start = data.len();
-        data.extend(tune(season));
+        data.extend(tune);
         data.resize(start + TAPE, 0xFF);
-        data.extend(tape(season));
+        data.extend(tape);
     }
+    data.resize(data.len().next_multiple_of(256), 0xFF);
     data
 }
 
@@ -438,7 +474,28 @@ mod tests {
                 assert_eq!(melody, (degree != REST).then(|| music.degrees[usize::from(degree)]));
             }
         }
-        assert_eq!(sounds().len(), SEASONS.len() * SEASON);
+        assert_eq!(sounds().len(), 8192, "five of 1600, and 192");
+    }
+
+    #[test]
+    fn the_loader_has_its_theme_its_bells_and_the_wind() {
+        let theme = theme();
+        assert!(theme.len() <= TUNE);
+        assert_eq!(u16::from_le_bytes([theme[0], theme[1]]), 6982, "132 half beats a minute");
+        assert_eq!(theme[2] >> 4, 4, "a flute");
+        assert_eq!(
+            theme[115..=115 + CUES],
+            [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 10, 10, 10, 10, 10, 10, 16, 22, 28, 34]
+        );
+        let period = |bell: usize| {
+            let at = FIRST_NOTE + bell * NOTE;
+            u16::from_le_bytes([theme[at + 1], theme[at + 2]])
+        };
+        assert!((1..THEME_BELLS).all(|bell| period(bell) < period(bell - 1)), "they rise");
+        let sounds = sounds();
+        assert_eq!(sounds[4 * SEASON..][..theme.len()], theme);
+        assert_eq!(sounds[4 * SEASON + TAPE + 32..][..32], THEME, "it goes round");
+        assert!(THEME.iter().all(|&degree| degree == REST || (3..=9).contains(&degree)));
     }
 
     #[test]

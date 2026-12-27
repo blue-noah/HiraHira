@@ -66,8 +66,8 @@ fn the_msx_command_writes_the_data_banks_the_header_the_expected_screen_and_the_
     assert_eq!(WIDTH * (HEIGHT + SHEET_ROWS), 4 * BANK, "the painting and the sheet fill four banks");
     assert_eq!(
         data.len(),
-        (4 * SEASONS + 12) * BANK,
-        "then the palettes, the menu, the sounds and the living colours, 64 KB, the sprites, a bank a season, and Hana-fubuki"
+        (4 * SEASONS + 13) * BANK,
+        "then the palettes, the menu, the sounds and the living colours, 64 KB, the sprites, a bank a season, Hana-fubuki and the lists"
     );
     let fade = &data[4 * SEASONS * BANK..][..8 * 768];
     let last = &fade[7 * 768..];
@@ -105,18 +105,23 @@ fn the_msx_command_writes_the_data_banks_the_header_the_expected_screen_and_the_
     for line in [
         "PAGES: Part = Part { bank: 2, address: 32768, length: 256 };",
         "FADES: Part = Part { bank: 18, address: 32768, length: 768 };",
-        "MENU: Part = Part { bank: 19, address: 40960, length: 9728 };",
-        "PLAY: Text = Text { x: 0, y: 212, width: ",
-        "SOUNDS: Part = Part { bank: 20, address: 34304, length: 6400 };",
-        "LIVING: Part = Part { bank: 20, address: 40704, length: 6144 };",
+        "MENU: Part = Part { bank: 19, address: 40960, length: 7168 };",
+        "PLAY: Text = Text { x: ",
+        "SOUNDS: Part = Part { bank: 19, address: 48128, length: 8192 };",
+        "LIVING: Part = Part { bank: 20, address: 39936, length: 6144 };",
         "SPRITES: Part = Part { bank: 22, address: 32768, length: 16384 };",
         "SPLASH: Part = Part { bank: 26, address: 32768, length: 54272 };",
+        "LISTS: Part = Part { bank: 29, address: 45312, length: 7680 };",
+        "DAYS: Part = Part { bank: 30, address: 36608, length: 5376 };",
         "FIRST_FRAME: u16 = 30;",
         "FRAMES: u16 = 11;",
         "FIELD_X: u16 = 32;",
     ] {
         assert!(constants.contains(line), "{line} is not in assets.rs: {constants}");
     }
+
+    let keys = std::fs::read_to_string(root.join("build/keys.txt")).unwrap();
+    assert!(keys.contains("Game Pause 0 KeyP 4 5\n") && keys.contains("Game Move 1 KeyD 3 1\n"), "{keys}");
 
     let expected = image::open(root.join("build/expected.png")).unwrap();
     assert_eq!((expected.width(), expected.height()), (256, 212));
@@ -147,7 +152,9 @@ fn missing_or_wrong_inputs_and_unwritable_outputs_are_reported() {
     let output = run(&root, "", "", "file");
     assert!(stderr(&output).contains("file"));
 
-    for blocked in ["data.bin", "assets.h", "assets.rs", "score.txt", "quality.txt", "expected.png"] {
+    for blocked in
+        ["data.bin", "assets.h", "assets.rs", "keys.txt", "score.txt", "quality.txt", "expected.png"]
+    {
         let out = format!("blocked-{blocked}");
         std::fs::create_dir_all(root.join(&out).join(blocked)).unwrap();
         let output = run(&root, "", "", &out);

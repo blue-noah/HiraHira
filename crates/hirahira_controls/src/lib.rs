@@ -152,12 +152,9 @@ pub const OVERRIDES: &[(Platform, Action, Ways)] = &[
     (Platform::Amiga, Action::Yes, &[&[Y], &[Q], &[Enter], &[NumpadEnter]]),
     (Platform::Amiga, Action::No, &[&[N], &[Escape]]),
     (Platform::Amiga, Action::Service, &[&[D]]),
-    // The MSX has no keypad with an Enter. Esc asks before it goes to the menu.
-    (Platform::Msx, Action::Move, &[&[Left, Right]]),
+    // The space bar turns the pair on the MSX too, and its keypad has no Enter.
     (Platform::Msx, Action::RotateClockwise, &[&[Up], &[X], &[Space]]),
-    (Platform::Msx, Action::ChooseRow, &[&[Up, Down]]),
     (Platform::Msx, Action::Confirm, &[&[Enter], &[Space]]),
-    (Platform::Msx, Action::Yes, &[&[Y]]),
 ];
 
 /// Why a platform does not have an action.
@@ -190,11 +187,7 @@ pub const ABSENT: &[(Platform, Action, Why)] = &[
     ),
     (Platform::Amiga, Action::Confirm, Why::Missing("the pond reads keys of its own, outside this table")),
     (Platform::Amiga, Action::Back, Why::Missing("the pond reads keys of its own, outside this table")),
-    (Platform::Msx, Action::Pause, Why::Missing("the game cannot be paused")),
     (Platform::Msx, Action::QuitAtOnce, Why::ByDesign("the game is in ROM: there is nothing to quit to")),
-    (Platform::Msx, Action::ChangeValue, Why::Missing("the left and right arrows do not change a value")),
-    (Platform::Msx, Action::Quit, Why::Missing("only Esc asks before leaving a game, not Q")),
-    (Platform::Msx, Action::Sound, Why::Missing("the sound cannot be switched off")),
     (Platform::Msx, Action::Service, Why::ByDesign("the telemetry says what a frame costs")),
 ];
 
@@ -328,22 +321,12 @@ mod tests {
     }
 
     #[test]
-    fn the_msx_has_no_pause_and_turns_with_the_space_bar_too() {
-        assert_eq!(
-            table(Platform::Msx),
-            [
-                "Move: ArrowLeft ArrowRight",
-                "RotateClockwise: ArrowUp, KeyX, Space",
-                "RotateCounterClockwise: KeyZ",
-                "SoftDrop: ArrowDown, KeyS",
-                "OpenMenu: Escape",
-                "ChooseRow: ArrowUp ArrowDown",
-                "Confirm: Enter, Space",
-                "Back: Escape",
-                "Yes: KeyY",
-                "No: KeyN",
-            ]
-        );
+    fn the_msx_has_the_browsers_keys_but_for_the_keypad_and_turns_with_the_space_bar_too() {
+        let web = table(Platform::Web).into_iter().map(|line| match line.as_str() {
+            "RotateClockwise: ArrowUp, KeyX" => line + ", Space",
+            _ => line.replace("NumpadEnter, ", ""),
+        });
+        assert_eq!(table(Platform::Msx), web.collect::<Vec<_>>());
     }
 
     #[test]
@@ -416,10 +399,6 @@ mod tests {
                 (Platform::Amiga, Action::ChangeValue),
                 (Platform::Amiga, Action::Confirm),
                 (Platform::Amiga, Action::Back),
-                (Platform::Msx, Action::Pause),
-                (Platform::Msx, Action::ChangeValue),
-                (Platform::Msx, Action::Quit),
-                (Platform::Msx, Action::Sound),
             ]
         );
     }

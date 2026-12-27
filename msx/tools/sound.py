@@ -68,7 +68,8 @@ def main():
     seasons = read_score(score)
     starts = [(float(m[1]), int(m[2])) for m in re.finditer(r"season (\S+) (\d)", open(run + ".txt").read())]
     right = True
-    beat = 0
+    # The loader's theme has had the first 32 beats, for itself.
+    beat = 32
     print(f"{run}: peak {abs(samples).max():.2f}, level {np.sqrt((samples ** 2).mean()):.3f}")
     for (start, season), (end, _) in zip(starts, starts[1:]):
         tempo, beats = seasons[season]
