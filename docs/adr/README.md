@@ -50,3 +50,4 @@
 | [0046](0046-phones.md) | iOS and Android from the same crate as the Mac and the browser |
 | [0047](0047-site-year.md) | The website is a year: 24 flowers at their dates, a page for each, Markdown for agents, 50 KB |
 | [0048](0048-msx-scores-in-the-cartridges-flash.md) | The MSX's scores and settings stay in the cartridge's own flash |
+| [0049](0049-mac-app.md) | A Mac app without a Developer ID: one script, not published |
