@@ -18,6 +18,11 @@
 {%- endif %}
 {%- endcomponent keys %}
 
+{# What the joystick does for a control, in words; `contacts` are the platform's, from game.json. Nothing for an action it does not do. #}
+{% component joystick(control: map, contacts: map) -%}
+{% for action in control.actions %}{% if contacts[action] is defined %}{% for way in contacts[action] %}{% if not loop.first %} or {% endif %}{% for contact in way %}{% if not loop.first %} / {% endif %}{{ contact }}{% endfor %}{% endfor %}{% endif %}{% endfor %}
+{%- endcomponent joystick %}
+
 {# The first way of every control that has a word for the hint of the game page. #}
 {% component hint(controls: array, keys: map) -%}
 {% for control in [one for one in controls if one.hint] %}{% if not loop.first %} · {% endif %}{% for key in keys[control.actions[0]][0] %}{{ key }} {% endfor %}{{ control.hint }}{% endfor %}

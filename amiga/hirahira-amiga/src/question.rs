@@ -16,10 +16,13 @@
 //! The menu, which Esc opens as on the desktop, is the same card with three rows: Resume, the sound
 //! on or off, and Quit, which asks. The row chosen is a bar in the faded ink with its words in the
 //! colour of the paper, drawn from the card as it is copied ([`mark`]).
+//!
+//! The joystick opens the menu and answers every card too ([`Question::act`]).
 
 use hirahira_controls::Action;
 
 use crate::controls::{code, codes};
+use crate::stick::Act;
 
 /// The raw code of Q, which no longer turns the pair.
 pub const KEY: u16 = code(Action::Quit);
@@ -209,6 +212,42 @@ impl Question {
             Step::Ignored
         }
     }
+
+    /// The joystick, on a card or with its two buttons together: they open the menu, and from any card
+    /// they go straight back to the game. The first button takes the row, says yes to the question and
+    /// ends the pause; the second closes the menu and says no.
+    pub const fn act(&mut self, act: Act) -> Step {
+        if matches!(act, Act::Both) {
+            if self.is_open() {
+                self.cancel();
+                return Step::Resumed;
+            }
+            self.menu = Some(Row::Resume);
+            return Step::Shown;
+        }
+        if let Some(row) = self.row() {
+            let key = match act {
+                Act::Up => UP,
+                Act::Down => DOWN,
+                Act::Across => CHANGE,
+                Act::Back => BACK,
+                _ => CONFIRM,
+            };
+            return self.choose(row, key);
+        }
+        match act {
+            Act::Confirm if self.asked => {
+                self.asked = false;
+                Step::Quit
+            }
+            Act::Back if self.asked => self.close(),
+            Act::Confirm if self.paused => {
+                self.paused = false;
+                Step::Resumed
+            }
+            _ => Step::Ignored,
+        }
+    }
 }
 
 /// The card: width and height in hires pixels, and the corner on the screen.
@@ -295,6 +334,34 @@ mod tests {
         let mut question = Question::default();
         question.key(ESC);
         assert_eq!((question.key(KEY), question.card()), (Step::Shown, Some(Card::Quit)), "Q asks");
+    }
+
+    #[test]
+    fn the_joystick_opens_the_menu_and_answers_every_card() {
+        let mut question = Question::default();
+        assert_eq!(question.act(Act::Confirm), Step::Ignored, "no card");
+        assert_eq!((question.act(Act::Both), question.row()), (Step::Shown, Some(Row::Resume)));
+        assert_eq!(question.act(Act::Confirm), Step::Resumed);
+        question.act(Act::Both);
+        assert_eq!((question.act(Act::Down), question.row()), (Step::Shown, Some(Row::Sound)));
+        assert_eq!((question.act(Act::Across), question.act(Act::Confirm)), (Step::Sound, Step::Sound));
+        assert_eq!(question.act(Act::Back), Step::Resumed);
+        question.act(Act::Both);
+        assert_eq!((question.act(Act::Up), question.row()), (Step::Shown, Some(Row::Quit)));
+        assert_eq!((question.act(Act::Confirm), question.card()), (Step::Shown, Some(Card::Quit)));
+        assert_eq!(question.act(Act::Down), Step::Ignored);
+        assert_eq!(question.act(Act::Back), Step::Resumed);
+        question.key(KEY);
+        assert_eq!(question.act(Act::Confirm), Step::Quit);
+        question.key(PAUSE);
+        assert_eq!(question.act(Act::Back), Step::Ignored, "a pause says no to nothing");
+        assert_eq!(question.act(Act::Confirm), Step::Resumed);
+        for keys in [[PAUSE, KEY], [PAUSE, ESC], [KEY, 0x7F], [PAUSE, 0x7F]] {
+            for key in keys {
+                question.key(key);
+            }
+            assert_eq!((question.act(Act::Both), question.card()), (Step::Resumed, None), "{keys:x?}");
+        }
     }
 
     #[test]

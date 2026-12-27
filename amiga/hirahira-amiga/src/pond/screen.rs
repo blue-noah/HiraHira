@@ -544,7 +544,7 @@ impl Pond {
             }
             let now = stick();
             let (mut right, mut down, mut confirm) = (0, 0, now.fire && !held.fire);
-            let mut close = false;
+            let mut close = now.blue && !held.blue;
             right += i32::from(now.right && !held.right) - i32::from(now.left && !held.left);
             down += i32::from(now.down && !held.down) - i32::from(now.up && !held.up);
             held = now;

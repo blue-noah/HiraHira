@@ -262,6 +262,19 @@ impl Joystick {
         }
     }
 
+    /// What is down here and, if `also`, in `other` too; if not, what is down here only.
+    #[must_use]
+    pub const fn and(self, other: Self, also: bool) -> Self {
+        Self {
+            left: self.left && other.left == also,
+            right: self.right && other.right == also,
+            up: self.up && other.up == also,
+            down: self.down && other.down == also,
+            fire: self.fire && other.fire == also,
+            blue: self.blue && other.blue == also,
+        }
+    }
+
     /// No controller.
     pub const NONE: Self =
         Self { left: false, right: false, up: false, down: false, fire: false, blue: false };

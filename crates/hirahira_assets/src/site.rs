@@ -8,7 +8,7 @@ pub mod svg;
 use std::fmt::Write as _;
 use std::path::Path;
 
-use hirahira_controls::{Action, Platform, ways};
+use hirahira_controls::{Action, Platform, contacts, ways};
 use hirahira_core::{COLUMNS, Rules, VISIBLE_ROWS, Variety};
 use hirahira_game::{Choice, Pace, Row, Settings, stats};
 use hirahira_garden::{ARENAS, Date, Family, Flower, JAPANESE_GARDEN};
@@ -160,6 +160,16 @@ fn keys(platform: Platform) -> Json {
     Json::Map(actions.collect())
 }
 
+/// What the joystick does on a platform, in the shape of [`keys`].
+fn joystick(platform: Platform) -> Json {
+    let actions = Action::ALL.into_iter().filter_map(|action| {
+        let ways = contacts(platform, action);
+        let labels = ways.iter().map(|way| Json::texts(way.iter().map(|contact| contact.label())));
+        (!ways.is_empty()).then(|| (key(action), Json::List(labels.collect())))
+    });
+    Json::Map(actions.collect())
+}
+
 fn rules() -> Json {
     let rules = Rules::default();
     Json::map([
@@ -214,6 +224,7 @@ pub fn game() -> String {
         ])
     });
     let platforms = Platform::ALL.into_iter().map(|platform| (key(platform), keys(platform)));
+    let joysticks = [Platform::Amiga, Platform::Msx].map(|platform| (key(platform), joystick(platform)));
     let families = Variety::ALL.iter().map(|variety| Json::Text(key(Family::of(*variety))));
     let game = Json::map([
         ("version", Json::text(env!("CARGO_PKG_VERSION"))),
@@ -225,6 +236,7 @@ pub fn game() -> String {
         ("choices", Json::List(Choice::ALL.iter().map(|one| labelled(key(one), one.label())).collect())),
         ("menu", Json::List(Row::ALL.iter().map(|row| labelled(key(row), row.label())).collect())),
         ("keys", Json::Map(platforms.collect())),
+        ("joystick", Json::Map(joysticks.into())),
         ("statistics", statistics()),
     ]);
     let mut out = String::new();
@@ -321,6 +333,7 @@ mod tests {
             assert!(game.contains(&format!("\"{}\": {{", key(platform))));
         }
         assert!(game.contains("\"rotate_clockwise\": [["));
+        assert!(game.contains("\"open_menu\": [[\"Both buttons together\"]]"));
     }
 
     #[test]

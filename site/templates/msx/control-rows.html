@@ -1,2 +1,2 @@
-{% for control in msx.controls %}            <tr><th scope="row">{{ control.action }}</th><td>{{ <keys control={control} keys={game.keys.msx}/> }}</td><td>{{ control.joystick | default(value="") }}</td></tr>{% if not loop.last %}
+{% for control in msx.controls %}            <tr><th scope="row">{{ control.action }}</th><td>{{ <keys control={control} keys={game.keys.msx}/> }}</td><td>{{ <joystick control={control} contacts={game.joystick.msx}/> }}</td></tr>{% if not loop.last %}
 {% endif %}{% endfor %}

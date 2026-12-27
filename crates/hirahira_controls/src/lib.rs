@@ -2,12 +2,15 @@
 //! [`OVERRIDES`] where a platform differs. The games read them through [`ways`] and [`action`], at
 //! compile time on the Amiga and on the MSX, and the website prints them.
 //!
-//! The joystick, the mouse and the touches are not here: they are not keys.
+//! The joystick of the Amiga and of the MSX is beside them, in [`contacts`]. The mouse and the touches
+//! are not here.
 
 #![cfg_attr(not(test), no_std)]
 
+mod joystick;
 mod key;
 
+pub use joystick::{Contact, Contacts, JOYSTICK, JOYSTICK_OVERRIDES, TOGETHER_TICKS, Together, contacts};
 pub use key::Key;
 
 use Key::{A, D, Down, Enter, Escape, Left, M, N, NumpadEnter, P, Q, Right, S, Space, Up, W, X, Y, Z};
