@@ -18,7 +18,7 @@ use crate::motion::{
     shortest_turn, smoothstep, sway,
 };
 use crate::particles::Particles;
-use crate::scene::{Background, Bloom, Image, Scene, Sprite};
+use crate::scene::{Background, Bloom, Image, PLANTS, Scene, Sprite};
 use fall::{Fall, is_falling};
 use wave::Wave;
 
@@ -75,6 +75,18 @@ const HALF_HEIGHT: f32 = 0.35;
 /// In how many ticks the stem between two equal neighbouring blossoms grows.
 const STEM_TICKS: f32 = 21.0;
 
+/// How far from the falling pair a resting blossom feels it pass, in cells.
+const PASSING_REACH: f32 = 2.2;
+/// How much a blossom leans away from the pair beside it, in radians.
+const PASSING_LEAN: f32 = 0.5;
+/// How much of the way a blossom leans, or comes back, on every tick.
+const PASSING_PACE: f32 = 0.14;
+/// How much of the way the plants of the garden grow on every tick.
+const GARDEN_PACE: f32 = 0.05;
+/// The height of the plants, on the lower rod of the scroll, in cells from the bottom of the field.
+const PLANT_ROW: f32 = -0.36;
+/// The size of a plant, from bud to flower, in cells: small, not to look like another row to play.
+const PLANT_SCALE: (f32, f32) = (0.32, 0.54);
 /// How much the blossoms charge with light, and swell, before they burst (ADR 0032).
 const CHARGE_LIGHT: f32 = 0.42;
 const CHARGE_GROWTH: f32 = 0.12;
@@ -149,6 +161,10 @@ pub(crate) struct Presenter {
     /// The tick at which a blossom last landed in each cell: the last one to land completes the
     /// group, and the cascade starts from it.
     landed: [u32; CELLS],
+    /// How far the garden at the foot of the field has grown, from 0 to 1, as shown.
+    garden: f32,
+    /// How much each resting blossom leans away from the pair that passes by, in radians.
+    leans: [f32; CELLS],
 }
 
 impl Presenter {
@@ -174,6 +190,8 @@ impl Presenter {
             fall: Fall::default(),
             cascade: Cascade::default(),
             landed: [0; CELLS],
+            garden: 0.0,
+            leans: [0.0; CELLS],
         }
     }
 
@@ -185,12 +203,14 @@ impl Presenter {
         self.particles.tick();
         self.follow_pair(game);
         self.track_bounces(before, phase, game, events);
+        self.lean_away(game);
         self.grow_stems(game);
         self.pass_shine(game);
         self.blow_away(before, phase, game);
         self.start_gust(phase, game);
         self.burst_frost(game);
         self.fall.observe(before, phase, game, events);
+        self.grow_garden(game, events);
         for event in events {
             if *event == Event::SeasonChanged {
                 self.previous_season = self.season;
@@ -243,6 +263,8 @@ impl Presenter {
                 tint: [0, 1, 2].map(|channel| between((from[channel], to[channel]), mix)),
             },
             sprites,
+            wind: Some(time),
+            garden: self.plants(game, time),
             preview: [next[0], next[1]],
             preview_morph: self.wave.preview(alpha),
             score: game.score(),
@@ -251,6 +273,44 @@ impl Presenter {
             chain: game.chain(),
             grey: 0.0,
         }
+    }
+
+    /// The plants catch up with the garden of the core; when they are all in flower and the season
+    /// changes, the wind carries their petals away.
+    fn grow_garden(&mut self, game: &Game, events: &[Event]) {
+        let garden = game.rules().garden;
+        if garden == 0 {
+            return;
+        }
+        if events.contains(&Event::SeasonChanged) {
+            for (slot, kind) in (0_u8..).zip(Variety::ALL.into_iter().cycle().take(PLANTS)) {
+                self.particles.burst(Cell::Blossom(kind), f32::from(slot) + 0.5, PLANT_ROW);
+            }
+            self.garden = 0.0;
+        }
+        let grown = f32::from(game.grown()) / f32::from(garden);
+        self.garden += (grown - self.garden) * GARDEN_PACE;
+    }
+
+    /// The plants at the foot of the field: they come into flower one after the other, from the left.
+    fn plants(&self, game: &Game, time: f32) -> [Option<Sprite>; PLANTS] {
+        let mut plants = [None; PLANTS];
+        if game.rules().garden == 0 {
+            return plants;
+        }
+        let kinds = Variety::ALL.into_iter().cycle();
+        for ((slot, kind), plant) in (0_u8..).zip(kinds).zip(&mut plants) {
+            let grown = (self.garden * f32::from(COLUMNS) - f32::from(slot)).clamp(0.0, 1.0);
+            let x = f32::from(slot) + 0.5;
+            let bloom = Bloom { open: grown, ..Bloom::OPEN };
+            *plant = Some(Sprite {
+                rotation: 0.08 * (time + x).sin(),
+                opacity: between((0.45, 1.0), grown),
+                bloom,
+                ..Sprite::new(Image::Blossom(kind), x, PLANT_ROW).scaled(between(PLANT_SCALE, grown))
+            });
+        }
+        plants
     }
 
     /// Moves and turns of the pair do not snap: the drawing catches up with it on a spring.
@@ -305,6 +365,26 @@ impl Presenter {
             {
                 self.land(board, below);
             }
+        }
+    }
+
+    /// The blossoms beside the falling pair lean away from it as it passes, and then come back.
+    fn lean_away(&mut self, game: &Game) {
+        let pair = self.pair.map(|pose| {
+            let satellite = (pose.x + pose.angle.cos(), pose.y + pose.angle.sin());
+            [(pose.x, pose.y), satellite]
+        });
+        for position in Position::all() {
+            let here = centre(position);
+            let push = |(x, y): (f32, f32)| {
+                let (dx, dy) = (here.0 - x, here.1 - y);
+                let near = (1.0 - dx.hypot(dy) / PASSING_REACH).max(0.0);
+                -PASSING_LEAN * near * dx.clamp(-1.0, 1.0)
+            };
+            let resting = matches!(game.board().cell(position), Cell::Blossom(_));
+            let target = pair.filter(|_| resting).map_or(0.0, |flowers| flowers.map(push).iter().sum());
+            let lean = &mut self.leans[index(position)];
+            *lean += (target - *lean) * PASSING_PACE;
         }
     }
 
@@ -487,7 +567,13 @@ impl Presenter {
             ..Bloom::OPEN
         };
         let sprite = Sprite::new(Image::Blossom(blossom), x, y - size * squash * HALF_HEIGHT);
-        Sprite { scale_x, scale_y, rotation: sway(time, position), bloom, ..sprite }
+        Sprite {
+            scale_x,
+            scale_y,
+            rotation: sway(time, position) + self.leans[index(position)],
+            bloom,
+            ..sprite
+        }
     }
 
     fn pair_sprites(

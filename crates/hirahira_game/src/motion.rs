@@ -25,7 +25,17 @@ pub(crate) fn shortest_turn(from: f32, to: f32) -> f32 {
 
 /// How much a resting blossom in this cell sways, in radians: each cell has its own phase.
 pub(crate) fn sway(time: f32, position: Position) -> f32 {
-    SWAY_AMPLITUDE * (time * SWAY_SPEED + phase(position)).sin()
+    let column = f32::from(position.column.index());
+    let gust = gust(time - column * GUST_DELAY);
+    let shiver = GUST_SHIVER * (TAU * GUST_SHIVER_HZ * time + phase(position)).sin();
+    SWAY_AMPLITUDE * (time * SWAY_SPEED + phase(position)).sin() + gust * (shiver - GUST_LEAN)
+}
+
+/// How strong the gust that crosses the garden is at this time, from 0 to 1: one every
+/// [`GUST_EVERY`] seconds. The branches of the backgrounds follow the same gusts (`shader.wgsl`).
+fn gust(time: f32) -> f32 {
+    let since = (time - FIRST_GUST).rem_euclid(GUST_EVERY);
+    if since < GUST_SECONDS { (PI * since / GUST_SECONDS).sin().powi(2) } else { 0.0 }
 }
 
 /// The size of a blossom breathing in this cell, around 1.
@@ -45,7 +55,18 @@ fn phase(position: Position) -> f32 {
 }
 
 const SWAY_AMPLITUDE: f32 = 0.06;
-const SWAY_SPEED: f32 = 1.6;
+/// Fifteen sways a minute: the animations start again every minute, without a jump.
+const SWAY_SPEED: f32 = TAU / 4.0;
+const GUST_EVERY: f32 = 12.0;
+/// The first gust, in seconds: a game starts in still air.
+const FIRST_GUST: f32 = 6.0;
+const GUST_SECONDS: f32 = 2.8;
+/// How much later the gust reaches the next column, in seconds.
+const GUST_DELAY: f32 = 0.16;
+/// How much the gust bends a blossom to the right, and how much it makes it shiver, in radians.
+const GUST_LEAN: f32 = 0.2;
+const GUST_SHIVER: f32 = 0.05;
+const GUST_SHIVER_HZ: f32 = 3.0;
 const BREATH_AMPLITUDE: f32 = 0.025;
 const BREATH_HZ: f32 = 0.35;
 
@@ -224,7 +245,23 @@ pub(crate) mod tests {
         assert!(!close(left, right));
         assert!(!close(left, above));
         assert!(close(left, SWAY_AMPLITUDE * SWAY_SPEED.sin()));
-        assert!((0_u16..100).all(|tick| sway(f32::from(tick) * 0.1, at(2, 3)).abs() <= SWAY_AMPLITUDE));
+        assert!((0_u16..60).all(|tick| sway(f32::from(tick) * 0.1, at(2, 3)).abs() <= SWAY_AMPLITUDE));
+    }
+
+    #[test]
+    fn a_gust_crosses_the_field_from_the_left_and_bends_every_blossom_to_the_right() {
+        // When a gust is at its height over a column, its blossoms bend to the right
+        let height = FIRST_GUST + GUST_SECONDS / 2.0;
+        for column in 0..6_u8 {
+            let time = height + f32::from(column) * GUST_DELAY;
+            assert!(sway(time, at(column, 0)) < SWAY_AMPLITUDE + GUST_SHIVER - GUST_LEAN + 1e-4);
+        }
+        // It reaches the last column later than the first
+        assert!(gust(FIRST_GUST + 0.3) > gust(FIRST_GUST + 0.3 - 5.0 * GUST_DELAY));
+        // And the air is still between two gusts, and the same after a minute
+        assert!(close(gust(FIRST_GUST + GUST_SECONDS + 1.0), 0.0));
+        let (start, end) = (sway(0.0, at(1, 2)), sway(60.0, at(1, 2)));
+        assert!((start - end).abs() < 1e-3, "{start} {end}");
     }
 
     #[test]

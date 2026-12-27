@@ -12,13 +12,15 @@ fn an_instance_fills_exactly_its_slot_in_the_gpu_buffer() {
         uv_max: [9.0, 10.0],
         colour: [11.0, 12.0, 13.0, 14.0],
         grey: 15.0,
+        water: [16.0, 17.0, 18.0, 19.0],
+        time: 20.0,
     };
     let mut bytes = Vec::new();
     instance.write(&mut bytes);
     assert_eq!(bytes.len(), Instance::SIZE);
     let floats: Vec<f32> =
         bytes.chunks(4).map(|chunk| f32::from_le_bytes(chunk.try_into().unwrap())).collect();
-    assert_eq!(floats, (1..=15).map(|value| f32::from(u8::try_from(value).unwrap())).collect::<Vec<_>>());
+    assert_eq!(floats, (1..=20).map(|value| f32::from(u8::try_from(value).unwrap())).collect::<Vec<_>>());
 }
 
 #[test]
@@ -93,6 +95,8 @@ fn scene(sprites: Vec<Sprite>) -> Scene {
         background: Background { season: SPRING, previous: WINTER, mix: 1.0, tint: [1.0; 3] },
         sprites,
         preview: [SAKURA_PAIR, SAKURA_PAIR],
+        wind: None,
+        garden: [None; hirahira_game::PLANTS],
         preview_morph: [Morph::DONE; 2],
         score: 8,
         best: None,
@@ -931,4 +935,27 @@ fn the_pond_covers_the_garden_until_it_fades_into_it() {
         Frame::with_rigs(&scene, &layout, &Backdrops::HUNG, (None, None, None), rig::catalogue)
     );
     assert!(plain.figures.is_empty());
+}
+
+#[test]
+fn the_wind_brings_the_air_of_the_season_and_the_ripples_of_the_water() {
+    // Given a still garden and the same one with wind
+    let still = Frame::new(&scene(Vec::new()), &layout());
+    let windy = Frame::new(&Scene { wind: Some(8.0), ..scene(Vec::new()) }, &layout());
+    // Then the painting gets its water and the time, and the petals of the air are drawn
+    assert_eq!((still.instances[0].water, still.instances[0].time), ([0.0; 4], 0.0));
+    assert_eq!((windy.instances[0].water, windy.instances[0].time), (crate::weather::water(SPRING), 8.0));
+    assert!(windy.petals.len() > still.petals.len());
+    // And while the season changes both seasons are in the air
+    let changing = Frame::new(&Scene { wind: Some(8.0), ..changing(Vec::new()) }, &layout());
+    assert!(changing.petals.len() > windy.petals.len());
+}
+
+#[test]
+fn the_plants_of_the_garden_are_drawn_below_the_field() {
+    let mut garden = [None; hirahira_game::PLANTS];
+    garden[2] = Some(blossom(Variety::First, 2.5, -0.36));
+    let bare = Frame::new(&scene(Vec::new()), &layout());
+    let planted = Frame::new(&Scene { garden, ..scene(Vec::new()) }, &layout());
+    assert!(planted.petals.len() > bare.petals.len());
 }

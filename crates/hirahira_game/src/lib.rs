@@ -25,7 +25,7 @@ pub use high_scores::{
 };
 pub use menu::{Area, Atlas, Bird, Dot, Exit, Leaf, Line, Menu, MenuView, Outcome, Press, Row, Sheet};
 pub use question::{Answer, Question, QuestionView};
-pub use scene::{Background, Bloom, Image, Morph, Scene, Sprite, Tint};
+pub use scene::{Background, Bloom, Image, Morph, PLANTS, Scene, Sprite, Tint};
 pub use scores::{Back, Scores, ScoresEvent, ScoresOutcome, ScoresView};
 pub use session::{Session, TICK, TICKS_PER_SECOND, TODAY_PAIRS};
 pub use settings::{Pace, Settings, SettingsStore};

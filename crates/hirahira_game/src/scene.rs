@@ -17,6 +17,12 @@ pub struct Scene {
     pub background: Background,
     /// The sprites, in the order in which to draw them.
     pub sprites: Vec<Sprite>,
+    /// The seconds of the wind in the garden behind the field, which repeats every minute: `None` for
+    /// a still garden, with nothing in the air.
+    pub wind: Option<f32>,
+    /// The plants of the garden to grow, at the foot of the field, in front of everything but the
+    /// petals; `None` if the game has no garden.
+    pub garden: [Option<Sprite>; PLANTS],
     /// The next two pairs.
     pub preview: [PairKinds; 2],
     /// How the next two pairs look while the season-change wave crosses the tablet: [`Morph::DONE`]
@@ -49,6 +55,9 @@ pub struct Background {
     /// The light of the season, by which to multiply the colour of blossoms, petals and previews.
     pub tint: [f32; 3],
 }
+
+/// How many plants the garden at the foot of the field has: one per column.
+pub const PLANTS: usize = hirahira_core::COLUMNS as usize;
 
 /// A game image at a position.
 #[derive(Clone, Copy, Debug, PartialEq)]

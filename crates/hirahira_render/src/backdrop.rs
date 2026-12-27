@@ -273,6 +273,8 @@ mod tests {
             background: shown(season, previous, mix),
             sprites: Vec::new(),
             preview: [pair, pair],
+            wind: None,
+            garden: [None; hirahira_game::PLANTS],
             preview_morph: [Morph::DONE; 2],
             score: 0,
             best: None,

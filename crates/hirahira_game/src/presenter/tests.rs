@@ -10,6 +10,7 @@ use hirahira_core::{
 pub(super) fn rules() -> Rules {
     Rules {
         group_size: 4,
+        garden: 0,
         pairs: 0,
         varieties: Varieties { initial: 1, max: 1, add_one_every_seasons: 0 },
         speed: Speed {
@@ -842,4 +843,54 @@ fn a_full_garden_is_swept_away_into_the_next_season() {
     }
     assert!(close(session.scene().background.mix, 1.0));
     assert!(same(session.scene().background.tint, season_tint(japan(1))));
+}
+
+#[test]
+fn a_game_without_a_garden_shows_no_plants() {
+    assert_eq!(session_with(slow_rules()).scene().garden, [None; PLANTS]);
+}
+
+#[test]
+fn the_plants_flower_from_the_left_and_fly_away_when_the_season_changes() {
+    // Given a garden that needs eight blossoms, all still buds
+    let seasons = Seasons { chains_per_season: 0 };
+    let mut session = session_with(Rules { garden: 8, seasons, ..slow_rules() });
+    let open = |session: &Session| session.scene().garden.map(|plant| plant.unwrap().bloom.open);
+    assert!(open(&session).iter().all(|open| close(*open, 0.0)));
+    // When four are carried away
+    until(&mut session, Buttons::SOFT_DROP, |session| session.game().grown() == 4);
+    for _ in 0..20 {
+        tick(&mut session, Buttons::NONE);
+    }
+    // Then the plants on the left flower, and those on the right are still buds
+    let half = open(&session);
+    assert!(half[0] > 0.9 && close(half[PLANTS - 1], 0.0), "{half:?}");
+    // And when the season changes they start again, and their petals fly at the foot of the field
+    until(&mut session, Buttons::SOFT_DROP, |session| session.events().contains(&Event::SeasonChanged));
+    let scene = session.scene();
+    let bursts = scene.sprites.iter().filter(|sprite| sprite.image == Image::Sparkle && sprite.y < 0.0);
+    assert_eq!(bursts.count(), PLANTS);
+    assert!(open(&session).iter().all(|open| close(*open, 0.0)));
+}
+
+#[test]
+fn a_resting_blossom_leans_away_from_the_pair_that_passes_and_comes_back() {
+    // Given a blossom at rest in the first column
+    let mut session = session_with(Rules { group_size: 99, ..slow_rules() });
+    drop_at(&mut session, 0, 0);
+    let lean = |session: &Session| session.presenter().leans[0];
+    // When the next pair falls beside it, in the second column
+    let mut most = 0.0_f32;
+    until(&mut session, Buttons::NONE, playing);
+    tick(&mut session, Buttons::LEFT);
+    while playing(&session) {
+        tick(&mut session, Buttons::SOFT_DROP);
+        most = most.max(lean(&session));
+    }
+    // Then it leaned to the left, and after a while it stands again
+    assert!(most > 0.05, "{most}");
+    for _ in 0..60 {
+        tick(&mut session, Buttons::NONE);
+    }
+    assert!(lean(&session).abs() < 0.01, "{}", lean(&session));
 }

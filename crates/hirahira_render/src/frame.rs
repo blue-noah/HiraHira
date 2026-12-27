@@ -19,6 +19,7 @@ use crate::pond::{self, Figure};
 use crate::rig::{self, Affine, Form, Look, Rigs};
 use crate::scores;
 use crate::text::Letter;
+use crate::weather;
 
 /// The scrolls hung in front of the game, if there are: the menu, the tables of the high scores
 /// (ADR 0027), and the question before quitting in front of them (ADR 0026).
@@ -42,17 +43,22 @@ pub struct Instance {
     pub colour: [f32; 4],
     /// How far to fade the colour towards grey, from 0 to 1.
     pub grey: f32,
+    /// The water of the painting, which ripples: centre and radii in the texture. Zero if none.
+    pub water: [f32; 4],
+    /// The seconds of the wind in the painting.
+    pub time: f32,
 }
 
 impl Instance {
     /// The size of an instance in the GPU buffer.
-    pub const SIZE: usize = 15 * 4;
+    pub const SIZE: usize = 20 * 4;
 
     /// The bytes to copy into the GPU buffer, in the shader's order.
     pub fn write(&self, out: &mut Vec<u8>) {
         let ([cx, cy], [xx, xy], [yx, yy]) = (self.centre, self.axis_x, self.axis_y);
         let ([u0, v0], [u1, v1], [r, g, b, a]) = (self.uv_min, self.uv_max, self.colour);
-        bytes::put(out, [cx, cy, xx, xy, yx, yy, u0, v0, u1, v1, r, g, b, a, self.grey]);
+        let ([wx, wy, wu, wv], grey, time) = (self.water, self.grey, self.time);
+        bytes::put(out, [cx, cy, xx, xy, yx, yy, u0, v0, u1, v1, r, g, b, a, grey, wx, wy, wu, wv, time]);
     }
 }
 
@@ -192,6 +198,10 @@ struct Paint {
     texture: Texture,
     uv: ([f32; 2], [f32; 2]),
     colour: [f32; 4],
+    /// The water that ripples in it, as in [`Instance::water`].
+    water: [f32; 4],
+    /// The seconds of its wind.
+    time: f32,
 }
 
 /// The light added to the images: a warm white.
@@ -226,9 +236,19 @@ impl Frame {
         let frame = self;
         let background = scene.background;
         if background.mix < 1.0 {
-            frame.background(layout, backdrops.layer(background.previous, 1.0), background.previous);
+            frame.background(
+                layout,
+                backdrops.layer(background.previous, 1.0),
+                background.previous,
+                scene.wind,
+            );
         }
-        frame.background(layout, backdrops.layer(background.season, background.mix), background.season);
+        let layer = backdrops.layer(background.season, background.mix);
+        frame.background(layout, layer, background.season, scene.wind);
+        if let Some(time) = scene.wind {
+            frame.weather(layout, background.previous, time, 1.0 - background.mix);
+            frame.weather(layout, background.season, time, background.mix);
+        }
 
         for ornament in mount::behind(layout, &background) {
             let opacity = if matches!(ornament.kind, Kind::Ema | Kind::Niche) { tablet } else { 1.0 };
@@ -261,6 +281,9 @@ impl Frame {
         }
         frame.ornament(mount::mist(layout, &background), None);
         frame.preview(layout, scene, (season, tablet), rigs);
+        for plant in scene.garden.iter().flatten() {
+            frame.sprite(layout, (shown(&background, false), rigs), &lit(plant), None);
+        }
         for sprite in scene.sprites.iter().filter(|sprite| is_loose(sprite)) {
             frame.sprite(layout, (shown(&background, sprite.previous), rigs), &lit(sprite), None);
         }
@@ -414,12 +437,17 @@ impl Frame {
 
     /// The backdrop covers the whole window, cutting off what is left over: the season's average
     /// colour until the painting is there, then the painting.
-    fn background(&mut self, layout: &Layout, layer: Layer, season: Season) {
+    fn background(&mut self, layout: &Layout, layer: Layer, season: Season, wind: Option<f32>) {
         let window = layout.window;
         let centre = (window.width / 2.0, window.height / 2.0);
         if let Some(colour) = layer.tone {
             let uv = ([0.0, 0.0], [1.0, 1.0]);
-            self.quad(layout, centre, centre, Paint { texture: Texture::Tone, uv, colour });
+            self.quad(
+                layout,
+                centre,
+                centre,
+                Paint { texture: Texture::Tone, uv, colour, water: [0.0; 4], time: 0.0 },
+            );
         }
         let Some(opacity) = layer.painting else { return };
         let aspect = window.width / window.height;
@@ -430,12 +458,24 @@ impl Frame {
         };
         let uv = ([0.5 - half_u, 0.5 - half_v], [0.5 + half_u, 0.5 + half_v]);
         let texture = Texture::Background(season);
+        let water = wind.map_or([0.0; 4], |_| weather::water(season));
         self.quad(
             layout,
             centre,
             (window.width / 2.0, window.height / 2.0),
-            Paint { texture, uv, colour: [opacity; 4] },
+            Paint { texture, uv, colour: [opacity; 4], water, time: wind.unwrap_or(0.0) },
         );
+    }
+
+    /// What falls or floats in the air of `season`, between the painting and the scroll.
+    fn weather(&mut self, layout: &Layout, season: Season, time: f32, opacity: f32) {
+        if opacity <= 0.0 {
+            return;
+        }
+        for (centre, sprite, (shape, palette)) in weather::air(season, time, layout) {
+            let sprite = Sprite { opacity: sprite.opacity * opacity, ..sprite };
+            self.rig(&Place::of(layout, centre, &sprite, None), &sprite, rig::petal(shape), palette);
+        }
     }
 
     fn ornament(&mut self, ornament: Ornament, clip: Option<Rect>) {
@@ -484,15 +524,7 @@ impl Frame {
         sprite: &Sprite,
         clip: Option<Rect>,
     ) {
-        let window = layout.window;
-        let radius = FLOWER_RADIUS * layout.cell;
-        let place = Place {
-            flower: Affine::rotation(sprite.rotation).then(Affine::scale(sprite.scale_x, sprite.scale_y)),
-            centre: [x * 2.0 / window.width - 1.0, 1.0 - y * 2.0 / window.height],
-            radius: [radius * 2.0 / window.width, radius * 2.0 / window.height],
-            light: LIGHT.map(|value| value * sprite.light * sprite.opacity),
-            clip,
-        };
+        let place = Place::of(layout, (x, y), sprite, clip);
         match rig::look(sprite.image, season, rigs) {
             Look::Rig(rig, palette) => self.rig(&place, sprite, rig, palette),
             Look::Silhouette(blossom) => self.silhouette(&place, sprite, rigs(blossom).palette, blossom),
@@ -589,6 +621,8 @@ impl Frame {
             uv_max,
             colour: paint.colour,
             grey: 0.0,
+            water: paint.water,
+            time: paint.time,
         });
         self.extend(Draw::Sprites(paint.texture), None);
     }
@@ -604,6 +638,21 @@ struct Place {
     radius: [f32; 2],
     light: [f32; 3],
     clip: Option<Rect>,
+}
+
+impl Place {
+    /// Where `sprite` is drawn with its centre at (x, y), in pixels.
+    fn of(layout: &Layout, (x, y): (f32, f32), sprite: &Sprite, clip: Option<Rect>) -> Self {
+        let window = layout.window;
+        let radius = FLOWER_RADIUS * layout.cell;
+        Self {
+            flower: Affine::rotation(sprite.rotation).then(Affine::scale(sprite.scale_x, sprite.scale_y)),
+            centre: [x * 2.0 / window.width - 1.0, 1.0 - y * 2.0 / window.height],
+            radius: [radius * 2.0 / window.width, radius * 2.0 / window.height],
+            light: LIGHT.map(|value| value * sprite.light * sprite.opacity),
+            clip,
+        }
+    }
 }
 
 /// The colour with its first three values faded by `amount` towards their grey, the fourth as it

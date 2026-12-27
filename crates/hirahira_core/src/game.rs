@@ -57,6 +57,8 @@ pub struct Game {
     /// The ticks per row at this number of pieces: they change only when a pair locks, and each
     /// time they cost a 32-bit division, a call on the Z80 of the MSX.
     ticks_per_row: u16,
+    /// How much the garden has grown this season.
+    grown: u16,
     frost_pending: bool,
     events: Events,
 }
@@ -89,6 +91,7 @@ impl Game {
             seasons_passed: 0,
             chains_this_season: 0,
             pieces: 0,
+            grown: 0,
             frost_pending: false,
             events: Events::default(),
         })
@@ -155,6 +158,12 @@ impl Game {
     #[must_use]
     pub const fn pieces(&self) -> u32 {
         self.pieces
+    }
+
+    /// How much the garden of this season has grown, at most [`Rules::garden`].
+    #[must_use]
+    pub const fn grown(&self) -> u16 {
+        self.grown
     }
 
     /// How many blossom varieties are in play now.
@@ -283,6 +292,8 @@ impl Game {
             self.chain = self.chain.saturating_add(1);
             let points = self.rules.scoring.points(&clears, self.chain, self.rules.group_size);
             self.score = self.score.saturating_add(points);
+            let growth = u16::from(clears.blossoms) * u16::from(self.chain);
+            self.grown = self.grown.saturating_add(growth).min(self.rules.garden);
             self.events.push(Event::Cleared {
                 chain: self.chain,
                 blossoms: clears.blossoms,
@@ -308,7 +319,8 @@ impl Game {
         self.events.push(Event::ChainEnded { length: self.chain });
         self.chain = 0;
         self.chains_this_season += 1;
-        if self.chains_this_season == self.rules.seasons.chains_per_season {
+        let in_flower = self.rules.garden != 0 && self.grown == self.rules.garden;
+        if in_flower || self.chains_this_season == self.rules.seasons.chains_per_season {
             self.advance_season();
         }
     }
@@ -344,7 +356,11 @@ impl Game {
         if self.timer >= self.rules.timing.sweep_ticks {
             self.board.clear();
             self.frost_pending = false;
-            self.advance_season();
+            if self.rules.garden == 0 {
+                self.advance_season();
+            } else {
+                self.grown /= 2;
+            }
             self.enter(Phase::Spawning);
         }
     }
@@ -352,6 +368,7 @@ impl Game {
     fn advance_season(&mut self) {
         self.seasons_passed = self.seasons_passed.saturating_add(1);
         self.chains_this_season = 0;
+        self.grown = 0;
         self.events.push(Event::SeasonChanged);
     }
 

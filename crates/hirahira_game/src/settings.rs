@@ -3,7 +3,7 @@
 //! are sent (ADR 0034). They produce the game rules and are remembered from one game to the next
 //! through the [`SettingsStore`] port.
 
-use hirahira_core::{Rules, Speed, Varieties, Variety};
+use hirahira_core::{Rules, Seasons, Speed, Varieties, Variety};
 use hirahira_garden::ARENAS;
 
 /// How quickly the pairs come down: five levels, from the breeze to the storm.
@@ -101,6 +101,9 @@ impl Default for Settings {
     }
 }
 
+/// How much the garden grows in a season (ADR 0041): about thirty pairs, fewer with long chains.
+const GARDEN: u16 = 60;
+
 impl Settings {
     /// The minimum number of blossoms in play.
     pub const FEWEST: u8 = 2;
@@ -118,7 +121,8 @@ impl Settings {
     pub fn rules(self) -> Rules {
         let blossoms = self.blossoms.clamp(Self::FEWEST, Self::MOST);
         let varieties = Varieties { initial: blossoms, max: blossoms, add_one_every_seasons: 0 };
-        Rules { varieties, speed: self.pace.speed(), ..Rules::default() }
+        let seasons = Seasons { chains_per_season: 0 };
+        Rules { varieties, seasons, garden: GARDEN, speed: self.pace.speed(), ..Rules::default() }
     }
 
     /// The settings in TOML, to be saved. Without dependencies (ADR 0006): we write and read only

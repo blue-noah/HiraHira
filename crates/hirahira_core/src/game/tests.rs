@@ -10,6 +10,7 @@ const SAKURA_JADE: PairKinds = PairKinds { pivot: Variety::First, satellite: Var
 fn rules() -> Rules {
     Rules {
         group_size: 4,
+        garden: 0,
         pairs: 0,
         varieties: Varieties { initial: 4, max: 5, add_one_every_seasons: 1 },
         speed: Speed {
@@ -342,4 +343,50 @@ fn after_the_last_pair_of_a_game_with_an_end_the_field_is_swept() {
     assert!(ended, "the game has an end");
     // Then no third comes in, although there is room: the gust carries the two away
     assert_eq!((game.pieces(), game.phase()), (2, Phase::Sweeping));
+}
+
+#[test]
+fn a_garden_grows_with_every_blossom_and_faster_along_a_chain() {
+    // Given a garden to grow, and a chain of two links that waits for a pair
+    let mut game = game_with(Rules { garden: 100, ..rules() });
+    assert_eq!(game.grown(), 0);
+    game.board = board(&["a.....", "a....."]);
+    put(&mut game, SAKURA_PAIR, 0, 2);
+    // When four blossoms are carried away in one link
+    idle(&mut game, 10);
+    // Then the garden has grown by four, and the season is still the same
+    assert_eq!((game.grown(), game.seasons_passed()), (4, 0));
+    // And in the second link of a chain each blossom counts twice
+    game.board = board(&["aaaa.."]);
+    game.chain = 1;
+    game.enter(Phase::Settling);
+    idle(&mut game, 4);
+    assert_eq!(game.grown(), 12);
+}
+
+#[test]
+fn a_garden_in_flower_changes_the_season_and_starts_again() {
+    // Given a garden that flowers with four blossoms
+    let mut game = game_with(Rules { garden: 4, ..rules() });
+    game.board = board(&["a.....", "a....."]);
+    put(&mut game, SAKURA_PAIR, 0, 2);
+    // When they are carried away
+    let events = idle(&mut game, 10);
+    // Then the season changes and the next garden is bare
+    assert!(events.contains(&Event::SeasonChanged));
+    assert_eq!((game.grown(), game.seasons_passed()), (0, 1));
+}
+
+#[test]
+fn a_full_field_halves_the_garden_and_keeps_the_season() {
+    // Given a garden half grown and a full field
+    let mut game = game_with(Rules { garden: 60, ..rules() });
+    game.grown = 31;
+    game.board.set(Pair::spawn_position(), Cell::Frost);
+    // When the gust sweeps the field
+    let events = idle(&mut game, 6);
+    // Then half of the garden is left, the season goes on and the field is empty for the next pair
+    assert!(events.contains(&Event::SeasonOver) && !events.contains(&Event::SeasonChanged));
+    assert_eq!((game.grown(), game.seasons_passed()), (15, 0));
+    assert!(events.contains(&Event::PairSpawned));
 }
