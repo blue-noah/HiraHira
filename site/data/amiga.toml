@@ -41,6 +41,25 @@ actions = ["quit_at_once"]
 action = "The service ema, for the curious: what each field costs; again for its second page, or to hide it"
 actions = ["service"]
 
+[[controls]]
+action = "On the pond, choose a petal or a line"
+actions = ["choose_row"]
+joystick = "Up / down"
+
+[[controls]]
+action = "On the pond, the petal beside, or another value"
+actions = ["change_value"]
+joystick = "Left / right"
+
+[[controls]]
+action = "On the pond, take it"
+actions = ["confirm"]
+joystick = "Fire"
+
+[[controls]]
+action = "Close a card of the pond"
+actions = ["back"]
+
 [[disks]]
 file = "hirahira.adf"
 volume = "HiraHira"
