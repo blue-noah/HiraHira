@@ -15,7 +15,9 @@
 //!     from frame 6, the open flower turned by each angle of [`SWAY`], with the rigs for the
 //!     Amiga: the fine shapes that get lost in small cells are simplified into rigs made on
 //!     purpose ([`small`]), which the desktop does not use;
-//!   - `frost.png`, the bud with frost (`Image::Frost`), the same in every season.
+//!   - `frost.png`, the bud with frost (`Image::Frost`), the same in every season;
+//!   - `rare-<n>.png`, the rare blossom (`Image::Rare`), the same in every season too: open, open by
+//!     1/3 and in bud ([`RARE`]).
 //!
 //!   The tiles are 16-bit RGBA PNGs in linear light with premultiplied alpha: they are not meant
 //!   for an image viewer, they are read with `hirahira_assets::amiga::masters`. They are large,
@@ -55,8 +57,9 @@ const SIDE: u32 = 32 * CELL;
 /// soft edge.
 const SUPER: u32 = 2;
 /// The version of the masters format, in `masters.txt`: `hirahira_assets` reads it. Version 2
-/// adds the sway frames after the first six, version 3 the outlines of the frost.
-const MASTERS_VERSION: u32 = 3;
+/// adds the sway frames after the first six, version 3 the outlines of the frost, version 4 the
+/// rare blossom.
+const MASTERS_VERSION: u32 = 4;
 /// The field rows where the centres of the two tiles of each snapshot sit, from the bottom.
 const ROWS: [f32; 2] = [3.0, 9.0];
 
@@ -88,6 +91,10 @@ const FRAMES: [Frame; 6] = [
     Frame { open: 1.0, turn: 30.0 },
     Frame { open: 1.0, turn: 60.0 },
 ];
+
+/// The frames of the rare blossom, which is born from a bud and never falls with a pair: open, open
+/// by 1/3 and bud.
+const RARE: [Frame; 3] = [FRAMES[0], FRAMES[2], FRAMES[3]];
 
 /// The sway frames, after the game's six: the open flower turned by these angles, in degrees,
 /// the same way and around the same centre as frames 4 and 5 (a positive angle turns clockwise
@@ -143,6 +150,11 @@ fn masters(out: &Path) -> Result<(), Box<dyn std::error::Error>> {
     let season = Season::all().next().ok_or("no season")?;
     let frost = draw_linear(season, &open, window, (SIDE, SUPER))?;
     save_master(&out.join("frost.png"), &frost[0], SIDE)?;
+    let rare: Vec<Tile> =
+        (0..).zip(RARE).map(|(row, frame)| Tile { image: Image::Rare, frame, column: 0, row }).collect();
+    for (tile, pixels) in rare.iter().zip(&draw_linear(season, &rare, window, (SIDE, SUPER))?) {
+        save_master(&out.join(format!("rare-{}.png", tile.row)), pixels, SIDE)?;
+    }
     let sway: Vec<String> = SWAY.iter().map(ToString::to_string).collect();
     let manifest = format!(
         "# The masters of the Amiga flowers: the `amiga` example of `hirahira_render` draws them,\n\

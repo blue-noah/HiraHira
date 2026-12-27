@@ -193,6 +193,8 @@ pub enum Kind {
     Blossom(u8),
     /// The frost.
     Frost,
+    /// The rare blossom.
+    Rare,
 }
 
 /// A petal in flight, in 1/256 of a pixel on the screen.

@@ -33,9 +33,9 @@ const INSTRUMENT: usize = 34;
 /// The bytes of a tone.
 const TONE: usize = 16;
 /// The bytes of a season.
-const SEASON: usize = 132;
+const SEASON: usize = 68 + 4 * CUES as usize + 8;
 /// The cues of a season.
-const CUES: u8 = 14;
+const CUES: u8 = 16;
 /// The fields of a pitch glide that an instrument tells one by one.
 const BENDS: u32 = 6;
 /// The program of the season change, and that of the first link of a chain.
@@ -162,11 +162,9 @@ pub const fn command(event: Event, sound: Sound) -> Option<Command> {
                 }
         }
         Event::SeasonChanged => return Some(Command::Season(season(sound))),
-        Event::PairSpawned
-        | Event::SpeedIncreased
-        | Event::ChainEnded { .. }
-        | Event::RareGathered { .. }
-        | Event::RareBorn => return None,
+        Event::RareBorn => CUES - 2,
+        Event::RareGathered { .. } => CUES - 1,
+        Event::PairSpawned | Event::SpeedIncreased | Event::ChainEnded { .. } => return None,
     };
     Some(Command::Cue(program))
 }
@@ -184,7 +182,7 @@ impl<'a> Bank<'a> {
     pub fn parse(bytes: &'a [u8]) -> Option<Self> {
         let bank = Self { bytes };
         let end = bank.long(8).checked_add(bank.long(12))?;
-        (bytes.get(..6)? == b"HHAU\0\x02" && end as usize <= bytes.len() && bank.word(6) > 0).then_some(bank)
+        (bytes.get(..6)? == b"HHAU\0\x03" && end as usize <= bytes.len() && bank.word(6) > 0).then_some(bank)
     }
 
     #[optimize(size)]
@@ -531,8 +529,8 @@ impl Engine {
         let range = (bank.signed(record + 4), bank.signed(record + 5));
         self.tempo = (bank.word(record), bank.byte(record + 2), bank.byte(record + 3), range);
         self.score.restart(range.0, range.1);
-        let start = bank.long(record + 124) as usize;
-        let end = start + bank.long(record + 128) as usize;
+        let start = bank.long(record + SEASON - 8) as usize;
+        let end = start + bank.long(record + SEASON - 4) as usize;
         self.tape = Tape { start, end, at: start + 2, wait: bank.word(start) };
     }
 
@@ -1171,6 +1169,8 @@ mod tests {
         assert_eq!(command(Event::PairLocked, Sound::Spring), Some(Command::Cue(2)));
         assert_eq!(command(Event::FrostDropped { count: 2 }, Sound::Spring), Some(Command::Cue(3)));
         assert_eq!(command(Event::SeasonOver, Sound::Spring), Some(Command::Cue(4)));
+        assert_eq!(command(Event::RareBorn, Sound::Spring), Some(Command::Cue(14)));
+        assert_eq!(command(Event::RareGathered { count: 1 }, Sound::Spring), Some(Command::Cue(15)));
         assert_eq!(command(cleared(0), Sound::Spring), Some(Command::Cue(6)));
         assert_eq!(command(cleared(1), Sound::Spring), Some(Command::Cue(6)));
         assert_eq!(command(cleared(3), Sound::Spring), Some(Command::Cue(8)));
@@ -1397,7 +1397,7 @@ mod tests {
             engine.start(&bank, season);
             for field in 0..6_000_u32 {
                 if field % 37 == 0 {
-                    engine.command(&bank, Command::Cue(u8::try_from(field / 37 % 14).unwrap()));
+                    engine.command(&bank, Command::Cue(u8::try_from(field / 37 % 16).unwrap()));
                 }
                 if field % 500 == 250 {
                     engine.command(&bank, Command::Master(u8::try_from(field / 500 % 5).unwrap()));
@@ -1424,7 +1424,7 @@ mod tests {
             engine.start(&bank, season);
             for field in 0..6_000_u32 {
                 if field % 37 == 0 {
-                    engine.command(&bank, Command::Cue(u8::try_from(field / 37 % 14).unwrap()));
+                    engine.command(&bank, Command::Cue(u8::try_from(field / 37 % 16).unwrap()));
                 }
                 if field == 3_000 {
                     engine.command(&bank, Command::Season((season + 1) % 4));

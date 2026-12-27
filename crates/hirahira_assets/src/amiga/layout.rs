@@ -87,6 +87,18 @@ pub const KNOBS: [Rect; 2] = [
     Rect { x: ROLLER.right(), y: ROLLER.y, width: 8, height: ROLLER.height },
 ];
 
+/// The plants of the garden at the foot of the field (ADR 0041): one per column.
+pub const PLANTS: usize = 6;
+/// The side of a plant.
+pub const PLANT: i16 = 16;
+
+/// The corner of plant `slot`: under the middle of its column, on the silk and the roller below the
+/// field, down to the bottom of the screen. Its x is on a word of the planes.
+#[must_use]
+pub const fn plant(slot: i16) -> (i16, i16) {
+    (FIELD.x + slot * CELL_WIDTH + (CELL_WIDTH - PLANT) / 2, SCREEN_HEIGHT - PLANT)
+}
+
 /// The ema, from the tip of the roof to the bottom, as on the desktop.
 pub const EMA: Rect = Rect { x: FIELD.right() + 26, y: FIELD.y, width: 140, height: 188 };
 /// The height of the gabled roof, from the tip to the eaves.
@@ -155,6 +167,15 @@ mod tests {
         assert_eq!((FIELD.x - SILK.x, SILK.right() - FIELD.right()), (12, 12));
         assert_eq!((SILK.x, SILK.y, SILK.width, SILK.height), (116, 8, 312, 496));
         assert!(KNOBS[0].x >= 0 && KNOBS[1].right() < EMA.x);
+    }
+
+    #[test]
+    fn the_plants_stand_below_the_field_each_on_a_word() {
+        for slot in 0..6 {
+            let (x, y) = plant(slot);
+            assert_eq!((x % 16, y), (0, FIELD.bottom()));
+            assert_eq!(x + PLANT / 2, FIELD.x + slot * CELL_WIDTH + CELL_WIDTH / 2);
+        }
     }
 
     #[test]
