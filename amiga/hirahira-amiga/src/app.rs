@@ -53,6 +53,7 @@ use crate::sprites::{
 };
 use crate::start::{Host, RETURN_ERROR, RETURN_FAIL, RETURN_OK, SAVE, STACK, Start, stack, today};
 use crate::stems::{self, SIDES, STAGES, Side};
+use crate::stick::{Act, Stick};
 use crate::sway::{self, Slots};
 use crate::sys::dos::Dos;
 use crate::sys::graphics::{self, Graphics};
@@ -1175,6 +1176,10 @@ struct World {
     pace: Pace,
     frames: Frames,
     controls: Controls,
+    /// The joystick, what it asks of the cards, and the fields that the last loop took.
+    stick: Stick,
+    act: Option<Act>,
+    passed: u32,
     start: Season,
     shown: usize,
     target: usize,
@@ -1364,6 +1369,9 @@ unsafe fn place(memory: *mut World, pieces: Pieces) {
         addr_of_mut!((*memory).pace).write(Pace::default());
         addr_of_mut!((*memory).frames).write(Frames::default());
         addr_of_mut!((*memory).controls).write(Controls::default());
+        addr_of_mut!((*memory).stick).write(Stick::default());
+        addr_of_mut!((*memory).act).write(None);
+        addr_of_mut!((*memory).passed).write(1);
         addr_of_mut!((*memory).start).write(start);
         addr_of_mut!((*memory).shown).write(shown);
         addr_of_mut!((*memory).target).write(shown);
@@ -2712,6 +2720,13 @@ impl World {
             self.release_bare(display);
             self.under = None;
         }
+        if let Some(act) = self.act.take() {
+            let before = self.question.card();
+            let step = self.question.act(act);
+            if self.follow(display, before, step) {
+                return true;
+            }
+        }
         while let Some(code) = display.next_key() {
             if code == overlay::KEY {
                 self.toggle_debug(display);
@@ -2728,32 +2743,38 @@ impl World {
             }
             let before = self.question.card();
             let step = self.question.key(code);
-            let card = self.question.card();
-            if before != card {
-                let shown = |which| u32::from(card == Some(which));
-                trace::event(b"question", b"open", shown(Card::Quit));
-                trace::event(b"pause", b"on", shown(Card::Pause));
-                trace::event(b"menu", b"open", shown(Card::Menu));
-            }
-            match step {
-                question::Step::Pass => self.controls.key(code),
-                question::Step::Shown | question::Step::Resumed => {
-                    if self.show_question(display) {
-                        return true;
-                    }
-                }
-                question::Step::Sound => {
-                    paula::toggle();
-                    trace::event(b"sound", b"on", u32::from(!paula::muted()));
-                    if self.show_question(display) {
-                        return true;
-                    }
-                }
-                question::Step::Quit => return true,
-                question::Step::Ignored => {}
+            if step == question::Step::Pass {
+                self.controls.key(code);
+            } else if self.follow(display, before, step) {
+                return true;
             }
         }
         false
+    }
+
+    /// Follows what a key or the joystick did to the cards, of which `before` was in front. True if the
+    /// game ends.
+    #[cold]
+    #[inline(never)]
+    #[optimize(size)]
+    fn follow(&mut self, display: &mut Display, before: Option<Card>, step: question::Step) -> bool {
+        let card = self.question.card();
+        if before != card {
+            let shown = |which| u32::from(card == Some(which));
+            trace::event(b"question", b"open", shown(Card::Quit));
+            trace::event(b"pause", b"on", shown(Card::Pause));
+            trace::event(b"menu", b"open", shown(Card::Menu));
+        }
+        match step {
+            question::Step::Shown | question::Step::Resumed => self.show_question(display),
+            question::Step::Sound => {
+                paula::toggle();
+                trace::event(b"sound", b"on", u32::from(!paula::muted()));
+                self.show_question(display)
+            }
+            question::Step::Quit => true,
+            question::Step::Pass | question::Step::Ignored => false,
+        }
     }
 
     fn run_fields(&mut self, display: &mut Display, joystick: Option<LowLevel>) -> i32 {
@@ -2765,6 +2786,10 @@ impl World {
             let stick = joystick
                 .filter(|_| !crate::bare::active())
                 .map_or_else(read_registers, |joystick| Joystick::from_port(joystick.read_joy_port(1)));
+            // What it asks of the cards waits for the next loop: the core has to see the second button,
+            // which turns the pair back, before the menu opens.
+            let (stick, act) = self.stick.read(stick, self.passed, self.question.is_open());
+            self.act = act;
             let buttons = self.controls.buttons(stick);
             if buttons != self.held {
                 self.held = buttons;
@@ -2804,6 +2829,7 @@ impl World {
                 let (now, frequency) = timer.read_e_clock();
                 self.frames.passed(now, frequency / 50)
             });
+            self.passed = fields;
             // While the question is asked, or the game is paused, it stands still: the fields go on, the core waits.
             let fields = if self.question.is_open() { 0 } else { fields };
             for _ in 0..fields {

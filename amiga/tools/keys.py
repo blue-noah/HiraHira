@@ -29,6 +29,17 @@ CODES = {
 KEYPAD_ENTER = 0x43
 # hirahira_core::Buttons.
 LEFT, RIGHT, CLOCKWISE, COUNTER_CLOCKWISE, DROP = 1, 2, 4, 8, 16
+# The joystick's contacts, by the name they have in game.json: Copperline's name, and what it does to
+# the pair in a game. The second button is only on the CD32 pad.
+CONTACTS = {
+    "Left": ("left", LEFT), "Right": ("right", RIGHT), "Up": ("up", CLOCKWISE), "Down": ("down", DROP),
+    "First button": ("fire", CLOCKWISE), "Second button": ("blue", COUNTER_CLOCKWISE),
+}  # fmt: skip
+BOTH = "Both buttons together"
+STICK = {
+    "move", "rotate_clockwise", "rotate_counter_clockwise", "soft_drop", "open_menu", "choose_row",
+    "change_value", "confirm", "back",
+}  # fmt: skip
 # What this file knows how to try.
 ACTIONS = {
     "move", "rotate_clockwise", "rotate_counter_clockwise", "soft_drop", "pause", "open_menu",
@@ -65,6 +76,12 @@ class Script:
         self.lines.append(f"joy-after {self.at:.2f} {button} 120")
         self.wait(after, *marks)
 
+    def together(self, *marks, first="fire", second="blue", apart=0.06, after=1):
+        """The two buttons, the second within a few fields of the first."""
+        self.lines.append(f"joy-after {self.at:.2f} {first} 200")
+        self.lines.append(f"joy-after {self.at + apart:.2f} {second} 200")
+        self.wait(after, *marks)
+
     def play(self):
         """From the pond, with Play chosen, to an endless game: the first line of its card."""
         self.press(CODES["Enter"], "panel open=1", after=1)
@@ -75,32 +92,83 @@ class Script:
         self.wait(7, *POND)
 
 
-def joystick(script, blue):
-    """The joystick in a game; `blue` is a button that only a CD32 pad has."""
-    sticks = {"left": LEFT, "right": RIGHT, "up": CLOCKWISE, "down": DROP, "fire": CLOCKWISE}
-    if blue:
-        sticks["blue"] = COUNTER_CLOCKWISE
-    for button, value in sticks.items():
-        script.push(button, f"buttons held={value}", "buttons held=0")
+def joystick(script, stick, blue):
+    """What the joystick does to the pair in a game; `blue` is a button that only a CD32 pad has."""
+    values = {"move": LEFT | RIGHT, "rotate_clockwise": CLOCKWISE,
+              "rotate_counter_clockwise": COUNTER_CLOCKWISE, "soft_drop": DROP}  # fmt: skip
+    for action, value in values.items():
+        for contact in (contact for way in stick[action] for contact in way):
+            button, held = CONTACTS[contact]
+            if not held & value:
+                sys.exit(f"keys.py: {contact} does not do {action}")
+            if blue or button != "blue":
+                script.push(button, f"buttons held={held}", "buttons held=0")
 
 
-def pad():
+def cards(script, stick):
+    """The two buttons together, and the joystick alone on every card of a game (ADR 0026)."""
+    if stick["open_menu"] != [[BOTH]]:
+        sys.exit("keys.py: say here how the joystick opens the menu")
+    ((up, down),), ((left, right),), ((confirm,),), ((back,),) = (
+        [[CONTACTS[contact][0] for contact in way] for way in stick[action]]
+        for action in ("choose_row", "change_value", "confirm", "back")
+    )
+    # The first button turns the pair at once, the second turns it back: the core sees both.
+    both = f"buttons held={CLOCKWISE | COUNTER_CLOCKWISE}"
+    menu = (f"buttons held={CLOCKWISE}", both, *MENU, "buttons held=0")
+    script.together(*menu)
+    script.together(*PLAYING)
+    script.together(f"buttons held={COUNTER_CLOCKWISE}", *menu[1:], first="blue", second="fire")
+    script.together(*PLAYING, first="blue", second="fire")
+    # Too far apart, they are two turns.
+    script.lines.append(f"joy-after {script.at:.2f} fire 600")
+    script.lines.append(f"joy-after {script.at + 0.3:.2f} blue 100")
+    script.wait(1, "buttons held=4", "buttons held=12", "buttons held=4", "buttons held=0")
+    # Resume, the sound, back.
+    script.together(*menu)
+    script.push(confirm, *PLAYING, after=1)
+    script.together(*menu)
+    script.push(down)
+    for button, sound in ((confirm, 0), (left, 1), (right, 0), (confirm, 1)):
+        script.push(button, f"sound on={sound}")
+    script.push(back, *PLAYING, after=1)
+    # The question: both and back stay, over a pause too; the pause ends with the first button too.
+    script.together(*menu)
+    script.push(up)
+    script.push(confirm, *ASKED, after=1)
+    script.together(*PLAYING)
+    script.press(CODES["Q"], *ASKED, after=1)
+    script.push(back, *PLAYING, after=1)
+    script.press(CODES["P"], *PAUSED, after=1)
+    script.push(back, after=1)
+    script.together(*PLAYING)
+    script.press(CODES["P"], *PAUSED, after=1)
+    script.push(confirm, *PLAYING, after=1)
+    # Out of the game without a key.
+    script.together(*menu)
+    script.push(up)
+    script.push(confirm, *ASKED, after=1)
+    script.push(confirm, *PLAYING, after=0)
+
+
+def pad(stick):
     """A CD32 pad in place of the joystick: from the pond to a game with the red button, and all."""
     script = Script()
     script.wait(9, *POND)
     script.push("down", "petal chosen=2")
     script.push("up", "petal chosen=0")
     script.push("red", "panel open=1", after=1)
+    script.push("blue", "panel open=0", after=1)
+    script.push("red", "panel open=1", after=1)
     script.push("red", "game", after=9)
-    joystick(script, blue=True)
-    script.press(CODES["Q"], *ASKED, after=1)
-    script.press(CODES["Y"], *PLAYING, after=0)
+    joystick(script, stick, blue=True)
+    cards(script, stick)
     script.back()
     script.press(CODES["Q"], "end", after=3)
     return script
 
 
-def scenario(keys):
+def scenario(keys, stick):
     codes = {action: [[CODES[key] for key in way] for way in ways] for action, ways in keys.items()}
     for action in ("confirm", "yes"):
         codes[action].append([KEYPAD_ENTER])
@@ -139,7 +207,7 @@ def scenario(keys):
                 sys.exit(f"keys.py: {action} has {len(way)} keys, not {len(buttons)}")
             for code, button in zip(way, buttons):
                 script.press(code, f"buttons held={button}", "buttons held=0")
-    joystick(script, blue=False)
+    joystick(script, stick, blue=False)
     for (service,) in codes["service"]:
         for page in (1, 2, 0):
             script.press(service, f"service page={page}", after=1)
@@ -280,12 +348,15 @@ def without_seasons(command, game):
 def main():
     copperline, machine, game, data, *kickstart = sys.argv[1:]
     with open(data, encoding="utf-8") as file:
-        keys = json.load(file)["keys"]["amiga"]
+        data = json.load(file)
+    keys, stick = data["keys"]["amiga"], data["joystick"]["amiga"]
     if unknown := set(keys) ^ ACTIONS:
         sys.exit(f"keys.py: say here what these actions do, or take them off: {sorted(unknown)}")
+    if unknown := set(stick) ^ STICK:
+        sys.exit(f"keys.py: say here what the joystick does for these actions: {sorted(unknown)}")
     command = [copperline, *kickstart, "--config", machine, "--noaudio", "--run-stack", "12288",
                "--run", game, "--exit-on-return"]  # fmt: skip
-    for script, options in ((pad(), ["--port2", "cd32"]), (scenario(keys), [])):
+    for script, options in ((pad(stick), ["--port2", "cd32"]), (scenario(keys, stick), [])):
         marks = play(script, command + options)
         print(f"keys.py: {len(script.lines)} presses, {marks} marks, all as the keymap says", flush=True)
     without_seasons(command, game)
