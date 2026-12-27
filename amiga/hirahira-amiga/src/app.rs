@@ -44,7 +44,7 @@ use crate::petals::{self, Kind, Petals};
 use crate::planar;
 use crate::pond::Petal;
 use crate::pond::screen::Pond;
-use crate::question::{self, Question};
+use crate::question::{self, Card, Question};
 use crate::save::{Save, Seasons};
 use crate::service::{self, Band, Machine, Pieces as ServicePieces, Tablet};
 use crate::sprites::{
@@ -454,9 +454,9 @@ struct Canvas {
     squares: [Square; PLACES],
     stems: Stalks,
     digit_cookies: [Cookie; DIGITS],
-    /// Whether the card of the question before quitting is shown, or the painting goes back in its
+    /// The card shown, of the question before quitting or of the pause, or the painting goes back in its
     /// place ([`Under`]), and the buffers that do not show it as it is yet.
-    question_card: bool,
+    question_card: Option<Card>,
     question_stale: [bool; 2],
     composed: [Option<Stack>; field::CELLS],
     /// The sprites and cells of the frame being drawn, kept here so as not to copy them.
@@ -556,11 +556,11 @@ impl Canvas {
         let planes = unsafe { Planes::of(display.bit_map(back)) };
         if self.question_stale[back] {
             let (x, y) = question::CORNER;
-            if self.question_card {
+            if let Some(card) = self.question_card {
                 // The card a row at a time, from its packed bytes.
                 let mut row = [0; question::WIDTH];
                 for line in 0..question::HEIGHT {
-                    question::unpack_row(assets::card(), line, &mut row);
+                    question::unpack_row(assets::card(card), line, &mut row);
                     planes.write(&row, question::WIDTH, (x, y + line), question::WIDTH / 16, 1);
                 }
             } else if let Some(under) = under {
@@ -1184,6 +1184,8 @@ struct World {
     plain: bool,
     /// The question before quitting: while it is asked the core does not tick.
     question: Question,
+    /// The buttons of the loop before, for the timeline.
+    held: Buttons,
     /// The debug layer, and the start of the previous loop, in EClock ticks.
     debug: Overlay,
     previous_begin: u32,
@@ -1352,6 +1354,7 @@ unsafe fn place(memory: *mut World, pieces: Pieces) {
         addr_of_mut!((*memory).nasty).write(nasty);
         addr_of_mut!((*memory).plain).write(plain);
         addr_of_mut!((*memory).question).write(Question::default());
+        addr_of_mut!((*memory).held).write(Buttons::NONE);
         addr_of_mut!((*memory).debug).write(Overlay::NEW);
         addr_of_mut!((*memory).previous_begin).write(0);
         addr_of_mut!((*memory).machine).write(machine());
@@ -2624,16 +2627,25 @@ impl World {
         while let Some(code) = display.next_key() {
             if code == overlay::KEY {
                 self.toggle_debug(display);
+                trace::event(b"service", b"page", self.debug.mode as u32);
                 continue;
             }
             if code == paula::KEY {
                 paula::toggle();
+                trace::event(b"sound", b"on", u32::from(!paula::muted()));
                 continue;
             }
-            match self.question.key(code) {
+            let before = self.question.card();
+            let step = self.question.key(code);
+            let card = self.question.card();
+            if before != card {
+                let shown = |which| u32::from(card == Some(which));
+                trace::event(b"question", b"open", shown(Card::Quit));
+                trace::event(b"pause", b"on", shown(Card::Pause));
+            }
+            match step {
                 question::Step::Pass => self.controls.key(code),
-                question::Step::Asked => self.show_question(display, true),
-                question::Step::Resumed => self.show_question(display, false),
+                question::Step::Shown | question::Step::Resumed => self.show_question(display),
                 question::Step::Quit => return true,
                 question::Step::Ignored => {}
             }
@@ -2651,6 +2663,10 @@ impl World {
                 .filter(|_| !crate::bare::active())
                 .map_or_else(read_registers, |joystick| Joystick::from_port(joystick.read_joy_port(1)));
             let buttons = self.controls.buttons(stick);
+            if buttons != self.held {
+                self.held = buttons;
+                trace::event(b"buttons", b"held", u32::from(buttons.bits()));
+            }
             self.prepare_late(display);
             wait_field(display);
             let begin = self.eclock();
@@ -2685,7 +2701,7 @@ impl World {
                 let (now, frequency) = timer.read_e_clock();
                 self.frames.passed(now, frequency / 50)
             });
-            // While the question is asked the game stands still: the fields go on, the core waits.
+            // While the question is asked, or the game is paused, it stands still: the fields go on, the core waits.
             let fields = if self.question.is_open() { 0 } else { fields };
             for _ in 0..fields {
                 for _ in 0..self.pace.ticks() {
@@ -3580,15 +3596,16 @@ impl World {
         canvas.write_panels(display, back, self.tablet.as_mut(), self.under.as_ref().map(Memory::start));
     }
 
-    /// The question before quitting is asked, or answered no: the card is written, or the painting
-    /// goes back in its place, in both buffers. The held keys are forgotten, so that the pair does
+    /// The question before quitting is asked, or the game paused, or neither any more: the card is
+    /// written, or the painting goes back in its place, in both buffers. The held keys are forgotten, so that the pair does
     /// not move by itself on the way back. What is under the card is kept in memory taken with the
     /// system when it is asked, as the service ema's ([`World::toggle_debug`]), and given back once
-    /// the card has gone ([`World::read_keys`]); without that memory the question is not asked.
+    /// the card has gone ([`World::read_keys`]); without that memory the game does not stop.
     #[cold]
     #[inline(never)]
     #[optimize(size)]
-    fn show_question(&mut self, display: &mut Display, shown: bool) {
+    fn show_question(&mut self, display: &mut Display) {
+        let shown = self.question.is_open();
         if shown && self.under.is_none() {
             self.release_bare(display);
             let Some(under) = Memory::new(UNDER_CARD, exec::MEMF_PUBLIC | exec::MEMF_CLEAR) else {
@@ -3603,7 +3620,7 @@ impl World {
         paula::pause(shown);
         self.controls.release_all();
         let canvas = &mut *self.canvas;
-        canvas.question_card = shown;
+        canvas.question_card = self.question.card();
         canvas.question_stale = [true; 2];
     }
 
@@ -3902,13 +3919,15 @@ fn ema_blits(
     }
 }
 
-/// The joystick without lowlevel.library: `JOY1DAT` and CIA-A port A are read, without writing.
+/// The joystick without lowlevel.library: `JOY1DAT`, CIA-A port A and `POTGOR` are read.
 fn read_registers() -> Joystick {
-    // SAFETY: two read-only registers, which every Amiga has.
+    // SAFETY: three read-only registers, which every Amiga has, and the one that keeps the pins of
+    // the second buttons high while nobody presses them, as the system leaves it.
     unsafe {
+        chipset::write16(chipset::registers::POTGO, 0xFF00);
         let joy1dat = chipset::read(chipset::registers::JOY1DAT);
         let ciaa = core::ptr::read_volatile(0x00BF_E001 as *const u8);
-        Joystick::from_registers(joy1dat, ciaa)
+        Joystick::from_registers(joy1dat, ciaa, chipset::read(chipset::registers::POTGOR))
     }
 }
 

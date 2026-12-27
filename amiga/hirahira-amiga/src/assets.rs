@@ -1,5 +1,5 @@
-//! The assets: in the executable only the score digits, packed ([`crate::unpack`]), and the card
-//! of the question before quitting, written and packed by the assets ([`question`]);
+//! The assets: in the executable only the score digits, packed ([`crate::unpack`]), and the cards
+//! of the question before quitting and of the pause, written and packed by the assets ([`question`]);
 //! the sounds and the loader's theme are in `HiraHira.gme` ([`crate::start`]), the loader's pictures
 //! and tables, `loader.hhl`, in the start's program ([`crate::pictures`]). Those of the seasons, the
 //! garden paintings with the kakejiku and ema already painted in, the flower sheets and the
@@ -51,7 +51,8 @@ asset!(METRICS, "digits.metrics");
 /// The card of the question before quitting, already written and packed by the assets: a file of
 /// another size does not compile.
 #[unsafe(link_section = ".assets")]
-static CARD: [u8; question::PACKED] = *include_bytes!("../../../assets/build/amiga/question.hhq");
+static CARDS: [u8; question::CARDS * question::PACKED] =
+    *include_bytes!("../../../assets/build/amiga/question.hhq");
 
 /// The sizes of the parts of each season in `HiraHira.dat`, in their order: the painting, the
 /// flower sheet, the flowers for the sprites.
@@ -156,8 +157,8 @@ pub fn metrics() -> &'static [u8] {
     &METRICS
 }
 
-/// The card of the question before quitting, packed.
+/// The card `card`, packed.
 #[must_use]
-pub fn card() -> &'static [u8; question::PACKED] {
-    &CARD
+pub fn card(card: question::Card) -> &'static [u8; question::PACKED] {
+    &CARDS.as_chunks().0[card as usize]
 }
