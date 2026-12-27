@@ -7,6 +7,8 @@
 #                   and goes through the menu, the question and the scores with the keyboard
 #   make keys-check  presses every key of the keymap, and every contact of the joystick, and reads what
 #                   each one does
+#   make keep-check  turns the MSX on again and again, with the flash of an ASCII16-X, whole and spoilt, and
+#                   on an ASCII16: the scores and the settings must be there, or the game play without
 #   make game-check-88  the same with the V9968 on a cartridge, at port 88h, beside a V9958
 #   make sound-check records the music of the four seasons with the OPLL and without it, and compares
 #                   its pitches and its tempo with the desktop's (tools/sound.py, with numpy)
@@ -63,7 +65,7 @@ ROM := $(BUILD)/hirahira-poc.rom
 ASSETS := $(addprefix $(BUILD)/assets/,assets.h assets.rs data.bin expected.png quality.txt)
 
 PYTHON ?= python3
-.PHONY: game game-check keys-check game-check-88 sound-check timeline play core core-check poc run check clean
+.PHONY: game game-check keys-check keep-check game-check-88 sound-check timeline play core core-check poc run check clean
 
 # The Rust compiler for the Z80, with its archiver, converter and runtime (tools/rust-z80.sh).
 RUST_Z80 ?= $(HOME)/.cache/hirahira/rust-z80
@@ -115,7 +117,7 @@ RAM_BANK := 54
 GAME := $(BUILD)/hirahira-game
 blank = head -c $(1) /dev/zero | LC_ALL=C tr '\0' '\377'
 game: $(ASSETS)
-	$(call RUST_ROM,game,,start game sound,0xD000,splash menu screen.Screen.open)
+	$(call RUST_ROM,game,,start game sound flash,0xD000,splash menu cartridge screen.Screen.open)
 	cat $(BUILD)/assets/data.bin >> $(GAME).rom
 	@free=$$(($(RAM_BANK) * 16384 - $$(wc -c < $(GAME).rom))); echo "and $$free bytes free for data"; \
 	  if [ $$free -le 0 ]; then echo "too much data" >&2; exit 1; fi; $(call blank,$$free) >> $(GAME).rom
@@ -150,6 +152,10 @@ keys-check: game
 	@$(SILENT) $(OPENMSX) -machine $(MACHINE) -carta $(GAME).rom -romtype ASCII16 -script tools/controls.tcl
 	@cat $(BUILD)/controls.txt
 	@tail -1 $(BUILD)/controls.txt | grep -q ", 0 wrong$$"
+
+keep-check: game
+	@mkdir -p $(BUILD)/shots
+	@$(PYTHON) tools/keep.py "$(OPENMSX)" "$(MACHINE)" $(GAME).rom
 
 game-check-88:
 	@$(MAKE) game-check MACHINE="$(MACHINE_88)"

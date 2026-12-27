@@ -45,7 +45,7 @@ const MENU: [Words; 11] = [
     (DARK, "Today", CHOICE_EM),
 ];
 /// The sheet of the settings and of the scores.
-const LISTS: [Words; 15] = [
+const LISTS: [Words; 17] = [
     ("BEST", "Best scores", LINE_EM),
     ("NONE_YET", "No scores yet", LINE_EM),
     ("TODAYS_SCORES", TODAYS, LINE_EM),
@@ -61,6 +61,8 @@ const LISTS: [Words; 15] = [
     ("BRISK", Pace::Brisk.name(), LINE_EM),
     ("STORM", Pace::Storm.name(), LINE_EM),
     ("LIST_DIGITS", DIGITS, 0),
+    ("KEPT", "Saved", LINE_EM),
+    ("NOT_KEPT", "Until power-off", LINE_EM),
 ];
 /// The sheet of the day of today's garden.
 const DAY: [Words; 8] = [

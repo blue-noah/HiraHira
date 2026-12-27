@@ -1,5 +1,6 @@
 //! The menu before the game, its settings, the day of today's garden, the pause, the question before leaving
-//! the game, and the best scores of the session.
+//! the game, and the best scores. The scores and the settings stay when the MSX is off if the [`cartridge`]
+//! can keep them.
 //!
 //! They are written in light ink on the veil of the field, which is empty then, with a blossom beside the
 //! chosen row: the falling pair's sprite. Up and down move it, the space bar, Return or the first
@@ -11,6 +12,7 @@
 
 use hirahira_core::{Pace, Rules, Speed, today_seed};
 
+use crate::cartridge::{Cartridge, Record};
 use crate::controls::{self, BACK, CHOOSE, DOWN, LESS, MORE, NO, OPEN_MENU, PAUSE, QUIT, SOUND, UP, YES};
 use crate::screen::{FIELD_WIDTH, Text, assets, clean, write_number, write_text};
 use crate::vdp::{self, Part, port_in, port_out};
@@ -37,6 +39,8 @@ const HEADING_Y: u16 = assets::FIELD_Y + 8;
 const WHICH_Y: u16 = assets::FIELD_Y + 24;
 const SCORES_Y: u16 = assets::FIELD_Y + 42;
 const SCORE_ROW: u16 = 14;
+/// Below the last score: whether the cartridge keeps them.
+const KEPT_Y: u16 = assets::FIELD_Y + 181;
 const MIDDLE: u16 = assets::FIELD_X + FIELD_WIDTH / 2;
 
 /// The lists of rows.
@@ -75,15 +79,13 @@ static SPEEDS: [Speed; 5] = [
 static ENDLESS: Rules = Rules::endless(4, Pace::Steady);
 static TODAY: Rules = Rules::today();
 
-/// The best scores kept, as on the desktop.
-const BEST: usize = 10;
 /// The tables: that of today's garden, then those of each number of blossoms, from 2 to 6.
 const TABLES: u8 = 6;
 
-/// The best scores of the session, table by table, the highest first, zero where there is none yet.
-/// openMSX's script reads them.
+/// What the cartridge keeps, with the best scores: table by table, the highest first, zero where there is none
+/// yet. The settings are written in it only when it is saved. openMSX's script reads the scores.
 #[unsafe(no_mangle)]
-pub static mut BEST_SCORES: [[u32; BEST]; TABLES as usize] = [[0; BEST]; TABLES as usize];
+pub static mut KEPT: Record = Record::EMPTY;
 
 /// The years that the clock can say and the player choose.
 const FIRST_YEAR: u16 = 2026;
@@ -165,8 +167,31 @@ pub extern "C" fn pause(menu: &mut Menu) {
     menu.leaves = menu.pauses();
 }
 
+/// Takes the settings and the scores that the cartridge has kept, if it can keep them. In the far bank.
+pub extern "C" fn recall(menu: &mut Menu) {
+    let record = kept();
+    if !menu.cartridge.open(record) {
+        *record = Record::EMPTY;
+        return;
+    }
+    // Written by this game, but maybe by another version of it.
+    if (Rules::FEWEST_BLOSSOMS..=Rules::MOST_BLOSSOMS).contains(&record.blossoms) {
+        menu.blossoms = record.blossoms;
+    }
+    if usize::from(record.pace) < PACES.len() {
+        menu.pace = record.pace;
+    }
+    menu.table_date = Date { day: record.day, month: record.month, year: record.year };
+    menu.muted = record.muted != 0;
+    if menu.muted {
+        sound::mute(true);
+    }
+    sound::surround(record.alone == 0);
+}
+
 /// The table of today's garden, after it has ended, in the far bank.
 pub extern "C" fn results(menu: &mut Menu) {
+    menu.save();
     menu.scores(0);
 }
 
@@ -177,6 +202,7 @@ pub extern "C" fn keep(menu: &mut Menu) {
     for place in best(menu.table()) {
         if score > *place {
             core::mem::swap(place, &mut score);
+            menu.changed = true;
         }
     }
 }
@@ -206,6 +232,11 @@ pub struct Menu {
     wait: u8,
     /// The orders of the last frame.
     orders: u8,
+    /// Where the scores and the settings are kept, and whether they have changed since.
+    cartridge: Cartridge,
+    changed: bool,
+    /// Whether the sound was off then: M changes it in the games too.
+    muted: bool,
 }
 
 impl Menu {
@@ -223,7 +254,26 @@ impl Menu {
             held: u8::MAX,
             wait: 0,
             orders: 0,
+            cartridge: Cartridge::new(),
+            changed: false,
+            muted: false,
         }
+    }
+
+    /// Gives the cartridge the scores and the settings, if they have changed. The music may wait for the
+    /// flash, a moment as a rule and a second at most: never during a game.
+    fn save(&mut self) {
+        let muted = sound::muted();
+        if !self.changed && muted == self.muted {
+            return;
+        }
+        (self.changed, self.muted) = (false, muted);
+        let record = kept();
+        (record.blossoms, record.pace) = (self.blossoms, self.pace);
+        (record.muted, record.alone) = (u8::from(muted), u8::from(!sound::ambience()));
+        let Date { day, month, year } = self.table_date;
+        (record.day, record.month, record.year) = (day, month, year);
+        self.cartridge.save(record);
     }
 
     /// The table of the game.
@@ -235,6 +285,7 @@ impl Menu {
     fn play(&mut self) {
         let mut row = 0;
         loop {
+            self.save();
             self.sheet(assets::MENU);
             screen::clear_field();
             screen::title();
@@ -356,6 +407,7 @@ impl Menu {
                 write_number(score, digits, MIDDLE, y);
                 y += SCORE_ROW;
             }
+            centre(if self.cartridge.keeps() { assets::KEPT } else { assets::NOT_KEPT }, KEPT_Y);
             note(marks::SCORES);
             let key = loop {
                 let key = self.press();
@@ -381,6 +433,7 @@ impl Menu {
                 centre(words, y);
             }
             note(marks::PAUSED);
+            self.save();
             loop {
                 self.press();
                 if self.orders & (PAUSE | OPEN_MENU | QUIT) != 0 {
@@ -476,6 +529,7 @@ impl Menu {
     /// Changes the value of a row of `list`, `up` or down.
     #[inline(never)]
     fn change(&mut self, list: List, row: u8, up: bool) {
+        self.changed |= list == List::Settings;
         match (list, row, &mut self.date) {
             (List::Day, _, Some(date)) => {
                 match row {
@@ -551,11 +605,13 @@ fn soften(soft: bool) {
     sound::soften(soft);
 }
 
+fn kept() -> &'static mut Record {
+    // SAFETY: only this module uses it, one function at a time, and openMSX.
+    unsafe { &mut *core::ptr::addr_of_mut!(KEPT) }
+}
+
 /// The best scores of `table`, their length hidden from the compiler: it would unroll the loops over them,
 /// in half a KB each.
 fn best(table: u8) -> &'static mut [u32] {
-    // SAFETY: only this module uses them, one function at a time, and openMSX.
-    let tables = unsafe { &mut *core::ptr::addr_of_mut!(BEST_SCORES) };
-    let best: &mut [u32] = &mut tables[usize::from(table) % TABLES as usize];
-    core::hint::black_box(best)
+    core::hint::black_box(&mut kept().scores[usize::from(table) % TABLES as usize])
 }

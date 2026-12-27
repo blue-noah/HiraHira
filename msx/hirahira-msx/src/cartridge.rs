@@ -35,18 +35,17 @@ const LENGTH: usize = size_of::<Record>();
 
 /// What is kept. `player/index.html` reads its first eight bytes.
 #[repr(C)]
-#[derive(Clone)]
 pub struct Record {
-    signature: [u8; 2],
+    pub signature: [u8; 2],
     /// Of all that comes after it.
-    sum: [u8; 2],
+    pub sum: [u8; 2],
     /// Grows by one at each record.
-    turn: u32,
+    pub turn: u32,
     /// The settings: the varieties, the pace, whether the sound is off and whether the music is alone.
     pub blossoms: u8,
     pub pace: u8,
-    pub muted: bool,
-    pub alone: bool,
+    pub muted: u8,
+    pub alone: u8,
     /// The day of the table of today's garden.
     pub day: u8,
     pub month: u8,
@@ -56,15 +55,15 @@ pub struct Record {
 const _: () = assert!(LENGTH == 256);
 
 impl Record {
-    /// One that no cartridge has, for the settings and the scores.
+    /// One without scores, all zeros: it needs no room in the ROM.
     pub const EMPTY: Self = Self {
-        signature: SIGNATURE,
+        signature: [0; 2],
         sum: [0; 2],
         turn: 0,
         blossoms: 0,
         pace: 0,
-        muted: false,
-        alone: false,
+        muted: 0,
+        alone: 0,
         day: 0,
         month: 0,
         year: 0,
@@ -105,40 +104,35 @@ impl Cartridge {
         self.keeps
     }
 
-    /// Looks at the cartridge, and puts the newest good record in `record`: whether there is one.
+    /// Looks at the cartridge, and puts the newest good record in `record`, which is of no use without one:
+    /// whether there is.
     pub fn open(&mut self, record: &mut Record) -> bool {
         // SAFETY: a routine of page 1, which puts the code's bank back.
         self.keeps = unsafe { flash_found() } != 0;
-        let mut found = false;
         if !self.keeps {
-            return found;
+            return false;
         }
+        let mut newest = None;
         for sector in 0..2 {
             // From the last one back: the first good one is the sector's newest.
             let mut after = PLACES;
-            let mut place = PLACES;
-            while place > 0 {
-                place -= 1;
+            for place in (0..PLACES).rev() {
                 if is_blank(sector, place) {
                     after = place;
-                    continue;
+                } else if is_good(sector, place, record) {
+                    if newest.is_none() || record.turn > self.turn {
+                        newest = Some((sector, place));
+                        (self.sector, self.place, self.turn) = (sector, after, record.turn);
+                    }
+                    break;
                 }
-                let read = read(sector, place);
-                if read.signature != SIGNATURE || read.sum != read.summed() {
-                    continue;
-                }
-                if !found || read.turn > self.turn {
-                    found = true;
-                    (self.sector, self.place, self.turn) = (sector, after, read.turn);
-                    record.clone_from(&read);
-                }
-                break;
             }
-            if !found && sector == 0 {
+            if newest.is_none() && sector == 0 {
                 self.place = after;
             }
         }
-        found
+        // The other sector's may have come after it.
+        newest.is_some_and(|(sector, place)| is_good(sector, place, record))
     }
 
     /// Writes `record` after the last one and reads it back. If the flash fails, nothing is kept from now on.
@@ -160,7 +154,7 @@ impl Cartridge {
             }
             let place = self.place;
             self.place += 1;
-            if run(&job(self.sector, place, record)) && read(self.sector, place).bytes() == record.bytes() {
+            if run(&job(self.sector, place, record)) && is_written(self.sector, place, record) {
                 return;
             }
         }
@@ -189,21 +183,32 @@ fn part(sector: u8, place: u8) -> Part {
     }
 }
 
-/// Whether nothing has been written in a place: a record's first byte is written first.
-fn is_blank(sector: u8, place: u8) -> bool {
-    let mut start = [0; 32];
-    part(sector, place).read(&mut start);
-    start[0] == 0xFF
+/// Block `block` of 32 bytes of a record in the cartridge.
+#[inline(never)]
+fn read(sector: u8, place: u8, block: u8) -> [u8; 32] {
+    let mut bytes = [0; 32];
+    let from = part(sector, place);
+    Part { address: from.address | u16::from(block) << 5, ..from }.read(&mut bytes);
+    bytes
 }
 
-fn read(sector: u8, place: u8) -> Record {
-    let mut record = Record::EMPTY;
-    let from = part(sector, place);
-    for at in 0..8 {
-        // SAFETY: 32 bytes of the record, of which any value is good but for the two `bool`s, which come from
-        // a record whose sums are right, or are not looked at.
-        let to = unsafe { &mut *core::ptr::from_mut(&mut record).cast::<[u8; 32]>().add(at) };
-        Part { address: from.address + 32 * at as u16, ..from }.read(to);
+/// Whether nothing has been written in a place: a record's first byte is written first.
+fn is_blank(sector: u8, place: u8) -> bool {
+    read(sector, place, 0)[0] == 0xFF
+}
+
+/// Reads a record: whether it is whole.
+#[inline(never)]
+fn is_good(sector: u8, place: u8, record: &mut Record) -> bool {
+    for block in 0..8 {
+        // SAFETY: 32 of the record's 256 bytes, all numbers: any value is good.
+        let to = unsafe { &mut *core::ptr::from_mut(record).cast::<[u8; 32]>().add(usize::from(block)) };
+        *to = read(sector, place, block);
     }
-    record
+    record.signature == SIGNATURE && record.sum == record.summed()
+}
+
+/// Whether the cartridge has `record` in a place.
+fn is_written(sector: u8, place: u8, record: &Record) -> bool {
+    (0..).zip(record.bytes().chunks_exact(32)).all(|(block, bytes)| read(sector, place, block) == *bytes)
 }

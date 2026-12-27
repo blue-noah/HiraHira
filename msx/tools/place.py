@@ -6,7 +6,8 @@
 The Z80 sees one bank of the ROM in page 2 at a time. The code that seldom runs, that of the `module`s
 of hirahira_msx, or of a function of theirs, `module.Type.function`, goes to the far bank: `far_call` (start.s) puts it in page 2 instead of the other
 code. While it is there it may call only what is always in sight, in page 1: so all that it reaches,
-the interrupt's routines and their constants go first in the object, and the rest of the code after.
+the interrupt's routines and their constants go first in the object, and the rest of the code after. What
+only the far code reaches goes with it.
 
 An object has a section for each function: elf2rel puts them in _CODE in their order, and those with
 a name in .data in _DATA, which the Makefile links in the far bank. It prints the bytes of each part,
@@ -65,6 +66,17 @@ def main():
         )
 
     far = {at for at in placed for module in modules if of(module, at)}
+    # What only the far code reaches goes with it; the interrupt's routines come from outside.
+    reached_by = {at: {by for by in placed if at in reaches[by] and by != at} for at in placed}
+    grew = bool(far)
+    while grew:
+        found = {
+            at
+            for at in placed
+            if at not in far and not sections[at][2] & WRITE and reached_by[at] and reached_by[at] <= far
+        }
+        grew = bool(found)
+        far |= found
     near = set()
     waiting = [at for at in placed if of("vdp", at)] if far else []
     waiting += [other for at in far for other in reaches[at]]
