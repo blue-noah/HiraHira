@@ -6,24 +6,21 @@
 //! frame, so that whoever wants to can hold the sweep while the initials are typed.
 //!
 //! Today's garden (ADR 0040) is a game with an end: the same blossoms for everyone on the same day,
-//! [`TODAY_PAIRS`] pairs of them, and whoever fills the field ends it sooner.
+//! [`hirahira_core::TODAY_PAIRS`] pairs of them, and whoever fills the field ends it sooner.
 
 use core::time::Duration;
 
-use hirahira_core::{Buttons, Event, Game, Phase, Progress, Rules, RulesError};
+use hirahira_core::{Buttons, Event, Game, Phase, Progress, Rules, RulesError, today_seed};
 use hirahira_garden::{Date, Season};
 
 use crate::high_scores::HighScores;
 use crate::presenter::Presenter;
 use crate::scene::{Scene, Sprite};
-use crate::settings::Settings;
 
 /// The game ticks in one second.
 pub const TICKS_PER_SECOND: u32 = 60;
 /// The duration of a tick.
 pub const TICK: Duration = Duration::from_nanos(1_000_000_000 / TICKS_PER_SECOND as u64);
-/// The pairs of today's garden.
-pub const TODAY_PAIRS: u32 = 100;
 /// After a long pause (hidden window, debugger) the game does not chase the lost time.
 const MAX_LAG: Duration = Duration::from_millis(250);
 /// How long the colour takes to fade to grey, or to come back, when the pause starts or ends.
@@ -97,10 +94,7 @@ impl Session {
     ///
     /// None in practice: the default rules are valid.
     pub fn today(date: Date, start: Season) -> Result<Self, RulesError> {
-        let day = date.year.unsigned_abs() * 10_000 + u32::from(date.month) * 100 + u32::from(date.day);
-        // Days next to each other must not give generators next to each other.
-        let seed = day.wrapping_mul(0x9E37_79B1);
-        Self::new(Rules { pairs: TODAY_PAIRS, ..Settings::default().rules() }, seed, start)
+        Self::new(Rules::today(), today_seed(date.year.unsigned_abs(), date.month, date.day), start)
     }
 
     /// It is today's garden, not an endless game.
@@ -277,6 +271,8 @@ impl Session {
 
 #[cfg(test)]
 mod tests {
+    use hirahira_core::TODAY_PAIRS;
+
     use super::*;
 
     fn spring() -> Season {
