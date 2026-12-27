@@ -16,7 +16,7 @@ mod panel;
 
 use hirahira_garden::Rgb;
 
-use self::panel::Panel;
+use self::panel::{After, Panel};
 use super::{
     BOX, CHAIN, CHANNELS, COLOURS, HEAD, HEIGHT, KOI, KOI_HEIGHT, KOI_WIDTH, LINE, PLANE, PLANES, POINTERS,
     POSES, Petal, RINGS, ROW, SECTIONS, SHADOW, WIDTH, WORDS, build, doubled, entry, koi, part, toned,
@@ -32,6 +32,7 @@ use crate::sys::graphics::{self, Graphics};
 use crate::sys::intuition::{self, Intuition};
 use crate::sys::timer::Timer;
 use crate::sys::{Ptr, exec, offsets, peek16, peek32, poke32};
+use crate::today::Play;
 use crate::trace;
 use crate::unpack::unpack_slices;
 
@@ -476,8 +477,9 @@ impl Pond {
         true
     }
 
-    /// The pond until Play or Quit is confirmed: that petal; the other two open their panels, which
-    /// change `save`. `stick` reads the joystick; `meanwhile` is
+    /// The pond until a game is chosen in the panel of Play, or Quit: then none. The other two
+    /// petals open their panels, which change `save`; `of_day` opens that of the scores at once, on
+    /// the table of the day, after today's garden. `stick` reads the joystick; `meanwhile` is
     /// called every field until then; with the
     /// `timer` it says at the end how long the koi's chains took.
     #[optimize(size)]
@@ -487,11 +489,18 @@ impl Pond {
         mut meanwhile: impl FnMut(),
         timer: Option<Timer>,
         save: &mut Save,
-    ) -> Petal {
+        of_day: bool,
+    ) -> Option<Play> {
         let clock = || timer.map_or(0, |timer| timer.read_e_clock().0);
-        let (mut light, mut leaving) = (0, None);
+        let (mut light, mut leaving): (_, Option<Option<Play>>) = (0, None);
         let mut held = stick();
         let mut panel: Option<Panel> = None;
+        if of_day {
+            self.mark(false);
+            self.chosen = Petal::Scores;
+            self.mark(true);
+            panel = Panel::open(self, self.chosen, save, true);
+        }
         let (mut most, mut late, mut before) = (0, 0_u32, None);
         loop {
             self.gfx.wait_tof();
@@ -518,13 +527,13 @@ impl Pond {
                         self.write_list(light, parity);
                         self.border(light);
                     }
-                    Some(petal) => {
+                    Some(play) => {
                         if light == 0 {
                             crate::sys::debug::print(
                                 b"pond: %ld fields, %ld skipped, chains at most %ld EClock ticks\n\0",
                                 &[self.field, late, most],
                             );
-                            return petal;
+                            return play;
                         }
                         light -= 1;
                         self.write_list(light, parity);
@@ -552,23 +561,27 @@ impl Pond {
                         }
                     }
                     Some(Choice::Back) => close = true,
-                    Some(Choice::Quit) => leaving = leaving.or(Some(Petal::Quit)),
+                    Some(Choice::Quit) => leaving = leaving.or(Some(None)),
                     None => {}
                 }
             }
-            if let Some(petal) = leaving {
+            if let Some(play) = leaving {
                 // Out to the washi of the game, or to black.
-                if petal == Petal::Quit {
+                if play.is_none() {
                     self.veil = [0; 3];
                 }
                 continue;
             }
             if let Some(mut open) = panel.take() {
-                if !close && open.step(self, save, (right, down), confirm) {
-                    panel = Some(open);
-                } else {
-                    open.close(self);
-                    trace::event(b"panel", b"open", 0);
+                let after = if close { After::Closed } else { open.step(self, save, (right, down), confirm) };
+                match after {
+                    After::Open => panel = Some(open),
+                    After::Closed => {
+                        open.close(self);
+                        trace::event(b"panel", b"open", 0);
+                    }
+                    // The card stays, and goes with the pond.
+                    After::Play(play) => leaving = Some(Some(play)),
                 }
                 paula::sound(save.sound);
                 continue;
@@ -582,12 +595,15 @@ impl Pond {
                 self.mark(true);
             }
             if confirm {
-                match self.chosen {
-                    Petal::Settings | Petal::Scores => {
-                        panel = Panel::open(self, self.chosen, save);
-                        trace::event(b"panel", b"open", u32::from(panel.is_some()));
+                if self.chosen == Petal::Quit {
+                    leaving = Some(None);
+                } else {
+                    panel = Panel::open(self, self.chosen, save, false);
+                    trace::event(b"panel", b"open", u32::from(panel.is_some()));
+                    // Without the memory for the card there is still the game.
+                    if panel.is_none() && self.chosen == Petal::Play {
+                        leaving = Some(Some(Play::Endless));
                     }
-                    petal => leaving = Some(petal),
                 }
             }
         }

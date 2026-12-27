@@ -80,7 +80,7 @@ use hirahira_garden::Sound;
 use super::pack::pack;
 
 /// The format's version.
-pub const VERSION: u16 = 2;
+pub const VERSION: u16 = 3;
 /// The bytes of an instrument.
 pub const INSTRUMENT: usize = 34;
 /// The bytes of a tone.
@@ -90,7 +90,7 @@ pub const SEASON: usize = 6 + DEGREES + 6 + 2 * TONE + 4 * CUES + 8;
 /// The fields of a pitch glide that an instrument tells one by one; then the pitch stays.
 pub const BENDS: usize = 6;
 /// The cues of every season.
-pub const CUES: usize = 14;
+pub const CUES: usize = 16;
 /// The blossoms of the bloom's cue: the desktop plays a note as each one bursts (ADR 0032), and the
 /// Amiga, whose cues are made here, plays the notes of the smallest group, four, at that group's
 /// pace whatever the size of the group, while its blossoms burst in the same cascade (ADR 0033).
@@ -113,6 +113,8 @@ pub const CUE_ORDER: [Cue; CUES] = [
     Cue::Bloom { chain: 6, cells: BLOOM_CELLS },
     Cue::Bloom { chain: 7, cells: BLOOM_CELLS },
     Cue::Bloom { chain: 8, cells: BLOOM_CELLS },
+    Cue::RareBorn,
+    Cue::RareGathered,
 ];
 /// The seasons, in the order of the file.
 pub const SEASONS: [Sound; 4] = [Sound::Spring, Sound::Summer, Sound::Autumn, Sound::Winter];
@@ -893,7 +895,7 @@ mod tests {
         let mut unpacked = vec![0; raw.len()];
         assert_eq!(unpack(&sounds.file[4..], &mut unpacked), Some(raw.len()));
         assert_eq!(&unpacked, raw);
-        assert_eq!(&raw[..6], b"HHAU\0\x02");
+        assert_eq!(&raw[..6], b"HHAU\0\x03");
         let instruments = word(raw, 6);
         let (samples, bytes) = (long(raw, 8), long(raw, 12));
         assert_eq!(samples + bytes, raw.len());
@@ -930,7 +932,7 @@ mod tests {
                 );
                 assert!(tones(program).all(|tone| usize::from(raw[tone]) < instruments));
             }
-            let (tape, length) = (long(raw, record + 124), long(raw, record + 128));
+            let (tape, length) = (long(raw, record + SEASON - 8), long(raw, record + SEASON - 4));
             let mut at = tape;
             let mut bursts = 0;
             while at < tape + length {

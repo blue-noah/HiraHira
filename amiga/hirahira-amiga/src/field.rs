@@ -17,7 +17,7 @@ use hirahira_core::{Board, Cell, CellMask, Column, Game, Pair, Phase, Position, 
 
 #[cfg(test)]
 use crate::formats::CLEAR;
-use crate::look::{CELL_HEIGHT, CELL_WIDTH, FLOWER, FLOWER_INSET, Frame, Sprite};
+use crate::look::{Birth, CELL_HEIGHT, CELL_WIDTH, FLOWER, FLOWER_INSET, Frame, Sprite};
 #[cfg(test)]
 use crate::look::{FIELD, Placed, outline};
 use crate::stems::{Stems, Stubs};
@@ -86,6 +86,8 @@ const fn code(layer: Layer) -> u32 {
         Sprite::Blown { place: Some(place) } => (3, place, 0),
         Sprite::Blown { place: None } => (4, 0, 0),
         Sprite::Outline { place } => (5, place, 0),
+        Sprite::Rare { birth } => (6, 0, birth as u8),
+        Sprite::BlownRare => (7, 0, 0),
     };
     u32::from_be_bytes([kind, place, frame, layer.dy.cast_unsigned()])
 }
@@ -125,7 +127,7 @@ impl Stack {
     /// True if the cell holds a flower carried away by the wind, in the colours of the bloom.
     #[must_use]
     pub fn is_blown(&self) -> bool {
-        self.layers().any(|layer| matches!(layer.sprite, Sprite::Blown { .. }))
+        self.layers().any(|layer| matches!(layer.sprite, Sprite::Blown { .. } | Sprite::BlownRare))
     }
 
     /// The same cell with the blown flowers still at rest and in their own colours: until the
@@ -147,6 +149,7 @@ const fn unblown(sprite: Sprite) -> Sprite {
     match sprite {
         Sprite::Blown { place: Some(place) } => Sprite::Blossom { place, frame: Frame::Open },
         Sprite::Blown { place: None } => Sprite::Frost,
+        Sprite::BlownRare => Sprite::Rare { birth: Birth::Open },
         sprite => sprite,
     }
 }
@@ -181,6 +184,10 @@ fn bytes(board: &Board) -> &[u8; GAME_CELLS] {
     unsafe { &*core::ptr::from_ref(board).cast::<[u8; GAME_CELLS]>() }
 }
 
+/// A rare blossom in those bytes.
+// SAFETY: a cell is one initialised byte (above).
+const RARE: u8 = unsafe { core::mem::transmute::<Cell, u8>(Cell::Rare) };
+
 /// The stacks of the game's cells ([`crate::look::field_cells`] with [`stack_cell`], and the
 /// flowers the wind carries away as their [`Wind`] says) kept in step: only those of the core
 /// cells that change and of the landing squares that move are rebuilt. On the stock A1200 reading the
@@ -209,6 +216,9 @@ pub struct Cells {
     /// The stems between equal neighbours, and whether the field changed since they followed it.
     stems: Stems,
     stems_due: bool,
+    /// The rare blossom being born, as on the desktop at most one: its core cell, which follows it
+    /// while it falls, the tick it was born at and what it shows.
+    newborn: Option<(usize, u32, Birth)>,
 }
 
 impl Cells {
@@ -224,6 +234,7 @@ impl Cells {
         outlines: [None; 2],
         stems: Stems::NEW,
         stems_due: true,
+        newborn: None,
     };
 
     /// Brings `stacks`, which were those of the last call, to the game `game`, with the flowers
@@ -265,13 +276,16 @@ impl Cells {
         self.stems_due |= !same_board;
         let grown = wind == (None, false)
             && self.stems.advance(core::mem::take(&mut self.stems_due).then_some(game.board()), clock);
-        if !all && !moved && same_board && same_winds && !grown {
+        let (opened, was) = self.open_rare(board, same_board, clock.0);
+        if !all && !moved && same_board && same_winds && !grown && !opened {
             self.pair = pair;
             return false;
         }
-        let stems = &self.stems;
+        let (stems, newborn) = (&self.stems, self.newborn);
         let mut restack = |at: usize| {
-            if let Some(index) = restack(game, &phase, (winds[at], stems.stubs(at)), &outlines, at, stacks) {
+            let birth = newborn.filter(|(cell, ..)| *cell == at).map_or(Birth::Open, |(.., birth)| birth);
+            let still = (winds[at], stems.stubs(at), birth);
+            if let Some(index) = restack(game, &phase, still, &outlines, at, stacks) {
                 pending[index] = true;
             }
         };
@@ -293,6 +307,11 @@ impl Cells {
                 restack(at);
             }
         }
+        if opened {
+            for (at, ..) in [was, newborn].into_iter().flatten() {
+                restack(at);
+            }
+        }
         if grown {
             self.stems.touched = [false; GAME_CELLS];
         }
@@ -303,6 +322,38 @@ impl Cells {
         self.pair = pair;
         self.outlines = outlines;
         true
+    }
+
+    /// Follows the rare blossom being born, on the field `after` at tick `now`: whether what it shows
+    /// changed, and what it was before.
+    fn open_rare(
+        &mut self,
+        after: &[u8; GAME_CELLS],
+        same_board: bool,
+        now: u32,
+    ) -> (bool, Option<(usize, u32, Birth)>) {
+        let was = self.newborn;
+        if !same_board && self.known {
+            let before = &self.board;
+            let above = |at: usize| before.get(at + COLUMNS) == Some(&RARE);
+            // It appears where there was something else, and not because one above it fell.
+            let arrived = |at: usize| after[at] == RARE && before[at] != RARE;
+            if let Some(at) = (0..ROWS * COLUMNS).find(|&at| arrived(at) && !above(at)) {
+                self.newborn = Some((at, now, Birth::Bud));
+            } else if let Some((at, ..)) = &mut self.newborn
+                && after[*at] != RARE
+                && at.checked_sub(COLUMNS).is_some_and(arrived)
+            {
+                *at -= COLUMNS;
+            }
+        }
+        if let Some((_, born, birth)) = &mut self.newborn {
+            *birth = Birth::at(now.wrapping_sub(*born));
+            if *birth == Birth::Open {
+                self.newborn = None;
+            }
+        }
+        (self.newborn != was, was)
     }
 
     /// The cell of `mask` where a flower arrived last, as the desktop's presenter finds where a
@@ -327,7 +378,7 @@ impl Cells {
 fn restack(
     game: &Game,
     phase: &Phase,
-    (wind, stubs): (Wind, Stubs),
+    (wind, stubs, birth): (Wind, Stubs, Birth),
     outlines: &[Option<(usize, Layer)>; 2],
     at: usize,
     stacks: &mut [Stack; CELLS],
@@ -339,7 +390,7 @@ fn restack(
     let stack = stacks.get_mut(index)?;
     stack.clear();
     match crate::look::settled(phase, position, game.board().cell(position)) {
-        Some(sprite @ Sprite::Blown { .. }) => match wind {
+        Some(sprite @ (Sprite::Blown { .. } | Sprite::BlownRare)) => match wind {
             Wind::Rest => {
                 stack.stubs = stubs;
                 stack.push(Layer { sprite: unblown(sprite), dy: 0 });
@@ -347,6 +398,7 @@ fn restack(
             Wind::Lit => stack.push(Layer { sprite, dy: 0 }),
             Wind::Gone => {}
         },
+        Some(Sprite::Rare { .. }) => stack.push(Layer { sprite: Sprite::Rare { birth }, dy: 0 }),
         Some(sprite) => {
             stack.stubs = stubs;
             stack.push(Layer { sprite, dy: 0 });
@@ -646,6 +698,9 @@ mod tests {
             Layer { sprite: Sprite::Blown { place: Some(0) }, dy: 0 },
             Layer { sprite: Sprite::Blown { place: None }, dy: 0 },
             Layer { sprite: Sprite::Outline { place: 0 }, dy: 0 },
+            Layer { sprite: Sprite::Rare { birth: Birth::Open }, dy: 0 },
+            Layer { sprite: Sprite::Rare { birth: Birth::Bud }, dy: 0 },
+            Layer { sprite: Sprite::BlownRare, dy: 0 },
         ];
         let stack = |of: &[Layer]| {
             let mut stack = Stack::EMPTY;
@@ -663,6 +718,29 @@ mod tests {
         let open = Layer { sprite: Sprite::Blossom { place: 0, frame: Frame::Open }, dy: 0 };
         assert_eq!(stack(&layers[5..7]).unblown(), stack(&[open, layers[4]]));
         assert_eq!(Stack::default(), Stack::EMPTY);
+        assert_eq!(stack(&layers[10..]).unblown(), stack(&layers[8..9]), "a rare blossom blown is open");
+        assert!(stack(&layers[10..]).is_blown());
+    }
+
+    #[test]
+    fn a_rare_blossom_is_born_in_bud_and_opens_also_while_it_falls() {
+        let mut cells = Cells { known: true, ..Cells::NEW };
+        let mut step = |rares: &[usize], now: u32| {
+            let mut board = [0; GAME_CELLS];
+            rares.iter().for_each(|&at| board[at] = RARE);
+            let same = board == cells.board;
+            let changed = cells.open_rare(&board, same, now).0;
+            cells.board = board;
+            (changed, cells.newborn.map(|(at, _, birth)| (at, birth)))
+        };
+        assert_eq!(step(&[14], 100), (true, Some((14, Birth::Bud))));
+        assert_eq!(step(&[14], 102), (false, Some((14, Birth::Bud))));
+        assert_eq!(step(&[8], 105), (true, Some((8, Birth::Bud))), "a row below, still in bud");
+        assert_eq!(step(&[2], 107), (true, Some((2, Birth::Opening))));
+        assert_eq!(step(&[2], 112), (true, None), "open");
+        assert_eq!(step(&[2, 20], 200), (true, Some((20, Birth::Bud))), "only the new one");
+        assert_eq!(step(&[2, 14], 230), (true, None));
+        assert_eq!(step(&[2, 8], 235), (false, None), "an open one that falls is not born again");
     }
 
     #[test]
@@ -932,11 +1010,11 @@ mod tests {
                 Sprite::Blossom { .. } => {
                     Some(Tile::Pixels { pixels: &self.0[SIDE..], stride: 2 * SIDE, map: None })
                 }
-                Sprite::Blown { .. } => {
+                Sprite::Blown { .. } | Sprite::BlownRare => {
                     Some(Tile::Pixels { pixels: &self.0[SIDE..], stride: 2 * SIDE, map: Some(&self.1) })
                 }
                 Sprite::Outline { .. } => Some(Tile::Outline(5)),
-                Sprite::Frost => None,
+                Sprite::Frost | Sprite::Rare { .. } => None,
             }
         }
     }

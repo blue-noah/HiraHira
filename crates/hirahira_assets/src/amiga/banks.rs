@@ -35,7 +35,7 @@
 //! flowers of the pair that sit on the same lines. An empty row has the first after the last,
 //! [`EMPTY_ROW`].
 
-use super::blossoms::{COLUMNS, Cells, Pixel, ROWS};
+use super::blossoms::{Cells, Pixel, RARE, ROWS};
 use super::colour::{Lab, Rgb, lab, nearest, rgb_of};
 use super::pack::pack;
 use super::quantize;
@@ -43,7 +43,7 @@ use super::quantize;
 /// The colours of a bank, besides the transparent one.
 pub const COLOURS: usize = 15;
 /// The flowers of a season: the six places and the frost.
-pub const FLOWERS: usize = COLUMNS as usize;
+pub const FLOWERS: usize = RARE as usize;
 /// The frames of a flower before the sway frames: open, open by 2/3 and by 1/3, bud, turned by
 /// 30° and by 60°. The frost has only the bud; its other frames are empty.
 pub const FRAMES: usize = ROWS as usize;
@@ -83,7 +83,7 @@ pub struct Banked {
 #[must_use]
 pub fn flowers(cells: &Cells) -> Vec<Flower> {
     let side = usize::from(cells.cell);
-    (0..COLUMNS)
+    (0..RARE)
         .map(|column| {
             let frames = (0..cells.rows())
                 .map(|row| cells.cell(column, row).into_iter().map(Pixel::colour).collect())
@@ -229,7 +229,7 @@ mod tests {
         for (at, pixel) in cells.pixels.iter_mut().enumerate() {
             let (x, y) = (at % width, at / width);
             let (column, inside) = (x / cell, (x % cell, y % cell));
-            if column == usize::from(COLUMNS) - 1 && y / cell != usize::from(BUD) {
+            if column == usize::from(RARE) - 1 && y / cell != usize::from(BUD) {
                 continue;
             }
             #[allow(clippy::cast_precision_loss, reason = "small indices")]

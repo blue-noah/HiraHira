@@ -1,5 +1,7 @@
-//! The panels of Settings and Scores: a card of paper over the petals, on the front playfield, with
+//! The panels of Play, Settings and Scores: a card of paper over the petals, on the front playfield, with
 //! what was under it kept to be put back.
+
+use hirahira_garden::Date;
 
 use super::super::word;
 use super::{PLANE, PLANES, Pond, ROW, SECTIONS, WORDS_AT};
@@ -7,6 +9,7 @@ use crate::memory::Memory;
 use crate::pond::{Petal, Word};
 use crate::save::Save;
 use crate::sys::exec;
+use crate::today::{self, Card, Play};
 
 /// The card: its first byte and row, its bytes a row and its rows.
 const LEFT: usize = 19;
@@ -17,6 +20,8 @@ const HIGH: usize = 240;
 const TITLE: usize = TOP + 12;
 const LINES: usize = TOP + 66;
 const STEP: usize = 34;
+/// The first of the lines of Play, which has no title.
+const PLAY: usize = TOP + 20;
 /// The middle of the card, the left edge of the names, the middle and the right edge of the values.
 const MIDDLE: usize = 324;
 const NAME: usize = 204;
@@ -33,10 +38,21 @@ const SOUND: usize = 0;
 const PACE: usize = 1;
 const BACK: usize = 2;
 
+/// What becomes of a panel after a key.
+pub enum After {
+    Open,
+    Closed,
+    Play(Play),
+}
+
 /// A panel open.
 pub struct Panel {
     petal: Petal,
     line: usize,
+    /// What Play asks.
+    card: Card,
+    /// Scores shows the table of the day.
+    of_day: bool,
     /// The front planes under the card.
     under: Memory,
 }
@@ -44,8 +60,10 @@ pub struct Panel {
 impl Panel {
     /// Opens the panel of `petal`; none if there is no memory for what it covers.
     #[optimize(size)]
-    pub fn open(pond: &Pond, petal: Petal, save: &Save) -> Option<Self> {
-        let panel = Self { petal, line: 0, under: Memory::if_free(WIDE * HIGH * PLANES, exec::MEMF_PUBLIC)? };
+    pub fn open(pond: &Pond, petal: Petal, save: &Save, of_day: bool) -> Option<Self> {
+        let under = Memory::if_free(WIDE * HIGH * PLANES, exec::MEMF_PUBLIC)?;
+        let card = Card::new(today::clock(), save.garden.day);
+        let panel = Self { petal, line: 0, card, of_day, under };
         pond.mark(false);
         panel.keep(pond, false);
         panel.draw(pond, save);
@@ -66,24 +84,48 @@ impl Panel {
         }
     }
 
-    /// Moves by `right` and `down`, or confirms the line: false when the panel is to be closed.
+    /// Moves by `right` and `down`, or confirms the line.
     #[optimize(size)]
-    pub fn step(&mut self, pond: &Pond, save: &mut Save, (right, down): (i32, i32), confirm: bool) -> bool {
-        if self.petal == Petal::Scores {
-            return !confirm;
+    pub fn step(&mut self, pond: &Pond, save: &mut Save, (right, down): (i32, i32), confirm: bool) -> After {
+        match self.petal {
+            Petal::Play => match self.card.step((right, down), confirm) {
+                today::Step::Still => return After::Open,
+                today::Step::Changed => {}
+                today::Step::Close => return After::Closed,
+                today::Step::Play(play) => return After::Play(play),
+            },
+            Petal::Scores => {
+                if confirm {
+                    return After::Closed;
+                }
+                if right == 0 {
+                    return After::Open;
+                }
+                self.of_day = !self.of_day;
+            }
+            _ => {
+                if confirm && self.line == BACK {
+                    return After::Closed;
+                }
+                if !confirm && (right, down) == (0, 0) {
+                    return After::Open;
+                }
+                self.set(save, (right, down), confirm);
+            }
         }
-        if confirm && self.line == BACK {
-            return false;
-        }
+        self.draw(pond, save);
+        After::Open
+    }
+
+    /// A key on Settings, which changes `save`.
+    #[optimize(size)]
+    fn set(&mut self, save: &mut Save, (right, down): (i32, i32), confirm: bool) {
         let line = match down {
             1 => (self.line + 1).min(BACK),
             -1 => self.line.saturating_sub(1),
             _ => self.line,
         };
         let step = if confirm { 1 } else { right };
-        if line == self.line && step == 0 {
-            return true;
-        }
         self.line = line;
         match self.line {
             SOUND if step != 0 => save.sound = !save.sound,
@@ -92,8 +134,6 @@ impl Panel {
             PACE => save.pace = save.pace.saturating_add_signed(step as i8).min(4),
             _ => {}
         }
-        self.draw(pond, save);
-        true
     }
 
     /// Puts back what was under the card.
@@ -119,28 +159,64 @@ impl Panel {
             let word = word(index);
             write(pond, &word, x - word.width / 2, y);
         };
-        if self.petal == Petal::Scores {
-            centred(word::BEST, MIDDLE, TITLE);
-            if save.best[0] == 0 {
-                centred(word::NONE, MIDDLE, LINES + 2 * STEP);
+        // A number that ends at `right`: where it begins.
+        let number = |mut rest: u32, right: usize, y: usize| {
+            let mut x = right;
+            loop {
+                let digit = word((rest % 10) as usize);
+                x -= digit.width;
+                write(pond, &digit, x, y);
+                // Room between the figures.
+                x -= 2;
+                rest /= 10;
+                if rest == 0 {
+                    return x;
+                }
             }
-            for (row, &score) in save.best.iter().enumerate().filter(|(_, score)| **score > 0) {
-                let y = LINES + row * STEP;
-                write(pond, &word(row + 1), NAME, y);
-                let (mut rest, mut x) = (score, RIGHT);
-                while rest > 0 {
-                    let digit = word((rest % 10) as usize);
-                    x -= digit.width;
-                    write(pond, &digit, x, y);
-                    // Room between the figures.
-                    x -= 2;
-                    rest /= 10;
+        };
+        let chosen = |top: usize| fill(pond, (LEFT + 3, top - 1), (WIDE - 6, STEP - 2), CHOSEN);
+        let parts = |date: Date| [u32::from(date.day), u32::from(date.month), date.year.unsigned_abs()];
+        if self.petal == Petal::Play {
+            chosen(PLAY + STEP * self.card.line as usize);
+            let [day, month, year] = parts(self.card.date);
+            let lines = [
+                (word::ENDLESS, 0),
+                (word::TODAY, save.garden.of(self.card.date)[0]),
+                (word::DAY, day),
+                (word::MONTH, month),
+                (word::YEAR, year),
+                (word::BACK, 0),
+            ];
+            for (row, (name, value)) in lines.into_iter().enumerate() {
+                write(pond, &word(name), NAME, PLAY + row * STEP);
+                if value > 0 {
+                    number(value, RIGHT, PLAY + row * STEP);
                 }
             }
             return;
         }
+        if self.petal == Petal::Scores {
+            let table = if self.of_day { &save.garden.best } else { &save.best };
+            match save.garden.day.filter(|_| self.of_day) {
+                // The day of the table, written beside its name.
+                Some(day) => {
+                    write(pond, &word(word::TODAY), NAME, TITLE);
+                    parts(day).into_iter().rev().fold(RIGHT, |right, part| number(part, right, TITLE) - 8);
+                }
+                None => centred(if self.of_day { word::TODAY } else { word::BEST }, MIDDLE, TITLE),
+            }
+            if table[0] == 0 && !self.of_day {
+                centred(word::NONE, MIDDLE, LINES + 2 * STEP);
+            }
+            for (row, &score) in table.iter().enumerate().filter(|(_, score)| **score > 0) {
+                let y = LINES + row * STEP;
+                write(pond, &word(row + 1), NAME, y);
+                number(score, RIGHT, y);
+            }
+            return;
+        }
         centred(word::SETTINGS, MIDDLE, TITLE);
-        fill(pond, (LEFT + 3, LINES + STEP * self.line - 1), (WIDE - 6, STEP - 2), CHOSEN);
+        chosen(LINES + STEP * self.line);
         write(pond, &word(word::SOUND), NAME, LINES);
         centred(if save.sound { word::ON } else { word::OFF }, VALUE, LINES);
         write(pond, &word(word::PACE), NAME, LINES + STEP);
