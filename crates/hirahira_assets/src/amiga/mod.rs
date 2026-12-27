@@ -64,6 +64,7 @@ pub mod raster;
 pub mod resample;
 pub mod service;
 pub mod sounds;
+pub mod split;
 
 use std::fmt;
 use std::path::{Path, PathBuf};
@@ -280,7 +281,7 @@ pub fn build(art: &Path, out: &Path) -> Result<(), Error> {
     write(&out.join("digits.hhs"), &numbers.chunky())?;
     write(&out.join("digits.metrics"), &digits::encode(&numbers, height))?;
     write(&out.join("question.hhq"), &question::encode())?;
-    write(&out.join("service.hhe"), &service::encode(&service::pieces()))?;
+    write(&out.join("service.hhe"), &service::file(&service::pieces()))?;
     // The paintings last: the quantization is the longest work.
     for (name, screen, dress) in &screens {
         let painting = backdrop::quantized(screen, dress, statics[season_of(name)].clone());

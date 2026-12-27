@@ -480,6 +480,9 @@ mod machine {
         on: bool,
         /// The game is writing a whole list, or serving a field: the interrupt leaves them alone.
         busy: bool,
+        /// [`hirahira_living_field`], from [`prepare`]: the interrupt is in the first part of the
+        /// program, which so does not carry the wave (ADR 0045).
+        field: Option<extern "C" fn()>,
         /// The two copper lists, in Chip RAM, and the beam line of the screen's first row.
         lists: [u32; 2],
         top: u16,
@@ -504,6 +507,7 @@ mod machine {
         assert!(offset_of!(Shared, served) == 4);
         assert!(offset_of!(Shared, on) == 8);
         assert!(offset_of!(Shared, busy) == 9);
+        assert!(offset_of!(Shared, field) == 10);
     };
 
     #[unsafe(export_name = "hirahira_living")]
@@ -512,6 +516,7 @@ mod machine {
         served: 0,
         on: false,
         busy: false,
+        field: None,
         lists: [0; 2],
         top: 0,
         served_by: [0; 2],
@@ -597,8 +602,7 @@ mod machine {
 
     /// The field of the wave from the vertical blank, when the game's loop has not served one for
     /// [`BEHIND`] fields: called by `hirahira_living_blank` in `call.s`.
-    #[unsafe(no_mangle)]
-    pub extern "C" fn hirahira_living_field() {
+    extern "C" fn hirahira_living_field() {
         let shared = shared();
         // SAFETY: in the interrupt the game's code does not run; while the game holds the lists,
         // writing them or serving a field itself, the interrupt leaves them alone.
@@ -715,6 +719,7 @@ mod machine {
         // cleared, and a Breath of zeros is `Breath::EMPTY`: nothing ready.
         unsafe {
             write_volatile(addr_of_mut!((*shared).on), false);
+            (*shared).field = Some(hirahira_living_field);
             if (*shared).breath.is_none() {
                 let memory = Memory::if_free(size_of::<Breath>(), exec::MEMF_PUBLIC | exec::MEMF_CLEAR);
                 (*shared).breath = memory.map(|memory| Owned::new(memory));

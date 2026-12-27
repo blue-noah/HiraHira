@@ -154,6 +154,8 @@ pub mod offsets {
     pub const TIME_REQUEST_SIZE: usize = 40;
     /// `struct FileHandle`: the port of the file's handler, and its argument for the packets.
     pub const FILE_HANDLE_TYPE: usize = 8;
+    /// `struct FileLock`: the handler's port, `fl_Task`.
+    pub const FILE_LOCK_TASK: usize = 12;
     pub const FILE_HANDLE_ARG1: usize = 36;
     /// `struct StandardPacket`: the message, then the packet. Of the message the name, which points
     /// to the packet, the reply port and the length; of the packet the message, the reply port,
@@ -180,6 +182,8 @@ pub mod exec {
     pub const MEMF_CHIP: u32 = 1 << 1;
     /// Cleared memory.
     pub const MEMF_CLEAR: u32 = 1 << 16;
+    /// `MEMF_FAST`: for `AvailMem`.
+    pub const MEMF_FAST: u32 = 1 << 2;
     /// Any memory, shared.
     pub const MEMF_PUBLIC: u32 = 1;
     /// From the top of the free memory down (exec V39 and AROS): for blocks kept for long, away
@@ -271,6 +275,24 @@ pub mod exec {
         let mut regs = Regs::default();
         regs.d[1] = flags;
         exec(-216, &mut regs)
+    }
+
+    /// `RawPutChar(character)`: to the serial port, at 9600 baud, waiting for it.
+    pub fn raw_put_char(character: u8) {
+        let mut regs = Regs::default();
+        regs.d[0] = u32::from(character);
+        exec(-516, &mut regs);
+    }
+
+    /// The long word that the boot block left after the public port `name` (`boot.s`), if it is there.
+    #[must_use]
+    pub fn public_mark(name: &'static [u8]) -> Option<u32> {
+        let mut regs = Regs::default();
+        regs.a[1] = name.as_ptr() as u32;
+        let port = exec(-390, &mut regs) as Ptr;
+        // SAFETY: the port, if it is there, is the boot block's: 34 bytes, then the mark; nobody
+        // ever takes it away.
+        (!port.is_null()).then(|| unsafe { super::peek32(port, 34) })
     }
 
     /// `FreeMem(memory, size)`.
@@ -399,6 +421,11 @@ pub mod exec {
         regs.d[0] = bits;
         regs.d[1] = mask;
         exec(-648, &mut regs)
+    }
+
+    /// `CacheClearU()`: after new code has been written in memory.
+    pub fn cache_clear() {
+        exec(-636, &mut Regs::default());
     }
 
     /// `CreateMsgPort()`: null if memory or a signal is missing.
@@ -786,6 +813,15 @@ pub mod intuition {
             unsafe { call(self.0, offset, regs) }
         }
 
+        /// `EasyRequestArgs`: a requester titled `title` that says `text`, both ending with a zero,
+        /// until the player closes it.
+        pub fn tell(self, title: &[u8], text: &[u8]) {
+            let easy: [u32; 5] = [20, 0, reg(title.as_ptr()), reg(text.as_ptr()), reg(c"OK".as_ptr())];
+            let mut regs = Regs::default();
+            regs.a[1] = reg(easy.as_ptr());
+            self.call(-588, &mut regs);
+        }
+
         /// `OpenScreenTagList(NULL, tags)`: null if it does not open.
         ///
         /// # Safety
@@ -990,6 +1026,29 @@ pub mod dos {
             self.call(-30, &mut regs)
         }
 
+        /// `GetProgramDir()`: the lock of the program's folder, a BPTR, or 0.
+        #[must_use]
+        pub fn program_dir(self) -> u32 {
+            self.call(-600, &mut Regs::default())
+        }
+
+        /// `AllocDosObject(DOS_FILEHANDLE)`: a file handle to open with a packet, or null.
+        #[must_use]
+        pub fn alloc_file_handle(self) -> Ptr {
+            self.call(-228, &mut Regs::default()) as Ptr
+        }
+
+        /// `FreeDosObject(DOS_FILEHANDLE, handle)`.
+        ///
+        /// # Safety
+        ///
+        /// `handle` comes from [`Dos::alloc_file_handle`], and no file was opened with it.
+        pub unsafe fn free_file_handle(self, handle: Ptr) {
+            let mut regs = Regs::default();
+            regs.d[2] = reg(handle);
+            self.call(-234, &mut regs);
+        }
+
         /// `Write(file, bytes, length)`: the bytes written, or -1 on an error.
         ///
         /// # Safety
@@ -1140,6 +1199,14 @@ pub mod debug {
         // SAFETY: $F0FF60 is in the extended ROM space, readable on every Amiga.
         let word = unsafe { ptr::read_volatile(UAELIB) };
         word == 0x4EB9 || word == 0xA00E
+    }
+
+    /// Prints `text`, which ends with a zero and has no `%`.
+    pub fn text(text: &[u8]) {
+        if in_emulator() && text.contains(&0) {
+            // SAFETY: as in `print`; the emulator reads the text at once.
+            unsafe { ptr::write_volatile(FORMAT, text.as_ptr() as u32) };
+        }
     }
 
     /// Prints `format`, printf style with `%ld` and `%08lx`, with up to four arguments.

@@ -14,16 +14,17 @@
 
 mod panel;
 
+use hirahira_garden::Rgb;
+
 use self::panel::Panel;
 use super::{
     BOX, CHAIN, CHANNELS, COLOURS, HEAD, HEIGHT, KOI, KOI_HEIGHT, KOI_WIDTH, LINE, PLANE, PLANES, POINTERS,
     POSES, Petal, RINGS, ROW, SECTIONS, SHADOW, WIDTH, WORDS, build, doubled, entry, koi, part, toned,
 };
-use crate::assets::POND_BYTES;
 use crate::chipset::halves;
 use crate::controls::{Joystick, RELEASE};
 use crate::display::Display;
-use crate::loader::Loader;
+use crate::fubuki::Veil;
 use crate::memory::Memory;
 use crate::paula;
 use crate::save::Save;
@@ -31,7 +32,7 @@ use crate::sys::graphics::{self, Graphics};
 use crate::sys::intuition::{self, Intuition};
 use crate::sys::timer::Timer;
 use crate::sys::{Ptr, exec, offsets, peek16, peek32, poke32};
-use crate::unpack::unpack;
+use crate::unpack::unpack_slices;
 
 /// The pointer's data: one empty line, 16 wide.
 const POINTER: usize = 12;
@@ -43,6 +44,8 @@ const PICTURE: usize = KOI_HEIGHT * 4 * LINE;
 const CHIP: usize = 2 * PLANES * PLANE + 2 * WORDS + 2 * CHANNELS * CHAIN + 8 + POINTER;
 /// What stays free for the system's screen and lists.
 const RESERVE: u32 = 32 * 1024;
+/// How much is unpacked between two steps of the loader.
+const SLICE: usize = 4096;
 /// The steps of a fade, one every other field.
 const LIGHT: u32 = 16;
 
@@ -73,6 +76,8 @@ pub struct Pond {
     rest: Memory,
     chosen: Petal,
     field: u32,
+    /// The colour it fades in from, and out to.
+    veil: Rgb,
     /// What each koi's place in the chains holds, for each parity ([`Pond::swim`]): its picture and
     /// first row, and the shadow's first row.
     held: [[Option<(usize, usize, usize)>; KOI]; 2],
@@ -95,7 +100,13 @@ impl Pond {
     /// screen does not open: then the game starts without it.
     #[must_use]
     #[optimize(size)]
-    pub fn open(gfx: Graphics, intuition: Intuition, loader: &Loader) -> Option<Self> {
+    pub fn open(
+        gfx: Graphics,
+        intuition: Intuition,
+        file: &[u8],
+        veil: Rgb,
+        pulse: &mut dyn FnMut(),
+    ) -> Option<Self> {
         if exec::avail_mem(exec::MEMF_CHIP) < CHIP as u32 + RESERVE {
             return None;
         }
@@ -111,24 +122,18 @@ impl Pond {
             rest,
             chosen: Petal::Play,
             field: 0,
+            veil,
             held: [[None; KOI]; 2],
         };
-        pond.open_screen(loader).then_some(pond)
+        pond.open_screen(file, pulse).then_some(pond)
     }
 
-    /// Reads and unpacks the pictures.
+    /// Unpacks the pictures from the title screen's file.
     #[optimize(size)]
-    fn read(&mut self, loader: &Loader) -> bool {
-        let (Some(file), Some(water)) =
-            (Memory::if_free(POND_BYTES, exec::MEMF_PUBLIC), Memory::if_free(SECTIONS[1], exec::MEMF_PUBLIC))
-        else {
+    fn read(&mut self, bytes: &[u8], pulse: &mut dyn FnMut()) -> bool {
+        let Some(water) = Memory::if_free(SECTIONS[1], exec::MEMF_PUBLIC) else {
             return false;
         };
-        // SAFETY: a block just allocated, as big as said, and ours.
-        let bytes = unsafe { core::slice::from_raw_parts_mut(file.start(), POND_BYTES) };
-        if !loader.read_file(b"PROGDIR:HiraHira.pnd\0", bytes) {
-            return false;
-        }
         let Some((head, _)) = bytes.split_first_chunk::<HEAD>() else { return false };
         // SAFETY: blocks as big as said, and ours; the pictures' area holds twice the koi's section,
         // which is unpacked in its second half.
@@ -145,11 +150,13 @@ impl Pond {
             for (index, (target, size)) in targets.into_iter().zip(SECTIONS).enumerate() {
                 let packed = entry(head, index).and_then(|(at, length)| bytes.get(at..at + length));
                 let out = core::slice::from_raw_parts_mut(target, size);
-                if packed.and_then(|packed| unpack(packed, out)) != Some(size) {
+                if packed.and_then(|packed| unpack_slices(packed, out, SLICE, &mut *pulse)) != Some(size) {
                     return false;
                 }
             }
+            pulse();
             self.double_water(core::slice::from_raw_parts(water.start(), SECTIONS[1]));
+            pulse();
             self.lay_koi(core::slice::from_raw_parts(koi, SECTIONS[4]));
         }
         true
@@ -230,7 +237,9 @@ impl Pond {
         // SAFETY: the palettes' bytes, ours and only read here.
         let colours = unsafe { core::slice::from_raw_parts(self.rest.start().add(PALETTES), 3 * COLOURS) };
         // SAFETY: our list, WORDS long.
-        build(colours, &chains, light, |at, word| unsafe { list.add(at).write_volatile(word) });
+        build(colours, &chains, Veil::new(self.veil, light), |at, word| unsafe {
+            list.add(at).write_volatile(word)
+        });
     }
 
     /// The list reads the chains of field `parity`.
@@ -321,9 +330,9 @@ impl Pond {
         }
     }
 
-    /// The screen, its window and our list, then in front.
+    /// The screen behind the others, its window and its pictures.
     #[optimize(size)]
-    fn open_screen(&mut self, loader: &Loader) -> bool {
+    fn open_screen(&mut self, file: &[u8], pulse: &mut dyn FnMut()) -> bool {
         use intuition::{
             CUSTOM_SCREEN, IDCMP_RAWKEY, SA_BEHIND, SA_BIT_MAP, SA_COLORS32, SA_DEPTH, SA_DISPLAY_ID,
             SA_DRAGGABLE, SA_EXCLUSIVE, SA_HEIGHT, SA_QUIET, SA_SHOW_TITLE, SA_TITLE, SA_TYPE, SA_WIDTH,
@@ -344,7 +353,7 @@ impl Pond {
                 );
             }
         }
-        // All black until the dual playfield is on: one entry a colour, all zeros.
+        // The list writes the colours: one entry a colour, all zeros.
         let mut table = [0_u32; 1 + 64 * 3 + 1];
         table[0] = 64 << 16;
         let title = b"HiraHira\0";
@@ -417,19 +426,43 @@ impl Pond {
         // SAFETY: the window is open; the empty line stays in Chip RAM while it lives.
         unsafe { self.intuition.set_pointer(self.window, self.chip.start().add(BLANK), 1, 16) };
         // The window has cleared the planes: the pictures only now.
-        if !self.read(loader) {
+        if !self.read(file, pulse) {
             return false;
         }
         self.mark(true);
         self.swim(0, 0);
         self.swim(0, 1);
         self.write_list(0, 0);
+        true
+    }
+
+    /// Our list in the system's display, and the pond in front, all in the colour of its veil:
+    /// [`Pond::choose`] fades it in. False if there is no memory for the list. Only once the loader has
+    /// faded: the system makes the list of the screen in front again too, without the loader's changes.
+    #[optimize(size)]
+    pub fn show(&self) -> bool {
+        self.border(0);
         if !self.install() {
             return false;
         }
         // SAFETY: the screen is open.
         unsafe { self.intuition.screen_to_front(self.screen) };
         true
+    }
+
+    /// The colour around the picture at `light` sixteenths, which the system writes above it: from
+    /// the veil to black.
+    #[optimize(size)]
+    fn border(&self, light: u32) {
+        // All 64: the first line shows the others too, until our list begins.
+        let mut table = [0; 1 + 64 * 3 + 1];
+        table[0] = 64 << 16;
+        let colour = Veil::new(self.veil, light).apply([0; 3]);
+        for (slot, &value) in table[1..=64 * 3].iter_mut().zip(colour.iter().cycle()) {
+            *slot = u32::from(value) * 0x0101_0101;
+        }
+        // SAFETY: the screen is open, and the table ends with a zero.
+        unsafe { self.gfx.load_rgb32(self.screen.add(offsets::SCREEN_VIEW_PORT), table.as_ptr()) };
     }
 
     /// The `UCopList` that jumps to our list at the screen's first line.
@@ -496,6 +529,7 @@ impl Pond {
                     None if light < LIGHT => {
                         light += 1;
                         self.write_list(light, parity);
+                        self.border(light);
                     }
                     Some(petal) => {
                         if light == 0 {
@@ -507,6 +541,7 @@ impl Pond {
                         }
                         light -= 1;
                         self.write_list(light, parity);
+                        self.border(light);
                     }
                     None => {}
                 }
@@ -535,7 +570,11 @@ impl Pond {
                     _ => {}
                 }
             }
-            if leaving.is_some() {
+            if let Some(petal) = leaving {
+                // Out to the washi of the game, or to black.
+                if petal == Petal::Quit {
+                    self.veil = [0; 3];
+                }
                 continue;
             }
             if let Some(mut open) = panel.take() {
