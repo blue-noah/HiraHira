@@ -144,8 +144,8 @@ fn play(screen: &mut Screen, menu: &mut Menu, fifty: bool) {
             note(marks::TICK);
             let events = game.step(buttons);
             note(marks::TICKED);
-            changes.hear(events);
             if !events.is_empty() {
+                changes.hear(events);
                 quiet = false;
                 note(marks::SOUND);
                 sound::hear(events);

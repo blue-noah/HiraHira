@@ -650,6 +650,23 @@ For the player of the music it is a fifth season, whose first cues are the bells
 
 At every tick the core moved the pair down a row, looked whether it fitted, and most times threw the result away. Now it looks only at the two cells under the pair, and moves it when it falls. A frame of the reference game goes from 11.23 to 11.01 ms, and the late ones from 1298 of 19,838 to 1148 of 19,865, for about 220 bytes of code. The fingerprint is the same.
 
+### 12.9. The late frames
+
+A profile of only the late frames showed most of them to be late by one or two milliseconds, and two causes in common.
+
+- **The petals** cost up to 3 ms while they fly. In a frame in which something happens, a shift, a turn, a landing, they now wait for the next: a sixtieth of a second does not show, a late frame does.
+- **The search for the groups** (`Groups::add_rows`, in the core) did all its work in one loop over three arrays, more than the Z80 has registers for. It is now a pass for each array, and a function for the blossoms: a tenth of the time.
+
+| At 60 Hz | Before | After |
+|---|---|---|
+| the reference game: a frame, mean | 11.01 ms | 10.73 ms |
+| late frames | 1148 of 19,865 | 543 of 19,880 |
+| the garden people play: a frame, mean | 10.78 ms | 10.45 ms |
+| late frames | 1796 of 19,786 | 650 of 19,875 |
+| code | 36,487 bytes | 36,654 bytes |
+
+What is left, dearest first: `Groups::collect` when a group blooms, the squares under the pair (`look_at_pair`), the pair's shift in the core. Each is at most 1.2 ms of a late frame. Of the 36,848 bytes of code 194 are free: the next thing to add needs something moved to the far bank first.
+
 ## 13. Risks
 
 | Risk | Note |
