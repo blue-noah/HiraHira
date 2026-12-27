@@ -33,6 +33,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         left: None,
         chain: 0,
         grey: 0.0,
+        pause: None,
     };
     let pixels = hirahira_render::snapshot(&scene, WIDTH, HEIGHT)?;
     // Only the field, where the sheet is.

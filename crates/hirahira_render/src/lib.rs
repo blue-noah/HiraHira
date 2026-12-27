@@ -44,12 +44,12 @@ pub use block_on::block_on;
 #[cfg(not(target_arch = "wasm32"))]
 pub use bundled::Bundled;
 pub use frame::{Batch, Draw, Frame, Instance, Petal, Print, Scrolls, Texture};
-pub use gpu::{Error, Renderer};
+pub use gpu::{Error, Renderer, gpu_bytes};
 #[cfg(not(target_arch = "wasm32"))]
 pub use gpu::{snapshot, snapshot_in, snapshot_with, time_frames};
 pub use ink::Stroke;
 pub use layout::{Layout, Rect};
-pub use menu::{Drawing, draw_question, paper_point, question_point};
+pub use menu::{Drawing, draw_pause, draw_question, paper_point, question_point};
 pub use mount::{Kind, Ornament};
 pub use painting::{Gallery, Image, Painting, hang_everything, hang_in_order, loading_order};
 pub use pond::{Drawing as PondDrawing, Figure, Motif, draw as draw_pond, seal_place};

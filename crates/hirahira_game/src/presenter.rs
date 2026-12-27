@@ -279,6 +279,7 @@ impl Presenter {
             left: None,
             chain: game.chain(),
             grey: 0.0,
+            pause: None,
         }
     }
 

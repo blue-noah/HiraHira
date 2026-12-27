@@ -1,7 +1,7 @@
 //! From the pressed keys to the buttons of the game, the keys of the menu and the answers to the
 //! question before quitting. Which key does what is in `hirahira_controls`.
 
-use hirahira_controls::{Action, Key, Platform, Scope};
+use hirahira_controls::{Action, Key, Platform, Scope, ways};
 use hirahira_core::Buttons;
 use hirahira_game::{Answer, Press};
 use winit::keyboard::KeyCode;
@@ -30,6 +30,25 @@ impl Keyboard {
     pub(crate) fn buttons(&self) -> Buttons {
         self.held.iter().filter_map(|key| button(*key)).fold(Buttons::NONE, Buttons::with)
     }
+}
+
+/// What is written on the first key that does `action`.
+pub(crate) const fn label(action: Action) -> &'static str {
+    ways(PLATFORM, action)[0][0].label()
+}
+
+/// The names of `buttons`, for the telemetry: `none`, or the names of those held.
+pub(crate) fn names(buttons: Buttons) -> String {
+    let all = [
+        (Buttons::LEFT, "left"),
+        (Buttons::RIGHT, "right"),
+        (Buttons::ROTATE_CLOCKWISE, "clockwise"),
+        (Buttons::ROTATE_COUNTER_CLOCKWISE, "counterclockwise"),
+        (Buttons::SOFT_DROP, "drop"),
+    ];
+    let held: Vec<_> =
+        all.into_iter().filter(|(button, _)| buttons.contains(*button)).map(|(_, name)| name).collect();
+    if held.is_empty() { "none".to_owned() } else { held.join(",") }
 }
 
 /// Where this program runs, for the table of the keys.
@@ -120,6 +139,12 @@ mod tests {
         assert_eq!(keyboard.buttons(), Buttons::LEFT.with(Buttons::ROTATE_CLOCKWISE));
         keyboard.set(KeyCode::ArrowLeft, false);
         assert_eq!(keyboard.buttons(), Buttons::ROTATE_CLOCKWISE);
+    }
+
+    #[test]
+    fn the_held_buttons_have_names() {
+        assert_eq!(names(Buttons::NONE), "none");
+        assert_eq!(names(Buttons::LEFT.with(Buttons::SOFT_DROP)), "left,drop");
     }
 
     #[test]
