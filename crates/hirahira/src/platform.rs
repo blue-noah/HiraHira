@@ -24,7 +24,8 @@ mod native {
     pub(crate) use std::time::Instant;
 
     /// The desktop app sends statistics only if the player turns them on in the menu (ADR 0034).
-    pub(crate) const ASKS_FOR_STATISTICS: bool = true;
+    /// On a phone they wait for a way to send them without the system's curl.
+    pub(crate) const ASKS_FOR_STATISTICS: bool = !cfg!(any(target_os = "ios", target_os = "android"));
 
     /// Where the events go: the website's endpoint, over HTTPS (ADR 0034).
     const ENDPOINT: &str = "https://hirahira.keepcalm.fun/api/stats";
@@ -128,7 +129,14 @@ mod native {
         let _ = lines.send(line.to_owned());
     }
 
+    /// An app on a phone may not start another program: there the lines go without the memory.
+    #[cfg(any(target_os = "ios", target_os = "android"))]
+    const fn resident_bytes() -> Option<u64> {
+        None
+    }
+
     /// The memory of this process that is in the machine's RAM, in bytes.
+    #[cfg(not(any(target_os = "ios", target_os = "android")))]
     fn resident_bytes() -> Option<u64> {
         let process = std::process::id().to_string();
         let said =
@@ -154,8 +162,12 @@ mod native {
     }
 
     pub(crate) fn window_attributes() -> WindowAttributes {
-        Window::default_attributes()
-            .with_title("HiraHira")
+        let window = Window::default_attributes().with_title("HiraHira");
+        // On a phone the window is the screen: asked for a size, iOS would give that one.
+        if cfg!(any(target_os = "ios", target_os = "android")) {
+            return window;
+        }
+        window
             .with_inner_size(LogicalSize::new(1200.0, 800.0))
             .with_min_inner_size(LogicalSize::new(480.0, 400.0))
     }
@@ -165,7 +177,7 @@ mod native {
     /// paintings are decoded each on a thread of its own while the GPU gets ready, and hung in the
     /// usual order once it is.
     pub(crate) fn prepare_renderer(window: Arc<Window>, proxy: &EventLoopProxy<Ready>, first: Season) {
-        let size = window.inner_size();
+        let size = super::canvas(&window);
         let ready = std::thread::scope(|scope| {
             let decoding: Vec<_> = Season::all()
                 .map(|season| (season, scope.spawn(move || block_on(Bundled.painting(season)))))
@@ -439,7 +451,7 @@ mod web {
     /// without backgrounds. Then the paintings of the arena of `first` are downloaded, its season's
     /// first, and each one reaches the loop as soon as the browser has decoded it (ADR 0017).
     pub(crate) fn prepare_renderer(window: Arc<Window>, proxy: &EventLoopProxy<Ready>, first: Season) {
-        let size = window.inner_size();
+        let size = super::canvas(&window);
         let proxy = proxy.clone();
         wasm_bindgen_futures::spawn_local(async move {
             let ready = Renderer::new(window, size.width, size.height).await.map(Box::new);
@@ -588,3 +600,9 @@ mod web {
 pub(crate) use native::*;
 #[cfg(target_arch = "wasm32")]
 pub(crate) use web::*;
+
+/// The size of the picture. On iOS winit's inner size leaves out the notch and the home bar, but the
+/// picture is laid over the whole screen, and the touches are counted from its corner.
+pub(crate) fn canvas(window: &winit::window::Window) -> winit::dpi::PhysicalSize<u32> {
+    if cfg!(target_os = "ios") { window.outer_size() } else { window.inner_size() }
+}

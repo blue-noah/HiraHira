@@ -45,3 +45,4 @@
 | [0041](0041-growing-garden.md) | A garden that grows with every blossom, and wind in the paintings |
 | [0042](0042-pollination.md) | Pollination: a group beside almost a group of another kind leaves a rare blossom |
 | [0043](0043-openings.md) | The game's page says, anonymously, whether the browser can play |
+| [0046](0046-phones.md) | iOS and Android from the same crate as the Mac and the browser |

@@ -19,6 +19,9 @@ wgpu = { version = "31.0.1", default-features = false, features = ["webgpu", "wg
 # The backgrounds decoded by the browser arrive as an ImageBitmap (ADR 0017).
 web-sys = { version = "0.3.107", features = ["ImageBitmap"] }
 
+[target.'cfg(target_os = "android")'.dependencies]
+wgpu = { version = "31.0.1", default-features = false, features = ["vulkan", "wgsl", "std"] }
+
 [dev-dependencies]
 image = { version = "0.25.10", default-features = false, features = ["qoi", "png"] }
 

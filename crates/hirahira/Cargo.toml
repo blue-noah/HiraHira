@@ -38,5 +38,9 @@ web-sys = { version = "0.3.107", features = [
   "Window",
 ] }
 
+# Android has no main: the system opens an activity, and winit starts the program from there.
+[target.'cfg(target_os = "android")'.dependencies]
+winit = { version = "0.30", default-features = false, features = ["rwh_06", "android-native-activity"] }
+
 [lints]
 workspace = true

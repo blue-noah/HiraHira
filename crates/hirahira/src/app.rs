@@ -307,7 +307,7 @@ impl App {
     /// The point of the paper of the scores under the pixel `position` of the window, in cells from
     /// its centre.
     fn scores_point(&self, position: PhysicalPosition<f64>) -> Option<(f32, f32)> {
-        let size = self.window.as_ref()?.inner_size();
+        let size = platform::canvas(self.window.as_ref()?);
         #[allow(clippy::cast_possible_truncation, reason = "windows fit comfortably in an f32")]
         let (x, y) = (position.x as f32, position.y as f32);
         Some(hirahira_render::scores_point(&Layout::new(size.width, size.height), x, y))
@@ -315,7 +315,7 @@ impl App {
 
     /// The point of the pond under the pixel `position` of the window.
     fn pond_point(&self, position: PhysicalPosition<f64>) -> Option<(f32, f32)> {
-        let size = self.window.as_ref()?.inner_size();
+        let size = platform::canvas(self.window.as_ref()?);
         #[allow(clippy::cast_possible_truncation, reason = "windows fit comfortably in an f32")]
         let (x, y) = (position.x as f32, position.y as f32);
         Some(Stage::new(size.width, size.height).point(x, y))
@@ -455,7 +455,7 @@ impl App {
     /// The point of the menu paper under the pixel `position` of the window, in cells from its
     /// centre.
     fn paper_point(&self, position: PhysicalPosition<f64>) -> Option<(f32, f32)> {
-        let size = self.window.as_ref()?.inner_size();
+        let size = platform::canvas(self.window.as_ref()?);
         #[allow(clippy::cast_possible_truncation, reason = "windows fit comfortably in an f32")]
         let (x, y) = (position.x as f32, position.y as f32);
         Some(hirahira_render::paper_point(&Layout::new(size.width, size.height), self.menu.sheet(), x, y))
@@ -464,7 +464,7 @@ impl App {
     /// The point of the paper of the question under the pixel `position` of the window, in cells
     /// from its centre.
     fn question_point(&self, position: PhysicalPosition<f64>) -> Option<(f32, f32)> {
-        let size = self.window.as_ref()?.inner_size();
+        let size = platform::canvas(self.window.as_ref()?);
         #[allow(clippy::cast_possible_truncation, reason = "windows fit comfortably in an f32")]
         let (x, y) = (position.x as f32, position.y as f32);
         Some(hirahira_render::question_point(&Layout::new(size.width, size.height), x, y))
@@ -535,7 +535,7 @@ impl App {
     fn touch(&mut self, event_loop: &ActiveEventLoop, touch: &Touch) {
         self.resume_by = Resume::Tap;
         let Some(window) = &self.window else { return };
-        let size = window.inner_size();
+        let size = platform::canvas(window);
         let gestures = self.touch.recognise(touch, size, window.scale_factor());
         // The audio starts when the finger is lifted: for browsers that is the gesture that allows it.
         if touch.phase == TouchPhase::Ended {
@@ -641,7 +641,7 @@ impl App {
         self.scores.advance(elapsed);
         self.hold();
         if let Some(window) = &self.window {
-            let size = window.inner_size();
+            let size = platform::canvas(window);
             self.title.set_stage(Stage::new(size.width, size.height));
         }
         // The pond has faded into the garden: the game starts.
@@ -750,12 +750,27 @@ impl ApplicationHandler<Ready> for App {
         }
     }
 
+    /// A phone takes the screen away when the player goes to another app: the game waits paused.
+    fn suspended(&mut self, _: &ActiveEventLoop) {
+        self.set_paused(true);
+    }
+
+    /// iOS forgets a picture asked for while it draws the one before: there the next is asked for once
+    /// the drawing is over.
+    fn about_to_wait(&mut self, _: &ActiveEventLoop) {
+        if cfg!(target_os = "ios")
+            && let (Some(window), Some(_)) = (&self.window, &self.renderer)
+        {
+            window.request_redraw();
+        }
+    }
+
     fn user_event(&mut self, event_loop: &ActiveEventLoop, ready: Ready) {
         match ready {
             Ready::Renderer(Ok(mut renderer)) => {
                 renderer.report_errors(platform::report);
                 if let Some(window) = &self.window {
-                    let size = window.inner_size();
+                    let size = platform::canvas(window);
                     renderer.resize(size.width, size.height);
                     window.request_redraw();
                 }
@@ -776,8 +791,9 @@ impl ApplicationHandler<Ready> for App {
     fn window_event(&mut self, event_loop: &ActiveEventLoop, _: WindowId, event: WindowEvent) {
         match event {
             WindowEvent::CloseRequested => event_loop.exit(),
-            WindowEvent::Resized(size) => {
-                if let Some(renderer) = &mut self.renderer {
+            WindowEvent::Resized(_) => {
+                if let (Some(renderer), Some(window)) = (&mut self.renderer, &self.window) {
+                    let size = platform::canvas(window);
                     renderer.resize(size.width, size.height);
                 }
             }

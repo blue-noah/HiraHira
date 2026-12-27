@@ -1007,10 +1007,17 @@ fn filled_buffer(
 }
 
 /// The game asks for little: the limits every WebGPU GPU guarantees are enough, raised to the
-/// resolution the GPU allows.
+/// resolution the GPU allows. The iOS simulator passes 15 values from one shader stage to the next, one
+/// less than the guaranteed: more than any shader here uses, so what there is is enough.
 fn device_descriptor(adapter: &wgpu::Adapter) -> wgpu::DeviceDescriptor<'static> {
+    let (guaranteed, given) = (wgpu::Limits::default(), adapter.limits());
+    let between_stages =
+        guaranteed.max_inter_stage_shader_variables.min(given.max_inter_stage_shader_variables);
     wgpu::DeviceDescriptor {
-        required_limits: wgpu::Limits::default().using_resolution(adapter.limits()),
+        required_limits: wgpu::Limits {
+            max_inter_stage_shader_variables: between_stages,
+            ..guaranteed.using_resolution(given)
+        },
         ..Default::default()
     }
 }
