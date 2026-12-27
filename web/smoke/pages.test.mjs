@@ -133,7 +133,7 @@ test("the controls name every key of the game", () => {
 });
 
 test("the game page tells the keys and the gestures, and iPhone and iPad players to update", () => {
-  assert.ok(play.includes("Pond: ↑ ↓ choose · Enter confirm · Game: ← → move"));
+  assert.ok(play.includes('class="hint">← → move · ↑ rotate'));
   assert.ok(play.includes("M sound · Q quit</div>"));
   assert.equal(count(play, "<span><svg"), 5);
   assert.ok(play.includes("which offers WebGPU from iOS and iPadOS 26"));

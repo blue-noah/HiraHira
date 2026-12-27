@@ -236,6 +236,9 @@ mod native {
         eprintln!("HiraHira: {error}");
     }
 
+    /// Only the browser's page has something to show when the game begins.
+    pub(crate) const fn begin() {}
+
     /// On macOS an error that stops the game exits the program: writing it out is enough.
     pub(crate) fn halt(error: &dyn std::error::Error) {
         report(error);
@@ -384,10 +387,20 @@ mod web {
     /// system, the screen and the GPU, and sends it once per game, at its end or when the page is
     /// hidden (ADR 0034). The settings' switch is the desktop app's: here it does not count.
     pub(crate) fn report_play(said: Said, _: bool, _: Option<&Renderer>, _: Option<&Window>) {
+        tell("hirahira-play", &said.play.to_page(VERSION, said.game, said.ended));
+    }
+
+    /// The pond has faded and the game begins: the page shows its keys, or its gestures.
+    pub(crate) fn begin() {
+        tell("hirahira-begin", "");
+    }
+
+    /// An event for the page, on its window.
+    fn tell(name: &str, detail: &str) {
         let init = web_sys::CustomEventInit::new();
-        init.set_detail(&JsValue::from_str(&said.play.to_page(VERSION, said.game, said.ended)));
+        init.set_detail(&JsValue::from_str(detail));
         if let Some(window) = web_sys::window()
-            && let Ok(event) = web_sys::CustomEvent::new_with_event_init_dict("hirahira-play", &init)
+            && let Ok(event) = web_sys::CustomEvent::new_with_event_init_dict(name, &init)
         {
             let _ = window.dispatch_event(&event);
         }
@@ -537,13 +550,7 @@ mod web {
     /// staying empty (ADR 0023).
     pub(crate) fn halt(error: &dyn std::error::Error) {
         report(error);
-        let init = web_sys::CustomEventInit::new();
-        init.set_detail(&JsValue::from_str(&error.to_string()));
-        if let Some(window) = web_sys::window()
-            && let Ok(event) = web_sys::CustomEvent::new_with_event_init_dict("hirahira-halt", &init)
-        {
-            let _ = window.dispatch_event(&event);
-        }
+        tell("hirahira-halt", &error.to_string());
     }
 
     /// The settings key in the page's storage, and the high scores' beside it (ADR 0027).
