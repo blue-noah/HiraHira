@@ -21,6 +21,7 @@ use hirahira_core::{Event, Events};
 
 use crate::screen::assets::{BEATS, SEASON_SOUNDS, SOUNDS, TAPE};
 use crate::vdp::{self, port_out};
+use crate::{marks, note};
 
 unsafe extern "C" {
     /// The bank of the next [`rom_read`]; the port is for the VDP's transfers.
@@ -132,6 +133,10 @@ struct State {
     opll: Cell<bool>,
     fifty: Cell<bool>,
     muted: Cell<bool>,
+    /// Whether the ambience is off.
+    alone: Cell<bool>,
+    /// How many steps of 3 dB softer everything is.
+    soft: Cell<u8>,
     /// The count of the frames at the last [`frame`].
     seen: Cell<u8>,
     /// The frames since the last extra tick, at 50 Hz.
@@ -292,17 +297,19 @@ pub fn start(fifty: bool) {
     silence();
 }
 
-/// Starts the music of season `index`, 0 spring to 3 winter, at the next frame: the notes of the
+/// The loader's theme, among the seasons.
+pub const THEME: u8 = 4;
+
+/// Starts the music of season `index`, 0 spring to 3 winter or [`THEME`], at the next frame: the notes of the
 /// one before fade.
 #[optimize(size)]
 #[inline(never)]
 pub fn play_season(index: u8) {
     let state = state();
-    let season = index & 3;
-    state.season.set(season);
+    state.season.set(index);
     // SAFETY: the tune is only bytes, as many as TUNE_BYTES.
     unsafe {
-        read(u16::from(season) * SEASON_SOUNDS, TUNE.0.get().cast(), (TUNE_BYTES / CHUNK) as u8);
+        read(u16::from(index) * SEASON_SOUNDS, TUNE.0.get().cast(), (TUNE_BYTES / CHUNK) as u8);
     }
     release_all();
     // From the start of a progression, further on than the last season: the tape is long, and when
@@ -321,6 +328,11 @@ pub fn change_season(index: u8) {
     cue(BEGIN);
 }
 
+/// Rings bell `bell` of the loader's theme: its first cues.
+pub fn ring(bell: u8) {
+    cue(bell);
+}
+
 /// The season whose music plays.
 pub fn season() -> u8 {
     state().season.get()
@@ -331,8 +343,41 @@ pub fn muted() -> bool {
     state().muted.get()
 }
 
+/// Whether the ambience plays: birds, cicadas, wind, bells.
+pub fn ambience() -> bool {
+    !state().alone.get()
+}
+
+/// Lets the ambience play, or leaves the music alone, from the next phrase on.
+pub fn surround(ambience: bool) {
+    state().alone.set(!ambience);
+}
+
+/// The steps of 3 dB of the pause: a quarter of the volume, as on the desktop.
+const PAUSED: u8 = 4;
+
+/// Makes all that plays softer, also what already sounds, or as before. Its
+/// only caller is in the far bank, where there is room.
+#[inline(always)]
+pub fn soften(soft: bool) {
+    let state = state();
+    state.soft.set(if soft { PAUSED } else { 0 });
+    if state.opll.get() {
+        for channel in 0..8 {
+            let sound = if channel < MELODY { tune().pad } else { tune().melody };
+            opll(0x30 + channel, softer(sound));
+        }
+    }
+}
+
+/// The instrument and the volume `sound` of the OPLL, of which 15 is the softest, as they must be now.
+fn softer(sound: u8) -> u8 {
+    sound & 0xF0 | ((sound & 0x0F) + state().soft.get()).min(15)
+}
+
 /// Mutes everything, or lets it play again: the music goes on from where it was.
 pub fn mute(muted: bool) {
+    note(if muted { marks::SOUND_OFF } else { marks::SOUND_ON });
     state().muted.set(muted);
     if muted {
         silence();
@@ -437,7 +482,9 @@ fn look_around() {
     if state.first.get() == state.end.get()
         && state.voices[first..].iter().all(|voice| voice.volume.get() == 0)
     {
-        cue(AMBIENCE + (state.random.get() >> 6));
+        if !state.alone.get() {
+            cue(AMBIENCE + (state.random.get() >> 6));
+        }
         wait_ambience();
     }
 }
@@ -519,7 +566,7 @@ fn strike(channel: u8, period: [u8; 2], glide: i16, volume: u8, step: u8) {
         }
     }
     mix(mixer);
-    let volume = volume & 0x0F;
+    let volume = (volume & 0x0F).saturating_sub(state.soft.get());
     let period = u16::from_le_bytes(period);
     voice.period.set(period);
     voice.glide.set(glide);
@@ -632,7 +679,7 @@ fn play_chord(chord: &[Pitch; 3]) {
 #[optimize(size)]
 #[inline(never)]
 fn press(channel: u8, sound: u8, [low, high]: [u8; 2]) {
-    opll(0x30 + channel, sound);
+    opll(0x30 + channel, softer(sound));
     opll(0x10 + channel, low);
     opll(0x20 + channel, high | 0x10);
     state().highs[usize::from(channel)].set(high | 0x10);

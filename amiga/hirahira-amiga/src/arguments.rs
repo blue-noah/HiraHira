@@ -3,7 +3,8 @@
 //! only the painting: the game and its fingerprint stay the same. `SYSTEM` keeps the system
 //! running while the game plays, instead of the bare machine ([`crate::bare`]). `NASTY` turns on
 //! `BLTPRI` for the blitter, to measure its effect. `PLAIN` leaves out the loader, Hana-fubuki,
-//! while the game loads and changes season ([`crate::fubuki`]), to measure what it costs.
+//! while the game loads and changes season ([`crate::fubuki`]), to measure what it costs. `LOG` sends
+//! the timeline of the start to the serial port ([`crate::trace`]).
 
 use hirahira_garden::Date;
 
@@ -22,6 +23,8 @@ pub struct Arguments {
     pub system: bool,
     /// `PLAIN`: no loader while the game loads and changes season.
     pub plain: bool,
+    /// `LOG`: the timeline of the start on the serial port ([`crate::trace`]).
+    pub log: bool,
 }
 
 /// The season words, in the garden's order.
@@ -36,6 +39,7 @@ impl Arguments {
             arguments.demo |= word.eq_ignore_ascii_case(b"DEMO");
             arguments.nasty |= word.eq_ignore_ascii_case(b"NASTY");
             arguments.system |= word.eq_ignore_ascii_case(b"SYSTEM");
+            arguments.log |= word.eq_ignore_ascii_case(b"LOG");
             arguments.plain |= word.eq_ignore_ascii_case(b"PLAIN");
             if let Some(season) = SEASONS.iter().position(|season| word.eq_ignore_ascii_case(season)) {
                 arguments.season = u8::try_from(season).unwrap_or(0);
@@ -65,7 +69,10 @@ mod tests {
     #[test]
     fn demo_alone_starts_in_spring() {
         let arguments = Arguments::parse(b"DEMO\n");
-        assert_eq!(arguments, Arguments { demo: true, season: 0, nasty: false, system: false, plain: false });
+        assert_eq!(
+            arguments,
+            Arguments { demo: true, season: 0, nasty: false, system: false, plain: false, log: false }
+        );
         assert_eq!(Season::on(0, arguments.start()).set().name, "Spring");
     }
 
@@ -84,11 +91,11 @@ mod tests {
     fn nasty_turns_on_the_blitter_priority_and_system_keeps_the_system() {
         assert_eq!(
             Arguments::parse(b"DEMO NASTY"),
-            Arguments { demo: true, season: 0, nasty: true, system: false, plain: false }
+            Arguments { demo: true, season: 0, nasty: true, system: false, plain: false, log: false }
         );
         assert_eq!(
             Arguments::parse(b"demo system"),
-            Arguments { demo: true, season: 0, nasty: false, system: true, plain: false }
+            Arguments { demo: true, season: 0, nasty: false, system: true, plain: false, log: false }
         );
         assert!(Arguments::parse(b"plain").plain);
     }

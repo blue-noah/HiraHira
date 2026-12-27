@@ -6,8 +6,10 @@
 //! of the ensō is a copy. The storm is worked out here: its petals turn around the middle and come
 //! nearer as they go out.
 
+use core::mem::MaybeUninit;
+
 use crate::controls::{self, BACK, CHOOSE};
-use crate::screen::assets;
+use crate::screen::{Screen, assets};
 use crate::seasons::{STEP_FRAMES, Seasons};
 use crate::sprites::{BELOW, Petal, Sprite, chance, glide};
 use crate::vdp::{self, Copy, END, Part};
@@ -23,6 +25,8 @@ const LANDING: usize = 8;
 const CHUNK: usize = 32;
 const STEP: usize = 4;
 const FRAMES: u16 = assets::SPLASH_FRAMES;
+/// The frames between two bells of the theme, ten in all: they rise as the ensō closes.
+const BELL: u16 = FRAMES / 10;
 /// The side of a petal in the middle.
 const SMALLEST: u8 = 4;
 /// The looks between two changes of a petal of the storm: a power of two.
@@ -59,10 +63,18 @@ static mut SPLASH: Splash = Splash {
     random: 0,
 };
 
+/// The storm, then the garden in spring, with the game's screen on it: `screen` is written. In the far bank
+/// ([`crate::far`]).
+pub extern "C" fn open(screen: &mut MaybeUninit<Screen>) {
+    let mut seasons = Seasons::new();
+    play(&mut seasons);
+    screen.write(Screen::open(seasons));
+}
+
 /// Shows the storm while the sprites, the menu's texts and the first season go into the VRAM: when it
-/// ends, all is of the paper's colour. In the far bank ([`crate::far`]).
+/// ends, all is of the paper's colour.
 #[optimize(size)]
-pub extern "C" fn play(seasons: &mut Seasons) {
+fn play(seasons: &mut Seasons) {
     // SAFETY: the only reference, in a function that is called once.
     let splash = unsafe { &mut *core::ptr::addr_of_mut!(SPLASH) };
     // What shows from the first frame: the petals, the paper and the texts.
@@ -81,10 +93,11 @@ pub extern "C" fn play(seasons: &mut Seasons) {
     vdp::sprites(&END, 0);
     vdp::show();
     note(marks::PICTURE);
-    sound::play_season(0);
+    sound::play_season(sound::THEME);
 
     let mut rest = Rest { block: 0, season: 1 };
     let (mut frame, mut look) = (0, 0);
+    let (mut bell, mut rings) = (0, BELL);
     let mut seen = vdp::frames();
     while frame < FRAMES && controls::menu() & (CHOOSE | BACK) == 0 {
         while vdp::frames().wrapping_sub(seen) < PACE {
@@ -100,12 +113,18 @@ pub extern "C" fn play(seasons: &mut Seasons) {
             }
         }
         seen = now;
+        if frame >= rings {
+            sound::ring(bell);
+            bell += 1;
+            rings += BELL;
+        }
         splash.blow(look);
         look = look.wrapping_add(1);
         for _ in 0..BLOCKS {
             rest.load(seasons);
         }
     }
+    sound::play_season(0);
     for step in 1..assets::FADE_STEPS as u8 {
         wait_frames(STEP_FRAMES);
         load_palette(step);

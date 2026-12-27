@@ -24,9 +24,12 @@ use crate::extras::Extras;
 use crate::memory::Memory;
 use crate::sys::dos::Dos;
 use crate::sys::{Ptr, exec, offsets, peek32, poke16, poke32};
+use crate::unpack::unpack;
+use crate::{pictures, trace};
 
 const ACTION_READ: u32 = 82;
 const ACTION_SEEK: u32 = 1008;
+const ACTION_FINDINPUT: u32 = 1005;
 const OFFSET_BEGINNING: u32 = u32::MAX;
 /// The size of the message in the packet, for `mn_Length`.
 #[allow(clippy::cast_possible_truncation, reason = "68 bytes")]
@@ -41,6 +44,8 @@ const PACKED_AT: usize = 20;
 pub enum Step {
     /// Nothing in flight.
     Idle,
+    /// Opens the file: the result is 0 if it is not there.
+    Open,
     /// Moves to the start of what is read.
     Seek,
     /// Reads.
@@ -71,6 +76,42 @@ impl Reader {
             step: Step::Idle,
         };
         (reader.file != 0 && !reader.port.is_null() && reader.packet.is_some()).then_some(reader)
+    }
+
+    /// Opens file `name` of the program's folder with a packet, [`Step::Open`], without waiting: a
+    /// floppy takes up to half a second to find a file. None if the packet cannot be sent.
+    #[optimize(size)]
+    pub fn open(dos: Dos, name: &[u8]) -> Option<Self> {
+        // The packet, then the file's name as a BCPL string, on a long word.
+        const NAME: usize = offsets::STANDARD_PACKET_SIZE.next_multiple_of(4);
+        let lock = dos.program_dir();
+        if lock == 0 {
+            return None;
+        }
+        let packet = Memory::new(NAME + 1 + name.len(), exec::MEMF_PUBLIC | exec::MEMF_CLEAR);
+        let mut reader = Self { dos, file: 0, port: exec::create_msg_port(), packet, step: Step::Idle };
+        let bytes = reader.packet.as_mut()?.bytes_mut();
+        bytes[NAME] = u8::try_from(name.len()).ok()?;
+        bytes[NAME + 1..].copy_from_slice(name);
+        let packet = reader.packet.as_ref()?.start();
+        let handle = dos.alloc_file_handle();
+        if handle.is_null() || reader.port.is_null() {
+            if !handle.is_null() {
+                // SAFETY: just made, and nothing opened with it.
+                unsafe { dos.free_file_handle(handle) };
+            }
+            return None;
+        }
+        reader.file = handle as u32 >> 2;
+        // SAFETY: the lock is a FileLock, whose handler takes the packet; the packet, the name
+        // after it and the handle are ours until it comes back.
+        unsafe {
+            let handler = peek32((lock << 2) as Ptr, offsets::FILE_LOCK_TASK);
+            poke32(handle, offsets::FILE_HANDLE_TYPE, handler);
+            let name = packet.add(NAME) as u32 >> 2;
+            reader.post(Step::Open, ACTION_FINDINPUT, handler as Ptr, [reader.file, lock, name]);
+        }
+        Some(reader)
     }
 
     /// What is in flight.
@@ -105,6 +146,11 @@ impl Reader {
         // SAFETY: the packet has come back: it is ours again.
         let result = unsafe { peek32(self.packet.as_ref()?.start(), offsets::PACKET_RES1) };
         let step = core::mem::replace(&mut self.step, Step::Idle);
+        if step == Step::Open && result == 0 {
+            let handle = (core::mem::take(&mut self.file) << 2) as Ptr;
+            // SAFETY: the handle of `open`, with which the handler has opened nothing.
+            unsafe { self.dos.free_file_handle(handle) };
+        }
         Some((step, result))
     }
 
@@ -122,24 +168,39 @@ impl Reader {
 
     /// Sends the packet for step `step`, with the two arguments after the file.
     fn send(&mut self, step: Step, second: u32, third: u32) {
-        let Some(packet) = self.packet.as_ref().map(Memory::start) else {
-            return;
-        };
+        let action = if step == Step::Seek { ACTION_SEEK } else { ACTION_READ };
         // SAFETY: the file is open: from the BPTR the FileHandle, with the handler's port and its
-        // argument; the packet is ours and not in flight.
+        // argument.
         unsafe {
             let handle = (self.file << 2) as Ptr;
             let handler = peek32(handle, offsets::FILE_HANDLE_TYPE) as Ptr;
+            self.post(step, action, handler, [peek32(handle, offsets::FILE_HANDLE_ARG1), second, third]);
+        }
+    }
+
+    /// Sends the packet `action` to `handler` for step `step`, with its three arguments.
+    ///
+    /// # Safety
+    ///
+    /// `handler` is a filesystem's port, and the arguments are the packet's, valid until it comes
+    /// back.
+    unsafe fn post(&mut self, step: Step, action: u32, handler: Ptr, arguments: [u32; 3]) {
+        let Some(packet) = self.packet.as_ref().map(Memory::start) else {
+            return;
+        };
+        // SAFETY: the packet is ours and not in flight; the rest as the caller guarantees.
+        unsafe {
             poke32(packet, offsets::MESSAGE_NAME, packet.add(offsets::PACKET) as u32);
             poke32(packet, offsets::MESSAGE_REPLY_PORT, self.port as u32);
             poke16(packet, offsets::MESSAGE_LENGTH, MESSAGE_LENGTH);
             poke32(packet, offsets::PACKET_LINK, packet as u32);
             poke32(packet, offsets::PACKET_PORT, self.port as u32);
-            let action = if step == Step::Seek { ACTION_SEEK } else { ACTION_READ };
             poke32(packet, offsets::PACKET_TYPE, action);
-            poke32(packet, offsets::PACKET_ARG1, peek32(handle, offsets::FILE_HANDLE_ARG1));
-            poke32(packet, offsets::PACKET_ARG2, second);
-            poke32(packet, offsets::PACKET_ARG3, third);
+            for (offset, argument) in
+                [offsets::PACKET_ARG1, offsets::PACKET_ARG2, offsets::PACKET_ARG3].into_iter().zip(arguments)
+            {
+                poke32(packet, offset, argument);
+            }
             self.step = step;
             exec::put_msg(handler, packet);
         }
@@ -171,8 +232,10 @@ enum Words {
     /// On their way, with the packet of this step.
     Seek,
     Read,
-    /// Arrived.
+    /// Arrived, still packed.
     Ready,
+    /// Unpacked, when the service ema opened the first time.
+    Open,
     /// They could not be read: the service ema does not open.
     Missing,
 }
@@ -217,8 +280,7 @@ impl Loader {
     /// Opens `HiraHira.dat` in the executable's folder and prepares the block, in the memory there
     /// is: Fast RAM if there is some, otherwise Chip RAM.
     pub fn open(dos: Dos) -> Result<Self, Problem> {
-        let file = dos.open_old(b"PROGDIR:HiraHira.dat\0");
-        let reader = Reader::new(dos, file).ok_or(Problem::Open)?;
+        let reader = Reader::open(dos, b"HiraHira.dat").ok_or(Problem::Open)?;
         let size = assets::SEASON_BYTES;
         let buffer = Memory::new((size + HEAD_BYTES) as usize, exec::MEMF_PUBLIC | exec::MEMF_CLEAR)
             .ok_or(Problem::Open)?;
@@ -236,27 +298,6 @@ impl Loader {
         })
     }
 
-    /// The loader's theme and all the game's sounds (ADR 0036): `HiraHira.snd`, next to the
-    /// executable, read whole before anything else and handed to Paula, which starts the theme
-    /// with seed `seed`. False if it is missing or does not play: the game is silent.
-    pub fn start_sounds(&self, seed: u32) -> bool {
-        const MOST: u32 = 16 * 1024;
-        let dos = self.reader.dos;
-        let file = dos.open_old(b"PROGDIR:HiraHira.snd\0");
-        if file == 0 {
-            return false;
-        }
-        // Only for the reading: Paula keeps its own copy, unpacked in Chip RAM.
-        let on = Memory::if_free(MOST as usize, exec::MEMF_PUBLIC).is_some_and(|buffer| {
-            // SAFETY: the file is open, without packets in flight, and the buffer holds MOST bytes.
-            let read = unsafe { dos.read(file, buffer.start(), MOST) };
-            read > 0 && read < MOST && crate::paula::start(&buffer.bytes()[..read as usize], seed)
-        });
-        // SAFETY: opened above, no longer used.
-        unsafe { dos.close(file) };
-        on
-    }
-
     /// Looks for the extras of the second disk ([`crate::extras`]), with `images` bytes of Chip
     /// RAM for their frames: after the first season of disk 1 has arrived.
     pub fn find_extras(&mut self, images: u32) -> Option<&mut Extras> {
@@ -264,44 +305,22 @@ impl Loader {
         self.extras.as_mut()
     }
 
-    /// Reads the file `name`, which ends with a zero, from its start into the whole of `buffer`, in one
-    /// go. False if it is missing or shorter.
-    pub fn read_file(&self, name: &[u8], buffer: &mut [u8]) -> bool {
-        let dos = self.reader.dos;
-        let file = dos.open_old(name);
-        if file == 0 {
-            return false;
-        }
-        // SAFETY: the file is open, without packets in flight, and the buffer is as long as said; then
-        // it is closed and no longer used.
-        unsafe {
-            let read = dos.read(file, buffer.as_mut_ptr(), buffer.len() as u32);
-            dos.close(file);
-            read == buffer.len() as u32
-        }
-    }
-
-    /// Reads `buffer.len()` bytes of `HiraHira.dat` from byte `offset` into `buffer`, from a second
-    /// handle of the file, waiting for them. False if they cannot be read. For the head of the
-    /// loader's file ([`crate::fubuki`]), before a season is on its way: the file's handler serves
-    /// one packet at a time, and a read here waits for the one in flight.
-    pub fn read_at(&self, offset: u32, buffer: &mut [u8]) -> bool {
-        self.read_pieces(&mut [(offset, buffer)])
-    }
-
-    /// Reads, as [`Loader::read_at`] does, each piece of `pieces`, from its byte of `HiraHira.dat`
-    /// into its buffer, all from the same second handle: for the sections of the loader
-    /// ([`crate::fubuki`]). False if one of them cannot be read.
-    pub fn read_pieces(&self, pieces: &mut [(u32, &mut [u8])]) -> bool {
+    /// Reads each piece of `pieces`, from its byte of `loader.hhl` into its buffer: the loader's
+    /// pictures ([`crate::fubuki`]), from the program, or from the disk through a second handle of the
+    /// file, waiting for them ([`pictures`]). False if one of them cannot be read.
+    pub fn read_pictures(&self, pieces: &mut [(u32, &mut [u8])]) -> bool {
         let dos = self.reader.dos;
         let Some(mut reader) = Reader::new(dos, dos.open_old(b"PROGDIR:HiraHira.dat\0")) else {
             return false;
         };
         pieces.iter_mut().all(|(offset, buffer)| {
+            let Some(offset) = pictures::on_disk(*offset) else {
+                return pictures::read(&mut [(*offset, &mut **buffer)]);
+            };
             let Ok(length) = u32::try_from(buffer.len()) else {
                 return false;
             };
-            reader.seek(*offset);
+            reader.seek(offset);
             if !matches!(reader.wait(), Some((Step::Seek, result)) if result != u32::MAX) {
                 return false;
             }
@@ -343,7 +362,7 @@ impl Loader {
         self.want_words(0);
         loop {
             match self.words {
-                Words::Later | Words::Ready | Words::Missing => break,
+                Words::Later | Words::Ready | Words::Open | Words::Missing => break,
                 Words::Wanted if self.reader.step() == Step::Idle => self.seek_words(),
                 _ => match self.reader.wait() {
                     Some(done) => self.next(done),
@@ -351,7 +370,15 @@ impl Loader {
                 },
             }
         }
-        let bytes = self.words_at.as_ref().filter(|_| self.words == Words::Ready)?.bytes();
+        if self.words == Words::Ready {
+            let packed = self.words_at.as_ref()?.bytes();
+            let (size, packed) = packed.split_first_chunk()?;
+            let mut words = Memory::if_free(u32::from_be_bytes(*size) as usize, exec::MEMF_PUBLIC)?;
+            unpack(packed, words.bytes_mut())?;
+            self.words_at = Some(words);
+            self.words = Words::Open;
+        }
+        let bytes = self.words_at.as_ref().filter(|_| self.words == Words::Open)?.bytes();
         // SAFETY: their memory, ours as long as the loader, all arrived; no packet writes there
         // again.
         Some(unsafe { core::slice::from_raw_parts(bytes.as_ptr(), bytes.len()) })
@@ -413,13 +440,21 @@ impl Loader {
     /// Starts reading season `season`, if it is not there already and nothing else is being read;
     /// first the words of the service ema, if they are wanted ([`Loader::want_words`]).
     pub fn start(&mut self, season: usize) {
-        if self.reader.step() != Step::Idle || self.season == Some(season) {
+        // While the file is being opened the season waits for it ([`Loader::next`]).
+        if !matches!(self.reader.step(), Step::Idle | Step::Open) || self.season == Some(season) {
             return;
         }
         self.season = Some(season);
         self.ahead = false;
         self.ready = false;
         self.arrived = 0;
+        if self.reader.step() == Step::Idle {
+            self.begin(season);
+        }
+    }
+
+    /// Moves to season `season`, or to the words if they are wanted first.
+    fn begin(&mut self, season: usize) {
         if self.words == Words::Wanted {
             self.seek_words();
         } else {
@@ -470,6 +505,13 @@ impl Loader {
             self.words_next(step, result);
             return;
         }
+        if step == Step::Open {
+            match self.season {
+                Some(season) if result != 0 => self.begin(season),
+                _ => self.season = None,
+            }
+            return;
+        }
         let season = self.season.unwrap_or(0);
         let total = assets::season_bytes(season);
         let piece = self.next_piece(total);
@@ -483,6 +525,10 @@ impl Loader {
                     self.seek_words();
                 } else if self.arrived == total {
                     self.ready = true;
+                    trace::mark(b"season-read", Some(total));
+                    if self.ahead {
+                        trace::flush();
+                    }
                 } else {
                     self.read_piece(self.next_piece(total));
                 }

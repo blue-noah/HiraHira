@@ -9,7 +9,8 @@
 //! of ink is nearest to its coverage, and a role of one colour draws where the ink draws
 //! ([`tone`]). Nothing is smaller than 14 px.
 //!
-//! **The file** `service.hhe`, all numbers big-endian:
+//! **The file** `service.hhe` is the size of the words, 32 bits, and their stream ([`pack`]); once
+//! unpacked, all numbers big-endian:
 //!
 //! | bytes | content |
 //! |-------|---------|
@@ -27,6 +28,7 @@ pub mod table;
 
 use self::table::{FADED, FIGURE_SIZES, FIGURES, INK, LABEL_SIZE, LABELS, MARKS, WARNING, WORD_SIZE, WORDS};
 use super::font::{self, Font, Style};
+use super::pack::pack;
 
 /// How a piece is written on the washi paper, with which of the tablet's colours.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -155,7 +157,16 @@ pub fn tone(role: Role, value: f32) -> Option<usize> {
     }
 }
 
-/// The file of `pieces`.
+/// The file of `pieces`: how long they are, and [`encode`] packed.
+#[must_use]
+pub fn file(pieces: &[Piece]) -> Vec<u8> {
+    let bytes = encode(pieces);
+    let mut file = u32::try_from(bytes.len()).unwrap_or(u32::MAX).to_be_bytes().to_vec();
+    file.extend(pack(&bytes));
+    file
+}
+
+/// The words of `pieces`, before they are packed.
 #[must_use]
 pub fn encode(pieces: &[Piece]) -> Vec<u8> {
     let mut file = b"HHSE".to_vec();
@@ -257,7 +268,7 @@ mod tests {
     #[test]
     fn the_file_in_the_build_is_the_one_drawn_here() {
         let built: &[u8] = include_bytes!("../../../../assets/build/amiga/service.hhe");
-        assert!(encode(&super::pieces()) == built, "make amiga-assets writes it again");
+        assert!(file(&super::pieces()) == built, "make amiga-assets writes it again");
     }
 
     #[test]

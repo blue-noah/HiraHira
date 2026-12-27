@@ -285,16 +285,20 @@
       "service": [["D"]]
     },
     "msx": {
-      "move": [["←", "→"]],
+      "move": [["←", "→"], ["A", "D"]],
       "rotate_clockwise": [["↑"], ["X"], ["Space"]],
       "rotate_counter_clockwise": [["Z"]],
       "soft_drop": [["↓"], ["S"]],
       "open_menu": [["Esc"]],
-      "choose_row": [["↑", "↓"]],
+      "pause": [["P"]],
+      "choose_row": [["↑", "↓"], ["W", "S"]],
+      "change_value": [["←", "→"], ["A", "D"]],
       "confirm": [["Enter"], ["Space"]],
       "back": [["Esc"]],
-      "yes": [["Y"]],
-      "no": [["N"]]
+      "yes": [["Y"], ["Q"]],
+      "no": [["N"]],
+      "quit": [["Q"]],
+      "sound": [["M"]]
     }
   },
   "statistics": {

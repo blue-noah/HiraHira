@@ -236,18 +236,19 @@ impl Game {
             touched = true;
             self.events.push(Event::PairRotated);
         }
-        match pair.shifted(0, -1, &self.board) {
-            Some(lower) => self.fall(pair, lower, commands.soft_drop),
-            None => self.rest(pair, touched, commands.soft_drop),
+        if pair.rests(&self.board) {
+            self.rest(pair, touched, commands.soft_drop);
+        } else {
+            self.fall(pair, commands.soft_drop);
         }
     }
 
-    fn fall(&mut self, pair: Pair, lower: Pair, soft_drop: bool) {
+    fn fall(&mut self, pair: Pair, soft_drop: bool) {
         self.lock_timer = 0;
         self.timer += 1;
         if self.timer >= self.fall_ticks_per_row(soft_drop) {
             self.timer = 0;
-            self.phase = Phase::Playing(lower);
+            self.phase = Phase::Playing(pair.shifted(0, -1, &self.board).unwrap_or(pair));
         } else {
             self.phase = Phase::Playing(pair);
         }

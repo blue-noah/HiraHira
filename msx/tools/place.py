@@ -4,7 +4,7 @@
     place.py <in.o> <out.o> [module...]
 
 The Z80 sees one bank of the ROM in page 2 at a time. The code that seldom runs, that of the `module`s
-of hirahira_msx, goes to the far bank: `far_call` (start.s) puts it in page 2 instead of the other
+of hirahira_msx, or of a function of theirs, `module.Type.function`, goes to the far bank: `far_call` (start.s) puts it in page 2 instead of the other
 code. While it is there it may call only what is always in sight, in page 1: so all that it reaches,
 the interrupt's routines and their constants go first in the object, and the rest of the code after.
 
@@ -57,7 +57,12 @@ def main():
     placed = [at for at in range(count) if sections[at][1] == PROGBITS and sections[at][2] & ALLOC]
 
     def of(module, at):
-        return f"12hirahira_msx{len(module)}{module}" in names[at] and sections[at][2] & EXEC
+        module, *function = module.split(".")
+        return (
+            f"12hirahira_msx{len(module)}{module}" in names[at]
+            and names[at].endswith("".join(f"{len(part)}{part}" for part in function))
+            and sections[at][2] & EXEC
+        )
 
     far = {at for at in placed for module in modules if of(module, at)}
     near = set()

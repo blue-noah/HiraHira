@@ -239,6 +239,23 @@ pub fn unpack(packed: &[u8], out: &mut [u8]) -> Option<usize> {
     }
 }
 
+/// Decodes `packed` into `out` like [`unpack`], calling `pulse` after every `slice` bytes or so: for
+/// what is unpacked while the loader moves.
+#[must_use]
+pub fn unpack_slices(packed: &[u8], out: &mut [u8], slice: usize, mut pulse: impl FnMut()) -> Option<usize> {
+    let mut decoder = Decoder::new(packed);
+    let (mut written, mut limit) = (0, 0);
+    loop {
+        limit = out.len().min(limit + slice.max(1));
+        match decoder.step(&mut out[..limit], &mut written) {
+            Step::End => return Some(written),
+            Step::Broken => return None,
+            Step::Full if limit == out.len() => return None,
+            Step::Full => pulse(),
+        }
+    }
+}
+
 /// The format's longest distance: how much of the output must stay behind the sequence.
 const WINDOW: usize = 65_536;
 
