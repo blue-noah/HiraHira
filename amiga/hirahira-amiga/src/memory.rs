@@ -21,13 +21,17 @@ impl Memory {
     /// `size` bytes of the kind `flags`: none if they are not there.
     pub fn new(size: usize, flags: u32) -> Option<Self> {
         let size = u32::try_from(size).ok()?;
-        NonNull::new(exec::alloc_mem(size, flags)).map(|start| Self { start, size })
+        let memory = NonNull::new(exec::alloc_mem(size, flags)).map(|start| Self { start, size });
+        crate::trace::low();
+        memory
     }
 
     /// The same for what may not fit ([`exec::alloc_if_free`]).
     pub fn if_free(size: usize, flags: u32) -> Option<Self> {
         let size = u32::try_from(size).ok()?;
-        NonNull::new(exec::alloc_if_free(size, flags)).map(|start| Self { start, size })
+        let memory = NonNull::new(exec::alloc_if_free(size, flags)).map(|start| Self { start, size });
+        crate::trace::low();
+        memory
     }
 
     /// Where it starts.
