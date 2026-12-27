@@ -27,7 +27,10 @@ async function game() {
   const page = await (await browser.newContext({ viewport: { width: 640, height: 480 } })).newPage();
   const lines = [];
   page.on('console', message => message.text().startsWith('HH ') && lines.push(message.text()));
-  page.on('pageerror', error => failures.push(error.message));
+  // What the game says when something is wrong: a refused painting does not stop it, a panic does.
+  page.on('console', message => message.type() === 'error' && console.error(`the page says: ${message.text()}`));
+  let stopped = null;
+  page.on('pageerror', error => { stopped = error.message; });
   // The first line after `from` that has `words`.
   const said = async (words, from) => {
     for (let wait = 0; wait < (from ? 60 : 400); wait += 1) {
@@ -39,6 +42,7 @@ async function game() {
   };
   // Presses the key, long enough for a slow frame, and expects the telemetry to say `words`.
   const press = async (key, words, name) => {
+    if (stopped) throw new Error(`the game stopped: ${stopped}`);
     const from = lines.length;
     await page.keyboard.down(code(key));
     const line = words && await said(words, from);

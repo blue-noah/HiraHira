@@ -504,6 +504,10 @@ mod web {
     /// In the browser the event loop goes on after returning: errors reach the console.
     #[allow(clippy::unnecessary_wraps, reason = "same signature as the macOS version")]
     pub(crate) fn run(event_loop: EventLoop<Ready>, app: App) -> Result<(), Box<dyn std::error::Error>> {
+        // Without this a program that stops says only "unreachable" in the browser.
+        std::panic::set_hook(Box::new(|panic| {
+            console_error(&JsValue::from_str(&format!("HiraHira: {panic}")));
+        }));
         event_loop.spawn_app(app);
         Ok(())
     }

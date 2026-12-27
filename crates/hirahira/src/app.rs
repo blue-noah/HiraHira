@@ -753,6 +753,7 @@ impl ApplicationHandler<Ready> for App {
     fn user_event(&mut self, event_loop: &ActiveEventLoop, ready: Ready) {
         match ready {
             Ready::Renderer(Ok(mut renderer)) => {
+                renderer.report_errors(platform::report);
                 if let Some(window) = &self.window {
                     let size = window.inner_size();
                     renderer.resize(size.width, size.height);

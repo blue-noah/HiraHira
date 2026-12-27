@@ -3,6 +3,7 @@
 use core::fmt;
 use core::sync::atomic::{AtomicU64, Ordering};
 use core::time::Duration;
+use std::sync::Arc;
 
 use hirahira_game::{PondView, Scene};
 use hirahira_garden::Season;
@@ -185,6 +186,19 @@ impl Renderer {
         surface.configure(&device, &config);
         let painter = Painter::new(device, queue, config.format, crate::rig::catalogue);
         Ok(Self { surface, config, painter, adapter: adapter.get_info() })
+    }
+
+    /// Has `report` tell the errors of the GPU from here on, instead of ending the program as wgpu
+    /// does by itself: a painting that a driver refuses is no reason to stop a game. Only the first
+    /// ones are told, because an error in a frame comes back at every frame.
+    pub fn report_errors(&self, report: fn(&dyn std::error::Error)) {
+        const TOLD: u64 = 8;
+        let errors = AtomicU64::new(0);
+        self.painter.device.on_uncaptured_error(Arc::new(move |error: wgpu::Error| {
+            if errors.fetch_add(1, Ordering::Relaxed) < TOLD {
+                report(&error);
+            }
+        }));
     }
 
     /// The GPU's name and PCI vendor, as the driver gives them; the vendor is 0 when the driver
