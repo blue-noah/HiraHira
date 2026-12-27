@@ -8,6 +8,7 @@
 #   make game-check-88  the same with the V9968 on a cartridge, at port 88h, beside a V9958
 #   make sound-check records the music of the four seasons with the OPLL and without it, and compares
 #                   its pitches and its tempo with the desktop's (tools/sound.py, with numpy)
+#   make timeline   prints when each phase of the start and of a game comes, and the frames skipped
 #   make core       builds build/hirahira-core.rom, in Rust (hirahira-msx): it looks for the V9968 and
 #                   plays the core's reference game
 #   make core-check starts it in openMSX: the fingerprint must be the Mac's, and on a V9958 the ROM
@@ -60,7 +61,7 @@ ROM := $(BUILD)/hirahira-poc.rom
 ASSETS := $(addprefix $(BUILD)/assets/,assets.h assets.rs data.bin expected.png quality.txt)
 
 PYTHON ?= python3
-.PHONY: game game-check game-check-88 sound-check play core core-check poc run check clean
+.PHONY: game game-check game-check-88 sound-check timeline play core core-check poc run check clean
 
 # The Rust compiler for the Z80, with its archiver, converter and runtime (tools/rust-z80.sh).
 RUST_Z80 ?= $(HOME)/.cache/hirahira/rust-z80
@@ -121,14 +122,18 @@ play: game
 
 # The reference game's score, pairs, seasons and field on the Mac (amiga/rust-core).
 REFERENCE := score 1840, pairs 455, seasons 20, field 000000000000000000000000000000000000000000000000004000002000304000203130
+# The same with the rules people play by (hirahira_core, the test of the endless game).
+GARDEN := score 6440, pairs 435, seasons 1, field 000000000000000000000000000000000000000000000000000000040000030000242377
 game-check: game
 	@mkdir -p $(BUILD)/shots && rm -f $(BUILD)/game-*.txt $(BUILD)/shots/game-*.png
 	@$(SILENT) GAME=reference $(OPENMSX) -machine $(MACHINE) -carta $(GAME).rom -romtype ASCII16 -script tools/game.tcl & \
+	$(SILENT) GAME=garden $(OPENMSX) -machine $(MACHINE) -carta $(GAME).rom -romtype ASCII16 -script tools/game.tcl & \
 	$(SILENT) GAME=keys $(OPENMSX) -machine $(MACHINE) -carta $(GAME).rom -romtype ASCII16 -script tools/game.tcl & \
 	$(SILENT) GAME=menu $(OPENMSX) -machine $(MACHINE) -carta $(GAME).rom -romtype ASCII16 -script tools/game.tcl & wait
-	@cat $(BUILD)/game-reference.txt $(BUILD)/game-keys.txt $(BUILD)/game-menu.txt
+	@cat $(BUILD)/game-reference.txt $(BUILD)/game-garden.txt $(BUILD)/game-keys.txt $(BUILD)/game-menu.txt
 	@grep -q "^$(REFERENCE)$$" $(BUILD)/game-reference.txt
-	@for run in reference keys; do for line in "cells wrong on the screen: 0; VRAM accesses too fast: 0" \
+	@grep -q "^$(GARDEN)$$" $(BUILD)/game-garden.txt
+	@for run in reference garden keys; do for line in "cells wrong on the screen: 0; VRAM accesses too fast: 0" \
 		"sprites changed inside the picture: 0" "lists of sprites without their end: 0"; do grep -qx "$$line" $(BUILD)/game-$$run.txt || \
 		{ echo "game-$$run.txt has not: $$line" >&2; exit 1; }; done; done
 	@grep -q "^menu on .*: 0 steps wrong; VRAM accesses too fast: 0$$" $(BUILD)/game-menu.txt
@@ -148,6 +153,9 @@ sound-check: game
 	@cat $(BUILD)/sound-opll.txt $(BUILD)/sound-psg.txt
 	@$(PYTHON) tools/sound.py $(BUILD)/sound-opll $(BUILD)/assets/score.txt opll
 	@$(PYTHON) tools/sound.py $(BUILD)/sound-psg $(BUILD)/assets/score.txt psg
+
+timeline: game
+	@$(SILENT) $(OPENMSX) -machine $(MACHINE) -carta $(GAME).rom -romtype ASCII16 -script tools/timeline.tcl
 
 core:
 	$(call RUST_ROM,core,--features core-check,start,0xC000)

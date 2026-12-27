@@ -54,7 +54,11 @@ debug set_bp [symbol _mark] {} {
             set ::state playing
             if {$::person} { after time 60 finish }
         }
-        2 { debug write_block memory [symbol _GAME_SEED] [binary format i 2026] }
+        2 {
+            debug write_block memory [symbol _GAME_SEED] [binary format i 2026]
+            # With the core's default rules a full field ends the season: nobody plays for a garden here.
+            debug write memory [symbol _GAME_RULES] 1
+        }
         5 { set ::sounds 0 }
         7 { set ::from [machine_info time] }
         8 {
@@ -83,8 +87,8 @@ debug set_bp [symbol _rom_read] {} {
     # The sounds may go on in the next bank, from the start of page 2.
     set offset [expr {([reg HL] - $::sounds_at) % 0x4000}]
     # The living colours are read in the same way, after them.
-    if {[peek [symbol rom_bank]] == $::sounds_bank && $offset < 4 * 1536 && $offset % 1536 == 0} {
-        set season [expr {$offset / 1536}]
+    if {[peek [symbol rom_bank]] == $::sounds_bank && $offset < 4 * $::season_bytes && $offset % $::season_bytes == 0} {
+        set season [expr {$offset / $::season_bytes}]
         if {![info exists ::started]} {
             set ::started [machine_info time]
             record start -audioonly [pwd]/build/sound-$::run.wav
@@ -95,8 +99,10 @@ debug set_bp [symbol _rom_read] {} {
     }
 }
 set channel [open build/assets/assets.rs]
-regexp {SOUNDS: Part = Part \{ bank: (\d+), address: (\d+)} [read $channel] -> ::sounds_bank address
+set assets [read $channel]
 close $channel
+regexp {SOUNDS: Part = Part \{ bank: (\d+), address: (\d+)} $assets -> ::sounds_bank address
+regexp {SEASON_SOUNDS: u16 = (\d+)} $assets -> ::season_bytes
 set ::sounds_at $address
 
 # The OPLL needs 12 T-states after an address and 84 after a value.

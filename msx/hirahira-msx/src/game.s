@@ -7,7 +7,8 @@
 
 	.module game
 	.globl	_VDP_PORT		; the V9968's first port (vdp.rs)
-	.globl	_HIDDEN_TABLE		; where the next sprites go (vdp.rs)
+	.globl	_HIDDEN_TABLE
+	.globl	_SPRITES_AT		; where the next sprites go (vdp.rs)
 	.globl	code_bank
 	.area	_BSS
 rom_bank::
@@ -86,7 +87,8 @@ _command::
 	ei
 	ret
 
-; void sprites_out(const uint8_t *attributes, uint16_t length): to the hidden table, 0xFA00 or 0xFE00.
+; void sprites_out(const uint8_t *attributes, uint16_t length): to the hidden table, 0xFA00 or 0xFE00, from
+; its byte SPRITES_AT.
 _sprites_out::
 	ld	b, e			; first the bytes over a multiple of 256
 	dec	de
@@ -99,7 +101,7 @@ _sprites_out::
 	out	(c), a
 	ld	a, #0x80 + 14
 	out	(c), a
-	xor	a
+	ld	a, (_SPRITES_AT)
 	out	(c), a
 	ld	a, (_HIDDEN_TABLE)
 	out	(c), a
