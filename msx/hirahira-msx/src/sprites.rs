@@ -12,6 +12,9 @@
 //! are sent again only when they change. Every frame only adds to the petals their
 //! speeds, and what changes slowly, their speeds, their turn and their end, is looked at every
 //! [`BEAT`] frames, each petal at a frame of its own.
+//!
+//! **What crosses the air**, petals, specks, leaves or snow by season, comes before all of them. Its flights
+//! are in the ROM, sprites ready for the table, and go there without passing here ([`Sprites::drift`]).
 
 use hirahira_core::{COLUMNS, Game, Orientation, Pair, Phase, Progress, VISIBLE_ROWS};
 
@@ -22,10 +25,17 @@ use crate::vdp::{self, END};
 
 /// The sprites of the V9968, without the petals' and the fixed ones.
 /// One less, for the end of the list.
-const MAX: usize = 63 - PETALS - FIXED;
+const MAX: usize = 63 - PETALS - FIXED - AIR;
 /// The petals in flight at most. With the six of a row of blossoms they are fewer than the 16
 /// sprites of a line.
 const PETALS: usize = 12;
+
+/// Those that cross the air, and the frames between two steps of theirs, about a pixel each: a power of two.
+const AIR: usize = assets::FLYING as usize;
+const DRIFT: u8 = 4;
+/// The bytes of a step, in a bank of them.
+const AIR_STEP: u16 = (AIR * 8) as u16;
+const _: () = assert!(assets::AIR.address == 0x8000 && assets::AIR_STEPS * AIR_STEP == 0x4000);
 
 /// The plants of the garden, one a column, and after them the rare blossom that opens: always in the list.
 const PLANTS: usize = COLUMNS as usize;
@@ -72,6 +82,10 @@ const FALL: i16 = 80;
 const CARRIED: i16 = 384;
 /// The petals sway to the sides: what it adds to their speed, look after look.
 const SWAY: [i16; 8] = [70, 70, -70, -70, -70, -70, 70, 70];
+/// The left of the tablet with the score, less a petal, its width with one, and its end.
+const TABLET_X: u8 = (assets::EMA_X - PETAL as u16) as u8;
+const TABLET_WIDTH: u8 = assets::EMA_WIDTH as u8 + PETAL;
+const TABLET_END: u8 = assets::EMA_Y as u8 + 96;
 /// The side of a petal, and of a small one.
 const PETAL: u8 = 8;
 const SMALL_PETAL: u8 = 5;
@@ -137,6 +151,8 @@ struct Bloom {
 /// The blossoms of the field that are sprites and the petals; the sprites of the frame.
 #[repr(C)]
 pub struct Sprites {
+    /// Hidden: the table has here what crosses the air.
+    air_list: [Sprite; AIR],
     /// The frame's: the plants and the rare blossom that opens.
     fixed_list: [Sprite; FIXED],
     /// Then the petals.
@@ -145,9 +161,18 @@ pub struct Sprites {
     /// group.
     list: [Sprite; MAX + 1],
     count: usize,
-    /// In how many of the V9968's two tables the fixed sprites, and the petals, are old.
+    /// In how many of the V9968's two tables the fixed sprites, and the petals, are old, and in how many
+    /// all is.
     old_fixed: u8,
     old_petals: u8,
+    old_all: u8,
+    /// The air's step in the ROM, the bank of the season's flights, the frames it has lasted, and the table that has had it first.
+    air: vdp::Part,
+    air_bank: u8,
+    air_frames: u8,
+    air_table: u8,
+    /// Whether the season's entrance has begun.
+    air_entered: bool,
     falls: [Fall; MAX],
     falling: usize,
     /// The pair, to look at it only when it changes: the column of its pivot and its orientation, its row,
@@ -251,6 +276,14 @@ fn beat(petal: &mut Petal, sprite: &mut Sprite) {
         sprite[1] = BELOW;
         return;
     }
+    // Before the tablet, whose numbers it would cover, it fades: at the next look it is gone.
+    if sprite[4].wrapping_add(8 * ((petal.speed_x >> 8) as u8).wrapping_add(1)) >= TABLET_X
+        && sprite[0] < TABLET_END
+        && sprite[4] < TABLET_X + TABLET_WIDTH
+    {
+        sprite[3] |= 2 << 6;
+        petal.left = BEAT;
+    }
     let beat = petal.phase.wrapping_add(petal.left / BEAT);
     petal.speed_x += WIND + SWAY[usize::from(beat & 7)];
     if petal.speed_y < FALL {
@@ -268,12 +301,19 @@ fn beat(petal: &mut Petal, sprite: &mut Sprite) {
 impl Sprites {
     pub const fn new() -> Self {
         Self {
+            air_list: [[0, BELOW, 0, 0, 0, 0, 0, 0]; AIR],
             fixed_list: [[0, BELOW, 0, 0, 0, 0, 0, 0]; FIXED],
             petal_list: [[0, BELOW, 0, 0, 0, 0, 0, 0]; PETALS],
             list: [[END[0], END[1], 0, 0, 0, 0, 0, 0]; MAX + 1],
             count: 0,
             old_fixed: TABLES,
             old_petals: TABLES,
+            old_all: TABLES,
+            air: vdp::Part { length: AIR_STEP, ..assets::AIR },
+            air_bank: assets::AIR.bank,
+            air_frames: 0,
+            air_table: 0,
+            air_entered: false,
             falls: [Fall { rows: 0, column: 0, cell: 0, tile: 0 }; MAX],
             falling: 0,
             pair: None,
@@ -306,21 +346,28 @@ impl Sprites {
 
     /// Sends to the V9968 the frame's sprites that its hidden table does not have.
     pub fn show(&mut self) {
-        let mut after = FIXED + PETALS;
-        if self.old_fixed | self.old_petals != 0 {
-            after = if self.old_fixed > 0 { 0 } else { FIXED };
+        let mut after = AIR + FIXED + PETALS;
+        if self.old_fixed | self.old_petals | self.old_all != 0 {
+            after = if self.old_all > 0 {
+                0
+            } else if self.old_fixed > 0 {
+                AIR
+            } else {
+                AIR + FIXED
+            };
             // Otherwise the table is the same as the last time.
             if vdp::sprites_shown() {
                 self.old_fixed = self.old_fixed.saturating_sub(1);
                 self.old_petals = self.old_petals.saturating_sub(1);
+                self.old_all = self.old_all.saturating_sub(1);
             }
         }
-        // SAFETY: with `repr(C)` the fixed sprites, the petals' and the others are one after the other.
+        // SAFETY: with `repr(C)` the air's sprites, the fixed ones, the petals' and the others are one after the other.
         let list = unsafe {
-            let start = self.fixed_list.as_ptr().add(after);
+            let start = self.air_list.as_ptr().add(after);
             core::slice::from_raw_parts(
                 start.cast::<u8>(),
-                (FIXED + PETALS - after + self.count) * 8 + END.len(),
+                (AIR + FIXED + PETALS - after + self.count) * 8 + END.len(),
             )
         };
         vdp::sprites(list, after as u8);
@@ -330,11 +377,51 @@ impl Sprites {
     pub const fn forget_tables(&mut self) {
         self.old_fixed = TABLES;
         self.old_petals = TABLES;
+        self.old_all = TABLES;
+        self.air_frames = 0;
+    }
+
+    /// What crosses the air goes on by a step every [`DRIFT`] calls, one a frame that has time for it. A step
+    /// is in one piece in the ROM, and after the last one comes the first.
+    pub fn drift(&mut self) {
+        // The tables are about to be written from here, without the air.
+        if self.old_all != 0 {
+            return;
+        }
+        // The two tables take the step one after the other.
+        match self.air_frames {
+            0 => {
+                self.air.address += AIR_STEP;
+                if self.air.address == 0xC000 {
+                    self.air.address = 0x8000;
+                    // The first step of the entrance, if it has not begun, or of the flights.
+                    if core::mem::replace(&mut self.air_entered, true) {
+                        self.air.bank = self.air_bank;
+                    }
+                }
+                self.air_table = vdp::hidden_table();
+                self.air.load(0, u16::from_be_bytes([vdp::SPRITES[usize::from(self.air_table)], 0]));
+            }
+            1 => {
+                let table = vdp::hidden_table();
+                if table == self.air_table {
+                    return;
+                }
+                self.air.load(0, u16::from_be_bytes([vdp::SPRITES[usize::from(table)], 0]));
+            }
+            _ => {}
+        }
+        self.air_frames = (self.air_frames + 1) % DRIFT;
     }
 
     /// Nothing more moves, and from now on the sprites are those of season `season`.
     pub fn clear(&mut self, season: u8) {
         vdp::patterns(season);
+        // The season's entrance, in the banks after those of the flights.
+        self.air_bank = assets::AIR.bank + season;
+        self.air.bank = self.air_bank + assets::SEASONS as u8;
+        self.air.address = 0xC000 - AIR_STEP;
+        self.air_entered = false;
         for index in 0..PETALS {
             self.petals[index].left = 0;
             self.petal_list[index][1] = BELOW;

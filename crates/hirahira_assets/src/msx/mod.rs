@@ -30,6 +30,7 @@
 //!
 //! Everything is deterministic: the same input files give the same bytes.
 
+pub mod air;
 pub mod epal;
 pub mod living;
 pub mod measure;
@@ -368,7 +369,7 @@ fn to_paper(colours: &[Rgb5]) -> Vec<u8> {
 
 /// The data for the ROM: for each season its painting and its sheet, four banks; then the
 /// palettes, the menu's texts, the sounds and the living colours; then, from a new bank, the sprites' patterns, a bank a
-/// season, what shows while the game loads, and the texts of the lists.
+/// season, and twice as many for what crosses the air, what shows while the game loads, and the texts of the lists.
 #[must_use]
 pub fn banks(seasons: &[Assets]) -> Vec<u8> {
     let mut data = Vec::new();
@@ -388,6 +389,8 @@ pub fn banks(seasons: &[Assets]) -> Vec<u8> {
     for assets in seasons {
         data.extend_from_slice(&assets.sprites.sheet);
     }
+    data.extend((0..seasons.len()).flat_map(air::flights));
+    data.extend((0..seasons.len()).flat_map(air::entrance));
     let splash = splash::splash();
     data.extend(splash.picture);
     data.extend(to_paper(&splash.palette));
@@ -430,7 +433,8 @@ pub fn constants(seasons: &[Assets]) -> String {
     let sounds = first + assets.menu.sheet.len();
     let living = sounds + sounds::sounds().len();
     let sprites = (living + count * living::TAPE).div_ceil(BANK) * BANK;
-    let splash = sprites + count * BANK;
+    let air = sprites + count * BANK;
+    let splash = air + 2 * count * air::BYTES;
     let lists = splash + WIDTH * HEIGHT + fades + splash::PATH;
     for (name, offset, length) in [
         ("PAGES", 0, 256),
@@ -439,6 +443,7 @@ pub fn constants(seasons: &[Assets]) -> String {
         ("SOUNDS", sounds, sounds::sounds().len()),
         ("LIVING", living, living::TAPE),
         ("SPRITES", sprites, assets.sprites.sheet.len()),
+        ("AIR", air, air::BYTES),
         ("SPLASH", splash, WIDTH * HEIGHT),
         ("SPLASH_FADES", splash + WIDTH * HEIGHT, fades),
         ("SPLASH_PATH", splash + WIDTH * HEIGHT + fades, splash::PATH),
@@ -485,6 +490,8 @@ pub fn constants(seasons: &[Assets]) -> String {
         ("FROST_TILE", sprites::FROST_TILE),
         ("BENT_FRAME", sprites::BENT),
         ("FROST_PETAL", sprites::FROST_PETAL),
+        ("FLYING", air::FLYING),
+        ("AIR_STEPS", air::STEPS),
         ("SQUARE_TILE", sprites::SQUARE_TILE),
         ("FIRST_BLOOM", sprites::FIRST_BLOOM),
         ("FIRST_PETAL", sprites::FIRST_PETAL),

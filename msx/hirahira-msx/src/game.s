@@ -26,9 +26,18 @@ _rom_source::
 	ld	(rom_port), a
 	ret
 
+; Writes B bytes, or 256, from HL to port C: a multiple of 16. OTIR takes 23 T-states a byte, sixteen OUTI in a
+; row 19; the V9938 and the V9958 need 15.
+	.macro	out16	?again
+again:
+	.rept	16
+	outi
+	.endm
+	jp	nz, again
+	.endm
+
 ; void rom_out(uint16_t address, uint16_t length): from the ROM's bank to the port. The address is
-; a multiple of 256, so a bank ends at the end of a block. OTIR writes a byte every 23 T-states:
-; the V9938 and the V9958 need 15.
+; a multiple of 256, so a bank ends at the end of a block, or all is in one bank.
 _rom_out::
 	ld	a, (rom_bank)
 	ld	(0x7000), a
@@ -38,7 +47,7 @@ _rom_out::
 	or	a
 	jr	z, 2$
 	ld	b, #0
-	otir
+	out16
 	dec	d
 	ld	a, h
 	cp	#0xC0
@@ -90,9 +99,6 @@ _command::
 ; void sprites_out(const uint8_t *attributes, uint16_t length): to the hidden table, 0xFA00 or 0xFE00, from
 ; its byte SPRITES_AT.
 _sprites_out::
-	ld	b, e			; first the bytes over a multiple of 256
-	dec	de
-	inc	d
 	ld	a, (_VDP_PORT)
 	inc	a
 	ld	c, a			; the control port
@@ -106,10 +112,24 @@ _sprites_out::
 	ld	a, (_HIDDEN_TABLE)
 	out	(c), a
 	dec	c			; the VRAM's port
-1$:	otir
+	ld	a, e
+	and	a, #0x0F
+	jr	z, 1$
+	ld	b, a			; first the bytes over a multiple of 16
+	otir
+1$:	ld	a, e
+	and	a, #0xF0
+	jr	z, 2$
+	ld	b, a			; then those over a multiple of 256
+	out16
+2$:	ld	a, d
+	or	a
+	jr	z, 4$
+3$:	ld	b, #0
+	out16
 	dec	d
-	jr	nz, 1$
-	ei
+	jr	nz, 3$
+4$:	ei
 	ret
 
 ; uint8_t key_row(uint8_t row)

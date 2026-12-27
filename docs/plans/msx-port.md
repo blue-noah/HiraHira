@@ -648,7 +648,7 @@ About every twelve seconds a gust comes from the left, as on the desktop. It ben
 
 - **The bent blossoms** are six more stamps in the season's sheet, in the places that were free: the pair's frame that leans by 15°. Only the tops bend, two copies each: the whole field, with 72 cells, would keep the command engine busy for more than a second.
 - **The time.** Counted in ticks, at every frame, the gusts cost 0.55 ms a frame, and 1558 frames of 19,833 were late in the reference game. Now they are counted in the frames that have nothing else to do, and only then they draw: 11.23 ms a frame, from 10.94, and 1298 late, from 1093. Most of what is left is the flight of the petals.
-- **Left out:** the desktop's leaves, specks and snow that cross the air without a gust. Petals in flight are the dearest thing in a frame, and there would always be some. The water and the light were there already, in the palette (ADR 0037).
+- **Left out, until 12.11:** the desktop's leaves, specks and snow that cross the air without a gust. Petals in flight are the dearest thing in a frame, and there would always be some. The water and the light were there already, in the palette (ADR 0037).
 
 ### 12.7. The loader's theme
 
@@ -693,6 +693,25 @@ What is left, dearest first: `Groups::collect` when a group blooms, the squares 
 | the first picture and the menu, from power-on | 4,313 and 10,207 ms | 4,316 and 10,207 ms |
 
 **The saving,** in openMSX, which has the flash's times: 52 ms for a record, 655 ms when the other sector is erased first, once in 128 records. `make -C msx keep-check` turns the MSX on eight times: on an ASCII16, on an ASCII16-X, with a record cut short, with a full sector and another not quite erased, with nothing but junk. Not tried on a real cartridge.
+
+### 12.11. What crosses the air
+
+Cherry petals in spring, golden specks in summer, red and yellow leaves in autumn, snow in winter: up to eight at a time, all the time, over the whole picture.
+
+- **The Z80 works out nothing.** `hirahira_assets::msx::air` makes the flights: 256 steps a season, each the eight sprites as the V9968's table wants them, 16 KB a season. The game copies a step from the ROM to the VRAM, 64 bytes, every fourth frame. After the last step comes the first, without a jump: 17 seconds.
+- **A season begins with an empty air.** Another 16 KB have the entrance: the same steps, with each flight hidden until it comes in from an edge.
+- **Behind the tablet.** The flights fade as they come near the score and the next pairs, and are hidden there: it is in the data, and costs nothing. A petal of a gust fades and ends before it.
+- **The drawings** are the season's petals and the pollen, already in the VRAM with their colours.
+- **Only in frames with nothing else to do**, neither drawing nor a move of the pair. First the step was taken in every frame, by way of the RAM: 670 frames of 19,871 were late, from 558. When only one of the two conditions was asked they were still about 700.
+- **The copies to the VRAM** (`rom_out`, `sprites_out`) now go by sixteen `OUTI` in a row, 19 T-states a byte, instead of `OTIR`, 23. It is worth 0.14 ms a frame, for 118 bytes.
+- **Looked at frame by frame**, 55,000 of them through the four seasons: no jump, nothing that comes at once in mid-air. The first try blinked at the start of every season, which no picture had shown. In the pause no sprite is left, in the menu only the marker.
+
+| The reference game, at 60 Hz | Before (12.10) | With both buttons (12.4) | With the air |
+|---|---|---|---|
+| a frame, mean | 10.73 ms | 10.75 ms | 10.79 ms |
+| late frames | 543 of 19,880 | 558 of 19,872 | 466 of 19,875 |
+
+The list has 36 sprites left for the blossoms that fall and the group in bloom, from 44. 224 KB stay free for data.
 
 ## 13. Risks
 
