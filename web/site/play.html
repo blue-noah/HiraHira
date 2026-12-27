@@ -100,13 +100,15 @@
       .hint {
         position: fixed; left: 50%; bottom: calc(env(safe-area-inset-bottom) + 1.2rem); transform: translateX(-50%);
         font: 15px/1.4 var(--sans); color: var(--color-text-on-night); background: color-mix(in oklch, var(--color-shade), transparent 65%);
-        padding: 0.4rem 0.9rem; border-radius: 999px; pointer-events: none; white-space: nowrap;
+        padding: 0.4rem 0.9rem; border-radius: 999px; pointer-events: none; white-space: nowrap; opacity: 0;
+        &.shown { opacity: 1; }
       }
       @media (prefers-reduced-motion: no-preference) {
         .hint, #home { transition: opacity 1s; }
       }
       /* On touch screens the keys are not needed: a guide to the gestures, small and faint. */
-      #gestures { display: none; gap: 0.9rem; font-size: 12px; opacity: 0.7; background: color-mix(in oklch, var(--color-shade), transparent 75%); }
+      #gestures { display: none; gap: 0.9rem; font-size: 12px; background: color-mix(in oklch, var(--color-shade), transparent 75%); }
+      #gestures.shown { opacity: 0.7; }
       #gestures span { display: inline-flex; align-items: center; gap: 0.3rem; }
       #gestures svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
       @media (hover: none) and (pointer: coarse) {
@@ -154,7 +156,7 @@
 </head>
 <body>
   <a id="home" href="/">← HiraHira</a>
-  <div id="hint" class="hint">Pond: ↑ ↓ choose · Enter confirm · Game: ← → move · ↑ rotate · Z rotate back · ↓ drop faster · Esc menu · P pause · M sound · Q quit</div>
+  <div id="hint" class="hint">← → move · ↑ rotate · Z rotate back · ↓ drop faster · Esc menu · P pause · M sound · Q quit</div>
   <div id="gestures" class="hint" aria-label="move: Drag sideways: one column for each cell your finger travels; rotate: Tap anywhere; rotate back: Tap with two fingers; drop faster: Drag down and hold; menu: Touch and hold still for a moment">
     <span><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 8h12M5 5 2 8l3 3M11 5l3 3-3 3"/></svg>move</span>
     <span><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="3"/></svg>rotate</span>
@@ -199,6 +201,13 @@
       }
     }
 
+    // The pond tells its own keys: the page tells the game's when it begins, for a while.
+    addEventListener("hirahira-begin", () => {
+      const hints = document.querySelectorAll(".hint");
+      hints.forEach(hint => hint.classList.add("shown"));
+      setTimeout(() => hints.forEach(hint => hint.classList.remove("shown")), 9000);
+    }, { once: true });
+
     // The GPU can go missing inside the game too: the wasm says so with the hirahira-halt event.
     addEventListener("hirahira-halt", event => unsupported(event.detail));
 
@@ -231,7 +240,6 @@
         await init();
         // The canvas created by the game receives the keys at once.
         document.querySelector("canvas")?.focus();
-        setTimeout(() => document.querySelectorAll(".hint").forEach(hint => hint.style.opacity = 0), 9000);
       } catch (error) {
         unsupported(error, "The garden could not open", "HiraHira could not load. Check your connection and reload the page.");
       }

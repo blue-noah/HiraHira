@@ -12,13 +12,15 @@
   .hint {
     position: fixed; left: 50%; bottom: calc(env(safe-area-inset-bottom) + 1.2rem); transform: translateX(-50%);
     font: 15px/1.4 var(--sans); color: var(--color-text-on-night); background: color-mix(in oklch, var(--color-shade), transparent 65%);
-    padding: 0.4rem 0.9rem; border-radius: 999px; pointer-events: none; white-space: nowrap;
+    padding: 0.4rem 0.9rem; border-radius: 999px; pointer-events: none; white-space: nowrap; opacity: 0;
+    &.shown { opacity: 1; }
   }
   @media (prefers-reduced-motion: no-preference) {
     .hint, #home { transition: opacity 1s; }
   }
   /* On touch screens the keys are not needed: a guide to the gestures, small and faint. */
-  #gestures { display: none; gap: 0.9rem; font-size: 12px; opacity: 0.7; background: color-mix(in oklch, var(--color-shade), transparent 75%); }
+  #gestures { display: none; gap: 0.9rem; font-size: 12px; background: color-mix(in oklch, var(--color-shade), transparent 75%); }
+  #gestures.shown { opacity: 0.7; }
   #gestures span { display: inline-flex; align-items: center; gap: 0.3rem; }
   #gestures svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
   @media (hover: none) and (pointer: coarse) {
