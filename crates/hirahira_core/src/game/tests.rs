@@ -504,3 +504,28 @@ fn a_group_is_pollinated_from_any_side() {
         assert_eq!(game.board, board(&left), "{field:?}");
     }
 }
+
+/// The joystick's two buttons together pause (`hirahira_controls::Together`): the second one undoes the turn
+/// of the first by itself, so the pause needs neither a delay nor the core.
+#[test]
+fn two_opposite_turns_one_just_after_the_other_leave_the_pair_as_it_was() {
+    let (one, other) = (Buttons::ROTATE_CLOCKWISE, Buttons::ROTATE_COUNTER_CLOCKWISE);
+    for first in [one, other] {
+        for ticks_between in 0..=8 {
+            let mut touched = Game::new(Rules::default(), 7).unwrap();
+            let mut untouched = touched.clone();
+            step(&mut touched, Buttons::NONE);
+            step(&mut untouched, Buttons::NONE);
+            for _ in 0..ticks_between {
+                step(&mut touched, first);
+                step(&mut untouched, Buttons::NONE);
+            }
+            if ticks_between > 0 {
+                assert_ne!(playing(&touched), playing(&untouched), "the first turns at once");
+            }
+            step(&mut touched, one.with(other));
+            step(&mut untouched, Buttons::NONE);
+            assert_eq!(playing(&touched), playing(&untouched), "{ticks_between} ticks after {first:?}");
+        }
+    }
+}

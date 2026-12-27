@@ -582,7 +582,7 @@ Chosen on 23 December 2026 over the washi paper, whose light tones were near tho
 
 - **Where.** On the veiled field, empty then, with a blossom sprite beside the chosen row; the ema keeps the title. The texts are EB Garamond stamps in a sheet of 256 × 38 bytes, in the rows of page 0 of the VRAM between the painting and the sprites' attributes, and in the ROM after the seasons.
 - **The menu:** Play, Scores, and the sound, on or off.
-- **The question.** Esc in a game asks "Leave the game?" and stops the game; the field is hidden. The blossom starts on "Yes", as on the desktop; Esc, or N, stays. Only the keyboard asks: both buttons of the joystick turn the pair.
+- **The question.** Esc in a game asks "Leave the game?" and stops the game; the field is hidden. The blossom starts on "Yes", as on the desktop; Esc, or N, stays. The joystick asks from the pause (12.4).
 - **The scores.** The ten best of the session, in RAM; a game without points is not kept. A game ends only when the player leaves it, since a season that is over starts another. Saving them to SRAM needs another mapper and is a later step.
 - **The keys.** Up and down, the space bar or Return, Esc; on the joystick in port 1 the first button chooses and the second goes back. An arrow held moves again after 24 frames, then every 10, and stops at the ends; the other keys count once, and a game starts when they are let go.
 
@@ -623,6 +623,16 @@ The keys are tables made at compile time from the keymap (`msx/hirahira-msx/src/
 - `make -C msx keys-check` presses each of them, and each contact of the joystick, in the ROM, and reads what it does. Its first run found that the key that asks whether to leave, still held, could answer the question at once.
 
 Four rows of the keyboard at every tick instead of two, and two more at every frame, cost 0.7 ms a frame when read in a loop. With each row's code apart they cost nothing that can be measured: 10.9 ms a frame, as before.
+
+**The joystick pauses too** (#175). Its two buttons turn the pair, one each way, so together they are free: pressed together they pause, and together again they resume, by the same rule as on the Amiga (`hirahira_controls::Together`).
+
+- The first button turns the pair at once, without a delay. The second one turns it back by itself, then the game pauses. If both go down in the same tick nothing turns. Against a wall the first turn may push the pair a column away, and that stays.
+- They are together within 8 ticks, 133 ms. Later the second button is an ordinary turn, and the first can stay held.
+- The game goes on only when both are up, so what resumes does not turn the pair.
+- In the pause the second button alone, held for 16 frames, asks "Leave the game?". The wait tells it from the start of both buttons. The card says all this under the key.
+- In the question the first button counts when it is let go, and only if the other has not gone down meanwhile: it is also the start of both, and must not lose a game.
+- With the joystick untouched the look costs one comparison a tick: 558 frames of 19,872 are late in the reference game, from 543. Before that shortcut they were 645.
+- `make -C msx keys-check` plays a game with the joystick alone, through the pause, the question, the menu, the settings and the scores.
 
 ### 12.5. The settings, today's garden and the tables
 

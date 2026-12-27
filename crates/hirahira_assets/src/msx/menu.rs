@@ -31,7 +31,7 @@ const PRESS: &str = "Press ";
 /// The word beside the pairs left, on the ema: the only one in the dark inks.
 const DARK: &str = "LEFT_TODAY";
 /// The sheet of the menu.
-const MENU: [Words; 11] = [
+const MENU: [Words; 13] = [
     ("PLAY", "Play", CHOICE_EM),
     ("TODAY", "Today", CHOICE_EM),
     ("SETTINGS", "Settings", CHOICE_EM),
@@ -40,7 +40,9 @@ const MENU: [Words; 11] = [
     ("NO", "No", CHOICE_EM),
     ("LEAVE", "Leave the game?", LINE_EM),
     ("PRESS", PRESS, CHOICE_EM),
+    ("OR_BUTTONS", "or both buttons", LINE_EM),
     ("TO_RESUME", "to resume", CHOICE_EM),
+    ("TO_LEAVE", "Button 2: leave", LINE_EM),
     ("PAUSED", "Paused", PAUSED_EM),
     (DARK, "Today", CHOICE_EM),
 ];
