@@ -7,7 +7,7 @@
 use core::mem::MaybeUninit;
 use core::ptr::addr_of_mut;
 
-use hirahira_core::{Event, Game, Rules};
+use hirahira_core::{Event, Game, Pace, Rules};
 
 use crate::menu::{self, Menu};
 use crate::screen::{Changes, Screen, assets};
@@ -28,6 +28,10 @@ const CATCH_UP: u8 = 4;
 /// The seed of the game, which openMSX's script changes before the game starts.
 #[unsafe(no_mangle)]
 pub static mut GAME_SEED: u32 = 0;
+/// Other than zero, the game has the rules of the reference game, [`Rules::default`]: only openMSX's
+/// script asks for them, before the game starts.
+#[unsafe(no_mangle)]
+pub static mut GAME_RULES: u8 = 0;
 /// The score, the pairs and the seasons, for openMSX's script.
 #[unsafe(no_mangle)]
 pub static mut GAME_STATE: [u32; 3] = [0; 3];
@@ -76,10 +80,14 @@ pub fn run() -> ! {
 /// Plays a game until the player leaves it, and gives its score. It has no other end: a season that
 /// is over starts another.
 fn play(screen: &mut Screen, menu: &mut Menu, fifty: bool) -> u32 {
-    let game = Game::new(Rules::default(), announce(menu.seed)).expect("the default rules are valid");
+    let seed = announce(menu.seed);
+    // SAFETY: only openMSX writes it, while `announce` waits for it.
+    let reference = unsafe { addr_of_mut!(GAME_RULES).read_volatile() } != 0;
+    let rules = if reference { Rules::default() } else { Rules::endless(4, Pace::Steady) };
+    let game = Game::new(rules, seed).expect("the rules are valid");
     // SAFETY: the only reference: the one of the game before went with its call.
     let game = unsafe { (*addr_of_mut!(GAME)).write(game) };
-    screen.start();
+    screen.start(game);
     // The menu's music goes on, unless the last game was left in another season.
     if sound::season() != 0 {
         sound::play_season(0);

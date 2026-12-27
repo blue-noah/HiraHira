@@ -15,7 +15,7 @@ unsafe extern "C" {
     fn rom_read(address: u16, to: *mut u8);
     /// Waits for the command engine and gives it the 15 bytes of R#32–R#46.
     fn command(registers: *const u8);
-    /// Writes `length` bytes to the sprites' hidden table, [`HIDDEN_TABLE`].
+    /// Writes `length` bytes to the sprites' hidden table, [`HIDDEN_TABLE`], from [`SPRITES_AT`].
     fn sprites_out(attributes: *const u8, length: u16);
 }
 
@@ -203,6 +203,9 @@ pub fn frames() -> u8 {
 /// static at zero, whatever is written here.
 #[unsafe(no_mangle)]
 pub static mut HIDDEN_TABLE: u8 = 0;
+/// The first byte of the hidden table that [`sprites`] writes.
+#[unsafe(no_mangle)]
+pub static mut SPRITES_AT: u8 = 0;
 /// R#6 for the patterns of the season's sprites.
 static mut PATTERNS: u8 = 0;
 /// Whether the hidden table is ready, to show from the next frame.
@@ -316,13 +319,15 @@ pub fn copy(from: (u16, u16), to: (u16, u16), size: (u16, u16), how: Copy) {
     unsafe { command(registers.as_ptr()) };
 }
 
-/// Shows `attributes`, 8 bytes a sprite, ended by [`END`], from the next frame.
-pub fn sprites(attributes: &[u8]) {
+/// Shows `attributes`, 8 bytes a sprite, ended by [`END`], from the next frame, after the first `after`
+/// sprites of the hidden table, which stay as they are.
+pub fn sprites(attributes: &[u8], after: u8) {
     let ready = core::ptr::addr_of_mut!(READY);
     // SAFETY: the slice's bytes; the tables have 512 each. While it is not ready the interrupt leaves
     // the hidden table alone.
     unsafe {
         ready.write_volatile(false);
+        SPRITES_AT = after * 8;
         sprites_out(attributes.as_ptr(), attributes.len() as u16);
         ready.write_volatile(true);
     }

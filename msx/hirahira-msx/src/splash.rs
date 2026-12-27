@@ -11,7 +11,7 @@ use crate::screen::assets;
 use crate::seasons::{STEP_FRAMES, Seasons};
 use crate::sprites::{BELOW, Petal, Sprite, chance, glide};
 use crate::vdp::{self, Copy, END, Part};
-use crate::{sound, wait_frames};
+use crate::{marks, note, sound, wait_frames};
 
 /// The first row of the picture's page, and its clean rows at the top.
 const PICTURE: u16 = 3 << 8;
@@ -78,8 +78,9 @@ pub extern "C" fn play(seasons: &mut Seasons) {
         show((text.x, text.y), (text.width, text.height));
     }
     splash.start();
-    vdp::sprites(&END);
+    vdp::sprites(&END, 0);
     vdp::show();
+    note(marks::PICTURE);
     sound::play_season(0);
 
     let mut rest = Rest { block: 0, season: 1 };
@@ -90,7 +91,7 @@ pub extern "C" fn play(seasons: &mut Seasons) {
             wait_frames(1);
         }
         let now = vdp::frames();
-        vdp::sprites(splash.list.as_flattened());
+        vdp::sprites(splash.list.as_flattened(), 0);
         // The ensō keeps the time, whatever a look at the storm takes.
         for _ in 0..now.wrapping_sub(seen) {
             if frame < FRAMES {
@@ -109,10 +110,11 @@ pub extern "C" fn play(seasons: &mut Seasons) {
         wait_frames(STEP_FRAMES);
         load_palette(step);
     }
-    vdp::sprites(&END);
+    vdp::sprites(&END, 0);
     while rest.load(seasons) {
         sound::frame();
     }
+    note(marks::OPENED);
 }
 
 /// The splash's palette, `step` steps into the paper.

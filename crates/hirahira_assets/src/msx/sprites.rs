@@ -11,6 +11,7 @@
 //! - the frames of the falling pair, [`FRAMES`] for each blossom from [`FIRST_FRAME`]: those of the
 //!   Amiga's sheet in [`FRAME_ROWS`];
 //! - the frosted bud in [`FROST_TILE`], and in [`SQUARE_TILE`] the square of where a blossom will land;
+//! - the rare blossom in [`RARE_TILE`], and in [`POLLEN_TILE`] its golden petal;
 //! - the blossoms that burst, 32 × 32 dots: a pattern is always 16 wide, so each is two of 16 × 32, the
 //!   left and the right one, from [`FIRST_BLOOM`].
 //!
@@ -20,13 +21,15 @@
 //! **The colours.** A dot's colour is palette entry `set × 16 + code`, the set chosen sprite by
 //! sprite; code 0 is transparent. Each blossom has a set of its own, 15 colours chosen with
 //! k-means in Oklab among its dots, and its petals take the [`PETAL_SHADES`] it uses most, from light
-//! above to deep below. The last set has the proof's petal, a gradient of as many pinks, and then
-//! the frosted bud in the entries left. The sets are the last ones, from [`FIRST_SET`]: the painting and the
+//! above to deep below. The last set has the four colours of the rare blossom's petals, and then the
+//! frosted bud in the entries left, whose whites are also the rare blossom's. In the proof's it has a
+//! petal instead, a gradient of as many pinks. The sets are the last ones, from [`FIRST_SET`]: the painting and the
 //! sprites share the 256 entries, and the painting keeps the first 144.
 
 use super::super::amiga::colour::{Lab, lab, mix, nearest, rgb_of};
 use super::super::amiga::quantize;
 use super::epal::{ROUNDS, Rgb5, five};
+use super::rare::SHADES;
 use super::scene::CELL;
 use super::sheet::{BLOSSOMS, COVERED, Cell, over};
 
@@ -58,10 +61,15 @@ pub const FIRST_FRAME: usize = FIRST_PETAL + BLOSSOMS * TURNS;
 pub const FROST_TILE: usize = FIRST_FRAME + BLOSSOMS * FRAMES;
 /// The tile of the square of where a blossom will land, in the set of the blossom.
 pub const SQUARE_TILE: usize = FROST_TILE + 1;
+/// The tile of the rare blossom, in the set of the frosted bud, and that of its petal, which does not turn.
+pub const RARE_TILE: usize = SQUARE_TILE + 1;
+pub const POLLEN_TILE: usize = RARE_TILE + 1;
+/// The code of the pollen: the rare blossom's third colour, the sun's.
+const POLLEN_CODE: u8 = 3;
 /// The first of the frost's petals, under the two before.
 pub const FROST_PETAL: usize = FROST_TILE + ROW_TILES;
 /// The left half of the first blossom that bursts; then its right half and the others, two rows tall.
-pub const FIRST_BLOOM: usize = FROST_TILE + 4;
+pub const FIRST_BLOOM: usize = POLLEN_TILE + 1;
 /// The side of a blossom that bursts, in dots.
 pub const BLOOM: usize = 2 * CELL;
 /// The code of the square: from the darkest of 15 to the lightest, a tone that shows on the light
@@ -85,6 +93,8 @@ pub struct Sprites {
     pub proof: Vec<u8>,
     /// The colours of the sets, entry 0 of each (transparent) included.
     pub palette: Vec<Rgb5>,
+    /// The same with the pinks of the proof's petal.
+    pub proof_palette: Vec<Rgb5>,
 }
 
 /// A cell in `count` colours at most: them, from the darkest, and for each dot 0 or 1 + its colour.
@@ -142,14 +152,14 @@ fn petal_codes(shape: &[bool], shades: &[u8]) -> Vec<u8> {
 }
 
 /// The sprites of the six blossoms `cells`, of their `frames`, those of [`FRAME_ROWS`] for each, of the
-/// same blossoms on [`BLOOM`] dots, `blooms`, and of the bud `frost`, their rims over `backing`, and of
+/// same blossoms on [`BLOOM`] dots, `blooms`, and of the frosted bud and the `rare` blossom, their rims over `backing`, and of
 /// the petals.
 #[must_use]
 pub fn sprites(
     cells: &[Cell],
     frames: &[Vec<Cell>],
     blooms: &[Cell],
-    frost: &Cell,
+    [frost, rare]: [&Cell; 2],
     backing: [u8; 3],
 ) -> Sprites {
     let mut sheet = vec![0; SHEET_LINE * CELL * TILE_ROWS];
@@ -190,8 +200,13 @@ pub fn sprites(
     }
     put(&mut sheet, FROST_TILE, &codes);
     petals(&mut sheet, FROST_PETAL, &shades(&codes));
-    palette.extend(entries(pinks.chain(set).map(|colour| five(rgb_of(colour)))));
-    Sprites { sheet, proof, palette }
+    let shared: Vec<Lab> = SHADES.map(lab).into_iter().chain(set.iter().copied()).collect();
+    put(&mut sheet, RARE_TILE, &frame_codes(rare, backing, &shared));
+    put(&mut sheet, POLLEN_TILE, &petal_codes(&small_petal(petal_turn(1)), &[POLLEN_CODE]));
+    let mut proof_palette = palette.clone();
+    proof_palette.extend(entries(pinks.chain(set).map(|colour| five(rgb_of(colour)))));
+    palette.extend(entries(shared.into_iter().map(|colour| five(rgb_of(colour)))));
+    Sprites { sheet, proof, palette, proof_palette }
 }
 
 /// A palette set: transparent black, the colours, black up to 16.
@@ -293,7 +308,7 @@ mod tests {
         // Red on the left half, blue on the right.
         let half = |at: usize| if at % BLOOM < CELL { [1.0, 0.0, 0.0, 1.0] } else { [0.0, 0.0, 1.0, 1.0] };
         let blooms = vec![(0..BLOOM * BLOOM).map(half).collect::<Cell>(); BLOSSOMS];
-        let sprites = sprites(&cells, &frames, &blooms, &cell(9), [200, 200, 200]);
+        let sprites = sprites(&cells, &frames, &blooms, [&cell(9), &cell(9)], [200, 200, 200]);
         assert_eq!(sprites.sheet.len(), 16 * 1024, "a bank a season");
         // The first frame of the pair is in the colours of its blossom, four dots wide.
         let tile = |tile: usize, x: usize, y: usize| {
@@ -331,7 +346,11 @@ mod tests {
             .collect();
         let (top, bottom) = (codes.iter().find(|&&c| c != 0), codes.iter().rev().find(|&&c| c != 0));
         assert!(top < bottom, "{top:?} {bottom:?}");
-        let pinks = &sprites.palette[BLOSSOMS * 16..];
+        let pinks = &sprites.proof_palette[BLOSSOMS * 16..];
+        let shared = &sprites.palette[BLOSSOMS * 16..];
+        assert_eq!(shared[1..=PETAL_SHADES], SHADES.map(five));
+        assert_eq!(shared[PETAL_SHADES + 1..], pinks[PETAL_SHADES + 1..]);
+        assert!(tile(RARE_TILE, 0, 0) != 0 && tile(POLLEN_TILE, 7, 7) == POLLEN_CODE);
         assert_eq!(pinks[1], five(PETAL_COLOURS[0]));
         assert_eq!(pinks[PETAL_SHADES], five(PETAL_COLOURS[1]));
         // The frosted bud, in the same set after the pinks.

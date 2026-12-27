@@ -76,7 +76,11 @@ fn the_msx_command_writes_the_data_banks_the_header_the_expected_screen_and_the_
     assert_ne!(fade[3..6], last[3..6]);
     let frost = data[WIDTH * (HEIGHT + 8) + 6 * 16 + 8];
     let digit = &data[WIDTH * (HEIGHT + 16)..][128..208];
-    assert!(frost != 0 && digit.iter().all(|&byte| byte < 3), "the frosted bud, the digits in ink");
+    let rare = data[WIDTH * (HEIGHT + 8) + 13 * 16 + 8];
+    assert!(
+        rare != 0 && frost != 0 && digit.iter().all(|&byte| byte < 3),
+        "the frosted bud, the digits in ink"
+    );
     let painting = &data[..WIDTH * HEIGHT];
     assert!(
         painting.iter().all(|&byte| byte != 0 && usize::from(byte) < PAINTING_COLOURS),
@@ -103,8 +107,8 @@ fn the_msx_command_writes_the_data_banks_the_header_the_expected_screen_and_the_
         "FADES: Part = Part { bank: 18, address: 32768, length: 768 };",
         "MENU: Part = Part { bank: 19, address: 40960, length: 9728 };",
         "PLAY: Text = Text { x: 0, y: 212, width: ",
-        "SOUNDS: Part = Part { bank: 20, address: 34304, length: 6144 };",
-        "LIVING: Part = Part { bank: 20, address: 40448, length: 6144 };",
+        "SOUNDS: Part = Part { bank: 20, address: 34304, length: 6400 };",
+        "LIVING: Part = Part { bank: 20, address: 40704, length: 6144 };",
         "SPRITES: Part = Part { bank: 22, address: 32768, length: 16384 };",
         "SPLASH: Part = Part { bank: 26, address: 32768, length: 54272 };",
         "FIRST_FRAME: u16 = 30;",
