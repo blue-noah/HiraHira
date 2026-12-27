@@ -179,6 +179,10 @@ impl Game {
     }
 
     fn spawn(&mut self) {
+        // A game with an end: after its last pair the field is swept as if it were full.
+        if self.rules.pairs != 0 && self.pieces >= self.rules.pairs {
+            return self.end_season();
+        }
         let kinds = self.queue[0];
         self.queue.rotate_left(1);
         let varieties = self.varieties();
@@ -189,9 +193,13 @@ impl Game {
             self.lock_resets = 0;
             self.events.push(Event::PairSpawned);
         } else {
-            self.enter(Phase::Sweeping);
-            self.events.push(Event::SeasonOver);
+            self.end_season();
         }
+    }
+
+    fn end_season(&mut self) {
+        self.enter(Phase::Sweeping);
+        self.events.push(Event::SeasonOver);
     }
 
     fn play(&mut self, mut pair: Pair, commands: Commands) {

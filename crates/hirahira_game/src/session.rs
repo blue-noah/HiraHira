@@ -10,7 +10,7 @@
 
 use core::time::Duration;
 
-use hirahira_core::{Buttons, Event, Game, Phase, Rules, RulesError};
+use hirahira_core::{Buttons, Event, Game, Phase, Progress, Rules, RulesError};
 use hirahira_garden::{Date, Season};
 
 use crate::high_scores::HighScores;
@@ -57,8 +57,6 @@ pub struct Session {
     ticks: u64,
     /// The seasons the game has reached, the first included.
     seasons: u32,
-    /// Today's garden: how many pairs it has.
-    pairs: Option<u32>,
     /// Today's garden has ended.
     over: bool,
 }
@@ -88,7 +86,6 @@ impl Session {
             best: 0,
             ticks: 0,
             seasons: 1,
-            pairs: None,
             over: false,
         })
     }
@@ -103,17 +100,17 @@ impl Session {
         let day = date.year.unsigned_abs() * 10_000 + u32::from(date.month) * 100 + u32::from(date.day);
         // Days next to each other must not give generators next to each other.
         let seed = day.wrapping_mul(0x9E37_79B1);
-        Self::new(Settings::default().rules(), seed, start)
-            .map(|session| Self { pairs: Some(TODAY_PAIRS), ..session })
+        Self::new(Rules { pairs: TODAY_PAIRS, ..Settings::default().rules() }, seed, start)
     }
 
     /// It is today's garden, not an endless game.
     #[must_use]
     pub const fn is_today(&self) -> bool {
-        self.pairs.is_some()
+        self.game.rules().pairs != 0
     }
 
-    /// Today's garden has ended, with its last pair or with a full field: nothing moves any more.
+    /// Today's garden has ended, with its last pair or with a full field, and the gust has carried it
+    /// away: nothing moves any more.
     #[must_use]
     pub const fn is_over(&self) -> bool {
         self.over
@@ -242,7 +239,7 @@ impl Session {
         let alpha = self.lag.as_secs_f32() / TICK.as_secs_f32();
         let scene = self.presenter.scene(&self.game, alpha, self.rest, sprites);
         let score = self.season_points();
-        let left = self.pairs.map(|pairs| pairs.saturating_sub(self.game.pieces()));
+        let left = self.is_today().then(|| self.game.rules().pairs.saturating_sub(self.game.pieces()));
         Scene { grey: self.grey, score, best: Some(self.best.max(score)), left, ..scene }
     }
 
@@ -269,11 +266,11 @@ impl Session {
                 _ => {}
             }
         }
-        // The last pair has landed, and what it moved is still.
-        let last = self.pairs.is_some_and(|pairs| self.game.pieces() >= pairs);
-        if self.is_today() && (self.finished.is_some() || last && self.game.phase() == Phase::Spawning) {
-            self.over = true;
-            self.finished = Some(self.season_points());
+        // Today's garden ends with its sweep: the last petals have flown, and no season follows.
+        if self.is_today() {
+            let Progress { elapsed, total } = self.game.progress();
+            self.over = self.game.phase() == Phase::Sweeping && elapsed + 1 >= total;
+            self.finished = self.over.then(|| self.season_points());
         }
     }
 }
@@ -583,10 +580,11 @@ mod tests {
     fn todays_garden_ends_with_its_last_pair_when_all_is_still() {
         // Given a garden of three pairs
         let mut session = Session::today(Date { year: 2026, month: 12, day: 27 }, spring()).expect("valid");
-        session.pairs = Some(3);
+        let rules = Rules { pairs: 3, ..*session.game().rules() };
+        session.game = Game::new(rules, 1).expect("valid");
         // Then it ends after the third, before a fourth comes in
         assert_eq!(play_today(&mut session, Buttons::SOFT_DROP), 3);
-        assert_eq!(session.game().phase(), Phase::Spawning);
+        assert_eq!(session.game().phase(), Phase::Sweeping, "the gust has carried it away");
         assert_eq!(session.scene().left, Some(0));
     }
 }
