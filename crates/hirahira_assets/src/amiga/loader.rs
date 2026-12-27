@@ -945,6 +945,14 @@ mod tests {
     }
 
     #[test]
+    fn a_file_cut_short_has_no_season_changes() {
+        for length in 0..8 + 12 * 6 + 4 {
+            assert_eq!(changes(&vec![0; length]), None, "{length} bytes");
+        }
+        assert_eq!(changes(&[0; 84]), Some(&[][..]), "whole, with nothing in it");
+    }
+
+    #[test]
     fn the_file_unpacks_into_its_sections() {
         let file = file(&glyphs()).unwrap();
         assert_eq!(&file[..8], b"HHLD\0\x01\0\x0a");

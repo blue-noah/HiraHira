@@ -50,6 +50,22 @@ fn what_is_not_the_program_is_refused() {
     for length in (6..whole.len() - 8).step_by(3) {
         assert!(reach(&whole[..length], "text.gate").is_err(), "cut at {length}");
     }
+    // Sections, none, and the file ends anywhere before saying which has the names.
+    let mut empty = whole.clone();
+    empty[48..50].fill(0);
+    for length in 6..=52 {
+        assert_eq!(reach(&empty[..length], "text.gate"), Err(Fault::NotRelocatable), "{length} bytes");
+    }
+    // One word at a time that leads out of the file, or to its end, where a name does not finish.
+    let mut faults = 0;
+    for at in (16..whole.len() - 4).step_by(2) {
+        for value in (whole.len() - 40..=whole.len()).chain([1 << 20]) {
+            let mut broken = [&whole[..], b"?"].concat();
+            broken[at..at + 4].copy_from_slice(&u32::try_from(value).unwrap().to_be_bytes());
+            faults += usize::from(reach(&broken, "text.gate") == Err(Fault::NotRelocatable));
+        }
+    }
+    assert!(faults > 1000, "{faults}");
     assert!(Fault::NotRelocatable.to_string().contains("ELF"));
     assert!(Fault::NoSymbol.to_string().contains("gate"));
 }

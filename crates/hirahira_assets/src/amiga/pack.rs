@@ -366,13 +366,18 @@ mod tests {
     fn a_stream_unpacked_in_slices_is_the_same_with_a_pause_between_them() {
         let data: Vec<u8> = (0..20_000_u32).map(|at| u8::try_from(at * at / 977 % 251).unwrap()).collect();
         let packed = pack(&data);
+        let slices = |packed: &[u8], out: &mut [u8], slice: usize| {
+            let mut pauses = 0;
+            (unpack::unpack_slices(packed, out, slice, || pauses += 1), pauses)
+        };
         for slice in [0, 700, 4096, 50_000] {
-            let (mut out, mut pauses) = (vec![0; data.len()], 0);
-            assert_eq!(unpack::unpack_slices(&packed, &mut out, slice, || pauses += 1), Some(data.len()));
+            let mut out = vec![0; data.len()];
+            let (written, pauses) = slices(&packed, &mut out, slice);
+            assert_eq!(written, Some(data.len()));
             assert!(out == data && (pauses > 0) == (slice < data.len()), "slices of {slice}: {pauses}");
         }
-        assert_eq!(unpack::unpack_slices(&packed, &mut [0; 100], 64, || {}), None, "no room");
-        assert_eq!(unpack::unpack_slices(&packed[..50], &mut vec![0; 20_000], 64, || {}), None, "cut short");
+        assert_eq!(slices(&packed, &mut [0; 100], 64).0, None, "no room");
+        assert_eq!(slices(&packed[..50], &mut vec![0; 20_000], 64).0, None, "cut short");
     }
 
     fn by_rows(packed: &[u8], row: usize, buffer: usize) -> Option<Vec<u8>> {

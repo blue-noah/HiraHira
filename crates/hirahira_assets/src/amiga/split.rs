@@ -67,8 +67,8 @@ impl<'a> Elf<'a> {
     }
 
     /// The header of section `index`: name, type, flags, address, offset, size, link, info.
-    fn header(&self, index: usize) -> Result<[u32; 8], Fault> {
-        let at = self.long(32)? as usize + 40 * index;
+    fn header(&self, table: usize, index: usize) -> Result<[u32; 8], Fault> {
+        let at = table + 40 * index;
         let mut fields = [0; 8];
         for (field, slot) in fields.iter_mut().enumerate() {
             *slot = self.long(at + 4 * field)?;
@@ -99,7 +99,8 @@ pub fn reach(elf: &[u8], gate: &str) -> Result<Vec<Section>, Fault> {
     if elf.0.get(..6) != Some(&b"\x7FELF\x01\x02"[..]) || elf.word(16)? != 1 {
         return Err(Fault::NotRelocatable);
     }
-    let headers = (0..elf.word(48)?).map(|index| elf.header(index)).collect::<Result<Vec<_>, _>>()?;
+    let table = elf.long(32)? as usize;
+    let headers = (0..elf.word(48)?).map(|index| elf.header(table, index)).collect::<Result<Vec<_>, _>>()?;
     let names = headers.get(elf.word(50)?).ok_or(Fault::NotRelocatable)?[4];
     let symbols = headers.iter().find(|header| header[1] == SYMBOLS).ok_or(Fault::NotRelocatable)?;
     let strings = headers.get(symbols[6] as usize).ok_or(Fault::NotRelocatable)?[4];
@@ -107,8 +108,8 @@ pub fn reach(elf: &[u8], gate: &str) -> Result<Vec<Section>, Fault> {
     let (mut homes, mut entry, mut door) = (Vec::new(), None, None);
     for symbol in 0..symbols[5] / 16 {
         let at = (symbols[4] + 16 * symbol) as usize;
-        let home = Some(elf.word(at + 14)?).filter(|&home| home > 0 && home < SPECIAL);
         let name = elf.name(strings, elf.long(at)?)?;
+        let home = Some(elf.word(at + 14)?).filter(|&home| home > 0 && home < SPECIAL);
         if name == "_start" {
             entry = home;
         } else if name == gate {
