@@ -53,6 +53,8 @@ pub struct Panel {
     card: Card,
     /// Scores shows the table of the day.
     of_day: bool,
+    /// That day: of the garden just ended, or the last with a score.
+    day: Option<Date>,
     /// The front planes under the card.
     under: Memory,
 }
@@ -60,10 +62,11 @@ pub struct Panel {
 impl Panel {
     /// Opens the panel of `petal`; none if there is no memory for what it covers.
     #[optimize(size)]
-    pub fn open(pond: &Pond, petal: Petal, save: &Save, of_day: bool) -> Option<Self> {
+    pub fn open(pond: &Pond, petal: Petal, save: &Save, ended: Option<Date>) -> Option<Self> {
         let under = Memory::if_free(WIDE * HIGH * PLANES, exec::MEMF_PUBLIC)?;
         let card = Card::new(today::clock(), save.garden.day);
-        let panel = Self { petal, line: 0, card, of_day, under };
+        let panel =
+            Self { petal, line: 0, card, of_day: ended.is_some(), day: ended.or(save.garden.day), under };
         pond.mark(false);
         panel.keep(pond, false);
         panel.draw(pond, save);
@@ -196,8 +199,9 @@ impl Panel {
             return;
         }
         if self.petal == Petal::Scores {
-            let table = if self.of_day { &save.garden.best } else { &save.best };
-            match save.garden.day.filter(|_| self.of_day) {
+            let day = self.day.filter(|_| self.of_day);
+            let table = if self.of_day { day.map_or([0; _], |day| save.garden.of(day)) } else { save.best };
+            match day {
                 // The day of the table, written beside its name.
                 Some(day) => {
                     write(pond, &word(word::TODAY), NAME, TITLE);

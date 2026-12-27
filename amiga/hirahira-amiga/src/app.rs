@@ -16,7 +16,7 @@ use hirahira_amiga_core::{
     BUTTONS_SEED, Fingerprint, REFERENCE_FINGERPRINT, SEED, TICKS, reference_buttons, seal,
 };
 use hirahira_core::{Buttons, Cell, Column, Event, Events, Game, Phase, Position, Row, Rules, VISIBLE_ROWS};
-use hirahira_garden::{Rgb, Season};
+use hirahira_garden::{Date, Rgb, Season};
 
 use crate::assets;
 use crate::blitter::{self, Blit, Buffers, Cookie, Image, Source, Spot, Square, Stalks, Surface};
@@ -45,7 +45,7 @@ use crate::planar;
 use crate::plants::Plants;
 use crate::pond::screen::Pond;
 use crate::question::{self, Card, Question};
-use crate::save::{Garden, Save, Seasons};
+use crate::save::{Save, Seasons};
 use crate::service::{self, Band, Machine, Pieces as ServicePieces, Tablet};
 use crate::sprites::{
     self as sprite, BANK, Bank, Chain, Content, Distances, IMAGE_BYTES, IMAGE_WORDS, Indexed, Origin,
@@ -1522,7 +1522,7 @@ pub unsafe extern "C" fn hirahira_game(start: *mut Start) -> i32 {
     let start = unsafe { &mut *start };
     let mut first = true;
     // Today's garden has just ended: the pond comes back with its table.
-    let mut of_day = false;
+    let mut of_day = None;
     loop {
         let before = start.kept;
         let (result, again) = round(start, first, &mut of_day);
@@ -1562,9 +1562,9 @@ fn title(start: &mut Start, file: &Memory, loader: &mut Loader) -> Option<Pond> 
 
 /// The pond and a game: the return code, and whether to go back to the pond. The `first` time the
 /// loader is on the screen and the theme plays; then both the sounds and the pond are read again.
-/// `of_day` tells whether today's garden has been played to its end.
+/// `of_day` is the day of today's garden, if it has been played to its end.
 #[optimize(size)]
-fn round(start: &mut Start, first: bool, of_day: &mut bool) -> (i32, bool) {
+fn round(start: &mut Start, first: bool, of_day: &mut Option<Date>) -> (i32, bool) {
     let host = start.host;
     let Host { dos, gfx, intuition, joystick, timer, .. } = host;
     let arguments = start.arguments;
@@ -1587,7 +1587,7 @@ fn round(start: &mut Start, first: bool, of_day: &mut bool) -> (i32, bool) {
         let stick = || {
             joystick.map_or_else(read_registers, |joystick| Joystick::from_port(joystick.read_joy_port(1)))
         };
-        let shown = core::mem::take(of_day);
+        let shown = of_day.take();
         let Some(chosen) = pond.choose(stick, || loader.poll(), timer, kept, shown) else {
             drop(pond);
             paula::stop();
@@ -1641,11 +1641,13 @@ fn round(start: &mut Start, first: bool, of_day: &mut bool) -> (i32, bool) {
                 }
             });
             let result = world.play(intuition, joystick, say);
-            *of_day = world.ended;
             let best = world.seasons.best;
             match play {
                 Play::Endless => kept.best = best,
-                Play::Today(day) => kept.garden = Garden { day: Some(day), best },
+                Play::Today(day) => {
+                    kept.garden.keep(day, best);
+                    *of_day = world.ended.then_some(day);
+                }
             }
             kept.sound = !paula::muted();
             result
@@ -2703,7 +2705,7 @@ impl World {
 
     /// The keys pressed since the previous loop: D for the debug layer, M for the sound, Q and the
     /// answers for the question, the rest for the controls. True if the game ends: yes to the
-    /// question.
+    /// question, or no memory to ask it.
     fn read_keys(&mut self, display: &mut Display) -> bool {
         // The card has gone from both buffers: what was under it is given back, with the system.
         if self.under.is_some() && !self.question.is_open() && self.canvas.question_stale == [false; 2] {
@@ -2719,8 +2721,8 @@ impl World {
             if code == paula::KEY {
                 paula::toggle();
                 trace::event(b"sound", b"on", u32::from(!paula::muted()));
-                if self.question.row().is_some() {
-                    self.show_question(display);
+                if self.question.row().is_some() && self.show_question(display) {
+                    return true;
                 }
                 continue;
             }
@@ -2735,11 +2737,17 @@ impl World {
             }
             match step {
                 question::Step::Pass => self.controls.key(code),
-                question::Step::Shown | question::Step::Resumed => self.show_question(display),
+                question::Step::Shown | question::Step::Resumed => {
+                    if self.show_question(display) {
+                        return true;
+                    }
+                }
                 question::Step::Sound => {
                     paula::toggle();
                     trace::event(b"sound", b"on", u32::from(!paula::muted()));
-                    self.show_question(display);
+                    if self.show_question(display) {
+                        return true;
+                    }
                 }
                 question::Step::Quit => return true,
                 question::Step::Ignored => {}
@@ -3731,17 +3739,19 @@ impl World {
     /// written, or the painting goes back in its place, in both buffers. The held keys are forgotten, so that the pair does
     /// not move by itself on the way back. What is under the card is kept in memory taken with the
     /// system when it is asked, as the service ema's ([`World::toggle_debug`]), and given back once
-    /// the card has gone ([`World::read_keys`]); without that memory the game does not stop.
+    /// the card has gone ([`World::read_keys`]). Without that memory the game does not stop, or, if the
+    /// menu or the question were asked for, it ends: true then, as nothing else would leave it.
     #[cold]
     #[inline(never)]
     #[optimize(size)]
-    fn show_question(&mut self, display: &mut Display) {
+    fn show_question(&mut self, display: &mut Display) -> bool {
         let shown = self.question.is_open();
         if shown && self.under.is_none() {
             self.release_bare(display);
             let Some(under) = Memory::new(UNDER_CARD, exec::MEMF_PUBLIC | exec::MEMF_CLEAR) else {
+                let leave = self.question.card() != Some(Card::Pause);
                 self.question.cancel();
-                return;
+                return leave;
             };
             // SAFETY: the buffer on screen is a BitMap with 6 planes; under the card both buffers
             // have the painting alone.
@@ -3756,6 +3766,7 @@ impl World {
             (if card == Card::Menu && silent { Card::Silent } else { card }, self.question.row())
         });
         canvas.question_stale = [true; 2];
+        false
     }
 
     /// D: the debug layer moves to the next mode, and the service ema opens on its page; when

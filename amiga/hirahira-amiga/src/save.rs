@@ -37,6 +37,14 @@ impl Garden {
     pub fn of(&self, day: Date) -> [u32; ROWS] {
         if self.day == Some(day) { self.best } else { [0; ROWS] }
     }
+
+    /// Day `day` has now table `best`. A garden without a score leaves the table of the day before:
+    /// without a clock, a date said wrong and left at once would cost the scores of the right one.
+    pub const fn keep(&mut self, day: Date, best: [u32; ROWS]) {
+        if best[0] > 0 {
+            *self = Self { day: Some(day), best };
+        }
+    }
 }
 
 /// The choices and the best seasons.
@@ -178,6 +186,17 @@ mod tests {
         let garden = Garden { day: Some(day), best: [9, 8, 7, 6, 5] };
         assert_eq!(garden.of(day), garden.best);
         assert_eq!(garden.of(Date { day: 4, ..day }), [0; ROWS]);
+    }
+
+    #[test]
+    fn a_garden_without_a_score_does_not_take_the_place_of_another_day() {
+        let day = Date { year: 2027, month: 2, day: 3 };
+        let kept = Garden { day: Some(day), best: [9, 8, 7, 6, 5] };
+        let mut garden = kept;
+        garden.keep(Date { day: 4, ..day }, [0; ROWS]);
+        assert_eq!(garden, kept);
+        garden.keep(Date { day: 4, ..day }, [1, 0, 0, 0, 0]);
+        assert_eq!((garden.of(Date { day: 4, ..day })[0], garden.of(day)[0]), (1, 0));
     }
 
     #[test]

@@ -14,6 +14,7 @@ import json
 import os
 import re
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
@@ -229,6 +230,38 @@ def play(script, command):
     return len(marks)
 
 
+def another_day(command, game):
+    """A garden of 3 February 2027 with its scores is kept, then a garden of the day after is left
+    without a score, on a machine without a clock: the scores must still be there."""
+    save = struct.pack(">5s3x5IH2B5I", b"HHSV\x02", *[0] * 5, 2027, 2, 3, 5000, 40, 0, 0, 0)
+    save = save[:5] + b"\x01\x02\x00" + save[8:]
+    print_ = 0x811C9DC5
+    for byte in save:
+        print_ = (print_ ^ byte) * 0x01000193 & 0xFFFFFFFF
+    save += struct.pack(">I", print_)
+    keys = ["Enter", "↓", "Enter", "→", "Enter", "Enter", "Enter"]
+    steps = [f"key-after {9 + at} {CODES[key]:#x} 120" for at, key in enumerate(keys)]
+    steps += [f"key-after {at} {CODES[key]:#x} 120" for at, key in ((26, "Q"), (27, "Y"), (36, "Q"))]
+    with tempfile.TemporaryDirectory() as folder:
+        for name in ("HiraHira", "HiraHira.gme", "HiraHira.dat"):
+            shutil.copy(os.path.join(os.path.dirname(game), name), folder)
+        kept, script = os.path.join(folder, "HiraHira.sav"), os.path.join(folder, "keys.txt")
+        with open(kept, "wb") as file:
+            file.write(save)
+        with open(script, "w", encoding="utf-8") as file:
+            file.write("\n".join(steps) + "\n")
+        command = [os.path.join(folder, "HiraHira") if part == game else part for part in command]
+        end = ["--screenshot-after", "42", os.path.join(folder, "end.png")]
+        run = subprocess.run([*command, "--script", script, *end], capture_output=True, text=True, check=False)
+        with open(kept, "rb") as file:
+            after = file.read()
+    seed = (2027 * 10000 + 204) * 0x9E3779B1 & 0xFFFFFFFF
+    if f"today seed={seed}" not in run.stdout + run.stderr or "program returned 0 " not in run.stdout + run.stderr:
+        sys.exit("keys.py: the garden of the other day was not played and left")
+    if after != save:
+        sys.exit("keys.py: a garden left without a score has cost the scores of another day")
+
+
 def without_seasons(command, game):
     """Play without HiraHira.dat: the game must end with an error, not wait for ever."""
     with tempfile.TemporaryDirectory() as folder:
@@ -256,7 +289,9 @@ def main():
         marks = play(script, command + options)
         print(f"keys.py: {len(script.lines)} presses, {marks} marks, all as the keymap says", flush=True)
     without_seasons(command, game)
-    print("keys.py: without HiraHira.dat it ends with an error")
+    print("keys.py: without HiraHira.dat it ends with an error", flush=True)
+    another_day(command, game)
+    print("keys.py: another day's garden, left without a score, keeps the table")
 
 
 if __name__ == "__main__":

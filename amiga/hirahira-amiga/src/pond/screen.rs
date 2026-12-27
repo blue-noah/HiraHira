@@ -14,7 +14,7 @@
 
 mod panel;
 
-use hirahira_garden::Rgb;
+use hirahira_garden::{Date, Rgb};
 
 use self::panel::{After, Panel};
 use super::{
@@ -479,7 +479,7 @@ impl Pond {
 
     /// The pond until a game is chosen in the panel of Play, or Quit: then none. The other two
     /// petals open their panels, which change `save`; `of_day` opens that of the scores at once, on
-    /// the table of the day, after today's garden. `stick` reads the joystick; `meanwhile` is
+    /// the table of that day, after its garden. `stick` reads the joystick; `meanwhile` is
     /// called every field until then; with the
     /// `timer` it says at the end how long the koi's chains took.
     #[optimize(size)]
@@ -489,17 +489,17 @@ impl Pond {
         mut meanwhile: impl FnMut(),
         timer: Option<Timer>,
         save: &mut Save,
-        of_day: bool,
+        of_day: Option<Date>,
     ) -> Option<Play> {
         let clock = || timer.map_or(0, |timer| timer.read_e_clock().0);
         let (mut light, mut leaving): (_, Option<Option<Play>>) = (0, None);
         let mut held = stick();
         let mut panel: Option<Panel> = None;
-        if of_day {
+        if of_day.is_some() {
             self.mark(false);
             self.chosen = Petal::Scores;
             self.mark(true);
-            panel = Panel::open(self, self.chosen, save, true);
+            panel = Panel::open(self, self.chosen, save, of_day);
         }
         let (mut most, mut late, mut before) = (0, 0_u32, None);
         loop {
@@ -598,7 +598,7 @@ impl Pond {
                 if self.chosen == Petal::Quit {
                     leaving = Some(None);
                 } else {
-                    panel = Panel::open(self, self.chosen, save, false);
+                    panel = Panel::open(self, self.chosen, save, None);
                     trace::event(b"panel", b"open", u32::from(panel.is_some()));
                     // Without the memory for the card there is still the game.
                     if panel.is_none() && self.chosen == Petal::Play {
