@@ -47,7 +47,7 @@ actions = ["choose_row"]
 joystick = "Up / down"
 
 [[controls]]
-action = "On the pond, the petal beside, or another value"
+action = "On the pond, the petal beside, or another value; on the scores, the table of today's garden"
 actions = ["change_value"]
 joystick = "Left / right"
 

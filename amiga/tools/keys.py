@@ -54,7 +54,8 @@ class Script:
         self.wait(after, *marks)
 
     def play(self):
-        """From the pond, with Play chosen, to a game."""
+        """From the pond, with Play chosen, to an endless game: the first line of its card."""
+        self.press(CODES["Enter"], "panel open=1", after=1)
         self.press(CODES["Enter"], "game", after=9)
 
     def back(self):
@@ -77,6 +78,7 @@ def pad():
     script.wait(9, "pond")
     script.push("down", "petal chosen=2")
     script.push("up", "petal chosen=0")
+    script.push("red", "panel open=1", after=1)
     script.push("red", "game", after=9)
     joystick(script, blue=True)
     script.press(CODES["Esc"], after=0)
@@ -154,6 +156,16 @@ def scenario(keys):
         script.play()
         script.press(leave, after=0)
         script.back()
+    # Today's garden on a machine without a clock: the day, the month and the year, one after the
+    # other. Nobody plays: the field fills, the gust carries it away and the pond comes back with the
+    # table of the day open.
+    script.press(CODES["Enter"], "panel open=1", after=1)
+    script.press(CODES["↓"], after=1)
+    for _ in range(3):
+        script.press(CODES["Enter"], after=1)
+    script.press(CODES["Enter"], "today seed=1", "game", after=9)
+    script.wait(50, "garden score=1", "pond")
+    script.press(codes["back"][0][0], "panel open=0", after=1)
     script.press(quit_key, "end", after=3)
     return script
 
@@ -169,10 +181,12 @@ def play(script, command):
         run = subprocess.run([*command, "--script", steps, *end], capture_output=True, text=True, check=False)
     output = run.stdout + run.stderr
     marks = re.findall(
-        r"HH \d+ ((?:pond|game|end)(?= |$)|(?:petal|panel|sound|buttons|service|question|pause) \w+=\d+)",
+        r"HH \d+ ((?:pond|game|end)(?= |$)|(?:petal|panel|sound|buttons|service|question|pause|today|garden) \w+=\d+)",
         output,
         re.MULTILINE,
     )
+    # The seed and the score are numbers of the day: only that they are there.
+    marks = [re.sub(r"(seed|score)=\d+", r"\1=1", mark) for mark in marks]
     if not marks:
         sys.exit(f"keys.py: the game left no mark:\n{output[-2000:]}")
     if marks != script.expected:

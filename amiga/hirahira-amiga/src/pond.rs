@@ -114,6 +114,11 @@ pub mod word {
     /// The first of the five paces.
     pub const PACES: usize = 17;
     pub const NONE: usize = 22;
+    pub const ENDLESS: usize = 23;
+    pub const TODAY: usize = 24;
+    pub const DAY: usize = 25;
+    pub const MONTH: usize = 26;
+    pub const YEAR: usize = 27;
 }
 
 /// A word of the panels: its size and its pixels, two bits each, every row from a byte.

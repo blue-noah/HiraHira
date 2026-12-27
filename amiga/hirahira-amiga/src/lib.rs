@@ -46,6 +46,7 @@ pub mod sound;
 pub mod sprites;
 pub mod stems;
 pub mod sway;
+pub mod today;
 pub mod trace;
 pub mod unpack;
 

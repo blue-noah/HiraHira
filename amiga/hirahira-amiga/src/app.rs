@@ -43,10 +43,9 @@ use crate::paula;
 use crate::petals::{self, Kind, Petals};
 use crate::planar;
 use crate::plants::Plants;
-use crate::pond::Petal;
 use crate::pond::screen::Pond;
 use crate::question::{self, Card, Question};
-use crate::save::{Save, Seasons};
+use crate::save::{Garden, Save, Seasons};
 use crate::service::{self, Band, Machine, Pieces as ServicePieces, Tablet};
 use crate::sprites::{
     self as sprite, BANK, Bank, Chain, Content, Distances, IMAGE_BYTES, IMAGE_WORDS, Indexed, Origin,
@@ -61,6 +60,7 @@ use crate::sys::intuition::Intuition;
 use crate::sys::lowlevel::LowLevel;
 use crate::sys::timer::Timer;
 use crate::sys::{Ptr, debug, exec, offsets, peek16, peek32};
+use crate::today::Play;
 use crate::trace;
 use crate::unpack::{unpack, unpack_rows};
 
@@ -1222,6 +1222,8 @@ struct World {
     plain: bool,
     /// The question before quitting: while it is asked the core does not tick.
     question: Question,
+    /// Today's garden has met its last gust.
+    ended: bool,
     /// The buttons of the loop before, for the timeline.
     held: Buttons,
     /// The debug layer, and the start of the previous loop, in EClock ticks.
@@ -1395,6 +1397,7 @@ unsafe fn place(memory: *mut World, pieces: Pieces) {
         addr_of_mut!((*memory).nasty).write(nasty);
         addr_of_mut!((*memory).plain).write(plain);
         addr_of_mut!((*memory).question).write(Question::default());
+        addr_of_mut!((*memory).ended).write(false);
         addr_of_mut!((*memory).held).write(Buttons::NONE);
         addr_of_mut!((*memory).debug).write(Overlay::NEW);
         addr_of_mut!((*memory).previous_begin).write(0);
@@ -1515,9 +1518,11 @@ pub unsafe extern "C" fn hirahira_game(start: *mut Start) -> i32 {
     // SAFETY: as the caller guarantees.
     let start = unsafe { &mut *start };
     let mut first = true;
+    // Today's garden has just ended: the pond comes back with its table.
+    let mut of_day = false;
     loop {
         let before = start.kept;
-        let (result, again) = round(start, first);
+        let (result, again) = round(start, first, &mut of_day);
         if start.kept != before && !start.arguments.demo {
             write_save(start.host.dos, &start.kept);
         }
@@ -1554,14 +1559,14 @@ fn title(start: &mut Start, file: &Memory, loader: &mut Loader) -> Option<Pond> 
 
 /// The pond and a game: the return code, and whether to go back to the pond. The `first` time the
 /// loader is on the screen and the theme plays; then both the sounds and the pond are read again.
+/// `of_day` tells whether today's garden has been played to its end.
 #[optimize(size)]
-fn round(start: &mut Start, first: bool) -> (i32, bool) {
+fn round(start: &mut Start, first: bool, of_day: &mut bool) -> (i32, bool) {
     let host = start.host;
     let Host { dos, gfx, intuition, joystick, timer, .. } = host;
     let arguments = start.arguments;
     let demo = arguments.demo;
     let say = &|text: &[u8]| host.say(text);
-    let seed = if demo { SEED } else { host.seed() };
     let season = Season::on(0, if demo { arguments.start() } else { today(dos) });
     start.painting = look::painting(season);
     let pictures = if first || start.again().is_some() { start.arrived(b"pond-read") } else { None };
@@ -1574,15 +1579,18 @@ fn round(start: &mut Start, first: bool) -> (i32, bool) {
     // The loader leaves only now that the pond is in front, or that there is none.
     start.fubuki = None;
     let kept = &mut start.kept;
+    let mut play = Play::Endless;
     if let Some(mut pond) = pond {
         let stick = || {
             joystick.map_or_else(read_registers, |joystick| Joystick::from_port(joystick.read_joy_port(1)))
         };
-        if pond.choose(stick, || loader.poll(), timer, kept) == Petal::Quit {
+        let shown = core::mem::take(of_day);
+        let Some(chosen) = pond.choose(stick, || loader.poll(), timer, kept, shown) else {
             drop(pond);
             paula::stop();
             return (RETURN_OK, false);
-        }
+        };
+        play = chosen;
         again = true;
     }
     let Some(memory) = Owned::<World>::room() else {
@@ -1594,7 +1602,12 @@ fn round(start: &mut Start, first: bool) -> (i32, bool) {
     let (glyph, chip) = chip_blocks();
     let cache = data_cache(None);
     // The demo plays the reference game, whose rules are the core's own.
-    let rules = if demo && !arguments.garden { Rules::default() } else { kept.rules() };
+    let rules = match play {
+        Play::Endless if demo && !arguments.garden => Rules::default(),
+        Play::Endless => kept.rules(),
+        Play::Today(_) => Rules::today(),
+    };
+    let seed = play.seed().unwrap_or_else(|| if demo { SEED } else { host.seed() });
     let result = match (Game::new(rules, seed), canvas, sheet, chip) {
         (Ok(game), Some(canvas), Some(sheet), (Some(planar), Some(glyphs))) => {
             let pieces = Pieces {
@@ -1617,9 +1630,20 @@ fn round(start: &mut Start, first: bool) -> (i32, bool) {
                 place(memory.at(0), pieces);
                 Owned::<World>::new(memory)
             };
-            world.seasons = Seasons::new(kept.best);
+            world.seasons = Seasons::new(match play {
+                Play::Endless => kept.best,
+                Play::Today(day) => {
+                    trace::event(b"today", b"seed", seed);
+                    kept.garden.of(day)
+                }
+            });
             let result = world.play(intuition, joystick, say);
-            kept.best = world.seasons.best;
+            *of_day = world.ended;
+            let best = world.seasons.best;
+            match play {
+                Play::Endless => kept.best = best,
+                Play::Today(day) => kept.garden = Garden { day: Some(day), best },
+            }
             kept.sound = !paula::muted();
             result
         }
@@ -2855,6 +2879,10 @@ impl World {
     /// A tick of the core. In the demo the buttons are those of the reference game, and after its
     /// 20 000 ticks it exits: 0 if the fingerprint is the Mac's, 10 if not.
     fn tick(&mut self, buttons: Buttons) -> Option<i32> {
+        // Today's garden ends when its last gust has carried it away.
+        if self.ended && self.game.phase() != Phase::Sweeping {
+            return Some(RETURN_OK);
+        }
         let buttons = match &mut self.demo {
             Some(demo) => reference_buttons(&mut demo.buttons),
             None => buttons,
@@ -2872,6 +2900,10 @@ impl World {
             season_changed |= event == Event::SeasonChanged;
             if event == Event::SeasonOver {
                 self.seasons.over(self.game.score());
+                self.ended = self.game.rules().pairs != 0;
+                if self.ended {
+                    trace::event(b"garden", b"score", self.game.score());
+                }
             }
             if event == Event::RareBorn {
                 trace::event(b"rare", b"born", 1);
