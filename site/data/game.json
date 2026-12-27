@@ -193,6 +193,10 @@
       "label": "Play"
     },
     {
+      "id": "today",
+      "label": "Today"
+    },
+    {
       "id": "settings",
       "label": "Settings"
     },

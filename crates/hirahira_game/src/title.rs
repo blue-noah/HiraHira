@@ -1,7 +1,7 @@
 //! The title screen, "the pond" (ADR 0028): the game opens on a koi pond seen from above. Under
 //! the surface three or four koi swim slowly; on the surface there are lily pads, a lotus bud and
 //! small sakura petals that drift, and now and then one falls onto the water. The choices are large
-//! floating petals: Play, Settings, Scores and Quit.
+//! floating petals: Play, Today, Settings, Scores and Quit.
 //!
 //! The chosen petal is brighter and sits in slow concentric ripple rings; a koi, the guide, swims
 //! to it and nudges it, so the petal bobs. When the choice changes the rings glide to the new
@@ -25,6 +25,9 @@ use crate::motion::{approach, between, ease_out, shortest_turn, smoothstep};
 pub enum Choice {
     /// The game starts: the petals sink and the water fades into the garden.
     Play,
+    /// Today's garden starts, in the same way: the same blossoms for everyone, once around
+    /// ([`crate::Session::today`], ADR 0040).
+    Today,
     /// The settings of the menu, in front of the pond.
     Settings,
     /// The tables of the high scores, in front of the pond (ADR 0027).
@@ -35,7 +38,7 @@ pub enum Choice {
 
 impl Choice {
     /// The choices, in order: the first is chosen at the start.
-    pub const ALL: [Self; 4] = [Self::Play, Self::Settings, Self::Scores, Self::Quit];
+    pub const ALL: [Self; 5] = [Self::Play, Self::Today, Self::Settings, Self::Scores, Self::Quit];
 
     /// The position of the choice in [`Choice::ALL`].
     #[must_use]
@@ -48,6 +51,7 @@ impl Choice {
     pub const fn label(self) -> &'static str {
         match self {
             Self::Play => "Play",
+            Self::Today => "Today",
             Self::Settings => "Settings",
             Self::Scores => "Scores",
             Self::Quit => "Quit",
@@ -181,7 +185,7 @@ pub struct Plan {
     /// petal falls on it.
     pub calm: Area,
     /// The slots of the petals of the menu, in the order of [`Choice::ALL`]. The layout has room
-    /// for a fourth petal: [`Plan::new`] gives it when asked for four.
+    /// for five petals, and closes up for three or four.
     pub slots: Vec<Slot>,
     /// Half the length of a petal of the menu.
     pub petal: f32,
@@ -203,7 +207,7 @@ impl Plan {
     /// The width of the hint, in its ems, as wide as the renderer writes it, or a little wider.
     pub const HINT_WIDTH: f32 = 17.3;
 
-    /// The layout of the pond in `stage` with `count` petals in the menu, at most four.
+    /// The layout of the pond in `stage` with `count` petals in the menu, at most five.
     #[must_use]
     pub fn new(stage: Stage, count: usize) -> Self {
         let (half_width, half_height) = (stage.half_width(), stage.half_height());
@@ -322,9 +326,10 @@ struct Design {
     subtitle: Words,
     hint: Words,
     calm: Area,
-    /// The slots of three petals, and of four.
+    /// The slots of three petals, of four and of five.
     three: [Slot; 3],
     four: [Slot; 4],
+    five: [Slot; 5],
     pads: [Pad; 4],
     /// The pad the lotus rests on.
     bed: usize,
@@ -344,12 +349,16 @@ impl Design {
     }
 
     fn slots(&self, count: usize) -> Vec<Slot> {
-        if count >= 4 { self.four.to_vec() } else { self.three[..count].to_vec() }
+        match count {
+            0..=3 => self.three[..count].to_vec(),
+            4 => self.four.to_vec(),
+            _ => self.five.to_vec(),
+        }
     }
 }
 
 /// The wide box, 16:9: the title at the top in the centre, the petals in a loose triangle below
-/// it, which becomes a loose diamond with a fourth petal, the pads at the left and right edges.
+/// it, which becomes a loose diamond with a fourth petal and two rows with a fifth, the pads at the left and right edges.
 const WIDE: Design = Design {
     half_width: 16.0 / 9.0,
     half_height: 1.0,
@@ -367,6 +376,13 @@ const WIDE: Design = Design {
         Slot { x: 0.52, y: -0.04, angle: -0.12 },
         Slot { x: -0.36, y: -0.6, angle: -0.06 },
         Slot { x: 0.44, y: -0.64, angle: 0.1 },
+    ],
+    five: [
+        Slot { x: -0.42, y: 0.02, angle: 0.16 },
+        Slot { x: 0.42, y: -0.03, angle: -0.12 },
+        Slot { x: -0.7, y: -0.5, angle: -0.08 },
+        Slot { x: 0.02, y: -0.62, angle: 0.06 },
+        Slot { x: 0.74, y: -0.52, angle: 0.12 },
     ],
     pads: [
         Pad { x: -1.62, y: -0.02, radius: 0.27, notch: 0.75, seed: 1.0 },
@@ -428,6 +444,13 @@ const TALL: Design = Design {
         Slot { x: 0.27, y: 0.1, angle: -0.12 },
         Slot { x: -0.27, y: -0.62, angle: 0.08 },
         Slot { x: 0.27, y: -1.34, angle: -0.1 },
+    ],
+    five: [
+        Slot { x: -0.27, y: 0.98, angle: 0.14 },
+        Slot { x: 0.27, y: 0.4, angle: -0.12 },
+        Slot { x: -0.27, y: -0.18, angle: 0.08 },
+        Slot { x: 0.27, y: -0.76, angle: -0.1 },
+        Slot { x: -0.27, y: -1.34, angle: 0.12 },
     ],
     pads: [
         Pad { x: -0.9, y: -1.42, radius: 0.27, notch: 0.75, seed: 1.0 },
@@ -1059,7 +1082,7 @@ impl Title {
     fn confirm(&mut self) -> Choice {
         self.events.push(TitleEvent::Confirmed(self.choice));
         match self.choice {
-            Choice::Play => self.leave(),
+            Choice::Play | Choice::Today => self.leave(),
             Choice::Settings => {
                 self.phase = Phase::Settings;
                 self.events.push(TitleEvent::SettingsOpened);

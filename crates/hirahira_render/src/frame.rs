@@ -240,8 +240,9 @@ impl Frame {
         mount::tablet_marks(layout, &background, scene.score, |mark| {
             frame.mark(layout, &Mark { opacity: mark.opacity * tablet, ..mark }, None);
         });
-        if let Some(best) = scene.best {
-            mount::tablet_letters(layout, best, |letter| {
+        let note = scene.left.map(|left| ("LEFT ", left)).or(scene.best.map(|best| ("HI ", best)));
+        if let Some((word, number)) = note {
+            mount::tablet_letters(layout, word, number, |letter| {
                 frame.letter(layout, &Letter { opacity: letter.opacity * tablet, ..letter }, None);
             });
         }

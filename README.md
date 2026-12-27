@@ -148,7 +148,7 @@ make -C msx check    # screenshots, tune and times; the screen compared with the
 
 ## The title screen
 
-The game opens on the title screen, a koi pond seen from above at dusk (ADR 0028). The choices are four large petals floating on the water: Play starts the game, Settings opens the menu in front of the pond, Scores shows the high scores, and Quit asks before quitting, like Q. The chosen petal is brighter, in slow ripple rings, and a koi swims to it and nudges it.
+The game opens on the title screen, a koi pond seen from above at dusk (ADR 0028). The choices are five large petals floating on the water: Play starts the game, Today opens today's garden (ADR 0040: 100 pairs, the same for everyone, new every day at midnight UTC, with a table of its own), Settings opens the menu in front of the pond, Scores shows the high scores, and Quit asks before quitting, like Q. The chosen petal is brighter, in slow ripple rings, and a koi swims to it and nudges it.
 
 | On the title screen | Keys |
 | --- | --- |

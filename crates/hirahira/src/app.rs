@@ -17,6 +17,9 @@
 //! Scores petal unrolls the same scroll to read the tables. They are saved beside the settings,
 //! and the best of the current table is the "HI" beside the score.
 //!
+//! Today's garden (ADR 0040): the Today petal starts it. When it ends, the scroll takes the initials
+//! or just shows the table of the day, and then the pond comes back.
+//!
 //! The anonymous statistics (ADR 0034): the frames of the game in play are tallied, and its coarse
 //! summary is reported when it changes and when the game ends, with a new game, with Yes to the
 //! question or when the app closes. In the browser the page receives it and sends it; the desktop
@@ -26,10 +29,10 @@ use std::sync::Arc;
 
 use hirahira_audio::{Cue, Place, Speaker};
 use hirahira_controls::Action;
-use hirahira_core::Event;
+use hirahira_core::{Event, RulesError};
 use hirahira_game::{
-    Answer, Back, Choice, Exit, Gesture, Menu, Outcome, Press, Question, Row, Scores, ScoresOutcome,
-    ScoresStore, Session, SettingsStore, Sprite, Stage, Title,
+    Answer, Back, Choice, Exit, Gesture, HighScores, Menu, Outcome, Press, Question, Row, Scores,
+    ScoresOutcome, ScoresStore, Session, SettingsStore, Sprite, Stage, Title,
 };
 use hirahira_garden::Season;
 use hirahira_render::{Layout, Painting, Renderer};
@@ -72,7 +75,8 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
     let mut session = Session::new(settings.rules(), seed, Season::on(settings.arena, platform::today()))?;
     session.set_paused(true);
     // A damaged file gives what it can, or empty tables: it never stops the game (ADR 0027).
-    let scores = Scores::new(store.load_scores());
+    let mut scores = Scores::new(store.load_scores());
+    scores.turn_to(platform::today());
     session.set_best(scores.best(session.blossoms()));
     let event_loop = EventLoop::<Ready>::with_user_event().build()?;
     // Only the desktop app asks before sending statistics: it has the menu row (ADR 0034).
@@ -219,17 +223,24 @@ impl App {
 
     /// What to do after a petal of the title screen has been confirmed: Play has already started
     /// the transition into the game, Settings unrolls the menu on its first row in front of the
-    /// pond, Scores the tables of the high scores on the table of the blossoms in play, and Quit
+    /// pond, Scores the tables of the high scores on the table of the blossoms in play, Today puts
+    /// today's garden behind the pond that fades (ADR 0040), and Quit
     /// asks the question before quitting, like Q.
     fn chosen(&mut self, choice: Choice) {
         match choice {
             Choice::Play => {}
+            Choice::Today => {
+                let today = platform::today();
+                self.scores.turn_to(today);
+                self.start(Session::today(today, self.season_today()));
+            }
             Choice::Settings => {
                 self.menu.open_on(Row::Blossoms);
                 self.keyboard.release_all();
             }
             Choice::Scores => {
-                self.scores.browse(self.session.blossoms());
+                self.scores.turn_to(platform::today());
+                self.scores.browse(self.session.table());
                 self.keyboard.release_all();
             }
             Choice::Quit => self.ask_quit(),
@@ -260,6 +271,7 @@ impl App {
                 self.title.back();
                 self.keyboard.release_all();
             }
+            ScoresOutcome::Closed(Back::Game) if self.session.is_over() => self.back_to_pond(),
             ScoresOutcome::Closed(Back::Game) => {
                 self.set_paused(false);
                 if std::mem::take(&mut self.held_gust)
@@ -274,7 +286,7 @@ impl App {
     /// The tables have changed: they are saved, and the "HI" follows them.
     fn save_scores(&mut self) {
         self.store.save_scores(self.scores.tables());
-        self.session.set_best(self.scores.best(self.session.blossoms()));
+        self.session.set_best(self.scores.best(self.session.table()));
     }
 
     /// The point of the paper of the scores under the pixel `position` of the window, in cells from
@@ -326,29 +338,55 @@ impl App {
     /// music moves to its season.
     fn new_game_if(&mut self, exit: Exit) {
         if exit == Exit::NewGame {
-            self.report_play(true);
-            self.tally.next_game();
-            let settings = self.menu.settings();
-            let start = Season::on(settings.arena, platform::today());
-            match Session::new(settings.rules(), platform::seed(), start) {
-                Ok(session) => {
-                    let sound = session.season().set().sound;
-                    if let Some(speaker) = &self.speaker
-                        && sound != self.session.season().set().sound
-                    {
-                        speaker.cue(Cue::Season(sound));
-                    }
-                    self.session = session;
-                    self.session.set_paused(true);
-                    self.session.set_best(self.scores.best(self.session.blossoms()));
-                }
-                Err(error) => platform::report(&error),
-            }
-            if !self.requested.contains(&settings.arena) {
-                self.requested.push(settings.arena);
-                platform::request_paintings(&self.proxy, start);
-            }
+            self.start_endless();
         }
+    }
+
+    /// Today's real season in the chosen arena (ADR 0022).
+    fn season_today(&self) -> Season {
+        Season::on(self.menu.settings().arena, platform::today())
+    }
+
+    /// A new endless game with the player's settings, paused.
+    fn start_endless(&mut self) {
+        let rules = self.menu.settings().rules();
+        self.start(Session::new(rules, platform::seed(), self.season_today()));
+    }
+
+    /// The game in progress ends and `session` takes its place, paused: the music moves to its
+    /// season, and if its arena is new its paintings are requested.
+    fn start(&mut self, session: Result<Session, RulesError>) {
+        self.report_play(true);
+        self.tally.next_game();
+        match session {
+            Ok(session) => {
+                let sound = session.season().set().sound;
+                if let Some(speaker) = &self.speaker
+                    && sound != self.session.season().set().sound
+                {
+                    speaker.cue(Cue::Season(sound));
+                }
+                self.session = session;
+                self.session.set_paused(true);
+                self.session.set_best(self.scores.best(self.session.table()));
+            }
+            Err(error) => platform::report(&error),
+        }
+        let arena = self.menu.settings().arena;
+        if !self.requested.contains(&arena) {
+            self.requested.push(arena);
+            platform::request_paintings(&self.proxy, self.season_today());
+        }
+    }
+
+    /// Today's garden has ended (ADR 0040): the pond comes back, with its sounds, and an endless
+    /// game waits behind it.
+    fn back_to_pond(&mut self) {
+        self.start_endless();
+        self.title = Title::new(self.title.stage());
+        self.set_paused(true);
+        self.speaker = None;
+        self.start_audio();
     }
 
     /// Q: the game pauses and the question is asked, in front of the game or of the menu.
@@ -587,15 +625,15 @@ impl App {
             }
             // The field has filled: if the season enters its table, the sweep waits for the initials,
             // and its gust with it (ADR 0027).
-            let blossoms = self.session.blossoms();
-            let held = self
-                .session
-                .finished_season()
-                .is_some_and(|points| self.scores.season_over(blossoms, points));
-            if held {
-                self.held_gust = true;
+            let finished = self.session.finished_season();
+            let entered =
+                finished.is_some_and(|points| self.scores.season_over(self.session.table(), points));
+            if entered {
                 self.set_paused(true);
             }
+            // Today's garden is not swept: its gust, if the field filled, blows at once.
+            let held = entered && !self.session.is_over();
+            self.held_gust |= held;
             if let Some(speaker) = &self.speaker {
                 // After a season change the session already shows the new one.
                 let sound = self.session.season().set().sound;
@@ -605,6 +643,11 @@ impl App {
                     .filter(|event| !(held && **event == Event::SeasonOver))
                     .filter_map(|event| Cue::from_event(*event, sound))
                     .for_each(|cue| speaker.cue(cue));
+            }
+            // A garden that does not enter the table of the day shows it all the same.
+            if self.session.is_over() && !self.scores.is_open() {
+                self.back_to_pond();
+                self.scores.browse(HighScores::TODAY);
             }
         }
         // What happened on the scroll of the scores sounds too, lightly.

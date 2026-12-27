@@ -96,6 +96,7 @@ fn scene(sprites: Vec<Sprite>) -> Scene {
         preview_morph: [Morph::DONE; 2],
         score: 8,
         best: None,
+        left: None,
         chain: 0,
         grey: 0.0,
     }
@@ -863,6 +864,10 @@ fn the_hi_is_written_below_the_score_and_fades_with_the_tablet() {
     let hidden = Frame::with_menu(&with_best, &layout, &Backdrops::HUNG, Some(&menu));
     let opacity = hidden.prints.first().unwrap().ink[3];
     assert!(opacity < 0.1, "{opacity}");
+    // And in today's garden the pairs still to come take its place
+    let today = Scene { left: Some(57), ..with_best };
+    let prints = Frame::new(&today, &layout).prints.len();
+    assert_eq!(prints - plain.prints.len(), "LEFT57".len());
 }
 
 #[test]

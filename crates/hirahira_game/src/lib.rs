@@ -27,7 +27,7 @@ pub use menu::{Area, Atlas, Bird, Dot, Exit, Leaf, Line, Menu, MenuView, Outcome
 pub use question::{Answer, Question, QuestionView};
 pub use scene::{Background, Bloom, Image, Morph, Scene, Sprite, Tint};
 pub use scores::{Back, Scores, ScoresEvent, ScoresOutcome, ScoresView};
-pub use session::{Session, TICK, TICKS_PER_SECOND};
+pub use session::{Session, TICK, TICKS_PER_SECOND, TODAY_PAIRS};
 pub use settings::{Pace, Settings, SettingsStore};
 pub use title::{
     Breed, Choice, Drift, Fish, Floater, Lotus, Pad, Plan, PondView, Ring, Slot, Stage, Title, TitleEvent,

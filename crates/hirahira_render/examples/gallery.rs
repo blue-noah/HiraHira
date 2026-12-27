@@ -28,6 +28,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         preview_morph: [Morph::DONE; 2],
         score: 0,
         best: None,
+        left: None,
         chain: 0,
         grey: 0.0,
     };

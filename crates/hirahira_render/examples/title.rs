@@ -4,7 +4,7 @@
 //! - `title-wide-*.png`: the pond at a few moments, in the window of the command line;
 //! - `title-portrait-*.png`: on a phone held upright, 390 × 844 points at 3 pixels per point;
 //! - `title-square.png`: in a window as wide as it is tall;
-//! - `title-play.png`, `title-settings.png`, `title-scores.png`, `title-quit.png`: each petal
+//! - `title-play.png`, `title-today.png`, `title-settings.png`, `title-scores.png`, `title-quit.png`: each petal
 //!   chosen, after the guide koi has had time to reach it;
 //! - `title-menu.png`: the settings, the menu in front of the dimmed pond;
 //! - `title-leaving-*.png`: the transition into the game, the petals sinking and the water fading
@@ -80,9 +80,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Every petal chosen, the guide having had time to reach it.
     for (name, presses) in [
         ("title-play", &[][..]),
-        ("title-settings", &[Press::Down][..]),
-        ("title-scores", &[Press::Down, Press::Down][..]),
-        ("title-quit", &[Press::Down, Press::Down, Press::Down][..]),
+        ("title-today", &[Press::Down][..]),
+        ("title-settings", &[Press::Down, Press::Down][..]),
+        ("title-scores", &[Press::Down; 3][..]),
+        ("title-quit", &[Press::Down; 4][..]),
     ] {
         let mut title = Title::new(stage);
         advance(&mut title, 4.0);
@@ -97,6 +98,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // The settings in front of the dimmed pond.
     let mut title = Title::new(stage);
     advance(&mut title, 4.0);
+    title.press(Press::Down);
     title.press(Press::Down);
     title.press(Press::Confirm);
     let mut menu = Menu::closed(Settings::default());

@@ -426,13 +426,14 @@ pub fn tablet_marks(layout: &Layout, background: &Background, score: u32, mut ma
     });
 }
 
-/// The "HI" below the score, given letter by letter to `letter`: the best season of the table for
-/// the blossoms in play (ADR 0027).
-pub fn tablet_letters(layout: &Layout, best: u32, letter: impl FnMut(Letter)) {
+/// The line below the score, given letter by letter to `letter`: "HI " and the best season of the
+/// table for the blossoms in play (ADR 0027), or "LEFT " and the pairs still to come in today's
+/// garden (ADR 0040).
+pub fn tablet_letters(layout: &Layout, word: &str, number: u32, letter: impl FnMut(Letter)) {
     let (cell, panel) = (layout.cell, layout.panel);
     let ink = Ink { size: HI_SIZE * cell, tracking: HI_TRACKING, colour: INK, opacity: HI_OPACITY };
     let place = [panel.x + panel.width / 2.0, panel.y + HI_BASELINE * cell];
-    let text = "HI ".chars().chain(digits::decimal(best).map(|digit| char::from(b'0' + digit)));
+    let text = word.chars().chain(digits::decimal(number).map(|digit| char::from(b'0' + digit)));
     text::write_each(text, place, Align::Centre, ink, letter);
 }
 

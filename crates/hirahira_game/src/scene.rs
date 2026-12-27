@@ -28,6 +28,8 @@ pub struct Scene {
     /// The "HI" beside the score: the best season of the table for this number of blossoms, or the
     /// season in progress once it has gone beyond it. `None` draws no "HI", as in the tools.
     pub best: Option<u32>,
+    /// In today's garden, the pairs still to come: they take the place of the "HI" (ADR 0040).
+    pub left: Option<u32>,
     /// The link of the chain in progress, zero if there is no chain.
     pub chain: u8,
     /// How far the colour has faded towards greys, from 0 to 1: the sign of the pause.

@@ -38,6 +38,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         advance_title(&mut title, 4.0);
         title.press(Press::Down);
         title.press(Press::Down);
+        title.press(Press::Down);
         advance_title(&mut title, 7.0);
         let resting = Session::new(Settings::default().rules(), 2026, spring)?.scene();
         let view = title.view();

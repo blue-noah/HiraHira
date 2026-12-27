@@ -46,6 +46,28 @@ impl Date {
     }
 }
 
+impl Date {
+    /// The English name of the month.
+    #[must_use]
+    pub fn month_name(self) -> &'static str {
+        const NAMES: [&str; 12] = [
+            "January",
+            "February",
+            "March",
+            "April",
+            "May",
+            "June",
+            "July",
+            "August",
+            "September",
+            "October",
+            "November",
+            "December",
+        ];
+        NAMES[usize::from(self.month.clamp(1, 12)) - 1]
+    }
+}
+
 impl Arena {
     /// The season in progress on the day `date` in the place of the arena, as a position in
     /// [`Arena::seasons`]: the one that began most recently, even the year before.
@@ -60,6 +82,15 @@ impl Arena {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_months_have_their_names() {
+        let named = |month| Date { year: 2026, month, day: 1 }.month_name();
+        assert_eq!(
+            [named(1), named(12), named(0), named(13)],
+            ["January", "December", "January", "December"]
+        );
+    }
     use crate::catalogue::{JAPANESE_GARDEN, SeasonSet};
     use crate::japan;
 

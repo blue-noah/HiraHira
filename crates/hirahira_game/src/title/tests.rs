@@ -62,7 +62,7 @@ fn the_pond_opens_with_play_chosen_and_comes_out_of_the_dark() {
     assert_eq!(pond.koi.iter().map(|fish| fish.breed.index()).collect::<Vec<_>>(), [0, 1, 2, 3]);
     assert_eq!(
         pond.floaters.iter().map(|floater| floater.label).collect::<Vec<_>>(),
-        ["Play", "Settings", "Scores", "Quit"]
+        ["Play", "Today", "Settings", "Scores", "Quit"]
     );
 }
 
@@ -72,6 +72,8 @@ fn the_arrows_choose_the_petal_and_stop_at_the_ends() {
     assert_eq!(title.press(Press::Up), None);
     assert_eq!(title.choice(), Choice::Play, "the first petal is the end");
     assert_eq!(title.press(Press::Down), None);
+    assert_eq!(title.choice(), Choice::Today);
+    title.press(Press::Down);
     assert_eq!(title.choice(), Choice::Settings);
     title.press(Press::Right);
     assert_eq!(title.choice(), Choice::Scores);
@@ -101,9 +103,9 @@ fn the_chosen_petal_brightens_inside_rings_that_glide_to_it() {
     );
     run(&mut title, 3.0);
     assert!(glows(&title)[1] > 0.99 && glows(&title)[0] < 0.01);
-    let settings = title.plan().slots[1];
+    let today = title.plan().slots[1];
     let rings = &view(&title).rings[..3];
-    assert!(rings.iter().all(|ring| close(ring.x, settings.x) && close(ring.y, settings.y)));
+    assert!(rings.iter().all(|ring| close(ring.x, today.x) && close(ring.y, today.y)));
     assert!(rings.iter().all(|ring| ring.radius > PETAL_WIDTH * title.plan().petal), "around the petal");
     assert!(rings.iter().any(|ring| ring.opacity > 0.1));
 }
@@ -133,9 +135,10 @@ fn the_guide_swims_to_the_chosen_petal_and_nudges_it_so_it_bobs() {
 fn when_the_choice_changes_the_guide_turns_and_swims_to_the_new_petal() {
     let mut title = Title::new(Stage::WIDE);
     run(&mut title, 10.0);
-    title.press(Press::Down);
-    title.press(Press::Down);
-    let target = title.plan().slots[2];
+    for _ in 0..3 {
+        title.press(Press::Down);
+    }
+    let target = title.plan().slots[3];
     let aim = |title: &Title| {
         let guide = view(title).koi[0];
         shortest_turn(guide.heading, (target.y - guide.y).atan2(target.x - guide.x)).abs()
@@ -296,6 +299,7 @@ fn settings_dims_the_pond_behind_the_menu_and_back_brings_it_back() {
     let mut title = Title::new(Stage::WIDE);
     run(&mut title, 3.0);
     title.press(Press::Down);
+    title.press(Press::Down);
     assert_eq!(title.press(Press::Confirm), Some(Choice::Settings));
     assert!(title.is_shown() && !title.is_listening() && !title.is_leaving());
     run(&mut title, 2.0);
@@ -317,6 +321,7 @@ fn the_scores_petal_dims_the_pond_behind_the_tables_and_back_brings_it_back() {
     // Given the pond, with the Scores petal chosen
     let mut title = Title::new(Stage::WIDE);
     run(&mut title, 3.0);
+    title.press(Press::Down);
     title.press(Press::Down);
     title.press(Press::Down);
     title.take_events();
@@ -375,6 +380,7 @@ fn the_game_can_start_from_the_settings() {
 #[test]
 fn quit_is_confirmed_and_the_pond_stays_for_the_question() {
     let mut title = Title::new(Stage::WIDE);
+    title.press(Press::Down);
     title.press(Press::Down);
     title.press(Press::Down);
     title.press(Press::Down);
@@ -476,10 +482,10 @@ fn every_window_has_the_same_composition_larger_or_smaller() {
 }
 
 #[test]
-fn the_layout_has_room_for_a_fourth_petal() {
-    for stage in [Stage::WIDE, PHONE] {
-        let plan = Plan::new(stage, 4);
-        assert_eq!(plan.slots.len(), 4);
+fn the_layout_has_room_for_a_fourth_and_a_fifth_petal() {
+    for (stage, count) in [(Stage::WIDE, 4), (PHONE, 4), (Stage::WIDE, 5), (PHONE, 5)] {
+        let plan = Plan::new(stage, count);
+        assert_eq!(plan.slots.len(), count);
         let calm = plan.calm;
         assert!(
             plan.slots.iter().all(|slot| slot.y + plan.petal < calm.y - calm.half_height),
@@ -527,10 +533,10 @@ fn a_new_window_size_moves_the_layout_and_keeps_the_koi() {
     run(&mut title, 4.0);
     let before = view(&title).koi[0];
     title.set_stage(Stage::WIDE);
-    assert_eq!(title.plan(), &Plan::new(Stage::WIDE, 4), "the same size changes nothing");
+    assert_eq!(title.plan(), &Plan::new(Stage::WIDE, 5), "the same size changes nothing");
     title.set_stage(PHONE);
     assert_eq!(title.stage(), PHONE);
-    assert_eq!(title.plan(), &Plan::new(PHONE, 4));
+    assert_eq!(title.plan(), &Plan::new(PHONE, 5));
     let after = view(&title).koi[0];
     assert_eq!((before.x, before.y), (after.x, after.y), "the guide is where it was");
     run(&mut title, 1.0);
@@ -538,8 +544,8 @@ fn a_new_window_size_moves_the_layout_and_keeps_the_koi() {
 
 #[test]
 fn the_choices_have_their_order_and_their_words() {
-    assert_eq!(Choice::ALL.map(Choice::index), [0, 1, 2, 3]);
-    assert_eq!(Choice::ALL.map(Choice::label), ["Play", "Settings", "Scores", "Quit"]);
+    assert_eq!(Choice::ALL.map(Choice::index), [0, 1, 2, 3, 4]);
+    assert_eq!(Choice::ALL.map(Choice::label), ["Play", "Today", "Settings", "Scores", "Quit"]);
     assert_eq!(Breed::Showa.index(), 3);
 }
 
@@ -609,9 +615,9 @@ fn choosing_and_confirming_petals_are_told_as_events() {
     assert_eq!(
         title.take_events(),
         [
+            TitleEvent::Chosen(Choice::Today),
             TitleEvent::Chosen(Choice::Settings),
-            TitleEvent::Chosen(Choice::Scores),
-            TitleEvent::Chosen(Choice::Settings),
+            TitleEvent::Chosen(Choice::Today),
             TitleEvent::Chosen(Choice::Play),
         ]
     );
@@ -634,6 +640,7 @@ fn the_settings_opening_and_closing_and_the_game_starting_are_events() {
     title.back();
     title.back();
     title.press(Press::Up);
+    title.press(Press::Up);
     title.press(Press::Confirm);
     title.leave();
     // Then each is told once, in order
@@ -644,6 +651,7 @@ fn the_settings_opening_and_closing_and_the_game_starting_are_events() {
             TitleEvent::Confirmed(Choice::Settings),
             TitleEvent::SettingsOpened,
             TitleEvent::SettingsClosed,
+            TitleEvent::Chosen(Choice::Today),
             TitleEvent::Chosen(Choice::Play),
             TitleEvent::Confirmed(Choice::Play),
             TitleEvent::Leaving,
@@ -651,6 +659,7 @@ fn the_settings_opening_and_closing_and_the_game_starting_are_events() {
     );
     // And the Play row of the settings starts the game too
     let mut title = Title::new(Stage::WIDE);
+    title.press(Press::Down);
     title.press(Press::Down);
     title.press(Press::Confirm);
     title.take_events();
@@ -706,4 +715,12 @@ fn the_petals_already_on_the_water_and_those_with_no_free_water_make_no_splash()
         title.advance(Duration::from_millis(250));
     }
     assert!(title.take_events().is_empty());
+}
+
+#[test]
+fn today_starts_the_game_as_play_does() {
+    let mut title = Title::new(Stage::WIDE);
+    let today = title.plan().slots[Choice::Today.index()];
+    assert_eq!(title.tap(today.x, today.y), Some(Choice::Today));
+    assert!(title.is_leaving());
 }

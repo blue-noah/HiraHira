@@ -2,5 +2,6 @@
 [choices]
 play = "starts the game"
 settings = "unrolls the menu in front of the pond"
-scores = "unrolls the best seasons, one table for each number of blossoms"
+scores = "unrolls the best seasons, one table for each number of blossoms, and the best of today's gardens"
+today = "opens today's garden: the same hundred pairs of blossoms for everyone, a new garden every day, with a table of its own"
 quit = "asks before leaving"
