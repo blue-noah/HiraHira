@@ -296,7 +296,9 @@ fn the_amiga_command_writes_paintings_blossoms_sprites_digits_and_fonts_that_rea
     written.sort();
     assert_eq!(written.len(), 2 + 4 + 4 + 4 + 2 + 1 + 1 + 1 + 1 + 1 + 1, "{written:?}");
     let service = std::fs::read(build.join("service.hhe")).unwrap();
-    assert_eq!(&service[..6], b"HHSE\0\x01", "the words of the service ema");
+    let mut words = vec![0; u32::from_be_bytes(service[..4].try_into().unwrap()) as usize];
+    assert_eq!(unpack::unpack(&service[4..], &mut words), Some(words.len()));
+    assert_eq!(&words[..6], b"HHSE\0\x01", "the words of the service ema");
     let cells: Vec<String> = seasons().iter().map(|season| format!("cells/blossoms-{season}.png")).collect();
 
     for name in ["garden-winter", "sea"] {
