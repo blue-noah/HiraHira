@@ -203,7 +203,7 @@ pub(crate) fn menu_layout(layout: &Layout, plan: Plan) -> Layout {
     if !layout.is_stacked() {
         return *layout;
     }
-    let window = layout.window;
+    let window = layout.clear;
     // The atlas lengthens the paper, and the scroll, above and below.
     let rows = SCROLL_ROWS + 2.0 * (plan.paper().half_height - Plan::PLAIN.paper().half_height);
     let fits = (window.width * NARROW_SHARE / SCROLL_COLUMNS).min(window.height * NARROW_SHARE / rows);
@@ -361,9 +361,10 @@ impl Sheet {
         Self { centre, cell, roller, reveal }
     }
 
-    /// The centre of the paper: the centre of the window.
+    /// The centre of the paper: the centre of the window, inside its insets.
     fn centre(layout: &Layout) -> [f32; 2] {
-        [layout.window.width / 2.0, layout.window.height / 2.0]
+        let clear = layout.clear;
+        [clear.x + clear.width / 2.0, clear.y + clear.height / 2.0]
     }
 
     /// The washi paper `paper`, with the faint wash of the chosen row `wash` in the colour of the
