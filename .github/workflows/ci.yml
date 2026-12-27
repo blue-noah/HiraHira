@@ -238,6 +238,12 @@ jobs:
         env:
           HIRAHIRA_WASM_OPT: required
         run: ./scripts/build-web.sh
+      # Every key of the keymap is pressed in the game itself, which WebGPU draws in software here.
+      - name: Every key does its work
+        run: |
+          npm ci --prefix web/smoke --no-audit --no-fund
+          npx --prefix web/smoke playwright install --with-deps chromium
+          node web/smoke/keys.mjs web/dist
       - name: Upload
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

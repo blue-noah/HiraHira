@@ -320,6 +320,7 @@ impl Frame {
             .into_iter()
             .chain(scores.map(|view| view.unrolled))
             .chain(question.map(|view| view.unrolled))
+            .chain(scene.pause.map(|view| view.unrolled))
             .fold(0.0_f32, f32::max)
             .clamp(0.0, 1.0);
         let tablet = 1.0 - (1.0 - TABLET_UNDER_MENU) * unrolled;
@@ -328,6 +329,10 @@ impl Frame {
         }
         if let Some(view) = pond {
             frame.pond(layout, view);
+        }
+        if let Some(view) = &scene.pause {
+            let drawing = menu::draw_pause(layout, &scene.background, view);
+            frame.hang(&menu::question_layout(layout), &scene.background, drawing, rigs);
         }
         if let Some(view) = menu {
             // The menu's flowers have its own cells, which on a phone are larger than the field's.

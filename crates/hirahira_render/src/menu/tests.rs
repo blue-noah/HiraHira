@@ -804,3 +804,21 @@ fn on_a_phone_held_upright_the_question_has_the_cells_of_the_menu_and_a_touch_la
         assert!(close(x, QuestionView::MARKER_X) && (y - Answer::No.y()).abs() < 0.05, "{x} {y}");
     }
 }
+
+#[test]
+fn the_sign_of_the_pause_says_what_happened_and_how_to_resume_inside_its_paper() {
+    let layout = layout();
+    for resume in [hirahira_game::Resume::Key("P"), hirahira_game::Resume::Tap] {
+        let drawing = draw_pause(&layout, &settled(SPRING), &PauseView { unrolled: 1.0, resume });
+        let title = line_at(&drawing, baseline(&layout, PauseView::TITLE_Y, TITLE_SIZE));
+        assert_eq!(text_of(&title), "Paused");
+        let how = line_at(&drawing, baseline(&layout, PauseView::RESUME_Y, QUESTION_SIZE));
+        assert_eq!(text_of(&how), resume.words().replace(' ', ""));
+        assert!(title.iter().chain(&how).all(|(_, opacity)| close(*opacity, TEXT_FULL)), "in full ink");
+        let half = PauseView::PAPER.half_width * layout.cell;
+        for (_, letter) in written(&drawing) {
+            assert!((letter.origin[0] - 600.0).abs() < half - 0.3 * layout.cell, "{resume:?}");
+        }
+        assert!(drawing.sprites.is_empty() && drawing.painted.is_empty());
+    }
+}

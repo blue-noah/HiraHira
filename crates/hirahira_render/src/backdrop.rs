@@ -281,6 +281,7 @@ mod tests {
             left: None,
             chain: 0,
             grey: 0.0,
+            pause: None,
         }
     }
 
