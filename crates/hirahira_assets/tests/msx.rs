@@ -107,7 +107,7 @@ fn the_msx_command_writes_the_data_banks_the_header_the_expected_screen_and_the_
         "FADES: Part = Part { bank: 18, address: 32768, length: 768 };",
         "MENU: Part = Part { bank: 19, address: 40960, length: 7168 };",
         "PLAY: Text = Text { x: ",
-        "SOUNDS: Part = Part { bank: 19, address: 48128, length: 6400 };",
+        "SOUNDS: Part = Part { bank: 19, address: 48128, length: 8192 };",
         "LIVING: Part = Part { bank: 20, address: 39936, length: 6144 };",
         "SPRITES: Part = Part { bank: 22, address: 32768, length: 16384 };",
         "SPLASH: Part = Part { bank: 26, address: 32768, length: 54272 };",

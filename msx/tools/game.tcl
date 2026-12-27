@@ -111,7 +111,8 @@ debug set_bp [symbol _mark] {} {
         24 { lappend ::shown day }
         25 { lappend ::shown ended }
         64 - 65 - 66 - 67 { set ::row [expr {[reg A] - 64}] }
-        1 { lappend ::shown game; set ::state playing; set ::started [machine_info time] }
+        37 { incr ::painted }
+        1 { lappend ::shown game; set ::painted 0; set ::state playing; set ::started [machine_info time] }
         2 {
             if {$::run ni {keys today}} { debug write_block memory [symbol _GAME_SEED] [binary format i 2026] }
             # The reference game has the core's default rules, the others the players'.
@@ -186,15 +187,28 @@ proc field {} {
 
 # A picture of the season at its fullest, a moment after the pair that filled it has landed.
 set ::fullest {-1 0}
+set ::painted 0
 proc capture {} {
     set season [lindex [stored] 2]
     set full [llength [lsearch -all -not -integer [field] 0]]
     if {$season > 3} { set ::state done; after realtime 1 exit; return }
+    # The count changes before the painting does.
+    if {$season != $::painted} return
     if {$season != [lindex $::fullest 0]} { set ::fullest [list $season 0] }
     if {$full > [lindex $::fullest 1]} {
         set ::fullest [list $season $full]
-        after time 0.3 [list screenshot -raw build/shots/game-$season.png]
+        # At full speed the emulator draws few frames, and the picture would be an old one.
+        set ::speed 400
+        set ::throttle on
+        after time 0.3 [list shoot $season $full]
     }
+}
+# Not if that pair has ended the season, and the mist is already there.
+proc shoot {season full} {
+    if {[lindex [stored] 2] == $season && [llength [lsearch -all -not -integer [field] 0]] >= $full} {
+        screenshot -raw build/shots/game-$season.png
+    }
+    set ::throttle off
 }
 
 # How many of the field's cells differ on the screen from the painting with their blossom on it.
