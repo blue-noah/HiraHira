@@ -42,6 +42,7 @@ use crate::chipset::{read, write16};
 use crate::memory::Memory;
 use crate::sound::{self, Bank, Command, Engine};
 use crate::sys::{Ptr, exec};
+use crate::trace;
 use crate::unpack::unpack;
 
 unsafe extern "C" {
@@ -235,7 +236,9 @@ impl Sound {
         // executable was loaded but for the ring and the volume: the game opens the sound once,
         // as it starts.
         unsafe {
-            // The cues of before are gone; the volume, muted or paused meanwhile, stays.
+            // The cues of before are gone; the sound off stays, the quarter of the volume does not:
+            // a game left from its question or from the pause never took it back.
+            (*shared).paused = false;
             (*shared).tail = (*shared).head;
             (*shared).engine.seed(seed);
             (*shared).engine.start(&parsed, record);
@@ -249,7 +252,7 @@ impl Sound {
             sound.filter_off = before & FILTER_OFF != 0;
             ptr::write_volatile(port, before | FILTER_OFF);
         }
-        master();
+        trace::event(b"volume", b"level", master());
         Some(sound)
     }
 
@@ -379,19 +382,21 @@ pub fn event(event: Event, season: Season) {
     }
 }
 
-/// The volume for the sound on or off and the question asked or not.
+/// The volume for the sound on or off and the question asked or not, which it returns.
 #[optimize(size)]
-fn master() {
+fn master() -> u32 {
     let shared = shared();
     // SAFETY: only the game touches these two.
     let (muted, paused) = unsafe { ((*shared).muted, (*shared).paused) };
-    push(Command::Master(if muted {
+    let level = if muted {
         0
     } else if paused {
         1
     } else {
         4
-    }));
+    };
+    push(Command::Master(level));
+    u32::from(level)
 }
 
 /// M: the sound off, or back on.
