@@ -251,7 +251,7 @@ fn the_scores_petal_shows_the_current_table_first_and_the_arrows_turn_the_others
     assert_eq!(first.hint, ScoresView::BROWSE_HINT);
     assert_eq!(first.wash.half_height, 0.0, "no wash");
     assert_eq!(shown(&first)[0], Some(("AAA".to_owned(), 900)));
-    // And → turns to five and six, stopping there; ← goes back down to two
+    // And → turns to five and six, stopping there; ← goes back down to two and to today's garden
     scores.press(Press::Right);
     assert_eq!(scores.press(Press::Right), ScoresOutcome::Nothing);
     scores.press(Press::Right);
@@ -262,10 +262,10 @@ fn the_scores_petal_shows_the_current_table_first_and_the_arrows_turn_the_others
     for _ in 0..5 {
         scores.press(Press::Left);
     }
-    let fewest = view(&scores);
-    assert_eq!(fewest.blossoms, 2);
-    assert!(!fewest.less && fewest.more, "no table below two");
-    assert!(fewest.rows.iter().all(Option::is_none), "an empty table");
+    let today = view(&scores);
+    assert_eq!((today.blossoms, today.day), (HighScores::TODAY, None));
+    assert!(!today.less && today.more, "no table before today's");
+    assert!(today.rows.iter().all(Option::is_none), "an empty table");
     // And ↑ and ↓ do nothing; every turn of the table is told
     assert_eq!(scores.press(Press::Up), ScoresOutcome::Nothing);
     assert_eq!(scores.press(Press::Down), ScoresOutcome::Nothing);
@@ -279,6 +279,7 @@ fn the_scores_petal_shows_the_current_table_first_and_the_arrows_turn_the_others
             ScoresEvent::Table(4),
             ScoresEvent::Table(3),
             ScoresEvent::Table(2),
+            ScoresEvent::Table(HighScores::TODAY),
         ]
     );
 }
@@ -338,4 +339,24 @@ fn the_rows_are_bands_across_the_paper_from_the_top() {
     assert!(ScoresView::less_area().contains(ScoresView::LESS_X, ScoresView::TABLE_Y));
     assert!(!ScoresView::less_area().contains(ScoresView::MORE_X, ScoresView::TABLE_Y));
     assert_eq!(ScoresView::row_y(usize::MAX), ROW_TOP - ROW_STEP * 255.0);
+}
+
+#[test]
+fn todays_garden_has_its_table_with_its_day() {
+    // Given the tables on a day
+    let date = Date { year: 2026, month: 12, day: 27 };
+    let mut scores = Scores::new(tables(&[900]));
+    scores.turn_to(date);
+    // When today's garden enters its table, which is empty
+    assert!(scores.season_over(HighScores::TODAY, 40));
+    // Then the scroll has the day, and the other tables have none
+    let view = view_after(&mut scores);
+    assert_eq!((view.blossoms, view.day), (HighScores::TODAY, Some(date)));
+    // And once the initials are written it leads back to the pond
+    for _ in 0..3 {
+        scores.press(Press::Confirm);
+    }
+    assert_eq!(view_after(&mut scores).hint, ScoresView::TODAY_HINT);
+    scores.browse(4);
+    assert_eq!(view_after(&mut scores).day, None);
 }

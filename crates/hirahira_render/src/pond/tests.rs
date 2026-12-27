@@ -138,7 +138,7 @@ fn the_chosen_petal_of_the_menu_is_drawn_brighter_with_darker_ink() {
     let drawing = draw(WINDOW, &view);
     let petals: Vec<&Figure> =
         drawing.under.iter().filter(|figure| figure.motif == Motif::Petal && figure.a[1] == 1.0).collect();
-    assert_eq!(petals.len(), 4, "the four large petals");
+    assert_eq!(petals.len(), 5, "the five large petals");
     assert!(petals[0].a[0] > 0.99 && petals[1].a[0] < 0.01, "Play glows");
     let ink = |label: &str| {
         let first = text::write(

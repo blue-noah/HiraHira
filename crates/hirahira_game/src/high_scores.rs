@@ -5,6 +5,10 @@
 //! A season enters its table when the field fills and the season is swept away: the player types
 //! three initials ([`Initials`]) and the row takes its place. A score equal to one already there
 //! goes below it: who got there first keeps the place, as on the cabinets.
+//!
+//! Today's garden (ADR 0040) has a table of its own, which begins again every day.
+
+use hirahira_garden::Date;
 
 use crate::menu::Press;
 use crate::settings::Settings;
@@ -80,15 +84,35 @@ impl Table {
     }
 }
 
-/// The tables of every number of blossoms, from [`Settings::FEWEST`] to [`Settings::MOST`].
+/// The tables: that of today's garden, [`HighScores::TODAY`], then those of every number of blossoms,
+/// from [`Settings::FEWEST`] to [`Settings::MOST`].
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct HighScores {
     tables: [Table; TABLES],
+    /// The day of the table of today's garden, once one is known.
+    day: Option<Date>,
 }
 
-const TABLES: usize = (Settings::MOST - Settings::FEWEST + 1) as usize;
+const TABLES: usize = (Settings::MOST - HighScores::TODAY + 1) as usize;
 
 impl HighScores {
+    /// The table of today's garden: it comes just before that of the fewest blossoms.
+    pub const TODAY: u8 = Settings::FEWEST - 1;
+
+    /// The day of the table of today's garden.
+    #[must_use]
+    pub const fn day(&self) -> Option<Date> {
+        self.day
+    }
+
+    /// It is the day `date`: if the table of today's garden is of another day, it begins again.
+    pub fn turn_to(&mut self, date: Date) {
+        if self.day != Some(date) {
+            self.day = Some(date);
+            *self.table_mut(Self::TODAY) = Table::default();
+        }
+    }
+
     /// The table for this number of blossoms; outside the range, the nearest one.
     #[must_use]
     pub fn table(&self, blossoms: u8) -> &Table {
@@ -107,21 +131,17 @@ impl HighScores {
     }
 
     /// The tables in TOML, to be saved, in the subset the settings use (ADR 0013): one array of
-    /// strings per number of blossoms, each string the initials and the score.
+    /// strings per number of blossoms, each string the initials and the score; and, once there is a
+    /// day, that of today's garden with its date.
     #[must_use]
     pub fn to_toml(&self) -> String {
         let tables: Vec<String> = (Settings::FEWEST..=Settings::MOST)
-            .zip(&self.tables)
-            .map(|(blossoms, table)| {
-                let rows: Vec<String> = table
-                    .entries
-                    .iter()
-                    .map(|entry| format!("\"{} {}\"", entry.initials.as_str(), entry.score))
-                    .collect();
-                format!("blossoms-{blossoms} = [{}]\n", rows.join(", "))
-            })
+            .map(|blossoms| format!("blossoms-{blossoms} = [{}]\n", rows(self.table(blossoms))))
             .collect();
-        format!("{HEADER}\nversion = {VERSION}\n{}", tables.concat())
+        let today = self.day.map_or_else(String::new, |Date { year, month, day }| {
+            format!("day = {year}-{month}-{day}\ntoday = [{}]\n", rows(self.table(Self::TODAY)))
+        });
+        format!("{HEADER}\nversion = {VERSION}\n{}{today}", tables.concat())
     }
 
     /// The tables written by [`HighScores::to_toml`]. A damaged row is skipped and the others are
@@ -135,14 +155,13 @@ impl HighScores {
             let (key, value) = (key.trim(), value.trim());
             if key == "version" {
                 version = value.parse::<u8>().ok();
-            } else if let Some(blossoms) =
-                key.strip_prefix("blossoms-").and_then(|count| count.parse::<u8>().ok())
-                && (Settings::FEWEST..=Settings::MOST).contains(&blossoms)
-            {
+            } else if key == "day" {
+                scores.day = date(value);
+            } else if let Some(table) = table_of(key) {
                 let rows =
                     value.strip_prefix('[').and_then(|rest| rest.strip_suffix(']')).unwrap_or_default();
                 for row in rows.split(',').filter_map(entry) {
-                    scores.table_mut(blossoms).insert(row);
+                    scores.table_mut(table).insert(row);
                 }
             }
         }
@@ -167,9 +186,35 @@ fn entry(text: &str) -> Option<Entry> {
     Some(Entry { initials: Initials::new(initials)?, score: score.strip_prefix(' ')?.parse().ok()? })
 }
 
+/// The rows of a table as [`HighScores::to_toml`] writes them.
+fn rows(table: &Table) -> String {
+    let rows: Vec<String> = table
+        .entries
+        .iter()
+        .map(|entry| format!("\"{} {}\"", entry.initials.as_str(), entry.score))
+        .collect();
+    rows.join(", ")
+}
+
+/// The table a key of the file names, if it names one.
+fn table_of(key: &str) -> Option<u8> {
+    if key == "today" {
+        return Some(HighScores::TODAY);
+    }
+    let blossoms = key.strip_prefix("blossoms-")?.parse().ok()?;
+    (Settings::FEWEST..=Settings::MOST).contains(&blossoms).then_some(blossoms)
+}
+
+/// The day written as `2026-12-27`, if it is one.
+fn date(text: &str) -> Option<Date> {
+    let (year, rest) = text.split_once('-')?;
+    let (month, day) = rest.split_once('-')?;
+    Some(Date { year: year.parse().ok()?, month: month.parse().ok()?, day: day.parse().ok()? })
+}
+
 /// The position of the table for `blossoms`, clamped to the range.
 fn index(blossoms: u8) -> usize {
-    usize::from(blossoms.clamp(Settings::FEWEST, Settings::MOST) - Settings::FEWEST)
+    usize::from(blossoms.clamp(HighScores::TODAY, Settings::MOST) - HighScores::TODAY)
 }
 
 /// The comment at the top of the high-score file.
@@ -297,7 +342,7 @@ mod tests {
         assert_eq!(scores.table(2).best(), 10);
         assert_eq!(scores.table(6).best(), 60);
         assert_eq!(scores.table(4).best(), 0);
-        assert_eq!(scores.table(0).best(), 10, "below the range, the fewest");
+        assert_eq!(scores.table(0).best(), 0, "below the range, today's garden");
         assert_eq!(scores.table(9).best(), 60, "above the range, the most");
     }
 
@@ -315,9 +360,31 @@ mod tests {
     }
 
     #[test]
+    fn todays_table_comes_back_with_its_day_and_begins_again_the_next() {
+        let date = Date { year: 2026, month: 12, day: 27 };
+        let mut scores = HighScores::default();
+        assert_eq!(scores.day(), None);
+        scores.turn_to(date);
+        scores.table_mut(HighScores::TODAY).insert(row("DAY", 700));
+        let text = scores.to_toml();
+        assert!(text.ends_with("day = 2026-12-27\ntoday = [\"DAY 700\"]\n"), "{text}");
+        assert_eq!(HighScores::from_toml(&text), scores);
+        // The same day keeps the table, another one empties it.
+        scores.turn_to(date);
+        assert_eq!(scores.table(HighScores::TODAY).best(), 700);
+        scores.turn_to(Date { day: 28, ..date });
+        assert_eq!(scores.table(HighScores::TODAY).best(), 0);
+        assert_eq!(scores.day(), Some(Date { day: 28, ..date }));
+        // A damaged day is no day: the table begins again at the next one known.
+        for damaged in ["", "2026", "2026-12", "y-1-2", "2026-m-2", "2026-1-d"] {
+            assert_eq!(HighScores::from_toml(&text.replace("2026-12-27", damaged)).day(), None, "{damaged}");
+        }
+    }
+
+    #[test]
     fn a_damaged_file_keeps_the_good_rows_in_order() {
         let text = "version = 1\nblossoms-4 = [\"AAA 10\", \"bad\", \"BBB 30\", \"CCC x\", \"DDD20\", CCC 5, \"ab 5\", \"AB\", \"EEE 7]\n\
-                    blossoms-9 = [\"OUT 99\"]\nblossoms-x = [\"OUT 99\"]\nblossoms-3 = \"NOT 1\"\nnoise\n";
+                    blossoms-9 = [\"OUT 99\"]\nblossoms-x = [\"OUT 99\"]\nblossoms-3 = \"NOT 1\"\nother = 1\nnoise\n";
         let scores = HighScores::from_toml(text);
         let rows: Vec<u32> = scores.table(4).entries().iter().map(|entry| entry.score).collect();
         assert_eq!(rows, [30, 10]);

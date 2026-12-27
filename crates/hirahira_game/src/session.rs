@@ -4,19 +4,26 @@
 //! runs from an empty field to a full one. When the field fills, the core says
 //! [`Event::SeasonOver`]: the season's points are final, and the session stops ticking for that
 //! frame, so that whoever wants to can hold the sweep while the initials are typed.
+//!
+//! Today's garden (ADR 0040) is a game with an end: the same blossoms for everyone on the same day,
+//! [`TODAY_PAIRS`] pairs of them, and whoever fills the field ends it sooner.
 
 use core::time::Duration;
 
-use hirahira_core::{Buttons, Event, Game, Rules, RulesError};
-use hirahira_garden::Season;
+use hirahira_core::{Buttons, Event, Game, Phase, Rules, RulesError};
+use hirahira_garden::{Date, Season};
 
+use crate::high_scores::HighScores;
 use crate::presenter::Presenter;
 use crate::scene::{Scene, Sprite};
+use crate::settings::Settings;
 
 /// The game ticks in one second.
 pub const TICKS_PER_SECOND: u32 = 60;
 /// The duration of a tick.
 pub const TICK: Duration = Duration::from_nanos(1_000_000_000 / TICKS_PER_SECOND as u64);
+/// The pairs of today's garden.
+pub const TODAY_PAIRS: u32 = 100;
 /// After a long pause (hidden window, debugger) the game does not chase the lost time.
 const MAX_LAG: Duration = Duration::from_millis(250);
 /// How long the colour takes to fade to grey, or to come back, when the pause starts or ends.
@@ -50,6 +57,10 @@ pub struct Session {
     ticks: u64,
     /// The seasons the game has reached, the first included.
     seasons: u32,
+    /// Today's garden: how many pairs it has.
+    pairs: Option<u32>,
+    /// Today's garden has ended.
+    over: bool,
 }
 
 impl Session {
@@ -77,7 +88,42 @@ impl Session {
             best: 0,
             ticks: 0,
             seasons: 1,
+            pairs: None,
+            over: false,
         })
+    }
+
+    /// Today's garden, on the day `date`: the seed is the day's and the rules are always the same,
+    /// so that everyone plays the same blossoms whatever their settings.
+    ///
+    /// # Errors
+    ///
+    /// None in practice: the default rules are valid.
+    pub fn today(date: Date, start: Season) -> Result<Self, RulesError> {
+        let day = date.year.unsigned_abs() * 10_000 + u32::from(date.month) * 100 + u32::from(date.day);
+        // Days next to each other must not give generators next to each other.
+        let seed = day.wrapping_mul(0x9E37_79B1);
+        Self::new(Settings::default().rules(), seed, start)
+            .map(|session| Self { pairs: Some(TODAY_PAIRS), ..session })
+    }
+
+    /// It is today's garden, not an endless game.
+    #[must_use]
+    pub const fn is_today(&self) -> bool {
+        self.pairs.is_some()
+    }
+
+    /// Today's garden has ended, with its last pair or with a full field: nothing moves any more.
+    #[must_use]
+    pub const fn is_over(&self) -> bool {
+        self.over
+    }
+
+    /// The table of the high scores this game competes in: that of its number of blossoms, or that
+    /// of today's garden.
+    #[must_use]
+    pub fn table(&self) -> u8 {
+        if self.is_today() { HighScores::TODAY } else { self.blossoms() }
     }
 
     /// Pauses or resumes the game.
@@ -114,14 +160,15 @@ impl Session {
             return;
         }
         self.lag = (self.lag + elapsed).min(MAX_LAG);
-        while self.lag >= TICK && self.finished.is_none() {
+        while self.lag >= TICK && self.finished.is_none() && !self.over {
             self.lag -= TICK;
             self.tick(buttons());
         }
     }
 
     /// The points of the season that ended in the last [`Session::advance`], when the field
-    /// filled: the score at [`Event::SeasonOver`] minus the score when the season began.
+    /// filled: the score at [`Event::SeasonOver`] minus the score when the season began. In today's
+    /// garden, all its points, when it ended.
     #[must_use]
     pub const fn finished_season(&self) -> Option<u32> {
         self.finished
@@ -147,7 +194,7 @@ impl Session {
         self.seasons
     }
 
-    /// How many blossom varieties are in play: it chooses the table of the high scores.
+    /// How many blossom varieties are in play.
     #[must_use]
     pub fn blossoms(&self) -> u8 {
         self.game.varieties()
@@ -195,7 +242,8 @@ impl Session {
         let alpha = self.lag.as_secs_f32() / TICK.as_secs_f32();
         let scene = self.presenter.scene(&self.game, alpha, self.rest, sprites);
         let score = self.season_points();
-        Scene { grey: self.grey, score, best: Some(self.best.max(score)), ..scene }
+        let left = self.pairs.map(|pairs| pairs.saturating_sub(self.game.pieces()));
+        Scene { grey: self.grey, score, best: Some(self.best.max(score)), left, ..scene }
     }
 
     fn tick(&mut self, buttons: Buttons) {
@@ -220,6 +268,12 @@ impl Session {
                 }
                 _ => {}
             }
+        }
+        // The last pair has landed, and what it moved is still.
+        let last = self.pairs.is_some_and(|pairs| self.game.pieces() >= pairs);
+        if self.is_today() && (self.finished.is_some() || last && self.game.phase() == Phase::Spawning) {
+            self.over = true;
+            self.finished = Some(self.season_points());
         }
     }
 }
@@ -482,5 +536,53 @@ mod tests {
             session.advance(Duration::from_secs(1), Buttons::NONE);
         }
         assert!(session.rest < REST_WRAP, "the pause time starts over after a minute");
+    }
+
+    /// Plays today's garden to its end, holding what `buttons` says, and gives the pieces played.
+    fn play_today(session: &mut Session, buttons: Buttons) -> u32 {
+        let ended = (0..200_000).any(|_| {
+            session.advance(TICK, buttons);
+            session.is_over()
+        });
+        assert!(ended, "today's garden has an end");
+        session.game().pieces()
+    }
+
+    #[test]
+    fn todays_garden_is_the_same_for_everyone_and_changes_with_the_day() {
+        let date = Date { year: 2026, month: 12, day: 27 };
+        let kinds = |date| {
+            let session = Session::today(date, spring()).expect("the default rules are valid");
+            assert!(session.is_today() && !session.is_over());
+            assert_eq!((session.table(), session.blossoms()), (HighScores::TODAY, 4));
+            assert_eq!(session.scene().left, Some(TODAY_PAIRS));
+            session.game().next_pairs().to_vec()
+        };
+        assert_eq!(kinds(date), kinds(date));
+        assert!((1..28).any(|day| kinds(Date { day, ..date }) != kinds(date)));
+    }
+
+    #[test]
+    fn a_full_field_ends_todays_garden_and_nothing_moves_any_more() {
+        // Given today's garden, When every pair drops in the middle
+        let mut session = Session::today(Date { year: 2026, month: 12, day: 27 }, spring()).expect("valid");
+        let pieces = play_today(&mut session, Buttons::SOFT_DROP);
+        // Then the field fills before the last pair, and the points are those of the whole garden
+        assert!(pieces < TODAY_PAIRS, "{pieces}");
+        assert_eq!(session.finished_season(), Some(session.game().score()));
+        let played = session.played();
+        session.advance(TICK * 10, Buttons::NONE);
+        assert_eq!((session.played(), session.finished_season()), (played, None));
+    }
+
+    #[test]
+    fn todays_garden_ends_with_its_last_pair_when_all_is_still() {
+        // Given a garden of three pairs
+        let mut session = Session::today(Date { year: 2026, month: 12, day: 27 }, spring()).expect("valid");
+        session.pairs = Some(3);
+        // Then it ends after the third, before a fourth comes in
+        assert_eq!(play_today(&mut session, Buttons::SOFT_DROP), 3);
+        assert_eq!(session.game().phase(), Phase::Spawning);
+        assert_eq!(session.scene().left, Some(0));
     }
 }

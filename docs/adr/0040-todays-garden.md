@@ -1,0 +1,25 @@
+# 0040. Today's garden
+
+## Status
+
+Accepted on 27 December 2026.
+
+## Context
+
+A game of HiraHira never ends: when the field fills, a gust sweeps it and another season begins. It is calm, but nothing says when to stop, two players never play the same game, and nothing is new tomorrow. A game with an end, the same for everyone and different every day, gives a reason to come back and something to compare. The core is deterministic (ADR 0003), so it needs no server.
+
+## Decision
+
+- **A fifth petal on the pond, Today,** after Play (ADR 0028).
+- **The same blossoms for everyone.** The seed comes from the UTC date, so the garden changes at the same instant all over the world. The rules are the default ones, four blossoms at the Steady pace, whatever the player's settings; the arena, the sound and the ambience stay the player's.
+- **It ends.** After 100 pairs (`TODAY_PAIRS`), when all is still; or sooner, if the field fills. The tablet counts the pairs left where the "HI" is.
+- **A table of the day,** beside those of the numbers of blossoms (ADR 0027): the ten best gardens of the day on this device. It is saved with its date, in the same file and with the same version, since older games skip the keys they do not know, and begins again when the date changes. A garden can be played again: the table keeps the best.
+- **Then the pond comes back,** with the table of the day in front of it.
+- **It lives in the session** (`Session::today`), not in the core: the core's rules and its reference game do not change, nor do the Amiga and the MSX.
+
+## Consequences
+
+- Scores of the same day can be compared by hand. Nothing leaves the device: a table shared by everyone would need a server that plays the recorded inputs again to check them.
+- For the statistics (ADR 0034) it is a game like the others.
+- The garden is still an endless game behind Play: from there the pond is reached only by starting the game again, as before.
+- The Amiga and the MSX do not have it yet: both have the same core, so the same day would give the same blossoms.

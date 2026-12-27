@@ -5,7 +5,7 @@
 //!
 //! - **from the title screen**, by the Scores petal, over the dimmed pond: the table of the blossoms
 //!   chosen in the settings comes first, and ← and → turn to the tables of the other numbers of
-//!   blossoms, from 2 to 6. Esc or Enter roll it up and the pond comes back;
+//!   blossoms, from 2 to 6, and of today's garden before them (ADR 0040). Esc or Enter roll it up and the pond comes back;
 //! - **when a season enters a table**, at the sweep: the season's row is already in its place, and
 //!   the player types three initials in it. ↑ and ↓ walk the letters, → or Enter go to the next one,
 //!   ← or Esc go back; Enter on the third letter writes them. The row then stays lit in the table,
@@ -16,6 +16,8 @@
 //! the app, through [`crate::ScoresStore`].
 
 use core::time::Duration;
+
+use hirahira_garden::Date;
 
 use crate::high_scores::{Entry, HighScores, INITIALS, InitialsEntry, ROWS};
 use crate::menu::{Area, Press};
@@ -67,8 +69,10 @@ pub enum ScoresOutcome {
 pub struct ScoresView {
     /// How unrolled it is, from 0, rolled up under the rod, to 1, open.
     pub unrolled: f32,
-    /// The number of blossoms of the table shown.
+    /// The number of blossoms of the table shown, or [`HighScores::TODAY`].
     pub blossoms: u8,
+    /// The day of the table of today's garden, when it is the one shown.
+    pub day: Option<Date>,
     /// The rows of the table, from the best; `None` where the table has no row yet. While the
     /// initials are typed, the season's row is already in its place, with the letters as they are.
     pub rows: [Option<Entry>; ROWS],
@@ -93,6 +97,8 @@ pub struct ScoresView {
 impl ScoresView {
     /// The title, at the top in the centre.
     pub const TITLE: &'static str = "Best seasons";
+    /// The title of the table of today's garden.
+    pub const TODAY_TITLE: &'static str = "Today's garden";
     /// The paper: as large as the menu's without the atlas.
     pub const PAPER: Area = PAPER;
     /// The vertical centre of the title.
@@ -121,6 +127,8 @@ impl ScoresView {
     pub const TYPING_HINT: &'static str = "Up and down for letters \u{b7} Enter to go on";
     /// The hint once they are written.
     pub const WRITTEN_HINT: &'static str = "Enter to play on";
+    /// The hint once they are written after today's garden, which leads back to the pond.
+    pub const TODAY_HINT: &'static str = "Enter to go back";
 
     /// The vertical centre of the row `row`, from 0 at the top.
     #[must_use]
@@ -212,6 +220,11 @@ impl Scores {
         &self.tables
     }
 
+    /// It is the day `date`: see [`HighScores::turn_to`].
+    pub fn turn_to(&mut self, date: Date) {
+        self.tables.turn_to(date);
+    }
+
     /// The best score of the table for `blossoms`: the "HI".
     #[must_use]
     pub fn best(&self, blossoms: u8) -> u32 {
@@ -251,7 +264,7 @@ impl Scores {
     fn unroll(&mut self, blossoms: u8, browsing: bool) {
         self.open = true;
         self.browsing = browsing;
-        self.blossoms = blossoms.clamp(Settings::FEWEST, Settings::MOST);
+        self.blossoms = blossoms.clamp(HighScores::TODAY, Settings::MOST);
         self.typing = None;
         self.written = None;
         self.cursor = 0.0;
@@ -285,7 +298,7 @@ impl Scores {
             Press::Confirm | Press::Back => self.close(),
             Press::Left | Press::Right if self.browsing => {
                 let blossoms = if press == Press::Left {
-                    self.blossoms.saturating_sub(1).max(Settings::FEWEST)
+                    self.blossoms.saturating_sub(1).max(HighScores::TODAY)
                 } else {
                     (self.blossoms + 1).min(Settings::MOST)
                 };
@@ -366,6 +379,8 @@ impl Scores {
             ScoresView::TYPING_HINT
         } else if self.browsing {
             ScoresView::BROWSE_HINT
+        } else if self.blossoms == HighScores::TODAY {
+            ScoresView::TODAY_HINT
         } else {
             ScoresView::WRITTEN_HINT
         };
@@ -373,12 +388,13 @@ impl Scores {
         Some(ScoresView {
             unrolled: smoothstep(self.shown),
             blossoms: self.blossoms,
+            day: self.tables.day().filter(|_| self.blossoms == HighScores::TODAY),
             rows: core::array::from_fn(|index| entries.get(index).copied()),
             chosen,
             wash: Area { half_height: ROW_STEP / 2.0 * self.glow, ..ScoresView::band(row) },
             glow: self.glow,
             cursor: self.typing.map(|_| self.cursor),
-            less: self.browsing && self.blossoms > Settings::FEWEST,
+            less: self.browsing && self.blossoms > HighScores::TODAY,
             more: self.browsing && self.blossoms < Settings::MOST,
             hint,
         })

@@ -12,7 +12,7 @@
 //! Nothing flashes: the marker and the wash come in softly. At the bottom a faint line says which
 //! keys do what.
 
-use hirahira_game::{Background, INITIALS, ScoresView};
+use hirahira_game::{Background, HighScores, INITIALS, ScoresView};
 
 use crate::ink::Mark;
 use crate::layout::Layout;
@@ -93,13 +93,18 @@ fn dashes(sheet: &Sheet, brush: &mut Brush, y: f32, cursor: f32, cell: f32) -> V
 fn words(sheet: &Sheet, view: &ScoresView, cell: f32) -> Vec<Letter> {
     let ink = |size: f32, opacity: f32| Lettering { size: size * cell, tracking: 0.0, colour: INK, opacity };
     let title = Lettering { tracking: TITLE_TRACKING, ..ink(TITLE_SIZE, TITLE_OPACITY) };
+    let today = view.blossoms == HighScores::TODAY;
     let mut letters = text::write(
-        ScoresView::TITLE,
+        if today { ScoresView::TODAY_TITLE } else { ScoresView::TITLE },
         sheet.baseline(0.0, ScoresView::TITLE_Y, TITLE_SIZE),
         Align::Centre,
         title,
     );
-    let table = format!("{} blossoms", view.blossoms);
+    let table = if today {
+        view.day.map_or_else(String::new, |day| format!("{} {}", day.day, day.month_name()))
+    } else {
+        format!("{} blossoms", view.blossoms)
+    };
     let place = sheet.baseline(0.0, ScoresView::TABLE_Y, TEXT_SIZE);
     letters.extend(text::write(&table, place, Align::Centre, ink(TEXT_SIZE, TEXT_FULL)));
     for (sign, x, open) in

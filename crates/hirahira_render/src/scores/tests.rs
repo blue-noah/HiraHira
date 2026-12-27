@@ -1,7 +1,7 @@
 use core::time::Duration;
 
 use hirahira_game::{Area, Entry, HighScores, Initials, Press, Scores};
-use hirahira_garden::Season;
+use hirahira_garden::{Date, Season};
 
 use super::*;
 use crate::font::{CAP_HEIGHT, GLYPHS, UNITS_PER_EM};
@@ -214,4 +214,18 @@ fn a_touch_lands_on_the_paper_where_its_signs_are_drawn() {
 fn the_places_of_the_letters_are_measured_from_the_first() {
     assert!(close(letter_x(2) - letter_x(0), 2.0 * ScoresView::LETTER_STEP));
     assert!(close(place_number(usize::MAX), 255.0));
+}
+
+#[test]
+fn the_table_of_todays_garden_has_its_own_title_and_the_day() {
+    let written = |view: &ScoresView| {
+        let layout = layout();
+        let drawing = draw_scores(&layout, &settled(AUTUMN), view);
+        let line = |y, size| text_of(&line_at(&layout, &drawing, y, size));
+        (line(ScoresView::TITLE_Y, TITLE_SIZE), line(ScoresView::TABLE_Y, TEXT_SIZE))
+    };
+    let day = Some(Date { year: 2026, month: 12, day: 27 });
+    let today = ScoresView { blossoms: HighScores::TODAY, day, less: false, more: false, ..browsing() };
+    assert_eq!(written(&today), ("Today'sgarden".to_owned(), "27December".to_owned()));
+    assert_eq!(written(&ScoresView { day: None, ..today }).1, "", "no day is known yet");
 }

@@ -129,8 +129,8 @@ mod tests {
     fn every_event_of_the_title_screen_has_its_cue() {
         let cases = [
             (TitleEvent::Chosen(Choice::Play), Cue::Choose(0)),
-            (TitleEvent::Chosen(Choice::Scores), Cue::Choose(2)),
-            (TitleEvent::Chosen(Choice::Quit), Cue::Choose(3)),
+            (TitleEvent::Chosen(Choice::Scores), Cue::Choose(3)),
+            (TitleEvent::Chosen(Choice::Quit), Cue::Choose(4)),
             (TitleEvent::Confirmed(Choice::Settings), Cue::Confirm),
             (TitleEvent::Confirmed(Choice::Play), Cue::Confirm),
             (TitleEvent::SettingsOpened, Cue::Rustle),
