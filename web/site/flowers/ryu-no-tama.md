@@ -14,6 +14,6 @@ In the game it is the blue flower of winter, always in play.
 
 [Play HiraHira](https://hirahira.keepcalm.fun/play)
 
-[BeforeFukujusō](https://hirahira.keepcalm.fun/flowers/fukujuso.md) [AfterKantsubaki](https://hirahira.keepcalm.fun/flowers/kantsubaki.md)
+[Before Fukujusō](https://hirahira.keepcalm.fun/flowers/fukujuso.md) [After Kantsubaki](https://hirahira.keepcalm.fun/flowers/kantsubaki.md)
 
 This page: <https://hirahira.keepcalm.fun/flowers/ryu-no-tama>

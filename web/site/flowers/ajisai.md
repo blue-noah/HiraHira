@@ -14,6 +14,6 @@ In the game it is the blue flower of summer, always in play.
 
 [Play HiraHira](https://hirahira.keepcalm.fun/play)
 
-[BeforeHimawari](https://hirahira.keepcalm.fun/flowers/himawari.md) [AfterSarusuberi](https://hirahira.keepcalm.fun/flowers/sarusuberi.md)
+[Before Himawari](https://hirahira.keepcalm.fun/flowers/himawari.md) [After Sarusuberi](https://hirahira.keepcalm.fun/flowers/sarusuberi.md)
 
 This page: <https://hirahira.keepcalm.fun/flowers/ajisai>

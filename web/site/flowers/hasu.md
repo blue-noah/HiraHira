@@ -14,6 +14,6 @@ In the game it is the pink flower of summer, in play from five kinds of blossom 
 
 [Play HiraHira](https://hirahira.keepcalm.fun/play)
 
-[BeforeKuchinashi](https://hirahira.keepcalm.fun/flowers/kuchinashi.md) [AfterHanashōbu](https://hirahira.keepcalm.fun/flowers/hanashobu.md)
+[Before Kuchinashi](https://hirahira.keepcalm.fun/flowers/kuchinashi.md) [After Hanashōbu](https://hirahira.keepcalm.fun/flowers/hanashobu.md)
 
 This page: <https://hirahira.keepcalm.fun/flowers/hasu>

@@ -34,8 +34,9 @@
   }
   .bloom-line { position: absolute; z-index: 1; height: 4px; left: calc(var(--from) * var(--month)); width: calc(var(--long) * var(--month) - 5px); bottom: calc(var(--strip) + 0.3rem + var(--line) * 8px); background: var(--c); }
   .now {
-    position: absolute; z-index: 2; inset: 0 auto var(--strip); left: calc(var(--day, 0) * var(--month)); border-left: 2px solid var(--white); pointer-events: none;
-    padding: 4.4rem 0 0 0.6rem; color: var(--white); font: 1.05rem/1 var(--face); scroll-margin-inline: 50vw;
+    position: absolute; z-index: 2; inset: 0 auto var(--strip); left: calc(var(--day, 0) * var(--month)); border-left: 2px solid var(--light); outline: 1px solid var(--plum); width: 0; pointer-events: none;
+    font: 1.05rem/1 var(--face);
+    & span { position: absolute; top: 3.9rem; left: 0; padding: 0.4rem 0.7rem; background: var(--plum); color: var(--light); } scroll-margin-inline: 50vw;
     &:not(.set) { visibility: hidden; }
   }
 
@@ -70,6 +71,8 @@
     & figcaption { margin: 0; padding: 1.1rem max(20px, 3vw) 1.6rem; background: var(--ground); color: var(--ink); }
     & strong { display: block; font: 1.45rem/1.2 var(--face); }
   }
+  /* The capture is among the seasons too: phones and tablets do not download it twice. */
+  @media (max-width: 860px) { .side figure { display: none; } }
   @media (max-width: 860px) { .side, .pond { grid-template-columns: minmax(0, 1fr); } }
   @media (max-width: 620px) {
     .faq dl { grid-template-columns: minmax(0, 1fr); }
@@ -119,10 +122,10 @@
   @media print {
     @page { size: A4; margin: 14mm; }
     * { background: none !important; color: black !important; }
-    body { font-size: 10pt; line-height: 1.42; }
+    body { font-size: 10pt; line-height: 1.42; overflow: visible; }
     .skip-link, header.top, footer, .hero img, .button, .months, .bloom-line, .now, .part > b, .blossom, .blossom-card .close,
     .blossom-card .more, .side > figure, .pond figure, #about, #flowers, #seasons, .faq, #statistics, .cta { display: none !important; }
-    .run, .view, .track, .year, .part, .hero, .part > .head { display: block !important; position: static !important; width: auto !important; height: auto !important; overflow: visible !important; animation: none !important; padding: 0; }
+    .run, .view, .track, .year, .part, .hero, .part > .head { display: block !important; position: static !important; width: auto !important; height: auto !important; overflow: visible !important; container-type: normal !important; animation: none !important; padding: 0; }
     section { padding: 0 0 6mm; }
     .hero h1 strong { font-size: 30pt; }
     h2 { font-size: 18pt; break-after: avoid; margin: 4mm 0 2mm; }

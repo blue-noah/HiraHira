@@ -14,6 +14,6 @@ In the game it is the pink flower of autumn, in play from five kinds of blossom 
 
 [Play HiraHira](https://hirahira.keepcalm.fun/play)
 
-[BeforeShūmeigiku](https://hirahira.keepcalm.fun/flowers/shumeigiku.md) [AfterHagi](https://hirahira.keepcalm.fun/flowers/hagi.md)
+[Before Shūmeigiku](https://hirahira.keepcalm.fun/flowers/shumeigiku.md) [After Hagi](https://hirahira.keepcalm.fun/flowers/hagi.md)
 
 This page: <https://hirahira.keepcalm.fun/flowers/kosumosu>

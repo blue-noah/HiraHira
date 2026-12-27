@@ -14,6 +14,6 @@ In the game it is the white flower of autumn, in play from four kinds of blossom
 
 [Play HiraHira](https://hirahira.keepcalm.fun/play)
 
-[BeforeHiganbana](https://hirahira.keepcalm.fun/flowers/higanbana.md) [AfterKosumosu](https://hirahira.keepcalm.fun/flowers/kosumosu.md)
+[Before Higanbana](https://hirahira.keepcalm.fun/flowers/higanbana.md) [After Kosumosu](https://hirahira.keepcalm.fun/flowers/kosumosu.md)
 
 This page: <https://hirahira.keepcalm.fun/flowers/shumeigiku>

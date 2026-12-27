@@ -14,6 +14,6 @@ In the game it is the yellow flower of spring, always in play.
 
 [Play HiraHira](https://hirahira.keepcalm.fun/play)
 
-[BeforeHabotan](https://hirahira.keepcalm.fun/flowers/habotan.md) [AfterNemofira](https://hirahira.keepcalm.fun/flowers/nemofira.md)
+[Before Habotan](https://hirahira.keepcalm.fun/flowers/habotan.md) [After Nemofira](https://hirahira.keepcalm.fun/flowers/nemofira.md)
 
 This page: <https://hirahira.keepcalm.fun/flowers/rengyo>

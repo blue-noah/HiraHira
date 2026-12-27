@@ -2,7 +2,7 @@
 
 > A calm falling-blossom puzzle game set in a Japanese garden, free in the browser (WebGPU), without download, account or ads. Match 4 blossoms of a kind on a field of 6 columns and 12 rows, build chains, and drift through the four seasons. 24 real flowers, each in the months it blooms in Japan. Also for the Amiga 1200 and the MSX2++.
 
-Every page has a Markdown version at its address with `.md` added.
+The home page and the page of every flower are also in Markdown, linked here.
 
 ## The game
 

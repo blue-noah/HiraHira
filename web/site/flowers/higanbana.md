@@ -14,6 +14,6 @@ In the game it is the crimson flower of autumn, in play from three kinds of blos
 
 [Play HiraHira](https://hirahira.keepcalm.fun/play)
 
-[BeforeRindō](https://hirahira.keepcalm.fun/flowers/rindo.md) [AfterShūmeigiku](https://hirahira.keepcalm.fun/flowers/shumeigiku.md)
+[Before Rindō](https://hirahira.keepcalm.fun/flowers/rindo.md) [After Shūmeigiku](https://hirahira.keepcalm.fun/flowers/shumeigiku.md)
 
 This page: <https://hirahira.keepcalm.fun/flowers/higanbana>

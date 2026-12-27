@@ -14,6 +14,6 @@ In the game it is the crimson flower of spring, in play from three kinds of blos
 
 [Play HiraHira](https://hirahira.keepcalm.fun/play)
 
-[BeforeNemofira](https://hirahira.keepcalm.fun/flowers/nemofira.md) [AfterAsebi](https://hirahira.keepcalm.fun/flowers/asebi.md)
+[Before Nemofira](https://hirahira.keepcalm.fun/flowers/nemofira.md) [After Asebi](https://hirahira.keepcalm.fun/flowers/asebi.md)
 
 This page: <https://hirahira.keepcalm.fun/flowers/botan>

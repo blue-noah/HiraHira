@@ -12,7 +12,9 @@ const [home, play, status, lost, amiga, amigaPlay, amigaLost, msx, msxPlay, msxL
   "site/index", "site/play", "site/status", "site/404", "amiga/index", "amiga/play", "amiga/404", "msx/index",
   "msx/play", "msx/404",
 ].map(page => read(`web/${page}.html`)));
-const PAGES = { home, play, status, lost, amiga, amigaPlay, amigaLost, msx, msxPlay, msxLost };
+const flowers = game.seasons.flatMap(season => season.flowers);
+const flowerPages = Object.fromEntries(await Promise.all(flowers.map(async ({ slug }) => [slug, await read(`web/site/flowers/${slug}.html`)])));
+const PAGES = { ...flowerPages, home, play, status, lost, amiga, amigaPlay, amigaLost, msx, msxPlay, msxLost };
 
 const count = (text, part) => text.split(part).length - 1;
 const matches = (text, pattern) => [...text.matchAll(pattern)].map(([, found]) => found);
@@ -50,10 +52,57 @@ test("every blossom has its card, and flowers in at least one month of its seaso
   assert.equal(count(home, 'class="blossom-card" popover '), game.seasons.flatMap(season => season.flowers).length);
 });
 
+test("the year puts every flower within the months its card tells", () => {
+  for (const [place, season] of game.seasons.entries()) {
+    for (const { slug } of season.flowers) {
+      const [period] = matches(card(slug), /<span class="bloom">(.*?)<\/span>/g);
+      const at = Number(matches(home.split(`popovertarget="blossom-${slug}"`)[1], /--at: ([\d.]+)/g)[0]) + 3 * place;
+      const line = home.split(`<article id="blossom-${slug}"`)[1].split("</article>")[1];
+      const [from, long] = [/--from: (-?[\d.]+)/, /--long: ([\d.]+)/].map(value => Number(line.match(value)[1]));
+      const months = flowering(period).map(month => (month + 9) % 12);
+      const start = from + 3 * place;
+      assert.ok(at >= start && at < start + long, `${slug}: at ${at}, blooms from ${start} for ${long}`);
+      assert.equal(Math.floor(start), months[0], `${slug}: ${period}`);
+      // A period that runs into March stops at the end of the page's year.
+      const last = Math.min(months[0] + months.length, 12);
+      assert.ok(start + long > last - 1 && start + long <= last, `${slug}: ${period} ends at ${start + long}`);
+    }
+  }
+});
+
+test("every flower has its page, in the site map, in llms.txt and in Markdown, with its story", async () => {
+  const address = "https://hirahira.keepcalm.fun/";
+  const [map, llms] = [await read("web/site/sitemap.xml"), await read("web/site/llms.txt")];
+  assert.equal(count(map, "<loc>"), flowers.length + 1);
+  for (const { slug } of flowers) {
+    const page = flowerPages[slug];
+    const story = matches(card(slug), /<\/p>\s*<p>(.*?)<\/p>/g)[0];
+    assert.ok(page.includes(`<p>${story}</p>`), slug);
+    assert.ok(home.includes(`<li><a href="/flowers/${slug}">`), slug);
+    assert.ok(page.includes(`<link rel="canonical" href="${address}flowers/${slug}">`), slug);
+    assert.ok(map.includes(`<loc>${address}flowers/${slug}</loc>`), slug);
+    assert.ok(llms.includes(`(${address}flowers/${slug}.md)`), slug);
+    const plain = story.replace(/<\/?(i|em)>/g, "*");
+    for (const text of [await read(`web/site/flowers/${slug}.md`), await read("web/site/index.md")]) assert.ok(text.includes(plain), slug);
+  }
+  for (const page of [home, ...Object.values(flowerPages)]) {
+    for (const data of matches(page, /<script type="(?:application\/ld\+json|speculationrules)">([\s\S]*?)<\/script>/g)) JSON.parse(data);
+  }
+});
+
+test("the Markdown of the home page has every heading, question and answer of the page", async () => {
+  const words = text => text.replace(/&#39;/g, "'").replace(/&amp;/g, "&").replace(/<[^>]*>|[*`|[\]]|\]?\(https?:[^)]*\)/g, " ").replace(/\s+/g, " ").trim();
+  const markdown = words(await read("web/site/index.md"));
+  const main = home.split("<main")[1].split("</main>")[0];
+  for (const text of matches(main, /<(?:h2|h3|dt|dd|p)[^>]*>([\s\S]*?)<\/(?:h2|h3|dt|dd|p)>/g)) {
+    assert.ok(markdown.replace(/ /g, "").includes(words(text).replace(/ /g, "")), words(text));
+  }
+});
+
 test("the words about blossoms and seasons are complete sentences, their HTML balanced", () => {
   const cards = game.seasons.flatMap(season => season.flowers).map(flower => card(flower.slug));
   for (const one of cards) {
-    const about = matches(one, /<\/span>\s*<p>(.*?)<\/p>/g)[0];
+    const about = matches(one, /<\/p>\s*<p>(.*?)<\/p>/g)[0];
     const picture = matches(one, / alt="(.*?)"/g)[0];
     for (const text of [about, picture]) assert.match(text, /^(?!.* {2}).+\.$/, text);
     assert.equal(count(about, "<i>"), count(about, "</i>"), about);

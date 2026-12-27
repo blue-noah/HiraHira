@@ -14,6 +14,6 @@ In the game it is the blue flower of autumn, always in play.
 
 [Play HiraHira](https://hirahira.keepcalm.fun/play)
 
-[BeforeKiku](https://hirahira.keepcalm.fun/flowers/kiku.md) [AfterHiganbana](https://hirahira.keepcalm.fun/flowers/higanbana.md)
+[Before Kiku](https://hirahira.keepcalm.fun/flowers/kiku.md) [After Higanbana](https://hirahira.keepcalm.fun/flowers/higanbana.md)
 
 This page: <https://hirahira.keepcalm.fun/flowers/rindo>

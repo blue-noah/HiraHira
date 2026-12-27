@@ -1,6 +1,6 @@
 ![Pale pink five-petalled cherry blossom with a rosy centre.](https://hirahira.keepcalm.fun/img/flowers/sakura.svg)
 
-# **HiraHira**ひらひらA calm falling-blossom puzzle game
+# **HiraHira** ひらひら A calm falling-blossom puzzle game
 
 Pairs of flowers drift down into a Japanese garden. Bring four of a kind together and they scatter in the wind, and the blossoms above fall into place for a chain reaction. No timer to beat and no game over: only the seasons turning, one bloom at a time.
 
@@ -22,8 +22,6 @@ Bright yellow, four-lobed flowers that cover the bare branches before the leaves
 
 [The page of rengyō](https://hirahira.keepcalm.fun/flowers/rengyo.md)
 
-- **
-
 ![Sky-blue nemophila flower with a white, speckled eye.](https://hirahira.keepcalm.fun/img/flowers/nemofira.svg)
 
 ### Nemofira ネモフィラ
@@ -33,8 +31,6 @@ Nemophila · *Nemophila menziesii* · April – May
 A small wildflower from California and western North America, with sky-blue petals and a white, speckled eye. In Japan it is best known from Hitachi Seaside Park in Ibaraki, where it turns Miharashi Hill entirely blue in mid to late April.
 
 [The page of nemofira](https://hirahira.keepcalm.fun/flowers/nemofira.md)
-
-- **
 
 ![Full, crimson double tree peony.](https://hirahira.keepcalm.fun/img/flowers/botan.svg)
 
@@ -46,8 +42,6 @@ Known in China as the “king of flowers”, the tree peony arrived from China m
 
 [The page of botan](https://hirahira.keepcalm.fun/flowers/botan.md)
 
-- **
-
 ![Hanging white bell-shaped flowers of Japanese andromeda.](https://hirahira.keepcalm.fun/img/flowers/asebi.svg)
 
 ### Asebi 馬酔木
@@ -57,8 +51,6 @@ Japanese andromeda · *Pieris japonica* · March – May
 A native shrub with drooping strings of tiny white bells. Its name is written “horse-drunk tree”: the plant is toxic, and a horse that eats its leaves is said to stagger as if drunk. The deer of Nara leave it alone, so it is plentiful in Nara Park, and it already appears in the Man’yōshū, an 8th-century poetry anthology.
 
 [The page of asebi](https://hirahira.keepcalm.fun/flowers/asebi.md)
-
-- **
 
 ![Pale pink five-petalled cherry blossom with a rosy centre.](https://hirahira.keepcalm.fun/img/flowers/sakura.svg)
 
@@ -70,8 +62,6 @@ Often called the national flower of Japan, though none is official. Somei-yoshin
 
 [The page of sakura](https://hirahira.keepcalm.fun/flowers/sakura.md)
 
-- **
-
 ![Long hanging cluster of purple wisteria.](https://hirahira.keepcalm.fun/img/flowers/fuji.svg)
 
 ### Fuji 藤
@@ -81,8 +71,6 @@ Wisteria · *Wisteria floribunda* · April – May
 A native climbing vine with fragrant clusters that, in some varieties, hang longer than a metre. It is trained over wooden trellises, *fujidana*, to form shady canopies of hanging flowers; the great wisteria of Ashikaga Flower Park, dating back to the 1860s, draws crowds every spring.
 
 [The page of fuji](https://hirahira.keepcalm.fun/flowers/fuji.md)
-
-- **
 
 ## Summer 夏
 
@@ -98,8 +86,6 @@ Its Japanese name means “turning with the sun”, though only young plants rea
 
 [The page of himawari](https://hirahira.keepcalm.fun/flowers/himawari.md)
 
-- **
-
 ![Round blue hydrangea flower head.](https://hirahira.keepcalm.fun/img/flowers/ajisai.svg)
 
 ### Ajisai 紫陽花
@@ -109,8 +95,6 @@ Hydrangea · *Hydrangea macrophylla* · June – July
 Native to Japan and the flower of *tsuyu*, the rainy season. In acidic soil it takes up aluminium and turns blue; in neutral or alkaline soil it leans pink. Buddhist temples in Kamakura and Kyoto draw crowds to their hydrangea paths in June. In the game it is always blue.
 
 [The page of ajisai](https://hirahira.keepcalm.fun/flowers/ajisai.md)
-
-- **
 
 ![Upright crimson cluster of crape myrtle flowers.](https://hirahira.keepcalm.fun/img/flowers/sarusuberi.svg)
 
@@ -122,8 +106,6 @@ Its kanji mean “a hundred days of red”, for its very long bloom of frilly, c
 
 [The page of sarusuberi](https://hirahira.keepcalm.fun/flowers/sarusuberi.md)
 
-- **
-
 ![Creamy white double gardenia.](https://hirahira.keepcalm.fun/img/flowers/kuchinashi.svg)
 
 ### Kuchinashi 梔子
@@ -133,8 +115,6 @@ Gardenia · *Gardenia jasminoides* · June – July
 White flowers that fade to cream, with a heavy, sweet scent that fills the air in early summer. Its orange fruit never splits open, which may explain the name “no mouth”, and has long been used as a yellow food dye.
 
 [The page of kuchinashi](https://hirahira.keepcalm.fun/flowers/kuchinashi.md)
-
-- **
 
 ![Pink lotus flower seen from the side.](https://hirahira.keepcalm.fun/img/flowers/hasu.svg)
 
@@ -146,8 +126,6 @@ Rising spotless from muddy ponds, the lotus is a symbol of purity in Buddhism. E
 
 [The page of hasu](https://hirahira.keepcalm.fun/flowers/hasu.md)
 
-- **
-
 ![Purple Japanese iris with yellow markings.](https://hirahira.keepcalm.fun/img/flowers/hanashobu.svg)
 
 ### Hanashōbu 花菖蒲
@@ -157,8 +135,6 @@ Japanese iris · *Iris ensata* · June
 Bred into hundreds of varieties since the Edo period, with broad, flat petals in purple, white and pink. Iris gardens are planted in wet fields, like the one in the Inner Garden of Meiji Jingū in Tokyo.
 
 [The page of hanashōbu](https://hirahira.keepcalm.fun/flowers/hanashobu.md)
-
-- **
 
 ## Autumn 秋
 
@@ -174,8 +150,6 @@ The flower of autumn and of the imperial house, whose crest is a sixteen-petalle
 
 [The page of kiku](https://hirahira.keepcalm.fun/flowers/kiku.md)
 
-- **
-
 ![Three upright blue gentian bells.](https://hirahira.keepcalm.fun/img/flowers/rindo.svg)
 
 ### Rindō 竜胆
@@ -185,8 +159,6 @@ Gentian · *Gentiana scabra* var. *buergeri* · September – November
 Blue-violet bells that open in the sun and close again when the sky turns grey. The name, “dragon’s gall”, comes from the Chinese name of its bitter root, used in traditional medicine: one explanation is that its bitterness was likened to a dragon’s gall rather than a bear’s.
 
 [The page of rindō](https://hirahira.keepcalm.fun/flowers/rindo.md)
-
-- **
 
 ![Red spider lily with long curling stamens.](https://hirahira.keepcalm.fun/img/flowers/higanbana.svg)
 
@@ -198,8 +170,6 @@ It seems to appear all at once around the autumn equinox, *higan*, lining the ed
 
 [The page of higanbana](https://hirahira.keepcalm.fun/flowers/higanbana.md)
 
-- **
-
 ![White Japanese anemone with a yellow centre.](https://hirahira.keepcalm.fun/img/flowers/shumeigiku.svg)
 
 ### Shūmeigiku 秋明菊
@@ -209,8 +179,6 @@ Japanese anemone · *Eriocapitella japonica* · September – October
 Despite its name, “autumn-bright chrysanthemum”, it is no chrysanthemum but a Japanese anemone, of the buttercup family. Long ago it came from China and ran wild; it was common around Kibune, north of Kyoto, and is also called *kibunegiku*. The original is rosy purple and double, with many petal-like sepals; the white form with few sepals drawn here is one of the garden hybrids sold under its name.
 
 [The page of shūmeigiku](https://hirahira.keepcalm.fun/flowers/shumeigiku.md)
-
-- **
 
 ![Pink cosmos flower with a golden centre.](https://hirahira.keepcalm.fun/img/flowers/kosumosu.svg)
 
@@ -222,8 +190,6 @@ A Mexican flower that reached Japan in the late 19th century and is also called 
 
 [The page of kosumosu](https://hirahira.keepcalm.fun/flowers/kosumosu.md)
 
-- **
-
 ![Arching branch of small purple bush clover flowers, with leaves of three leaflets.](https://hirahira.keepcalm.fun/img/flowers/hagi.svg)
 
 ### Hagi 萩
@@ -233,8 +199,6 @@ Bush clover · *Lespedeza* · July – October
 Arching branches covered in small reddish-purple flowers. One of the Seven Flowers of Autumn, it is the plant most often sung in the Man’yōshū, Japan’s oldest surviving anthology of *waka* poetry.
 
 [The page of hagi](https://hirahira.keepcalm.fun/flowers/hagi.md)
-
-- **
 
 ## Winter 冬
 
@@ -250,8 +214,6 @@ Its name means “fortune and long life”, and since the Edo period it has been
 
 [The page of fukujusō](https://hirahira.keepcalm.fun/flowers/fukujuso.md)
 
-- **
-
 ![Cluster of deep blue mondo grass berries among thin leaves.](https://hirahira.keepcalm.fun/img/flowers/ryu-no-tama.svg)
 
 ### Ryū no tama 竜の玉
@@ -261,8 +223,6 @@ Mondo grass berries · *Ophiopogon japonicus* · November – February
 “Dragon’s jewels”: deep blue berries hidden in the low tufts of mondo grass, *ryū no hige* or “dragon’s beard”, a common ground cover in Japanese gardens. Strictly they are bare seeds, and thrown hard at the ground they bounce: children have long played with them.
 
 [The page of ryū no tama](https://hirahira.keepcalm.fun/flowers/ryu-no-tama.md)
-
-- **
 
 ![Full red winter camellia.](https://hirahira.keepcalm.fun/img/flowers/kantsubaki.svg)
 
@@ -274,8 +234,6 @@ A low camellia that blooms in the coldest months, deep pink to red against the s
 
 [The page of kantsubaki](https://hirahira.keepcalm.fun/flowers/kantsubaki.md)
 
-- **
-
 ![White narcissus with a deep yellow cup.](https://hirahira.keepcalm.fun/img/flowers/suisen.svg)
 
 ### Suisen 水仙
@@ -285,8 +243,6 @@ Chinese sacred lily · *Narcissus tazetta* subsp. *chinensis* · Late December �
 Fragrant white stars with a golden cup. Brought from China long ago, it now grows wild on coasts such as Echizen in Fukui and Awaji Island, where whole steep slopes bloom in midwinter.
 
 [The page of suisen](https://hirahira.keepcalm.fun/flowers/suisen.md)
-
-- **
 
 ![Pink plum blossom with fine stamens.](https://hirahira.keepcalm.fun/img/flowers/ume.svg)
 
@@ -298,8 +254,6 @@ One of the first trees to blossom, opening in the cold weeks before spring. In t
 
 [The page of ume](https://hirahira.keepcalm.fun/flowers/ume.md)
 
-- **
-
 ![Ornamental cabbage rosette, purple in the centre and green outside.](https://hirahira.keepcalm.fun/img/flowers/habotan.svg)
 
 ### Habotan 葉牡丹
@@ -309,8 +263,6 @@ Ornamental kale · *Brassica oleracea* (Acephala Group) · December – February
 “Leaf peony”: a leafy cabbage that reached Japan in the Edo period and was bred there for its rosette, whose centre turns white, pink or purple as the nights grow colder. It brightens gardens and flower arrangements for the New Year.
 
 [The page of habotan](https://hirahira.keepcalm.fun/flowers/habotan.md)
-
-- **
 
 ## The flowers of HiraHira
 

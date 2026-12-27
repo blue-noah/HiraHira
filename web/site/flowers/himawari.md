@@ -14,6 +14,6 @@ In the game it is the yellow flower of summer, always in play.
 
 [Play HiraHira](https://hirahira.keepcalm.fun/play)
 
-[BeforeFuji](https://hirahira.keepcalm.fun/flowers/fuji.md) [AfterAjisai](https://hirahira.keepcalm.fun/flowers/ajisai.md)
+[Before Fuji](https://hirahira.keepcalm.fun/flowers/fuji.md) [After Ajisai](https://hirahira.keepcalm.fun/flowers/ajisai.md)
 
 This page: <https://hirahira.keepcalm.fun/flowers/himawari>

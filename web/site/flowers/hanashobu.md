@@ -14,6 +14,6 @@ In the game it is the violet flower of summer, in play from six kinds of blossom
 
 [Play HiraHira](https://hirahira.keepcalm.fun/play)
 
-[BeforeHasu](https://hirahira.keepcalm.fun/flowers/hasu.md) [AfterKiku](https://hirahira.keepcalm.fun/flowers/kiku.md)
+[Before Hasu](https://hirahira.keepcalm.fun/flowers/hasu.md) [After Kiku](https://hirahira.keepcalm.fun/flowers/kiku.md)
 
 This page: <https://hirahira.keepcalm.fun/flowers/hanashobu>

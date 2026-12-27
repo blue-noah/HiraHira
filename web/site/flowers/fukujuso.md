@@ -14,6 +14,6 @@ In the game it is the yellow flower of winter, always in play.
 
 [Play HiraHira](https://hirahira.keepcalm.fun/play)
 
-[BeforeHagi](https://hirahira.keepcalm.fun/flowers/hagi.md) [AfterRyū no tama](https://hirahira.keepcalm.fun/flowers/ryu-no-tama.md)
+[Before Hagi](https://hirahira.keepcalm.fun/flowers/hagi.md) [After Ryū no tama](https://hirahira.keepcalm.fun/flowers/ryu-no-tama.md)
 
 This page: <https://hirahira.keepcalm.fun/flowers/fukujuso>

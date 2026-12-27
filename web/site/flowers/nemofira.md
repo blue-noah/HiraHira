@@ -14,6 +14,6 @@ In the game it is the blue flower of spring, always in play.
 
 [Play HiraHira](https://hirahira.keepcalm.fun/play)
 
-[BeforeRengyō](https://hirahira.keepcalm.fun/flowers/rengyo.md) [AfterBotan](https://hirahira.keepcalm.fun/flowers/botan.md)
+[Before Rengyō](https://hirahira.keepcalm.fun/flowers/rengyo.md) [After Botan](https://hirahira.keepcalm.fun/flowers/botan.md)
 
 This page: <https://hirahira.keepcalm.fun/flowers/nemofira>

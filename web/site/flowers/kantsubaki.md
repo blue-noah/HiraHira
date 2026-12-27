@@ -14,6 +14,6 @@ In the game it is the crimson flower of winter, in play from three kinds of blos
 
 [Play HiraHira](https://hirahira.keepcalm.fun/play)
 
-[BeforeRyū no tama](https://hirahira.keepcalm.fun/flowers/ryu-no-tama.md) [AfterSuisen](https://hirahira.keepcalm.fun/flowers/suisen.md)
+[Before Ryū no tama](https://hirahira.keepcalm.fun/flowers/ryu-no-tama.md) [After Suisen](https://hirahira.keepcalm.fun/flowers/suisen.md)
 
 This page: <https://hirahira.keepcalm.fun/flowers/kantsubaki>

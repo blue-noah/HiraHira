@@ -107,7 +107,7 @@
       <div class="track">
         <section class="hero spring">
           <img src="{{ <address path="img/flowers/sakura.svg"/> }}" width="600" height="600" fetchpriority="high" alt="{{ flowers.sakura.picture }}">
-          <h1><strong>HiraHira</strong><span lang="ja">ひらひら</span>A calm falling-blossom puzzle game</h1>
+          <h1><strong>HiraHira</strong> <span lang="ja">ひらひら</span> A calm falling-blossom puzzle game</h1>
           <p class="lead">Pairs of flowers drift down into a Japanese garden. Bring {{ <number n={game.rules.group}/> }} of a kind together and they scatter in the wind, and the blossoms above fall into place for a chain reaction. No timer to beat and no game over: only the seasons turning, one bloom at a time.</p>
           <p><a class="button" href="/play">Play free in your browser</a></p>
           <p class="meta">No download, no sign-up. Keyboard, mouse or touch screen · Browser with WebGPU.</p>
@@ -122,7 +122,7 @@
             </ul>
           </section>
 {% endfor %}          <ol class="months" aria-hidden="true">{% for month in words.months %}{% set at = loop.index0 // 3 %}<li class="{{ game.seasons[at].slug }}">{{ month }}</li>{% endfor %}</ol>
-          <div class="now" id="today">Today</div>
+          <div class="now" id="today"><span>Today</span></div>
         </div>
       </div>
     </div>

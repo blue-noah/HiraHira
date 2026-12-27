@@ -14,6 +14,6 @@ In the game it is the pink flower of winter, in play from five kinds of blossom 
 
 [Play HiraHira](https://hirahira.keepcalm.fun/play)
 
-[BeforeSuisen](https://hirahira.keepcalm.fun/flowers/suisen.md) [AfterHabotan](https://hirahira.keepcalm.fun/flowers/habotan.md)
+[Before Suisen](https://hirahira.keepcalm.fun/flowers/suisen.md) [After Habotan](https://hirahira.keepcalm.fun/flowers/habotan.md)
 
 This page: <https://hirahira.keepcalm.fun/flowers/ume>

@@ -15,7 +15,8 @@ The website is the landing page `/` and the game page `/play`, published at <htt
 
 | Page | Path | Purpose | Indexed |
 | --- | --- | --- | --- |
-| Landing | `/` (`index.html`) | what HiraHira is, the title pond, how to play, the seasons, the 24 blossoms, questions | yes |
+| Landing | `/` (`index.html`) | the year with its 24 flowers (ADR 0047), what HiraHira is, how to play, the title pond, the seasons, questions, statistics | yes |
+| Flower | `/flowers/<name>` (24 pages) | a flower's drawing, months and story, its place in the game | yes |
 | Game | `/play` (`play.html`) | the game itself; a card when WebGPU is missing | no (`noindex`) |
 | Web Platform Status | `/status` (`status.html`) | checks, live in the visitor's browser, what the game needs | no (`noindex`) |
 | Not found | any other path (`404.html`) | the empty pond, a koi, a way home, served with status 404 | no (`noindex`) |
@@ -33,11 +34,12 @@ Measured with Lighthouse, mobile preset (simulated Moto G Power, slow 4G, 4× CP
 | P1 | Lighthouse Performance on `/` and `/status`, and on `/play` when WebGPU is missing and the page shows its card | ≥ 90 |
 | P1b | `/play` when the game starts: the wasm's compilation and the game's first frames are the game's budget, not the page's. Lighthouse reports them as Total Blocking Time; the score is recorded on every change of the site, not gated | recorded |
 | P2 | Largest Contentful Paint on `/` | < 2.5 s |
-| P3 | Cumulative Layout Shift on every page | < 0.1 |
+| P3 | Cumulative Layout Shift on every page | < 0.1; < 0.01 on `/`, smoke test |
 | P4 | Total Blocking Time on every page | < 200 ms |
 | P5 | No render-blocking request: the CSS is inline, the only script on `/` is inline and small | 0 render-blocking resources |
 | P6 | HTML of `/`, with its inline CSS and the 24 blossom cards: compressed with brotli, as Pages serves it, and uncompressed | ≤ 20 KB brotli, ≤ 80 KB uncompressed |
-| P7 | Fonts: one file, the Latin subset of EB Garamond Regular, WOFF2 | ≤ 40 KB |
+| P6b | First load of `/`, everything it asks for before a scroll | ≤ 50 KB, at 1440, 800 and 390 px, smoke test |
+| P7 | Fonts: two subsets of Shippori Antique, Latin and Japanese, WOFF2 | ≤ 40 KB |
 | P8 | Blossom images: vector, from the game's rigs | ≤ 8 KB each, ≤ 120 KB for all 24 |
 | P9 | The season paintings come in two widths and the browser picks one (`srcset`, `sizes`) | 480 and 960 px wide |
 | P10 | Every image below the fold is `loading="lazy"`; the hero image is `fetchpriority="high"` and preloaded | checked by the smoke test |
@@ -50,7 +52,7 @@ Measured with Lighthouse, mobile preset (simulated Moto G Power, slow 4G, 4× CP
 | # | Requirement | Measure |
 | --- | --- | --- |
 | A1 | Lighthouse Accessibility on every page | ≥ 95 |
-| A2 | Text contrast, every pair of text and background colours | WCAG AA: 4.5:1, 3:1 for text ≥ 24 px or bold ≥ 18.66 px |
+| A2 | Text contrast, every pair of text and background colours | WCAG AA: 4.5:1, 3:1 for text ≥ 24 px or bold ≥ 18.66 px; smoke test on `/` and a flower of each season |
 | A3 | One `<h1>` per page and no skipped heading level | checked by the smoke test |
 | A4 | Landmarks: a `<header>` with the `<nav>`, one `<main>`, a `<footer>` | checked by the smoke test |
 | A5 | Every image has an `alt`: descriptive for content, empty for decoration | `web/smoke/pages.test.mjs` |
@@ -73,15 +75,15 @@ Measured with Lighthouse, mobile preset (simulated Moto G Power, slow 4G, 4× CP
 | --- | --- | --- |
 | M1 | With `prefers-reduced-motion: reduce` nothing animates: no smooth scroll, no entrance animation, no view transition | smoke test |
 | M2 | Smooth scrolling only under `prefers-reduced-motion: no-preference` | in the stylesheet |
-| M3 | Entrance animations are scroll-driven (`animation-timeline: view()`), only under `no-preference` and only where supported; content is never hidden when they are not | in the stylesheet |
-| M4 | The hero, the largest contentful paint, is never animated | in the stylesheet |
+| M3 | The year moves with the page's scroll (`animation-timeline`) only under `no-preference`, on a wide window and where supported; elsewhere, and without JavaScript, it is a region that scrolls sideways | smoke test |
+| M4 | Nothing of the first screen enters with an animation | in the stylesheet |
 
 ### 2.5 Layout
 
 | # | Requirement | Measure |
 | --- | --- | --- |
 | L1 | No horizontal scroll at 320, 390 and 1280 px | smoke test at 390 and 1280 |
-| L2 | The navigation stays usable under 720 px: the links move into a menu behind a button | smoke test at 390 |
+| L2 | The navigation stays usable under 860 px: the links move into a menu behind a button | smoke test at 390 |
 | L3 | Touch targets of the navigation and of the blossom cards | ≥ 44 × 44 px |
 | L4 | Components adapt to their container, not only to the window (container queries) | in the stylesheet |
 | L5 | Printing `/` gives the manual on A4: controls, menu and the 24 blossoms, without navigation, buttons or images of the paintings | print stylesheet |
@@ -94,7 +96,8 @@ Measured with Lighthouse, mobile preset (simulated Moto G Power, slow 4G, 4× CP
 | S2 | `/` has a title, a description, a canonical URL, Open Graph and Twitter cards, and schema.org `VideoGame` data | in the template |
 | S3 | `/play`, `/status` and `/404` are `noindex` | in the templates |
 | S4 | Unknown paths answer with status 404, not with the landing page | `404.html`, smoke test |
-| S5 | `sitemap.xml` lists `/` with its images; `robots.txt` points to it | static files |
+| S5 | `sitemap.xml` lists `/` and the 24 flowers with their images; `robots.txt` points to it | `web/smoke/pages.test.mjs` |
+| S7 | `/` and the flowers have a Markdown version with the same texts, `noindex`; `/llms.txt` lists them | `web/smoke/pages.test.mjs` |
 | S6 | Every page names its icons: `favicon.svg` (the game's sakura, vector), `favicon.ico` (16, 32, 48 px) for browsers without SVG favicons, `apple-touch-icon.png` (180 px on washi); the main site also `site.webmanifest`, with 192 and 512 px icons and a maskable one | in the templates; the raster icons drawn from the SVGs by `scripts/site-icons.sh` |
 
 ### 2.7 Correctness and upkeep
@@ -115,8 +118,8 @@ Measured with Lighthouse, mobile preset (simulated Moto G Power, slow 4G, 4× CP
 - **The game's data.** `hirahira-assets site` (`crates/hirahira_assets/src/site.rs`) writes `site/data/game.json`: the rules, the seasons with their months and blossoms, the menu, the title screen's choices, the keys of every platform from `hirahira_controls`, the table the games read, and the statistics' lists. It also draws the blossoms' SVGs.
 - **Zola.** The project is in `site/`: the site's own words in `data/*.toml`, keyed by the game's names, the pages in `templates`, the stylesheets in `styles`, the Amiga site's in their `amiga` folders. `make site` (`scripts/site.sh write`) writes the pages into `web/site`, `web/amiga` and `web/msx`, where they are committed; `make site-check` says which are out of date. The address of every linked file carries the fingerprint of its content. A blossom without its note, a note without its blossom and a menu's row without its words stop the build.
 - **Blossom images.** Each blossom is drawn from its rig: every element is the shape's Bézier outline, placed with the same pose the renderer gives the open flower at rest, and filled with the three-colour gradient of the shader (base, body at 45%, tip) and its darker rim, under the season's light. The brush texture of the shader is not reproduced: an SVG filter for it would cost more to paint than the images weigh.
-- **Fonts.** EB Garamond Regular, the game's font (ADR 0021), subset to Latin with the macron vowels of the romanised names, as WOFF2, by `scripts/site-fonts.sh` with `pyftsubset` run through `uvx`. Headings only: the body text stays in the system sans-serif, so one weight is enough and nothing is synthesised.
-- **Platform features.** Cross-document view transitions declared inline in each page's `<head>`; native `popover` with `popovertarget` for the phone menu and the blossom cards; `animation-timeline: view()` under `prefers-reduced-motion: no-preference`; `@layer`, nesting, container queries, `text-wrap: balance` and `pretty`. Each is a progressive enhancement: without it the page still works and shows everything.
+- **Fonts.** Shippori Antique (ADR 0047) on the main site, EB Garamond Regular, the game's font (ADR 0021), on the two ports', as WOFF2 subsets with the macron vowels of the romanised names, by `scripts/site-fonts.sh`. Headings only: the body text stays in the system sans-serif, so one weight is enough and nothing is synthesised.
+- **Platform features.** Cross-document view transitions declared inline in each page's `<head>`; native `popover` with `popovertarget` for the phone menu and the blossom cards; a named view timeline for the year, under `prefers-reduced-motion: no-preference`; speculation rules for the flowers' pages; `@layer`, nesting, container queries, `text-wrap: balance` and `pretty`. Each is a progressive enhancement: without it the page still works and shows everything.
 - **Smoke test.** `web/smoke/smoke.mjs`, with Playwright pinned in `web/smoke/package-lock.json`, serves `web/site`, `web/amiga` and `web/msx` the way Cloudflare Pages does (pretty URLs, `404.html` with status 404) and checks the pages in Chromium.
 
 ### 3.1 The move to Zola

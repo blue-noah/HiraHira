@@ -14,6 +14,6 @@ In the game it is the white flower of winter, in play from four kinds of blossom
 
 [Play HiraHira](https://hirahira.keepcalm.fun/play)
 
-[BeforeKantsubaki](https://hirahira.keepcalm.fun/flowers/kantsubaki.md) [AfterUme](https://hirahira.keepcalm.fun/flowers/ume.md)
+[Before Kantsubaki](https://hirahira.keepcalm.fun/flowers/kantsubaki.md) [After Ume](https://hirahira.keepcalm.fun/flowers/ume.md)
 
 This page: <https://hirahira.keepcalm.fun/flowers/suisen>

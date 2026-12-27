@@ -14,6 +14,6 @@ In the game it is the white flower of spring, in play from four kinds of blossom
 
 [Play HiraHira](https://hirahira.keepcalm.fun/play)
 
-[BeforeBotan](https://hirahira.keepcalm.fun/flowers/botan.md) [AfterSakura](https://hirahira.keepcalm.fun/flowers/sakura.md)
+[Before Botan](https://hirahira.keepcalm.fun/flowers/botan.md) [After Sakura](https://hirahira.keepcalm.fun/flowers/sakura.md)
 
 This page: <https://hirahira.keepcalm.fun/flowers/asebi>

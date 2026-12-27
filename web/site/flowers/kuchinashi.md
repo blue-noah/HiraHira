@@ -14,6 +14,6 @@ In the game it is the white flower of summer, in play from four kinds of blossom
 
 [Play HiraHira](https://hirahira.keepcalm.fun/play)
 
-[BeforeSarusuberi](https://hirahira.keepcalm.fun/flowers/sarusuberi.md) [AfterHasu](https://hirahira.keepcalm.fun/flowers/hasu.md)
+[Before Sarusuberi](https://hirahira.keepcalm.fun/flowers/sarusuberi.md) [After Hasu](https://hirahira.keepcalm.fun/flowers/hasu.md)
 
 This page: <https://hirahira.keepcalm.fun/flowers/kuchinashi>

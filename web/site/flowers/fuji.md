@@ -14,6 +14,6 @@ In the game it is the violet flower of spring, in play from six kinds of blossom
 
 [Play HiraHira](https://hirahira.keepcalm.fun/play)
 
-[BeforeSakura](https://hirahira.keepcalm.fun/flowers/sakura.md) [AfterHimawari](https://hirahira.keepcalm.fun/flowers/himawari.md)
+[Before Sakura](https://hirahira.keepcalm.fun/flowers/sakura.md) [After Himawari](https://hirahira.keepcalm.fun/flowers/himawari.md)
 
 This page: <https://hirahira.keepcalm.fun/flowers/fuji>

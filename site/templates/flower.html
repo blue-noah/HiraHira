@@ -91,8 +91,8 @@
     </div>
   </section>
   <nav class="near" aria-label="Other flowers">
-    <a href="/flowers/{{ before.slug }}" rel="prev"><img src="{{ <address path={"img/flowers/" ~ before.slug ~ ".svg"}/> }}" width="74" height="74" loading="lazy" alt=""><span><small>Before</small>{{ <capital text={before.name}/> }}</span></a>
-    <a href="/flowers/{{ after.slug }}" rel="next"><span><small>After</small>{{ <capital text={after.name}/> }}</span><img src="{{ <address path={"img/flowers/" ~ after.slug ~ ".svg"}/> }}" width="74" height="74" loading="lazy" alt=""></a>
+    <a href="/flowers/{{ before.slug }}" rel="prev"><img src="{{ <address path={"img/flowers/" ~ before.slug ~ ".svg"}/> }}" width="74" height="74" loading="lazy" alt=""><span><small>Before</small> {{ <capital text={before.name}/> }}</span></a>
+    <a href="/flowers/{{ after.slug }}" rel="next"><span><small>After</small> {{ <capital text={after.name}/> }}</span><img src="{{ <address path={"img/flowers/" ~ after.slug ~ ".svg"}/> }}" width="74" height="74" loading="lazy" alt=""></a>
   </nav>
 </main>
 

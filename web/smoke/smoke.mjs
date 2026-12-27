@@ -153,6 +153,111 @@ try {
     check('/ at 390 px has no console or script errors (C3)', errors.length === 0, errors.join(' | '));
   });
 
+  // ADR 0047, the year. The first load, its weight and what moves while it arrives (P3, P6b).
+  for (const [name, options] of [['1440 px', { viewport: { width: 1440, height: 900 } }], ['800 px', { viewport: { width: 800, height: 1100 } }], ['390 px', phone]]) {
+    await part({ title: `/ first load at ${name}`, options }, async (context) => {
+      const page = await context.newPage();
+      const session = await context.newCDPSession(page);
+      let bytes = 0;
+      await session.send('Network.enable');
+      session.on('Network.loadingFinished', ({ encodedDataLength }) => { bytes += encodedDataLength; });
+      await page.addInitScript(() => {
+        window.shift = 0;
+        new PerformanceObserver((list) => list.getEntries().forEach(({ value }) => { window.shift += value; })).observe({ type: 'layout-shift', buffered: true });
+      });
+      await page.goto(`${origin}/`, { waitUntil: 'networkidle' });
+      check(`/ first loads within 50 KB at ${name} (P6b)`, bytes > 0 && bytes <= 50 * 1024, `${(bytes / 1024).toFixed(1)} KB`);
+      const shift = await page.evaluate(() => window.shift);
+      check(`/ does not move while it loads at ${name} (P3)`, shift < 0.01, String(shift));
+    });
+  }
+
+  // The scroll of the page carries the year by, and a flower reached with the keyboard is in view.
+  const inView = (element) => {
+    const { left, right } = element.getBoundingClientRect();
+    return left >= 0 && right <= innerWidth;
+  };
+  await part({ title: 'the year at 1280 px', options: { viewport: { width: 1280, height: 900 } } }, async (context) => {
+    const { page } = await open(context, '/');
+    const last = page.locator('button.blossom').last();
+    check('/ carries the year with the scroll (M3)', await page.evaluate(() => document.documentElement.classList.contains('glide')));
+    check('/ starts the year from its beginning (M3)', !(await last.evaluate(inView)) && await page.evaluate(() => Math.abs(document.querySelector('.track').getBoundingClientRect().left) < 1));
+    await last.focus();
+    await page.waitForTimeout(100);
+    check('/ brings a focused flower into view (M3)', await last.evaluate(inView));
+    await page.goto(`${origin}/#today`);
+    await page.waitForTimeout(100);
+    check('/#today shows the line of today (M3)', await page.locator('#today').evaluate(inView));
+  });
+  // L5: the manual on paper goes past the year.
+  await part({ title: 'the printed manual', options: { viewport: { width: 1280, height: 900 } } }, async (context) => {
+    const { page } = await open(context, '/');
+    const pages = (await page.pdf({ preferCSSPageSize: true })).toString('latin1').match(/\/Type \/Page\b/g).length;
+    check('/ prints the whole manual (L5)', pages >= 4 && pages <= 10, `${pages} pages`);
+  });
+  for (const [name, options] of [['without JavaScript', { javaScriptEnabled: false }], ['with reduced motion', { reducedMotion: 'reduce' }]]) {
+    await part({ title: `the year ${name}`, options: { viewport: { width: 1280, height: 900 }, ...options } }, async (context) => {
+      const { page } = await open(context, '/');
+      const last = page.locator('button.blossom').last();
+      await last.scrollIntoViewIfNeeded();
+      const box = await last.boundingBox();
+      check(`/ ${name} scrolls the year sideways (M3)`, box.x >= 0 && box.x + box.width <= 1280, JSON.stringify(box));
+      check(`/ ${name} does not scroll the page sideways (L1)`, !(await page.locator('html').evaluate((html) => html.scrollWidth > html.clientWidth).catch(() => false)));
+    });
+  }
+
+  // A2: the contrast of every text with the ground behind it, and the flowers' pages.
+  const faint = () => {
+    const pen = new OffscreenCanvas(1, 1).getContext('2d', { willReadFrequently: true });
+    const rgba = (colour) => {
+      pen.clearRect(0, 0, 1, 1);
+      pen.fillStyle = colour;
+      pen.fillRect(0, 0, 1, 1);
+      return pen.getImageData(0, 0, 1, 1).data;
+    };
+    const light = ([...parts]) => {
+      const [r, g, b] = parts.map((part) => (part / 255 <= 0.04045 ? part / 255 / 12.92 : ((part / 255 + 0.055) / 1.055) ** 2.4));
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    };
+    const found = [];
+    for (const element of document.querySelectorAll('body *')) {
+      if (element.closest('[aria-hidden], script, style') || ![...element.childNodes].some((node) => node.nodeType === 3 && node.data.trim())) continue;
+      const style = getComputedStyle(element);
+      let ground = element;
+      while (ground && rgba(getComputedStyle(ground).backgroundColor)[3] === 0) ground = ground.parentElement;
+      const [one, two] = [style.color, ground ? getComputedStyle(ground).backgroundColor : 'white'].map((colour) => light(rgba(colour)));
+      const ratio = (Math.max(one, two) + 0.05) / (Math.min(one, two) + 0.05);
+      const size = parseFloat(style.fontSize);
+      if (ratio < (size >= 24 ? 3 : 4.5)) found.push(`${element.tagName} "${element.textContent.trim().slice(0, 30)}" ${ratio.toFixed(2)}`);
+    }
+    return found;
+  };
+  await part({ title: 'contrast and the flowers', options: phone }, async (context) => {
+    for (const path of ['/', '/flowers/sakura', '/flowers/hasu', '/flowers/kiku', '/flowers/ryu-no-tama']) {
+      const { page, errors, response } = await open(context, path);
+      check(`${path} answers 200`, response.status() === 200, String(response.status()));
+      const found = await page.evaluate(faint);
+      check(`${path} has AA contrast (A2)`, found.length === 0, found.slice(0, 5).join(' | '));
+      check(`${path} does not scroll sideways at 390 px (L1)`, !(await overflows(page)));
+      // The font has every character of the headings: scripts/site-fonts.sh cuts it to them.
+      const session = await context.newCDPSession(page);
+      await session.send('DOM.enable');
+      await session.send('CSS.enable');
+      const { root } = await session.send('DOM.getDocument');
+      const { nodeIds } = await session.send('DOM.querySelectorAll', { nodeId: root.nodeId, selector: 'h1, h2, h3, .kanji, button.blossom .name' });
+      const strangers = new Set();
+      for (const nodeId of nodeIds) {
+        const { fonts } = await session.send('CSS.getPlatformFontsForNode', { nodeId });
+        for (const font of fonts) if (!font.isCustomFont) strangers.add(font.familyName);
+      }
+      check(`${path} writes its headings in the site's font (P7)`, strangers.size === 0, [...strangers].join(', '));
+      const shape = await structure(page);
+      check(`${path} has one <h1>, no skipped heading level and the landmarks (A3, A4)`, shape.h1 === 1 && !shape.skipped && shape.landmarks, JSON.stringify(shape));
+      check(`${path} has no console or script errors (C3)`, errors.length === 0, errors.join(' | '));
+      await page.close();
+    }
+  });
+
   // M1: with reduced motion nothing animates, not even while scrolling.
   await part({ title: '/ with reduced motion', options: { viewport: { width: 1280, height: 900 }, reducedMotion: 'reduce' } }, async (context) => {
     const { page } = await open(context, '/');

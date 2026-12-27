@@ -14,6 +14,6 @@ In the game it is the pink flower of spring, in play from five kinds of blossom 
 
 [Play HiraHira](https://hirahira.keepcalm.fun/play)
 
-[BeforeAsebi](https://hirahira.keepcalm.fun/flowers/asebi.md) [AfterFuji](https://hirahira.keepcalm.fun/flowers/fuji.md)
+[Before Asebi](https://hirahira.keepcalm.fun/flowers/asebi.md) [After Fuji](https://hirahira.keepcalm.fun/flowers/fuji.md)
 
 This page: <https://hirahira.keepcalm.fun/flowers/sakura>

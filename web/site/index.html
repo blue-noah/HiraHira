@@ -322,8 +322,9 @@
       }
       .bloom-line { position: absolute; z-index: 1; height: 4px; left: calc(var(--from) * var(--month)); width: calc(var(--long) * var(--month) - 5px); bottom: calc(var(--strip) + 0.3rem + var(--line) * 8px); background: var(--c); }
       .now {
-        position: absolute; z-index: 2; inset: 0 auto var(--strip); left: calc(var(--day, 0) * var(--month)); border-left: 2px solid var(--white); pointer-events: none;
-        padding: 4.4rem 0 0 0.6rem; color: var(--white); font: 1.05rem/1 var(--face); scroll-margin-inline: 50vw;
+        position: absolute; z-index: 2; inset: 0 auto var(--strip); left: calc(var(--day, 0) * var(--month)); border-left: 2px solid var(--light); outline: 1px solid var(--plum); width: 0; pointer-events: none;
+        font: 1.05rem/1 var(--face);
+        & span { position: absolute; top: 3.9rem; left: 0; padding: 0.4rem 0.7rem; background: var(--plum); color: var(--light); } scroll-margin-inline: 50vw;
         &:not(.set) { visibility: hidden; }
       }
 
@@ -358,6 +359,8 @@
         & figcaption { margin: 0; padding: 1.1rem max(20px, 3vw) 1.6rem; background: var(--ground); color: var(--ink); }
         & strong { display: block; font: 1.45rem/1.2 var(--face); }
       }
+      /* The capture is among the seasons too: phones and tablets do not download it twice. */
+      @media (max-width: 860px) { .side figure { display: none; } }
       @media (max-width: 860px) { .side, .pond { grid-template-columns: minmax(0, 1fr); } }
       @media (max-width: 620px) {
         .faq dl { grid-template-columns: minmax(0, 1fr); }
@@ -407,10 +410,10 @@
       @media print {
         @page { size: A4; margin: 14mm; }
         * { background: none !important; color: black !important; }
-        body { font-size: 10pt; line-height: 1.42; }
+        body { font-size: 10pt; line-height: 1.42; overflow: visible; }
         .skip-link, header.top, footer, .hero img, .button, .months, .bloom-line, .now, .part > b, .blossom, .blossom-card .close,
         .blossom-card .more, .side > figure, .pond figure, #about, #flowers, #seasons, .faq, #statistics, .cta { display: none !important; }
-        .run, .view, .track, .year, .part, .hero, .part > .head { display: block !important; position: static !important; width: auto !important; height: auto !important; overflow: visible !important; animation: none !important; padding: 0; }
+        .run, .view, .track, .year, .part, .hero, .part > .head { display: block !important; position: static !important; width: auto !important; height: auto !important; overflow: visible !important; container-type: normal !important; animation: none !important; padding: 0; }
         section { padding: 0 0 6mm; }
         .hero h1 strong { font-size: 30pt; }
         h2 { font-size: 18pt; break-after: avoid; margin: 4mm 0 2mm; }
@@ -453,7 +456,7 @@
       <div class="track">
         <section class="hero spring">
           <img src="/img/flowers/sakura.svg?v=9a88f46add1a" width="600" height="600" fetchpriority="high" alt="Pale pink five-petalled cherry blossom with a rosy centre.">
-          <h1><strong>HiraHira</strong><span lang="ja">ひらひら</span>A calm falling-blossom puzzle game</h1>
+          <h1><strong>HiraHira</strong> <span lang="ja">ひらひら</span> A calm falling-blossom puzzle game</h1>
           <p class="lead">Pairs of flowers drift down into a Japanese garden. Bring four of a kind together and they scatter in the wind, and the blossoms above fall into place for a chain reaction. No timer to beat and no game over: only the seasons turning, one bloom at a time.</p>
           <p><a class="button" href="/play">Play free in your browser</a></p>
           <p class="meta">No download, no sign-up. Keyboard, mouse or touch screen · Browser with WebGPU.</p>
@@ -476,7 +479,7 @@
               <p class="more"><a href="/flowers/rengyo">The page of rengyō</a></p>
               <button type="button" class="close" popovertarget="blossom-rengyo" popovertargetaction="hide" aria-label="Close rengyō">×</button>
             </article>
-            <i class="bloom-line" style="--from: 0; --long: 2; --line: 0; --c: var(--yellow)"></i>
+            <span class="bloom-line" aria-hidden="true" style="--from: 0; --long: 2; --line: 0; --c: var(--yellow)"></span>
           </li><li>
             <button type="button" class="blossom" popovertarget="blossom-nemofira" style="--at: 1.38; --row: 0">
               <img src="/img/flowers/nemofira.svg?v=b7fadc9f94be" width="240" height="240" loading="lazy" alt="">
@@ -490,7 +493,7 @@
               <p class="more"><a href="/flowers/nemofira">The page of nemofira</a></p>
               <button type="button" class="close" popovertarget="blossom-nemofira" popovertargetaction="hide" aria-label="Close nemofira">×</button>
             </article>
-            <i class="bloom-line" style="--from: 1; --long: 2; --line: 1; --c: var(--blue)"></i>
+            <span class="bloom-line" aria-hidden="true" style="--from: 1; --long: 2; --line: 1; --c: var(--blue)"></span>
           </li><li>
             <button type="button" class="blossom" popovertarget="blossom-botan" style="--at: 1.82; --row: 1">
               <img src="/img/flowers/botan.svg?v=e852076512b3" width="240" height="240" loading="lazy" alt="">
@@ -504,7 +507,7 @@
               <p class="more"><a href="/flowers/botan">The page of botan</a></p>
               <button type="button" class="close" popovertarget="blossom-botan" popovertargetaction="hide" aria-label="Close botan">×</button>
             </article>
-            <i class="bloom-line" style="--from: 1; --long: 2; --line: 2; --c: var(--crimson)"></i>
+            <span class="bloom-line" aria-hidden="true" style="--from: 1; --long: 2; --line: 2; --c: var(--crimson)"></span>
           </li><li>
             <button type="button" class="blossom" popovertarget="blossom-asebi" style="--at: 0.5; --row: 1">
               <img src="/img/flowers/asebi.svg?v=6c5e1895fe49" width="240" height="240" loading="lazy" alt="">
@@ -518,7 +521,7 @@
               <p class="more"><a href="/flowers/asebi">The page of asebi</a></p>
               <button type="button" class="close" popovertarget="blossom-asebi" popovertargetaction="hide" aria-label="Close asebi">×</button>
             </article>
-            <i class="bloom-line" style="--from: 0; --long: 3; --line: 3; --c: var(--white)"></i>
+            <span class="bloom-line" aria-hidden="true" style="--from: 0; --long: 3; --line: 3; --c: var(--white)"></span>
           </li><li>
             <button type="button" class="blossom" popovertarget="blossom-sakura" style="--at: 0.94; --row: 2">
               <img src="/img/flowers/sakura.svg?v=9a88f46add1a" width="240" height="240" loading="lazy" alt="">
@@ -532,7 +535,7 @@
               <p class="more"><a href="/flowers/sakura">The page of sakura</a></p>
               <button type="button" class="close" popovertarget="blossom-sakura" popovertargetaction="hide" aria-label="Close sakura">×</button>
             </article>
-            <i class="bloom-line" style="--from: 0.5999999999999996; --long: 1.4000000000000004; --line: 4; --c: var(--pink)"></i>
+            <span class="bloom-line" aria-hidden="true" style="--from: 0.5999999999999996; --long: 1.4000000000000004; --line: 4; --c: var(--pink)"></span>
           </li><li>
             <button type="button" class="blossom" popovertarget="blossom-fuji" style="--at: 2.26; --row: 2">
               <img src="/img/flowers/fuji.svg?v=e178d433c8ed" width="240" height="240" loading="lazy" alt="">
@@ -546,7 +549,7 @@
               <p class="more"><a href="/flowers/fuji">The page of fuji</a></p>
               <button type="button" class="close" popovertarget="blossom-fuji" popovertargetaction="hide" aria-label="Close fuji">×</button>
             </article>
-            <i class="bloom-line" style="--from: 1; --long: 2; --line: 5; --c: var(--violet)"></i>
+            <span class="bloom-line" aria-hidden="true" style="--from: 1; --long: 2; --line: 5; --c: var(--violet)"></span>
           </li>
             </ul>
           </section>
@@ -567,7 +570,7 @@
               <p class="more"><a href="/flowers/himawari">The page of himawari</a></p>
               <button type="button" class="close" popovertarget="blossom-himawari" popovertargetaction="hide" aria-label="Close himawari">×</button>
             </article>
-            <i class="bloom-line" style="--from: 1; --long: 3; --line: 0; --c: var(--yellow)"></i>
+            <span class="bloom-line" aria-hidden="true" style="--from: 1; --long: 3; --line: 0; --c: var(--yellow)"></span>
           </li><li>
             <button type="button" class="blossom" popovertarget="blossom-ajisai" style="--at: 0.5; --row: 1">
               <img src="/img/flowers/ajisai.svg?v=d3cfaab8c175" width="240" height="240" loading="lazy" alt="">
@@ -581,7 +584,7 @@
               <p class="more"><a href="/flowers/ajisai">The page of ajisai</a></p>
               <button type="button" class="close" popovertarget="blossom-ajisai" popovertargetaction="hide" aria-label="Close ajisai">×</button>
             </article>
-            <i class="bloom-line" style="--from: 0; --long: 2; --line: 1; --c: var(--blue)"></i>
+            <span class="bloom-line" aria-hidden="true" style="--from: 0; --long: 2; --line: 1; --c: var(--blue)"></span>
           </li><li>
             <button type="button" class="blossom" popovertarget="blossom-sarusuberi" style="--at: 2.26; --row: 2">
               <img src="/img/flowers/sarusuberi.svg?v=b94658a46236" width="240" height="240" loading="lazy" alt="">
@@ -595,7 +598,7 @@
               <p class="more"><a href="/flowers/sarusuberi">The page of sarusuberi</a></p>
               <button type="button" class="close" popovertarget="blossom-sarusuberi" popovertargetaction="hide" aria-label="Close sarusuberi">×</button>
             </article>
-            <i class="bloom-line" style="--from: 1; --long: 3; --line: 2; --c: var(--crimson)"></i>
+            <span class="bloom-line" aria-hidden="true" style="--from: 1; --long: 3; --line: 2; --c: var(--crimson)"></span>
           </li><li>
             <button type="button" class="blossom" popovertarget="blossom-kuchinashi" style="--at: 0.94; --row: 2">
               <img src="/img/flowers/kuchinashi.svg?v=cbf27a250a52" width="240" height="240" loading="lazy" alt="">
@@ -609,7 +612,7 @@
               <p class="more"><a href="/flowers/kuchinashi">The page of kuchinashi</a></p>
               <button type="button" class="close" popovertarget="blossom-kuchinashi" popovertargetaction="hide" aria-label="Close kuchinashi">×</button>
             </article>
-            <i class="bloom-line" style="--from: 0; --long: 2; --line: 3; --c: var(--white)"></i>
+            <span class="bloom-line" aria-hidden="true" style="--from: 0; --long: 2; --line: 3; --c: var(--white)"></span>
           </li><li>
             <button type="button" class="blossom" popovertarget="blossom-hasu" style="--at: 1.38; --row: 0">
               <img src="/img/flowers/hasu.svg?v=8dd9bff96b6d" width="240" height="240" loading="lazy" alt="">
@@ -623,7 +626,7 @@
               <p class="more"><a href="/flowers/hasu">The page of hasu</a></p>
               <button type="button" class="close" popovertarget="blossom-hasu" popovertargetaction="hide" aria-label="Close hasu">×</button>
             </article>
-            <i class="bloom-line" style="--from: 1; --long: 2; --line: 4; --c: var(--pink)"></i>
+            <span class="bloom-line" aria-hidden="true" style="--from: 1; --long: 2; --line: 4; --c: var(--pink)"></span>
           </li><li>
             <button type="button" class="blossom" popovertarget="blossom-hanashobu" style="--at: 0.06; --row: 0">
               <img src="/img/flowers/hanashobu.svg?v=9892a213fa48" width="240" height="240" loading="lazy" alt="">
@@ -637,7 +640,7 @@
               <p class="more"><a href="/flowers/hanashobu">The page of hanashōbu</a></p>
               <button type="button" class="close" popovertarget="blossom-hanashobu" popovertargetaction="hide" aria-label="Close hanashōbu">×</button>
             </article>
-            <i class="bloom-line" style="--from: 0; --long: 1; --line: 5; --c: var(--violet)"></i>
+            <span class="bloom-line" aria-hidden="true" style="--from: 0; --long: 1; --line: 5; --c: var(--violet)"></span>
           </li>
             </ul>
           </section>
@@ -658,7 +661,7 @@
               <p class="more"><a href="/flowers/kiku">The page of kiku</a></p>
               <button type="button" class="close" popovertarget="blossom-kiku" popovertargetaction="hide" aria-label="Close kiku">×</button>
             </article>
-            <i class="bloom-line" style="--from: 1; --long: 2; --line: 0; --c: var(--yellow)"></i>
+            <span class="bloom-line" aria-hidden="true" style="--from: 1; --long: 2; --line: 0; --c: var(--yellow)"></span>
           </li><li>
             <button type="button" class="blossom" popovertarget="blossom-rindo" style="--at: 2.15; --row: 1">
               <img src="/img/flowers/rindo.svg?v=171cb76d1691" width="240" height="240" loading="lazy" alt="">
@@ -672,7 +675,7 @@
               <p class="more"><a href="/flowers/rindo">The page of rindō</a></p>
               <button type="button" class="close" popovertarget="blossom-rindo" popovertargetaction="hide" aria-label="Close rindō">×</button>
             </article>
-            <i class="bloom-line" style="--from: 0; --long: 3; --line: 1; --c: var(--blue)"></i>
+            <span class="bloom-line" aria-hidden="true" style="--from: 0; --long: 3; --line: 1; --c: var(--blue)"></span>
           </li><li>
             <button type="button" class="blossom" popovertarget="blossom-higanbana" style="--at: 0.39; --row: 0">
               <img src="/img/flowers/higanbana.svg?v=653cabec4828" width="240" height="240" loading="lazy" alt="">
@@ -686,7 +689,7 @@
               <p class="more"><a href="/flowers/higanbana">The page of higanbana</a></p>
               <button type="button" class="close" popovertarget="blossom-higanbana" popovertargetaction="hide" aria-label="Close higanbana">×</button>
             </article>
-            <i class="bloom-line" style="--from: 0.3299999999999983; --long: 0.6699999999999999; --line: 2; --c: var(--crimson)"></i>
+            <span class="bloom-line" aria-hidden="true" style="--from: 0.3299999999999983; --long: 0.6699999999999999; --line: 2; --c: var(--crimson)"></span>
           </li><li>
             <button type="button" class="blossom" popovertarget="blossom-shumeigiku" style="--at: 0.83; --row: 1">
               <img src="/img/flowers/shumeigiku.svg?v=3b461c3b5bb1" width="240" height="240" loading="lazy" alt="">
@@ -700,7 +703,7 @@
               <p class="more"><a href="/flowers/shumeigiku">The page of shūmeigiku</a></p>
               <button type="button" class="close" popovertarget="blossom-shumeigiku" popovertargetaction="hide" aria-label="Close shūmeigiku">×</button>
             </article>
-            <i class="bloom-line" style="--from: 0; --long: 2; --line: 3; --c: var(--white)"></i>
+            <span class="bloom-line" aria-hidden="true" style="--from: 0; --long: 2; --line: 3; --c: var(--white)"></span>
           </li><li>
             <button type="button" class="blossom" popovertarget="blossom-kosumosu" style="--at: 1.27; --row: 2">
               <img src="/img/flowers/kosumosu.svg?v=7d63880efce1" width="240" height="240" loading="lazy" alt="">
@@ -714,7 +717,7 @@
               <p class="more"><a href="/flowers/kosumosu">The page of kosumosu</a></p>
               <button type="button" class="close" popovertarget="blossom-kosumosu" popovertargetaction="hide" aria-label="Close kosumosu">×</button>
             </article>
-            <i class="bloom-line" style="--from: 0; --long: 2; --line: 4; --c: var(--pink)"></i>
+            <span class="bloom-line" aria-hidden="true" style="--from: 0; --long: 2; --line: 4; --c: var(--pink)"></span>
           </li><li>
             <button type="button" class="blossom" popovertarget="blossom-hagi" style="--at: 1.71; --row: 0">
               <img src="/img/flowers/hagi.svg?v=8283acbe260e" width="240" height="240" loading="lazy" alt="">
@@ -728,7 +731,7 @@
               <p class="more"><a href="/flowers/hagi">The page of hagi</a></p>
               <button type="button" class="close" popovertarget="blossom-hagi" popovertargetaction="hide" aria-label="Close hagi">×</button>
             </article>
-            <i class="bloom-line" style="--from: -2; --long: 4; --line: 5; --c: var(--violet)"></i>
+            <span class="bloom-line" aria-hidden="true" style="--from: -2; --long: 4; --line: 5; --c: var(--violet)"></span>
           </li>
             </ul>
           </section>
@@ -749,7 +752,7 @@
               <p class="more"><a href="/flowers/fukujuso">The page of fukujusō</a></p>
               <button type="button" class="close" popovertarget="blossom-fukujuso" popovertargetaction="hide" aria-label="Close fukujusō">×</button>
             </article>
-            <i class="bloom-line" style="--from: 1; --long: 2; --line: 0; --c: var(--yellow)"></i>
+            <span class="bloom-line" aria-hidden="true" style="--from: 1; --long: 2; --line: 0; --c: var(--yellow)"></span>
           </li><li>
             <button type="button" class="blossom" popovertarget="blossom-ryu-no-tama" style="--at: 0.06; --row: 0">
               <img src="/img/flowers/ryu-no-tama.svg?v=861abb07f08a" width="240" height="240" loading="lazy" alt="">
@@ -763,7 +766,7 @@
               <p class="more"><a href="/flowers/ryu-no-tama">The page of ryū no tama</a></p>
               <button type="button" class="close" popovertarget="blossom-ryu-no-tama" popovertargetaction="hide" aria-label="Close ryū no tama">×</button>
             </article>
-            <i class="bloom-line" style="--from: -1; --long: 4; --line: 1; --c: var(--blue)"></i>
+            <span class="bloom-line" aria-hidden="true" style="--from: -1; --long: 4; --line: 1; --c: var(--blue)"></span>
           </li><li>
             <button type="button" class="blossom" popovertarget="blossom-kantsubaki" style="--at: 0.5; --row: 1">
               <img src="/img/flowers/kantsubaki.svg?v=8477a20aa9ed" width="240" height="240" loading="lazy" alt="">
@@ -777,7 +780,7 @@
               <p class="more"><a href="/flowers/kantsubaki">The page of kantsubaki</a></p>
               <button type="button" class="close" popovertarget="blossom-kantsubaki" popovertargetaction="hide" aria-label="Close kantsubaki">×</button>
             </article>
-            <i class="bloom-line" style="--from: 0; --long: 3; --line: 2; --c: var(--crimson)"></i>
+            <span class="bloom-line" aria-hidden="true" style="--from: 0; --long: 3; --line: 2; --c: var(--crimson)"></span>
           </li><li>
             <button type="button" class="blossom" popovertarget="blossom-suisen" style="--at: 1.38; --row: 0">
               <img src="/img/flowers/suisen.svg?v=f238f3654e67" width="240" height="240" loading="lazy" alt="">
@@ -791,7 +794,7 @@
               <p class="more"><a href="/flowers/suisen">The page of suisen</a></p>
               <button type="button" class="close" popovertarget="blossom-suisen" popovertargetaction="hide" aria-label="Close suisen">×</button>
             </article>
-            <i class="bloom-line" style="--from: 0.6000000000000014; --long: 2.3999999999999986; --line: 3; --c: var(--white)"></i>
+            <span class="bloom-line" aria-hidden="true" style="--from: 0.6000000000000014; --long: 2.3999999999999986; --line: 3; --c: var(--white)"></span>
           </li><li>
             <button type="button" class="blossom" popovertarget="blossom-ume" style="--at: 2.26; --row: 2">
               <img src="/img/flowers/ume.svg?v=8b1fac0cfdb2" width="240" height="240" loading="lazy" alt="">
@@ -805,7 +808,7 @@
               <p class="more"><a href="/flowers/ume">The page of ume</a></p>
               <button type="button" class="close" popovertarget="blossom-ume" popovertargetaction="hide" aria-label="Close ume">×</button>
             </article>
-            <i class="bloom-line" style="--from: 1; --long: 2; --line: 4; --c: var(--pink)"></i>
+            <span class="bloom-line" aria-hidden="true" style="--from: 1; --long: 2; --line: 4; --c: var(--pink)"></span>
           </li><li>
             <button type="button" class="blossom" popovertarget="blossom-habotan" style="--at: 0.94; --row: 2">
               <img src="/img/flowers/habotan.svg?v=785de6e21643" width="240" height="240" loading="lazy" alt="">
@@ -819,12 +822,12 @@
               <p class="more"><a href="/flowers/habotan">The page of habotan</a></p>
               <button type="button" class="close" popovertarget="blossom-habotan" popovertargetaction="hide" aria-label="Close habotan">×</button>
             </article>
-            <i class="bloom-line" style="--from: 0; --long: 3; --line: 5; --c: var(--violet)"></i>
+            <span class="bloom-line" aria-hidden="true" style="--from: 0; --long: 3; --line: 5; --c: var(--violet)"></span>
           </li>
             </ul>
           </section>
           <ol class="months" aria-hidden="true"><li class="spring">March</li><li class="spring">April</li><li class="spring">May</li><li class="summer">June</li><li class="summer">July</li><li class="summer">August</li><li class="autumn">September</li><li class="autumn">October</li><li class="autumn">November</li><li class="winter">December</li><li class="winter">January</li><li class="winter">February</li></ol>
-          <div class="now" id="today">Today</div>
+          <div class="now" id="today"><span>Today</span></div>
         </div>
       </div>
     </div>

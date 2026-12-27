@@ -14,6 +14,6 @@ In the game it is the crimson flower of summer, in play from three kinds of blos
 
 [Play HiraHira](https://hirahira.keepcalm.fun/play)
 
-[BeforeAjisai](https://hirahira.keepcalm.fun/flowers/ajisai.md) [AfterKuchinashi](https://hirahira.keepcalm.fun/flowers/kuchinashi.md)
+[Before Ajisai](https://hirahira.keepcalm.fun/flowers/ajisai.md) [After Kuchinashi](https://hirahira.keepcalm.fun/flowers/kuchinashi.md)
 
 This page: <https://hirahira.keepcalm.fun/flowers/sarusuberi>

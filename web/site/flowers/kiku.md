@@ -14,6 +14,6 @@ In the game it is the yellow flower of autumn, always in play.
 
 [Play HiraHira](https://hirahira.keepcalm.fun/play)
 
-[BeforeHanashōbu](https://hirahira.keepcalm.fun/flowers/hanashobu.md) [AfterRindō](https://hirahira.keepcalm.fun/flowers/rindo.md)
+[Before Hanashōbu](https://hirahira.keepcalm.fun/flowers/hanashobu.md) [After Rindō](https://hirahira.keepcalm.fun/flowers/rindo.md)
 
 This page: <https://hirahira.keepcalm.fun/flowers/kiku>

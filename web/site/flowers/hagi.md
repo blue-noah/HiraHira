@@ -14,6 +14,6 @@ In the game it is the violet flower of autumn, in play from six kinds of blossom
 
 [Play HiraHira](https://hirahira.keepcalm.fun/play)
 
-[BeforeKosumosu](https://hirahira.keepcalm.fun/flowers/kosumosu.md) [AfterFukujusō](https://hirahira.keepcalm.fun/flowers/fukujuso.md)
+[Before Kosumosu](https://hirahira.keepcalm.fun/flowers/kosumosu.md) [After Fukujusō](https://hirahira.keepcalm.fun/flowers/fukujuso.md)
 
 This page: <https://hirahira.keepcalm.fun/flowers/hagi>

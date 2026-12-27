@@ -14,6 +14,6 @@ In the game it is the violet flower of winter, in play from six kinds of blossom
 
 [Play HiraHira](https://hirahira.keepcalm.fun/play)
 
-[BeforeUme](https://hirahira.keepcalm.fun/flowers/ume.md) [AfterRengyō](https://hirahira.keepcalm.fun/flowers/rengyo.md)
+[Before Ume](https://hirahira.keepcalm.fun/flowers/ume.md) [After Rengyō](https://hirahira.keepcalm.fun/flowers/rengyo.md)
 
 This page: <https://hirahira.keepcalm.fun/flowers/habotan>

@@ -114,7 +114,7 @@ check() {
   }
   differ $site/data/game.json $work/new.json
   for file in $work/(site|amiga|msx)/**/*(.); do differ $root/web/${file#$work/} $file; done
-  for file in $root/web/site/(img/flowers|flowers)/*(.); do
+  for file in $root/web/site/img/flowers/*(.) $root/web/site/flowers/*(.); do
     [[ -e $work/${file#$root/web/} ]] || { print -u2 "${file#$root/}: no blossom uses it"; out_of_date=1 }
   done
   return $out_of_date
