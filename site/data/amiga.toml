@@ -34,8 +34,8 @@ action = "Sound on / off"
 actions = ["sound"]
 
 [[controls]]
-action = "Back to the pond at once"
-actions = ["quit_at_once"]
+action = "A menu during the game, by keyboard, with the keys of the pond: resume, sound on or off, quit"
+actions = ["open_menu"]
 
 [[controls]]
 action = "The service ema, for the curious: what each field costs; again for its second page, or to hide it"
@@ -57,7 +57,7 @@ actions = ["confirm"]
 joystick = "Fire"
 
 [[controls]]
-action = "Close a card of the pond"
+action = "Close the menu, or a card of the pond"
 actions = ["back"]
 
 [[disks]]

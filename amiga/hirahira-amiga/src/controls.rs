@@ -87,9 +87,8 @@ const RIGHT: u128 = codes(Action::Move, 1);
 const CLOCKWISE: u128 = codes(Action::RotateClockwise, 0);
 const COUNTER_CLOCKWISE: u128 = codes(Action::RotateCounterClockwise, 0);
 const DROP: u128 = codes(Action::SoftDrop, 0);
-const QUIT: u128 = codes(Action::QuitAtOnce, 0);
 /// The keys the game follows.
-const KEYS: u128 = LEFT | RIGHT | CLOCKWISE | COUNTER_CLOCKWISE | DROP | QUIT;
+const KEYS: u128 = LEFT | RIGHT | CLOCKWISE | COUNTER_CLOCKWISE | DROP;
 
 /// What a key does on the title pond.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -136,7 +135,6 @@ pub struct Controls {
     /// One bit per raw code: the key is down. A bit and not a counter, because the keyboard's
     /// auto-repeat sends several presses for a single release.
     down: u128,
-    quit: bool,
 }
 
 impl Controls {
@@ -148,7 +146,6 @@ impl Controls {
         }
         if code & RELEASE == 0 {
             self.down |= 1 << raw;
-            self.quit |= QUIT & 1 << raw != 0;
         } else {
             self.down &= !(1 << raw);
         }
@@ -157,12 +154,6 @@ impl Controls {
     /// Forgets the keys held, for example when the window loses the keyboard.
     pub const fn release_all(&mut self) {
         self.down = 0;
-    }
-
-    /// True after Esc.
-    #[must_use]
-    pub const fn quit(&self) -> bool {
-        self.quit
     }
 
     /// The core's buttons, with the joystick bits of `ReadJoyPort` (zero if there is none).
@@ -290,7 +281,7 @@ mod tests {
         let buttons = |code: u16| {
             let mut controls = Controls::default();
             controls.key(code);
-            (controls.buttons(Joystick::NONE), controls.quit())
+            controls.buttons(Joystick::NONE)
         };
         let mut done = 0;
         for action in Action::ALL {
@@ -301,17 +292,17 @@ mod tests {
                     let one = Buttons::NONE;
                     match action {
                         Action::Move => assert_eq!(
-                            buttons(code).0,
+                            buttons(code),
                             one.with(if place == 0 { Buttons::LEFT } else { Buttons::RIGHT })
                         ),
                         Action::RotateClockwise => {
-                            assert_eq!(buttons(code).0, one.with(Buttons::ROTATE_CLOCKWISE));
+                            assert_eq!(buttons(code), one.with(Buttons::ROTATE_CLOCKWISE));
                         }
                         Action::RotateCounterClockwise => {
-                            assert_eq!(buttons(code).0, one.with(Buttons::ROTATE_COUNTER_CLOCKWISE));
+                            assert_eq!(buttons(code), one.with(Buttons::ROTATE_COUNTER_CLOCKWISE));
                         }
-                        Action::SoftDrop => assert_eq!(buttons(code).0, one.with(Buttons::SOFT_DROP)),
-                        Action::QuitAtOnce => assert_eq!(buttons(code), (one, true)),
+                        Action::SoftDrop => assert_eq!(buttons(code), one.with(Buttons::SOFT_DROP)),
+                        Action::QuitAtOnce => panic!("the Amiga asks before leaving a game"),
                         Action::Pause => {
                             let mut question = Question::default();
                             assert_eq!(question.key(code), Step::Shown);
@@ -340,11 +331,15 @@ mod tests {
                             );
                         }
                         Action::Service => assert_eq!(code, crate::debug::KEY),
-                        Action::OpenMenu => panic!("the Amiga has no menu during a game: say what it does"),
+                        Action::OpenMenu => {
+                            let mut question = Question::default();
+                            assert_eq!(question.key(code), Step::Shown);
+                            assert_eq!(question.card(), Some(Card::Menu));
+                        }
                     }
                     // During a game a key that is not the game's does nothing to the pair.
                     if action.scope() == Scope::Everywhere {
-                        assert_eq!(buttons(code), (one, false), "{key:?}");
+                        assert_eq!(buttons(code), one, "{key:?}");
                     }
                     done += 1;
                 }
@@ -372,7 +367,6 @@ mod tests {
         assert_eq!(CLOCKWISE, mask(&[0x4C, 0x32]));
         assert_eq!(COUNTER_CLOCKWISE, mask(&[0x31]));
         assert_eq!(DROP, mask(&[0x4D, 0x21]));
-        assert_eq!(QUIT, mask(&[0x45]));
         assert_eq!([crate::question::KEY, crate::debug::KEY, code(Action::Sound)], [0x10, 0x22, 0x37]);
     }
 
@@ -460,14 +454,12 @@ mod tests {
     }
 
     #[test]
-    fn escape_quits_and_other_keys_do_nothing() {
+    fn the_other_keys_do_nothing() {
         let mut controls = Controls::default();
         controls.key(0x40);
         controls.key(0x1FF);
-        assert!(!controls.quit());
-        assert_eq!(controls.buttons(Joystick::NONE), Buttons::NONE);
         controls.key(0x45);
-        assert!(controls.quit());
+        assert_eq!(controls.buttons(Joystick::NONE), Buttons::NONE);
     }
 
     #[test]

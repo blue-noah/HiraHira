@@ -12,6 +12,10 @@
 //!
 //! The pause is the same card with other words, "Paused" and "Press P to resume": it stays as long
 //! as the game stands still, the music goes on, distant.
+//!
+//! The menu, which Esc opens as on the desktop, is the same card with three rows: Resume, the sound
+//! on or off, and Quit, which asks. The row chosen is a bar in the faded ink with its words in the
+//! colour of the paper, drawn from the card as it is copied ([`mark`]).
 
 use hirahira_controls::Action;
 
@@ -21,8 +25,14 @@ use crate::controls::{code, codes};
 pub const KEY: u16 = code(Action::Quit);
 /// The raw code of P, which pauses and resumes.
 pub const PAUSE: u16 = code(Action::Pause);
-/// The raw codes that leave a game at once: Esc.
-const LEAVE: u128 = codes(Action::QuitAtOnce, 0);
+/// The raw codes that open the menu, and close it: Esc.
+const MENU: u128 = codes(Action::OpenMenu, 0);
+const BACK: u128 = codes(Action::Back, 0);
+/// Those that go up and down its rows, change the sound and take a row.
+const UP: u128 = codes(Action::ChooseRow, 0);
+const DOWN: u128 = codes(Action::ChooseRow, 1);
+const CHANGE: u128 = codes(Action::ChangeValue, 0) | codes(Action::ChangeValue, 1);
+const CONFIRM: u128 = codes(Action::Confirm, 0);
 /// The raw codes that answer yes, as bits: Y, Q, Return, Enter.
 const YES: u128 = codes(Action::Yes, 0);
 /// Those that answer no: N, Esc.
@@ -63,25 +73,45 @@ pub enum Step {
     Shown,
     /// The card goes away and the game resumes.
     Resumed,
-    /// The game ends, at once or because the answer is yes.
+    /// The game ends: the answer is yes.
     Quit,
+    /// The sound goes off or on, and the menu shows it.
+    Sound,
     /// A card is open and the key is none of its own: the game does not see it.
     Ignored,
 }
 
-/// The two cards, in the order of the file.
+/// The cards, in the order of the file.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Card {
     /// "Quit HiraHira?"
     Quit,
     /// "Paused", and how to resume.
     Pause,
+    /// The menu, with the sound on.
+    Menu,
+    /// The menu, with the sound off.
+    Silent,
 }
 
-/// What stops the game: the pause, and the question, which may be asked during a pause too.
+/// The rows of the menu.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Row {
+    Resume,
+    Sound,
+    Quit,
+}
+
+impl Row {
+    const ALL: [Self; 3] = [Self::Resume, Self::Sound, Self::Quit];
+}
+
+/// What stops the game: the pause, and the menu and the question, which may be opened during a pause
+/// too.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Question {
     asked: bool,
+    menu: Option<Row>,
     paused: bool,
 }
 
@@ -91,6 +121,8 @@ impl Question {
     pub const fn card(&self) -> Option<Card> {
         if self.asked {
             Some(Card::Quit)
+        } else if self.menu.is_some() {
+            Some(Card::Menu)
         } else if self.paused {
             Some(Card::Pause)
         } else {
@@ -98,20 +130,57 @@ impl Question {
         }
     }
 
+    /// The row chosen, if the menu is what is shown.
+    #[must_use]
+    pub const fn row(&self) -> Option<Row> {
+        if self.asked { None } else { self.menu }
+    }
+
     /// The game stands still.
     #[must_use]
     pub const fn is_open(&self) -> bool {
-        self.asked || self.paused
+        self.asked || self.menu.is_some() || self.paused
     }
 
     /// The game does not stop after all: it had no memory to show the card.
     pub const fn cancel(&mut self) {
-        (self.asked, self.paused) = (false, false);
+        (self.asked, self.menu, self.paused) = (false, None, false);
     }
 
-    /// A keyboard event, the raw code with the release bit: Q asks, P pauses and resumes; an answer
-    /// that is no goes back to the pause, if the game was paused. Esc leaves a paused game at once,
-    /// as it does while playing.
+    /// What was open closes: the pause below it, if the game was paused, or the game again.
+    const fn close(&mut self) -> Step {
+        (self.asked, self.menu) = (false, None);
+        if self.paused { Step::Shown } else { Step::Resumed }
+    }
+
+    /// A key on the menu, pressed, with row `row` chosen.
+    const fn choose(&mut self, row: Row, key: u128) -> Step {
+        if BACK & key != 0 {
+            return self.close();
+        }
+        if (UP | DOWN) & key != 0 {
+            let next = if DOWN & key != 0 { 1 } else { Row::ALL.len() - 1 };
+            self.menu = Some(Row::ALL[(row as usize + next) % Row::ALL.len()]);
+            return Step::Shown;
+        }
+        let confirm = CONFIRM & key != 0;
+        match row {
+            Row::Resume if confirm => {
+                self.paused = false;
+                self.close()
+            }
+            Row::Sound if confirm || CHANGE & key != 0 => Step::Sound,
+            Row::Quit if confirm => {
+                self.close();
+                self.asked = true;
+                Step::Shown
+            }
+            _ => Step::Ignored,
+        }
+    }
+
+    /// A keyboard event, the raw code with the release bit: Q asks, P pauses and resumes, Esc opens
+    /// the menu; an answer that is no goes back to the pause, if the game was paused.
     pub const fn key(&mut self, code: u16) -> Step {
         if self.asked {
             return match answer(code) {
@@ -119,23 +188,23 @@ impl Question {
                     self.asked = false;
                     Step::Quit
                 }
-                Some(Answer::No) => {
-                    self.asked = false;
-                    if self.paused { Step::Shown } else { Step::Resumed }
-                }
+                Some(Answer::No) => self.close(),
                 None => Step::Ignored,
             };
         }
         if code == KEY {
-            self.asked = true;
+            (self.asked, self.menu) = (true, None);
+            Step::Shown
+        } else if let Some(row) = self.menu {
+            if code < 128 { self.choose(row, 1 << code) } else { Step::Ignored }
+        } else if code < 128 && MENU & 1 << code != 0 {
+            self.menu = Some(Row::Resume);
             Step::Shown
         } else if code == PAUSE {
             self.paused = !self.paused;
             if self.paused { Step::Shown } else { Step::Resumed }
         } else if !self.paused {
             Step::Pass
-        } else if code < 128 && LEAVE & 1 << code != 0 {
-            Step::Quit
         } else {
             Step::Ignored
         }
@@ -151,8 +220,13 @@ pub const CORNER: (usize, usize) = (432, 296);
 
 /// A card, packed: four pixels per byte, two bits each, from the high ones.
 pub const PACKED: usize = WIDTH * HEIGHT / 4;
-/// The two cards, in the order of [`Card`].
-pub const CARDS: usize = 2;
+/// The cards, in the order of [`Card`].
+pub const CARDS: usize = 4;
+/// The top of the first row of the menu, and the height of each: as the assets write them.
+const ROWS_TOP: usize = 3;
+const ROW_HEIGHT: usize = 22;
+/// Between the bar of the row chosen and the sides of the card.
+const BAR_SIDE: usize = 5;
 
 /// Row `row` of the card from its packed bytes, in chunky: as it is written to the screen, a row
 /// at a time, so that the whole card is never unpacked in memory.
@@ -163,6 +237,17 @@ pub fn unpack_row(packed: &[u8; PACKED], row: usize, pixels: &mut [u8; WIDTH]) {
     }
 }
 
+/// The bar of row `chosen` of the menu, on line `line` of its card in `pixels`: the paper becomes the
+/// faded ink, and the ink the paper.
+pub fn mark(chosen: Row, line: usize, pixels: &mut [u8; WIDTH]) {
+    let top = ROWS_TOP + ROW_HEIGHT * chosen as usize;
+    if (top..top + ROW_HEIGHT).contains(&line) {
+        for pixel in &mut pixels[BAR_SIDE..WIDTH - BAR_SIDE] {
+            *pixel = [2, 2, 1][usize::from(*pixel % 3)];
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -170,12 +255,70 @@ mod tests {
 
     /// The release bit in the raw codes.
     const RELEASE: u16 = 0x80;
+    const ESC: u16 = 0x45;
+    const UP: u16 = 0x4C;
+    const DOWN: u16 = 0x4D;
+
+    #[test]
+    fn escape_opens_the_menu_whose_rows_go_round_and_closes_it() {
+        let mut question = Question::default();
+        assert_eq!((question.key(ESC), question.card()), (Step::Shown, Some(Card::Menu)));
+        for (code, row) in [(DOWN, Row::Sound), (0x21, Row::Quit), (DOWN, Row::Resume), (UP, Row::Quit)] {
+            assert_eq!((question.key(code), question.row()), (Step::Shown, Some(row)), "{code:#x}");
+        }
+        for code in [ESC | RELEASE, PAUSE, 0x4F, 0x36] {
+            assert_eq!(question.key(code), Step::Ignored, "{code:#x}");
+        }
+        assert_eq!((question.key(ESC), question.row()), (Step::Resumed, None));
+        assert!(!question.is_open());
+    }
+
+    #[test]
+    fn each_row_of_the_menu_does_what_it_says() {
+        for confirm in [0x44, 0x43, 0x40] {
+            let mut question = Question::default();
+            question.key(PAUSE);
+            question.key(ESC);
+            assert_eq!(question.key(0x4F), Step::Ignored, "Resume has no value");
+            assert_eq!(question.key(confirm), Step::Resumed, "Resume ends the pause below too");
+            assert!(!question.is_open());
+            question.key(ESC);
+            question.key(DOWN);
+            for code in [confirm, 0x4F, 0x4E] {
+                assert_eq!((question.key(code), question.row()), (Step::Sound, Some(Row::Sound)));
+            }
+            question.key(DOWN);
+            assert_eq!((question.key(confirm), question.card()), (Step::Shown, Some(Card::Quit)));
+            assert_eq!(question.row(), None);
+            assert_eq!(question.key(0x36), Step::Resumed, "no goes back to the game");
+        }
+        let mut question = Question::default();
+        question.key(ESC);
+        assert_eq!((question.key(KEY), question.card()), (Step::Shown, Some(Card::Quit)), "Q asks");
+    }
+
+    #[test]
+    fn the_bar_covers_the_row_chosen_and_only_it() {
+        for (index, row) in Row::ALL.into_iter().enumerate() {
+            for line in 0..HEIGHT {
+                let mut pixels = [2; WIDTH];
+                (pixels[40], pixels[41]) = (0, 1);
+                mark(row, line, &mut pixels);
+                let inside =
+                    (ROWS_TOP + ROW_HEIGHT * index..ROWS_TOP + ROW_HEIGHT * (index + 1)).contains(&line);
+                let expected = if inside { [1, 2, 2, 1] } else { [2, 0, 1, 2] };
+                assert_eq!(pixels[39..43], expected, "{row:?}, line {line}");
+                assert_eq!((pixels[0], pixels[WIDTH - 1]), (2, 2));
+            }
+        }
+        const { assert!(ROWS_TOP + ROW_HEIGHT * Row::ALL.len() <= HEIGHT - 2) };
+    }
 
     #[test]
     fn q_asks_and_during_the_game_the_other_keys_belong_to_the_game() {
         let mut question = Question::default();
         assert!(!question.is_open());
-        for code in [0x4F, 0x31, 0x45, 0x15, 0x36, KEY | RELEASE] {
+        for code in [0x4F, 0x31, 0x15, 0x36, KEY | RELEASE, ESC | RELEASE] {
             assert_eq!(question.key(code), Step::Pass, "{code:#x}");
         }
         assert_eq!(question.key(KEY), Step::Shown);
@@ -202,7 +345,7 @@ mod tests {
             question.key(KEY);
             assert_eq!(question.key(code), Step::Resumed, "{code:#x}");
             assert!(!question.is_open());
-            assert_eq!(question.key(0x45), Step::Pass, "afterwards Esc quits at once again, as before");
+            assert_eq!(question.key(ESC), Step::Shown, "afterwards Esc opens the menu again");
         }
     }
 
@@ -218,7 +361,8 @@ mod tests {
         assert_eq!((question.key(0x36), question.card()), (Step::Shown, Some(Card::Pause)), "still paused");
         assert_eq!((question.key(PAUSE), question.card()), (Step::Resumed, None));
         question.key(PAUSE);
-        assert_eq!(question.key(0x45), Step::Quit, "Esc leaves at once, as during the game");
+        assert_eq!((question.key(ESC), question.card()), (Step::Shown, Some(Card::Menu)));
+        assert_eq!((question.key(ESC), question.card()), (Step::Shown, Some(Card::Pause)), "still paused");
         question.cancel();
         assert!(!question.is_open());
     }

@@ -148,7 +148,6 @@ pub const BASE: &[(Action, Ways)] = &[
 pub const OVERRIDES: &[(Platform, Action, Ways)] = &[
     // D is the service ema's, so A does not move or change a value either.
     (Platform::Amiga, Action::Move, &[&[Left, Right]]),
-    (Platform::Amiga, Action::QuitAtOnce, &[&[Escape]]),
     (Platform::Amiga, Action::ChangeValue, &[&[Left, Right]]),
     (Platform::Amiga, Action::Yes, &[&[Y], &[Q], &[Enter], &[NumpadEnter]]),
     (Platform::Amiga, Action::No, &[&[N], &[Escape]]),
@@ -180,8 +179,8 @@ pub const ABSENT: &[(Platform, Action, Why)] = &[
     (Platform::Web, Action::Service, Why::ByDesign("the telemetry says what a frame costs")),
     (
         Platform::Amiga,
-        Action::OpenMenu,
-        Why::Missing("the settings are only on the title pond, whose pictures are not kept during a game"),
+        Action::QuitAtOnce,
+        Why::ByDesign("Q asks first, and Esc opens the menu as in the other versions"),
     ),
     (Platform::Msx, Action::QuitAtOnce, Why::ByDesign("the game is in ROM: there is nothing to quit to")),
     (Platform::Msx, Action::Service, Why::ByDesign("the telemetry says what a frame costs")),
@@ -298,7 +297,7 @@ mod tests {
     }
 
     #[test]
-    fn the_amiga_keeps_d_for_the_service_ema_and_leaves_a_game_with_escape() {
+    fn the_amiga_keeps_d_for_the_service_ema() {
         assert_eq!(
             table(Platform::Amiga),
             [
@@ -306,9 +305,9 @@ mod tests {
                 "RotateClockwise: ArrowUp, KeyX",
                 "RotateCounterClockwise: KeyZ",
                 "SoftDrop: ArrowDown, KeyS",
-                "Pause: KeyP",
-                "QuitAtOnce: Escape",
-                "ChooseRow: ArrowUp ArrowDown, KeyW KeyS",
+                "OpenMenu: Escape",
+            "Pause: KeyP",
+                    "ChooseRow: ArrowUp ArrowDown, KeyW KeyS",
                 "ChangeValue: ArrowLeft ArrowRight",
                 "Confirm: Enter, NumpadEnter, Space",
                 "Back: Escape",
@@ -391,7 +390,7 @@ mod tests {
             .filter(|(_, _, why)| matches!(why, Why::Missing(_)))
             .map(|(platform, what, _)| (*platform, *what))
             .collect();
-        assert_eq!(gaps, [(Platform::Amiga, Action::OpenMenu),]);
+        assert_eq!(gaps, []);
     }
 
     #[test]
