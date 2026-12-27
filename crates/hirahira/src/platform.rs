@@ -25,7 +25,7 @@ mod native {
 
     /// The desktop app sends statistics only if the player turns them on in the menu (ADR 0034).
     /// On a phone they wait for a way to send them without the system's curl.
-    pub(crate) const ASKS_FOR_STATISTICS: bool = !cfg!(any(target_os = "ios", target_os = "android"));
+    pub(crate) const ASKS_FOR_STATISTICS: bool = !super::ON_A_PHONE;
 
     /// Where the events go: the website's endpoint, over HTTPS (ADR 0034).
     const ENDPOINT: &str = "https://hirahira.keepcalm.fun/api/stats";
@@ -164,7 +164,7 @@ mod native {
     pub(crate) fn window_attributes() -> WindowAttributes {
         let window = Window::default_attributes().with_title("HiraHira");
         // On a phone the window is the screen: asked for a size, iOS would give that one.
-        if cfg!(any(target_os = "ios", target_os = "android")) {
+        if super::ON_A_PHONE {
             return window;
         }
         window
@@ -604,6 +604,32 @@ mod web {
 pub(crate) use native::*;
 #[cfg(target_arch = "wasm32")]
 pub(crate) use web::*;
+
+/// The game runs on a phone.
+pub(crate) const ON_A_PHONE: bool = cfg!(any(target_os = "ios", target_os = "android"));
+
+/// The player can close the game from the game: an app for iOS does not close itself.
+pub(crate) const CAN_QUIT: bool = !cfg!(target_os = "ios");
+
+/// The strips of `window` under the clock, the camera and the home bar: on iOS, what winit leaves out
+/// of the inner size.
+pub(crate) fn insets(window: &winit::window::Window) -> hirahira_game::Insets {
+    if !cfg!(target_os = "ios") {
+        return hirahira_game::Insets::NONE;
+    }
+    let (Ok(outer), Ok(inner)) = (window.outer_position(), window.inner_position()) else {
+        return hirahira_game::Insets::NONE;
+    };
+    let (whole, clear) = (window.outer_size().cast::<f32>(), window.inner_size().cast::<f32>());
+    let (outer, inner) = (outer.cast::<f32>(), inner.cast::<f32>());
+    let (left, top) = (inner.x - outer.x, inner.y - outer.y);
+    hirahira_game::Insets {
+        left,
+        top,
+        right: whole.width - clear.width - left,
+        bottom: whole.height - clear.height - top,
+    }
+}
 
 /// The size of the picture. On iOS winit's inner size leaves out the notch and the home bar, but the
 /// picture is laid over the whole screen, and the touches are counted from its corner.

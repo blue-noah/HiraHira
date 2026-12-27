@@ -1,6 +1,7 @@
 //! Where the field and the panel sit in the window, in pixels with the origin at the top left.
 
 use hirahira_core::{COLUMNS, VISIBLE_ROWS};
+use hirahira_game::Insets;
 
 /// A rectangle in pixels.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -20,6 +21,8 @@ pub struct Rect {
 pub struct Layout {
     /// The window.
     pub window: Rect,
+    /// The part of the window inside its insets, where the field, the panel and the scrolls sit.
+    pub clear: Rect,
     /// The side of a field cell.
     pub cell: f32,
     /// The visible rows of the field.
@@ -49,25 +52,37 @@ impl Layout {
     /// from the tablet (ADR 0019).
     #[must_use]
     pub fn new(width: u32, height: u32) -> Self {
-        let (width, height) = (pixels(width), pixels(height));
+        Self::within(width, height, Insets::NONE)
+    }
+
+    /// The same, with everything inside the `insets` of the window.
+    #[must_use]
+    pub fn within(width: u32, height: u32, insets: Insets) -> Self {
+        let window = Rect { x: 0.0, y: 0.0, width: pixels(width), height: pixels(height) };
+        let clear = Rect {
+            x: insets.left,
+            y: insets.top,
+            width: (window.width - insets.left - insets.right).max(1.0),
+            height: (window.height - insets.top - insets.bottom).max(1.0),
+        };
+        let Rect { width, height, .. } = clear;
         let rows = f32::from(VISIBLE_ROWS);
         let beside = (height / (rows + MARGIN_ROWS)).min(width / (GROUP_COLUMNS + MARGIN_COLUMNS));
         let stacked_rows = PANEL_ROWS + STACK_GAP + rows;
         let above =
             (height / (stacked_rows + MARGIN_ROWS)).min(width / (f32::from(COLUMNS) + MARGIN_COLUMNS));
-        let window = Rect { x: 0.0, y: 0.0, width, height };
         if above > beside {
-            Self::stacked(window, above.max(1.0))
+            Self::stacked(window, clear, above.max(1.0))
         } else {
-            Self::side_by_side(window, beside.max(1.0))
+            Self::side_by_side(window, clear, beside.max(1.0))
         }
     }
 
     /// The panel to the right of the field.
-    fn side_by_side(window: Rect, cell: f32) -> Self {
+    fn side_by_side(window: Rect, clear: Rect, cell: f32) -> Self {
         let rows = f32::from(VISIBLE_ROWS);
-        let left = (window.width - GROUP_COLUMNS * cell) / 2.0;
-        let top = (window.height - rows * cell) / 2.0;
+        let left = clear.x + (clear.width - GROUP_COLUMNS * cell) / 2.0;
+        let top = clear.y + (clear.height - rows * cell) / 2.0;
         let board = Rect { x: left, y: top, width: f32::from(COLUMNS) * cell, height: rows * cell };
         let panel = Rect {
             x: left + (GROUP_COLUMNS - PANEL_COLUMNS) * cell,
@@ -75,14 +90,14 @@ impl Layout {
             width: PANEL_COLUMNS * cell,
             height: PANEL_ROWS * cell,
         };
-        Self { window, cell, board, panel }
+        Self { window, clear, cell, board, panel }
     }
 
     /// The panel above the field, both centred on the same axis.
-    fn stacked(window: Rect, cell: f32) -> Self {
+    fn stacked(window: Rect, clear: Rect, cell: f32) -> Self {
         let rows = f32::from(VISIBLE_ROWS);
-        let top = (window.height - (PANEL_ROWS + STACK_GAP + rows) * cell) / 2.0;
-        let centre = window.width / 2.0;
+        let top = clear.y + (clear.height - (PANEL_ROWS + STACK_GAP + rows) * cell) / 2.0;
+        let centre = clear.x + clear.width / 2.0;
         let panel = Rect {
             x: centre - PANEL_COLUMNS * cell / 2.0,
             y: top,
@@ -96,7 +111,7 @@ impl Layout {
             width: board_width,
             height: rows * cell,
         };
-        Self { window, cell, board, panel }
+        Self { window, clear, cell, board, panel }
     }
 
     /// True if the panel sits above the field instead of beside it.
@@ -205,5 +220,22 @@ mod tests {
         assert!(
             close(top_right.0, layout.board.x + layout.board.width) && close(top_right.1, layout.board.y)
         );
+    }
+
+    #[test]
+    fn inside_the_insets_the_field_and_the_panel_are_clear_of_the_edges() {
+        let upright = Insets { left: 0.0, top: 186.0, right: 0.0, bottom: 102.0 };
+        let sideways = Insets { left: 186.0, top: 0.0, right: 60.0, bottom: 63.0 };
+        for (width, height, insets) in [(1206, 2622, upright), (2622, 1206, sideways)] {
+            let layout = Layout::within(width, height, insets);
+            assert_eq!(layout.window, Layout::new(width, height).window, "the window is still the whole");
+            assert_eq!(layout.is_stacked(), height > width);
+            for rect in [layout.board, layout.panel] {
+                assert!(rect.x >= insets.left && rect.y >= insets.top, "{rect:?}");
+                assert!(rect.x + rect.width <= layout.window.width - insets.right, "{rect:?}");
+                assert!(rect.y + rect.height <= layout.window.height - insets.bottom, "{rect:?}");
+            }
+        }
+        assert_eq!(Layout::within(800, 600, Insets::NONE), Layout::new(800, 600));
     }
 }

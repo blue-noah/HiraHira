@@ -23,6 +23,7 @@ use crate::high_scores::{Entry, HighScores, INITIALS, InitialsEntry, ROWS};
 use crate::menu::{Area, Press};
 use crate::motion::{approach, smoothstep};
 use crate::settings::Settings;
+use crate::title::Hint;
 
 /// Something that happened on the scroll, for the sounds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -121,14 +122,15 @@ impl ScoresView {
     pub const SCORE_X: f32 = 2.2;
     /// The vertical centre of the hint at the bottom.
     pub const HINT_Y: f32 = -3.5;
-    /// The hint from the title screen.
-    pub const BROWSE_HINT: &'static str = "Esc to go back";
-    /// The hint while the initials are typed.
-    pub const TYPING_HINT: &'static str = "Up and down for letters \u{b7} Enter to go on";
-    /// The hint once they are written.
-    pub const WRITTEN_HINT: &'static str = "Enter to play on";
-    /// The hint once they are written after today's garden, which leads back to the pond.
-    pub const TODAY_HINT: &'static str = "Enter to go back";
+    /// The hints from the title screen: for the keys and for a finger, like the next ones.
+    pub const BROWSE_HINT: [&'static str; 2] = ["Esc to go back", "Tap to go back"];
+    /// The hints while the initials are typed.
+    pub const TYPING_HINT: [&'static str; 2] =
+        ["Up and down for letters \u{b7} Enter to go on", "Swipe for letters \u{b7} Tap to go on"];
+    /// The hints once they are written.
+    pub const WRITTEN_HINT: [&'static str; 2] = ["Enter to play on", "Tap to play on"];
+    /// The hints once they are written after today's garden, which leads back to the pond.
+    pub const TODAY_HINT: [&'static str; 2] = ["Enter to go back", "Tap to go back"];
 
     /// The vertical centre of the row `row`, from 0 at the top.
     #[must_use]
@@ -193,6 +195,8 @@ pub struct Scores {
     shown: f32,
     cursor: f32,
     glow: f32,
+    /// Whether the hints speak of the keys or of a finger.
+    says: Hint,
     events: Vec<ScoresEvent>,
 }
 
@@ -210,6 +214,7 @@ impl Scores {
             shown: 0.0,
             cursor: 0.0,
             glow: 0.0,
+            says: Hint::Keys,
             events: Vec::new(),
         }
     }
@@ -345,6 +350,11 @@ impl Scores {
         ScoresOutcome::Closed(if self.browsing { Back::Pond } else { Back::Game })
     }
 
+    /// The hints speak of what the player uses: the keys or a finger.
+    pub const fn say(&mut self, hint: Hint) {
+        self.says = hint;
+    }
+
     /// What has happened since the last call, for the sounds.
     pub fn take_events(&mut self) -> Vec<ScoresEvent> {
         core::mem::take(&mut self.events)
@@ -375,7 +385,7 @@ impl Scores {
             entries.insert(typing.rank.min(entries.len()), entry);
         }
         let chosen = self.typing.map(|typing| typing.rank).or(self.written);
-        let hint = if self.typing.is_some() {
+        let [keys, tap] = if self.typing.is_some() {
             ScoresView::TYPING_HINT
         } else if self.browsing {
             ScoresView::BROWSE_HINT
@@ -384,6 +394,7 @@ impl Scores {
         } else {
             ScoresView::WRITTEN_HINT
         };
+        let hint = if self.says == Hint::Tap { tap } else { keys };
         let row = chosen.unwrap_or(0);
         Some(ScoresView {
             unrolled: smoothstep(self.shown),

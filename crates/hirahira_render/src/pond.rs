@@ -163,7 +163,7 @@ const PETAL_ROOM: [f32; 2] = [1.08, 0.8];
 /// The pond of `view` in the window `window`.
 #[must_use]
 pub fn draw(window: Rect, view: &PondView) -> Drawing {
-    let stage = Stage { width: window.width, height: window.height };
+    let stage = Stage { width: window.width, height: window.height, insets: view.stage.insets };
     let place = Place { stage };
     let presence = view.presence.clamp(0.0, 1.0);
     let mut drawing = Drawing::default();
@@ -441,7 +441,7 @@ fn words(stage: Stage, view: &PondView, presence: f32) -> Vec<Letter> {
     let lines = [
         (Plan::TITLE, plan.title, TITLE_TRACKING, 1.0),
         (Plan::SUBTITLE, plan.subtitle, SUBTITLE_TRACKING, SUBTITLE_OPACITY),
-        (Plan::HINT, plan.hint, HINT_TRACKING, HINT_OPACITY),
+        (plan.says.words(), plan.hint, HINT_TRACKING, HINT_OPACITY),
     ];
     for (line, words, tracking, share) in lines {
         let ink = Ink { size: words.size * unit, tracking, colour: PAPER, opacity: opacity * share };

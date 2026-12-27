@@ -5,6 +5,7 @@
 mod cascade;
 mod gestures;
 mod high_scores;
+mod insets;
 mod menu;
 mod motion;
 mod particles;
@@ -27,6 +28,7 @@ pub use gestures::{Direction, Finger, Gesture, Gestures, HOLD_TIME, TAP_SLOP, TA
 pub use high_scores::{
     Entry, HighScores, INITIALS, Initials, InitialsEntry, LETTERS, ROWS, ScoresStore, Table,
 };
+pub use insets::Insets;
 pub use menu::{Area, Atlas, Bird, Dot, Exit, Leaf, Line, Menu, MenuView, Outcome, Press, Row, Sheet};
 pub use pause::{PauseSign, PauseView, Resume};
 pub use question::{Answer, Question, QuestionView};
@@ -35,7 +37,7 @@ pub use scores::{Back, Scores, ScoresEvent, ScoresOutcome, ScoresView};
 pub use session::{Session, TICK, TICKS_PER_SECOND};
 pub use settings::{Settings, SettingsStore};
 pub use title::{
-    Breed, Choice, Drift, Fish, Floater, Lotus, Pad, Plan, PondView, Ring, Slot, Stage, Title, TitleEvent,
-    Words,
+    Breed, Choice, Drift, Fish, Floater, Hint, Lotus, Pad, Plan, PondView, Ring, Slot, Stage, Title,
+    TitleEvent, Words,
 };
 pub use touch_pad::TouchPad;

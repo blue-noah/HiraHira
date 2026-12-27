@@ -31,8 +31,8 @@ use hirahira_audio::{Cue, Place, Speaker};
 use hirahira_controls::Action;
 use hirahira_core::{Event, RulesError};
 use hirahira_game::{
-    Answer, Back, Choice, Exit, Gesture, HighScores, Menu, Outcome, PauseSign, Press, Question, Resume, Row,
-    Scores, ScoresOutcome, ScoresStore, Session, SettingsStore, Sprite, Stage, Title,
+    Answer, Back, Choice, Exit, Gesture, HighScores, Hint, Menu, Outcome, PauseSign, Press, Question, Resume,
+    Row, Scores, ScoresOutcome, ScoresStore, Session, SettingsStore, Sprite, Stage, Title,
 };
 use hirahira_garden::Season;
 use hirahira_render::{Layout, Painting, Renderer};
@@ -98,11 +98,16 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
         pace: Pace::default(),
         state: State::default(),
         // The pond follows the window from the first frame.
-        title: Title::new(Stage::WIDE),
+        title: pond(Stage::WIDE),
         question: Question::default(),
         paused_before_question: false,
         pause_sign: PauseSign::default(),
-        resume_by: Resume::Key(keyboard::label(Action::Pause)),
+        // A phone has a finger from the start; elsewhere a touch says so.
+        resume_by: if platform::ON_A_PHONE {
+            Resume::Tap
+        } else {
+            Resume::Key(keyboard::label(Action::Pause))
+        },
         scores,
         held_gust: false,
         requested: vec![settings.arena],
@@ -117,6 +122,24 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
         error: None,
     };
     platform::run(event_loop, app)
+}
+
+/// The title screen: without the petal of Quit where the game cannot close itself.
+fn pond(stage: Stage) -> Title {
+    let title = Title::new(stage);
+    if platform::CAN_QUIT { title } else { title.without_quit() }
+}
+
+/// The window as a pond, inside its insets.
+fn stage(window: &Window) -> Stage {
+    let size = platform::canvas(window);
+    Stage::new(size.width, size.height).within(platform::insets(window))
+}
+
+/// Where the field, the panel and the scrolls sit in `window`, inside its insets.
+fn layout(window: &Window) -> Layout {
+    let size = platform::canvas(window);
+    Layout::within(size.width, size.height, platform::insets(window))
 }
 
 pub(crate) struct App {
@@ -210,7 +233,13 @@ impl App {
             self.toggle_sound();
             return;
         }
-        let Some(press) = keyboard::menu_press(key) else { return };
+        if let Some(press) = keyboard::menu_press(key) {
+            self.menu_pressed(press);
+        }
+    }
+
+    /// What a key of the menu does, or a finger outside the paper, which counts as Esc.
+    fn menu_pressed(&mut self, press: Press) {
         let outcome = self.menu.press(press);
         // From the title screen Esc goes back to the pond; the "Play" row starts the game.
         if let (Outcome::Close(exit), Press::Back) = (outcome, press)
@@ -307,18 +336,16 @@ impl App {
     /// The point of the paper of the scores under the pixel `position` of the window, in cells from
     /// its centre.
     fn scores_point(&self, position: PhysicalPosition<f64>) -> Option<(f32, f32)> {
-        let size = platform::canvas(self.window.as_ref()?);
         #[allow(clippy::cast_possible_truncation, reason = "windows fit comfortably in an f32")]
         let (x, y) = (position.x as f32, position.y as f32);
-        Some(hirahira_render::scores_point(&Layout::new(size.width, size.height), x, y))
+        Some(hirahira_render::scores_point(&self.layout()?, x, y))
     }
 
     /// The point of the pond under the pixel `position` of the window.
     fn pond_point(&self, position: PhysicalPosition<f64>) -> Option<(f32, f32)> {
-        let size = platform::canvas(self.window.as_ref()?);
         #[allow(clippy::cast_possible_truncation, reason = "windows fit comfortably in an f32")]
         let (x, y) = (position.x as f32, position.y as f32);
-        Some(Stage::new(size.width, size.height).point(x, y))
+        Some(stage(self.window.as_ref()?).point(x, y))
     }
 
     /// What to do after a key or a tap in the menu.
@@ -398,7 +425,7 @@ impl App {
     /// game waits behind it.
     fn back_to_pond(&mut self) {
         self.start_endless();
-        self.title = Title::new(self.title.stage());
+        self.title = pond(self.title.stage());
         self.set_paused(true);
         self.speaker = None;
         self.start_audio();
@@ -406,6 +433,9 @@ impl App {
 
     /// Q: the game pauses and the question is asked, in front of the game or of the menu.
     fn ask_quit(&mut self) {
+        if !platform::CAN_QUIT {
+            return;
+        }
         self.paused_before_question = self.session.is_paused();
         self.question.ask();
         self.set_paused(true);
@@ -455,19 +485,17 @@ impl App {
     /// The point of the menu paper under the pixel `position` of the window, in cells from its
     /// centre.
     fn paper_point(&self, position: PhysicalPosition<f64>) -> Option<(f32, f32)> {
-        let size = platform::canvas(self.window.as_ref()?);
         #[allow(clippy::cast_possible_truncation, reason = "windows fit comfortably in an f32")]
         let (x, y) = (position.x as f32, position.y as f32);
-        Some(hirahira_render::paper_point(&Layout::new(size.width, size.height), self.menu.sheet(), x, y))
+        Some(hirahira_render::paper_point(&self.layout()?, self.menu.sheet(), x, y))
     }
 
     /// The point of the paper of the question under the pixel `position` of the window, in cells
     /// from its centre.
     fn question_point(&self, position: PhysicalPosition<f64>) -> Option<(f32, f32)> {
-        let size = platform::canvas(self.window.as_ref()?);
         #[allow(clippy::cast_possible_truncation, reason = "windows fit comfortably in an f32")]
         let (x, y) = (position.x as f32, position.y as f32);
-        Some(hirahira_render::question_point(&Layout::new(size.width, size.height), x, y))
+        Some(hirahira_render::question_point(&self.layout()?, x, y))
     }
 
     /// The mouse has moved: with the question asked, or the menu open, the row under the pointer
@@ -512,8 +540,13 @@ impl App {
             }
         } else if self.menu.is_open() {
             if let Some((x, y)) = position.and_then(|position| self.paper_point(position)) {
-                let outcome = self.menu.tap(x, y);
-                self.menu_outcome(outcome);
+                // Outside the paper there is only the pond to go back to: a finger has no Esc.
+                if self.title.is_shown() && !self.menu.sheet().paper().contains(x, y) {
+                    self.menu_pressed(Press::Back);
+                } else {
+                    let outcome = self.menu.tap(x, y);
+                    self.menu_outcome(outcome);
+                }
             }
         } else if self.title.is_shown() {
             if let Some(choice) = position
@@ -535,8 +568,7 @@ impl App {
     fn touch(&mut self, event_loop: &ActiveEventLoop, touch: &Touch) {
         self.resume_by = Resume::Tap;
         let Some(window) = &self.window else { return };
-        let size = platform::canvas(window);
-        let gestures = self.touch.recognise(touch, size, window.scale_factor());
+        let gestures = self.touch.recognise(touch, layout(window).cell, window.scale_factor());
         // The audio starts when the finger is lifted: for browsers that is the gesture that allows it.
         if touch.phase == TouchPhase::Ended {
             self.start_audio();
@@ -600,6 +632,11 @@ impl App {
         event_loop.exit();
     }
 
+    /// Where the field, the panel and the scrolls sit in the window.
+    fn layout(&self) -> Option<Layout> {
+        self.window.as_deref().map(layout)
+    }
+
     /// How to resume, if the game is paused and nothing else is in front of it.
     fn resume(&self) -> Option<Resume> {
         let covered =
@@ -641,9 +678,11 @@ impl App {
         self.scores.advance(elapsed);
         self.hold();
         if let Some(window) = &self.window {
-            let size = platform::canvas(window);
-            self.title.set_stage(Stage::new(size.width, size.height));
+            self.title.set_stage(stage(window));
         }
+        let hint = if self.resume_by == Resume::Tap { Hint::Tap } else { Hint::Keys };
+        self.title.say(hint);
+        self.scores.say(hint);
         // The pond has faded into the garden: the game starts.
         if self.title.advance(elapsed) {
             telemetry::mark("play", &[]);
@@ -771,7 +810,7 @@ impl ApplicationHandler<Ready> for App {
                 renderer.report_errors(platform::report);
                 if let Some(window) = &self.window {
                     let size = platform::canvas(window);
-                    renderer.resize(size.width, size.height);
+                    renderer.resize(size.width, size.height, platform::insets(window));
                     window.request_redraw();
                 }
                 self.renderer = Some(*renderer);
@@ -797,7 +836,7 @@ impl ApplicationHandler<Ready> for App {
             WindowEvent::Resized(_) => {
                 if let (Some(renderer), Some(window)) = (&mut self.renderer, &self.window) {
                     let size = platform::canvas(window);
-                    renderer.resize(size.width, size.height);
+                    renderer.resize(size.width, size.height, platform::insets(window));
                 }
             }
             WindowEvent::Focused(focused) => {

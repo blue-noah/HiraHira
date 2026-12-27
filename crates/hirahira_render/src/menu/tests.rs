@@ -822,3 +822,20 @@ fn the_sign_of_the_pause_says_what_happened_and_how_to_resume_inside_its_paper()
         assert!(drawing.sprites.is_empty() && drawing.painted.is_empty());
     }
 }
+
+#[test]
+fn inside_the_insets_the_scrolls_are_centred_in_what_is_free_and_a_touch_lands_on_them() {
+    let insets = hirahira_game::Insets { left: 0.0, top: 186.0, right: 0.0, bottom: 102.0 };
+    let layout = Layout::within(1206, 2622, insets);
+    let middle = (603.0, 186.0 + (2622.0 - 186.0 - 102.0) / 2.0);
+    let resume = hirahira_game::Resume::Tap;
+    let sign = draw_pause(&layout, &settled(SPRING), &PauseView { unrolled: 1.0, resume });
+    for drawing in [draw(&layout, &settled(SPRING), &view(&[])), sign] {
+        let paper = shape(&layout, &drawing.behind[1]);
+        assert!(close(paper.x + paper.width / 2.0, middle.0), "{paper:?}");
+        assert!(close(paper.y + paper.height / 2.0, middle.1), "{paper:?}");
+        assert!(paper.y > insets.top && paper.y + paper.height < 2622.0 - insets.bottom, "{paper:?}");
+    }
+    let (x, y) = question_point(&layout, middle.0, middle.1);
+    assert!(close(x, 0.0) && close(y, 0.0), "the middle of the paper: {x} {y}");
+}

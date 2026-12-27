@@ -56,7 +56,7 @@ fn a_season_that_enters_its_table_unrolls_the_scroll_with_its_row_in_place() {
     assert_eq!(view.blossoms, 4);
     assert_eq!(view.chosen, Some(1));
     assert_eq!(view.cursor, Some(0.0));
-    assert_eq!(view.hint, ScoresView::TYPING_HINT);
+    assert_eq!(view.hint, ScoresView::TYPING_HINT[0]);
     assert!(!view.less && !view.more, "no other tables while typing");
     let rows = shown(&view);
     assert_eq!(
@@ -186,7 +186,7 @@ fn after_the_initials_the_table_shows_the_new_row_lit_and_enter_goes_back_to_the
     assert_eq!(lit.cursor, None);
     assert!(lit.glow > 0.99);
     assert!(close(lit.wash.half_height, ScoresView::band(1).half_height));
-    assert_eq!(lit.hint, ScoresView::WRITTEN_HINT);
+    assert_eq!(lit.hint, ScoresView::WRITTEN_HINT[0]);
     assert_eq!(
         shown(&lit)[..3],
         [Some(("AAA".to_owned(), 900)), Some(("AAA".to_owned(), 700)), Some(("AAA".to_owned(), 500))]
@@ -248,7 +248,10 @@ fn the_scores_petal_shows_the_current_table_first_and_the_arrows_turn_the_others
     let first = view(&scores);
     assert_eq!((first.blossoms, first.chosen, first.cursor), (4, None, None));
     assert!(first.less && first.more);
-    assert_eq!(first.hint, ScoresView::BROWSE_HINT);
+    assert_eq!(first.hint, ScoresView::BROWSE_HINT[0]);
+    scores.say(Hint::Tap);
+    assert_eq!(view(&scores).hint, "Tap to go back", "in the words of a finger");
+    scores.say(Hint::Keys);
     assert_eq!(first.wash.half_height, 0.0, "no wash");
     assert_eq!(shown(&first)[0], Some(("AAA".to_owned(), 900)));
     // And → turns to five and six, stopping there; ← goes back down to two and to today's garden
@@ -356,7 +359,7 @@ fn todays_garden_has_its_table_with_its_day() {
     for _ in 0..3 {
         scores.press(Press::Confirm);
     }
-    assert_eq!(view_after(&mut scores).hint, ScoresView::TODAY_HINT);
+    assert_eq!(view_after(&mut scores).hint, ScoresView::TODAY_HINT[0]);
     scores.browse(4);
     assert_eq!(view_after(&mut scores).day, None);
 }

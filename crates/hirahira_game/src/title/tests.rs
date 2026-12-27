@@ -3,7 +3,7 @@
 use super::*;
 
 /// A phone held upright, 390 × 844 points at 3 pixels per point.
-const PHONE: Stage = Stage { width: 1170.0, height: 2532.0 };
+const PHONE: Stage = Stage { width: 1170.0, height: 2532.0, insets: Insets::NONE };
 
 fn close(left: f32, right: f32) -> bool {
     (left - right).abs() < 1e-3
@@ -428,7 +428,11 @@ fn the_stage_turns_pixels_into_pond_units_and_back() {
     assert_eq!(stage.point(960.0, 540.0), (0.0, 0.0));
     assert_eq!(stage.point(960.0, 0.0), (0.0, 1.0), "y goes upwards");
     assert_eq!(stage.pixel(1.0, -1.0), [1500.0, 1080.0]);
-    assert_eq!(Stage::new(0, 0), Stage { width: 1.0, height: 1.0 }, "at least one pixel");
+    assert_eq!(
+        Stage::new(0, 0),
+        Stage { width: 1.0, height: 1.0, insets: Insets::NONE },
+        "at least one pixel"
+    );
 }
 
 #[test]
@@ -441,7 +445,7 @@ fn every_window_has_the_same_composition_larger_or_smaller() {
         Stage::new(1200, 1200),
         PHONE,
     ] {
-        let plan = Plan::new(stage, 3);
+        let plan = Plan::new(stage, 3, Hint::Keys);
         assert!(plan.scale > 0.0 && plan.scale <= 1.0);
         assert_eq!(plan.slots.len(), 3);
         assert_eq!(plan.pads.len(), 4);
@@ -473,10 +477,13 @@ fn every_window_has_the_same_composition_larger_or_smaller() {
         let (bed, lotus) = (plan.pads[1], plan.lotus);
         assert!((lotus.x - bed.x).hypot(lotus.y - bed.y) < bed.radius, "the lotus rests on a pad");
     }
-    assert_eq!(Plan::new(Stage::WIDE, 3).scale, 1.0);
-    assert!(Plan::new(Stage::new(1200, 1000), 3).scale < 1.0, "a narrower window scales the pond down");
+    assert_eq!(Plan::new(Stage::WIDE, 3, Hint::Keys).scale, 1.0);
     assert!(
-        Plan::new(PHONE, 3).slots.iter().all(|slot| slot.x.abs() < 0.5),
+        Plan::new(Stage::new(1200, 1000), 3, Hint::Keys).scale < 1.0,
+        "a narrower window scales the pond down"
+    );
+    assert!(
+        Plan::new(PHONE, 3, Hint::Keys).slots.iter().all(|slot| slot.x.abs() < 0.5),
         "upright, the petals form a column"
     );
 }
@@ -484,7 +491,7 @@ fn every_window_has_the_same_composition_larger_or_smaller() {
 #[test]
 fn the_layout_has_room_for_a_fourth_and_a_fifth_petal() {
     for (stage, count) in [(Stage::WIDE, 4), (PHONE, 4), (Stage::WIDE, 5), (PHONE, 5)] {
-        let plan = Plan::new(stage, count);
+        let plan = Plan::new(stage, count, Hint::Keys);
         assert_eq!(plan.slots.len(), count);
         let calm = plan.calm;
         assert!(
@@ -503,7 +510,7 @@ fn the_layout_has_room_for_a_fourth_and_a_fifth_petal() {
 #[test]
 fn free_water_is_away_from_the_title_the_petals_the_pads_and_the_hint() {
     let stage = Stage::WIDE;
-    let plan = Plan::new(stage, 3);
+    let plan = Plan::new(stage, 3, Hint::Keys);
     let (pad, slot) = (plan.pads[0], plan.slots[0]);
     assert!(plan.is_free(stage, 0.9, 0.0, 0.0));
     assert!(!plan.is_free(stage, plan.title.x, plan.title.y, 0.0), "the calm water");
@@ -517,7 +524,7 @@ fn free_water_is_away_from_the_title_the_petals_the_pads_and_the_hint() {
 #[test]
 fn the_ceiling_keeps_the_koi_below_the_calm_water_and_rises_beside_it() {
     let stage = Stage::WIDE;
-    let plan = Plan::new(stage, 3);
+    let plan = Plan::new(stage, 3, Hint::Keys);
     let calm = plan.calm;
     let under = plan.ceiling(stage, 0.0, 0.2);
     assert!(close(under, calm.y - calm.half_height - CALM_MARGIN - 0.2));
@@ -533,10 +540,10 @@ fn a_new_window_size_moves_the_layout_and_keeps_the_koi() {
     run(&mut title, 4.0);
     let before = view(&title).koi[0];
     title.set_stage(Stage::WIDE);
-    assert_eq!(title.plan(), &Plan::new(Stage::WIDE, 5), "the same size changes nothing");
+    assert_eq!(title.plan(), &Plan::new(Stage::WIDE, 5, Hint::Keys), "the same size changes nothing");
     title.set_stage(PHONE);
     assert_eq!(title.stage(), PHONE);
-    assert_eq!(title.plan(), &Plan::new(PHONE, 5));
+    assert_eq!(title.plan(), &Plan::new(PHONE, 5, Hint::Keys));
     let after = view(&title).koi[0];
     assert_eq!((before.x, before.y), (after.x, after.y), "the guide is where it was");
     run(&mut title, 1.0);
@@ -570,7 +577,7 @@ fn the_hash_spreads_its_seeds_between_zero_and_one() {
 fn the_hint_is_large_enough_to_read_in_every_window_and_clear_of_the_pads() {
     for stage in [Stage::WIDE, Stage::new(2880, 1800), PHONE, Stage::new(1200, 1200), Stage::new(1200, 1000)]
     {
-        let plan = Plan::new(stage, 3);
+        let plan = Plan::new(stage, 3, Hint::Keys);
         let (hint, band) = (plan.hint, plan.hint_band);
         assert!(hint.size >= HINT_SMALLEST, "{} in {stage:?}", hint.size);
         assert!(hint.size * stage.unit() >= 0.02 * stage.width.min(stage.height) - 1e-3, "{stage:?}");
@@ -583,14 +590,21 @@ fn the_hint_is_large_enough_to_read_in_every_window_and_clear_of_the_pads() {
             assert!(dx.hypot(dy.max(0.0)) > pad.radius, "{pad:?} over the hint in {stage:?}");
         }
     }
-    assert!(Plan::new(PHONE, 3).hint.size > Plan::new(Stage::WIDE, 3).hint.size, "larger on a phone");
-    assert_eq!(Plan::new(Stage::new(1200, 1200), 3).hint.size, HINT_SMALLEST, "never smaller than this");
+    assert!(
+        Plan::new(PHONE, 3, Hint::Keys).hint.size > Plan::new(Stage::WIDE, 3, Hint::Keys).hint.size,
+        "larger on a phone"
+    );
+    assert_eq!(
+        Plan::new(Stage::new(1200, 1200), 3, Hint::Keys).hint.size,
+        HINT_SMALLEST,
+        "never smaller than this"
+    );
 }
 
 #[test]
 fn the_floor_keeps_the_koi_above_the_hint_and_falls_beside_it() {
     let stage = Stage::WIDE;
-    let plan = Plan::new(stage, 3);
+    let plan = Plan::new(stage, 3, Hint::Keys);
     let band = plan.hint_band;
     let over = plan.floor(stage, 0.0, 0.2);
     assert!(close(over, band.y + band.half_height + CALM_MARGIN + 0.2));
@@ -723,4 +737,56 @@ fn today_starts_the_game_as_play_does() {
     let today = title.plan().slots[Choice::Today.index()];
     assert_eq!(title.tap(today.x, today.y), Some(Choice::Today));
     assert!(title.is_leaving());
+}
+
+/// An iPhone held upright, with the clock above and the home bar below.
+const NOTCHED: Insets = Insets { left: 0.0, top: 186.0, right: 0.0, bottom: 102.0 };
+
+#[test]
+fn inside_the_insets_the_words_and_the_petals_are_clear_of_the_edges() {
+    let sideways = Insets { left: 186.0, top: 0.0, right: 60.0, bottom: 63.0 };
+    for (stage, insets) in [(PHONE, NOTCHED), (Stage::new(2622, 1206), sideways)] {
+        let stage = stage.within(insets);
+        let plan = Plan::new(stage, 4, Hint::Tap);
+        let mut boxes = vec![plan.calm, plan.hint_band];
+        boxes.extend(plan.slots.iter().map(|slot| Area {
+            x: slot.x,
+            y: slot.y,
+            half_width: plan.petal,
+            half_height: PETAL_WIDTH * plan.petal,
+        }));
+        for area in boxes {
+            let [left, top] = stage.pixel(area.x - area.half_width, area.y + area.half_height);
+            let [right, bottom] = stage.pixel(area.x + area.half_width, area.y - area.half_height);
+            assert!(left >= insets.left && right <= stage.width - insets.right, "{area:?} in {stage:?}");
+            assert!(top >= insets.top && bottom <= stage.height - insets.bottom, "{area:?} in {stage:?}");
+        }
+    }
+}
+
+#[test]
+fn without_quit_there_are_four_petals_and_the_last_is_the_scores() {
+    let mut title = Title::new(PHONE).without_quit();
+    assert_eq!(title.plan(), &Plan::new(PHONE, 4, Hint::Keys));
+    for _ in 0..6 {
+        title.press(Press::Down);
+    }
+    assert_eq!(title.choice(), Choice::Scores, "the keys stop at the last petal");
+    run(&mut title, 3.0);
+    assert!(view(&title).floaters.iter().all(|floater| floater.label != "Quit"));
+    title.set_stage(Stage::WIDE);
+    assert_eq!(title.plan().slots.len(), 4, "also in another window");
+}
+
+#[test]
+fn the_hint_speaks_of_a_finger_after_a_touch_and_of_the_keys_after_a_key() {
+    let mut title = Title::new(PHONE);
+    let keys = title.plan().clone();
+    assert!(keys.says.words().contains("Enter"));
+    title.say(Hint::Tap);
+    assert!(title.plan().says.words().starts_with("Tap"));
+    assert!(title.plan().hint_band.half_width < keys.hint_band.half_width, "a shorter line, a shorter band");
+    title.say(Hint::Tap);
+    title.say(Hint::Keys);
+    assert_eq!(title.plan(), &keys);
 }

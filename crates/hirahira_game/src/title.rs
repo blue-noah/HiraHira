@@ -17,6 +17,7 @@
 use core::f32::consts::{PI, TAU};
 use core::time::Duration;
 
+use crate::insets::Insets;
 use crate::menu::{Area, Press};
 use crate::motion::{approach, between, ease_out, shortest_turn, smoothstep};
 
@@ -67,18 +68,38 @@ pub struct Stage {
     pub width: f32,
     /// The height in pixels.
     pub height: f32,
+    /// The strips at the edges to keep the words and the petals of the menu away from.
+    pub insets: Insets,
 }
 
 impl Stage {
     /// A wide window, 1920 × 1080: the stage before the window says its size.
-    pub const WIDE: Self = Self { width: 1920.0, height: 1080.0 };
+    pub const WIDE: Self = Self { width: 1920.0, height: 1080.0, insets: Insets::NONE };
 
     /// The stage of a window of `width` × `height` pixels; at least one pixel each way.
     #[must_use]
     pub fn new(width: u32, height: u32) -> Self {
         #[allow(clippy::cast_precision_loss, reason = "windows are much smaller than 2^24 pixels")]
         let pixels = |value: u32| value.max(1) as f32;
-        Self { width: pixels(width), height: pixels(height) }
+        Self { width: pixels(width), height: pixels(height), insets: Insets::NONE }
+    }
+
+    /// The same stage with `insets` at the edges.
+    #[must_use]
+    pub const fn within(self, insets: Insets) -> Self {
+        Self { insets, ..self }
+    }
+
+    /// The part of the pond inside the insets.
+    fn clear(self) -> Area {
+        let Insets { left, top, right, bottom } = self.insets;
+        let half = 2.0 * self.unit();
+        Area {
+            x: (left - right) / half,
+            y: (bottom - top) / half,
+            half_width: (self.width - left - right).max(1.0) / half,
+            half_height: (self.height - top - bottom).max(1.0) / half,
+        }
     }
 
     /// How many pixels one pond unit is.
@@ -109,6 +130,37 @@ impl Stage {
     #[must_use]
     pub fn pixel(self, x: f32, y: f32) -> [f32; 2] {
         [self.width / 2.0 + x * self.unit(), self.height / 2.0 - y * self.unit()]
+    }
+}
+
+/// The hint at the bottom: how to choose, for who plays with the keys and for who has just used a
+/// finger.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Hint {
+    /// With the keys, Q included.
+    #[default]
+    Keys,
+    /// With a finger.
+    Tap,
+}
+
+impl Hint {
+    /// What it says.
+    #[must_use]
+    pub const fn words(self) -> &'static str {
+        match self {
+            Self::Keys => "Arrows to choose \u{b7} Enter to play \u{b7} Q to quit",
+            Self::Tap => "Tap a petal to choose",
+        }
+    }
+
+    /// Its width, in its ems, as wide as the renderer writes it, or a little wider.
+    #[must_use]
+    pub const fn width(self) -> f32 {
+        match self {
+            Self::Keys => 17.3,
+            Self::Tap => 8.6,
+        }
     }
 }
 
@@ -178,6 +230,8 @@ pub struct Plan {
     pub subtitle: Words,
     /// The hint at the bottom.
     pub hint: Words,
+    /// What the hint says.
+    pub says: Hint,
     /// The band of the hint, from below its descenders to above its capitals and a little beyond
     /// its ends: no koi swims under it, no petal falls on it, and a soft shade lies behind it.
     pub hint_band: Area,
@@ -202,18 +256,21 @@ impl Plan {
     pub const TITLE: &'static str = "HiraHira";
     /// The text of the line below the title.
     pub const SUBTITLE: &'static str = "a falling-blossom puzzle";
-    /// The text of the hint at the bottom.
-    pub const HINT: &'static str = "Arrows to choose \u{b7} Enter to play \u{b7} Q to quit";
-    /// The width of the hint, in its ems, as wide as the renderer writes it, or a little wider.
-    pub const HINT_WIDTH: f32 = 17.3;
 
-    /// The layout of the pond in `stage` with `count` petals in the menu, at most five.
+    /// The layout of the pond in `stage` with `count` petals in the menu, at most five, and the hint
+    /// `says`.
     #[must_use]
-    pub fn new(stage: Stage, count: usize) -> Self {
-        let (half_width, half_height) = (stage.half_width(), stage.half_height());
+    pub fn new(stage: Stage, count: usize, says: Hint) -> Self {
+        let half_width = stage.half_width();
+        // The composition sits in the middle of what the insets leave.
+        let clear = stage.clear();
         let design = Design::for_stage(stage);
         let scale = design.fit(stage).min(1.0);
-        let words = |words: Words| Words { x: words.x * scale, y: words.y * scale, size: words.size * scale };
+        let words = |words: Words| Words {
+            x: clear.x + words.x * scale,
+            y: clear.y + words.y * scale,
+            size: words.size * scale,
+        };
         let calm = design.calm;
         let slots = design.slots(count);
         let pads: Vec<Pad> = design
@@ -221,7 +278,7 @@ impl Plan {
             .iter()
             .map(|pad| Pad {
                 x: pad.x.signum() * (half_width - (design.half_width - pad.x.abs()) * scale),
-                y: pad.y * scale,
+                y: clear.y + pad.y * scale,
                 radius: pad.radius * scale,
                 ..*pad
             })
@@ -229,25 +286,30 @@ impl Plan {
         let bed = pads[design.bed];
         // The hint stays legible when the box is scaled down: it never gets smaller than this.
         let hint_size = (design.hint.size * scale).max(HINT_SMALLEST);
-        let hint = Words { x: 0.0, y: -half_height + HINT_LIFT * hint_size, size: hint_size };
+        let hint =
+            Words { x: clear.x, y: clear.y - clear.half_height + HINT_LIFT * hint_size, size: hint_size };
         Self {
             scale,
             title: words(design.title),
             subtitle: words(design.subtitle),
             hint,
+            says,
             hint_band: Area {
                 x: hint.x,
                 y: hint.y + HINT_BAND.0 * hint_size,
-                half_width: (Self::HINT_WIDTH / 2.0 + HINT_BAND.2) * hint_size,
+                half_width: (says.width() / 2.0 + HINT_BAND.2) * hint_size,
                 half_height: HINT_BAND.1 * hint_size,
             },
             calm: Area {
-                x: calm.x * scale,
-                y: calm.y * scale,
+                x: clear.x + calm.x * scale,
+                y: clear.y + calm.y * scale,
                 half_width: calm.half_width * scale,
                 half_height: calm.half_height * scale,
             },
-            slots: slots.iter().map(|slot| Slot { x: slot.x * scale, y: slot.y * scale, ..*slot }).collect(),
+            slots: slots
+                .iter()
+                .map(|slot| Slot { x: clear.x + slot.x * scale, y: clear.y + slot.y * scale, ..*slot })
+                .collect(),
             petal: PETAL * scale,
             label: LABEL * scale,
             pads,
@@ -343,9 +405,10 @@ impl Design {
         if WIDE.fit(stage) >= TALL.fit(stage) { &WIDE } else { &TALL }
     }
 
-    /// How much the box must be scaled to fit the window exactly.
+    /// How much the box must be scaled to fit exactly in the window, inside its insets.
     fn fit(&self, stage: Stage) -> f32 {
-        (stage.half_width() / self.half_width).min(stage.half_height() / self.half_height)
+        let clear = stage.clear();
+        (clear.half_width / self.half_width).min(clear.half_height / self.half_height)
     }
 
     fn slots(&self, count: usize) -> Vec<Slot> {
@@ -756,6 +819,8 @@ struct Path {
 pub struct Title {
     stage: Stage,
     plan: Plan,
+    /// How many petals the menu has: the first of [`Choice::ALL`].
+    choices: usize,
     choice: Choice,
     phase: Phase,
     /// The seconds since the pond appeared.
@@ -860,7 +925,7 @@ impl Title {
     /// The pond as the game opens, in `stage`, with Play chosen: it comes out of the dark.
     #[must_use]
     pub fn new(stage: Stage) -> Self {
-        let plan = Plan::new(stage, Choice::ALL.len());
+        let plan = Plan::new(stage, CHOICES, Hint::Keys);
         let first = plan.slots[0];
         let scale = plan.scale;
         let guide = Guide {
@@ -876,6 +941,7 @@ impl Title {
         Self {
             stage,
             plan,
+            choices: CHOICES,
             choice: Choice::Play,
             phase: Phase::Pond,
             time: 0.0,
@@ -900,12 +966,27 @@ impl Title {
         self
     }
 
+    /// The same pond without the petal of Quit, where an app does not close itself.
+    #[must_use]
+    pub fn without_quit(mut self) -> Self {
+        self.choices = Choice::Quit.index();
+        self.plan = Plan::new(self.stage, self.choices, self.plan.says);
+        self
+    }
+
     /// The window has a new size: the layout follows it, and the koi stay where they are in the
     /// pond.
     pub fn set_stage(&mut self, stage: Stage) {
         if stage != self.stage {
             self.stage = stage;
-            self.plan = Plan::new(stage, Choice::ALL.len());
+            self.plan = Plan::new(stage, self.choices, self.plan.says);
+        }
+    }
+
+    /// The hint speaks of what the player uses: the keys or a finger.
+    pub fn say(&mut self, hint: Hint) {
+        if hint != self.plan.says {
+            self.plan = Plan::new(self.stage, self.choices, hint);
         }
     }
 
@@ -956,7 +1037,7 @@ impl Title {
         let index = self.choice.index();
         match press {
             Press::Up | Press::Left => self.choose(Choice::ALL[index.saturating_sub(1)]),
-            Press::Down | Press::Right => self.choose(Choice::ALL[(index + 1).min(Choice::ALL.len() - 1)]),
+            Press::Down | Press::Right => self.choose(Choice::ALL[(index + 1).min(self.choices - 1)]),
             Press::Confirm => return Some(self.confirm()),
             Press::Back => {}
         }
@@ -1065,7 +1146,10 @@ impl Title {
             koi,
             drifts,
             rings,
-            floaters: Choice::ALL.iter().map(|choice| self.floater(*choice, leaving)).collect(),
+            floaters: Choice::ALL[..self.choices]
+                .iter()
+                .map(|choice| self.floater(*choice, leaving))
+                .collect(),
         })
     }
 
