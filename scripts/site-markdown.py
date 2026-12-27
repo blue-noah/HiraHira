@@ -36,7 +36,7 @@ class Markdown(HTMLParser):
         if tag == "main":
             self.main = 1
         # What only decorates, and the buttons, say nothing that the text does not.
-        hidden = tag in ("script", "style", "button") or values.get("aria-hidden") == "true" or values.get("id") == "today"
+        hidden = tag in ("script", "style", "button", "fieldset") or values.get("aria-hidden") == "true" or values.get("id") == "today"
         if tag not in VOID:
             self.stack.append((tag, hidden, values.get("href")))
         if self.skipped():

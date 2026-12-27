@@ -37,8 +37,8 @@ Measured with Lighthouse, mobile preset (simulated Moto G Power, slow 4G, 4× CP
 | P3 | Cumulative Layout Shift on every page | < 0.1; < 0.01 on `/`, smoke test |
 | P4 | Total Blocking Time on every page | < 200 ms |
 | P5 | No render-blocking request: the CSS is inline, the only script on `/` is inline and small | 0 render-blocking resources |
-| P6 | HTML of `/`, with its inline CSS and the 24 blossom cards: compressed with brotli, as Pages serves it, and uncompressed | ≤ 20 KB brotli, ≤ 80 KB uncompressed |
-| P6b | First load of `/`, everything it asks for before a scroll | ≤ 50 KB, at 1440, 800 and 390 px, smoke test |
+| P6 | HTML of `/`, with its inline CSS and the 24 blossom cards: compressed with brotli, as Pages serves it, and uncompressed | ≤ 23 KB brotli, ≤ 110 KB uncompressed: the switch of the machines and the petals are in the page |
+| P6b | First load of `/`, everything it asks for before a scroll but the lazy captures of the game | ≤ 50 KB, at 1440, 800 and 390 px, smoke test |
 | P7 | Fonts: two subsets of Shippori Antique, Latin and Japanese, WOFF2 | ≤ 40 KB |
 | P8 | Blossom images: vector, from the game's rigs | ≤ 8 KB each, ≤ 120 KB for all 24 |
 | P9 | The season paintings come in two widths and the browser picks one (`srcset`, `sizes`) | 480 and 960 px wide |
@@ -76,16 +76,17 @@ Measured with Lighthouse, mobile preset (simulated Moto G Power, slow 4G, 4× CP
 | M1 | With `prefers-reduced-motion: reduce` nothing animates: no smooth scroll, no entrance animation, no view transition | smoke test |
 | M2 | Smooth scrolling only under `prefers-reduced-motion: no-preference` | in the stylesheet |
 | M3 | The year moves with the page's scroll (`animation-timeline`) only under `no-preference`, on a wide window and where supported; elsewhere, and without JavaScript, it is a region that scrolls sideways | smoke test |
-| M4 | Nothing of the first screen enters with an animation | in the stylesheet |
+| M4 | Nothing of the first screen enters with an animation; one gust of petals, under five seconds, crosses it | in the stylesheet |
 
 ### 2.5 Layout
 
 | # | Requirement | Measure |
 | --- | --- | --- |
 | L1 | No horizontal scroll at 320, 390 and 1280 px | smoke test at 390 and 1280 |
-| L2 | The navigation stays usable under 860 px: the links move into a menu behind a button | smoke test at 390 |
+| L2 | The navigation stays usable under 1000 px: the links move into a menu behind a button | smoke test at 390 |
 | L3 | Touch targets of the navigation and of the blossom cards | ≥ 44 × 44 px |
 | L4 | Components adapt to their container, not only to the window (container queries) | in the stylesheet |
+| L6 | In the year no flower, text, line of today, petal or menu stands on a text | smoke test, 15 sizes from 320 × 480 to 2560 × 1300 and five dates |
 | L5 | Printing `/` gives the manual on A4: controls, menu and the 24 blossoms, without navigation, buttons or images of the paintings | print stylesheet |
 
 ### 2.6 Search and sharing

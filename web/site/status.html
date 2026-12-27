@@ -90,7 +90,7 @@
     }
     @layer base {
       * { box-sizing: border-box; min-width: 0; }
-      html { background: var(--light); color-scheme: light; scroll-padding-top: 5rem; }
+      html { background: var(--light); color-scheme: light; }
       @media (prefers-reduced-motion: no-preference) { html { scroll-behavior: smooth; } }
       body {
         margin: 0; background: var(--color-surface); color: var(--color-text-primary);
@@ -148,7 +148,7 @@
       /* On phones the links are a native popover: Esc and a tap outside close it, and the focus goes
          back to the button. */
       #site-menu { display: flex; margin: 0; padding: 0; list-style: none; position: static; inset: auto; border: 0; background: none; overflow: visible; color: inherit; }
-      @media (max-width: 860px) {
+      @media (max-width: 1000px) {
         header.top .menu-button { display: flex; }
         #site-menu:not(:popover-open) { display: none; }
         #site-menu:popover-open { position: fixed; inset: 3.4rem 0 auto auto; display: grid; width: min(20rem, 100%); background: var(--plum); color: var(--light); }
@@ -222,6 +222,7 @@
       <button class="menu-button" type="button" popovertarget="site-menu">Menu</button>
       <ul id="site-menu" popover>
         <li><a href="/#today">Today</a></li>
+        <li><a href="/#versions">Versions</a></li>
         <li><a href="/#how-to-play">How to play</a></li>
         <li><a href="/#pond">The pond</a></li>
         <li><a href="/#seasons">Seasons</a></li>

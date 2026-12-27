@@ -1,12 +1,12 @@
-![Pale pink five-petalled cherry blossom with a rosy centre.](https://hirahira.keepcalm.fun/img/flowers/sakura.svg)
-
 # **HiraHira** ひらひら A calm falling-blossom puzzle game
 
 Pairs of flowers drift down into a Japanese garden. Bring four of a kind together and they scatter in the wind, and the blossoms above fall into place for a chain reaction. No timer to beat and no game over: only the seasons turning, one bloom at a time.
 
-[Play free in your browser](https://hirahira.keepcalm.fun/play)
+[Play free in your browser](https://hirahira.keepcalm.fun/play) Also for [Mac](https://hirahira.keepcalm.fun/#versions), [Amiga](https://hirahira.keepcalm.fun/#versions) and [MSX](https://hirahira.keepcalm.fun/#versions)
 
 No download, no sign-up. Keyboard, mouse or touch screen · Browser with WebGPU.
+
+![Pale pink five-petalled cherry blossom with a rosy centre.](https://hirahira.keepcalm.fun/img/flowers/sakura.svg)
 
 ## Spring 春
 
@@ -264,6 +264,48 @@ Ornamental kale · *Brassica oleracea* (Acephala Group) · December – February
 
 [The page of habotan](https://hirahira.keepcalm.fun/flowers/habotan.md)
 
+## One garden, four machines
+
+The same rules everywhere, from the same Rust code: the same seed and the same moves give the same game, to the last blossom. Choose yours.
+
+![HiraHira in the browser, in spring: blossoms stacked in the field, a rare blossom with petals of many colours among them, the small garden growing at its foot, and a painted garden with cherry trees behind.](https://hirahira.keepcalm.fun/img/spring.webp)
+
+### In the browser
+
+On a computer, a tablet or a phone, with keyboard, mouse or touch. Nothing to install and no account: it needs a browser with WebGPU, such as a recent Chrome, Edge or Safari 26.
+
+[Play in the browser](https://hirahira.keepcalm.fun/play)
+
+[Can this browser play it?](https://hirahira.keepcalm.fun/status)
+
+![HiraHira on the Mac, in autumn: chrysanthemums, gentians and cosmos stacked in the field, in front of a painted garden with red maples and a stream.](https://hirahira.keepcalm.fun/img/mac.webp)
+
+### On the Mac
+
+The game is also a native Mac app, drawn by the graphics chip at the full size of the screen. The app is not here to download yet: until then the same garden opens in Safari 26 or in Chrome.
+
+[Play on the Mac, in the browser](https://hirahira.keepcalm.fun/play)
+
+![HiraHira on the Amiga 1200, in spring, captured in the Copperline emulator: blossoms falling and stacked in front of a painted garden with a stone lantern, in 640 by 512 interlaced.](https://hirahira.keepcalm.fun/img/amiga.webp)
+
+### On the Amiga 1200
+
+Made again for the AGA chipset: the garden in 640×512 interlaced, the copper changing its colours band by band, and the falling pair on hardware sprites. Two floppy disks, free, or an emulated Amiga in the page.
+
+[Play it on an emulated Amiga](https://amiga.hirahira.keepcalm.fun/play)
+
+[Download the two disks](https://amiga.hirahira.keepcalm.fun/#download) · [The Amiga site](https://amiga.hirahira.keepcalm.fun/)
+
+![HiraHira on the MSX2++, in spring, captured in the openMSX emulator: big dots, blossoms on a hanging scroll in front of a painted garden with a cherry tree, and the wooden ema with the score.](https://hirahira.keepcalm.fun/img/msx.webp)
+
+### On the MSX2++
+
+Made again for the V9968, the new video chip for the MSX: a painted garden in 256 colours of its own choice, blossoms as sprites with 15 colours, and FM music. One cartridge image, free, or an emulated MSX in the page.
+
+[Play it on an emulated MSX](https://msx.hirahira.keepcalm.fun/play)
+
+[Download the ROM](https://msx.hirahira.keepcalm.fun/#download) · [The MSX site](https://msx.hirahira.keepcalm.fun/)
+
 ## The flowers of HiraHira
 
 Every flower in the game is a real plant grown in Japan, drawn in the season it is at its best. Each season has six, always in the same order of colour: yellow, blue, crimson, white, pink and violet. With fewer kinds in play, the first ones in that order are used. Choose a blossom to read about it.
@@ -307,8 +349,6 @@ Every flower in the game is a real plant grown in Japan, drawn in the season it 
 ## What is HiraHira?
 
 Hira hira (ひらひら) is a Japanese word for the way light, thin things flutter, like petals drifting down. HiraHira is a falling-block puzzle game in the tradition of match-four puzzlers, made to be played slowly: hand-drawn vector flowers, a painted garden that changes with the seasons, and generative music that follows your play.
-
-![The HiraHira board in spring: forsythia, nemophila, peonies, Japanese andromeda, cherry blossoms and wisteria stacked two thirds of the way up, with a few frosted buds, and a new pair falling from the top, in front of a painted garden with a stone lantern and a cherry tree; on the right, the wooden ema with the next pairs and the score, 2840.](https://hirahira.keepcalm.fun/img/spring.webp)
 
 ### Relaxing by design
 
