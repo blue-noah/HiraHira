@@ -20,7 +20,15 @@ One site for all three was possible, but the addresses are published, the player
 - **The installed app is still the player alone** (ADR 0052).
 - **The old styles and EB Garamond's web cut are deleted.** EB Garamond remains the font of the game (ADR 0021).
 
-The technical cards are plain rows for now: plates drawn from each port's own data will take their place.
+- **Each has its own plates,** numbered from I, drawn from its port's data by a script. They take the place of the rows that said the same; the other technical cards stay as rows.
+
+### The Amiga's plates
+
+- **Two flowers on one line.** The cherry and the wisteria from the game's own sprites, the colours of their banks, and the point where the copper changes bank in each row, computed as the game does (`scripts/amiga-plates.py`).
+- **A pond in layers.** The water with the copper's shading, the koi with their shadows at one moment of their swim, and what is in front, taken from `pond.hhw` with the numbers in `pond.rs` (`scripts/site-pond.py`). The browser lays the same three files one over the other for the whole picture. It looks the same as a capture of the game in Copperline.
+- **Two disks, block by block.** The 1,760 blocks of each floppy, read from the disk images: the script follows AmigaDOS's own lists, checks them against its bitmap, and finds every asset byte by byte. The published page draws the disks it carries. The committed one draws those of `site/data/amiga-disks.json`, because the pages are built without the disks.
+
+A file that cannot be read stops the build: nothing is drawn by hand.
 
 ## Consequences
 
@@ -28,3 +36,4 @@ The technical cards are plain rows for now: plates drawn from each port's own da
 - The two sites carry five files of fonts, 62 KB, where they had one. Their first load stays within the budget of the atlas: 100 KB without the pictures. For the pictures the limit is 280 KB, not 120: these captures keep the machine's dots, and on a page this short the browser asks for those of the seasons at once.
 - The smoke test measures the two sites as it does the main one: eleven sizes, letters twice as big, a wider font, contrast by day and by night, the fonts of the headings.
 - Comments in the stylesheets no longer reach the pages.
+- When the pond changes, the test asks for `scripts/site-pond.py`; when an asset on the disks changes size, for `scripts/amiga-plates.py --disks`.

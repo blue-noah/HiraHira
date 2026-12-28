@@ -116,7 +116,7 @@ Measured with Lighthouse, mobile preset (simulated Moto G Power, slow 4G, 4× CP
 | C5 | `status.html` fills in every check | smoke test |
 | C6 | The code that writes the game's data and the blossoms' pictures has 100% coverage of lines, regions and functions, like the rest of the workspace (ADR 0005) | `cargo llvm-cov` in CI |
 | C7 | The smoke test runs in CI when the site, the game's data or the smoke test change, and is part of `ci-ok` | `.github/workflows/ci.yml` |
-| C9 | The numbers in the plates are those of the code, of the Amiga's painting and of the decisions | `web/smoke/pages.test.mjs` |
+| C9 | The numbers in the plates are those of the code, of the Amiga's painting, sprites, pond and disks, and of the decisions | `web/smoke/pages.test.mjs` |
 | C8 | The smoke test takes less than one minute on a CI runner, browser installation excluded | CI log |
 
 ## 3. How it is built
@@ -144,7 +144,7 @@ The Amiga 1200 version (ADR 0024) is presented at <https://amiga.hirahira.keepca
 
 | Page | Path | Purpose | Indexed |
 | --- | --- | --- | --- |
-| Landing | `/` | what the Amiga version is, captures of the four seasons, what it needs, the controls, the two disks with their sizes and SHA-256, how to run it on a real A1200, in WinUAE, FS-UAE, Amiberry and Copperline, with Kickstart 3.1 or AROS | yes |
+| Landing | `/` | what the Amiga version is, three plates (the falling pair, the pond, the disks: ADR 0053), captures of the four seasons, what it needs, the controls, the two disks with their sizes and SHA-256, how to run it on a real A1200, in WinUAE, FS-UAE, Amiberry and Copperline, with Kickstart 3.1 or AROS | yes |
 | Player | `/play` | the game in Copperline, in the browser, in a frame, with the controls | no (`noindex`) |
 | Not found | any other path | an AmigaOS requester asking for the missing volume, served with status 404 | no (`noindex`) |
 

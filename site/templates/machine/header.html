@@ -14,7 +14,8 @@
           <p class="group">This garden</p>
           <ul>
             <li><a href="/#about">{{ machine.version }}</a></li>
-            <li><a href="/#seasons">The garden through the year</a></li>
+{% for plate in machine.plates %}            <li><a href="/#{{ plate.id }}">{{ plate.numeral }}. {{ plate.title }}</a></li>
+{% endfor %}            <li><a href="/#seasons">The garden through the year</a></li>
             <li><a href="/#requirements">What it needs</a></li>
             <li><a href="/#download">Download</a></li>
             <li><a href="/#run">How to run it</a></li>

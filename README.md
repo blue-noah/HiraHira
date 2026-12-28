@@ -65,6 +65,8 @@ scripts/stats-query.sh days                   # the anonymous statistics: days, 
 ./scripts/site-fonts.sh                       # the website's font subsets (needs uv and the network)
 ./scripts/site-images.sh                      # the website's season captures, social picture and pond, from the game (needs magick and the GPU)
 uv run --no-project --with pillow==11.3.0 scripts/site-pixels.py   # the ports' blossom in the atlas, as SVG
+uv run --no-project --with pillow==11.3.0 scripts/site-pond.py     # the layers of the Amiga's pond, for its site
+python3 scripts/amiga-plates.py --disks . <folder of the disks> > site/data/amiga-disks.json   # the maps of its floppies
 ./scripts/amiga-site-images.sh                # the Amiga site's captures, from the game in Copperline (needs magick)
 ./scripts/msx-site-images.sh                  # the MSX site's captures, from the game in openMSX (needs magick)
 scripts/build-amiga-site.sh amiga/build <Copperline checkout>   # the Amiga site to publish, with the disks and the player

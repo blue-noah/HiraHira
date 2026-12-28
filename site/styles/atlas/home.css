@@ -1,25 +1,11 @@
 @layer layout {
-  .plate {
-    display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 6fr); gap: clamp(2rem, 5vw, 9rem); align-items: start;
-    & > figure { position: sticky; top: calc(var(--bar) + 1.6rem); display: grid; gap: 1.6rem; }
-    /* The words come first for who listens; the figure is drawn on the left of every other plate. */
-    &:not(.flip) > figure { order: -1; }
-  }
   #sakura { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
-  .text { display: grid; gap: 1.15em; max-width: 40em; }
   .two { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); gap: 2.4rem; & > div { display: grid; gap: 0.8em; align-content: start; } }
-  .wide > h2 { margin-block: 0.15em 0.5em; }
   /* The pond is 960 pixels wide: no wider than it is drawn. */
   .beside { display: grid; grid-template-columns: minmax(0, min(58%, 960px)) minmax(0, 1fr); gap: 1.6rem clamp(2rem, 4vw, 7rem); align-items: center; & > div { display: grid; gap: 1.2rem; justify-items: start; } }
   @media (width < 64rem) {
-    .plate, #sakura, .beside { grid-template-columns: minmax(0, 1fr); }
-    /* On one column: the title, the figure, the words. */
+    #sakura, .beside { grid-template-columns: minmax(0, 1fr); }
     .beside > div { order: -1; }
-    .plate { gap: 1.15em; }
-    .plate > .text { display: contents; }
-    .plate > .text > * { order: 2; }
-    .plate > .text > :is(.no, h2) { order: 0; }
-    .plate > figure, .plate:not(.flip) > figure { position: static; order: 1; margin-block: 1rem; }
   }
 }
 
@@ -121,7 +107,6 @@
   }
 
   /* Plates V and VI. */
-  .crisp { image-rendering: pixelated; width: 100%; }
   /* The picture and its colours at the same height: 16 bands of 32 rows. A set of colours lives for two
      bands, in one of two columns that take turns; the beam crosses them all. */
   .screen {
@@ -134,7 +119,6 @@
     & .beam { position: absolute; inset-inline: -0.6rem; top: 50%; border-top: 2px solid var(--rose); }
     @media (width < 48rem) { & > div:first-child { aspect-ratio: 3 / 4; & img { left: -46%; width: auto; } } }
   }
-  .columns { columns: 2 19rem; column-gap: clamp(2rem, 4vw, 6rem); margin-top: 2rem; & p { break-inside: avoid; margin-bottom: 1.15em; } }
   .mask {
     table-layout: fixed; max-width: 34rem; font-size: 1em;
     & td { border: 0; padding: 0.2rem; vertical-align: middle; }

@@ -1,0 +1,71 @@
+{# The three plates of the Amiga's site (ADR 0053): the drawings are data of the game, written by scripts/amiga-plates.py and scripts/site-pond.py. #}
+{%- set drawn = load_data(path="data/amiga-plates.json") -%}
+{%- set pond = load_data(path="data/pond.json") -%}
+{%- set pair = drawn.pair -%}
+  <section class="plate" id="pair" aria-labelledby="pair-h">
+    <div class="text">
+      <p class="no">Plate {{ machine.plates[0].numeral }}</p>
+      <h2 id="pair-h">{{ machine.plates[0].title }}</h2>
+      <p>A sprite is a small picture that the display chip lays over the screen by itself, while the beam draws it. The processor only says where: nothing behind it has to be saved, or drawn again. The Amiga has eight, and on the A1200 each can be 64 pixels wide, with three colours.</p>
+      <p>Attach two and they become one. The two bits of each make four, and four bits count up to fifteen, with zero left for what you see through. The falling pair is four sprites, attached two by two; the petals of a bloom fly on another.</p>
+      <p>Every flower has a bank of fifteen colours chosen for it alone. But a single register, <code>BPLCON4</code>, says which bank all the attached sprites use. So when two different flowers fall side by side, the copper, the small processor that follows the beam, waits for it to leave the first flower, changes the register in the gap, and changes it back as the next row starts.</p>
+      <p>The gap between these two is {{ pair.gap }} pixels at its narrowest. The copper can only wait at every {{ pair.grid }}th pixel, and may land one pixel off: the game looks for the point again in each row, as far from both flowers as it can. Where flowers turn and leave no room, the pair takes one bank mixed from both.</p>
+    </div>
+    <figure class="pair">
+      <svg class="dots-art" viewBox="0 0 88 40" role="img" aria-label="A cherry blossom and a wisteria as the Amiga draws them, side by side. Behind them two tints show, row by row, where the colours of one end and those of the other begin.">
+        <path class="left" d="{{ pair.lands[0] }}"/><path class="right" d="{{ pair.lands[1] }}"/>
+        <g id="left-flower">{% for ink in pair.flowers[0].art %}<path fill="{{ ink.colour }}" d="{{ ink.path }}"/>{% endfor %}</g>
+        <g transform="translate({{ pair.step }})">{% for ink in pair.flowers[1].art %}<path fill="{{ ink.colour }}" d="{{ ink.path }}"/>{% endfor %}</g>
+      </svg>
+      <figcaption class="cap">Pink is where the cherry’s colours are in force, blue where the wisteria’s are. Where the two meet, the copper changes the register.</figcaption>
+      <div class="banks">
+{% for flower in pair.flowers %}        <div><div class="bank" aria-hidden="true">{% for colour in flower.colours %}<i style="background: {{ colour }}"></i>{% endfor %}</div><p>{% if loop.first %}Cherry{% else %}Wisteria{% endif %}: colours {{ flower.registers[0] }} to {{ flower.registers[1] }}</p></div>
+{% endfor %}      </div>
+      <ul class="halves">
+        <li><svg class="dots-art" viewBox="0 0 40 40" aria-hidden="true">{% for ink in pair.halves[0] %}<path style="fill: {{ ink.colour }}" d="{{ ink.path }}"/>{% endfor %}</svg><strong>Even sprite</strong> the two low bits</li>
+        <li><svg class="dots-art" viewBox="0 0 40 40" aria-hidden="true">{% for ink in pair.halves[1] %}<path style="fill: {{ ink.colour }}" d="{{ ink.path }}"/>{% endfor %}</svg><strong>Odd sprite</strong> the two high bits</li>
+        <li><svg class="dots-art" viewBox="0 0 40 40" aria-hidden="true"><use href="#left-flower"/></svg><strong>Attached</strong> four bits, fifteen colours</li>
+      </ul>
+    </figure>
+  </section>
+
+  <section class="wide" id="pond" aria-labelledby="pond-h" style="--ratio: 686 / 512">
+    <p class="no">Plate {{ machine.plates[1].numeral }}</p>
+    <h2 id="pond-h">{{ machine.plates[1].title }}</h2>
+    <p class="lead">The game opens on the pond of the desktop. On the Amiga it is three pictures that never touch in memory: the chips lay one over the other each time the beam goes by.</p>
+    <figure class="whole">
+      <div>
+        <img src="{{ <address path="img/pond-water.webp"/> }}" width="320" height="256" loading="lazy" alt="The title pond of the Amiga: HiraHira, a falling-blossom puzzle; the petals Play, Settings, Scores and Quit among lily pads, with three koi swimming under them.">
+        <img src="{{ <address path="img/pond-koi.webp"/> }}" width="640" height="512" loading="lazy" alt="">
+        <img src="{{ <address path="img/pond-front.webp"/> }}" width="640" height="512" loading="lazy" alt="">
+      </div>
+      <figcaption class="cap">Not a capture: your browser is laying the three pictures below one over the other, as the Amiga does.</figcaption>
+    </figure>
+    <ol class="layers">
+      <li><img src="{{ <address path="img/pond-water.webp"/> }}" width="320" height="256" loading="lazy" alt="The water alone, lighter at the top and darker towards the bottom."><h3>Behind, the water</h3><p>{{ pond.colours.water }} colours, on a grid of 320 × 256 that the game doubles: at full size it would not have fitted on the disk. The copper darkens it on the way down, from {{ pond.share[0] }}% of its light to {{ pond.share[1] }}%, two colours a line.</p></li>
+      <li><img src="{{ <address path="img/pond-koi.webp"/> }}" width="640" height="512" loading="lazy" alt="The three koi alone, each over its dark shadow."><h3>Between, the koi</h3><p>All eight sprites: attached two by two, four make a koi 128 pixels wide and four its shadow. The same eight draw all three, because each koi keeps to its own lane and no two ever share a line.</p></li>
+      <li><img src="{{ <address path="img/pond-front.webp"/> }}" width="640" height="512" loading="lazy" alt="What is in front alone: the title, the lily pads, a lotus, small petals and the four petals of the menu."><h3>In front, what floats</h3><p>The title, the pads and the menu, in 640 × 512. With the water it makes what the Amiga calls a dual playfield: two screens of four bitplanes each, with sprites free to pass between them.</p></li>
+    </ol>
+    <div class="columns">
+      <p>Nothing in the two screens moves, so nothing is drawn again. A koi that swims is a few numbers for its sprites. The petal you choose lights up because its three tones become the next lighter ones.</p>
+      <p>The sound, the pace, the five best seasons and the best of today’s garden are kept on disk 1.</p>
+    </div>
+  </section>
+
+  <section class="wide" id="disks" aria-labelledby="disks-h">
+    <p class="no">Plate {{ machine.plates[2].numeral }}</p>
+    <h2 id="disks-h">{{ machine.plates[2].title }}</h2>
+    <p class="lead">A floppy of the Amiga has 80 cylinders, from the rim to the hub, and 22 sectors on each, 11 a side: 1,760 blocks of 512 bytes. Here is every one of them. A column is a cylinder, the outermost on the left.</p>
+{% for disk in drawn.disks %}{% set legend = amiga.maps[loop.index0].legend %}    <figure class="map">
+      <h3>{{ amiga.disks[loop.index0].title }}</h3>
+      <svg viewBox="0 0 80 22" role="img" aria-label="The map of the disk {{ disk.volume }}: the list under it has the blocks of each colour.">{% for kind, path in disk.paths %}{% if kind != "free" %}<path class="{{ kind }}" d="{{ path }}"/>{% endif %}{% endfor %}</svg>
+      <dl>
+{% for part in legend %}        <div class="{{ part.kind }}"><dt>{{ part.words }}</dt><dd>{{ disk.blocks[part.kind] }} blocks</dd></div>
+{% endfor %}      </dl>
+    </figure>
+{% endfor %}    <div class="columns">
+      <p>Disk 1 boots and plays alone, and it is all but full: {{ drawn.disks[0].blocks.free }} blocks are free. The file with your scores and settings takes two. The paintings are packed, and still take more than half of the disk.</p>
+      <p>The index of the disk is in the middle, on cylinder 40, so that the heads never have far to go. Each season starts at the beginning of a block, and AmigaDOS reads it straight into the game’s memory.</p>
+      <p>Disk 2 is optional. It holds more frames of the falling pair: with it the flowers sway and lean as they drift, as on the desktop. They were too many for the first disk.</p>
+    </div>
+  </section>

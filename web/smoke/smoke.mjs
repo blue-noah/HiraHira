@@ -625,7 +625,8 @@ try {
           hero: hero?.getAttribute('fetchpriority') === 'high' && !hero.hasAttribute('loading'),
           lazy: all.filter((image) => image !== hero).every((image) => image.loading === 'lazy'),
           sized: all.every((image) => image.getAttribute('width') && image.getAttribute('height')),
-          alt: all.every((image) => image.getAttribute('alt')),
+          // The layers over the first are described with it.
+          alt: all.every((image) => image.getAttribute('alt') || (image.hasAttribute('alt') && image.matches('.whole img + img'))),
         };
       });
       check(`${name} / loads the hero first and every other image lazily (P10)`, images.hero && images.lazy, JSON.stringify(images));

@@ -26,3 +26,5 @@ site/data/fingerprints.json
 site/data/downloads.json
 # The drawings of the atlas that are data of the game, written by it too (scripts/site-plates.py).
 site/data/plates.json
+site/data/amiga-plates.json
+__pycache__/
