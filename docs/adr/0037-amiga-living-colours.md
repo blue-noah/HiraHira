@@ -70,10 +70,10 @@ The wave, measured on the frames of the stock A1200 with Kickstart 3.1, before t
 
 | | Calm | Bloom | Petals | Season change |
 | --- | --- | --- | --- | --- |
-| Reference game | 220 → 243 | 244 → 249 | 197 → 198 | 823 → 821 |
-| Garden | 190 → 217 | 281 → 330 | 576 → 639 | 55 → 60 |
+| Reference game | 220 → 233 | 244 → 255 | 197 → 196 | 823 → 819 |
+| Garden | 190 → 212 | 281 → 328 | 576 → 639 | 55 → 61 |
 
-Two runs of the same program differed by 17 fields in the calm, so the reference game is as before. The garden skips about 140 fields more out of 17 300, 0.8 %, around the rare blossoms. Without the gleam it skips as many: the gleam costs nothing that shows. The season change lasts 7.4 s, as before. On the 68030 the reference game skips nothing in play, and 80 fields in the season change, as before.
+Two runs of the same program differed by 17 fields in the calm, so the reference game is as before. The garden skips about 140 fields more out of 17 300, 0.8 %, around the rare blossoms. Without the gleam it skips as many: the gleam costs nothing that shows. The season change lasts 7.4 s, as before. On the 68030 both games skip nothing in play; the reference game skips 80 fields in its season changes, as before.
 
 ## Consequences
 
