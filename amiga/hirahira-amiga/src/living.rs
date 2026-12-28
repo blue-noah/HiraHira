@@ -29,6 +29,9 @@
 //! On the Amiga the table has memory of its own only while the game plays: it is allocated once
 //! the loader has closed and freed before it opens again, when Chip RAM is short.
 //!
+//! **The water** ([`crate::water`]) ripples on its own: the table has its colours the same at every
+//! level, so the wave never writes them, and each set with water in it takes a step in its turn.
+//!
 //! **Who writes.** The game's loop, as it starts waiting for the vertical blank, serves the field
 //! that comes next, in time it would otherwise spend waiting ([`ahead`]): on the stock A1200 the
 //! first accesses to the chips seem to wait for the blitter, and that time must not be taken from
@@ -50,6 +53,8 @@
 //! screen.
 
 use hirahira_garden::Rgb;
+
+use crate::water::{self, Water};
 
 use crate::copper::{self, BAND_ROWS, Colour, GROUP, Program, SETS};
 
@@ -207,6 +212,8 @@ pub struct Breath {
     pending: u32,
     /// The field at which a light started crossing the painting, if one is.
     gleam: Option<u32>,
+    /// The colours of the water.
+    water: Water,
     /// True once the table and the places are there.
     ready: bool,
     placed: bool,
@@ -288,6 +295,7 @@ impl Breath {
         phase: 0,
         pending: 0,
         gleam: None,
+        water: Water::NONE,
         ready: false,
         placed: false,
     };
@@ -336,12 +344,21 @@ impl Breath {
                 }
             }
         }
+        self.water.prepare(set, colours);
+        let wet = self.water.mask(set);
+        for index in (0..GROUP).filter(|index| wet >> index & 1 == 1) {
+            let still = table[water::LEVEL][index];
+            for levels in table.iter_mut() {
+                levels[index] = still;
+            }
+        }
         self.ready = set + 1 == SETS;
     }
 
-    /// The table is not ready: the painting is changing.
-    pub const fn forget(&mut self) {
+    /// The table is not ready: the painting is changing, to that of season `season`.
+    pub fn forget(&mut self, season: usize) {
         self.ready = false;
+        self.water.fill(season);
     }
 
     /// True once the table and the places are there.
@@ -459,6 +476,19 @@ impl Breath {
         done
     }
 
+    /// The water at field `field`: the set whose turn it is takes a step of its ripple, if `safe` says
+    /// the copper is not about to read it; its words go to `emit` with their places in the lists.
+    #[optimize(size)]
+    pub fn ripple(&mut self, field: u32, safe: impl FnOnce(usize) -> bool, mut emit: impl FnMut(usize, u16)) {
+        if !self.ready() {
+            return;
+        }
+        if let Some((pool, set)) = self.water.turn(field).filter(|&(_, set)| safe(set)) {
+            let places = &self.places[set];
+            self.water.step(pool, field, |colour, words| put(places[colour], words, &mut emit));
+        }
+    }
+
     /// All the sets at the level shown, to `emit`: for a list the game has just rewritten.
     #[optimize(size)]
     pub fn restore(&self, mut emit: impl FnMut(usize, u16)) {
@@ -472,14 +502,20 @@ impl Breath {
 
     fn write(&self, set: usize, level: u8, emit: &mut impl FnMut(usize, u16)) {
         let words = &self.table[set][usize::from(level).min(LEVELS - 1)];
-        for (&[high, low], &both) in self.places[set].iter().zip(words) {
-            #[allow(clippy::cast_possible_truncation, reason = "the two halves")]
-            {
-                emit(usize::from(high), (both >> 16) as u16);
-                emit(usize::from(low), both as u16);
-            }
+        for (&place, &both) in self.places[set].iter().zip(words) {
+            put(place, both, emit);
+        }
+        if let Some(pool) = self.water.pool_in(set) {
+            self.water.show(pool, |colour, words| put(self.places[set][colour], words, emit));
         }
     }
+}
+
+/// The two words of a colour, `both`, to `emit` with their place in the lists.
+#[allow(clippy::cast_possible_truncation, reason = "the two halves")]
+fn put([high, low]: Place, both: u32, emit: &mut impl FnMut(usize, u16)) {
+    emit(usize::from(high), (both >> 16) as u16);
+    emit(usize::from(low), both as u16);
 }
 
 impl Default for Breath {
@@ -636,6 +672,11 @@ mod machine {
                     hirahira_living_set(change.old.as_ptr(), change.new.as_ptr(), places, lists[0], lists[1]);
                 },
             );
+            breath.ripple(
+                fields,
+                |set| super::safe(set, beam().0, top),
+                |at, word| lists.iter().for_each(|list| list.add(at).write_volatile(word)),
+            );
             write_volatile(addr_of_mut!((*shared).served), fields);
             // The beam goes back to line 0 at the blank: a field is 312 or 313 lines.
             let end = clock();
@@ -791,7 +832,7 @@ mod machine {
                 return;
             };
             breath.set_places((*shared).places.as_ref());
-            breath.forget();
+            breath.forget(season);
             let tint = TINTS[season % TINTS.len()];
             for set in 0..SETS {
                 let colours: [Rgb; GROUP] = core::array::from_fn(|index| painting.colour(set, index));

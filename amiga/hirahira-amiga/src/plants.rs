@@ -8,6 +8,7 @@
 //! writes it into a buffer with 96 words, and only when it changes: between one change and the next
 //! the plants cost a comparison.
 
+use crate::gusts::Leans;
 use crate::look::layout::{PLANT, PLANTS};
 
 /// The stages of a plant, from the bud to the open flower.
@@ -37,6 +38,10 @@ pub struct Plants {
     /// Whether this game has a garden to grow.
     growing: bool,
     stages: [u8; PLANTS],
+    /// How far each leans in a gust: its head, in pixels.
+    leans: [u8; PLANTS],
+    /// The gust they were last bent by.
+    bent: Leans,
     drawn: [[u8; PLANTS]; 2],
     /// For each buffer, whether it may show them as they were: the only thing a frame looks at.
     stale: [bool; 2],
@@ -50,6 +55,8 @@ impl Plants {
         under: [[[0; PLANES]; ROWS]; PLANTS],
         growing: false,
         stages: [0; PLANTS],
+        leans: [0; PLANTS],
+        bent: Leans::NONE,
         drawn: [[NONE; PLANTS]; 2],
         stale: [false; 2],
         stepped: 0,
@@ -98,6 +105,21 @@ impl Plants {
         }
     }
 
+    /// The plants lean with the blossoms above them, which lean by `leans`: half as far, to the right.
+    pub fn bend(&mut self, leans: Leans) {
+        if !self.growing || leans == self.bent {
+            return;
+        }
+        self.bent = leans;
+        for (column, mine) in self.leans.iter_mut().enumerate() {
+            let lean = leans.of(column).max(0).unsigned_abs() / 2;
+            if *mine != lean {
+                *mine = lean;
+                self.stale = [true; 2];
+            }
+        }
+    }
+
     /// Whether buffer `buffer` has plants to be drawn.
     #[must_use]
     pub const fn stale(&self, buffer: usize) -> bool {
@@ -111,16 +133,20 @@ impl Plants {
             return 0;
         }
         let mut written = 0;
-        for (slot, &stage) in self.stages.iter().enumerate() {
-            if self.drawn[buffer][slot] == stage {
+        for (slot, (&stage, &lean)) in self.stages.iter().zip(&self.leans).enumerate() {
+            let look = stage | lean << 4;
+            if self.drawn[buffer][slot] == look {
                 continue;
             }
-            self.drawn[buffer][slot] = stage;
+            self.drawn[buffer][slot] = look;
             written += 1;
             let first = (slot * STAGES + usize::from(stage) % STAGES) * ROWS * WORDS * 2;
             let rows = self.images[first..first + ROWS * WORDS * 2].as_chunks::<{ WORDS * 2 }>().0;
             for (row, (words, under)) in rows.iter().zip(&self.under[slot]).enumerate() {
-                let word = |at: usize| u16::from_be_bytes([words[2 * at], words[2 * at + 1]]);
+                // The foot stays where it is.
+                #[allow(clippy::cast_possible_truncation, reason = "sixteen rows")]
+                let shift = lean.saturating_sub((row / 5) as u8);
+                let word = |at: usize| u16::from_be_bytes([words[2 * at], words[2 * at + 1]]) >> shift;
                 let mask = word(0);
                 for (plane, &below) in under.iter().enumerate() {
                     let flower = if plane + 1 < WORDS { word(plane + 1) } else { 0 };
@@ -196,6 +222,49 @@ mod tests {
         assert_eq!(plants.draw(1, |_, _, _, _| {}), PLANTS, "the other buffer had none");
         plants.plant(|_, _, _| 0);
         assert_eq!((plants.stages, plants.draw(1, |_, _, _, _| {})), ([0; PLANTS], PLANTS));
+    }
+
+    #[test]
+    fn a_plant_leans_by_its_head_and_only_in_a_garden() {
+        let mut plants = Plants::NEW;
+        plants.images_mut().as_chunks_mut::<{ WORDS * 2 }>().0.iter_mut().for_each(|row| row[0] = 0x80);
+        plants.plant(|_, _, _| 0xFFFF);
+        plants.bend(Leans::NONE.with(0, 4));
+        assert!(!plants.stale(0), "no garden");
+        plants.grow(0, 100, 0);
+        plants.draw(0, |_, _, _, _| {});
+        plants.bend(Leans::NONE.with(0, 4).with(1, 2).with(4, -1));
+        let mut rows = [[0; ROWS]; PLANTS];
+        assert_eq!(plants.draw(0, |slot, row, _, word| rows[slot][row] = !word), 2, "two lean");
+        assert_eq!(
+            [0, 4, 5, 9, 10, 15].map(|row| rows[0][row]),
+            [0x2000, 0x2000, 0x4000, 0x4000, 0x8000, 0x8000]
+        );
+        assert_eq!([0, 5, 15].map(|row| rows[1][row]), [0x4000, 0x8000, 0x8000]);
+        plants.bend(Leans::NONE);
+        assert_eq!(plants.draw(0, |_, _, _, _| {}), 2, "and stand up again");
+    }
+
+    #[test]
+    fn hardly_a_pixel_of_a_leaning_plant_is_cut() {
+        for file in [
+            &include_bytes!("../../../assets/build/amiga/plants-spring.hhg")[..],
+            include_bytes!("../../../assets/build/amiga/plants-summer.hhg"),
+            include_bytes!("../../../assets/build/amiga/plants-autumn.hhg"),
+            include_bytes!("../../../assets/build/amiga/plants-winter.hhg"),
+        ] {
+            let mut images = [0; BYTES];
+            unpack(file, &mut images).unwrap();
+            for image in images.as_chunks::<{ ROWS * WORDS * 2 }>().0 {
+                let cut: u32 = (0..ROWS)
+                    .map(|row| {
+                        let mask = u16::from_be_bytes([image[row * WORDS * 2], image[row * WORDS * 2 + 1]]);
+                        (mask & ((1 << 2_usize.saturating_sub(row / 5)) - 1)).count_ones()
+                    })
+                    .sum();
+                assert!(cut <= 6, "{cut}");
+            }
+        }
     }
 
     #[test]

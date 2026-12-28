@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted on 20 December 2026, for the Amiga 1200. Extends ADR 0024, 0030, 0031, 0033 and 0036. Checked in Copperline on the stock A1200 and on the A1200 with 030, each with Kickstart 3.1 and with AROS; not on a real machine. The flowing water is not decided: only a mock-up was made (Not decided, below).
+Accepted on 20 December 2026, for the Amiga 1200. Extends ADR 0024, 0030, 0031, 0033 and 0036. Checked in Copperline on the stock A1200 and on the A1200 with 030, each with Kickstart 3.1 and with AROS; not on a real machine. Extended on 28 December 2026 with the water, the gusts and what crosses the air (below).
 
 ## Context
 
@@ -26,6 +26,15 @@ Two ways to animate with the copper:
 - **Without tearing.** A colour is two words, and the copper reads a set's words once a field, at the start of its band: a set is written only while the beam is not within the set's reload rows or the 4 lines before them, otherwise it waits for the next field (`safe`). Right after the blank the beam is above the screen, and everything is safe. While the game rewrites a whole list, the interrupt leaves both lists alone (`living::hold`), and right after it the game puts the living colours back into that list (`living::restore`).
 - **The fades multiply the animated value.** During the fades of the season change the wave stands still: the game computes every colour of the painting from the table at the levels shown, through the fade's veil (`fubuki::Veil`), and the wave starts again only once the list at full light is on screen. While the loader is open there is no table and no wave; the new season's table is prepared once the loader has closed, while the screen is still all washi.
 - **The gleam, since 28 December 2026.** When a rare blossom is gathered (ADR 0042) a light crosses the painting once, from the top to the bottom, in 6.4 s, like the sun between two clouds: each set rises from the wave's level to +12.5 % and comes back, a level at a time. It has 8 levels of its own above the wave's 17, each worth three of them, and at most three sets change in a field instead of two. The table grows by half, to 27.2 KB.
+
+- **The water ripples, since 28 December 2026.** No colour is reserved and the paintings are not converted again: of the colours they already have, some are, in their bands, almost only in the ellipse of water of the desktop's shader, from 3 to 11 a season in two or three sets (`water.rs`, checked against the paintings by a test). Each of them takes 16 steps in 2.56 s, from −4 % to +12.5 %, neighbouring tones at different points, so the light seems to run over the pond. The wave leaves those colours alone. At most one set a field takes a step, in turn, in the same spare time of the loop.
+
+### The gusts and the air, since 28 December 2026
+
+- **A gust crosses the garden every twelve seconds**, from the left, as on the desktop (`gusts.rs`). The blossom at the top of each column bends, one column 0.16 s after the other, in four steps, up to 4 pixels; the plant under it bends by half. The blitter draws a bent flower in strips, each shifted a pixel more than the one below: no new image, no Chip RAM for one. Bent cells count as those where only a stem grew: one a draw, after everything else.
+- **Something of the season crosses the air:** a petal, a speck of light, a leaf or a flake of snow, three with each gust and one in the calm between two, on the sprite channel of the petals, from one edge to the other or until it is beside the ema. It moves only in the loops that draw nothing, 25 times a second. A bloom's petals take it along.
+- **Reduced, for the stock A1200:** on the desktop every blossom bends, continuously; here only the ones at the top. The code of the gust is out of the paths every frame takes: the first version, with it inside and with the air moving at every field, skipped 783 fields in the calm of the reference game instead of 351.
+- **Left out: the light that follows the gust.** The copper loads colours band by band, from the top to the bottom, and the gust goes sideways: a light that follows it would have to be drawn. The wave of light goes on as before.
 
 ## Measures
 
@@ -75,6 +84,15 @@ The wave, measured on the frames of the stock A1200 with Kickstart 3.1, before t
 
 Two runs of the same program differed by 17 fields in the calm, so the reference game is as before. The garden skips about 140 fields more out of 17 300, 0.8 %, around the rare blossoms. Without the gleam it skips as many: the gleam costs nothing that shows. The season change lasts 7.4 s, as before. On the 68030 both games skip nothing in play; the reference game skips 80 fields in its season changes, as before.
 
+**The water, the gusts and the air**, 28 December 2026, with Kickstart 3.1, against main at ca7141af. Skipped fields on the stock A1200, before → after:
+
+| | Calm | Bloom | Petals | Season change |
+| --- | --- | --- | --- | --- |
+| Reference game | 227 → 351 | 252 → 296 | 198 → 241 | 820 → 836 |
+| Garden | 214 → 395 | 329 → 395 | 646 → 789 | 61 → 61 |
+
+It is 1.5 % of the fields more in the reference game and 2.4 % in the garden. No pair is late. On the 68030 both games skip nothing in play, and 80 and 4 fields in the season changes. The fingerprints are the same, `8007f19c` and, for the garden, `c26d1659`. The game takes 5 KB more of disk 1, where 10 blocks stay free, and 9.3 KB more of Chip RAM.
+
 ## Consequences
 
 - The garden is no longer still: the light comes and goes over the painting, slowly, like a cloud passing over the sun, a little warmer in summer and in autumn, a little cooler in winter. The flowers, the field, the kakejiku, the ema and the service ema's tablet (ADR 0035, colours 0–2 and 23) do not change: only the painting's colours 32–63 breathe. At ±3 % the effect is meant to be felt more than seen; side by side with a still frame it shows, in an amplified capture it is plain.
@@ -86,9 +104,9 @@ Two runs of the same program differed by 17 fields in the calm, so the reference
 - The fades are the same as before and multiply the colours of the wave as they are shown; the wave stands still during them and during the loader, and starts again from the levels it had, or, after a season change, from the levels of the moment.
 - A real machine, WinUAE, and the start from the Workbench were not tried.
 
-## Not decided: the flowing water
+## Not chosen: a ramp reserved for the water
 
-The second step would be colour cycling on the water of the paintings. Only a mock-up was made, outside the repository, on the converted paintings as the game shows them (the 4:3 crop of 640 × 512): in every band with water, each of the two sets the band sees gives up 2 of its 16 colours, so that the band keeps 28 colours for the painting and 4 reserved ones, an ordered ramp; even sets carry positions 0 and 1 of the ramp, odd sets 2 and 3, so that every band has all four. Each reserved register holds a smooth periodic ramp between a darker and a lighter tone of the band's own water, interpolated in 24 bits at every field, at 50 Hz; each water pixel takes the position nearest to its phase, its tone along the ramp plus its distance along the flow, with ordered dithering. The pixels of the painting that used a reserved colour take the nearest of the colours left on their row.
+The water was first tried as colour cycling with colours of its own. Only a mock-up was made, outside the repository, on the converted paintings as the game shows them (the 4:3 crop of 640 × 512): in every band with water, each of the two sets the band sees gives up 2 of its 16 colours, so that the band keeps 28 colours for the painting and 4 reserved ones, an ordered ramp; even sets carry positions 0 and 1 of the ramp, odd sets 2 and 3, so that every band has all four. Each reserved register holds a smooth periodic ramp between a darker and a lighter tone of the band's own water, interpolated in 24 bits at every field, at 50 Hz; each water pixel takes the position nearest to its phase, its tone along the ramp plus its distance along the flow, with ordered dithering. The pixels of the painting that used a reserved colour take the nearest of the colours left on their row.
 
 | Water | Where, in the 4:3 crop | Bands | Water pixels, of which cycling | Painting pixels remapped |
 | --- | --- | --- | --- | --- |
