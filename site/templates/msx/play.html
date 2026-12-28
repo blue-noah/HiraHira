@@ -30,7 +30,7 @@
       <div class="screen">
         <iframe src="/player/index.html" title="HiraHira in webBlueMSX+, an emulated MSX with the V9968" allow="fullscreen; autoplay; gamepad" allowfullscreen></iframe>
       </div>
-      <p class="note">The emulator is <a href="https://github.com/fuujii256/WebBlueMSX-Plus">webBlueMSX+</a>, by fuujii256: an unofficial version for the browser of <a href="https://github.com/Hesoten/blueMSX-plus">blueMSX+</a>, free software under the GNU GPL 2.0 or later. Its <a href="/player/licenses/">licences</a> and its <a href="/player/player-source.tar.xz">complete source</a> are here. It runs in this page: nothing is installed, nothing is kept and nothing is sent. The emulator is young, and it needs a recent browser and a fast computer or phone. The ROM runs elsewhere too: <a href="/#run">how</a>.</p>
+      <p class="note">The emulator is <a href="https://github.com/fuujii256/WebBlueMSX-Plus">webBlueMSX+</a>, by fuujii256: an unofficial version for the browser of <a href="https://github.com/Hesoten/blueMSX-plus">blueMSX+</a>, free software under the GNU GPL 2.0 or later. Its <a href="/player/licenses/">licences</a> and its <a href="/player/player-source.tar.xz">complete source</a> are here. It runs in this page and nothing is installed; your browser keeps the game's settings and best scores for your next visit. The page sends one anonymous note of how long it was open (<a href="https://hirahira.keepcalm.fun/#statistics">what it says</a>), and none with Do Not Track or Global Privacy Control. The emulator is young, and it needs a recent browser and a fast computer or phone. The ROM runs elsewhere too: <a href="/#run">how</a>.</p>
     </div>
   </section>
 
@@ -44,13 +44,19 @@
 {% include "msx/control-rows.html" %}
           </tbody>
         </table>
-        <p class="note">The scores last until the page is closed or Reset is pressed.</p>
+        <p class="note">The settings and the scores stay in this browser, as they would in the cartridge.</p>
       </div>
     </div>
   </section>
 </main>
 
 {% include "msx/footer.html" %}
+
+<script type="module">
+  // The page cannot see the game inside the emulator: only the time this page was open is sent, once,
+  // anonymously, and nothing with Do Not Track or Global Privacy Control (ADR 0034).
+  import("{{ <address path="stats.js"/> }}").then(({ watchPage }) => watchPage(window, "msx-web")).catch(() => {});
+</script>
 
 </body>
 </html>

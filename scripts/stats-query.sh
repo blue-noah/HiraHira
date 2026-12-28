@@ -1,7 +1,7 @@
 #!/usr/bin/env zsh
 # Reads HiraHira's anonymous play statistics (ADR 0034) from Workers Analytics Engine, with its SQL
 # API. The dataset is hirahira_plays; web/cloudflare/functions/api/stats.js writes, for every game:
-#   index1  platform
+#   index1  platform: web, desktop, amiga-web or msx-web
 #   blob1 platform, blob2 version, blob3 score band, blob4 fps band, blob5 GPU vendor,
 #   blob6 GPU architecture, blob7 screen band, blob8 browser, blob9 system
 #   double1 minutes, double2 seasons, double3 browser major, double4 system major, double5 schema

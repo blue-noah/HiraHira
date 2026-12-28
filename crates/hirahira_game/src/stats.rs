@@ -65,7 +65,7 @@ pub const ARCH_LENGTH: usize = 24;
 /// Statistics section lists them from here.
 pub const FIELDS: [(&str, &str); 14] = [
     ("v", "the version of this list"),
-    ("platform", "web, desktop or amiga-web"),
+    ("platform", "web, desktop, amiga-web or msx-web"),
     ("version", "the game's version"),
     ("minutes", "how long the game was played, rounded to whole minutes"),
     ("seasons", "how many seasons the game reached"),
@@ -103,6 +103,8 @@ pub enum Platform {
     Desktop,
     /// The Amiga 1200 version, in the emulator of the Amiga site.
     AmigaWeb,
+    /// The MSX2++ version, in the emulator of the MSX site.
+    MsxWeb,
 }
 
 impl Platform {
@@ -113,6 +115,7 @@ impl Platform {
             Self::Web => "web",
             Self::Desktop => "desktop",
             Self::AmigaWeb => "amiga-web",
+            Self::MsxWeb => "msx-web",
         }
     }
 }
@@ -577,8 +580,8 @@ mod tests {
     #[test]
     fn every_platform_has_its_name() {
         assert_eq!(
-            [Platform::Web, Platform::Desktop, Platform::AmigaWeb].map(Platform::key),
-            ["web", "desktop", "amiga-web"]
+            [Platform::Web, Platform::Desktop, Platform::AmigaWeb, Platform::MsxWeb].map(Platform::key),
+            ["web", "desktop", "amiga-web", "msx-web"]
         );
     }
 

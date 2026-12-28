@@ -93,6 +93,7 @@ build() {
   put msx $work/msx/index.html
   put msx/play $work/msx/play.html
   put msx/not-found $work/msx/404.html
+  put stats $work/msx/stats.js
   mkdir -p $work/amiga/fonts $work/msx/fonts
   \cp -f $root/web/site/fonts/eb-garamond-latin.woff2 $work/amiga/fonts/
   \cp -f $root/web/site/fonts/eb-garamond-latin.woff2 $work/msx/fonts/

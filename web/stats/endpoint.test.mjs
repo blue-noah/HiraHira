@@ -65,7 +65,7 @@ test("a page opened goes to its own dataset, with nothing but its fields", async
   assert.equal(env.OPENINGS.written.length, 1);
 });
 
-test("the desktop app, without an Origin, and the Amiga site may send; other sites may not", async () => {
+test("the desktop app, without an Origin, and the Amiga and MSX sites may send; other sites may not", async () => {
   const noOrigin = new Request("https://hirahira.keepcalm.fun/api/stats", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -74,7 +74,9 @@ test("the desktop app, without an Origin, and the Amiga site may send; other sit
   const env = { STATS: binding() };
   assert.equal((await endpoint.onRequest({ request: noOrigin, env })).status, 204);
   assert.equal(env.STATS.written.length, 1);
-  assert.equal((await post(DESKTOP, { Origin: "https://amiga.hirahira.keepcalm.fun" })).status, 204);
+  for (const site of ["amiga", "msx"]) {
+    assert.equal((await post(DESKTOP, { Origin: `https://${site}.hirahira.keepcalm.fun` })).status, 204, site);
+  }
   const elsewhere = await post(DESKTOP, { Origin: "https://example.com" });
   assert.deepEqual([elsewhere.status, elsewhere.written.length], [403, 0]);
 });
@@ -149,6 +151,7 @@ test("the unknown values, empty GPU fields and the edges of the ranges are accep
   const event = JSON.parse(DESKTOP);
   const good = [
     { ...event, platform: "amiga-web", seasons: 0, score: "unknown", fps: "unknown", gpu_vendor: "", gpu_arch: "" },
+    { ...event, platform: "msx-web", seasons: 0, score: "unknown", fps: "unknown", gpu_vendor: "", gpu_arch: "" },
     { ...event, platform: "web", minutes: 0, screen: "unknown", browser: "firefox", browser_major: 999 },
     { ...event, minutes: 600, seasons: 99, gpu_arch: "a".repeat(24), os_major: 0 },
   ];
@@ -170,5 +173,5 @@ test("nothing of the request but the event's fields reaches the data point", asy
 
 test("the lists are those of the game", () => {
   assert.deepEqual(endpoint.FIELDS, Object.keys(JSON.parse(DESKTOP)));
-  assert.deepEqual(endpoint.PLATFORMS, ["web", "desktop", "amiga-web"]);
+  assert.deepEqual(endpoint.PLATFORMS, ["web", "desktop", "amiga-web", "msx-web"]);
 });

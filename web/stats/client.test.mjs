@@ -208,18 +208,19 @@ test("a copy of the page served elsewhere, as in development, sends nothing", ()
   assert.equal(tab.beacons.length, 0);
 });
 
-test("the Amiga page sends once how long it was open", () => {
-  const tab = page({ hostname: "amiga.hirahira.keepcalm.fun" });
-  assert.equal(client.watchPage(tab, "amiga-web"), true);
+for (const [site, platform] of [["amiga", "amiga-web"], ["msx", "msx-web"]]) test(`the ${site} page sends once how long it was open`, () => {
+  const hostname = `${site}.hirahira.keepcalm.fun`;
+  const tab = page({ hostname });
+  assert.equal(client.watchPage(tab, platform), true);
   tab.tick(7.6 * 60000);
   tab.hide();
   tab.leave();
   assert.equal(tab.beacons.length, 1);
   const event = tab.beacons[0].body;
-  assert.deepEqual([event.platform, event.minutes, event.seasons, event.score, event.gpu_vendor], ["amiga-web", 8, 0, "unknown", ""]);
+  assert.deepEqual([event.platform, event.minutes, event.seasons, event.score, event.gpu_vendor], [platform, 8, 0, "unknown", ""]);
   assert.notEqual(endpoint.validate(JSON.stringify(event)), null);
-  const left = page({ hostname: "amiga.hirahira.keepcalm.fun" });
-  client.watchPage(left, "amiga-web");
+  const left = page({ hostname });
+  client.watchPage(left, platform);
   left.document.visibilityState = "visible";
   left.leave();
   assert.equal(left.beacons.length, 1, "closing without hiding first sends too");

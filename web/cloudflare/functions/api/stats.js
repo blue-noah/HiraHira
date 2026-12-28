@@ -18,7 +18,7 @@ export const MOST_MAJOR = 999;
 export const MOST_SIDE = 16384;
 export const MOST_RATIO = 10;
 export const UNKNOWN = "unknown";
-export const PLATFORMS = ["web","desktop","amiga-web"];
+export const PLATFORMS = ["web","desktop","amiga-web","msx-web"];
 export const SCORE_BANDS = ["0","1-99","100-999","1000-9999","10000-99999","100000+"];
 export const FPS_BANDS = ["<15","15-29","30-49","50-69","70-109","110-149","150+"];
 export const SCREEN_BANDS = ["<800","800-1279","1280-1919","1920-2559","2560-3839","3840+"];
@@ -28,8 +28,8 @@ export const SYSTEMS = ["macos","windows","linux","android","ios","chromeos","ot
 export const FIELDS = ["v","platform","version","minutes","seasons","score","fps","gpu_vendor","gpu_arch","screen","browser","browser_major","os","os_major"];
 export const WEBGPU = ["ok","missing","no-adapter","failed"];
 export const OPENING_FIELDS = ["v","webgpu","screen","pixel_ratio","language","browser","browser_major","os","os_major"];
-/// The pages that may send: the two sites. The desktop app sends no Origin at all.
-export const ORIGINS = ["https://hirahira.keepcalm.fun", "https://amiga.hirahira.keepcalm.fun"];
+/// The pages that may send: the three sites. The desktop app sends no Origin at all.
+export const ORIGINS = ["https://hirahira.keepcalm.fun", "https://amiga.hirahira.keepcalm.fun", "https://msx.hirahira.keepcalm.fun"];
 
 const oneOf = list => value => list.includes(value);
 const whole = (low, high) => value => Number.isInteger(value) && value >= low && value <= high;

@@ -26,10 +26,10 @@ The facts below come from Cloudflare's documentation, read on 20 December 2026:
   | Field | What it says |
   | --- | --- |
   | `v` | the schema's version, 1 |
-  | `platform` | `web`, `desktop` or `amiga-web` |
+  | `platform` | `web`, `desktop`, `amiga-web` or `msx-web` |
   | `version` | the game's version, such as `0.1.0` |
   | `minutes` | time played without pauses, rounded to the nearest minute, at most 600 |
-  | `seasons` | seasons reached, the first included, at most 99; 0 on the Amiga site, which cannot know |
+  | `seasons` | seasons reached, the first included, at most 99; 0 on the Amiga and MSX sites, which cannot know |
   | `score` | the game's score as a band: `0`, `1-99`, `100-999`, `1000-9999`, `10000-99999`, `100000+` |
   | `fps` | the median frame rate as a band: `<15`, `15-29`, `30-49`, `50-69`, `70-109`, `110-149`, `150+`; counted only while the game is played, from a histogram of the bands, without storing frames |
   | `gpu_vendor` | one of `apple`, `amd`, `intel`, `nvidia`, `qualcomm`, `arm`, `imagination`, `microsoft`, `google`, `mesa`, `samsung`, `broadcom`, `other`, or empty |
@@ -44,20 +44,21 @@ The facts below come from Cloudflare's documentation, read on 20 December 2026:
 - **Do Not Track and Global Privacy Control.** With `navigator.doNotTrack` (or its old spellings) or `navigator.globalPrivacyControl` set, the page sends nothing and does not even listen. The Function also answers 204 without writing a request that carries `DNT: 1` or `Sec-GPC: 1`.
 - **The desktop app asks first.** Its menu has a Statistics row, between Sound and Play, On or Off, off by default, saved in `settings.toml` as `statistics = true`; a file without the key reads as off, so the settings' version stays 1. The browser's menu has no such row: there Do Not Track and GPC decide. When the row is on, the end of a game sends the same event, with the GPU's vendor from its PCI id or its name, Apple's generation, the screen's band from the monitor and macOS's major version from `SystemVersion.plist`. It is sent with the system's `/usr/bin/curl`, HTTPS only, in a process of its own that the game does not wait for: no HTTP crate enters the dependencies (ADR 0006), and the wasm build is untouched. If curl fails, nothing is retried.
 - **The Amiga site.** The emulator has no network: the page of `/play` sends only how long it was open, with `platform` `amiga-web`, once, when it is hidden or closed, to the main site's endpoint as plain text, which needs no CORS preflight.
+- **The MSX site** (28 December 2026, issue #208) does the same, with `platform` `msx-web`. Its emulator runs in a frame, and the page does not look inside it: nothing of the game, its settings or its scores is read.
 - **The endpoint is a Pages Function of `hirahira`,** `web/cloudflare/functions/api/stats.js`, on the same origin as the game. It:
   - answers only POST, otherwise 405;
-  - accepts no `Origin` (the desktop app) or one of the two sites, otherwise 403;
+  - accepts no `Origin` (the desktop app) or one of the three sites, otherwise 403;
   - accepts `text/plain` (the beacon) or `application/json` (curl), otherwise 415;
   - refuses a body over 1 KiB with 413;
   - parses the JSON, requires exactly the 14 fields and checks each against its list or range, otherwise 400;
   - writes one data point to the `STATS` binding, dataset `hirahira_plays`: the platform as index and blob1, then version, score, fps, GPU vendor, GPU architecture, screen, browser and system as blob2 to blob9, and minutes, seasons, browser major, system major and the schema's version as double1 to double5;
   - answers 204 without a body, or 503 when the binding is missing.
-- **One list, three places.** The lists and limits live in `hirahira_game::stats`. The site generator writes them into the pages' `stats.js`, the same file on both sites, and its tests check that the endpoint has the same lines. Node's own test runner checks the page script and the endpoint, with a mock binding (`web/stats`), in the site job of the CI.
+- **One list, three places.** The lists and limits live in `hirahira_game::stats`. The site generator writes them into the pages' `stats.js`, the same file on every site, and its tests check that the endpoint has the same lines. Node's own test runner checks the page script and the endpoint, with a mock binding (`web/stats`), in the site job of the CI.
 - **Rate limiting is Cloudflare's.** The event is a few hundred bytes; the Function keeps no state. Abuse runs into the 100,000 Function requests a day, with the project failing open, and into Analytics Engine's own limits; the optional WAF rule on `/api/stats` blocks a single IP that floods it. The game sends one event per game, so no honest player comes near it.
-- **Deployment.** `web/cloudflare/wrangler.toml` names the project, its output folder (`./dist`) and the `STATS` binding. The deploy workflow checks out `web/cloudflare`, downloads the CI's package into `web/cloudflare/dist`, and runs `wrangler pages deploy dist` there: wrangler uploads `functions/` and the binding with the package. The Amiga deploy is unchanged: it has no Function.
+- **Deployment.** `web/cloudflare/wrangler.toml` names the project, its output folder (`./dist`) and the `STATS` binding. The deploy workflow checks out `web/cloudflare`, downloads the CI's package into `web/cloudflare/dist`, and runs `wrangler pages deploy dist` there: wrangler uploads `functions/` and the binding with the package. The Amiga and MSX deploys are unchanged: they have no Function.
 - **Retention:** three months, Analytics Engine's own. Nothing else keeps the events.
 - **Reading:** `scripts/stats-query.sh` asks the SQL API for games per day, minutes per platform (median and mean, weighted by `_sample_interval`), GPUs and platforms, or any SQL, with `CLOUDFLARE_API_TOKEN` (Account Analytics Read only) and `CLOUDFLARE_ACCOUNT_ID` from the environment. The token goes to curl on its standard input, never on its command line.
-- **The site says it,** in a Statistics section of the landing page, written from `FIELDS`, linked from the footers of both sites and from the Amiga play page.
+- **The site says it,** in a Statistics section of the landing page, written from `FIELDS`, linked from the footers of the sites and from the Amiga and MSX play pages.
 
 ## What the user does in the dashboard
 
