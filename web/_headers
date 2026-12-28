@@ -17,6 +17,10 @@
 # neither Cloudflare's nor the browser's, or a new version, or its removal, would come late.
 /play-worker.js
   Cache-Control: no-store
+/app
+  Cache-Control: no-cache
+/app.html
+  Cache-Control: no-cache
 /statistics
   Cache-Control: no-cache
 /statistics.html

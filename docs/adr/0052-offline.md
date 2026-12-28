@@ -28,6 +28,14 @@ Read on 28 December 2026:
 - **Q in the app leads back to the pond,** and so it does in a browser without a network: the website is not there. The game announces that it is leaving (`hirahira-leave`), and the page may say no.
 - **Without service workers, or if anything fails,** the game plays as before: nothing waits for the worker.
 
+## How a player learns of it
+
+The website has a page for it, `/app` (issue #213), linked under the Play button, in the contents and among the questions: how to install the game on each device, with the steps for the visitor's own first, what a progressive web app is, and how this one gets its updates.
+
+- **The invitation is on the website, never over the game.**
+- **Where the browser lets a page ask** (`beforeinstallprompt`: Chrome and Edge), a button opens the browser's own confirmation. The event comes only after the visitor has been on the site for a while, and never if the app is already installed: until then the button keeps its place, unseen, so nothing moves, and the written steps are there anyway.
+- **On iPhone and iPad** Apple gives pages no way to ask: there are the steps.
+
 ## The Amiga and MSX players
 
 Each is an app of its own, on its own address, with the same worker, the same script and the same switch.

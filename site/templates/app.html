@@ -1,0 +1,136 @@
+{# How to have the game as an app, and what such an app is (ADR 0052). -#}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>HiraHira as an app: how to install it, and what a PWA is</title>
+  <meta name="description" content="Put HiraHira on your Home Screen or your desktop and play it without a network: the steps for iPhone, iPad, Android and computers, and how a progressive web app works.">
+  <link rel="canonical" href="https://hirahira.keepcalm.fun/app">
+  <link rel="alternate" type="text/markdown" href="/app.md" title="This page in Markdown">
+  <meta name="robots" content="index, follow">
+{% include "head.html" %}
+
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="HiraHira">
+  <meta property="og:title" content="HiraHira as an app">
+  <meta property="og:description" content="Put HiraHira on your Home Screen or your desktop and play it without a network: the steps for every device, and how a progressive web app works.">
+  <meta property="og:url" content="https://hirahira.keepcalm.fun/app">
+  <meta property="og:image" content="https://hirahira.keepcalm.fun{{ <address path="img/og-image.jpg"/> }}">
+  <style>
+{{ <styles names={["atlas/tokens", "atlas/site", "app"]}/> }}
+  </style>
+</head>
+<body>
+
+{% include "header.html" %}
+
+<main id="main" tabindex="-1">
+  <section>
+    <h1>HiraHira as an app</h1>
+    <p class="lead">You can keep HiraHira among your apps. It gets its own icon, opens without the browser around it and plays without a network. There is no store and no account: it is the same free game, about 1.4 MB.</p>
+    <p class="do"><a href="/play">Play in the browser</a> <button id="install" class="button" type="button" hidden>Install HiraHira</button></p>
+  </section>
+
+  <section class="guide" id="install-steps">
+    <h2>How to install it</h2>
+    <div class="ways">
+      <div data-device="apple">
+        <h3>iPhone and iPad</h3>
+        <ol>
+          <li>Open <a href="/play">the game</a> in Safari, and tap <strong>Share</strong>, the square with an arrow pointing up. If you do not see it, it is behind the button with three dots.</li>
+          <li>Scroll down and tap <strong>Add to Home Screen</strong>.</li>
+          <li>Leave <strong>Open as Web App</strong> on, and tap <strong>Add</strong>.</li>
+        </ol>
+      </div>
+      <div data-device="android">
+        <h3>Android</h3>
+        <ol>
+          <li>Open <a href="/play">the game</a> in Chrome, and tap the menu with three dots, at the top right.</li>
+          <li>Tap <strong>Add to Home screen</strong> or <strong>Install app</strong>, and confirm.</li>
+        </ol>
+      </div>
+      <div data-device="computer">
+        <h3>Computer, in Chrome or Edge</h3>
+        <ol>
+          <li>Open <a href="/play">the game</a>, and look for the install icon at the right end of the address bar.</li>
+          <li>Click it, and choose <strong>Install</strong>.</li>
+        </ol>
+      </div>
+      <div data-device="mac">
+        <h3>Mac, in Safari</h3>
+        <ol>
+          <li>Open <a href="/play">the game</a>, and choose <strong>File</strong>, then <strong>Add to Dock</strong>.</li>
+          <li>Click <strong>Add</strong>.</li>
+        </ol>
+      </div>
+    </div>
+  </section>
+
+  <section class="guide">
+    <h2>What a PWA is</h2>
+    <div class="told">
+      <p>PWA stands for <em>progressive web app</em>: a website that your browser can also open as an app. Nothing else is installed. The icon opens the same page, in a window of its own.</p>
+      <p>Two small files make the difference. The <strong>manifest</strong> tells your device the name, the icon and the page to open. The <strong>service worker</strong> is a script that keeps a copy of the game, and hands it to the browser when the network is not there.</p>
+      <p>It can do no more than a website can: it does not see your files, your contacts or your other apps, and HiraHira asks for no permission.</p>
+    </div>
+  </section>
+
+  <section class="guide">
+    <h2>How it works</h2>
+    <div class="ways">
+      <div><h3>The first time</h3><p>A few seconds after the game starts, the browser puts a copy of it aside. From then on it opens without a network too.</p></div>
+      <div><h3>With a network</h3><p>You always open the newest version. There are no updates to install, and none ever interrupts a game.</p></div>
+      <div><h3>Without one</h3><p>The copy opens instead, whole, with the four seasons and today's garden. It does the same when the network takes more than five seconds to answer.</p></div>
+      <div><h3>Settings and scores</h3><p>They stay on your device. Nothing copies them to your other devices.</p></div>
+    </div>
+  </section>
+
+  <section class="guide">
+    <h2>Good to know</h2>
+    <ul class="told">
+      <li><strong>Open the app once with a network</strong> before you take it on a plane. On iPhone and iPad it keeps its own things apart from Safari, so it may start without the scores you made there.</li>
+      <li><strong>In a Safari tab</strong> the copy, the settings and the scores are deleted after a week without a visit. An app on the Home Screen keeps them.</li>
+      <li><strong>It needs WebGPU,</strong> as in the browser: a recent Chrome or Edge, or Safari 26. <a href="/status">See if this browser has it</a>.</li>
+      <li><strong>To remove it,</strong> do as with any other app: on a phone from its icon, on a computer from the menu of its window.</li>
+      <li><strong>The Amiga and the MSX versions</strong> are apps too, about 6 MB each: install them from their own pages, <a href="https://amiga.hirahira.keepcalm.fun/play">Amiga</a> and <a href="https://msx.hirahira.keepcalm.fun/play">MSX</a>. They play without a network once you have pressed Start.</li>
+    </ul>
+  </section>
+</main>
+
+{% include "footer.html" %}
+<script>
+  {
+    // The steps for this device come first. An iPad says Macintosh, and only its touch screen tells it apart.
+    const [agent, install] = [navigator.userAgent, document.getElementById("install")];
+    const device = /iPhone|iPad|iPod/.test(agent) || (/Macintosh/.test(agent) && navigator.maxTouchPoints > 1) ? "apple"
+      : /Android/.test(agent) ? "android" : /Macintosh/.test(agent) && !/Chrome/.test(agent) ? "mac" : "computer";
+    const steps = document.querySelector(`[data-device="${device}"]`);
+    steps.parentElement.prepend(steps);
+
+    // Where the browser lets a page ask, a button does it all. The browser says so when it is ready, not
+    // if the app is already there: until then the button keeps its place, unseen, and nothing moves.
+    if ("onbeforeinstallprompt" in window && navigator.gpu) {
+      let offer = null;
+      const show = event => {
+        offer = event;
+        install.classList.toggle("waiting", !offer);
+      };
+      show(null);
+      install.hidden = false;
+      addEventListener("beforeinstallprompt", event => {
+        event.preventDefault();
+        show(event);
+      });
+      addEventListener("appinstalled", () => show(null));
+      install.addEventListener("click", () => {
+        offer.prompt();
+        // It can be asked once: the browser sends another if it may be asked again.
+        show(null);
+      });
+    }
+  }
+</script>
+
+</body>
+</html>

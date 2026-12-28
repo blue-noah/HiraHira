@@ -4,7 +4,7 @@
 
 A quiet puzzle game with 24 real flowers, free in your browser. These plates take them apart: how each one grows and blooms, and how a graphics card, an Amiga and an MSX draw it.
 
-[Play in the browser](https://hirahira.keepcalm.fun/play) [Turn the first plate](https://hirahira.keepcalm.fun/#sakura)
+[Play in the browser](https://hirahira.keepcalm.fun/play) [Turn the first plate](https://hirahira.keepcalm.fun/#sakura) [Keep it as an app](https://hirahira.keepcalm.fun/app.md)
 
 No download, no sign-up. Keyboard, mouse or touch, in a browser with WebGPU.
 
@@ -596,7 +596,7 @@ Any browser with WebGPU: recent versions of Chrome and Edge, Safari 26 or later 
 
 **Can I play without a network?**
 
-Yes, once you have opened the game: your browser keeps it, about 1.4 MB, and brings it up to date by itself when there is a network. From the browser's menu you can also install it, or add it to the Home Screen: then it opens like any other app, straight on the pond.
+Yes, once you have opened the game: your browser keeps it, about 1.4 MB, and brings it up to date by itself when there is a network. You can also install it, on a phone or a computer: then it opens like any other app, straight on the pond. [How to do it, and how it works](https://hirahira.keepcalm.fun/app.md).
 
 **Can I lose?**
 
