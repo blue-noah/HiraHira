@@ -1,7 +1,8 @@
 //! The smooth motion of the falling pair, as on the desktop (`hirahira_game`, `motion.rs` and
 //! `presenter.rs`), in fixed point: the 68030 of the reference machine has no FPU.
 //!
-//! The pair falls continuously between one row and the next; when it moves sideways, rotates or
+//! The pair falls continuously between one row and the next, at two speeds where a single one would
+//! hide half of its rows ([`fallen`]); when it moves sideways, rotates or
 //! changes speed, the drawing does not jump but catches up with it: a spring for the shift, one
 //! for the rotation, and the vertical offset that shrinks at every tick. The springs have the
 //! same constants as the desktop and advance at every tick of the core, 60 per second; the
@@ -23,6 +24,9 @@ pub const PIXEL: i32 = 256;
 pub const TURN: i32 = 1024;
 /// An angle unit, in fixed point.
 const ANGLE: i32 = 64;
+
+/// The fifths of a tick in a field: 60 ticks and 50 fields a second.
+const FIELD_FIFTHS: i32 = 6;
 
 /// The sine of a quarter turn, in 65 steps, times 16 384.
 const QUARTER_SINE: [i32; 65] = [
@@ -253,8 +257,38 @@ fn pose(board: &Board, pair: Pair, step: i32, total: i32) -> Pose {
     let x = (i32::from(FIELD.x + FLOWER_INSET) + column) * PIXEL;
     let y = (i32::from(FIELD.y) + row * i32::from(CELL_HEIGHT)) * PIXEL;
     let falling = can_fall(board, pivot, pair.satellite()) && can_fall(board, pair.satellite(), pivot);
-    let fall = if falling { step.clamp(0, total) * i32::from(CELL_HEIGHT) * PIXEL / total.max(1) } else { 0 };
+    let fall = if falling { fallen(step, total) } else { 0 };
     Pose { x, y: y + fall, angle: angle(pair.orientation()) }
+}
+
+/// How far down its cell the pair is at `step` out of `total` of the cell's time, both in fifths of a
+/// tick, in 1/256 of a row.
+///
+/// The screen is interlaced: a field shows every other row. At an odd number of rows per field, one at
+/// the start of the game and three later, both fields show the same rows of the flowers and the other
+/// half is never seen. Near those speeds ([`beats`]) the pair takes the first half of the cell's time
+/// half a row per field slower and the second half as much faster: it lands on the same tick, and the
+/// two fields share the flower's rows.
+fn fallen(step: i32, total: i32) -> i32 {
+    let step = step.clamp(0, total);
+    let cell = i32::from(CELL_HEIGHT) * PIXEL;
+    if !beats(total) {
+        return cell * step / total.max(1);
+    }
+    let half = cell / 2;
+    let slower = total * PIXEL / (4 * FIELD_FIFTHS);
+    if 2 * step < total {
+        (half - slower) * 2 * step / total
+    } else {
+        half - slower + (half + slower) * (2 * step - total) / total
+    }
+}
+
+/// Whether a cell every `total` fifths of a tick is within a fifth of a row per field from an odd
+/// number of rows.
+const fn beats(total: i32) -> bool {
+    let speed = 100 * CELL_HEIGHT as i32 * FIELD_FIFTHS / if total > 0 { total } else { 1 };
+    (speed % 200 - 100).abs() <= 20
 }
 
 fn can_fall(board: &Board, position: Position, partner: Position) -> bool {
@@ -326,8 +360,35 @@ mod tests {
             }
         }
         let steps: Vec<i16> = ys.windows(2).map(|pair| pair[1] - pair[0]).collect();
-        assert!(steps.iter().all(|step| (0..=1).contains(step)), "never backwards nor in jumps: {steps:?}");
+        assert!(steps.iter().all(|step| (0..=2).contains(step)), "never backwards nor in jumps: {steps:?}");
+        assert!(longest_half(&ys) <= 6, "both halves of the flower's rows are seen: {ys:?}");
         assert!(ys.last().unwrap() - ys[0] >= 30, "it falls: {ys:?}");
+    }
+
+    /// The longest run of fields that show the same half of a flower's rows, with its top at `ys`.
+    fn longest_half(ys: &[i16]) -> usize {
+        let halves: Vec<i16> = (0..).zip(ys).map(|(field, y)| (field + y) & 1).collect();
+        halves.chunk_by(|one, next| one == next).map(<[i16]>::len).max().unwrap_or(0)
+    }
+
+    #[test]
+    fn at_every_speed_the_fields_share_the_rows_and_each_cell_lands_on_time() {
+        let speed = Rules::default().speed;
+        let cell = i32::from(CELL_HEIGHT) * PIXEL;
+        for ticks in speed.fastest_ticks_per_row..=speed.start_ticks_per_row {
+            let total = i32::from(ticks) * 5;
+            assert_eq!((fallen(0, total), fallen(total, total)), (0, cell), "{ticks} ticks");
+            // A hundred cells, field by field.
+            let ys: Vec<i16> = (0..100 * total / FIELD_FIFTHS)
+                .map(|field| field * FIELD_FIFTHS)
+                .map(|at| pixels(0, at / total * cell + fallen(at % total, total)).0.1)
+                .collect();
+            let most = i16::try_from(cell * FIELD_FIFTHS / total / PIXEL).unwrap() + 2;
+            for pair in ys.windows(2) {
+                assert!((0..=most).contains(&(pair[1] - pair[0])), "{ticks} ticks: {pair:?}");
+            }
+            assert!(longest_half(&ys) <= 6, "{ticks} ticks: {} fields", longest_half(&ys));
+        }
     }
 
     #[test]
