@@ -41,10 +41,10 @@ garden-spring -0.4
 
 | File | Bytes | LZ stream / raw |
 |------|-----:|-------------------:|
-| `garden-spring.hhp` | 128 757 | 2.54 : 1 |
-| `garden-summer.hhp` | 138 491 | 2.37 : 1 |
-| `garden-autumn.hhp` | 130 881 | 2.50 : 1 |
-| `garden-winter.hhp` | 108 247 | 3.03 : 1 |
+| `garden-spring.hhp` | 125 311 | 2.63 : 1 |
+| `garden-summer.hhp` | 134 943 | 2.44 : 1 |
+| `garden-autumn.hhp` | 127 949 | 2.58 : 1 |
+| `garden-winter.hhp` | 105 795 | 3.12 : 1 |
 | `mediterranean-spring.hhp` | 144 577 | 2.27 : 1 |
 | `blossoms-<season>.hhs`, four | 10 571–11 711, 44 186 in all | 5.7–6.4 : 1 |
 | `blossoms-<season>.hhc`, four, the cells the game draws | 9 238–10 602, 39 133 in all | 2.8–3.2 : 1 |
@@ -67,6 +67,7 @@ A raw painting is 640 × 512 = 327 680 bytes. Paintings, flowers and digits make
 - **The mount's colours** are quantised together with the painting: ink and paper stay colours 0–2, the rest (silk, gold, wood, lacquer, cord) takes the nearest colour among those of the painting on its row, without dithering, and counts in the choice of those colours.
 - **The copper**: colours 32–47 (group A) and 48–63 (group B) are reloaded in turn every 32 frame rows, 16 bands. There are 17 sets of 16 colours. Set 0 lives only in band 0, in slot B; set k ≥ 1 is loaded at the start of band k − 1, into A if k − 1 is even and into B if it is odd, and lives in bands k − 1 and k. At the top A ← 1 and B ← 0 are loaded; in band b (1–15) the slot of b is reloaded with set b + 1, and in the first 4 rows of the band that slot is not used.
 - **The choice of colours** is for all the bands together (`copper.rs`): set 0 is the median cut of band 0; then, band by band, the new set is chosen with a grouped k-means in Oklab, in which the pixels of the band (without the reload rows) can take the previous set and the new one, and those of the next band, at weight ½, only the new one. Each colour is rounded to 24 bits, like the AGA registers. Then serpentine Floyd–Steinberg at half strength in Oklab: each pixel of the painting chooses only among the colours valid on its row, never among 0–31.
+- **The order of the colours in a set** does not show, but the LZ sees it: each set takes the order of the one before it in its slot, two bands above, colour by colour the most alike (`Painting::align` in `copper.rs`). The four paintings take 12 378 bytes less, with the same colour in every pixel and nothing new to decode.
 - **Flowers and digits** are squeezed by 15/16 horizontally, so on the screen they come back round: an open flower is 36 pixels high, 38 with the outline. The flower masters are round and the squeeze happens while reducing, along the screen's horizontal even in the turned frames.
 - **The mask** of the flowers: a pixel is drawn if the flower covers it by at least 0.35, the threshold that measures best with the halftones. **The rim's halftones** take the colour of the flower over the background it will have underneath, the average colour of the veiled field of the season's painting: `colour · α + background · (1 − α)`.
 - **The flowers** have a 2-pixel outline inside the cell, only on the right and at the bottom, like a shadow: the flower's coverage moved right and down, decided like the flower, in the colour of the average of the darkest 3 % of the pixels of the place, with halftones towards the background. The flowers with fine shapes have simplified masters: the `amiga` example of `hirahira_render` says which.
