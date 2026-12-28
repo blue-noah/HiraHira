@@ -72,6 +72,7 @@ build() {
   put play $work/site/play.html
   put status $work/site/status.html
   put statistics $work/site/statistics.html
+  put app $work/site/app.html
   put stats $work/site/stats.js
   \cp -f $pages/404.html $work/site/404.html
   mkdir -p $work/site/img $work/site/flowers
@@ -84,6 +85,7 @@ build() {
   done
   python3 $root/scripts/site-markdown.py $work/site/index.html $address/ > $work/site/index.md
   python3 $root/scripts/site-markdown.py $work/site/statistics.html $address/statistics > $work/site/statistics.md
+  python3 $root/scripts/site-markdown.py $work/site/app.html $address/app > $work/site/app.md
   awk -v folder=$work/site '/^==> / { file = folder "/" $2; next } { print > file }' $pages/files/index.html
   \cp -Rf $work/game/flowers $work/site/img/flowers
   put amiga $work/amiga/index.html

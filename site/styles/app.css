@@ -1,0 +1,15 @@
+@layer layout {
+  .guide { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 8fr); gap: 2.2rem clamp(2rem, 5vw, 9rem); align-items: start; }
+  .ways { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); gap: 2.4rem 3rem; }
+  .told { display: grid; gap: 1.15em; max-width: 40em; }
+  @media (width < 64rem) { .guide { grid-template-columns: minmax(0, 1fr); } }
+}
+@layer components {
+  h1 { font-size: clamp(2.6rem, 1.3rem + 4.4vw, 7rem); margin-bottom: 0.4em; }
+  .do { margin-top: 1.9em; }
+  button.button { cursor: pointer; &.waiting { visibility: hidden; } }
+  .ways h3 { margin-bottom: 0.5em; }
+  .ways ol, ul.told { padding-left: 1.2em; & ::marker { color: var(--rose); } }
+  .ways ol { display: grid; gap: 0.5em; }
+}
+@layer print { @media print { .guide { display: block; } } }

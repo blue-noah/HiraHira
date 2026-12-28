@@ -111,7 +111,7 @@ class Markdown(HTMLParser):
         elif tag == "a":
             # A link to a page leads to its Markdown.
             link = urljoin(self.address, href)
-            self.text += f"]({link}{'.md' if '/flowers/' in link or link.endswith('/statistics') else ''})"
+            self.text += f"]({link}{'.md' if '/flowers/' in link or link.endswith(('/statistics', '/app')) else ''})"
 
     def handle_data(self, data: str) -> None:
         if not self.skipped():

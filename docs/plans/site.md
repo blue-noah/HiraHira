@@ -16,6 +16,7 @@ The website is the landing page `/` and the game page `/play`, published at <htt
 | Page | Path | Purpose | Indexed |
 | --- | --- | --- | --- |
 | Landing | `/` (`index.html`) | an atlas in six plates (ADR 0051): the cherry, the year with its 24 flowers, the petal, the seed, the copper, the bytes; then the four versions, what HiraHira is, how to play, the title pond, the seasons, questions | yes |
+| The app | `/app` (`app.html`) | how to install the game, what a progressive web app is and how it works (ADR 0052) | yes |
 | Statistics | `/statistics` (`statistics.html`) | what the game records, field by field (ADR 0034) | yes |
 | Flower | `/flowers/<name>` (24 pages) | a flower's drawing, months and story, its place in the game | yes |
 | Game | `/play` (`play.html`) | the game itself; a card when WebGPU is missing | no (`noindex`) |
@@ -53,7 +54,7 @@ Measured with Lighthouse, mobile preset (simulated Moto G Power, slow 4G, 4× CP
 | # | Requirement | Measure |
 | --- | --- | --- |
 | A1 | Lighthouse Accessibility on every page | ≥ 95 |
-| A2 | Text contrast, every pair of text and background colours | WCAG AA: 4.5:1, 3:1 for text ≥ 24 px or bold ≥ 18.66 px; smoke test on `/`, `/statistics`, `/status` and a flower of each season, light and dark |
+| A2 | Text contrast, every pair of text and background colours | WCAG AA: 4.5:1, 3:1 for text ≥ 24 px or bold ≥ 18.66 px; smoke test on `/`, `/app`, `/statistics`, `/status` and a flower of each season, light and dark |
 | A3 | One `<h1>` per page and no skipped heading level | checked by the smoke test |
 | A4 | Landmarks: a `<header>` with the `<nav>`, one `<main>`, a `<footer>` | checked by the smoke test |
 | A5 | Every image has an `alt`: descriptive for content, empty for decoration | `web/smoke/pages.test.mjs` |
@@ -99,8 +100,8 @@ Measured with Lighthouse, mobile preset (simulated Moto G Power, slow 4G, 4× CP
 | S2 | `/` has a title, a description, a canonical URL, Open Graph and Twitter cards, and schema.org `VideoGame` data | in the template |
 | S3 | `/play`, `/status` and `/404` are `noindex` | in the templates |
 | S4 | Unknown paths answer with status 404, not with the landing page | `404.html`, smoke test |
-| S5 | `sitemap.xml` lists `/`, `/statistics` and the 24 flowers with their images; `robots.txt` points to it | `web/smoke/pages.test.mjs` |
-| S7 | `/`, `/statistics` and the flowers have a Markdown version with the same texts, `noindex`; `/llms.txt` lists them | `web/smoke/pages.test.mjs` |
+| S5 | `sitemap.xml` lists `/`, `/app`, `/statistics` and the 24 flowers with their images; `robots.txt` points to it | `web/smoke/pages.test.mjs` |
+| S7 | `/`, `/app`, `/statistics` and the flowers have a Markdown version with the same texts, `noindex`; `/llms.txt` lists them | `web/smoke/pages.test.mjs` |
 | S6 | Every page names its icons: `favicon.svg` (the game's sakura, vector), `favicon.ico` (16, 32, 48 px) for browsers without SVG favicons, `apple-touch-icon.png` (180 px on washi); the main site also `site.webmanifest`, with 192 and 512 px icons and a maskable one, screenshots and the Today shortcut: the app opens on `/play` (ADR 0052) | in the templates; the raster icons drawn from the SVGs by `scripts/site-icons.sh` |
 
 ### 2.7 Correctness and upkeep
