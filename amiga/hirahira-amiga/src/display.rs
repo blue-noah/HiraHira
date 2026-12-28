@@ -588,6 +588,32 @@ impl Display {
         Some(unsafe { Words::new(list, sprites.origin.v) })
     }
 
+    /// Screen colour `index` to `rgb` in `program` and at once in both lists, without a buffer swap:
+    /// four words, for a colour that breathes by itself. Nothing, and false, while the beam is near
+    /// the top of the screen, where the copper reads them: a colour is two words.
+    pub fn touch(&mut self, program: &mut Program, index: usize, rgb: [u8; 3]) -> bool {
+        let Some(sprites) = &mut self.sprites else {
+            return false;
+        };
+        let colour = copper::Colour::Screen(index);
+        if !(sprites.origin.v + 4..296).contains(&chipset::beam().0) {
+            return false;
+        }
+        let Some((high, low)) = program.value_words(sprites.origin.v, colour) else {
+            return false;
+        };
+        program.set(colour, rgb);
+        let values = copper::split(rgb);
+        for list in [0, 1].map(|list| sprites.list(list)) {
+            // SAFETY: our lists, with this program's instructions; the places are inside them.
+            unsafe {
+                list.add(high).write_volatile(values.0);
+                list.add(low).write_volatile(values.1);
+            }
+        }
+        true
+    }
+
     /// Brings `program` into our copper list that is not shown, as `change` says, and makes the
     /// `UCopList` jump there, for when the system remakes its lists. On screen the new jump arrives
     /// with the next [`Display::swap`], and with it the new colours, all together with the

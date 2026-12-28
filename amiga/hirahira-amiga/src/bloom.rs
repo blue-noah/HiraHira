@@ -18,6 +18,9 @@
 //! reaching it at 35/36 of the gust, when the core removes the flowers. Stronger at every link of
 //! the chain. Only one group at a time: if the previous one still has cells in the
 //! reserved colours, the next one stays still in its own colours until they are freed (`app.rs`).
+//!
+//! **The light of the rare blossom** (ADR 0042). While one is in the field the last reserved colour is
+//! its gold, which breathes ([`RARE_SLOT`], [`breath`]), and a bloom has the other five.
 
 use hirahira_garden::Rgb;
 
@@ -38,6 +41,29 @@ pub const SLOTS: [usize; COUNT] = {
     slots
 };
 
+/// The reserved colour of the rare blossom's gold.
+pub const RARE_SLOT: usize = SLOTS[COUNT - 1];
+/// The fixed colour of the rare blossom that breathes: the lightest gold, in its heart and in two of
+/// its petals, in every season.
+pub const RARE_GOLD: u8 = 3;
+/// What it breathes towards, and how far, in 256ths: the desktop's from 0.05 to 0.3 of white.
+const RARE_LIGHT: Rgb = [255, 252, 232];
+const RARE_REACH: u32 = 160;
+
+/// How far the rare blossom's light has come at tick `ticks`, from 0 to 16: a breath in a little more
+/// than two seconds, as on the desktop.
+#[must_use]
+#[allow(clippy::cast_possible_truncation, reason = "the step in the period of 256")]
+pub const fn breath(ticks: u32) -> u8 {
+    crate::living::MIDDLE.wrapping_add_signed(crate::living::WAVE[(ticks * 2) as u8 as usize])
+}
+
+/// The rare blossom's gold `gold` with the light at `breath`, from 0 to 16.
+#[must_use]
+pub fn gilded(gold: Rgb, breath: u8) -> Rgb {
+    mix(gold, RARE_LIGHT, u32::from(breath) * RARE_REACH / 16)
+}
+
 /// The colours of a bloom: which reserved colour each fixed colour of the group's flowers goes
 /// to, and which colour each reserved colour starts from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -51,10 +77,10 @@ pub struct Colours {
 
 impl Colours {
     /// The colours for the flowers that use `usage` pixels of each fixed colour, among the fixed
-    /// colours `rgb`.
+    /// colours `rgb`, in the first `count` of the reserved ones.
     #[must_use]
-    pub fn choose<N: Near + ?Sized>(usage: &[u32; 64], rgb: &N) -> Self {
-        let bank = Bank::choose_few(usage, rgb, COUNT);
+    pub fn choose<N: Near + ?Sized>(usage: &[u32; 64], rgb: &N, count: usize) -> Self {
+        let bank = Bank::choose_few(usage, rgb, count.min(COUNT));
         let mut colours = Self { pairs: [(0, 0); 64], len: 0, start: [0; COUNT] };
         colours.start.copy_from_slice(&bank.colours[..COUNT]);
         for (fixed, &slot) in (0_u8..).zip(&bank.slot) {
@@ -191,14 +217,48 @@ mod tests {
             *count = u32::try_from(index).unwrap();
         }
         usage[0] = 300;
-        let colours = Colours::choose(&usage, rgb.as_slice());
+        let colours = Colours::choose(&usage, rgb.as_slice(), COUNT);
         assert_eq!(colours.pairs().len(), 11, "every colour used has a slot");
         assert!(colours.pairs().iter().all(|(fixed, reserved)| {
             (28..39).contains(fixed) && SLOTS.contains(&usize::from(*reserved))
         }));
         assert!(colours.start.iter().all(|start| (28..39).contains(start)));
-        let few = Colours::choose(&[0; 64], rgb.as_slice());
+        let five = Colours::choose(&usage, rgb.as_slice(), COUNT - 1);
+        assert_eq!((five.pairs().len(), five.start[COUNT - 1]), (11, 0), "the last one is free");
+        assert!(five.pairs().iter().all(|&(_, reserved)| usize::from(reserved) != RARE_SLOT));
+        let few = Colours::choose(&[0; 64], rgb.as_slice(), COUNT);
         assert_eq!((few.pairs().len(), few.start), (0, [0; COUNT]));
+    }
+
+    #[test]
+    fn the_rare_blossoms_gold_breathes_without_a_jump() {
+        let gold = [248, 204, 67];
+        let light = |ticks| gilded(gold, breath(ticks));
+        assert_eq!((gilded(gold, 0), gilded(gold, 16)), (gold, mix(gold, RARE_LIGHT, RARE_REACH)));
+        for ticks in 0..256 {
+            assert_eq!(light(ticks), light(ticks + 128), "two seconds");
+            assert!(light(ticks)[2].abs_diff(light(ticks + 1)[2]) < 16, "{ticks}");
+        }
+    }
+
+    #[test]
+    fn the_colour_that_breathes_is_the_rare_blossoms_light_gold_in_every_season() {
+        let assets = concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/build/amiga");
+        for season in ["spring", "summer", "autumn", "winter"] {
+            let load = |file: String| std::fs::read(file).unwrap();
+            let painting = load(format!("{assets}/garden-{season}.hhp"));
+            let painting = crate::formats::Painting::parse(&painting).unwrap();
+            let sheet = load(format!("{assets}/blossoms-{season}.hhs"));
+            let sheet = crate::formats::Sheet::parse(&sheet).unwrap();
+            let mut chunky = vec![0; 40 * usize::from(sheet.columns) * 40 * usize::from(sheet.rows)];
+            crate::unpack::unpack(sheet.packed, &mut chunky).unwrap();
+            let row = 40 * usize::from(sheet.columns);
+            let open = (0..40).flat_map(|y| chunky[y * row + 7 * 40..y * row + 8 * 40].iter());
+            let gold: usize = open.map(|&pixel| usize::from(pixel == RARE_GOLD)).sum();
+            assert!((60..200).contains(&gold), "{season}: {gold}");
+            let [red, green, blue] = painting.fixed(usize::from(RARE_GOLD));
+            assert!(red > 240 && green > 215 && blue < 140, "{season}: {red} {green} {blue}");
+        }
     }
 
     #[test]

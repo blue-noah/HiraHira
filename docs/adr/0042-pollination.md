@@ -35,6 +35,11 @@ Playing for it changes the best move in about one pair in five for the first, wh
 ## Consequences
 
 - `Rules::default` has no rare blossoms: the reference game plays as before.
-- **On the Amiga**, since 27 December 2026, the rare blossom opens from a bud in three pictures and has its two sounds; without the sparkle, the golden pollen and the breathing light.
+- **On the Amiga**, since 27 December 2026, the rare blossom opens from a bud in three pictures and has its two sounds. Since 28 December 2026 it has its light too, made of colours and of the sprite the petals already have, without new blits:
+  - **The sparkle.** At its birth six small stars twinkle around it for 28 ticks, on the petals' sprite, and fall with it if it falls.
+  - **The golden pollen.** That sprite has the colours of one kind at a time, so the petals in flight turn to gold in 12 frames, at the birth and when it is gathered; three more leave it at its birth, and four when it is gathered. On the desktop only its own petals are golden.
+  - **The breathing light.** While one is in the field the last of the bloom's six reserved colours is its light gold, which goes to a paler one and back in about two seconds, also under the veil of a season change; a bloom then has five. Only the gold breathes, not the whole blossom: that would take all its fifteen colours.
+  - **A gleam over the painting** when it is gathered (ADR 0037).
+  - The petals from the plants at the season change were tried and left out: the fade starts at once, and they were seen for half a second, under the veil, in the colours of the last group.
 - The numbers come from automatic players: whether people notice the rule and enjoy it is still to be seen.
 - `cargo run --release -p hirahira_core --example pollination` measures the rule again.

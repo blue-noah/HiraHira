@@ -25,6 +25,7 @@ Two ways to animate with the copper:
 - **Who writes: the game's loop, in time it would spend waiting.** As it starts waiting for the vertical blank, the loop serves the field that comes next (`living::ahead`), unless the beam is already past line 296: the copper reads the sets below the beam a field early, a level of 1/256 apart. The vertical blank interrupt that drives Paula (ADR 0031), our level 3 on the bare machine (ADR 0030) and an exec server at priority −60 with the system, counts the fields, and serves them itself only when the loop has not done so for 10 fields. When the game skips fields the wave falls behind, still a level at a time, and catches up when the loop has time again: it slows down for a moment, and never jumps. The first version wrote from the interrupt, or from the loop right after its sprite chains, as Paula's registers are: on the stock A1200 that took 0.4–0.5 ms a field and about 150 skipped fields more in the calm. The time does not come from the writes: on the 68030 a build that wrote nothing took the same, about 0.1 ms. Most likely the first accesses to the chips wait for the blitter, which the loop has just started; while the loop waits for the blank, that time costs the drawing nothing (Measures).
 - **Without tearing.** A colour is two words, and the copper reads a set's words once a field, at the start of its band: a set is written only while the beam is not within the set's reload rows or the 4 lines before them, otherwise it waits for the next field (`safe`). Right after the blank the beam is above the screen, and everything is safe. While the game rewrites a whole list, the interrupt leaves both lists alone (`living::hold`), and right after it the game puts the living colours back into that list (`living::restore`).
 - **The fades multiply the animated value.** During the fades of the season change the wave stands still: the game computes every colour of the painting from the table at the levels shown, through the fade's veil (`fubuki::Veil`), and the wave starts again only once the list at full light is on screen. While the loader is open there is no table and no wave; the new season's table is prepared once the loader has closed, while the screen is still all washi.
+- **The gleam, since 28 December 2026.** When a rare blossom is gathered (ADR 0042) a light crosses the painting once, from the top to the bottom, in 6.4 s, like the sun between two clouds: each set rises from the wave's level to +12.5 % and comes back, a level at a time. It has 8 levels of its own above the wave's 17, each worth three of them, and at most three sets change in a field instead of two. The table grows by half, to 27.2 KB.
 
 ## Measures
 
@@ -64,6 +65,15 @@ The builds on the way, before main had the loader, on the stock A1200 with AROS,
 | The executable | 163 508 bytes crunched, 345 980 unpacked | 167 944 bytes crunched, 355 852 unpacked, 1 146 bytes of BSS |
 
 The wave, measured on the frames of the stock A1200 with Kickstart 3.1, before the rebase on main's loader (13 s of the reference game in spring, the painting on the right of the field, in bands of 34 rows): each band swings by about −3.5 % to +2.4 % of its mean light at the top and −2.9 % to +2.9 % lower down, up to ±4 % in the lowest band, where petals cross; the peak of the light moves down the screen, at 1.3 s at the top of the strip and at 3.5 s at its bottom.
+
+**The rare blossom's light and the gleam**, 28 December 2026, with Kickstart 3.1. The reference game has no rare blossoms: it measures what they cost when they are not there. The garden is `DEMO GARDEN`, the same moves with the rules of the game: 14 rare blossoms in under six minutes. Skipped fields on the stock A1200, before → after:
+
+| | Calm | Bloom | Petals | Season change |
+| --- | --- | --- | --- | --- |
+| Reference game | 220 → 233 | 244 → 255 | 197 → 196 | 823 → 819 |
+| Garden | 190 → 212 | 281 → 328 | 576 → 639 | 55 → 61 |
+
+Two runs of the same program differed by 17 fields in the calm, so the reference game is as before. The garden skips about 140 fields more out of 17 300, 0.8 %, around the rare blossoms. Without the gleam it skips as many: the gleam costs nothing that shows. The season change lasts 7.4 s, as before. On the 68030 both games skip nothing in play; the reference game skips 80 fields in its season changes, as before.
 
 ## Consequences
 
