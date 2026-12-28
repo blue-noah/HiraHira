@@ -188,6 +188,11 @@ fn bytes(board: &Board) -> &[u8; GAME_CELLS] {
 // SAFETY: a cell is one initialised byte (above).
 const RARE: u8 = unsafe { core::mem::transmute::<Cell, u8>(Cell::Rare) };
 
+/// The cell on the screen, from the top left, of core cell `at`, from the bottom; none if it is above the field.
+fn on_screen(at: usize) -> Option<usize> {
+    (ROWS - 1).checked_sub(at / COLUMNS).map(|row| row * COLUMNS + at % COLUMNS)
+}
+
 /// The stacks of the game's cells ([`crate::look::field_cells`] with [`stack_cell`], and the
 /// flowers the wind carries away as their [`Wind`] says) kept in step: only those of the core
 /// cells that change and of the landing squares that move are rebuilt. On the stock A1200 reading the
@@ -244,8 +249,13 @@ impl Cells {
 
     /// The cell on the screen, from the top left, where a rare blossom has just been born: once.
     pub fn born(&mut self) -> Option<usize> {
-        let at = self.born.take()?;
-        (ROWS - 1).checked_sub(at / COLUMNS).map(|row| row * COLUMNS + at % COLUMNS)
+        self.born.take().and_then(on_screen)
+    }
+
+    /// The cell on the screen, from the top left, of the rare blossom that is opening: it may fall meanwhile.
+    #[must_use]
+    pub fn opening(&self) -> Option<usize> {
+        self.newborn.and_then(|(at, ..)| on_screen(at))
     }
 
     /// Whether there is a rare blossom in the field.
@@ -760,6 +770,25 @@ mod tests {
         assert_eq!(step(&[2, 20], 200), (true, Some((20, Birth::Bud))), "only the new one");
         assert_eq!(step(&[2, 14], 230), (true, None));
         assert_eq!(step(&[2, 8], 235), (false, None), "an open one that falls is not born again");
+    }
+
+    #[test]
+    fn the_sparkle_finds_the_rare_blossom_where_it_is_born_once_and_follows_it_down() {
+        let mut cells = Cells { known: true, ..Cells::NEW };
+        let mut step = |at: usize, now: u32| {
+            let mut board = [0; GAME_CELLS];
+            board[at] = RARE;
+            let same = board == cells.board;
+            cells.open_rare(&board, same, now);
+            cells.board = board;
+            (cells.born(), cells.opening())
+        };
+        // Column 2 of the third row from the bottom: on the screen the rows go down from the top.
+        let cell = |up: usize| (ROWS - 1 - up) * COLUMNS + 2;
+        assert_eq!(step(2 * COLUMNS + 2, 100), (Some(cell(2)), Some(cell(2))));
+        assert_eq!(step(COLUMNS + 2, 105), (None, Some(cell(1))));
+        assert_eq!(step(2, 110), (None, Some(cell(0))));
+        assert_eq!(step(2, 140), (None, None), "open");
     }
 
     #[test]

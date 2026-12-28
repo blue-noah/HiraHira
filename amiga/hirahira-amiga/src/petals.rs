@@ -335,6 +335,13 @@ impl Petals {
         self.sparkle = Some((centre, 0));
     }
 
+    /// The rare blossom of the sparkle is now around `centre`: the stars fall with it.
+    pub const fn follow(&mut self, centre: (i16, i16)) {
+        if let Some((at, _)) = &mut self.sparkle {
+            *at = centre;
+        }
+    }
+
     /// A new petal on channel `channel`, around the centre `(x, y)` of a cell, in pixels: nothing
     /// if there are already [`MAX`].
     pub fn spawn(&mut self, channel: usize, (x, y): (i16, i16)) {
@@ -600,7 +607,11 @@ mod tests {
     #[test]
     fn the_stars_of_a_birth_twinkle_in_one_piece_around_it_and_go() {
         let mut petals = Petals::NEW;
-        petals.sparkle(centre());
+        petals.follow(centre());
+        assert!(petals.is_empty(), "no stars to move");
+        petals.sparkle((centre().0, centre().1 - CELL_HEIGHT));
+        petals.follow(centre());
+        assert_eq!(petals.sparkle, Some((centre(), 0)));
         let mut drawings = [false; FRAMES];
         for age in 0..SPARKLE {
             assert!(!petals.is_empty(), "{age}");

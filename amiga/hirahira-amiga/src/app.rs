@@ -3110,12 +3110,8 @@ impl World {
                     }
                 }
                 self.breathe();
-                if self.canvas.cells.rares() {
-                    // The rare blossom fades in with the gold of the new season.
-                    let gold = self.canvas.shifted[usize::from(bloom::RARE_GOLD) + 1];
-                    self.colours.screen[bloom::RARE_SLOT] = gold;
-                    self.rare_light = u8::MAX;
-                }
+                // The rare blossom takes the gold of the new season before the fade in.
+                self.rare_light = u8::MAX;
                 self.stamp(b"change: painted at %ld ms\n\0");
                 memory_report(b"chip free in play %ld, largest %ld\n\0");
                 // The new painting is in both buffers, with nothing on top.
@@ -3834,6 +3830,8 @@ impl World {
             for _ in 1..POLLEN {
                 self.petals.spawn(0, centre);
             }
+        } else if let Some(at) = self.canvas.cells.opening() {
+            self.petals.follow(centre_of(at));
         }
         if let Some(gold) = self.petals.gilt() {
             self.colours.sprites[PETAL_TONES].copy_from_slice(&gold);
@@ -3847,13 +3845,16 @@ impl World {
         // A bloom that started without a rare blossom still has the colour, until its last cell is gone.
         let free = self.bloom.is_none_or(|run| run.slots < bloom::COUNT);
         let light = bloom::breath(self.look.ticks());
-        if self.canvas.cells.rares() && free && self.fade == Fade::Still && light != self.rare_light {
+        if self.canvas.cells.rares() && free && light != self.rare_light {
             let gold = self.canvas.shifted[usize::from(bloom::RARE_GOLD) + 1];
             let rgb = bloom::gilded(gold, light);
             self.colours.screen[bloom::RARE_SLOT] = rgb;
             self.rare_light = light;
-            // On the 68030 the beam is still at the top of the screen here: the colour goes with the swap.
-            self.colours.copper |= !display.touch(&mut self.colours.program, bloom::RARE_SLOT, rgb);
+            // In a fade each step writes all the colours under its veil, this one too. On the 68030 the beam is
+            // still at the top of the screen here: the colour goes with the swap.
+            if self.fade == Fade::Still {
+                self.colours.copper |= !display.touch(&mut self.colours.program, bloom::RARE_SLOT, rgb);
+            }
         }
     }
 
