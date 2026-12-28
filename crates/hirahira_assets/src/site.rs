@@ -161,11 +161,11 @@ fn drawing(rig: &Rig, light: [f32; 3]) -> Json {
         ("outlines", number(shapes.len())),
         ("curves", number(shapes.iter().map(|shape| petal::curves(shape.outline())).sum())),
     ];
-    if let Some(petal) = petal::most_used(rig) {
+    entries.extend(petal::most_used(rig).into_iter().flat_map(|petal| {
         let places = |points: &[i32]| Json::List(points.iter().copied().map(Json::Place).collect());
         let points = |points: &[[i32; 2]]| Json::List(points.iter().map(|point| places(point)).collect());
         let colours = [rig.palette.base, rig.palette.middle, rig.palette.tip];
-        entries.extend([
+        [
             ("used", number(petal.used)),
             ("path", Json::Text(petal.path)),
             ("arms", Json::Text(petal.arms)),
@@ -173,8 +173,8 @@ fn drawing(rig: &Rig, light: [f32; 3]) -> Json {
             ("handles", points(&petal.handles)),
             ("frame", places(&petal.frame)),
             ("colours", Json::List(colours.map(|colour| Json::Text(svg::lit(colour, light))).into())),
-        ]);
-    }
+        ]
+    }));
     Json::Map(entries.into_iter().map(|(key, value)| (key.to_owned(), value)).collect())
 }
 

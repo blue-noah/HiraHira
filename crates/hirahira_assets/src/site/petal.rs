@@ -51,11 +51,10 @@ pub fn most_used(rig: &Rig) -> Option<Petal> {
         let same = |whorl: &&Whorl| whorl.shape == shape && (!petals || whorl.fill == Fill::Petal);
         rig.whorls.iter().filter(same).map(|whorl| usize::from(whorl.count)).sum()
     };
-    // The first of the shapes with the most elements: `max_by_key` would give the last.
-    let shape =
-        shapes(rig).into_iter().rev().max_by_key(|shape| (used(*shape, true), used(*shape, false)))?;
-    let whorl = rig.whorls.iter().find(|whorl| whorl.shape == shape)?;
-    Some(taken_apart(shape.outline(), whorl.width, used(shape, false)))
+    // The first of the whorls with the most elements: `max_by_key` alone would give the last.
+    let first =
+        rig.whorls.iter().rev().max_by_key(|whorl| (used(whorl.shape, true), used(whorl.shape, false)));
+    first.map(|whorl| taken_apart(whorl.shape.outline(), whorl.width, used(whorl.shape, false)))
 }
 
 /// Rounds to a whole unit: the outlines stay within a few hundred.
