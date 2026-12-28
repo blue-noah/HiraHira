@@ -1,4 +1,5 @@
-/target
+# The build folders, the workspace's and those of the crates outside it.
+target/
 /mutants.out*
 .DS_Store
 /web/dist
