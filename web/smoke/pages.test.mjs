@@ -286,6 +286,20 @@ test("the app opens the game, and its pictures are there with the sizes it tells
   }
 });
 
+test("the Amiga and MSX players are apps of their own, with a worker that is never cached", async () => {
+  for (const [site, page] of [["amiga", amigaPlay], ["msx", msxPlay]]) {
+    const manifest = JSON.parse(await read(`web/${site}/site.webmanifest`));
+    assert.deepEqual([manifest.id, manifest.start_url, manifest.scope], ["/play", "/play", "/play"]);
+    for (const { src, sizes } of manifest.icons) {
+      const picture = await readFile(new URL(`../../web/${site}${src}`, import.meta.url));
+      assert.equal(`${picture.readUInt32BE(16)}x${picture.readUInt32BE(20)}`, sizes, `${site} ${src}`);
+    }
+    const headers = await read(`web/${site}/_headers`);
+    assert.ok(headers.includes("/play-worker.js\n  Cache-Control: no-store") && headers.includes("/player-build/*\n  Cache-Control: public, max-age=31536000, immutable"));
+    assert.ok(page.includes('rel="manifest"') && page.includes("keepUp(() => started"));
+  }
+});
+
 test("the service worker is never cached, the page asks for it, and the way back answers no request", async () => {
   const [headers, worker, removal] = await Promise.all(["web/_headers", "web/worker/play-worker.js", "web/worker/removal-worker.js"].map(read));
   assert.ok(headers.includes("/play-worker.js\n  Cache-Control: no-store"));

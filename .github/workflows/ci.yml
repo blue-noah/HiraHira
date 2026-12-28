@@ -88,7 +88,7 @@ jobs:
             echo "amiga=$(has '^amiga/|^assets/build/amiga/')"
             # The Amiga site carries the disks and the player, built from the game: any change to
             # the game, its assets, the pages, their data, the font or the build publishes it again.
-            echo "amiga-site=$(has '^amiga/|^assets/build/amiga/|^web/amiga/|^site/|^crates/hirahira_(controls|core|game|garden)/|^crates/hirahira_assets/src/site|^web/site/(fonts/|favicon\.svg$)|^scripts/(build-amiga-site\.sh|site\.sh|site-plates\.py|amiga-player\.toml)$|^\.github/actions/zola/')"
+            echo "amiga-site=$(has '^amiga/|^assets/build/amiga/|^web/amiga/|^site/|^crates/hirahira_(controls|core|game|garden)/|^crates/hirahira_assets/src/site|^web/site/(fonts/|favicon\.svg$)|^web/worker/|^web/smoke/(offline-player|serve)\.mjs$|^scripts/(build-amiga-site\.sh|offline\.py|site\.sh|site-plates\.py|amiga-player\.toml)$|^\.github/actions/zola/')"
             # The pages are written from the game's data, the keys included, and their plates from the
             # renderer, the Amiga's painting and the numbers in the decisions; the statistics' script
             # and endpoint share the game's lists (ADR 0034).
@@ -97,7 +97,7 @@ jobs:
             # Amiga's blossoms; its check plays the reference game of the Amiga's crate.
             echo "msx=$(has '^msx/|^crates/hirahira_(assets|controls|core)/|^amiga/rust-core/|^assets/art/backgrounds/|^assets/build/amiga/cells/')"
             # The MSX site carries the ROM: the same, and the pages with their data.
-            echo "msx-site=$(has '^msx/|^crates/hirahira_(assets|controls|core)/|^amiga/rust-core/|^assets/art/backgrounds/|^assets/build/amiga/cells/|^web/msx/|^site/|^crates/hirahira_(game|garden)/|^web/site/fonts/|^web/smoke/|^scripts/((build-msx-site|build-msx-player|site)\.sh|site-plates\.py)$|^\.github/actions/zola/')"
+            echo "msx-site=$(has '^msx/|^crates/hirahira_(assets|controls|core)/|^amiga/rust-core/|^assets/art/backgrounds/|^assets/build/amiga/cells/|^web/msx/|^site/|^crates/hirahira_(game|garden)/|^web/site/fonts/|^web/smoke/|^web/worker/|^scripts/((build-msx-site|build-msx-player|site)\.sh|(site-plates|offline)\.py)$|^\.github/actions/zola/')"
             echo "deps=$(has '(^|/)Cargo\.(toml|lock)$|^deny\.toml$')"
           } | tee -a "$GITHUB_OUTPUT"
 
@@ -438,6 +438,12 @@ jobs:
         # colours, from which the game's painting appears from 40.1 s, with hundreds: at 45 the
         # painting is there with a margin, and at least 32 tells it from the washi.
         run: node "$RUNNER_TEMP/copperline/tools/check-web-kit.mjs" web/amiga-dist/player/hirahira.html --seconds 45 --min-colours 32
+      # The player is kept, and starts with no network (ADR 0052).
+      - name: The player without a network
+        run: |
+          npm ci --prefix web/smoke --no-audit --no-fund
+          npx --prefix web/smoke playwright install --with-deps --only-shell chromium
+          node web/smoke/offline-player.mjs web/amiga-dist
       - name: Upload
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -572,6 +578,9 @@ jobs:
           npm ci --prefix web/smoke --no-audit --no-fund
           npx --prefix web/smoke playwright install --with-deps --only-shell chromium
           node web/smoke/msx-player.mjs web/msx-dist msx/build/hirahira-core.rom
+      # The player is kept, and starts with no network (ADR 0052).
+      - name: The player without a network
+        run: node web/smoke/offline-player.mjs web/msx-dist
       - name: Upload
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

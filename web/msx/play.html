@@ -11,6 +11,8 @@
   <link rel="icon" href="/favicon.ico" sizes="32x32">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+  <link rel="manifest" href="/site.webmanifest">
+  <meta name="hirahira-build" content="">
   <!-- Pages of the site cross-fade into each other. The rule must sit inline in the <head>: Chrome
        ignores it from a stylesheet that arrives later. Not for those who ask for less motion. -->
   <style>
@@ -251,6 +253,12 @@
         .screen iframe { height: min(calc(100dvh - 4.5rem), 88cqi + 11rem); }
         .manual table { & thead { display: none; } & tr { display: grid; padding: 0.5rem 0; border-bottom: 1px solid var(--color-border); } & th, & td { border: 0; padding: 0.15rem 0.2rem; } & td:empty { display: none; } & tbody th { font-weight: 600; } }
       }
+      /* The installed app is the player alone: the controls are under it. */
+      @media (display-mode: standalone) {
+        .top, footer, .player h1, .player .lead { display: none; }
+        .player { padding: 0; & > .wrap { width: 100%; max-width: none; padding-inline: 0; } & .note { padding-inline: 1rem; } }
+        .screen { margin: 0; border-radius: 0; box-shadow: none; & iframe { height: calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom)); } }
+      }
     }
   </style>
 </head>
@@ -284,7 +292,7 @@
       <div class="screen">
         <iframe src="/player/index.html" title="HiraHira in webBlueMSX+, an emulated MSX with the V9968" allow="fullscreen; autoplay; gamepad" allowfullscreen></iframe>
       </div>
-      <p class="note">The emulator is <a href="https://github.com/fuujii256/WebBlueMSX-Plus">webBlueMSX+</a>, by fuujii256: an unofficial version for the browser of <a href="https://github.com/Hesoten/blueMSX-plus">blueMSX+</a>, free software under the GNU GPL 2.0 or later. Its <a href="/player/licenses/">licences</a> and its <a href="/player/player-source.tar.xz">complete source</a> are here. It runs in this page and nothing is installed; your browser keeps the game's settings and best scores for your next visit. The page sends one anonymous note of how long it was open (<a href="https://hirahira.keepcalm.fun/#statistics">what it says</a>), and none with Do Not Track or Global Privacy Control. The emulator is young, and it needs a recent browser and a fast computer or phone. The ROM runs elsewhere too: <a href="/#run">how</a>.</p>
+      <p class="note">The emulator is <a href="https://github.com/fuujii256/WebBlueMSX-Plus">webBlueMSX+</a>, by fuujii256: an unofficial version for the browser of <a href="https://github.com/Hesoten/blueMSX-plus">blueMSX+</a>, free software under the GNU GPL 2.0 or later. Its <a href="/player/licenses/">licences</a> and its <a href="/player/player-source.tar.xz">complete source</a> are here. It runs in this page and nothing is installed; your browser keeps the game's settings and best scores for your next visit and, once you have started it, the player, 6 MB, which opens without a network too. The page sends one anonymous note of how long it was open (<a href="https://hirahira.keepcalm.fun/#statistics">what it says</a>), and none with Do Not Track or Global Privacy Control. The emulator is young, and it needs a recent browser and a fast computer or phone. The ROM runs elsewhere too: <a href="/#run">how</a>.</p>
     </div>
   </section>
 
@@ -335,6 +343,46 @@
   // The page cannot see the game inside the emulator: only the time this page was open is sent, once,
   // anonymously, and nothing with Do Not Track or Global Privacy Control (ADR 0034).
   import("/stats.js?v=59fc78014b24").then(({ watchPage }) => watchPage(window, "msx-web")).catch(() => {});
+
+    // A game is being played from the first click, touch or key in the emulator.
+    const frame = document.querySelector(".screen iframe");
+    let started = false;
+    const start = new Promise(done => {
+      const listen = () => ["pointerdown", "keydown"].forEach(type => frame.contentWindow.addEventListener(type, () => {
+        started = true;
+        done();
+      }, { capture: true, once: true }));
+      frame.addEventListener("load", listen);
+      listen();
+    });
+// Keeps the game for when there is no network, and a page left open up to date (ADR 0052). Without
+    // service workers, or if anything here fails, the page works as it always has. `busy` says whether
+    // a game is being played: then nothing changes under the player's hands. `ready` is a promise: when the
+    // game has what it needs, the rest may use the network.
+    function keepUp(busy, ready) {
+      const build = document.querySelector('meta[name="hirahira-build"]').content;
+      if (!build) return;
+      ready.then(() => navigator.serviceWorker?.register("/play-worker.js", { scope: "/play", updateViaCache: "none" }))
+        .catch(error => console.warn(`HiraHira: not kept for offline: ${error}`));
+      // An app can stay open for days: when it is looked at again, after an hour at least, it asks which
+      // version is published, and opens that one if no game is being played.
+      let asked = Date.now();
+      document.addEventListener("visibilitychange", async () => {
+        if (document.visibilityState !== "visible" || busy() || Date.now() - asked < 3600000) return;
+        asked = Date.now();
+        try {
+          const answer = await fetch(location.pathname, { cache: "no-cache" });
+          const newest = (await answer.text()).match(/name="hirahira-build" content="([0-9a-f]+)"/)?.[1];
+          if (answer.ok && newest && newest !== build && !busy()) location.replace(location.pathname);
+        } catch {
+          // No network: the version on the screen goes on.
+        }
+      });
+    }
+
+    // The emulator downloads what it needs first.
+    keepUp(() => started, start.then(() => new Promise(done => setTimeout(done, 10000))));
+
 </script>
 
 </body>

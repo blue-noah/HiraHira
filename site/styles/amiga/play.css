@@ -24,4 +24,10 @@
     .screen iframe { height: min(calc(100dvh - 4.5rem), 75cqi + 10rem); }
     .manual table { & thead { display: none; } & tr { display: grid; padding: 0.5rem 0; border-bottom: 1px solid var(--color-border); } & th, & td { border: 0; padding: 0.15rem 0.2rem; } & td:empty { display: none; } & tbody th { font-weight: 600; } }
   }
+  /* The installed app is the player alone: the controls are under it. */
+  @media (display-mode: standalone) {
+    .top, footer, .player h1, .player .lead { display: none; }
+    .player { padding: 0; & > .wrap { width: 100%; max-width: none; padding-inline: 0; } & .note { padding-inline: 1rem; } }
+    .screen { margin: 0; border-radius: 0; box-shadow: none; & iframe { height: calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom)); } }
+  }
 }

@@ -7,7 +7,7 @@
 #   - favicon.ico, for browsers without SVG favicons: 16, 32 and 48 pixels on the main site; 16,
 #     32 and 64 on the Amiga and MSX sites, whole multiples of its pixels;
 #   - apple-touch-icon.png, 180 × 180 on washi, as iOS wants it without transparency;
-#   - on the main site, icon-192.png, icon-512.png and icon-maskable-512.png for
+#   - icon-192.png, icon-512.png and icon-maskable-512.png for
 #     site.webmanifest; the maskable one keeps the blossom in the central safe circle.
 #
 # The files are committed; run it by hand when a favicon changes. Requires ImageMagick 7 with
@@ -63,4 +63,10 @@ for pixels in $root/web/amiga $root/web/msx; do
   magick $tmp/pixels-32.png -filter point -resize 160x160 $tmp/pixels-160.png
   on_washi $tmp/pixels-160.png 180 $tmp/pixels-touch.png
   png $tmp/pixels-touch.png $pixels/apple-touch-icon.png
+  for icon in 192:160:icon-192 512:448:icon-512 512:384:icon-maskable-512; do
+    parts=(${(s.:.)icon})
+    magick $tmp/pixels-32.png -filter point -resize $parts[2]x$parts[2] $tmp/pixels-icon.png
+    on_washi $tmp/pixels-icon.png $parts[1] $tmp/pixels-app.png
+    png $tmp/pixels-app.png $pixels/$parts[3].png
+  done
 done

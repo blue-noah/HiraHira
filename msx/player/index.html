@@ -87,7 +87,8 @@ function failed(text) {
   start.hidden = false;
   go.hidden = false;
   go.textContent = 'Reload';
-  go.onclick = () => location.reload();
+  // With the page around it: after a new version, only that page knows the new address.
+  go.onclick = () => top.location.reload();
 }
 
 // The game keeps its scores and its settings in the flash of its cartridge (ADR 0048), and the emulator

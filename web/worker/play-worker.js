@@ -12,7 +12,8 @@
 const BUILD = "";
 /// The pages, which name their build and their files.
 const PAGES = [];
-/// The files, each with its SHA-256: their addresses change with their content.
+/// The files, each with its SHA-256: their addresses change with their content. An HTML file, the page of
+/// an emulator, has none: Cloudflare adds its visits' beacon to it.
 const FILES = [];
 
 const PREFIX = "hirahira-";
@@ -94,9 +95,6 @@ self.addEventListener("fetch", event => {
   // Everything else is the browser's own business, as without a worker: the statistics (ADR 0034),
   // Cloudflare's beacon, the links to the website.
   if (request.method !== "GET" || origin !== self.location.origin) return;
-  if (request.mode === "navigate") {
-    if (PAGES.includes(pathname)) event.respondWith(openPage(request));
-  } else if (FILES.some(([address]) => address === pathname + search) || pathname.startsWith("/v/") || search.startsWith("?v=")) {
-    event.respondWith(openFile(request));
-  }
+  if (request.mode === "navigate" && PAGES.includes(pathname)) event.respondWith(openPage(request));
+  else if (/^\/(v|player-build)\//.test(pathname) || search.startsWith("?v=")) event.respondWith(openFile(request));
 });

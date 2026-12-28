@@ -24,3 +24,9 @@
 # The script of the anonymous statistics (ADR 0034), linked with a fingerprint like the font.
 /stats.js
   Cache-Control: public, max-age=31536000, immutable
+# The player as the play page frames it (ADR 0052), in a folder named after its content: scripts/build-*-site.sh.
+/player-build/*
+  Cache-Control: public, max-age=31536000, immutable
+# The service worker (ADR 0052), written by scripts/offline.py: never from a cache.
+/play-worker.js
+  Cache-Control: no-store

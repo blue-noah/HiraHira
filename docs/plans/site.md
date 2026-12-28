@@ -182,4 +182,5 @@ The MSX2++ version (ADR 0038) is presented at <https://msx.hirahira.keepcalm.fun
   - **Checked at every build** (`web/smoke/msx-player.mjs`): the core's ROM must write the Mac's fingerprint on the screen, and the game's ROM must show its painting and answer to a touch button.
   - **Not checked against it:** the game's timing and its music, which are tested in openMSX.
   - **Statistics** as on the Amiga's page: only how long the page was open, as `msx-web` (ADR 0034).
+  - **Without a network,** and as an app of its own, like the Amiga's: `/play` frames the copy in `/player-build/<fingerprint>/` (ADR 0052).
 - **Not tried on hardware.** The page says so.

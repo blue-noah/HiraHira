@@ -1,0 +1,18 @@
+{
+  "id": "/play",
+  "name": "HiraHira for the MSX2++",
+  "short_name": "HiraHira MSX",
+  "description": "The calm falling-blossom puzzle game on an emulated MSX2++ with the V9968.",
+  "lang": "en",
+  "categories": ["games"],
+  "start_url": "/play",
+  "scope": "/play",
+  "display": "standalone",
+  "background_color": "#f4efe6",
+  "theme_color": "#f4efe6",
+  "icons": [
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

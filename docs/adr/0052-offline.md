@@ -28,6 +28,18 @@ Read on 28 December 2026:
 - **Q in the app leads back to the pond,** and so it does in a browser without a network: the website is not there. The game announces that it is leaving (`hirahira-leave`), and the page may say no.
 - **Without service workers, or if anything fails,** the game plays as before: nothing waits for the worker.
 
+## The Amiga and MSX players
+
+Each is an app of its own, on its own address, with the same worker, the same script and the same switch.
+
+- **The player gets an address that changes with its content.** `/play` used to frame `/player/`, whose files kept their names from a build to the next: a page could meet the emulator of another one, the more so because the zone keeps `.js` files for four hours, and the Amiga's 6 MB were downloaded again at every visit. The build now copies the player to `/player-build/<fingerprint>/`, cached for a year, and the play page frames that; the MSX's ROM is in the same folder. `/player/` stays, with the MSX's licences and source.
+- **The name begins with `/play`** because a worker answers a frame only if the frame's own address is in its scope.
+- **The emulators' pages have no SHA-256 in the list:** Cloudflare adds its beacon to every HTML page. Their address is enough.
+- **The player is kept only after somebody has started it,** ten seconds later. It weighs 6 MB, on either site, and who only looks at the page does not download it twice.
+- **A page left open** changes version only if the emulator has not been started since it opened.
+- **The installed app shows the player alone,** as large as the window, with the controls under it. The Amiga still keeps nothing of a game, and the MSX keeps its scores in the browser as before (ADR 0048): the new address does not touch them.
+- `web/smoke/offline-player.mjs` starts the real emulators, in CI in Chromium and by hand in WebKit: first visit, second, with the player of the page no longer published, and with no network.
+
 ## How a new version arrives
 
 | The player | Gets the new version |
@@ -49,7 +61,7 @@ The one limit is a game left in pause for days in an app never closed: it keeps 
 
 ## What it weighs
 
-Eight files and the page, 1.4 MB: 670 KB of code, 104 KB of JavaScript, 590 KB of paintings, and the rest. Twice that at most, between one version and the next. Most of the first download is already in the browser's cache, because the game has just used it.
+Eight files and the page, 1.4 MB: 670 KB of code, 104 KB of JavaScript, 590 KB of paintings, and the rest. The Amiga's player is 5.8 MB and the MSX's 6.1, disks and ROM included. Twice that at most, between one version and the next. Most of the first download is already in the browser's cache, because the game has just used it.
 
 We do not ask for persistent storage: Firefox would ask the player a question, and Safari exempts the apps by itself. In Safari's tabs, after a week without a visit, the game has to be downloaded again; so do, as before, the settings and the scores.
 

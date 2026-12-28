@@ -123,7 +123,7 @@
         // The canvas created by the game receives the keys at once.
         document.querySelector("canvas")?.focus();
         // After the first painting has had the network to itself.
-        setTimeout(() => keepUp(() => playing), 3000);
+        keepUp(() => playing, new Promise(done => setTimeout(done, 3000)));
       } catch (error) {
         unsupported(error, "The garden could not open", "HiraHira could not load. Check your connection and reload the page.");
       }
