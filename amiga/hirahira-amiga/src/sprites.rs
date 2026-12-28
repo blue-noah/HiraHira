@@ -887,6 +887,10 @@ pub struct Shape<'a> {
 /// By how many pixels the copper can miss the point where it switches bank in the middle of a
 /// row, before or after: measured in Copperline, one pixel either way.
 pub const SWITCH_SLACK: i16 = 1;
+/// By how many pixels more the new bank can show late: Amiberry-Lite 5.8.10, which the THEA1200 is
+/// said to run, applies it 3 or 4 hires pixels after Copperline and the recent WinUAE do, by their
+/// sources (issue #235). The point keeps this distance from the right flower where the gap has room.
+pub const SWITCH_LATE: i16 = 4;
 /// The grid of the copper's points: a wait every 2 colour clocks, 8 hires pixels.
 pub const GRID: i16 = 8;
 
@@ -901,11 +905,17 @@ pub const fn clock_of(x: i16) -> i16 {
 }
 
 /// The grid point at which the copper can go from the bank of a flower that ends at pixel `left`
-/// to that of a flower that starts at pixel `right`, halfway through the gap between them: at least
-/// [`SWITCH_SLACK`] pixels away from both even if the copper is off by one pixel.
+/// to that of a flower that starts at pixel `right`: at least [`SWITCH_SLACK`] pixels away from both
+/// even if the copper is off by one pixel, and [`SWITCH_LATE`] more from the right one if the gap has
+/// such a point; halfway through what is left.
 #[must_use]
 pub fn switch_point(left: i16, right: i16) -> Option<i16> {
     let (low, high) = (left + 1 + SWITCH_SLACK, right - SWITCH_SLACK);
+    halfway(low, high - SWITCH_LATE).or_else(|| halfway(low, high))
+}
+
+/// The point of the grid between `low` and `high`, included, that is nearest to the middle.
+fn halfway(low: i16, high: i16) -> Option<i16> {
     let middle = (low + high).div_euclid(2);
     let below = middle.div_euclid(GRID) * GRID;
     [below, below + GRID]
@@ -1203,8 +1213,13 @@ mod tests {
     }
 
     #[test]
-    fn the_point_is_on_the_grid_in_the_middle_of_the_gap_and_one_pixel_away() {
-        assert_eq!(switch_point(100, 120), Some(112));
+    fn the_point_is_on_the_grid_in_the_gap_and_far_from_the_right_flower_if_it_can() {
+        assert_eq!(switch_point(100, 120), Some(104));
+        assert_eq!(switch_point(100, 130), Some(112));
+        // Point 112 is as near the middle, but a bank 4 pixels late would show on the right flower.
+        assert_eq!(switch_point(100, 116), Some(104));
+        // With no room for a late bank, the point there is.
+        assert_eq!(switch_point(106, 115), Some(112));
         assert_eq!(switch_point(100, 105), Some(104));
         assert_eq!(switch_point(100, 103), None);
         // Point 104 would be one pixel from the left flower: if the copper is one pixel early the
@@ -1730,6 +1745,75 @@ mod sweep {
                     .collect()
             })
             .collect()
+    }
+
+    /// The row extents of the sway frames of every flower of season `number`, from the second disk.
+    fn swaying(number: usize) -> Vec<Vec<[[u8; 2]; SIDE]>> {
+        use crate::formats::{Entry, Extras, Sway};
+        let file = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/build/amiga/extras.hhx"));
+        let file = file.unwrap();
+        let head = Extras::parse(&file).unwrap();
+        let entry = (0..usize::from(head.entries))
+            .filter_map(|index| head.entry(&file, index))
+            .find(|entry| entry.kind == Entry::SWAY && usize::from(entry.season) == number)
+            .unwrap();
+        let from = usize::try_from(entry.offset).unwrap();
+        let sway = Sway::parse(&file[from..from + usize::try_from(entry.length).unwrap()]).unwrap();
+        let planes = SIDE * 4 * usize::from(sway.words) * 2;
+        let rows = |flower, angle| {
+            let mut bytes = vec![0; planes + 2 * SIDE];
+            crate::unpack::unpack(sway.packed(flower, angle).unwrap(), &mut bytes).unwrap();
+            core::array::from_fn(|row| [bytes[planes + 2 * row], bytes[planes + 2 * row + 1]])
+        };
+        (0..usize::from(sway.flowers))
+            .map(|flower| (0..sway.count()).map(|angle| rows(flower, angle)).collect())
+            .collect()
+    }
+
+    /// Issue #235: on the THEA1200 the new bank shows up to 4 pixels late.
+    #[test]
+    fn a_bank_that_shows_late_does_not_touch_the_right_flower_of_a_pair_that_slides() {
+        use crate::motion::{PIXEL, roomy};
+        let column = i32::from(crate::look::FIELD.x + crate::look::FLOWER_INSET);
+        // Where a sliding pair stops along a cell, in half pixels.
+        let places: std::collections::BTreeSet<i32> =
+            (0..96).map(|half| roomy(column * PIXEL + half * PIXEL / 2) / (PIXEL / 2)).collect();
+        for (number, season) in SEASONS.iter().enumerate() {
+            let open: Vec<_> = extents(season).iter().map(|frames| vec![frames[0]]).collect();
+            for flowers in [open, swaying(number)] {
+                // The furthest pixels of each flower in each row, over its frames: the worst gap.
+                let widest: Vec<[[u8; 2]; SIDE]> = flowers
+                    .iter()
+                    .map(|frames| {
+                        core::array::from_fn(|row| {
+                            let drawn =
+                                frames.iter().map(|frame| frame[row]).filter(|[first, last]| first <= last);
+                            drawn.fold([0xFF, 0], |far, row| [far[0].min(row[0]), far[1].max(row[1])])
+                        })
+                    })
+                    .collect();
+                for (a, left) in widest.iter().enumerate() {
+                    for (b, right) in widest.iter().enumerate().filter(|(b, _)| *b != a) {
+                        for &place in &places {
+                            let (x, half) =
+                                (i16::try_from(place / 2).unwrap(), i16::try_from(place % 2).unwrap());
+                            for (row, (one, two)) in left.iter().zip(right).enumerate() {
+                                if one[0] > one[1] || two[0] > two[1] {
+                                    continue;
+                                }
+                                let end = x + half + i16::from(one[1]);
+                                let start = x + crate::look::CELL_WIDTH + i16::from(two[0]);
+                                let point = switch_point(end, start).unwrap();
+                                assert!(
+                                    point + SWITCH_SLACK + SWITCH_LATE <= start && point > end + SWITCH_SLACK,
+                                    "{season}, {a} and {b}, row {row}, {place} halves: {end} {point} {start}"
+                                );
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 
     /// The rows without a point of pair `kinds` in frame `frame`, with the satellite at angle
