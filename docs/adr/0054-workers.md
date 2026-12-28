@@ -15,7 +15,7 @@ Read in Cloudflare's documentation on 28 December 2026, and tried with Wrangler 
 - The type of `.adf`, `.rom` and `.data` files, and of `SHA256SUMS`, is not known.
 - With `not_found_handling = "404-page"` the 404 takes the headers of the path that was asked for: a missing file of `/v/` is "not found, keep it for a year". While a new version spreads over Cloudflare's network a browser can ask for a file that its location does not have yet, and the game would stay broken there.
 - Pages adds the Web Analytics script to every page; Workers do not.
-- Wrangler takes over a domain that already has a DNS record when it runs without a terminal, as in the CI.
+- A Worker takes a domain in two ways. A **custom domain** makes its own DNS record, and refuses a name that has one: Wrangler asks to replace it when it runs without a terminal, as in the CI, but with our token, which cannot edit the DNS, Cloudflare answered with error 100117 and the site stayed on Pages. A **route** puts the Worker in front of the record that is there, with the Workers Routes permission alone.
 - A Worker runs before the zone's cache, so the zone's Cache Rule for `/v/` and `/player-build/` no longer has anything to do: the files are cached by Workers.
 
 ## Decision
@@ -29,8 +29,9 @@ Read in Cloudflare's documentation on 28 December 2026, and tried with Wrangler 
 - **In two steps.** First the Workers are published next to the Pages projects, on their `workers.dev` addresses, which search engines are told to skip. When they have been checked there, the domains move one at a time, the MSX site first and the main one last. The Pages projects stay for a while, as the way back.
 - **The Web Analytics script goes into the pages when the domains move,** not before: until then Pages adds its own, and visits would count twice.
 - **The CI's token needs two more permissions:** Account › Workers Scripts › Edit, and Zone › Workers Routes › Edit on `keepcalm.fun` for the domains.
+- **The domains move with a route,** `<domain>/*`: the DNS does not change, so there is no moment without a site, and removing the route goes back to Pages. The DNS record still leads to the Pages project, which no longer answers. Before a Pages project is deleted, its domain has to become a custom domain of the Worker: its record is deleted by hand, then the Worker is published.
 
-The MSX site's domain moved first, on 28 December 2026.
+The MSX site's domain moves first, on 28 December 2026.
 
 ## Consequences
 
