@@ -12,6 +12,7 @@ The home page and the page of every flower are also in Markdown, linked here.
 ## The game
 
 - [HiraHira]({{ home }}index.md): what it is, how to play, controls, scoring, tips, seasons, questions
+- [HiraHira as an app]({{ home }}app.md): how to install it on a phone or a computer, what a progressive web app is, and how it plays without a network
 - [Statistics]({{ home }}statistics.md): what the game records, field by field, and what it never does
 - [Play]({{ home }}play): the game itself, for a browser with WebGPU
 - [HiraHira for the Amiga 1200](https://amiga.hirahira.keepcalm.fun/): two floppy disks, and a player in the browser
@@ -62,6 +63,9 @@ The home page and the page of every flower are also in Markdown, linked here.
     <loc>{{ home }}</loc>
 {% for season in game.seasons %}    <image:image><image:loc>{{ home }}img/{{ season.slug }}.webp</image:loc></image:image>
 {% endfor %}  </url>
+  <url>
+    <loc>{{ home }}app</loc>
+  </url>
   <url>
     <loc>{{ home }}statistics</loc>
   </url>

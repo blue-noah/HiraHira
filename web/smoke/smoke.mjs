@@ -209,7 +209,7 @@ try {
   const SIZES = [[320, 568], [360, 640], [390, 844], [768, 1024], [844, 390], [1024, 768], [1280, 560], [1440, 900], [1920, 1080], [2560, 1440], [5120, 2880]];
   for (const group of [0, 1, 2]) await Promise.all(SIZES.filter((_, index) => index % 3 === group).map(([width, height]) => part({ title: `the texts at ${width}×${height}`, options: { viewport: { width, height } } }, async (context) => {
     const page = await context.newPage();
-    for (const path of ['/', '/flowers/shumeigiku', '/statistics', '/status', '/nowhere']) {
+    for (const path of ['/', '/flowers/shumeigiku', '/app', '/statistics', '/status', '/nowhere']) {
       await page.goto(`${origin}${path}`, { waitUntil: 'domcontentloaded' });
       await page.evaluate(() => document.fonts.ready);
       const found = await page.evaluate(untidy);
@@ -445,7 +445,7 @@ try {
     return found;
   };
   for (const colorScheme of ['light', 'dark']) await part({ title: `contrast and the flowers, ${colorScheme}`, options: { ...phone, colorScheme } }, async (context) => {
-    for (const path of ['/', '/statistics', '/status', '/flowers/sakura', '/flowers/hasu', '/flowers/kiku', '/flowers/ryu-no-tama']) {
+    for (const path of ['/', '/app', '/statistics', '/status', '/flowers/sakura', '/flowers/hasu', '/flowers/kiku', '/flowers/ryu-no-tama']) {
       const { page, errors, response } = await open(context, path);
       check(`${path} answers 200`, response.status() === 200, String(response.status()));
       const found = await page.evaluate(faint);
@@ -468,6 +468,40 @@ try {
       check(`${path} has no console or script errors (C3)`, errors.length === 0, errors.join(' | '));
       await page.close();
     }
+  });
+
+  // The guide to the app: the steps for the visitor's device first, and the browser's own question.
+  const agents = {
+    apple: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Mobile/15E148 Safari/604.1',
+    android: 'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Mobile Safari/537.36',
+    mac: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15',
+    computer: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36',
+  };
+  await Promise.all(Object.entries(agents).map(([device, userAgent]) => part({ title: `/app on ${device}`, options: { userAgent } }, async (context) => {
+    const { page } = await open(context, '/app');
+    const order = await page.locator('[data-device]').evaluateAll((all) => all.map((one) => one.dataset.device));
+    check(`/app begins with the steps for ${device}`, order[0] === device && order.length === 4, order.join(' '));
+  })));
+  await part({ title: 'the install button', options: phone }, async (context) => {
+    await context.addInitScript(() => Object.defineProperty(Navigator.prototype, 'gpu', { value: {}, configurable: true }));
+    const { page } = await open(context, '/app');
+    const seen = () => page.locator('#install').isVisible();
+    const below = () => page.locator('#install-steps').evaluate((section) => section.getBoundingClientRect().top);
+    const offer = () => page.evaluate(() => {
+      const event = new Event('beforeinstallprompt', { cancelable: true });
+      event.prompt = () => { window.asked = (window.asked ?? 0) + 1; };
+      window.dispatchEvent(event);
+      return event.defaultPrevented;
+    });
+    const at = await below();
+    check('/app has no install button before the browser allows it', !(await seen()));
+    check('/app asks in the browser\'s place', await offer());
+    check('/app shows the button without moving anything (P3)', (await seen()) && (await below()) === at);
+    await page.locator('#install').click();
+    check('/app opens the browser\'s question, once', (await page.evaluate(() => window.asked)) === 1 && !(await seen()));
+    await offer();
+    await page.evaluate(() => window.dispatchEvent(new Event('appinstalled')));
+    check('/app has no button once the app is installed', !(await seen()));
   });
 
   // M1: with reduced motion nothing animates, not even while scrolling.

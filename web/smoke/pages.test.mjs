@@ -108,6 +108,15 @@ test("the statistics have their page, in Markdown too, and the old anchor leads 
   assert.match(home, /id="statistics">(?:(?!<\/div>)[\s\S])*href="\/statistics"/);
 });
 
+test("the guide to the app is in the site map, in llms.txt and in Markdown, and the home page leads to it", async () => {
+  const [page, markdown, sitemap, llms] = await Promise.all(["app.html", "app.md", "sitemap.xml", "llms.txt"].map(name => read(`web/site/${name}`)));
+  for (const device of ["iPhone and iPad", "Android", "Computer, in Chrome or Edge", "Mac, in Safari"]) assert.ok(page.includes(`<h3>${device}</h3>`) && markdown.includes(device), device);
+  assert.ok(sitemap.includes("<loc>https://hirahira.keepcalm.fun/app</loc>") && llms.includes("/app.md"));
+  assert.ok(count(home, 'href="/app"') >= 3);
+  // The wait before the kept copy opens, in the worker and in the words.
+  assert.ok(page.includes("more than five seconds") && /\b5000\b/.test(await read("web/worker/play-worker.js")));
+});
+
 test("the numbers of the plates are those of the code and of the decisions", async () => {
   const plate = id => home.split(`id="${id}" aria-labelledby`)[1].split("</section>")[0];
   // The petal's triangles, drawn one by one.
@@ -148,7 +157,7 @@ test("the numbers of the plates are those of the code and of the decisions", asy
 test("every flower has its page, in the site map, in llms.txt and in Markdown, with its story", async () => {
   const address = "https://hirahira.keepcalm.fun/";
   const [map, llms] = [await read("web/site/sitemap.xml"), await read("web/site/llms.txt")];
-  assert.equal(count(map, "<loc>"), flowers.length + 2);
+  assert.equal(count(map, "<loc>"), flowers.length + 3);
   for (const { slug } of flowers) {
     const page = flowerPages[slug];
     const story = matches(card(slug), /<\/p>\s*<p>(.*?)<\/p>/g)[0];
