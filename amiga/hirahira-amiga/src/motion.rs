@@ -15,6 +15,7 @@
 use hirahira_core::{Board, Game, Orientation, Pair, PairKinds, Phase, Position, VISIBLE_ROWS};
 
 use crate::look::{CELL_HEIGHT, CELL_WIDTH, FIELD, FLOWER_INSET};
+use crate::sprites::GRID;
 
 /// A pixel, in fixed point.
 pub const PIXEL: i32 = 256;
@@ -188,6 +189,10 @@ impl Follow {
         let x = target.x + self.shift.value;
         let y = target.y + self.drop;
         let turn = target.angle * ANGLE + self.turn.value;
+        // Two different flowers side by side: the copper changes bank between them.
+        let kinds = pair.kinds();
+        let level = sine(turn / ANGLE).abs() < LEVEL;
+        let x = if level && kinds.pivot != kinds.satellite { roomy(x) } else { x };
         // The satellite turns on an ellipse: one cell away, 48 pixels horizontally and 40
         // vertically.
         let reach = (i32::from(CELL_WIDTH) * PIXEL, i32::from(CELL_HEIGHT) * PIXEL);
@@ -195,13 +200,7 @@ impl Follow {
         let around = (x + reach.0 * cosine(turn) / 16_384, y - reach.1 * sine(turn) / 16_384);
         let (pivot, pivot_half) = pixels(x, y);
         let (satellite, satellite_half) = pixels(around.0, around.1);
-        Some(PairPlace {
-            kinds: pair.kinds(),
-            pivot,
-            satellite,
-            halves: (pivot_half, satellite_half),
-            sway: (0, 0),
-        })
+        Some(PairPlace { kinds, pivot, satellite, halves: (pivot_half, satellite_half), sway: (0, 0) })
     }
 
     /// How fast the drawing catches up with a shift, in 1/256 of a pixel per second, rightwards
@@ -209,6 +208,30 @@ impl Follow {
     #[must_use]
     pub const fn velocity(&self) -> i32 {
         self.shift.velocity
+    }
+}
+
+/// The sine, times 16 384, under which the pair counts as level: the satellite less than 4 rows up or
+/// down.
+const LEVEL: i32 = 1638;
+/// How far past a point of the copper's grid the pair can be, from its place in a column, and still
+/// leave room between its two flowers for a bank that shows late: measured on the frames of the four
+/// seasons, sway included ([`crate::sprites::SWITCH_LATE`]).
+const ROOM: i32 = 3 * PIXEL;
+
+/// The place nearest to `x`, in 1/256 of a pixel, where two flowers side by side leave the copper a
+/// point with room: at most 2.5 pixels away, while the pair slides. At rest in a column the pair does
+/// not move.
+#[must_use]
+pub fn roomy(x: i32) -> i32 {
+    let grid = i32::from(GRID) * PIXEL;
+    let past = (x - i32::from(FIELD.x + FLOWER_INSET) * PIXEL).rem_euclid(grid);
+    if past <= ROOM {
+        x
+    } else if past - ROOM <= grid - past {
+        x - past + ROOM
+    } else {
+        x - past + grid
     }
 }
 
@@ -356,6 +379,22 @@ mod tests {
         }
         assert!(angles.iter().any(|(x, y)| *x > 5 && *y < -5), "it passes through the diagonal: {angles:?}");
         assert_eq!(*angles.last().unwrap(), (CELL_WIDTH, 0), "it ends on the right");
+    }
+
+    #[test]
+    fn a_level_pair_of_two_kinds_moves_little_to_leave_room_for_the_switch() {
+        let column = i32::from(FIELD.x + FLOWER_INSET) * PIXEL;
+        for step in -200..200 {
+            let x = column + step * PIXEL / 4;
+            let (near, next) = (roomy(x), roomy(x + PIXEL / 4));
+            assert!((near - x).abs() <= 5 * PIXEL / 2, "{x} {near}");
+            assert!(near <= next, "never backwards: {x}");
+            assert_eq!(roomy(near), near);
+        }
+        for column_at in 0..6 {
+            let at = column + column_at * i32::from(CELL_WIDTH) * PIXEL;
+            assert_eq!(roomy(at), at, "a pair at rest stays in its column");
+        }
     }
 
     #[test]
