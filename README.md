@@ -20,7 +20,7 @@ The design is in the design document; the architectural decisions in [`docs/adr`
 | `web/site` | the website: the generated pages, fonts and images (plan `docs/plans/site.md`) |
 | `web/smoke` | the website's smoke test in Chromium, with Playwright |
 | `web/worker` | the service worker that keeps the game for when there is no network, and the one that removes it (ADR 0052) |
-| `web/cloudflare` | the three sites on Cloudflare (ADR 0054): the configuration and the code of the Workers, the endpoint of the anonymous statistics (ADR 0034), and the Pages project they come from |
+| `web/cloudflare` | the three sites on Cloudflare (ADR 0054): the configuration and the code of the Workers, and the endpoint of the anonymous statistics (ADR 0034) |
 | `web/stats` | the tests of the statistics' page script and endpoint, with Node's own test runner |
 | `assets/art` | source backgrounds and concept sheet, with the brief to regenerate them |
 | `assets/build` | backgrounds ready for the game: WebP for macOS, and smaller ones for the browser in `web/` |
@@ -94,7 +94,7 @@ The website in `web/site` is plain HTML and CSS, with a few lines of script, and
 - **Light.** Before the pictures of the game, the home page loads in 100 KB, 62 of them for five self-hosted fonts cut to the characters the pages use; images in AVIF, WebP and SVG, sized for phones and screens; files whose address carries their fingerprint are cached for a year. Without WebGPU, `/play` downloads none of the game's code.
 - **Easy to read for machines.** Every flower has its page; the texts are also in Markdown, listed in `/llms.txt`; the pages carry schema.org data and `sitemap.xml` comes from the same data.
 - **Honest answers.** `/status` checks live what the game needs from the browser and says what to do when something is missing; an unknown address answers 404 with its own page, instead of the landing page with 200; printing the home page gives the atlas on A4.
-- **Tested in a browser.** `web/smoke/smoke.mjs` serves the site the way Cloudflare Pages does and checks every page in Chromium, in CI.
+- **Tested in a browser.** `web/smoke/smoke.mjs` serves the site the way Cloudflare does and checks every page in Chromium, in CI.
 
 ## Amiga
 
@@ -234,7 +234,7 @@ Q during the initials asks before quitting, as everywhere; yes keeps the season 
 
 ## Statistics
 
-The game counts, anonymously, how long games last and what plays them (ADR 0034). At the end of a game, or when the page is hidden, the browser page sends one small event to `/api/stats`, a Pages Function of the `hirahira` project that writes it to Workers Analytics Engine: minutes played, seasons reached, a band of the score and of the median frame rate, the GPU's vendor and architecture, a band of the screen size, browser and system families with their major version, the game's version. When it opens, the page also says whether the browser has WebGPU, with the same families, the size of the screen and the browser's language (ADR 0043). No cookie, no identifier, no IP address, no User-Agent. With Do Not Track or Global Privacy Control nothing is sent. The macOS app sends the same event only when Statistics is turned on in its menu, off by default; the Amiga site sends only how long its play page was open. The site's Statistics section says the same to the players. Visits are counted by Cloudflare Web Analytics, without cookies.
+The game counts, anonymously, how long games last and what plays them (ADR 0034). At the end of a game, or when the page is hidden, the browser page sends one small event to `/api/stats`, an endpoint of the `hirahira` Worker that writes it to Workers Analytics Engine: minutes played, seasons reached, a band of the score and of the median frame rate, the GPU's vendor and architecture, a band of the screen size, browser and system families with their major version, the game's version. When it opens, the page also says whether the browser has WebGPU, with the same families, the size of the screen and the browser's language (ADR 0043). No cookie, no identifier, no IP address, no User-Agent. With Do Not Track or Global Privacy Control nothing is sent. The macOS app sends the same event only when Statistics is turned on in its menu, off by default; the Amiga site sends only how long its play page was open. The site's Statistics section says the same to the players. Visits are counted by Cloudflare Web Analytics, without cookies.
 
 `scripts/stats-query.sh` reads the events with the Analytics Engine SQL API: games per day, minutes, GPUs, platforms, or any SQL. It needs `CLOUDFLARE_API_TOKEN`, with Account Analytics Read only, and `CLOUDFLARE_ACCOUNT_ID` in the environment.
 
