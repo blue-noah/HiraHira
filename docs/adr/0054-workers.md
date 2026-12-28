@@ -30,6 +30,8 @@ Read in Cloudflare's documentation on 28 December 2026, and tried with Wrangler 
 - **The Web Analytics script goes into the pages when the domains move,** not before: until then Pages adds its own, and visits would count twice.
 - **The CI's token needs two more permissions:** Account › Workers Scripts › Edit, and Zone › Workers Routes › Edit on `keepcalm.fun` for the domains.
 
+The MSX site's domain moved first, on 28 December 2026.
+
 ## Consequences
 
 - `web/cloudflare/worker.test.mjs` tries the code with a mock of the files, and checks that the configurations and the headers keep what it counts on.

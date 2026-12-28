@@ -4,9 +4,9 @@
 name = "hirahira-msx"
 main = "files.js"
 compatibility_date = "2026-06-01"
-# Until the domain moves here from the Pages project, the Worker answers on workers.dev only, where
-# web/msx/_headers keeps search engines out.
-workers_dev = true
+# The domain and nothing else. The deploy makes its DNS record and its certificate.
+routes = [{ pattern = "msx.hirahira.keepcalm.fun", custom_domain = true }]
+workers_dev = false
 preview_urls = false
 
 [assets]

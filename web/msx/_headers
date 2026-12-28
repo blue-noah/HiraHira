@@ -1,4 +1,4 @@
-# Cloudflare Pages headers of the MSX site (ADR 0015, plan docs/plans/site.md, section 6).
+# The headers of the MSX site on Cloudflare (ADR 0054, plan docs/plans/site.md, section 6).
 # What Cloudflare Pages adds by itself and a Worker does not (ADR 0054).
 /*
   X-Content-Type-Options: nosniff
