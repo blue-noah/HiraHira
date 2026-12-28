@@ -98,7 +98,7 @@ jobs:
             # The pages are written from the game's data, the keys included, and their plates from the
             # renderer, the Amiga's painting and the numbers in the decisions; the statistics' script
             # and endpoint share the game's lists (ADR 0034).
-            echo "site=$(has '^site/|^scripts/site(\.sh|-markdown\.py|-plates\.py)$|^crates/hirahira_assets/|^crates/hirahira_render/src/(tessellate\.rs|petal\.wgsl)$|^assets/build/amiga/garden-spring\.hhp$|^docs/adr/|^web/site/|^web/amiga/|^web/msx/|^web/smoke/|^web/lighthouse/|^web/stats/|^web/cloudflare/|^web/_headers$|^web/_redirects$|^crates/hirahira_(controls|core|game|garden)/|^Makefile$|^\.github/actions/zola/')"
+            echo "site=$(has '^site/|^scripts/(site(\.sh|-markdown\.py|-plates\.py)|amiga(-plates|_files)\.py)$|^crates/hirahira_assets/|^crates/hirahira_render/src/(tessellate\.rs|petal\.wgsl)$|^assets/build/amiga/|^amiga/hirahira-amiga/src/(sprites|copper|pond)\.rs$|^docs/adr/|^web/site/|^web/amiga/|^web/msx/|^web/smoke/|^web/lighthouse/|^web/stats/|^web/cloudflare/|^web/_headers$|^web/_redirects$|^crates/hirahira_(controls|core|game|garden)/|^Makefile$|^\.github/actions/zola/')"
             # The MSX ROM has the core and what the converter makes of the paintings and of the
             # Amiga's blossoms; its check plays the reference game of the Amiga's crate.
             echo "msx=$(has '^msx/|^crates/hirahira_(assets|controls|core)/|^amiga/rust-core/|^assets/art/backgrounds/|^assets/build/amiga/cells/')"

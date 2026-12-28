@@ -8,6 +8,11 @@ captured = "Copperline"
 width = 686
 height = 511
 small = 480
+plates = [
+  { id = "pair", numeral = "I", title = "Two flowers on one line" },
+  { id = "pond", numeral = "II", title = "A pond in layers" },
+  { id = "disks", numeral = "III", title = "Two disks, block by block" },
+]
 browser = "Play it here, in the browser"
 made = 'Made with Rust for the 68020 · Played here in <a href="https://github.com/CopperlineHQ/Copperline">Copperline</a>'
 other = { name = "MSX2++", address = "https://msx.hirahira.keepcalm.fun/" }
@@ -20,6 +25,7 @@ captured = "openMSX"
 width = 512
 height = 424
 small = 0
+plates = []
 browser = "The other versions"
 made = 'Made with Rust for the Z80 · Played here in <a href="https://github.com/fuujii256/WebBlueMSX-Plus">webBlueMSX+</a>'
 other = { name = "Amiga 1200", address = "https://amiga.hirahira.keepcalm.fun/" }

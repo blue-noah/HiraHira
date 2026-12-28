@@ -64,6 +64,11 @@ build() {
   \cp -f $work/game/game.json $site/data/game.json
   python3 $root/scripts/site-plates.py $site/data/game.json $root > $work/plates.json
   \cp -f $work/plates.json $site/data/plates.json
+  # The maps of the Amiga's floppies are of the disks given, if they are (ADR 0053).
+  local disks=
+  [[ -n ${1:-} && -e $1/hirahira.adf ]] && disks=$1
+  python3 $root/scripts/amiga-plates.py $site/data/game.json $root $disks > $work/amiga-plates.json
+  \cp -f $work/amiga-plates.json $site/data/amiga-plates.json
   fingerprints > $site/data/fingerprints.json
   zola --root $site build --output-dir $pages --force > $work/log || { cat $work/log >&2; return 1 }
   stats=$(fingerprint < $pages/stats/index.html)

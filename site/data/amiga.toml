@@ -64,3 +64,22 @@ file = "hirahira-extra.adf"
 volume = "HiraHiraExtra"
 title = "Disk 2, the extras"
 about = "Optional. Extra animation frames: the falling pair sways and leans as it drifts down, as on the desktop. The game finds it in any drive, <code>DF1:</code> for example, without asking for it; without it, the pair falls straight."
+
+# What each colour of the maps of the disks is (scripts/amiga-plates.py): disk 1, then disk 2.
+[[maps]]
+legend = [
+  { kind = "paintings", words = "The paintings of the four seasons" },
+  { kind = "flowers", words = "The flowers, at rest and falling, and the plants" },
+  { kind = "program", words = "The program, in two parts" },
+  { kind = "pond", words = "The pond" },
+  { kind = "small", words = "The sounds, the words of the service ema, the pictures between seasons" },
+  { kind = "system", words = "What AmigaDOS keeps: boot block, root, lists of blocks" },
+  { kind = "free", words = "Free" },
+]
+
+[[maps]]
+legend = [
+  { kind = "flowers", words = "The falling pair, swaying and leaning" },
+  { kind = "system", words = "What AmigaDOS keeps" },
+  { kind = "free", words = "Free" },
+]

@@ -1,7 +1,8 @@
 // Checks of the committed pages that need no browser (docs/plans/site.md): the site's own words
 // against the game's data, and what every page must have. Usage: node --test web/smoke/pages.test.mjs
 import assert from "node:assert/strict";
-import { readdir, readFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { readdir, readFile, stat } from "node:fs/promises";
 import { test } from "node:test";
 
 import { load } from "../stats/load.mjs";
@@ -152,6 +153,72 @@ test("the numbers of the plates are those of the code and of the decisions", asy
   // The Z80's ticks.
   for (const time of ["19.7 ms", "16.7 ms", "3.6 ms", "94 ms", "1.2 s"]) assert.ok(msx.includes(time), time);
   for (const time of ["19.7 ms", "16.7 ms", "3.6 ms", "94 milliseconds", "1.2 seconds"]) assert.ok(plate("z80").includes(time), time);
+});
+
+test("the Amiga's falling pair is that of the game", async () => {
+  const plate = amiga.split('id="pair" aria-labelledby')[1].split("</section>")[0];
+  const [sprites, copper, chipset] = await Promise.all(["sprites", "copper", "../../../docs/adr/0024-amiga"].map((name, at) => read(`amiga/hirahira-amiga/src/${name}.${at < 2 ? "rs" : "md"}`)));
+  assert.ok(sprites.includes("pub const WIDTH: i16 = 64;") && plate.includes("64 pixels wide"));
+  assert.ok(sprites.includes("pub const SLOTS: usize = 15;") && plate.includes("a bank of fifteen colours"));
+  assert.ok(sprites.includes("pub const GRID: i16 = 8;") && plate.includes("every 8th pixel"));
+  assert.ok(sprites.includes("pub const SWITCH_SLACK: i16 = 1;") && plate.includes("one pixel off"));
+  assert.ok(chipset.includes("2 and 3, 4 and 5, attached") && plate.includes("four sprites, attached two by two"));
+  // Each flower's bank: as many colours as the sheet has, at the registers the copper loads.
+  const first = Number(/FLOWER_FIRST: usize = (\d+)/.exec(copper)[1]);
+  const spring = game.seasons[0].flowers.map(flower => flower.slug);
+  const sheet = await readFile(new URL("../../assets/build/amiga/sprites-spring.hhb", import.meta.url));
+  const banks = plate.split('<div class="bank"').slice(1);
+  assert.equal(banks.length, 2);
+  for (const [at, [slug, name]] of [["sakura", "Cherry"], ["fuji", "Wisteria"]].entries()) {
+    const flower = spring.indexOf(slug);
+    const colours = Array.from({ length: 15 }, (_, slot) => `#${sheet.toString("hex", 14 + 45 * flower + 3 * slot, 17 + 45 * flower + 3 * slot)}`);
+    assert.deepEqual(matches(banks[at], /<i style="background: (#[0-9a-f]{6})"/g), colours);
+    const start = first + 16 * flower;
+    assert.ok(banks[at].includes(`${name}: colours ${start + 1} to ${start + 15}`), name);
+  }
+  // The two tints meet on the copper's grid, well inside the gap the page tells.
+  const gap = Number(/is (\d+) pixels at its narrowest/.exec(plate)[1]);
+  const points = matches(plate.split('class="right" d="')[1].split('"')[0], /M(\d+) /g).map(Number).filter(point => point > 0);
+  const corner = 128 + 2 * 48 + 4;
+  assert.ok(gap > 2 && points.length > 30 && points.every(point => (point + corner) % 8 === 0), String(points));
+});
+
+test("the Amiga's pond is drawn from the game's file, and tells its numbers", async () => {
+  const plate = amiga.split('id="pond" aria-labelledby')[1].split("</section>")[0];
+  const pond = JSON.parse(await read("site/data/pond.json"));
+  for (const [file, sum] of Object.entries(pond.from)) {
+    const now = createHash("sha256").update(await readFile(new URL(`../../${file}`, import.meta.url))).digest("hex");
+    assert.equal(now, sum, `${file} has changed: run scripts/site-pond.py`);
+  }
+  const code = await read("amiga/hirahira-amiga/src/pond.rs");
+  assert.ok(/KOI: usize = 3;/.test(code) && plate.includes("three koi"));
+  assert.ok(/KOI_WIDTH: \w+ = 128;/.test(code) && plate.includes("a koi 128 pixels wide"));
+  assert.ok(plate.includes(`${pond.colours.water} colours`) && plate.includes(`from ${pond.share[0]}% of its light to ${pond.share[1]}%`));
+  // The same three files, whole and one by one.
+  for (const layer of ["water", "koi", "front"]) assert.equal(count(plate, `src="/img/pond-${layer}.webp`), 2, layer);
+});
+
+test("the maps of the Amiga's disks have every block, and the assets of today", async () => {
+  const plate = amiga.split('id="disks" aria-labelledby')[1].split("</section>")[0];
+  const disks = JSON.parse(await read("site/data/amiga-disks.json"));
+  const maps = plate.split('<figure class="map">').slice(1);
+  assert.equal(maps.length, disks.length);
+  for (const [at, disk] of disks.entries()) {
+    for (const [file, size] of Object.entries(disk.assets)) {
+      const now = (await stat(new URL(`../../assets/build/amiga/${file}`, import.meta.url))).size;
+      assert.equal(now, size, `${file} has changed: run scripts/amiga-plates.py --disks (README.md)`);
+    }
+    // The list under the map accounts for the whole floppy, and the drawing agrees with it.
+    const told = Object.fromEntries([...maps[at].matchAll(/<div class="(\w+)"><dt>[^<]+<\/dt><dd>([\d,]+) blocks/g)].map(([, kind, blocks]) => [kind, Number(blocks.replace(",", ""))]));
+    assert.equal(Object.values(told).reduce((sum, blocks) => sum + blocks, 0), 1760);
+    const kinds = {};
+    for (const [kind, blocks] of disk.runs) kinds[kind] = (kinds[kind] ?? 0) + blocks;
+    assert.deepEqual(told, Object.fromEntries(Object.keys(told).map(kind => [kind, kinds[kind]])));
+    for (const [, kind, path] of maps[at].matchAll(/<path class="(\w+)" d="(.*?)"/g)) {
+      assert.equal(matches(path, /h1v(\d+)h-1z/g).reduce((sum, blocks) => sum + Number(blocks), 0), told[kind], kind);
+    }
+  }
+  assert.ok(disks[0].runs.filter(([kind]) => kind === "paintings").reduce((sum, [, blocks]) => sum + blocks, 0) > 880 && plate.includes("more than half of the disk"));
 });
 
 test("every flower has its page, in the site map, in llms.txt and in Markdown, with its story", async () => {
