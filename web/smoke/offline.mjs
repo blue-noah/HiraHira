@@ -102,7 +102,9 @@ async function visitor(browser, options = {}, prepare = () => {}) {
 }
 const title = (page) => () => page.title();
 const kept = (page) => () => page.evaluate(() => caches.keys());
-const registered = (page) => () => page.evaluate(async () => (await navigator.serviceWorker.getRegistrations()).map((one) => one.active?.state ?? 'none'));
+// The state of the active worker is not asked: a page in WebKit may go on reading "activating" of a worker
+// that already answers. That it answers is checked with the network down.
+const registered = (page) => () => page.evaluate(async () => (await navigator.serviceWorker.getRegistrations()).map((one) => (one.active ? 'active' : 'none')));
 
 async function scenarios(browser, engine) {
   [live, network, workerFrom] = [a, 'up', null];
@@ -112,7 +114,7 @@ async function scenarios(browser, engine) {
   // The first visit.
   const first = await open();
   await waits('the first visit starts the game', title(first), 'started a');
-  await waits('the first visit keeps the build', registered(first), ['activated']);
+  await waits('the first visit keeps the build', registered(first), ['active']);
   check('one build is kept', JSON.stringify(await kept(first)()) === JSON.stringify([A]), await kept(first)());
   const addresses = await first.evaluate(async (name) => (await (await caches.open(name)).keys()).map((one) => new URL(one.url).pathname), A);
   check('the page, the code, the paintings, the font and the script are kept, and nothing else', addresses.length === 5 + paintings.length && addresses.includes('/play') && !addresses.some((one) => one.startsWith('/api')), addresses);
@@ -146,8 +148,8 @@ async function scenarios(browser, engine) {
   await waits('and kept', kept(second), [A, B]);
   await waits('by the new worker', () => second.evaluate(async () => {
     const registration = await navigator.serviceWorker.getRegistration('/play');
-    return [Boolean(registration.waiting), Boolean(registration.installing), registration.active.state];
-  }), [false, false, 'activated']);
+    return [Boolean(registration.waiting), Boolean(registration.installing), Boolean(registration.active)];
+  }), [false, false, true]);
   check('the page that was open goes on', await playing.title() === 'started a');
   const old = await playing.evaluate(() => fetch(`/v/${'a'.repeat(12)}/hirahira.js`).then((answer) => answer.text()));
   check('with its own files, which are no longer published', old.includes('started a'), old.slice(0, 80));
@@ -273,7 +275,7 @@ async function game() {
   };
   await page.goto(`${origin}/play?telemetry`);
   await said('picture');
-  await waits('the game is kept', registered(page), ['activated']);
+  await waits('the game is kept', registered(page), ['active']);
   network = 'down';
   await context.setOffline(true);
   lines = [];
