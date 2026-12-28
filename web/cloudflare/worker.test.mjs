@@ -2,7 +2,8 @@
 // and that the configurations and the headers keep what the code counts on.
 // Usage: node --test web/cloudflare/worker.test.mjs
 import assert from "node:assert/strict";
-import { cp, mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { execFileSync } from "node:child_process";
+import { cp, mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -77,5 +78,24 @@ test("the headers have what Pages added by itself, and no path sets one twice", 
     const everywhere = headers.match(/^\/\*\n((?: {2}.*\n)+)/m)[1].match(/^ {2}[^:]+/gm);
     const others = headers.replace(/^\/\*\n(?: {2}.*\n)+/m, "");
     for (const name of everywhere) assert.ok(!others.includes(`${name}:`), `${site} ${name}: two values would be joined`);
+  }
+});
+
+test("the script of the visits goes once in every page, and not in the 404 nor in the players", async () => {
+  const page = "<!doctype html><body><p>a page</p></body></html>";
+  const paths = ["index.html", "play.html", "flowers/ume.html", "404.html", "player/index.html", "player-build/1/index.html"];
+  const run = (site, folder) => execFileSync("node", [join(here, "visits.mjs"), site, folder], { stdio: "pipe" });
+  for (const site of ["main", "amiga", "msx"]) {
+    const folder = await mkdtemp(join(tmpdir(), "hirahira-visits-"));
+    for (const path of paths) {
+      await mkdir(join(folder, path, ".."), { recursive: true });
+      await writeFile(join(folder, path), page);
+    }
+    run(site, folder);
+    for (const [index, path] of paths.entries()) {
+      const count = (await readFile(join(folder, path), "utf8")).split("static.cloudflareinsights.com/beacon.min.js").length - 1;
+      assert.equal(count, site !== "msx" && index < 3 ? 1 : 0, `${site} ${path}`);
+    }
+    if (site !== "msx") assert.throws(() => run(site, folder), "a second time");
   }
 });

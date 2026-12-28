@@ -27,11 +27,11 @@ Read in Cloudflare's documentation on 28 December 2026, and tried with Wrangler 
 - **`_headers` says what Pages added by itself,** and the types that are not known. `Access-Control-Allow-Origin` is left out: no page reads another site's files.
 - **No logs** (`observability` off): they would hold the address of who calls the endpoint.
 - **In two steps.** First the Workers are published next to the Pages projects, on their `workers.dev` addresses, which search engines are told to skip. When they have been checked there, the domains move one at a time, the MSX site first and the main one last. The Pages projects stay for a while, as the way back.
-- **The Web Analytics script goes into the pages when the domains move,** not before: until then Pages adds its own, and visits would count twice.
+- **The Web Analytics script goes into the pages when the domains move,** not before: until then Pages adds its own, and visits would count twice. The deploy adds it to the package (`web/cloudflare/visits.mjs`), so that the pages the CI opens count nothing. The MSX site never had it.
 - **The CI's token needs two more permissions:** Account › Workers Scripts › Edit, and Zone › Workers Routes › Edit on `keepcalm.fun` for the domains.
 - **The domains move with a route,** `<domain>/*`: the DNS does not change, so there is no moment without a site, and removing the route goes back to Pages. The DNS record still leads to the Pages project, which no longer answers. Before a Pages project is deleted, its domain has to become a custom domain of the Worker: its record is deleted by hand, then the Worker is published.
 
-The MSX site's domain moves first, on 28 December 2026.
+The MSX site's domain moved first, on 28 December 2026: 64 requests during the deploy, all answered. The Amiga site follows on the same day.
 
 ## Consequences
 

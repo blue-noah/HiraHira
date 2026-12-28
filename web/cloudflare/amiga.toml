@@ -4,9 +4,9 @@
 name = "hirahira-amiga"
 main = "files.js"
 compatibility_date = "2026-06-01"
-# Until the domain moves here from the Pages project, the Worker answers on workers.dev only, where
-# web/amiga/_headers keeps search engines out.
-workers_dev = true
+# The domain and nothing else: a route in front of the DNS record that leads to the Pages project.
+routes = [{ pattern = "amiga.hirahira.keepcalm.fun/*", zone_name = "keepcalm.fun" }]
+workers_dev = false
 preview_urls = false
 
 [assets]

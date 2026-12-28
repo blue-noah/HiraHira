@@ -141,7 +141,7 @@ Decided on 21 December 2026 and done on 23 December (issue #98). Before, a Rust 
 
 ## 5. The Amiga site
 
-The Amiga 1200 version (ADR 0024) is presented at <https://amiga.hirahira.keepcalm.fun>, on a Cloudflare Pages project of its own, `hirahira-amiga`. The main site links to it from its footer and its questions.
+The Amiga 1200 version (ADR 0024) is presented at <https://amiga.hirahira.keepcalm.fun>, on a Cloudflare Worker of its own, `hirahira-amiga` (ADR 0054). The main site links to it from its footer and its questions.
 
 | Page | Path | Purpose | Indexed |
 | --- | --- | --- | --- |
@@ -164,7 +164,7 @@ The Amiga 1200 version (ADR 0024) is presented at <https://amiga.hirahira.keepca
 
 The choice is Copperline's kit: the emulator of every test of the Amiga game, one self-contained file that needs no server configuration, built in CI from the tagged release the `amiga` job already installs (1.4.0, commit `730b0d0`), with the AROS ROM and both disks inside. The page `/play` frames it, so that the site's header, the controls and the notices stay around it; the frame is the kit's own page, so the emulator stays a separate program, as ADR 0024 requires, and the CI checks it with Copperline's `tools/check-web-kit.mjs`.
 
-**The domain.** The deploy creates the project on its first run, like `hirahira`, and then runs `scripts/cloudflare-pages-domain.sh`, which attaches `amiga.hirahira.keepcalm.fun` to the project and adds its proxied CNAME to `hirahira-amiga.pages.dev`, once. Without the permissions (Pages edit, Zone read, DNS edit), it emits a warning with the step to do by hand and the deploy stays green.
+**The domain.** A route puts the Worker in front of the domain (`web/cloudflare/amiga.toml`, ADR 0054).
 
 ## 6. The MSX site
 
