@@ -46,6 +46,16 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+      # Build folders and installed packages have slipped into commits: nothing .gitignore names may
+      # be tracked.
+      - name: No ignored file is tracked
+        run: |
+          tracked=$(git ls-files --cached --ignored --exclude-standard)
+          if [[ -n $tracked ]]; then
+            echo "::error::Files that .gitignore names are tracked: take them out with git rm --cached."
+            head -n 20 <<< "$tracked"
+            exit 1
+          fi
       - name: Changed paths
         id: paths
         env:
