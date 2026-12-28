@@ -223,11 +223,12 @@
 
 // Keeps the game for when there is no network, and a page left open up to date (ADR 0052). Without
     // service workers, or if anything here fails, the page works as it always has. `busy` says whether
-    // a game is being played: then nothing changes under the player's hands.
-    function keepUp(busy) {
+    // a game is being played: then nothing changes under the player's hands. `ready` is a promise: when the
+    // game has what it needs, the rest may use the network.
+    function keepUp(busy, ready) {
       const build = document.querySelector('meta[name="hirahira-build"]').content;
       if (!build) return;
-      navigator.serviceWorker?.register("/play-worker.js", { scope: "/play", updateViaCache: "none" })
+      ready.then(() => navigator.serviceWorker?.register("/play-worker.js", { scope: "/play", updateViaCache: "none" }))
         .catch(error => console.warn(`HiraHira: not kept for offline: ${error}`));
       // An app can stay open for days: when it is looked at again, after an hour at least, it asks which
       // version is published, and opens that one if no game is being played.
@@ -278,7 +279,7 @@
         // The canvas created by the game receives the keys at once.
         document.querySelector("canvas")?.focus();
         // After the first painting has had the network to itself.
-        setTimeout(() => keepUp(() => playing), 3000);
+        keepUp(() => playing, new Promise(done => setTimeout(done, 3000)));
       } catch (error) {
         unsupported(error, "The garden could not open", "HiraHira could not load. Check your connection and reload the page.");
       }

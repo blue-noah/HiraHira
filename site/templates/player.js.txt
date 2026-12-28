@@ -1,0 +1,14 @@
+    // A game is being played from the first click, touch or key in the emulator.
+    const frame = document.querySelector(".screen iframe");
+    let started = false;
+    const start = new Promise(done => {
+      const listen = () => ["pointerdown", "keydown"].forEach(type => frame.contentWindow.addEventListener(type, () => {
+        started = true;
+        done();
+      }, { capture: true, once: true }));
+      frame.addEventListener("load", listen);
+      listen();
+    });
+{% include "offline.js.txt" %}
+    // The emulator downloads what it needs first.
+    keepUp(() => started, start.then(() => new Promise(done => setTimeout(done, 10000))));

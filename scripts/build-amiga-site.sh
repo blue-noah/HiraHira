@@ -44,4 +44,14 @@ cp $out/disks/hirahira.adf $work/
 (cd $copperline && $python tools/publish-web --manifest $work/hirahira.toml \
   --disk $out/disks/hirahira-extra.adf --drives 2 --joystick off --out $out/player/hirahira.html)
 
+# The play page frames the player from a folder named after its content: a page never meets the player
+# of another build, and the browser downloads it once (ADR 0052). /player/ stays for whoever links it.
+version=$(shasum -a 256 < $out/player/hirahira.html | cut -c1-12)
+mkdir -p $out/player-build/$version
+cp $out/player/hirahira.html $out/player-build/$version/
+sed -i.bak "s|src=\"/player/hirahira\.html\"|src=\"/player-build/$version/hirahira\"|" $out/play.html
+rm -f $out/play.html.bak
+grep -q "/player-build/$version/" $out/play.html || { print -u2 "play.html does not frame the player"; exit 1 }
+$root/scripts/offline.py $out /player-build/$version/hirahira
+
 print "ready in $out: $(( $(wc -c < $out/player/hirahira.html) / 1024 )) KiB of player; serve it with  node web/smoke/serve.mjs $out"

@@ -26,4 +26,24 @@ cp $root/assets/fonts/OFL.txt $out/licenses/EBGaramond-OFL.txt
 $root/scripts/site.sh msx $out $out/rom
 read -r sum name < $out/rom/SHA256SUMS
 grep -q "<code class=\"sum\">$sum</code>" $out/index.html || { print -u2 "the ROM's checksum is not in the page"; exit 1 }
+
+# The play page frames the player from a folder named after its content, with the ROM: a page never meets
+# the player, or the ROM, of another build, and the browser downloads them once (ADR 0052). The licences
+# and the source stay in /player/, with a copy of the player for whoever links it.
+files=(player/index.html player/bluemsx.js player/bluemsx.wasm player/bluemsx.data rom/hirahira.rom)
+build=$out/player-build/new
+mkdir -p $build/player $build/rom
+for file in $files; do cp $out/$file $build/$file; done
+sed -i.bak -e 's|href="licenses/"|href="/player/licenses/"|' -e 's|href="player-source|href="/player/player-source|' $build/player/index.html
+rm -f $build/player/index.html.bak
+version=$(cd $build && cat $files | shasum -a 256 | cut -c1-12)
+mv $build ${build:h}/$version
+build=${build:h}/$version
+sed -i.bak "s|src=\"/player/index\.html\"|src=\"/player-build/$version/player/\"|" $out/play.html
+rm -f $out/play.html.bak
+[[ $(grep -o 'href="/player/' $build/player/index.html | wc -l) -eq 2 ]] || { print -u2 "the player's links have changed"; exit 1 }
+grep -q "/player-build/$version/" $out/play.html || { print -u2 "play.html does not frame the player"; exit 1 }
+$root/scripts/offline.py $out /player-build/$version/player/ /player-build/$version/player/bluemsx.{js,wasm,data} \
+  /player-build/$version/rom/hirahira.rom
+
 print "ready in $out; serve it with  node web/smoke/serve.mjs $out"
