@@ -282,7 +282,7 @@ async function game() {
   await page.goto(`${origin}/play?telemetry&today`);
   await said('play');
   await said('painting');
-  check('a reload would open on the pond', new URL(page.url()).search === '', page.url());
+  await waits('a reload would open on the pond', async () => new URL(page.url()).search, '');
   await page.keyboard.press('p', { delay: 200 });
   await said('pause on=true');
   await page.keyboard.press('q', { delay: 200 });
