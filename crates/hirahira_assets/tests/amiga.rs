@@ -554,6 +554,11 @@ fn an_output_that_cannot_be_written_is_reported() {
         &["cells/blossoms-summer.png"],
     );
     broken(
+        "finished",
+        |root| std::fs::create_dir_all(root.join("build/finished/blossoms-summer.png")).unwrap(),
+        &["finished/blossoms-summer.png"],
+    );
+    broken(
         "cells-folder",
         |root| {
             std::fs::create_dir_all(root.join("build")).unwrap();

@@ -179,7 +179,8 @@ mod tests {
         let done = relief.apply(&plain, SIDE);
         assert!(plain.iter().zip(&done).all(|(before, after)| before[3].to_bits() == after[3].to_bits()));
         let step = |frame: &[Linear]| at(frame, 7, 8)[0] - at(frame, 8, 8)[0];
-        assert!(step(&done) > step(&plain) * 1.5, "{} {}", step(&done), step(&plain));
+        let (before, after) = (step(&plain), step(&done));
+        assert!(after > before * 1.5, "{before} {after}");
         assert!(at(&done, 3, 3)[0] > at(&plain, 3, 3)[0] && at(&done, 12, 12)[0] < at(&plain, 12, 12)[0]);
     }
 
@@ -197,7 +198,8 @@ mod tests {
         let [r, g, b] = linear([230, 180, 40]);
         plain[8 * SIDE + 8] = [r, g, b, 1.0];
         let done = Relief::of(std::slice::from_ref(&plain)).apply(&plain, SIDE);
-        assert!(at(&done, 8, 8)[0] > at(&plain, 8, 8)[0] - 0.2, "{:?}", at(&done, 8, 8));
+        let (before, after) = (at(&plain, 8, 8), at(&done, 8, 8));
+        assert!(after[0] > before[0] - 0.2, "{before:?} {after:?}");
     }
 
     #[test]
