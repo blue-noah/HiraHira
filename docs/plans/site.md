@@ -49,6 +49,7 @@ Measured with Lighthouse, mobile preset (simulated Moto G Power, slow 4G, 4× CP
 | P11 | Every `<img>` has `width` and `height` | `web/smoke/pages.test.mjs` |
 | P12 | Static files whose content gives their address (`?v=` with a fingerprint) are cached for a year, `immutable`; the pages are revalidated on every visit | `web/_headers` |
 | P13 | On `/play` without WebGPU the game's JavaScript and wasm are not downloaded at all | the import is dynamic, after the WebGPU check |
+| P14 | The files in a folder named after their version (`/v/`, `/player-build/`) are kept by Cloudflare near the visitor, whatever their type | a cache rule of the zone `keepcalm.fun`, "HiraHira: versioned files of the game and the players", made by hand on 2026-12-28 for the three sites. It obeys `_headers`. A change of header alone leaves the address as it is: purge the cache after it |
 
 ### 2.2 Accessibility
 
