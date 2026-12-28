@@ -10,6 +10,11 @@
 //! the frost, in its tones (`app.rs`). With the hires screen the other channels serve the pair,
 //! or stay free for later: if a new group is of another kind, the earlier petals end.
 //!
+//! **The gold** (ADR 0042): when a rare blossom is born or gathered the petals in flight turn to the
+//! gold of its pollen, a step at each frame drawn ([`Petals::gild`], [`Petals::gilt`]), because the
+//! channel has the colours of one kind only. At its birth a few stars twinkle around it, on the
+//! same channel ([`Petals::sparkle`]).
+//!
 //! **The chains.** The petals of a channel are sorted from the top and joined into pieces: two
 //! petals close together vertically share a piece if together they are at most 64 pixels wide,
 //! otherwise the second one is not shown for that frame. Between one piece and the next there is
@@ -17,6 +22,7 @@
 //! of the field are drawn straight into the chain ([`Petals::chain`]).
 
 use hirahira_core::Random;
+use hirahira_garden::Rgb;
 
 use crate::look::{FLOWER, SCREEN_HEIGHT, SCREEN_WIDTH};
 use crate::motion::{PIXEL, TURN, sine};
@@ -27,8 +33,8 @@ pub const CHANNELS: [usize; 1] = [6];
 /// The most petals in flight.
 pub const MAX: usize = 16;
 
-/// The drawings of a spinning petal, and the small one at the end: `1` the body, `2` the light,
-/// `3` the shadow. With pixels [`SCALE`] times as big, about a third of a cell as on the desktop;
+/// The drawings of a spinning petal, the small one at the end, and a star of the sparkle, wide and
+/// closed: `1` the body, `2` the light, `3` the shadow. With pixels [`SCALE`] times as big, about a third of a cell as on the desktop;
 /// at most [`WIDE`] wide and at most [`TALL`] tall, in screen pixels.
 pub const ART: [&[&str]; FRAMES] = [
     &[".1122..", "111122.", "1111113", ".13333."],
@@ -36,7 +42,27 @@ pub const ART: [&[&str]; FRAMES] = [
     &["1112222", ".33333."],
     &["221..", "2211.", "31111", ".3111", "..33."],
     &["12", "13"],
+    &["..1..", "..2..", "12221", "..2..", "..1.."],
+    &[".1.", "121", ".1."],
 ];
+/// The turns of a petal; then the small one and the two of a star.
+const TURNS: usize = 4;
+const LITTLE: usize = TURNS;
+const STAR: usize = TURNS + 1;
+
+/// The gold of the pollen, as the desktop's: the body, the light and the shadow of a petal.
+pub const GOLD: [Rgb; 3] = [[250, 196, 52], [255, 238, 150], [214, 138, 20]];
+/// The frames drawn in which the petals turn to gold.
+const GILDING: u8 = 12;
+
+/// The stars of the sparkle: how far from the centre each is, in hundredths of half a flower, as on
+/// the desktop, but near enough to share one piece of the chain.
+const STARS: [(i16, i16); 6] = [(-55, -60), (60, -75), (70, 30), (-65, 45), (5, 85), (90, -20)];
+/// How long the sparkle lasts, in ticks.
+const SPARKLE: u16 = 28;
+/// The most drawings shown at once.
+const SHOWN: usize = MAX + STARS.len();
+
 /// A piece of the chain, on the screen: its left and right edges, its top line and the line below
 /// the last one; and the end of its petals among those shown, which start where those of the
 /// piece above end.
@@ -54,7 +80,7 @@ impl Piece {
 }
 
 /// The drawings.
-pub const FRAMES: usize = 5;
+pub const FRAMES: usize = 7;
 /// How big a pixel of the drawings is, in screen pixels.
 pub const SCALE: usize = 2;
 /// The width and the height of a petal, at most.
@@ -217,13 +243,13 @@ impl Petal {
         let x = self.x / PIXEL + sway - i32::from(WIDE) / 2;
         let y = self.y / PIXEL - i32::from(TALL) / 2;
         let frame = if LIFE - self.age <= SMALL {
-            FRAMES - 1
+            LITTLE
         } else {
             // In 32 bits: the 16-bit product, widened, ended up in an address register, where the m68k
             // backend widened it with an AND that does not exist, before patch 0008
             // (blue-noah/llvm-m68k-builds). Kept: it costs nothing.
             let turns = u32::from(self.age) * u32::from(self.spin) / 64;
-            (usize::try_from(turns).unwrap_or(0) + usize::try_from(self.phase).unwrap_or(0)) % (FRAMES - 1)
+            (usize::try_from(turns).unwrap_or(0) + usize::try_from(self.phase).unwrap_or(0)) % TURNS
         };
         ((i16::try_from(x).unwrap_or(i16::MAX), i16::try_from(y).unwrap_or(i16::MAX)), frame)
     }
@@ -237,12 +263,35 @@ pub struct Petals {
     live: usize,
     kinds: [Option<Kind>; CHANNELS.len()],
     random: Random,
+    /// The colours the petals turn to gold from, and the frames left until they are gold.
+    pale: [Rgb; 3],
+    gilding: u8,
+    /// The sparkle: its centre, in pixels, and its age.
+    sparkle: Option<((i16, i16), u16)>,
+}
+
+/// The corner, in pixels, and the drawing of star `star` of a sparkle around `(x, y)`, `age` ticks old: they
+/// spread, and open and close one after the other.
+fn star((x, y): (i16, i16), age: u16, star: usize) -> ((i16, i16), usize) {
+    let (across, down) = STARS[star % STARS.len()];
+    // From 0.6 to 1.2 of their distance, as the desktop's sparkle grows.
+    let spread = 60 + age.min(SPARKLE).cast_signed() * 60 / SPARKLE.cast_signed();
+    let at = |offset: i16| offset * (FLOWER / 4) / 50 * spread / 100;
+    let beat = (usize::from(age) + 3 * star) % 14;
+    ((x + at(across) - 5, y + at(down) - TALL / 2), if beat < 8 { STAR } else { STAR + 1 })
 }
 
 impl Petals {
     /// No petals.
-    pub const NEW: Self =
-        Self { items: [None; MAX], live: 0, kinds: [None; CHANNELS.len()], random: Random::new(0x2545_F491) };
+    pub const NEW: Self = Self {
+        items: [None; MAX],
+        live: 0,
+        kinds: [None; CHANNELS.len()],
+        random: Random::new(0x2545_F491),
+        pale: GOLD,
+        gilding: 0,
+        sparkle: None,
+    };
 
     /// The kind of the petals of channel `channel`.
     #[must_use]
@@ -259,7 +308,31 @@ impl Petals {
         self.items = [None; MAX];
         self.live = 0;
         self.kinds[0] = Some(kind);
+        self.gilding = 0;
+        self.sparkle = None;
         (0, true)
+    }
+
+    /// The petals in flight, which have the colours `tones`, start turning to gold: from here they are the rare
+    /// blossom's. Without any in flight the gold is there at once.
+    pub fn gild(&mut self, tones: [Rgb; 3]) {
+        if self.kinds[0] == Some(Kind::Rare) {
+            return;
+        }
+        self.kinds[0] = Some(Kind::Rare);
+        (self.pale, self.gilding) = if self.is_empty() { (GOLD, 1) } else { (tones, GILDING) };
+    }
+
+    /// The colours of the petals in the next frame drawn, while they turn to gold.
+    pub fn gilt(&mut self) -> Option<[Rgb; 3]> {
+        self.gilding = self.gilding.checked_sub(1)?;
+        let share = 256 - u32::from(self.gilding) * 256 / u32::from(GILDING);
+        Some(core::array::from_fn(|tone| crate::bloom::mix(self.pale[tone], GOLD[tone], share)))
+    }
+
+    /// A few stars around `centre`, in pixels: a rare blossom is born there.
+    pub const fn sparkle(&mut self, centre: (i16, i16)) {
+        self.sparkle = Some((centre, 0));
     }
 
     /// A new petal on channel `channel`, around the centre `(x, y)` of a cell, in pixels: nothing
@@ -285,6 +358,12 @@ impl Petals {
 
     /// One tick: they move, and the old ones or those off the screen end.
     pub fn tick(&mut self) {
+        if let Some((_, age)) = &mut self.sparkle {
+            *age += 1;
+            if *age >= SPARKLE {
+                self.sparkle = None;
+            }
+        }
         if self.live == 0 {
             return;
         }
@@ -312,10 +391,10 @@ impl Petals {
         self.live
     }
 
-    /// True if there are no petals in flight.
+    /// True if there are no petals in flight, nor stars.
     #[must_use]
     pub const fn is_empty(&self) -> bool {
-        self.live == 0
+        self.live == 0 && self.sparkle.is_none()
     }
 
     /// The petals of channel `channel` at this moment, as the pieces of `chain` for field `parity`,
@@ -324,18 +403,23 @@ impl Petals {
     /// stock A1200.
     pub fn chain<const N: usize>(&self, channel: usize, origin: Origin, parity: u8, chain: &mut Chain<N>) {
         // The visible petals of the channel, from the top.
-        let mut shown = [((0_i16, 0_i16), 0_usize); MAX];
+        let mut shown = [((0_i16, 0_i16), 0_usize); SHOWN];
         let mut count = 0;
-        for petal in self.items.iter().flatten().filter(|petal| petal.channel == channel) {
-            let ((x, y), frame) = petal.look();
+        let mut show = |((x, y), frame)| {
             if x >= 0 && y >= FIRST_ROW && y + TALL <= SCREEN_HEIGHT {
                 shown[count] = ((x, y), frame);
                 count += 1;
             }
+        };
+        if let Some((centre, age)) = self.sparkle.filter(|_| channel == 0) {
+            (0..STARS.len()).for_each(|at| show(star(centre, age, at)));
+        }
+        for petal in self.items.iter().flatten().filter(|petal| petal.channel == channel) {
+            show(petal.look());
         }
         shown[..count].sort_unstable_by_key(|((_, y), _)| *y);
         // The pieces. The petals they have no room for leave the list.
-        let mut pieces = [Piece::EMPTY; MAX];
+        let mut pieces = [Piece::EMPTY; SHOWN];
         let mut used = 0_usize;
         let mut kept = 0;
         for at in 0..count {
@@ -436,7 +520,7 @@ mod tests {
     fn a_petal_sways_spins_and_ends_small() {
         let mut petals = Petals::NEW;
         petals.spawn(0, centre());
-        let mut frames = [false; FRAMES];
+        let mut frames = [false; LITTLE + 1];
         let mut xs = Vec::new();
         for _ in 0..LIFE - 1 {
             petals.tick();
@@ -444,7 +528,11 @@ mod tests {
             frames[frame] = true;
             xs.push(i32::from(x) - petals.items[0].unwrap().x / PIXEL);
         }
-        assert_eq!(frames, [true; FRAMES], "it spins through all the drawings, and at the end it is small");
+        assert_eq!(
+            frames,
+            [true; LITTLE + 1],
+            "it spins through all the drawings, and at the end it is small"
+        );
         let (low, high) = (xs.iter().min().unwrap(), xs.iter().max().unwrap());
         assert!(high - low >= SWAY, "it sways: {low} {high}");
     }
@@ -480,6 +568,59 @@ mod tests {
         assert!(petals.is_empty());
         assert_eq!(petals.kind(0), Some(Kind::Frost));
         assert_eq!(petals.kind(7), None);
+    }
+
+    #[test]
+    fn the_petals_in_flight_turn_to_gold_step_by_step_and_stay_gold_until_another_kind() {
+        let pink = [[240, 100, 150], [255, 210, 225], [200, 40, 100]];
+        let mut petals = Petals::NEW;
+        petals.claim(Kind::Blossom(2));
+        petals.spawn(0, centre());
+        assert_eq!(petals.gilt(), None);
+        petals.gild(pink);
+        assert_eq!((petals.kind(0), petals.live()), (Some(Kind::Rare), 1), "they fly on");
+        let first = petals.gilt().unwrap();
+        assert!(first != pink && first != GOLD && first[0][2].abs_diff(pink[0][2]) < 12, "{first:?}");
+        petals.gild(pink);
+        let steps: Vec<_> = core::iter::from_fn(|| petals.gilt()).collect();
+        assert_eq!((steps.len(), steps.last()), (usize::from(GILDING) - 1, Some(&GOLD)));
+        assert!(steps.windows(2).all(|pair| pair[0][0][2] >= pair[1][0][2]), "never back");
+        assert_eq!(petals.claim(Kind::Blossom(2)), (0, true), "the next group takes its colours");
+        // With nothing in flight, the gold at once.
+        petals.gild(pink);
+        assert_eq!((petals.gilt(), petals.gilt()), (Some(GOLD), None));
+        // A new kind while they turn: its colours stay.
+        petals.claim(Kind::Frost);
+        petals.spawn(0, centre());
+        petals.gild(pink);
+        petals.claim(Kind::Blossom(1));
+        assert_eq!(petals.gilt(), None);
+    }
+
+    #[test]
+    fn the_stars_of_a_birth_twinkle_in_one_piece_around_it_and_go() {
+        let mut petals = Petals::NEW;
+        petals.sparkle(centre());
+        let mut drawings = [false; FRAMES];
+        for age in 0..SPARKLE {
+            assert!(!petals.is_empty(), "{age}");
+            let stars: Vec<_> = (0..STARS.len()).map(|at| star(centre(), age, at)).collect();
+            let xs = stars.iter().map(|((x, _), _)| *x);
+            assert!(xs.clone().max().unwrap() + WIDE - xs.min().unwrap() <= WIDTH, "in one sprite: {age}");
+            for ((x, y), drawing) in stars {
+                drawings[drawing] = true;
+                assert!(
+                    (x + 5 - centre().0).abs() <= FLOWER * 3 / 5
+                        && (y + 5 - centre().1).abs() <= FLOWER * 3 / 5
+                );
+            }
+            let mut chain = Chain::<1024>::EMPTY;
+            petals.chain(0, Origin::PAL, 0, &mut chain);
+            assert!(chain.words().len() > 8, "seen");
+            petals.tick();
+        }
+        assert!(petals.is_empty());
+        assert_eq!(drawings, [false, false, false, false, false, true, true]);
     }
 
     #[test]

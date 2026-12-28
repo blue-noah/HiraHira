@@ -219,6 +219,9 @@ pub struct Cells {
     /// The rare blossom being born, as on the desktop at most one: its core cell, which follows it
     /// while it falls, the tick it was born at and what it shows.
     newborn: Option<(usize, u32, Birth)>,
+    /// Where one has just been born, until the game takes it ([`Cells::born`]), and whether there is any in the field.
+    born: Option<usize>,
+    rares: bool,
 }
 
 impl Cells {
@@ -235,7 +238,21 @@ impl Cells {
         stems: Stems::NEW,
         stems_due: true,
         newborn: None,
+        born: None,
+        rares: false,
     };
+
+    /// The cell on the screen, from the top left, where a rare blossom has just been born: once.
+    pub fn born(&mut self) -> Option<usize> {
+        let at = self.born.take()?;
+        (ROWS - 1).checked_sub(at / COLUMNS).map(|row| row * COLUMNS + at % COLUMNS)
+    }
+
+    /// Whether there is a rare blossom in the field.
+    #[must_use]
+    pub const fn rares(&self) -> bool {
+        self.rares
+    }
 
     /// Brings `stacks`, which were those of the last call, to the game `game`, with the flowers
     /// the wind carries away as `winds` says, core cell by core cell, and with the stems at
@@ -291,6 +308,7 @@ impl Cells {
         };
         if !same_board {
             self.changes = self.changes.wrapping_add(1);
+            self.rares = game.rules().rare != 0 && board.contains(&RARE);
         }
         for at in 0..ROWS * COLUMNS {
             let arrived = !same_board && board[at] != self.board[at];
@@ -340,6 +358,7 @@ impl Cells {
             let arrived = |at: usize| after[at] == RARE && before[at] != RARE;
             if let Some(at) = (0..ROWS * COLUMNS).find(|&at| arrived(at) && !above(at)) {
                 self.newborn = Some((at, now, Birth::Bud));
+                self.born = Some(at);
             } else if let Some((at, ..)) = &mut self.newborn
                 && after[*at] != RARE
                 && at.checked_sub(COLUMNS).is_some_and(arrived)

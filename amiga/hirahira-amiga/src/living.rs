@@ -15,6 +15,10 @@
 //! **The season** colours the light ([`TINTS`]): in summer and in autumn red swings more than blue,
 //! so the light warms as it grows and the shade cools; in winter the other way round.
 //!
+//! **The gleam.** When a rare blossom is gathered (ADR 0042) a light crosses the painting once, from
+//! the top to the bottom, like the sun between two clouds ([`gleam_level`]): each set rises from its
+//! level to the last of the [`GLEAMS`] above the wave's, [`COARSE`] times as far apart, and comes back.
+//!
 //! **The table.** All the heavy work is done at the season change ([`Breath::prepare_set`]): for
 //! every set, every level and every colour, the two words the copper writes (`0RGB` of the high
 //! and of the low bits, [`crate::copper::split`]). In play a set that changes level costs its 32
@@ -49,12 +53,35 @@ use hirahira_garden::Rgb;
 
 use crate::copper::{self, BAND_ROWS, Colour, GROUP, Program, SETS};
 
-/// The light levels of a set.
-pub const LEVELS: usize = 17;
+/// The light levels of a set: the wave's, then those of the gleam alone.
+pub const LEVELS: usize = 17 + GLEAMS;
+/// The levels above the wave's, and how many of the wave's each is worth.
+pub const GLEAMS: usize = 8;
+pub const COARSE: u32 = 3;
 /// The level of the colours as they are.
 pub const MIDDLE: u8 = 8;
 /// The sets the vertical blank changes, at most, in a field.
 pub const BUDGET: usize = 2;
+/// The same while a light crosses the painting.
+pub const GLEAM_BUDGET: usize = 3;
+/// The fields between a set and the next as the light crosses, and those in which it rises over a set.
+const GLEAM_STEP: u32 = 12;
+const GLEAM_RISE: u32 = 64;
+/// The fields it takes to cross them all.
+#[allow(clippy::cast_possible_truncation, reason = "17 sets")]
+pub const GLEAM: u32 = GLEAM_STEP * (SETS as u32 - 1) + 2 * GLEAM_RISE;
+
+/// The level of set `set` when the wave wants `wave` and a light has been crossing for `age` fields:
+/// from the wave's to the last, and back.
+#[must_use]
+#[allow(clippy::cast_possible_truncation, reason = "at most the levels, and 17 sets")]
+pub const fn gleam_level(set: usize, age: u32, wave: u8) -> u8 {
+    let since = age.saturating_sub(GLEAM_STEP * set as u32);
+    let left = (2 * GLEAM_RISE).saturating_sub(since);
+    let risen = if since < left { since } else { left };
+    wave + (risen * (LEVELS as u32 - 1 - wave as u32) / GLEAM_RISE) as u8
+}
+
 /// Every how many fields the wave moves on by a step, as a shift: 2, a period of 512 fields.
 pub const SPEED: u32 = 1;
 /// The steps of the wave between two neighbouring sets: a wavelength of 32 sets.
@@ -178,6 +205,8 @@ pub struct Breath {
     /// are not at its level yet, bit k for set k: the others are.
     phase: u32,
     pending: u32,
+    /// The field at which a light started crossing the painting, if one is.
+    gleam: Option<u32>,
     /// True once the table and the places are there.
     ready: bool,
     placed: bool,
@@ -247,7 +276,7 @@ pub struct Step {
 }
 
 impl Breath {
-    /// Nothing ready, all zeros: on the Amiga the static that holds it, with its 18 KB table, goes
+    /// Nothing ready, all zeros: on the Amiga the static that holds it, with its 27 KB table, goes
     /// into the BSS hunk and not into the executable. The levels mean something only from
     /// [`Breath::start`].
     #[allow(clippy::large_stack_arrays, reason = "a constant, which lives in a static on the Amiga")]
@@ -258,6 +287,7 @@ impl Breath {
         cursor: 0,
         phase: 0,
         pending: 0,
+        gleam: None,
         ready: false,
         placed: false,
     };
@@ -277,7 +307,8 @@ impl Breath {
     }
 
     /// The table of set `set`, with the painting's colours `colours` and the season's `tint`: for
-    /// every level a channel is `value · (4096 + (level − 8) · tint) / 4096`, rounded, at most 255.
+    /// every level a channel is `value · (4096 + (level − 8) · tint) / 4096`, rounded, at most 255; the
+    /// levels of the gleam count [`COARSE`] each.
     /// Two multiplications per channel, the rest additions: on the stock A1200 the 17 sets take
     /// a few fields, at the season change. The table is ready after the last set.
     #[optimize(size)]
@@ -296,11 +327,12 @@ impl Breath {
                 sums[channel] = value * (4096 - u32::from(MIDDLE) * swing) + 2048;
                 steps[channel] = value * swing;
             }
-            for levels in table.iter_mut() {
+            for (at, levels) in table.iter_mut().enumerate() {
                 let rgb = sums.map(|sum| u8::try_from((sum >> 12).min(255)).unwrap_or(u8::MAX));
                 levels[index] = pack(rgb);
+                let coarse = if at >= LEVELS - 1 - GLEAMS { COARSE } else { 1 };
                 for (sum, step) in sums.iter_mut().zip(steps) {
-                    *sum += step;
+                    *sum += step * coarse;
                 }
             }
         }
@@ -324,9 +356,21 @@ impl Breath {
     pub fn start(&mut self, field: u32) {
         self.phase = field >> SPEED;
         self.pending = 0;
+        self.gleam = None;
         for (set, shown) in self.shown.iter_mut().enumerate() {
             *shown = level(set, field);
         }
+    }
+
+    /// A light starts crossing the painting at field `field`, if none is.
+    pub fn gleam(&mut self, field: u32) {
+        self.gleam = self.gleam.or(Some(field));
+    }
+
+    /// The level set `set` should have at field `field`: the wave's, with the gleam over it.
+    fn wanted(&self, set: usize, field: u32) -> u8 {
+        let wave = level(set, field);
+        self.gleam.map_or(wave, |start| gleam_level(set, field.wrapping_sub(start), wave))
     }
 
     /// The level set `set` shows.
@@ -363,26 +407,31 @@ impl Breath {
         let phase = field >> SPEED;
         if phase != self.phase {
             #[allow(clippy::cast_possible_truncation, reason = "the step in the period of 256")]
-            let moved = if phase == self.phase.wrapping_add(1) {
+            let moved = if phase == self.phase.wrapping_add(1) && self.gleam.is_none() {
                 CHANGES[usize::from(phase as u8)]
             } else {
                 (0..SETS)
-                    .filter(|&set| level(set, field) != self.shown[set])
+                    .filter(|&set| self.wanted(set, field) != self.shown[set])
                     .fold(0, |bits, set| bits | 1 << set)
             };
             self.pending |= moved;
             self.phase = phase;
+            // Over once every set is back to the wave: the sets that are not are still pending.
+            if self.gleam.is_some_and(|start| field.wrapping_sub(start) > GLEAM) {
+                self.gleam = None;
+            }
         }
+        let budget = if self.gleam.is_some() { GLEAM_BUDGET } else { BUDGET };
         let mut left = self.pending;
         let mut set = self.cursor;
         while left != 0 {
             let bit = 1 << set;
             if left & bit != 0 {
                 left &= !bit;
-                if done.written == BUDGET {
+                if done.written == budget {
                     break;
                 }
-                let (target, now) = (level(set, field), self.shown[set]);
+                let (target, now) = (self.wanted(set, field), self.shown[set]);
                 if target == now {
                     // The wave came back to it while it waited.
                     self.pending &= !bit;
@@ -686,6 +735,20 @@ mod machine {
         }
     }
 
+    /// A light crosses the painting, if the wave runs: a rare blossom has been gathered.
+    #[optimize(size)]
+    pub fn gleam() {
+        let shared = shared();
+        // SAFETY: our state; while it is held the interrupt does not read the levels.
+        unsafe {
+            write_volatile(addr_of_mut!((*shared).busy), true);
+            if let Some(breath) = &mut (*shared).breath {
+                breath.gleam(read_volatile(addr_of!((*shared).fields)));
+            }
+            write_volatile(addr_of_mut!((*shared).busy), false);
+        }
+    }
+
     /// The game is writing a whole list (`true`), or has finished (`false`).
     pub fn hold(busy: bool) {
         // SAFETY: a byte of our state; the interrupt only reads it.
@@ -835,7 +898,7 @@ mod tests {
             let exact = 8.0 * (f64::from(u8::try_from(step).unwrap()) * core::f64::consts::PI / 128.0).sin();
             assert!((f64::from(WAVE[step]) - exact).abs() <= 0.52, "step {step}: {exact}");
         }
-        assert!((0..256).all(|step| level(0, step * 2) < u8::try_from(LEVELS).unwrap()));
+        assert!((0..256).all(|step| usize::from(level(0, step * 2)) < LEVELS - GLEAMS));
     }
 
     #[test]
@@ -866,7 +929,7 @@ mod tests {
             let base = colours(u8::try_from(set).unwrap());
             for (index, rgb) in base.iter().enumerate() {
                 assert_eq!(table[usize::from(MIDDLE)][index], pack(*rgb));
-                for level in 1..LEVELS {
+                for level in 1..LEVELS - GLEAMS {
                     let (lower, upper) = (unpack(table[level - 1][index]), unpack(table[level][index]));
                     for channel in 0..3 {
                         assert!(upper[channel] >= lower[channel]);
@@ -874,10 +937,13 @@ mod tests {
                     }
                 }
                 // ±3.125 %, rounded.
-                let top = unpack(table[LEVELS - 1][index]);
-                for channel in 0..3 {
-                    let expected = (u32::from(rgb[channel]) * 4224 + 2048) >> 12;
-                    assert_eq!(u32::from(top[channel]), expected.min(255));
+                // Then the gleam's, to +12.5 %.
+                for (level, factor) in [(LEVELS - 1 - GLEAMS, 4224), (LEVELS - 1, 4608)] {
+                    let top = unpack(table[level][index]);
+                    for channel in 0..3 {
+                        let expected = (u32::from(rgb[channel]) * factor + 2048) >> 12;
+                        assert_eq!(u32::from(top[channel]), expected.min(255));
+                    }
                 }
             }
         }
@@ -892,12 +958,12 @@ mod tests {
         let grey = |breath: &Breath, level: usize| unpack(breath.table[5][level][8]);
         let mut breath = Breath::EMPTY;
         breath.prepare_set(5, &[[200, 200, 200]; GROUP], TINTS[1]);
-        let warm = unpack(breath.table[5][LEVELS - 1][0]);
+        let warm = unpack(breath.table[5][LEVELS - 1 - GLEAMS][0]);
         assert!(warm[0] > warm[1] && warm[1] > warm[2] && warm[2] > 200, "{warm:?}");
         let shade = unpack(breath.table[5][0][0]);
         assert!(shade[0] < shade[2], "the summer shade is cooler: {shade:?}");
         breath.prepare_set(5, &[[200, 200, 200]; GROUP], TINTS[3]);
-        let cold = unpack(breath.table[5][LEVELS - 1][0]);
+        let cold = unpack(breath.table[5][LEVELS - 1 - GLEAMS][0]);
         assert!(cold[2] > cold[0], "{cold:?}");
         assert_ne!(grey(&summer, 16), grey(&winter, 16));
         assert!(!breath.ready(), "only one set");
@@ -1000,6 +1066,38 @@ mod tests {
             steps += 1;
             assert!(steps < 100);
         }
+    }
+
+    #[test]
+    fn a_gleam_crosses_the_painting_once_from_the_top_and_leaves_the_wave_as_it_was() {
+        let mut program = program();
+        let mut breath = breath(&mut program, TINTS[0]);
+        let mut plain = breath.clone();
+        breath.start(0);
+        plain.start(0);
+        let top = u8::try_from(LEVELS - 1).unwrap();
+        let mut highest = [(0, 0); SETS];
+        for field in 1..1500 {
+            if field == 300 || field == 400 {
+                // A second one while it crosses changes nothing.
+                breath.gleam(field);
+            }
+            let before: Vec<u8> = (0..SETS).map(|set| breath.shown(set)).collect();
+            assert!(breath.step(field, |_| true, |_| {}).written <= GLEAM_BUDGET);
+            plain.step(field, |_| true, |_| {});
+            for set in 0..SETS {
+                assert!(breath.shown(set).abs_diff(before[set]) <= 1, "no jump");
+                if breath.shown(set) > highest[set].0 {
+                    highest[set] = (breath.shown(set), field);
+                }
+            }
+            if !(300..300 + GLEAM + 20).contains(&field) {
+                assert!((0..SETS).all(|set| breath.shown(set).abs_diff(plain.shown(set)) <= 1), "{field}");
+            }
+        }
+        assert!(highest.iter().all(|&(level, _)| level + 3 >= top), "{highest:?}");
+        assert!(highest.windows(2).all(|pair| pair[0].1 < pair[1].1), "downwards: {highest:?}");
+        assert!((0..SETS).all(|set| gleam_level(set, 0, 5) == 5 && gleam_level(set, GLEAM, 5) == 5));
     }
 
     #[test]

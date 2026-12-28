@@ -79,6 +79,14 @@ const RARE_FRAMES: [Frame; 3] = [Frame::Open, Frame::OneThird, Frame::Bud];
 const KINDS: usize = PLACES + 2;
 const FROST_KIND: usize = PLACES;
 const RARE_KIND: usize = PLACES + 1;
+/// The rare blossom among the kinds of [`BloomRun::kinds`], and the grains of pollen it lets go of.
+const RARE: u8 = RARE_KIND as u8 + 1;
+const POLLEN: u8 = 4;
+/// The petals' three colours in the sprite banks: the body, the light and the shadow.
+const PETAL_TONES: core::ops::Range<usize> = {
+    let first = SPARE + single_colours(petals::CHANNELS[0]) - copper::SPRITE_FIRST;
+    first..first + 3
+};
 /// The words of one plane in a row of the flowers already planar for the sprites.
 const BANKED_WORDS: usize = 3;
 /// The bytes of a frame of the flowers already planar: four planes per row.
@@ -1207,6 +1215,8 @@ struct World {
     gusts: u32,
     bloom: Option<BloomRun>,
     bloom_shown: [Rgb; bloom::COUNT],
+    /// The light of the rare blossoms in the lists ([`bloom::breath`]).
+    rare_light: u8,
     petals: Petals,
     /// The fields in which the pair's merged bank and the petals wait for their new colours to
     /// arrive.
@@ -1270,6 +1280,8 @@ struct BloomRun {
     petals_until: u16,
     /// The sprite channel of the petals, once they have their colours.
     channel: Option<usize>,
+    /// How many of the reserved colours it has: one less while a rare blossom has the last.
+    slots: usize,
 }
 
 /// The steps of preparing the bloom.
@@ -1300,6 +1312,7 @@ impl BloomRun {
             petals: [0; field::CELLS],
             petals_until: 0,
             channel: None,
+            slots: bloom::COUNT,
         }
     }
 
@@ -1396,6 +1409,7 @@ unsafe fn place(memory: *mut World, pieces: Pieces) {
         addr_of_mut!((*memory).gusts).write(0);
         addr_of_mut!((*memory).bloom).write(None);
         addr_of_mut!((*memory).bloom_shown).write([[0; 3]; bloom::COUNT]);
+        addr_of_mut!((*memory).rare_light).write(u8::MAX);
         addr_of_mut!((*memory).petals).write(Petals::NEW);
         addr_of_mut!((*memory).merged_wait).write(0);
         addr_of_mut!((*memory).merges).write(Merges::default());
@@ -1687,6 +1701,21 @@ fn tones_of(usage: &[u32; 64], shifted: &[Rgb; 64]) -> [u8; 3] {
     let body = used.clone().max_by_key(|&colour| usage[colour]).unwrap_or(1);
     let shadow = used.min_by_key(|&colour| luma(shifted[colour])).unwrap_or(1);
     [light, body, shadow].map(|colour| u8::try_from(colour - 1).unwrap_or(0))
+}
+
+/// The centre on the screen of cell `index` of the field, from the top left.
+fn centre_of(index: usize) -> (i16, i16) {
+    let (row, column) = (index / COLUMNS, index % COLUMNS);
+    (
+        FIELD.x + i16::try_from(column).unwrap_or(0) * CELL_WIDTH + CELL_WIDTH / 2,
+        FIELD.y + i16::try_from(row).unwrap_or(0) * CELL_HEIGHT + CELL_HEIGHT / 2,
+    )
+}
+
+/// The colours the petals have.
+fn tones(colours: &Colours) -> [Rgb; 3] {
+    let [body, light, shadow] = [0, 1, 2].map(|tone| colours.sprites[PETAL_TONES.start + tone]);
+    [body, light, shadow]
 }
 
 /// The row of the flower sheet for a frame.
@@ -2331,7 +2360,15 @@ impl World {
             let image = unsafe { core::slice::from_raw_parts_mut(base.add(at), Planar::IMAGE) };
             // A row at a time, from the packed cell, with the colours already through the map and
             // the mask in them; the pixels right of the flower stay transparent.
-            let colours = cell.opaque(map);
+            let mut colours = cell.opaque(map);
+            if index == RARES {
+                // Its gold breathes, in a colour of its own.
+                for colour in &mut colours {
+                    if *colour == bloom::RARE_GOLD | blitter::OPAQUE {
+                        *colour = bloom::RARE_SLOT as u8 | blitter::OPAQUE;
+                    }
+                }
+            }
             let mut line = [0; CELL_PIXELS];
             let images = image.as_chunks_mut::<{ Cookie::LINE }>().0.iter_mut().enumerate();
             for (y, image) in images.skip(lines.start).take(lines.len()) {
@@ -3073,6 +3110,12 @@ impl World {
                     }
                 }
                 self.breathe();
+                if self.canvas.cells.rares() {
+                    // The rare blossom fades in with the gold of the new season.
+                    let gold = self.canvas.shifted[usize::from(bloom::RARE_GOLD) + 1];
+                    self.colours.screen[bloom::RARE_SLOT] = gold;
+                    self.rare_light = u8::MAX;
+                }
                 self.stamp(b"change: painted at %ld ms\n\0");
                 memory_report(b"chip free in play %ld, largest %ld\n\0");
                 // The new painting is in both buffers, with nothing on top.
@@ -3151,6 +3194,12 @@ impl World {
         for index in chosen.step_by(stride) {
             run.petals[index] = each;
         }
+        // A rare blossom gathered lets go of its pollen.
+        if run.counts[RARE_KIND] > 0 {
+            for (petals, _) in run.petals.iter_mut().zip(&run.kinds).filter(|(_, kind)| **kind == RARE) {
+                *petals = POLLEN;
+            }
+        }
     }
 
     /// The petals of the cells of the bloom that burst since the last time, following the cascade,
@@ -3177,10 +3226,9 @@ impl World {
             let (channel, recoloured) = self.petals.claim(kind);
             if recoloured {
                 let canvas = &mut *self.canvas;
-                let first = SPARE + single_colours(petals::CHANNELS[channel]) - copper::SPRITE_FIRST;
                 let [light, body, shadow] = canvas.tones[most];
-                for (offset, tone) in [body, light, shadow].into_iter().enumerate() {
-                    self.colours.sprites[first + offset] = canvas.shifted[usize::from(tone) + 1];
+                for (rgb, tone) in self.colours.sprites[PETAL_TONES].iter_mut().zip([body, light, shadow]) {
+                    *rgb = canvas.shifted[usize::from(tone) + 1];
                 }
                 self.colours.copper = true;
                 self.petal_wait = 4;
@@ -3190,7 +3238,6 @@ impl World {
         };
         let cascade = &self.canvas.cascade;
         for (index, &each) in run.petals.iter().enumerate().filter(|(_, each)| **each > 0) {
-            let (row, column) = (index / COLUMNS, index % COLUMNS);
             let Some(position) = position_of(index) else {
                 continue;
             };
@@ -3198,10 +3245,11 @@ impl World {
             if start < from || start > to {
                 continue;
             }
-            let centre = (
-                FIELD.x + i16::try_from(column).unwrap_or(0) * CELL_WIDTH + CELL_WIDTH / 2,
-                FIELD.y + i16::try_from(row).unwrap_or(0) * CELL_HEIGHT + CELL_HEIGHT / 2,
-            );
+            if run.kinds[index] == RARE {
+                self.petals.gild(tones(&self.colours));
+                crate::living::gleam();
+            }
+            let centre = centre_of(index);
             for _ in 0..each {
                 self.petals.spawn(channel, centre);
             }
@@ -3275,11 +3323,19 @@ impl World {
         let glow = run.glow(canvas.cascade.pace().charge);
         let shades = run.start.map(|start| bloom::shade(start, canvas.light, canvas.veil, glow, run.chain));
         if shades != self.bloom_shown {
-            for (&slot, &rgb) in bloom::SLOTS.iter().zip(&shades) {
+            for (&slot, &rgb) in bloom::SLOTS.iter().zip(&shades).take(run.slots) {
                 self.colours.screen[slot] = rgb;
             }
+            self.forget_rare_light(run.slots);
             self.bloom_shown = shades;
             self.colours.copper = true;
+        }
+    }
+
+    /// A bloom with all the reserved colours, `slots`, took the rare blossom's too: its light has to be written again.
+    const fn forget_rare_light(&mut self, slots: usize) {
+        if slots == bloom::COUNT {
+            self.rare_light = u8::MAX;
         }
     }
 
@@ -3329,13 +3385,14 @@ impl World {
         }
         let canvas = &mut *self.canvas;
         if run.step == Step::Map {
+            run.slots = bloom::COUNT - usize::from(canvas.cells.rares());
             let mut usage = [0_u32; 64];
             for (&count, kind_usage) in run.counts.iter().zip(&canvas.open_usage) {
                 for (total, pixels) in usage.iter_mut().zip(kind_usage) {
                     *total += u32::from(count) * pixels;
                 }
             }
-            let colours = bloom::Colours::choose(&usage, &canvas.distances);
+            let colours = bloom::Colours::choose(&usage, &canvas.distances, run.slots);
             run.start = colours.start.map(|colour| canvas.shifted[usize::from(colour) % 64]);
             canvas.bloom_map = core::array::from_fn(|index| u8::try_from(index).unwrap_or(0));
             for &(shifted, reserved) in colours.pairs() {
@@ -3363,9 +3420,10 @@ impl World {
             }
         }
         // The bloom's first frame is the flower as it was.
-        for (&slot, &rgb) in bloom::SLOTS.iter().zip(&run.start) {
+        for (&slot, &rgb) in bloom::SLOTS.iter().zip(&run.start).take(run.slots) {
             self.colours.screen[slot] = rgb;
         }
+        self.forget_rare_light(run.slots);
         self.bloom_shown = run.start;
         self.colours.copper = true;
         run.ready = true;
@@ -3759,6 +3817,44 @@ impl World {
             });
         }
         canvas.write_panels(display, back, self.tablet.as_mut(), self.under.as_ref().map(Memory::start));
+        if canvas.cells.rares() || !self.petals.is_empty() {
+            self.light_rares(display);
+        }
+    }
+
+    /// The light of the rare blossoms: their gold breathes, one just born twinkles and lets go of
+    /// some pollen, and the petals in flight turn to gold with it.
+    #[inline(never)]
+    #[optimize(size)]
+    fn light_rares(&mut self, display: &mut Display) {
+        if let Some(at) = self.canvas.cells.born() {
+            let centre = centre_of(at);
+            self.petals.gild(tones(&self.colours));
+            self.petals.sparkle(centre);
+            for _ in 1..POLLEN {
+                self.petals.spawn(0, centre);
+            }
+        }
+        if let Some(gold) = self.petals.gilt() {
+            self.colours.sprites[PETAL_TONES].copy_from_slice(&gold);
+            // Straight into the lists: writing all the colours for each step cost the stock A1200 skipped fields.
+            let written = self.fade == Fade::Still
+                && PETAL_TONES.zip(gold).all(|(tone, rgb)| {
+                    display.touch(&mut self.colours.program, copper::SPRITE_FIRST + tone, rgb)
+                });
+            self.colours.copper |= !written;
+        }
+        // A bloom that started without a rare blossom still has the colour, until its last cell is gone.
+        let free = self.bloom.is_none_or(|run| run.slots < bloom::COUNT);
+        let light = bloom::breath(self.look.ticks());
+        if self.canvas.cells.rares() && free && self.fade == Fade::Still && light != self.rare_light {
+            let gold = self.canvas.shifted[usize::from(bloom::RARE_GOLD) + 1];
+            let rgb = bloom::gilded(gold, light);
+            self.colours.screen[bloom::RARE_SLOT] = rgb;
+            self.rare_light = light;
+            // On the 68030 the beam is still at the top of the screen here: the colour goes with the swap.
+            self.colours.copper |= !display.touch(&mut self.colours.program, bloom::RARE_SLOT, rgb);
+        }
     }
 
     /// The question before quitting is asked, or the game paused, or neither any more: the card is
