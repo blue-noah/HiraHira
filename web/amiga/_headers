@@ -1,4 +1,4 @@
-# Cloudflare Pages headers of the Amiga site (ADR 0015, plan docs/plans/site.md, section 5).
+# The headers of the Amiga site (ADR 0054, plan docs/plans/site.md, section 5).
 # What Cloudflare Pages adds by itself and a Worker does not (ADR 0054).
 /*
   X-Content-Type-Options: nosniff
