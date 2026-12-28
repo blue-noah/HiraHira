@@ -32,6 +32,7 @@ use crate::field::{self, CELL_PIXELS, CELL_WORDS, COLUMNS, GAME_CELLS, SIDE, Sta
 use crate::formats::{Banks, Cells, FIXED, Metrics, Painting, Sheet};
 use crate::fubuki::{self, Fubuki, Veil};
 use crate::game::cascade::Cascade;
+use crate::gusts;
 use crate::loader::Loader;
 use crate::look::{
     self, CELL_HEIGHT, CELL_WIDTH, DIGIT_HEIGHT, EMA_CHANGING, FIELD, Frame, LABEL, Look, Placed, SCORE,
@@ -1213,6 +1214,12 @@ struct World {
     demo: Option<Demo>,
     /// Grows with every gust and every wave that starts in the core.
     gusts: u32,
+    /// The tick of the next gust that crosses the garden, or now while it does, and that of the next
+    /// thing that crosses the air, with whether the gust carries it ([`crate::gusts`]).
+    gust_at: u32,
+    crossing: (u32, bool),
+    /// The loop drew a frame ([`World::prepare_petals`]).
+    drew: bool,
     bloom: Option<BloomRun>,
     bloom_shown: [Rgb; bloom::COUNT],
     /// The light of the rare blossoms in the lists ([`bloom::breath`]).
@@ -1407,6 +1414,9 @@ unsafe fn place(memory: *mut World, pieces: Pieces) {
             rare: 0,
         }));
         addr_of_mut!((*memory).gusts).write(0);
+        addr_of_mut!((*memory).gust_at).write(0);
+        addr_of_mut!((*memory).drew).write(false);
+        addr_of_mut!((*memory).crossing).write((0, false));
         addr_of_mut!((*memory).bloom).write(None);
         addr_of_mut!((*memory).bloom_shown).write([[0; 3]; bloom::COUNT]);
         addr_of_mut!((*memory).rare_light).write(u8::MAX);
@@ -2902,6 +2912,7 @@ impl World {
             // Only in the season change, and only if this field's chains did not arrive late: then
             // the channels would still show the previous variants.
             let ahead = self.fade != Fade::Still && !late;
+            self.drew = drawing;
             self.prepare_sprites(parity ^ 1, display, ahead);
             self.prepared = Some(parity ^ 1);
             let prepared = self.eclock();
@@ -3004,6 +3015,9 @@ impl World {
         }
         self.bloom_tick();
         self.petals.tick();
+        if self.look.ticks() >= self.crossing.0 {
+            self.cross_air();
+        }
         // While the season changes the plants stay as they are: the garden is already the next one's.
         if self.fade == Fade::Still && !season_changed {
             self.canvas.plants.grow(self.game.grown(), self.game.rules().garden, self.look.ticks());
@@ -3165,6 +3179,39 @@ impl World {
         run.ticks = elapsed.min(run.total);
         if run.step != Step::Scan && run.ticks >= run.petals_until {
             self.blow_petals();
+        }
+    }
+
+    /// The gust that crosses the garden bends the blossoms at the top and the plants. While the game
+    /// has a gust of its own they stay as they are.
+    #[inline(never)]
+    #[optimize(size)]
+    fn bend(&mut self) {
+        let now = self.look.ticks();
+        self.gust_at = gusts::next(now);
+        let leans = gusts::leans(now);
+        let canvas = &mut *self.canvas;
+        canvas.plants.bend(leans);
+        if canvas.cells.bend(leans, &mut canvas.frame_stacks, &mut canvas.unsettled) {
+            canvas.settled = false;
+        }
+    }
+
+    /// Something of the season sets out across the air, when it is time and the game is calm.
+    #[inline(never)]
+    #[optimize(size)]
+    fn cross_air(&mut self) {
+        let now = self.look.ticks();
+        let (at, gust) = core::mem::replace(&mut self.crossing, gusts::crossing(now));
+        if at == 0 || self.fade != Fade::Still || self.bloom.is_some() {
+            return;
+        }
+        #[allow(clippy::cast_possible_truncation, reason = "from 0 to 3")]
+        let season = (self.shown % 4) as u8;
+        if self.petals.cross(season, gust) {
+            self.colours.sprites[PETAL_TONES].copy_from_slice(&petals::AIR[usize::from(season)]);
+            self.colours.copper = true;
+            self.petal_wait = 4;
         }
     }
 
@@ -3686,7 +3733,12 @@ impl World {
     fn prepare_petals(&mut self, parity: u8) {
         let canvas = &mut *self.canvas;
         let origin = Origin::PAL;
-        if self.petal_wait == 0 && !self.petals.is_empty() {
+        let flying = self.petal_wait == 0 && !self.petals.is_empty();
+        if flying && self.drew && self.petals.quiet() {
+            // What crosses the air moves in the loops that do not draw, one field in two: a chain in the
+            // others too made the stock A1200 skip fields.
+            canvas.writes[PETALS] = Write::Keep;
+        } else if flying {
             let chain = &mut canvas.chains[PETALS];
             chain.begin();
             self.petals.chain(0, origin, parity, chain);
@@ -3753,12 +3805,16 @@ impl World {
             &self.game,
             &winds,
             // While petals fly the draws have no time to spare: the stems wait.
-            (self.look.ticks(), self.petals.is_empty()),
+            (self.look.ticks(), self.petals.quiet()),
             &mut canvas.frame_stacks,
             &mut canvas.unsettled,
         ) {
             canvas.settled = false;
         }
+        if self.look.ticks() >= self.gust_at && gust.is_none() && self.fade == Fade::Still {
+            self.bend();
+        }
+        let canvas = &mut *self.canvas;
         if !canvas.settled {
             let budget = if whole { field::CELLS } else { CELLS_PER_FRAME };
             let stale = &mut canvas.stale;
@@ -3947,7 +4003,7 @@ impl World {
             overlay::Moment::Change
         } else if self.bloom.is_some() || matches!(self.game.phase(), Phase::Clearing(_) | Phase::Sweeping) {
             overlay::Moment::Bloom
-        } else if !self.petals.is_empty() {
+        } else if !self.petals.quiet() {
             overlay::Moment::Petals
         } else {
             overlay::Moment::Calm

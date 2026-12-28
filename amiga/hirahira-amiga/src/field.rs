@@ -17,6 +17,7 @@ use hirahira_core::{Board, Cell, CellMask, Column, Game, Pair, Phase, Position, 
 
 #[cfg(test)]
 use crate::formats::CLEAR;
+use crate::gusts::Leans;
 use crate::look::{Birth, CELL_HEIGHT, CELL_WIDTH, FLOWER, FLOWER_INSET, Frame, Sprite};
 #[cfg(test)]
 use crate::look::{FIELD, Placed, outline};
@@ -92,6 +93,10 @@ const fn code(layer: Layer) -> u32 {
     u32::from_be_bytes([kind, place, frame, layer.dy.cast_unsigned()])
 }
 
+/// Where the code of the first layer has how far its flower leans: four bits, above the frame's.
+const LEAN_SHIFT: u32 = 12;
+const LEAN: u32 = 15 << LEAN_SHIFT;
+
 impl Stack {
     /// An empty cell.
     pub const EMPTY: Self = Self { codes: [0; 3], stubs: 0, layers: [None; 3] };
@@ -122,6 +127,37 @@ impl Stack {
     #[must_use]
     pub const fn stubs(&self) -> Stubs {
         self.stubs
+    }
+
+    /// The same cell with its flower leaning.
+    #[cfg(test)]
+    #[must_use]
+    pub fn leaning(mut self, lean: i8) -> Self {
+        self.bend(lean);
+        self
+    }
+
+    /// How far the top of the flower leans, in pixels, to the right if positive.
+    #[must_use]
+    pub const fn lean(&self) -> i8 {
+        #[allow(clippy::cast_possible_truncation, reason = "four bits, with their sign")]
+        let lean = ((self.codes[0] >> LEAN_SHIFT) << 4) as u8;
+        lean.cast_signed() >> 4
+    }
+
+    /// Whether the wind bends its flower: the open ones; a frozen bud stays stiff.
+    fn bends(&self) -> bool {
+        matches!(self.layers[0], Some(Layer { sprite: Sprite::Blossom { .. } | Sprite::Rare { .. }, .. }))
+    }
+
+    /// The flower, the first layer, leans by `lean` pixels in a gust ([`crate::gusts`]).
+    fn bend(&mut self, lean: i8) {
+        self.codes[0] = self.codes[0] & !LEAN | u32::from(lean.cast_unsigned() & 15) << LEAN_SHIFT;
+    }
+
+    /// Whether it is the same cell but for its stems and for how far its flower leans.
+    fn alike(&self, other: &Self) -> bool {
+        (self.codes[0] ^ other.codes[0]) & !LEAN == 0 && self.codes[1..] == other.codes[1..]
     }
 
     /// True if the cell holds a flower carried away by the wind, in the colours of the bloom.
@@ -184,6 +220,9 @@ fn bytes(board: &Board) -> &[u8; GAME_CELLS] {
     unsafe { &*core::ptr::from_ref(board).cast::<[u8; GAME_CELLS]>() }
 }
 
+/// An empty cell in those bytes.
+// SAFETY: a cell is one initialised byte (above).
+const EMPTY: u8 = unsafe { core::mem::transmute::<Cell, u8>(Cell::Empty) };
 /// A rare blossom in those bytes.
 // SAFETY: a cell is one initialised byte (above).
 const RARE: u8 = unsafe { core::mem::transmute::<Cell, u8>(Cell::Rare) };
@@ -227,6 +266,8 @@ pub struct Cells {
     /// Where one has just been born, until the game takes it ([`Cells::born`]), and whether there is any in the field.
     born: Option<usize>,
     rares: bool,
+    /// The core cell of the flower at the top of each column, as the last gust found it.
+    tops: [Option<usize>; COLUMNS],
 }
 
 impl Cells {
@@ -245,6 +286,7 @@ impl Cells {
         newborn: None,
         born: None,
         rares: false,
+        tops: [None; COLUMNS],
     };
 
     /// The cell on the screen, from the top left, where a rare blossom has just been born: once.
@@ -350,6 +392,38 @@ impl Cells {
         self.pair = pair;
         self.outlines = outlines;
         true
+    }
+
+    /// The flowers at the top of the columns bend by `leans`, in `stacks`, already those of the game's
+    /// field, and those that no longer are at the top stand up; the cells that changed are marked in
+    /// `pending`. True if there is any. Only while a gust crosses the field, and once after it.
+    #[inline(never)]
+    #[cfg_attr(target_arch = "m68k", optimize(size))]
+    pub fn bend(&mut self, leans: Leans, stacks: &mut [Stack; CELLS], pending: &mut [bool; CELLS]) -> bool {
+        let mut any = false;
+        let mut bend = |at: usize, lean: i8| {
+            if let Some(index) = on_screen(at)
+                && stacks[index].lean() != lean
+                && stacks[index].bends()
+            {
+                stacks[index].bend(lean);
+                pending[index] = true;
+                any = true;
+            }
+        };
+        for (column, was) in self.tops.iter_mut().enumerate() {
+            let top = (0..ROWS).rev().map(|row| row * COLUMNS + column).find(|&at| self.board[at] != EMPTY);
+            if *was != top {
+                if let Some(at) = *was {
+                    bend(at, 0);
+                }
+                *was = top;
+            }
+            if let Some(at) = top {
+                bend(at, leans.of(column));
+            }
+        }
+        any
     }
 
     /// Follows the rare blossom being born, on the field `after` at tick `now`: whether what it shows
@@ -517,7 +591,7 @@ fn lost(have: Stubs, want: Stubs) -> bool {
 /// landing square appears or goes away: so the square follows the pair in the very frame in
 /// which it changes column or lands. Then, within the rest, the cells that change for the game,
 /// from the bottom, those that go back to the painting after the bloom, and those that go into
-/// the colours of the bloom, from the top, like a wave; last those where only a stem grew, at most
+/// the colours of the bloom, from the top, like a wave; last those where only a stem grew or a gust bends the flower, at most
 /// [`STEMS_PER_FRAME`].
 ///
 /// It looks only at the cells marked in `pending`, the only ones that can differ, and clears the
@@ -552,7 +626,7 @@ pub fn advance(
             } else {
                 match have {
                     Some(have) if have.is_blown() => 1,
-                    Some(have) if have.codes == want.codes && !lost(have.stubs, want.stubs) => 4,
+                    Some(have) if have.alike(want) && !lost(have.stubs, want.stubs) => 4,
                     _ => 0,
                 }
             };
@@ -681,7 +755,16 @@ impl Field {
                 if from >= SIDE {
                     continue;
                 }
-                let target = &mut self.pixels[corner + y * WIDTH..corner + y * WIDTH + SIDE];
+                let lean = if dy == 0 { stack.lean() } else { 0 };
+                let mut below = 0;
+                let strip = crate::gusts::strips(lean).iter().position(|&rows| {
+                    below += usize::from(rows);
+                    y < below
+                });
+                let shift = crate::gusts::shift(lean, strip.unwrap_or(0));
+                let lean = isize::from(shift.cast_signed()) - INSET.cast_signed();
+                let start = (corner + y * WIDTH).wrapping_add_signed(lean);
+                let target = &mut self.pixels[start..start + SIDE];
                 match tile {
                     Tile::Pixels { pixels, stride, map } => {
                         let Some(source) = pixels.get(from * stride..from * stride + SIDE) else {
@@ -827,7 +910,7 @@ mod tests {
             [Buttons::NONE, Buttons::LEFT, Buttons::RIGHT, Buttons::ROTATE_CLOCKWISE, Buttons::SOFT_DROP];
         let (mut random, mut cells, mut kept) = (54_321_u32, Cells::NEW, [Stack::EMPTY; CELLS]);
         let (mut different, mut still, mut blown, mut origins) = (0, 0, 0, 0);
-        let mut stemmed = 0;
+        let (mut stemmed, mut leaning) = (0, 0);
         for tick in 0..20_000 {
             random = random.wrapping_mul(1_103_515_245).wrapping_add(12_345);
             game.step(moves[(random >> 16) as usize % moves.len()]);
@@ -848,7 +931,12 @@ mod tests {
             });
             let before = kept;
             let mut pending = [false; CELLS];
-            let changed = cells.update(&game, &winds, (tick, true), &mut kept, &mut pending);
+            // A gust now and then, also while the game has its own.
+            let leans = crate::gusts::leans(tick % 1000);
+            let mut changed = cells.update(&game, &winds, (tick, true), &mut kept, &mut pending);
+            // The game's own gust holds the garden's.
+            let held = matches!(game.phase(), Phase::Clearing(_) | Phase::Sweeping);
+            changed |= !held && cells.bend(leans, &mut kept, &mut pending);
             // The stems are checked on their own (`stems.rs`): here, that every stack at rest has them.
             for (position, at) in Position::all().map(|position| (position, game_index(position))) {
                 let Some(index) = index(position) else { continue };
@@ -858,6 +946,20 @@ mod tests {
                 assert_eq!(kept[index].stubs, stubs, "cell {at} at {tick}");
                 stemmed += usize::from(stubs != 0);
                 rebuilt[index].stubs = stubs;
+                let bends = matches!(
+                    crate::look::settled(&game.phase(), position, game.board().cell(position)),
+                    Some(Sprite::Blossom { .. } | Sprite::Rare { .. })
+                );
+                let column = usize::from(position.column.index());
+                let mut above = (at + COLUMNS..ROWS * COLUMNS).step_by(COLUMNS);
+                let top = above.all(|above| bytes(game.board())[above] == EMPTY);
+                let lean = match (held, bends && top) {
+                    (true, _) => kept[index].lean(),
+                    (false, true) => leans.of(column),
+                    (false, false) => 0,
+                };
+                rebuilt[index].bend(lean);
+                leaning += usize::from(lean != 0);
             }
             assert_eq!(kept, rebuilt);
             assert!(changed || kept == before, "stacks changed without saying so");
@@ -880,7 +982,7 @@ mod tests {
                     usize::from(Some(origin) != Position::all().find(|position| mask.contains(*position)));
             }
         }
-        assert!(stemmed > 1000, "{stemmed}");
+        assert!(stemmed > 1000 && leaning > 1000, "{stemmed} {leaning}");
         assert!(origins > 10, "clears that do not start from the first cell: {origins}");
         assert_eq!(Cells::NEW.origin(&CellMask::default()), None);
         assert!(
