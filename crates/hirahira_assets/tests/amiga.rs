@@ -244,7 +244,7 @@ fn sprites_read_back(build: &Path) {
             assert_eq!(extras.len(), offset + length, "the sections end the file");
         }
         // The master's rectangle goes from 5 to 34: row 20 of the first frame has pixels 5–36,
-        // outline included, in a colour of the bank, never the transparent one, like the cells of `cells/`.
+        // outline included, in a colour of the bank, never the transparent one, like the cells of `finished/`.
         let pixel = |x: usize| -> u8 {
             (0..4)
                 .map(|plane| {
@@ -301,7 +301,7 @@ fn the_amiga_command_writes_paintings_blossoms_sprites_digits_and_fonts_that_rea
     let mut written: Vec<String> = std::fs::read_dir(&build)
         .unwrap()
         .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
-        .filter(|name| name != "cells")
+        .filter(|name| name != "cells" && name != "finished")
         .collect();
     written.sort();
     assert_eq!(written.len(), 2 + 4 + 4 + 4 + 4 + 2 + 1 + 1 + 1 + 1 + 1 + 1, "{written:?}");
@@ -309,7 +309,10 @@ fn the_amiga_command_writes_paintings_blossoms_sprites_digits_and_fonts_that_rea
     let mut words = vec![0; u32::from_be_bytes(service[..4].try_into().unwrap()) as usize];
     assert_eq!(unpack::unpack(&service[4..], &mut words), Some(words.len()));
     assert_eq!(&words[..6], b"HHSE\0\x01", "the words of the service ema");
-    let cells: Vec<String> = seasons().iter().map(|season| format!("cells/blossoms-{season}.png")).collect();
+    let cells: Vec<String> = ["cells", "finished"]
+        .iter()
+        .flat_map(|folder| seasons().into_iter().map(move |season| format!("{folder}/blossoms-{season}.png")))
+        .collect();
 
     for name in ["garden-winter", "sea"] {
         let painting = Painting::read(&build, name);
@@ -351,7 +354,12 @@ fn the_amiga_command_writes_paintings_blossoms_sprites_digits_and_fonts_that_rea
         assert_eq!(pixels[20 * row + 4], 0xFF, "not on the left");
         assert!(pixels[31 * row + 20] < 24 && pixels[32 * row + 20] == 0xFF, "and below");
         // The full-colour cells: the flower full, the outline at half, the rest empty.
-        let image = image::open(build.join(format!("cells/blossoms-{season}.png"))).unwrap().into_rgba8();
+        let cells = |folder: &str| {
+            image::open(build.join(format!("{folder}/blossoms-{season}.png"))).unwrap().into_rgba8()
+        };
+        let (plain, image) = (cells("cells"), cells("finished"));
+        assert!(plain.pixels().zip(image.pixels()).all(|(one, other)| one.0[3] == other.0[3]), "one mask");
+        assert_ne!(plain, image, "the finish changes the colours");
         assert_eq!(image.dimensions(), (320, 320), "the sheet's six frames and the two sway frames");
         assert_eq!(
             [image.get_pixel(20, 20).0[3], image.get_pixel(35, 20).0[3], image.get_pixel(0, 0).0[3]],
@@ -544,6 +552,11 @@ fn an_output_that_cannot_be_written_is_reported() {
         "cells",
         |root| std::fs::create_dir_all(root.join("build/cells/blossoms-summer.png")).unwrap(),
         &["cells/blossoms-summer.png"],
+    );
+    broken(
+        "finished",
+        |root| std::fs::create_dir_all(root.join("build/finished/blossoms-summer.png")).unwrap(),
+        &["finished/blossoms-summer.png"],
     );
     broken(
         "cells-folder",

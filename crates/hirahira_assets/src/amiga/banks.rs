@@ -14,7 +14,7 @@
 //! neither the bank nor the six frames.
 //!
 //! **The flowers** come from a single function, [`flowers`], from the season's full-colour cells
-//! ([`Cells`], the intermediate file `cells/blossoms-<season>.png`): 40 × 40, with the mask, the
+//! ([`Cells`], the intermediate file `finished/blossoms-<season>.png`): 40 × 40, with the mask, the
 //! halftones of the rim and the outline already decided. It is the boundary with the reduction of
 //! the masters, which can change without touching the choice of colours.
 //!

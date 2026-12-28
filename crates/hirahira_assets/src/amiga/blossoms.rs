@@ -24,6 +24,9 @@
 //!   frames of the sheet, with the halftones towards the background like the flower. The frost has
 //!   its outline in its darkest tone, without halftones: it stays all ice, the same in every season.
 //!
+//! **The Amiga's own flowers** have a finish on top ([`Shrunk::finished`]): more relief, and an outline
+//! in the colour of the petal next to it. The plain cells stay the source of the MSX version.
+//!
 //! The full-colour cells have the [`ROWS`] frames of the sheet and then the sway frames, decided in
 //! the same way, with the outline colour of the sheet's frames: so the sway frames change nothing
 //! in the sheet's frames, in the screen colours or in the banks.
@@ -37,7 +40,9 @@
 use image::RgbaImage;
 
 use super::colour::{Lab, Rgb, from_linear, lab, linear, nearest, oklab, rgb_of, to_linear};
+use super::finish::{self, Relief};
 use super::layout::{FIELD, SCREEN_WIDTH};
+use super::palette::by_hue;
 use super::planar::{CELL_COLOURS, Sheet};
 
 /// The columns of a master: the six places.
@@ -162,35 +167,54 @@ impl Shrunk {
 
     /// The full-colour cells over the background `backing`, with the frost `frost` already
     /// retouched ([`super::frost::retouch`]) in column [`SLOTS`], row [`BUD`], and the rare blossom in
-    /// column [`RARE`].
+    /// column [`RARE`]. The flowers are plain, as in the masters: the MSX version starts from these.
     #[must_use]
     pub fn cells(&self, frost: &[Option<Lab>], backing: &Backing) -> Cells {
+        self.drawn(frost, backing, false)
+    }
+
+    /// Like [`Shrunk::cells`], with the finish of the Amiga's own flowers ([`finish`]): the same
+    /// pixels, with more relief and the outline in the colour of the petal next to it. The frost
+    /// stays as it is.
+    #[must_use]
+    pub fn finished(&self, frost: &[Option<Lab>], backing: &Backing) -> Cells {
+        self.drawn(frost, backing, true)
+    }
+
+    fn drawn(&self, frost: &[Option<Lab>], backing: &Backing, finished: bool) -> Cells {
         let cell = usize::from(self.cell);
         let sway = self.sway();
         let mut cells = Cells::with_rows(self.cell, ROWS + sway);
         let under = backing.colour;
-        for slot in 0..SLOTS {
-            let frames: Vec<Vec<[f32; 4]>> = (0..ROWS).map(|frame| self.cell(slot, frame)).collect();
-            let shade = shade(frames.iter().flatten(), backing);
-            let swaying: Vec<Vec<[f32; 4]>> = (0..sway).map(|turn| self.cell(slot, FRAMES + turn)).collect();
-            for (frame, pixels) in (0..ROWS + sway).zip(frames.iter().chain(&swaying)) {
-                cells.put(
-                    slot,
-                    frame,
-                    &with_shadow(halftones(pixels, under), pixels, cell, shade, Some(under)),
-                );
+        // The frames of a flower, the sheet's first: its tones and its outline come from those.
+        let mut put = |column: u16, rows: &[u16], frames: &[Vec<[f32; 4]>], sheet: usize| {
+            let relief = Relief::of(&frames[..sheet]);
+            let dark = shade(frames[..sheet].iter().flatten(), backing);
+            for (row, pixels) in rows.iter().zip(frames) {
+                let (pixels, shades) = if finished {
+                    (relief.apply(pixels, cell), finish::outline(pixels, cell))
+                } else {
+                    (pixels.clone(), vec![dark; pixels.len()])
+                };
+                let flower = halftones(&pixels, under);
+                cells.put(column, *row, &with_shadow(flower, &pixels, cell, &shades, Some(under)));
             }
+        };
+        let rows: Vec<u16> = (0..ROWS + sway).collect();
+        for slot in 0..SLOTS {
+            let frames: Vec<_> =
+                (0..ROWS).chain(FRAMES..FRAMES + sway).map(|frame| self.cell(slot, frame)).collect();
+            put(slot, &rows, &frames, usize::from(ROWS));
         }
-        let rare = self.rare();
-        let dark = shade(rare.iter().flatten(), backing);
-        for (row, pixels) in RARE_ROWS.into_iter().zip(&rare) {
-            cells.put(RARE, row, &with_shadow(halftones(pixels, under), pixels, cell, dark, Some(under)));
-        }
+        put(RARE, &RARE_ROWS, &self.rare(), RARE_ROWS.len());
         let frost_pixels = self.frost();
         let frost: Vec<Pixel> = frost.iter().map(|pixel| pixel.map_or(Pixel::Empty, Pixel::Flower)).collect();
         let dark = frost.iter().filter_map(|pixel| pixel.colour()).min_by(|a, b| a[0].total_cmp(&b[0]));
         let frost = match dark {
-            Some(dark) => with_shadow(frost, &frost_pixels, cell, linear(rgb_of(dark)), None),
+            Some(dark) => {
+                let shades = vec![linear(rgb_of(dark)); frost_pixels.len()];
+                with_shadow(frost, &frost_pixels, cell, &shades, None)
+            }
             None => frost,
         };
         cells.put(SLOTS, BUD, &frost);
@@ -278,18 +302,18 @@ fn shade<'a>(pixels: impl Iterator<Item = &'a [f32; 4]>, backing: &Backing) -> [
 }
 
 /// The outline around the flower `flower` of a cell of side `cell` with the coverages `pixels`:
-/// where the flower is not, the coverage shifted by [`SHADOW`] in the colour `shade`. With the
+/// where the flower is not, the coverage shifted by [`SHADOW`] in the pixel's colour of `shades`. With the
 /// background `under` it is decided like the flower, from [`COVERED`] and with the halftones;
 /// without, from [`SHOWN`] and in the full colour.
 fn with_shadow(
     mut flower: Vec<Pixel>,
     pixels: &[[f32; 4]],
     cell: usize,
-    shade: [f32; 3],
+    shades: &[[f32; 3]],
     under: Option<[f32; 3]>,
 ) -> Vec<Pixel> {
     for (at, pixel) in flower.iter_mut().enumerate() {
-        let (x, y) = (at % cell, at / cell);
+        let (x, y, shade) = (at % cell, at / cell, shades[at]);
         let alpha = SHADOW
             .iter()
             .filter(|(dx, dy)| x >= *dx && y >= *dy)
@@ -322,6 +346,15 @@ pub enum Pixel {
 }
 
 impl Pixel {
+    /// The same kind of pixel, with its colour through `change`.
+    fn map(self, change: impl Fn(Lab) -> Lab) -> Self {
+        match self {
+            Self::Empty => Self::Empty,
+            Self::Flower(colour) => Self::Flower(change(colour)),
+            Self::Outline(colour) => Self::Outline(change(colour)),
+        }
+    }
+
     /// The colour, if the pixel is drawn.
     #[must_use]
     pub const fn colour(self) -> Option<Lab> {
@@ -396,7 +429,7 @@ impl Cells {
     }
 
     /// The sheet on the colours `colours` (0–23 of the screen): each drawn pixel takes the nearest
-    /// colour in Oklab. The flower pixels on the rim, those with an empty or outline neighbour,
+    /// colour in Oklab, where the hue counts more ([`by_hue`]). The flower pixels on the rim, those with an empty or outline neighbour,
     /// choose it only among the colours of their place: those that are the nearest for an inner
     /// pixel of the flower, in one of its frames. The outline also among those that are the
     /// nearest for at least [`COMMON`] of the place's outline pixels. So a halftone of the rim that
@@ -409,7 +442,9 @@ impl Cells {
         let mut sheet = Sheet::new((self.cell, self.cell), (COLUMNS, ROWS));
         let (cell, width) = (usize::from(self.cell), self.width());
         let height = cell * usize::from(ROWS);
-        let pixels = &self.pixels[..width * height];
+        let colours: &[Lab] = &colours.iter().copied().map(by_hue).collect::<Vec<Lab>>();
+        let pixels: Vec<Pixel> =
+            self.pixels[..width * height].iter().map(|pixel| pixel.map(by_hue)).collect();
         let inner = |at: usize| {
             let (x, y) = (at % width, at / width);
             let flower = |other: usize| matches!(pixels[other], Pixel::Flower(_));
@@ -669,6 +704,17 @@ mod tests {
     /// visible.
     fn delta(first: Lab, second: Lab) -> f32 {
         crate::amiga::colour::distance(first, second).sqrt() * 100.0
+    }
+
+    #[test]
+    fn the_finish_draws_the_same_pixels_in_other_colours_and_leaves_the_frost() {
+        let shrunk = swaying(8, RED, 2);
+        let frost = retouch(&shrunk.frost(), 8, &Drawing::default());
+        let (plain, finished) =
+            (shrunk.cells(&frost, &Backing::plain(UNDER)), shrunk.finished(&frost, &Backing::plain(UNDER)));
+        assert_ne!(plain, finished);
+        assert!(plain.pixels.iter().zip(&finished.pixels).all(|(one, other)| same_kind(*one, *other)));
+        assert_eq!(plain.cell(SLOTS, BUD), finished.cell(SLOTS, BUD));
     }
 
     #[test]
