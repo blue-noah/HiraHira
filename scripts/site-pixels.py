@@ -38,7 +38,7 @@ write(blossom, "nemofira-amiga")
 
 # The capture has every dot doubled. The blossom is in a cell of 16 × 16; what is not blue or white is
 # the painting behind it.
-screen = Image.open(root / "web/msx/img/msx-spring.webp").convert("RGB").resize((320, 240), Image.Resampling.NEAREST)
+screen = Image.open(root / "web/site/img/msx.webp").convert("RGB").resize((320, 240), Image.Resampling.NEAREST)
 cell = screen.crop((64, 152, 80, 168)).convert("RGBA")
 for y in range(16):
     for x in range(16):

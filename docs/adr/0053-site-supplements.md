@@ -14,7 +14,7 @@ One site for all three was possible, but the addresses are published, the player
 
 - **Two supplements of the same book.** The Amiga and MSX sites use the atlas's styles, fonts, palettes, bar and footer. What makes each one its own is the content: the machine's real picture on the cover, its words, its empty screen.
 - **One source.** `atlas/tokens` and `atlas/site` are on every page of the three sites but `/play` of the main one. `atlas/parts` has what the home page and the supplements share; `atlas/machine`, `atlas/player` and `atlas/machine-404` have what only the supplements need. Their header, cover and seasons are one template each, in `site/templates/machine`, and read the machine from `site/data/machines.toml`.
-- **The cover is the machine's screen in today's season,** by the rule of the main site. It is shown whole, border included, and with sharp dots when it is larger than they are.
+- **The cover is the machine's screen in today's season,** by the rule of the main site. It begins at the painting, without the border around the picture, which on the MSX is a saturated brown that would weigh more than the garden. The dots stay sharp when they are shown larger than they are.
 - **The three sites are in every bar and in every menu.** On a phone, in the menu.
 - **The practical part keeps its words, its order and its anchors:** what it needs, the controls, the files with their checksums, how to run it. The table of the controls is closed on the landing page, as on the atlas, and open under the player. Printing the page gives the sheet to keep with the disks or the cartridge.
 - **The installed app is still the player alone** (ADR 0052).

@@ -5,8 +5,8 @@ slug = "amiga"
 name = "Amiga 1200"
 version = "The Amiga version"
 captured = "Copperline"
-width = 716
-height = 540
+width = 686
+height = 511
 small = 480
 browser = "Play it here, in the browser"
 made = 'Made with Rust for the 68020 · Played here in <a href="https://github.com/CopperlineHQ/Copperline">Copperline</a>'
@@ -17,8 +17,8 @@ slug = "msx"
 name = "MSX2++"
 version = "The MSX version"
 captured = "openMSX"
-width = 640
-height = 480
+width = 512
+height = 424
 small = 0
 browser = "The other versions"
 made = 'Made with Rust for the Z80 · Played here in <a href="https://github.com/fuujii256/WebBlueMSX-Plus">webBlueMSX+</a>'
