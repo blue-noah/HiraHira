@@ -1,0 +1,2 @@
+{% for season in game.seasons %}{% set note = seasons[season.slug] %}        <figure>{{ <capture machine={machine} season={season.slug} sizes="(width < 48rem) 90vw, (width < 130rem) 44vw, 22vw" eager={false}/> }}<figcaption><strong>{{ season.name }} · <span lang="ja">{{ note.kanji }}</span> {{ note.reading }}</strong>{% for flower in season.flowers %}{% if loop.last %} and {% elif not loop.first %}, {% endif %}{{ flower.name[0] | upper }}{{ flower.name[1:] }} ({{ flower.common | safe }}){% endfor %}.</figcaption></figure>{% if not loop.last %}
+{% endif %}{% endfor %}

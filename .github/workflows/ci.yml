@@ -94,7 +94,7 @@ jobs:
             # for the words that only the published pages have, with the checksums; that scripts/site.sh
             # can write those is tried by the site job. A change to the main site alone does not wait
             # for the emulators.
-            echo "amiga-site=$(has '^amiga/|^assets/build/amiga/|^web/amiga/|^site/(content|styles|templates)/amiga/|^crates/hirahira_(controls|core|game|garden)/|^crates/hirahira_assets/src/site|^web/site/(fonts/eb-garamond|favicon\.svg$)|^web/worker/|^web/smoke/(offline-player|serve)\.mjs$|^scripts/(build-amiga-site\.sh|offline\.py|amiga-player\.toml)$|^\.github/actions/zola/')"
+            echo "amiga-site=$(has '^amiga/|^assets/build/amiga/|^web/amiga/|^site/(content|styles|templates)/amiga/|^crates/hirahira_(controls|core|game|garden)/|^crates/hirahira_assets/src/site|^web/site/(fonts/(newsreader|hanken-grotesk|shippori-mincho)|favicon\.svg$)|^web/worker/|^web/smoke/(offline-player|serve)\.mjs$|^scripts/(build-amiga-site\.sh|offline\.py|amiga-player\.toml)$|^\.github/actions/zola/')"
             # The pages are written from the game's data, the keys included, and their plates from the
             # renderer, the Amiga's painting and the numbers in the decisions; the statistics' script
             # and endpoint share the game's lists (ADR 0034).
@@ -103,7 +103,7 @@ jobs:
             # Amiga's blossoms; its check plays the reference game of the Amiga's crate.
             echo "msx=$(has '^msx/|^crates/hirahira_(assets|controls|core)/|^amiga/rust-core/|^assets/art/backgrounds/|^assets/build/amiga/cells/')"
             # The MSX site carries the ROM: the same, and the pages with their data.
-            echo "msx-site=$(has '^msx/|^crates/hirahira_(assets|controls|core)/|^amiga/rust-core/|^assets/art/backgrounds/|^assets/build/amiga/cells/|^web/msx/|^site/(content|styles|templates)/msx/|^crates/hirahira_(game|garden)/|^web/site/fonts/eb-garamond|^web/smoke/((msx-player|offline-player|serve)\.mjs|package.*\.json)$|^web/worker/|^scripts/(build-msx-(site|player)\.sh|offline\.py)$|^\.github/actions/zola/')"
+            echo "msx-site=$(has '^msx/|^crates/hirahira_(assets|controls|core)/|^amiga/rust-core/|^assets/art/backgrounds/|^assets/build/amiga/cells/|^web/msx/|^site/(content|styles|templates)/msx/|^crates/hirahira_(game|garden)/|^web/site/fonts/(newsreader|hanken-grotesk|shippori-mincho)|^web/smoke/((msx-player|offline-player|serve)\.mjs|package.*\.json)$|^web/worker/|^scripts/(build-msx-(site|player)\.sh|offline\.py)$|^\.github/actions/zola/')"
             echo "deps=$(has '(^|/)Cargo\.(toml|lock)$|^deny\.toml$')"
           } | tee -a "$GITHUB_OUTPUT"
 

@@ -1,3 +1,5 @@
+{% set machines = load_data(path="data/machines.toml") -%}
+{% set machine = machines.amiga -%}
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -6,40 +8,34 @@
   <title>Please insert volume: page not found · HiraHira for the Amiga 1200</title>
   <meta name="description" content="This page is not here: the disk it was on is not in any drive.">
   <meta name="robots" content="noindex, follow">
-  <meta name="theme-color" content="#f4efe6">
-  <link rel="icon" href="/favicon.ico" sizes="32x32">
-  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
-  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
-{% include "view-transition.html" %}
+{% include "head.html" %}
   <style>
-{{ <styles names={["tokens", "site", "port", "amiga/404"]}/> }}
+{{ <styles names={["atlas/tokens", "atlas/site", "atlas/machine", "404", "atlas/machine-404"]}/> }}
   </style>
 </head>
 <body>
 
-{% include "amiga/header.html" %}
+{% include "machine/header.html" %}
 
 <main id="main" tabindex="-1">
   <section class="lost">
-    <div class="wrap">
-      <div class="requester" role="img" aria-label="An Amiga system requester, asking for a disk that is not in any drive.">
-        <p class="bar">System Request</p>
-        <p>Please insert volume<br><strong>ThisPage:</strong><br>in any drive</p>
-        <p class="choices"><span>Retry</span><span>Cancel</span></p>
-      </div>
-      <div>
-        <h1>Please insert volume ThisPage: in any drive</h1>
-        <p class="lead">The page you were looking for is not here: the disk it was on is not in any drive. No need to swap disks: the way home is below.</p>
-        <p class="ways">
-          <a class="button" href="/">Back to the Amiga version</a>
-          <a class="quiet" href="https://hirahira.keepcalm.fun/">Or the main site</a>
-        </p>
-      </div>
+    <div class="requester" role="img" aria-label="An Amiga system requester, asking for a disk that is not in any drive.">
+      <p class="bar">System Request</p>
+      <p>Please insert volume<br><strong>ThisPage:</strong><br>in any drive</p>
+      <p class="choices"><span>Retry</span><span>Cancel</span></p>
+    </div>
+    <div>
+      <h1>Please insert volume ThisPage: in any drive</h1>
+      <p class="lead">The page you were looking for is not here: the disk it was on is not in any drive. No need to swap disks: the way home is below.</p>
+      <p class="do">
+        <a class="button" href="/">Back to the Amiga version</a>
+        <a href="https://hirahira.keepcalm.fun/">Or the main site</a>
+      </p>
     </div>
   </section>
 </main>
 
-{% include "amiga/footer.html" %}
+{% include "footer.html" %}
 
 </body>
 </html>

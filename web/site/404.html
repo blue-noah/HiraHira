@@ -24,31 +24,22 @@
   <link rel="preload" as="font" href="/fonts/newsreader-text.woff2?v=5442e74fdd8e" type="font/woff2" crossorigin>
   <link rel="preload" as="font" href="/fonts/newsreader-display.woff2?v=92a5f00c1ac1" type="font/woff2" crossorigin>
   <style>
-    /* The atlas (ADR 0051). Its fonts are cut by scripts/site-fonts.sh to the characters the pages use:
-       Newsreader for the text, its display cut for the headings, its italics for the Latin names; Hanken
-       Grotesk for the labels; Shippori Mincho for the Japanese. font-display: swap never hides a text
-       while its font arrives. */
     @font-face { font-family: "Newsreader"; font-display: swap; src: url("/fonts/newsreader-text.woff2?v=5442e74fdd8e") format("woff2"); unicode-range: U+0020-007E, U+00A0, U+00A9, U+00B7, U+00D7, U+00E9, U+014C-014D, U+016A-016B, U+2013-2014, U+2018-2019, U+201C-201D, U+2026, U+2212; }
     @font-face { font-family: "Newsreader"; font-style: italic; font-display: swap; src: url("/fonts/newsreader-italic.woff2?v=5cfa87532216") format("woff2"); unicode-range: U+0020-007E, U+00A0, U+00A9, U+00B7, U+00D7, U+00E9, U+014C-014D, U+016A-016B, U+2013-2014, U+2018-2019, U+201C-201D, U+2026, U+2212; }
     @font-face { font-family: "Newsreader Display"; font-display: swap; src: url("/fonts/newsreader-display.woff2?v=92a5f00c1ac1") format("woff2"); unicode-range: U+0020-007E, U+00A0, U+00A9, U+00B7, U+00D7, U+00E9, U+014C-014D, U+016A-016B, U+2013-2014, U+2018-2019, U+201C-201D, U+2026, U+2212; }
     @font-face { font-family: "Hanken Grotesk"; font-weight: 400 600; font-display: swap; src: url("/fonts/hanken-grotesk.woff2?v=40a179c4e826") format("woff2"); unicode-range: U+0020-007E, U+00A0, U+00A9, U+00B7, U+00D7, U+00E9, U+014C-014D, U+016A-016B, U+2013-2014, U+2018-2019, U+201C-201D, U+2026, U+2212; }
     @font-face { font-family: "Shippori Mincho"; font-display: swap; src: url("/fonts/shippori-mincho.woff2?v=bbee4b45fd3d") format("woff2"); unicode-range: U+3040-30FF, U+4E00-9FFF; }
-    /* Stand in while the fonts arrive, as wide and as tall as them, so that nothing moves. */
     @font-face { font-family: "Text fallback"; src: local("Times New Roman"), local("Liberation Serif"); size-adjust: 100.2%; ascent-override: 73.3%; descent-override: 26.4%; line-gap-override: 0%; }
     @font-face { font-family: "Text fallback"; font-style: italic; src: local("Times New Roman Italic"), local("Liberation Serif Italic"); size-adjust: 92.7%; ascent-override: 79.3%; descent-override: 28.6%; line-gap-override: 0%; }
     @font-face { font-family: "Display fallback"; src: local("Times New Roman"), local("Liberation Serif"); size-adjust: 108.2%; ascent-override: 67.9%; descent-override: 24.5%; line-gap-override: 0%; }
     @font-face { font-family: "Label fallback"; src: local("Arial"), local("Liberation Sans"); size-adjust: 101.3%; ascent-override: 98.7%; descent-override: 29.9%; line-gap-override: 0%; }
 
-    /* The order of the layers: later layers win, whatever the specificity. */
     @layer tokens, base, layout, components, motion, forced, print;
 
-    /* How far the cherry is taken apart, from 0 to 1. */
     @property --open { syntax: "<number>"; inherits: true; initial-value: 0.34; }
 
     @layer tokens {
       :root {
-        /* Plain colours and a media query, which every browser reads: a colour that a browser does not
-           know would take with it the bar, the buttons and the drawings that use it. */
         color-scheme: light dark;
         --page: #f1f6f7; --leaf: #fafdfd; --line: #c1cdd1; --ink: #213241; --soft: #4c5d6a; --rose: #9b3f5a; --blue: #2f628a; --stem: #6d8a64; --good: #1c5e39; --bad: #9e2d26; --poor: #784e14; --bar-blue: #7fa4bd; --bar-rose: #d1b0bc;
 
@@ -60,7 +51,6 @@
 
         --side: clamp(1.15rem, 5vw, 9rem);
         --rise: clamp(4rem, 8vw, 11rem);
-        /* The height of the bar at the top: what a link leads to stops under it. */
         --bar: 3.4rem;
       }
       @media screen and (prefers-color-scheme: dark) {
@@ -69,12 +59,10 @@
     }
     @layer base {
       *, ::before, ::after { box-sizing: border-box; min-width: 0; }
-      /* Whatever a style says of how it is shown. */
       [hidden] { display: none !important; }
-      /* The letters grow with the window, from a phone to a 5K display, and with the reader's own size. */
       html {
         font: 400 clamp(1.09rem, 1rem + 0.32vw, 1.7rem)/1.62 var(--text);
-        background: var(--page); color: var(--ink); scroll-padding-top: calc(3.4em + 2px); /* --bar, and the line under it: WebKit counts a rem of the root's own as 16 px. */ -webkit-text-size-adjust: 100%;
+        background: var(--page); color: var(--ink); scroll-padding-top: calc(3.4em + 2px); -webkit-text-size-adjust: 100%;
       }
       @media (width > 160rem) { html { font-size: 0.82vw; } }
       @media (prefers-reduced-motion: no-preference) { html { scroll-behavior: smooth; } }
@@ -105,8 +93,6 @@
     }
 
     @layer components {
-      /* The months: a line one pixel wide each, placed one by one. A gradient that repeats every twelfth of
-         the width loses some of them where the twelfth is not a whole number of pixels. */
       .bar { --ticks: linear-gradient(var(--line), var(--line)) 0.000% 0 / 1px 100% no-repeat,
           linear-gradient(var(--line), var(--line)) 8.333% 0 / 1px 100% no-repeat,
           linear-gradient(var(--line), var(--line)) 16.667% 0 / 1px 100% no-repeat,
@@ -119,7 +105,6 @@
           linear-gradient(var(--line), var(--line)) 75.000% 0 / 1px 100% no-repeat,
           linear-gradient(var(--line), var(--line)) 83.333% 0 / 1px 100% no-repeat,
           linear-gradient(var(--line), var(--line)) 91.667% 0 / 1px 100% no-repeat; }
-      /* The colour of each flower, dark or light enough to be seen on the page (scripts/site-plates.py). */
       [style*="--day-of"] { --of: var(--day-of); }
       @media screen and (prefers-color-scheme: dark) { [style*="--day-of"] { --of: var(--night-of); } }
 
@@ -130,7 +115,6 @@
         &:hover { color: var(--page); }
       }
 
-      /* A solid bar: what scrolls goes under it whole, and never shows through its words. */
       header.top {
         position: sticky; top: 0; z-index: 10; background: var(--page); border-bottom: 1px solid var(--line); font: min(1rem, 5vw)/1.2 var(--label);
         & .wrap { display: flex; align-items: center; height: var(--bar); gap: clamp(0.2rem, 1.2vw, 1.6rem); }
@@ -144,8 +128,6 @@
       }
       @media (width < 48rem) { header.top .numerals { display: none; } }
 
-      /* The contents: a native popover under the bar, so Esc and a tap outside close it and the focus
-         goes back to its button. */
       #site-menu {
         position: fixed; inset: var(--bar) 0 auto auto; width: min(44rem, 100%); max-height: calc(100dvh - var(--bar)); overflow: auto;
         margin: 0; border: 1px solid var(--line); border-top: 0; background: var(--leaf); color: var(--ink); padding: 1.4rem var(--side) 1.8rem;
@@ -180,7 +162,6 @@
       }
     }
 
-    /* The colours are the reader's own: what was told by a ground is told by a border or by their ink. */
     @layer forced {
       @media (forced-colors: active) {
         .button, .skip-link { border: 1px solid; }
@@ -227,7 +208,6 @@
     }
 
     @layer motion {
-      /* The koi circles the pond; for those who ask for less motion, it rests. */
       @media (prefers-reduced-motion: no-preference) { .empty-pond .swim { animation: circle 24s linear infinite; } }
       @keyframes circle { to { rotate: 1turn; } }
     }
@@ -274,6 +254,8 @@
             <li><a href="/#faq">Questions</a></li>
             <li><a href="/app">HiraHira as an app</a></li>
             <li><a href="/statistics">Statistics</a></li>
+            <li><a href="https://amiga.hirahira.keepcalm.fun/">On the Amiga 1200</a></li>
+            <li><a href="https://msx.hirahira.keepcalm.fun/">On the MSX2++</a></li>
           </ul>
         </div>
       </div>
@@ -320,6 +302,7 @@
     <span>© 2026 HiraHira · keepcalm.fun</span>
     <span>Made with Rust and WebGPU · <a href="/status">Can this browser play it?</a></span>
     <span>Also on the <a href="https://amiga.hirahira.keepcalm.fun/">Amiga 1200</a> and the <a href="https://msx.hirahira.keepcalm.fun/">MSX2++</a> · <a href="/statistics">Anonymous statistics</a></span>
+
     <span>Set in <a href="/licenses/Newsreader-OFL.txt">Newsreader</a> by Production Type, <a href="/licenses/HankenGrotesk-OFL.txt">Hanken Grotesk</a> by Alfredo Marco Pradil and <a href="/licenses/ShipporiMincho-OFL.txt">Shippori Mincho</a> by FONTDASU; the game in <a href="/licenses/EBGaramond-OFL.txt">EB Garamond</a> by Georg Duffner and Octavio Pardo. All under the SIL Open Font License.</span>
   </div>
 </footer>

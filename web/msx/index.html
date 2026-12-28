@@ -7,10 +7,13 @@
   <meta name="description" content="HiraHira, the calm falling-blossom puzzle game, for the MSX2++ with the V9968: 256 colours of its own choice, sprites with 15 colours, FM music, one 1 MB cartridge image. Free to download.">
   <link rel="canonical" href="https://msx.hirahira.keepcalm.fun/">
   <meta name="robots" content="index, follow, max-image-preview:large">
-  <meta name="theme-color" content="#f4efe6">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#f1f6f7" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#162025" media="(prefers-color-scheme: dark)">
   <link rel="icon" href="/favicon.ico" sizes="32x32">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+  <link rel="manifest" href="/site.webmanifest">
   <!-- Pages of the site cross-fade into each other. The rule must sit inline in the <head>: Chrome
        ignores it from a stylesheet that arrives later. Not for those who ask for less motion. -->
   <style>
@@ -18,6 +21,9 @@
       @view-transition { navigation: auto; }
     }
   </style>
+
+  <link rel="preload" as="font" href="/fonts/newsreader-text.woff2?v=5442e74fdd8e" type="font/woff2" crossorigin>
+  <link rel="preload" as="font" href="/fonts/newsreader-display.woff2?v=92a5f00c1ac1" type="font/woff2" crossorigin>
 
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="HiraHira">
@@ -33,9 +39,6 @@
   <meta name="twitter:title" content="HiraHira for the MSX2++">
   <meta name="twitter:description" content="The calm falling-blossom puzzle game for the V9968, on one cartridge image.">
   <meta name="twitter:image" content="https://msx.hirahira.keepcalm.fun/img/og-msx.jpg?v=0a0e87ee42bc">
-
-  <link rel="preload" as="font" href="/fonts/eb-garamond-latin.woff2?v=fd244829d059" type="font/woff2" crossorigin>
-  <link rel="preload" as="image" href="/img/msx-spring.webp?v=422566b99615" fetchpriority="high">
 
   <script type="application/ld+json">
   {
@@ -70,305 +73,258 @@
   </script>
 
   <style>
-    /* EB Garamond, the game's font (ADR 0021), subset to Latin by scripts/site-fonts.sh, for the
-       headings only: one weight, so nothing is synthesised. The landing page preloads it, and
-       font-display: swap never hides the text while it arrives. Until then a local serif scaled to
-       Garamond's width and height stands in, so the swap barely moves the layout. */
-    @font-face {
-      font-family: "EB Garamond";
-      font-style: normal;
-      font-weight: 400;
-      font-display: swap;
-      src: url("/fonts/eb-garamond-latin.woff2?v=fd244829d059") format("woff2");
-      unicode-range: U+0000-00FF, U+0131, U+014C-014D, U+0152-0153, U+016A-016B, U+02BB-02BC, U+02C6,
-        U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2212, U+2215, U+FEFF, U+FFFD;
-    }
-    @font-face {
-      font-family: "EB Garamond fallback";
-      src: local("Times New Roman"), local("TimesNewRomanPSMT");
-      size-adjust: 94%;
-      ascent-override: 107%;
-      descent-override: 32%;
-      line-gap-override: 0%;
-    }
-    /* The order of the layers: later layers win, whatever the specificity. */
-    @layer tokens, base, layout, components, motion, print;
+    @font-face { font-family: "Newsreader"; font-display: swap; src: url("/fonts/newsreader-text.woff2?v=5442e74fdd8e") format("woff2"); unicode-range: U+0020-007E, U+00A0, U+00A9, U+00B7, U+00D7, U+00E9, U+014C-014D, U+016A-016B, U+2013-2014, U+2018-2019, U+201C-201D, U+2026, U+2212; }
+    @font-face { font-family: "Newsreader"; font-style: italic; font-display: swap; src: url("/fonts/newsreader-italic.woff2?v=5cfa87532216") format("woff2"); unicode-range: U+0020-007E, U+00A0, U+00A9, U+00B7, U+00D7, U+00E9, U+014C-014D, U+016A-016B, U+2013-2014, U+2018-2019, U+201C-201D, U+2026, U+2212; }
+    @font-face { font-family: "Newsreader Display"; font-display: swap; src: url("/fonts/newsreader-display.woff2?v=92a5f00c1ac1") format("woff2"); unicode-range: U+0020-007E, U+00A0, U+00A9, U+00B7, U+00D7, U+00E9, U+014C-014D, U+016A-016B, U+2013-2014, U+2018-2019, U+201C-201D, U+2026, U+2212; }
+    @font-face { font-family: "Hanken Grotesk"; font-weight: 400 600; font-display: swap; src: url("/fonts/hanken-grotesk.woff2?v=40a179c4e826") format("woff2"); unicode-range: U+0020-007E, U+00A0, U+00A9, U+00B7, U+00D7, U+00E9, U+014C-014D, U+016A-016B, U+2013-2014, U+2018-2019, U+201C-201D, U+2026, U+2212; }
+    @font-face { font-family: "Shippori Mincho"; font-display: swap; src: url("/fonts/shippori-mincho.woff2?v=bbee4b45fd3d") format("woff2"); unicode-range: U+3040-30FF, U+4E00-9FFF; }
+    @font-face { font-family: "Text fallback"; src: local("Times New Roman"), local("Liberation Serif"); size-adjust: 100.2%; ascent-override: 73.3%; descent-override: 26.4%; line-gap-override: 0%; }
+    @font-face { font-family: "Text fallback"; font-style: italic; src: local("Times New Roman Italic"), local("Liberation Serif Italic"); size-adjust: 92.7%; ascent-override: 79.3%; descent-override: 28.6%; line-gap-override: 0%; }
+    @font-face { font-family: "Display fallback"; src: local("Times New Roman"), local("Liberation Serif"); size-adjust: 108.2%; ascent-override: 67.9%; descent-override: 24.5%; line-gap-override: 0%; }
+    @font-face { font-family: "Label fallback"; src: local("Arial"), local("Liberation Sans"); size-adjust: 101.3%; ascent-override: 98.7%; descent-override: 29.9%; line-gap-override: 0%; }
+
+    @layer tokens, base, layout, components, motion, forced, print;
+
+    @property --open { syntax: "<number>"; inherits: true; initial-value: 0.34; }
 
     @layer tokens {
       :root {
-        --color-surface: oklch(95.4% 0.013 82);
-        --color-surface-muted: oklch(91.8% 0.022 83);
-        --color-surface-raised: oklch(98% 0.009 85);
-        --color-surface-night: oklch(27% 0.023 157);
-        --color-pond-deep: oklch(24.5% 0.035 215);
-        --color-pond-light: oklch(33% 0.045 205);
-        --color-text-primary: oklch(28.7% 0.008 75);
-        --color-text-secondary: oklch(46% 0.016 78);
-        --color-text-on-night: oklch(95.4% 0.013 82);
-        --color-border: oklch(85.2% 0.03 83);
-        --color-accent: oklch(55.6% 0.147 11);
-        --color-accent-strong: oklch(47% 0.128 10);
-        --color-accent-text: oklch(50% 0.15 11);
-        --color-on-accent: oklch(100% 0 0);
-        --color-focus: oklch(47% 0.128 10);
-        --color-focus-on-night: oklch(95.4% 0.013 82);
-        --color-shadow: oklch(30% 0.03 60);
-        --color-shade: oklch(0% 0 0);
-        --color-koi-white: oklch(95% 0.012 80);
-        --color-koi-red: oklch(56% 0.19 30);
-        --color-pad: oklch(55% 0.1 145);
-        --color-pad-vein: oklch(70% 0.09 140);
-        --color-ripple: oklch(88% 0.06 190);
-        --color-season-spring: oklch(50% 0.14 2);
-        --color-season-summer: oklch(47% 0.1 140);
-        --color-season-autumn: oklch(49% 0.13 45);
-        --color-season-winter: oklch(47% 0.06 252);
-        --color-feedback-success: oklch(48% 0.11 150);
-        --color-feedback-error: oklch(50% 0.16 25);
-        --color-feedback-warning: oklch(52% 0.11 75);
-        --serif: "EB Garamond", "EB Garamond fallback", Georgia, serif;
-        --sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-        --japanese: "Hiragino Mincho ProN", "Yu Mincho", "Noto Serif JP", serif;
+        color-scheme: light dark;
+        --page: #f1f6f7; --leaf: #fafdfd; --line: #c1cdd1; --ink: #213241; --soft: #4c5d6a; --rose: #9b3f5a; --blue: #2f628a; --stem: #6d8a64; --good: #1c5e39; --bad: #9e2d26; --poor: #784e14; --bar-blue: #7fa4bd; --bar-rose: #d1b0bc;
+
+        --text: "Newsreader", "Text fallback", Georgia, serif;
+        --display: "Newsreader Display", "Display fallback", Georgia, serif;
+        --label: "Hanken Grotesk", "Label fallback", Arial, sans-serif;
+        --code: ui-monospace, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+        --japanese: "Shippori Mincho", "Hiragino Mincho ProN", "Noto Serif CJK JP", serif;
+
+        --side: clamp(1.15rem, 5vw, 9rem);
+        --rise: clamp(4rem, 8vw, 11rem);
+        --bar: 3.4rem;
+      }
+      @media screen and (prefers-color-scheme: dark) {
+        :root { --page: #162025; --leaf: #1d282e; --line: #3e4a51; --ink: #dce7ea; --soft: #a0b1b9; --rose: #eea7b6; --blue: #8fbee0; --stem: #8fae88; --good: #8ecfa4; --bad: #f8a59a; --poor: #e3be80; --bar-blue: #4d7794; --bar-rose: #68535c; }
       }
     }
     @layer base {
-      * { box-sizing: border-box; }
-      html { scroll-padding-top: 4.5rem; }
-      /* Smooth scrolling to the sections only for those who do not ask for less motion. */
+      *, ::before, ::after { box-sizing: border-box; min-width: 0; }
+      [hidden] { display: none !important; }
+      html {
+        font: 400 clamp(1.09rem, 1rem + 0.32vw, 1.7rem)/1.62 var(--text);
+        background: var(--page); color: var(--ink); scroll-padding-top: calc(3.4em + 2px); -webkit-text-size-adjust: 100%;
+      }
+      @media (width > 160rem) { html { font-size: 0.82vw; } }
       @media (prefers-reduced-motion: no-preference) { html { scroll-behavior: smooth; } }
-      body {
-        margin: 0; background: var(--color-surface); color: var(--color-text-primary);
-        font: 17px/1.65 var(--sans);
-        -webkit-font-smoothing: antialiased;
-      }
-      /* A visible ring on everything that takes the focus from the keyboard. */
-      :focus-visible { outline: 3px solid var(--color-focus); outline-offset: 3px; border-radius: 4px; }
-      main:focus { outline: none; }
-      img { max-width: 100%; height: auto; display: block; }
-      a { color: var(--color-accent-strong); }
-      [lang="ja"] { font-family: var(--japanese); }
-      h1, h2, h3, h4 {
-        font-family: var(--serif); font-weight: 400; font-synthesis: none; line-height: 1.2;
-        color: var(--color-text-primary); text-wrap: balance;
-      }
-      h2 { font-size: clamp(1.9rem, 3.4vw, 2.6rem); margin: 0 0 0.4em; }
-      h3 { font-size: 1.45rem; margin: 0 0 0.3em; }
+      body { margin: 0; overflow-x: clip; }
+      h1, h2, h3, h4, p, figure, dl, dd, ul, ol { margin: 0; }
+      img, svg { display: block; max-width: 100%; height: auto; }
       p, li, dd, td { text-wrap: pretty; }
+      a { color: inherit; text-underline-offset: 0.2em; text-decoration-thickness: 1px; &:hover { color: var(--rose); } }
+      h1, h2 { font-family: var(--display); font-weight: 400; font-synthesis: none; line-height: 1.1; letter-spacing: -0.014em; text-wrap: balance; overflow-wrap: break-word; }
+      h1 { font-size: clamp(3.1rem, 1.3rem + 6.4vw, 12rem); line-height: 0.92; }
+      h2 { font-size: clamp(2.05rem, 1.3rem + 2.8vw, 5rem); }
+      h3, h4 { font: 600 1em/1.35 var(--label); }
+      strong, th { font-family: var(--label); font-weight: 600; font-size: 0.94em; }
+      code { font: 0.84em/1.6 var(--code); overflow-wrap: anywhere; }
       kbd {
-        font: 600 0.85rem/1 var(--sans); background: var(--color-surface-raised); border: 1px solid var(--color-border);
-        border-bottom-width: 2px; border-radius: 6px; padding: 0.2rem 0.45rem; margin: 0 0.1rem; white-space: nowrap;
+        display: inline-block; min-width: 1.9em; padding: 0.2em 0.5em; text-align: center; white-space: nowrap;
+        font: 500 0.82em/1.3 var(--label); border: 1px solid var(--soft); border-bottom-width: 2px; border-radius: 4px; background: var(--leaf);
       }
+      [lang="ja"] { font-family: var(--japanese); font-style: normal; }
+      :focus-visible { outline: 2px solid var(--blue); outline-offset: 4px; border-radius: 3px; }
+      main:focus { outline: none; }
     }
 
     @layer layout {
-      .wrap { width: min(1120px, 100% - 2.5rem); margin-inline: auto; }
-      section {
-        padding: clamp(3rem, 7vw, 5.5rem) 0;
-        & + section { border-top: 1px solid var(--color-border); }
-      }
-      .lead { font-size: 1.15rem; color: var(--color-text-secondary); max-width: 46rem; }
+      .wrap { padding-inline: var(--side); }
+      section { padding: var(--rise) var(--side); }
+      section + section { border-top: 1px solid var(--line); }
     }
 
     @layer components {
+      .bar { --ticks: linear-gradient(var(--line), var(--line)) 0.000% 0 / 1px 100% no-repeat,
+          linear-gradient(var(--line), var(--line)) 8.333% 0 / 1px 100% no-repeat,
+          linear-gradient(var(--line), var(--line)) 16.667% 0 / 1px 100% no-repeat,
+          linear-gradient(var(--line), var(--line)) 25.000% 0 / 1px 100% no-repeat,
+          linear-gradient(var(--line), var(--line)) 33.333% 0 / 1px 100% no-repeat,
+          linear-gradient(var(--line), var(--line)) 41.667% 0 / 1px 100% no-repeat,
+          linear-gradient(var(--line), var(--line)) 50.000% 0 / 1px 100% no-repeat,
+          linear-gradient(var(--line), var(--line)) 58.333% 0 / 1px 100% no-repeat,
+          linear-gradient(var(--line), var(--line)) 66.667% 0 / 1px 100% no-repeat,
+          linear-gradient(var(--line), var(--line)) 75.000% 0 / 1px 100% no-repeat,
+          linear-gradient(var(--line), var(--line)) 83.333% 0 / 1px 100% no-repeat,
+          linear-gradient(var(--line), var(--line)) 91.667% 0 / 1px 100% no-repeat; }
+      [style*="--day-of"] { --of: var(--day-of); }
+      @media screen and (prefers-color-scheme: dark) { [style*="--day-of"] { --of: var(--night-of); } }
+
       .skip-link {
-        position: absolute; left: 1rem; top: 0; z-index: 100; translate: 0 -120%;
-        background: var(--color-text-primary); color: var(--color-surface); padding: 0.6rem 1rem;
-        border-radius: 0 0 8px 8px; font-weight: 600; text-decoration: none;
-        &:focus-visible { translate: 0 0; outline-offset: 2px; }
+        position: fixed; left: 0; top: 0; z-index: 100; translate: 0 -120%;
+        background: var(--ink); color: var(--page); padding: 0.9rem 1.3rem; font: 600 1rem/1.2 var(--label);
+        &:focus-visible { translate: 0 0; outline-offset: -6px; outline-color: var(--page); }
+        &:hover { color: var(--page); }
       }
 
       header.top {
-        position: sticky; top: 0; z-index: 10; border-bottom: 1px solid var(--color-border);
-        background: color-mix(in oklch, var(--color-surface), transparent 10%); backdrop-filter: blur(8px);
-        & .wrap { display: flex; align-items: center; gap: 1rem; min-height: 3.5rem; }
+        position: sticky; top: 0; z-index: 10; background: var(--page); border-bottom: 1px solid var(--line); font: min(1rem, 5vw)/1.2 var(--label);
+        & .wrap { display: flex; align-items: center; height: var(--bar); gap: clamp(0.2rem, 1.2vw, 1.6rem); }
+        & a, & button { display: flex; align-items: center; min-height: 44px; min-width: 24px; text-decoration: none; }
+        & .brand { font-weight: 600; margin-right: auto; }
+        & nav { display: flex; align-items: center; gap: inherit; }
+        & .numerals { display: flex; list-style: none; padding: 0; & a { justify-content: center; padding-inline: clamp(0.45rem, 0.9vw, 1rem); font: 1.05rem/1 var(--text); padding-top: 0.32rem; } }
+        & .play { font-weight: 600; padding-left: 0.6em; }
+        & .menu-button { font: 500 0.95em/1 var(--label); color: inherit; background: none; border: 0; padding: 0 0.6em; cursor: pointer; &:hover { color: var(--rose); } }
+        & :focus-visible { outline-offset: -4px; }
       }
-      .brand {
-        font-family: var(--serif); font-size: 1.45rem; color: var(--color-text-primary); text-decoration: none;
-        margin-right: auto;
-        & span { color: var(--color-accent-text); }
-      }
+      @media (width < 48rem) { header.top .numerals { display: none; } }
 
-      /* The links: in a row on wide screens; on phones in a menu that opens from its button. The
-         menu is a native popover: Esc and a tap outside close it, and the focus goes back to the
-         button. */
-      .menu-button {
-        display: none; align-items: center; gap: 0.4rem; min-height: 2.75rem; padding: 0 0.9rem;
-        font: inherit; font-size: 0.95rem; color: var(--color-text-primary); background: transparent;
-        border: 1px solid var(--color-border); border-radius: 999px; cursor: pointer;
-        & svg { width: 1.1rem; height: 1.1rem; }
-      }
       #site-menu {
-        display: flex; gap: 0.3rem; margin: 0; padding: 0; list-style: none; position: static; inset: auto;
-        border: 0; background: none; overflow: visible; color: inherit;
-        & a {
-          display: inline-flex; align-items: center; min-height: 2.75rem; padding: 0 0.6rem; border-radius: 6px;
-          color: var(--color-text-secondary); text-decoration: none; font-size: 0.95rem;
-          &:hover { color: var(--color-text-primary); }
-        }
-      }
-      @media (max-width: 720px) {
-        .menu-button { display: inline-flex; }
-        #site-menu:not(:popover-open) { display: none; }
-        #site-menu:popover-open {
-          position: fixed; inset: 3.6rem 0.8rem auto auto; display: grid; gap: 0; min-width: 12rem;
-          padding: 0.5rem; background: var(--color-surface-raised); border: 1px solid var(--color-border);
-          border-radius: 12px; box-shadow: 0 18px 40px color-mix(in oklch, var(--color-shadow), transparent 75%);
-          & a { padding: 0 0.9rem; font-size: 1.05rem; color: var(--color-text-primary); }
-        }
+        position: fixed; inset: var(--bar) 0 auto auto; width: min(44rem, 100%); max-height: calc(100dvh - var(--bar)); overflow: auto;
+        margin: 0; border: 1px solid var(--line); border-top: 0; background: var(--leaf); color: var(--ink); padding: 1.4rem var(--side) 1.8rem;
+        & .group { font: 600 0.85rem/1.4 var(--label); letter-spacing: 0; color: var(--rose); padding-top: 0.6rem; }
+        & ul { list-style: none; padding: 0; }
+        & a { font: 1.12rem/1.3 var(--text); gap: 0.8rem; }
+        & li span { flex: 0 0 1.8rem; color: var(--soft); }
+        &:popover-open { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); gap: 0 2rem; }
       }
 
       .button {
-        display: inline-flex; align-items: center; gap: 0.6rem;
-        background: var(--color-accent); color: var(--color-on-accent); text-decoration: none; font-weight: 600;
-        padding: 0.95rem 1.7rem; border-radius: 999px; font-size: 1.1rem;
-        box-shadow: 0 6px 18px color-mix(in oklch, var(--color-accent), transparent 72%);
-        &:hover { background: var(--color-accent-strong); }
-        &:focus-visible { outline-offset: 4px; border-radius: 999px; }
-        &.small { padding: 0.5rem 1.1rem; font-size: 0.95rem; box-shadow: none; min-height: 2.75rem; }
-        & svg { width: 1.1em; height: 1.1em; }
+        display: inline-block; background: var(--ink); color: var(--page); padding: 0.8em 1.5em; border: 1px solid transparent; border-radius: 3px;
+        text-decoration: none; font: 600 0.95em/1.2 var(--label); transition: background 0.3s;
+        &:hover { background: var(--rose); color: var(--page); }
       }
+      .do { display: flex; flex-wrap: wrap; gap: 0.8rem 1.7rem; align-items: center; & a:not(.button) { padding-block: 0.5rem; } }
+      .no { font: 500 0.92em/1.4 var(--label); color: var(--rose); }
+      .lead { font-size: 1.2em; line-height: 1.5; max-width: 32em; }
+      .cap { font: 0.86em/1.5 var(--label); color: var(--soft); }
+
+      table { width: 100%; border-collapse: collapse; font-size: 0.95em; line-height: 1.45; }
+      caption { text-align: left; font: 600 1.05em/1.35 var(--label); padding-bottom: 0.8rem; }
+      th, td { text-align: left; padding: 0.65rem 1.2rem 0.65rem 0; border-top: 1px solid var(--line); vertical-align: top; }
+      thead th { border: 0; color: var(--soft); }
+      tbody th { font: inherit; }
+      @media (width < 30rem) { th, td { hyphens: auto; padding-right: 0.7rem; } }
+      td:has(kbd) { line-height: 1.9; }
 
       footer {
-        padding: 2.5rem 0; font-size: 0.88rem; color: var(--color-text-secondary); border-top: 1px solid var(--color-border);
-        & .wrap { display: flex; flex-wrap: wrap; gap: 0.6rem 1.6rem; justify-content: space-between; }
+        border-top: 1px solid var(--line); padding-block: 2.4rem 3rem; font: 0.86rem/1.6 var(--label); color: var(--soft);
+        & .wrap { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); gap: 1rem 3rem; }
       }
     }
 
-    @layer motion {
-      @media (prefers-reduced-motion: no-preference) {
-        .button { transition: background 0.2s, transform 0.2s; }
-        .button:hover { transform: translateY(-1px); }
-        /* Content below the fold rises into place as it scrolls in: the timeline is the scroll, not
-           the clock. Where scroll-driven animations are missing, nothing moves and nothing hides. */
-        @supports (animation-timeline: view()) {
-          .rise {
-            animation: rise linear both;
-            animation-timeline: view();
-            animation-range: entry 0% entry 80%;
-          }
-        }
-      }
-      @keyframes rise {
-        from { opacity: 0; translate: 0 1.5rem; }
-      }
-    }
-    /* The sites of the game on older machines: what their pages share on top of the main site's stylesheet. */
-    @layer base {
-      code, pre { font: 0.9em/1.5 ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
-      code { overflow-wrap: anywhere; }
-      pre {
-        margin: 0.8rem 0 0; padding: 0.8rem 1rem; overflow-x: auto; white-space: pre;
-        background: var(--color-surface-muted); border: 1px solid var(--color-border); border-radius: 8px;
-        & code { overflow-wrap: normal; }
+    @layer forced {
+      @media (forced-colors: active) {
+        .button, .skip-link { border: 1px solid; }
+        header.top, [popover] { border-color: CanvasText; }
       }
     }
 
-    @layer components {
-      .brand small {
-        font-family: var(--sans); font-size: 0.8rem; letter-spacing: 0.04em; color: var(--color-text-secondary);
-        margin-left: 0.2rem; white-space: nowrap;
-      }
-      @media (max-width: 420px) { .brand small { display: none; } }
-      .button.quiet {
-        background: transparent; color: var(--color-accent-strong); box-shadow: none;
-        border: 1px solid var(--color-accent-strong); padding-block: calc(0.95rem - 1px);
-        &:hover { background: var(--color-surface-raised); }
-      }
-      .note { font-size: 0.92rem; color: var(--color-text-secondary); margin-top: 1rem; }
-    }
-    @layer layout {
-      /* The sections' content lays itself out by its own width, not the window's. */
-      section > .wrap { container: section / inline-size; }
-
-      .hero {
-        padding-top: clamp(2.5rem, 6vw, 4.5rem);
-        & .wrap { display: grid; grid-template-columns: 1fr 1.15fr; gap: clamp(2rem, 5vw, 4rem); align-items: center; }
-      }
-      @container section (max-width: 820px) { .hero .wrap > * { grid-column: 1 / -1; } }
-
-      .points { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 1.5rem; margin-top: 2.2rem; }
-      .seasons-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: 1.8rem; margin-top: 2rem; }
-      .manual { margin-top: 2.2rem; }
-      .disks { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 1.5rem; margin-top: 2rem; }
-      .ways { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 1.5rem; margin-top: 2rem; }
-    }
-
-    @layer components {
-      .hero {
-        & h1 { font-size: clamp(2.4rem, 5.5vw, 3.9rem); margin: 0 0 0.3em; }
-        & h1 .kana { display: block; font-size: 0.4em; letter-spacing: 0.3em; color: var(--color-accent-text); margin-bottom: 0.6em; }
-        & .actions { display: flex; flex-wrap: wrap; gap: 0.8rem 1rem; }
-        & .meta { margin-top: 1.1rem; font-size: 0.92rem; color: var(--color-text-secondary); }
-        & figure { margin: 0; }
-        & img {
-          border-radius: 10px; background: var(--color-surface-night);
-          box-shadow: 0 18px 50px color-mix(in oklch, var(--color-shadow), transparent 78%);
-        }
-      }
-
-      .points, .disks, .ways {
-        & > div, & > article {
-          background: var(--color-surface-raised); border: 1px solid var(--color-border); border-radius: 12px; padding: 1.3rem 1.4rem;
-        }
-        & p { margin: 0; color: var(--color-text-secondary); }
-        & p + p, & ol + p, & p + ol, & pre + p { margin-top: 0.8rem; }
-      }
-      .ways {
-        & ol { margin: 0.6rem 0 0; padding-left: 1.3rem; display: grid; gap: 0.35rem; }
-      }
-
-      .seasons-grid {
-        & figure { margin: 0; }
-        & img { border-radius: 8px; aspect-ratio: 716 / 540; background: var(--color-surface-night); }
-        & figcaption { margin-top: 0.6rem; font-size: 0.95rem; color: var(--color-text-secondary); }
-        & figcaption strong { color: var(--color-text-primary); font-family: var(--serif); font-weight: 400; font-size: 1.25rem; display: block; }
-      }
-
-      table { width: 100%; border-collapse: collapse; font-size: 0.97rem; }
-      caption { text-align: left; font-family: var(--serif); font-size: 1.45rem; line-height: 1.2; margin-bottom: 0.4rem; }
-      th, td { text-align: left; padding: 0.55rem 0.6rem; border-bottom: 1px solid var(--color-border); vertical-align: top; }
-      thead th { font-weight: 600; color: var(--color-text-secondary); font-size: 0.85rem; text-transform: uppercase; letter-spacing: 0.06em; }
-      tbody th { font-weight: 400; min-width: 8rem; }
-      /* A narrow table turns each row into a small card: the headers go, each cell says what it is. */
-      @container section (max-width: 560px) {
-        .manual table { & thead { display: none; } & tr { display: grid; padding: 0.5rem 0; border-bottom: 1px solid var(--color-border); } & th, & td { border: 0; padding: 0.15rem 0.2rem; } & td:empty { display: none; } & tbody th { font-weight: 600; } }
-      }
-
-      .disk {
-        display: grid; align-content: start; gap: 0.6rem;
-        & h3 { margin: 0; }
-        & dl { margin: 0; display: grid; gap: 0.3rem; font-size: 0.95rem; }
-        & dl div { display: grid; grid-template-columns: 5.5rem 1fr; gap: 0.6rem; }
-        & dt { color: var(--color-text-secondary); }
-        & dd { margin: 0; min-width: 0; }
-        & .sum { font-size: 0.82rem; word-break: break-all; }
-        & .button { margin-top: 0.4rem; }
-      }
-
-      .cta-band {
-        text-align: center; background: var(--color-surface-muted);
-        & p { color: var(--color-text-secondary); margin: 0 auto 1.6rem; max-width: 38rem; }
-        & .small { margin: 1.6rem auto 0; font-size: 0.95rem; }
-      }
-    }
-
-    /* Printing the page gives the sheet to keep with the disks: what it needs, the controls, the
-       checksums and how to run it, without the navigation, the buttons and the captures. */
     @layer print {
       @media print {
-        @page { size: A4; margin: 14mm 14mm 16mm; }
-        :root { --color-surface: white; --color-surface-raised: white; --color-surface-muted: white; }
-        body { font-size: 10pt; line-height: 1.45; }
-        .skip-link, header.top, footer, .hero figure, .button, .cta-band, #seasons { display: none !important; }
-        section { padding: 0 0 6mm; }
-        section + section { border-top: 0; }
-        .wrap { width: auto; }
-        h2 { font-size: 18pt; break-after: avoid; }
-        tr, li, article { break-inside: avoid; }
-        .rise { animation: none !important; }
-        a { color: inherit; text-decoration: none; }
+        :root { color-scheme: light; --side: 0; --rise: 1.4rem; }
+        html { font-size: 10.5pt; background: none; }
+        header.top, .skip-link, footer, .button, .slide { display: none !important; }
+        .no { break-after: avoid; }
+        section, figure, li, tr, dd { break-inside: avoid; }
+        section { break-inside: auto; }
+        h2, h3, dt { break-after: avoid; }
       }
     }
+
+    @page { margin: 16mm; }
+    @layer layout {
+      .cover {
+        display: grid; grid-template-columns: minmax(18rem, 5fr) 8fr; gap: 4vw; align-items: center;
+        padding: clamp(2rem, 4vw, 6rem) 0 clamp(4rem, 8vw, 10rem) var(--side); min-height: calc(100svh - var(--bar));
+        & figure img { width: 100%; height: min(82svh, 70vw); object-fit: cover; object-position: 38% 50%; }
+      }
+      .guide {
+        display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 8fr); gap: 2.2rem clamp(2rem, 5vw, 9rem); align-items: start;
+        & > .head { display: grid; gap: 1.2rem; }
+        & > .body { display: grid; gap: 2.2rem; }
+      }
+      .rows { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); gap: 1.8rem 3rem; & h3 { margin-bottom: 0.35em; } & p + ul { margin-top: 0.6em; } }
+      .guide > .body, .stack > .body { container: body / inline-size; }
+      .stack { display: grid; gap: 2.6rem; & > .head { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 8fr); gap: 1.2rem clamp(2rem, 5vw, 9rem); align-items: baseline; } }
+      figcaption { margin-top: 0.7rem; }
+      @media (width < 64rem) {
+        .cover, .guide, .stack > .head { grid-template-columns: minmax(0, 1fr); }
+        .cover {
+          padding-inline: 0; min-height: 0;
+          & > div { padding-inline: var(--side); }
+          & figure img { height: auto; aspect-ratio: 4 / 3; }
+        }
+      }
+    }
+
+    @layer components {
+      .cover {
+        & .ja { color: var(--rose); letter-spacing: 0.45em; margin-bottom: 1.1em; }
+        & h1 span { display: block; font: italic 400 clamp(1.5rem, 0.9rem + 1.6vw, 3rem)/1.2 var(--text); letter-spacing: 0; margin-block: 0.7em 0.7em; }
+        & .do { margin-top: 1.9em; }
+        & .cap { margin-top: 1.2em; }
+      }
+      .dots-list { padding-left: 1.4em; display: grid; gap: 0.7em; max-width: 42em; & ::marker { color: var(--rose); } }
+      .shots { display: grid; grid-template-columns: repeat(var(--across, 1), minmax(0, 1fr)); gap: 2.4rem clamp(1rem, 3vw, 4rem); margin-top: 1.4rem;
+        @media (width >= 48rem) { --across: 2; } @media (width >= 130rem) { --across: 4; }
+        & img { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; }
+        & figcaption strong { display: block; } }
+      .tables { border-bottom: 1px solid var(--line); container: body / inline-size; }
+      details {
+        border-top: 1px solid var(--line);
+        & summary { cursor: pointer; padding: 1rem 0; font: 600 1em/1.4 var(--label); & small { display: block; padding-left: 1.1em; font: 400 0.92em/1.5 var(--label); color: var(--soft); } &:hover { color: var(--rose); } }
+        & > :not(summary) { max-width: 72rem; margin-bottom: 1.6rem; }
+        & thead th { padding-top: 0; }
+      }
+      pre { margin: 0; background: var(--leaf); border: 1px solid var(--line); padding: 1.2em 1.4em; white-space: pre-wrap; overflow-wrap: anywhere; & code { font-size: 0.8em; } }
+      .end h2 { max-width: 9em; }
+    }
+
+    @layer components { @container body (width < 15em) { th, td { overflow-wrap: anywhere; padding-right: 0.4rem; } } }
+
+    @layer print {
+      @media print {
+        .cover, .guide { display: grid; grid-template-columns: 1fr; gap: 1rem; min-height: 0; }
+        .cover figure img { height: 8cm; }
+        details::details-content { display: block; content-visibility: visible; }
+      }
+    }
+    @layer layout {
+      .cover.machine {
+        padding-right: var(--side);
+        & figure { width: min(100%, 109svh); justify-self: end; }
+        & figure img { width: 100%; height: auto; aspect-ratio: var(--ratio); }
+      }
+      .files, .ways { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr)); gap: 2.6rem clamp(2rem, 4vw, 6rem); }
+      .files > *, .ways > * { display: grid; gap: 0.8em; align-content: start; justify-items: start; }
+      @media (width < 64rem) {
+        .cover.machine { padding-right: 0; & figure { width: 100%; } & figure img { aspect-ratio: var(--ratio); } }
+      }
+    }
+
+    @layer components {
+      .brand small { font: 500 0.86em/1 var(--label); color: var(--soft); margin-left: 0.45em; white-space: nowrap; }
+      header.top .sites { display: flex; gap: inherit; list-style: none; padding: 0; & a { padding-inline: 0.6em; font: 500 0.95em/1 var(--label); } }
+      @media (width < 48rem) { header.top .sites { display: none; } }
+      @media (width < 22rem) { .brand small { display: none; } }
+
+      #seasons > .lead { margin-top: 1.2rem; }
+      .stack > .body { display: grid; gap: 1.4rem; }
+      .shots.machine { margin-top: 2.4rem; }
+      .shots.machine img { height: auto; aspect-ratio: var(--ratio); }
+      @media (width >= 80rem) { .cover.machine img { image-rendering: pixelated; } }
+      @media (width >= 160rem) { .shots.machine img { image-rendering: pixelated; } }
+
+      main a, footer a { overflow-wrap: anywhere; }
+      .note { font-size: 0.93em; line-height: 1.5; color: var(--soft); max-width: 46em; }
+      .ways ol { padding-left: 1.3em; display: grid; gap: 0.5em; & ::marker { color: var(--rose); } }
+      .ways pre { width: 100%; }
+      .keys { white-space: nowrap; }
+      .files dl { display: grid; gap: 0.5em; & div { display: grid; grid-template-columns: 6rem minmax(0, 1fr); gap: 0.8rem; } & dt { font: 500 0.92em/1.7 var(--label); color: var(--soft); } }
+      .files .sum { overflow-wrap: anywhere; }
+      @media (width < 30rem) { .files dl div { grid-template-columns: minmax(0, 1fr); gap: 0; } }
+    }
+
+    @layer print { @media print { .cover figure, #seasons, #browser { display: none !important; } .files > *, .ways > * { break-inside: avoid; } } }
   </style>
 </head>
 <body>
@@ -377,92 +333,101 @@
 
 <header class="top">
   <div class="wrap">
-    <a class="brand" href="/">Hira<span>Hira</span> <small>for the MSX2++</small></a>
+    <a class="brand" href="/">HiraHira <small>MSX2++</small></a>
     <nav aria-label="Main">
-      <button class="menu-button" type="button" popovertarget="site-menu">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M4 7h16M4 12h16M4 17h16"/></svg>Menu</button>
-      <ul id="site-menu" popover>
-        <li><a href="/#about">The MSX version</a></li>
-        <li><a href="/#requirements">Requirements</a></li>
-        <li><a href="/#download">Download</a></li>
-        <li><a href="/#run">How to run it</a></li>
-        <li><a href="https://hirahira.keepcalm.fun/">Main site</a></li>
+      <ul class="sites">
+        <li><a href="https://hirahira.keepcalm.fun/">The atlas</a></li>
+        <li><a href="https://amiga.hirahira.keepcalm.fun/">Amiga 1200</a></li>
       </ul>
+      <button class="menu-button" type="button" popovertarget="site-menu">Contents</button>
+      <div id="site-menu" popover aria-label="Contents">
+        <div>
+          <p class="group">This garden</p>
+          <ul>
+            <li><a href="/#about">The MSX version</a></li>
+            <li><a href="/#seasons">The garden through the year</a></li>
+            <li><a href="/#requirements">What it needs</a></li>
+            <li><a href="/#download">Download</a></li>
+            <li><a href="/#run">How to run it</a></li>
+            <li><a href="/#browser">The other versions</a></li>
+          </ul>
+        </div>
+        <div>
+          <p class="group">The other gardens</p>
+          <ul>
+            <li><a href="https://hirahira.keepcalm.fun/">The atlas, for browser and Mac</a></li>
+            <li><a href="https://amiga.hirahira.keepcalm.fun/">HiraHira for the Amiga 1200</a></li>
+            <li><a href="https://hirahira.keepcalm.fun/statistics">Statistics</a></li>
+          </ul>
+        </div>
+      </div>
     </nav>
-    <a class="button small" href="/play">Play</a>
+    <a class="play" href="/play">Play</a>
   </div>
 </header>
 
+
 <main id="main" tabindex="-1">
 
-  <section class="hero">
-    <div class="wrap">
-      <div>
-        <h1><span class="kana" lang="ja">ひらひら</span>HiraHira for the MSX2++</h1>
-        <p class="lead">The calm falling-blossom puzzle game, made again for the V9968, the new video chip for the MSX: a painted Japanese garden in 256 colours of its own choice, blossoms as sprites with 15 colours, and FM music. One cartridge image, free.</p>
-        <p class="actions">
-          <a class="button" href="/play">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M8 5.5v13l10.5-6.5z"/></svg>
-            Play in the browser</a>
-          <a class="button quiet" href="#download">Download the ROM</a>
-        </p>
-        <p class="meta">An MSX2+ with the V9968, or an emulator of it · 1 MB MegaROM, ASCII16 · Also for macOS and the browser at <a href="https://hirahira.keepcalm.fun/">hirahira.keepcalm.fun</a></p>
-      </div>
-      <figure>
-        <img src="/img/msx-spring.webp?v=422566b99615" width="640" height="480" alt="HiraHira on the MSX2++ in spring, captured in openMSX: stacked blue, crimson, yellow and white blossoms on a hanging scroll, in front of a painted garden with a stone lantern and a cherry tree; on the right, the wooden ema with the score, 540, and the next pairs." fetchpriority="high">
-      </figure>
+  <div class="cover machine" style="--ratio: 640 / 480" id="cover">
+    <div>
+      <p class="ja" lang="ja">ひらひら</p>
+      <h1>HiraHira <span>for the MSX2++</span></h1>
+      <p class="lead">The calm falling-blossom puzzle game, made again for the V9968, the new video chip for the MSX: a painted Japanese garden in 256 colours of its own choice, blossoms as sprites with 15 colours, and FM music. One cartridge image, free.</p>
+      <p class="do"><a class="button" href="/play">Play in the browser</a> <a href="#download">Download the ROM</a></p>
+      <p class="cap">An MSX2+ with the V9968, or an emulator of it · 1&nbsp;MB MegaROM, ASCII16 · Also for macOS and the browser at <a href="https://hirahira.keepcalm.fun/">hirahira.keepcalm.fun</a></p>
     </div>
-  </section>
+    <figure><script>document.currentScript.insertAdjacentHTML("afterend", [`<img src="/img/msx-spring.webp?v=422566b99615" width="640" height="480" alt="HiraHira on the MSX2++ in spring, captured in openMSX: the field of blossoms on the season's painting, between the hanging scroll and the wooden ema with the next pairs and the score." fetchpriority="high">`, `<img src="/img/msx-summer.webp?v=8fd6e3fc0974" width="640" height="480" alt="HiraHira on the MSX2++ in summer, captured in openMSX: the field of blossoms on the season's painting, between the hanging scroll and the wooden ema with the next pairs and the score." fetchpriority="high">`, `<img src="/img/msx-autumn.webp?v=d2fb8e073ba9" width="640" height="480" alt="HiraHira on the MSX2++ in autumn, captured in openMSX: the field of blossoms on the season's painting, between the hanging scroll and the wooden ema with the next pairs and the score." fetchpriority="high">`, `<img src="/img/msx-winter.webp?v=9c32ffcc8f4e" width="640" height="480" alt="HiraHira on the MSX2++ in winter, captured in openMSX: the field of blossoms on the season's painting, between the hanging scroll and the wooden ema with the next pairs and the score." fetchpriority="high">`][Math.floor(((new Date().getMonth() + 10) % 12) / 3)]);</script><noscript><img src="/img/msx-spring.webp?v=422566b99615" width="640" height="480" alt="HiraHira on the MSX2++ in spring, captured in openMSX: the field of blossoms on the season's painting, between the hanging scroll and the wooden ema with the next pairs and the score." fetchpriority="high"></noscript></figure>
+  </div>
 
-  <section id="about">
-    <div class="wrap">
+  <section id="about" class="stack">
+    <div class="head">
       <h2>The MSX version</h2>
       <p class="lead">The same game as on the desktop and in the browser: a field six columns wide and twelve rows tall, pairs of blossoms drifting down, four of a kind to clear them, chains, frost and the four seasons of a Japanese garden. The rules are the same Rust code, compiled for the Z80: the same seed and the same moves give the same game, to the last blossom.</p>
-      <div class="points">
-        <div class="rise"><h3>256 colours of its own</h3><p>On SCREEN 8 the V9968 has a palette of 256 colours out of 32&#8239;768, where the MSX2 had them fixed. Each season brings its own, chosen for its painting.</p></div>
-        <div class="rise"><h3>Sprites with 15 colours</h3><p>The falling pair and the petals are sprites of the V9968's new mode, with a colour of their own in every dot and 16 on a line.</p></div>
-        <div class="rise"><h3>A garden that lives</h3><p>The pair sways as it drifts, a bloom sends its petals flying, a gust of wind bends the blossoms at rest, the light breathes over the painting, and one season fades into the next through a mist.</p></div>
-        <div class="rise"><h3>Today&#39;s garden</h3><p>A hundred pairs, the same for everyone on the same day, on the MSX as on the web. The MSX's clock proposes the date and you confirm it.</p></div>
-        <div class="rise"><h3>FM music</h3><p>Each season has its music on MSX-MUSIC, with an instrument made for the chords, and the effects on the PSG. Without MSX-MUSIC, the PSG plays it all.</p></div>
-        <div class="rise"><h3>50 and 60 Hz</h3><p>The game keeps the same pace on both, on the MSX's own Z80 at 3.58 MHz.</p></div>
-        <div class="rise"><h3>Rust on a Z80</h3><p>The game is written in Rust, with assembler only for the hottest loops, and it plays the reference game exactly as the desktop does.</p></div>
-      </div>
     </div>
+    <div class="rows">
+        <div><h3>256 colours of its own</h3><p>On SCREEN 8 the V9968 has a palette of 256 colours out of 32&#8239;768, where the MSX2 had them fixed. Each season brings its own, chosen for its painting.</p></div>
+        <div><h3>Sprites with 15 colours</h3><p>The falling pair and the petals are sprites of the V9968's new mode, with a colour of their own in every dot and 16 on a line.</p></div>
+        <div><h3>A garden that lives</h3><p>The pair sways as it drifts, a bloom sends its petals flying, a gust of wind bends the blossoms at rest, the light breathes over the painting, and one season fades into the next through a mist.</p></div>
+        <div><h3>Today&#39;s garden</h3><p>A hundred pairs, the same for everyone on the same day, on the MSX as on the web. The MSX's clock proposes the date and you confirm it.</p></div>
+        <div><h3>FM music</h3><p>Each season has its music on MSX-MUSIC, with an instrument made for the chords, and the effects on the PSG. Without MSX-MUSIC, the PSG plays it all.</p></div>
+        <div><h3>50 and 60 Hz</h3><p>The game keeps the same pace on both, on the MSX's own Z80 at 3.58 MHz.</p></div>
+        <div><h3>Rust on a Z80</h3><p>The game is written in Rust, with assembler only for the hottest loops, and it plays the reference game exactly as the desktop does.</p></div>
+      </div>
   </section>
 
   <section id="seasons">
-    <div class="wrap">
-      <h2>The garden through the year</h2>
-      <p class="lead">The four seasons, as the MSX shows them: real captures from the openMSX that emulates the V9968, where the game is made and tested. Each season has its painting and six blossoms, 24 blossoms in all.</p>
-      <div class="seasons-grid">
-        <figure class="rise"><img src="/img/msx-spring.webp?v=422566b99615" width="640" height="480" loading="lazy" alt="HiraHira on the MSX2++ in spring, captured in openMSX: the field of blossoms on the season's painting, between the hanging scroll and the wooden ema with the next pairs and the score."><figcaption><strong>Spring · <span lang="ja">春</span> haru</strong>Rengyō (forsythia), Nemofira (nemophila), Botan (tree peony), Asebi (Japanese andromeda), Sakura (Somei-yoshino cherry) and Fuji (wisteria).</figcaption></figure>
-        <figure class="rise"><img src="/img/msx-summer.webp?v=8fd6e3fc0974" width="640" height="480" loading="lazy" alt="HiraHira on the MSX2++ in summer, captured in openMSX: the field of blossoms on the season's painting, between the hanging scroll and the wooden ema with the next pairs and the score."><figcaption><strong>Summer · <span lang="ja">夏</span> natsu</strong>Himawari (sunflower), Ajisai (hydrangea), Sarusuberi (crape myrtle), Kuchinashi (gardenia), Hasu (lotus) and Hanashōbu (Japanese iris).</figcaption></figure>
-        <figure class="rise"><img src="/img/msx-autumn.webp?v=d2fb8e073ba9" width="640" height="480" loading="lazy" alt="HiraHira on the MSX2++ in autumn, captured in openMSX: the field of blossoms on the season's painting, between the hanging scroll and the wooden ema with the next pairs and the score."><figcaption><strong>Autumn · <span lang="ja">秋</span> aki</strong>Kiku (chrysanthemum), Rindō (gentian), Higanbana (red spider lily), Shūmeigiku (Japanese anemone), Kosumosu (cosmos) and Hagi (bush clover).</figcaption></figure>
-        <figure class="rise"><img src="/img/msx-winter.webp?v=9c32ffcc8f4e" width="640" height="480" loading="lazy" alt="HiraHira on the MSX2++ in winter, captured in openMSX: the field of blossoms on the season's painting, between the hanging scroll and the wooden ema with the next pairs and the score."><figcaption><strong>Winter · <span lang="ja">冬</span> fuyu</strong>Fukujusō (pheasant's eye), Ryū no tama (mondo grass berries), Kantsubaki (winter camellia), Suisen (Chinese sacred lily), Ume (Japanese apricot) and Habotan (ornamental kale).</figcaption></figure>
-      </div>
+    <h2>The garden through the year</h2>
+    <p class="lead">The four seasons, as the MSX shows them: real captures from the openMSX that emulates the V9968, where the game is made and tested. Each season has its painting and six blossoms, 24 blossoms in all.</p>
+    <div class="shots machine" style="--ratio: 640 / 480">
+        <figure><img src="/img/msx-spring.webp?v=422566b99615" width="640" height="480" alt="HiraHira on the MSX2++ in spring, captured in openMSX: the field of blossoms on the season's painting, between the hanging scroll and the wooden ema with the next pairs and the score." loading="lazy"><figcaption><strong>Spring · <span lang="ja">春</span> haru</strong>Rengyō (forsythia), Nemofira (nemophila), Botan (tree peony), Asebi (Japanese andromeda), Sakura (Somei-yoshino cherry) and Fuji (wisteria).</figcaption></figure>
+        <figure><img src="/img/msx-summer.webp?v=8fd6e3fc0974" width="640" height="480" alt="HiraHira on the MSX2++ in summer, captured in openMSX: the field of blossoms on the season's painting, between the hanging scroll and the wooden ema with the next pairs and the score." loading="lazy"><figcaption><strong>Summer · <span lang="ja">夏</span> natsu</strong>Himawari (sunflower), Ajisai (hydrangea), Sarusuberi (crape myrtle), Kuchinashi (gardenia), Hasu (lotus) and Hanashōbu (Japanese iris).</figcaption></figure>
+        <figure><img src="/img/msx-autumn.webp?v=d2fb8e073ba9" width="640" height="480" alt="HiraHira on the MSX2++ in autumn, captured in openMSX: the field of blossoms on the season's painting, between the hanging scroll and the wooden ema with the next pairs and the score." loading="lazy"><figcaption><strong>Autumn · <span lang="ja">秋</span> aki</strong>Kiku (chrysanthemum), Rindō (gentian), Higanbana (red spider lily), Shūmeigiku (Japanese anemone), Kosumosu (cosmos) and Hagi (bush clover).</figcaption></figure>
+        <figure><img src="/img/msx-winter.webp?v=9c32ffcc8f4e" width="640" height="480" alt="HiraHira on the MSX2++ in winter, captured in openMSX: the field of blossoms on the season's painting, between the hanging scroll and the wooden ema with the next pairs and the score." loading="lazy"><figcaption><strong>Winter · <span lang="ja">冬</span> fuyu</strong>Fukujusō (pheasant's eye), Ryū no tama (mondo grass berries), Kantsubaki (winter camellia), Suisen (Chinese sacred lily), Ume (Japanese apricot) and Habotan (ornamental kale).</figcaption></figure>
     </div>
   </section>
 
-  <section id="requirements">
-    <div class="wrap">
+  <section id="requirements" class="stack">
+    <div class="head">
       <h2>What it needs</h2>
-      <div class="manual">
-        <table>
-          <caption>The machine</caption>
-          <tbody>
+    </div>
+    <div class="body">
+      <table aria-label="The machine">
+        <tbody>
             <tr><th scope="row">Computer</th><td>An MSX2+ with the V9968, HRA!'s extended successor of the V9958: built in, or on a cartridge as a second video chip. On any other MSX the game shows a message and stops.</td></tr>
             <tr><th scope="row">Cartridge</th><td>A flash cartridge or an emulator that takes ASCII16 MegaROMs of 1 MB.</td></tr>
             <tr><th scope="row">Sound</th><td>MSX-MUSIC (OPLL) for the FM music, which nearly every MSX2+ has. The PSG is enough to play.</td></tr>
             <tr><th scope="row">Controls</th><td>The keyboard, or a joystick with two buttons in port 1, which is enough by itself: both buttons together pause and resume, and in the pause the second one, held, leaves the game.</td></tr>
             <tr><th scope="row">Saving</th><td>The settings and the best scores stay on a cartridge with an ASCII16-X mapper, which has a flash that the game can write, in the emulators that have it, and here in the browser. On any other cartridge they last until the MSX is switched off; the scores say which.</td></tr>
           </tbody>
-        </table>
-      </div>
-      <div class="manual">
-        <table>
-          <caption>Controls</caption>
-          <thead><tr><th scope="col">Action</th><th scope="col">Keys</th><th scope="col">Joystick</th></tr></thead>
-          <tbody>
+      </table>
+    </div>
+    <div class="tables">
+    <details>
+      <summary>Every control, for keys and joystick <small>What each key does in the game, in its menu and in its settings</small></summary>
+      <table aria-label="Every control, for keys and joystick">
+        <thead><tr><th scope="col">Action</th><th scope="col">Keys</th><th scope="col">Joystick</th></tr></thead>
+        <tbody>
             <tr><th scope="row">Move left / right</th><td><kbd>←</kbd> <kbd>→</kbd> or <kbd>A</kbd> <kbd>D</kbd></td><td>Left / Right</td></tr>
             <tr><th scope="row">Rotate clockwise</th><td><kbd>↑</kbd> or <kbd>X</kbd> or <kbd>Space</kbd></td><td>First button</td></tr>
             <tr><th scope="row">Rotate anticlockwise</th><td><kbd>Z</kbd></td><td>Second button</td></tr>
@@ -474,75 +439,73 @@
             <tr><th scope="row">In the menu, take it: Play, Today, Settings or Scores</th><td><kbd>Enter</kbd> or <kbd>Space</kbd></td><td>First button</td></tr>
             <tr><th scope="row">In the settings and in the date, change the value</th><td><kbd>←</kbd> <kbd>→</kbd> or <kbd>A</kbd> <kbd>D</kbd></td><td>Left / Right</td></tr>
             <tr><th scope="row">Back to the menu</th><td><kbd>Esc</kbd></td><td>Second button</td></tr>
-          </tbody>
-        </table>
-      </div>
+        </tbody>
+      </table>
+    </details>
     </div>
   </section>
 
-  <section id="download">
-    <div class="wrap">
+  <section id="download" class="stack">
+    <div class="head">
       <h2>Download</h2>
       <p class="lead">One cartridge image, built from the game's source by the same automated run that publishes this page.</p>
-      <div class="disks">
-        <article class="disk rise">
+    </div>
+    <div class="files">
+        <article>
           <h3>The cartridge</h3>
           <p>The whole game: the four seasons, their music and their effects.</p>
           <dl>
             <div><dt>File</dt><dd><code>hirahira.rom</code></dd></div>
             <div><dt>Mapper</dt><dd>ASCII16</dd></div>
-            <div><dt>Size</dt><dd>1 048 576 bytes (1 MiB)</dd></div>
+            <div><dt>Size</dt><dd>1 048 576 bytes (1&nbsp;MiB)</dd></div>
             <div><dt>SHA-256</dt><dd>in <a href="/rom/SHA256SUMS">SHA256SUMS</a></dd></div>
           </dl>
-          <p><a class="button small" href="/rom/hirahira.rom" download>Download hirahira.rom</a></p>
+          <p><a class="button" href="/rom/hirahira.rom" download>Download hirahira.rom</a></p>
         </article>
-      </div>
-      <p class="note">To check the download, compare its SHA-256 with the one above: <code>shasum -a 256 hirahira.rom</code> on macOS, <code>sha256sum hirahira.rom</code> on Linux, <code>Get-FileHash hirahira.rom</code> in Windows PowerShell. The checksum is also in <a href="/rom/SHA256SUMS">SHA256SUMS</a>.</p>
     </div>
+    <p class="note">To check the download, compare its SHA-256 with the one above: <code>shasum -a 256 hirahira.rom</code> on macOS, <code>sha256sum hirahira.rom</code> on Linux, <code>Get-FileHash hirahira.rom</code> in Windows PowerShell. The checksum is also in <a href="/rom/SHA256SUMS">SHA256SUMS</a>.</p>
   </section>
 
-  <section id="run">
-    <div class="wrap">
+  <section id="run" class="stack">
+    <div class="head">
       <h2>How to run it</h2>
       <p class="lead">The V9968 is young and rare: today the surest way to play is an emulator that has it. <a href="/play">One runs in this site</a>; to run the game on your own machine:</p>
+    </div>
 
-      <div class="ways">
-        <article class="rise">
-          <h3>openMSX with the V9968</h3>
-          <p>The official openMSX does not emulate the V9968 yet; a fork by buppu3 does. It has to be built from its source, on macOS, Linux or Windows: the branch is <code>msx2pp</code>. <a href="https://github.com/buppu3/openMSX">github.com/buppu3/openMSX</a></p>
-          <ol>
-            <li>Build it as its instructions say. It includes C-BIOS, a free BIOS, so no ROM of a real MSX is needed.</li>
-            <li>Start the game on an MSX2+ with the V9968 on a cartridge:</li>
-          </ol>
-          <pre><code>openmsx -machine C-BIOS_MSX2+ \
+    <div class="ways">
+      <article>
+        <h3>openMSX with the V9968</h3>
+        <p>The official openMSX does not emulate the V9968 yet; a fork by buppu3 does. It has to be built from its source, on macOS, Linux or Windows: the branch is <code>msx2pp</code>. <a href="https://github.com/buppu3/openMSX">github.com/buppu3/openMSX</a></p>
+        <ol>
+          <li>Build it as its instructions say. It includes C-BIOS, a free BIOS, so no ROM of a real MSX is needed.</li>
+          <li>Start the game on an MSX2+ with the V9968 on a cartridge:</li>
+        </ol>
+        <pre><code>openmsx -machine C-BIOS_MSX2+ \
   -ext HRA_V9968 \
   -carta hirahira.rom \
   -romtype ASCII16-X</code></pre>
-          <p class="note">The machine then has two video chips. If the window shows the wrong one, open the console with F10 (<kbd>Cmd</kbd> <kbd>L</kbd> on a Mac) and type <code>set videosource V9968</code>.</p>
-          <p class="note">openMSX keeps the scores in a file with the whole cartridge, the game included. After downloading a new version, delete <code>persistent/roms/hirahira.rom</code> in openMSX's own folder, or the old one starts; the scores go with it.</p>
-        </article>
+        <p class="note">The machine then has two video chips. If the window shows the wrong one, open the console with F10 <span class="keys">(<kbd>Cmd</kbd> <kbd>L</kbd></span> on a Mac) and type <code>set videosource V9968</code>.</p>
+        <p class="note">openMSX keeps the scores in a file with the whole cartridge, the game included. After downloading a new version, delete <code>persistent/roms/hirahira.rom</code> in openMSX's own folder, or the old one starts; the scores go with it.</p>
+      </article>
 
-        <article class="rise">
-          <h3>On a real MSX</h3>
-          <ol>
-            <li>Put the ROM on a flash cartridge that takes ASCII16 MegaROMs of 1 MB. An ASCII16-X cartridge keeps the scores too.</li>
-            <li>With the V9968 on a cartridge, connect the screen to that cartridge's output.</li>
-            <li>Switch on: the game starts by itself.</li>
-          </ol>
-          <p class="note">So far the game has been tested only in the emulator, not on real hardware. The V9968's design is open: its data book and its cartridge are at <a href="https://github.com/hra1129/V9968_Cartridge">github.com/hra1129/V9968_Cartridge</a>.</p>
-        </article>
-      </div>
+      <article>
+        <h3>On a real MSX</h3>
+        <ol>
+          <li>Put the ROM on a flash cartridge that takes ASCII16 MegaROMs of 1&nbsp;MB. An ASCII16-X cartridge keeps the scores too.</li>
+          <li>With the V9968 on a cartridge, connect the screen to that cartridge's output.</li>
+          <li>Switch on: the game starts by itself.</li>
+        </ol>
+        <p class="note">So far the game has been tested only in the emulator, not on real hardware. The V9968's design is open: its data book and its cartridge are at <a href="https://github.com/hra1129/V9968_Cartridge">github.com/hra1129/V9968_Cartridge</a>.</p>
+      </article>
     </div>
   </section>
 
-  <section id="browser" class="cta-band">
-    <div class="wrap">
-      <h2>The other versions</h2>
+  <section id="browser" class="guide">
+    <h2>The other versions</h2>
+    <div class="body">
       <p>The original plays in the browser, with the title pond, more settings and touch. The Amiga version plays in the browser too, in an emulator.</p>
-      <a class="button" href="https://hirahira.keepcalm.fun/play">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M8 5.5v13l10.5-6.5z"/></svg>
-        Play HiraHira</a>
-      <p class="small">Or visit <a href="https://amiga.hirahira.keepcalm.fun/">HiraHira for the Amiga 1200</a>.</p>
+      <p class="do"><a class="button" href="https://hirahira.keepcalm.fun/play">Play HiraHira</a></p>
+      <p class="note">Or visit <a href="https://amiga.hirahira.keepcalm.fun/">HiraHira for the Amiga 1200</a>.</p>
     </div>
   </section>
 
@@ -551,18 +514,21 @@
 <footer>
   <div class="wrap">
     <span>© 2026 HiraHira · keepcalm.fun</span>
-    <span>The original plays in your browser at <a href="https://hirahira.keepcalm.fun/">hirahira.keepcalm.fun</a> · <a href="https://hirahira.keepcalm.fun/#statistics">Anonymous statistics</a></span>
-    <span>Made with Rust for the Z80 · Also on the <a href="https://amiga.hirahira.keepcalm.fun/">Amiga 1200</a></span>
-    <span>Set in EB Garamond, by Georg Duffner and Octavio Pardo, under the <a href="/licenses/EBGaramond-OFL.txt">SIL Open Font License</a></span>
+    <span>Made with Rust for the Z80 · Played here in <a href="https://github.com/fuujii256/WebBlueMSX-Plus">webBlueMSX+</a></span>
+    <span>The original plays in your browser at <a href="https://hirahira.keepcalm.fun/">hirahira.keepcalm.fun</a> · Also on the <a href="https://amiga.hirahira.keepcalm.fun/">Amiga 1200</a> · <a href="https://hirahira.keepcalm.fun/statistics">Anonymous statistics</a></span>
+
+    <span>Set in <a href="/licenses/Newsreader-OFL.txt">Newsreader</a> by Production Type, <a href="/licenses/HankenGrotesk-OFL.txt">Hanken Grotesk</a> by Alfredo Marco Pradil and <a href="/licenses/ShipporiMincho-OFL.txt">Shippori Mincho</a> by FONTDASU; the game in <a href="/licenses/EBGaramond-OFL.txt">EB Garamond</a> by Georg Duffner and Octavio Pardo. All under the SIL Open Font License.</span>
   </div>
 </footer>
 
 <script>
-  // A link in the phone menu closes it, so that the section it leads to is not covered.
+  // A link in the contents closes them, so that the section it leads to is not covered. Before
+  // printing, the pictures load, so the printed plates have them.
   const menu = document.getElementById("site-menu");
   menu.addEventListener("click", event => {
     if (event.target.closest("a") && menu.matches(":popover-open")) menu.hidePopover();
   });
+  addEventListener("beforeprint", () => document.querySelectorAll("img[loading=lazy]").forEach(image => image.loading = "eager"));
 </script>
 
 </body>

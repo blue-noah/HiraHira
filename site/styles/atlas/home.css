@@ -1,9 +1,4 @@
 @layer layout {
-  .cover {
-    display: grid; grid-template-columns: minmax(18rem, 5fr) 8fr; gap: 4vw; align-items: center;
-    padding: clamp(2rem, 4vw, 6rem) 0 clamp(4rem, 8vw, 10rem) var(--side); min-height: calc(100svh - var(--bar));
-    & figure img { width: 100%; height: min(82svh, 70vw); object-fit: cover; object-position: 38% 50%; }
-  }
   .plate {
     display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 6fr); gap: clamp(2rem, 5vw, 9rem); align-items: start;
     & > figure { position: sticky; top: calc(var(--bar) + 1.6rem); display: grid; gap: 1.6rem; }
@@ -14,20 +9,10 @@
   .text { display: grid; gap: 1.15em; max-width: 40em; }
   .two { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); gap: 2.4rem; & > div { display: grid; gap: 0.8em; align-content: start; } }
   .wide > h2 { margin-block: 0.15em 0.5em; }
-  /* The pages after the plates: the heading keeps a column, what it says has the other. */
-  .guide {
-    display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 8fr); gap: 2.2rem clamp(2rem, 5vw, 9rem); align-items: start;
-    & > .head { display: grid; gap: 1.2rem; }
-    & > .body { display: grid; gap: 2.2rem; container: body / inline-size; }
-  }
-  .rows { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); gap: 1.8rem 3rem; & h3 { margin-bottom: 0.35em; } & p + ul { margin-top: 0.6em; } }
-  /* The heading and its words side by side, and under them the whole width. */
-  .stack { display: grid; gap: 2.6rem; & > .head { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 8fr); gap: 1.2rem clamp(2rem, 5vw, 9rem); align-items: baseline; } }
   /* The pond is 960 pixels wide: no wider than it is drawn. */
   .beside { display: grid; grid-template-columns: minmax(0, min(58%, 960px)) minmax(0, 1fr); gap: 1.6rem clamp(2rem, 4vw, 7rem); align-items: center; & > div { display: grid; gap: 1.2rem; justify-items: start; } }
-  figcaption { margin-top: 0.7rem; }
   @media (width < 64rem) {
-    .plate, #sakura, .cover, .guide, .stack > .head, .beside { grid-template-columns: minmax(0, 1fr); }
+    .plate, #sakura, .beside { grid-template-columns: minmax(0, 1fr); }
     /* On one column: the title, the figure, the words. */
     .beside > div { order: -1; }
     .plate { gap: 1.15em; }
@@ -35,22 +20,10 @@
     .plate > .text > * { order: 2; }
     .plate > .text > :is(.no, h2) { order: 0; }
     .plate > figure, .plate:not(.flip) > figure { position: static; order: 1; margin-block: 1rem; }
-    .cover {
-      padding-inline: 0; min-height: 0;
-      & > div { padding-inline: var(--side); }
-      & figure img { height: auto; aspect-ratio: 4 / 3; }
-    }
   }
 }
 
 @layer components {
-  .cover {
-    & .ja { color: var(--rose); letter-spacing: 0.45em; margin-bottom: 1.1em; }
-    & h1 span { display: block; font: italic 400 clamp(1.5rem, 0.9rem + 1.6vw, 3rem)/1.2 var(--text); letter-spacing: 0; margin-block: 0.7em 0.7em; }
-    & .do { margin-top: 1.9em; }
-    & .cap { margin-top: 1.2em; }
-  }
-
   /* Plate I. */
   .cherry {
     width: 100%; max-height: 78svh; overflow: visible;
@@ -133,7 +106,6 @@
   }
   .aside { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 2rem 3vw; align-items: center; & p { max-width: 34em; } @media (width < 64rem) { grid-template-columns: minmax(0, 1fr); } }
   /* A line of code longer than the page goes on in the next: nothing to scroll, nothing cut. */
-  pre { margin: 0; background: var(--leaf); border: 1px solid var(--line); padding: 1.2em 1.4em; white-space: pre-wrap; overflow-wrap: anywhere; & code { font-size: 0.8em; } }
 
   /* Plate IV. */
   .graft {
@@ -198,27 +170,10 @@
   .switch:has(> input:focus-visible) fieldset { outline: 2px solid var(--blue); outline-offset: 5px; }
 
   .steps { list-style-position: inside; padding: 0; columns: 3 17rem; column-gap: clamp(2rem, 4vw, 6rem); & li { break-inside: avoid; padding-bottom: 1.2em; } & ::marker { color: var(--rose); } }
-  .dots-list { padding-left: 1.4em; display: grid; gap: 0.7em; max-width: 42em; & ::marker { color: var(--rose); } }
   #seasons h2 { margin-bottom: 0.4em; }
-  .shots { display: grid; grid-template-columns: repeat(var(--across, 1), minmax(0, 1fr)); gap: 2.4rem clamp(1rem, 3vw, 4rem); margin-top: 1.4rem;
-    @media (width >= 48rem) { --across: 2; } @media (width >= 130rem) { --across: 4; }
-    & img { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; }
-    & figcaption strong { display: block; } }
   .faq a { overflow-wrap: anywhere; }
   .faq dl { columns: 22rem auto; column-gap: clamp(2rem, 4vw, 6rem); & > div { break-inside: avoid; padding-bottom: 1.7rem; } & dt { font: 600 1em/1.4 var(--label); margin-bottom: 0.4rem; } }
-  /* A table to look something up in, closed until then: the browser's own search opens it. */
-  .tables { border-bottom: 1px solid var(--line); }
-  details {
-    border-top: 1px solid var(--line);
-    & summary { cursor: pointer; padding: 1rem 0; font: 600 1em/1.4 var(--label); & small { display: block; padding-left: 1.1em; font: 400 0.92em/1.5 var(--label); color: var(--soft); } &:hover { color: var(--rose); } }
-    & > :not(summary) { max-width: 72rem; margin-bottom: 1.6rem; }
-    & thead th { padding-top: 0; }
-  }
-  .end h2 { max-width: 9em; }
 }
-
-/* Letters so big that a table no longer fits: its words may break. */
-@layer components { @container body (width < 15em) { th, td { overflow-wrap: anywhere; padding-right: 0.4rem; } } }
 
 @layer motion {
   @media (prefers-reduced-motion: no-preference) {
@@ -249,16 +204,14 @@
 
 @layer print {
   @media print {
-    .plate, .cover, .guide, #sakura { display: grid; grid-template-columns: 1fr; gap: 1rem; min-height: 0; }
+    .plate, #sakura { display: grid; grid-template-columns: 1fr; gap: 1rem; min-height: 0; }
     .plate > figure { position: static; max-width: 11cm; }
-    .cover figure img { height: 8cm; }
     .cal .months { position: static; }
     .cal .bar i, .budget dd::before, .mask .on, .sets i { print-color-adjust: exact; }
     .coats, .plate > .text { animation: none; }
     .coats li, .plate > .text, .beam { animation: none !important; }
     /* Columns that go over the page lose their last lines in Chromium. */
     .steps, .columns, .faq dl { columns: auto; }
-    details::details-content { display: block; content-visibility: visible; }
     .switch fieldset { display: none; }
     .switch article { display: grid; grid-template-columns: 6cm 1fr; }
   }

@@ -1,0 +1,23 @@
+/* The page that frames an emulator, on the Amiga's and the MSX's sites. The frame's own page has the
+   picture and, below it, its buttons, in pixels: --tall is the height of the picture for its width,
+   --buttons the room of the buttons, more on a phone, where they wrap. */
+@layer layout {
+  .player { padding-top: clamp(1.6rem, 3vw, 4rem); container: player / inline-size; }
+  .screen {
+    margin-block: 1.8rem 1.4rem; max-width: max(70rem, 150dvh); overflow: hidden; border: 1px solid var(--line); border-radius: 3px; background: #0e1417;
+    & iframe { display: block; width: 100%; height: min(calc(100dvh - 72px), var(--tall) + var(--buttons)); min-height: 320px; border: 0; }
+  }
+  .amiga { --tall: 75cqi; --buttons: 64px; }
+  .msx { --tall: 88cqi; --buttons: 64px; }
+  @container player (width < 560px) { .amiga { --buttons: 160px; } .msx { --buttons: 176px; } }
+}
+
+@layer components {
+  .player h1 { font-size: clamp(2.1rem, 1.5rem + 2.4vw, 5rem); line-height: 1.04; margin-bottom: 0.45em; }
+  /* The installed app is the player alone: the controls are under it. */
+  @media (display-mode: standalone) {
+    .top, footer, .player h1, .player .lead { display: none !important; }
+    .player { padding: 0; & > .note { padding-inline: 1rem; } }
+    .screen { margin: 0; max-width: none; border: 0; border-radius: 0; & iframe { height: calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom)); } }
+  }
+}

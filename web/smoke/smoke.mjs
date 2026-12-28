@@ -92,6 +92,10 @@ async function part({ title, options }, body) {
 
 const started = performance.now();
 try {
+  const pagesOf = { [mainOrigin]: ['/', '/flowers/shumeigiku', '/app', '/statistics', '/status', '/nowhere'], [amigaOrigin]: ['/', '/play', '/nowhere'], [msxOrigin]: ['/', '/play', '/nowhere'] };
+  const site = (at) => ({ [mainOrigin]: '', [amigaOrigin]: 'Amiga ', [msxOrigin]: 'MSX ' })[at];
+  // The emulators' pages are not here: a stand-in answers.
+  const still = (context) => context.route(/\/player\//, (route) => route.fulfill({ contentType: 'text/html', body: '<!DOCTYPE html><title>player</title><p>player</p>' }));
   // The landing page, at 1280 px.
   await part({ title: '/ at 1280 px', options: { viewport: { width: 1280, height: 900 } } }, async (context) => {
     const { page, errors, response } = await open(context, '/');
@@ -155,10 +159,12 @@ try {
 
   // ADR 0051, the atlas. The first load without the pictures of the game, and what moves while it
   // arrives (P3, P6b).
-  for (const [name, options] of [['1440 px', { viewport: { width: 1440, height: 900 } }], ['800 px', { viewport: { width: 800, height: 1100 } }], ['390 px', phone]]) {
-    await part({ title: `/ first load at ${name}`, options }, async (context) => {
+  for (const at of [mainOrigin, amigaOrigin, msxOrigin]) for (const [name, options] of [['1440 px', { viewport: { width: 1440, height: 900 } }], ['800 px', { viewport: { width: 800, height: 1100 } }], ['390 px', phone]]) {
+    await part({ title: `${site(at)}/ first load at ${name}`, options }, async (context) => {
       const page = await context.newPage();
       const session = await context.newCDPSession(page);
+      // The supplements are short: the browser also asks at once for the captures of the seasons, below.
+      const most = at === mainOrigin ? 120 : 280;
       let [bytes, cover] = [0, 0];
       const pictures = new Set();
       await session.send('Network.enable');
@@ -168,11 +174,11 @@ try {
         window.shift = 0;
         new PerformanceObserver((list) => list.getEntries().forEach(({ value }) => { window.shift += value; })).observe({ type: 'layout-shift', buffered: true });
       });
-      await page.goto(`${origin}/`, { waitUntil: 'networkidle' });
-      check(`/ first loads within 100 KB at ${name}, without the pictures (P6b)`, bytes > 0 && bytes <= 100 * 1024, `${(bytes / 1024).toFixed(1)} KB`);
-      check(`/ first loads within 120 KB of pictures at ${name} (P6b)`, cover > 0 && cover <= 120 * 1024, `${(cover / 1024).toFixed(1)} KB`);
+      await page.goto(`${at}/`, { waitUntil: 'networkidle' });
+      check(`${site(at)}/ first loads within 100 KB at ${name}, without the pictures (P6b)`, bytes > 0 && bytes <= 100 * 1024, `${(bytes / 1024).toFixed(1)} KB`);
+      check(`${site(at)}/ first loads within ${most} KB of pictures at ${name} (P6b)`, cover > 0 && cover <= most * 1024, `${(cover / 1024).toFixed(1)} KB`);
       const shift = await page.evaluate(() => window.shift);
-      check(`/ does not move while it loads at ${name} (P3)`, shift < 0.01, String(shift));
+      check(`${site(at)}/ does not move while it loads at ${name} (P3)`, shift < 0.01, String(shift));
     });
   }
 
@@ -208,12 +214,14 @@ try {
   };
   const SIZES = [[320, 568], [360, 640], [390, 844], [768, 1024], [844, 390], [1024, 768], [1280, 560], [1440, 900], [1920, 1080], [2560, 1440], [5120, 2880]];
   for (const group of [0, 1, 2]) await Promise.all(SIZES.filter((_, index) => index % 3 === group).map(([width, height]) => part({ title: `the texts at ${width}×${height}`, options: { viewport: { width, height } } }, async (context) => {
+    await still(context);
     const page = await context.newPage();
-    for (const path of ['/', '/flowers/shumeigiku', '/app', '/statistics', '/status', '/nowhere']) {
-      await page.goto(`${origin}${path}`, { waitUntil: 'domcontentloaded' });
+    for (const [at, paths] of Object.entries(pagesOf)) for (const path of paths) {
+      await page.goto(`${at}${path}`, { waitUntil: 'domcontentloaded' });
       await page.evaluate(() => document.fonts.ready);
+      await page.evaluate(() => document.querySelectorAll('details').forEach((one) => { one.open = true; }));
       const found = await page.evaluate(untidy);
-      check(`${path} at ${width}×${height} has no text cut or over another (L1, L6)`, found.length === 0, found.slice(0, 4).join(' | '));
+      check(`${site(at)}${path} at ${width}×${height} has no text cut or over another (L1, L6)`, found.length === 0, found.slice(0, 4).join(' | '));
     }
   })));
   // The same with letters twice as big, chosen in the browser's settings, and with a wider font, as
@@ -222,11 +230,12 @@ try {
   try {
     await Promise.all([[320, 568], [390, 844], [768, 1024], [1024, 768], [1440, 900]].map(async ([width, height]) => {
       const page = await large.newPage({ viewport: { width, height } });
-      for (const path of ['/', '/flowers/shumeigiku']) {
-        await page.goto(`${origin}${path}`);
+      await still(page);
+      for (const [at, path] of [[mainOrigin, '/'], [mainOrigin, '/flowers/shumeigiku'], ...[amigaOrigin, msxOrigin].flatMap((one) => pagesOf[one].map((path) => [one, path]))]) {
+        await page.goto(`${at}${path}`);
         await page.evaluate(() => document.fonts.ready);
         const found = await page.evaluate(untidy);
-        check(`${path} at ${width}×${height} with 32 px letters has no text cut or over another (L6)`, found.length === 0, found.slice(0, 4).join(' | '));
+        check(`${site(at)}${path} at ${width}×${height} with 32 px letters has no text cut or over another (L6)`, found.length === 0, found.slice(0, 4).join(' | '));
       }
       await page.close();
     }));
@@ -238,10 +247,12 @@ try {
     const page = await context.newPage();
     for (const [width, height] of [[320, 568], [390, 844], [1024, 768]]) {
       await page.setViewportSize({ width, height });
-      await page.goto(`${origin}/`);
+      for (const at of [mainOrigin, amigaOrigin, msxOrigin]) {
+      await page.goto(`${at}/`);
       await page.addStyleTag({ content: '* { font-family: Verdana, "DejaVu Sans", sans-serif !important; }' });
       const found = await page.evaluate(untidy);
-      check(`/ at ${width}×${height} in Verdana has no text cut or over another (L6)`, found.length === 0, found.slice(0, 4).join(' | '));
+      check(`${site(at)}/ at ${width}×${height} in Verdana has no text cut or over another (L6)`, found.length === 0, found.slice(0, 4).join(' | '));
+      }
     }
   });
 
@@ -445,12 +456,17 @@ try {
     return found;
   };
   for (const colorScheme of ['light', 'dark']) await part({ title: `contrast and the flowers, ${colorScheme}`, options: { ...phone, colorScheme } }, async (context) => {
-    for (const path of ['/', '/app', '/statistics', '/status', '/flowers/sakura', '/flowers/hasu', '/flowers/kiku', '/flowers/ryu-no-tama']) {
+    await still(context);
+    for (const [at, path] of [...['/', '/app', '/statistics', '/status', '/flowers/sakura', '/flowers/hasu', '/flowers/kiku', '/flowers/ryu-no-tama'].map((one) => [mainOrigin, one]), ...[amigaOrigin, msxOrigin].flatMap((one) => pagesOf[one].map((path) => [one, path]))]) {
+      origin = at;
+      const name = `${site(at)}${path}`;
       const { page, errors, response } = await open(context, path);
-      check(`${path} answers 200`, response.status() === 200, String(response.status()));
+      check(`${name} answers`, response.status() === (path === '/nowhere' ? 404 : 200), String(response.status()));
       const found = await page.evaluate(faint);
-      check(`${path} has AA contrast, ${colorScheme} (A2)`, found.length === 0, found.slice(0, 5).join(' | '));
-      check(`${path} does not scroll sideways at 390 px (L1)`, !(await overflows(page)));
+      check(`${name} has AA contrast, ${colorScheme} (A2)`, found.length === 0, found.slice(0, 5).join(' | '));
+      check(`${name} does not scroll sideways at 390 px (L1)`, !(await overflows(page)));
+      // What is written in the machine's letters is not in the site's.
+      await page.evaluate(() => document.querySelectorAll('.lead :is(code, kbd)').forEach((one) => one.remove()));
       // The font has every character of the headings: scripts/site-fonts.sh cuts it to them.
       const session = await context.newCDPSession(page);
       await session.send('DOM.enable');
@@ -462,12 +478,13 @@ try {
         const { fonts } = await session.send('CSS.getPlatformFontsForNode', { nodeId });
         for (const font of fonts) if (!font.isCustomFont) strangers.add(font.familyName);
       }
-      check(`${path} writes its headings and names in the site's fonts (P7)`, strangers.size === 0, [...strangers].join(', '));
+      check(`${name} writes its headings and names in the site's fonts (P7)`, strangers.size === 0, [...strangers].join(', '));
       const shape = await structure(page);
-      check(`${path} has one <h1>, no skipped heading level and the landmarks (A3, A4)`, shape.h1 === 1 && !shape.skipped && shape.landmarks, JSON.stringify(shape));
-      check(`${path} has no console or script errors (C3)`, errors.length === 0, errors.join(' | '));
+      check(`${name} has one <h1>, no skipped heading level and the landmarks (A3, A4)`, shape.h1 === 1 && !shape.skipped && shape.landmarks, JSON.stringify(shape));
+      check(`${name} has no console or script errors (C3)`, errors.length === 0, errors.join(' | '));
       await page.close();
     }
+    origin = mainOrigin;
   });
 
   // The guide to the app: the steps for the visitor's device first, and the browser's own question.
@@ -603,7 +620,7 @@ try {
       check(`${name} / does not scroll sideways at 1280 px (L1)`, !(await overflows(page)));
       const images = await page.evaluate(() => {
         const all = [...document.querySelectorAll('main img')];
-        const hero = document.querySelector('.hero img');
+        const hero = document.querySelector('.cover img');
         return {
           hero: hero?.getAttribute('fetchpriority') === 'high' && !hero.hasAttribute('loading'),
           lazy: all.filter((image) => image !== hero).every((image) => image.loading === 'lazy'),
@@ -620,6 +637,18 @@ try {
       check(`${name} / links back to the main site`, (await page.locator('main a[href="https://hirahira.keepcalm.fun/"]').count()) > 0);
       await skipLink(page, `${name} /`);
       check(`${name} / has no console or script errors (C3)`, errors.length === 0, errors.join(' | '));
+    });
+
+    await part({ title: `${name}: the cover`, options: { viewport: { width: 1280, height: 900 } } }, async (context) => {
+      const page = await context.newPage();
+      for (const [day, season] of [['2026-03-01', 'spring'], ['2026-08-31', 'summer'], ['2026-09-01', 'autumn'], ['2027-02-28', 'winter']]) {
+        await page.clock.setFixedTime(new Date(`${day}T12:00:00`));
+        await page.goto(`${at}/`);
+        check(`${name} / on ${day} opens on the machine in ${season}`, (await page.locator('.cover img').getAttribute('alt')).includes(` in ${season},`) && (await page.locator('.cover img').count()) === 1);
+      }
+      for (const other of ['https://hirahira.keepcalm.fun/', name === 'Amiga' ? 'https://msx.hirahira.keepcalm.fun/' : 'https://amiga.hirahira.keepcalm.fun/']) {
+        check(`${name} / leads to ${other} from the bar`, await page.locator(`header.top .sites a[href="${other}"]`).isVisible());
+      }
     });
 
     await part({ title: `${name} / at 390 px`, options: phone }, async (context) => {
@@ -668,6 +697,16 @@ try {
       check(`${name} /play has one <h1>, no skipped level and the landmarks (A3, A4)`, shape.h1 === 1 && !shape.skipped && shape.landmarks, JSON.stringify(shape));
       check(`${name} /play does not scroll sideways at 390 px (L1)`, !(await overflows(page)));
       check(`${name} /play has no console or script errors (C3)`, errors.length === 0, errors.join(' | '));
+      // The installed app is the player alone, as large as the window. Chromium cannot be told that it is
+      // one: the rules for it are made to hold here.
+      const alone = await page.evaluate(() => {
+        let rules = 0;
+        for (const style of document.querySelectorAll('style')) style.textContent = style.textContent.replace(/\(display-mode: standalone\)/g, () => { rules += 1; return 'all'; });
+        const box = document.querySelector('iframe').getBoundingClientRect();
+        const gone = ['header.top', 'footer', 'main h1', 'main .lead'].every((one) => getComputedStyle(document.querySelector(one)).display === 'none');
+        return [rules, gone, box.left, box.top, box.width, box.height];
+      });
+      check(`${name} /play as an app is the player alone`, JSON.stringify(alone) === '[1,true,0,0,390,844]', JSON.stringify(alone));
     });
   }
 } finally {

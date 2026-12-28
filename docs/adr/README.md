@@ -54,3 +54,4 @@
 | [0050](0050-webp-inside-the-program.md) | The backgrounds inside the program are WebP, 1920 × 1080, decoded in Rust |
 | [0051](0051-site-atlas.md) | The website is an atlas in six plates, drawn from the game's own data |
 | [0052](0052-offline.md) | The browser game, and the Amiga and MSX players, without a network and as apps: the page from the network, a build kept whole or not at all |
+| [0053](0053-site-supplements.md) | The Amiga and MSX sites are supplements of the atlas: one source of styles, the machine's own content |

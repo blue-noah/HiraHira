@@ -1,4 +1,4 @@
-"""Subsets the fonts of the main site, the atlas (ADR 0051), into small WOFF2 files: Newsreader for the
+"""Subsets the fonts of the three sites, the atlas (ADR 0051) and its supplements (ADR 0053), into small WOFF2 files: Newsreader for the
 text, the headings and the italics, Hanken Grotesk for the labels, Shippori Mincho for the Japanese
 characters the pages use, read from the site's own words. The title of Shippori Antique that the game's
 page keeps (play.html) is made here too. Called by site-fonts.sh, with fonttools.
