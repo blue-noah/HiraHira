@@ -482,6 +482,15 @@ try {
     const order = await page.locator('[data-device]').evaluateAll((all) => all.map((one) => one.dataset.device));
     check(`/app begins with the steps for ${device}`, order[0] === device && order.length === 4, order.join(' '));
   })));
+  // Where the browser cannot ask, as on every iPhone, and without a script, there is no button.
+  for (const [name, options] of [['a browser that cannot ask', phone], ['no script', { ...phone, javaScriptEnabled: false }]]) {
+    await part({ title: `/app with ${name}`, options }, async (context) => {
+      await context.addInitScript(() => { delete window.onbeforeinstallprompt; });
+      const page = await context.newPage();
+      await page.goto(`${origin}/app`);
+      check(`/app has no install button with ${name}`, !(await page.locator('#install').isVisible()) && (await page.locator('#install').count()) === 1);
+    });
+  }
   await part({ title: 'the install button', options: phone }, async (context) => {
     await context.addInitScript(() => Object.defineProperty(Navigator.prototype, 'gpu', { value: {}, configurable: true }));
     const { page } = await open(context, '/app');
