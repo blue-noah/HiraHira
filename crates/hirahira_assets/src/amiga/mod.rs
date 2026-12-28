@@ -18,10 +18,13 @@
 //!   of 16 and in nibbles, 30 KB instead of 66 once unpacked ([`blossoms::drawn_cells`],
 //!   [`planar::Sheet::cells`]): the game keeps them in Chip RAM, and the `.hhs` stays the readable
 //!   sheet of the tools and the tests;
-//! - `cells/blossoms-<season>.png`: the same cells before the choice of colours, at full colour
-//!   with the mask ([`blossoms::Cells`]), and below them the sway frames: the intermediate step from
-//!   which other colours can be chosen, for example the banks of each flower;
-//! - `sprites-<season>.hhb`: the same flowers for the sprites, read from the cells of `cells/`,
+//! - `finished/blossoms-<season>.png`: the same cells before the choice of colours, at full colour
+//!   with the mask ([`blossoms::Cells`]) and with their finish ([`finish`]), and below them the sway
+//!   frames: the intermediate step from which other colours can be chosen, for example the banks of
+//!   each flower;
+//! - `cells/blossoms-<season>.png`: the cells without the finish, as the masters are: the MSX
+//!   version starts from these;
+//! - `sprites-<season>.hhb`: the same flowers for the sprites, read from the cells of `finished/`,
 //!   each with its bank of 15 24-bit colours and the planar frames, packed ([`banks`]);
 //! - `extras.hhx`: the extras of the optional second disk, `HiraHira.ext` on the disk
 //!   `HiraHiraExtra`, with a table of contents by season and kind of section ([`extras`]): today the
@@ -47,6 +50,7 @@ pub mod copper;
 pub mod crunch;
 pub mod digits;
 pub mod extras;
+pub mod finish;
 pub mod font;
 pub mod frost;
 pub mod layout;
@@ -120,19 +124,22 @@ pub const FROST_FILTER: Filter = Filter::Lanczos3;
 
 /// The full-colour cells of each season from the masters `masters` (those of
 /// [`masters_folder`]), over the season's background `backings` (in the order of [`seasons`]),
-/// with the retouched frost ([`frost::retouch`]).
+/// with the retouched frost ([`frost::retouch`]): for each season the plain ones and those with the
+/// finish of the Amiga's flowers ([`finish`]).
 ///
 /// # Errors
 ///
 /// A master is missing or is not as it should be.
-pub fn blossom_cells(masters: &Masters, backings: &[Backing]) -> Result<Vec<(String, Cells)>, Error> {
+pub fn blossom_cells(masters: &Masters, backings: &[Backing]) -> Result<Vec<(String, [Cells; 2])>, Error> {
     let shrunk = masters.shrink(BLOSSOM_CELL, BLOSSOM_FILTER)?;
     let frost_cell = shrunk.first().map(|(_, cells)| cells.frost()).unwrap_or_default();
     let tones = frost::retouch(&frost_cell, BLOSSOM_CELL, &masters.manifest.frost);
     Ok(shrunk
         .into_iter()
         .zip(backings)
-        .map(|((season, cells), backing)| (season, cells.cells(&tones, backing)))
+        .map(|((season, cells), backing)| {
+            (season, [cells.cells(&tones, backing), cells.finished(&tones, backing)])
+        })
         .collect())
 }
 
@@ -221,7 +228,9 @@ pub fn paintings(art: &Path) -> Result<Vec<PathBuf>, Error> {
 ///
 /// A file is missing, does not decode or cannot be written.
 pub fn build(art: &Path, out: &Path) -> Result<(), Error> {
-    std::fs::create_dir_all(out.join("cells")).map_err(|source| Error::Io(out.into(), source))?;
+    for folder in ["cells", "finished"] {
+        std::fs::create_dir_all(out.join(folder)).map_err(|source| Error::Io(out.into(), source))?;
+    }
     // The reduced and veiled paintings, before the flowers: the veiled field is the flowers' background.
     let shifts = shifts(art)?;
     let mut screens = Vec::new();
@@ -243,7 +252,12 @@ pub fn build(art: &Path, out: &Path) -> Result<(), Error> {
         })
         .collect();
     let masters = Masters::open(&masters_folder(art))?;
-    let cells = blossom_cells(&masters, &backings)?;
+    let mut cells = Vec::new();
+    for (season, [plain, finished]) in blossom_cells(&masters, &backings)? {
+        let path = out.join("cells").join(format!("blossoms-{season}.png"));
+        plain.image().save(&path).map_err(|source| Error::Image(path.clone(), source))?;
+        cells.push((season, finished));
+    }
     let sway = &masters.manifest.sway;
     let statics = statics(&cells);
     let mut sections = Vec::new();
@@ -253,7 +267,7 @@ pub fn build(art: &Path, out: &Path) -> Result<(), Error> {
         // The sprite banks from the cells as they are in the intermediate file, at 8 bits.
         let read = Cells::from_image(&image, BLOSSOM_CELL);
         let banked: Vec<_> = banks::flowers(read.as_ref().unwrap_or(cells)).iter().map(banks::bank).collect();
-        let path = out.join("cells").join(format!("blossoms-{season}.png"));
+        let path = out.join("finished").join(format!("blossoms-{season}.png"));
         image.save(&path).map_err(|source| Error::Image(path.clone(), source))?;
         let side = usize::from(BLOSSOM_CELL);
         let sprites = banks::encode(&banked, side);

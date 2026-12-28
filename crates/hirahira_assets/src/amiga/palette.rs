@@ -153,25 +153,42 @@ pub fn screen_inks() -> [Rgb; 3] {
     [INK[0], INK[1], PAPER].map(|index| interface[usize::from(index)])
 }
 
+/// How much more the hue counts than the lightness in the colours the flowers of a season share: a
+/// yellow in shadow takes a darker yellow, not the grey of an outline as dark as it is.
+const HUE: f32 = 2.0;
+
+/// `colour` where the hue counts [`HUE`] times.
+#[must_use]
+pub fn by_hue([lightness, a, b]: Lab) -> Lab {
+    [lightness, a * HUE, b * HUE]
+}
+
+/// The colour that [`by_hue`] was given.
+fn plain([lightness, a, b]: Lab) -> Lab {
+    [lightness, a / HUE, b / HUE]
+}
+
 /// The 21 flower colours of a season, in Oklab and already at 24 bits: [`PER_SLOT`] tones per
 /// place with the median cut on the pixels of that place (`slots`), refined with a k-means on all
-/// the pixels in which ink, paper and ice ([`ICE`]) stay fixed; then the ice, last.
+/// the pixels, by hue ([`by_hue`]), in which ink, paper and ice ([`ICE`]) stay fixed; then the ice, last.
 #[must_use]
 pub fn season_flowers(slots: &[Vec<Lab>]) -> Vec<Lab> {
-    let fixed: Vec<Lab> = screen_inks().into_iter().chain(ICE).map(lab).collect();
+    let slots: Vec<Vec<Lab>> = slots.iter().map(|slot| slot.iter().copied().map(by_hue).collect()).collect();
+    let fixed: Vec<Lab> = screen_inks().into_iter().chain(ICE).map(|ink| by_hue(lab(ink))).collect();
     let samples: Vec<Lab> = slots.iter().flatten().copied().collect();
     let mut centres = fixed.clone();
-    for slot in slots {
+    for slot in &slots {
         centres.extend(median_cut(slot, PER_SLOT));
     }
     let allowed = vec![true; centres.len()];
     let free: Vec<bool> = (0..centres.len()).map(|at| at >= fixed.len()).collect();
     let group = Group { colours: &samples, weight: 1.0, allowed: &allowed };
     let refined = refine_groups(&[group], centres, &free, ROUNDS);
-    let mut flowers: Vec<Lab> = refined[fixed.len()..].iter().map(|colour| lab(rgb_of(*colour))).collect();
-    let last = flowers.last().copied().unwrap_or(fixed[2]);
+    let mut flowers: Vec<Lab> =
+        refined[fixed.len()..].iter().map(|colour| lab(rgb_of(plain(*colour)))).collect();
+    let last = flowers.last().copied().unwrap_or(lab(screen_inks()[2]));
     flowers.resize(FLOWERS - ICE.len(), last);
-    flowers.extend(&fixed[3..]);
+    flowers.extend(ICE.map(lab));
     flowers
 }
 
@@ -248,6 +265,14 @@ mod tests {
         assert_eq!(ice, ICE, "the ice is the same in every season");
         assert!(flowers.iter().all(|colour| distance(lab(rgb_of(*colour)), *colour) < 1e-12), "at 24 bits");
         assert_eq!(usize::from(ICE_START), usize::from(FLOWERS_START) + FLOWERS - 3);
+    }
+
+    #[test]
+    fn a_yellow_in_shadow_is_nearer_to_a_yellow_than_to_a_grey_as_dark() {
+        let [shadow, yellow, grey] = [[170, 125, 30], [240, 190, 40], [125, 122, 118]].map(lab);
+        assert_eq!(nearest(&[grey, yellow], shadow), 0, "by the plain distance");
+        assert_eq!(nearest(&[grey, yellow].map(by_hue), by_hue(shadow)), 1);
+        assert!(distance(plain(by_hue(shadow)), shadow) < 1e-12);
     }
 
     #[test]
