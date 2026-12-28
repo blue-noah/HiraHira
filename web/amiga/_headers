@@ -1,4 +1,11 @@
 # Cloudflare Pages headers of the Amiga site (ADR 0015, plan docs/plans/site.md, section 5).
+# What Cloudflare Pages adds by itself and a Worker does not (ADR 0054).
+/*
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+# The Worker's own address is not the site's: search engines stay out of it.
+https://:worker.:account.workers.dev/*
+  X-Robots-Tag: noindex
 # The pages, the disks and the player keep their address from one build to the next: they are
 # revalidated on every visit, and cost a 304 response when they have not changed.
 /
@@ -30,3 +37,8 @@
 # The service worker (ADR 0052), written by scripts/offline.py: never from a cache.
 /play-worker.js
   Cache-Control: no-store
+# A Worker does not know the type of these files, and Pages did (ADR 0054).
+/disks/:disk.adf
+  Content-Type: application/octet-stream
+/disks/SHA256SUMS
+  Content-Type: text/plain; charset=utf-8

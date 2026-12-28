@@ -1,0 +1,72 @@
+// The tests of the three Workers (ADR 0054), with a mock of the files' binding: what the code answers,
+// and that the configurations and the headers keep what the code counts on.
+// Usage: node --test web/cloudflare/worker.test.mjs
+import assert from "node:assert/strict";
+import { cp, mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import { fileURLToPath, pathToFileURL } from "node:url";
+
+const here = fileURLToPath(new URL(".", import.meta.url));
+const read = path => readFile(join(here, path), "utf8");
+
+// A copy inside a package of modules, whatever Node makes of a plain .js file outside one.
+const copy = await mkdtemp(join(tmpdir(), "hirahira-worker-"));
+for (const path of ["worker.js", "files.js", "functions"]) await cp(join(here, path), join(copy, path), { recursive: true });
+await writeFile(join(copy, "package.json"), '{"type":"module"}');
+const [main, files] = await Promise.all(["worker.js", "files.js"].map(async file => (await import(pathToFileURL(join(copy, file)))).default));
+
+/// The files' binding: it knows the 404 page only, with the headers a file of a year would have.
+const ASSETS = {
+  asked: [],
+  async fetch(url) {
+    this.asked.push(new URL(url).pathname);
+    return new Response("the site's 404", { headers: { "Content-Type": "text/html", "Cache-Control": "public, max-age=31536000, immutable", ETag: '"1"' } });
+  },
+};
+
+test("a path that matches no file gets the 404 page, and nobody keeps the answer", async () => {
+  for (const worker of [main, files]) {
+    for (const path of ["/v/none/hirahira.js", "/nothing", "/api/none", "/api/statsx"]) {
+      const response = await worker.fetch(new Request(`https://hirahira.keepcalm.fun${path}`), { ASSETS });
+      assert.equal(response.status, 404, path);
+      assert.equal(response.headers.get("Cache-Control"), "no-store", path);
+      assert.equal(response.headers.get("ETag"), null, path);
+      assert.equal(await response.text(), "the site's 404");
+      assert.equal(ASSETS.asked.at(-1), "/404");
+    }
+  }
+  const head = await files.fetch(new Request("https://amiga.hirahira.keepcalm.fun/nothing", { method: "HEAD" }), { ASSETS });
+  assert.deepEqual([head.status, await head.text()], [404, ""]);
+});
+
+test("the endpoint of the statistics answers on the main site only", async () => {
+  const ask = (worker, init, path = "/api/stats") => worker.fetch(new Request(`https://hirahira.keepcalm.fun${path}`, init), { ASSETS });
+  assert.equal((await ask(main)).status, 405);
+  assert.equal((await ask(main, undefined, "/api/stats/")).status, 405);
+  const refused = { method: "POST", body: "{}", headers: { "Content-Type": "text/plain", "Sec-GPC": "1" } };
+  assert.equal((await ask(main, refused)).status, 204);
+  assert.equal((await ask(files, refused)).status, 404);
+});
+
+test("the configurations leave the paths without a file to the code, and keep no logs", async () => {
+  for (const [site, code, folder] of [["main", "worker.js", "dist"], ["amiga", "files.js", "dist-amiga"], ["msx", "files.js", "dist-msx"]]) {
+    const toml = await read(`${site}.toml`);
+    assert.ok(toml.includes(`main = "${code}"`) && toml.includes(`directory = "./${folder}"`) && toml.includes('binding = "ASSETS"'), site);
+    assert.ok(!/^not_found_handling/m.test(toml), `${site}: Cloudflare would answer by itself, with the headers of the path`);
+    assert.ok(toml.includes("[observability]\nenabled = false"), site);
+  }
+  assert.ok((await read("main.toml")).includes('run_worker_first = ["/api/*"]'));
+});
+
+test("the headers have what Pages added by itself, and no path sets one twice", async () => {
+  for (const site of ["", "amiga/", "msx/"]) {
+    const headers = await read(`../${site}_headers`);
+    assert.ok(headers.includes("/*\n  X-Content-Type-Options: nosniff\n  Referrer-Policy: strict-origin-when-cross-origin\n"), site);
+    assert.ok(headers.includes("https://:worker.:account.workers.dev/*\n  X-Robots-Tag: noindex\n"), site);
+    const everywhere = headers.match(/^\/\*\n((?: {2}.*\n)+)/m)[1].match(/^ {2}[^:]+/gm);
+    const others = headers.replace(/^\/\*\n(?: {2}.*\n)+/m, "");
+    for (const name of everywhere) assert.ok(!others.includes(`${name}:`), `${site} ${name}: two values would be joined`);
+  }
+});

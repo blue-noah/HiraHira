@@ -1,0 +1,29 @@
+# The Worker of the main site, hirahira.keepcalm.fun (ADR 0054). The deploy workflow downloads the
+# package the CI built into ./dist and runs `wrangler deploy --config main.toml` here.
+name = "hirahira"
+main = "worker.js"
+compatibility_date = "2026-06-01"
+# Until the domain moves here from the Pages project, the Worker answers on workers.dev only, where
+# web/_headers keeps search engines out.
+workers_dev = true
+preview_urls = false
+
+[assets]
+directory = "./dist"
+binding = "ASSETS"
+run_worker_first = ["/api/*"]
+
+# No logs: they would hold the address of who calls the endpoint (ADR 0034).
+[observability]
+enabled = false
+
+# The anonymous play statistics (functions/api/stats.js). The dataset is created by the first
+# event written to it; its rows are kept for three months.
+[[analytics_engine_datasets]]
+binding = "STATS"
+dataset = "hirahira_plays"
+
+# The game's page opened, and whether the browser had the WebGPU it needs (ADR 0043).
+[[analytics_engine_datasets]]
+binding = "OPENINGS"
+dataset = "hirahira_openings"

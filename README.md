@@ -20,7 +20,7 @@ The design is in the design document; the architectural decisions in [`docs/adr`
 | `web/site` | the website: the generated pages, fonts and images (plan `docs/plans/site.md`) |
 | `web/smoke` | the website's smoke test in Chromium, with Playwright |
 | `web/worker` | the service worker that keeps the game for when there is no network, and the one that removes it (ADR 0052) |
-| `web/cloudflare` | the `hirahira` Cloudflare Pages project: `wrangler.toml` and the Pages Function of the anonymous statistics (ADR 0034) |
+| `web/cloudflare` | the three sites on Cloudflare (ADR 0054): the configuration and the code of the Workers, the endpoint of the anonymous statistics (ADR 0034), and the Pages project they come from |
 | `web/stats` | the tests of the statistics' page script and endpoint, with Node's own test runner |
 | `assets/art` | source backgrounds and concept sheet, with the brief to regenerate them |
 | `assets/build` | backgrounds ready for the game: WebP for macOS, and smaller ones for the browser in `web/` |
