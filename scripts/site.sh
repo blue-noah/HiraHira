@@ -97,8 +97,12 @@ build() {
   put msx/not-found $work/msx/404.html
   put stats $work/msx/stats.js
   mkdir -p $work/amiga/fonts $work/msx/fonts
-  \cp -f $root/web/site/fonts/eb-garamond-latin.woff2 $work/amiga/fonts/
-  \cp -f $root/web/site/fonts/eb-garamond-latin.woff2 $work/msx/fonts/
+  # The atlas's fonts, all but the one of the game's own page, for its two supplements (ADR 0053).
+  local font
+  for font in $root/web/site/fonts/(newsreader-*|hanken-grotesk|shippori-mincho).woff2; do
+    \cp -f $font $work/amiga/fonts/
+    \cp -f $font $work/msx/fonts/
+  done
 }
 
 write() {

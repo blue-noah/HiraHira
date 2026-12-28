@@ -269,7 +269,7 @@ test("the Amiga site offers both disks, points to their checksums and frames the
 test("the MSX site offers the ROM, points to its checksum and frames the player", () => {
   assert.ok(msx.includes('href="/rom/hirahira.rom" download'));
   assert.equal(count(msx, '<dd>in <a href="/rom/SHA256SUMS">SHA256SUMS</a></dd>'), 1);
-  assert.equal(count(msx, '<figure class="rise"><img'), game.seasons.length);
+  for (const page of [amiga, msx]) assert.equal(count(page.split('<div class="shots machine"')[1].split("</section>")[0], "<figure><img"), game.seasons.length);
   assert.ok(msxPlay.includes('src="/player/index.html"'));
   assert.ok(msxLost.includes("File not found"));
 });
@@ -338,7 +338,7 @@ test("the three sites link one another", () => {
 test("the Amiga site links Kickstart only at its legal sources", () => {
   const known = [
     "https://hirahira.keepcalm.fun/",
-    "https://hirahira.keepcalm.fun/#statistics",
+    "https://hirahira.keepcalm.fun/statistics",
     "https://amiga.hirahira.keepcalm.fun/",
     "https://msx.hirahira.keepcalm.fun/",
     "https://www.amigaforever.com/",

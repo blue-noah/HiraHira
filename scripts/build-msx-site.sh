@@ -19,7 +19,10 @@ cp -R $root/web/msx/. $out/
 mkdir -p $out/rom $out/licenses
 cp $rom $out/rom/hirahira.rom
 cp -R $player $out/player
+# The fonts of the page, and EB Garamond, of the game's own words.
 cp $root/assets/fonts/OFL.txt $out/licenses/EBGaramond-OFL.txt
+cp $root/assets/fonts/{Newsreader,HankenGrotesk}-OFL.txt $out/licenses/
+cp $root/assets/fonts/OFL-ShipporiMincho.txt $out/licenses/ShipporiMincho-OFL.txt
 (cd $out/rom
   if (( $+commands[sha256sum] )); then sum=(sha256sum); else sum=(shasum -a 256); fi
   $sum hirahira.rom > SHA256SUMS)

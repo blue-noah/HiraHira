@@ -1,0 +1,25 @@
+# The two supplements of the atlas (ADR 0053): what their bar, footer and captures say of each machine.
+
+[amiga]
+slug = "amiga"
+name = "Amiga 1200"
+version = "The Amiga version"
+captured = "Copperline"
+width = 686
+height = 511
+small = 480
+browser = "Play it here, in the browser"
+made = 'Made with Rust for the 68020 · Played here in <a href="https://github.com/CopperlineHQ/Copperline">Copperline</a>'
+other = { name = "MSX2++", address = "https://msx.hirahira.keepcalm.fun/" }
+
+[msx]
+slug = "msx"
+name = "MSX2++"
+version = "The MSX version"
+captured = "openMSX"
+width = 512
+height = 424
+small = 0
+browser = "The other versions"
+made = 'Made with Rust for the Z80 · Played here in <a href="https://github.com/fuujii256/WebBlueMSX-Plus">webBlueMSX+</a>'
+other = { name = "Amiga 1200", address = "https://amiga.hirahira.keepcalm.fun/" }

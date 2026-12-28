@@ -1,0 +1,14 @@
+/* The empty screens of the two machines: a system requester of AmigaOS 3 in the page's colours, and MSX
+   BASIC in its own. */
+@layer components {
+  .lost .do { margin-top: 0.8rem; }
+  .requester, .basic { font: 0.95rem/1.5 var(--code); display: block !important; overflow-wrap: anywhere; & strong { font-family: inherit; } }
+  @media (width < 48rem) { .requester, .basic { margin-bottom: 1rem; } }
+  .requester {
+    background: var(--leaf); border: 2px solid var(--ink); box-shadow: 6px 6px 0 var(--line);
+    & p { padding: 0.9rem 1rem; text-align: center; }
+    & .bar { padding: 0.3rem 0.6rem; text-align: left; color: var(--page); background: var(--ink); }
+    & .choices { display: flex; flex-wrap: wrap; gap: 0.6rem; justify-content: space-between; padding-top: 0; & span { border: 2px solid var(--ink); padding: 0.15rem 0.8rem; } }
+  }
+  .basic { background: #1f2f9c; color: #fdfdfd; padding: 1.2rem 1.3rem; & .cursor { display: inline-block; width: 0.6em; background: currentColor; } }
+}

@@ -24,7 +24,10 @@ rm -rf $out
 cp -R $root/web/amiga/. $out/
 mkdir -p $out/disks $out/player $out/licenses
 cp $disks/hirahira.adf $disks/hirahira-extra.adf $out/disks/
+# The fonts of the page, and EB Garamond, of the game's own words.
 cp $root/assets/fonts/OFL.txt $out/licenses/EBGaramond-OFL.txt
+cp $root/assets/fonts/{Newsreader,HankenGrotesk}-OFL.txt $out/licenses/
+cp $root/assets/fonts/OFL-ShipporiMincho.txt $out/licenses/ShipporiMincho-OFL.txt
 
 # The disks' checksums, as sha256sum writes them (shasum on macOS); then the pages again, with
 # the disks' sizes and those checksums.

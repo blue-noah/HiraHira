@@ -7,12 +7,14 @@
   <meta name="description" content="HiraHira for the MSX2++ with the V9968, played in the browser in webBlueMSX+, an MSX emulator compiled to WebAssembly, with the free C-BIOS.">
   <link rel="canonical" href="https://msx.hirahira.keepcalm.fun/play">
   <meta name="robots" content="noindex, follow">
-  <meta name="theme-color" content="#f4efe6">
+  <meta name="hirahira-build" content="">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#f1f6f7" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#162025" media="(prefers-color-scheme: dark)">
   <link rel="icon" href="/favicon.ico" sizes="32x32">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="/apple-touch-icon.png">
   <link rel="manifest" href="/site.webmanifest">
-  <meta name="hirahira-build" content="">
   <!-- Pages of the site cross-fade into each other. The rule must sit inline in the <head>: Chrome
        ignores it from a stylesheet that arrives later. Not for those who ask for less motion. -->
   <style>
@@ -20,244 +22,279 @@
       @view-transition { navigation: auto; }
     }
   </style>
+
+  <link rel="preload" as="font" href="/fonts/newsreader-text.woff2?v=5442e74fdd8e" type="font/woff2" crossorigin>
+  <link rel="preload" as="font" href="/fonts/newsreader-display.woff2?v=92a5f00c1ac1" type="font/woff2" crossorigin>
   <style>
-    /* EB Garamond, the game's font (ADR 0021), subset to Latin by scripts/site-fonts.sh, for the
-       headings only: one weight, so nothing is synthesised. The landing page preloads it, and
-       font-display: swap never hides the text while it arrives. Until then a local serif scaled to
-       Garamond's width and height stands in, so the swap barely moves the layout. */
-    @font-face {
-      font-family: "EB Garamond";
-      font-style: normal;
-      font-weight: 400;
-      font-display: swap;
-      src: url("/fonts/eb-garamond-latin.woff2?v=fd244829d059") format("woff2");
-      unicode-range: U+0000-00FF, U+0131, U+014C-014D, U+0152-0153, U+016A-016B, U+02BB-02BC, U+02C6,
-        U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2212, U+2215, U+FEFF, U+FFFD;
-    }
-    @font-face {
-      font-family: "EB Garamond fallback";
-      src: local("Times New Roman"), local("TimesNewRomanPSMT");
-      size-adjust: 94%;
-      ascent-override: 107%;
-      descent-override: 32%;
-      line-gap-override: 0%;
-    }
-    /* The order of the layers: later layers win, whatever the specificity. */
-    @layer tokens, base, layout, components, motion, print;
+    @font-face { font-family: "Newsreader"; font-display: swap; src: url("/fonts/newsreader-text.woff2?v=5442e74fdd8e") format("woff2"); unicode-range: U+0020-007E, U+00A0, U+00A9, U+00B7, U+00D7, U+00E9, U+014C-014D, U+016A-016B, U+2013-2014, U+2018-2019, U+201C-201D, U+2026, U+2212; }
+    @font-face { font-family: "Newsreader"; font-style: italic; font-display: swap; src: url("/fonts/newsreader-italic.woff2?v=5cfa87532216") format("woff2"); unicode-range: U+0020-007E, U+00A0, U+00A9, U+00B7, U+00D7, U+00E9, U+014C-014D, U+016A-016B, U+2013-2014, U+2018-2019, U+201C-201D, U+2026, U+2212; }
+    @font-face { font-family: "Newsreader Display"; font-display: swap; src: url("/fonts/newsreader-display.woff2?v=92a5f00c1ac1") format("woff2"); unicode-range: U+0020-007E, U+00A0, U+00A9, U+00B7, U+00D7, U+00E9, U+014C-014D, U+016A-016B, U+2013-2014, U+2018-2019, U+201C-201D, U+2026, U+2212; }
+    @font-face { font-family: "Hanken Grotesk"; font-weight: 400 600; font-display: swap; src: url("/fonts/hanken-grotesk.woff2?v=40a179c4e826") format("woff2"); unicode-range: U+0020-007E, U+00A0, U+00A9, U+00B7, U+00D7, U+00E9, U+014C-014D, U+016A-016B, U+2013-2014, U+2018-2019, U+201C-201D, U+2026, U+2212; }
+    @font-face { font-family: "Shippori Mincho"; font-display: swap; src: url("/fonts/shippori-mincho.woff2?v=bbee4b45fd3d") format("woff2"); unicode-range: U+3040-30FF, U+4E00-9FFF; }
+    @font-face { font-family: "Text fallback"; src: local("Times New Roman"), local("Liberation Serif"); size-adjust: 100.2%; ascent-override: 73.3%; descent-override: 26.4%; line-gap-override: 0%; }
+    @font-face { font-family: "Text fallback"; font-style: italic; src: local("Times New Roman Italic"), local("Liberation Serif Italic"); size-adjust: 92.7%; ascent-override: 79.3%; descent-override: 28.6%; line-gap-override: 0%; }
+    @font-face { font-family: "Display fallback"; src: local("Times New Roman"), local("Liberation Serif"); size-adjust: 108.2%; ascent-override: 67.9%; descent-override: 24.5%; line-gap-override: 0%; }
+    @font-face { font-family: "Label fallback"; src: local("Arial"), local("Liberation Sans"); size-adjust: 101.3%; ascent-override: 98.7%; descent-override: 29.9%; line-gap-override: 0%; }
+
+    @layer tokens, base, layout, components, motion, forced, print;
+
+    @property --open { syntax: "<number>"; inherits: true; initial-value: 0.34; }
 
     @layer tokens {
       :root {
-        --color-surface: oklch(95.4% 0.013 82);
-        --color-surface-muted: oklch(91.8% 0.022 83);
-        --color-surface-raised: oklch(98% 0.009 85);
-        --color-surface-night: oklch(27% 0.023 157);
-        --color-pond-deep: oklch(24.5% 0.035 215);
-        --color-pond-light: oklch(33% 0.045 205);
-        --color-text-primary: oklch(28.7% 0.008 75);
-        --color-text-secondary: oklch(46% 0.016 78);
-        --color-text-on-night: oklch(95.4% 0.013 82);
-        --color-border: oklch(85.2% 0.03 83);
-        --color-accent: oklch(55.6% 0.147 11);
-        --color-accent-strong: oklch(47% 0.128 10);
-        --color-accent-text: oklch(50% 0.15 11);
-        --color-on-accent: oklch(100% 0 0);
-        --color-focus: oklch(47% 0.128 10);
-        --color-focus-on-night: oklch(95.4% 0.013 82);
-        --color-shadow: oklch(30% 0.03 60);
-        --color-shade: oklch(0% 0 0);
-        --color-koi-white: oklch(95% 0.012 80);
-        --color-koi-red: oklch(56% 0.19 30);
-        --color-pad: oklch(55% 0.1 145);
-        --color-pad-vein: oklch(70% 0.09 140);
-        --color-ripple: oklch(88% 0.06 190);
-        --color-season-spring: oklch(50% 0.14 2);
-        --color-season-summer: oklch(47% 0.1 140);
-        --color-season-autumn: oklch(49% 0.13 45);
-        --color-season-winter: oklch(47% 0.06 252);
-        --color-feedback-success: oklch(48% 0.11 150);
-        --color-feedback-error: oklch(50% 0.16 25);
-        --color-feedback-warning: oklch(52% 0.11 75);
-        --serif: "EB Garamond", "EB Garamond fallback", Georgia, serif;
-        --sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-        --japanese: "Hiragino Mincho ProN", "Yu Mincho", "Noto Serif JP", serif;
+        color-scheme: light dark;
+        --page: #f1f6f7; --leaf: #fafdfd; --line: #c1cdd1; --ink: #213241; --soft: #4c5d6a; --rose: #9b3f5a; --blue: #2f628a; --stem: #6d8a64; --good: #1c5e39; --bad: #9e2d26; --poor: #784e14; --bar-blue: #7fa4bd; --bar-rose: #d1b0bc;
+
+        --text: "Newsreader", "Text fallback", Georgia, serif;
+        --display: "Newsreader Display", "Display fallback", Georgia, serif;
+        --label: "Hanken Grotesk", "Label fallback", Arial, sans-serif;
+        --code: ui-monospace, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+        --japanese: "Shippori Mincho", "Hiragino Mincho ProN", "Noto Serif CJK JP", serif;
+
+        --side: clamp(1.15rem, 5vw, 9rem);
+        --rise: clamp(4rem, 8vw, 11rem);
+        --bar: 3.4rem;
+      }
+      @media screen and (prefers-color-scheme: dark) {
+        :root { --page: #162025; --leaf: #1d282e; --line: #3e4a51; --ink: #dce7ea; --soft: #a0b1b9; --rose: #eea7b6; --blue: #8fbee0; --stem: #8fae88; --good: #8ecfa4; --bad: #f8a59a; --poor: #e3be80; --bar-blue: #4d7794; --bar-rose: #68535c; }
       }
     }
     @layer base {
-      * { box-sizing: border-box; }
-      html { scroll-padding-top: 4.5rem; }
-      /* Smooth scrolling to the sections only for those who do not ask for less motion. */
+      *, ::before, ::after { box-sizing: border-box; min-width: 0; }
+      [hidden] { display: none !important; }
+      html {
+        font: 400 clamp(1.09rem, 1rem + 0.32vw, 1.7rem)/1.62 var(--text);
+        background: var(--page); color: var(--ink); scroll-padding-top: calc(3.4em + 2px); -webkit-text-size-adjust: 100%;
+      }
+      @media (width > 160rem) { html { font-size: 0.82vw; } }
       @media (prefers-reduced-motion: no-preference) { html { scroll-behavior: smooth; } }
-      body {
-        margin: 0; background: var(--color-surface); color: var(--color-text-primary);
-        font: 17px/1.65 var(--sans);
-        -webkit-font-smoothing: antialiased;
-      }
-      /* A visible ring on everything that takes the focus from the keyboard. */
-      :focus-visible { outline: 3px solid var(--color-focus); outline-offset: 3px; border-radius: 4px; }
-      main:focus { outline: none; }
-      img { max-width: 100%; height: auto; display: block; }
-      a { color: var(--color-accent-strong); }
-      [lang="ja"] { font-family: var(--japanese); }
-      h1, h2, h3, h4 {
-        font-family: var(--serif); font-weight: 400; font-synthesis: none; line-height: 1.2;
-        color: var(--color-text-primary); text-wrap: balance;
-      }
-      h2 { font-size: clamp(1.9rem, 3.4vw, 2.6rem); margin: 0 0 0.4em; }
-      h3 { font-size: 1.45rem; margin: 0 0 0.3em; }
+      body { margin: 0; overflow-x: clip; }
+      h1, h2, h3, h4, p, figure, dl, dd, ul, ol { margin: 0; }
+      img, svg { display: block; max-width: 100%; height: auto; }
       p, li, dd, td { text-wrap: pretty; }
+      a { color: inherit; text-underline-offset: 0.2em; text-decoration-thickness: 1px; &:hover { color: var(--rose); } }
+      h1, h2 { font-family: var(--display); font-weight: 400; font-synthesis: none; line-height: 1.1; letter-spacing: -0.014em; text-wrap: balance; overflow-wrap: break-word; }
+      h1 { font-size: clamp(3.1rem, 1.3rem + 6.4vw, 12rem); line-height: 0.92; }
+      h2 { font-size: clamp(2.05rem, 1.3rem + 2.8vw, 5rem); }
+      h3, h4 { font: 600 1em/1.35 var(--label); }
+      strong, th { font-family: var(--label); font-weight: 600; font-size: 0.94em; }
+      code { font: 0.84em/1.6 var(--code); overflow-wrap: anywhere; }
       kbd {
-        font: 600 0.85rem/1 var(--sans); background: var(--color-surface-raised); border: 1px solid var(--color-border);
-        border-bottom-width: 2px; border-radius: 6px; padding: 0.2rem 0.45rem; margin: 0 0.1rem; white-space: nowrap;
+        display: inline-block; min-width: 1.9em; padding: 0.2em 0.5em; text-align: center; white-space: nowrap;
+        font: 500 0.82em/1.3 var(--label); border: 1px solid var(--soft); border-bottom-width: 2px; border-radius: 4px; background: var(--leaf);
       }
+      [lang="ja"] { font-family: var(--japanese); font-style: normal; }
+      :focus-visible { outline: 2px solid var(--blue); outline-offset: 4px; border-radius: 3px; }
+      main:focus { outline: none; }
     }
 
     @layer layout {
-      .wrap { width: min(1120px, 100% - 2.5rem); margin-inline: auto; }
-      section {
-        padding: clamp(3rem, 7vw, 5.5rem) 0;
-        & + section { border-top: 1px solid var(--color-border); }
-      }
-      .lead { font-size: 1.15rem; color: var(--color-text-secondary); max-width: 46rem; }
+      .wrap { padding-inline: var(--side); }
+      section { padding: var(--rise) var(--side); }
+      section + section { border-top: 1px solid var(--line); }
     }
 
     @layer components {
+      .bar { --ticks: linear-gradient(var(--line), var(--line)) 0.000% 0 / 1px 100% no-repeat,
+          linear-gradient(var(--line), var(--line)) 8.333% 0 / 1px 100% no-repeat,
+          linear-gradient(var(--line), var(--line)) 16.667% 0 / 1px 100% no-repeat,
+          linear-gradient(var(--line), var(--line)) 25.000% 0 / 1px 100% no-repeat,
+          linear-gradient(var(--line), var(--line)) 33.333% 0 / 1px 100% no-repeat,
+          linear-gradient(var(--line), var(--line)) 41.667% 0 / 1px 100% no-repeat,
+          linear-gradient(var(--line), var(--line)) 50.000% 0 / 1px 100% no-repeat,
+          linear-gradient(var(--line), var(--line)) 58.333% 0 / 1px 100% no-repeat,
+          linear-gradient(var(--line), var(--line)) 66.667% 0 / 1px 100% no-repeat,
+          linear-gradient(var(--line), var(--line)) 75.000% 0 / 1px 100% no-repeat,
+          linear-gradient(var(--line), var(--line)) 83.333% 0 / 1px 100% no-repeat,
+          linear-gradient(var(--line), var(--line)) 91.667% 0 / 1px 100% no-repeat; }
+      [style*="--day-of"] { --of: var(--day-of); }
+      @media screen and (prefers-color-scheme: dark) { [style*="--day-of"] { --of: var(--night-of); } }
+
       .skip-link {
-        position: absolute; left: 1rem; top: 0; z-index: 100; translate: 0 -120%;
-        background: var(--color-text-primary); color: var(--color-surface); padding: 0.6rem 1rem;
-        border-radius: 0 0 8px 8px; font-weight: 600; text-decoration: none;
-        &:focus-visible { translate: 0 0; outline-offset: 2px; }
+        position: fixed; left: 0; top: 0; z-index: 100; translate: 0 -120%;
+        background: var(--ink); color: var(--page); padding: 0.9rem 1.3rem; font: 600 1rem/1.2 var(--label);
+        &:focus-visible { translate: 0 0; outline-offset: -6px; outline-color: var(--page); }
+        &:hover { color: var(--page); }
       }
 
       header.top {
-        position: sticky; top: 0; z-index: 10; border-bottom: 1px solid var(--color-border);
-        background: color-mix(in oklch, var(--color-surface), transparent 10%); backdrop-filter: blur(8px);
-        & .wrap { display: flex; align-items: center; gap: 1rem; min-height: 3.5rem; }
+        position: sticky; top: 0; z-index: 10; background: var(--page); border-bottom: 1px solid var(--line); font: min(1rem, 5vw)/1.2 var(--label);
+        & .wrap { display: flex; align-items: center; height: var(--bar); gap: clamp(0.2rem, 1.2vw, 1.6rem); }
+        & a, & button { display: flex; align-items: center; min-height: 44px; min-width: 24px; text-decoration: none; }
+        & .brand { font-weight: 600; margin-right: auto; }
+        & nav { display: flex; align-items: center; gap: inherit; }
+        & .numerals { display: flex; list-style: none; padding: 0; & a { justify-content: center; padding-inline: clamp(0.45rem, 0.9vw, 1rem); font: 1.05rem/1 var(--text); padding-top: 0.32rem; } }
+        & .play { font-weight: 600; padding-left: 0.6em; }
+        & .menu-button { font: 500 0.95em/1 var(--label); color: inherit; background: none; border: 0; padding: 0 0.6em; cursor: pointer; &:hover { color: var(--rose); } }
+        & :focus-visible { outline-offset: -4px; }
       }
-      .brand {
-        font-family: var(--serif); font-size: 1.45rem; color: var(--color-text-primary); text-decoration: none;
-        margin-right: auto;
-        & span { color: var(--color-accent-text); }
-      }
+      @media (width < 48rem) { header.top .numerals { display: none; } }
 
-      /* The links: in a row on wide screens; on phones in a menu that opens from its button. The
-         menu is a native popover: Esc and a tap outside close it, and the focus goes back to the
-         button. */
-      .menu-button {
-        display: none; align-items: center; gap: 0.4rem; min-height: 2.75rem; padding: 0 0.9rem;
-        font: inherit; font-size: 0.95rem; color: var(--color-text-primary); background: transparent;
-        border: 1px solid var(--color-border); border-radius: 999px; cursor: pointer;
-        & svg { width: 1.1rem; height: 1.1rem; }
-      }
       #site-menu {
-        display: flex; gap: 0.3rem; margin: 0; padding: 0; list-style: none; position: static; inset: auto;
-        border: 0; background: none; overflow: visible; color: inherit;
-        & a {
-          display: inline-flex; align-items: center; min-height: 2.75rem; padding: 0 0.6rem; border-radius: 6px;
-          color: var(--color-text-secondary); text-decoration: none; font-size: 0.95rem;
-          &:hover { color: var(--color-text-primary); }
-        }
-      }
-      @media (max-width: 720px) {
-        .menu-button { display: inline-flex; }
-        #site-menu:not(:popover-open) { display: none; }
-        #site-menu:popover-open {
-          position: fixed; inset: 3.6rem 0.8rem auto auto; display: grid; gap: 0; min-width: 12rem;
-          padding: 0.5rem; background: var(--color-surface-raised); border: 1px solid var(--color-border);
-          border-radius: 12px; box-shadow: 0 18px 40px color-mix(in oklch, var(--color-shadow), transparent 75%);
-          & a { padding: 0 0.9rem; font-size: 1.05rem; color: var(--color-text-primary); }
-        }
+        position: fixed; inset: var(--bar) 0 auto auto; width: min(44rem, 100%); max-height: calc(100dvh - var(--bar)); overflow: auto;
+        margin: 0; border: 1px solid var(--line); border-top: 0; background: var(--leaf); color: var(--ink); padding: 1.4rem var(--side) 1.8rem;
+        & .group { font: 600 0.85rem/1.4 var(--label); letter-spacing: 0; color: var(--rose); padding-top: 0.6rem; }
+        & ul { list-style: none; padding: 0; }
+        & a { font: 1.12rem/1.3 var(--text); gap: 0.8rem; }
+        & li span { flex: 0 0 1.8rem; color: var(--soft); }
+        &:popover-open { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); gap: 0 2rem; }
       }
 
       .button {
-        display: inline-flex; align-items: center; gap: 0.6rem;
-        background: var(--color-accent); color: var(--color-on-accent); text-decoration: none; font-weight: 600;
-        padding: 0.95rem 1.7rem; border-radius: 999px; font-size: 1.1rem;
-        box-shadow: 0 6px 18px color-mix(in oklch, var(--color-accent), transparent 72%);
-        &:hover { background: var(--color-accent-strong); }
-        &:focus-visible { outline-offset: 4px; border-radius: 999px; }
-        &.small { padding: 0.5rem 1.1rem; font-size: 0.95rem; box-shadow: none; min-height: 2.75rem; }
-        & svg { width: 1.1em; height: 1.1em; }
+        display: inline-block; background: var(--ink); color: var(--page); padding: 0.8em 1.5em; border: 1px solid transparent; border-radius: 3px;
+        text-decoration: none; font: 600 0.95em/1.2 var(--label); transition: background 0.3s;
+        &:hover { background: var(--rose); color: var(--page); }
       }
+      .do { display: flex; flex-wrap: wrap; gap: 0.8rem 1.7rem; align-items: center; & a:not(.button) { padding-block: 0.5rem; } }
+      .no { font: 500 0.92em/1.4 var(--label); color: var(--rose); }
+      .lead { font-size: 1.2em; line-height: 1.5; max-width: 32em; }
+      .cap { font: 0.86em/1.5 var(--label); color: var(--soft); }
+
+      table { width: 100%; border-collapse: collapse; font-size: 0.95em; line-height: 1.45; }
+      caption { text-align: left; font: 600 1.05em/1.35 var(--label); padding-bottom: 0.8rem; }
+      th, td { text-align: left; padding: 0.65rem 1.2rem 0.65rem 0; border-top: 1px solid var(--line); vertical-align: top; }
+      thead th { border: 0; color: var(--soft); }
+      tbody th { font: inherit; }
+      @media (width < 30rem) { th, td { hyphens: auto; padding-right: 0.7rem; } }
+      td:has(kbd) { line-height: 1.9; }
 
       footer {
-        padding: 2.5rem 0; font-size: 0.88rem; color: var(--color-text-secondary); border-top: 1px solid var(--color-border);
-        & .wrap { display: flex; flex-wrap: wrap; gap: 0.6rem 1.6rem; justify-content: space-between; }
+        border-top: 1px solid var(--line); padding-block: 2.4rem 3rem; font: 0.86rem/1.6 var(--label); color: var(--soft);
+        & .wrap { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); gap: 1rem 3rem; }
       }
     }
 
-    @layer motion {
-      @media (prefers-reduced-motion: no-preference) {
-        .button { transition: background 0.2s, transform 0.2s; }
-        .button:hover { transform: translateY(-1px); }
-        /* Content below the fold rises into place as it scrolls in: the timeline is the scroll, not
-           the clock. Where scroll-driven animations are missing, nothing moves and nothing hides. */
-        @supports (animation-timeline: view()) {
-          .rise {
-            animation: rise linear both;
-            animation-timeline: view();
-            animation-range: entry 0% entry 80%;
-          }
+    @layer forced {
+      @media (forced-colors: active) {
+        .button, .skip-link { border: 1px solid; }
+        header.top, [popover] { border-color: CanvasText; }
+      }
+    }
+
+    @layer print {
+      @media print {
+        :root { color-scheme: light; --side: 0; --rise: 1.4rem; }
+        html { font-size: 10.5pt; background: none; }
+        header.top, .skip-link, footer, .button, .slide { display: none !important; }
+        .no { break-after: avoid; }
+        section, figure, li, tr, dd { break-inside: avoid; }
+        section { break-inside: auto; }
+        h2, h3, dt { break-after: avoid; }
+      }
+    }
+
+    @page { margin: 16mm; }
+    @layer layout {
+      .cover {
+        display: grid; grid-template-columns: minmax(18rem, 5fr) 8fr; gap: 4vw; align-items: center;
+        padding: clamp(2rem, 4vw, 6rem) 0 clamp(4rem, 8vw, 10rem) var(--side); min-height: calc(100svh - var(--bar));
+        & figure img { width: 100%; height: min(82svh, 70vw); object-fit: cover; object-position: 38% 50%; }
+      }
+      .guide {
+        display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 8fr); gap: 2.2rem clamp(2rem, 5vw, 9rem); align-items: start;
+        & > .head { display: grid; gap: 1.2rem; }
+        & > .body { display: grid; gap: 2.2rem; }
+      }
+      .rows { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); gap: 1.8rem 3rem; & h3 { margin-bottom: 0.35em; } & p + ul { margin-top: 0.6em; } }
+      .guide > .body, .stack > .body { container: body / inline-size; }
+      .stack { display: grid; gap: 2.6rem; & > .head { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 8fr); gap: 1.2rem clamp(2rem, 5vw, 9rem); align-items: baseline; } }
+      figcaption { margin-top: 0.7rem; }
+      @media (width < 64rem) {
+        .cover, .guide, .stack > .head { grid-template-columns: minmax(0, 1fr); }
+        .cover {
+          padding-inline: 0; min-height: 0;
+          & > div { padding-inline: var(--side); }
+          & figure img { height: auto; aspect-ratio: 4 / 3; }
         }
       }
-      @keyframes rise {
-        from { opacity: 0; translate: 0 1.5rem; }
-      }
-    }
-    /* The sites of the game on older machines: what their pages share on top of the main site's stylesheet. */
-    @layer base {
-      code, pre { font: 0.9em/1.5 ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
-      code { overflow-wrap: anywhere; }
-      pre {
-        margin: 0.8rem 0 0; padding: 0.8rem 1rem; overflow-x: auto; white-space: pre;
-        background: var(--color-surface-muted); border: 1px solid var(--color-border); border-radius: 8px;
-        & code { overflow-wrap: normal; }
-      }
     }
 
     @layer components {
-      .brand small {
-        font-family: var(--sans); font-size: 0.8rem; letter-spacing: 0.04em; color: var(--color-text-secondary);
-        margin-left: 0.2rem; white-space: nowrap;
+      .cover {
+        & .ja { color: var(--rose); letter-spacing: 0.45em; margin-bottom: 1.1em; }
+        & h1 span { display: block; font: italic 400 clamp(1.5rem, 0.9rem + 1.6vw, 3rem)/1.2 var(--text); letter-spacing: 0; margin-block: 0.7em 0.7em; }
+        & .do { margin-top: 1.9em; }
+        & .cap { margin-top: 1.2em; }
       }
-      @media (max-width: 420px) { .brand small { display: none; } }
-      .button.quiet {
-        background: transparent; color: var(--color-accent-strong); box-shadow: none;
-        border: 1px solid var(--color-accent-strong); padding-block: calc(0.95rem - 1px);
-        &:hover { background: var(--color-surface-raised); }
+      .dots-list { padding-left: 1.4em; display: grid; gap: 0.7em; max-width: 42em; & ::marker { color: var(--rose); } }
+      .shots { display: grid; grid-template-columns: repeat(var(--across, 1), minmax(0, 1fr)); gap: 2.4rem clamp(1rem, 3vw, 4rem); margin-top: 1.4rem;
+        @media (width >= 48rem) { --across: 2; } @media (width >= 130rem) { --across: 4; }
+        & img { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; }
+        & figcaption strong { display: block; } }
+      .tables { border-bottom: 1px solid var(--line); container: body / inline-size; }
+      details {
+        border-top: 1px solid var(--line);
+        & summary { cursor: pointer; padding: 1rem 0; font: 600 1em/1.4 var(--label); & small { display: block; padding-left: 1.1em; font: 400 0.92em/1.5 var(--label); color: var(--soft); } &:hover { color: var(--rose); } }
+        & > :not(summary) { max-width: 72rem; margin-bottom: 1.6rem; }
+        & thead th { padding-top: 0; }
       }
-      .note { font-size: 0.92rem; color: var(--color-text-secondary); margin-top: 1rem; }
+      pre { margin: 0; background: var(--leaf); border: 1px solid var(--line); padding: 1.2em 1.4em; white-space: pre-wrap; overflow-wrap: anywhere; & code { font-size: 0.8em; } }
+      .end h2 { max-width: 9em; }
+    }
+
+    @layer components { @container body (width < 15em) { th, td { overflow-wrap: anywhere; padding-right: 0.4rem; } } }
+
+    @layer print {
+      @media print {
+        .cover, .guide { display: grid; grid-template-columns: 1fr; gap: 1rem; min-height: 0; }
+        .cover figure img { height: 8cm; }
+        details::details-content { display: block; content-visibility: visible; }
+      }
     }
     @layer layout {
-      section > .wrap { container: section / inline-size; }
-      .player { padding-top: clamp(1.5rem, 4vw, 2.5rem); }
+      .cover.machine {
+        padding-right: var(--side);
+        & figure { width: min(100%, 109svh); justify-self: end; }
+        & figure img { width: 100%; height: auto; aspect-ratio: var(--ratio); }
+      }
+      .files, .ways { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr)); gap: 2.6rem clamp(2rem, 4vw, 6rem); }
+      .files > *, .ways > * { display: grid; gap: 0.8em; align-content: start; justify-items: start; }
+      @media (width < 64rem) {
+        .cover.machine { padding-right: 0; & figure { width: 100%; } & figure img { aspect-ratio: var(--ratio); } }
+      }
     }
 
     @layer components {
-      .player {
-        & h1 { font-size: clamp(2rem, 4.5vw, 3rem); margin: 0 0 0.3em; }
-        & .lead { margin-top: 0; }
-      }
-      /* The player is a page of its own: the picture, the touch buttons and a bar below it. */
+      .brand small { font: 500 0.86em/1 var(--label); color: var(--soft); margin-left: 0.45em; white-space: nowrap; }
+      header.top .sites { display: flex; gap: inherit; list-style: none; padding: 0; & a { padding-inline: 0.6em; font: 500 0.95em/1 var(--label); } }
+      @media (width < 48rem) { header.top .sites { display: none; } }
+      @media (width < 22rem) { .brand small { display: none; } }
+
+      #seasons > .lead { margin-top: 1.2rem; }
+      .stack > .body { display: grid; gap: 1.4rem; }
+      .shots.machine { margin-top: 2.4rem; }
+      .shots.machine img { height: auto; aspect-ratio: var(--ratio); }
+      @media (width >= 80rem) { .cover.machine img { image-rendering: pixelated; } }
+      @media (width >= 160rem) { .shots.machine img { image-rendering: pixelated; } }
+
+      main a, footer a { overflow-wrap: anywhere; }
+      .note { font-size: 0.93em; line-height: 1.5; color: var(--soft); max-width: 46em; }
+      .ways ol { padding-left: 1.3em; display: grid; gap: 0.5em; & ::marker { color: var(--rose); } }
+      .ways pre { width: 100%; }
+      .keys { white-space: nowrap; }
+      .files dl { display: grid; gap: 0.5em; & div { display: grid; grid-template-columns: 6rem minmax(0, 1fr); gap: 0.8rem; } & dt { font: 500 0.92em/1.7 var(--label); color: var(--soft); } }
+      .files .sum { overflow-wrap: anywhere; }
+      @media (width < 30rem) { .files dl div { grid-template-columns: minmax(0, 1fr); gap: 0; } }
+    }
+
+    @layer print { @media print { .cover figure, #seasons, #browser { display: none !important; } .files > *, .ways > * { break-inside: avoid; } } }
+    @layer layout {
+      .player { padding-top: clamp(1.6rem, 3vw, 4rem); container: player / inline-size; }
       .screen {
-        margin-top: 1.5rem; border-radius: 12px; overflow: hidden; background: var(--color-surface-night);
-        box-shadow: 0 18px 50px color-mix(in oklch, var(--color-shadow), transparent 78%);
-        & iframe { display: block; width: 100%; height: min(calc(100dvh - 4.5rem), 88cqi + 4rem); min-height: 20rem; border: 0; }
+        margin-block: 1.8rem 1.4rem; max-width: max(70rem, 150dvh); overflow: hidden; border: 1px solid var(--line); border-radius: 3px; background: #0e1417;
+        & iframe { display: block; width: 100%; height: min(calc(100dvh - 72px), var(--tall) + var(--buttons)); min-height: 320px; border: 0; }
       }
-      table { width: 100%; border-collapse: collapse; font-size: 0.97rem; }
-      caption { text-align: left; font-family: var(--serif); font-size: 1.45rem; line-height: 1.2; margin-bottom: 0.4rem; }
-      th, td { text-align: left; padding: 0.55rem 0.6rem; border-bottom: 1px solid var(--color-border); vertical-align: top; }
-      thead th { font-weight: 600; color: var(--color-text-secondary); font-size: 0.85rem; text-transform: uppercase; letter-spacing: 0.06em; }
-      tbody th { font-weight: 400; }
-      /* On a phone the touch buttons and the bar take more room below the picture. */
-      @container section (max-width: 560px) {
-        .screen iframe { height: min(calc(100dvh - 4.5rem), 88cqi + 11rem); }
-        .manual table { & thead { display: none; } & tr { display: grid; padding: 0.5rem 0; border-bottom: 1px solid var(--color-border); } & th, & td { border: 0; padding: 0.15rem 0.2rem; } & td:empty { display: none; } & tbody th { font-weight: 600; } }
-      }
-      /* The installed app is the player alone: the controls are under it. */
+      .amiga { --tall: 75cqi; --buttons: 64px; }
+      .msx { --tall: 88cqi; --buttons: 64px; }
+      @container player (width < 560px) { .amiga { --buttons: 160px; } .msx { --buttons: 176px; } }
+    }
+
+    @layer components {
+      .player h1 { font-size: clamp(2.1rem, 1.5rem + 2.4vw, 5rem); line-height: 1.04; margin-bottom: 0.45em; }
       @media (display-mode: standalone) {
-        .top, footer, .player h1, .player .lead { display: none; }
-        .player { padding: 0; & > .wrap { width: 100%; max-width: none; padding-inline: 0; } & .note { padding-inline: 1rem; } }
-        .screen { margin: 0; border-radius: 0; box-shadow: none; & iframe { height: calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom)); } }
+        .top, footer, .player h1, .player .lead { display: none !important; }
+        .player { padding: 0; & > .note { padding-inline: 1rem; } }
+        .screen { margin: 0; max-width: none; border: 0; border-radius: 0; & iframe { height: calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom)); } }
       }
     }
   </style>
@@ -268,41 +305,56 @@
 
 <header class="top">
   <div class="wrap">
-    <a class="brand" href="/">Hira<span>Hira</span> <small>for the MSX2++</small></a>
+    <a class="brand" href="/">HiraHira <small>MSX2++</small></a>
     <nav aria-label="Main">
-      <button class="menu-button" type="button" popovertarget="site-menu">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M4 7h16M4 12h16M4 17h16"/></svg>Menu</button>
-      <ul id="site-menu" popover>
-        <li><a href="/#about">The MSX version</a></li>
-        <li><a href="/#requirements">Requirements</a></li>
-        <li><a href="/#download">Download</a></li>
-        <li><a href="/#run">How to run it</a></li>
-        <li><a href="https://hirahira.keepcalm.fun/">Main site</a></li>
+      <ul class="sites">
+        <li><a href="https://hirahira.keepcalm.fun/">The atlas</a></li>
+        <li><a href="https://amiga.hirahira.keepcalm.fun/">Amiga 1200</a></li>
       </ul>
+      <button class="menu-button" type="button" popovertarget="site-menu">Contents</button>
+      <div id="site-menu" popover aria-label="Contents">
+        <div>
+          <p class="group">This garden</p>
+          <ul>
+            <li><a href="/#about">The MSX version</a></li>
+            <li><a href="/#seasons">The garden through the year</a></li>
+            <li><a href="/#requirements">What it needs</a></li>
+            <li><a href="/#download">Download</a></li>
+            <li><a href="/#run">How to run it</a></li>
+            <li><a href="/#browser">The other versions</a></li>
+          </ul>
+        </div>
+        <div>
+          <p class="group">The other gardens</p>
+          <ul>
+            <li><a href="https://hirahira.keepcalm.fun/">The atlas, for browser and Mac</a></li>
+            <li><a href="https://amiga.hirahira.keepcalm.fun/">HiraHira for the Amiga 1200</a></li>
+            <li><a href="https://hirahira.keepcalm.fun/statistics">Statistics</a></li>
+          </ul>
+        </div>
+      </div>
     </nav>
-    <a class="button small" href="/play">Play</a>
+    <a class="play" href="/play">Play</a>
   </div>
 </header>
 
+
 <main id="main" tabindex="-1">
   <section class="player">
-    <div class="wrap">
-      <h1>HiraHira on an emulated MSX2++</h1>
-      <p class="lead">Press Start: an MSX with the free C-BIOS and the V9968 on a cartridge starts the game. Click the picture to give it the keyboard. A joystick works too, and on a touch screen there are buttons below the picture.</p>
-      <div class="screen">
-        <iframe src="/player/index.html" title="HiraHira in webBlueMSX+, an emulated MSX with the V9968" allow="fullscreen; autoplay; gamepad" allowfullscreen></iframe>
-      </div>
-      <p class="note">The emulator is <a href="https://github.com/fuujii256/WebBlueMSX-Plus">webBlueMSX+</a>, by fuujii256: an unofficial version for the browser of <a href="https://github.com/Hesoten/blueMSX-plus">blueMSX+</a>, free software under the GNU GPL 2.0 or later. Its <a href="/player/licenses/">licences</a> and its <a href="/player/player-source.tar.xz">complete source</a> are here. It runs in this page and nothing is installed; your browser keeps the game's settings and best scores for your next visit and, once you have started it, the player, 6 MB, which opens without a network too. The page sends one anonymous note of how long it was open (<a href="https://hirahira.keepcalm.fun/#statistics">what it says</a>), and none with Do Not Track or Global Privacy Control. The emulator is young, and it needs a recent browser and a fast computer or phone. The ROM runs elsewhere too: <a href="/#run">how</a>.</p>
+    <h1>HiraHira on an emulated MSX2++</h1>
+    <p class="lead">Press Start: an MSX with the free C-BIOS and the V9968 on a cartridge starts the game. Click the picture to give it the keyboard. A joystick works too, and on a touch screen there are buttons below the picture.</p>
+    <div class="screen msx">
+      <iframe src="/player/index.html" title="HiraHira in webBlueMSX+, an emulated MSX with the V9968" allow="fullscreen; autoplay; gamepad" allowfullscreen></iframe>
     </div>
+    <p class="note">The emulator is <a href="https://github.com/fuujii256/WebBlueMSX-Plus">webBlueMSX+</a>, by fuujii256: an unofficial version for the browser of <a href="https://github.com/Hesoten/blueMSX-plus">blueMSX+</a>, free software under the GNU GPL 2.0 or later. Its <a href="/player/licenses/">licences</a> and its <a href="/player/player-source.tar.xz">complete source</a> are here. It runs in this page and nothing is installed; your browser keeps the game's settings and best scores for your next visit and, once you have started it, the player, 6&nbsp;MB, which opens without a network too. The page sends one anonymous note of how long it was open (<a href="https://hirahira.keepcalm.fun/#statistics">what it says</a>), and none with Do Not Track or Global Privacy Control. The emulator is young, and it needs a recent browser and a fast computer or phone. The ROM runs elsewhere too: <a href="/#run">how</a>.</p>
   </section>
 
-  <section class="keys">
-    <div class="wrap">
-      <div class="manual">
-        <table>
-          <caption>Controls</caption>
-          <thead><tr><th scope="col">Action</th><th scope="col">Keys</th><th scope="col">Joystick</th></tr></thead>
-          <tbody>
+  <section class="stack">
+    <h2>Controls</h2>
+    <div class="body">
+      <table aria-label="Controls">
+        <thead><tr><th scope="col">Action</th><th scope="col">Keys</th><th scope="col">Joystick</th></tr></thead>
+        <tbody>
             <tr><th scope="row">Move left / right</th><td><kbd>←</kbd> <kbd>→</kbd> or <kbd>A</kbd> <kbd>D</kbd></td><td>Left / Right</td></tr>
             <tr><th scope="row">Rotate clockwise</th><td><kbd>↑</kbd> or <kbd>X</kbd> or <kbd>Space</kbd></td><td>First button</td></tr>
             <tr><th scope="row">Rotate anticlockwise</th><td><kbd>Z</kbd></td><td>Second button</td></tr>
@@ -314,10 +366,9 @@
             <tr><th scope="row">In the menu, take it: Play, Today, Settings or Scores</th><td><kbd>Enter</kbd> or <kbd>Space</kbd></td><td>First button</td></tr>
             <tr><th scope="row">In the settings and in the date, change the value</th><td><kbd>←</kbd> <kbd>→</kbd> or <kbd>A</kbd> <kbd>D</kbd></td><td>Left / Right</td></tr>
             <tr><th scope="row">Back to the menu</th><td><kbd>Esc</kbd></td><td>Second button</td></tr>
-          </tbody>
-        </table>
-        <p class="note">The settings and the scores stay in this browser, as they would in the cartridge.</p>
-      </div>
+        </tbody>
+      </table>
+      <p class="note">The settings and the scores stay in this browser, as they would in the cartridge.</p>
     </div>
   </section>
 </main>
@@ -325,18 +376,21 @@
 <footer>
   <div class="wrap">
     <span>© 2026 HiraHira · keepcalm.fun</span>
-    <span>The original plays in your browser at <a href="https://hirahira.keepcalm.fun/">hirahira.keepcalm.fun</a> · <a href="https://hirahira.keepcalm.fun/#statistics">Anonymous statistics</a></span>
-    <span>Made with Rust for the Z80 · Also on the <a href="https://amiga.hirahira.keepcalm.fun/">Amiga 1200</a></span>
-    <span>Set in EB Garamond, by Georg Duffner and Octavio Pardo, under the <a href="/licenses/EBGaramond-OFL.txt">SIL Open Font License</a></span>
+    <span>Made with Rust for the Z80 · Played here in <a href="https://github.com/fuujii256/WebBlueMSX-Plus">webBlueMSX+</a></span>
+    <span>The original plays in your browser at <a href="https://hirahira.keepcalm.fun/">hirahira.keepcalm.fun</a> · Also on the <a href="https://amiga.hirahira.keepcalm.fun/">Amiga 1200</a> · <a href="https://hirahira.keepcalm.fun/statistics">Anonymous statistics</a></span>
+
+    <span>Set in <a href="/licenses/Newsreader-OFL.txt">Newsreader</a> by Production Type, <a href="/licenses/HankenGrotesk-OFL.txt">Hanken Grotesk</a> by Alfredo Marco Pradil and <a href="/licenses/ShipporiMincho-OFL.txt">Shippori Mincho</a> by FONTDASU; the game in <a href="/licenses/EBGaramond-OFL.txt">EB Garamond</a> by Georg Duffner and Octavio Pardo. All under the SIL Open Font License.</span>
   </div>
 </footer>
 
 <script>
-  // A link in the phone menu closes it, so that the section it leads to is not covered.
+  // A link in the contents closes them, so that the section it leads to is not covered. Before
+  // printing, the pictures load, so the printed plates have them.
   const menu = document.getElementById("site-menu");
   menu.addEventListener("click", event => {
     if (event.target.closest("a") && menu.matches(":popover-open")) menu.hidePopover();
   });
+  addEventListener("beforeprint", () => document.querySelectorAll("img[loading=lazy]").forEach(image => image.loading = "eager"));
 </script>
 
 <script type="module">

@@ -93,10 +93,15 @@
 <script>garden({{ later }}, "{{ sizes }}", {{ eager }})</script><noscript>{{ <garden season={season} alt={alt} sizes={sizes} eager={eager}/> }}</noscript>
 {%- endcomponent today_garden %}
 
-{# The stylesheets of a page, from styles/, inline in its <style>, with the addresses of the fonts. #}
+{# A capture of the game on an older machine, from machines.toml. #}
+{% component capture(machine: map, season: string, sizes: string, eager: bool) -%}
+{% set large %}{{ <address path={"img/" ~ machine.slug ~ "-" ~ season ~ ".webp"}/> }}{% endset -%}
+<img src="{{ large }}"{% if machine.small %} srcset="{{ <address path={"img/" ~ machine.slug ~ "-" ~ season ~ "-" ~ machine.small ~ ".webp"}/> }} {{ machine.small }}w, {{ large }} {{ machine.width }}w" sizes="{{ sizes }}"{% endif %} width="{{ machine.width }}" height="{{ machine.height }}" alt="HiraHira on the {{ machine.name }} in {{ season }}, captured in {{ machine.captured }}: the field of blossoms on the season's painting, between the hanging scroll and the wooden ema with the next pairs and the score." {% if eager %}fetchpriority="high"{% else %}loading="lazy"{% endif %}>
+{%- endcomponent capture %}
+
+{# The stylesheets of a page, from styles/, inline in its <style>, without their comments and with the addresses of the fonts. #}
 {% component styles(names: array) -%}
 {% set prints = load_data(path="data/fingerprints.json") -%}
-{% set font = "/fonts/eb-garamond-latin.woff2?v=" ~ prints["fonts/eb-garamond-latin.woff2"] -%}
 {% set latin = "/fonts/shippori-antique-latin.woff2?v=" ~ prints["fonts/shippori-antique-latin.woff2"] -%}
 {% set text = "/fonts/newsreader-text.woff2?v=" ~ prints["fonts/newsreader-text.woff2"] -%}
 {% set italic = "/fonts/newsreader-italic.woff2?v=" ~ prints["fonts/newsreader-italic.woff2"] -%}
@@ -104,6 +109,6 @@
 {% set label = "/fonts/hanken-grotesk.woff2?v=" ~ prints["fonts/hanken-grotesk.woff2"] -%}
 {% set mincho = "/fonts/shippori-mincho.woff2?v=" ~ prints["fonts/shippori-mincho.woff2"] -%}
 {% set range = "U+0020-007E, U+00A0, U+00A9, U+00B7, U+00D7, U+00E9, U+014C-014D, U+016A-016B, U+2013-2014, U+2018-2019, U+201C-201D, U+2026, U+2212" -%}
-{% for name in names %}{{ load_data(path="styles/" ~ name ~ ".css", format="plain") | trim_end | replace(from="FONT", to=font) | replace(from="LATIN", to=latin) | replace(from="NEWSREADER-TEXT", to=text) | replace(from="NEWSREADER-ITALIC", to=italic) | replace(from="NEWSREADER-DISPLAY", to=display) | replace(from="HANKEN-GROTESK", to=label) | replace(from="SHIPPORI-MINCHO", to=mincho) | replace(from="RANGE", to=range) | indent(width=4, first=true) | safe }}{% if not loop.last %}
+{% for name in names %}{{ load_data(path="styles/" ~ name ~ ".css", format="plain") | regex_replace(pattern="/[*][^*]*[*]+(?:[^/*][^*]*[*]+)*/[[:space:]]*", rep="") | trim_end | replace(from="LATIN", to=latin) | replace(from="NEWSREADER-TEXT", to=text) | replace(from="NEWSREADER-ITALIC", to=italic) | replace(from="NEWSREADER-DISPLAY", to=display) | replace(from="HANKEN-GROTESK", to=label) | replace(from="SHIPPORI-MINCHO", to=mincho) | replace(from="RANGE", to=range) | indent(width=4, first=true) | safe }}{% if not loop.last %}
 {% endif %}{% endfor %}
 {%- endcomponent styles %}

@@ -2,6 +2,8 @@
 {% set seasons = load_data(path="data/seasons.toml") -%}
 {% set msx = load_data(path="data/msx.toml") -%}
 {% set first = game.seasons[0] -%}
+{% set machines = load_data(path="data/machines.toml") -%}
+{% set machine = machines.msx -%}
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -11,11 +13,7 @@
   <meta name="description" content="HiraHira, the calm falling-blossom puzzle game, for the MSX2++ with the V9968: 256 colours of its own choice, sprites with 15 colours, FM music, one 1 MB cartridge image. Free to download.">
   <link rel="canonical" href="https://msx.hirahira.keepcalm.fun/">
   <meta name="robots" content="index, follow, max-image-preview:large">
-  <meta name="theme-color" content="#f4efe6">
-  <link rel="icon" href="/favicon.ico" sizes="32x32">
-  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
-  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
-{% include "view-transition.html" %}
+{% include "head.html" %}
 
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="HiraHira">
@@ -31,9 +29,6 @@
   <meta name="twitter:title" content="HiraHira for the MSX2++">
   <meta name="twitter:description" content="The calm falling-blossom puzzle game for the V9968, on one cartridge image.">
   <meta name="twitter:image" content="https://msx.hirahira.keepcalm.fun{{ <address path="img/og-msx.jpg"/> }}">
-
-  <link rel="preload" as="font" href="{{ <address path="fonts/eb-garamond-latin.woff2"/> }}" type="font/woff2" crossorigin>
-  <link rel="preload" as="image" href="{{ <address path={"img/msx-" ~ first.slug ~ ".webp"}/> }}" fetchpriority="high">
 
   <script type="application/ld+json">
   {
@@ -68,136 +63,125 @@
   </script>
 
   <style>
-{{ <styles names={["tokens", "site", "port", "port-landing"]}/> }}
+{{ <styles names={["atlas/tokens", "atlas/site", "atlas/parts", "atlas/machine"]}/> }}
   </style>
 </head>
 <body>
 
-{% include "msx/header.html" %}
+{% include "machine/header.html" %}
 
 <main id="main" tabindex="-1">
 
-  <section class="hero">
-    <div class="wrap">
-      <div>
-        <h1><span class="kana" lang="ja">ひらひら</span>HiraHira for the MSX2++</h1>
-        <p class="lead">The calm falling-blossom puzzle game, made again for the V9968, the new video chip for the MSX: a painted Japanese garden in 256 colours of its own choice, blossoms as sprites with 15 colours, and FM music. One cartridge image, free.</p>
-        <p class="actions">
-          <a class="button" href="/play">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M8 5.5v13l10.5-6.5z"/></svg>
-            Play in the browser</a>
-          <a class="button quiet" href="#download">Download the ROM</a>
-        </p>
-        <p class="meta">An MSX2+ with the V9968, or an emulator of it · 1 MB MegaROM, ASCII16 · Also for macOS and the browser at <a href="https://hirahira.keepcalm.fun/">hirahira.keepcalm.fun</a></p>
-      </div>
-      <figure>
-        <img src="{{ <address path={"img/msx-" ~ first.slug ~ ".webp"}/> }}" width="640" height="480" alt="HiraHira on the MSX2++ in spring, captured in openMSX: stacked blue, crimson, yellow and white blossoms on a hanging scroll, in front of a painted garden with a stone lantern and a cherry tree; on the right, the wooden ema with the score, 540, and the next pairs." fetchpriority="high">
-      </figure>
+  <div class="cover machine" style="--ratio: {{ machine.width }} / {{ machine.height }}" id="cover">
+    <div>
+      <p class="ja" lang="ja">ひらひら</p>
+      <h1>HiraHira <span>for the MSX2++</span></h1>
+      <p class="lead">The calm falling-blossom puzzle game, made again for the V9968, the new video chip for the MSX: a painted Japanese garden in 256 colours of its own choice, blossoms as sprites with 15 colours, and FM music. One cartridge image, free.</p>
+      <p class="do"><a class="button" href="/play">Play in the browser</a> <a href="#download">Download the ROM</a></p>
+      <p class="cap">An MSX2+ with the V9968, or an emulator of it · 1&nbsp;MB MegaROM, ASCII16 · Also for macOS and the browser at <a href="https://hirahira.keepcalm.fun/">hirahira.keepcalm.fun</a></p>
     </div>
-  </section>
+    {% include "machine/cover-figure.html" %}
+  </div>
 
-  <section id="about">
-    <div class="wrap">
+  <section id="about" class="stack">
+    <div class="head">
       <h2>The MSX version</h2>
       <p class="lead">The same game as on the desktop and in the browser: a field {{ <number n={game.rules.columns}/> }} columns wide and {{ <number n={game.rules.rows}/> }} rows tall, pairs of blossoms drifting down, {{ <number n={game.rules.group}/> }} of a kind to clear them, chains, frost and the {{ <number n={game.seasons | length}/> }} seasons of a Japanese garden. The rules are the same Rust code, compiled for the Z80: the same seed and the same moves give the same game, to the last blossom.</p>
-      <div class="points">
-{% for point in msx.points %}        <div class="rise"><h3>{{ point.title }}</h3><p>{{ point.text | safe }}</p></div>
-{% endfor %}      </div>
     </div>
+    <div class="rows">
+{% for point in msx.points %}        <div><h3>{{ point.title }}</h3><p>{{ point.text | safe }}</p></div>
+{% endfor %}      </div>
   </section>
 
   <section id="seasons">
-    <div class="wrap">
-      <h2>The garden through the year</h2>
-      <p class="lead">The {{ <number n={game.seasons | length}/> }} seasons, as the MSX shows them: real captures from the openMSX that emulates the V9968, where the game is made and tested. Each season has its painting and six blossoms, {{ (game.seasons | length) * (first.flowers | length) }} blossoms in all.</p>
-      <div class="seasons-grid">
-{% include "msx/season-figures.html" %}
-      </div>
+    <h2>The garden through the year</h2>
+    <p class="lead">The {{ <number n={game.seasons | length}/> }} seasons, as the MSX shows them: real captures from the openMSX that emulates the V9968, where the game is made and tested. Each season has its painting and six blossoms, {{ (game.seasons | length) * (first.flowers | length) }} blossoms in all.</p>
+    <div class="shots machine" style="--ratio: {{ machine.width }} / {{ machine.height }}">
+{% include "machine/figures.html" %}
     </div>
   </section>
 
-  <section id="requirements">
-    <div class="wrap">
+  <section id="requirements" class="stack">
+    <div class="head">
       <h2>What it needs</h2>
-      <div class="manual">
-        <table>
-          <caption>The machine</caption>
-          <tbody>
+    </div>
+    <div class="body">
+      <table aria-label="The machine">
+        <tbody>
 {% for need in msx.needs %}            <tr><th scope="row">{{ need.what }}</th><td>{{ need.text | safe }}</td></tr>
 {% endfor %}          </tbody>
-        </table>
-      </div>
-      <div class="manual">
-        <table>
-          <caption>Controls</caption>
-          <thead><tr><th scope="col">Action</th><th scope="col">Keys</th><th scope="col">Joystick</th></tr></thead>
-          <tbody>
+      </table>
+    </div>
+    <div class="tables">
+    <details>
+      <summary>Every control, for keys and joystick <small>What each key does in the game, in its menu and in its settings</small></summary>
+      <table aria-label="Every control, for keys and joystick">
+        <thead><tr><th scope="col">Action</th><th scope="col">Keys</th><th scope="col">Joystick</th></tr></thead>
+        <tbody>
 {% include "msx/control-rows.html" %}
-          </tbody>
-        </table>
-      </div>
+        </tbody>
+      </table>
+    </details>
     </div>
   </section>
 
-  <section id="download">
-    <div class="wrap">
+  <section id="download" class="stack">
+    <div class="head">
       <h2>Download</h2>
       <p class="lead">One cartridge image, built from the game's source by the same automated run that publishes this page.</p>
-      <div class="disks">
-{% include "msx/rom.html" %}
-      </div>
-      <p class="note">To check the download, compare its SHA-256 with the one above: <code>shasum -a 256 hirahira.rom</code> on macOS, <code>sha256sum hirahira.rom</code> on Linux, <code>Get-FileHash hirahira.rom</code> in Windows PowerShell. The checksum is also in <a href="/rom/SHA256SUMS">SHA256SUMS</a>.</p>
     </div>
+    <div class="files">
+{% include "msx/rom.html" %}
+    </div>
+    <p class="note">To check the download, compare its SHA-256 with the one above: <code>shasum -a 256 hirahira.rom</code> on macOS, <code>sha256sum hirahira.rom</code> on Linux, <code>Get-FileHash hirahira.rom</code> in Windows PowerShell. The checksum is also in <a href="/rom/SHA256SUMS">SHA256SUMS</a>.</p>
   </section>
 
-  <section id="run">
-    <div class="wrap">
+  <section id="run" class="stack">
+    <div class="head">
       <h2>How to run it</h2>
       <p class="lead">The V9968 is young and rare: today the surest way to play is an emulator that has it. <a href="/play">One runs in this site</a>; to run the game on your own machine:</p>
+    </div>
 
-      <div class="ways">
-        <article class="rise">
-          <h3>openMSX with the V9968</h3>
-          <p>The official openMSX does not emulate the V9968 yet; a fork by buppu3 does. It has to be built from its source, on macOS, Linux or Windows: the branch is <code>msx2pp</code>. <a href="https://github.com/buppu3/openMSX">github.com/buppu3/openMSX</a></p>
-          <ol>
-            <li>Build it as its instructions say. It includes C-BIOS, a free BIOS, so no ROM of a real MSX is needed.</li>
-            <li>Start the game on an MSX2+ with the V9968 on a cartridge:</li>
-          </ol>
-          <pre><code>openmsx -machine C-BIOS_MSX2+ \
+    <div class="ways">
+      <article>
+        <h3>openMSX with the V9968</h3>
+        <p>The official openMSX does not emulate the V9968 yet; a fork by buppu3 does. It has to be built from its source, on macOS, Linux or Windows: the branch is <code>msx2pp</code>. <a href="https://github.com/buppu3/openMSX">github.com/buppu3/openMSX</a></p>
+        <ol>
+          <li>Build it as its instructions say. It includes C-BIOS, a free BIOS, so no ROM of a real MSX is needed.</li>
+          <li>Start the game on an MSX2+ with the V9968 on a cartridge:</li>
+        </ol>
+        <pre><code>openmsx -machine C-BIOS_MSX2+ \
   -ext HRA_V9968 \
   -carta hirahira.rom \
   -romtype ASCII16-X</code></pre>
-          <p class="note">The machine then has two video chips. If the window shows the wrong one, open the console with F10 (<kbd>Cmd</kbd> <kbd>L</kbd> on a Mac) and type <code>set videosource V9968</code>.</p>
-          <p class="note">openMSX keeps the scores in a file with the whole cartridge, the game included. After downloading a new version, delete <code>persistent/roms/hirahira.rom</code> in openMSX's own folder, or the old one starts; the scores go with it.</p>
-        </article>
+        <p class="note">The machine then has two video chips. If the window shows the wrong one, open the console with F10 <span class="keys">(<kbd>Cmd</kbd> <kbd>L</kbd></span> on a Mac) and type <code>set videosource V9968</code>.</p>
+        <p class="note">openMSX keeps the scores in a file with the whole cartridge, the game included. After downloading a new version, delete <code>persistent/roms/hirahira.rom</code> in openMSX's own folder, or the old one starts; the scores go with it.</p>
+      </article>
 
-        <article class="rise">
-          <h3>On a real MSX</h3>
-          <ol>
-            <li>Put the ROM on a flash cartridge that takes ASCII16 MegaROMs of 1 MB. An ASCII16-X cartridge keeps the scores too.</li>
-            <li>With the V9968 on a cartridge, connect the screen to that cartridge's output.</li>
-            <li>Switch on: the game starts by itself.</li>
-          </ol>
-          <p class="note">So far the game has been tested only in the emulator, not on real hardware. The V9968's design is open: its data book and its cartridge are at <a href="https://github.com/hra1129/V9968_Cartridge">github.com/hra1129/V9968_Cartridge</a>.</p>
-        </article>
-      </div>
+      <article>
+        <h3>On a real MSX</h3>
+        <ol>
+          <li>Put the ROM on a flash cartridge that takes ASCII16 MegaROMs of 1&nbsp;MB. An ASCII16-X cartridge keeps the scores too.</li>
+          <li>With the V9968 on a cartridge, connect the screen to that cartridge's output.</li>
+          <li>Switch on: the game starts by itself.</li>
+        </ol>
+        <p class="note">So far the game has been tested only in the emulator, not on real hardware. The V9968's design is open: its data book and its cartridge are at <a href="https://github.com/hra1129/V9968_Cartridge">github.com/hra1129/V9968_Cartridge</a>.</p>
+      </article>
     </div>
   </section>
 
-  <section id="browser" class="cta-band">
-    <div class="wrap">
-      <h2>The other versions</h2>
+  <section id="browser" class="guide">
+    <h2>The other versions</h2>
+    <div class="body">
       <p>The original plays in the browser, with the title pond, more settings and touch. The Amiga version plays in the browser too, in an emulator.</p>
-      <a class="button" href="https://hirahira.keepcalm.fun/play">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M8 5.5v13l10.5-6.5z"/></svg>
-        Play HiraHira</a>
-      <p class="small">Or visit <a href="https://amiga.hirahira.keepcalm.fun/">HiraHira for the Amiga 1200</a>.</p>
+      <p class="do"><a class="button" href="https://hirahira.keepcalm.fun/play">Play HiraHira</a></p>
+      <p class="note">Or visit <a href="https://amiga.hirahira.keepcalm.fun/">HiraHira for the Amiga 1200</a>.</p>
     </div>
   </section>
 
 </main>
 
-{% include "msx/footer.html" %}
+{% include "footer.html" %}
 
 </body>
 </html>

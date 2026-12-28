@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted on 28 December 2026. Supersedes ADR 0047. The user did not like the year, asked for a complete rethink, and chose the atlas among three proposals (issue #206).
+Accepted on 28 December 2026. Supersedes ADR 0047. The user did not like the year, asked for a complete rethink, and chose the atlas among three proposals (issue #206). The Amiga and MSX sites, left out here, follow it since ADR 0053.
 
 ## Context
 

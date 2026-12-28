@@ -28,7 +28,7 @@ const SPEED = ['performance', 'largest-contentful-paint', 'total-blocking-time']
 
 async function committed() {
   const pages = [];
-  for (const [site, paths] of [['site', ['/', '/app', '/statistics', '/flowers/sakura', '/status']], ['amiga', ['/']], ['msx', ['/']]]) {
+  for (const [site, paths] of [['site', ['/', '/app', '/statistics', '/flowers/sakura', '/status']], ['amiga', ['/', '/play']], ['msx', ['/', '/play']]]) {
     const server = await serve(fileURLToPath(new URL(`../${site}`, import.meta.url)));
     for (const path of paths) pages.push({ name: `${site} ${path}`, url: `http://127.0.0.1:${server.address().port}${path}` });
   }
@@ -54,7 +54,7 @@ async function measure(url) {
   }, desktop ? desktopConfig : undefined);
   if (lhr.runtimeError) throw new Error(`${url}: ${lhr.runtimeError.message}`);
   // A page that asks not to be indexed has no score as a page to find.
-  const hidden = lhr.audits['is-crawlable'].score === 0 && url.endsWith('/status');
+  const hidden = lhr.audits['is-crawlable'].score === 0 && /\/(status|play)$/.test(url);
   const values = {};
   for (const name of Object.keys(SCORES)) if (!(hidden && name === 'seo')) values[name] = Math.round(lhr.categories[name].score * 100);
   for (const name of Object.keys(MEASURES)) values[name] = lhr.audits[name].numericValue;

@@ -1,0 +1,36 @@
+<a class="skip-link" href="#main">Skip to content</a>
+
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="/">HiraHira <small>{{ machine.name }}</small></a>
+    <nav aria-label="Main">
+      <ul class="sites">
+        <li><a href="https://hirahira.keepcalm.fun/">The atlas</a></li>
+        <li><a href="{{ machine.other.address }}">{{ machine.other.name }}</a></li>
+      </ul>
+      <button class="menu-button" type="button" popovertarget="site-menu">Contents</button>
+      <div id="site-menu" popover aria-label="Contents">
+        <div>
+          <p class="group">This garden</p>
+          <ul>
+            <li><a href="/#about">{{ machine.version }}</a></li>
+            <li><a href="/#seasons">The garden through the year</a></li>
+            <li><a href="/#requirements">What it needs</a></li>
+            <li><a href="/#download">Download</a></li>
+            <li><a href="/#run">How to run it</a></li>
+            <li><a href="/#browser">{{ machine.browser }}</a></li>
+          </ul>
+        </div>
+        <div>
+          <p class="group">The other gardens</p>
+          <ul>
+            <li><a href="https://hirahira.keepcalm.fun/">The atlas, for browser and Mac</a></li>
+            <li><a href="{{ machine.other.address }}">HiraHira for the {{ machine.other.name }}</a></li>
+            <li><a href="https://hirahira.keepcalm.fun/statistics">Statistics</a></li>
+          </ul>
+        </div>
+      </div>
+    </nav>
+    <a class="play" href="/play">Play</a>
+  </div>
+</header>
