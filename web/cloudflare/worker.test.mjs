@@ -63,7 +63,7 @@ test("the configurations leave the paths without a file to the code, and keep no
 test("a site is on its domain or on workers.dev, never on both", async () => {
   for (const [site, domain] of [["main", "hirahira"], ["amiga", "amiga.hirahira"], ["msx", "msx.hirahira"]]) {
     const toml = await read(`${site}.toml`);
-    const moved = toml.includes(`routes = [{ pattern = "${domain}.keepcalm.fun", custom_domain = true }]`);
+    const moved = toml.includes(`routes = [{ pattern = "${domain}.keepcalm.fun/*", zone_name = "keepcalm.fun" }]`);
     assert.equal(/^routes/m.test(toml), moved, `${site}: another domain`);
     assert.ok(toml.includes(`workers_dev = ${!moved}\n`), site);
   }
