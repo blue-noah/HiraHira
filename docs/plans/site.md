@@ -116,7 +116,7 @@ Measured with Lighthouse, mobile preset (simulated Moto G Power, slow 4G, 4× CP
 | C5 | `status.html` fills in every check | smoke test |
 | C6 | The code that writes the game's data and the blossoms' pictures has 100% coverage of lines, regions and functions, like the rest of the workspace (ADR 0005) | `cargo llvm-cov` in CI |
 | C7 | The smoke test runs in CI when the site, the game's data or the smoke test change, and is part of `ci-ok` | `.github/workflows/ci.yml` |
-| C9 | The numbers in the plates are those of the code, of the Amiga's painting, sprites, pond and disks, and of the decisions | `web/smoke/pages.test.mjs` |
+| C9 | The numbers in the plates are those of the code, of the Amiga's painting, sprites, pond and disks, of the data of the MSX's ROM, and of the decisions | `web/smoke/pages.test.mjs` |
 | C8 | The smoke test takes less than one minute on a CI runner, browser installation excluded | CI log |
 
 ## 3. How it is built
@@ -171,7 +171,7 @@ The MSX2++ version (ADR 0038) is presented at <https://msx.hirahira.keepcalm.fun
 
 | Page | Path | Purpose | Indexed |
 | --- | --- | --- | --- |
-| Landing | `/` | what the MSX version is, captures of the four seasons, what it needs, the controls, the ROM with its size and SHA-256, how to run it in the openMSX that emulates the V9968 and on a real MSX | yes |
+| Landing | `/` | what the MSX version is, three plates (the palettes, a sprite, the cartridge: ADR 0053), captures of the four seasons, what it needs, the controls, the ROM with its size and SHA-256, how to run it in the openMSX that emulates the V9968 and on a real MSX | yes |
 | Player | `/play` | the game in webBlueMSX+, in the browser, in a frame, with the controls | no (`noindex`) |
 | Not found | any other path | the screen of MSX BASIC, "File not found", served with status 404 | no (`noindex`) |
 

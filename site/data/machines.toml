@@ -25,7 +25,11 @@ captured = "openMSX"
 width = 512
 height = 424
 small = 0
-plates = []
+plates = [
+  { id = "palettes", numeral = "I", title = "A palette for each season" },
+  { id = "sprite", numeral = "II", title = "One flower, 128 bytes" },
+  { id = "cartridge", numeral = "III", title = "A megabyte, bank by bank" },
+]
 browser = "The other versions"
 made = 'Made with Rust for the Z80 · Played here in <a href="https://github.com/fuujii256/WebBlueMSX-Plus">webBlueMSX+</a>'
 other = { name = "Amiga 1200", address = "https://amiga.hirahira.keepcalm.fun/" }

@@ -63,7 +63,7 @@
   </script>
 
   <style>
-{{ <styles names={["atlas/tokens", "atlas/site", "atlas/parts", "atlas/machine"]}/> }}
+{{ <styles names={["atlas/tokens", "atlas/site", "atlas/parts", "atlas/machine", "atlas/machine-plates", "atlas/msx"]}/> }}
   </style>
 </head>
 <body>
@@ -92,6 +92,8 @@
 {% for point in msx.points %}        <div><h3>{{ point.title }}</h3><p>{{ point.text | safe }}</p></div>
 {% endfor %}      </div>
   </section>
+
+{% include "msx/plates.html" %}
 
   <section id="seasons">
     <h2>The garden through the year</h2>

@@ -2,14 +2,6 @@
 # game.json; the facts are those of docs/plans/msx-port.md.
 
 [[points]]
-title = "256 colours of its own"
-text = "On SCREEN 8 the V9968 has a palette of 256 colours out of 32&#8239;768, where the MSX2 had them fixed. Each season brings its own, chosen for its painting."
-
-[[points]]
-title = "Sprites with 15 colours"
-text = "The falling pair and the petals are sprites of the V9968's new mode, with a colour of their own in every dot and 16 on a line."
-
-[[points]]
 title = "A garden that lives"
 text = "The pair sways as it drifts, a bloom sends its petals flying, a gust of wind bends the blossoms at rest, the light breathes over the painting, and one season fades into the next through a mist."
 
@@ -92,3 +84,32 @@ actions = ["change_value"]
 [[controls]]
 action = "Back to the menu"
 actions = ["back"]
+
+# What each colour of the map of the cartridge is (scripts/msx-plates.py).
+[[map]]
+kind = "paintings"
+words = "The paintings: the four seasons and the opening"
+
+[[map]]
+kind = "flowers"
+words = "The flowers, at rest and as sprites"
+
+[[map]]
+kind = "air"
+words = "The flights of what crosses the air: petals, specks, leaves, snow"
+
+[[map]]
+kind = "small"
+words = "The palettes, the light over the paintings, the sounds, the words"
+
+[[map]]
+kind = "program"
+words = "The program"
+
+[[map]]
+kind = "system"
+words = "Kept for the scores and the settings"
+
+[[map]]
+kind = "free"
+words = "Free"
