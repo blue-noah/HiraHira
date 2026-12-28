@@ -1,0 +1,65 @@
+{# What the statistics record (ADR 0034), field by field: the lists are the game's own. -#}
+{% set game = load_data(path="data/game.json") -%}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Statistics · HiraHira</title>
+  <meta name="description" content="What HiraHira records about its games, field by field: anonymous notes without cookies or identifiers, what they never say and how to turn them off.">
+  <link rel="canonical" href="https://hirahira.keepcalm.fun/statistics">
+  <link rel="alternate" type="text/markdown" href="/statistics.md" title="This page in Markdown">
+  <meta name="robots" content="index, follow">
+{% include "head.html" %}
+
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="HiraHira">
+  <meta property="og:title" content="Statistics · HiraHira">
+  <meta property="og:description" content="What HiraHira records about its games, field by field: anonymous notes without cookies or identifiers, what they never say and how to turn them off.">
+  <meta property="og:url" content="https://hirahira.keepcalm.fun/statistics">
+  <meta property="og:image" content="https://hirahira.keepcalm.fun{{ <address path="img/og-image.jpg"/> }}">
+  <style>
+{{ <styles names={["atlas/tokens", "atlas/site", "statistics"]}/> }}
+  </style>
+</head>
+<body>
+
+{% include "header.html" %}
+
+<main id="main" tabindex="-1">
+  <section>
+    <h1>Statistics</h1>
+    <p class="lead">To learn how long games last, which machines play them and which browsers cannot, the browser game sends one small anonymous note when its page opens, and one when a game ends or you leave the page. They have no cookie and no identifier: they carry nothing that links two games of yours, or one note to the other, and nothing is stored in your browser for it.</p>
+    <div class="notes">
+      <div>
+        <h2>What the note of a game says</h2>
+      <ul class="dots-list">
+{% for field in game.statistics.fields[1:] %}          <li><code>{{ field[0] }}</code>: {{ field[1] | safe }}</li>{% if not loop.last %}
+{% endif %}{% endfor %}
+      </ul>
+      </div>
+      <div>
+        <h2>What the note of the page says</h2>
+      <ul class="dots-list">
+{% for field in game.statistics.opening_fields[1:] %}          <li><code>{{ field[0] }}</code>: {{ field[1] | safe }}</li>{% if not loop.last %}
+{% endif %}{% endfor %}
+      </ul>
+      <p>Games longer than {{ game.statistics.most_minutes }} minutes count as {{ game.statistics.most_minutes }}. The Amiga site sends only how long its play page was open.</p>
+      </div>
+      <div>
+        <h2>What it never says</h2>
+      <ul class="dots-list">
+        <li>Your IP address: the server reads the notes and keeps only their fields.</li>
+        <li>Your browser's full User-Agent, or your GPU's full name: only the families and major versions above.</li>
+        <li>Your initials, your high scores or your settings.</li>
+      </ul>
+      <p>If your browser sends <em>Do Not Track</em> or <em>Global Privacy Control</em>, nothing is sent. The Mac app sends nothing unless you turn on <strong>Statistics</strong> in its menu. The notes are kept for three months, in Cloudflare Workers Analytics Engine; visits to these pages are counted by Cloudflare Web Analytics, which uses no cookies.</p>
+      </div>
+    </div>
+  </section>
+</main>
+
+{% include "footer.html" %}
+
+</body>
+</html>

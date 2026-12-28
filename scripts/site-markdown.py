@@ -11,7 +11,7 @@ from urllib.parse import urljoin
 
 VOID = {"img", "br", "meta", "link", "input", "path"}
 MARKS = {"strong": "**", "em": "*", "i": "*", "code": "`", "kbd": "`"}
-BLOCKS = {"p", "h1", "h2", "h3", "h4", "li", "dt", "dd", "caption", "figcaption", "tr"}
+BLOCKS = {"p", "h1", "h2", "h3", "h4", "li", "dt", "dd", "caption", "figcaption", "tr", "summary"}
 
 
 class Markdown(HTMLParser):
@@ -21,6 +21,7 @@ class Markdown(HTMLParser):
         self.stack: list = []
         self.lists: list = []
         self.main = 0
+        self.pre = False
 
     def skipped(self) -> bool:
         return not self.main or any(hidden for _, hidden, _ in self.stack)
@@ -36,10 +37,21 @@ class Markdown(HTMLParser):
         if tag == "main":
             self.main = 1
         # What only decorates, and the buttons, say nothing that the text does not.
-        hidden = tag in ("script", "style", "button", "fieldset") or values.get("aria-hidden") == "true" or values.get("id") == "today"
+        hidden = tag in ("script", "style", "button", "fieldset", "label", "math", "svg") or values.get("aria-hidden") == "true"
+        # A drawing or a formula is told by its description.
+        if tag in ("math", "svg") and values.get("aria-label") and not self.skipped():
+            self.flush()
+            self.text = f"[{'Formula' if tag == 'math' else 'Drawing'}: {values['aria-label']}]"
+            self.flush()
         if tag not in VOID:
             self.stack.append((tag, hidden, values.get("href")))
         if self.skipped():
+            return
+        if tag == "pre":
+            self.flush()
+            self.pre = True
+            return
+        if self.pre:
             return
         if tag in BLOCKS or tag in ("ul", "ol", "table"):
             self.flush()
@@ -65,7 +77,12 @@ class Markdown(HTMLParser):
         _, _, href = self.stack.pop()
         if silent:
             return
-        if tag == "main":
+        if tag == "pre":
+            self.out.append(f"```\n{self.text.strip()}\n```")
+            self.text, self.pre = "", False
+        elif self.pre:
+            return
+        elif tag == "main":
             self.flush()
             self.main = 0
         elif tag in ("h1", "h2", "h3", "h4"):
@@ -78,7 +95,7 @@ class Markdown(HTMLParser):
                 self.flush(f"{self.lists[-1]}. ")
         elif tag in ("ul", "ol"):
             self.lists.pop()
-        elif tag in ("dt", "caption"):
+        elif tag in ("dt", "caption", "summary"):
             self.flush("**", "**")
         elif tag == "tr":
             cells = self.text.strip().strip("|").split(" | ")
@@ -94,7 +111,7 @@ class Markdown(HTMLParser):
         elif tag == "a":
             # A link to a page leads to its Markdown.
             link = urljoin(self.address, href)
-            self.text += f"]({link}{'.md' if '/flowers/' in link else ''})"
+            self.text += f"]({link}{'.md' if '/flowers/' in link or link.endswith('/statistics') else ''})"
 
     def handle_data(self, data: str) -> None:
         if not self.skipped():

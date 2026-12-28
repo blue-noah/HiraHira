@@ -19,20 +19,13 @@
     }
   </style>
   <style>
-    /* Shippori Antique, the main site's font (ADR 0047), in two subsets by scripts/site-fonts.sh: the
-       Latin letters, which every page preloads, and the Japanese characters the pages use. One weight,
-       for the headings and the names; font-display: swap never hides a text while it arrives. */
+    /* The game's page keeps the look it has always had: Shippori Antique, cut to the Latin letters by
+       scripts/site-fonts.sh, for the title of the card shown without WebGPU, and the plum on pink. */
     @font-face {
       font-family: "Shippori Antique";
       font-display: swap;
-      src: url("/fonts/shippori-antique-latin.woff2?v=e8d91eb28234") format("woff2");
-      unicode-range: U+0020-007E, U+00A0-00FF, U+014C-014D, U+016A-016B, U+2000-206F, U+2190-2193, U+2212;
-    }
-    @font-face {
-      font-family: "Shippori Antique";
-      font-display: swap;
-      src: url("/fonts/shippori-antique-japanese.woff2?v=11389db74890") format("woff2");
-      unicode-range: U+3040-30FF, U+4E00-9FFF;
+      src: url("/fonts/shippori-antique-latin.woff2?v=2563083f787f") format("woff2");
+      unicode-range: U+0020-007E, U+00A0-00FF, U+014C-014D, U+016A-016B, U+2000-206F, U+2212;
     }
     /* Stands in while the font arrives, as wide and as tall as it, so that nothing moves. */
     @font-face {

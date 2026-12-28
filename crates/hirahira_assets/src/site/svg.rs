@@ -80,7 +80,8 @@ pub fn elements(rig: &Rig) -> impl Iterator<Item = (Shape, Matrix, Fill)> + '_ {
 }
 
 /// The colour under the season's light, as `#rrggbb`.
-fn lit(colour: Rgb, light: [f32; 3]) -> String {
+#[must_use]
+pub fn lit(colour: Rgb, light: [f32; 3]) -> String {
     let channel = |index: usize| {
         let value = (f64::from(colour[index]) * f64::from(light[index])).round().clamp(0.0, 255.0);
         // The value is rounded and clamped to 0..=255.

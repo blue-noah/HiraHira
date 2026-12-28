@@ -8,6 +8,9 @@
     <image:image><image:loc>https://hirahira.keepcalm.fun/img/winter.webp</image:loc></image:image>
   </url>
   <url>
+    <loc>https://hirahira.keepcalm.fun/statistics</loc>
+  </url>
+  <url>
     <loc>https://hirahira.keepcalm.fun/flowers/rengyo</loc>
     <image:image><image:loc>https://hirahira.keepcalm.fun/img/flowers/rengyo.svg</image:loc></image:image>
   </url>

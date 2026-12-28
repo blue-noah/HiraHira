@@ -22,37 +22,109 @@
           "name": "rengyō",
           "slug": "rengyo",
           "common": "forsythia",
-          "species": [["italic", "Forsythia suspensa"]]
+          "species": [["italic", "Forsythia suspensa"]],
+          "drawing": {
+            "pieces": 5,
+            "outlines": 2,
+            "curves": 8,
+            "used": 4,
+            "path": "M0 0C-22 -2 -34 -30 -30 -52C-26 -76 -10 -92 0 -100C10 -92 26 -76 30 -52C34 -30 22 -2 0 0Z",
+            "arms": "M0 0L-22 -2M-30 -52L-34 -30M-30 -52L-26 -76M0 -100L-10 -92M0 -100L10 -92M30 -52L26 -76M30 -52L34 -30M0 0L22 -2",
+            "knots": [[0, 0], [-30, -52], [0, -100], [30, -52]],
+            "handles": [[-22, -2], [-34, -30], [-26, -76], [-10, -92], [10, -92], [26, -76], [34, -30], [22, -2]],
+            "frame": [-42, -108, 84, 116],
+            "colours": ["#c99200", "#ffc733", "#ffef9a"]
+          }
         },
         {
           "name": "nemofira",
           "slug": "nemofira",
           "common": "nemophila",
-          "species": [["italic", "Nemophila menziesii"]]
+          "species": [["italic", "Nemophila menziesii"]],
+          "drawing": {
+            "pieces": 21,
+            "outlines": 2,
+            "curves": 7,
+            "used": 5,
+            "path": "M0 0C-18 -10 -62 -55 -50 -85C-40 -102 40 -102 50 -85C62 -55 18 -10 0 0Z",
+            "arms": "M0 0L-18 -10M-50 -85L-62 -55M-50 -85L-40 -102M50 -85L40 -102M50 -85L62 -55M0 0L18 -10",
+            "knots": [[0, 0], [-50, -85], [50, -85]],
+            "handles": [[-18, -10], [-62, -55], [-40, -102], [40, -102], [62, -55], [18, -10]],
+            "frame": [-70, -110, 140, 118],
+            "colours": ["#1f67a4", "#5799db", "#93bded"]
+          }
         },
         {
           "name": "botan",
           "slug": "botan",
           "common": "tree peony",
-          "species": [["italic", "Paeonia"], ["plain", "×"], ["italic", "suffruticosa"]]
+          "species": [["italic", "Paeonia"], ["plain", "×"], ["italic", "suffruticosa"]],
+          "drawing": {
+            "pieces": 34,
+            "outlines": 2,
+            "curves": 9,
+            "used": 28,
+            "path": "M0 0C-30 -8 -62 -45 -52 -78C-50 -98 -26 -104 -18 -90C-12 -106 12 -106 18 -90C26 -104 50 -98 52 -78C62 -45 30 -8 0 0Z",
+            "arms": "M0 0L-30 -8M-52 -78L-62 -45M-52 -78L-50 -98M-18 -90L-26 -104M-18 -90L-12 -106M18 -90L12 -106M18 -90L26 -104M52 -78L50 -98M52 -78L62 -45M0 0L30 -8",
+            "knots": [[0, 0], [-52, -78], [-18, -90], [18, -90], [52, -78]],
+            "handles": [[-30, -8], [-62, -45], [-50, -98], [-26, -104], [-12, -106], [12, -106], [26, -104], [50, -98], [62, -45], [30, -8]],
+            "frame": [-70, -114, 140, 122],
+            "colours": ["#72001c", "#ad0548", "#d66583"]
+          }
         },
         {
           "name": "asebi",
           "slug": "asebi",
           "common": "Japanese andromeda",
-          "species": [["italic", "Pieris japonica"]]
+          "species": [["italic", "Pieris japonica"]],
+          "drawing": {
+            "pieces": 19,
+            "outlines": 4,
+            "curves": 10,
+            "used": 7,
+            "path": "M0 0C-19 0 -41 -25 -37 -60C-34 -80 -22 -88 -16 -92L-19 -100L-7 -96L0 -102L7 -96L19 -100L16 -92C22 -88 34 -80 37 -60C41 -25 19 0 0 0Z",
+            "arms": "M0 0L-19 0M-37 -60L-41 -25M-37 -60L-34 -80M-16 -92L-22 -88M16 -92L22 -88M37 -60L34 -80M37 -60L41 -25M0 0L19 0",
+            "knots": [[0, 0], [-37, -60], [-16, -92], [-19, -100], [-7, -96], [0, -102], [7, -96], [19, -100], [16, -92], [37, -60]],
+            "handles": [[-19, 0], [-41, -25], [-34, -80], [-22, -88], [22, -88], [34, -80], [41, -25], [19, 0]],
+            "frame": [-49, -110, 98, 118],
+            "colours": ["#b0aba7", "#f6ede6", "#fff7f5"]
+          }
         },
         {
           "name": "sakura",
           "slug": "sakura",
           "common": "Somei-yoshino cherry",
-          "species": [["italic", "Prunus"], ["plain", "×"], ["italic", "yedoensis"], ["plain", "‘Somei-yoshino’"]]
+          "species": [["italic", "Prunus"], ["plain", "×"], ["italic", "yedoensis"], ["plain", "‘Somei-yoshino’"]],
+          "drawing": {
+            "pieces": 24,
+            "outlines": 3,
+            "curves": 8,
+            "used": 5,
+            "path": "M0 0C-16 -10 -44 -50 -38 -80C-34 -100 -12 -104 0 -86C12 -104 34 -100 38 -80C44 -50 16 -10 0 0Z",
+            "arms": "M0 0L-16 -10M-38 -80L-44 -50M-38 -80L-34 -100M0 -86L-12 -104M0 -86L12 -104M38 -80L34 -100M38 -80L44 -50M0 0L16 -10",
+            "knots": [[0, 0], [-38, -80], [0, -86], [38, -80]],
+            "handles": [[-16, -10], [-44, -50], [-34, -100], [-12, -104], [12, -104], [34, -100], [44, -50], [16, -10]],
+            "frame": [-52, -112, 104, 120],
+            "colours": ["#cc5581", "#e69db8", "#ffedf2"]
+          }
         },
         {
           "name": "fuji",
           "slug": "fuji",
           "common": "wisteria",
-          "species": [["italic", "Wisteria floribunda"]]
+          "species": [["italic", "Wisteria floribunda"]],
+          "drawing": {
+            "pieces": 23,
+            "outlines": 3,
+            "curves": 12,
+            "used": 21,
+            "path": "M0 0C-13 0 -32 -14 -32 -34C-32 -43 -26 -48 -19 -50C-46 -50 -61 -94 -27 -99C-14 -101 -5 -100 0 -104C5 -100 14 -101 27 -99C61 -94 46 -50 19 -50C26 -48 32 -43 32 -34C32 -14 13 0 0 0Z",
+            "arms": "M0 0L-13 0M-32 -34L-32 -14M-32 -34L-32 -43M-19 -50L-26 -48M-19 -50L-46 -50M-27 -99L-61 -94M-27 -99L-14 -101M0 -104L-5 -100M0 -104L5 -100M27 -99L14 -101M27 -99L61 -94M19 -50L46 -50M19 -50L26 -48M32 -34L32 -43M32 -34L32 -14M0 0L13 0",
+            "knots": [[0, 0], [-32, -34], [-19, -50], [-27, -99], [0, -104], [27, -99], [19, -50], [32, -34]],
+            "handles": [[-13, 0], [-32, -14], [-32, -43], [-26, -48], [-46, -50], [-61, -94], [-14, -101], [-5, -100], [5, -100], [14, -101], [61, -94], [46, -50], [26, -48], [32, -43], [32, -14], [13, 0]],
+            "frame": [-69, -112, 138, 120],
+            "colours": ["#562b88", "#865cbd", "#c8b1e9"]
+          }
         }
       ]
     },
@@ -65,37 +137,109 @@
           "name": "himawari",
           "slug": "himawari",
           "common": "sunflower",
-          "species": [["italic", "Helianthus annuus"]]
+          "species": [["italic", "Helianthus annuus"]],
+          "drawing": {
+            "pieces": 36,
+            "outlines": 2,
+            "curves": 8,
+            "used": 24,
+            "path": "M0 0C-15 -6 -26 -48 -18 -76C-13 -90 -4 -97 0 -100C4 -97 13 -90 18 -76C26 -48 15 -6 0 0Z",
+            "arms": "M0 0L-15 -6M-18 -76L-26 -48M-18 -76L-13 -90M0 -100L-4 -97M0 -100L4 -97M18 -76L13 -90M18 -76L26 -48M0 0L15 -6",
+            "knots": [[0, 0], [-18, -76], [0, -100], [18, -76]],
+            "handles": [[-15, -6], [-26, -48], [-13, -90], [-4, -97], [4, -97], [13, -90], [26, -48], [15, -6]],
+            "frame": [-34, -108, 68, 116],
+            "colours": ["#d18b00", "#ffc024", "#ffee8d"]
+          }
         },
         {
           "name": "ajisai",
           "slug": "ajisai",
           "common": "hydrangea",
-          "species": [["italic", "Hydrangea macrophylla"]]
+          "species": [["italic", "Hydrangea macrophylla"]],
+          "drawing": {
+            "pieces": 22,
+            "outlines": 2,
+            "curves": 8,
+            "used": 11,
+            "path": "M36 -36C120 -100 120 100 36 36C100 120 -100 120 -36 36C-120 100 -120 -100 -36 -36C-100 -120 100 -120 36 -36Z",
+            "arms": "M36 -36L120 -100M36 36L120 100M36 36L100 120M-36 36L-100 120M-36 36L-120 100M-36 -36L-120 -100M-36 -36L-100 -120M36 -36L100 -120",
+            "knots": [[36, -36], [36, 36], [-36, 36], [-36, -36]],
+            "handles": [[120, -100], [120, 100], [100, 120], [-100, 120], [-120, 100], [-120, -100], [-100, -120], [100, -120]],
+            "frame": [-128, -128, 256, 256],
+            "colours": ["#2b5d9a", "#5c90cd", "#92b6dd"]
+          }
         },
         {
           "name": "sarusuberi",
           "slug": "sarusuberi",
           "common": "crape myrtle",
-          "species": [["italic", "Lagerstroemia indica"]]
+          "species": [["italic", "Lagerstroemia indica"]],
+          "drawing": {
+            "pieces": 19,
+            "outlines": 3,
+            "curves": 12,
+            "used": 14,
+            "path": "M-36 -62C-33 -113 33 -113 36 -62C82 -85 115 -29 72 0C115 29 82 85 36 62C33 113 -33 113 -36 62C-82 85 -115 29 -72 0C-115 -29 -82 -85 -36 -62Z",
+            "arms": "M-36 -62L-33 -113M36 -62L33 -113M36 -62L82 -85M72 0L115 -29M72 0L115 29M36 62L82 85M36 62L33 113M-36 62L-33 113M-36 62L-82 85M-72 0L-115 29M-72 0L-115 -29M-36 -62L-82 -85",
+            "knots": [[-36, -62], [36, -62], [72, 0], [36, 62], [-36, 62], [-72, 0]],
+            "handles": [[-33, -113], [33, -113], [82, -85], [115, -29], [115, 29], [82, 85], [33, 113], [-33, 113], [-82, 85], [-115, 29], [-115, -29], [-82, -85]],
+            "frame": [-123, -121, 246, 242],
+            "colours": ["#6b0027", "#a6014f", "#de6f90"]
+          }
         },
         {
           "name": "kuchinashi",
           "slug": "kuchinashi",
           "common": "gardenia",
-          "species": [["italic", "Gardenia jasminoides"]]
+          "species": [["italic", "Gardenia jasminoides"]],
+          "drawing": {
+            "pieces": 24,
+            "outlines": 3,
+            "curves": 10,
+            "used": 12,
+            "path": "M0 0C-27 -6 -47 -48 -32 -76C-23 -90 -8 -97 0 -100C8 -97 23 -90 32 -76C47 -48 27 -6 0 0Z",
+            "arms": "M0 0L-27 -6M-32 -76L-47 -48M-32 -76L-23 -90M0 -100L-8 -97M0 -100L8 -97M32 -76L23 -90M32 -76L47 -48M0 0L27 -6",
+            "knots": [[0, 0], [-32, -76], [0, -100], [32, -76]],
+            "handles": [[-27, -6], [-47, -48], [-23, -90], [-8, -97], [8, -97], [23, -90], [47, -48], [27, -6]],
+            "frame": [-55, -108, 110, 116],
+            "colours": ["#c2ba9c", "#f9f1cf", "#fef8da"]
+          }
         },
         {
           "name": "hasu",
           "slug": "hasu",
           "common": "lotus",
-          "species": [["italic", "Nelumbo nucifera"]]
+          "species": [["italic", "Nelumbo nucifera"]],
+          "drawing": {
+            "pieces": 8,
+            "outlines": 1,
+            "curves": 4,
+            "used": 8,
+            "path": "M0 0C-22 -6 -37 -48 -25 -76C-18 -90 -6 -97 0 -100C6 -97 18 -90 25 -76C37 -48 22 -6 0 0Z",
+            "arms": "M0 0L-22 -6M-25 -76L-37 -48M-25 -76L-18 -90M0 -100L-6 -97M0 -100L6 -97M25 -76L18 -90M25 -76L37 -48M0 0L22 -6",
+            "knots": [[0, 0], [-25, -76], [0, -100], [25, -76]],
+            "handles": [[-22, -6], [-37, -48], [-18, -90], [-6, -97], [6, -97], [18, -90], [37, -48], [22, -6]],
+            "frame": [-45, -108, 90, 116],
+            "colours": ["#ac607e", "#e593ae", "#ffc1ce"]
+          }
         },
         {
           "name": "hanashōbu",
           "slug": "hanashobu",
           "common": "Japanese iris",
-          "species": [["italic", "Iris ensata"]]
+          "species": [["italic", "Iris ensata"]],
+          "drawing": {
+            "pieces": 12,
+            "outlines": 3,
+            "curves": 11,
+            "used": 3,
+            "path": "M0 0C-26 -8 -53 -45 -45 -78C-43 -98 -22 -104 -15 -90C-10 -106 10 -106 15 -90C22 -104 43 -98 45 -78C53 -45 26 -8 0 0Z",
+            "arms": "M0 0L-26 -8M-45 -78L-53 -45M-45 -78L-43 -98M-15 -90L-22 -104M-15 -90L-10 -106M15 -90L10 -106M15 -90L22 -104M45 -78L43 -98M45 -78L53 -45M0 0L26 -8",
+            "knots": [[0, 0], [-45, -78], [-15, -90], [15, -90], [45, -78]],
+            "handles": [[-26, -8], [-53, -45], [-43, -98], [-22, -104], [-10, -106], [10, -106], [22, -104], [43, -98], [53, -45], [26, -8]],
+            "frame": [-61, -114, 122, 122],
+            "colours": ["#5e1e7c", "#8f53ae", "#ccaad7"]
+          }
         }
       ]
     },
@@ -108,37 +252,109 @@
           "name": "kiku",
           "slug": "kiku",
           "common": "chrysanthemum",
-          "species": [["italic", "Chrysanthemum"], ["plain", "×"], ["italic", "morifolium"]]
+          "species": [["italic", "Chrysanthemum"], ["plain", "×"], ["italic", "morifolium"]],
+          "drawing": {
+            "pieces": 43,
+            "outlines": 1,
+            "curves": 4,
+            "used": 43,
+            "path": "M0 0C-23 -4 -33 -50 -23 -78C-17 -96 -6 -98 0 -105C6 -98 17 -96 23 -78C33 -50 23 -4 0 0Z",
+            "arms": "M0 0L-23 -4M-23 -78L-33 -50M-23 -78L-17 -96M0 -105L-6 -98M0 -105L6 -98M23 -78L17 -96M23 -78L33 -50M0 0L23 -4",
+            "knots": [[0, 0], [-23, -78], [0, -105], [23, -78]],
+            "handles": [[-23, -4], [-33, -50], [-17, -96], [-6, -98], [6, -98], [17, -96], [33, -50], [23, -4]],
+            "frame": [-41, -113, 82, 121],
+            "colours": ["#d17900", "#ffaa28", "#ffd378"]
+          }
         },
         {
           "name": "rindō",
           "slug": "rindo",
           "common": "gentian",
-          "species": [["italic", "Gentiana scabra"], ["plain", "var."], ["italic", "buergeri"]]
+          "species": [["italic", "Gentiana scabra"], ["plain", "var."], ["italic", "buergeri"]],
+          "drawing": {
+            "pieces": 5,
+            "outlines": 2,
+            "curves": 6,
+            "used": 3,
+            "path": "M0 0C-11 0 -28 -20 -27 -55C-26 -75 -30 -88 -35 -98L-22 -92L-11 -102L0 -94L11 -102L22 -92L35 -98C30 -88 26 -75 27 -55C28 -20 11 0 0 0Z",
+            "arms": "M0 0L-11 0M-27 -55L-28 -20M-27 -55L-26 -75M-35 -98L-30 -88M35 -98L30 -88M27 -55L26 -75M27 -55L28 -20M0 0L11 0",
+            "knots": [[0, 0], [-27, -55], [-35, -98], [-22, -92], [-11, -102], [0, -94], [11, -102], [22, -92], [35, -98], [27, -55]],
+            "handles": [[-11, 0], [-28, -20], [-26, -75], [-30, -88], [30, -88], [26, -75], [28, -20], [11, 0]],
+            "frame": [-43, -110, 86, 118],
+            "colours": ["#2c4d83", "#5c7caf", "#8f9fbb"]
+          }
         },
         {
           "name": "higanbana",
           "slug": "higanbana",
           "common": "red spider lily",
-          "species": [["italic", "Lycoris radiata"]]
+          "species": [["italic", "Lycoris radiata"]],
+          "drawing": {
+            "pieces": 36,
+            "outlines": 3,
+            "curves": 8,
+            "used": 12,
+            "path": "M0 0C-9 -2 -15 -30 -13 -52C-11 -76 -4 -92 0 -100C4 -92 11 -76 13 -52C15 -30 9 -2 0 0Z",
+            "arms": "M0 0L-9 -2M-13 -52L-15 -30M-13 -52L-11 -76M0 -100L-4 -92M0 -100L4 -92M13 -52L11 -76M13 -52L15 -30M0 0L9 -2",
+            "knots": [[0, 0], [-13, -52], [0, -100], [13, -52]],
+            "handles": [[-9, -2], [-15, -30], [-11, -76], [-4, -92], [4, -92], [11, -76], [15, -30], [9, -2]],
+            "frame": [-23, -108, 46, 116],
+            "colours": ["#7b0000", "#b71616", "#e25e48"]
+          }
         },
         {
           "name": "shūmeigiku",
           "slug": "shumeigiku",
           "common": "Japanese anemone",
-          "species": [["italic", "Eriocapitella japonica"]]
+          "species": [["italic", "Eriocapitella japonica"]],
+          "drawing": {
+            "pieces": 34,
+            "outlines": 2,
+            "curves": 7,
+            "used": 5,
+            "path": "M0 0C-17 -10 -59 -55 -48 -85C-38 -102 38 -102 48 -85C59 -55 17 -10 0 0Z",
+            "arms": "M0 0L-17 -10M-48 -85L-59 -55M-48 -85L-38 -102M48 -85L38 -102M48 -85L59 -55M0 0L17 -10",
+            "knots": [[0, 0], [-48, -85], [48, -85]],
+            "handles": [[-17, -10], [-59, -55], [-38, -102], [38, -102], [59, -55], [17, -10]],
+            "frame": [-67, -110, 134, 118],
+            "colours": ["#c0a795", "#f8d9c1", "#fddfc5"]
+          }
         },
         {
           "name": "kosumosu",
           "slug": "kosumosu",
           "common": "cosmos",
-          "species": [["italic", "Cosmos bipinnatus"]]
+          "species": [["italic", "Cosmos bipinnatus"]],
+          "drawing": {
+            "pieces": 19,
+            "outlines": 2,
+            "curves": 6,
+            "used": 8,
+            "path": "M0 0C-9 -10 -33 -55 -28 -88L-18 -98L-10 -90L0 -100L10 -90L18 -98L28 -88C33 -55 9 -10 0 0Z",
+            "arms": "M0 0L-9 -10M-28 -88L-33 -55M28 -88L33 -55M0 0L9 -10",
+            "knots": [[0, 0], [-28, -88], [-18, -98], [-10, -90], [0, -100], [10, -90], [18, -98], [28, -88]],
+            "handles": [[-9, -10], [-33, -55], [33, -55], [9, -10]],
+            "frame": [-41, -108, 82, 116],
+            "colours": ["#b15061", "#ea7f89", "#ffaba7"]
+          }
         },
         {
           "name": "hagi",
           "slug": "hagi",
           "common": "bush clover",
-          "species": [["italic", "Lespedeza"]]
+          "species": [["italic", "Lespedeza"]],
+          "drawing": {
+            "pieces": 37,
+            "outlines": 3,
+            "curves": 6,
+            "used": 20,
+            "path": "M0 0C-24 -6 -41 -48 -28 -76C-20 -90 -7 -97 0 -100C7 -97 20 -90 28 -76C41 -48 24 -6 0 0Z",
+            "arms": "M0 0L-24 -6M-28 -76L-41 -48M-28 -76L-20 -90M0 -100L-7 -97M0 -100L7 -97M28 -76L20 -90M28 -76L41 -48M0 0L24 -6",
+            "knots": [[0, 0], [-28, -76], [0, -100], [28, -76]],
+            "handles": [[-24, -6], [-41, -48], [-20, -90], [-7, -97], [7, -97], [20, -90], [41, -48], [24, -6]],
+            "frame": [-49, -108, 98, 116],
+            "colours": ["#6d1d5a", "#a24c82", "#c87a9f"]
+          }
         }
       ]
     },
@@ -151,37 +367,109 @@
           "name": "fukujusō",
           "slug": "fukujuso",
           "common": "pheasant's eye",
-          "species": [["italic", "Adonis ramosa"]]
+          "species": [["italic", "Adonis ramosa"]],
+          "drawing": {
+            "pieces": 14,
+            "outlines": 3,
+            "curves": 8,
+            "used": 11,
+            "path": "M0 0C-40 -20 -35 -105 0 -100C35 -105 40 -20 0 0Z",
+            "arms": "M0 0L-40 -20M0 -100L-35 -105M0 -100L35 -105M0 0L40 -20",
+            "knots": [[0, 0], [0, -100]],
+            "handles": [[-40, -20], [-35, -105], [35, -105], [40, -20]],
+            "frame": [-48, -113, 96, 121],
+            "colours": ["#ac9000", "#ddc434", "#e0e99d"]
+          }
         },
         {
           "name": "ryū no tama",
           "slug": "ryu-no-tama",
           "common": "mondo grass berries",
-          "species": [["italic", "Ophiopogon japonicus"]]
+          "species": [["italic", "Ophiopogon japonicus"]],
+          "drawing": {
+            "pieces": 15,
+            "outlines": 2,
+            "curves": 6,
+            "used": 10,
+            "path": "M0 100C55 100 100 55 100 0C100 -55 55 -100 0 -100C-55 -100 -100 -55 -100 0C-100 55 -55 100 0 100Z",
+            "arms": "M0 100L55 100M100 0L100 55M100 0L100 -55M0 -100L55 -100M0 -100L-55 -100M-100 0L-100 -55M-100 0L-100 55M0 100L-55 100",
+            "knots": [[0, 100], [100, 0], [0, -100], [-100, 0]],
+            "handles": [[55, 100], [100, 55], [100, -55], [55, -100], [-55, -100], [-100, -55], [-100, 55], [-55, 100]],
+            "frame": [-108, -108, 216, 216],
+            "colours": ["#133180", "#447ed9", "#84b3f5"]
+          }
         },
         {
           "name": "kantsubaki",
           "slug": "kantsubaki",
           "common": "winter camellia",
-          "species": [["italic", "Camellia hiemalis"]]
+          "species": [["italic", "Camellia hiemalis"]],
+          "drawing": {
+            "pieces": 25,
+            "outlines": 2,
+            "curves": 6,
+            "used": 15,
+            "path": "M0 0C-68 -20 -61 -105 0 -100C61 -105 68 -20 0 0Z",
+            "arms": "M0 0L-68 -20M0 -100L-61 -105M0 -100L61 -105M0 0L68 -20",
+            "knots": [[0, 0], [0, -100]],
+            "handles": [[-68, -20], [-61, -105], [61, -105], [68, -20]],
+            "frame": [-76, -113, 152, 121],
+            "colours": ["#630000", "#97002f", "#c35a6e"]
+          }
         },
         {
           "name": "suisen",
           "slug": "suisen",
           "common": "Chinese sacred lily",
-          "species": [["italic", "Narcissus tazetta"], ["plain", "subsp."], ["italic", "chinensis"]]
+          "species": [["italic", "Narcissus tazetta"], ["plain", "subsp."], ["italic", "chinensis"]],
+          "drawing": {
+            "pieces": 11,
+            "outlines": 2,
+            "curves": 8,
+            "used": 6,
+            "path": "M0 0C-25 -6 -43 -48 -29 -76C-21 -90 -7 -97 0 -100C7 -97 21 -90 29 -76C43 -48 25 -6 0 0Z",
+            "arms": "M0 0L-25 -6M-29 -76L-43 -48M-29 -76L-21 -90M0 -100L-7 -97M0 -100L7 -97M29 -76L21 -90M29 -76L43 -48M0 0L25 -6",
+            "knots": [[0, 0], [-29, -76], [0, -100], [29, -76]],
+            "handles": [[-25, -6], [-43, -48], [-21, -90], [-7, -97], [7, -97], [21, -90], [43, -48], [25, -6]],
+            "frame": [-51, -108, 102, 116],
+            "colours": ["#a8b3b5", "#d9e6ec", "#e0f0fa"]
+          }
         },
         {
           "name": "ume",
           "slug": "ume",
           "common": "Japanese apricot",
-          "species": [["italic", "Prunus mume"]]
+          "species": [["italic", "Prunus mume"]],
+          "drawing": {
+            "pieces": 30,
+            "outlines": 3,
+            "curves": 6,
+            "used": 5,
+            "path": "M0 0C-71 -20 -63 -105 0 -100C63 -105 71 -20 0 0Z",
+            "arms": "M0 0L-71 -20M0 -100L-63 -105M0 -100L63 -105M0 0L71 -20",
+            "knots": [[0, 0], [0, -100]],
+            "handles": [[-71, -20], [-63, -105], [63, -105], [71, -20]],
+            "frame": [-79, -113, 158, 121],
+            "colours": ["#b0557c", "#ca8dac", "#e0b9d4"]
+          }
         },
         {
           "name": "habotan",
           "slug": "habotan",
           "common": "ornamental kale",
-          "species": [["italic", "Brassica oleracea"], ["plain", "(Acephala Group)"]]
+          "species": [["italic", "Brassica oleracea"], ["plain", "(Acephala Group)"]],
+          "drawing": {
+            "pieces": 30,
+            "outlines": 1,
+            "curves": 5,
+            "used": 30,
+            "path": "M0 0C-30 -8 -62 -45 -52 -78C-50 -98 -26 -104 -18 -90C-12 -106 12 -106 18 -90C26 -104 50 -98 52 -78C62 -45 30 -8 0 0Z",
+            "arms": "M0 0L-30 -8M-52 -78L-62 -45M-52 -78L-50 -98M-18 -90L-26 -104M-18 -90L-12 -106M18 -90L12 -106M18 -90L26 -104M52 -78L50 -98M52 -78L62 -45M0 0L30 -8",
+            "knots": [[0, 0], [-52, -78], [-18, -90], [18, -90], [52, -78]],
+            "handles": [[-30, -8], [-62, -45], [-50, -98], [-26, -104], [-12, -106], [12, -106], [26, -104], [50, -98], [62, -45], [30, -8]],
+            "frame": [-70, -114, 140, 122],
+            "colours": ["#571c76", "#844dab", "#b798d8"]
+          }
         }
       ]
     }

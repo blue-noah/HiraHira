@@ -6,7 +6,8 @@ The home page and the page of every flower are also in Markdown, linked here.
 
 ## The game
 
-- [HiraHira](https://hirahira.keepcalm.fun/index.md): what it is, how to play, controls, scoring, tips, seasons, questions, statistics and privacy
+- [HiraHira](https://hirahira.keepcalm.fun/index.md): what it is, how to play, controls, scoring, tips, seasons, questions
+- [Statistics](https://hirahira.keepcalm.fun/statistics.md): what the game records, field by field, and what it never does
 - [Play](https://hirahira.keepcalm.fun/play): the game itself, for a browser with WebGPU
 - [HiraHira for the Amiga 1200](https://amiga.hirahira.keepcalm.fun/): two floppy disks, and a player in the browser
 - [HiraHira for the MSX2++](https://msx.hirahira.keepcalm.fun/): a cartridge image for the V9968, and a player in the browser

@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted on 27 December 2026. The user chose it among three mockups (issue #184), and asked for captures of every platform, a way to switch from one to another, legible names and vector animations.
+Superseded by ADR 0051 on 28 December 2026. Accepted on 27 December 2026. The user chose it among three mockups (issue #184), and asked for captures of every platform, a way to switch from one to another, legible names and vector animations.
 
 ## Context
 

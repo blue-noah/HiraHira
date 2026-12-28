@@ -13,6 +13,10 @@
   Cache-Control: no-cache
 /status
   Cache-Control: no-cache
+/statistics
+  Cache-Control: no-cache
+/statistics.html
+  Cache-Control: no-cache
 /status.html
   Cache-Control: no-cache
 /flowers/*

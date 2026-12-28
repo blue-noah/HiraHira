@@ -6,15 +6,9 @@
   <title>An empty pond: page not found · HiraHira</title>
   <meta name="description" content="This page is not here. Only a koi, circling an empty pond.">
   <meta name="robots" content="noindex, follow">
-  <meta name="theme-color" content="#f7bfcb">
-  <link rel="icon" href="/favicon.ico" sizes="32x32">
-  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
-  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
-  <link rel="manifest" href="/site.webmanifest">
-{% include "view-transition.html" %}
-  <link rel="preload" as="font" href="{{ <address path="fonts/shippori-antique-latin.woff2"/> }}" type="font/woff2" crossorigin>
+{% include "head.html" %}
   <style>
-{{ <styles names={["year/tokens", "year/site", "404"]}/> }}
+{{ <styles names={["atlas/tokens", "atlas/site", "404"]}/> }}
   </style>
 </head>
 <body>
@@ -23,7 +17,6 @@
 
 <main id="main" tabindex="-1">
   <section class="lost">
-    <div class="wrap">
       <svg class="empty-pond" viewBox="0 0 200 200" role="img" aria-label="A koi circling alone in an empty pond, by a lily pad.">
         <circle class="water" cx="100" cy="100" r="96"/>
         <circle class="ripple" cx="100" cy="100" r="60"/>
@@ -46,12 +39,11 @@
         <p class="kana" lang="ja">からっぽ</p>
         <h1>This path leads to an empty pond</h1>
         <p class="lead">The page you were looking for is not here, or it has drifted away like a petal. Only a koi remains, circling.</p>
-        <p class="ways">
+        <p class="do">
           <a class="button" href="/">Back to the garden</a>
           <a class="quiet" href="/play">Or play HiraHira</a>
         </p>
       </div>
-    </div>
   </section>
 </main>
 

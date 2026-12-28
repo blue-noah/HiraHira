@@ -47,7 +47,7 @@ downloads() {
 fingerprints() {
   local file name
   print '{'
-  for file in $root/web/site/fonts/*.woff2 $root/web/(site|amiga|msx)/img/*.(webp|jpg) $work/game/flowers/*.svg; do
+  for file in $root/web/site/fonts/*.woff2 $root/web/(site|amiga|msx)/img/*.(avif|jpg|svg|webp) $work/game/flowers/*.svg; do
     name=${file#$root/web/(site|amiga|msx)/}
     print "  \"${name/#$work\/game/img}\": \"$(fingerprint < $file)\","
   done
@@ -62,6 +62,8 @@ build() {
   downloads $@
   cargo run -q --locked --manifest-path $root/Cargo.toml -p hirahira_assets -- site $work/game
   \cp -f $work/game/game.json $site/data/game.json
+  python3 $root/scripts/site-plates.py $site/data/game.json $root > $work/plates.json
+  \cp -f $work/plates.json $site/data/plates.json
   fingerprints > $site/data/fingerprints.json
   zola --root $site build --output-dir $pages --force > $work/log || { cat $work/log >&2; return 1 }
   stats=$(fingerprint < $pages/stats/index.html)
@@ -69,17 +71,19 @@ build() {
   put . $work/site/index.html
   put play $work/site/play.html
   put status $work/site/status.html
+  put statistics $work/site/statistics.html
   put stats $work/site/stats.js
   \cp -f $pages/404.html $work/site/404.html
   mkdir -p $work/site/img $work/site/flowers
   # The flowers' pages, the Markdown of the pages and the files for search engines and agents, which
-  # Zola writes in one page, each after a line with its name (ADR 0047).
+  # Zola writes in one page, each after a line with its name (ADR 0051).
   local flower address=https://hirahira.keepcalm.fun
   for flower in $pages/flowers/*(/:t); do
     put flowers/$flower $work/site/flowers/$flower.html
     python3 $root/scripts/site-markdown.py $work/site/flowers/$flower.html $address/flowers/$flower > $work/site/flowers/$flower.md
   done
   python3 $root/scripts/site-markdown.py $work/site/index.html $address/ > $work/site/index.md
+  python3 $root/scripts/site-markdown.py $work/site/statistics.html $address/statistics > $work/site/statistics.md
   awk -v folder=$work/site '/^==> / { file = folder "/" $2; next } { print > file }' $pages/files/index.html
   \cp -Rf $work/game/flowers $work/site/img/flowers
   put amiga $work/amiga/index.html

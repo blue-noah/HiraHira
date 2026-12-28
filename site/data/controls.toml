@@ -10,7 +10,7 @@ mouse = "Point at it"
 hint = "choose"
 
 [[pond]]
-action = "Take the chosen petal: Play, Settings, Scores or Quit"
+action = "Take the chosen petal: Play, Today, Settings, Scores or Quit"
 actions = ["confirm"]
 mouse = "Click it"
 touch = "Tap it"

@@ -100,10 +100,10 @@ try {
     check('/ has one <h1> and no skipped heading level (A3)', shape.h1 === 1 && !shape.skipped, JSON.stringify(shape));
     check('/ has the landmarks (A4)', shape.landmarks && shape.mains === 1);
     check('/ does not scroll sideways at 1280 px (L1)', !(await overflows(page)));
-    check('/ shows the navigation links at 1280 px', await page.isVisible('#site-menu a[href="/#flowers"]'));
+    check('/ shows the six plates in the bar at 1280 px', (await page.locator('header .numerals a:visible').count()) === 6);
     const images = await page.evaluate(() => {
       const all = [...document.querySelectorAll('main img')];
-      const hero = document.querySelector('.hero img');
+      const hero = document.querySelector('.cover img');
       return {
         hero: hero?.getAttribute('fetchpriority') === 'high' && !hero.hasAttribute('loading'),
         lazy: all.filter((image) => image !== hero).every((image) => image.loading === 'lazy'),
@@ -115,10 +115,10 @@ try {
     await skipLink(page, '/');
 
     // K4: a blossom card opens with Enter and closes with Esc, giving the focus back.
-    const blossom = page.locator('button.blossom').first();
+    const blossom = page.locator('.cal button.row').first();
     await blossom.focus();
     await page.keyboard.press('Enter');
-    const card = page.locator('.blossom-card:popover-open');
+    const card = page.locator('.card:popover-open');
     check('/ opens a blossom card with Enter (K4)', (await card.count()) === 1);
     await page.keyboard.press('Escape');
     check('/ closes the blossom card with Esc (K4)', (await card.count()) === 0);
@@ -136,300 +136,273 @@ try {
   await part({ title: '/ at 390 px', options: phone }, async (context) => {
     const { page, errors } = await open(context, '/');
     check('/ does not scroll sideways at 390 px (L1)', !(await overflows(page)));
-    check('/ hides the links behind the menu button at 390 px (L2)', !(await page.isVisible('#site-menu a[href="/#flowers"]')));
+    check('/ hides the links behind the menu button at 390 px (L2)', !(await page.isVisible('#site-menu a[href="/#year"]')));
     const button = page.locator('.menu-button');
     check('/ shows the menu button at 390 px (L2)', await button.isVisible());
     const target = await button.boundingBox();
     check('/ menu button is at least 44 px tall (L3)', target && target.height >= 44, JSON.stringify(target));
     await button.focus();
     await page.keyboard.press('Enter');
-    check('/ opens the phone menu with Enter (K3)', await page.isVisible('#site-menu a[href="/#flowers"]'));
+    check('/ opens the phone menu with Enter (K3)', await page.isVisible('#site-menu a[href="/#year"]'));
     await page.keyboard.press('Escape');
-    check('/ closes the phone menu with Esc (K3)', !(await page.isVisible('#site-menu a[href="/#flowers"]')));
+    check('/ closes the phone menu with Esc (K3)', !(await page.isVisible('#site-menu a[href="/#year"]')));
     check('/ gives the focus back to the menu button (K3)', await button.evaluate((element) => element === document.activeElement));
     await button.click();
-    await page.click('#site-menu a[href="/#flowers"]');
-    check('/ closes the phone menu when a link is followed', !(await page.isVisible('#site-menu a[href="/#flowers"]')));
+    await page.click('#site-menu a[href="/#year"]');
+    check('/ closes the phone menu when a link is followed', !(await page.isVisible('#site-menu a[href="/#year"]')));
     check('/ at 390 px has no console or script errors (C3)', errors.length === 0, errors.join(' | '));
   });
 
-  // ADR 0047, the year. The first load, its weight and what moves while it arrives (P3, P6b).
+  // ADR 0051, the atlas. The first load without the pictures of the game, and what moves while it
+  // arrives (P3, P6b).
   for (const [name, options] of [['1440 px', { viewport: { width: 1440, height: 900 } }], ['800 px', { viewport: { width: 800, height: 1100 } }], ['390 px', phone]]) {
     await part({ title: `/ first load at ${name}`, options }, async (context) => {
       const page = await context.newPage();
       const session = await context.newCDPSession(page);
-      let bytes = 0;
+      let [bytes, cover] = [0, 0];
       const pictures = new Set();
       await session.send('Network.enable');
-      // The captures of the game are lazy: near the first screen of a phone the browser may take one early.
-      session.on('Network.responseReceived', ({ requestId, response }) => { if (response.url.includes('.webp')) pictures.add(requestId); });
-      session.on('Network.loadingFinished', ({ requestId, encodedDataLength }) => { if (!pictures.has(requestId)) bytes += encodedDataLength; });
+      session.on('Network.responseReceived', ({ requestId, response }) => { if (/\.(webp|avif)/.test(response.url)) pictures.add(requestId); });
+      session.on('Network.loadingFinished', ({ requestId, encodedDataLength }) => { if (pictures.has(requestId)) cover += encodedDataLength; else bytes += encodedDataLength; });
       await page.addInitScript(() => {
         window.shift = 0;
         new PerformanceObserver((list) => list.getEntries().forEach(({ value }) => { window.shift += value; })).observe({ type: 'layout-shift', buffered: true });
       });
       await page.goto(`${origin}/`, { waitUntil: 'networkidle' });
-      check(`/ first loads within 50 KB at ${name} (P6b)`, bytes > 0 && bytes <= 50 * 1024, `${(bytes / 1024).toFixed(1)} KB`);
+      check(`/ first loads within 100 KB at ${name}, without the pictures (P6b)`, bytes > 0 && bytes <= 100 * 1024, `${(bytes / 1024).toFixed(1)} KB`);
+      check(`/ first loads within 120 KB of pictures at ${name} (P6b)`, cover > 0 && cover <= 120 * 1024, `${(cover / 1024).toFixed(1)} KB`);
       const shift = await page.evaluate(() => window.shift);
       check(`/ does not move while it loads at ${name} (P3)`, shift < 0.01, String(shift));
     });
   }
 
-  // The scroll of the page carries the year by, and a flower reached with the keyboard is in view.
-  const inView = (element) => {
-    const { left, right } = element.getBoundingClientRect();
-    return left >= 0 && right <= innerWidth;
-  };
-  await part({ title: 'the year at 1280 px', options: { viewport: { width: 1280, height: 900 } } }, async (context) => {
-    const { page } = await open(context, '/');
-    const last = page.locator('button.blossom').last();
-    check('/ carries the year with the scroll (M3)', await page.evaluate(() => document.documentElement.classList.contains('glide')));
-    check('/ starts the year from its beginning (M3)', !(await last.evaluate(inView)) && await page.evaluate(() => Math.abs(document.querySelector('.track').getBoundingClientRect().left) < 1));
-    await last.focus();
-    await page.waitForTimeout(100);
-    check('/ brings a focused flower into view (M3)', await last.evaluate(inView));
-    for (const day of ['2026-06-15', '2027-01-01', '2027-02-28']) {
-      await page.clock.setFixedTime(new Date(`${day}T12:00:00`));
-      await page.goto(`${origin}/?${day}#today`);
-      await page.waitForTimeout(100);
-      const line = await page.locator('.now span').boundingBox();
-      check(`/#today shows the line of today on ${day} (M3)`, line.x >= 0 && line.x + line.width <= 1280 && line.y > 0 && line.y + line.height <= 900, JSON.stringify(line));
-    }
-  });
-  // Every flower reached with Tab, from both sides, is whole in the window and not under the menu.
-  for (const [width, height] of [[1280, 900], [1440, 780]]) {
-    for (const [key, from, way] of [['Tab', '.ways a >> nth=-1', 'forwards'], ['Shift+Tab', '#on-web', 'backwards']]) {
-      await part({ title: `Tab ${way} at ${width}×${height}`, options: { viewport: { width, height } } }, async (context) => {
-        const { page } = await open(context, '/');
-        await page.addStyleTag({ content: 'html { scroll-behavior: auto !important; }' });
-        await page.locator(from).focus();
-        const [met, away] = [new Set(), []];
-        for (let press = 0; press < 30 && met.size < 24; press += 1) {
-          await page.keyboard.press(key);
-          const at = await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => {
-            const element = document.activeElement;
-            const { left, right, top, bottom } = element.getBoundingClientRect();
-            const menu = document.querySelector('header.top').getBoundingClientRect().bottom;
-            done(element.matches('.blossom') ? { name: element.textContent.trim(), whole: left >= 0 && right <= innerWidth && top >= menu - 1 && bottom <= innerHeight + 1, box: [left, right, top, bottom].map(Math.round) } : null);
-          }))));
-          if (!at) continue;
-          met.add(at.name);
-          if (!at.whole) away.push(`${at.name} ${at.box}`);
-        }
-        check(`/ shows every flower whole with ${key} at ${width}×${height} (M3)`, met.size === 24 && away.length === 0, `${met.size} met, ${away.slice(0, 3).join(' | ')}`);
-      });
-    }
-  }
-  // Zoomed in, or in a lower window, the page's scroll lets the year go, and takes it back after.
-  await part({ title: 'the year after a resize', options: { viewport: { width: 1280, height: 900 } } }, async (context) => {
-    const { page, errors } = await open(context, '/');
-    await page.addStyleTag({ content: 'html { scroll-behavior: auto !important; }' });
-    const state = () => page.evaluate(() => {
-      const [run, view, track] = ['.run', '.view', '.track'].map((name) => document.querySelector(name));
-      return { glide: document.documentElement.classList.contains('glide'), at: -track.getBoundingClientRect().left / (track.offsetWidth - view.clientWidth), reach: run.offsetHeight >= track.offsetHeight && (getComputedStyle(view).overflowX === 'auto' || track.offsetHeight <= innerHeight) };
-    });
-    await page.evaluate(() => scrollTo(0, 0.5 * (document.querySelector('.run').offsetHeight - innerHeight)));
-    await page.waitForTimeout(100);
-    for (const [width, height, glide] of [[640, 450, false], [1280, 900, true], [1280, 480, false], [1280, 900, true]]) {
-      await page.setViewportSize({ width, height });
-      await page.waitForTimeout(150);
-      const now = await state();
-      check(`/ ${glide ? 'carries' : 'lets go of'} the year at ${width}×${height} after a resize (M3)`, now.glide === glide && now.reach && Math.abs(now.at - 0.5) < 0.03, JSON.stringify(now));
-    }
-    check('/ has no errors after a resize (C3)', errors.length === 0, errors.join(' | '));
-  });
-  // L5: the manual on paper goes past the year.
-  await part({ title: 'the printed manual', options: { viewport: { width: 1280, height: 900 } } }, async (context) => {
-    const { page } = await open(context, '/');
-    const pages = (await page.pdf({ preferCSSPageSize: true })).toString('latin1').match(/\/Type \/Page\b/g).length;
-    check('/ prints the whole manual (L5)', pages >= 4 && pages <= 10, `${pages} pages`);
-  });
-  for (const [name, options] of [['without JavaScript', { javaScriptEnabled: false }], ['with reduced motion', { reducedMotion: 'reduce' }]]) {
-    await part({ title: `the year ${name}`, options: { viewport: { width: 1280, height: 900 }, ...options } }, async (context) => {
-      const { page } = await open(context, '/');
-      const last = page.locator('button.blossom').last();
-      await last.scrollIntoViewIfNeeded();
-      const box = await last.boundingBox();
-      check(`/ ${name} scrolls the year sideways (M3)`, box.x >= 0 && box.x + box.width <= 1280, JSON.stringify(box));
-      check(`/ ${name} does not scroll the page sideways (L1)`, !(await page.locator('html').evaluate((html) => html.scrollWidth > html.clientWidth).catch(() => false)));
-    });
-  }
-
-  // Nothing stands on a text, at any size: the flower and the title have a place each, and in the
-  // year neither a flower, nor another text, nor the line of today, nor the menu meets a name.
-  const collisions = () => {
-    const view = document.querySelector('.view');
-    const box = (element) => element.getBoundingClientRect();
-    const left = box(document.querySelector('.track')).left;
-    const top = box(view).top;
-    // The words themselves, line by line: a paragraph's box is wider than its words, and a line's
-    // box is taller than its letters, which go from the top of the ascenders to the descenders
-    // (in Shippori Antique 0.36 em under the top of the box, and 0.07 over its bottom).
-    const lettersOf = (element) => {
+  // L1, L6: at every size nothing is cut by the window and no text stands on another. The words are
+  // measured line by line, without the space over and under the letters.
+  const untidy = () => {
+    const [width, found] = [document.documentElement.clientWidth, []];
+    const scroll = document.documentElement.scrollWidth - width;
+    if (scroll > 0) found.push(`the page is ${scroll} px too wide`);
+    for (const part of document.querySelectorAll('header.top, .cover, main > section, main > nav, footer')) {
       const lines = [];
-      const texts = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+      const texts = document.createTreeWalker(part, NodeFilter.SHOW_TEXT);
       while (texts.nextNode()) {
         const text = texts.currentNode;
-        if (element.matches('h1') && text.parentElement.matches('strong')) continue;
-        const style = getComputedStyle(text.parentElement);
-        const em = style.fontFamily.includes('Shippori') ? parseFloat(style.fontSize) : 0;
+        const element = text.parentElement;
+        if (!text.data.trim() || !element.checkVisibility({ visibilityProperty: true }) || element.closest('[popover], legend, math, script, svg')) continue;
         const range = document.createRange();
         range.selectNodeContents(text);
-        for (const { left, right, top, bottom, width } of range.getClientRects()) {
-          // "HiraHira" has no descender: its letters end on the line.
-          if (width > 0) lines.push({ left, right, top: top + 0.36 * em, bottom: bottom - (element.matches('strong') ? 0.27 : 0.07) * em });
+        const letters = parseFloat(getComputedStyle(element).fontSize) * 0.33;
+        for (const { left, right, top, bottom, width: long } of range.getClientRects()) {
+          if (long > 1) lines.push({ text, left, right, top: (top + bottom) / 2 - letters, bottom: (top + bottom) / 2 + letters });
         }
       }
-      return lines;
-    };
-    const words = [...document.querySelectorAll('.hero :is(h1 strong, h1, .lead, .button, .ways span, .meta), .part :is(h2, .head p, .name), .months li, .now span')].map((element) => {
-      return [element, element.matches('.button, .now span, .name') ? [box(element)] : lettersOf(element)];
-    });
-    const things = [...document.querySelectorAll('.hero .flower > img, .blossom > :is(img, svg), .now i, .wind')].map((element) => [element, [box(element)]]);
-    const name = (element) => `${element.tagName}.${element.getAttribute('class') ?? ''} "${element.textContent.trim().slice(0, 18)}"`;
-    const found = [];
-    const meet = (one, two) => Math.min(one.right, two.right) - Math.max(one.left, two.left) > 1 && Math.min(one.bottom, two.bottom) - Math.max(one.top, two.top) > 1;
-    words.forEach(([element, lines], index) => {
-      for (const [other, boxes] of [...words.slice(index + 1), ...things]) {
-        if (other.matches('.now i') && element.closest('.now')) continue;
-        if (lines.some((line) => boxes.some((one) => meet(line, one)))) found.push(`${name(element)} meets ${name(other)}`);
-      }
-      const part = element.closest('.part');
-      if (part && lines.some((line) => line.right > box(part).right + 1 || line.left < box(part).left - 1)) found.push(`${name(element)} leaves its season`);
-      if (lines.some((line) => line.top - top < box(document.querySelector('header.top')).height)) found.push(`${name(element)} is under the menu`);
-      if (lines.some((line) => line.bottom - top > view.clientHeight + 1 || line.left < left)) found.push(`${name(element)} is cut`);
-    });
-    const menu = box(document.querySelector('header.top'));
-    if (menu.left > 0 || menu.right < document.documentElement.clientWidth) found.push('the menu does not go from side to side');
-    const flower = box(document.querySelector('.hero .flower'));
-    if (Math.min(flower.width, flower.height) < 100) found.push(`the flower has ${flower.width}×${flower.height}`);
+      lines.forEach((one, index) => {
+        const words = one.text.data.trim().slice(0, 20);
+        if (one.left < -1 || one.right > width + 1) found.push(`"${words}" is cut`);
+        for (const two of lines.slice(index + 1)) {
+          if (one.text !== two.text && Math.min(one.right, two.right) - Math.max(one.left, two.left) > 1 && Math.min(one.bottom, two.bottom) - Math.max(one.top, two.top) > 1) found.push(`"${words}" meets "${two.text.data.trim().slice(0, 20)}"`);
+        }
+      });
+    }
     return found;
   };
-  const SIZES = [[320, 480], [360, 640], [390, 844], [430, 560], [720, 560], [768, 1024], [844, 390], [1024, 768], [1280, 560], [1280, 900], [1440, 900], [1440, 1300], [1920, 700], [1920, 1080], [2560, 1300]];
-  for (const group of [0, 1, 2]) await Promise.all(SIZES.filter((_, index) => index % 3 === group).map(([width, height]) => part({ title: `overlaps at ${width}×${height}`, options: { viewport: { width, height } } }, async (context) => {
-    // Today moves through the year: its line is tried in every season, and at the end of the year.
+  const SIZES = [[320, 568], [360, 640], [390, 844], [768, 1024], [844, 390], [1024, 768], [1280, 560], [1440, 900], [1920, 1080], [2560, 1440], [5120, 2880]];
+  for (const group of [0, 1, 2]) await Promise.all(SIZES.filter((_, index) => index % 3 === group).map(([width, height]) => part({ title: `the texts at ${width}×${height}`, options: { viewport: { width, height } } }, async (context) => {
     const page = await context.newPage();
-    for (const day of ['2026-03-01', '2026-07-20', '2026-10-31', '2026-12-27', '2027-02-28']) {
-      await page.clock.setFixedTime(new Date(`${day}T12:00:00`));
-      await page.goto(`${origin}/`, { waitUntil: 'domcontentloaded' });
+    for (const path of ['/', '/flowers/shumeigiku', '/statistics', '/status', '/nowhere']) {
+      await page.goto(`${origin}${path}`, { waitUntil: 'domcontentloaded' });
       await page.evaluate(() => document.fonts.ready);
-      const found = await page.evaluate(collisions);
-      check(`/ at ${width}×${height} on ${day} has nothing over its texts (L6)`, found.length === 0, found.slice(0, 4).join(' | '));
+      const found = await page.evaluate(untidy);
+      check(`${path} at ${width}×${height} has no text cut or over another (L1, L6)`, found.length === 0, found.slice(0, 4).join(' | '));
     }
   })));
-
-  // The same with letters twice as big, chosen in the browser's settings.
+  // The same with letters twice as big, chosen in the browser's settings, and with a wider font, as
+  // where the site's own do not arrive.
   const large = await chromium.launch({ args: ['--blink-settings=defaultFontSize=32'] });
   try {
-    await Promise.all([[390, 844], [1024, 768], [1280, 800], [1440, 1200], [1920, 1080]].map(async ([width, height]) => {
+    await Promise.all([[320, 568], [390, 844], [768, 1024], [1024, 768], [1440, 900]].map(async ([width, height]) => {
       const page = await large.newPage({ viewport: { width, height } });
-      await page.goto(`${origin}/`);
-      await page.evaluate(() => document.fonts.ready);
-      const found = await page.evaluate(collisions);
-      check(`/ at ${width}×${height} with 32 px letters has nothing over its texts (L6)`, found.length === 0, found.slice(0, 4).join(' | '));
+      for (const path of ['/', '/flowers/shumeigiku']) {
+        await page.goto(`${origin}${path}`);
+        await page.evaluate(() => document.fonts.ready);
+        const found = await page.evaluate(untidy);
+        check(`${path} at ${width}×${height} with 32 px letters has no text cut or over another (L6)`, found.length === 0, found.slice(0, 4).join(' | '));
+      }
+      await page.close();
     }));
   } finally {
     await large.close();
   }
+  await part({ title: 'the texts in a wider font', options: phone }, async (context) => {
+    await context.route('**/*.woff2*', (route) => route.abort());
+    const page = await context.newPage();
+    for (const [width, height] of [[320, 568], [390, 844], [1024, 768]]) {
+      await page.setViewportSize({ width, height });
+      await page.goto(`${origin}/`);
+      await page.addStyleTag({ content: '* { font-family: Verdana, "DejaVu Sans", sans-serif !important; }' });
+      const found = await page.evaluate(untidy);
+      check(`/ at ${width}×${height} in Verdana has no text cut or over another (L6)`, found.length === 0, found.slice(0, 4).join(' | '));
+    }
+  });
 
-  // The pages of the flowers: the Japanese name, the words and the menu have a place each.
+  // The pages of the flowers.
   const flowerPages = await (async () => {
     const page = await browser.newPage();
     await page.goto(`${origin}/`);
-    const all = await page.locator('#flowers .index a').evaluateAll((links) => links.map((link) => link.getAttribute('href')));
+    const all = await page.locator('.card a').evaluateAll((links) => links.map((link) => link.getAttribute('href')));
     await page.close();
     return all;
   })();
-  check('/ links to the 24 flower pages', flowerPages.length === 24, String(flowerPages.length));
-  await Promise.all([[1280, 720], [1366, 768], [768, 1024], [390, 844]].map(([width, height]) => part({ title: `the flower pages at ${width}×${height}`, options: { viewport: { width, height } } }, async (context) => {
+  check('/ links to the 24 flower pages', new Set(flowerPages).size === 24, String(flowerPages.length));
+  await Promise.all([[1280, 720], [768, 1024], [390, 844], [320, 568]].map(([width, height]) => part({ title: `the flower pages at ${width}×${height}`, options: { viewport: { width, height } } }, async (context) => {
     const page = await context.newPage();
     const found = [];
     for (const path of flowerPages) {
       await page.goto(`${origin}${path}`, { waitUntil: 'domcontentloaded' });
       await page.evaluate(() => document.fonts.ready);
-      found.push(...await page.evaluate((path) => {
-        const boxes = [...document.querySelectorAll('header.top, .plate > .kanji, .plate h1, .plate .words > :not(h1)')].map((element) => {
-          const range = document.createRange();
-          range.selectNodeContents(element);
-          const { left, right, top, bottom } = (element.matches('header') ? element : range).getBoundingClientRect();
-          // The top of the title's box is empty: its letters begin 0.36 em lower.
-          const em = element.matches('h1') ? parseFloat(getComputedStyle(element).fontSize) : 0;
-          return [element.className || element.tagName, left, right, top + 0.36 * em, bottom - 0.07 * em];
-        });
-        const edge = innerWidth > 760 ? document.querySelector('.plate > img').getBoundingClientRect().left : innerWidth;
-        const met = boxes.filter(([, , right], index) => index > 0 && right > edge + 1).map(([name]) => `${path}: ${name} goes under the flower`);
-        boxes.forEach((one, index) => boxes.slice(index + 1).forEach((two) => {
-          if (Math.min(one[2], two[2]) - Math.max(one[1], two[1]) > 1 && Math.min(one[4], two[4]) - Math.max(one[3], two[3]) > 1) met.push(`${path}: ${one[0]} meets ${two[0]}`);
-        }));
-        return met;
-      }, path));
+      found.push(...(await page.evaluate(untidy)).map((one) => `${path}: ${one}`));
+      const drawn = await page.locator('.outline').evaluate((svg) => {
+        const [out, line] = [svg.getBoundingClientRect(), svg.querySelector('.line').getBoundingClientRect()];
+        return line.width > 0 && line.left >= out.left - 1 && line.right <= out.right + 1 && line.top >= out.top - 1 && line.bottom <= out.bottom + 1;
+      });
+      if (!drawn) found.push(`${path}: the outline is cut`);
     }
-    check(`the flower pages at ${width}×${height} have nothing over their texts (L6)`, found.length === 0, `${found.length}: ${found.slice(0, 4).join(' | ')}`);
+    check(`the flower pages at ${width}×${height} have no text cut or over another (L1, L6)`, found.length === 0, `${found.length}: ${found.slice(0, 4).join(' | ')}`);
   })));
 
-  // The names against what is really drawn behind them: the page is photographed without its words,
-  // in several places of the year, and the worst pixel behind each name still has AA contrast.
-  await part({ title: 'names over the drawing', options: { viewport: { width: 1280, height: 800 } } }, async (context) => {
-    const page = await context.newPage();
-    await page.goto(`${origin}/`);
-    await page.addStyleTag({ content: 'html { scroll-behavior: auto !important; } .bare :is(.name, .months li, .part h2, .head p, .now span, .hero :is(h1, p, a, span)) { color: transparent !important; }' });
-    for (const place of [0, 0.12, 0.3, 0.47, 0.63, 0.8, 1]) {
-      await page.evaluate((place) => {
-        document.documentElement.classList.remove('bare');
-        scrollTo(0, place * (document.querySelector('.run').offsetHeight - innerHeight));
-      }, place);
-      await page.waitForTimeout(250);
-      const names = await page.evaluate(() => {
-        const names = [...document.querySelectorAll('.name, .months li, .part h2, .head p, .now span, .hero :is(h1 strong, .lead, .meta)')].flatMap((element) => {
-          const range = document.createRange();
-          range.selectNodeContents(element);
-          const { left, top, width, height } = range.getBoundingClientRect();
-          const menu = document.querySelector('header.top').getBoundingClientRect();
-          return left < 0 || left + width > innerWidth || (top < menu.bottom && left + width > menu.left) ? [] : [{ text: element.textContent.trim().slice(0, 20), colour: getComputedStyle(element).color, large: parseFloat(getComputedStyle(element).fontSize) >= 24, box: [left, top, width, height] }];
-        });
-        document.documentElement.classList.add('bare');
-        return names;
-      });
-      const picture = (await page.screenshot()).toString('base64');
-      const worst = await page.evaluate(async ({ names, picture }) => {
-        const image = new Image();
-        image.src = `data:image/png;base64,${picture}`;
-        await image.decode();
-        const pen = new OffscreenCanvas(image.width, image.height).getContext('2d', { willReadFrequently: true });
-        const light = (r, g, b) => [r, g, b].map((part) => (part / 255 <= 0.04045 ? part / 255 / 12.92 : ((part / 255 + 0.055) / 1.055) ** 2.4)).reduce((sum, part, index) => sum + part * [0.2126, 0.7152, 0.0722][index], 0);
-        return names.flatMap(({ text, colour, large, box }) => {
-          pen.fillStyle = colour;
-          pen.fillRect(0, 0, 1, 1);
-          const ink = light(...pen.getImageData(0, 0, 1, 1).data);
-          pen.drawImage(image, 0, 0);
-          const { data } = pen.getImageData(...box.map(Math.round));
-          let least = 21;
-          for (let at = 0; at < data.length; at += 4) {
-            const ground = light(data[at], data[at + 1], data[at + 2]);
-            least = Math.min(least, (Math.max(ink, ground) + 0.05) / (Math.min(ink, ground) + 0.05));
-          }
-          return least < (large ? 3 : 4.5) ? [`${text} ${least.toFixed(2)}`] : [];
-        });
-      }, { names, picture });
-      check(`/ at ${place} of the year shows ${names.length} texts, all legible (A2)`, names.length > 3 && worst.length === 0, worst.join(' | '));
-    }
-  });
-
-  // The anchors of the menu leave the heading in sight, under the menu.
+  // The anchors of the contents leave the heading in sight, right under the bar.
   for (const [name, options] of [['1280 px', { viewport: { width: 1280, height: 900 } }], ['390 px', phone]]) {
     await part({ title: `the anchors at ${name}`, options }, async (context) => {
       const { page } = await open(context, '/');
       await page.addStyleTag({ content: 'html { scroll-behavior: auto !important; }' });
-      for (const anchor of ['versions', 'how-to-play', 'pond', 'seasons', 'flowers', 'faq', 'statistics']) {
-        const [menu, section, heading] = await page.evaluate((anchor) => {
+      const anchors = await page.locator('#site-menu a[href^="/#"]').evaluateAll((links) => links.map((link) => link.getAttribute('href').slice(2)));
+      check('/ has every place of its contents', anchors.length === 13, anchors.join(' '));
+      for (const anchor of [...anchors, 'flowers', 'statistics']) {
+        const [menu, section, first] = await page.evaluate((anchor) => {
           location.hash = anchor;
-          const top = (selector) => document.querySelector(selector).getBoundingClientRect();
-          return [top('header.top').bottom, top(`#${anchor}`).top, top(`#${anchor} h2`).top];
+          const target = document.getElementById(anchor);
+          const top = (element) => element.getBoundingClientRect();
+          return [top(document.querySelector('header.top')).bottom, top(target).top, top(target.querySelector('h2, .today, dt')).top];
         }, anchor);
-        check(`/#${anchor} opens right under the menu at ${name} (L7)`, Math.abs(section - menu) < 2 && heading > menu, `${menu} ${section} ${heading}`);
+        check(`/#${anchor} opens right under the bar at ${name} (L7)`, Math.abs(section - menu) < 2 && first >= menu, `${menu} ${section} ${first}`);
       }
+      // The bar is solid, and nothing of the page comes over it wherever the page is.
+      const covered = await page.evaluate(async () => {
+        const bar = document.querySelector('header.top');
+        const found = /\/|rgba|transparent/.test(getComputedStyle(bar).backgroundColor) ? ['the bar is not solid'] : [];
+        for (let at = 0; at < document.body.scrollHeight; at += 400) {
+          scrollTo(0, at);
+          const { bottom, width } = bar.getBoundingClientRect();
+          for (let x = 4; x < width; x += width / 12) if (!bar.contains(document.elementFromPoint(x, bottom - 6))) found.push(`${at} at ${x}`);
+        }
+        return found;
+      });
+      check(`/ keeps the bar over the page at ${name} (L7)`, covered.length === 0, covered.slice(0, 4).join(' | '));
     });
   }
+
+  // Plate I: the cherry comes apart with the keyboard; without a script the slider is not there.
+  await part({ title: 'the cherry', options: { viewport: { width: 1280, height: 900 } } }, async (context) => {
+    const { page } = await open(context, '/');
+    const top = () => page.locator('.cherry .petal').first().evaluate((petal) => petal.getBoundingClientRect().top - petal.closest('svg').getBoundingClientRect().top);
+    const before = await top();
+    await page.locator('#open').focus();
+    await page.keyboard.press('End');
+    check('/ takes the cherry apart with the keyboard (K4)', (await top()) < before - 20, `${before} ${await top()}`);
+    check('/ says how far it is (A5)', (await page.locator('#open').getAttribute('aria-valuetext')) === '100 per cent apart');
+  });
+
+  // Plate II: today on the calendar, also over the new year.
+  await part({ title: 'today', options: { viewport: { width: 1280, height: 900 } } }, async (context) => {
+    const page = await context.newPage();
+    for (const [day, open, closed] of [['2026-04-10', 'sakura', 'kiku'], ['2026-07-20', 'himawari', 'sakura'], ['2026-12-31', 'suisen', 'ume'], ['2027-01-01', 'suisen', 'kiku']]) {
+      await page.clock.setFixedTime(new Date(`${day}T12:00:00`));
+      await page.goto(`${origin}/`);
+      const said = await page.textContent('.today');
+      check(`/ says what is in season on ${day} (M3)`, said.includes(open) && !said.includes(closed), said);
+      const [share, line] = await page.locator('.bar').first().evaluate((bar) => [getComputedStyle(bar.closest('.cal')).getPropertyValue('--day') / 12, parseFloat(getComputedStyle(bar, '::after').left) / bar.clientWidth]);
+      const real = (new Date(`${day}T12:00:00Z`) - new Date(`${day.slice(0, 4)}-01-01T00:00:00Z`)) / 365 / 864e5;
+      check(`/ draws the line of ${day} in its place (M3)`, Math.abs(share - line) < 0.01 && Math.abs(real - line) < 0.012, `${share} ${line} ${real}`);
+    }
+  });
+
+  // The cover is the garden of the season, as in the game, and only that picture is asked for (P6b).
+  await part({ title: 'the cover', options: { viewport: { width: 1280, height: 900 } } }, async (context) => {
+    const page = await context.newPage();
+    const asked = [];
+    page.on('request', (request) => { if (/garden-/.test(request.url())) asked.push(request.url().match(/garden-(\w+)/)[1]); });
+    for (const [day, season] of [['2026-03-01', 'spring'], ['2026-08-31', 'summer'], ['2026-09-01', 'autumn'], ['2026-12-01', 'winter'], ['2027-02-28', 'winter']]) {
+      asked.length = 0;
+      await page.clock.setFixedTime(new Date(`${day}T12:00:00`));
+      await page.goto(`${origin}/`, { waitUntil: 'networkidle' });
+      check(`/ on ${day} opens on the garden in ${season}, and asks for no other`, asked.join(' ') === season && (await page.locator('.cover img').first().getAttribute('alt')).includes(season), asked.join(' '));
+    }
+  });
+  // The bars tell months: they have their length wherever the page is, never less.
+  await part({ title: 'the bars', options: { viewport: { width: 1280, height: 900 } } }, async (context) => {
+    const { page } = await open(context, '/');
+    const short = await page.evaluate(async () => {
+      const found = new Set();
+      const calendar = document.querySelector('.cal');
+      for (let at = calendar.offsetTop - innerHeight; at < calendar.offsetTop + calendar.offsetHeight; at += 150) {
+        scrollTo({ top: at, behavior: 'instant' });
+        await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+        for (const bar of document.querySelectorAll('.bar i')) {
+          const months = bar.style.getPropertyValue('--b') - bar.style.getPropertyValue('--a');
+          if (Math.abs(bar.getBoundingClientRect().width / bar.parentElement.clientWidth - months / 12) > 0.005) found.add(bar.closest('li').querySelector('b').textContent);
+        }
+      }
+      return [...found];
+    });
+    check('/ draws every bar whole at every point of the scroll (M3)', short.length === 0, short.join(' '));
+  });
+  // Every card fits a phone with its button to close it, or keeps the button in sight.
+  await part({ title: 'the cards on a phone', options: phone }, async (context) => {
+    const { page } = await open(context, '/');
+    const hidden = await page.evaluate(async () => {
+      const found = [];
+      for (const card of document.querySelectorAll('.card')) {
+        card.showPopover();
+        await new Promise((done) => setTimeout(done, 20));
+        const [button, box] = [card.querySelector('.close').getBoundingClientRect(), card.getBoundingClientRect()];
+        if (button.bottom > Math.min(box.bottom, innerHeight) + 1 || card.scrollHeight > card.clientHeight + 1) found.push(`${card.id} ${card.scrollHeight - card.clientHeight}`);
+        card.hidePopover();
+      }
+      return found;
+    });
+    check('/ shows every card whole on a phone, with its button (K4)', hidden.length === 0, hidden.join(', '));
+  });
+
+  // What the scroll brings in is all there once it is in the middle of the window (M3).
+  await part({ title: 'the plates as they arrive', options: { viewport: { width: 1280, height: 900 } } }, async (context) => {
+    const { page, errors } = await open(context, '/');
+    await page.addStyleTag({ content: 'html { scroll-behavior: auto !important; }' });
+    const faded = await page.evaluate(async () => {
+      const found = [];
+      for (const one of document.querySelectorAll('.coats li, .plate > .text')) {
+        one.scrollIntoView({ block: one.offsetHeight > innerHeight ? 'start' : 'center' });
+        await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+        const { opacity, scale } = getComputedStyle(one);
+        if (Number(opacity) < 0.99 || !(scale === 'none' || parseFloat(scale) > 0.99)) found.push(`${one.className || one.tagName} ${one.textContent.trim().slice(0, 20)} ${opacity} ${scale}`);
+      }
+      return found;
+    });
+    check('/ shows every plate whole in the middle of the window (M3)', faded.length === 0, faded.slice(0, 4).join(' | '));
+    check('/ has no errors after the scroll (C3)', errors.length === 0, errors.join(' | '));
+  });
+  await part({ title: 'the atlas without JavaScript', options: { viewport: { width: 1280, height: 900 }, javaScriptEnabled: false } }, async (context) => {
+    const { page } = await open(context, '/');
+    check('/ without JavaScript has no slider that does nothing', !(await page.isVisible('#open')));
+    check('/ without JavaScript says nothing of today', !(await page.isVisible('.today')));
+    await page.locator('.cal button.row').nth(5).click();
+    check('/ without JavaScript opens a card (K4)', await page.isVisible('#blossom-fuji'));
+  });
+  // L5: on paper.
+  await part({ title: 'the printed atlas', options: { viewport: { width: 1280, height: 900 } } }, async (context) => {
+    const { page } = await open(context, '/');
+    const pages = (await page.pdf({ preferCSSPageSize: true })).toString('latin1').match(/\/Type \/Page\b/g).length;
+    check('/ prints whole, on a reasonable number of pages (L5)', pages >= 6 && pages <= 24, `${pages} pages`);
+  });
 
   // The switch of the machines, by keyboard and without JavaScript.
   for (const javaScriptEnabled of [true, false]) {
@@ -442,44 +415,6 @@ try {
         check(`/ leads to the ${machine} version`, await page.locator(`.switch .${machine} a.button[href="${way}"]`).isVisible());
         await page.keyboard.press('ArrowRight');
       }
-    });
-  }
-  // M3: at the first scroll the flowers still to come become drawings, and open.
-  await part({ title: 'the flowers open', options: { viewport: { width: 1280, height: 900 } } }, async (context) => {
-    const { page, errors } = await open(context, '/');
-    const drawings = () => page.locator('.blossom > svg').count();
-    check('/ has only images before the first scroll (P6b)', (await drawings()) === 0);
-    await page.mouse.wheel(0, 200);
-    await page.waitForFunction(() => document.querySelectorAll('.blossom > svg').length > 20);
-    const shut = () => page.locator('.blossom > svg').last().evaluate((svg) => Number(getComputedStyle(svg.querySelector('g[style]')).scale));
-    check('/ keeps the last flower shut at the start of the year (M3)', (await shut()) < 0.2, String(await shut()));
-    await page.locator('button.blossom').last().focus();
-    await page.waitForTimeout(150);
-    await page.evaluate(() => { document.documentElement.style.scrollBehavior = 'auto'; scrollTo(0, document.querySelector('.run').offsetHeight - innerHeight); });
-    await page.waitForTimeout(150);
-    check('/ opens the last flower by the end of the year (M3)', (await page.locator('.blossom > svg').last().evaluate((svg) => getComputedStyle(svg.querySelector('g[style]')).scale)).match(/^(1|none)$/) !== null);
-    check('/ has no errors with the flowers open (C3)', errors.length === 0, errors.join(' | '));
-  });
-  // The last flower of the year is the one furthest along it, not the last of the list.
-  for (const [name, options] of [['1280 px', { viewport: { width: 1280, height: 900 } }], ['1920 px', { viewport: { width: 1920, height: 950 } }], ['390 px', phone]]) {
-    await part({ title: `the end of the year at ${name}`, options }, async (context) => {
-      const { page } = await open(context, '/');
-      await page.addStyleTag({ content: 'html { scroll-behavior: auto !important; }' });
-      const go = (share) => page.evaluate((share) => {
-        const [run, view] = ['.run', '.view'].map((name) => document.querySelector(name));
-        if (document.documentElement.classList.contains('glide')) scrollTo(0, share * (run.offsetHeight - innerHeight));
-        else view.scrollLeft = share * (view.scrollWidth - view.clientWidth);
-      }, share);
-      await go(0.02);
-      await page.waitForFunction(() => document.querySelectorAll('.blossom > svg').length > 20);
-      await go(1);
-      await page.waitForTimeout(200);
-      const shut = await page.evaluate(() => {
-        const last = [...document.querySelectorAll('.blossom')].sort((one, two) => two.getBoundingClientRect().left - one.getBoundingClientRect().left)[0];
-        const petals = [...last.querySelectorAll('g[style]')].map((petal) => getComputedStyle(petal).scale);
-        return `${last.textContent.trim()}: ${petals.length} petals, ${petals.filter((scale) => !/^(1|none)$/.test(scale)).length} shut`;
-      });
-      check(`/ opens the last flower of the year by its end at ${name} (M3)`, /: [1-9]\d* petals, 0 shut$/.test(shut), shut);
     });
   }
 
@@ -509,25 +444,25 @@ try {
     }
     return found;
   };
-  await part({ title: 'contrast and the flowers', options: phone }, async (context) => {
-    for (const path of ['/', '/flowers/sakura', '/flowers/hasu', '/flowers/kiku', '/flowers/ryu-no-tama']) {
+  for (const colorScheme of ['light', 'dark']) await part({ title: `contrast and the flowers, ${colorScheme}`, options: { ...phone, colorScheme } }, async (context) => {
+    for (const path of ['/', '/statistics', '/status', '/flowers/sakura', '/flowers/hasu', '/flowers/kiku', '/flowers/ryu-no-tama']) {
       const { page, errors, response } = await open(context, path);
       check(`${path} answers 200`, response.status() === 200, String(response.status()));
       const found = await page.evaluate(faint);
-      check(`${path} has AA contrast (A2)`, found.length === 0, found.slice(0, 5).join(' | '));
+      check(`${path} has AA contrast, ${colorScheme} (A2)`, found.length === 0, found.slice(0, 5).join(' | '));
       check(`${path} does not scroll sideways at 390 px (L1)`, !(await overflows(page)));
       // The font has every character of the headings: scripts/site-fonts.sh cuts it to them.
       const session = await context.newCDPSession(page);
       await session.send('DOM.enable');
       await session.send('CSS.enable');
       const { root } = await session.send('DOM.getDocument');
-      const { nodeIds } = await session.send('DOM.querySelectorAll', { nodeId: root.nodeId, selector: 'h1, h2, h3, .kanji, button.blossom .name' });
+      const { nodeIds } = await session.send('DOM.querySelectorAll', { nodeId: root.nodeId, selector: 'h1, h2, h3, h4, [lang="ja"], .row b, .lat i, .lead' });
       const strangers = new Set();
       for (const nodeId of nodeIds) {
         const { fonts } = await session.send('CSS.getPlatformFontsForNode', { nodeId });
         for (const font of fonts) if (!font.isCustomFont) strangers.add(font.familyName);
       }
-      check(`${path} writes its headings in the site's font (P7)`, strangers.size === 0, [...strangers].join(', '));
+      check(`${path} writes its headings and names in the site's fonts (P7)`, strangers.size === 0, [...strangers].join(', '));
       const shape = await structure(page);
       check(`${path} has one <h1>, no skipped heading level and the landmarks (A3, A4)`, shape.h1 === 1 && !shape.skipped && shape.landmarks, JSON.stringify(shape));
       check(`${path} has no console or script errors (C3)`, errors.length === 0, errors.join(' | '));

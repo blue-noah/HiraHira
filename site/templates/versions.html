@@ -1,8 +1,10 @@
   {# The game on every machine: radio buttons, so that the choice works without a script and with the arrows. -#}
-  <section id="versions" class="night">
-    <div class="wrap">
+  <section id="versions" class="guide">
+    <div class="head">
       <h2>One garden, four machines</h2>
       <p class="lead">The same rules everywhere, from the same Rust code: the small garden that grows, the rare blossoms, and today's garden, whose hundred pairs are the same on every machine. Choose yours.</p>
+    </div>
+    <div class="body">
       <div class="switch">
         <input type="radio" name="version" id="on-web" checked>
         <input type="radio" name="version" id="on-mac">
@@ -13,7 +15,7 @@
           <label for="on-web">Browser</label><label for="on-mac">Mac</label><label for="on-amiga">Amiga</label><label for="on-msx">MSX</label>
         </fieldset>
         <article class="web">
-          <figure><img src="{{ <address path="img/spring.webp"/> }}" srcset="{{ <address path="img/spring-480.webp"/> }} 480w, {{ <address path="img/spring.webp"/> }} 960w, {{ <address path="img/spring-1600.webp"/> }} 1600w" sizes="(max-width: 860px) 94vw, 60vw" width="960" height="640" loading="lazy" alt="HiraHira in the browser, in spring: blossoms stacked in the field, a rare blossom with petals of many colours among them, the small garden growing at its foot, and a painted garden with cherry trees behind."></figure>
+          <figure><img src="{{ <address path="img/spring.webp"/> }}" srcset="{{ <address path="img/spring-480.webp"/> }} 480w, {{ <address path="img/spring.webp"/> }} 960w, {{ <address path="img/spring-1600.webp"/> }} 1600w" sizes="(width < 64rem) 90vw, 36vw" width="960" height="640" loading="lazy" alt="HiraHira in the browser, in spring: blossoms stacked in the field, a rare blossom with petals of many colours among them, the small garden growing at its foot, and a painted garden with cherry trees behind."></figure>
           <div>
             <h3>In the browser</h3>
             <p>On a computer, a tablet or a phone, with keyboard, mouse or touch. Nothing to install and no account: it needs a browser with WebGPU, such as a recent Chrome, Edge or Safari 26.</p>
@@ -22,7 +24,7 @@
           </div>
         </article>
         <article class="mac">
-          <figure><img src="{{ <address path="img/mac.webp"/> }}" srcset="{{ <address path="img/mac-480.webp"/> }} 480w, {{ <address path="img/mac.webp"/> }} 960w, {{ <address path="img/mac-1600.webp"/> }} 1600w" sizes="(max-width: 860px) 94vw, 60vw" width="960" height="600" loading="lazy" alt="HiraHira on the Mac, in autumn: chrysanthemums, gentians and cosmos stacked in the field, in front of a painted garden with red maples and a stream."></figure>
+          <figure><img src="{{ <address path="img/mac.webp"/> }}" srcset="{{ <address path="img/mac-480.webp"/> }} 480w, {{ <address path="img/mac.webp"/> }} 960w, {{ <address path="img/mac-1600.webp"/> }} 1600w" sizes="(width < 64rem) 90vw, 36vw" width="960" height="600" loading="lazy" alt="HiraHira on the Mac, in autumn: chrysanthemums, gentians and cosmos stacked in the field, in front of a painted garden with red maples and a stream."></figure>
           <div>
             <h3>On the Mac</h3>
             <p>The game is also a native Mac app, drawn by the graphics chip at the full size of the screen. The app is not here to download yet: until then the same garden opens in Safari 26 or in Chrome.</p>
