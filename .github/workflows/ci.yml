@@ -83,7 +83,7 @@ jobs:
           {
             echo "rust=$(has "$rust")"
             echo "core=$(has '^crates/hirahira_core/')"
-            echo "web=$(has "$rust|^web/|^amiga/rust-core/|^scripts/build-web\.sh$")"
+            echo "web=$(has "$rust|^web/|^amiga/rust-core/|^scripts/(build-web\.sh|offline\.py)$")"
             # The Amiga game reads its generated files from assets/build/amiga.
             echo "amiga=$(has '^amiga/|^assets/build/amiga/')"
             # The Amiga site carries the disks and the player, built from the game: any change to
@@ -259,8 +259,11 @@ jobs:
       - name: Every key does its work
         run: |
           npm ci --prefix web/smoke --no-audit --no-fund
-          npx --prefix web/smoke playwright install --with-deps chromium
+          npx --prefix web/smoke playwright install --with-deps chromium webkit
           node web/smoke/keys.mjs web/dist
+      # The first visit, the start with no network, the updates and the removal (ADR 0052).
+      - name: Without a network, and from one version to the next
+        run: node web/smoke/offline.mjs web/dist
       - name: Upload
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

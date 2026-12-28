@@ -1047,7 +1047,15 @@ impl Title {
     /// A touch or a click at the point (x, y) of the pond: on a petal it chooses it and confirms
     /// it, like Enter.
     pub fn tap(&mut self, x: f32, y: f32) -> Option<Choice> {
-        let choice = self.plan.choice_at(x, y).filter(|_| self.is_listening())?;
+        self.go(self.plan.choice_at(x, y)?)
+    }
+
+    /// The app was opened on a choice, as from a shortcut: the pond goes there by itself, as if its
+    /// petal had been tapped.
+    pub fn go(&mut self, choice: Choice) -> Option<Choice> {
+        if !self.is_listening() {
+            return None;
+        }
         self.choose(choice);
         Some(self.confirm())
     }

@@ -1,14 +1,33 @@
 {
+  "id": "/",
   "name": "HiraHira",
   "short_name": "HiraHira",
-  "description": "A relaxing falling-block puzzle game set in a Japanese garden.",
-  "start_url": "/",
+  "description": "A calm falling-blossom puzzle game set in a Japanese garden, through the four seasons.",
+  "lang": "en",
+  "categories": ["games"],
+  "start_url": "/play",
+  "scope": "/play",
   "display": "standalone",
-  "background_color": "#f1f6f7",
-  "theme_color": "#f1f6f7",
+  "background_color": "#1d2a22",
+  "theme_color": "#1d2a22",
   "icons": [
     { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png" },
     { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png" },
     { "src": "/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    {
+      "name": "Today's garden",
+      "short_name": "Today",
+      "description": "The same blossoms for everyone, new every day.",
+      "url": "/play?today",
+      "icons": [{ "src": "/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    }
+  ],
+  "screenshots": [
+    { "src": "/img/app-wide.webp?v=125a38ba6afe", "sizes": "1280x720", "type": "image/webp", "form_factor": "wide", "label": "Spring in the garden" },
+    { "src": "/img/app-wide-pond.webp?v=3f5c6d7c755e", "sizes": "1280x720", "type": "image/webp", "form_factor": "wide", "label": "The pond the game opens on" },
+    { "src": "/img/app-narrow.webp?v=d825e6bb90d9", "sizes": "720x1280", "type": "image/webp", "form_factor": "narrow", "label": "Spring on a phone" },
+    { "src": "/img/app-narrow-pond.webp?v=98392ea05ea7", "sizes": "720x1280", "type": "image/webp", "form_factor": "narrow", "label": "The pond on a phone" }
   ]
 }

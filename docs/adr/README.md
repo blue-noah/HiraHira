@@ -53,3 +53,4 @@
 | [0049](0049-mac-app.md) | A Mac app without a Developer ID: one script, not published |
 | [0050](0050-webp-inside-the-program.md) | The backgrounds inside the program are WebP, 1920 × 1080, decoded in Rust |
 | [0051](0051-site-atlas.md) | The website is an atlas in six plates, drawn from the game's own data |
+| [0052](0052-offline.md) | The browser game without a network, and as an app: the page from the network, a build kept whole or not at all |

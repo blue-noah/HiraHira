@@ -826,6 +826,12 @@ impl ApplicationHandler<Ready> for App {
                     window.request_redraw();
                 }
                 self.renderer = Some(*renderer);
+                // The installed app's shortcut opens straight on today's garden (ADR 0052).
+                if platform::opens_on_today()
+                    && let Some(choice) = self.title.go(Choice::Today)
+                {
+                    self.chosen(choice);
+                }
             }
             Ready::Renderer(Err(error)) => self.fail(event_loop, error.into()),
             Ready::Background(season, painting) => {

@@ -1,0 +1,4 @@
+# The service worker that keeps the game for when there is no network (ADR 0052). With `keep = false`,
+# `make site` writes pages that no longer ask for it and the builds publish in its place a worker that
+# removes itself and what was kept: this is the way back if something goes wrong.
+keep = true

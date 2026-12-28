@@ -33,6 +33,8 @@
     background: color-mix(in oklch, var(--color-shade), transparent 70%); padding: 0.45rem 0.8rem; border-radius: 999px; text-decoration: none;
     opacity: 0.55;
   }
+  /* The installed app is the game alone. */
+  @media (display-mode: standalone) { #home { display: none; } }
   /* A visible ring on everything that takes the focus from the keyboard. */
   :focus-visible { outline: 3px solid var(--color-focus-on-night); outline-offset: 3px; }
   #unsupported :focus-visible { outline-color: var(--color-focus); }

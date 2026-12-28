@@ -11,6 +11,7 @@
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="/apple-touch-icon.png">
   <link rel="manifest" href="/site.webmanifest">
+  <meta name="hirahira-build" content="">
   <!-- Pages of the site cross-fade into each other. The rule must sit inline in the <head>: Chrome
        ignores it from a stylesheet that arrives later. Not for those who ask for less motion. -->
   <style>
@@ -114,6 +115,8 @@
         background: color-mix(in oklch, var(--color-shade), transparent 70%); padding: 0.45rem 0.8rem; border-radius: 999px; text-decoration: none;
         opacity: 0.55;
       }
+      /* The installed app is the game alone. */
+      @media (display-mode: standalone) { #home { display: none; } }
       /* A visible ring on everything that takes the focus from the keyboard. */
       :focus-visible { outline: 3px solid var(--color-focus-on-night); outline-offset: 3px; }
       #unsupported :focus-visible { outline-color: var(--color-focus); }
@@ -201,6 +204,47 @@
       setTimeout(() => hints.forEach(hint => hint.classList.remove("shown")), 9000);
     }, { once: true });
 
+    // A game is being played from when the pond fades until the game says it has ended.
+    let playing = false;
+    addEventListener("hirahira-begin", () => {
+      playing = true;
+      // The game of the Today shortcut has begun: a reload opens on the pond.
+      if (new URLSearchParams(location.search).has("today")) history.replaceState(null, "", location.pathname);
+    });
+    addEventListener("hirahira-play", ({ detail }) => { playing = !JSON.parse(detail).end; });
+
+    // Leaving the game leads to the website: the installed app, which is not the website, and a page
+    // without a network open on the pond again.
+    addEventListener("hirahira-leave", event => {
+      if (!matchMedia("(display-mode: standalone)").matches && navigator.onLine) return;
+      event.preventDefault();
+      location.replace(location.pathname);
+    });
+
+// Keeps the game for when there is no network, and a page left open up to date (ADR 0052). Without
+    // service workers, or if anything here fails, the page works as it always has. `busy` says whether
+    // a game is being played: then nothing changes under the player's hands.
+    function keepUp(busy) {
+      const build = document.querySelector('meta[name="hirahira-build"]').content;
+      if (!build) return;
+      navigator.serviceWorker?.register("/play-worker.js", { scope: "/play", updateViaCache: "none" })
+        .catch(error => console.warn(`HiraHira: not kept for offline: ${error}`));
+      // An app can stay open for days: when it is looked at again, after an hour at least, it asks which
+      // version is published, and opens that one if no game is being played.
+      let asked = Date.now();
+      document.addEventListener("visibilitychange", async () => {
+        if (document.visibilityState !== "visible" || busy() || Date.now() - asked < 3600000) return;
+        asked = Date.now();
+        try {
+          const answer = await fetch(location.pathname, { cache: "no-cache" });
+          const newest = (await answer.text()).match(/name="hirahira-build" content="([0-9a-f]+)"/)?.[1];
+          if (answer.ok && newest && newest !== build && !busy()) location.replace(location.pathname);
+        } catch {
+          // No network: the version on the screen goes on.
+        }
+      });
+    }
+
     // The GPU can go missing inside the game too: the wasm says so with the hirahira-halt event.
     addEventListener("hirahira-halt", event => unsupported(event.detail));
 
@@ -233,6 +277,8 @@
         await init();
         // The canvas created by the game receives the keys at once.
         document.querySelector("canvas")?.focus();
+        // After the first painting has had the network to itself.
+        setTimeout(() => keepUp(() => playing), 3000);
       } catch (error) {
         unsupported(error, "The garden could not open", "HiraHira could not load. Check your connection and reload the page.");
       }

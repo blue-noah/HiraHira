@@ -594,6 +594,10 @@ Yes. It runs in your browser, with no download, no account and no ads.
 
 Any browser with WebGPU: recent versions of Chrome and Edge, Safari 26 or later on Mac, iPhone and iPad, and Firefox where WebGPU is turned on. Older browsers that lack WebGPU cannot run the game. On phones and tablets you play with gestures and tap the petals and the menu.
 
+**Can I play without a network?**
+
+Yes, once you have opened the game: your browser keeps it, about 1.4 MB, and brings it up to date by itself when there is a network. From the browser's menu you can also install it, or add it to the Home Screen: then it opens like any other app, straight on the pond.
+
 **Can I lose?**
 
 Not really. When the board fills to the top, the wind sweeps it clean, half of the small garden is lost and the season goes on. Only today's garden ends there, or after its hundred pairs. What you scored since the last sweep is final: if it is among the ten best for your number of blossoms, you type three initials first, as on the old arcade cabinets. The best one is always beside your score, as *HI*, and the Scores petal on the pond shows the tables.

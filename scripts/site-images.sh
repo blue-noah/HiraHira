@@ -18,6 +18,9 @@
 #
 # The files are committed; regenerate them by hand when the game's look changes. Requires
 # ImageMagick 7 with WebP and AVIF (magick) and the GPU the examples draw with.
+#
+#   - app-wide.webp, app-narrow.webp, app-wide-pond.webp and app-narrow-pond.webp: the screenshots of
+#     the installable app (ADR 0052), 1280 × 720 and 720 × 1280. `site-images.sh app` makes only these.
 set -euo pipefail
 
 root=${0:A:h:h}
@@ -42,6 +45,17 @@ capture() {
     $tmp/$1-$2 $2 $3 $1 6 16800 >/dev/null
   cp $tmp/$1-$2/*-16800-$1-playing.png $4
 }
+
+# The app's screenshots.
+capture spring 1920 1080 $tmp/app-wide.png
+capture spring 1080 1920 $tmp/app-narrow.png
+cargo run --release -q --manifest-path $root/Cargo.toml -p hirahira_render --example title -- $tmp 1920 1080 >/dev/null
+mv $tmp/title-wide-15.png $tmp/app-wide-pond.png
+cargo run --release -q --manifest-path $root/Cargo.toml -p hirahira_render --example title -- $tmp 1080 1920 >/dev/null
+mv $tmp/title-wide-15.png $tmp/app-narrow-pond.png
+for picture in app-wide app-wide-pond; do webp $tmp/$picture.png 1280x720 80 $img/$picture.webp; done
+for picture in app-narrow app-narrow-pond; do webp $tmp/$picture.png 720x1280 80 $img/$picture.webp; done
+[[ ${1:-} == app ]] && exit
 
 for season in spring summer autumn winter; do
   capture $season 1920 1280 $tmp/$season.png

@@ -4,6 +4,9 @@
 // single-page application. Text is compressed with brotli, as Pages does, so that what Lighthouse
 // measures is close to what visitors download.
 //
+// For the tests, `folder` may be a function that gives the folder of the moment, and `before` may answer
+// a request itself, or leave it without an answer, by returning true.
+//
 // Usage: node web/smoke/serve.mjs <folder> [port]
 import { createServer } from 'node:http';
 import { readFile, stat } from 'node:fs/promises';
@@ -17,6 +20,7 @@ const TYPES = {
   '.js': 'text/javascript; charset=utf-8',
   '.mjs': 'text/javascript; charset=utf-8',
   '.json': 'application/json',
+  '.webmanifest': 'application/manifest+json',
   '.svg': 'image/svg+xml',
   '.wasm': 'application/wasm',
   '.webp': 'image/webp',
@@ -52,9 +56,10 @@ async function resolvePath(root, pathname) {
 }
 
 // Serves `folder` on `port` (0: any free port) and resolves with the server once it listens.
-export function serve(folder, port = 0) {
-  const root = resolve(folder);
+export function serve(folder, port = 0, before = () => false) {
   const server = createServer(async (request, response) => {
+    if (before(request, response)) return;
+    const root = resolve(typeof folder === 'function' ? folder() : folder);
     const { pathname } = new URL(request.url, 'http://localhost');
     const found = await resolvePath(root, pathname);
     if (found.redirect !== undefined) {
