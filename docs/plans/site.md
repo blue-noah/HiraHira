@@ -29,7 +29,7 @@ Cloudflare Pages serves `404.html` from the root of the deployment with status 4
 
 ### 2.1 Performance
 
-Measured with Lighthouse, mobile preset (simulated Moto G Power, slow 4G, 4× CPU slowdown), on the built package served locally: `make lighthouse`, which CI runs on every change to the sites, on `/`, `/app`, `/statistics`, a flower and `/status`, and on the home pages of the Amiga and MSX sites. A page that misses a limit of speed is measured three times and its median counts, because a busy machine slows it down. INP needs a person who touches the page: P4 stands in for it.
+Measured with Lighthouse, mobile preset (simulated Moto G Power, slow 4G, 4× CPU slowdown), on the built package served locally: `make lighthouse`, which CI runs on every change to the sites, on `/`, `/app`, `/statistics`, a flower and `/status`, and on the home pages and `/play` of the Amiga and MSX sites, there without the emulator, which is not among the committed pages. A page that misses a limit of speed is measured three times and its median counts, because a busy machine slows it down. INP needs a person who touches the page: P4 stands in for it.
 
 | # | Requirement | Measure |
 | --- | --- | --- |
