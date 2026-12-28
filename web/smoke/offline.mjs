@@ -191,7 +191,8 @@ async function scenarios(browser, engine) {
   await lookAgain(4);
   await waits('when it has ended, the page left open takes the new version', title(left), 'started b');
 
-  // The way back.
+  // The way back, when the page left open has asked for its worker too.
+  await left.waitForTimeout(3500);
   live = removal;
   const last = await open();
   await waits('with the removal the game starts', title(last), 'started e');
@@ -201,6 +202,14 @@ async function scenarios(browser, engine) {
   await last.reload();
   await last.waitForTimeout(3500);
   await waits('and it does not come back', registered(last), []);
+  // A page of the version before asks for its worker after the removal: at worst it finds the one that has
+  // removed itself, which does nothing, and the next opening takes that away too.
+  const again = await left.evaluate(() => navigator.serviceWorker.register('/play-worker.js', { scope: '/play' }).then(() => true, (error) => error.message));
+  await left.waitForTimeout(1000);
+  check('a page of the version before may ask again', again === true, again);
+  check('and nothing is kept', (await kept(left)()).length === 0);
+  await last.reload();
+  await waits('and the next opening leaves nothing', registered(last), []);
   check('the page has no worker', await last.evaluate(() => navigator.serviceWorker.controller === null));
   network = 'down';
   check('without a network there is no game, as before', Boolean((await open()).failed));

@@ -41,7 +41,7 @@ The one limit is a game left in pause for days in an app never closed: it keeps 
 
 ## The way back
 
-`site/data/offline.toml` has one switch. With `keep = false`, `make site` writes pages that no longer ask for a worker and remove the one they find, and the build publishes `web/worker/removal-worker.js` as `/play-worker.js`: it deletes what was kept and removes itself. It reaches a player at the first opening online, by two ways that do not need each other: the page, which comes from the network, and the browser's own check of the script, which no worker can stop. It interrupts nobody. The way through is the usual one, a pull request and the deploy.
+`site/data/offline.toml` has one switch. With `keep = false`, `make site` writes pages that no longer ask for a worker and remove the one they find, and the build publishes `web/worker/removal-worker.js` as `/play-worker.js`: it deletes what was kept and removes itself. It reaches a player at the first opening online, by two ways that do not need each other: the page, which comes from the network, and the browser's own check of the script, which no worker can stop. It interrupts nobody. A page of the version before that asks for its worker in the very moment of the removal can leave in place the one that has emptied itself: it answers nothing, and goes at the next opening. The way through is the usual one, a pull request and the deploy.
 
 - **`/play-worker.js` must never disappear** from the site, nor change its address: a missing script leaves the old worker where it is.
 - `web/_headers` serves it with `no-store`.
