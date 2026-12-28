@@ -168,7 +168,7 @@ The choice is Copperline's kit: the emulator of every test of the Amiga game, on
 
 ## 6. The MSX site
 
-The MSX2++ version (ADR 0038) is presented at <https://msx.hirahira.keepcalm.fun>, on a Cloudflare Pages project of its own, `hirahira-msx` (issue #110). The three sites link to one another.
+The MSX2++ version (ADR 0038) is presented at <https://msx.hirahira.keepcalm.fun>, on a Cloudflare Worker of its own, `hirahira-msx` (issue #110, ADR 0054). The three sites link to one another.
 
 | Page | Path | Purpose | Indexed |
 | --- | --- | --- | --- |

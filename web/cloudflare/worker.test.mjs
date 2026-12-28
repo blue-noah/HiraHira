@@ -60,6 +60,15 @@ test("the configurations leave the paths without a file to the code, and keep no
   assert.ok((await read("main.toml")).includes('run_worker_first = ["/api/*"]'));
 });
 
+test("a site is on its domain or on workers.dev, never on both", async () => {
+  for (const [site, domain] of [["main", "hirahira"], ["amiga", "amiga.hirahira"], ["msx", "msx.hirahira"]]) {
+    const toml = await read(`${site}.toml`);
+    const moved = toml.includes(`routes = [{ pattern = "${domain}.keepcalm.fun", custom_domain = true }]`);
+    assert.equal(/^routes/m.test(toml), moved, `${site}: another domain`);
+    assert.ok(toml.includes(`workers_dev = ${!moved}\n`), site);
+  }
+});
+
 test("the headers have what Pages added by itself, and no path sets one twice", async () => {
   for (const site of ["", "amiga/", "msx/"]) {
     const headers = await read(`../${site}_headers`);
